@@ -84,7 +84,9 @@ public final class DriveCore {
     /// `traffic`: the street's moving traffic runs (the web game's own, waterfront/traffic.mjs:
     /// traffic() lists its cars), and the assisted drive keeps the game's road rules among it. It
     /// costs every tick the stepping of the cars round the cab; the app drives with it.
-    public init(bundleSource: String, sliceText: String, traffic: Bool = false, virtualMachine: JSVirtualMachine? = nil) throws {
+    /// `loopFare`: the opening run's finish books the ride to Fort Point, as the web game's does
+    /// only with ?loopFare=1 (sticky/index.js since 2026-12-24); off, as the game's is by default.
+    public init(bundleSource: String, sliceText: String, traffic: Bool = false, loopFare: Bool = false, virtualMachine: JSVirtualMachine? = nil) throws {
         let made: JSContext? = virtualMachine.flatMap { JSContext(virtualMachine: $0) } ?? JSContext()
         guard let context = made else { throw DriveCoreError.missing("a JavaScript context") }
         self.context = context
@@ -94,7 +96,7 @@ public final class DriveCore {
         if let thrown { throw DriveCoreError.script(thrown) }
         guard let api = context.objectForKeyedSubscript("FogCityDriveCore"), !api.isUndefined else { throw DriveCoreError.missing("FogCityDriveCore") }
         context.setObject(sliceText, forKeyedSubscript: "__fogCitySlice" as NSString)
-        let options = traffic ? "{ traffic: true }" : "{}"
+        let options = "{ traffic: \(traffic), loopFare: \(loopFare) }"
         let bridge = context.evaluateScript("(function () { var b = FogCityDriveCore.createBridge(__fogCitySlice, \(options)); __fogCitySlice = undefined; return b; })()")
         if let thrown { throw DriveCoreError.script(thrown) }
         guard let bridge, bridge.isObject else { throw DriveCoreError.missing("the bridge") }
@@ -107,8 +109,8 @@ public final class DriveCore {
         context.exceptionHandler = { [weak self] _, exception in self?.lastScriptError = exception?.toString() }
     }
 
-    public convenience init(bundleURL: URL, sliceURL: URL, traffic: Bool = false) throws {
-        try self.init(bundleSource: String(contentsOf: bundleURL, encoding: .utf8), sliceText: String(contentsOf: sliceURL, encoding: .utf8), traffic: traffic)
+    public convenience init(bundleURL: URL, sliceURL: URL, traffic: Bool = false, loopFare: Bool = false) throws {
+        try self.init(bundleSource: String(contentsOf: bundleURL, encoding: .utf8), sliceText: String(contentsOf: sliceURL, encoding: .utf8), traffic: traffic, loopFare: loopFare)
     }
 
     /// The bundle's own list of a packed frame's fields (FRAME_FIELDS) and render pose fields (POSE_FIELDS).
@@ -643,9 +645,15 @@ public final class DriveCore {
         return info
     }
 
-    /// The park ride the core booked at the opening run's paid finish (a "park" event: drive-core.mjs
-    /// startParkRide, as the web game's sticky books it): the race is over and the ride is a fare on
-    /// a shift of its own, which the loop reads as any shift's from here on. Returns that shift.
+    /// The core left the opening run at its banner or result (a "leave" event: drive-core.mjs
+    /// leaveRace, as the web game's sticky/index.js leaves it): the race is over and the drive goes on.
+    public func leaveRace() {
+        race = nil
+    }
+
+    /// The ride to Fort Point the core booked with the finish's note (a "park" event with `booked`:
+    /// drive-core.mjs startParkRide, as the web game's sticky books it with ?loopFare=1): the ride is
+    /// a fare on a shift of its own, which the loop reads as any shift's from here on. Returns that shift.
     @discardableResult
     public func adoptParkRide() -> ShiftInfo? {
         let text = call("shiftInfo", []) { $0?.toString() } ?? "null"

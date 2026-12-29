@@ -6,10 +6,12 @@ at Pier 39 into Beach St, through Fisherman's Wharf by Mason St, over the hill o
 Laguna St and onto Marina Boulevard. You can look anywhere (behind the cab too) while the road
 and the city stay level and still. Looking never steers. It opens, as the web game does, on the
 grid of the opening race: three chimes and Go, the game's rivals in their own cars, NOS bottles,
-drifts, arrows at every turn, a gate at the line and $1,000 for finishing. As in the game, a
-run that pays at its line goes straight on into the game's Golden Gate Park fare: a rider on
-Marina Blvd just past the line, 8.8 km across the city to Martin Luther King Jr Drive in the
-park. A sightseeing drive of the same road without the race is the other choice on the launcher.
+drifts, arrows at every turn, a gate at the line and $1,000 for finishing. As in today's game,
+the race ends at its line: the place, then the game's note, and the taxi drives on along Marina
+Boulevard and through the Presidio toward Fort Point (the game starts its getaway chase there,
+which the headset does not carry yet; its old ride to Fort Point, the game's `?loopFare=1`, is
+the core's `loopFare`). A sightseeing drive of the same road without the race is the other
+choice on the launcher.
 
 ## One source of truth
 
@@ -29,14 +31,16 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   `waterfront/main.js` and `waterfront/vehicle.js` do and adds no rule of its own.
 - **City data.** `tools/export-slice.mjs` loads the full game world (`waterfront/world.mjs`) and
   cuts the strip along the game's own opening course (`sticky/opening-course.mjs`, from its grid
-  to 160 m past its own line) and, since Dec 18, along the ride a winning opening run books after
-  it: the game's Golden Gate Park fare (`marina-fare.mjs`, routed by `main.js` reserveParkRide from
-  the race's finish: picked up on Marina Blvd, dropped on Martin Luther King Jr Drive in the park,
-  8.8 km by the game's own street graph: Marina Blvd, up Scott St, along Jackson St, down Arguello
-  Blvd to Fulton St, into the park by Park Presidio Bypass Dr and Crossover Dr). The
-  slice carries that ride's 69 streets (`drive.parkRide`) and the strip out to 160 m past the drop's
-  street, and the export checks that the slice's own streets give the game's exact ride: path,
-  pickup, drop, quote and allowance. That took the slice from 37 tiles to 89, 1,934 buildings to
+  to 160 m past its own line) and, since Dec 18, along the ride on from its line: the game's
+  `marina-fare.mjs` ride, routed by `main.js` reserveParkRide from the race's finish. Since the
+  game's Dec 24 change it is the ride to Fort Point (picked up on Marina Blvd, set down on Marine Dr
+  short of the Fort Point gate, 4.4 km by the game's own street graph: Marina Blvd, through the
+  Marina Gate onto Mason St past Crissy Field and along Marine Dr); before, it went 8.8 km to
+  Golden Gate Park, so the park and what the drive met there (its ground, edges, groves, groups)
+  are off today's drive. The game books it only with `?loopFare=1`, but the taxi drives that way
+  on after the race either way. The slice carries the way's 21 streets (`drive.parkRide`) and the
+  strip out to 160 m past the drop's street, and the export checks that the slice's own streets
+  give the game's exact ride: path, pickup, drop, quote and allowance. That took the slice from 37 tiles to 89, 1,934 buildings to
   6,004, 2,169 props to 5,774 and 237 kerb cars to 352. The core's `ways` are the course and the
   ride, and every capture that follows the drive (scenery stations, ground cover, far city, the
   walkers' streets, the lane paint, the side streets' kerbs) follows both. The strip holds:
@@ -798,23 +802,43 @@ Only rendering, head tracking, comfort and native input live in Swift.
   half minute. Without a JIT the animals add 0.1 to 0.5 ms a tick in Node (each animal's ground
   is looked up again only when it moves, and the list of people is made only while a pigeon is
   within 62 m of the cab). `-animals NO` leaves them out.
-- **The groups in the parks.** The web game fills Marina Green and Golden Gate Park with 64
-  groups of people doing things together (`waterfront/park-life/`: picnics, frisbee, tai chi,
-  kites, a drum circle, a band at the bandshell and its crowd, skaters on the car-free road, dog
-  walkers, ducks at the lake), placed by `places.mjs`, each with its own activity's frame
-  (`activities.mjs`), turning, waving and cheering at a car going by (`react.mjs`), posed by its
-  rig (`rig.mjs`) and coloured by `figures.js` lookFor; the nearest 20 within 520 m of the eye are
-  live, and all of them sleep while every park is more than 900 m off. The page's own per-frame
-  step (`index.js` update: the groups' clocks, the stare, the reactions, a car never driving
-  through anyone, the ground under each) is mirrored in `core/park-life.mjs` under a drift guard;
+- **The groups in the parks and along the drive.** The web game fills Marina Green and Golden
+  Gate Park with groups of people doing things together (`waterfront/park-life/`: picnics,
+  frisbee, tai chi, kites, a drum circle, a band at the bandshell and its crowd, skaters on the
+  car-free road, dog walkers, ducks at the lake) and, since Dec 22, the whole drive too: the
+  plaza across The Embarcadero from the Ferry Building (a juggler, a stand-up, tourists taking a
+  picture of the clock tower, someone pacing on the phone), the acts beside the sidewalks every
+  105 m of the ten-minute drive (`street-acts.mjs`: buskers with a crowd, tour groups behind a
+  guide's flag, a line at a cart, street dancers, friends on the steps), small groups on the
+  sidewalks of the city's main streets (`town-acts.mjs`) and people fooling around
+  (`silly.mjs`: roller-skate trains, a conga line, a chase after a giant banana, a duel with
+  baguettes), the east lawn of Marina Green, East Beach, the grass by Mason Street, Crissy
+  Field's old airfield and the yard in front of Fort Point; 3,347 groups in all, placed by
+  `places.mjs`, each with its own activity's frame (`activities.mjs`), turning, waving and
+  cheering at a car going by and backing off from one that comes up their lawn (`react.mjs`),
+  posed by its rig (`rig.mjs`) and coloured as `near-bodies.js` lookLike colours their figures (the
+  clothes, hair and skin of the crowd body each would wear); the nearest 20 within each group's
+  own reach (520 m; 190 m for a sidewalk act, 150 m for a town act, 140 m for a silly one) are
+  live, the ones farther than 62 m take every third frame (every fifth past 110 m), and all of
+  them sleep while every group is more than 900 m off. The grown-ups near the cab are handed to
+  the crowd's tumble as the game hands them (`promenade.state.others`): they step aside, leap or
+  roll off the bonnet, and a bike whose rider was thrown lies where it fell; a child, a stroller
+  or an animal is never touched (they step 2.8 m clear). The sidewalk acts stand on the kerbs'
+  stone top, as main.js's `sidewalk` has them. The page's own per-frame step (`index.js` update:
+  the list of places looked through every 20 frames, the groups' clocks, the stare, the
+  reactions, the backing off, the tumbles, the ground under each) is mirrored in
+  `core/park-life.mjs` under a drift guard;
   everything else is the game's own modules, `figures.js` included: its person, dog and duck
   drawing runs in the core with a `put` that keeps each part (its shape, basis, place and
   colour) instead of filling three's instance buffers. Along the opening course and the whole
   park ride the drive's parts are the game's own index.js's, built for Node and run beside it
   (`tools/game-park-life.mjs`), shape for shape in its drawing order, every matrix and colour
-  within float precision: by the finish 10 groups on Marina Green (44 people, 2 dogs, 1,045
-  parts), in Golden Gate Park up to 20 groups and 2,594 parts at once. Every group the drive
-  comes near stands on ground the slice holds. The shapes are the game's own geometry code run
+  within float precision: along today's course, ride to Fort Point and Wharf course 39
+  activities on eight venues, up to 20 groups and 2,601 parts at once. Every group the drive
+  comes near stands on ground the slice holds. The headset's eye is all round, so no sidewalk
+  group waits for being out of the picture (the game's `behind`), and the game's skinned near
+  bodies for the nearest adults (within 26 m at speed, 60 m slow) stay figures here (the README's
+  gap list). The shapes are the game's own geometry code run
   in Node and welded (`park-figures.fcm`, 12 shapes with their vertex colours, in the game's
   figure finish, roughness .82, and its hair's, .6). The game draws each shape once for the
   whole park, an instance a part, its shader moving the corners by the instance's matrix and
@@ -834,14 +858,17 @@ Only rendering, head tracking, comfort and native input live in Swift.
   cups, sandwiches and watermelon at the picnics, frisbees, hoops, tennis balls in the games, a
   djembe, guitar, sax, drum kit, amp and mic stand with the band, bikes, strollers, laptops,
   cameras on tripods, bubble wands and their bubbles, an easel with its "TAM $4T" hockey-stick
-  chart, a kite and its string, headphones at the silent disco). index.js's placing loop (the
-  hand-sized ones left out past 240 m, a prop held in a hand or worn on a head placed from the
-  member's joints, a kite string from a hand to the kite) is mirrored in the core with its lines
+  chart, a kite and its string, headphones at the silent disco; along the drive since Dec 22 the
+  acts' guitar cases, speakers, carts, guide flags, roller skates, giant bananas, banana suits,
+  baguettes, rubber ducks and flamingos). index.js's placing loop (the hand-sized ones left out
+  past 120 m, a prop held in a hand or worn on a head placed from the member's joints, a skate
+  turned and tipped with its foot, a kite string from a hand to the kite, a bike going where its
+  rider is pushed and lying on its side where its rider was thrown) is mirrored in the core with its lines
   pinned; the rest is props.js's own `Props` methods (`add`, `addMatrix`, `headphones`, `line`,
   `write` with its tints) run with stand-ins that keep each instance's matrix and colour, and
-  `headphones.js`'s own fitting. Along the course and the park ride they are the game's own
-  index.js's, kind for kind in its order (34,976 compared, worst 2.4e-4; 29 kinds; at most 62 at
-  once). The export welds the game's own shapes into `park-figures.fcm` beside the figures in
+  `headphones.js`'s own fitting. Along the course, the ride to Fort Point and the Wharf course
+  they are the game's own index.js's, kind for kind in its order (124,064 compared, worst
+  2.4e-4; 39 kinds; at most 58 at once). The export welds the game's own shapes into `park-figures.fcm` beside the figures in
   the game's finishes: the props' (roughness .7, metal .05, both sides), the headphones' glow
   (unlit), the bubbles' film (its rim shader read for its colour and the opacity it has on the
   mean across a bubble, .12, see-through and writing no depth), the chart board (the game's
@@ -1548,15 +1575,17 @@ Only rendering, head tracking, comfort and native input live in Swift.
   of its windows (the drive is by day). The line's sounds are the game's too
   (`cable-car/audio.js`, run once a frame by `main.js` with the camera as the listener): the
   gripman's bell, the wheels' clatter over each crossing and the hum of the cable in its slot,
-  which the game synthesises, rendered from its own code in Chromium's offline Web Audio heard on
-  the source (`tools/capture-cable-sounds.mjs`, `Resources/CableSounds`: one strike of the bell,
-  four takes of a wheel's burst, two seconds of hum that loop without a seam; `--check` in the
-  Node job; the scene's `audio.cable`). The core hands each tick's bells and crossings to the
+  which since Dec 24 the game plays from its sound bank's recordings (`sound-bank.mjs`: 'bell',
+  'track' and the looped 'cable', its old synthesis only until the bank decodes), rendered from
+  its own code in Chromium's offline Web Audio heard on the source, the bank served to the page
+  and sliced by the game's own code (`tools/capture-cable-sounds.mjs`, `Resources/CableSounds`:
+  one strike of the bell, the one recording of a wheel's burst, one whole turn of the hum's loop;
+  `--check` in the Node job; the scene's `audio.cable`). The core hands each tick's bells and crossings to the
   app (`cableCarSounds`, the events the game's line raises), and the kit hears them by the
   game's rules (`CableCarSounds`: `audio-rules.mjs`'s earshots, 170 m for the bell, 80 m for the
   clatter and 45 m for the hum, falling with the square of distance from the eye; a ring's
   strikes 0.32 s apart, at most four; a burst under each axle of each truck at the car's speed,
-  none under 0.3 m/s; the hum eased to its level with a quarter-second constant). The app
+  none under 0.3 m/s; the hum's loop eased to its level with the bank's 0.045 s constant). The app
   (`CableCarAudio`) plays the bell and the clatter from the car and the hum from the nearest
   stretch of the line, with RealityKit's own fall-off off, so the level is the game's and the
   direction is the headset's (the game plays them without one).
@@ -1594,25 +1623,35 @@ Only rendering, head tracking, comfort and native input live in Swift.
   starts with $2,000. The game books each under its page session's money line; the app's
   session is the device's count of races (`fog-city-vision.races`), so each race is a
   booking of its own.
-  **The park ride after a paid line** (Dec 18, CORE_VERSION 44) is the game's hand-off: the core
+  **The opening run's finish** (Dec 18, CORE_VERSION 44; today's game's since Dec 29, CORE_VERSION
+  61) is `sticky/index.js`'s: at the opening run's banner or result, once, a run to its line
+  (`raceInfo.how === 'line'`, the player across) leaves the race at once (`leaveRace`: `race.stop`,
+  its 'end'; a 'leave' event), the place has the screen for `finish/look.mjs` SHOW_S (3.2 s), and
+  then the note shows for its 7 s with no kicker (`showFinishNote`: "You earned $1,000" and the
+  place and the loop's clock, or the place and the clock and the purse), and the taxi drives on:
+  the guided cab and the road's rules go on along the ride's way (`changeLeg`), the cab is not put
+  back on it, and the drive does not end. A run left before its line leaves the race too (unless
+  forfeit) with offerAgain's note ("Race unfinished", "No finish reward", the course's name over
+  them, 20 s). Since 2026-12-24 the game books the ride only with `?loopFare=1` (the owner:
+  "dropping off a passenger as the second game isn't very fun"); by default it starts the getaway
+  (`second-game.mjs`, "Next: a getaway"), not carried here, so the note names no next. With the
+  core's `loopFare` (the kit's `DriveCore(loopFare:)`, off in the app as in the game) the core
   reserves the ride from the line when the race starts, as `main.js` reserveParkRide does
   (`marina-fare.mjs` makeMarinaFare over the game's city dispatch, its stops kept clear of the
-  kerb cars the drive streams, `clearFareStop` over `dispatchCurbs`), and when the opening run
-  pays at its line (`sticky/index.js`: at the race's banner or result, won at the line, paid,
-  the player across) it leaves the race (`race.stop`, its 'end') and books the ride by hand on a
-  fare session that keeps the race's wallet (`startParkRide`, `bookTrip(trip, true)`). The
-  dashboard shows the game's note for its 7 s (`showFinishNote`: the course's name, "You earned
-  $1,000", the place and time, "Brake · Marina Blvd pickup"), gone early once the rider is aboard;
-  then the instruments' words ("Pick up on Marina Boulevard", "Drop off in Golden Gate Park") and
-  the sticky arrow's ("Marina Blvd pickup · 125 m", "Golden Gate Park · 8.5 km"), turned along
-  the ride's streets and hidden under the note, as the game's. The rivals, the gate and the
-  bottles go with the race; the fans by the line cheer on through the hand-off (`race/index.js`
-  drawFans). The drive ends once the ride is paid, on a card with the race's result and what the
-  ride took. `tests/park-ride.spec-node.mjs` races the slice to its paid line among its traffic
-  and people and drives the ride with the guided cab: the game's note and words, the pickup 100
-  to 140 m past the line on Marina Blvd, the drop on the park's MLK Drive block, the allowance at
-  the ride's 8 m/s, no put-back, paid in full on top of the $1,000, and only then over. Not
-  carried yet: the leaderboard's best time on the note (the board is not carried). The ride's 18 signals and
+  kerb cars the drive streams, `clearFareStop` over `dispatchCurbs`), and books it with the note
+  by hand on a fare session that keeps the race's wallet (`startParkRide`, `bookTrip(trip, true)`;
+  the note's "Brake · Marina Blvd pickup"), gone early once the rider rides to the drop; then the
+  instruments' words ("Pick up on Marina Boulevard", "Drop off at Fort Point") and the sticky
+  arrow's ("Marina Blvd pickup · 400 ft", "Fort Point · Golden Gate Bridge · 2.4 mi"), turned
+  along the ride's streets and hidden under the note, as the game's. The rivals, the gate and the
+  bottles go with the race; the fans by the line cheer on after it (`race/index.js` drawFans).
+  `tests/park-ride.spec-node.mjs` races the slice to its paid line among its traffic and people:
+  by default the note's words and timing, no ride and no end; with the loop fare it drives the
+  ride with the guided cab: the pickup 100 to 140 m past the line on Marina Blvd, the drop on
+  Marine Dr, the allowance at least the ride's 9 m/s, no put-back, paid in full on top of the
+  $1,000, and only then over. Not carried yet: the finish screen's place, confetti and fanfare
+  (`finish/`), the getaway, offerAgain's Race again key (the headset races again from its pause
+  card), and the leaderboard's best time on the note (the board is not carried). The ride's 18 signals and
   its stop signs are in the slice's traffic record, as every street of the ride is in its graph.
   What the ride costs without a JIT (Dec 23, Node `--jitless`, profiled at four places of it):
   17 to 34 ms a tick, of which a fifth went on the way's nearest point. The guided cab asks it for
@@ -2635,15 +2674,20 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     do, check the near mesh's places, normals, colours and parts and a trees node's triangles
     turned to points in place, and read the pack's record and models; `SceneryTests` take the
     trees nodes into the pack's count and its liftable props, and `DeferredParts.custom`.
-  - the groups in the parks (`park-life.spec-node.mjs`, 4 tests): the drive's park life against
-    the game's own `index.js` built for Node (`tools/game-park-life.mjs`) along the opening
-    course and the whole park ride, every 10th tick awake (2,528 frames, 1.87 M parts): the same
-    parts of each shape in the game's drawing order, every basis, place and colour within 1e-3
-    (worst 2.9e-4, the game's float32), 21 activities on seven venues, at most 20 groups and
-    2,594 parts, every live group on ground the slice holds; the drive core asleep at the Ferry
-    Building (the bridge's version 0, no groups) and, driving the course assisted with the
-    game's index.js stepped beside it on the cab as drawn, its parts the game's from the tick it
-    wakes to the line, Marina Green's groups live there; the bundle in a bare JavaScript context
+  - the groups in the parks and along the drive (`park-life.spec-node.mjs`, 5 tests): the drive's
+    park life against the game's own `index.js` built for Node (`tools/game-park-life.mjs`, its
+    camera looking down so that no sidewalk group waits out of the picture, as on the headset,
+    and main.js's sidewalk) along the opening course, the ride to Fort Point and the Wharf course,
+    every 10th tick (5,684 frames, 6.75 M parts): the same parts of each shape in the game's
+    drawing order, every basis, place and colour within 1e-3 (worst 2.4e-4, the game's float32),
+    39 activities on eight venues (the plaza, the sidewalks, the Marina's two lawns, East Beach,
+    the roadside grass, the airfield, the fort's yard), at most 20 groups and 2,601 parts, every
+    live group on ground the slice holds; the grown-ups beside the plaza handed to the crowd as
+    the game hands them and, knocked over as the crowd's tumble knocks them, drawn from its body
+    points as the game draws them, part for part; the drive core with the plaza's four groups
+    live from its first tick and, driving the course assisted with the game's index.js stepped
+    beside it on the cab as drawn, its parts the game's to the line, the sidewalk acts (buskers,
+    tour groups, carts, dancers among a dozen) on the way and Marina Green's groups live there; the bundle in a bare JavaScript context
     driving the course assisted beside the module, its version, groups (read only when they
     change, as DriveLoop reads them) and poses the module's to the line; the scene's figure shapes the game's
     with their vertex colours in its two finishes, and the kit's reference
@@ -2654,10 +2698,10 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     and pose each reference group with `ParkGroupMesh`: its corners where the game's matrices put
     them (to 2 mm five kilometres out), normals as the game's shader turns them, colours as the
     game shows them (to one step of 255); a member not drawn has no size, poses too short write
-    nothing, and the drive and its loop tell the park asleep at the start. The props: the first
+    nothing, and the drive and its loop tell the plaza's four groups after the first tick. The props: the first
     test also holds the drive's props to the game's own index.js's (every kind, matrix and colour,
-    29 kinds; blankets, the drum kit, the bubbles and the chart board among them) and the bundle
-    test their poses to the module's; the scene's props are the game's 38 kinds in their five
+    39 kinds; blankets, guitars, carts, guide flags, skates and the chart board among them) and the bundle
+    test their poses to the module's; the scene's props are the game's 49 kinds in their five
     finishes (the props' drawn from both sides, the bubbles' film see-through at .12, the chart in
     the file), and the reference holds the props by Marina Green with corners where the game's
     instance matrices put them. A second drift guard pins index.js's placing lines (each also
@@ -2872,7 +2916,10 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     Meadow and Marina Green raised 1 cm over the sites under them. The drift guard pins `ground.js`'s sites, lattice, lift, uv, material and mesh names,
     `main.js`'s ground for it and its update round the viewer, and the shader lines the capture
     reads out.
-  - Golden Gate Park's ground (`park-ground.spec-node.mjs`, 7 tests): the pictures are what the
+  - Golden Gate Park's ground (`park-ground.spec-node.mjs`, 8 tests; since Dec 29 today's drive
+    reaches no part of the park, so one test checks that the drive meets no patch and no dressed
+    edge, the record says why and the scene draws none, and the six that look at what is drawn
+    there skip, by design, saying so; the bleed test runs either way): the pictures are what the
     game's park material makes now (`capture-park-ground.mjs --check`: `index.js`, the material,
     the mask and its codec, the aerials and the overview, the turf, the slice's tiles and ways),
     each edit found once in the shader; the patches the ride crosses, each block at the texel its
@@ -3731,7 +3778,7 @@ The cloud cannot measure or judge these:
     copy left standing and no plainer stand-in beside it; nothing else nearby should flicker in
     the frame of the knock; it should lie on the pavement, not through it; a new drive should
     stand it up again. The app builds one mesh again inside the frame of the knock (up to
-    81,000 triangles): watch the frame time there. If it shows, the chunks' meshes could be
+    102,000 triangles since the game's hooded signals): watch the frame time there. If it shows, the chunks' meshes could be
     made as `LowLevelMesh` and a knocked prop's indices blanked in place, with no rebuild.
     Further than about 75 m from the road the stand-ins still stand and fall as before.
 14. **Lamp posts, bins and benches** have never been seen struck. A lamp post should hold a
@@ -3740,7 +3787,7 @@ The cloud cannot measure or judge these:
     on the pavement, with no copy left standing. The game moves a knocked thing sixty times a
     second and the app places it as each tick says, so against the 90 Hz display its slide may
     look stepped: say if it does (the app could draw it between two ticks, as it does the
-    cars). A knock builds one mesh again as for a prop, now up to 81,000 triangles where a
+    cars). A knock builds one mesh again as for a prop, now up to 102,000 triangles where a
     chunk holds many bins (a bin's far model is 1,700 triangles): watch the frame time there.
     The three cones by the kerb just past the start (on the right, 40 m on) have never been
     seen at all: that each stands on the road, slides and tips over when struck and lies where
@@ -4090,22 +4137,24 @@ The cloud cannot measure or judge these:
     its first frame and how long that took. The ground cover's atlas is now 2048 x 11,804 pixels
     (about 97 MB as the GPU holds it, more with its mips) and is the first thing to cut if memory
     runs short.
-51. **The park ride after a paid line** has never been driven on a device. Win the opening race
-    (or reach its line in any place: it pays) and keep driving: the game's note should show at
-    the top for 7 s with no button to press, the rivals and the gate should go while the fans by
-    the line keep cheering, and the arrow to the Marina Blvd pickup should come in once the note
-    has gone. Say whether the hand-off stutters (the core makes the ride's fare session and the
-    app hides the race's parts in one frame), whether the arrow points along the streets the
-    right way through Pacific Heights and the Richmond, and whether the rider is picked up and
-    set down at the kerb without a car standing in the stop (the game holds its stops clear of
-    parked cars; the app does not yet). In Golden Gate Park (Dec 23: the groves' near
+51. **The opening run's finish** (today's since Dec 29) has never been driven on a device. Reach
+    the opening race's line: the rivals and the gate should go at once while the fans by the line
+    keep cheering, and 3.2 s later the game's note should show at the top for 7 s with no button
+    to press; keep driving along Marina Blvd and into the Presidio with no end card. Say whether
+    the hand-off stutters (the app hides the race's parts in one frame). The ride to Fort Point
+    (`loopFare`, off in the app) is the game's only with `?loopFare=1`. (Before Dec 29 the ride
+    went to Golden Gate Park; the park is off today's drive, so what follows here waits for a
+    drive that reaches it again.) In Golden Gate Park (Dec 23: the groves' near
     trees, "Golden Gate Park's trees" below), say whether the woods read as the Mac's, branched
     crowns near and filled crowns out to 150 m, whether a tree visibly changes model as the cab
     passes it (the game swaps at 34, 90 and 150 m too), whether a frame stutters when many change
     at once (the drive's log line counts the park trees written and waiting), and whether the
     frame holds with the most in sight there (the scenery's lightest trees plus up to 834,000
     near triangles all round the eye; `-groveTrees NO` to compare).
-52. **Golden Gate Park's ground** (the `park-<patch>` cut-out materials along the park ride): say
+52. **Golden Gate Park's ground** (the `park-<patch>` cut-out materials along the park ride; off
+    today's drive since Dec 29, when the ride on from the line goes to Fort Point: the capture
+    writes a record that says so, `none`, the scene draws no patch, and `park-ground.spec-node.mjs`
+    checks that and skips its patch and edge checks until a drive reaches the park again): say
     whether the lawn beside Park Presidio Bypass Dr, Crossover Dr and MLK Dr reads as mown grass
     with its paths and the earth under the trees, as on the Mac, whether the outline's edge by the
     roads flickers or shows a fringe as the cab moves (a cut-out at 0.18 over a filtered picture),
@@ -4163,10 +4212,11 @@ The cloud cannot measure or judge these:
     RealityKit's drawing order would show as a pane or glow vanishing in front of a farther one.
 59. **The street trees near the eye** (Dec 18: the game's near and close-up tree models in place of
     the far cards within 110 m): time the drive along the Embarcadero, the Marina and the park
-    ride with and without `-nearTrees NO` and `-heroTrees NO` (up to 369k more triangles in 34
-    parts, the mesh made again each 12 m the eye goes: say whether that pick shows as a hitch);
-    say whether a tree changing level at 110 m or 40 m can be seen (the game's own switch, with no
-    fade), whether a far card ever shows inside a near crown or a tree goes missing as it switches,
+    ride with and without `-nearTrees NO` and `-heroTrees NO` (up to 436k more triangles in 42
+    parts, the most in the Presidio's forest by Fort Point, the mesh made again each 12 m the eye goes: say whether that pick shows as a hitch);
+    say whether a tree changing level at 110 m or 40 m can be seen (the game's own switch at
+    `?quality=low`, with no fade; its default quality fades the levels into each other, which
+    RealityKit's materials cannot), whether a far card ever shows inside a near crown or a tree goes missing as it switches,
     and whether the crowns' few colours look patchy beside the game's smooth vertex colours.
     Knock a street tree over and say whether it falls whole, in the crown it stood in.
 60. **The groups in the parks** (Dec 18: the game's park life on Marina Green and in Golden Gate
@@ -4507,9 +4557,17 @@ picked trees as one low-level mesh made again at each pick, a part per colour (`
 nodes in place: those nodes are low-level meshes too (`TreesNodes`, `DeferredParts.custom`), where a
 tree's triangles turn into triangles of no size and back without the node being made again. A tree
 the cab knocks over falls in the model it was drawn in, as the game draws a knocked tree at its
-level (`FoliageLayer.setOverride`). Along the ways the most at once is 114 near, 16 of them close
-up, 369k triangles (in Golden Gate Park at metre 3,420; the far cards they stand for leave the
-scenery). `-nearTrees NO` leaves every tree its far cards (and the trees nodes plain meshes);
+level (`FoliageLayer.setOverride`). Along the ways the most at once is 126 near, 16 of them close
+up, 436k triangles (in the Presidio's forest at metre 3,628 of the way to Fort Point, since Dec 29;
+369k in Golden Gate Park while the ride went there; the far cards they stand for leave the
+scenery). Since Dec 24 the game draws a species with tree pictures (its default quality) softly:
+its full, near and picture levels share a tree's pixels in dithered bands round two radii that
+ease toward the 24th and the 192nd nearest trees (`src/render/tree-fade.ts` DetailRings), and its
+trees past those as pictures (`landscape/tree-cards.js`) out to 1,000 m. RealityKit's materials
+cannot dither a tree's pixels by its distance, so the headset keeps the rule above, the game's own
+for a species without pictures (at `?quality=low` every street tree: city.js passes
+installStreetCrowns `cards: false`), with the far level as models (the capture serves the pictures
+never used, `FAR_MODELS`); the drift guard pins both paths. `-nearTrees NO` leaves every tree its far cards (and the trees nodes plain meshes);
 `-heroTrees NO` draws the nearest at the near level too. Not carried: the plane trees' near crowns
 (23 trees of species 2, which the layer draws from its own prototype, not a model file), the
 leaves' wind sway, and a tree that changes level while it lies knocked over keeps the model it

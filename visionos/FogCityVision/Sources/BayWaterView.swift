@@ -130,25 +130,21 @@ final class BayWaterView {
         wakesShown = seen.count
     }
 
-    /// A flat disc facing up, `sides` round, its uvs (x, -z) / tile from its middle and its tangents
-    /// along +x (the waves' normal picture's frame, bay-water.mjs).
+    /// A flat disc facing up, `sides` round, in the game's rings (art/water.js waterDisc: WaterDisc),
+    /// its uvs (x, -z) / tile from its middle and its tangents along +x (the waves' normal picture's
+    /// frame, bay-water.mjs).
     static func disc(radius: Float, waves: BayWaves, sides: Int = 128) throws -> MeshResource {
-        var positions: [SIMD3<Float>] = [.zero]
-        var normals: [SIMD3<Float>] = [SIMD3<Float>(0, 1, 0)]
-        var tangents: [SIMD3<Float>] = [SIMD3<Float>(1, 0, 0)]
-        var uvs: [SIMD2<Float>] = [waves.uv(localX: 0, localZ: 0)]
-        var indices: [UInt32] = []
-        for i in 0...sides {
-            let a: Float = Float(i) / Float(sides) * 2 * .pi
-            let x: Float = cos(a) * radius
-            let z: Float = sin(a) * radius
-            positions.append(SIMD3<Float>(x, 0, z))
+        var positions: [SIMD3<Float>] = []
+        var normals: [SIMD3<Float>] = []
+        var tangents: [SIMD3<Float>] = []
+        var uvs: [SIMD2<Float>] = []
+        for c in WaterDisc.corners(radius: radius, around: sides) {
+            positions.append(SIMD3<Float>(c.x, 0, c.y))
             normals.append(SIMD3<Float>(0, 1, 0))
             tangents.append(SIMD3<Float>(1, 0, 0))
-            uvs.append(waves.uv(localX: x, localZ: z))
+            uvs.append(waves.uv(localX: c.x, localZ: c.y))
         }
-        // (wound to face up: counterclockwise seen from above, as SceneAssembly.disc)
-        for i in 0..<UInt32(sides) { indices += [0, i + 2, i + 1] }
+        let indices = WaterDisc.indices(around: sides)
         var d = MeshDescriptor(name: "bay-far")
         d.positions = MeshBuffers.Positions(positions)
         d.normals = MeshBuffers.Normals(normals)

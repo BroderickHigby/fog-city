@@ -1,0 +1,129 @@
+{
+ "format": "fog-city-vision-sound-bank",
+ "formatVersion": 1,
+ "inputs": {
+  "waterfront/sound-bank.json": "3544ee798f464ebb406099db8d6802c27d7a183d11445aad9b08a72d5ad00277",
+  "waterfront/sound-bank.mjs": "61ec660b5771bfbe97296ee62ca43b3af51ce6b30a6aeb64348db0e355a13e8e",
+  "public/audio/city-fx-456dcd72b3.mp3": "456dcd72b33a27c49f4effb0a2fce796c4556c417e2d86f903c7bd6d94b8ae0c",
+  "render": "f8160241b06ca62a0bc8d4fa90b6817d6073b687b2c4474ce7fec8ac40bf06e2",
+  "visionos/tools/capture-sound-bank.mjs": "561409eb526087d3c87d68e53af4e0a72bf970e150c579c9a3679d49e530fa1a"
+ },
+ "source": "waterfront/sound-bank.mjs soundBank(), sliced from public/audio/city-fx-456dcd72b3.mp3 by waterfront/sound-bank.json",
+ "rendered": {
+  "level": 1,
+  "channels": "mono",
+  "rate": 48000,
+  "bankFrames": 2111754,
+  "tableFrames": 2111753
+ },
+ "clips": {
+  "horn": {
+   "file": "horn.wav",
+   "bank": [
+    454560,
+    71040
+   ],
+   "sha256": "cde5379bd2aff2a741e1c9178a7e23dea4b72309dc8a51503f80aad074bab802",
+   "bytes": 142124,
+   "rate": 48000,
+   "seconds": 1.48,
+   "peak": 0.6834,
+   "rms": 0.22825
+  },
+  "motor": {
+   "file": "motor.wav",
+   "bank": [
+    3360,
+    170400
+   ],
+   "sha256": "0bdb86f61ebdf7fdfa24157061c2ceaf0e14ed90da64b3d86e655e6a5d3c3471",
+   "bytes": 340844,
+   "rate": 48000,
+   "seconds": 3.55,
+   "peak": 0.44774,
+   "rms": 0.1802
+  },
+  "asphalt": {
+   "file": "asphalt.wav",
+   "bank": [
+    177120,
+    107520
+   ],
+   "sha256": "9b91b66de5c0624698b398ce6432456cd9ca214a2db81d469dadd05613ebd8cf",
+   "bytes": 215084,
+   "rate": 48000,
+   "seconds": 2.24,
+   "peak": 0.7683,
+   "rms": 0.14446
+  },
+  "grid": {
+   "file": "grid.wav",
+   "bank": [
+    1696981,
+    19704
+   ],
+   "sha256": "6e7c3c2ae53d9de6f1e07ade693cdbc6ae3e8513e4abf2f21b891817eb48e280",
+   "bytes": 39452,
+   "rate": 48000,
+   "seconds": 0.4105,
+   "peak": 0.64916,
+   "rms": 0.14025
+  },
+  "reward": {
+   "file": "reward.wav",
+   "bank": [
+    1909078,
+    19206
+   ],
+   "sha256": "f18a7f9a8c00473b4670f6d4650f2e6f4c4ad7f93da3fa7b06f631e6f40b0509",
+   "bytes": 38456,
+   "rate": 48000,
+   "seconds": 0.40013,
+   "peak": 0.75979,
+   "rms": 0.03126
+  },
+  "pickup": {
+   "file": "pickup.wav",
+   "bank": [
+    1640322,
+    18454
+   ],
+   "sha256": "9111a37d755208858f53d776e88607f2d746a6061390a1f96950807b3b122e6d",
+   "bytes": 36952,
+   "rate": 48000,
+   "seconds": 0.38446,
+   "peak": 0.73565,
+   "rms": 0.03129
+  },
+  "boost": {
+   "file": "boost.wav",
+   "bank": [
+    1931644,
+    15015
+   ],
+   "sha256": "7339e0332e455053e7aca116017e2448b6672b3389165a9ec5ba25c4b0da34fb",
+   "bytes": 30074,
+   "rate": 48000,
+   "seconds": 0.31281,
+   "peak": 0.74609,
+   "rms": 0.07486
+  },
+  "finish": {
+   "file": "finish.wav",
+   "bank": [
+    1720045,
+    60973
+   ],
+   "sha256": "16920085a443e50e550838dcbec1cc4b935404b6be7f3abc9e662ab320ad4791",
+   "bytes": 121990,
+   "rate": 48000,
+   "seconds": 1.27027,
+   "peak": 0.74581,
+   "rms": 0.07311
+  }
+ },
+ "capturedWith": {
+  "browser": "chromium 158.0.8127.88",
+  "platform": "linux"
+ }
+}

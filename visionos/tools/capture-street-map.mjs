@@ -4,8 +4,9 @@
 // a browser: a sheet as street-map.js paints it on its 768 px canvas, and the dashboard as
 // instruments.js drawMap draws it on its 384 x 248 canvas (the game's own drawMap, taken from its
 // file, under the core's route line and a stop's ring). The pictures are painted without the
-// street names (the atlas paints none on a context that cannot write): a browser's type is not the
-// Mac's, so names are held to the core's sheets, not to the pictures.
+// street names (since Dec 24 the sheets name nothing and drawMap writes the names upright over the
+// map, street-map.js names: left out of the pictures here): a browser's type is not the Mac's, so
+// names are held to the core's views, not to the pictures.
 //
 // It writes visionos/FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-street-map.json
 // and street-map-*.png beside it (StreetMapTests reads them).
@@ -43,9 +44,10 @@ const read = (path) => readFileSync(new URL(path, root), 'utf8');
 /** instruments.js drawMap, as the game has it: run in the page with its canvas, context, map and route. */
 export function drawMapSource() {
   const text = read(INSTRUMENTS);
-  const from = text.indexOf('  function drawMap(car, position, target) {');
+  const from = text.indexOf('  function drawMap(car, position, target, street = null, ownGoal = false) {');
   const to = from < 0 ? -1 : text.indexOf('\n  }\n', from);
-  const made = text.includes("canvas = el('map'),") && text.includes("ctx = canvas.getContext('2d');") && text.includes('const map = createStreetMap(geography);');
+  const made = text.includes("canvas = el('map'),") && text.includes("ctx = canvas.getContext('2d');") && text.includes('const map = createStreetMap(geography);')
+    && text.includes('let letters = 22, tall = 1, namesMost = 4, lettersAt = -Infinity, keep = [];');
   if (from < 0 || to < 0 || !made) throw new Error(`${INSTRUMENTS}: drawMap is not made as it was (update capture-street-map.mjs)`);
   return text.slice(from, to + 4);
 }
@@ -146,7 +148,9 @@ function pageCapture({ record, pictured, source }) {
     // (the core's line, every 3 m: drawMap walks a route from 0 to its length, the cab 260 m along)
     const points = view.route.length / 2;
     const route = { length: 3 * (points - 1), at: (s) => { const k = Math.round(s / 3); return { x: view.route[2 * k], z: view.route[2 * k + 1] }; } };
-    const drawMap = new Function('canvas', 'ctx', 'map', 'route', `${source}\nreturn drawMap;`)(canvas, ctx, map, route);
+    // (its names, in the browser's type, left out: `map.names` writes nothing here; sizeLetters reads the page's layout, which this page has none of)
+    const pictureMap = { ...map, names: () => {} };
+    const drawMap = new Function('canvas', 'ctx', 'map', 'route', 'sizeLetters', 'letters', 'tall', 'keep', 'namesMost', `${source}\nreturn drawMap;`)(canvas, ctx, pictureMap, route, () => {}, 22, 1, [], 4);
     drawn = null;
     drawMap({ x: view.car[0], z: view.car[1], heading: view.car[2] }, { s: 260 }, view.target ? { x: view.target[0], z: view.target[1] } : null);
     if (!drawn) throw new Error('the map drew no sheet');

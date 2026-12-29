@@ -22,12 +22,16 @@ import { pedalLocals, jointPlaces, bikeParts, multiply, apply } from '../tools/c
 import { readFCMesh } from '../tools/fcmesh.mjs';
 import { readSkin } from '../tools/fcskin.mjs';
 import { DT } from '../../src/sim/contract.ts';
+import { makeBikeLane } from '../../waterfront/marina-trail/lane.mjs';
+import { routeCurbsOf } from '../../waterfront/world.mjs';
 
 const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
 const slice = JSON.parse(sliceText);
 
 let city = null;
 const theCity = async () => (city ??= await gameCity());
+/** The northbound Embarcadero's bike lane as main.js gives the trail life it (`makeBikeLane(routeCurbs.segments)`, on the game's own city). */
+const theLane = async () => { const { route, roads, world } = await theCity(); return makeBikeLane(routeCurbsOf(route, roads, world).segments); };
 
 /**
  * The core's riders and bikes beside the game's own createTrailLife (game-trail-life.mjs
@@ -36,19 +40,21 @@ const theCity = async () => (city ??= await gameCity());
  * `carAt(tick)` puts it and walkers where `walkerAt(tick, i)` does: every bike drawn the game's, in
  * its place in the pool, where it stands, its turn, its pedals and wheels. Returns what was seen.
  */
-async function rideBeside({ trail, points, width }, ticks, carAt, walkerAt) {
+async function rideBeside({ trail, points, width }, ticks, carAt, walkerAt, { lane = null } = {}) {
   const ground = (x, z) => 4 + 0.002 * x - 0.0015 * z;
+  // (the bike lane's sidewalk: a kerb's stone top everywhere, so a rider making way rides up onto it)
+  const laneTop = (x, z) => ground(x, z) + 0.15;
   const curbTop = (x, z) => (Math.abs(x + 3700) < 30 ? ground(x, z) + 0.15 : null);
   const harborGrade = { drawnGround: () => -Infinity };
   const { gameMakeSections } = await gameTrailModule();
   const sections = gameMakeSections(trail, ground, curbTop, harborGrade);
   const half = width / 2;
   const rows = Array.from({ length: sections.count + 1 }, (_, i) => [sections.height(i * sections.step, -half), sections.height(i * sections.step, half)]);
-  const core = createTrailLife(trailRecord({ trail, points, width }, rows));
-  const game = await gameTrailLife({ trail, ground, curbTop, harborGrade });
+  const core = lane ? createTrailLife(trailRecord({ trail, points, width }, rows), { ground, lane, laneTop }) : createTrailLife(trailRecord({ trail, points, width }, rows));
+  const game = await gameTrailLife({ trail, ground, curbTop, harborGrade, lane, laneTop });
   assert.equal(core.trail.length, trail.length, 'the core\'s path is the game\'s to the bit');
   const walkers = [0, 1, 2].map((i) => ({ id: 900 + i, x: 0, z: 0, speed: 1.2, heading: 0, onFare: false }));
-  let drawnMost = 0, slowed = 0, handedOn = 0;
+  let drawnMost = 0, slowed = 0, handedOn = 0, laneDrawn = 0, laneSlowed = 0, madeWay = 0;
   const riderOf = new Map();
   for (let tick = 0; tick < ticks; tick++) {
     const car = carAt(tick);
@@ -72,12 +78,17 @@ async function rideBeside({ trail, points, width }, ticks, carAt, walkerAt) {
       assert.deepEqual([phase, roll, roll], [cranks.rotation.x, front.rotation.x, back.rotation.x], `tick ${tick} bike ${b.place}: pedals and wheels`);
       if (riderOf.has(b.place) && riderOf.get(b.place) !== rider) handedOn++;
       riderOf.set(b.place, rider);
+      // (lane.mjs: the bike lane's riders are numbered from 100)
+      if (rider >= 100) laneDrawn++;
     }
     drawnMost = Math.max(drawnMost, shown.length);
     if (core.riders.some((r) => r.speed < r.cruise - 0.5)) slowed++;
+    if (core.laneRiders.some((r) => r.speed < r.cruise - 0.5)) laneSlowed++;
+    if (core.laneRiders.some((r) => r.up > 0.9)) madeWay++;
   }
   assert.equal(game.info().cyclists, core.riders.length);
-  return { drawnMost, slowed, handedOn };
+  assert.equal(game.info().laneCyclists, core.laneRiders.length);
+  return { drawnMost, slowed, handedOn, laneDrawn, laneSlowed, madeWay };
 }
 
 test('the drive\'s trail riders ride round the path and onto their bikes as the game\'s own, tick for tick', { timeout: 600_000 }, async () => {
@@ -107,6 +118,24 @@ test('the drive\'s trail riders ride round the path and onto their bikes as the 
   });
   assert.equal(crowded.drawnMost, TRAIL_POOL, 'the pool full');
   assert.ok(crowded.handedOn > 10, `bikes handed on to nearer riders (${crowded.handedOn} times)`);
+});
+
+test('the bike lane\'s riders ride the northbound Embarcadero and make way for the cab as the game\'s own, tick for tick', { timeout: 600_000 }, async () => {
+  const made = await gameTrail(await theCity());
+  const lane = await theLane();
+  assert.ok(lane && lane.length > 1000, `the green lane's line (${lane?.length} m)`);
+  // (the cab drives the traffic lane beside the bike lane, then into it and on up it, then back out; walkers on the lane ahead)
+  const ride = await rideBeside(made, 60 * 60, (tick) => {
+    const s = 80 + tick * DT * 9, into = tick < 60 * 15 ? -3.2 : tick < 60 * 40 ? 0 : -3.2;
+    const at = lane.at(s, into);
+    return { x: at.x, z: at.z, heading: at.heading, speed: 9, lateral: 0 };
+  }, (tick, i) => {
+    const p = lane.at(200 + i * 90 + tick * DT * 1.1, -0.3 + i * 0.3);
+    return { x: p.x, z: p.z, heading: p.heading };
+  }, { lane });
+  assert.ok(ride.laneDrawn > 100, `the lane's riders on the pool's bikes (${ride.laneDrawn} bike-ticks)`);
+  assert.ok(ride.laneSlowed > 60, `lane riders slowed for the cab, the walkers and one another (${ride.laneSlowed} ticks)`);
+  assert.ok(ride.madeWay > 30, `lane riders rode up onto the sidewalk as the cab came into the lane (${ride.madeWay} ticks)`);
 });
 
 test('the trail\'s kite fliers stand where view.js createKites stands them, and their kites swing and show as its own, tick for tick', { timeout: 600_000 }, async () => {
@@ -262,7 +291,11 @@ test('the drive core rides the trail\'s riders from the scene\'s record, and the
   assert.equal(bridge.trailLife(record), 26);
   assert.equal(createBridge(sliceText).trailLife(''), 0);
   const trail = trailOf(JSON.parse(record).points);
-  let last, compared = 0, drawn = 0;
+  // (the drive's bike lane is the game's: on the slice's route kerbs, as main.js's on its own)
+  const lane = await theLane(), info = module.trailInfo();
+  assert.equal(info.laneCyclists, Math.floor(lane.length / 62), 'lane.mjs: a rider for every 62 m of lane');
+  assert.ok(Math.abs(info.laneMetres - lane.length) < 1e-6, `the core's lane is the game's (${info.laneMetres} m against ${lane.length} m)`);
+  let last, compared = 0, drawn = 0, onLane = 0;
   for (let t = 0; t < 60 * 600; t++) {
     bridge.tick(MODES.assist, 13, 0, 0, 0, 0);
     last = module.stepAssist({ cruise: 13 });
@@ -272,12 +305,15 @@ test('the drive core rides the trail\'s riders from the scene\'s record, and the
     assert.deepEqual(Array.from(bridge.trailKites()), Array.from(module.trailKitesPacked()), `tick ${t}: the kites`);
     compared++;
     for (let i = 0; i < packed.length; i += TRAIL_ROW) {
-      // (each bike on the path, within its lane and turn of the centreline)
-      const [x, z] = [packed[i + 2], packed[i + 4]];
+      // (each bike on the path, within its lane and turn of the centreline; a bike lane rider within the lane's
+      // line and the 2.5 m it moves aside to let the cab by)
+      const [x, z] = [packed[i + 2], packed[i + 4]], laneRider = packed[i + 1] >= 100;
       let best = Infinity;
-      for (let s = 0; s <= trail.length; s += 0.5) { const p = trail.at(s); best = Math.min(best, Math.hypot(p.x - x, p.z - z)); }
+      if (laneRider) for (let s = 0; s <= lane.length; s += 0.5) { const p = lane.at(s); best = Math.min(best, Math.hypot(p.x - x, p.z - z)); }
+      else for (let s = 0; s <= trail.length; s += 0.5) { const p = trail.at(s); best = Math.min(best, Math.hypot(p.x - x, p.z - z)); }
       // (motion.mjs: each lane 0.84 m off the middle; the nearest point looked at within 0.25 m along)
-      assert.ok(best < 1, `tick ${t}: a bike ${best} m off the path`);
+      assert.ok(best < (laneRider ? 2.8 : 1), `tick ${t}: a bike ${best} m off its ${laneRider ? 'lane' : 'path'}`);
+      if (laneRider) onLane++;
       // (view.js: near within 155 m before the rider's step of a tick moves it on)
       assert.ok(Math.hypot(x - module.car.x, z - module.car.z) < 156, 'within the view\'s reach of the cab');
       drawn++;
@@ -287,4 +323,5 @@ test('the drive core rides the trail\'s riders from the scene\'s record, and the
   assert.equal(last.finished, 1, 'the assisted drive reached the line');
   assert.ok(compared > 20);
   assert.ok(drawn > 20, `${drawn} bikes seen by the line`);
+  assert.ok(onLane > 5, `${onLane} of them the bike lane's riders, up the Embarcadero`);
 });

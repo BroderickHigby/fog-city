@@ -402,7 +402,8 @@ export function createRaceSession(env, options = {}) {
         outcome = { won: settled.won, how: e.how, place, stakeCents: settled.stake?.cents ?? 0, purseCents: settled.purseCents, rewardCents: settled.rewardCents, order: keys, seconds: e.seconds,
           level: ladder ? level : 0, prize: ladder ? settled.prizeCents : null, stake: Math.abs(settled.stake?.cents ?? 0) === STAKE_CENTS, best, next: next ? { id: next.id, level: next.level, name: next.name } : null,
           cars: new Map(atLine.map((r) => [r.key, { name: r.name, at: r.at }])), rows: new Map(atLine.map((r) => [r.key, r])) };
-        finishSeen = { place, of: rivals.length + 1, seconds: e.seconds, title: ordinal(place) + ' of ' + (rivals.length + 1), clock: raceClock(e.seconds) };
+        finishSeen = { place, of: rivals.length + 1, seconds: e.seconds, title: ordinal(place) + ' of ' + (rivals.length + 1), clock: raceClock(e.seconds),
+          reward: settled.rewardCents ?? 0, purse: settled.purseCents ?? 0 };
         // (race/index.js: a car still short of the line has its time at the line at the player's speed; the nearest finisher
         // within PHOTO s is a photo finish)
         const lineAt = crossedAt.get('player'), v = Math.max(8, Math.hypot(lastCar?.speed ?? 20, lastCar?.lateral ?? 0));
@@ -846,11 +847,17 @@ export function createRaceSession(env, options = {}) {
     get hidden() { return hidden; },
     restoreCourse,
     /**
-     * Has the opening run paid at its line, the player across it (sticky/index.js: an opening run
-     * at its banner or result, `raceInfo.how === 'line' && result.reward > 0 && raceInfo.field.crossed.player > 0`)?
-     * The game then leaves the race at once and books the park ride (showFinish).
+     * The opening run at its banner or result with the field's result in (sticky/index.js frame:
+     * `raceInfo.openingRun && result && (info.phase === 'result' || info.phase === 'banner')`), and how
+     * it ended for the sticky: 'line' when the player finished there (`raceInfo.how === 'line' &&
+     * (result.reward > 0 || result.how === 'line' || result.seconds > 0) && raceInfo.field.crossed.player > 0`,
+     * which, the race ended at its line, asks only that the player crossed it: showFinish), else the
+     * race's own how ('left', 'forfeit': offerAgain); null before.
      */
-    paidFinish: () => Boolean(state.openingRun) && (state.phase === 'banner' || state.phase === 'result') && state.how === 'line' && paid > 0 && crossedAt.has('player'),
+    openingEnd: () => (state.openingRun && (state.phase === 'banner' || state.phase === 'result') && finishSeen
+      ? (state.how === 'line' && crossedAt.has('player') ? 'line' : state.how ?? 'left') : null),
+    /** What the opening run paid at its line (its $1,000), for the tests: 0 before or without. */
+    paidAtLine: () => paid,
     /** race/index.js stop (sticky/index.js leaveRace at the banner or the result: race-state.mjs stopRace, its 'end' handled). */
     stop() { const r = stopRace(state); state = r.state; handle(r.events); },
     /** The taxi's wallet now (taximeter.mjs read), and what the device keeps, the line's pay in it. */
@@ -890,7 +897,7 @@ export function createRaceSession(env, options = {}) {
       timing: { goTicks: GO_TICK, chimeTicks: TIMING.honkGap, bannerTicks: TIMING.banner, resultTicks: TIMING.result },
       // (the NOS meter: `pips` bursts of `pip` units; with the garage's larger tank five, as
       // progress/index.js fifthPip adds the fifth bottle to the HUD's four)
-      boost: { pip: BOOST.pip, pips: (progress()?.bottles?.() ?? BOOST.pips), max: (progress()?.bottles?.() ?? BOOST.pips) * BOOST.pip },
+      boost: { pip: BOOST.pip, pips: (progress()?.bottles?.() ?? BOOST.pips), max: (progress()?.bottles?.() ?? BOOST.pips) * BOOST.pip, rack: BOOST.rack },
       // (the waypoints: each gate and board's centre, the way its face looks, and their sizes; a
       // board with side -1 is mirrored to point left; one nearer the eye than near[1] m shrinks, gone at near[0])
       arrows: {

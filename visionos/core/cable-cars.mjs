@@ -73,7 +73,7 @@ export function riderLayout(id) {
   let k = 0;
   for (const s of [-1, 1]) {
     for (const z of [-3.55, -2.95, -2.35, -1.75, -1.15]) if (hash(id, k++) < 0.72) out.push(['sit', s * 0.98, 1.08, z, s > 0 ? -Math.PI / 2 : Math.PI / 2, 'rider']);
-    for (const z of [-3.25, -1.95, -0.85, 2.0]) if (hash(id, k++) < 0.55) out.push(['stand', s * 1.43, 0.49, z, s > 0 ? -Math.PI / 2 + 0.5 * s : Math.PI / 2 + 0.5 * s, 'board']);
+    for (const z of [-3.25, -1.95, -0.85, 3.25]) if (hash(id, k++) < 0.55) out.push(['stand', s * 1.43, 0.49, z, s > 0 ? -Math.PI / 2 + 0.5 * s : Math.PI / 2 + 0.5 * s, 'board']);
   }
   return out;
 }

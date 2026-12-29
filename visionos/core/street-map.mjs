@@ -1,8 +1,10 @@
 // The cab's street map as the web game's dashboard paints it, for the visionOS app. The game's
 // waterfront/street-map.js keeps two 768 px sheets of the streets round the cab, heading up, and
-// paints a fresh one (src/ui/map-atlas.ts paintAtlasSteps, then the coast's meadows, wetlands and
-// sand) once the cab has gone 45 m or turned 0.85 rad from the last; instruments.js drawMap then
-// draws the sheet under the route's line, the stop's ring and the cab's arrow each frame.
+// paints a fresh one (src/ui/map-atlas.ts paintAtlasSteps without names, then the coast's meadows,
+// wetlands and sand) once the cab has gone 45 m or turned 0.85 rad from the last; instruments.js
+// drawMap then draws the sheet under the route's line, the stop's ring, the main streets' names
+// upright on top (street-map.js names, map-names.mjs placeNames: since Dec 24, the names stay level
+// as the map turns) and the cab's arrow each frame.
 //
 // Here the game's own createStreetMap runs on the geography tools/export-map.mjs keeps round the
 // drive's streets, its sheets painted into a canvas that writes down what it is told (a list of
@@ -28,6 +30,18 @@ const OP = MAP_OPS;
 export const LETTER_EM = 0.56;
 
 const r6 = (v) => Math.round(v * 1e6) / 1e6, r3 = (v) => Math.round(v * 1e3) / 1e3;
+
+/**
+ * The dashboard's canvas and how the desktop page shows it (index.html `<canvas id="map" width="384" height="248">`,
+ * style.css #navcard width 190px, #map height 118px), and what instruments.js sizeLetters makes of that for the
+ * names: letters 12 px on the screen (`letters = 12 * canvas.width / shown`), drawn taller as the page shows the
+ * canvas flatter (`tall`), at most four names on a card over 150 px wide. No button stands on the headset's map
+ * (the game keeps its Map button's box free of names: `keep`).
+ */
+export const DASH = (() => {
+  const w = 384, h = 248, shownW = 190, shownH = 118;
+  return Object.freeze({ w, h, shownW, shownH, scale: 1.12, cx: w * 0.5, cy: h * 0.7, letters: 12 * w / shownW, tall: (h / shownH) / (w / shownW), most: shownW > 150 ? 4 : 2 });
+})();
 
 function textWidth(font, text) {
   const measure = globalThis.fcMeasureText;
@@ -183,6 +197,17 @@ export function createCoreStreetMap(record, { labels = true, whole = false } = {
       if (!drawn) return null;
       delivered = `${sheets.indexOf(drawn)}:${drawn.generation}`;
       return { id: delivered, words: drawn.words.slice(), ops: drawn.ops };
+    },
+    /**
+     * The main streets' names on the dash for the cab (x, z, heading), as instruments.js drawMap has street-map.js
+     * names write them (`map.names(ctx, car, { w, h, scale, cx: w * 0.5, cy: h * 0.7, tall, keep }, letters, street,
+     * namesMost)`, `street` the one the card names large, left off the map): the operations and words, in the
+     * canvas's pixels. Names shown last time stay where they are (placeNames `before`).
+     */
+    names(car, street = null) {
+      const canvas = recordingCanvas();
+      map.names(canvas.getContext(), car, { w: DASH.w, h: DASH.h, scale: DASH.scale, cx: DASH.cx, cy: DASH.cy, tall: DASH.tall, keep: [] }, DASH.letters, street, DASH.most);
+      return { words: canvas.words, ops: canvas.ops };
     },
     /** street-map.js streets: the street the car is on (the last one while it is off the road, a block at most) and the next across it. */
     streets: (car, look = true) => map.streets(car, look),

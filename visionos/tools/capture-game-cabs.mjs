@@ -135,9 +135,12 @@ async function pageBuild({ glb, sign, block, weather, ride, convertible }) {
   setLampWeather(weather);
   // createCab(scene, renderer, convertible, rideId) for a rival: no renderer here, no occupants
   const cabNode = model.getObjectByName('cab');
-  const build = new Function('T', 'model', 'body', 'cabNode', 'ride', 'convertible', 'renderer', 'occupants', 'finishGlass', 'fitHeadlight', 'createTaxiLighting',
+  // (the paint's marks, dents and street reflections, since Dec 24, are its shader's alone, car-finish/street-shine.js and
+  // wrecks/dent-shader.js: they change no value the export writes, so they stand in here as doing nothing)
+  const shaderOnly = { createScuffs: () => ({ list: [] }), SCUFFS: 6, scuffUniforms: () => ({}), createDents: () => ({ list: [] }), dentUniforms: () => ({}), dentPaint: (m) => m, streetShine: (m) => m };
+  const build = new Function('T', 'model', 'body', 'cabNode', 'ride', 'convertible', 'renderer', 'occupants', 'finishGlass', 'fitHeadlight', 'createTaxiLighting', ...Object.keys(shaderOnly),
     `${sign}\nconst headlights = [];\n${block}\nreturn { paints, sign, lighting, headlights, roof };`);
-  const made = build(T, model, body, cabNode, ride, convertible, null, null, finishGlass, fitHeadlight, createTaxiLighting);
+  const made = build(T, model, body, cabNode, ride, convertible, null, null, finishGlass, fitHeadlight, createTaxiLighting, ...Object.values(shaderOnly));
   // The lenses the game lights as the car brakes or backs (taxi-lighting/index.js: each its own
   // material, its glow `emissiveIntensity` set by apply() from the lamps' levels), each read at its
   // lamp's full level, with no lamp lit, and at a level between (one 20 ms step from dark: a filament

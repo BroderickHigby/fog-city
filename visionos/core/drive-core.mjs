@@ -23,6 +23,8 @@ import { makeRoute } from '../../waterfront/route.mjs';
 import { quickNearest } from './quick-nearest.mjs';
 import { makeMarinaFare } from '../../waterfront/marina-fare.mjs';
 import { OPENING_COURSE } from '../../waterfront/sticky/opening-course.mjs';
+import { clock as runClock, AGAIN_NOTE_S } from '../../waterfront/sticky/presidio-run.mjs';
+import { SHOW_S } from '../../waterfront/finish/look.mjs';
 import { makeCurbs, CURB_HEIGHT, CURB_BASE_LIFT } from '../../waterfront/curbs.mjs';
 import { trimJunctionCurbs } from '../../waterfront/embarcadero/curbs.mjs';
 import { createDrivingSurface } from '../../waterfront/landscape/driving-surface.mjs';
@@ -124,10 +126,11 @@ import { createBayFm } from './bay-fm.mjs';
 import { createParkLife, PARK_PART, PARK_SHAPES, PARK_HAIR, PARK_PROPS, PARK_PROP } from './park-life.mjs';
 import { createKites } from './kites.mjs';
 import { createTrailLife } from './trail-life.mjs';
+import { makeBikeLane } from '../../waterfront/marina-trail/lane.mjs';
 import { createCoreStreetMap } from './street-map.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 60;
+export const CORE_VERSION = 61;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -645,13 +648,17 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const finite = (v, fallback = 0) => (Number.isFinite(v) ? v : fallback);
 
 /**
- * The finish's note when the opening run pays and the park ride is booked (sticky/index.js
- * showFinish and showFinishNote: the course's name over it, its title and instruction, and
- * FINISH_NOTE_MS in seconds; its line is the race's place and time, as `ordinal(place) + ' of ' +
- * of` and `time(seconds)` word them). With no ride booked its instruction is the touch screen's
- * free-drive words (the headset has no E key to find a fare). A drift guard holds them.
+ * The finish's note after an opening run to its line (sticky/index.js showFinish and showFinishNote,
+ * FINISH_NOTE_MS in seconds): `title` when it paid the $1,000, else the place (`ordinal(place) + ' of '
+ * + of`); its line the place and the loop's clock, or the clock and the purse (`' · purse +$' +
+ * Math.round(r.purse / 100)`); `booked`, its instruction when the ride to Fort Point is booked
+ * (?loopFare=1 only); no kicker over it (showFinishNote's `''`). The getaway that the game starts
+ * there by default (second-game.mjs, "Next: a getaway") is not carried, so the note says no next.
+ * A race left before its line has offerAgain's note: `unfinished`, `noReward`, the course's name
+ * over them, for AGAIN_NOTE_S. A drift guard holds them.
  */
-export const PARK_NOTE = Object.freeze({ title: 'You earned $1,000', booked: 'Brake · Marina Blvd pickup', unbooked: 'Keep driving', seconds: 7, course: OPENING_COURSE.name });
+export const PARK_NOTE = Object.freeze({ title: 'You earned $1,000', booked: 'Brake · Marina Blvd pickup', seconds: 7, course: '',
+  unfinished: 'Race unfinished', noReward: 'No finish reward', againSeconds: AGAIN_NOTE_S, againCourse: OPENING_COURSE.name, purse: (cents) => ' · purse +$' + Math.round(cents / 100) });
 
 /**
  * The park ride's way (waterfront/marina-fare.mjs makeMarinaFare from the course's line, main.js
@@ -1080,12 +1087,17 @@ export function createDriveCore(source, options = {}) {
   // The air taxis over the city (core/air-taxis.mjs), on the same clock.
   const airTaxis = harness ? null : createAirTaxis();
   let scenic = 0;
-  // The groups of people doing things together on Marina Green and in Golden Gate Park (the game's
-  // park life, core/park-life.mjs), on the drawn ground; a group on ground the slice does not hold
-  // is never drawn (its ground is not known). Asleep while the cab is far from every park.
+  // The groups of people doing things together on Marina Green, in Golden Gate Park and, since Dec 22,
+  // all along the drive (the game's park life, core/park-life.mjs: the Ferry Building's plaza, the acts
+  // of the sidewalks, Crissy Field), on the drawn ground, and the sidewalk acts on the kerbs' stone top
+  // (main.js `const sidewalk = (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z);`); a group on
+  // ground the slice does not hold is never drawn (its ground is not known). Asleep while the cab is
+  // far from every group.
+  const sidewalkTop = (x, z) => routeStoneTop(x, z) ?? sides?.stoneTop(x, z) ?? null;
   const parkLife = harness ? null : createParkLife({
     ground: terrainGround,
     grounded: (x, z) => !world.tileGround || world.tileGround.has(cellKey(Math.floor(x / TILE_SIZE_M), Math.floor(z / TILE_SIZE_M))),
+    sidewalk: sidewalkTop,
   });
   // Marina Green's kites (marina-boulevard/index.js createKites, core/kites.mjs), over the game's
   // road ground under each reel; flown by the page's clock while the cab is within reach of the Green
@@ -1448,8 +1460,9 @@ export function createDriveCore(source, options = {}) {
    * riders on from its load). Returns how many riders there are (0 for none, or in the harness).
    */
   function trailRiders(given) {
-    // (its kite fliers on main.js's `ground`, as view.js createKites stands them)
-    if (!trailLife && given != null && !harness) trailLife = createTrailLife(typeof given === 'string' ? JSON.parse(given) : given, { ground });
+    // (its kite fliers on main.js's `ground`, as view.js createKites stands them; and the northbound Embarcadero's
+    // bike lane riders, main.js `lane:params.get('busy')==='0'?null:makeBikeLane(routeCurbs.segments),laneTop:curbTop`)
+    if (!trailLife && given != null && !harness) trailLife = createTrailLife(typeof given === 'string' ? JSON.parse(given) : given, { ground, lane: makeBikeLane(curbs.segments), laneTop: routeStoneTop });
     return trailLife?.riders.length ?? 0;
   }
   // The dashboard's street map (core/street-map.mjs: the game's street-map.js on tools/export-map.mjs's
@@ -1474,7 +1487,11 @@ export function createDriveCore(source, options = {}) {
     const from = Math.max(0, s - 260), to = Math.min(way.length, s + 290);
     for (let at = from; at <= to; at += 3) { const p = way.at(at); line.push(finite(p.x), finite(p.z)); }
     const target = shift ? shift.target() : null;
-    return { car: [finite(car.x), finite(car.z), finite(car.heading)], sheet, route: line, target: target ? [finite(target.x), finite(target.z)] : null };
+    // (instruments.js paint: `const { here, ahead } = map.streets(car, !target);` ... `drawMap(car, pos, target, here, Boolean(goal))`;
+    // drawMap: `map.names(ctx, car, { w, h, scale, cx: w * 0.5, cy: h * 0.7, tall, keep }, letters, street, namesMost);`)
+    const { here = null } = streetMap.streets({ x: car.x, z: car.z, heading: car.heading }, false) ?? {};
+    const names = streetMap.names({ x: car.x, z: car.z, heading: car.heading }, here);
+    return { car: [finite(car.x), finite(car.z), finite(car.heading)], sheet, route: line, target: target ? [finite(target.x), finite(target.z)] : null, names };
   }
   /** The drawn sheet's words ({ id, words }; mapSheetOps then hands its operations), or null. */
   function mapSheet() {
@@ -1489,6 +1506,10 @@ export function createDriveCore(source, options = {}) {
   /** The bikes drawn after the last tick (core/trail-life.mjs TRAIL_ROW each, the nearest rider's first), or none. */
   function trailPacked() {
     return trailLife ? Float64Array.from(trailLife.packed(), (n) => finite(n)) : new Float64Array(0);
+  }
+  /** The trail life's own counts (core/trail-life.mjs info: its riders, the bike lane's riders and the lane's metres, bikes drawn), or null without the record. */
+  function trailInfo() {
+    return trailLife ? trailLife.info() : null;
   }
   /** The trail's kites and their lines drawn after the last tick (core/trail-life.mjs kitesPacked, TRAIL_KITE_PART each), or none. */
   function trailKitesPacked() {
@@ -1652,6 +1673,7 @@ export function createDriveCore(source, options = {}) {
    * (`fareKerb.release(car, fareTarget(fare) ? fare : race.active() ? parkTrip?.fare : null)`).
    */
   function releaseStops() {
+    // (and through the place's seconds after the line, until sticky books it)
     const fare = shift?.target() ? shift.fare : race?.active() ? parkTrip?.fare : null;
     if (fareKerb.release(car, fare)) holdClearway();
   }
@@ -2109,6 +2131,8 @@ export function createDriveCore(source, options = {}) {
     parkBooked = false;
     parkTried = false;
     leftRace = null;
+    finishAt = -1;
+    finishSeen = null;
     legBest = 0;
     // (and a shift left before its end: the cab is on the course's own streets again)
     shift = null;
@@ -2321,8 +2345,9 @@ export function createDriveCore(source, options = {}) {
     kerbView();
     kerbWholeView(true);
     coneView();
-    // (main.js reserveParkRide, which sticky/index.js asks for as its opening run starts)
-    if (!picked) reserveParkRide();
+    // (main.js reserveParkRide, which sticky/index.js asks for as its opening run starts, with ?loopFare=1:
+    // `if (ferry && loopFare) act.reserveParkRide(opening.course)`)
+    if (!picked && loopFare) reserveParkRide();
     return frame();
   }
 
@@ -2377,15 +2402,27 @@ export function createDriveCore(source, options = {}) {
     return createBumpMeter({ get: () => ({ mode: fareNow?.guided ? 'tour' : 'driver', fare: shift?.fare ?? null, walking: null }), mood: (trip) => run?.moodOf(trip) ?? null });
   }
 
-  // ---- The park ride (waterfront/marina-fare.mjs): the ride the game offers after the opening race.
-  // main.js reserves it as the race starts (reserveParkRide: from the race's line, the rider's kerb
-  // planned before it streams in) and the game books it when the race pays at its line
-  // (sticky/index.js showFinish: `leaveRace(); const booked = r.reward && act.startParkRide();`):
-  // the race ends there and then, the street has its cars back, and the taxi drives on to pick the
-  // rider up on Marina Boulevard and take them to Golden Gate Park, over the slice's park way.
-  let parkTrip = null, rideDispatch = null, parkBooked = false, parkTried = false, leftRace = null, legBest = 0;
+  // ---- The opening run's finish (sticky/index.js showFinish) and the ride to Fort Point
+  // (waterfront/marina-fare.mjs). At the opening run's banner or result the game leaves the race at
+  // once (leaveRace: the street has its cars back, the fans by the line cheer on); to its line, the
+  // place has the screen for SHOW_S (finish/), then the note, and the taxi drives on. Since
+  // 2026-12-24 the ride is the game's only with ?loopFare=1 (the owner: "dropping off a passenger as
+  // the second game isn't very fun"; by default the getaway starts there, second-game.mjs, which the
+  // headset does not carry): `options.loopFare` asks for it. Then main.js reserves it as the race
+  // starts (reserveParkRide: from the race's line, the rider's kerb planned before it streams in)
+  // and sticky books it with the note (`const booked = ferry && loopFare && act.startParkRide();`):
+  // the taxi picks the rider up on Marina Boulevard and takes them to Fort Point, over the slice's
+  // park way. (In the headless drive, with no guided cab's rules, the race runs on to its own end.)
+  const loopFare = Boolean(options.loopFare);
+  let parkTrip = null, rideDispatch = null, parkBooked = false, parkTried = false, leftRace = null, legBest = 0, finishAt = -1, finishSeen = null;
   /** The cab is on the park ride's own streets now (its fare booked: main.js navigation, the ride's route). */
   const onLeg = () => parkBooked && navigation !== route;
+  /**
+   * The way on from the course the cab may take: the booked ride's streets, or after an opening run
+   * left with no ride the ride's way on from the line (the taxi drives on; the slice holds the city
+   * along it, one street with the course on Marina Blvd); null otherwise.
+   */
+  const legWay = () => (onLeg() ? navigation : leftRace && !parkBooked && parkWay ? parkWay : null);
   /** Where the ride's streets and the course's are one (Marina Blvd past the line), within this of each other they count as the ride's. */
   const LEG_SHARED_M = 2;
   // (main.js `dispatch`, over the city's streets: here the slice's, which hold the ride's whole way)
@@ -2404,41 +2441,73 @@ export function createDriveCore(source, options = {}) {
     if (parkTrip) holdStops(parkTrip.route, parkTrip.fare);
   }
   /**
-   * sticky/index.js showFinish, once the opening run has paid at its line: leaveRace (race/index.js
-   * stop, its 'end': the street's cars back) and main.js startParkRide (the ride reserved at the
-   * start, or one made now from where the cab is), booked by hand on a fare session that keeps the
-   * race's wallet. Where no ride can be had the race goes on to its own end, as before.
+   * sticky/index.js, its frame after main.js's, at the opening run's banner or result, once
+   * (opening.finishShown): to the line, showFinish (`leaveRace();`, then after SHOW_S the ride if
+   * asked for and the note); else offerAgain's note at once, the race left unless it was forfeit.
    */
-  function startParkRide() {
-    // (the ride is driven by the guided cab's rules over the slice's streets: none without them,
-    // and the race runs on to its own end as it did before the ride came)
-    if (!parkWay || !guide || !slice.race) return false;
+  function showFinish(end) {
     const ended = race;
-    const wallet = ended.wallet(), store = ended.kept();
-    const trip = parkTrip ?? makeMarinaFare({ dispatch: parkDispatch(), car, sequence: wallet.rides + 1, canLoad: canPlanLoad });
-    parkTrip = null;
-    if (!trip) return false;
+    finishSeen = ended.finishResult?.() ?? null;
+    if (end !== 'forfeit') leaveRace();
+    if (end === 'line') { finishAt = tick + Math.round(SHOW_S / DT); return; }
+    events.push({ type: 'park', booked: false, title: PARK_NOTE.unfinished, line: PARK_NOTE.noReward, instruction: '', seconds: PARK_NOTE.againSeconds, name: PARK_NOTE.againCourse });
+  }
+  /**
+   * sticky/index.js leaveRace at the banner or the result (race/index.js stop, its 'end': the
+   * street's cars back). As reset leaves a race: its effects and the streetcars it held go; the fans
+   * keep cheering by the line (race/index.js drawFans); the race's kerbs stay clear after it
+   * (race/index.js: "they stay away after it, so none pops back in beside the finish"). A 'leave'
+   * event says so; the drive goes on along the course and the ride's way.
+   */
+  function leaveRace() {
+    const ended = race;
     for (const e of ended.takeEvents()) events.push(e);
     ended.stop();
     for (const e of ended.takeEvents()) events.push(e);
-    // (as reset leaves a race: its effects and the streetcars it held; the fans keep cheering by the
-    // line through the hand-off, race/index.js drawFans)
     leftRace = ended;
     race = null;
     raceFx = null;
     railHeld = null;
-    // (the race's kerbs stay clear after it, race/index.js: "they stay away after it, so none pops back in beside the finish")
+    const near = route.nearest(car.x, car.z);
+    progress = { ...rejoinProgress(progress, near), best: Math.max(progress.best, near.s) };
+    legBest = parkWay ? parkWay.nearest(car.x, car.z).s : 0;
+    // (the guided cab and the road's rules on the way on: main.js changeLeg, as for a ride's streets)
+    if (parkWay) legTo(parkWay);
+    help = createHelp();
+    events.push({ type: 'leave' });
+    parkedView(true);
+    kerbWholeView(true);
+  }
+  /**
+   * showFinish after the place's SHOW_S: none if the player went on already (`if (get().fare ||
+   * ['grid', 'countdown', 'racing'].includes(race.info().phase)) return;`), else the ride to Fort
+   * Point when asked for and the note (showFinishNote, FINISH_NOTE_MS).
+   */
+  function noteFinish() {
+    finishAt = -1;
+    if (race || shift?.target()) return;
+    const booked = loopFare && startParkRide();
+    const r = finishSeen ?? { place: 1, of: 1, seconds: 0, title: '', clock: runClock(0), reward: 0, purse: 0 };
+    const placeText = r.title, clock = runClock(r.seconds);
+    events.push({ type: 'park', booked, title: r.reward ? PARK_NOTE.title : placeText,
+      line: r.reward ? placeText + ' · ' + clock : clock + (r.purse ? PARK_NOTE.purse(r.purse) : ''),
+      instruction: booked ? PARK_NOTE.booked : '', seconds: PARK_NOTE.seconds, name: PARK_NOTE.course });
+  }
+  /**
+   * main.js startParkRide (the ride reserved at the start, or one made now from where the cab is),
+   * booked by hand on a fare session that keeps the race's wallet.
+   */
+  function startParkRide() {
+    // (the ride is driven by the guided cab's rules over the slice's streets: none without them)
+    if (!parkWay || !guide || !slice.race || !leftRace) return false;
+    const wallet = leftRace.wallet(), store = leftRace.kept();
+    const trip = parkTrip ?? makeMarinaFare({ dispatch: parkDispatch(), car, sequence: wallet.rides + 1, canLoad: canPlanLoad });
+    parkTrip = null;
+    if (!trip) return false;
     shift = createFareSession(fareHost(), { kept: store, tick, storage: hintStore });
     bumps = createRideBumps();
     parkBooked = shift.book(trip, true);
     legBest = navigation.nearest(car.x, car.z).s;
-    const near = route.nearest(car.x, car.z);
-    progress = { ...rejoinProgress(progress, near), best: Math.max(progress.best, near.s) };
-    help = createHelp();
-    // (sticky/index.js showFinishNote: the result at the top for FINISH_NOTE_MS, and what to do now)
-    const finish = ended.finishResult?.() ?? null;
-    events.push({ type: 'park', booked: parkBooked, title: PARK_NOTE.title, line: finish ? finish.title + ' · ' + finish.clock : '',
-      instruction: parkBooked ? PARK_NOTE.booked : PARK_NOTE.unbooked, seconds: PARK_NOTE.seconds, name: PARK_NOTE.course });
     parkedView(true);
     kerbWholeView(true);
     return parkBooked;
@@ -2498,9 +2567,10 @@ export function createDriveCore(source, options = {}) {
     }
     let pose, speed, other = null;
     if (race) ({ pose, speed } = race.respawn(speedHistory[0] ?? car.speed));
-    else if (onLeg() && navigation.nearest(car.x, car.z).dist <= route.nearest(car.x, car.z).dist + LEG_SHARED_M) {
-      // (the park ride: back on its own streets, behind the furthest the cab came along them)
-      pose = respawnPose(navigation, { best: Math.max(COURSE.start, legBest) });
+    else if (legWay() && legWay().nearest(car.x, car.z).dist <= route.nearest(car.x, car.z).dist + LEG_SHARED_M) {
+      // (the park ride, or the way on after a race left with no ride: back on its own streets, behind
+      // the furthest the cab came along them)
+      pose = respawnPose(legWay(), { best: Math.max(COURSE.start, legBest) });
       speed = respawnSpeed(speedHistory[0] ?? car.speed);
     } else if (courseWays.length && (other = otherNear(car.x, car.z)) && other.dist < route.nearest(car.x, car.z).dist) {
       // (another course's streets, nearer than the drive's course: back on that course behind the cab)
@@ -2805,10 +2875,13 @@ export function createDriveCore(source, options = {}) {
       people.before?.(before);
       // (main.js: `promenade.state.closed = streetClosed; promenade.state.fans = streetClosed && Boolean(race?.lined?.());`,
       // race/index.js lined: the opening race's fans along the kerb; promenade/race-quiet.mjs keeps the busy sidewalks' extra
-      // people away while a race starts. The crowd's `others`, the people of other modules it may knock over, the headset has
-      // not: the run club, the trail's cyclists, the park's folk and the race's fans keep their own paths, the README's gap list.)
+      // people away while a race starts. And `promenade.state.others = runClub.people().concat(trailLife.cyclists(),
+      // parkLifeCode?.parkFolks() ?? [], crowdFolks(), race?.fans?.() ?? []);`, the people of other modules the crowd's
+      // tumble knocks over: the park's grown-ups near the cab as its last frame drew them. The run club, the trail's
+      // cyclists, the near crowds of the city's own places and the race's fans keep their own paths: the README's gap list.)
       crowd.closed = streetClosed;
       crowd.fans = streetClosed && Boolean(stand && race?.openingRun());
+      crowd.others = parkLife?.folks() ?? [];
       stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);
     }
     // (main.js step, after the crowd's: a stop for traffic is given its time, a blow is charged, and the ride moves on)
@@ -2887,8 +2960,9 @@ export function createDriveCore(source, options = {}) {
       // (a playground trial counting, running or showing its result keeps the cab on its own course,
       // as the race keeps it on the race's: within the course's reach of either it is not off)
       const trial = playground?.course();
-      // (on the park ride the cab may be on the ride's own streets: within reach of them it is not off)
-      const leg = onLeg() ? navigation.nearest(car.x, car.z) : null;
+      // (on the park ride the cab may be on the ride's own streets, and after a race left with no ride
+      // on the ride's way: within reach of them it is not off)
+      const leg = legWay()?.nearest(car.x, car.z) ?? null;
       if (leg && leg.dist < COURSE.onRoute) legBest = Math.max(legBest, leg.s);
       // (the other courses' streets, which the slice carries too: on one of them the cab is not off)
       const other = otherNear(car.x, car.z);
@@ -2912,9 +2986,11 @@ export function createDriveCore(source, options = {}) {
       options.raceFxTap?.(DT, input, view);
       raceFx.update(DT, input, view);
     }
-    // (sticky/index.js, its frame after main.js's: an opening run paid at its line books the park
-    // ride, once: opening.finishShown keeps it to the race's first frame at the line)
-    if (race?.paidFinish() && !parkTried) { parkTried = true; startParkRide(); }
+    // (sticky/index.js, its frame after main.js's: the opening run at its banner or result, once
+    // (opening.finishShown); the headless drive, with no guided cab's rules, lets the race run on)
+    const end = guide ? race?.openingEnd() : null;
+    if (end && !parkTried) { parkTried = true; showFinish(end); }
+    if (finishAt >= 0 && tick >= finishAt) noteFinish();
     stepRun();
     stepPlayground(guided);
     stepGarage();
@@ -3433,7 +3509,8 @@ export function createDriveCore(source, options = {}) {
       wheel0: suspension.wheels[0], wheel1: suspension.wheels[1], wheel2: suspension.wheels[2], wheel3: suspension.wheels[3],
       routeS: near.s, routeD: near.d, routeDist: near.dist, best: counted.best,
       // (the park ride's drive is done once its fare is no longer in hand: paid, given up or run out)
-      finished: (race ? race.crossed() : parkBooked ? !shift?.target() : progress.best >= def.finish) ? 1 : 0, wrongWay: wrongWay(counted) ? 1 : 0,
+      // (an opening run left at its line with no ride: the taxi drives on, as the game's does)
+      finished: (race ? race.crossed() : parkBooked ? !shift?.target() : leftRace ? false : progress.best >= def.finish) ? 1 : 0, wrongWay: wrongWay(counted) ? 1 : 0,
       offer: OFFERS[help.offer] ?? 0, rejoinIn: help.rejoinIn ?? -1, recoveries,
       toppled, hitSpeed, kerb: kerb ? 1 : 0, soft: roadFeel.soft, tumble: suspension.tumble ? 1 : 0,
       throttle: lastInput.throttle, steerInput: lastInput.steer,
@@ -3529,7 +3606,7 @@ export function createDriveCore(source, options = {}) {
     streetKit: kit,
     /** The Marina harbour's grade (core/harbor.mjs createHarbor: model, contact, nearby), or null. */
     harbor,
-    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, trailRiders, trailPacked, trailKitesPacked, useStreetMap, mapView, mapSheet, mapSheetOps, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, trailRiders, trailPacked, trailInfo, trailKitesPacked, useStreetMap, mapView, mapSheet, mapSheetOps, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /**
      * The tyres' marks (core/tyre-marks.mjs): the ring's size, the packed layout and the stripe's
      * edge as the game paints it (segments 0 with no marks: the headless harness, or `tyreMarks: false`).
@@ -3642,6 +3719,8 @@ export function createDriveCore(source, options = {}) {
     airTaxis,
     /** The park's groups (core/park-life.mjs createParkLife), for tests; null in the harness. */
     parkLife,
+    /** The sidewalk acts' ground (main.js `sidewalk`: the kerbs' stone top, or null), for tests. */
+    sidewalkTop,
     /** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */
     get streetcarRiders() { return insideBodies; },
     /** The scrape the impact tracker heard on the last tick (impacts.mjs update's `scrape`, as street-audio.js hands voices.scrape), for tests; null when nothing slid. */

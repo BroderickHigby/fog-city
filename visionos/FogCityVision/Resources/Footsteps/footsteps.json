@@ -2,15 +2,14 @@
  "format": "fog-city-vision-footsteps",
  "formatVersion": 1,
  "inputs": {
-  "waterfront/street-audio.js": "ed90fd8dc03d922fe7d557c416b2c48ca2b1f677fef55e2ed3eb69d98fc48836",
+  "waterfront/street-audio.js": "8cb241b9ea9ba4eaf96293bccffd3617c1500a3f5a1993a8bcf54b9ad8f6f0d0",
   "waterfront/promenade/footsteps.mjs": "d2af93f3c3163961800d2d000312f8f185587846a3e9e989a99d519e4cd50653",
-  "public/audio/step-1.mp3": "b3959aed64ab9aa43f0adaf304403309574a10baf3823333175c30e8a29ff7d0",
-  "public/audio/step-2.mp3": "cf07f30749b6053fdb28ea2e5f88908be9773834453f2f4572bb5e7296dec620",
-  "public/audio/step-3.mp3": "7940652e9e06b8cd04e677572d7fa197fa01171acd476786d592143534b41325",
-  "public/audio/step-4.mp3": "9c208f0559de820bd0eb54af9a29a60d220c7cc16baa493619a096d59d53a0e4",
+  "waterfront/sound-bank.json": "3544ee798f464ebb406099db8d6802c27d7a183d11445aad9b08a72d5ad00277",
+  "waterfront/sound-bank.mjs": "61ec660b5771bfbe97296ee62ca43b3af51ce6b30a6aeb64348db0e355a13e8e",
+  "public/audio/city-fx-456dcd72b3.mp3": "456dcd72b33a27c49f4effb0a2fce796c4556c417e2d86f903c7bd6d94b8ae0c",
   "render": "07bcc504b982e5e7607a1c69709db1489680bc4d494ae3683f42319b64b25b66",
-  "visionos/tools/capture-footsteps.mjs": "dd5c075a0a500ac8dd670b13e5ac47849c30ff4a13592eae619ae22e9cfb3201",
-  "visionos/tools/door-sounds-entry.mjs": "b50089bcd45ff9378f5456ef544f22c249bc2a6383688b9c448d3fd1d867f7ca"
+  "visionos/tools/capture-footsteps.mjs": "72110f0ff96df936c0924f1d03b891b91eecfe015cf56d23ffaede1d550b9a11",
+  "visionos/tools/door-sounds-entry.mjs": "3cb3bcd8b0443e6e759869361b9ce196d0fc24b3ceeeeeed89c041a161a1d61f"
  },
  "source": "waterfront/promenade/footsteps.mjs update(), waterfront/street-audio.js play()",
  "rendered": {
@@ -31,15 +30,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.8794965,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.7217292
    },
-   "sha256": "1abb2d62feed73fbc93eb440c1c8e32b4fe518e70529722a53166732932151b4",
-   "bytes": 22642,
+   "sha256": "5e2c4b7419f0d48b96748e87c641b8e595492a7ebb4a4af2ffa98c2479e4a5e4",
+   "bytes": 75590,
    "sampleRate": 48000,
-   "seconds": 0.2354,
-   "peak": 0.59484,
-   "rms": 0.09823,
-   "firstTenth": 0.99887
+   "seconds": 0.78694,
+   "peak": 0.81442,
+   "rms": 0.03084,
+   "firstTenth": 0.94094
   },
   "step-1-1": {
    "file": "step-1-1.wav",
@@ -52,15 +51,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.8358881,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.7217292
    },
-   "sha256": "43c7b4dffc58059f5cfcdf65bd017c9783cb60905f992d346289efa2b0b91899",
-   "bytes": 22106,
+   "sha256": "798dca816e0adb6c8b00229003bfc92128b8b88ddae98e2ed11741b745e1f487",
+   "bytes": 73682,
    "sampleRate": 48000,
-   "seconds": 0.22981,
-   "peak": 0.5949,
-   "rms": 0.09805,
-   "firstTenth": 0.99916
+   "seconds": 0.76706,
+   "peak": 0.81484,
+   "rms": 0.03088,
+   "firstTenth": 0.9414
   },
   "step-1-2": {
    "file": "step-1-2.wav",
@@ -73,15 +72,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.6569012,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.7217292
    },
-   "sha256": "83b8dbff609027ad3910d22b6c78c176e9624fc2b6605d19902b8d54b49da7f6",
-   "bytes": 21598,
+   "sha256": "e21bb42bbfa8f19a5893ef6d4c0500ea1c1a55529d62aa05cb4c3d6b2e48ff2f",
+   "bytes": 71850,
    "sampleRate": 48000,
-   "seconds": 0.22452,
-   "peak": 0.59502,
-   "rms": 0.09787,
-   "firstTenth": 0.99937
+   "seconds": 0.74798,
+   "peak": 0.81368,
+   "rms": 0.0309,
+   "firstTenth": 0.94174
   },
   "step-1-3": {
    "file": "step-1-3.wav",
@@ -94,15 +93,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.5242274,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.7217292
    },
-   "sha256": "9c69cc954399dc26352c85686670685fce303e40ec1d75cb3e36448b6055aca5",
-   "bytes": 21092,
+   "sha256": "1df5e892cf9be2b0b94a850bf66ef2353ec940761019b3a4a84da59dd9322196",
+   "bytes": 70128,
    "sampleRate": 48000,
-   "seconds": 0.21925,
-   "peak": 0.59511,
-   "rms": 0.09776,
-   "firstTenth": 0.99951
+   "seconds": 0.73004,
+   "peak": 0.81307,
+   "rms": 0.03093,
+   "firstTenth": 0.94238
   },
   "step-1-4": {
    "file": "step-1-4.wav",
@@ -115,15 +114,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.9511893,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.7217292
    },
-   "sha256": "0d6e279c5420cd1216e27173bfb3b8a86c4230e11810ad327c145867a683ee6f",
-   "bytes": 20632,
+   "sha256": "d36aaef2f962f7b4ebb4d374e9c6a7a270907029989c8a6e03c383634e10ef49",
+   "bytes": 68490,
    "sampleRate": 48000,
-   "seconds": 0.21446,
-   "peak": 0.5952,
-   "rms": 0.09758,
-   "firstTenth": 0.99961
+   "seconds": 0.71298,
+   "peak": 0.81289,
+   "rms": 0.03095,
+   "firstTenth": 0.94305
   },
   "step-1-5": {
    "file": "step-1-5.wav",
@@ -136,15 +135,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.7804456,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.7217292
    },
-   "sha256": "3f4abb0afd28985232c35c82afae9b5590cbeee9f7a99a0d7defc4d05e89ff38",
-   "bytes": 20194,
+   "sha256": "acb8ae60ac14fcf76789ba633ec3a1e287eceb2b7c40abe7ac5bdaaea52373b6",
+   "bytes": 66930,
    "sampleRate": 48000,
-   "seconds": 0.2099,
-   "peak": 0.59532,
-   "rms": 0.09743,
-   "firstTenth": 0.99969
+   "seconds": 0.69673,
+   "peak": 0.81198,
+   "rms": 0.03097,
+   "firstTenth": 0.94414
   },
   "step-2-0": {
    "file": "step-2-0.wav",
@@ -157,15 +156,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.468749,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.834625
    },
-   "sha256": "57cd04115687a666448a2283075f8adc4060e93bfde41e5d117164d60e92e5f7",
-   "bytes": 23256,
+   "sha256": "9a1f8ba2a40cd1ab674aebaddcb97e6afc8566912a269b069e82f0c47cdd0756",
+   "bytes": 87044,
    "sampleRate": 48000,
-   "seconds": 0.24179,
-   "peak": 0.49199,
-   "rms": 0.08128,
-   "firstTenth": 0.99823
+   "seconds": 0.90625,
+   "peak": 0.72433,
+   "rms": 0.04127,
+   "firstTenth": 0.9356
   },
   "step-2-1": {
    "file": "step-2-1.wav",
@@ -178,15 +177,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.9788717,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.834625
    },
-   "sha256": "1af8856af27173f44232addcd356711d97d7e6dff9080d4caad40666e7283f1b",
-   "bytes": 22704,
+   "sha256": "31f4c0842b0073d18cabdb2593de37691636f423c862c5433df89e4e22f27187",
+   "bytes": 84840,
    "sampleRate": 48000,
-   "seconds": 0.23604,
-   "peak": 0.49205,
-   "rms": 0.0811,
-   "firstTenth": 0.9987
+   "seconds": 0.88329,
+   "peak": 0.72655,
+   "rms": 0.04129,
+   "firstTenth": 0.93789
   },
   "step-2-2": {
    "file": "step-2-2.wav",
@@ -199,15 +198,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.8192319,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.834625
    },
-   "sha256": "9faf04019c5252050f14c1186330f6531d20a45bcc2adff683f1d212c952d27f",
-   "bytes": 22180,
+   "sha256": "f3115f92c717def4fc8ec412ac72761cabafe4d785523f8295803e22ce37fe4b",
+   "bytes": 82748,
    "sampleRate": 48000,
-   "seconds": 0.23058,
-   "peak": 0.49208,
-   "rms": 0.08095,
-   "firstTenth": 0.99896
+   "seconds": 0.8615,
+   "peak": 0.73162,
+   "rms": 0.04132,
+   "firstTenth": 0.94036
   },
   "step-2-3": {
    "file": "step-2-3.wav",
@@ -220,15 +219,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.6475858,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.834625
    },
-   "sha256": "15b91a702ebc404ab02a27b1334b642b96cb533a4c4dadd173457ab2c92ea2cf",
-   "bytes": 21684,
+   "sha256": "1efabcc30cdbd5fa75d79756c6fd434d159a062608803314d41fdaa9d8afb38a",
+   "bytes": 80758,
    "sampleRate": 48000,
-   "seconds": 0.22542,
-   "peak": 0.49211,
-   "rms": 0.0808,
-   "firstTenth": 0.99922
+   "seconds": 0.84077,
+   "peak": 0.73583,
+   "rms": 0.04134,
+   "firstTenth": 0.94412
   },
   "step-2-4": {
    "file": "step-2-4.wav",
@@ -241,15 +240,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.5142437,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.834625
    },
-   "sha256": "2758d4cb4a66f928677da5b969244231e8fa83715a703566e84f7bfadeece99b",
-   "bytes": 21210,
+   "sha256": "057a1ecfa93318a1aab3dcdd938fde20593c6c9cb6184ffeefa040de2be1dfe6",
+   "bytes": 78864,
    "sampleRate": 48000,
-   "seconds": 0.22048,
-   "peak": 0.49217,
-   "rms": 0.08065,
-   "firstTenth": 0.99937
+   "seconds": 0.82104,
+   "peak": 0.73931,
+   "rms": 0.04136,
+   "firstTenth": 0.94591
   },
   "step-2-5": {
    "file": "step-2-5.wav",
@@ -262,15 +261,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.9428742,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.834625
    },
-   "sha256": "5a80a82c230a3f9c68f1a347cb6a808490e1250685f3f17bc1ed3091d1d2697f",
-   "bytes": 20758,
+   "sha256": "da6025568b2be3ecdefd356a7c3ca36adf16b840ac3054a09d06d1456dc292c8",
+   "bytes": 77060,
    "sampleRate": 48000,
-   "seconds": 0.21577,
-   "peak": 0.4922,
-   "rms": 0.08052,
-   "firstTenth": 0.99945
+   "seconds": 0.80225,
+   "peak": 0.74456,
+   "rms": 0.04138,
+   "firstTenth": 0.94791
   },
   "step-3-0": {
    "file": "step-3-0.wav",
@@ -283,15 +282,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.5712876,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.73675
    },
-   "sha256": "47fe5400b9b50b803bcaf569959f51777c7dedb9a00f5af2a7742b4938c9180c",
-   "bytes": 23320,
+   "sha256": "3b8ce770b72b7abee7b18242f340c613ed74628d12328cfc9224801aad76a4e8",
+   "bytes": 77148,
    "sampleRate": 48000,
-   "seconds": 0.24246,
-   "peak": 0.55611,
-   "rms": 0.09353,
-   "firstTenth": 0.99791
+   "seconds": 0.80317,
+   "peak": 0.79513,
+   "rms": 0.04832,
+   "firstTenth": 0.67773
   },
   "step-3-1": {
    "file": "step-3-1.wav",
@@ -304,15 +303,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.5415785,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.73675
    },
-   "sha256": "3dcb383a2fd2cb5ba458e8ec6d5897abee3f96aff5958d70ec34b514571b6921",
-   "bytes": 22660,
+   "sha256": "2f16ccf82695e8ef131f7f10b8585b895f5c4d8c17a6c1b84fefac3e7b6b2e0c",
+   "bytes": 75200,
    "sampleRate": 48000,
-   "seconds": 0.23558,
-   "peak": 0.55617,
-   "rms": 0.09354,
-   "firstTenth": 0.99828
+   "seconds": 0.78287,
+   "peak": 0.79638,
+   "rms": 0.04837,
+   "firstTenth": 0.68738
   },
   "step-3-2": {
    "file": "step-3-2.wav",
@@ -325,15 +324,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.9696334,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.73675
    },
-   "sha256": "906030b41cc4414e9ea3ab21a3ef8f490dccf230d096ccc73d341c05e9cdc342",
-   "bytes": 22138,
+   "sha256": "7dc2aaa0f9158c4eba4916162b50a796f7b829e76ca5fde12d2e90c8036c0775",
+   "bytes": 73352,
    "sampleRate": 48000,
-   "seconds": 0.23015,
-   "peak": 0.5562,
-   "rms": 0.09332,
-   "firstTenth": 0.99857
+   "seconds": 0.76362,
+   "peak": 0.7947,
+   "rms": 0.04842,
+   "firstTenth": 0.69915
   },
   "step-3-3": {
    "file": "step-3-3.wav",
@@ -346,15 +345,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.8081144,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.73675
    },
-   "sha256": "c30c0b27a9d549099a16916a72972dc5f43d17a1b89c2b57740e9b7e7901846d",
-   "bytes": 21640,
+   "sha256": "a84b052e6ec343fb79f5da42365381426f1b982b88003ccc3944bbf3a810b3dc",
+   "bytes": 71594,
    "sampleRate": 48000,
-   "seconds": 0.22496,
-   "peak": 0.55623,
-   "rms": 0.09312,
-   "firstTenth": 0.99878
+   "seconds": 0.74531,
+   "peak": 0.79412,
+   "rms": 0.04848,
+   "firstTenth": 0.70258
   },
   "step-3-4": {
    "file": "step-3-4.wav",
@@ -367,15 +366,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.633928,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.73675
    },
-   "sha256": "c1bf4b25d75ba79ce0b6d657019c14943d8e90e00eae6188741a3f824626f8f4",
-   "bytes": 20978,
+   "sha256": "cda348b59eb3e845f8d57c8b222e2f7f7a6bdcd4c927502561f4fdd986baf96b",
+   "bytes": 69920,
    "sampleRate": 48000,
-   "seconds": 0.21806,
-   "peak": 0.55629,
-   "rms": 0.09335,
-   "firstTenth": 0.99896
+   "seconds": 0.72788,
+   "peak": 0.79189,
+   "rms": 0.04852,
+   "firstTenth": 0.75336
   },
   "step-3-5": {
    "file": "step-3-5.wav",
@@ -388,15 +387,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.5077596,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.73675
    },
-   "sha256": "cf63d8e3c5135900e31c79f97905c747b5aa98b8a1b6dbb1992e474a6fcb3d45",
-   "bytes": 20532,
+   "sha256": "712172ece5a51d3e6bf9ea09141f3b1cb3ec293cce7fc1cba39af81902829fc1",
+   "bytes": 68324,
    "sampleRate": 48000,
-   "seconds": 0.21342,
-   "peak": 0.55632,
-   "rms": 0.09316,
-   "firstTenth": 0.99923
+   "seconds": 0.71125,
+   "peak": 0.78939,
+   "rms": 0.04857,
+   "firstTenth": 0.76179
   },
   "step-4-0": {
    "file": "step-4-0.wav",
@@ -409,15 +408,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.711046,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.7963542
    },
-   "sha256": "fd01a90ab6bc5a0ace990caf7c08cfd60b438119e830261d3e09b6ac26b38e24",
-   "bytes": 22496,
+   "sha256": "4c148effdac3c4baba5a3a1d18998a6227e3b1c2f89e0c5fff04d820c8d08a06",
+   "bytes": 82964,
    "sampleRate": 48000,
-   "seconds": 0.23387,
-   "peak": 0.61586,
-   "rms": 0.10373,
-   "firstTenth": 0.99879
+   "seconds": 0.86375,
+   "peak": 0.72259,
+   "rms": 0.04224,
+   "firstTenth": 0.9442
   },
   "step-4-1": {
    "file": "step-4-1.wav",
@@ -430,15 +429,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.6711867,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.7963542
    },
-   "sha256": "2d260298476fa3b88e164b3b619fe84884b0f86e445066eeddfbbb4aa7d12dd2",
-   "bytes": 21964,
+   "sha256": "1a9781ca4078a67bbeae38cccabef511a0a18c9abd3e75f7dce8c138afa8f3b4",
+   "bytes": 80866,
    "sampleRate": 48000,
-   "seconds": 0.22833,
-   "peak": 0.61596,
-   "rms": 0.10347,
-   "firstTenth": 0.99912
+   "seconds": 0.8419,
+   "peak": 0.72146,
+   "rms": 0.04224,
+   "firstTenth": 0.94578
   },
   "step-4-2": {
    "file": "step-4-2.wav",
@@ -451,15 +450,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.5310593,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.7963542
    },
-   "sha256": "51fe2392195675fb53acce20795b4634cac1f0f83787a5455f14bde33d5c6614",
-   "bytes": 21460,
+   "sha256": "442ee22b16202eed0d9ac088270663daf804fe19de4f3d24720f54bd924cefa1",
+   "bytes": 78874,
    "sampleRate": 48000,
-   "seconds": 0.22308,
-   "peak": 0.61608,
-   "rms": 0.10322,
-   "firstTenth": 0.99928
+   "seconds": 0.82115,
+   "peak": 0.71996,
+   "rms": 0.04224,
+   "firstTenth": 0.94755
   },
   "step-4-3": {
    "file": "step-4-3.wav",
@@ -472,15 +471,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.9626858,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.7963542
    },
-   "sha256": "8113cb1a7330b6e8f7469039260af3beff60df8f31e8386ef1cd2627f9a8c6c4",
-   "bytes": 20980,
+   "sha256": "c8fc8d8cc8e4ce583687c9ff3dbb8817d3dca805040c6c75c4ee25c9badeb649",
+   "bytes": 76980,
    "sampleRate": 48000,
-   "seconds": 0.21808,
-   "peak": 0.61617,
-   "rms": 0.10298,
-   "firstTenth": 0.99944
+   "seconds": 0.80142,
+   "peak": 0.717,
+   "rms": 0.04223,
+   "firstTenth": 0.9537
   },
   "step-4-4": {
    "file": "step-4-4.wav",
@@ -493,15 +492,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.7914784,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.7963542
    },
-   "sha256": "f7594b85cce86775e306e1f5013162fb158ca95c195d14083a683b824790f8a0",
-   "bytes": 20524,
+   "sha256": "e88773053450eb43e17c2f134d7588623a9ced0335f2f1fd3d5a2d9ecd5541f8",
+   "bytes": 75178,
    "sampleRate": 48000,
-   "seconds": 0.21333,
-   "peak": 0.61629,
-   "rms": 0.10275,
-   "firstTenth": 0.99961
+   "seconds": 0.78265,
+   "peak": 0.71505,
+   "rms": 0.04223,
+   "firstTenth": 0.95868
   },
   "step-4-5": {
    "file": "step-4-5.wav",
@@ -514,15 +513,15 @@
     "filter": "lowpass",
     "cutoff": 1450,
     "pan": 0.6250338,
-    "clipSeconds": 0.2089792
+    "clipSeconds": 0.7963542
    },
-   "sha256": "faa0f0dfd71b86aaf453e02c1eb7d53da7f004d6a2ed578af4e6c7e4c7ef4905",
-   "bytes": 20088,
+   "sha256": "b9158fc0e7c8075890fe2e7e14fffdcb332aec7c7adbe5878edeffdf9d124483",
+   "bytes": 73458,
    "sampleRate": 48000,
-   "seconds": 0.20879,
-   "peak": 0.61641,
-   "rms": 0.10253,
-   "firstTenth": 0.99972
+   "seconds": 0.76473,
+   "peak": 0.71386,
+   "rms": 0.04223,
+   "firstTenth": 0.96349
   }
  },
  "capturedWith": {

@@ -19,6 +19,7 @@ import { gameParkLife, coreFigureParts } from '../tools/game-park-life.mjs';
 import { exportParkLifeReference, PARK_LIFE_REFERENCE_FILE } from '../tools/export-reference.mjs';
 import { exportParkLife } from '../tools/export-scene.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
+import { knockOver } from '../../waterfront/promenade/tumble.mjs';
 import { meshGroundHeight, cellKey } from '../../src/sim/world.ts';
 import { TILE_SIZE_M } from '../../src/geo/project.ts';
 import { DT } from '../../src/sim/contract.ts';
@@ -73,12 +74,13 @@ function sameProps(game, core) {
   return { props, worst };
 }
 
-test('the drive\'s park life is the game\'s own index.js, part for part, along the opening course and the whole park ride', { timeout: 900_000 }, async () => {
+test('the drive\'s park life is the game\'s own index.js, part for part, along the opening course, the ride to Fort Point and the Wharf course', { timeout: 900_000 }, async () => {
   const drive = createDriveCore(sliceText);
   const world = drive.world;
   const ground = (x, z) => meshGroundHeight(world, x, z);
   const grounded = (x, z) => world.tileGround.has(cellKey(Math.floor(x / TILE_SIZE_M), Math.floor(z / TILE_SIZE_M)));
-  const core = createParkLife({ ground }), game = await gameParkLife(ground);
+  const sidewalk = drive.sidewalkTop;
+  const core = createParkLife({ ground, sidewalk }), game = await gameParkLife(ground);
   const step = 13 * DT;
   let ticks = 0, compared = 0, most = { live: 0, parts: 0, props: 0 }, parts = 0, worst = 0, props = 0, worstProp = 0;
   const kinds = new Set();
@@ -89,7 +91,7 @@ test('the drive\'s park life is the game\'s own index.js, part for part, along t
       const p = line.at(s, line.lane(s)), car = { x: p.x, z: p.z, speed: 13 };
       const eye = { x: p.x, y: ground(p.x, p.z) + BOATS_EYE_M, z: p.z };
       core.step(DT, eye, car);
-      game.update(DT, eye, car);
+      game.update(DT, eye, car, sidewalk);
       ticks++;
       if (!core.awake || ticks % 10) continue;
       // (the slice holds the ground of every group the drive comes near)
@@ -108,16 +110,52 @@ test('the drive\'s park life is the game\'s own index.js, part for part, along t
   console.log(`park life: ${compared} frames of ${ticks} compared, ${parts} parts, worst ${worst.toExponential(2)}; at most ${most.live} groups and ${most.parts} parts; venues ${[...venues].join(', ')}; ${activities.size} activities`);
   console.log(`park props: ${props} compared, worst ${worstProp.toExponential(2)}; at most ${most.props} at once; ${kinds.size} kinds: ${[...kinds].join(', ')}`);
   assert.ok(compared > 500, 'awake for a good part of the drive');
-  assert.ok(venues.has('marina') && venues.size > 2, 'Marina Green and the park\'s own venues');
-  assert.ok(most.live >= 15 && most.parts > 2000, 'the park busy at its busiest');
-  assert.ok(kinds.size >= 25 && kinds.has('blanket') && kinds.has('drum-kit') && kinds.has('bubble') && kinds.has('board') && most.props > 50, 'the picnics, the music and the games have their props');
+  // (since Dec 22 the game's groups line the whole drive: the plaza at the start, the acts of the sidewalks, the lawns of
+  // the Marina and Crissy Field, the yard at Fort Point; the ride after the race goes to Fort Point, not through Golden Gate Park)
+  assert.ok(['plaza', 'street', 'marina', 'marina-east', 'east-beach', 'airfield', 'fort'].every((v) => venues.has(v)), `the drive's venues: ${[...venues].join(', ')}`);
+  assert.ok(most.live >= 15 && most.parts > 2000, 'busy at its busiest');
+  assert.ok(kinds.size >= 30 && ['blanket', 'guitar', 'guide-flag', 'cart', 'kite', 'string', 'board', 'skate'].every((k) => kinds.has(k)) && most.props > 50, 'the picnics, the acts and the games have their props');
 });
 
-test('the drive core steps the park as the cab goes: asleep at the Ferry Building, the game\'s own groups by Marina Green at the finish', { timeout: 600_000 }, async () => {
+test('the park\'s grown-ups the cab knocks over fall as the game\'s do: handed to the crowd\'s tumble, drawn from its body points', { timeout: 600_000 }, async () => {
+  const drive = createDriveCore(sliceText);
+  const ground = (x, z) => meshGroundHeight(drive.world, x, z), sidewalk = drive.sidewalkTop;
+  const core = createParkLife({ ground, sidewalk }), game = await gameParkLife(ground);
+  // (beside the plaza across The Embarcadero from the Ferry Building: its juggler, stand-up, photographers and pacer)
+  const car = { x: -104, z: 10, heading: -Math.PI / 2, speed: 9 };
+  const eye = { x: car.x, y: ground(car.x, car.z) + BOATS_EYE_M, z: car.z };
+  for (let i = 0; i < 4; i++) { core.step(DT, eye, car); game.update(DT, eye, car, sidewalk); }
+  // (index.js folks: the grown-ups within 70 m of the car, for promenade.state.others)
+  const mine = core.folks(), theirs = game.life.folks();
+  assert.deepEqual(mine.map((w) => w.id), theirs.map((w) => w.id), 'the same grown-ups handed to the crowd');
+  assert.ok(mine.length >= 6 && mine.every((w) => w.knockable && w.type === 'walker' && w.id >= 6e6), `${mine.length} grown-ups near the cab`);
+  sameParts(game, core);
+  // (the crowd's tumble: each knocked over as the cab would knock them, the same push on both)
+  const near = [...mine].sort((a, b) => Math.hypot(a.x - car.x, a.z - car.z) - Math.hypot(b.x - car.x, b.z - car.z)).slice(0, 4);
+  for (const w of near) {
+    const other = theirs.find((o) => o.id === w.id);
+    for (const [who, speed] of [[w, 9], [other, 9]]) knockOver(who, { ...car, speed }, who.y);
+    assert.ok(w.fall && w.fall.points, `${w.id} falls with a body`);
+  }
+  let compared = 0;
+  for (let i = 0; i < 6; i++) {
+    core.step(DT, eye, car); game.update(DT, eye, car, sidewalk);
+    sameParts(game, core); sameProps(game, core);
+    compared++;
+  }
+  // (drawn where the tumble's body is, not where their activity would stand them)
+  for (const w of near) {
+    const g = core.groups.find((q) => q.members?.some((m) => m.person === w)), m = g.members.find((q) => q.person === w);
+    assert.ok(m.drawn && Math.abs(m.drawn.at.x - w.x) < 1e-9 && Math.abs(m.drawn.at.z - w.z) < 1e-9, 'drawn at the fall');
+  }
+  assert.equal(compared, 6);
+});
+
+test('the drive core steps the park as the cab goes: the Ferry Building plaza\'s groups at the start, the sidewalk acts on the way, the game\'s own groups by Marina Green at the finish', { timeout: 600_000 }, async () => {
   const core = createDriveCore(sliceText);
   const ground = (x, z) => meshGroundHeight(core.world, x, z);
   const game = await gameParkLife(ground);
-  // (at the start: no group within WAKE_M of the cab)
+  // (before the first tick: nothing stepped yet)
   const start = core.parkLifeInfo();
   assert.deepEqual([start.shapes, start.hair, start.part, start.groups.length], [PARK_SHAPES, PARK_HAIR, PARK_PART, 0]);
   assert.equal(core.parkLifePacked().length, 0);
@@ -125,18 +163,27 @@ test('the drive core steps the park as the cab goes: asleep at the Ferry Buildin
   assert.equal(bridge.parkLifeVersion(), 0, 'the bridge says how many times the groups changed');
   assert.deepEqual(JSON.parse(bridge.parkLife()).groups, []);
   let last, woke = -1, ticks = 0, compared = 0;
+  const acts = new Set();
   for (let i = 0; i < 60 * 600; i++) {
     last = core.stepAssist({ cruise: 13 });
     ticks++;
-    // (main.js frame, after the step: the car as drawn, the camera the cab's)
+    // (main.js frame, after the step: the car as drawn, the camera the cab's, the sidewalk main.js's)
     const car = core.car;
-    game.update(DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, { x: car.x, z: car.z, speed: car.speed });
+    game.update(DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, { x: car.x, z: car.z, speed: car.speed }, core.sidewalkTop);
     if (core.parkLife.awake && woke < 0) woke = ticks;
+    if (ticks === 1) {
+      // (at the start: the plaza across The Embarcadero from the Ferry Building, places.mjs's route groups)
+      const plaza = core.parkLifeInfo().groups.filter((g) => g.venue === 'plaza').map((g) => g.activity).sort();
+      assert.deepEqual(plaza, ['juggler', 'phone-pacer', 'standup', 'tourist-photo'], 'the plaza\'s four groups are live at the start');
+    }
+    for (const g of core.parkLife.groups) if (g.live && g.act) acts.add(g.activity);
     if (core.parkLife.awake && ticks % 20 === 0) { sameParts(game, core.parkLife); compared++; }
     if (last.finished && Math.abs(last.speed) < 0.05) break;
   }
   assert.equal(last.finished, 1, 'the assisted drive reached the line');
-  assert.ok(woke > 0 && compared > 20, `the park woke at tick ${woke} of ${ticks}`);
+  assert.equal(woke, 1, 'awake from the first tick: the plaza\'s groups are within reach of the start');
+  assert.ok(compared > 20, `${compared} frames compared`);
+  assert.ok(['busker', 'tour-group', 'cart-line', 'street-dancers'].every((a) => acts.has(a)) && acts.size > 8, `the sidewalk acts on the way: ${[...acts].join(', ')}`);
   sameParts(game, core.parkLife);
   // (by the line the groups on Marina Green are live, as the app reads them)
   const info = core.parkLifeInfo(), packed = core.parkLifePacked();

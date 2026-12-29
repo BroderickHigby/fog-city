@@ -303,6 +303,9 @@ final class KerbTests: XCTestCase {
         let url = Self.sceneryDir.appendingPathComponent("scenery.json")
         let m = try SceneryManifest.load(url)
         let record = try XCTUnwrap(m.kerbCars, "captured with the game's kerb cars")
+        // (the game parks no cars today, its street life's kerb rows included: waterfront/parked-share.mjs
+        // PARKED_LEVEL 0, owner 2026-12-25; kerb-cars.spec-node.mjs holds the empty record to that)
+        if record.cars.isEmpty { throw XCTSkip("the game parks no cars today (parked-share.mjs PARKED_LEVEL 0): the capture records none") }
         XCTAssertGreaterThan(record.cars.count, 200, "the kerbs along the course are parked up")
         let ids = record.cars.map(\.id)
         XCTAssertEqual(Set(ids).count, ids.count, "each named once")

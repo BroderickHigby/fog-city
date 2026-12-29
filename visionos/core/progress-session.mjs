@@ -64,13 +64,13 @@ export const GARAGE_WORDS = Object.freeze({
   tabs: Object.freeze([['paint', 'Paint'], ['horn', 'Horn'], ['upgrade', 'Upgrades'], ['rivals', 'Rivals']]),
   hints: Object.freeze({ upgrade: 'Upgrades work in races. A board run uses the stock car.', horn: 'Pick a horn to see its sound and try it.', paint: 'Pick a paint to see it on the car.' }),
   rivalsHint: 'Finish ahead of a rival three times and they ask for a rematch on their home course. Win it and their car is yours. The city is open: no race locks anything.',
-  upgradeStat: Object.freeze({ 'nitro-tank': 'Nitro bottles: 4 → 5', 'drift-refill': 'Nitro from a drift: 10 → 12.5 a second', brakes: 'Stop from 100 km/h: 22.9 m → 21.8 m' }),
-  upgradeIcon: Object.freeze({ 'nitro-tank': '◉◉◉◉◉', 'drift-refill': '↻ +25%', brakes: '■ −5%' }),
-  upgradeRaces: 'Races only, in the taxi. A board run uses the stock car.',
+  upgradeStat: Object.freeze({ 'nitro-tank': 'Nitro bottles: 8 → 9', 'drift-refill': 'Nitro from a drift: 10 → 12.5 a second', brakes: 'Stop from 60 mph: 75 ft → 72 ft' }),
+  upgradeIcon: Object.freeze({ 'nitro-tank': '◉ +1', 'drift-refill': '↻ +25%', brakes: '■ −5%' }),
+  upgradeRaces: 'Races only, in your own car. A board run uses the stock car.',
   owned: 'Owned', play: '▶ Play once', yourTaxi: 'Your taxi', taxi: 'Taxi', inUse: ' · in use', preview: ' · preview',
   alreadyYours: 'Already yours', notThisTime: 'Not this time', fitted: ' fitted', isYours: ' is yours', using: ' in use',
   closedTitle: 'Pay off the race debt first',
-  closedWhy: 'The shop opens again when your balance is back to $0. Fares pay about $400 a shift; a race purse pays up to $500, and beating Dax pays $1,000.',
+  closedWhy: 'The shop opens again when your balance is back to $0. Fares pay about $200 a shift; a ladder race pays $1,000 to $3,750 for first and $500 for second, and beating Dax pays $1,000.',
   closedDetail: 'Owned items stay yours, and you can still choose them below once the debt is paid.',
   takeFares: 'Take fares', race: 'Race',
   rivalWon: 'Rematch won', rivalAsk: (first) => 'Finish ahead of ' + first + ' in any race.', prize: ' is in your garage', prizeDim: 'Win the rematch to take this car',
@@ -413,7 +413,7 @@ export function createProgressSession(host) {
     const paint = open && viewCar === 'taxi' && preview ? preview : d.chosen.paint;
     return { paint: paintLook(paint), horn: d.chosen.horn, hornLoop: d.chosen.horn === 'stock' ? true : Boolean(HORN_SOUNDS[d.chosen.horn]?.loop), version };
   }
-  /** Nitro bottles the race meter holds with the upgrades (the HUD's fifth bottle: index.js fifthPip). */
+  /** Nitro bottles the race meter holds with the upgrades (the tank's ninth: race-car.mjs gives the meter the tune's boostCap; hud-boost.js shows the bottles past its rack of four as a number). */
   const bottles = () => (store.get().owned.upgrade.includes('nitro-tank') ? (BOOST.max + BOOST.pip) / BOOST.pip : BOOST.max / BOOST.pip);
 
   return {

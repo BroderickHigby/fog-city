@@ -329,11 +329,8 @@ function pageCapture({ station, reach, treeReach = reach, marks = null }) {
     if (size === 4 && a.itemSize === 3) for (let i = 0; i < a.count; i++) out[i * 4 + 3] = 1;
     return out;
   };
-  const textureOf = (t) => {
-    if (!t) return null;
-    // (a picture still loading is asked for again at the next station, with its material)
-    if (cap.sentTex.has(t.uuid)) return t.uuid;
-    let ok = false;
+  /** A texture's picture on a canvas (at most MAX a side), or null while it is still loading. */
+  const pictureOf = (t) => {
     try {
       const im = t.image;
       if (!t.isCompressedTexture && im && (im.width > 0) && !t.isDataArrayTexture && !t.isData3DTexture) {
@@ -356,19 +353,47 @@ function pageCapture({ station, reach, treeReach = reach, marks = null }) {
         const px = ctx.getImageData(0, 0, w, h).data;
         let alpha = false;
         for (let i = 3; i < px.length; i += 4) if (px[i] < 250) { alpha = true; break; }
-        out.textures[t.uuid] = { w, h, alpha, canvas };
         t.updateMatrix?.();
-        out.textures[t.uuid].meta = { flipY: t.flipY, matrix: Array.from(t.matrix.elements), wrapS: t.wrapS, wrapT: t.wrapT, channel: t.channel ?? 0, name: t.name || '' };
-        ok = true;
+        return { w, h, alpha, canvas, meta: { flipY: t.flipY, matrix: Array.from(t.matrix.elements), wrapS: t.wrapS, wrapT: t.wrapT, channel: t.channel ?? 0, name: t.name || '' } };
       }
-    } catch (e) { ok = false; }
-    if (ok) cap.sentTex.set(t.uuid, true);
-    return ok ? t.uuid : null;
+    } catch (e) { /* not readable yet */ }
+    return null;
+  };
+  const textureOf = (t) => {
+    if (!t) return null;
+    // (a picture still loading is asked for again at the next station, with its material)
+    if (cap.sentTex.has(t.uuid)) return t.uuid;
+    const picture = pictureOf(t);
+    if (!picture) return null;
+    out.textures[t.uuid] = picture;
+    cap.sentTex.set(t.uuid, true);
+    return t.uuid;
+  };
+  // A cut-out cut by its alpha map (three reads its green channel), as Fort Point's railing since Dec 24: one picture,
+  // the colour picture's colours (white without one) under the alpha map's green as its alpha, which the pack's
+  // materials cut by. Null while a picture is still loading, or when the two do not share their uvs.
+  const cutOutOf = (m) => {
+    const a = m.alphaMap;
+    if (!a || (m.map && ((m.map.channel ?? 0) !== (a.channel ?? 0) || !m.map.matrix.equals(a.matrix)))) return null;
+    const id = `${a.uuid}|${m.map?.uuid ?? 'white'}`;
+    if (cap.sentTex.has(id)) return id;
+    const ai = pictureOf(a), ci = m.map ? pictureOf(m.map) : null;
+    if (!ai || (m.map && !ci)) return null;
+    const canvas = new OffscreenCanvas(ai.w, ai.h), ctx = canvas.getContext('2d');
+    if (ci) ctx.drawImage(ci.canvas, 0, 0, ai.w, ai.h); else { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, ai.w, ai.h); }
+    const px = ctx.getImageData(0, 0, ai.w, ai.h), cut = ai.canvas.getContext('2d').getImageData(0, 0, ai.w, ai.h).data;
+    for (let i = 0; i < px.data.length; i += 4) px.data[i + 3] = Math.round(px.data[i + 3] * cut[i + 1] / 255);
+    ctx.putImageData(px, 0, 0);
+    out.textures[id] = { w: ai.w, h: ai.h, alpha: true, canvas, meta: { ...ai.meta, name: `${ai.meta.name || 'alpha'} cut` } };
+    cap.sentTex.set(id, true);
+    return id;
   };
   const material = (m, label = null) => {
     if (!cap.sentMat.has(m.uuid)) {
       let missing = false;
       const texture = (t) => { const id = textureOf(t); if (t && !id) missing = true; return id; };
+      const cutOut = m.alphaMap ? cutOutOf(m) : null;
+      if (m.alphaMap && !cutOut) missing = true;
       const c = m.color ?? { r: 1, g: 1, b: 1 };
       const e = m.emissive ?? { r: 0, g: 0, b: 0 }, ei = m.emissiveIntensity ?? 1;
       out.materials[m.uuid] = {
@@ -376,7 +401,7 @@ function pageCapture({ station, reach, treeReach = reach, marks = null }) {
         color: [c.r, c.g, c.b], opacity: m.opacity ?? 1,
         roughness: m.roughness ?? (m.isMeshBasicMaterial ? 1 : 0.8), metalness: m.metalness ?? 0,
         emissive: [e.r * ei, e.g * ei, e.b * ei],
-        map: texture(m.map), normalMap: texture(m.normalMap), normalScale: m.normalScale ? m.normalScale.x : 1,
+        map: cutOut ?? texture(m.map), normalMap: texture(m.normalMap), normalScale: m.normalScale ? m.normalScale.x : 1,
         roughnessMap: texture(m.roughnessMap), metalnessMap: texture(m.metalnessMap), emissiveMap: texture(m.emissiveMap),
         alphaTest: m.alphaTest ?? 0, transparent: !!m.transparent, depthWrite: m.depthWrite !== false, side: m.side ?? 0, vertexColors: !!m.vertexColors,
         clearcoat: m.clearcoat ?? 0, basic: !!m.isMeshBasicMaterial,

@@ -1,13 +1,13 @@
 // The taxi's rear door as the web game sounds it (tools/capture-door-sounds.mjs): street-audio.js
-// `passenger(event)` plays its door-close recording for the latch giving and for the door shutting,
-// each at a gain, a rate and through a lowpass of its own. The app has no filter to play it
+// `passenger(event)` plays its sound bank's door-open recording for the latch giving and its
+// door-close for the door shutting, each at a gain, a rate and through a lowpass of its own. The app has no filter to play it
 // through, so the clips are those the game's own code rendered in a browser. Here they are held to
 // the game: the record to street-audio.js's lines and the recording, the clips to the record, and
 // where the scene hears them to the door's panel.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DOOR_EVENTS, PASSENGER_LINES, doorClip, doorSoundsStale, readDoorSounds, measureDoor } from '../tools/capture-door-sounds.mjs';
+import { DOOR_EVENTS, PASSENGER_LINES, doorClip, doorSoundsStale, readDoorSounds, measureDoor, bankTable } from '../tools/capture-door-sounds.mjs';
 import { samplesOf } from '../tools/capture-contact-synth.mjs';
 import { CAB_MODEL, cabJSON, cabCabin, cabDoorNode } from '../tools/cab-model.mjs';
 
@@ -36,15 +36,16 @@ test("the door's clips are the game's street audio's, rendered with the numbers 
     assert.equal(sound.rate, 48000);
     const m = measureDoor(sound);
     assert.ok(Math.abs(m.seconds - clip.seconds) < 1e-4 && Math.abs(m.peak - clip.peak) < 1e-4 && Math.abs(m.rms - clip.rms) < 1e-4);
-    // (the recording played at the game's rate lasts no longer than that)
+    // (the bank's recording, sliced by the game's own code: its table's length; played at the game's rate it lasts no longer than that)
+    assert.ok(Math.abs(clip.asked.clipSeconds - bankTable().clips[id][1] / 48000) < 1e-6, `${event}: the bank's ${id}`);
     const played = clip.asked.clipSeconds / clip.asked.rate;
     assert.ok(m.seconds <= played + 0.03 && m.seconds > 0.8 * played, `${event}: ${m.seconds} s of ${played} s`);
     assert.ok(m.peak > 0.01 && m.peak < 0.5);
   }
-  // the latch: quick and soft, all of it in its first tenth of a second; the door shutting: slower and about three and a half times as loud
+  // the latch: its own recording, brighter (through 4,200 Hz) and a little shorter; the door shutting a little louder
   const unlatch = record.clips['door-unlatch'], shut = record.clips['door-shut'];
-  assert.ok(unlatch.seconds < shut.seconds / 2 && unlatch.firstTenth > 0.95 && shut.firstTenth < 0.95);
-  assert.ok(shut.peak / unlatch.peak > 2.5 && shut.peak / unlatch.peak < 5, `${shut.peak / unlatch.peak}`);
+  assert.ok(unlatch.seconds < shut.seconds && unlatch.asked.cutoff > shut.asked.cutoff, `${unlatch.seconds} s, ${shut.seconds} s`);
+  assert.ok(shut.peak / unlatch.peak > 1 && shut.peak / unlatch.peak < 2, `${shut.peak / unlatch.peak}`);
 });
 
 test("the scene's door is heard from the middle of its panel, and plays the clips as rendered", () => {

@@ -11,8 +11,9 @@ import JavaScriptCore
 /// the sheets JavaScriptCore paints against Node's at five places along the drive
 /// (Fixtures/reference-street-map.json, tools/capture-street-map.mjs); the kit's paint of a sheet and
 /// of the dashboard against Chromium's pictures of the game's own street-map.js and instruments.js
-/// drawMap (names left out of the pictures: a browser's type is not the Mac's); the names measured
-/// in the system's type; and the loop handing the display the map and each sheet once.
+/// drawMap (names left out of the pictures: a browser's type is not the Mac's); the names, upright
+/// over the map since Dec 24 (street-map.js names), placed as Node places them and measured in the
+/// system's type; and the loop handing the display the map and each sheet once.
 final class StreetMapTests: XCTestCase {
     struct Reference: Decodable {
         struct Pose: Decodable { var place: String; var car: [Double] }
@@ -171,6 +172,11 @@ final class StreetMapTests: XCTestCase {
             XCTAssertTrue(Self.close(view.sheet.place, want.sheet.place, 1e-6), pose.place)
             XCTAssertTrue(Self.close(view.route, want.route, 1e-6), "\(pose.place): the route's line")
             XCTAssertNil(view.target)
+            // (the names over the map: the same streets, placed within a millimetre of a pixel)
+            let names = try XCTUnwrap(view.names, "\(pose.place): the streets' names over the map")
+            let theirNames = try XCTUnwrap(want.names, pose.place)
+            XCTAssertEqual(names.words, theirNames.words, pose.place)
+            XCTAssertTrue(Self.close(names.ops, theirNames.ops, 0.0011), "\(pose.place): the names where Node puts them")
             let sheet = try XCTUnwrap(core.mapSheet(for: view), pose.place)
             let theirs = ref.sheets[k]
             XCTAssertEqual(sheet.id, theirs.id)
@@ -182,8 +188,9 @@ final class StreetMapTests: XCTestCase {
             XCTAssertEqual(sheet.centre, view.sheet.centre)
             // (handed once: the next view of the same sheet is not fresh)
             XCTAssertEqual(core.mapView()?.sheet.fresh, false)
-            let names = Self.namesStart(sheet.ops)
-            XCTAssertLessThan(names, sheet.ops.count, "\(pose.place): the sheet names its streets")
+            // (the sheet itself names nothing: street-map.js paints it `paintAtlasSteps(..., false)`, the names stand upright over it)
+            XCTAssertEqual(Self.namesStart(sheet.ops), sheet.ops.count, "\(pose.place): a sheet without names")
+            XCTAssertTrue(names.words.contains(where: { $0.hasPrefix("700 ") && $0.contains("px system-ui") }), "\(pose.place): the names' type")
         }
     }
 
@@ -213,7 +220,7 @@ final class StreetMapTests: XCTestCase {
 
             view.target = picture.target
             let painted = StreetMapPicture(id: bare.id, image: mine, centre: bare.centre, heading: bare.heading, place: bare.place)
-            let dash = try XCTUnwrap(StreetMapPainter.dashImage(view, picture: painted))
+            let dash = try XCTUnwrap(StreetMapPainter.dashImage(view, picture: painted, withNames: false))
             let drawn = try Self.png(picture.dash)
             XCTAssertEqual([dash.width, dash.height], picture.dashSize)
             XCTAssertEqual([drawn.width, drawn.height], picture.dashSize)
@@ -229,8 +236,8 @@ final class StreetMapTests: XCTestCase {
         }
     }
 
-    /// The names are measured in the system's type at the canvas's weight and size, and a sheet
-    /// painted with them still names its streets.
+    /// The names are measured in the system's type at the canvas's weight and size, and the dash
+    /// drawn with them names the streets round the cab.
     func testNamesAreMeasuredInTheSystemsType() throws {
         let short = StreetMapPainter.measure(font: "600 10px system-ui", text: "Bay St")
         let long = StreetMapPainter.measure(font: "600 10px system-ui", text: "Marina Boulevard")
@@ -252,17 +259,24 @@ final class StreetMapTests: XCTestCase {
         try Self.stand(core, ref.poses[2].car)
         let view = try XCTUnwrap(core.mapView())
         let sheet = try XCTUnwrap(core.mapSheet(for: view))
-        var names = 0
+        let names = try XCTUnwrap(view.names)
+        var filled = 0
+        var stroked = 0
         var i = 0
-        while i < sheet.ops.count {
-            let op = try XCTUnwrap(StreetMapPainter.Op(rawValue: Int(sheet.ops[i])))
-            if op == .fillText { names += 1 }
+        while i < names.ops.count {
+            let op = try XCTUnwrap(StreetMapPainter.Op(rawValue: Int(names.ops[i])))
+            if op == .fillText { filled += 1 }
+            if op == .strokeText { stroked += 1 }
             i += 1 + op.arity
         }
-        XCTAssertGreaterThanOrEqual(names, 6, "the streets round Hyde St named in the Mac's type")
-        // (painted with the names, at twice the canvas)
-        let image = try XCTUnwrap(StreetMapPainter.image(sheet, size: sheet.size, scale: 2))
-        XCTAssertEqual(image.width, 1536)
+        // (map-names.mjs: at most four main streets on the desktop's card, each outlined and filled)
+        XCTAssertGreaterThanOrEqual(filled, 2, "the streets round Hyde St named in the Mac's type")
+        XCTAssertLessThanOrEqual(filled, 4)
+        XCTAssertEqual(stroked, filled)
+        // (the dash drawn with them, at twice the canvas)
+        let painted = try XCTUnwrap(StreetMapPicture.painted(sheet, scale: 1))
+        let image = try XCTUnwrap(StreetMapPainter.dashImage(view, picture: painted, scale: 2))
+        XCTAssertEqual(image.width, 768)
     }
 
     /// The map between two ticks: the cab eased, the heading the short way round.

@@ -247,6 +247,23 @@ final class RaceTests: XCTestCase {
         XCTAssertEqual(RivalLamp.lamps(packed: []), [])
     }
 
+    /// The HUD's bottles as hud-boost.js splits the meter: a rack of four, each its share, the rest a number
+    /// (units 160, 87.5, 200, 100, 100.25 and 0 at 25 a bottle, the game's own arithmetic).
+    func testTheBottlesFillTheRackOfFourAndTheRestAreANumber() {
+        let cases: [(held: Double, fills: [Double], more: Int)] = [
+            (6.4, [1, 1, 1, 0.4], 3), (3.5, [1, 1, 1, 0.5], 0), (8, [1, 1, 1, 1], 4),
+            (4, [1, 1, 1, 1], 0), (4.01, [1, 1, 1, 0.01], 1), (0, [0, 0, 0, 0], 0),
+        ]
+        for c in cases {
+            let split = NOSRack.split(held: c.held, rack: 4)
+            XCTAssertEqual(split.more, c.more, "\(c.held) bottles")
+            XCTAssertEqual(split.fills.count, 4)
+            for k in 0..<4 { XCTAssertEqual(split.fills[k], c.fills[k], accuracy: 1e-9, "\(c.held) bottles, bottle \(k)") }
+        }
+        XCTAssertEqual(NOSRack.split(held: .nan, rack: 4).fills, [])
+        XCTAssertEqual(NOSRack.split(held: 3, rack: 0).more, 0)
+    }
+
     /// The unattended simulator run: the game's race test driver from the grid, the count, the race,
     /// the line, a stop, the result, and the next race by itself.
     func testTheLoopRunsARaceUnattended() throws {
@@ -271,7 +288,8 @@ final class RaceTests: XCTestCase {
                 if !hud.place.isEmpty { places.insert(hud.place) }
                 bestMeter = max(bestMeter, hud.meter)
                 if let b = hud.banner { banner = b }
-                XCTAssertEqual(hud.maxPips, 4)
+                XCTAssertEqual(hud.maxPips, 8, "boost.mjs: eight bottles since Dec 24")
+                XCTAssertEqual(hud.rack, 4, "hud-boost.js: four in the rack")
                 XCTAssertEqual(hud.rows.count, 4)
             }
             if i == 0 { first = out.rivals }

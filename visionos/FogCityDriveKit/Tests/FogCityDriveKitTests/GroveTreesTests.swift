@@ -168,7 +168,11 @@ final class GroveTreesTests: XCTestCase {
     func testThePackRecordsTheGrovesAndTheirTreesStandAsTheReferenceSays() throws {
         let m = try SceneryManifest.load(Self.scenery.appendingPathComponent("scenery.json"))
         let record = try XCTUnwrap(m.nearTrees)
-        let groves = try XCTUnwrap(record.groves, "a pack of Dec 23 2026 or later records Golden Gate Park's near trees")
+        // (a pack of Dec 23 2026 or later records Golden Gate Park's near trees while the drive reaches the park)
+        guard let groves = record.groves else {
+            XCTAssertFalse(record.variants.keys.contains { $0.hasPrefix("park:") }, "no park variants without the park's trees")
+            throw XCTSkip("the drive reaches no part of Golden Gate Park (since Dec 29 the ride after the race goes to Fort Point)")
+        }
         XCTAssertEqual(groves.rule, NearTreesRecord.Groves.Rule())
         XCTAssertGreaterThan(groves.trees.count, 1500)
         XCTAssertTrue(groves.trees.allSatisfy { record.variants[$0.variant] != nil && $0.id.hasPrefix("grove@") })

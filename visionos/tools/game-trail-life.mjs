@@ -55,6 +55,7 @@ export function gameTrailModule() {
       ssr: { noExternal: [] },
     });
     const chunk = (Array.isArray(result) ? result : [result]).flatMap((r) => r.output).find((o) => o.type === 'chunk');
+    // (makeSections is sections.mjs's since Dec 24: the build holds it as view.js imports it)
     for (const name of ['makeSections', 'loadCyclists', 'createBicycle', 'createKites']) {
       if (!new RegExp(`\\bfunction ${name}\\(`).test(chunk.code)) throw new Error(`the build of ${TRAIL_VIEW_FILE} has no function ${name}`);
     }
@@ -123,12 +124,12 @@ async function useRepositoryLoader() {
 
 /**
  * The game's trail life made as main.js makes it (`createTrailLife(scene, { trail, ground, curbTop,
- * harborGrade, low })`), under a scene of its own: `update(dt, car, eye, walkers)` as main.js steps
+ * harborGrade, low, lane, laneTop })`, `lane` the bike lane's line: lane.mjs makeBikeLane), under a scene of its own: `update(dt, car, eye, walkers)` as main.js steps
  * it once a frame (awaiting the bikes' models where an update sent for them), `bikes()` each of its
  * pooled bicycles as the last update left them (visible, place, turn, the wheels', cranks' and
  * pedals' turns and places, the helmet's place, the body's bone turns), `info()` its own.
  */
-export async function gameTrailLife({ trail, ground, curbTop, harborGrade, low = false }) {
+export async function gameTrailLife({ trail, ground, curbTop, harborGrade, low = false, lane = null, laneTop = null }) {
   const T = await import('three');
   await useRepositoryLoader();
   const { createTrailLife, gameLoadCyclists } = await gameTrailModule();
@@ -136,7 +137,7 @@ export async function gameTrailLife({ trail, ground, curbTop, harborGrade, low =
   // see a rider near sends for them, and the pool fills before the next)
   await gameLoadCyclists();
   const scene = new T.Group();
-  const life = await withRecordingDocument(() => createTrailLife(scene, { trail, ground, curbTop, harborGrade, low }));
+  const life = await withRecordingDocument(() => createTrailLife(scene, { trail, ground, curbTop, harborGrade, low, lane, laneTop }));
   const group = scene.children.find((c) => c.name === 'waterfront:bicycles');
   if (!group) throw new Error('the game\'s trail life has no waterfront:bicycles group');
   return {

@@ -33,9 +33,10 @@ const bounds = slice.tiles.map((t) => ({ id: `t${t.ix}_${t.iz}`, minX: t.ix * 50
 test('the streets planned round the cab are those the game\'s streamer wants, and a held clearway leaves out of each plan exactly the cars the game\'s does', { timeout: 120_000 }, () => {
   const core = createDriveCore(sliceText);
   const park = core.ways.find((w) => w.id === 'park').route, course = core.route;
-  // (two stops held, a park ride's: at the kerb of its way, 160 m and 8.67 km on)
+  // (two stops held, a park ride's: at the kerb of its way, 160 m on and on Marine Dr short of its end)
   const stopAt = (s) => { const p = park.at(s, park.street(s).width / 2 - KERB_SIDE_M); return { x: p.x, z: p.z, heading: p.heading, side: 1 }; };
-  const zone = [...fareClearway(park, stopAt(163.5)), ...fareClearway(park, stopAt(8671.2))], box = clearwayBox(zone);
+  const dropS = slice.drive.parkRide.to - slice.drive.parkRide.runOut - 60;
+  const zone = [...fareClearway(park, stopAt(163.5)), ...fareClearway(park, stopAt(dropS))], box = clearwayBox(zone);
   const tiles = createKerbTiles(homes, slice.tiles);
   assert.equal(tiles.clearway(zone), zone.length);
   // a cab along the course to its line and on along the park way, at 20 m/s, a tick at a time
@@ -110,9 +111,10 @@ test('plannedOver is street-life\'s: every 500 m tile under the box, with its pa
 });
 
 test('the park ride holds its kerbs from the race\'s start: its stops are the bare street\'s, the cars in their way leave the street out of sight, and the cab pulls in to a clear kerb', { timeout: 600_000 }, () => {
-  const bare = createDriveCore(sliceText, { traffic: true });
+  // (the ride to Fort Point is the game's only with ?loopFare=1 since 2026-12-24: sticky/index.js)
+  const bare = createDriveCore(sliceText, { traffic: true, loopFare: true });
   bare.startRace({ rivals: 3, seed: 1 });
-  const core = createDriveCore(sliceText, { traffic: true });
+  const core = createDriveCore(sliceText, { traffic: true, loopFare: true });
   core.populate(peopleText);
   core.furnish(manifest);
   core.startRace({ rivals: 3, seed: 1 });

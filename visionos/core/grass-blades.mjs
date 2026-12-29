@@ -23,15 +23,22 @@ const mix = (a, b, t) => a + (b - a) * t;
 /** The luminance weights the game's colour sums use. */
 export const LUMA = Object.freeze([0.2126, 0.7152, 0.0722]);
 
-/** coastal-shader.mjs TURF_COLOR turfColor(photo, luma): the turf's live colour from the photograph's (linear). */
+/**
+ * coastal-shader.mjs TURF_COLOR turfColor(photo, luma): the turf's live colour from the photograph's
+ * (linear; since Dec 2026 more of the photograph and a darker leaf: keep list, issue 529, "not olive").
+ */
 export function turfColor(photo, luma) {
   const dry = smoothstep(-0.09, 0.055, photo[0] - photo[1]);
   const leaf = [mix(0.32, 0.42, dry), mix(0.94, 0.83, dry), mix(0.21, 0.185, dry)];
-  const m = Math.min(luma, 0.28);
-  return [0, 1, 2].map((k) => mix(leaf[k] * m, photo[k], 0.16));
+  const m = Math.min(luma, 0.26);
+  return [0, 1, 2].map((k) => mix(leaf[k] * m, photo[k], 0.34));
 }
 
-/** blades.js FRAGMENT_COLOR's leafColor: a tuft's colour from its photographed ground colour (tuftC, linear). */
+/**
+ * blades.js FRAGMENT_COLOR's leafColor of a coastal tuft (`park` 0: its `park ? lawnOlive(...) :
+ * turfColor(...)`; the park lawns' blades, park-blades.js, are not on the drive): its colour from
+ * its photographed ground colour (tuftC, linear).
+ */
 export function leafColour(c) {
   return turfColor(c, c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2]);
 }

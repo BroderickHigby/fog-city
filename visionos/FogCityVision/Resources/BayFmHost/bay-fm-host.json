@@ -2,7 +2,7 @@
  "format": "fog-city-vision-bay-fm-host",
  "formatVersion": 1,
  "inputs": {
-  "waterfront/radio-tone.mjs": "7d432d213117302a52a830b9057e1dbf025d2ebe78f899880c13dd96c5ef3697",
+  "waterfront/radio-tone.mjs": "c2b7dd82a8b4b3efac61f1b3ff4cc31f75c68ec069c3b3e8c85a1b2366d17a54",
   "waterfront/bay-fm/guide-lines.json": "8a390fe2126de5ee72a3d3b3fe2fa53374d10dd7b7e540559bcac38638ac5535",
   "waterfront/assets/radio/guide/a/ferry-building.mp3": "c9526e87ccfa548ca670aaaea7504278fff3a52e3364bca8879fe3e7c553e9b0",
   "waterfront/assets/radio/guide/a/ferry-clock.mp3": "e399fafa24776c4b6ceadf91436628ab8a23e7c930ad7f991f27c9f99e555579",
@@ -24,7 +24,13 @@
   "waterfront/assets/radio/guide/a/fort-mason.mp3": "03f4fc9edb597e808c02dd78bb9081bf62599d31847502cfe5a718fa06ab0a29",
   "waterfront/assets/radio/guide/a/marina-green.mp3": "bf4609d0c38f43ccd3ce04cc79f7b71154edb50c37a5d0d232e4ed8bbf998a1a",
   "waterfront/assets/radio/guide/a/marina-landfill.mp3": "31bb54a021897f816930b9b87186d47ecef1e8058a63edbc49b5182b42d3c149",
-  "waterfront/assets/radio/guide/a/conservatory.mp3": "3cbfb9a83adae566e58744ef8bc68b85298c5c0b878b4104771bad3d7e666296",
+  "waterfront/assets/radio/guide/a/wave-organ.mp3": "aee02bab9f60040ff5bee4c9b605ee356b7ce1d2d60b8356a6b740aaa85e3854",
+  "waterfront/assets/radio/guide/a/palace-of-fine-arts.mp3": "cf2a1f0ca1c5515e704e3ed82eb3c1c9669a650fbda20012e57456466dfb1445",
+  "waterfront/assets/radio/guide/a/tunnel-tops.mp3": "61b523512e09f23622e68f762c8b68cf8724688f7f13bba083ac6e6a4d0e60d2",
+  "waterfront/assets/radio/guide/a/crissy-field.mp3": "4dbbdde80ca4ff9b602168d1941ad09b72900a643c89bb4f0eb39efc422c6c8b",
+  "waterfront/assets/radio/guide/a/fort-point.mp3": "3be0b103e02d7e7190f88c017625e3c03c3356b2ec31e20b65ef33e1b232c326",
+  "waterfront/assets/radio/guide/a/golden-gate-bridge.mp3": "1aca5ddf7541dc51ae3b21058ab70180df3af00519dea4100b8140b1e4e46133",
+  "waterfront/assets/radio/guide/a/golden-gate-color.mp3": "6da1ed3141f640698e0e014b5072b932717883c8b5f89f294f3f8dcb0968ea42",
   "waterfront/assets/radio/guide/a/ident-1.mp3": "5a8c2a379dbc439ff8284af0d977db47e43d2cbc6da94ce85698063f468b8bdc",
   "waterfront/assets/radio/guide/a/ident-2.mp3": "dc41d5aa96d5ad0daa46ef43ff9ee10e84b1fd31ec1f5c0f55d052f1079a3abf",
   "waterfront/assets/radio/guide/a/ident-3.mp3": "e7a8985ce83450edc080ebe0454a3ce551d78527478a021048c187de15aaeb06",
@@ -60,7 +66,13 @@
   "waterfront/assets/radio/guide/b/fort-mason.mp3": "c6453535460c3a7e5837c5a6d3d9c3d4643608acdd238818bbf59200aac7f603",
   "waterfront/assets/radio/guide/b/marina-green.mp3": "c600a06849b56355953df2eae5a2b9090d2536085a05469bd815132fb29149ce",
   "waterfront/assets/radio/guide/b/marina-landfill.mp3": "15c2ed8cc3d63c3afcc3c043d96f550071d0e9ecfdd8c0437e05cd397221fc15",
-  "waterfront/assets/radio/guide/b/conservatory.mp3": "cc3d1f2788949ee6c99cfdf175e5f7cbaeda119c645200d3b9395b74cef9d9a5",
+  "waterfront/assets/radio/guide/b/wave-organ.mp3": "d3963b2252196eebfb548aa4d2c6abf06e9a9d52262f571fcafd67ba7cb45289",
+  "waterfront/assets/radio/guide/b/palace-of-fine-arts.mp3": "c23dad494211dc7b4e1de5e97bd8270b43932a2674021e0ad2b9639267cc1bef",
+  "waterfront/assets/radio/guide/b/tunnel-tops.mp3": "0d06087c8408e332934c6720a31e0e2ad8adb27034610c199761a0e1a9f395c1",
+  "waterfront/assets/radio/guide/b/crissy-field.mp3": "0e981bb309b89659ac27fdbc83ad9898036e895f484d192570338dcbebe7aed3",
+  "waterfront/assets/radio/guide/b/fort-point.mp3": "7d8e29f4ea8627df9844e7ed6ff3393af9ffa0f70eb21ebfc8b119ca6444feb4",
+  "waterfront/assets/radio/guide/b/golden-gate-bridge.mp3": "e2543f9fd9ad9de7e073db29a14f2b54b3c6c660c8e9723f273abd4e2a088401",
+  "waterfront/assets/radio/guide/b/golden-gate-color.mp3": "bd3cdb318303878736b60662fa0bccd9138fbf589c6bf7f6748f8da40745cee3",
   "waterfront/assets/radio/guide/b/ident-1.mp3": "47cc1e1c318e2b3e3ecc5a399277e250d21e93300b8ea8a873792baf5fba4df4",
   "waterfront/assets/radio/guide/b/ident-2.mp3": "50f8b9b0ba1b5ed53c02c6a753a38477ceae4c84d00572d816841e8cf70165da",
   "waterfront/assets/radio/guide/b/ident-3.mp3": "92dc9d9e2431bdf8a5b9292a18328e2813e6eb9c3be0536c16c6a73f14bba997",
@@ -76,7 +88,7 @@
   "waterfront/assets/radio/guide/b/quiet-1.mp3": "08825aeae1a147891661d67de67303479ee3c48d2ad44d7f923d7486221a00db",
   "waterfront/assets/radio/guide/b/quiet-2.mp3": "ee0a5d46f0861f56e1adda463e381bd3ba64acd31bb916dec8aade018b1825de",
   "waterfront/assets/radio/guide/b/quiet-3.mp3": "d7988c32503951f30ffb408f250107057668748c31b8520b68b276c923c56787",
-  "render": "4dda4943aa07cf012a36a614008265e7198cf85fe687d6abe999262ba8b38cf5",
+  "render": "2aa6373f296c607e665eadc165fafd2df15aaf52257eb2ac4803ea2c5edbe304",
   "visionos/tools/capture-bay-fm-host.mjs": "cbb36dc376033fc903fcc914f46b54e9edb95f9a1ded1be0d281a0a41fea34a7"
  },
  "source": "waterfront/radio-tone.mjs createRadioTone, as radio-host.mjs puts the host's recordings through it",
@@ -92,1300 +104,1516 @@
   "a": {
    "ferry-building": {
     "file": "a/ferry-building.m4a",
-    "sha256": "b2ec50efa0829cd927412b119c94895bbdd574648b793b89b62be48f097a1a27",
-    "bytes": 152221,
+    "sha256": "f6fb8ce621211ef1b5b9b3fc4c590ea3f746b48e35f7b991a35d1c84707239b0",
+    "bytes": 151770,
     "rate": 48000,
     "channels": 1,
     "seconds": 11.44,
     "frames": 549120,
-    "peak": 0.5551,
+    "peak": 0.5694,
     "below": {
      "recording": 0.00534,
-     "heard": 0.00179
+     "heard": 0.00177
     },
     "above": {
-     "recording": 0.0000466,
-     "heard": 0.00000346
+     "recording": 0.00000957,
+     "heard": 9.96e-7
     }
    },
    "ferry-clock": {
     "file": "a/ferry-clock.m4a",
-    "sha256": "066ebc1df58621cd5d8126e89a067c6e3d775c7502e0ff880384d89233694ff4",
-    "bytes": 104535,
+    "sha256": "7589f532dc98e39d501719af1050c9a77c6966978981d37ef5d2c9163b391f10",
+    "bytes": 106215,
     "rate": 48000,
     "channels": 1,
     "seconds": 7.92,
     "frames": 380160,
-    "peak": 0.5122,
+    "peak": 0.5167,
     "below": {
      "recording": 0.00545,
-     "heard": 0.00169
+     "heard": 0.00167
     },
     "above": {
-     "recording": 0.0000455,
-     "heard": 0.00000478
+     "recording": 0.00000913,
+     "heard": 0.00000111
     }
    },
    "embarcadero-freeway": {
     "file": "a/embarcadero-freeway.m4a",
-    "sha256": "11630d2f0b3270b8a9ac452f7a81b20810099a50fc0dff133445472c75074e63",
-    "bytes": 150240,
+    "sha256": "62a5c9ac5394a7c3d26de4b139d2fab3ad200e590f5f59c492039437a5b880e9",
+    "bytes": 148412,
     "rate": 48000,
     "channels": 1,
     "seconds": 11.36,
     "frames": 545280,
-    "peak": 0.6002,
+    "peak": 0.614,
     "below": {
      "recording": 0.00588,
-     "heard": 0.00185
+     "heard": 0.00183
     },
     "above": {
-     "recording": 0.0000338,
-     "heard": 0.00000298
+     "recording": 0.00000676,
+     "heard": 7.21e-7
     }
    },
    "pier-15-science": {
     "file": "a/pier-15-science.m4a",
-    "sha256": "571206c120476e717476812be9aedafb04da345173dca23c24a1d83842815016",
-    "bytes": 150306,
+    "sha256": "bc64e388669f3fed8ddf30236800148ff695e25167b88ff36d00f381ab41e27a",
+    "bytes": 150497,
     "rate": 48000,
     "channels": 1,
     "seconds": 11.2,
     "frames": 537600,
-    "peak": 0.5235,
+    "peak": 0.5271,
     "below": {
      "recording": 0.00539,
-     "heard": 0.00198
+     "heard": 0.00195
     },
     "above": {
-     "recording": 0.0000595,
-     "heard": 0.00000476
+     "recording": 0.0000121,
+     "heard": 0.00000153
     }
    },
    "coit-tower-view": {
     "file": "a/coit-tower-view.m4a",
-    "sha256": "387ad37affa5828695e7ed4e6ccf8e6b172f3f3804549dd784850886ed620337",
-    "bytes": 136647,
+    "sha256": "6529df85c36407b0f49fe14f1496064369629a6d946fce45150af2fd36d6a4c1",
+    "bytes": 134465,
     "rate": 48000,
     "channels": 1,
     "seconds": 10.32,
     "frames": 495360,
-    "peak": 0.5432,
+    "peak": 0.5479,
     "below": {
      "recording": 0.00567,
-     "heard": 0.00199
+     "heard": 0.00197
     },
     "above": {
-     "recording": 0.000036,
-     "heard": 0.00000281
+     "recording": 0.00000732,
+     "heard": 7.19e-7
     }
    },
    "telegraph-parrots": {
     "file": "a/telegraph-parrots.m4a",
-    "sha256": "567ef35314d8d88f4d808fa0b5101a2d1ec9e81f64ec91fd9d25f21ee0d2bc42",
-    "bytes": 120588,
+    "sha256": "bc5d1ca8af70a93fd02e6a501ab2c96375bc609cd0bbc993c116b4305dff3823",
+    "bytes": 120091,
     "rate": 48000,
     "channels": 1,
     "seconds": 9.04,
     "frames": 433920,
-    "peak": 0.5796,
+    "peak": 0.5891,
     "below": {
      "recording": 0.00552,
-     "heard": 0.00176
+     "heard": 0.00174
     },
     "above": {
-     "recording": 0.0000333,
-     "heard": 0.00000333
+     "recording": 0.00000675,
+     "heard": 9.91e-7
     }
    },
    "f-line": {
     "file": "a/f-line.m4a",
-    "sha256": "66e3c370edde98258853d216750b36ab074d46b3b49a578c5c5a3488187c1876",
-    "bytes": 126253,
+    "sha256": "4c063c9668727851bbda02871f25e62a5a2b499d11f8c7bf90bdbde9199dd946",
+    "bytes": 126297,
     "rate": 48000,
     "channels": 1,
     "seconds": 9.44,
     "frames": 453120,
-    "peak": 0.5831,
+    "peak": 0.5955,
     "below": {
      "recording": 0.00562,
-     "heard": 0.00161
+     "heard": 0.00159
     },
     "above": {
-     "recording": 0.0000368,
-     "heard": 0.00000296
+     "recording": 0.00000732,
+     "heard": 8.2e-7
     }
    },
    "alcatraz-view": {
     "file": "a/alcatraz-view.m4a",
-    "sha256": "8cae915a18253282fa92b3755f1670cf0ca3f4714c761e72ce51381526ff07ff",
-    "bytes": 162740,
+    "sha256": "fadbf73f937228627b207092e7be5c66903348a946189b0d667249da5252981b",
+    "bytes": 160445,
     "rate": 48000,
     "channels": 1,
     "seconds": 12.16,
     "frames": 583680,
-    "peak": 0.612,
+    "peak": 0.6201,
     "below": {
      "recording": 0.00419,
-     "heard": 0.00178
+     "heard": 0.00177
     },
     "above": {
-     "recording": 0.0000321,
-     "heard": 0.00000257
+     "recording": 0.00000654,
+     "heard": 7.84e-7
     }
    },
    "liberty-ship": {
     "file": "a/liberty-ship.m4a",
-    "sha256": "cf6c656f2e198486550cf5b0bf264ad289f7f857f3c1c9049842ed434ad231b7",
-    "bytes": 178875,
+    "sha256": "d1a8003c23d62db600427e044dbed3df954f5fa2bea002bd4b06181d1476f658",
+    "bytes": 180479,
     "rate": 48000,
     "channels": 1,
     "seconds": 13.68,
     "frames": 656640,
-    "peak": 0.5158,
+    "peak": 0.5171,
     "below": {
      "recording": 0.006,
-     "heard": 0.00196
+     "heard": 0.00193
     },
     "above": {
-     "recording": 0.0000543,
-     "heard": 0.0000038
+     "recording": 0.0000111,
+     "heard": 0.00000113
     }
    },
    "pier-39": {
     "file": "a/pier-39.m4a",
-    "sha256": "1e6b2ca5b5e158cbd7d48159f0cf22c1841b0541d15ee891e8478aefa3e2dd0d",
-    "bytes": 138588,
+    "sha256": "decf2a6c2e4d9efd60fb6b7746236e25313a012d5d3f663d830d07d05e650fd8",
+    "bytes": 138901,
     "rate": 48000,
     "channels": 1,
     "seconds": 10.48,
     "frames": 503040,
-    "peak": 0.6165,
+    "peak": 0.6195,
     "below": {
      "recording": 0.0046,
-     "heard": 0.00176
+     "heard": 0.00174
     },
     "above": {
-     "recording": 0.0000375,
-     "heard": 0.00000332
+     "recording": 0.0000075,
+     "heard": 8.53e-7
     }
    },
    "sea-lions": {
     "file": "a/sea-lions.m4a",
-    "sha256": "76213e0814479eff21601b458b5059b138e2e995da0328d054653822b18c4fc5",
-    "bytes": 156504,
+    "sha256": "24f65160db1084c98e326806a9bacd8ccadfd8671f80d9b20ea8a71715966270",
+    "bytes": 155047,
     "rate": 48000,
     "channels": 1,
     "seconds": 11.84,
     "frames": 568320,
-    "peak": 0.5409,
+    "peak": 0.55,
     "below": {
      "recording": 0.00618,
-     "heard": 0.00185
+     "heard": 0.00183
     },
     "above": {
-     "recording": 0.0000378,
-     "heard": 0.00000307
+     "recording": 0.00000756,
+     "heard": 9.51e-7
     }
    },
    "pier-45-submarine": {
     "file": "a/pier-45-submarine.m4a",
-    "sha256": "0f9266cb5e879933b9308da805d46777fef9a4f4f137f3fbf1fab8ae855984c2",
-    "bytes": 160510,
+    "sha256": "a49384a0e464a99fe3d37e53d37af38c92a81aa47cdc3e2ffceacc741660f689",
+    "bytes": 161267,
     "rate": 48000,
     "channels": 1,
     "seconds": 12.16,
     "frames": 583680,
-    "peak": 0.5945,
+    "peak": 0.6063,
     "below": {
      "recording": 0.00523,
-     "heard": 0.00164
+     "heard": 0.00161
     },
     "above": {
-     "recording": 0.0000616,
-     "heard": 0.00000462
+     "recording": 0.0000123,
+     "heard": 0.00000155
     }
    },
    "hyde-street-pier": {
     "file": "a/hyde-street-pier.m4a",
-    "sha256": "cca100c69d2217374061efdc8da932d480ec1fdb76af7f3e69a6df822796b97c",
-    "bytes": 123186,
+    "sha256": "597e0ed6fbd79b68f6bce8ef7106023f3205693f1e0ef6b433009ee61b569f13",
+    "bytes": 122573,
     "rate": 48000,
     "channels": 1,
     "seconds": 9.28,
     "frames": 445440,
-    "peak": 0.5702,
+    "peak": 0.5616,
     "below": {
      "recording": 0.00535,
-     "heard": 0.00194
+     "heard": 0.00192
     },
     "above": {
-     "recording": 0.0000429,
-     "heard": 0.00000298
+     "recording": 0.00000872,
+     "heard": 8.44e-7
     }
    },
    "hyde-turnaround": {
     "file": "a/hyde-turnaround.m4a",
-    "sha256": "294aa6ca58f1ee2d3ffc81125f956eb3686a280b8ff50c7727fdda5f28a1edaa",
-    "bytes": 111774,
+    "sha256": "9d6774bd1fa90ed35866d77811a38ca34fcb7d7ed801c799b9afaa33926cbae9",
+    "bytes": 111282,
     "rate": 48000,
     "channels": 1,
     "seconds": 8.32,
     "frames": 399360,
-    "peak": 0.5332,
+    "peak": 0.5427,
     "below": {
      "recording": 0.00582,
-     "heard": 0.00199
+     "heard": 0.00197
     },
     "above": {
-     "recording": 0.0000312,
-     "heard": 0.0000029
+     "recording": 0.00000614,
+     "heard": 8.49e-7
     }
    },
    "ghirardelli-square": {
     "file": "a/ghirardelli-square.m4a",
-    "sha256": "2cc2faa1197e055213432f91bcb6c44818a69bf39c97440eedc12bf134e4cf46",
-    "bytes": 135091,
+    "sha256": "1bbdec6386515b0998f9cb020d3191df78253a599ba25d947398af8f44413137",
+    "bytes": 135776,
     "rate": 48000,
     "channels": 1,
     "seconds": 10.24,
     "frames": 491520,
-    "peak": 0.5545,
+    "peak": 0.5528,
     "below": {
      "recording": 0.00434,
-     "heard": 0.00157
+     "heard": 0.00154
     },
     "above": {
-     "recording": 0.0000539,
-     "heard": 0.00000518
+     "recording": 0.0000109,
+     "heard": 0.00000134
     }
    },
    "maritime-museum": {
     "file": "a/maritime-museum.m4a",
-    "sha256": "906c8ed8cbdd23ff21225f14d0dedc932bc8ace1d048965ed60837c77dc6e046",
-    "bytes": 126077,
+    "sha256": "a9621b55612395037b914af118b94f981d9826b9859bc4a8c22a9bb308192bc6",
+    "bytes": 127673,
     "rate": 48000,
     "channels": 1,
     "seconds": 9.36,
     "frames": 449280,
-    "peak": 0.5399,
+    "peak": 0.5461,
     "below": {
      "recording": 0.00583,
-     "heard": 0.002
+     "heard": 0.00198
     },
     "above": {
-     "recording": 0.0000324,
-     "heard": 0.00000304
+     "recording": 0.00000642,
+     "heard": 7.46e-7
     }
    },
    "alcatraz-occupation": {
     "file": "a/alcatraz-occupation.m4a",
-    "sha256": "86fb1a092658aec8e1ce189b01826767fd183b48c585de190b08224bbff010d4",
-    "bytes": 131040,
+    "sha256": "0a7ff5d768e7755ff8be8695387319733d41284494ae16d9d8f9832648892faa",
+    "bytes": 130152,
     "rate": 48000,
     "channels": 1,
     "seconds": 10,
     "frames": 480000,
-    "peak": 0.5496,
+    "peak": 0.5508,
     "below": {
      "recording": 0.0067,
-     "heard": 0.00227
+     "heard": 0.00225
     },
     "above": {
-     "recording": 0.0000447,
-     "heard": 0.00000315
+     "recording": 0.00000909,
+     "heard": 9.89e-7
     }
    },
    "fort-mason": {
     "file": "a/fort-mason.m4a",
-    "sha256": "ba0f56cce76fc18aa4f8fcf6fcae74eb889d70307a399c2e8894ea129555104e",
-    "bytes": 111697,
+    "sha256": "b1c38e1cd3539fb8f17da8d3f1e288a539172354d97ed6ac5b3b3d339934c905",
+    "bytes": 112353,
     "rate": 48000,
     "channels": 1,
     "seconds": 8.56,
     "frames": 410880,
-    "peak": 0.5246,
+    "peak": 0.528,
     "below": {
      "recording": 0.00549,
-     "heard": 0.00205
+     "heard": 0.00203
     },
     "above": {
-     "recording": 0.0000397,
-     "heard": 0.00000282
+     "recording": 0.00000803,
+     "heard": 8.11e-7
     }
    },
    "marina-green": {
     "file": "a/marina-green.m4a",
-    "sha256": "ef401b901315fffd6e65be60b7244565496656d63845da0fe329868c1429a2a7",
-    "bytes": 166437,
+    "sha256": "7cdea60b2ce1a96d31e7b87ee38c59a9067ea89af76b1f802b50863cbe6d8341",
+    "bytes": 166781,
     "rate": 48000,
     "channels": 1,
     "seconds": 12.64,
     "frames": 606720,
-    "peak": 0.5444,
+    "peak": 0.5602,
     "below": {
      "recording": 0.00583,
-     "heard": 0.00188
+     "heard": 0.00186
     },
     "above": {
-     "recording": 0.000059,
-     "heard": 0.00000486
+     "recording": 0.0000118,
+     "heard": 0.00000142
     }
    },
    "marina-landfill": {
     "file": "a/marina-landfill.m4a",
-    "sha256": "1bbf0551d40222f2d9ebcce5108803f4bf2dddf23d0af16dfba08e699cb9b93d",
-    "bytes": 162856,
+    "sha256": "b2c0a156d0a7c923a1c926670264be48682fd1a3d2155a83d8b6a8e5b4d1bbb0",
+    "bytes": 163002,
     "rate": 48000,
     "channels": 1,
     "seconds": 12.16,
     "frames": 583680,
-    "peak": 0.5411,
+    "peak": 0.5464,
     "below": {
      "recording": 0.0064,
-     "heard": 0.00199
+     "heard": 0.00197
     },
     "above": {
-     "recording": 0.0000287,
-     "heard": 0.00000249
+     "recording": 0.00000582,
+     "heard": 5.93e-7
     }
    },
-   "conservatory": {
-    "file": "a/conservatory.m4a",
-    "sha256": "1a125973c44ef2d8fa2636a3bc8a79eaf0d9ff216512f4b5bdfb4d1a0d293da5",
-    "bytes": 140676,
+   "wave-organ": {
+    "file": "a/wave-organ.m4a",
+    "sha256": "4406aa034fa1e975b4e3cc699de13c96d927cc9fc593eb5a642b9a697769d442",
+    "bytes": 133333,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 10,
+    "frames": 480000,
+    "peak": 0.5958,
+    "below": {
+     "recording": 0.00536,
+     "heard": 0.00209
+    },
+    "above": {
+     "recording": 0.00000882,
+     "heard": 0.00000122
+    }
+   },
+   "palace-of-fine-arts": {
+    "file": "a/palace-of-fine-arts.m4a",
+    "sha256": "fa620f657296678363b43f623fbe08eec616d2fb536ea298785a40b727b9bd37",
+    "bytes": 155320,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 11.6,
+    "frames": 556800,
+    "peak": 0.5705,
+    "below": {
+     "recording": 0.0057,
+     "heard": 0.00196
+    },
+    "above": {
+     "recording": 0.00000814,
+     "heard": 8.7e-7
+    }
+   },
+   "tunnel-tops": {
+    "file": "a/tunnel-tops.m4a",
+    "sha256": "a3d312fc387df665d19aa81bc997dd0da9ef2b91f45947015ddd3a94c7acb3bd",
+    "bytes": 115095,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 8.72,
+    "frames": 418560,
+    "peak": 0.5328,
+    "below": {
+     "recording": 0.00497,
+     "heard": 0.00186
+    },
+    "above": {
+     "recording": 0.00000755,
+     "heard": 8.41e-7
+    }
+   },
+   "crissy-field": {
+    "file": "a/crissy-field.m4a",
+    "sha256": "7a9b4f25726ff5ae8c13301c66b06398c131f75013861c3a9e7e68596ac2e68c",
+    "bytes": 159666,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 12.08,
+    "frames": 579840,
+    "peak": 0.5799,
+    "below": {
+     "recording": 0.00504,
+     "heard": 0.0018
+    },
+    "above": {
+     "recording": 0.0000134,
+     "heard": 0.00000129
+    }
+   },
+   "fort-point": {
+    "file": "a/fort-point.m4a",
+    "sha256": "71d19a87f8b785e23c2e377b02a7d8bcafc567bc36514ee761a6142833303a6e",
+    "bytes": 142419,
     "rate": 48000,
     "channels": 1,
     "seconds": 10.72,
     "frames": 514560,
-    "peak": 0.5883,
+    "peak": 0.556,
     "below": {
-     "recording": 0.00534,
-     "heard": 0.00195
+     "recording": 0.00618,
+     "heard": 0.00193
     },
     "above": {
-     "recording": 0.0000509,
-     "heard": 0.00000361
+     "recording": 0.0000073,
+     "heard": 8.9e-7
+    }
+   },
+   "golden-gate-bridge": {
+    "file": "a/golden-gate-bridge.m4a",
+    "sha256": "2ef6c49e7db46c5483eba7afe5167ea804e5b2cf2a27c3bf5d7e3b6aa3f2164e",
+    "bytes": 167930,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 12.56,
+    "frames": 602880,
+    "peak": 0.538,
+    "below": {
+     "recording": 0.00544,
+     "heard": 0.00202
+    },
+    "above": {
+     "recording": 0.0000134,
+     "heard": 0.00000159
+    }
+   },
+   "golden-gate-color": {
+    "file": "a/golden-gate-color.m4a",
+    "sha256": "f3c4d30db21c13d6cc04e0a0ff59adf770a5b3edb7fb85885a60ce887b6450dd",
+    "bytes": 123605,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 9.2,
+    "frames": 441600,
+    "peak": 0.5373,
+    "below": {
+     "recording": 0.0056,
+     "heard": 0.00189
+    },
+    "above": {
+     "recording": 0.00000556,
+     "heard": 8.43e-7
     }
    },
    "ident-1": {
     "file": "a/ident-1.m4a",
-    "sha256": "c2e7ff8853549f932a0b06a9675d4a1fabbc1e78fb376bd9fe830acc611dc9c3",
-    "bytes": 57943,
+    "sha256": "4b2289978f2d79203f5b4d3d2b080b949126c36306f1cfb0007e771f7f2177ca",
+    "bytes": 58316,
     "rate": 48000,
     "channels": 1,
     "seconds": 4.32,
     "frames": 207360,
-    "peak": 0.5346,
+    "peak": 0.5359,
     "below": {
      "recording": 0.00376,
-     "heard": 0.00146
+     "heard": 0.00145
     },
     "above": {
-     "recording": 0.0000262,
-     "heard": 0.00000385
+     "recording": 0.00000521,
+     "heard": 8.21e-7
     }
    },
    "ident-2": {
     "file": "a/ident-2.m4a",
-    "sha256": "ba38cc68c1dcbb2ff923fb04fe340663f78732ad058081acb35b3fb7f686b09a",
-    "bytes": 77084,
+    "sha256": "e52f5d442004031c4c4f25171d7d7100af43745455e96e011b44f647dbcc25de",
+    "bytes": 75981,
     "rate": 48000,
     "channels": 1,
     "seconds": 5.76,
     "frames": 276480,
-    "peak": 0.5569,
+    "peak": 0.5559,
     "below": {
      "recording": 0.00332,
-     "heard": 0.00144
+     "heard": 0.00142
     },
     "above": {
-     "recording": 0.0000363,
-     "heard": 0.00000393
+     "recording": 0.00000732,
+     "heard": 9.88e-7
     }
    },
    "ident-3": {
     "file": "a/ident-3.m4a",
-    "sha256": "1cbbf8ac9ab9570d549d6926653dc03d6c648199d1d671b2d5b716ac235ffea7",
-    "bytes": 62030,
+    "sha256": "26667419eaed35f80d818854b4c3e6659b4297e1ee21c49e39b92030251aeb88",
+    "bytes": 63197,
     "rate": 48000,
     "channels": 1,
     "seconds": 4.72,
     "frames": 226560,
-    "peak": 0.5774,
+    "peak": 0.5782,
     "below": {
      "recording": 0.00497,
-     "heard": 0.00163
+     "heard": 0.00162
     },
     "above": {
-     "recording": 0.0000229,
-     "heard": 0.00000235
+     "recording": 0.00000462,
+     "heard": 6.49e-7
     }
    },
    "fog-1": {
     "file": "a/fog-1.m4a",
-    "sha256": "06c7138fc5dd474ec7e14cbeb032689efa2e197879804c5180502f243d136be6",
-    "bytes": 76344,
+    "sha256": "361de34142553ed48a95126e1e58d416e7f17e1fdcbbaefb33a364a0a2689148",
+    "bytes": 76108,
     "rate": 48000,
     "channels": 1,
     "seconds": 5.68,
     "frames": 272640,
-    "peak": 0.6006,
+    "peak": 0.5929,
     "below": {
      "recording": 0.00592,
-     "heard": 0.00206
+     "heard": 0.00203
     },
     "above": {
-     "recording": 0.000042,
-     "heard": 0.00000343
+     "recording": 0.00000853,
+     "heard": 9.29e-7
     }
    },
    "fog-2": {
     "file": "a/fog-2.m4a",
-    "sha256": "3ba2bf4d19cf3cec2b56a41dc3d59db67edc90d1455b98989dd13fbda70ff3c8",
-    "bytes": 88023,
+    "sha256": "158e5f6cb21c08f944dedd52ef5ea9d15e71d644afbd115a604b953314bcdb15",
+    "bytes": 89490,
     "rate": 48000,
     "channels": 1,
     "seconds": 6.72,
     "frames": 322560,
-    "peak": 0.5998,
+    "peak": 0.5997,
     "below": {
      "recording": 0.00509,
-     "heard": 0.00186
+     "heard": 0.00184
     },
     "above": {
-     "recording": 0.0000442,
-     "heard": 0.0000036
+     "recording": 0.000009,
+     "heard": 0.00000113
     }
    },
    "night-1": {
     "file": "a/night-1.m4a",
-    "sha256": "f9d6be744bcc6116c54aa05b7f57f90a6fa98b04336ec80412ef21ff59370229",
-    "bytes": 89511,
+    "sha256": "f7cca6bef1dcc864f5289df6d7fee2acb25eb61359d6621036ece41ff68df2c3",
+    "bytes": 89838,
     "rate": 48000,
     "channels": 1,
     "seconds": 6.72,
     "frames": 322560,
-    "peak": 0.5236,
+    "peak": 0.5279,
     "below": {
      "recording": 0.00671,
-     "heard": 0.00228
+     "heard": 0.00223
     },
     "above": {
-     "recording": 0.0000925,
-     "heard": 0.00000709
+     "recording": 0.0000188,
+     "heard": 0.00000215
     }
    },
    "night-2": {
     "file": "a/night-2.m4a",
-    "sha256": "6b596d0049b742a79dd21b047459d16279633bfc297c50876244bff6eade7a81",
-    "bytes": 102471,
+    "sha256": "870a9b72bc0e7a6884884fc48fc705a1802a4f4f7e870cfefc944385b2dbbe24",
+    "bytes": 102793,
     "rate": 48000,
     "channels": 1,
     "seconds": 7.76,
     "frames": 372480,
-    "peak": 0.6143,
+    "peak": 0.621,
     "below": {
      "recording": 0.00459,
-     "heard": 0.00171
+     "heard": 0.00169
     },
     "above": {
-     "recording": 0.0000402,
-     "heard": 0.00000475
+     "recording": 0.00000787,
+     "heard": 0.00000118
     }
    },
    "dusk-1": {
     "file": "a/dusk-1.m4a",
-    "sha256": "7cf1bb97510576a14c9aa4197331f2b7c39efe94fcb8c8e18eb6162b60183742",
-    "bytes": 89562,
+    "sha256": "5ffe7930bdfd826accc7c756275fd5786681607fb5beba77a0590b9b996e82db",
+    "bytes": 88295,
     "rate": 48000,
     "channels": 1,
     "seconds": 6.72,
     "frames": 322560,
-    "peak": 0.5393,
+    "peak": 0.5448,
     "below": {
      "recording": 0.00738,
-     "heard": 0.00228
+     "heard": 0.00223
     },
     "above": {
-     "recording": 0.0000853,
-     "heard": 0.00000718
+     "recording": 0.0000174,
+     "heard": 0.00000202
     }
    },
    "dusk-2": {
     "file": "a/dusk-2.m4a",
-    "sha256": "86f6eb76ac254a2b1e5907b2bff2c0285a0e1e0f694f79fd403f06a263b4e155",
-    "bytes": 98718,
+    "sha256": "8b709f021e27be6d4a404fc3eec11605800a322c22936b3ae7ccb44dcb8a50fd",
+    "bytes": 98078,
     "rate": 48000,
     "channels": 1,
     "seconds": 7.44,
     "frames": 357120,
-    "peak": 0.5653,
+    "peak": 0.572,
     "below": {
      "recording": 0.00675,
-     "heard": 0.00229
+     "heard": 0.00226
     },
     "above": {
-     "recording": 0.0000361,
-     "heard": 0.00000382
+     "recording": 0.00000729,
+     "heard": 0.00000116
     }
    },
    "clear-1": {
     "file": "a/clear-1.m4a",
-    "sha256": "7fc38ae63c80296cf579b79bb495c8b2edc7d353dbfcb2e8ac95061177565698",
-    "bytes": 97517,
+    "sha256": "c07386d84109eb8b748fcd6800fa780ea3d5fb31a9050a1a241bcf4b8ef1e803",
+    "bytes": 97917,
     "rate": 48000,
     "channels": 1,
     "seconds": 7.36,
     "frames": 353280,
-    "peak": 0.5488,
+    "peak": 0.5541,
     "below": {
      "recording": 0.00365,
-     "heard": 0.00166
+     "heard": 0.00164
     },
     "above": {
-     "recording": 0.0000297,
-     "heard": 0.00000303
+     "recording": 0.00000595,
+     "heard": 7.4e-7
     }
    },
    "morning-1": {
     "file": "a/morning-1.m4a",
-    "sha256": "88caf32d4e9a9be83f5c7ce3cc4e15703e58bdc8e9c70e941bb5a6f128452b09",
-    "bytes": 100326,
+    "sha256": "fd449878c07318a2df069286fdb914cf79392a600d54eb994b3ed507ebe9f550",
+    "bytes": 100429,
     "rate": 48000,
     "channels": 1,
     "seconds": 7.6,
     "frames": 364800,
-    "peak": 0.5388,
+    "peak": 0.5377,
     "below": {
      "recording": 0.00755,
-     "heard": 0.00245
+     "heard": 0.00242
     },
     "above": {
-     "recording": 0.000028,
-     "heard": 0.00000373
+     "recording": 0.00000561,
+     "heard": 8.56e-7
     }
    },
    "blue-hour-1": {
     "file": "a/blue-hour-1.m4a",
-    "sha256": "b58ac2f446e25354755b7b8ee0a903e2201dbbc66bb751f2f58fc97c9083d46f",
-    "bytes": 104020,
+    "sha256": "d8444746d659f59600487fa6681fa392c27fbb3012ec6fe12f7c2873c4c91317",
+    "bytes": 104766,
     "rate": 48000,
     "channels": 1,
     "seconds": 7.92,
     "frames": 380160,
-    "peak": 0.5464,
+    "peak": 0.5448,
     "below": {
      "recording": 0.00544,
-     "heard": 0.0019
+     "heard": 0.00187
     },
     "above": {
-     "recording": 0.0000421,
-     "heard": 0.00000465
+     "recording": 0.00000845,
+     "heard": 0.00000118
     }
    },
    "quiet-1": {
     "file": "a/quiet-1.m4a",
-    "sha256": "33f24556dbcab4354a9b52cee60d2dbd39c102c9672fc9399270c6dd1b207055",
-    "bytes": 95377,
+    "sha256": "29fd9cc79ddca7d98980ee163be69dd26547fbb7a23aca54c3162acfc1698f69",
+    "bytes": 96652,
     "rate": 48000,
     "channels": 1,
     "seconds": 7.2,
     "frames": 345600,
-    "peak": 0.5502,
+    "peak": 0.5678,
     "below": {
      "recording": 0.00556,
-     "heard": 0.00186
+     "heard": 0.00183
     },
     "above": {
-     "recording": 0.0000816,
-     "heard": 0.00000701
+     "recording": 0.0000167,
+     "heard": 0.00000173
     }
    },
    "quiet-2": {
     "file": "a/quiet-2.m4a",
-    "sha256": "8377e801e4afbaea747fae3a517e1f01857b327cdef0e4dc258a7ad6739c76e8",
-    "bytes": 53300,
+    "sha256": "54bd9d17192958acec4634e2e4da7ca4486802f779f846726bccf97ea9f82804",
+    "bytes": 54195,
     "rate": 48000,
     "channels": 1,
     "seconds": 4.16,
     "frames": 199680,
-    "peak": 0.5333,
+    "peak": 0.5279,
     "below": {
      "recording": 0.00209,
-     "heard": 0.00107
+     "heard": 0.00106
     },
     "above": {
-     "recording": 0.0000195,
-     "heard": 0.00000438
+     "recording": 0.0000037,
+     "heard": 9.41e-7
     }
    },
    "quiet-3": {
     "file": "a/quiet-3.m4a",
-    "sha256": "973206df8cadb0b9550d4ba0af00e49826e95bf377f2429d226317d455a1457c",
-    "bytes": 117090,
+    "sha256": "1bd13a4f1819b6b08533632e1763d523f08f59b855ffffdb95782ad78d958e5f",
+    "bytes": 117066,
     "rate": 48000,
     "channels": 1,
     "seconds": 8.88,
     "frames": 426240,
-    "peak": 0.5855,
+    "peak": 0.5915,
     "below": {
      "recording": 0.00679,
-     "heard": 0.00215
+     "heard": 0.00211
     },
     "above": {
-     "recording": 0.0000574,
-     "heard": 0.00000564
+     "recording": 0.0000116,
+     "heard": 0.00000184
     }
    }
   },
   "b": {
    "ferry-building": {
     "file": "b/ferry-building.m4a",
-    "sha256": "111c79d9253c1c38d1bac0edba237cc6955edae2d0c22d48d3c6bbf19ebd05f8",
-    "bytes": 142894,
+    "sha256": "879d739cd603bb6ca66805e46f466265792a3406e5827e11ad89f57810a10ab0",
+    "bytes": 143133,
     "rate": 48000,
     "channels": 1,
     "seconds": 10.88,
     "frames": 522240,
-    "peak": 0.5732,
+    "peak": 0.5721,
     "below": {
      "recording": 0.00846,
-     "heard": 0.00122
+     "heard": 0.00119
     },
     "above": {
-     "recording": 0.0000524,
-     "heard": 0.0000101
+     "recording": 0.00000993,
+     "heard": 0.00000222
     }
    },
    "ferry-clock": {
     "file": "b/ferry-clock.m4a",
-    "sha256": "0201ea018ef959c161fae3705f636756dd15615c5eeef514103e00be5f211238",
-    "bytes": 104174,
+    "sha256": "a0bc9af40384c7e8fbf67132f2188688bdb161231262f3ad0edafd5eac83e353",
+    "bytes": 104364,
     "rate": 48000,
     "channels": 1,
     "seconds": 7.92,
     "frames": 380160,
-    "peak": 0.5938,
+    "peak": 0.5991,
     "below": {
      "recording": 0.0218,
-     "heard": 0.00116
+     "heard": 0.00114
     },
     "above": {
-     "recording": 0.000032,
-     "heard": 0.00000874
+     "recording": 0.00000625,
+     "heard": 0.00000154
     }
    },
    "embarcadero-freeway": {
     "file": "b/embarcadero-freeway.m4a",
-    "sha256": "58a2d2e8fd0d8ddd480ce789c8da720df3b4e71ca31c46524c0fa5f704c4d4d9",
-    "bytes": 137217,
+    "sha256": "3c0d0bad7ebc10799bfc4e4e9801df6a1eaa8b1081014fe1eb654092937c7d4c",
+    "bytes": 137181,
     "rate": 48000,
     "channels": 1,
     "seconds": 10.48,
     "frames": 503040,
-    "peak": 0.5907,
+    "peak": 0.5896,
     "below": {
      "recording": 0.011,
-     "heard": 0.0013
+     "heard": 0.00128
     },
     "above": {
-     "recording": 0.0000377,
-     "heard": 0.00000708
+     "recording": 0.00000722,
+     "heard": 0.00000145
     }
    },
    "pier-15-science": {
     "file": "b/pier-15-science.m4a",
-    "sha256": "a8bbbc33b77aca58e9626d13aa6e9d894ffc4cc2ce10448bf4bb6c275c33831b",
-    "bytes": 143386,
+    "sha256": "e875ae212d21f4d8c31590fe0665561bf53ab1ca7d850eac82ada133ffee7315",
+    "bytes": 145020,
     "rate": 48000,
     "channels": 1,
     "seconds": 10.88,
     "frames": 522240,
-    "peak": 0.5815,
+    "peak": 0.5808,
     "below": {
      "recording": 0.019,
-     "heard": 0.00145
+     "heard": 0.00141
     },
     "above": {
-     "recording": 0.0000685,
-     "heard": 0.0000155
+     "recording": 0.0000127,
+     "heard": 0.00000353
     }
    },
    "coit-tower-view": {
     "file": "b/coit-tower-view.m4a",
-    "sha256": "036e084753e16634384866989f4b87aeb63001c58fc298c0fda8bcebc88d038b",
-    "bytes": 130518,
+    "sha256": "622bdf308a3303d0257cbce7d0d8cdc3b1cfb62f007f375508b3661b218deac4",
+    "bytes": 131765,
     "rate": 48000,
     "channels": 1,
     "seconds": 10,
     "frames": 480000,
-    "peak": 0.5613,
+    "peak": 0.5607,
     "below": {
      "recording": 0.0161,
-     "heard": 0.00136
+     "heard": 0.00133
     },
     "above": {
-     "recording": 0.0000336,
-     "heard": 0.00000586
+     "recording": 0.00000664,
+     "heard": 0.00000132
     }
    },
    "telegraph-parrots": {
     "file": "b/telegraph-parrots.m4a",
-    "sha256": "19cbe2d6bf32aa6463f125491c26b8a7f0e5f64fa536caae18d38b88bdf27143",
-    "bytes": 115279,
+    "sha256": "f6e0eb7e413955f44a0f3d28b06bbbf235b0e50cb9cee05584cacf7271acc471",
+    "bytes": 114453,
     "rate": 48000,
     "channels": 1,
     "seconds": 8.64,
     "frames": 414720,
-    "peak": 0.6113,
+    "peak": 0.6105,
     "below": {
      "recording": 0.0203,
-     "heard": 0.00105
+     "heard": 0.00103
     },
     "above": {
-     "recording": 0.0000443,
-     "heard": 0.00001
+     "recording": 0.0000085,
+     "heard": 0.00000215
     }
    },
    "f-line": {
     "file": "b/f-line.m4a",
-    "sha256": "34a0f05179627845257d6d01e0ddd2c18b6ee6bc6479e7ca6be1885815e4fcb8",
-    "bytes": 114573,
+    "sha256": "723ae28494ddb632d432912d1b49e5f0e9052b4caea1a87854c58f1fbeb8b342",
+    "bytes": 113098,
     "rate": 48000,
     "channels": 1,
     "seconds": 8.48,
     "frames": 407040,
-    "peak": 0.5761,
+    "peak": 0.577,
     "below": {
      "recording": 0.0133,
-     "heard": 0.00121
+     "heard": 0.0012
     },
     "above": {
-     "recording": 0.0000365,
-     "heard": 0.00000686
+     "recording": 0.00000698,
+     "heard": 0.00000127
     }
    },
    "alcatraz-view": {
     "file": "b/alcatraz-view.m4a",
-    "sha256": "3be478cd1a0f041c723d96d754457dce5130351b7c61a21e987f5c46f03a3246",
-    "bytes": 145177,
+    "sha256": "b690c3564b7a68634fd843fbfb2f05f00541ab02b84cf3d6370fdc5e2ffdaa20",
+    "bytes": 144082,
     "rate": 48000,
     "channels": 1,
     "seconds": 11.04,
     "frames": 529920,
-    "peak": 0.5895,
+    "peak": 0.586,
     "below": {
      "recording": 0.011,
-     "heard": 0.00118
+     "heard": 0.00117
     },
     "above": {
-     "recording": 0.0000286,
-     "heard": 0.00000663
+     "recording": 0.00000545,
+     "heard": 0.00000143
     }
    },
    "liberty-ship": {
     "file": "b/liberty-ship.m4a",
-    "sha256": "45296760f4f05ced01e62eb82ff0407e343e1a348e34d57c1c42b27c4d768985",
-    "bytes": 173435,
+    "sha256": "18486ba4fb5d5d7be31a1999f065614c4fb36d563ed3a19106bc501629f21d04",
+    "bytes": 173955,
     "rate": 48000,
     "channels": 1,
     "seconds": 13.28,
     "frames": 637440,
-    "peak": 0.5717,
+    "peak": 0.5698,
     "below": {
      "recording": 0.0223,
-     "heard": 0.00119
+     "heard": 0.00116
     },
     "above": {
-     "recording": 0.0000603,
-     "heard": 0.0000117
+     "recording": 0.0000114,
+     "heard": 0.00000238
     }
    },
    "pier-39": {
     "file": "b/pier-39.m4a",
-    "sha256": "477328cc8631840fe051be89dac41c5d4bcf3de5ff7f258c17500891e271b66b",
-    "bytes": 128889,
+    "sha256": "f39a8d5b400d9cf40b084c61a7b54f6085b75c7bd823b313e35395e0e317ef12",
+    "bytes": 129306,
     "rate": 48000,
     "channels": 1,
     "seconds": 9.68,
     "frames": 464640,
-    "peak": 0.5851,
+    "peak": 0.5867,
     "below": {
      "recording": 0.0128,
-     "heard": 0.00107
+     "heard": 0.00105
     },
     "above": {
-     "recording": 0.0000301,
-     "heard": 0.00000844
+     "recording": 0.00000572,
+     "heard": 0.00000169
     }
    },
    "sea-lions": {
     "file": "b/sea-lions.m4a",
-    "sha256": "5f219c9e0f42685cf19c1179b0ea278781b94492cb451f001ccb180c8bc3b304",
-    "bytes": 143255,
+    "sha256": "9b54a1ce44c76321eaf368c22a67455ea5f3b12172e3992a2fa78da03a3c120b",
+    "bytes": 144606,
     "rate": 48000,
     "channels": 1,
     "seconds": 11.04,
     "frames": 529920,
-    "peak": 0.5878,
+    "peak": 0.5912,
     "below": {
      "recording": 0.0154,
-     "heard": 0.00138
+     "heard": 0.00134
     },
     "above": {
-     "recording": 0.0000541,
-     "heard": 0.0000108
+     "recording": 0.00000978,
+     "heard": 0.00000262
     }
    },
    "pier-45-submarine": {
     "file": "b/pier-45-submarine.m4a",
-    "sha256": "56fbc9ec7bad97f5fbf856eec0cd565c86b43e962d8a10aa6995e8ae9bbf5687",
-    "bytes": 153393,
+    "sha256": "a9eadf19d149125d9cfbc0787bb817c0e1d03666b9040f6c0503444a1a40d5b0",
+    "bytes": 154069,
     "rate": 48000,
     "channels": 1,
     "seconds": 11.68,
     "frames": 560640,
-    "peak": 0.5607,
+    "peak": 0.5598,
     "below": {
      "recording": 0.0126,
-     "heard": 0.00118
+     "heard": 0.00114
     },
     "above": {
-     "recording": 0.0000768,
-     "heard": 0.0000166
+     "recording": 0.0000139,
+     "heard": 0.00000393
     }
    },
    "hyde-street-pier": {
     "file": "b/hyde-street-pier.m4a",
-    "sha256": "86b92574abe53ed00850be9e09e2891706c7b0a3188174b70dc175b83d1d375d",
-    "bytes": 117366,
+    "sha256": "314c35f2838740ba8070cedd1e87f12f385c068bacc8e9d45903950cca4b0191",
+    "bytes": 115533,
     "rate": 48000,
     "channels": 1,
     "seconds": 8.8,
     "frames": 422400,
-    "peak": 0.5654,
+    "peak": 0.5641,
     "below": {
      "recording": 0.0129,
-     "heard": 0.00117
+     "heard": 0.00116
     },
     "above": {
-     "recording": 0.0000428,
-     "heard": 0.00000912
+     "recording": 0.00000833,
+     "heard": 0.00000175
     }
    },
    "hyde-turnaround": {
     "file": "b/hyde-turnaround.m4a",
-    "sha256": "4ac3cc3cd168c69bd9a0344ad46c7194000b6a392fbbbf6606548c88b2a307cd",
-    "bytes": 107559,
+    "sha256": "1b14752f2376f4bf206378fe3a60f599838c5ae9fb768dcd824537fd082a4572",
+    "bytes": 108178,
     "rate": 48000,
     "channels": 1,
     "seconds": 8.08,
     "frames": 387840,
-    "peak": 0.5649,
+    "peak": 0.5616,
     "below": {
      "recording": 0.0105,
-     "heard": 0.00129
+     "heard": 0.00127
     },
     "above": {
-     "recording": 0.0000498,
-     "heard": 0.0000105
+     "recording": 0.00000918,
+     "heard": 0.00000214
     }
    },
    "ghirardelli-square": {
     "file": "b/ghirardelli-square.m4a",
-    "sha256": "8b9cc51544df929862274aded604248f5aee5bcf5656e99432bb2c9c425dae6a",
-    "bytes": 128794,
+    "sha256": "70b2bcf68650e1853c8a814e63edb4edeff1c19916d3542096158dcfef63be02",
+    "bytes": 130249,
     "rate": 48000,
     "channels": 1,
     "seconds": 9.84,
     "frames": 472320,
-    "peak": 0.5826,
+    "peak": 0.587,
     "below": {
      "recording": 0.00778,
-     "heard": 0.000989
+     "heard": 0.000971
     },
     "above": {
-     "recording": 0.0000459,
-     "heard": 0.000013
+     "recording": 0.00000848,
+     "heard": 0.00000239
     }
    },
    "maritime-museum": {
     "file": "b/maritime-museum.m4a",
-    "sha256": "ee7ded9da37df2573c760c74b9ad53d42ef5b5d8f3aa5ea6fbb6ddc6816ff1f0",
-    "bytes": 124417,
+    "sha256": "976e3506c677b7ca2fa6c5078c611129325654ac66a22ac2207bab95936e14b0",
+    "bytes": 125213,
     "rate": 48000,
     "channels": 1,
     "seconds": 9.28,
     "frames": 445440,
-    "peak": 0.5766,
+    "peak": 0.5842,
     "below": {
      "recording": 0.0226,
-     "heard": 0.0013
+     "heard": 0.00129
     },
     "above": {
-     "recording": 0.000017,
-     "heard": 0.00000672
+     "recording": 0.0000031,
+     "heard": 0.00000122
     }
    },
    "alcatraz-occupation": {
     "file": "b/alcatraz-occupation.m4a",
-    "sha256": "08ad795d42676d5edbb5cbef7d63940e1e1b9cf8f9c07aff74da82dcfc74d2ce",
-    "bytes": 127164,
+    "sha256": "8f006a0f1de7c2851c994d1dd083f88c45ebb5d3192d1fac19df3963976ed629",
+    "bytes": 126331,
     "rate": 48000,
     "channels": 1,
     "seconds": 9.6,
     "frames": 460800,
-    "peak": 0.6086,
+    "peak": 0.6006,
     "below": {
      "recording": 0.0117,
-     "heard": 0.00159
+     "heard": 0.00155
     },
     "above": {
-     "recording": 0.0000631,
-     "heard": 0.0000107
+     "recording": 0.0000117,
+     "heard": 0.00000254
     }
    },
    "fort-mason": {
     "file": "b/fort-mason.m4a",
-    "sha256": "11ec15a75c3d927d70f17aec6031828094582327e4fed5abf8d7b5ff638baf50",
-    "bytes": 104179,
+    "sha256": "c9cb2034f61231ff3c50f0777c7ebe5e17c1a37721baea5880f410111d9d014b",
+    "bytes": 104041,
     "rate": 48000,
     "channels": 1,
     "seconds": 7.92,
     "frames": 380160,
-    "peak": 0.5906,
+    "peak": 0.581,
     "below": {
      "recording": 0.0268,
-     "heard": 0.00129
+     "heard": 0.00127
     },
     "above": {
-     "recording": 0.0000407,
-     "heard": 0.00000814
+     "recording": 0.00000779,
+     "heard": 0.00000166
     }
    },
    "marina-green": {
     "file": "b/marina-green.m4a",
-    "sha256": "0fac6de053d5921382501d573e7ebe5740e572b625624e0ff6d40f084a7a6c28",
-    "bytes": 163995,
+    "sha256": "d900cd83435ff5575264639c924e87024e4caec6ad95114e40a9f47472d8ecde",
+    "bytes": 165259,
     "rate": 48000,
     "channels": 1,
     "seconds": 12.48,
     "frames": 599040,
-    "peak": 0.5658,
+    "peak": 0.5646,
     "below": {
      "recording": 0.0186,
-     "heard": 0.00136
+     "heard": 0.00132
     },
     "above": {
-     "recording": 0.0000665,
-     "heard": 0.0000139
+     "recording": 0.0000124,
+     "heard": 0.00000281
     }
    },
    "marina-landfill": {
     "file": "b/marina-landfill.m4a",
-    "sha256": "9dc057bdc78031d82526e304bf9508780a5b3c36b5d4bf4b9ae65cd3b29ad8e9",
-    "bytes": 151404,
+    "sha256": "2eb87ac40a3fc4712ef4382267e32e7b3c21214be596340d179bf6944ab78642",
+    "bytes": 151640,
     "rate": 48000,
     "channels": 1,
     "seconds": 11.52,
     "frames": 552960,
-    "peak": 0.5914,
+    "peak": 0.592,
     "below": {
      "recording": 0.0135,
-     "heard": 0.0014
+     "heard": 0.00139
     },
     "above": {
-     "recording": 0.0000268,
-     "heard": 0.00000403
+     "recording": 0.00000522,
+     "heard": 7.82e-7
     }
    },
-   "conservatory": {
-    "file": "b/conservatory.m4a",
-    "sha256": "f7a002f42a0f91f69862deed437adaebb126537336c6aed87f8a3fd47abc21f5",
-    "bytes": 131841,
+   "wave-organ": {
+    "file": "b/wave-organ.m4a",
+    "sha256": "7f1613c4a7636b3194e94e172d91d2ef0996bfd68ab820a3864d1027b4830d3f",
+    "bytes": 126683,
     "rate": 48000,
     "channels": 1,
-    "seconds": 10.08,
-    "frames": 483840,
-    "peak": 0.5866,
+    "seconds": 9.44,
+    "frames": 453120,
+    "peak": 0.5732,
     "below": {
-     "recording": 0.0167,
+     "recording": 0.0227,
      "heard": 0.00137
     },
     "above": {
-     "recording": 0.0000563,
-     "heard": 0.0000117
+     "recording": 0.00000926,
+     "heard": 0.00000243
+    }
+   },
+   "palace-of-fine-arts": {
+    "file": "b/palace-of-fine-arts.m4a",
+    "sha256": "864487b998539aa759320a809152ae0928eda1b3804cb49d5fd2f77c6649b768",
+    "bytes": 148054,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 11.2,
+    "frames": 537600,
+    "peak": 0.5671,
+    "below": {
+     "recording": 0.0159,
+     "heard": 0.00121
+    },
+    "above": {
+     "recording": 0.0000111,
+     "heard": 0.00000205
+    }
+   },
+   "tunnel-tops": {
+    "file": "b/tunnel-tops.m4a",
+    "sha256": "08d42acba1b3ca174fc1769730e5dd9ba68f468c7cf7e2f2346ec329cefd3b98",
+    "bytes": 111580,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 8.4,
+    "frames": 403200,
+    "peak": 0.6002,
+    "below": {
+     "recording": 0.018,
+     "heard": 0.0011
+    },
+    "above": {
+     "recording": 0.00000615,
+     "heard": 0.00000149
+    }
+   },
+   "crissy-field": {
+    "file": "b/crissy-field.m4a",
+    "sha256": "fac0cd9c870071e56f8f373a14a567837e1fa2a5dcbc66da9db5d4459647244c",
+    "bytes": 157053,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 11.84,
+    "frames": 568320,
+    "peak": 0.5804,
+    "below": {
+     "recording": 0.00953,
+     "heard": 0.00118
+    },
+    "above": {
+     "recording": 0.0000105,
+     "heard": 0.00000237
+    }
+   },
+   "fort-point": {
+    "file": "b/fort-point.m4a",
+    "sha256": "b43f8c348a69e67b5ba087690a89c1c1009651ac3c5acd36861c44a3d5872d1f",
+    "bytes": 130881,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 9.92,
+    "frames": 476160,
+    "peak": 0.6236,
+    "below": {
+     "recording": 0.047,
+     "heard": 0.00143
+    },
+    "above": {
+     "recording": 0.00000513,
+     "heard": 0.0000016
+    }
+   },
+   "golden-gate-bridge": {
+    "file": "b/golden-gate-bridge.m4a",
+    "sha256": "10ba35765bd183be536d488cc9f4507ec39007e654b81fcea488a41c7ef2c1ec",
+    "bytes": 159750,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 12,
+    "frames": 576000,
+    "peak": 0.6019,
+    "below": {
+     "recording": 0.0125,
+     "heard": 0.00119
+    },
+    "above": {
+     "recording": 0.0000131,
+     "heard": 0.00000315
+    }
+   },
+   "golden-gate-color": {
+    "file": "b/golden-gate-color.m4a",
+    "sha256": "c01401dd72e30121a60d7804112291eb308000a84d8e12964edece100213b11e",
+    "bytes": 118075,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 8.88,
+    "frames": 426240,
+    "peak": 0.5529,
+    "below": {
+     "recording": 0.0142,
+     "heard": 0.00133
+    },
+    "above": {
+     "recording": 0.00000553,
+     "heard": 0.00000162
     }
    },
    "ident-1": {
     "file": "b/ident-1.m4a",
-    "sha256": "c1b227a02998cc9e58fdd8c047e672bc8b91d44c1e3de32b521263bf22c59068",
-    "bytes": 51236,
+    "sha256": "3f6f3f1ece55a662375009e6c0f8f7f1d28bb4cf7f707ee96697ce5a6b74e12d",
+    "bytes": 51730,
     "rate": 48000,
     "channels": 1,
     "seconds": 3.84,
     "frames": 184320,
-    "peak": 0.5535,
+    "peak": 0.5554,
     "below": {
      "recording": 0.00556,
-     "heard": 0.001
+     "heard": 0.000982
     },
     "above": {
-     "recording": 0.0000259,
-     "heard": 0.0000054
+     "recording": 0.00000484,
+     "heard": 0.00000119
     }
    },
    "ident-2": {
     "file": "b/ident-2.m4a",
-    "sha256": "60133539663109ddde623a5029b75d6ab97c8d0de3a09770bf74da9c00c613cb",
-    "bytes": 72961,
+    "sha256": "4f466536d496f55161f0d573dd0db448eb8c4ddba86f21e91d2f053b6a285e86",
+    "bytes": 73501,
     "rate": 48000,
     "channels": 1,
     "seconds": 5.52,
     "frames": 264960,
-    "peak": 0.5411,
+    "peak": 0.5447,
     "below": {
      "recording": 0.0677,
-     "heard": 0.00125
+     "heard": 0.00122
     },
     "above": {
-     "recording": 0.0000455,
-     "heard": 0.0000104
+     "recording": 0.00000865,
+     "heard": 0.00000213
     }
    },
    "ident-3": {
     "file": "b/ident-3.m4a",
-    "sha256": "252b1175596af8b8e902b41c85ec89dadccbe19e1b52e3d3c6e98c4ec167b742",
-    "bytes": 58849,
+    "sha256": "9c4ba0d19b5b1e2c827161ec4d1e1a045fcc529c80241f830ea50e2b946f9a1f",
+    "bytes": 58993,
     "rate": 48000,
     "channels": 1,
     "seconds": 4.48,
     "frames": 215040,
-    "peak": 0.5837,
+    "peak": 0.5815,
     "below": {
      "recording": 0.00822,
-     "heard": 0.00117
+     "heard": 0.00118
     },
     "above": {
-     "recording": 0.0000169,
-     "heard": 0.00000562
+     "recording": 0.00000317,
+     "heard": 0.00000116
     }
    },
    "fog-1": {
     "file": "b/fog-1.m4a",
-    "sha256": "b37ad240b6030dc3c23617408768f2448fe2a480678f946b6e3d095ec6644ce9",
-    "bytes": 72781,
+    "sha256": "c2dfe0be6ec5a6dd4d339f0c4966c15003443e7e1aac885179d4bce67038e0c5",
+    "bytes": 75365,
     "rate": 48000,
     "channels": 1,
     "seconds": 5.6,
     "frames": 268800,
-    "peak": 0.5983,
+    "peak": 0.589,
     "below": {
      "recording": 0.00775,
-     "heard": 0.0013
+     "heard": 0.00127
     },
     "above": {
-     "recording": 0.0000365,
-     "heard": 0.00000863
+     "recording": 0.00000682,
+     "heard": 0.00000178
     }
    },
    "fog-2": {
     "file": "b/fog-2.m4a",
-    "sha256": "122d94ce55814ffdef1df7ad3a1702afaa8932cca54e009884165afd71619e16",
-    "bytes": 81281,
+    "sha256": "3ba009193f0613767dd8b7b5230f3c782583de14291b77dfb3760b12a0acad39",
+    "bytes": 84191,
     "rate": 48000,
     "channels": 1,
     "seconds": 6.24,
     "frames": 299520,
-    "peak": 0.5747,
+    "peak": 0.5665,
     "below": {
      "recording": 0.0079,
-     "heard": 0.00116
+     "heard": 0.00114
     },
     "above": {
-     "recording": 0.0000388,
-     "heard": 0.000012
+     "recording": 0.00000733,
+     "heard": 0.00000259
     }
    },
    "night-1": {
     "file": "b/night-1.m4a",
-    "sha256": "3ed2ce996bc3d74fe1abbe10018d399cc03085d9d58682b0ef4c9e280ba36842",
-    "bytes": 84469,
+    "sha256": "adac99c305d49f8fbd7ad7f4f15ab342fd1f18199f523713ebed04ea01b3626a",
+    "bytes": 85742,
     "rate": 48000,
     "channels": 1,
     "seconds": 6.48,
     "frames": 311040,
-    "peak": 0.5426,
+    "peak": 0.5486,
     "below": {
      "recording": 0.0159,
-     "heard": 0.00126
+     "heard": 0.00119
     },
     "above": {
-     "recording": 0.000135,
-     "heard": 0.0000244
+     "recording": 0.0000257,
+     "heard": 0.00000487
     }
    },
    "night-2": {
     "file": "b/night-2.m4a",
-    "sha256": "e36c4314ca0cd1addd5870f7bf34321fc54ae994ca2c848ee5b64500919880ad",
-    "bytes": 91922,
+    "sha256": "65bef62e0fd578ca5eac976e01fdb1c0d0c39a0f96de4ab88289723c35a3fe0a",
+    "bytes": 92299,
     "rate": 48000,
     "channels": 1,
     "seconds": 6.96,
     "frames": 334080,
-    "peak": 0.5625,
+    "peak": 0.5708,
     "below": {
      "recording": 0.00738,
-     "heard": 0.00119
+     "heard": 0.00117
     },
     "above": {
-     "recording": 0.0000644,
-     "heard": 0.0000118
+     "recording": 0.0000123,
+     "heard": 0.00000244
     }
    },
    "dusk-1": {
     "file": "b/dusk-1.m4a",
-    "sha256": "276f6544b3571fddcc820ad98670018127cb798ce64cbc5e8c0d58e7d15a27f4",
-    "bytes": 84969,
+    "sha256": "766c337a763705f492d5ef0527264d83e445169eda0ba43f4ac825cb246c269e",
+    "bytes": 83889,
     "rate": 48000,
     "channels": 1,
     "seconds": 6.48,
     "frames": 311040,
-    "peak": 0.5487,
+    "peak": 0.5481,
     "below": {
      "recording": 0.0357,
-     "heard": 0.00128
+     "heard": 0.00123
     },
     "above": {
-     "recording": 0.000106,
-     "heard": 0.0000214
+     "recording": 0.0000201,
+     "heard": 0.00000433
     }
    },
    "dusk-2": {
     "file": "b/dusk-2.m4a",
-    "sha256": "d24f73d811c9fbff3d1fb6bb2579781fdcf11363cec4c444e1c53c8575bb345d",
-    "bytes": 87440,
+    "sha256": "e6213bf8d0e3c9ef87f6e42a8a83047ac6eda18d6dba4e492fa4261cbf644073",
+    "bytes": 86761,
     "rate": 48000,
     "channels": 1,
     "seconds": 6.64,
     "frames": 318720,
-    "peak": 0.5675,
+    "peak": 0.5699,
     "below": {
      "recording": 0.0183,
-     "heard": 0.00139
+     "heard": 0.00136
     },
     "above": {
-     "recording": 0.000061,
-     "heard": 0.0000147
+     "recording": 0.0000113,
+     "heard": 0.00000305
     }
    },
    "clear-1": {
     "file": "b/clear-1.m4a",
-    "sha256": "afcbfbbc64cb79cab32ebbe81483ec49fda32a630d3938382c9bc204b335fafc",
-    "bytes": 91354,
+    "sha256": "eefbf0f4112d4cd559a72014031b0608908f489677c2412805fa37bd4a0c4613",
+    "bytes": 90572,
     "rate": 48000,
     "channels": 1,
     "seconds": 6.88,
     "frames": 330240,
-    "peak": 0.5548,
+    "peak": 0.5587,
     "below": {
      "recording": 0.00598,
-     "heard": 0.00117
+     "heard": 0.00115
     },
     "above": {
-     "recording": 0.0000359,
-     "heard": 0.0000078
+     "recording": 0.00000686,
+     "heard": 0.00000161
     }
    },
    "morning-1": {
     "file": "b/morning-1.m4a",
-    "sha256": "5ab2a10cc112992c1e8baec721b1bf6c38adf27166a0e896344c11541e668b00",
-    "bytes": 94991,
+    "sha256": "50c2f4bb607a8e812097d7d5a85f65f977e3e855ca30d689410af3565a1c535e",
+    "bytes": 95308,
     "rate": 48000,
     "channels": 1,
     "seconds": 7.2,
     "frames": 345600,
-    "peak": 0.5346,
+    "peak": 0.5372,
     "below": {
      "recording": 0.0202,
-     "heard": 0.00147
+     "heard": 0.00145
     },
     "above": {
-     "recording": 0.0000254,
-     "heard": 0.00000551
+     "recording": 0.00000486,
+     "heard": 0.00000102
     }
    },
    "blue-hour-1": {
     "file": "b/blue-hour-1.m4a",
-    "sha256": "4b7ee7ae72bff528602ea3e43ec3c1dc9cc209cf92ae9fa8dde01be8752ee75c",
-    "bytes": 98290,
+    "sha256": "45f508b0ac67ba3a4b3c22c5f6b20a1de61d57d56000c997e22457284569cc2d",
+    "bytes": 96969,
     "rate": 48000,
     "channels": 1,
     "seconds": 7.36,
     "frames": 353280,
-    "peak": 0.5772,
+    "peak": 0.5765,
     "below": {
      "recording": 0.00963,
-     "heard": 0.00118
+     "heard": 0.00114
     },
     "above": {
-     "recording": 0.0000686,
-     "heard": 0.0000158
+     "recording": 0.0000127,
+     "heard": 0.00000303
     }
    },
    "quiet-1": {
     "file": "b/quiet-1.m4a",
-    "sha256": "73943f74c9182d5686f7f6d10c796288af9ff9fc39c4328459a79f520471ae4c",
-    "bytes": 95487,
+    "sha256": "dc35b9a40dddfa6c389e34bb46fcb1da0dd538d33e854b9d3481b8f868ff8283",
+    "bytes": 95728,
     "rate": 48000,
     "channels": 1,
     "seconds": 7.12,
     "frames": 341760,
-    "peak": 0.5757,
+    "peak": 0.5725,
     "below": {
      "recording": 0.0128,
-     "heard": 0.00142
+     "heard": 0.00138
     },
     "above": {
-     "recording": 0.0000934,
-     "heard": 0.0000145
+     "recording": 0.0000183,
+     "heard": 0.00000279
     }
    },
    "quiet-2": {
     "file": "b/quiet-2.m4a",
-    "sha256": "8b5a1aa6d2cea60794d098e3f7631d37ca02bfa8e1a062f5b3183550a92766b6",
-    "bytes": 51279,
+    "sha256": "18b9ed9d98d72871aff3aa853bb1782f6e780cd31e11977b85694ce0bad62d0a",
+    "bytes": 52518,
     "rate": 48000,
     "channels": 1,
     "seconds": 4,
     "frames": 192000,
-    "peak": 0.5898,
+    "peak": 0.5931,
     "below": {
      "recording": 0.00514,
-     "heard": 0.000833
+     "heard": 0.000836
     },
     "above": {
-     "recording": 0.0000125,
-     "heard": 0.00000623
+     "recording": 0.0000022,
+     "heard": 0.0000011
     }
    },
    "quiet-3": {
     "file": "b/quiet-3.m4a",
-    "sha256": "92725a2a1bf98c66e7acf382ca81c75f8bb75870cba78e591ce12eb14da50866",
-    "bytes": 119720,
+    "sha256": "e0967350ae60d55ae39e0cc125b02690a4ef5c2dc570c955380295347853fff5",
+    "bytes": 118923,
     "rate": 48000,
     "channels": 1,
     "seconds": 9.04,
     "frames": 433920,
-    "peak": 0.6243,
+    "peak": 0.6224,
     "below": {
      "recording": 0.0353,
-     "heard": 0.00127
+     "heard": 0.00124
     },
     "above": {
-     "recording": 0.0000655,
-     "heard": 0.0000163
+     "recording": 0.0000124,
+     "heard": 0.00000337
     }
    }
   }

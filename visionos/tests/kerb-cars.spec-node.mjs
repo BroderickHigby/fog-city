@@ -26,6 +26,7 @@ import { loadWorld } from '../../waterfront/world.mjs';
 import { buildCourse } from '../../waterfront/race/courses.mjs';
 import { OPENING_COURSE } from '../../waterfront/sticky/opening-course.mjs';
 import { courseKeepOut } from '../../waterfront/race/race-traffic.mjs';
+import { PARKED_LEVEL } from '../../waterfront/parked-share.mjs';
 
 const dir = SCENERY_DIR('embarcadero');
 const manifest = JSON.parse(readFileSync(new URL('scenery.json', dir), 'utf8'));
@@ -33,6 +34,11 @@ const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
 const slice = JSON.parse(sliceText);
 const packFile = new URL(manifest.file, dir);
 const listed = manifest.kerbCars;
+// (parked-share.mjs PARKED_LEVEL: the game parks no cars today, its street life's kerb rows included (owner, 2026-12-25:
+// "getting rid of all the cars that are parked"), so the capture records none and the tests of the record's cars wait
+// until the level is raised and the scenery captured again, as parked.spec-node.mjs's do; the core still stands any car
+// a record gives, and the bake test above still bakes one)
+const NONE_PARKED = PARKED_LEVEL === 0 ? `the game parks no cars today (parked-share.mjs PARKED_LEVEL ${PARKED_LEVEL})` : false;
 const kit = buildKit();
 const round6 = (v) => Math.round(v * 1e6) / 1e6;
 
@@ -191,13 +197,17 @@ test('the committed record lists the game\'s kerb cars along the road, each once
   }
   assert.equal(triangles, listed.triangles);
   assert.equal(listed.cars.filter((c) => c.course).length, listed.course);
-  assert.ok(listed.cars.length > 200, `the kerbs along the course are parked up (${listed.cars.length} cars)`);
-  assert.deepEqual(Object.keys(types).sort(), Object.keys(KERB_MASS).sort(), 'every body of the kit');
-  assert.ok(listed.nodes > 20 && listed.nodes <= 2 * manifest.chunks);
   const life = manifest.streetLife;
   assert.ok(manifest.capture.complete && life.stations > slice.drive.finish / manifest.capture.stationM, `every station gave its street life (${life.stations})`);
   assert.equal(life.unplanned, 0, 'and the game had planned every kerb by then');
   assert.equal(life.moved, 0, 'no car had been shoved from its kerb');
+  if (NONE_PARKED) {
+    assert.deepEqual(listed, { nodes: 0, cars: [], course: 0, triangles: 0 }, `${NONE_PARKED}: the kerbs along the course are empty`);
+    return;
+  }
+  assert.ok(listed.cars.length > 200, `the kerbs along the course are parked up (${listed.cars.length} cars)`);
+  assert.deepEqual(Object.keys(types).sort(), Object.keys(KERB_MASS).sort(), 'every body of the kit');
+  assert.ok(listed.nodes > 20 && listed.nodes <= 2 * manifest.chunks);
   // no two cars on one spot, and none on a car of the parked fleet (plan.mjs asks what stands there)
   const cells = new Map(), key = (x, z) => `${Math.floor(x / 8)},${Math.floor(z / 8)}`;
   const put = (c, who) => { const k = key(c.x, c.z); if (!cells.has(k)) cells.set(k, []); cells.get(k).push({ ...c, who }); };
@@ -215,7 +225,7 @@ test('the committed record lists the game\'s kerb cars along the road, each once
   console.log(`kerb cars: ${listed.cars.length} (${JSON.stringify(types)}), ${listed.course} on the race's own street, ${listed.triangles} triangles in ${listed.nodes} nodes; the nearest two stand ${nearest.toFixed(2)} m apart`);
 });
 
-test('the core stands the record\'s cars as the game draws them, and tells the app in the chassis\'s terms', () => {
+test('the core stands the record\'s cars as the game draws them, and tells the app in the chassis\'s terms', { skip: NONE_PARKED }, () => {
   const core = createDriveCore(sliceText);
   assert.equal(core.kerbInfo(), null, 'none until the pack\'s record is handed over');
   assert.equal(core.info().kerbCars, 0);
@@ -245,7 +255,7 @@ test('the core stands the record\'s cars as the game draws them, and tells the a
   assert.equal(core.kerbInfo(), null);
 });
 
-test('the opening race keeps the kerb cars off its own street, by the game\'s zones; a new drive has them back', async () => {
+test('the opening race keeps the kerb cars off its own street, by the game\'s zones; a new drive has them back', { skip: NONE_PARKED }, async () => {
   const tiles = new URL('../../public/tiles/sf/', import.meta.url);
   const { roads } = await loadWorld(async (url) => new Response(readFileSync(new URL(url.split('/').at(-1), tiles))));
   // (race/index.js: `if (course.opening) body?.kerbCars?.(courseKeepOut(course))`; main.js kerbCars: `city.streetLife?.keepOut?.(zones)`)
@@ -292,7 +302,7 @@ test('the opening race keeps the kerb cars off its own street, by the game\'s zo
   assert.deepEqual(core.takeEvents().filter((e) => e.type === 'kerbView'), [{ type: 'kerbView', course: true }]);
 });
 
-test('a shove is the game\'s: the cab and the struck car move tick for tick as with the game\'s own street life', () => {
+test('a shove is the game\'s: the cab and the struck car move tick for tick as with the game\'s own street life', { skip: NONE_PARKED }, () => {
   // The game's street life itself (street-life/index.js), with the record's cars standing in it:
   // it looks them up, hands them to the cab and steps them, as main.js has it do.
   const life = createStreetLife(new THREE.Group(), {});
@@ -355,7 +365,7 @@ test('a shove is the game\'s: the cab and the struck car move tick for tick as w
   life.dispose();
 });
 
-test('the core\'s lookup of kerb cars is the game\'s: the same cars meet the cab at every place along the route, race or not', () => {
+test('the core\'s lookup of kerb cars is the game\'s: the same cars meet the cab at every place along the route, race or not', { skip: NONE_PARKED }, () => {
   const strip = (list) => list.map((o) => ({ ...o, body: { ...o.body } }));
   const along = (label, racing) => {
     const life = createStreetLife(new THREE.Group(), {});
@@ -414,7 +424,7 @@ test('the assisted drive touches no kerb car, and stops past the line where the 
   console.log(`the assisted drive's stop: ${d(core.finishStop).toFixed(2)} m right of the route's line (a bare street: ${d(bare.finishStop).toFixed(2)}), the cab at rest ${stood.d.toFixed(2)} m`);
 });
 
-test('the bundle stands and shoves kerb cars in a bare JavaScript context exactly as the core module', () => {
+test('the bundle stands and shoves kerb cars in a bare JavaScript context exactly as the core module', { skip: NONE_PARKED }, () => {
   const context = vm.createContext(Object.create(null));
   vm.runInContext(readFileSync(BUNDLE_FILE, 'utf8'), context, { filename: 'DriveCore.js' });
   context.sliceText = sliceText;

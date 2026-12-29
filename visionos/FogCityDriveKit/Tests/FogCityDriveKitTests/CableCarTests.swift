@@ -266,7 +266,7 @@ final class CableCarTests: XCTestCase {
         guard FileManager.default.fileExists(atPath: url.path) else { throw XCTSkip("no exported scene: run node visionos/tools/export-scene.mjs") }
         let manifest = try SceneManifest.load(url)
         let spec = try XCTUnwrap(manifest.audio.cable, "the scene carries the cable car sounds")
-        XCTAssertEqual(spec.clacks.count, 4, "four takes of a wheel's burst")
+        XCTAssertEqual(spec.clacks.count, 1, "the bank's one recording of a wheel's burst")
         let listeners = ref.listeners.count
         XCTAssertEqual(ref.cases.count % listeners, 0)
         let events = stride(from: 0, to: ref.cases.count, by: listeners).map { ref.cases[$0] }
@@ -329,8 +329,8 @@ final class CableCarTests: XCTestCase {
         for row in ref.hum {
             XCTAssertEqual(CableCarSounds.humTarget(track: row[0]) * humSource, row[1], accuracy: 1e-8, "the hum \(row[0]) m off the line")
         }
-        // (eased as Web Audio's setTargetAtTime with a quarter-second constant)
-        XCTAssertEqual(CableCarSounds.humStep(0, target: 1, dt: 0.25), 1 - exp(-1), accuracy: 1e-12)
+        // (eased as Web Audio's setTargetAtTime with the bank's rolling constant, 0.045 s)
+        XCTAssertEqual(CableCarSounds.humStep(0, target: 1, dt: 0.045), 1 - exp(-1), accuracy: 1e-12)
         XCTAssertEqual(CableCarSounds.humStep(0.4, target: 0.4, dt: 1), 0.4, accuracy: 1e-12)
         XCTAssertEqual(CableCarSounds.humStep(0.7, target: 0, dt: 0), 0.7)
     }

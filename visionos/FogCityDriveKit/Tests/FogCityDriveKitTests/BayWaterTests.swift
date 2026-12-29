@@ -222,4 +222,23 @@ final class BayWaterTests: XCTestCase {
             XCTAssertGreaterThan(farWide, nearWide)
         }
     }
+
+    /// The bay's disc in the game's rings (art/water.js waterDisc, run in Node: 513 corners, 2,688
+    /// indices summing to 607,488, its first and last triangles and four corners at radius 1).
+    func testTheBaysDiscIsTheGamesRings() {
+        let corners = WaterDisc.corners(radius: 1)
+        let indices = WaterDisc.indices()
+        XCTAssertEqual(corners.count, 513)
+        XCTAssertEqual(indices.count, 2688)
+        XCTAssertEqual(Array(indices.prefix(6)), [0, 1, 2, 0, 2, 3])
+        XCTAssertEqual(Array(indices.suffix(6)), [384, 512, 385, 384, 385, 257])
+        var sum = 0
+        for i in indices { sum += Int(i) }
+        XCTAssertEqual(sum, 607_488)
+        let want: [(Int, Float, Float)] = [(1, 0.0012, 0), (33, 0, -0.0012), (129, 0.012, 0), (512, 0.9987954, 0.0490677)]
+        for (k, x, z) in want {
+            XCTAssertEqual(corners[k].x, x, accuracy: 1e-6, "corner \(k)")
+            XCTAssertEqual(corners[k].y, z, accuracy: 1e-6, "corner \(k)")
+        }
+    }
 }

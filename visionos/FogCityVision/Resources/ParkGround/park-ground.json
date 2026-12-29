@@ -1,0 +1,23 @@
+{
+ "format": "fog-city-vision-park-ground",
+ "formatVersion": 2,
+ "source": "the running web game's Golden Gate Park ground (waterfront/golden-gate-park/index.js patches, ggp-ground/ground-material.js), drawn by visionos/tools/capture-park-ground.mjs",
+ "none": "the drive reaches no part of Golden Gate Park (the ride after the opening race goes to Fort Point: waterfront/marina-fare.mjs)",
+ "nearLawn": [170, 520],
+ "cutoff": 0.18,
+ "sites": [],
+ "geometry": null,
+ "edges": {
+  "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "blockM": 10,
+  "faceSwatch": { "x": 0, "z": 0, "side": 1, "texel": 0.05, "s": 0.9, "top": 0.16 },
+  "bandSwatch": { "x": 2, "z": 0, "side": 1, "texel": 0.05, "s": 0.9, "kind": 1, "width": 2.35, "across": 0.15 },
+  "dressed": 0,
+  "chunks": 0,
+  "shoulderTiles": 0,
+  "triangles": {},
+  "families": {}
+ },
+ "errors": [],
+ "inputs": { "waterfront/golden-gate-park/index.js": "288a83972b50f56e647c048abcdefdefac7b3d8fb27d333e8750b2b42a337b3e", "waterfront/ggp-ground/ground-material.js": "f0cf1914f39f665cbbff20b6374c6fd8c0d50308cd5c457c4c7adbf950be2c96", "waterfront/ggp-ground/mask-codec.mjs": "816add802009ca719dbc351b9678571f59b84f392f955fcc111ba5403ef74fdd", "waterfront/ggp-ground/mask.png": "891a0536935ec769917991c0590accd796a0a0ebcc7f85df051dc92f67e3d9cb", "waterfront/golden-gate-park/overview.webp": "4f104a413d1f897800648976c0c9b8ca7910f53376653be9501d3389b4085ea1", "waterfront/landscape/turf-detail.webp": "eea2602ccc283cb17f77c07c7d5ac71ee1bb7dd7e36968205fb5833f4304b354", "waterfront/golden-gate-park/park0.webp": "51d5d043eb1ffd8a3d831e921e60c39de1e78f3d6610223ddc7384fe7e0f8fc8", "waterfront/golden-gate-park/park1.webp": "dc202fb0fec2e497bdde03cb439b131551d5106e017d69fb467fd19b4a0b8717", "waterfront/golden-gate-park/park2.webp": "4e8eb0f3b66ec1db3432c98f5df512ad0e9e2ccc5bb116eaff2bea9b974fb49d", "waterfront/golden-gate-park/park3.webp": "28138a04acf0d80d9e0f5434891c9ac508ca1f4c6dc831f0746284ba3d1c1054", "waterfront/golden-gate-park/park4.webp": "718d977b971d829506ffea97fae744c3b82d9a95e30c5dc7c5ae0380ffa3b963", "waterfront/golden-gate-park/valley.webp": "d92aee57a2dea69d1720536aa2305e296fb29c17182f3c9365c1a2e32f142a03", "waterfront/golden-gate-park/concourse.webp": "844b5bb96289c35ccb2e36829fdb78e7893abeabf9d0549cd9334deb9c15d4a7", "src/render/grass-noise.ts": "6cb12b6c97a8c1138ede2d8d7a43110dca99bcc56902f8ea742eb34235277801", "waterfront/ggp-ground/walk-material.js": "56396318ec1b6fd7d947ff0d34e3db1928ca26ab8173b1ee3d5c1ac5d7ad769d", "public/textures/surfaces/concrete_albedo.webp": "b01c18f46f60031d391e18a63a27f70ff8ef85c181379b919942dcc1e288e51e", "public/textures/surfaces/asphalt_albedo.webp": "47dd1a07480ab74354cf7ff940920889fe97fc2701384230d5b36c7496e7acd3", "waterfront/ggp-ground/kerbs.js": "9b9b47ecbaa844be8dbb4f634800a8001f079acef28b3b97d7b46146400a32c3", "waterfront/ggp-ground/walk-profile.mjs": "fd60818093d2d2133555661583a85780be8fb240060ba48b805de06b0a0e3767", "waterfront/ggp-ground/walks.json": "a96ac018c25830a54654fad173cea8e897a9c7930c0d75b669d9889546adb300", "waterfront/ggp-ground/site.mjs": "5527f58e154b8efd7a9dd21ece445d56d650c84bbbeb4fbc9e923934e67108dc", "waterfront/curbs.mjs": "c475688ce624d5c5cc9300a4276433be57865d01085f8689e4b0e0082d42e077", "waterfront/neighborhood-curbs.mjs": "71139e878f042ad2a8a14d1da629224745e78be938885cfa3157e8b9464d4e6a", "waterfront/roadside.js": "bb703ec5d19b53706ff4e038e1d7d02398ca7acb93694904ec6308f55ab7d3de", "visionos/tools/park-edges.mjs": "b26352d2c0da2c137ad4edeaadfc780b119af69b566183ff2e220de402dd07a4", "visionos/tools/capture-park-ground.mjs": "ec5a5df07e3b497e01ed7f9fbb42ad4d3218efa3d11b4751c52e7cb63059ea51", "tiles": "9ca5e3b3edba47a7581adc8b22f23e07ee2811ba950c673e571002d91e75c0f7", "ways": "2342e654baa50558afce07d2f2ed9943832c152859e3cf58cda69e36c076b0c7", "weather": "clear" }
+}

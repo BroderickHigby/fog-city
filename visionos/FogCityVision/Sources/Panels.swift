@@ -217,7 +217,7 @@ struct RaceStatus: View {
                 Text(race.place).font(.title.bold())
                 Text(race.clock).font(.title3).monospacedDigit().foregroundStyle(.secondary)
                 Spacer(minLength: 8)
-                NOSMeter(pips: race.pips, maxPips: race.maxPips, meter: race.meter, firing: race.firing)
+                NOSMeter(pips: race.pips, maxPips: race.maxPips, rack: race.rack, meter: race.meter, firing: race.firing)
             }
             if !race.gap.isEmpty {
                 Text(race.gap).font(.title3).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
@@ -840,23 +840,30 @@ struct PlaygroundRunBox: View {
     }
 }
 
-/// The NOS meter: one bar for each burst, filling as the meter does.
+/// The NOS meter as the game's HUD draws it (hud-boost.js): a rack of four bottles filling as the
+/// meter does, and the bottles held past them as a number beside it.
 struct NOSMeter: View {
     let pips: Int
     let maxPips: Int
+    let rack: Int
     let meter: Double
     let firing: Bool
 
     var body: some View {
+        let held: Double = meter * Double(max(maxPips, 1))
+        let split = NOSRack.split(held: held, rack: max(rack, 1))
+        let tint: Color = firing ? Color.orange : Color.cyan
         HStack(spacing: 5) {
-            Image(systemName: "bolt.fill").foregroundStyle(firing ? Color.orange : Color.cyan)
-            ForEach(0..<max(maxPips, 1), id: \.self) { i in
-                let fill = min(1, max(0, meter * Double(max(maxPips, 1)) - Double(i)))
+            Image(systemName: "bolt.fill").foregroundStyle(tint)
+            ForEach(Array(split.fills.enumerated()), id: \.offset) { item in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.white.opacity(0.18))
-                    Capsule().fill(firing ? Color.orange : Color.cyan).frame(width: 34 * fill)
+                    Capsule().fill(tint).frame(width: 34 * item.element)
                 }
                 .frame(width: 34, height: 12)
+            }
+            if split.more > 0 {
+                Text("+\(split.more)").font(.callout.monospacedDigit().weight(.semibold)).foregroundStyle(tint)
             }
         }
         .accessibilityElement(children: .ignore)

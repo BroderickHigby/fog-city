@@ -467,11 +467,13 @@ public struct DriveEvent: Decodable, Equatable {
     public var isBest: Bool?
     public var stars: Int?
     public var word: String?
-    /// "park": the opening run paid at its line and the park ride is booked (drive-core.mjs
-    /// startParkRide): the finish's note as the game's sticky shows it, the course's `name` over it
-    /// ("Ferry Building to Marina Boulevard"), `title` ("You earned $1,000"), `line` ("1st of 4 ·
-    /// 1:54.7"), `instruction` ("Brake · Marina Blvd pickup"), for `seconds`; `booked`. A "fare"
-    /// event's `park`: the ride booked is the park ride.
+    /// "park": the opening run's note (drive-core.mjs noteFinish and showFinish, as the game's
+    /// sticky shows it: after a finish at its line, once the place has had the screen; at once for
+    /// a race left before it): the kicker `name` over it ("" after the line, the course's name over
+    /// "Race unfinished"), `title` ("You earned $1,000"), `line` ("1st of 4 · 1:54.7"),
+    /// `instruction` ("Brake · Marina Blvd pickup" when `booked`: the ride to Fort Point, asked
+    /// for with the loop fare), for `seconds`. "leave": the core left the opening run at its end
+    /// (sticky/index.js leaveRace). A "fare" event's `park`: the ride booked is the Fort Point ride.
     public var instruction: String?
     public var booked: Bool?
     public var park: Bool?
@@ -662,11 +664,13 @@ public struct RaceInfo: Decodable, Equatable {
         public var bannerTicks: Int
         public var resultTicks: Int
     }
-    /// The NOS meter: `pips` bursts of `pip` units each.
+    /// The NOS meter: `pips` bursts of `pip` units each; the HUD's rack holds `rack` of them (boost.mjs
+    /// BOOST.rack: four since Dec 24, the bottles past them a number beside it).
     public struct Boost: Decodable, Equatable {
         public var pip: Double
         public var pips: Int
         public var max: Double
+        public var rack: Int?
     }
     public var course: String
     public var name: String
@@ -979,5 +983,19 @@ public enum GhostShelf {
     /// course every choice but off races the player's best (its record is not shared on a board).
     public static func choice(on: Bool, kept: [String: String]) -> String? {
         on ? (choice(in: kept) == "off" ? "best" : nil) : "off"
+    }
+}
+
+/// The race HUD's NOS bottles as the game's hud-boost.js draws them: a rack of `rack` bottles, each
+/// filled by its share of the meter, and the bottles held past the rack as a number beside it ("+3"),
+/// the rack staying full until those are used.
+public enum NOSRack {
+    /// `held`: the meter in bottles (units / BOOST.pip). Returns each rack bottle's fill (0...1) and the
+    /// number past the rack.
+    public static func split(held: Double, rack: Int) -> (fills: [Double], more: Int) {
+        guard rack > 0, held.isFinite else { return ([], 0) }
+        let more = Swift.max(0, Int((held - 1e-6).rounded(.up)) - rack), shown = held - Double(more)
+        let fills = (0..<rack).map { i in Swift.min(1, Swift.max(0, shown - Double(i))) }
+        return (fills, more)
     }
 }

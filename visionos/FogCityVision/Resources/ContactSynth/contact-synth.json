@@ -2,7 +2,7 @@
  "format": "fog-city-vision-contact-synth",
  "formatVersion": 1,
  "inputs": {
-  "waterfront/contact-effects/voices.js": "74e1e161bc0f19e7304fa4fb1caac9bc5aef57df3f1b1aa62f849e7fd1b8a711",
+  "waterfront/contact-effects/voices.js": "700e0ee1b79afe06be88a66fff81bb715538e5e53505689767cfb6e90a4daa12",
   "steps": "6b160f236ffa4d04df974be37c71920f822091a80361b56f40f02338254bd121",
   "splash": "99da5133d18bdc95c30f04d9a3082e01394979113ee3a82ca4de2357cf4a121c",
   "grind": "4d96af1243f1786c34ae8099a45c5a135812bf7d8713b9a5d9b486fc2c2341f3",
@@ -97,7 +97,7 @@
    "file": "sign-knock-4.wav",
    "step": 4,
    "speed": 12,
-   "sha256": "bc43990d90af4de141c46f7f09e06ea6037e8e422068abcb50f5c87b6781fc3c",
+   "sha256": "dd7b79c6ce691fcdd91ebacb98b1595dd6a1757532eb86885b1751040aa7664e",
    "bytes": 51710,
    "rate": 48000,
    "seconds": 0.53819,

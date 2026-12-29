@@ -82,6 +82,7 @@ import { parkEdges, cityCurbs, wayLine, curbChunks, dressedBy, gridPieces, faceS
 import { readDoorSounds, DOOR_EVENTS, doorClip } from './capture-door-sounds.mjs';
 import { readFootsteps, STEP_VARIANTS, STEP_PITCHES, stepClip, CUTOFF as STEP_CUTOFF } from './capture-footsteps.mjs';
 import { readCableSounds, CLACK_TAKES } from './capture-cable-sounds.mjs';
+import { readSoundBank, BANK_CLIPS } from './capture-sound-bank.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
 import { parkedFinish } from '../../waterfront/parked-detail.mjs';
 import { Figures as ParkFigures } from '../../waterfront/park-life/figures.js';
@@ -1274,7 +1275,9 @@ async function exportCity(slice) {
   if (!park.record.edges) throw new Error('no park edge pictures: run node visionos/tools/capture-park-ground.mjs');
   const edges = await parkEdges(slice);
   if (edgeHash(edges) !== park.record.edges.hash) throw new Error("the game's park edges are not the shapes their pictures were drawn on: run node visionos/tools/capture-park-ground.mjs");
-  const shoulderRec = park.record.edges.families.shoulders, shoulderTiles = new Map(), shoulderStats = { triangles: 0, tiles: 0 };
+  // (a drive that reaches no part of the park, park.record.none, has no shoulders and no patches)
+  const shoulderRec = park.record.edges.families.shoulders ?? null, shoulderTiles = new Map(), shoulderStats = { triangles: 0, tiles: 0 };
+  if (!shoulderRec && edges.tiles) throw new Error('no park shoulder pictures: run node visionos/tools/capture-park-ground.mjs');
   for (const piece of gridPieces(edges.shoulders, park.record.edges.blockM)) {
     const k = `${Math.floor((piece.i * park.record.edges.blockM) / TILE_M)},${Math.floor((piece.j * park.record.edges.blockM) / TILE_M)}`;
     (shoulderTiles.get(k) ?? shoulderTiles.set(k, []).get(k)).push(piece);
@@ -1798,7 +1801,7 @@ async function exportCity(slice) {
     groundCover: { source: coverShot.record.source, layout: coverPlan.hash, liftM: COVER.liftM, atlas: [coverPlan.atlas.width, coverPlan.atlas.height], amountScale: AMOUNT_SCALE,
       places: coverPlan.slots.length, cells: coverPlan.stats.cells, greenVertices: coverPlan.stats.green, ...coverStats,
       pictures: Object.fromEntries(Object.entries(coverShot.record.pictures).map(([kind, f]) => [kind, f.sha256])) },
-    parkGround: { source: park.record.source, cutoff: PARK_CUTOFF, nearLawn: park.record.nearLawn,
+    parkGround: park.record.none ? { source: park.record.source, none: park.record.none } : { source: park.record.source, cutoff: PARK_CUTOFF, nearLawn: park.record.nearLawn,
       sites: parkSites.map((p) => ({ id: p.rec.id, liftM: p.rec.lift, atlas: [p.rec.atlas.width, p.rec.atlas.height], blocks: p.rec.blocks.length, triangles: p.triangles })),
       pictures: Object.fromEntries(park.record.sites.flatMap((r) => [[r.colour.file, r.colour.sha256], [r.alpha.file, r.alpha.sha256]])), geometry: park.record.geometry.sha256,
       shoulders: { source: 'waterfront/ggp-ground/kerbs.js buildShoulderTile (park-edges.mjs)', gameTiles: edges.tiles, ...shoulderStats, piecesOffTheSlice: [...shoulderTiles.values()].reduce((n, l) => n + l.length, 0), picture: [shoulderRec.colour.file, shoulderRec.colour.sha256], edges: park.record.edges.hash } },
@@ -3940,9 +3943,10 @@ async function exportSideCurbs(slice) {
   if (!park?.record.edges) throw new Error('no park edge pictures: run node visionos/tools/capture-park-ground.mjs');
   if (edgeHash(edges) !== park.record.edges.hash) throw new Error("the game's park edges are not the shapes their pictures were drawn on: run node visionos/tools/capture-park-ground.mjs");
   const fam = park.record.edges.families, blockM = park.record.edges.blockM;
-  // (the side streets' strips are all 2.35 m: the deck's window and the faces)
+  // (the side streets' strips are 2.35 m, the deck's window and the faces, but for Marina Blvd's walk
+  // past the course, which the drive to Fort Point now passes: its own window)
   const images = [], add = (name, bytes) => images.push({ name, bytes, mime: 'image/png' }) - 1;
-  const look = sidewalkLook(add, new Map(roads.edges.filter((e) => e.name === 'Market St' || e.name === 'Van Ness Ave').map((e) => [e.id, e.name])), ['deck', 'brick']);
+  const look = sidewalkLook(add, new Map(roads.edges.filter((e) => e.name === 'Market St' || e.name === 'Van Ness Ave').map((e) => [e.id, e.name])), ['deck', 'marina', 'brick']);
   const materials = Object.entries(look.materials).map(([id, m]) => ({ name: `sidewalk-${id}`, ...m }));
   const mats = Object.fromEntries(Object.keys(look.materials).map((id, i) => [id, i]));
   // (walk-material.js: the walk a MeshStandardMaterial of roughness 0.88; the verges the ground material, roughness 1)
@@ -3951,7 +3955,10 @@ async function exportSideCurbs(slice) {
     materials.push({ name: `park-edge-${family}`, base: [1, 1, 1, 1], roughness, metallic: 0, baseTex: images.length - 1, wrap: 'clamp' });
     return materials.length - 1;
   };
-  const walkMat = parkMaterial('walks', 0.88), vergeMat = parkMaterial('verges', 1);
+  // (a drive that reaches no part of the park dresses nothing: park.record.none)
+  const dresses = Boolean(fam.walks && fam.verges);
+  if (!dresses && edges.dressed) throw new Error('no park edge pictures for the dressed strips: run node visionos/tools/capture-park-ground.mjs');
+  const walkMat = dresses ? parkMaterial('walks', 0.88) : -1, vergeMat = dresses ? parkMaterial('verges', 1) : -1;
   const finishes = {}, dressing = { chunks: 0, segments: 0, walkTriangles: 0, vergeTriangles: 0 };
   const nodes = [];
   let strips = 0;
@@ -3975,7 +3982,8 @@ async function exportSideCurbs(slice) {
       parts.push({ material: walkMat, ...walk }, { material: vergeMat, ...verge });
       dressing.chunks++; dressing.segments += dressed.segments; dressing.walkTriangles += walk.indices.length / 3; dressing.vergeTriangles += verge.indices.length / 3;
     }
-    if (chunk.segments.length - plain.length !== (dressed?.segments ?? 0)) throw new Error(`side kerbs: chunk ${chunk.key}'s dressed strips are not the park edges'`);
+    // (counted on the chunk's own strips: the end ramps come on top of them)
+    if (chunk.segments.filter((seg) => dressedBy(seg)).length !== (dressed?.segments ?? 0)) throw new Error(`side kerbs: chunk ${chunk.key}'s dressed strips are not the park edges'`);
     if (!parts.length) continue;
     nodes.push({ name: chunk.key, parent: -1, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], extras: null, parts });
   }
@@ -3983,7 +3991,7 @@ async function exportSideCurbs(slice) {
   return {
     file: writeFCMesh({ materials, images, nodes, meta: { kind: 'side-curbs', slice: slice.sliceId } }),
     view: { file: 'side-curbs.fcm', source: 'waterfront/neighborhood-curbs.mjs', chunkM: SIDE_CHUNK_M, reachM: reach, chunks: near, drawn: nodes.length, strips,
-      parkDressing: { source: 'waterfront/ggp-ground/kerbs.js dressParkWalks (park-edges.mjs)', ...dressing, pictures: Object.fromEntries(['walks', 'verges'].map((f) => [fam[f].colour.file, fam[f].colour.sha256])) },
+      parkDressing: { source: 'waterfront/ggp-ground/kerbs.js dressParkWalks (park-edges.mjs)', ...dressing, pictures: dresses ? Object.fromEntries(['walks', 'verges'].map((f) => [fam[f].colour.file, fam[f].colour.sha256])) : {} },
       sidewalk: { source: SIDEWALK_SOURCE, finishes, brick: look.record.brick.file, pictures: Object.fromEntries(['deck-colour', 'deck-normal', 'brick-colour', 'brick-normal'].map((id) => [id, look.record.files[id].sha256])) } },
   };
 }
@@ -4406,11 +4414,19 @@ export async function exportScene(id = 'embarcadero') {
     audio.contact[clip] = file;
   }
   audio.contactShade = { ...cabin.record.shade, source: 'waterfront/contact-effects/voices.js' };
-  // The horn: the stock recording street-audio.js loops while it is held, and how it plays it
-  const hornSource = new URL(`public/audio/${HORN.clip}.mp3`, root);
-  if (!existsSync(hornSource)) throw new Error(`no recording public/audio/${HORN.clip}.mp3 for the horn`);
-  files.set(`audio/${HORN.clip}.mp3`, readFileSync(hornSource));
-  audio.horn = { file: `audio/${HORN.clip}.mp3`, gain: HORN.gain, attack: HORN.attack, release: HORN.release, stop: HORN.stop, loop: HORN.loop, at: hornAt(cab), source: 'waterfront/street-audio.js' };
+  // The sound bank's clips the headset plays as they are, sliced from the bank as the game slices it
+  // (capture-sound-bank.mjs): the horn, the motor and road loops, the start beeps and the cues
+  const bankClips = readSoundBank();
+  if (!bankClips) throw new Error('no sound bank clips: run node visionos/tools/capture-sound-bank.mjs');
+  audio.bank = { source: 'waterfront/sound-bank.mjs' };
+  for (const id of BANK_CLIPS) {
+    const bytes = bankClips.files.get(id);
+    if (!bytes) throw new Error(`no sound bank clip ${id}: run node visionos/tools/capture-sound-bank.mjs`);
+    files.set(`audio/bank/${id}.wav`, bytes);
+    audio.bank[id] = `audio/bank/${id}.wav`;
+  }
+  // The horn: the bank's recording street-audio.js loops while it is held, and how it plays it
+  audio.horn = { file: audio.bank[HORN.clip], gain: HORN.gain, attack: HORN.attack, release: HORN.release, stop: HORN.stop, loop: HORN.loop, at: hornAt(cab), source: 'waterfront/street-audio.js' };
   // The people's footsteps: each recording at each walker's pitch, dulled as heard from the bonnet,
   // as the game's street audio plays them (capture-footsteps.mjs); the core's 'footstep' events name
   // the recording and the rate, and give the gain and the walker's feet.

@@ -384,9 +384,10 @@ public enum CableCarSounds {
     }
 
     /// The hum's level after `dt` s easing from `current` toward `target` (Web Audio's
-    /// setTargetAtTime with frame()'s 0.25 s time constant).
+    /// setTargetAtTime with the 0.045 s time constant of the sound bank's rolling voices, which
+    /// loop the hum's recording since Dec 24).
     public static func humStep(_ current: Double, target: Double, dt: Double) -> Double {
         guard dt > 0 else { return current }
-        return target + (current - target) * exp(-dt / 0.25)
+        return target + (current - target) * exp(-dt / 0.045)
     }
 }

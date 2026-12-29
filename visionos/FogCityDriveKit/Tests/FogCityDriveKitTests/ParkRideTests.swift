@@ -2,18 +2,50 @@ import XCTest
 import simd
 @testable import FogCityDriveKit
 
-/// The Golden Gate Park fare after a paid opening run, in the app's loop: the core ends the race at
-/// its line and books the game's ride (sticky/index.js showFinish, main.js startParkRide), and the
-/// loop takes the drive on as that ride's: the game's note at the top, no rivals, the arrow to the
-/// Marina Blvd pickup once the note has gone, and no end card while the ride is on.
-/// (visionos/tests/park-ride.spec-node.mjs drives the whole ride to the park in Node.)
+/// The opening run's finish in the app's loop, as the web game's sticky/index.js has it since
+/// 2026-12-24: the core leaves the race at its line, and once the place has had the screen the
+/// note shows; by default no ride, and the drive goes on (the getaway the game starts there is not
+/// carried). With the loop fare asked for (the game's ?loopFare=1) the note books the ride to Fort
+/// Point (main.js startParkRide), and the loop takes the drive on as that ride's: no rivals, the
+/// arrow to the Marina Blvd pickup once the note has gone, and no end card while the ride is on.
+/// (visionos/tests/park-ride.spec-node.mjs drives the whole ride to Fort Point in Node.)
 final class ParkRideTests: XCTestCase {
     static let eye = SIMD3<Double>(-0.37, 1.155, 0.855)
     static let display = 1.0 / 90
 
-    func testAPaidLineBooksTheParkRideAndTheDriveGoesOn() throws {
-        // (the ride is dispatched over the street graph the traffic's world brings)
+    func testAPaidLineLeavesTheRaceAndTheDriveGoesOn() throws {
         let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice, traffic: true)
+        let loop = DriveLoop(core: core, slice: try SliceData.load(Paths.slice), eye: Self.eye, plan: .race(rivals: 3, seed: 7))
+        loop.autodrive = true
+        var inputs = DriveLoop.Inputs()
+        inputs.assist.moving = true
+        var leftAt: Double?, note: FinishNote?, noteAt: Double?, after = 0
+        for _ in 0..<Int(240.0 / Self.display) {
+            let out = loop.update(dt: Self.display, inputs: inputs)
+            XCTAssertNotEqual(out.phase, .finished, "the drive goes on after the line")
+            if leftAt == nil, out.events.contains(where: { $0.type == "leave" }) { leftAt = loop.time }
+            XCTAssertFalse(out.events.contains(where: { $0.type == "fare" && $0.phase == "booked" }), "no ride is booked")
+            guard leftAt != nil else { continue }
+            XCTAssertNil(loop.core.race, "the race is left at its line")
+            XCTAssertNil(loop.core.shift, "no ride: no shift")
+            XCTAssertTrue(out.rivals.isEmpty, "the race's cars go with it")
+            if note == nil, let n = out.hud?.finishNote { note = n; noteAt = loop.time }
+            if noteAt != nil { after += 1 }
+            if after > Int(20.0 / Self.display) { break }
+        }
+        let left = try XCTUnwrap(leftAt, "the race was left at its line")
+        let shown = try XCTUnwrap(note, "the note came")
+        let result = try XCTUnwrap(loop.result, "the race's result is kept")
+        // (the place has the screen for finish/'s SHOW_S, 3.2 s, before the note)
+        XCTAssertEqual(try XCTUnwrap(noteAt) - left, 3.2, accuracy: 0.05)
+        XCTAssertEqual(shown, FinishNote(course: "", title: "You earned $1,000", line: "\(result.title) · \(result.clock)", instruction: ""))
+        XCTAssertGreaterThan(after, Int(20.0 / Self.display), "the drive went on for 20 s after the note")
+        XCTAssertEqual(loop.phase, .driving)
+    }
+
+    func testTheLoopFareBooksTheRideToFortPointAndTheDriveGoesOn() throws {
+        // (the ride is dispatched over the street graph the traffic's world brings)
+        let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice, traffic: true, loopFare: true)
         let loop = DriveLoop(core: core, slice: try SliceData.load(Paths.slice), eye: Self.eye, plan: .race(rivals: 3, seed: 7))
         loop.autodrive = true
         var inputs = DriveLoop.Inputs()
@@ -37,12 +69,12 @@ final class ParkRideTests: XCTestCase {
                 break
             }
         }
-        let event = try XCTUnwrap(park, "the park ride was booked at the paid line")
+        let event = try XCTUnwrap(park, "the ride to Fort Point was booked with the note")
         XCTAssertEqual(event.booked, true)
         XCTAssertEqual(booked?.park, true, "the fare booked is the park ride")
         XCTAssertEqual(booked?.pickup?.label, "Marina Boulevard")
         let result = try XCTUnwrap(loop.result, "the race's result is kept for the end card")
-        XCTAssertEqual(note, FinishNote(course: "Ferry Building to Marina Boulevard", title: "You earned $1,000",
+        XCTAssertEqual(note, FinishNote(course: "", title: "You earned $1,000",
                                         line: "\(result.title) · \(result.clock)", instruction: "Brake · Marina Blvd pickup"))
         XCTAssertTrue(hiddenUnderNote, "no arrow under the note (sticky/index.js hud)")
         let shown = try XCTUnwrap(arrow, "the arrow to the stop comes in once the note has gone")

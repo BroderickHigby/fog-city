@@ -66,8 +66,9 @@ test('the pack\'s record of the street lists each furnishing once, by a name tha
   assert.ok(listed.knockables.length > 300, `${listed.knockables.length} light things`);
   assert.deepEqual([...new Set(listed.knockables.map((k) => k.kind))].sort(), [...FURNISHINGS.knocked].sort(), 'the furniture layer\'s knockable kinds, all four along this course');
   for (const k of listed.knockables) assert.ok(Number.isFinite(k.yaw) && Math.abs(k.yaw) <= Math.PI, k.id);
-  // (the roadside's three styles, and the south waterfront's posts by the Ferry Building within reach of the road)
-  assert.deepEqual([...new Set(listed.lamps.map((l) => l.style))].sort(), ['ferry', 'lantern', 'mast', 'south']);
+  // (the roadside's four styles: since Dec 24 the Embarcadero's own twin lamps past the Ferry Building's; and the
+  // south waterfront's posts by the Ferry Building within reach of the road)
+  assert.deepEqual([...new Set(listed.lamps.map((l) => l.style))].sort(), ['embarcadero', 'ferry', 'lantern', 'mast', 'south']);
   // the core takes them all
   assert.deepEqual(core.furnish(manifest), { lamps: listed.lamps.length, stones: listed.stones.length, knockables: listed.knockables.length, kerbCars: manifest.kerbCars.cars.length });
   assert.deepEqual(core.furnish(JSON.stringify(listed)), { lamps: listed.lamps.length, stones: listed.stones.length, knockables: listed.knockables.length, kerbCars: 0 }, 'as the whole record or its furnishings, as text or not (the kerb cars are the whole record\'s: kerb-cars.spec-node.mjs)');
@@ -94,7 +95,8 @@ test('the lamp posts the pack draws stand where the game\'s roadside puts lamps 
   const core = createDriveCore(sliceText);
   const ground = (x, z) => meshGroundHeight(core.world, x, z);
   // The route's own lamps (roadside.js createRoadside: every 29 m from metre 16, 1.3 m behind the
-  // kerb line, the Ferry Building's pendants within 250 m of its tower) and the Marina's (the
+  // kerb line, the Ferry Building's pendants within 250 m of its tower, the old twin lamps along the rest of The
+  // Embarcadero, one-armed masts on the other streets) and the Marina's (the
   // surveyed poles and the residential lanterns). The game leaves out those with no kerb under
   // them or with a wall in the way, which needs its drawn scene: so every lamp drawn must be one
   // of these, and most of these within reach must be drawn.
@@ -103,7 +105,7 @@ test('the lamp posts the pack draws stand where the game\'s roadside puts lamps 
     const street = core.route.street(s);
     if (street.id === surveyedMarinaBlock) continue;
     const p = core.route.at(s, street.width / 2 + 1.3);
-    planned.push({ x: p.x, z: p.z, y: ground(p.x, p.z) + 0.38, style: Math.hypot(p.x, p.z) < 250 ? 'ferry' : 'mast' });
+    planned.push({ x: p.x, z: p.z, y: ground(p.x, p.z) + 0.38, style: Math.hypot(p.x, p.z) < 250 ? 'ferry' : street.name === 'The Embarcadero' ? 'embarcadero' : 'mast' });
   }
   for (const p of marinaLamps(slice.roads, core.route)) planned.push({ x: p.x, z: p.z, y: ground(p.x, p.z) + 0.32, style: p.style });
   for (const lamp of listed.lamps.filter((l) => l.style !== 'south')) {

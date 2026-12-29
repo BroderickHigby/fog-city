@@ -18,6 +18,15 @@ public struct StreetMapView: Decodable, Equatable, Sendable {
         public var heading: Double
         public var place: [Double]
     }
+    /// The main streets' names drawn upright over the map (street-map.js names, as drawMap has it
+    /// since Dec 24): a canvas's operations (StreetMapPainter.Op) and the words they name, in the
+    /// dashboard canvas's pixels.
+    public struct Names: Decodable, Equatable, Sendable {
+        public var words: [String]
+        public var ops: [Double]
+
+        public init(words: [String], ops: [Double]) { self.words = words; self.ops = ops }
+    }
     /// The cab: x, z, heading.
     public var car: [Double]
     public var sheet: Sheet
@@ -25,6 +34,8 @@ public struct StreetMapView: Decodable, Equatable, Sendable {
     public var route: [Double]
     /// The stop's ring (a ride's pickup or drop), x and z; nil with none.
     public var target: [Double]?
+    /// The names over the map, or nil (a core from before them).
+    public var names: Names?
 }
 
 /// A sheet's paint as the game's code gave it to a canvas (core/street-map.mjs recordingCanvas):
@@ -151,19 +162,25 @@ public enum StreetMapPainter {
     public static func paint(_ sheet: StreetMapSheet, into context: CGContext, height: CGFloat, scale: CGFloat = 1) {
         // (the canvas's px, y down, onto the bitmap's)
         let base = CGAffineTransform(a: scale, b: 0, c: 0, d: -scale, tx: 0, ty: height)
+        paint(words: sheet.words, ops: sheet.ops, into: context, base: base)
+    }
+
+    /// A canvas's recorded operations and words painted into `context`, the canvas's pixels (y
+    /// down) placed by `base` over the context's user space (identity where that space is already
+    /// the canvas's pixels).
+    public static func paint(words: [String], ops: [Double], into context: CGContext, base: CGAffineTransform) {
         context.setAllowsAntialiasing(true)
         context.setShouldAntialias(true)
         var state = State()
         var stack: [State] = []
         var path = CGMutablePath()
-        let ops = sheet.ops
         var i = 0
         func number(_ k: Int) -> Double { ops[i + 1 + k] }
         func word(_ k: Int) -> String {
             let place = ops[i + 1 + k]
             guard place.isFinite, abs(place) < 1e9 else { return "" }
             let at = Int(place)
-            return sheet.words.indices.contains(at) ? sheet.words[at] : ""
+            return words.indices.contains(at) ? words[at] : ""
         }
         func point(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x, y: y).applying(state.transform) }
         func text(_ value: String, _ x: Double, _ y: Double, stroke: Bool) {
@@ -333,15 +350,16 @@ extension StreetMapPainter {
     public static let dashWidth: CGFloat = 384
     public static let dashHeight: CGFloat = 248
     /// What the game's page shows the canvas as on the desktop's nav card (style.css #navcard
-    /// width 190px, #map height 96px: the canvas stretched to fill it).
-    public static let dashShownAspect: CGFloat = 190.0 / 96.0
+    /// width 190px, #map height 118px since Dec 24: the canvas stretched to fill it).
+    public static let dashShownAspect: CGFloat = 190.0 / 118.0
 
     /// instruments.js drawMap into `context`, whose user space is the dashboard canvas's pixels
     /// (384 x 248, y down): the ground's colour, the map turned heading-up about a point 70% of
     /// the way down, the sheet street-map.js draws (`picture`: the one the view names, or the last
-    /// painted until it comes), the route's line, the stop's ring and the cab's arrow.
+    /// painted until it comes), the route's line, the stop's ring, the streets' names upright over
+    /// them (`withNames`: the view's names) and the cab's arrow.
     public static func drawDash(_ view: StreetMapView, picture: StreetMapPicture?, into context: CGContext,
-                                width: CGFloat = dashWidth, height: CGFloat = dashHeight) {
+                                width: CGFloat = dashWidth, height: CGFloat = dashHeight, withNames: Bool = true) {
         guard view.car.count >= 3 else { return }
         let carX = view.car[0]
         let carZ = view.car[1]
@@ -353,6 +371,7 @@ extension StreetMapPainter {
         if let ground = colour("#203134") { context.setFillColor(ground) }
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         // ctx.translate(w * 0.5, h * 0.7); ctx.scale(1.12, 1.12); ctx.rotate(-heading)
+        context.saveGState()
         context.translateBy(x: width * 0.5, y: height * 0.7)
         context.scaleBy(x: 1.12, y: 1.12)
         context.rotate(by: -heading)
@@ -396,8 +415,15 @@ extension StreetMapPainter {
             context.setLineWidth(3)
             context.strokePath()
         }
-        // ctx.rotate(heading); the cab's arrow: fill '#fff2cd', lineWidth 1.4 stroke '#16272b'
-        context.rotate(by: heading)
+        context.restoreGState()
+        // map.names(ctx, car, view, letters, street, namesMost): save, setTransform to the canvas's pixels, each name
+        // stroked and filled where placeNames put it, restore
+        if withNames, let names = view.names, !names.ops.isEmpty {
+            paint(words: names.words, ops: names.ops, into: context, base: .identity)
+        }
+        // ctx.rotate(heading) after the map's turn: the cab's arrow upright at the map's point, fill '#fff2cd', lineWidth 1.4 stroke '#16272b'
+        context.translateBy(x: width * 0.5, y: height * 0.7)
+        context.scaleBy(x: 1.12, y: 1.12)
         let arrow = CGMutablePath()
         arrow.move(to: CGPoint(x: 0, y: -11))
         arrow.addLine(to: CGPoint(x: 7, y: 8))
@@ -416,7 +442,7 @@ extension StreetMapPainter {
     }
 
     /// The dashboard's map as a bitmap `scale` times the canvas's 384 x 248 (for tests and stills).
-    public static func dashImage(_ view: StreetMapView, picture: StreetMapPicture?, scale: CGFloat = 1) -> CGImage? {
+    public static func dashImage(_ view: StreetMapView, picture: StreetMapPicture?, scale: CGFloat = 1, withNames: Bool = true) -> CGImage? {
         let w = Int((dashWidth * scale).rounded())
         let h = Int((dashHeight * scale).rounded())
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -425,7 +451,7 @@ extension StreetMapPainter {
         // (the canvas's px, y down)
         context.translateBy(x: 0, y: CGFloat(h))
         context.scaleBy(x: scale, y: -scale)
-        drawDash(view, picture: picture, into: context)
+        drawDash(view, picture: picture, into: context, withNames: withNames)
         return context.makeImage()
     }
 }

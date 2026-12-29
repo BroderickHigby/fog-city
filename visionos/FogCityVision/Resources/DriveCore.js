@@ -6598,6 +6598,675 @@ var FogCityDriveCore = (function(exports) {
 		lead: 90,
 		seconds: 3.2
 	});
+	Object.freeze({
+		/** The leaderboard course id (server/leaderboard/courses.mjs) and this device's record key. */
+		id: "presidio-run",
+		name: "Ferry Building to Fort Point",
+		key: "fogcity.presidioRun.v1",
+		/** The third star: the whole loop, green light to drop-off, inside this time (s). The average bot drives
+		* the race in about 3:30 and the 4.1 km fare at about 12 m/s: 9 min. */
+		starSeconds: 480
+	});
+	/** 523.4 -> "8:43.4" */
+	function clock$1(seconds) {
+		const tenths = Math.round(Math.max(0, seconds) * 10);
+		const m = Math.floor(tenths / 600);
+		return m + ":" + ((tenths - m * 600) / 10).toFixed(1).padStart(4, "0");
+	}
+	//#endregion
+	//#region waterfront/loop-sounds/score.mjs
+	/** The pitch of a note name: 'A4' is 440 Hz, 'F#5', 'C#6', 'Bb4'. */
+	function hz(name) {
+		const m = /^([A-G])([#b]?)(-?\d)$/.exec(name);
+		if (!m) throw new Error("hz: no such note " + name);
+		return +(440 * 2 ** (({
+			C: -9,
+			D: -7,
+			E: -5,
+			F: -4,
+			G: -2,
+			A: 0,
+			B: 2
+		}[m[1]] + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0) + (Number(m[3]) - 4) * 12) / 12)).toFixed(2);
+	}
+	/** The flow chain's ticks: one step of the D pentatonic for each multiplier (x1 to x5). */
+	var STEPS$4 = Object.freeze([
+		0,
+		hz("D5"),
+		hz("E5"),
+		hz("F#5"),
+		hz("A5"),
+		hz("B5")
+	]);
+	/** The relic radar's ping: a semitone higher for each warmer band (1 Faint to 5 Right here). */
+	var PINGS = Object.freeze([
+		0,
+		hz("E6"),
+		hz("F6"),
+		hz("F#6"),
+		hz("G6"),
+		hz("G#6")
+	]);
+	var part$2 = (o) => Object.freeze({
+		at: 0,
+		gain: 1,
+		attack: .004,
+		hold: 0,
+		release: .2,
+		...o,
+		...Array.isArray(o.hz) ? { hz: Object.freeze([...o.hz]) } : {}
+	});
+	var TAIL$1 = .005;
+	/** The end of a part (s): attack, hold, release and the last few ms to silence. */
+	var partEnd = (p) => p.at + p.attack + p.hold + p.release + TAIL$1;
+	function score$1(id, p, level, parts) {
+		const list = Object.freeze(parts.map(part$2));
+		const seconds = +Math.max(...list.map(partEnd)).toFixed(3);
+		return Object.freeze({
+			id,
+			p,
+			level,
+			seconds,
+			parts: list
+		});
+	}
+	/** A wooden tick (the chain): a soft sine with a tine's click on top and a little body under it. */
+	var wood = (at, f, gain = 1, release = .1) => [
+		{
+			at,
+			wave: "sine",
+			hz: f,
+			gain,
+			attack: .002,
+			release
+		},
+		{
+			at,
+			wave: "sine",
+			hz: f * 3.98,
+			gain: gain * .2,
+			attack: .001,
+			release: .03
+		},
+		{
+			at,
+			wave: "triangle",
+			hz: f / 2,
+			gain: gain * .25,
+			attack: .003,
+			release: release * .6
+		}
+	];
+	/** A marimba note (the gig): a mallet's knock (the fourth partial) over a round tone. */
+	var mallet = (at, f, gain = 1, release = .35) => [{
+		at,
+		wave: "sine",
+		hz: f,
+		gain,
+		attack: .003,
+		hold: .01,
+		release
+	}, {
+		at,
+		wave: "sine",
+		hz: f * 4,
+		gain: gain * .16,
+		attack: .001,
+		release: .05
+	}];
+	/** An electric piano note (the bank): a bell-like second partial that fades first (and, on the last note, some warmth under it). */
+	var keys = (at, f, gain = 1, release = .4, warm = false) => [
+		{
+			at,
+			wave: "sine",
+			hz: f,
+			gain,
+			attack: .004,
+			hold: .02,
+			release
+		},
+		{
+			at,
+			wave: "sine",
+			hz: f * 2,
+			gain: gain * .28,
+			attack: .003,
+			release: release * .4
+		},
+		...warm ? [{
+			at,
+			wave: "triangle",
+			hz: f / 2,
+			gain: gain * .22,
+			attack: .006,
+			hold: .02,
+			release: release * .7
+		}] : []
+	];
+	/** A glass ping (the sparkles): a high sine with one inharmonic overtone, like a struck bar (`plain`: the sine alone). */
+	var glass = (at, f, gain = 1, release = .22, plain = false) => [{
+		at,
+		wave: "sine",
+		hz: f,
+		gain,
+		attack: .002,
+		release
+	}, ...plain ? [] : [{
+		at,
+		wave: "sine",
+		hz: f * 2.76,
+		gain: gain * .22,
+		attack: .001,
+		release: release * .35
+	}]];
+	/** Soft brass (the rank-up): detuned sawtooths whose filter opens as they sound; `f` a pitch or a chord. */
+	var brass$1 = (at, f, gain, { attack = .012, hold = .05, release = .09, open = 2600, unison = 9 } = {}) => ({
+		at,
+		wave: "sawtooth",
+		hz: f,
+		gain,
+		attack,
+		hold,
+		release,
+		unison,
+		filter: {
+			type: "lowpass",
+			hz: 700,
+			to: open,
+			q: .8
+		}
+	});
+	/** A pad (the district, the set): triangles that swell in and fade, filtered soft; `f` a pitch or a chord. */
+	var pad = (at, f, gain, { attack = .03, hold = .15, release = .6, cut = 2200 } = {}) => ({
+		at,
+		wave: "triangle",
+		hz: f,
+		gain,
+		attack,
+		hold,
+		release,
+		filter: {
+			type: "lowpass",
+			hz: cut,
+			q: .5
+		}
+	});
+	/** The relics' low thunk: a sine that drops in pitch, with a short knock of filtered noise. */
+	var thunk = (at, from, to, gain = 1, release = .16) => [{
+		at,
+		wave: "sine",
+		hz: from,
+		glide: [to, .07],
+		gain,
+		attack: .002,
+		hold: .01,
+		release
+	}, {
+		at,
+		wave: "noise",
+		hz: 650,
+		gain: gain * .4,
+		attack: .001,
+		release: .045,
+		filter: {
+			type: "lowpass",
+			hz: 650,
+			q: .7
+		}
+	}];
+	/** A move joins the chain: a soft wooden tick, a step higher for each multiplier. */
+	var tick = (m) => score$1("tick", m, .064, wood(0, STEPS$4[m]));
+	/** The multiplier rises to m: a quick glide up from the last step, a bright ping an octave over the new one, a breath of air. */
+	function lift(m) {
+		const from = STEPS$4[m - 1], to = STEPS$4[m] * 2;
+		return score$1("lift", m, .076, [
+			{
+				wave: "triangle",
+				hz: from,
+				glide: [to, .11],
+				gain: .55,
+				attack: .012,
+				hold: .06,
+				release: .12,
+				filter: {
+					type: "lowpass",
+					hz: 2600,
+					q: .7
+				}
+			},
+			...glass(.1, to, 1, .3),
+			{
+				wave: "noise",
+				hz: 1400,
+				gain: .3,
+				attack: .04,
+				hold: .04,
+				release: .08,
+				filter: {
+					type: "bandpass",
+					hz: 1400,
+					to: 5200,
+					q: 1.4
+				}
+			}
+		]);
+	}
+	/** A chain is lost: a short, soft fall from where it stood, a fourth down and drooping. Never a buzzer: losing is common. */
+	function loss(m) {
+		const f = STEPS$4[m];
+		return score$1("loss", m, .058, [{
+			wave: "triangle",
+			hz: f,
+			gain: .8,
+			attack: .01,
+			hold: .04,
+			release: .16,
+			filter: {
+				type: "lowpass",
+				hz: 1500,
+				q: .5
+			}
+		}, {
+			at: .11,
+			wave: "triangle",
+			hz: f * .75,
+			glide: [f * .75 * .94, .25],
+			gain: 1,
+			attack: .012,
+			hold: .05,
+			release: .26,
+			filter: {
+				type: "lowpass",
+				hz: 1200,
+				q: .5
+			}
+		}]);
+	}
+	/**
+	* A chain is banked: warm keys rising to A (two notes up to x2, three from x3), then a coin-like sparkle
+	* that grows with the multiplier (two pings, three from x3, four at x5).
+	*/
+	function bank(m) {
+		const notes = m >= 3 ? [
+			hz("D5"),
+			hz("F#5"),
+			hz("A5")
+		] : [hz("D5"), hz("A5")];
+		const sparkle = [
+			hz("A6"),
+			hz("E7"),
+			hz("A7"),
+			hz("C#8")
+		].slice(0, m >= 5 ? 4 : m >= 3 ? 3 : 2);
+		const last = notes.length - 1;
+		const parts = notes.flatMap((f, k) => keys(k * .075, f, 1, k === last ? .55 : .3, k === last));
+		const start = last * .075 + .05;
+		sparkle.forEach((f, k) => parts.push(...glass(start + k * .04, f, .42, .22, k > 0)));
+		return score$1("bank", m, .112, parts);
+	}
+	/** A gig is done: two marimba notes, up a fourth to D, the second one held (a large gig: an octave under it too). */
+	function gig(big) {
+		const parts = [...mallet(0, hz("A4"), .85, .3), ...mallet(.15, hz("D5"), 1, .6)];
+		if (big) parts.push({
+			at: .15,
+			wave: "triangle",
+			hz: hz("D4"),
+			gain: .45,
+			attack: .004,
+			hold: .02,
+			release: .6
+		});
+		return score$1("gig", big, .12, parts);
+	}
+	/** A rank-up: two short brass stabs on A and a held D chord over a low D, the filter opening, glass on top. */
+	function rank$1() {
+		const stab = (at) => brass$1(at, [
+			hz("A4"),
+			hz("C#5"),
+			hz("E5")
+		], .62, {
+			unison: 0,
+			open: 3e3
+		});
+		return score$1("rank", 0, .095, [
+			stab(0),
+			stab(.13),
+			brass$1(.26, [
+				hz("D5"),
+				hz("F#5"),
+				hz("A5")
+			], .4, {
+				attack: .02,
+				hold: .36,
+				release: .34,
+				open: 3400
+			}),
+			{
+				at: .26,
+				wave: "triangle",
+				hz: hz("D4"),
+				gain: .42,
+				attack: .02,
+				hold: .36,
+				release: .32
+			},
+			...glass(.32, hz("D7"), .25, .3),
+			...glass(.38, hz("A7"), .2, .28, true)
+		]);
+	}
+	/** A district milestone: a soft strummed D chord with the ninth (every block of a district: a low D and a glass ping too). */
+	function district$2(full) {
+		const parts = [
+			hz("D5"),
+			hz("F#5"),
+			hz("A5"),
+			hz("E6")
+		].map((f, k) => pad(k * .02, f, .55, {
+			attack: .025,
+			hold: .15,
+			release: .62
+		}));
+		if (full) parts.push(pad(0, hz("D4"), .5, {
+			attack: .02,
+			hold: .2,
+			release: .62,
+			cut: 900
+		}), ...glass(.12, hz("A6"), .4, .35));
+		return score$1("district", full, .091, parts);
+	}
+	/** A relic found: a low thunk as it lands in the trunk and a quick glass sparkle up the pentatonic. */
+	function find() {
+		const parts = thunk(0, 180, 62);
+		[
+			hz("A6"),
+			hz("B6"),
+			hz("D7"),
+			hz("E7"),
+			hz("F#7")
+		].forEach((f, k) => parts.push(...glass(.04 + k * .038, f, .36, .25, k % 2 === 1)));
+		return score$1("find", 0, .142, parts);
+	}
+	/** A set of ten done: a deeper thunk, a sparkle up and back down, and a D chord swelling under it (all fifty: fuller). */
+	function set(all) {
+		const parts = thunk(0, 160, 48, 1, .24);
+		[
+			hz("A6"),
+			hz("B6"),
+			hz("D7"),
+			hz("E7"),
+			hz("F#7"),
+			hz("A7"),
+			hz("F#7"),
+			hz("D7")
+		].forEach((f, k) => parts.push(...glass(.04 + k * .035, f, .32, .28, k % 3 !== 0)));
+		const chord = all ? [
+			hz("D4"),
+			hz("A4"),
+			hz("D5"),
+			hz("F#5"),
+			hz("A5")
+		] : [
+			hz("D4"),
+			hz("A4"),
+			hz("D5"),
+			hz("F#5")
+		];
+		parts.push(pad(.02, chord, .34, {
+			attack: .12,
+			hold: all ? .4 : .3,
+			release: .5,
+			cut: 1800
+		}));
+		return score$1("set", all, .123, parts);
+	}
+	/** The relic radar: a soft sonar ping, a semitone higher for each warmer band; the far bands have a faint echo. */
+	function ping(b) {
+		const f = PINGS[b];
+		const parts = [{
+			wave: "sine",
+			hz: f,
+			glide: [f * .985, .25],
+			gain: 1,
+			attack: .006,
+			release: .3
+		}];
+		if (b <= 3) parts.push({
+			at: .17,
+			wave: "sine",
+			hz: f * .985,
+			gain: .3,
+			attack: .008,
+			release: .2
+		});
+		return score$1("ping", b, .045, parts);
+	}
+	var range$1 = (from, to, make) => {
+		const out = [];
+		for (let i = 0; i <= to; i++) out[i] = i < from ? null : make(i);
+		return Object.freeze(out);
+	};
+	/** Every score, by cue and its one number (`p`): SCORES.tick[3] is the tick at x3. Built once. */
+	var SCORES = Object.freeze({
+		tick: range$1(1, 5, tick),
+		lift: range$1(2, 5, lift),
+		loss: range$1(1, 5, loss),
+		bank: range$1(1, 5, bank),
+		gig: range$1(0, 1, gig),
+		rank: range$1(0, 0, rank$1),
+		district: range$1(0, 1, district$2),
+		find: range$1(0, 0, find),
+		set: range$1(0, 1, set),
+		ping: range$1(1, 5, ping)
+	});
+	Object.freeze(Object.keys(SCORES));
+	//#endregion
+	//#region waterfront/street-events/sounds.mjs
+	var part$1 = (o) => Object.freeze({
+		at: 0,
+		gain: 1,
+		attack: .004,
+		hold: 0,
+		release: .2,
+		...o
+	});
+	/** A cue: `level` its loudness into the game's bus (the loops' own cues are 0.1 to 0.3), `parts` its voices. */
+	function cue(id, level, parts) {
+		const list = Object.freeze(parts.map(part$1));
+		return Object.freeze({
+			id,
+			p: 0,
+			level,
+			seconds: +Math.max(...list.map((p) => p.at + p.attack + p.hold + p.release + TAIL$1)).toFixed(3),
+			parts: list
+		});
+	}
+	Object.freeze([
+		"D5",
+		"E5",
+		"F#5",
+		"A5",
+		"B5",
+		"D6",
+		"E6",
+		"F#6",
+		"A6",
+		"B6"
+	].map(hz));
+	cue("cash", .16, [
+		{
+			wave: "sine",
+			hz: hz("A5"),
+			attack: .003,
+			release: .18
+		},
+		{
+			wave: "sine",
+			hz: hz("D6"),
+			at: .07,
+			attack: .003,
+			hold: .02,
+			release: .34
+		},
+		{
+			wave: "sine",
+			hz: hz("D7"),
+			at: .07,
+			gain: .22,
+			attack: .002,
+			release: .18
+		}
+	]);
+	//#endregion
+	//#region waterfront/finish/look.mjs
+	/** How long the place stands (s); the next game waits for it (sticky/index.js). */
+	var SHOW_S = 3.2;
+	var crowd = (gain, seconds) => [
+		{
+			wave: "noise",
+			hz: 700,
+			gain,
+			attack: .12,
+			hold: seconds * .45,
+			release: seconds * .55,
+			filter: {
+				type: "bandpass",
+				hz: 700,
+				to: 950,
+				q: .7
+			}
+		},
+		{
+			wave: "noise",
+			hz: 1500,
+			gain: gain * .7,
+			attack: .2,
+			hold: seconds * .3,
+			release: seconds * .6,
+			filter: {
+				type: "bandpass",
+				hz: 1500,
+				to: 1900,
+				q: .9
+			}
+		},
+		{
+			wave: "noise",
+			hz: 3200,
+			gain: gain * .28,
+			attack: .05,
+			hold: seconds * .2,
+			release: seconds * .5,
+			filter: {
+				type: "bandpass",
+				hz: 3200,
+				q: 1.2
+			}
+		}
+	];
+	var brass = (at, hz, hold, gain = .5) => ({
+		at,
+		wave: "sawtooth",
+		hz,
+		gain,
+		attack: .015,
+		hold,
+		release: .22,
+		unison: 9,
+		filter: {
+			type: "lowpass",
+			hz: 900,
+			to: 2600,
+			q: .7
+		}
+	});
+	/** In D major, like every other cue: three quick calls and the whole chord, over a crowd. */
+	var TRIUMPH = cue("finish-triumph", .34, [
+		brass(0, 293.66, .07),
+		brass(.13, 369.99, .07),
+		brass(.26, 440, .07),
+		brass(.42, [
+			293.66,
+			440,
+			587.33
+		], .75, .62),
+		{
+			at: .42,
+			wave: "triangle",
+			hz: 1174.66,
+			gain: .35,
+			attack: .01,
+			hold: .6,
+			release: .5
+		},
+		...crowd(.8, 3)
+	]);
+	var PODIUM$1 = cue("finish-podium", .28, [
+		brass(0, 369.99, .08),
+		brass(.16, [293.66, 440], .5, .55),
+		...crowd(.75, 2.4)
+	]);
+	cue("finish-home", .2, [
+		{
+			wave: "triangle",
+			hz: 440,
+			attack: .01,
+			hold: .06,
+			release: .16
+		},
+		{
+			at: .14,
+			wave: "triangle",
+			hz: 587.33,
+			attack: .01,
+			hold: .16,
+			release: .4
+		},
+		...crowd(.7, 1.7)
+	]);
+	Object.freeze([
+		"#ffd23e",
+		"#ff5a7a",
+		"#3ec9ff",
+		"#8df0b0",
+		"#ffffff",
+		"#ff9d2e"
+	]);
+	Object.freeze({
+		1: {
+			color: "#ffd23e",
+			pieces: 90,
+			score: TRIUMPH,
+			colors: [
+				"#ffd23e",
+				"#ffe99a",
+				"#ffb300",
+				"#ffffff",
+				"#ff5a7a"
+			]
+		},
+		2: {
+			color: "#dfe7ee",
+			pieces: 64,
+			score: PODIUM$1,
+			colors: [
+				"#dfe7ee",
+				"#ffffff",
+				"#9fb4c4",
+				"#3ec9ff"
+			]
+		},
+		3: {
+			color: "#f0a266",
+			pieces: 56,
+			score: PODIUM$1,
+			colors: [
+				"#f0a266",
+				"#ffd9b8",
+				"#d9793a",
+				"#ffffff"
+			]
+		}
+	});
 	//#endregion
 	//#region waterfront/curbs.mjs
 	var CURB_HEIGHT = .16;
@@ -6683,13 +7352,13 @@ var FogCityDriveCore = (function(exports) {
 		if (bin) for (const seg of bin) best = Math.max(best, segmentHeight(seg, x, z));
 		return best;
 	}
-	var linear = (c) => c < .04045 ? c * .0773993808 : Math.pow(c * .9478672986 + .0521327014, 2.4);
+	var linear$1 = (c) => c < .04045 ? c * .0773993808 : Math.pow(c * .9478672986 + .0521327014, 2.4);
 	function rgb$2(hex) {
 		const v = parseInt(hex.slice(1), 16);
 		return [
-			linear((v >> 16 & 255) / 255),
-			linear((v >> 8 & 255) / 255),
-			linear((v & 255) / 255)
+			linear$1((v >> 16 & 255) / 255),
+			linear$1((v >> 8 & 255) / 255),
+			linear$1((v & 255) / 255)
 		];
 	}
 	var STONE$1 = {
@@ -11329,7 +11998,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}));
 	var mix$3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-	function along$1(points, t) {
+	function along$2(points, t) {
 		const n = points.length - 1, i = Math.min(n - 1, Math.floor(t * n));
 		return mix$3(points[i], points[i + 1], t * n - i);
 	}
@@ -11350,7 +12019,7 @@ var FogCityDriveCore = (function(exports) {
 			const offset = ((left[0] - linear[0]) * tangent[0] + (left[1] - linear[1]) * tangent[1]) * w;
 			return [p[0] + offset * tangent[0], p[1] + offset * tangent[1]];
 		}
-		return mix$3(along$1(bank.front, s), along$1(bank.rear, s), t);
+		return mix$3(along$2(bank.front, s), along$2(bank.rear, s), t);
 	}
 	var standTop = (bank, row) => bank.floor + bank.plinth + row * bank.rise;
 	var halfAisle = .018;
@@ -11585,7 +12254,7 @@ var FogCityDriveCore = (function(exports) {
 			8
 		]
 	];
-	var STEPS$3 = {
+	var STEPS$2 = {
 		count: 5,
 		run: .79,
 		rise: .21
@@ -11662,21 +12331,21 @@ var FogCityDriveCore = (function(exports) {
 	var rampRise = (x) => Math.max(0, Math.min(1, (x - LOWER_WALK.rampWest) / (LOWER_WALK.rampEast - LOWER_WALK.rampWest)));
 	/** The height of the stair band at offset d (0 > d >= -STEPS.count*STEPS.run) from the promenade edge. */
 	function stairY(x, section, d) {
-		const steps = section.y - Math.ceil(-d / STEPS$3.run) * STEPS$3.rise;
+		const steps = section.y - Math.ceil(-d / STEPS$2.run) * STEPS$2.rise;
 		if (x < LOWER_WALK.rampWest) return steps;
 		const u = rampRise(x);
-		const foot = section.y - STEPS$3.count * STEPS$3.rise;
+		const foot = section.y - STEPS$2.count * STEPS$2.rise;
 		return foot + (section.y - foot) * u;
 	}
 	/** The lower promenade's height: the foot of the steps. */
-	var lowerWalkY = (section) => section.y - STEPS$3.count * STEPS$3.rise;
+	var lowerWalkY = (section) => section.y - STEPS$2.count * STEPS$2.rise;
 	function shoreAt(x) {
 		return x >= firstX && x <= lastX ? shoreSection(x) : null;
 	}
 	function beachY(section, offset) {
-		const stairWidth = STEPS$3.count * STEPS$3.run, lower = section.lower ?? 0;
+		const stairWidth = STEPS$2.count * STEPS$2.run, lower = section.lower ?? 0;
 		const t = Math.max(0, Math.min(1, (-offset - stairWidth - lower) / (section.sand - lower)));
-		return lerp$2(section.y - STEPS$3.count * STEPS$3.rise - (lower > 0 ? LOWER_WALK.kerb : .06), -.14, t ** .76);
+		return lerp$2(section.y - STEPS$2.count * STEPS$2.rise - (lower > 0 ? LOWER_WALK.kerb : .06), -.14, t ** .76);
 	}
 	function shoreSurface(x, z) {
 		const apron = municipalSurface(x, z);
@@ -11685,7 +12354,7 @@ var FogCityDriveCore = (function(exports) {
 		if (seating) return seating;
 		const s = shoreAt(x);
 		if (!s) return clubSandSurface(x, z);
-		const d = z - s.z, stair = STEPS$3.run * STEPS$3.count;
+		const d = z - s.z, stair = STEPS$2.run * STEPS$2.count;
 		if (d >= 0 && d <= s.walk) return {
 			y: s.y,
 			kind: "pavement"
@@ -11709,7 +12378,7 @@ var FogCityDriveCore = (function(exports) {
 	/** Compass bearing (radians clockwise from north) of a direction (dx, dz). */
 	var bearing = (dx, dz) => Math.atan2(dx, -dz);
 	/** A frame from an origin and a unit +s axis; +t is 90 degrees to the left of +s. */
-	function frame$4(origin, axis) {
+	function frame$5(origin, axis) {
 		const [ex, ez] = axis, len = Math.hypot(ex, ez);
 		const e = [ex / len, ez / len], n = [e[1], -e[0]];
 		return {
@@ -11920,7 +12589,7 @@ var FogCityDriveCore = (function(exports) {
 		bays: 19,
 		replaces: ["201006.0001208"]
 	});
-	frame$4([-3490.96, -1012.85], [.98679, -.16186]);
+	frame$5([-3490.96, -1012.85], [.98679, -.16186]);
 	Object.freeze({
 		id: "marina-grocery",
 		address: "15 Marina Blvd",
@@ -12090,7 +12759,7 @@ var FogCityDriveCore = (function(exports) {
 		/** Seeded share of stalls with a parked car (the photo's daytime count is 0.62; about half, see parked-share.mjs). */
 		occupancy: .35
 	});
-	frame$4([-3474.14, -648.27], [27.53, -4.7]);
+	frame$5([-3474.14, -648.27], [27.53, -4.7]);
 	Object.freeze({
 		id: "moscone-clubhouse",
 		replaces: ["201006.0003101"],
@@ -24010,7 +24679,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return true;
 	}
-	function behind(c, o) {
+	function behind$1(c, o) {
 		const sin = Math.sin(c.heading), cos = Math.cos(c.heading), dx = o.x - c.x, dz = o.z - c.z, forward = dx * sin - dz * cos;
 		return forward < 0 && forward > -11.2 && Math.abs(dx * cos + dz * sin) < 2.4;
 	}
@@ -24790,7 +25459,7 @@ var FogCityDriveCore = (function(exports) {
 					const pushing = v.push > 0;
 					v.push = Math.max(0, v.push - DT);
 					let backing = backsOff(v, c, player, DT);
-					if (backing === "back" && (vehicles.some((o) => o !== v && o.active && !o.taken && behind(c, o.state)) || others.some((o) => behind(c, o)))) backing = "hold";
+					if (backing === "back" && (vehicles.some((o) => o !== v && o.active && !o.taken && behind$1(c, o.state)) || others.some((o) => behind$1(c, o)))) backing = "hold";
 					const ahead = backing || givesWay(c, player) || others.some(yieldTo) ? "player" : pushing ? null : vehicles.find((other) => other !== v && other.active && !other.taken && yieldTo(other.state));
 					if (backing === "back") {
 						inputs = {
@@ -26195,7 +26864,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	/** True unless the car's roll or pitch is past HELP.tipped (rad). */
-	var upright = (car) => Math.abs(car.roll ?? 0) < HELP.tipped && Math.abs(car.pitch ?? 0) < HELP.tipped;
+	var upright$1 = (car) => Math.abs(car.roll ?? 0) < HELP.tipped && Math.abs(car.pitch ?? 0) < HELP.tipped;
 	/** "1:02.4". Rounded to a tenth first: 119.96 seconds are "2:00.0", not "1:60.0". */
 	function raceClock(seconds) {
 		const tenths = Math.round(Math.max(0, seconds) * 10), rest = tenths % 600;
@@ -31707,7 +32376,7 @@ var FogCityDriveCore = (function(exports) {
 			v[2] / l
 		] : null;
 	};
-	var mid = (P, a, b) => mix$2(P[a], P[b], .5);
+	var mid$1 = (P, a, b) => mix$2(P[a], P[b], .5);
 	var facing = (h) => [
 		Math.sin(h),
 		0,
@@ -32077,7 +32746,7 @@ var FogCityDriveCore = (function(exports) {
 			nx: 0,
 			nz: 0,
 			why: "wall"
-		}), m = mix$2(mid(P, J.hipL, J.hipR), mid(P, J.shL, J.shR), about), dt = DT / 2;
+		}), m = mix$2(mid$1(P, J.hipL, J.hipR), mid$1(P, J.shL, J.shR), about), dt = DT / 2;
 		body.was = P.map((p) => sub$1(p, add$1(v, cross(w, sub$1(p, m))).map((c) => c * dt)));
 		return body;
 	}
@@ -32090,7 +32759,7 @@ var FogCityDriveCore = (function(exports) {
 				was[i][a] += d[a] * k;
 			}
 		};
-		const H = mid(p, J.hipL, J.hipR), C = mid(p, J.shL, J.shR), S = unit$4(sub$1(C, H)), L = unit$4(sub$1(p[J.hipL], p[J.hipR])), F = unit$4(cross(L, S));
+		const H = mid$1(p, J.hipL, J.hipR), C = mid$1(p, J.shL, J.shR), S = unit$4(sub$1(C, H)), L = unit$4(sub$1(p[J.hipL], p[J.hipR])), F = unit$4(cross(L, S));
 		const over = C[1] - height(C[0], C[2]), going = flat([
 			p[J.hipL][0] - was[J.hipL][0],
 			0,
@@ -32160,7 +32829,7 @@ var FogCityDriveCore = (function(exports) {
 		for (let i = 0; i < 14; i++) body.was[i] = mix$2(body.was[i], body.p[i], k);
 	}
 	var poseOf = (P) => {
-		const H = mid(P, J.hipL, J.hipR), S = unit$4(sub$1(mid(P, J.shL, J.shR), H)), l0 = unit$4(add$1(unit$4(sub$1(P[J.hipL], P[J.hipR])), unit$4(sub$1(P[J.shL], P[J.shR])))), L = unit$4(add$1(l0, S, -dot$2(l0, S))), F = cross(L, S);
+		const H = mid$1(P, J.hipL, J.hipR), S = unit$4(sub$1(mid$1(P, J.shL, J.shR), H)), l0 = unit$4(add$1(unit$4(sub$1(P[J.hipL], P[J.hipR])), unit$4(sub$1(P[J.shL], P[J.shR])))), L = unit$4(add$1(l0, S, -dot$2(l0, S))), F = cross(L, S);
 		const pole = (a, m, b, or) => {
 			const line = unit$4(sub$1(P[b], P[a])), v = sub$1(P[m], P[a]), o = add$1(v, line, -dot$2(v, line));
 			return len$1(o) > .03 ? unit$4(o) : or;
@@ -32450,6 +33119,73 @@ var FogCityDriveCore = (function(exports) {
 				-f[2] + r[2] * side * .4
 			]);
 			[P[kn], P[an]] = bend(P[hip], put(side * BODY$1.hip, BODY$1.ankle + (side > 0 ? .24 * lean : 0), lean * (side > 0 ? .34 : -.2)), BODY$1.thigh, BODY$1.calf, f);
+		}
+		return P;
+	}
+	/** The joints of a person on their feet during `w.fall`: walking, or shaking a fist, throwing up the hands, laughing. */
+	function upright(w, y) {
+		const P = standing(w.x, y, w.z, w.heading), t = w.fall?.t ?? 0, f = [
+			Math.sin(w.heading),
+			0,
+			-Math.cos(w.heading)
+		], r = [
+			Math.cos(w.heading),
+			0,
+			Math.sin(w.heading)
+		];
+		const at = (from, side, up, ahead) => [
+			from[0] + r[0] * side + f[0] * ahead,
+			from[1] + up,
+			from[2] + r[2] * side + f[2] * ahead
+		];
+		if (w.v > .1) {
+			const a = (w.fall?.step ?? 0) * Math.PI * 2;
+			for (const [q, sh, el, ha, hip, kn, an, side] of [[
+				a,
+				J.shL,
+				J.elL,
+				J.haL,
+				J.hipL,
+				J.knL,
+				J.anL,
+				-1
+			], [
+				a + Math.PI,
+				J.shR,
+				J.elR,
+				J.haR,
+				J.hipR,
+				J.knR,
+				J.anR,
+				1
+			]]) {
+				[P[kn], P[an]] = bend(P[hip], at(P[hip], 0, y + BODY$1.ankle + .1 * Math.max(0, Math.cos(q)) - P[hip][1], -.28 * Math.sin(q)), BODY$1.thigh, BODY$1.calf, f);
+				[P[el], P[ha]] = bend(P[sh], at(P[sh], side * .06, -.52, .05 + .2 * Math.sin(q)), BODY$1.upperArm, BODY$1.foreArm, [
+					-f[0],
+					-.2,
+					-f[2]
+				]);
+			}
+		} else if (w.fall?.phase === "mood") {
+			const k = Math.min(1, t * 4, Math.max(0, (TUMBLE.mood - t) * 4)), mood = w.fall.mood;
+			for (const [sh, el, ha, side] of [[
+				J.shL,
+				J.elL,
+				J.haL,
+				-1
+			], [
+				J.shR,
+				J.elR,
+				J.haR,
+				1
+			]]) {
+				const to = mood === "laugh" ? at(P[sh], -side * .1, -.42 + Math.sin(t * 17) * .02, .2) : mood === "fist" && side < 0 ? at(P[sh], side * .02, -.35, .12) : mood === "fist" ? at(P[sh], .06, .3 + Math.sin(t * 13) * .1, .24 + Math.cos(t * 13) * .06) : at(P[sh], side * .24, .3 + Math.sin(t * 5) * .06, .16);
+				[P[el], P[ha]] = bend(P[sh], mix$2(P[ha], to, k), BODY$1.upperArm, BODY$1.foreArm, [
+					r[0] * side,
+					-.5,
+					r[2] * side
+				]);
+			}
 		}
 		return P;
 	}
@@ -33071,7 +33807,7 @@ var FogCityDriveCore = (function(exports) {
 		t ^= t + Math.imul(t ^ t >>> 7, t | 61);
 		return ((t ^ t >>> 14) >>> 0) / 4294967296;
 	}
-	var range$1 = (w, a, b) => a + (b - a) * next$2(w);
+	var range = (w, a, b) => a + (b - a) * next$2(w);
 	function hash$9(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
@@ -33086,7 +33822,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	function prefU(w, track) {
 		const [a, b] = track.band(w.s);
-		const t = keepRight(track, w.dir) ? range$1(w, .55, .9) : range$1(w, .1, .45);
+		const t = keepRight(track, w.dir) ? range(w, .55, .9) : range(w, .1, .45);
 		return a + (b - a) * t;
 	}
 	var tmp$1 = {};
@@ -33480,7 +34216,7 @@ var FogCityDriveCore = (function(exports) {
 		if (w.stuck > 3) {
 			w.stuck = 0;
 			w.mode = "turn";
-			w.timer = range$1(w, .6, 1.4);
+			w.timer = range(w, .6, 1.4);
 			w.v = 0;
 		}
 	}
@@ -33497,7 +34233,7 @@ var FogCityDriveCore = (function(exports) {
 			if (!(lead && lead.track === w.track && (lead.run === w.run + w.dir || lead.mode === "wait" || lead.mode === "cross") && track.kind === "strip" && gap <= MAX_CROSSING)) {
 				w.mode = "turn";
 				w.v = 0;
-				w.timer = range$1(w, .3, .9);
+				w.timer = range(w, .3, .9);
 				return;
 			}
 		}
@@ -33509,7 +34245,7 @@ var FogCityDriveCore = (function(exports) {
 				if (solidAt(state.world, x, z, .65)) {
 					w.mode = "turn";
 					w.v = 0;
-					w.timer = range$1(w, .8, 3.2);
+					w.timer = range(w, .8, 3.2);
 					return;
 				}
 			}
@@ -33528,11 +34264,11 @@ var FogCityDriveCore = (function(exports) {
 			w.crossing.need = len < 4 ? .1 : .5;
 			w.mode = "wait";
 			w.v = len < 4 || w.jog ? w.v : 0;
-			w.timer = len < 4 ? 0 : range$1(w, .4, 1.6);
+			w.timer = len < 4 ? 0 : range(w, .4, 1.6);
 		} else {
 			w.mode = "turn";
 			w.v = 0;
-			w.timer = range$1(w, .8, 3.2);
+			w.timer = range(w, .8, 3.2);
 		}
 	}
 	/** Back to the walkway from wherever a dodge or a tumble left them. */
@@ -33782,9 +34518,9 @@ var FogCityDriveCore = (function(exports) {
 				if (w.leader < 0 && !w.jog) {
 					w.nextPause -= w.v * stepS;
 					if (w.nextPause <= 0) {
-						w.nextPause = range$1(w, 70, 260);
+						w.nextPause = range(w, 70, 260);
 						w.mode = "pause";
-						w.timer = range$1(w, 2, 8);
+						w.timer = range(w, 2, 8);
 						w.v = 0;
 						if (next$2(w) < .5) w.lookOut = true;
 						else w.lookOut = false;
@@ -35826,7 +36562,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/aquatic-park/beach-access.mjs
-	var stairRun = STEPS$3.count * STEPS$3.run;
+	var stairRun = STEPS$2.count * STEPS$2.run;
 	var lastSandX = -2480;
 	function beachSection(x, z) {
 		if (x < -2860 || x > lastSandX || z > -1210 || z < -1400) return null;
@@ -69237,7 +69973,7 @@ var FogCityDriveCore = (function(exports) {
 	Number.isFinite;
 	var dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 	/** Unit direction a->b and its left normal (the bay side for south-going lines). */
-	function frame$3(a, b) {
+	function frame$4(a, b) {
 		const L = dist(a, b) || 1, dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L;
 		return {
 			L,
@@ -72939,7 +73675,7 @@ var FogCityDriveCore = (function(exports) {
 		return (x, z) => pier19ArchFloor(x, z, terrainGround) ?? pier19Floor(x, z, terrainGround) ?? gableFloor(x, z, terrainGround) ?? pier17Floor(x, z, terrainGround) ?? northApronFloor(x, z, terrainGround) ?? gateFloor(x, z, terrainGround) ?? pierFifteenFloor(x, z) ?? northFloor(x, z) ?? fortMasonYard.edge(x, z) ?? peacePlazaTop(x, z);
 	}
 	function boardingSurface(id, a, b, width) {
-		const { dx, dz, nx, nz, L } = frame$3(a, b);
+		const { dx, dz, nx, nz, L } = frame$4(a, b);
 		const half = width / 2;
 		const corner = ([x, z], side) => [x + side * nx * half, z + side * nz * half];
 		return {
@@ -75003,7 +75739,7 @@ var FogCityDriveCore = (function(exports) {
 			length: s[s.length - 1]
 		};
 	}
-	function along(track, d) {
+	function along$1(track, d) {
 		const { pts, s, length } = track;
 		const t = Math.max(0, Math.min(length, d));
 		let lo = 0, hi = s.length - 1;
@@ -75048,24 +75784,24 @@ var FogCityDriveCore = (function(exports) {
 			const L = track.length, run = L / lane.speed, T = lane.turn;
 			const look = Math.min(60, L / 4);
 			const dirAt = (d) => {
-				const p = along(track, d + look), q = along(track, d - look);
+				const p = along$1(track, d + look), q = along$1(track, d - look);
 				return Math.atan2(p[0] - q[0], -(p[1] - q[1]));
 			};
 			if (c < run) {
 				const d = c * lane.speed;
-				[x, z] = along(track, d);
+				[x, z] = along$1(track, d);
 				heading = dirAt(d);
 			} else if (c < run + T) {
-				[x, z] = along(track, L);
+				[x, z] = along$1(track, L);
 				const k = smooth$6((c - run) / T);
 				heading = dirAt(L) + Math.PI * k;
 				speed = lane.speed * .15;
 			} else if (c < 2 * run + T) {
 				const d = L - (c - run - T) * lane.speed;
-				[x, z] = along(track, d);
+				[x, z] = along$1(track, d);
 				heading = dirAt(d) + Math.PI;
 			} else {
-				[x, z] = along(track, 0);
+				[x, z] = along$1(track, 0);
 				const k = smooth$6((c - 2 * run - T) / T);
 				heading = dirAt(0) + Math.PI * (1 + k);
 				speed = lane.speed * .15;
@@ -111640,7 +112376,7 @@ var FogCityDriveCore = (function(exports) {
 				wake,
 				speed: car.speed,
 				grounded: car.grounded !== false,
-				upright: upright(car),
+				upright: upright$1(car),
 				crash: !touchedRival && car.sinceContact === 0 ? car.impactSpeed ?? 0 : 0,
 				order: standings(cars()),
 				spun: spunNow,
@@ -111766,7 +112502,9 @@ var FogCityDriveCore = (function(exports) {
 					of: rivals.length + 1,
 					seconds: e.seconds,
 					title: ordinal(place) + " of " + (rivals.length + 1),
-					clock: raceClock(e.seconds)
+					clock: raceClock(e.seconds),
+					reward: settled.rewardCents ?? 0,
+					purse: settled.purseCents ?? 0
 				};
 				const lineAt = crossedAt.get("player"), v = Math.max(8, Math.hypot(lastCar?.speed ?? 20, lastCar?.lateral ?? 0));
 				const photo = e.how === "forfeit" || lineAt === void 0 ? null : photoFinish(cars().map((c) => [c.key, { at: c.at ?? lineAt + Math.max(0, finish - c.best) / v }]));
@@ -112470,11 +113208,16 @@ var FogCityDriveCore = (function(exports) {
 			},
 			restoreCourse,
 			/**
-			* Has the opening run paid at its line, the player across it (sticky/index.js: an opening run
-			* at its banner or result, `raceInfo.how === 'line' && result.reward > 0 && raceInfo.field.crossed.player > 0`)?
-			* The game then leaves the race at once and books the park ride (showFinish).
+			* The opening run at its banner or result with the field's result in (sticky/index.js frame:
+			* `raceInfo.openingRun && result && (info.phase === 'result' || info.phase === 'banner')`), and how
+			* it ended for the sticky: 'line' when the player finished there (`raceInfo.how === 'line' &&
+			* (result.reward > 0 || result.how === 'line' || result.seconds > 0) && raceInfo.field.crossed.player > 0`,
+			* which, the race ended at its line, asks only that the player crossed it: showFinish), else the
+			* race's own how ('left', 'forfeit': offerAgain); null before.
 			*/
-			paidFinish: () => Boolean(state.openingRun) && (state.phase === "banner" || state.phase === "result") && state.how === "line" && paid > 0 && crossedAt.has("player"),
+			openingEnd: () => state.openingRun && (state.phase === "banner" || state.phase === "result") && finishSeen ? state.how === "line" && crossedAt.has("player") ? "line" : state.how ?? "left" : null,
+			/** What the opening run paid at its line (its $1,000), for the tests: 0 before or without. */
+			paidAtLine: () => paid,
 			/** race/index.js stop (sticky/index.js leaveRace at the banner or the result: race-state.mjs stopRace, its 'end' handled). */
 			stop() {
 				const r = stopRace(state);
@@ -112560,7 +113303,8 @@ var FogCityDriveCore = (function(exports) {
 				boost: {
 					pip: BOOST.pip,
 					pips: progress()?.bottles?.() ?? BOOST.pips,
-					max: (progress()?.bottles?.() ?? BOOST.pips) * BOOST.pip
+					max: (progress()?.bottles?.() ?? BOOST.pips) * BOOST.pip,
+					rack: BOOST.rack
 				},
 				arrows: {
 					gates: arrows.gates.map((g) => ({
@@ -113488,12 +114232,12 @@ var FogCityDriveCore = (function(exports) {
 		crash: 2.5
 	});
 	/** The multiplier for a chain of style moves: x2 from 2, x3 from 5, x4 from 9. */
-	var STEPS$1 = Object.freeze([
+	var STEPS = Object.freeze([
 		[9, 4],
 		[5, 3],
 		[2, 2]
 	]);
-	var multiplier = (chain) => STEPS$1.find(([n]) => chain >= n)?.[1] ?? 1;
+	var multiplier = (chain) => STEPS.find(([n]) => chain >= n)?.[1] ?? 1;
 	var LABELS = Object.freeze({
 		drift: "Drift",
 		near: "Near miss",
@@ -114952,452 +115696,6 @@ var FogCityDriveCore = (function(exports) {
 		return changeOf(wild, n + 1) ? lines[(n - 1) % last] : lines[last];
 	}
 	//#endregion
-	//#region waterfront/loop-sounds/score.mjs
-	/** The pitch of a note name: 'A4' is 440 Hz, 'F#5', 'C#6', 'Bb4'. */
-	function hz(name) {
-		const m = /^([A-G])([#b]?)(-?\d)$/.exec(name);
-		if (!m) throw new Error("hz: no such note " + name);
-		return +(440 * 2 ** (({
-			C: -9,
-			D: -7,
-			E: -5,
-			F: -4,
-			G: -2,
-			A: 0,
-			B: 2
-		}[m[1]] + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0) + (Number(m[3]) - 4) * 12) / 12)).toFixed(2);
-	}
-	/** The flow chain's ticks: one step of the D pentatonic for each multiplier (x1 to x5). */
-	var STEPS = Object.freeze([
-		0,
-		hz("D5"),
-		hz("E5"),
-		hz("F#5"),
-		hz("A5"),
-		hz("B5")
-	]);
-	/** The relic radar's ping: a semitone higher for each warmer band (1 Faint to 5 Right here). */
-	var PINGS = Object.freeze([
-		0,
-		hz("E6"),
-		hz("F6"),
-		hz("F#6"),
-		hz("G6"),
-		hz("G#6")
-	]);
-	var part$1 = (o) => Object.freeze({
-		at: 0,
-		gain: 1,
-		attack: .004,
-		hold: 0,
-		release: .2,
-		...o,
-		...Array.isArray(o.hz) ? { hz: Object.freeze([...o.hz]) } : {}
-	});
-	var TAIL = .005;
-	/** The end of a part (s): attack, hold, release and the last few ms to silence. */
-	var partEnd = (p) => p.at + p.attack + p.hold + p.release + TAIL;
-	function score$1(id, p, level, parts) {
-		const list = Object.freeze(parts.map(part$1));
-		const seconds = +Math.max(...list.map(partEnd)).toFixed(3);
-		return Object.freeze({
-			id,
-			p,
-			level,
-			seconds,
-			parts: list
-		});
-	}
-	/** A wooden tick (the chain): a soft sine with a tine's click on top and a little body under it. */
-	var wood = (at, f, gain = 1, release = .1) => [
-		{
-			at,
-			wave: "sine",
-			hz: f,
-			gain,
-			attack: .002,
-			release
-		},
-		{
-			at,
-			wave: "sine",
-			hz: f * 3.98,
-			gain: gain * .2,
-			attack: .001,
-			release: .03
-		},
-		{
-			at,
-			wave: "triangle",
-			hz: f / 2,
-			gain: gain * .25,
-			attack: .003,
-			release: release * .6
-		}
-	];
-	/** A marimba note (the gig): a mallet's knock (the fourth partial) over a round tone. */
-	var mallet = (at, f, gain = 1, release = .35) => [{
-		at,
-		wave: "sine",
-		hz: f,
-		gain,
-		attack: .003,
-		hold: .01,
-		release
-	}, {
-		at,
-		wave: "sine",
-		hz: f * 4,
-		gain: gain * .16,
-		attack: .001,
-		release: .05
-	}];
-	/** An electric piano note (the bank): a bell-like second partial that fades first (and, on the last note, some warmth under it). */
-	var keys = (at, f, gain = 1, release = .4, warm = false) => [
-		{
-			at,
-			wave: "sine",
-			hz: f,
-			gain,
-			attack: .004,
-			hold: .02,
-			release
-		},
-		{
-			at,
-			wave: "sine",
-			hz: f * 2,
-			gain: gain * .28,
-			attack: .003,
-			release: release * .4
-		},
-		...warm ? [{
-			at,
-			wave: "triangle",
-			hz: f / 2,
-			gain: gain * .22,
-			attack: .006,
-			hold: .02,
-			release: release * .7
-		}] : []
-	];
-	/** A glass ping (the sparkles): a high sine with one inharmonic overtone, like a struck bar (`plain`: the sine alone). */
-	var glass = (at, f, gain = 1, release = .22, plain = false) => [{
-		at,
-		wave: "sine",
-		hz: f,
-		gain,
-		attack: .002,
-		release
-	}, ...plain ? [] : [{
-		at,
-		wave: "sine",
-		hz: f * 2.76,
-		gain: gain * .22,
-		attack: .001,
-		release: release * .35
-	}]];
-	/** Soft brass (the rank-up): detuned sawtooths whose filter opens as they sound; `f` a pitch or a chord. */
-	var brass = (at, f, gain, { attack = .012, hold = .05, release = .09, open = 2600, unison = 9 } = {}) => ({
-		at,
-		wave: "sawtooth",
-		hz: f,
-		gain,
-		attack,
-		hold,
-		release,
-		unison,
-		filter: {
-			type: "lowpass",
-			hz: 700,
-			to: open,
-			q: .8
-		}
-	});
-	/** A pad (the district, the set): triangles that swell in and fade, filtered soft; `f` a pitch or a chord. */
-	var pad = (at, f, gain, { attack = .03, hold = .15, release = .6, cut = 2200 } = {}) => ({
-		at,
-		wave: "triangle",
-		hz: f,
-		gain,
-		attack,
-		hold,
-		release,
-		filter: {
-			type: "lowpass",
-			hz: cut,
-			q: .5
-		}
-	});
-	/** The relics' low thunk: a sine that drops in pitch, with a short knock of filtered noise. */
-	var thunk = (at, from, to, gain = 1, release = .16) => [{
-		at,
-		wave: "sine",
-		hz: from,
-		glide: [to, .07],
-		gain,
-		attack: .002,
-		hold: .01,
-		release
-	}, {
-		at,
-		wave: "noise",
-		hz: 650,
-		gain: gain * .4,
-		attack: .001,
-		release: .045,
-		filter: {
-			type: "lowpass",
-			hz: 650,
-			q: .7
-		}
-	}];
-	/** A move joins the chain: a soft wooden tick, a step higher for each multiplier. */
-	var tick = (m) => score$1("tick", m, .064, wood(0, STEPS[m]));
-	/** The multiplier rises to m: a quick glide up from the last step, a bright ping an octave over the new one, a breath of air. */
-	function lift(m) {
-		const from = STEPS[m - 1], to = STEPS[m] * 2;
-		return score$1("lift", m, .076, [
-			{
-				wave: "triangle",
-				hz: from,
-				glide: [to, .11],
-				gain: .55,
-				attack: .012,
-				hold: .06,
-				release: .12,
-				filter: {
-					type: "lowpass",
-					hz: 2600,
-					q: .7
-				}
-			},
-			...glass(.1, to, 1, .3),
-			{
-				wave: "noise",
-				hz: 1400,
-				gain: .3,
-				attack: .04,
-				hold: .04,
-				release: .08,
-				filter: {
-					type: "bandpass",
-					hz: 1400,
-					to: 5200,
-					q: 1.4
-				}
-			}
-		]);
-	}
-	/** A chain is lost: a short, soft fall from where it stood, a fourth down and drooping. Never a buzzer: losing is common. */
-	function loss(m) {
-		const f = STEPS[m];
-		return score$1("loss", m, .058, [{
-			wave: "triangle",
-			hz: f,
-			gain: .8,
-			attack: .01,
-			hold: .04,
-			release: .16,
-			filter: {
-				type: "lowpass",
-				hz: 1500,
-				q: .5
-			}
-		}, {
-			at: .11,
-			wave: "triangle",
-			hz: f * .75,
-			glide: [f * .75 * .94, .25],
-			gain: 1,
-			attack: .012,
-			hold: .05,
-			release: .26,
-			filter: {
-				type: "lowpass",
-				hz: 1200,
-				q: .5
-			}
-		}]);
-	}
-	/**
-	* A chain is banked: warm keys rising to A (two notes up to x2, three from x3), then a coin-like sparkle
-	* that grows with the multiplier (two pings, three from x3, four at x5).
-	*/
-	function bank(m) {
-		const notes = m >= 3 ? [
-			hz("D5"),
-			hz("F#5"),
-			hz("A5")
-		] : [hz("D5"), hz("A5")];
-		const sparkle = [
-			hz("A6"),
-			hz("E7"),
-			hz("A7"),
-			hz("C#8")
-		].slice(0, m >= 5 ? 4 : m >= 3 ? 3 : 2);
-		const last = notes.length - 1;
-		const parts = notes.flatMap((f, k) => keys(k * .075, f, 1, k === last ? .55 : .3, k === last));
-		const start = last * .075 + .05;
-		sparkle.forEach((f, k) => parts.push(...glass(start + k * .04, f, .42, .22, k > 0)));
-		return score$1("bank", m, .112, parts);
-	}
-	/** A gig is done: two marimba notes, up a fourth to D, the second one held (a large gig: an octave under it too). */
-	function gig(big) {
-		const parts = [...mallet(0, hz("A4"), .85, .3), ...mallet(.15, hz("D5"), 1, .6)];
-		if (big) parts.push({
-			at: .15,
-			wave: "triangle",
-			hz: hz("D4"),
-			gain: .45,
-			attack: .004,
-			hold: .02,
-			release: .6
-		});
-		return score$1("gig", big, .12, parts);
-	}
-	/** A rank-up: two short brass stabs on A and a held D chord over a low D, the filter opening, glass on top. */
-	function rank$1() {
-		const stab = (at) => brass(at, [
-			hz("A4"),
-			hz("C#5"),
-			hz("E5")
-		], .62, {
-			unison: 0,
-			open: 3e3
-		});
-		return score$1("rank", 0, .095, [
-			stab(0),
-			stab(.13),
-			brass(.26, [
-				hz("D5"),
-				hz("F#5"),
-				hz("A5")
-			], .4, {
-				attack: .02,
-				hold: .36,
-				release: .34,
-				open: 3400
-			}),
-			{
-				at: .26,
-				wave: "triangle",
-				hz: hz("D4"),
-				gain: .42,
-				attack: .02,
-				hold: .36,
-				release: .32
-			},
-			...glass(.32, hz("D7"), .25, .3),
-			...glass(.38, hz("A7"), .2, .28, true)
-		]);
-	}
-	/** A district milestone: a soft strummed D chord with the ninth (every block of a district: a low D and a glass ping too). */
-	function district$2(full) {
-		const parts = [
-			hz("D5"),
-			hz("F#5"),
-			hz("A5"),
-			hz("E6")
-		].map((f, k) => pad(k * .02, f, .55, {
-			attack: .025,
-			hold: .15,
-			release: .62
-		}));
-		if (full) parts.push(pad(0, hz("D4"), .5, {
-			attack: .02,
-			hold: .2,
-			release: .62,
-			cut: 900
-		}), ...glass(.12, hz("A6"), .4, .35));
-		return score$1("district", full, .091, parts);
-	}
-	/** A relic found: a low thunk as it lands in the trunk and a quick glass sparkle up the pentatonic. */
-	function find() {
-		const parts = thunk(0, 180, 62);
-		[
-			hz("A6"),
-			hz("B6"),
-			hz("D7"),
-			hz("E7"),
-			hz("F#7")
-		].forEach((f, k) => parts.push(...glass(.04 + k * .038, f, .36, .25, k % 2 === 1)));
-		return score$1("find", 0, .142, parts);
-	}
-	/** A set of ten done: a deeper thunk, a sparkle up and back down, and a D chord swelling under it (all fifty: fuller). */
-	function set(all) {
-		const parts = thunk(0, 160, 48, 1, .24);
-		[
-			hz("A6"),
-			hz("B6"),
-			hz("D7"),
-			hz("E7"),
-			hz("F#7"),
-			hz("A7"),
-			hz("F#7"),
-			hz("D7")
-		].forEach((f, k) => parts.push(...glass(.04 + k * .035, f, .32, .28, k % 3 !== 0)));
-		const chord = all ? [
-			hz("D4"),
-			hz("A4"),
-			hz("D5"),
-			hz("F#5"),
-			hz("A5")
-		] : [
-			hz("D4"),
-			hz("A4"),
-			hz("D5"),
-			hz("F#5")
-		];
-		parts.push(pad(.02, chord, .34, {
-			attack: .12,
-			hold: all ? .4 : .3,
-			release: .5,
-			cut: 1800
-		}));
-		return score$1("set", all, .123, parts);
-	}
-	/** The relic radar: a soft sonar ping, a semitone higher for each warmer band; the far bands have a faint echo. */
-	function ping(b) {
-		const f = PINGS[b];
-		const parts = [{
-			wave: "sine",
-			hz: f,
-			glide: [f * .985, .25],
-			gain: 1,
-			attack: .006,
-			release: .3
-		}];
-		if (b <= 3) parts.push({
-			at: .17,
-			wave: "sine",
-			hz: f * .985,
-			gain: .3,
-			attack: .008,
-			release: .2
-		});
-		return score$1("ping", b, .045, parts);
-	}
-	var range = (from, to, make) => {
-		const out = [];
-		for (let i = 0; i <= to; i++) out[i] = i < from ? null : make(i);
-		return Object.freeze(out);
-	};
-	/** Every score, by cue and its one number (`p`): SCORES.tick[3] is the tick at x3. Built once. */
-	var SCORES = Object.freeze({
-		tick: range(1, 5, tick),
-		lift: range(2, 5, lift),
-		loss: range(1, 5, loss),
-		bank: range(1, 5, bank),
-		gig: range(0, 1, gig),
-		rank: range(0, 0, rank$1),
-		district: range(0, 1, district$2),
-		find: range(0, 0, find),
-		set: range(0, 1, set),
-		ping: range(1, 5, ping)
-	});
-	Object.freeze(Object.keys(SCORES));
-	//#endregion
 	//#region waterfront/bumps/sounds.mjs
 	var part = (o) => Object.freeze({
 		at: 0,
@@ -115690,7 +115988,7 @@ var FogCityDriveCore = (function(exports) {
 		fz: -Math.cos(heading)
 	});
 	/** A point relative to a line through `o` facing `heading`: along (forward +) and across (right +). */
-	function frame$2(o, heading, p) {
+	function frame$3(o, heading, p) {
 		const { fx, fz } = forward(heading), dx = p.x - o.x, dz = p.z - o.z;
 		return {
 			along: dx * fx + dz * fz,
@@ -116135,7 +116433,7 @@ var FogCityDriveCore = (function(exports) {
 			}, (s, st, events, hud) => {
 				const car = s.car;
 				const R = RULES$8, left = R.seconds - s.t;
-				const f = frame$2(ch.crest, ch.heading, car), lo = (ch.takeoff ?? 0) - 25;
+				const f = frame$3(ch.crest, ch.heading, car), lo = (ch.takeoff ?? 0) - 25;
 				const inWindow = f.along >= lo && f.along <= 45 && Math.abs(f.across) <= R.lane;
 				const airborne = !car.grounded || car.airTicks > 0;
 				if (st.phase === "approach") {
@@ -116623,7 +116921,7 @@ var FogCityDriveCore = (function(exports) {
 		createRun(ch) {
 			return makeRun({ prevAlong: null }, (s, st, events, hud) => {
 				const car = s.car;
-				const R = RULES$4, left = R.seconds - s.t, f = frame$2(ch.gate, ch.heading, car);
+				const R = RULES$4, left = R.seconds - s.t, f = frame$3(ch.gate, ch.heading, car);
 				if (st.prevAlong !== null && st.prevAlong < 0 && f.along >= 0 && Math.abs(f.across) <= R.gate) return {
 					status: "done",
 					result: {
@@ -122598,16 +122896,16 @@ var FogCityDriveCore = (function(exports) {
 		}),
 		rivalsHint: "Finish ahead of a rival three times and they ask for a rematch on their home course. Win it and their car is yours. The city is open: no race locks anything.",
 		upgradeStat: Object.freeze({
-			"nitro-tank": "Nitro bottles: 4 → 5",
+			"nitro-tank": "Nitro bottles: 8 → 9",
 			"drift-refill": "Nitro from a drift: 10 → 12.5 a second",
-			brakes: "Stop from 100 km/h: 22.9 m → 21.8 m"
+			brakes: "Stop from 60 mph: 75 ft → 72 ft"
 		}),
 		upgradeIcon: Object.freeze({
-			"nitro-tank": "◉◉◉◉◉",
+			"nitro-tank": "◉ +1",
 			"drift-refill": "↻ +25%",
 			brakes: "■ −5%"
 		}),
-		upgradeRaces: "Races only, in the taxi. A board run uses the stock car.",
+		upgradeRaces: "Races only, in your own car. A board run uses the stock car.",
 		owned: "Owned",
 		play: "▶ Play once",
 		yourTaxi: "Your taxi",
@@ -122620,7 +122918,7 @@ var FogCityDriveCore = (function(exports) {
 		isYours: " is yours",
 		using: " in use",
 		closedTitle: "Pay off the race debt first",
-		closedWhy: "The shop opens again when your balance is back to $0. Fares pay about $400 a shift; a race purse pays up to $500, and beating Dax pays $1,000.",
+		closedWhy: "The shop opens again when your balance is back to $0. Fares pay about $200 a shift; a ladder race pays $1,000 to $3,750 for first and $500 for second, and beating Dax pays $1,000.",
 		closedDetail: "Owned items stay yours, and you can still choose them below once the debt is paid.",
 		takeFares: "Take fares",
 		race: "Race",
@@ -123108,7 +123406,7 @@ var FogCityDriveCore = (function(exports) {
 				version
 			};
 		}
-		/** Nitro bottles the race meter holds with the upgrades (the HUD's fifth bottle: index.js fifthPip). */
+		/** Nitro bottles the race meter holds with the upgrades (the tank's ninth: race-car.mjs gives the meter the tune's boostCap; hud-boost.js shows the bottles past its rack of four as a number). */
 		const bottles = () => store.get().owned.upgrade.includes("nitro-tank") ? (BOOST.max + BOOST.pip) / BOOST.pip : BOOST.max / BOOST.pip;
 		return {
 			raceTune,
@@ -140726,6 +141024,337 @@ var FogCityDriveCore = (function(exports) {
 			heading
 		};
 	}
+	/** People keep this far from a car on their lawn (m), and back away from it at this speed (m/s). */
+	var BACK_OFF_M = 5.5;
+	var BACK_STEP = 1.7;
+	var mix3 = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+	/** Hips lower than this (m) belong to somebody who sits on the ground. */
+	var SITS = .4;
+	/** Where the player is for the people around: on foot the car stands somewhere else. */
+	var playerSpot = ({ car, player, onFoot }) => (onFoot ? player : car) ?? player ?? car ?? null;
+	/**
+	* A car stands or rolls on the lawn next to member m, who would be at (x, z) (world): they walk backwards until it has
+	* its room, and return when it is gone (car null). m.back keeps how far they went. Gives the place and the pose with the steps.
+	*/
+	function backOff(m, x, z, car, dt, pose) {
+		if (!m.back && (pose.ground || pose.seated || pose.hipY < SITS)) return {
+			x,
+			z,
+			pose
+		};
+		const b = m.back ??= [0, 0], away = Math.hypot(b[0], b[1]), step = BACK_STEP * dt;
+		let walking = false;
+		if (car) {
+			const cx = x + b[0] - car.x, cz = z + b[1] - car.z, cd = Math.hypot(cx, cz), room = Math.min(1, Math.max(0, BACK_OFF_M - cd));
+			if (room > .02 && cd > .001) {
+				b[0] += cx / cd * room * step;
+				b[1] += cz / cd * room * step;
+				walking = room > .1;
+			}
+		} else if (away > 0) {
+			const k = Math.min(1, step / away);
+			b[0] -= b[0] * k;
+			b[1] -= b[1] * k;
+			walking = away > .1;
+		}
+		m.backing = clamp$3((m.backing ?? 0) + (walking ? 5 : -3) * dt, 0, 1);
+		if (m.backing > 0 && !pose.ground && !pose.seated) {
+			m.steps = (m.steps ?? 0) - step / 1.1;
+			const w = walk(m.d, m.steps, { stride: .5 });
+			pose = {
+				...pose,
+				footL: mix3(pose.footL ?? w.footL, w.footL, m.backing),
+				footR: mix3(pose.footR ?? w.footR, w.footR, m.backing)
+			};
+		}
+		const at = {
+			x: x + b[0],
+			z: z + b[1],
+			pose
+		};
+		if (!car && m.backing === 0 && Math.hypot(b[0], b[1]) < .01) m.back = null;
+		return at;
+	}
+	//#endregion
+	//#region waterfront/park-life/tumbled.mjs
+	var mid = (a, b) => mix$2(a, b, .5);
+	/** Row-major turn (rig.mjs) with its right side near `right` and its spine along `up`. */
+	function frame(right, up) {
+		const y = unit$4(up), k = dot$2(right, y), x = unit$4([
+			right[0] - y[0] * k,
+			right[1] - y[1] * k,
+			right[2] - y[2] * k
+		]), z = cross(x, y);
+		return [
+			x[0],
+			y[0],
+			z[0],
+			x[1],
+			y[1],
+			z[1],
+			x[2],
+			y[2],
+			z[2]
+		];
+	}
+	var along = (a, r, k) => [
+		a[0] + r[1] * k,
+		a[1] + r[4] * k,
+		a[2] + r[7] * k
+	];
+	/** The rig's joints for the body points `P` (world) of a person with proportions `d` whose root is at { x, y, z, heading }. */
+	function jointsOf(P, d, at) {
+		const c = Math.cos(at.heading), s = Math.sin(at.heading);
+		const L = P.map((p) => {
+			const x = p[0] - at.x, z = p[2] - at.z;
+			return [
+				x * c + z * s,
+				p[1] - at.y,
+				-x * s + z * c
+			];
+		});
+		const hips = mid(L[J.hipL], L[J.hipR]), chest = mid(L[J.shL], L[J.shR]), spine = sub$1(chest, hips);
+		const Rp = frame(sub$1(L[J.hipR], L[J.hipL]), spine), Rc = frame(sub$1(L[J.shR], L[J.shL]), spine), Rh = frame(sub$1(L[J.shR], L[J.shL]), sub$1(L[J.crown], L[J.neck]));
+		const neck = along(chest, Rc, d.shoulderDrop), head = along(neck, Rh, d.neck + d.headR);
+		const toe = (kn, an) => {
+			const shin = unit$4(sub$1(an, kn)), ahead = [
+				-Rp[2],
+				-Rp[5],
+				-Rp[8]
+			], k = dot$2(ahead, shin), f = unit$4([
+				ahead[0] - shin[0] * k,
+				ahead[1] - shin[1] * k,
+				ahead[2] - shin[2] * k
+			]);
+			return [
+				an[0] + f[0] * d.footLen + shin[0] * d.ankleY * .7,
+				an[1] + f[1] * d.footLen + shin[1] * d.ankleY * .7,
+				an[2] + f[2] * d.footLen + shin[2] * d.ankleY * .7
+			];
+		};
+		return {
+			P: hips,
+			Rp,
+			Rc,
+			Rh,
+			hipL: L[J.hipL],
+			hipR: L[J.hipR],
+			neck,
+			shL: L[J.shL],
+			shR: L[J.shR],
+			head,
+			elL: L[J.elL],
+			elR: L[J.elR],
+			wrL: L[J.haL],
+			wrR: L[J.haR],
+			knL: L[J.knL],
+			knR: L[J.knR],
+			anL: L[J.anL],
+			anR: L[J.anR],
+			toL: toe(L[J.knL], L[J.anL]),
+			toR: toe(L[J.knR], L[J.anR]),
+			mouth: .7
+		};
+	}
+	/** The body points of a person as drawn: the joints `j` of proportions `d`, root at { x, y, z, heading }. */
+	function pointsOf(j, d, at) {
+		const c = Math.cos(at.heading), s = Math.sin(at.heading), P = Array(14);
+		const put = (k, v) => {
+			P[k] = [
+				at.x + v[0] * c - v[2] * s,
+				at.y + v[1],
+				at.z + v[0] * s + v[2] * c
+			];
+		};
+		put(J.crown, along(j.neck, j.Rh, d.neck + 2.05 * d.headR));
+		put(J.neck, along(j.neck, j.Rh, d.neck));
+		for (const [k, v] of [
+			["shL", j.shL],
+			["shR", j.shR],
+			["hipL", j.hipL],
+			["hipR", j.hipR],
+			["elL", j.elL],
+			["haL", j.wrL],
+			["elR", j.elR],
+			["haR", j.wrR],
+			["knL", j.knL],
+			["anL", j.anL],
+			["knR", j.knR],
+			["anR", j.anR]
+		]) put(J[k], v);
+		return P;
+	}
+	//#endregion
+	//#region waterfront/park-life/outfit-looks.mjs
+	var OUTFITS = {
+		Female_Adult_01: [
+			"#a48059",
+			"#d5a38a",
+			"#bf6a75",
+			"#bd6e76",
+			"#40525f",
+			"#2a2a2c",
+			1,
+			"forearms"
+		],
+		Female_Adult_02: [
+			"#4b352a",
+			"#c8a694",
+			"#b5b7ab",
+			"#b7b8ac",
+			"#3e3637",
+			"#5b433a",
+			2,
+			"calves"
+		],
+		Female_Adult_03: [
+			"#171310",
+			"#cf9b84",
+			"#88437d",
+			"#bb8568",
+			"#2b1f29",
+			"#3f362d",
+			1,
+			"arms"
+		],
+		Female_Adult_05: [
+			"#201813",
+			"#c7907c",
+			"#d0a098",
+			"#daa89e",
+			"#374c57",
+			"#37302a",
+			1,
+			""
+		],
+		Female_Adult_07: [
+			"#51392b",
+			"#967261",
+			"#2d1d17",
+			"#2e1f19",
+			"#474949",
+			"#1f1714",
+			2,
+			""
+		],
+		Female_Adult_09: [
+			"#473326",
+			"#bd8e71",
+			"#53483c",
+			"#574b3e",
+			"#201c17",
+			"#473630",
+			2,
+			""
+		],
+		Female_Adult_11: [
+			"#433219",
+			"#a67a5e",
+			"#342219",
+			"#35231b",
+			"#5e3f2e",
+			"#2e211b",
+			1,
+			""
+		],
+		Male_Adult_02: [
+			"#291e17",
+			"#c19883",
+			"#a4907b",
+			"#a6927d",
+			"#25211b",
+			"#584133",
+			0,
+			""
+		],
+		Male_Adult_03: [
+			"#8f6856",
+			"#9b7261",
+			"#534c44",
+			"#4e483f",
+			"#1f1d1c",
+			"#3a3a35",
+			3,
+			""
+		],
+		Male_Adult_04: [
+			"#231b16",
+			"#785642",
+			"#272926",
+			"#23241f",
+			"#3b3428",
+			"#8b8987",
+			0,
+			""
+		],
+		Male_Adult_06: [
+			"#432f21",
+			"#b6806a",
+			"#a5302f",
+			"#9d2c2a",
+			"#292d2e",
+			"#606366",
+			0,
+			"forearms"
+		],
+		Male_Adult_08: [
+			"#312219",
+			"#bf8972",
+			"#8aa1b8",
+			"#8ca3ba",
+			"#262a30",
+			"#1e1f1d",
+			0,
+			"forearms"
+		],
+		Male_Adult_10: [
+			"#181009",
+			"#b47a53",
+			"#6b2320",
+			"#773e3d",
+			"#2a2a2a",
+			"#807d78",
+			0,
+			""
+		],
+		Male_Adult_12: [
+			"#2d1f17",
+			"#755546",
+			"#4c5157",
+			"#353c45",
+			"#65727a",
+			"#a0a1a2",
+			0,
+			""
+		]
+	};
+	var linear = (hex) => [
+		1,
+		3,
+		5
+	].map((i) => {
+		const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+		return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+	});
+	/** The figure's look for a body file, in the shape of figures.js lookFor(), or null for a file that is not here. */
+	function outfitLook(file) {
+		const o = OUTFITS[file.split("/").pop().replace(".glb", "")];
+		if (!o) return null;
+		const [hair, skin, torso, sleeve, pants, shoes] = o.slice(0, 6).map(linear), bare = o[7];
+		return {
+			hair,
+			skin,
+			torso,
+			sleeve: bare === "arms" ? skin : sleeve,
+			pants,
+			shoes,
+			style: o[6],
+			shortSleeve: bare === "arms" || bare === "forearms",
+			skirt: bare === "calves",
+			shorts: false,
+			skates: false
+		};
+	}
 	//#endregion
 	//#region waterfront/park-life/figures.js
 	var REF_H = 1.72;
@@ -141874,9 +142503,6 @@ var FogCityDriveCore = (function(exports) {
 		}
 	};
 	//#endregion
-	//#region waterfront/ggp-concourse/surface.js
-	var CONCOURSE_LIFT = .12;
-	//#endregion
 	//#region waterfront/promenade/disco.mjs
 	var prints = [
 		[
@@ -142791,16 +143417,25 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region visionos/core/park-life.mjs
 	/**
-	* index.js: `export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, SMALL_PROP_M = 240;` and its
-	* `const LIFT = 0.085;` (the park ground drawn over the terrain), the car's push (`cd < 2.8`).
+	* index.js: `export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, NEAR_FAR_M = 60, SMALL_PROP_M = 120, ACT_NEAR_MAX = 5;`,
+	* its `const SCAN = 20, SCAN_M = 60;` (the list of places looked through every SCAN frames or SCAN_M / 2 of
+	* the eye's travel), `const LAZY_M = 62, LAZY_EVERY = 3, FARTHER_M = 110, FARTHER_EVERY = 5;` (groups that
+	* far take every third or fifth frame) and `const LIFT = 0.085;` (the park ground drawn over the terrain),
+	* the car's push (`cd < 2.8`).
 	*/
 	var PARK_LIFE = Object.freeze({
 		liveM: 520,
 		wakeM: 900,
 		nearM: 26,
-		smallPropM: 240,
+		smallPropM: 120,
 		lift: .085,
-		carM: 2.8
+		carM: 2.8,
+		scan: 20,
+		scanM: 60,
+		lazyM: 62,
+		lazyEvery: 3,
+		fartherM: 110,
+		fartherEvery: 5
 	});
 	/** The shapes a figure is drawn from (figures.js Figures `this.m`), in this order: a part's key. */
 	var PARK_SHAPES = Object.freeze([
@@ -142853,6 +143488,16 @@ var FogCityDriveCore = (function(exports) {
 	function parkPrint(m) {
 		if (m.kind !== "adult" || m.sport || m.vest || m.skates || m.role === "runner" || m.role === "skater") return null;
 		return discoLook(m.seed, outfitOf(m), m.role === "dancer");
+	}
+	/** near-bodies.js: the figure's look of somebody whose real body is outfitOf(m): the same clothes, hair and skin from far away. */
+	function lookLike(m) {
+		const plain = m.kind === "adult" && !(m.sport || m.vest || m.skates || m.role === "runner" || m.role === "skater");
+		const body = plain ? outfitLook(outfitOf(m)) : null, print = plain ? parkPrint(m) : null;
+		if (!body) return lookFor(m, print);
+		return print ? {
+			...lookFor(m, print),
+			skin: body.skin
+		} : body;
 	}
 	var SHAPE_INDEX = new Map(PARK_SHAPES.map((k, i) => [k, i]));
 	/**
@@ -142976,19 +143621,35 @@ var FogCityDriveCore = (function(exports) {
 		return out;
 	}
 	/**
-	* The park's groups (places.mjs placeGroups) stepped as index.js steps them. `ground(x, z)`: the
-	* drawn ground's height (main.js terrainGround); `grounded(x, z)`: whether the drive's slice has
-	* ground there (a group beyond it is never drawn: its ground is not known).
+	* index.js: `export function behind(g, view)`, with `export const BEHIND_M = 40;` and `const PICTURE_COS = 0.42;`:
+	* sidewalk groups out of the picture past BEHIND_M wait. The headset has no one way it looks (its eye is
+	* all round, the way index.js's viewOf gives no view to a camera looking down): `view` is null there.
 	*/
-	function createParkLife({ ground, grounded = () => true, low = false } = {}) {
+	function behind(g, view) {
+		if (!g.act || !view) return false;
+		const x = g.x - view.x, z = g.z - view.z, d = Math.hypot(x, z);
+		return d > 40 && x * view.dx + z * view.dz < d * .42 - (g.radius ?? 0) - 6;
+	}
+	/**
+	* The park's groups (places.mjs placeGroups) stepped as index.js steps them: since Dec 22 also the
+	* groups along the drive (the Ferry Building's plaza, Marina Green's east lawn, Crissy Field, Fort
+	* Point) and the acts of the sidewalks (street-acts.mjs every 105 m of the ten-minute drive,
+	* town-acts.mjs and silly.mjs all over the city), each live within its own `liveM`. `ground(x, z)`:
+	* the drawn ground's height (main.js terrainGround); `sidewalk(x, z)`: the kerbs' stone top or null
+	* (main.js `const sidewalk = (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z);`, which the
+	* sidewalk acts stand on); `grounded(x, z)`: whether the drive's slice has ground there (a group
+	* beyond it is never drawn: its ground is not known).
+	*/
+	function createParkLife({ ground, grounded = () => true, low = false, sidewalk = null } = {}) {
 		const caps = liveCaps(low);
-		const groups = placeGroups().map((g) => ({
+		const groups = placeGroups(!low ? PLAN : PLAN.filter((p) => !p.act), { low }).map((g) => ({
 			...g,
 			t: 40 + rand$1(g.seed, "clock") * 300,
 			stare: 0,
 			members: null,
 			live: false
 		}));
+		const byId = new Map(groups.map((g) => [g.id, g]));
 		const recorder = partRecorder();
 		const { props, take: takeProps } = propRecorder();
 		const tints = parkPropTints();
@@ -143003,9 +143664,19 @@ var FogCityDriveCore = (function(exports) {
 			list: [],
 			strings: []
 		};
-		let awake = false, version = 0, liveIds = [];
+		let awake = false, asleep = true, version = 0, liveIds = [], frame = 0;
+		let standing = [], folks = [];
+		const scan = {
+			age: PARK_LIFE.scan,
+			size: -1,
+			x: 0,
+			z: 0,
+			list: [],
+			was: [],
+			nearest: Infinity
+		};
 		const layouts = /* @__PURE__ */ new Map();
-		const support = (g, x, z) => g.stage ? g.stageY : ground(x, z) + (g.venue === "concourse" ? CONCOURSE_LIFT : PARK_LIFE.lift);
+		const support = (g, x, z) => g.stage ? g.stageY : (g.visit || g.town ? sidewalk?.(x, z) : null) ?? ground(x, z) + (g.venue === "concourse" ? .12 : PARK_LIFE.lift);
 		/** A member's parts as figures.js draws them standing (its layout: their shapes and colours never change). */
 		function restParts(m) {
 			if (m.kind === "dog") recorder.fig.dog([
@@ -143028,6 +143699,7 @@ var FogCityDriveCore = (function(exports) {
 		/**
 		* One frame of index.js update: `eye` the camera ({ x, y, z }), `car` the player's car ({ x, z,
 		* speed }; the taxi, never a sports car: `ride` is the game's riding record, null in the taxi).
+		* No one is on foot, and nothing loud is heard (index.js `loud`: the game's strikes and pops).
 		*/
 		function step(dt, eye, car) {
 			const state = {
@@ -143035,14 +143707,28 @@ var FogCityDriveCore = (function(exports) {
 				onFoot: false,
 				ride: null
 			};
-			let nearest = Infinity;
-			for (const g of groups) {
-				g.d = Math.hypot(g.x - eye.x, g.z - eye.z, Math.max(0, eye.y - 60) * .8);
-				nearest = Math.min(nearest, g.d);
+			const over = Math.max(0, eye.y - 60) * .8, far2 = (g) => (g.x - eye.x) ** 2 + (g.z - eye.z) ** 2 + over * over;
+			if (++scan.age >= PARK_LIFE.scan || scan.size !== groups.length || (scan.x - eye.x) ** 2 + (scan.z - eye.z) ** 2 > (PARK_LIFE.scanM / 2) ** 2) {
+				for (const g of scan.list) g.live = false;
+				scan.age = 0;
+				scan.size = groups.length;
+				scan.x = eye.x;
+				scan.z = eye.z;
+				scan.list = [];
+				let least = Infinity;
+				for (const g of groups) {
+					const d2 = far2(g);
+					if (d2 < least) least = d2;
+					if (d2 < ((g.liveM ?? PARK_LIFE.liveM) + PARK_LIFE.scanM) ** 2) scan.list.push(g);
+				}
+				scan.nearest = Math.sqrt(least);
+				for (const g of scan.was) g.live = true;
 			}
+			const nearest = scan.nearest;
+			for (const g of scan.list) g.d = Math.sqrt(far2(g));
 			if (nearest > PARK_LIFE.wakeM) {
-				if (awake) {
-					awake = false;
+				if (!asleep) {
+					asleep = true;
 					setLive([]);
 					frameProps = {
 						list: [],
@@ -143050,59 +143736,169 @@ var FogCityDriveCore = (function(exports) {
 					};
 					stats.props = 0;
 				}
+				folks = [];
 				return;
 			}
 			awake = true;
-			const live = groups.filter((g) => g.d < PARK_LIFE.liveM).sort((a, b) => a.d - b.d).slice(0, caps.groups);
-			for (const g of groups) g.live = false;
-			const player = state.player ?? state.car, onFoot = !!state.onFoot, sports = !!state.ride?.sports, speed = Math.abs(state.car?.speed ?? 0);
+			asleep = false;
+			frame++;
+			const view = null, live = scan.list.filter((g) => g.d < (g.liveM ?? PARK_LIFE.liveM) && !behind(g, view)).sort((a, b) => a.d - b.d).slice(0, caps.groups);
+			for (const g of live) g.wasLive = g.live;
+			for (const g of scan.was) g.live = false;
+			scan.was = live;
+			const player = state.player ?? state.car, onFoot = !!state.onFoot, spot = playerSpot(state), sports = !!state.ride?.sports, speed = Math.abs(state.car?.speed ?? 0);
 			let people = 0, creatures = 0, parts = 0;
-			const joints = /* @__PURE__ */ new Map();
+			const drawList = [];
+			standing = [];
+			folks = [];
 			for (const g of live) {
 				g.live = true;
 				if (g.stage && g.stageY == null) g.stageY = ground(BANDSHELL.x, BANDSHELL.z) + STAGE.top;
 				if (!g.members) g.members = castGroup(g).map((m) => ({
 					...m,
-					look: lookFor(m, parkPrint(m)),
+					look: lookLike(m),
 					react: 0,
 					wave: 0
 				}));
+				if (!low && g.kept && g.d > PARK_LIFE.lazyM && g.wasLive && !g.stage && (frame + g.id) % (g.d > PARK_LIFE.fartherM ? PARK_LIFE.fartherEvery : PARK_LIFE.lazyEvery) && !g.members.some((m) => m.person?.fall)) {
+					g.late = (g.late ?? 0) + dt;
+					for (const e of g.kept.drawn) drawList.push(e);
+					standing.push(...g.kept.standing);
+					for (const w of g.kept.folks) folks.push(w);
+					continue;
+				}
+				const from = [
+					drawList.length,
+					standing.length,
+					folks.length
+				], now = dt;
+				dt += g.late ?? 0;
+				g.late = 0;
 				const spec = ACTIVITIES[g.activity];
 				const rx = player ? player.x - g.x : 1e9, rz = player ? player.z - g.z : 1e9, pd = Math.hypot(rx, rz);
-				const stareWanted = !onFoot && sports && pd < 34 + g.radius && speed < 16 && spec.stare === "stop" ? 1 : 0;
+				const intruder = state.car && !onFoot && !g.act && !g.visit && !g.stage && !spec.path && pd < g.radius + 9;
+				const stareWanted = intruder || !onFoot && sports && pd < 34 + g.radius && speed < 16 && spec.stare === "stop" ? 1 : 0;
 				g.stare += (stareWanted - g.stare) * (1 - Math.exp(-dt * (stareWanted ? 2.5 : 1.2)));
 				g.t = g.t + dt * (1 - .92 * g.stare);
 				const fr = spec.frame(g, g.t, g.members);
 				const c = Math.cos(g.heading), s = Math.sin(g.heading);
 				const target = player ? [rx * c + rz * s, -rx * s + rz * c] : null;
-				const drawn = new Array(g.members.length).fill(null);
 				fr.members.forEach((st, i) => {
 					const m = g.members[i];
 					if (!st) return;
 					let { x, z, heading } = st;
 					let pose = st.pose;
-					if (target && !st.creature && !g.stage) {
-						const r = reactTo(g, m, st, target, {
+					const at = target;
+					if ((at || m.react > .01) && !st.creature && !g.stage) {
+						m.turning = Math.max(0, (m.turning ?? 0) - dt);
+						const step = m.at && m.react > .05 && m.turning > 0 ? 1 - Math.exp(-7 * dt) : 1;
+						if (at) m.at = step < 1 ? [m.at[0] + (at[0] - m.at[0]) * step, m.at[1] + (at[1] - m.at[1]) * step] : at;
+						const r = reactTo(g, m, st, m.at, at ? {
 							onFoot,
 							sports,
 							speed,
 							dt,
 							distance: pd,
-							stare: g.stare
+							stare: g.stare,
+							loud: false
+						} : {
+							onFoot: false,
+							away: true,
+							dt,
+							stare: 0
 						});
 						if (r.weight > .01) ({pose, heading} = reactionPose(m, st, r, g.t));
 					}
-					let wx = g.x + x * c - z * s, wz = g.z + x * s + z * c;
-					if (state.car && !onFoot) {
+					const wx0 = g.x + x * c - z * s, wz0 = g.z + x * s + z * c;
+					let wx = wx0, wz = wz0;
+					if (m.kind === "adult" && !st.creature && (intruder || m.back)) {
+						const w = backOff(m, wx, wz, intruder ? state.car : null, dt, pose);
+						wx = w.x;
+						wz = w.z;
+						pose = w.pose;
+					}
+					const grown = m.kind === "adult" && !m.stroller && !st.creature && !g.stage;
+					if (state.car && !onFoot && !grown) {
 						const cx = wx - state.car.x, cz = wz - state.car.z, cd = Math.hypot(cx, cz);
 						if (cd < 2.8 && cd > .001) {
 							wx += cx / cd * (2.8 - cd);
 							wz += cz / cd * (2.8 - cd);
 						}
 					}
-					const wy = support(g, wx, wz) + (st.lift ?? 0);
-					const wh = g.heading + heading;
-					if (st.creature) {
+					let wh = g.heading + heading, body = null;
+					if (grown) {
+						const w = m.person ??= {
+							id: 6e6 + g.id * 64 + i,
+							type: "walker",
+							knockable: true,
+							v: 0,
+							pointsNow: () => m.drawn && pointsOf(m.drawn.j, m.d, m.drawn.at)
+						};
+						if (w.fall && g.wasLive) {
+							Object.assign(w.fall.home, {
+								x: wx,
+								z: wz,
+								heading: wh
+							});
+							wx = w.x;
+							wz = w.z;
+							wh = w.heading;
+							body = w.fall.points ?? upright(w, support(g, wx, wz));
+							pose = { ground: true };
+						} else {
+							w.fall = null;
+							w.x = wx;
+							w.z = wz;
+							w.heading = wh;
+							w.y = support(g, wx, wz);
+						}
+						if (spot && Math.abs(wx - spot.x) < 70 && Math.abs(wz - spot.z) < 70 && !m.replaced) folks.push(w);
+						else w.fall = null;
+					}
+					const down = grown && !!m.person?.fall && !/aside|wait/.test(m.person.fall.phase ?? "");
+					if (down && !m.dropped) m.dropped = {
+						x: wx0,
+						z: wz0,
+						heading: g.heading + heading
+					};
+					else if (!down) m.dropped = null;
+					m.moved = [wx - wx0, wz - wz0];
+					const wy = support(g, wx, wz) + (body ? 0 : st.lift ?? 0);
+					if (m.kind === "adult" && !st.creature && !pose.ground && !pose.seated && !g.stage) standing.push({
+						id: 5e6 + g.id * 64 + i,
+						x: wx,
+						y: wy,
+						z: wz,
+						heading: wh,
+						member: m
+					});
+					drawList.push({
+						g,
+						m,
+						st,
+						pose,
+						wx,
+						wy,
+						wz,
+						wh,
+						i,
+						body
+					});
+				});
+				g.frameProps = fr.props;
+				g.kept = g.d > PARK_LIFE.lazyM ? {
+					drawn: drawList.slice(from[0]),
+					standing: standing.slice(from[1]),
+					folks: folks.slice(from[2])
+				} : null;
+				dt = now;
+			}
+			const joints = /* @__PURE__ */ new Map(), drawn = /* @__PURE__ */ new Map();
+			for (const e of drawList) {
+				const { m, st, wx, wy, wz, wh } = e;
+				if (!drawn.has(e.g)) drawn.set(e.g, new Array(e.g.members.length).fill(null));
+				if (st.creature) {
+					if (!(e.parts && e.g.late)) {
 						if (m.kind === "dog") recorder.fig.dog([
 							wx,
 							wy,
@@ -143113,30 +143909,50 @@ var FogCityDriveCore = (function(exports) {
 							wy,
 							wz
 						], wh, st.creature, m.look);
-						creatures++;
-					} else {
-						const j = solvePose(m.d, pose);
-						joints.set(m, {
-							j,
-							e: {
-								wx,
-								wy,
-								wz,
-								wh
-							},
-							near: false
-						});
-						recorder.fig.person([
-							wx,
-							wy,
-							wz
-						], wh, j, m.d, m.look);
-						people++;
+						e.parts = recorder.take();
 					}
-					drawn[i] = recorder.take();
+					drawn.get(e.g)[e.i] = e.parts;
+					creatures++;
+					continue;
+				}
+				const j = e.j && e.g.late ? e.j : e.body ? jointsOf(e.body, m.d, {
+					x: wx,
+					y: wy,
+					z: wz,
+					heading: wh
+				}) : solvePose(m.d, e.pose);
+				if (m.person) {
+					const at = m.drawn?.at ?? {};
+					at.x = wx;
+					at.y = wy;
+					at.z = wz;
+					at.heading = wh;
+					m.drawn = {
+						j,
+						at
+					};
+				}
+				e.j = j;
+				joints.set(e.m, {
+					j,
+					e,
+					near: false
 				});
+				if (!(e.parts && e.g.late)) {
+					recorder.fig.person([
+						wx,
+						wy,
+						wz
+					], wh, j, m.d, m.look);
+					e.parts = recorder.take();
+				}
+				drawn.get(e.g)[e.i] = e.parts;
+				people++;
+			}
+			for (const g of live) {
+				const members = drawn.get(g) ?? new Array(g.members.length).fill(null);
 				let layout = layouts.get(g.id);
-				if (layout && drawn.some((p, i) => p && (p.length !== layout.members[i].length || p.some((q, k) => q[0] !== layout.members[i][k][0])))) layout = null;
+				if (layout && members.some((p, i) => p && (p.length !== layout.members[i].length || p.some((q, k) => q[0] !== layout.members[i][k][0])))) layout = null;
 				if (!layout) {
 					layout = {
 						origin: [
@@ -143144,14 +143960,13 @@ var FogCityDriveCore = (function(exports) {
 							support(g, g.x, g.z),
 							g.z
 						],
-						members: g.members.map((m, i) => (drawn[i] ?? restParts(m)).map(([shape, , , , , color]) => [shape, ...color]))
+						members: g.members.map((m, i) => (members[i] ?? restParts(m)).map(([shape, , , , , color]) => [shape, ...color]))
 					};
 					layouts.set(g.id, layout);
 					version++;
 				}
-				layout.drawn = drawn;
-				for (const p of drawn) if (p) parts += p.length;
-				g.frameProps = fr.props;
+				layout.drawn = members;
+				for (const p of members) if (p) parts += p.length;
 			}
 			let nprops = 0;
 			props.begin();
@@ -143176,7 +143991,17 @@ var FogCityDriveCore = (function(exports) {
 						]);
 						continue;
 					}
-					const wx = g.x + p.x * c - p.z * s, wz = g.z + p.x * s + p.z * c;
+					let wx = g.x + p.x * c - p.z * s, wz = g.z + p.x * s + p.z * c;
+					const rider = p.rider === void 0 ? null : g.members[p.rider];
+					if (rider?.dropped) {
+						const q = rider.dropped;
+						props.add(p.type, q.x, support(g, q.x, q.z) + .1, q.z, q.heading, 0, Math.PI / 2, p.s ?? 1, p.color ?? 0);
+						continue;
+					}
+					if (rider?.moved) {
+						wx += rider.moved[0];
+						wz += rider.moved[1];
+					}
 					props.add(p.type, wx, support(g, wx, wz) + (p.y ?? 0) + (p.type === "blanket" ? .015 : 0), wz, g.heading + (p.yaw ?? 0), p.pitch ?? 0, p.roll ?? 0, p.s ?? 1, p.color ?? p.kid ?? g.seed % 7);
 				}
 			}
@@ -143189,7 +144014,7 @@ var FogCityDriveCore = (function(exports) {
 			stats.parts = parts;
 		}
 		const tmpM = new Matrix4(), tmpQ = new Quaternion(), tmpE = new Euler(0, 0, 0, "YXZ"), tmpS = new Vector3(1, 1, 1), tmpP = new Vector3();
-		const basis = new Matrix4();
+		const basis = new Matrix4(), tmpUp = new Vector3();
 		function jointWorld(m, joints, name) {
 			const rec = joints.get(m);
 			if (!rec) return null;
@@ -143218,6 +144043,12 @@ var FogCityDriveCore = (function(exports) {
 				0,
 				0
 			];
+			if (p.attach.foot) {
+				const an = j[p.attach.joint], to = j[p.attach.foot > 0 ? "toR" : "toL"], x = to[0] - an[0], y = to[1] - an[1] + m.d.ankleY * .7, z = to[2] - an[2], tip = Math.atan2(y, Math.hypot(x, z));
+				tmpQ.setFromEuler(tmpE.set(tip, -(e.wh + Math.atan2(x, -z)), 0, "YXZ"));
+				tmpP.set(0, -m.d.ankleY, 0).applyQuaternion(tmpQ).add(tmpUp.set(at[0], at[1], at[2]));
+				return props.addMatrix(p.type, tmpM.compose(tmpP, tmpQ, tmpS), p.color ?? 0);
+			}
 			if (p.attach.joint === "head") {
 				const R = j.Rh, col = (k) => [
 					R[k] * c - R[6 + k] * s,
@@ -143247,7 +144078,7 @@ var FogCityDriveCore = (function(exports) {
 				liveIds = sorted;
 				version++;
 			}
-			for (const id of [...layouts.keys()]) if (!liveIds.includes(id) && !groups[id]?.live) layouts.delete(id);
+			for (const id of [...layouts.keys()]) if (!liveIds.includes(id) && !byId.get(id)?.live) layouts.delete(id);
 		}
 		/**
 		* The live groups as the app builds them: `version` changes whenever a group comes or goes or its
@@ -143259,7 +144090,7 @@ var FogCityDriveCore = (function(exports) {
 			return {
 				version,
 				groups: liveIds.map((id) => {
-					const g = groups[id], layout = layouts.get(id);
+					const g = byId.get(id), layout = layouts.get(id);
 					return {
 						id,
 						activity: g.activity,
@@ -143357,8 +144188,12 @@ var FogCityDriveCore = (function(exports) {
 			propsPacked,
 			stats,
 			groups,
+			/** index.js `folks: () => folks`: the grown-ups near the car as drawn in the last frame, for promenade/tumble.mjs (main.js `promenade.state.others`). */
+			folks: () => folks,
+			/** index.js `membersNear`'s list: the grown-ups on their feet as drawn in the last frame. */
+			standing: () => standing,
 			get awake() {
-				return awake;
+				return awake && !asleep;
 			},
 			get version() {
 				return version;
@@ -143813,6 +144648,312 @@ var FogCityDriveCore = (function(exports) {
 			};
 		});
 	}
+	//#endregion
+	//#region waterfront/street-repairs/paint.mjs
+	/** A glyph point (gx across, gy along travel) placed at origin with forward f = [fx, fz] and scale. */
+	function placer(origin, f, sx, sy) {
+		const r = [-f[1], f[0]];
+		return ([gx, gy]) => [origin[0] + r[0] * gx * sx + f[0] * gy * sy, origin[1] + r[1] * gx * sx + f[1] * gy * sy];
+	}
+	/**
+	* The SFMTA bike lane symbol (rider on a bicycle, read upright by an approaching rider) and its arrow.
+	* origin: the symbol's base at the lane centre; f: unit travel direction.
+	*/
+	function bikeStencil(origin, f, lift) {
+		const P = placer(origin, f, .6, 1.15), out = [], line = .13;
+		const seg = (a, b) => out.push({
+			a: P(a),
+			b: P(b),
+			width: line,
+			color: "white",
+			kind: "stencil",
+			lift
+		});
+		for (const cx of [-.62, .62]) {
+			const n = 12;
+			for (let i = 0; i < n; i++) {
+				const t0 = i / n * Math.PI * 2, t1 = (i + 1) / n * Math.PI * 2;
+				seg([cx + Math.cos(t0) * .34, .36 + Math.sin(t0) * .34], [cx + Math.cos(t1) * .34, .36 + Math.sin(t1) * .34]);
+			}
+		}
+		seg([-.62, .36], [-.05, .36]);
+		seg([-.05, .36], [.3, .78]);
+		seg([.3, .78], [-.3, .78]);
+		seg([-.3, .78], [-.62, .36]);
+		seg([.62, .36], [.42, .92]);
+		seg([.3, .92], [.55, .92]);
+		seg([-.05, .36], [-.3, .9]);
+		seg([-.05, .36], [-.22, .9]);
+		seg([-.22, .9], [.18, 1.22]);
+		seg([.18, 1.18], [.45, .92]);
+		const head = [];
+		for (let i = 0; i < 8; i++) head.push(P([.32 + Math.cos(i / 8 * Math.PI * 2) * .13, 1.42 + Math.sin(i / 8 * Math.PI * 2) * .13]));
+		const polys = [{
+			points: head,
+			color: "white",
+			kind: "stencil",
+			lift
+		}];
+		polys.push(...laneArrow([origin[0] + f[0] * 2.3, origin[1] + f[1] * 2.3], f, "through", lift, .55));
+		return {
+			stripes: out,
+			polys
+		};
+	}
+	/** A lane arrow ('through' or 'right'), base at origin, as convex polygons. scale 1 = 3.0 m long. */
+	function laneArrow(origin, f, kind, lift, scale = 1) {
+		const P = placer(origin, f, scale, scale), quad = (pts) => ({
+			points: pts.map(P),
+			color: "white",
+			kind: "arrow",
+			lift
+		});
+		if (kind === "through") return [quad([
+			[-.11, 0],
+			[.11, 0],
+			[.11, 1.9],
+			[-.11, 1.9]
+		]), quad([
+			[-.42, 1.9],
+			[.42, 1.9],
+			[0, 3]
+		])];
+		const out = [quad([
+			[-.11, 0],
+			[.11, 0],
+			[.11, 1.5],
+			[-.11, 1.5]
+		])], arc = 8, c = [.44, 1.5];
+		for (let i = 0; i < arc; i++) {
+			const t0 = Math.PI - i / arc * (Math.PI / 2), t1 = Math.PI - (i + 1) / arc * (Math.PI / 2);
+			const p = (t, r) => [c[0] + Math.cos(t) * r, c[1] + Math.sin(t) * r];
+			out.push(quad([
+				p(t0, .44000000000000006),
+				p(t0, .66),
+				p(t1, .66),
+				p(t1, .44000000000000006)
+			]));
+		}
+		out.push(quad([
+			[.44, 2.05 - .11],
+			[.75, 2.05 - .11],
+			[.75, 2.05 + .11],
+			[.44, 2.05 + .11]
+		]));
+		out.push(quad([
+			[.75, 1.68],
+			[1.22, 2.05],
+			[.75, 2.42]
+		]));
+		return out;
+	}
+	/**
+	* Rows 1, 3 and 5 (and the bike lane in the Pier 35 photograph): the green curbside bike lane along the
+	* northbound Embarcadero, Mission Street to North Point. segments: the route curbs (makeCurbs). Paint follows
+	* the right-hand (waterfront) kerb strips only, so it stops at every crosswalk and junction mouth.
+	*/
+	function northboundBikeLane(segments, { skip = () => false } = {}) {
+		const L = BIKE_LANE, nb = new Set(NB_EMBARCADERO), stripes = [], polys = [], posts = [];
+		const strips = segments.filter((g) => nb.has(g.edge) && g.a.nx * -g.dz + g.a.nz * g.dx > 0 && Math.min(g.a.x, g.b.x) > L.northLimitX);
+		const order = new Map(NB_EMBARCADERO.map((id, i) => [id, i]));
+		strips.sort((p, q) => order.get(p.edge) - order.get(q.edge) || p.a.s - q.a.s);
+		const blocks = [];
+		for (const g of strips) {
+			const last = blocks.at(-1)?.at(-1);
+			if (last && last.edge === g.edge && Math.hypot(g.a.x - last.b.x, g.a.z - last.b.z) < .5) blocks.at(-1).push(g);
+			else blocks.push([g]);
+		}
+		const off = (p, d) => [p.x - p.nx * d, p.z - p.nz * d];
+		const edgeC = L.gutter + L.edge / 2, greenC = L.gutter + L.edge + L.green / 2, lineC = L.gutter + L.edge + L.green + L.line / 2;
+		const buf0 = L.gutter + L.edge + L.green + L.line, bufC = buf0 + L.buffer / 2, outerC = buf0 + L.buffer + L.outer / 2;
+		for (const block of blocks) {
+			let run = 0;
+			const length = block.reduce((t, g) => t + Math.hypot(g.dx, g.dz), 0);
+			const marks = [], hatch = [];
+			if (length >= L.minBlock) for (let s = L.firstStencil; s < length - 6; s += L.every) marks.push(s);
+			for (let s = 1.5; s < length - 1; s += L.hatchEvery) hatch.push(s);
+			const postAt = [];
+			if (length >= L.minBlock) for (let s = L.posts[0]; s < length - 2; s += L.postEvery) postAt.push(s);
+			for (const g of block) {
+				const len = Math.hypot(g.dx, g.dz), mid = [(g.a.x + g.b.x) / 2, (g.a.z + g.b.z) / 2];
+				if (!skip(mid[0], mid[1])) {
+					stripes.push({
+						a: off(g.a, greenC),
+						b: off(g.b, greenC),
+						width: L.green,
+						color: "green",
+						kind: "bike",
+						lift: L.liftGreen
+					});
+					stripes.push({
+						a: off(g.a, edgeC),
+						b: off(g.b, edgeC),
+						width: L.edge,
+						color: "white",
+						kind: "bike-edge",
+						lift: L.liftWhite
+					});
+					stripes.push({
+						a: off(g.a, lineC),
+						b: off(g.b, lineC),
+						width: L.line,
+						color: "white",
+						kind: "bike-line",
+						lift: L.liftWhite
+					});
+					stripes.push({
+						a: off(g.a, outerC),
+						b: off(g.b, outerC),
+						width: L.outer,
+						color: "white",
+						kind: "buffer-line",
+						lift: L.liftWhite
+					});
+				}
+				const f = [g.dx / len, g.dz / len];
+				const at = (s, d) => {
+					const t = (s - run) / len;
+					return off({
+						x: g.a.x + g.dx * t,
+						z: g.a.z + g.dz * t,
+						nx: g.a.nx,
+						nz: g.a.nz
+					}, d);
+				};
+				for (const s of marks) if (s >= run && s < run + len) {
+					const p = at(s, greenC);
+					if (skip(p[0], p[1])) continue;
+					const st = bikeStencil(p, f, L.liftGlyph);
+					stripes.push(...st.stripes);
+					polys.push(...st.polys);
+				}
+				for (const s of hatch) if (s >= run && s < run + len && s + L.buffer < run + len) {
+					const a = at(s, buf0 + .04), b = at(s + L.buffer * .9, buf0 + L.buffer - .04);
+					if (!skip(a[0], a[1])) stripes.push({
+						a,
+						b,
+						width: L.hatchWidth,
+						color: "white",
+						kind: "hatch",
+						lift: L.liftWhite
+					});
+				}
+				for (const s of postAt) if (s >= run && s < run + len) {
+					const [x, z] = at(s, bufC);
+					if (!skip(x, z)) posts.push({
+						x,
+						z
+					});
+				}
+				run += len;
+			}
+		}
+		return {
+			stripes,
+			polys,
+			posts,
+			blocks: blocks.length,
+			strips: strips.length
+		};
+	}
+	//#endregion
+	//#region waterfront/marina-trail/lane.mjs
+	/** One rider for this many metres of lane. */
+	var EVERY_M = 62;
+	/** Longest gap (m) between two painted pieces that a rider crosses: a junction mouth. */
+	var GAP_M = 90;
+	/** How far (m) a rider moves to the right to let a car by, and how long before the car is there (s). */
+	var DODGE_M = 2.5;
+	var WARN_S = 1.7;
+	/** { length, at(s, right) }: the longest line through the painted pieces, or null when there is no lane. */
+	function makeBikeLane(segments) {
+		const pieces = northboundBikeLane(segments).stripes.filter((q) => q.kind === "bike");
+		const lines = [];
+		for (const { a, b } of pieces) {
+			const line = lines.at(-1), end = line?.at(-1);
+			const gap = end ? Math.hypot(a[0] - end[0], a[1] - end[1]) : Infinity;
+			if (gap > GAP_M) {
+				lines.push([a, b]);
+				continue;
+			}
+			if (gap > .5) line.push(a);
+			line.push(b);
+		}
+		const lengthOf = (line) => line.slice(1).reduce((t, p, i) => t + Math.hypot(p[0] - line[i][0], p[1] - line[i][1]), 0);
+		const points = lines.sort((p, q) => lengthOf(q) - lengthOf(p))[0];
+		if (!points) return null;
+		const at = [0];
+		for (let i = 1; i < points.length; i++) at.push(at[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
+		const length = at.at(-1);
+		function spot(s) {
+			let lo = 0, hi = points.length - 1;
+			while (hi - lo > 1) {
+				const m = lo + hi >> 1;
+				if (at[m] <= s) lo = m;
+				else hi = m;
+			}
+			const t = Math.max(0, Math.min(1, (s - at[lo]) / (at[hi] - at[lo] || 1)));
+			return [points[lo][0] + (points[hi][0] - points[lo][0]) * t, points[lo][1] + (points[hi][1] - points[lo][1]) * t];
+		}
+		return {
+			length,
+			at(s, right = 0) {
+				const [x, z] = spot(s), a = spot(Math.max(0, s - 3)), b = spot(Math.min(length, s + 3));
+				const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, tx = (b[0] - a[0]) / l, tz = (b[1] - a[1]) / l;
+				return {
+					x: x - tz * right,
+					z: z + tx * right,
+					heading: Math.atan2(tx, -tz)
+				};
+			}
+		};
+	}
+	function createLaneRiders(lane) {
+		const n = Math.floor(lane.length / EVERY_M);
+		return Array.from({ length: n }, (_, i) => {
+			const travel = (i + i * 7 % 5 * .17) * EVERY_M, cruise = 4.6 + i * 7 % 11 * .24;
+			return {
+				id: 100 + i,
+				lane: true,
+				travel,
+				cruise,
+				speed: cruise,
+				phase: i * 2.3,
+				roll: 0,
+				aside: 0,
+				...lane.at(travel)
+			};
+		});
+	}
+	/** True when the car, as it moves now, comes within a bicycle's reach of the rider in the next moments. */
+	function carComes(rider, car) {
+		const dx = rider.x - car.x, dz = rider.z - car.z;
+		if (dx * dx + dz * dz > 3600) return false;
+		const v = car.speed ?? 0, drift = car.lateral ?? 0;
+		const vx = Math.sin(car.heading) * v + Math.cos(car.heading) * drift - Math.sin(rider.heading) * rider.speed, vz = -Math.cos(car.heading) * v + Math.sin(car.heading) * drift + Math.cos(rider.heading) * rider.speed;
+		const t = Math.max(0, Math.min(WARN_S, (dx * vx + dz * vz) / (vx * vx + vz * vz || 1)));
+		const gx = dx - vx * t, gz = dz - vz * t, sin = Math.sin(car.heading), cos = Math.cos(car.heading);
+		return Math.abs(gx * sin - gz * cos) < 3.6 && Math.abs(gx * cos + gz * sin) < 1.75;
+	}
+	/** One rider, `dt` seconds on. `safe` is the speed the way ahead allows (motion.mjs riderSpeed); `seen` keeps the end of the lane honest. */
+	function stepLaneRider(lane, rider, dt, { car, safe, seen }) {
+		if (car && carComes(rider, car)) rider.wary = 1.2;
+		rider.wary = Math.max(0, (rider.wary ?? 0) - dt);
+		const goal = rider.wary > 0 ? 1 : 0;
+		rider.aside += Math.sign(goal - rider.aside) * Math.min(Math.abs(goal - rider.aside), dt * (goal ? 2.6 : .8));
+		const left = lane.length - rider.travel, want = Math.min(safe, seen ? Math.sqrt(3.2 * Math.max(0, left - 1)) : rider.cruise);
+		rider.speed += Math.sign(want - rider.speed) * Math.min(Math.abs(want - rider.speed), dt * (want < rider.speed ? 3.6 : 1.2));
+		const distance = rider.speed * dt;
+		rider.travel += distance;
+		if (!seen && rider.travel >= lane.length - 2) rider.travel = 0;
+		rider.phase -= distance * (rider.id % 2 ? 1.13 : .99);
+		rider.roll -= distance / .345;
+		const ease = rider.aside * rider.aside * (3 - 2 * rider.aside);
+		Object.assign(rider, lane.at(rider.travel, DODGE_M * ease));
+		if (goal && rider.aside < 1) rider.heading += .35 * Math.sin(Math.PI * rider.aside);
+		rider.up = ease;
+		return rider;
+	}
 	/** view.js update: a rider within this of the camera is near (and may have a bike); within the second, it eases to a safe pace. */
 	var TRAIL_NEAR_M = 155;
 	var TRAIL_PACE_M = 160;
@@ -143923,18 +145064,22 @@ var FogCityDriveCore = (function(exports) {
 			}
 		};
 	}
+	/** view.js update: the bike lane's riders within this of the camera are seen (they slow for the end of the lane, and meet the cab). */
+	var LANE_SEEN_M = 170;
 	/**
 	* The trail's riders from the record. `step(dt, car, eye, walkers)` runs view.js's update for its
 	* riders and bikes (main.js frame: `trailLife.update(dt, car, camera.position, promenade?.state.people
 	* ?? [])`); `packed()` the bikes drawn after it (TRAIL_ROW each, the nearest rider's first);
 	* `riders` the game's own rider states. With `ground` (main.js `ground`) the kite fliers stand on
 	* it (`fliers`, the crowd's guests) and their kites fly on the trail's clock (`kitesPacked()`);
-	* without it there are none.
+	* without it there are none. With `lane` (lane.mjs makeBikeLane) and `ground`, the bike lane's riders
+	* ride too (`laneRiders`), up onto `laneTop` (main.js `curbTop`) as they make way.
 	*/
-	function createTrailLife(record, { ground = null } = {}) {
+	function createTrailLife(record, { ground = null, lane = null, laneTop = null } = {}) {
 		const trail = trailOf(record.points);
 		const sections = sectionsOf(trail, record.rows, record.width);
 		const riders = createRiderStates(trail);
+		const laneRiders = lane && ground ? createLaneRiders(lane) : [], onLane = [], cab = {};
 		const nearM = TRAIL_NEAR_M, paceM = TRAIL_PACE_M;
 		const fliers = ground ? trailFliers(ground) : [];
 		let clock = 0;
@@ -143950,6 +145095,7 @@ var FogCityDriveCore = (function(exports) {
 			trail,
 			sections,
 			riders,
+			laneRiders,
 			fliers,
 			step(dt, car, eye, walkers) {
 				clock += dt;
@@ -143974,6 +145120,30 @@ var FogCityDriveCore = (function(exports) {
 					r.speed += Math.sign(speed - r.speed) * Math.min(Math.abs(speed - r.speed), dt * (speed < r.speed ? 3.6 : 1.2));
 					advanceRider(trail, r, dt);
 				}
+				if (laneRiders.length) {
+					Object.assign(cab, {
+						x: car.x,
+						z: car.z,
+						heading: car.heading,
+						speed: car.speed,
+						reach: 1.7
+					});
+					onLane.length = 0;
+					for (const r of laneRiders) if (Math.hypot(r.x - eye.x, r.z - eye.z) < LANE_SEEN_M) onLane.push(r);
+					const ahead = [cab, ...onLane];
+					for (const r of laneRiders) {
+						const distance = Math.hypot(r.x - eye.x, r.z - eye.z), seen = distance < LANE_SEEN_M;
+						if (distance < nearM) nearby.push({
+							r,
+							distance
+						});
+						stepLaneRider(lane, r, dt, {
+							car: seen ? car : null,
+							seen,
+							safe: seen ? riderSpeed(r, null, walkers, ahead, .85) : r.cruise
+						});
+					}
+				}
 				if (nearby.length && !loading) loading = true;
 				nearby.sort((a, b) => a.distance - b.distance);
 				const visible = Math.min(pool.length, nearby.length);
@@ -143990,11 +145160,16 @@ var FogCityDriveCore = (function(exports) {
 						assigned.set(r, bike);
 						bike.visible = true;
 					}
+					let y;
+					if (r.lane) {
+						const road = ground(r.x, r.z);
+						y = road + ((r.up > .3 ? laneTop?.(r.x, r.z) ?? road : road) - road) * Math.min(1, Math.max(0, (r.up - .3) / .2));
+					} else y = sections.height(r.station, r.offset);
 					drawn.push([
 						bike.place,
 						r.id,
 						r.x,
-						sections.height(r.station, r.offset),
+						y,
 						r.z,
 						r.heading,
 						r.phase,
@@ -144047,6 +145222,8 @@ var FogCityDriveCore = (function(exports) {
 				return {
 					metres: trail.length,
 					cyclists: riders.length,
+					laneCyclists: laneRiders.length,
+					laneMetres: lane && laneRiders.length ? lane.length : 0,
 					pool: pool.length,
 					drawn: drawn.length,
 					kiteFliers: fliers.length,
@@ -144802,6 +145979,28 @@ var FogCityDriveCore = (function(exports) {
 	var LETTER_EM = .56;
 	var r6 = (v) => Math.round(v * 1e6) / 1e6;
 	var r3 = (v) => Math.round(v * 1e3) / 1e3;
+	/**
+	* The dashboard's canvas and how the desktop page shows it (index.html `<canvas id="map" width="384" height="248">`,
+	* style.css #navcard width 190px, #map height 118px), and what instruments.js sizeLetters makes of that for the
+	* names: letters 12 px on the screen (`letters = 12 * canvas.width / shown`), drawn taller as the page shows the
+	* canvas flatter (`tall`), at most four names on a card over 150 px wide. No button stands on the headset's map
+	* (the game keeps its Map button's box free of names: `keep`).
+	*/
+	var DASH = (() => {
+		const w = 384, h = 248, shownW = 190, shownH = 118;
+		return Object.freeze({
+			w,
+			h,
+			shownW,
+			shownH,
+			scale: 1.12,
+			cx: w * .5,
+			cy: h * .7,
+			letters: 12 * w / shownW,
+			tall: h / shownH / (w / shownW),
+			most: 4
+		});
+	})();
 	function textWidth(font, text) {
 		const measure = globalThis.fcMeasureText;
 		if (typeof measure === "function") {
@@ -145078,6 +146277,28 @@ var FogCityDriveCore = (function(exports) {
 					id: delivered,
 					words: drawn.words.slice(),
 					ops: drawn.ops
+				};
+			},
+			/**
+			* The main streets' names on the dash for the cab (x, z, heading), as instruments.js drawMap has street-map.js
+			* names write them (`map.names(ctx, car, { w, h, scale, cx: w * 0.5, cy: h * 0.7, tall, keep }, letters, street,
+			* namesMost)`, `street` the one the card names large, left off the map): the operations and words, in the
+			* canvas's pixels. Names shown last time stay where they are (placeNames `before`).
+			*/
+			names(car, street = null) {
+				const canvas = recordingCanvas();
+				map.names(canvas.getContext(), car, {
+					w: DASH.w,
+					h: DASH.h,
+					scale: DASH.scale,
+					cx: DASH.cx,
+					cy: DASH.cy,
+					tall: DASH.tall,
+					keep: []
+				}, DASH.letters, street, DASH.most);
+				return {
+					words: canvas.words,
+					ops: canvas.ops
 				};
 			},
 			/** street-map.js streets: the street the car is on (the last one while it is off the road, a block at most) and the next across it. */
@@ -146451,7 +147672,7 @@ var FogCityDriveCore = (function(exports) {
 				-3.25,
 				-1.95,
 				-.85,
-				2
+				3.25
 			]) if (hash(id, k++) < .55) out.push([
 				"stand",
 				s * 1.43,
@@ -146810,7 +148031,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 60;
+	var CORE_VERSION = 61;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -147535,18 +148756,25 @@ var FogCityDriveCore = (function(exports) {
 	var clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	var finite = (v, fallback = 0) => Number.isFinite(v) ? v : fallback;
 	/**
-	* The finish's note when the opening run pays and the park ride is booked (sticky/index.js
-	* showFinish and showFinishNote: the course's name over it, its title and instruction, and
-	* FINISH_NOTE_MS in seconds; its line is the race's place and time, as `ordinal(place) + ' of ' +
-	* of` and `time(seconds)` word them). With no ride booked its instruction is the touch screen's
-	* free-drive words (the headset has no E key to find a fare). A drift guard holds them.
+	* The finish's note after an opening run to its line (sticky/index.js showFinish and showFinishNote,
+	* FINISH_NOTE_MS in seconds): `title` when it paid the $1,000, else the place (`ordinal(place) + ' of '
+	* + of`); its line the place and the loop's clock, or the clock and the purse (`' · purse +$' +
+	* Math.round(r.purse / 100)`); `booked`, its instruction when the ride to Fort Point is booked
+	* (?loopFare=1 only); no kicker over it (showFinishNote's `''`). The getaway that the game starts
+	* there by default (second-game.mjs, "Next: a getaway") is not carried, so the note says no next.
+	* A race left before its line has offerAgain's note: `unfinished`, `noReward`, the course's name
+	* over them, for AGAIN_NOTE_S. A drift guard holds them.
 	*/
 	var PARK_NOTE = Object.freeze({
 		title: "You earned $1,000",
 		booked: "Brake · Marina Blvd pickup",
-		unbooked: "Keep driving",
 		seconds: 7,
-		course: OPENING_COURSE.name
+		course: "",
+		unfinished: "Race unfinished",
+		noReward: "No finish reward",
+		againSeconds: 20,
+		againCourse: OPENING_COURSE.name,
+		purse: (cents) => " · purse +$" + Math.round(cents / 100)
 	});
 	/**
 	* The park ride's way (waterfront/marina-fare.mjs makeMarinaFare from the course's line, main.js
@@ -147947,9 +149175,11 @@ var FogCityDriveCore = (function(exports) {
 		const boats = harness ? null : createBoats();
 		const airTaxis = harness ? null : createAirTaxis();
 		let scenic = 0;
+		const sidewalkTop = (x, z) => routeStoneTop(x, z) ?? sides?.stoneTop(x, z) ?? null;
 		const parkLife = harness ? null : createParkLife({
 			ground: terrainGround,
-			grounded: (x, z) => !world.tileGround || world.tileGround.has(cellKey$3(Math.floor(x / 500), Math.floor(z / 500)))
+			grounded: (x, z) => !world.tileGround || world.tileGround.has(cellKey$3(Math.floor(x / 500), Math.floor(z / 500))),
+			sidewalk: sidewalkTop
 		});
 		const kites = harness ? null : createKites({ ground });
 		let trailLife = null;
@@ -148387,7 +149617,11 @@ var FogCityDriveCore = (function(exports) {
 		* riders on from its load). Returns how many riders there are (0 for none, or in the harness).
 		*/
 		function trailRiders(given) {
-			if (!trailLife && given != null && !harness) trailLife = createTrailLife(typeof given === "string" ? JSON.parse(given) : given, { ground });
+			if (!trailLife && given != null && !harness) trailLife = createTrailLife(typeof given === "string" ? JSON.parse(given) : given, {
+				ground,
+				lane: makeBikeLane(curbs.segments),
+				laneTop: routeStoneTop
+			});
 			return trailLife?.riders.length ?? 0;
 		}
 		let streetMap = null, mapOps = null;
@@ -148417,6 +149651,16 @@ var FogCityDriveCore = (function(exports) {
 				line.push(finite(p.x), finite(p.z));
 			}
 			const target = shift ? shift.target() : null;
+			const { here = null } = streetMap.streets({
+				x: car.x,
+				z: car.z,
+				heading: car.heading
+			}, false) ?? {};
+			const names = streetMap.names({
+				x: car.x,
+				z: car.z,
+				heading: car.heading
+			}, here);
 			return {
 				car: [
 					finite(car.x),
@@ -148425,7 +149669,8 @@ var FogCityDriveCore = (function(exports) {
 				],
 				sheet,
 				route: line,
-				target: target ? [finite(target.x), finite(target.z)] : null
+				target: target ? [finite(target.x), finite(target.z)] : null,
+				names
 			};
 		}
 		/** The drawn sheet's words ({ id, words }; mapSheetOps then hands its operations), or null. */
@@ -148444,6 +149689,10 @@ var FogCityDriveCore = (function(exports) {
 		/** The bikes drawn after the last tick (core/trail-life.mjs TRAIL_ROW each, the nearest rider's first), or none. */
 		function trailPacked() {
 			return trailLife ? Float64Array.from(trailLife.packed(), (n) => finite(n)) : /* @__PURE__ */ new Float64Array(0);
+		}
+		/** The trail life's own counts (core/trail-life.mjs info: its riders, the bike lane's riders and the lane's metres, bikes drawn), or null without the record. */
+		function trailInfo() {
+			return trailLife ? trailLife.info() : null;
 		}
 		/** The trail's kites and their lines drawn after the last tick (core/trail-life.mjs kitesPacked, TRAIL_KITE_PART each), or none. */
 		function trailKitesPacked() {
@@ -149235,6 +150484,8 @@ var FogCityDriveCore = (function(exports) {
 			parkBooked = false;
 			parkTried = false;
 			leftRace = null;
+			finishAt = -1;
+			finishSeen = null;
 			legBest = 0;
 			shift = null;
 			fareNow = null;
@@ -149471,7 +150722,7 @@ var FogCityDriveCore = (function(exports) {
 			kerbView();
 			kerbWholeView(true);
 			coneView();
-			if (!picked) reserveParkRide();
+			if (!picked && loopFare) reserveParkRide();
 			return frame();
 		}
 		/**
@@ -149548,9 +150799,16 @@ var FogCityDriveCore = (function(exports) {
 				mood: (trip) => run?.moodOf(trip) ?? null
 			});
 		}
-		let parkTrip = null, rideDispatch = null, parkBooked = false, parkTried = false, leftRace = null, legBest = 0;
+		const loopFare = Boolean(options.loopFare);
+		let parkTrip = null, rideDispatch = null, parkBooked = false, parkTried = false, leftRace = null, legBest = 0, finishAt = -1, finishSeen = null;
 		/** The cab is on the park ride's own streets now (its fare booked: main.js navigation, the ride's route). */
 		const onLeg = () => parkBooked && navigation !== route;
+		/**
+		* The way on from the course the cab may take: the booked ride's streets, or after an opening run
+		* left with no ride the ride's way on from the line (the taxi drives on; the slice holds the city
+		* along it, one street with the course on Marina Blvd); null otherwise.
+		*/
+		const legWay = () => onLeg() ? navigation : leftRace && !parkBooked && parkWay ? parkWay : null;
 		/** Where the ride's streets and the course's are one (Marina Blvd past the line), within this of each other they count as the ride's. */
 		const LEG_SHARED_M = 2;
 		const parkDispatch = () => rideDispatch ??= createCityDispatch(roads, world, fleet, {
@@ -149574,15 +150832,91 @@ var FogCityDriveCore = (function(exports) {
 			if (parkTrip) holdStops(parkTrip.route, parkTrip.fare);
 		}
 		/**
-		* sticky/index.js showFinish, once the opening run has paid at its line: leaveRace (race/index.js
-		* stop, its 'end': the street's cars back) and main.js startParkRide (the ride reserved at the
-		* start, or one made now from where the cab is), booked by hand on a fare session that keeps the
-		* race's wallet. Where no ride can be had the race goes on to its own end, as before.
+		* sticky/index.js, its frame after main.js's, at the opening run's banner or result, once
+		* (opening.finishShown): to the line, showFinish (`leaveRace();`, then after SHOW_S the ride if
+		* asked for and the note); else offerAgain's note at once, the race left unless it was forfeit.
+		*/
+		function showFinish(end) {
+			finishSeen = race.finishResult?.() ?? null;
+			if (end !== "forfeit") leaveRace();
+			if (end === "line") {
+				finishAt = tick + Math.round(SHOW_S / DT);
+				return;
+			}
+			events.push({
+				type: "park",
+				booked: false,
+				title: PARK_NOTE.unfinished,
+				line: PARK_NOTE.noReward,
+				instruction: "",
+				seconds: PARK_NOTE.againSeconds,
+				name: PARK_NOTE.againCourse
+			});
+		}
+		/**
+		* sticky/index.js leaveRace at the banner or the result (race/index.js stop, its 'end': the
+		* street's cars back). As reset leaves a race: its effects and the streetcars it held go; the fans
+		* keep cheering by the line (race/index.js drawFans); the race's kerbs stay clear after it
+		* (race/index.js: "they stay away after it, so none pops back in beside the finish"). A 'leave'
+		* event says so; the drive goes on along the course and the ride's way.
+		*/
+		function leaveRace() {
+			const ended = race;
+			for (const e of ended.takeEvents()) events.push(e);
+			ended.stop();
+			for (const e of ended.takeEvents()) events.push(e);
+			leftRace = ended;
+			race = null;
+			raceFx = null;
+			railHeld = null;
+			const near = route.nearest(car.x, car.z);
+			progress = {
+				...rejoinProgress(progress, near),
+				best: Math.max(progress.best, near.s)
+			};
+			legBest = parkWay ? parkWay.nearest(car.x, car.z).s : 0;
+			if (parkWay) legTo(parkWay);
+			help = createHelp();
+			events.push({ type: "leave" });
+			parkedView(true);
+			kerbWholeView(true);
+		}
+		/**
+		* showFinish after the place's SHOW_S: none if the player went on already (`if (get().fare ||
+		* ['grid', 'countdown', 'racing'].includes(race.info().phase)) return;`), else the ride to Fort
+		* Point when asked for and the note (showFinishNote, FINISH_NOTE_MS).
+		*/
+		function noteFinish() {
+			finishAt = -1;
+			if (race || shift?.target()) return;
+			const booked = loopFare && startParkRide();
+			const r = finishSeen ?? {
+				place: 1,
+				of: 1,
+				seconds: 0,
+				title: "",
+				clock: clock$1(0),
+				reward: 0,
+				purse: 0
+			};
+			const placeText = r.title, clock = clock$1(r.seconds);
+			events.push({
+				type: "park",
+				booked,
+				title: r.reward ? PARK_NOTE.title : placeText,
+				line: r.reward ? placeText + " · " + clock : clock + (r.purse ? PARK_NOTE.purse(r.purse) : ""),
+				instruction: booked ? PARK_NOTE.booked : "",
+				seconds: PARK_NOTE.seconds,
+				name: PARK_NOTE.course
+			});
+		}
+		/**
+		* main.js startParkRide (the ride reserved at the start, or one made now from where the cab is),
+		* booked by hand on a fare session that keeps the race's wallet.
 		*/
 		function startParkRide() {
-			if (!parkWay || !guide || !slice.race) return false;
-			const ended = race;
-			const wallet = ended.wallet(), store = ended.kept();
+			if (!parkWay || !guide || !slice.race || !leftRace) return false;
+			const wallet = leftRace.wallet(), store = leftRace.kept();
 			const trip = parkTrip ?? makeMarinaFare({
 				dispatch: parkDispatch(),
 				car,
@@ -149591,13 +150925,6 @@ var FogCityDriveCore = (function(exports) {
 			});
 			parkTrip = null;
 			if (!trip) return false;
-			for (const e of ended.takeEvents()) events.push(e);
-			ended.stop();
-			for (const e of ended.takeEvents()) events.push(e);
-			leftRace = ended;
-			race = null;
-			raceFx = null;
-			railHeld = null;
 			shift = createFareSession(fareHost(), {
 				kept: store,
 				tick,
@@ -149606,22 +150933,6 @@ var FogCityDriveCore = (function(exports) {
 			bumps = createRideBumps();
 			parkBooked = shift.book(trip, true);
 			legBest = navigation.nearest(car.x, car.z).s;
-			const near = route.nearest(car.x, car.z);
-			progress = {
-				...rejoinProgress(progress, near),
-				best: Math.max(progress.best, near.s)
-			};
-			help = createHelp();
-			const finish = ended.finishResult?.() ?? null;
-			events.push({
-				type: "park",
-				booked: parkBooked,
-				title: PARK_NOTE.title,
-				line: finish ? finish.title + " · " + finish.clock : "",
-				instruction: parkBooked ? PARK_NOTE.booked : PARK_NOTE.unbooked,
-				seconds: PARK_NOTE.seconds,
-				name: PARK_NOTE.course
-			});
 			parkedView(true);
 			kerbWholeView(true);
 			return parkBooked;
@@ -149693,8 +151004,8 @@ var FogCityDriveCore = (function(exports) {
 			}
 			let pose, speed, other = null;
 			if (race) ({pose, speed} = race.respawn(speedHistory[0] ?? car.speed));
-			else if (onLeg() && navigation.nearest(car.x, car.z).dist <= route.nearest(car.x, car.z).dist + LEG_SHARED_M) {
-				pose = respawnPose(navigation, { best: Math.max(COURSE.start, legBest) });
+			else if (legWay() && legWay().nearest(car.x, car.z).dist <= route.nearest(car.x, car.z).dist + LEG_SHARED_M) {
+				pose = respawnPose(legWay(), { best: Math.max(COURSE.start, legBest) });
 				speed = respawnSpeed(speedHistory[0] ?? car.speed);
 			} else if (courseWays.length && (other = otherNear(car.x, car.z)) && other.dist < route.nearest(car.x, car.z).dist) {
 				pose = respawnPose(other.way.route, { best: other.s });
@@ -150050,6 +151361,7 @@ var FogCityDriveCore = (function(exports) {
 				people.before?.(before);
 				crowd.closed = streetClosed;
 				crowd.fans = streetClosed && Boolean(stand && race?.openingRun());
+				crowd.others = parkLife?.folks() ?? [];
 				stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, void 0, cableGuests, null);
 			}
 			if (shift) shift.after(car, before, result.advanced, guide.waitingFor, guided, Boolean(bumps?.tipped(contacts)));
@@ -150118,7 +151430,7 @@ var FogCityDriveCore = (function(exports) {
 			streamKerb();
 			if (cheering()) stand.tick(DT);
 			if (shift && tick % FARES.hailEvery === 0) shift.lookForHail(car, guided);
-			const up = upright(suspension);
+			const up = upright$1(suspension);
 			let near;
 			if (race) {
 				near = race.course.route.nearest(car.x, car.z, race.progress.s);
@@ -150136,7 +151448,7 @@ var FogCityDriveCore = (function(exports) {
 				near = route.nearest(car.x, car.z);
 				progress = advanceProgress(progress, near, []);
 				const trial = playground?.course();
-				const leg = onLeg() ? navigation.nearest(car.x, car.z) : null;
+				const leg = legWay()?.nearest(car.x, car.z) ?? null;
 				if (leg && leg.dist < COURSE.onRoute) legBest = Math.max(legBest, leg.s);
 				const other = otherNear(car.x, car.z);
 				const dist = Math.min(near.dist, trial ? trial.nearest(car.x, car.z).dist : Infinity, leg ? leg.dist : Infinity, other ? other.dist : Infinity);
@@ -150160,10 +151472,12 @@ var FogCityDriveCore = (function(exports) {
 				options.raceFxTap?.(DT, input, view);
 				raceFx.update(DT, input, view);
 			}
-			if (race?.paidFinish() && !parkTried) {
+			const end = guide ? race?.openingEnd() : null;
+			if (end && !parkTried) {
 				parkTried = true;
-				startParkRide();
+				showFinish(end);
 			}
+			if (finishAt >= 0 && tick >= finishAt) noteFinish();
 			stepRun();
 			stepPlayground(guided);
 			stepGarage();
@@ -150883,7 +152197,7 @@ var FogCityDriveCore = (function(exports) {
 				routeD: near.d,
 				routeDist: near.dist,
 				best: counted.best,
-				finished: (race ? race.crossed() : parkBooked ? !shift?.target() : progress.best >= def.finish) ? 1 : 0,
+				finished: (race ? race.crossed() : parkBooked ? !shift?.target() : leftRace ? false : progress.best >= def.finish) ? 1 : 0,
 				wrongWay: wrongWay(counted) ? 1 : 0,
 				offer: OFFERS[help.offer] ?? 0,
 				rejoinIn: help.rejoinIn ?? -1,
@@ -150949,7 +152263,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 60,
+				coreVersion: 61,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -151053,6 +152367,7 @@ var FogCityDriveCore = (function(exports) {
 			kitesPacked,
 			trailRiders,
 			trailPacked,
+			trailInfo,
 			trailKitesPacked,
 			useStreetMap,
 			mapView,
@@ -151263,6 +152578,8 @@ var FogCityDriveCore = (function(exports) {
 			airTaxis,
 			/** The park's groups (core/park-life.mjs createParkLife), for tests; null in the harness. */
 			parkLife,
+			/** The sidewalk acts' ground (main.js `sidewalk`: the kerbs' stone top, or null), for tests. */
+			sidewalkTop,
 			/** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */
 			get streetcarRiders() {
 				return insideBodies;

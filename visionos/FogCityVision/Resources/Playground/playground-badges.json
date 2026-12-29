@@ -2,31 +2,31 @@
  "format": "fog-city-vision-playground-badges",
  "formatVersion": 1,
  "inputs": {
-  "waterfront/playground/view.js badgeTexture": "2ba7900decde27a1ad72a288f63638640b948021b5877930ad1b663e5fcd0466",
-  "waterfront/playground/challenges.mjs KINDS": "b1f1d635537c8fc62053c626551398a0fe62508e111984cf5b6b239b82484339",
+  "waterfront/playground/view.js badgeTexture": "5a07a825c1070989d27c89a043d99300983108884173724917971b1356c9818c",
+  "waterfront/playground/challenges.mjs KINDS": "a225fe1bdf10648a2668fee787c626b17e921f2fddef67376b5aa567d6125791",
   "visionos/tools/capture-playground-badges.mjs": "ed76edfa06af6b60a0d0d36fbe0eaaee816cc99b621d963044a6fbe1337850a4",
   "visionos/tools/playground-badges-entry.mjs": "db7fae301bde0ae2bbece545043bd49b26e24eae614eb36bac784a1288b9599f"
  },
  "images": {
   "badge-tt-ferry-pier39.png": {
-   "sha256": "e75d40b4185529c5be1b2c80ebbcf06260dbc98960e38da6c4094306724c8e43",
-   "bytes": 20389,
+   "sha256": "66797a310e3edee6825e8d2f70bcd000d24bc402617ac6931efdb86004b66baf",
+   "bytes": 20896,
    "size": [
     512,
     160
    ]
   },
   "badge-trap-embarcadero.png": {
-   "sha256": "7369ce8bae954fefd213bb355d7b718a8a63079e36f85ab429db79787346fb6c",
-   "bytes": 24444,
+   "sha256": "d4335843259eecd411cc25eb6ab2b50eddd14122f2f92cf0d164ad6e52d73384",
+   "bytes": 23795,
    "size": [
     512,
     160
    ]
   },
   "badge-tt-pier39-ghirardelli.png": {
-   "sha256": "7b1724acd5a49a4a20c55fc189afccc3b0949e1a375cb5e219790e95734499ac",
-   "bytes": 21472,
+   "sha256": "1a7f507498ab48c5366e5e7343e6fcd02fb5fd34b3eea3646b7a73d1568df418",
+   "bytes": 20883,
    "size": [
     512,
     160
@@ -71,7 +71,7 @@
    "panelAlpha": 219,
    "clearCorner": 0,
    "clearTop": 1,
-   "name": 0.2071524064171123
+   "name": 0.1557486631016043
   },
   "trap-embarcadero": {
    "disc": "#f7c774",
@@ -79,7 +79,7 @@
    "panelAlpha": 219,
    "clearCorner": 0,
    "clearTop": 1,
-   "name": 0.20648395721925134
+   "name": 0.1413770053475936
   },
   "tt-pier39-ghirardelli": {
    "disc": "#62b8ff",
@@ -87,7 +87,7 @@
    "panelAlpha": 219,
    "clearCorner": 0,
    "clearTop": 1,
-   "name": 0.21330213903743314
+   "name": 0.19164438502673797
   }
  },
  "capturedWith": {

@@ -1,7 +1,8 @@
 // The taxi's rear door as the web game sounds it: waterfront/street-audio.js `passenger(event)`
-// plays its recorded door-close clip (public/audio/door-close.mp3) quick, quiet and dulled for the
-// latch giving ('unlatch') and slower and fuller for the door shutting ('shut'), each through a
-// lowpass of its own. A RealityKit playback controller has a gain and a speed but no filter, so
+// plays the door clips of its sound bank (since Dec 24 one recorded file, waterfront/sound-bank.mjs:
+// public/audio/city-fx-*.mp3 sliced as sound-bank.json lists it), the door opening for the latch
+// giving ('unlatch') and the door closing, slower and fuller, for the door shutting ('shut'), each
+// through a lowpass of its own. A RealityKit playback controller has a gain and a speed but no filter, so
 // the two sounds are taken from the game's own code in a browser rather than shaped again here:
 // createStreetAudio plays each into an OfflineAudioContext, and what it renders is kept as short WAV
 // files, committed in visionos/FogCityVision/Resources/DoorSounds/ with a record (door-sounds.json)
@@ -33,21 +34,28 @@ export const DOOR_EVENTS = Object.freeze(['unlatch', 'shut']);
 /** The scene's clip id for a door event (a 'door' event's `event`). */
 export const doorClip = (event) => `door-${event}`;
 const STREET_AUDIO = 'waterfront/street-audio.js';
-const RECORDING = 'public/audio/door-close.mp3';
+/** The game's sound bank: its table (the file and each clip's first frame and length at 48 kHz) and its player. */
+export const BANK_TABLE = 'waterfront/sound-bank.json', BANK_CODE = 'waterfront/sound-bank.mjs';
+export const bankTable = () => JSON.parse(readFileSync(new URL(BANK_TABLE, root), 'utf8'));
+const RECORDING = `public/audio/${bankTable().file}`;
 const TOOLS = ['visionos/tools/capture-door-sounds.mjs', 'visionos/tools/door-sounds-entry.mjs'];
 /** The lines of street-audio.js that play the door (a test holds the record's numbers to them). */
 export const PASSENGER_LINES = Object.freeze({
-  unlatch: "if(event==='unlatch') play('door-close', .075, 2.45, 3600, .4);",
+  unlatch: "if(event==='unlatch') play('door-open', .25, 1, 4200, .4);",
   shut: "else play('door-close', 0.26, 0.96, 1800, 0.4);",
 });
+/** The bank's clip each event plays (PASSENGER_LINES). */
+export const passengerClip = (event) => PASSENGER_LINES[event].match(/play\('([\w-]+)'/)[1];
 
 const sha = (data) => createHash('sha256').update(data).digest('hex');
 const readText = (path) => readFileSync(new URL(path, root), 'utf8');
 
-/** What the clips are made from: the game's street audio, its door recording, the rate, and this tool. */
+/** What the clips are made from: the game's street audio, its sound bank, the rate, and this tool. */
 export function doorInputs() {
   return {
     [STREET_AUDIO]: sha(readText(STREET_AUDIO)),
+    [BANK_TABLE]: sha(readText(BANK_TABLE)),
+    [BANK_CODE]: sha(readText(BANK_CODE)),
     [RECORDING]: sha(readFileSync(new URL(RECORDING, root))),
     render: sha(JSON.stringify({ events: DOOR_EVENTS, rate: SAMPLE_RATE })),
     ...Object.fromEntries(TOOLS.map((t) => [t, sha(readText(t))])),
@@ -98,7 +106,7 @@ async function pageRender({ event, rate, seconds }) {
   for (let i = 0; i < 400 && !decoded; i++) await new Promise((r) => setTimeout(r, 25));
   // (then the street audio's own `.then` keeps the decoded buffer)
   await new Promise((r) => setTimeout(r, 50));
-  if (!decoded) throw new Error('the door recording never loaded');
+  if (!decoded) throw new Error('the sound bank never loaded');
   const from = Object.fromEntries(Object.entries(made).map(([k, v]) => [k, v.length]));
   street.passenger(event);
   const sources = made.sources.slice(from.sources), filters = made.filters.slice(from.filters), gains = made.gains.slice(from.gains), pans = made.pans.slice(from.pans);
@@ -147,13 +155,13 @@ export async function captureDoorSounds({ log = console.log } = {}) {
   const browser = await chromium.launch({ executablePath: existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined, args: ['--no-sandbox'] });
   try {
     const page = await browser.newPage();
-    // Only the door's recording is served: the street audio's other clips and voices answer 404 and stay silent.
+    // Only the sound bank is served: the street audio's voices and its fallback clips answer 404 and stay silent.
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
       if (url.hostname !== 'game.test') return route.fulfill({ status: 404, body: '' });
       if (url.pathname === '/') return route.fulfill({ body: '<!doctype html><title>door sounds</title>', contentType: 'text/html' });
       if (url.pathname === '/assets/door-sounds.js') return route.fulfill({ body: code, contentType: 'text/javascript' });
-      if (url.pathname === '/city-assets/audio/door-close.mp3') return route.fulfill({ body: readFileSync(new URL(RECORDING, root)), contentType: 'audio/mpeg' });
+      if (url.pathname === `/city-assets/audio/${bankTable().file}`) return route.fulfill({ body: readFileSync(new URL(RECORDING, root)), contentType: 'audio/mpeg' });
       return route.fulfill({ status: 404, body: '' });
     });
     await page.goto('http://game.test/');
@@ -162,10 +170,10 @@ export async function captureDoorSounds({ log = console.log } = {}) {
     for (const event of DOOR_EVENTS) {
       const name = doorClip(event);
       const got = await page.evaluate(pageRender, { event, rate: SAMPLE_RATE, seconds: 1.5 });
-      const a = got.asked;
-      // The clip must be what the game means: its door recording, started once, through one lowpass and one pan.
-      if (a.sources !== 1 || a.filters !== 1 || a.gains !== 1 || a.pans !== 1 || a.filter !== 'lowpass' || !(a.clipSeconds > 0.5 && a.clipSeconds < 0.6))
-        throw new Error(`${name}: not the game's door player (${JSON.stringify(a)})`);
+      const a = got.asked, clip = passengerClip(event), frames = bankTable().clips[clip]?.[1];
+      // The clip must be what the game means: the bank's door clip (its length the table's), started once, through one lowpass and one pan.
+      if (a.sources !== 1 || a.filters !== 1 || a.gains !== 1 || a.pans !== 1 || a.filter !== 'lowpass' || !(Math.abs(a.clipSeconds * SAMPLE_RATE - frames) < 2))
+        throw new Error(`${name}: not the game's door player (${JSON.stringify(a)}, ${clip}: ${frames} frames)`);
       let pcm = Buffer.from(got.pcm, 'base64');
       // (trim the silence after the clip, keeping 20 ms)
       let last = pcm.length / 2 - 1;
@@ -178,7 +186,7 @@ export async function captureDoorSounds({ log = console.log } = {}) {
       files.set(name + '.wav', file);
       clips[name] = {
         file: name + '.wav', event,
-        asked: { clip: 'door-close', gain: tidy(a.gain), rate: tidy(a.rate), filter: a.filter, cutoff: tidy(a.cutoff), pan: tidy(a.pan), clipSeconds: tidy(a.clipSeconds) },
+        asked: { clip, gain: tidy(a.gain), rate: tidy(a.rate), filter: a.filter, cutoff: tidy(a.cutoff), pan: tidy(a.pan), clipSeconds: tidy(a.clipSeconds) },
         sha256: sha(file), bytes: file.length, rate: SAMPLE_RATE,
         ...Object.fromEntries(Object.entries(m).map(([k, v]) => [k, Number(v.toFixed(5))])),
       };

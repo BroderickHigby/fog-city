@@ -4797,9 +4797,20 @@ test("the game's land round the bay is still placed by landforms.js's vertex sha
     `land.uniforms.uLandFit.value.x = maxR * ${LAND_FIT.knee};`,
     'land.uniforms.uLandFit.value.y = maxR;',
   ]) assert.ok(atmosphere.includes(line), `atmosphere.js: ${line}`);
-  // the water a disc of 128 sides (the app's bay with the land: SceneAssembly.disc)
-  assert.ok(water.includes('const geometry = new T.CircleGeometry(1, 128, 0, Math.PI * 2);'), 'art/water.js: the round water');
-  assert.ok(assembly.includes('static func disc(radius: Float, sides: Int = 128) throws -> MeshResource {'), 'SceneAssembly.swift: 128 sides');
+  // the water a disc of rings, 128 corners round (the app's bay with the land and its far bay: WaterDisc)
+  for (const line of [
+    'export function waterDisc(rings = [.0012, .012, .11, 1], around = 128) {',
+    'for (const r of rings) for (let i = 0; i < around; i++) { const a = i / around * Math.PI * 2; position.push(r * Math.cos(a), 0, -r * Math.sin(a)); }',
+    'if (!k) index.push(0, a, b); else index.push(a - around, a, b, a - around, b, b - around);',
+    'const geometry = waterDisc();',
+  ]) assert.ok(water.includes(line), `art/water.js: ${line}`);
+  const disc = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/WaterDisc.swift');
+  for (const line of [
+    'public static let rings: [Float] = [0.0012, 0.012, 0.11, 1]',
+    'out.append(SIMD2<Float>(r * radius * cos(a), -r * radius * sin(a)))',
+    'out.append(contentsOf: [a - n, a, b, a - n, b, b - n])',
+  ]) assert.ok(disc.includes(line), `WaterDisc.swift: ${line}`);
+  assert.ok(assembly.includes('static func disc(radius: Float, sides: Int = 128) throws -> MeshResource {') && assembly.includes('for c in WaterDisc.corners(radius: radius, around: sides) {'), 'SceneAssembly.swift: the game\'s rings');
   // the look's day over the presets before the atmosphere is made, and the weather's haze on the fog (capture-landforms pageSetup)
   assert.ok(look.includes('const day = applyDay(PRESETS, s.day, { time: timeFromParams(query), dayOfYear });'), 'look/index.js: applyDay');
   assert.ok(look.includes('fog.density = fogWritten = fogBase * w.haze;'), 'look/index.js: the haze');
@@ -4889,9 +4900,13 @@ test("the game still grows its ground cover as ground-cover.mjs runs it, and dra
   for (const line of [
     'installNearCover(shared.ground);',
     'const cover = createGroundCover({ roads: options.roads, cells: options.buildingCells });',
-    'tintGround: (geo, m) => { if (parks.length) tintParks(geo, m, parks); cover.tintNear(geo, m); },',
+    // (since Dec 24 the cover's tint in steps after the parks', as one tile's ground is streamed: the same colours)
+    'tintGround: (geo, m) => { if (parks.length) tintParks(geo, m, parks); },',
+    'tintSteps: (geo, m) => cover.tintNearSteps(geo, m),',
   ]) assert.ok(city.includes(line), `city.js: ${line}`);
-  assert.ok(/const \[fullSky, \{ world, gates, roads,[^\n]*\] =\n\s*await Promise\.all\(\[\n[^\n]*\n\s*loadWorld\(fetch, openingPack, extras\?\.tables\)/.test(main), 'main.js: roads from loadWorld');
+  assert.ok(cover.includes('const tintNear = (geo, matrixWorld) => runSteps(tintNearSteps(geo, matrixWorld));'), 'ground-cover.js: tintNear runs the steps');
+  assert.ok(streamer.includes('if (isGround && this.opts.tintSteps) yield* this.opts.tintSteps(geo, mesh.matrixWorld);'), 'tile-streamer.ts: the steps after the tint');
+  assert.ok(main.includes('const worldLoad = loadWorld(fetch, openingPack, extras?.tables, startArea)') && /const \[fullSky, \{ world, gates, roads,[^\n]*\] =\n\s*await Promise\.all\(\[skyLoad, worldLoad,/.test(main), 'main.js: roads from loadWorld');
   assert.ok(main.includes('streetJson, roads, clearTreeSite, buildingCells: world.cells, intersections,'), 'main.js: the city\'s roads and building cells');
   // the streamer drops a tile ground's triangles on the water, then tints it (ground-cover.mjs in that order)
   assert.ok(/dropWaterTriangles\(geo, mesh\.matrixWorld\);\n\s*this\.opts\.tintGround\?\.\(geo, mesh\.matrixWorld\);/.test(streamer), 'tile-streamer.ts: drop, then tint');
@@ -4925,10 +4940,12 @@ test('the game still lays its photographed coastal ground as ground.js and main.
     'indices.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1);',
     'map: texture, roughness: 1, metalness: 0,',
     'transparent: true, depthWrite: false, alphaTest: 0.015, polygonOffset: true, polygonOffsetFactor: -1,',
-    "mat.customProgramCacheKey = () => 'coastal-ground:v5';",
+    "mat.customProgramCacheKey = () => 'coastal-ground:v8';",
     'patchCoastalGround(shader);',
-    "site.mesh.name = 'Coastal ground ' + site.spec.id;",
-    'site.mesh = new T.Mesh(groundPatch(site.spec, ground), material(texture, turf));',
+    // (since Dec 24 a lawn is made in steps once its photograph has come: the same mesh)
+    'const mesh = new T.Mesh(yield* groundPatchSteps(site.spec, ground), material(texture, turf));',
+    "mesh.name = 'Coastal ground ' + site.spec.id;",
+    'site.mesh = mesh;',
   ]) assert.ok(ground.includes(line), `ground.js: ${line}`);
   assert.deepEqual(SITE_FILES, ['waterfront/landscape/surfaces.json', 'waterfront/landscape/fort-mason/upper-surfaces.json', 'waterfront/landscape/fort-mason/surfaces.json', 'waterfront/landscape/washington-campus.json']);
   assert.ok(main.includes('const groundCover = createCoastalGround(scene, (x,z)=>pierCut(x,z)||harborGrade.model.bankAt(x,z) ? harborGrade.drawnGround(x,z) : ground(x,z), renderer, bikeTrail.clearance);'), 'main.js: the coastal ground on the drawn ground');
@@ -4976,7 +4993,9 @@ test("the game still dresses Golden Gate Park's strips and lays its drives' shou
   // roadside.js hands every chunk of strips its curb stream puts up to the dressing, with the chunk's segments
   for (const line of [
     'dressParkWalks(mesh, segments); // Golden Gate Park: walks, kerbs and verges over the strips (ggp-ground/kerbs.js)',
-    'return chunk.segments.length ? add(chunk.geometry(),chunk.segments) : null;',
+    // (since Dec 2026 each chunk drawn with a ramp at each open end: withEndRamps, as export-scene.mjs's side kerbs)
+    'return chunk.segments.length ? drawn(chunk.segments) : null;',
+    'const drawn=(segments)=>{const all=withEndRamps(segments,seg=>ferry.has(seg));return add(curbGeometry(all),all);};',
   ]) assert.equal(roadside.split(line).length - 1, 1, `roadside.js: ${line}`);
   // index.js sets the park ground up with main.js's terrain ground (park-edges.mjs: meshGroundHeight over the world) and updates its shoulders by the eye
   assert.ok(park.includes('const parkGround=setParkGround(scene,ground,()=>parkWalkMaterials(renderer));'), 'index.js: setParkGround');
@@ -4998,7 +5017,7 @@ test("the game still dresses Golden Gate Park's strips and lays its drives' shou
   // walk-material.js: the verges and shoulders in the park ground material (no aerial), the walk its own; the capture's edits once each
   assert.ok(walk.includes("return { lawn: createParkGroundMaterial(renderer, { name: 'ggp-verge', polygonOffsetFactor: 0 }), walk: walkMaterial(renderer), gutter: gutterMaterial(),"), 'walk-material.js: parkWalkMaterials');
   assert.ok(walk.includes('const mat = new T.MeshStandardMaterial({ roughness: 0.88, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });'), 'walk-material.js: the walk\'s roughness 0.88');
-  assert.ok(exporter.includes("const walkMat = parkMaterial('walks', 0.88), vergeMat = parkMaterial('verges', 1);"), 'export-scene.mjs: the walk\'s roughness 0.88, the verges\' 1');
+  assert.ok(exporter.includes("const walkMat = dresses ? parkMaterial('walks', 0.88) : -1, vergeMat = dresses ? parkMaterial('verges', 1) : -1;"), 'export-scene.mjs: the walk\'s roughness 0.88, the verges\' 1 (none where the drive dresses no strip)');
   for (const [name, [from]] of Object.entries(WALK_TOP_EDITS)) assert.equal(walk.split(from).length - 1, 1, `walk-material.js: ${name}: ${from}`);
   assert.deepEqual(Object.keys(WALK_TOP_EDITS), [...Object.keys(WALK_EDITS), 'band']);
   // (the kerb band's width, the cut park-edges.mjs bandSplit makes, and the walk's t is the attribute's second)
@@ -5015,12 +5034,18 @@ test('the game still draws its street trees at the far level out to 700 m, place
   const foliage = read('src/render/foliage.ts'), detail = read('src/render/street-detail.ts'), tool = read('visionos/tools/capture-scenery.mjs');
   const { FAR_TREES_M, REACH_M } = await import('../tools/capture-scenery.mjs');
   // foliage.ts: every placed tree within FOLIAGE_FAR_M of the eye is drawn, the nearest at the near and
-  // hero levels and the rest at the far level (level 1, the one the capture draws every tree with)
+  // hero levels and the rest at the far level (level 1, the one the capture draws every tree with); since
+  // Dec 24 a species with pictures (tree-cards.js, which the capture serves never used: FAR_MODELS) also
+  // stands at the far level within FOLIAGE_FAR_M, under its fading nearer levels
   for (const line of [
     'export const FOLIAGE_FAR_M = 700;',
-    'if (distance <= FOLIAGE_FAR_M) candidates.push({ ...placement, distance, source: placement });',
-    'const tierIndex = hero ? 2 : near ? 0 : 1;',
+    'const reach = this.hasCards ? FOLIAGE_CARD_FAR_M : FOLIAGE_FAR_M;',
+    'if (distance <= reach) candidates.push({ ...placement, distance, source: placement });',
+    'let tierIndex = hero ? 2 : near ? 0 : 1;',
+    'if (tierIndex === 1 && placement.distance > FOLIAGE_FAR_M) continue;',
+    'if ((flat || placement.distance <= FOLIAGE_FAR_M) && this.farCount < FOLIAGE_FAR_LIMIT && place(placement, variant, flat ? at : 1)) this.farCount++;',
   ]) assert.ok(foliage.includes(line), `foliage.ts: ${line}`);
+  assert.ok(tool.includes("['/waterfront/landscape/tree-cards.js', 'export const usesCard = (eyeY, treeY, height, flat) => eyeY - (treeY + height * 0.5) < STEEP * flat;', 'export const usesCard = () => false;'],"), 'capture-scenery.mjs: no tree as a picture');
   // street-detail.ts: the cells' trees are handed to the foliage layer out past that
   assert.ok(detail.includes('const TREES_NEAR_M = 1300;'), 'street-detail.ts: trees placed out to 1300 m');
   assert.ok(detail.includes('this.treeQueue = this.near(x, z, TREES_NEAR_M, (cell) => cell.trees.length > 0 && cell.treesPlaced === false);'), 'street-detail.ts: by that distance');
@@ -5036,25 +5061,44 @@ test('the game still picks its near and close-up street trees, and bends and tin
   const foliage = read('src/render/foliage.ts'), crowns = read('waterfront/street-canopy/tree-crowns.js');
   const tool = read('visionos/tools/near-trees.mjs'), kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/NearTrees.swift');
   // foliage.ts FoliageLayer.update: picked again each REPICK_M, nearest first (then x, then z), near
-  // within 110 m and close up within 40 m, each held 8 m once there, counted against the limits
+  // within 110 m and close up within 40 m, each held 8 m once there, counted against the limits. That is
+  // the game's rule for a species without pictures: at ?quality=low (city.js gives installStreetCrowns
+  // cards: false) every street tree, which the headset takes. At other qualities a species with pictures
+  // is soft (setCards soft: DetailRings): its levels share the pixels of a tree in dithered bands round two
+  // radii that ease toward the 24th and 192nd nearest trees, which RealityKit's materials cannot draw
+  // (README gap list)
   for (const line of [
     'const REPICK_M = 12;',
-    'if (!this.dirty && Math.hypot(cameraX - this.lastX, cameraZ - this.lastZ) < REPICK_M) return;',
+    'if (!this.dirty && Math.hypot(cameraX - this.lastX, cameraZ - this.lastZ, this.hasCards ? cameraY - this.lastY : 0) < REPICK_M) return;',
     'candidates.sort((a, b) => a.distance - b.distance || a.x - b.x || a.z - b.z);',
     'const near = placement.distance <= FOLIAGE_NEAR_M + (last !== undefined && last !== 1 ? FOLIAGE_LEVEL_HOLD_M : 0) && this.nearCount < FOLIAGE_NEAR_LIMIT;',
     'const hero = near && levels.length > 2 && placement.distance <= FOLIAGE_HERO_M + (last === 2 ? FOLIAGE_LEVEL_HOLD_M : 0) && this.heroCount < FOLIAGE_HERO_LIMIT;',
     'if (near) this.nearCount++; else this.farCount++;',
     'if (hero) this.heroCount++;',
     // (a level's capacity is the limit itself for the species with models: it never drops a near tree)
-    'const capacity = level === 1 ? farCapacity : level === 2 ? FOLIAGE_HERO_LIMIT : species === 5 ? 12 : species === 2 ? 32 : FOLIAGE_NEAR_LIMIT;',
+    'const capacity = level === 1 ? (species === 5 ? 12 : species === 2 ? 32 : species >= 3 ? 768 : FOLIAGE_FAR_LIMIT)',
+    ': level === 2 ? (this.rings[species] ? SOFT_HERO_LIMIT : FOLIAGE_HERO_LIMIT) : species === 5 ? 12 : species === 2 ? 32 : FOLIAGE_NEAR_LIMIT;',
     // (each level's leaves bent and darkened as near-trees.mjs NEAR_TREE_LEVELS bends them)
-    'const leafMesh = new THREE.InstancedMesh(bendLeafNormals(prototype.leaves, { amount: level === 1 ? 0.45 : 0.6, occlusion: level === 1 ? 0.2 : 0.35 }), leaves, capacity);',
+    'const leaves = new THREE.InstancedMesh(bendLeafNormals(prototype.leaves, { amount: level === 1 ? 0.45 : 0.6, occlusion: level === 1 ? 0.2 : 0.35 }), look.leaves, capacity);',
+    // (the soft rule only for a species given pictures)
+    'const rings = this.rings[placement.species];',
+    'if (options.soft) (this.rings[species] = new DetailRings()).restart(null);',
     // (bark and leaves one tint; a knocked tree drawn at its level in another pose)
     'tier.set.setColor(1, count, placement.tint); tier.set.setColor(0, count, placement.tint);',
     '/** Draw some trees in another pose (knocked over); repicks on the next update. */',
   ]) assert.ok(foliage.includes(line), `foliage.ts: ${line}`);
-  // tree-crowns.js: the close-up level is the model itself, the near one its _lod1, the far one its _lod2
-  assert.ok(crowns.includes("const [hero, near, far] = await Promise.all([tree(name), tree(name + '_lod1'), tree(name + '_lod2')]);"), 'tree-crowns.js: the levels\' files');
+  // tree-crowns.js: the close-up level is the model itself (added when its file is in), the near one its
+  // _lod1 (its bark the model's own only with pictures), the far one its _lod2; pictures (soft) unless cards: false
+  for (const line of [
+    "const [near, far, own] = await Promise.all([tree(name + '_lod1'), tree(name + '_lod2'), ownWood(name) ? tree(name) : null]);",
+    'near: { bark: (own ?? near).bark, leaves: near.leaves }, far: { bark: far.bark, leaves: far.leaves },',
+    'const ownWood = (name) => pictures && OWN_WOOD.has(name);',
+    'const full = Promise.all(names.map(tree));',
+    'await full.then((heroes) => foliage.addHeroes(Number(species), heroes.map(({ bark, leaves }) => ({ bark, leaves }))),',
+    "const pictures = options.cards !== false && options.models !== false && typeof fetch === 'function';",
+    '}), { soft: true });',
+  ]) assert.ok(crowns.includes(line), `tree-crowns.js: ${line}`);
+  assert.ok(read('waterfront/city.js').includes("void installStreetCrowns(foliage, CITY_ASSET_ROOT, { cards: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low',"), 'city.js: no pictures at ?quality=low');
   for (const line of [
     "near: { level: 0, suffix: '_lod1', amount: 0.6, occlusion: 0.35 },",
     "hero: { level: 2, suffix: '', amount: 0.6, occlusion: 0.35 },",
@@ -5121,14 +5165,18 @@ test("Golden Gate Park's trees are still levelled by their distance from the eye
   assert.ok(life.includes("const root = new T.Group(); root.name = 'park life'; scene.add(root);"), 'park-life/index.js: its group');
 });
 
-test('the park ride after a paid opening run is still reserved, booked, noted and pointed to as the game does it', async () => {
+test('the opening run\'s finish is still left, noted and, with the loop fare, booked and pointed to as the game does it', async () => {
   const main = read('waterfront/main.js'), sticky = read('waterfront/sticky/index.js'), instruments = read('waterfront/instruments.js');
   const core = read('visionos/core/drive-core.mjs'), session = read('visionos/core/race-session.mjs'), fares = read('visionos/core/fare-session.mjs');
   const loop = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveLoop.swift');
   const { PARK_NOTE } = await import('../core/drive-core.mjs');
   const { FARE_WORDS } = await import('../core/fare-session.mjs');
   const { OPENING_COURSE } = await import('../../waterfront/sticky/opening-course.mjs');
-  // main.js: the ride reserved from the line at the race's start, booked by hand at the paid line,
+  const { openingDef } = await import('../../waterfront/race/opening-race.mjs');
+  const { AGAIN_NOTE_S } = await import('../../waterfront/sticky/presidio-run.mjs');
+  const { SHOW_S } = await import('../../waterfront/finish/look.mjs');
+  const { PRESIDIO_DROP } = await import('../../waterfront/marina-fare.mjs');
+  // main.js: the ride reserved from the line at the race's start, booked by hand with the note,
   // its stops held clear of cars on the kerbs the game streams (the core's dispatchCurbs and canPlanLoad)
   for (const line of [
     'const dispatchCurbs={contact:(x,z)=>curbs.contact(x,z) || curbs.stream.plannedContact(x,z)};',
@@ -5142,48 +5190,63 @@ test('the park ride after a paid opening run is still reserved, booked, noted an
     'parkTrip = makeMarinaFare({ dispatch: parkDispatch(), car: origin, viewer: car, sequence: race.wallet().rides + 1, canLoad: canPlanLoad });',
     'const trip = parkTrip ?? makeMarinaFare({ dispatch: parkDispatch(), car, sequence: wallet.rides + 1, canLoad: canPlanLoad });',
     'parkBooked = shift.book(trip, true);',
+    'if (!picked && loopFare) reserveParkRide();',
+    "if (end === 'line') { finishAt = tick + Math.round(SHOW_S / DT); return; }",
+    'const booked = loopFare && startParkRide();',
   ]) assert.ok(core.includes(line), `drive-core.mjs: ${line}`);
-  // sticky/index.js: reserved at the opening run's start, shown at a paid line, the race left, the
-  // ride booked, the note's words and how long it shows, gone once the rider is aboard
+  // sticky/index.js: the ride only with ?loopFare=1, reserved at the opening run's start; the finish at
+  // the line (the race left at once, the place first for SHOW_S, then the ride if asked and the note, no
+  // kicker), else the race left and offerAgain's note; the note's seconds; gone once the rider rides
   for (const line of [
-    'if (ok) { opening.raced = true; raceBtn.hidden = true; act.reserveParkRide(opening.course); }',
-    "if (raceInfo.how === 'line' && result.reward > 0 && raceInfo.field.crossed.player > 0) showFinish(raceInfo);",
-    "const time = (s) => Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0');",
+    "const loopFare = params.get('loopFare') === '1'; // (the loop's old second half, a fare to Fort Point)",
+    'if (ok) { opening.raced = true; raceBtn.hidden = true; if (ferry && loopFare) act.reserveParkRide(opening.course); }',
+    "if (onOpening && raceInfo.openingRun && result && (info.phase === 'result' || info.phase === 'banner') && opening.finishShown !== info.raceId) {",
+    "if (raceInfo.how === 'line' && (result.reward > 0 || result.how === 'line' || result.seconds > 0) && raceInfo.field.crossed.player > 0) showFinish(raceInfo);",
+    "else { run = runOff(run); if (raceInfo.how !== 'forfeit') leaveRace(); offerAgain('Race unfinished', 'No finish reward', false); }",
     'leaveRace();',
+    'await new Promise((done) => setTimeout(done, SHOW_S * 1000)); // (the place has the screen first: finish/)',
+    "if (get().fare || ['grid', 'countdown', 'racing'].includes(race.info().phase)) { run = runOff(run); return; } // (the player went on already)",
     "const placeText = ordinal(place) + ' of ' + of;",
-    'const booked = r.reward && act.startParkRide();',
-    "const line = r.reward ? placeText + ' · ' + time(seconds)",
-    "const freeDrive = ctx.touchScreen?.matches ? 'Keep driving' : 'Keep driving · E finds a fare';",
+    'const booked = ferry && loopFare && act.startParkRide();',
+    "const second = !booked && run.phase === 'race' && secondWanted(globalThis.__fogMissions) && startSecond();",
+    "const line = r.reward ? placeText + ' · ' + runClock(seconds)",
+    ": runClock(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');",
     "const note = showFinishNote(r.reward ? 'You earned $1,000' : placeText, line,",
-    "booked ? 'Brake · Marina Blvd pickup' : freeDrive);",
+    "booked ? 'Brake · Marina Blvd pickup' : second ? 'Next: a getaway' : '', '');",
     'export const FINISH_NOTE_MS = 7000;',
-    "el('small', { textContent: OPENING_COURSE.name }), el('b', { textContent: title }), el('span', { textContent: line }),",
-    'finishNoteTimer = setTimeout(() => { finishNote?.remove(); finishNote = null; }, FINISH_NOTE_MS);',
-    "if (finishNote && g.fare?.parkRide && g.fare.phase !== 'pickup') { finishNote.remove(); finishNote = null; }",
+    'function showFinishNote(title, line, instruction, kicker = openingRace.name, ms = FINISH_NOTE_MS) {',
+    'showFinishNote(title, line, againText(hintDevice()), undefined, AGAIN_NOTE_S * 1000);',
+    "if (finishNote && g.fare?.parkRide && g.fare.phase === 'drop') { finishNote.remove(); finishNote = null; }",
     // (the arrow: hidden under the note, its picture hidden within 8 m, its words)
-    "arrow.hidden = !((on || g.fare?.parkRide) && target && g.mode !== 'intro') || Boolean(finishNote?.isConnected);",
-    "arrow.querySelector('svg').style.visibility = d < 8 ? 'hidden' : '';",
-    "? (g.fare.phase === 'drop' ? 'Golden Gate Park' : 'Marina Blvd pickup')",
-    "arrow.querySelector('span').textContent = label + ' · ' + (d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km');",
+    "arrow.hidden = document.body.classList.contains('pg-goal') || !(target && g.mode === 'driver' && (g.fare?.phase === 'drop' || g.fare?.parkRide)) || Boolean(card || mission || finishNote?.isConnected);",
+    "arrowSvg.style.visibility = d < 8 ? 'hidden' : '';",
+    "? (g.fare.phase === 'drop' ? (g.fare.drop?.label ?? 'Fort Point') : 'Marina Blvd pickup')",
+    "const words = label + ' · ' + distanceText(d);",
   ]) assert.ok(sticky.includes(line), `sticky/index.js: ${line}`);
   assert.equal(PARK_NOTE.title, 'You earned $1,000');
   assert.equal(PARK_NOTE.booked, 'Brake · Marina Blvd pickup');
-  assert.equal(PARK_NOTE.unbooked, 'Keep driving');
   assert.equal(PARK_NOTE.seconds * 1000, 7000);
-  assert.equal(PARK_NOTE.course, OPENING_COURSE.name);
-  // (the core's paid line is the sticky's test, at the race's banner or result)
-  assert.ok(session.includes("paidFinish: () => Boolean(state.openingRun) && (state.phase === 'banner' || state.phase === 'result') && state.how === 'line' && paid > 0 && crossedAt.has('player'),"), 'race-session.mjs paidFinish');
-  assert.ok(sticky.includes("if (onOpening && raceInfo.openingRun && result && (info.phase === 'result' || info.phase === 'banner') && opening.finishShown !== info.raceId) {"), 'sticky/index.js: the phases it shows the finish at');
+  assert.equal(PARK_NOTE.course, '');
+  assert.deepEqual([PARK_NOTE.unfinished, PARK_NOTE.noReward, PARK_NOTE.againSeconds, PARK_NOTE.purse(2550)], ['Race unfinished', 'No finish reward', AGAIN_NOTE_S, ' · purse +$26']);
+  // (the Ferry Building's opening race is the opening course: its name over the unfinished note)
+  assert.equal(PARK_NOTE.againCourse, openingDef().name);
+  assert.equal(OPENING_COURSE.name, openingDef().name);
+  assert.equal(SHOW_S, 3.2);
+  // (the core's ends are the sticky's tests, at the race's banner or result)
+  assert.ok(session.includes("openingEnd: () => (state.openingRun && (state.phase === 'banner' || state.phase === 'result') && finishSeen"), 'race-session.mjs openingEnd');
+  assert.ok(session.includes("? (state.how === 'line' && crossedAt.has('player') ? 'line' : state.how ?? 'left') : null),"), 'race-session.mjs openingEnd: how');
   // the arrow's words and their distance, as the core words them
   assert.equal(FARE_WORDS.parkArrowPickup, 'Marina Blvd pickup');
-  assert.equal(FARE_WORDS.parkArrowDrop, 'Golden Gate Park');
-  assert.ok(fares.includes("return { words: label + ' · ' + (d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km'), bearing, metres: d, hidden: d < 8 };"), 'fare-session.mjs parkArrow');
+  assert.equal(FARE_WORDS.parkArrowDrop, 'Fort Point');
+  assert.equal(PRESIDIO_DROP.label, 'Fort Point · Golden Gate Bridge');
+  assert.ok(fares.includes("const label = fare.parkRide ? (fare.phase === 'drop' ? (fare.drop?.label ?? FARE_WORDS.parkArrowDrop) : FARE_WORDS.parkArrowPickup) : (fare.phase === 'drop' ? FARE_WORDS.dropArrow : FARE_WORDS.pickupArrow);"), 'fare-session.mjs goalArrow label');
+  assert.ok(fares.includes("return { words: label + ' · ' + distanceText(d), bearing, metres: d, hidden: d < 8 };"), 'fare-session.mjs goalArrow');
   // instruments.js: the dashboard's words on the ride
   assert.ok(instruments.includes(`const marinaPickup = '${FARE_WORDS.marinaPickup}';`) && instruments.includes(`const parkDrop = '${FARE_WORDS.parkDrop}';`), 'instruments.js marinaPickup and parkDrop');
-  // the app: the note goes once the ride is past its pickup, and no arrow shows under it
+  // the app: the note goes once the ride's rider rides, and no arrow shows under it
   for (const line of [
-    'if finishNote != nil, frame.farePhase != .none, frame.farePhase != .pickup { finishNote = nil }',
-    'hud.fare?.park = nil',
+    'if finishNote != nil, core.shift != nil, frame.farePhase == .drop { finishNote = nil }',
+    'hud.fare?.goal = nil',
   ]) assert.ok(loop.includes(line), `DriveLoop.swift: ${line}`);
 });
 
@@ -5311,7 +5374,9 @@ test('the cab is still finished as vehicle.js createCab finishes it (export-scen
   for (const line of [
     "if (material.name === 'rear_lens_cover') material.depthWrite = false;",
     "    if (material.name === 'paint') {\n      paints.push(material);\n" +
-      `      material.metalness = ${p.metallic};\n      material.roughness = ${p.roughness};\n      material.clearcoat = ${p.clearcoat};\n      material.clearcoatRoughness = ${p.clearcoatRoughness};\n    }`,
+      `      material.metalness = ${p.metallic};\n      material.roughness = ${p.roughness};\n      material.clearcoat = ${p.clearcoat};\n      material.clearcoatRoughness = ${p.clearcoatRoughness};\n      if (ride?.paint) Object.assign(material, ride.paint.finish);\n`,
+    // (since Dec 24 its shader also slides a street through the clear coat and shows dents and scuffs: README gap list)
+    '      dentPaint(material, dented);\n      streetShine(material, scuffed, ride?.paint?.street);\n    }',
     "if (material.name === 'glass') finishGlass(material, convertible);",
     "headlights.push({ material, optics: fitHeadlight(material, headBulbs, led) });",
     "const led = Boolean(lampPoints.headBulbs);",
@@ -5337,12 +5402,14 @@ test('what the game draws see-through without depth writes is still drawn so (ex
   has('waterfront/streetcar/index.js', '  // Drawn after the opaque body and cabin, without depth writes, so the near and far panes');
   has('waterfront/ghost/view.js', 'transparent: true, opacity: GHOST_VIEW.opacity, depthWrite: false });');
   has('waterfront/ghost/view.js', 'const tag = new T.Sprite(new T.SpriteMaterial({ map: texture, depthWrite: false, transparent: true }));');
-  has('waterfront/markers.js', "const glow = (opacity) => new T.MeshBasicMaterial({ color: '#b4ffcf', transparent: true, opacity, depthWrite: false, blending: T.AdditiveBlending");
+  // (the stop's pool and curtain of light since Dec 24: drawn as the scene's stop marker draws them)
+  has('waterfront/markers.js', 'transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2,');
+  has('waterfront/markers.js', 'transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, fog: false,');
   has('waterfront/playground/view.js', 'transparent: true, opacity, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide');
   has('waterfront/playground/view.js', 'const badge = new T.Sprite(new T.SpriteMaterial({ map: badgeTexture(ch.kind, ch.name), transparent: true, depthWrite: false, fog: false }));');
-  has('waterfront/race/waypoints-view.js', 'const unlit = (map, opacity = 1) => new T.MeshBasicMaterial({ map, transparent: true, opacity, side: T.DoubleSide, toneMapped: false, fog: false, depthWrite: false');
+  has('waterfront/race/waypoints-view.js', 'const unlit = (map, opacity = 1) => new T.MeshBasicMaterial({ map, transparent: true, opacity, side: T.DoubleSide, forceSinglePass: true, toneMapped: false, fog: false, depthWrite: false });');
   has('waterfront/race/field-game.js', 'const s = new T.Sprite(new T.SpriteMaterial({ map: tex, depthWrite: false, transparent: true }));');
-  has('waterfront/race/pickups-view.js', 'depthWrite: false, toneMapped: false, fog: false, side: T.DoubleSide });');
+  has('waterfront/race/pickups-view.js', 'depthWrite: false, toneMapped: false, fog: false, side: T.DoubleSide, forceSinglePass: true });');
   has('waterfront/race/fx.js', 'transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, toneMapped: false,');
   has('waterfront/race/tyre-smoke-view.js', "vertexColors: true, transparent: true, depthWrite: false, roughness: 1,");
   has('waterfront/water-crash-view.js', 'const mat=new T.MeshBasicMaterial({color,transparent:true,depthWrite:false});');
@@ -5371,41 +5438,112 @@ test("the street scenery capture still leaves out the junction boxes and their p
 
 test('the park\'s groups are still stepped, placed and drawn as park-life/index.js does it (core/park-life.mjs mirrors its update)', () => {
   const index = readFileSync(new URL('../../waterfront/park-life/index.js', import.meta.url), 'utf8');
+  const core = readFileSync(new URL('../core/park-life.mjs', import.meta.url), 'utf8');
+  // (the game's lines the core copies as they are: each still the game's, and still the core's)
   for (const line of [
-    'export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, SMALL_PROP_M = 240;',
-    'const LIFT = 0.085;',
-    "const groups = placeGroups().map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));",
-    "    : ground(x, z) + (g.venue === 'concourse' ? CONCOURSE_LIFT : LIFT);",
-    'for (const g of groups) { g.d = Math.hypot(g.x - eye.x, g.z - eye.z, Math.max(0, eye.y - 60) * 0.8); nearest = Math.min(nearest, g.d); }',
-    'if (nearest > WAKE_M) { if (awake) root.visible = false; return; }',
-    'const live = groups.filter((g) => g.d < LIVE_M).sort((a, b) => a.d - b.d).slice(0, caps.groups);',
-    'const player = state.player ?? state.car, onFoot = !!state.onFoot, sports = !!state.ride?.sports, speed = Math.abs(state.car?.speed ?? 0);',
+    "const groups = placeGroups(acts ? PLAN : PLAN.filter((p) => !p.act), { low }).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));",
+    'scan.age = 0; scan.size = groups.length; scan.x = eye.x; scan.z = eye.z; scan.list = [];',
+    'for (const g of scan.list) g.d = Math.sqrt(far2(g));',
+    'for (const g of live) g.wasLive = g.live;',
+    'for (const g of scan.was) g.live = false;',
+    'const player = state.player ?? state.car, onFoot = !!state.onFoot, spot = playerSpot(state), sports = !!state.ride?.sports, speed = Math.abs(state.car?.speed ?? 0);',
     'if (g.stage && g.stageY == null) g.stageY = ground(BANDSHELL.x, BANDSHELL.z) + STAGE.top;',
-    'if (!g.members) g.members = castGroup(g).map((m) => ({ ...m, look: lookFor(m, parkPrint(m)), react: 0, wave: 0 }));',
+    'g.late = (g.late ?? 0) + dt;',
+    'dt += g.late ?? 0; g.late = 0;',
     'const rx = player ? player.x - g.x : 1e9, rz = player ? player.z - g.z : 1e9, pd = Math.hypot(rx, rz);',
-    "const stareWanted = !onFoot && sports && pd < 34 + g.radius && speed < 16 && spec.stare === 'stop' ? 1 : 0;",
+    'const intruder = state.car && !onFoot && !g.act && !g.visit && !g.stage && !spec.path && pd < g.radius + 9;',
+    "const stareWanted = intruder || (!onFoot && sports && pd < 34 + g.radius && speed < 16 && spec.stare === 'stop') ? 1 : 0;",
     'g.stare += (stareWanted - g.stare) * (1 - Math.exp(-dt * (stareWanted ? 2.5 : 1.2)));',
-    'g.t = freeze != null ? freeze + (g.t0 ?? (g.t0 = 0)) : g.t + dt * (1 - 0.92 * g.stare);',
+    'const fr = spec.frame(g, g.t, g.members);',
     'const target = player ? [rx * c + rz * s, -rx * s + rz * c] : null;',
-    'if (target && !st.creature && !g.stage) {',
-    'const r = reactTo(g, m, st, target, { onFoot, sports, speed, dt, distance: pd, stare: g.stare });',
+    'if ((at || m.react > 0.01) && !st.creature && !g.stage) {',
+    'const step = m.at && m.react > 0.05 && m.turning > 0 ? 1 - Math.exp(-7 * dt) : 1;',
+    'if (at) m.at = step < 1 ? [m.at[0] + (at[0] - m.at[0]) * step, m.at[1] + (at[1] - m.at[1]) * step] : at;',
     'if (r.weight > 0.01) ({ pose, heading } = reactionPose(m, st, r, g.t));',
-    'let wx = g.x + x * c - z * s, wz = g.z + x * s + z * c;',
+    'const wx0 = g.x + x * c - z * s, wz0 = g.z + x * s + z * c;',
+    "if (m.kind === 'adult' && !st.creature && (intruder || m.back)) {",
+    'const w = backOff(m, wx, wz, intruder ? state.car : null, dt, pose);',
+    "const grown = m.kind === 'adult' && !m.stroller && !st.creature && !g.stage;",
+    'if (state.car && !onFoot && !grown) {',
     'if (cd < 2.8 && cd > 1e-3) { wx += (cx / cd) * (2.8 - cd); wz += (cz / cd) * (2.8 - cd); }',
-    'const gy = support(g, wx, wz), wy = gy + (st.lift ?? 0);',
-    'const wh = g.heading + heading;',
+    'let wh = g.heading + heading, body = null;',
+    "const w = m.person ??= { id: 6e6 + g.id * 64 + i, type: 'walker', knockable: true, v: 0, pointsNow: () => m.drawn && pointsOf(m.drawn.j, m.d, m.drawn.at) };",
+    'if (w.fall && g.wasLive) {',
+    'Object.assign(w.fall.home, { x: wx, z: wz, heading: wh });',
+    'body = w.fall.points ?? upright(w, support(g, wx, wz));',
+    '} else { w.fall = null; w.x = wx; w.z = wz; w.heading = wh; w.y = support(g, wx, wz); }',
+    'if (spot && Math.abs(wx - spot.x) < 70 && Math.abs(wz - spot.z) < 70 && !m.replaced) folks.push(w);',
+    "const down = grown && !!m.person?.fall && !/aside|wait/.test(m.person.fall.phase ?? '');",
+    'if (down && !m.dropped) m.dropped = { x: wx0, z: wz0, heading: g.heading + heading };',
+    'm.moved = [wx - wx0, wz - wz0];',
+    'const gy = support(g, wx, wz), wy = gy + (body ? 0 : st.lift ?? 0);',
+    "if (m.kind === 'adult' && !st.creature && !pose.ground && !pose.seated && !g.stage) standing.push({ id: 5e6 + g.id * 64 + i, x: wx, y: wy, z: wz, heading: wh, member: m });",
+    'const j = e.j && e.g.late ? e.j : e.body ? jointsOf(e.body, m.d, { x: wx, y: wy, z: wz, heading: wh }) : solvePose(m.d, e.pose);',
+    'if (m.person) { const at = m.drawn?.at ?? {}; at.x = wx; at.y = wy; at.z = wz; at.heading = wh; m.drawn = { j, at }; }',
     "if (m.kind === 'dog') figures.dog([wx, wy, wz], wh, st.creature, m.look, m.scale ?? 1);",
-    'else figures.duck([wx, wy, wz], wh, st.creature, m.look);',
-    'const j = solvePose(m.d, e.pose);',
-    'else figures.person([wx, wy, wz], wh, j, m.d, m.look);',
+  ]) {
+    assert.ok(index.includes(line), `park-life/index.js: ${line}`);
+    if (!line.includes('figures.')) assert.ok(core.includes(line), `core/park-life.mjs no longer copies: ${line}`);
+  }
+  // (the game's lines the core writes in its own words: each pinned in both)
+  for (const [game, mine] of [
+    ['export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, NEAR_FAR_M = 60, SMALL_PROP_M = 120, ACT_NEAR_MAX = 5;', 'liveM: 520, wakeM: 900, nearM: 26, smallPropM: 120, lift: 0.085,'],
+    ['const SCAN = 20, SCAN_M = 60;', 'scan: 20, scanM: 60,'],
+    ['const LAZY_M = 62, LAZY_EVERY = 3, FARTHER_M = 110, FARTHER_EVERY = 5;', 'lazyM: 62, lazyEvery: 3, fartherM: 110, fartherEvery: 5'],
+    ['const LIFT = 0.085;', 'lift: 0.085'],
+    ["    ?? ground(x, z) + (g.venue === 'concourse' ? CONCOURSE_LIFT : LIFT);", "    ?? ground(x, z) + (g.venue === 'concourse' ? CONCOURSE_LIFT : PARK_LIFE.lift);"],
+    ["const acts = !low && params.get('busy') !== '0';", 'const acts = !low;'],
+    ['const support = (g, x, z) => g.stage ? g.stageY : (g.visit || g.town ? sidewalk?.(x, z) : null)', 'const support = (g, x, z) => g.stage ? g.stageY : (g.visit || g.town ? sidewalk?.(x, z) : null)'],
+    ['if (++scan.age >= SCAN || scan.size !== groups.length || (scan.x - eye.x) ** 2 + (scan.z - eye.z) ** 2 > (SCAN_M / 2) ** 2) {', 'if (++scan.age >= PARK_LIFE.scan || scan.size !== groups.length || (scan.x - eye.x) ** 2 + (scan.z - eye.z) ** 2 > (PARK_LIFE.scanM / 2) ** 2) {'],
+    ['for (const g of groups) { const d2 = far2(g); if (d2 < least) least = d2; if (d2 < ((g.liveM ?? LIVE_M) + SCAN_M) ** 2) scan.list.push(g); }', 'for (const g of groups) { const d2 = far2(g); if (d2 < least) least = d2; if (d2 < ((g.liveM ?? PARK_LIFE.liveM) + PARK_LIFE.scanM) ** 2) scan.list.push(g); }'],
+    ['if (nearest > WAKE_M) { if (awake) root.visible = false; visitors = []; folks = []; return; }', 'if (nearest > PARK_LIFE.wakeM) {'],
+    ['const view = viewOf(camera), live = scan.list.filter((g) => g.d < (g.liveM ?? LIVE_M) && !behind(g, view)).sort((a, b) => a.d - b.d).slice(0, caps.groups);', 'const view = null, live = scan.list.filter((g) => g.d < (g.liveM ?? PARK_LIFE.liveM) && !behind(g, view)).sort((a, b) => a.d - b.d).slice(0, caps.groups);'],
+    ['if (l < 0.3) return null; // looking down: everybody can be in the picture', 'const view = null'],
+    ['if (!g.act || !view) return false;', 'if (!g.act || !view) return false;'],
+    ['return d > BEHIND_M && x * view.dx + z * view.dz < d * PICTURE_COS - (g.radius ?? 0) - 6;', 'return d > 40 && x * view.dx + z * view.dz < d * 0.42 - (g.radius ?? 0) - 6;'],
+    ['export const BEHIND_M = 40;', 'return d > 40'],
+    ['const PICTURE_COS = 0.42;', 'd * 0.42'],
+    ["if (!g.members) g.members = castGroup(g).map((m) => ({ ...m, look: lookLike(m), react: 0, wave: 0 }));", "if (!g.members) g.members = castGroup(g).map((m) => ({ ...m, look: lookLike(m), react: 0, wave: 0 }));"],
+    ['if (!low && g.kept && g.d > LAZY_M && g.wasLive && !g.stage && (frame + g.id) % (g.d > FARTHER_M ? FARTHER_EVERY : LAZY_EVERY) && !g.members.some((m) => m.person?.fall)) {', 'if (!low && g.kept && g.d > PARK_LIFE.lazyM && g.wasLive && !g.stage && (frame + g.id) % (g.d > PARK_LIFE.fartherM ? PARK_LIFE.fartherEvery : PARK_LIFE.lazyEvery) && !g.members.some((m) => m.person?.fall)) {'],
+    ['g.t = freeze != null ? freeze + (g.t0 ?? (g.t0 = 0)) : g.t + dt * (1 - 0.92 * g.stare);', 'g.t = g.t + dt * (1 - 0.92 * g.stare);'],
+    ['const at = heard ?? (g.visit ? null : target);', 'const at = target;'],
+    ['m.turning = heard ? 1 : Math.max(0, (m.turning ?? 0) - dt);', 'm.turning = Math.max(0, (m.turning ?? 0) - dt);'],
+    ['const r = reactTo(g, m, st, m.at, at ? { onFoot, sports, speed, dt, distance: pd, stare: g.stare, loud: !!heard } : { onFoot: false, away: true, dt, stare: 0 });', 'const r = reactTo(g, m, st, m.at, at ? { onFoot, sports, speed, dt, distance: pd, stare: g.stare, loud: false } : { onFoot: false, away: true, dt, stare: 0 });'],
+    ['drawList.push({ g, m, st, pose, wx, wy, y0: wy, wz, wh, gy, i, body, dist: Math.hypot(wx - eye.x, wz - eye.z, wy - eye.y) });', 'drawList.push({ g, m, st, pose, wx, wy, wz, wh, i, body });'],
+    ['g.kept = g.d > LAZY_M ? { drawn: drawList.slice(from[0]), standing: standing.slice(from[1]), visitors: visitors.slice(from[2]), folks: folks.slice(from[3]) } : null;', 'g.kept = g.d > PARK_LIFE.lazyM ? { drawn: drawList.slice(from[0]), standing: standing.slice(from[1]), folks: folks.slice(from[2]) } : null;'],
+    ['else if (e.tape && e.g.late) figures.replay(e.tape);', 'if (!(e.parts && e.g.late)) { recorder.fig.person([wx, wy, wz], wh, j, m.d, m.look); e.parts = recorder.take(); }'],
+    ['folks: () => folks,', 'folks: () => folks,'],
+  ]) {
+    assert.ok(index.includes(game), `park-life/index.js: ${game}`);
+    assert.ok(core.includes(mine), `core/park-life.mjs: ${mine}`);
+  }
+  // (the game's lines the core leaves out: the near bodies, the shadows, the loud things, the street events' audiences, the Panhandle)
+  for (const line of [
+    'const nearSet = near.choose(skinnedFirst(drawList, low ? NEAR_M : reach, low ? null : view));',
+    'if (isNear) e.wy += near.draw(e, j);',
+    'const loud = louds.findLast((l) => Math.hypot(l.x - g.x, l.z - g.z) < l.radius + g.radius);',
+    'if (g.visit) visitors.push({ id: 5e6 + g.id * 64 + i, x: wx, z: wz, v: 0 });',
+    'panhandle.update(eye, lamps.on, state.knocks);',
   ]) assert.ok(index.includes(line), `park-life/index.js: ${line}`);
   const near = readFileSync(new URL('../../waterfront/park-life/near-bodies.js', import.meta.url), 'utf8');
   for (const line of [
     'export const outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];',
     "  if (m.kind !== 'adult' || m.sport || m.vest || m.skates || m.role === 'runner' || m.role === 'skater') return null;",
     "  return discoLook(m.seed, outfitOf(m), m.role === 'dancer');",
-  ]) assert.ok(near.includes(line), `park-life/near-bodies.js: ${line}`);
-  assert.ok(main.includes('parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather });'), 'main.js calls park life once a frame with the car');
+    "  const plain = m.kind === 'adult' && !(m.sport || m.vest || m.skates || m.role === 'runner' || m.role === 'skater');",
+    '  const body = plain ? outfitLook(outfitOf(m)) : null, print = plain ? parkPrint(m) : null;',
+    '  if (!body) return lookFor(m, print);',
+    '  return print ? { ...lookFor(m, print), skin: body.skin } : body;',
+  ]) {
+    assert.ok(near.includes(line), `park-life/near-bodies.js: ${line}`);
+    assert.ok(core.includes(line), `core/park-life.mjs no longer copies: ${line}`);
+  }
+  assert.ok(main.includes('parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, knocks, promenade, sidewalk });'), 'main.js calls park life once a frame with the car');
+  assert.ok(main.includes('  const sidewalk = (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z);'), 'main.js: the sidewalk the acts stand on');
+  // (main.js step: the park's grown-ups among the people the crowd's tumble knocks over; the core hands its own)
+  assert.ok(main.includes('promenade.state.others = runClub.people().concat(trailLife.cyclists(), parkLifeCode?.parkFolks() ?? [], crowdFolks(), race?.fans?.() ?? []);'), 'main.js: the crowd\'s others');
+  const driveCore = readFileSync(new URL('../core/drive-core.mjs', import.meta.url), 'utf8');
+  assert.ok(driveCore.includes('const sidewalkTop = (x, z) => routeStoneTop(x, z) ?? sides?.stoneTop(x, z) ?? null;') && driveCore.includes('crowd.others = parkLife?.folks() ?? [];'), 'drive-core: the sidewalk and the crowd\'s others');
   const figures = readFileSync(new URL('../../waterfront/park-life/figures.js', import.meta.url), 'utf8');
   // (three's instanced normal: the app turns the figures' normals as this shader chunk does)
   const normal = readFileSync(new URL('../../node_modules/three/src/renderers/shaders/ShaderChunk/defaultnormal_vertex.glsl.js', import.meta.url), 'utf8');
@@ -5426,8 +5564,16 @@ test('the park\'s props are still placed as park-life/index.js places them and k
     'const a = jointWorld(g.members[p.from.m], joints, p.from.joint);',
     'const bx = g.x + p.to[0] * c - p.to[2] * s, bz = g.z + p.to[0] * s + p.to[2] * c;',
     'props.line(a, [bx, support(g, bx, bz) + p.to[1], bz]);',
-    'const wx = g.x + p.x * c - p.z * s, wz = g.z + p.x * s + p.z * c;',
+    'let wx = g.x + p.x * c - p.z * s, wz = g.z + p.x * s + p.z * c;',
+    'const rider = p.rider === undefined ? null : g.members[p.rider];',
+    'if (rider?.dropped) { const q = rider.dropped; props.add(p.type, q.x, support(g, q.x, q.z) + 0.1, q.z, q.heading, 0, Math.PI / 2, p.s ?? 1, p.color ?? 0); continue; }',
+    'if (rider?.moved) { wx += rider.moved[0]; wz += rider.moved[1]; }',
     "props.add(p.type, wx, support(g, wx, wz) + (p.y ?? 0) + (p.type === 'blanket' ? 0.015 : 0), wz, g.heading + (p.yaw ?? 0), p.pitch ?? 0, p.roll ?? 0, p.s ?? 1, p.color ?? (p.kid ?? g.seed % 7));",
+    'if (p.attach.foot) {',
+    "const an = j[p.attach.joint], to = j[p.attach.foot > 0 ? 'toR' : 'toL'], x = to[0] - an[0], y = to[1] - an[1] + m.d.ankleY * 0.7, z = to[2] - an[2], tip = Math.atan2(y, Math.hypot(x, z));",
+    "tmpQ.setFromEuler(tmpE.set(tip, -(e.wh + Math.atan2(x, -z)), 0, 'YXZ'));",
+    'tmpP.set(0, -m.d.ankleY, 0).applyQuaternion(tmpQ).add(tmpUp.set(at[0], at[1], at[2]));',
+    'return props.addMatrix(p.type, tmpM.compose(tmpP, tmpQ, tmpS), p.color ?? 0);',
     'const { j, e } = rec, c = Math.cos(e.wh), s = Math.sin(e.wh);',
     "if (name === 'wrR' || name === 'wrL') {",
     "const el = j[name === 'wrR' ? 'elR' : 'elL'];",
@@ -5449,9 +5595,10 @@ test('the park\'s props are still placed as park-life/index.js places them and k
     assert.ok(index.includes(line), `park-life/index.js: ${line}`);
     assert.ok(core.includes(line), `core/park-life.mjs no longer copies: ${line}`);
   }
-  // (the game's one branch the core leaves out: headphones on a near, skinned body; no group comes that near the road)
+  // (the game's branches the core leaves out: headphones and a closed hand on a near, skinned body)
   assert.ok(index.includes("if (p.type === 'headphones' && rec.near) {"), 'park-life/index.js: the near bodies\' headphones');
-  assert.ok(index.includes('export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, SMALL_PROP_M = 240;'), 'park-life/index.js: small props past 240 m');
+  assert.ok(index.includes('if (rec.near && HELD_UPRIGHT.has(p.type) && near.held(m, p.attach.joint, tmpP, tmpUp)) {'), 'park-life/index.js: the near bodies\' held cups');
+  assert.ok(index.includes('export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, NEAR_FAR_M = 60, SMALL_PROP_M = 120, ACT_NEAR_MAX = 5;'), 'park-life/index.js: small props past 120 m');
   // (props.js: the core runs its own methods with recording stand-ins for the meshes these lines fill)
   const props = readFileSync(new URL('../../waterfront/park-life/props.js', import.meta.url), 'utf8');
   for (const line of [
@@ -5569,11 +5716,12 @@ test('the grass blades near the cab are still kept, bent and coloured as blades.
     assert.ok(mirror.includes(js), `core/grass-blades.mjs: ${js}`);
     assert.ok(swift.includes(kit), `GrassBlades.swift: ${kit}`);
   }
-  // (the fragment shader's colour and light, and the turf colour it reads: in the JavaScript the scene's picture is made by)
+  // (the fragment shader's colour and light, and the turf colour it reads: in the JavaScript the scene's picture is made by;
+  // a coastal tuft's, `park` 0: the park lawns' blades, park-blades.js, are not on the drive)
   for (const [game, js] of [
-    ['vec3 leafColor = turfColor( vGrass, dot( vGrass, vec3( 0.2126, 0.7152, 0.0722 ) ) );', 'return turfColor(c, c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2]);'],
-    ['vec3 grassRoot = leafColor * vec3( 0.72, 0.79, 0.71 );', 'const root = [leaf[0] * 0.72, leaf[1] * 0.79, leaf[2] * 0.71];'],
-    ['vec3 grassTip = leafColor * mix( vec3( 1.08, 1.28, 0.98 ), vec3( 1.62, 1.44, 0.88 ), vGrassVar );', 'const tipTint = [mix(1.08, 1.62, variation), mix(1.28, 1.44, variation), mix(0.98, 0.88, variation)];'],
+    ['vec3 leafColor = park ? lawnOlive( abs( vGrass ), 0.0 ) : turfColor( vGrass, dot( vGrass, vec3( 0.2126, 0.7152, 0.0722 ) ) );', 'return turfColor(c, c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2]);'],
+    ['vec3 grassRoot = leafColor * ( park ? vec3( 0.86, 0.9, 0.84 ) : vec3( 0.72, 0.79, 0.71 ) );', 'const root = [leaf[0] * 0.72, leaf[1] * 0.79, leaf[2] * 0.71];'],
+    ['vec3 grassTip = leafColor * mix( park ? vec3( 1.2, 1.24, 0.96 ) : vec3( 1.08, 1.28, 0.98 ), vec3( 1.62, 1.44, 0.88 ), vGrassVar );', 'const tipTint = [mix(1.08, 1.62, variation), mix(1.28, 1.44, variation), mix(0.98, 0.88, variation)];'],
     ['diffuseColor.rgb = mix( grassRoot, grassTip, smoothstep( 0.0, 0.85, vGrassT ) ) * ( 0.86 + 0.28 * vGrassVar ) * ( 1.0 - 0.14 * grassWet );', 'const s = smoothstep(0, 0.85, t), shade = (0.86 + 0.28 * variation) * (1 - 0.14 * wet);'],
   ]) {
     assert.ok(blades.includes(game), `blades.js: ${game}`);
@@ -5583,7 +5731,8 @@ test('the grass blades near the cab are still kept, bent and coloured as blades.
   for (const [game, js] of [
     ['float dry = smoothstep( -0.09, 0.055, photo.r - photo.g );', 'const dry = smoothstep(-0.09, 0.055, photo[0] - photo[1]);'],
     ['vec3 leaf = mix( vec3( 0.32, 0.94, 0.21 ), vec3( 0.42, 0.83, 0.185 ), dry );', 'const leaf = [mix(0.32, 0.42, dry), mix(0.94, 0.83, dry), mix(0.21, 0.185, dry)];'],
-    ['return mix( leaf * min( luma, 0.28 ), photo, 0.16 );', 'const m = Math.min(luma, 0.28);'],
+    ['return mix( leaf * min( luma, 0.26 ), photo, 0.34 );', 'const m = Math.min(luma, 0.26);'],
+    ['return mix( leaf * min( luma, 0.26 ), photo, 0.34 );', 'return [0, 1, 2].map((k) => mix(leaf[k] * m, photo[k], 0.34));'],
   ]) {
     assert.ok(coastal.includes(game), `coastal-shader.mjs TURF_COLOR: ${game}`);
     assert.ok(mirror.includes(js), `core/grass-blades.mjs: ${js}`);
@@ -5651,7 +5800,7 @@ test('the coastal lawns\' thatch is still darkened among the blades as coastal-s
   assert.ok(coastal.includes('float turf = texture2D( turfMap, vec2( vMapUv.x, 1.0 - vMapUv.y ) ).r * ( 1.0 - shore );'));
   // (coastXZ is the mesh's own x, z, and the mesh stands at the city's origin: the cab's own metres)
   assert.ok(coastal.includes("const VERTEX_BEGIN = 'coastXZ = position.xz;"));
-  assert.ok(ground.includes('site.mesh = new T.Mesh(groundPatch(site.spec, ground), material(texture, turf));') && ground.includes('scene.add(site.mesh);'));
+  assert.ok(ground.includes('const mesh = new T.Mesh(yield* groundPatchSteps(site.spec, ground), material(texture, turf));') && ground.includes('scene.add(mesh);'));
   // (the focus and radius are the blade field's: the cab each frame, the field's radius)
   assert.ok(blades.includes('grassKeep: { value: new T.Vector3(spec.near, spec.power, spec.radius) },'));
   assert.ok(blades.includes('uniforms.grassFocus.value.set(focus.x, focus.z, focus.heading ?? 0, seconds);'));
@@ -5685,6 +5834,8 @@ test('the Marina trail\'s paving is still painted in its own shader and its bike
 
 test('the Marina trail\'s riders still ride and take their bikes as view.js and motion.mjs ride them, and pedal as bikes.js poses them (core/trail-life.mjs, cyclist-pose.mjs and TrailRiders.swift mirror them)', () => {
   const view = read('waterfront/marina-trail/view.js'), bikes = read('waterfront/marina-trail/bikes.js'), alignment = read('waterfront/marina-trail/alignment.mjs');
+  // (makeSections moved out of view.js on Dec 24: the drawn paving, the bicycles and the shoes on the path all read it)
+  const sectionsFile = read('waterfront/marina-trail/sections.mjs');
   const core = read('visionos/core/trail-life.mjs'), pose = read('visionos/tools/cyclist-pose.mjs'), swift = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/TrailRiders.swift');
   // (view.js update, its riders and pool: each line still the game's, and still the core's)
   for (const line of [
@@ -5700,11 +5851,12 @@ test('the Marina trail\'s riders still ride and take their bikes as view.js and 
   for (const [game, mine] of [
     ['if (distance < 155) nearby.push({ r, distance });', 'if (distance < nearM) nearby.push({ r, distance });'],
     ['const speed = distance < 160 ? riderSpeed(r, car, walkers, riders) : r.cruise;', 'const speed = distance < paceM ? riderSpeed(r, car, walkers, riders) : r.cruise;'],
-    ['for (let i = 0; i < (low ? 4 : 8); i++) {', 'pool = Array.from({ length: TRAIL_POOL }, (_, i) => ({ place: i, visible: false }));'],
+    ['const made = Array.from({ length: low ? 4 : 8 }, (_, i) => createBicycle(i, bodies[i % 2]));', 'pool = Array.from({ length: TRAIL_POOL }, (_, i) => ({ place: i, visible: false }));'],
     ['visible = Math.min(pool.length, nearby.length);', 'const visible = Math.min(pool.length, nearby.length);'],
     ['const selected = nearby.slice(0, visible).map((n) => n.r);', 'const selected = nearby.slice(0, visible).map((n) => n.r);'],
     ['bike = pool.find((b) => !b.group.visible);', 'bike = pool.find((b) => !b.visible);'],
-    ['bike.group.position.set(r.x, sections.height(r.station, r.offset), r.z);', 'drawn.push([bike.place, r.id, r.x, sections.height(r.station, r.offset), r.z, r.heading, r.phase, r.roll]);'],
+    ['} else y = sections.height(r.station, r.offset);', '} else y = sections.height(r.station, r.offset);'],
+    ['bike.group.position.set(r.x, y, r.z);', 'drawn.push([bike.place, r.id, r.x, y, r.z, r.heading, r.phase, r.roll]);'],
     ['if (nearby.length && !loading && clock >= nextLoad) {', 'if (nearby.length && !loading) loading = true;'],
   ]) {
     assert.ok(view.includes(game), `view.js: ${game}`);
@@ -5712,15 +5864,40 @@ test('the Marina trail\'s riders still ride and take their bikes as view.js and 
   }
   assert.ok(core.includes('const TRAIL_NEAR_M = 155, TRAIL_PACE_M = 160;') && core.includes('export const TRAIL_POOL = 8;'));
   assert.ok(view.includes('bike.group.rotation.y = -r.heading;') && view.includes('bike.pose(r.phase, r.roll);'));
-  // (makeSections: a section every 2.5 m or less, its height mixed across and along as the core's)
+  // (makeSections: a section every 2.5 m or less, its height mixed across and along as the core's; the heights it
+  // ramps and lifts at a crossing are the drawn paving's, which the scenery capture reads back into the rows)
+  assert.ok(view.includes("import { makeSections } from './sections.mjs';") && view.includes('const sections = makeSections(trail, ground, curbTop, harborGrade);'));
   for (const line of [
     'const count = Math.ceil(trail.length / 2.5),',
-    'step = trail.length / count,',
+    'step = trail.length / count;',
     'const index = Math.min(count - 1, Math.max(0, Math.floor(s / step))),',
     't = Math.min(1, Math.max(0, s / step - index));',
-  ]) assert.ok(view.includes(line) && core.includes(line), `view.js and core/trail-life.mjs: ${line}`);
-  assert.ok(view.includes('return (a.inner + (a.outer - a.inner) * u) * (1 - t) + (b.inner + (b.outer - b.inner) * u) * t;'));
+  ]) assert.ok(sectionsFile.includes(line) && core.includes(line.startsWith('step =') ? line.replace(/;$/, ',') : line), `sections.mjs and core/trail-life.mjs: ${line}`);
+  assert.ok(sectionsFile.includes('u = (offset + HALF) / TRAIL_WIDTH;') && core.includes('u = (offset + half) / width;'));
+  assert.ok(sectionsFile.includes('return (a.inner + (a.outer - a.inner) * u) * (1 - t) + (b.inner + (b.outer - b.inner) * u) * t;'));
   assert.ok(core.includes('return (a[0] + (a[1] - a[0]) * u) * (1 - t) + (b[0] + (b[1] - b[0]) * u) * t;'));
+  // (the bike lane's riders, lane.mjs, on the same pool: main.js gives the lane and its kerb top, the view rides them
+  // after the trail's riders, the cab one more rider in the lane, and draws them at the road eased up to the kerb)
+  const main = read('waterfront/main.js'), driveCore = read('visionos/core/drive-core.mjs');
+  assert.ok(main.includes("const trailLife = createTrailLife(scene,{trail:bikeTrail,ground,curbTop:trailCurbTop,harborGrade,low,\n    lane:params.get('busy')==='0'?null:makeBikeLane(routeCurbs.segments),laneTop:curbTop});"), 'main.js gives the trail life the bike lane');
+  assert.ok(driveCore.includes('{ ground, lane: makeBikeLane(curbs.segments), laneTop: routeStoneTop }'));
+  assert.ok(view.includes('laneRiders = lane && !low ? createLaneRiders(lane) : [], onLane = [], cab = {};') && core.includes('const laneRiders = lane && ground ? createLaneRiders(lane) : [], onLane = [], cab = {};'));
+  for (const line of [
+    'Object.assign(cab, { x: car.x, z: car.z, heading: car.heading, speed: car.speed, reach: 1.7 });',
+    'onLane.length = 0;',
+    'const ahead = [cab, ...onLane];',
+    'stepLaneRider(lane, r, dt, { car: seen ? car : null, seen, safe: seen ? riderSpeed(r, null, walkers, ahead, 0.85) : r.cruise });',
+    'const road = ground(r.x, r.z);',
+    'y = road + ((r.up > 0.3 ? laneTop?.(r.x, r.z) ?? road : road) - road) * Math.min(1, Math.max(0, (r.up - 0.3) / 0.2));',
+  ]) assert.ok(view.includes(line) && core.includes(line), `view.js and core/trail-life.mjs: ${line}`);
+  for (const [game, mine] of [
+    ['for (const r of laneRiders) if (Math.hypot(r.x - camera.x, r.z - camera.z) < 170) onLane.push(r);', 'for (const r of laneRiders) if (Math.hypot(r.x - eye.x, r.z - eye.z) < LANE_SEEN_M) onLane.push(r);'],
+    ['const distance = Math.hypot(r.x - camera.x, r.z - camera.z), seen = distance < 170;', 'const distance = Math.hypot(r.x - eye.x, r.z - eye.z), seen = distance < LANE_SEEN_M;'],
+    ['if (distance < 155) nearby.push({ r, distance });\n          stepLaneRider', 'if (distance < nearM) nearby.push({ r, distance });\n          stepLaneRider'],
+  ]) assert.ok(view.includes(game) && core.includes(mine), `view.js: ${game}`);
+  assert.ok(core.includes('const LANE_SEEN_M = 170;'));
+  // (not carried: a rider the cab touches thrown off the bicycle, promenade/tumble.mjs `r.person.fall`; README gap list)
+  assert.ok(view.includes('if (r.person?.fall) { r.speed = 0;') && view.includes('if (w.fall) { bike.fallen(w, y, dt); continue; }'));
   // (the trail's `at`: its side and heading from 1.6 m either way, the core's from the same points)
   for (const line of [
     'a = pathPoint(path, Math.max(0, s - 1.6)),',
@@ -5736,7 +5913,7 @@ test('the Marina trail\'s riders still ride and take their bikes as view.js and 
     "import teal from '../promenade/runners/models/tee-teal.glb?url';",
     "import orange from '../promenade/runners/models/tee-orange.glb?url';",
     '[teal, orange].map(async (url) => {',
-    'const bike = createBicycle(i, bodies[i % 2]);',
+    'const made = Array.from({ length: low ? 4 : 8 }, (_, i) => createBicycle(i, bodies[i % 2]));',
     'mixer.setTime((((phase / (2 * Math.PI)) % 1) + 1) % 1);',
     'bone.localToWorld(headPoint.copy(prototype.head));',
     'helmet.position.copy(headPoint);',
@@ -5745,7 +5922,7 @@ test('the Marina trail\'s riders still ride and take their bikes as view.js and 
     'crankY - side * crankRadius * Math.sin(phase),',
     '0.08 + side * crankRadius * Math.cos(phase),',
     'mesh(frames[i % frames.length]).castShadow = true;',
-    'const helmet = mesh(helmets[i % 2]);',
+    'const helmet = mesh(helmets[i % 2], group);',
   ]) assert.ok((view + bikes).includes(line), `bikes.js or view.js: ${line}`);
   assert.ok(pose.includes('return (((phase / (2 * Math.PI)) % 1) + 1) % 1;'));
   assert.ok(swift.includes('let share = (phase / (2 * Double.pi)).truncatingRemainder(dividingBy: 1)'));
@@ -5794,10 +5971,11 @@ test('the Marina trail\'s kite fliers still stand, and their kites still swing a
   assert.ok(flatView.indexOf('kites.forEach((k) => k.update(clock, camera));') < flatView.indexOf('for (const r of riders) {'));
   assert.ok(flatCore.indexOf('k.pose = trailKitePose(f, i, clock);') < flatCore.indexOf('for (const r of riders) {'));
   assert.ok(view.includes('fliers = kites.map((k) => k.person);') && view.includes('fliers,'));
-  assert.ok(read('waterfront/main.js').includes('guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people());'));
-  assert.ok(drive.includes('trailLife = createTrailLife(typeof given === \'string\' ? JSON.parse(given) : given, { ground });'));
+  // (a mission's people join them in the game, main.js `missions()?.people?.()`: the drive runs no missions)
+  assert.ok(read('waterfront/main.js').includes('guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people(),missions()?.people?.() ?? []);'));
+  assert.ok(drive.includes('trailLife = createTrailLife(typeof given === \'string\' ? JSON.parse(given) : given, { ground, lane: makeBikeLane(curbs.segments), laneTop: routeStoneTop });'));
   // (main.js hands the trail life its own `ground`: the core's is the road ground the kites' reels stand on too)
-  assert.ok(read('waterfront/main.js').includes('const trailLife = createTrailLife(scene,{trail:bikeTrail,ground,curbTop:trailCurbTop,harborGrade,low});'));
+  assert.ok(read('waterfront/main.js').includes('const trailLife = createTrailLife(scene,{trail:bikeTrail,ground,curbTop:trailCurbTop,harborGrade,low,'));
   assert.ok(drive.includes('const ground = (x, z) => roadGround(world, x, z);'));
 });
 
@@ -5884,7 +6062,7 @@ test('the cable cars still run, meet the cab, give way to and are given way by t
     'function hash(a, b) {', 'let h = (a * 374761393 + b * 668265263) >>> 0;', 'h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;', 'return (h >>> 8) / 16777216;',
     "const out = [['stand', 0, 0.72, -2.32, 0, 'gripman'], ['stand', 0.38, 0.72, 3.78, -Math.PI / 2, 'conductor']];",
     'for (const z of [-3.55, -2.95, -2.35, -1.75, -1.15]) if (hash(id, k++) < 0.72) out.push([\'sit\', s * 0.98, 1.08, z, s > 0 ? -Math.PI / 2 : Math.PI / 2, \'rider\']);',
-    'for (const z of [-3.25, -1.95, -0.85, 2.0]) if (hash(id, k++) < 0.55) out.push([\'stand\', s * 1.43, 0.49, z, s > 0 ? -Math.PI / 2 + 0.5 * s : Math.PI / 2 + 0.5 * s, \'board\']);',
+    'for (const z of [-3.25, -1.95, -0.85, 3.25]) if (hash(id, k++) < 0.55) out.push([\'stand\', s * 1.43, 0.49, z, s > 0 ? -Math.PI / 2 + 0.5 * s : Math.PI / 2 + 0.5 * s, \'board\']);',
   ];
   const QUEUES = [
     'let left = 0.4, made = 0;', 'for (let i = 1; i < q.length && made < 11; i++) {',
@@ -5928,7 +6106,7 @@ test('the cable cars still run, meet the cab, give way to and are given way by t
     "import * as turnaroundSite from './hyde-pier/turnaround-site.mjs';",
     'const ground = (x, z) => roadGround(world, x, z);',
     "const cablecars = createCablecars(scene, { roads, ground, site: turnaroundSite, quality: low ? 'low' : 'high',",
-    "let transitPeople = transit.people(), guests = trailLife.fliers;",
+    "let transitPeople = keepRiders(transit.people()), guests = trailLife.fliers;",
     '...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...cablecars.nearby(point),',
     "rails: (held) => { streetcars.setHold?.(held); cablecars.setHold?.(held); },",
     'cablecars.reset();',
@@ -5946,7 +6124,7 @@ test('the cable cars still run, meet the cab, give way to and are given way by t
     'if (!aboard) addVehicle(car, CAR.halfLength, CAR.halfWidth);',
     'cablecars.update({ dt: DT, vehicles: cableVehicles, people: walking.player ? guests.concat(walking.player) : guests,',
     'aspect: (node, edge) => signalAspect(intersections.controls, node, edge, simTick), driven: cableDriven });',
-    'guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people());',
+    'guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people(),missions()?.people?.() ?? []);',
     'cablecars.view(camera, dt, onCableNow ?',
   ], 'main.js');
   inOrder(race, ["case 'grid': {", 'body?.rails?.(railHoldFor(course));', "case 'end':", 'body?.rails?.(null);'], 'race/index.js');
@@ -6030,8 +6208,42 @@ test('the cable cars still run, meet the cab, give way to and are given way by t
   assert.deepEqual(missed, [], 'lines of the game or of the app that have moved');
 });
 
+test('the sound bank is still one recording sliced by frame, and the captures slice it as the game does', () => {
+  const bank = read('waterfront/sound-bank.mjs'), street = read('waterfront/street-audio.js');
+  const cabin = read('visionos/tools/capture-cabin-contact.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  inOrder(bank, [
+    "import bank from './sound-bank.json' with { type: 'json' };",
+    "const res = await fetch(CITY_ASSET_ROOT + 'audio/' + bank.file, { priority: 'low' });",
+    'const data = await ctx.decodeAudioData(await res.arrayBuffer());', 'const scale = data.sampleRate / 48000;',
+    "if (Math.abs(data.length - bank.frames * scale) > .09 * data.sampleRate) throw Error('Truncated effects');",
+    'const pcm = data.getChannelData(0);', 'const from = Math.round(start * scale), count = Math.round(size * scale);',
+    'const buffer = ctx.createBuffer(1, count, data.sampleRate);', 'buffer.copyToChannel(pcm.subarray(from, from + count), 0);',
+  ], 'sound-bank.mjs');
+  // (street audio plays the bank's clips by name; its one-file recordings only when the bank fails)
+  inOrder(street, ["const { clips: sounds, ready } = soundBank(ctx);", 'ready.then(ok => {', 'if (ok) return;'], 'street-audio.js');
+  // (the cabin's contact clips: the bank sliced in the page as soundBank() slices it)
+  inOrder(cabin, [
+    'const data = window.__bank, scale = data.sampleRate / 48000;',
+    'if (Math.abs(data.length - frames * scale) > .09 * data.sampleRate)',
+    'const from = Math.round(start * scale), count = Math.round(size * scale);',
+    'decoded.copyToChannel(data.getChannelData(0).subarray(from, from + count), 0);',
+  ], 'capture-cabin-contact.mjs');
+  assert.deepEqual(missed, [], 'lines of the game or of the tools that have moved');
+});
+
 test('the cable cars still sound as cable-car/audio.js does, and the app hears them by its rules', () => {
   const audio = read('waterfront/cable-car/audio.js'), rules = read('waterfront/cable-car/audio-rules.mjs'), main = read('waterfront/main.js');
+  const bank = read('waterfront/sound-bank.mjs');
   const core = read('visionos/core/drive-core.mjs'), kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/CableCars.swift');
   const app = read('visionos/FogCityVision/Sources/CableCarAudio.swift'), session = read('visionos/FogCityVision/Sources/DriveSession.swift');
   const loop = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveLoop.swift');
@@ -6050,16 +6262,21 @@ test('the cable cars still sound as cable-car/audio.js does, and the app hears t
     'export const EARSHOT = Object.freeze({ hum: 45, bell: 170, clack: 80 });', 'const NEAR = Object.freeze({ hum: 4, bell: 8, clack: 4 });',
     'if (!(metres < far)) return 0;', 'if (metres <= near) return 1;', 'const u = 1 - (metres - near) / (far - near);', 'return u * u;',
   ], 'audio-rules.mjs');
+  // (the sound bank's recordings: the bell, a wheel's burst and the hum's loop, captured from them)
   inOrder(audio, [
+    "import { playEffect, rollingEffect } from '../sound-bank.mjs';", "const cable = rollingEffect(ctx, bus, 'cable');",
+    "if (playEffect(ctx, bus, 'bell', volume * 1.3, 1, at)) return;", "if (playEffect(ctx, bus, 'track', volume, 1, at)) return;",
     'frame({ listener, events = [], track = Infinity, aboard = false, muted = false }) {',
     "const target = muted ? 0 : earshotGain('hum', aboard ? 0 : track) * (aboard ? 1.3 : 1);",
-    'hum.gain.setTargetAtTime(target * 0.09, ctx.currentTime, 0.25);',
+    'hum.gain.setTargetAtTime(cable(target * .13) ? 0 : target * 0.09, ctx.currentTime, 0.25);',
     'const d = Math.hypot(ev.x - listener.x, (ev.y ?? 0) - (listener.y ?? 0), ev.z - listener.z);',
     "const g = earshotGain('bell', ev.player || aboard ? Math.min(d, 6) : d);",
     'for (let k = 0; k < Math.min(4, ev.count ?? 2); k++) strike(k * 0.32, 0.3 * g);',
     "const g = earshotGain('clack', aboard ? Math.min(d, 3) : d);", 'if (g <= 0 || !(ev.v > 0.3)) continue;',
     'const truck = 4.7 / ev.v, axle = 0.84 / ev.v;', 'for (const t of [0, axle, truck, truck + axle]) clack(t, 0.22 * g);',
   ], 'cable-car/audio.js');
+  // (the hum's loop eased to its level as the bank's rolling voices are)
+  inOrder(bank, ['export function rollingEffect(ctx, bus, id) {', 'src.loop = true;', 'voice.level.gain.setTargetAtTime(gain, t, .045);'], 'sound-bank.mjs');
   inOrder(main, [
     'cableAudio = createCableAudio(audioContext, bus);',
     'cableAudio?.frame({ listener: camera.position, events: cablecars.events(), track: cablecars.trackDistance(camera.position.x, camera.position.z), aboard: onCableNow, muted });',
@@ -6076,7 +6293,7 @@ test('the cable cars still sound as cable-car/audio.js does, and the app hears t
     'let d = (dx * dx + dy * dy + dz * dz).squareRoot()',
     'let strikes = min(play.strikes, max(event.count ?? 2, 0))',
     'guard g > 0, v > play.clackMinV else { return [] }', 'let truck = play.truckM / v', 'let axle = play.axleM / v', 'for delay in [0, axle, truck, truck + axle] {',
-    'return target + (current - target) * exp(-dt / 0.25)',
+    'return target + (current - target) * exp(-dt / 0.045)',
   ], 'CableCars.swift');
   inOrder(loop, ['cableCarsBefore = cableCarsNow; cableCarsNow = core.cableCarPoses()', 'events += core.cableCarSounds()'], 'DriveLoop.swift');
   // (the game's level only: RealityKit adds no fall-off of its own)
@@ -6101,37 +6318,56 @@ test('the dashboard map is still drawn as instruments.js drawMap and street-map.
       if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
     }
   };
+  // (the player's own goal on the city map, `ownGoal`, has no line of the route: the drive has no city map, so always the line)
   inOrder(instruments, [
-    'const map = createStreetMap(geography);', 'function drawMap(car, position, target) {', 'scale = 1.12,', 'heading = car.heading;',
+    'const map = createStreetMap(geography);',
+    'let letters = 22, tall = 1, namesMost = 4, lettersAt = -Infinity, keep = [];',
+    'if (shown) { letters = 12 * canvas.width / shown; tall = (canvas.height / canvas.clientHeight) / (canvas.width / shown); namesMost = shown > 150 ? 4 : 2; }',
+    'function drawMap(car, position, target, street = null, ownGoal = false) {', 'scale = 1.12,', 'heading = car.heading;',
     'ctx.setTransform(1, 0, 0, 1, 0, 0);', "ctx.fillStyle = '#203134';", 'ctx.fillRect(0, 0, w, h);', 'ctx.translate(w * 0.5, h * 0.7);',
     'ctx.scale(scale, scale);', 'ctx.rotate(-heading);', 'map.draw(ctx, car);', 'ctx.beginPath();',
-    'const from = Math.max(0, position.s - 260),', 'to = Math.min(route.length, position.s + 290);', 'for (let s = from; s <= to; s += 3) {',
+    'const from = ownGoal ? Infinity : Math.max(0, position.s - 260),', 'to = Math.min(route.length, position.s + 290);', 'for (let s = from; s <= to; s += 3) {',
     "ctx.strokeStyle = '#e4ba69';", 'ctx.lineWidth = 4;', 'ctx.stroke();', 'if (target) {', 'ctx.arc(target.x - car.x, target.z - car.z, 6, 0, Math.PI * 2);',
-    "ctx.strokeStyle = '#96f3d1';", 'ctx.lineWidth = 3;', 'ctx.rotate(heading);', 'ctx.moveTo(0, -11);', 'ctx.lineTo(7, 8);', 'ctx.lineTo(0, 5);',
+    "ctx.strokeStyle = '#96f3d1';", 'ctx.lineWidth = 3;', 'sizeLetters();',
+    'map.names(ctx, car, { w, h, scale, cx: w * 0.5, cy: h * 0.7, tall, keep }, letters, street, namesMost);',
+    'ctx.rotate(heading);', 'ctx.moveTo(0, -11);', 'ctx.lineTo(7, 8);', 'ctx.lineTo(0, 5);',
     'ctx.lineTo(-7, 8);', 'ctx.closePath();', "ctx.fillStyle = '#fff2cd';", 'ctx.fill();', 'ctx.lineWidth = 1.4;', "ctx.strokeStyle = '#16272b';",
+    'const { here, ahead } = map.streets(car, !target);', 'drawMap(car, pos, target, here, Boolean(goal));',
   ], 'instruments.js');
   inOrder(streetMap, [
     'const SIZE = 768,', 'SCALE = 1.12,', 'RADIUS = SIZE / (2 * SCALE);', 'const START_M = 45,', 'HARD_M = 100,', 'START_TURN = 0.85,', 'SLICE_MS = 2,', 'CHUNK = 120;',
+    'yield* paintAtlasSteps(ink, atlas, position, RADIUS, SIZE, 1, heading, CHUNK, false);',
     'function draw(ctx, car) {', 'paint(car, car.heading);', 'ctx.translate(cached.x - car.x, cached.z - car.z);', 'ctx.rotate(cached.heading);',
     'ctx.drawImage(sheets[front].sheet, -RADIUS, -RADIUS, RADIUS * 2, RADIUS * 2);',
+    'function names(ctx, car, view, size, skip, most) {', 'ctx.setTransform(1, 0, 0, 1, 0, 0);', 'ctx.font = `700 ${size}px system-ui, sans-serif`;',
+    "ctx.strokeStyle = '#0d1a1d';", "ctx.fillStyle = '#fff4d8';",
+    'for (const n of shownNames) { ctx.setTransform(1, 0, 0, view.tall ?? 1, n.px, n.py); ctx.strokeText(n.text, 0, 0); ctx.fillText(n.text, 0, 0); }',
   ], 'street-map.js');
-  // (the kit takes a sheet's names to start at their font: nothing before them sets one)
-  inOrder(atlas, ['if(typeof c.fillText!=="function")return;', 'const font=():void=>{c.font=`600 ${10*pixelRatio}px system-ui`;'], 'map-atlas.ts');
-  assert.equal((atlas.slice(0, atlas.indexOf('if(typeof c.fillText!=="function")return;')).match(/c\.font=/g) ?? []).length, 0, 'map-atlas.ts sets a font before the names');
+  // (the sheet is painted without names since Dec 24: the atlas's names return at once)
+  inOrder(atlas, ['if(!names||typeof c.fillText!=="function")return;', 'const font=():void=>{c.font=`600 ${10*pixelRatio}px system-ui`;'], 'map-atlas.ts');
+  assert.equal((atlas.slice(0, atlas.indexOf('if(!names||typeof c.fillText!=="function")return;')).match(/c\.font=/g) ?? []).length, 0, 'map-atlas.ts sets a font before the names');
   inOrder(page, ['<canvas id="map" width="384" height="248" aria-label="Street map and route"></canvas>'], 'index.html');
-  inOrder(style, ['#navcard {', 'width: 190px;', '#map {', 'width: 100%;', 'height: 96px;'], 'style.css');
-  inOrder(main, ['instruments = createInstruments(route, { world, roads, districts, boundary });', '} else instruments.paint(', 'car,', 'pos,', 'fare,', 'fareTarget(fare),'], 'main.js');
+  inOrder(style, ['#navcard {', 'width: 190px;', '#map {', 'width: 100%;', 'height: 118px;'], 'style.css');
+  inOrder(main, ['instruments = createInstruments(route, { world, roads, districts, boundary }),', '} else instruments.paint(', 'car,', 'pos,', 'fare,', 'fareTarget(fare),'], 'main.js');
   inOrder(core, [
     'function mapView() {', 'const sheet = streetMap.view({ x: car.x, z: car.z, heading: car.heading });',
     'const way = navigation, s = way.nearest(car.x, car.z).s, line = [];', 'const from = Math.max(0, s - 260), to = Math.min(way.length, s + 290);',
     'for (let at = from; at <= to; at += 3) {', 'const target = shift ? shift.target() : null;',
+    'const { here = null } = streetMap.streets({ x: car.x, z: car.z, heading: car.heading }, false) ?? {};',
+    'const names = streetMap.names({ x: car.x, z: car.z, heading: car.heading }, here);',
   ], 'drive-core.mjs');
+  inOrder(read('visionos/core/street-map.mjs'), [
+    'const w = 384, h = 248, shownW = 190, shownH = 118;',
+    'return Object.freeze({ w, h, shownW, shownH, scale: 1.12, cx: w * 0.5, cy: h * 0.7, letters: 12 * w / shownW, tall: (h / shownH) / (w / shownW), most: shownW > 150 ? 4 : 2 });',
+    'map.names(canvas.getContext(), car, { w: DASH.w, h: DASH.h, scale: DASH.scale, cx: DASH.cx, cy: DASH.cy, tall: DASH.tall, keep: [] }, DASH.letters, street, DASH.most);',
+  ], 'core/street-map.mjs');
   inOrder(kit, [
-    'public static let dashWidth: CGFloat = 384', 'public static let dashHeight: CGFloat = 248', 'public static let dashShownAspect: CGFloat = 190.0 / 96.0',
+    'public static let dashWidth: CGFloat = 384', 'public static let dashHeight: CGFloat = 248', 'public static let dashShownAspect: CGFloat = 190.0 / 118.0',
     'if let ground = colour("#203134")', 'context.translateBy(x: width * 0.5, y: height * 0.7)', 'context.scaleBy(x: 1.12, y: 1.12)', 'context.rotate(by: -heading)',
     'context.translateBy(x: CGFloat(picture.centre[0] - carX), y: CGFloat(picture.centre[1] - carZ))', 'context.rotate(by: CGFloat(picture.heading))',
     'if let ink = colour("#e4ba69")', 'context.setLineWidth(4)', 'radius: 6, startAngle: 0, endAngle: .pi * 2', 'if let ink = colour("#96f3d1")', 'context.setLineWidth(3)',
-    'context.rotate(by: heading)', 'arrow.move(to: CGPoint(x: 0, y: -11))', 'arrow.addLine(to: CGPoint(x: 7, y: 8))', 'arrow.addLine(to: CGPoint(x: 0, y: 5))',
+    'context.restoreGState()', 'if withNames, let names = view.names, !names.ops.isEmpty {', 'paint(words: names.words, ops: names.ops, into: context, base: .identity)',
+    'context.translateBy(x: width * 0.5, y: height * 0.7)', 'context.scaleBy(x: 1.12, y: 1.12)', 'arrow.move(to: CGPoint(x: 0, y: -11))', 'arrow.addLine(to: CGPoint(x: 7, y: 8))', 'arrow.addLine(to: CGPoint(x: 0, y: 5))',
     'arrow.addLine(to: CGPoint(x: -7, y: 8))', 'if let ink = colour("#fff2cd")', 'context.setLineWidth(1.4)', 'if let ink = colour("#16272b")',
   ], 'StreetMap.swift');
   inOrder(loop, ['if ticks > 0 || restarted || map == nil, let view = core.mapView() {', 'if view.sheet.fresh { mapSheet = core.mapSheet(for: view) }'], 'DriveLoop.swift');
@@ -6236,21 +6472,26 @@ test('the Marina harbour\'s walkways and railing still meet the car as harbor-gr
   // -- grade.mjs: the grade measures its model on the ground before it, and keeps that ground's samples for originalGround
   inOrder(grade, [
     'export function gradeHarborWorld(world, roads, options = {}) {',
-    'const original = (x, z) => meshGroundHeight(world, x, z);',
+    // (meshGroundReader: meshGroundHeight's heights, the tile kept between questions)
+    'const original = meshGroundReader(world); // (the heights are written after the last question)',
     'const model = options.model ?? buildGradeModel({ roads, ground: original, ...options });',
     "if (!copies.has(g)) copies.set(g, { ...g, heights: g.heights.slice() });",
     'edits.push(value - before); undo.push([g, k, before]); g.heights[k] = value;',
     'export function originalGround(world) {',
     'const o = g && r.original.get(g);',
   ], 'harbor-grade/grade.mjs');
+  inOrder(read('src/sim/world.ts'), ['export function meshGroundReader(world: World): (x: number, z: number) => number {', 'if (!g) return meshGroundHeight(world, x, z);', 'return g.surveyedWater?.(x, z) !== true ? heightOnField(g, x, z) : 0;'], 'world.ts meshGroundReader');
   inOrder(main, HARBOR_MAIN_LINES, 'main.js');
   // (main.js: the roadside's nearby, with the railing, among what is near; the grade before the world's other users)
-  inOrder(main, ['const street = harborGrade.wrapRoadside(', 'return [...runClub.nearby(point), ...streetFurniture.nearby(point), ...shopLeaves,', '...street.nearby(point), ...presidio.nearby(point),'], 'main.js (near)');
+  inOrder(main, ['const street = harborGrade.wrapRoadside(', 'const things = [...runClub.nearby(point), ...streetFurniture.nearby(point), ...shopLeaves,', '...street.nearby(point), ...presidio.nearby(point),'], 'main.js (near)');
   inOrder(read('waterfront/world.mjs'), ['gradeHarborWorld(world, roads);'], 'world.mjs');
   // -- the core's model and index.js's, over it
   inOrder(mirror, [
     "if (!original.has(g)) original.set(g, { ...g, heights: g.heights.slice() });",
-    'return originalGround(Object.create(world, { harborGrade: { value: { original } } }));',
+    'const before = Object.create(world, { harborGrade: { value: { original } } });',
+    'if (!world.tileGround) return originalGround(before);',
+    // (meshGroundReader's own: a tile's lattice where its survey does not say sea, else 0)
+    'return g.surveyedWater?.(x, z) !== true ? heightOnField(original.get(g) ?? g, x, z) : 0;',
     'const model = buildGradeModel({ roads, ground: harborGroundBefore(record, world) });',
     'const ground = (x, z) => meshGroundHeight(world, x, z);',
     'const surfaces = harborSurfaces(model, world, ground);',
@@ -6354,12 +6595,13 @@ test('a fare\'s kerb is still held clear as main.js, fare-kerb.mjs and street-li
     'if (simTick % 30 === 0 && fareKerb.release(taxiPark?.car ?? car, fareTarget(fare) ? fare : race.active() ? parkTrip?.fare : null)) city.streetLife.clearway?.(fareKerb.zone());',
     'if (open && recoverCab(open, { rescue: true })) return;',
   ], 'main.js');
-  inOrder(main, ['const sceneFocus = mode === \'flight\' ? flight.pose : walking.player ?? car;', 'city.update(sceneryViewer, dt, camera, simTick, walking.player);'], 'main.js frame');
+  inOrder(main, ['const sceneFocus = mode === \'flight\' ? flight.pose : walking.player ?? car;', 'city.update(sceneryViewer, dt, camera, filmScenery ? filmScenery.tick : simTick, walking.player, filmScenery ? filmScenery.seconds : null);'], 'main.js frame');
   // -- street-life/index.js: a tile's plan leaves out the cars in the clearway beyond CLEARWAY_VIEW_M of the eye; plannedOver; standingCars
   inOrder(life, [
     'return [ix * 500, iz * 500, ix * 500 + 500, iz * 500 + 500];',
     'function plan(t, eye = null) {',
-    't.cars = withoutTaken(cars, taken);',
+    // (since Dec 24 a planned car that overlaps one already planned is left out: the scenery's record is the game's plan)
+    't.cars = clearOfOthers(withoutTaken(cars, taken), (c) => carsNear(c.x, c.z, 12));',
     'if (clearBox !== null) {',
     'const all = t.cars.length;',
     't.cars = t.cars.filter((c) => {',
@@ -6373,7 +6615,8 @@ test('a fare\'s kerb is still held clear as main.js, fare-kerb.mjs and street-li
     'clearway(zone = []) { clearZone = zone.map(({ x, z, r }) => ({ x, z, r })); clearBox = clearwayBox(clearZone); return clearZone.length; },',
     'plannedOver(box) {', 'if (!box) return false;', 'const pad = 3;',
     'for (let i = Math.floor((box[0] - pad) / 500); i <= Math.floor((box[2] + pad) / 500); i++) for (let j = Math.floor((box[1] - pad) / 500); j <= Math.floor((box[3] + pad) / 500); j++)',
-    'if (!tiles.get(`t${i}_${j}`)?.planned) return false;',
+    // (a tile streamed in with no buildings plans no cars and counts as planned: the core's tiles are planned as streamed)
+    'if (!tiles.get(`t${i}_${j}`)?.planned && !isBare(`t${i}_${j}`)) return false;',
     'standingCars(box) {',
   ], 'street-life/index.js');
   // -- city.js and the streamer: the radius, the hysteresis, the focus's lead, the reselect step
@@ -6474,7 +6717,7 @@ test('the garage and shop are still the game\'s: progress/index.js\'s marker, ho
   ], 'core/progress-session.mjs marker');
   // -- the race's hook (index.js) and where the race calls it (race/index.js), and the core's
   inOrder(index, [
-    'if (v !== \'taxi\') return tune;',
+    'if (!PLAYER_CARS.includes(v)) return tune; // (upgrades fit the player\'s own car: a won car races as the game already races it)',
     'return upgradedTune(tune, store.get().owned.upgrade, { stock: stock() });',
     'const out = recordRace(d.rivals, race, d.races);',
     'if (!out.counted) return;',
@@ -6484,9 +6727,22 @@ test('the garage and shop are still the game\'s: progress/index.js\'s marker, ho
     `if (e.type === 'offer') rows.push(['${GARAGE_WORDS.rowRematch}', first + '${GARAGE_WORDS.rowAsks}' + COURSE_NAMES[STORIES[e.rival].home]]);`,
     `if (e.type === 'won') rows.push(['${GARAGE_WORDS.rowGarage}', (itemOf('car', e.car)?.name ?? 'The car') + '${GARAGE_WORDS.rowCarYours}']);`,
     `if (lastRace.stock) rows.push(['${GARAGE_WORDS.rowCar}', '${GARAGE_WORDS.rowStock}']);`,
-    'const want = store.get().owned.upgrade.includes(\'nitro-tank\') && !stock() && (ctx.vehicle?.() ?? \'taxi\') === \'taxi\';',
-    'const f = Math.max(0, Math.min(1, (units - BOOST.max) / BOOST.pip));',
   ], 'progress/index.js hooks');
+  // (the tank's ninth bottle: the tune's cap on the race meter, the HUD's rack of four and a number past it,
+  // as the kit's NOSRack splits the meter and the app's NOSMeter draws it)
+  inOrder(read('waterfront/progress/upgrades.mjs'), ["'nitro-tank': Object.freeze({ boostCap: BOOST.max + BOOST.pip }),", "if (ids.includes('nitro-tank')) out.boostCap = UPGRADE_EFFECT['nitro-tank'].boostCap;"], 'progress/upgrades.mjs');
+  inOrder(read('waterfront/race/race-car.mjs'), ['let boost = tune?.boostCap && rc.boost.cap !== tune.boostCap ? { ...rc.boost, cap: tune.boostCap } : rc.boost;'], 'race/race-car.mjs');
+  inOrder(read('waterfront/race/hud-boost.js'), [
+    'for (let i = 0; i < BOOST.rack; i++) {',
+    'const more = Math.max(0, Math.ceil(units / BOOST.pip - 1e-6) - BOOST.rack), shown = units - more * BOOST.pip;',
+    'const fill = Math.max(0, Math.min(1, (shown - i * BOOST.pip) / BOOST.pip));',
+    'cells.hidden = !more;', "count.textContent = '+' + more;",
+  ], 'race/hud-boost.js');
+  inOrder(race, ['boost: { pip: BOOST.pip, pips: (progress()?.bottles?.() ?? BOOST.pips), max: (progress()?.bottles?.() ?? BOOST.pips) * BOOST.pip, rack: BOOST.rack },'], 'core/race-session.mjs rack');
+  inOrder(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveFields.swift'), [
+    'let more = Swift.max(0, Int((held - 1e-6).rounded(.up)) - rack), shown = held - Double(more)',
+    'let fills = (0..<rack).map { i in Swift.min(1, Swift.max(0, shown - Double(i))) }',
+  ], 'DriveFields.swift NOSRack');
   inOrder(session, [
     'return upgradedTune(tune, store.get().owned.upgrade, { stock: false });',
     'const r = recordRace(d.rivals, race, d.races);',
@@ -6501,7 +6757,7 @@ test('the garage and shop are still the game\'s: progress/index.js\'s marker, ho
   inOrder(race, ['if (base) base = progress()?.raceTune?.(base) ?? base;'], 'core/race-session.mjs tune');
   inOrder(race, [
     'try { progress()?.raceFinished?.({ id: session + \':\' + e.raceId, order: keys, position: place, how: e.how, course: course.id, rematch: null }); }',
-    'boost: { pip: BOOST.pip, pips: (progress()?.bottles?.() ?? BOOST.pips), max: (progress()?.bottles?.() ?? BOOST.pips) * BOOST.pip },',
+    'boost: { pip: BOOST.pip, pips: (progress()?.bottles?.() ?? BOOST.pips), max: (progress()?.bottles?.() ?? BOOST.pips) * BOOST.pip, rack: BOOST.rack },',
   ], 'core/race-session.mjs');
   inOrder(core, [
     'const walletMeter = {',
@@ -6643,7 +6899,7 @@ test('the other courses are still raced as race/index.js races a pick from its c
   ], 'core/race-session.mjs');
   if (/forfeit\.(begin|stage|end|recover)/.test(race) || /forfeit\.(begin|stage|end|recover)/.test(core)) missed.push('the core still keeps a forfeit record: leaving a race is free in the game');
   inOrder(core, ['if (race && !race.openingRun() && race.active()) {', 'race.stop();', 'onEnd: () => { if (navigation !== route) legTo(route); },',
-    'if (other) legTo(other.course.route);', 'if (!picked) reserveParkRide();'], 'core/drive-core.mjs');
+    'if (other) legTo(other.course.route);', 'if (!picked && loopFare) reserveParkRide();'], 'core/drive-core.mjs');
   inOrder(race, ["if (e.type === 'end' && !course.opening) env.onEnd?.();"], 'core/race-session.mjs end');
   // -- the course's streets from its grid to its end (main.js onGrid, onEnd), and each course its own gate
   inOrder(index, [

@@ -141,14 +141,17 @@ async function fileMeshes(tile) {
  * hidden, and a re-pointed one that still has area is added as the game has it. One whose range grew
  * or shrank (the game spliced pieces in) is hidden whole and the game's triangles of it added. What
  * the game holds outside every range (a street-spans mesh is all its own) is added. Additions carry
- * their corners as the game has them, so a vertex it moved goes with them; a file vertex the game
- * moved under a triangle it kept is an error (none does).
+ * their corners as the game has them, so a vertex it moved goes with them; a triangle the game kept
+ * whose corner it moved (city.js's newer tile corrections set some buildings' feet on the street:
+ * 0.125 m at t-10_-3) is hidden and added as the game has it, as a re-pointed one is.
  */
 export function diffMesh(file, game) {
   const O = file?.index ?? [], F = game.index, v = game.vertices;
   const hide = [], add = [], owners = [];
   const tri = (A, t) => [A[t * 3], A[t * 3 + 1], A[t * 3 + 2]];
   const flat = (t) => t[0] === t[1] && t[0] === t[2];
+  /** The file's vertex `k` is not where the game has it. */
+  const moved = (k) => Math.hypot(v.position[k * 3] - file.position[k * 3], v.position[k * 3 + 1] - file.position[k * 3 + 1], v.position[k * 3 + 2] - file.position[k * 3 + 2]) > 0.001;
   const gameRanges = new Map(game.ranges.map(([id, first, count]) => [id, [first, count]]));
   const inRange = new Uint8Array(F.length / 3), keptFile = new Set();
   for (const [id, first, count] of file?.ranges ?? []) {
@@ -158,7 +161,7 @@ export function diffMesh(file, game) {
     if (g[1] === count) {
       for (let k = 0; k < count / 3; k++) {
         const a = tri(O, first / 3 + k), b = tri(F, g[0] / 3 + k);
-        if (a[0] === b[0] && a[1] === b[1] && a[2] === b[2]) { a.forEach((x) => keptFile.add(x)); continue; }
+        if (a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && !a.some(moved)) { a.forEach((x) => keptFile.add(x)); continue; }
         hide.push(first / 3 + k);
         if (!flat(b)) { add.push(b); owners.push(id); }
       }

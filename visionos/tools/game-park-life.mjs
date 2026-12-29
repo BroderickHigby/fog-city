@@ -63,14 +63,20 @@ export async function gameParkLife(ground) {
   const { createParkLife } = await gameParkLifeModule();
   const scene = new T.Group();
   const life = createParkLife(scene, ground);
+  // (a camera that looks straight down: index.js viewOf gives it no one way it looks, so no sidewalk group
+  // waits out of its picture, as on the headset, whose eye is all round)
   const camera = new T.PerspectiveCamera();
+  camera.rotation.set(-Math.PI / 2, 0, 0);
   return {
     life,
-    /** index.js update for an eye ({ x, y, z }) and the player's car ({ x, z, speed }). */
-    update(dt, eye, car) {
+    /**
+     * index.js update for an eye ({ x, y, z }) and the player's car ({ x, z, speed }); `sidewalk(x, z)`
+     * main.js's (the kerbs' stone top or null), which the sidewalk acts stand on.
+     */
+    update(dt, eye, car, sidewalk = null) {
       camera.position.set(eye.x, eye.y, eye.z);
       camera.updateMatrixWorld();
-      return life.update(dt, camera, { car });
+      return life.update(dt, camera, sidewalk ? { car, sidewalk } : { car });
     },
     figures() {
       const top = scene.children.find((c) => c.name === 'park life');

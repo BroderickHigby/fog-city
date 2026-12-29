@@ -139,7 +139,7 @@ final class ParkLifeTests: XCTestCase {
         let (scene, shapes, file) = try props()
         XCTAssertEqual(scene.source, "waterfront/park-life/props.js")
         XCTAssertEqual(scene.part, 14)
-        XCTAssertEqual(scene.kinds.count, 38)
+        XCTAssertEqual(scene.kinds.count, 49)
         XCTAssertEqual(Array(scene.kinds.suffix(3)), ["bubble", "board", "string"])
         XCTAssertEqual(shapes.shapes.map(\.name), scene.kinds)
         let first = scene.firstMaterial, materials = file.header.materials
@@ -257,8 +257,10 @@ final class ParkLifeTests: XCTestCase {
         XCTAssertEqual(ParkGroupMesh.srgb8(SIMD3(0.5, 0.2140, 0.0031308 / 2)), SIMD3(188, 127, 5))
     }
 
-    /// At the Ferry Building every park is far: the drive tells no group, and the loop carries that.
-    func testTheDriveTellsTheParkAsleepAtTheStart() throws {
+    /// At the Ferry Building the plaza across The Embarcadero has its four groups (the game's park
+    /// life since Dec 22: a juggler, a stand-up, tourists taking a picture, someone on the phone):
+    /// before its first tick the drive tells none, after it they are live, and the loop carries them.
+    func testTheDriveTellsThePlazasGroupsAtTheStart() throws {
         let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice)
         XCTAssertEqual(core.parkLifeVersion(), 0)
         let info = try XCTUnwrap(core.parkLife(), "the drive has park life")
@@ -266,19 +268,27 @@ final class ParkLifeTests: XCTestCase {
         XCTAssertEqual(info.part, 12)
         XCTAssertTrue(info.groups.isEmpty)
         XCTAssertTrue(core.parkLifePoses().isEmpty)
-        XCTAssertEqual(info.props?.count, 38)
+        XCTAssertEqual(info.props?.count, 49)
         XCTAssertEqual(info.prop, 14)
         XCTAssertTrue(core.parkPropPoses().isEmpty)
         let loop = DriveLoop(core: core, slice: try SliceData.load(Paths.slice), eye: SIMD3(-0.37, 1.155, 0.855), plan: .cruise)
         XCTAssertEqual(loop.standing().parkLife?.groups.count, 0)
         var reads = 0
+        var last: DriveLoop.Output?
         for _ in 0..<30 {
             let out = loop.update(dt: 1.0 / 90, inputs: DriveLoop.Inputs())
-            XCTAssertEqual(out.parkLife?.groups.count, 0)
-            XCTAssertTrue(out.parkPoses.isEmpty)
-            XCTAssertTrue(out.parkProps.isEmpty)
             reads = out.parkRead
+            last = out
         }
+        let out = try XCTUnwrap(last)
+        let groups = try XCTUnwrap(out.parkLife?.groups)
+        var plaza: [String] = []
+        for group in groups where group.venue == "plaza" { plaza.append(group.activity) }
+        XCTAssertEqual(plaza.sorted(), ["juggler", "phone-pacer", "standup", "tourist-photo"])
+        var parts = 0
+        for group in groups { parts += group.partCount }
+        XCTAssertEqual(out.parkPoses.count, parts * 12, "a pose for every part of every live group")
+        XCTAssertFalse(out.parkProps.isEmpty, "the plaza's camera and the acts' props")
         XCTAssertGreaterThan(reads, 1, "read again after the ticks")
     }
 }

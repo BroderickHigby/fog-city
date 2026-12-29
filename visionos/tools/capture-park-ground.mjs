@@ -312,6 +312,8 @@ export function readParkGround() {
     if (sha(bytes) !== f.sha256) throw new Error(`park ground: ${f.file} is not the one its record names`);
     files.set(f.file, bytes);
   }
+  // (a drive that reaches no part of the park has no geometry: `none` says why)
+  if (!record.geometry) return { record, files, geometry: [] };
   const geo = readFileSync(new URL(PARK_GEOMETRY, PARK_DIR));
   if (sha(geo) !== record.geometry.sha256) throw new Error('park ground: park-ground.geo is not the one its record names');
   return { record, files, geometry: decodeGeometry(inflateSync(geo)) };
@@ -630,7 +632,26 @@ export async function captureParkGround({ port = 5197, log = console.log, probe 
   if (moved.length) throw new Error(`park ground: golden-gate-park/index.js no longer makes the patches as this tool has them: ${moved.join(' | ')}`);
   const slice = readSlice(), sites = parkBlocks(slice), segments = waySegments(slice);
   const t0 = Date.now(), at = () => `${((Date.now() - t0) / 1000).toFixed(0)} s`;
-  log(`park ground: ${sites.map((s) => `${s.id} ${s.blocks.length} blocks`).join(', ')}`);
+  log(`park ground: ${sites.map((s) => `${s.id} ${s.blocks.length} blocks`).join(', ') || 'no patch on the drive'}`);
+  // (a drive that reaches no part of the park: since 2026-12-24 the game's ride after the opening race goes to Fort Point,
+  // marina-fare.mjs, and the slice no longer takes in the park. Nothing to draw: the record says so, and the scene has none)
+  if (!sites.length && !probe && !onlyEdges) {
+    const edges = await parkEdges(slice);
+    if (!edges.dressed && !edges.tiles) {
+      rmSync(PARK_DIR, { recursive: true, force: true }); mkdirSync(PARK_DIR, { recursive: true });
+      const record = {
+        format: PARK_FORMAT, formatVersion: PARK_FORMAT_VERSION,
+        source: "the running web game's Golden Gate Park ground (waterfront/golden-gate-park/index.js patches, ggp-ground/ground-material.js), drawn by visionos/tools/capture-park-ground.mjs",
+        none: 'the drive reaches no part of Golden Gate Park (the ride after the opening race goes to Fort Point: waterfront/marina-fare.mjs)',
+        nearLawn: NEAR_LAWN, cutoff: PARK_CUTOFF, sites: [], geometry: null,
+        edges: { hash: edgeHash(edges), blockM: EDGE_BLOCK_M, faceSwatch: FACE_SWATCH, bandSwatch: BAND_SWATCH, dressed: 0, chunks: 0, shoulderTiles: 0, triangles: {}, families: {} },
+        errors: [], inputs: parkInputs(),
+      };
+      writeFileSync(PARK_FILE, recordJson(record) + '\n');
+      log(`park ground: none on the drive (${at()})`);
+      return record;
+    }
+  }
   const vite = spawn(process.execPath, [fileURLToPath(new URL('node_modules/vite/bin/vite.js', root)), '--port', String(port), '--strictPort', '--host', '127.0.0.1'], { cwd: fileURLToPath(root), stdio: 'ignore' });
   try {
     for (let i = 0; i < 120; i++) { try { if ((await fetch(`http://127.0.0.1:${port}/waterfront/`)).ok) break; } catch {} await new Promise((r) => setTimeout(r, 500)); }

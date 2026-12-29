@@ -7,11 +7,13 @@
 // voices.js in Node, not copied), and kept as a WAV file, committed in
 // visionos/FogCityVision/Resources/CabinContact/ with a record (cabin-contact.json) of what each was
 // made from. export-scene.mjs gives the scene these in place of the recordings as they are; the
-// drive core's 'sound' events name them as before.
+// drive core's 'sound' events name them as before. Since Dec 24 the game's recordings are its
+// sound bank's (waterfront/sound-bank.mjs: one MP3, decoded once and sliced into clips by frame
+// with the table in sound-bank.json; the old one-file-a-clip recordings only for an old offline
+// cache), so each clip is the bank decoded and sliced as the game's own code slices it.
 //
-// As rendered: mono (a stereo recording's two sides mixed as Web Audio mixes stereo into one
-// channel, half each; the headset places the sound), decoded for a 48 kHz context as the browser
-// decodes them for the game, at full level, filtered at the recording's own speed. The game
+// As rendered: mono (the bank is one channel; the headset places the sound), decoded for a 48 kHz
+// context as the browser decodes it for the game, at full level, filtered at the recording's own speed. The game
 // filters after a layer's playback rate, so where the app plays a layer faster or slower the
 // filter's corner moves with it (the plans' rates run 0.8 to 1.3: 2.4 to 3.9 kHz for its 3 kHz).
 // Each render is checked sample by sample against the Web Audio specification's lowpass. Two
@@ -31,12 +33,13 @@ const root = new URL('../../', import.meta.url);
 export const CABIN_DIR = new URL('visionos/FogCityVision/Resources/CabinContact/', root);
 export const CABIN_FILE = new URL('cabin-contact.json', CABIN_DIR);
 export const CABIN_FORMAT = 'fog-city-vision-cabin-contact';
-export const CABIN_FORMAT_VERSION = 1;
+export const CABIN_FORMAT_VERSION = 2;
 export const SAMPLE_RATE = 48000;
 const VOICES = 'waterfront/contact-effects/voices.js';
 const TOOL = 'visionos/tools/capture-cabin-contact.mjs';
-/** The game's recording of a contact clip (street-audio.js fetches audio/<clip>.mp3 from public/). */
-export const recordingOf = (clip) => `public/audio/${clip}.mp3`;
+import { BANK_TABLE, BANK_CODE, bankTable } from './capture-door-sounds.mjs';
+/** The game's recording of the contact clips: its sound bank's one MP3 (street-audio.js plays the bank's clips by name). */
+export const recordingOf = () => `public/audio/${bankTable().file}`;
 
 const sha = (data) => createHash('sha256').update(data).digest('hex');
 const readText = (path) => readFileSync(new URL(path, root), 'utf8');
@@ -94,7 +97,9 @@ export function cabinShade() {
 export function cabinInputs() {
   return {
     [VOICES]: sha(readText(VOICES)),
-    ...Object.fromEntries(CONTACT_CLIPS.map((clip) => [recordingOf(clip), sha(readFileSync(new URL(recordingOf(clip), root)))])),
+    [BANK_TABLE]: sha(readText(BANK_TABLE)),
+    [BANK_CODE]: sha(readText(BANK_CODE)),
+    [recordingOf()]: sha(readFileSync(new URL(recordingOf(), root))),
     render: sha(JSON.stringify({ clips: CONTACT_CLIPS, rate: SAMPLE_RATE, shade: cabinShade() })),
     [TOOL]: sha(readText(TOOL)),
   };
@@ -104,6 +109,8 @@ export function cabinInputs() {
  * How bright a clip is: the energy of its sample-to-sample steps over twice its energy (0 for a
  * steady level, 1 for white noise; most of it is the high end). Muffling lowers it.
  */
+/** Below this a recording has next to no high end to lose (brightness). */
+export const DULL = 0.002;
 export function brightness(samples) {
   let e = 0, d = 0;
   for (let i = 0; i < samples.length; i++) {
@@ -113,10 +120,21 @@ export function brightness(samples) {
   return e > 0 ? d / (2 * e) : 0;
 }
 
-/** Runs in the page (no closures: Playwright sends the source). One recording decoded, as it is and through the cab's lowpass. */
-async function pageRender({ mp3, rate, shade }) {
-  const bytes = Uint8Array.from(atob(mp3), (c) => c.charCodeAt(0));
-  const decoded = await new OfflineAudioContext(1, 1, rate).decodeAudioData(bytes.buffer);
+/**
+ * Runs in the page (no closures: Playwright sends the source). One clip of the sound bank, as it is
+ * and through the cab's lowpass: the bank decoded once (window.__bank) and sliced as
+ * sound-bank.mjs soundBank() slices it (frames scaled to the context's rate, rounded).
+ */
+async function pageRender({ mp3, rate, shade, start, size, frames }) {
+  if (!window.__bank) {
+    const bytes = Uint8Array.from(atob(mp3), (c) => c.charCodeAt(0));
+    window.__bank = await new OfflineAudioContext(1, 1, rate).decodeAudioData(bytes.buffer);
+  }
+  const data = window.__bank, scale = data.sampleRate / 48000;
+  if (Math.abs(data.length - frames * scale) > .09 * data.sampleRate) throw new Error(`a truncated bank: ${data.length} frames`);
+  const from = Math.round(start * scale), count = Math.round(size * scale);
+  const decoded = new OfflineAudioContext(1, 1, rate).createBuffer(1, count, data.sampleRate);
+  decoded.copyToChannel(data.getChannelData(0).subarray(from, from + count), 0);
   const length = decoded.length + Math.round(0.05 * rate);
   const render = async (filtered) => {
     const ctx = new OfflineAudioContext(1, length, rate);
@@ -150,7 +168,7 @@ async function pageRender({ mp3, rate, shade }) {
   const out = new Uint8Array(pcm.buffer);
   let binary = '';
   for (let i = 0; i < out.length; i += 0x8000) binary += String.fromCharCode(...out.subarray(i, i + 0x8000));
-  return { pcm: btoa(binary), plain: Array.from(plain), channels: decoded.numberOfChannels, seconds: decoded.duration, worst, peak, clipped };
+  return { pcm: btoa(binary), plain: Array.from(plain), channels: data.numberOfChannels, seconds: decoded.duration, bankFrames: data.length, worst, peak, clipped };
 }
 
 export async function captureCabinContact({ log = console.log } = {}) {
@@ -161,9 +179,12 @@ export async function captureCabinContact({ log = console.log } = {}) {
     const page = await browser.newPage();
     await page.setContent('<!doctype html><html><body></body></html>');
     const files = new Map(), clips = {};
+    const bank = bankTable(), mp3 = readFileSync(new URL(recordingOf(), root)).toString('base64');
     for (const clip of CONTACT_CLIPS) {
-      const mp3 = readFileSync(new URL(recordingOf(clip), root)).toString('base64');
-      const got = await page.evaluate(pageRender, { mp3, rate: SAMPLE_RATE, shade });
+      if (!bank.clips[clip]) throw new Error(`the sound bank has no ${clip}`);
+      const [start, size] = bank.clips[clip];
+      const got = await page.evaluate(pageRender, { mp3, rate: SAMPLE_RATE, shade, start, size, frames: bank.frames });
+      if (got.seconds * SAMPLE_RATE !== size) throw new Error(`${clip}: ${got.seconds * SAMPLE_RATE} frames, the bank's ${size}`);
       let pcm = Buffer.from(got.pcm, 'base64');
       // (trim the silence after the sound, keeping 20 ms)
       let last = pcm.length / 2 - 1;
@@ -177,10 +198,12 @@ export async function captureCabinContact({ log = console.log } = {}) {
       if (got.clipped || !(got.peak > 0.01 && got.peak < 1)) throw new Error(`${clip}: peak ${got.peak}, ${got.clipped} samples clipped`);
       const seconds = heard.length / SAMPLE_RATE;
       if (seconds < got.seconds * 0.5 || seconds > got.seconds + 0.08) throw new Error(`${clip}: ${seconds} s of a ${got.seconds} s recording`);
-      if (!(after < before)) throw new Error(`${clip}: not duller (${before} to ${after})`);
+      // (a recording with next to no high end, as the bank's kerb climbs are, stays where it was: the
+      // WAV's last bit is all the change there is)
+      if (!(after < before) && !(before < DULL && after < before * 1.1)) throw new Error(`${clip}: not duller (${before} to ${after})`);
       files.set(clip + '.wav', file);
       clips[clip] = {
-        file: clip + '.wav', sha256: sha(file), bytes: file.length, rate: SAMPLE_RATE, channels: got.channels,
+        file: clip + '.wav', sha256: sha(file), bytes: file.length, rate: SAMPLE_RATE, channels: got.channels, bank: [start, size],
         recordingSeconds: Number(got.seconds.toFixed(5)), seconds: Number(seconds.toFixed(5)), peak: Number(got.peak.toFixed(5)),
         brightness: { recording: Number(before.toFixed(5)), heard: Number(after.toFixed(5)) }, specWorst: Number(got.worst.toExponential(2)),
       };

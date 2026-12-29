@@ -1,6 +1,6 @@
 // The people's shoes on the pavement as the web game sounds them: waterfront/promenade/footsteps.mjs
 // picks the four nearest walkers within 12 m of the cab and, step by step, has street-audio.js play
-// one of its four recorded steps (public/audio/step-1.mp3 ... step-4.mp3) at a pitch of the walker's
+// one of its four recorded steps (the sound bank's step-1 ... step-4) at a pitch of the walker's
 // own (`.94+.025*(w.id%6)`, six of them) through a lowpass (1450 Hz from the bonnet, the seat this
 // app drives from). A RealityKit playback controller has a gain and a speed but no filter, so the
 // 24 sounds a walker can make (4 recordings x 6 pitches, filtered as heard from the cab) are taken
@@ -33,7 +33,7 @@ export const STEP_FILE = new URL('footsteps.json', STEP_DIR);
 export const STEP_FORMAT = 'fog-city-vision-footsteps';
 export const STEP_FORMAT_VERSION = 1;
 export const SAMPLE_RATE = 48000;
-/** footsteps.mjs's recordings (street-audio.js loads 'step-1' ... 'step-4'). */
+/** footsteps.mjs's recordings: the sound bank's 'step-1' ... 'step-4' (waterfront/sound-bank.mjs, since Dec 24). */
 export const STEP_VARIANTS = Object.freeze([1, 2, 3, 4]);
 /** The pitches a walker's id gives (`w.id%6`). */
 export const STEP_PITCHES = 6;
@@ -47,7 +47,8 @@ export const FOOTSTEP_LINE = "play('step-'+variant,gain,.94+.025*(w.id%6),inCab?
 export const CUTOFF = 1450;
 const STREET_AUDIO = 'waterfront/street-audio.js';
 const FOOTSTEPS = 'waterfront/promenade/footsteps.mjs';
-const recording = (variant) => `public/audio/step-${variant}.mp3`;
+import { BANK_TABLE, BANK_CODE, bankTable } from './capture-door-sounds.mjs';
+const BANK = () => `public/audio/${bankTable().file}`;
 const TOOLS = ['visionos/tools/capture-footsteps.mjs', 'visionos/tools/door-sounds-entry.mjs'];
 
 const sha = (data) => createHash('sha256').update(data).digest('hex');
@@ -58,7 +59,9 @@ export function footstepInputs() {
   return {
     [STREET_AUDIO]: sha(readText(STREET_AUDIO)),
     [FOOTSTEPS]: sha(readText(FOOTSTEPS)),
-    ...Object.fromEntries(STEP_VARIANTS.map((v) => [recording(v), sha(readFileSync(new URL(recording(v), root)))])),
+    [BANK_TABLE]: sha(readText(BANK_TABLE)),
+    [BANK_CODE]: sha(readText(BANK_CODE)),
+    [BANK()]: sha(readFileSync(new URL(BANK(), root))),
     render: sha(JSON.stringify({ variants: STEP_VARIANTS, pitches: STEP_PITCHES, rate: SAMPLE_RATE, view: 'bonnet' })),
     ...Object.fromEntries(TOOLS.map((t) => [t, sha(readText(t))])),
   };
@@ -86,11 +89,12 @@ async function bundle() {
 
 /**
  * Runs in the page (no closures: Playwright sends the source). The game's street audio, with only
- * one step recording to play, hears a walker of the given id stroll beside the cab from the bonnet
- * until footsteps.mjs plays that recording; the step is rendered at the gain of 1.
+ * one step recording kept in its sound bank (`keep`), hears a walker of the given id stroll beside
+ * the cab from the bonnet until footsteps.mjs plays that recording (its player plays nothing for a
+ * clip the bank has not got); the step is rendered at the gain of 1.
  */
-async function pageRender({ id, rate, seconds }) {
-  const { createStreetAudio } = window.FogCityStreetAudio;
+async function pageRender({ id, rate, seconds, keep }) {
+  const { createStreetAudio, soundBank } = window.FogCityStreetAudio;
   const ctx = new OfflineAudioContext(1, Math.ceil(seconds * rate), rate);
   const made = { sources: [], filters: [], gains: [], pans: [] };
   let decoded = 0;
@@ -112,7 +116,10 @@ async function pageRender({ id, rate, seconds }) {
   for (let i = 0; i < 400 && !decoded; i++) await new Promise((r) => setTimeout(r, 25));
   // (then the street audio's own `.then` keeps the decoded buffer)
   await new Promise((r) => setTimeout(r, 50));
-  if (!decoded) throw new Error('the step recording never loaded');
+  if (!decoded) throw new Error('the sound bank never loaded');
+  const bank = soundBank(view).clips;
+  if (!bank.has(keep)) throw new Error(`the sound bank has no ${keep}`);
+  for (const clip of [...bank.keys()]) if (clip !== keep) bank.delete(clip);
   const from = Object.fromEntries(Object.entries(made).map(([k, v]) => [k, v.length]));
   // The cab stands; the walker strolls past its side, 1.5 m off, never further than the game hears.
   const car = { x: 0, z: 0, speed: 0, heading: 0 }, viewer = { x: 0, z: 0, fx: 0, fz: -1 };
@@ -161,30 +168,30 @@ export async function captureFootsteps({ log = console.log } = {}) {
   const browser = await chromium.launch({ executablePath: existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined, args: ['--no-sandbox'] });
   try {
     const page = await browser.newPage();
-    // Only the one step recording asked for is served: the street audio's other clips and voices
-    // answer 404 and stay silent, so the first step the game plays is that recording.
-    let served = 0;
+    // Only the sound bank is served (the street audio's voices and fallback clips answer 404 and
+    // stay silent), and the page keeps only the step asked for: the first step the game plays is that one.
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
       if (url.hostname !== 'game.test') return route.fulfill({ status: 404, body: '' });
       if (url.pathname === '/') return route.fulfill({ body: '<!doctype html><title>footsteps</title>', contentType: 'text/html' });
       if (url.pathname === '/assets/street-audio.js') return route.fulfill({ body: code, contentType: 'text/javascript' });
-      if (url.pathname === `/city-assets/audio/step-${served}.mp3`) return route.fulfill({ body: readFileSync(new URL(recording(served), root)), contentType: 'audio/mpeg' });
+      if (url.pathname === `/city-assets/audio/${bankTable().file}`) return route.fulfill({ body: readFileSync(new URL(BANK(), root)), contentType: 'audio/mpeg' });
       return route.fulfill({ status: 404, body: '' });
     });
     await page.goto('http://game.test/');
     await page.addScriptTag({ url: 'http://game.test/assets/street-audio.js' });
     const files = new Map(), clips = {};
     for (const variant of STEP_VARIANTS) {
-      served = variant;
+      const frames = bankTable().clips[`step-${variant}`][1];
       for (let pitch = 0; pitch < STEP_PITCHES; pitch++) {
         const name = stepClip(variant, pitch);
         // (a walker's id sets their pitch: id % 6)
-        const got = await page.evaluate(pageRender, { id: pitch, rate: SAMPLE_RATE, seconds: 0.6 });
+        // (rendered for the whole recording at the walker's rate, and a little silence after it)
+        const got = await page.evaluate(pageRender, { id: pitch, rate: SAMPLE_RATE, seconds: frames / SAMPLE_RATE / stepRate(pitch) + 0.05, keep: `step-${variant}` });
         const a = got.asked;
         // The clip must be what the game means: its step recording, started once, through one lowpass and one pan, at the walker's pitch.
         if (a.sources !== 1 || a.filters !== 1 || a.gains !== 1 || a.pans !== 1 || a.filter !== 'lowpass' || Math.abs(a.cutoff - CUTOFF) > 1e-3
-          || Math.abs(a.rate - stepRate(pitch)) > 1e-6 || !(a.clipSeconds > 0.15 && a.clipSeconds < 0.3))
+          || Math.abs(a.rate - stepRate(pitch)) > 1e-6 || !(Math.abs(a.clipSeconds * SAMPLE_RATE - frames) < 2))
           throw new Error(`${name}: not the game's footstep (${JSON.stringify(a)})`);
         let pcm = Buffer.from(got.pcm, 'base64');
         // (trim the silence after the clip, keeping 20 ms)

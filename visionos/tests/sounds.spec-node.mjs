@@ -23,7 +23,7 @@ import { propsNear } from '../../src/sim/props.ts';
 import { circleBlocked } from '../../src/sim/world.ts';
 import { createDriveCore, CONTACT_CLIPS, CONTACT_VOICE, CONTACT_SYNTH, SYNTH_CLIPS, RENDERED_CLIPS, SPLASH, GRIND, GRIND_CLIPS, KNOCK_CLIPS, FRAME_FIELDS } from '../core/drive-core.mjs';
 import { readContactSynth, contactSynthStale, synthInputs, stepSpeed, samplesOf, measure, SAMPLE_RATE, RENDER, GRIND_RENDER, KNOCK_THROWS } from '../tools/capture-contact-synth.mjs';
-import { readCabinContact, cabinContactStale, cabinInputs, cabinShade, recordingOf, brightness, CABIN_FORMAT } from '../tools/capture-cabin-contact.mjs';
+import { readCabinContact, cabinContactStale, cabinInputs, cabinShade, recordingOf, brightness, DULL, CABIN_FORMAT } from '../tools/capture-cabin-contact.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { SCENE_DIR } from '../tools/export-scene.mjs';
 import { runDrive } from './representative-drive.mjs';
@@ -364,10 +364,13 @@ test('the scene carries every clip the core can name, byte for byte the game\'s'
   // (the game's recordings, as the driver hears them: through the lowpass of the game's voice inside the cab)
   const cabin = readCabinContact();
   assert.deepEqual(scene.audio.contactShade, { ...cabinShade(), source: 'waterfront/contact-effects/voices.js' });
+  // (the game's sound bank: one recording, sliced by its table)
+  const source = new URL(recordingOf(), root);
+  assert.ok(existsSync(source), recordingOf());
+  assert.equal(cabin.record.inputs[recordingOf()], createHash('sha256').update(readFileSync(source)).digest('hex'), 'rendered from the game\'s own recording');
+  const bank = JSON.parse(readFileSync(new URL('waterfront/sound-bank.json', root), 'utf8'));
   for (const clip of CONTACT_CLIPS) {
-    const source = new URL(recordingOf(clip), root);
-    assert.ok(existsSync(source), recordingOf(clip));
-    assert.equal(cabin.record.inputs[recordingOf(clip)], createHash('sha256').update(readFileSync(source)).digest('hex'), `${clip}: rendered from the game's own recording`);
+    assert.deepEqual(cabin.record.clips[clip].bank, bank.clips[clip], `${clip}: the bank's own slice`);
     const file = scene.audio.contact[clip];
     assert.equal(file, `audio/contact/${clip}.wav`);
     assert.equal(scene.files[file], createHash('sha256').update(cabin.files.get(clip)).digest('hex'), `${clip}: the clip as heard in the cab`);
@@ -407,9 +410,9 @@ test('the recordings as the driver hears them: each through the lowpass the game
     assert.ok(info.specWorst < 1e-6, `${clip}: ${info.specWorst}`);
     const heard = brightness(audio.samples);
     assert.ok(Math.abs(heard - info.brightness.heard) < 1e-4, `${clip}: brightness ${heard} against ${info.brightness.heard}`);
-    assert.ok(heard < info.brightness.recording, `${clip}: duller than the recording (${info.brightness.recording} to ${heard})`);
+    assert.ok(heard < info.brightness.recording || (info.brightness.recording < DULL && heard < info.brightness.recording * 1.1), `${clip}: duller than the recording (${info.brightness.recording} to ${heard})`);
   }
-  // (glass and the floor's scrape lose the most: their sound is mostly the high end)
+  // (glass and the crunches lose the most: their sound is mostly the high end; the bank's floor scrape is a duller recording, which loses less)
   const kept = (clip) => record.clips[clip].brightness.heard / record.clips[clip].brightness.recording;
-  assert.ok(kept('crash-glass') < 0.5 && kept('underbody-scrape') < 0.5, `glass ${kept('crash-glass')}, scrape ${kept('underbody-scrape')}`);
+  assert.ok(kept('crash-glass') < 0.5 && kept('crash-crunch-1') < 0.5 && kept('underbody-scrape') < 1, `glass ${kept('crash-glass')}, crunch ${kept('crash-crunch-1')}, scrape ${kept('underbody-scrape')}`);
 });

@@ -488,8 +488,9 @@ test('the captured pack holds the street scenery along the route and nothing tha
   assert.equal(triangles, manifest.triangles);
   // a cut-out (leaves, fronds) without its picture would draw solid cards
   for (const m of h.materials) if (m.alpha === 'mask') assert.ok(m.baseTex != null, `${m.name}: cut-out with its picture`);
-  // the Embarcadero's palms, street trees, signals and lamps as the game draws them
-  for (const want of [/palm-fronds/, /palm-trunk/, /sf-tree-leaves/, /signal_kit/]) assert.ok([...byMaterial.keys()].some((k) => want.test(k)), `has ${want}`);
+  // the Embarcadero's palms, street trees, signals and lamps as the game draws them (its signals since Dec 24 are
+  // src/render/street-furniture.ts's own poles, hooded heads and lenses: the signal kit model is no longer loaded)
+  for (const want of [/palm-fronds/, /palm-trunk/, /sf-tree-leaves/, /fc:signal-pole/, /fc:signal-head/, /fc:signal-lens/]) assert.ok([...byMaterial.keys()].some((k) => want.test(k)), `has ${want}`);
   // nobody walking or riding, no cars but those parked at the kerbs (the game's street-life kit: plain paint)
   for (const k of byMaterial.keys()) assert.ok(!/humanoid|vat_|body_glass|body_paint|tyre|wheel_/.test(k), `nothing that moves: ${k}`);
   for (const k of Object.keys(manifest.kinds)) assert.ok(!/^waterfront:bicycles|^park life|cyclist|humanoid|vat-lod|pedestrian(?! heads)/.test(k), `nothing that moves: ${k}`);
@@ -674,8 +675,8 @@ test('the captured pack draws the game\'s own trees, signals, signs, lamp posts 
       // the game's own thing, not a part of one
       const has = (re) => [...names].some((name) => re.test(name));
       const kind = q.id.split(':')[0];
-      // (a pole's heads are its signal-head material, or at the park's junction by Crossover Dr only their lenses)
-      if (kind === 'sig') assert.ok(has(/signal_kit/) && (has(/signal-head/) || has(/fc:signal-lens/)) && count > 3000, `${q.id}: a signal's pole and heads (${count} triangles)`);
+      // (a pole and its hooded heads, with their lenses: about 580 triangles for a pole with one head, 2,000 with a mast arm)
+      if (kind === 'sig') assert.ok(has(/fc:signal-pole/) && has(/fc:signal-head/) && has(/fc:signal-lens/) && count > 500, `${q.id}: a signal's pole and heads (${count} triangles)`);
       else if (kind === 'tree') assert.ok((has(/sf-tree-leaves/) || (has(/palm-fronds/) && has(/palm-trunk/))) && count > 100, `${q.id}: a tree's leaves (${count} triangles)`);
       else if (kind === 'stop') assert.ok(has(/stop-sign/), `${q.id}: a stop sign's face`);
       else assert.ok(has(/sign-|street-blade|one-way/), `${q.id}: a sign's face or its post`);
@@ -701,5 +702,6 @@ test('the captured pack draws the game\'s own trees, signals, signs, lamp posts 
   assert.deepEqual([...furnished.keys()].sort(), [...lampAt.keys(), ...lightAt.keys()].sort());
   assert.equal(furnishedTriangles, street.triangles);
   console.log(`props: ${drawn.size} of the slice's ${place.size} drawn as the game's own, ${held.size} to knock over (${JSON.stringify(kinds)}), ${triangles} triangles; furnishings: ${furnished.size} to knock over (${JSON.stringify(furnishedKinds)}), ${furnishedTriangles} triangles; a knock builds at most ${largest} triangles again, of which at most ${most} are not the liftable things'`);
-  assert.ok(largest < 100000, `a knock builds a mesh of at most 100,000 triangles again (${largest})`);
+  // (101,642 since today's game: its hooded signals, 580 to 2,000 triangles each, and the Embarcadero's twin pendants)
+  assert.ok(largest < 120000, `a knock builds a mesh of at most 120,000 triangles again (${largest})`);
 });

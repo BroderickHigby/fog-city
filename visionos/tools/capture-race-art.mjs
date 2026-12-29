@@ -219,7 +219,10 @@ export async function captureRaceArt({ log = console.log } = {}) {
   const browser = await chromium.launch({ executablePath: existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined, args: ['--no-sandbox'] });
   try {
     const page = await browser.newPage();
-    await page.setContent('<!doctype html><html><body></body></html>');
+    // (a page with an address of its own, at the game's high quality: load-time/quality.js, which the views
+    // import since Dec 24, writes its level into the address of a page that names none)
+    await page.route('http://race-art.test/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body></body></html>' }));
+    await page.goto('http://race-art.test/?quality=high');
     await page.addScriptTag({ content: code });
     const tag = tagSource(), dax = daxTagSource();
     const got = await page.evaluate(pageCapture, { gate: gate.source, paint: gate.paint, tag, dax });

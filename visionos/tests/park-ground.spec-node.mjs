@@ -24,6 +24,9 @@ const read = (path) => readFileSync(new URL(path, root), 'utf8');
 const slice = JSON.parse(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
 const scene = JSON.parse(readFileSync(new URL('scene.json', SCENE_DIR('embarcadero')), 'utf8'));
 const shot = readParkGround();
+// (since 2026-12-24 the game's ride after the opening race goes to Fort Point, marina-fare.mjs, and the drive reaches no
+// part of the park: the record says so, and the tests of what would be drawn there have nothing to look at)
+const NONE = shot?.record.none ? `nothing to draw: ${shot.record.none}` : false;
 
 /** A JPEG's size, from its frame header. */
 function jpegSize(bytes) {
@@ -35,7 +38,19 @@ function jpegSize(bytes) {
   throw new Error('no JPEG frame header');
 }
 
-test('the park pictures are the game\'s own patches drawn with its park ground material, and still current', () => {
+test('a drive that reaches no part of the park draws none of it, and the record and the scene say so', { skip: NONE ? false : 'the drive reaches the park' }, async () => {
+  assert.deepEqual(patchLinesMoved(), []);
+  assert.deepEqual(parkStale(), []);
+  assert.deepEqual(parkBlocks(slice), []);
+  const made = await parkEdges(slice);
+  assert.deepEqual([made.dressed, made.chunks.size, made.tiles], [0, 0, 0]);
+  assert.equal(edgeHash(made), shot.record.edges.hash);
+  assert.deepEqual([shot.record.sites, shot.record.geometry, shot.geometry], [[], null, []]);
+  assert.deepEqual(scene.city.parkGround, { source: shot.record.source, none: shot.record.none });
+  assert.equal(scene.sideCurbs.parkDressing.chunks, 0);
+});
+
+test('the park pictures are the game\'s own patches drawn with its park ground material, and still current', { skip: NONE }, () => {
   assert.ok(shot, 'run node visionos/tools/capture-park-ground.mjs');
   const { record } = shot;
   assert.equal(record.format, PARK_FORMAT);
@@ -76,7 +91,7 @@ test('the park pictures are the game\'s own patches drawn with its park ground m
   }
 });
 
-test('near the ride the park is the game\'s drawn lawn: green, with its paths, cut out where its roads run', () => {
+test('near the ride the park is the game\'s drawn lawn: green, with its paths, cut out where its roads run', { skip: NONE }, () => {
   let lawn = 0, covered = 0, cut = 0, all = 0;
   for (const rec of shot.record.sites) {
     const alpha = readPNG(shot.files.get(rec.alpha.file));
@@ -100,7 +115,7 @@ test('bleed fills the colour under the cut-out from the lawn round it, so filter
   assert.deepEqual([...rgb], [10, 10, 10, 15, 15, 15, 20, 20, 20, 15, 15, 15]);
 });
 
-test('each patch\'s mesh is the game\'s 10 m lattice, lifted over the ground as index.js lifts it', () => {
+test('each patch\'s mesh is the game\'s 10 m lattice, lifted over the ground as index.js lifts it', { skip: NONE }, () => {
   const tiles = new Map(slice.tiles.map((t) => [`${t.ix},${t.iz}`, t.ground]));
   const groundAt = (x, z) => {
     for (const [di, dj] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) {
@@ -127,7 +142,7 @@ test('each patch\'s mesh is the game\'s 10 m lattice, lifted over the ground as 
   assert.ok(measured > 10000 && on > 0.95 * measured, `${on} of ${measured} vertices at their lift over the slice's ground`);
 });
 
-test('the scene lays each patch\'s outlined triangles in the city\'s chunks with its atlas, cut out at the game\'s alpha test', () => {
+test('the scene lays each patch\'s outlined triangles in the city\'s chunks with its atlas, cut out at the game\'s alpha test', { skip: NONE }, () => {
   const c = scene.city.parkGround;
   assert.equal(c.cutoff, PARK_CUTOFF);
   assert.deepEqual(c.pictures, Object.fromEntries(shot.record.sites.flatMap((r) => [[r.colour.file, r.colour.sha256], [r.alpha.file, r.alpha.sha256]])));
@@ -179,7 +194,7 @@ test('the scene lays each patch\'s outlined triangles in the city\'s chunks with
   assert.ok(total > 20000, `${total} park ground triangles`);
 });
 
-test('the park\'s edges are the game\'s own dressing of its strips and its drives\' shoulders (park-edges.mjs runs its kerbs.js), pictured in its shaders', async () => {
+test('the park\'s edges are the game\'s own dressing of its strips and its drives\' shoulders (park-edges.mjs runs its kerbs.js), pictured in its shaders', { skip: NONE }, async () => {
   const edges = shot.record.edges;
   assert.ok(edges, 'run node visionos/tools/capture-park-ground.mjs');
   const made = await parkEdges(slice);
@@ -236,7 +251,7 @@ test('the park\'s edges are the game\'s own dressing of its strips and its drive
   assert.deepEqual(JSON.parse(recordJson(shot.record)), shot.record);
 });
 
-test('the scene draws the park\'s walks and verges with the side kerbs\' chunks, in place of the strips under them, and its shoulders in the city', async () => {
+test('the scene draws the park\'s walks and verges with the side kerbs\' chunks, in place of the strips under them, and its shoulders in the city', { skip: NONE }, async () => {
   const view = scene.sideCurbs, dressing = view.parkDressing;
   assert.ok(dressing, 'run node visionos/tools/export-scene.mjs');
   assert.equal(dressing.segments, shot.record.edges.dressed);

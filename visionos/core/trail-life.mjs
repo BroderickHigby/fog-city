@@ -13,6 +13,13 @@
 // game's paving stands at: the street scenery capture reads them off its pieces, capture-scenery.mjs
 // trailSections) and the update's riders and pool (view.js createTrailLife).
 //
+// Since Dec 25 the view rides cyclists in the northbound Embarcadero's green bike lane too (lane.mjs, main.js
+// `lane:makeBikeLane(routeCurbs.segments),laneTop:curbTop`): one way along the lane's painted line, slowing for what
+// is ahead of them (the cab among them, one more rider only wider) and riding up onto the sidewalk when the cab comes
+// into the lane (stepLaneRider, the game's own), on the same pool of bikes as the trail's riders, at the road's
+// height or eased up to the kerb's stone top. Mirrored here (view.js update, under the drift guard): the cab's place
+// in the lane, who is ahead, and the height a lane rider is drawn at.
+//
 // The record (export-scene.mjs exportTrailLife, the scene's trailLife.core file;
 // game-trail-life.mjs trailRecord): { points: the trail's [x, z], width, rows: the paving's
 // [inner, outer] tops at each section }.
@@ -27,6 +34,7 @@
 import { Euler, Matrix4 } from 'three';
 import { makePath, pathPoint } from '../../src/sim/roads.ts';
 import { advanceRider, createRiderStates, riderSpeed } from '../../waterfront/marina-trail/motion.mjs';
+import { createLaneRiders, stepLaneRider } from '../../waterfront/marina-trail/lane.mjs';
 import { cordBasis } from './cords.mjs';
 
 /** A bike drawn: [its place in the pool, its rider's id, x, y, z, heading, the pedals' phase, the wheels' roll]. */
@@ -132,18 +140,24 @@ export function sectionsOf(trail, rows, width) {
   };
 }
 
+/** view.js update: the bike lane's riders within this of the camera are seen (they slow for the end of the lane, and meet the cab). */
+const LANE_SEEN_M = 170;
+
 /**
  * The trail's riders from the record. `step(dt, car, eye, walkers)` runs view.js's update for its
  * riders and bikes (main.js frame: `trailLife.update(dt, car, camera.position, promenade?.state.people
  * ?? [])`); `packed()` the bikes drawn after it (TRAIL_ROW each, the nearest rider's first);
  * `riders` the game's own rider states. With `ground` (main.js `ground`) the kite fliers stand on
  * it (`fliers`, the crowd's guests) and their kites fly on the trail's clock (`kitesPacked()`);
- * without it there are none.
+ * without it there are none. With `lane` (lane.mjs makeBikeLane) and `ground`, the bike lane's riders
+ * ride too (`laneRiders`), up onto `laneTop` (main.js `curbTop`) as they make way.
  */
-export function createTrailLife(record, { ground = null } = {}) {
+export function createTrailLife(record, { ground = null, lane = null, laneTop = null } = {}) {
   const trail = trailOf(record.points);
   const sections = sectionsOf(trail, record.rows, record.width);
   const riders = createRiderStates(trail);
+  // (view.js: `laneRiders = lane && !low ? createLaneRiders(lane) : [], onLane = [], cab = {}`: the headset is not low)
+  const laneRiders = lane && ground ? createLaneRiders(lane) : [], onLane = [], cab = {};
   const nearM = TRAIL_NEAR_M, paceM = TRAIL_PACE_M;
   const fliers = ground ? trailFliers(ground) : [];
   // (view.js update: `clock += dt;` and then `kites.forEach((k) => k.update(clock, camera));`, each
@@ -160,6 +174,7 @@ export function createTrailLife(record, { ground = null } = {}) {
     trail,
     sections,
     riders,
+    laneRiders,
     fliers,
     step(dt, car, eye, walkers) {
       clock += dt;
@@ -179,6 +194,18 @@ export function createTrailLife(record, { ground = null } = {}) {
           Math.sign(speed - r.speed) * Math.min(Math.abs(speed - r.speed), dt * (speed < r.speed ? 3.6 : 1.2));
         advanceRider(trail, r, dt);
       }
+      if (laneRiders.length) {
+        // (the car takes a place in the lane like one more rider, only wider)
+        Object.assign(cab, { x: car.x, z: car.z, heading: car.heading, speed: car.speed, reach: 1.7 });
+        onLane.length = 0;
+        for (const r of laneRiders) if (Math.hypot(r.x - eye.x, r.z - eye.z) < LANE_SEEN_M) onLane.push(r);
+        const ahead = [cab, ...onLane];
+        for (const r of laneRiders) {
+          const distance = Math.hypot(r.x - eye.x, r.z - eye.z), seen = distance < LANE_SEEN_M;
+          if (distance < nearM) nearby.push({ r, distance });
+          stepLaneRider(lane, r, dt, { car: seen ? car : null, seen, safe: seen ? riderSpeed(r, null, walkers, ahead, 0.85) : r.cruise });
+        }
+      }
       if (nearby.length && !loading) loading = true;
       nearby.sort((a, b) => a.distance - b.distance);
       const visible = Math.min(pool.length, nearby.length);
@@ -196,7 +223,12 @@ export function createTrailLife(record, { ground = null } = {}) {
           assigned.set(r, bike);
           bike.visible = true;
         }
-        drawn.push([bike.place, r.id, r.x, sections.height(r.station, r.offset), r.z, r.heading, r.phase, r.roll]);
+        let y;
+        if (r.lane) {
+          const road = ground(r.x, r.z);
+          y = road + ((r.up > 0.3 ? laneTop?.(r.x, r.z) ?? road : road) - road) * Math.min(1, Math.max(0, (r.up - 0.3) / 0.2));
+        } else y = sections.height(r.station, r.offset);
+        drawn.push([bike.place, r.id, r.x, y, r.z, r.heading, r.phase, r.roll]);
       }
     },
     packed() {
@@ -226,7 +258,7 @@ export function createTrailLife(record, { ground = null } = {}) {
     /** The kites as the last step left them, for the tests: each one's showing, place, turn and line. */
     kitesFrame: () => kites.map((k) => ({ visible: k.visible, ...(k.visible ? k.pose : {}) })),
     info() {
-      return { metres: trail.length, cyclists: riders.length, pool: pool.length, drawn: drawn.length, kiteFliers: fliers.length,
+      return { metres: trail.length, cyclists: riders.length, laneCyclists: laneRiders.length, laneMetres: lane && laneRiders.length ? lane.length : 0, pool: pool.length, drawn: drawn.length, kiteFliers: fliers.length,
         kites: kites.filter((k) => k.visible).length };
     },
   };

@@ -13,6 +13,7 @@ import { BUNDLE_FILE } from '../tools/build-core.mjs';
 import { PEOPLE_FILE } from '../tools/export-people.mjs';
 import { SCENE_DIR } from '../tools/export-scene.mjs';
 import { cabJSON } from '../tools/cab-model.mjs';
+import { readSoundBank, soundBankStale } from '../tools/capture-sound-bank.mjs';
 
 const sliceText = readFileSync(new URL('../FogCityVision/Resources/embarcadero.slice.json', import.meta.url), 'utf8');
 const recordText = readFileSync(PEOPLE_FILE('embarcadero'), 'utf8');
@@ -86,12 +87,15 @@ test('the bundle honks through the bridge in a bare JavaScript context exactly a
   assert.ok(looked > 10, `${looked} looked over ${honks} honks`);
 });
 
-test("the scene's horn is the game's stock recording, played as street-audio.js plays it, from the cab's nose", () => {
+test("the scene's horn is the game's sound bank's recording, played as street-audio.js plays it, from the cab's nose", () => {
   const scene = JSON.parse(readFileSync(new URL('scene.json', SCENE_DIR('embarcadero')), 'utf8'));
   const horn = scene.audio.horn;
-  assert.deepEqual({ ...horn, at: undefined }, { file: `audio/${HORN.clip}.mp3`, gain: HORN.gain, attack: HORN.attack, release: HORN.release, stop: HORN.stop, loop: HORN.loop, at: undefined, source: 'waterfront/street-audio.js' });
-  // (the street audio fetches `audio/horn.mp3` from the game's public files)
-  assert.ok(readFileSync(new URL('../../public/audio/horn.mp3', import.meta.url)).length > 1000);
+  assert.deepEqual({ ...horn, at: undefined }, { file: `audio/bank/${HORN.clip}.wav`, gain: HORN.gain, attack: HORN.attack, release: HORN.release, stop: HORN.stop, loop: HORN.loop, at: undefined, source: 'waterfront/street-audio.js' });
+  // (the street audio plays the sound bank's horn: the bank sliced as the game slices it, byte for byte the committed clip)
+  const bank = readSoundBank(), table = JSON.parse(readFileSync(new URL('../../waterfront/sound-bank.json', import.meta.url), 'utf8'));
+  assert.equal(soundBankStale(), null, 'run node visionos/tools/capture-sound-bank.mjs');
+  assert.deepEqual(bank.record.clips[HORN.clip].bank, table.clips[HORN.clip]);
+  assert.equal(scene.files[horn.file], bank.record.clips[HORN.clip].sha256);
   // behind the nose of the body, over the front wheels, on the middle line
   const j = cabJSON();
   const body = j.nodes.find((n) => n.name === 'body'), wheel = j.nodes.find((n) => n.name === 'wheel_FL');

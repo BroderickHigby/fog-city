@@ -192,7 +192,8 @@ final class SceneryTests: XCTestCase {
         let furnished = m.furnishings?.liftable ?? 0
         let kerbCars = m.kerbCars?.cars.count ?? 0
         let held = liftable + furnished + kerbCars
-        XCTAssertGreaterThan(groves, 1000, "the park's trees near the ways")
+        // (none since Dec 29: the ride after the race goes to Fort Point, not through Golden Gate Park)
+        if m.nearTrees?.groves != nil { XCTAssertGreaterThan(groves, 1000, "the park's trees near the ways") }
         XCTAssertEqual(props.count, held + placed + groves, "the props, the street's lamp posts and light furniture, the kerb cars, the street trees beside the ways that are no props, and the park's trees")
         XCTAssertNil(props.standing("tree:not-one"))
         XCTAssertFalse(props.knock("tree:not-one"))

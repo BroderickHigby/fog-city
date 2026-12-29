@@ -72,14 +72,13 @@ enum SceneAssembly {
 
     /// A flat disc facing up, `sides` round (three's CircleGeometry laid flat).
     static func disc(radius: Float, sides: Int = 128) throws -> MeshResource {
-        var positions: [SIMD3<Float>] = [.zero], normals: [SIMD3<Float>] = [SIMD3(0, 1, 0)], indices: [UInt32] = []
-        for i in 0...sides {
-            let a = Float(i) / Float(sides) * 2 * .pi
-            positions.append(SIMD3(cos(a) * radius, 0, sin(a) * radius))
-            normals.append(SIMD3(0, 1, 0))
+        // (the game's disc of rings, art/water.js waterDisc: WaterDisc; its triangles face up)
+        var positions: [SIMD3<Float>] = [], normals: [SIMD3<Float>] = []
+        for c in WaterDisc.corners(radius: radius, around: sides) {
+            positions.append(SIMD3<Float>(c.x, 0, c.y))
+            normals.append(SIMD3<Float>(0, 1, 0))
         }
-        // (wound to face up: counterclockwise seen from above)
-        for i in 0..<UInt32(sides) { indices += [0, i + 2, i + 1] }
+        let indices = WaterDisc.indices(around: sides)
         var d = MeshDescriptor(name: "bay")
         d.positions = MeshBuffers.Positions(positions)
         d.normals = MeshBuffers.Normals(normals)

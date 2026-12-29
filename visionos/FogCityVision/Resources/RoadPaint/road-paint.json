@@ -2,7 +2,7 @@
   "format": "fog-city-vision-road-paint",
   "formatVersion": 2,
   "inputs": {
-    "waterfront/city-surfaces/road-paint.js": "80df021cd5f71367b29974c493ce3d692e7ce263717a3cfcbdcf4b1266546c2d",
+    "waterfront/city-surfaces/road-paint.js": "0f02fd98f9179c357e360a58cd829dc93d9a64634b279946c632aa83fd07ea19",
     "public/textures/surfaces/road-paint_albedo.webp": "190b8f47549c80798876c51e397b0a95c5ec3eb29c1df4f91247ddb0fef0bbc9",
     "public/textures/surfaces/road-paint_normal.webp": "cbfedd23a26f34817b87a9a760124ea07bdebe926acc77257b3a941474ace880",
     "public/textures/surfaces/road-paint_orm.webp": "e6940bc5979684a964a868d0d8e3d690a95100d85ee3bd8fd955b4c699eb6ced",

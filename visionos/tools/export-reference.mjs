@@ -2023,11 +2023,13 @@ export const REFERENCE_CABLE_SOUNDS = Object.freeze({
  * REFERENCE_CABLE_SOUNDS.calls raw calls with the pedals up (and a few made up at the edges of the
  * game's rules: a clatter at and just over its least speed, a bell rung once and six times), and
  * what the game's own waterfront/cable-car/audio.js frame() schedules for each, heard from each of
- * REFERENCE_CABLE_SOUNDS.listeners: every bell strike (its first partial) and wheel burst, when
- * after the frame (s) and at what level; and the hum's level for each distance from the line.
+ * REFERENCE_CABLE_SOUNDS.listeners: every bell strike and wheel burst (the sound bank's 'bell' and
+ * 'track' clips, as the game plays them once the bank has decoded), when after the frame (s) and at
+ * what level; and the level of the hum's loop (the bank's 'cable') for each distance from the line.
  */
 export async function exportCableSoundsReference() {
   const { createCableAudio } = await import('../../waterfront/cable-car/audio.js');
+  const { soundBank } = await import('../../waterfront/sound-bank.mjs');
   const bridge = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
   const events = [];
   for (let call = 1; call <= REFERENCE_CABLE_SOUNDS.calls; call++) {
@@ -2040,27 +2042,31 @@ export async function exportCableSoundsReference() {
   for (const made of [{ kind: 'clack', speed: 0.3 }, { kind: 'clack', speed: 0.31 }, { kind: 'bell', count: 1 }, { kind: 'bell', count: 6 }]) {
     events.push({ call: 0, event: { type: 'cable', kind: made.kind, id: at.id, x: at.x, y: at.y, z: at.z, ...made } });
   }
-  // (a context that writes down what the game's audio schedules, and plays nothing)
+  // (a context that writes down what the game's audio schedules, and plays nothing; the bank's
+  // clips stand in as the game holds them once decoded: the game asks for them by name)
   const log = [];
-  let lastGain = null;
+  let lastGain = null, humVoice = null;
   const param = (value = 0) => ({ value, setValueAtTime(v) { this.value = v; }, exponentialRampToValueAtTime() {}, setTargetAtTime(v) { this.target = v; } });
   const node = (more) => ({ connect: (next) => next, disconnect() {}, ...more });
-  const gains = [];
+  const clip = (id) => ({ id, getChannelData: () => new Float32Array(0) });
   const ctx = {
     state: 'running', currentTime: 0, sampleRate: 48000,
-    createGain() { const g = node({ gain: param(1) }); gains.push(g); lastGain = g; return g; },
+    createGain() { const g = node({ gain: param(1) }); lastGain = g; return g; },
     createBuffer(channels, length) { const data = new Float32Array(length); return { getChannelData: () => data }; },
     createBiquadFilter() { return node({ type: '', frequency: param(), Q: param() }); },
     createBufferSource() {
-      return node({ buffer: null, loop: false, stop() {}, start(when, offset, duration) { if (duration !== undefined) log.push([1, when, lastGain.gain.value]); } });
+      return node({
+        buffer: null, loop: false, playbackRate: param(1), stop() {},
+        start(when) {
+          if (this.buffer?.id === 'cable') humVoice = lastGain;
+          else if (this.buffer?.id) log.push([this.buffer.id === 'bell' ? 0 : 1, when, lastGain.gain.value]);
+        },
+      });
     },
-    createOscillator() {
-      const o = node({ type: '', frequency: param(), stop() {}, start(when) { if (when !== undefined && o.frequency.value === 1318) log.push([0, when, lastGain.gain.value]); } });
-      return o;
-    },
+    createOscillator() { return node({ type: '', frequency: param(), stop() {}, start() {} }); },
   };
+  for (const id of ['bell', 'track', 'cable']) soundBank(ctx).clips.set(id, clip(id));
   const audio = createCableAudio(ctx, node({}));
-  const hum = gains[0];
   const r9 = (v) => Math.round(v * 1e9) / 1e9;
   const cases = [];
   for (const { call, event } of events) {
@@ -2074,10 +2080,10 @@ export async function exportCableSoundsReference() {
   }
   const humLevels = REFERENCE_CABLE_SOUNDS.tracks.map((track) => {
     audio.frame({ listener: { x: 0, y: 0, z: 0 }, events: [], track });
-    return [track, r9(hum.gain.target)];
+    return [track, r9(humVoice.gain.target)];
   });
   return {
-    source: 'waterfront/cable-car/audio.js createCableAudio frame(), audio-rules.mjs earshotGain; core cableCarSounds',
+    source: 'waterfront/cable-car/audio.js createCableAudio frame() playing waterfront/sound-bank.mjs clips, audio-rules.mjs earshotGain; core cableCarSounds',
     play: ['kind (0 a bell strike, 1 a wheel burst)', 'seconds after the frame', 'level'],
     calls: REFERENCE_CABLE_SOUNDS.calls, listeners: REFERENCE_CABLE_SOUNDS.listeners, cases, hum: humLevels,
   };

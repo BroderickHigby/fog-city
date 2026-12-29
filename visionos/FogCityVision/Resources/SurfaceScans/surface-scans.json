@@ -2,8 +2,8 @@
   "format": "fog-city-vision-surface-scans",
   "formatVersion": 3,
   "inputs": {
-    "src/render/surface-textures.ts": "b5f6a2449df41d7ced105fec28b682ce371d80f754b29cb19ec52e37afb3f460",
-    "waterfront/harbor-grade/concrete.js": "ab033561bed417a7267d348fcf6881897a419cc1dc6ec11c51c28a6bd1c9808d",
+    "src/render/surface-textures.ts": "4bc311d49c3f8778ff42a1da0719fa3b65dbd599be786f09080ed59119d0ae99",
+    "waterfront/harbor-grade/concrete.js": "41ba72ff7a57326daa9af80b2cf19ccd4b323bb098e4fd332e62bd84246f2087",
     "waterfront/pier39/plaza-pavers.webp": "9405389666bd03f3be0e2add92a9759323395860cae6f229aa57a6e0859f72b8",
     "public/textures/surfaces/asphalt_albedo.webp": "47dd1a07480ab74354cf7ff940920889fe97fc2701384230d5b36c7496e7acd3",
     "public/textures/surfaces/asphalt_normal.webp": "9a748439dce9aecdbfd7dca2081074122d7fec3ae76d4d330cd3ad8460f584b2",
@@ -11,7 +11,7 @@
     "public/textures/surfaces/concrete_albedo.webp": "b01c18f46f60031d391e18a63a27f70ff8ef85c181379b919942dcc1e288e51e",
     "public/textures/surfaces/concrete_normal.webp": "a12cfdd76efbfcb262c809cac3af508bce5872ef6a8d19e43adcc2cc22563a59",
     "public/textures/surfaces/concrete_orm.webp": "8138efb32fd8f46032a850e687eeb91fd853c5021a5d8190a58c777123a163ea",
-    "visionos/tools/capture-surface-scans.mjs": "6c7117145e2a9d9ff0126533097c00533d3ed3a37a693bfd71755602e7a295ef"
+    "visionos/tools/capture-surface-scans.mjs": "529d38b9f790f3599eed9c79a40d1db29ce8d720c219f7ca0b5f415c630b711a"
   },
   "source": "src/render/surface-textures.ts loadSurfaceTextures, as waterfront/city.js lays the scans on the city's roads; waterfront/harbor-grade/concrete.js, as waterfront/roadside.js draws the sidewalks",
   "scans": {
@@ -178,59 +178,59 @@
       "stats": {
         "deck": {
           "meanTint": [
-            0.8792,
-            0.8798,
-            0.8781
+            0.8812,
+            0.8815,
+            0.8804
           ],
-          "maxTint": 1.3252
+          "maxTint": 1.3084
         },
         "marina": {
           "meanTint": [
-            0.7351,
-            0.7586,
-            0.7905
+            0.7322,
+            0.7552,
+            0.7873
           ],
-          "maxTint": 1.1498
+          "maxTint": 1.1449
         },
         "ferry": {
           "meanTint": [
-            0.591,
-            0.6236,
-            0.6512
+            0.5908,
+            0.6234,
+            0.651
           ],
-          "maxTint": 0.9354
+          "maxTint": 0.9277
         }
       },
       "files": {
         "deck-colour": {
           "file": "sidewalk-deck-colour.png",
-          "sha256": "17353ef46e33a55f18fb285ec0337683002ccbe762e6b12512d2aa732138a595",
-          "bytes": 1816966
+          "sha256": "43956169490a964f34d8b3e4dd36c94805dc5b702a08f0b1e529ba22d649a6d4",
+          "bytes": 1852398
         },
         "deck-normal": {
           "file": "sidewalk-deck-normal.png",
-          "sha256": "bd55b2cbc02e4cac485123994ab691441ec197fac2e491abcc0057e568ebc148",
-          "bytes": 2205102
+          "sha256": "21f8d3ba7a516254b6900a0d0a1adf52430439729453ca94825efe5424588196",
+          "bytes": 2261502
         },
         "marina-colour": {
           "file": "sidewalk-marina-colour.png",
-          "sha256": "62b791bfe272fbb141f979036191d81a8d54d0b2ca7d753d96d4f5056e855a31",
-          "bytes": 2671321
+          "sha256": "68d73ea5eb6b72929e85c2e9a682dd56b1bb4ab44d17953701b452af80906dc8",
+          "bytes": 2640128
         },
         "marina-normal": {
           "file": "sidewalk-marina-normal.png",
-          "sha256": "016fb4370838740af9dc4b996aeeafee253d12de59596c1e79f4574487e0a8b6",
-          "bytes": 3075827
+          "sha256": "246a467846efd07ab3e3bffaea009328edcfdaeb92b26415c2507712177a55e4",
+          "bytes": 3143117
         },
         "ferry-colour": {
           "file": "sidewalk-ferry-colour.png",
-          "sha256": "0cd3d4e221caa5864eda46a6073aa646ced7e35b67c9eb5ab3896adc14f40d07",
-          "bytes": 523352
+          "sha256": "7d44eae88330db92fccf83e4e2e73d46698508a0a68083a799ca39eafed5a0af",
+          "bytes": 518610
         },
         "ferry-normal": {
           "file": "sidewalk-ferry-normal.png",
-          "sha256": "083b618eda61ac1237aff6efca7fb425ee89f90e1b5723fcfec7c5db8e8d31c1",
-          "bytes": 602718
+          "sha256": "85f95f3d883602d569d1e3ad84313d246431659b1ed3de235d60a18915518ae8",
+          "bytes": 613715
         },
         "brick-colour": {
           "file": "sidewalk-brick-colour.png",
@@ -248,9 +248,9 @@
         "part": -1,
         "sizeM": 3.2,
         "tint": [
-          0.94,
-          0.72,
-          0.62
+          0.62,
+          0.42,
+          0.36
         ],
         "heightM": 0.004,
         "luma": [
@@ -265,9 +265,9 @@
         "height": 2048,
         "stats": {
           "meanColour": [
-            0.3426,
-            0.1655,
-            0.0816
+            0.226,
+            0.0965,
+            0.0474
           ],
           "maxSlope": 0.3634
         }
