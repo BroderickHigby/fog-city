@@ -265,10 +265,10 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
   function above(c, tumble) {
     const R = RULES.blast.roof, sin = Math.sin(car.heading), cos = Math.cos(car.heading), dx = c.x - car.x, dz = c.z - car.z, along = dx * sin - dz * cos, turn = c.heading - car.heading;
     if (along < -R.long || Math.abs(dx * cos + dz * sin) > R.wide) return c;
-    // (how fast he comes closer; the time until he is under it, and until he is past it)
-    const by = Math.max(1, car.speed - c.speed * Math.cos(turn) + (c.lateral ?? 0) * Math.sin(turn)), from = (along - R.long) / by, to = Math.min(R.before, (along + R.long) / by);
-    if (from > R.before) return c;
-    const up = R.high - c.y + ground(c.x, c.z), least = Math.max(...[Math.max(from, .1), to].map((t) => up / t + 4.905 * t));
+    // (how fast he comes closer; the time until he is under it, and until he is past it: whom he has as good as passed needs no help)
+    const by = Math.max(1, car.speed - c.speed * Math.cos(turn) + (c.lateral ?? 0) * Math.sin(turn)), from = (along - R.long) / by, to = (along + R.long) / by;
+    if (from > R.before || to < .1) return c;
+    const up = R.high - c.y + ground(c.x, c.z), least = Math.max(...[Math.max(from, .1), Math.min(R.before, to)].map((t) => up / t + 4.905 * t));
     if (c.grounded !== false) return { ...c, y: c.y + RULES.crash.off, vy: Math.min(R.most, least), grounded: false };
     return c.vy < least && !(tumble?.t < RULES.blast.up / 9.81) ? { ...c, vy: Math.min(least, c.vy + R.pull * DT) } : c; // (on its way up from the hit it needs no help)
   }
