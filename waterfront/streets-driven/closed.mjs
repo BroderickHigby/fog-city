@@ -3,7 +3,7 @@
 // the colliders of this commit: do not edit by hand, run `node waterfront/streets-driven/survey.mjs --write`.
 // city.spec-node.mjs repeats the first survey on every run and fails when a block that counts is shut.
 //
-// 41 blocks are shut (4.6 km) and 18 are cut off (6.9 km), of 15670 blocks.
+// 41 blocks are shut (4.6 km) and 19 are cut off (7.0 km), 2 are in a tunnel, of 15670 blocks.
 
 /** No car fits through the gate: a building stands on the street, or it is open water. */
 export const SHUT = Object.freeze([
@@ -13,7 +13,7 @@ export const SHUT = Object.freeze([
   'c13676000', // Windsor Pl, 41 m
   'c14257000', // Trade Winds Ave, 206 m
   'c14289000', // Kelham St, 65 m
-  'c14308000', // Avenue Of The Palms, 190 m
+  'c14308000', // Avenue of the Palms, 190 m
   'c14311000', // Garden Walk, 175 m
   'c14312000', // Garden Walk, 194 m
   'c14317000', // Seven Seas Ave, 89 m
@@ -62,6 +62,7 @@ export const CUT_OFF = Object.freeze([
   'c15104000', // Campus Ln, 43 m
   'c15207000', // Al Scoma Way, 258 m
   'c15356000', // Pier 45 Vly, 305 m
+  'c19939000', // Toll Plaza Tunnel, 97 m
   'c2086000', // Acorn Aly, 43 m
   'c4666000', // Decker Aly, 28 m
   'c5014000', // Duncombe Aly, 49 m
@@ -72,5 +73,11 @@ export const CUT_OFF = Object.freeze([
   'c8634000', // Malden Aly, 69 m
 ]);
 
+/** In a tunnel that no car can enter: the street is not on the ground over it. */
+export const IN_TUNNEL = Object.freeze([
+  'c14240000', // I-80 Eastbound, 341 m
+  'c14245000', // I-80 Westbound, 268 m
+]);
+
 /** Every block that does not count. */
-export const CLOSED = Object.freeze([...SHUT, ...CUT_OFF]);
+export const CLOSED = Object.freeze([...SHUT, ...CUT_OFF, ...IN_TUNNEL]);
