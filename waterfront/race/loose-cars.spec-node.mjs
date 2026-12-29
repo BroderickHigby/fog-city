@@ -51,3 +51,14 @@ test('a ladder race of 24: first to third as ever, then a loss that grows with t
   assert.equal(lost[0], prizeFor(4, 4)); assert.equal(lost.at(-1), prizeFor(8, 4));
   assert.equal(prizeFor(6, 4, 24), prizeFor(4, 4), 'sixth of 24 is no worse than fourth of eight');
 });
+
+test('a car a rocket flipped does not come back where it was hit (issue 712)', async () => {
+  const { rejoinAt, REJOIN } = await import('./loose-cars.mjs');
+  // (shot 30 m ahead of the player: it comes back behind him, out of sight)
+  assert.equal(rejoinAt(530, 500, 'rocket'), 500 - REJOIN.clear);
+  // (flipped far from the player by a rival: back along the course, never on the spot)
+  assert.equal(rejoinAt(2000, 500, 'rocket'), 2000 - REJOIN.back);
+  // (a crash keeps its place; nothing goes before the start)
+  assert.equal(rejoinAt(530, 500, 'crash'), 530);
+  assert.equal(rejoinAt(40, 30, 'rocket'), REJOIN.least);
+});

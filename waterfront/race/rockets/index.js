@@ -224,8 +224,8 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
     const rivals = list.filter((c) => c.key !== 'player' && !c.loose && c.state === 'driving').map((c) => c.key);
     // (no rockets until the engine is ready to throw what they hit)
     const ready = Boolean(loadedEngine());
-    const r = stepArsenal(arsenal, { dt, cars: list, ground, world, people, racing: racing && ready, spare: spare > 0, fire: triggered ? { player: true } : {}, rivals });
-    triggered = false;
+    const r = stepArsenal(arsenal, { dt, cars: list, ground, world, people, racing: racing && ready, spare: spare > 0, fire: { ...(triggered ? { player: true } : {}), ...(forced ? { [forced]: true } : {}) }, rivals });
+    triggered = false; forced = null;
     arsenal = r.arsenal;
     for (const e of r.events) {
       if (e.type === 'fire') {
@@ -312,6 +312,17 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
 
   /** The fire key or button. */
   function trigger() { triggered = true; }
+  // (test hook, ?perf only through main.js: the nearest rival behind the player fires at him, so the warning can be seen)
+  let forced = null;
+  function rivalFire() {
+    const me = cars().find((c) => c.key === 'player');
+    if (!me) return null;
+    const s = Math.sin(me.heading), c = Math.cos(me.heading);
+    const behind = cars().filter((o) => o.key !== 'player' && !o.loose && o.state === 'driving' && (o.x - me.x) * s - (o.z - me.z) * c < -8)
+      .sort((p, q) => Math.hypot(p.x - me.x, p.z - me.z) - Math.hypot(q.x - me.x, q.z - me.z));
+    forced = behind[0]?.key ?? null;
+    return forced;
+  }
 
   /**
    * After the player's car step: what a wreck he ran into took from his car, and a blast's lift and roll on
@@ -405,7 +416,7 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
   const info = () => ({ ...stats, armed: armed(), rockets: arsenal.rockets.length, launcher: launcherHud(arsenal), loose: [...loose.keys()], engine: Boolean(loadedEngine()), world: wrecks?.info() ?? null, view: view?.info() ?? null });
   // (_blast: a test hook, one blast on one car as the arsenal would give it)
   const _blast = (b) => { if (b.key === 'player') { applyBlast(b, new Map()); return true; } const c = cars().find((x) => x.key === b.key); return c ? throwCar(c, b) : false; };
-  return { trigger, applyToPlayer, frame, info, dispose, want, armed, ROCKET, _blast };
+  return { trigger, rivalFire, applyToPlayer, frame, info, dispose, want, armed, ROCKET, _blast };
 }
 
 const fitted = new WeakMap();
