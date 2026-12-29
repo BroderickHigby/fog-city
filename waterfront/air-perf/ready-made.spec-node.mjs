@@ -173,15 +173,15 @@ test('what a picture misses is drawn before all others, then what the photo wait
   assert.equal(after.waits(a), false, 'the photo is gone: the game draws it');
 });
 
-test('it says how long the graphics process still needs for what the photo waits for', () => {
+test('it says how long the graphics process still needs for what the photo waits for, and for all of the list', () => {
   let t = 0;
   const stage = chip(), names = Array.from({ length: 20 }, (_, i) => `p${i}`), made = createReadyMade({ gl: stage.gl, programs: names.map((n) => program(n)), photo: 10, now: () => t });
-  assert.equal(made.secondsLeft, .3, 'a guess of 30 ms each');
+  assert.deepEqual(made.secondsLeft, [.3, .6], 'a guess of 30 ms each');
   made.step(); stage.link(...names); t += 100; stage.done(); made.step({ ahead: 120 });
-  assert.ok(Math.abs(made.secondsLeft - .3) < .02, 'four are on their way, and not done yet');
+  for (const [i, s] of [.3, .6].entries()) assert.ok(Math.abs(made.secondsLeft[i] - s) < .02, 'four are on their way, and not done yet');
   for (let i = 0; i < 8; i++) { t += 400; stage.done(); made.step({ ahead: 120 }); }
   t += 400; stage.done(); made.step({ ahead: 0 });
-  assert.equal(made.secondsLeft, 0);
+  assert.deepEqual(made.secondsLeft, [0, 0]);
   for (let i = 0; i < ENOUGH; i++) made.take('v', `other ${i}`, 'position');
   assert.equal(made.secondsLeft, null, 'this list is of no use here');
 });

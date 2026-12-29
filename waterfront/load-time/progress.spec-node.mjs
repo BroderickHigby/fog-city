@@ -262,7 +262,7 @@ function longPicture({ rate, first = 9.8e6, late = 1.9e6, marks, end, files, pro
   for (let t = 0; t <= end + 1e-9; t += .2) {
     if ((prepare || map) && marks.world - .1 <= t && marks.world - .1 > t - .2) model.prepared(map || prepare, map ? 1 : undefined);
     for (const [name, at] of Object.entries(marks)) if (at <= t) model.mark(name, at);
-    if (makes) { const i = makes.findIndex(([at]) => at > t); model.making(i < 0 ? makes.at(-1)[1] : i === 0 ? null : makes[i - 1][1], t); }
+    if (makes) { const i = makes.findIndex(([at]) => at > t), left = i < 0 ? makes.at(-1)[1] : i === 0 ? null : makes[i - 1][1]; model.making(left === null ? null : [left, left], t); }
     model.bytes(Math.min(first + late, rate * t), t);
     if (t >= from) {
       const share = (t - from) / (end - from), whole = share >= ahead; // (while the city is still being built, not all of it is counted)
@@ -317,8 +317,9 @@ test('a first visit that makes its programs ahead: the bar goes by the page, or 
 
 /**
  * First visits as the bar saw them (progress.visits.json, played with the speeds of an M5 Max, 2026-12-29). A tick: [seconds since the
- * press, kB in, seconds of work left for the graphics process, and from the first frame on: files left, files here, programs left,
- * programs here, whether that is all of it]. speed: how many times slower than the reference Mac the map showed the device to be.
+ * press, kB in, [seconds of work left for the graphics process with the programs that the picture waits for in any case, with all of the list],
+ * and from the first frame on: files left, files here, programs left, programs here, whether that is all of it]. A mark before the press
+ * is below 0. speed: how many times slower than the reference Mac the map showed the device to be.
  */
 const VISITS = JSON.parse(readFileSync(new URL('./progress.visits.json', import.meta.url), 'utf8'));
 function relive(visit, { seen = visit.seen, cpu = visit.cpu } = {}) {
@@ -367,7 +368,7 @@ test('the files that are in show how quick the line is, whatever the browser gue
   assert.ok(lineSeen([[0, 0, 2e5]]) <= 1e7, 'all at once: quick, not endless');
   // A line of 100 Mbit/s that the browser takes for one of 1.4: the first files correct it before the first byte of the city.
   const model = createLoadProgress({ first: 8.7e6, late: 1.9e6 }, { cpu: 1.3, rate: 1.4 * 125e3, firstVisit: true });
-  model.making(3, 0);
+  model.making([3, 3], 0);
   const guessed = model.eta(0);
   model.line(12e6);
   assert.ok(guessed > 60 && model.eta(0) < 11, `${guessed.toFixed(0)} s, then ${model.eta(0).toFixed(0)} s`);
@@ -383,6 +384,20 @@ test('the work on the map tells the speed of the device, whichever map it was an
 });
 
 test('the picture stays for the way ahead as long as the model takes it', () => assert.equal(LISTED.by, MADE_BY_MS / 1000));
+
+test('the picture stays for all of the list until its limit, for what the drive shows first in any case', () => {
+  const at = (t, making) => {
+    const model = createLoadProgress({ first: 1.5e6, late: 1.9e6 }, { cpu: 1.3, firstVisit: true, mapDone: 1 }), files = { files: 0, done: { files: 560, programs: 300 }, programs: 2, whole: true };
+    for (const [name, when] of Object.entries({ world: -1.6, streets: -.3, city: .4, built: .9, playable: 1.2 })) model.mark(name, when);
+    model.left(files, 1.3); model.left(files, t - 1.5); model.left(files, t); model.making(making, t);
+    return model.eta(t);
+  };
+  // (by the Ferry Building after four seconds on the first page: the page is done after 4.4 s, 100 programs of the list are still made, and the picture goes after 7.6)
+  assert.ok(Math.abs(at(4.6, [.2, 2.9]) - 3.2) < .3, `${at(4.6, [.2, 2.9]).toFixed(1)} s for all of the list`);
+  assert.ok(Math.abs(at(4.6, [.2, 9]) - 4.7) < .3, `${at(4.6, [.2, 9]).toFixed(1)} s: not after its limit`);
+  assert.ok(Math.abs(at(8.8, [2, 5]) - 2.3) < .3, `${at(8.8, [2, 5]).toFixed(1)} s: for those of the drive it stays`);
+  assert.ok(at(8.8, [0, 0]) < .8, 'all are made');
+});
 
 test('a new release is a first visit for the graphics programs, whatever the device showed before', () => {
   const text = JSON.stringify({ v: 1, first: 2, shown: 3, release: 'a-1.js a-2.css' });
@@ -410,4 +425,24 @@ test('a map that was ready before the press says how quick the device is, and it
   assert.ok(!model.result().own.includes('first'), 'the time to the world mark is not what a visit takes that presses at once');
   const [usual, ready] = [0, 1].map((mapDone) => createLoadProgress({ first: 1e6, late: 1e6 }, { cpu: 1.3, learned: { first: 2 }, mapDone }));
   assert.ok(usual.eta(0) - ready.eta(0) > 1.4, 'and what an earlier visit took is shorter by the map');
+});
+
+test('the first page has begun to build the game: a part that it began counts from its beginning, and what it built is no measure', () => {
+  const at = (marks) => { const model = createLoadProgress({ first: 1.5e6, late: 1.9e6 }, { cpu: 1, firstVisit: true, mapDone: 1 }); for (const [name, t] of Object.entries(marks)) model.mark(name, t); return model; };
+  const [begun, justNow] = [at({ world: -1.6, streets: -.6 }), at({ world: -1.1, streets: 0 })];
+  assert.ok(justNow.eta(0) - begun.eta(0) > .4, `${begun.eta(0).toFixed(2)} s left where the city was begun 0.6 s before the press, ${justNow.eta(0).toFixed(2)} s where it begins with the press`);
+  assert.equal(begun.shown(0), 0, 'the bar itself begins with the press');
+  for (const model of [begun, justNow]) {
+    model.prepared(REFERENCE_MAP_S, REFERENCE_MAP_S);
+    for (const [name, t] of Object.entries({ city: .5, built: 1, playable: 1.2 })) model.mark(name, t);
+    let before = 0;
+    for (let t = 0; t <= 4.8; t += .2) { model.aim(t); const now = model.shown(t); assert.ok(now >= before); before = now; }
+    model.finish(4.8);
+  }
+  assert.deepEqual(begun.result().own, ['built', 'playable', 'shown'], 'the city was begun with pauses');
+  assert.deepEqual(at({}).result(), null);
+  const long = at({ world: -6, streets: -4.6, city: -3.2, built: -2 });
+  long.mark('playable', .4); long.finish(3);
+  assert.deepEqual(long.result().own, ['shown'], 'only what began after the press');
+  assert.deepEqual(remember(long.result(), { built: .7 }, false), { v: 1, built: .7, shown: 2.6 });
 });

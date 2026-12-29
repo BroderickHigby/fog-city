@@ -244,7 +244,7 @@ function begin() {
       if (beside?.seconds) model.prepared(beside.seconds, mapReference({ near: beside.near, done: mapDone }));
       else if (!wasHidden && !document.hidden && task > 0.06) model.prepared(task);
     }
-    model.mark(name, seconds(at));
+    model.mark(name, (at - origin) / 1000); // (before the press: less than 0. The first page begins to build the game, ./early-game.mjs)
     // The world is built: a file of the first part that has not come was not needed for it (the sky
     // module at low quality). Do not wait for its bytes.
     if (name === 'world') for (const file of Object.keys(plan?.first ?? {})) if (!streamed(file)) finished.add(file);
