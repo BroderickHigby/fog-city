@@ -7,7 +7,7 @@ import { gradedSource } from '../marine-drive/index.mjs';
 import { somaSource } from '../soma-streets/grade.mjs';
 import { bryantShare, bryantSource } from '../bay-bridge/bryant-grade.mjs';
 import { unpackStreets } from './pack.mjs';
-import { LEVEL_M, indexStations, levelHeights } from './surface.mjs';
+import { LEVEL_M, indexStations, latticeOf, levelHeights } from './surface.mjs';
 import { STATIONS } from './stations.mjs';
 import { gradeHighway, gradesTile } from '../highway/index.mjs';
 
@@ -68,7 +68,7 @@ export function levelTile(tile, shipped = null) {
       stats.again++;
       return known.heights.slice();
     }
-    const { heights, sizes, share } = levelHeights(list, ground.x0 / 500, ground.z0 / 500, (x, z) => heightOnField(ground, x, z));
+    const { heights, sizes, share } = levelHeights(list, ground.x0 / 500, ground.z0 / 500, ground);
     if (fine) {
       const at = 500 / LEVEL_M + 1, x = i => ground.x0 + i * LEVEL_M, z = k => ground.z0 + k * LEVEL_M;
       const change = { x0: ground.x0, z0: ground.z0, cellSizeM: LEVEL_M, nx: at, nz: at, heights: heights.map((h, j) => h - heightOnField(ground, x(j % at), z(Math.floor(j / at)))) };
@@ -95,9 +95,10 @@ export function levelTile(tile, shipped = null) {
     field.surveyedWater = (x, z) => ground.surveyedWater?.(x, z) ?? (ground.water[cell(z, ground.z0, ground.nz) * ground.nx + cell(x, ground.x0, ground.nx)] === 1 ? null : false);
   } else if (ground.surveyedWater) field.surveyedWater = ground.surveyedWater;
   lazy(source, 'changed', () => {
-    const changed = new Set(), cells = original.nx - 1, per = original.cellSizeM / M, h = field.heights, base = source.base = new Float64Array(n * n);
+    const changed = new Set(), cells = original.nx - 1, per = original.cellSizeM / M, h = field.heights;
+    const base = source.base = fine ? Float64Array.from({ length: n * n }, (_, j) => heightOnField(original, field.x0 + j % n * M, field.z0 + Math.floor(j / n) * M)) : latticeOf(original, field.x0, field.z0);
     for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) {
-      if (Math.abs(h[k * n + i] - (base[k * n + i] = heightOnField(original, field.x0 + i * M, field.z0 + k * M))) < .002) continue;
+      if (Math.abs(h[k * n + i] - base[k * n + i]) < .002) continue;
       for (const a of [Math.ceil(i / per) - 1, Math.floor(i / per)]) for (const b of [Math.ceil(k / per) - 1, Math.floor(k / per)]) if (a >= 0 && b >= 0 && a < cells && b < cells) changed.add(b * cells + a);
     }
     return changed;

@@ -45,11 +45,37 @@ export function indexStations(streets) {
   return tiles;
 }
 
-/** Heights of the 2.5 m lattice of tile (tx, tz), or null when no station reaches it. `old(x, z)`: the ground as surveyed.
+/**
+ * The ground as surveyed on the 2.5 m lattice of a tile: heightOnField (src/sim/world.ts) at each of its nodes, to the last bit. It is asked for
+ * 40,000 nodes in a row, so what a row and a column share is worked out once (a tile took 3 to 4 ms on a fast computer, and a start lays 100).
+ */
+export function latticeOf(ground, x0 = ground.x0, z0 = ground.z0) {
+  const { heights, nx, nz, cellSizeM } = ground, out = new Float64Array(NODES * NODES), cells = new Int32Array(NODES), parts = new Float64Array(NODES);
+  for (let i = 0; i < NODES; i++) {
+    const fx = (x0 + i * LEVEL_M - ground.x0) / cellSizeM, ix = Math.min(Math.floor(fx), nx - 2);
+    cells[i] = ix; parts[i] = fx - ix;
+  }
+  // (two rows of the survey at a time: it comes as a plain list, with holes where nothing was measured)
+  const above = new Float64Array(nx), below = new Float64Array(nx);
+  let read = NaN;
+  for (let k = 0, j = 0; k < NODES; k++) {
+    const fz = (z0 + k * LEVEL_M - ground.z0) / cellSizeM, iz = Math.min(Math.floor(fz), nz - 2), tz = fz - iz;
+    if (iz !== read) { read = iz; for (let i = 0; i < nx; i++) { above[i] = heights[iz * nx + i] ?? 0; below[i] = heights[(iz + 1) * nx + i] ?? 0; } }
+    for (let i = 0; i < NODES; i++, j++) {
+      const ix = cells[i], tx = parts[i], h00 = above[ix], h10 = above[ix + 1], h01 = below[ix], h11 = below[ix + 1];
+      out[j] = tx === 1 ? (tz === 1 ? h11 : h10 + (h11 - h10) * tz) : tz === 1 ? h01 + (h11 - h01) * tx
+        : tx + tz <= 1 ? h00 + (h10 - h00) * tx + (h01 - h00) * tz : h11 + (h01 - h11) * (1 - tx) + (h10 - h11) * (1 - tz);
+    }
+  }
+  return out;
+}
+
+/** Heights of the 2.5 m lattice of tile (tx, tz), or null when no station reaches it. `old`: the ground as surveyed, a field or (x, z) => height.
  * `share`: 0 to 255, how much of each height a level street decides (the rest is the old ground's). */
 export function levelHeights(stations, tx, tz, old) {
   if (!stations) return null;
   const n = NODES * NODES, x0 = tx * TILE, z0 = tz * TILE;
+  const surveyed = typeof old === 'function' ? Float64Array.from({ length: n }, (_, j) => old(x0 + j % NODES * LEVEL_M, z0 + Math.floor(j / NODES) * LEVEL_M)) : latticeOf(old, x0, z0);
   const sum = new Float64Array(n), weight = new Float64Array(n), kept = new Float64Array(n), edge = new Float32Array(n).fill(1e9);
   for (const s of stations) {
     const ex = Math.abs(s.dx) * CUT + Math.abs(s.dz) * s.wide, ez = Math.abs(s.dz) * CUT + Math.abs(s.dx) * s.wide;
@@ -68,7 +94,7 @@ export function levelHeights(stations, tx, tz, old) {
   }
   const heights = new Float32Array(n), base = new Float32Array(n), share = new Uint8Array(n);
   for (let j = 0; j < n; j++) {
-    const ground = base[j] = heights[j] = old(x0 + j % NODES * LEVEL_M, z0 + Math.floor(j / NODES) * LEVEL_M);
+    const ground = base[j] = heights[j] = surveyed[j];
     if (edge[j] > 1e8) continue;
     const road = (sum[j] + kept[j] * ground) / weight[j], past = Math.max(0, edge[j] - WALK), limit = BANK * past;
     const y = road + Math.max(-limit, Math.min(limit, ground - road));
@@ -89,23 +115,29 @@ export function levelHeights(stations, tx, tz, old) {
 const FLAT = .02;
 export const HALVES = (NODES - 1) / 2;
 function flatten(h, base) {
-  const sizes = new Uint8Array(HALVES * HALVES).fill(1);
-  const plane = (i, k, s, p, q) => {
-    const j = k * NODES + i, a = h[j], b = h[j + s], c = h[j + s * NODES], d = h[j + s * NODES + s], x = p / s, z = q / s;
-    return x + z <= 1 ? a + (b - a) * x + (c - a) * z : d + (c - d) * (1 - x) + (b - d) * (1 - z);
-  };
-  const every = (s, f) => { for (let q = 0; q <= s; q++) for (let p = 0; p <= s; p++) if (f(p, q) === false) return false; return true; };
+  const sizes = new Uint8Array(HALVES * HALVES).fill(1), FROM = 4, TO = NODES - 5;
+  /** The s by s cells from node (i, k) on two triangles, if they lie within FLAT of them. */
   const lay = (i, k, s) => {
-    if (!every(s, (p, q) => Math.abs(plane(i, k, s, p, q) - h[(k + q) * NODES + i + p]) < FLAT)) return false;
-    every(s, (p, q) => { h[(k + q) * NODES + i + p] = plane(i, k, s, p, q); });
+    const j = k * NODES + i, a = h[j], b = h[j + s], c = h[j + s * NODES], d = h[j + s * NODES + s];
+    for (let write = 0; write < 2; write++) for (let q = 0; q <= s; q++) for (let p = 0, at = j + q * NODES; p <= s; p++, at++) {
+      const x = p / s, z = q / s, y = x + z <= 1 ? a + (b - a) * x + (c - a) * z : d + (c - d) * (1 - x) + (b - d) * (1 - z);
+      if (write) h[at] = y; else if (!(Math.abs(y - h[at]) < FLAT)) return false;
+    }
     return true;
   };
-  const cells = f => { for (let k = 4; k < NODES - 5; k += 4) for (let i = 4; i < NODES - 5; i += 4) f(i, k); };
-  cells((i, k) => {
-    const at = (p, q) => (k + q) * NODES + i + p;
-    if (every(4, (p, q) => Math.abs(h[at(p, q)] - base[at(p, q)]) < FLAT)) every(4, (p, q) => { h[at(p, q)] = base[at(p, q)]; });
-  });
-  cells((i, k) => { if (lay(i, k, 4)) for (const [p, q] of [[0, 0], [1, 0], [0, 1], [1, 1]]) sizes[(k / 2 + q) * HALVES + i / 2 + p] = 4; });
-  cells((i, k) => { for (const [p, q] of [[0, 0], [2, 0], [0, 2], [2, 2]]) { const c = (k + q) / 2 * HALVES + (i + p) / 2; if (sizes[c] === 1 && lay(i + p, k + q, 2)) sizes[c] = 2; } });
+  for (let k = FROM; k < TO; k += 4) next: for (let i = FROM; i < TO; i += 4) {
+    const j = k * NODES + i;
+    for (let q = 0; q <= 4; q++) for (let at = j + q * NODES, end = at + 4; at <= end; at++) if (!(Math.abs(h[at] - base[at]) < FLAT)) continue next;
+    for (let q = 0; q <= 4; q++) for (let at = j + q * NODES, end = at + 4; at <= end; at++) h[at] = base[at];
+  }
+  for (let k = FROM; k < TO; k += 4) for (let i = FROM; i < TO; i += 4) {
+    if (!lay(i, k, 4)) continue;
+    const c = k / 2 * HALVES + i / 2;
+    sizes[c] = sizes[c + 1] = sizes[c + HALVES] = sizes[c + HALVES + 1] = 4;
+  }
+  for (let k = FROM; k < TO; k += 4) for (let i = FROM; i < TO; i += 4) for (let part = 0; part < 4; part++) {
+    const p = part % 2 * 2, q = part >> 1 << 1, c = (k + q) / 2 * HALVES + (i + p) / 2;
+    if (sizes[c] === 1 && lay(i + p, k + q, 2)) sizes[c] = 2;
+  }
   return sizes;
 }
