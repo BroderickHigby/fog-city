@@ -683,6 +683,7 @@ async function start() {
     'pier-70': [LATE_SITES.pier70, () => import('./real-halls/index.js')],
     'japan-center': [LATE_SITES.japantown, () => import('./real-halls/index.js')],
     lombard: [LATE_SITES.lombard, () => import('./lombard/index.js')],
+    'presidio-terrace': [LATE_SITES.presidioTerrace, () => import('./presidio-heights/index.js')],
     'chestnut-steps': [LATE_SITES.chestnutSteps, () => import('./chestnut-steps/index.js')],
     'great-highway': [LATE_SITES.greatHighway, () => import('./street-fixes/great-highway-view.js')],
     highway: [LATE_SITES.highway, () => import('./highway/view.js')],
@@ -919,7 +920,7 @@ async function start() {
   clipStripes(addRoadMarkings(scene, route, roads, ground, junctionPaint));
   const updateNeighborhoodPaint = createNeighborhoodMarkings(scene,route,roads,ground,junctionPaint);
   // (far from the start: built after the first frame, air-perf/start-queue.js; `null` until then)
-  let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null, chestnutSteps = null, greatHighway = null, highway = null, crissyBuildings = null, pier70 = null, japanCenter = null, arguello = null;
+  let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null, chestnutSteps = null, greatHighway = null, highway = null, crissyBuildings = null, pier70 = null, japanCenter = null, presidioTerrace = null, arguello = null;
   const hideLate = (r) => { const ids = new Set(r.replacedIds ?? []); city.hideBuildings(ids, buildingRecords(world.tiles, ids)); };
   await lateCode;
   startQueue.later('marina-restaurants', LATE_SITES.chestnut, (m) => m.marinaRestaurantsSteps(scene, world, { quality }), r => { marinaRestaurants = r; }, r => { hideLate(r); r.setWeather(weather); });
@@ -930,6 +931,7 @@ async function start() {
   startQueue.later('japan-center', LATE_SITES.japantown, (m) => m.japanCenterSteps(scene, world, { quality }), r => { japanCenter = r; r.update(startupFocus); }, r => { hideLate(r); r.setWeather(weather); });
   startQueue.later('alamo-square', LATE_SITES.alamo, (m) => m.alamoSquareSteps(scene, world, { quality, ground, terrain: terrainGround, clearTreeSite, knocks }), r => { alamoSquare = r; }, hideLate);
   startQueue.later('lombard', LATE_SITES.lombard, (m) => m.lombardSteps(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
+  startQueue.later('presidio-terrace', LATE_SITES.presidioTerrace, (m) => m.presidioTerraceSteps(scene, { quality, ground }), r => { presidioTerrace = r; }); // the Presidio Terrace gate and its guard (presidio-heights/)
   startQueue.later('chestnut-steps', LATE_SITES.chestnutSteps, (m) => m.chestnutStepsSteps(scene, world, { quality, ground }), r => { chestnutSteps = r; }, hideLate); // the Chestnut Street stairway, Culebra Terrace's steps and cottages (waterfront/chestnut-steps)
   startQueue.later('arguello', LATE_SITES.arguello, (m) => m.createArguello(scene, ground), r => { arguello = r; }, hideLate); // the Presidio gate on Arguello and Temple Emanu-El's dome
   startQueue.later('great-highway', LATE_SITES.greatHighway, (m) => m.greatHighwaySteps(scene, world, { quality }), r => { greatHighway = r; }); // its planted median (street-fixes)
@@ -2091,8 +2093,8 @@ async function start() {
       const driving = drivesOn(Math.hypot(car.speed, car.lateral), pad.buttons[PAD.rt]?.value ?? 0), press = { a, b, x: x && !gunplay?.armed, driving };
       if ((mode === 'driver' && [missions(), globalThis.__fogPlayground, globalThis.__fogLoops].some((part) => part?.padCard?.(press))) || race?.padCard({ a, b, driving, car })) { menuPadLatched = true; return true; }
     }
-    // ("Next: ..." at the map names this button; with a gun out it puts the gun away)
-    if (down && mode === 'driver' && !gunplay?.armed && !race?.listOpen() && missions()?.padNext?.()) { menuPadLatched = true; return true; }
+    // ("Next: ..." at the map names this button; with a gun out it puts the gun away; with a smart trainer it is easier, trainer/resistance.mjs)
+    if (down && mode === 'driver' && !gunplay?.armed && !race?.listOpen() && !trainer.dpad() && missions()?.padNext?.()) { menuPadLatched = true; return true; }
     if (menuPadLatched && [0, 1, 2, 3, 9].some(i => pad.buttons[i]?.pressed)) return true;
     menuPadLatched = false;
     return false;
@@ -2960,6 +2962,7 @@ async function start() {
     if (outAsked !== null && (walking.ready || simTick >= outAsked + OUT_WAIT)) { if (mode === 'driver' && !walking.player) useKey(); outAsked = null; }
     if (!bodyAsked && mode === 'driver' && simTick > 1200 && !touchScreen.matches && !race.locked()) { bodyAsked = true; walking.preload(); }
     gunplay?.padButtons(pad, padInMenu || race.listOpen()); // (in the list of races the D-pad moves the mark)
+    trainer.padShift(pad, padInMenu || race.listOpen() || Boolean(gunplay?.armed || gunplay?.down) || Boolean(walking.player) || resetHint.shown); // (while the reset prompt shows, D-pad ↑ is the reset) // (a trainer's D-pad ↑ ↓: harder, easier)
     if (doorWalk) stepDoorWalk(pad);
     else if (walking.player && (gunplay?.armed || gunplay?.down) && !touchDriving) {
       const { input } = gunplay.footInput({ x: Number(foot('d','arrowright')) - Number(foot('a','arrowleft')), y: Number(foot('w','arrowup')) - Number(foot('s','arrowdown')) }, foot('shift') || Boolean(pad?.buttons[PAD.r3]?.pressed) || (pad?.buttons[6]?.value ?? 0) > .5);
@@ -3170,7 +3173,7 @@ async function start() {
     suspension = collisionJolt(suspension, before, advanced, contacts, DT);
     // (Spotlight or another window over the game can take the keys with no blur event: a held key must not stay down)
     if (focusHint.update({ driving: mode === 'driver' && !walking.player && $('options').hidden, touch: touchDriving || touchScreen.matches, pad: gamepadDriving, dt: DT }) && keys.size) releaseDrivingKeys();
-    resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && !wrecks.busy() && !handlingDoor && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden || race.listOpen(), kinds: gunplay?.kinds, dt: DT });
+    resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && !wrecks.busy() && !handlingDoor && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden || race.listOpen(), kinds: gunplay?.kinds, gears: trainer.dpad() && !(gunplay?.armed || gunplay?.down), dt: DT });
     // ("Hold RB to drift" into a curve too fast, "Hold LT to back up" against a wall: control-hints/. Not while the race's auto
     // steering drives a trainer rider: trainer.info().steering, 'auto' or 'you'.)
     const byHandNow = mode === 'driver' && !walking.player && !aboard && !wrecks.busy() && !handlingDoor && !raceAuto && !scripted && !empty && !suspension.tumble && $('options').hidden;
@@ -3669,6 +3672,7 @@ async function start() {
     westBluff.update(camera.position);
     marinaLandmarks?.update(camera.position);
     marinaHouses?.update(camera.position);
+    presidioTerrace?.update(dt, walking.player ?? car, camera.position);
     greatHighway?.update(camera.position);
     arguello?.update(camera.position);
     highway?.update(camera.position);
@@ -4105,7 +4109,7 @@ async function start() {
         marinaHouses: marinaHouses?.info() ?? null,
         restaurants: marinaRestaurants?.info() ?? null,
         pradoFrontages: pradoFrontages?.info() ?? null,
-        crissyBuildings: crissyBuildings?.info() ?? null, realHalls: [pier70?.info() ?? null, japanCenter?.info() ?? null],
+        crissyBuildings: crissyBuildings?.info() ?? null, presidioTerrace: presidioTerrace?.info() ?? null, realHalls: [pier70?.info() ?? null, japanCenter?.info() ?? null],
         presidio: frontages.info(),
         streetcars: streetcars.info(),
         cablecars: { ...cablecars.info(), audio: cableAudio?.info() ?? null },
@@ -4133,7 +4137,7 @@ async function start() {
     });
   // The sticky loop (waterfront/sticky): the opening race, the fare run, ride along help.
   programsTurn();
-  const sticky = attachSticky({ $, race, openingAt, meter, roads, params, touch, touchScreen, board: profile?.client ?? null, get: () => ({ mode, car, view: viewHeading(camera.matrixWorld.elements), fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, touringBaths: touringBaths(walking.player), hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
+  const sticky = attachSticky({ $, race, openingAt, meter, roads, params, touch, touchScreen, board: profile?.client ?? null, get: () => ({ mode, car, view: viewHeading(camera.matrixWorld.elements), fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, trainerPad: trainer.dpad(), touringBaths: touringBaths(walking.player), hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
     road: { heading: navigation.at(pos.s).heading, d: pos.d, lane: navigation.lane(pos.s) }, vehicles: traffic.vehicles, menuOpen: !$('options').hidden }),
     act: { chooseMode, closeMenu: () => menu(false), launchByTouch: () => engageTouch(true), requestRider, nextRider: () => { if (canRequestRider() && !dailyOn()) acceptHail(null); }, reserveParkRide, startParkRide, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }), along: (d) => navigation.at(Math.min(navigation.length - 5, pos.s + d), navigation.lane(Math.min(navigation.length - 5, pos.s + d))) } });
   // Lively fares (waterfront/lively-fares): the rider's line, the meter's flourish, the tip, the rating, the next arrow.

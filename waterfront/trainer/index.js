@@ -18,6 +18,8 @@ import { RIDER, GRADE, CAR_GEARS, DEFAULT_GEAR, DEFAULT_HILLS, EFFORT, refWatts,
 import { raceTop, RACE_PACE } from './race-pace.mjs';
 import { PAINTS, DEFAULT_PAINT } from './bike-model.js';
 import { createTrainerHud } from './hud.js';
+import { createResistance, keptResistance } from './resistance.mjs';
+import { createZwiftPad } from './zwift-pad.mjs';
 import { createStrava, AUTH_KEY } from './strava.mjs';
 
 const STORE_KEY = 'fogcity.trainer.v1';
@@ -50,6 +52,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     paint: PAINTS[kept.paint] ? kept.paint : DEFAULT_PAINT,
     pedalToDrive: kept.pedalToDrive !== false,
     units: kept.units === 'km' ? 'km' : 'mi',
+    ...keptResistance(kept), // (resistance.mjs: virtual gears or ERG, the D-pad's steps)
   };
   const readLifetime = (k) => ({ meters: Number(k.lifetime?.meters) || 0, seconds: Number(k.lifetime?.seconds) || 0, kj: Number(k.lifetime?.kj) || 0 });
   let lifetime = readLifetime(kept);
@@ -191,7 +194,6 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
       unsaved = { meters: unsaved.meters + add.meters, seconds: unsaved.seconds + add.seconds, kj: unsaved.kj + add.kj };
       if ((sinceSave += dt) > 10) { sinceSave = 0; persist(); }
     }
-    if (sensor === 'trainer') link.setGrade(grade);
     // the controller's brake and reverse still win; the gas adds to the legs
     if (braking) return manual;
     // NOS on top of the legs: while a burst fires the car runs flat out and nothing brakes it back to the legs' speed;
@@ -216,14 +218,34 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     return { ...manual, throttle, boost: bike ? false : manual.boost };
   }
 
+  // ------------------------------------------------------------ resistance (resistance.mjs): the hill, gears or ERG
+  const resistance = createResistance({ settings, link, bikeKg: RIDER.bikeKg, now,
+    changed: (label) => { say(label); persist(); menuView?.refresh(); },
+    onErg: (w) => sim?.set({ watts: w }) });
+  let felt = 0;
+  // (the ride HUD is hidden on the start screen: what a connect button has to say shows beside it too)
+  let startNote = '';
+  function say(text) { hud.status(text); startNote = text; showStart(); }
+  // a Zwift controller (Ride, Click v2, Play): its buttons are a pad for the game, its shift buttons the gears
+  const zwift = createZwiftPad({ bluetooth: globalThis.navigator?.bluetooth, onShift: (n) => resistance.shift(n), onStatus: (t) => say(t) });
+  async function connectZwift() {
+    const missing = bluetoothMissing();
+    if (missing) { say(missing); return; }
+    say('Choose your Zwift controller in the Bluetooth list (press a button on it to wake it)…');
+    if (!(await zwift.connect()) && startNote.startsWith('Choose')) say('No Zwift controller chosen. Press a button on it to wake it, then try again.');
+    showStart();
+  }
+
   // ------------------------------------------------------------ drawing
   let pedalFor = 0;
   function frame(dt, car, chassis, { visible = true, hud: hudOn = true } = {}) {
     sim?.tick(dt);
+    felt = resistance.frame(car, source() === 'trainer');
     // (the legs are going: a trainer's watts for a second and a half, e.g. to start the drive from the start screen)
     pedalFor = powerSource() && now() - reading.powerAt < STALE_MS && reading.power > 60 ? pedalFor + dt : 0;
-    hud.update({ watts, cadence, heartRate: now() - reading.hrAt < STALE_MS ? reading.heartRate : 0, speed: ridden, grade, log, ftp: settings.ftp,
-      units: settings.units, active: hudOn && (Boolean(source()) || bike), source: source(), carSpeed: Math.max(0, car?.speed ?? 0), gear: settings.gear === 'effort' ? 0 : bike ? 1 : CAR_GEARS[settings.gear], steering });
+    hud.update({ watts, cadence, heartRate: now() - reading.hrAt < STALE_MS ? reading.heartRate : 0, speed: ridden, grade: felt, log, ftp: settings.ftp,
+      units: settings.units, active: hudOn && (Boolean(source()) || bike), source: source(), carSpeed: Math.max(0, car?.speed ?? 0), gear: settings.gear === 'effort' ? 0 : bike ? 1 : CAR_GEARS[settings.gear], steering,
+      resist: source() ? resistance.label() : '' });
     if (!bike || !view || !car) return;
     const speed = Math.hypot(car.speed ?? 0, car.lateral ?? 0) * Math.sign(car.speed ?? 0);
     roll += (speed * dt) / 0.3365;
@@ -253,7 +275,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
         status: statusLine, connected: () => source() === 'trainer', simulated: () => Boolean(sim), strap: () => Boolean(status.heartRateName), onBike: () => bike,
         simWatts: () => sim?.get().watts ?? 0,
         connect: () => connectTrainer(),
-        heartRate: async () => { await link.connectHeartRate(); menuView?.refresh(); },
+        heartRate: () => connectHeartRate(),
         disconnect: () => { link.disconnect(); stopSim(); menuView?.refresh(); },
         simulate: () => { startSim(); menuView?.refresh(); },
         setSimWatts: (w) => sim?.set({ watts: w }),
@@ -263,12 +285,14 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
           if (key === 'ftp') settings.ftpSet = true; // (the game's speed is reckoned on it from now on, ride.mjs refWatts)
           if (key === 'paint') view?.setPaint(value);
           // (the new share of the hills goes to the trainer at once, e.g. Off sends flat now)
-          if (key === 'hills') { grade = Math.max(GRADE.min, Math.min(GRADE.max, street * value)); if (source() === 'trainer') link.setGrade(grade, { force: true }); }
+          if (key === 'hills') { grade = Math.max(GRADE.min, Math.min(GRADE.max, street * value)); resistance.resend(); }
           if (key === 'massKg') link.setWeight(value + RIDER.bikeKg);
           persist();
           menuView?.refresh();
         },
         resetRide: () => { log = emptyLog(); strava?.finish(); },
+        zwift: () => connectZwift(),
+        setResist: (m) => resistance.setResist(m), setStyle: (st) => { resistance.setStyle(st); showStart(); }, shift: (n) => resistance.shift(n), resistLabel: () => resistance.label(),
         strava: strava && {
           view: () => ({ ...strava.view(settings.units), current: strava.current() }),
           connect: () => connectStrava(),
@@ -317,7 +341,15 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     setInterval(() => strava.checkIdle(), 15_000);
   }
 
-  async function connectTrainer() { stopSim(); hud.status('Choose your trainer in the Bluetooth list…'); await link.connect(); menuView?.refresh(); showStart(); }
+  async function connectTrainer() {
+    const missing = bluetoothMissing();
+    if (missing) { say(missing); return; }
+    stopSim(); say('Choose your trainer in the Bluetooth list…');
+    await link.connect();
+    if (status.state === 'connected') startNote = '';
+    else if (startNote.startsWith('Choose')) say(status.error || 'No trainer chosen. Pedal to wake it, close Zwift or the Wahoo app, then try again.');
+    menuView?.refresh(); showStart();
+  }
 
   // The start screen gets its own "Connect trainer": the Trainer menu opens only once driving, and pedalling on this
   // screen starts the drive (main.js).
@@ -327,19 +359,41 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     startRow = document.createElement('div');
     startRow.className = 'trainer-start';
     startRow.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0 4px;font-size:13px;color:#cfd8d4';
-    startRow.innerHTML = '<button type="button" class="quiet" id="trainer-start-connect">Connect smart trainer</button><span id="trainer-start-status" aria-live="polite"></span>';
+    startRow.innerHTML = '<button type="button" class="quiet" id="trainer-start-connect">Connect smart trainer</button>'
+      + '<button type="button" class="quiet" id="trainer-start-hr">Connect heart rate</button>'
+      + '<button type="button" class="quiet" id="trainer-start-zwift">Connect Zwift controller</button>'
+      + '<label style="display:flex;gap:6px;align-items:center">Pedal feel <select id="trainer-start-style" aria-label="Pedal feel" style="height:40px;color:#f8f1df;background:#233337;border:1px solid #85928c77;border-radius:4px;font:inherit;font-size:14px;padding:0 8px">'
+      + '<option value="spin">Spin: easy, fast cadence</option><option value="mixed">Mixed</option><option value="climb">Hill training</option></select></label><span id="trainer-start-status" aria-live="polite"></span>';
     // (the look of the start card's Garage and album buttons)
-    startRow.querySelector('button').style.cssText = 'height:40px;padding:0 16px;color:#f8f1df;background:#233337;border:1px solid #85928c77;border-radius:4px;font:inherit;font-size:14px;font-weight:600;cursor:pointer';
+    for (const b of startRow.querySelectorAll('button')) b.style.cssText = 'height:40px;padding:0 16px;color:#f8f1df;background:#233337;border:1px solid #85928c77;border-radius:4px;font:inherit;font-size:14px;font-weight:600;cursor:pointer';
     // (above the keys row; menu-clean leaves a .trainer-start where it stands)
     const keysRow = startPanel.querySelector('.quick-keys');
     if (keysRow) keysRow.before(startRow); else startPanel.append(startRow);
-    startRow.querySelector('button').addEventListener('click', () => connectTrainer());
+    startRow.querySelector('#trainer-start-connect').addEventListener('click', () => connectTrainer());
+    startRow.querySelector('#trainer-start-hr').addEventListener('click', () => connectHeartRate());
+    startRow.querySelector('#trainer-start-zwift').addEventListener('click', () => connectZwift());
+    startRow.querySelector('#trainer-start-style').addEventListener('change', (e) => { resistance.setStyle(e.target.value); menuView?.refresh(); });
+    showStart();
+  }
+  // a heart rate strap (Chrome lists the straps it hears); kept apart from the trainer, which need not be connected
+  async function connectHeartRate() {
+    say('Choose your heart rate strap in the Bluetooth list…');
+    const missing = bluetoothMissing();
+    if (missing) { say(missing); return; }
+    await link.connectHeartRate();
+    say(status.heartRateName ? 'Heart rate: ' + status.heartRateName : 'No heart rate strap yet. Wear it (damp the pads so it wakes) and try again.');
+    if (status.heartRateName && status.state === 'connected') startNote = ''; // (the trainer's line names the strap too)
+    menuView?.refresh(); showStart();
   }
   function showStart() {
     if (!startRow) return;
     const on = source() === 'trainer';
-    startRow.querySelector('button').textContent = on ? 'Connect another trainer' : 'Connect smart trainer';
-    startRow.querySelector('span').textContent = on ? statusLine() + ' · pedal to start' : status.state === 'idle' ? '' : statusLine();
+    startRow.querySelector('#trainer-start-connect').textContent = on ? 'Connect another trainer' : 'Connect smart trainer';
+    startRow.querySelector('#trainer-start-hr').textContent = status.heartRateName ? 'Heart rate: ' + status.heartRateName : 'Connect heart rate';
+    const z = zwift.info();
+    startRow.querySelector('#trainer-start-style').value = settings.style;
+    startRow.querySelector('#trainer-start-zwift').textContent = z.connected ? 'Zwift: ' + z.names.join(' + ') : 'Connect Zwift controller';
+    startRow.querySelector('span').textContent = startNote || (on ? statusLine() + ' · pedal to start' : status.state === 'idle' ? '' : statusLine()); // (a connect's own note first, e.g. a cancelled strap while the trainer rides)
     // (the start screen's own trainer row, front.js, says the same)
     globalThis.dispatchEvent?.(new CustomEvent('fc-trainer-status', { detail: { connected: on, name: status.name, text: startRow.querySelector('span').textContent } }));
   }
@@ -376,6 +430,10 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     hint: (text) => hud.hint(text),
     setBike,
     toggleBike: () => setBike(!bike),
+    /** The controller's D-pad up and down: harder and easier (virtual gears or ERG). main.js, each tick. */
+    padShift: (pad, blocked = false) => resistance.pad(pad, Boolean(source()) && !blocked),
+    /** A trainer rides: the D-pad's up and down are harder and easier (main.js leaves them to it). */
+    dpad: () => Boolean(source()),
     setReflection(env) { envMap = env; view?.setReflection(env); },
     setWeather(weather) { view?.setWeather?.(weather); },
     /**

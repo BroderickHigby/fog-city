@@ -14,6 +14,8 @@
 //             starts): a flood over the free ground of the whole city in cells of 1 m. A car may leave the
 //             street (a lot, a park, a plaza), so the flood is over the ground, not over the road graph.
 //             About a minute of work: the spec does not repeat it.
+// And one list by hand, IN_TUNNEL: the freeway inside Yerba Buena Island. The gate is on the hill over the tunnel,
+// where a car can go but where no road is drawn (bay-bridge/approach-render.js).
 // Slopes are not looked at (the car climbs what it meets), nor is traffic.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +24,8 @@ import { CAR } from '../../src/sim/car.ts';
 import { inCorridor } from '../../src/sim/boundary.ts';
 import { ROOF_STEP_M, blocksBand, circleTouchesPolygon, groundWater, meshGroundHeight } from '../../src/sim/world.ts';
 
+/** The blocks in the tunnel through Yerba Buena Island: I-80 Eastbound and Westbound. */
+export const TUNNEL_BLOCKS = Object.freeze(['c14240000', 'c14245000']);
 /** How far before and after the gate the car must fit too, m (a little more than its half length). */
 const GATE_RUN_M = 2.5;
 /** The gate is tried every this many metres across. */
@@ -162,6 +166,7 @@ export function survey(world, roads, blocks, starts) {
   const shut = [], cutOff = [];
   for (let i = 0; i < blocks.count; i++) {
     const lanes = gateLanes(world, blocks, i);
+    if (TUNNEL_BLOCKS.includes(blocks.idOf(i))) continue;
     if (!lanes.length) shut.push(blocks.idOf(i));
     else if (!lanes.some(([x, z]) => ground.reached(x, z))) cutOff.push(blocks.idOf(i));
   }
@@ -191,7 +196,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 // the colliders of this commit: do not edit by hand, run \`node waterfront/streets-driven/survey.mjs --write\`.
 // city.spec-node.mjs repeats the first survey on every run and fails when a block that counts is shut.
 //
-// ${found.shut.length} blocks are shut (${km(found.shut)} km) and ${found.cutOff.length} are cut off (${km(found.cutOff)} km), of ${blocks.count} blocks.
+// ${found.shut.length} blocks are shut (${km(found.shut)} km) and ${found.cutOff.length} are cut off (${km(found.cutOff)} km), ${TUNNEL_BLOCKS.length} are in a tunnel, of ${blocks.count} blocks.
 
 /** No car fits through the gate: a building stands on the street, or it is open water. */
 export const SHUT = Object.freeze([
@@ -203,8 +208,13 @@ export const CUT_OFF = Object.freeze([
 ${list(found.cutOff)}
 ]);
 
+/** In a tunnel that no car can enter: the street is not on the ground over it. */
+export const IN_TUNNEL = Object.freeze([
+${list(TUNNEL_BLOCKS)}
+]);
+
 /** Every block that does not count. */
-export const CLOSED = Object.freeze([...SHUT, ...CUT_OFF]);
+export const CLOSED = Object.freeze([...SHUT, ...CUT_OFF, ...IN_TUNNEL]);
 `;
     writeFileSync(new URL('./closed.mjs', import.meta.url), text);
     console.log('closed.mjs written');
