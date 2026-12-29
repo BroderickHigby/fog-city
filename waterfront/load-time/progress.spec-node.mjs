@@ -347,10 +347,12 @@ function relive(visit, { seen = visit.seen, cpu = visit.cpu } = {}) {
 test('on recorded first visits the bar stays near the share of the wait that is over', () => {
   for (const visit of VISITS) {
     const { worst, worstAt } = relive(visit);
-    assert.ok(Math.abs(worst) <= .18, `${visit.name}: ${points(worst)} from the line at ${worstAt.toFixed(1)} s`);
-    // (another guess of the device, until its first long work has measured it)
-    const slower = relive(visit, { cpu: 2.5 });
-    assert.ok(Math.abs(slower.worst) <= .25, `${visit.name}, taken for a slower device: ${points(slower.worst)} from the line at ${slower.worstAt.toFixed(1)} s`);
+    assert.ok(Math.abs(worst) <= .14, `${visit.name}: ${points(worst)} from the line at ${worstAt.toFixed(1)} s`); // (10, 7, 9 and 6 points)
+    // (another guess of the device, until the work on the map has measured it)
+    for (const cpu of [.8, 2.5]) {
+      const guess = relive(visit, { cpu });
+      assert.ok(Math.abs(guess.worst) <= .16, `${visit.name}, taken for a device ${cpu} times as slow: ${points(guess.worst)} from the line at ${guess.worstAt.toFixed(1)} s`);
+    }
   }
 });
 
