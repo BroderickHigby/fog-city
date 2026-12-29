@@ -9,6 +9,19 @@
 (() => {
   const HZ = 60, REACH = 3.5, PATIENCE = 14 * HZ;
   const still = () => ({ pad: { axes: [0, 0, 0, 0], buttons: {} } });
+  // (the player's own car, which they just got out of, stands between them and half of the people: round its nearer end. Metres from its middle)
+  const LONG = 2.9, WIDE = 1.45, ROOM = .75;
+  function roundCar(p, to, car) {
+    if (!car) return to;
+    const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), own = (q) => [(q.x - car.x) * fx + (q.z - car.z) * fz, (q.x - car.x) * -fz + (q.z - car.z) * fx];
+    const a = own(p), b = own(to), inside = (k) => { const x = a[0] + (b[0] - a[0]) * k, y = a[1] + (b[1] - a[1]) * k; return Math.abs(x) < LONG + .3 && Math.abs(y) < WIDE + .3; };
+    let hits = false;
+    for (let k = .05; k < 1; k += .05) hits ||= inside(k);
+    if (!hits) return to;
+    const end = Math.sign(a[0] + b[0]) || 1, side = Math.sign(a[1]) || 1, past = Math.abs(a[0]) > LONG;
+    const [x, y] = past ? [end * (LONG + ROOM), Math.sign(b[1] || 1) * (WIDE + ROOM)] : [end * (LONG + ROOM), side * (WIDE + ROOM)];
+    return { x: car.x + fx * x - fz * y, z: car.z + fz * x + fx * y };
+  }
   let who = null, since = 0;
   const useless = new Set();
   pt.goals.meet = (i, w, bot) => {
@@ -18,9 +31,10 @@
     const next = near.find((q) => q.id === who) ?? near[0];
     if (!next) { who = null; return still(); }
     if (next.id !== who) { who = next.id; since = i.simTick; } else if (i.simTick - since > PATIENCE) { useless.add(who); who = null; return still(); }
-    Object.assign(g, { points: [[next.x, next.z]], at: 0, within: .7 });
+    const to = roundCar(p, next, i.taxiParked);
+    Object.assign(g, { points: [[to.x, to.z]], at: 0, within: .7 });
     const { pad } = pt.goals['foot-path'](i, w, bot);
-    if (next.feet / 3.281 < REACH) pad.axes[1] *= .45;
+    if (to === next && next.feet / 3.281 < REACH) pad.axes[1] *= .45;
     return { pad };
   };
   const shown = (id) => { const e = document.getElementById(id); return e && !e.hidden && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' ? e : null; };

@@ -17,13 +17,13 @@ test('an answer of twelve words that is gone in time is right; each thing that i
 });
 
 /** The two page files with a street of `people` ({ id, x, y, z }) around a player at 0, 0 who faces north. `offer`: whom the game offers a word with. */
-function page({ people, offer = () => null, player = { x: 0, y: 0, z: 0, heading: 0 } }) {
+function page({ people, offer = () => null, player = { x: 0, y: 0, z: 0, heading: 0 }, car = null }) {
   const pt = { goals: {}, views: {}, finding() {} };
   vm.runInNewContext(['on-foot', 'talk'].map((name) => readFileSync(new URL(`../${name}.page.js`, import.meta.url), 'utf8')).join('\n'), { pt, Math, Object, Set, Boolean, document: {}, window: {} });
   const feet = (q) => Math.hypot(q.x - player.x, q.z - player.z) * 3.281;
   const w = { talk: { info: () => ({ target: offer() }) }, guns: { people: () => people.map((q) => ({ ...q, feet: feet(q) })).sort((a, b) => a.feet - b.feet) } };
   const bot = { goal: { kind: 'meet' }, skill: { react: 6 } };
-  return { bot, at: (tick) => Array.from(pt.goals.meet({ onFoot: player, simTick: tick }, w, bot).pad.axes) };
+  return { bot, at: (tick) => Array.from(pt.goals.meet({ onFoot: player, simTick: tick, taxiParked: car }, w, bot).pad.axes) };
 }
 
 test('the player walks up to the nearest person on their level, slowly for the last steps, and stands when a word is offered', () => {
@@ -47,4 +47,18 @@ test('a person who gives no line for 14 s is left alone, and who was asked befor
   const q = page({ people, player });
   q.bot.goal.not = [7];
   assert.ok(q.at(0)[0] > .5);
+});
+
+test('the player goes round their own car to somebody on its other side', () => {
+  // The car faces north at 2, 0; the player stands at its left door, the person beyond it to the right.
+  const car = { x: 2, z: 0, heading: 0 }, player = { x: 0, y: 0, z: 0, heading: 0 }, people = [{ id: 7, x: 7, y: 0, z: -1 }], p = page({ people, player, car });
+  const seen = [];
+  for (let tick = 0; tick < 60 * 14 && Math.hypot(player.x - 7, player.z + 1) > 1; tick += 6) {
+    p.at(tick);
+    const [x, z] = p.bot.goal.points[0], d = Math.hypot(x - player.x, z - player.z) || 1;
+    player.x += (x - player.x) / d * Math.min(d, .2); player.z += (z - player.z) / d * Math.min(d, .2);
+    seen.push(Math.abs(player.x - car.x) < .95 && Math.abs(player.z - car.z) < 2.4);
+  }
+  assert.ok(Math.hypot(player.x - 7, player.z + 1) <= 1, `the player is at ${player.x.toFixed(1)}, ${player.z.toFixed(1)}`);
+  assert.equal(seen.filter(Boolean).length, 0, 'never through the car');
 });
