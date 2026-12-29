@@ -13,6 +13,7 @@ import { LONGEST_M, PICKUP_AHEAD_M, PICKUP_FAR_M, rideFits, rideMetres, rideSeco
 
 // DataSF block IDs put the cab on a legal travel lane near each neighborhood's main street.
 import districtStarts from './businesses/district-starts.json' with {type:'json'};
+import houseInLane from './house-in-lane.json' with {type:'json'};
 export const cityStarts = {
   ...Object.fromEntries(districtStarts.map(d=>['district-'+d.id,[d.name+' · '+d.street,d.edge,d.station]])),
   'chestnut-shops': ['Marina · Chestnut Street restaurants', 'c3980000'],
@@ -46,7 +47,13 @@ function lottery(id, sequence) {
   n = Math.imul(n ^ (n >>> 16), 2246822507);
   return ((n ^ (n >>> 13)) >>> 0) / 4294967296;
 }
-export function isDispatchStreet(edge) {
+// Streets where a car that keeps to its lane meets a house (house-in-lane.mjs measures them): narrow alleys that the street data
+// gives a width of 11 m, and a few lines that run through a building. No way of a fare or of Today's shift goes through one, and the
+// reset button puts no car there (issue 681).
+const houses = new Set(houseInLane);
+export const isDispatchStreet = (edge) => isSurfaceStreet(edge) && !houses.has(edge.id);
+/** A named street on the ground that cars use, also one where a house stands in the lane. */
+export function isSurfaceStreet(edge) {
   return !(
     !edge.name ||
     !surfaceKinds.has(edge.kind) ||
