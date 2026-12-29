@@ -35,6 +35,8 @@ import { SF_RUN_MS } from "./fixtures.ts";
 const SF = "public/tiles/sf";
 const sfPresent = worldExists("sf");
 const made = (tiles: readonly TileCollider[]): number => tiles.reduce((n, t) => n + housesMade(t), 0);
+/** A ground whose water mask is a list again: an opened pack holds it as bytes. */
+const listed = <G extends { water: ArrayLike<number> }>(ground: G) => ({ ...ground, water: Array.from(ground.water) });
 
 /** The pre-index lookup: the first tile in id order whose heightfield covers the point (bilinear), else 0. */
 const sortedTiles = new WeakMap<readonly TileCollider[], TileCollider[]>();
@@ -153,9 +155,17 @@ describe("collider pack reader: synthetic packs", () => {
     expect(tiles[0]!.buildings[1]).toBe(second);
     expect(tiles[0]!.buildings).toBe(tiles[0]!.buildings);
     expect(tiles.map(housesMade)).toEqual([2, 0, 0, 0]);
-    expect(JSON.parse(JSON.stringify(tiles))).toEqual(plain);
-    expect(tiles.map((t) => ({ ...t }))).toEqual(plain);
+    expect(JSON.parse(JSON.stringify(tiles.map((t) => t.buildings)))).toEqual(plain.map((t) => t.buildings));
+    expect(tiles.map((t) => ({ ...t, ground: listed(t.ground) }))).toEqual(plain);
     expect(made(tiles)).toBe(4);
+  });
+
+  it("opens with the water mask as bytes: the same answers, an eighth of the memory", () => {
+    const { tiles } = openColliderPack(bytes);
+    const plain = decodeColliderPack(bytes).tiles;
+    expect(tiles.map((t) => t.ground.water instanceof Uint8Array)).toEqual([true, true, true, true]);
+    expect(tiles.map((t) => [...t.ground.water])).toEqual(plain.map((t) => t.ground.water));
+    expect(plain.some((t) => (t.ground.water as number[]).includes(1))).toBe(true);
   });
 
   it("finds houses by id and leaves the others packed", () => {
@@ -179,7 +189,7 @@ describe("collider pack reader: synthetic packs", () => {
     const higher = tileWith(tile!, { ground });
     expect([housesMade(tile!), housesMade(higher), housesPacked(higher), housesCount(higher)]).toEqual([0, 0, true, 2]);
     expect(higher.ground).toBe(ground);
-    expect(tile!.ground).toEqual(plain.ground);
+    expect(listed(tile!.ground)).toEqual(plain.ground);
     expect(higher.buildings).toBe(tile!.buildings);
     expect({ ...higher }).toEqual({ ...plain, ground });
     expect(tileWith(plain, { ground })).toEqual({ ...plain, ground });

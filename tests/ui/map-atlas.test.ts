@@ -67,7 +67,9 @@ it("draws a city whose houses are packed the same, and asks only for the houses 
   const bytes=encodeWorldColliders({origin:{lat:37.7955,lon:-122.3937},tileSizeM:500,tiles:Array.from({length:12},(_,i)=>{const ix=i%4,iz=Math.floor(i/4);return{tileId:`t${ix}_${iz}`,ix,iz,
     ground:{x0:ix*500,z0:iz*500,cellSizeM:10,nx:51,nz:51,heights:flat,water:flat},
     buildings:Array.from({length:90},(_,n)=>{const x=ix*500+(n*37)%520,z=iz*500+(n*71)%510,w=8+n%30;return{id:`201006.${String(n+1).padStart(7,"0")}-${i+1}`,footprint:[[x,z],[x+w,z],[x+w,z+12],[x,z+12]] as [number,number][],baseY:0,topY:5+n};})};})});
-  const {roads}=geography(),plain=new MapAtlas({roads,boundary:null,tiles:decodeColliderPack(bytes).tiles}),tiles=openColliderPack(bytes).tiles,packed=new MapAtlas({roads,boundary:null,tiles});
+  // (an opened pack holds the water mask as bytes)
+  const whole=decodeColliderPack(bytes).tiles.map(t=>({...t,ground:{...t.ground,water:Uint8Array.from(t.ground.water)}}));
+  const {roads}=geography(),plain=new MapAtlas({roads,boundary:null,tiles:whole}),tiles=openColliderPack(bytes).tiles,packed=new MapAtlas({roads,boundary:null,tiles});
   const made=()=>tiles.reduce((n,t)=>n+housesMade(t),0);
   expect([packed.features,packed.hasGround]).toEqual([plain.features,plain.hasGround]);expect(packed.features).toBe(12*90+12+1);
   // The streets alone: no house.

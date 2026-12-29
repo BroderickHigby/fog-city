@@ -40,7 +40,7 @@ export interface ColliderPack {
 export interface PackedTile extends TileCollider {
   ix: number;
   iz: number;
-  ground: Heightfield & { water: number[] };
+  ground: Heightfield & { water: number[] | Uint8Array };
 }
 
 const align4 = (n: number): number => (n + 3) & ~3;
@@ -409,7 +409,8 @@ function* packSteps(bytes: Uint8Array, packed: boolean): Generator<void, Collide
     const count = dv.getUint32(tr + 8, true);
     if (first + count > buildingCount) throw new Error(`FCWC: tile t${ix}_${iz} lists buildings past the end`);
     const heights = new Array<number>(samples);
-    const water = new Array<number>(samples);
+    // (an opened pack keeps the mask of the whole city for good: bytes, an eighth of a list of numbers in Safari's engine)
+    const water: number[] | Uint8Array = packed ? new Uint8Array(samples) : new Array<number>(samples);
     const hBase = heightsOff + ti * samples * 2;
     const wBase = waterOff + ti * waterBytes;
     for (let i = 0; i < samples; i++) {

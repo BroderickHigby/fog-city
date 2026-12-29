@@ -40,8 +40,8 @@ export interface Heightfield {
   nx: number;
   nz: number;
   heights: number[];
-  /** Water mask per sample (1 = open water, height 0), when the source has one. Only the wall build reads it (boundary.ts). */
-  water?: number[];
+  /** Water mask per sample (1 = open water, height 0), when the source has one: a list of numbers, or bytes. */
+  water?: number[] | Uint8Array;
   /** Resolve surveyed shoreline detail lost between lattice samples. Null keeps the native field. */
   surveyedWater?: (x: number, z: number) => boolean | null;
   /** surveyedWater never says true: the height of the ground need not ask it. */
