@@ -23,3 +23,20 @@ test('no street that a way may use has a house in its lane, and no start of the 
   for (const e of roads.edges) if (isSurfaceStreet(e) && !isDispatchStreet(e)) assert.ok(wallInLane(e, world) >= LANE.cornerM, e.id + ' ' + e.name);
   for (const [id, [name, edge]] of Object.entries(cityStarts)) assert.ok(isDispatchStreet(by.get(edge)), id + ' ' + name);
 });
+
+test('whoever stands in such a street gets a rider, the car drives itself to one where the lane is free, and no way goes through one', () => {
+  const dispatch = createCityDispatch(roads, world, null, null), out = new Set(list), home = by.get(cityStarts.mission[1]).points[0];
+  let places = 0, rides = 0, ways = 0, ends = 0;
+  for (let k = 0; k < list.length; k += 6) {
+    const e = by.get(list[k]), j = (e.points.length - 1) >> 1, [ax, az] = e.points[j], [bx, bz] = e.points[j + 1];
+    const car = { x: (ax + bx) / 2, z: (az + bz) / 2, heading: Math.atan2(bx - ax, az - bz), speed: 0 };
+    const ride = dispatch.booking(car, 2, () => true, null, true, [], 1), way = dispatch.routeTo({ x: home[0], z: home[1], heading: 0, speed: 0 }, car);
+    places++; if (ride) rides++; if (!way.error) ways++;
+    for (const [route, last] of [[ride?.route, 0], [way.route, 1]]) route?.streets.forEach((s, i, all) => {
+      if (!out.has(s.id)) return;
+      assert.ok(i === 0 || (last && i === all.length - 1), `${e.name}: through ${s.id}`); ends += last;
+    });
+  }
+  assert.ok(rides >= places * .8, `a rider in ${rides} of ${places} (before the list: 61 percent)`);
+  assert.ok(ways >= places * .8, `a way to ${ways} of ${places}`); assert.ok(ends > 0, 'some end in the street itself'); // (not to the islands)
+});
