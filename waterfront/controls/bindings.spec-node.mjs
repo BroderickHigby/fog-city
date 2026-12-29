@@ -10,6 +10,7 @@ import { KEY_PAD } from '../key-names.mjs';
 import { MENU_PAD, padAction } from '../menu-layers/model.mjs';
 import { HINT_TEXT } from '../control-hints/hints.mjs';
 import { GUNS } from '../robot-uprising/guns.mjs';
+import { PAD_UP, PAD_DOWN, ERG } from '../trainer/resistance.mjs';
 
 const BUTTONS = new Set(['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Start', 'L3', 'R3', 'D-pad', '↑', '↓', '←', '→', 'Left', 'Right', 'stick']);
 const MOUSE = new Set(['Click', 'Drag', 'Mouse', 'wheel']);
@@ -80,6 +81,10 @@ test('the controller\'s buttons in the list are the ones that the game\'s pad co
   // D-pad ↑: back to the route, or the next shot with the ray gun
   assert.deepEqual(pad('reset', 'drive'), ['D-pad ↑']); assert.equal(padUp(), 'reset');
   assert.ok(row('gun-kind').pad.startsWith('D-pad ↑')); assert.equal(padUp({ kinds: true }), 'shot');
+  // a trainer rides: the D-pad's up and down are gears (trainer/resistance.mjs), not the route
+  assert.deepEqual(pad('gear-up', 'trainer'), ['D-pad ↑']); assert.deepEqual(pad('gear-down', 'trainer'), ['D-pad ↓']);
+  assert.equal(PAD_UP, PAD.up); assert.equal(PAD_DOWN, PAD.down); assert.equal(padUp({ gears: true }), 'gear');
+  assert.ok(row('gear-up').action.includes(`${ERG.step} W`) && row('reset').note.includes('trainer'));
   // Y: the door; in a race with rockets Y and X fire
   assert.deepEqual(pad('door', 'drive'), ['Y']); assert.equal(padY(), 'door');
   assert.deepEqual(pad('rocket', 'race'), ['X', 'Y']); assert.equal(padY({ locked: true, rockets: true, speed: 20 }), 'rocket');
