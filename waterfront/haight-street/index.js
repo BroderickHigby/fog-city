@@ -12,7 +12,7 @@ import { buildingRecordMap } from '../city/building-records.mjs';
 import { Kit, rgb, ringArea } from '../marina-landmarks/geometry.js';
 import { runSteps } from '../air-perf/steps.mjs';
 import {
-  HERO_SHOPS, MURALS, RACK_SHOPS, HIPPIE_COLORS, haightSegments, streetFront, frontEdges, dressedBuildings, hashString,
+  HERO_SHOPS, MURALS, RACK_SHOPS, HIPPIE_COLORS, haightSegments, housesNear, streetFront, frontEdges, dressedBuildings, hashString,
 } from './sites.mjs';
 
 export const VISIBLE_M = 900;
@@ -525,12 +525,7 @@ function amoeba(kit, quads, front, base, h) {
  */
 export function* haightStreetSteps(scene, world, { quality = 'high', ground = null, roads = null } = {}) {
   const segs = haightSegments(roads?.edges ?? []);
-  const tilesNear = [];
-  for (const tile of world.tiles) for (const b of tile.buildings ?? []) {
-    const c = b.footprint[0];
-    if (c[0] < -5330 || c[0] > -4480 || c[1] < 2700 || c[1] > 3000) continue;
-    tilesNear.push(b);
-  }
+  const tilesNear = housesNear(world.tiles);
   const records = buildingRecordMap(world.tiles, [...HERO_SHOPS.map((s) => s.building), ...MURALS.map((m) => m.building)]);
   const low = quality === 'low';
   const atlas = new Atlas(2048, low ? 1024 : 2048);
