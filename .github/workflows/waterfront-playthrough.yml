@@ -102,6 +102,7 @@ jobs:
           name: playthrough-${{ matrix.shard }}
           path: ${{ runner.temp }}/playthrough
           if-no-files-found: ignore
+          overwrite: true
 
   # The same bots in WebKitGTK, the engine of Safari on Linux (playthrough/webdriver.mjs): its menus, storage, sound and
   # scripts are Safari's, its graphics here are software, so nothing is said about frame rates. GitHub's Macs, which have
@@ -164,6 +165,7 @@ jobs:
           name: safari-${{ matrix.shard }}
           path: ${{ runner.temp }}/playthrough
           if-no-files-found: ignore
+          overwrite: true
 
   # The keep list (issue 529, playthrough/keep.mjs): is what the owner likes still as good as it was? Every night its robots
   # measure all lines and compare them with keep-numbers.json, and the lines that are judged by eye are pictured in two copies of
@@ -224,6 +226,7 @@ jobs:
           name: keep-list
           path: ${{ runner.temp }}/keep
           if-no-files-found: ignore
+          overwrite: true
 
   report:
     name: Report
@@ -239,9 +242,10 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
+      # (the machines' files only: when a job runs a second time, the report of the first time lies there too)
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern: playthrough-*
+          pattern: playthrough-[0-9]*
           path: ${{ runner.temp }}/parts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -266,3 +270,4 @@ jobs:
           name: playthrough-report
           path: ${{ runner.temp }}/report
           if-no-files-found: ignore
+          overwrite: true
