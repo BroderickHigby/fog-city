@@ -15,6 +15,11 @@
 // to 1,700 m, two-lump trees beyond; scrub mounds inside 520 m only (the ground shader paints the
 // drifts at every distance). One draw per cell and tier, no textures, no per-frame work but the
 // tier test. Full trees of cells left far behind are freed.
+//
+// Order (2026-12-29). The cells used to build in the order of the list, inside the drawing of a picture, 5 ms in each. At a
+// start among the trees the near ones came last, after the loading photo had gone. Now the city grows them once a frame
+// (growPlantings): what the camera sees first, and the nearest of that first, tree by tree, within the time that the frame has
+// for it. Behind the loading photo that is much time, and the photo waits for them (plantingsStand).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AIR_LITE } from '../air-perf/lite.js';
@@ -251,26 +256,46 @@ float spNoise( vec3 x ) {
 const GROW = { gum: growGum, conifer: growConifer, garden: growGarden };
 let sliceAt = 0, sliceMs = 0;
 const _eye = new THREE.Vector3(), _mid = new THREE.Vector3();
+const KINDS = ['gum', 'conifer', 'garden'];
+/** Meters of hysteresis each way, so a camera on a tier line does not flip a cell every frame. */
+const KEEP_M = 45;
+const clock = () => (typeof performance !== 'undefined' ? performance.now() : 0);
 
 /** One 250 m cell: builds a merged mesh per tier when the camera needs it. */
 class PlantCell extends THREE.LOD {
   constructor(items, centre, material, stats) {
     super();
     this.items = items; this.material = material; this.stats = stats;
+    this.trees = KINDS.reduce((n, kind) => n + items[kind].length, 0);
     this.position.set(...centre);
     this.tiers = [null, null, null];
     this.scrub = null;
     this.tier = -1;
+    this.growing = null; // (the tier that is being grown: { tier, soup, kind, at }, the next item to grow)
     this.name = 'planting cell';
   }
 
   /** Build (or return) the mesh of a tier: 0 far, 1 mid, 2 near, 'scrub'. */
   build(tier) {
-    if (tier === 'scrub' ? this.scrub : this.tiers[tier]) return tier === 'scrub' ? this.scrub : this.tiers[tier];
-    const soup = new Soup(this.position.toArray());
-    if (tier === 'scrub') for (const it of this.items.scrub) growScrub(soup, it);
-    else for (const kind of ['gum', 'conifer', 'garden']) for (const it of this.items[kind]) GROW[kind](soup, it, tier);
-    const mesh = new THREE.Mesh(toGeometry(soup), this.material);
+    this.grow(tier, Infinity);
+    return tier === 'scrub' ? this.scrub : this.tiers[tier];
+  }
+
+  /** Grow a tier for `ms` at most, one tree at least. True once its mesh stands there. */
+  grow(tier, ms) {
+    if (tier === 'scrub' ? this.scrub : this.tiers[tier]) return true;
+    const until = clock() + ms, kinds = tier === 'scrub' ? ['scrub'] : KINDS;
+    if (this.growing?.tier !== tier) this.growing = { tier, soup: new Soup(this.position.toArray()), kind: 0, at: 0 };
+    const g = this.growing;
+    for (; g.kind < kinds.length; g.kind++, g.at = 0) {
+      const list = this.items[kinds[g.kind]], one = tier === 'scrub' ? growScrub : GROW[kinds[g.kind]];
+      while (g.at < list.length) {
+        one(g.soup, list[g.at++], tier);
+        if (clock() >= until && (g.at < list.length || g.kind + 1 < kinds.length)) return false;
+      }
+    }
+    this.growing = null;
+    const mesh = new THREE.Mesh(toGeometry(g.soup), this.material);
     mesh.name = tier === 'scrub' ? 'twin peaks scrub' : ['sutro forest far', 'sutro forest mid', 'sutro forest'][tier];
     mesh.castShadow = tier === 2;
     mesh.receiveShadow = true;
@@ -279,8 +304,8 @@ class PlantCell extends THREE.LOD {
     mesh.updateMatrixWorld(true);
     if (tier === 'scrub') this.scrub = mesh; else this.tiers[tier] = mesh;
     this.stats.built++;
-    this.stats.triangles += soup.idx.length / 3;
-    return mesh;
+    this.stats.triangles += g.soup.idx.length / 3;
+    return true;
   }
 
   free(tier) {
@@ -292,25 +317,78 @@ class PlantCell extends THREE.LOD {
     this.tiers[tier] = null;
   }
 
-  /** The renderer calls this once a frame (THREE.LOD): choose the tier, build it within the frame's slice. */
+  /** The tier that an eye `d` meters away needs. */
+  wants(d) {
+    const was = this.tier;
+    return d < TIERS.near + (was === 2 ? KEEP_M : was < 0 ? 0 : -KEEP_M) ? 2 : d < TIERS.mid + (was === 1 ? KEEP_M : was === 0 ? -KEEP_M : 0) ? 1 : 0;
+  }
+
+  /** Does an eye `d` meters away see its scrub mounds? */
+  wantsScrub(d) { return this.items.scrub.length > 0 && d < TIERS.scrub + (this.scrub?.visible ? KEEP_M : 0); }
+
+  /** What an eye `d` meters away needs of it and does not have yet, or null. */
+  lacks(d) {
+    const want = this.wants(d);
+    return this.trees && !this.tiers[want] ? want : this.wantsScrub(d) && !this.scrub ? 'scrub' : null;
+  }
+
+  /** The renderer calls this once a frame (THREE.LOD): choose the tier. Where nobody grows the planting (a page without the city), build it, too, within the frame's slice. */
   update(camera) {
-    _eye.setFromMatrixPosition(camera.matrixWorld);
-    _mid.setFromMatrixPosition(this.matrixWorld);
-    // 45 m of hysteresis each way, so a camera on a tier line does not flip a cell every frame
-    const d = _eye.distanceTo(_mid), keep = 45, was = this.tier;
-    const want = d < TIERS.near + (was === 2 ? keep : was < 0 ? 0 : -keep) ? 2 : d < TIERS.mid + (was === 1 ? keep : was === 0 ? -keep : 0) ? 1 : 0;
-    const now = typeof performance !== 'undefined' ? performance.now() : 0;
-    if (now - sliceAt > 14) { sliceAt = now; sliceMs = 0; }
-    const trees = this.items.gum.length + this.items.conifer.length + this.items.garden.length;
-    if (trees && !this.tiers[want] && sliceMs < 5) { this.build(want); sliceMs += (typeof performance !== 'undefined' ? performance.now() : 0) - now; }
+    const d = _eye.setFromMatrixPosition(camera.matrixWorld).distanceTo(_mid.setFromMatrixPosition(this.matrixWorld));
+    if (!this.parent?.userData.tended) {
+      const now = clock();
+      if (now - sliceAt > 14) { sliceAt = now; sliceMs = 0; }
+      for (let tier; sliceMs < 5 && (tier = this.lacks(d)) !== null;) { const t = clock(); this.build(tier); sliceMs += clock() - t; }
+    }
+    const want = this.wants(d);
     if (this.tiers[want]) this.tier = want;
     for (let i = 0; i < 3; i++) if (this.tiers[i]) this.tiers[i].visible = i === this.tier;
-    const scrub = this.items.scrub.length > 0 && d < TIERS.scrub + (this.scrub?.visible ? keep : 0);
-    if (scrub && !this.scrub && sliceMs < 5) { const t = typeof performance !== 'undefined' ? performance.now() : 0; this.build('scrub'); sliceMs += (typeof performance !== 'undefined' ? performance.now() : 0) - t; }
-    if (this.scrub) this.scrub.visible = scrub;
+    if (this.scrub) this.scrub.visible = this.wantsScrub(d);
     if (this.tiers[2] && this.tier !== 2 && d > TIERS.free) this.free(2);
   }
 }
+
+/** Every planting of the page: the forest of Sutro's hill, the canopy of the Presidio's bluff. */
+const plantings = new Set();
+/** A cell's trees stand within this many meters of its middle: half the diagonal of its square, and the height of the tallest. */
+const CELL_REACH_M = CELL_M * Math.SQRT1_2 + 50;
+const _view = new THREE.Frustum(), _pv = new THREE.Matrix4(), _ball = new THREE.Sphere(new THREE.Vector3(), CELL_REACH_M);
+
+/** The cells that lack trees for this camera: [{ cell, d, seen }], those that it sees first, and the nearest of them first. */
+function lacking(camera) {
+  const out = [];
+  if (!camera || !plantings.size) return out;
+  _view.setFromProjectionMatrix(_pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  for (const group of plantings) {
+    let top = group;
+    while (top.parent) top = top.parent;
+    if (!top.isScene) continue; // (its landmark is not placed yet, or it is gone)
+    if (!group.userData.tended) { group.updateWorldMatrix(true, true); group.userData.tended = true; }
+    for (const cell of group.children) {
+      if (!(cell instanceof PlantCell)) continue;
+      const d = _eye.setFromMatrixPosition(camera.matrixWorld).distanceTo(_ball.center.setFromMatrixPosition(cell.matrixWorld));
+      if (cell.lacks(d) !== null) out.push({ cell, d, seen: _view.intersectsSphere(_ball) });
+    }
+  }
+  return out.sort((a, b) => b.seen - a.seen || a.d - b.d);
+}
+
+/** Once a frame: grow what the camera lacks. `time()`: how many ms it may take, asked only when something is to be grown. Returns the ms it took. */
+export function growPlantings(camera, time) {
+  const list = lacking(camera), ms = list.length ? time() : 0;
+  if (!(ms > 0)) return 0;
+  const start = clock();
+  for (const { cell, d } of list) {
+    for (let tier; (tier = cell.lacks(d)) !== null;) {
+      const left = ms - (clock() - start);
+      if (left <= 0 || !cell.grow(tier, left)) return clock() - start;
+    }
+  }
+  return clock() - start;
+}
+
+/** Does every tree that this camera sees stand there, in the form for its distance? (Those beyond TIERS.mid are a line on a far hill: they may come later.) */
+export const plantingsStand = (camera) => !lacking(camera).some(({ d, seen }) => seen && d < TIERS.mid);
 
 /**
  * air-perf 2: when the camera is past every cell's far line (the whole forest at its far tier: some 50 draws
@@ -383,6 +461,14 @@ export function createPlanting(data) {
   stats.cells = cells.size;
   if (AIR_LITE && cells.size > 1) group.add(new FarForest(group, material, stats));
   group.userData.stats = stats;
+  plantings.add(group);
+  /** It is gone for good. */
+  group.userData.dispose = () => {
+    plantings.delete(group);
+    group.removeFromParent();
+    group.traverse((o) => o.geometry?.dispose());
+    material.dispose();
+  };
   /** Build one tier of every cell at once (tests, and a camera that cannot wait). */
   group.userData.buildAll = (tier) => { for (const cell of group.children) if (cell instanceof PlantCell && (tier !== 'scrub' || cell.items.scrub.length)) cell.build(tier); };
   return group;

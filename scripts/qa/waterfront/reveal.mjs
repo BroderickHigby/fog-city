@@ -15,7 +15,8 @@
 //           view is drawn, the landmarks too: none waits for its graphics program or its picture, and none goes away for a
 //           moment because a better version of it came
 //   late    no building, street, tree or other still thing comes into that view later (start-view.mjs says what counts)
-//   whole   no part of the game says that it is missing or failed, and people walk in the street
+//   whole   no part of the game says that it is missing or failed, people walk in the street, and when the picture starts to
+//           go, nothing of the near street, the landmarks in view and the trees on their hills is still to come
 //   soon    the picture goes SOON_S after the press at the latest (without SOON_S the time is only printed)
 //   smooth  no frame of the first 10 s after the picture takes longer than SMOOTH_S (without it the longest is only printed)
 // The last two are limits for a real computer. A quick Mac at 12 Mbit/s: SOON_S=10 and SMOOTH_S=.1, and with COLD=1 (a first
@@ -77,7 +78,8 @@ const NOISE = /GL Driver Message|KHR_parallel_shader_compile|AudioContext was no
 /**
  * The rules over the frames of one start: [{ t, front ('on' | 'out' | null: the picture stands in front, goes, is away), covered, phase, digit,
  * again (the picture came back), dark (a dark screen), game (the page shows the street), draws (since the last frame),
- * built (the first frame is drawn), cars: { id: [x, y, z, heading, pitch, roll] }, race: [[key, meters in front of the camera, drawn]] }].
+ * built (the first frame is drawn), cars: { id: [x, y, z, heading, pitch, roll] }, race: [[key, meters in front of the camera, drawn]],
+ * lacks: [the parts that are still to come (../../../waterfront/city.js nearParts)] }].
  * `race` false: a jump, nothing counts. `pressed`: when the start was asked for, ms on the frames' clock. Returns
  * { rule: null (it holds) or what broke it }.
  */
@@ -85,7 +87,8 @@ export function judge(frames, { race = true, pressed = frames[0]?.t ?? 0, soonS 
   const at = frames.findIndex((f, i) => f.front !== 'on' && frames[i - 1]?.front === 'on');
   if (at < 0) return { shown: 'the picture never went away' };
   const go = race ? frames.findIndex((f, i) => i > at && f.phase === 'racing') : frames.findIndex((f) => f.t > frames[at].t + STAND_MS), end = go < 0 ? frames.length : go;
-  const out = { alone: null, drawn: null, still: null, count: null, wait: null, black: null };
+  const out = { alone: null, drawn: null, still: null, count: null, wait: null, black: null, whole: null }, lost = frames[at].lacks ?? [];
+  if (lost.length) out.whole = `${lost.join(' and ')} still to come when the picture began to go`;
   const back = frames.findIndex((f) => f.front === 'on');
   for (const [i, f] of frames.entries()) {
     if (f.dark) out.black ??= 'a dark screen stood in front of the game';
@@ -231,6 +234,8 @@ function record({ gpu, draw, limit, cold, firstMs, linkMs, watchMs, rideM }) {
   const LOOK_MS = 250;
   /** How often the game is asked what the picture still waits for. */
   const PARTS_MS = 500;
+  /** What of the city around the start is still to come. */
+  const parts = ({ near = {} } = window.__airPerf?.info().ready ?? {}) => Object.keys(near).filter((part) => !near[part]);
   let n = 0, was = null, shownAt = Infinity, lookAt = Infinity, partsAt = 0, way = 0, last = null;
   window.__rode = null;
   const tick = (t) => {
@@ -244,7 +249,7 @@ function record({ gpu, draw, limit, cold, firstMs, linkMs, watchMs, rideM }) {
     draws = 0;
     window.__startView.frame();
     if (state === 'on' && (n++ % 10 === 0 || was !== 'on')) f.covered = onTop(el);
-    if (was === 'on' && state !== 'on') { window.__startView.keep(); shownAt = lookAt = t; }
+    if (was === 'on' && state !== 'on') { window.__startView.keep(); shownAt = lookAt = t; f.lacks = parts(); }
     if (state === 'on') shownAt = lookAt = Infinity;
     was = state;
     if (rideM && shownAt < Infinity && !window.__rode) {
@@ -264,10 +269,10 @@ function record({ gpu, draw, limit, cold, firstMs, linkMs, watchMs, rideM }) {
     for (const id of ['early-count', 'race-count']) { const node = document.getElementById(id); if (visible(node) && node.textContent) f.digit = node.textContent; }
     if (f.built && state === 'on' && t >= partsAt) {
       partsAt = t + PARTS_MS;
-      const { near = {}, waitingFor } = window.__airPerf?.info().ready ?? {};
+      const ready = window.__airPerf?.info().ready ?? {}, { waitingFor } = ready;
       // (what the picture lacks by name: the last one says what the poster waited for)
       const lost = (globalThis.__fcAirPhase.leftOut?.missing?.(view.camera) ?? []).map((o) => { const n = []; for (let p = o; p?.parent && n.length < 3; p = p.parent) if (p.name) n.unshift(p.name); return n.join('/') || o.type; });
-      f.lacks = [...Object.keys(near).filter((part) => !near[part]), ...(waitingFor && waitingFor !== 'city' ? [waitingFor] : []), ...lost.map((name) => 'view: ' + name)];
+      f.lacks = [...parts(ready), ...(waitingFor && waitingFor !== 'city' ? [waitingFor] : []), ...lost.map((name) => 'view: ' + name)];
     }
     if (f.built && w && view) {
       const info = w.info(), race = info.race, field = race.field, cam = view.camera, e = cam.matrixWorld.elements;
@@ -402,7 +407,7 @@ async function main() {
     const [looks, gaps] = await page.evaluate(() => { window.__drawNow = true; const rows = window.__startView.missing(); window.__drawNow = false; return [window.__startView.looks, rows]; });
     result.missing = looks ? named(gaps) : 'the view was not looked at';
     const people = await page.evaluate(() => window.__waterfront.info().crowd ?? 0);
-    result.whole = said.length ? [...new Set(said.splice(0))].join(' | ') : people < 50 ? `${people} people in the street` : null;
+    result.whole = said.length ? [...new Set(said.splice(0))].join(' | ') : people < 50 ? `${people} people in the street` : result.whole;
     result.late = named(came);
   }
   try {
