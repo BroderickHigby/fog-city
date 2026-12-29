@@ -7,7 +7,7 @@ import test from 'node:test';
 import { loadRaceCity, runTable, balance } from './field-table.mjs';
 import { runFieldRace } from './field-race.mjs';
 import { seedOf } from './rival-driver.mjs';
-import { FIELD, PACK, FIELD_SIZE, fieldSizeFor, fieldOf, fieldChase, CHASE, GRID, gridSlots, gridOrder, createField, standings, PURSE, purseFor, SPREAD, spreadOn, tierPace, rivalDrive, stepRivals } from './field.mjs';
+import { FIELD, PACK, FIELD_SIZE, fieldSizeFor, fieldOf, fieldChase, CHASE, GRID, gridSlots, gridOrder, createField, standings, PURSE, purseFor, SPREAD, spreadOn, tierPace, rivalDrive, stepRivals, SLEEP_TICKS, stirs } from './field.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
 import { carCircles } from '../../src/sim/car.ts';
 import { streetVehicles, sportsVehicles } from '../street-vehicles.mjs';
@@ -75,6 +75,22 @@ test('the grid stands still: on every course no car drops, rolls or creeps while
       list.forEach((it, i) => pose(it).forEach((v, k) => assert.ok(Math.abs(v - put[i][k]) < (k < 3 ? .001 : .0009), `${course.id} ${it.key} ${['x', 'y', 'z', 'pitch', 'roll'][k]} ${v - put[i][k]} after ${tick + 1} ticks`)));
     }
   }
+});
+
+test('behind the loading photo the grid may sleep: a step moves no car, and one that is not at rest wakes it', () => {
+  const step = (course, list) => stepRivals(list, { route: course.route, world: city.world, dt: 1 / 60, racing: false, hold: true, finish: course.finish, gates: course.gates, ground: city.ground, tireHeight: () => 0,
+    targetOffset: () => 0, boostSpots: [], player: null, people: [], obstacles: () => [], pace: () => 1, chase: () => 0, leadS: () => 0, cells: () => [] }).list;
+  const cars = (list) => list.map((it) => it.d);
+  for (const course of city.courses) {
+    let list = createField(course, { seed: 7, entries: fieldOf(), order: gridOrder(7, fieldOf().length), ground: city.ground, world: city.world }), stirred = 0;
+    for (let tick = 0; tick < 60; tick++) { const next = step(course, list); if (stirs(cars(list), cars(next))) stirred++; list = next; }
+    assert.ok(stirred < 30, `${course.id}: it still moves after half a second (${stirred} ticks)`);
+    assert.equal(stirs(cars(list), cars(step(course, list))), false, course.id);
+    const up = list.map((it, i) => (i === 3 ? { ...it, d: { ...it.d, car: { ...it.d.car, y: it.d.car.y + .02 } } } : it));
+    assert.equal(stirs(cars(up), cars(step(course, up))), true, `${course.id}: a car in the air`);
+  }
+  assert.equal(stirs([{ car: { x: 0 } }], []), true, 'another field');
+  assert.ok(SLEEP_TICKS > 1 && SLEEP_TICKS <= 30);
 });
 
 test('the standings: cars in at the line first by their time, the rest by their counted metre; the purse by position', () => {

@@ -29,7 +29,7 @@ import { coursesWith, openingDef } from './opening-race.mjs';
 import { prizeLine, prizeResult, prizeFor, dollars, raceLevel } from './ladder.mjs';
 import { createRaceRecords, bestRows, nextUp } from './records.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
-import { FIELD, PACK, FIELD_SIZE, askedSize, fieldOf, fieldSizeFor, rivalDrive, spreadOn, leaderGone, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE, CHASE } from './field.mjs';
+import { FIELD, PACK, FIELD_SIZE, askedSize, fieldOf, fieldSizeFor, rivalDrive, spreadOn, leaderGone, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE, CHASE, SLEEP_TICKS, stirs } from './field.mjs';
 import { nextCourseId } from './next-course.mjs';
 import { padBackCloses } from './menu-pad.mjs';
 import { whenDrawn } from '../air-perf/hand-over.js';
@@ -192,7 +192,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   let trailerGridHold = false, trailerGridStart = null, trailerBurn = null;
   // The grid waits behind the loading picture until the game is ready to be seen (main.js passes worldReady, from
   // menu-starts/curtain.mjs, which also says how long at most). The countdown comes after it. Without worldReady nothing waits.
-  let worldWait = false, worldHeldTicks = 0;
+  let worldWait = false, worldHeldTicks = 0, asleep = false;
   // (taxi-wins, S36: fieldPin (key, tick) => { car, susp?, brake } | null draws the field's others by a script (the trailer's
   // rivals: stepped by it, not by their drivers; their counted metres follow the drawn car); trailer only)
   let fieldPin = null;
@@ -858,7 +858,12 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (state.tick % 30 === 0) clearStreet(car);
     } else if ((dax || others.length) && (!arrival || arrival.done)) {
       // On the grid and in the count they hold; after the line they roll to a stop on their lines.
-      fieldStep(car, walker, null, dt);
+      // (behind the loading photo all 23 stand there: a step that moves none of them is made once in SLEEP_TICKS)
+      if (!worldWait || !asleep || worldHeldTicks % SLEEP_TICKS === 0) {
+        const cars = () => (dax ? [dax] : []).concat(others.map((it) => it.d)), before = worldWait ? cars() : null;
+        fieldStep(car, walker, null, dt);
+        asleep = worldWait && !stirs(before, cars());
+      }
       if (afterField && state.tick % LOOK_TICKS === 0) clearAfterRace();
     }
     for (const fn of listeners) fn({ tick: state.tick, dt, phase: state.phase });
