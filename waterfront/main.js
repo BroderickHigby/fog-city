@@ -243,7 +243,7 @@ import { createFrameOnce } from './air-perf/frame-once.mjs';
 import { warmTreePictures } from './landscape/tree-cards.js';
 import { openReadyMade } from './air-perf/open-ready-made.mjs';
 import { madeAhead, takeEarly } from './load-time/early-programs.mjs';
-import { takeEarlyCity } from './load-time/early-city.mjs';
+import { ownMap, takeEarlyCity } from './load-time/early-city.mjs';
 import { createRest, inPieces } from './load-time/early-game.mjs';
 import { nearFirst, openWorld } from './load-time/start-world.mjs';
 import { openShaderGate } from './air-perf/shader-gate.js'; // (Air frame-rate watch, Medium wet mirror)
@@ -518,7 +518,8 @@ async function start() {
   if (ahead) ahead.run = wholeCity;
   markLoad('start');
   const skyLoad = low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r));
-  const worldLoad = (ahead?.world.catch(() => openWorld({ params })) ?? openWorld({ openingPack, extras, params, run: wholeCity })).then(r => (markLoad('got-world'), r));
+  const own = ahead ? null : ownMap({ near: stagedStart }); // (a phone: behind the menu its map comes in pieces too)
+  const worldLoad = (ahead?.world.catch(() => openWorld({ params })) ?? openWorld({ openingPack, extras, params, run: wholeCity, pace: own.pace }).finally(own.done)).then(r => (markLoad('got-world'), r));
   const cabLoad = loadCab(openTop, ownRide, openingCab).then(r => (markLoad('got-cab'), r));
   const skyMirror = !low && params.get('skyMirror') !== '0';
   const reflectionLoad = addReflection(renderer, skyMirror).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r));

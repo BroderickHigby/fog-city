@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { createEarlyCity, createPace, LOOKING_MS, mayAhead, PRESSED_MS } from './early-city.mjs';
+import { createEarlyCity, createPace, LOOKING_MS, mayAhead, ownMap, PRESSED_MS } from './early-city.mjs';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -162,4 +162,21 @@ test('a map that cannot be made leaves the game to make its own', async () => {
   await assert.rejects(early.take().world, /no such file/);
   // (main.js then opens the plain files: openWorld without packs)
   assert.match(readFileSync(new URL('../main.js', import.meta.url), 'utf8'), /ahead\?\.world\.catch\(\(\) => openWorld\(\{ params \}\)\)/);
+});
+
+test('a map that the game makes itself, on a phone, comes in pieces too while nobody has pressed, and the loading bar can ask for it', async () => {
+  const page = aPage(), own = ownMap({ near: false, pressed: () => page.pressed, now: page.now, idle: page.idle, soon: page.soon }), result = own.pace(steps(page, 100, 3));
+  while (page.turns.length > 0 && page.now() < 150) assert.ok(page.run()[1] <= LOOKING_MS + 3, 'the menu answers between two pieces');
+  const half = globalThis.__fcMap();
+  assert.ok(half.seconds > 0.14 && half.seconds < 0.18 && !half.ready && !half.near, JSON.stringify(half));
+  page.pressed = true; page.run();
+  while (page.turns.length) { const [kind, ms] = page.run(); assert.equal(kind, 'soon'); assert.ok(ms <= PRESSED_MS + 3, 'after the press the photo still comes in between'); }
+  assert.equal(await result, 100);
+  own.done();
+  assert.equal(globalThis.__fcMap().ready, true);
+  delete globalThis.__fcMap;
+  // (a page that asks for the game as it opens: in one go, and nothing is told)
+  assert.equal(ownMap({ pressed: () => true }).pace, undefined);
+  assert.equal(globalThis.__fcMap, undefined);
+  assert.match(readFileSync(new URL('../main.js', import.meta.url), 'utf8'), /ahead \? null : ownMap\(\{ near: stagedStart \}\)[^]{0,400}run: wholeCity, pace: own\.pace \}\)\.finally\(own\.done\)/);
 });

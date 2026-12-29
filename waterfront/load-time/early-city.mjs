@@ -3,9 +3,10 @@
 // Nothing of the city can be built before its map is there (../world.mjs loadWorld): 2 s of work in one go on an M5 Max. So on a computer the
 // first page asks for the game's code and the street packs as soon as it stands (menu-starts/grid.js) and makes the map a few milliseconds at a
 // time, in the pauses that the browser has: a press still answers at once. Then the game's code runs (./early-game.mjs) and goes on with it
-// (main.js: takeEarlyCity()). On a phone and on a slow line the game makes it itself.
+// (main.js: takeEarlyCity()). On a phone and on a slow line the game makes it itself, in pieces too while nobody has pressed (ownMap).
 import { gameParams, pageQuality } from './quality.js';
 import { isSteps, runSteps } from '../air-perf/steps.mjs';
+import { isAsked } from '../menu-starts/asked.mjs';
 
 /** One piece of the work at the most (ms): while somebody looks at the page, and from the press on, beside the game's code. */
 export const LOOKING_MS = 20, PRESSED_MS = 40;
@@ -45,6 +46,17 @@ function askForCode(doc) {
 
 /** The loading bar asks how far it is (./bar.js). (Made here, so that it holds nothing else of what the first page had: it stays for the whole drive.) */
 const tells = (mine) => () => ({ seconds: mine.seconds, ready: mine.ready, near: mine.near });
+
+/**
+ * main.js, where the first page has not begun with the map: { pace: how its steps run, done(): it is made }. While nobody has pressed it comes in
+ * pieces too, and the loading bar can ask how far it is: in one go it held the menu of a phone for seconds. Once the game is wanted, in one go.
+ */
+export function ownMap({ near = false, pressed = isAsked, ...how } = {}) {
+  if (pressed()) return { pace: undefined, done() {} };
+  const mine = { seconds: 0, ready: false, near };
+  globalThis.__fcMap = tells(mine);
+  return { pace: createPace({ pressed, spent: (ms) => { mine.seconds += ms / 1000; }, ...how }), done() { mine.ready = true; } };
+}
 
 /** One for the page (below); the tests make their own. */
 export function createEarlyCity() {
