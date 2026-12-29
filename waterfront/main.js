@@ -130,6 +130,9 @@ import { collisionJolt } from './contact-effects/jolt.mjs';
 import { crashReset, resetIn } from './race/crash-view.js';
 import { createFocusHint } from './reset-hint/focus-hint.js';
 import { createResetHintView } from './reset-hint/reset-hint-view.js';
+import { createControlHints } from './control-hints/view.js';
+import { nextCorner, onRouteAt } from './control-hints/hints.mjs';
+import { realTurns } from './turn-ahead.mjs';
 import { createWetPavement } from './wet-pavement/wet-pavement.js';
 import { createHarborGrade } from './harbor-grade/index.js';
 import { createFreeFlight } from './free-flight.js';
@@ -2881,6 +2884,7 @@ async function start() {
   let raceKeyState = createRaceKeysState();
   let padInMenu = false; // (a card or the menu has the pad's A, B and Y: menuPad)
   const resetHint = createResetHintView({ parent: $('race-count')?.parentElement ?? document.body, storage: store, onReset: () => recover() }); // (the reset prompt: reset-hint/)
+  const controlHints = createControlHints({ parent: $('race-count')?.parentElement ?? document.body }); // ("Hold RB to drift" when it is needed: control-hints/)
   const tuneNow = () => activeTune(tuneSwitch, race.locked(), race.openingOn() ? 'taxi' : riding?.record?.model?.id ?? ownCar);
   /** After the line a car that nobody drives brakes by itself, along its street (finish/look.mjs). On a phone: while no thumb is down. */
   let easeUntil = 0;
@@ -3203,6 +3207,11 @@ async function start() {
     // (Spotlight or another window over the game can take the keys with no blur event: a held key must not stay down)
     if (focusHint.update({ driving: mode === 'driver' && !walking.player && $('options').hidden, touch: touchDriving || touchScreen.matches, pad: gamepadDriving, dt: DT }) && keys.size) releaseDrivingKeys();
     resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && !wrecks.busy() && !handlingDoor && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden || race.listOpen(), kinds: gunplay?.kinds, onFoot: Boolean(walking.player) && !aboard && !handlingDoor && !gunplay?.armed, dt: DT });
+    // ("Hold RB to drift" into a curve too fast, "Hold LT to back up" against a wall: control-hints/. Not while the race's auto
+    // steering drives a trainer rider: trainer.info().steering, 'auto' or 'you'.)
+    const byHandNow = mode === 'driver' && !walking.player && !aboard && !wrecks.busy() && !handlingDoor && !raceAuto && !scripted && !empty && !suspension.tumble && $('options').hidden;
+    controlHints.update({ driving: byHandNow && (Math.abs(car.speed) < 14 || trainer.info().steering !== 'auto'), car, steer: input.steer, throttle: input.throttle, brake: input.brake, drifting,
+      corner: byHandNow && Math.abs(car.speed) >= 14 ? nextCorner(realTurns(navigation), pos.s) : null, onRoute: byHandNow && Math.abs(car.speed) >= 14 && onRouteAt(navigation, pos, car.heading), teach: byHandNow && globalThis.__fogPlayground?.running?.() === 'drift' ? 'drift' : null, dt: DT });
     flown = car.grounded || walking.player ? 0 : flown + DT;
     if (!walking.player && !aboard && !someone && thrownOut(before, advanced, contacts)) throwOut(before);
     if (empty) { if (stepEmpty()) return; }
@@ -4081,7 +4090,7 @@ async function start() {
         weather,
         car: { ...car }, lostNumbers,
         rendered,
-        waterCrash: waterCrash.info(), resetHint: resetHint.info(), horn: hornHeld,
+        waterCrash: waterCrash.info(), resetHint: resetHint.info(), controlHints: controlHints.info(), horn: hornHeld,
         controls: { ...lastInput },
         braking,
         suspension: { ...suspension },
