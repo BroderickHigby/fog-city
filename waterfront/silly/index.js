@@ -16,12 +16,13 @@ import { createPuffs } from '../wild/puffs.js';
 import { createWildSound } from '../wild/sounds.mjs';
 import { lineOf } from '../wild/runaway-brain.mjs';
 import { DROP, KIND, MAKE, clearOfPeople, createSpots, hash, skyBalloons } from './spots.mjs';
-import { createTroupe, needs, sides } from './troupe.mjs';
+import { GNOMES_IN, createTroupe, needs, sides } from './troupe.mjs';
+import { createTally } from './tally.js';
 import { hauntAt, streetAt, streetsOf } from './haunts.mjs';
 import { VOICES } from './voices.mjs';
 
 /** Streets sorted into cells each frame at the start; places at most; balloons in the sky. */
-const EDGES_A_FRAME = 300, MOST = 20, IN_THE_SKY = 7;
+const EDGES_A_FRAME = 300, CENSUS_A_FRAME = 500, MOST = 20, IN_THE_SKY = 7;
 /** Nearer than this they move in every frame; further away ten times a second (m). */
 const CLOSE = 120;
 /** One of them comes in full view only from here on (m). */
@@ -41,6 +42,9 @@ export function attachSilly(ctx) {
   const sound = createWildSound(() => { const a = ctx.audio?.(); return a ? { context: a.context, output: a.output, audible: a.audible } : null; }, VOICES);
   const hands = createHands(ctx, { puffs, sound, player, purse: 'silly' });
   const live = new Map(), refused = new Map(), sky = new Map(), eye = new Vector3(), look = new Vector3(), counts = { made: 0, refused: 0, hits: 0, paid: 0, passed: {} };
+  // (the gnomes the player has knocked over in this drive, each once, and how many the city has: issue 723)
+  const knocked = new Set(), tally = createTally();
+  let gnomes = null;
   let stage = null, loading = false, t = 0, look2 = 0, was = null, arrived = 0, serial = 0, slice = 0, alone = 0;
 
   // ---------------------------------------------------------------- places
@@ -72,7 +76,12 @@ export function attachSilly(ctx) {
   // ---------------------------------------------------------------- what a hit looks and sounds like
   const hear = (id, e, o = {}) => sound.play(id, { x: e.x, z: e.z, ear: player, near: 12, far: 160, ...o });
   function paper(x, y, z, n, vx = 0, vz = 0) { for (let i = 0; i < n; i++) { const a = i * 2.4, k = 0.4 + 0.6 * ((i * 0.618) % 1); puffs.add(x + Math.sin(a) * k, y + ((i * 0.37) % 1), z + Math.cos(a) * k, { r: 0.07 + 0.05 * (i % 3), life: 1.6 + 0.8 * k, tone: CONFETTI[i % 6], vx: vx + Math.sin(a) * 5 * k, vz: vz + Math.cos(a) * 5 * k, vy: 2 + 3 * k, fall: 3.2, alpha: 0.95, grow: 0 }); } }
-  function on(e) {
+  function on(e, it) {
+    if (e.type === 'gnome') {
+      const id = it.spot.id + ':' + (it.spot.serial ?? 0) + ':' + e.n;
+      if (player.free && !knocked.has(id)) { knocked.add(id); if (gnomes) tally.show(knocked.size, gnomes); }
+      return;
+    }
     if (e.type === 'bonk') { hear('bonk', e, { gain: e.mine ? 0.9 : 0.4, rate: 0.85 + 0.4 * ((serial * 0.618) % 1), near: 20 }); if (e.mine) { counts.hits++; hands.jolt(Math.min(0.22, 0.05 + e.v * 0.008)); } serial++; puffs.add(e.x, e.y + 0.4, e.z, { r: 0.4, life: 0.5, tone: '#d9cdb8', vy: 0.8, alpha: 0.5 }); }
     else if (e.type === 'clink') { hear('clink', e, { gain: Math.min(0.5, 0.08 * e.v), rate: 0.8 + 0.5 * ((serial++ * 0.618) % 1) }); if (e.v > 3) puffs.add(e.x, e.y + 0.1, e.z, { r: 0.3, life: 0.5, tone: '#a8a297', vy: 0.4, alpha: 0.35 }); }
     else if (e.type === 'eek') hear('eek', e, { gain: 0.5, rate: 0.9 + 0.5 * ((serial++ * 0.618) % 1) });
@@ -152,11 +161,14 @@ export function attachSilly(ctx) {
     t = f.t;
     if (!readPlayer(player, f)) return;
     if (!spots.build(EDGES_A_FRAME)) return;
+    // (the census of the city's gnomes, a slice a frame, before the first can be hit)
+    if (gnomes === null) gnomes = spots.census((kind) => GNOMES_IN[kind] ?? 0, CENSUS_A_FRAME);
     if (!stage) { if (!loading && !f.state.intro) open(); return; }
     const { g, state } = f, dt = Math.min(0.25, f.ticks / 60), out = hideEncounters(state, document.body.classList.contains('mission-live'));
     if (out && stage.mesh.visible) puffs.clear();
     stage.mesh.visible = !out;
     if (out) {
+      tally.hide();
       squatch.it?.show(false);
       if (live.size || sky.size) { clear(); balloonsUp(0, false); }
       return;
@@ -193,7 +205,7 @@ export function attachSilly(ctx) {
       const id = l.it.spot.kind; if (l.near < 40 && !l.passed) { l.passed = true; counts.passed[id] = (counts.passed[id] ?? 0) + 1; }
       if (l.near > CLOSE && l.rest < 0.1) continue;
       const some = l.near > CLOSE ? cars.slice(0, 1) : cars.filter((c) => Math.abs(c.x - m.x) < 60 && Math.abs(c.z - m.z) < 60);
-      for (let left = Math.min(0.25, l.rest); left > 1e-6;) { const h = l.near > CLOSE ? left : Math.min(left, 1 / 30); for (const e of l.it.step(h, some)) on(e); left -= h; }
+      for (let left = Math.min(0.25, l.rest); left > 1e-6;) { const h = l.near > CLOSE ? left : Math.min(left, 1 / 30); for (const e of l.it.step(h, some)) on(e, l.it); left -= h; }
       l.rest = 0;
       for (const i of l.it.items) stage.put(i, l.near);
     }
@@ -203,7 +215,7 @@ export function attachSilly(ctx) {
   }
   return {
     frame, live, sky,
-    info: () => ({ seed, ready: Boolean(stage), ...spots.info(), ...counts, stage: stage?.info(), sky: [...sky.values()].map((b) => ({ x: Math.round(b.x), y: Math.round(b.y ?? 0), z: Math.round(b.z), d: Math.round(b.d), dip: +b.dip.toFixed(2) })), sasquatch: { haunt: squatch.haunt?.id ?? null, street: squatch.street, ...squatch.it?.info() },
+    info: () => ({ seed, ready: Boolean(stage), ...spots.info(), ...counts, gnomes: { hit: knocked.size, of: gnomes, shown: tally.shown() }, stage: stage?.info(), sky: [...sky.values()].map((b) => ({ x: Math.round(b.x), y: Math.round(b.y ?? 0), z: Math.round(b.z), d: Math.round(b.d), dip: +b.dip.toFixed(2) })), sasquatch: { haunt: squatch.haunt?.id ?? null, street: squatch.street, ...squatch.it?.info() },
       live: [...live.values()].map((l) => ({ id: l.it.spot.id, kind: l.it.spot.kind, x: +l.it.mid.x.toFixed(1), z: +l.it.mid.z.toFixed(1), near: Math.round(l.near), hits: l.it.state.hits, alarm: +l.it.state.alarm.toFixed(2) })).sort((a, b) => a.near - b.near) }),
     /** For tests and pictures: this kind on the street of the nearest place with room for it. */
     show(kind, x = player.x, z = player.z) {

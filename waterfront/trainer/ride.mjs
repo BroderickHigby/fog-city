@@ -17,9 +17,56 @@ export const GRADE = Object.freeze({ min: -0.12, max: 0.2 });
 /** How much of the street's grade is felt (0..1), as Zwift's "trainer difficulty". */
 export const DEFAULT_HILLS = 0.5;
 
-/** How fast the car goes for the bike: car speed = bike speed × this (Menu → Trainer). */
-export const CAR_GEARS = Object.freeze({ real: 1, quick: 2, rocket: 3 });
-export const DEFAULT_GEAR = 'quick';
+/**
+ * How fast the game goes for the bike (Menu → Trainer → Game speed). `effort` (the default): by how hard the rider pushes
+ * for them (effortSpeed below). The others: the bike's own speed on the street's grade times the number.
+ */
+export const CAR_GEARS = Object.freeze({ effort: 0, real: 1, quick: 2, rocket: 3 });
+export const DEFAULT_GEAR = 'effort';
+
+/**
+ * Game speed by effort (owner, 2026-12-29, riding: "if I'm pushing like 200 watts ... I should be going like 150. If I'm
+ * going like 400 watts, I should be going like 150", read as 100 mph at 200 W and 150 mph at 400 W; and Natalie, "at 150
+ * watts going 40 miles an hour ... she should be going like 100"). The speed goes with the watts over the rider's own
+ * "hard" watts (`ref`: 80 % of the FTP once it is set, else `defaultRef`) to the power `power`: 100 mph at the hard
+ * watts, 150 mph at twice them, 63 mph at half. The real bike's speed and miles (the ride card, the ride log) stay the bike's own.
+ */
+export const EFFORT = Object.freeze({
+  atRef: 44.7,     // m/s at the hard watts on the flat (100 mph)
+  power: 0.585,    // twice the watts is 1.5 × the speed (100 to 150 mph)
+  most: 89,        // m/s (200 mph): the ceiling the curve bends toward and never reaches (owner, 2026-12-29: "a nice log or
+                   // exponential ... when they're going 600, 700 watts, they're going like 150 or 180 or 200")
+  knee: 55,        // m/s (123 mph): below it speed follows the power law; above it, it bends toward `most`
+  defaultRef: 175, // W: the hard watts before the rider sets an FTP (200 W is 108 mph, 150 W 91 mph)
+  ftpShare: 0.8,   // the hard watts as a share of the FTP
+  smooth: 1.5,     // s: the watts are smoothed over about this (a pedal stroke's wobble must not shake the car)
+  coast: 2.5,      // m/s²: with the legs stopped, the speed asked for falls this fast (the car coasts down, not brakes)
+  hill: Object.freeze({ min: -0.04, max: 0.06, power: 0.3 }), // the grade the game's speed feels (of what the hills setting passes on)
+});
+/** The hard watts the game's speed is reckoned against, for an FTP the rider set (or none). */
+export const refWatts = (ftp) => (ftp > 0 ? Math.round(ftp * EFFORT.ftpShare) : EFFORT.defaultRef);
+/**
+ * The hill in the game's speed: a root (EFFORT.hill.power) of what that grade does to a bike's steady speed at `watts`, on a grade
+ * kept to EFFORT.hill. So a climb is slower and a descent quicker, but never a crawl nor a runaway (130 W showed 90 mph
+ * down a steep block on 2026-12-28: a bike's own descent times the 2× gear).
+ */
+export function hillShare(grade, watts = 250, rider = RIDER) {
+  const g = Math.max(EFFORT.hill.min, Math.min(EFFORT.hill.max, grade || 0));
+  if (Math.abs(g) < 1e-4) return 1;
+  const w = Math.max(60, watts), flat = steadySpeed(w, 0, rider);
+  return (steadySpeed(w, g, rider) / flat) ** EFFORT.hill.power;
+}
+/** The game's speed (m/s) for steady `watts` against the rider's hard watts `ref` on `grade` (fraction, after the hills setting). */
+export function effortSpeed(watts, ref = EFFORT.defaultRef, grade = 0, rider = RIDER) {
+  if (!(watts > 0)) return 0;
+  const v = EFFORT.atRef * (watts / Math.max(50, ref)) ** EFFORT.power * hillShare(grade, watts, rider);
+  if (v <= EFFORT.knee) return v;
+  // (past the knee each extra watt buys a little less: 400 W ≈ 153 mph, 600 W ≈ 174, 700 W ≈ 179, 1000 W ≈ 189, at 175 W hard watts)
+  const span = EFFORT.most - EFFORT.knee;
+  return EFFORT.knee + span * (1 - Math.exp(-(v - EFFORT.knee) / span));
+}
+/** One tick of the speed asked for: up at once, down no faster than a coast. */
+export const effortTarget = (prev, want, dt) => Math.max(want, prev - EFFORT.coast * dt, 0);
 
 /** The steady speed (m/s) a power holds on a grade: the cubic of the cycling power equation, solved by bisection. */
 export function steadySpeed(watts, grade = 0, rider = RIDER) {

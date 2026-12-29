@@ -8,7 +8,11 @@
 // back on the course (it only flipped) or out of the race (it exploded). At most `loose` cars are thrown
 // at once (fewer on phones); past that a blast only shoves. A blast on the player: his own car's tumble
 // (suspension.mjs) and a lift, so the race's own reset puts him back.
-import { createArsenal, stepArsenal, launcherHud, verdict, playerBlast, ROCKET } from './arsenal.mjs';
+import * as T from 'three';
+import { createArsenal, stepArsenal, launcherHud, verdict, playerBlast, lockOn, ROCKET } from './arsenal.mjs';
+import { flashAt } from './blast-fx.mjs';
+import { FEEDBACK, createHealth, dodgeWords, hitLine, incoming, limp, tipWanted, tipWords } from './feedback.mjs';
+import { hintDevice } from '../nos-hint-view.js';
 import { loadEngine, loadedEngine, createWreckWorld, rotate } from '../../physics/engine.mjs';
 import { createRocketView } from './view.js';
 import { createRocketHud } from './hud.js';
@@ -47,7 +51,7 @@ export const ROCKETS = Object.freeze({
  * renderer, seed, enabled (default true; ?rockets=0 turns it off), everywhere (also on ROCKETS.offCourses: ?rockets=all).
  */
 export function createRockets({ race, scene, ground = () => 0, world = null, player = () => null, people = () => [], small = false, sound = () => null,
-  hudParent = globalThis.document?.body, camera = null, renderer = null, seed = 1, enabled = true, everywhere = false }) {
+  hudParent = globalThis.document?.body, camera = null, renderer = null, seed = 1, enabled = true, everywhere = false, jolt = () => {}, storage = globalThis.localStorage ?? null }) {
   if (!enabled || !race?.onTick || !race?.raceCars) return null;
   let arsenal = createArsenal({ seed });
   let over = false; // (the player is in: a rocket still in the air only shoves his car)
@@ -58,7 +62,24 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
   const taken = new Map(), outs = new Set(); // (this race: direct hits by car, the cars out)
   let fieldSize = 0, spare = 0; // (spare: s left in which no rival aims at the player, and any blast only shoves him)
   const maxLoose = small ? ROCKETS.loose.small : ROCKETS.loose.big;
-  const ensureView = () => (view ??= createRocketView({ scene, small, ground }));
+  // (what the player is told, feedback.mjs: the car's health, the last hit or miss line, the how-to-fire callout's clock)
+  const health = createHealth();
+  let line = null, lineT = 0, racingT = 0, device = 'keys', deviceT = 0;
+  const FIRED = 'fogcity.rockets.fired';
+  let firedInAll = (() => { try { return Number(storage?.getItem(FIRED)) || 0; } catch { return 0; } })();
+  const say = (l) => { line = l; lineT = FEEDBACK.line; };
+  const nameOf = (key) => { const e = race.raceCars().find((c) => c.key === key); return e?.name ?? e?.entry?.name ?? 'a rival'; };
+  /** A blast near the player shakes the view: the nearer, the more (none past 60 m). */
+  function shake(at, big = 1) {
+    const me = player()?.car;
+    if (!me || !at) return;
+    const d = Math.hypot(at.x - me.x, at.z - me.z);
+    if (d < 60) jolt(Math.min(1.2, big * 1.2 * (1 - d / 60)));
+    // (and a warm flash on the screen, the nearer the stronger: issue 713)
+    if (flashAt(d, 0, big >= 1) > 0) flashes.push({ d, t: 0, big: big >= 1 });
+  }
+  let flashes = [];
+  const ensureView = () => (view ??= createRocketView({ scene, small, ground, onPop: (q) => { audio?.crack(distGain(null, null, q)); shake(q, .35); } }));
   const ensureHud = () => (hud ??= createRocketHud({ parent: hudParent, onFire: () => trigger() }));
 
   // (the engine loads when a race with rockets is on its grid, not when the game starts)
@@ -93,6 +114,7 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
     raceId = id;
     pendingPlayer = null; pendingBump = null;
     taken.clear(); outs.clear(); fieldSize = 0; spare = 0;
+    health.reset(); line = null; racingT = 0;
     if (!loose.size && !wreckage.size && !arsenal.rockets.length) return;
     loose.clear();
     wreckage.clear();
@@ -126,8 +148,11 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
     const car = e.car, f = { x: Math.sin(car.heading), z: -Math.cos(car.heading) }, r = { x: -f.z, z: f.x };
     // (its own motion: forward speed and slide, then the blast's)
     const vx = f.x * (car.speed ?? 0) + r.x * (car.lateral ?? 0), vz = f.z * (car.speed ?? 0) + r.z * (car.lateral ?? 0);
-    w.add(c.key, { x: car.x, y: car.y ?? ground(car.x, car.z), z: car.z, heading: car.heading, vx, vy: car.vy ?? 0, vz, half: e.half ?? c.half, mass: e.mass ?? c.mass ?? 1500, kick: b.kick, spin: b.spin });
-    loose.set(c.key, { t: 0, outcome: b.outcome, rest: 0, root: e.root ?? e.view ?? null, halfY: (e.half ?? c.half)?.y ?? .75, prev: null, now: w.pose(c.key) });
+    // (the box is as tall as the drawn car, from its tyres to its roof: a box shorter than the car put its roof under the road when
+    // it lay upside down; owner, 2026-12-28: "the flip shouldn't make them go under the asphalt", issue 713)
+    const root = e.root ?? e.view ?? null, fit = fitBox(root, e.half ?? c.half ?? { x: .95, y: .75, z: 2.2 });
+    w.add(c.key, { x: car.x, y: car.y ?? ground(car.x, car.z), z: car.z, heading: car.heading, vx, vy: car.vy ?? 0, vz, half: fit.half, mass: e.mass ?? c.mass ?? 1500, kick: b.kick, spin: b.spin });
+    loose.set(c.key, { t: 0, outcome: b.outcome, rest: 0, root, halfY: fit.half.y, prev: null, now: w.pose(c.key) });
     stats.released++;
     if (b.outcome === 'explode') markExplode(c.key);
     else stats.flipped++;
@@ -151,12 +176,15 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
       pendingPlayer = { kick: { x: b.kick.x + (cur?.kick.x ?? 0), y: Math.max(b.kick.y, cur?.kick.y ?? 0), z: b.kick.z + (cur?.kick.z ?? 0) }, spin: b.spin, outcome: b.outcome, by: b.by };
       stats.playerHits++;
       if (b.outcome !== 'shove') spare = ROCKET.spare;
+      if (health.hit(b.outcome)) say({ text: 'WRECKED! Limping for a moment', kind: 'out' });
       return;
     }
     const c = byKey.get(b.key);
     if (!c) return;
     const v = verdict(b, { taken: taken.get(b.key) ?? 0, out: outs.size, field: fieldSize });
     if (b.struck) taken.set(b.key, (taken.get(b.key) ?? 0) + 1);
+    // (the player's own rocket on the car it struck: the line at the top says what that did)
+    if (b.struck && b.by === 'player') say(hitLine({ outcome: v.outcome === 'explode' ? 'explode' : v.outcome, name: nameOf(b.key) }));
     if (!throwCar(c, v)) stats.shoved++;
   }
 
@@ -178,7 +206,7 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
     if ((loose.size || wreckage.size) && race.active && !race.active()) { closeWorld(); return; }
     const racing = phase === 'racing';
     over = racePhase === 'banner' || racePhase === 'result';
-    if (phase === 'grid' || phase === 'countdown' || racing) { want(); ensureHud().show(true); }
+    if (phase === 'grid' || phase === 'countdown' || racing) { want(); ensureHud().show(true); if (renderer) ensureView().prime(renderer); }
     else { ensureHud?.()?.show(false); if (!loose.size) closeWorld(); }
     if (!racing && !loose.size && !arsenal.rockets.length) {
       triggered = false;
@@ -192,18 +220,30 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
     }
     idle = 0;
     spare = Math.max(0, spare - dt);
+    health.step(dt);
+    if (racing) racingT += dt;
+    if (lineT > 0 && (lineT -= dt) <= 0) line = null;
     fieldSize = Math.max(fieldSize, race.raceCars().length);
     const list = cars(), byKey = new Map(list.map((c) => [c.key, c]));
     const rivals = list.filter((c) => c.key !== 'player' && !c.loose && c.state === 'driving').map((c) => c.key);
     // (no rockets until the engine is ready to throw what they hit)
     const ready = Boolean(loadedEngine());
-    const r = stepArsenal(arsenal, { dt, cars: list, ground, world, people, racing: racing && ready, spare: spare > 0, fire: triggered ? { player: true } : {}, rivals });
-    triggered = false;
+    const r = stepArsenal(arsenal, { dt, cars: list, ground, world, people, racing: racing && ready, spare: spare > 0, fire: { ...(triggered ? { player: true } : {}), ...(forced ? { [forced]: true } : {}) }, rivals });
+    triggered = false; forced = null;
     arsenal = r.arsenal;
     for (const e of r.events) {
-      if (e.type === 'fire') { stats.launches++; audio?.launch(e.by === 'player' ? 1 : distGain(e.by, byKey)); }
-      if (e.type === 'burst') { stats.bursts++; audio?.boom(e.air ? .4 : distGain(e.on ?? null, byKey, e)); }
-      if (e.type === 'pop') { stats.pops++; audio?.pop(); }
+      if (e.type === 'fire') {
+        stats.launches++; audio?.launch(e.by === 'player' ? 1 : distGain(e.by, byKey));
+        if (e.by === 'player') { firedInAll++; try { storage?.setItem(FIRED, String(firedInAll)); } catch { /* (private mode) */ } }
+      }
+      if (e.type === 'burst') {
+        stats.bursts++;
+        // (a hit has the big boom; a miss a smaller thud, issue 712)
+        audio?.boom(e.air ? .4 : e.on ? distGain(e.on, byKey, e) : .45 * distGain(null, byKey, e));
+        if (e.by === 'player' && !e.on) say(hitLine({}));
+        shake(e, e.on ? 1 : .5);
+      }
+      if (e.type === 'pop') { stats.pops++; audio?.pop(); if (e.by === 'player') say(hitLine({ pop: true })); }
     }
     if (r.events.length) ensureView().events(r.events);
     for (const b of r.blasts) applyBlast(b, byKey);
@@ -276,6 +316,17 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
 
   /** The fire key or button. */
   function trigger() { triggered = true; }
+  // (test hook, ?perf only through main.js: the nearest rival behind the player fires at him, so the warning can be seen)
+  let forced = null;
+  function rivalFire() {
+    const me = cars().find((c) => c.key === 'player');
+    if (!me) return null;
+    const s = Math.sin(me.heading), c = Math.cos(me.heading);
+    const behind = cars().filter((o) => o.key !== 'player' && !o.loose && o.state === 'driving' && (o.x - me.x) * s - (o.z - me.z) * c < -8)
+      .sort((p, q) => Math.hypot(p.x - me.x, p.z - me.z) - Math.hypot(q.x - me.x, q.z - me.z));
+    forced = behind[0]?.key ?? null;
+    return forced;
+  }
 
   /**
    * After the player's car step: what a wreck he ran into took from his car, and a blast's lift and roll on
@@ -293,6 +344,8 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
         z: car.z + c * along * CAR.halfLength - s * across * CAR.halfWidth });
       car = { ...car, speed: (car.speed ?? 0) + dv * along, lateral: (car.lateral ?? 0) + dv * across };
     }
+    // (a wrecked car limps for a moment: feedback.mjs)
+    if (car && health.wrecked > 0 && car.speed > FEEDBACK.wrecked.limp) car = { ...car, speed: limp(car.speed, health.wrecked) };
     if (!b || !car || !suspension) return { car, suspension };
     const f = { x: Math.sin(car.heading), z: -Math.cos(car.heading) }, r = { x: -f.z, z: f.x };
     const along = b.kick.x * f.x + b.kick.z * f.z, across = b.kick.x * r.x + b.kick.z * r.z;
@@ -329,15 +382,73 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
       root.quaternion.set(tmpQ.x, tmpQ.y, tmpQ.z, tmpQ.w);
       root.visible = true;
     }
-    v.frame(arsenal.rockets, dt);
-    hud?.update(launcherHud(arsenal), Boolean(race.racing?.() && armed()));
+    v.frame(arsenal.rockets, dt, camera);
+    const racingNow = Boolean(race.racing?.() && armed()), h = launcherHud(arsenal);
+    hud?.update(h, racingNow);
+    if (hud) feedbackFrame(dt, racingNow, h);
+  }
+
+  const tmpV = new T.Vector3();
+  /** A world point on the screen, css px, or null behind the camera or off the screen. */
+  function onScreen(x, y, z) {
+    const el = renderer?.domElement;
+    if (!camera || !el?.getBoundingClientRect) return null;
+    tmpV.set(x, y, z).project(camera);
+    if (tmpV.z > 1 || Math.abs(tmpV.x) > 1.05 || Math.abs(tmpV.y) > 1.05) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.left + (tmpV.x + 1) / 2 * r.width, y: r.top + (1 - tmpV.y) / 2 * r.height };
+  }
+  /** The car's health, the hit line, the callout at Go, the lock mark and the missile warning (feedback.mjs). */
+  function feedbackFrame(dt, racingNow, h) {
+    if ((deviceT -= dt) <= 0) { deviceT = 2; device = hintDevice(); }
+    hud.health(health.value, health.wrecked > 0);
+    if (flashes.length) { for (const f of flashes) f.t += dt; flashes = flashes.filter((f) => flashAt(f.d, f.t, f.big) > 0); }
+    hud.flash(flashes.reduce((m, f) => Math.max(m, flashAt(f.d, f.t, f.big)), 0));
+    hud.line(line);
+    hud.tip(racingNow && racingT < FEEDBACK.tip.s && tipWanted(firedInAll) ? tipWords(device) : null);
+    const me = player()?.car;
+    let mark = null;
+    if (racingNow && me && h.rounds > 0) {
+      const list = cars().filter((c) => c.key !== 'player' && !c.loose && !c.ghost);
+      const t = lockOn({ key: 'player', x: me.x, z: me.z, heading: me.heading }, list);
+      if (t) mark = onScreen(t.x, (t.y ?? 0) + 1.1, t.z);
+    }
+    hud.lock(mark);
+    const threat = racingNow ? incoming(arsenal.rockets, me) : null;
+    hud.incoming(dodgeWords(threat, device), threat?.side ?? 0, threat?.behind ?? false);
   }
 
   function dispose() { closeWorld(); view?.dispose(); hud?.dispose(); view = null; hud = null; }
   const info = () => ({ ...stats, armed: armed(), rockets: arsenal.rockets.length, launcher: launcherHud(arsenal), loose: [...loose.keys()], engine: Boolean(loadedEngine()), world: wrecks?.info() ?? null, view: view?.info() ?? null });
   // (_blast: a test hook, one blast on one car as the arsenal would give it)
   const _blast = (b) => { if (b.key === 'player') { applyBlast(b, new Map()); return true; } const c = cars().find((x) => x.key === b.key); return c ? throwCar(c, b) : false; };
-  return { trigger, applyToPlayer, frame, info, dispose, want, armed, ROCKET, _blast };
+  return { trigger, rivalFire, applyToPlayer, frame, info, dispose, want, armed, ROCKET, _blast };
+}
+
+const fitted = new WeakMap();
+/**
+ * The physics box for a drawn car: the race's box, made as tall as the car drawn under `root` (its meshes' bounds in the root's own
+ * frame, from the root's origin under its tyres up to its roof), within 0.5 to 1.2 m of half height. A root with nothing drawn yet
+ * keeps the race's box. Returns { half }.
+ */
+export function fitBox(root, half) {
+  if (!root?.traverse) return { half };
+  let top = fitted.get(root);
+  if (top === undefined) {
+    top = 0;
+    root.updateMatrixWorld?.(true);
+    const inv = new T.Matrix4().copy(root.matrixWorld).invert(), m = new T.Matrix4(), box = new T.Box3();
+    root.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox?.();
+      if (!o.geometry.boundingBox) return;
+      box.copy(o.geometry.boundingBox).applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld));
+      if (box.max.y > top && box.max.y < 4) top = box.max.y;
+    });
+    if (top > 0) fitted.set(root, top);
+  }
+  if (!(top > 0)) return { half };
+  return { half: { ...half, y: Math.max(.5, Math.min(1.2, top / 2, Math.max(half.y, top / 2))) } };
 }
 
 /** A car's velocity over the ground from its speed along and across its heading. */

@@ -3,6 +3,7 @@ import { sutroExterior } from './sutro-baths/site.mjs';
 import { canneryWorld } from './embarcadero/cannery-north-site.mjs';
 import { jeffersonDisplayWorld } from './embarcadero/jefferson-display-site.mjs';
 import { addBatteryRestaurant } from './embarcadero/battery-restaurant-site.mjs';
+import { addPresidioGate } from './presidio-gate/colliders.mjs';
 import { fitHarborOfficeCollider } from './embarcadero/harbor-office-site.mjs';
 import {correctHillstoneTile} from './businesses/hillstone/site.mjs';
 import {splitPowerhouse} from './businesses/pier-70/powerhouse-site.mjs';
@@ -28,6 +29,7 @@ import { restoreMarinaHouseTiles } from './marina-houses/parcels.mjs';
 import { correctEmbarcaderoRoads } from './embarcadero/junctions.mjs';
 import { correctHillstoneKerb } from './street-fixes/hillstone-kerb.mjs';
 import { correctStreetWidths, correctStreetWidthDetail } from './street-fixes/street-widths.mjs';
+import { clearPolesOffRoad } from './street-fixes/poles-off-road.mjs';
 import { correctEmbarcaderoStreetDetail } from './embarcadero/street-detail.mjs';
 import { registerMissionPalms } from './embarcadero/mission-palms.mjs';
 import { registerFerryPalms } from './embarcadero/ferry-palms.mjs';
@@ -79,10 +81,14 @@ import { inOneCopy } from './foot-building.mjs';
 import { adopt, adoptSteps, mergeTiles, mergeTables } from './load-time/start-area.mjs';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { decodeColliderPack, decodeColliderPackSteps } from '../src/sim/pack.ts';
-import { buildWalls } from '../src/sim/boundary.ts';
+import { buildWalls, CORRIDOR_MARGIN_M } from '../src/sim/boundary.ts';
+import { FOURTH_EDGES, FOURTH_HALF_WIDTH } from './crossings/fourth-street.mjs';
+import { addMissionBayTile, correctMissionBayRoads } from './mission-bay/site.mjs';
+import { addCaltrainTile } from './caltrain/yard.mjs';
 import { correctStreetBoundary, correctStreetTiles, ODOUL_EDGES } from './crossings/streets.mjs';
 import { buildWorldSteps, groundWater, heightOnField, meshGroundHeight } from '../src/sim/world.ts';
 import { districtLandmarkTile } from './district-landmarks/sites.mjs';
+import { addPresidioTerraceGate } from './presidio-heights/site.mjs';
 import { PLAZA_TREES, plazaRecords } from './real-halls/peace-plaza.mjs';
 import { replaceLandmarkWorldSteps } from '../src/io/landmark-world.ts';
 import { buildItinerary, makeRoute } from './route.mjs';
@@ -132,7 +138,7 @@ export function prepareStreetDetail(source) {
 }
 
 /** roads.json as the game uses it. */
-export const correctRoads = sourceRoads => correctLombardRoads(correctStreetWidths(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads)))));
+export const correctRoads = sourceRoads => correctMissionBayRoads(correctLombardRoads(correctStreetWidths(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads))))));
 
 // bytes: an FCWC pack, or its decoded tiles (start-area merge). `again` passes
 // the roads, shore and route of an earlier pass, so the full world built after a
@@ -190,24 +196,26 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again = null) {
   tiles = gradeNorthWaterfrontTiles(restoreMarinaHouseTiles(tiles));
   yield;
   for (const change of [tile => LATER.has(tile.tileId) ? tile : levelTile(tile), splitPowerhouse, replaceMiraSite, correctBryantCollider, correctSomaCollider, tile => LATER.has(tile.tileId) ? levelTile(tile) : tile]) tiles = yield* eachTile(tiles, tile => change(tile));
-  tiles = dryWharfDecks(correctStreetTiles(tiles, replacedPortBuildings));
+  tiles = dryWharfDecks(correctStreetTiles(tiles, replacedPortBuildings)).map(addMissionBayTile).map(tile => addCaltrainTile(tile, (t, x, z) => heightOnField(t.ground, x, z))); // (the blocks built since the survey: mission-bay/site.mjs)
   yield;
   for (const change of [replacePier39EntranceTile, replaceFerryArchTile, replacePier41BuildingTile, surveyPier41WaterTile, replaceFranciscanTile, replacePier45ShedsTile, replaceHydePierTile, replaceHydeClubsTile,
-    replaceHaslettTile, replaceTurnaroundTile, addMunicipalGate, tile => replaceHutTile(tile, replacedPortBuildings), tile => removeTreeTowers(tile, replacedPortBuildings)]) tiles = yield* eachTile(tiles, tile => change(tile));
+    replaceHaslettTile, replaceTurnaroundTile, addMunicipalGate, tile => addPresidioTerraceGate(tile, heightOnField), tile => replaceHutTile(tile, replacedPortBuildings), tile => removeTreeTowers(tile, replacedPortBuildings)]) tiles = yield* eachTile(tiles, tile => change(tile));
   const fields = new Map(tiles.map(tile=>[tile.tileId,tile.ground]));
   const gates = bridgeGates(roads,(x,z)=>{
     const field=fields.get('t'+Math.floor(x/500)+'_'+Math.floor(z/500));
     return field ? heightOnField(field,x,z) : 0;
   });
   yield;
-  for (const change of [fitHarborOfficeCollider, addBatteryRestaurant]) tiles = yield* eachTile(tiles, tile => change(tile));
+  for (const change of [fitHarborOfficeCollider, addBatteryRestaurant, addPresidioGate]) tiles = yield* eachTile(tiles, tile => change(tile));
   const built = yield* buildWorldSteps(addHighwayWalls(addGateColliders(tiles, gates)));
   // (nobody else holds the new world yet: the sites may change its cells themselves)
   const world = inOneCopy(new WeakSet([built.cells, built.cellBoxes]), () => sutroExterior(canneryWorld(jeffersonDisplayWorld(built))));
   world.level = highwayLevel; // US 101 and Highway 1 pass over and under the streets
   yield;
   if (shore) {
-    const edges = roads.edges.filter(edge => ODOUL_EDGES.includes(edge.id));
+    // (the two drawbridges cut the shore: Third Street's deck, and Fourth Street's widened to its walks, crossings/fourth-street.mjs)
+    const edges = [...roads.edges.filter(edge => ODOUL_EDGES.includes(edge.id)),
+      ...roads.edges.filter(edge => FOURTH_EDGES.includes(edge.id)).map(edge => ({ ...edge, widthM: 2 * (FOURTH_HALF_WIDTH - CORRIDOR_MARGIN_M) }))];
     world.walls = buildWalls(shore, { ...roads, edges }, { water: (x, z) => groundWater(world, x, z) });
   }
   gradeHarborWorld(world, roads);
@@ -451,11 +459,13 @@ function* prepareTablesSteps({ streetTrees, rawMarkings, rawFurniture, rawSigns,
     trees.trees.push([id, x, z, parkForms[form - 1], height, width, undefined, width, 0]);
   }
   yield;
-  const { markings, furniture, signs } = prepareStreetDetail({
+  const detail = prepareStreetDetail({
     markings: rawMarkings,
     furniture: rawFurniture,
     signs: rawSigns,
   });
+  // (no signal pole or sign post on the asphalt: street-fixes/poles-off-road.mjs)
+  const { markings } = detail, { furniture, signs } = clearPolesOffRoad(detail, roads);
   // Filter after local additions and corrections, before both rendering and collision indexing.
   yield;
   const clearTreeSite = createTreeClearance(roads, markings, groundAt);

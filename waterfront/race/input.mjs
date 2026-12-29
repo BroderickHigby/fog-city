@@ -7,7 +7,7 @@
 // Gamepad: RT gas, LT brake on its own channel (and reverse after 0.3 s at a standstill), B or RB the
 // drift button, A or LB boost (pad-buttons.mjs), the left stick steers (inner deadzone 0.1, outer 0.95, response 1.5).
 import { keyboardSteering } from '../keyboard-steering.mjs';
-import { padBoost, padDrift } from '../pad-buttons.mjs';
+import { padBoost, padDrift, padDriftBrake } from '../pad-buttons.mjs';
 import { RACE_KEYS } from './tune.mjs';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -50,7 +50,9 @@ export function raceKeys(state, held, pad, speed, dt) {
   const gasWant = reversing ? 0 : held.gas || held.firing ? 1 : rt;
   // (LT wins over RT)
   const gas = brakeWant > 0 && !reversing ? 0 : held.gas ? approach(state.gas, gasWant, RACE_KEYS.throttleRamp * dt) : gasWant;
-  const brake = reversing ? 0 : held.brake ? approach(state.brake, 1, RACE_KEYS.brakeRamp * dt) : lt;
+  // (B brakes too while it drifts, off the gas: pad-buttons.mjs padDriftBrake. Never a reverse: it is not brakeWant)
+  const bBrake = padDriftBrake(pad, { quiet, gas, speed });
+  const brake = reversing ? 0 : Math.max(held.brake ? approach(state.brake, 1, RACE_KEYS.brakeRamp * dt) : lt, bBrake);
   const throttle = reversing ? -(held.brake ? 1 : lt) : gas;
   const input = {
     throttle, steer: stick || eased, brake, kickdown: false, handbrake: false, drift, boost, actions: 0,

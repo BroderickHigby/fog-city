@@ -18,11 +18,13 @@ import { startOnline } from './online.mjs';
 import { driversOnline, onOnlineChange, onlineCount } from './online-store.mjs';
 import { HZ, createLiveRace, liveStandings, seenName } from './live-race.mjs';
 import { createArrival, meetPoint, metres } from './meet.mjs';
+import { createNearRace, nearestCourse, wantsIn } from './near-race.mjs';
 import { FLAG, MP, MP_KEYS, SAY, SAY_EVERY_MS, cleanCar, cleanPose, cleanRoomCode, isOpenRoom, isSay, makeRoomCode, packPose, unpackPose } from './protocol.mjs';
 import { inviteUrl } from './setup.mjs';
 import { SMOOTH, createTrack } from './smooth.mjs';
 import { playing, tagCue } from './tag-cue.mjs';
 import { createUi } from './ui.js';
+import { nameKeeper } from '../menu-clean/name.mjs';
 import { deleteOnlineData, deleteSummary, inApp, registerOnlineService } from '../online-safety/accounts.mjs';
 import { hideDriver, isHidden, onHiddenChange, shownName } from '../online-safety/hidden.mjs';
 import { agreeToRules, needsRules, onRulesAgreed } from '../online-safety/rules.mjs';
@@ -188,7 +190,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     views.hideAll();
     room = { code: m.code, open: Boolean(m.open), me: m.you, players: new Map() };
     for (const p of m.players) addPlayer(p);
-    arrival.welcome(others().length, Date.now());
+    arrival.welcome(room.open && others().length > LOBBY_MEET_MOST ? 0 : others().length, Date.now());
     onTag({ phase: 'idle' });
     race.setMe(m.you);
     race.onRace(m.race);
@@ -251,6 +253,9 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
           if (own) { count('mp_race_finish', { course: m.course, position: own.place, field: m.rows.length, finished: own.ms !== null }); void identity.refresh().then(showAccount); }
         }
         if (m.phase === 'idle' && (before.phase === 'gather' || before.phase === 'grid')) ui.toast('The race was called off');
+        joinNearRace(m);
+        // (a race with the drivers next to this one began: they are not matched again until they part, near-race.mjs)
+        if (m.phase === 'grid' && before.phase !== 'grid' && m.entrants?.includes(room.me)) nearRace.done(m.entrants.filter((s) => s !== room.me), Date.now());
         refreshRace();
         return;
       }
@@ -278,7 +283,11 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
 
   let wantedCode = null;
   /** beside: the player follows an invite, so they are put beside the friend who is there. */
-  async function enter(raw, { beside = false } = {}) {
+  // (the first time this page joins the lobby by itself, a small lobby's driver is met: owner, 2026-12-29 "when the game starts,
+  // make it start so like the two of us show up next to each other". A crowded lobby moves nobody)
+  let lobbyMet = false;
+  const LOBBY_MEET_MOST = 4;
+  async function enter(raw, { beside = false, meet = false } = {}) {
     const code = cleanRoomCode(raw);
     if (!code) return { ok: false, message: 'A room code is 4 to 8 letters or digits.' };
     if (entering) return { ok: false, message: 'Joining…' };
@@ -291,7 +300,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
       if (!s.ok && s.status !== 429) return { ok: false, offline: Boolean(s.offline), banned: s.error === 'banned', message: s.offline ? 'The multiplayer server is not answering. Try again in a moment.' : s.message };
       showAccount();
       leave(false);
-      if (beside && !isOpenRoom(code)) arrival.begin();
+      if ((beside && !isOpenRoom(code)) || meet) arrival.begin();
       wantedCode = code;
       link = createLink({ url: setup.base.replace(/^http/, 'ws') + '/mp/room/' + code, hello: () => ({ session: identity.token, car: vehicle(), tab }),
         on: { welcome: onWelcome, message: onMessage, status: onStatus } });
@@ -304,7 +313,9 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     const r = await identity.quick([...full]);
     if (auto && (!lobby || room || link || entering || wanted)) return { ok: false, message: '' };
     if (!r.ok) return { ok: false, message: 'The multiplayer server is not answering. Try again in a moment.' };
-    const e = await enter(r.data.code);
+    const meet = auto && !lobbyMet;
+    lobbyMet = true;
+    const e = await enter(r.data.code, { meet });
     // (an account closed for abuse is told once, here when nobody pressed Join; the lobby is not asked for again until they do)
     if (e.banned) { lobby = false; if (auto) ui.say(e.message, true); }
     return e;
@@ -346,6 +357,31 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     if (next?.late) ui.toast('To join ' + next.late + ', open Multiplayer and press Go to');
     else if (next) goTo(next.go);
   }
+  // ------------------------------------------------------------------------------------ racing the driver next to you
+  // (owner, 2026-12-29: "if we're next to each other, it should start us in a race together"; near-race.mjs)
+  const nearRace = createNearRace();
+  function nearStep() {
+    if (!room || !whereNow) { nearRace.step({ now: Date.now(), me: null }); return; }
+    const free = race.view.phase === 'idle' && !blocked() && !playing(tag, room.me);
+    const list = others().filter(([slot, p]) => p.pose && !isHidden(p) && !inRace(slot) && !((p.pose.f | 0) & (FLAG.foot | FLAG.away)))
+      .map(([slot, p]) => ({ slot, name: shownName(p), x: p.pose.x, z: p.pose.z }));
+    const next = nearRace.step({ now: Date.now(), me: whereNow, mySlot: room.me, others: list, free });
+    if (next?.warn) ui.toast('Next to ' + next.warn.join(' and ') + ': a race starts in a moment. Drive off to skip it.');
+    if (!next?.propose) return;
+    const course = nearestCourse(courses.map((c) => courseOf(c.id)).filter(Boolean), whereNow);
+    nearRace.done(next.propose, Date.now());
+    if (!course || !link?.send({ t: 'race', a: 'propose', course, near: next.propose })) return;
+    count('mp_near_race', { field: next.propose.length + 1 });
+    ui.toast('Racing ' + next.propose.map(nameOf).join(' and ') + ' at ' + (courseName(course) ?? 'the nearest course') + '!');
+  }
+  /** The room's race was asked for by a driver next to this one, naming this player: say "in" without a key. */
+  function joinNearRace(m) {
+    const by = room?.players.get(m.by)?.pose ?? null;
+    if (!wantsIn(m, room.me, by, whereNow) || blocked() || playing(tag, room.me)) return;
+    if (!link?.send({ t: 'race', a: 'in' })) return;
+    nearRace.done([m.by], Date.now());
+    ui.toast('Racing ' + nameOf(m.by) + ' at ' + (courseName(m.course) ?? m.course) + '!');
+  }
   // ------------------------------------------------------------------------------------ tag
   const drawn = () => others().filter(([, p]) => p.pose).map(([slot, p]) => ({ slot, name: shownName(p), x: p.pose.x, z: p.pose.z }));
   function onTag(m) {
@@ -382,7 +418,9 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     if (Date.now() - saidAt < SAY_EVERY_MS) return { ok: false, message: 'One moment.' };
     if (!link?.send({ t: 'say', k })) return { ok: false, message: 'Not connected to the room.' };
     saidAt = Date.now();
-    ui.toast('You: ' + SAY[k], { passing: true });
+    // (who heard it: everyone else in the room. Owner, 2026-12-29: "if I say follow me or if I say hi, will it send it to her?")
+    const heard = others().filter(([, p]) => !isHidden(p)).map(([, p]) => p.name);
+    ui.toast('You to ' + (heard.length ? (heard.length <= 2 ? heard.join(' and ') : 'everyone in the room') : 'nobody yet') + ': ' + SAY[k], { passing: true });
     return { ok: true };
   }
   function propose(courseId) {
@@ -449,6 +487,8 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
       const r = await identity.rename(name);
       if (!r.ok) return { ok: false, message: r.offline ? 'The multiplayer server is not answering.' : r.message };
       showAccount(); rejoin(); online?.renew();
+      // (one name for the whole game: the start screen and the boards take it too)
+      if (keeper && keeper.get() !== r.account.name) void keeper.set(r.account.name);
       return { ok: true, message: 'You are now ' + r.account.name + '.' };
     },
     async google(credential) {
@@ -479,10 +519,24 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
       started = true;
       if (off || rules) return;
       online ??= startOnline({ base: setup.base, session: () => identity.token, where: () => whereNow });
-      if (s?.ok) showAccount(); else ui.setAccount(identity.account, { offline: true, app });
+      if (s?.ok) { showAccount(); void syncName(); } else ui.setAccount(identity.account, { offline: true, app });
     });
   }
   if (off || rules) { started = true; showAccount(); } else goOnline();
+  // The name the player typed for the game (the start screen, the pause menu, a result card: menu-clean/name.mjs) is
+  // their driver name online too, over their car and on the map (owner, 2026-12-29: "we should allow them to put their names in").
+  let keeper = null;
+  try { keeper = nameKeeper(); } catch { /* no name keeper: the online name stays the server's */ }
+  async function syncName() {
+    // (one name everywhere: the game's driver name, typed or the one it made up, is the online one too. Owner, 2026-12-29:
+    // "my mission mover shouldn't be my ... should just follow my other driver tag")
+    const name = keeper?.get() ?? null, a = identity.account;
+    if (!name || !a || a.nameLocked || a.name === name || off || rules) return;
+    const r = await identity.rename(name);
+    if (!r.ok) { if (!r.offline) ui.toast('Online name: ' + r.message); return; }
+    showAccount(); rejoin(); online?.renew();
+  }
+  keeper?.on(() => { void syncName(); });
   // (the player agreed to the rules, in this panel or in the Leaderboard panel: online play starts, and the lobby
   // is joined once they drive; Join, pressed in this panel, goes on at once, so the lobby waits a moment for it)
   onRulesAgreed(() => {
@@ -534,7 +588,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
       }
       if (!room || linkStatus !== 'open') { hornWas = horn; return; }
       race.tick(car);
-      if (ticks % 30 === 0) arrive();
+      if (ticks % 30 === 0) { arrive(); nearStep(); }
       if (ticks % (room.open ? LOBBY_SEND_EVERY : SEND_EVERY) === 0) {
         const wall = performance.now();
         if (Math.abs(wall - simClock) > 250) simClock = wall;
@@ -620,7 +674,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     info: () => ({ on: true, off, rules, app, base: setup.base, online: { open: Boolean(online?.open), count: onlineCount() }, account: identity.account, link: linkStatus, rtt: link?.rtt ?? null, solid,
       room: room && { code: room.code, open: room.open, me: room.me, players: [...room.players].map(([slot, p]) => ({ slot, name: p.name, pid: p.pid, hidden: hiddenSlot(slot), car: p.car, member: p.member, metre: p.metre,
         x: p.pose?.x ?? null, z: p.pose?.z ?? null, heading: p.pose?.heading ?? null, speed: p.pose?.speed ?? null, stale: p.pose?.stale ?? null, heard: p.track.count })) },
-      race: race.info(), fill: fill.list.map((f) => ({ slot: f.slot, name: f.name, finishMs: f.finishMs, metre: Math.round(f.metreAt(fill.ms)) })), tag, cars: views.info(), ui: ui.info(), hiddenTraffic: hidden.size }),
+      race: race.info(), near: nearRace.info(), fill: fill.list.map((f) => ({ slot: f.slot, name: f.name, finishMs: f.finishMs, metre: Math.round(f.metreAt(fill.ms)) })), tag, cars: views.info(), ui: ui.info(), hiddenTraffic: hidden.size }),
   };
   globalThis.__fogMultiplayer = hooks;
   return hooks;

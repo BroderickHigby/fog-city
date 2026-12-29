@@ -98,6 +98,7 @@ import { correctPresidioTile } from './presidio/pavement.js';
 import { correctStreetWidthTile } from './street-fixes/street-width-ribbons.js';
 import { wharfPlanePrototype, planeSprayTexture } from './pier45/skystar-planes.js';
 import { StreetDetailLayer } from '../src/render/street-detail.ts';
+import { TAKEN_OUT } from './street-fixes/poles-off-road.mjs';
 import { setArmLettering } from '../src/render/street-furniture.ts';
 import { magnoliaPrototype, magnoliaSprayTexture } from './soma-streets/magnolia.js';
 import { installStreetCrowns, nearestTrees } from './street-canopy/tree-crowns.js';
@@ -164,6 +165,7 @@ import { placeLandmark } from '../src/render/landmarks.ts';
 import { LIGHT_LANDMARKS, splitLandmarks, takeNearbyLandmarks } from './city/landmarks.js';
 import { createFirstLandmarks } from './city/first-landmarks.js';
 import { createCityAir } from './city-air/index.js';
+import { oneWayIndex, markOneWay } from './city-air/center-line.mjs';
 import { createStreetLife } from './street-life/index.js';
 import { parkedLevel } from './parked-share.mjs';
 import { createFarCity } from './far-city/index.js';
@@ -172,6 +174,7 @@ import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { deferStartAssets, nearStreetAlone, nearStreetIn, smallPicture, smallWallsFirst } from './load-time/index.js';
 import { FIRST_M } from './load-time/near-first.mjs';
 import { usedAt } from './load-time/used-at.mjs';
+import { storefrontNames as arguelloStorefrontNames } from './arguello/site.mjs';
 export { CITY_ASSET_ROOT };
 const WORLD = 'sf';
 const TILE_DIR = `tiles/${WORLD}/`;
@@ -336,8 +339,9 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     paintForCell: (junctions, base) => wornJunctionPaint(crosswalkFinish.materialFor(junctions, base)),
     surfaces:options.footSurfaces, grassDetail,
     foliage, base: TILE_DIR, json: options.streetJson, ground: groundHeight, standing: options.standing,
-    materials:shared, roads:options.roads, signals:options.intersections.controls,
+    materials:shared, roads:options.roads, signals:options.intersections.controls, takenOut:TAKEN_OUT,
     // Boudin's street face supplies its own fascia and awnings.
+    extraNames:arguelloStorefrontNames(),
     customShopIds:new Set(["sf-ae62b91fc41c","sf-424e4dcb1f47",...photoShopIds,hillstoneShop,cafeId,boulevardRegistration,anglerRegistration,...BUSINESS_SHOPS,...haslettShopIds,...clubShopIds,"sf-ecae05beb27c","sf-08131d3fc07f","sf-34ec7502007b","sf-5dac04633f60","sf-1b5705ef3b24","sf-f1917c7fe94d","sf-f0731b08ff54"]),
     colliders:terrain.map,
     passCull:passCull ?? undefined,
@@ -385,6 +389,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   };
   const conformed = { tiles: 0, vertices: 0 };
   const isSurface = (m) => m === shared.ground || m === shared.road || m === shared.roadUv || m === shared.freewayUv;
+  const oneWay = oneWayIndex(options.roads?.edges ?? []);
   // Steps: the streamer runs them inside its frame budget, before the tile is drawn.
   const prepareTile = function* (group) {
     const fields=Array.from(terrain.map.values(),tile=>tile.ground).filter(Boolean);
@@ -404,6 +409,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
         const drop = groundRoad ? crossingRibbonDrop(x, z, y + delta, terrain.height) : 0;
         return delta + drop + (groundRoad ? lombardRibbonDrop(x, z) : 0) + (pavement ? deckLift(x, z, terrain.height) : 0);
       });
+      if (o.material === shared.roadUv) markOneWay(o.geometry, o.matrixWorld, oneWay);
       if (group.name === 'tile:t0_1' && o.material === shared.ground) openCoffeeFloor(o.geometry,o.matrixWorld);
       yield;
     }
@@ -745,6 +751,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     roadLight: materials.roadLight,
     /** The freeways' asphalt, for the highway through the Presidio (highway/view.js). */
     freewayAsphalt: shared.freewayUv,
+    /** The survey buildings' wall shader, for the blocks built since (mission-bay/view.js). */
+    buildingMaterial: shared.building,
     streetLife: life,
     /** Street-tree trunks near a point, nearest first. */
     trunksNear: (x, z, reach) => foliage?.trunksNear(x, z, reach) ?? [],

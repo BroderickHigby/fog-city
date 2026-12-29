@@ -24,12 +24,14 @@ test('lock-on bends the rocket toward a car a little off the nose', () => {
   assert.equal(events.find((e) => e.type === 'burst')?.on, 'race:moss');
 });
 
-test('the launcher holds three rounds, spaces its launches and reloads', () => {
+test('the launcher holds more than three rounds (owner, 2026-12-28), spaces its launches and reloads', () => {
+  const most = ROCKET.player.most;
+  assert.ok(most > 3 && ROCKET.player.rounds === most, 'more than three rounds: ' + most);
   let a = createArsenal();
   const me = car('player', 0, 0);
   for (let i = 0; i < 5; i++) a = fire(a, me, [me]);
-  assert.equal(launcherHud(a).rounds, 2, 'one launch until the gap has passed');
-  for (let i = 0; i < 60 * 2; i++) a = stepArsenal(a, { dt: 1 / 60, cars: [me], racing: true, fire: { player: true } }).arsenal;
+  assert.equal(launcherHud(a).rounds, most - 1, 'one launch until the gap has passed');
+  for (let i = 0; i < 60 * (most * ROCKET.player.gap + 1); i++) a = stepArsenal(a, { dt: 1 / 60, cars: [me], racing: true, fire: { player: true } }).arsenal;
   assert.equal(launcherHud(a).rounds, 0);
   for (let i = 0; i < 60 * (ROCKET.player.reload + .2); i++) a = stepArsenal(a, { dt: 1 / 60, cars: [me], racing: true }).arsenal;
   assert.equal(launcherHud(a).rounds, 1);

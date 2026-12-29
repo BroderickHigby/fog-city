@@ -2,6 +2,7 @@ import { meshGroundHeight, pointInPolygon } from '../../src/sim/world.ts';
 import {pierFloor} from '../harbor-grade/scott-pier.mjs';
 import { wharfHeight } from '../fishermans-wharf/sites.mjs';
 import { makeRoute } from '../route.mjs';
+import { FOURTH_HEIGHT, fourthApproachGrade, fourthSolids, onFourthDeck } from './fourth-street.mjs';
 
 export const ODOUL_EDGES = ['c182000', 'c183000'];
 export const ODOUL_HEIGHT = 3.73;
@@ -52,7 +53,8 @@ export function onOdoulDeck(x, z) {
 export function roadGround(world, x, z) {
   const terrain = meshGroundHeight(world, x, z);
   const ground = Math.max(terrain,pierFloor(x,z) ?? terrain,wharfHeight(x,z) ?? terrain);
-  return ground < ODOUL_HEIGHT && onOdoulDeck(x, z) ? ODOUL_HEIGHT : ground;
+  if (ground < ODOUL_HEIGHT && onOdoulDeck(x, z)) return ODOUL_HEIGHT;
+  return ground < FOURTH_HEIGHT && onFourthDeck(x, z) ? FOURTH_HEIGHT : ground;
 }
 
 // The ten-metre DEM incorrectly labels the Howard–Folsom transit median as water.
@@ -76,6 +78,7 @@ export function streetTerrainGrade(x,z,height) {
   return z > 2100 ? southApproachGrade(x,z,height) : rinconGrade(x,z,height);
 }
 export function deckLift(x,z,terrainHeight) {
+  if (onFourthDeck(x,z)) return Math.max(0,FOURTH_HEIGHT - terrainHeight(x,z));
   if (!onOdoulDeck(x,z)) return 0;
   return Math.max(0,ODOUL_HEIGHT - terrainHeight(x,z));
 }
@@ -88,12 +91,14 @@ export function correctStreetTiles(tiles, replacedSources = []) {
     for (let j = 0; j < field.nz; j++) for (let i = 0; i < field.nx; i++) {
       const x = field.x0 + i * field.cellSizeM, z = field.z0 + j * field.cellSizeM, k = j * field.nx + i;
       heights[k] = streetTerrainGrade(x, z, heights[k]);
+      // (the Fourth Street Bridge's abutments: dry samples only, the creek stays open: fourth-street.mjs)
+      if (bridge && !field.water?.[k]) heights[k] = fourthApproachGrade(x, z, heights[k]);
       if (water && x >= 245 && x <= 265 && z >= 385 && z <= 425) water[k] = 0;
     }
     let buildings = tile.buildings;
     if (bridge) {
       replacedSources.push(...buildings.filter(b => keeperSources.has(b.id)));
-      buildings = [...buildings.filter(b => !keeperSources.has(b.id)), odoulDeck, ...keeperHouses.flatMap(keeperSolids)];
+      buildings = [...buildings.filter(b => !keeperSources.has(b.id)), odoulDeck, ...keeperHouses.flatMap(keeperSolids), ...fourthSolids];
     }
     return { ...tile, buildings, ground: { ...field, heights, water } };
   });

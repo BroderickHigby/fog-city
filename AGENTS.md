@@ -59,7 +59,7 @@ SF data + authored assets + gameplay rules + audio
 
 | Target | What to verify |
 | --- | --- |
-| [Web](waterfront/README.md) | The public entry is the waterfront. Keep the download chooser light, the renderer deferred until Play for normal visits, and direct links, free drive and saved preferences working. |
+| [Web](waterfront/README.md) | The public entry is the waterfront. Keep the start menu simple and led by Start race. The menu paints first, then the game loads behind it without a press (owner, December 2026, [744](https://github.com/BroderickHigby/fog-city/issues/744)); `?bgLoad=0` and Save-Data keep the old wait for Play. Keep direct links, free drive and saved preferences working. |
 | [Standalone Mac](macos/README.md) | Package the verified waterfront files. Drive offline after a cold launch. Check shader stalls, light and shadow, sound, keyboard and recovery. Verify the signed disk image and drag-to-Applications flow before distributing it. |
 | [iPhone and iPad](ios/README.md) | Check the bundled [small race](waterfront/phone-race/README.md) in FogCityGame offline. Verify both landscape rotations on iPhone, wide and tall iPad windows and reachable thumbsticks. Identify full-city test builds separately. |
 | [Fog City Marina](ios/README.md) | Check the native RealityKit scene and exporter separately, including keyboard input on Mac. The FogCity scheme covers a slice of Marina Boulevard. |
@@ -112,7 +112,8 @@ SF data + authored assets + gameplay rules + audio
   [cleared names](content/cleared-names.json). Apply business aliases only in App Store exports. Never imply sponsorship. Record source, author, licence, redistribution scope and hashes
   for imported assets, music and voices. Keep held data out of releases.
 - Keep play nonviolent. Flowers and robot rust are slapstick. People dodge vehicles and never suffer
-  injury. Water on eligible adults causes annoyance and a penalty. Water must never reach animals,
+  injury. In the website game (`waterfront/`) a grown-up who is hit tumbles, gets up and shakes a fist or laughs
+  (`docs/design.md` decision log, 2026-12-24); never a child or an animal. Water on eligible adults causes annoyance and a penalty. Water must never reach animals,
   children, seated or lying people or anyone using a mobility aid.
 - Use the [licensed generic player](src/render/player-body.ts). Keep private reference photos out of
   the repository and run the [asset privacy checks](tests/assets/privacy.test.ts). Never depict real

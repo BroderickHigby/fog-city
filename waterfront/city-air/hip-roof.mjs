@@ -1,7 +1,7 @@
 // The Presidio's old army houses and barracks have low hipped roofs of red clay tile (gray shingle on some of
 // the small ones), with eaves past the walls. The survey gives a flat top, so the city drew them as flat blocks.
 // Pure: roof-detail.mjs draws the result in the tile's roof mesh, in place of the parapet and the roof equipment.
-import { inPresidio } from '../../src/render/facade-finish.ts';
+import { inPresidio, inPresidioHeights } from '../../src/render/facade-finish.ts';
 import { TREE_TOWERS } from '../presidio/tree-towers.mjs';
 
 const TILE = [[0.24, 0.078, 0.044], [0.21, 0.072, 0.044], [0.26, 0.092, 0.054]];
@@ -44,6 +44,24 @@ export function hipRoof(b, pts, H, area) {
   const box = ringBox(pts);
   if (!box || area / box.size < 0.65 || box.wide < 3 || box.wide > 12) return null;
   return box;
+}
+
+// Presidio Heights (src/render/facade-finish.ts inPresidioHeights): the big houses of 1900 to 1930 have steep hipped
+// roofs of slate or dark shingle, a few of red clay tile (Mediterranean), with deep eaves. The survey gives flat tops.
+const SLATE = [[0.085, 0.088, 0.095], [0.1, 0.098, 0.1], [0.07, 0.072, 0.078], [0.12, 0.1, 0.085], [0.095, 0.075, 0.062]];
+/** Rise over run of a Presidio Heights roof (about 33 degrees). */
+export const HEIGHTS_PITCH = 0.65;
+
+/** The hipped roof of a house of Presidio Heights, or null: a residential block of a house's size and a plain shape,
+ *  no tower on it. The box carries the roof's pitch and its slate (or tile) colour pick. */
+export function heightsRoof(b, pts, H, area) {
+  const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cz = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+  if (!inPresidioHeights(cx, cz) || inPresidio(cx, cz) || b.meta?.towerOf || b.meta?.tower || String(b.id).endsWith('-tower') || H < 5 || H > 17 || area < 60 || area > 700) return null;
+  const use = String(b.meta?.use ?? '').toLowerCase();
+  if (use && !use.includes('residential') && !use.includes('mixed')) return null;
+  const box = ringBox(pts);
+  if (!box || area / box.size < 0.62 || box.wide < 3 || box.wide > 11) return null;
+  return { ...box, pitch: HEIGHTS_PITCH, heights: true };
 }
 
 /** A block wider than this (half width, m) has sloped tile sides that run in `DECK_RUN` meters to a flat deck. */
@@ -97,11 +115,13 @@ function contains(ring, x, z) {
 
 /** Draw it into B (roof-detail.mjs Buffers) with its eaves at height y. `r` is the parcel's own random stream. */
 export function addHipRoof(B, box, y, r, small = false) {
-  const { cx, cz, ux, uz } = box, vx = -uz, vz = ux, L = box.long + EAVE_M, W = box.wide + EAVE_M, run = box.wide > DECK_FROM ? DECK_RUN : W, rise = run * PITCH, ridge = L - run, deck = W - run;
+  const pitch = box.pitch ?? PITCH;
+  const { cx, cz, ux, uz } = box, vx = -uz, vz = ux, L = box.long + EAVE_M, W = box.wide + EAVE_M, run = box.wide > DECK_FROM ? DECK_RUN : W, rise = run * pitch, ridge = L - run, deck = W - run;
   const P = (s, t, h) => [cx + ux * s + vx * t, y + h, cz + uz * s + vz * t];
-  const tile = small && r(90) < 0.4 ? SHINGLE : TILE[Math.floor(r(91) * TILE.length)], k = 0.9 + 0.2 * r(92);
+  const tile = box.heights ? (r(93) < 0.14 ? TILE[Math.floor(r(91) * TILE.length)] : SLATE[Math.floor(r(91) * SLATE.length)])
+    : small && r(90) < 0.4 ? SHINGLE : TILE[Math.floor(r(91) * TILE.length)], k = 0.9 + 0.2 * r(92);
   const face = (points, s, t) => {
-    const n = 1 / Math.hypot(1, PITCH), normal = [(ux * s + vx * t) * PITCH * n, n, (uz * s + vz * t) * PITCH * n];
+    const n = 1 / Math.hypot(1, pitch), normal = [(ux * s + vx * t) * pitch * n, n, (uz * s + vz * t) * pitch * n];
     const c = tile.map((v) => v * k);
     const at = points.map((p) => B.v(...p, ...normal, c));
     for (let i = 1; i < at.length - 1; i++) B.idx.push(at[0], at[i], at[i + 1]);
