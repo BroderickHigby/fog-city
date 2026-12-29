@@ -184,23 +184,42 @@ const BROWSERS = {
   'another browser on an iPhone': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/130.0.0.0 Mobile/15E148 Safari/604.1',
   'an older Safari on a computer': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Safari/605.1.15',
 };
+/** The gate of this browser, and a car that the garage reads there: `read()`. */
+function garageIn(t, userAgent) {
+  for (const key of ['navigator', 'self']) { const old = Object.getOwnPropertyDescriptor(globalThis, key); t.after(() => { if (old) Object.defineProperty(globalThis, key, old); else delete globalThis[key]; }); }
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent } });
+  globalThis.self = globalThis;
+  const phone = /iPhone/.test(userAgent), page = openPhone(t, { settings: phone ? PHONE : { evict: true, far: true } });
+  return {
+    ...page,
+    async read() {
+      const loader = new GLTFLoader().register(forTurntable);
+      if (phone) loader.register(smallDataMaps);
+      const file = await readFile(new URL('../../public/models/waterfront-fleet/sedan.lod0.glb', import.meta.url));
+      return (await loader.parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), '')).scene;
+    },
+  };
+}
 for (const [browser, userAgent] of Object.entries(BROWSERS)) {
   test(`a car that the garage reads from its file can be drawn at once in ${browser}`, async (t) => {
-    for (const key of ['navigator', 'self']) { const old = Object.getOwnPropertyDescriptor(globalThis, key); t.after(() => { if (old) Object.defineProperty(globalThis, key, old); else delete globalThis[key]; }); }
-    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent } });
-    globalThis.self = globalThis;
-    const phone = /iPhone/.test(userAgent), { run, scene, uploads, stats } = openPhone(t, { settings: phone ? PHONE : { evict: true, far: true } });
-    const loader = new GLTFLoader().register(forTurntable);
-    if (phone) loader.register(smallDataMaps);
-    const file = await readFile(new URL('../../public/models/waterfront-fleet/sedan.lod0.glb', import.meta.url));
-    const { scene: car } = await loader.parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), '');
-    const pictures = texturesOf(car);
+    const { read, run, scene, uploads, stats } = garageIn(t, userAgent), pictures = texturesOf(await read());
     assert.equal(pictures.length, 3);
     for (const texture of pictures) assert.ok(texture.image instanceof ImageBitmap && texture.version === 1 && texture.flipY === false);
     scene.add(boxAt(new MeshStandardMaterial().map, 5));
     await run(12);
     assert.deepEqual([uploads, stats.held], [[], 0]);
     assert.ok(pictures.every((texture) => texture.image.width > 0));
+  });
+
+  test(`a car of which one picture cannot be read is no car for the garage in ${browser}`, async (t) => {
+    const { read } = garageIn(t, userAgent), decode = globalThis.createImageBitmap, made = [];
+    let asked = 0;
+    globalThis.createImageBitmap = async (...a) => { if (++asked === 2) throw new Error('not a picture'); const one = await decode(...a); made.push(one); return one; };
+    t.mock.method(console, 'error', () => {}); // (three names the picture)
+    await assert.rejects(read(), /picture/);
+    assert.deepEqual([asked, made.length], [3, 2]);
+    assert.ok(made.every((one) => one.width === 0), 'the others are given back');
+    assert.equal(texturesOf(await read()).length, 3, 'the next try');
   });
 }
 

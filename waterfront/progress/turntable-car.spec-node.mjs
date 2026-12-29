@@ -22,12 +22,19 @@ test('the loader asks for pictures of its own, before the city’s', () => {
 
 test('a browser in which three reads pictures as <img> gives this car bitmaps too, from the same place', (t) => {
   const usual = new TextureLoader(), manager = {}, requestHeader = { a: 'b' }, parser = { textureLoader: usual, options: { manager, crossOrigin: 'use-credentials', requestHeader } };
-  const old = Object.getOwnPropertyDescriptor(globalThis, 'createImageBitmap');
-  t.after(() => { if (old) Object.defineProperty(globalThis, 'createImageBitmap', old); else delete globalThis.createImageBitmap; });
-  Object.defineProperty(globalThis, 'createImageBitmap', { configurable: true, writable: true, value: undefined });
+  const phone = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/133.0 Mobile/15E148 Safari/605.1.15' };
+  for (const [key, value] of [['createImageBitmap', undefined], ['navigator', phone]]) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key);
+    t.after(() => { if (old) Object.defineProperty(globalThis, key, old); else delete globalThis[key]; });
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  }
   forTurntable(parser).beforeRoot();
   assert.equal(parser.textureLoader, usual, 'a browser without bitmaps');
   globalThis.createImageBitmap = async () => picture();
+  globalThis.navigator = { userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:97.0) Gecko/20100101 Firefox/97.0' };
+  forTurntable(parser).beforeRoot();
+  assert.equal(parser.textureLoader, usual, 'an old Firefox makes bitmaps, but takes no options for them');
+  globalThis.navigator = phone;
   forTurntable(parser).beforeRoot();
   const own = parser.textureLoader;
   assert.ok(own.isImageBitmapLoader);
@@ -54,11 +61,11 @@ test('the page’s copy of a picture goes when the chip has it in every way the 
 
 /** The turntable with files that come when the test says so. */
 function turntable() {
-  const files = {}, seen = { stands: null, freed: [], painted: [], note: '' };
+  const files = {}, seen = { stands: null, freed: [], painted: [], note: '', refuses: '' };
   let coat = 'red';
   const car = createTurntableCar({
     load: (id) => new Promise((come, fail) => { (files[id] ??= []).push({ come: () => come({ root: id, free: () => seen.freed.push(id) }), fail }); }),
-    put: (root) => { seen.stands = root; },
+    put: (root) => { if (root && root === seen.refuses) throw Error('no place'); seen.stands = root; },
     coatOf: () => coat,
     paint: (root, id, next) => { seen.painted.push(`${root} ${next}`); },
     say: (what) => { seen.note = what; },
@@ -128,6 +135,18 @@ test('a file that does not come leaves no other car under its name, and the play
   assert.deepEqual([seen.stands, car.shown(), seen.note, seen.freed], ['sedan', 'sedan|red', '', ['taxi']]);
   choose('van'); choose('sedan'); await fails('van');
   assert.deepEqual([seen.stands, seen.note], ['sedan', ''], 'nobody asks for that one any more');
+});
+
+test('a car that cannot be put there is given back like one that did not come', async (t) => {
+  const { car, seen, choose, comes } = turntable();
+  t.mock.method(console, 'warn', () => {});
+  choose('taxi'); await comes('taxi');
+  seen.refuses = 'sedan';
+  choose('sedan'); await comes('sedan');
+  assert.deepEqual([seen.stands, car.shown(), seen.note, new Set(seen.freed), seen.freed.length], [null, null, 'failed', new Set(['taxi', 'sedan']), 2]);
+  seen.refuses = '';
+  choose('sedan'); await comes('sedan', 1);
+  assert.deepEqual([seen.stands, car.shown(), seen.note, seen.freed.length], ['sedan', 'sedan|red', '', 2]);
 });
 
 test('the garage reads a copy of its own of a car that is also in the streets', async (t) => {

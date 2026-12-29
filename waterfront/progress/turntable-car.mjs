@@ -15,12 +15,19 @@ export const forTurntable = (parser) => ({
   name: 'FC_turntable',
   beforeRoot() {
     if (!parser.textureLoader.isImageBitmapLoader) {
-      if (typeof createImageBitmap !== 'function') return; // (a browser without bitmaps has no gate)
+      if (typeof createImageBitmap !== 'function' || /Firefox\//.test(navigator.userAgent)) return; // (no bitmaps, or a Firefox before 98, that takes no options for them)
       const { manager, crossOrigin, requestHeader } = parser.options;
       parser.textureLoader = new ImageBitmapLoader(manager).setCrossOrigin(crossOrigin).setRequestHeader(requestHeader);
     }
     const pictures = parser.textureLoader;
     pictures.setOptions({ ...pictures.options, fcUrgent: true, fcElsewhere: true });
+  },
+  /** three takes a model for loaded when a picture of it did not come, and leaves that paint away. Here the car did not load: it can be chosen again. */
+  async afterRoot() {
+    const textures = await Promise.all(Object.values(parser.textureCache));
+    if (!textures.includes(null)) return;
+    for (const texture of textures) if (texture) closePicture(texture.source);
+    throw new Error('a picture of the car did not come');
   },
 });
 
@@ -71,9 +78,9 @@ export function createTurntableCar({ load, put, coatOf, paint, say }) {
   /** This car stands there now, or none: its name is on view already, so another car would stand under a wrong name. */
   function stand(car) {
     const before = here;
+    put(car?.root ?? null);
     here = car;
     coming = null;
-    put(car?.root ?? null);
     say(car ? '' : 'failed');
     before?.free();
   }
@@ -89,16 +96,20 @@ export function createTurntableCar({ load, put, coatOf, paint, say }) {
       if (coming?.id === id) return;
       const mine = coming = { id };
       say('loading');
+      let car = null;
       try {
-        const car = await load(id);
-        if (coming !== mine) { car.free(); return; }
-        const coat = coatOf(id);
-        paint(car.root, id, coat);
-        stand({ ...car, id, coat });
+        car = await load(id);
+        if (coming === mine) {
+          const coat = coatOf(id);
+          paint(car.root, id, coat);
+          stand({ ...car, id, coat });
+          return;
+        }
       } catch (error) {
         console.warn('[garage] car model', error);
         if (coming === mine) stand(null); // (it can be chosen again)
       }
+      car?.free(); // (nobody asks for it any more, or it could not be put there)
     },
     /** The garage closes. */
     empty() { coming = null; say(''); here?.free(); here = null; },
