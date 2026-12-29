@@ -202,6 +202,17 @@ test('it never hangs in the air: he stops, or drives as slowly as the car that h
   const me = route.nearest(it.car.x, it.car.z, it.progress.s); alone([key]); put(key, me.s + 3, me.d, 0); who(key).over = true; right(watch(() => -1, 6), 6, 'he stands');
 });
 
+test('it comes down when he is as good as past it, and stays down: it never flies up a second time behind him', () => {
+  // (its nose was still beside his tail, so it got the help to stay above him: it jumped 3.3 m up behind his back and stood a second later)
+  const { it, route, who, put, at, alone } = stage(), { key } = it.rivals[0]; let metre = it.course.start + 340;
+  for (const slower of [10, 14, 18]) for (const behind of [1.2, 1.8, 2.4]) {
+    at(metre); metre += 130; const me = route.nearest(it.car.x, it.car.z, it.progress.s), words = `${behind} m behind him, ${slower} m/s slower`; let high = 0;
+    alone([key]); put(key, me.s - behind, me.d, it.car.speed - slower, { up: .05, vy: -5 }); who(key).over = 1;
+    for (let i = 0; i < HZ; i++) { it.step(it.autopilot({ lane: me.d })); const c = who(key).d.car; high = Math.max(high, c.y - it.ground(c.x, c.z)); }
+    assert.ok(high < .5, `${words}: ${high.toFixed(1)} m up`); assert.ok(!who(key).over, `${words}: they can touch again`);
+  }
+});
+
 test('a car that has just stood up in a bend is not in his way either, although it is far beside the line of his nose', () => {
   // (in his own lane, 35 or 50 m ahead: measured along his nose it was up to 6 m beside him, so it was solid at once, and at all of these places he was
   // thrown over when he drove at it)

@@ -288,7 +288,7 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
   function above(c, tumble, { from, to }) {
     const R = RULES.blast.roof, y = c.y - ground(c.x, c.z); if (from > R.before) return c;
     const need = [Math.max(from, .1), Math.min(R.before, to)].map((t) => (R.high - y) / t + 4.905 * t), vy = Math.min(Math.max(...need), Math.sqrt(19.62 * Math.max(0, R.top - y)));
-    if (c.grounded !== false) return { ...c, y: c.y + RULES.crash.off, vy, grounded: false };
+    if (c.grounded !== false) return from + to > 0 ? { ...c, y: c.y + RULES.crash.off, vy, grounded: false } : c; // (as good as behind him it stays down)
     return c.vy < vy && !(tumble?.t < RULES.blast.up / 9.81) ? { ...c, vy: Math.min(vy, c.vy + R.pull * DT) } : c; // (on its way up from the hit it needs no help)
   }
   /** Is the street straight for so many metres? */
