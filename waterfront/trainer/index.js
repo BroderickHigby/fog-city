@@ -187,7 +187,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
         status: statusLine, connected: () => source() === 'trainer', simulated: () => Boolean(sim), strap: () => Boolean(status.heartRateName), onBike: () => bike,
         simWatts: () => sim?.get().watts ?? 0,
         connect: () => connectTrainer(),
-        heartRate: async () => { await link.connectHeartRate(); menuView?.refresh(); },
+        heartRate: () => connectHeartRate(),
         disconnect: () => { link.disconnect(); stopSim(); menuView?.refresh(); },
         simulate: () => { startSim(); menuView?.refresh(); },
         setSimWatts: (w) => sim?.set({ watts: w }),
@@ -216,18 +216,30 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     startRow = document.createElement('div');
     startRow.className = 'trainer-start';
     startRow.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0 4px;font-size:13px;color:#cfd8d4';
-    startRow.innerHTML = '<button type="button" class="quiet" id="trainer-start-connect">Connect smart trainer</button><span id="trainer-start-status" aria-live="polite"></span>';
+    startRow.innerHTML = '<button type="button" class="quiet" id="trainer-start-connect">Connect smart trainer</button>'
+      + '<button type="button" class="quiet" id="trainer-start-hr">Connect heart rate</button><span id="trainer-start-status" aria-live="polite"></span>';
     // (the look of the start card's Garage and album buttons)
-    startRow.querySelector('button').style.cssText = 'height:40px;padding:0 16px;color:#f8f1df;background:#233337;border:1px solid #85928c77;border-radius:4px;font:inherit;font-size:14px;font-weight:600;cursor:pointer';
+    for (const b of startRow.querySelectorAll('button')) b.style.cssText = 'height:40px;padding:0 16px;color:#f8f1df;background:#233337;border:1px solid #85928c77;border-radius:4px;font:inherit;font-size:14px;font-weight:600;cursor:pointer';
     // (above the keys row; menu-clean leaves a .trainer-start where it stands)
     const keysRow = startPanel.querySelector('.quick-keys');
     if (keysRow) keysRow.before(startRow); else startPanel.append(startRow);
-    startRow.querySelector('button').addEventListener('click', () => connectTrainer());
+    startRow.querySelector('#trainer-start-connect').addEventListener('click', () => connectTrainer());
+    startRow.querySelector('#trainer-start-hr').addEventListener('click', () => connectHeartRate());
+  }
+  // a heart rate strap (Chrome lists the straps it hears); kept apart from the trainer, which need not be connected
+  async function connectHeartRate() {
+    hud.status('Choose your heart rate strap in the Bluetooth list…');
+    const missing = bluetoothMissing();
+    if (missing) { hud.status(missing); return; }
+    await link.connectHeartRate();
+    hud.status(status.heartRateName ? 'Heart rate: ' + status.heartRateName : 'No heart rate strap yet. Wear it (damp the pads so it wakes) and try again.');
+    menuView?.refresh(); showStart();
   }
   function showStart() {
     if (!startRow) return;
     const on = source() === 'trainer';
-    startRow.querySelector('button').textContent = on ? 'Connect another trainer' : 'Connect smart trainer';
+    startRow.querySelector('#trainer-start-connect').textContent = on ? 'Connect another trainer' : 'Connect smart trainer';
+    startRow.querySelector('#trainer-start-hr').textContent = status.heartRateName ? 'Heart rate: ' + status.heartRateName : 'Connect heart rate';
     startRow.querySelector('span').textContent = on ? statusLine() + ' · pedal to start' : status.state === 'idle' ? '' : statusLine();
   }
 
