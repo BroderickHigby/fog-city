@@ -2,8 +2,8 @@
 //   - at a walk, and from a standstill, they step aside and go back to where they were;
 //   - from a fast car they leap out of the way: they see it, bend the knees, push off, and land with a stumble, a hop or a
 //     roll, each in a way and at a moment of their own;
-//   - and if it reaches them anyway they are knocked over: a slow car makes them stagger and topple, a fast one throws
-//     them. Hands out, a slide, a rest, up by hands and knees; then they shake a fist or laugh, and go on. Slapstick:
+//   - and if it reaches them anyway they are knocked over: a slow car makes them stagger and topple, a fast one (over
+//     14 mph) throws them up over its hood in a somersault, and it passes beneath them (issue 684). Hands out, a slide, a rest, up by hands and knees; then they shake a fist or laugh, and go on. Slapstick:
 //     nobody is hurt (docs/design.md, decision log).
 // Pure: a person `w` ({ id, x, z, heading }) carries what happens to them in `w.fall`, one step a tick. The body in the air
 // is the fourteen joints of waterfront/skateboard/ragdoll.mjs, on its feet an actor of fall-moves.mjs; the view turns the drawn skeleton to `w.fall.points`.
@@ -28,6 +28,8 @@ export const TUMBLE = Object.freeze({
   runner: .55,
   /** From this speed (m/s; 14 mph) the car throws them; below it, as fast as they can run, they stagger ahead of it first. */
   thrown: 6.2,
+  /** From that speed they go over the hood: up this fast (m/s), and along at this share of the car's speed, so it passes beneath. */
+  hoodUp: 4.9, hoodKeep: .45,
   /** Bending the knees and pushing off for a leap; at most this long before that, to see the car (s). */
   crouch: .2, push: .14, see: .32,
   /** Lying still after a knock and after a dive (at least, and up to so much more), getting up, and shaking a fist or laughing (s). */
@@ -110,9 +112,21 @@ export function knockOver(w, car, y) {
     Object.assign(f, { phase: 'stagger', begin, dx: dx / l, dz: dz / l, side: [rx * side, rz * side], go, topple: .85 + more * .4, again: 90 });
     return f;
   }
+  const P = begin ?? standing(w.x, y, w.z, w.heading);
+  if (!w.rides && hipsUp > .6 && v >= TUMBLE.thrown) {
+    // Over the hood (owner, 2026-12-28: "bounces off the hood of the car ... in a very funny or very realistic manner"):
+    // the bumper takes the legs, they go up slower than the car, which passes beneath them, and they turn one
+    // somersault about its side axis, head back over the hood first, to come down beside or behind it.
+    const along = Math.min(5.5, v * TUMBLE.hoodKeep), off = 1.8 + Math.min(.8, v * .04), up = TUMBLE.hoodUp + Math.min(1.4, (v - TUMBLE.thrown) * .07);
+    const vx = fx * along + rx * side * off, vz = fz * along + rz * side * off;
+    const time = (up + Math.sqrt(up * up + 2 * GRAVITY * Math.max(.1, hipsUp - .25))) / GRAVITY, turns = 2 * Math.PI * (1.33 + more * .05) / time;
+    // (a turn about the car's right: the head goes back toward the car first)
+    f.body = thrown(P, [vx, up, vz], [rx * turns, (pick * 2 - 1) * .3, rz * turns], -.6); f.points = f.body.p; f.hood = true;
+    return f;
+  }
   // (never as fast as the car: a throw of a few car lengths, whatever the speedometer says)
   const along = Math.min(8, Math.max(1.4 + v * .42, v * 1.05)), off = 1.6 + Math.min(1.9, v * .1), up = w.rides && v < TUMBLE.thrown ? 1.2 : 2.2 + Math.min(1.4, (v - 6) * .08);
-  const P = begin ?? standing(w.x, y, w.z, w.heading), vx = fx * along + rx * side * off, vz = fz * along + rz * side * off, l = Math.hypot(vx, vz);
+  const vx = fx * along + rx * side * off, vz = fz * along + rz * side * off, l = Math.hypot(vx, vz);
   // Turned just so far, as it flies, that it comes down on the front (or, one in four, on the back).
   const time = (up + Math.sqrt(up * up + 2 * GRAVITY * Math.max(.1, hipsUp - .25))) / GRAVITY, turns = (more < .25 ? -1.15 : 1.3 + pick * .5) / time;
   f.body = thrown(P, [vx, up, vz], [vz / l * turns, (pick * 2 - 1) * 1.1, -vx / l * turns]); f.points = f.body.p;

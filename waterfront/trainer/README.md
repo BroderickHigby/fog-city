@@ -24,6 +24,20 @@ Works with trainers that offer the Bluetooth **Fitness Machine** service (FTMS: 
 | **Ride card** | Watts in your power zone's colour (set your **FTP**), cadence, heart rate, bike speed, miles, time, calories, average watts, grade, and the car's speed. **Units** switches to kilometres. The bike's computer on the bars shows the same numbers. |
 | **Totals** | This ride's and every ride's distance and time are kept in this browser (Menu → Trainer). **New ride** zeroes the ride counters. |
 
+## Strava
+
+Every ride on a real trainer is recorded second by second (watts, cadence, heart rate, speed, distance) and goes to
+Strava as a **Virtual Ride**, with the bike's real distance (not the car's). Menu → Trainer → **Connect Strava**, once on
+each computer: a small window opens Strava's sign-in, and the rides go to that account. A ride ends five minutes after
+the pedals stop (or **Finish this ride and send it**); rides shorter than a minute are not kept. Rides wait in the browser
+until they are on Strava, so a ride without a network, or before connecting, goes later. **Save file** gives the
+ride's TCX for uploading by hand (strava.com/upload/select). What the totals counted before rides were recorded one by
+one can go as a single manual entry (distance and time). The simulator and the keys are not recorded.
+
+The Strava app's secret lives on the Worker `server/strava` (README there: setting up the app). Files: `ride-file.mjs`
+(the recording and the TCX), `strava.mjs` (sign-in, the waiting rides, uploads), `../strava/index.html` (where Strava's
+sign-in comes back). Tests: `strava.spec-node.mjs`.
+
 ## Try it without a trainer
 
 Menu → Trainer → **Try without a trainer** sends steady watts from a simulated trainer, with a slider. `?trainer=sim` starts with it connected and `&bike=1` starts on the bike.

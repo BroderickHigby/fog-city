@@ -751,6 +751,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     roadLight: materials.roadLight,
     /** The freeways' asphalt, for the highway through the Presidio (highway/view.js). */
     freewayAsphalt: shared.freewayUv,
+    /** The survey buildings' wall shader, for the blocks built since (mission-bay/view.js). */
+    buildingMaterial: shared.building,
     streetLife: life,
     /** Street-tree trunks near a point, nearest first. */
     trunksNear: (x, z, reach) => foliage?.trunksNear(x, z, reach) ?? [],

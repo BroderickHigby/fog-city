@@ -1,32 +1,58 @@
-// The rocket HUD: three rocket pips and a reload bar beside the boost pips, and the key to press (Y on a controller).
-// Its own element and small style sheet (as hud-boost.js). The touch button is in index.html
-// (data-key="rocket", main.js shows it in a race).
+// The rocket HUD (issues 712, 713): how many rockets are left (a count and a reload bar) and the button that fires them (Y on a
+// controller, X at the keys), the car's health, and four things that come and go: the how-to-fire callout at Go, a lock mark over
+// the car a rocket would chase, a hit or miss line at the top, and the warning of a missile coming at the player with how to dodge it.
+// Its own elements and small style sheet (as hud-boost.js). The touch button is in index.html (data-key="rocket", main.js shows it in
+// a race). The words come from feedback.mjs.
 import { hintDevice } from '../nos-hint-view.js';
 
 const CSS = `
-#race-rockets { position: absolute; right: 196px; bottom: 24px; display: flex; align-items: center; gap: 7px; padding: 4px 9px 4px 7px;
-  border-radius: 5px; background: rgba(15, 26, 29, .72); pointer-events: none; font: 700 12px/1 'Avenir Next', 'Helvetica Neue', sans-serif;
-  letter-spacing: .06em; color: #ffe6d2; }
+#race-rockets { position: absolute; right: 196px; bottom: 22px; display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 9px;
+  border-radius: 6px; background: rgba(15, 26, 29, .78); pointer-events: none; font: 700 13px/1 'Avenir Next', 'Helvetica Neue', sans-serif;
+  letter-spacing: .06em; color: #ffe6d2; box-shadow: 0 0 0 1px #ff8a5c44; }
 #race-rockets[hidden] { display: none; }
-#race-rockets .pips { display: flex; gap: 4px; }
-#race-rockets .pips i { display: block; width: 7px; height: 20px; border-radius: 4px 4px 1px 1px; background: #ffffff22; box-shadow: inset 0 0 0 1px #ff8a5c55; }
-#race-rockets .pips i.on { background: linear-gradient(#d9442f 0 5px, #ece6da 5px); box-shadow: 0 0 7px #ff7a3c99; }
-#race-rockets .bar { width: 34px; height: 4px; border-radius: 2px; background: #ffffff22; overflow: hidden; }
+#race-rockets .count { font-size: 22px; min-width: 2ch; text-align: right; color: #fff; text-shadow: 0 0 8px #ff7a3c; }
+#race-rockets .count.empty { color: #ff8a7a; text-shadow: none; }
+#race-rockets .of { opacity: .6; font-size: 12px; margin-left: -5px; }
+#race-rockets .bar { width: 40px; height: 4px; border-radius: 2px; background: #ffffff22; overflow: hidden; }
 #race-rockets .bar b { display: block; height: 100%; width: 0; background: #ff9a5c; }
-#race-rockets kbd { font: 700 11px/1 Menlo, monospace; padding: 2px 4px; border-radius: 3px; background: #ffffff1f; color: #fff; }
+#race-rockets kbd { font: 700 13px/1 Menlo, monospace; padding: 3px 6px; border-radius: 4px; background: #ff7a3c; color: #1b1310; }
+#race-rockets .fire { font-size: 11px; opacity: .85; }
+#race-rockets .health { display: flex; align-items: center; gap: 5px; margin-left: 4px; padding-left: 9px; border-left: 1px solid #ffffff2a; }
+#race-rockets .health i { display: block; width: 60px; height: 7px; border-radius: 4px; background: #ffffff22; overflow: hidden; }
+#race-rockets .health i b { display: block; height: 100%; width: 100%; background: #5fd38a; transition: width .2s; }
+#race-rockets .health.low i b { background: #ffb347; }
+#race-rockets .health.wrecked i b { background: #ff5a4a; }
+#race-rockets-tip { position: absolute; right: 196px; bottom: 66px; max-width: 330px; padding: 10px 13px; border-radius: 8px; pointer-events: none;
+  background: rgba(20, 14, 10, .9); color: #fff; font: 600 15px/1.3 'Avenir Next', 'Helvetica Neue', sans-serif; box-shadow: 0 0 0 2px #ff7a3c; }
+#race-rockets-tip kbd { font: 700 14px/1 Menlo, monospace; padding: 2px 6px; border-radius: 4px; background: #ff7a3c; color: #1b1310; }
+#race-rockets-tip[hidden], #race-rockets-line[hidden], #race-rockets-lock[hidden], #race-rockets-incoming[hidden] { display: none; }
+#race-rockets-line { position: absolute; left: 50%; top: 104px; transform: translateX(-50%); padding: 8px 18px; border-radius: 999px; pointer-events: none;
+  font: 800 24px/1.1 'Avenir Next', 'Helvetica Neue', sans-serif; letter-spacing: .03em; color: #fff; background: rgba(15, 20, 24, .82); white-space: nowrap; }
+#race-rockets-line.out { color: #ffd27a; text-shadow: 0 0 14px #ff5a1f; box-shadow: 0 0 0 2px #ff7a3c; font-size: 30px; }
+#race-rockets-line.hit { color: #ffe6b0; box-shadow: 0 0 0 2px #ffb347; }
+#race-rockets-line.miss { color: #c8d0d4; font-size: 20px; }
+#race-rockets-line.pop { color: #c8f0ff; font-size: 18px; }
+#race-rockets-lock { position: absolute; left: 0; top: 0; width: 64px; height: 44px; margin: -22px 0 0 -32px; pointer-events: none;
+  border: 3px solid #ff4a3a; border-radius: 6px; box-shadow: 0 0 10px #ff4a3a99; }
+#race-rockets-lock::after { content: 'LOCK'; position: absolute; left: 50%; top: -19px; transform: translateX(-50%); font: 800 11px/1 Menlo, monospace;
+  color: #ff6a5a; letter-spacing: .1em; }
+#race-rockets-incoming { position: absolute; left: 50%; top: 150px; transform: translateX(-50%); padding: 9px 16px; border-radius: 8px; pointer-events: none;
+  font: 800 18px/1.2 'Avenir Next', 'Helvetica Neue', sans-serif; color: #fff; background: rgba(170, 24, 16, .88); white-space: nowrap;
+  animation: race-rockets-blink .5s steps(2) infinite; }
+#race-rockets-incoming .way { display: inline-block; margin-right: 8px; transition: transform .1s; }
+@keyframes race-rockets-blink { 50% { background: rgba(110, 10, 6, .92); } }
 /* (phones: the count is on the Rocket button itself, which stands over the gas stick, out of the touch row's grid:
    in the grid it took the middle cell over the speed, and a box at the top lay over the place and time) */
-@media (pointer: coarse) { #race-rockets { display: none !important; } }
+@media (pointer: coarse) { #race-rockets, #race-rockets-tip { display: none !important; } #race-rockets-line { top: 64px; font-size: 18px; } #race-rockets-incoming { top: 100px; font-size: 14px; } }
 #touch [data-key="rocket"] { position: absolute; right: 0; bottom: calc(100% + var(--pad-gap, 8px)); width: max(96px, calc(var(--primary-height, 96px) * 1.05));
   height: var(--utility-size, 52px); min-height: 44px; white-space: nowrap; pointer-events: auto; }
-#touch [data-key="rocket"] i { display: inline-block; width: 4px; height: 11px; margin-left: 3px; border-radius: 2px 2px 1px 1px; background: #ffffff33; vertical-align: -1px; }
-#touch [data-key="rocket"] i.on { background: linear-gradient(#d9442f 0 3px, #ece6da 3px); }
+#touch [data-key="rocket"] em { font-style: normal; margin-left: 5px; opacity: .85; }
 
 `;
 
 export function createRocketHud({ parent = globalThis.document?.body } = {}) {
   const doc = parent?.ownerDocument;
-  if (!doc) return { show() {}, update() {}, dispose() {} };
+  if (!doc) return { show() {}, update() {}, health() {}, line() {}, tip() {}, lock() {}, incoming() {}, dispose() {} };
   if (!doc.getElementById('race-rockets-css')) {
     const style = Object.assign(doc.createElement('style'), { id: 'race-rockets-css', textContent: CSS });
     doc.head.append(style);
@@ -35,31 +61,87 @@ export function createRocketHud({ parent = globalThis.document?.body } = {}) {
   el.id = 'race-rockets';
   el.hidden = true;
   el.setAttribute('aria-label', 'Rockets');
-  el.innerHTML = '<span>ROCKETS</span><span class="pips"><i></i><i></i><i></i></span><span class="bar"><b></b></span><kbd>X</kbd>';
+  el.innerHTML = '<span>ROCKETS</span><span class="count">8</span><span class="of">/8</span><span class="bar"><b></b></span><kbd>X</kbd><span class="fire">FIRE</span>'
+    + '<span class="health"><span>CAR</span><i><b></b></i></span>';
   parent.append(el);
-  const pips = [...el.querySelectorAll('.pips i')], bar = el.querySelector('.bar b');
+  const count = el.querySelector('.count'), of = el.querySelector('.of'), bar = el.querySelector('.bar b'), cap = el.querySelector('kbd');
+  const healthBox = el.querySelector('.health'), healthBar = el.querySelector('.health i b');
+  const made = (id) => { const n = doc.createElement('div'); n.id = id; n.hidden = true; parent.append(n); return n; };
+  const tipEl = made('race-rockets-tip'), lineEl = made('race-rockets-line'), lockEl = made('race-rockets-lock'), warnEl = made('race-rockets-incoming');
+  lineEl.setAttribute?.('role', 'status');
+  warnEl.setAttribute?.('role', 'alert');
   // (the touch button shows the rounds too)
   const button = doc.querySelector('#touch [data-key="rocket"]');
-  let buttonPips = [];
-  if (button) { button.textContent = 'Rocket'; buttonPips = [0, 1, 2].map(() => button.appendChild(doc.createElement('i'))); }
-  const cap = el.querySelector('kbd');
-  let shown = false, last = '', looks = 0;
+  let buttonCount = null;
+  if (button) { button.textContent = 'Rocket'; buttonCount = button.appendChild(doc.createElement('em')); }
+  let shown = false, last = '', looks = 0, lastHealth = '', lastTip = null, lastLine = '', lastWarn = '', lockShown = false;
   return {
-    show(on) { if (on !== shown) { shown = on; el.hidden = !on; } },
+    show(on) {
+      if (on === shown) return;
+      shown = on; el.hidden = !on;
+      if (!on) { tipEl.hidden = true; lockEl.hidden = true; warnEl.hidden = true; lastTip = null; lastWarn = ''; lockShown = false; }
+    },
     /** h: launcherHud(); racing: the race is on. */
     update(h, racing) {
       if (!shown) return;
       // (the button in the player's hands: Y on a controller, X at the keys; asked for every two seconds or so)
       if (looks++ % 120 === 0) { const name = hintDevice() === 'pad' ? 'Y' : 'X'; if (cap.textContent !== name) cap.textContent = name; }
-      const key = h.rounds + ':' + Math.round(h.reload * 20) + ':' + racing;
+      const key = h.rounds + ':' + h.most + ':' + Math.round(h.reload * 20) + ':' + racing;
       if (key === last) return;
       last = key;
-      pips.forEach((p, i) => p.classList.toggle('on', i < h.rounds));
-      buttonPips.forEach((p, i) => p.classList.toggle('on', i < h.rounds));
+      count.textContent = String(h.rounds);
+      of.textContent = '/' + h.most;
+      count.classList.toggle('empty', h.rounds < 1);
+      if (buttonCount) buttonCount.textContent = String(h.rounds);
       button?.setAttribute('aria-label', 'Rocket, ' + h.rounds + ' left');
       bar.style.width = (h.rounds >= h.most ? 100 : Math.round(h.reload * 100)) + '%';
       el.style.opacity = racing ? '1' : '.55';
     },
-    dispose() { el.remove(); },
+    /** The car's health, 0..100, and whether it is wrecked (limping). */
+    health(value, wrecked = false) {
+      const key = Math.round(value) + ':' + wrecked;
+      if (key === lastHealth) return;
+      lastHealth = key;
+      healthBar.style.width = Math.round(value) + '%';
+      healthBox.classList.toggle('low', value < 40);
+      healthBox.classList.toggle('wrecked', Boolean(wrecked));
+      healthBox.setAttribute?.('aria-label', 'Car health ' + Math.round(value) + '%');
+    },
+    /** A hit or miss line ({ text, kind }) or null to take it away. */
+    line(l) {
+      const key = l ? l.kind + ':' + l.text : '';
+      if (key === lastLine) return;
+      lastLine = key;
+      lineEl.hidden = !l;
+      if (!l) return;
+      lineEl.textContent = l.text;
+      lineEl.className = l.kind;
+    },
+    /** The how-to-fire callout ({ button, text }) or null. */
+    tip(t) {
+      const text = t?.text ?? null;
+      if (text === lastTip) return;
+      lastTip = text;
+      tipEl.hidden = !t || !shown;
+      if (!t) return;
+      tipEl.textContent = t.text;
+    },
+    /** The lock mark at screen point { x, y } (css px) or null. */
+    lock(p) {
+      if (!p) { if (lockShown) { lockEl.hidden = true; lockShown = false; } return; }
+      if (!lockShown) { lockEl.hidden = false; lockShown = true; }
+      lockEl.style.transform = 'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)';
+    },
+    /** The warning of a missile coming at the player: words and side (-1 left .. 1 right), or null. */
+    incoming(words, side = 0, behind = false) {
+      const key = words ? words + ':' + Math.round(side * 4) + behind : '';
+      if (key === lastWarn) return;
+      lastWarn = key;
+      warnEl.hidden = !words;
+      if (!words) return;
+      const arrow = behind ? (side < -.3 ? '↙' : side > .3 ? '↘' : '↓') : (side < -.3 ? '↖' : side > .3 ? '↗' : '↑');
+      warnEl.textContent = arrow + '  ' + words;
+    },
+    dispose() { el.remove(); tipEl.remove(); lineEl.remove(); lockEl.remove(); warnEl.remove(); },
   };
 }
