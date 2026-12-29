@@ -262,7 +262,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const gestures=createGestures(),glances=createGlances(),wardrobe=createWardrobe(),portraits=createPortraits();
   let time=0,hornAt=-Infinity,reach=1;
   const seen=new Set(),nearNow=new Set(),offset={x:0,z:0},frustum=new T.Frustum(),pv=new T.Matrix4(),sphere=new T.Sphere(new T.Vector3(),1.3);
-  const standsIn=createStandIns();
+  const standsIn=createStandIns(undefined, { unseen: true });
   const stats={near:0,lod0:0,lod1:0,nearDraws:0,peopleDraws:0,propDraws:0,visible:0,rehearsed:0};
   let lastPeople=[],lastLookSweep=0;
   const fallers=new Map();

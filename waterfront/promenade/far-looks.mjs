@@ -6,16 +6,15 @@ import { RIDER_FILES } from '../occupants/roster.mjs';
 import { outfitLook } from '../park-life/outfit-looks.mjs';
 import { dyes, dyeSlot } from './wardrobe.mjs';
 
-/** How the figure is built for each body file (morphs of humanoid-vat.json), and how tall the body stands (m).
- * A skirt has a color of its own: the measured one of the legs is an average of cloth and bare skin. */
+/** How the figure is built for each body file (morphs of humanoid-vat.json), and how tall the body stands (m). */
 const BUILDS = {
   Female_Adult_01: [1.743, { build_slim: .5, curvy: .4, hair_long: .8 }],
-  Female_Adult_02: [1.735, { build_slim: .4, curvy: .5, hair_bun: .8, skirt: 1 }, '#1d2126'],
+  Female_Adult_02: [1.735, { build_slim: .4, curvy: .5, hair_bun: .8, skirt: 1 }],
   Female_Adult_03: [1.739, { build_slim: .6, curvy: .4, hair_long: .8 }],
   Female_Adult_05: [1.736, { build_slim: .5, curvy: .4, hair_long: .8 }],
   Female_Adult_07: [1.723, { build_slim: .6, curvy: .35, hair_bun: .6 }],
   Female_Adult_09: [1.735, { build_slim: .5, curvy: .4, hair_bun: .8 }],
-  Female_Adult_11: [1.736, { build_slim: .5, curvy: .3, hair_bun: 1, skirt: 1 }, '#191413'],
+  Female_Adult_11: [1.736, { build_slim: .5, curvy: .3, hair_bun: 1, skirt: 1 }],
   Male_Adult_02: [1.823, { build_slim: .2 }],
   Male_Adult_03: [1.807, { build_broad: .3, hair_none: 1 }],
   Male_Adult_04: [1.869, { build_broad: .2 }],
@@ -47,7 +46,7 @@ export function registerFarLooks(meta) {
     meta.variants.push({ id: 'as_' + name, label: name, model: 'adult', child: false, weights: build[1], outfits: [], heightScale: [1, 1] });
     dyes.forEach((dye, slot) => {
       const top = hex(dyed(look.torso, dye)), shoes = hex(look.shoes);
-      people[name + slot] = { skin: hex(look.skin), hair: hex(look.hair), top, outer: top, accent: top, bottom: build[2] ?? hex(dyed(look.pants, dye)), shoes, sole: shoes };
+      people[name + slot] = { skin: hex(look.skin), hair: hex(look.hair), top, outer: top, accent: top, bottom: hex(dyed(look.pants, dye)), shoes, sole: shoes };
     });
   }
 }
