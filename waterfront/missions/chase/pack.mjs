@@ -27,7 +27,10 @@ export const PACK = Object.freeze({
   hornS: 0.5, ramS: 0.75, ramV: 3.6, backS: 0.9, rams: 2, turnS: 9, restS: [1.4, 2.6], firstS: 0.4, againS: 0.3,
   /** The others: so far behind the player (m), one behind the other. A player slower than `boxV` (m/s) is boxed in: one at the tail, one
    *  beside. */
-  gapM: 11, rowM: 8.5, boxV: 6, boxM: 6.2,
+  gapM: 11, rowM: 8.5, boxV: 6, boxM: 8.6,
+  /** So far behind the player (m, center to center) a car is out of the picture, under the camera (chase.js HIGH). From one side to the
+   *  other, and in behind the player, it goes there: nearer it drove between the camera and the player's car and filled the picture. */
+  viewM: 9.4, flankM: 3.2,
   /** The player steers into one at least this fast (m/s across the street): the player's knock. How hard a knock has to be to count,
    *  a hard one, and how many of them put a car out. */
   steer: 1.5, knock: 2.4, hard: 6, hits: 2,
@@ -127,35 +130,39 @@ export function createPack({ track, hands, tell = () => {}, rand = Math.random, 
     else if (turn.t >= P.backS) { if (turn.rams >= (turn.side ? P.rams : 1)) done(); else phase('horn'); }
   }
   const want = { speed: 0, gap: 0, d: 0, vd: 2.6, catchUp: HUNT.catchUp, up: HUNT.up, most: HUNT.most };
+  /** Its place in the row, from where it is now: once past the player's flank it drops back on its side, and only then in behind. (Still
+   *  beside, it leans in at once: else it keeps away from the player who steers into it.) */
+  const row = (h, gap, d) => (gap > P.flankM && gap < P.viewM && Math.abs(h.d) > 1.3 ? Math.sign(h.d) * Math.max(Math.abs(h.d), P.nearM + 0.4) : d);
   function wish(h) {
+    const gap = track.car() - h.s;
     want.speed = player.speed; want.vd = 2.6; want.catchUp = HUNT.catchUp; want.up = HUNT.up; want.most = Math.min(HUNT.most, hands.slow(h));
     if (over || !h.on) {
       // (it hunts no more: slowly on to the next street, where it is an everyday car again, and never up to the player)
-      want.gap = track.car() - h.s; want.speed = want.gap < 14 ? 0 : Math.min(h.v, 6); want.d = h.d;
+      want.gap = gap; want.speed = want.gap < 14 ? 0 : Math.min(h.v, 6); want.d = h.d;
     } else if (held) {
-      want.gap = track.car() - h.s;
+      want.gap = gap;
       want.speed = want.gap > P.holdM + h.slot * P.rowM ? startSpeed() : player.speed;
       want.d = h.slot % 2 ? 1.7 : -1.7;
     } else if (turn?.h === h) {
       want.catchUp = 13; want.up = HUNT.upBeside; want.vd = turn.phase === 'ram' ? P.ramV : 4;
       if (turn.side && turn.far) {
         // (first out from behind, then forward: it does not climb over the player's trunk)
-        want.gap = turn.phase === 'close' && track.car() - h.s > 4 && h.d * turn.side < 1.95 ? P.tailM - 0.4 : -P.leadM;
+        want.gap = turn.phase === 'close' && gap > 4 && h.d * turn.side < 1.95 ? clamp(gap, P.tailM - 0.4, P.viewM) : -P.leadM;
         want.d = turn.side * (turn.phase === 'ram' ? 0.6 : turn.phase === 'back' && turn.far === P.sideM ? turn.far + 0.4 : turn.far);
       } else {
         // (at the bumper, a little to the side that it looks past; the ram from there goes straight on. One that has to go back there
         // passes the player's flank first)
         want.gap = turn.phase === 'ram' ? 2.5 : turn.phase === 'back' ? P.tailM + 2 : P.tailM;
-        want.d = turn.side * (track.car() - h.s < 4.6 ? 2.1 : 0.8);
+        want.d = turn.side * (gap < 4.6 ? 2.1 : 0.8);
       }
     } else if (player.speed < P.boxV && !held) {
       // (the player stands, or nearly: one right behind, the next one beside, the third behind them)
       const beside = h.slot === 1 && box;
-      want.gap = beside ? 0.6 : P.boxM + (h.slot > 1 || (h.slot === 1 && !box) ? P.rowM : 0);
-      want.d = beside ? box : 0;
+      want.gap = !beside ? P.boxM + (h.slot > 1 || (h.slot === 1 && !box) ? P.rowM : 0) : gap > 4 && Math.abs(h.d - box) > 1.2 ? Math.min(gap, P.viewM) : 0.6;
+      want.d = beside ? box : row(h, gap, 0);
     } else {
       want.gap = P.gapM + h.slot * P.rowM;
-      want.d = h.slot % 2 ? 0.9 : -0.9;
+      want.d = row(h, gap, h.slot % 2 ? 0.9 : -0.9);
     }
     if (h.narrow) want.most = Math.min(want.most, P.alleyV);
     return want;

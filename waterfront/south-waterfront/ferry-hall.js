@@ -138,7 +138,8 @@ export function marketHall({ deferNave = false } = {}) {
   return hall;
 }
 
-export function addFerryHall(model, hall = marketHall()) {
+/** The hall's openings in the shell: its central bay, and glass one can see through. */
+export function openShell(model) {
   model.getObjectByName('building')?.traverse(mesh => {
     if (!mesh.isMesh) return;
     const name = mesh.material.name;
@@ -146,6 +147,10 @@ export function addFerryHall(model, hall = marketHall()) {
     if (['ferry_finish_palette','west_portico_sheltered_stone','light_office_glass.002',
       'sandstone','sandstone_shade','sandstone_trim','ferry_glass_palette'].includes(name)) openCentralBay(mesh);
   });
+}
+
+export function addFerryHall(model, hall = marketHall()) {
+  openShell(model);
   model.add(hall);
   return hall;
 }

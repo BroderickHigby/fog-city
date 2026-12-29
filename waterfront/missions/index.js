@@ -28,13 +28,14 @@ import { holdToStop } from '../loops/hold-stop.js';
 import { createChase } from './chase/index.js';
 import { createHud } from './hud.js';
 import { ICONS } from './icons.mjs';
-import { createSpeaker } from './lines.mjs';
+import { createSpeaker, speaks } from './lines.mjs';
 import { createRings } from './rings.js';
 import { createRun } from './run.mjs';
 import { STARTS, createStarts } from './starts.mjs';
 import { MISSIONS } from './table.mjs';
 import { createStory, LAST } from '../story/story.mjs';
 import { lastRace } from '../story/last-race.mjs';
+import { robotNight, survived } from '../story/robot-night.mjs';
 import { createEnding } from '../story/ending.js';
 import { CALL } from './sounds.mjs';
 
@@ -45,6 +46,7 @@ const LOOK_S = 0.5;
 /** Faster than this (m/s: 20 mph) one that begins where the car is does not stop it. */
 const ROLL_V = 9;
 /** The result is closed by a new press on the gas, but not in its first moment (s): whoever only wants to drive on, drives on. */
+const NIGHT_WAIT_S = 8;
 const DRIVE_ON_S = 0.9, GAS = new Set(['w', 'arrowup', 'shift']);
 
 export function attachMissions(ctx, { missions = MISSIONS } = {}) {
@@ -53,7 +55,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   const one = missions.some((r) => r.id === only);
   // The story (story/): the order of the big games and why each is played. ?story=off, and one mission alone, are without it.
   const story = createStory(ctx.storage, { on: !one && ctx.params?.get?.('story') !== 'off' });
-  const rows = one ? missions.filter((r) => r.id === only) : [...missions, lastRace(() => story.lastOpen(inStory) && Boolean(ctx.race?.startRematch))];
+  const rows = one ? missions.filter((r) => r.id === only) : [...missions, robotNight(() => ctx.night?.here() === true), lastRace(() => story.lastOpen(inStory) && Boolean(ctx.race?.startRematch))];
   const hands = streetHands(ctx), record = createRecord(ctx.storage), all = attachRowSpots(rows), listeners = new Set(), files = new Set();
   const pg = () => globalThis.__fogPlayground ?? null;
   const isOpen = (row) => { try { return row.when ? row.when() === true : true; } catch { return false; } };
@@ -63,7 +65,9 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   function inStory(id) { const row = rowOf(id); return Boolean(row && (id === LAST || isOpen(row))); }
   const chapter = () => { const c = story.next(inStory), row = c && rowOf(c.id); return row && isOpen(row) ? row : null; };
   /** What is offered to a player at `at`: the story's next chapter (however far: a picture covers the way), and once the story is over the best of all. */
-  function pick(at) { const row = chapter(); return row ? { row, ...nearestSpot(row, at), meters: 0 } : bestOffer(openRows().filter((r) => !r.race), record.of, at, { not: lastPlayed ? [lastPlayed] : [] }); }
+  function pick(at) { const row = chapter(); return row ? { row, ...nearestSpot(row, at), meters: 0 } : bestOffer(openRows().filter(own), record.of, at, { not: lastPlayed ? [lastPlayed] : [] }); }
+  /** What begins where the player asks for it, not the race and the night, which are played by others. */
+  const own = (r) => !r.race && !r.night;
   const rowOf = (id) => rows.find((r) => r.id === id) ?? null;
   const placeOf = (row, spot) => all.find((p) => p.row === row && p.spot === spot) ?? null;
 
@@ -87,7 +91,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   };
   // (a line is heard when it has been recorded; the host of Bay FM is the one that the player picked, radio.js)
   const host = () => { try { return globalThis.localStorage?.getItem('bayFmHost') === 'b' ? 'b' : 'a'; } catch { return 'a'; } };
-  const speaker = createSpeaker((voice, text) => ctx.audio?.()?.voiceLine?.(voice, text, { gain: 0.85 }) === true, host);
+  const speaker = createSpeaker((voice, text, after) => ctx.audio?.()?.voiceLine?.(voice, text, { gain: 0.85, after }) === true, host, (voice, texts) => ctx.audio?.()?.readyLines?.(voice, texts), () => ctx.audio?.()?.speaking?.() === true);
   const hud = createHud({
     slot: ctx.hud ? (node) => ctx.hud.slot('left', node, { order: 6 }) : null,
     act: { stop: () => run.leave(), close: () => run.close('close'), retry: () => again(), next: () => { const n = following(); if (n) begin(n, { from: 'next' }); }, chapter: () => playChapter(), take: () => { const o = starts.info().offer; if (o) { starts.away(); begin(o, { from: 'offer' }); } } },
@@ -99,7 +103,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   function following() {
     const id = run.live(), at = me(), row = id && at && chapter();
     if (row && row.id !== id) return placeOf(row, nearestSpot(row, at).spot);
-    const n = id && at ? nextAfter(openRows().filter((r) => !r.race), record.of, id, at) : null;
+    const n = id && at ? nextAfter(openRows().filter(own), record.of, id, at) : null;
     return n ? placeOf(n.row, n.spot) : null;
   }
   const run = createRun({
@@ -133,6 +137,8 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   function begin(place, { from = 'map', here = false, pose = null, ...more } = {}) {
     if (!place || !isOpen(place.row) || hands.online() || pg()?.hopping?.()) return false;
     if (place.row.race) return toLastRace(place);
+    if (place.row.night) return toNight(place, from);
+    speaker.ready(place.row.id); // (somebody shouts as it begins)
     const g = ctx.get(), at = pose ?? poseOf(place), loop = from === 'loop', atWheel = Boolean(g.car) && !g.walking && g.riding !== 'tram' && g.mode === 'driver';
     const far = atWheel ? Math.hypot(g.car.x - at.x, g.car.z - at.z) : Infinity;
     if (atWheel && (here || (far < HERE_M && !more.retry))) { letGo(loop); return start(place, { from, ...more, pose: poseOf(g.car), rolling: here && Math.abs(g.car.speed) > ROLL_V }); }
@@ -144,6 +150,15 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   function toLastRace(place) {
     const go = () => ctx.race.startRematch(place.row.race.rival, place.row.race.course, ctx.get().car);
     starts.used(place);
+    return Boolean(pg()?.travel?.(poseOf(place), place.row.name, (went) => { if (went) go(); }));
+  }
+  /** Robot night comes to the player, wherever that is; from the map and at its ring it comes there. */
+  function toNight(place, from) {
+    if (ctx.night.on() || nightDue > 0) return false;
+    // (a rider needs a moment to get out: frame() asks until it gets dark)
+    const go = () => { letGo(); starts.used(place); nightDue = NIGHT_WAIT_S; return true; };
+    const at = me();
+    if (from !== 'map' || Math.hypot(at.x - place.x, at.z - place.z) < NEAR_M) return go();
     return Boolean(pg()?.travel?.(poseOf(place), place.row.name, (went) => { if (went) go(); }));
   }
   /** The next chapter, from anywhere in the city. */
@@ -158,6 +173,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   // ---------------------------------------------------------------- each frame
   const ask = { dt: 0, free: false, rest: false, seen: true, foot: false, x: 0, z: 0, speed: 0, spots: open, goal: null, pick: () => { const at = me(), o = pick(at); return o ? { ...placeOf(o.row, o.spot), meters: o.meters } : null; } };
   const view = { x: 0, y: 0, z: 0 };
+  let nightDue = 0; // (so long Robot night still tries to begin, s)
   let shown = 0; // (how long the result has been up, s)
   /** Does the player see the offer now? (loops/hud.js: one thing at a time) */
   const offerSeen = () => hud.offered() && ctx.hud?.onScreen?.(hud.nodes.offer) !== false;
@@ -181,10 +197,11 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
       run.draw(f.dt, now);
     }
     for (const fn of after) { let done = true; try { done = fn(f.dt); } catch (error) { console.warn('[missions] after', error); } if (done) after.delete(fn); }
+    if (nightDue > 0) nightDue = run.live() || s.racing || ctx.night.begin() ? 0 : nightDue - f.dt;
     const live = run.live(), at = g.walking ?? now;
     shown = run.phase() === 'result' ? shown + f.dt : 0;
     ask.dt = f.ticks / 60; ask.foot = Boolean(g.walking); ask.x = at.x; ask.z = at.z; ask.speed = g.walking ? 0 : now.speed; ask.spots = open;
-    ask.rest = Boolean(s.rest); ask.seen = !hud.offered() || offerSeen();
+    ask.rest = Boolean(s.rest) || ctx.night?.on() === true || nightDue > 0; ask.seen = !hud.offered() || offerSeen();
     // (a delivery against the clock has the street, cold-chain/: no ring stops it, and no call covers its card)
     const taken = Boolean(ctx.claimed?.('street'));
     ask.free = !live && !taken && !ending.on() && !hands.online() && !s.map && !s.card && !s.menu && !s.quiet && !pg()?.hopping?.() && (s.loose || (s.onFoot && g.mode === 'driver' && !s.racing && !s.run && !s.intro && g.riding !== 'tram' && !ctx.held?.()));
@@ -192,7 +209,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     if (out.near && !files.has(out.near.id)) { files.add(out.near.id); Promise.resolve().then(out.near.row.load).catch(() => files.delete(out.near?.id)); }
     if (out.start) begin(out.start, { from: 'ring', here: !g.walking });
     if (out.call) call(out.call);
-    hud.offer(out.offer && !live && !ending.on() ? { row: out.offer.row, text: story.why(out.offer.row.id) ?? out.offer.row.goal } : null);
+    hud.offer(out.offer && !live && !ending.on() ? { row: out.offer.row, text: (out.offer.row.id === LAST && daxSaid) || (story.why(out.offer.row.id) ?? out.offer.row.goal) } : null);
     ending.frame(f.dt, s);
     // (the light columns stand back while a fare or a delivery is on: its own column is the one that leads)
     const cam = ctx.camera, e = cam.matrixWorld.elements;
@@ -257,6 +274,13 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     const dax = story.ended(LAST, e.won === true);
     if (e.won) ending.due(dax); else starts.soon(0.5);
   }, 'race');
+  // The light is back, or the robots have won. A night that comes by itself is this chapter too, once it is the next one.
+  let daxSaid = null;
+  ctx.night?.ended((how) => {
+    if (story.next(inStory)?.id !== 'robot-night') return;
+    daxSaid = story.ended('robot-night', survived(how));
+    starts.soon(4); // (after what the night itself says)
+  });
   nameStory();
 
   const keyOf = (p) => 'mission:' + p.id + ':' + p.spot;
@@ -303,18 +327,20 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     live: () => run.live(),
     /** The story's next chapter for the line at the map: { id, name, brief (two words, for a phone), color, icon, x, z, offered (its card is up) } or null (over, off, or a mission is on). */
     chapter() {
-      const row = run.live() ? null : chapter(), at = row && me();
+      const row = run.live() || ctx.night?.on() ? null : chapter(), at = row && me();
       if (!at) return null;
       const n = nearestSpot(row, at);
       return { id: row.id, name: row.name, brief: row.brief ?? row.name, color: row.color, icon: row.icon, x: n.x, z: n.z, offered: hud.offered() || ctx.hud?.offering?.() === true };
     },
     /** The id of the story's next chapter, or null (story/voices.js asks). */
-    nextChapter: () => chapter()?.id ?? null,
+    nextChapter: () => (ctx.night?.on() ? null : chapter()?.id ?? null),
     playChapter,
     story: Object.freeze({ over: story.over, played: () => rows.filter((r) => story.passed(r.id)).map((r) => r.id), steps: () => story.steps(inStory), again: () => { startOver(); nameStory(); } }),
     /** Is the car held (the start card, the result)? main.js asks every tick. */
     holds: () => run.holds(),
     phase: () => run.phase(),
+    /** Do the people of the mission that is on speak themselves? (Then nobody else has a light word: story/voices.js.) */
+    speaks: () => speaks(run.live()),
     /** May a gun be out? Not in a mission, but for one that is played with them (its row says `guns`). */
     guns: () => { const row = run.on()?.row; return !row || row.guns === true; },
     /** The mission's people in the street, and who rides along (main.js draws them with everybody else). */
@@ -341,7 +367,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     state: () => ({ ...run.state(), offer: starts.info(), rings: rings.info(), up: hud.up(), calls }),
     /** What a computer driver looks at (scripts/qa/waterfront/missions/). */
-    test: Object.freeze({ run, places: hands.places, traffic: ctx.traffic }),
+    test: Object.freeze({ run, places: hands.places, traffic: ctx.traffic, blocked: hands.env.blocked }),
   });
   globalThis.__fogMissions = api;
   return { frame, info: api.state, api };

@@ -79,7 +79,7 @@ function probe({ noYield, slowMs }) {
   };
   requestAnimationFrame(frame);
   try { new PerformanceObserver((list) => { for (const e of list.getEntries()) long.push([e.startTime, e.duration]); }).observe({ type: 'longtask', buffered: true }); } catch {}
-  const PREFIX = 'onmessage=async e=>{try{const r=await fetch(e.data,{priority:"high"});';
+  const PREFIX = 'onmessage=async e=>{try{const r=await fetch(e.data[0],{priority:e.data[1]});';
   const jobs = new WeakMap(), urls = new Map();
   // (proxies, so that blobs and workers the browser makes itself still pass instanceof Blob and Worker)
   const RealBlob = window.Blob;
@@ -95,9 +95,9 @@ function probe({ noYield, slowMs }) {
     const codec = typeof made[0] === 'string' ? urls.get(made[0]) : undefined;
     if (!codec) return Reflect.construct(target, made, newTarget);
     const now = 'performance.timeOrigin+performance.now()';
-    const job = `onmessage=async e=>{const t0=${now};try{const r=await fetch(e.data,{priority:"high"});if(!r.ok||!r.body)throw 0;` +
+    const job = `onmessage=async e=>{const t0=${now};try{const r=await fetch(e.data[0],{priority:e.data[1]});if(!r.ok||!r.body)throw 0;` +
       `const t1=${now};const b=await new Response(r.body.pipeThrough(new DecompressionStream("${codec}"))).arrayBuffer();` +
-      `postMessage({b,t0,t1,t2:${now},url:e.data},[b])}catch{postMessage(null)}}`;
+      `postMessage({b,t0,t1,t2:${now},url:e.data[0]},[b])}catch{postMessage(null)}}`;
     const worker = Reflect.construct(target, [makeUrl.call(URL, new RealBlob([job], { type: 'text/javascript' })), made[1]], newTarget);
     let handler = null;
     Object.defineProperty(worker, 'onmessage', { get: () => handler, set: (fn) => {

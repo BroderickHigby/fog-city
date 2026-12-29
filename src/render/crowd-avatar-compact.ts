@@ -6,7 +6,31 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 export interface AvatarPixels { width: number; height: number; data: Uint8Array | Uint8ClampedArray }
 export type AvatarPixelReader = (texture: THREE.Texture) => Promise<AvatarPixels>;
 /** `maxImageSide`: the largest map side allowed (default 512, the crowd's cap; Dax's body has 1024 px colour maps). */
-export interface CompactAvatarOptions { readPixels?: AvatarPixelReader; alphaTest?: number; maxImageSide?: number }
+export interface CompactAvatarOptions { readPixels?: AvatarPixelReader; alphaTest?: number; maxImageSide?: number; side?: THREE.Side }
+
+// One graphics program for everybody (2026-12-25): dyed or as painted, with hair cards or without, with colors at the vertices or without.
+// People came with fourteen, each made when the first such person stood at the street, and each stopped a first visit for some 50 ms.
+const AS_PAINTED = new THREE.Vector3(-1, -1, -1), dyes = new WeakMap<THREE.Material, THREE.Vector3>();
+function cloth(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
+  shader.uniforms.fabricDye = { value: dyes.get(this) ?? AS_PAINTED };
+  shader.fragmentShader = "uniform vec3 fabricDye;\n" + shader.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+    // The compact avatar's first roughness texel is the body. Face and
+    // hair use the other texels. Isolate the saturated red, magenta and
+    // blue textiles from warm hands, necks and arms on the body map.
+    if (fabricDye.x >= 0. && vRoughnessMapUv.x < .33) {
+      vec3 c = diffuseColor.rgb;
+      float cool = smoothstep(.012, .042, c.b - c.g);
+      float red = smoothstep(.01, .08, c.r - 5. * c.g) * smoothstep(-.005, .002, c.b - c.g);
+      float light = dot(c, vec3(.30, .55, .15));
+      diffuseColor.rgb = mix(c, light * fabricDye, max(cool, red));
+    }`);
+}
+/** The same body in clothes of another color (promenade/wardrobe.mjs): its own material, the same program. */
+export function dyedBody<M extends THREE.Material>(source: M, dye: THREE.Vector3): M {
+  const material = source.clone();
+  material.onBeforeCompile = cloth; dyes.set(material, dye);
+  return material;
+}
 const GUTTER = 16;
 const MAX_IMAGE_SIDE = 512;
 interface Rect { x: number; y: number; width: number; height: number }
@@ -176,6 +200,8 @@ export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly
       const roughUV = new Float32Array(oldUV.count * 2);
       for (let k = 0; k < oldUV.count; k++) roughUV.set([(i + .5) / materials.length, .5], k * 2);
       geometry.setAttribute("uv2", new THREE.BufferAttribute(roughUV, 2));
+      // (a body without colors at its vertices gets white ones: one program for everybody)
+      if (!materials[i]!.vertexColors) geometry.setAttribute("color", new THREE.BufferAttribute(new Uint8Array(oldUV.count * 4).fill(255), 4, true));
       geometry.clearGroups();
     }
     merged = mergeGeometries(copies, false);
@@ -183,9 +209,9 @@ export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly
     interleavePrototype(merged);
     merged.computeBoundingBox(); merged.computeBoundingSphere();
     material = new THREE.MeshStandardMaterial({ name: "crowd:compact", map: colorAtlas.texture, normalMap: normalAtlas.texture,
-      roughnessMap: roughness, color: materials[0]!.color.clone(), roughness: 1, metalness: 0, side: THREE.DoubleSide,
-      alphaTest: materials.some(m => m.transparent || m.alphaTest > 0) ? options.alphaTest ?? .45 : 0,
-      vertexColors: materials[0]!.vertexColors });
+      roughnessMap: roughness, color: materials[0]!.color.clone(), roughness: 1, metalness: 0, side: options.side ?? THREE.DoubleSide,
+      alphaTest: options.alphaTest ?? .45, vertexColors: true });
+    material.onBeforeCompile = cloth;
     const compact = new THREE.SkinnedMesh(merged, material);
     compact.name = first.name; compact.userData = { ...first.userData, crowdCompact: true, sourcePrimitives: meshes.length };
     compact.position.copy(first.position); compact.quaternion.copy(first.quaternion); compact.scale.copy(first.scale);

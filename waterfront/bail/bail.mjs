@@ -5,7 +5,7 @@
 // It is slapstick (docs/design.md): nobody is hurt, and a loose body stops short of everyone on foot.
 import { BODY, J, JOINTS, add, bend, cross, sub, unit } from './points.mjs';
 import { middleOf, settleBy, speedOf, startFall, stepFall } from './ragdoll.mjs';
-import { EXIT_S, RISE_S, along, doorOut, muscles, pull, riseKeys, trunkOf, wayOutPose } from './moves.mjs';
+import { EXIT_S, RISE_S, along, curlOf, doorOut, muscles, pull, riseKeys, trunkOf, wayOutPose } from './moves.mjs';
 import { gapTo } from './things.mjs';
 import { collisionDv } from '../contact-effects/jolt.mjs';
 import { hitClosing } from '../race/car-step.mjs';
@@ -120,14 +120,14 @@ export function wayOut(car, halfWidth, free) {
  * how: 'dive' | 'leap' (out of a car in the air) | 'throw' (a crash; `fly`: throwWay; at once, from the seat, or from over the `roof`).
  * open: the car has no roof. sill: { top, wide } the door's top (m, over the street and from the car's middle).
  * shut: a door that cannot swing (the street's own cars): the driver is seen from outside it on, pushing off.
- * Returns { step(dt, car) -> events, joints(), at(), look(), door(), phase }; phase: 'out' | 'fall' | 'rise' | 'done'.
+ * Returns { step(dt, car) -> events, joints(), at(), look(), door(), curl(), phase }; phase: 'out' | 'fall' | 'rise' | 'done'.
  */
 export function createDive(car, space, { side = -1, spin = 0, how = 'dive', fly = null, open = true, roof = 1.5, sill, shut = false } = {}) {
   let things = [], own = car, tilt = null;
   const env = { height: space.height, wall: space.wall, get things() { return things; } };
   // (over the roof of a car with no room beside it: out on the driver's side all the same, and higher)
   const outOn = side || -1, high = !side;
-  let phase = how === 'throw' ? 'fall' : 'out', up = null, clock = 0, down = null, begun = 0, held = 0, fall = null, way = car.heading;
+  let phase = how === 'throw' ? 'fall' : 'out', up = null, clock = 0, down = null, begun = 0, held = 0, fall = null, curl = 0, way = car.heading;
 
   /** The car's own axes as it stands on the street: ahead, right, up. */
   function lie(c) {
@@ -160,7 +160,7 @@ export function createDive(car, space, { side = -1, spin = 0, how = 'dive', fly 
     const pullNow = (p, was, step) => {
       const m = middleOf(p), v3 = [0, 1, 2].map((i) => (p[J.hipL][i] - was[J.hipL][i] + p[J.hipR][i] - was[J.hipR][i]) / 2 / step), h = m[1] - space.height(m[0], m[2], m[1]);
       const left = (v3[1] + Math.sqrt(Math.max(0, v3[1] * v3[1] + 2 * 9.81 * Math.max(0, h - 0.25)))) / 9.81;
-      pull(p, was, muscles(p, v3, { high: h, down: down !== null, left, slow: Math.max(0, 1 - speedOf(fall) / 8) }), step);
+      pull(p, was, muscles(p, v3, { high: h, down: down !== null, left }), step);
     };
     fall = startFall(last, (q) => add(V, cross(w, sub(q, T.o))), { most: BAIL.tumble, pull: pullNow });
     begun = clock; phase = 'fall';
@@ -187,6 +187,7 @@ export function createDive(car, space, { side = -1, spin = 0, how = 'dive', fly 
   function step(dt, now = null) {
     if (phase === 'done') return [];
     clock += dt;
+    curl += ((phase === 'fall' ? curlOf(fall.p) : 0) - curl) * Math.min(1, dt * 12);
     const events = [];
     if (phase === 'out') {
       if (now) own = now;
@@ -216,6 +217,8 @@ export function createDive(car, space, { side = -1, spin = 0, how = 'dive', fly 
     /** The way the eyes go, and the ways the shoes point, or null: with the body. */
     look: () => (phase === 'out' ? [Math.sin(own.heading) * 0.4 + Math.cos(own.heading) * outOn, -0.25, -Math.cos(own.heading) * 0.4 + Math.sin(own.heading) * outOn] : up && up.t > 0.6 ? [Math.sin(way), -0.15, -Math.cos(way)] : null),
     feet: () => (up && up.t > 0.8 ? [[Math.sin(way), 0, -Math.cos(way)], [Math.sin(way), 0, -Math.cos(way)]] : null),
+    /** How round the back is (radians; body.js): the trunk of the falling body is one stiff piece. */
+    curl: () => curl,
     /** Where the driver is, as a walker of the game: { x, y (the feet), z, heading, speed }. */
     at() {
       if (up && phase === 'done') return { ...up.to, speed: 0 };

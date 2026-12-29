@@ -2,7 +2,7 @@
 // (benches, litter bins, bike racks, news racks, cabinets, planters, bus shelters, tree grates).
 // One InstancedMesh per GLB mesh and LOD; instances move between LOD0 (near), LOD1 (mid) and
 // hidden (far) four times a second. Each model loads only when the camera first comes within
-// LOAD_M of one of its instances.
+// LOAD_M of one of its instances: the light LOD1 first, which also stands in close by until LOD0 is in.
 // Variation: some kinds ship a second look (<kind>_b.glb); every instance gets a seeded shade and
 // a slight warm or cool cast; symmetric props turn; the single news rack takes a body colour.
 // Placement: hand-placed SITES, sites from other modules (south-waterfront benches) and a pattern along
@@ -12,6 +12,7 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { usedAt } from '../load-time/used-at.mjs';
 import { decodeJunction } from '../../src/render/street-markings.ts';
 import { SITES, ROUTE_ZONES, placementsFromCurbs, crossingLandings, modelFor, seedOf, TURN, HALF_LEN } from './placements.mjs';
 import { KNOCKABLE_KINDS } from '../knockables/knocks.mjs';
@@ -148,16 +149,27 @@ export function createStreetFurniture(scene, { ground, surface = null, segments 
 
   async function load(model, entry) {
     entry.state = 'loading';
+    const file = `models/street/${model}`, at = entry.items.map((it) => [it.x, it.z]), n = entry.items.length;
+    usedAt([file + '_lod1.glb'], at, { reach: FAR_FOR[entry.kind] ?? LOD1_M });
+    usedAt([file + '.glb'], at, { reach: NEAR_FOR[entry.kind] ?? LOD0_M, light: true });
+    const light = loader.loadAsync(CITY_ASSET_ROOT + file + '_lod1.glb'), full = loader.loadAsync(CITY_ASSET_ROOT + file + '.glb');
+    full.catch(() => {}); // (told below)
     try {
-      const base = `${CITY_ASSET_ROOT}models/street/${model}`;
-      const [g0, g1] = await Promise.all([loader.loadAsync(base + '.glb'), loader.loadAsync(base + '_lod1.glb')]);
-      entry.lods = [instance(g0, entry.items.length, 0, entry), instance(g1, entry.items.length, 1, entry)];
+      const g1 = await light;
+      entry.lods = [instance(g1, n, 0, entry), instance(g1, n, 1, entry)];
       entry.state = 'ready';
       entry.dirty = true;
     } catch (err) {
       entry.state = 'failed';
       console.warn('street furniture kit:', model, err);
+      return;
     }
+    try {
+      const lod0 = instance(await full, n, 0, entry);
+      for (const mesh of entry.lods[0]) { mesh.removeFromParent(); mesh.dispose(); }
+      entry.lods[0] = lod0;
+      entry.dirty = true;
+    } catch (err) { console.warn('street furniture kit: the light model stays close by', model, err); }
   }
 
   // Lay the contact card on the drawn surface: sample it under the card's corners and centre, fit a

@@ -3,9 +3,6 @@
 import { startPick } from './index.js';
 import { offerPlatforms, prepareOnline } from './online.js';
 import { earlyRace } from './early-race.mjs';
-import cues from '../race/start-cues.json' with { type: 'json' };
-import { gridBeep, soundBank } from '../sound-bank.mjs';
-import { startChime } from '../race/start-chime.mjs';
 import { attachMenuClean } from '../menu-clean/index.js';
 import { createVoiceBudget } from '../voice-budget.mjs';
 import { startAudioContext } from '../audio-start.mjs';
@@ -41,45 +38,6 @@ export const earlyGrid = opening
       $, online,
       play() { try { gridAudio(true); } catch { /* Playing without sound is supported. */ } },
       pause() { audio?.radio.hold(true); },
-      // (?earlyCount=0: the countdown waits for the street, as before)
-      count: params.get('earlyCount') === '0' ? null : {
-        intervalMs: cues.intervalMs, hz: 60,
-        eta: () => window.__fcLoadBar?.info().eta ?? null,
-        chime(n) {
-          const { cue, label } = cues.countdown[n];
-          let digit = $('early-count');
-          if (!digit) { digit = Object.assign(document.createElement('div'), { id: 'early-count' }); digit.setAttribute('aria-live', 'assertive'); document.body.append(digit); }
-          digit.textContent = label;
-          digit.hidden = false;
-          try {
-            const { audioContext, bus } = gridAudio(true);
-            if (isMuted() || document.hidden) return;
-            if (gridBeep(audioContext, bus, cue)) return;
-            const samples = startChime(cue, audioContext.sampleRate);
-            const voice = audioContext.createBufferSource();
-            voice.buffer = audioContext.createBuffer(1, samples.length, audioContext.sampleRate);
-            voice.buffer.copyToChannel(samples, 0);
-            voice.connect(bus);
-            voice.onended = () => voice.disconnect();
-            voice.start();
-          } catch { /* The digit shows without sound. */ }
-        },
-        // The race shows its own digit about 0.3 s after the first frame: the early digit stays until then.
-        clear(handOver) {
-          const digit = $('early-count');
-          if (!digit) return;
-          if (!handOver) { digit.remove(); return; }
-          // (at most 1.5 s, and on a slow device at least 6 frames)
-          const until = performance.now() + 1500;
-          let frames = 0;
-          const watch = () => {
-            const own = $('race-count');
-            if ((own && !own.hidden) || (performance.now() > until && ++frames > 6) || !digit.isConnected) digit.remove();
-            else requestAnimationFrame(watch);
-          };
-          watch();
-        },
-      },
     })
   : null;
 // The menu has its first look: index.html's first script kept the page's raw words out of sight until now.
@@ -87,7 +45,6 @@ document.documentElement.classList.remove('menu-coming');
 
 function openRadio(opening) {
   const audioContext = earlySound();
-  soundBank(audioContext);
   const bus = audioContext.createGain();
   bus.gain.value = isMuted() ? 0 : BUS_LEVEL;
   // (a limiter last: a crash, NOS and a song at once stay clean)

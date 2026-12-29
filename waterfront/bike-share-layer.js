@@ -13,8 +13,10 @@
 //          ?bikeshare=0 turns it off.
 import * as T from 'three';
 import { createGltfLoader } from '../src/render/gltf-loader.ts';
+import { createStandIns } from './air-perf/hand-over.js';
 import { knockedMatrix } from './knockables/pose.js';
-import { planBikeStations, STATION_LENGTH_M } from './bike-share-placements.mjs';
+import { usedAt } from './load-time/used-at.mjs';
+import { planBikeStations, stationSize, STATION_FILES, STATION_LENGTH_M } from './bike-share-placements.mjs';
 
 export const BIKE_SHARE_LOD1_M = 45;
 export const BIKE_SHARE_DRAW_M = 180;
@@ -31,9 +33,21 @@ export function createBikeShareLayer(scene, { routeSegments = [], stream, assetR
   let night = false, stations = [], lengths = STATION_LENGTH_M, planKey = '', frame = 0, disposed = false, skipped = {};
   const placed = new Map();      // station id -> {plan, root, lod0, lod1}
   const last = new T.Vector3(Infinity, 0, Infinity);
+  // (the far model stays beside the near one until that is drawn whole)
+  const standsIn = createStandIns(() => last.set(Infinity, 0, Infinity));
 
   fetch(new URL('stations.json', base)).then((r) => (r.ok ? r.json() : { stations: [] })).catch(() => ({ stations: [] }))
-    .then((doc) => { stations = doc.stations ?? []; planKey = ''; if (stations.length) for (const n of ['08', '12', '19']) template('bike-station-' + n + '_lod1.glb'); });
+    .then((doc) => {
+      stations = doc.stations ?? []; planKey = '';
+      if (!stations.length) return;
+      // (each file with the places it stands in, so that those in the start's street come first: load-time/used-at.mjs)
+      for (const [size, file] of Object.entries(STATION_FILES)) {
+        const at = stations.filter((st) => stationSize(st.capacity ?? st.size ?? 12) === Number(size)).map((st) => [st.x, st.z]);
+        usedAt([`models/bike-share/${file}_lod1.glb`], at, { reach: BIKE_SHARE_DRAW_M });
+        usedAt([`models/bike-share/${file}.glb`], at, { reach: BIKE_SHARE_LOD1_M, light: true });
+      }
+      for (const file of Object.values(STATION_FILES)) template(file + '_lod1.glb');
+    });
   fetch(new URL('bike-share.json', base)).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((doc) => {
     const m = doc?.stations;
     if (m) lengths = { 8: m['bike-station-08']?.lengthM ?? 7.52, 12: m['bike-station-12']?.lengthM ?? 10.72, 19: m['bike-station-19']?.lengthM ?? 16.32 };
@@ -146,10 +160,11 @@ export function createBikeShareLayer(scene, { routeSegments = [], stream, assetR
       const d2 = (entry.plan.x - position.x) ** 2 + (entry.plan.z - position.z) ** 2;
       const lod = d2 > BIKE_SHARE_DRAW_M ** 2 ? -1 : d2 > BIKE_SHARE_LOD1_M ** 2 && !entry.loose ? 1 : 0;
       if (lod >= 0) ensure(entry, lod);
-      // Keep the far model up until the near one has loaded, so a station never blinks out.
+      if (lod === 0 && !entry.lod0) ensure(entry, 1); // (one that is met at close range first, too)
+      // Keep the far model up until the near one can be drawn, so a station never blinks out.
       const near0 = lod === 0 && entry.lod0;
       if (entry.lod0) entry.lod0.visible = lod === 0;
-      if (entry.lod1) entry.lod1.visible = lod === 1 || (lod === 0 && !near0);
+      if (entry.lod1) entry.lod1.visible = lod === 1 || (lod === 0 && (!near0 || standsIn(entry.lod0)));
       entry.root.visible = lod >= 0;
     }
     last.copy(position);

@@ -2,7 +2,9 @@
 // No live timing feed: the source layer says which SF nodes are signal-controlled.
 import { TICK_HZ } from "./contract.ts";
 import { datan2, PI } from "./dmath.ts";
-import type { RoadEdgeInfo, RoadGraph } from "./roads.ts";
+import type { SignalGraph } from "./roads.ts";
+
+type SignalEdge = SignalGraph["edges"][number];
 
 export type TrafficSignalAspect = "green" | "yellow" | "red";
 export interface TrafficSignalFile {
@@ -33,7 +35,7 @@ function hashId(text: string): number {
 }
 
 /** The direction of the approach's centreline at this node, modulo half a turn. */
-function approachAxis(edge: RoadEdgeInfo, start: boolean): number | null {
+function approachAxis(edge: Pick<SignalEdge, "center">, start: boolean): number | null {
   const path = edge.center, end = start ? 0 : path.xs.length - 1;
   for (let i = start ? 1 : end - 1; start ? i < path.xs.length : i >= 0; i += start ? 1 : -1) {
     const dx = path.xs[i]! - path.xs[end]!, dz = path.zs[i]! - path.zs[end]!;
@@ -46,10 +48,10 @@ function approachAxis(edge: RoadEdgeInfo, start: boolean): number | null {
 const axisDistance = (a: number, b: number): number => Math.min(Math.abs(a - b), PI - Math.abs(a - b));
 
 /** Build once from valid incoming road approaches; source display groups are not trusted. */
-export function buildTrafficSignals(graph: RoadGraph, file: TrafficSignalFile): TrafficSignalControls {
+export function buildTrafficSignals(graph: SignalGraph, file: TrafficSignalFile): TrafficSignalControls {
   const controlled = new Map(file.signals.filter(signal => signal.kind === "signal").map(signal => [signal.node, signal]));
   const incoming = new Map<string, Array<{ edge: string; axis: number }>>();
-  const add = (edge: RoadEdgeInfo, node: string, start: boolean): void => {
+  const add = (edge: SignalEdge, node: string, start: boolean): void => {
     if (!controlled.has(node)) return;
     const axis = approachAxis(edge, start);
     if (axis === null) return;

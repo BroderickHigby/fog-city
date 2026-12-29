@@ -118,6 +118,25 @@ export function stepCarBody({ world, car, input, obstacles = [], contacts = [], 
   return { car: next.car, suspension: springs, advanced };
 }
 
+/** Dry pavement under all four wheels. */
+const PAVEMENT = Object.freeze({ grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels: Object.freeze(['pavement', 'pavement', 'pavement', 'pavement']) });
+/** Ticks until a car that was just put down stands still. Its springs swing longest where the street leans most to one side: on
+ *  Market Street's grid 45 left a roll of .05 degrees to come, 70 leave .01. (23 cars: 20 ms on a slow computer.) */
+const REST_TICKS = 70;
+/**
+ * A car that was just put down, at rest: leaning as its street leans, its springs still. makeCar puts it down flat, at the
+ * height of the street under its middle, and in the game it would then drop and roll onto its springs for half a second:
+ * 24 cars at once at the start of a race, in full view (the owner, 2026-12-24: they bounce around too much).
+ */
+export function standStill({ world, car, suspension, tireHeight = () => 0, dt = 1 / 60 }) {
+  const input = { throttle: 0, steer: 0, brake: 1, actions: 0 };
+  let c = car, susp = suspension;
+  for (let i = 0; i < REST_TICKS; i++) {
+    ({ car: c, suspension: susp } = stepCarBody({ world, car: c, input, suspension: susp, limits: carLimits(c, susp, PAVEMENT.wheels, 0), roadFeel: PAVEMENT, tireHeight, dt }));
+  }
+  return { car: { ...c, x: car.x, z: car.z, heading: car.heading }, suspension: susp };
+}
+
 /** True when every number of a car's place and motion is a number (main.js: one that is not stops the sound, the picture and the game). */
 export const wholeCar = (c) => [c.x, c.y ?? 0, c.z, c.heading, c.speed, c.lateral ?? 0, c.yawRate ?? 0, c.vy ?? 0].every(Number.isFinite);
 

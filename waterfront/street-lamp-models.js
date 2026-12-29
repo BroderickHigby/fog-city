@@ -2,7 +2,7 @@
 //
 // The procedural lamp-fixtures geometry draws on the first frame and stays as the fallback. When the
 // GLBs arrive, each whole-route batch switches to the textured LOD1 mesh, and a small near batch draws
-// LOD0 for the lamps closest to the camera. The LOD1 copy of a near lamp is collapsed in the vertex
+// LOD0 for the lamps closest to the camera (LOD1 comes first and stands in for it). The LOD1 copy of a near lamp is collapsed in the vertex
 // shader (attribute lampHide), so instance indices, matrices, the fall animation (falling-lamps.js),
 // the breakable-lamp ids and the mesh names never change. Near instances copy their matrices from the
 // far batch every frame, so a toppling pole falls in either LOD.
@@ -20,6 +20,7 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { INSTANCE_GLOW_PX, colorInside, markRange, passCullFor, screenPx } from '../src/render/pass-cull.ts';
+import { usedAt } from './load-time/used-at.mjs';
 
 export const LAMP_MODELS = { mast: 'models/street/lamp-cobra', lantern: 'models/street/lamp-marina-lantern' };
 const NEAR = 10, NEAR_RANGE = 140;
@@ -114,17 +115,19 @@ function swap(mesh, geometry, material) {
   mesh.computeBoundingSphere();
 }
 
-function install(scene, style, batch, hi, lo, state) {
+/** Switch a batch to the LOD1 model `lo`. Returns `full(hi)`: the LOD0 model is in, the nearest lamps show it from now on. */
+function install(scene, style, batch, lo, state) {
   lo.foot.geometry.computeBoundingSphere(); lo.lens.geometry.computeBoundingSphere();
   const { pole, head, emitter, points } = batch;
   // The same lamp for other layers (city-lamps/), in copies with none of this batch's attributes.
-  state.parts[style] = ['foot', 'lens'].map((name) => ({ name, geometry: lo[name].geometry.clone(), material: hi[name].material }));
+  state.parts[style] = ['foot', 'lens'].map((name) => ({ name, geometry: lo[name].geometry.clone(), material: lo[name].material }));
+  const near0 = { foot: lo.foot.geometry.clone(), lens: lo.lens.geometry.clone() };
   const hide = new T.InstancedBufferAttribute(new Float32Array(pole.count), 1);
   hide.setUsage(T.DynamicDrawUsage);
   lo.foot.geometry.setAttribute('lampHide', hide);
   lo.lens.geometry.setAttribute('lampHide', hide);
-  // Both LODs share one atlas: only the LOD0 materials (and so one copy of each texture) are used.
-  const frame = hi.foot.material, lens = hi.lens.material;
+  // Both LODs share one atlas: only the LOD1 materials (and so one copy of each texture) are used.
+  const frame = lo.foot.material, lens = lo.lens.material;
   const farFrame = hideable(frame.clone()), farLens = hideable(lens.clone());
   // The additive emitter keeps its material object (setWeather and the specs address it by name);
   // it now samples the lens emission map in the model's own UVs.
@@ -139,7 +142,7 @@ function install(scene, style, batch, hi, lo, state) {
   swap(emitter, lo.lens.geometry, null);
   for (const g of new Set(old)) g.dispose();
   const far = [pole, head, emitter];
-  const near = [[hi.foot.geometry, frame, 'frames'], [hi.lens.geometry, lens, 'lenses'], [hi.lens.geometry, nearGlow, 'emitters']].map(([g, m, part]) => {
+  const near = [[near0.foot, frame, 'frames'], [near0.lens, lens, 'lenses'], [near0.lens, nearGlow, 'emitters']].map(([g, m, part]) => {
     const mesh = new T.InstancedMesh(g, m, NEAR);
     mesh.name = `waterfront-${style}-${part}-near`;
     mesh.count = 0;
@@ -269,6 +272,10 @@ function install(scene, style, batch, hi, lo, state) {
   };
   state.styles.push(apply);
   apply(state.weather);
+  return (hi) => {
+    [hi.foot, hi.lens, hi.lens].forEach(({ geometry }, k) => { near[k].geometry = geometry; });
+    near0.foot.dispose(); near0.lens.dispose();
+  };
 }
 
 // Starts loading at once; returns a controller whose setWeather can be called before the models arrive.
@@ -277,7 +284,10 @@ function install(scene, style, batch, hi, lo, state) {
 export function createLampModels(scene, root, batches, { load } = {}) {
   const state = { weather: 'clear', styles: [], parts: {} };
   const controller = {
+    /** Every lamp shows its model. */
     ready: Promise.resolve(false),
+    /** One promise for each style: the nearest lamps show the full model. */
+    full: [],
     /** A style's light model once it is in, as [{ name, geometry, material }], or null. */
     parts: (style) => controller.ready.then(() => state.parts[style] ?? null),
     setWeather(id) { state.weather = id; for (const apply of state.styles) apply(id); },
@@ -289,15 +299,21 @@ export function createLampModels(scene, root, batches, { load } = {}) {
   }
   controller.ready = Promise.all(Object.entries(batches).map(async ([style, batch]) => {
     if (!LAMP_MODELS[style] || !batch.points.length) return false;
-    const base = root + LAMP_MODELS[style];
-    try {
-      const [hi, lo] = (await Promise.all([load(base + '.glb'), load(base + '_lod1.glb')])).map(parts);
-      install(scene, style, batch, hi, lo, state);
-      return true;
-    } catch (error) {
+    const base = root + LAMP_MODELS[style], at = batch.points.map((p) => [p.x, p.z]);
+    // (the posts of city-lamps/ stand on every street and use the mast's LOD1 as well)
+    if (style !== 'mast') usedAt([LAMP_MODELS[style] + '_lod1.glb'], at);
+    usedAt([LAMP_MODELS[style] + '.glb'], at, { reach: NEAR_RANGE, light: true });
+    const light = load(base + '_lod1.glb'), close = load(base + '.glb');
+    close.catch(() => {}); // (told below)
+    let full;
+    try { full = install(scene, style, batch, parts(await light), state); }
+    catch (error) {
       console.warn('Street lamp model unavailable; keeping the procedural fixture', style, error);
       return false;
     }
+    controller.full.push(close.then((hi) => full(parts(hi)))
+      .catch((error) => { console.warn('Street lamp model unavailable close by; keeping the light one', style, error); }));
+    return true;
   }));
   return controller;
 }

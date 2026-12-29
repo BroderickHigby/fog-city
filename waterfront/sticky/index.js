@@ -36,7 +36,7 @@ import { nameKeeper } from '../menu-clean/name.mjs';
 import { bindRaceStart } from '../touch-driving.mjs';
 import { thumbHelp } from './thumb-help.mjs';
 import { createStall, stepStall } from './ride-stall.mjs';
-import { fareTip, tipHidden } from './next-tip.mjs';
+import { fareTip, riderNear, tipHidden } from './next-tip.mjs';
 import { distanceText } from '../units.mjs';
 import { SHOW_S } from '../finish/look.mjs';
 
@@ -191,10 +191,10 @@ export function attachSticky(ctx) {
   // If the road graph lacks this course, keep the regular drive menu accessible.
   if (!opening.grid || !opening.wanted) $('intro')?.classList.remove('grid-start');
   // (the intro's own Race button, first in the row: the start a new player sees)
-  function startGrid(lead = null) {
+  function startGrid() {
     if (!introRace || get().mode !== 'intro') return false;
     act.chooseMode('driver', true);
-    return startOpening(true, Number.isInteger(lead) ? lead : null);
+    return startOpening(true);
   }
   let introRace = null;
   if (opening.wanted && opening.grid) {
@@ -220,14 +220,14 @@ export function attachSticky(ctx) {
   }
   // again: "Race again" from the loop's results card. With the races thread's restartOpening (PR 341) the
   // field goes back to the grid without paying the $1,000 a second time; without it, a fresh opening race.
-  function startOpening(staged = false, lead = null, again = false) {
+  function startOpening(staged = false, again = false) {
     clearCard();
     opening.explore = false;
     const ph = race.info().phase;
     if (ph === 'result' || ph === 'banner') race.stop(get().car);
     const ok = again && typeof race.restartOpening === 'function'
       ? race.restartOpening(get().car, { pays: false })
-      : race.startOpening(get().car, staged, lead);
+      : race.startOpening(get().car, staged);
     if (ok) { opening.raced = true; raceBtn.hidden = true; if (ferry && loopFare) act.reserveParkRide(opening.course); }
     return ok;
   }
@@ -293,7 +293,7 @@ export function attachSticky(ctx) {
     showFinishNote(title, line, againText(hintDevice()), undefined, AGAIN_NOTE_S * 1000);
     againUntil = performance.now() + AGAIN_S * 1000;
     seen.askAt = performance.now() + AGAIN_NOTE_S * 1000 - 6000; // (no new rider is asked for while the note is up: a booked one blocks the race)
-    race.retryWith?.(() => { againUntil = 0; finishNote?.remove(); finishNote = null; return startOpening(false, null, paid); });
+    race.retryWith?.(() => { againUntil = 0; finishNote?.remove(); finishNote = null; return startOpening(false, paid); });
   }
   function againFrame(g) {
     if (!againUntil || (performance.now() < againUntil && !g.target && ['idle', 'offered', 'result', 'banner'].includes(info.phase))) return;
@@ -397,7 +397,7 @@ export function attachSticky(ctx) {
     const retry = second && !second.won ? el('button', { className: 'go', textContent: 'Try again' }) : null;
     if (retry) retry.onclick = () => { clearCard(); run = startSecond(true) ? { ...done, phase: 'mission' } : createRun(); };
     const again = el('button', { className: mission || retry ? 'plain' : 'go', textContent: 'Race again' }), free = el('button', { className: 'plain', textContent: 'Keep driving' });
-    again.onclick = () => { clearCard(); run = createRun(); startOpening(false, null, true); act.closeMenu?.(); };
+    again.onclick = () => { clearCard(); run = createRun(); startOpening(false, true); act.closeMenu?.(); };
     free.onclick = () => { clearCard(); run = createRun(); };
     const first = mission && el('button', { className: 'go mission', textContent: 'Next: ' + mission.name });
     if (first) first.onclick = () => { clearCard(); run = createRun(); takeMission(globalThis.__fogMissions, mission.id); };
@@ -662,7 +662,7 @@ export function attachSticky(ctx) {
       toastUntil = 0;
       // (a finish to the line: the first pays $1,000, a later one the purse by place, race/opening-prize.mjs)
       if (raceInfo.how === 'line' && (result.reward > 0 || result.how === 'line' || result.seconds > 0) && raceInfo.field.crossed.player > 0) showFinish(raceInfo);
-      else { run = runOff(run); leaveRace(); offerAgain('Race unfinished', 'No finish reward', false); }
+      else { run = runOff(run); if (raceInfo.how !== 'forfeit') leaveRace(); offerAgain('Race unfinished', 'No finish reward', false); } // (left: the others drive on, race/state.mjs wasLeft)
     }
     // (the finish card stays after the race's own result time, until a choice; a honked rematch closes it)
     if (card?.dataset.kind === 'sticky-finish' && ['grid', 'countdown', 'racing'].includes(info.phase)) clearCard();
@@ -691,7 +691,7 @@ export function attachSticky(ctx) {
     const thing = nextThing(g, info);
     drawMarker(g, thing);
     // The race is a pin on the map, on foot too, and never a tip.
-    next.hidden = !thing || thing.offered || mission || run.phase === 'fare' || tipHidden({ race: Boolean(thing.race), shift: shift.on, walking: Boolean(g.walking), touch: onTouch() });
+    next.hidden = !thing || thing.offered || mission || run.phase === 'fare' || tipHidden({ race: Boolean(thing.race), shift: shift.on, walking: Boolean(g.walking), touch: onTouch(), rider: riderNear(g.hail) });
     if (!next.hidden) {
       // (a phone has the words of its pedals on the screen too: there a small arrow says "Next")
       const lead = onTouch() ? '▸ ' : 'Next: ', text = lead + thing.label + (thing.key ? ' · ' + thing.key : '');

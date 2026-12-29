@@ -88,7 +88,7 @@ test('in a chase a truck on the bumper, or a car that flies past, still brings t
     return camera.position;
   };
   const free = high([]).z;
-  assert.ok(Math.abs(free - 8) < .1, `${free.toFixed(2)} m`);
+  assert.ok(Math.abs(free - 10) < .1, `${free.toFixed(2)} m`);
   for (const [what, car] of [['a truck', behind('truck', .5)], ['a car in the air', behind('sedan', 2.6, { y: 1.9 })]]) {
     const at = high([car]);
     assert.ok(at.z < 5 && !insideCar([car], at.x, at.y, at.z), `${what}: ${at.z.toFixed(2)} m back, ${at.y.toFixed(2)} m up`);

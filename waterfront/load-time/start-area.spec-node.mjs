@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { cutColliderPack, mergeTiles, inStartArea, inStartPack, START_AREA, START_EXTRA_TILES, adopt, splitTables, mergeTables } from './start-area.mjs';
+import { cutColliderPack, mergeTiles, inStartArea, inStartPack, START_AREA, START_EXTRA_TILES, adopt, adoptSteps, splitTables, mergeTables } from './start-area.mjs';
 import { STREET_TABLES, encodeTables } from './street-tables.mjs';
 import { propIndex } from '../../src/sim/props.ts';
 import { encodeStreetPack } from './street-pack.mjs';
@@ -87,6 +87,24 @@ test('adopt keeps container identity', () => {
   assert.equal(target.list, list); assert.deepEqual(list, [3, 4]);
   assert.equal(target.walls, walls); assert.deepEqual([...walls.cells], [[5, 6]]);
   assert.equal(target.grade, 7); assert.equal(target.keep, 1);
+});
+
+test('adopt in steps: at every pause each cell has its own boxes, and no cell is missing', () => {
+  const world = (tag, keys) => ({ cells: new Map(keys.map(k => [k, [tag + k]])), cellBoxes: new Map(keys.map(k => [k, [tag + k]])), tiles: [tag], walls: { count: tag } });
+  const keys = (from, to) => Array.from({ length: to - from }, (_, i) => 'c' + (from + i));
+  const running = world('old', keys(0, 4000)), whole = world('new', keys(500, 9000)), { cells, cellBoxes, tiles } = running;
+  const steps = adoptSteps(running, whole);
+  let pauses = 0;
+  while (!steps.next().done) {
+    pauses++;
+    assert.deepEqual([running.tiles, running.walls.count], [['old'], 'old'], 'the rest follows when the cells are in');
+    for (const [k, list] of cells) assert.equal(cellBoxes.get(k)[0], list[0], k);
+    for (const k of keys(500, 4000)) assert.ok(cells.has(k), k);
+  }
+  assert.ok(pauses >= 5, `${pauses} pauses`);
+  assert.deepEqual(running, whole);
+  assert.deepEqual([...cells.keys()], [...whole.cells.keys()], 'the order of the source');
+  assert.deepEqual([running.cells === cells, running.cellBoxes === cellBoxes, running.tiles === tiles], [true, true, true]);
 });
 
 test('the start world answers like the full world inside the start area, and becomes the full world', { timeout: 600_000 }, async () => {

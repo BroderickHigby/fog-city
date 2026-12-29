@@ -74,7 +74,7 @@ const hashes = async () => {
   const { tables, rest, restTables, walks } = window.__t3Extras ?? window.__fcOpeningExtras();
   return { codec: window.__fcOpeningCodec, streets: await hex(await (window.__t3Pack ?? window.__fcOpeningPack)),
     tables: await hex(await tables), rest: await hex(await rest()), restTables: await hex(await restTables()),
-    walks: await Promise.all(walks.map(async w => hex(await w))),
+    walks: await Promise.all(walks(null, Promise.resolve()).map(async w => hex(await w))), // (the detailed walkers in a worker, as at the first race)
     // The loading bar's plan must name the files this codec fetches.
     plan: (({ pack, first = {}, late = {} } = {}) => [pack?.[0], ...Object.keys(first), ...Object.keys(late)]
       .filter(name => /\/(streets|street-tables|walk-[01])-/.test(name ?? '')))(window.__fcOpeningPlan) };

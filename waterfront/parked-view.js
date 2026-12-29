@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { parkedFinish, parkingShade } from './parked-detail.mjs';
 import { placeVehicle } from './vehicle-ground.mjs';
-import { vehicleFamilyFar, vehicleFamilyTiers } from './family-models.js';
+import { vehicleFamilyStarter, vehicleFamilyTiers } from './family-models.js';
 import { carPixels, fleetTier, tierSlots } from './fleet-tiers.mjs';
 import { STREET_COLORS } from './fleet-colors.mjs';
 import { parkedTint } from './sports-cars.mjs';
@@ -73,7 +73,7 @@ export async function createParkedView(scene, parked, vehicleSurface) {
   // Parked cars share the same starter meshes as traffic and the race grid.
   // The near and middle files come after the menu is playable; the family's sets are then rebuilt
   // with all three tiers (the look of before) and drawn from the next render.
-  const firstRoots = await Promise.all([...models.values()].map((cars) => vehicleFamilyFar(cars[0].model.id)));
+  const firstRoots = await Promise.all([...models.values()].map((cars) => vehicleFamilyStarter(cars[0].model.id)));
   const batches = [...models.values()].map((cars, k) => batchFor(cars, { near: firstRoots[k], mid: firstRoots[k], far: firstRoots[k] }));
   let seenX = Infinity,
     seenZ = Infinity;

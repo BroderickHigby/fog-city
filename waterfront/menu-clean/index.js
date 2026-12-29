@@ -79,7 +79,7 @@ const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.crea
 // (`pass`: the keys that still reach the game: Escape closes; in the pause menu up and down move the focus)
 const quietKeys = (node, pass = ['Escape']) => { for (const t of ['keydown', 'keyup', 'keypress']) node.addEventListener(t, (e) => { if (!pass.includes(e.key)) e.stopPropagation(); }); };
 const STATIC = new Set(['load-status', 'load-bar']);
-const STATIC_CLASSES = ['quick-keys', 'touch-guide', 'sight-links', 'start-fields', 'entry'];
+const STATIC_CLASSES = ['quick-keys', 'touch-guide', 'sight-links', 'start-fields', 'entry', 'trainer-start']; // (trainer-start: the smart trainer's connect row, trainer/index.js)
 
 /** The items now in the start menu, keyed as model.mjs names them. */
 function collect(panel) {
@@ -219,6 +219,9 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
   });
   const held = {};
   let quiet = null, quietCard = null;
+  // (a live list: a search of the page in every frame took 3 ms of each second)
+  const cards = document.getElementsByClassName('sticky-card');
+  const choiceCard = () => { for (const card of cards) if (CHOICE_CARDS.includes(card.dataset.kind)) return card; return null; };
   function padLoop() {
     requestAnimationFrame(padLoop);
     const pad = [...(navigator.getGamepads?.() ?? [])].find(Boolean);
@@ -226,7 +229,7 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     const e = padEdges(pad, held);
     const active = document.activeElement;
     // (the race result card with the name row: the d-pad moves, A chooses)
-    const card = active?.closest?.('.sticky-card'), choice = document.querySelector(CHOICE_CARDS.map((kind) => `.sticky-card[data-kind="${kind}"]`).join());
+    const card = active?.closest?.('.sticky-card'), choice = choiceCard();
     if ((choice ?? card ?? null) !== quietCard) { quietCard = choice ?? card ?? null; quiet = null; }
     const { since, takes } = quietCard ? cardQuiet(quiet, performance.now(), e.a || e.b) : { since: null, takes: true };
     quiet = since;
@@ -263,8 +266,9 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     button?.focus({ preventScroll: true });
   };
   const nobody = (n) => !n || n === document.body || n.id === 'world';
-  // Do not steal focus if the player already moved to another control. The loading photo hides the menu until the same moment
-  // (menu-starts/loading-photo.mjs), and a hidden button takes no focus: then the next frames try again.
+  // Do not steal focus if the player already moved to another control. The loading photo hides the menu until body.city-shown
+  // (menu-starts/loading-photo.mjs), and a hidden button takes no focus: then the next frames try again. (It began at the first
+  // frame, body.city-ready, until 2026-12-25: the photo then stayed longer than the tries, and A and Enter did nothing after it.)
   const firstFocus = (tries = 90) => {
     const a = document.activeElement;
     if (!nobody(a) && a.id !== 'fly-start') return;
@@ -279,7 +283,7 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     if (intro.classList.contains('grid-options') || !more.hidden) step(1);
     else focusPrimary();
   });
-  const ready = new MutationObserver(() => { if (document.body.classList.contains('city-ready')) { ready.disconnect(); firstFocus(); } });
+  const ready = new MutationObserver(() => { if (document.body.classList.contains('city-shown')) { ready.disconnect(); firstFocus(); } });
   ready.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
   // (re-arrange only when a build adds an item to the menu, not on every text update such as a clock)

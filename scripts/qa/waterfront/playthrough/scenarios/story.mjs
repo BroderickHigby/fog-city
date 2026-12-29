@@ -94,8 +94,13 @@ export function cardFaults({ why, texts }) {
   if (all > TOLD.screen) bad.push(`${all} words on the screen (${texts.map((t) => `${t.where}: ${t.text}`).join(' | ')})`);
   return bad;
 }
-/** How each chapter of `open` (ids, the last race left out) ends in this play: left twice, lost twice, then won. */
-export const endings = (open) => open.map((id, n) => ({ id, end: n === 0 ? 'left' : n === 1 ? 'lost' : 'won', times: n < 2 ? tale?.TRIES ?? 2 : 1 }));
+/** The chapter that the robots play (story/robot-night.mjs): no start card, it gets dark where the player is. */
+export const NIGHT = 'robot-night';
+/** How each chapter of `open` (ids, the last race left out) ends in this play: left twice, lost twice, then won. In Robot night the robots win twice: three minutes of it are guns-waves.mjs' business. */
+export const endings = (open) => open.map((id, n) => {
+  const end = id === NIGHT ? 'beaten' : n === 0 ? 'left' : n === 1 ? 'lost' : 'won';
+  return { id, end, times: end === 'won' ? 1 : tale?.TRIES ?? 2 };
+});
 
 /** The hands: how they take what is offered (on the left of the screen, under the map, on a card), and how they leave a chapter. */
 const HANDS = {
@@ -109,7 +114,7 @@ const tell = (s) => s.eval(() => {
   if (!m?.story) return null;
   const up = (n) => (n?.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ? n.innerText.replace(/\s+/g, ' ').trim() : null), by = (q) => up(document.querySelector(q));
   return { t: i.simTick / 60, live: m.live(), phase: m.phase(), next: m.nextChapter(), over: m.story.over(), played: m.story.played(), race: i.race.phase, vehicle: i.vehicle ?? null, onFoot: Boolean(i.onFoot),
-    line: by('#sticky-next'), offer: by('#mission-offer'), why: by('#mission-card small'), card: by('#mission-result button.main'), result: by('#mission-result'), end: by('#story-end'), endCard: by('#story-end button.main') };
+    line: by('#sticky-next'), offer: by('#mission-offer'), why: by('#mission-card small'), card: by('#mission-result button.main'), result: by('#mission-result'), end: by('div#story-end'), endCard: by('div#story-end button.main') }; // (its <style> has the same id)
 });
 /** tell() until `done`, at most `seconds` of the game; null when the time is over. */
 async function wait(s, done, seconds) {
@@ -121,6 +126,17 @@ async function wait(s, done, seconds) {
     await s.pass(.25);
   }
 }
+/** read(s) until `done`, at most `seconds` of the game; null when the time is over. */
+async function until(s, read, done, seconds) {
+  for (const end = (await s.view()).t + seconds; ;) {
+    const v = await read(s);
+    if (done(v)) return v;
+    if ((await s.view()).t > end) return null;
+    await s.pass(.25);
+  }
+}
+/** The robot night now: { phase: day, dusk, night or dawn, ... }. */
+const night = (s) => s.eval(() => window.__waterfront.guns?.info?.()?.night ?? null);
 /** End the chapter that is on as won or lost, as its own rules would. */
 const settle = (s, won) => s.eval((won) => {
   const me = globalThis.__fogMissions.test.run.on();
@@ -154,7 +170,10 @@ function chapterPlay(hand) {
     query, minutes: 50, page: [new URL('../words.page.js', import.meta.url), new URL('./races.page.js', import.meta.url), new URL('../pad.page.js', import.meta.url)],
     async run(s) {
       const names = Object.fromEntries((await s.step('Free drive: one line under the map names the first chapter', async () => {
-        await s.boot(query);
+        // (PT_CHAPTER=last-race begins there: every chapter before it counts as won)
+        const from = tale.CHAPTERS.findIndex((c) => c.id === process.env.PT_CHAPTER);
+        const won = Object.fromEntries(tale.CHAPTERS.slice(0, Math.max(0, from)).map((c) => [c.id, true]));
+        await s.boot(query, from > 0 ? { storage: { 'fogcity.story.v1': JSON.stringify({ tries: {}, won }) } } : {});
         if (!(await s.click('#drive', { must: false }))) { await s.click('.mc-more-btn'); await s.click('#drive'); }
         await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 10, wall: 60 });
         if (hand === 'keys') await s.eval(() => window.__pt.padOn(false));
@@ -166,14 +185,34 @@ function chapterPlay(hand) {
         await s.picture('first-line');
         return { line: v.line, offer: v.offer, first: v.next, list };
       })).result?.list?.filter((m) => m.open).map((m) => [m.id, m.name]) ?? []);
-      const open = tale.CHAPTERS.map((c) => c.id).filter((id) => names[id] && id !== tale.LAST);
-      if (!open.length) return;
+      const all = tale.CHAPTERS.map((c) => c.id).filter((id) => names[id] && id !== tale.LAST), first = Math.max(0, tale.CHAPTERS.findIndex((c) => c.id === process.env.PT_CHAPTER));
+      const open = all.filter((id) => tale.CHAPTERS.findIndex((c) => c.id === id) >= first);
+      if (!all.length) return;
 
       let look = null; // (since when the player looks for the next button)
       const wordy = []; // (a start card with too many words: the story is played on, and the step at its end says so)
       for (const [n, { id, end, times }] of endings(open).entries()) {
         const step = await s.step(`Chapter ${n + 1}, "${names[id]}": ${end === 'won' ? 'won' : `${end} ${times === 2 ? 'twice' : 'once'}`}, and the story goes on`, async () => {
           const seen = [];
+          if (id === NIGHT) {
+            for (let k = 0; k < times; k++) {
+              // (offered again once it is light, and after what the night itself says)
+              const pressed = await take(s, id, names[id], k === 0 ? TOLD.seconds : 40, k === 0 ? look : null);
+              if (!await until(s, night, (v) => v?.phase === 'dusk' || v?.phase === 'night', 20)) throw new StepFailed(`"${pressed.text}" did not begin a robot night in 20 s`, { pressed, night: await night(s), v: await tell(s) });
+              if (k === 0) await s.picture(`${id}-dusk`);
+              if (!await until(s, night, (v) => v?.phase === 'night', 15)) throw new StepFailed('It gets dark, and no robots come', { night: await night(s) });
+              await s.pass(2);
+              await s.eval(() => window.__waterfront.guns.hurt(1000));
+              if (!await until(s, night, (v) => v?.phase === 'dawn' || v?.phase === 'day', 15)) throw new StepFailed('The robots have won, and the night goes on', { night: await night(s) });
+              look = await tell(s);
+              seen.push({ button: `${pressed.how}: ${pressed.text}`, after: pressed.after });
+            }
+            const now = await wait(s, (v) => v.next !== null && v.next !== id, 20) ?? await tell(s);
+            if (!now.played.includes(id)) throw new StepFailed(`"${names[id]}" does not count as played`, { seen, played: now.played });
+            if (now.next !== (open[n + 1] ?? tale.LAST)) throw new StepFailed(`After "${names[id]}" comes ${now.next}, not ${open[n + 1] ?? tale.LAST}`, { seen, now });
+            look = now;
+            return { seen, next: now.next };
+          }
           for (let k = 0; k < times; k++) {
             // (a lost chapter offers itself again: its own button says "Retry")
             const b = k > 0 && end === 'lost' ? { how: 'card', text: (await tell(s)).card, after: null } : null;
@@ -224,7 +263,7 @@ function chapterPlay(hand) {
         }
       }
 
-      await s.step('The start cards say why in one short line, with few words on the screen', () => {
+      if (open.length) await s.step('The start cards say why in one short line, with few words on the screen', () => {
         if (wordy.length) throw new StepFailed(wordy.join(' / '));
         return { cards: open.length };
       });
@@ -234,12 +273,13 @@ function chapterPlay(hand) {
         await s.until('the grid', (v) => ['grid', 'countdown'].includes(v.race.phase), { sim: 40, wall: 240 });
         await s.eval(() => window.__waterfront.raceTest({ daxPace: .55 }));
         await s.goal({ kind: 'race', launch: true });
-        const v = await s.until('the green light', (v) => v.race.phase === 'racing', { sim: 60 }), cars = v.race.field.rows.map((r) => r.name);
-        if (cars.length !== 2 || v.race.rematch?.rival !== 'dax') throw new StepFailed(`${cars.length} cars are in the last race: ${cars.join(', ')}`, { rematch: v.race.rematch });
-        const end = await s.drive('the finish line', { kind: 'race' }, (v) => !['racing', 'countdown', 'grid'].includes(v.race.phase), { sim: 420, progress: (v) => v.race.player.best, stall: 90 });
+        await s.until('the green light', (v) => v.race.phase === 'racing', { sim: 60 });
+        const { cars, rematch } = await s.eval(() => { const r = window.__waterfront.info().race; return { cars: r.field.rows.map((c) => c.name), rematch: r.rematch }; });
+        if (cars.length !== 2 || rematch?.rival !== 'dax') throw new StepFailed(`${cars.length} cars are in the last race: ${cars.join(', ')}`, { rematch });
+        const end = await s.drive('the finish line', { kind: 'race' }, (v) => !['racing', 'countdown', 'grid'].includes(v.race.phase), { sim: 420, progress: (v) => v.race.s, stall: 90 });
         await s.goal({ kind: 'idle' });
         if (end.race.winner !== 'player') throw new StepFailed('The robot lost against a Dax at half speed', { race: { winner: end.race.winner, how: end.race.how } });
-        return { pressed, cars, seconds: round(end.race.raceSeconds) };
+        return { pressed, cars, seconds: round(end.race.seconds) };
       });
       if (!raced.ok) return;
       await s.step('The end: one card, and its button gives the player his car', async () => {
@@ -258,7 +298,7 @@ function chapterPlay(hand) {
         const text = await s.eval(() => { const n = document.getElementById('menu-story'); return n?.checkVisibility() ? n.textContent : null; });
         if (!/again/i.test(text ?? '')) throw new StepFailed(`The menu says "${text}"`);
         await s.click('#menu-story');
-        const v = await wait(s, (v) => v.live === open[0], 60);
+        const v = await wait(s, (v) => v.live === all[0], 60);
         if (!v) throw new StepFailed('The story did not begin again', await tell(s));
         return { text, chapter: v.live };
       });

@@ -119,7 +119,7 @@ const top3 = (e) => num(e.position) >= 1 && e.position <= 3;
 // ---------------------------------------------------------------- one line of help
 const HOW = Object.freeze({
   fare: 'Drive the rider yourself. Ride along does not count.',
-  race: 'Start race is at the top right. Racing Dax stakes $1,000.',
+  race: 'The Race button is at the top right. Racing Dax stakes $1,000.',
   rematch: 'Menu, Garage and shop, Rivals: Race the rematch. No stake.',
   playground: 'The map shows every challenge. Drive to one and start it.',
   postcard: 'Menu, Postcard album: an empty frame says where to stand.',

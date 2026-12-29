@@ -34,3 +34,12 @@ test('before the rest of the city is in, nothing is moved; it waits, or says tha
   assert.ok(seen[1].at >= 6);
   assert.deepEqual(run(startHop(false), () => ({ whole: false })).map((s) => s.phase), ['rest', 'failed']);
 });
+
+test('the last details are waited for until a jump has had its time, the streets for as long as they take', () => {
+  const fades = (city) => run(startHop(), city).find((s) => s.phase === 'fade').at;
+  const tree = fades((t) => ({ stands: t > 0.5, built: false })); // (a tree never comes)
+  assert.ok(tree >= HOP.enough && tree < HOP.enough + 0.4, 'goes after ' + tree + ' s');
+  assert.ok(fades((t) => ({ stands: t > 0.5, built: t > 1 })) < 1.4); // (all is there sooner)
+  const streets = fades((t) => ({ stands: t > 4, built: false }));
+  assert.ok(streets >= 4 && streets < 4.4, 'goes after ' + streets + ' s');
+});

@@ -21,7 +21,7 @@ export const budgetGroup = kind => (kind === 'place' ? 'place' : 'station');
 // clears the caption. speak(hostId, text, {onEnd(ok)}) reads a line with a built-in voice and
 // returns {cancel(), voiceName}, or null when there is none. budget (voice-budget.mjs) is asked
 // before every line. musicOn() is false while Bay FM's music is off: the host still talks then.
-export function createRadioHost(context, bus, musicGain, player, guide, canSpeak,
+export function createRadioHost(context, bus, musicGain, music, guide, canSpeak,
   { clipUrl = () => null, onLine = () => {}, host: firstHost = 'a', speak = () => null,
     budget = OPEN_BUDGET, musicOn = () => true } = {}) {
   const voiceGain = context.createGain();
@@ -29,7 +29,7 @@ export function createRadioHost(context, bus, musicGain, player, guide, canSpeak
   voiceGain.connect(bus);
   // The host is heard over the car radio (radio-tone.mjs): recordings play through its band and static.
   const radioTone = createRadioTone(context, voiceGain);
-  const buffers = new Map();
+  const recordings = new Map(); // line id → recordings by host URL
   let host = firstHost;
   let nextCheck = 0;
   let generation = 0;
@@ -81,20 +81,27 @@ export function createRadioHost(context, bus, musicGain, player, guide, canSpeak
     // Bay FM's music is off: the host talks with no song to fit around.
     if (!musicOn()) return true;
     // A stream can have an unknown duration while its first bars buffer.
-    if (player.paused || player.ended || player.currentTime < musicLeadInSeconds || player.readyState < 3) return false;
-    return !Number.isFinite(player.duration) || player.duration - player.currentTime > length + lastBarsSeconds;
+    const { paused, ended, currentTime, readyState, duration } = music();
+    if (paused || ended || currentTime < musicLeadInSeconds || readyState < 3) return false;
+    return !Number.isFinite(duration) || duration - currentTime > length + lastBarsSeconds;
   }
-  async function load(url) {
-    if (buffers.has(url)) return buffers.get(url);
+  async function load(id, url) {
+    if (!recordings.has(id)) recordings.set(id, new Map());
+    const cached = recordings.get(id).get(url);
+    if (cached) return cached;
     const response = await fetch(url);
     if (!response.ok) throw Error('Unavailable Bay FM line');
     const buffer = await context.decodeAudioData(await response.arrayBuffer());
-    buffers.set(url, buffer);
+    // A different host may already have told this fact while we decoded.
+    recordings.get(id)?.set(url, buffer);
     return buffer;
   }
   function announce(kind, line, seconds, source, voiceName = null) {
     budget.spoke(budgetGroup(kind));
     guide.began(kind, line, context.currentTime, seconds);
+    // The guide never repeats a place, even after a host switch. The playing
+    // source owns its buffer. General lines can repeat while offline.
+    if (kind === 'place') recordings.delete(line.id);
     lastBreak = line.id;
     lastKind = kind;
     lastSource = source;
@@ -144,7 +151,7 @@ export function createRadioHost(context, bus, musicGain, player, guide, canSpeak
     }
     loading = line.id;
     try {
-      const buffer = await load(url);
+      const buffer = await load(line.id, url);
       if (ticket !== generation || !eligible(buffer.duration) || !budget.may(budgetGroup(kind))) return;
       // The cab may have left the place, or the player got out, while the clip decoded.
       const again = guide.next({ ...state, ...position, now: context.currentTime });

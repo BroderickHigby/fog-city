@@ -1,16 +1,17 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { PLAYER_DODGE_FILE, MIXAMO_DODGE_FILE } from '../../src/render/player-body.ts';
 import { createChase } from '../chase.js';
-import { openingRigFiles } from '../load-time/opening-rigs.mjs';
+import { usedAt } from '../load-time/used-at.mjs';
 import { riderFileFor } from '../occupants/index.js';
 import { openingWanted } from '../sticky/opening-course.mjs';
 
-/** The main camera isn't placed yet. Preview its actual chase pose once and move
- * two of the normal preload requests forward, sharing the in-flight requests. */
+/** Bodies asked for ahead of all others. */
+const AHEAD = 2;
+/** The main camera isn't placed yet. Preview its actual chase pose once, and ask for the bodies of the two nearest people
+ * in view ahead of the others. Returns the two people. */
 export function warmPeople(state, focus, humans, nearM, aspect = globalThis.innerWidth / globalThis.innerHeight) {
-  openingRigFiles.clear();
   if (!Number.isFinite(focus?.heading) || !Number.isFinite(aspect) || aspect <= 0 ||
-      !openingWanted(new URLSearchParams(globalThis.location?.search))) return;
+      !openingWanted(new URLSearchParams(globalThis.location?.search))) return [];
   const camera = new PerspectiveCamera(56, aspect, .15, 14000);
   createChase(camera, state.world)(focus, 0, true);
   camera.updateMatrixWorld();
@@ -23,21 +24,23 @@ export function warmPeople(state, focus, humans, nearM, aspect = globalThis.inne
     if (Math.abs(point.x) <= 1 && Math.abs(point.y) <= 1 && Math.abs(point.z) <= 1) visible.push({ id: w.id, d });
   }
   visible.sort((a, b) => a.d - b.d || a.id - b.id);
-  const ids = [];
-  for (const { id } of visible) {
+  const files = [], ids = [];
+  for (const { id, d } of visible) {
     const file = riderFileFor(id);
-    if (openingRigFiles.has(file)) continue;
-    openingRigFiles.add(file);
+    if (files.includes(file)) continue;
+    // (the light far body stands there until this one is in: the loading picture does not wait for it)
+    usedAt([file], d, { light: true });
+    files.push(file);
     ids.push(id);
-    if (openingRigFiles.size === 2) break;
+    humans.preload(id);
+    if (files.length === AHEAD) break;
   }
-  if (!ids.length) return;
-  openingRigFiles.add(PLAYER_DODGE_FILE);
-  return { ids, ready: Promise.all(ids.map(id => humans.preload(id))) };
+  if (ids.length) usedAt([PLAYER_DODGE_FILE], 0, { light: true });
+  return ids;
 }
 
 // PlayerBodies asks for these in series after decoding each mesh. Start both
-// downloads with the opening rigs instead, and release failed requests for retry.
+// downloads with the first bodies instead, and release failed requests for retry.
 export function promenadeBytes(load) {
   const shared = new Map();
   return path => {
@@ -49,16 +52,4 @@ export function promenadeBytes(load) {
     }
     return shared.get(path);
   };
-}
-
-// Allow decode callbacks a turn after the synchronous scene build. Even an
-// offline rig or a stalled worker must leave the grid playable via the VAT tier.
-export async function firstPeople(ready, budgetMs = 350) {
-  if (!ready) return;
-  let timer;
-  try {
-    await Promise.race([ready, new Promise(resolve => { timer = setTimeout(resolve, budgetMs); })]);
-  } finally {
-    clearTimeout(timer);
-  }
 }

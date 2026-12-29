@@ -12,7 +12,8 @@ const FLAT = `flat VARY vec4 wWin, wGrid, wTrim, wTint, wPart, wOrn, wKit; // (o
 VARY vec2 vFcUv; VARY vec3 wInk, vFcBuildingWorld; VARY float vFcGround;`;
 /** What the two programs take over from the full city's wall program, so a window is the same window in both. */
 const CORNER_PARTS = ['vec4 fcGrid(', 'vec4 fcCharacterWindowRect('];
-const PIXEL_PARTS = ['float fcHash(', 'float fcNoise(', 'float fcBand(', 'float fcLine(', 'float fcOpening(', 'float fcSide(', 'vec4 fcShopPiece(', 'vec3 fcShopRoom(', 'int fcKitLayerFor(', 'vec2 fcAtlasCell(', 'vec2 fcAtlasNominal(', 'vec2 fcAtlasUv('];
+const PIXEL_PARTS = ['float fcHash(', 'float fcNoise(', 'float fcBand(', 'float fcLine(', 'float fcOpening(', 'float fcSide(', 'vec4 fcShopPiece(', 'vec3 fcShopRoom('];
+const ROOM_PARTS = ['vec2 fcAtlasCell(', 'vec2 fcAtlasNominal(', 'vec2 fcAtlasUv('];
 
 /** The text of one function or constant of a shader. */
 export function part(text, name) {
@@ -24,7 +25,7 @@ export function part(text, name) {
 }
 const constants = (text) => { const all = text.match(/^const (float|vec2) FC_ATLAS_\w+ = [^;]+;/gm); if (!all || all.length < 5) throw new Error('the wall shader has changed: the rooms'); return all.join('\n'); };
 
-const CORNERS = /* glsl */ `
+const corners = (kit) => /* glsl */ `
 vFcUv = uv; vFcGround = _ground.x * 25.5; vFcBuildingWorld = ( modelMatrix * vec4( transformed, 1. ) ).xyz;
 {
   float seed = clamp( _building.x, 0., 1. ), family = _building.w, glaze = _facade.y, roof = step( .5, _facade.w );
@@ -61,12 +62,12 @@ vFcUv = uv; vFcGround = _ground.x * 25.5; vFcBuildingWorld = ( modelMatrix * vec
   wPart = vec4( _building.y, _building.z - lower * 48.2, floor( _frontage.w * 255. + .5 ), house + roof * 2. );
   if ( wGrid.w < -.5 ) wTint.rgb = vec3( .060, .054, .048 );
   wOrn = vec4( stone * .55 + deco * .8 + home * .25, stone * .3 + deco * .75, stone + deco + home * .5, glaze );
-  vec4 kit = fcKitLayer[ fcKitLayerFor( family, seed, _building.z / grid.y ) ];
-  wKit = vec4( 1. / kit.xyz, 1. / kit.w );
+${kit ? `  vec4 kit = fcKitLayer[ fcKitLayerFor( family, seed, _building.z / grid.y ) ];
+  wKit = vec4( 1. / kit.xyz, 1. / kit.w );` : '  wKit = vec4( 0. );'}
   if ( wGrid.w < -.5 ) wOrn.xyz = vec3( 0., 0., 1. );
 }`;
 
-const COLOR = /* glsl */ `
+const color = (kit, atlas) => /* glsl */ `
 float fcSeed = wTrim.w, fcFamily = wTint.w, phHouse = step( .5, wPart.w ) * step( wPart.w, 1.5 ), fcRelief = 0., glassy = 0.;
 float fcDeco = float( fcFamily > .5 && fcFamily < 1.5 ), fcModern = float( fcFamily > 3.5 );
 vec4 fcBaseGrid = wGrid;
@@ -140,13 +141,13 @@ else {
       wall *= mix( vec3( 1. ), mix( vec3( .74, .74, .75 ), vec3( 1.22, 1.18, 1.10 ), own ), 1. - ornament * .5 );
       float pipe = fcBand( 0., .11, fract( part_ ) * vFcUv.x / max( part_, .01 ) - .1, fcPixelM ) * step( .3, own ); wall *= 1. - .55 * pipe * detail;
     }
-    float kit = 1. - smoothstep( .22, .45, fcPixelM );
+${kit ? `    float kit = 1. - smoothstep( .22, .45, fcPixelM );
     if ( kit > .001 ) { // brick, stone or stucco, from the city's pictures of walls
       vec3 at = vec3( vFcUv * wKit.w + vec2( fract( fcSeed * 7.13 ), 0. ), float( fcKitLayerFor( fcFamily, fcSeed, wPart.y / wGrid.y ) ) );
       wall *= mix( vec3( 1. ), clamp( textureGrad( fcKitAlbedo, at, ux * wKit.w, uy * wKit.w ).rgb * wKit.xyz, vec3( .2 ), vec3( 2.5 ) ), kit );
       wall = mix( wall, vec3( dot( wall, vec3( .3, .55, .15 ) ) ) * vec3( 1.10, 1., .84 ), .75 * smoothstep( .45, .7, 1. - wall.b / max( wall.r, .001 ) ) * smoothstep( .45, .6, wall.g / max( wall.r, .001 ) ) ); // (yellow brick and shingles gray with the weather; red brick stays red)
       if ( fcPixelM < .03 ) wallGrain = vec3( ( textureGrad( fcKitDetail, at, ux * wKit.w, uy * wKit.w ).xy * 2. - 1. ) * ( 1. - glassy ) * smoothstep( .03, .02, fcPixelM ), 1. );
-    }
+    }` : ''}
   }
   if ( glassy > .004 ) {
     vec3 back = reflect( -eye, out_ );
@@ -158,14 +159,14 @@ else {
     if ( shop ) {
       if ( far < .99 ) glass = mix( glass, fcShopRoom( ( inner - win.xz ) * cell, span * cell, shift, fract( fcSeed * 7.77 + fcHash( id + 3.7 ) ), max( fw.x * cell.x, fw.y * cell.y ), wPart.y > 26. && fcSeed < .7 ? 0. : .7 ) * .3, 1. - far );
     }
-    else if ( far < .985 ) { // a room, in the proportions it was baked for
+${atlas ? `    else if ( far < .985 ) { // a room, in the proportions it was baked for
       vec2 room = fcAtlasCell( id, fcFamily, fcSeed ), nominal = fcAtlasNominal( room.y ), size = span * cell, k;
       float aspect = ( size.x / max( size.y, .05 ) ) / ( nominal.x / nominal.y );
       k.x = clamp( sqrt( aspect ), .8, 1.14 ); k.y = clamp( k.x / aspect, .8, 1.14 ); k.x = clamp( k.y * aspect, .8, 1.14 );
       vec2 ax = ux / size * k, ay = uy / size * k; float inner = 1. - 2. * FC_ATLAS_GUARD;
       vec2 at = fcAtlasUv( room, clamp( .5 + ( pane - .5 ) * k, vec2( -.07 ), vec2( 1.07 ) ), log2( max( length( ax ), length( ay ) ) * inner * FC_ATLAS_CELL_PX + 1e-6 ) );
       glass = mix( glass, textureGrad( fcWindowDay, at, ax * inner / FC_ATLAS_CELLS, ay * inner / FC_ATLAS_CELLS ).rgb * FC_ATLAS_TRANSMISSION, 1. - smoothstep( .45, .985, far ) );
-    }
+    }` : ''}
     if ( !shop && wGrid.w > -.5 ) { // blinds and curtains: pale cloth, let down as far as somebody liked
       float who = fcHash( id * 2.3 + fcSeed * 53. ), down = who > .46 ? .18 + .8 * fract( who * 9.7 ) : 0., soft_ = fw.y / max( span.y, .05 );
       vec3 cloth = mix( vec3( .36, .345, .31 ), vec3( .25, .225, .185 ), fract( who * 31. ) ) * ( .93 + .07 * sin( pane.y * span.y * cell.y * 40. ) * detail );
@@ -210,14 +211,18 @@ if ( dot( wallGrain.xy, wallGrain.xy ) > 0. ) { // the grain of brick and stone,
 }`;
 
 /** Both programs of the light walls. full: the finished text of the city's own wall program. */
-export function wallPrograms(full, vertex, fragment, even) {
+export function wallPrograms(full, vertex, fragment, even, { kit = true, atlas = true } = {}) {
   const put = (text, at, next) => { if (!text.includes(at)) throw new Error(`three.js has changed: ${at}`); return text.replace(at, () => next); };
-  let v = put(vertex, '#include <common>', `#include <common>\nattribute vec4 _facade, _frontage, _ground; attribute highp vec4 _building; uniform vec4 fcKitLayer[ 6 ];\n${FLAT.replaceAll('VARY', 'varying')}\n${PAINT}\n${CORNER_PARTS.map((n) => part(full, n)).join('\n')}\n${part(full, 'int fcKitLayerFor(')}`);
-  v = put(v, '#include <color_vertex>', ''); v = put(v, '#include <begin_vertex>', '#include <begin_vertex>' + CORNERS);
-  let f = put(fragment, '#include <envmap_physical_pars_fragment>', `#include <envmap_physical_pars_fragment>\nuniform highp sampler2DArray fcKitAlbedo, fcKitDetail; uniform sampler2D fcWindowDay;\n#define LAMPS vec3( .046, .036, .025 )
+  // Each optional loader installs its own shader parts. Keep the painted walls, shop displays and glass without them.
+  const layer = kit ? part(full, 'int fcKitLayerFor(') : '';
+  const rooms = atlas ? ROOM_PARTS.map((n) => part(full, n)) : [];
+  const pixels = [...PIXEL_PARTS.map((n) => part(full, n)), layer, ...rooms].join('\n');
+  let v = put(vertex, '#include <common>', `#include <common>\nattribute vec4 _facade, _frontage, _ground; attribute highp vec4 _building;${kit ? ' uniform vec4 fcKitLayer[ 6 ];' : ''}\n${FLAT.replaceAll('VARY', 'varying')}\n${PAINT}\n${CORNER_PARTS.map((n) => part(full, n)).join('\n')}\n${layer}`);
+  v = put(v, '#include <color_vertex>', ''); v = put(v, '#include <begin_vertex>', '#include <begin_vertex>' + corners(kit));
+  let f = put(fragment, '#include <envmap_physical_pars_fragment>', `#include <envmap_physical_pars_fragment>\n${kit ? 'uniform highp sampler2DArray fcKitAlbedo, fcKitDetail;' : ''}${atlas ? ' uniform sampler2D fcWindowDay;' : ''}\n#define LAMPS vec3( .046, .036, .025 )
 #define SUN_AT vec3( ${SUN.map((n) => n.toFixed(5)).join(', ')} )
-${even ? '#define EVEN_SKY\n' : ''}${FLAT.replaceAll('VARY', 'varying')}\n${PAINT}\n${constants(full)}\n${PIXEL_PARTS.map((n) => part(full, n)).join('\n')}`);
-  f = put(f, '#include <color_fragment>', COLOR + DOORS);
+${even ? '#define EVEN_SKY\n' : ''}${FLAT.replaceAll('VARY', 'varying')}\n${PAINT}\n${atlas ? constants(full) : ''}\n${pixels}`);
+  f = put(f, '#include <color_fragment>', color(kit, atlas) + DOORS);
   f = put(f, '#include <normal_fragment_maps>', NORMAL);
   f = put(f, '#include <emissivemap_fragment>', 'totalEmissiveRadiance += wallShine * glassy;');
   return { vertex: v, fragment: f };
@@ -226,15 +231,18 @@ ${even ? '#define EVEN_SKY\n' : ''}${FLAT.replaceAll('VARY', 'varying')}\n${PAIN
 const LEFT_OUT = ['fcRoomDay', 'fcRoomNight', 'fcWindowNight'];
 /** shared: the city's surface materials with their pictures (loadSurfaces). Its walls get the light program. Call before the first frame. */
 export function lightWalls(shared) {
-  const m = shared.buildingFlat, before = m.onBeforeCompile;
+  const m = shared.buildingFlat, before = m.onBeforeCompile, name = m.customProgramCacheKey.bind(m);
   matte(m);
   m.onBeforeCompile = function (shader, renderer) {
     const { vertexShader, fragmentShader } = shader;
     before.call(this, shader, renderer);
-    const made = wallPrograms(shader.fragmentShader, vertexShader, fragmentShader, T.ShaderChunk.envmap_physical_pars_fragment.includes('vec3 evenSky('));
+    const even = T.ShaderChunk.envmap_physical_pars_fragment.includes('vec3 evenSky(');
+    const made = wallPrograms(shader.fragmentShader, vertexShader, fragmentShader, even, {
+      kit: !!shader.uniforms.fcKitLayer, atlas: !!shader.uniforms.fcWindowDay,
+    });
     shader.vertexShader = made.vertex; shader.fragmentShader = made.fragment;
     for (const name of LEFT_OUT) { shader.uniforms[name]?.value?.image?.close?.(); delete shader.uniforms[name]; }
   };
-  m.customProgramCacheKey = () => 'phone-look:walls:6';
+  m.customProgramCacheKey = () => name() + ':phone-look:walls:7';
   m.needsUpdate = true;
 }

@@ -109,8 +109,9 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
       const { m, x, z, heading } = f;
       const joints = solvePose(m.d, f.pose);
       shadows.add(x, f.wy, z, heading, .5, .44);
-      if (skinned.has(f)) f.wy += near.draw(f, joints);
-      else figures.person([x, f.wy, z], heading, joints, m.d, m.look);
+      const y = f.wy, isNear = skinned.has(f);
+      if (isNear) f.wy += near.draw(f, joints);
+      if (!isNear || near.coming(m)) figures.person([x, y, z], heading, joints, m.d, m.look);
       if (!f.sign) continue;
       if (!cards.has(f.sign)) {
         const card = makeCard(f.sign);

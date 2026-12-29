@@ -36,7 +36,7 @@ function hostFixture(t, budget, { musicOn = () => true, paused = false } = {}) {
   t.mock.method(globalThis, 'fetch', async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(0) }));
   const player = { currentTime: 12, duration: 600, paused };
   const guide = createCityGuide({ places, general });
-  const host = createRadioHost(context, {}, { gain: { setTargetAtTime() {} } }, player, guide, () => !budget.onFoot,
+  const host = createRadioHost(context, {}, { gain: { setTargetAtTime() {} } }, () => player, guide, () => !budget.onFoot,
     { clipUrl: (who, id) => who + '/' + id, budget, musicOn });
   return { context, host, sources, gainCalls };
 }
