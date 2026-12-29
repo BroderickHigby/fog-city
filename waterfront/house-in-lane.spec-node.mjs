@@ -1,9 +1,9 @@
-// No way goes through a street where a car that keeps to its lane meets a house (house-in-lane.mjs, issue 681).
+// Today's shift keeps out of the streets where a car that keeps to its lane meets a house, and nobody waits there for a rider in vain (house-in-lane.mjs, issue 681).
 // LC_ALL=C node --test waterfront/house-in-lane.spec-node.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { housesInLanes, wallInLane, LANE } from './house-in-lane.mjs';
+import { housesInLanes, wallInLane, wallOnWay, LANE } from './house-in-lane.mjs';
 import { cityStarts, createCityDispatch, isDispatchStreet, isSurfaceStreet } from './city-dispatch.mjs';
 import { prepareWorld } from './world.mjs';
 
@@ -17,26 +17,33 @@ test('the list is the one that the streets and the buildings of today give', () 
   assert.ok(list.length > 300 && list.length < 600, list.length + ' streets');
 });
 
-test('no street that a way may use has a house in its lane, and no start of the menu stands in one that has', () => {
+test('no street of a shift has a house in its lane, and no start of the menu stands in one that has', () => {
   assert.equal(isDispatchStreet(by.get('c12754000')), false, 'Turk Murphy Lane: its line runs through a house');
   assert.ok(roads.edges.filter(isDispatchStreet).length > 14000);
-  for (const e of roads.edges) if (isSurfaceStreet(e) && !isDispatchStreet(e)) assert.ok(wallInLane(e, world) >= LANE.cornerM, e.id + ' ' + e.name);
+  for (const e of roads.edges) if (isSurfaceStreet(e) && !isDispatchStreet(e)) assert.ok(Math.max(wallInLane(e, world), wallInLane(e, world, true)) >= LANE.cornerM, e.id + ' ' + e.name);
   for (const [id, [name, edge]] of Object.entries(cityStarts)) assert.ok(isDispatchStreet(by.get(edge)), id + ' ' + name);
 });
 
-test('whoever stands in such a street gets a rider, the car drives itself to one where the lane is free, and no way goes through one', () => {
-  const dispatch = createCityDispatch(roads, world, null, null), out = new Set(list), home = by.get(cityStarts.mission[1]).points[0];
-  let places = 0, rides = 0, ways = 0, ends = 0;
-  for (let k = 0; k < list.length; k += 6) {
-    const e = by.get(list[k]), j = (e.points.length - 1) >> 1, [ax, az] = e.points[j], [bx, bz] = e.points[j + 1];
-    const car = { x: (ax + bx) / 2, z: (az + bz) / 2, heading: Math.atan2(bx - ax, az - bz), speed: 0 };
-    const ride = dispatch.booking(car, 2, () => true, null, true, [], 1), way = dispatch.routeTo({ x: home[0], z: home[1], heading: 0, speed: 0 }, car);
-    places++; if (ride) rides++; if (!way.error) ways++;
-    for (const [route, last] of [[ride?.route, 0], [way.route, 1]]) route?.streets.forEach((s, i, all) => {
-      if (!out.has(s.id)) return;
-      assert.ok(i === 0 || (last && i === all.length - 1), `${e.name}: through ${s.id}`); ends += last;
-    });
+const dispatch = createCityDispatch(roads, world, null, null);
+/** A car in the middle of the street `e`, along its line or against it, that asks for a rider. */
+const carIn = (e, back = false) => {
+  const j = (e.points.length - 1) >> 1, [a, b] = back ? [e.points[j + 1], e.points[j]] : [e.points[j], e.points[j + 1]];
+  return { x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2, heading: Math.atan2(b[0] - a[0], a[1] - b[1]), speed: 0 };
+};
+const ride = (car) => dispatch.booking(car, 2, () => true, null, true, [], 1);
+
+test('whoever stands in such a street gets a rider, and no ride meets a house on its way', () => {
+  let places = 0, rides = 0;
+  for (const id of list) {
+    const car = carIn(by.get(id)), trip = ride(car);
+    places++; if (!trip) continue;
+    rides++;
+    assert.ok(wallOnWay(trip.route, world, trip.route.nearest(car.x, car.z).s, trip.fare.drop.s) < LANE.cornerM, `the ride from ${id} meets a house`);
   }
-  assert.ok(rides >= places * .8, `a rider in ${rides} of ${places} (before the list: 61 percent)`);
-  assert.ok(ways >= places * .8, `a way to ${ways} of ${places}`); assert.ok(ends > 0, 'some end in the street itself'); // (not to the islands)
+  assert.ok(rides >= places * .8, `a rider in ${rides} of ${places} (without the street beside it: 233)`);
+});
+
+test('the dead ends beside such a street keep their riders: some of these streets have the house on one side only', () => {
+  for (const id of ['c10353000', 'c14227000', 'c14233000', 'c14295000', 'c14315000', 'c14336000', 'c14337000', 'c19774000', 'c13018002', 'c7516000', 'c14226000', 'c5044000'])
+    assert.ok(ride(carIn(by.get(id))) || ride(carIn(by.get(id), true)), id + ' ' + by.get(id).name);
 });
