@@ -357,6 +357,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   let help = createHelp();
   const stats = { bursts: 0, kicks: 0, best: 0, driftSeconds: 0, gained: {}, launch: null, daxCells: 0, daxBursts: 0, daxHits: 0, daxSpins: 0, daxResets: 0, steals: 0, rivalResets: [] };
   // The race moves (moves.mjs): what the player's car did since the last step, the push this tick, the last stretch's word.
+  // (the last tick a trainer rider asked for his race (trainerRace): the field races him honestly, field.mjs rivalDrive)
+  let honestUntil = -1;
   let moves = createMoves(), moveKick = 0, spunNow = [], touchedRival = false, boostFired = null, lastStretch = false;
   function resetM3() {
     moves = createMoves(); moveKick = 0; spunNow = []; touchedRival = false; boostFired = null; lastStretch = false;
@@ -666,7 +668,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     const around = (point, old = 0) => { if (old) return roundFar(point, old); const k = point.x.toFixed(2) + ',' + point.z.toFixed(2); if (!cache.has(k)) cache.set(k, split(point)); return cache.get(k); };
     // (gates: the course's own, so a rival counts its laps and its finish on every course)
     const spread = spreadOn(you.best - course.start, leaderGone(course, list));
-    const drive = (it) => rivalDrive(course, it, { leadM: it.d.progress.best - you.best, speed: Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0), left: finish - it.d.progress.best, mean: (you.best - course.start) / Math.max(1, (state.tick - state.startTick) / HZ), base: paceBase, spread });
+    const drive = (it) => rivalDrive(course, it, { leadM: it.d.progress.best - you.best, speed: Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0), left: finish - it.d.progress.best, mean: (you.best - course.start) / Math.max(1, (state.tick - state.startTick) / HZ), base: paceBase, spread, honest: state.tick <= honestUntil });
     const r = stepRivals(list, { ...(afterField ? { pack: afterField >= CHASE.cars } : null), route, world, dt, racing: phase === 'racing', hold: phase === 'grid' || phase === 'countdown', finish, gates: course.gates, targetOffset,
       done: (it) => crossedAt.has(it.key), viewer: { x: car.x, z: car.z },
       boostSpots: course.north ? DAX_BOOST.at : course.boostSpots ?? [], feel: body?.feel ?? null, tireHeight: body?.tireHeight ?? (() => 0), ground, player: playerOn, finished: phase === 'banner' || phase === 'result' || afterField ? carView('player', car, route.nearest(car.x, car.z, you?.s)) : null,
@@ -1510,12 +1512,12 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
      * A trainer rider's race (waterfront/trainer, race-pace.mjs), past Go only: { pace (the course's), steer(car, cruise, { boost })
      * (the race driver's input toward `cruise` m/s on this course's line: autopilot.mjs, as the test driver races) }, or null.
      */
-    trainerRace: () => (state.phase === 'racing' && route ? {
+    trainerRace: () => (state.phase === 'racing' && route ? (honestUntil = state.tick + 2, {
       pace: course.pace ?? 1,
       steer: (car, cruise, { boost = false } = {}) => raceAutopilot(route, car, route.nearest(car.x, car.z, you.s), {
         ...PLAYER_DRIVE, cruise, drift: true, boost, pips: pipsReady(car3.boost), firing: firing(car3.boost), drifting: car3.drift.phase === 'drift',
       }),
-    } : null),
+    }) : null),
     /** Per sim tick: the player's four tire patches (tire-feedback.mjs), for the dust off soft ground. */
     setTires(patches) { tires = patches; },
     /** Test hooks (?perf): Dax's base pace, and the game's own route driving for the player. */

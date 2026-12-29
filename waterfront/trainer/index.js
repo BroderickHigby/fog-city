@@ -328,6 +328,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     watts: () => watts,
     /** A trainer or the simulator is connected (not only the keys on the bike). */
     connected: () => Boolean(powerSource()),
+    /** m/s the legs ask of the car outside a race (effort speed, a little over so the car reaches it), or 0: race/car-step.mjs lifts the car's top to it. */
+    legsTop: () => (!bike && racePace === null && smoothWatts > 0 && target > 0 ? target + 1 : 0),
     /** The ride card's what-to-do line (hud.js hint). */
     hint: (text) => { if (!ftpAsk?.warming() && now() >= ownHintUntil) hud.hint(text); },
     setBike,

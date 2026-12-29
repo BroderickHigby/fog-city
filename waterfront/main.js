@@ -3046,7 +3046,7 @@ async function start() {
       (rider?.state === 'boarded' && !fareTarget(fare));
     const raceAuto = race.autopilot();
     // (a trainer rider's race: the legs set the top speed against the field and, with nobody steering, the race steers: waterfront/trainer)
-    const trainerRace = (at) => { const r = race.trainerRace?.(); return r && { pace: r.pace, steer: (cruise, o) => r.steer(at, cruise, o) }; };
+    const trainerRace = (at) => { if (!trainer.connected()) return null; const r = race.trainerRace?.(); return r && { pace: r.pace, steer: (cruise, o) => r.steer(at, cruise, o) }; };
     // Playground counts after the driving frame. Keep sampling every input, but
     // park the car and leave boost and drift alone until the trial clock starts.
     const trialHeld = mode === 'driver' && globalThis.__fogPlayground?.holdsTrialStart?.();
@@ -3079,7 +3079,7 @@ async function start() {
     if (byHand.tune && drifting) input.brake = 0; // (the drift button holds the drift: it does not brake there)
     const limits = carLimits(car, suspension, roadFeel.wheels, wetness, { manual: mode === 'driver' && !handlingDoor, tour: mode === 'tour' && !handlingDoor,
       handbrake: !empty && drifting,
-      nos: byHand.nos, ride: riding && !riding.tram ? riding.view : null, tune: race.drive(tuneNow(), input, car, DT) ?? byHand.tune });
+      nos: byHand.nos, ride: riding && !riding.tram ? riding.view : null, tune: race.drive(tuneNow(), input, car, DT) ?? byHand.tune, legsTop: trainer.legsTop() });
     if (riding && !riding.tram && riding.view.family && input.throttle > 0) input.throttle *= riding.view.drive.power;
     // Let the gearbox ease torque during an upshift (the electric taxi has none).
     if (mode==='driver' && engine && gearbox.cut>0 && input.throttle>0)
