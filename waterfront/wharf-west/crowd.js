@@ -1,10 +1,11 @@
 // Sidewalk crowd on Jefferson Street: visitors walking both sidewalks between Hyde and Powell,
 // and people standing at the crab stands and photographing the wharf sign. Drawn with the
-// park-life figure kit (instanced, per-instance colours). Updated once per rendered frame from
+// park-life figure kit (instanced, per-instance colours), and as real bodies near the camera (near-crowd.js). Updated once per rendered frame from
 // the camera, only within LIVE_M of it.
 import {Vector3} from 'three';
-import {Figures, lookFor} from '../park-life/figures.js';
-import {bodyDims, solvePose, rand} from '../park-life/rig.mjs';
+import {Figures} from '../park-life/figures.js';
+import {alive, bodiesHere, createNearCrowd, createPhones, crowdMember, photoArms} from '../park-life/near-crowd.js';
+import {rand} from '../park-life/rig.mjs';
 import {walk, stand, side} from '../park-life/moves.mjs';
 import {streetPoint, STREET, LANES, CRAB_STANDS} from './jefferson-site.mjs';
 import {SIGN} from '../pier45/wharf-wheels.js';
@@ -42,12 +43,16 @@ export function addCrowd(parent, ground) {
   const figures = new Figures(130);
   figures.group.name = 'Jefferson Street crowd';
   parent.add(figures.group);
-  const plan = crowdPlan().map((p) => ({...p, d: bodyDims({height: p.height, build: p.build}), look: lookFor({seed: p.seed, kind: 'adult'})}));
+  const plan = crowdPlan().map((p, slot) => {
+    const m = crowdMember(p.seed, {slot, height: p.height, build: p.build});
+    return {...p, m, d: m.d, entry: {m}};
+  });
+  const crowd = createNearCrowd(parent, figures), phones = bodiesHere() ? createPhones(parent, 8) : null;
+  if (phones) for (const p of plan) if (p.photo) p.entry.after = (e, joints) => phones.put(e, joints);
   const span = STREET.east - STREET.west;
-  let lastFrame = -1, t0 = null, drawn = 0;
-  function draw(eye, seconds) {
-    figures.begin();
-    drawn = 0;
+  let lastFrame = -1, t0 = null, drawn = 0, last = null, api = null;
+  function draw(eye, seconds, camera = null, dt = 0) {
+    const here = [];
     for (const p of plan) {
       let x, off, heading, pose;
       if (p.kind === 'walk') {
@@ -63,15 +68,18 @@ export function addCrowd(parent, ground) {
           const [sx, sz] = streetPoint(x, off);
           heading = Math.atan2(SIGN.x - sx, -(SIGN.z - sz));
         } else heading = east - Math.PI / 2 + p.face;
-        pose = stand(p.d, {hTurn: Math.sin(seconds * .3 + p.seed) * .25});
-        if (p.photo) pose.handR = side(1, .05 * p.d.H, .18 * p.d.H, -.32 * p.d.H), pose.handL = side(-1, .05 * p.d.H, .18 * p.d.H, -.32 * p.d.H);
+        pose = alive(stand(p.d), seconds, p.seed);
+        if (p.photo && phones) Object.assign(pose, photoArms(p.d, seconds, p.seed));
+        else if (p.photo) pose.handR = side(1, .05 * p.d.H, .18 * p.d.H, -.32 * p.d.H), pose.handL = side(-1, .05 * p.d.H, .18 * p.d.H, -.32 * p.d.H);
       }
       const [wx, wz] = streetPoint(x, off);
       if (Math.hypot(wx - eye.x, wz - eye.z) > LIVE_M) continue;
-      figures.person([wx, ground(wx, wz) + LIFT, wz], heading, solvePose(p.d, pose), p.d, p.look);
-      drawn++;
+      here.push(Object.assign(p.entry, {wx, wy: (api?.floor?.(wx, wz) ?? ground(wx, wz)) + LIFT, wz, wh: heading, pose}));
     }
-    figures.end();
+    drawn = here.length;
+    phones?.begin();
+    crowd.draw(here, camera, dt);
+    phones?.end();
     figures.m.head.mesh.visible = true;
   }
   // One update per rendered frame from the head mesh, which Figures never culls. It stays visible
@@ -84,17 +92,21 @@ export function addCrowd(parent, ground) {
     camera.getWorldPosition(v);
     // The game's own clock when it hands one over (api.clock): the walkers then stand still under a
     // held or paused game clock, and two loads place them alike. Before that, page time from the first frame.
-    if (api.clock) draw(v, api.clock());
+    let seconds;
+    if (api.clock) seconds = api.clock();
     else {
       const now = performance.now() / 1000;
       if (t0 === null) t0 = now;
-      draw(v, now - t0);
+      seconds = now - t0;
     }
+    draw(v, seconds, camera, last === null ? 0 : Math.max(0, Math.min(.5, seconds - last)));
+    last = seconds;
     for (const fn of onFrame) fn();
     hook.visible = true;
   };
+  // (api.floor(x, z): the paving's height where it stands above the ground, from main.js.)
   // Draw once at the origin of the street so a first frame has bodies in place.
   draw({x: -1960, y: 0, z: -1410}, 0);
-  const api = {figures, plan, count: () => drawn, draw, onFrame, clock: null};
+  api = {figures, crowd, plan, count: () => drawn, draw, onFrame, clock: null, floor: null};
   return api;
 }
