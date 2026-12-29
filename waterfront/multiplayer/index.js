@@ -501,11 +501,12 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     else if (k === MP_KEYS.say && room && !$('hud')?.hidden) ui.toggleSay();
     else if (ui.sayKey(k)) return;
     else if (room && race.view.phase === 'idle' && (tag.phase === 'wait' || tag.phase === 'on') && !playing(tag, room.me) && tagSkipped !== tag.id && (k === 'y' || k === 'n')) {
+      event.preventDefault(); // (N here declines: it does not also turn the night on, main.js)
       if (k === 'y') tagGo('join'); else { tagSkipped = tag.id; refreshTag(); }
     }
     else if (room && race.view.phase === 'gather' && !race.view.in.includes(room.me) && !race.view.out.includes(room.me)) {
       if (k === 'y' && !blocked()) link?.send({ t: 'race', a: 'in' });
-      else if (k === 'n') link?.send({ t: 'race', a: 'out' });
+      else if (k === 'n') { event.preventDefault(); link?.send({ t: 'race', a: 'out' }); }
     }
   });
 

@@ -1952,6 +1952,12 @@ async function start() {
   function cycleWeather() {
     chooseWeather(weatherIds[(weatherIds.indexOf(weather) + 1) % weatherIds.length]);
   }
+  // One key for night (owner, 2026-12-28: "How do I make it nighttime?"): N turns it to night, and again to the look before.
+  let beforeNight = null;
+  function toggleNight() {
+    if (weather === 'night') { chooseWeather(beforeNight && beforeNight !== 'night' ? beforeNight : 'clear'); beforeNight = null; }
+    else { beforeNight = weather; chooseWeather('night'); }
+  }
   // (2026-12-24) The menu makes the sound context and the engine's loops ahead, one step a frame, once the city stands:
   // together they were 190 ms of the click on Drive. ?earlySound=0: in the click, as before. Not on phones.
   let soundSteps = params.get('earlySound') === '0' || pageQuality.handheld ? null : (function* () {
@@ -2744,6 +2750,8 @@ async function start() {
     if (k === 'r') recover();
     if (k === 't' && !walking.player) race.start(car, raceStartBlocked());
     if (k === 'v') cycleWeather();
+    // (N: night, and back. After the other listeners: a mission's result card and a live race's invite take N first)
+    if (k === 'n') setTimeout(() => { if (!event.defaultPrevented) toggleNight(); }, 0);
     if (k === '0') changeMute(); // (M opens the city map: playground/index.js)
     if (k === 'b') { sound(); radio?.toggle(); }
     if (k === 'c' && walking.riding) return; // (the camera stays on the tumble)

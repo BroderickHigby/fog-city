@@ -101,7 +101,10 @@ export const WEATHER_LOOKS = Object.freeze({
   morning: Object.freeze({ wet: 0.06, night: 0.08 }),
   golden: Object.freeze({ wet: 0.06, night: 0.22 }),
   'blue-hour': Object.freeze({ wet: 0.06, night: 0.99 }),
-  night: Object.freeze({ wet: 0.06, night: 1 }),
+  // Night streets are damp (owner, 2026-12-28: "at nighttime, it needs to look more slick... reflections on the ground"):
+  // the wet pavement's pools and its reflection of the lamps run, under the soaked-road ramp (asphalt-wear.mjs AGED.soak).
+  // Looks only: the car's grip reads art/presets.js WEATHER_CHOICES roadFilm, which stays 0 at night.
+  night: Object.freeze({ wet: 0.4, night: 1 }),
 });
 
 /**

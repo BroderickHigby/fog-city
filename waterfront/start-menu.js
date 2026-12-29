@@ -109,7 +109,7 @@ export function fillControlGuide(container, raceTune, guns = false, pad = padPlu
     ],
     'Camera & sound': [
       ['Look around','Drag'], ['Look back','Hold Q'], ['Change camera','C'],
-      ['City map','M / L'], ['Bay FM','B'], ['Weather','V'], ['Sound','0'], ['Menu','Esc'],
+      ['City map','M / L'], ['Bay FM','B'], ['Night, or back','N'], ['Weather','V'], ['Sound','0'], ['Menu','Esc'],
     ],
     Controller: [
       ['Steer','Left stick'], ['Gas','RT'], ['Brake, then reverse','LT'], ['Boost',raceTune ? 'A / LB' : 'A'],
