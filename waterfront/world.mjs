@@ -39,6 +39,7 @@ import { SUPPRESS as retiredPortFootprints, CENTRAL_BULKHEADS, CENTRAL_ROOF_BOXE
 import { BALLPARK_TREES, replaceBallparkTiles } from './ballpark/records.mjs';
 import { gradeHarborWorld } from './harbor-grade/grade.mjs';
 import { gradeCourse, otherStreets } from './city-surfaces/course-grade.mjs';
+import { layGrades } from './city-surfaces/grade-pack.mjs';
 import { COURSES, START_COURSES, buildCourse } from './race/courses.mjs';
 import { gradeOpeningReturn } from './sticky/opening-grade.mjs';
 import { gradeHydeCrest } from './cablecar-jump/crest.mjs';
@@ -143,7 +144,7 @@ export const correctRoads = sourceRoads => correctMissionBayRoads(correctLombard
 // bytes: an FCWC pack, or its decoded tiles (start-area merge). `again` passes
 // the roads, shore and route of an earlier pass, so the full world built after a
 // start-area world keeps the same road objects (load-time/start-area.mjs).
-export const prepareWorld = (bytes, sourceRoads, boundary, again = null) => runSteps(prepareWorldSteps(bytes, sourceRoads, boundary, again));
+export const prepareWorld = (bytes, sourceRoads, boundary, again = null, grades = null) => runSteps(prepareWorldSteps(bytes, sourceRoads, boundary, again, grades));
 
 /** Tiles changed between two pauses. */
 const STEP_TILES = 24;
@@ -158,11 +159,37 @@ function* eachTile(tiles, change) {
   return out;
 }
 
+/** Every race course, one after the other, on the ground of this world (city-surfaces/course-grade.mjs). */
+function* gradeCourses(world, roads, route) {
+  // The race course carriageway as smooth as the real street (city-surfaces/course-grade.mjs).
+  Object.defineProperty(world, 'courseGrade', { value: gradeCourse(world, route), configurable: true, enumerable: false, writable: true });
+  yield;
+  // The opening sprint follows the north course exactly, so grade only its return
+  // carriageway and the independent courses. Shared streets keep their first grade.
+  const courseGrades = [gradeOpeningReturn(world, roads, route)];
+  yield;
+  for (const def of [...COURSES, ...START_COURSES]) {
+    if (def.north || def.opening || def.sameRoad) continue;
+    const c = buildCourse(roads, def);
+    const lap = c.closed ? c.route.lap : c.route;
+    // (`spare`: metres round the streets beside the course that keep their own ground)
+    courseGrades.push(gradeCourse(world, lap, { from: 0, to: lap.length, keep: [], append: true, sigma: 15, slopeSigma: 20, ...c.grade,
+      spare: c.grade?.spare ? otherStreets(roads, lap, c.grade.spare) : null }));
+    yield;
+  }
+  Object.defineProperty(world, 'courseGrades', { value: courseGrades, configurable: true, enumerable: false, writable: true });
+  // The Hyde St crest at Chestnut St, the cable car jump (cablecar-jump/crest.mjs), after the courses: a sample they graded keeps theirs.
+  Object.defineProperty(world, 'hydeCrest', { value: gradeHydeCrest(world, roads), configurable: true, enumerable: false, writable: true });
+  yield;
+  // The California St crest at Powell St, the California jump (california-jump/crest.mjs).
+  Object.defineProperty(world, 'californiaCrest', { value: gradeCaliforniaCrest(world, roads), configurable: true, enumerable: false, writable: true });
+}
+
 // The same steps with pauses between them, so the full world after a start-area world does not stop the
 // game for the whole build: whoever runs them (air-perf/start-queue.js) does a few milliseconds of it after a frame.
 // (The tiles come with their houses still packed, src/sim/pack.ts. A pass over all tiles asks with housesIn, by id, and
 // changes a ground with tileWith: so only the tiles that it changes make their houses.)
-function* prepareWorldSteps(bytes, sourceRoads, boundary, again = null) {
+function* prepareWorldSteps(bytes, sourceRoads, boundary, again = null, grades = null) {
   const roads = again?.roads ?? correctRoads(sourceRoads);
   const packTiles = bytes instanceof Uint8Array ? (yield* openColliderPackSteps(bytes)).tiles : bytes;
   let tiles = (yield* replaceLandmarkWorldSteps(packTiles, 'sf')).tiles;
@@ -224,28 +251,8 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again = null) {
   yield;
   addLombardWalls(world); // the kerb lines of Lombard Street's crooked block
   const route = again?.route ?? makeRoute(extendItinerary(buildItinerary(roads), roads));
-  // The race course carriageway as smooth as the real street (city-surfaces/course-grade.mjs).
-  Object.defineProperty(world, 'courseGrade', { value: gradeCourse(world, route), configurable: true, enumerable: false, writable: true });
-  yield;
-  // The opening sprint follows the north course exactly, so grade only its return
-  // carriageway and the independent courses. Shared streets keep their first grade.
-  const courseGrades = [gradeOpeningReturn(world, roads, route)];
-  yield;
-  for (const def of [...COURSES, ...START_COURSES]) {
-    if (def.north || def.opening || def.sameRoad) continue;
-    const c = buildCourse(roads, def);
-    const lap = c.closed ? c.route.lap : c.route;
-    // (`spare`: metres round the streets beside the course that keep their own ground)
-    courseGrades.push(gradeCourse(world, lap, { from: 0, to: lap.length, keep: [], append: true, sigma: 15, slopeSigma: 20, ...c.grade,
-      spare: c.grade?.spare ? otherStreets(roads, lap, c.grade.spare) : null }));
-    yield;
-  }
-  Object.defineProperty(world, 'courseGrades', { value: courseGrades, configurable: true, enumerable: false, writable: true });
-  // The Hyde St crest at Chestnut St, the cable car jump (cablecar-jump/crest.mjs), after the courses: a sample they graded keeps theirs.
-  Object.defineProperty(world, 'hydeCrest', { value: gradeHydeCrest(world, roads), configurable: true, enumerable: false, writable: true });
-  yield;
-  // The California St crest at Powell St, the California jump (california-jump/crest.mjs).
-  Object.defineProperty(world, 'californiaCrest', { value: gradeCaliforniaCrest(world, roads), configurable: true, enumerable: false, writable: true });
+  // The race courses as smooth as the real streets: as the build worked them out (city-surfaces/grade-pack.mjs), or worked out now.
+  if (!grades || !layGrades(world, grades)) yield* gradeCourses(world, roads, route);
   return { world, gates, boundary: shore, replacedPortBuildings, route, roads };
 }
 
@@ -266,7 +273,8 @@ export function waterfrontCurbs(northRoute, roads, world, route = northRoute) {
 // gets full(): it builds the citywide world with the same code and moves it
 // into the start world's objects. Until then, only start-area tiles exist.
 // pace(steps): runs the long parts, at once or (load-time/early-city.mjs) a little at a time; what comes out is the same.
-export async function loadWorld(fetchAsset = fetch, openingPack = null, openingTables = null, startArea = null, pace = runSteps, params = undefined) {
+// courseGrades: the race courses' heights as the build wrote them (city-surfaces/grade-pack.mjs), or a promise of them; null: they are worked out here.
+export async function loadWorld(fetchAsset = fetch, openingPack = null, openingTables = null, startArea = null, pace = runSteps, params = undefined, courseGrades = null) {
   async function read(file, format) {
     const response = await fetchAsset(CITY_ASSET_ROOT + 'tiles/sf/' + file);
     if (!response.ok) throw Error(file + ' returned ' + response.status);
@@ -350,7 +358,8 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     wholeShops(all);
     partTables = null;
   }
-  const result = await pace(prepareWorldSteps(Array.isArray(pack) ? pack : new Uint8Array(pack), roads, shore));
+  const grades = await Promise.resolve(courseGrades).catch(() => null);
+  const result = await pace(prepareWorldSteps(Array.isArray(pack) ? pack : new Uint8Array(pack), roads, shore, null, grades));
   // (the whole city is in: the packs' bytes, some 30 MB, would stay with the functions below for as long as the game runs)
   if (!startArea) pack = restNow = tableArea = null;
   let full = null;
@@ -381,7 +390,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
       tiles = mergeTiles((yield* openColliderPackSteps(new Uint8Array(pack))).tiles, restTiles);
       yield;
     }
-    const whole = yield* prepareWorldSteps(tiles, roads, shore, result);
+    const whole = yield* prepareWorldSteps(tiles, roads, shore, result, grades);
     yield;
     let grounds = whole.world; // (the tree clearance that the game asks later keeps this function, and so must not keep a second world)
     const next = all && (yield* prepareTablesSteps({ streetTrees: all['street-trees.json'], rawMarkings: all['street-markings.json'],

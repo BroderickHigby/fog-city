@@ -20,6 +20,9 @@ import { DRAWN_STARTS, FERRY_START } from './sticky/opening-starts.mjs';
 import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
 import { thriftyThree } from './load-time/three-thrift.mjs';
 import { PROGRAMS_PLACE, writeLists } from './load-time/program-files.mjs';
+import { gradedPlaces } from './city-surfaces/course-grade.mjs';
+import { packGrades } from './city-surfaces/grade-pack.mjs';
+import { prepareWorld } from './world.mjs';
 import { stepMarks } from './load-time/step-marks.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -129,6 +132,10 @@ const tableName = await writePack('street-tables-start', encoded);
 const restText = JSON.stringify(tableParts.rest), restTables = encodeTables(restText);
 if (decodeTables(restTables) !== restText) throw Error('Street table rest round trip failed');
 const restTableName = await writePack('street-tables-rest', restTables);
+// The race courses as the whole city has them: worked out here once, and not at every start (city-surfaces/grade-pack.mjs).
+const record = file => JSON.parse(tables[STREET_TABLES.indexOf(file)]);
+const grades = packGrades(prepareWorld(new Uint8Array(colliders), record('roads.json'), record('boundary.json')).world, gradedPlaces());
+const gradeName = await writePack('course-grades', grades);
 const { lods } = JSON.parse(await fs.readFile(path.join(source, 'models/humanoid-vat.json'), 'utf8')).models.adult;
 const walks = await Promise.all([0, 1].map(async i => {
   const bytes = await fs.readFile(path.join(source, 'models', 'humanoid-vat-adult-lod' + i + '.bin'));
@@ -343,8 +350,10 @@ await build({
             // Asked for when the game began (after its 1.7 MB script), they came last but one, and on a slow
             // processor that task then waited for them (2026-12-24, cloud at 12 Mbps: 'world' 1.2 s later).
             const tables = inflate(get(pick('./assets/${tableName}')), ${encoded.length}, pick('assets/${tableName}'));
+            const grades = inflate(get(pick('./assets/${gradeName}')), ${grades.length}, pick('assets/${gradeName}'));
             window.__fcOpeningExtras = () => ({
               tables,
+              grades,
               // The other street tiles and records: asked for once the near street is in (main.js upgradeWorld), or at once by
               // starts away from the Ferry Building.
               rest: late('${restName}', ${restColliders.length}),
