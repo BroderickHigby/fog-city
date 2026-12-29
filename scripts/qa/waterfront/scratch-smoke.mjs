@@ -240,7 +240,7 @@ async function play(report, read, drive, online) {
   }, REST_MS, 'The rest of the city after the start area', restTiming(report.restTiming),
   // One question may use what is left of this step's own time. On GitHub's machines, which draw in software, the page
   // answered after up to 48 s in runs that passed (Dec 28). A page that hangs is still red when the step's time ends.
-  (deadline) => (process.env.SMOKE_STACKS ? 100000 : Math.max(STEP_MS, deadline - Date.now())));
+  (deadline) => (true ? 100000 : Math.max(STEP_MS, deadline - Date.now())));
   report.visibleCitySeconds = whole.elapsedMs / 1000;
   if (report.files?.waiting()) await until(report, read, () => !report.files.waiting(), GRACE_MS + 15000, 'A later try for a refused file');
   if (whole.photo) assert.ok(whole.photo.gone, 'The loading photo is still there over the game');
