@@ -42,9 +42,9 @@ export function trackBed(roads, muni, ground) {
 
 // Jefferson Street ends at Aquatic Park, whose promenade and its ramp are built to the surveyed ground: x, z, radius.
 const SHORE_END = [-2476.6, -1327.1, 16];
-// Where a street ends at the foot (or the head) of steep stairs, the hill begins before the last house: the Filbert Steps, Vallejo and Baker Streets. A
+// Where a street ends at the foot (or the head) of steep stairs, the hill begins before the last house: the Filbert Steps, Vallejo and Baker Streets, Culebra Terrace. A
 // street cut level into it would leave a wall in front of the first step.
-const STAIR_ENDS = [[-854.2, -733.9, 12], [-1684.8, -286, 12], [-4516.8, 199, 12]];
+const STAIR_ENDS = [[-854.2, -733.9, 12], [-1684.8, -286, 12], [-4516.8, 199, 12], [-2508.2, -708, 14]];
 // The crossings at both ends of Lombard's crooked block, which lie nearly level on the survey: its posts, hedges and bricks are set to that ground.
 const LOMBARD_ENDS = [-5, LOMBARD_M + 5].map(u => [...lombardAt(u, 0), 18]);
 
