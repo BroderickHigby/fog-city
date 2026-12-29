@@ -37,6 +37,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     hills: Number.isFinite(kept.hills) ? kept.hills : DEFAULT_HILLS,
     massKg: Number.isFinite(kept.massKg) ? kept.massKg : RIDER.massKg,
     ftp: Number.isFinite(kept.ftp) ? kept.ftp : 250,
+    // (true once the rider gave an FTP: the start screen's question, front.js, or Menu → Trainer; it is not asked again)
+    ftpSet: kept.ftpSet === true,
     paint: PAINTS[kept.paint] ? kept.paint : DEFAULT_PAINT,
     pedalToDrive: kept.pedalToDrive !== false,
     units: kept.units === 'km' ? 'km' : 'mi',
@@ -74,6 +76,17 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   });
   link.setWeight(settings.massKg + RIDER.bikeKg);
   let sim = null;
+  // The start screen's trainer row (front.js) works before the game has loaded: a trainer chosen there connects now,
+  // and its button uses connectTrainer() from here on. Its FTP question lands in the settings.
+  const adopt = (device) => { if (!device) return; stopSim(); globalThis.__fcTrainerChosen = null; link.connect(device).then(() => { menuView?.refresh(); showStart(); }); };
+  globalThis.__fcTrainer = { connect: () => connectTrainer(), adopt };
+  globalThis.addEventListener?.('fc-trainer-chosen', () => adopt(globalThis.__fcTrainerChosen));
+  globalThis.addEventListener?.('fc-trainer-ftp', (e) => {
+    const watts = Number(e.detail?.watts);
+    if (!Number.isFinite(watts)) return;
+    settings.ftp = watts; settings.ftpSet = true;
+    persist(); menuView?.refresh();
+  });
   const source = () => (sim ? 'sim' : status.state === 'connected' || status.state === 'reconnecting' ? 'trainer' : null);
   // (a cadence-only sensor gives no watts: the keys and the trigger still pedal then)
   const powerSource = () => { const src = source(); return src === 'trainer' && !link.info().features.power ? null : src; };
@@ -198,6 +211,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
           // (the new share of the hills goes to the trainer at once, e.g. Off sends flat now)
           if (key === 'hills') { grade = Math.max(GRADE.min, Math.min(GRADE.max, street * value)); if (source() === 'trainer') link.setGrade(grade, { force: true }); }
           if (key === 'massKg') link.setWeight(value + RIDER.bikeKg);
+          if (key === 'ftp') settings.ftpSet = true;
           persist();
           menuView?.refresh();
         },
@@ -229,6 +243,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     const on = source() === 'trainer';
     startRow.querySelector('button').textContent = on ? 'Connect another trainer' : 'Connect smart trainer';
     startRow.querySelector('span').textContent = on ? statusLine() + ' · pedal to start' : status.state === 'idle' ? '' : statusLine();
+    // (the start screen's own trainer row, front.js, says the same)
+    globalThis.dispatchEvent?.(new CustomEvent('fc-trainer-status', { detail: { connected: on, name: status.name, text: startRow.querySelector('span').textContent } }));
   }
 
   function startSim() {
@@ -245,6 +261,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   globalThis.addEventListener?.('pagehide', persist);
   globalThis.document?.addEventListener?.('visibilitychange', () => { if (document.visibilityState === 'hidden') persist(); });
   if (params.get('trainer') === 'sim') startSim();
+  if (globalThis.__fcTrainerChosen) adopt(globalThis.__fcTrainerChosen); // (chosen on the start screen while the game loaded)
   if (params.get('bike') === '1') queueMicrotask(() => setBike(true));
 
   return {

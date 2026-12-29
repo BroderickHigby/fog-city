@@ -1,5 +1,8 @@
 // Keep the first real gesture while the street is being built. Only carry gas
 // across the handoff if the key is still physically down, or the player tapped.
+// The city loads behind this menu from the start (online.js, owner 2026-12-29: "it should be loading in the
+// background while they have the menu going"). Pressed before it is ready, the start waits for it (the loading
+// photo shows); once it is ready (finish), the button stays where it is and a press starts the race at once.
 import { bindRaceClick } from '../touch-driving.mjs';
 import { openingHintNow } from '../race/opening-prize.mjs';
 
@@ -25,13 +28,14 @@ export function earlyRace({ $, play, pause, online }) {
   const { signal } = controller;
   const held = new Set();
   let pending = null;
+  let ready = null; // (the game's start, once the city is ready and nobody had pressed yet)
   function active() {
     return !document.hidden && !intro.hidden && !intro.classList.contains('grid-options')
       && intro.classList.contains('grid-start') && !$('game-recovery').open;
   }
   function show() {
     hint.textContent = pending ? 'Get ready' : openingHintNow();
-    button.textContent = pending ? 'Cancel start' : online ? 'Play Online' : 'Start race';
+    button.textContent = pending ? 'Cancel start' : 'Start race';
     online?.choose(!pending);
     button.classList.toggle('waiting', Boolean(pending));
   }
@@ -44,6 +48,7 @@ export function earlyRace({ $, play, pause, online }) {
   }
   function arm(tapped) {
     if (!active() || pending) return;
+    if (ready) { go(tapped); return; }
     pending = { tapped };
     show();
     play();
@@ -71,16 +76,27 @@ export function earlyRace({ $, play, pause, online }) {
   $('start-options').addEventListener('click', cancel, { signal });
   show();
   if (document.activeElement === document.body) button.focus({ preventScroll: true });
+  function close() {
+    controller.abort();
+    box.remove();
+    online?.done();
+    pending = null;
+    ready = null;
+    held.clear();
+  }
+  // (the city is ready: the same start as a press that waited for it)
+  function go(tapped) {
+    play();
+    if (ready(tapped, held)) close();
+    else held.clear();
+  }
   return {
     cancel,
     finish(start) {
-      controller.abort();
-      box.remove();
-      const started = Boolean(pending) && active() && start(pending.tapped, held);
-      if (pending && !started) cancel();
-      online?.done();
-      pending = null;
-      held.clear();
+      if (!pending) { ready = start; return; } // (the menu stays as it is: the next press starts at once)
+      const started = active() && start(pending.tapped, held);
+      if (!started) { cancel(); ready = start; return; }
+      close();
     },
   };
 }
