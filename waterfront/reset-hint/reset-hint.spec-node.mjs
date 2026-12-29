@@ -165,6 +165,10 @@ test('the view: one element, the pad edge resets once, nothing when not driving 
   assert.equal(resets, 2, 'on foot it puts the player back at the wheel, as key R does (issue 518)');
   pressed.v = true; tick({ driving: false, onFoot: true, menuOpen: true }); pressed.v = false; tick({ driving: false, onFoot: true });
   assert.equal(resets, 2, 'on foot, but not with the menu open');
+  pressed.v = true; tick({ gears: true }); pressed.v = false; tick({});
+  assert.equal(resets, 2, 'a riding trainer has the button for its gears');
+  // (nobody pedals on foot, and the trainer reads no D-pad there: main.js says so, and the press brings the car back)
+  assert.match(readFileSync(new URL('../main.js', import.meta.url), 'utf8'), /resetHint\.update\(\{.*gears: trainer\.dpad\(\) && !walking\.player && /);
   assert.equal(view.info().device, 'pad');
   tick({ tumble: { flipped: true, settled: true, t: 1, still: 1 }, resetIn: 1 });
   assert.equal(view.info().shown, true);
