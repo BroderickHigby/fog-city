@@ -39,6 +39,22 @@ function surveyScottPierTile(tile) {
 }
 
 /**
+ * The level streets' shore (waterfront/road-level/index.mjs levelTile; a drift guard holds its
+ * lines). A levelled tile keeps the survey it had, and where that says nothing, the shipped ground's
+ * own cells answer: a wet cell leaves it to the levelled lattice (null), a dry one says dry. The
+ * slice keeps those shipped cells as the tile's `levelWater`. Without an earlier survey the field
+ * never says sea, and the height of the ground need not ask it (neverSea).
+ */
+function surveyLevelTile(tile, record) {
+  const ground = tile.ground, from = record?.levelWater;
+  if (!ground || !from) return tile;
+  const inner = ground.surveyedWater, water = from.water;
+  const cell = (v, v0, most) => Math.min(most - 1, Math.max(0, Math.floor((v - v0) / from.cellSizeM + .5)));
+  const surveyedWater = (x, z) => inner?.(x, z) ?? (water[cell(z, from.z0, from.nz) * from.nx + cell(x, from.x0, from.nx)] === 1 ? null : false);
+  return { ...tile, ground: { ...ground, neverSea: !inner, surveyedWater } };
+}
+
+/**
  * The game attaches some tile water surveys as functions (tile.ground.surveyedWater). A slice
  * names them and the core attaches them again with the game's own function, in the slice's order.
  * The exporter refuses a slice whose tiles carry a survey that is not listed here (it tells which
@@ -48,7 +64,10 @@ export const WATER_SURVEYS = Object.freeze({
   pier41: surveyPier41WaterTile,
   hydeClubs: surveyHydeClubsTile,
   scottPier: surveyScottPierTile,
+  level: surveyLevelTile,
 });
+/** The order in which the game attaches them (waterfront/world.mjs: the Marina's grades, the level streets, then the piers' sites). */
+export const WATER_SURVEY_ORDER = Object.freeze(['scottPier', 'level', 'pier41', 'hydeClubs']);
 
 function restoreField(g) {
   if (!g) return null;
@@ -74,7 +93,7 @@ export function restoreWorld(slice) {
     for (const name of t.waterSurveys ?? []) {
       const survey = WATER_SURVEYS[name];
       if (!survey) throw Error('unknown water survey ' + name);
-      tile = survey(tile);
+      tile = survey(tile, t);
     }
     return tile;
   });

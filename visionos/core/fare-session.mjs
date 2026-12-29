@@ -24,7 +24,7 @@ import { kerbFree } from '../../waterfront/fare-kerb.mjs';
 import { createTaximeter, priceFare, scoreRide, controlSeconds, creditTrafficStop, dollars, signedDollars } from '../../waterfront/taximeter.mjs';
 import { createPassengerDoor } from '../../waterfront/passenger-door.mjs';
 import { localHail, streetHail, clearHail } from '../../waterfront/promenade/crowd.mjs';
-import { fareDirection, fareArrows } from '../../waterfront/fare-arrows.mjs';
+import { goalDirection, mapArrow } from '../../waterfront/goal-arrow.mjs';
 import { MathUtils } from 'three';
 
 /** A fare's phase as the frame's `farePhase` (journey.mjs: fare.phase). */
@@ -321,12 +321,11 @@ export function createFareSession(host, options = {}) {
     return true;
   }
 
-  /** The way to the fare's stop from the cab (fare-arrows.mjs fareDirection on the booked streets), or null. */
+  /** The way to the fare's stop from the cab, straight at it (goal-arrow.mjs goalDirection: one arrow, no turn by turn), or null. */
   function direction(car) {
     const stop = target();
     if (!stop) return null;
-    const route = host.navigation();
-    return fareDirection(route, stop, car, route.nearest(car.x, car.z));
+    return goalDirection(stop, car);
   }
 
   /**
@@ -343,7 +342,8 @@ export function createFareSession(host, options = {}) {
     const distance = Math.hypot(car.x - x, car.z - z);
     const approach = MathUtils.smoothstep(distance, 7, 22);
     const far = MathUtils.smoothstep(distance, 12, 40), w = Math.max(1, Math.min(5, distance / 150));
-    const arrows = fareArrows(fare.streetRoute, stop, car);
+    // (markers.js: no chevrons on the road since the one arrow, 39061b55)
+    const arrows = [];
     // (markers.js: the stand-in rider 3.1 m off the stop toward the kerb, shown at a pickup when the
     // game has no crowd: main.js `createMarkers(scene, ground, !promenade)`)
     const { heading } = stop, rx = x + Math.cos(heading) * FARE_MARK.rider.out, rz = z + Math.sin(heading) * FARE_MARK.rider.out;
@@ -392,7 +392,7 @@ export function createFareSession(host, options = {}) {
     const pos = route.nearest(car.x, car.z);
     let arrow = null, dir = null, name = null, note = '';
     if (stop) {
-      const { metres: distance, bearing: turn } = fareDirection(route, stop, car, pos);
+      const { metres: distance, bearing: turn } = goalDirection(stop, car);
       const pickup = fare.phase === 'pickup';
       const boarding = pickup && ['approaching', 'boarding'].includes(riderState);
       const close = distance < (fare.manual ? 8 : 5);
@@ -449,7 +449,7 @@ export function createFareSession(host, options = {}) {
 
   /** sticky/index.js hud's arrow words for the park ride: `label · 120 m` or `· 3.4 km`. */
   function parkArrow(stop, car) {
-    const { bearing, metres: d } = fareDirection(fare.streetRoute, stop, car);
+    const { bearing, metres: d } = goalDirection(stop, car);
     const label = fare.phase === 'drop' ? FARE_WORDS.parkArrowDrop : FARE_WORDS.parkArrowPickup;
     return { words: label + ' · ' + (d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km'), bearing, metres: d, hidden: d < 8 };
   }

@@ -14,20 +14,23 @@
 //
 // Both come from the game's own model (grade.mjs buildGradeModel) over the slice's roads, measured,
 // as world.mjs gradeHarborWorld measures it, on the ground as it was before the game graded the
-// lattice under the walkways and lots: the slice's `harbor` record holds the samples the grade
-// changed on the slice's tiles, as they were (`original`: [tile id, sample index, height]), and the
-// slice's ground is the graded one. visionos/tools/export-slice.mjs fails unless what this gives
+// lattice under the walkways and lots: the slice's `harbor` record holds the samples that grade or
+// a later one (the course grades, the crests) changed on the slice's tiles, as they were when the
+// harbour's grade read them (`original`: [tile id, sample index, height]), and the slice's ground is
+// the graded one. visionos/tools/export-slice.mjs fails unless what this gives
 // equals the game's own createHarborGrade along the drive's ways; the lines of index.js followed
 // here are pinned by visionos/tests/drift-guard.spec-node.mjs.
 import { buildGradeModel, harborSurfaces, railingCircles, circleIndex, originalGround } from '../../waterfront/harbor-grade/grade.mjs';
-import { meshGroundHeight } from '../../src/sim/world.ts';
+import { meshGroundHeight, heightOnField, cellKey } from '../../src/sim/world.ts';
+import { TILE_SIZE_M } from '../../src/geo/project.ts';
 
 /** index.js: `const nearby = (car, r = 9) => near(car.x, car.z, r);` (metres). */
 export const HARBOR = Object.freeze({ nearM: 9 });
 
 /**
- * The ground before the grade (grade.mjs originalGround over the samples gradeHarborWorld changed):
- * each field the record names copied with its samples put back, the slice's ground elsewhere.
+ * The ground before the grade, as gradeHarborWorld reads it to build its model (world.ts
+ * meshGroundReader on the ungraded world: a tile's lattice where its survey does not say sea, else
+ * 0): each field the record names copied with its samples put back, the slice's ground elsewhere.
  */
 export function harborGroundBefore(record, world) {
   const fields = new Map(world.tiles.filter((t) => t.ground).map((t) => [t.tileId, t.ground]));
@@ -38,7 +41,13 @@ export function harborGroundBefore(record, world) {
     if (!original.has(g)) original.set(g, { ...g, heights: g.heights.slice() });
     original.get(g).heights[k] = height;
   }
-  return originalGround(Object.create(world, { harborGrade: { value: { original } } }));
+  const before = Object.create(world, { harborGrade: { value: { original } } });
+  if (!world.tileGround) return originalGround(before);
+  return (x, z) => {
+    const g = world.tileGround.get(cellKey(Math.floor(x / TILE_SIZE_M), Math.floor(z / TILE_SIZE_M)));
+    if (!g) return meshGroundHeight(world, x, z);
+    return g.surveyedWater?.(x, z) !== true ? heightOnField(original.get(g) ?? g, x, z) : 0;
+  };
 }
 
 /**

@@ -21,7 +21,7 @@ import { createField, stepRivals, gridSlots, orderFor, standings, carView, FIELD
 import { receiveHit, daxCircles, daxBody, daxGain, readyCells, daxPoseAt } from '../../waterfront/race/rival-driver.mjs';
 import { activeTune } from '../../waterfront/race/tune.mjs';
 import { createRaceCar, stepRaceCar, settleRaceCar } from '../../waterfront/race/race-car.mjs';
-import { BOOST, gainBoost, pipsReady, firing, inSlipstream, nearMisses, createLaunch, stepLaunch, LAUNCH } from '../../waterfront/race/boost.mjs';
+import { BOOST, createBoost, gainBoost, pipsReady, firing, inSlipstream, nearMisses, createLaunch, stepLaunch, LAUNCH } from '../../waterfront/race/boost.mjs';
 import { bandPace } from '../../waterfront/race/rival-rail.mjs';
 import { createPickups, stepPickups } from '../../waterfront/race/pickups.mjs';
 import { windowedRoute, coursesByDistance } from '../../waterfront/race/courses.mjs';
@@ -743,6 +743,9 @@ export function createRaceSession(env, options = {}) {
     active: () => RACE_ACTIVE.includes(state.phase) || state.phase === 'offered',
     /** The race key map drives the car while the race tune does (main.js tuneNow). */
     keyMap: () => locked(state),
+    /** The race car's NOS meter (race/index.js car3.boost): its bottles come over to the street's after the race. */
+    boostMeter: () => rc.boost,
+    emptyBoost() { rc = { ...rc, boost: createBoost(0) }; },
     crossed: () => crossedAt.has('player'),
     crossedAt: (key) => crossedAt.get(key) ?? null,
     standings: () => standings(cars()),

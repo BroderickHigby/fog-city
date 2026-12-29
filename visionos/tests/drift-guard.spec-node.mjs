@@ -12,21 +12,33 @@ test('the controller mapping is still main.js manualInput', () => {
   assert.ok(manual.length > 200, 'main.js manualInput found');
   const dz = MANUAL.stickDeadZone;
   assert.ok(manual.includes(`Math.abs(axis) > ${dz} ? (Math.sign(axis) * (Math.abs(axis) - ${dz})) / ${1 - dz} : 0`), 'stick dead zone');
-  assert.ok(manual.includes('throttle: pedalTarget ? keyPedal : (pad?.buttons[7]?.value ?? 0) - (pad?.buttons[6]?.value ?? 0)'), 'triggers: RT gas, LT brake and reverse');
-  assert.ok(manual.includes("brake: foot(' ') ? 1 : (pad?.buttons[5]?.value ?? 0)"), 'RB hand brake');
-  assert.ok(manual.includes('kickdown: foot(\'shift\') || !!pad?.buttons[11]?.pressed'), 'kickdown on the right stick click');
-  assert.ok(/handbrake: touchDriving \? touch\.has\('drift'\) : foot\(' '\) \|\| \(pad\?\.buttons\[5\]\?\.value \?\? 0\) > \.5/.test(main), 'hand brake threshold');
+  assert.ok(manual.includes('[PAD.a, PAD.b, 5, 6, 7].some((i) => pad.buttons[i]?.value > 0.05)'), 'the controller drives once A, B, RB, LT or RT is pressed');
+  // (pad-buttons.mjs: RT gas and LT brake, the brake winning; B off the gas brakes as it drifts; A the boost; B or RB the drift)
+  assert.ok(manual.includes("const pads=Math.min(padPedals(pad), -padDriftBrake(pad, { quiet: padInMenu, gas: pad?.buttons?.[PAD.rt]?.value ?? 0, speed: car.speed }) || 1), pedalTarget=reverse ? -1 : Number(foot('w','arrowup') || (race.nos().firing && pads>=0));"), 'pedals: the triggers, and B off the gas');
+  assert.ok(manual.includes('throttle: pedalTarget ? keyPedal : pads,'), 'the keys, else the pads');
+  assert.ok(manual.includes("boost: foot('shift') || padBoost(pad, { quiet: padInMenu }),"), 'A boosts');
+  assert.ok(manual.includes("brake: foot(' ') ? 1 : padDrift(pad, { quiet: padInMenu }),"), 'B or RB drifts');
+  assert.ok(main.includes(`const drifting = !trialHeld && (touchDriving ? touch.has('drift') : foot(' ') || padDrift(pad, { quiet: padInMenu }) > ${String(MANUAL.handbrakeOn).replace(/^0/, '')});`), 'the drift is held past half the button');
+  const core = readFileSync(new URL('../core/drive-core.mjs', import.meta.url), 'utf8');
+  assert.ok(core.includes('const pads = Math.min(padPedals(P), -padDriftBrake(P, { gas: finite(pad.rt), speed: car.speed }) || 1);'), 'the core reads the pads so');
+  assert.ok(core.includes('return advance(handInput(false, false, pads, wheel, 0, padDrift(P), padBoost(P), padDrift(P) > MANUAL.handbrakeOn), null);'), 'and drives with them');
 });
 
 test('the digital pedals and steering are still main.js manualInput', () => {
-  assert.ok(manual.includes('keySteer = keyboardSteering(keySteer, keyTurn, car.speed, DT);'));
-  assert.ok(manual.includes(`keyPedal+=Math.sign(pedalTarget-keyPedal)*Math.min(Math.abs(pedalTarget-keyPedal),DT*${MANUAL.pedalRate});`), 'pedal ramp');
+  assert.ok(manual.includes('keySteer = keyboardSteering(keySteer, keyTurn, car.speed, DT, RACE_KEYS);'), 'the race\'s key rates');
+  assert.ok(manual.includes(`keyPedal+=Math.sign(pedalTarget-keyPedal)*Math.min(Math.abs(pedalTarget-keyPedal),DT*(pedalTarget<0 && car.speed>1 ? RACE_KEYS.brakeRamp : ${MANUAL.pedalRate}));`), 'pedal ramp, the brake key quicker');
   assert.ok(manual.includes('if(keyPedal*pedalTarget<0 || pedalTarget===0)keyPedal=0;'), 'pedal reset');
   assert.ok(manual.includes(`const easedSteer=keySteer*(${String(MANUAL.easeBase).replace(/^0/, '')}+${String(MANUAL.easeGain).replace(/^0/, '')}*Math.abs(keySteer));`), 'eased steering');
+  const core = readFileSync(new URL('../core/drive-core.mjs', import.meta.url), 'utf8');
+  assert.ok(core.includes('keyPedal += Math.sign(pedalTarget - keyPedal) * Math.min(Math.abs(pedalTarget - keyPedal), DT * (pedalTarget < 0 && car.speed > 1 ? RACE_KEYS.brakeRamp : MANUAL.pedalRate));'), 'the core ramps so');
+  assert.ok(core.includes('const pedalTarget = reverse ? -1 : Number(gas || (streetBoost.meter().firing && pads >= 0));'), 'a burst holds the gas unless the brake is down');
 });
 
 test('the tyre contact on the street is still main.js tireHeight', () => {
-  assert.ok(main.includes('return shore === null ? curbs.contact(x, z) || streetcars.contact(x, z) || surface.height(x, z)'), 'kerb, then the surface');
+  assert.ok(main.includes('return shore === null ? curbs.contact(x, z) || streetcars.contact(x, z) || highwayMedian(x, z) || surface.height(x, z)'), 'kerb, the boarding island, the Great Highway\'s median, then the surface');
+  assert.ok(main.includes('const highwayMedian = medianContact();'), 'the median as the game makes it');
+  const core = readFileSync(new URL('../core/drive-core.mjs', import.meta.url), 'utf8');
+  assert.ok(core.includes('return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z);'), 'the core\'s tyres the same');
   assert.ok(main.includes('roadFeel = surface.sample(car, suspension, curbs.contact);'));
   assert.ok(main.includes("const limits = carLimits(car, suspension, roadFeel.wheels, wetness, { manual: mode === 'driver' && !handlingDoor,"));
   assert.ok(main.includes('suspension = collisionJolt(suspension, before, advanced, contacts, DT);'));

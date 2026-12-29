@@ -59,3 +59,52 @@ export function cabDoorNode(cabin = cabCabin()) {
   const expression = CAB_DOOR_LINE.match(/getObjectByName\((.+)\);$/)[1];
   return new Function('cabin', `return ${expression};`)(cabin);
 }
+
+/** waterfront/vehicle.js createCab: the move the fare's rider makes through an open car's own door. */
+export const CAB_DOOR_MOVE_LINE = 'const doorMove = readDoorMove(model, cabin);';
+
+/** A glTF accessor's VEC3 floats, as three's loader reads them into a geometry's attribute. */
+function vec3s(json, bin, index) {
+  const a = json.accessors[index], view = json.bufferViews[a.bufferView];
+  if (a.componentType !== 5126 || a.type !== 'VEC3' || a.sparse) throw Error('a cab mesh position that is not plain VEC3 floats');
+  const stride = view.byteStride ?? 12, base = (view.byteOffset ?? 0) + (a.byteOffset ?? 0);
+  const out = [];
+  for (let i = 0; i < a.count; i++) {
+    const o = base + i * stride;
+    out.push([bin.readFloatLE(o), bin.readFloatLE(o + 4), bin.readFloatLE(o + 8)]);
+  }
+  return out;
+}
+
+/**
+ * The move the fare's rider makes through the cab's curb-side door, as vehicle.js reads it from the
+ * model the browser loads (boarding/index.js readDoorMove over driver-door/index.js readDoors): null
+ * unless the cab is open (a convertible's door is the one move), else the game's own doorMove for
+ * that door and its seat's hip. readDoors measures the door's meshes in the door's own frame with
+ * its swing at rest; the cab's doors are leaves of its `cab` node with a place and no turn of their
+ * own (this refuses any other), so the meshes' points are the door's frame already.
+ */
+export async function cabDoorMove(model = CAB_MODEL, cabin = cabCabin(model)) {
+  const { doorMove } = await import('../../waterfront/boarding/door-move.mjs');
+  if (cabin?.bodyStyle !== 'convertible') return null;
+  const seat = cabin.frontRight ?? cabin.rearRight;
+  const name = cabin.frontRight ? 'door_FR' : 'door_RR';
+  const bytes = readFileSync(new URL(model, root)), json = cabJSON(model);
+  const jsonLength = bytes.readUInt32LE(12), bin = bytes.subarray(20 + jsonLength + 8);
+  const node = json.nodes.find((n) => n.name === name), x = node?.extras ?? {};
+  if (!node || !Number.isFinite(x.openAngle) || x.openAngle === 0) return doorMove(undefined, seat?.hip);
+  if (x.hingeAxis && !(Math.abs(x.hingeAxis[1]) > 0.9)) return doorMove(undefined, seat?.hip);
+  if (node.rotation || node.scale || node.matrix || node.children?.length) throw Error(`the cab's ${name} turns, scales or has parts: follow driver-door/index.js readDoors in visionos/tools/cab-model.mjs`);
+  const parent = json.nodes.find((n) => n.children?.includes(json.nodes.indexOf(node)));
+  const root0 = json.scenes[json.scene ?? 0].nodes.map((i) => json.nodes[i]);
+  for (const n of [parent, ...root0]) if (n && (n.translation || n.rotation || n.scale || n.matrix)) throw Error(`the cab's ${n.name} node moves its doors: follow driver-door/index.js readDoors in visionos/tools/cab-model.mjs`);
+  // (Float32 places, as three keeps them; readDoors rounds the hinge to a millionth)
+  const hinge = (node.translation ?? [0, 0, 0]).map((n) => Math.round(Math.fround(n) * 1e6) / 1e6);
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (const primitive of json.meshes[node.mesh].primitives) for (const p of vec3s(json, bin, primitive.attributes.POSITION)) {
+    for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], p[k]); max[k] = Math.max(max[k], p[k]); }
+  }
+  if (!(max[2] > -min[2])) return doorMove(undefined, seat?.hip); // (hinged at the rear: not handled)
+  const door = { hinge, openAngle: x.openAngle, length: max[2], beltY: hinge[1] + max[1], thickness: hinge[0] < 0 ? max[0] : -min[0], sillY: Number.isFinite(x.sillY) ? x.sillY : hinge[1] };
+  return doorMove(door, seat?.hip);
+}

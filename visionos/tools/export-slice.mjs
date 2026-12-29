@@ -31,6 +31,7 @@ import { SKYLINE_LANDMARKS } from '../../waterfront/city/landmarks.js';
 import { CURB_HEIGHT, CURB_BASE_LIFT } from '../../waterfront/curbs.mjs';
 import { RECORDED } from '../../waterfront/car-sound.mjs';
 import { createParked } from '../../waterfront/parked.mjs';
+import { parkedLevel, thinParked } from '../../waterfront/parked-share.mjs';
 import { placeShowCars } from '../../waterfront/sports-cars.mjs';
 import { sportsVehicles, streetVariant } from '../../waterfront/street-vehicles.mjs';
 import { spawnCab } from '../../waterfront/journey.mjs';
@@ -55,7 +56,8 @@ import { createHarbor, HARBOR } from '../core/harbor.mjs';
 import { gamePublicArt } from './game-public-art.mjs';
 import { createSliceArt, LOOP_REACH } from '../core/public-art.mjs';
 import { restoreTraffic } from '../core/slice-traffic.mjs';
-import { SLICE_FORMAT, SLICE_FORMAT_VERSION, WATER_SURVEYS, restoreWorld } from '../core/slice-world.mjs';
+import { SLICE_FORMAT, SLICE_FORMAT_VERSION, WATER_SURVEYS, WATER_SURVEY_ORDER, restoreWorld } from '../core/slice-world.mjs';
+import { levelSource } from '../../waterfront/road-level/index.mjs';
 import { SLICES, COURSE_LINE } from '../core/slices.mjs';
 import { gameCredits } from './credits.mjs';
 import { cableLineRecord } from '../core/cable-cars.mjs';
@@ -395,30 +397,31 @@ async function kitRecord({ loaded, points, reach }) {
 }
 
 /**
- * The Marina harbour's grade (waterfront/harbor-grade): the samples of the slice's tiles that the
- * game's grade changed (world.mjs gradeHarborWorld), as they were, so that the core measures the
- * game's own model on the same ground the game did ([tile id, sample index, height], in the grade's
- * order).
+ * The Marina harbour's grade (waterfront/harbor-grade): the ground as world.mjs gradeHarborWorld read
+ * it to build its model, where the slice's tiles hold another now: each sample that the harbour's
+ * grade or a later one changed (the course grades, the opening return, the two crests, in world.mjs's
+ * order) as it was before the first of them ([tile id, sample index, height], the harbour's changes
+ * first, in each grade's order), so that the core measures the game's own model on the same ground
+ * the game did.
  */
 function harborRecord({ world, heldTiles }) {
   const graded = world.harborGrade;
   if (!graded) throw Error('the loaded city is not graded by the harbour');
+  const later = [world.courseGrade, ...(world.courseGrades ?? []), world.hydeCrest, world.californiaCrest].filter(Boolean);
+  for (const grade of later) if (!Array.isArray(grade.undo)) throw Error('a grade after the harbour\'s keeps no undo record: follow world.mjs in visionos/tools/export-slice.mjs harborRecord');
   const tileOf = new Map(world.tiles.filter((t) => t.ground).map((t) => [t.ground, t.tileId]));
-  const original = [];
-  for (const [g, k, before] of graded.undo) {
+  const original = [], seen = new Map();
+  for (const grade of [graded, ...later]) for (const [g, k, before] of grade.undo) {
     const id = tileOf.get(g);
-    if (id === undefined) throw Error('the harbour\'s grade changed a field no tile holds');
+    if (id === undefined) throw Error('a grade changed a field no tile holds');
+    if (!seen.has(g)) seen.set(g, new Set());
+    if (seen.get(g).has(k)) continue;
+    seen.get(g).add(k);
     if (heldTiles.has(id)) original.push([id, k, before]);
   }
   return { source: 'waterfront/harbor-grade/grade.mjs', original };
 }
 
-/**
- * What the core makes of the slice's harbour record (core/harbor.mjs over the slice's world and
- * streets) against the game's own createHarborGrade on the whole city, every 2 m along the drive's
- * ways and every 0.5 m across, out to `out` m: the walkways' contact under a tyre and the railing's
- * circles round a car.
- */
 async function checkHarbor({ loaded, slice, points, out }) {
   const game = await gameHarbor(loaded);
   const mine = createHarbor(JSON.parse(JSON.stringify(slice.harbor)), restoreWorld(slice), slice.roads);
@@ -652,7 +655,9 @@ export async function gameParked(loaded) {
     const T = await import('three');
     const { addBakeryCourt, bakeryDrawLift } = await import('../../waterfront/pier45/bakery-court.js');
     const { createSouthWaterfront } = await import('../../waterfront/south-waterfront/index.js');
-    const parked = createParked(world, roads, route, loaded.parking);
+    // (parked-share.mjs: how many parked cars the city has; none today, and the same cars at every level)
+    const level = parkedLevel();
+    const parked = createParked(world, roads, route, loaded.parking, level);
     const kerb = parked.cars.slice(), base = new Map(kerb.map((v) => [v.id, v.model.id]));
     const ground = (x, z) => roadGround(world, x, z);
     const { routeCurbs } = waterfrontCurbs(route, roads, world, route);
@@ -660,29 +665,31 @@ export async function gameParked(loaded) {
     const presidio = createPresidioSite({ world, roads, routeCurbs });
     // (sky.waterY is 0 when the game loads: low-sky.js, atmosphere.js)
     const southWaterfront = createSouthWaterfront(new T.Scene(), { world, ground, roads, waterY: 0, quality: 'high', shadows: false, benchModels: true });
-    const landing = landingParkedCars(southWaterfront.deckHeight);
+    const { yardParkedCars } = await import('../../waterfront/marina-landmarks/fort-mason-yard.mjs');
+    const terrainGround = (x, z) => meshGroundHeight(world, x, z);
+    const allLanding = landingParkedCars(southWaterfront.deckHeight);
+    const lots = level > 0 ? thinParked([...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...allLanding,
+      ...yardParkedCars(terrainGround), ...steinerParkedCars(world), ...lombardQueueCars(world)], level) : [];
+    const landing = lots.filter((v) => allLanding.includes(v));
     for (const v of landing) base.set(v.id, v.model.id);
-    parked.cars.push(...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landing);
-    parked.cars.push(...steinerParkedCars(world));
-    parked.cars.push(...lombardQueueCars(world));
+    parked.cars.push(...lots);
     placeShowCars(parked.cars, [{ ...spawnCab(world, route, startMetre('ferry')), reach: 520 }, spawnCab(world, route, startMetre('marina'))], sportsVehicles);
     for (const v of parked.cars) v.model = streetVariant(v.model, v.seed >>> 20);
     await new Promise((done) => setImmediate(done));
-    return { fleet: parked, cars: parked.cars, kerb, landing, base, deckAt: southWaterfront.deckHeight, drawLift: bakeryDrawLift };
+    return { fleet: parked, cars: parked.cars, kerb, landing, level, base, deckAt: southWaterfront.deckHeight, drawLift: bakeryDrawLift };
   } finally {
     console.warn = warn;
   }
 }
 /** The lines of waterfront/main.js that gameParked follows. */
 const PARKED_LINES = [
-  'parked = createParked(world, roads, route, parking);',
+  'parked = createParked(world, roads, route, parking, parkedLevel());',
   'const { routeCurbs, northSegments } = waterfrontCurbs(northRoute, roads, world, route);',
   'const presidio = createPresidioSite({ world, roads, routeCurbs });',
   'const bakeryCourt = addBakeryCourt(scene,world);',
   'const southWaterfront = createSouthWaterfront(scene, { world, ground, roads, waterY: sky.waterY, quality, shadows: !low, benchModels: true });',
-  'parked.cars.push(...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landingParkedCars(southWaterfront.deckHeight));',
-  'parked.cars.push(...steinerParkedCars(world)); // alamo-square: parked cars on Steiner at Postcard Row',
-  'parked.cars.push(...lombardQueueCars(world)); // lombard: the queue at Hyde waiting to drive down the bends',
+  'if (parkedLevel() > 0) parked.cars.push(...thinParked([...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landingParkedCars(southWaterfront.deckHeight),',
+  '...yardParkedCars(terrainGround), ...steinerParkedCars(world), ...lombardQueueCars(world)]));',
   'placeShowCars(parked.cars, [{...spawnCab(world, northRoute, startPositions.ferry), reach: 520}, spawnCab(world, northRoute, startPositions.marina)], sportsVehicles);',
   'for (const v of parked.cars) v.model = streetVariant(v.model, v.seed >>> 20);',
 ];
@@ -704,7 +711,7 @@ function sliceParked(def, game, part, parking, distance, decks) {
   const rules = parking.rules.filter((rule) => edgeIds.has(rule.edge));
   // (the world and the roads as the core restores them from the slice's text)
   const text = JSON.parse(json({ format: SLICE_FORMAT, formatVersion: SLICE_FORMAT_VERSION, ...part }));
-  const own = createParked(restoreWorld(text), text.roads, makeRoute(text.itinerary), { rules });
+  const own = createParked(restoreWorld(text), text.roads, makeRoute(text.itinerary), { rules }, game.level);
   const byId = new Map(game.kerb.map((v) => [v.id, v]));
   const same = (v) => {
     const g = byId.get(v.id);
@@ -723,7 +730,7 @@ function sliceParked(def, game, part, parking, distance, decks) {
   const lots = {};
   const lotIds = new Set();
   if (game.landing.some((g) => distance(g.home.x, g.home.z) <= def.buffer)) {
-    const mine = landingParkedCars(makeSouthDeck({ decks: JSON.parse(JSON.stringify(decks)) }));
+    const mine = thinParked(landingParkedCars(makeSouthDeck({ decks: JSON.parse(JSON.stringify(decks)) })), game.level);
     const lot = (v, model) => JSON.stringify([v.id, v.home.x, v.home.z, v.home.y, v.home.heading, v.seed, model, v.drawRange]);
     if (mine.length !== game.landing.length) throw Error(`Pier 3's landing: the slice's decks give ${mine.length} cars, the game's ${game.landing.length}`);
     mine.forEach((v, i) => {
@@ -740,6 +747,7 @@ function sliceParked(def, game, part, parking, distance, decks) {
   }
   return {
     rules,
+    level: game.level,
     absent: own.cars.filter((v) => !keptIds.has(v.id)).map((v) => v.id),
     show: game.cars.filter((g) => g.show && (keptIds.has(g.id) || lotIds.has(g.id))).map((g) => ({ id: g.id, model: g.model.id, tint: g.tint, occupied: Boolean(g.occupied) })),
     count: kept.length,
@@ -881,28 +889,42 @@ function typed(v) {
 }
 
 /**
- * Which of WATER_SURVEYS put this tile's surveyedWater there. Applied to the tile without it, the
- * game's function either gives back the same function (pier41), or a function of its own that
- * answers as the tile's does at every point of a half-metre grid over the whole tile (the clubs'
- * shore, which the game makes afresh for the tile it replaces).
+ * Which of WATER_SURVEYS put this tile's surveyedWater there, in the game's order. Each list of them
+ * (WATER_SURVEY_ORDER, any of them left out) is applied to the tile without its survey; the one that
+ * gives back the tile's own function (pier41), or a function that answers as the tile's does at every
+ * point of a half-metre grid over the whole tile, names it (the clubs' shore and the level streets'
+ * make their functions afresh). A list must answer somewhere on the tile, and the shortest wins.
  */
-function waterSurveysOf(tile) {
+function waterSurveysOf(tile, levelWater) {
   const fn = tile.ground?.surveyedWater;
   if (!fn) return [];
-  const bare = { ...tile, ground: { ...tile.ground, surveyedWater: undefined } };
-  const candidates = Object.entries(WATER_SURVEYS).map(([name, survey]) => [name, survey(bare).ground?.surveyedWater]).filter(([, f]) => f);
-  for (const [name, f] of candidates) if (f === fn) return [name];
+  const bare = { ...tile, ground: { ...tile.ground, surveyedWater: undefined, neverSea: undefined } };
+  const record = { levelWater };
+  const lists = [];
+  for (let m = 1; m < 1 << WATER_SURVEY_ORDER.length; m++) lists.push(WATER_SURVEY_ORDER.filter((_, i) => m >> i & 1));
+  lists.sort((a, b) => a.length - b.length);
+  const applied = lists.map((names) => {
+    let t = bare;
+    for (const name of names) t = WATER_SURVEYS[name](t, record);
+    return [names, t.ground?.surveyedWater, t.ground?.neverSea];
+  }).filter(([, f]) => f);
+  const neverSea = Boolean(tile.ground.neverSea);
+  for (const [names, f, never] of applied) if (f === fn && Boolean(never) === neverSea) return names;
   const step = 0.5, x0 = tile.ix * TILE, z0 = tile.iz * TILE;
   const same = (f) => {
     for (let z = z0; z <= z0 + TILE; z += step) for (let x = x0; x <= x0 + TILE; x += step) if (f(x, z) !== fn(x, z)) return false;
     return true;
   };
-  // (a survey that never answers on this tile names nothing: every candidate must answer somewhere)
   const answers = (f) => {
     for (let z = z0; z <= z0 + TILE; z += step) for (let x = x0; x <= x0 + TILE; x += step) if (f(x, z) != null) return true;
     return false;
   };
-  for (const [name, f] of candidates) if (answers(f) && same(f)) return [name];
+  // (quick refusals on a 5 m grid first: most lists differ somewhere there)
+  const roughly = (f) => {
+    for (let z = z0; z <= z0 + TILE; z += 5) for (let x = x0; x <= x0 + TILE; x += 5) if (f(x, z) !== fn(x, z)) return false;
+    return true;
+  };
+  for (const [names, f, never] of applied) if (Boolean(never) === neverSea && roughly(f) && answers(f) && same(f)) return names;
   throw Error(`tile ${tile.tileId} has a surveyedWater function the slice cannot name: add it to visionos/core/slice-world.mjs WATER_SURVEYS`);
 }
 
@@ -978,6 +1000,9 @@ export async function exportSlice(id = 'embarcadero') {
       streetBuildings++;
       return true;
     });
+    // (a levelled tile's shore answers from the shipped ground's cells where its survey says nothing: road-level/index.mjs)
+    const from = g && levelSource(g)?.from;
+    const levelWater = from?.water ? { x0: from.x0, z0: from.z0, cellSizeM: from.cellSizeM, nx: from.nx, nz: from.nz, water: Array.from(from.water) } : null;
     tiles.push({
       tileId: tile.tileId, ix: tile.ix, iz: tile.iz,
       ground: g && {
@@ -986,7 +1011,8 @@ export async function exportSlice(id = 'embarcadero') {
         ...(g.water ? { water: Array.from(g.water), waterType: typed(g.water) } : {}),
       },
       buildings,
-      waterSurveys: waterSurveysOf(tile),
+      ...(levelWater ? { levelWater } : {}),
+      waterSurveys: waterSurveysOf(tile, levelWater),
     });
   }
 

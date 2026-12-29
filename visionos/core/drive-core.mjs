@@ -36,6 +36,8 @@ import { createBreakableProps } from '../../waterfront/breakable-props.mjs';
 import { createKnocks, knockMass } from '../../waterfront/knockables/knocks.mjs';
 import { FURNITURE_KINDS } from '../../waterfront/street-furniture-plan.mjs';
 import { createParked } from '../../waterfront/parked.mjs';
+import { medianContact } from '../../waterfront/street-fixes/great-highway-median.mjs';
+import { thinParked } from '../../waterfront/parked-share.mjs';
 import { sportsVehicles, streetVariant } from '../../waterfront/street-vehicles.mjs';
 import { parkedTint } from '../../waterfront/sports-cars.mjs';
 import { landingParkedCars } from '../../waterfront/south-waterfront/landing-parking.mjs';
@@ -53,6 +55,9 @@ import { driveMix, CHORD } from '../../waterfront/drive-sound.mjs';
 import { vehiclePose, fleetDrawLift } from '../../waterfront/vehicle-ground.mjs';
 import { crossingBlend } from '../../waterfront/soma-streets/crossing.mjs';
 import { keyboardSteering } from '../../waterfront/keyboard-steering.mjs';
+import { padBoost, padDrift, padDriftBrake, padPedals } from '../../waterfront/pad-buttons.mjs';
+import { RACE_KEYS } from '../../waterfront/race/tune.mjs';
+import { createStreetBoost } from './street-boost.mjs';
 import { tourInput, clearFareStop } from '../../waterfront/journey.mjs';
 import { createCityDispatch } from '../../waterfront/city-dispatch.mjs';
 import { drivingRule } from '../../waterfront/intersections.mjs';
@@ -95,7 +100,6 @@ import { createAboard } from '../../waterfront/streetcar/cabin/aboard.mjs';
 import { railHoldFor } from '../../waterfront/race/rail-hold.mjs';
 import { createRaceSession, courseMenu, RACE_PHASES, HUD_WORDS } from './race-session.mjs';
 import { buildCourse, windowedRoute, COURSES } from '../../waterfront/race/courses.mjs';
-import { createForfeit } from '../../waterfront/race/forfeit.mjs';
 import { LINES, STAKE_CENTS } from '../../waterfront/race/state.mjs';
 import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
@@ -129,7 +133,7 @@ export const MANUAL = Object.freeze({
   /** Digital steering is eased: steer * (easeBase + easeGain * |steer|). */
   easeBase: 0.62,
   easeGain: 0.38,
-  /** A trigger counts as the hand brake above this (main.js: pad.buttons[5].value > .5). */
+  /** The drift button (B or RB) holds a drift past this (main.js: `padDrift(pad, ...) > .5`). */
   handbrakeOn: 0.5,
 });
 
@@ -786,13 +790,15 @@ export function createDriveCore(source, options = {}) {
   const pierFloor = northPierHeight(terrainGround);
   // The tyre's height over the ground (main.js tireHeight): the forecourt's apron, else a pier's
   // floor over the kerb's base, else a kerb or a deck, else the Washington St boarding island
-  // (streetcars.contact), else the surface.
+  // (streetcars.contact), else the Great Highway's median (street-fixes/great-highway-median.mjs),
+  // else the surface.
+  const highwayMedian = medianContact();
   const tireHeight = (x, z) => {
     const apron = forecourt?.tireHeight(x, z);
     if (apron != null) return apron;
     const deck = pierFloor(x, z);
     if (deck != null) return deck - ground(x, z) - CURB_BASE_LIFT;
-    return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);
+    return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z);
   };
   const wetness = finite(options.wetness, 0);
   const tyre = harness ? () => 0 : tireHeight;
@@ -870,13 +876,15 @@ export function createDriveCore(source, options = {}) {
   let tents = [];
   const tentsOf = (given) => (given ? given.fresh([]).tents ?? [] : []).map(({ x, z, heading }) => Object.freeze({ x, z, heading }));
   function parkedFleet(record) {
-    const made = createParked(world, roads, route, record);
+    // (parked-share.mjs: the city's level of parked cars when the slice was made; none today)
+    const level = record.level ?? 1;
+    const made = createParked(world, roads, route, record, level);
     const absent = new Set(record.absent ?? []);
     for (let i = made.cars.length - 1; i >= 0; i--) if (absent.has(made.cars[i].id)) made.cars.splice(i, 1);
     if (made.cars.length !== record.count) throw Error(`the slice parks ${record.count} cars; its streets gave ${made.cars.length}`);
     // (main.js: `parked.cars.push(...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landingParkedCars(southWaterfront.deckHeight));`)
     if (record.lots?.landing) {
-      const landing = southDeck ? landingParkedCars(southDeck) : [];
+      const landing = southDeck ? thinParked(landingParkedCars(southDeck), level) : [];
       if (landing.length !== record.lots.landing) throw Error(`the slice parks ${record.lots.landing} cars on Pier 3's landing; its decks gave ${landing.length}`);
       made.cars.push(...landing);
     }
@@ -1917,6 +1925,8 @@ export function createDriveCore(source, options = {}) {
   let car, previousCar, suspension, previousSuspension, progress, help, tick, recoveries, keySteer, keyPedal;
   /** The race round the car (race-session.mjs), or null in a free drive. */
   let race = null;
+  // (race/index.js: the NOS outside a race and its held drift, street-boost.mjs; a new drive, a full rack)
+  const streetBoost = createStreetBoost();
   // Bay FM's host (core/bay-fm.mjs), made at the app's first radio frame: it lives as long as the core, as the game's lives as long as the page.
   let bayFm = null;
   /** The taxi shift round the car (fare-session.mjs), or null; `fareNow`: what its tick found before the controls were read. */
@@ -1990,25 +2000,8 @@ export function createDriveCore(source, options = {}) {
     read: () => (shift ? shift.wallet() : race ? race.wallet() : ownMeter.read()),
   };
   const garage = ownMeter ? createProgressSession({ storage: hintStore, meter: walletMeter }) : null;
-  // The forfeit record (race/forfeit.mjs, as race/index.js keeps it in the page's localStorage): a
-  // stake race left after Go (the app closed, the drive left) costs the stake, booked when the
-  // device's record is next handed over (keep). The page asks navigator.locks whether the race behind
-  // a record still runs in another tab; the app runs one drive, so a record that is not this drive's
-  // own race is from one that ended, and no heartbeat is needed (no clock: its beat stays 0).
-  const oneDrive = { request: (name, a, b) => (typeof a === 'function' ? a({ name }) : b({ name })) };
-  const forfeit = harness ? null : createForfeit({ storage: hintStore, locks: oneDrive, now: () => 0 });
-  /** race/index.js on load: `forfeit.recover((id, cents) => meter.adjust(id, cents))`, and Dax's line when a stake was lost. */
-  function recoverForfeits() {
-    if (!forfeit) return;
-    const book = (id, cents) => (ownMeter ? walletMeter : createTaximeter(hintStore)).adjust(id, cents);
-    forfeit.recover(book).then((lost) => {
-      if (!lost.length) return;
-      // (race/index.js: `say('Dax', LINES.forfeit[0])`, and the lost races counted for its HUD)
-      const text = LINES.forfeit[0];
-      events.push({ type: 'forfeit', lost: lost.length, cents: lost.reduce((sum, r) => sum + r.stakeCents, 0), note: HUD_WORDS.left, seconds: HUD_WORDS.leftFor },
-        { type: 'caption', who: 'Dax', text, seconds: HUD_WORDS.caption[0] + text.length * HUD_WORDS.caption[1] });
-    }).catch(() => { /* the record stays for the next load */ });
-  }
+  // (leaving a race is free in the game: race/state.mjs stopRace's 'forfeit' moves no money, and the
+  // page keeps no record of a race left; owner, 2026-12-24, a7fb024f)
 
   /**
    * The side streets' kerbs the stream has up now, for the app to draw as the game's curb view does
@@ -2040,15 +2033,13 @@ export function createDriveCore(source, options = {}) {
 
   function reset(view = true, racing = false) {
     // (a stake race left: race/state.mjs stopRace, as the game's "Restart" or a new start does. After
-    // Go the line's 'forfeit', the stake lost and the record ended; before Go a cancel, which costs
-    // nothing; the opening run costs nothing either. Dax's line is said; the race itself goes.)
-    // (what that writes to the device's store, and Dax's line, outlast the reset's fresh events)
+    // Go the line's 'forfeit', which costs nothing; before Go a cancel. Dax's line is said, and it
+    // outlasts the reset's fresh events; the race itself goes.)
     let left = [];
     if (race && !race.openingRun() && race.active()) {
-      const lost = race.racing() && !race.crossed(), mark = events.length;
+      const mark = events.length;
       race.stop();
       for (const e of race.takeEvents()) if (e.type === 'caption') events.push(e);
-      if (lost) events.push({ type: 'forfeit', lost: 1, cents: STAKE_CENTS, note: HUD_WORDS.left, seconds: HUD_WORDS.leftFor });
       left = events.splice(mark);
     }
     // (a race left before its end gives the street its cars back, as race/index.js does at its end)
@@ -2072,6 +2063,7 @@ export function createDriveCore(source, options = {}) {
     recoveries = 0;
     keySteer = 0;
     keyPedal = 0;
+    streetBoost.reset();
     // (main.js restart: `gamepadDriving = false; nextPulse = 0;`)
     padDriving = false;
     nextPulse = 0;
@@ -2237,7 +2229,7 @@ export function createDriveCore(source, options = {}) {
     adoptKept(raceOptions.kept, raceOptions.kept !== undefined);
     race = createRaceSession({
       // (the other course's record, with the start's cues the opening race's block has: race/start-cues.json)
-      def: other ? { ...other.record, cues: slice.race.cues } : slice.race, course: other?.course ?? null, forfeit,
+      def: other ? { ...other.record, cues: slice.race.cues } : slice.race, course: other?.course ?? null,
       route, world, ground, tireHeight: tyre, harness,
       feel: harness ? null : (c, springs) => surface.sample(c, springs, kerbContact),
       // (main.js nearbyObjects: the roadside, the public art, then the parked cars, the traffic, the neighbourhood's kerb cars)
@@ -2592,17 +2584,20 @@ export function createDriveCore(source, options = {}) {
     }
     // (main.js step: the cable cars' points the traffic gives way to, taken before the cab moves)
     moving();
-    const handbrake = clamp(finite(raw.handbrake), 0, 1);
     const raceTune = Boolean(race?.keyMap());
     // (Ride Along's driver gives the car's own input, gas and the service brake, as main.js passes
     // tourInput's in tour mode: its brake holds the car, where a manual pedal below 0 would reverse it)
     const tour = Boolean(raw.tour) && !raceTune;
+    // (main.js manualInput: `brake` is the drift button by hand, B or RB, 0 to 1; a caller of the old
+    // shape gives `handbrake`; main.js step: `const drifting = foot(' ') || padDrift(pad) > .5`)
+    const driftValue = clamp(finite(raw.brake ?? raw.handbrake), 0, 1);
+    const drifting = !tour && (raw.drifting ?? (raw.drift !== undefined ? Boolean(raw.drift) : finite(raw.handbrake) > MANUAL.handbrakeOn));
     let input = {
       throttle: clamp(finite(raw.throttle), tour ? 0 : -1, 1),
       steer: clamp(finite(raw.steer), -1, 1),
-      brake: raceTune || tour ? clamp(finite(raw.brake), 0, 1) : handbrake,
+      brake: driftValue,
       actions: 0,
-      ...(raw.kickdown && !raceTune ? { kickdown: true } : {}),
+      ...(raceTune ? { drift: Boolean(raw.drift), boost: Boolean(raw.boost) } : { boost: Boolean(raw.boost || raw.kickdown) }),
     };
     // (main.js step: `walking.player || handlingDoor ? {throttle:0,steer:0,brake:1,actions:0}`: the cab
     // holds still while its rider gets in or out, whoever drives)
@@ -2617,10 +2612,17 @@ export function createDriveCore(source, options = {}) {
     previousSuspension = suspension;
     // (main.js step: the road feel, the tyre limits, the car body, the collision jolt)
     const roadFeel = harness ? PAVEMENT : surface.sample(car, suspension, kerbContact);
-    const tune = race ? race.tune({ ...input,
-      drift: !held && (Boolean(raw.drift) || handbrake > MANUAL.handbrakeOn), boost: !held && (Boolean(raw.boost) || Boolean(raw.kickdown)) }, car) : null;
+    // (main.js step: `const byHand = race.streetNos(mode === 'driver' && !handlingDoor && ... && !tuneNow() ? input : null, car,
+    // { held: drifting, vehicle, dt: DT })`: the street's NOS and its held drift, driven by hand outside a race tune)
+    const byHand = streetBoost.step(!tour && !atDoor && !driver && !raceTune ? input : null, car, { held: drifting, vehicle: 'taxi', dt: DT,
+      raceBoost: race?.boostMeter() ?? null, clearRace: () => race?.emptyBoost() });
+    for (const e of streetBoost.takeEvents()) events.push(e);
+    // (the drift button holds the drift: it does not brake there)
+    if (byHand.tune && drifting) input.brake = 0;
+    // (race/index.js drive(tuneNow(), input, car, DT): the race tune while a race has the car, else null)
+    const tune = (race ? race.tune(input, car) : null) ?? byHand.tune;
     const limits = carLimits(car, suspension, roadFeel.wheels, wetness, {
-      manual: !tour && !atDoor, handbrake: handbrake > MANUAL.handbrakeOn, kickdown: Boolean(input.kickdown), tune,
+      manual: !tour && !atDoor, tour: tour && !atDoor, handbrake: drifting, nos: byHand.nos, tune,
     });
     const contacts = [];
     // (main.js nearbyObjects: the street furniture kit's before the roadside's, less its knockables, which
@@ -2833,6 +2835,7 @@ export function createDriveCore(source, options = {}) {
   const padOf = (pad) => ({
     axes: [finite(pad.stickX)],
     buttons: Object.assign([], {
+      0: { pressed: Boolean(pad.a), value: Number(Boolean(pad.a)) }, 1: { pressed: Boolean(pad.b), value: Number(Boolean(pad.b)) },
       4: { pressed: Boolean(pad.lb), value: Number(Boolean(pad.lb)) }, 5: { value: finite(pad.rb) }, 6: { value: finite(pad.lt) },
       7: { value: finite(pad.rt) }, 11: { pressed: Boolean(pad.rs), value: Number(Boolean(pad.rs)) },
     }),
@@ -2851,12 +2854,23 @@ export function createDriveCore(source, options = {}) {
       return advance(race.keys({ left: keys.left, right: keys.right, gas: keys.gas, brake: keys.reverse, handbrake: keys.handbrake, boost: keys.kickdown || keys.boost }, null, car.speed), null);
     }
     const turn = Number(Boolean(keys.right)) - Number(Boolean(keys.left));
-    keySteer = keyboardSteering(keySteer, turn, car.speed, DT);
-    const pedalTarget = keys.reverse ? -1 : Number(Boolean(keys.gas));
+    // (the race's key rates here too: the wheel answers the same in a race and after it, race/tune.mjs QUICK_ROAD)
+    keySteer = keyboardSteering(keySteer, turn, car.speed, DT, RACE_KEYS);
+    return advance(handInput(Boolean(keys.reverse), Boolean(keys.gas), 0, 0, keySteer, keys.handbrake ? 1 : 0, Boolean(keys.kickdown || keys.boost), Boolean(keys.handbrake)), null);
+  }
+
+  /**
+   * main.js manualInput's street part, after the stick or the keys are read: `pads` the controller's
+   * pedals (pad-buttons.mjs padPedals, B's brake off the gas: padDriftBrake), the keyboard's pedal
+   * ramped (`keyPedal`, full gas while a street burst fires), the keyboard's steering eased, the drift
+   * button as `brake` and A or Shift as `boost`. `drifting`: main.js step's `foot(' ') || padDrift(pad) > .5`.
+   */
+  function handInput(reverse, gas, pads, wheel, keyTurned, drift, boost, drifting) {
+    const pedalTarget = reverse ? -1 : Number(gas || (streetBoost.meter().firing && pads >= 0));
     if (keyPedal * pedalTarget < 0 || pedalTarget === 0) keyPedal = 0;
-    keyPedal += Math.sign(pedalTarget - keyPedal) * Math.min(Math.abs(pedalTarget - keyPedal), DT * MANUAL.pedalRate);
-    const steer = keySteer * (MANUAL.easeBase + MANUAL.easeGain * Math.abs(keySteer));
-    return advance({ throttle: pedalTarget ? keyPedal : 0, steer, handbrake: keys.handbrake ? 1 : 0, kickdown: keys.kickdown }, null);
+    keyPedal += Math.sign(pedalTarget - keyPedal) * Math.min(Math.abs(pedalTarget - keyPedal), DT * (pedalTarget < 0 && car.speed > 1 ? RACE_KEYS.brakeRamp : MANUAL.pedalRate));
+    const easedSteer = keyTurned * (MANUAL.easeBase + MANUAL.easeGain * Math.abs(keyTurned));
+    return { boost, throttle: pedalTarget ? keyPedal : pads, steer: wheel || easedSteer, brake: drift, drifting, actions: 0 };
   }
 
   /**
@@ -2869,9 +2883,12 @@ export function createDriveCore(source, options = {}) {
     const axis = finite(pad.stickX);
     const wheel = Math.abs(axis) > MANUAL.stickDeadZone ? (Math.sign(axis) * (Math.abs(axis) - MANUAL.stickDeadZone)) / (1 - MANUAL.stickDeadZone) : 0;
     // (main.js manualInput, first: `gamepadDriving = true` once the stick steers or RB, LT or RT is pressed)
-    if (wheel || [pad.rb, pad.lt, pad.rt].some((value) => finite(value) > 0.05)) padDriving = true;
+    if (wheel || pad.a || pad.b || [pad.rb, pad.lt, pad.rt].some((value) => finite(value) > 0.05)) padDriving = true;
     if (race?.keyMap()) return advance(race.keys({}, padOf(pad), car.speed), null);
-    return advance({ throttle: finite(pad.rt) - finite(pad.lt), steer: wheel, handbrake: finite(pad.rb), kickdown: Boolean(pad.rs) }, null);
+    // (main.js manualInput: `const pads=Math.min(padPedals(pad), -padDriftBrake(pad, { quiet: padInMenu, gas: pad?.buttons?.[PAD.rt]?.value ?? 0, speed: car.speed }) || 1)`)
+    const P = padOf(pad);
+    const pads = Math.min(padPedals(P), -padDriftBrake(P, { gas: finite(pad.rt), speed: car.speed }) || 1);
+    return advance(handInput(false, false, pads, wheel, 0, padDrift(P), padBoost(P), padDrift(P) > MANUAL.handbrakeOn), null);
   }
 
   /**
@@ -3425,8 +3442,6 @@ export function createDriveCore(source, options = {}) {
     courseList: () => courseMenu(menuCourses, car.x, car.z),
     keep(kept = {}) {
       adoptKept(kept);
-      // (race/index.js on load: a stake race left after Go costs the stake)
-      recoverForfeits();
       resetHint = { ...resetHint, saved: readResetHint(hintStore) };
       playground?.restore(hintStore);
     },

@@ -24,6 +24,8 @@ import { northApronFloor } from '../../waterfront/embarcadero/pier-fifteen-north
 import { gateFloor } from '../../waterfront/embarcadero/pier-fifteen-gate-site.mjs';
 import { pierFifteenFloor } from '../../waterfront/embarcadero/pier-fifteen-site.mjs';
 import { northFloor } from '../../waterfront/embarcadero/pier-nine-north-site.mjs';
+import { createYard } from '../../waterfront/marina-landmarks/fort-mason-yard.mjs';
+import { createPlazaTop } from '../../waterfront/real-halls/peace-plaza.mjs';
 
 /** main.js: `const forecourt = createForecourt(routeCurbs, terrainGround, curbTop);` with `curbTop = stoneTop(routeCurbs.segments)`. */
 export function makeForecourt(routeCurbs, terrainGround) {
@@ -31,12 +33,15 @@ export function makeForecourt(routeCurbs, terrainGround) {
 }
 
 /** main.js northPierHeight: "Tires, walking and water checks must agree wherever the pier decks overlap." */
+// (and since Dec 29 the Fort Mason yard's level edge by the seawall, marina-landmarks/fort-mason-yard.mjs, and Japantown's
+// Peace Plaza, real-halls/peace-plaza.mjs: main.js `const fortMasonYard = createYard(terrainGround), peacePlazaTop = createPlazaTop(terrainGround);`)
 export function northPierHeight(terrainGround) {
+  const fortMasonYard = createYard(terrainGround), peacePlazaTop = createPlazaTop(terrainGround);
   return (x,z) =>
     pier19ArchFloor(x,z,terrainGround) ?? pier19Floor(x,z,terrainGround) ??
     gableFloor(x,z,terrainGround) ?? pier17Floor(x,z,terrainGround) ??
     northApronFloor(x,z,terrainGround) ?? gateFloor(x,z,terrainGround) ??
-    pierFifteenFloor(x,z) ?? northFloor(x,z);
+    pierFifteenFloor(x,z) ?? northFloor(x,z) ?? fortMasonYard.edge(x,z) ?? peacePlazaTop(x,z);
 }
 
 // ---------- the south waterfront's decks (south-waterfront/index.js) ----------

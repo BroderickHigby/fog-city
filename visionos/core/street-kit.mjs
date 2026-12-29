@@ -19,7 +19,6 @@
 // height index.js knocks one from); visionos/tools/export-slice.mjs fails unless what this gives
 // equals the game's own module's nearby and source along the ways. The lines copied here are pinned
 // by visionos/tests/drift-guard.spec-node.mjs.
-import { knockMass } from '../../waterfront/knockables/knocks.mjs';
 
 /** index.js BLOCK: collision circles per kind in the model's own frame (x, z, r). */
 export const KIT_BLOCK = Object.freeze({
@@ -42,7 +41,7 @@ export const KIT = Object.freeze({
   /** index.js nearby: the things whose middle is within this of the point. */
   nearM: 28,
   /** index.js's source: a thing is listed when within the asked reach and this on each axis. */
-  listPad: 1.5,
+  listPad: 2.5,
   /** index.js place: `knockedMatrix(knocked, -it.heading, 0.32, knockPose)`, the half width a knocked thing lies at. */
   knockHalf: 0.32,
   /** The slice record's row. */
@@ -81,8 +80,7 @@ export function createStreetKit(items, { knocks = null } = {}) {
       const out = [];
       for (const it of items) {
         if (!it.knock || Math.abs(it.x - point.x) > reach + KIT.listPad || Math.abs(it.z - point.z) > reach + KIT.listPad) continue;
-        out.push({ key: it.knock, kind: it.kind, x: it.x, z: it.z, y: it.y, yaw: -it.heading,
-          r: Math.max(...(KIT_BLOCK[it.kind] ?? [[0, 0, 0.4]]).map(([lx, lz, r]) => Math.hypot(lx, lz) + r)), mass: knockMass(it.kind) });
+        out.push({ key: it.knock, kind: it.kind, x: it.x, z: it.z, y: it.y, yaw: -it.heading });
       }
       return out;
     },

@@ -10,14 +10,14 @@ import { roadGround } from '../../waterfront/crossings/streets.mjs';
 export const KIT_MAIN_LINES = [
   'const ground = (x, z) => roadGround(world, x, z);',
   "const markings = await streetJson('street-markings.json');",
-  'const knocks = createKnocks();',
+  'const knocks = createKnocks({ floor: streetFloor, blocked: (x, z, r) => circleBlocked(world, x, z, r),',
   "const furniture = params.get('furniture') === '0' ? null : createStreetFurnitureLayer(scene, { knocks,",
   'const streetFurniture = createStreetFurniture(scene,{knocks,ground,surface:(x,z)=>curbTop(x,z) ?? curbs.stream.stoneTop(x,z) ?? southWaterfront.deckHeight(x,z),segments:routeCurbs.segments,sites:[...benchSites(southWaterfront.plan.benches),...pier17BenchSites,...pier19Racks],junctions:markings.junctions,shadows:!low,leave:furniture?LAYER_KINDS:[]});',
 ];
 /** The lines of index.js whose answers the slice's record carries: where a thing's height comes from. */
 export const KIT_SURFACE_LINES = [
   'const surfaceY = (p, final) => { if (p.y != null) return p.y; if (p.ground === \'grass\') return ground(p.x, p.z) + 0.05; const top = surface ? surface(p.x, p.z) : null; return top != null ? top : final ? ground(p.x, p.z) : null; };',
-  'out.push({ key: it.knock, kind: it.kind, x: it.x, z: it.z, y: it.y ?? surfaceY(it, true), yaw: -it.heading,',
+  'out.push({ key: it.knock, kind: it.kind, x: it.x, z: it.z, y: it.y ?? surfaceY(it, true), yaw: -it.heading });',
   'const y = surfaceY(it, d < 90);',
 ];
 
@@ -37,6 +37,8 @@ export async function gameKit(loaded, { crowd = null } = {}) {
   const ground = (x, z) => roadGround(world, x, z);
   const { curbTop, curbs, southWaterfront, routeCurbs } = game;
   const surface = (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z) ?? southWaterfront.deckHeight(x, z);
+  // (main.js gives its knocks the street's floor, the walls and the people round a loose thing: they move a thing once it is
+  // knocked loose, and the kit's record is of things standing; which are knocked is all the capture asks of them)
   const knocks = createKnocks();
   // (the kit's source of knockables, as index.js gives it to knocks.add: the kit is this knocks' only one)
   const sources = [], add = knocks.add;
