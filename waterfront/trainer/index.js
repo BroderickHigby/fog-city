@@ -280,6 +280,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     toggleBike: () => setBike(!bike),
     /** The controller's D-pad up and down: harder and easier (virtual gears or ERG). main.js, each tick. */
     padShift: (pad, blocked = false) => resistance.pad(pad, Boolean(source()) && !blocked),
+    /** A trainer rides: the D-pad's up and down are harder and easier (main.js leaves them to it). */
+    dpad: () => Boolean(source()),
     setReflection(env) { envMap = env; view?.setReflection(env); },
     setWeather(weather) { view?.setWeather?.(weather); },
     info: () => ({ source: source(), status: status.state, name: status.name, bike, watts, cadence, bikeSpeed, ridden, blocked, grade, settings: { ...settings },
