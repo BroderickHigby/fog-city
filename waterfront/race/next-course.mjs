@@ -7,3 +7,15 @@ export function nextCourseId({ pick = null, rematch = false, current = null, fal
   if (rematch && current) return current;
   return fallback;
 }
+
+/**
+ * Race to race (owner, 2026-12-29, riding the trainer: "once they finish a race, have them go on to the next race ... keep
+ * going from race to race to race"). The course after this one: the next level that a podium earned (`next`, records.mjs
+ * nextUp), else this course again when it is on the ladder, else (the opening race, Race Dax) the ladder's first. `ladder`:
+ * the ladder's courses in order (ladder.mjs ladderOf).
+ */
+export function followOnId({ next = null, current = null, ladder = [] } = {}) {
+  if (next) return next;
+  if (current && ladder.some((c) => c.id === current)) return current;
+  return ladder[0]?.id ?? current ?? null;
+}
