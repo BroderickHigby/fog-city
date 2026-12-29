@@ -46,7 +46,7 @@ export function streetCrossings(lines, edges, ground) {
 }
 
 const across = (b, c, x, z) => { const L = Math.hypot(c[0] - b[0], c[1] - b[1]), dx = (c[0] - b[0]) / L, dz = (c[1] - b[1]) / L; return { L, along: (x - b[0]) * dx + (z - b[1]) * dz, off: (z - b[1]) * dx - (x - b[0]) * dz }; };
-/** Edges with nothing on them, looked at every metre: no barrier of any line within a metre, and no other line's road
+/** Edges with nothing on them, looked at every half metre: no barrier of any line within a metre, and no other line's road
  *  going on beside it. Left out: flat ramps at the toll plaza and their mouths, and where a line runs out into a street or a city road
  *  (`plan`: street, join). Returns the pieces, from station i to the next. */
 export function openEdges(lines, plan) {
@@ -57,13 +57,14 @@ export function openEdges(lines, plan) {
     for (let i = 0; i < n - 1; i++) {
       if (loose(i) || loose(i + 1)) continue;
       const a = line.at[i], b = line.at[i + 1], L = len(a, b), dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L;
-      const near = []; for (const l of lines) for (let k = 0; k < l.at.length - 1; k++) { const q = l.at[k]; if (Math.abs(q[2] - a[2]) < 1.6 && Math.abs(q[0] - a[0]) + Math.abs(q[1] - a[1]) < 45) near.push([l, q, l.at[k + 1]]); }
-      for (const side of [-1, 1]) for (let t = .1; t < 1; t += .2) {
+      const near = []; for (const l of lines) for (let k = 0; k < l.at.length - 1; k++) { const q = l.at[k]; if (Math.abs(q[2] - a[2]) < 1.6 && Math.abs(q[0] - a[0]) + Math.abs(q[1] - a[1]) < 45) near.push([l, q, l.at[k + 1], l.at[k - 1], l.at[k + 2]]); }
+      for (const side of [-1, 1]) for (let t = .05; t < 1; t += .1) {
         const half = mix(side < 0 ? a[3] : a[4], side < 0 ? b[3] : b[4], t), spot = o => [mix(a[0], b[0], t) - dz * side * o, mix(a[1], b[1], t) + dx * side * o], edge = spot(half), out = spot(half + .5);
-        const held = near.some(([l, q, r]) => {
+        const held = near.some(([l, q, r, before, after]) => {
           const e = across(q, r, ...edge), on = across(q, r, ...out);
           const at = (c, v) => mix(q[v], r[v], Math.min(1, Math.max(0, c.along / c.L)));
-          if (e.along > -.3 && e.along < e.L + .3) for (const [flag, w] of [[1, -at(e, 3)], [2, at(e, 4)]]) if (q[9] & r[9] & flag && Math.abs(e.off - w) < 1) return true;
+          // (at a bend the pieces of one barrier meet a little beside their ends)
+          for (const [flag, w] of [[1, -at(e, 3)], [2, at(e, 4)]]) if (q[9] & r[9] & flag && Math.abs(e.off - w) < 1 && e.along > (before?.[9] & flag ? -.5 : 0) && e.along < e.L + (after?.[9] & flag ? .5 : 0)) return true;
           const mouth = plan.get(l.id).ground ? 6 : 0; // (the flat ramps at the toll plaza open into the road)
           return l !== line && on.along > -.3 - mouth && on.along < on.L + .3 + mouth && on.off < at(on, 4) + mouth && on.off > -at(on, 3) - mouth;
         });
