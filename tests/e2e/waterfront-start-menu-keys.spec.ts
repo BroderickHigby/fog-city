@@ -2,9 +2,9 @@
 // choice with the up and down arrows, also after typing a name, and what is typed in a box never leaves it.
 import { expect, test, type Page } from "@playwright/test";
 
-/** The shipping start menu without the city, as it stands once the city shows, with its Options open. The leaderboard answers at once, or
- *  while `__hold()` stands with `__release()`; `__sent` has every name that went to it. */
-async function startMenu(page: Page) {
+/** The shipping start menu without the city, as it stands once the city shows: with its Options open, or its first page (`options` false).
+ *  The leaderboard answers at once, or while `__hold()` stands with `__release()`; `__sent` has every name that went to it. */
+async function startMenu(page: Page, options = true) {
   await page.route("**/waterfront/main.js*", route => route.fulfill({
     contentType: "text/javascript",
     body: `
@@ -20,7 +20,8 @@ async function startMenu(page: Page) {
         rename: async (name) => { window.__sent.push(name); await line; client.name = name; return { ok: true, data: { name } }; } };
       createProfilePanel({ client, email: false, courses: [{ id: 'opening', name: 'Race to the Marina' }, { id: 'wharf', name: 'Wharf dash' }] });
       nameKeeper().useClient(client); // (as menu-layers/index.js does)
-      window.__menu = attachMenuClean();
+      // (the first page itself, with the row for a trainer, in a browser with Bluetooth)
+      window.__menu = navigator.bluetooth ? await import('/waterfront/menu-starts/grid.js') : attachMenuClean();
       window.__game = []; // (the keys that reach the game behind the menu)
       addEventListener('keydown', (e) => window.__game.push(e.key));
       document.getElementById('drive').disabled = false;
@@ -28,6 +29,7 @@ async function startMenu(page: Page) {
     `,
   }));
   await page.goto("/waterfront/");
+  if (!options) return;
   await page.locator("#start-options").click();
   await expect(page.locator("#start-name")).toBeVisible();
 }
@@ -135,5 +137,24 @@ test("the arrow keys go through More, the leaderboard included, and round again"
   expect(await focused(page)).toBe("Rename");
   await page.keyboard.press("Escape");
   await expect(page.locator(".mc-more")).toBeHidden();
+  expect(await told(page, "__game")).toEqual([]);
+});
+
+test("the trainer's question on the first page: the arrows go into its box and out of it, and the number stays in it", async ({ page }) => {
+  // (a browser with Bluetooth, and a player who picks a trainer in its list)
+  await page.addInitScript(() => Object.defineProperty(navigator, "bluetooth", { value: {
+    requestDevice: async () => ({ id: "t", name: "Test trainer", gatt: { connect: () => new Promise(() => {}) }, addEventListener() {} }) } }));
+  await startMenu(page, false);
+  await page.locator("#trainer-front-connect").click();
+  const watts = page.locator("#trainer-front-watts");
+  await watts.fill("");
+  await page.keyboard.type("230");
+  await page.keyboard.press("ArrowDown");
+  expect(await focused(page)).toBe("Save");
+  await page.keyboard.press("ArrowUp");
+  expect(await focused(page)).toBe("trainer-front-watts");
+  await page.keyboard.press("ArrowUp");
+  expect(await focused(page)).toBe("trainer-front-connect");
+  await expect(watts).toHaveValue("230");
   expect(await told(page, "__game")).toEqual([]);
 });
