@@ -3025,6 +3025,8 @@ async function start() {
     const handlingDoor = rider?.state === 'boarding' || rider?.state === 'exiting' || doorBusy() ||
       (rider?.state === 'boarded' && !fareTarget(fare));
     const raceAuto = race.autopilot();
+    // (a trainer rider's race: the legs set the top speed against the field and, with nobody steering, the race steers: waterfront/trainer)
+    const trainerRace = (at) => { const r = race.trainerRace?.(); return r && { pace: r.pace, steer: (cruise, o) => r.steer(at, cruise, o) }; };
     // Playground counts after the driving frame. Keep sampling every input, but
     // park the car and leave boost and drift alone until the trial clock starts.
     const trialHeld = mode === 'driver' && globalThis.__fogPlayground?.holdsTrialStart?.();
@@ -3034,7 +3036,7 @@ async function start() {
         : raceAuto ? (pos.s > raceAuto.stopAt ? {throttle:0,steer:0,brake:1,actions:0} : raceAuto.drive?.(car, pos)
           ?? tourInput(navigation, car, pos, null, raceAuto.cruise, navigation.lane(pos.s) + (navigation.street(pos.s).oneway ? 1.8 : 0)))
           : mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane)
-            : riding?.tram ? manual : trainer.drive(manual, car, DT, { allowed: !$('options').hidden ? false : true });
+            : riding?.tram ? manual : trainer.drive(manual, car, DT, { allowed: !$('options').hidden ? false : true, race: trainerRace(car) });
     const tryingToDrive = mode === 'tour' && !walking.player && !handlingDoor && !standStill
       && !waitingFor && cruise > 1.5 && Math.abs(input.throttle) > .3 && input.brake < .05;
     // (a standoff with a traffic car that waits for the cab: neither moves again, so it is a stall too)
@@ -3874,6 +3876,8 @@ async function start() {
       // Race test hooks: Dax's base pace and the game's own route driving for the player's car;
       // advance(n) runs n sim ticks at once (the frame loop waits).
       raceTest: (options) => race.test(options),
+      // (the trainer: the simulated trainer's watts, e.g. trainer.simulate({ watts: 130 }), and what the ride is doing)
+      trainer: Object.freeze({ simulate: (next) => trainer.simulate(next), info: () => trainer.info() }),
       // (rockets in races: what they did, and the fire button for a test)
       // (guns and robots: what is going on, the keys, a shot, and where the sight points)
       guns: Object.freeze({ info: () => gunplay?.info() ?? null, people: () => gunplay?.test.people() ?? [], lookAt: (x, y, z) => gunplay?.test.lookAt(x, y, z), key: (k) => gunplay?.key(String(k)) ?? false, fire: () => gunplay?.test.fire(), aim: (yaw, pitch = 0) => gunplay?.test.aim(yaw, pitch), hurt: (n) => gunplay?.test.hurt(n), move: (id, x, z) => gunplay?.test.move(id, x, z), part: (id, part) => gunplay?.test.part(id, part), night: (s) => gunplay?.test.night(s) ?? false,

@@ -45,6 +45,14 @@
     const { renderer, scene } = kit, ask = renderer.renderBufferDirect;
     let V = null, M = null;
     const note = (kind, o, x, y, z, of = o) => seen.push({ kind, x, y, z, of, fade: o.userData.fade ?? null });
+    /** A rival's own group: all its parts count at its place. */
+    const rivalOf = (o) => { let p = o; while (p && !/^race-(rival|grid)/.test(p.name)) p = p.parent; return p; };
+    /** The rival of the pack that a drawn part belongs to: a batch draws the parts of many cars, each car has a group with its key. */
+    const packCar = (v) => {
+      let best = null, least = 3;
+      for (const o of scene.children) if (o.visible && /^race-rival:race:/.test(o.name)) { const d = Math.hypot(o.position.x - v.x, o.position.z - v.z); if (d < least) { least = d; best = o; } }
+      return best;
+    };
     /** A street car's own group: its near bodies count by it, at the place its distance body has too. */
     const rootOf = (o) => { let p = o; while (p.parent && p.parent.name !== 'traffic') p = p.parent; return p.parent ? p : null; };
     renderer.renderBufferDirect = function (camera, sc, geometry, material, object, group) {
@@ -62,9 +70,11 @@
       const kind = kindOf(object);
       if (kind === 'other') return out;
       if (object.isInstancedMesh) {
-        for (let i = 0; i < object.count; i++) { object.getMatrixAt(i, M); geometry.boundingBox.getCenter(V).applyMatrix4(M).applyMatrix4(object.matrixWorld); note(kind, object, V.x, V.y, V.z); }
+        for (let i = 0; i < object.count; i++) { object.getMatrixAt(i, M); geometry.boundingBox.getCenter(V).applyMatrix4(M).applyMatrix4(object.matrixWorld); const own = kind === 'race:pack' ? packCar(V) : null; if (own) note(kind, object, own.position.x, own.position.y + .7, own.position.z, own); else note(kind, object, V.x, V.y, V.z); }
       } else if (kind === 'traffic:near' && rootOf(object)) {
         const root = rootOf(object), e = root.matrixWorld.elements; note(kind, object, e[12], e[13] + .7, e[14], root);
+      } else if (kind === 'race:rival') {
+        const root = rivalOf(object), e = root.matrixWorld.elements; note(kind, object, e[12], e[13] + .7, e[14], root);
       } else { geometry.boundingBox.getCenter(V).applyMatrix4(object.matrixWorld); note(kind, object, V.x, V.y, V.z); }
       return out;
     };
@@ -78,7 +88,8 @@
   const part = (kind) => kind.split(':')[0];
   const oneCar = (c, s) => {
     if (part(c.kinds[0]) !== part(s.kind)) return false;
-    const near = c.of === s.of ? .5 : s.kind.startsWith('traffic') ? .8 : 2.2;
+    // (a race car is one group or one batch at a time: the car beside it, door to door in the pack, is another one)
+    const near = c.of === s.of || part(s.kind) === 'race' ? .5 : s.kind.startsWith('traffic') ? .8 : 2.2;
     return Math.abs(c.x - s.x) < near && Math.abs(c.z - s.z) < near;
   };
   /** After each frame of the game: compare what was drawn with the frame before. dt: the game's time of that frame. */
@@ -94,7 +105,8 @@
     }
     seen = []; frame++; simT += dt;
     if (before) {
-      const left = new Set(tracks), reach = 2.6 + 28 * dt;
+      // (how far a car can get in one frame: a race car with its boost passes 70 m/s, a street car stays under 28)
+      const left = new Set(tracks), reach = (kind) => 2.6 + (part(kind) === 'race' ? 90 : 28) * dt;
       const fresh = [];
       const meet = (c, within) => {
         let best = null, least = within;
@@ -107,7 +119,7 @@
       };
       // (first the cars that are where they are looked for: else a new car at the end of a parked row takes its neighbor's
       // track, that one the next, and the last of the row counts as new)
-      for (const c of cars.filter((it) => !meet(it, .6))) if (!meet(c, reach)) fresh.push(c);
+      for (const c of cars.filter((it) => !meet(it, .6))) if (!meet(c, reach(c.kinds[0]))) fresh.push(c);
       const say = (what, c, view) => {
         const d = Math.hypot(c.x - eye[0], c.y - eye[1], c.z - eye[2]);
         const ev = { what, frame, t: +simT.toFixed(2), kinds: c.kinds, d: Math.round(d), px: +(1.5 * perM / d).toFixed(1), share: +share(c.fade, d).toFixed(2), x: +c.x.toFixed(1), y: +c.y.toFixed(1), z: +c.z.toFixed(1), eye: (view ?? eye).map((v) => +v.toFixed(1)), moving: Math.hypot(c.vx ?? 0, c.vz ?? 0) > 1 };
