@@ -20,6 +20,7 @@ import {decodeCrowdPack} from '../load-time/crowd-pack.mjs';
 import {portraitScale,shapeSilhouettes} from './silhouettes.mjs';
 import {createPortraits} from './portraits.mjs';
 import {createStandbyLooks} from './standby.mjs';
+import {farLook,registerFarLooks} from './far-looks.mjs';
 import {createStandIns} from '../air-perf/hand-over.js';
 import {warmPeople,promenadeBytes} from './warm-people.mjs';
 import {readyAhead} from '../air-perf/shader-gate.js';
@@ -150,6 +151,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   let gone=false;
   addRunnerOutfits(meta);
   registerPrints(meta);
+  registerFarLooks(meta);
   const standby=createStandbyLooks(meta,first);
   function tier(lod,bin,cap){
     const vat=createHumanoidVat(meta,'adult',lod,bin);
@@ -192,9 +194,11 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     else {
       const print=canDress(w)&&streetPrint(w.id);
       if(print){
-        l.palette=vat.palette.rowOf(print.name,'dark_brown',skin);
-        l.variant=vat.variantIndex('local');
-      }else Object.assign(l,standby(vat,w.id));
+        // (the shirt is a print of its own; the skin and the height are the real body's)
+        const own=farLook(vat,w.id,false);
+        l.palette=vat.palette.rowOf(print.name,'dark_brown',own?.skin??skin);
+        l.variant=vat.variantIndex('local');l.height=own?.height??l.height;
+      }else Object.assign(l,farLook(vat,w.id,canDress(w)),standby(vat,w.id));
     }
     looks.set(w.id,l);return l;
   }
