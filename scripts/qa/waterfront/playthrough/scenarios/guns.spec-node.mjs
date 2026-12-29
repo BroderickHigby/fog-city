@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAim } from '../../../../../waterfront/robot-uprising/aim.js';
-import { finger, fromSeat, harmed, mark, mouseMoves, only, scenarios, stickFor, taps, toRobot } from './guns.mjs';
+import { betterGun, finger, fromSeat, harmed, mark, mouseMoves, only, scenarios, stickFor, taps, toRobot } from './guns.mjs';
 
 const near = (a, b, by = 1e-6) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
 /** The game's own sight, on a page of nothing: `send(type, event)` is what the browser would tell it. */
@@ -87,4 +87,16 @@ test('a careful hand stays with its robot while it stands, also when another one
   assert.equal(only(near, 1).id, 1); assert.equal(mark(near, 1).id, 2); assert.equal(only(near, 9).id, 2); assert.equal(only([], 1), null);
   // (it shoots at that robot alone, and sees one shot land before the next)
   assert.ok(taps({ target: 1, t: 8 }, 1, -9)); assert.ok(!taps({ target: 2, t: 8 }, 1, -9)); assert.ok(!taps({ target: 1, t: 8 }, 1, 7.9)); assert.ok(taps({ target: 1, t: 8 }, 1, 7.8)); assert.ok(!taps({ target: undefined, t: 8 }, undefined, -9));
+});
+
+test('with an empty battery he takes the shotgun, and the ray gun again when it is half full', () => {
+  const v = (gun, charge, o) => ({ gun, charge, reloading: false, ...o });
+  assert.equal(betterGun(v('ray', 1)), null);
+  assert.equal(betterGun(v('ray', .2)), null);
+  assert.equal(betterGun(v('ray', .02))?.id, 'shotgun');
+  assert.equal(betterGun(v('shotgun', .02)), null); // (a second later: he does not change to and fro)
+  assert.equal(betterGun(v('shotgun', .3)), null);
+  assert.equal(betterGun(v('shotgun', .55))?.id, 'ray');
+  assert.equal(betterGun(v('pistol', .02)), null); // (a gun that somebody chose stays)
+  assert.equal(betterGun(v(null, .02)), null);
 });

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { RULES } from './race.mjs';
-import { createResults, edgeAt, hardAt, LEVELS, paceAt, pushAt } from './results.mjs';
+import { answerAt, createResults, edgeAt, hardAt, LEVELS, paceAt, pushAt } from './results.mjs';
 
 const memory = (start = {}) => { const kept = new Map(Object.entries(start)); return { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), kept }; };
 
@@ -52,6 +52,14 @@ test('a win makes the rivals faster, a last place slower, within limits', () => 
   for (let level = 0; level < LEVELS.most; level++) for (const of of [pushAt, hardAt]) assert.ok(of(level + 1) >= of(level), `${of.name} ${level}`);
   assert.ok(hardAt(LEVELS.most) > hardAt(0) + .5 && pushAt(LEVELS.most) > pushAt(0) + .5);
   assert.deepEqual([createResults().pace, createResults().push, createResults().hard, createResults().edge], [RULES.pace, RULES.push, RULES.hard, 0], 'a race that is not remembered');
+});
+
+test('a rocket hit wakes the others up more at every level, and not at all for a new player', () => {
+  const storage = memory(), it = createResults(storage); assert.equal(it.answer, 0, 'the first race: a hit is only good');
+  it.finish(6, 150); assert.equal(it.answer, 0, 'after a last place too');
+  for (let i = 0; i < 20; i++) { const was = [it.level, it.answer]; it.finish(1, 140); if (it.level > Math.max(was[0], LEVELS.first)) assert.ok(it.answer > was[1], `level ${it.level}`); }
+  assert.equal(it.level, LEVELS.most); assert.ok(it.answer > .1 && it.answer < .3, `at the top ${it.answer}: never more than stronger() gives`);
+  assert.equal(it.answer, answerAt(LEVELS.most)); assert.equal(createResults().answer, RULES.answer, 'a race that is not remembered');
 });
 
 test('the last half of the field makes the next race easier', () => {

@@ -219,3 +219,33 @@ test('only visible pavement hosts walkers, with staggered arrivals, repeatable m
   assert.deepEqual(locals.nearby(dock), []);
   pavement.dispose();
 });
+
+test('the same people stay on the sidewalk when the car is put back on the road, also one in the middle of a fall', () => {
+  const car = { x: -6000, z: 3600, heading: 0 };
+  const pavement = createNeighborhoodCurbs(roads, world, { route, markings });
+  pavement.prime(car);
+  const locals = createNeighborhoodWalkers(pavement, world);
+  const tick = (at = car) => locals.step(at, at, null, dt);
+  for (let i = 0; i < 120; i++) tick();
+  const near = tick().filter(p => Math.hypot(p.x - car.x, p.z - car.z) < 60);
+  assert.ok(near.length >= 3, 'people are close to the car');
+  const hit = near[0], fall = hit.fall = { phase: 'air' }, before = near.map(p => [p.x, p.z]);
+  // A crash that flips the car, or the reset key: main.js drops and makes every sidewalk near the car again.
+  const back = { ...car, x: car.x + 6 };
+  pavement.reset(back);
+  const after = tick(back);
+  near.forEach((p, i) => {
+    assert.ok(after.includes(p), `person ${p.id} is the same one`);
+    assert.ok(Math.hypot(p.x - before[i][0], p.z - before[i][1]) < .1, `person ${p.id} did not jump`);
+  });
+  assert.equal(after.find(p => p.id === hit.id).fall, fall, 'the fall goes on');
+  assert.equal(new Set(after.map(p => p.id)).size, after.length, 'nobody is there twice');
+  // Far away and back again: the sidewalks left behind are forgotten, and so are their people.
+  const away = { x: -1460, z: -166, heading: 0 };
+  pavement.reset(away);
+  tick(away);
+  pavement.reset(car);
+  for (let i = 0; i < 60; i++) tick();
+  assert.ok(tick().every(p => !near.includes(p)), 'people do not pile up in memory');
+  pavement.dispose();
+});

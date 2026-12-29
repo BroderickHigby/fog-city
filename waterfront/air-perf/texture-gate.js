@@ -341,20 +341,24 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     });
   // (capPx: a picture file over the cap is decoded at the cap, so its full size is never in the page's memory)
   const capArgs = (args) => {
-    const [source, opts] = args;
-    if (!(capPx > 0) || args.length > 2 || typeof Blob === 'undefined' || !(source instanceof Blob) || opts?.resizeWidth || opts?.resizeHeight) return null;
+    const [source, opts] = args, halved = halve && opts?.fcElsewhere; // (the city's own are halved while they are held)
+    if (!(capPx > 0 || halved) || args.length > 2 || typeof Blob === 'undefined' || !(source instanceof Blob) || opts?.resizeWidth || opts?.resizeHeight) return null;
     return source.slice(0, HEAD_BYTES).arrayBuffer().then((head) => {
-      const size = imageSizeFromBytes(new Uint8Array(head)), to = size && cappedSize(size[0], size[1], opts?.fcData ? dataPx : capPx); // (fcData: load-time/data-maps.mjs)
+      const size = imageSizeFromBytes(new Uint8Array(head)), to = size && (cappedSize(size[0], size[1], opts?.fcData ? dataPx : capPx) ?? (halved ? halvedSize(size[0], size[1]) : null)); // (fcData: load-time/data-maps.mjs)
       const full = size ? size[0] * size[1] * 4 : 0;
       if (!to) return { full, args };
       stats.capped++;
       return { full, args: [source, { ...(opts ?? {}), resizeWidth: to[0], resizeHeight: to[1], resizeQuality: 'medium' }] };
     }, () => ({ full: 0, args }));
   };
-  // (fcUrgent in the options: a picture the player stands and waits for, the rider at the cab's door: occupants/index.js)
+  // (fcUrgent in the options: a picture the player stands and waits for, the rider at the cab's door: occupants/index.js.
+  // fcElsewhere: a renderer of its own draws it, the car in the garage: progress/turntable-car.mjs. No draw of the city would ask for it,
+  // so it is not held back, the city's renderer does not get it, and whoever draws it closes it)
+  const elsewhere = new WeakSet();
   window.createImageBitmap = (...args) => {
     const urgent = Boolean(args[1]?.fcUrgent), c = capArgs(args);
-    return c ? c.then((r) => decode({ urgent, full: r.full }, ...r.args)) : decode({ urgent }, ...args);
+    const bitmap = c ? c.then((r) => decode({ urgent, full: r.full }, ...r.args)) : decode({ urgent }, ...args);
+    return args[1]?.fcElsewhere ? bitmap.then((bmp) => { elsewhere.add(bmp); return bmp; }) : bitmap;
   };
 
   // --- decoded pictures are closed once the GPU has them (see the head of this file) ---
@@ -942,7 +946,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     configurable: true,
     get: desc.get,
     set(value) {
-      if (value === true && stats.on) {
+      if (value === true && stats.on && !elsewhere.has(this.image)) {
         const rec = evict && this.source ? records.get(this.source) : null;
         if (rec && (rec.gone || rec.restoring)) {
           if (waiting.has(this)) return;

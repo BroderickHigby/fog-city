@@ -8,6 +8,7 @@ import { GUNS } from '../../../../../waterfront/robot-uprising/guns.mjs';
 import { MPH } from './car-numbers.mjs';
 
 export const RAY = GUNS.find((g) => g.name === 'Ray gun');
+const SHOTGUN = GUNS.find((g) => g.id === 'shotgun');
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 /** Radians that the sight turns for one pixel of the mouse, and the most pixels that the game takes from one move (robot-uprising/aim.js). */
@@ -48,7 +49,7 @@ export const gunLook = (s) => s.eval(() => {
   return { t: +(i.simTick / 60).toFixed(2), eye: i.camera, onFoot: Boolean(i.onFoot), y: i.onFoot?.y ?? i.car.y, speed: +i.car.speed.toFixed(2), car: { x: i.car.x, z: i.car.z, heading: i.car.heading }, cents: i.earnings.cents, race: i.race.phase,
     gun: g?.gun ?? null, there: Boolean(g), offered: Boolean(g?.offered), low: Boolean(g?.low), aim: g ? { yaw: g.aim.yaw, pitch: g.aim.pitch } : null, robots: g?.robots ?? 0, broken: g?.broken ?? 0, health: g?.health ?? null, best: g?.best ?? 0,
     shots: g?.shots ?? 0, hits: g?.hits ?? 0, tracers: g?.effects?.tracers ?? 0, burning: all.filter((r) => r.fire > .05 && r.phase !== 'down').length || (g?.effects?.burning ?? 0), target: g?.target ?? null, nearest: live[0] ?? null, near: live.slice(0, 12), ready: live.length,
-    kind: g?.kind ?? null, drum: g?.cell ?? null, reloading: (g?.reload ?? null) !== null, raised: g?.zoom ?? null, resets: i.resetHint?.padResets ?? 0, wave: g?.wave ?? 0, pause: g?.phase === 'rest', beaten: g?.beaten ?? null, word: shown('gun-beaten'), paid: g?.pay?.cents ?? 0, owed: g?.pay?.owed ?? 0, fromCar: i.onFoot ? +Math.hypot(i.onFoot.x - i.car.x, i.onFoot.z - i.car.z).toFixed(1) : 0, count: shown('gun-count'),
+    kind: g?.kind ?? null, drum: g?.cell ?? null, charge: g?.charge ?? null, reloading: (g?.reload ?? null) !== null, raised: g?.zoom ?? null, resets: i.resetHint?.padResets ?? 0, wave: g?.wave ?? 0, pause: g?.phase === 'rest', beaten: g?.beaten ?? null, word: shown('gun-beaten'), paid: g?.pay?.cents ?? 0, owed: g?.pay?.owed ?? 0, fromCar: i.onFoot ? +Math.hypot(i.onFoot.x - i.car.x, i.onFoot.z - i.car.z).toFixed(1) : 0, count: shown('gun-count'),
     hint: shown('gun-hint'), box: document.querySelector('#gun-box:not([hidden]) kbd.on')?.dataset.gun ?? null, over: shown('gun-over') };
 });
 /** The game goes on by one picture (a tenth of a second) and stands still again. */
@@ -149,6 +150,11 @@ export function harmed(before, now, full) {
   const was = new Map(before.map((r) => [r.id, r]));
   return now.filter((r) => { const b = was.get(r.id); return r.hp < (b?.hp ?? full) || (r.phase === 'down' && b?.phase !== 'down'); }).map((r) => r.id);
 }
+/**
+ * The gun that a player changes to now, or null: he keeps the one in his hand. The ray gun's battery holds 126 shots and then gives some two
+ * a second, a tenth of what a long wave takes. The shotgun needs no battery, and the ray gun charges while it is away.
+ */
+export const betterGun = (v) => (v.gun === RAY.id && v.charge < .06 ? SHOTGUN : v.gun === SHOTGUN.id && v.charge > .5 ? RAY : null);
 /** The robot that a careful hand stays with for as long as it stands, however near another one comes. */
 export const only = (near, before) => near.find((r) => r.id === before) ?? near[0] ?? null;
 /** A careful finger: only while the sight is on that robot, and not before the last shot has landed (a bolt flies for a twelfth of a second). `shotAt`: when the last one went. */

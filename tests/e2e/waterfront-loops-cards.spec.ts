@@ -439,4 +439,22 @@ test.describe("phones of every size", () => {
     expect([...new Set(wrong)]).toEqual([]);
     expect(errors).toEqual([]);
   });
+
+  test("the Talk button on foot, beside Get in, covers nothing on any phone and is as large as a finger", async ({ page }) => {
+    const errors = await openLoops(page), hold = await phoneHolder(page), wrong: string[] = [];
+    await page.addStyleTag({ url: "/waterfront/small-talk/small-talk.css" });
+    await fullDriveScreen(page);
+    await onFootScreen(page);
+    for (const words of ["Talk", "Bye"]) {
+      await page.evaluate((words) => { const b = document.getElementById("touch-talk")!; b.hidden = false; b.textContent = words; }, words);
+      for (const screen of PHONE_SCREENS) {
+        await hold(screen);
+        wrong.push(...await misplaced(page, screen, "#touch-talk"));
+        const box = (await page.locator("#touch-talk").boundingBox())!;
+        if (Math.min(box.width, box.height) < 44) wrong.push(`${words}: ${box.width} × ${box.height} at ${screen[0]} × ${screen[1]}`);
+      }
+    }
+    expect([...new Set(wrong)]).toEqual([]);
+    expect(errors).toEqual([]);
+  });
 });

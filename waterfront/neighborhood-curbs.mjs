@@ -41,6 +41,8 @@ import {groundWater,blocksBand,pointInPolygon,cellKey} from '../src/sim/world.ts
 import {CURB_STEP,CURB_WIDTH,MARINA_WALK_WIDTH,CURB_BASE_LIFT,curbGround,curbSample,curbSegment,curbGeometry,withEndRamps,stoneTopIn,binHeight,curbCellKey,insertCurbCell} from './curbs.mjs';
 import {harborCurbCut} from './harbor-grade/cuts.mjs';
 import {trailCurbCut} from './marina-trail/crossings.mjs';
+import {REACH_M as BACK_REACH_M} from './street-fixes/sidewalk-back.mjs';
+import {runSteps} from './air-perf/steps.mjs';
 
 export const CHUNK_M=64;
 /** Streaming defaults (metres, counts). Every cap is deterministic except maxUpdateMs. */
@@ -146,13 +148,14 @@ function boxCells(x0,z0,x1,z1,visit){
   for(let x=Math.floor(x0/PIECE_CELL);x<=Math.floor(x1/PIECE_CELL);x++)for(let z=Math.floor(z0/PIECE_CELL);z<=Math.floor(z1/PIECE_CELL);z++)visit(gridKey(x,z));
 }
 /** Items listed per cell, in one Int32Array (compressed rows). cellsOf(i, visit) visits each cell item i covers. */
-function cellIndex(n,cellsOf){
+function* cellIndex(n,cellsOf){
   const counts=new Map();
   for(let i=0;i<n;i++)cellsOf(i,k=>counts.set(k,(counts.get(k)??0)+1));
   const slot=new Map(),start=new Int32Array(counts.size+1);
   let total=0,j=0;
   for(const [k,c] of counts){slot.set(k,j);start[j++]=total;total+=c;}
   start[j]=total;
+  yield;
   const fill=start.slice(0,j),items=new Int32Array(total);
   for(let i=0;i<n;i++)cellsOf(i,k=>{items[fill[slot.get(k)]++]=i;});
   return {slot,start,items};
@@ -182,9 +185,11 @@ function quadFlat(q,X,Z,o,n){
  * per edge its eligibility and trims, every centreline piece of every edge in
  * a cell index (pavement and band checks), and the junction patches.
  * `old`: an index of the same roads with other markings, whose pieces stand for these too.
+ * Steps (air-perf/steps.mjs) of a few milliseconds each: the game reads it a second time while one drives.
  */
-function indexStreets(roads,routeIds,markings,old=null){
+function* indexStreets(roads,routeIds,markings,old=null){
   const raw=roads.edges,elevated=gradeSeparated(raw);
+  yield;
   // Per node: street count, and the two widest half-widths with the widest street's id.
   const degree=new Map(),widest=new Map();
   const note=(n,e,hw)=>{
@@ -195,9 +200,12 @@ function indexStreets(roads,routeIds,markings,old=null){
     else if(hw>w[2])w[2]=hw;
   };
   raw.forEach((e,i)=>{if(elevated.has(i))return;const hw=(e.widthM??8)/2;note(e.a,e.id,hw);note(e.b,e.id,hw);});
+  yield;
   const exceptions={legsForUnknownEdges:0,repeatedLegs:0,fallbackJunctionTrims:0,selfLoops:0,consumedByTrims:0,dividedTwins:0};
   const ids=new Set(raw.map(e=>e.id)),legs=new Map(),rx=[],rz=[],ringOff=[],ringLen=[],ringBox=[];
+  let read=0;
   for(const j of markings?.junctions??[]){
+    if(++read%500===0)yield;
     if(!Array.isArray(j.legs))continue;
     const byEdge=new Map();
     for(const l of j.legs){
@@ -219,7 +227,9 @@ function indexStreets(roads,routeIds,markings,old=null){
     }
   }
   const rings={x:Float64Array.from(rx),z:Float64Array.from(rz),off:Int32Array.from(ringOff),len:Int32Array.from(ringLen),box:Float64Array.from(ringBox)};
-  rings.cells=cellIndex(ringLen.length,(i,visit)=>boxCells(rings.box[i*4],rings.box[i*4+1],rings.box[i*4+2],rings.box[i*4+3],visit));
+  yield;
+  rings.cells=yield* cellIndex(ringLen.length,(i,visit)=>boxCells(rings.box[i*4],rings.box[i*4+1],rings.box[i*4+2],rings.box[i*4+3],visit));
+  yield;
   const pairs=new Map();
   raw.forEach(e=>{const k=e.a<e.b?e.a+'|'+e.b:e.b+'|'+e.a;pairs.set(k,(pairs.get(k)??0)+1);});
   for(const n of pairs.values())if(n>1)exceptions.dividedTwins+=n-1;
@@ -236,7 +246,9 @@ function indexStreets(roads,routeIds,markings,old=null){
   const P=old?.pieces??{ax:new Float64Array(nPieces),az:new Float64Array(nPieces),bx:new Float64Array(nPieces),bz:new Float64Array(nPieces),
     s0:new Float64Array(nPieces),s1:new Float64Array(nPieces),e:new Int32Array(nPieces),cells:null};
   const edges=[],eligible=[];let p=0;
-  raw.forEach((e,index)=>{
+  for(let index=0;index<raw.length;index++){
+    if(index%2000===0)yield;
+    const e=raw[index];
     const hw=(e.widthM??8)/2,flip=flipped(e),pts=e.points,n=pts.length,at=i=>flip?pts[n-1-i]:pts[i];
     // Arc length exactly as makePath sums it, so the lazy path has the same length.
     let len=old?old.edges[index].len:0;
@@ -265,8 +277,8 @@ function indexStreets(roads,routeIds,markings,old=null){
       eligible.push(rec);
     }
     edges.push(rec);
-  });
-  P.cells??=cellIndex(nPieces,(i,visit)=>{
+  }
+  P.cells??=yield* cellIndex(nPieces,(i,visit)=>{
     const r=edges[P.e[i]].hw+WIDTH+.5;
     boxCells(Math.min(P.ax[i],P.bx[i])-r,Math.min(P.az[i],P.bz[i])-r,Math.max(P.ax[i],P.bx[i])+r,Math.max(P.az[i],P.bz[i])+r,visit);
   });
@@ -294,18 +306,38 @@ export function createNeighborhoodCurbs(roads,world,options={}){
   const opts={...NEIGHBORHOOD_DEFAULTS,...options};
   const t0=performance.now();
   const routeIds=new Set((opts.route?.streets??[]).map(s=>s.id));
-  let index=indexStreets(roads,routeIds,opts.markings);
+  let index=runSteps(indexStreets(roads,routeIds,opts.markings));
   const indexMs=performance.now()-t0;
   const height=curbGround(world);
   const live=new Map(),cells=new Map();
   let liveSegments=0,saturated=false,disposed=false,mark=0;
   let P=index.pieces,R=index.rings,pieceSeen=new Uint32Array(P.e.length),ringSeen=new Uint32Array(R.len.length);
-  // The citywide junction paint after the start-area records (load-time/start-area.mjs): chunks planned
-  // so far lie in the start area, where the records were already complete, so they stay as they are.
-  function refreshMarkings(markings=opts.markings){
-    index=indexStreets(roads,routeIds,markings,index);
+  /**
+   * The whole city after the start area (load-time/start-area.mjs): the junction paint and the houses of all other streets.
+   * A new record moves the ends of every street it names, and with them all strips of these streets; a new house stops a
+   * strip, and the paving behind one runs to its wall. So a live chunk with other street ends or other houses than when it
+   * was laid is laid again: those of a driver who has left the start area by then, or stands at its edge. Steps
+   * (air-perf/steps.mjs), a chunk a step: the old strips go out and the new ones come in within it.
+   */
+  function* refreshSteps(markings=opts.markings){
+    const before=index.edges;
+    index=yield* indexStreets(roads,routeIds,markings,index);
     P=index.pieces;R=index.rings;pieceSeen=new Uint32Array(P.e.length);ringSeen=new Uint32Array(R.len.length);
     paths.clear();plannedChunks.clear();
+    const moved=i=>index.edges[i].t0!==before[i].t0||index.edges[i].t1!==before[i].t1,{slot,start,items}=P.cells,r=CURB_REACH_M;
+    const early=[...live].filter(([,{chunk:{x0,z0,houses}}])=>{
+      let found=housesBy(x0,z0)!==houses;
+      boxCells(x0-r,z0-r,x0+CHUNK_M+r,z0+CHUNK_M+r,cell=>{
+        const j=slot.get(cell);
+        if(j!==undefined)for(let t=start[j],end=start[j+1];t<end&&!found;t++)found=moved(P.e[items[t]]);
+      });
+      return found;
+    });
+    for(const [key,rec] of early){
+      yield;
+      if(live.get(key)!==rec)continue;
+      evict(key);load(rec.chunk.cx,rec.chunk.cz);
+    }
   }
   // Edge paths are built on first use and kept for the PATH_CACHE most recent edges.
   const paths=new Map();
@@ -372,6 +404,14 @@ export function createNeighborhoodCurbs(roads,world,options={}){
     return true;
   }
 
+  /** Counts the houses in the squares that a chunk's strips, and the paving behind them, can reach. */
+  function housesBy(x0,z0){
+    const r=CURB_REACH_M+BACK_REACH_M,from=v=>Math.floor((v-r)/BUILDING_CELL),to=v=>Math.floor((v+CHUNK_M+r)/BUILDING_CELL);
+    let n=0;
+    for(let cx=from(x0);cx<=to(x0);cx++)for(let cz=from(z0);cz<=to(z0);cz++)n+=(world.cellBoxes.get(cellKey(cx,cz))?.length??0)/4;
+    return n;
+  }
+
   /** Generate one chunk's strips. Pure: the same chunk always gives the same strips. */
   function generate(cx,cz){
     const start=performance.now(),x0=cx*CHUNK_M,z0=cz*CHUNK_M,x1=x0+CHUNK_M,z1=z0+CHUNK_M;
@@ -410,7 +450,7 @@ export function createNeighborhoodCurbs(roads,world,options={}){
       }
     }
     const ms=performance.now()-start;
-    return {key:chunkKey(cx,cz),cx,cz,x0,z0,size:CHUNK_M,segments,tally,ms,
+    return {key:chunkKey(cx,cz),cx,cz,x0,z0,size:CHUNK_M,houses:housesBy(x0,z0),segments,tally,ms,
       edges:[...new Set(segments.map(s=>s.edge))],geometry(){return curbGeometry(this.segments);}};
   }
 
@@ -579,7 +619,7 @@ export function createNeighborhoodCurbs(roads,world,options={}){
     return top;
   }
   return {
-    update,prime,reset,dispose,contact,ready,plannedContact,plannedStoneTop,refreshMarkings,
+    update,prime,reset,dispose,contact,ready,plannedContact,plannedStoneTop,refreshSteps,refreshMarkings:markings=>runSteps(refreshSteps(markings)),
     stoneTop:(x,z)=>stoneTopIn(cells.get(curbCellKey(x,z)),x,z),
     /** Route curbs and side-street curbs as one contact: (x, z) => the higher strip. */
     contactWith:routeContact=>(x,z)=>Math.max(routeContact(x,z),contact(x,z)),

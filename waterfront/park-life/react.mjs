@@ -30,12 +30,15 @@ export function reactTo(g, m, st, target, o) {
     const fan = rand(m.seed, 'fan');
     want = 1; kind = fan < 0.32 ? 'wave' : fan < 0.5 ? 'cheer' : 'look';
   } else if (d < CAR_LOOK_M + (o.sports ? 12 : 0) && (looker || o.sports)) want = o.sports ? 1 : 0.8;
-  if (o.stare > 0.02) { want = Math.max(want, o.stare); kind = 'stare'; }
+  if (o.talk) { want = 1; kind = 'talk'; } // the player on foot talks to them (small-talk/)
+  else if (o.stare > 0.02) { want = Math.max(want, o.stare); kind = 'stare'; }
   const k = 1 - Math.exp(-o.dt * (want > m.react ? 3 : 1.5));
   m.react += (want - m.react) * k;
   m.wave += ((kind === 'wave' ? 1 : 0) - m.wave) * k;
   m.cheer = (m.cheer ?? 0) + ((kind === 'cheer' ? 1 : 0) - (m.cheer ?? 0)) * k;
-  return { weight: m.react, kind, bearing, wave: m.wave, cheer: m.cheer, distance: d, car: !!o.loud || !o.onFoot };
+  m.talk = (m.talk ?? 0) + ((o.talk ? 1 : 0) - (m.talk ?? 0)) * (1 - Math.exp(-o.dt * 5));
+  m.words = (m.words ?? 0) + ((o.talk === 2 ? 1 : 0) - (m.words ?? 0)) * (1 - Math.exp(-o.dt * 5));
+  return { weight: m.react, kind, bearing, talk: m.talk, words: m.words, wave: m.wave, cheer: m.cheer, distance: d, car: !!o.loud || !o.onFoot };
 }
 
 /** The member's pose and heading with the reaction blended in. */
@@ -56,6 +59,13 @@ export function reactionPose(m, st, r, t) {
     const base = { hipY: d.hipY * 0.995, footL: [-d.hipHalf, d.ankleY, 0], footR: [d.hipHalf, d.ankleY, 0] };
     pose = blendPose(pose, { ...base, ...whoa, hTurn: clamp(rel2, -1, 1) * 0.7, cTurn: clamp(rel2, -1, 1) * 0.3 }, w, d);
     return { pose, heading };
+  }
+  if ((r.talk ?? 0) > 0.02 && !ground && !pose.seated) {
+    // they turn all the way to the player who talks to them, and one hand talks too
+    const turn = clamp(rel, -Math.PI, Math.PI) * r.talk;
+    const stand = { hipY: d.hipY * 0.995, footL: [-d.hipHalf, d.ankleY, 0], footR: [d.hipHalf, d.ankleY, 0], hTurn: 0, cTurn: 0,
+      handR: side(1, 0.06, -0.3 + 0.1 * Math.sin(t * 6) * r.words, -0.3 * r.words), hNod: 0.06 * Math.sin(t * 5) * r.words };
+    return { pose: blendPose(pose, stand, clamp(r.talk, 0, 1) * 0.9, d), heading: heading + turn };
   }
   // a car going by: people on their feet turn half round to it (the seated keep their seat and turn the head)
   if (r.car && !ground && !pose.seated && st.turnable !== false) heading += clamp(rel, -1.6, 1.6) * 0.55 * w;

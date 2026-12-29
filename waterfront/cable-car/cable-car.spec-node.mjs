@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import roads from '../../public/tiles/sf/roads.json' with { type: 'json' };
 import * as site from '../hyde-pier/turnaround-site.mjs';
 import { buildCableRoute, poseAt, nearestS, CABLE_SPEED, NODES } from './route.mjs';
@@ -169,7 +170,10 @@ test('over ten minutes of game time with the real signal phases, the cars keep t
 
 test('F, W, S and H on a cable car say what they do; sounds are silent beyond earshot', async () => {
   const { promptFor, TAKE_SPEED } = await import('../any-car/rules.mjs');
-  const { earshotGain, EARSHOT } = await import('./audio-rules.mjs');
+  const { bellDistance, earshotGain, EARSHOT } = await import('./audio-rules.mjs');
+  // aboard, the bells of the cable cars are at hand; a streetcar's bell on Market Street stays as far away as it is
+  assert.deepEqual([bellDistance({}, 900, true), bellDistance({ streetcar: true }, 900, true), bellDistance({}, 900, false), bellDistance({ player: true }, 40, false), bellDistance({}, 3, true)], [6, 900, 900, 6, 3]);
+  assert.match(readFileSync(new URL('../streetcar/index.js', import.meta.url), 'utf8'), /return \{ kind: 'bell', streetcar: true,/);
   assert.deepEqual(promptFor({ onFoot: true, target: { kind: 'cable' } }), { label: 'F · Hop on the cable car', action: 'board' });
   assert.equal(promptFor({ onFoot: false, vehicle: 'cable', speed: TAKE_SPEED - 0.1 }).action, 'leave');
   assert.equal(promptFor({ onFoot: false, vehicle: 'cable', speed: CABLE_SPEED }).action, null);

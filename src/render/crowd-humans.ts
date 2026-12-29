@@ -139,6 +139,8 @@ export class CrowdHumans {
   rootOf(id: number): THREE.Object3D | null {
     return this.kinds[this.characterIndex(id)]?.rootOf(String(id)) ?? null;
   }
+  /** Where this person's body is in its walk (0: the left foot is furthest forward), or null when it does not walk. */
+  stepOf(id: number): number | null { return this.kinds[this.characterIndex(id)]?.stepOf(String(id)) ?? null; }
   /** Actual colour-pass primitives/triangles of the accepted bodies this frame. */
   get drawCalls(): number { return this.calls; }
   get triangles(): number { return this.tris; }
@@ -164,8 +166,9 @@ export class CrowdHumans {
   /**
    * `dodge`: the agent's (sim/dodge.ts) while it gets out of a car's way, else null: picks the dodge clips (human-motion.ts).
    * `activity`: what the person is doing (crowd-activities.ts); a dodge, jog or run keeps priority.
+   * `step`: where in its walk a person starts who was not drawn last frame (stepOf).
    */
-  add(id: number, x: number, y: number, z: number, heading: number, speed: number, dt: number, dodge: Readonly<DodgeState> | null = null, activity: ActivityRequest | null = null): boolean {
+  add(id: number, x: number, y: number, z: number, heading: number, speed: number, dt: number, dodge: Readonly<DodgeState> | null = null, activity: ActivityRequest | null = null, step: number | null = null): boolean {
     if (this.disposed || this.drawnCount >= CROWD_NEAR_MAX) return false;
     const index = this.characterIndex(id);
     const bodies = this.kinds[index];
@@ -180,7 +183,7 @@ export class CrowdHumans {
       play = this.play;
     }
     const known = bodies.rootOf(String(id)) !== null;
-    bodies.add(String(id), x, y, z, heading, speed, dt, undefined, dodge, play);
+    bodies.add(String(id), x, y, z, heading, speed, dt, undefined, dodge, play, null, step);
     if (!known) hideBones(bodies.rootOf(String(id))!);
     this.seen.set(id, this.time);
     this.drawnCount++;

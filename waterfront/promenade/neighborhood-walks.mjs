@@ -7,6 +7,7 @@ import { carBox } from '../../src/sim/car.ts';
 import { circleInBoxes } from '../../src/sim/collide.ts';
 import { createFerryShoppers } from './ferry-shoppers.mjs';
 import { stoneTopIn } from '../curbs.mjs';
+import { standHeld } from '../small-talk/hold.mjs';
 import { hash01, sidewalkRuns } from '../street-furniture-plan.mjs';
 
 export const RESIDENT_BLOCKS = [
@@ -222,19 +223,22 @@ function turnAround(w) {
 export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures, main = null } = {}) {
   const shoppers = createFerryShoppers(world, apronHeight);
   const districts = RESIDENT_BLOCKS.map((block) => ({ block, walks: null }));
-  let visible = [], elapsed = 0, locals = new WeakMap();
+  let visible = [], elapsed = 0;
+  // Walkers by the name of their sidewalk chunk. The stream makes every chunk near the car again when the car is
+  // put back on the road after a crash: the same people must still be there, one of them perhaps in mid-fall.
+  const locals = new Map();
   let surroundings = [], refreshAt = 0;
   function reset() {
     shoppers.reset();
     elapsed = 0;
     refreshAt = 0;
     surroundings = [];
-    locals = new WeakMap();
+    locals.clear();
     for (const district of districts)
       if (district.walks) district.walks = district.walks.map((w) => start(w.route));
     visible = [];
   }
-  function step(focus, car, player, dt) {
+  function step(focus, car, player, dt, talk = null) {
     visible = [];
     const bodies = [carBox(car)];
     const occupied = (x, z) =>
@@ -245,14 +249,16 @@ export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures
     // Amortize a teleport over several ticks, letting discarded chunks and
     // their walkers be collected together.
     let planned = false;
-    for (const chunk of stream?.liveChunks() ?? []) {
+    const live = stream?.liveChunks() ?? [], keys = new Set(live.map(chunk => chunk.key));
+    for (const key of locals.keys()) if (!keys.has(key)) locals.delete(key);
+    for (const chunk of live) {
       if (!chunk.segments.length || !stream.isShown(chunk.key)) continue;
-      if (!locals.has(chunk)) {
+      if (!locals.has(chunk.key)) {
         if (planned) continue;
         planned = true;
-        locals.set(chunk, localRoutes(chunk, world, main).map(route => start(route, elapsed)));
+        locals.set(chunk.key, localRoutes(chunk, world, main).map(route => start(route, elapsed)));
       }
-      active.push(...locals.get(chunk));
+      active.push(...locals.get(chunk.key));
     }
     elapsed += dt;
     for (const district of districts) {
@@ -286,6 +292,7 @@ export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures
       person.visible = true;
       visible.push(person);
       if (person.fall) continue; // (stepping aside, or knocked over: tumble.mjs brings them back)
+      if (standHeld(talk, person, dt)) continue; // (they talk with the player on foot: small-talk/)
       const speed = person.v;
       person.v = 0;
       if (w.wait > 0) {
@@ -330,7 +337,7 @@ export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures
       w.distance = distance;
       if (turnaround || distance === 0 || distance === route.path.len) turnAround(w);
     }
-    shoppers.step(focus, player, occupied, dt, visible);
+    shoppers.step(focus, player, occupied, dt, visible, talk);
     return visible;
   }
   function nearby(point) {

@@ -61,6 +61,15 @@ function stepOffset(name: string): number | undefined {
   }
 }
 
+/** The part of a walk clip in which the left toe is furthest forward. */
+const LEFT_FORWARD = 0.21;
+
+/** Clip time of a walk at `step` of its cycle (0: the left toe is furthest forward), or null for a clip that is no walk. */
+function timeAtStep(clip: THREE.AnimationClip, step: number): number | null {
+  const offset = stepOffset(clip.name);
+  return offset === undefined ? null : (((step + LEFT_FORWARD + offset) % 1) + 1) % 1 * clip.duration;
+}
+
 function blendActivity(from: THREE.AnimationAction, to: THREE.AnimationAction, fade: number): void {
   const a = from.getClip(), b = to.getClip();
   const start = stepOffset(a.name), end = stepOffset(b.name);
@@ -596,8 +605,9 @@ export class PlayerBodies {
    * One player on foot this frame: `speed` along their facing, `dodge` the sim's (null: walking).
    * `activity` (optional, crowd-activities.ts): a contextual clip over the plain idle or walk; a
    * dodge, jog or run, or a clip that did not load, keeps the plain motion.
+   * `step` (optional): where in the walk's cycle a body starts that was not drawn last frame (see stepOf).
    */
-  add(id: string, x: number, y: number, z: number, heading: number, speed: number, dt: number, tint?: THREE.Color, dodge: Readonly<DodgeState> | null = null, activity: Readonly<ActivityPlay> | null = null, pose: Readonly<BodyPose> | null = null): void {
+  add(id: string, x: number, y: number, z: number, heading: number, speed: number, dt: number, tint?: THREE.Color, dodge: Readonly<DodgeState> | null = null, activity: Readonly<ActivityPlay> | null = null, pose: Readonly<BodyPose> | null = null, step: number | null = null): void {
     if (this.disposed) return;
     const body = this.body(id, tint);
     if (body.saved && body.rig) {
@@ -631,6 +641,7 @@ export class PlayerBodies {
       }
       // A standing activity's pose follows its clock (the same after any handoff); a gait runs at the body's speed.
       if (pick.driven) chosen.time = pick.time;
+      else if (fresh && step !== null) chosen.time = timeAtStep(chosen.getClip(), step) ?? chosen.time;
       chosen.timeScale = pick.driven ? 0 : pick.timeScale;
       body.mixer.update(Math.max(0, dt));
       body.feet.update(false, this.supportHeight);
@@ -657,7 +668,8 @@ export class PlayerBodies {
         to.reset().play();
         // Enter the imported jog promptly (a longer blend from idle folds the shoes into the
         // ground); a dodge's clips change faster than a walk's.
-        if (from) to.crossFadeFrom(from, wanted === "jog" ? JOG_FADE_S : dodge || ONCE.has(body.current) ? DODGE_FADE_S : FADE_S, false);
+        if (from && fresh && step !== null) from.stop(); // (it goes on with a walk: no blend from standing)
+        else if (from) to.crossFadeFrom(from, wanted === "jog" ? JOG_FADE_S : dodge || ONCE.has(body.current) ? DODGE_FADE_S : FADE_S, false);
         body.current = wanted;
       }
     }
@@ -677,6 +689,7 @@ export class PlayerBodies {
       : body.current === "run" ? Math.max(0.7, Math.min(2, velocity / (body.actions.jog ? MIXAMO_RUN_MPS : this.runSpeed)))
       : body.current === "sprint" ? Math.max(0.7, Math.min(1.5, velocity / this.sprintSpeed)) : 1;
     if (action && speed < 0 && !dodge && !pose && action.timeScale > 0) action.timeScale *= -1; // (a body that steps backwards: the cycle runs in reverse)
+    if (action && fresh && step !== null) action.time = timeAtStep(action.getClip(), step) ?? action.time;
     body.mixer.update(pose?.freeze ? 0 : Math.max(0, dt));
     if (pose) applyPose(body, pose);
     else if (this.driverGait && !dodge && body.current === "sprint") applySprint(body, sprintShare(velocity) * action!.getEffectiveWeight());
@@ -698,6 +711,14 @@ export class PlayerBodies {
 
   /** Player `id`'s posed body root, once it has been drawn. */
   rootOf(id: string): THREE.Object3D | null { return this.bodies.get(id)?.root ?? null; }
+
+  /** Where body `id` is in its walk: 0 when the left toe is furthest forward, 0.5 for the right one. Null when it does not walk. */
+  stepOf(id: string): number | null {
+    const body = this.bodies.get(id);
+    const action = !body ? null : body.activity ? body.extra?.get(body.activity) : body.actions[body.current];
+    const clip = action?.getClip(), offset = clip ? stepOffset(clip.name) : undefined;
+    return offset === undefined ? null : (action!.time / clip!.duration + 2 - LEFT_FORWARD - offset) % 1;
+  }
 
   remove(keep: ReadonlySet<string>): void {
     for (const [id, body] of this.bodies) {

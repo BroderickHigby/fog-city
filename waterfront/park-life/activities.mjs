@@ -44,7 +44,20 @@ function stroll(d, u, t0, t1, p0, p1, o = {}) {
 
 // --- the catalog ---------------------------------------------------------------------------
 export const ACTIVITIES = {};
-const def = (key, spec) => { ACTIVITIES[key] = { key, ...spec }; };
+/** The breath and the small looks around of somebody who does nothing else; on top of what the others do nobody sees it. (`busy`: a
+ *  group that never rests and does not need it.) */
+const breath = (pose, t, seed) => {
+  const a = (seed % 97) / 97 * TAU, slow = Math.sin(t * 0.43 + a) + 0.6 * Math.sin(t * 0.171 + 2.3 * a);
+  return { ...pose, cBend: (pose.cBend ?? 0) + 0.01 * Math.sin(t * 1.5 + a), cTurn: (pose.cTurn ?? 0) + 0.015 * slow, hTurn: (pose.hTurn ?? 0) + 0.09 * slow, hNod: (pose.hNod ?? 0) + 0.03 * Math.sin(t * 0.61 + 1.7 * a) };
+};
+const def = (key, spec) => {
+  const frame = (g, t, ms) => {
+    const fr = spec.frame(g, t, ms);
+    if (!spec.busy) fr.members.forEach((st, i) => { if (st?.pose && !st.creature) st.pose = breath(st.pose, t, ms[i].seed ?? i); });
+    return fr;
+  };
+  ACTIVITIES[key] = { key, ...spec, frame };
+};
 
 def('drum-circle', {
   label: 'Drum circle with dancers', radius: 5.2, stare: 'look',
@@ -370,7 +383,7 @@ def('frisbee', {
 
 def('juggler', {
   label: 'A juggler who drops everything', radius: 4, stare: 'look',
-  cast: () => [adult('juggler'), child('fan', { slot: 0 }), child('fan', { slot: 1 }), child('fan', { slot: 2 })],
+  cast: () => [adult('juggler', { plays: true }), child('fan', { slot: 0 }), child('fan', { slot: 1 }), child('fan', { slot: 2 })],
   frame(g, t, ms) {
     const per = 21, u = cyc(t, per), d = ms[0].d, out = [], props = [];
     const handY = d.hipY + 0.2, jz = -1.1;
@@ -768,7 +781,7 @@ def('standup', {
 });
 
 def('duck-pitch', {
-  label: 'A founder who pitches to a row of ducks', radius: 5.5, stare: 'look',
+  label: 'A founder who pitches to a row of ducks', radius: 5.5, stare: 'look', busy: true,
   cast: () => [adult('founder', { vest: true }), ...Array.from({ length: 6 }, (_, i) => ({ kind: 'duck', role: 'investor', slot: i, drake: i % 2 === 0 }))],
   frame(g, t, ms) {
     const out = [], d = ms[0].d, per = 14, n = Math.floor(t / per), u = t - n * per, quitter = 1 + (n % 6);

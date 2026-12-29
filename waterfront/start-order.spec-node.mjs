@@ -94,7 +94,7 @@ test('the rule sees the fault that it was made for', () => {
 // What only a frame of the game, a key, or a part that is built after the first frame can ask for. All of them wait until the start is
 // through (menu-starts/asked.mjs whenThrough, holdKeys). A new name here: can a file that comes in, a click on the first page or a clock of
 // its own call that function before? Then make the name before the pause, or give it a first value there. If not, add it.
-const ONLY_FROM_FRAMES = ['city', 'cityReady', 'crossings', 'curbDwell', 'curbs', 'forecourt', 'ground', 'lastReceipt', 'multiplayer', 'nearbyHail', 'neighborhoodWalkers', 'nextDispatchTick', 'notRobot', 'patio',
+const ONLY_FROM_FRAMES = ['city', 'cityReady', 'crossings', 'curbDwell', 'curbs', 'doorBusy', 'doorWalk', 'forecourt', 'ground', 'lastReceipt', 'multiplayer', 'nearbyHail', 'neighborhoodWalkers', 'nextDispatchTick', 'notRobot', 'patio',
   'promenade', 'pullOverArmed', 'race', 'resetHint', 'riding', 'staged', 'startHold', 'startQueue', 'strays', 'streetFurniture', 'taxiPark', 'tireHeight', 'tuneNow', 'upgradeTries', 'walking', 'weather', 'worldReady',
   'worldRefreshing', 'worldUpgrade'];
 test('while the start pauses, nothing that is there already asks for what is not made yet', () => {

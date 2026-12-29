@@ -71,6 +71,8 @@ export interface HumanoidVatMeta {
     hair: Record<string, string>;
     outfits: Record<string, { top: string; bottom: string; shoes: string; outer: string; accent: string; sole: string }>;
     fixed: { eyes: string; badge: string };
+    /** Whole looks of single people, one row each, after the rows above: every slot has its own color here (sRGB hex). */
+    people?: Record<string, Record<string, string>>;
     slotOrder: string[];
   };
   impostor: ImpostorMeta | null;
@@ -219,6 +221,8 @@ export interface PaletteTable {
   rows: string[][];
   /** Row index for a look. */
   rowOf(outfit: string, hair: string, skin: number): number;
+  /** Row index of one of `palette.people`. */
+  rowOfPerson(name: string): number;
 }
 
 export function paletteTable(meta: HumanoidVatMeta): PaletteTable {
@@ -246,11 +250,21 @@ export function paletteTable(meta: HumanoidVatMeta): PaletteTable {
       }
     }
   }
+  const people = Object.keys(meta.palette.people ?? {}), first = rows.length;
+  for (const name of people) {
+    const bySlot = { ...meta.palette.fixed, ...meta.palette.people![name]! };
+    rows.push(meta.slots.map((slot) => bySlot[slot as keyof typeof bySlot]!));
+  }
   return {
     outfits,
     hair,
     skins,
     rows,
+    rowOfPerson(name) {
+      const i = people.indexOf(name);
+      if (i < 0) throw new Error(`no palette row for ${name}`);
+      return first + i;
+    },
     rowOf(outfit, hairName, skin) {
       const oi = outfits.indexOf(outfit);
       const hi = hair.indexOf(hairName);

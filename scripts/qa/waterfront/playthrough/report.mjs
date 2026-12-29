@@ -24,6 +24,12 @@ export const MEANING = Object.freeze({
   stuck: 'The car stood still for 1.5 seconds while the player held the gas.',
   moved: 'The car was moved by the game (a rescue, a respawn).',
   'key-lost': 'The keyboard player held the gas key, but the game read no gas for half a second (it let go of the key).',
+  'walker-stuck': 'The robot on foot held the stick forward for 4 seconds and stood: a wall, a car or a person was in its way.',
+  'rocket-lost': 'A rival drove in front of a loaded rocket for a second, and the player did not fire.',
+  'touch-covered': 'Something else lay over the button that the player tapped, but the tap still worked.',
+  'touch-layout': 'A control on the screen broke a rule for thumbs: too small, cut, covered, off the screen, or on top of another one.',
+  'touch-reset-no-button': 'The player was stuck and the screen had no Reset button. The menu was the way out.',
+  'touch-stick-held': 'No finger was on the screen, and the game still steered or drove.',
 });
 const CELL = 40; // metres: findings this near to each other are one place
 

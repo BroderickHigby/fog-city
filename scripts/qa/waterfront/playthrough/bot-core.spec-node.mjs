@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HAND, SKILLS, seeded, varySkill, speedPlan, driveInput, alongPath, planAround, nosePlan, rocketTarget, padFor, createStuck, stepStuck, createProgress, stepProgress, shiftTotal, withoutLoopPay, pressFor, pressHeld } from './bot-core.mjs';
-import { places, failures, summarize, markdown } from './report.mjs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { MEANING, places, failures, summarize, markdown } from './report.mjs';
 
 // A straight street north (heading 0: -z), and one that turns right (east) after 60 m on a 12 m radius.
 const straight = (d) => ({ x: 0, z: -d, heading: 0 });
@@ -282,6 +283,13 @@ test('progress: a number that stops growing is told after its time, and time hel
   assert.equal(fired, 0, 'held at a light');
   for (let k = 0; k < 5; k++) { const r = stepProgress(state, 1990, 1); state = r.state; fired += r.event ? 1 : 0; }
   assert.equal(fired, 1);
+});
+
+test('the report says what each finding means', () => {
+  const here = new URL('./', import.meta.url), files = ['', 'scenarios/'].flatMap((dir) => readdirSync(new URL(dir || './', here)).filter((f) => /\.m?js$/.test(f) && !f.includes('.spec-node.')).map((f) => dir + f));
+  const kinds = new Set(files.flatMap((f) => [...readFileSync(new URL(f, here), 'utf8').matchAll(/finding\('([a-z-]+)'/g)].map((m) => m[1])));
+  assert.ok(kinds.size > 15, `only ${kinds.size} kinds found`);
+  assert.deepEqual([...kinds].filter((k) => !MEANING[k]), []);
 });
 
 test('the report gathers findings by place and failed steps by name', () => {

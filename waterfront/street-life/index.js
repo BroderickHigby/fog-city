@@ -689,7 +689,7 @@ export function createStreetLife(parent, options = {}) {
       return { tiles: tiles.size, planned, pieces, cars, trees, shown: { ...shown }, planMs: Math.round(planMs), dataReady: data.ready, hidden: hidden.size, taken: taken.size, clearwayLeftOut, clearwayKeptInView };
     },
     loaded: loading,
-    refreshData: readData,
+    refreshData() { seats.again(); treesDirty = true; return readData(); },
     dispose() {
       foliage?.removePlacements?.('street-life');
       disposed = true;

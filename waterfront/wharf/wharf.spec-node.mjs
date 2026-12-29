@@ -60,12 +60,15 @@ test('every place from Pier 35 to the Hyde Street Pier stands there', () => {
 test('built in steps between two frames, it is the same, and no step holds more than one place', () => {
   assert.ok(isSteps(steps));
   const slow = new T.Scene(), it = wharfSteps(...wharfOf(slow));
+  const camera = new T.PerspectiveCamera();
+  camera.position.set(-1800, 8, -1480);
+  camera.updateMatrixWorld();
   let n = 0, most = 0, had = 0;
   for (let r = it.next(); ; r = it.next()) {
     n++; most = Math.max(most, slow.children.length - had); had = slow.children.length;
-    if (r.done) { r.value.update(new T.Vector3(-1800, 8, -1480), .4, 12); break; }
+    if (r.done) { r.value.update(camera, .4, 12); break; }
   }
-  wharf.update(new T.Vector3(-1800, 8, -1480), .4, 12);
+  wharf.update(camera, .4, 12);
   assert.ok(n > 200, `${n} steps`);
   assert.ok(most <= 9, `${most} things in one step`);
   assert.deepEqual(drawn(slow), drawn(scene));

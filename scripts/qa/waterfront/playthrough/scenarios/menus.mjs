@@ -464,16 +464,35 @@ function startScenario(kind) {
         if (end.value !== 'wad s' || end.focus !== 'start-name' || end.mode !== 'intro') throw new StepFailed(`The field holds "${end.value}", not "wad s", with the focus on ${end.focus} in ${end.mode}`, { seen });
         return { ...end, seen };
       });
-      await s.step('More opens its view, Back closes it', async () => {
+      // (leaving the field keeps the name: until 2026-12-29 its button could take no focus just then, and the arrow led nowhere)
+      if (kind === 'keys') await s.step('After a typed name the down arrow goes on to the next choice, and the name is kept', async () => {
+        if (!await s.eval(() => Boolean(document.getElementById('start-name')?.getClientRects().length))) return { field: 'not on this front' };
+        await focusOn('start-name');
+        for (const key of ['R', 'o', 'b', 'o']) { await tapKey(s, key); await wait(60); }
+        await input.down(s); await wait(600);
+        const end = await s.eval(() => ({ focus: document.activeElement === document.body ? null : document.activeElement.id || document.activeElement.textContent.trim(), value: document.getElementById('start-name').value, note: document.querySelector('.mc-start-name .note').textContent, mode: window.__waterfront.info().mode }));
+        if (!end.focus || end.focus === 'start-name' || !end.value.endsWith('Robo') || !/^\S.* · /.test(end.note) || end.mode !== 'intro') throw new StepFailed(`After the name the focus is on ${end.focus ?? 'nothing'} and the note says "${end.note}"`, end);
+        return end;
+      });
+      await s.step('More opens its view, every item of it answers the arrows and round, Back closes it', async () => {
         const moreId = await s.eval(() => { const b = document.querySelector('.mc-more-btn'); b.id ||= 'mc-more-btn'; return b.id; });
         await focusOn(moreId);
         await input.choose(s); await wait(500);
-        const a = await s.eval(() => ({ more: !document.querySelector('.mc-more').hidden, items: [...document.querySelectorAll('.mc-more button, .mc-more select')].filter((e) => e.getClientRects().length && !e.disabled).map((e) => e.id || e.textContent.trim().slice(0, 20)) }));
+        const a = await s.eval(() => ({ more: !document.querySelector('.mc-more').hidden, items: [...document.querySelectorAll('.mc-more button, .mc-more select')].filter((e) => e.getClientRects().length && !e.disabled).map((e) => e.id || e.textContent.trim().slice(0, 24)) }));
+        // (More opens with Back in focus. The name and the trainer's row stand under it too. The leaderboard's row and the card of today's
+        // shift kept the arrows for themselves until 2026-12-29)
+        const at = () => s.eval(() => { const n = document.activeElement; const all = [...document.querySelectorAll('#intro button, #intro select, #intro input, #intro summary, #intro a[href]')]; return { n: all.indexOf(n), name: n === document.body ? 'nothing' : n.id || n.textContent.trim().slice(0, 24) }; });
+        const walk = [await at()];
+        for (let n = 0; n < 60; n++) { await input.down(s); await wait(kind === 'pad' ? undefined : 120); const v = await at(); if (v.n === walk[0].n) break; walk.push(v); }
+        const names = walk.map((v) => v.name), stuck = walk.findIndex((v, i) => v.n < 0 || i && v.n === walk[i - 1].n);
+        if (a.more && (stuck >= 0 || walk.length > 60)) throw new StepFailed(`In More the arrows stop at ${names[Math.max(0, stuck)]}`, { names: names.slice(0, 40) });
+        const missed = a.items.filter((name) => !names.includes(name));
+        if (missed.length) throw new StepFailed(`In More the focus never reached: ${missed.join(', ')}`, { names });
         await input.back(s); await wait(500);
         const b = await s.eval(() => ({ more: !document.querySelector('.mc-more').hidden, focus: document.activeElement?.className || document.activeElement?.id }));
         if (!a.more) throw new StepFailed('More did not open');
         if (b.more) throw new StepFailed(`${kind === 'keys' ? 'Esc' : 'B'} did not close More`);
-        return { moreItems: a.items, focusAfter: b.focus };
+        return { moreItems: a.items, walked: names, focusAfter: b.focus };
       });
       await s.step('Options opens the fields, and goes back', async () => {
         const has = await s.eval(() => Boolean(document.getElementById('start-options')?.getClientRects().length));

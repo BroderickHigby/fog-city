@@ -6,7 +6,7 @@
 // and every element keeps its own listeners: this file only moves nodes (see model.mjs for the plan).
 // Also here: the driver-name row for the race result card, the name field in the pause menu, and
 // arrow-key and gamepad focus in the start menu.
-import { arrangeMenu, cardPress, cardQuiet, CHOICE_CARDS, LABELS, PAUSE_NAME_PASS, padEdges, staysInField, stepIndex } from './model.mjs';
+import { arrangeMenu, cardPress, cardQuiet, CHOICE_CARDS, composing, LABELS, PAUSE_NAME_PASS, padEdges, staysInField, stepIndex } from './model.mjs';
 import { nameKeeper } from './name.mjs';
 import { flightAvailable } from '../flight-access.mjs';
 import { openingHintNow } from '../race/opening-prize.mjs';
@@ -79,7 +79,7 @@ body.sticky-finish #act-hint { display: none; } /* (the one-time F hint never co
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 // (typing a name never reaches the game's key handlers)
 // (`pass`: the keys that still reach the game: Escape closes; in the pause menu up and down move the focus)
-const quietKeys = (node, pass = ['Escape']) => { for (const t of ['keydown', 'keyup', 'keypress']) node.addEventListener(t, (e) => { if (!pass.includes(e.key)) e.stopPropagation(); }); };
+const quietKeys = (node, pass = ['Escape']) => { for (const t of ['keydown', 'keyup', 'keypress']) node.addEventListener(t, (e) => { if (composing(e) || !pass.includes(e.key)) e.stopPropagation(); }); };
 const STATIC = new Set(['load-status', 'load-bar']);
 const STATIC_CLASSES = ['quick-keys', 'touch-guide', 'sight-links', 'start-fields', 'entry', 'trainer-start', 'mc-start-name']; // (trainer-start: the smart trainer's connect row, trainer/index.js; mc-start-name: attachStartName)
 
@@ -211,6 +211,7 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     s.dispatchEvent(new Event('change', { bubbles: true }));
   }
   intro.addEventListener('keydown', (e) => {
+    if (composing(e)) return; // (an accent or a word still being put together: the keys are the box's)
     const t = e.target;
     if (t instanceof HTMLInputElement && staysInField(e.key, t.type)) return;
     if (e.key === 'ArrowUp' && t.id === 'sticky-intro-race' && !intro.classList.contains('grid-options')) return;
@@ -324,7 +325,7 @@ export function nameRow({ keeper = nameKeeper(), after = null, onSaved = () => {
     after?.focus?.();
   }
   go.onclick = save;
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !composing(e)) { e.preventDefault(); save(); } });
   box.focusFirst = () => go.focus({ preventScroll: true });
   return box;
 }
@@ -343,16 +344,22 @@ export function attachStartName(panel, keeper = nameKeeper()) {
   const note = el('p', { className: 'note', role: 'status' });
   const box = el('div', { className: 'mc-name mc-start-name' }, el('label', { htmlFor: 'start-name' }, 'Your name · shown over your car online', el('div', { className: 'row' }, input, save)), note);
   quietKeys(box, PAUSE_NAME_PASS);
-  async function go() {
-    if (!input.value.trim()) { note.textContent = ''; return; }
-    save.disabled = true;
-    const r = await keeper.set(input.value);
-    save.disabled = false;
+  // (Save is never disabled while a name is on its way: the down arrow has just given it the focus, and a disabled button takes none)
+  let saving = null;
+  async function go(entered = false) {
+    const name = input.value;
+    if (!name.trim()) { note.textContent = ''; return; }
+    if (name === saving) return;
+    saving = name;
+    const r = await keeper.set(name);
+    if (saving !== name) return; // (a newer name is on its way, and its own answer comes)
+    saving = null;
     note.textContent = r.ok ? r.name + ' · saved' : r.note;
-    if (r.ok) input.blur();
+    if (r.ok && entered && input.value === name) input.blur(); // (Enter gives the keys back to the car)
   }
-  save.onclick = go;
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); void go(); } });
+  // (after a click with the mouse or a finger the keys are the car's again, as after Enter; who came with the arrows stays at the button)
+  save.onclick = (e) => { if (e.detail > 0) save.blur(); void go(); };
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !composing(e)) { e.preventDefault(); void go(true); } });
   // (leaving the box keeps what was typed: nobody has to find the button)
   input.addEventListener('change', () => { if (input.value.trim() && input.value.trim() !== keeper.get()) void go(); });
   keeper.on((name) => { if (document.activeElement !== input) input.value = name; });
@@ -377,7 +384,7 @@ function attachPauseName($) {
   new MutationObserver(fill).observe($('options'), { attributes: true, attributeFilter: ['hidden'] });
   keeper.on(() => fill());
   save.onclick = async () => { const r = await keeper.set(input.value); note.textContent = r.ok ? r.note : r.note; if (r.ok) fill(); };
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save.click(); } });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !composing(e)) { e.preventDefault(); save.click(); } });
   settings.insertBefore(box, $('opt-settings').nextSibling);
   fill();
   return box;

@@ -47,9 +47,10 @@ export function* promenadeCrowdSteps({route,world,curbs,roadside=null,doorMove=n
   const busy=!low&&!/[?&]busy=0/.test(globalThis.location?.search??'');
   // (people walk round the street acts of park-life, which a phone does not have)
   const acts=busy?streetActs.map(({x,z,radius})=>({x,z,r:radius*.92,kind:'act'})):[];
+  const stalls=busy?streetActs.filter(a=>a.activity==='market-stand'):[];
   const circles=roadsideCircles(route,roadside,areas);
   yield;
-  return yield* crowdSteps(route,world,curbs,{obstacles:[...circles,...acts],areas,doorMove,riderReady,density,traffic,standing,curbTop,apronHeight,deckHeight,lively,busy,tumble});
+  return yield* crowdSteps(route,world,curbs,{stalls,obstacles:[...circles,...acts],areas,doorMove,riderReady,density,traffic,standing,curbTop,apronHeight,deckHeight,lively,busy,tumble});
 }
 
 export async function createPromenade(scene,options={}){

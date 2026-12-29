@@ -7,7 +7,7 @@
 //   startQueue.later('wharf', LATE_SITES.wharf, (m) => m.wharfSteps(scene, { ... }), r => { wharf = r; }, hide its replacedBuildings);
 //     knocks: what a car can push away (knockables/); floor(x, z): the paving's height where it stands above the ground
 //   things in the way of cars and feet:  ...(wharf?.nearby(point) ?? []), ...(wharf?.shopDoors.nearby(point) ?? [])
-//   each frame:                          wharf?.update(camera.position, night, seconds)
+//   each frame:                          wharf?.update(camera, night, seconds)
 // What tires and feet stand on there does not wait for it: fishermans-wharf/sites.mjs wharfHeight, pier39/site.js
 // platformTop, pier39/shop-entrance.mjs shopFloor, hyde-pier/clubs-site.mjs clubFootHeight, pier45/museum.js.
 import { fishermansWharfSteps } from '../fishermans-wharf/index.js';
@@ -103,12 +103,13 @@ export function* wharfSteps(scene, { world, ground, waterY, groundCover, assetRo
     /** The top of the wheel's boarding platform and its ramps at (x, z), or null. */
     footHeight: skyStar.footHeight,
     setWeather: skyStar.setWeather,
-    /** `eye`: the camera; `night`: how far the wheel's lamps are lit, 0 to 1; `seconds`: the game's clock. */
-    update(eye, night, seconds) {
+    /** `night`: how far the wheel's lamps are lit, 0 to 1; `seconds`: the game's clock. */
+    update(camera, night, seconds) {
+      const eye = camera.position;
       time.now = seconds;
       for (const part of looks) part.update(eye);
       wheels.update(eye, night);
-      west.update();
+      west.update(camera);
     },
   };
 }
