@@ -281,6 +281,7 @@ import { holdToStop } from './loops/hold-stop.js';
 import { autopilotArrived, takesWheel } from './autopilot.mjs';
 import { addRoadMarkings, createNeighborhoodMarkings } from './markings.js';
 import { createJunctionPaint } from './junction-paint.mjs';
+import { junctionLegs } from './junction-legs.mjs';
 import { createTraffic, curbMergeBlocked, followingSpeed } from './traffic.mjs';
 import { createTourPassing } from './tour-traffic.mjs';
 import { createParked } from './parked.mjs';
@@ -4238,12 +4239,14 @@ async function start() {
     race?.worldChanged();
     yield;
     // The citywide street tables (when they came after the start-area ones): the layers that read them read again.
-    pavement.refreshMarkings();
+    const repainted = yield* junctionLegs(markings).refresh();
     yield;
-    updateNeighborhoodPaint.refresh(junctionPaint.refresh());
+    yield* curbs.stream.refreshSteps();
     yield;
-    junctionTop.refresh();
+    yield* updateNeighborhoodPaint.refresh(repainted);
+    yield* junctionTop.refresh();
     paving.refresh();
+    yield;
     furniture?.refresh();
     street.hydrants.refresh();
   }

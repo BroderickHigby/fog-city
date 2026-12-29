@@ -6,6 +6,7 @@
 // the cab, so an object farther off asks for the planned chunk (neighborhood-curbs.mjs plannedStoneTop).
 
 import { decodeJunction, patchHeight } from '../../src/render/street-markings.ts';
+import { runSteps } from '../air-perf/steps.mjs';
 
 /** Places kept: a palm asks for its height again each time its distance tier changes. */
 const KEPT = 20000;
@@ -44,21 +45,25 @@ function reachOf(ring) {
 
 /**
  * (x, z) => the top of the junction asphalt drawn there, or null: a signal can stand on it.
- * `junctions`: the records of street-markings.json; call refresh() when the list has got more of them (the whole city is in).
+ * `junctions`: the records of street-markings.json. Its refresh() reads the list again, in steps (air-perf/steps.mjs): it has more records now, the whole city is in.
  */
 export function createJunctionTop(junctions, ground) {
-  const CELL = 64, cells = new Map();
-  function refresh() {
-    cells.clear();
+  const CELL = 64;
+  let cells;
+  function* refresh() {
+    const next = new Map();
+    let n = 0;
     for (const j of junctions) {
       const r = reachOf(j.ring), entry = { j, r, height: null };
       for (let a = Math.floor((j.x - r) / CELL); a <= Math.floor((j.x + r) / CELL); a++) for (let b = Math.floor((j.z - r) / CELL); b <= Math.floor((j.z + r) / CELL); b++) {
         const key = a + ',' + b;
-        if (cells.has(key)) cells.get(key).push(entry); else cells.set(key, [entry]);
+        if (next.has(key)) next.get(key).push(entry); else next.set(key, [entry]);
       }
+      if (++n % 1000 === 0) yield;
     }
+    cells = next;
   }
-  refresh();
+  runSteps(refresh());
   const junctionHeight = (record) => { const j = decodeJunction(record); return j ? patchHeight(j, ground) : () => -Infinity; };
   const junctionTop = (x, z) => {
     let top = -Infinity;

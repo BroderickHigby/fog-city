@@ -89,7 +89,6 @@ function arrow(quads, frame, v, kinds) {
 /**
  * paint(edge): the white quads on the edge's two junction ends. paint.mouth(edge, x, z): how far from the
  * end at (x, z) the lane stripes start, so that none lies in a junction box or over a crosswalk.
- * paint.refresh(): the table has more records now (the whole city is in); returns the streets that they touch.
  */
 export function createJunctionPaint(roads, markings) {
   const edges = new Map(roads.edges.map(e => [e.id, e])), records = junctionLegs(markings);
@@ -163,6 +162,5 @@ export function createJunctionPaint(roads, markings) {
     }
     return mouth;
   };
-  paint.refresh = records.refresh;
   return paint;
 }

@@ -18,21 +18,21 @@ const hash = (text) => {
   return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
 };
 
-/**
- * zone(edgeId, x, z, side) -> [meters back from the nearest crosswalk, 1 where a loading zone may lie].
- * zone.refresh(): the table has more records now (the whole city is in).
- */
+/** zone(edgeId, x, z, side) -> [meters back from the nearest crosswalk, 1 where a loading zone may lie]. */
 export function createCurbPaint(roads, markings) {
-  const edges = new Map(roads.edges.map((e) => [e.id, e])), records = junctionLegs(markings), decoded = new Map();
+  const edges = new Map(roads.edges.map((e) => [e.id, e])), records = junctionLegs(markings);
+  // (by the street's list of records: another list once the whole city is in)
+  const decoded = new WeakMap();
   const legsOf = (id) => {
-    if (!decoded.has(id)) decoded.set(id, records.of(id).flatMap((raw) => {
+    const raws = records.of(id);
+    if (!decoded.has(raws)) decoded.set(raws, raws.flatMap((raw) => {
       const j = decodeJunction(raw);
       return (j?.legs ?? []).filter((leg) => leg.edge === id && leg.to > leg.from)
         .map((leg) => ({ x: j.x + leg.ox, z: j.z + leg.oz, ux: leg.ux, uz: leg.uz, to: leg.to, key: `${j.id}:${id}` }));
     }));
-    return decoded.get(id);
+    return decoded.get(raws);
   };
-  const zone = (edgeId, x, z, side = 0) => {
+  return (edgeId, x, z, side = 0) => {
     const edge = edges.get(edgeId);
     if (!edge) return [NO_ZONE, 0];
     let best = NO_ZONE, yellow = 0;
@@ -47,6 +47,4 @@ export function createCurbPaint(roads, markings) {
     }
     return [best, yellow];
   };
-  zone.refresh = () => { records.refresh(); decoded.clear(); };
-  return zone;
 }
