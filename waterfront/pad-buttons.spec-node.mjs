@@ -2,7 +2,8 @@
 // The controller's buttons as the owner asked for them on 2026-12-25 (GitHub issue 518).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PAD, RACE_DOOR, cardPad, cardTakes, drivesOn, padBoost, padDrift, padHorn, padPedals, padUp, padY } from './pad-buttons.mjs';
+import { readFile } from 'node:fs/promises';
+import { PAD, RACE_DOOR, cardPad, cardTakes, drivesOn, padBoost, padDrift, padHorn, padPedals, padUp, padXCallsRider, padY } from './pad-buttons.mjs';
 
 const pad = (...held) => ({ axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: held.includes(i), value: Number(held.includes(i)) })) });
 
@@ -73,6 +74,14 @@ test('in a race Y is the rocket, and the door only for a car at rest beside one 
   assert.equal(padY({ locked: true, speed: 0 }), 'locked', 'no rockets in this race: the notice says why nobody gets out');
 });
 
+test('X calls a rider only when nothing else takes it first: a gun, one that X pulls on Robot night, or an offer on the screen', async () => {
+  assert.equal(padXCallsRider(), true);
+  assert.equal(padXCallsRider({ gun: true }), false, 'X changes the drum of a gun that is out, and pulls one on Robot night');
+  assert.equal(padXCallsRider({ offer: true }), false, 'X takes the offer');
+  // The press and the name on the screen's button follow the same rule: "Find a fare · X" stands there only while X finds one.
+  const src = await readFile(new URL('./main.js', import.meta.url), 'utf8');
+  assert.equal(src.match(/padXCallsRider\(\{ gun: [^}]*gunplay\?\.wantsX/g)?.length, 2);
+});
 test('up on the D-pad puts the car back; with the ray gun out it changes the shot, until the screen asks for the reset', () => {
   assert.equal(padUp(), 'reset');
   assert.equal(padUp({ kinds: true }), 'shot');

@@ -88,3 +88,9 @@ export const PAUSE_NAME_PASS = Object.freeze(['Escape', 'ArrowUp', 'ArrowDown'])
  * which the arrows count or slide, keeps its own.
  */
 export const staysInField = (key, type) => type !== 'checkbox' && !(type === 'text' && (key === 'ArrowUp' || key === 'ArrowDown'));
+/**
+ * A key that a box inside the start menu hands on to the menu: up, down and Escape, and left and right on a list of choices. None
+ * while a word is still being put together (an accent, a language typed with more keys than letters): those are the box's own.
+ */
+export const menuKey = (e) => !e.isComposing && (PAUSE_NAME_PASS.includes(e.key)
+  || e.target?.tagName === 'SELECT' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight'));

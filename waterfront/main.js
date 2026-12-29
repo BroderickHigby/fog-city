@@ -25,7 +25,7 @@ import { earlyGrid, earlySound, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide, gunControlsAvailable, keepControlGuide } from './start-menu.js';
 import { EASE_S, easeOff, followStreet } from './finish/look.mjs';
 import { deviceInHand, holding, inHand, withKey, withName } from './key-names.mjs';
-import { PAD, cardTakes, drivesOn, padBoost, padDrift, padDriftBrake, padHorn, padPedals, padY } from './pad-buttons.mjs';
+import { PAD, cardTakes, drivesOn, padBoost, padDrift, padDriftBrake, padHorn, padPedals, padY, padXCallsRider } from './pad-buttons.mjs';
 import { stepPickup } from './pickup-left.mjs';
 import { createDistrictName } from './district-name/index.js';
 import { makeMarinaFare } from './marina-fare.mjs';
@@ -3030,7 +3030,7 @@ async function start() {
     const farePad = !!pad?.buttons[PAD.x]?.pressed;
     // (with a gun out, or by Robot night, X is the gun's; beside somebody to talk to it is the talk's; at an offer that waits for somebody
     // who talks it is the offer's already, and calls no rider)
-    if (farePad && !farePadHeld && !gunplay?.armed && !gunplay?.wantsX && !requestTalk() && !(canRequestRider() && globalThis.__fogLoops?.here?.())) requestRider();
+    if (farePad && !farePadHeld && padXCallsRider({ gun: gunplay?.armed || gunplay?.wantsX, offer: canRequestRider() && globalThis.__fogLoops?.here?.() }) && !requestTalk()) requestRider();
     farePadHeld = farePad;
     if (mode === 'driver' && canRequestRider()) {
       if (Math.abs(car.speed) > 2.2) pullOverArmed = true;
@@ -3801,8 +3801,8 @@ async function start() {
       hailButton.classList.toggle('let-out', canLetOut);
       if (canLetOut) hailButton.textContent = withKey(dailyOn() ? 'End shift' : fare.phase === 'drop' ? 'Let rider out' : 'Cancel pickup', 'E');
       else {
-        // (the controller's X takes an offer that stands on the screen, before a rider: two buttons that both say X would lie)
-        const ask = nearby ? 'Pick up rider' : 'Find a fare', taken = deviceInHand() === 'pad' && globalThis.__fogLoops?.offering?.();
+        // (the controller's X takes an offer that stands on the screen before a rider, and pulls the gun on Robot night: then the button names no key)
+        const ask = nearby ? 'Pick up rider' : 'Find a fare', taken = deviceInHand() === 'pad' && !padXCallsRider({ gun: gunplay?.wantsX, offer: globalThis.__fogLoops?.offering?.() });
         hailButton.textContent = touchScreen.matches || taken ? ask : withKey(ask, 'E');
       }
       const nearRide = nearbyRide();

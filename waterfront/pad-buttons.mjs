@@ -54,6 +54,12 @@ export const cardPad = ({ a = false, b = false, driving = false }) => ({ start: 
  */
 export const padUp = ({ kinds = false, asked = false } = {}) => kinds && !asked ? 'shot' : 'reset';
 
+/**
+ * X calls a rider only when nothing else takes it first: the gun (one is out, or X pulls one on Robot night) or an offer on the
+ * street. The button on the screen names X by the same rule: "Find a fare · X" would lie while X pulls the gun.
+ */
+export const padXCallsRider = ({ gun = false, offer = false } = {}) => !gun && !offer;
+
 /** Under this speed (m/s, 3 mph) a race lets the player out beside a car that can be taken; faster than that Y is the rocket. */
 export const RACE_DOOR = 1.35;
 /**

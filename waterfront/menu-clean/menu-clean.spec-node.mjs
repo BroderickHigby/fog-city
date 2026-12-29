@@ -134,6 +134,19 @@ test('the up and down arrows go through the start menu\'s name box as well; ever
   assert.match(startBox.slice(0, startBox.indexOf('\n}\n')), /quietKeys\(box, PAUSE_NAME_PASS\)/, 'the box lets them out');
   assert.match(src, /t instanceof HTMLInputElement && staysInField\(e\.key, t\.type\)\) return;/, 'the menu takes them');
 });
+test('a box in the start menu hands the arrows and Escape on, a list of choices left and right too, and nothing of a word that is still being put together', async () => {
+  const { menuKey } = await import('./model.mjs');
+  const input = { tagName: 'INPUT' }, list = { tagName: 'SELECT' };
+  for (const key of ['ArrowUp', 'ArrowDown', 'Escape']) {
+    assert.equal(menuKey({ key, target: input }), true, key);
+    assert.equal(menuKey({ key, target: input, isComposing: true }), false, key + ' while an accent is being typed');
+  }
+  for (const key of ['ArrowLeft', 'ArrowRight']) {
+    assert.equal(menuKey({ key, target: input }), false, key + ' moves in the text');
+    assert.equal(menuKey({ key, target: list }), true, key + ' chooses in a list');
+  }
+  for (const key of ['w', 'a', 's', 'd', 'e', ' ', 'Enter', 'Tab']) assert.equal(menuKey({ key, target: list }), false, key + ' stays');
+});
 test('a panel that scrolls over the running game is never quite solid', async () => {
   // Behind a solid one Chrome 158 leaves a piece of the 3D picture out, upside down: a dark box stood above the open Menu.
   const { readFile } = await import('node:fs/promises');
