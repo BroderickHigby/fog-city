@@ -47,7 +47,7 @@ for (const v of views) {
       const s = await p.evaluate(() => { const i = window.__waterfront.info(); return i.cityLoad?.settled !== false; }); calm = s && n > 8 ? calm + 1 : 0; }
     await p.evaluate(async (n) => { window.__skip = false; for (let k = 0; k < n; k++) { window.__waterfront.tick(.02); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); } }, wx === "night" || wx === "dusk" ? Number(opt.frames ?? 10) : 3); // (the night lights look for their lamps every 15th frame)
     if (opt.probe) console.log(JSON.stringify(await p.evaluate(probe => new Function('return (' + probe + ')')()(), (await import('fs')).readFileSync(opt.probe, 'utf8'))));
-    await p.screenshot({ path: `${out}/${v.id}.png` });
+    const shot = (await p.screenshot({ type: 'jpeg', quality: 80 })).toString('base64'); for (let k = 0; k * 4000 < shot.length; k++) console.log('PIC', v.id, k, shot.slice(k * 4000, k * 4000 + 4000));
     const i = await p.evaluate(() => { window.__skip = true; const i = window.__waterfront.info(); return [i.draws, i.triangles, i.weather]; });
     console.log(JSON.stringify(await p.evaluate(() => { const n = window.__nightLights?.info(); return n && { level: n.level, cells: n.cells, heads: n.headsShown, pools: n.poolsShown }; })));
     console.log(T(), v.id, at.name, at.ok, Math.round(at.x), Math.round(at.z), at.h.toFixed(2), ...i);
