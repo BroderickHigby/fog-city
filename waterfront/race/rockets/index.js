@@ -10,6 +10,7 @@
 // (suspension.mjs) and a lift, so the race's own reset puts him back.
 import * as T from 'three';
 import { createArsenal, stepArsenal, launcherHud, verdict, playerBlast, lockOn, ROCKET } from './arsenal.mjs';
+import { flashAt } from './blast-fx.mjs';
 import { FEEDBACK, createHealth, dodgeWords, hitLine, incoming, limp, tipWanted, tipWords } from './feedback.mjs';
 import { hintDevice } from '../nos-hint-view.js';
 import { loadEngine, loadedEngine, createWreckWorld, rotate } from '../../physics/engine.mjs';
@@ -74,8 +75,11 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
     if (!me || !at) return;
     const d = Math.hypot(at.x - me.x, at.z - me.z);
     if (d < 60) jolt(Math.min(1.2, big * 1.2 * (1 - d / 60)));
+    // (and a warm flash on the screen, the nearer the stronger: issue 713)
+    if (flashAt(d, 0, big >= 1) > 0) flashes.push({ d, t: 0, big: big >= 1 });
   }
-  const ensureView = () => (view ??= createRocketView({ scene, small, ground }));
+  let flashes = [];
+  const ensureView = () => (view ??= createRocketView({ scene, small, ground, onPop: (q) => { audio?.crack(distGain(null, null, q)); shake(q, .35); } }));
   const ensureHud = () => (hud ??= createRocketHud({ parent: hudParent, onFire: () => trigger() }));
 
   // (the engine loads when a race with rockets is on its grid, not when the game starts)
@@ -398,6 +402,8 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
   function feedbackFrame(dt, racingNow, h) {
     if ((deviceT -= dt) <= 0) { deviceT = 2; device = hintDevice(); }
     hud.health(health.value, health.wrecked > 0);
+    if (flashes.length) { for (const f of flashes) f.t += dt; flashes = flashes.filter((f) => flashAt(f.d, f.t, f.big) > 0); }
+    hud.flash(flashes.reduce((m, f) => Math.max(m, flashAt(f.d, f.t, f.big)), 0));
     hud.line(line);
     hud.tip(racingNow && racingT < FEEDBACK.tip.s && tipWanted(firedInAll) ? tipWords(device) : null);
     const me = player()?.car;

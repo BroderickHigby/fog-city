@@ -2206,7 +2206,7 @@ async function start() {
     $('load-status').hidden = !menuSaysLoading(choice);
     $('load-status').textContent = 'Loading nearby streets…' + (choice ? ' Press again to start now.' : '');
   }
-  function chooseMode(next, startNow = false) {
+  function chooseMode(next, startNow = false, waited = false) {
     if (mode === 'intro' && !startNow && !startHold.ask(next)) { showStartHold(next); return; }
     if (mode === 'intro') { startHold.cancel(); showStartHold(null); }
     if (next === 'tour' && race.locked()) { race.refuse(); menu(false); return; }
@@ -2215,8 +2215,9 @@ async function start() {
     const entering = mode === 'intro';
     if (entering) menuPadLatched = true; // (the A that chose is still held: it does not boost)
     // (a start after the menu's first picture, before the city behind it is complete: the loading photo stands in front until it is. It comes
-    // before the race takes its grid, which counts at once when the player sees the game. Who presses twice "to start now" goes without it.)
-    if (entering && startNow && photoForStart({ ready: cityReady, waits: worldReady.waitingFor })) closeCurtain({ here: true });
+    // before the race takes its grid, which counts at once when the player sees the game. Who presses twice "to start now" goes without it,
+    // and so does a start that has `waited` its 25 s in the menu: air-perf/ready.js MAX_HOLD_MS.)
+    if (entering && startNow && !waited && photoForStart({ ready: cityReady, waits: worldReady.waitingFor })) closeCurtain({ here: true });
     if (next === 'tour') {
       touch.clear(); touchDriving = false;
       // The stunt start faces down a parking aisle. A guided fare starts on its mapped street.
@@ -3028,8 +3029,9 @@ async function start() {
     // (the walking body loads during the first drive, so a dive out of the car has it at once; on a phone at the first exit)
     if (outAsked !== null && (walking.ready || simTick >= outAsked + OUT_WAIT)) { if (mode === 'driver' && !walking.player) useKey(); outAsked = null; }
     if (!bodyAsked && mode === 'driver' && simTick > 1200 && !touchScreen.matches && !race.locked()) { bodyAsked = true; walking.preload(); }
-    gunplay?.padButtons(pad, padInMenu || race.listOpen()); // (in the list of races the D-pad moves the mark)
+    // (before the gun reads the same press: D-pad ↓ puts a gun away and is no gear then)
     trainer.padShift(pad, padInMenu || race.listOpen() || Boolean(gunplay?.armed || gunplay?.down) || Boolean(walking.player) || resetHint.shown); // (while the reset prompt shows, D-pad ↑ is the reset) // (a trainer's D-pad ↑ ↓: harder, easier)
+    gunplay?.padButtons(pad, padInMenu || race.listOpen()); // (in the list of races the D-pad moves the mark)
     if (doorWalk) stepDoorWalk(pad);
     else if (walking.player && (gunplay?.armed || gunplay?.down) && !touchDriving) {
       const { input } = gunplay.footInput({ x: Number(foot('d','arrowright')) - Number(foot('a','arrowleft')), y: Number(foot('w','arrowup')) - Number(foot('s','arrowdown')) }, foot('shift') || Boolean(pad?.buttons[PAD.r3]?.pressed) || (pad?.buttons[6]?.value ?? 0) > .5);
@@ -3243,7 +3245,7 @@ async function start() {
     suspension = collisionJolt(suspension, before, advanced, contacts, DT);
     // (Spotlight or another window over the game can take the keys with no blur event: a held key must not stay down)
     if (focusHint.update({ driving: mode === 'driver' && !walking.player && $('options').hidden, touch: touchDriving || touchScreen.matches, pad: gamepadDriving, dt: DT }) && keys.size) releaseDrivingKeys();
-    resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && !wrecks.busy() && !handlingDoor && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden || race.listOpen(), kinds: gunplay?.kinds, gears: trainer.dpad() && !walking.player && !(gunplay?.armed || gunplay?.down), onFoot: Boolean(walking.player) && !aboard && !handlingDoor && !gunplay?.armed, dt: DT });
+    resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && !wrecks.busy() && !handlingDoor && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: pageUp() || race.listOpen(), kinds: gunplay?.kinds, gears: trainer.dpad() && !walking.player && !(gunplay?.armed || gunplay?.down), onFoot: Boolean(walking.player) && !aboard && !handlingDoor && !gunplay?.armed, dt: DT });
     // ("Hold RB to drift" into a curve too fast, "Hold LT to back up" against a wall: control-hints/. Not while the race's auto
     // steering drives a trainer rider: trainer.info().steering, 'auto' or 'you'.)
     const byHandNow = mode === 'driver' && !walking.player && !aboard && !wrecks.busy() && !handlingDoor && !raceAuto && !scripted && !empty && !suspension.tumble && $('options').hidden;
@@ -3975,7 +3977,7 @@ async function start() {
       menuPan.hold(readyHold && !cityReady);
       if (readyHold && !startHold.waiting && $('load-status').hidden === menuSaysLoading(null)) showStartHold(null);
       const kept = startHold.take();
-      if (kept) chooseMode(kept, true);
+      if (kept) chooseMode(kept, true, true);
     }
     if (warming) {
       warming.warm.after();

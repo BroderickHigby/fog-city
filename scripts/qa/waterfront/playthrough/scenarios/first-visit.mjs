@@ -11,9 +11,12 @@ import { START_RACE, StepFailed, launchBrowser } from '../session.mjs';
 const QUIET_VISIT = { analytics: 'off', mute: '1' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** In the page: the loading photo and the race, at every change of either. One frame can take seconds on a software renderer: a look from outside would miss it. */
+/** In the page: the loading photo and the race, at every change of either. One frame can take seconds on a software renderer: a look from outside would miss it.
+ *  `__complete()`: is the city round the start complete, as the game itself decides about the photo (menu-starts/curtain.mjs photoForStart)? null: the page does
+ *  not say. (body.city-ready comes with the first picture already, long before.) */
 export function watchStart() {
   const seen = window.__start = { photo: [], counted: null, ran: null, behind: [], pressed: null };
+  window.__complete = () => { const r = window.__airPerf?.info?.()?.ready; return r ? Boolean(r.cityReady || r.waitingFor === null) : null; };
   let photo = null;
   const look = () => {
     const at = Math.round(performance.now()), now = ['loading-photo', 'loading-photo-out'].some((c) => document.documentElement.classList.contains(c));
@@ -39,9 +42,9 @@ export function pressAtFirstPicture(buttons) {
       if (!document.body.classList.contains('city-shown')) return;
       wait.disconnect();
       setTimeout(() => {
-        const button = [...document.querySelectorAll(buttons)].find((b) => b.checkVisibility()), ready = document.body.classList.contains('city-ready');
+        const button = [...document.querySelectorAll(buttons)].find((b) => b.checkVisibility()), complete = window.__complete();
         (button ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-        window.__start.pressed = { at: Math.round(performance.now()), button: button?.textContent ?? null, ready, photo: document.documentElement.classList.contains('loading-photo') };
+        window.__start.pressed = { at: Math.round(performance.now()), button: button?.textContent ?? null, complete, photo: document.documentElement.classList.contains('loading-photo') };
       });
     });
     wait.observe(document.body, { attributes: true, attributeFilter: ['class'] });
@@ -79,8 +82,8 @@ const SCENERY = { columns: 64, rows: 36, top: 4, bottom: 16, number: { left: 26,
 const APART = 5;
 
 /** Two pictures of the countdown (JPEG files): so much of the scenery is not the same, in percent. */
-export async function sceneryApart(first, second) {
-  const browser = await launchBrowser();
+export async function sceneryApart(first, second, open = launchBrowser) {
+  const browser = await open();
   try {
     const page = await browser.newPage();
     return await page.evaluate(async ({ pictures, columns, rows, top, bottom, number }) => {
@@ -108,7 +111,8 @@ export async function sceneryApart(first, second) {
 export function earlyStartFaults({ pressed, photo, behind, counted, ran }) {
   const bad = [];
   if (!pressed?.button) return ['the menu had no "Start race" at the first picture of the city'];
-  if (!pressed.photo && !pressed.ready) bad.push('no loading photo came, although the city was not complete');
+  if (typeof pressed.complete !== 'boolean') bad.push('the page did not say whether the city was complete: nothing is known about the photo');
+  if (!pressed.photo && pressed.complete === false) bad.push('no loading photo came, although the city was not complete');
   if (behind.length) bad.push(`the race was at "${behind[0][1]}" while the loading photo still stood in front of it`);
   const gone = photo.filter(([, on]) => !on).at(-1)?.[0] ?? 0;
   if (counted === null) bad.push('the race never counted down');
@@ -127,26 +131,33 @@ export function programFaults({ sent, readEarly, blindDraws }) {
   return bad;
 }
 
+/** What is wrong with the picture of the countdown, `apart` as sceneryApart compares it with the one of a good visit; not a number: there was nothing to compare. */
+export function pictureFaults(apart) {
+  if (typeof apart !== 'number') return ['a picture of the countdown is missing: nobody knows whether all of it was drawn'];
+  return apart > APART ? [`${apart} percent of the towers, trees and walls look different from the first visit when the race counts: something is not drawn`] : [];
+}
+
 /** The page now, for the waits of this file. */
 const look = (s) => s.call(() => ({
-  menu: Boolean(document.querySelector('#intro.choosing')), shown: document.body.classList.contains('city-shown'), ready: document.body.classList.contains('city-ready'),
+  menu: Boolean(document.querySelector('#intro.choosing')), shown: document.body.classList.contains('city-shown'), complete: window.__complete?.() ?? null,
   failed: document.getElementById('game-recovery')?.open ? document.getElementById('recovery-message')?.textContent ?? 'open' : null, start: window.__start ?? null, programs: window.__programs ?? null,
 }));
-async function waitFor(s, what, done, seconds) {
+/** `must: false`: the end of the time is no fault, and null comes back. */
+async function waitFor(s, what, done, seconds, { must = true } = {}) {
   for (const end = Date.now() + seconds * 1000; ;) {
     // (one piece of the city's making can hold a slow machine for more than the minute that a call waits: that is not what is tested here)
     const v = await look(s).catch((error) => { if (!error.detail?.hang || s.stopped || Date.now() > end) throw error; s.log('the page was busy for a minute'); return null; });
     if (!v) continue;
     if (v.failed) throw new StepFailed(`The game showed its failure dialog while waiting for: ${what}`, { dialog: v.failed });
     if (done(v)) return v;
-    if (Date.now() > end) throw new StepFailed(`${what}: not within ${seconds} s`, v);
+    if (Date.now() > end) { if (!must) return null; throw new StepFailed(`${what}: not within ${seconds} s`, v); }
     await sleep(300);
   }
 }
 const ownErrors = (s, from) => s.errors.slice(from).filter((e) => e.kind === 'page-error').map((e) => 'an error in the page: ' + e.text);
 
 export const scenario = {
-  id: 'first-visit', title: 'The first page as a player gets it: Start race at once, and Chrome at High', viewport: { width: 1280, height: 720 }, minutes: 25, task: '#421',
+  id: 'first-visit', title: 'The first page as a player gets it: Start race at once, and Chrome at High', viewport: { width: 1280, height: 720 }, minutes: 25, pictureWait: 90_000, task: '#421',
   async run(s) {
     let whole = null; // the picture of the countdown in a browser that makes each graphics program when it is asked for: nothing can be missing in it
     await s.step('Start race at the first picture of the city: the loading photo stands until that is complete, and only then the race counts', async () => {
@@ -165,18 +176,21 @@ export const scenario = {
     await s.step('Chrome at High makes its graphics programs beside the game: none is used before it is there, and nothing is missing when the race counts', async () => {
       const from = s.errors.length;
       await s.visit({ ...QUIET_VISIT, quality: 'high' }, { scripts: [[slowPrograms, 30], [watchStart]] });
-      await waitFor(s, 'the city behind the start menu', (v) => v.ready && v.shown, 300);
+      await waitFor(s, 'the first picture behind the start menu', (v) => v.shown, 300);
+      // (a player who looks at the menu first: he presses when the city is complete, and then no photo may come. A slow machine is not waited for longer)
+      const complete = Boolean(await waitFor(s, 'the whole city behind the start menu', (v) => v.complete, 240, { must: false }));
       await s.picture('high-menu');
-      await s.click(START_RACE);
+      // (a page that is busy for a minute gets the press all the same, only no answer comes: the countdown tells)
+      await s.click(START_RACE).catch((error) => { if (!error.detail?.hang || s.stopped) throw error; s.log('the page was busy for a minute at the press'); });
       await waitFor(s, 'the countdown', (v) => v.start.counted !== null, 260);
       const count = await s.picture('high-count');
       const { programs, start } = await waitFor(s, 'the race', (v) => v.start.ran !== null, 180);
       await s.picture('high-race');
-      const apart = whole && count ? await sceneryApart(path.join(s.o.out, whole), path.join(s.o.out, count)) : 'not compared: a picture is missing';
-      const bad = [...programFaults(programs), ...(start.behind.length ? [`the race was at "${start.behind[0][1]}" while the loading photo still stood in front of it`] : []), ...ownErrors(s, from)];
-      if (apart > APART) bad.push(`${apart} percent of the towers, trees and walls look different from the first visit when the race counts: something is not drawn`);
-      if (bad.length) throw new StepFailed(bad.join('; '), { programs, apart, start });
-      return { programs, apart, start };
+      const apart = whole && count ? await sceneryApart(path.join(s.o.out, whole), path.join(s.o.out, count)) : null;
+      const bad = [...programFaults(programs), ...pictureFaults(apart), ...(start.behind.length ? [`the race was at "${start.behind[0][1]}" while the loading photo still stood in front of it`] : []),
+        ...(complete && start.photo.some(([, on]) => on) ? ['the loading photo came although the city was complete'] : []), ...ownErrors(s, from)];
+      if (bad.length) throw new StepFailed(bad.join('; '), { programs, apart, complete, start });
+      return { programs, apart, complete, start };
     });
   },
 };
