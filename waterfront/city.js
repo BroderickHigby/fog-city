@@ -158,6 +158,7 @@ import { correctBayBridge } from './bay-bridge/bridge.js';
 import { stabilizeTower } from './city/tower-detail.js';
 import { dressCoitTower } from './coit-park/tower-detail.js';
 import { dressBasilica } from './city/dolores-basilica.mjs';
+import { ONE_MARKET_RECORDS, buildOneMarket } from './city/one-market.mjs';
 import { dressCathedral } from './city/grace-cathedral.mjs';
 import { RINCON_RESTAURANTS, addRinconRestaurants } from './bay-bridge/rincon-restaurants.js';
 import { ferryArrival, loadFerryPreview } from './south-waterfront/ferry-arrival.js';
@@ -525,7 +526,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     fallback: () => new THREE.Group(),
     available: null,
   }, {});
-  const landmarkSources = [...(options.replacedBuildings ?? []), ...exhibitionBuildings, ...RINCON_RESTAURANTS,...oldMiraSite, unionIronWorksParcel, audiffredParcel, hillstoneParcel, ...hillstoneCanopies];
+  const landmarkSources = [...(options.replacedBuildings ?? []), ...exhibitionBuildings, ...RINCON_RESTAURANTS,...oldMiraSite, unionIronWorksParcel, audiffredParcel, hillstoneParcel, ...hillstoneCanopies, ...ONE_MARKET_RECORDS];
   const powerhouse=buildPowerhouse();
   root.add(buildUnionIronWorks(),powerhouse);
   options.footSurfaces?.add(powerhouseId,[powerhouse.getObjectByName('580 entrance stair treads')]);
@@ -536,6 +537,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   addPeacePlaza(neighborhoodLandmarks,groundHeight,districtMaterial);
   addBazaars(neighborhoodLandmarks,groundHeight,landmarkSources,districtMaterial);
   setShadows(neighborhoodLandmarks);root.add(neighborhoodLandmarks);
+  const oneMarket = buildOneMarket();
+  root.add(oneMarket);
   const mira=addMira(root);
   const restaurants = addRinconRestaurants(root);
   const audiffred = addAudiffred(root);
@@ -950,6 +953,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       restaurants.dispose(); audiffred.dispose(); hillstone.dispose();
       batteryRestaurant.userData.dispose();
       disposeObject(neighborhoodLandmarks);
+      disposeObject(oneMarket);
       streamer.dispose();
       air.dispose();
       life.dispose();

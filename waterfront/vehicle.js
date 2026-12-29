@@ -33,7 +33,7 @@ import contactShadowUrl from './assets/cab/cab-contact-shadow.png?url';
 // Average in linear HDR before PMREM filtering. Rebuild in assets/ with ImageMagick HDRI, then run
 // scripts/assets/phone-reflection.py: magick urban_street_01_1k.hdr -scale 512x256 -strip urban_street_01_512.hdr
 export const REFLECTION_URL = reflectionUrl;
-export const addReflection = (renderer) => streetReflection(renderer, REFLECTION_URL);
+export const addReflection = (renderer, skyMirror = false) => streetReflection(renderer, REFLECTION_URL, skyMirror);
 
 function taxiSign() {
   // Taper the diffuser toward its crown while retaining the six labeled faces.
