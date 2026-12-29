@@ -2,6 +2,7 @@
 // before the first; on foot he hears them as they are. A line without its recording is silent: its caption stands alone.
 import { createRadioTone } from '../radio-tone.mjs';
 import { CALLS } from './calls.mjs';
+import { voicesOn, onVoicesChange } from '../voices/switch.mjs';
 
 // (whole paths, one by one: the build finds them, and Node can load this file)
 const FILES = {
@@ -23,6 +24,7 @@ export function createCallVoice({ ctx, bus, audible = () => true }) {
     for (let i = 0; i < len; i++) { const t = i / len, pop = Math.random() < .012 ? 1 : .16; d[i] = (Math.random() * 2 - 1) * pop * Math.sin(Math.PI * t) ** .5; }
     source.buffer = buffer; level.gain.value = .5; source.connect(level).connect(to); source.start();
   }
+  onVoicesChange((on) => { if (!on) hush(); });
   return {
     /** All of them, once: asked for when a gun is near or it gets dark, never with the first load. */
     fetch() {
@@ -34,7 +36,7 @@ export function createCallVoice({ ctx, bus, audible = () => true }) {
     seconds: (id, k) => lines.get(nameOf(id, k))?.duration ?? null,
     say(id, k, inCar) {
       hush();
-      const buffer = lines.get(nameOf(id, k)); if (!buffer || ctx.state !== 'running' || !audible()) return false;
+      const buffer = lines.get(nameOf(id, k)); if (!buffer || ctx.state !== 'running' || !audible() || !voicesOn()) return false;
       radio ??= createRadioTone(ctx, out);
       const to = inCar ? radio.input : out, source = ctx.createBufferSource(), level = ctx.createGain(), first = inCar && id === 'coming';
       if (first) crackle(to);
