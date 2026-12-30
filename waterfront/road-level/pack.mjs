@@ -29,7 +29,11 @@ export function packStreets(streets) {
   }).join('\n');
 }
 
-export function unpackStreets(text) {
+/** The streets of the text, each with its points as [[x, z, height, fall across], ...]. */
+export const unpackStreets = text => Array.from(eachStreet(text), s => ({ ...s, points: Array.from({ length: s.points.length / 4 }, (_, i) => [...s.points.subarray(i * 4, i * 4 + 4)]) }));
+
+/** The same one after the other, with the points of a street as one table of numbers, four each: the city has 350,000 of them. */
+export function* eachStreet(text) {
   const value = new Int8Array(128); for (let i = 0; i < 64; i++) value[DIGITS.charCodeAt(i)] = i;
   const readers = text.trim().split('\n').map(line => {
     let at = 0;
@@ -39,16 +43,15 @@ export function unpackStreets(text) {
       return n % 2 ? -(n + 1) / 2 : n / 2;
     };
   });
-  const streets = [], [head, ...columns] = readers;
+  const [head, ...columns] = readers;
   for (;;) {
     const half = head() / 100;
     if (!half) break;
-    const kind = head(), n = head(), points = Array.from({ length: n }, () => [0, 0, 0, 0]);
+    const kind = head(), n = head(), points = new Float64Array(n * 4);
     for (let k = 0; k < 4; k++) {
       let a = 0, b = 0;
-      for (let i = 0; i < n; i++) { const v = columns[k]() + (i > 1 ? 2 * b - a : b); points[i][k] = v / [10, 10, 100, 1000][k]; a = b; b = v; }
+      for (let i = 0; i < n; i++) { const v = columns[k]() + (i > 1 ? 2 * b - a : b); points[i * 4 + k] = v / [10, 10, 100, 1000][k]; a = b; b = v; }
     }
-    streets.push({ half, own: kind > 0, sharp: kind === 2, points });
+    yield { half, own: kind > 0, sharp: kind === 2, points };
   }
-  return streets;
 }
