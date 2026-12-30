@@ -96,27 +96,33 @@ export function createHawkView({ heights, route, cover, groundAt, detail = null,
         {
           vec2 xz = vHawkW.xz;
           float near = 1.0 - smoothstep(60.0, 420.0, length(xz - cameraPosition.xz));
-          vec3 d = (texture2D(tHawkDetail, xz / 9.0).rgb + texture2D(tHawkDetail, xz / 31.0).rgb) * ${(0.5 / DETAIL_MEAN).toFixed(3)};
+          vec3 d = (texture2D(tHawkDetail, mat2(.92, .39, -.39, .92) * xz / 9.0).rgb + texture2D(tHawkDetail, mat2(.6, -.8, .8, .6) * xz / 31.0).rgb) * ${(0.5 / DETAIL_MEAN).toFixed(3)};
           float lum = clamp(dot(d, vec3(.3, .59, .11)), 0.4, 1.7);
           vec3 tone = clamp(d / max(lum, .2), vec3(.6), vec3(1.5));       // the scan's own green and brown
           diffuseColor.rgb *= mix(vec3(1.0), lum * mix(vec3(1.0), tone, .45), 0.75 * near);
           // close by, the grain of the ground itself: stones, tufts and dirt at a 2.5 m tile, strongest within 40 m
           float close = 1.0 - smoothstep(8.0, 45.0, length(vHawkW - cameraPosition));
-          vec3 f = texture2D(tHawkDetail, xz / 2.5).rgb * ${(1 / DETAIL_MEAN).toFixed(3)};
+          vec3 f = texture2D(tHawkDetail, mat2(.71, .71, -.71, .71) * xz / 2.5).rgb * ${(1 / DETAIL_MEAN).toFixed(3)};
           float fl = clamp(dot(f, vec3(.3, .59, .11)), 0.35, 1.9);
           diffuseColor.rgb *= mix(1.0, fl, 0.6 * close);
-          // the coastal scrub as one rough mat over every slope that is not a cut: coyote brush and sage, grey-green to
-          // olive, mottled light and dark at 1.7 m and 6 m (the bushes' crowns and the shade between them), with greener
-          // grass in broad swales (Commons, 'Hike out from Kirby Cove', 2022; the photo below is 3 m a pixel and too smooth)
+          // the coastal scrub as one rough mat over every slope that is not a cut: coyote brush, sage and dry grass, in
+          // grey-green, olive and straw (Commons, 'Hike out from Kirby Cove', 2022; 'View from Hawk Hill', 2015). Every scan
+          // is read turned off the grid and at two scales that do not divide each other, so no tile repeats as a pattern,
+          // and the fine one fades out past 35 m before it can shimmer into lines
           {
-            float m1 = dot(texture2D(tHawkDetail, xz / 1.7 + .13).rgb, vec3(.33)) * ${(1 / DETAIL_MEAN).toFixed(3)};
-            float m2 = dot(texture2D(tHawkDetail, xz / 6.1 + .71).rgb, vec3(.33)) * ${(1 / DETAIL_MEAN).toFixed(3)};
-            float swale = smoothstep(.95, 1.25, dot(texture2D(tHawkDetail, xz / 211.0 + .4).rgb, vec3(.33)) * ${(1 / DETAIL_MEAN).toFixed(3)});
-            float hue = smoothstep(.8, 1.2, m2);
-            vec3 brush = mix(vec3(.085, .1, .065), vec3(.12, .125, .08), hue);           // grey-green … olive (linear)
-            brush = mix(brush, vec3(.075, .115, .05), swale * .6);                         // greener grass in the swales
-            brush *= clamp(pow(m1 * .55 + m2 * .45, 1.8), .35, 1.7);                       // crowns and shade
-            float mat = smoothstep(.62, .8, vHawkUp) * (0.55 + 0.4 * near);
+            mat2 R1 = mat2(.83, .56, -.56, .83), R2 = mat2(.47, -.88, .88, .47);
+            float dist = length(vHawkW - cameraPosition);
+            float fine = 1.0 - smoothstep(12.0, 35.0, dist);
+            float m1 = mix(1.0, dot(texture2D(tHawkDetail, R1 * xz / 2.3 + .13).rgb, vec3(.33)) * ${(1 / DETAIL_MEAN).toFixed(3)}, fine);
+            float m2 = dot(texture2D(tHawkDetail, R2 * xz / 7.9 + .71).rgb, vec3(.33)) * ${(1 / DETAIL_MEAN).toFixed(3)} * .5
+                     + dot(texture2D(tHawkDetail, R1 * xz / 19.3 + .29).rgb, vec3(.33)) * ${(1 / DETAIL_MEAN).toFixed(3)} * .5;
+            float m3 = dot(texture2D(tHawkDetail, R2 * xz / 97.0 + .4).rgb, vec3(.33)) * ${(1 / DETAIL_MEAN).toFixed(3)};
+            float m4 = dot(texture2D(tHawkDetail, R1 * xz / 233.0 + .8).rgb, vec3(.33)) * ${(1 / DETAIL_MEAN).toFixed(3)};
+            vec3 greyGreen = vec3(.16, .18, .11), olive = vec3(.15, .15, .07), straw = vec3(.36, .29, .13);   // (linear)
+            vec3 brush = mix(greyGreen, olive, smoothstep(.85, 1.2, m2));
+            brush = mix(brush, straw, smoothstep(1.0, 1.3, m3 * .6 + m4 * .4) * .85);                         // dry grass
+            brush *= clamp(pow(m1 * .5 + m2 * .5, 1.6), .45, 1.6);                                             // crowns and shade
+            float mat = smoothstep(.62, .8, vHawkUp) * (0.6 + 0.35 * near);
             diffuseColor.rgb = mix(diffuseColor.rgb, brush, mat);
           }
           ${rock ? `float steep = smoothstep(0.74, 0.52, vHawkUp);
@@ -349,13 +355,17 @@ export function createHawkView({ heights, route, cover, groundAt, detail = null,
         if (vHawkUp > 0.8) {
           // (sun-bleached, fine-grained asphalt, mid grey: the scan at a 1.3 m tile, its contrast halved, so the stones
           //  read as grain and not as specks)
-          vec3 a = texture2D(tHawkAsphalt, vHawkW.xz / 1.3).rgb / vec3(0.11198, 0.11036, 0.09824);
+          // (two reads at 0.7 and 1.1 m, turned off each other's grid and averaged, so the scan's dark blobs never line
+          //  up into a repeating pattern)
+          vec3 a = (texture2D(tHawkAsphalt, mat2(.8, .6, -.6, .8) * vHawkW.xz / 0.7).rgb
+                  + texture2D(tHawkAsphalt, mat2(.28, -.96, .96, .28) * vHawkW.xz / 1.1 + .41).rgb) * .5 / vec3(0.11198, 0.11036, 0.09824);
           vec3 b = texture2D(tHawkAsphalt, vHawkW.xz / 23.0 + 0.37).rgb / vec3(0.11198, 0.11036, 0.09824);
-          vec3 g = mix(vec3(1.0), clamp(a, 0.7, 1.35) * mix(vec3(1.0), b, 0.12), 0.45);
-          // repair patches (darker, newer asphalt) and thin meandering cracks, from the scan's broad light and dark
-          float broad = dot(texture2D(tHawkAsphalt, vHawkW.xz / 97.0 + 0.11).rgb / vec3(0.11198, 0.11036, 0.09824), vec3(.33));
+          vec3 g = mix(vec3(1.0), clamp(a, 0.8, 1.25) * mix(vec3(1.0), b, 0.08), 0.3);
+          // repair patches (darker, newer asphalt) and thin meandering cracks, from the scan's broad light and dark (read from
+          // its small mipmaps, blurred, so single stones in the scan never become blotches a metre across)
+          float broad = dot(texture2D(tHawkAsphalt, vHawkW.xz / 97.0 + 0.11, 7.0).rgb / vec3(0.11198, 0.11036, 0.09824), vec3(.33));
           float patchy = smoothstep(1.12, 1.16, broad);
-          float mid = dot(texture2D(tHawkAsphalt, vHawkW.xz / 13.0 + 0.53).rgb / vec3(0.11198, 0.11036, 0.09824), vec3(.33));
+          float mid = dot(texture2D(tHawkAsphalt, vHawkW.xz / 13.0 + 0.53, 4.0).rgb / vec3(0.11198, 0.11036, 0.09824), vec3(.33));
           float crack = (1.0 - smoothstep(0.0, 0.012, abs(mid - 1.0))) * smoothstep(1.02, 1.08, broad);   // (only in some stretches)
           g *= mix(1.0, 0.86, patchy) * mix(1.0, 0.6, crack * (1.0 - patchy));
           diffuseColor.rgb *= clamp(g, 0.35, 2.2);

@@ -121,7 +121,12 @@ test('the road ends in a wall at the summit, and nothing stands across it at the
     }
     return car;
   };
-  assert.ok(ride.on(ride1(ride.length - 15, 6)), 'held at the summit');
+  const held = ride1(ride.length - 15, 6);
+  assert.ok(ride.on(held), 'held at the summit');
+  // (and its front wheel, a metre ahead of its middle, still on the road and not on the grass past its end: MacBook ride)
+  const front = { x: held.x + Math.sin(held.heading) * 1.0, z: held.z - Math.cos(held.heading) * 1.0, y: held.y };
+  const fs = ride.at(front.x, front.z, front.y).s;
+  assert.ok(fs < ride.length - 0.3, `the front wheel stops ${(ride.length - fs).toFixed(2)} m short of the road's end`);
   // (straight ahead from 4 m before the deck's start: the first wall it meets is not across the way)
   const car = ride1((route.enter - 2) * 2, 2);
   assert.ok(ride.at(car.x, car.z, car.y).s > route.enter * 2 + 8, 'it rolls on onto the deck');

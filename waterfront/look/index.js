@@ -34,6 +34,10 @@ import { LATE_LAYER, lateUniforms, routeLate } from './late.js';
 import { fcUniforms } from '../../src/render/materials.ts';
 
 let chunksPatched = false;
+/** A multiplier on the haze from outside the look (1 = none): the Hawk Hill ride thins it with the rider's height, as the
+ *  air over the Headlands is clearer than the street's (hawk-hill/index.js). */
+let hazeScale = 1;
+export function setHazeScale(k) { hazeScale = Number.isFinite(k) && k > 0 ? k : 1; }
 /** Shader chunk changes, made once before any program compiles: a soft fade at the shadow map's
  * border (no hard line where the fitted shadow ends) and a texture LOD bias for the colour map. */
 function patchChunks(mipBias, edge = 0.06, manualShadows = false) {
@@ -165,7 +169,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     const fog = scene?.fog;
     if (fog?.isFogExp2) {
       if (fogWritten === null || fog.density !== fogWritten) fogBase = fog.density;
-      fog.density = fogWritten = fogBase * w.haze;
+      fog.density = fogWritten = fogBase * w.haze * hazeScale;
     }
   }
 

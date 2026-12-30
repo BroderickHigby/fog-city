@@ -6,6 +6,7 @@
 // While a rider on the bike is on it, the ride is an outing (main.js setOuting): ride.mjs gives the height under the
 // wheels and the road's edges as walls; the city's own streets take over again before the deck.
 import * as T from 'three';
+import { setHazeScale } from '../look/index.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { createRide } from './ride.mjs';
 import { createHawkView, holeBox } from './view.js';
@@ -101,7 +102,7 @@ export function attachHawkHill(ctx) {
       const rideSurface = kit.ride.rideSurface(car);
       return rideSurface ? { world: kit.world, rideSurface } : null;
     },
-    draw(car, dt) { kit.view.update(car, 1); kit.scrub.update(car); people(car, dt ?? 1 / 60); },
+    draw(car, dt) { kit.view.update(car, 1); kit.scrub.update(car); people(car, dt ?? 1 / 60); clearAir(car); },
     back(car) { const p = kit.ride.at(car.x, car.z, car.y); return p && Math.abs(p.d) < ON_M ? kit.ride.back(car) : null; },
     // a trainer rider on the ride (trainer/index.js drive): a road bike's own speed for the watts and the grade, and the
     // ride's line steered for a rider hands off, from the Welcome Center to the top (MacBook test 2026-12-30)
@@ -125,11 +126,16 @@ export function attachHawkHill(ctx) {
     const css = document.createElement('style');
     css.id = 'hawk-ride-hud';
     css.textContent = ['#hud header .shift-meter', '#hail', '#meter', '#control-bar', '#gun-hint', '#gun-box', '#race-start-hint', '#district-name', '#lively-next', '#lively-rating',
-      '#control-hint', '#reset-hint', '#trainer-hud .th-hint', '#trainer-hud .th-grid > :last-child'].map((q) => `body.hawk-ride ${q}`).join(',\n') + ' { display: none !important; }';
+      '#control-hint', '#reset-hint', '#race-start', '#trainer-hud .th-hint', '#trainer-hud .th-grid > :last-child'].map((q) => `body.hawk-ride ${q}`).join(',\n') + ' { display: none !important; }';
     document.head.append(css);
   }
+  // Up on the hill the air is clearer than the street's haze: from the top on a clear day the city stands sharp 9 km off
+  // (Commons, 'Golden Gate Bridge seen from Hawk Hill', 2013). The look's haze is thinned with the rider's height, to 35
+  // percent at the top, and given back when the ride is left.
+  function clearAir(car) { const k = Math.max(0, Math.min(1, ((car?.y ?? 0) - 90) / 140)); setHazeScale(1 - 0.65 * k * k * (3 - 2 * k)); }
   function show(on) {
     if (active === on) return;
+    if (!on) setHazeScale(1);
     active = on;
     kit.view.group.visible = on;
     document.body.classList.toggle('hawk-ride', on); // (loops/quiet.mjs: no missions or offers on the ride)
@@ -205,6 +211,18 @@ export function attachHawkHill(ctx) {
       scene.traverse((o) => { if (!o.isMesh || o.isSkinnedMesh || !o.visible) return; try { ray.intersectObject(o, false, hits); } catch { /* (no camera for sprites) */ } });
       for (const h of hits) if (!h.object.name.startsWith('hawk-hill')) out.push(`ray:${h.object.name || h.object.parent?.name}|${h.object.parent?.name}|${h.object.parent?.parent?.name}@${h.distance.toFixed(1)}`);
       return out;
+    },
+    /** (QA) the first object of the scene with this name, to try a change on it in a review */
+    named(name) { return scene.getObjectByName(name) ?? null; },
+    /** (QA) the scene's named objects matching a pattern: whether they and every parent are visible, and where */
+    scan(pattern) {
+      const re = new RegExp(pattern, 'i'), out = [], v = new T.Vector3();
+      scene.traverse((o) => {
+        if (!re.test(o.name)) return;
+        let shown = true; for (let q = o; q; q = q.parent) if (!q.visible) shown = false;
+        o.getWorldPosition(v); out.push(`${o.name}${shown ? '' : ' (hidden)'} @${v.x.toFixed(0)},${v.y.toFixed(0)},${v.z.toFixed(0)} kids ${o.children.length}`);
+      });
+      return out.slice(0, 80);
     },
     /** (QA) show or hide one part of the drawn ride by its name (hawk-hill-scrub, hawk-hill summit people, ...) */
     part(name, on) { const o = kit?.view.group.getObjectByName(name); if (o) o.visible = on; return Boolean(o); },

@@ -16,6 +16,8 @@ const OVER = 2.5, UNDER = 1.2;
 const mix = (a, b, t) => a + (b - a) * t;
 /** On the road a rider nobody steers keeps this far in from the right edge (m): the bike lane's middle, or near it. */
 const RIGHT_OF_EDGE = 1.2;
+/** The wall across the summit stands this far short of the road's end (m). */
+const END_BACK = 2.5;
 
 /**
  * route: { points: [[x, z, y, width, kind]], enter, summit }. Returns
@@ -94,13 +96,16 @@ export function createRide(route) {
     }
     return pts.filter((_, k) => keep[k]);
   }
+  // (the wall across the summit stands END_BACK short of the road's end: the bike stops with its centre at the wall, and
+  //  its front wheel, a metre ahead, then still on the road and not on the grass beyond, MacBook ride at 842404a9)
+  const across = (s) => { const q = point(s), w = P[summit][3] / 2 + EDGE; return [-1, 1].map((side) => [q.x + Math.cos(q.heading) * w * side, q.z + Math.sin(q.heading) * w * side]); };
   let walls = null;
   function world(base) {
     // (open at the deck's start, where the riders come on from the city's streets; closed across the summit)
     // (joints only where the edge bends: a bike ground along a straight wall caught on the joints of one drawn every
     //  2 m and stayed there, ride.spec-node.mjs at 2640 m by the north tower)
     const left = simplify(edge(-1)), right = simplify(edge(1));
-    walls ??= buildWalls({ version: 1, shore: [], edges: [{ kind: 'kerb', closed: false, points: left }, { kind: 'kerb', closed: false, points: right }, { kind: 'kerb', closed: false, points: [left.at(-1), right.at(-1)] }] }, null);
+    walls ??= buildWalls({ version: 1, shore: [], edges: [{ kind: 'kerb', closed: false, points: left }, { kind: 'kerb', closed: false, points: right }, { kind: 'kerb', closed: false, points: across(summit * STEP - END_BACK) }] }, null);
     return { ...base, walls, cells: new Map(), cellBoxes: new Map() };
   }
 
