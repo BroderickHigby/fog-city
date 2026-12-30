@@ -297,7 +297,11 @@ export function attachMenuLayers({ $ = (id) => document.getElementById(id), trai
   }
   rideConnect.onclick = async () => {
     // (no Strava app known yet: the Trainer tab's Strava setup takes over, strava-setup.mjs)
-    if ((await trainer.connectStrava()) !== false) { note.textContent = 'Sign in to Strava in the new window. The ride goes there once it connects.'; return; }
+    const r = await trainer.connectStrava();
+    if (r === 'ready') { rideConnect.textContent = 'Sign in to Strava now'; note.textContent = 'Strava is ready. Press “Sign in to Strava now”.'; rideConnect.focus(); return; }
+    if (r === 'blocked') { note.textContent = 'The browser blocked Strava’s window. Allow pop-ups for this site, then press again.'; return; }
+    rideConnect.textContent = 'Connect Strava now';
+    if (r !== false) { note.textContent = 'Sign in to Strava in the new window. The ride goes there once it connects.'; return; }
     openQuit(false);
     show('trainer');
     const own = document.getElementById('strava-own');

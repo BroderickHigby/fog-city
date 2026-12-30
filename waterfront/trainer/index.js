@@ -367,6 +367,12 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   }
   async function connectStrava() {
     // (no Strava app known: no window at all, the setup takes over)
+    // (rare: the Worker asked at start has not answered yet. Once it has, the press is too old for a window, and the
+    // game's own tab must never leave a drive, race or ride: the caller offers a second press instead)
+    if (strava.knownApp() === null) {
+      await strava.askApp();
+      if (strava.knownApp()) { hud.notice('Strava is ready: press “Sign in to Strava now”.'); return 'ready'; }
+    }
     if (strava.knownApp() === false) {
       hud.notice('Strava needs a one-time setup: Menu → Trainer → Strava shows the two-minute steps.');
       return false;
@@ -380,8 +386,12 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
       hud.notice('Strava needs a one-time setup: Menu → Trainer → Strava shows the two-minute steps.');
       return false;
     }
-    if (win) win.location.href = url;
-    else { strava.saveCurrent(); persist(); location.assign(url); }
+    if (!win) {
+      // (a blocked window: the game stays where it is, nothing is lost)
+      hud.notice('The browser blocked Strava’s window. Allow pop-ups for this site, then press again.');
+      return 'blocked';
+    }
+    win.location.href = url;
     return true;
   }
   function downloadRide(id) {
