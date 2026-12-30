@@ -89,7 +89,10 @@ export function createTrainerMenu(options, api) {
     $('strava').hidden = false;
     // (no Strava app known yet: the one-time setup opens in place of a dead end)
     $('strava-connect').addEventListener('click', async () => {
-      if ((await strava.connect()) === false) { $('strava-own').open = true; menuSetup.focus(); }
+      const r = await strava.connect();
+      if (r === false) { $('strava-own').open = true; menuSetup.focus(); }
+      else if (r === 'ready') { $('strava-connect').textContent = 'Sign in to Strava now'; $('strava-connect').focus(); }
+      else $('strava-connect').textContent = 'Connect Strava';
     });
     $('strava-off').addEventListener('click', () => strava.disconnect());
     $('strava-finish').addEventListener('click', () => { strava.finish(); refresh(); });

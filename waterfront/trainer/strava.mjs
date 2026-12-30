@@ -137,7 +137,8 @@ export function createStrava({ storage = localStore(), fetchImpl = (...a) => glo
     const s = state();
     if (s.clientId) return s.clientId;
     if (workerId) return workerId;
-    try { workerId = (await call('/config')).clientId || ''; } catch { return ''; }
+    // (a Worker that cannot be reached cannot sign anyone in either: '' until it answers, asked again next time)
+    try { workerId = (await call('/config')).clientId || ''; } catch { workerId = ''; }
     return workerId;
   }
   /** Whether a Strava app is known now: true, false, or null while the Worker has not answered yet. */
