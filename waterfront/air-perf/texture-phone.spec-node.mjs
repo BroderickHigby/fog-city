@@ -2,14 +2,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { BoxGeometry, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, Scene, Texture } from 'three';
+import { BoxGeometry, CanvasTexture, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, Scene, Texture } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { smallDataMaps } from '../load-time/data-maps.mjs';
 import { forTurntable, texturesOf } from '../progress/turntable-car.mjs';
 import { phase } from './ready.js';
-import { afterAwake, installTextureGate, uploadKey, PHONE_BUSY_LANES, PHONE_EVICT_AFTER_MS, PHONE_OPEN_MB, PHONE_WAIT_MS } from './texture-gate.js';
+import { afterAwake, installTextureGate, uploadKey, PHONE_BUSY_LANES, PHONE_EMPTY_MS, PHONE_EVICT_AFTER_MS, PHONE_OPEN_MB, PHONE_WAIT_MS } from './texture-gate.js';
 // (what a picture that repeats needs. On a line of its own a change of the other import from three joins without a clash)
 import { RepeatWrapping } from 'three';
+import { STILL_MS } from './canvas-copies.js';
+import { createPictureSleep } from './sleep-pictures.js';
+import { loadListPacker } from './sleep-lists.js';
+import { Canvas, painter } from './painted.fixture.mjs';
 
 /** The first bytes of a PNG of this size: all the gate reads before it asks for a decode. */
 const png = (w, h) => { const b = new Uint8Array(32); b.set([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]); new DataView(b.buffer).setUint32(16, w); new DataView(b.buffer).setUint32(20, h); return new Blob([b], { type: 'image/png' }); };
@@ -17,7 +21,7 @@ const png = (w, h) => { const b = new Uint8Array(32); b.set([0x89, 0x50, 0x4e, 0
 const PHONE = { evict: true, far: true, farM: 120, capPx: 512, dataPx: 256 };
 
 /** hold: a decode waits until release() lets it end. settings: the gate's, a phone's unless the test says otherwise. */
-function openPhone(t, { hold = false, settings = PHONE } = {}) {
+function openPhone(t, { hold = false, settings = PHONE, pictures = null } = {}) {
   for (const [obj, names] of [
     [globalThis, ['window', 'document', 'ImageBitmap', 'createImageBitmap', 'requestAnimationFrame', '__fcBlobImages', '__fcTexSmall']],
     [Texture.prototype, ['needsUpdate', '__fcTextureGate']],
@@ -32,7 +36,7 @@ function openPhone(t, { hold = false, settings = PHONE } = {}) {
   t.mock.method(performance, 'now', () => clock);
   Object.assign(globalThis, {
     window: globalThis,
-    document: { body: { classList: { contains: (key) => key === 'city-ready' } }, createElementNS() {}, createElement() {} },
+    document: { body: { classList: { contains: (key) => key === 'city-ready' } }, createElementNS() {}, createElement: (kind) => (kind === 'canvas' ? new Canvas() : undefined) },
     ImageBitmap: Bitmap,
     createImageBitmap: (source, o = {}) => new Promise((done, fail) => { if (refused) { refused.push(clock); fail(new Error('no memory for it')); return; } const end = () => done(new Bitmap(o.resizeWidth ?? 512, o.resizeHeight ?? 512)); if (hold) held.push(end); else end(); }),
     requestAnimationFrame: (callback) => frames.push(callback),
@@ -40,6 +44,7 @@ function openPhone(t, { hold = false, settings = PHONE } = {}) {
   const known = new WeakMap();
   const renderer = {
     renderBufferDirect() {},
+    properties: { has: (texture) => onChip.has(texture), get: (texture) => ({ __webglTexture: onChip.has(texture) ? {} : undefined }) },
     // (as three does it: one upload for each version and set of settings, then onUpdate)
     initTexture(texture) {
       const key = `${uploadKey(texture)}|${texture.version}`;
@@ -53,10 +58,10 @@ function openPhone(t, { hold = false, settings = PHONE } = {}) {
   const scene = new Scene(), camera = new PerspectiveCamera(60, 2, 0.1, 5000);
   phase.view = { scene, camera };
   t.after(() => { delete phase.view; });
-  const stats = installTextureGate({ renderer, ...settings });
+  const stats = installTextureGate({ renderer, ...settings, pictures });
   for (const callback of frames.splice(0)) callback(clock); // (the menu is playable: from here every picture waits for its turn)
   return {
-    scene, camera, uploads, stats, held,
+    scene, camera, uploads, stats, held, draw: (texture) => renderer.initTexture(texture),
     size: (texture) => onChip.get(texture) ?? 0,
     /** From now on no picture can be opened. -> the times at which one was asked for. */
     refuse: () => (refused = []),
@@ -112,6 +117,14 @@ test('a picture worn only by an empty instance set goes up small, grows with the
   const before = uploads.length;
   for (const n of [0, 1, 0, 1]) { fill(n); await run(2); }
   assert.equal(uploads.length, before, 'no new upload each time the player passes a hydrant');
+  fill(0);
+  await run(PHONE_EMPTY_MS / 1000 - 2);
+  assert.equal(size(picture), 512);
+  await run(4);
+  assert.equal(size(picture), 128, 'nothing has worn it for a while');
+  fill(1);
+  await run(3);
+  assert.equal(size(picture), 512);
 });
 
 test("a picture nothing in the scene wears (a shader's own uniform) goes up at 512", async (t) => {
@@ -300,4 +313,20 @@ test('a decode that hangs gives its place to the next one; time while the phone 
   assert.equal(held.length, 3);
   for (let i = 0; i < 12; i++) { t.mock.timers.tick(5000); await soon(); }
   assert.equal(held.length, 6, 'the three behind the stuck ones run');
+});
+
+test('a painted sign sleeps when it has been still: the readings of the scene go on without waking it, and the game that draws on it does', async (t) => {
+  const { collect } = painter(t), pictures = createPictureSleep({ makeCanvas: () => new Canvas() }), woken = [];
+  pictures.sleepWith(await loadListPacker()); pictures.watch((source) => woken.push(source));
+  const { scene, camera, run, stats, draw } = openPhone(t, { pictures });
+  const canvas = new Canvas(512, 256); canvas.getContext('2d').fill(20, 90, 60);
+  const sign = new CanvasTexture(canvas), whole = canvas.kept.slice();
+  scene.add(boxAt(sign, 20)); draw(sign);
+  await run(STILL_MS / 1000 + 5); pictures.sleep(1e9);
+  assert.ok(pictures.asleep(sign.source)); collect(canvas);
+  for (const x of [0, 600, 20]) { camera.position.x = x; await run(5); draw(sign); }
+  assert.deepEqual([woken.length, stats.canvases.asleep], [0, 1]);
+  sign.image.getContext('2d').fill(1, 2, 3, 255, 0, 0, 512, 1); sign.needsUpdate = true;
+  assert.equal(woken.length, 1);
+  assert.deepEqual(sign.image.kept.subarray(512 * 4), whole.subarray(512 * 4)); assert.deepEqual([...sign.image.kept.subarray(0, 4)], [1, 2, 3, 255]);
 });

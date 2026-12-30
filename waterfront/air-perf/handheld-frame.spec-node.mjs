@@ -59,8 +59,21 @@ test('shapes that wait are packed for 4 ms of a frame at most, also where frames
   const { stretch, settling } = phase, asked = [];
   try {
     frames.length = 0;
-    letSleep({ sleepy: () => true, sleep(ms, seen) { asked.push([ms, seen]); return ms; }, sleepWith() {} }, false);
+    letSleep([{ it: { sleepy: () => true, sleep(ms, seen) { asked.push([ms, seen]); return ms; }, sleepWith() {} }, check: false }]);
     for (const [slower, waits] of [[1, false], [3, false], [1, true]]) { Object.assign(phase, { stretch: slower, settling: waits }); for (const callback of frames.splice(0)) callback(0); }
     assert.deepEqual(asked, [[4, true], [4, true], [0, false]]);
   } finally { Object.assign(phase, { stretch, settling }); frames.length = 0; }
+});
+
+test('shapes and pictures take turns: a frame has the first step of one of them, however long it is', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { stretch, settling, room } = phase, took = [], free = [4, 4, 0, 4, 4, 4, 4];
+  const kind = (name, turns) => ({ it: { sleepy: () => turns > 0, sleep(ms) { if (!(ms > 0) || turns-- <= 0) return 0; took.at(-1).push(name); return 3.9; }, sleepWith() {} }, check: false });
+  try {
+    frames.length = 0;
+    Object.assign(phase, { stretch: 1, settling: false, room: () => free[took.length - 1] });
+    letSleep([kind('shapes', 4), kind('pictures', 2)]);
+    for (let i = 0; i < free.length; i++) { took.push([]); for (const callback of frames.splice(0)) callback(0); }
+    assert.deepEqual(took, [['shapes'], ['pictures'], [], ['shapes'], ['pictures'], ['shapes'], ['shapes']]);
+  } finally { Object.assign(phase, { stretch, settling, room }); frames.length = 0; }
 });
