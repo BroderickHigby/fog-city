@@ -27,20 +27,31 @@ test('no ride, no clip; at most eight a ride, and a new ride has its own', () =>
   assert.equal(ride([[4000, 'idle']]).length, CLIP.perRide);
   assert.equal(ride([[3000, 'idle'], [100, 'idle']], { id: (t) => (t < 3000 ? 'a' : 'b') }).length, CLIP.perRide + 1);
 });
+const run = (p, dt, s, rec) => { for (let t = 0; t < s; t += dt) p.frame(dt, rec); };
 test('the frame rate goes first', () => {
-  const run = (p, dt, s, rec) => { for (let t = 0; t < s; t += dt) p.frame(dt, rec); };
   const p = createPace();
   assert.equal(p.ready(), false, 'nothing is known yet');
   run(p, 1 / 60, 5, false);
   assert.equal(p.ready(), true);
-  p.begin(); run(p, 1 / 58, 3, true);
-  assert.equal(p.slow(), false, 'three percent is no loss');
-  for (let k = 0; k < 2; k++) { assert.equal(p.ready(), true); p.begin(); run(p, 1 / 50, 3, true); assert.equal(p.slow(), true); }
+  for (let k = 0; k < 2; k++) { assert.equal(p.ready(), true); p.begin(); run(p, 1 / 45, 4, true); assert.equal(p.slow(), true); }
   assert.equal(p.off(), true);
   assert.equal(p.ready(), false);
   const slow = createPace();
   run(slow, 1 / 30, 5, false);
   assert.equal(slow.ready(), false, 'a slow game is not filmed');
+});
+test('a hitch, a denser street at 75 frames a second, or one bad clip does not end the filming', () => {
+  const p = createPace();
+  run(p, 1 / 110, 5, false);
+  p.begin(); run(p, 1 / 110, 2, true); p.frame(.3, true); p.frame(.2, true); run(p, 1 / 110, 1, true);
+  assert.equal(p.slow(), false, 'a hitch');
+  run(p, 1 / 75, 4, true);
+  assert.equal(p.slow(), false, 'still smooth');
+  for (let k = 0; k < 3; k++) {
+    p.begin(); run(p, 1 / 40, 4, true); assert.equal(p.slow(), true);
+    p.begin(); run(p, 1 / 100, 4, true); assert.equal(p.slow(), false);
+    assert.equal(p.off(), false);
+  }
 });
 test('the picture is cut to 16:9, not stretched; names say what and when', () => {
   assert.deepEqual(crop(1600, 1000), [0, 50, 1600, 900]);

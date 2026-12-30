@@ -6,8 +6,9 @@ export const CLIP = Object.freeze({
   afterFinishS: 6,  // and it goes on this long after the line
   freeFirstS: 60, freeEveryS: 300, // free riding: the first clip, then one in five minutes
   slowestFrame: 1 / 40, // s: a game slower than this is not filmed at all
-  slower: 1.12,     // a frame this much longer than before the clip: the clip stops
-  strikes: 2,       // clips lost that way before the visit has no more
+  smoothFrame: 1 / 55, // s: up to here nobody sees a difference
+  slower: 1.2,      // the middle frame this much longer than before the clip, and longer than that: the clip stops
+  strikes: 2,       // clips lost that way in a row before the visit has no more
 });
 
 /** Decides, once a frame, whether a clip starts now ('start' of a race, its 'finish', free 'ride') or null. */
@@ -36,23 +37,26 @@ export function createPlan(c = CLIP) {
 
 /** Watches the frame times: `ready()` before a clip, `slow()` while one runs. `force` (tests on slow machines) never stops. */
 export function createPace(c = CLIP, force = false) {
-  let calm = 0, seen = 0, before = 0, sum = 0, n = 0, lost = 0;
+  const recent = [];
+  let calm = Infinity, since = 0, before = 0, during = [], time = 0, lost = 0, struck = false;
+  const middle = (list) => [...list].sort((x, y) => x - y)[list.length >> 1];
   return {
     frame(dt, recording) {
       if (!(dt > 0) || dt > .5) return; // (a tab that came back)
-      if (recording) { sum += dt; n++; return; }
-      calm = seen < 60 ? (calm * seen + dt) / (seen + 1) : calm + (dt - calm) * .02;
-      seen++;
+      if (recording) { during.push(dt); time += dt; return; }
+      recent.push(dt);
+      if (recent.length > 240) recent.shift();
+      if (++since >= 60) { since = 0; calm = middle(recent); }
     },
-    ready: () => force || (lost < c.strikes && seen >= 60 && calm <= c.slowestFrame),
-    begin() { before = calm; sum = 0; n = 0; },
-    /** Every two seconds of frames: were they clearly longer than before the clip? */
+    ready: () => force || (lost < c.strikes && calm <= c.slowestFrame),
+    begin() { if (!struck) lost = 0; struck = false; before = calm; during = []; time = 0; }, // (a clip that went well forgives the one before)
+    /** Every three seconds: is the middle frame clearly longer than before the clip, and long enough to see? One hitch does not count. */
     slow() {
-      if (force || sum < 2) return false;
-      const mean = sum / n;
-      sum = 0; n = 0;
-      if (mean <= before * c.slower) return false;
-      lost++;
+      if (force || time < 3) return false;
+      const mid = middle(during);
+      during = []; time = 0;
+      if (mid <= c.smoothFrame || mid <= before * c.slower) return false;
+      lost++; struck = true;
       return true;
     },
     off: () => !force && lost >= c.strikes,
