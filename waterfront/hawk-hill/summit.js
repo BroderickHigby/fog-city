@@ -26,7 +26,7 @@ export const TOP = Object.freeze({
 /** The people are drawn this near the finish (m), and cheer a rider this near it. */
 export const PEOPLE_M = 260, CHEER_M = 90;
 
-const CONCRETE = '#a8a397', TOILET = '#b29f80', ROOF = '#4a4038', DOOR = '#6b4e35', DARK = '#0b0b0c', STEEL = '#8e9296', WOOD = '#6a5440', CABLE = '#3c3f42';
+const CONCRETE = '#9d998e', TOILET = '#b29f80', ROOF = '#4a4038', DOOR = '#6b4e35', DARK = '#0b0b0c', STEEL = '#8e9296', WOOD = '#6a5440', CABLE = '#3c3f42';
 
 /** A mesh of coloured boxes and quads: box(cx, y0, cz, sx, sy, sz, yaw, hex) stands on y0, yaw clockwise from north. */
 function faces() {
@@ -162,7 +162,7 @@ export function buildSummit({ route, groundAt }) {
   const tex = textures();
   const group = new T.Group();
   group.name = 'hawk-hill-summit';
-  group.add(F.mesh('hawk-hill-summit', tex?.concrete, 1.6), B.mesh('hawk-hill-summit-block', tex?.block, 1.6));
+  group.add(F.mesh('hawk-hill-summit', tex?.concrete, 3.2), B.mesh('hawk-hill-summit-block', tex?.block, 1.6));
   if (tex) group.add(signMesh(signs, tex.signs, gy));
   return { mesh: group, benches: benchSpots, triangles: F.count() + B.count() + signs.length * 2 };
 }
@@ -177,11 +177,27 @@ function textures() {
   const grain = (g, w, h, n, lo, hi) => { for (let k = 0; k < n; k++) { const v = lo + rand() * (hi - lo); g.fillStyle = `rgba(${v},${v},${v},.10)`; g.fillRect(rand() * w, rand() * h, 1 + rand() * 3, 1 + rand() * 3); } };
   const wrap = (c, srgb = true) => { const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = T.SRGBColorSpace; return t; };
   // (light greys round 0.9, so the faces keep their own colours and take the texture's grain)
-  const concrete = canvas(256, 256, (g, w, h) => {
-    g.fillStyle = '#e6e6e6'; g.fillRect(0, 0, w, h);
-    grain(g, w, h, 5000, 150, 255);
-    for (let y = 0; y < h; y += 32) { g.fillStyle = 'rgba(70,70,70,.22)'; g.fillRect(0, y, w, 2); g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, y + 2, w, 1); }
-    for (let k = 0; k < 14; k++) { const x = rand() * w, top = rand() * h; const grd = g.createLinearGradient(0, top, 0, top + 90); grd.addColorStop(0, 'rgba(60,55,45,.18)'); grd.addColorStop(1, 'rgba(60,55,45,0)'); g.fillStyle = grd; g.fillRect(x, top, 3 + rand() * 6, 90); }
+  // weathered poured concrete (the portal of the Hawk Hill tunnel, Commons 2019): no courses or joints, only the
+  // mottling of the pour, rust-dark streaks run down from the top, lichen, and a few form-tie holes in a loose grid
+  const concrete = canvas(512, 512, (g, w, h) => {
+    g.fillStyle = '#dedbd2'; g.fillRect(0, 0, w, h);
+    for (let k = 0; k < 260; k++) {                                   // broad mottling, light and dark
+      const v = 175 + rand() * 80, x = rand() * w, y = rand() * h, r = 20 + rand() * 70;
+      const grd = g.createRadialGradient(x, y, 0, x, y, r); grd.addColorStop(0, `rgba(${v},${v - 3},${v - 9},.22)`); grd.addColorStop(1, `rgba(${v},${v - 3},${v - 9},0)`);
+      g.fillStyle = grd; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+    }
+    grain(g, w, h, 16000, 120, 255);
+    for (let k = 0; k < 34; k++) {                                    // streaks running down
+      const x = rand() * w, top = rand() * h * .5, len = 80 + rand() * 260, wd = 2 + rand() * 10;
+      const grd = g.createLinearGradient(0, top, 0, top + len); grd.addColorStop(0, 'rgba(70,62,50,.26)'); grd.addColorStop(1, 'rgba(70,62,50,0)');
+      g.fillStyle = grd; g.fillRect(x, top, wd, len);
+    }
+    for (let k = 0; k < 40; k++) {                                    // lichen, grey-green and ochre
+      const x = rand() * w, y = rand() * h, r = 3 + rand() * 12;
+      g.fillStyle = rand() < .6 ? 'rgba(150,160,120,.35)' : 'rgba(190,160,90,.3)';
+      g.beginPath(); g.ellipse(x, y, r, r * (.5 + rand() * .5), rand() * 3, 0, Math.PI * 2); g.fill();
+    }
+    for (let x = 40; x < w; x += 128) for (let y = 50; y < h; y += 128) { g.fillStyle = 'rgba(60,58,54,.5)'; g.beginPath(); g.arc(x + rand() * 6, y + rand() * 6, 2.2, 0, Math.PI * 2); g.fill(); }
   });
   const block = canvas(256, 256, (g, w, h) => {
     g.fillStyle = '#9a9892'; g.fillRect(0, 0, w, h); // the mortar
@@ -255,14 +271,16 @@ export function summitPeople(route, benches = []) {
 }
 
 /** The people as skinned bodies, with bikes beside the riders. Call frame(dt, rider) each frame while near the top. */
-export function createSummitCrowd(parent, { route, groundAt, benches, makeBike }) {
+export function createSummitCrowd(parent, { route, groundAt, benches, makeBike, riderFiles = [] }) {
   const plan = summitPeople(route, benches);
   const near = createNearBodies(parent, plan.length);
   near.group.name = 'hawk-hill summit people';
   const P = route.points, top = route.summit ?? P.length - 1, finish = { x: P[top][0], z: P[top][1] };
   const people = plan.map((p) => ({
     ...p, y: p.y ?? (groundAt(p.x, p.z) ?? P[top][2]),
-    m: { seed: 7919 * (p.k + 3) + 104729, kind: 'adult', d: bodyDims({ height: 1.62 + ((p.k * 37) % 9) * .03, build: ((p.k * 53) % 7) / 3 - 1 }), tone: (p.k * .618) % 1 },
+    // (the riders, the ones at the top who are not in the crowd at the finish, wear the runners' tights and tops, the
+    //  bodies the player's own rider is made from: trainer/bike-rider.js)
+    m: { seed: 7919 * (p.k + 3) + 104729, kind: 'adult', ...(p.kind === 'cheer' || !riderFiles.length ? {} : { file: riderFiles[p.k % riderFiles.length] }), d: bodyDims({ height: 1.62 + ((p.k * 37) % 9) * .03, build: ((p.k * 53) % 7) / 3 - 1 }), tone: (p.k * .618) % 1 },
     dist: Infinity,
   }));
   // bikes leaning beside the riders who have one (the player's own model, in other paints)

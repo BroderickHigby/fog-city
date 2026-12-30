@@ -7,12 +7,14 @@
 // wheels and the road's edges as walls; the city's own streets take over again before the deck.
 import * as T from 'three';
 import { setHazeScale } from '../look/index.js';
+import { LAND_AIR } from '../art/air.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { createRide } from './ride.mjs';
 import { createHawkView, holeBox } from './view.js';
 import { GRID, WATER } from './grid.mjs';
 import { buildSummit, createSummitCrowd, tunnelCut, PEOPLE_M, TOP } from './summit.js';
 import { createScrub } from './scrub.js';
+import { buildWelcome } from './welcome.js';
 
 /** The scanned grass the Marin landforms use (CC0), for the ground up close. */
 const SCRUB = new URL('../art/land-scrub.webp', import.meta.url).href, ROCK = new URL('../art/land-rock.webp', import.meta.url).href;
@@ -78,6 +80,7 @@ export function attachHawkHill(ctx) {
       const view = createHawkView({ heights, route, cover, groundAt, detail, rock, asphalt, shape: tunnelCut(groundAt) });
       const summit = buildSummit({ route, groundAt });
       view.group.add(summit.mesh);
+      view.group.add(buildWelcome(ctx.ground, route.points[0][2]).group);
       // (no scrub on the paths, the toilets, the rack or the parking lane at the top)
       const keepOut = [...TOP.toilets.map(([x, z]) => [x, z, 6]), ...TOP.crossing.map(([x, z]) => [x, z, 4]), [...TOP.tunnel[0], 9], [...TOP.rack, 6], ...TOP.parking.map(([x, z]) => [x, z, 9])];
       const scrub = createScrub({ route, groundAt, keepOut });
@@ -114,9 +117,9 @@ export function attachHawkHill(ctx) {
     const f = kit.ride.point(kit.ride.length), close = Math.hypot(car.x - f.x, car.z - f.z) < PEOPLE_M;
     if (kit.crowd) { kit.crowd.frame(dt, close ? car : null); return; }
     if (!close || making) return;
-    making = import('../trainer/bike-model.js').then(({ createBikeModel }) => {
+    making = Promise.all([import('../trainer/bike-model.js'), import('../trainer/bike-rider.js')]).then(([{ createBikeModel }, { KITS }]) => {
       kit.crowd = createSummitCrowd(kit.view.group, { route: kit.route, groundAt: kit.groundAt, benches: kit.summit.benches,
-        makeBike: (paint) => { const b = createBikeModel({ paint }); b.pose?.({ roll: 0, crank: 1.2, steer: .3 }); return b; } });
+        riderFiles: [KITS.tee, KITS.jacket, KITS.singlet], makeBike: (paint) => { const b = createBikeModel({ paint }); b.pose?.({ roll: 0, crank: 1.2, steer: .3 }); return b; } });
     }).catch((error) => { console.warn('[hawk hill] summit people', error); });
   }
   // On the ride the screen is a bike ride's: the trainer's panel and the map, without the cab's money, fares, pedals,
@@ -132,10 +135,27 @@ export function attachHawkHill(ctx) {
   // Up on the hill the air is clearer than the street's haze: from the top on a clear day the city stands sharp 9 km off
   // (Commons, 'Golden Gate Bridge seen from Hawk Hill', 2013). The look's haze is thinned with the rider's height, to 35
   // percent at the top, and given back when the ride is left.
-  function clearAir(car) { const k = Math.max(0, Math.min(1, ((car?.y ?? 0) - 90) / 140)); setHazeScale(1 - 0.65 * k * k * (3 - 2 * k)); }
+  // The far land's air (art/air.js: the hills, the bridge and the far city) is thinned the same way, its visibility
+  // raised up to 2.5 times, so from the top the bridge keeps its orange and the city its edges at 3 to 9 km. Its base is
+  // kept and given back; a weather blend (atmosphere.js) writing a new one in between becomes the base.
+  let landBase = null, landMine = null;
+  function clearAir(car) {
+    const k = Math.max(0, Math.min(1, ((car?.y ?? 0) - 90) / 140)), e = k * k * (3 - 2 * k);
+    setHazeScale(1 - 0.65 * e);
+    const air = LAND_AIR.uniforms?.uLandAir?.value;
+    if (!air) return;
+    if (landMine === null || Math.abs(air.x - landMine) > 1e-3) landBase = air.x;
+    air.x = landMine = landBase * (1 + 1.5 * e);
+  }
+  function restoreAir() {
+    setHazeScale(1);
+    const air = LAND_AIR.uniforms?.uLandAir?.value;
+    if (air && landMine !== null && Math.abs(air.x - landMine) < 1e-3) air.x = landBase;
+    landBase = landMine = null;
+  }
   function show(on) {
     if (active === on) return;
-    if (!on) setHazeScale(1);
+    if (!on) restoreAir();
     active = on;
     kit.view.group.visible = on;
     document.body.classList.toggle('hawk-ride', on); // (loops/quiet.mjs: no missions or offers on the ride)
@@ -225,7 +245,7 @@ export function attachHawkHill(ctx) {
       return out.slice(0, 80);
     },
     /** (QA) show or hide one part of the drawn ride by its name (hawk-hill-scrub, hawk-hill summit people, ...) */
-    part(name, on) { const o = kit?.view.group.getObjectByName(name); if (o) o.visible = on; return Boolean(o); },
+    part(name, on) { const o = kit?.view.group.getObjectByName(name) ?? scene.getObjectByName(name); if (o) o.visible = on; return Boolean(o); },
   };
   globalThis.__hawkHill = hook;
   return { stop() { clearInterval(timer); if (kit) { show(false); kit.view.dispose(); } } };

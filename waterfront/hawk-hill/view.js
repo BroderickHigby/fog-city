@@ -76,8 +76,16 @@ export const holeBox = () => [GRID.x0, GRID.z0, GRID.x0 + (GRID.nx - 1) * GRID.s
  * heights: the Int16 grid of ground.bin (decimetres, WATER for the sea); route: route.json; cover: the photo's texture;
  * groundAt(x, z): the ground's height (m) or null over the sea. Returns { group, update(at), dispose(), stats() }.
  */
+/** The worn trails on the top (local metres, [ax, az, bx, bz]): along the fence from the road's end, out to the benches
+ *  and the overlook, and up from the parking lane. Placed by eye near the summit's features, not surveyed. */
+const TOP_PATHS = [
+  [-9296, -3501, -9270, -3470], [-9270, -3470, -9236, -3466], [-9236, -3466, -9206, -3492],
+  [-9223.8, -3598.9, -9196, -3640], [-9163, -3622.3, -9140, -3660], [-9250, -3580, -9218, -3540],
+];
+
 export function createHawkView({ heights, route, cover, groundAt, detail = null, rock = null, shape = null, asphalt = null }) {
   const { nx, nz, step: cell, x0, z0 } = GRID;
+  const topAt = [route.points[route.summit ?? route.points.length - 1][0], route.points[route.summit ?? route.points.length - 1][1]];
   const group = new T.Group();
   group.name = 'hawk-hill';
   // The photo is 3 m a pixel: up close the scanned grass and rock the Marin landforms use (art/land-scrub.webp, CC0)
@@ -89,9 +97,11 @@ export function createHawkView({ heights, route, cover, groundAt, detail = null,
     groundMat.onBeforeCompile = (shader) => {
       shader.uniforms.tHawkDetail = { value: detail };
       shader.uniforms.tHawkRock = { value: rock ?? detail };
+      shader.uniforms.hawkTop = { value: new T.Vector2(...topAt) };
+      shader.uniforms.hawkPaths = { value: TOP_PATHS.map(([a, b, c, d]) => new T.Vector4(a, b, c, d)) };
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHawkW;\nvarying float vHawkUp;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHawkW = (modelMatrix * vec4(position, 1.0)).xyz;\nvHawkUp = normalize(mat3(modelMatrix) * normal).y;');
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHawkW;\nvarying float vHawkUp;\nuniform sampler2D tHawkDetail;\nuniform sampler2D tHawkRock;')
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHawkW;\nvarying float vHawkUp;\nuniform sampler2D tHawkDetail;\nuniform sampler2D tHawkRock;\nuniform vec2 hawkTop;\nuniform vec4 hawkPaths[6];')
         .replace('#include <map_fragment>', `#include <map_fragment>
         {
           vec2 xz = vHawkW.xz;
@@ -124,6 +134,29 @@ export function createHawkView({ heights, route, cover, groundAt, detail = null,
             brush *= clamp(pow(m1 * .5 + m2 * .5, 1.6), .45, 1.6);                                             // crowns and shade
             float mat = smoothstep(.62, .8, vHawkUp) * (0.6 + 0.35 * near);
             diffuseColor.rgb = mix(diffuseColor.rgb, brush, mat);
+            // the top of the hill: wind-cropped grass, straw and olive in fine tufts, low plants in dark spots, and bare
+            // dirt where people walk, on the trails and worn round the edges of the road's end (Commons, 'Hawk Hill
+            // summit', 2015: pale, flat and trodden, few bushes)
+            float topD = length(xz - hawkTop.xy);
+            float onTop = (1.0 - smoothstep(110.0, 170.0, topD)) * smoothstep(.8, .92, vHawkUp);
+            if (onTop > 0.0) {
+              float t1 = dot(texture2D(tHawkDetail, R2 * xz / 1.1 + .3).rgb, vec3(.33)) * ${(1 / DETAIL_MEAN).toFixed(3)};
+              float t2 = dot(texture2D(tHawkDetail, R1 * xz / 4.3 + .6).rgb, vec3(.33)) * ${(1 / DETAIL_MEAN).toFixed(3)};
+              vec3 grass = mix(vec3(.30, .26, .13), vec3(.17, .18, .09), smoothstep(.85, 1.2, t2));       // straw … olive
+              grass *= mix(1.0, clamp(t1, .6, 1.4), fine);
+              grass = mix(grass, vec3(.08, .1, .055), smoothstep(1.25, 1.4, t2) * .7);                     // low plants
+              float path = 0.0;
+              for (int k = 0; k < 6; k++) {
+                vec2 a = hawkPaths[k].xy, b = hawkPaths[k].zw, ab = b - a;
+                float h = clamp(dot(xz - a, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0);
+                float d = length(xz - a - ab * h);
+                path = max(path, 1.0 - smoothstep(.55, 1.1 + .4 * t2, d));
+              }
+              float worn = (1.0 - smoothstep(6.0, 14.0, topD)) * smoothstep(.95, 1.1, t2);
+              vec3 dirt = vec3(.34, .27, .19) * clamp(t1, .75, 1.25);
+              grass = mix(grass, dirt, max(path, worn));
+              diffuseColor.rgb = mix(diffuseColor.rgb, grass, onTop * .9);
+            }
           }
           ${rock ? `float steep = smoothstep(0.74, 0.52, vHawkUp);
           vec2 side = vec2(xz.x + xz.y, vHawkW.y) / 7.0;

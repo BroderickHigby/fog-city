@@ -28,14 +28,15 @@ export function scrubSpots(route, groundAt, keepOut = []) {
     const low = Math.hypot(x - P[top][0], z - P[top][1]) < 70 ? .5 : 1;
     out.push([x, z, (kind ? .7 + rand() * .7 : .8 + rand() ** 1.5 * 1.6) * low, kind]);
   };
-  // beside the road: from the first road point after the bridge, seven clumps every 2 m on each side, 1.6 to 17 m out
+  // beside the road: from the first road point after the bridge, ten clumps every 2 m on each side, 1.6 to 17 m out
   // (the slopes along Conzelman are thick with coyote brush: Commons, 'Hike out from Kirby Cove', 2022)
   let lastWalk = 0; P.forEach((p, i) => { if (p[4] === KIND.sidewalk) lastWalk = i; });
   const first = P.findIndex((p, i) => i > lastWalk && p[4] === KIND.road);
   for (let i = Math.max(first, 0); i < top; i++) {
     const h = Math.atan2(P[i + 1][0] - P[i][0], -(P[i + 1][1] - P[i][1]));
-    for (const s of [-1, 1]) for (let k = 0; k < 7; k++) {
-      const d = s * (P[i][3] / 2 + 1.6 + rand() ** 1.6 * 15), along = (rand() - .5) * 2;
+    for (const s of [-1, 1]) for (let k = 0; k < 10; k++) {
+      // (the first three of each ten packed close, 1.6 to 5 m out, so the near bank is one mat with no bare gaps)
+      const d = s * (P[i][3] / 2 + 1.6 + (k < 3 ? rand() * 3.4 : rand() ** 1.6 * 15)), along = (rand() - .5) * 2;
       put(P[i][0] + Math.cos(h) * d + Math.sin(h) * along, P[i][1] + Math.sin(h) * d - Math.cos(h) * along, rand() < .25 ? 1 : 0, 1.4);
     }
   }
@@ -167,7 +168,9 @@ export function createScrub({ route, groundAt, keepOut }) {
   bushGeo.scale(.45, .5, .45);                                         // (now only the dark middle under the leaf cards)
   const sprayGeo = cardBush();
   const spray = sprayTexture();
-  const sprayMat = new T.MeshStandardMaterial({ color: '#ffffff', roughness: 1, side: T.DoubleSide, map: spray, alphaTest: .5 });
+  const sprayMat = new T.MeshStandardMaterial({ color: '#ffffff', roughness: 1, side: T.DoubleSide, map: spray, alphaTest: .5,
+    // (light through the leaves and off the ground: the shaded side keeps a grey-green, not black, as in the photos)
+    emissive: '#4a5238', emissiveMap: spray, emissiveIntensity: .55 });
   // a tuft: two crossed upright cards
   const card = (turn) => { const g = new T.PlaneGeometry(1, .8); g.translate(0, .38, 0); g.rotateY(turn); return g; };
   const grassGeo = mergeGeometries([card(0), card(Math.PI / 2)]);
@@ -185,7 +188,7 @@ export function createScrub({ route, groundAt, keepOut }) {
   const q = new T.Matrix4(), c = new T.Color(), rot = new T.Quaternion(), up = new T.Vector3(0, 1, 0), at = new T.Vector3(), size = new T.Vector3();
   for (const k of kinds) {
     // (the most that can be near at once: counted from the densest place, the top)
-    k.mesh = new T.InstancedMesh(k.geo, k.mat, Math.min(k.list.length, 9000) || 1);
+    k.mesh = new T.InstancedMesh(k.geo, k.mat, Math.min(k.list.length, 12000) || 1);
     k.mesh.name = k.name; k.mesh.count = 0; k.mesh.frustumCulled = false; k.mesh.receiveShadow = true;
     k.y = k.list.map(([x, z]) => groundAt(x, z) - .12);
     group.add(k.mesh);

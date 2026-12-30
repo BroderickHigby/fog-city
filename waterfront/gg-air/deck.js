@@ -163,23 +163,29 @@ export function deckStrip(profile) {
 
 const COLOURS = [0xe8e8e6, 0xd9dadb, 0x9a9da0, 0x6e7276, 0x1b1c1e, 0x2a2c30, 0x8b1d1d, 0x23406e, 0xb7b2a6, 0x3d4a3a, 0xc4c6c8, 0x14161a];
 
+/**
+ * A car: its side outline (bonnet, sloped windscreen, roof, rear window, boot) pushed out 1.85 m wide, the windscreen
+ * and rear window dark, so the cars read as cars beside a rider on the sidewalk and not as boxes (issue 877). 24
+ * triangles, as the two boxes were. Front and back stay flat faces 2.3 m out, where the night shader lights the lamps.
+ */
 function carGeometry() {
-  const body = new THREE.BoxGeometry(1.85, 0.8, 4.6); body.translate(0, 0.65, 0);
-  const cabin = new THREE.BoxGeometry(1.6, 0.6, 2.4); cabin.translate(0, 1.35, 0.25);
+  const outline = [[2.3, .3], [2.3, .8], [1.2, .97], [.62, 1.42], [-.8, 1.45], [-2.3, .95], [-2.3, .3]];
+  const side = new THREE.ExtrudeGeometry(new THREE.Shape(outline.map(([z, y]) => new THREE.Vector2(z, y))), { depth: 1.85, bevelEnabled: false, steps: 1 });
+  side.translate(0, 0, -.925); side.rotateY(Math.PI / 2);   // the outline's 'along' becomes z, its width x
+  const p = side.index ? side.toNonIndexed() : side;
+  p.computeVertexNormals();
+  const n = p.attributes.position.count, shade = new Float32Array(n * 3);
+  for (let f = 0; f < n; f += 3) {
+    // (glass: the faces that slope fore and aft between the bonnet and the roof)
+    const ny = p.attributes.normal.getY(f), nz = Math.abs(p.attributes.normal.getZ(f));
+    const v = ny > .2 && ny < .8 && nz > .4 ? 0.35 : 1;
+    shade.fill(v, f * 3, f * 3 + 9);
+  }
   const g = new THREE.BufferGeometry();
-  const parts = [body, cabin].map((p) => p.toNonIndexed());
-  const count = parts.reduce((n, p) => n + p.attributes.position.count, 0);
-  const pos = new Float32Array(count * 3), nrm = new Float32Array(count * 3), shade = new Float32Array(count * 3);
-  let o = 0;
-  parts.forEach((p, j) => {
-    pos.set(p.attributes.position.array, o * 3); nrm.set(p.attributes.normal.array, o * 3);
-    // the cabin is mostly glass: darker than the paint
-    for (let i = 0; i < p.attributes.position.count; i++) shade.fill(j ? 0.35 : 1, (o + i) * 3, (o + i) * 3 + 3);
-    o += p.attributes.position.count;
-  });
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  g.setAttribute('position', p.attributes.position.clone());
+  g.setAttribute('normal', p.attributes.normal.clone());
   g.setAttribute('color', new THREE.BufferAttribute(shade, 3));
+  side.dispose(); if (p !== side) p.dispose();
   return g;
 }
 
