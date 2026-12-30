@@ -5,6 +5,7 @@
 // The page opens as a player's does, and nobody presses anything: the game loads behind the start menu. In the moment the photo goes
 // (body.city-shown) the scene is read: all that the camera sees, and each picture that its graphics program reads. Missing is a picture that is not on
 // the graphics chip. And a house whose program knows no pictures of walls and windows yet: it stands in plain paint, and changes when they come.
+// Named, but no fault: what stands there and the picture leaves out (its program is still made, or it is hidden and the game knows that).
 //
 //   node scripts/qa/waterfront/first-look.mjs <built site> [start ...]     (waterfront/sticky/opening-starts.mjs; without one: the ten of a first visit)
 //   DEVICE='Pixel 7 landscape'   on this phone or tablet (a name of Playwright's), not on a computer
@@ -52,7 +53,7 @@ if (OUT) mkdirSync(OUT, { recursive: true });
 const HOUSE = { name: 'fc:building:', pictures: { 'the pictures of its walls': '|fc:facade-kit:', 'the pictures of its windows': '|fc:window-atlas:' } };
 
 /** In the page, before its scripts: window.__firstLook = { eye, there: pictures on the graphics chip, houses: pieces of houses, rows: [[what misses one, the
- *  picture's name in the shader, meters, how many]] }, read as the photo goes. */
+ *  picture's name in the shader, meters, how many]], out: [[what the picture leaves out, '', meters, how many]] }, read as the photo goes. */
 function install({ start, key, ferry, house, gpu }) {
   if (gpu) { // (airWatch: this slow computer must not lower the level)
     const { get } = URLSearchParams.prototype, said = { gpu, airWatch: '0' };
@@ -62,15 +63,24 @@ function install({ start, key, ferry, house, gpu }) {
     localStorage.setItem(key, JSON.stringify({ last: 'none', left: [start] }));
     Object.defineProperty(navigator, 'webdriver', { get: () => false }); // (a test browser starts at the Ferry Building)
   }
-  let renderer = null, scene = null, camera = null;
+  let renderer = null, scene = null, camera = null, now = null; // (now: what the picture that is being drawn has drawn so far)
+  const views = new Map(); // a camera that drew the game's scene -> { pictures, drew: what its last one drew }
   const tools = window.__THREE_DEVTOOLS__ = new EventTarget(); // (three.js tells it of every renderer and scene)
   tools.addEventListener('observe', ({ detail }) => {
     if (!detail.properties?.get || !detail.render) return;
-    const render = detail.render;
+    const { render, renderBufferDirect } = detail;
     detail.render = function (what, from) {
-      if (what.isScene && from.isPerspectiveCamera && !this.getRenderTarget() && (!scene || what.children.length >= scene.children.length)) { renderer = this; scene = what; camera = from; }
-      return render.call(this, what, from);
+      // (not a mirror, not a picture of one layer alone: look/late.js)
+      if (!what.isScene || !from.isPerspectiveCamera || from.userData.mirror || !(from.layers.mask & 1) || (scene && what.children.length < scene.children.length)) return render.call(this, what, from);
+      if (scene !== what) views.clear();
+      renderer = this; scene = what;
+      const view = views.get(from) ?? { pictures: 0 }, before = now;
+      views.set(from, view);
+      now = new Set();
+      try { return render.call(this, what, from); } finally { view.pictures++; view.drew = now; now = before; }
     };
+    // (the game's own gates stand in front of this one: what they leave out does not come here. Without a scene it is a shadow)
+    detail.renderBufferDirect = function (from, what, shape, material, thing, group) { if (what) now?.add(thing); return renderBufferDirect.call(this, from, what, shape, material, thing, group); };
   });
   /** The six sides of what the camera sees, each a plane [x, y, z, w] of length 1. */
   function sidesOf() {
@@ -87,7 +97,9 @@ function install({ start, key, ferry, house, gpu }) {
     return Math.max(0, Math.hypot(c.x - e[12], c.y - e[13], c.z - e[14]) - r);
   }
   function read() {
-    const sides = sidesOf(), rows = new Map(), there = new Set();
+    const [[most, { drew }]] = [...views].sort((a, b) => b[1].pictures - a[1].pictures);
+    camera = most;
+    const sides = sidesOf(), rows = new Map(), out = new Map(), there = new Set(), tall = innerHeight / 2 * camera.projectionMatrix.elements[5];
     let houses = 0;
     scene.traverseVisible((o) => {
       if (!o.geometry || !o.material || (o.isInstancedMesh && !o.count) || !o.layers.test(camera.layers)) return;
@@ -95,11 +107,13 @@ function install({ start, key, ferry, house, gpu }) {
       if (metres === null) return;
       const names = [];
       for (let q = o; q && names.length < 2; q = q.parent) if (q.name) names.push(q.name);
-      const miss = (name) => {
-        const id = `${names.join(' of ')} ${name}`, row = rows.get(id) ?? [names.join(' of '), name, metres, 0];
+      const miss = (name, list = rows) => {
+        const id = `${names.join(' of ')} ${name}`, row = list.get(id) ?? [names.join(' of '), name, metres, 0];
         row[2] = Math.min(row[2], metres); row[3]++;
-        rows.set(id, row);
+        list.set(id, row);
       };
+      const size = (o.boundingSphere ?? o.geometry.boundingSphere)?.radius * o.matrixWorld.getMaxScaleOnAxis() || 0;
+      if (!drew.has(o) && [o.material].flat().some((m) => m.visible) && size * tall / Math.max(1, metres) > 8) miss('', out); // (larger than 16 points of the screen)
       for (const material of [o.material].flat()) {
         const { currentProgram, uniforms = {} } = material?.visible ? renderer.properties.get(material) : {};
         if (!currentProgram) continue; // (nobody has drawn it yet: it is not seen at all)
@@ -113,7 +127,7 @@ function install({ start, key, ferry, house, gpu }) {
       }
     });
     const e = camera.matrixWorld.elements, l = Math.hypot(e[8], e[10]); // (near-first.mjs inPicture: the camera, its way over the ground, how far it sees to each side)
-    return { eye: { x: e[12], z: e[14], dx: -e[8] / l, dz: -e[10] / l, side: 1 / camera.projectionMatrix.elements[0] }, there: there.size, houses, rows: [...rows.values()].sort((a, b) => a[2] - b[2]) };
+    return { eye: { x: e[12], z: e[14], dx: -e[8] / l, dz: -e[10] / l, side: 1 / camera.projectionMatrix.elements[0] }, there: there.size, houses, rows: [...rows.values()].sort((a, b) => a[2] - b[2]), out: [...out.values()].sort((a, b) => a[2] - b[2]) };
   }
   new MutationObserver((_, me) => {
     if (!document.body?.classList.contains('city-shown')) return;
@@ -138,7 +152,7 @@ async function look(start) {
     const opened = await page.evaluate(() => window.__fcStart);
     if (opened !== start) throw Error(`the page opened ${opened}`); // (a name that is no start of a first visit: it takes any)
     await page.waitForFunction(() => window.__firstLook, null, { timeout: LIMIT_S * 1000, polling: 250 });
-    const { eye, there, houses, rows, error } = await page.evaluate(() => window.__firstLook);
+    const { eye, there, houses, rows, out, error } = await page.evaluate(() => window.__firstLook);
     if (error) throw Error(error);
     if (!(there >= LEAST)) throw Error(`only ${there} pictures were read`);
     if (!houses) throw Error(`no house was seen, and each of the ten starts has some: does its program still call itself ${HOUSE.name}?`);
@@ -151,6 +165,8 @@ async function look(start) {
     if (!near.length && !errors.length) passed.add(start);
     console.log(`${passed.has(start) ? 'pass' : 'FAIL'} ${start}: ${there} pictures are there (${houses} pieces of houses seen), ${near.length} are missing within ${NEAR_M} m, ${far} farther away; not looked for here: ${other.join(', ') || 'none'}; the photo went after ${Math.round((Date.now() - began) / 1000)} s`);
     for (const [what, name, metres, many] of near) console.log(`     ${Math.round(metres)} m: ${name} of ${what || 'something without a name'}${many > 1 ? ` (${many} times)` : ''}`);
+    const left = out.filter((row) => row[2] <= NEAR_M);
+    if (left.length) console.log(`     left out of the picture within ${NEAR_M} m: ${left.slice(0, 12).map(([what, , metres, many]) => `${what || 'no name'}${many > 1 ? ` (${many})` : ''} ${Math.round(metres)} m`).join('; ')}${left.length > 12 ? ` and ${left.length - 12} more` : ''}`);
     for (const message of new Set(errors)) console.log('     page error: ' + message);
   } catch (error) {
     console.log(`FAIL ${start}: ${String(error.message).split('\n')[0]}`);
