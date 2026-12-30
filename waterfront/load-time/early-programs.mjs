@@ -32,8 +32,8 @@ export const madeAhead = (quality) => quality.level !== 'low' && !quality.cinema
  * the Ferry Building goes two seconds sooner on a played M5 Max (7.3 in place of 9.6, 2026-12-30). After a pair of first visits on a Mac this can become true.
  */
 const ON_APPLE = false;
-/** Is the browser on this chip quicker with pixel texts that several programs have together (./joined-pixels.mjs)? That was measured in Chrome on an Apple chip,
- *  so it gets them there only. ?joinedPrograms=1 or 0 says it for a test. */
+/** Does this chip get the pixel texts that several programs have together (./joined-pixels.mjs)? Chrome on an Apple chip is quicker with them, so nobody else
+ *  would get them once ON_APPLE is true. ?joinedPrograms=1 or 0 says it for a test, on every chip. */
 export function joinsTexts(gl, params, onApple = ON_APPLE) {
   const say = params.get('joinedPrograms'), info = gl.getExtension('WEBGL_debug_renderer_info');
   if (say !== null) return say === '1';

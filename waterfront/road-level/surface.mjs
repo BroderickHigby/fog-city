@@ -127,17 +127,17 @@ export function levelHeights(stations, tx, tz, old) {
       else kept[j] += w;
     }
   }
-  const heights = new Float32Array(n), base = new Float32Array(n), share = new Uint8Array(n);
+  const laid = new Float32Array(n), base = new Float32Array(n), share = new Uint8Array(n);
   for (let j = 0; j < n; j++) {
-    const ground = base[j] = heights[j] = surveyed[j];
+    const ground = base[j] = laid[j] = surveyed[j];
     if (edge[j] > 1e8) continue;
     const road = (sum[j] + kept[j] * ground) / weight[j], past = Math.max(0, edge[j] - WALK), limit = BANK * past;
     const y = road + Math.max(-limit, Math.min(limit, ground - road));
     const near = 1 - smooth(REACH[0], REACH[1], past);
-    heights[j] = ground + near * (y - ground);
+    laid[j] = ground + near * (y - ground);
     share[j] = Math.round(255 * near * (1 - kept[j] / weight[j]));
   }
-  return { heights, sizes: flatten(heights, base), share };
+  return { heights: laid, sizes: flatten(laid, base), share };
 }
 
 /**

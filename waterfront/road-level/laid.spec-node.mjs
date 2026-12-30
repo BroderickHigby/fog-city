@@ -80,15 +80,14 @@ test('the ground below stays reachable: its heights on the fine lattice, and the
 });
 
 test('a height is written with setHeight only: a line that writes into a list may write into both cities', () => {
-  // (lincoln.mjs fills a field that it has just made; the `heights` that surface.mjs fills are a list of its own, a ground's it only reads)
-  const own = new Set(['waterfront/city-surfaces/lincoln.mjs', 'src/sim/world.ts']), another = new Set(['waterfront/road-level/surface.mjs']);
-  const found = [], root = new URL('../../', import.meta.url);
+  // (lincoln.mjs fills a field that it has just made)
+  const own = new Set(['waterfront/city-surfaces/lincoln.mjs', 'src/sim/world.ts']), found = [], root = new URL('../../', import.meta.url);
   for (const dir of ['waterfront', 'src']) for (const file of readdirSync(new URL(dir, root), { recursive: true })) {
     if (!/\.(m?js|ts)$/.test(file) || /node_modules|spec-node|stations\.mjs/.test(file) || own.has(dir + '/' + file)) continue;
     const text = readFileSync(new URL(dir + '/' + file, root), 'utf8'), write = '\\[[^\\]]*\\]\\s*(=[^=]|[-+*]=|\\+\\+|--)';
     if (new RegExp('\\.heights' + write).test(text)) found.push(dir + '/' + file);
     // (nor into a list that was taken out of a ground by its name: const { heights, nx } = ground)
-    else if (!another.has(dir + '/' + file) && /\b(const|let)\s*(\w+\s*=[^;]*,\s*)?\{[^{}=]*\bheights\b(?!\s*:)[^{}]*\}\s*=/.test(text) && new RegExp('(^|[^.\\w])heights' + write, 'm').test(text)) found.push(dir + '/' + file);
+    else if (/\b(const|let)\s*(\w+\s*=[^;]*,\s*)?\{[^{}=]*\bheights\b(?!\s*:)[^{}]*\}\s*=/.test(text) && new RegExp('(^|[^.\\w])heights' + write, 'm').test(text)) found.push(dir + '/' + file);
   }
   assert.deepEqual(found, []);
 });
