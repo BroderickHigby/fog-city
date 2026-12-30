@@ -2,7 +2,7 @@
 // and comes for you; put the gun away, or be beaten, and they turn back. main.js calls: key, padButtons, tick (each
 // fixed step), footInput, look (the driving camera), camera (on foot), frame (after the bodies are posed). README.md.
 import { Quaternion, Vector3 } from 'three';
-import { GUNS, ammoLine, createCell, firstHit, pickBearing, pickTarget, shotOf, spreadShot } from './guns.mjs';
+import { GUNS, ammoLine, createCell, createDrumWatch, firstHit, pickBearing, pickTarget, shotOf, spreadShot } from './guns.mjs';
 import { createPacks, stepPacks } from './packs.mjs';
 import { createPacksView } from './packs-view.js';
 import { createWaves, stepWaves } from './waves.mjs';
@@ -67,7 +67,7 @@ export function createGunplay(o) {
   /** X pulls a gun now: Robot night or robots out, no gun in hand, and guns allowed here. */
   const nightX = () => !gun && !state.beaten && (isNight(night) || state.on) && o.allowed();
   // alarm: {t, of} s of the warning before an attack
-  let alarm = null, changing = false; // (changing: a new drum goes in)
+  let alarm = null; const drumOf = createDrumWatch();
   const strides = new Map();
   // Robot night (nightfall.mjs) comes by itself, and the money for each robot beaten (pay.mjs). Both are kept from visit to visit.
   const kept = (k) => { try { return JSON.parse(o.storage?.getItem(k) ?? 'null'); } catch { return null; } }, save = (k, x) => { try { o.storage?.setItem(k, JSON.stringify(x)); } catch { /* for this visit */ } };
@@ -339,7 +339,7 @@ export function createGunplay(o) {
     if (stepDefeat(defeat, dt)) back(); else if (defeat.t > DEFEAT.dark) hud.dark();
     if (gun && Boolean(w) !== onFoot) { onFoot = Boolean(w); pointer.set(w ? w.heading : 0, 0); if (w) startBlend(); else aim.idle = 9; }
     for (const c of cells.values()) c.step(dt);
-    { const at = gun?.cell ? cells.get(gun.id).at : null; if (at !== null && !changing) { charge = 0; voice()?.reload(gun.reload); } if (at === null && changing && gun?.cell) learn(RELOADED); changing = at !== null; }
+    const drum = drumOf(gun, gun && cells.get(gun.id)); if (drum === 'starts') { charge = 0; voice()?.reload(gun.reload); } else if (drum === 'done') learn(RELOADED);
     wait = Math.max(0, wait - dt); sinceShot += dt; rest = Math.max(0, rest - dt);
     low = carries(); if (!o.walker()) away = false; if ((low || gun) && !asked) fetchGun();
     const pulled = footPull(pad?.buttons[PAD.rt]?.value ?? 0, Boolean(w)), press = held || pulled > .35, clicked = pointer.click() && !state.beaten;
