@@ -2450,7 +2450,7 @@ async function start() {
       if (pose) keepDrivingKeys(keys, controls, () => { there = recoverCab(pose) !== false; });
       return there;
     },
-    blocked: () => (race.active() ? 'race' : streetBlocked()), cityReady: () => cityReady, vehicle: () => riding?.record?.model?.id ?? (openTop ? ownCar : 'taxi-sedan'),
+    blocked: () => (race.active() ? 'race' : streetBlocked()), engaged: () => Boolean(outing || missions()?.live?.() || gunplay?.night || document.body.classList.contains('pg-live')), cityReady: () => cityReady, vehicle: () => riding?.record?.model?.id ?? (openTop ? ownCar : 'taxi-sedan'),
   }).then((m) => { multiplayer = m; }).catch((error) => console.warn('Multiplayer unavailable', error));
   /** R outside a race: with a fare on, the nearest clear place on the way to its stop, facing that way; else the nearest clear lane (recoveryPose). */
   function wayBack() {
