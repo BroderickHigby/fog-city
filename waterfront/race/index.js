@@ -1377,10 +1377,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     },
     /**
      * What the list after a race goes on from (race-end/): { key (this race's), now (its course), next ({ id, name,
-     * level } or null) } while the result card is up, else null. The opening race has no card: sticky/index.js offers its own choice.
+     * level } or null) } while the result card is up, or just after the player left a race (that has no card), else null. The opening race has no card: sticky/index.js offers its own choice.
      */
     afterRace() {
-      if (state.phase !== 'result' || state.openingRun || wasLeft(state)) return null;
+      if (state.phase !== 'result' || (state.openingRun && !wasLeft(state))) return null;
       return { key: 'race:' + state.raceId, now: course?.id ?? null, next: this.followOnCourse() };
     },
     /**
