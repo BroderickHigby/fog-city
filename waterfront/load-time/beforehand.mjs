@@ -22,6 +22,15 @@ const FILE_BYTES = 1e6;
 /** Bytes a second (8 Mbit/s). On a slower line the near street has all of it. */
 export const SLOW = 1e6;
 
+/**
+ * Bytes a second (40 Mbit/s). A slower line has no rest to fill: there the loading picture waits for the line, not for the page. So only the
+ * near street's own files come before their turn, and none of the first half minute's takes the line from them. (With 12 Mbit/s in Golden
+ * Gate Park 28 MB of those came first, and the picture stood twice as long, 2026-12-30.)
+ */
+export const QUICK = 5e6;
+/** Which of these held files may come before their turn? turns: [{ first: the near street's own, next: of the first half minute }, ...]. */
+export const beforeTurn = (turns, rate) => turns.filter(({ first, next }) => first || (next && rate >= QUICK));
+
 /** Files that may be on the line together before their turn. `rate`: bytes a second that the line brings, 0 while nobody knows it. */
 export const roomFor = (rate) => (rate < SLOW ? 0 : Math.max(1, Math.min(AT_ONCE, Math.round(rate * SHARE_MS / 1000 / FILE_BYTES))));
 

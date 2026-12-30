@@ -42,7 +42,7 @@ import { NEAR_ALONE_MS, createNearFirst } from './near-first.mjs';
 import { plainGet, shareFetch, shareLoad } from './shared-fetch.mjs';
 import { createSmallPictures } from './small-pictures.mjs';
 import { fetchAgain } from './second-try.mjs';
-import { createBeforehand, roomFor } from './beforehand.mjs';
+import { beforeTurn, createBeforehand, roomFor } from './beforehand.mjs';
 import { watchLine } from './line-seen.mjs';
 import { releaseParser } from './release-parser.mjs';
 import { modelMaps, smallDataMaps } from './data-maps.mjs';
@@ -186,8 +186,8 @@ let looking = false;
 function bringNext() {
   if (!globalThis.__fcAirPhase?.way) return;
   if (playable && !picture) { hand.plan([], 0); return; } // (the picture has gone)
-  const turns = inOrder().filter(({ h, first, next }) => h.address && (first || next));
-  hand.plan(turns.map(({ h }) => h.address), roomFor(line.rate()), turns.filter(({ first }) => first).length);
+  const rate = line.rate(), turns = beforeTurn(inOrder().filter(({ h }) => h.address), rate);
+  hand.plan(turns.map(({ h }) => h.address), roomFor(rate), turns.filter(({ first }) => first).length);
 }
 /** A file was held: look at them all once, when the part of the game that asks has asked for all of its files. */
 function lookSoon() {

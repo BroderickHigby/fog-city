@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AT_ONCE, SLOW, createBeforehand, roomFor } from './beforehand.mjs';
+import { AT_ONCE, QUICK, SLOW, beforeTurn, createBeforehand, roomFor } from './beforehand.mjs';
 
 const BASE = 'https://game.test/play/', at = (name) => `https://game.test/${name}`;
 const settle = () => new Promise((r) => setTimeout(r, 5));
@@ -157,4 +157,12 @@ test('as many at once as the line brings in a moment: none on a slow line, or wh
   const mbps = (n) => roomFor(n * 1e6 / 8);
   assert.deepEqual([roomFor(0), roomFor(SLOW - 1), mbps(5)], [0, 0, 0]);
   assert.deepEqual([mbps(12), mbps(25), mbps(50), mbps(100), mbps(5000), roomFor(Infinity)], [1, 1, 3, AT_ONCE, AT_ONCE, AT_ONCE]);
+});
+
+test('on a slow line no file of the first half minute takes it from the near street: only the near street\'s own come before their turn', () => {
+  const near = { h: 'tile', first: true, next: 0 }, car = { h: 'full car', first: false, next: 3 }, bench = { h: 'bench', first: false, next: 2 }, far = { h: 'pier', first: false, next: 0 };
+  const names = (mbps) => beforeTurn([near, car, bench, far], mbps * 1e6 / 8).map(({ h }) => h);
+  assert.deepEqual([names(0), names(12), names(25)], [['tile'], ['tile'], ['tile']]);
+  assert.deepEqual([names(100), beforeTurn([car, far], Infinity)], [['tile', 'full car', 'bench'], [car]]);
+  assert.ok(QUICK > SLOW);
 });
