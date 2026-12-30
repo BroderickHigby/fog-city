@@ -70,7 +70,7 @@ The game's `alert()`, `confirm()` and `prompt()` show as iOS alerts with **OK** 
 
 [Unit tests](FogCityGameTests/GameSiteTests.swift) cover the address rules, the offline content rules and the memory rule. They run from the FogCityGame scheme. The app opens no game page while it hosts the tests. [online-servers.spec-node.mjs](../scripts/qa/apple/online-servers.spec-node.mjs) (part of `pnpm test:waterfront`) checks that the online content rules let through exactly the two servers that `waterfront/index.html` names, and nothing else, and that both servers accept the app's origin `fogcity-game://local`.
 
-`--light-picture` and `--full-picture` choose the picture for one launch. [make-app-icon.swift](Tools/make-app-icon.swift) draws the app icon from the game's loading logo; [make-icon.swift](../macos/make-icon.swift) draws the Mac icon set (`macos/Assets.xcassets/AppIcon.appiconset`).
+`--light-picture` and `--full-picture` choose the picture for one launch. [make-icons.sh](../scripts/icons/make-icons.sh) draws the app icon, the web icons and the Mac icon picture from `assets/brand`; [make-icon.swift](../macos/make-icon.swift) then draws the Mac icon set (`macos/Assets.xcassets/AppIcon.appiconset`).
 
 ### App Store screenshots
 

@@ -9,7 +9,7 @@
 //
 // Pure functions on plain arrays (the specs run them in Node). park-blades.js loads the images.
 import { CHUNK_M, TUFT_SPACING, TUFT_STRIDE, CHUNK_CELLS, GROUND_LIFT, linear } from './turf.mjs';
-import { bounds as panhandleBounds, DATA, PATH_WIDTH, plantTrees, COURTS, PLAYGROUND, MONUMENT, TOILETS } from '../panhandle/site.mjs';
+import { bounds as panhandleBounds, DATA, PATH_WIDTH, standingTrees, COURTS, PLAYGROUND, MONUMENT, TOILETS } from '../panhandle/site.mjs';
 import { parkRing, parkBounds } from '../alamo-square/site.mjs';
 import { onFeature, classAt } from '../alamo-square/park-plan.mjs';
 import { MASK, KEEP_BELOW, SHADE_BASE, SHADE_SPAN, decodeDistance } from '../ggp-ground/mask-codec.mjs';
@@ -137,7 +137,7 @@ export const PANHANDLE_BOUNDS = Object.freeze(panhandleBounds());
 /** The lawn round the old trees, thinning to the bare earth that panhandle/index.js paints at each trunk. */
 export function panhandleGrass() {
   const base = [0x5a, 0x8a, 0x39].map((v) => linear(v / 255));
-  const trees = plantTrees().map(([x, z, , height]) => [x, z, height > 18 ? 3.2 + height * 0.045 : 1.6 + height * 0.05]);
+  const trees = standingTrees().map(([x, z, , height]) => [x, z, height > 18 ? 3.2 + height * 0.045 : 1.6 + height * 0.05]);
   const paved = [...COURTS.map((c) => c.ring), PLAYGROUND.ring].map(outlineOf), edge = outlineOf(DATA.outline);
   const paths = segments(DATA.paths.map((p) => ({ points: p.points, half: PATH_WIDTH[p.kind] / 2 }))), roads = segments(DATA.roads.map((r) => ({ points: r.points, half: r.half + r.walk })));
   return (box) => {

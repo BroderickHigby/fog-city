@@ -8,30 +8,59 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
-const rand = (seed) => () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
 let unit = null;
-function unitStone() { return (unit ??= mergeVertices(new THREE.IcosahedronGeometry(1, 1).deleteAttribute('normal').deleteAttribute('uv'))); }
+/** The ball that every boulder is cut from: the directions of its 42 corners, and its faces. */
+function unitStone() {
+  if (unit) return unit;
+  const g = mergeVertices(new THREE.IcosahedronGeometry(1, 1).deleteAttribute('normal').deleteAttribute('uv')), p = g.attributes.position, v = new THREE.Vector3();
+  const dirs = new Float64Array(3 * p.count);
+  for (let i = 0; i < p.count; i++) v.fromBufferAttribute(p, i).normalize().toArray(dirs, 3 * i);
+  return (unit = { dirs, faces: Uint16Array.from(g.index.array) });
+}
 
-/** One boulder's positions (non-indexed copy), radius r, at (x, y, z). */
-function stone(x, y, z, r, seed) {
-  const next = rand(Math.floor(seed * 7919) % 2147483646 + 1);
-  const planes = [];
-  for (let k = 0; k < 9; k++) {
-    const u = next() * 2 - 1, a = next() * Math.PI * 2, s = Math.sqrt(1 - u * u);
-    planes.push([new THREE.Vector3(s * Math.cos(a), u * .8, s * Math.sin(a)).normalize(), .72 + .22 * next()]);
-  }
-  const stretch = [1 + .35 * next(), .62 + .2 * next(), .9 + .3 * next()], turn = next() * Math.PI;
-  const g = unitStone().clone();
-  const p = g.attributes.position, v = new THREE.Vector3();
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i).normalize();
-    let t = 1.08;
-    for (const [n, d] of planes) { const c = v.dot(n); if (c > 1e-3) t = Math.min(t, d / c); }
-    v.multiplyScalar(t);
-    v.set(v.x * stretch[0], v.y * stretch[1], v.z * stretch[2]).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn);
-    p.setXYZ(i, x + v.x * r, y + v.y * r, z + v.z * r);
-  }
-  g.computeVertexNormals();
+/**
+ * All boulders [x, y, z, r, seed] as one geometry, radius r about (x, y, z), each with smooth normals of its own.
+ * In plain numbers: a seawall has a thousand of them.
+ */
+function pile(stones) {
+  const { dirs, faces } = unitStone(), size = dirs.length, corners = size / 3, planes = new Float64Array(9 * 4);
+  const position = new Float32Array(stones.length * size), normal = new Float32Array(position.length);
+  const index = new (stones.length * corners > 65535 ? Uint32Array : Uint16Array)(stones.length * faces.length);
+  stones.forEach(([x, y, z, r, seed], n) => {
+    let at = Math.floor(seed * 7919) % 2147483646 + 1;
+    const next = () => { at = (at * 16807) % 2147483647; return (at - 1) / 2147483646; };
+    for (let k = 0; k < planes.length; k += 4) {
+      const u = next() * 2 - 1, a = next() * Math.PI * 2, s = Math.sqrt(1 - u * u), nx = s * Math.cos(a), ny = u * .8, nz = s * Math.sin(a), one = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz);
+      planes[k] = nx * one; planes[k + 1] = ny * one; planes[k + 2] = nz * one; planes[k + 3] = .72 + .22 * next();
+    }
+    const wide = 1 + .35 * next(), high = .62 + .2 * next(), deep = .9 + .3 * next(), half = next() * Math.PI / 2, sin = Math.sin(half), cos = Math.cos(half), from = n * size, first = n * corners;
+    for (let i = 0; i < size; i += 3) {
+      const dx = dirs[i], dy = dirs[i + 1], dz = dirs[i + 2];
+      let t = 1.08;
+      for (let k = 0; k < planes.length; k += 4) { const c = dx * planes[k] + dy * planes[k + 1] + dz * planes[k + 2]; if (c > 1e-3) t = Math.min(t, planes[k + 3] / c); }
+      // (turned about the upright axis, as a quaternion does it)
+      const vx = dx * t * wide, vz = dz * t * deep, tx = 2 * (sin * vz), tz = -2 * (sin * vx);
+      position[from + i] = x + (vx + cos * tx + sin * tz) * r;
+      position[from + i + 1] = y + dy * t * high * r;
+      position[from + i + 2] = z + (vz + cos * tz - sin * tx) * r;
+    }
+    for (let f = 0, to = n * faces.length; f < faces.length; f += 3, to += 3) {
+      const a = from + 3 * faces[f], b = from + 3 * faces[f + 1], c = from + 3 * faces[f + 2];
+      const ux = position[c] - position[b], uy = position[c + 1] - position[b + 1], uz = position[c + 2] - position[b + 2];
+      const vx = position[a] - position[b], vy = position[a + 1] - position[b + 1], vz = position[a + 2] - position[b + 2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      for (const k of [a, b, c]) { normal[k] += nx; normal[k + 1] += ny; normal[k + 2] += nz; }
+      index[to] = first + faces[f]; index[to + 1] = first + faces[f + 1]; index[to + 2] = first + faces[f + 2];
+    }
+    for (let i = from; i < from + size; i += 3) {
+      const nx = normal[i], ny = normal[i + 1], nz = normal[i + 2], one = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+      normal[i] = nx * one; normal[i + 1] = ny * one; normal[i + 2] = nz * one;
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  if (index.length) g.setIndex(new THREE.BufferAttribute(index, 1));
   return g;
 }
 
@@ -121,20 +150,7 @@ export function createRiprap() {
     add(x, y, z, r, seed) { stones.push([x, y, z, r, seed]); },
     shore(x, z, nx, nz) { line.push([x, z, nx, nz]); },
     build() {
-      const parts = stones.map(([x, y, z, r, seed]) => stone(x, y, z, r, seed));
-      const geometry = new THREE.BufferGeometry();
-      const join = (name, size) => {
-        const total = parts.reduce((n, g) => n + g.attributes[name].array.length, 0), out = new Float32Array(total);
-        let at = 0;
-        for (const g of parts) { out.set(g.attributes[name].array, at); at += g.attributes[name].array.length; }
-        return new THREE.BufferAttribute(out, size);
-      };
-      const index = [];
-      let base = 0;
-      for (const g of parts) { for (const i of g.index ? g.index.array : []) index.push(i + base); base += g.attributes.position.count; }
-      geometry.setAttribute('position', join('position', 3));
-      geometry.setAttribute('normal', join('normal', 3));
-      if (index.length) geometry.setIndex(index);
+      const geometry = pile(stones);
       const rocks = new THREE.Mesh(geometry, rockMaterial());
       rocks.name = 'riprap boulders';
       rocks.receiveShadow = true;
@@ -156,7 +172,7 @@ export function createRiprap() {
       foam.name = 'riprap surf';
       foam.renderOrder = 1002;
       foam.onBeforeRender = () => { uniforms.uTime.value = performance.now() / 1000; };
-      return { rocks, foam, stones: stones.length, triangles: (index.length || geometry.attributes.position.count) / 3 };
+      return { rocks, foam, stones: stones.length, triangles: (geometry.index?.count ?? 0) / 3 };
     },
   };
 }

@@ -56,6 +56,7 @@ import { cardPad } from '../pad-buttons.mjs';
 import { whyEnded } from './brief.mjs';
 import { pointInPolygon } from '../../src/sim/world.ts';
 import { ONLINE_INK, onlineDrivers, edgeHold, farLabel } from '../multiplayer/online-store.mjs';
+import { whenThrough } from '../menu-starts/asked.mjs';
 
 const MAP_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3zM9 4v13M15 7v13"/></svg>';
 /** A point on the map lands on a street no farther than this [m]: any click in the city finds one, a park or a beach too. */
@@ -670,9 +671,11 @@ export function attachPlayground(ctx) {
     const me = playerPos(g);
     if (h.target && me) {
       arrow.hidden = false;
-      const bearing = Math.atan2(h.target.x - me.x, -(h.target.z - me.z)), look = Math.atan2(viewDir.x, -viewDir.z);
+      // (`aim`: a point ahead along the streets, and `metres` the drive there, when the kind knows the way: a delivery)
+      const to = h.target.aim ?? h.target, far = h.target.metres ?? Math.hypot(h.target.x - me.x, h.target.z - me.z);
+      const bearing = Math.atan2(to.x - me.x, -(to.z - me.z)), look = Math.atan2(viewDir.x, -viewDir.z);
       arrow.querySelector('svg').style.transform = `rotate(${bearing - look}rad)`;
-      put(arrow.querySelector('span'), h.target.way ? h.target.label : `${h.target.label} · ${distanceText(Math.hypot(h.target.x - me.x, h.target.z - me.z))}`);
+      put(arrow.querySelector('span'), h.target.way ? h.target.label : `${h.target.label} · ${distanceText(far)}`);
     } else arrow.hidden = true;
   }
 
@@ -767,7 +770,7 @@ export function attachPlayground(ctx) {
       quiet: phase !== 'run' && phase !== 'count' && (g.fare?.phase === 'pickup' || g.fare?.phase === 'drop') });
     drawMini(g);
   }
-  requestAnimationFrame(frame);
+  whenThrough(() => requestAnimationFrame(frame)); // (menu-starts/asked.mjs)
 
   // ------------------------------------------------------------ the shared hooks
   const api = Object.freeze({

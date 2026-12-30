@@ -40,4 +40,4 @@ const later = (load, name) => {
  */
 export const openWorld = ({ openingPack = null, extras = null, params, run, pace }) => loadWorld(fetch, openingPack, extras?.tables, extras?.rest ? {
   rest: later(extras.rest, 'rest'), restTables: extras.restTables ? later(extras.restTables, 'rest-tables') : () => null, now: !nearFirst(extras, params), run,
-} : null, pace, params);
+} : null, pace, params, extras?.grades);

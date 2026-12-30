@@ -6,7 +6,7 @@
 // gets some life: hands that reach for the ground, a head held off it, knees that bend one way only.
 import { DT } from '../../src/sim/contract.ts';
 import { BODY, J, JOINTS, add, bend, cross, dot, len, mix, sub, unit } from '../skateboard/points.mjs';
-import { startFall } from '../skateboard/ragdoll.mjs';
+import { startFall, THICK } from '../skateboard/ragdoll.mjs';
 
 export const GRAVITY = 9.81;
 const LEG = BODY.thigh + BODY.calf, REACH = LEG - .004, SIDE = .1, STAND = BODY.ankle + LEG * .985;
@@ -247,10 +247,12 @@ export function gettingUp(P, height) {
     const both = (key, i) => mix(a[key][i], b[key][i], k), ways = (key, i) => swingTo(unit(a[key][i]), unit(b[key][i]), k);
     return figure({ H: mix(a.H, b.H, k), ...turnBody(a, b, k), hands: [both('hands', 0), both('hands', 1)], feet: [both('feet', 0), both('feet', 1)], knees: [ways('knees', 0), ways('knees', 1)], elbows: [ways('elbows', 0), ways('elbows', 1)], crown: swingTo(unit(a.crown), unit(b.crown), k) });
   };
-  const rest = drawn(lie, lie, 0).map((p, i) => sub(P[i], p)), thick = .05;
+  // (each joint stays its body's thickness over the ground, as on the ground before it: a hip or a knee 5 cm up went
+  // 8 cm into the street while getting up)
+  const rest = drawn(lie, lie, 0).map((p, i) => sub(P[i], p));
   return { heading, x: top[0], z: top[2], prone, at(u) {
     let i = 0; while (i < keys.length - 2 && u > keys[i + 1][0]) i++;
     const [from, a] = keys[i], [to, b] = keys[i + 1], q = drawn(a, b, smooth((u - from) / (to - from))), left = 1 - smooth(u * 4);
-    return q.map((p, j) => { const v = left > 0 ? add(p, rest[j], left) : p; v[1] = Math.max(v[1], height(v[0], v[2]) + (u < .02 ? Math.min(thick, P[j][1] - height(v[0], v[2])) : thick)); return v; });
+    return q.map((p, j) => { const v = left > 0 ? add(p, rest[j], left) : p; const thick = THICK[j] ?? .05; v[1] = Math.max(v[1], height(v[0], v[2]) + (u < .02 ? Math.min(thick, P[j][1] - height(v[0], v[2])) : thick)); return v; });
   } };
 }

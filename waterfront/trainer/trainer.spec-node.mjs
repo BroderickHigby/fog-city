@@ -3,9 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseIndoorBikeData, parsePowerMeasurement, parseCscMeasurement, parseHeartRate, simulation, targetPower,
   parseControlResponse, revsPerMinute } from './ftms.mjs';
-import { steadySpeed, stepSpeed, chase, holdBack, emptyLog, logRide, kcal, miles, zone, averageWatts } from './ride.mjs';
+import { steadySpeed, stepSpeed, chase, legsDrive, stopTarget, easedStopBrake, legsThrottle, riderBrakes, driftSteer, easeBrake, holdBack, emptyLog, logRide, kcal, miles, zone, averageWatts } from './ride.mjs';
 import { createTrainerLink, bluetoothMissing } from './bluetooth.mjs';
 import { createSimTrainer } from './sim-trainer.mjs';
+import { raceStick } from '../race/input.mjs';
 
 const bytes = (...b) => new DataView(Uint8Array.from(b).buffer);
 
@@ -80,6 +81,47 @@ test('the car chases the speed it is given: gas below it, a soft brake above it'
   assert.equal(r.brake, 0); // (a little over: it coasts)
   r = chase(0.2, 0, 1 / 60, 0);
   assert.equal(r.throttle, 0);
+});
+test('at 0 W the legs give the car no gas at all, and it slows clearly to a stop and stays there', () => {
+  // (owner, 2026-12-30, at 0 W on the trainer: "the car should just like not have any gas at all ... it shouldn't just go forward")
+  for (const [speed, target] of [[40, 38], [40, 45], [20, 20], [5, 30], [40, 10]]) {
+    const r = legsDrive(speed, target, 0, 1 / 60, 0.4);
+    assert.equal(r.throttle, 0, `${speed} m/s toward ${target}: gas ${r.throttle}`);
+  }
+  assert.equal(legsDrive(20, 20, 0, 1 / 60).brake, 0); // (at the speed asked for: no brake)
+  assert.ok(legsDrive(40, 10, 0, 1 / 60).brake > 0); // (far over the speed asked for: the soft brake)
+  assert.ok(legsDrive(0.2, 0, 0, 1 / 60).brake > 0); // (standing still, held still)
+  // the speed asked for falls from the car's own, never above it, to 0 in about 4 s from 100 mph and under 3 s from 60 mph
+  let t = Infinity, s = 44.7, secs = 0;
+  while (t > 0 && secs < 30) { t = stopTarget(t, s, 1 / 60); s = Math.min(s, t + 0.5); secs += 1 / 60; }
+  assert.ok(secs > 3 && secs < 5, `100 mph to a stop in ${secs.toFixed(1)} s`);
+  t = Infinity; s = 26.8; secs = 0;
+  while (t > 0 && secs < 30) { t = stopTarget(t, s, 1 / 60); s = Math.min(s, t + 0.5); secs += 1 / 60; }
+  assert.ok(secs < 2.6, `60 mph to a stop in ${secs.toFixed(1)} s after the 0.6 s wait`);
+  assert.equal(stopTarget(50, 20, 1 / 60) < 20, true);
+  // already slowing harder than the stop asks (a climb): no brake on top; a standing car keeps its hold
+  assert.equal(easedStopBrake(0.8, 25, 20), 0);
+  assert.equal(easedStopBrake(0.8, 10, 20), 0.8);
+  assert.equal(easedStopBrake(0.6, 25, 0.3), 0.6);
+  // pedalling, the legs still chase the speed asked for
+  assert.ok(legsDrive(20, 30, 200, 1 / 60).throttle > 0);
+  assert.deepEqual(legsDrive(20, 30, 200, 1 / 60, 0.1), chase(20, 30, 1 / 60, 0.1));
+});
+test('in a race or a drift the legs never brake the car, and the rider\'s own brake is heard in a race', () => {
+  // (owner, 2026-12-30: "when I turn in a race, it should be a lot easier to turn. When I drift in a race, I should just be
+  //  able to drift and go": a drift's push put the car over the legs' speed and the legs braked it away)
+  const over = chase(40, 30, 1 / 60, 0); // (10 m/s over the legs' speed: the chase brakes)
+  assert.ok(over.brake > 0);
+  assert.ok(legsThrottle(over, { carSpeed: 40 }) < 0, 'free driving: the legs still ease the car down');
+  assert.equal(legsThrottle(over, { carSpeed: 40, race: true }), 0, 'a race: no brake from the legs');
+  assert.equal(legsThrottle(over, { carSpeed: 40, drifting: true }), 0, 'a drift: no brake from the legs');
+  assert.equal(legsThrottle(over, { carSpeed: 40, race: true, gas: 0.7 }), 0.7, 'the controller\'s gas still adds');
+  const under = chase(20, 30, 1 / 60, 0);
+  assert.equal(legsThrottle(under, { carSpeed: 20, race: true }), under.throttle);
+  // the race's brake is its own channel (LT, S, B with throttle 0): it counts as the rider braking
+  assert.equal(riderBrakes({ throttle: 0, brake: 1 }), true);
+  assert.equal(riderBrakes({ throttle: -0.5 }), true);
+  assert.equal(riderBrakes({ throttle: 0.4, brake: 0 }), false);
 });
 test('a bike pinned against a wall stops, and rides no miles there; a standing start is not held back', () => {
   // (2026-12-28: ridden into a building at 220 W, the ride card kept 9 mph and the miles kept counting)
@@ -417,4 +459,29 @@ test('a strap chosen after Disconnect was pressed is dropped', async () => {
   await asking;
   assert.equal(link.info().heartRateName, '');
   assert.equal(fake.devices[0].disconnected, 1);
+});
+
+test('a trainer rider\'s held drift starts with a small push and keeps its speed at full lock', async () => {
+  // (owner, 2026-12-30: "When I drift in a race, I should just be able to drift and go". In the game a held drift at full
+  //  lock lost 72 -> 24 mph, the race's deep-slip scrub; on the MacBook a 0.55 stick started no drift. Issue 861 E1-E3.)
+  assert.deepEqual(driftSteer(0.02, 0), { steer: 0.02, side: 0 }, 'a twitch near the centre starts nothing');
+  const start = driftSteer(raceStick(-0.2), 0); // (a fifth of the controller's stick, after the race's stick curve)
+  assert.ok(start.steer < -0.5 && start.side === -1, 'a fifth of the stick, through raceStick, starts the drift (drift.mjs needs over 0.5)');
+  assert.ok(Math.abs(driftSteer(1, 1).steer - 0.3) < 1e-9 && Math.abs(driftSteer(-1, -1).steer + 0.3) < 1e-9, 'full lock in holds 0.3');
+  assert.equal(driftSteer(-1, 1).steer, -1, 'steering out still widens the line fully');
+  assert.equal(driftSteer(0, 1).steer, 0, 'stick centred: the centred drift');
+  const drift = await import('../race/drift.mjs');
+  const { RACE_DRIFT } = await import('../../src/sim/race-driving.ts');
+  const scrub = (slip) => RACE_DRIFT.deepScrub * Math.max(0, slip - RACE_DRIFT.centred);
+  const deep = scrub(drift.driftHold(1).slip), held = scrub(drift.driftHold(driftSteer(1, 1).steer).slip);
+  assert.ok(held < deep * 0.35, `scrub at full lock ${held.toFixed(2)} vs ${deep.toFixed(2)} m/s^2`);
+  assert.ok(drift.driftHold(driftSteer(1, 1).steer).line > drift.driftHold(0).line, 'steering in still tightens the line');
+});
+
+test('the legs\' gentle brake: only well over the watts\' speed, and never hard', () => {
+  // (MacBook test 2026-12-30: after 400 -> 120 W the car coasted 146 -> 84 mph over 8 s. Issue 861 E4.)
+  assert.equal(easeBrake(0), 0);
+  assert.equal(easeBrake(2), 0, 'a drift kick or a small overshoot is not braked');
+  assert.ok(easeBrake(5) > 0.15 && easeBrake(5) < 0.3);
+  assert.equal(easeBrake(60), 0.5, 'capped: a firm ease, not a stop');
 });

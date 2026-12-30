@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import * as T from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HOUSES, REPLACED_IDS, ALONG, TOWARD, GROVE_NODE, lotFrame, parkRing, CORNERS, SIDEWALK_BACK } from './site.mjs';
 import { buildRow } from './row.js';
 import { plantTrees } from './park.js';
@@ -13,6 +14,8 @@ import neighbours from './neighbours.json' with { type: 'json' };
 import { neighbourHouse, westerfeld, WESTERFELD } from './neighbours.js';
 import { readFileSync as readPack } from 'node:fs';
 import { decodeColliderPack } from '../../src/sim/pack.ts';
+import { FIRST_M } from '../load-time/near-first.mjs';
+import { toldPlace } from '../load-time/used-at.mjs';
 
 const tile = JSON.parse(readFileSync(new URL('../../public/tiles/sf/t-7_4.collider.json', import.meta.url)));
 const records = new Map(tile.buildings.map((b) => [b.id, b]));
@@ -148,4 +151,21 @@ test('the houses round the other three sides replace real city footprints facing
   }
   const w = westerfeld(13, 28, 2, rand);
   assert.ok(w.peak > 20, 'the belvedere rises above the cornice');
+});
+
+test('the start on Fillmore Street, 250 m from the square, waits for none of its benches, bins and mast lamps', (t) => {
+  const start = { x: -3369, z: 1769 }, { nx, nz } = survey.grid;
+  // (the models are asked for in a page only, and benches and bins once the picture with the park's paths is read: here a path every 20 m)
+  const data = Array.from({ length: nx * nz * 4 }, (_, i) => 32 * (Math.floor(i / 4 / nx) % 40 < 4 ? 2 : 1));
+  globalThis.document = { createElement: () => ({ getContext: () => ({ drawImage() {}, getImageData: () => ({ data }) }) }) };
+  globalThis.Image = class { width = nx; height = nz; set src(_) { this.onload(); } };
+  t.after(() => { delete globalThis.document; delete globalThis.Image; });
+  for (const loader of [GLTFLoader, T.TextureLoader]) t.mock.method(loader.prototype, 'load', () => new T.Texture());
+  createAlamoSquare(new T.Scene(), { tiles: [] }, { quality: 'high', ground, terrain: ground }).dispose();
+  for (const file of ['bench-city', 'litter-bin_lod1', 'lamp-cobra']) {
+    const { uses } = toldPlace(`models/street/${file}.glb`), places = uses.flatMap(({ p, reach }) => p.map(([x, z]) => ({ far: Math.hypot(x - start.x, z - start.z), reach })));
+    assert.ok(places.length > 1, file + ' stands in the square');
+    // (a file that is drawn from nearer only does not hold the loading photo: ../load-time/near-first.mjs)
+    assert.deepEqual(places.filter(({ far, reach }) => far <= Math.min(reach, FIRST_M)), [], file);
+  }
 });

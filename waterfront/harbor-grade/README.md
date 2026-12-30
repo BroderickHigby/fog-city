@@ -37,7 +37,7 @@ gradeHarborWorld(world, roads);
 
 // main.js
 const harborGrade = createHarborGrade(scene, { world, roads, routeCurbs, shadows: !low, streamed: true });
-const curbs = harborGrade.wrapCurbs(createCurbView(...));          // contact for tyres and walkers
+const curbs = harborGrade.wrapCurbs(await pieces(createCurbView(...))); // contact for tires and walkers
 const street = harborGrade.wrapRoadside(createRoadside(...));      // railing collision
 createCity(scene, car, ground, { ..., onTilePrepared: harborGrade.trimCityGround });
 createHarbor(scene, { world, ground: harborGrade.drawnGround, ... });

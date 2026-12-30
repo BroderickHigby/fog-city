@@ -26,6 +26,7 @@ import {DT} from '../../src/sim/contract.ts';
 import {NB_EMBARCADERO} from '../street-repairs/sites.mjs';
 import {AREAS,STRIP_BAND,STRIP_WIDTH,JUNCTION_TOP,PAINT_TOP,ROAD_TOP,PLAZA_TOP,makeFrame,framePoint,frameProject,stripRuns,plazaBand,frameObstacles,solidAt,makeSurface} from './places.mjs';
 import {raceQuiet} from './race-quiet.mjs';
+import {runSteps} from '../air-perf/steps.mjs';
 
 export {DT};
 export const PROFILE=DODGE_PROFILE.person;
@@ -54,14 +55,16 @@ const range=(w,a,b)=>a+(b-a)*next(w);
 function hash(n){let h=n>>>0;h=Math.imul(h^(h>>>16),0x85ebca6b);h=Math.imul(h^(h>>>13),0xc2b2ae35);return (h^(h>>>16))>>>0;}
 
 // ------------------------------------------------------------------ places
-function buildTracks(route,world,curbs,extra,areas){
+function* buildTracks(route,world,curbs,extra,areas){
   const tracks=[],tents=[],pigeons=[];
   for(const area of areas){
     for(const side of area.sides){
       const f=makeFrame(route,area.s[0]-30,area.s[1]+30,side);
       const runs=stripRuns(f,curbs,area.s[0],area.s[1],world);
+      yield;
       if(!runs.length)continue;
       const obstacles=frameObstacles(f,world,extra);
+      yield;
       const band=area.id==='marina'&&side===1 ? [STRIP_BAND[0],MARINA_WALK_WIDTH-.38] : STRIP_BAND;
       tracks.push({id:tracks.length,area:area.id,kind:'strip',side,frame:f,runs,obstacles,band:()=>band,base:JUNCTION_TOP});
       if(area.plaza&&side>0){
@@ -156,10 +159,12 @@ function placeFriends(state,spawn,density){
 }
 
 /** Everyone, placed. `options.density` scales the head counts (default 1). */
-export function createCrowd(route,world,curbs,options={}){
+export const createCrowd=(route,world,curbs,options)=>runSteps(crowdSteps(route,world,curbs,options));
+/** The same crowd in steps (air-perf/steps.mjs): behind the start menu, which answers between two of them. */
+export function* crowdSteps(route,world,curbs,options={}){
   const extra=options.obstacles??[];
   const areas=options.areas ?? AREAS;
-  const {tracks,tents,pigeons}=buildTracks(route,world,curbs,extra,areas);
+  const {tracks,tents,pigeons}=yield* buildTracks(route,world,curbs,extra,areas);
   const people=[],density=options.density??1;
   let id=0;
   const spawn=(track,props,s,u,dir)=>{const w=person(id++,track,s,u,dir,props);people.push(w);return w;};
@@ -172,6 +177,7 @@ export function createCrowd(route,world,curbs,options={}){
     return {...a,walkers,joggers:Math.min(a.joggers??0,.1),dogs:Math.round(walkers/14),plaza:null,spread:true,busier:true};
   }):[];
   for(const area of [...areas,...extraWalks,...busyWalks]){
+    yield;
     const mine=tracks.filter(t=>t.area===area.id);
     const strips=mine.filter(t=>t.kind==='strip' && (!area.extra || area.spread || t.side===1)),plaza=area.busier?null:mine.find(t=>t.kind==='plaza');
     if(!strips.length)continue;
@@ -233,9 +239,10 @@ export function createCrowd(route,world,curbs,options={}){
     }
   }
   const surface=makeSurface(world,curbs,options.curbTop,options.apronHeight,options.deckHeight);
-  const state={tick:0,busy:!!options.busy,lively:!!options.lively,tumble:!!options.tumble,others:[],riderReady:options.riderReady,doorMove:options.doorMove??null,people,tracks,tents,pigeons,passenger:null,fareKey:null,prevCar:null,stats:{dodges:0,overrides:0,waits:0,minClear:Infinity,knocked:0,leaps:0},surface,route,world,curbs,traffic:options.traffic??[],standing:options.standing??(()=>[]),crossing:[]};
+  const state={tick:0,busy:!!options.busy,lively:!!options.lively,tumble:!!options.tumble,others:[],riderReady:options.riderReady,doorMove:options.doorMove??null,people,tracks,tents,pigeons,passenger:null,fareKey:null,prevCar:null,stats:{dodges:0,overrides:0,waits:0,minClear:Infinity,knocked:0,leaps:0},surface,onRoad:options.onRoad??null,route,world,curbs,traffic:options.traffic??[],standing:options.standing??(()=>[]),crossing:[]};
   for(const w of people){
     // Nobody starts inside a prop or a stall: walkers step along their run until clear.
+    if(w.id%50===49)yield;
     const track=tracks[w.track];
     if(w.mode!=='stand'||!w.face){
       for(let k=0;k<24&&obstacleBlocks(track,w.s,1,w.u,0,.05)<Infinity;k++){
@@ -244,6 +251,7 @@ export function createCrowd(route,world,curbs,options={}){
     }
     place(state,w,true);
   }
+  yield;
   placeFriends(state,spawn,density);
   for(const w of people){
     const track=tracks[w.track];
@@ -639,10 +647,15 @@ function rejoin(w,track){
 }
 
 /** The height of the ground a person stands on, and what stops a body there. */
+/** The floor a knocked-over body of base height `base` lies on at (x, z): on a carriageway, the asphalt. */
+export function fallFloor(state,x,z,base=0){return state.surface(x,z,base<ROAD_TOP&&state.onRoad?.(x,z)?ROAD_TOP:base);}
 function groundOf(state,w){
   const own=w.y!==undefined?w.y-state.surface(w.x,w.z,w.base??0):0,lift=Math.abs(own)<.6?own:0,at=w.fall??{};
   if(at.y0===undefined){at.y0=w.y??state.surface(w.x,w.z,w.base??0);at.lift=lift;}
-  return bodyGround(at,at.y0,(x,z)=>state.surface(x,z,w.base??0)+at.lift,(x,z)=>solidAt(state.world,x,z,.12));
+  // (on a street the body lies on the drawn asphalt, which stands about ROAD_TOP over the bare ground: someone who
+  // walked a park or a plaza at its own ground, or a curb with no base at all, is not dropped under it)
+  const base=w.base??0;
+  return bodyGround(at,at.y0,(x,z)=>fallFloor(state,x,z,base)+at.lift,(x,z)=>solidAt(state.world,x,z,.12));
 }
 /**
  * The player is on them, or nearly (tumble.mjs): knocked over, a leap, or a step aside. `v`: the car as its threat

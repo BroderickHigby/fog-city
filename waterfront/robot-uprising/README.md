@@ -17,8 +17,14 @@ its head, so that his arms hold the gun. Hold click or X: six rounds a second, e
 the next one, never a beam. The third hit breaks a fresh robot, one heavy round does it alone. The trigger stays down from one robot to the next. A round
 hurts the robot it was shot at and no other, whoever crosses its way. `Z`, the wheel or D-pad up changes the shot (D-pad up
 puts the car back when the screen asks for that: `padUp`): fast
-rounds, one heavy charged round, a spread. Shots drain the drum; it charges by itself, and packs that float about the city
+rounds, one heavy charged round, a spread. Shots drain the drum; it does not charge by itself, and packs that float about the city
 (`packs.mjs`) fill it. Parts come off a robot as it is hit; the last hit throws the rest.
+
+**Limited ammo.** (Owner, 2026-12-29: "I should have a limited amount of ammo as well"; issue 821.) Every gun has a magazine and
+spare ones (`AMMO` in `guns.mjs`): pistol 12 / 36, shotgun 6 / 18, ray gun 18 / 72. An empty magazine changes by itself from the
+spare; with nothing left the trigger clicks dry. Nothing charges by itself: a blue pack fills every gun, and with the gun in hand low
+one is put near. Being beaten gives full guns back. The count stands beside the sight and goes with it (`ammoLine`): the magazine
+large, the spare small, amber when low or changing, a red EMPTY when nothing is left.
 
 **Robot night.** After 30 minutes of play, a minute more or less, it comes by itself (`nightfall.mjs`; the count goes on from
 visit to visit): a slow tune, the sky borrows the weather `night` in 2.5 s, robots after 6 s, for three minutes, whether a gun
@@ -39,7 +45,11 @@ shake, are pulled straight, and the plates run over them (2.7 s each, phase `cha
 farther off. Nobody strikes before the last of the five is done.
 
 **The sprint.** 8.3 to 10 m/s (19 to 22 mph) until they are close, never two of them in step, some distance apart; at most
-four stand still to shoot at one time, the first about a second after the attack begins. They shoot also while they wait for their turn to run.
+four stand still to shoot at one time, the first about a second after the attack begins. They shoot also while they wait for their turn to run. When nobody has shot for a
+second, because all of them are beside him and strike, the farthest off of them fires a single bolt that burns less (`lull`, `quick`): a shot comes at
+least every two seconds (issue 462), and he is beaten no sooner. These bolts do not stop him from getting well: a beginner in a slow car wins the first waves as before. If all of them still run to him, the farthest off stops and shoots, but the last one of
+all runs on: with only one left up to 2.8 s go by. At a car that moves, up to 50 mph, and for 3 s after it has stopped (`chase`), one of those within 34 m stops and
+shoots when nobody has shot for .6 s (`lullCar`), also with bolts that burn less (`weak`): the farthest off, and none that stands in the car's way as long as there is another.
 
 **The explosion.** `explosions.js` draws one of three sheets of pictures (48 moments each: heat, sky light, cover), larger
 about once in eight, never the same kind twice in a row. `effects.js` adds the flash, ring, dust, burning metal, sparks

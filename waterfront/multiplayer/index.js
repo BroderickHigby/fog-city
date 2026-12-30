@@ -17,7 +17,7 @@ import { createLink } from './link.mjs';
 import { startOnline } from './online.mjs';
 import { driversOnline, onOnlineChange, onlineCount } from './online-store.mjs';
 import { HZ, createLiveRace, liveStandings, seenName } from './live-race.mjs';
-import { createArrival, meetPoint, metres } from './meet.mjs';
+import { createArrival, mayTake, meetPoint, metres } from './meet.mjs';
 import { createNearRace, nearestCourse, wantsIn } from './near-race.mjs';
 import { FLAG, MP, MP_KEYS, SAY, SAY_EVERY_MS, cleanCar, cleanPose, cleanRoomCode, isOpenRoom, isSay, makeRoomCode, packPose, unpackPose } from './protocol.mjs';
 import { inviteUrl } from './setup.mjs';
@@ -29,9 +29,11 @@ import { deleteOnlineData, deleteSummary, inApp, registerOnlineService } from '.
 import { hideDriver, isHidden, onHiddenChange, shownName } from '../online-safety/hidden.mjs';
 import { agreeToRules, needsRules, onRulesAgreed } from '../online-safety/rules.mjs';
 
-const SEND_EVERY = HZ / MP.poseHz, LOBBY_SEND_EVERY = HZ / MP.lobbyPoseHz;
+const SEND_EVERY = HZ / MP.poseHz, LOBBY_SEND_EVERY = HZ / MP.lobbyPoseHz, NEAR_SEND_EVERY = HZ / MP.nearPoseHz;
 /** A lobby car is drawn this far in the past (ms): two of its slower messages and a little more. */
 const LOBBY_DELAY_MS = 380;
+/** A car with another driver this near (m) sends at MP.nearPoseHz, and is drawn as near the present as that allows. */
+const NEAR_SEND_M = 250;
 /** The lobby is asked for again this long after a try that did not get in (ms). */
 const LOBBY_RETRY_MS = 30_000;
 const TICK_MS = 1000 / HZ;
@@ -51,11 +53,11 @@ const HINT_AFTER = 20 * HZ;
  * suspension), createView(model) (a drawn car), takeover (seated drivers), roads and northRoute (the
  * courses are built on them), courses ([{ id, name, km, laps }]), traffic, place(pose, route) (put the
  * player's car there, true when done), travel(point) (put it on the clear street nearest a point, true when done), release() (back to the street's own route), blocked() (why no
- * race can start now, or null), cityReady() (the streets round the car are built), vehicle() (the
+ * race can start now, or null), engaged() (a mission, a challenge or Robot night has the player: the room starts nothing by itself), cityReady() (the streets round the car are built), vehicle() (the
  * model id of the car the player drives).
  */
 export function attachMultiplayer({ setup, scene, $, ground, springs, createView, takeover = null, roads, northRoute, courses = [], traffic = null,
-  place, release, travel = () => false, blocked = () => null, cityReady = () => true, vehicle = () => 'taxi' }) {
+  place, release, travel = () => false, blocked = () => null, engaged = () => false, cityReady = () => true, vehicle = () => 'taxi' }) {
   let storage = null;
   try { storage = localStorage; } catch { /* private mode: the account lasts this page only */ }
   const identity = createIdentity({ base: setup.base, storage });
@@ -70,7 +72,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   const tab = Math.random().toString(36).slice(2, 12);
   const solid = !/[?&]mpSolid=0\b/.test(location.search);
   let link = null, room = null, linkStatus = 'closed', wanted = setup.room, wantedAt = 0, wantedTries = 0, entering = false, serverConfig = null;
-  let ticks = 0, sentCar = null, hornWas = false, graceUntil = 0, frames = 0, goShownUntil = 0;
+  let ticks = 0, nearSomeone = false, sentCar = null, hornWas = false, graceUntil = 0, frames = 0, goShownUntil = 0;
   // The clock stamped on each place sent: the sim's own (one tick is 1/60 s), set again from the wall clock after a pause.
   let simClock = performance.now();
   const full = new Set();
@@ -166,7 +168,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     if (p && slot !== room.me) views.set(slot, { name: shownName(p), car: viewModel(p.car), tag: !isHidden(p) });
   }
   function addPlayer(p) {
-    room.players.set(p.i, { name: p.name, pid: typeof p.pid === 'string' && p.pid ? p.pid : null, car: cleanCar(p.car), member: Boolean(p.member), track: createTrack({ delayMs: room.open ? LOBBY_DELAY_MS : SMOOTH.delayMs }), pose: null, metre: null });
+    room.players.set(p.i, { name: p.name, pid: typeof p.pid === 'string' && p.pid ? p.pid : null, car: cleanCar(p.car), member: Boolean(p.member), track: createTrack({ delayMs: room.open ? LOBBY_DELAY_MS : SMOOTH.delayMs, minDelayMs: SMOOTH.nearDelayMs }), pose: null, metre: null });
     showView(p.i);
   }
   /** The drawn car for a model id another player drives (a model this game cannot draw is a taxi). */
@@ -333,6 +335,9 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   const inRace = (slot) => ['grid', 'countdown', 'racing'].includes(race.view.phase) && Boolean(race.view.entrants?.includes(slot));
   /** Why this player cannot be put somewhere else now, or null. */
   function stuck() { const why = blocked(); return why ? WHY[why] ?? WHY.busy : inRace(room?.me) ? 'Finish this race first.' : null; }
+  /** Nothing has the player, so the room may put them beside another driver or into a race without a question (2026-12-29: a player
+   *  who had just begun the Alcatraz heist was put a mile away beside another driver, and then into a race with them). */
+  function leftAlone() { return mayTake({ stuck: stuck(), tag: playing(tag, room?.me), engaged: engaged() }); }
   /** Puts the player's car on the street behind another driver. */
   function goTo(slot) {
     const p = room?.players.get(slot);
@@ -353,7 +358,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   function arrive() {
     if (!arrival.on || !room || !whereNow) return;
     const targets = others().filter(([slot, p]) => p.pose && !isHidden(p) && !inRace(slot)).map(([slot, p]) => ({ slot, name: p.name, metres: metres(p.pose, whereNow) }));
-    const next = arrival.step({ now: Date.now(), targets, blocked: Boolean(stuck()) || playing(tag, room.me) });
+    const next = arrival.step({ now: Date.now(), targets, blocked: !leftAlone() });
     if (next?.late) ui.toast('To join ' + next.late + ', open Multiplayer and press Go to');
     else if (next) goTo(next.go);
   }
@@ -362,7 +367,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   const nearRace = createNearRace();
   function nearStep() {
     if (!room || !whereNow) { nearRace.step({ now: Date.now(), me: null }); return; }
-    const free = race.view.phase === 'idle' && !blocked() && !playing(tag, room.me);
+    const free = race.view.phase === 'idle' && leftAlone();
     const list = others().filter(([slot, p]) => p.pose && !isHidden(p) && !inRace(slot) && !((p.pose.f | 0) & (FLAG.foot | FLAG.away)))
       .map(([slot, p]) => ({ slot, name: shownName(p), x: p.pose.x, z: p.pose.z }));
     const next = nearRace.step({ now: Date.now(), me: whereNow, mySlot: room.me, others: list, free });
@@ -377,7 +382,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   /** The room's race was asked for by a driver next to this one, naming this player: say "in" without a key. */
   function joinNearRace(m) {
     const by = room?.players.get(m.by)?.pose ?? null;
-    if (!wantsIn(m, room.me, by, whereNow) || blocked() || playing(tag, room.me)) return;
+    if (!wantsIn(m, room.me, by, whereNow) || !leftAlone()) return;
     if (!link?.send({ t: 'race', a: 'in' })) return;
     nearRace.done([m.by], Date.now());
     ui.toast('Racing ' + nameOf(m.by) + ' at ' + (courseName(m.course) ?? m.course) + '!');
@@ -587,8 +592,8 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
       }
       if (!room || linkStatus !== 'open') { hornWas = horn; return; }
       race.tick(car);
-      if (ticks % 30 === 0) { arrive(); nearStep(); }
-      if (ticks % (room.open ? LOBBY_SEND_EVERY : SEND_EVERY) === 0) {
+      if (ticks % 30 === 0) { arrive(); nearStep(); nearSomeone = Boolean(whereNow) && others().some(([, p]) => p.pose && Math.hypot(p.pose.x - whereNow.x, p.pose.z - whereNow.z) < NEAR_SEND_M); }
+      if (ticks % (nearSomeone ? NEAR_SEND_EVERY : room.open ? LOBBY_SEND_EVERY : SEND_EVERY) === 0) {
         const wall = performance.now();
         if (Math.abs(wall - simClock) > 250) simClock = wall;
         const m = { t: 'p', c: Math.round(simClock), s: packPose(car, car.steer ?? 0), f: (braking ? FLAG.brake : 0) | (foot ? FLAG.foot : 0) | (car.grounded === false ? FLAG.air : 0) | (away ? FLAG.away : 0) };
@@ -659,6 +664,8 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     racing: () => race.racing(),
     /** Out of the race, still in the room (the city map takes the player somewhere else). */
     quitRace() { race.quit(); refreshRace(); },
+    /** The room's clock (ms) as this page has it, or null offline: two test pages on two machines line their drives up by it. */
+    serverNow: () => link?.serverNow() ?? null,
     /** R: where a race puts the car back (see live-race.mjs), or undefined when no race has a say. */
     reset() { const p = race.reset(); if (p) graceUntil = ticks + GRACE_TICKS; return p; },
     /** The other drivers for the map: [{ slot, name, colour, x, z, heading }]. */
@@ -672,7 +679,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     report: (slot, why) => report(slot, why),
     info: () => ({ on: true, off, rules, app, base: setup.base, online: { open: Boolean(online?.open), count: onlineCount() }, account: identity.account, link: linkStatus, rtt: link?.rtt ?? null, solid,
       room: room && { code: room.code, open: room.open, me: room.me, players: [...room.players].map(([slot, p]) => ({ slot, name: p.name, pid: p.pid, hidden: hiddenSlot(slot), car: p.car, member: p.member, metre: p.metre,
-        x: p.pose?.x ?? null, z: p.pose?.z ?? null, heading: p.pose?.heading ?? null, speed: p.pose?.speed ?? null, stale: p.pose?.stale ?? null, heard: p.track.count })) },
+        x: p.pose?.x ?? null, z: p.pose?.z ?? null, heading: p.pose?.heading ?? null, speed: p.pose?.speed ?? null, stale: p.pose?.stale ?? null, heard: p.track.count, delayMs: Math.round(p.track.delayMs), heardMsAgo: Math.round(performance.now() - p.track.heardAt) })), sendHz: nearSomeone ? MP.nearPoseHz : room.open ? MP.lobbyPoseHz : MP.poseHz },
       race: race.info(), near: nearRace.info(), fill: fill.list.map((f) => ({ slot: f.slot, name: f.name, finishMs: f.finishMs, metre: Math.round(f.metreAt(fill.ms)) })), tag, cars: views.info(), ui: ui.info(), hiddenTraffic: hidden.size }),
   };
   globalThis.__fogMultiplayer = hooks;

@@ -26,3 +26,9 @@ test('a car that moves on the grid, a car that is not drawn and a digit in front
   assert.match(broken(start((f, i) => (i >= 20 && i < 24 ? { race: [['a', 12, false]] } : {})))[0], /^drawn: a, 12 m in front, is not drawn/);
   assert.match(broken(start((f, i) => (i === 10 ? { digit: '3' } : {})))[0], /^count: "3" stood while the picture was still there/);
 });
+
+test('a game that stands still after the picture went is a fault, a few frames without a draw are none', () => {
+  const none = (from, to) => broken(start((f, i) => (i >= from && i < to ? { draws: 0 } : {})));
+  assert.deepEqual(none(25, 34), []);
+  assert.deepEqual(none(25, 37), ['black: no new picture for a second, 0.4 s after the picture began to go']);
+});

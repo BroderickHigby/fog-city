@@ -4,40 +4,47 @@ import { WebGLRenderer } from 'three';
 import { chip, of, state } from '../air-perf/ready-made.test-chip.mjs';
 import { CONTEXT_LADDER } from '../graphics-check/check.mjs';
 import { packTexts } from './program-list.mjs';
-import { LOOKING, PRESSED, asThree, createEarly, madeAhead } from './early-programs.mjs';
+import { ANSWERED, LOOKING, asThree, createEarly, joinsTexts, madeAhead } from './early-programs.mjs';
 
 const HIGH = { level: 'high', cinema: false, handheld: false };
 const listOf = (...names) => ({ ...packTexts(['v', ...names]), states: [state()], programs: names.map((n, i) => [0, i + 1, 'position', 0]), photo: names.length });
 /** A first page: its canvases (the first one is for the graphics check only), its clock in the test's hand. */
 function page({ list = listOf('a', 'b', 'c', 'd', 'e'), quality = HIGH, params = new URLSearchParams(), step = 0, manualShadows = false } = {}) {
   const stage = chip(), made = [], turns = [], doc = { hidden: false };
-  let lost = false, pressed = false, t = 0;
+  let lost = false, answered = false, t = 0;
   const own = { isContextLost: () => lost, getExtension: (name) => (name === 'WEBGL_lose_context' ? { loseContext() { lost = true; } } : stage.gl.getExtension(name)) };
   const gl = new Proxy(stage.gl, { get: (o, name) => own[name] ?? o[name] }), tab = new EventTarget();
   const makeCanvas = () => { const canvas = { style: {}, asked: null, getContext(kind, how) { canvas.asked = [kind, how]; return gl; } }; made.push(canvas); return canvas; };
   const early = createEarly();
   const find = () => ({ ok: true, attributes: CONTEXT_LADDER[step], step, manualShadows });
-  const begin = () => early.begin({ list, quality, params, doc, page: tab, makeCanvas, find, pressed: () => pressed, later: (run, ms) => { turns.push([run, ms]); }, now: () => t });
-  return { ...stage, gl, made, turns, doc, tab, early, begin, lose() { lost = true; }, press() { pressed = true; }, next(after = 8) { t += after; const [run, ms] = turns.shift() ?? assert.fail('nobody comes by any more'); run(); return ms; } };
+  const begin = () => early.begin({ list, quality, params, doc, page: tab, makeCanvas, find, answered: () => answered, later: (run, ms) => { turns.push([run, ms]); }, now: () => t });
+  return { ...stage, gl, made, turns, doc, tab, early, begin, lose() { lost = true; }, answer() { answered = true; }, next(after = 8) { t += after; const [run, ms] = turns.shift() ?? assert.fail('nobody comes by any more'); run(); return ms; } };
 }
 
 test('the first page begins with the programs of its start, a few at a time, so that its own pictures come in between', async () => {
-  const names = Array.from({ length: 40 }, (_, i) => `p${i}`), p = page({ list: listOf(...names) });
-  assert.equal(await p.begin(), true);
-  assert.deepEqual(of(p.log, 'link'), names.slice(0, LOOKING.most));
-  p.link(...names); p.done(); p.next(); p.done(); p.next(70);
-  assert.ok(of(p.log, 'draw').length <= 4, 'few in one go');
-  for (let i = 0; i < 100 && p.turns.length; i++) { p.done(); p.next(70); }
-  assert.deepEqual(of(p.log, 'draw'), names, 'all of them in the end, in their order');
-  assert.equal(p.turns.length, 0, 'and then nobody comes by any more');
-  assert.deepEqual(p.problems, []);
+  // (a few: what keeps the graphics process at work for LOOKING.ahead ms. A lit surface with a pixel text of its own takes it 28 ms, a plain one 7)
+  for (const [kind, ms] of [[' RE_IndirectSpecular', 28], ['', 7]]) {
+    const names = Array.from({ length: 40 }, (_, i) => `p${i}${kind}`), p = page({ list: listOf(...names) }), drawn = () => of(p.log, 'draw').length, most = Math.ceil(LOOKING.ahead / ms);
+    assert.equal(await p.begin(), true);
+    assert.deepEqual(of(p.log, 'link'), names.slice(0, LOOKING.most));
+    p.link(...names); p.done();
+    for (let i = 0; i < 100 && p.turns.length; i++) {
+      const before = drawn();
+      p.next(70);
+      assert.ok(drawn() - before <= most, `${drawn() - before} in one go, ${most} at most`);
+      p.done();
+    }
+    assert.deepEqual(of(p.log, 'draw'), names, 'all of them in the end, in their order');
+    assert.equal(p.turns.length, 0, 'and then nobody comes by any more');
+    assert.deepEqual(p.problems, []);
+  }
 });
 
-test('after the press more goes out at once: nobody looks at the first page any more', async () => {
+test('when the press is answered on the screen more goes out at once: nobody looks at the first page any more', async () => {
   const names = Array.from({ length: 80 }, (_, i) => `p${i}`), p = page({ list: listOf(...names) });
   await p.begin();
-  p.press(); p.next();
-  assert.equal(of(p.log, 'link').length, PRESSED.most);
+  p.answer(); p.next();
+  assert.equal(of(p.log, 'link').length, ANSWERED.most);
   p.link(...names); p.done(); p.next(); p.done(); p.next();
   assert.ok(of(p.log, 'draw').length > 6);
 });
@@ -83,7 +90,8 @@ test('the canvas is opened as three.js opens it with these settings, and has wha
 });
 
 test('the chip is as new when the game gets it', async () => {
-  const p = page(), states = () => JSON.stringify([{ ...p.state, textures: Object.values(p.state.textures).filter(Boolean) }, [...p.state.on]]);
+  // (but for the little pictures of the early draws: they stay, at places that three.js never uses)
+  const p = page(), states = () => JSON.stringify([{ ...p.state, textures: Object.entries(p.state.textures).filter(([place, texture]) => texture && parseInt(place) < 0x84c0 + 17) }, [...p.state.on]]);
   p.state.on.delete('SCISSOR_TEST'); p.state.blends = ['ONE', 'ZERO', 'ONE', 'ZERO']; p.state.how = ['FUNC_ADD', 'FUNC_ADD'];
   const fresh = states();
   await p.begin();
@@ -145,4 +153,17 @@ test('nothing begins where the start makes its programs in another way', async (
     assert.deepEqual([p.log, p.early.take()], [[], null]);
   }
   assert.deepEqual([madeAhead(HIGH), madeAhead({ ...HIGH, level: 'medium' })], [true, true]);
+});
+
+test('joined pixel texts are for Chrome on an Apple chip, where they were measured; a test may say otherwise', () => {
+  const gl = (name) => ({ getExtension: () => (name === null ? null : { UNMASKED_RENDERER_WEBGL: 1 }), getParameter: () => name });
+  const joins = (name, address = '') => joinsTexts(gl(name), new URLSearchParams(address), true);
+  for (const name of ['ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)', 'ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)']) assert.equal(joins(name), true, name);
+  for (const name of ['ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0, D3D11)', 'ANGLE (Intel Inc., ANGLE Metal Renderer: Intel(R) Iris(TM) Plus Graphics, Unspecified Version)', 'Apple M1, or similar', 'Adreno (TM) 740', '', null]) assert.equal(joins(name), false, String(name));
+  assert.equal(joins('Adreno (TM) 740', '?gpu=Apple M5 Max'), true);
+  assert.equal(joins('Adreno (TM) 740', '?joinedPrograms=1'), true);
+  assert.equal(joins('ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)', '?joinedPrograms=0'), false);
+  // (until a Mac has drawn them nobody gets them but a test that asks for them)
+  const APPLE = 'ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)';
+  assert.deepEqual(['', '?gpu=Apple M5 Max', '?joinedPrograms=1'].map((address) => joinsTexts(gl(APPLE), new URLSearchParams(address))), [false, false, true]);
 });

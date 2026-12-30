@@ -26,11 +26,13 @@
 // used along the way of the first half minute (air-perf/first-stretch.mjs) go in front of the rest:
 //   3  the full models of what the start itself shows: the cars on the grid (policy.json "bodies") and what stands within FULL_M
 //      in the picture. The picture waits for them, so that nothing changes its look before the player's eyes (waitsFull): on a
-//      line that brings them within FULL_MS. On a slower one a car keeps its light body a little longer;
+//      line that brings them within FULL_MS. On a slower one a car keeps its light body a little longer, and on a slow one
+//      (line-seen.mjs QUICK) they do not even go before the picture has gone (lets);
 //   2  what stands along that way: the benches and trees, the full models of its houses;
 //   1  what every drive needs soon (policy.json "ahead"): the full bodies of people, 1 MB each.
 import { BESIDE_M as WAY_SIDE_M, STEP_M, WAY_M, createWayDistance } from '../air-perf/first-stretch.mjs';
 import { CURTAIN } from '../menu-starts/curtain.mjs';
+import { QUICK } from './line-seen.mjs';
 import { distanceTo } from './policy.mjs';
 
 /** Metres. The picture waits for the full street tiles this near (city.js), so what stands on them is seen. */
@@ -39,8 +41,14 @@ export const FIRST_M = 450;
 export const NEAR_ALONE_MS = CURTAIN.mostMs;
 /** Files of the rest of the city on the line at once: enough to fill a fast one. */
 export const REST_AT_ONCE = 8;
-/** The rest does not wait for a near file longer than this after the last one was asked for: one that hangs holds nothing up. */
+/** The rest does not wait for a near file longer than this after the last one was asked for or came: one that hangs holds nothing up. */
 export const NEAR_STUCK_MS = 6000;
+/**
+ * A large file is no file that hangs. Below 8 Mbit/s LARGE bytes take longer than that: there the rest waits for as long as they take, at most
+ * NEAR_STUCK_MOST_MS. (While the loading picture stands, the rest waits on every slow line anyway: lets.)
+ */
+export const NEAR_STUCK_MOST_MS = 20_000;
+const LARGE = 6e6;
 /** Metres. What stands this near in the start's picture is there in its full model when the picture goes. */
 export const FULL_M = 150;
 /** Once everything else is in, the picture waits this long at most for the full models, and after FULL_LOOK_MS only while they
@@ -62,12 +70,22 @@ export function inPicture([x, z], { x: x0, z: z0, dx, dz, side }) {
   return ahead > -BESIDE_M && beside < Math.max(0, ahead) * side + BESIDE_M * Math.hypot(1, side);
 }
 
-/** `rules`: policy.mjs makeClassifier, `viewer()`: where the player looks from (inPicture), `standIn(key)`: is there a small copy? */
-export function createNearFirst({ policy, rules, viewer, way = () => null, standIn = () => false, after = (fn, ms) => setTimeout(fn, ms), now = () => performance.now() }) {
+/**
+ * Where a start looks from before its camera stands there: the place of its car, and the way it looks (first-stretch.mjs wayOf). The game puts
+ * the camera behind the car when the files of the first frame are in. Until then it stands at 0, 0, the Ferry Building's clock: at the nine other
+ * starts the line brought 2 MB of the Embarcadero in front of the start's own street (2026-12-30).
+ */
+export function startView(way) {
+  const at = way?.[0];
+  return at ? { x: at.x, y: 0, z: at.z, dx: Math.sin(at.heading), dz: -Math.cos(at.heading), side: 1 } : null;
+}
+
+/** `rules`: policy.mjs makeClassifier, `viewer()`: where the player looks from (inPicture), `standIn(key)`: is there a small copy? `rate()`: bytes a second that the line brings, 0: nobody knows. */
+export function createNearFirst({ policy, rules, viewer, way = () => null, standIn = () => false, rate = () => 0, after = (fn, ms) => setTimeout(fn, ms), now = () => performance.now() }) {
   const list = (policy.first ?? []).map((s) => new RegExp(s)), stood = (policy.standIn ?? []).map((s) => new RegExp(s));
   const bodies = (policy.bodies ?? []).map((s) => new RegExp(s)), needed = (policy.ahead ?? []).map((s) => new RegExp(s));
   const toWay = createWayDistance(way), flyingAhead = new Set();
-  let open = false, begun = false, next = null, rest = 0, askedAt = 0, built = false, told;
+  let open = false, begun = false, next = null, rest = 0, movedAt = 0, built = false, told;
   // The wait for the full models: for which way, since when, how many came, is it over; and what stands in the start's picture.
   let fullWay = null, fullAt = null, fullIn = 0, over = false, from = null, inStart = new WeakMap();
   const flying = new Set(); // the near street's files on the line: { key, late: asked for when the near city was built, from: the camera that `seen` was asked for, seen }
@@ -85,6 +103,9 @@ export function createNearFirst({ policy, rules, viewer, way = () => null, stand
       ? p.some((at) => Math.hypot(at[0] - v.x, at[1] - v.z) <= Math.min(FIRST_M, reach) && inPicture(at, v))
       : d <= Math.min(FIRST_M, reach)));
   }
+  /** (until somebody knows how quick the line is, it counts as quick) */
+  const slow = () => { const bytes = rate(); return bytes > 0 && bytes < QUICK; };
+  const stuckMs = () => { const bytes = rate(); return bytes > 0 ? Math.max(NEAR_STUCK_MS, Math.min(NEAR_STUCK_MOST_MS, LARGE / bytes * 1000)) : NEAR_STUCK_MS; };
   const moved = (v, was) => !was || Math.hypot(v.x - was.x, v.z - was.z) > SAME_M || !(v.dx * was.dx + v.dz * was.dz >= SAME_TURN);
   /** A race puts the player somewhere else: its own way, its own start. */
   function lookAtWay() {
@@ -127,8 +148,17 @@ export function createNearFirst({ policy, rules, viewer, way = () => null, stand
     /** Does everything go? And a promise that resolves then. */
     get open() { return open; },
     opened,
+    /** Is the line so slow that only what the loading picture waits for goes behind it? (Until somebody knows its speed it counts as quick.) */
+    get slow() { return slow(); },
     /** May one more file of the rest of the city go now? */
-    get room() { return open && rest < REST_AT_ONCE && (flying.size === 0 || now() - askedAt > NEAR_STUCK_MS); },
+    get room() { return open && rest < REST_AT_ONCE && (flying.size === 0 || now() - movedAt > stuckMs()); },
+    /**
+     * May a held file go now? `turn`: { first: is it one of the near street's own, next: its turn (aheadOf) }. `behind`: the loading picture stands in
+     * front of the game: the full models of the start's view only, on a slow line not even these. `ahead`: the first half minute: all that has a turn.
+     */
+    lets({ first, next: turn }, { behind = false, ahead = false } = {}) {
+      return first || (this.room && !(behind && slow()) && turn >= (ahead ? 1 : behind ? 3 : 0));
+    },
     /** Is this file (policy.mjs assetKey) one of the near street's own? */
     is(key) {
       if (!key || standIn(key) || stood.some((r) => r.test(key))) return false;
@@ -158,7 +188,7 @@ export function createNearFirst({ policy, rules, viewer, way = () => null, stand
     /** The full models that the picture still waits for; 0 from the moment on that this takes too long. */
     waitsFull(held = []) {
       lookAtWay();
-      const left = over || !fullWay ? 0 : this.leftAhead(held, 3);
+      const left = over || !fullWay || slow() ? 0 : this.leftAhead(held, 3); // (on a slow line they come after the picture: lets)
       if (!left) return 0;
       fullAt ??= now();
       const since = now() - fullAt;
@@ -170,8 +200,8 @@ export function createNearFirst({ policy, rules, viewer, way = () => null, stand
     /** Count a file while it is on the line: `first`, one of the near street, or one of the rest. */
     track(promise, first = true, key = null) {
       const file = { key, late: built, from: null, seen: true };
-      if (first) { flying.add(file); askedAt = now(); } else { rest++; if ((file.turn = this.aheadOf(key)) > 0) flyingAhead.add(file); }
-      const done = () => { if (first) flying.delete(file); else { rest--; flyingAhead.delete(file); if (file.turn === 3) fullIn++; } };
+      if (first) { flying.add(file); movedAt = now(); } else { rest++; if ((file.turn = this.aheadOf(key)) > 0) flyingAhead.add(file); }
+      const done = () => { if (first) { flying.delete(file); movedAt = now(); } else { rest--; flyingAhead.delete(file); if (file.turn === 3) fullIn++; } };
       promise.then(done, done);
       return promise;
     },

@@ -3,6 +3,7 @@
 // Pure: roof-detail.mjs draws the result in the tile's roof mesh, in place of the parapet and the roof equipment.
 import { inPresidio, inPresidioHeights } from '../../src/render/facade-finish.ts';
 import { TREE_TOWERS } from '../presidio/tree-towers.mjs';
+import { POST_PARCEL } from '../load-time/house-facts.mjs';
 
 const TILE = [[0.24, 0.078, 0.044], [0.21, 0.072, 0.044], [0.26, 0.092, 0.054]];
 const SHINGLE = [0.115, 0.105, 0.098];
@@ -13,7 +14,6 @@ export const PITCH = 0.42, EAVE_M = 0.6, FASCIA_M = 0.22;
 export { inPresidio };
 
 /** The assessor's use of a building's own parcel. The whole Army post is one parcel, whose use says nothing about a building. */
-const POST_PARCEL = '1300001';
 const assessed = (b) => Boolean(b.meta?.use) && b.meta.parcel !== POST_PARCEL;
 
 /** The smallest rectangle around a ring: { cx, cz, ux, uz (long axis), long, wide } with half sizes. */
@@ -124,7 +124,7 @@ export function addHipRoof(B, box, y, r, small = false) {
     const n = 1 / Math.hypot(1, pitch), normal = [(ux * s + vx * t) * pitch * n, n, (uz * s + vz * t) * pitch * n];
     const c = tile.map((v) => v * k);
     const at = points.map((p) => B.v(...p, ...normal, c));
-    for (let i = 1; i < at.length - 1; i++) B.idx.push(at[0], at[i], at[i + 1]);
+    for (let i = 1; i < at.length - 1; i++) B.triangle(at[0], at[i], at[i + 1]);
   };
   const top = FASCIA_M;
   face([P(-L, W, top), P(L, W, top), P(ridge, deck, top + rise), P(-ridge, deck, top + rise)], 0, 1);

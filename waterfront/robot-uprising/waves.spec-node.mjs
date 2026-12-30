@@ -94,12 +94,12 @@ test('packs follow a player who drives on, and go when the fight is over', () =>
   for (let i = 0; i < 60 * 40; i++) { me.x += .4; stepPacks(p, DT, ctx); if (i > 120) assert.ok(p.list.some((k) => Math.hypot(k.x - me.x, k.z) < 91), 'none near at ' + i); }
   ctx.fight = false; for (let i = 0; i < 120; i++) stepPacks(p, DT, ctx); assert.equal(p.list.length, 0);
 });
-test('the charge runs down while he fires, a pack fills it, and an empty gun charges itself slowly', () => {
-  const g = GUNS[0], c = createCell(g); let t = 0, shots = 0;
+test('the charge runs down while he fires and a pack fills it; nothing charges by itself (limited ammo, issue 821)', () => {
+  const g = GUNS[0], c = createCell(g); let t = 0;
   const fire = (seconds) => { let n = 0; for (let i = 0; i < seconds * 60; i++) { c.step(DT); t += DT; if (i % 6 === 0 && c.ready()) { c.spend(); n++; } } return n; };
-  assert.equal(c.charge, 1); fire(10); assert.ok(c.charge < .85 && c.charge > .5);
-  while (c.charge > .1 && t < 60) shots += fire(1); assert.ok(t > 15 && t < 45, 'lasts ' + t.toFixed(0) + ' s of fire');
-  const weak = fire(20); assert.ok(weak >= 40, 'never helpless: ' + weak + ' shots in 20 s'); assert.ok(weak < 110, 'but a pack is worth it');
+  assert.equal(c.charge, 1); fire(5); assert.ok(c.charge < .85 && c.charge > .5, String(c.charge));
+  while (!c.dry && t < 60) fire(1); assert.ok(t > 10 && t < 30, 'lasts ' + t.toFixed(0) + ' s of fire');
+  assert.equal(fire(20), 0, 'empty stays empty');
   c.fill(); assert.equal(c.charge, 1); let wait = 0; while (!c.ready() && wait < 1) { c.step(DT); wait += DT; } assert.ok(wait < .5, 'ready ' + wait);
-  assert.equal(createCell(GUNS[1]).charge, 1, 'the other guns have no battery');
+  for (const other of GUNS.slice(1)) assert.ok(other.cell > 0, other.id + ' has a magazine too');
 });

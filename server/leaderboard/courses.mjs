@@ -25,6 +25,11 @@ export const COURSES = Object.freeze({
   // The Presidio run (waterfront/sticky/presidio-run.mjs): the opening race (5.2 km) and the fare from Marina Blvd
   // to Fort Point (4.1 km), timed green light to drop-off. 9.3 km at 70 m/s is 133 s, and the rider boards and gets out.
   'presidio-run': Object.freeze({ name: 'Ferry Building to Fort Point', floorMs: 150_000 }),
+  // The long flat races for a smart trainer (issue 840), floors under each course length at 70 m/s:
+  // 10.30 km is 147 s, 2 laps of 11.17 km is 319 s, 10.88 km is 155 s.
+  'park-beach': Object.freeze({ name: 'Golden Gate Park to Lake Merced', floorMs: 140_000 }),
+  'ocean-loop': Object.freeze({ name: 'Great Highway loop', floorMs: 300_000 }),
+  'geary-beach': Object.freeze({ name: 'Geary Boulevard to the beach', floorMs: 150_000 }),
 });
 
 /** The longest time the board stores: 30 minutes. */

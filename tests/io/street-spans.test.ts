@@ -147,6 +147,15 @@ describe("street spans in the real SF world", () => {
     }
   });
 
+  it("the tiles' own files name the parcel that each cut was made for", () => {
+    // (the street packs, from which the game draws, do not say a house's parcel. A tile that comes from its own file does)
+    for (const { building, parcel } of STREET_SPANS) {
+      const { tileId } = raw.find((t) => t.buildings.some((b) => b.id === building))!;
+      const own = JSON.parse(readFileSync(join(ROOT, `public/tiles/sf/${tileId}.collider.json`), "utf8")) as { buildings: Array<{ id: string; meta: { parcel: string } }> };
+      expect(own.buildings.find((b) => b.id === building)!.meta.parcel, building).toBe(parcel);
+    }
+  });
+
   it("every client gets the same cut, and it is part of the world fingerprint", () => {
     const spans = files.landmarkReplacements!.filter((l) => l.kind === "street-span");
     expect(spans.map((l) => l.id).sort()).toEqual(["street-span:201006.0000037", "street-span:201006.0000158", "street-span:201006.0000189"].sort());

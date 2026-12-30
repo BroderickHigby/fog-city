@@ -2,7 +2,7 @@
 // and comes for you; put the gun away, or be beaten, and they turn back. main.js calls: key, padButtons, tick (each
 // fixed step), footInput, look (the driving camera), camera (on foot), frame (after the bodies are posed). README.md.
 import { Quaternion, Vector3 } from 'three';
-import { GUNS, createCell, firstHit, pickBearing, pickTarget, shotOf, spreadShot } from './guns.mjs';
+import { GUNS, ammoLine, createCell, firstHit, pickBearing, pickTarget, shotOf, spreadShot } from './guns.mjs';
 import { createPacks, stepPacks } from './packs.mjs';
 import { createPacksView } from './packs-view.js';
 import { createWaves, stepWaves } from './waves.mjs';
@@ -147,7 +147,7 @@ export function createGunplay(o) {
   function fetchGun() { asked = true; if (!learned[CALLED]) callVoice()?.fetch(); guns.fetch().then((there) => { modelIn = there; }); }
   const toggle = (g) => { if (gun && gun === g) { learn(AWAY); stow(); } else { learn(low ? RAISED : PULLED); pull(g); } };
   /** The key for a new drum is shown when it is needed, until it has been used once. */
-  const wantsReload = () => { const c = cells.get(gun.id); return Boolean(gun.cell) && !learned[RELOADED] && c.at === null && c.share < .3; };
+  const wantsReload = () => { const c = cells.get(gun.id); return Boolean(gun.cell) && !learned[RELOADED] && c.at === null && c.share < .3 && !c.dry; };
   /** 1 to 4, and z for the kind of shot: true when the key is ours. */
   function key(k) {
     if (k === 'z') return turnKind();
@@ -363,8 +363,8 @@ export function createGunplay(o) {
     callTick(dt, w);
     falling.step(dt); if (alarm) alarm.t = Math.min(alarm.of, alarm.t + dt); state.stare = alarm ? alarm.t / alarm.of : 0;
     if (fight || packs.list.length) {
-      stepPacks(packs, dt, { player: me, car: w ? null : { x: c.x, z: c.z, heading: c.heading, ...o.carHalf }, fight: state.on, empty: battery.charge < .12, spot: (random) => o.spot(me, random) });
-      for (const e of packs.events) { battery.fill(); voice()?.pack(); hud.filled(); effects.spark(e.pack.x, e.pack.y + 1, e.pack.z, 18, { speed: 3, up: 4, tint: [.4, 2.4, 3.6], life: .5, floor: e.pack.y }); }
+      stepPacks(packs, dt, { player: me, car: w ? null : { x: c.x, z: c.z, heading: c.heading, ...o.carHalf }, fight: state.on, empty: cells.get((gun ?? last).id).charge < .2, spot: (random) => o.spot(me, random) });
+      for (const e of packs.events) { for (const c of cells.values()) c.fill(); voice()?.pack(); hud.filled(); effects.spark(e.pack.x, e.pack.y + 1, e.pack.z, 18, { speed: 3, up: 4, tint: [.4, 2.4, 3.6], life: .5, floor: e.pack.y }); }
       packs.events.length = 0;
     }
   }
@@ -509,7 +509,7 @@ export function createGunplay(o) {
     effects.frame(dt, camera.position);
     // (Robot night, or robots out, and no gun: the large line says how to pull one, however often he did; issue 712)
     const nightNow = isNight(night) || state.on;
-    hud.frame(dt, { night: nightNow && !state.beaten, tip: low ? (learned[RAISED] ? null : 'raise') : gun ? (wantsReload() ? 'reload' : learned[AWAY] || waves.phase === 'fight' ? null : 'away') : offered() && nightNow && !state.beaten ? 'night' : offered() && (w || !learned[PULLED]) ? 'pull' : null, gun: gun?.id ?? null, kind: gun?.shots ? kind : null, sight: !o.busy() && playing && !state.beaten, pad: Boolean(pad) && holding() === 'pad', health: state.health / TUNE.health, broken: state.broken, wave: waves.n, fight: state.on, charge: gun?.cell || low ? battery.charge : null, target, hurt, x, y });
+    hud.frame(dt, { night: nightNow && !state.beaten, tip: low ? (learned[RAISED] ? null : 'raise') : gun ? (wantsReload() ? 'reload' : learned[AWAY] || waves.phase === 'fight' ? null : 'away') : offered() && nightNow && !state.beaten ? 'night' : offered() && (w || !learned[PULLED]) ? 'pull' : null, gun: gun?.id ?? null, kind: gun?.shots ? kind : null, sight: !o.busy() && playing && !state.beaten, pad: Boolean(pad) && holding() === 'pad', health: state.health / TUNE.health, broken: state.broken, wave: waves.n, fight: state.on, charge: gun?.cell || low ? cells.get((gun ?? last).id).charge : null, ammo: gun ? ammoLine(gun, cells.get(gun.id)) : null, target, hurt, x, y });
     warm();
   }
   /** Every program this will need, made ready while nothing happens: one a frame, from a second after the drive begins. */
@@ -534,6 +534,8 @@ export function createGunplay(o) {
     /** The radio says what the robots do (calls.mjs): the music and the engine step back. */
     get calling() { return Boolean(calls.now); },
     get armed() { return Boolean(gun); },
+    /** The gun in hand takes R / X to reload (the controls row names Reload only then: control-hints/bar.mjs). */
+    get reloads() { return Boolean(gun?.cell); },
     /** The controller's X is the gun's now (it pulls one by night): main.js then calls no rider with it. */
     get wantsX() { return Boolean(gun) || nightX(); },
     /** How fast time runs for `real` s of the wall's clock: slower for a moment as a robot blows up near him. */
@@ -567,7 +569,7 @@ export function createGunplay(o) {
         const r = state.robots.get(id), side = part.endsWith('R') ? 1 : -1, right = part.startsWith('arm') ? .24 * side : part.startsWith('leg') ? .1 * side : 0, up = part === 'head' ? 1.6 : part.startsWith('leg') ? .5 : 1.25;
         if (r) wound(r, TUNE.tear, { x: -Math.sin(r.heading), y: 0, z: Math.cos(r.heading) }, 1, { x: r.x + Math.cos(r.heading) * right, y: r.y + up - r.drop, z: r.z + Math.sin(r.heading) * right });
       } },
-    info: () => ({ held: Boolean(shown), zoom, call: calls.now && { id: calls.now.id, text: calls.now.text }, voice: speaker?.info() ?? null, night: { phase: night.phase, t: night.t, left: nightLeft(night), next: night.due - night.played, nights: night.nights }, pay: { beaten: pay.beaten, cents: pay.cents, owed: pay.owed.length, each: ROBOT_CENTS }, gun: gun?.id ?? null, kind: gun ? shotOf(gun, kind).kind ?? null : null, gathering: charge, inFlight: inFlight.length, offered: offered(), low, on: state.on, robots: state.robots.size, shows: state.shows, phases: [...state.robots.values()].reduce((n, r) => { n[r.phase] = (n[r.phase] ?? 0) + 1; return n; }, {}), broken: state.broken, wave: waves.n, phase: waves.phase, packs: packs.list.map((k) => ({ x: k.x, y: k.y, z: k.z })), charge: battery.charge, health: Math.round(state.health), stare: state.stare ?? 0, beaten: state.beaten?.t ?? null, best, shots, hits, drawn, bolts: state.bolts.length, cell: gun ? cells.get(gun.id).share : null, reload: gun ? cells.get(gun.id).at : null, target: target?.robot.id ?? null, aim: { ...aim }, effects: effects.info() }),
+    info: () => ({ held: Boolean(shown), zoom, call: calls.now && { id: calls.now.id, text: calls.now.text }, voice: speaker?.info() ?? null, night: { phase: night.phase, t: night.t, left: nightLeft(night), next: night.due - night.played, nights: night.nights }, pay: { beaten: pay.beaten, cents: pay.cents, owed: pay.owed.length, each: ROBOT_CENTS }, gun: gun?.id ?? null, kind: gun ? shotOf(gun, kind).kind ?? null : null, gathering: charge, inFlight: inFlight.length, offered: offered(), low, on: state.on, robots: state.robots.size, shows: state.shows, phases: [...state.robots.values()].reduce((n, r) => { n[r.phase] = (n[r.phase] ?? 0) + 1; return n; }, {}), broken: state.broken, wave: waves.n, phase: waves.phase, packs: packs.list.map((k) => ({ x: k.x, y: k.y, z: k.z })), charge: battery.charge, health: Math.round(state.health), stare: state.stare ?? 0, beaten: state.beaten?.t ?? null, best, shots, hits, drawn, bolts: state.bolts.length, cell: gun ? cells.get(gun.id).share : null, ammo: gun ? { left: Math.floor(cells.get(gun.id).left), spare: cells.get(gun.id).spare, line: ammoLine(gun, cells.get(gun.id)) } : null, reload: gun ? cells.get(gun.id).at : null, target: target?.robot.id ?? null, aim: { ...aim }, effects: effects.info() }),
     dispose() { helpButton?.remove(); if (isNight(night)) o.nightSky?.(false); save(NIGHTS, keepNight(night)); stow(); pointer.dispose(); hud.dispose(); effects.dispose(); sound?.ray.dispose(); speaker?.dispose(); guns.dispose(); crowd.dispose(); poser.begin(); },
   };
 }

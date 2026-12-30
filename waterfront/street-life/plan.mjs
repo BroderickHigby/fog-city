@@ -21,37 +21,29 @@ import { STREET_COLORS } from '../fleet-colors.mjs';
 import { POSTCARD_CAMERAS } from './postcard-cameras.mjs';
 import { createTreeClearance } from '../street-canopy/clearance.mjs';
 import { clearStreetTree } from '../street-canopy/trunks.mjs';
+import { numberGrid, squareAt, squareOf } from '../../src/sim/number-grid.ts';
+import { housePlans } from '../../src/sim/pack.ts';
+import { streetGrid } from '../street-pieces.mjs';
 import tacoShopIds from '../mission/taco-shop-ids.json' with { type: 'json' };
 
 /** The Mission's taco shops hang their own striped awning (mission/, issue #725): no second one here. */
 const TACO_SHOPS = new Set(tacoShopIds);
 
 // ------------------------------------------------------------------ roads
-/** A 40 m grid of road segments: [ax, az, bx, bz, halfWidth, edgeIndex]. */
+/** The pieces of the streets (street-pieces.mjs) by squares of 40 m, and half of each street's width. */
 export function roadIndex(roads, cell = 40) {
-  const grid = new Map(), edges = roads?.edges ?? [];
-  const add = (k, s) => { let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(s); };
-  edges.forEach((e, ei) => {
-    if (!Array.isArray(e.points) || !(e.widthM > 0) || e.kind === 'freeway' || e.kind === 'ramp') return;
-    for (let i = 0; i + 1 < e.points.length; i++) {
-      const [ax, az] = e.points[i], [bx, bz] = e.points[i + 1];
-      const s = [ax, az, bx, bz, e.widthM / 2, ei];
-      const x0 = Math.floor((Math.min(ax, bx) - 12) / cell), x1 = Math.floor((Math.max(ax, bx) + 12) / cell);
-      const z0 = Math.floor((Math.min(az, bz) - 12) / cell), z1 = Math.floor((Math.max(az, bz) + 12) / cell);
-      for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) add(x + ',' + z, s);
-    }
-  });
-  return { cell, grid, edges };
+  const edges = roads?.edges ?? [];
+  const has = (e) => Array.isArray(e.points) && e.widthM > 0 && e.kind !== 'freeway' && e.kind !== 'ramp';
+  return { cell, edges, half: Float64Array.from(edges, (e) => e.widthM / 2), ...streetGrid(edges, cell, (e) => has(e) ? 12 : null) };
 }
 
 /** The street a wall faces: the nearest parallel road on its outward side, 0.8 to 9 m past its kerb. */
 export function streetFacing(index, mx, mz, ux, uz, nx, nz) {
-  const l = index.grid.get(Math.floor(mx / index.cell) + ',' + Math.floor(mz / index.cell));
-  if (!l) return null;
+  const { grid, pieces, half } = index, s = squareAt(grid, mx, mz);
   let best = null;
-  for (const s of l) {
-    const [ax, az, bx, bz, hw, ei] = s;
-    const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+  for (let n = grid.starts[s]; n < grid.starts[s + 1]; n++) {
+    const k = grid.items[n], ei = pieces.edge[k], hw = half[ei], ax = pieces.ax[k], az = pieces.az[k];
+    const dx = pieces.bx[k] - ax, dz = pieces.bz[k] - az, len = Math.hypot(dx, dz);
     if (len < 1) continue;
     if (Math.abs((dx * ux + dz * uz) / len) < 0.9) continue;
     const t = ((mx - ax) * dx + (mz - az) * dz) / (len * len);
@@ -377,18 +369,20 @@ export function planBuilding(b, ctx) {
 }
 
 // ------------------------------------------------------------------ kerbs
-/** A 20 m point grid for gap tests. */
+/**
+ * Points by squares, for gap tests. A point is [x, z] or [x, z, its own radius]; `cell`: 20 m, or larger squares for a list over the whole city.
+ * (A radius counts only for a point in one of the squares that r reaches: a list with radii keeps its 20 m.)
+ */
 export function pointGrid(points, cell = 20) {
-  const grid = new Map();
-  for (const p of points) {
-    const k = Math.floor(p[0] / cell) + ',' + Math.floor(p[1] / cell);
-    let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(p);
-  }
+  const x = Float64Array.from(points, (p) => p[0]), z = Float64Array.from(points, (p) => p[1]);
+  const own = points.some((p) => p[2]) ? Float64Array.from(points, (p) => p[2] ?? 0) : null;
+  const grid = numberGrid(points.length, cell, (n, box) => { box[0] = box[2] = x[n]; box[1] = box[3] = z[n]; });
   return {
-    near(x, z, r) {
-      const i0 = Math.floor((x - r) / cell), i1 = Math.floor((x + r) / cell), j0 = Math.floor((z - r) / cell), j1 = Math.floor((z + r) / cell);
-      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const p of grid.get(i + ',' + j) ?? []) {
-        if (Math.hypot(p[0] - x, p[1] - z) < r + (p[2] ?? 0)) return true;
+    near(px, pz, r) {
+      const i0 = Math.floor((px - r) / cell), i1 = Math.floor((px + r) / cell), j0 = Math.floor((pz - r) / cell), j1 = Math.floor((pz + r) / cell);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (let s = squareOf(grid, i, j), k = grid.starts[s]; k < grid.starts[s + 1]; k++) {
+        const n = grid.items[k];
+        if (Math.hypot(x[n] - px, z[n] - pz) < (own ? r + own[n] : r)) return true;
       }
       return false;
     },
@@ -561,7 +555,7 @@ function junctionNodes(roads) {
     if (!Array.isArray(e.points) || e.points.length < 2 || e.kind === 'freeway' || e.kind === 'ramp' || e.kind === 'stairs' || e.kind === 'path') continue;
     for (const [n, p] of [[e.a, e.points[0]], [e.b, e.points.at(-1)]]) { count.set(n, (count.get(n) ?? 0) + 1); at.set(n, p); }
   }
-  grid = pointGrid([...at].filter(([n]) => count.get(n) >= 3).map(([, p]) => [p[0], p[1]]));
+  grid = pointGrid([...at].filter(([n]) => count.get(n) >= 3).map(([, p]) => [p[0], p[1]]), 100); // (few points in the whole city)
   nodeCache.set(roads, grid);
   return grid;
 }
@@ -603,6 +597,19 @@ export function footprintsNear(box, records, margin = 8) {
   }
   return out;
 }
+/** The same among the houses of a tile. A packed tile (src/sim/pack.ts) is looked through by its boxes, and makes no house for it. */
+export function housesNear(box, tile, margin = 8) {
+  const plans = tile && housePlans(tile);
+  if (!plans) return footprintsNear(box, tile?.buildings, margin);
+  const out = [], at = plans.boxes;
+  for (let i = 0, k = 0; i < plans.count; i++, k += 4) {
+    const x0 = at[k] / 100, z0 = at[k + 1] / 100, x1 = at[k + 2] / 100, z1 = at[k + 3] / 100;
+    if (x1 < box[0] - margin || x0 > box[2] + margin || z1 < box[1] - margin || z0 > box[3] + margin) continue;
+    const pts = cleanRing(plans.outline(i));
+    if (pts) out.push({ pts, box: [x0, x1, z0, z1] });
+  }
+  return out;
+}
 /** Does test(building) hold for a building whose box reaches the square of half-side `reach` about (x, z)? */
 function someBuilding(grid, x, z, reach, test) {
   const c = BUILDING_CELL_M, x0 = x - reach, x1 = x + reach, z0 = z - reach, z1 = z + reach;
@@ -638,9 +645,11 @@ export function rectTouchesRing(pts, x, z, fx, fz, halfL, halfW) {
 
 /** Is the point more than `limit` m inside the carriageway of a road other than edge `own` (an index into roads.edges)? */
 export function insideAnotherRoad(index, own, x, z, limit = KERB_INTRUDE_M) {
-  for (const [ax, az, bx, bz, hw, ei] of index.grid.get(Math.floor(x / index.cell) + ',' + Math.floor(z / index.cell)) ?? []) {
+  const { grid, pieces, half } = index, s = squareAt(grid, x, z);
+  for (let n = grid.starts[s]; n < grid.starts[s + 1]; n++) {
+    const k = grid.items[n], ei = pieces.edge[k];
     if (ei === own) continue;
-    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+    const hw = half[ei], ax = pieces.ax[k], az = pieces.az[k], dx = pieces.bx[k] - ax, dz = pieces.bz[k] - az, l2 = dx * dx + dz * dz;
     if (l2 < 0.01) continue;
     const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
     if (hw - Math.hypot(ax + dx * t - x, az + dz * t - z) > limit) return true;
@@ -706,6 +715,10 @@ export function lineDistance(pts, x, z) {
   return best;
 }
 
+/** The tables of the whole road graph that the first plan of a kerb makes and all others use, one after the other: for a start that rests between them. */
+export function* kerbTableSteps(roads) {
+  for (const table of [sharedRoadIndex, junctionNodes, medianEdges, throughLanes, narrowingEnds]) { yield; table(roads); }
+}
 export function planKerb(box, ctx) {
   const [bx0, bz0, bx1, bz1] = box, cars = [], trees = [], level = ctx.level ?? 1;
   const inBox = (x, z) => x >= bx0 && x < bx1 && z >= bz0 && z < bz1;
