@@ -14,7 +14,7 @@ const names = (text) => lateValues(text).map((it) => it.name);
 /** Looked at by hand: no function that runs often keeps the old value of these. */
 const FINE = {
   'waterfront/main.js': ['car', 'pos', 'previous'], // (every tick or frame of the game writes them again, from an inner function)
-  'waterfront/world.mjs': ['startArea', 'tableArea', 'restNow', 'partTables', 'pack', // (read once or twice in a whole start)
+  'waterfront/world.mjs': ['tableArea', 'restNow', 'partTables', // (read once or twice in a whole start)
     'grounds'], // (both worlds have the same heights)
 };
 

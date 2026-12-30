@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as THREE from "three";
 import { describe,expect,it } from "vitest";
-import { BuildingDetailLayer,BUILDING_DETAIL_COUNT,BUILDING_DETAIL_TRIANGLES,addBuildingCharacter,characterizeBuildings,characterizeSteps,type BuildingCharacter } from "../../src/render/building-character.ts";
+import { BuildingDetailLayer,BUILDING_DETAIL_COUNT,BUILDING_DETAIL_TRIANGLES,RELIEF_WALLS,addBuildingCharacter,characterizeBuildings,characterizeSteps,type BuildingCharacter } from "../../src/render/building-character.ts";
 import { parcelFinish, type FacadeFamily } from "../../src/render/facade-finish.ts";
 import { createTileLoader } from "../../src/render/gltf-loader.ts";
 import { geometryFromMeshData } from "../../src/render/props.ts";
@@ -33,6 +33,19 @@ describe("building character and relief",()=>{
     // Ground below the base never lowers a window.
     characterizeBuildings(geo,new THREE.Matrix4(),new Map([[building.id,building]]),()=>0);
     expect(Math.max(...(geo.getAttribute("_ground").array as Uint8Array))).toBe(0);
+    geo.dispose();
+  });
+  it("keeps the walls that get relief, the longest first, and no others",()=>{
+    // A sawtooth front: 14 walls, all of different lengths but two.
+    const footprint:Array<[number,number]>=[[0,0],[40,0],[40,9],[36,9],[36,14],[30,14],[30,21],[22,21],[22,30],[12,30],[12,33],[5,33],[5,31],[0,31]];
+    const building={id:"saw",footprint,baseY:3,topY:21},mb=new MeshBuilder({uv:true,facade:true});addBuilding(mb,building,{detail:false});
+    const geo=geometryFromMeshData(mb.build()),character=characterizeBuildings(geo,new THREE.Matrix4(),new Map([["saw",building]]))[0]!;
+    const length=(a:readonly number[],b:readonly number[]):number=>Math.hypot(b[0]!-a[0]!,b[1]!-a[1]!);
+    const all=footprint.map((p,i)=>length(p,footprint[(i+1)%footprint.length]!)).sort((a,b)=>b-a);
+    expect(character.walls.map(w=>length([w.ax,w.az],[w.bx,w.bz]))).toEqual(all.slice(0,RELIEF_WALLS).map(n=>expect.closeTo(n,3)));
+    const relief=(b:BuildingCharacter):Float32Array=>{const out=new MeshBuilder();addBuildingCharacter(out,b);return out.build().positions as Float32Array;};
+    const shown=relief(character);expect(shown.length).toBeGreaterThan(0);
+    expect(relief({...character,walls:[...character.walls,{...character.walls[5]!,bx:character.walls[5]!.ax+1,bz:character.walls[5]!.az}]})).toEqual(shown);
     geo.dispose();
   });
   it("gives the same result a few buildings at a time as in one go",()=>{
