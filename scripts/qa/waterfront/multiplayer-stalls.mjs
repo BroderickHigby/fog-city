@@ -52,8 +52,9 @@ try {
     const h = globalThis.__fogMultiplayer, frame = h.frame;
     globalThis.__fcLog = []; let last = null;
     h.frame = function (dt, viewer) {
+      const now = performance.now(); // (the moment the game draws the cars for: its frame reads the clock first)
       frame.call(this, dt, viewer);
-      const now = performance.now(), r = h.info().room, o = r?.players.find((p) => p.slot !== r.me && p.x !== null);
+      const r = h.info().room, o = r?.players.find((p) => p.slot !== r.me && p.x !== null);
       if (o) globalThis.__fcLog.push({ T: performance.timeOrigin + now, dt: last === null ? 0 : now - last, x: o.x, d: o.delayMs });
       last = now;
     };
@@ -90,6 +91,8 @@ try {
   const runs = [
     { name: 'clean', stalls: false, throttle: 1 },
     { name: 'sender stalls', stalls: true, throttle: 1 },
+    { name: 'watcher slowed 2x', stalls: false, throttle: 2 },
+    { name: 'watcher slowed 3x', stalls: false, throttle: 3 },
     { name: 'watcher slowed 4x', stalls: false, throttle: 4 },
   ].filter((r) => !ONLY || r.name.startsWith(ONLY));
   const results = [];
