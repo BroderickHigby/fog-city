@@ -39,13 +39,14 @@ export const FIRST_VISIT = Object.freeze({ bytes: 4e6, programs: 180, programS: 
 /**
  * The browser makes the programs of the start while the page builds the street, where that has a list of them (./program-list.mjs, making()).
  * The stages up to the first frame are then shorter. After it the picture stays for the page's own work: `frames` seconds on every device,
- * and `work` times the device's speed. When the near city is there, the hand-over and the last frames take `last` seconds more.
+ * and `work` times the device's speed, or until the last `bytes` are here (the pictures of the first view, on a slow line). When the near city is
+ * there, the hand-over and the last frames take `last` seconds more.
  * The graphics process may be behind. A program is asked for by the page, which has more to do: the list takes `slower` times the seconds
  * of its programs, and `after` seconds later the picture goes. What stands along the way of the first half mile is made behind it too,
  * until `by`, in seconds since the player wanted the game (air-perf/first-stretch.mjs MADE_BY_MS).
- * (Twelve played starts at Market Street and by the Ferry Building, 2026-12-30, with the speeds of an M5 Max.)
+ * (Thirty played starts at five places, 2026-12-30, with the speeds of an M5 Max and three lines: progress.visits.json.)
  */
-export const LISTED = Object.freeze({ streets: 0.4, city: 0.5, built: 0.2, playable: 0.2, frames: 1.8, work: 1, last: 1.15, slower: 1.3, after: 0, by: 9, tail: 0.1 });
+export const LISTED = Object.freeze({ streets: 0.4, city: 0.5, built: 0.2, playable: 0.2, frames: 1.8, work: 1, bytes: 7e6, last: 1, slower: 1.05, after: 0.15, by: 9, tail: 0.1 });
 /**
  * The first page may have made the map of the city ready before the press (./early-city.mjs). This is then left of `first`, on the
  * reference Mac. (2026-12-29: the 'world' mark 0.3 s after the press instead of 1.6.)
@@ -118,7 +119,7 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
   const takes = (stage, programS = FIRST_VISIT.programS) => (stage === 'first' ? 1 - mapDone * (1 - MAP_READY_FIRST_S / REFERENCE.first) : 1) * (learned?.[stage] > 0 ? learned[stage]
     : list && LISTED[stage] ? k * LISTED[stage]
       : stage !== 'shown' || !firstVisit ? k * ref[stage]
-        : list ? Math.max(LISTED.frames + k * LISTED.work, FIRST_VISIT.bytes / speed()) + LISTED.tail
+        : list ? Math.max(LISTED.frames + k * LISTED.work, LISTED.bytes / speed()) + LISTED.tail
           : Math.max(k * ref.shown, FIRST_VISIT.bytes / speed(), FIRST_VISIT.programs * programS) + FIRST_VISIT.tail);
 
   /** Bytes a second since the first report, or null while that is too short to tell. */

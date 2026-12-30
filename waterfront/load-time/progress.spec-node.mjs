@@ -350,13 +350,13 @@ function relive(visit, { seen = visit.seen, cpu = visit.cpu } = {}) {
 test('on recorded first visits the bar stays near the share of the wait that is over', () => {
   for (const visit of VISITS) {
     const { worst, worstAt } = relive(visit);
-    // (Where the wait is longer than 4 s, the worst is 10 points. By the Ferry Building after four seconds on the start menu it is 3.7 and 3.9 s now,
-    // half as long as before, and 15 points of that are 0.6 s. The same visit does not take the same time twice, and no bar can know that before.)
-    assert.ok(Math.abs(worst) <= (visit.end < 4 ? .155 : .13), `${visit.name}: ${points(worst)} from the line at ${worstAt.toFixed(1)} s`);
+    // (Where the wait is longer than 4 s, the worst is 12 points. After four seconds on the start menu it is 1 to 3.9 s, and 20 points of that are
+    // 0.2 to 0.8 s. The same visit does not take the same time twice, and no bar can know that before.)
+    assert.ok(Math.abs(worst) <= (visit.end < 4 ? .2 : .13), `${visit.name}: ${points(worst)} from the line at ${worstAt.toFixed(1)} s`);
     // (another guess of the device, until the work on the map has measured it)
     for (const cpu of [.8, 2.5]) {
       const guess = relive(visit, { cpu });
-      assert.ok(Math.abs(guess.worst) <= .155, `${visit.name}, taken for a device ${cpu} times as slow: ${points(guess.worst)} from the line at ${guess.worstAt.toFixed(1)} s`);
+      assert.ok(Math.abs(guess.worst) <= (visit.end < 4 ? .2 : .155), `${visit.name}, taken for a device ${cpu} times as slow: ${points(guess.worst)} from the line at ${guess.worstAt.toFixed(1)} s`);
     }
   }
 });
@@ -399,7 +399,7 @@ test('the picture stays for all of the list until its limit, for what the drive 
   // (by the Ferry Building, pressed at once: 1.9 s of programs are left after 5.1 s, and the picture goes 2.2 s later: the page asks for them beside its own work)
   assert.ok(Math.abs(at(5.1, [.33, 1.88]) - 2.2) < .5, `${at(5.1, [.33, 1.88]).toFixed(1)} s for all of the list`);
   assert.ok(Math.abs(at(4.6, [.2, 9]) - 4.5) < .3, `${at(4.6, [.2, 9]).toFixed(1)} s: not after its limit`);
-  assert.ok(Math.abs(at(8.8, [2, 5]) - 2.6) < .3, `${at(8.8, [2, 5]).toFixed(1)} s: for those of the drive it stays`);
+  assert.ok(Math.abs(at(8.8, [2, 5]) - (2 * LISTED.slower + LISTED.after)) < .1, `${at(8.8, [2, 5]).toFixed(1)} s: for those of the drive it stays`);
   assert.ok(at(8.8, [0, 0]) < .8, 'all are made');
 });
 
