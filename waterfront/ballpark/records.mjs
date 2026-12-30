@@ -128,7 +128,9 @@ function landDistance(x, z) {
  */
 export function gradePortwalk(tile) {
   const g = tile?.ground;
-  if (!g || !Array.isArray(g.heights)) return tile;
+  // (where it lies comes first: an opened pack makes the list of a tile's heights only when somebody asks for it)
+  if (!g || g.x0 > 570 || g.z0 > 2050 || g.x0 + (g.nx - 1) * g.cellSizeM < 280 || g.z0 + (g.nz - 1) * g.cellSizeM < 1890) return tile;
+  if (!Array.isArray(g.heights)) return tile;
   const y = PORTWALK_Y - 0.03;
   let heights = null, water = null;
   for (let j = 0; j < g.nz; j++) for (let i = 0; i < g.nx; i++) {

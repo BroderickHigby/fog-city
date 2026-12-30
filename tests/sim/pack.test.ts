@@ -16,14 +16,19 @@ import {
   decodeColliderPack,
   groundHeight,
   eachHouseIn,
+  heightOnField,
   houseAt,
   housesBoxes,
   housesCount,
   housesIn,
   housesMade,
+  housePlans,
   housesPacked,
   housesReach,
   openColliderPack,
+  restGrounds,
+  setHeight,
+  tileAgain,
   tileWith,
   tileWithMore,
   type Heightfield,
@@ -169,6 +174,46 @@ describe("collider pack reader: synthetic packs", () => {
     expect(plain.some((t) => (t.ground.water as number[]).includes(1))).toBe(true);
   });
 
+  it("opens with the heights packed: the same numbers whenever somebody asks, and no list while nobody does", () => {
+    const { tiles } = openColliderPack(bytes);
+    const plain = decodeColliderPack(bytes).tiles;
+    const [a, b, c] = tiles.map((t) => t.ground);
+    restGrounds(); // (twice: the lists of the packs that other tests opened)
+    restGrounds();
+    const first = a!.heights;
+    expect(Array.isArray(first)).toBe(true);
+    expect(a!.heights).toBe(first);
+    expect(tiles.map((t) => t.ground.heights)).toEqual(plain.map((t) => t.ground.heights));
+    // Every list was asked for since the last call: all stay. Then only the one that is still in use.
+    expect(restGrounds()).toBe(0);
+    expect(a!.heights).toBe(first);
+    expect(restGrounds()).toBe(3);
+    expect(a!.heights).toBe(first);
+    expect(b!.heights).toEqual(plain[1]!.ground.heights);
+    // `most`: a few lists a call.
+    expect(tiles.map((t) => t.ground.heights)).toEqual(plain.map((t) => t.ground.heights));
+    restGrounds();
+    expect([restGrounds(1), restGrounds(1), restGrounds(2), restGrounds()]).toEqual([1, 1, 2, 0]);
+    // A list that a grade wrote into stays, and a copy of a ground has its numbers.
+    const graded = c!.heights;
+    setHeight(c!, 7, 12.345678);
+    restGrounds();
+    restGrounds();
+    expect(c!.heights).toBe(graded);
+    expect(c!.heights[7]).toBe(12.345678);
+    expect({ ...tiles[3]!.ground }.heights).toEqual(plain[3]!.ground.heights);
+    // Heights that somebody puts in the place of a list stay too, also when the list was written into before.
+    const other = b!.heights.map((h) => h + 1);
+    setHeight(b!, 7, 12.345678);
+    b!.heights = other;
+    restGrounds();
+    restGrounds();
+    expect(b!.heights).toBe(other);
+    b!.heights = [...plain[1]!.ground.heights];
+    expect(Object.keys(a!).sort()).toEqual(Object.keys(plain[0]!.ground).sort());
+    expect(heightOnField(b!, 123.4, -77.7)).toBe(heightOnField(plain[1]!.ground, 123.4, -77.7));
+  });
+
   it("finds houses by id and leaves the others packed", () => {
     const { tiles } = openColliderPack(bytes);
     const plain = decodeColliderPack(bytes).tiles;
@@ -181,6 +226,30 @@ describe("collider pack reader: synthetic packs", () => {
     const places = (all: typeof tiles) => all.map((t) => { const at: number[] = []; eachHouseIn(t, ids, (b, i) => at.push(t.buildings[i] === b ? i : -1)); return at; });
     expect([places(tiles), places(plain)]).toEqual([[[1], [], [0], [0]], [[1], [], [0], [0]]]);
     expect([housesIn(undefined, ids), housesIn(null, ids)]).toEqual([[], []]);
+  });
+
+  it("tells a map the outline and the height of a house without making it", () => {
+    const plain = decodeColliderPack(bytes).tiles, tiles = openColliderPack(bytes).tiles;
+    let seen = 0;
+    tiles.forEach((tile, t) => {
+      const plans = housePlans(tile)!, houses = plain[t]!.buildings;
+      expect(plans.count).toBe(houses.length);
+      houses.forEach((house, i) => {
+        const xs = house.footprint.map((p) => p[0]), zs = house.footprint.map((p) => p[1]);
+        expect(plans.outline(i)).toEqual(house.footprint);
+        expect([plans.corners(i), plans.height(i), plans.known(i)]).toEqual([house.footprint.length, house.topY - house.baseY, undefined]);
+        expect([...plans.boxes.subarray(i * 4, i * 4 + 4)].map((v) => v / 100)).toEqual([Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)]);
+        seen++;
+      });
+      expect(housesMade(tile)).toBe(0);
+      if (houses.length) {
+        const real = houseAt(tile, 0);
+        expect(plans.known(0)).toBe(real);
+        expect(plans.outline(0)).toBe(real.footprint);
+      }
+    });
+    expect(seen).toBeGreaterThan(2);
+    expect(plain.map(housePlans).every((plans) => plans === null)).toBe(true);
   });
 
   it("gives a tile another ground without asking for its houses, which both tiles share", () => {
@@ -197,6 +266,36 @@ describe("collider pack reader: synthetic packs", () => {
     // A copy with houses of its own is a plain tile.
     const other = { ...tile!, buildings: [] };
     expect([housesPacked(other), housesCount(other), housesReach(other)]).toEqual([false, 0, null]);
+  });
+
+  it("gives a tile a second time from the same bytes, for somebody who changes it in another way", () => {
+    const plain = decodeColliderPack(bytes).tiles;
+    const asked: string[] = [];
+    const { tiles } = openColliderPack(bytes, (record, id) => { asked.push(`${record} ${id}`); return { use: `use ${record}` }; });
+    const first = houseAt(tiles[0]!, 0);
+    setHeight(tiles[0]!.ground, 7, 99.5);
+    // The same houses and heights as the pack has them, in objects of their own.
+    const again = tiles.map((tile) => tileAgain(tile)!);
+    expect([made(again), again.every(housesPacked), again.map(housesReach)]).toEqual([0, true, plain.map(housesReach)]);
+    expect(again.map((t) => ({ ...t, ground: listed(t.ground) }))).toEqual(plain);
+    expect(again[0]!.buildings[0]).not.toBe(first);
+    expect([made(tiles), tiles[0]!.ground.heights[7]]).toEqual([1, 99.5]);
+    setHeight(again[1]!.ground, 3, -5);
+    expect(tiles[1]!.ground.heights[3]).toBe(plain[1]!.ground.heights[3]);
+    // `told`: with what the survey says of each house. It is asked for when the house is made, and no other tile shows it.
+    expect(asked).toEqual([]);
+    const told = tiles.map((tile) => tileAgain(tile, true)!);
+    expect(houseAt(told[2]!, 0)).toEqual({ ...plain[2]!.buildings[0], meta: { use: "use 2" } });
+    expect(asked).toEqual(["2 201006.9999999-3-tower"]);
+    let record = 0;
+    expect(told.map((t) => t.buildings)).toEqual(plain.map((t) => t.buildings.map((house) => ({ ...house, meta: { use: `use ${record++}` } }))));
+    expect(tiles.map((t) => t.buildings)).toEqual(plain.map((t) => t.buildings));
+    // A tile that stands on another one's ground gets that ground again.
+    const mixed = tileAgain(tileWith(tiles[3]!, { ground: tiles[0]!.ground }))!;
+    expect([mixed.buildings, listed(mixed.ground)]).toEqual([plain[3]!.buildings, plain[0]!.ground]);
+    // A pack that was opened without them has no facts to tell, and a decoded tile has no pack behind it.
+    expect(tileAgain(openColliderPack(bytes).tiles[0]!, true)).toBeNull();
+    expect(() => tileAgain(plain[0]!)).toThrow(/t-1_-1 is no tile of an opened pack/);
   });
 
   it("gives a tile more houses without asking for its own: the same answers as a plain tile with them", () => {

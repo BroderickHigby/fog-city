@@ -6,6 +6,9 @@
 // them, on a 2.5 m lattice. Every station is a small plane; a point takes the planes near it, weighed by
 // distance, so bends and corners come out smooth. Behind the sidewalk a bank meets the old ground.
 // The driven ground (world.mjs) and the drawn ground (city.js) both use this, on the same shipped survey.
+import { numberGrid, squareOf } from '../../src/sim/number-grid.ts';
+import { heightOnField } from '../../src/sim/world.ts';
+import { SCALE } from './pack.mjs';
 
 export const LEVEL_M = 2.5;
 const TILE = 500, NODES = TILE / LEVEL_M + 1;
@@ -20,87 +23,101 @@ const [FADE, CREST_FADE] = [ALONG, CREST_ALONG].map(a => Float64Array.from({ len
 
 const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-/** The stations of one tile. They are kept as numbers and made when they are asked for, one object for all of them: 350,000 objects were 100 MB. */
-class TileStations {
-  constructor(streets) { this.streets = streets; this.at = []; this.own = false; }
-  /** Station i of street k. */
-  add(k, i) { this.at.push(k * MOST + i); }
-  *[Symbol.iterator]() {
-    const s = { x: 0, z: 0, y: 0, dx: 0, dz: 0, gx: 0, gz: 0, half: 0, own: false, sharp: false, wide: 0, stop: 0 };
-    for (const at of this.at) yield station(this.streets[Math.floor(at / MOST)], at % MOST, s);
-  }
-}
-const MOST = 65536; // stations in a street
-
-function station({ half, own, sharp, points: p, first, last }, i, s) {
-  const n = p.length / 4, a = Math.max(0, i - 1) * 4, b = Math.min(n - 1, i + 1) * 4, tilt = p[i * 4 + 3];
-  const l = Math.hypot(p[b] - p[a], p[b + 1] - p[a + 1]) || 1, dx = (p[b] - p[a]) / l, dz = (p[b + 1] - p[a + 1]) / l, grade = own ? (p[b + 2] - p[a + 2]) / l : 0;
-  s.x = p[i * 4]; s.z = p[i * 4 + 1]; s.y = p[i * 4 + 2]; s.dx = dx; s.dz = dz;
-  s.gx = grade * dx + tilt * dz; s.gz = grade * dz - tilt * dx;
-  s.half = half; s.own = own; s.sharp = sharp; s.wide = own ? half + WALK + REACH[1] : half + KEEP;
-  s.stop = i === 0 && first ? -1 : i === n - 1 && last ? 1 : 0; // (a dead end: past it is past its curb)
-  return s;
+/** For each street 1 when its first station is a dead end, plus 2 when its last one is: past it is past its curb. */
+function deadEnds({ starts, half, columns: [X, Z] }) {
+  const ends = new Map(), dead = new Uint8Array(half.length), at = (x, z) => Math.round(x / 2) + ',' + Math.round(z / 2);
+  const each = f => { for (let e = 0; e < half.length; e++) for (const [i, bit] of [[starts[e], 1], [starts[e + 1] - 1, 2]]) f(X[i] / SCALE[0], Z[i] / SCALE[1], e, bit); };
+  const alone = (x, z) => { let n = 0; for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) n += ends.get(at(x + 2 * i, z + 2 * k)) ?? 0; return n < 2; };
+  each((x, z) => ends.set(at(x, z), (ends.get(at(x, z)) ?? 0) + 1));
+  each((x, z, e, bit) => { if (alone(x, z)) dead[e] |= bit; });
+  return dead;
 }
 
 /**
- * Stations by tile. `list`: {half, own, sharp, points} of each street (pack.mjs eachStreet: x, z, y, tilt of each point in one table, or
- * [[x, z, y, tilt], ...]), `own` false for a street that only guards its ground. tilt: metres of rise per metre to the left of the
- * direction of travel (dz, -dx). The station that a tile's list gives is good until it gives the next one.
+ * The stations of the city by tile. `stations`: pack.mjs unpackStations, whole numbers; what a tile's ground needs is worked out from them
+ * when the tile asks (`of`): 108,000 stations with all of it, kept, were 19 MB. A street that is not `own` only guards its ground.
+ * fall (tilt): meters of rise per meter to the left of the direction of travel (dz, -dx).
  */
-export function indexStations(list) {
-  const tiles = new Map(), ends = new Map(), at = (x, z) => Math.round(x / 2) + ',' + Math.round(z / 2);
-  const streets = Array.from(list, ({ half, own, sharp, points: p }) => ({ half, own, sharp, points: p instanceof Float64Array ? p : Float64Array.from(p.flat()), first: false, last: false }));
-  for (const { points: p } of streets) for (const i of [0, p.length - 4]) { const key = at(p[i], p[i + 1]); ends.set(key, (ends.get(key) ?? 0) + 1); }
-  const alone = (x, z) => { let n = 0; for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) n += ends.get(at(x + 2 * i, z + 2 * k)) ?? 0; return n < 2; };
-  streets.forEach((street, k) => {
-    const { half, own, points: p } = street, n = p.length / 4, r = Math.hypot(own ? half + WALK + REACH[1] : half + KEEP, CUT);
-    if (n > MOST) throw new Error('A street of ' + n + ' stations');
-    street.first = alone(p[0], p[1]); street.last = alone(p[n * 4 - 4], p[n * 4 - 3]);
-    for (let i = 0; i < n; i++) {
-      const x = p[i * 4], z = p[i * 4 + 1];
-      for (let tx = Math.floor((x - r) / TILE); tx <= Math.floor((x + r) / TILE); tx++) for (let tz = Math.floor((z - r) / TILE); tz <= Math.floor((z + r) / TILE); tz++) {
-        const id = 't' + tx + '_' + tz;
-        let list = tiles.get(id); if (!list) tiles.set(id, list = new TileStations(streets));
-        list.add(k, i); list.own ||= own;
-      }
-    }
+export function indexStations({ starts, half, kind, columns: [X, Z, Y, T] }) {
+  const dead = deadEnds({ starts, half, columns: [X, Z] }), street = half.length > 65536 ? new Uint32Array(X.length) : new Uint16Array(X.length);
+  for (let e = 0; e < half.length; e++) street.fill(e, starts[e], starts[e + 1]);
+  const wide = e => kind[e] ? half[e] + WALK + REACH[1] : half[e] + KEEP;
+  const grid = numberGrid(street.length, TILE, (i, box) => {
+    const x = X[i] / SCALE[0], z = Z[i] / SCALE[1], r = Math.hypot(wide(street[i]), CUT);
+    box[0] = x - r; box[1] = z - r; box[2] = x + r; box[3] = z + r;
   });
+  const station = i => {
+    const e = street[i], a = Math.max(starts[e], i - 1), b = Math.min(starts[e + 1] - 1, i + 1), own = kind[e] > 0;
+    const x = X[i] / SCALE[0], z = Z[i] / SCALE[1], tilt = T[i] / SCALE[3], ax = X[a] / SCALE[0], az = Z[a] / SCALE[1], bx = X[b] / SCALE[0], bz = Z[b] / SCALE[1];
+    const l = Math.hypot(bx - ax, bz - az) || 1, dx = (bx - ax) / l, dz = (bz - az) / l, grade = own ? (Y[b] / SCALE[2] - Y[a] / SCALE[2]) / l : 0;
+    return { x, z, y: Y[i] / SCALE[2], dx, dz, gx: grade * dx + tilt * dz, gz: grade * dz - tilt * dx, half: half[e], own, sharp: kind[e] === 2, wide: wide(e),
+      stop: i === starts[e] && dead[e] & 1 ? -1 : i === starts[e + 1] - 1 && dead[e] & 2 ? 1 : 0 };
+  };
   // (a tile where every street keeps its ground is not changed)
-  for (const [id, list] of tiles) if (list.own) list.at = Uint32Array.from(list.at); else tiles.delete(id);
-  return tiles;
+  const squares = new Map();
+  for (let i = grid.i0; i < grid.i0 + grid.ni; i++) for (let j = grid.j0; j < grid.j0 + grid.nj; j++) {
+    const s = squareOf(grid, i, j);
+    if (grid.items.subarray(grid.starts[s], grid.starts[s + 1]).some(n => kind[street[n]])) squares.set('t' + i + '_' + j, s);
+  }
+  return {
+    ids: () => squares.keys(),
+    has: id => squares.has(id),
+    /** The stations that reach a tile, or null when no level street does. */
+    of: id => { const s = squares.get(id); return s === undefined ? null : Array.from(grid.items.subarray(grid.starts[s], grid.starts[s + 1]), station); },
+  };
 }
 
-// The working tables of one tile (1.3 MB), used again for the next: a game lays some two hundred tiles at its start, and
-// Safari's engine is slow to give back tables that are thrown away.
-let spare = null;
-const tables = n => ({ sum: new Float64Array(n), weight: new Float64Array(n), kept: new Float64Array(n), edge: new Float32Array(n), base: new Float32Array(n) });
+/**
+ * The ground as surveyed at every node of the 2.5 m lattice, row by row: what heightOnField (src/sim/world.ts) says there, the same
+ * sums on the same numbers, for a tile on the survey's own 10 m lattice. Asked node by node it was a third of the time that a tile takes.
+ */
+const PER = 4, CELLS = (NODES - 1) / PER;
+function surveyed({ heights }, out) {
+  for (let cz = 0; cz < CELLS; cz++) for (let cx = 0; cx < CELLS; cx++) {
+    const at = cz * (CELLS + 1) + cx, h00 = heights[at] ?? 0, h10 = heights[at + 1] ?? 0, h01 = heights[at + CELLS + 1] ?? 0, h11 = heights[at + CELLS + 2] ?? 0;
+    const pMost = cx === CELLS - 1 ? PER : PER - 1, qMost = cz === CELLS - 1 ? PER : PER - 1;
+    for (let q = 0; q <= qMost; q++) for (let p = 0, j = (cz * PER + q) * NODES + cx * PER, z = q / PER; p <= pMost; p++, j++) {
+      const x = p / PER;
+      out[j] = p === PER ? (q === PER ? h11 : h10 + (h11 - h10) * z) : q === PER ? h01 + (h11 - h01) * x
+        : x + z <= 1 ? h00 + (h10 - h00) * x + (h01 - h00) * z : h11 + (h01 - h11) * (1 - x) + (h10 - h11) * (1 - z);
+    }
+  }
+  return out;
+}
+const onSurvey = (field, x0, z0) => field?.cellSizeM === LEVEL_M * PER && field.nx === CELLS + 1 && field.nz === CELLS + 1 && field.x0 === x0 && field.z0 === z0;
+/** The heights of a ground at every node of another one's lattice, row by row. */
+export function onLattice(ground, { x0, z0, nx, nz, cellSizeM }) {
+  const out = new Float64Array(nx * nz);
+  if (cellSizeM === LEVEL_M && nx === NODES && nz === NODES && onSurvey(ground, x0, z0)) return surveyed(ground, out);
+  for (let k = 0, j = 0; k < nz; k++) for (let i = 0; i < nx; i++) out[j++] = heightOnField(ground, x0 + i * cellSizeM, z0 + k * cellSizeM);
+  return out;
+}
 
-/** Heights of the 2.5 m lattice of tile (tx, tz), or null when no station reaches it. `old(x, z)`: the ground as surveyed.
- * `share`: 0 to 255, how much of each height a level street decides (the rest is the old ground's). */
-export function levelHeights(stations, tx, tz, old) {
+/** Heights of the 2.5 m lattice of tile (tx, tz), or null when no station reaches it. `old(x, z)`: the ground as surveyed; `field`: its
+ * lattice, when `old` is no more than that (quicker). `share`: 0 to 255, how much of each height a level street decides (the rest is the old ground's). */
+export function levelHeights(stations, tx, tz, old, field = null) {
   if (!stations) return null;
   const n = NODES * NODES, x0 = tx * TILE, z0 = tz * TILE;
-  const work = spare ?? tables(n), { sum, weight, kept, edge, base } = work;
-  spare = null; // (taken: `old` may lay another tile)
-  sum.fill(0); weight.fill(0); kept.fill(0); edge.fill(1e9);
-  for (const s of stations) {
-    const ex = Math.abs(s.dx) * CUT + Math.abs(s.dz) * s.wide, ez = Math.abs(s.dz) * CUT + Math.abs(s.dx) * s.wide;
-    const i0 = Math.max(0, Math.ceil((s.x - ex - x0) / LEVEL_M)), i1 = Math.min(NODES - 1, Math.floor((s.x + ex - x0) / LEVEL_M));
-    const k0 = Math.max(0, Math.ceil((s.z - ez - z0) / LEVEL_M)), k1 = Math.min(NODES - 1, Math.floor((s.z + ez - z0) / LEVEL_M));
+  const sum = new Float64Array(n), weight = new Float64Array(n), kept = new Float64Array(n), edge = new Float32Array(n).fill(1e9);
+  for (const { x, z, y, dx, dz, gx, gz, half, own, sharp, wide, stop } of stations) {
+    const ex = Math.abs(dx) * CUT + Math.abs(dz) * wide, ez = Math.abs(dz) * CUT + Math.abs(dx) * wide;
+    const i0 = Math.max(0, Math.ceil((x - ex - x0) / LEVEL_M)), i1 = Math.min(NODES - 1, Math.floor((x + ex - x0) / LEVEL_M));
+    const k0 = Math.max(0, Math.ceil((z - ez - z0) / LEVEL_M)), k1 = Math.min(NODES - 1, Math.floor((z + ez - z0) / LEVEL_M));
     for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
-      const px = x0 + i * LEVEL_M - s.x, pz = z0 + k * LEVEL_M - s.z;
-      const ahead = px * s.dx + pz * s.dz, along = Math.abs(ahead), side = Math.abs(px * s.dz - pz * s.dx);
-      if (along > CUT || side > s.wide) continue;
-      const over = Math.max(0, along - LEVEL_M), off = Math.max(Math.sqrt(over * over + side * side) - s.half, s.stop ? ahead * s.stop - 1 : -1e9), j = k * NODES + i;
-      const far = .4 + Math.max(0, off + .5), w = (s.sharp ? CREST_WINS * CREST_FADE[Math.round(along * 20)] : FADE[Math.round(along * 20)]) / (far * far * far);
+      const px = x0 + i * LEVEL_M - x, pz = z0 + k * LEVEL_M - z;
+      const ahead = px * dx + pz * dz, along = Math.abs(ahead), side = Math.abs(px * dz - pz * dx);
+      if (along > CUT || side > wide) continue;
+      const over = Math.max(0, along - LEVEL_M), off = Math.max(Math.sqrt(over * over + side * side) - half, stop ? ahead * stop - 1 : -1e9), j = k * NODES + i;
+      const far = .4 + Math.max(0, off + .5), w = (sharp ? CREST_WINS * CREST_FADE[Math.round(along * 20)] : FADE[Math.round(along * 20)]) / (far * far * far);
       weight[j] += w;
-      if (s.own) { sum[j] += w * (s.y + s.gx * px + s.gz * pz); if (off < edge[j]) edge[j] = off; }
+      if (own) { sum[j] += w * (y + gx * px + gz * pz); if (off < edge[j]) edge[j] = off; }
       else kept[j] += w;
     }
   }
-  const heights = new Float32Array(n), share = new Uint8Array(n);
+  const heights = new Float32Array(n), base = new Float32Array(n), share = new Uint8Array(n);
+  const was = onSurvey(field, x0, z0) ? surveyed(field, new Float64Array(n)) : null;
   for (let j = 0; j < n; j++) {
-    const ground = base[j] = heights[j] = old(x0 + j % NODES * LEVEL_M, z0 + Math.floor(j / NODES) * LEVEL_M);
+    const ground = base[j] = heights[j] = was ? was[j] : old(x0 + j % NODES * LEVEL_M, z0 + Math.floor(j / NODES) * LEVEL_M);
     if (edge[j] > 1e8) continue;
     const road = (sum[j] + kept[j] * ground) / weight[j], past = Math.max(0, edge[j] - WALK), limit = BANK * past;
     const y = road + Math.max(-limit, Math.min(limit, ground - road));
@@ -108,9 +125,7 @@ export function levelHeights(stations, tx, tz, old) {
     heights[j] = ground + near * (y - ground);
     share[j] = Math.round(255 * near * (1 - kept[j] / weight[j]));
   }
-  const sizes = flatten(heights, base);
-  spare = work;
-  return { heights, sizes, share };
+  return { heights, sizes: flatten(heights, base), share };
 }
 
 /**
@@ -122,24 +137,35 @@ export function levelHeights(stations, tx, tz, old) {
  */
 const FLAT = .02;
 export const HALVES = (NODES - 1) / 2;
+const plane = new Float64Array((PER + 1) * (PER + 1));
+/** Puts the square of `s` steps at node `at` on its two triangles (the corners keep their heights) when no node of it is farther than FLAT from them. */
+function lay(h, at, s) {
+  const a = h[at], b = h[at + s], c = h[at + s * NODES], d = h[at + s * NODES + s];
+  let n = 0;
+  for (let q = 0; q <= s; q++) for (let p = 0, j = at + q * NODES, z = q / s; p <= s; p++, j++) {
+    const x = p / s, y = plane[n++] = x + z <= 1 ? a + (b - a) * x + (c - a) * z : d + (c - d) * (1 - x) + (b - d) * (1 - z);
+    if (!(Math.abs(y - h[j]) < FLAT)) return false;
+  }
+  n = 0;
+  for (let q = 0; q <= s; q++) for (let p = 0, j = at + q * NODES; p <= s; p++, j++) h[j] = plane[n++];
+  return true;
+}
+/** The square of PER steps at node `at` goes back to the old ground when no node of it moved farther than FLAT. */
+function giveBack(h, base, at) {
+  for (let q = 0; q <= PER; q++) for (let p = 0, j = at + q * NODES; p <= PER; p++, j++) if (!(Math.abs(h[j] - base[j]) < FLAT)) return;
+  for (let q = 0; q <= PER; q++) for (let p = 0, j = at + q * NODES; p <= PER; p++, j++) h[j] = base[j];
+}
+// (the squares one after the other, in this order: neighbors share the nodes of their rims)
 export function flatten(h, base) {
   const sizes = new Uint8Array(HALVES * HALVES).fill(1);
-  const plane = (i, k, s, p, q) => {
-    const j = k * NODES + i, a = h[j], b = h[j + s], c = h[j + s * NODES], d = h[j + s * NODES + s], x = p / s, z = q / s;
-    return x + z <= 1 ? a + (b - a) * x + (c - a) * z : d + (c - d) * (1 - x) + (b - d) * (1 - z);
-  };
-  const every = (s, f) => { for (let q = 0; q <= s; q++) for (let p = 0; p <= s; p++) if (f(p, q) === false) return false; return true; };
-  const lay = (i, k, s) => {
-    if (!every(s, (p, q) => Math.abs(plane(i, k, s, p, q) - h[(k + q) * NODES + i + p]) < FLAT)) return false;
-    every(s, (p, q) => { h[(k + q) * NODES + i + p] = plane(i, k, s, p, q); });
-    return true;
-  };
-  const cells = f => { for (let k = 4; k < NODES - 5; k += 4) for (let i = 4; i < NODES - 5; i += 4) f(i, k); };
-  cells((i, k) => {
-    const at = (p, q) => (k + q) * NODES + i + p;
-    if (every(4, (p, q) => Math.abs(h[at(p, q)] - base[at(p, q)]) < FLAT)) every(4, (p, q) => { h[at(p, q)] = base[at(p, q)]; });
-  });
-  cells((i, k) => { if (lay(i, k, 4)) for (const [p, q] of [[0, 0], [1, 0], [0, 1], [1, 1]]) sizes[(k / 2 + q) * HALVES + i / 2 + p] = 4; });
-  cells((i, k) => { for (const [p, q] of [[0, 0], [2, 0], [0, 2], [2, 2]]) { const c = (k + q) / 2 * HALVES + (i + p) / 2; if (sizes[c] === 1 && lay(i + p, k + q, 2)) sizes[c] = 2; } });
+  for (let k = 4; k < NODES - 5; k += 4) for (let i = 4; i < NODES - 5; i += 4) giveBack(h, base, k * NODES + i);
+  for (let k = 4; k < NODES - 5; k += 4) for (let i = 4; i < NODES - 5; i += 4) if (lay(h, k * NODES + i, 4)) {
+    const c = k / 2 * HALVES + i / 2;
+    sizes[c] = sizes[c + 1] = sizes[c + HALVES] = sizes[c + HALVES + 1] = 4;
+  }
+  for (let k = 4; k < NODES - 5; k += 4) for (let i = 4; i < NODES - 5; i += 4) for (let q = 0; q < 4; q += 2) for (let p = 0; p < 4; p += 2) {
+    const c = (k + q) / 2 * HALVES + (i + p) / 2;
+    if (sizes[c] === 1 && lay(h, (k + q) * NODES + i + p, 2)) sizes[c] = 2;
+  }
   return sizes;
 }

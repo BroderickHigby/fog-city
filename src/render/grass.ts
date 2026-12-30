@@ -20,11 +20,11 @@ import { grassNoiseGLSL } from "./grass-noise.ts";
 import { roadHalfWidth, sidewalkWidth } from "./roads.ts";
 import { fcUniforms, injectUniforms } from "./materials.ts";
 import { createGpuGrassMaterial, isGpuMaterialsEnabled } from "./node-materials.ts";
+import { lawnList, type Lawn, type Lawns } from "./lawns.ts";
 import type { GroundFn, RoadGraph } from "./types.ts";
 
 type P = [number, number];
 type Box = [number, number, number, number];
-interface Lawn { id: string; rings: P[][]; bbox: Box }
 interface Mask { polygon: P[]; bbox: Box }
 export const GRASS_RADIUS = 550;
 export const GRASS_PATCH_CAP = 96;
@@ -72,33 +72,11 @@ function cells(b: Box): number[] {
   for (let x = Math.floor(b[0] / 100); x <= Math.floor(b[2] / 100); x++) for (let z = Math.floor(b[1] / 100); z <= Math.floor(b[3] / 100); z++) out.push(cellKey(x, z));
   return out;
 }
-/** Distance from (x, z) to a box; 0 inside it. */
-const boxDistance = (b: Box, x: number, z: number): number => Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - z, 0, z - b[3]));
 
-/** Decode only finite, bounded, literal lawn polygons. Rings keep the producer's holes. */
+/** Every lawn of a street table as lists. (The game asks lawnList() for the lawns near the player: lawns.ts.) */
 export function grassShapes(doc: unknown): Lawn[] {
-  const raw = (doc as { grass?: unknown } | null)?.grass;
-  if (!Array.isArray(raw)) return [];
-  const out: Lawn[] = [];
-  for (const row of raw) {
-    const r = row as { id?: unknown; kind?: unknown; rings?: unknown };
-    if (typeof r?.id !== "string" || r.kind !== "lawn" || !Array.isArray(r.rings) || !r.rings.length) continue;
-    const rings: P[][] = [];
-    for (const ring of r.rings) {
-      if (!Array.isArray(ring) || ring.length < 6 || ring.length % 2 || ring.length > 20000 || !ring.every(v => typeof v === "number" && Number.isFinite(v) && Math.abs(v) < 100000)) break;
-      const pts: P[] = [];
-      for (let i = 0; i < ring.length; i += 2) pts.push([ring[i] as number, ring[i + 1] as number]);
-      if (pts.length > 3 && pts[0]![0] === pts.at(-1)![0] && pts[0]![1] === pts.at(-1)![1]) pts.pop();
-      if (Math.abs(area2(pts)) < .01) break;
-      rings.push(pts);
-    }
-    if (rings.length !== r.rings.length) continue;
-    const bbox = bounds(rings[0]!);
-    // Pipeline pieces are 100 m cells; reject unexpectedly huge/corrupt input before work.
-    if (bbox[2] - bbox[0] > 200 || bbox[3] - bbox[1] > 200) continue;
-    out.push({ id: r.id, rings, bbox });
-  }
-  return out;
+  const lawns = lawnList(doc);
+  return Array.from({ length: lawns.count }, (_, n) => lawns.lawn(n));
 }
 
 function triangles(rings: readonly P[][]): P[][] {
@@ -187,7 +165,10 @@ const triangulate = (f: Footprint): Mask[] => (f.tris ??= triangles([f.footprint
 class MaskIndex {
   private readonly buckets = new Map<number, Entry[]>();
   private readonly cover: Set<number>;
-  constructor(lawns: readonly Lawn[]) { this.cover = new Set(lawns.flatMap(l => cells(l.bbox))); }
+  constructor(lawns: Lawns) {
+    this.cover = new Set();
+    for (let n = 0; n < lawns.count; n++) for (const k of cells(lawns.box(n))) this.cover.add(k);
+  }
   private put(entry: Entry): void {
     for (const k of cells(entry.bbox)) {
       if (!this.cover.has(k)) continue;
@@ -223,7 +204,7 @@ class MaskIndex {
   }
 }
 
-function* masks(lawns: readonly Lawn[], opts: GrassOptions): Generator<void, MaskIndex> {
+function* masks(lawns: Lawns, opts: GrassOptions): Generator<void, MaskIndex> {
   const index = new MaskIndex(lawns);
   let n = 0;
   for (const e of opts.roads?.edges ?? []) {
@@ -249,12 +230,12 @@ function* masks(lawns: readonly Lawn[], opts: GrassOptions): Generator<void, Mas
 }
 
 interface Terrain { ground: GroundFn; x0: number; z0: number; step: number }
-function terrainAt(opts: GrassOptions, lawn: Lawn): Terrain {
-  const x = (lawn.bbox[0] + lawn.bbox[2]) / 2, z = (lawn.bbox[1] + lawn.bbox[3]) / 2;
+function terrainAt(opts: GrassOptions, box: Box): Terrain {
+  const x = (box[0] + box[2]) / 2, z = (box[1] + box[3]) / 2;
   const fields: Heightfield[] = [];
   for (const tile of opts.colliders?.values() ?? []) {
     const g = tile.ground;
-    if (g && g.nx >= 2 && g.nz >= 2 && overlaps(lawn.bbox, [g.x0, g.z0, g.x0 + (g.nx - 1) * g.cellSizeM, g.z0 + (g.nz - 1) * g.cellSizeM])) fields.push(g);
+    if (g && g.nx >= 2 && g.nz >= 2 && overlaps(box, [g.x0, g.z0, g.x0 + (g.nx - 1) * g.cellSizeM, g.z0 + (g.nz - 1) * g.cellSizeM])) fields.push(g);
   }
   const ref = fields.find(g => x >= g.x0 && z >= g.z0 && x <= g.x0 + (g.nx - 1) * g.cellSizeM && z <= g.z0 + (g.nz - 1) * g.cellSizeM) ?? fields[0];
   return { x0: ref?.x0 ?? 0, z0: ref?.z0 ?? 0, step: ref?.cellSizeM ?? 10,
@@ -408,7 +389,7 @@ export class GrassLayer {
   private readonly bladeMaterial = isGpuMaterialsEnabled() ? createGpuGrassMaterial(true) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, name: "fc:grass-blades", side: THREE.DoubleSide });
   private readonly surface = new THREE.Mesh(new THREE.BufferGeometry(), this.surfaceMaterial);
   private readonly blades = new THREE.Mesh(new THREE.BufferGeometry(), this.bladeMaterial);
-  private lawns: Lawn[] = [];
+  private lawns: Lawns = lawnList(null);
   private index: MaskIndex | null = null;
   private indexPending: Generator<void, MaskIndex> | null = null;
   private readonly cache = new Map<number, LawnCache>();
@@ -468,15 +449,15 @@ export class GrassLayer {
     if (!isGpuMaterialsEnabled()) this.bladeMaterial.customProgramCacheKey = () => "fc:grass-blades:v2";
   }
   setData(doc: unknown): void {
-    this.lawns = grassShapes(doc); this.loaded = true; this.index = null;
-    this.indexPending = this.lawns.length ? masks(this.lawns, this.opts) : null;
+    this.lawns = lawnList(doc); this.loaded = true; this.index = null;
+    this.indexPending = this.lawns.count ? masks(this.lawns, this.opts) : null;
     this.cache.clear(); this.terrains.clear(); this.job = null; this.todo = []; this.selected = [];
     this.x = Infinity; this.needsAssembly = false; this.assembly = null; this.surfaceKey = ""; this.clear();
   }
   /** Re-select near (x, z), build what is missing nearest first and re-assemble, within `budgetMs`. */
   update(x: number, z: number, budgetMs = 3): void {
     if (!this.loaded) return;
-    if (!this.lawns.length) { this.x = x; this.z = z; return; }
+    if (!this.lawns.count) { this.x = x; this.z = z; return; }
     const start = performance.now();
     if (Math.hypot(x - this.x, z - this.z) >= GRASS_REBUILD_M) { this.x = x; this.z = z; if (this.index) this.select(); }
     // The citywide obstacle index is independent of the camera; moving never restarts it.
@@ -508,7 +489,7 @@ export class GrassLayer {
         if (!next) break;
         const entry = this.cacheFor(next.lawn);
         if (next.tufts ? entry.tufts : entry.surface) continue;
-        const lawn = this.lawns[next.lawn]!, terrain = this.terrainFor(next.lawn);
+        const lawn = this.lawns.lawn(next.lawn), terrain = this.terrainFor(next.lawn);
         this.job = { ...next, gen: next.tufts ? buildTufts(lawn, index, terrain, entry) : buildSurface(lawn, index, terrain, entry) };
       }
       if (stepped && performance.now() - start >= budgetMs) break;
@@ -519,7 +500,7 @@ export class GrassLayer {
   settled(): boolean { return !this.loaded || (Number.isFinite(this.x) && !this.indexPending && !this.job && !this.todo.length && !this.needsAssembly && !this.assembly); }
   info(): GrassInfo {
     const surfaceTriangles = (this.surface.geometry.getAttribute("position")?.count ?? 0) / 3, bladeTriangles = (this.blades.geometry.getAttribute("position")?.count ?? 0) / 3;
-    return { loaded: this.loaded, areas: this.lawns.length, patches: this.patches, blades: this.leaves, surfaceTriangles, bladeTriangles, drawCalls: Number(surfaceTriangles > 0) + Number(bladeTriangles > 0), pending: !this.settled(), cachedLawns: this.cache.size };
+    return { loaded: this.loaded, areas: this.lawns.count, patches: this.patches, blades: this.leaves, surfaceTriangles, bladeTriangles, drawCalls: Number(surfaceTriangles > 0) + Number(bladeTriangles > 0), pending: !this.settled(), cachedLawns: this.cache.size };
   }
 
   private cacheFor(lawn: number): LawnCache {
@@ -529,7 +510,7 @@ export class GrassLayer {
   }
   private terrainFor(lawn: number): Terrain {
     let t = this.terrains.get(lawn);
-    if (!t) this.terrains.set(lawn, (t = terrainAt(this.opts, this.lawns[lawn]!)));
+    if (!t) this.terrains.set(lawn, (t = terrainAt(this.opts, this.lawns.box(lawn))));
     return t;
   }
 
@@ -538,8 +519,8 @@ export class GrassLayer {
     const { x, z } = this;
     if (!Number.isFinite(x)) return;
     const near: Array<{ i: number; d: number }> = [];
-    this.lawns.forEach((l, i) => { const d = boxDistance(l.bbox, x, z); if (d <= GRASS_RADIUS) near.push({ i, d }); });
-    near.sort((a, b) => a.d - b.d || this.lawns[a.i]!.id.localeCompare(this.lawns[b.i]!.id));
+    for (let i = 0; i < this.lawns.count; i++) { const d = this.lawns.distance(i, x, z); if (d <= GRASS_RADIUS) near.push({ i, d }); }
+    near.sort((a, b) => a.d - b.d || this.lawns.id(a.i).localeCompare(this.lawns.id(b.i)));
     const chosen = near.slice(0, GRASS_PATCH_CAP);
     this.selected = chosen.map(n => n.i);
     // Turf for every selected lawn and tufts for those in blade reach. The near lawns' tufts
@@ -556,7 +537,7 @@ export class GrassLayer {
     const job = this.job;
     if (job && !this.todo.some(t => t.lawn === job.lawn && t.tufts === job.tufts)) this.job = null;
     for (const [i, entry] of this.cache) {
-      const d = boxDistance(this.lawns[i]!.bbox, x, z);
+      const d = this.lawns.distance(i, x, z);
       if (d > GRASS_RADIUS + SURFACE_KEEP_M) { this.cache.delete(i); this.terrains.delete(i); }
       else if (entry.tufts && d > GRASS_BLADE_RADIUS + TUFT_KEEP_M) entry.tufts = null;
     }
@@ -610,12 +591,12 @@ export class GrassLayer {
     };
     for (const i of selected) {
       if (full) break;
-      const t = entries.get(i)?.tufts, lawn = this.lawns[i]!, b = lawn.bbox;
+      const t = entries.get(i)?.tufts, b = this.lawns.box(i);
       if (!t) continue;
       const gx0 = Math.floor(Math.max(b[0], x - R) / TUFT_STEP), gx1 = Math.floor(Math.min(b[2], x + R) / TUFT_STEP);
       const gz0 = Math.floor(Math.max(b[1], z - R) / TUFT_STEP), gz1 = Math.floor(Math.min(b[3], z + R) / TUFT_STEP);
       if (gx0 > gx1 || gz0 > gz1) continue;
-      const seed = hashString(lawn.id), before = leaves;
+      const seed = hashString(this.lawns.id(i)), before = leaves;
       for (let k = 0; k < t.length; k += TUFT) {
         if (++visited % ASSEMBLY_STEP_TUFTS === 0) yield;
         const gx = t[k]!, gz = t[k + 1]!;
@@ -654,9 +635,9 @@ export class GrassLayer {
     // Bounds from the lawns' boxes and heights, without a pass over every vertex.
     const box = new THREE.Box3(), corner = new THREE.Vector3();
     for (const i of lawns) {
-      const l = this.lawns[i]!, e = entries.get(i);
+      const l = this.lawns.box(i), e = entries.get(i);
       if (!e || !(e.maxY >= e.minY)) continue;
-      box.expandByPoint(corner.set(l.bbox[0], e.minY - .05, l.bbox[1])).expandByPoint(corner.set(l.bbox[2], e.maxY + .15, l.bbox[3]));
+      box.expandByPoint(corner.set(l[0], e.minY - .05, l[1])).expandByPoint(corner.set(l[2], e.maxY + .15, l[3]));
     }
     if (box.isEmpty()) g.computeBoundingBox(); else g.boundingBox = box;
     g.boundingSphere = g.boundingBox!.isEmpty() ? new THREE.Sphere() : g.boundingBox!.getBoundingSphere(new THREE.Sphere());
@@ -665,5 +646,5 @@ export class GrassLayer {
     mesh.visible = a.position.length > 0;
   }
   private clear(): void { this.surface.geometry.dispose(); this.blades.geometry.dispose(); this.surface.geometry = new THREE.BufferGeometry(); this.blades.geometry = new THREE.BufferGeometry(); this.surface.visible = false; this.blades.visible = false; this.patches = 0; this.leaves = 0; }
-  dispose(): void { this.job = null; this.assembly = null; this.todo = []; this.indexPending = null; this.lawns = []; this.index = null; this.cache.clear(); this.terrains.clear(); this.clear(); this.surface.geometry.dispose(); this.blades.geometry.dispose(); this.surfaceMaterial.dispose(); this.bladeMaterial.dispose(); this.group.removeFromParent(); }
+  dispose(): void { this.job = null; this.assembly = null; this.todo = []; this.indexPending = null; this.lawns = lawnList(null); this.index = null; this.cache.clear(); this.terrains.clear(); this.clear(); this.surface.geometry.dispose(); this.blades.geometry.dispose(); this.surfaceMaterial.dispose(); this.bladeMaterial.dispose(); this.group.removeFromParent(); }
 }
