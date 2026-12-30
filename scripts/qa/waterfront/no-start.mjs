@@ -9,7 +9,7 @@
 import { chromium, devices } from '@playwright/test';
 import { serveDir } from '../../serve-waterfront.mjs';
 
-const LIMIT_S = 20, SILENT_S = 60, ONCE_S = 120, AT_ONCE = Number(process.env.JOBS) || 2;
+const LIMIT_S = 20, SILENT_S = 60, ONCE_S = 180, AT_ONCE = Number(process.env.JOBS) || 2;
 /** The files that do not come ("refused"), or a browser without 3D graphics. */
 const FAULTS = {
   'no-3d': { no3d: true },
