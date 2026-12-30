@@ -6,7 +6,8 @@ import { arcLengths, project, pointAt, smoothstep } from '../marine-drive/corrid
 import { polygonDistance } from '../marine-drive/field.mjs';
 import { loadRaceCity } from '../race/field-table.mjs';
 import { benchDelta, BENCH_M } from './road-bench.mjs';
-import { STREETS } from './road-bench-streets.mjs';
+import { FILL, STREETS } from './road-bench-streets.mjs';
+import { useStations } from '../road-level/index.mjs';
 
 const WALK = 4.9;      // level past the lanes: the 2.35 m sidewalk and one lattice cell
 const BANK = 0.9;      // steepest cut or fill behind the sidewalk
@@ -16,6 +17,7 @@ const SIGMA = 9;       // smoothing along the street, metres
 const ROUND = 4;       // rounds the corners of the centreline, metres
 const STEP = 1;
 
+useStations(''); // (the survey: the level streets of ../road-level are laid on top of this, and must not come back in here)
 const { world, roads } = await loadRaceCity();
 const base = (x, z) => meshGroundHeight(world, x, z) - benchDelta(x, z);
 const drivable = roads.edges.filter(e => !e.pedestrian && !e.tunnel && !e.bridge && !e.gradeSeparated);
@@ -62,7 +64,52 @@ function measure(r) {
   });
   r.n = n; r.c = blur(c); r.m = blur(m);
 }
+const blurAlong = (a, step, sigma) => a.map((_, i) => {
+  let w = 0, v = 0;
+  const reach = Math.ceil(3 * sigma / step);
+  for (let j = Math.max(0, i - reach); j <= Math.min(a.length - 1, i + reach); j++) {
+    const g = Math.exp(-(((i - j) * step) ** 2) / (2 * sigma * sigma));
+    w += g; v += g * a[j];
+  }
+  return v / w;
+});
+const read = (a, r, s) => { const f = Math.min(r.n - 1.001, Math.max(0, s / r.len * (r.n - 1))), i = Math.floor(f); return a[i] + (a[i + 1] - a[i]) * (f - i); };
 edges.forEach(measure);
+// The streets of one FILL group lie at one height across all of their lanes (see road-bench-streets.mjs). The group's
+// spine takes the mean of the group's other streets beside it (its own survey lies in the cutting); each of them then
+// takes the spine's height where it is beside it.
+const grouped = edges.filter(r => r.own && FILL[r.e.id]), measured = new Map();
+for (const spine of grouped.filter(r => FILL[r.e.id].spine === r.e.id)) {
+  const { group, reach, outside } = FILL[spine.e.id], members = grouped.filter(o => FILL[o.e.id].group === group);
+  // (the survey's lines of the streets beside it run on the slopes of the cutting: each is measured `outside` metres
+  // past its curb, on its far side from the spine, where the survey has the street's real pavement)
+  for (const o of members) measured.set(o, blurAlong(o.c.map((_, i) => {
+    const p = pointAt(o.e.points, o.cum, o.len * i / (o.n - 1)), d = o.half + outside;
+    const sides = [-1, 1].map(k => ({ x: p.x + p.dz * d * k, z: p.z - p.dx * d * k }));
+    const far = sides.map(q => project(spine.e.points, spine.cum, q.x, q.z).dist);
+    const q = sides[far[0] > far[1] ? 0 : 1];
+    return base(q.x, q.z);
+  }), o.len / (o.n - 1), SIGMA));
+  const mean = spine.c.map((_, i) => {
+    const p = pointAt(spine.e.points, spine.cum, spine.len * i / (spine.n - 1));
+    let sum = 0, weight = 0;
+    for (const o of members) {
+      const q = project(o.e.points, o.cum, p.x, p.z);
+      if (o === spine || q.beyond > 4 || q.dist > reach) continue;
+      sum += read(measured.get(o), o, q.s); weight++;
+    }
+    return weight ? sum / weight : spine.c[i];
+  });
+  spine.c = blurAlong(mean, spine.len / (spine.n - 1), FILL[spine.e.id].sigma);
+  for (const r of members) {
+    if (r === spine) continue;
+    r.c = r.c.map((own, i) => {
+      const p = pointAt(r.e.points, r.cum, r.len * i / (r.n - 1)), q = project(spine.e.points, spine.cum, p.x, p.z);
+      return q.beyond > 4 || q.dist > reach ? own : read(spine.c, spine, q.s);
+    });
+  }
+  for (const r of members) r.m = r.m.map(() => 0);
+}
 
 // One height and one plane per junction, shared by every street that meets there.
 const nodes = new Map();
@@ -83,6 +130,14 @@ for (const node of nodes.values()) {
   node.gx = (node.x * node.zz - node.z * node.xz) / det;
   node.gz = (node.z * node.xx - node.x * node.xz) / det;
 }
+// A corner of a FILL group lies at the height of its spine there, so the streets that cross it meet the group's level.
+for (const r of grouped) {
+  const spine = grouped.find(o => o.e.id === FILL[r.e.id].spine);
+  for (const end of ['a', 'b']) {
+    const [x, z] = r.e.points.at(end === 'a' ? 0 : -1), q = project(spine.e.points, spine.cum, x, z);
+    if (q.beyond <= 4 && q.dist <= FILL[r.e.id].reach) nodes.get(r.e[end]).y = read(spine.c, spine, q.s);
+  }
+}
 for (const r of edges) {
   const A = nodes.get(r.e.a), B = nodes.get(r.e.b), da = A.y - r.c[0], db = B.y - r.c.at(-1);
   const p0 = pointAt(r.e.points, r.cum, 0), p1 = pointAt(r.e.points, r.cum, r.len);
@@ -95,7 +150,6 @@ for (const r of edges) {
     r.m[i] += (ma - r.m[i]) * u + (mb - r.m[i]) * v;
   }
 }
-const read = (a, r, s) => { const f = Math.min(r.n - 1.001, Math.max(0, s / r.len * (r.n - 1))), i = Math.floor(f); return a[i] + (a[i + 1] - a[i]) * (f - i); };
 
 // Everything that can reach a lattice node, by 50 m cell.
 const cells = new Map(), key = (x, z) => Math.floor(x / 50) + ',' + Math.floor(z / 50);

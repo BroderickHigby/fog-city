@@ -9,6 +9,7 @@
 import { createPlanting } from '../golden-gate-set/planting.js';
 import canopy from './presidio-canopy.json' with { type: 'json' };
 import { dressGoldenGateDeck } from './deck.js';
+import { inBridgeWay } from '../presidio/bridge-way.mjs';
 
 export const CANOPY_NAME = 'Presidio bluff canopy';
 
@@ -18,7 +19,9 @@ function param(name) {
 
 /** The bluff's canopy as a planting group in world metres. */
 export function createPresidioCanopy(data = canopy) {
-  const group = createPlanting(data);
+  // (none in the way of the bridge's approach, where the heist's road goes)
+  const clear = Object.fromEntries(Object.entries(data).map(([kind, rows]) => [kind, Array.isArray(rows?.[0]) ? rows.filter(([x, , z]) => !inBridgeWay(x, z)) : rows]));
+  const group = createPlanting(clear);
   group.name = CANOPY_NAME;
   return group;
 }

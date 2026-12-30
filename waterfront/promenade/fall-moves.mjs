@@ -119,7 +119,10 @@ export function turnActor(a, to, rate) { const d = turnTo(a.heading, to); a.head
 export function takeOff(a, V, vy, lead, height, both = false) {
   const ground = height(a.H[0], a.H[2]);
   // (they come down with bent knees)
-  const down = ground + STAND - (both ? .1 : .13), drop = a.H[1] - down, time = (vy + Math.sqrt(Math.max(0, vy * vy + 2 * GRAVITY * drop))) / GRAVITY;
+  const flight = (y) => (vy + Math.sqrt(Math.max(0, vy * vy + 2 * GRAVITY * (a.H[1] - y)))) / GRAVITY;
+  let down = ground + STAND - (both ? .1 : .13), time = flight(down);
+  // (on a slope they come down on the ground where they land)
+  for (let k = 0; k < 2; k++) { down = height(a.H[0] + V[0] * time, a.H[2] + V[1] * time) + STAND - (both ? .1 : .13); time = flight(down); }
   a.V = V; a.vy = vy; a.swing = null;
   const L = leftOf(a.heading), speed = Math.hypot(...V) || 1, dir = [V[0] / speed, 0, V[1] / speed], end = [a.H[0] + V[0] * time, 0, a.H[2] + V[1] * time];
   const land = [LEFT, RIGHT].map((i) => {
@@ -159,8 +162,8 @@ export function letGo(P, before) {
   return body;
 }
 /** The ragdoll of a body thrown at `v` that turns at `w` (rad/s, about the middle of its weight). */
-export function thrown(P, v, w) {
-  const body = startFall(P, { vx: 0, vy: 0, vz: 0, nx: 0, nz: 0, why: 'wall' }), m = mix(mid(P, J.hipL, J.hipR), mid(P, J.shL, J.shR), .4), dt = DT / 2;
+export function thrown(P, v, w, about = .4) {
+  const body = startFall(P, { vx: 0, vy: 0, vz: 0, nx: 0, nz: 0, why: 'wall' }), m = mix(mid(P, J.hipL, J.hipR), mid(P, J.shL, J.shR), about), dt = DT / 2;
   body.was = P.map((p) => sub(p, add(v, cross(w, sub(p, m))).map((c) => c * dt)));
   return body;
 }

@@ -12,7 +12,8 @@ type Obstacle = { kind: "road"; a: Point; b: Point; radius: number }
   | { kind: "building"; building: BuildingCollider }
   | { kind: "pole"; x: number; z: number };
 const CELL = 64, SEARCH_M = 48, POLE_RADIUS = .35;
-const key = (x: number, z: number): string => `${x},${z}`;
+/** One number for a cell (validPoint keeps every place within 100 km). */
+const key = (x: number, z: number): number => (x + 0x2000) * 0x4000 + z + 0x2000;
 const compare = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
 const validPoint = (p: Point): boolean => p.length === 2 && p.every(v => Number.isFinite(v) && Math.abs(v) <= 100_000);
 const edgeValid = (e: RoadEdge): boolean => e.points.length >= 2 && e.points.length <= 20_000 && e.points.every(validPoint)
@@ -25,6 +26,8 @@ export interface SignalPlacementOptions {
   controls?: TrafficSignalControls;
   ground: GroundFn;
   colliders?: ReadonlyMap<string, TileCollider>;
+  /** Signal ids ('sig:node:edge') whose pole was taken out because it stood in the road (waterfront/street-fixes/poles-off-road.mjs): no head is filled in for them. */
+  takenOut?: ReadonlySet<string>;
 }
 export interface MissingSignal {
   node: string;
@@ -58,11 +61,11 @@ export function supplementalSignals(existing: readonly SignalRecord[], opts: Sig
   const graph = opts.roads, nodes = new Map(graph.nodes.map(n => [n.id, n])), edges = new Map(graph.edges.map(e => [e.id, e]));
   const ids = new Set(existing.map(s => s.id));
   const missing = [...opts.controls.values()].sort((a, b) => compare(a.node, b.node)).flatMap(control =>
-    [...control.approaches.entries()].sort(([a], [b]) => compare(a, b)).filter(([edge]) => !ids.has(`sig:${control.node}:${edge}`))
+    [...control.approaches.entries()].sort(([a], [b]) => compare(a, b)).filter(([edge]) => !ids.has(`sig:${control.node}:${edge}`) && !opts.takenOut?.has(`sig:${control.node}:${edge}`))
       .map(([edge, group]) => ({ node: control.node, edge, group })));
   if (!missing.length) return result;
   // Only index neighbourhoods with absent heads; most city furniture is already authored.
-  const wanted = new Set<string>(), cells: Array<[number, number]> = [];
+  const wanted = new Set<number>(), cells: Array<[number, number]> = [];
   for (const item of missing) {
     const n = nodes.get(item.node);
     if (!n || !validPoint([n.x, n.z])) continue;
@@ -71,7 +74,7 @@ export function supplementalSignals(existing: readonly SignalRecord[], opts: Sig
         const k = key(x, z); if (!wanted.has(k)) { wanted.add(k); cells.push([x, z]); }
       }
   }
-  const buckets = new Map<string, Obstacle[]>();
+  const buckets = new Map<number, Obstacle[]>();
   const add = (obstacle: Obstacle, [x0, z0, x1, z1]: Bounds): void => {
     const ax = Math.floor(x0 / CELL), az = Math.floor(z0 / CELL), bx = Math.floor(x1 / CELL), bz = Math.floor(z1 / CELL);
     const insert = (x: number, z: number): void => {

@@ -147,6 +147,18 @@ test('a car at 20 mph blows robots up, a slow one shoves them aside, and people 
   assert.equal(slow.broken, 0); assert.ok(carGap(c2, r.x, r.z) >= .2, 'out of the car body');
 });
 
+test('a car backing up into robots mows them down too (owner, 2026-12-28: "you are not able to mow them down in reverse")', () => {
+  const s = createUprising(), car = parked({ speed: -3 }), ctx = world([{ id: 1, x: 0, z: 20, y: 0 }], { car, player: car });
+  rise(s); s.wave = 30; step(s, DT, ctx);
+  // (the robot stands just behind the car's tail: car at z 0 facing north, its back toward +z)
+  metal(s, 1, 0, 2.4); s.events.length = 0; step(s, DT, ctx);
+  assert.equal(s.broken, 1, 'backing up at 7 mph breaks it');
+  assert.equal(s.events.find((e) => e.type === 'broke').how, 'car');
+  const slow = createUprising(), c2 = parked({ speed: -1 }), x2 = world([{ id: 1, x: 0, z: 20, y: 0 }], { car: c2, player: c2 });
+  rise(slow); slow.wave = 30; step(slow, DT, x2); metal(slow, 1, 0, 2.4); step(slow, DT, x2);
+  assert.equal(slow.broken, 0, 'a crawl backwards only shoves');
+});
+
 test('bolts burn a car less than a person, and each is told so the game can show it', () => {
   const at = (car) => { const p = car ?? { x: 0, y: 0, z: 0 }, s = createUprising(), ctx = world([], { car, player: p }); rise(s); s.bolts.push({ x: 6, y: 1.1, z: 0, vx: -20, vy: 0, vz: 0, t: 0, id: 1 }); run(s, ctx, 1); assert.equal(s.bolts.length, 0); assert.equal(s.events.filter((e) => e.type === 'burned').length, 1); return 100 - s.health; };
   const foot = at(null), car = at(parked()); assert.ok(foot > car && car > 0, `${foot} ${car}`);
@@ -187,6 +199,22 @@ test('anyone on the street who is shot at turns out to be a robot and blows up a
     assert.deepEqual(people, before, 'their own records are not touched');
     for (let i = 0; i < 60 * 40 && s.robots.size; i++) { s.events.length = 0; step(s, DT, { ...w, player: { x: -40, y: 0, z: 0 } }); if (fight && i === 60 * 20) calm(s); }
     assert.equal(s.robots.size, 0, 'and later they are those people again');
+  }
+});
+test('people who meet a shot are beaten robots too, but the count of the wave leaves them out', () => {
+  const people = crowd(6), w = world(people), s = createUprising(); rise(s); s.taking = 1; while (!s.robots.size) step(s, DT, w); s.taking = 0;
+  const [mine] = [...s.robots.values()], other = people.find((p) => p.id !== mine.id);
+  show(s, people.find((p) => p.id === mine.id), { x: 1, z: 0 }, w.ground); assert.equal(s.shows, 0, 'one who turns already is of the wave');
+  show(s, other, { x: 1, z: 0 }, w.ground); assert.equal(s.shows, 1);
+  for (let i = 0; i < 30; i++) step(s, DT, w);
+  assert.deepEqual([s.broken, s.shows], [2, 1], 'two who stand side by side and are shot in one moment both blow up'); calm(s); s.on = false; rise(s); assert.equal(s.shows, 0, 'a new fight counts anew');
+});
+test('also one who stands right before a car that rolls blows up: the bumper does not make a robot of him', () => {
+  for (const speed of [1.5, 3, 4.5, 14]) for (const ahead of [0, .3, .8, 1.5, 2.3]) for (const across of [-.8, 0, .6]) {
+    const car = { x: 0, z: 0, heading: 0, speed, hl: 2.3, hw: .95 }, p = { ...crowd(1)[0], x: across, z: -2.3 - ahead }, s = createUprising(); rise(s); s.taking = 0;
+    const w = world([p], { car }); show(s, p, { x: 0, z: -1 }, w.ground);
+    for (let i = 0; i < 18; i++) { car.z -= speed * DT; w.player.z = car.z; step(s, DT, w); }
+    assert.deepEqual([s.broken, s.robots.get(p.id).shown], [1, null], `${speed} m/s, ${ahead} m before the bumper, ${across} m aside`);
   }
 });
 test('one who is just turning back into a person is shown again; children, animals and anyone seated never are', () => {

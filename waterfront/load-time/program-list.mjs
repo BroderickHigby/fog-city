@@ -8,7 +8,8 @@
 // The texts are the same on every visit. So a test browser plays each of the opening races once
 // (scripts/qa/waterfront/program-list.mjs) and writes down which programs were drawn, in which order, and with which state of the
 // chip: programs.json, beside this file. waterfront/build.mjs makes a file for each start from it. The page has the one of its own
-// start before the street is built, and the browser makes the programs meanwhile (air-perf/ready-made.mjs).
+// start before the street is built, and the browser makes the programs meanwhile (air-perf/ready-made.mjs), from the moment on
+// when the visitor looks at the first page (early-programs.mjs).
 // A program whose text has changed since is made as before, when the scene asks for it: the start only gets a little slower. So
 // after a change of many shaders the starts are played again.
 //
@@ -66,6 +67,12 @@ export function readTexts({ lines, texts }) {
     rows.push(row);
     return row.join('\n');
   });
+}
+
+/** Its programs in full, as air-perf/ready-made.mjs takes them. (some 40 ms on a Mac) */
+export function readPrograms(list) {
+  const texts = readTexts(list);
+  return list.programs.map(([vertex, pixel, first, ...states]) => ({ vertex: texts[vertex], pixel: texts[pixel], first: first || null, states: states.map((i) => list.states[i]) }));
 }
 
 /**

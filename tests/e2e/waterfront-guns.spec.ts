@@ -168,7 +168,15 @@ test("on foot: beaten, he is back on his feet beside his car, and can walk; and 
   await page.keyboard.up("w");
 
   // Whoever is on the street is a robot in disguise: one shot shows it, and it blows up.
-  await expect.poll(async () => { await advance(page, 60); await page.evaluate(() => { const g = (window as unknown as W).__waterfront.guns; if (!g.info()!.gun) g.key("3"); }); return (await guns(page))!.gun; }, FRAMES).toBe("ray");
+  // (No gun for DEFEAT.calm - 1.2 = 4.8 s of the game's time after he is back. The steps run in one browser call: a call
+  // of its own for each second waits for a picture every time, and five of those took more than a minute on a slow machine.)
+  const again = await page.evaluate(() => {
+    const h = (window as unknown as W).__waterfront;
+    let ticks = 0;
+    for (; ticks < 360 && !h.guns.info()!.gun; ticks++) { h.advance(1); h.guns.key("3"); }
+    return { gun: h.guns.info()!.gun, ticks };
+  });
+  expect(again.gun, `a gun again within the six seconds of calm (${again.ticks} steps)`).toBe("ray");
   const shot = await page.evaluate(() => {
     const h = (window as unknown as W).__waterfront, out: number[] = [];
     for (const p of h.guns.people().filter((q) => q.feet < 200)) {

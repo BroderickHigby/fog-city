@@ -109,7 +109,10 @@ test('the race key map: a 20/s brake ramp, reverse after 0.3 s at a standstill, 
   assert.equal(raceKeys(createRaceKeysState(), {}, padLb, 20, dt).input.boost, true);
   const padA = { axes: [0], buttons: Object.assign([], { 0: { pressed: true, value: 1 } }) }, padB = { axes: [0], buttons: Object.assign([], { 1: { pressed: true, value: 1 } }) };
   ({ input: out } = raceKeys(createRaceKeysState(), {}, padA, 20, dt)); assert.ok(out.boost === true && out.drift === false && out.brake === 0);
-  ({ input: out } = raceKeys(createRaceKeysState(), {}, padB, 20, dt)); assert.ok(out.drift === true && out.boost === false && out.brake === 0);
+  // (owner, 2026-12-28, issue 709: "B should probably brake and drift": off the gas B brakes as it drifts; on the gas it only drifts)
+  ({ input: out } = raceKeys(createRaceKeysState(), {}, padB, 20, dt)); assert.ok(out.drift === true && out.boost === false && out.brake > 0);
+  const padBGas = { axes: [0], buttons: Object.assign([], { 1: { pressed: true, value: 1 }, 7: { pressed: true, value: 1 } }) };
+  ({ input: out } = raceKeys(createRaceKeysState(), {}, padBGas, 20, dt)); assert.ok(out.drift === true && out.brake === 0);
   for (const pad of [padA, padB]) { ({ input: out } = raceKeys(createRaceKeysState(), { quiet: true }, pad, 20, dt)); assert.ok(!out.boost && !out.drift, 'the press that closed a card drives nothing'); }
   // Gamepad: LT wins over RT; the stick has an inner deadzone and a 1.5 response.
   const pad = { axes: [.5], buttons: Object.assign([], { 6: { value: .8 }, 7: { value: 1 } }) };

@@ -1,4 +1,5 @@
 // The level streets (surface.mjs) in the game: a tile's ground in, the same tile with its streets laid out.
+import { tileWith } from '../../src/sim/pack.ts';
 import { heightOnField } from '../../src/sim/world.ts';
 import { telegraphSource } from '../city-surfaces/telegraph.mjs';
 import { benchSource } from '../city-surfaces/road-bench.mjs';
@@ -102,7 +103,7 @@ export function levelTile(tile, shipped = null) {
     return changed;
   });
   sources.set(field, source);
-  return { ...tile, ground: field };
+  return tileWith(tile, { ground: field });
 }
 
 /** (true when this was the field's first time, which lays its ground.) Small triangles wherever a later grade (`more(x, z, h)`: a race course, the wharf) moves the surface again. */

@@ -10,7 +10,7 @@ Web pages can only use Bluetooth in **Chrome or Edge** (Mac, Windows, ChromeOS, 
 2. On a Mac, the first time only: System Settings → Privacy & Security → Bluetooth → turn on **Google Chrome**.
 3. Open the game in Chrome. On the start screen click **Connect smart trainer** (while driving: **Menu** → **Trainer** → **Connect trainer (Bluetooth)**), pick your trainer in Chrome's list and click **Pair**.
 4. Heart rate, once driving: **Menu** → **Trainer** → **Add heart rate strap** pairs any standard Bluetooth strap (Wahoo TICKR, Garmin HRM-Pro in Bluetooth mode, Polar H10). A watch only shows up if it broadcasts heart rate.
-5. Start pedalling. On the start screen the watts show beside the trainer's name, and an easy spin (30 W) for a second and a half starts the free drive. So does **A** on the controller.
+5. Start pedalling. The start screen shows your watts, and an easy spin (30 W) for a second and a half starts the free drive. On the controller, **A** starts too: the race from the start menu, the free drive from Options.
 
 Works with trainers that offer the Bluetooth **Fitness Machine** service (FTMS: Wahoo KICKR, KICKR CORE and KICKR SNAP on current firmware, Zwift Hub, Tacx Neo and Flux, Elite, Saris), or **Cycling Power** (older Wahoo firmware, power meters). Older Wahoo firmware has no FTMS control, so the game uses Wahoo's own control (on the Cycling Power service) for the hills. A plain cadence sensor (Cycling Speed and Cadence) adds cadence.
 
@@ -24,6 +24,20 @@ Works with trainers that offer the Bluetooth **Fitness Machine** service (FTMS: 
 | **Ride card** | Watts in your power zone's colour (set your **FTP**), cadence, heart rate, bike speed, miles, time, calories, average watts, grade, and the car's speed. **Units** switches to kilometres. The bike's computer on the bars shows the same numbers. |
 | **Totals** | This ride's and every ride's distance and time are kept in this browser (Menu → Trainer). **New ride** zeroes the ride counters. |
 
+## Strava
+
+Every ride on a real trainer is recorded second by second (watts, cadence, heart rate, speed, distance) and goes to
+Strava as a **Virtual Ride**, with the bike's real distance (not the car's). Menu → Trainer → **Connect Strava**, once on
+each computer: a small window opens Strava's sign-in, and the rides go to that account. A ride ends five minutes after
+the pedals stop (or **Finish this ride and send it**); rides shorter than a minute are not kept. Rides wait in the browser
+until they are on Strava, so a ride without a network, or before connecting, goes later. **Save file** gives the
+ride's TCX for uploading by hand (strava.com/upload/select). What the totals counted before rides were recorded one by
+one can go as a single manual entry (distance and time). The simulator and the keys are not recorded.
+
+The Strava app's secret lives on the Worker `server/strava` (README there: setting up the app). Files: `ride-file.mjs`
+(the recording and the TCX), `strava.mjs` (sign-in, the waiting rides, uploads), `../strava/index.html` (where Strava's
+sign-in comes back). Tests: `strava.spec-node.mjs`.
+
 ## Try it without a trainer
 
 Menu → Trainer → **Try without a trainer** sends steady watts from a simulated trainer, with a slider. `?trainer=sim` starts with it connected and `&bike=1` starts on the bike.
@@ -33,7 +47,7 @@ Menu → Trainer → **Try without a trainer** sends steady watts from a simulat
 - `ftms.mjs`: the Bluetooth messages (FTMS indoor bike data, cycling power, speed and cadence, heart rate, FTMS control point, Wahoo control). Pure, tested.
 - `bluetooth.mjs`: the connection: picks the services the trainer has, prefers FTMS power over Cycling Power when both come, reconnects after a drop-out, sends the grade.
 - `ride.mjs`: the bike's speed for its watts, the car's chase of that speed, the ride log and power zones. Pure, tested.
-- `start.mjs`: the start screen: what counts as pedalling, and where the controller's A goes after pairing. Pure, tested.
+- `start.mjs`: the start screen: what counts as pedalling, and where the focus (the controller's A) goes after pairing. Pure, tested.
 - `sim-trainer.mjs`: the simulated trainer.
 - `index.js`: wires it into the game (`drive` each tick, `frame` each picture). `main.js` calls it.
 - `hud.js`, `menu.js`: the ride card and Menu → Trainer.

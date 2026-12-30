@@ -3,17 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { launchBrowser, Session } from './session.mjs';
+import { Session } from './session.mjs';
+import { browserOr } from './spec-browser.mjs';
 import { covered, coveredLine, markdown, summarize } from './report.mjs';
-
-/** Playwright's own Chromium, or the Chrome of the machine (GitHub's Linux machines have one). */
-async function browserOr(t) {
-  try { return await launchBrowser(); } catch { /* not installed: the machine's own */ }
-  const had = process.env.PLAYTHROUGH_CHANNEL;
-  process.env.PLAYTHROUGH_CHANNEL = 'chrome';
-  try { return await launchBrowser(); } catch (error) { t.skip('no browser on this machine: ' + String(error.message).split('\n')[0]); return null; }
-  finally { if (had === undefined) delete process.env.PLAYTHROUGH_CHANNEL; else process.env.PLAYTHROUGH_CHANNEL = had; }
-}
 
 const PAGE = `<!doctype html><style>
   body { margin: 0; font: 16px/20px sans-serif; } #hud { position: fixed; inset: 0; pointer-events: none; }

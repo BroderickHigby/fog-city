@@ -131,12 +131,21 @@ The city runtime has its own suites:
 - `tests/sim/pack.test.ts`: the sim's reader for the citywide collider pack
   (`src/sim/pack.ts`) round-trips everything the pipeline's encoder writes and decodes exactly
   what the pipeline's reference reader (`pipeline/lib/world-colliders.ts`) gives, on synthetic
-  packs and on the whole committed city; it refuses a foreign, newer, truncated or lying file;
+  packs and on the whole committed city; the reader that keeps the houses packed until somebody
+  asks for them (`openColliderPack`) gives the same tiles, and makes only the houses that were
+  asked for; it refuses a foreign, newer, truncated or lying file;
   it matches the per-tile JSON (minus `meta`) and builds the same world. The tile index:
   `groundHeight` looks pipeline tiles up by `floor(x / 500)`, `floor(z / 500)` and returns
   exactly the old scan's heights at 170,000 points of a synthetic 2 x 2 pack including every
   border and corner, and at 20,000 seeded points over the whole city (half on tile borders and
   corners); hand-made worlds keep the scan.
+- `tests/sim/house-cells.test.ts`: the building index over packed houses (`src/sim/house-cells.ts`)
+  answers cell for cell, and in the same order, what the index of plain tiles answers.
+  `waterfront/load-time/start-area.spec-node.mjs` compares the whole prepared city, packed and
+  plain, and holds the number of houses that a load makes (under 12,000 of 181,000). What makes
+  houses later, in play, is not held by a test: a new pass over all tiles asks by id
+  (`housesIn`, `eachHouseIn`) or for boxes and counts, and never reads `tile.buildings` of the
+  whole city.
 - `tests/sim/boundary.test.ts`: `boundary.json` walls (`src/sim/boundary.ts`), two-sided. A
   car at full throttle (and at 50 m/s) into a wall stops at it from any angle and counts the
   hit; a walker stops; nobody gets out onto the water side; a wall never reaches a point well
@@ -235,6 +244,7 @@ sets its own (`it(name, fn, 60_000)`).
 | `waterfront-first-race.spec.ts` | Opens Waterfront as a first visit, checks that it starts in golden hour with the taxi on the opening race's grid and no kerb car beside it, clicks Race on the start menu and drives the opening race (Ferry Building to Marina Boulevard) with real W, A, S and D key presses, stepping the sim on the test's own clock. Fails if the taxi jumps between the menu and the grid, if a rival is not drawn as its full model on the grid, if the turn boards or gates draw anything but their two floating meshes, if a parked car, kerb car or street traffic stands within 6.5 m of the course's centre line ahead at any look, if the taxi is stopped or needs a reset, if it is not still daylight at the finish, or if the keyboard driver exceeds the course time limit. | Chromium |
 | `waterfront-autopilot.spec.ts` | Sets a waypoint ahead of the cab and selects “Drive there” on the Waterfront map. Checks that the cab starts driving and that pressing the accelerator returns control to the player. On a second trip, the cab stops at the destination, returns control and clears the waypoint. On a third trip the cab starts with its nose at a wall: the game puts it on a clear lane and it drives itself to the destination. | Chromium |
 | `waterfront-map-jump.spec.ts` | Opens Waterfront at the Ferry Building, takes the wheel, and checks the city map's Jump there: with no waypoint the cab stays put; with a pickup booked and a waypoint set at Bay St and The Embarcadero, about 2 km away, the pickup ends, the cab lands within 40 m of the waypoint, still at the wheel, and the reached waypoint is cleared. There the car's speed is made "not a number": the game must go on, with the car standing where it was, and W must drive it on. Then it opens the map and double-clicks Jackson St at Front St with the real mouse: the cab lands within 60 m of it and the map closes. Then single clicks: one sets a waypoint, one on the waypoint clears it, and a right-click clears it too. Last, the cab is driven off the seawall into the bay and, during the crash's splash, jumped to a stunt jump's waypoint: 1.5 s of game time later (past the crash's 1.05 s respawn) it still stands on that jump's own start line. | Chromium |
+| `waterfront-directions.spec.ts` | Directions to the sights (issue 716). Opens Waterfront at the Ferry Building and takes the wheel. The city map's "Where to?" list (folded when the map opens with M, open when it opens from "Directions to a sight") has more than 15 famous places, the Ferry Building first (nearest), with Fisherman's Wharf, Golden Gate Park and the Golden Gate Bridge among them, and the foot of the map names the keys that move in it. A click on Fisherman's Wharf sets the goal there and the map's card lists the turns, ending "Arrive at Fisherman's Wharf". With the map closed the next turn shows in `#pg-turn` under the arrow; placing the car on the goal clears it and says "You have arrived". A point set on the map has no turns (the arrow alone, owner 2026-12-25). Then the controller's path: the Menu's "Directions to a sight" opens the list on its nearest row, two d-pad downs move the choice, A sets the goal there and closes the map; ArrowDown and Enter do the same. | Chromium |
 | `waterfront-player-car.spec.ts` | Opens the first race with the Foschia Spider chosen and the phone's small field. Checks that the scene draws one player car in the menu and in the race, that it is the Foschia, and that no taxi model is downloaded. |
 | `waterfront-moving-exit.spec.ts` | Out of a moving car in the shipped Waterfront game (`waterfront/bail/`). F at 30 mph at the top of Hyde Street: the driver tumbles after the car with its speed and stands again, and the empty car rolls on and comes to rest. F while the car jumps over the first crossing: a leap out, on with the car's speed, on the feet again. | Chromium |
 | `waterfront-won-car.spec.ts` | Gives the player two won cars (`fogCityProgress.grant`) in the shipped Waterfront game and presses the garage's “Park it by your car” for each. Checks through `window.__waterfront.vehiclesNear` that the car stands in the street 8 m or 14 m from the taxi as a car that came after the start (not a car of the parked fleet), for a street pickup and for a sports car, and that only one won car is out at a time. | Chromium |
@@ -387,7 +397,7 @@ On every pull request and every push to main, on Ubuntu with Node 22 and pnpm (v
 plain git), `pnpm install --frozen-lockfile`, typecheck, unit tests, `pnpm build` (the static
 web build; it fails if the build breaks the host's limits), Playwright browsers with system
 dependencies. A second job runs `pnpm e2e` (with `E2E_REQUIRE` from the repository variable)
-split by spec file over six runners at once, one browser per runner (`tests/e2e/shards.ts` deals
+split by spec file over six runners, three at a time, one browser per runner (`tests/e2e/shards.ts` deals
 the files out by the minutes they take, about half an hour each; `--workers=1`,
 `fail-fast: false`): as one job the browser suite outgrew a 90-minute limit on 2026-12-04, and two
 workers on one runner starved each other's real-time waits. The first shard then runs `pnpm shots`
@@ -532,7 +542,8 @@ GitHub's machines have no graphics chip, so `scripts/qa/waterfront/frame-work.mj
 draw calls, triangles, shader programs, texture memory and script time. It opens main's build and the change's build
 on the same machine, puts the car at five fixed places (Ferry Building, Pier 39, Marina Boulevard, Market Street,
 Golden Gate Park) and at the start of a race with its full field, holds the game's clock while the city loads, and
-counts 60 frames at each. The draw calls are counted and left out, so a frame takes 50 ms and not seconds. Two runs of
+counts 60 frames at each. Before the first place it waits until the street around the start is complete, so that both builds
+have drawn the same shops there. The draw calls are counted and left out, so a frame takes 50 ms and not seconds. Two runs of
 the same build give the same draw calls and triangles; texture memory differs by up to 2 percent.
 
 It runs in the "Waterfront release" check of a pull request that changes something drawn; for others it says that

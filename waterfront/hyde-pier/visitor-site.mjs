@@ -1,6 +1,9 @@
 // Four street corners from DataSF 3-D roofprints, in NW, SW, SE, NE order.
 // The 2025 city ortho shows the hotel lightwell cutting the rectangular roof.
+import {housesIn} from '../../src/sim/pack.ts';
+
 export const WAREHOUSE='201006.0000329',TOWER=WAREHOUSE+'-tower';
+export const HASLETT_SOURCES=new Set([WAREHOUSE,TOWER]);
 export const corners=[[-2370.60,-1334.70],[-2358.01,-1252.08],[-2304.13,-1260.43],[-2317.43,-1343.17]];
 export const width=Math.hypot(corners[3][0]-corners[0][0],corners[3][1]-corners[0][1]);
 export const depth=Math.hypot(corners[1][0]-corners[0][0],corners[1][1]-corners[0][1]);
@@ -11,7 +14,7 @@ export function location(x,z){
 }
 export function rectangle(l,n,r,s){return [[l,n],[r,n],[r,s],[l,s]].map(([x,z])=>location(x,z));}
 export function replaceHaslettTile(tile){
-  const sources=tile.buildings.filter(b=>b.id===WAREHOUSE||b.id===TOWER);
+  const sources=housesIn(tile,HASLETT_SOURCES);
   if(!sources.length)return tile;
   const buildings=tile.buildings.flatMap(b=>{
     if(b.id===TOWER)return [];

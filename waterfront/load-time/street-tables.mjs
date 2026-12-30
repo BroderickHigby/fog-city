@@ -135,3 +135,10 @@ export function decodeTables(bytes) {
   if (end !== size || counts.some((n, i) => used[i] !== n)) throw Error('Bad street table size');
   return new TextDecoder('utf-8', {fatal:true}).decode(out);
 }
+
+/** The records themselves, with a pause (air-perf/steps.mjs) between the two long parts of the work. */
+export function* readTablesSteps(bytes) {
+  const text = decodeTables(bytes);
+  yield;
+  return JSON.parse(text);
+}

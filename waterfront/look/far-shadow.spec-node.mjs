@@ -73,3 +73,27 @@ test('nothing is drawn before the graphics program is made, and then one pass a 
   assert.equal(drawn.length, PASSES, 'once for this sun');
   setCityMask(null); shade.dispose();
 });
+
+test('a far wall keeps its direction through the steps of a 24-bit depth', () => {
+  // The finish's own sums (post.js slope()): pixels one apart against pixels three apart, on a wall 340 m away.
+  const near = 0.1, far = 30000, px = 0.0008, D = 340, tilt = 0.9;
+  const zAt = (x) => -D / (1 + tilt * x);                       // a plane, seen through pixel x
+  const stored = (z) => { const d = (far + (near * far) / z) / (far - near), n = 2 ** 24; return (near * far) / ((far - near) * (Math.round(d * n) / n) - far); };
+  const point = (x) => { const z = stored(zAt(x)); return [x * -z, z]; };
+  const angle = (a, b) => Math.atan2(a[1] - b[1], a[0] - b[0]);
+  const spread = (reach) => { const all = Array.from({ length: 200 }, (_, i) => { const x = -0.1 + i * px; return angle(point(x + reach * px), point(x - (reach === 0.5 ? 0.5 : reach) * px)); }); return Math.max(...all) - Math.min(...all); };
+  assert.ok(spread(3) < spread(0.5) / 3, `${spread(3)} against ${spread(0.5)}`);
+});
+
+test('a five-pixel face uses its own slope when both wide taps see a wall behind it', () => {
+  // At the centre of a narrow upright face, the two wide taps are on the same background.
+  const z = [450, 340, 340, 340, 340, 340, 450], a = z[3] - z[6], b = z[0] - z[3];
+  assert.ok(Math.abs(a - b) >= 0.25 * Math.abs(a + b) + 0.004 * z[3]);
+  assert.equal(z[4] - z[3], 0);
+  assert.ok(Math.min(Math.abs(a), Math.abs(b)) > 100);
+  const shader = readFileSync(new URL('./post.js', import.meta.url), 'utf8');
+  const slope = shader.slice(shader.indexOf('vec3 slope('), shader.indexOf('vec3 facingAt('));
+  assert.match(slope, /return a \+ b;[\s\S]*return fine;/);
+  assert.ok(shader.includes('3.0 * uTexel.x, 0.0), across)'));
+  assert.ok(shader.includes('0.0, 3.0 * uTexel.y), up)'));
+});
