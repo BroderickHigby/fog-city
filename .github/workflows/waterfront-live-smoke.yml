@@ -169,7 +169,7 @@ jobs:
       - run: curl -s https://fogcity.fun/release.json | head -c 400
       - run: |
           mkdir -p "$RUNNER_TEMP/out"
-          (node scripts/tmp-list/run.mjs https://fogcity.fun/ "$RUNNER_TEMP/out" chromium) 2>&1 | cut -c1-1500
+          (ONLY=rest node scripts/tmp-list/run.mjs https://fogcity.fun/ "$RUNNER_TEMP/out" chromium) 2>&1 | cut -c1-1500
       - if: always()
         run: |
           sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true

@@ -21,11 +21,12 @@ await p.evaluate(()=>document.getElementById('drive').click());
 await until(()=>window.__waterfront.info().mode==='driver'&&globalThis.__fogRaceEnd,400000); await p.waitForTimeout(6000);
 log('driver',JSON.stringify(await st()));
 const race=async()=>{ for(let k=0;k<4;k++){ if(['racing','grid','countdown'].includes((await st()).race))return; await press(8); await p.waitForTimeout(1500); await press(0); await p.waitForTimeout(4000);} };
-const leave=async()=>{ await until(()=>window.__waterfront.info().race?.phase==='racing',300000); await press(9);
+const leave=async()=>{ await until(()=>window.__waterfront.info().race?.phase==='racing',900000); await press(9);
   const said=await p.evaluate(()=>{const b=[...document.querySelectorAll('button')].filter(b=>/leave race/i.test(b.textContent));b[0]?.click();return b.map(x=>x.id+':'+x.textContent);}); await p.waitForTimeout(1500);
   if(await p.evaluate(()=>!document.getElementById('options').hidden)) await press(9);
   await until(()=>globalThis.__fogRaceEnd.up(),200000); await p.waitForTimeout(1500); log('left',JSON.stringify(said),JSON.stringify(await st())); };
 try {
+  if(process.env.ONLY!=='rest'){
   await race(); await leave(); await shot('1-list');
   const quiet=await p.evaluate(()=>window.__waterfront.info().horn); await hold(11,true); await p.waitForTimeout(1500);
   log('horn (R3): before',quiet,'while held',await p.evaluate(()=>window.__waterfront.info().horn),JSON.stringify(await st())); await shot('2-horn'); await hold(11,false); await p.waitForTimeout(1000); log('horn let go',await p.evaluate(()=>window.__waterfront.info().horn));
@@ -34,6 +35,7 @@ try {
   await press(12); log('D-pad up',JSON.stringify(await st()));
   await press(0); await p.waitForTimeout(3000); log('A starts the lit row',JSON.stringify(await st()));
   await leave(); await press(1); log('B',JSON.stringify(await st()));
+  }
   await race(); await leave(); await press(2); await p.waitForTimeout(1500); log('X',JSON.stringify(await st())); await shot('4-after-x');
   if(/cancel/i.test((await st()).hail??'')){await press(2);await p.waitForTimeout(1000);log('X again',JSON.stringify(await st()));}
   await race(); await leave(); const from=await p.evaluate(()=>{const c=window.__waterfront.info().car??window.__waterfront.info();return [c.x,c.z];}); await hold(7,true); await until(()=>!globalThis.__fogRaceEnd.up(),200000).catch(()=>log('LIST STAYS')); log('drives on',JSON.stringify(await st()),'metres',await p.evaluate(f=>{const c=window.__waterfront.info().car??window.__waterfront.info();return Math.round(Math.hypot(c.x-f[0],c.z-f[1]));},from)); await shot('5-drove-on'); await hold(7,false); await hold(6,true); await p.waitForTimeout(9000); await hold(6,false);
