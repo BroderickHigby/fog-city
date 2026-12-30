@@ -3,7 +3,8 @@
 // one-lane pinch are kept clear, and traffic gives way to the racing cars.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { leavesForRace, yieldToRacers, courseKeepOut, raceKeepOut, gridKeepOut, clearKeepOut, COURSE_KEEP_OUT, RACE_TRAFFIC } from './race-traffic.mjs';
+import { makeRoute } from '../route.mjs';
+import { clearCourse, leavesForRace, yieldToRacers, courseKeepOut, raceKeepOut, gridKeepOut, clearKeepOut, COURSE_KEEP_OUT, RACE_TRAFFIC } from './race-traffic.mjs';
 
 const north = { start: 36, finish: 5954, north: true };
 const cars = Array.from({ length: 200 }, (_, i) => ({ id: 'traffic-' + i }));
@@ -115,4 +116,27 @@ test('a big field has its whole course without parked cars, as the opening race;
   assert.deepEqual(few, [...gridKeepOut(course, slots.slice(0, 8)), ...clearKeepOut(course)]);
   // (a car in the parked row, 4.4 m off the middle, 400 m on)
   assert.ok(covered(raceKeepOut(course, slots, true), 4.4, -500) && !covered(few, 4.4, -500) && covered(few, 4.4, -700));
+});
+
+test('the streets of a closed course are found by the box round it first: the same streets, and nearly no point of the city is measured', () => {
+  // (a press on Start race in a city that is ready asks every road point there is: that took 26 ms of an M5 Max of the 150 a press may take)
+  const route = makeRoute({ edges: [{ id: 'a', name: 'A', width: 12, points: [[0, 0], [0, -900], [700, -1400], [700, -2400]] }], districts: [] });
+  let measured = 0, on = null;
+  const spied = { ...route, nearest: (x, z) => { measured++; return route.nearest(x, z); } };
+  clearCourse({ vehicles: [], close(ask) { on = ask; } }, new Map(), { x: 0, z: 0 }, { ...opening, opening: true, route: spied }, { all: true });
+  let points = 0, closed = 0;
+  const look = (x, z) => {
+    const is = leavesForRace({}, route.nearest(x, z), opening);
+    points++; closed += is;
+    assert.equal(on(x, z), is, `${x}, ${z}`);
+  };
+  for (let x = -9000; x < 2000; x += 47) for (let z = -3000; z < 4000; z += 53) look(x, z);
+  assert.ok(measured < points / 10, `${measured} of ${points} points measured`);
+  // (and close about the course, to the last metre beside it)
+  for (let x = -40; x <= 740; x += 5) for (let z = -2440; z <= 40; z += 5) look(x, z);
+  assert.ok(closed > 2000, `${closed} points beside the course`);
+  // (a route without its points: each one is measured)
+  clearCourse({ vehicles: [], close(ask) { on = ask; } }, new Map(), { x: 0, z: 0 }, { ...opening, opening: true, route: { nearest: spied.nearest } }, { all: true });
+  assert.equal(on(0, -300), true);
+  assert.equal(on(0, 300), false);
 });

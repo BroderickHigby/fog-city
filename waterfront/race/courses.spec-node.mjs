@@ -41,7 +41,8 @@ test('the loader builds every course: the north course is the game\'s route, the
     assert.ok(c.finish > c.start && c.gates.length >= (c.length < 2000 ? 2 : 3), c.id);
     assert.ok(c.gates.every((g, i) => g > c.start && g < c.finish && (i === 0 || g > c.gates[i - 1])), c.id + ' gates in order');
     if (c.north) continue;
-    assert.ok(c.length >= 2000 && c.length <= 6000, c.id + ' ' + c.length.toFixed(0) + ' m');
+    // (a long trainer race, `long`: 10 to 25 km, the long-races test below)
+    assert.ok(c.long ? c.length >= 10000 && c.length <= 25000 : c.length >= 2000 && c.length <= 6000, c.id + ' ' + c.length.toFixed(0) + ' m');
     // (every street of the course is a named street of the road graph, never a path or stairs)
     assert.ok(c.route.streets.every((st) => st.name && roads.edges.some((e) => e.id === st.id && !['path', 'stairs', 'footway'].includes(e.kind))), c.id);
   }
@@ -189,7 +190,8 @@ for (const cruise of [50, 60]) test(`no crease throws a car: the race taxi at ${
     const r = c.route, p0 = r.at(c.start, r.lane(c.start));
     let car = { ...makeCar(p0.x, p0.z, p0.heading, ground(p0.x, p0.z)), speed: 20 }, susp = restingSuspension(wheelSupports(car, tire));
     let air = 0, longest = 0, jolt = 0, last = [car.y, car.y], s = c.start, walls = 0;
-    for (let t = 0; t < 400 * 60 && s < c.finish; t++) {
+    // (a long trainer race, 22 km, takes longer than 400 s at 50 m/s: twice its length at the cruise)
+    for (let t = 0; t < Math.max(400, 2 * c.length / cruise) * 60 && s < c.finish; t++) {
       const near = r.nearest(car.x, car.z, s); s = near.s;
       const input = raceAutopilot(r, car, near, { lateral: 17, cruise, drift: false, boost: false });
       ({ car, suspension: susp } = stepCarBody({ world, car, input: { throttle: input.throttle, steer: input.steer, brake: input.brake, actions: 0 }, suspension: susp,

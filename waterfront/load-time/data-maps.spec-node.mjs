@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ImageBitmapLoader } from 'three';
-import { dataImages, smallDataMaps } from './data-maps.mjs';
+import { dataImages, modelMaps, smallDataMaps } from './data-maps.mjs';
 
 const json = {
   textures: [
@@ -56,4 +56,16 @@ test('a model without such maps, or a browser without ImageBitmapLoader, is left
   old.parser.textureLoader = {};
   smallDataMaps(old.parser).beforeRoot();
   assert.equal(old.parser.loadImageSource, was);
+});
+
+test('on a computer every picture of a model carries a mark, beside what the loader and other plugins ask for', () => {
+  const { parser, usual } = parserFor(json), was = { ...usual.options };
+  usual.setOptions({ ...usual.options, fcUrgent: true });
+  modelMaps(parser).beforeRoot();
+  assert.equal(parser.textureLoader, usual);
+  assert.deepEqual(usual.options, { ...was, fcUrgent: true, fcModel: true });
+  const old = parserFor(json); // (a browser without ImageBitmapLoader)
+  old.parser.textureLoader = {};
+  modelMaps(old.parser).beforeRoot();
+  assert.deepEqual(old.parser.textureLoader, {});
 });

@@ -619,6 +619,29 @@ export interface Band {
 }
 
 /**
+ * A walker's step from (x0, z0) to (x, z) against a thin post at (cx, cz): `keep` off its middle,
+ * and what the post took from the step goes on round it, on the side the walker is on already.
+ * Nobody stands still in front of a post. Null when it is clear.
+ */
+function stepPast(cx: number, cz: number, keep: number, x0: number, z0: number, x: number, z: number): { x: number; z: number } | null {
+  const ox = x - cx;
+  const oz = z - cz;
+  const d = Math.sqrt(ox * ox + oz * oz);
+  if (d >= keep) return null;
+  const ux = d > 1e-9 ? ox / d : 1;
+  const uz = d > 1e-9 ? oz / d : 0;
+  const px = cx + ux * keep;
+  const pz = cz + uz * keep;
+  const step = Math.sqrt((x - x0) * (x - x0) + (z - z0) * (z - z0));
+  const left = step - Math.sqrt((px - x0) * (px - x0) + (pz - z0) * (pz - z0));
+  if (left <= 0) return { x: px, z: pz };
+  const side = (x - x0) * oz - (z - z0) * ox < 0 ? 1 : -1;
+  const c = dcos((side * left) / keep);
+  const s = dsin((side * left) / keep);
+  return { x: cx + (ux * c - uz * s) * keep, z: cz + (ux * s + uz * c) * keep };
+}
+
+/**
  * Push a circle (a walker) out of buildings, boxes (cars) and other circles, and keep it r
  * clear of every wall on the side it was on at (x0, z0), the start of the tick (default: where
  * it is). Up to four passes. Returns the corrected position and whether anything was touched.
@@ -682,6 +705,15 @@ export function resolveCircleAll(
     if (world.walls) {
       for (const k of wallsNear(world.walls, x, z, r + 1)) {
         const w = world.walls.segments[k]!;
+        if (w.post !== undefined) {
+          const p = stepPast((w.ax + w.bx) / 2, (w.az + w.bz) / 2, r + w.post + EPS, x0, z0, x, z);
+          if (!p) continue;
+          x = p.x;
+          z = p.z;
+          hit = true;
+          moved = true;
+          continue;
+        }
         const push = circleWallPush(w, x0, z0, x, z, r);
         if (push !== 0) {
           const k2 = push + (push > 0 ? EPS : -EPS);

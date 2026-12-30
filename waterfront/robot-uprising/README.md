@@ -45,7 +45,11 @@ shake, are pulled straight, and the plates run over them (2.7 s each, phase `cha
 farther off. Nobody strikes before the last of the five is done.
 
 **The sprint.** 8.3 to 10 m/s (19 to 22 mph) until they are close, never two of them in step, some distance apart; at most
-four stand still to shoot at one time, the first about a second after the attack begins. They shoot also while they wait for their turn to run.
+four stand still to shoot at one time, the first about a second after the attack begins. They shoot also while they wait for their turn to run. When nobody has shot for a
+second, because all of them are beside him and strike, the farthest off of them fires a single bolt that burns less (`lull`, `quick`): a shot comes at
+least every two seconds (issue 462), and he is beaten no sooner. These bolts do not stop him from getting well: a beginner in a slow car wins the first waves as before. If all of them still run to him, the farthest off stops and shoots, but the last one of
+all runs on: with only one left up to 2.8 s go by. At a car that moves, up to 50 mph, and for 3 s after it has stopped (`chase`), one of those within 34 m stops and
+shoots when nobody has shot for .6 s (`lullCar`), also with bolts that burn less (`weak`): the farthest off, and none that stands in the car's way as long as there is another.
 
 **The explosion.** `explosions.js` draws one of three sheets of pictures (48 moments each: heat, sky light, cover), larger
 about once in eight, never the same kind twice in a row. `effects.js` adds the flash, ring, dust, burning metal, sparks

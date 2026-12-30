@@ -63,3 +63,14 @@ test('effort is the default game speed; the old gears are still there', () => {
   // (the bike's own speed is untouched: the ride card and the log still read it)
   assert.ok(steadySpeed(250) > 10 && steadySpeed(250) < 11);
 });
+
+test('an easing rider coasts down: the old target never pulls the car up past its own speed', () => {
+  // (MacBook test 2026-12-30: 120 W after a harder effort, the car went 70 -> 95 mph chasing a target fading from 114 mph)
+  const mph = 1 / 2.237;
+  let target = 114 * mph, car = 70 * mph;
+  target = effortTarget(target, 66 * mph, 1 / 60, car);
+  assert.ok(target <= car + 1e-9, `target ${(target / mph).toFixed(1)} mph stays at or under the car's 70 mph`);
+  assert.ok(target >= 66 * mph, 'and never under the new watts\' speed');
+  assert.equal(effortTarget(10, 30, 1 / 60, 5), 30, 'a car under the watts\' speed is still asked up to it');
+  assert.equal(effortTarget(30, 0, 1 / 60), 30 - EFFORT.coast / 60, 'without a car speed the fade is as before');
+});

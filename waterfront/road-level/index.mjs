@@ -6,18 +6,29 @@ import { benchSource } from '../city-surfaces/road-bench.mjs';
 import { gradedSource } from '../marine-drive/index.mjs';
 import { somaSource } from '../soma-streets/grade.mjs';
 import { bryantShare, bryantSource } from '../bay-bridge/bryant-grade.mjs';
-import { unpackStations } from './pack.mjs';
-import { LEVEL_M, indexStations, levelHeights, onLattice } from './surface.mjs';
+import { unpackStations, unpackStationsSteps } from './pack.mjs';
+import { LEVEL_M, indexStations, indexStationsSteps, levelHeights, onLattice } from './surface.mjs';
 import { STATIONS } from './stations.mjs';
 import { gradeHighway, gradesTile } from '../highway/index.mjs';
 
 let index = null;
 const tiles = () => index ??= indexStations(unpackStations(STATIONS));
+/** The streets by tile, in steps (air-perf/steps.mjs), before the first tile asks for them: the start menu is never held for long. */
+export function* readStreetsSteps() {
+  if (index) return;
+  const read = yield* indexStationsSteps(yield* unpackStationsSteps(STATIONS));
+  index ??= read;
+}
 /** For the bake: the world as it is without them (''), or with others. */
 export const useStations = text => { index = indexStations(unpackStations(text)); };
 const sources = new WeakMap();
 /** {original, changed, base, from}: the shipped ground under a levelled field, and its 10 m cells that moved. */
 export const levelSource = field => sources.get(field);
+/** A tile's ground made anew from a level one (`{ ...ground, water }`) is level still: without this a race course would grade it as surveyed ground. */
+export function stillLevel(before, after) {
+  if (before?.ground !== after?.ground && sources.has(before?.ground) && !sources.has(after?.ground)) sources.set(after.ground, sources.get(before.ground));
+  return after;
+}
 export const isLevelled = id => tiles().has(id) || gradesTile(id);
 export const tileIdAt = (x, z) => 't' + Math.floor(x / 500) + '_' + Math.floor(z / 500);
 export const stats = { laid: 0, again: 0, ms: 0, rested: 0 };
@@ -75,7 +86,7 @@ function levelOf(field) {
 export const levelShare = field => levelOf(field).share;
 
 function lay({ x0, z0, nx: n, cellSizeM: M }, { id, streets, from: ground }) {
-  const { heights, sizes, share } = levelHeights(streets.of(id) ?? [], x0 / 500, z0 / 500, (x, z) => heightOnField(ground, x, z), ground);
+  const { heights, sizes, share } = levelHeights(streets.of(id) ?? [], x0 / 500, z0 / 500, ground);
   if (M < LEVEL_M) {
     // (bay-bridge/bryant-grade.mjs has two streets and the wall between them on a finer lattice: it keeps them, and
     // the change is laid over the rest)
@@ -112,7 +123,8 @@ const slots = {
 
 const written = new Set(); // fields with a list of their own that restLevels may let go
 function ownHeights() {
-  if (!sources.has(this)) { this.ownHeights = undefined; this.heights = this.heights.slice(); return; } // (a copy, { ...field })
+  // (a copy, { ...field }: it took the shared list along. It may be in `sources` as well, stillLevel, so ask the copy itself: only a field of levelTile has `own`)
+  if (!Object.hasOwn(this, 'own')) { this.ownHeights = undefined; this.heights = this.heights.slice(); return; }
   if (this.own !== null) return;
   if (this.changes === null) { this.own = levelOf(this).heights.slice(); written.add(this); } else writeAgain(this);
   this.asked = true;

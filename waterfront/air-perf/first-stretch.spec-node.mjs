@@ -1,8 +1,9 @@
 // The way of the first half minute, and the graphics programs of what nobody sees yet at the start.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as T from 'three';
-import { MADE_BY_MS, SEEN_SOON_MS, STEP_M, WAY_M, createWayDistance, soonDrawn, staysForPrograms, toWay, wayOf } from './first-stretch.mjs';
+import { MADE_BY_MS, SEEN_SOON_MS, STEP_M, WAY_M, createWayDistance, soonDrawn, staysForPrograms, toWay, wayBehindPoster, wayOf } from './first-stretch.mjs';
 import { phase } from './ready.js';
 import { standInFor, threePoints, unseenPaints } from './soon-programs.mjs';
 
@@ -98,4 +99,17 @@ test('the poster stays for the programs of the first seconds, for the others onl
     assert.deepEqual([at(MADE_BY_MS - 1, { ahead: true }, asked), at(MADE_BY_MS, { ahead: true }, asked)], [true, false]);
     assert.deepEqual([at(MADE_BY_MS, { awaited: 1, left: 9 }, asked), at(SEEN_SOON_MS, { awaited: 1, left: 9 }, asked)], [true, false]);
   }
+});
+
+test('the way has its turn behind the poster while the start is young, and never on a slow line: its files come after the poster there', () => {
+  for (const asked of [0, 60000]) {
+    assert.deepEqual([wayBehindPoster({ now: asked + MADE_BY_MS - 1, asked }), wayBehindPoster({ now: asked + MADE_BY_MS, asked })], [true, false]);
+    assert.equal(wayBehindPoster({ now: asked + 1, asked, slow: true }), false);
+  }
+  // The gate of the files and the poster go by the same word: else the poster waits nine seconds for files that nobody lets through.
+  const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+  assert.match(main, /const slow = curtain\.closed && slowLine\(\);/);
+  assert.match(main, /young = makes && wayBehindPoster\(\{ now: performance\.now\(\), asked: askedAt\(\), slow \}\)/);
+  assert.match(main, /if \(airPhase\.ahead && \(!busyAhead \|\| slow \|\|/, 'a line that turns slow ends the turn that has begun');
+  assert.match(readFileSync(new URL('../load-time/index.js', import.meta.url), 'utf8'), /export const slowLine = \(\) => ON && street\.slow;/);
 });

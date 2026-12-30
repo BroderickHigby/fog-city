@@ -68,3 +68,27 @@ test('a car that jumps far away gets its sheet at once', () => {
   map.draw(ctx, { x: 400, z: 0, heading: 0 });
   assert.equal(map.info().repaints, 2, 'and nothing more is painted while it stands there');
 });
+
+test('behind the start menu the first sheet is painted a slice at a time: the first picture after the press paints nothing', () => {
+  // (at once it held that picture for up to 40 ms of an M5 Max)
+  const { now } = page(), car = { x: 0, z: 0, heading: 0 };
+  const atOnce = createStreetMap(geography(), { now }), whole = target();
+  atOnce.draw(whole, car);
+  const map = createStreetMap(geography(), { now }), ctx = target();
+  let longest = 0, turns = 0;
+  for (; map.info().repaints < 1 && turns < 500; turns++) { const t = now(); map.prepare(car); longest = Math.max(longest, now() - t); }
+  assert.equal(map.info().repaints, 1);
+  assert.ok(turns > 4 && longest <= 3, `${turns} turns of at most ${longest} ms`);
+  const t = now();
+  map.prepare(car);
+  map.draw(ctx, car);
+  assert.equal(now() - t, 0, 'nothing is left to paint');
+  assert.equal(ctx.drawn.at(-1).log.work, whole.drawn.at(-1).log.work, 'as complete as a sheet that was painted at once');
+  // (a press before it is whole: it is finished in that picture, as ever)
+  const early = createStreetMap(geography(), { now });
+  early.prepare(car);
+  assert.equal(early.info().repaints, 0);
+  early.draw(ctx, car);
+  assert.equal(early.info().repaints, 1);
+  assert.equal(ctx.drawn.at(-1).log.work, whole.drawn.at(-1).log.work);
+});

@@ -86,7 +86,9 @@ export function createDrivingSurface(roads, lawnTable) {
     }
     return { wheels, wheelDrag, drag, grip: loadSum ? grip / loadSum : 1, soft: loadSum ? soft / loadSum : 0 };
   }
-  return { kind, sample, height: (x, z) => surfaceHeight(kind(x, z), x, z) };
+  return { kind, sample, height: (x, z) => surfaceHeight(kind(x, z), x, z),
+    /** Is (x, z) on a carriageway of the road graph? (The people ask it: a body knocked over there lies on the asphalt, promenade/crowd.mjs fallFloor.) */
+    onRoad: (x, z) => distanceToRoad(x, z) === 0 };
 }
 function onPatch({ bbox: [x0, z0, x1, z1], rings }, x, z) {
   if (x < x0 || z < z0 || x > x1 || z > z1) return false;

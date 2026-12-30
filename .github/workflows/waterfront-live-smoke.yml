@@ -10,6 +10,9 @@ name: fogcity.fun live smoke
 # (2026-12-05: a friend got "The starting block could not load" and "Take the wheel" crashed in 4 of 6 fresh
 # loads, while every check was green: the release probe, live.mjs, only opens ?perf=1&view=ferry once.)
 # After a release it runs whatever that run's outcome: a failed Cloudflare preview can still mean a new live site.
+# A change that is not released yet, in all four browsers (a pull request's own checks visit it in Chromium and Safari's engine only):
+#   gh api -X POST repos/BroderickHigby/fog-city/actions/workflows/waterfront-live-smoke.yml/dispatches \
+#     -f ref=main -f 'inputs[build]=<branch or whole commit>'
 on:
   schedule:
     - cron: '17 * * * *'
@@ -29,6 +32,9 @@ on:
       site:
         description: Address to check
         default: https://fogcity.fun/
+      build:
+        description: Or a branch or whole commit, which is built here and checked in place of an address
+        default: ''
 
 concurrency:
   # (one group per trigger: a manual run never displaces the run that follows a release)
@@ -39,18 +45,18 @@ permissions:
   contents: read
 
 env:
-  SITE: ${{ inputs.site || 'https://fogcity.fun/' }}
+  SITE: ${{ inputs.build && 'http://127.0.0.1:4176/' || inputs.site || 'https://fogcity.fun/' }}
 
 jobs:
   playwright:
-    name: Visit fogcity.fun (${{ matrix.browser }})
+    name: ${{ inputs.build && 'Visit a build' || 'Visit fogcity.fun' }} (${{ matrix.browser }})
     strategy:
       fail-fast: false
       matrix:
         # (chrome: the real Google Chrome on the runner, where most visitors are)
         browser: [chrome, chromium, webkit, firefox]
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: ${{ inputs.build && 40 || 25 }}
     # Firefox is a best effort: a CI runner's Firefox may still have no WebGL 2 (Dec 6-14 it had none, and
     # every hourly run went red while the site was fine). Its result and screenshots are still uploaded.
     continue-on-error: ${{ matrix.browser == 'firefox' }}
@@ -64,6 +70,20 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # (from here on that commit's own scripts run, too: its check knows its start)
+      - name: Build the game at that commit and serve it here
+        if: inputs.build
+        env:
+          BUILD: ${{ inputs.build }}
+        run: |
+          git fetch --depth 1 origin "$BUILD"
+          git checkout --detach FETCH_HEAD
+          git log -1 --format='%h %s' | tee -a "$GITHUB_STEP_SUMMARY"
+          pnpm install --frozen-lockfile
+          pnpm build:waterfront "$RUNNER_TEMP/site"
+          node scripts/qa/waterfront/stamp-pages.mjs "$RUNNER_TEMP/site" "$(git rev-parse HEAD)"
+          python3 -m http.server 4176 --bind 127.0.0.1 --directory "$RUNNER_TEMP/site" > "$RUNNER_TEMP/server.log" 2>&1 &
+          curl --fail --silent --retry 5 --retry-connrefused "${SITE}release.json"
       # A try that hangs is stopped and tried again after a pause (see the script).
       - if: matrix.browser != 'chrome'
         env:

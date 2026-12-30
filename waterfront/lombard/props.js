@@ -4,6 +4,7 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { usedAt } from '../load-time/used-at.mjs';
 import { Figures } from '../park-life/figures.js';
 import { alive, bodiesHere, createPhones, crowdMember, livingCrowd, photoArms, thereAndBack } from '../park-life/near-crowd.js';
 import { stand, walk } from '../park-life/moves.mjs';
@@ -45,6 +46,7 @@ function place(root, ground, list, { shadows }) {
       return lod;
     });
     levels.forEach(([suffix, distance]) => {
+      usedAt(['models/vegetation/' + name + suffix + '.glb'], lods.map((lod) => [lod.position.x, lod.position.z]), distance ? {} : { reach: levels[1][1], light: true });
       loader.load(CITY_ASSET_ROOT + 'models/vegetation/' + name + suffix + '.glb', (gltf) => {
         const box = new T.Box3().setFromObject(gltf.scene), size = box.getSize(new T.Vector3());
         // only the near level casts a shadow
@@ -71,6 +73,7 @@ function lamps(root, ground, { shadows }) {
   });
   setLamps(heads);
   const state = { loaded: 0 };
+  // (its place is not told, load-time/used-at.mjs: this light mast lamp stands on every street)
   loader.load(CITY_ASSET_ROOT + 'models/street/lamp-cobra_lod1.glb', (gltf) => {
     const box = new T.Box3().setFromObject(gltf.scene), size = box.getSize(new T.Vector3());
     // the arm of the model runs along its longest horizontal side; find which way the head is from the foot

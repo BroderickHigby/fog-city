@@ -10,6 +10,7 @@ import { lampPlan } from '../night-lights/plan.mjs';
 import { createLampPosts, FIXTURE_CLEAR_M, LAMP_CLEAR_M } from './posts.mjs';
 import { trolleyWires } from './trolley.mjs';
 import { createCityLamps, farPostGeometry, RANGE } from './index.js';
+import { createWires } from './wires.js';
 
 const read = (name) => readFileSync(new URL('../../public/tiles/sf/' + name, import.meta.url));
 const { world, roads } = prepareWorld(read('world.colliders.bin'), JSON.parse(read('roads.json')), JSON.parse(read('boundary.json')));
@@ -109,6 +110,13 @@ test('a broken post falls and its light goes out; a new shift stands it up again
   props.reset();
   assert.ok(!l.out && lamps.info().fallen === 0 && lit.length === 2);
   lamps.dispose();
+});
+
+test('the wires have the shape of a wire before the first one hangs', () => {
+  // (without corners three.js makes a graphics program of another kind, and nobody ever draws with it)
+  const { mesh } = createWires(900);
+  assert.ok(mesh.geometry.attributes.position?.count > 0);
+  assert.equal(mesh.visible, false);
 });
 
 test('the Sunset has wooden poles on one side of a street, with wires that clear the road and reach the houses', () => {
