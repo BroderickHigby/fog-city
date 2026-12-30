@@ -10,7 +10,7 @@ import * as T from 'three';
 import { Builder, rgb } from '../marina-landmarks/geometry.js';
 import { circleBlocked } from '../../src/sim/world.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
-import { FLAG, TRACK, WIRE, upperMarketSite } from './site.mjs';
+import { FLAG, TRACK, WIRE, upperMarketSiteSteps } from './site.mjs';
 
 /** Shown within this many metres of the street. */
 export const SHOW_M = 900;
@@ -77,16 +77,16 @@ export function buildOverhead(b, site, ground) {
 
 /** The flag: a grid `cols` by `rows`, six stripes top to bottom, in its own frame (x out from the pole, y up from the hoist's foot). */
 export function flagGeometry(cols = 16, rows = 12) {
-  const pos = [], col = [], idx = [], stripes = FLAG.stripes.map(rgb);
-  for (let j = 0; j <= rows; j++) for (let i = 0; i <= cols; i++) {
-    pos.push((i / cols) * FLAG.width, (1 - j / rows) * FLAG.height, 0);
-    const c = stripes[Math.min(stripes.length - 1, Math.max(0, Math.floor(((j - 0.5) / rows) * stripes.length)))];
-    col.push(...c);
-  }
-  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-    const a = j * (cols + 1) + i, b = a + 1, c = a + cols + 1, d = c + 1;
-    idx.push(a, c, b, b, c, d);
-  }
+  // each stripe its own rows of vertices, so a stripe's colour is solid to its edges (no blend into the next)
+  const pos = [], col = [], idx = [], stripes = FLAG.stripes.map(rgb), per = Math.max(1, Math.round(rows / stripes.length)), band = FLAG.height / stripes.length;
+  stripes.forEach((c, k) => {
+    const base = pos.length / 3;
+    for (let j = 0; j <= per; j++) for (let i = 0; i <= cols; i++) { pos.push((i / cols) * FLAG.width, FLAG.height - (k + j / per) * band, 0); col.push(...c); }
+    for (let j = 0; j < per; j++) for (let i = 0; i < cols; i++) {
+      const a = base + j * (cols + 1) + i, b = a + 1, cc = a + cols + 1, d = cc + 1;
+      idx.push(a, cc, b, b, cc, d);
+    }
+  });
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
@@ -110,15 +110,28 @@ function flagMaterial() {
   return m;
 }
 
-export function createUpperMarket(scene, { ground, roads, world, params = new URLSearchParams(globalThis.location?.search ?? '') } = {}) {
+/** All at once (tests, tools). The game builds it in steps: createUpperMarketSteps. */
+export function createUpperMarket(scene, options) {
+  const steps = createUpperMarketSteps(scene, options);
+  for (;;) { const r = steps.next(); if (r.done) return r.value; }
+}
+
+/** In steps for the start queue (a generator returning the part): no step holds a frame up for long. */
+export function* createUpperMarketSteps(scene, { ground, roads, world, params = new URLSearchParams(globalThis.location?.search ?? '') } = {}) {
+  if (params.get('upperMarket') === '0') {
+    const info = () => ({ on: false });
+    return { replacedIds: [], object: null, site: null, update() {}, info, dispose() {} };
+  }
   const root = new T.Group(); root.name = 'Upper Market'; root.visible = false;
-  const on = params.get('upperMarket') !== '0';
-  const site = upperMarketSite(roads, world ? (x, z, r) => circleBlocked(world, x, z, r) : undefined);
+  const on = true;
+  const site = yield* upperMarketSiteSteps(roads, world ? (x, z, r) => circleBlocked(world, x, z, r) : undefined);
   let triangles = 0;
-  if (on) {
+  {
     const b = new Builder();
     buildTracks(b, site, ground);
+    yield;
     buildOverhead(b, site, ground);
+    yield;
     triangles = b.triangles;
     const line = new T.Mesh(b.geometry(), new T.MeshStandardMaterial({ name: 'upper-market:line', vertexColors: true, roughness: 0.75, metalness: 0.15,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
@@ -138,6 +151,7 @@ export function createUpperMarket(scene, { ground, roads, world, params = new UR
       flag.position.set(x + 0.25, y + FLAG.pole - FLAG.height - 0.2, z);
       flag.rotation.y = -0.35;
       triangles += 16 * 12 * 2;
+      yield;
       root.add(poleMesh, flag);
     }
   }

@@ -7,8 +7,9 @@ import { loadRaceCity } from '../race/field-table.mjs';
 import { createRoadDepth } from '../street-fixes/road-depth.mjs';
 import { createPoleCheck } from '../street-fixes/poles-off-road.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
-import { RAIL_LIFT, buildOverhead, buildTracks, flagGeometry } from './index.js';
-import { TRACK, WIRE, upperMarketSite } from './site.mjs';
+import { RAIL_LIFT, buildOverhead, buildTracks, createUpperMarket, createUpperMarketSteps, flagGeometry } from './index.js';
+import { FLAG, TRACK, WIRE, upperMarketSite } from './site.mjs';
+import { rgb } from '../marina-landmarks/geometry.js';
 
 const { roads, world, ground } = await loadRaceCity();
 const blocked = (x, z, r) => circleBlocked(world, x, z, r);
@@ -47,6 +48,9 @@ test('the rails lie flush on the drawn road, within 1 cm of it and under the lan
 
 test('the wire poles stand on the sidewalk, clear of buildings and corners, and the pole check finds none in the road', () => {
   assert.ok(site.poles.length >= 30, 'poles ' + site.poles.length);
+  // no stretch of wire unheld: a span every 60 m at most, from Octavia to Castro
+  const at = site.spans.map((q) => q.at.s), gaps = [at[0], ...at.slice(1).map((v, i) => v - at[i]), site.middle.at(-1).s - at.at(-1)];
+  assert.ok(Math.max(...gaps) <= 60, 'gaps ' + gaps.map(Math.round).join(' '));
   const inRoad = createPoleCheck(roads);
   for (const p of site.poles) {
     const d = depth(p.x, p.z);
@@ -69,13 +73,30 @@ test('the rainbow flag flies over the plaza west of Castro Street and south of M
   const at = (y) => { let k = 0; for (let i = 1; i < pos.count; i++) if (Math.abs(pos.getY(i) - y) < Math.abs(pos.getY(k) - y)) k = i; return [col.getX(k), col.getY(k), col.getZ(k)]; };
   assert.ok(at(6.1)[0] > 0.6 && at(6.1)[1] < 0.1, 'red on top ' + at(6.1));
   assert.ok(at(0)[2] > 0.1 && at(0)[1] < 0.05, 'violet below ' + at(0));
+  // every triangle is one solid colour, and each of the six bands is its own stripe's colour
+  const ix = g.index.array, band = 6.1 / 6, want = FLAG.stripes.map(rgb);
+  for (let t = 0; t < ix.length; t += 3) {
+    const [a, b2, c] = [ix[t], ix[t + 1], ix[t + 2]];
+    for (const k of [0, 1, 2]) assert.ok(col.array[a * 3 + k] === col.array[b2 * 3 + k] && col.array[a * 3 + k] === col.array[c * 3 + k], 'a blended triangle ' + t / 3);
+    const y = (pos.getY(a) + pos.getY(b2) + pos.getY(c)) / 3, s = Math.min(5, Math.floor((6.1 - y) / band));
+    for (const k of [0, 1, 2]) assert.ok(Math.abs(col.array[a * 3 + k] - want[s][k]) < 1e-6, 'stripe ' + s);
+  }
   for (let i = 0; i < col.count * 3; i++) assert.ok(Number.isFinite(col.array[i]));
 });
 
-test('a small cost: one mesh for the line, two for the flag and its pole, under 16,000 triangles in all', () => {
+test('?upperMarket=0 builds nothing, and in steps no step takes long', () => {
+  const off = createUpperMarket({ add() {} }, { ground, roads, world, params: new URLSearchParams('upperMarket=0') });
+  assert.equal(off.info().on, false);
+  const steps = createUpperMarketSteps({ add() {} }, { ground, roads, world, params: new URLSearchParams('') });
+  let worst = 0, n = 0;
+  for (;;) { const t = performance.now(), r = steps.next(); worst = Math.max(worst, performance.now() - t); n++; if (r.done) { assert.ok(r.value.info().on); break; } }
+  assert.ok(n > 20 && worst < 60, `${n} steps, the longest ${worst.toFixed(1)} ms`);
+});
+
+test('a small cost: one mesh for the line, two for the flag and its pole, under 18,000 triangles in all', () => {
   const b = new Builder();
   buildTracks(b, site, ground); buildOverhead(b, site, ground);
-  assert.ok(b.triangles + 16 * 12 * 2 + 400 < 16000, 'triangles ' + b.triangles);
+  assert.ok(b.triangles + 16 * 12 * 2 + 400 < 18000, 'triangles ' + b.triangles);
   const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
   assert.match(main, /'upper-market': \[LATE_SITES\.upperMarket, \(\) => import\('\.\/upper-market\/index\.js'\)\]/);
   assert.match(main, /upperMarket\?\.update\(camera\.position\)/);

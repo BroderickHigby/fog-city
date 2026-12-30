@@ -64,9 +64,22 @@ function resample(line, step) {
 
 /** Everything index.js draws, from the road graph: { middle, tracks, poles, spans, flag, castro }. `blocked(x, z, r)`: a building there (circleBlocked). */
 export function upperMarketSite(roads, blocked = () => false) {
+  const steps = upperMarketSiteSteps(roads, blocked);
+  for (;;) { const r = steps.next(); if (r.done) return r.value; }
+}
+
+/** The same in steps (a generator returning the site), for the start queue: no step takes more than a few milliseconds. */
+export function* upperMarketSiteSteps(roads, blocked = () => false) {
   const west = chain(roads, WESTBOUND), east = chain(roads, EASTBOUND);
+  // only the streets round this stretch: the road indexes then take milliseconds, not the whole city's 80 each
+  const all = [...west, ...east], PAD = 90;
+  const box = [Math.min(...all.map((q) => q[0])) - PAD, Math.min(...all.map((q) => q[1])) - PAD, Math.max(...all.map((q) => q[0])) + PAD, Math.max(...all.map((q) => q[1])) + PAD];
+  const near = { ...roads, edges: roads.edges.filter((e) => e.points.some(([x, z]) => x > box[0] && x < box[2] && z > box[1] && z < box[3])
+    || e.points.some(([x], i) => i > 0 && Math.min(x, e.points[i - 1][0]) < box[2] && Math.max(x, e.points[i - 1][0]) > box[0] && Math.min(e.points[i][1], e.points[i - 1][1]) < box[3] && Math.max(e.points[i][1], e.points[i - 1][1]) > box[1])) };
+  yield;
   // the middle of the street: halfway between the two carriageways' centre lines, smoothed over 4 m
   const middle = resample(west.map(([x, z]) => { const q = nearestOn(east, x, z); return [(x + q.x) / 2, (z + q.z) / 2]; }), TRACK.step);
+  yield;
   const by = new Map(roads.edges.map((e) => [e.id, e])), half = by.get(WESTBOUND[0]).widthM / 2;
   // Each track in its carriageway's inner lane, TRACK.inner metres in from that carriageway's inner edge; where the two
   // carriageways overlap, TRACK.offset either side of the middle. The middle is re-centred on the two centre lines here.
@@ -82,6 +95,7 @@ export function upperMarketSite(roads, blocked = () => false) {
     const q = middle[i + k]?.apart > 1.05 ? middle[i + k] : middle[i - k];
     if (q) { middle[i].ux = q.ux; middle[i].uz = q.uz; }
   }
+  yield;
   // smooth the middle, the across direction and the track offset over 20 m either way: the carriageways' centre
   // lines jog at each junction, and the rails must bend gently through it (a streetcar cannot swerve)
   const raw = middle.map((p) => ({ x: p.x, z: p.z, ux: p.ux, uz: p.uz, track: p.track })), W = 10;
@@ -95,22 +109,28 @@ export function upperMarketSite(roads, blocked = () => false) {
   const aside = (p, d) => [p.x + p.ux * d, p.z + p.uz * d];
   // each rail a full lane-width from any curb: where the smoothed track runs close to the median's nose, push it out
   // and widen the bend smoothly (the most over 10 m either way, then the mean over the same)
-  const roadDepth = createRoadDepth(roads, { reach: 12 }), CLEAR = TRACK.gauge / 2 + 0.7;
-  const offsets = [-1, 1].map((side) => {
+  const roadDepth = createRoadDepth(near, { reach: 12 });
+  yield;
+  const CLEAR = TRACK.gauge / 2 + 0.7;
+  const offsets = [];
+  for (const side of [-1, 1]) {
     const need = middle.map((p) => { let d = p.track; while (d < p.track + 2.5 && roadDepth(...aside(p, side * d)) < CLEAR) d += 0.1; return d; });
     const wide = need.map((_, i) => Math.max(...need.slice(Math.max(0, i - 5), i + 6)));
-    return wide.map((_, i) => { const w = wide.slice(Math.max(0, i - 5), i + 6); return Math.max(need[i], w.reduce((a, b) => a + b, 0) / w.length); });
-  });
+    offsets.push(wide.map((_, i) => { const w = wide.slice(Math.max(0, i - 5), i + 6); return Math.max(need[i], w.reduce((a, b) => a + b, 0) / w.length); }));
+    yield;
+  }
+  yield;
   const tracks = [-1, 1].map((side, k) => middle.map((p, i) => { const [x, z] = aside(p, side * offsets[k][i]); return { ...p, track: offsets[k][i], x, z }; }));
   // the corners: where another street meets Market
   const names = new Set([...WESTBOUND, ...EASTBOUND]), others = new Set(roads.edges.filter((e) => e.name !== 'Market St').flatMap((e) => [e.a, e.b]));
   const cornerPoints = [];
   for (const id of names) { const m = by.get(id); if (others.has(m.a)) cornerPoints.push(m.points[0]); if (others.has(m.b)) cornerPoints.push(m.points.at(-1)); }
-  const depth = createRoadDepth(roads, { reach: 12 }), inRoad = createPoleCheck(roads);
+  const depth = roadDepth, inRoad = createPoleCheck(near);
+  yield;
   const poles = [], spans = [];
-  for (let s = WIRE.poleEvery / 2; s < middle.at(-1).s; s += WIRE.poleEvery) {
-    const p = middle[Math.round(s / TRACK.step)];
-    if (cornerPoints.some(([x, z]) => Math.hypot(x - p.x, z - p.z) < WIRE.clearOfCorner)) continue;
+  // a pair of poles across the street at sample p, or null where a corner, a building or the road is in the way
+  const station = (p) => {
+    if (!p || cornerPoints.some(([x, z]) => Math.hypot(x - p.x, z - p.z) < WIRE.clearOfCorner)) return null;
     // walk out from the middle on each side to the first metre past the curb, then the setback onto the sidewalk
     const pair = [];
     for (const side of [-1, 1]) {
@@ -119,7 +139,17 @@ export function upperMarketSite(roads, blocked = () => false) {
       const [x, z] = aside(p, side * (d + WIRE.curbSetback));
       pair.push({ x, z, side });
     }
-    if (pair.every((q) => depth(q.x, q.z) < 0 && depth(q.x, q.z) > -2.5 && !blocked(q.x, q.z, 0.3) && !inRoad(q.x, q.z))) { poles.push(...pair); spans.push({ at: p, poles: pair }); }
+    return pair.every((q) => depth(q.x, q.z) < 0 && depth(q.x, q.z) > -2.5 && !blocked(q.x, q.z, 0.3) && !inRoad(q.x, q.z)) ? pair : null;
+  };
+  for (let s = WIRE.poleEvery / 2; s < middle.at(-1).s; s += WIRE.poleEvery) {
+    // the station, or the nearest one up to half a span either way that passes (no stretch of wire left unheld)
+    const at = Math.round(s / TRACK.step), reach = Math.round(WIRE.poleEvery / 2 / TRACK.step);
+    for (let k = 0; k <= 2 * reach; k++) {
+      const i = k % 2 ? at + Math.ceil(k / 2) : at - k / 2;
+      const p = middle[Math.min(middle.length - 1, Math.max(0, i))], pair = station(p);
+      if (pair) { poles.push(...pair); spans.push({ at: p, poles: pair }); break; }
+    }
+    yield;
   }
   // The flag: in the corner west of Castro Street and south of Market (between Market running southwest and Castro running
   // south from their corner), the nearest spot at least 4 m from any road and clear of buildings.
