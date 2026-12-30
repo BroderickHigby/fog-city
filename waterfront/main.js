@@ -2607,7 +2607,7 @@ async function start() {
   let raceEndOf = null; // (the race whose list was opened: closed, it stays closed)
   /** Once a frame: the list after a race with a result card (the opening race's own comes from sticky/index.js), and its count. */
   function raceEndFrame(dt) {
-    const after = mode === 'driver' && !walking.player ? race.afterRace?.({ long: trainer.connected() }) : null; // (a trainer rider goes on to the long courses: race/next-course.mjs longOnId)
+    const after = mode === 'driver' && !walking.player && !missions()?.story.ending() ? race.afterRace?.({ long: trainer.connected() }) : null; // (a trainer rider goes on to the long courses: race/next-course.mjs longOnId)
     if (after && after.key !== raceEndOf) {
       raceEndOf = after.key;
       // (an opening race that was left is the opening race again: its reward, and no stake)
@@ -2617,9 +2617,9 @@ async function start() {
     }
     raceEnd.frame(dt);
   }
-  /** Something else began some other way (a race, a mission, a challenge): the list goes. (On foot, a rider, the map: `away` above.) */
+  /** Something else began some other way (a race, a mission, a challenge, the last card of the story): the list goes. (On foot, a rider, the map: `away` above.) */
   const raceEndStale = () => !['idle', 'result'].includes(race.phase?.() ?? 'idle') || race.listOpen() || multiplayer?.racing()
-    || missions()?.live?.() || ['count', 'run'].includes(globalThis.__fogPlayground?.phase?.());
+    || missions()?.live?.() || missions()?.story.ending() || ['count', 'run'].includes(globalThis.__fogPlayground?.phase?.());
   function trainerRaceHints() {
     if (!trainer.connected() || mode !== 'driver' || walking.player) { trainer.hint(''); return; }
     const phase = race.phase?.() ?? 'idle';
