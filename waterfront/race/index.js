@@ -1127,9 +1127,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   /** One press of Start race (the button, T, or the gamepad's View button). */
   function startPress(car, blocked = null) {
     // (the list after a race is up, race-end/: the Race button, T and View open the races, as always, and start nothing by themselves;
-    // while the result card is up that list has them all)
-    if (globalThis.__fogRaceEnd?.up?.()) { if (state.phase === 'result' && !wasLeft(state)) return false; globalThis.__fogRaceEnd.close(); }
-    if (wasLeft(state)) { const r = stopRace(state); state = r.state; handle(r.events, car); } // (another race, right away: the last one is over)
+    // the result card goes as well)
+    const afterList = Boolean(globalThis.__fogRaceEnd?.up?.());
+    if (afterList) globalThis.__fogRaceEnd.close();
+    if (wasLeft(state) || (afterList && state.phase === 'result')) { const r = stopRace(state); state = r.state; handle(r.events, car); } // (another race, right away: the last one is over)
     if (state.phase !== 'idle' && state.phase !== 'offered') return false;
     // The course list first (nearest first); one more press (the button, T, View or Enter) starts the first.
     if (blocked) { menu.close(); return false; }
@@ -1403,12 +1404,12 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       return pickCourse(next.id);
     },
     /**
-     * What the list after a race goes on from (race-end/): { key (this race's), now (its course), next ({ id, name,
+     * What the list after a race goes on from (race-end/): { key (this race's), now (its course), opening (it was the opening race, left), next ({ id, name,
      * level } or null) } while the result card is up, or just after the player left a race (that has no card), else null. The opening race has no card: sticky/index.js offers its own choice.
      */
     afterRace(options = {}) {
       if (state.phase !== 'result' || (state.openingRun && !wasLeft(state))) return null;
-      return { key: 'race:' + state.raceId, now: course?.id ?? null, next: this.followOnCourse(null, options) };
+      return { key: 'race:' + state.raceId, now: course?.id ?? null, opening: Boolean(state.openingRun), next: this.followOnCourse(null, options) };
     },
     /**
      * The gamepad's A and B (press edges). In the list of races, which a press of View opened: the marked race, the list goes.
