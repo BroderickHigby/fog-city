@@ -1,0 +1,1504 @@
+{
+ "measured": "2026-12-30",
+ "rows": [
+  {
+   "id": "c2208000",
+   "a": "n27164000",
+   "b": "n27347000",
+   "name": "15th Ave",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 9.3,
+   "rightOfWayLessSidewalks": 9.3,
+   "kerbToKerb": 9.24,
+   "points": [
+    [
+     -6858.85,
+     4144.04
+    ],
+    [
+     -6864.12,
+     4168.51
+    ],
+    [
+     -6875.39,
+     4188.51
+    ],
+    [
+     -6887.26,
+     4199.84
+    ],
+    [
+     -6895.08,
+     4206.06
+    ],
+    [
+     -6898.71,
+     4221.57
+    ]
+   ]
+  },
+  {
+   "id": "c4475000",
+   "a": "n27112000",
+   "b": "n32883000",
+   "name": "Cragmont Ave",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 9.2,
+   "rightOfWayLessSidewalks": 9.15,
+   "kerbToKerb": 9.15,
+   "points": [
+    [
+     -6603.37,
+     4959.15
+    ],
+    [
+     -6560.17,
+     4949.36
+    ],
+    [
+     -6528.39,
+     4955.11
+    ],
+    [
+     -6513,
+     4967.01
+    ]
+   ]
+  },
+  {
+   "id": "c4733000",
+   "a": "n27049000",
+   "b": "n27052000",
+   "name": "Devonshire Way",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 9.1,
+   "rightOfWayLessSidewalks": 9.45,
+   "kerbToKerb": 8.84,
+   "points": [
+    [
+     -5887.09,
+     4492.11
+    ],
+    [
+     -5854.96,
+     4461.22
+    ],
+    [
+     -5840.83,
+     4443.74
+    ],
+    [
+     -5830.27,
+     4422.03
+    ],
+    [
+     -5824.3,
+     4408.91
+    ],
+    [
+     -5812.86,
+     4397.49
+    ],
+    [
+     -5801.07,
+     4391.57
+    ]
+   ]
+  },
+  {
+   "id": "c5405000",
+   "a": "n27118000",
+   "b": "n23189000",
+   "name": "Fanning Way",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 9.1,
+   "rightOfWayLessSidewalks": 9.14,
+   "kerbToKerb": 9.14,
+   "points": [
+    [
+     -6809.88,
+     5075.09
+    ],
+    [
+     -6855.58,
+     5139.48
+    ],
+    [
+     -6861.74,
+     5150.2
+    ],
+    [
+     -6864.38,
+     5159.69
+    ],
+    [
+     -6865.34,
+     5172.3
+    ],
+    [
+     -6874.24,
+     5179.33
+    ]
+   ]
+  },
+  {
+   "id": "c7082000",
+   "a": "n27069000",
+   "b": "n27070000",
+   "name": "Hugo St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 9.1,
+   "rightOfWayLessSidewalks": 9.15,
+   "kerbToKerb": 9.14,
+   "points": [
+    [
+     -5641.79,
+     3345.97
+    ],
+    [
+     -5740.83,
+     3351.5
+    ]
+   ]
+  },
+  {
+   "id": "c7083000",
+   "a": "n27070000",
+   "b": "n27081000",
+   "name": "Hugo St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 9.1,
+   "rightOfWayLessSidewalks": 9.15,
+   "kerbToKerb": 9.14,
+   "points": [
+    [
+     -5740.83,
+     3351.5
+    ],
+    [
+     -5835.28,
+     3356.77
+    ]
+   ]
+  },
+  {
+   "id": "c7084000",
+   "a": "n27081000",
+   "b": "n27082000",
+   "name": "Hugo St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 9.1,
+   "rightOfWayLessSidewalks": 9.15,
+   "kerbToKerb": 9.14,
+   "points": [
+    [
+     -5835.28,
+     3356.77
+    ],
+    [
+     -5929.54,
+     3362.04
+    ]
+   ]
+  },
+  {
+   "id": "c7085000",
+   "a": "n27082000",
+   "b": "n27085000",
+   "name": "Hugo St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 9.1,
+   "rightOfWayLessSidewalks": 9.15,
+   "kerbToKerb": 9.14,
+   "points": [
+    [
+     -5929.54,
+     3362.04
+    ],
+    [
+     -6024.03,
+     3367.32
+    ]
+   ]
+  },
+  {
+   "id": "c7086000",
+   "a": "n27085000",
+   "b": "n27086000",
+   "name": "Hugo St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 9.1,
+   "rightOfWayLessSidewalks": 9.15,
+   "kerbToKerb": 9.14,
+   "points": [
+    [
+     -6024.03,
+     3367.32
+    ],
+    [
+     -6118.39,
+     3372.59
+    ]
+   ]
+  },
+  {
+   "id": "c7087000",
+   "a": "n27086000",
+   "b": "n27151000",
+   "name": "Hugo St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 9.1,
+   "rightOfWayLessSidewalks": 9.15,
+   "kerbToKerb": 9.14,
+   "points": [
+    [
+     -6118.39,
+     3372.59
+    ],
+    [
+     -6212.63,
+     3377.86
+    ]
+   ]
+  },
+  {
+   "id": "c7842000",
+   "a": "n51504000",
+   "b": "n27074000",
+   "name": "Kirkham St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -5889.98,
+     3879.01
+    ],
+    [
+     -5995.34,
+     3884.83
+    ]
+   ]
+  },
+  {
+   "id": "c7843000",
+   "a": "n27074000",
+   "b": "n27077000",
+   "name": "Kirkham St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -5995.34,
+     3884.83
+    ],
+    [
+     -6089.73,
+     3890.04
+    ]
+   ]
+  },
+  {
+   "id": "c7844000",
+   "a": "n27077000",
+   "b": "n27141000",
+   "name": "Kirkham St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6089.73,
+     3890.04
+    ],
+    [
+     -6183.97,
+     3895.25
+    ]
+   ]
+  },
+  {
+   "id": "c7845000",
+   "a": "n27141000",
+   "b": "n27142000",
+   "name": "Kirkham St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6183.97,
+     3895.25
+    ],
+    [
+     -6278.13,
+     3900.45
+    ]
+   ]
+  },
+  {
+   "id": "c7847000",
+   "a": "n27145000",
+   "b": "n27146000",
+   "name": "Kirkham St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6372.32,
+     3905.66
+    ],
+    [
+     -6466.67,
+     3910.87
+    ]
+   ]
+  },
+  {
+   "id": "c7848000",
+   "a": "n27146000",
+   "b": "n27158000",
+   "name": "Kirkham St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6466.67,
+     3910.87
+    ],
+    [
+     -6560.83,
+     3916.08
+    ]
+   ]
+  },
+  {
+   "id": "c7849000",
+   "a": "n27158000",
+   "b": "n27159000",
+   "name": "Kirkham St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6560.83,
+     3916.08
+    ],
+    [
+     -6655.28,
+     3921.3
+    ]
+   ]
+  },
+  {
+   "id": "c7850000",
+   "a": "n27159000",
+   "b": "n27166000",
+   "name": "Kirkham St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6655.28,
+     3921.3
+    ],
+    [
+     -6749.66,
+     3926.52
+    ]
+   ]
+  },
+  {
+   "id": "c7851000",
+   "a": "n27166000",
+   "b": "n27167000",
+   "name": "Kirkham St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6749.66,
+     3926.52
+    ],
+    [
+     -6844.24,
+     3931.85
+    ]
+   ]
+  },
+  {
+   "id": "c7852000",
+   "a": "n27167000",
+   "b": "n27351000",
+   "name": "Kirkham St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6844.24,
+     3931.85
+    ],
+    [
+     -6935.63,
+     3937
+    ]
+   ]
+  },
+  {
+   "id": "c7853000",
+   "a": "n27351000",
+   "b": "n27353000",
+   "name": "Kirkham St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6935.63,
+     3937
+    ],
+    [
+     -7041.86,
+     3942.98
+    ]
+   ]
+  },
+  {
+   "id": "c7854000",
+   "a": "n27353000",
+   "b": "n27354000",
+   "name": "Kirkham St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -7041.86,
+     3942.98
+    ],
+    [
+     -7136.28,
+     3948.3
+    ]
+   ]
+  },
+  {
+   "id": "c7855000",
+   "a": "n27354000",
+   "b": "n27363000",
+   "name": "Kirkham St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -7136.28,
+     3948.3
+    ],
+    [
+     -7230.72,
+     3953.62
+    ]
+   ]
+  },
+  {
+   "id": "c7856000",
+   "a": "n27363000",
+   "b": "n27364000",
+   "name": "Kirkham St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -7230.72,
+     3953.62
+    ],
+    [
+     -7320.32,
+     3958.67
+    ]
+   ]
+  },
+  {
+   "id": "c8186000",
+   "a": "n27104000",
+   "b": "n27105000",
+   "name": "Lawton St",
+   "lanes": 2,
+   "was": 11.4,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6172.48,
+     4102.49
+    ],
+    [
+     -6266.72,
+     4107.68
+    ]
+   ]
+  },
+  {
+   "id": "c8187000",
+   "a": "n27105000",
+   "b": "n32840000",
+   "name": "Lawton St",
+   "lanes": 2,
+   "was": 11.4,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6266.72,
+     4107.68
+    ],
+    [
+     -6310.09,
+     4110.08
+    ]
+   ]
+  },
+  {
+   "id": "c8188000",
+   "a": "n32840000",
+   "b": "n27109000",
+   "name": "Lawton St",
+   "lanes": 2,
+   "was": 11.4,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6310.09,
+     4110.08
+    ],
+    [
+     -6360.83,
+     4112.88
+    ]
+   ]
+  },
+  {
+   "id": "c8189000",
+   "a": "n27109000",
+   "b": "n27110000",
+   "name": "Lawton St",
+   "lanes": 2,
+   "was": 11.4,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6360.83,
+     4112.88
+    ],
+    [
+     -6455.3,
+     4118.09
+    ]
+   ]
+  },
+  {
+   "id": "c8190000",
+   "a": "n27110000",
+   "b": "n27128000",
+   "name": "Lawton St",
+   "lanes": 2,
+   "was": 11.4,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6455.3,
+     4118.09
+    ],
+    [
+     -6549.34,
+     4123.28
+    ]
+   ]
+  },
+  {
+   "id": "c8191000",
+   "a": "n27128000",
+   "b": "n27130000",
+   "name": "Lawton St",
+   "lanes": 2,
+   "was": 11.4,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6549.34,
+     4123.28
+    ],
+    [
+     -6643.65,
+     4128.48
+    ]
+   ]
+  },
+  {
+   "id": "c8192000",
+   "a": "n27130000",
+   "b": "n27162000",
+   "name": "Lawton St",
+   "lanes": 2,
+   "was": 11.4,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6643.65,
+     4128.48
+    ],
+    [
+     -6738.16,
+     4133.7
+    ]
+   ]
+  },
+  {
+   "id": "c8469000",
+   "a": "n27348000",
+   "b": "n27328000",
+   "name": "Lomita Ave",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 9.2,
+   "rightOfWayLessSidewalks": 9.16,
+   "kerbToKerb": 9.16,
+   "points": [
+    [
+     -6960.03,
+     4127.81
+    ],
+    [
+     -6967.87,
+     4180.78
+    ],
+    [
+     -6982.24,
+     4225.83
+    ],
+    [
+     -7007.84,
+     4273.54
+    ],
+    [
+     -7023.39,
+     4290.45
+    ]
+   ]
+  },
+  {
+   "id": "c9333000",
+   "a": "n27103000",
+   "b": "n32839000",
+   "name": "Moraga St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6255.2,
+     4314.32
+    ],
+    [
+     -6297.61,
+     4316.7
+    ]
+   ]
+  },
+  {
+   "id": "c9334000",
+   "a": "n32839000",
+   "b": "n27106000",
+   "name": "Moraga St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6297.61,
+     4316.7
+    ],
+    [
+     -6349.37,
+     4319.62
+    ]
+   ]
+  },
+  {
+   "id": "c9335000",
+   "a": "n27106000",
+   "b": "n27108000",
+   "name": "Moraga St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6349.37,
+     4319.62
+    ],
+    [
+     -6443.83,
+     4324.94
+    ]
+   ]
+  },
+  {
+   "id": "c9336000",
+   "a": "n27108000",
+   "b": "n27126000",
+   "name": "Moraga St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6443.83,
+     4324.94
+    ],
+    [
+     -6538.01,
+     4330.24
+    ]
+   ]
+  },
+  {
+   "id": "c9337000",
+   "a": "n27126000",
+   "b": "n27129000",
+   "name": "Moraga St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6538.01,
+     4330.24
+    ],
+    [
+     -6632.34,
+     4335.56
+    ]
+   ]
+  },
+  {
+   "id": "c9338000",
+   "a": "n27129000",
+   "b": "n27138000",
+   "name": "Moraga St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6632.34,
+     4335.56
+    ],
+    [
+     -6726.67,
+     4340.87
+    ]
+   ]
+  },
+  {
+   "id": "c9339000",
+   "a": "n27138000",
+   "b": "n51505000",
+   "name": "Moraga St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": null,
+   "kerbToKerb": null,
+   "points": [
+    [
+     -6726.67,
+     4340.87
+    ],
+    [
+     -6762.98,
+     4342.92
+    ]
+   ],
+   "followsStreet": true
+  },
+  {
+   "id": "c9644000",
+   "a": "n27102000",
+   "b": "n27107000",
+   "name": "Noriega St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6243.73,
+     4522.86
+    ],
+    [
+     -6338.12,
+     4527.47
+    ]
+   ]
+  },
+  {
+   "id": "c9645000",
+   "a": "n27107000",
+   "b": "n27100000",
+   "name": "Noriega St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6338.12,
+     4527.47
+    ],
+    [
+     -6432.16,
+     4532.06
+    ]
+   ]
+  },
+  {
+   "id": "c9646000",
+   "a": "n27100000",
+   "b": "n27125000",
+   "name": "Noriega St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6432.16,
+     4532.06
+    ],
+    [
+     -6526.64,
+     4536.67
+    ]
+   ]
+  },
+  {
+   "id": "c9651000",
+   "a": "n27319000",
+   "b": "n27320000",
+   "name": "Noriega St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -7101.95,
+     4569.12
+    ],
+    [
+     -7196.31,
+     4574.34
+    ]
+   ]
+  },
+  {
+   "id": "c10003000",
+   "a": "n27310000",
+   "b": "n27315000",
+   "name": "Ortega St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6996.13,
+     4770.51
+    ],
+    [
+     -7090.56,
+     4775.82
+    ]
+   ]
+  },
+  {
+   "id": "c10004000",
+   "a": "n27315000",
+   "b": "n27317000",
+   "name": "Ortega St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -7090.56,
+     4775.82
+    ],
+    [
+     -7137.72,
+     4778.47
+    ]
+   ]
+  },
+  {
+   "id": "c10005000",
+   "a": "n27317000",
+   "b": "n27318000",
+   "name": "Ortega St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -7137.72,
+     4778.47
+    ],
+    [
+     -7184.91,
+     4781.12
+    ]
+   ]
+  },
+  {
+   "id": "c9997000",
+   "a": "n27092000",
+   "b": "n27097000",
+   "name": "Ortega St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6232.42,
+     4728.37
+    ],
+    [
+     -6326.76,
+     4733.71
+    ]
+   ]
+  },
+  {
+   "id": "c9998000",
+   "a": "n27097000",
+   "b": "n27098000",
+   "name": "Ortega St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6326.76,
+     4733.71
+    ],
+    [
+     -6420.77,
+     4739.04
+    ]
+   ]
+  },
+  {
+   "id": "c9999000",
+   "a": "n27098000",
+   "b": "n27113000",
+   "name": "Ortega St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6420.77,
+     4739.04
+    ],
+    [
+     -6512.55,
+     4744.24
+    ]
+   ]
+  },
+  {
+   "id": "c10083000",
+   "a": "n27089000",
+   "b": "n27094000",
+   "name": "Pacheco St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6315.33,
+     4940.69
+    ],
+    [
+     -6409.17,
+     4945.89
+    ]
+   ]
+  },
+  {
+   "id": "c10084000",
+   "a": "n27094000",
+   "b": "n32882000",
+   "name": "Pacheco St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 9.1,
+   "rightOfWayLessSidewalks": 9.14,
+   "kerbToKerb": 9.14,
+   "points": [
+    [
+     -6409.17,
+     4945.89
+    ],
+    [
+     -6427.35,
+     4947.2
+    ],
+    [
+     -6440.11,
+     4937.14
+    ],
+    [
+     -6460.26,
+     4916.54
+    ]
+   ]
+  },
+  {
+   "id": "c10085000",
+   "a": "n32882000",
+   "b": "n27099000",
+   "name": "Pacheco St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 9.1,
+   "rightOfWayLessSidewalks": 9.14,
+   "kerbToKerb": 9.14,
+   "points": [
+    [
+     -6460.26,
+     4916.54
+    ],
+    [
+     -6509.76,
+     4865.93
+    ]
+   ]
+  },
+  {
+   "id": "c10086000",
+   "a": "n27099000",
+   "b": "n27116000",
+   "name": "Pacheco St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 9.2,
+   "rightOfWayLessSidewalks": 9.26,
+   "kerbToKerb": 9.19,
+   "points": [
+    [
+     -6509.76,
+     4865.93
+    ],
+    [
+     -6534.3,
+     4855.5
+    ],
+    [
+     -6576.46,
+     4848.88
+    ],
+    [
+     -6592.7,
+     4834.42
+    ],
+    [
+     -6608.01,
+     4805.35
+    ]
+   ]
+  },
+  {
+   "id": "c10087000",
+   "a": "n27116000",
+   "b": "n27122000",
+   "name": "Pacheco St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 9.1,
+   "rightOfWayLessSidewalks": 9.14,
+   "kerbToKerb": 9.14,
+   "points": [
+    [
+     -6608.01,
+     4805.35
+    ],
+    [
+     -6640.54,
+     4725.61
+    ]
+   ]
+  },
+  {
+   "id": "c10088000",
+   "a": "n27122000",
+   "b": "n27131000",
+   "name": "Pacheco St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 9.1,
+   "rightOfWayLessSidewalks": 9.14,
+   "kerbToKerb": 9.14,
+   "points": [
+    [
+     -6640.54,
+     4725.61
+    ],
+    [
+     -6674.8,
+     4651.76
+    ],
+    [
+     -6680.59,
+     4641.61
+    ],
+    [
+     -6691.88,
+     4628.99
+    ],
+    [
+     -6703.6,
+     4620.32
+    ],
+    [
+     -6716.84,
+     4614.56
+    ],
+    [
+     -6728.18,
+     4611.92
+    ],
+    [
+     -6736.91,
+     4612.26
+    ]
+   ]
+  },
+  {
+   "id": "c10090000",
+   "a": "n27307000",
+   "b": "n27309000",
+   "name": "Pacheco St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6885.65,
+     4972.35
+    ],
+    [
+     -6984.65,
+     4977.85
+    ]
+   ]
+  },
+  {
+   "id": "c10091000",
+   "a": "n27309000",
+   "b": "n27312000",
+   "name": "Pacheco St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -6984.65,
+     4977.85
+    ],
+    [
+     -7079.11,
+     4983.09
+    ]
+   ]
+  },
+  {
+   "id": "c10092000",
+   "a": "n27312000",
+   "b": "n27313000",
+   "name": "Pacheco St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -7079.11,
+     4983.09
+    ],
+    [
+     -7126.29,
+     4985.71
+    ]
+   ]
+  },
+  {
+   "id": "c10093000",
+   "a": "n27313000",
+   "b": "n27316000",
+   "name": "Pacheco St",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -7126.29,
+     4985.71
+    ],
+    [
+     -7173.47,
+     4988.33
+    ]
+   ]
+  },
+  {
+   "id": "c10291000",
+   "a": "n26308000",
+   "b": "n26310000",
+   "name": "Parnassus Ave",
+   "lanes": 2,
+   "was": 11.4,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -5330.1,
+     3461.75
+    ],
+    [
+     -5440.1,
+     3478.44
+    ],
+    [
+     -5467.84,
+     3488.49
+    ]
+   ]
+  },
+  {
+   "id": "c10292001",
+   "a": "n26310000",
+   "b": "n54182000",
+   "name": "Parnassus Ave",
+   "lanes": 2,
+   "was": 11.4,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": null,
+   "kerbToKerb": null,
+   "points": [
+    [
+     -5467.84,
+     3488.49
+    ],
+    [
+     -5490.55,
+     3496.84
+    ]
+   ],
+   "followsStreet": true
+  },
+  {
+   "id": "c10293000",
+   "a": "n27060000",
+   "b": "n27065000",
+   "name": "Parnassus Ave",
+   "lanes": 2,
+   "was": 11.4,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -5546.12,
+     3516.83
+    ],
+    [
+     -5648.04,
+     3553.73
+    ],
+    [
+     -5820.96,
+     3615.48
+    ]
+   ]
+  },
+  {
+   "id": "c10294000",
+   "a": "n27065000",
+   "b": "n27072000",
+   "name": "Parnassus Ave",
+   "lanes": 2,
+   "was": 11.4,
+   "widthM": 15.2,
+   "rightOfWayLessSidewalks": 15.24,
+   "kerbToKerb": 15.24,
+   "points": [
+    [
+     -5820.96,
+     3615.48
+    ],
+    [
+     -5913.67,
+     3648.59
+    ]
+   ]
+  },
+  {
+   "id": "c10295000",
+   "a": "n27072000",
+   "b": "n27075000",
+   "name": "Parnassus Ave",
+   "lanes": 2,
+   "was": 11.4,
+   "widthM": 15.3,
+   "rightOfWayLessSidewalks": 15.26,
+   "kerbToKerb": 15.25,
+   "points": [
+    [
+     -5913.67,
+     3648.59
+    ],
+    [
+     -6006.82,
+     3677.99
+    ]
+   ]
+  },
+  {
+   "id": "c10887000",
+   "a": "n27119000",
+   "b": "n27120000",
+   "name": "Radio Ter",
+   "lanes": 2,
+   "was": 11,
+   "widthM": 9.1,
+   "rightOfWayLessSidewalks": 9.14,
+   "kerbToKerb": 9.14,
+   "points": [
+    [
+     -6794.69,
+     4948.92
+    ],
+    [
+     -6782.57,
+     4964.53
+    ],
+    [
+     -6768.57,
+     4982.84
+    ],
+    [
+     -6753.25,
+     4991.63
+    ]
+   ]
+  }
+ ]
+}
