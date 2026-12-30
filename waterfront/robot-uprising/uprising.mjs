@@ -53,10 +53,19 @@ function next(s) {
 /** The parts of a robot that come off, as bits of `r.lost`. */
 export const LOST = Object.freeze({ head: 1, chest: 2, armR: 4, armL: 8, legR: 16, legL: 32 });
 const LEGS = LOST.legR | LOST.legL;
-/** The part of a robot at a point (world): by its height, and by how far to the robot's own right it is. */
-export function partAt(r, p) {
-  const h = p.y - r.y + (r.drop ?? 0), right = (p.x - r.x) * Math.cos(r.heading) + (p.z - r.z) * Math.sin(r.heading), s = (Math.abs(right) < .02 ? r.side : right) > 0 ? 'R' : 'L';
-  return h > 1.48 ? 'head' : h < .86 ? 'leg' + s : Math.abs(right) > .16 ? 'arm' + s : 'chest';
+/** Where the parts stand on a robot's own ground plan: m to its right, and how wide (radius). */
+const PLAN = Object.freeze({ chest: [0, .17], armR: [.25, .09], armL: [-.25, .09], legR: [.1, .1], legL: [-.1, .1] }), LEG = ['legR', 'legL'], TRUNK = ['chest', 'armR', 'armL'];
+/** The part that a shot along `d` (none: from the front) takes at the point p (world, where it passes the robot's middle line): the first one still there that it meets, or else the nearest. */
+export function partAt(r, p, d = null) {
+  const h = p.y - r.y + (r.drop ?? 0), c = Math.cos(r.heading), k = Math.sin(r.heading), dx = p.x - r.x, dz = p.z - r.z; if (h > 1.48) return 'head';
+  // (all in the robot's own plan: how far to its right and ahead of it; through the very middle it is a leg by chance)
+  const l = d ? Math.hypot(d.x, d.z) : 0, dr = l ? (d.x * c + d.z * k) / l : 0, da = l ? (d.x * k - d.z * c) / l : -1, across = dx * c + dz * k, right = Math.abs(across) < .02 ? r.side * .02 : across, ahead = dx * k - dz * c;
+  const parts = h < .86 ? LEG : TRUNK, there = parts.filter((x) => !(r.lost & LOST[x])); let best = null, least = Infinity;
+  for (const part of there.length ? there : parts) {
+    const [x, wide] = PLAN[part], off = Math.abs((x - right) * da + ahead * dr), at = off < wide ? (x - right) * dr - ahead * da - Math.sqrt(wide * wide - off * off) : 1 + off - wide;
+    if (at < least) { least = at; best = part; }
+  }
+  return best;
 }
 /** What comes off for a hit on `part`: that part, or the nearest one that is still there. */
 function spare(r, part) {
@@ -194,7 +203,7 @@ export function hit(s, r, damage, push = { x: 0, z: 0 }, at = null, burn = 0) {
   r.vx += push.x; r.vz += push.z;
   // (only metal comes off: one still turning is half a person)
   if (r.morph >= 1 && r.phase !== 'back' && r.phase !== 'home' && (r.torn += damage) >= TUNE.tear) {
-    const part = spare(r, at ? partAt(r, at) : 'chest'); r.torn = 0;
+    const part = spare(r, at ? partAt(r, at, push) : 'chest'); r.torn = 0;
     if (part) { r.lost |= LOST[part]; s.events.push({ type: 'part', robot: r, part, vx: push.x, vz: push.z }); }
   }
   if (r.phase !== 'turn') { r.phase = 'stagger'; r.t = 0; }
