@@ -43,6 +43,7 @@ test('in a race, Get out only when Y gets him out: the race lets him and the car
   const canLeave = (o) => padY({ locked: true, ...o }) === 'door';
   assert.equal(canLeave({ canLeave: true, speed: 0.5 }), true);
   assert.equal(canLeave({ canLeave: true, speed: 20 }), false, 'moving: Y fires a rocket or is refused');
+  assert.equal(canLeave({ canLeave: true, speed: Math.hypot(0.2, 3) }), false, 'sliding sideways: main.js gives padY the whole speed, Math.hypot(speed, lateral)');
   assert.equal(text(barChips({ ...drive, race: true, canLeave: canLeave({ canLeave: true, speed: 20 }) }, 'pad')), 'RT Gas · LT Brake · RB Drift · A Boost');
 });
 
