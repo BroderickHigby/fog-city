@@ -1033,9 +1033,11 @@ final class DriveSession {
             let first: Int = runner.sync { loop in loop.core.firstSong(titles: titles, last: lastFirst, random: pick) } ?? 0
             if titles.indices.contains(first) { UserDefaults.standard.set(titles[first], forKey: AppModel.Keys.firstSong) }
             // the car's own loops from the sound bank, as the game's car-sound.mjs plays them
-            let carLoops: [URL?] = CarVoice.clips.map { id in manifest.audio.bank?[id].map { dir.appendingPathComponent($0) } }
+            let bank: [String: String] = manifest.audio.bank ?? [:]
+            let carLoops: [URL?] = CarVoice.clips.map { (id: String) -> URL? in bank[id].map { dir.appendingPathComponent($0) } }
             // the NOS's own sounds, rendered by the game's nos-sound.mjs (bang, surge, click, purge, the jet)
-            let nosSounds: [URL?] = NosVoice.sounds.map { id in manifest.audio.nos?[id].map { dir.appendingPathComponent($0) } }
+            let nosFiles: [String: String] = manifest.audio.nos ?? [:]
+            let nosSounds: [URL?] = NosVoice.sounds.map { (id: String) -> URL? in nosFiles[id].map { dir.appendingPathComponent($0) } }
             let sound = DriveAudio(chord: runner.sync { $0.core.humChord } ?? [], tracks: tracks, first: first, carLoops: carLoops, nosSounds: nosSounds)
             // the race's start chimes: the count's three notes and Go, rendered by the game's own code
             let rate = sound.sampleRate

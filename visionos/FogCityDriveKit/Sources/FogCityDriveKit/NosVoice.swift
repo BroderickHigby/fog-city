@@ -86,7 +86,7 @@ public final class NosMixer {
 
     public init(sounds: [[[Float]]], clipRate: Double, sampleRate: Double) {
         let n = NosVoice.sounds.count
-        self.sounds = (0..<n).map { i in
+        self.sounds = (0..<n).map { (i: Int) -> [[Float]] in
             guard i < sounds.count, sounds[i].count == 2, sounds[i][0].count == sounds[i][1].count else { return [[], []] }
             return sounds[i]
         }
