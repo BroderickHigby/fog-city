@@ -18,7 +18,7 @@ import { RIDER, GRADE, CAR_GEARS, DEFAULT_GEAR, DEFAULT_HILLS, EFFORT, refWatts,
 import { raceTop, RACE_PACE } from './race-pace.mjs';
 import { PAINTS, DEFAULT_PAINT } from './bike-model.js';
 import { createTrainerHud } from './hud.js';
-import { START_SECONDS, legsGoing, startHint, focusAfterConnect } from './start.mjs';
+import { legsStart, legsGoing, startHint, focusAfterConnect } from './start.mjs';
 import { createResistance, keptResistance } from './resistance.mjs';
 import { createZwiftPad } from './zwift-pad.mjs';
 import { createStrava, AUTH_KEY } from './strava.mjs';
@@ -439,8 +439,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     onBike: () => bike,
     /** The rider has been pedalling for a second and a half. */
     pedalling: () => pedalFor > 1.5,
-    /** The same with an easy spin: starts the drive from the start screen. */
-    startPedalling: () => startFor > START_SECONDS,
+    /** The same with an easy spin: starts the drive from the start screen. (front.js's FTP question, when it is on the screen, asks for more) */
+    startPedalling: () => legsStart({ spun: startFor, pushed: pedalFor, asking: startFor > 0 && Boolean(document.getElementById('trainer-front-ftp')?.getClientRects().length) }),
     watts: () => watts,
     /** A trainer or the simulator is connected (not only the keys on the bike). */
     connected: () => Boolean(powerSource()),

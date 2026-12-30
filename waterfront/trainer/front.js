@@ -78,11 +78,12 @@ export function attachTrainerFront({ after, doc = globalThis.document, nav = glo
   }
   function say(text) { status.textContent = text; }
   // (after the question, Enter or A goes to Start race again, not to this row's button)
-  // (early-race goes when the city is there: the menu's own first button has its place then)
+  // (once early-race is gone, the menu's own first button has its place)
   const startButton = () => doc.getElementById('early-race') ?? doc.querySelector('#intro .mc-front .mc-go') ?? button;
   const backToStart = () => startButton().focus({ preventScroll: true });
-  // (a trainer is chosen: on to the FTP question, or to Start race. Left on this row's button, A asked for a trainer again)
-  const moveOn = () => focusAfterConnect({ active: doc.activeElement, button, body: doc.body, next: form.hidden ? startButton() : input })?.focus({ preventScroll: true });
+  // (a trainer is chosen: on to the FTP question's Save, or to Start race. Left on this row's button, A asked for a trainer
+  // again; in the number box A does nothing)
+  const moveOn = () => focusAfterConnect({ active: doc.activeElement, button, body: doc.body, next: form.hidden ? startButton() : form.querySelector('.tf-save') })?.focus({ preventScroll: true });
 
   async function connect() {
     // the game is there: its own connect (its failures show in its words, here and in Options)

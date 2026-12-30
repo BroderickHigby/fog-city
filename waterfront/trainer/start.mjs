@@ -8,6 +8,12 @@ export const START_SECONDS = 1.5;
 /** How long the legs have been going, after `dt` more seconds. Below START_WATTS, or with no fresh reading, it is 0. */
 export const legsGoing = (held, watts, dt) => (watts >= START_WATTS ? held + dt : 0);
 
+/**
+ * Do the legs start the drive? `spun`: seconds of an easy spin (legsGoing), `pushed`: seconds of hard pedalling. While the
+ * start menu asks for the FTP (`asking`), an easy spin does not take the question away from a rider who is answering it.
+ */
+export const legsStart = ({ spun, pushed, asking }) => (asking ? pushed : spun) > START_SECONDS;
+
 /** The watts behind a connected trainer, once there are any: the rider sees that the pedalling arrives. */
 export const startHint = (watts) => (watts > 0 ? `${Math.round(watts)} W` : '');
 
