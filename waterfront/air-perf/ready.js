@@ -44,7 +44,8 @@ if (new URLSearchParams(globalThis.location?.search ?? '').get('buildSteps') ===
 // keep their share of the frame: phase.stretch is how many times longer than STRETCH_BASE_MS the frame's
 // own drawing takes, 1 on any machine at 30 frames a second or better (nothing changes there).
 //   - Drawing time is the frame interval less what the budgets themselves spent (phase.spend(ms)), so a
-//     wider budget does not make the next one wider still.
+//     wider budget does not make the next one wider still. The interval is taken by the clock: the time that the browser
+//     gives a frame can lie before the last one's loading work, and that picture seemed to have taken no time at all.
 //   - It is the least of the last STRETCH_FRAMES frames: one long frame does not widen anything.
 // Off with ?loadStretch=0.
 export const STRETCH_BASE_MS = 33;
@@ -148,7 +149,7 @@ phase.again = 0;
 if (typeof requestAnimationFrame === 'function' && typeof location !== 'undefined' && new URLSearchParams(location.search).get('loadStretch') !== '0') {
   const meter = createStretch();
   const purse = new URLSearchParams(location.search).get('share') !== '0' && typeof MessageChannel === 'function' ? createPurse() : null;
-  let last = 0, shared = false, began = 0, ended = 0, inside = 0, all = 0;
+  let last = 0, lastAt = 0, shared = false, began = 0, ended = 0, inside = 0, all = 0;
   phase.spend = (ms) => { meter.spend(ms); if (ms > 0) all += ms; if (shared) purse.spend(ms); };
   if (purse) {
     phase.room = (name, ms) => (shared ? purse.take(name, ms) : ms);
@@ -159,7 +160,9 @@ if (typeof requestAnimationFrame === 'function' && typeof location !== 'undefine
   if (drawn) drawn.port1.onmessage = () => { ended = performance.now(); inside = all; };
   const tick = (t) => {
     requestAnimationFrame(tick);
-    if (last) { phase.stretch = meter.frame(t - last); phase.drawMs = meter.drawMs(); }
+    const at = performance.now();
+    if (last) { phase.stretch = meter.frame(at - lastAt); phase.drawMs = meter.drawMs(); }
+    lastAt = at;
     if (purse) {
       const sharing = !phase.settling && !phase.whole && !phase.expecting && !(phase.drawMs > SLOW_DRAW_MS) && document.body?.classList.contains('playing') === true;
       if (sharing && !shared) purse.reset();

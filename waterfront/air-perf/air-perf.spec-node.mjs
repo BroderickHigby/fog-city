@@ -318,6 +318,27 @@ test('slow frames: the play budgets keep their share of a slow frame, and only a
   assert.equal(s, 16);
 });
 
+test('slow frames: a picture takes its time by the clock, not by the time that the browser gives a frame', async (t) => {
+  // A frame can have been given its time before the last one's loading work began. By these times such a picture took no time of its own, and one of
+  // them in eight made a quick computer of one that needs two seconds a picture: its budgets fell to a few milliseconds (GitHub's release check, 2026-12-30).
+  const names = ['__fcAirPhase', 'location', 'requestAnimationFrame'], was = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+  let time = 0, tick = null;
+  t.mock.method(performance, 'now', () => time);
+  const own = [undefined, { search: '?share=0' }, (run) => { tick = run; }];
+  names.forEach((name, i) => Object.defineProperty(globalThis, name, { value: own[i], configurable: true, writable: true }));
+  try {
+    const { phase, STRETCH_FRAMES, STRETCH_MAX } = await import('./ready.js?by-the-clock');
+    for (let i = 0; i < 3 * STRETCH_FRAMES; i++) {
+      time += i % 2 ? 700 : 2400; // (the pictures of a busy computer differ)
+      const given = time;
+      if (i % 2) { time += 1200; phase.spend(1200); } // the work that waited comes only then
+      tick(given);
+    }
+    assert.equal(phase.stretch, STRETCH_MAX);
+    assert.ok(phase.drawMs >= 700 && phase.drawMs <= 2400, `${phase.drawMs} ms`);
+  } finally { names.forEach((name, i) => { if (was[i]) Object.defineProperty(globalThis, name, was[i]); else delete globalThis[name]; }); }
+});
+
 test('the view warm-up hands the compile only what the camera can see', async () => {
   const T = await import('three');
   const { inView } = await import('./start-queue.js');
