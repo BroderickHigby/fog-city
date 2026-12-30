@@ -201,3 +201,13 @@ test('the crowd: whoever is far away moves in some ticks only, at the same pace 
   const gone = was.reduce((n, a) => n + a.gone, 0), pace = was.reduce((n, a) => n + a.v, 0);
   assert.ok(Math.abs(gone / pace - 1) < 0.08, `${gone.toFixed(0)} m walked, ${pace.toFixed(0)} m at their pace`);
 });
+
+test('a body lies on the curb, not in it: the ground under a joint is the high side of a cell that straddles a step (#835)', async () => {
+  const { bodyGround } = await import('./tumble.mjs');
+  // A 15 cm curb whose edge runs at x = 0.1, inside the cell around x = 0 (cells are 25 cm).
+  const curb = (x) => (x >= .1 ? .15 : 0);
+  const g = bodyGround({}, 0, (x) => curb(x), () => false);
+  for (const x of [.1, .12, .2, .3, .6]) assert.ok(g.height(x, 0) >= curb(x) - 1e-9, `at x ${x} the floor is ${g.height(x, 0)}, under the curb top ${curb(x)}`);
+  // The road beyond the cell stays the road: no lift far from the step.
+  assert.equal(g.height(-.6, 0), 0);
+});
