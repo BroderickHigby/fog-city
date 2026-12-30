@@ -46,7 +46,7 @@ export const NEAR_STUCK_MS = 6000;
 /**
  * A large file is no file that hangs: on a slow line the rest waits as long as LARGE bytes take there, at most NEAR_STUCK_MOST_MS. (The start
  * in Golden Gate Park sees the Academy of Sciences, 3.7 MB. With 12 Mbit/s it took more than six seconds beside others; 9 MB of car bodies went
- * in front of it then, and the loading picture stood twice as long. 2026-12-30)
+ * in front of it then, and the loading picture stood ten seconds longer. 2026-12-30)
  */
 export const NEAR_STUCK_MOST_MS = 20_000;
 const LARGE = 6e6;
