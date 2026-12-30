@@ -1281,7 +1281,8 @@ async function start() {
     for (const group of groups) if (group) for (const p of group) if (near(p)) out.push(p);
     return out;
   }
-  /** The cars people step out of near `at`: traffic, the parked rows and kerb cars, and the cab only while it
+  /** The cars people step out of near `at`: traffic, the parked rows and kerb cars, streetcars, cable cars, a race's
+   * other cars, and the cab only while it
    * stands parked with its driver on foot. The cab being driven is never one: people get out of its way
    * or go over its hood (promenade/tumble.mjs), and never hold it up. */
   function carsToPart(at) {
@@ -1295,9 +1296,16 @@ async function start() {
     for (const v of parked.cars) if (!v.taken) add(v);
     const cab = taxiPark?.car ?? (walking.player && Math.abs(car.speed) < .3 ? car : null);
     if (cab) boxes.push({ x: cab.x, z: cab.z, heading: cab.heading, hl: CAR.halfLength, hw: CAR.halfWidth, y: cab.y });
+    // (the streetcars and a race's other cars: a player reads them as cars too)
+    for (const c of streetcars.state.cars) { const p = streetcars.pose(c.id); if (p && Math.abs(p.x - at.x) < 90 && Math.abs(p.z - at.z) < 90) boxes.push({ x: p.x, z: p.z, heading: p.heading, hl: streetcars.halfLength, hw: streetcars.halfWidth, y: p.y }); }
+    for (const { body: b } of race?.bodies?.(at) ?? []) if (b?.box) boxes.push({ x: b.x, z: b.z, heading: b.box.heading, hl: b.box.hl, hw: b.box.hw, y: b.y });
+    const reach = Math.max(4, streetcars.halfLength + 1);
     return (x, z) => {
-      const out = boxes.filter((b) => Math.abs(b.x - x) < 4 && Math.abs(b.z - z) < 4);
+      const out = boxes.filter((b) => Math.abs(b.x - x) < reach && Math.abs(b.z - z) < reach);
       for (const c of city.streetLife.nearby?.({ x, z }, { fixed: true }) ?? []) if (Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push(c);
+      // (the cable cars and the Wharf's streetcars as their bodies' circles; not the poles and bumpers beside them)
+      for (const c of cablecars.nearby({ x, z })) if (Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push(c);
+      for (const c of wharfCars.nearby({ x, z })) if (c.body && Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push({ x: c.x, z: c.z, r: c.r, y: c.body.y });
       return out;
     };
   }
@@ -4119,13 +4127,16 @@ async function start() {
         };
       },
       // (people, waterfront/promenade/personal-space.mjs) everyone the last pass keeps apart near (x, z), and the car
-      // outlines they are kept out of: pairs closer than `gap` and people inside a car, for the in-game check.
-      peopleApart(x, z, r = 40, gap = .4) {
+      // outlines they are kept out of: pairs closer than `gap`, people inside a car, and how many cars were near
+      // (0 cars: the check measured nothing; traffic comes once the city has settled). `places`: each person's
+      // [id, x, z, speed, kind].
+      peopleApart(x, z, r = 40, gap = .4, places = false) {
         const at = { x, z }, list = peopleToPart(at, partGroups).filter(p => !p.fall && !p.seated && !p.aboard && p.visible !== false && Math.hypot(p.x - x, p.z - z) < r);
         const cars = carsToPart(at), pairs = [], inside = [];
         for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) { const a = list[i], b = list[j]; if ((a.y === undefined || b.y === undefined || Math.abs(a.y - b.y) < 1.5) && Math.hypot(a.x - b.x, a.z - b.z) < gap) pairs.push([a.id, b.id, +Math.hypot(a.x - b.x, a.z - b.z).toFixed(2)]); }
         for (const p of list) for (const c of cars(p.x, p.z)) { const dx = p.x - c.x, dz = p.z - c.z; const inBox = c.r !== undefined ? Math.hypot(dx, dz) < c.r : Math.abs(dx * Math.sin(c.heading) - dz * Math.cos(c.heading)) < c.hl && Math.abs(dx * Math.cos(c.heading) + dz * Math.sin(c.heading)) < c.hw; if (inBox) inside.push(p.id); }
-        return { people: list.length, pairs, inside, on: keepPeopleApart };
+        const carsNear = new Set(); for (let gx = -r; gx <= r; gx += 6) for (let gz = -r; gz <= r; gz += 6) for (const c of cars(x + gx, z + gz)) carsNear.add(c);
+        return { people: list.length, pairs, inside, cars: carsNear.size, on: keepPeopleApart, ...(places ? { places: list.map(p => [p.id, +p.x.toFixed(2), +p.z.toFixed(2), +(p.groundSpeed ?? p.v ?? 0).toFixed(2), promenade?.state.people.includes(p) ? 'crowd' : ['crosswalk', 'lagoon', 'shop', 'resident', 'other'][partGroups.findIndex(g => g?.includes(p))] ?? '?']) } : {}) };
       },
       // The streets as the game has them (world.mjs moves some of roads.json's): [{ a, b, name, kind, widthM, points }].
       objectsAt: (x, z, y) => nearbyObjects({ x, z, y }),
