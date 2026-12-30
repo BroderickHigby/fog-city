@@ -534,6 +534,8 @@ export function createGunplay(o) {
     /** The radio says what the robots do (calls.mjs): the music and the engine step back. */
     get calling() { return Boolean(calls.now); },
     get armed() { return Boolean(gun); },
+    /** The gun in hand takes R / X to reload (the controls row names Reload only then: control-hints/bar.mjs). */
+    get reloads() { return Boolean(gun?.cell); },
     /** The controller's X is the gun's now (it pulls one by night): main.js then calls no rider with it. */
     get wantsX() { return Boolean(gun) || nightX(); },
     /** How fast time runs for `real` s of the wall's clock: slower for a moment as a robot blows up near him. */
