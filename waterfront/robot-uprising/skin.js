@@ -8,6 +8,8 @@
 // `robot` runs 0 (a person) to 1. The near bodies carry it in a uniform of their own material (robotMaterial), the
 // far crowd in its instance attribute (vatLook.w, robotCrowd). `position` is the body at rest in metres, y up.
 
+import { fcUniforms } from '../../src/render/materials.ts';
+
 const VERTEX_HEAD = /* glsl */`
 varying vec3 vRobotRest;
 varying float vRobot;
@@ -102,6 +104,33 @@ const FRAGMENT_METAL = /* glsl */`
 metalnessFactor = mix(metalnessFactor, 1., robotMetal);`;
 const FRAGMENT_GLOW = /* glsl */`
 totalEmissiveRadiance += robotGlow;`;
+/** At night the car's headlights (vehicle.js) put ten times the light of the road on a body that stands up in them, and steel threw it all back: plates,
+ *  seams and red lines burnt out to white, like plaster. So from .28 of light for each unit of its own gray on, more light makes a plate brighter only
+ *  slowly (a power of .35: the shine stays). White light then shows more of the metal's own color; the light of a fire stays warm. By day nothing changes. */
+const BEAM_HEAD = /* glsl */`
+uniform float robotNight;
+float robotInBeam(float lit, float night) { return lit > .28 ? mix(lit, .28 * pow(lit / .28, .35), smoothstep(.5, .95, night)) : lit; }
+float robotPlain(float white) { return .6 * smoothstep(.2, .5, white); }
+`;
+/** (after all lights) `robot`: how much of it is metal, 0..1. */
+const beam = (robot) => /* glsl */`
+if (${robot} > .001 && robotNight > .5) {
+  vec3 thrown = reflectedLight.directDiffuse + reflectedLight.directSpecular, tint = thrown / max(diffuseColor.rgb, vec3(.03));
+  float own = max(.06, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b))), most = max(thrown.r, max(thrown.g, thrown.b)), much = most / own;
+  float keep = mix(1., robotInBeam(much, robotNight) / max(much, 1e-4), smoothstep(0., .6, ${robot}));
+  float plain = robotPlain(min(tint.r, min(tint.g, tint.b)) / max(1e-4, max(tint.r, max(tint.g, tint.b))));
+  reflectedLight.directDiffuse = keep * mix(thrown, diffuseColor.rgb / own * most, plain * (1. - keep)); reflectedLight.directSpecular = vec3(0.);
+}
+`;
+/** The same steel for what flies off a robot, and for the gun in its arm (effects.js). */
+export function steelAtNight(material) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.robotNight = fcUniforms.fcNight;
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + BEAM_HEAD).replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + beam('1.'));
+  };
+  material.customProgramCacheKey = () => 'robot-steel';
+  return material;
+}
 
 /** One clock for every robot's glow. */
 export const robotTime = { value: 0 };
@@ -117,17 +146,18 @@ if (robotGone > .5) {
 `;
 
 function patch(shader, start, lost, burn, limbs = '') {
-  shader.uniforms.robotTime = robotTime;
+  shader.uniforms.robotTime = robotTime; shader.uniforms.robotNight = fcUniforms.fcNight;
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\n' + VERTEX_HEAD)
     .replace(/(#include <begin_vertex>|vec3 transformed = vatPosition;)/, `$1\nfloat robotGone = ${lost};\nvRobot = ${start};\nvRobotBare = robotLost(robotGone, 2.) ? 1. : 0.;\nvRobotBurn = ${burn};\n${VERTEX_BODY}${limbs}`);
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\n' + FRAGMENT_HEAD)
+    .replace('#include <common>', '#include <common>\n' + FRAGMENT_HEAD + BEAM_HEAD)
     // (after every color the crowd's own shaders give: the palette, the dyes, the prints)
     .replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\n' + FRAGMENT_COLOR)
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + FRAGMENT_ROUGH)
     .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + FRAGMENT_METAL)
-    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + FRAGMENT_GLOW);
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + FRAGMENT_GLOW)
+    .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + beam('vRobot'));
 }
 
 /** The far crowd: its one material always knows both looks, so pulling the gun compiles nothing. */

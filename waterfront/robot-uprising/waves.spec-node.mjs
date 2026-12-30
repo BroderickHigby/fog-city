@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createUprising, coming, hit, lower, rise, step, targets, TUNE } from './uprising.mjs';
-import { WAVE, createWaves, stepWaves, waveOf } from './waves.mjs';
+import { WAVE, createWaves, place, stepWaves, waveOf } from './waves.mjs';
 import { PACK, createPacks, stepPacks } from './packs.mjs';
 import { GUNS, createCell } from './guns.mjs';
 
@@ -94,6 +94,15 @@ test('packs follow a player who drives on, and go when the fight is over', () =>
   for (let i = 0; i < 60 * 40; i++) { me.x += .4; stepPacks(p, DT, ctx); if (i > 120) assert.ok(p.list.some((k) => Math.hypot(k.x - me.x, k.z) < 91), 'none near at ' + i); }
   ctx.fight = false; for (let i = 0; i < 120; i++) stepPacks(p, DT, ctx); assert.equal(p.list.length, 0);
 });
+test('a player who runs or drives through a fight has three packs within 300 ft at every moment (issue 465)', () => {
+  for (const speed of [7, 11, 18]) for (const seed of [1, 2, 3]) {
+    const p = createPacks(seed), me = { x: 0, y: 0, z: 0 }, base = street(), ctx = { spot: (r) => { const q = base.spot(r); return { x: q.x + me.x, z: q.z, y: 0 }; }, player: me, car: null, fight: true, empty: false };
+    for (let i = 0; i < 60 * 30; i++) {
+      me.x += speed * DT; stepPacks(p, DT, ctx); if (i < 60) continue;
+      const near = p.list.filter((k) => Math.hypot(k.x - me.x, k.z) <= 91.44).length; assert.ok(near >= 3, `${near} packs near after ${(i / 60).toFixed(1)} s at ${speed} m/s`);
+    }
+  }
+});
 test('the charge runs down while he fires and a pack fills it; nothing charges by itself (limited ammo, issue 821)', () => {
   const g = GUNS[0], c = createCell(g); let t = 0;
   const fire = (seconds) => { let n = 0; for (let i = 0; i < seconds * 60; i++) { c.step(DT); t += DT; if (i % 6 === 0 && c.ready()) { c.spend(); n++; } } return n; };
@@ -102,4 +111,14 @@ test('the charge runs down while he fires and a pack fills it; nothing charges b
   assert.equal(fire(20), 0, 'empty stays empty');
   c.fill(); assert.equal(c.charge, 1); let wait = 0; while (!c.ready() && wait < 1) { c.step(DT); wait += DT; } assert.ok(wait < .5, 'ready ' + wait);
   for (const other of GUNS.slice(1)) assert.ok(other.cell > 0, other.id + ' has a magazine too');
+});
+// (Dec 30: the plaza of the Ferry Building lies 0.6 m over the terrain. Asked near the player's height on the street, it is a roof, and whoever is put there stands in the paving up to the knees)
+test('a robot that gathers on a plaza higher than the street stands on it, and one under a roof stays under it', () => {
+  // The ground as the game gives it: near a height, a deck at most half a meter higher than that.
+  const over = (terrain, deck) => (x, z, y) => (deck <= y + .5 ? deck : terrain);
+  for (const [street, terrain, deck, stands] of [[2.1, 2.1, 2.7, 2.7], [2.1, 5, 5.15, 5.15], [2.1, 2.1, 2.25, 2.25], [2.1, 2.1, 7, 2.1], [2.1, -.4, 2.1, 2.1]]) {
+    const w = createWaves(5), ctx = { player: { x: 0, y: street, z: 0 }, car: null, ground: over(terrain, deck), solid: () => false, sees: () => true, view: 0 }; let seen = 0;
+    for (let i = 0; i < 40; i++) { const p = place(w, ctx); if (p) { seen++; assert.ok(Math.abs(p.y - stands) < .01, `on a street at ${street} m: put at ${p.y} m, one stands at ${stands} m there`); } }
+    assert.ok(seen > 20);
+  }
 });

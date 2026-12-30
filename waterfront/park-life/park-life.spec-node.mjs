@@ -9,6 +9,7 @@ import { POSTCARD, inPolygon, pathEdgeSites } from '../alamo-square/park-plan.mj
 import survey from '../alamo-square/park-survey.json' with { type: 'json' };
 import { ACTIVITIES, ACTIVITY_KEYS, castGroup, bubbleAt } from './activities.mjs';
 import { solvePose, bodyDims, twoBone } from './rig.mjs';
+import { cmApart, ownJoints } from './poses-apart.mjs';
 import { reactTo, reactionPose } from './react.mjs';
 
 const groups = placeGroups();
@@ -536,4 +537,24 @@ test('the car-free park road: everybody keeps to the asphalt, moves smoothly, an
       last = now;
     }
   }
+});
+
+test('of any five people who stand together no two hold the same pose at the same time (issue 441)', () => {
+  // (the human pyramid holds one pose on purpose)
+  const kinds = new Map(), faults = [];
+  for (const g of groups) if (g.activity !== 'pyramid') { const list = kinds.get(g.activity) ?? kinds.set(g.activity, []).get(g.activity); if (list.length < 4) list.push(g); }
+  for (const [kind, list] of kinds) {
+    let least = Infinity, who = '';
+    for (const g of list) sample(g, (fr, t, ms) => {
+      const people = fr.members.map((st, i) => ({ st, i })).filter((p) => p.st.pose && !p.st.creature && ms[p.i].d);
+      if (people.length < 5) return;
+      const joints = people.map((p) => ownJoints(ms[p.i].d, p.st.pose));
+      people.forEach((p, i) => {
+        const near = people.map((q, k) => [k, Math.hypot(q.st.x - p.st.x, q.st.z - p.st.z)]).filter((q) => q[0] !== i && q[1] < 9).sort((a, b) => a[1] - b[1]).slice(0, 4).map((q) => q[0]);
+        if (near.length === 4) for (const k of near) { const cm = cmApart(joints[i], joints[k]); if (cm < least) { least = cm; who = `${ms[p.i].role} ${p.i} and ${ms[people[k].i].role} ${people[k].i} of ${g.id} at ${t.toFixed(1)} s`; } }
+      });
+    }, 60, 1.3);
+    if (least < 2.5) faults.push(`${kind}: ${who}, ${least.toFixed(1)} cm`);
+  }
+  assert.deepEqual(faults, []);
 });

@@ -12,7 +12,7 @@ import { characterFor, CROWD_FILES } from '../../src/render/crowd-humans.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AHEAD_M, CLOSE_M, createNearBodies, lookLike } from './near-bodies.js';
 import { Figures } from './figures.js';
-import { stand } from './moves.mjs';
+import { ownWay, stand, wayOf } from './moves.mjs';
 import { bodyDims, rand, solvePose } from './rig.mjs';
 import { jointsOf, pointsOf } from './tumbled.mjs';
 import { upright } from '../promenade/tumble.mjs';
@@ -41,10 +41,11 @@ export function bodiesHere() {
  * Somebody of a crowd: the rig size and a look whose shirt matches the real body's. `slot` is the place in the
  * crowd's list: neighbors in the list never get the same person.
  */
-export function crowdMember(seed, { slot, height, build, look = {} }) {
+export function crowdMember(seed, { slot, height, build, look = {}, own = slot !== undefined }) {
   const n = CROWD_FILES.length;
   if (slot !== undefined) seed += 8 * (n + characterFor(slot) - (seed >>> 3) % n); // (near-bodies.js picks the file from seed >>> 3)
   const m = { kind: 'adult', role: 'visitor', seed, d: bodyDims({ height, build }) };
+  if (own) m.d.own = ownWay(slot); // (who stands side by side does not stand alike: moves.mjs)
   m.look = Object.assign(lookLike(m), look);
   return m;
 }
@@ -61,8 +62,9 @@ export function alive(pose, t, seed) {
 
 /** The arms of somebody who takes a picture: both hands round a phone in front of the face. */
 export function photoArms(d, t = 0, seed = 0) {
-  const up = 0.05 + 0.02 * Math.sin(t * 0.7 + seed), out = -0.2 * d.H;
-  return { handR: { c: [-0.105, up, out] }, handL: { c: [0.105, up, out] }, elbowR: { c: [0.5, -1, 0.1] }, elbowL: { c: [-0.5, -1, 0.1] }, hNod: -0.04 };
+  // (one holds the phone higher, nearer or with wider elbows than the next, and looks at it there)
+  const w = wayOf(d), up = 0.05 + 0.02 * Math.sin(t * 0.7 + seed) + 0.14 * w.back, out = -0.2 * d.H - 0.06 * w.lean, x = 0.06 * w.aside, wide = 0.5 + 0.5 * w.turn;
+  return { handR: { c: [x - 0.105, up, out] }, handL: { c: [x + 0.105, up, out] }, elbowR: { c: [wide, -1, 0.1] }, elbowL: { c: [-wide, -1, 0.1] }, hNod: -0.04 - 0.07 * w.back };
 }
 
 /** A phone held sideways: the back with its lenses faces away from the holder (-z). */

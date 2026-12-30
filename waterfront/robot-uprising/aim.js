@@ -5,8 +5,9 @@ import { createRightStick } from '../right-stick.mjs';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const LOW = -.75, HIGH = .8;
 
-/** armed: a gun is up. ready: one hangs in the hand, and a click (not a drag, which turns the camera) raises it. stick: right-stick.mjs. */
-export function createAim(canvas, { armed, ready = () => false, wheel = () => {}, playing, stick = createRightStick({ doc: null }) }) {
+/** armed: a gun is up. ready: one can be raised, and a click (not a drag, which turns the camera) does it. now: robots are after him and the gun hangs in his hand (he
+ * did not put it away), so the press itself raises it, and it fires for as long as it is held (issue 469). stick: right-stick.mjs. */
+export function createAim(canvas, { armed, ready = () => false, now = () => false, wheel = () => {}, playing, stick = createRightStick({ doc: null }) }) {
   const aim = { yaw: 0, pitch: 0, idle: 9, pad: false, button: false };
   let press = null, clicked = false, last = null; // (last: where the robot it goes along with was a tick ago)
   const doc = canvas.ownerDocument;
@@ -24,7 +25,7 @@ export function createAim(canvas, { armed, ready = () => false, wheel = () => {}
     aim.idle = 0; aim.pad = false;
   }
   function down(e) {
-    press = e.button === 0 && e.target === canvas && ready() && playing() ? { x: e.clientX, y: e.clientY, at: e.timeStamp } : null;
+    press = e.button === 0 && e.target === canvas && ready() && playing() ? { x: e.clientX, y: e.clientY, at: e.timeStamp, now: now() } : null;
     if (e.button !== 0 || !armed() || !playing() || (!locked() && e.target !== canvas)) return;
     aim.button = true; hold();
   }
@@ -42,8 +43,10 @@ export function createAim(canvas, { armed, ready = () => false, wheel = () => {}
   globalThis.addEventListener?.('blur', blur);
   return {
     aim, hold, free, locked,
-    /** True once after a click that raises the gun. */
-    click() { const was = clicked; clicked = false; return was; },
+    /** True once after a click that raises the gun, and from the press on when robots were about. */
+    click() { const was = clicked || Boolean(press?.now); clicked = false; return was; },
+    /** The gun is up: the button that raised it among robots, and is still down, is its trigger from here on. */
+    raised() { aim.button = Boolean(press?.now); press = null; },
     /** One tick: the right stick turns the view (eased, faster at its edge). `slow`: a robot is under the sight. `held`: 0..1, how far the gun is
      * raised to aim: the stick turns less. `to`: {yaw, pitch}, how far off the nearest robot's chest is, or null: a held aim goes there. */
     step(dt, pad, slow = false, held = 0, to = null, fresh = false) {

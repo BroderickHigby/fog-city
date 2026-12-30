@@ -12,9 +12,9 @@ const dt = 1 / 60;
 const weapon = shotOf(GUNS.find((g) => g.id === 'ray'), 0);
 
 // Use the actual gun and 60 Hz simulation without opening a WebGL renderer.
-function street(t) {
+function street(t, more = {}) {
   const el = {
-    querySelector: () => el, querySelectorAll: () => [], append() {}, setAttribute() {},
+    querySelector: () => el, querySelectorAll: () => [], append() {}, prepend() {}, setAttribute() {},
     remove() {}, classList: { toggle() {} }, style: {},
   };
   el.ownerDocument = Object.assign(new EventTarget(), {
@@ -27,7 +27,7 @@ function street(t) {
     crowd: { attach() {}, dispose() {} }, busy: () => false, playing: () => true,
     walker: () => null, car: () => ({ x: 0, y: 0, z: 0, heading: 0, speed: 0 }),
     allowed: () => true, carHalf: { hw: 1, hl: 2 }, people: () => people, strollers: () => [],
-    ground: () => 0, solid: () => false, sees: () => true, wallAt: () => false, spot: () => null,
+    ground: () => 0, solid: () => false, sees: () => true, wallAt: () => false, spot: () => null, ...more,
   });
   t.after(() => game.dispose());
   const run = (n, held = true) => { for (let i = 0; i < n; ++i) { if (robots) hold(); game.tick(dt, {held}); } };
@@ -126,4 +126,85 @@ test('a gun put away in the pause between two waves ends the count: the next att
   assert.equal(game.info().wave, 1);
   game.stow(true); game.test.state.robots.clear(); run(3, false);
   assert.deepEqual([game.info().wave, game.info().phase], [0, 'off']);
+});
+
+test('the key for a new drum shows once: from when it is needed until the first new drum is in, also when the gun changes it by itself (issue 554, test 3)', t => {
+  const kept = new Map(), storage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); } }, KEY = 'fogcity-gun-reloaded';
+  const { game, robots, run } = street(t, { storage }), { cell } = GUNS.find((g) => g.id === 'ray'), tip = () => game.info().tip === 'reload';
+  for (const r of robots) r.at = { x: 60, z: 60 }; // (nobody in the way: he empties the drum into the air)
+  /** Until the drum is changed: how long (s) the line showed, and if it did in between. */
+  const drum = () => { let shown = 0, n = 0; while (n++ < 60 * 9 && game.info().reload === null) { run(1); shown += tip() ? dt : 0; } while (n++ < 60 * 9 && game.info().reload !== null) { run(1); shown += tip() ? dt : 0; } assert.ok(n < 60 * 9, 'the drum was changed'); return shown; };
+  run(Math.round(cell / 2 * weapon.every / dt)); assert.equal(tip(), false, 'half the drum is left: no line yet'); assert.equal(kept.has(KEY), false);
+  const first = drum(); assert.ok(first > 1.5, `long enough to read it: ${first.toFixed(1)} s`); assert.ok(first < 4, `${first.toFixed(1)} s`);
+  assert.equal(kept.has(KEY), true); assert.equal(tip(), false, 'the new drum is in: it goes away');
+  for (let i = 0; i < 3; i++) assert.equal(drum(), 0, 'and never comes again');
+});
+
+test('whoever changes the drum with the key has learned it: the line is gone at the press', t => {
+  const kept = new Map(), storage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); } };
+  const { game, robots, run } = street(t, { storage }), { cell } = GUNS.find((g) => g.id === 'ray');
+  for (const r of robots) r.at = { x: 60, z: 60 };
+  run(Math.round((cell - 3) * weapon.every / dt)); assert.equal(game.info().tip, 'reload');
+  game.reload(); run(1, false); assert.notEqual(game.info().reload, null); assert.notEqual(game.info().tip, 'reload');
+  assert.equal(kept.has('fogcity-gun-reloaded'), true);
+});
+
+/** He got out of the car among robots with his guns put away: the last one hangs in his hand. `press` and `let go` are a real mouse button's. */
+function gunHangs(t, more = {}) {
+  const me = { x: 0, y: 0, z: 0, heading: 0 }, doc = new EventTarget(), canvas = { ownerDocument: doc }, seat = { walker: null };
+  const s = street(t, { canvas, walker: () => seat.walker, carry: () => true, footRoot: () => null, eyeLevel: () => false, ...more });
+  for (const r of s.robots) r.at = { x: 60, z: 60 };
+  let clock = 0; const run = (n) => { s.run(n, false); clock += n * dt * 1000; };
+  const button = (type) => doc.dispatchEvent(Object.defineProperties(new Event(type), { button: { value: 0 }, clientX: { value: 9 }, clientY: { value: 9 }, target: { value: canvas }, timeStamp: { value: clock } }));
+  s.game.key('3'); run(80); seat.walker = me; run(3);
+  assert.equal(s.game.info().gun, null, 'put away in the car'); assert.equal(s.game.info().on, true, 'and they are still there');
+  return { ...s, run, press: () => button('pointerdown'), letGo: () => button('pointerup') };
+}
+
+test('among robots he holds the mouse button: the hanging gun goes up at once and shoots until he lets go (issue 469)', t => {
+  const { game, run, press, letGo } = gunHangs(t);
+  const shots = game.info().shots; press(); run(6); assert.equal(game.info().gun, 'ray', 'up within a tenth of a second');
+  run(60); const held = game.info().shots - shots; assert.ok(held >= 4, `${held} shots in a second`);
+  letGo(); run(2); const now = game.info().shots; run(60); assert.equal(game.info().shots, now, 'he let go'); assert.equal(game.info().gun, 'ray');
+});
+
+test('a gun that he put away on foot stays away while he turns the camera with a held button; a short click takes it again (issue 469)', t => {
+  const { game, run, press, letGo } = gunHangs(t);
+  game.key('3'); run(20); assert.equal(game.info().gun, 'ray'); game.key('3'); run(80); assert.equal(game.info().gun, null, 'put away on foot: his hands are empty');
+  const shots = game.info().shots; press(); run(45); assert.equal(game.info().gun, null, 'he turns the camera'); assert.equal(game.info().shots, shots); assert.equal(game.test.state.spread, false, 'and nobody else changes');
+  letGo(); run(5); assert.equal(game.info().gun, null); press(); run(6); letGo(); run(3); assert.equal(game.info().gun, 'ray', 'a short click');
+});
+
+test('while Robot night falls and nobody is a robot yet, a held button turns the camera (issue 469)', t => {
+  const { game, run, press, letGo } = gunHangs(t), { state } = game.test;
+  state.on = false; state.robots.clear(); run(3); assert.ok(game.test.night()); run(30); assert.equal(game.info().night.phase, 'dusk');
+  const shots = game.info().shots; press(); run(60); assert.equal(game.info().gun, null, 'he looks at the sky'); assert.equal(game.info().shots, shots); assert.equal(game.info().on, false, 'and the robots do not come sooner'); letGo();
+  run(330); assert.equal(game.info().on, true, 'now they come'); press(); run(6); assert.equal(game.info().gun, 'ray', 'and the press raises it');
+});
+
+test('a gun that the end of a night took from him is his again on the next one: the held button raises it, also when he had put it away himself (issue 469)', t => {
+  const call = { mission: false }, { game, run, press, letGo } = gunHangs(t, { mission: () => call.mission }), { state } = game.test;
+  const night = () => { state.on = false; state.robots.clear(); run(3); assert.ok(game.test.night(), 'it falls'); run(380); assert.equal(game.info().on, true, 'they are there'); state.health = 100; };
+  const dawn = () => { call.mission = true; run(3); assert.equal(game.info().gun, null, 'no gun in his hands'); assert.equal(game.info().on, false); call.mission = false; run(300); assert.equal(game.info().night.phase, 'day'); };
+  night(); press(); run(6); assert.equal(game.info().gun, 'ray'); letGo(); dawn();
+  night(); press(); run(6); assert.equal(game.info().gun, 'ray', 'the light took it, not he'); letGo();
+  game.key('3'); run(80); assert.equal(game.info().gun, null); press(); run(45); assert.equal(game.info().gun, null, 'he put it away, and they are still there'); letGo(); dawn();
+  night(); press(); run(6); assert.equal(game.info().gun, 'ray', 'a new fight'); letGo();
+});
+
+test('a gun that he put away by day is his again when Robot night begins, also with the robots of the day still about (issue 469)', t => {
+  const { game, run, press, letGo } = gunHangs(t), { state } = game.test;
+  press(); run(6); assert.equal(game.info().gun, 'ray'); letGo(); game.key('3'); run(80); assert.equal(game.info().gun, null, 'away');
+  press(); run(45); assert.equal(game.info().gun, null, 'by day he only looks around'); letGo();
+  assert.ok(game.test.night(), 'it falls'); for (let n = 0; n < 500 && game.info().night.phase !== 'long' && game.info().night.phase !== 'night'; n++) { state.health = 100; run(1); }
+  assert.equal(game.info().on, true, 'the robots of the day never went'); state.health = 100; run(6);
+  press(); run(6); assert.equal(game.info().gun, 'ray', 'a new fight'); letGo();
+});
+
+test('between two waves of a night nobody is there: a held button turns the camera, and raises the gun again from the next warning on (issue 469)', t => {
+  const { game, run, press, letGo } = gunHangs(t), { state } = game.test;
+  const until = (phase) => { for (let n = 0; n < 1200 && game.info().phase !== phase; n++) { state.robots.clear(); state.health = 100; run(1); } assert.equal(game.info().phase, phase); };
+  state.on = false; state.robots.clear(); run(3); assert.ok(game.test.night()); until('fight'); until('rest'); assert.equal(game.info().on, true, 'it is still night');
+  const shots = game.info().shots; press(); run(40); assert.equal(game.info().phase, 'rest'); assert.equal(game.info().gun, null, 'he looks around'); assert.equal(game.info().shots, shots); letGo();
+  until('fight'); assert.ok(game.info().stare < 1, 'the warning'); press(); run(6); assert.equal(game.info().gun, 'ray', 'they come'); letGo();
 });

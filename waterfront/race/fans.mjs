@@ -6,8 +6,8 @@ import { curbRuns } from '../street-furniture-kit/placements.mjs';
 import { FURNITURE_KINDS } from '../street-furniture-plan.mjs';
 import { curbCellKey, insertCurbCell, stoneTopIn } from '../curbs.mjs';
 import { crosswalksNear, crosswalkDistance } from './pickups.mjs';
-import { hash32, rand, smooth, clamp } from '../park-life/rig.mjs';
-import { dance, side, stand, wave } from '../park-life/moves.mjs';
+import { bodyDims, hash32, rand, smooth, clamp } from '../park-life/rig.mjs';
+import { dance, ownWay, side, stand, wave, wayOf } from '../park-life/moves.mjs';
 
 export function fanObstacles(course, world, junctions) {
   const crossings = crosswalksNear(course.route, junctions, course.start, course.finish);
@@ -91,6 +91,9 @@ export function planFans(course, segments, blocked) {
   return fans;
 }
 
+/** The sizes of a fan, and the way they stand: nobody has the way of the fans beside them (`slot` = the place along the street). */
+export const fanSize = (f) => Object.assign(bodyDims({ height: 1.54 + .38 * rand(f.seed, 10), build: 2 * rand(f.seed, 11) - 1 }), { own: ownWay(f.slot) });
+
 // Feet stay planted. As the pack reaches each group they look up, cheer
 // and follow the car with their shoulders and heads through the turn.
 export function fanPose(f, d, time, car) {
@@ -108,9 +111,9 @@ export function fanPose(f, d, time, car) {
         handR: side(1, .095, .48 - .045 * sway, -.19) };
       break;
     case 'clap': {
-      const gap = .075 * (1 + beat);
-      pose = { ...base, handL: side(-1, gap - d.shoulderHalf + .041, -.14, -.37),
-        handR: side(1, gap - d.shoulderHalf + .041, -.14, -.37) };
+      const gap = .075 * (1 + beat), own = wayOf(d), up = -.14 + .09 * own.back, out = -.37 + .05 * own.lean;
+      pose = { ...base, handL: side(-1, gap - d.shoulderHalf + .041, up, out),
+        handR: side(1, gap - d.shoulderHalf + .041, up, out) };
       break;
     }
     case 'wave':

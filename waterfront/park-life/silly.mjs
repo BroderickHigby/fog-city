@@ -3,7 +3,7 @@
 // RUN is a longer and narrower strip that they go up and down. Same rules as activities.mjs, which adds them to its
 // catalog; the group faces -z, the street. Everybody has fun: nobody is hurt and nobody is laughed at who did not start it.
 import { rand, mix, clamp } from './rig.mjs';
-import { stand, walk, run, dance, laugh, side, blendPose } from './moves.mjs';
+import { stand, walk, run, dance, laugh, side, blendPose, wayOf } from './moves.mjs';
 import { TOWN_ACT } from './town-acts.mjs';
 
 /** Half the length and half the depth (m) of each kind of place, arms and props included. */
@@ -118,10 +118,11 @@ export function addSillyActs({ def, ACTIVITIES, adult, cyc, pulse, face, skateSt
   route('silly-conga', 'A conga line of five', () => many('dancer', 5), (g, t, ms) => ({
     // One, two, three, kick: the kick goes to the side, left and right in turn.
     members: ms.map((m, i) => {
-      const beat = t * 2.1, bar = beat / 4, k = pulse(cyc(beat, 4), 2.75, 3.95, 0.45), s = Math.floor(bar) % 2 ? 1 : -1, d = m.d, dist = t * 0.62 - i * 0.92;
+      // (and it runs down the line: each has it a moment after the one in front)
+      const beat = t * 2.1 - i * 0.17, w = wayOf(m.d), bar = beat / 4, k = pulse(cyc(beat, 4), 2.75, 3.95, 0.45), s = Math.floor(bar) % 2 ? 1 : -1, d = m.d, dist = t * 0.62 - i * 0.92;
       const pose = walk(d, beat / 4 + 0.25, { stride: 0.34, lift: 0.1 }), foot = s > 0 ? 'footR' : 'footL';
       pose[foot] = [mix(pose[foot][0], s * 0.48, k), mix(pose[foot][1], d.ankleY + 0.26, k), mix(pose[foot][2], -0.1, k)];
-      Object.assign(pose, { pLean: -0.12 * s * k, cLean: 0.16 * s * k, pTurn: 0.2 * Math.sin(beat * Math.PI / 2), mouth: 0.4 * k });
+      Object.assign(pose, { px: 0.035 * w.aside, pLean: -0.12 * s * k, cLean: 0.16 * s * k + 0.05 * w.lean, cBend: (pose.cBend ?? 0) + 0.05 * w.back, pTurn: 0.2 * Math.sin(beat * Math.PI / 2) + 0.08 * w.turn, mouth: 0.4 * k });
       if (i) Object.assign(pose, { handL: [-0.17, d.H * 0.79, -0.5], handR: [0.17, d.H * 0.79, -0.5] });
       else Object.assign(pose, { handL: side(-1, 0.3, 0.42 + 0.1 * Math.sin(beat * Math.PI), -0.1), handR: side(1, 0.3, 0.42 - 0.1 * Math.sin(beat * Math.PI), -0.1) });
       return at(dist, pose);

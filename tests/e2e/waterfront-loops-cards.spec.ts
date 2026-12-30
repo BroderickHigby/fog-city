@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { paintedOver } from "./painted-over.ts";
-import { fullDriveScreen, misplaced, onFootScreen, PHONE_CONTROLS, PHONE_SCREENS, phoneHolder } from "./phone-screens.ts";
+import { fullDriveScreen, misplaced, onFootScreen, PHONE_CONTROLS, PHONE_SCREENS, phoneHolder, TABLET_SCREENS } from "./phone-screens.ts";
 
 // The loops' cards, notes and Career panel (waterfront/loops): one card at a time, each thing told once, short pages.
 // (Owner, 2026-12-24: "Way too much text and stuff going on on this screen. Remove whatever we don't need. Esp for a
@@ -310,6 +310,31 @@ test.describe("phones of every size", () => {
       }, cards);
       wrong.push(...await misplaced(page, screen, "#hud-notes .note"));
       await page.evaluate(() => (window as any).__notes());
+    }
+    expect([...new Set(wrong)]).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  // (The name of the story's next chapter and the points of a chain have the same place at the right edge. On each other, neither could be read.)
+  test("the points of a chain and the name of the next chapter never lie on each other", async ({ page }) => {
+    const errors = await openLoops(page), hold = await phoneHolder(page), next = page.locator("#sticky-next"), chain = page.locator("#flow-chain"), wrong: string[] = [];
+    await fullDriveScreen(page);
+    await page.evaluate(async () => {
+      const { STICKY_CSS } = await import("/waterfront/sticky/index.js" as string);
+      document.head.append(Object.assign(document.createElement("style"), { textContent: STICKY_CSS }));
+      document.body.insertAdjacentHTML("beforeend", '<div id="sticky-layer"><button id="sticky-next" type="button">\u25b8 <b>Runaway robotaxi</b></button></div>');
+      document.querySelector("#flow-chain .fl-mult")!.textContent = "\u00d74";
+      document.querySelector("#flow-chain .fl-pts b")!.textContent = "2,150";
+      document.querySelector("#flow-chain .fl-msg b")!.textContent = "Chain lost";
+      document.querySelector("#flow-chain .fl-msg span")!.textContent = "2,150 pts gone";
+    });
+    for (const screen of [...PHONE_SCREENS, ...TABLET_SCREENS]) {
+      await hold(screen);
+      for (const state of ["", "live", "bust"]) {
+        await page.evaluate(async (state) => { const node = document.getElementById("flow-chain")!; node.hidden = !state; node.dataset.state = state; await (window as any).__frames(2); }, state);
+        await (state ? expect(chain) : expect(next)).toBeVisible();
+        wrong.push(...(await misplaced(page, screen, "#flow-chain, #sticky-next")).map((what) => `${what}, chain ${state || "over"}`));
+      }
     }
     expect([...new Set(wrong)]).toEqual([]);
     expect(errors).toEqual([]);

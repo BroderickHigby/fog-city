@@ -41,6 +41,8 @@ const CSS = `
 /* An attack is coming: the edges go dark and red and beat, faster and faster, until they come. */
 #gun-alarm { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, transparent 34%, #3a0004b0 78%, #d2140cd8 128%); }
 #gun-hurt { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, transparent 58%, #b3140c 150%); }
+/* (and the edge that the hit came from: a red glow, its middle on the edge itself) */
+#gun-side { position: absolute; width: 96vmin; height: 96vmin; margin: -48vmin; pointer-events: none; opacity: 0; background: radial-gradient(closest-side, #ff3420f0, #d9170ea0 34%, #b3140c40 68%, transparent); }
 #gun-over { position: absolute; left: 50%; top: 26%; transform: translateX(-50%); padding: 12px 22px; border-radius: 8px; background: rgba(15, 20, 24, .86); color: #ffe9d5; text-align: center; pointer-events: none; font: 700 24px/1.25 'Avenir Next', 'Helvetica Neue', system-ui, sans-serif; }
 /* (what the radio calls, for him who does not hear it: over the lower edge, clear of the map, the sight and the car's line) */
 #gun-call { position: absolute; left: 50%; bottom: calc(var(--pad-bottom, 24px) + 12vh); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: max-content; max-width: min(46vw, 560px); padding: 9px 16px; border-radius: 8px; background: rgba(15, 20, 24, .88); color: #fff; pointer-events: none; text-wrap: balance; font: 700 20px/1.25 'Avenir Next', 'Helvetica Neue', system-ui, sans-serif; }
@@ -77,13 +79,13 @@ export function createGunHud(hud) {
   const doc = hud.ownerDocument, el = (tag, id, html = '') => Object.assign(doc.createElement(tag), { id, innerHTML: html });
   if (!doc.getElementById('gun-hud-css')) doc.head.append(Object.assign(doc.createElement('style'), { id: 'gun-hud-css', textContent: CSS }));
   const box = el('div', 'gun-hud', `<div id="gun-box" hidden><span class="guns">${[...GUNS].sort((a, b) => a.key - b.key).map((g) => `<kbd data-gun="${g.id}">${g.key}</kbd>`).join('')}</span><span class="kinds" hidden><kbd>Z</kbd>${KINDS}</span><span class="life" aria-label="Health"><b></b></span><span class="charge" aria-label="Charge"><b></b></span></div><div id="gun-hint"><kbd>3</kbd><span>Pull a gun</span></div>`);
-  const sight = el('div', 'gun-sight', [0, 90, 180, 270].map((a) => `<i style="--a:${a}deg"></i>`).join('') + '<span id="gun-ammo" hidden aria-label="Ammo"><b></b><small></small></span>'), hurt = el('div', 'gun-hurt'), alarm = el('div', 'gun-alarm'), over = el('div', 'gun-over'), said = el('div', 'gun-call', '<kbd></kbd><span></span>'), saidKey = said.querySelector('kbd');
+  const sight = el('div', 'gun-sight', [0, 90, 180, 270].map((a) => `<i style="--a:${a}deg"></i>`).join('') + '<span id="gun-ammo" hidden aria-label="Ammo"><b></b><small></small></span>'), hurt = el('div', 'gun-hurt'), hurtSide = el('div', 'gun-side'), alarm = el('div', 'gun-alarm'), over = el('div', 'gun-over'), said = el('div', 'gun-call', '<kbd></kbd><span></span>'), saidKey = said.querySelector('kbd');
   let callKeys = null; said.hidden = true; said.setAttribute('role', 'status');
   const counts = el('div', 'gun-count', '<span><b class="kills">0</b><small>Robots</small></span><span><b class="wave">1</b><small>Wave</small></span>'), big = el('div', 'gun-wave'), money = el('span', 'gun-pay'), beaten = el('div', 'gun-beaten', '<b></b>'); beaten.hidden = true; beaten.setAttribute('role', 'status'); let beatenFor = 0;
   money.hidden = true; counts.append(money);
   counts.hidden = big.hidden = true; counts.setAttribute('aria-label', 'Robots beaten and wave'); big.setAttribute('role', 'status');
   sight.hidden = over.hidden = true; over.setAttribute('role', 'status');
-  (hud.querySelector('header') ?? hud).append(box); hud.append(alarm, hurt, sight, over, said, counts, big, beaten);
+  (hud.querySelector('header') ?? hud).append(box); hud.append(alarm, hurt, sight, over, said, counts, big, beaten); hud.prepend(hurtSide); // (the red edge lies under all words)
   const hint = box.querySelector('#gun-hint'), hintKey = hint.querySelector('kbd'), hintText = hint.querySelector('span'), armedBox = box.querySelector('#gun-box'), life = box.querySelector('.life'), bar = life.querySelector('b'), charge = box.querySelector('.charge'), level = charge.querySelector('b'), kills = counts.querySelector('.kills'), waveText = counts.querySelector('.wave'), keys = [...box.querySelectorAll('[data-gun]')], kinds = box.querySelector('.kinds'), looks = [...kinds.querySelectorAll('svg')], kindKey = kinds.querySelector('kbd');
   const ammo = sight.querySelector('#gun-ammo'), ammoBig = ammo.querySelector('b'), ammoSmall = ammo.querySelector('small');
   const was = {}; const put = (k, v, f) => { if (was[k] !== v) { was[k] = v; f(v); } };
@@ -92,7 +94,7 @@ export function createGunHud(hud) {
   const card = (title, small) => { over.replaceChildren(title, Object.assign(doc.createElement('small'), { textContent: small })); over.hidden = false; overFor = 4; };
   const robots = (n) => `${n} ${n === 1 ? 'robot' : 'robots'}`, dollars = (cents) => `$${Math.round(cents / 100).toLocaleString('en-US')}`;
   return {
-    /** view: {tip ('pull', 'raise', 'away' or null), gun (id or null), kind (0 to 2, or null), pad, health 0..1, broken, wave, fight (robots are after them), charge 0..1 or null, ammo ({big, small, look}: guns.mjs ammoLine) or null, target, hurt 0..1, x, y (sight, px from the middle)} */
+    /** view: {tip ('pull', 'raise', 'away' or null), gun (id or null), kind (0 to 2, or null), pad, health 0..1, broken, wave, fight (robots are after them), charge 0..1 or null, ammo ({big, small, look}: guns.mjs ammoLine) or null, target, hurt 0..1, hurtFrom (the point on the screen's edge, percent across and down, or null), x, y (sight, px from the middle)} */
     frame(dt, view) {
       put('shown', Boolean(view.tip || view.gun), (v) => { box.hidden = !v; doc.body.classList.toggle('gun-line', v); });
       put('gun', view.gun ?? '', (v) => { doc.body.classList.toggle('gun-out', Boolean(v)); for (const k of keys) k.classList.toggle('on', k.dataset.gun === v); });
@@ -123,6 +125,8 @@ export function createGunHud(hud) {
       fullFor = Math.max(0, fullFor - dt); put('full', fullFor > 0, (v) => charge.classList.toggle('full', v));
       hitFor = Math.max(0, hitFor - dt); put('hit', hitFor > 0, (v) => sight.classList.toggle('hit', v));
       put('hurt', Math.round(view.hurt * 20) / 20, (v) => { hurt.style.opacity = v; });
+      if (view.hurtFrom) put('hurtFrom', view.hurtFrom, ([x, y]) => { hurtSide.style.left = x + '%'; hurtSide.style.top = y + '%'; });
+      put('hurtSide', view.hurtFrom ? Math.round(view.hurt * 20) / 20 : 0, (v) => { hurtSide.style.opacity = v; });
       if (alarmOf) {
         alarmAt += dt; const k = alarmAt / alarmOf; if (k >= 1.12 || !view.fight) alarmOf = 0;
         put('alarm', alarmOf ? Math.round((k < 1 ? Math.min(1, k * 4) * (.42 + .58 * Math.max(0, Math.sin(26 * k * k + 6 * k))) : 1 - (k - 1) / .12) * 25) / 25 : 0, (v) => { alarm.style.opacity = v; });
@@ -151,6 +155,6 @@ export function createGunHud(hud) {
     dark() { if (!beaten.className) beaten.className = 'dark'; },
     back() { if (beaten.hidden) return; beaten.className = 'back'; beatenFor = .6; doc.body.classList.remove('gun-beaten'); },
     clearOver() { over.hidden = true; overFor = 0; },
-    dispose() { for (const c of ['robots-out', 'gun-calls', 'gun-beaten']) doc.body.classList.toggle(c, false); for (const n of [box, sight, alarm, hurt, over, said, counts, big, beaten]) n.remove(); },
+    dispose() { for (const c of ['robots-out', 'gun-calls', 'gun-beaten']) doc.body.classList.toggle(c, false); for (const n of [box, sight, alarm, hurt, hurtSide, over, said, counts, big, beaten]) n.remove(); },
   };
 }

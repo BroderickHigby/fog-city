@@ -3,10 +3,10 @@ import { characterFor, CROWD_FILES } from '../../src/render/crowd-humans.ts';
 import { ContactShadows } from '../../src/render/contact-shadows.ts';
 import { Figures } from '../park-life/figures.js';
 import { AHEAD_M, createNearBodies, lookLike } from '../park-life/near-bodies.js';
-import { bodyDims, rand, solvePose } from '../park-life/rig.mjs';
+import { solvePose } from '../park-life/rig.mjs';
 import { jointsOf, pointsOf } from '../park-life/tumbled.mjs';
 import { upright } from '../promenade/tumble.mjs';
-import { fanObstacles, fanPose, furnitureBlocksFans, planFans, SIGNS } from './fans.mjs';
+import { fanObstacles, fanPose, fanSize, furnitureBlocksFans, planFans, SIGNS } from './fans.mjs';
 
 const PAPER = ['#ffe065', '#fc9882', '#80e2d1', '#fff1d7'];
 
@@ -45,7 +45,7 @@ function holdCard(card, e, { wrL: l, wrR: r }) {
 
 function member(f) {
   const role = ['airGuitar', 'raiseRoof', 'robot'].includes(f.action) ? 'dancer' : 'visitor';
-  const d = bodyDims({ height: 1.54 + .38 * rand(f.seed, 10), build: 2 * rand(f.seed, 11) - 1 });
+  const d = fanSize(f);
   // Deal the skinned cast along the street in the same shuffled blocks as
   // the city walkers. near-bodies picks its GLB from (seed >>> 3) % length.
   const seed = f.seed + 8 * (characterFor(f.slot) - (f.seed >>> 3) % CROWD_FILES.length);

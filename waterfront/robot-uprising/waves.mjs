@@ -38,7 +38,8 @@ export function place(w, { player, car, ground, solid, sees, view: ctxView }) {
   for (let i = 0; i < 8; i++) {
     const a = ahead ? car.heading + (car.speed < 0 ? Math.PI : 0) + (random(w) - .5) * 2 * A.wide : ctxView === undefined || random(w) > WAVE.front ? random(w) * Math.PI * 2 : ctxView + (random(w) - .5) * 2.4;
     const [from, to] = ahead ? [A.near, A.far] : [WAVE.near, WAVE.far], d = from + random(w) * (to - from);
-    const x = player.x + Math.sin(a) * d, z = player.z - Math.cos(a) * d, y = ground(x, z, player.y);
+    const x = player.x + Math.sin(a) * d, z = player.z - Math.cos(a) * d, low = ground(x, z, player.y), y = Number.isFinite(low) ? ground(x, z, low + 1) : low;
+    // (asked again from a meter over what was found: a plaza that lies more than half a meter over the street is no roof, he stands on it and not in it)
     if (!Number.isFinite(y) || Math.abs(y - player.y) > 3 + d * .16 || solid(x, z, y)) continue;
     // (with a way to the player: behind a wall only when nothing else is found)
     if (i < 6 && sees && !sees({ x, y: y + 1, z }, { x: player.x, y: player.y + 1, z: player.z })) continue;

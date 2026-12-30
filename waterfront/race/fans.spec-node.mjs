@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { characterFor } from '../../src/render/crowd-humans.ts';
+import { cmApart, ownJoints } from '../park-life/poses-apart.mjs';
 import { bodyDims, solvePose } from '../park-life/rig.mjs';
 import { stoneTopIn } from '../curbs.mjs';
 import { makeBallparkRoute } from '../route.mjs';
 import { FURNITURE_KINDS, planFurniture } from '../street-furniture-plan.mjs';
 import { waterfrontCurbs } from '../world.mjs';
 import { fanCity } from './fans-city.mjs';
-import { fanPose, furnitureBlocksFans, planFans, SIGNS } from './fans.mjs';
+import { fanPose, fanSize, furnitureBlocksFans, planFans, SIGNS } from './fans.mjs';
 
 const { course, segments, blocked, route: north, roads, world } = await fanCity();
 const fans = planFans(course, segments, blocked);
@@ -90,6 +91,18 @@ test('planted feet, raised signs and reactions as the taxi approaches from eithe
     assert.notEqual(fanPose(f, d, 0, car).hTurn, fanPose(f, d, 0, passed).hTurn);
   }
   assert.equal(actions.size, 7);
+});
+
+test('of any five fans who stand together hardly ever two hold the same pose at the same time (issue 441)', () => {
+  const crowd = fans.slice(0, 700).map((f, slot) => ({ ...f, slot })), sizes = crowd.map(fanSize);
+  const near = crowd.map((f, i) => crowd.map((g, k) => [k, Math.hypot(g.x - f.x, g.z - f.z)]).filter(q => q[0] > i && q[1] < 9).sort((a, b) => a[1] - b[1]).slice(0, 4).map(q => q[0]));
+  let pairs = 0, alike = 0;
+  for (const [ahead, t] of [[-40, 20], [-5, 21.7], [6, 23.1], [200, 24.9]]) {
+    const joints = crowd.map((f, i) => ownJoints(sizes[i], fanPose(f, sizes[i], t, course.route.at(Math.max(1, f.s + ahead)))));
+    near.forEach((list, i) => { for (const k of list) { pairs++; if (cmApart(joints[i], joints[k]) < 2.5) alike++; } });
+  }
+  assert.ok(pairs > 3000);
+  assert.ok(alike / pairs < .003, `${alike} of ${pairs} pairs look like copies`);
 });
 
 test('at the start line no two fans within 10 m wear the same body, and nobody stands in somebody else', () => {

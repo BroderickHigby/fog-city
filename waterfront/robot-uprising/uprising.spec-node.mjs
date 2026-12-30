@@ -225,3 +225,14 @@ test('one who is just turning back into a person is shown again; children, anima
   for (const no of ['child', 'animal', 'seated', 'aid', 'onFare']) assert.equal(canShow(s, { ...p, id: 77, [no]: true }), false, no);
   assert.equal(canShow(s, { ...p, id: 77, visible: false }), false); assert.equal(canShow(s, { ...p, id: 77 }), true);
 });
+// (Dec 30: at the Ferry Building a woman stood up to her knees in the paving, 0.6 m over the terrain there: a walker of the crowd has no height of their own, and the ground was asked near sea level)
+test('whoever turns, on a hill or on a plaza over the terrain, stands where the crowd drew them, from the first moment on', () => {
+  // The ground as the game gives it: near a height, a deck at most half a meter higher than that; without a height, what the crowd walks on.
+  const ground = (terrain, deck) => (x, z, y) => (!Number.isFinite(y) || deck <= y + .5 ? deck : terrain);
+  for (const [terrain, deck] of [[2.1, 2.7], [60, 60.15], [0, .15], [3, 8]]) for (const how of ['wave', 'shot']) {
+    const s = createUprising(), people = crowd(4).map(({ y, ...p }) => p), ctx = world(people, { player: { x: 0, y: deck, z: 0 }, ground: ground(terrain, deck) });
+    if (how === 'wave') rise(s); else show(s, people[0], { x: 1, z: 0 }, ctx.ground);
+    let seen = 0, low = Infinity; run(s, ctx, 2, (u) => { for (const r of u.robots.values()) if (r.src) { seen++; low = Math.min(low, r.y); } });
+    assert.ok(seen > 60); assert.ok(Math.abs(low - deck) < .01, `${how}: at ${low.toFixed(2)} m, the paving is at ${deck} m`);
+  }
+});

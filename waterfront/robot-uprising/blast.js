@@ -4,12 +4,12 @@
 // the warm patch on the ground are drawn.
 import * as T from 'three';
 
-const PUFFS = 900, MARKS = 40 /* of them for the marks on the ground: the smoke of a big fight does not wipe them away */, BEAMS = 96, FLAMES = 64, SPARKS = 1500;
+const PUFFS = 900, MARKS = 40 /* of them for the marks on the ground: the smoke of a big fight does not wipe them away */, BEAMS = 96, FLAMES = 128 /* (six explosions within seconds: twelve pieces of each burn, and robots) */, SPARKS = 1500;
 const KIND = Object.freeze({ fire: 0, smoke: 1, flash: 2, ring: 3, glow: 4, scorch: 5, wisp: 1.2, dust: 1.4, soot: .9, blueflash: 2.3, sheen: 4.2, greensheen: 6, bluesheen: 7 }); // (wisp: thin smoke; dust: off the street, it stays low; soot: off a fire, black; the sheens: a shot's light on the road)
 
 const PUFF_VERT = /* glsl */`
 attribute vec4 born;   // x y z, time
-attribute vec4 move;   // velocity, life
+attribute vec4 move;   // velocity, life (what lies flat: how the street leans, lean.mjs)
 attribute vec4 form;   // size at the start and the end, kind, seed
 uniform float now;
 varying vec2 vAt; varying float vAge, vKind, vSeed, vFar, vNear;
@@ -18,12 +18,12 @@ void main() {
   vAge = age; vKind = form.z; vSeed = form.w; vAt = position.xy * 2.;
   if (age < 0. || age >= 1.) { gl_Position = vec4(0., 0., 2., 1.); return; }
   float t = now - born.w, slow = (1. - exp(-3.2 * t)) / 3.2;
-  vec3 at = born.xyz + move.xyz * slow;
+  vec3 at = born.xyz + (form.z > 2.5 ? vec3(0.) : move.xyz * slow);
   if (form.z < 1.5) at.y += (form.z < .5 ? .9 : form.z > 1.3 ? .1 : 1.5) * t * t * .55;
   float size = mix(form.x, form.y, form.z > 2.5 && form.z < 3.5 ? 1. - pow(1. - age, 3.) : sqrt(age));
   if (form.z > 1.3 && form.z < 1.5) at.y += size * .3; // (dust rolls on the street, not in it)
   vec4 eye;
-  if (form.z > 2.5) eye = modelViewMatrix * vec4(at + vec3(position.x, 0., -position.y) * size, 1.); // (flat on the ground)
+  if (form.z > 2.5) eye = modelViewMatrix * vec4(at + vec3(position.x, move.x * position.x - move.z * position.y, -position.y) * size, 1.); // (flat on the ground)
   else {
     float a = form.w * 6.283 + (form.z < 1.5 ? (form.w - .5) * t * 1.6 : 0.), c = cos(a), s = sin(a);
     eye = modelViewMatrix * vec4(at, 1.);
@@ -38,7 +38,7 @@ const PUFF_FRAG = /* glsl */`
 uniform sampler2D noise;
 uniform float day;
 varying vec2 vAt; varying float vAge, vKind, vSeed, vFar, vNear;
-vec3 heat(float t) { return vec3(2.5, 1.55, .85) * vec3(smoothstep(.0, .5, t), smoothstep(.18, 1.1, t), smoothstep(.75, 1.5, t)); }
+vec3 heat(float t) { float r = smoothstep(.0, .5, t); return vec3(2.5, 1.55, .85) * vec3(r, max(smoothstep(.18, 1.1, t), .15 * r), smoothstep(.75, 1.5, t)); } // (fire cools to a dark orange, never to a plain red)
 void main() {
   float r = length(vAt); if (r > 1.) discard;
   vec2 u = vAt * .21 + vSeed * vec2(7.1, 3.7);
@@ -77,6 +77,8 @@ void main() {
   if (max(gl_FragColor.a, max(gl_FragColor.r, gl_FragColor.b)) < .003) discard;
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+  // (firelight takes the place of the street's own color where it is strong, after the first hot moment: added to a white stripe it turns green)
+  if (vKind > 3.5 && vKind < 4.5) gl_FragColor.a = gl_FragColor.r * mix(.35, .95, smoothstep(.12, .42, vAge));
 }`;
 const BEAM_VERT = /* glsl */`
 attribute vec4 from;  // x y z, width

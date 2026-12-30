@@ -2,7 +2,7 @@ import { visitors, visitorCount, visitorReach } from './visitors.js';
 import * as T from 'three';
 import { Figures, lookFor } from '../park-life/figures.js';
 import { bodyDims, solvePose } from '../park-life/rig.mjs';
-import { sitBench, stand } from '../park-life/moves.mjs';
+import { ownWay, sitBench, stand } from '../park-life/moves.mjs';
 import { POOLS } from './site.mjs';
 
 // Out and back in the plunge tanks, longer lengths in the western bath.
@@ -50,6 +50,7 @@ export function bathers(root,low,ground, startEye) {
   gallery.begin();
   for(let i=0;i<(low?24:54);i++) {
     const d=bodyDims({height:1.61+.055*(i%5),build:Math.sin(6*i)});
+    d.own=ownWay(i);
     const look=lookFor({kind:'adult',seed:8179*i+666});
     look.shortSleeve=look.shorts=false;
     const tier=i%3===1, row=i%5;

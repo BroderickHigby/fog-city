@@ -5,7 +5,8 @@ gun, then have everyone turn into a zombie robot, and then attack them, kind of 
 
 **Play.** Website only, outside a race. `1` pistol, `2` shotgun, `3` ray gun; the same number again puts it away. On a
 controller D-pad left and right pull and change it, down puts it away (Y is for the car: `pad-buttons.mjs`). Mouse or right stick aims. Click or X
-shoots; RT on foot, LB in the car. On foot A jumps (Y did). A driver with both hands on the keys shoots at the nearest
+shoots; RT on foot, LB in the car. On foot an unused gun hangs in his hand: a short click raises it (a longer press turns the
+camera); while robots are after him, the press itself does, and fires for as long as it is held. A gun that he put away on foot comes up only by a click or its key. On foot A jumps (Y did). A driver with both hands on the keys shoots at the nearest
 robot in front. `R` (X on a controller) changes the drum; an empty gun does it by itself. With no health left he is beaten (below).
 `?guns=0` turns it all off. Not offered in the Apple apps (`inApp()`; age rating) or on a touch screen.
 
@@ -53,10 +54,16 @@ shoots when nobody has shot for .6 s (`lullCar`), also with bolts that burn less
 
 **The explosion.** `explosions.js` draws one of three sheets of pictures (48 moments each: heat, sky light, cover), larger
 about once in eight, never the same kind twice in a row. `effects.js` adds the flash, ring, dust, burning metal, sparks
-and the burnt patch, `main.js` the slow moment and the kick of the camera. One spot light, registered with the light balance
-(`uprising:boom-light`), falls on everything near. The sheets come from our own simulation: `make-explosions.py KIND
+and the burnt patch, `main.js` the slow moment and the kick of the camera. Of the metal that burns every third piece drops
+close by, and each burns for two to three seconds more where it lies, with a flame that stands on it. On a hill it lies on the street, and the burnt patch
+leans with the street (`lean.mjs`). One spot light, registered with the light balance
+(`uprising:boom-light`), falls on everything near: it hangs in the middle of the fire and goes up with it, so the houses beside
+it glow too, up to the second floor (`FIRE`). The sheets come from our own simulation: `make-explosions.py KIND
 OUT_DIR` (it writes a PNG and the raw numbers), stored as WebP at quality 90. They load once the drive runs quietly, never
-with the first load; until then the older fire shows.
+with the first load. Until all three are on the graphics chip (`first-fire.spec-node.mjs`) an explosion has the older fire, to its end.
+
+**Where it comes from.** Each robot is heard from its own side, also from behind, and a hit turns the edge of the screen on
+that side red (`from-side.mjs`, `#gun-side`).
 
 **Every attack is announced.** Before the robots strike they stop, all turn to him, tilt their heads together, their eyes
 glare, and the edges of the picture beat red (`state.stare`, 0 to 1 in 3.4 s, `#gun-alarm`). Then they sprint.
@@ -95,17 +102,18 @@ still turning aside, and at the end every person walks on. Children, dogs, rider
 | `fair-time.spec-node.mjs` | holds the time a player has to shoot: `TUNE.start/backing/fair/turnOf/strikes` in `uprising.mjs`, `front` in `waves.mjs` |
 | `defeat.mjs`, `fall.js` | how he is beaten and comes back: the times and places (pure), and the rag doll |
 | `guns.mjs` | the three guns as data, and what a shot meets. Pure |
-| `skin.js` | the change, in the crowd's own shaders: plates by plates from the chest out, no second model, no extra draw |
+| `skin.js` | the change, in the crowd's own shaders: plates by plates from the chest out, no second model, no extra draw; at night the steel does not burn out to white in the car's headlights |
 | `pose.js` | arms, head and hands moved over the clip that played, and put back before the next |
 | `crowd-robots.js` | the hook `promenade/view.js` calls: a robot is drawn as its person's own body, near or far |
-| `effects.js` | parts, sparks, shots, eyes: fixed pools |
+| `effects.js`, `lean.mjs` | parts, sparks, shots, eyes: fixed pools; how the street leans under them |
 | `aim.js`, `hud.js`, `gun-models.js`, `sound.mjs` | controls, sight, health, gun models and sound |
+| `from-side.mjs` | the ear and the edge of the screen for a thing at a place. Pure |
 | `packs.mjs`, `fall.js` | battery packs; the player's fall |
 | `ray-hands.mjs`, `fit-hands.mjs` | the hands on the ray gun, and what writes them |
 | `heavy-model.js`, `heavy-hands.mjs` | the heavy ray gun: steel, blue fire, drum; and the hands on it (written by `fit-hands.mjs`) |
 | `ray-model.js`, `ray-effects.js`, `tracer-sound.mjs` | shoulder gun, tracer ribbons, fire, smoke and film recordings |
 | `explosions.js`, `boom-*.webp`, `make-explosions.py` | the fireballs, their pictures, and what makes them |
-| `blast.js` | smoke, dust, sparks, burnt patches: fixed pools |
+| `blast.js`, `sky-light.mjs` | smoke, dust, sparks, flames, burnt patches: fixed pools; how much of the sky's light the smoke takes: by day all, at night a third (and the patches of light on the street are then three times as strong) |
 | `waves.mjs` | change, stare, attack, rest |
 | `nightfall.mjs`, `map-layer.js`, `pay.mjs` | when Robot night comes; its button on the map; the money for each robot. The first and last are pure |
 | `calls.mjs`, `call-voice.js`, `voice/` | which line comes when (pure); its recording; the twelve recordings |
