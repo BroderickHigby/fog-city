@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { stepPowertrain, stepPull, powertrain, powertrainFor } from './car-sound.mjs';
 import { referenceDriveSpeed } from '../src/sim/reference-driving.ts';
 import { CROSS_PLANE_V8, FLAT_PLANE_V8, INLINE_FOUR, LOOP_PEAK, bankWeights, renderEngineLoop } from '../src/audio/vehicle-synth.ts';
@@ -128,6 +129,75 @@ test('the menu can make the engine loops ahead, one a step, and the synth then r
   assert.ok(all > loops, 'the pops too');
   for (const run = carSoundSteps(ctx, model); !run.next().done;);
   assert.equal(made, all, 'made once for a context');
+});
+
+/** A pretend audio context: every node takes every call, a gain goes to its target at once. `loops`: the loops of engine `e` that were made for it. */
+function pretendAudio(e) {
+  const rate = 8000, lengths = new Set(e.bankRpms.map((rpm) => renderEngineLoop(rate, rpm, true, e).length));
+  const param = () => ({ value: 0, setTargetAtTime(v) { this.value = v; }, setValueAtTime(v) { this.value = v; }, linearRampToValueAtTime(v) { this.value = v; }, cancelScheduledValues() {} });
+  const node = () => ({ gain: param(), frequency: param(), Q: param(), detune: param(), playbackRate: param(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(),
+    connect: (to) => to, disconnect() {}, start() {}, stop() {}, addEventListener() {} });
+  const ctx = { sampleRate: rate, currentTime: 0, loops: 0, destination: node(), decodeAudioData: async () => ({ length: 1, duration: 4 }),
+    createBuffer: (channels, length) => { if (lengths.has(length)) ctx.loops++; return { length, duration: length / rate, copyToChannel() {}, getChannelData: () => new Float32Array(length) }; } };
+  for (const kind of ['Gain', 'BufferSource', 'BiquadFilter', 'WaveShaper', 'DynamicsCompressor', 'Oscillator']) ctx['create' + kind] = node;
+  return ctx;
+}
+/** The car's sound over `pictures` pictures at 22 mph; how many loops each picture made. */
+function drive(sound, ctx, model, pictures) {
+  const each = [];
+  let state;
+  for (let i = 0; i < pictures; i++) { const before = ctx.loops; ctx.currentTime += DT; sound.frame((state = stepPowertrain(state, model, 10, 1, DT))); each.push(ctx.loops - before); }
+  return each;
+}
+
+test('a drive that begins before the engine loops are made: no picture makes more than one of them, and the engine is heard when they are there', async (t) => {
+  t.mock.method(globalThis, 'fetch', () => new Promise(() => {})); // (the recorded engine is still on its way)
+  const { createCarSound, carSoundSteps } = await import('./car-sound.mjs');
+  for (const model of ['foschia-spider', 'family']) {
+    const e = powertrain(model).profile, all = e.bankRpms.length * 2, heard = (sound) => Object.values(sound.info().outGain)[0];
+    const ctx = pretendAudio(e), sound = createCarSound(ctx, ctx.destination, { base: '/' });
+    const each = drive(sound, ctx, model, all);
+    assert.equal(Math.max(...each), 1, model + ': one a picture');
+    assert.equal(heard(sound), 0, model + ': silent so far');
+    drive(sound, ctx, model, 2);
+    assert.equal(ctx.loops, all, model + ': each of them once');
+    assert.ok(heard(sound) > 0, model + ': heard');
+    // What a menu had begun goes on; what it had finished is heard in the first picture.
+    for (const begun of [5, all + 1]) {
+      const ctx = pretendAudio(e), menu = carSoundSteps(ctx, model), sound = createCarSound(ctx, ctx.destination, { base: '/' });
+      for (let i = 0; i < begun; i++) menu.next();
+      drive(sound, ctx, model, Math.max(1, all + 2 - begun));
+      assert.equal(ctx.loops, all, `${model}: ${begun} from the menu, each of them once`);
+      assert.ok(heard(sound) > 0, `${model}: ${begun} from the menu, heard`);
+    }
+  }
+});
+
+test('loops that two runs made between them are the ones that one run makes, sample by sample', async () => {
+  const { engineBufferSteps } = await import('../src/audio/vehicle-synth.ts');
+  const e = powertrain('foschia-spider').profile, ctx = { sampleRate: 8000, createBuffer: () => ({ copyToChannel(data) { this.data = data; } }) };
+  const first = engineBufferSteps(ctx, e), second = engineBufferSteps(ctx, e);
+  for (let i = 0; i < 5; i++) { first.next(); second.next(); }
+  let step;
+  do step = second.next(); while (!step.done);
+  for (const [take, loaded] of [['on', true], ['off', false]]) {
+    assert.deepEqual(step.value[take].map((b) => b.data), e.bankRpms.map((rpm) => renderEngineLoop(8000, rpm, loaded, e)), take);
+  }
+  assert.equal(first.next().value, step.value, 'the run that was left finds everything');
+});
+
+test('a recorded engine that comes first is played at once, and no more loops are made for its stand-in', async (t) => {
+  const manifest = readFileSync(new URL('../public/audio/engine/manifest.json', import.meta.url));
+  t.mock.method(globalThis, 'fetch', async (url) => new Response(String(url).endsWith('.json') ? manifest : new Uint8Array(8)));
+  const { createCarSound } = await import('./car-sound.mjs');
+  const model = 'foschia-spider', e = powertrain(model).profile, ctx = pretendAudio(e), sound = createCarSound(ctx, ctx.destination, { base: '/' });
+  drive(sound, ctx, model, 3);
+  const { loops } = ctx;
+  assert.ok(loops > 0 && loops < e.bankRpms.length * 2);
+  await sound.ready();
+  drive(sound, ctx, model, 200);
+  assert.deepEqual(Object.values(sound.info().state), ['recorded']);
+  assert.equal(ctx.loops, loops);
 });
 
 test('the gears one hears never change how the car drives: the pull eases at the speeds the races are balanced on', () => {

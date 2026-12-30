@@ -393,7 +393,7 @@ interface EngineBuffers {
   pops: AudioBuffer[];
 }
 
-/** Rendered once per audio context: every synth on that context shares them. */
+/** Rendered once per audio context, in steps (engineBufferSteps): every synth on that context shares them. */
 const rendered = new WeakMap<BaseAudioContext, Map<string, EngineBuffers>>();
 
 function buffers(ctx: BaseAudioContext, e: EngineProfile): EngineBuffers {
@@ -401,24 +401,22 @@ function buffers(ctx: BaseAudioContext, e: EngineProfile): EngineBuffers {
   for (;;) { const r = steps.next(); if (r.done) return r.value; }
 }
 
-/** The loops of one engine, one loop a step (4 to 8 ms each), so that a menu can make them ahead of the drive:
- * the synth then finds them ready. A run that was left half done is simply dropped. */
+/** The loops of one engine, one loop a step (4 to 8 ms each), so that a menu can make them ahead of the drive, and a
+ * drive that begins before that one a picture: the synth then finds them ready. A run goes on where another one was left. */
 export function* engineBufferSteps(ctx: BaseAudioContext, e: EngineProfile = INLINE_FOUR): Generator<void, EngineBuffers, void> {
   let per = rendered.get(ctx);
   if (!per) rendered.set(ctx, (per = new Map()));
-  const have = per.get(e.id);
-  if (have) return have;
+  let made = per.get(e.id);
+  if (!made) per.set(e.id, (made = { on: [], off: [], pops: [] }));
   const rate = ctx.sampleRate;
   const make = (data: Float32Array<ArrayBuffer>): AudioBuffer => {
     const b = ctx.createBuffer(1, data.length, rate);
     b.copyToChannel(data, 0);
     return b;
   };
-  const made: EngineBuffers = { on: [], off: [], pops: [] };
-  for (const rpm of e.bankRpms) { made.on.push(make(renderEngineLoop(rate, rpm, true, e))); yield; }
-  for (const rpm of e.bankRpms) { made.off.push(make(renderEngineLoop(rate, rpm, false, e))); yield; }
-  for (let v = 0; v < POP_VARIANTS; v++) made.pops.push(make(renderPop(rate, v)));
-  per.set(e.id, made);
+  while (made.on.length < e.bankRpms.length) { made.on.push(make(renderEngineLoop(rate, e.bankRpms[made.on.length]!, true, e))); yield; }
+  while (made.off.length < e.bankRpms.length) { made.off.push(make(renderEngineLoop(rate, e.bankRpms[made.off.length]!, false, e))); yield; }
+  while (made.pops.length < POP_VARIANTS) made.pops.push(make(renderPop(rate, made.pops.length)));
   return made;
 }
 
