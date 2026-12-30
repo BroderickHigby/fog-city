@@ -25,6 +25,7 @@ import { SMOOTH, createTrack } from './smooth.mjs';
 import { playing, tagCue } from './tag-cue.mjs';
 import { createUi } from './ui.js';
 import { nameKeeper } from '../menu-clean/name.mjs';
+import { onlineName } from '../sticky/board.mjs';
 import { deleteOnlineData, deleteSummary, inApp, registerOnlineService } from '../online-safety/accounts.mjs';
 import { hideDriver, isHidden, onHiddenChange, shownName } from '../online-safety/hidden.mjs';
 import { agreeToRules, needsRules, onRulesAgreed } from '../online-safety/rules.mjs';
@@ -489,11 +490,11 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     leave: () => { if (room?.open) lobby = false; else { lobby = true; lobbyAt = Date.now() + 1500; } leave(); },
     invite: () => inviteLink(),
     async rename(name) {
-      const r = await identity.rename(name);
+      const r = await identity.rename(onlineName(name) ?? name);
       if (!r.ok) return { ok: false, message: r.offline ? 'The multiplayer server is not answering.' : r.message };
       showAccount(); rejoin(); online?.renew();
       // (one name for the whole game: the start screen and the boards take it too)
-      if (keeper && keeper.get() !== r.account.name) void keeper.set(r.account.name);
+      if (keeper && onlineName(keeper.get()) !== r.account.name) void keeper.set(r.account.name);
       return { ok: true, message: 'You are now ' + r.account.name + '.' };
     },
     async google(credential) {
@@ -535,7 +536,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   async function syncName() {
     // (one name everywhere: the game's driver name, typed or the one it made up, is the online one too. Owner, 2026-12-29:
     // "my mission mover shouldn't be my ... should just follow my other driver tag")
-    const name = keeper?.get() ?? null, a = identity.account;
+    const own = keeper?.get() ?? null, a = identity.account, name = own && (onlineName(own) ?? own); // (in the server's letters)
     if (!name || !a || a.nameLocked || a.name === name || off || rules) return;
     const r = await identity.rename(name);
     if (!r.ok) { if (!r.offline) ui.toast('Online name: ' + r.message); return; }
