@@ -117,7 +117,8 @@ const slots = {
 
 const written = new Set(); // fields with a list of their own that restLevels may let go
 function ownHeights() {
-  if (!sources.has(this)) { this.ownHeights = undefined; this.heights = this.heights.slice(); return; } // (a copy, { ...field })
+  // (a copy, { ...field }: it took the shared list along. It may be in `sources` as well, stillLevel, so ask the copy itself: only a field of levelTile has `own`)
+  if (!Object.hasOwn(this, 'own')) { this.ownHeights = undefined; this.heights = this.heights.slice(); return; }
   if (this.own !== null) return;
   if (this.changes === null) { this.own = levelOf(this).heights.slice(); written.add(this); } else writeAgain(this);
   this.asked = true;
