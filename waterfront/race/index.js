@@ -74,7 +74,7 @@ import { clearCourse, yieldToRacers, trafficAhead, courseKeepOut, raceKeepOut, o
 import { startTumble, TUMBLE } from '../suspension.mjs';
 import { FERRY_START, OPENING_STARTS } from '../sticky/opening-starts.mjs';
 import { track } from '../analytics.mjs';
-import { createFrameSummary, seeRaceFrame, frameSummary } from './frame-summary.mjs';
+import { createFrameSummary, seeRaceFrame, finishSummary, rivalsInView } from './frame-summary.mjs';
 import { pageQuality } from '../load-time/quality.js';
 import { emitGameEvent } from '../game-events.mjs';
 
@@ -561,7 +561,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           if (rematch) rematch = settled.rematch;
           if (settled.stake) Promise.resolve(meter.adjust(settled.stake.id, settled.stake.cents)).catch(() => {});
           track('race_finish', { course: course.id, rematch: Boolean(rematch), won, how: e.how, position, field: finalOrder.length, seconds: e.seconds });
-          const frames = frameSummary(raceFrames, pageQuality.cinema ? 'cinema' : pageQuality.level);
+          const frames = finishSummary(raceFrames, e.how, pageQuality.cinema ? 'cinema' : pageQuality.level); // (none for a race left: issue 816 eval 9)
           if (frames) track('race_frames', frames);
           raceFrames = createFrameSummary();
           emitGameEvent('race', { course: course.id, rematch: rematch?.rival ?? null, won, how: e.how, position, field: finalOrder.length, seconds: e.seconds, opening: Boolean(state.openingRun) });
@@ -1045,7 +1045,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     const fieldPoses = (staged ? staged.others : dax || afterField ? others : []).map((it) => ({ key: it.key, entry: it.entry, pose: daxPoseAt(it.d, alpha), susp: it.d.susp, braking: state.phase !== 'racing' || (it.d.lastBrake ?? 0) > .1,
       drift: it.d.rc.drift, loose: Boolean(it.d.loose), placed: loose.has(it.key) }));
     fieldViews.frame(dt, fieldHiddenForTest ? [] : fieldPoses, camera ? lookFrom(camera) : viewer);
-    if (state.phase === 'racing' && !onGridScreen) { const eye = camera ? lookFrom(camera) : viewer; seeRaceFrame(raceFrames, dt, fieldPoses.filter((it) => !it.placed && mayBeSeen(eye, it.pose)).length); }
+    if (state.phase === 'racing' && !onGridScreen) seeRaceFrame(raceFrames, dt, camera ? rivalsInView(fieldPoses, camera) : fieldPoses.filter((it) => !it.placed && mayBeSeen(viewer, it.pose)).length);
     pause = tickPause(pause, dt);
     const pinned = daxPin && dax ? daxPin(state.tick - 1 + alpha, true) : null;
     const pose = pinned ? pinned.car : daxPose(alpha);
