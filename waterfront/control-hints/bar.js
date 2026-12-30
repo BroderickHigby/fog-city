@@ -35,7 +35,7 @@ body.control-bar-on:has(#bayfm-line:not([hidden])) #control-hint{bottom:268px}
 
 export function createControlBar({ parent = globalThis.document?.body } = {}) {
   const doc = parent?.ownerDocument ?? null;
-  let el = null, chipsBox = null, lastKey = '', hotKey = '', shownChips = [], adoptAt = 0;
+  let el = null, chipsBox = null, lastKey = '', hotKey = '', shownChips = [], adoptAt = 0, hiddenBy = null, lastState = null;
   function build() {
     if (el || !doc) return el;
     if (!doc.getElementById('control-bar-style')) {
@@ -64,6 +64,7 @@ export function createControlBar({ parent = globalThis.document?.body } = {}) {
     /** Once a sim tick. s: bar.mjs barNames's fields (gunLine is read here); device: 'pad', 'keys' or 'touch'; hint: the control hint shown ('drift', 'reverse', 'drift-how' or null). */
     update(s, device, hint = null) {
       if (!build()) return;
+      hiddenBy = s.show ? null : s.hiddenBy ?? 'show:false'; lastState = s;
       if (--adoptAt <= 0) { adoptAt = 60; adopt(); }
       const g = el.querySelector('#gun-hint');
       const gunLine = g && !g.hidden ? g.textContent : '';
@@ -86,8 +87,8 @@ export function createControlBar({ parent = globalThis.document?.body } = {}) {
       const hot = hint === 'reverse' ? 'brake' : hint ? 'drift' : '';
       if (hot !== hotKey) { hotKey = hot; for (const c of chipsBox.children) c.classList.toggle('hot', c.dataset.id === hot); }
     },
-    hide() { if (el && !el.hidden) { el.hidden = true; doc.body.classList.remove('control-bar-on'); lastKey = ''; } },
-    info: () => ({ shown: Boolean(el && !el.hidden), chips: shownChips.map((c) => (c.cap ? `${c.cap} ${c.label}` : c.label)), hot: hotKey || null,
+    hide() { hiddenBy = 'outing'; if (el && !el.hidden) { el.hidden = true; doc.body.classList.remove('control-bar-on'); lastKey = ''; } },
+    info: () => ({ shown: Boolean(el && !el.hidden), hiddenBy: el && !el.hidden ? null : hiddenBy ?? 'no-chips', onFoot: Boolean(lastState?.onFoot), chips: shownChips.map((c) => (c.cap ? `${c.cap} ${c.label}` : c.label)), hot: hotKey || null,
       gun: el?.querySelector('#gun-hint:not([hidden])')?.textContent.replace(/\s+/g, ' ').trim() ?? null,
       rect: el && !el.hidden ? (({ left, top, right, bottom }) => ({ left, top, right, bottom }))(el.getBoundingClientRect()) : null }),
   };
