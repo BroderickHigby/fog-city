@@ -439,6 +439,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     const rec = evict ? again(source) : null;
     if (!rec || rec.gone || rec.keys.size) return;
     rec.half = half;
+    if (owes(rec, source)) return; // (a texture that was let go behind the menu and has not been drawn yet sends it with its first draw)
     for (const t of waiting) if (t.source === source) return;
     closePicture(source, rec);
   }

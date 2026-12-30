@@ -20,7 +20,7 @@ import {decodeCrowdPack} from '../load-time/crowd-pack.mjs';
 import {portraitScale,shapeSilhouettes} from './silhouettes.mjs';
 import {createPortraits} from './portraits.mjs';
 import {createStandbyLooks} from './standby.mjs';
-import {farLook,registerFarLooks} from './far-looks.mjs';
+import {brightLook,farLook,registerFarLooks} from './far-looks.mjs';
 import {createStandIns} from '../air-perf/hand-over.js';
 import {warmPeople,promenadeBytes} from './warm-people.mjs';
 import {readyAhead} from '../air-perf/shader-gate.js';
@@ -198,7 +198,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
         const own=farLook(vat,w.id,false);
         l.palette=vat.palette.rowOf(print.name,'dark_brown',own?.skin??skin);
         l.variant=vat.variantIndex('local');l.height=own?.height??l.height;
-      }else Object.assign(l,farLook(vat,w.id,canDress(w)),standby(vat,w.id));
+      }else Object.assign(l,low?brightLook(vat,w.id,{...l,outfit,hair,skin}):farLook(vat,w.id,canDress(w)),standby(vat,w.id));
     }
     looks.set(w.id,l);return l;
   }

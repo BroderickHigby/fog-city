@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import { Figures } from './figures.js';
-import { CLOSE_M, outfitOf, standIn } from './near-bodies.js';
+import { Figures, lookFor } from './figures.js';
+import { CLOSE_M, lookLike, outfitOf, standIn } from './near-bodies.js';
 import { CROWD_NEAR_MAX, FAR_BODIES, alive, createNearCrowd, crowdFolks, crowdMember, livingCrowd, nearestInView, standingCrowd, stepCrowds, thereAndBack } from './near-crowd.js';
 import { outfitLook } from './outfit-looks.mjs';
 import { CROWD_FILES } from '../../src/render/crowd-humans.ts';
@@ -87,6 +87,21 @@ test('a figure wears the clothes of its real body', () => {
     assert.deepEqual(m.look.skin, outfitLook(outfitOf(m)).skin);
     if (!m.look.print) assert.deepEqual(m.look.torso, outfitLook(outfitOf(m)).torso);
   }
+});
+
+test('where nearly everybody stays a figure (phones, Low), fans, park people and crowds are as colorful as before', (t) => {
+  const people = Array.from({ length: 280 }, (_, slot) => crowdMember(500 + slot, { slot, height: 1.7, build: 0 }));
+  const light = (c) => .3 * c[0] + .55 * c[1] + .15 * c[2], mean = (looks) => looks.reduce((sum, l) => sum + light(l.torso), 0) / looks.length;
+  const bright = people.map((m) => lookLike(m, true));
+  bright.forEach((look, i) => {
+    assert.deepEqual(look.skin, outfitLook(outfitOf(people[i])).skin, 'the face stays the same when a real body takes over');
+    if (!look.print) assert.deepEqual({ ...look, skin: 0 }, { ...lookFor(people[i]), skin: 0 });
+  });
+  assert.ok(mean(bright) > 1.4 * mean(people.map((m) => m.look)), `${mean(bright)} for ${mean(people.map((m) => m.look))}`);
+  assert.ok(bright.filter((l) => Math.max(light(l.torso), light(l.pants)) < .04).length < 28, 'few people all in black');
+  // a crowd on a touch screen has no real bodies at all
+  globalThis.matchMedia = (q) => ({ matches: q === '(pointer: coarse)' }); t.after(() => { delete globalThis.matchMedia; });
+  assert.deepEqual(crowdMember(500, { slot: 0, height: 1.7, build: 0 }).look, bright[0]);
 });
 
 test('neighbors in a list are never the same person', () => {

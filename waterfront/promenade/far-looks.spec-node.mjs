@@ -7,8 +7,8 @@ import { characterFor } from '../../src/render/crowd-humans.ts';
 import { paletteTable } from '../../assets/blender/runtime/humanoid-vat.ts';
 import { RIDER_FILES } from '../occupants/roster.mjs';
 import { outfitLook } from '../park-life/outfit-looks.mjs';
-import { dyeSlot, dyes } from './wardrobe.mjs';
-import { dyed, farLook, registerFarLooks } from './far-looks.mjs';
+import { createWalkingLooks, dyeSlot, dyes } from './wardrobe.mjs';
+import { brightLook, dyed, farLook, registerFarLooks } from './far-looks.mjs';
 
 const SKIRT = /Female_Adult_(02|11)/;
 const read = (f) => readFileSync(new URL('../../public/models/' + f, import.meta.url));
@@ -55,4 +55,19 @@ test('the other figures keep their rows and bodies, and the table stays small', 
   assert.deepEqual(vat.palette.rows.slice(0, paletteTable(original).rows.length), paletteTable(original).rows);
   assert.deepEqual(meta.variants.slice(0, original.variants.length), original.variants);
   assert.ok(vat.palette.rows.length < 1024 && vat.palette.rows.flat().every((c) => /^#[0-9a-f]{6}$/.test(c)));
+});
+
+test('phones and Low, where nearly everybody stays a figure: the bright clothes of the walkers, on the skin and height of the real body', () => {
+  const deal = createWalkingLooks(original.variants.map((v, i) => ({ ...v, i })).filter((v) => !v.child)), light = (c) => .3 * c[0] + .55 * c[1] + .15 * c[2];
+  let bright = 0, bodies = 0, dark = 0, N = 300; const shirts = new Set();
+  for (let id = 10_000_000; id < 10_000_000 + N; id++) {
+    const { variant, outfit } = deal(id, .5), look = brightLook(vat, id, { variant: variant.i, outfit, hair: 'black', skin: 0, height: 1 }), own = farLook(vat, id, true);
+    assert.equal(look.palette, vat.palette.rowOf(outfit, 'black', own.skin), id + ' clothes and skin');
+    assert.equal(look.height, own.height); assert.equal(look.variant, variant.i);
+    const top = color(look, 'top'), legs = color(look, 'bottom');
+    bright += light(top) / N; bodies += light(color(own, 'top')) / N; shirts.add(top.join());
+    if (Math.max(light(top), light(legs)) < .04) dark++;
+  }
+  assert.ok(bright > 1.4 * bodies, `shirts ${bright} for ${bodies}`);
+  assert.ok(dark < .1 * N && shirts.size >= 6, `${dark} people all in black, ${shirts.size} shirts`);
 });
