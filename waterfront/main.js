@@ -3463,7 +3463,7 @@ async function start() {
       : mode !== 'driver' ? 'mode:' + mode : empty ? 'empty' : aboard ? 'aboard' : wrecks.busy() ? 'wreck' : handlingDoor ? 'door' : null;
     controlBar.update({ show: !barOff, hiddenBy: barOff,
       onFoot: Boolean(walking.player), race: race.racing() || race.locked(), canLeave: race.locked() && padY({ locked: true, canLeave: race.canLeave(car), speed: Math.hypot(car.speed, car.lateral) }) === 'door', rockets: race.racing() && Boolean(rockets?.armed?.()), gun: gunOut, reloads: Boolean(gunplay?.reloads), trainer: trainer.connected(),
-      gears: trainer.dpad() && !walking.player && !gunOut, resetShown: resetHint.shown, rolling: Boolean(walking.player && empty && Math.hypot(car.speed, car.lateral) > ROLL.board) }, holding(), controlHints.info().kind);
+      gears: trainer.dpad() && !walking.player && !gunOut, resetShown: resetHint.shown, held: heldStill, rolling: Boolean(walking.player && empty && Math.hypot(car.speed, car.lateral) > ROLL.board) }, holding(), controlHints.info().kind);
     flown = car.grounded || walking.player ? 0 : flown + DT;
     if (!walking.player && !aboard && !someone && thrownOut(before, advanced, contacts)) throwOut(before);
     if (empty) { if (stepEmpty()) return; }
