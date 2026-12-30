@@ -11998,7 +11998,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}));
 	var mix$3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-	function along$2(points, t) {
+	function along$3(points, t) {
 		const n = points.length - 1, i = Math.min(n - 1, Math.floor(t * n));
 		return mix$3(points[i], points[i + 1], t * n - i);
 	}
@@ -12019,7 +12019,7 @@ var FogCityDriveCore = (function(exports) {
 			const offset = ((left[0] - linear[0]) * tangent[0] + (left[1] - linear[1]) * tangent[1]) * w;
 			return [p[0] + offset * tangent[0], p[1] + offset * tangent[1]];
 		}
-		return mix$3(along$2(bank.front, s), along$2(bank.rear, s), t);
+		return mix$3(along$3(bank.front, s), along$3(bank.rear, s), t);
 	}
 	var standTop = (bank, row) => bank.floor + bank.plinth + row * bank.rise;
 	var halfAisle = .018;
@@ -12030,7 +12030,7 @@ var FogCityDriveCore = (function(exports) {
 		...bank.aisles.flatMap((s) => [s - halfAisle, s + halfAisle]),
 		1
 	])].sort((a, b) => a - b);
-	var cells$1 = [];
+	var cells$2 = [];
 	var standTreads = /* @__PURE__ */ new Map();
 	for (const bank of seatingBanks) {
 		const list = [], slices = cuts(bank);
@@ -12052,22 +12052,22 @@ var FogCityDriveCore = (function(exports) {
 					row
 				};
 				list.push(cell);
-				cells$1.push(cell);
+				cells$2.push(cell);
 			}
 		}
 		standTreads.set(bank, list);
 	}
-	cells$1.push({
+	cells$2.push({
 		ring: serviceDrive,
 		y: courtFloor
 	});
-	cells$1.push(...coveredSkylights);
-	cells$1.push(...standGardens.map(({ ring, y }) => ({
+	cells$2.push(...coveredSkylights);
+	cells$2.push(...standGardens.map(({ ring, y }) => ({
 		ring,
 		y,
 		kind: "meadow"
 	})));
-	for (const cell of cells$1) {
+	for (const cell of cells$2) {
 		const xs = cell.ring.map((p) => p[0]), zs = cell.ring.map((p) => p[1]);
 		cell.bounds = [
 			Math.min(...xs),
@@ -12076,11 +12076,11 @@ var FogCityDriveCore = (function(exports) {
 			Math.max(...zs)
 		];
 	}
-	var minX = Math.min(...cells$1.map((c) => c.bounds[0]));
-	var minZ = Math.min(...cells$1.map((c) => c.bounds[1]));
-	var maxX = Math.max(...cells$1.map((c) => c.bounds[2]));
-	var maxZ = Math.max(...cells$1.map((c) => c.bounds[3]));
-	function inside(x, z, ring) {
+	var minX$1 = Math.min(...cells$2.map((c) => c.bounds[0]));
+	var minZ$1 = Math.min(...cells$2.map((c) => c.bounds[1]));
+	var maxX$1 = Math.max(...cells$2.map((c) => c.bounds[2]));
+	var maxZ$1 = Math.max(...cells$2.map((c) => c.bounds[3]));
+	function inside$1(x, z, ring) {
 		let hit = false;
 		for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
 			const a = ring[i], b = ring[j];
@@ -12088,9 +12088,9 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return hit;
 	}
-	function standSurface(x, z) {
-		if (x < minX || x > maxX || z < minZ || z > maxZ) return null;
-		for (const { ring, y, kind = "pavement", bounds: [x0, z0, x1, z1] } of cells$1) if (x >= x0 && x <= x1 && z >= z0 && z <= z1 && inside(x, z, ring)) return {
+	function standSurface$1(x, z) {
+		if (x < minX$1 || x > maxX$1 || z < minZ$1 || z > maxZ$1) return null;
+		for (const { ring, y, kind = "pavement", bounds: [x0, z0, x1, z1] } of cells$2) if (x >= x0 && x <= x1 && z >= z0 && z <= z1 && inside$1(x, z, ring)) return {
 			y,
 			kind
 		};
@@ -12347,10 +12347,10 @@ var FogCityDriveCore = (function(exports) {
 		const t = Math.max(0, Math.min(1, (-offset - stairWidth - lower) / (section.sand - lower)));
 		return lerp$2(section.y - STEPS$2.count * STEPS$2.rise - (lower > 0 ? LOWER_WALK.kerb : .06), -.14, t ** .76);
 	}
-	function shoreSurface(x, z) {
+	function shoreSurface$1(x, z) {
 		const apron = municipalSurface(x, z);
 		if (apron) return apron;
-		const seating = standSurface(x, z);
+		const seating = standSurface$1(x, z);
 		if (seating) return seating;
 		const s = shoreAt(x);
 		if (!s) return clubSandSurface(x, z);
@@ -12373,6 +12373,8 @@ var FogCityDriveCore = (function(exports) {
 		};
 		return null;
 	}
+	/** The drawn promenade's inland edge: a slope this wide from the walk down to the ground (model.js). */
+	var WALK_SLOPE_M = 3.6;
 	//#endregion
 	//#region waterfront/marina-landmarks/sites.mjs
 	/** Compass bearing (radians clockwise from north) of a direction (dx, dz). */
@@ -14504,7 +14506,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		for (const lawn of grassShapes(lawns)) add("meadow", lawn.bbox, lawn.rings);
 		function kind(x, z) {
-			const authoredShore = shoreSurface(x, z);
+			const authoredShore = shoreSurface$1(x, z);
 			if (authoredShore && distanceToRoad(x, z) >= .35) return authoredShore.kind;
 			if (x > -3231 && x < -3185 && z > -1220 && z < -1190 && onLowerMeadowPath(x, z)) return "pavement";
 			for (const patch of cells.get(key$4(x, z)) ?? []) {
@@ -20371,7 +20373,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/south-waterfront/landing-parking.mjs
-	var rows = [
+	var rows$1 = [
 		[[-130.56, -272.88], [-22.44, -352.25]],
 		[[-130.88, -257.25], [-90.88, -285.69]],
 		[[-30.88, -331.31], [-9.94, -346.31]],
@@ -20379,7 +20381,7 @@ var FogCityDriveCore = (function(exports) {
 		[[-63.69, -338.5], [-18.69, -371.31]]
 	];
 	function forEachBay(visit) {
-		rows.forEach(([[ax, az], [bx, bz]], row) => {
+		rows$1.forEach(([[ax, az], [bx, bz]], row) => {
 			const dx = bx - ax, dz = bz - az;
 			const bays = Math.floor(Math.hypot(dx, dz) / 2.75);
 			const heading = Math.atan2(dx, -dz);
@@ -35913,7 +35915,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return Infinity;
 	}
-	function grid$2(state, active, guests) {
+	function grid$3(state, active, guests) {
 		const cells = /* @__PURE__ */ new Map();
 		const add = (w) => {
 			const k = cellKey$2(Math.floor(w.x / 3), Math.floor(w.z / 3));
@@ -37081,7 +37083,7 @@ var FogCityDriveCore = (function(exports) {
 			};
 		}
 		for (const w of state.close.list) if (!w.onFare && (w.fall || nearby(w, car) || player && nearby(w, player))) active.push(w);
-		const cells = grid$2(state, active, guests);
+		const cells = grid$3(state, active, guests);
 		const dodgers = active.filter((w) => w.dodge);
 		if (state.lively) {
 			for (const e of state.louds ?? []) noticeLoud(state, e, active);
@@ -38695,6 +38697,111 @@ var FogCityDriveCore = (function(exports) {
 			};
 		}
 		return null;
+	}
+	//#endregion
+	//#region visionos/core/shore.mjs
+	var cells$1 = [
+		...seatingBanks.flatMap((bank) => standTreads.get(bank)),
+		{
+			ring: serviceDrive,
+			y: courtFloor
+		},
+		...coveredSkylights,
+		...standGardens.map(({ ring, y }) => ({
+			ring,
+			y,
+			kind: "meadow"
+		}))
+	].map((cell) => {
+		const xs = cell.ring.map((p) => p[0]), zs = cell.ring.map((p) => p[1]);
+		return {
+			ring: cell.ring,
+			y: cell.y,
+			kind: cell.kind ?? "pavement",
+			bounds: [
+				Math.min(...xs),
+				Math.min(...zs),
+				Math.max(...xs),
+				Math.max(...zs)
+			]
+		};
+	});
+	cells$1.length;
+	var minX = Math.min(...cells$1.map((c) => c.bounds[0]));
+	var minZ = Math.min(...cells$1.map((c) => c.bounds[1]));
+	var maxX = Math.max(...cells$1.map((c) => c.bounds[2]));
+	var maxZ = Math.max(...cells$1.map((c) => c.bounds[3]));
+	var GRID_M = 2;
+	var cols = Math.floor((maxX - minX) / GRID_M) + 1;
+	var rows = Math.floor((maxZ - minZ) / GRID_M) + 1;
+	var grid$2 = Array.from({ length: cols * rows }, () => []);
+	cells$1.forEach((cell, k) => {
+		const [x0, z0, x1, z1] = cell.bounds;
+		for (let i = Math.floor((x0 - minX) / GRID_M); i <= Math.floor((x1 - minX) / GRID_M); i++) for (let j = Math.floor((z0 - minZ) / GRID_M); j <= Math.floor((z1 - minZ) / GRID_M); j++) grid$2[j * cols + i].push(k);
+	});
+	/** stands-site.mjs inside, word for word. */
+	function inside(x, z, ring) {
+		let hit = false;
+		for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+			const a = ring[i], b = ring[j];
+			if (a[1] > z !== b[1] > z && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) hit = !hit;
+		}
+		return hit;
+	}
+	/** stands-site.mjs standSurface: the first cell holding (x, z), its height and kind; the cells tried through the grid. */
+	function standSurface(x, z) {
+		if (x < minX || x > maxX || z < minZ || z > maxZ) return null;
+		for (const k of grid$2[Math.floor((z - minZ) / GRID_M) * cols + Math.floor((x - minX) / GRID_M)]) {
+			const { ring, y, kind, bounds: [x0, z0, x1, z1] } = cells$1[k];
+			if (x >= x0 && x <= x1 && z >= z0 && z <= z1 && inside(x, z, ring)) return {
+				y,
+				kind
+			};
+		}
+		return null;
+	}
+	/** site.mjs shoreSurface, word for word (the bleachers' cells found as above). */
+	function shoreSurface(x, z) {
+		const apron = municipalSurface(x, z);
+		if (apron) return apron;
+		const seating = standSurface(x, z);
+		if (seating) return seating;
+		const s = shoreAt(x);
+		if (!s) return clubSandSurface(x, z);
+		const d = z - s.z, stair = STEPS$2.run * STEPS$2.count;
+		if (d >= 0 && d <= s.walk) return {
+			y: s.y,
+			kind: "pavement"
+		};
+		if (d >= -stair && d < 0) return {
+			y: stairY(x, s, d),
+			kind: "pavement"
+		};
+		if (s.lower > 0 && d < -stair && d >= -stair - s.lower) return {
+			y: lowerWalkY(s),
+			kind: "pavement"
+		};
+		if (x >= -2860 && d < -stair && d >= -stair - s.sand) return {
+			y: beachY(s, d),
+			kind: "sand"
+		};
+		return null;
+	}
+	/** site.mjs shoreContact, word for word: the tyres' height over the ground `g` less `lift` on the promenade and its sloped inland edge ({ h, ramp }), or null. */
+	function shoreContact(x, z, g, lift = 0) {
+		const shore = shoreSurface(x, z);
+		if (shore) return {
+			h: shore.y - g - lift,
+			ramp: false
+		};
+		const s = shoreAt(x);
+		if (!s) return null;
+		const d = z - s.z;
+		if (d <= s.walk || d > s.walk + 3.6) return null;
+		return {
+			h: (1 - (d - s.walk) / WALK_SLOPE_M) * (s.y - g - lift),
+			ramp: true
+		};
 	}
 	globalThis.matchMedia?.("(pointer: coarse)");
 	var used = {
@@ -77769,7 +77876,7 @@ var FogCityDriveCore = (function(exports) {
 			length: s[s.length - 1]
 		};
 	}
-	function along$1(track, d) {
+	function along$2(track, d) {
 		const { pts, s, length } = track;
 		const t = Math.max(0, Math.min(length, d));
 		let lo = 0, hi = s.length - 1;
@@ -77814,24 +77921,24 @@ var FogCityDriveCore = (function(exports) {
 			const L = track.length, run = L / lane.speed, T = lane.turn;
 			const look = Math.min(60, L / 4);
 			const dirAt = (d) => {
-				const p = along$1(track, d + look), q = along$1(track, d - look);
+				const p = along$2(track, d + look), q = along$2(track, d - look);
 				return Math.atan2(p[0] - q[0], -(p[1] - q[1]));
 			};
 			if (c < run) {
 				const d = c * lane.speed;
-				[x, z] = along$1(track, d);
+				[x, z] = along$2(track, d);
 				heading = dirAt(d);
 			} else if (c < run + T) {
-				[x, z] = along$1(track, L);
+				[x, z] = along$2(track, L);
 				const k = smooth$6((c - run) / T);
 				heading = dirAt(L) + Math.PI * k;
 				speed = lane.speed * .15;
 			} else if (c < 2 * run + T) {
 				const d = L - (c - run - T) * lane.speed;
-				[x, z] = along$1(track, d);
+				[x, z] = along$2(track, d);
 				heading = dirAt(d) + Math.PI;
 			} else {
-				[x, z] = along$1(track, 0);
+				[x, z] = along$2(track, 0);
 				const k = smooth$6((c - 2 * run - T) / T);
 				heading = dirAt(0) + Math.PI * (1 + k);
 				speed = lane.speed * .15;
@@ -105022,115 +105129,6 @@ var FogCityDriveCore = (function(exports) {
 		if (/^(knee|elbow)[LR]$/.test(k)) return void 0;
 		return 0;
 	}
-	//#endregion
-	//#region waterfront/park-life/tumbled.mjs
-	var mid = (a, b) => mix$2(a, b, .5);
-	/** Row-major turn (rig.mjs) with its right side near `right` and its spine along `up`. */
-	function frame$3(right, up) {
-		const y = unit$4(up), k = dot$2(right, y), x = unit$4([
-			right[0] - y[0] * k,
-			right[1] - y[1] * k,
-			right[2] - y[2] * k
-		]), z = cross(x, y);
-		return [
-			x[0],
-			y[0],
-			z[0],
-			x[1],
-			y[1],
-			z[1],
-			x[2],
-			y[2],
-			z[2]
-		];
-	}
-	var along = (a, r, k) => [
-		a[0] + r[1] * k,
-		a[1] + r[4] * k,
-		a[2] + r[7] * k
-	];
-	/** The rig's joints for the body points `P` (world) of a person with proportions `d` whose root is at { x, y, z, heading }. */
-	function jointsOf(P, d, at) {
-		const c = Math.cos(at.heading), s = Math.sin(at.heading);
-		const L = P.map((p) => {
-			const x = p[0] - at.x, z = p[2] - at.z;
-			return [
-				x * c + z * s,
-				p[1] - at.y,
-				-x * s + z * c
-			];
-		});
-		const hips = mid(L[J.hipL], L[J.hipR]), chest = mid(L[J.shL], L[J.shR]), spine = sub$1(chest, hips);
-		const Rp = frame$3(sub$1(L[J.hipR], L[J.hipL]), spine), Rc = frame$3(sub$1(L[J.shR], L[J.shL]), spine), Rh = frame$3(sub$1(L[J.shR], L[J.shL]), sub$1(L[J.crown], L[J.neck]));
-		const neck = along(chest, Rc, d.shoulderDrop), head = along(neck, Rh, d.neck + d.headR);
-		const toe = (kn, an) => {
-			const shin = unit$4(sub$1(an, kn)), ahead = [
-				-Rp[2],
-				-Rp[5],
-				-Rp[8]
-			], k = dot$2(ahead, shin), f = unit$4([
-				ahead[0] - shin[0] * k,
-				ahead[1] - shin[1] * k,
-				ahead[2] - shin[2] * k
-			]);
-			return [
-				an[0] + f[0] * d.footLen + shin[0] * d.ankleY * .7,
-				an[1] + f[1] * d.footLen + shin[1] * d.ankleY * .7,
-				an[2] + f[2] * d.footLen + shin[2] * d.ankleY * .7
-			];
-		};
-		return {
-			P: hips,
-			Rp,
-			Rc,
-			Rh,
-			hipL: L[J.hipL],
-			hipR: L[J.hipR],
-			neck,
-			shL: L[J.shL],
-			shR: L[J.shR],
-			head,
-			elL: L[J.elL],
-			elR: L[J.elR],
-			wrL: L[J.haL],
-			wrR: L[J.haR],
-			knL: L[J.knL],
-			knR: L[J.knR],
-			anL: L[J.anL],
-			anR: L[J.anR],
-			toL: toe(L[J.knL], L[J.anL]),
-			toR: toe(L[J.knR], L[J.anR]),
-			mouth: .7
-		};
-	}
-	/** The body points of a person as drawn: the joints `j` of proportions `d`, root at { x, y, z, heading }. */
-	function pointsOf(j, d, at) {
-		const c = Math.cos(at.heading), s = Math.sin(at.heading), P = Array(14);
-		const put = (k, v) => {
-			P[k] = [
-				at.x + v[0] * c - v[2] * s,
-				at.y + v[1],
-				at.z + v[0] * s + v[2] * c
-			];
-		};
-		put(J.crown, along(j.neck, j.Rh, d.neck + 2.05 * d.headR));
-		put(J.neck, along(j.neck, j.Rh, d.neck));
-		for (const [k, v] of [
-			["shL", j.shL],
-			["shR", j.shR],
-			["hipL", j.hipL],
-			["hipR", j.hipR],
-			["elL", j.elL],
-			["haL", j.wrL],
-			["elR", j.elR],
-			["haR", j.wrR],
-			["knL", j.knL],
-			["anL", j.anL],
-			["knR", j.knR],
-			["anR", j.anR]
-		]) put(J[k], v);
-		return P;
-	}
 	var venues_default = {
 		source: "OpenStreetMap contributors, ODbL 1.0 (Overpass dump 2026-11-28)",
 		frame: "local metres, origin Ferry Building, +x east, +z south",
@@ -109814,7 +109812,7 @@ var FogCityDriveCore = (function(exports) {
 		];
 	};
 	/** Heading that faces from (x, z) toward (tx, tz) in the group frame. */
-	var face = (x, z, tx, tz) => Math.atan2(tx - x, -(tz - z));
+	var face$1 = (x, z, tx, tz) => Math.atan2(tx - x, -(tz - z));
 	/** A group-frame point in a member's root frame. */
 	function toMember(m, p) {
 		const dx = p[0] - m.x, dz = p[2] - m.z, c = Math.cos(m.heading), s = Math.sin(m.heading);
@@ -109851,7 +109849,7 @@ var FogCityDriveCore = (function(exports) {
 		const x = mix$1(p0[0], p1[0], e), z = mix$1(p0[1], p1[1], e);
 		const dist = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
 		const moving = k > 0 && k < 1 && dist > .05;
-		const heading = dist > .05 ? face(p0[0], p0[1], p1[0], p1[1]) : o.heading ?? 0;
+		const heading = dist > .05 ? face$1(p0[0], p0[1], p1[0], p1[1]) : o.heading ?? 0;
 		const stride = .58 * d.H / 1.72;
 		return {
 			x,
@@ -109971,7 +109969,7 @@ var FogCityDriveCore = (function(exports) {
 						hNod: .25 + .12 * Math.abs(Math.sin(beat * Math.PI)),
 						hTilt: .08 * Math.sin(beat * .5 + m.seat)
 					};
-					const heading = face(x, z, 0, 0);
+					const heading = face$1(x, z, 0, 0);
 					out.push({
 						x,
 						z,
@@ -109991,7 +109989,7 @@ var FogCityDriveCore = (function(exports) {
 					const k = ms.indexOf(m) - 6, ang = k * 2.1 + t * .12;
 					const x = Math.sin(ang) * 1.15, z = -Math.cos(ang) * 1.15;
 					let pose = dance(d, m.style, beat * .5 + k * .4);
-					let heading = face(x, z, 0, 0) + Math.PI + (pose.turn ?? 0) + .6 * Math.sin(t * .21 + k);
+					let heading = face$1(x, z, 0, 0) + Math.PI + (pose.turn ?? 0) + .6 * Math.sin(t * .21 + k);
 					if (m.dizzy) {
 						const u = cyc(t, 19);
 						if (u > 12 && u < 14.5) {
@@ -110198,12 +110196,12 @@ var FogCityDriveCore = (function(exports) {
 				const L = {
 					x: lx,
 					z: lz,
-					heading: face(lx, lz, fx, fz)
+					heading: face$1(lx, lz, fx, fz)
 				};
 				const F = {
 					x: fx,
 					z: fz,
-					heading: face(fx, fz, lx, lz) + turn * TAU$1
+					heading: face$1(fx, fz, lx, lz) + turn * TAU$1
 				};
 				const handY = .95 + .85 * Math.sin(turn * Math.PI);
 				const lp = {
@@ -110466,7 +110464,7 @@ var FogCityDriveCore = (function(exports) {
 			];
 			const toast = pulse(cyc(t, 24), 17, 20, .6);
 			ms.forEach((m, i) => {
-				const d = m.d, [x, z] = spots[m.spot], heading = face(x, z, 0, 0);
+				const d = m.d, [x, z] = spots[m.spot], heading = face$1(x, z, 0, 0);
 				let pose = m.sitKind === "side" ? {
 					...lie(d, "side"),
 					handL: [
@@ -110642,7 +110640,7 @@ var FogCityDriveCore = (function(exports) {
 					});
 					return;
 				}
-				const [x, z] = spots[m.spot], heading = face(x, z, 0, 0);
+				const [x, z] = spots[m.spot], heading = face$1(x, z, 0, 0);
 				let pose = sit(d, m.sitKind);
 				if (m.kind === "child") {
 					const bite = pulse(cyc(t, 4), 1, 2.4, .3);
@@ -110748,10 +110746,10 @@ var FogCityDriveCore = (function(exports) {
 			const out = [];
 			for (const m of ms) {
 				const d = m.d, [bx, bz] = base[m.slot];
-				let x = bx, z = bz, heading = face(bx, bz, 0, 0), pose = stand(d, { hNod: .05 });
+				let x = bx, z = bz, heading = face$1(bx, bz, 0, 0), pose = stand(d, { hNod: .05 });
 				const role = m.slot === thrower ? "throw" : m.slot === catcher ? "catch" : "watch";
 				if (role === "throw") {
-					heading = face(bx, bz, tp[0], tp[2]);
+					heading = face$1(bx, bz, tp[0], tp[2]);
 					const w = u < .2 ? ease(u / .2) : 1 - ease((u - .2) / .25);
 					pose = {
 						...stand(d),
@@ -110772,7 +110770,7 @@ var FogCityDriveCore = (function(exports) {
 						hTurn: -.3 * w
 					};
 				} else if (role === "catch") {
-					heading = face(bx, bz, disc ? disc[0] : thr[0], disc ? disc[2] : thr[1]);
+					heading = face$1(bx, bz, disc ? disc[0] : thr[0], disc ? disc[2] : thr[1]);
 					if (wild && flight > 0) {
 						const chase = ease(clamp$6((u - .25) / .6, 0, 1));
 						x = mix$1(bx, tp[0], chase);
@@ -110785,7 +110783,7 @@ var FogCityDriveCore = (function(exports) {
 							handR: side$1(1, .05, -.55, -.3),
 							hNod: .6
 						};
-						heading = face(bx, bz, tp[0], tp[2]);
+						heading = face$1(bx, bz, tp[0], tp[2]);
 					} else {
 						const r = ease(clamp$6((flight - .6) / .4, 0, 1));
 						pose = {
@@ -111019,7 +111017,7 @@ var FogCityDriveCore = (function(exports) {
 				out.push({
 					x,
 					z,
-					heading: face(x, z, jx, jzz),
+					heading: face$1(x, z, jx, jzz),
 					pose
 				});
 			}
@@ -111282,7 +111280,7 @@ var FogCityDriveCore = (function(exports) {
 					2.2
 				][i];
 				let pose = dance(d, m.move, t * tempo + i);
-				let heading = face(x, z, 0, 0) + Math.PI + .8 * Math.sin(t * .23 + i * 1.7) + (pose.turn ?? 0);
+				let heading = face$1(x, z, 0, 0) + Math.PI + .8 * Math.sin(t * .23 + i * 1.7) + (pose.turn ?? 0);
 				let lift = 0;
 				if (i === 3) pose = {
 					...pose,
@@ -111494,7 +111492,7 @@ var FogCityDriveCore = (function(exports) {
 			const kid = {
 				x: cx,
 				z: cz,
-				heading: face(cx, cz, fig8[0], fig8[2])
+				heading: face$1(cx, cz, fig8[0], fig8[2])
 			};
 			const pull = .06 * Math.sin(t * 2.3);
 			const hand = toMember(kid, [
@@ -111546,7 +111544,7 @@ var FogCityDriveCore = (function(exports) {
 				}, {
 					x: px,
 					z: pz,
-					heading: face(px, pz, fig8[0], fig8[2]),
+					heading: face$1(px, pz, fig8[0], fig8[2]),
 					pose: {
 						...pp,
 						hTurn: -.2
@@ -111661,7 +111659,7 @@ var FogCityDriveCore = (function(exports) {
 					const target = [cur.x, cur.z + .6], k2 = ease(clamp$6(cur.age / 3.2, 0, 1));
 					x = mix$1(from[0], target[0], k2);
 					z = mix$1(from[1], target[1], k2);
-					heading = face(from[0], from[1], target[0], target[1]);
+					heading = face$1(from[0], from[1], target[0], target[1]);
 					pose = k2 < .98 ? run(c, t * 2.2 + k) : {
 						...stand(c),
 						handL: side$1(-1, .15, .5, -.1),
@@ -112102,7 +112100,7 @@ var FogCityDriveCore = (function(exports) {
 					}, s), k, d);
 				} else {
 					const arrive = away + 1.3, leave = 8 + .7 * r, back = u > leave, w = back ? stroll(d, u, leave, leave + 1.5, huddle, home) : stroll(d, u, away, arrive, home, huddle);
-					const to = face(huddle[0], huddle[1], phX, phZ);
+					const to = face$1(huddle[0], huddle[1], phX, phZ);
 					x = w.x;
 					z = w.z;
 					pose = w.pose;
@@ -112163,11 +112161,11 @@ var FogCityDriveCore = (function(exports) {
 				x: 2.7,
 				y: 0,
 				z: -1.2,
-				yaw: face(2.7, -1.2, 0, 0)
+				yaw: face$1(2.7, -1.2, 0, 0)
 			}];
 			const u = cyc(t, 42), speaker = Math.floor(u / 6) % 6, huddle = u > 36;
 			ms.forEach((m, i) => {
-				const d = m.d, [x, z] = ring(6, 1.55, i, .25), heading = face(x, z, 0, 0);
+				const d = m.d, [x, z] = ring(6, 1.55, i, .25), heading = face$1(x, z, 0, 0);
 				let pose = {
 					...stand(d),
 					hTurn: .35 * Math.sin(t * .3 + i),
@@ -112334,7 +112332,7 @@ var FogCityDriveCore = (function(exports) {
 				const qx = (quitter - 3.5) * .75, k = pulse(u, 7.5, 11, .8);
 				fx = mix$1(fx, qx * 1.3, k);
 				fz = mix$1(-2.2, 2, k * .6);
-				fh = face(fx, fz, qx * 1.6, 3.6);
+				fh = face$1(fx, fz, qx * 1.6, 3.6);
 				fpose = {
 					...stand(d),
 					cBend: .3,
@@ -112352,13 +112350,13 @@ var FogCityDriveCore = (function(exports) {
 			});
 			for (let i = 1; i < ms.length; i++) {
 				const bx = (i - 3.5) * .75, bz = 1.1;
-				let x = bx, z = bz, heading = face(bx, bz, fx, fz), gait = "stand";
+				let x = bx, z = bz, heading = face$1(bx, bz, fx, fz), gait = "stand";
 				if (i === quitter && leaving) {
 					const k = u < 9 ? ease((u - 6) / 3) : u < 11 ? 1 : 1 - ease((u - 11) / 2);
 					x = bx * 1.6;
 					z = bz + 2.6 * k;
 					x = mix$1(bx, bx * 1.6, k);
-					heading = u < 11 ? Math.PI * 1 + .3 : face(x, z, bx, bz);
+					heading = u < 11 ? Math.PI * 1 + .3 : face$1(x, z, bx, bz);
 					gait = k > .02 && k < .98 ? "waddle" : "stand";
 				}
 				out.push({
@@ -112380,7 +112378,7 @@ var FogCityDriveCore = (function(exports) {
 					x: 1.6,
 					y: 0,
 					z: -2.9,
-					yaw: face(1.6, -2.9, 0, 1.1)
+					yaw: face$1(1.6, -2.9, 0, 1.1)
 				}]
 			};
 		}
@@ -112425,7 +112423,7 @@ var FogCityDriveCore = (function(exports) {
 				let x, z, heading, pose;
 				if (i === handler) {
 					[x, z] = hp;
-					heading = face(x, z, rim[0], rim[2]);
+					heading = face$1(x, z, rim[0], rim[2]);
 					if (u < shootAt) {
 						const bounce = Math.abs(Math.sin(t * Math.PI * 2.2));
 						pose = {
@@ -112464,7 +112462,7 @@ var FogCityDriveCore = (function(exports) {
 				} else if (i === offense[1]) {
 					x = 4.5 * (n % 2 ? -1 : 1);
 					z = -half + 3 + Math.sin(t * .6) * 1.5;
-					heading = face(x, z, hp[0], hp[1]);
+					heading = face$1(x, z, hp[0], hp[1]);
 					pose = {
 						...stand(d),
 						handR: side$1(1, .2, .3, -.25),
@@ -112474,7 +112472,7 @@ var FogCityDriveCore = (function(exports) {
 					const mark = i === defense[0] ? hp : [4.5 * (n % 2 ? -1 : 1), -half + 3];
 					x = mark[0] * .85;
 					z = mark[1] - 1.3 + (i === defense[0] ? 0 : .6);
-					heading = face(x, z, mark[0], mark[1] + 1);
+					heading = face$1(x, z, mark[0], mark[1] + 1);
 					const sh = Math.sin(t * 3 + i);
 					pose = {
 						...stand(d),
@@ -114018,7 +114016,7 @@ var FogCityDriveCore = (function(exports) {
 		child,
 		cyc,
 		pulse,
-		face
+		face: face$1
 	});
 	addTownActs({
 		def,
@@ -114026,7 +114024,7 @@ var FogCityDriveCore = (function(exports) {
 		adult,
 		cyc,
 		pulse,
-		face
+		face: face$1
 	});
 	addSillyActs({
 		def,
@@ -114034,7 +114032,7 @@ var FogCityDriveCore = (function(exports) {
 		adult,
 		cyc,
 		pulse,
-		face,
+		face: face$1,
 		skateStride
 	});
 	Object.keys(ACTIVITIES).filter((k) => !ACTIVITIES[k].onDemand);
@@ -120014,6 +120012,115 @@ var FogCityDriveCore = (function(exports) {
 		return at;
 	}
 	//#endregion
+	//#region waterfront/park-life/tumbled.mjs
+	var mid = (a, b) => mix$2(a, b, .5);
+	/** Row-major turn (rig.mjs) with its right side near `right` and its spine along `up`. */
+	function frame$1(right, up) {
+		const y = unit$4(up), k = dot$2(right, y), x = unit$4([
+			right[0] - y[0] * k,
+			right[1] - y[1] * k,
+			right[2] - y[2] * k
+		]), z = cross(x, y);
+		return [
+			x[0],
+			y[0],
+			z[0],
+			x[1],
+			y[1],
+			z[1],
+			x[2],
+			y[2],
+			z[2]
+		];
+	}
+	var along$1 = (a, r, k) => [
+		a[0] + r[1] * k,
+		a[1] + r[4] * k,
+		a[2] + r[7] * k
+	];
+	/** The rig's joints for the body points `P` (world) of a person with proportions `d` whose root is at { x, y, z, heading }. */
+	function jointsOf(P, d, at) {
+		const c = Math.cos(at.heading), s = Math.sin(at.heading);
+		const L = P.map((p) => {
+			const x = p[0] - at.x, z = p[2] - at.z;
+			return [
+				x * c + z * s,
+				p[1] - at.y,
+				-x * s + z * c
+			];
+		});
+		const hips = mid(L[J.hipL], L[J.hipR]), chest = mid(L[J.shL], L[J.shR]), spine = sub$1(chest, hips);
+		const Rp = frame$1(sub$1(L[J.hipR], L[J.hipL]), spine), Rc = frame$1(sub$1(L[J.shR], L[J.shL]), spine), Rh = frame$1(sub$1(L[J.shR], L[J.shL]), sub$1(L[J.crown], L[J.neck]));
+		const neck = along$1(chest, Rc, d.shoulderDrop), head = along$1(neck, Rh, d.neck + d.headR);
+		const toe = (kn, an) => {
+			const shin = unit$4(sub$1(an, kn)), ahead = [
+				-Rp[2],
+				-Rp[5],
+				-Rp[8]
+			], k = dot$2(ahead, shin), f = unit$4([
+				ahead[0] - shin[0] * k,
+				ahead[1] - shin[1] * k,
+				ahead[2] - shin[2] * k
+			]);
+			return [
+				an[0] + f[0] * d.footLen + shin[0] * d.ankleY * .7,
+				an[1] + f[1] * d.footLen + shin[1] * d.ankleY * .7,
+				an[2] + f[2] * d.footLen + shin[2] * d.ankleY * .7
+			];
+		};
+		return {
+			P: hips,
+			Rp,
+			Rc,
+			Rh,
+			hipL: L[J.hipL],
+			hipR: L[J.hipR],
+			neck,
+			shL: L[J.shL],
+			shR: L[J.shR],
+			head,
+			elL: L[J.elL],
+			elR: L[J.elR],
+			wrL: L[J.haL],
+			wrR: L[J.haR],
+			knL: L[J.knL],
+			knR: L[J.knR],
+			anL: L[J.anL],
+			anR: L[J.anR],
+			toL: toe(L[J.knL], L[J.anL]),
+			toR: toe(L[J.knR], L[J.anR]),
+			mouth: .7
+		};
+	}
+	/** The body points of a person as drawn: the joints `j` of proportions `d`, root at { x, y, z, heading }. */
+	function pointsOf(j, d, at) {
+		const c = Math.cos(at.heading), s = Math.sin(at.heading), P = Array(14);
+		const put = (k, v) => {
+			P[k] = [
+				at.x + v[0] * c - v[2] * s,
+				at.y + v[1],
+				at.z + v[0] * s + v[2] * c
+			];
+		};
+		put(J.crown, along$1(j.neck, j.Rh, d.neck + 2.05 * d.headR));
+		put(J.neck, along$1(j.neck, j.Rh, d.neck));
+		for (const [k, v] of [
+			["shL", j.shL],
+			["shR", j.shR],
+			["hipL", j.hipL],
+			["hipR", j.hipR],
+			["elL", j.elL],
+			["haL", j.wrL],
+			["elR", j.elR],
+			["haR", j.wrR],
+			["knL", j.knL],
+			["anL", j.anL],
+			["knR", j.knR],
+			["anR", j.anR]
+		]) put(J[k], v);
+		return P;
+	}
+	//#endregion
 	//#region waterfront/park-life/outfit-looks.mjs
 	var OUTFITS = {
 		Female_Adult_01: [
@@ -123045,31 +123152,16 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
-	//#region visionos/core/jefferson-crowd.mjs
-	/** crowd.js: `export const LIVE_M = 230; const LIFT = .02;`; near-crowd.js: `const FOLKS_M = 70;` and `let nextId = 8e6`. */
-	var JEFFERSON_CROWD = Object.freeze({
-		liveM: 230,
-		lift: .02,
-		folksM: 70,
-		firstId: 8e6,
-		group: 9001,
-		activity: "jefferson-street",
-		venue: "street"
-	});
-	var LIVE_M = JEFFERSON_CROWD.liveM;
-	var LIFT = JEFFERSON_CROWD.lift;
-	var FOLKS_M = JEFFERSON_CROWD.folksM;
-	/** park-life/index.js: `const LAZY_M = 62, LAZY_EVERY = 3, FARTHER_M = 110, FARTHER_EVERY = 5;` (the headset's spacing here starts at FOLKS_M) */
-	var LAZY_EVERY = 3;
-	var FARTHER_M = 110;
-	var FARTHER_EVERY = 5;
+	//#region visionos/core/near-crowd.mjs
 	var TAU = Math.PI * 2;
-	/** pier45/wharf-wheels.js (a page module): `export const SIGN = {x:-1937.98,z:-1423.65,heading:-Math.atan2(.565,.825)};` */
-	var SIGN = {
-		x: -1937.98,
-		z: -1423.65,
-		heading: -Math.atan2(.565, .825)
-	};
+	/** near-crowd.js: `const FOLKS_M = 70;` and `let nextId = 8e6`. */
+	var NEAR_CROWD = Object.freeze({
+		folksM: 70,
+		firstId: 8e6
+	});
+	var FOLKS_M$1 = NEAR_CROWD.folksM;
+	/** The persons' numbers of one drive: every crowd of it takes the next. */
+	var crowdIds = () => ({ next: NEAR_CROWD.firstId });
 	/**
 	* near-crowd.js crowdMember: somebody of a crowd, the rig size and a look whose shirt matches the real body's.
 	* `slot` is the place in the crowd's list: neighbors in the list never get the same person.
@@ -123100,6 +123192,171 @@ var FogCityDriveCore = (function(exports) {
 			hNod: (pose.hNod ?? 0) + .04 * Math.sin(t * .61 + 1.7 * a)
 		};
 	}
+	/** near-crowd.js thereAndBack: walks `length` metres there and back, with a short stop at each end. Returns the place, the walked metres and the turn. */
+	function thereAndBack(t, length, speed, stop = 1.6) {
+		const leg = length / speed, half = leg + stop, k = (t % (2 * half) + 2 * half) % (2 * half);
+		const back = k >= half, u = back ? k - half : k, moving = u < leg, done = moving ? u * speed : length;
+		const turning = Math.max(0, Math.min(1, (u - leg) / stop));
+		const turn = Math.PI * turning * turning * (3 - 2 * turning);
+		return {
+			s: back ? length - done : done,
+			metres: done,
+			moving,
+			turn: back ? Math.PI + turn : turn
+		};
+	}
+	/**
+	* The meeting with the car of near-crowd.js's createNearCrowd, for a place whose frame is the world's
+	* (yaw 0): `ids` the drive's numbers, `floorAt(x, z)` the height the fallen lie on (main.js stepCrowds's
+	* floor, `(x, z) => sidewalk(x, z) ?? ground(x, z)`). meet(e) is near-crowd.js's meet; begin() starts a
+	* frame's persons; rest() lets them go (near-crowd.js rest: nobody near any more).
+	*/
+	function createCrowdMeeting({ ids, floorAt = null }) {
+		let folks = [];
+		/** near-crowd.js meet: the entry of somebody the car can reach, as given, or where their fall has them. */
+		function meet(e, yaw = 0) {
+			const { m } = e;
+			if (e.dist > FOLKS_M$1 || m.kind !== "adult") {
+				if (m.person) m.person.fall = null;
+				return e;
+			}
+			const w = m.person ??= {
+				id: ids.next++,
+				type: "walker",
+				knockable: true,
+				v: 0,
+				pointsNow: () => m.drawn && pointsOf(m.drawn.j, m.d, m.drawn.at)
+			};
+			const x = e.wx, y = e.wy, z = e.wz, heading = e.wh + yaw;
+			folks.push(w);
+			if (!w.fall) {
+				w.x = x;
+				w.y = y;
+				w.z = z;
+				w.heading = heading;
+				return e;
+			}
+			Object.assign(w.fall.home, {
+				x,
+				z,
+				heading
+			});
+			const floor = floorAt ? y + floorAt(w.x, w.z) - floorAt(x, z) : y, body = w.fall.points ?? upright(w, floor);
+			return {
+				...e,
+				wx: w.x,
+				wy: floor,
+				wz: w.z,
+				wh: w.heading - yaw,
+				pose: { ground: true },
+				body,
+				at: {
+					x: w.x,
+					y: floor,
+					z: w.z,
+					heading: w.heading
+				},
+				after: null
+			};
+		}
+		return {
+			meet,
+			begin() {
+				folks = [];
+			},
+			rest() {
+				for (const w of folks) w.fall = null;
+				folks = [];
+			},
+			/** The persons the car can knock over, as the last frame met them (near-crowd.js folks(), through crowdFolks()). */
+			folks: () => folks
+		};
+	}
+	/**
+	* near-crowd.js draw's figure of one entry, written by figures.js through `recorder` (core/park-life.mjs
+	* partRecorder): drawn from its fall's points or its pose, the person told where it is drawn. Returns its parts.
+	*/
+	function drawFigure(recorder, e) {
+		const j = e.body ? jointsOf(e.body, e.m.d, e.at) : solvePose(e.m.d, e.pose);
+		if (e.m.person) e.m.drawn = {
+			j,
+			at: e.at ?? {
+				x: e.m.person.x,
+				y: e.m.person.y,
+				z: e.m.person.z,
+				heading: e.m.person.heading
+			}
+		};
+		recorder.fig.person([
+			e.wx,
+			e.wy,
+			e.wz
+		], e.wh, j, e.m.d, e.m.look);
+		return recorder.take();
+	}
+	/** A place's crowd as a park group (core/park-life.mjs info()): its members' shapes and colours, standing. */
+	function restLayout(recorder, members, stand) {
+		return members.map((m) => {
+			recorder.fig.person([
+				0,
+				0,
+				0
+			], 0, solvePose(m.d, stand(m.d)), m.d, m.look);
+			return recorder.take().map(([shape, , , , , color]) => [shape, ...color]);
+		});
+	}
+	/** A crowd's figures as core/park-life.mjs packed() writes a group's: 12 numbers a part from `origin`, zeros for those not drawn. */
+	function packFigures(out, from, members, drawnParts, origin) {
+		const [ox, oy, oz] = origin;
+		let o = from;
+		members.forEach((member, i) => {
+			const p = drawnParts[i];
+			if (!p) {
+				for (let k = 0; k < member.length * 12; k++) out[o++] = 0;
+				return;
+			}
+			for (const [, X, Y, Z, P] of p) {
+				out[o++] = X[0];
+				out[o++] = X[1];
+				out[o++] = X[2];
+				out[o++] = Y[0];
+				out[o++] = Y[1];
+				out[o++] = Y[2];
+				out[o++] = Z[0];
+				out[o++] = Z[1];
+				out[o++] = Z[2];
+				out[o++] = P[0] - ox;
+				out[o++] = P[1] - oy;
+				out[o++] = P[2] - oz;
+			}
+		});
+		return out;
+	}
+	//#endregion
+	//#region visionos/core/jefferson-crowd.mjs
+	/** crowd.js: `export const LIVE_M = 230; const LIFT = .02;`; near-crowd.js: `const FOLKS_M = 70;` and `let nextId = 8e6`. */
+	var JEFFERSON_CROWD = Object.freeze({
+		liveM: 230,
+		lift: .02,
+		folksM: NEAR_CROWD.folksM,
+		firstId: NEAR_CROWD.firstId,
+		group: 9001,
+		activity: "jefferson-street",
+		venue: "street"
+	});
+	var LIVE_M = JEFFERSON_CROWD.liveM;
+	var LIFT = JEFFERSON_CROWD.lift;
+	var FOLKS_M = JEFFERSON_CROWD.folksM;
+	/** park-life/index.js: `const LAZY_M = 62, LAZY_EVERY = 3, FARTHER_M = 110, FARTHER_EVERY = 5;` (the headset's spacing here starts at FOLKS_M) */
+	var LAZY_EVERY$1 = 3;
+	var FARTHER_M$1 = 110;
+	var FARTHER_EVERY$1 = 5;
+	/** pier45/wharf-wheels.js (a page module): `export const SIGN = {x:-1937.98,z:-1423.65,heading:-Math.atan2(.565,.825)};` */
+	var SIGN = {
+		x: -1937.98,
+		z: -1423.65,
+		heading: -Math.atan2(.565, .825)
+	};
 	/** crowd.js crowdPlan, word for word: the walkers of both sidewalks, the queues at the crab stands, the sign's photographers. */
 	function crowdPlan(count = 84) {
 		const people = [];
@@ -123154,18 +123411,13 @@ var FogCityDriveCore = (function(exports) {
 	* person beyond it is not drawn). step(seconds, eye) once a frame on the game's clock; folks() the
 	* persons the next tick's crowd may throw; info() and packed() the crowd as one park group.
 	*/
-	function createJeffersonCrowd({ ground, floor = null, road = ground, grounded = () => true, lazy = true } = {}) {
+	function createJeffersonCrowd({ ground, floor = null, road = ground, grounded = () => true, lazy = true, ids = crowdIds() } = {}) {
 		const recorder = partRecorder();
-		const floorAt = (x, z) => floor?.(x, z) ?? road(x, z);
-		let plan, nextId, folks, drawnParts, posedAt, layout, live, version = 0, drawn = 0, frame = 0;
-		const restParts = (m) => {
-			recorder.fig.person([
-				0,
-				0,
-				0
-			], 0, solvePose(m.d, stand(m.d)), m.d, m.look);
-			return recorder.take();
-		};
+		const floorAt = (x, z) => floor?.(x, z) ?? road(x, z), meeting = createCrowdMeeting({
+			ids,
+			floorAt
+		});
+		let plan, drawnParts, posedAt, layout, live, version = 0, drawn = 0, frame = 0;
 		function start() {
 			plan = crowdPlan().map((p, slot) => {
 				const m = crowdMember(p.seed, {
@@ -123180,8 +123432,7 @@ var FogCityDriveCore = (function(exports) {
 					entry: { m }
 				};
 			});
-			nextId = JEFFERSON_CROWD.firstId;
-			folks = [];
+			meeting.begin();
 			drawnParts = plan.map(() => null);
 			posedAt = plan.map(() => 0);
 			live = false;
@@ -123193,56 +123444,10 @@ var FogCityDriveCore = (function(exports) {
 					ground(ox, oz),
 					oz
 				],
-				members: plan.map((p) => restParts(p.m).map(([shape, , , , , color]) => [shape, ...color]))
+				members: restLayout(recorder, plan.map((p) => p.m), stand)
 			};
 		}
 		start();
-		/** near-crowd.js meet: the entry of somebody the car can reach, as given, or where their fall has them (the street's frame is the world's: yaw 0). */
-		function meet(e, yaw) {
-			const { m } = e;
-			if (e.dist > FOLKS_M || m.kind !== "adult") {
-				if (m.person) m.person.fall = null;
-				return e;
-			}
-			const w = m.person ??= {
-				id: nextId++,
-				type: "walker",
-				knockable: true,
-				v: 0,
-				pointsNow: () => m.drawn && pointsOf(m.drawn.j, m.d, m.drawn.at)
-			};
-			const x = e.wx, y = e.wy, z = e.wz, heading = e.wh + yaw;
-			folks.push(w);
-			if (!w.fall) {
-				w.x = x;
-				w.y = y;
-				w.z = z;
-				w.heading = heading;
-				return e;
-			}
-			Object.assign(w.fall.home, {
-				x,
-				z,
-				heading
-			});
-			const floor = y + floorAt(w.x, w.z) - floorAt(x, z), body = w.fall.points ?? upright(w, floor);
-			return {
-				...e,
-				wx: w.x,
-				wy: floor,
-				wz: w.z,
-				wh: w.heading - yaw,
-				pose: { ground: true },
-				body,
-				at: {
-					x: w.x,
-					y: floor,
-					z: w.z,
-					heading: w.heading
-				},
-				after: null
-			};
-		}
 		/**
 		* One frame of crowd.js draw and near-crowd.js draw: `seconds` the game's clock, `eye` the camera ({ x, y, z }).
 		* With `lazy` (the headset's budget, not the game's: it draws everyone every frame), somebody beyond the
@@ -123269,7 +123474,7 @@ var FogCityDriveCore = (function(exports) {
 				if (flat > LIVE_M) continue;
 				if (!grounded(wx, wz)) continue;
 				shown[i] = true;
-				const every = flat > FARTHER_M ? FARTHER_EVERY : LAZY_EVERY;
+				const every = flat > FARTHER_M$1 ? FARTHER_EVERY$1 : LAZY_EVERY$1;
 				if (lazy && flat > FOLKS_M && drawnParts[i] && (frame + i) % every && frame - posedAt[i] < every) {
 					parts[i] = drawnParts[i];
 					continue;
@@ -123295,27 +123500,10 @@ var FogCityDriveCore = (function(exports) {
 					i
 				}));
 			}
-			folks = [];
+			meeting.begin();
 			for (const e of here) e.dist = Math.hypot(e.wx - eye.x, e.wy + 1 - eye.y, e.wz - eye.z);
-			const entries = here.map((e) => meet(e, 0));
-			for (const e of entries) {
-				const j = e.body ? jointsOf(e.body, e.m.d, e.at) : solvePose(e.m.d, e.pose);
-				if (e.m.person) e.m.drawn = {
-					j,
-					at: e.at ?? {
-						x: e.m.person.x,
-						y: e.m.person.y,
-						z: e.m.person.z,
-						heading: e.m.person.heading
-					}
-				};
-				recorder.fig.person([
-					e.wx,
-					e.wy,
-					e.wz
-				], e.wh, j, e.m.d, e.m.look);
-				parts[e.i] = recorder.take();
-			}
+			const entries = here.map((e) => meeting.meet(e, 0));
+			for (const e of entries) parts[e.i] = drawFigure(recorder, e);
 			for (let i = 0; i < plan.length; i++) if (plan[i].m.person && !(shown[i] && parts[i] && here.includes(plan[i].entry))) plan[i].m.person.fall = null;
 			drawnParts = parts;
 			drawn = shown.filter(Boolean).length;
@@ -123328,7 +123516,7 @@ var FogCityDriveCore = (function(exports) {
 			step,
 			start,
 			/** The persons the car can knock over, as the last frame met them (near-crowd.js folks(), through crowdFolks()). */
-			folks: () => folks,
+			folks: () => meeting.folks(),
 			/** How many are drawn now. */
 			count: () => drawn,
 			get version() {
@@ -123350,33 +123538,371 @@ var FogCityDriveCore = (function(exports) {
 			},
 			/** This frame's parts, as core/park-life.mjs packed() writes a group's: 12 numbers a part, zeros for those not drawn. */
 			packed(out = [], from = 0) {
-				if (!live) return out;
-				const [ox, oy, oz] = layout.origin;
-				let o = from;
-				layout.members.forEach((member, i) => {
-					const p = drawnParts[i];
-					if (!p) {
-						for (let k = 0; k < member.length * 12; k++) out[o++] = 0;
-						return;
-					}
-					for (const [, X, Y, Z, P] of p) {
-						out[o++] = X[0];
-						out[o++] = X[1];
-						out[o++] = X[2];
-						out[o++] = Y[0];
-						out[o++] = Y[1];
-						out[o++] = Y[2];
-						out[o++] = Z[0];
-						out[o++] = Z[1];
-						out[o++] = Z[2];
-						out[o++] = P[0] - ox;
-						out[o++] = P[1] - oy;
-						out[o++] = P[2] - oz;
-					}
-				});
-				return out;
+				return live ? packFigures(out, from, layout.members, drawnParts, layout.origin) : out;
 			},
 			/** The parts of this frame's figures in the world, [shape, X, Y, Z, P] each, by plan index (null: not drawn): for tests. */
+			parts: () => drawnParts
+		};
+	}
+	//#endregion
+	//#region waterfront/aquatic-park/life-geometry.js
+	/** Deterministic 0..1 stream. */
+	function stream(seed) {
+		let s = seed >>> 0;
+		return () => (s = Math.imul(s, 1664525) + 1013904223 >>> 0) / 4294967296;
+	}
+	/** The water's edge on the beach at x: the z where the sand meets the drawn water. */
+	var waterEdge = (x) => {
+		const s = shoreAt(x);
+		return s.z - STEPS$2.count * STEPS$2.run - s.sand;
+	};
+	var CAPS = [
+		16738835,
+		15913499,
+		15217515,
+		16250092,
+		14163750,
+		3127016,
+		16747008,
+		10215981
+	].map(rgb$1);
+	(() => {
+		const r = stream(4111), list = [];
+		for (let i = 0; i < 8; i++) {
+			const x = -2730 + i * 26 + r() * 12, out = 22 + r() * 70;
+			list.push({
+				x,
+				z: waterEdge(x) - out,
+				heading: (r() < .7 ? 1 : -1) * (Math.PI / 2) + (r() - .5) * .4,
+				stroke: r(),
+				cap: CAPS[i % CAPS.length]
+			});
+		}
+		return list;
+	})();
+	/** The rowing boats: centre, heading (direction of travel), rowers (seats from the stern, metres). */
+	var BOATS = Object.freeze([
+		{
+			x: -2668,
+			z: -1395,
+			heading: 1.35,
+			length: 6.6,
+			beam: 1.22,
+			hull: 8146731,
+			top: 9067059,
+			rowers: [-.2]
+		},
+		{
+			x: -2560,
+			z: -1430,
+			heading: -1.9,
+			length: 7.4,
+			beam: 1.3,
+			hull: 15789540,
+			top: 8014889,
+			rowers: [-.9, .7]
+		},
+		{
+			x: -2770,
+			z: -1360,
+			heading: .9,
+			length: 6.2,
+			beam: 1.18,
+			hull: 3103302,
+			top: 9067059,
+			rowers: [0]
+		}
+	]);
+	/** Beach towels (x, offset into the sand 0..1 from the walk to the water, turn, colour). */
+	var TOWELS = Object.freeze([
+		[
+			-2700,
+			.32,
+			.3,
+			14174267
+		],
+		[
+			-2676,
+			.45,
+			-.2,
+			3108787
+		],
+		[
+			-2650,
+			.28,
+			.1,
+			15909198
+		],
+		[
+			-2622,
+			.4,
+			.5,
+			4168555
+		],
+		[
+			-2604,
+			.36,
+			-.4,
+			15039137
+		],
+		[
+			-2574,
+			.3,
+			.2,
+			16777215
+		],
+		[
+			-2548,
+			.42,
+			-.1,
+			6273222
+		]
+	]);
+	function towelSpot([x, t, turn]) {
+		const s = shoreAt(x);
+		const d = -(STEPS$2.count * STEPS$2.run) - s.lower - (s.sand - s.lower) * t;
+		return {
+			x,
+			z: s.z + d,
+			turn,
+			d,
+			section: s
+		};
+	}
+	//#endregion
+	//#region visionos/core/aquatic-life.mjs
+	/**
+	* life.js `livingCrowd(group, figures, people, { centre: [-2660, -1240], radius: 230 })`; marina-landmarks/index.js
+	* `'aquatic-park': { centre: [-2660, -1250], radius: 235, detailRange: 215 }` and its BUDGET's `near: 420`.
+	*/
+	var AQUATIC_LIFE = Object.freeze({
+		centre: [-2660, -1240],
+		radius: 230,
+		site: Object.freeze({
+			centre: [-2660, -1250],
+			radius: 235,
+			detailRange: 215
+		}),
+		near: 420,
+		group: 9002,
+		activity: "aquatic-park",
+		venue: "cove"
+	});
+	/** park-life/index.js: `const LAZY_M = 62, LAZY_EVERY = 3, FARTHER_M = 110, FARTHER_EVERY = 5;` (the headset's spacing here starts at near-crowd.js's FOLKS_M) */
+	var LAZY_EVERY = 3;
+	var FARTHER_M = 110;
+	var FARTHER_EVERY = 5;
+	var face = (fx, fz) => Math.atan2(fx, -fz);
+	/** The shore's direction (east along the beach) at x. */
+	function along(x) {
+		const a = shoreAt(x - 1), b = shoreAt(x + 1), dx = 2, dz = b.z - a.z, l = Math.hypot(dx, dz);
+		return [dx / l, dz / l];
+	}
+	var PACE_M = 14;
+	/** life.js lifeSpots, word for word: every person: { x, y, z, heading, pose(d), seed, height, walk? }. walk(s): the place s metres along the walk. */
+	function lifeSpots() {
+		const r = stream(90210), spots = [];
+		const add = (x, y, z, heading, pose, extra = {}) => spots.push({
+			x,
+			y,
+			z,
+			heading,
+			pose,
+			seed: Math.floor(r() * 1e9),
+			height: 1.58 + r() * .3,
+			build: r() * 2 - 1,
+			...extra
+		});
+		const stair = STEPS$2.count * STEPS$2.run;
+		for (const [bank, n] of [
+			[seatingBanks[1], 5],
+			[seatingBanks[2], 4],
+			[seatingBanks[0], 1]
+		]) for (let i = 0; i < n; i++) {
+			const s = .06 + .88 * r(), row = 1 + Math.floor(r() * (bank.rows - 2));
+			const [x, z] = standPoint(bank, s, (row + .2) / bank.rows), [fx, fz] = standPoint(bank, s, 0);
+			const [bx, bz] = standPoint(bank, s, 1);
+			add(x, standTop(bank, row), z, face(fx - bx, fz - bz), (d) => sitBench(d, {
+				seat: bank.rise,
+				bend: .1 + r() * .1
+			}));
+		}
+		for (let i = 0; i < 6; i++) {
+			const x = -2790 + r() * 300, s = shoreAt(x), [ux, uz] = along(x), dir = r() < .5 ? 1 : -1, ph = r(), off = 1.2 + r() * (s.walk - 2);
+			const at = (m) => {
+				const q = shoreAt(x + ux * dir * m);
+				return [
+					x + ux * dir * m,
+					q.y,
+					q.z + Math.min(off, q.walk - .6)
+				];
+			};
+			add(x, s.y, s.z + off, face(ux * dir, uz * dir), (d, m = 0) => walk(d, ph + m / (1.16 * d.H / 1.72)), { walk: at });
+		}
+		for (let i = 0; i < 5; i++) {
+			const x = -2750 + r() * 250, s = shoreAt(x);
+			if (s.lower < 1.5) continue;
+			const [ux, uz] = along(x), dir = r() < .5 ? 1 : -1, ph = r();
+			const part = .3 + .4 * r();
+			const at = (m) => {
+				const q = shoreAt(x + ux * dir * m);
+				return [
+					x + ux * dir * m,
+					lowerWalkY(q),
+					q.z - stair - q.lower * part
+				];
+			};
+			add(x, lowerWalkY(s), s.z - stair - s.lower * part, face(ux * dir, uz * dir), (d, m = 0) => walk(d, ph + m / (1.16 * d.H / 1.72)), { walk: at });
+		}
+		for (let i = 0; i < 4; i++) {
+			const x = -2740 + r() * 200, s = shoreAt(x), j = Math.floor(r() * 3), [ux, uz] = along(x);
+			add(x, s.y - (j + 2) * STEPS$2.rise, s.z - (j + 1) * STEPS$2.run + .25, face(uz, -ux), (d) => sitBench(d, { seat: STEPS$2.rise }));
+		}
+		for (const [k, t] of TOWELS.entries()) {
+			const { x, z, turn, section, d } = towelSpot(t);
+			const y = beachY(section, d);
+			const pose = k % 3 === 0 ? (dd) => lie(dd, "back") : k % 3 === 1 ? (dd) => sit(dd, "knees") : (dd) => sit(dd, "legs");
+			add(x, y, z, turn + Math.PI / 2 + (k % 3 === 0 ? 0 : Math.PI), pose, { swim: true });
+		}
+		for (let i = 0; i < 3; i++) {
+			const x = -2720 + r() * 200, s = shoreAt(x), z = waterEdge(x) + 1.5 + r() * 2;
+			add(x, beachY(s, z - s.z), z, face(-.2 + r() * .4, -1), (d) => stand(d), { swim: i % 2 === 0 });
+		}
+		for (const b of BOATS) for (const seat of b.rowers) {
+			const hx = Math.sin(b.heading), hz = -Math.cos(b.heading);
+			add(b.x + hx * seat, .02, b.z + hz * seat, b.heading + Math.PI, (d) => ({
+				...sitBench(d, {
+					seat: .2,
+					bend: .25
+				}),
+				handL: void 0,
+				handR: void 0
+			}), { sport: true });
+		}
+		return spots;
+	}
+	/** life.js paceOf: how far a walker gets before the walk ends or gets too narrow (m). */
+	function paceOf(p) {
+		let m = 0;
+		for (; m < PACE_M; m++) {
+			const [ax, ay, az] = p.walk(m), [bx, by, bz] = p.walk(m + 1);
+			if (Math.hypot(bx - ax, bz - az) > 1.3 || Math.abs(by - ay) > .12) break;
+		}
+		return m;
+	}
+	/**
+	* The cove's people for the drive: `floorAt(x, z)` the height the fallen lie on (main.js stepCrowds's floor),
+	* `ids` the drive's persons' numbers (near-crowd.mjs crowdIds). step(seconds, eye, car) once a frame on the
+	* game's clock (main.js `stepCrowds(camera, seconds, ...)`), with the camera's eye and the car the site's detail
+	* goes by; folks() the persons the next tick's crowd may throw; group() and packed() the people as a park group.
+	* With `lazy` (the headset's budget, not the game's): beyond 70 m of the eye a figure is posed again every third
+	* frame, beyond 110 m every fifth, and stands as last posed between.
+	*/
+	function createAquaticLife({ floorAt = null, ids = crowdIds(), lazy = true } = {}) {
+		const recorder = partRecorder(), meeting = createCrowdMeeting({
+			ids,
+			floorAt
+		});
+		const { centre, radius, site } = AQUATIC_LIFE;
+		const cast = lifeSpots().map((p, slot) => {
+			const m = crowdMember(p.seed, {
+				slot,
+				height: p.height,
+				build: p.build
+			}), pose = p.pose(m.d);
+			return {
+				m,
+				p,
+				still: pose,
+				pace: p.walk ? paceOf(p) : 0,
+				wx: p.x,
+				wy: p.y + .01,
+				wz: p.z,
+				wh: p.heading,
+				pose
+			};
+		});
+		const people = (t) => {
+			for (const e of cast) {
+				const { p, m } = e;
+				if (e.pace < 3) {
+					e.pose = alive$1(p.walk ? stand(m.d) : e.still, t, p.seed);
+					continue;
+				}
+				const go = thereAndBack(t + p.seed % 31, e.pace, 1.15), [x, y, z] = p.walk(go.s), [ax, , az] = p.walk(go.s + .5);
+				e.wx = x;
+				e.wy = y + .01;
+				e.wz = z;
+				e.wh = face(ax - x, az - z) + go.turn;
+				e.pose = go.moving ? p.pose(m.d, go.metres) : alive$1(stand(m.d), t, p.seed);
+			}
+			return cast;
+		};
+		const layout = {
+			origin: [
+				centre[0],
+				0,
+				centre[1]
+			],
+			members: restLayout(recorder, cast.map((e) => e.m), stand)
+		};
+		let drawnParts, posedAt = cast.map(() => 0), close = false, shown = false, version = 0, frame = 0;
+		drawnParts = people(0).map((e) => drawFigure(recorder, e));
+		function step(seconds, eye, car = eye) {
+			frame++;
+			const detail = Math.max(0, Math.hypot(car.x - site.centre[0], car.z - site.centre[1]) - site.radius) < Math.min(site.detailRange ?? Infinity, AQUATIC_LIFE.near);
+			if (detail !== shown) {
+				shown = detail;
+				version++;
+			}
+			let here = Math.hypot(eye.x - centre[0], eye.z - centre[1], Math.max(0, eye.y - 150)) < radius;
+			here = here && detail;
+			if (here) {
+				meeting.begin();
+				const entries = people(seconds), parts = drawnParts.slice(), fresh = !close;
+				for (let i = 0; i < entries.length; i++) {
+					const e = entries[i];
+					e.dist = Math.hypot(e.wx - eye.x, e.wy + 1 - eye.y, e.wz - eye.z);
+					const flat = Math.hypot(e.wx - eye.x, e.wz - eye.z), every = flat > FARTHER_M ? FARTHER_EVERY : LAZY_EVERY;
+					if (lazy && !fresh && flat > NEAR_CROWD.folksM && (frame + i) % every && frame - posedAt[i] < every) {
+						if (e.m.person) e.m.person.fall = null;
+						continue;
+					}
+					posedAt[i] = frame;
+					parts[i] = drawFigure(recorder, meeting.meet(e, 0));
+				}
+				drawnParts = parts;
+			} else if (close) {
+				meeting.rest();
+				drawnParts = people(seconds).map((e) => drawFigure(recorder, e));
+			}
+			close = here;
+		}
+		return {
+			step,
+			/** The persons the car can knock over, as the last frame met them. */
+			folks: () => meeting.folks(),
+			/** How many are drawn now. */
+			count: () => shown ? cast.length : 0,
+			/** Whether they are live (the camera within 230 m of the cove). */
+			live: () => close,
+			get version() {
+				return version;
+			},
+			get cast() {
+				return cast;
+			},
+			/** The people as a park group (core/park-life.mjs info()), while the site's detail shows; else null. */
+			group: () => shown ? {
+				id: AQUATIC_LIFE.group,
+				activity: AQUATIC_LIFE.activity,
+				venue: AQUATIC_LIFE.venue,
+				origin: layout.origin,
+				members: layout.members
+			} : null,
+			/** This frame's parts, as core/park-life.mjs packed() writes a group's. */
+			packed: (out = [], from = 0) => shown ? packFigures(out, from, layout.members, drawnParts, layout.origin) : out,
+			/** The parts of this frame's figures in the world, [shape, X, Y, Z, P, colour] each, in the cast's order: for tests. */
 			parts: () => drawnParts
 		};
 	}
@@ -151460,7 +151986,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 66;
+	var CORE_VERSION = 67;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -152355,16 +152881,18 @@ var FogCityDriveCore = (function(exports) {
 		const routeStoneTop = stoneTop(curbs.segments);
 		const pierFloor$1 = northPierHeight(terrainGround);
 		const highwayMedian = medianContact();
+		let bluffDeck = () => null;
 		const tireHeight = (x, z) => {
 			const apron = forecourt?.tireHeight(x, z);
 			if (apron != null) return apron;
-			const deck = pierFloor$1(x, z);
+			const deck = pierFloor$1(x, z) ?? bluffDeck(x, z);
 			if (deck != null) return deck - ground(x, z) - CURB_BASE_LIFT;
-			return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z);
+			const shore = shoreContact(x, z, ground(x, z), CURB_BASE_LIFT);
+			return shore === null ? kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, kerbContact(x, z)) : shore.h;
 		};
 		const wetness = finite(options.wetness, 0);
 		const tyre = harness ? () => 0 : tireHeight;
-		const deckAt = (x, z) => pierFloor$1(x, z) ?? pierFloor(x, z) ?? southDeck?.(x, z) ?? platform?.(x, z) ?? wharfHeight(x, z) ?? (harbor ? harbor.model.deckAt(x, z) : null);
+		const deckAt = (x, z) => pierFloor$1(x, z) ?? pierFloor(x, z) ?? bluffDeck(x, z) ?? southDeck?.(x, z) ?? platform?.(x, z) ?? wharfHeight(x, z) ?? (harbor ? harbor.model.deckAt(x, z) : null);
 		const levelAt = harness || !world.walls?.shore ? () => null : (x, z) => waterLevel(world, x, z, deckAt);
 		const clearSpawn = (x, z, heading) => dryCabPose(world, ground, levelAt, around, x, z, heading);
 		const waterCrash = harness ? null : createWaterCrash();
@@ -152434,6 +152962,10 @@ var FogCityDriveCore = (function(exports) {
 			walkway: (x, z) => routeStoneTop(x, z) ?? sides?.stoneTop(x, z) ?? ground(x, z),
 			street: jefferson
 		}) : null;
+		if (places) {
+			const bluff = places.deckAt ?? places.westBluff?.deckAt;
+			if (bluff) bluffDeck = (x, z) => bluff(x, z) ?? null;
+		}
 		if (cones.length) knocks.add({ near: (point, reach) => cones.filter((c) => Math.abs(c.x - point.x) < reach + 1 && Math.abs(c.z - point.z) < reach + 1) });
 		const fleet = harness ? null : context ? context.parked ?? null : slice.parked ? parkedFleet(slice.parked) : null;
 		const art = harness ? null : context?.publicArt !== void 0 ? context.publicArt : context?.roads ? null : slice.publicArt ? createSliceArt(slice.publicArt) : null;
@@ -152656,12 +153188,20 @@ var FogCityDriveCore = (function(exports) {
 			grounded: (x, z) => !world.tileGround || world.tileGround.has(cellKey$3(Math.floor(x / 500), Math.floor(z / 500))),
 			sidewalk: sidewalkTop
 		});
+		const crowdNumbers = crowdIds();
+		const sliceGround = (x, z) => !world.tileGround || world.tileGround.has(cellKey$3(Math.floor(x / 500), Math.floor(z / 500)));
 		const jeffersonCrowd = harness ? null : context?.jeffersonCrowd !== void 0 ? context.jeffersonCrowd : context?.roads ? null : slice.placeContacts ? createJeffersonCrowd({
 			ground: terrainGround,
 			floor: sidewalkTop,
 			road: ground,
-			grounded: (x, z) => !world.tileGround || world.tileGround.has(cellKey$3(Math.floor(x / 500), Math.floor(z / 500)))
+			grounded: sliceGround,
+			ids: crowdNumbers
 		}) : null;
+		const aquaticLife = harness ? null : context?.aquaticLife !== void 0 ? context.aquaticLife : context?.roads ? null : slice.placeContacts && sliceGround(...AQUATIC_LIFE.centre) ? createAquaticLife({
+			floorAt: (x, z) => sidewalkTop(x, z) ?? ground(x, z),
+			ids: crowdNumbers
+		}) : null;
+		const placeCrowds = [jeffersonCrowd, aquaticLife].filter(Boolean);
 		const kites = harness ? null : createKites({ ground });
 		let trailLife = null;
 		let animals = null;
@@ -152903,7 +153443,7 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		const parkLifeInfo = () => {
 			if (!parkLife) return null;
-			const info = parkLife.info(), street = jeffersonCrowd?.group();
+			const info = parkLife.info(), places = placeCrowds.map((c) => c.group()).filter(Boolean);
 			return {
 				shapes: PARK_SHAPES,
 				hair: PARK_HAIR,
@@ -152912,23 +153452,27 @@ var FogCityDriveCore = (function(exports) {
 				prop: 14,
 				...info,
 				version: parkLifeVersion(),
-				groups: street ? info.groups.concat([street]) : info.groups
+				groups: places.length ? info.groups.concat(places) : info.groups
 			};
 		};
 		/**
-		* How many times the groups have changed: the park's and Jefferson Street's crowd's changes together
-		* (the crowd is drawn as one more group, last), or -1 without park life.
+		* How many times the groups have changed: the park's and the places' crowds' changes together (each
+		* crowd is drawn as one more group, after the park's), or -1 without park life.
 		*/
-		const parkLifeVersion = () => parkLife ? parkLife.version + (jeffersonCrowd?.version ?? 0) : -1;
-		/** The park's groups' parts as last posed (core/park-life.mjs packed, PARK_PART each), then the street crowd's. */
+		const parkLifeVersion = () => parkLife ? placeCrowds.reduce((n, c) => n + c.version, parkLife.version) : -1;
+		/** The park's groups' parts as last posed (core/park-life.mjs packed, PARK_PART each), then the places' crowds'. */
 		const parkLifePacked = () => {
-			const own = parkLife?.packed() ?? [], street = jeffersonCrowd?.group();
-			if (!street) return own;
-			let n = 0;
-			for (const m of street.members) n += m.length * 12;
-			const out = new Float64Array(own.length + n);
+			const own = parkLife?.packed() ?? [], places = placeCrowds.filter((c) => c.group());
+			if (!places.length) return own;
+			let n = own.length;
+			for (const c of places) for (const m of c.group().members) n += m.length * 12;
+			const out = new Float64Array(n);
 			out.set(own);
-			jeffersonCrowd.packed(out, own.length);
+			let at = own.length;
+			for (const c of places) {
+				c.packed(out, at);
+				for (const m of c.group().members) at += m.length * 12;
+			}
 			return out;
 		};
 		/** Their props as last placed (core/park-life.mjs propsPacked, PARK_PROP each). */
@@ -154917,7 +155461,7 @@ var FogCityDriveCore = (function(exports) {
 				people.before?.(before);
 				crowd.closed = streetClosed;
 				crowd.fans = streetClosed && Boolean(stand && race?.openingRun());
-				crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, jeffersonCrowd ? jeffersonCrowd.folks() : NO_ONE);
+				crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));
 				stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, void 0, cableGuests, null);
 			}
 			runClub?.step(car, DT);
@@ -154949,6 +155493,11 @@ var FogCityDriveCore = (function(exports) {
 				z: car.z,
 				speed: car.speed
 			});
+			aquaticLife?.step(scenic * DT, {
+				x: car.x,
+				y: car.y + BOATS_EYE_M,
+				z: car.z
+			}, car);
 			jeffersonCrowd?.step(scenic * DT, {
 				x: car.x,
 				y: car.y + BOATS_EYE_M,
@@ -155825,7 +156374,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 66,
+				coreVersion: 67,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -156187,6 +156736,7 @@ var FogCityDriveCore = (function(exports) {
 			parkLife,
 			parkLifeVersion,
 			jeffersonCrowd,
+			aquaticLife,
 			/** The sidewalk acts' ground (main.js `sidewalk`: the kerbs' stone top, or null), for tests. */
 			sidewalkTop,
 			/** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */

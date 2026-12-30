@@ -78,6 +78,7 @@ import { pedestrianSpeedLimit } from '../../waterfront/promenade/crosswalks.mjs'
 import { clearTourLane, createTourStallMonitor, createStandoffMonitor, facedByTraffic, recoveryPose } from '../../waterfront/recovery.mjs';
 import { createWaterCrash, crashSpawn, dryCabPose, waterEntry, waterLevel } from '../../waterfront/water-crash.mjs';
 import { beachCarBarrier, beachRescuePose } from '../../waterfront/aquatic-park/beach-access.mjs';
+import { shoreContact } from './shore.mjs';
 import { pierFloor as scottPierFloor } from '../../waterfront/harbor-grade/scott-pier.mjs';
 import { wharfHeight } from '../../waterfront/fishermans-wharf/sites.mjs';
 import { secondsToGreen } from '../../src/sim/traffic-signals.ts';
@@ -101,6 +102,8 @@ import { createPlaceContacts } from './place-contacts.mjs';
 import { createRunClub } from './run-club.mjs';
 import { createJefferson } from './jefferson.mjs';
 import { createJeffersonCrowd } from './jefferson-crowd.mjs';
+import { createAquaticLife, AQUATIC_LIFE } from './aquatic-life.mjs';
+import { crowdIds } from './near-crowd.mjs';
 import { createStreetKit, kitItems, KIT } from './street-kit.mjs';
 import { createHarbor } from './harbor.mjs';
 import { createNearBodies, nearReach, NEAR_VIEW, NEAR_ROW, NEAR_PLAY } from './near-bodies.mjs';
@@ -136,7 +139,7 @@ import { makeBikeLane } from '../../waterfront/marina-trail/lane.mjs';
 import { createCoreStreetMap } from './street-map.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 66;
+export const CORE_VERSION = 67;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -819,25 +822,32 @@ export function createDriveCore(source, options = {}) {
   const routeStoneTop = railStoneTop(curbs.segments);
   const pierFloor = northPierHeight(terrainGround);
   // The tyre's height over the ground (main.js tireHeight): the forecourt's apron, else a pier's
-  // floor over the kerb's base, else a kerb or a deck, else the Washington St boarding island
-  // (streetcars.contact), else the Great Highway's median (street-fixes/great-highway-median.mjs),
-  // else the surface.
+  // floor or West Bluff's decks over the kerb's base, else Aquatic Park's promenade, steps and sand
+  // and the promenade's sloped inland edge (aquatic-park/site.mjs shoreContact, word for word with
+  // the bleachers' cells found through a grid: core/shore.mjs),
+  // else a kerb or a deck, else the Washington St boarding island (streetcars.contact), else the
+  // Great Highway's median (street-fixes/great-highway-median.mjs), else the surface. West Bluff's
+  // decks are the places' (core/place-contacts.mjs deckAt, west-bluff.js's word for word), made
+  // further down: none until then.
   const highwayMedian = medianContact();
+  let bluffDeck = () => null;
   const tireHeight = (x, z) => {
     const apron = forecourt?.tireHeight(x, z);
     if (apron != null) return apron;
-    const deck = pierFloor(x, z);
+    const deck = pierFloor(x, z) ?? bluffDeck(x, z);
     if (deck != null) return deck - ground(x, z) - CURB_BASE_LIFT;
-    return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z);
+    const shore = shoreContact(x, z, ground(x, z), CURB_BASE_LIFT);
+    return shore === null ? kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, kerbContact(x, z)) : shore.h;
   };
   const wetness = finite(options.wetness, 0);
   const tyre = harness ? () => 0 : tireHeight;
   // The water's edge (main.js deckAt and levelAt, water-crash.mjs waterLevel): open water with no
   // deck over it, at the water's level. main.js's deckAt asks the north piers, Scott pier, the west
   // bluff, the south waterfront, China Basin, Pier 39's platforms, the wharves and the harbour's
-  // grade, in that order; within the drive's reach of its ways the bluff and China Basin have no
-  // deck (visionos/tests/water.spec-node.mjs holds this to main.js's).
-  const deckAt = (x, z) => pierFloor(x, z) ?? scottPierFloor(x, z) ?? southDeck?.(x, z) ?? platform?.(x, z) ?? wharfHeight(x, z) ?? (harbor ? harbor.model.deckAt(x, z) : null);
+  // grade, in that order; within the drive's reach of its ways China Basin has no deck, and West
+  // Bluff's comes from the places, made further down (visionos/tests/water.spec-node.mjs holds this
+  // to main.js's along every way).
+  const deckAt = (x, z) => pierFloor(x, z) ?? scottPierFloor(x, z) ?? bluffDeck(x, z) ?? southDeck?.(x, z) ?? platform?.(x, z) ?? wharfHeight(x, z) ?? (harbor ? harbor.model.deckAt(x, z) : null);
   const levelAt = harness || !world.walls?.shore ? () => null : (x, z) => waterLevel(world, x, z, deckAt);
   // (main.js clearSpawn: a dry place for the cab, clear of what stands near it; `around` is main.js nearbyObjects)
   const clearSpawn = (x, z, heading) => dryCabPose(world, ground, levelAt, around, x, z, heading);
@@ -909,6 +919,8 @@ export function createDriveCore(source, options = {}) {
     // (wharf-west/index.js: the Hyde pier's nearby asks Jefferson Street's after its own)
     street: jefferson,
   }) : null;
+  // (main.js tireHeight: `const deck=northPierHeight(x,z) ?? westBluff.deckAt(x,z);`; a whole city's own places carry theirs)
+  if (places) { const bluff = places.deckAt ?? places.westBluff?.deckAt; if (bluff) bluffDeck = (x, z) => bluff(x, z) ?? null; }
   // (roadside.js, created after the kit in main.js: its cones, the third source of the knockables)
   if (cones.length) knocks.add({ near: (point, reach) => cones.filter((c) => Math.abs(c.x - point.x) < reach + 1 && Math.abs(c.z - point.z) < reach + 1) });
   // The kerb-parked cars: the game's createParked on the slice's streets, less the few the slice
@@ -1148,9 +1160,21 @@ export function createDriveCore(source, options = {}) {
   // ground (wharf-west/index.js `meshGroundHeight(world, x, z)`) or its paving (main.js
   // `wharfWest.street.crowd.floor = sidewalk;`), fallen on the sidewalk or the road's ground (main.js
   // stepCrowds), drawn as a park group; those within 70 m of the cab are persons the crowd's tumble throws
+  // (the persons of every place's crowd numbered from one counter, as near-crowd.js numbers the page's: core/near-crowd.mjs)
+  const crowdNumbers = crowdIds();
+  const sliceGround = (x, z) => !world.tileGround || world.tileGround.has(cellKey(Math.floor(x / TILE_SIZE_M), Math.floor(z / TILE_SIZE_M)));
   const jeffersonCrowd = harness ? null : context?.jeffersonCrowd !== undefined ? context.jeffersonCrowd : context?.roads ? null : slice.placeContacts
-    ? createJeffersonCrowd({ ground: terrainGround, floor: sidewalkTop, road: ground, grounded: (x, z) => !world.tileGround || world.tileGround.has(cellKey(Math.floor(x / TILE_SIZE_M), Math.floor(z / TILE_SIZE_M))) })
+    ? createJeffersonCrowd({ ground: terrainGround, floor: sidewalkTop, road: ground, grounded: sliceGround, ids: crowdNumbers })
     : null;
+  // Aquatic Park's people (aquatic-park/life.js aquaticLife, core/aquatic-life.mjs): on the bleachers, the
+  // promenades, the sand and in the club boats, live while the eye is within 230 m of the cove and drawn
+  // as a park group while the site's detail shows; fallen on main.js stepCrowds's floor (`(x, z) =>
+  // sidewalk(x, z) ?? ground(x, z)`); those within 70 m of the cab are persons the crowd's tumble throws
+  const aquaticLife = harness ? null : context?.aquaticLife !== undefined ? context.aquaticLife : context?.roads ? null : slice.placeContacts && sliceGround(...AQUATIC_LIFE.centre)
+    ? createAquaticLife({ floorAt: (x, z) => sidewalkTop(x, z) ?? ground(x, z), ids: crowdNumbers })
+    : null;
+  // (the places' crowds, drawn as park groups after the park's own, in this order)
+  const placeCrowds = [jeffersonCrowd, aquaticLife].filter(Boolean);
   // Marina Green's kites (marina-boulevard/index.js createKites, core/kites.mjs), over the game's
   // road ground under each reel; flown by the page's clock while the cab is within reach of the Green
   const kites = harness ? null : createKites({ ground });
@@ -1365,23 +1389,27 @@ export function createDriveCore(source, options = {}) {
    */
   const parkLifeInfo = () => {
     if (!parkLife) return null;
-    const info = parkLife.info(), street = jeffersonCrowd?.group();
-    return { shapes: PARK_SHAPES, hair: PARK_HAIR, part: PARK_PART, props: PARK_PROPS, prop: PARK_PROP, ...info, version: parkLifeVersion(), groups: street ? info.groups.concat([street]) : info.groups };
+    const info = parkLife.info(), places = placeCrowds.map((c) => c.group()).filter(Boolean);
+    return { shapes: PARK_SHAPES, hair: PARK_HAIR, part: PARK_PART, props: PARK_PROPS, prop: PARK_PROP, ...info, version: parkLifeVersion(), groups: places.length ? info.groups.concat(places) : info.groups };
   };
   /**
-   * How many times the groups have changed: the park's and Jefferson Street's crowd's changes together
-   * (the crowd is drawn as one more group, last), or -1 without park life.
+   * How many times the groups have changed: the park's and the places' crowds' changes together (each
+   * crowd is drawn as one more group, after the park's), or -1 without park life.
    */
-  const parkLifeVersion = () => (parkLife ? parkLife.version + (jeffersonCrowd?.version ?? 0) : -1);
-  /** The park's groups' parts as last posed (core/park-life.mjs packed, PARK_PART each), then the street crowd's. */
+  const parkLifeVersion = () => (parkLife ? placeCrowds.reduce((n, c) => n + c.version, parkLife.version) : -1);
+  /** The park's groups' parts as last posed (core/park-life.mjs packed, PARK_PART each), then the places' crowds'. */
   const parkLifePacked = () => {
-    const own = parkLife?.packed() ?? [], street = jeffersonCrowd?.group();
-    if (!street) return own;
-    let n = 0;
-    for (const m of street.members) n += m.length * PARK_PART;
-    const out = new Float64Array(own.length + n);
+    const own = parkLife?.packed() ?? [], places = placeCrowds.filter((c) => c.group());
+    if (!places.length) return own;
+    let n = own.length;
+    for (const c of places) for (const m of c.group().members) n += m.length * PARK_PART;
+    const out = new Float64Array(n);
     out.set(own);
-    jeffersonCrowd.packed(out, own.length);
+    let at = own.length;
+    for (const c of places) {
+      c.packed(out, at);
+      for (const m of c.group().members) at += m.length * PARK_PART;
+    }
     return out;
   };
   /** Their props as last placed (core/park-life.mjs propsPacked, PARK_PROP each). */
@@ -3000,11 +3028,12 @@ export function createDriveCore(source, options = {}) {
       // people away while a race starts. And `promenade.state.others = runClub.people().concat(trailLife.cyclists(),
       // parkLifeCode?.parkFolks() ?? [], crowdFolks(), race?.fans?.() ?? []);`, the people of other modules the crowd's
       // tumble knocks over: the run club's runners while it is drawn (core/run-club.mjs) and the park's grown-ups near the
-      // cab as its last frame drew them. The trail's cyclists, the near crowds of the city's own places and the race's fans
-      // keep their own paths: the README's gap list.)
+      // cab as its last frame drew them, and the places' crowds' persons near the cab (crowdFolks(): Jefferson Street's
+      // sidewalk crowd, Aquatic Park's people). The trail's cyclists, the other places' near crowds (the cable car
+      // lines, the turnaround's queue) and the race's fans keep their own paths: the README's gap list.)
       crowd.closed = streetClosed;
       crowd.fans = streetClosed && Boolean(stand && race?.openingRun());
-      crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, jeffersonCrowd ? jeffersonCrowd.folks() : NO_ONE);
+      crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));
       stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);
     }
     // (main.js frame, after the steps: `runClub.update(dt,camera.position);`, the cab for the camera: whether the
@@ -3037,6 +3066,9 @@ export function createDriveCore(source, options = {}) {
     parkLife?.step(DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, { x: car.x, z: car.z, speed: car.speed });
     // (wharf-west/crowd.js: Jefferson Street's crowd drawn once a rendered frame on the game's clock, `seconds`,
     // its camera's place the eye; near-crowd.js draw meets those within 70 m, whom the next tick's crowd may throw)
+    // (main.js frame: `stepCrowds(camera, seconds, (x, z) => sidewalk(x, z) ?? ground(x, z));`, before the picture:
+    // the places' living crowds, Aquatic Park's people; marina-landmarks/index.js shows the site's detail by the car)
+    aquaticLife?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, car);
     jeffersonCrowd?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });
     // (main.js frame: `trailLife.update(dt,car,camera.position,promenade?.state.people ?? [])`, the
     // Marina trail's riders round their loop, slowing for the cab and those on foot near them, the
@@ -3882,7 +3914,7 @@ export function createDriveCore(source, options = {}) {
     /** The air taxis (core/air-taxis.mjs), for tests. */
     airTaxis,
     /** The park's groups (core/park-life.mjs createParkLife), for tests; null in the harness. */
-    parkLife, parkLifeVersion, jeffersonCrowd,
+    parkLife, parkLifeVersion, jeffersonCrowd, aquaticLife,
     /** The sidewalk acts' ground (main.js `sidewalk`: the kerbs' stone top, or null), for tests. */
     sidewalkTop,
     /** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */

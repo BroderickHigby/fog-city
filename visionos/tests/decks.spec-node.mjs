@@ -37,7 +37,7 @@ test('the slice carries the south waterfront\'s decks near the course as parts o
   assert.equal(southDeckHeight(surfaces)(NaN, 0), null);
 });
 
-test('out to where the drive turns the cab back, the tyres stand where the game\'s do: aprons, pier floors, decks, platforms, kerbs', async () => {
+test('out to where the drive turns the cab back, along every way of the drive, the tyres stand where the game\'s do: aprons, pier floors, West Bluff\'s decks, Aquatic Park\'s promenade, decks, platforms, kerbs', { timeout: 1_800_000 }, async () => {
   const loaded = await city;
   const stream = await gameSideCurbs(loaded);
   const game = await gameTyre(loaded, { stream });
@@ -45,25 +45,37 @@ test('out to where the drive turns the cab back, the tyres stand where the game\
   const core = createDriveCore(sliceText, { context: { sideCurbs: stream } });
   const counts = Object.fromEntries(Object.keys(game.parts).map((k) => [k, 0]));
   const harbor = { points: 0, from: Infinity };
-  let points = 0;
-  for (let s = def.from; s <= def.to; s += 2) {
-    const p = core.route.at(s, 0), a = core.route.at(Math.min(s + 1, def.to), 0);
-    const heading = Math.atan2(a.x - p.x, -(a.z - p.z));
-    stream.update({ x: p.x, z: p.z, heading, speed: 15, lateral: 0 });
-    for (let u = -OUT_M; u <= OUT_M; u += 0.5) {
-      const x = p.x + Math.cos(heading) * u, z = p.z + Math.sin(heading) * u;
-      const parts = Object.fromEntries(Object.entries(game.parts).map(([k, f]) => [k, f(x, z)]));
-      for (const [k, v] of Object.entries(parts)) if (v != null) counts[k]++;
-      points++;
-      // (the harbour's grade by the Marina, past the course's finish: harbor.spec-node.mjs holds it near the park ride too)
-      if (parts.harbor != null) { harbor.points++; harbor.from = Math.min(harbor.from, s); }
-      assert.equal(core.tireHeight(x, z), game.tireHeight(x, z), `at route metre ${s}, ${u} m off the line`);
-      assert.equal(core.kerbContact(x, z), game.contact(x, z), `kerb contact at route metre ${s}, ${u} m off the line`);
+  const byWay = {};
+  let points = 0, presidioOff = 0;
+  for (const way of core.ways) {
+    const along = byWay[way.id] = Object.fromEntries(Object.keys(game.parts).map((k) => [k, 0]));
+    // (the course every half metre across; the park ride and the other courses every metre)
+    const across = way.id === 'course' ? 0.5 : 1;
+    for (let s = way.from; s <= way.to; s += 2) {
+      const p = way.route.at(s, 0), a = way.route.at(Math.min(s + 1, way.to), 0);
+      const heading = Math.atan2(a.x - p.x, -(a.z - p.z));
+      stream.update({ x: p.x, z: p.z, heading, speed: 15, lateral: 0 });
+      for (let u = -OUT_M; u <= OUT_M; u += across) {
+        const x = p.x + Math.cos(heading) * u, z = p.z + Math.sin(heading) * u;
+        const parts = Object.fromEntries(Object.entries(game.parts).map(([k, f]) => [k, f(x, z)]));
+        for (const [k, v] of Object.entries(parts)) if (v != null) { counts[k]++; along[k]++; }
+        points++;
+        // (the harbour's grade by the Marina, past the course's finish: harbor.spec-node.mjs holds it near the park ride too)
+        if (way.id === 'course' && parts.harbor != null) { harbor.points++; harbor.from = Math.min(harbor.from, s); }
+        // (the Presidio's kerbs by the park ride's Lombard Gate: the one part of main.js's the core leaves out, counted below)
+        if (parts.presidio != null && game.tireHeight(x, z) === parts.presidio) { presidioOff++; continue; }
+        assert.equal(core.tireHeight(x, z), game.tireHeight(x, z), `${way.id}: at route metre ${s}, ${u} m off the line`);
+        if (parts.presidio == null) assert.equal(core.kerbContact(x, z), game.contact(x, z), `${way.id}: kerb contact at route metre ${s}, ${u} m off the line`);
+      }
     }
   }
-  console.log(`# tyres: ${points} points out to ${OUT_M} m; the game's answers on ${JSON.stringify(counts)}; the harbour's grade on ${harbor.points} from route metre ${harbor.from}`);
-  assert.ok(counts.apron > 4000 && counts.pierFloor > 1000 && counts.southDeck > 20000 && counts.pier39 > 100, JSON.stringify(counts));
-  for (const k of ['china', 'bluff', 'shore', 'presidio']) assert.equal(counts[k], 0, `${k}: nowhere near this course`);
+  console.log(`# tyres: ${points} points out to ${OUT_M} m; the game's answers on ${JSON.stringify(byWay)}; the harbour's grade on ${harbor.points} from route metre ${harbor.from}; the Presidio's kerbs on ${presidioOff}`);
+  assert.ok(byWay.course.apron > 4000 && byWay.course.pierFloor > 1000 && byWay.course.southDeck > 20000 && byWay.course.pier39 > 100, JSON.stringify(byWay.course));
+  for (const k of ['china', 'bluff', 'shore', 'presidio']) assert.equal(byWay.course[k], 0, `${k}: nowhere near the course`);
+  // (off the course: West Bluff's decks by the park ride, the cove's promenade, steps and sand by the Wharf course)
+  assert.ok(byWay.park.bluff > 2000, `West Bluff's decks on ${byWay.park.bluff} points by the park ride`);
+  assert.ok(byWay.wharf.shore > 3000, `Aquatic Park's shore on ${byWay.wharf.shore} points by the Wharf course`);
+  assert.ok(counts.china === 0 && presidioOff < 300, `China Basin ${counts.china}, the Presidio's kerbs ${presidioOff}`);
   assert.ok(harbor.points > 300 && harbor.from > def.finish, `the harbour's grade on ${harbor.points} points from ${harbor.from} m, past the finish (the line at ${def.finish} m)`);
 });
 

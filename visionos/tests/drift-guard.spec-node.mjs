@@ -38,7 +38,7 @@ test('the tyre contact on the street is still main.js tireHeight', () => {
   assert.ok(main.includes('return shore === null ? curbs.contact(x, z) || streetcars.contact(x, z) || highwayMedian(x, z) || surface.height(x, z)'), 'kerb, the boarding island, the Great Highway\'s median, then the surface');
   assert.ok(main.includes('const highwayMedian = medianContact();'), 'the median as the game makes it');
   const core = readFileSync(new URL('../core/drive-core.mjs', import.meta.url), 'utf8');
-  assert.ok(core.includes('return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z);'), 'the core\'s tyres the same');
+  assert.ok(core.includes('return shore === null ? kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, kerbContact(x, z)) : shore.h;'), 'the core\'s tyres the same');
   assert.ok(main.includes('roadFeel = surface.sample(car, suspension, curbs.contact);'));
   assert.ok(main.includes("const limits = carLimits(car, suspension, roadFeel.wheels, wetness, { manual: mode === 'driver' && !handlingDoor,"));
   assert.ok(main.includes('suspension = collisionJolt(suspension, before, advanced, contacts, DT);'));
@@ -2212,7 +2212,7 @@ test('the streetcars still run, meet the cab and the traffic, hold for a race an
   assert.ok(read('waterfront/streetcar/alignment.mjs').includes('if(s>=path.length)return [n-2,1];'), 'pathAt stops at the path\'s end');
   // (the core: the same order and calls)
   inOrder(core, [
-    'return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z);',
+    'return shore === null ? kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, kerbContact(x, z)) : shore.h;',
     'traffic?.reset();', 'rail = rails ? railsAtStart(rails) : null;', 'railHeld = null;',
     'railHeld = rails || cable ? railHoldFor(race.course) : null;',
     'if (traffic) obstacles.push(...traffic.nearby(car));', 'obstacles.push(...railsNear(car, true));',
@@ -2573,7 +2573,7 @@ test('the side streets\' kerbs are still streamed round the cab, felt by its tyr
   inOrder(core, [
     'const pavement = sides ? sides.contactWith(curbs.contact) : curbs.contact;',
     'const curb = pavement(x, z);',
-    'return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z);',
+    'return shore === null ? kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, kerbContact(x, z)) : shore.h;',
     'c.y = meshGroundHeight(world, c.x, c.z) + CONES.lift + kerbContact(c.x, c.z);',
     'car = { ...makeCar(pose.x, pose.z, pose.heading, ground(pose.x, pose.z)), speed };', 'if (start && sides) curbView(sides.reset(car), true);', 'suspension = restingSuspension(wheelSupports(car, tyre));',
     '({ car, suspension } = restingCar({ world, car, suspension, tireHeight: tyre, dt: DT }));', 'if (!start && sides) curbView(sides.reset(car), true);', 'place(startPose(), 0, true);',
@@ -2632,9 +2632,22 @@ test('the aprons, pier floors, decks and platforms under the tyres are still mai
     'const curb = pavement(x, z);', 'const deck = wheelDeck(x, z);', 'return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);',
     'const forecourt = harness ? null : makeForecourt(curbs, terrainGround);', 'const pierFloor = northPierHeight(terrainGround);',
     'const apron = forecourt?.tireHeight(x, z);', 'if (apron != null) return apron;',
-    'const deck = pierFloor(x, z);', 'if (deck != null) return deck - ground(x, z) - CURB_BASE_LIFT;',
-    'return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z);',
+    'const deck = pierFloor(x, z) ?? bluffDeck(x, z);', 'if (deck != null) return deck - ground(x, z) - CURB_BASE_LIFT;',
+    'const shore = shoreContact(x, z, ground(x, z), CURB_BASE_LIFT);',
+    'return shore === null ? kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, kerbContact(x, z)) : shore.h;',
+    'if (places) { const bluff = places.deckAt ?? places.westBluff?.deckAt; if (bluff) bluffDeck = (x, z) => bluff(x, z) ?? null; }',
   ], 'drive-core.mjs');
+  // (Aquatic Park's shore: site.mjs's shoreSurface and shoreContact, word for word in core/shore.mjs, and stands-site.mjs's
+  // standSurface and inside, the cells tried through a grid in standSurface's order)
+  const site = read('waterfront/aquatic-park/site.mjs'), stands = read('waterfront/aquatic-park/stands-site.mjs'), shore = read('visionos/core/shore.mjs');
+  const fn = (text, head) => { const a = text.indexOf(head); assert.ok(a >= 0, head); return text.slice(a, text.indexOf('\n}\n', a)).split('\n').map((l) => l.trim()).filter(Boolean); };
+  inOrder(shore, fn(site, 'export function shoreSurface(x, z) {').filter((l) => l !== 'const seating = standSurface(x,z);'), 'core/shore.mjs (shoreSurface)');
+  inOrder(shore, fn(site, 'export function shoreContact(x, z, g, lift = 0) {'), 'core/shore.mjs (shoreContact)');
+  inOrder(shore, fn(stands, 'function inside(x,z,ring){'), 'core/shore.mjs (inside)');
+  inOrder(stands, ['cells.push({ring:serviceDrive,y:courtFloor});', 'cells.push(...coveredSkylights);', "cells.push(...standGardens.map(({ring,y})=>({ring,y,kind:'meadow'})));",
+    'for(const {ring,y,kind=\'pavement\',bounds:[x0,z0,x1,z1]} of cells)', 'if(x>=x0&&x<=x1&&z>=z0&&z<=z1&&inside(x,z,ring))return {y,kind};'], 'stands-site.mjs (standSurface)');
+  assert.ok(shore.includes('if(x>=x0&&x<=x1&&z>=z0&&z<=z1&&inside(x,z,ring))return {y,kind};') && shore.includes('const seating = standSurface(x,z);'));
+  assert.ok(core.includes("import { shoreContact } from './shore.mjs';"));
   // -- index.js: the ramps, the surfaces and the deck height, which decks.mjs copies word for word
   const SOUTH = [
     'function boardingSurface(id, a, b, width) {', 'const {dx, dz, nx, nz, L} = frame(a,b);', 'const half = width / 2;',
@@ -2711,7 +2724,7 @@ test('the cab still goes into the bay, bursts, is put back ashore, flashes and s
   inOrder(main, ['const crash=waterCrash.info();', '(riding ? riding.view : cab).setVisible(crash.visible);', 'drawWaterCrash(crash);'], 'main.js (drawn)');
   // -- the core: the same, less the decks that lie nowhere near this course (water.spec-node.mjs counts them)
   inOrder(core, [
-    'const deckAt = (x, z) => pierFloor(x, z) ?? scottPierFloor(x, z) ?? southDeck?.(x, z) ?? platform?.(x, z) ?? wharfHeight(x, z) ?? (harbor ? harbor.model.deckAt(x, z) : null);',
+    'const deckAt = (x, z) => pierFloor(x, z) ?? scottPierFloor(x, z) ?? bluffDeck(x, z) ?? southDeck?.(x, z) ?? platform?.(x, z) ?? wharfHeight(x, z) ?? (harbor ? harbor.model.deckAt(x, z) : null);',
     'const levelAt = harness || !world.walls?.shore ? () => null : (x, z) => waterLevel(world, x, z, deckAt);',
     'const clearSpawn = (x, z, heading) => dryCabPose(world, ground, levelAt, around, x, z, heading);',
     'const safe = waterCrash.advance(DT);', 'if (safe) putAshore(safe);', 'const phase = waterCrash.info().phase;', "if (phase === 'burst') return true;",
@@ -5666,7 +5679,7 @@ test('the park\'s groups are still stepped, placed and drawn as park-life/index.
   // (main.js step: the park's grown-ups among the people the crowd's tumble knocks over; the core hands its own)
   assert.ok(main.includes('promenade.state.others = runClub.people().concat(trailLife.cyclists(), parkLifeCode?.parkFolks() ?? [], crowdFolks(), race?.fans?.() ?? []);'), 'main.js: the crowd\'s others');
   const driveCore = readFileSync(new URL('../core/drive-core.mjs', import.meta.url), 'utf8');
-  assert.ok(driveCore.includes('const sidewalkTop = (x, z) => routeStoneTop(x, z) ?? sides?.stoneTop(x, z) ?? null;') && driveCore.includes('crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, jeffersonCrowd ? jeffersonCrowd.folks() : NO_ONE);'), 'drive-core: the sidewalk and the crowd\'s others');
+  assert.ok(driveCore.includes('const sidewalkTop = (x, z) => routeStoneTop(x, z) ?? sides?.stoneTop(x, z) ?? null;') && driveCore.includes('crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));'), 'drive-core: the sidewalk and the crowd\'s others');
   const figures = readFileSync(new URL('../../waterfront/park-life/figures.js', import.meta.url), 'utf8');
   // (three's instanced normal: the app turns the figures' normals as this shader chunk does)
   const normal = readFileSync(new URL('../../node_modules/three/src/renderers/shaders/ShaderChunk/defaultnormal_vertex.glsl.js', import.meta.url), 'utf8');
@@ -6624,7 +6637,7 @@ test('the Marina harbour\'s walkways and railing still meet the car as harbor-gr
   inOrder(core, [
     'const harbor = harness ? null : context?.harbor !== undefined ? context.harbor : context?.roads ? null : createHarbor(slice.harbor, world, roads);',
     'const kerbContact = harbor ? (x, z) => harbor.contact(x, z) || deckContact(x, z) : deckContact;',
-    'return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z);',
+    'return shore === null ? kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, kerbContact(x, z)) : shore.h;',
     '?? wharfHeight(x, z) ?? (harbor ? harbor.model.deckAt(x, z) : null);',
     'for (const c of cones) if (!knocks.knocked(c.key) && Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push({ x: c.x, z: c.z, r: CONES.r, person: false, knock: c.key });',
     'if (harbor) out.push(...harbor.nearby(car));',
@@ -7240,7 +7253,7 @@ test('the Marina run club on the drive is run-club.js\'s: its people, circles, l
     'const kit = ', 'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []),',
     'for (const item of [...(jefferson ? jefferson.stands : []), ...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : [])]) {',
     'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []),',
-    'crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, jeffersonCrowd ? jeffersonCrowd.folks() : NO_ONE);', 'runClub?.step(car, DT);'], 'drive-core.mjs (the run club)');
+    'crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));', 'runClub?.step(car, DT);'], 'drive-core.mjs (the run club)');
   // (the things the scene draws, tools/game-run-club.mjs and export-scene.mjs exportRunClub: the truck's file and its board
   // lifted out and centred on its base, the board and the truck as pieces about their bases, the towel hidden with the bench)
   inOrder(game, ["createGltfLoader().loadAsync(CITY_ASSET_ROOT+'models/props/coffee-truck.glb').then(({scene:van})=>{", "const sign=van.getObjectByName('chalkboard_sign');",
@@ -7325,7 +7338,7 @@ test('Jefferson Street\'s sidewalk crowd on the drive is crowd.js\'s: its plan, 
   };
   const game = read('waterfront/wharf-west/crowd.js'), near = read('waterfront/park-life/near-crowd.js'), main = read('waterfront/main.js'), street = read('waterfront/wharf-west/jefferson.js');
   const wheels = read('waterfront/pier45/wharf-wheels.js'), parkIndex = read('waterfront/park-life/index.js');
-  const mine = read('visionos/core/jefferson-crowd.mjs'), core = read('visionos/core/drive-core.mjs'), bridge = read('visionos/core/bridge.mjs');
+  const mine = read('visionos/core/jefferson-crowd.mjs'), shared = read('visionos/core/near-crowd.mjs'), core = read('visionos/core/drive-core.mjs'), bridge = read('visionos/core/bridge.mjs');
   // (the plan, word for word in both)
   const PLAN = [
     'export function crowdPlan(count = 84) {', 'const span = STREET.east - STREET.west;', 'for (let i = 0; i < count; i++) {', 'const [off, dir] = LANES[i % LANES.length];',
@@ -7368,23 +7381,73 @@ test('Jefferson Street\'s sidewalk crowd on the drive is crowd.js\'s: its plan, 
     'body = w.fall.points ?? upright(w, floor);',
   ];
   inOrder(near, NEAR, 'park-life/near-crowd.js');
-  inOrder(mine, NEAR, 'core/jefferson-crowd.mjs');
+  // (core/near-crowd.mjs, which every place's crowd shares: the same, its persons numbered by the drive's own counter)
+  inOrder(shared, NEAR.map((line) => line.replace('id: nextId++', 'id: ids.next++')), 'core/near-crowd.mjs');
+  assert.ok(shared.includes('const floor = floorAt ? y + floorAt(w.x, w.z) - floorAt(x, z) : y, body = w.fall.points ?? upright(w, floor);'));
+  assert.ok(mine.includes("import { crowdMember, alive, crowdIds, createCrowdMeeting, drawFigure, restLayout, packFigures, NEAR_CROWD } from './near-crowd.mjs';"));
   inOrder(near, ['const FOLKS_M = 70;', 'let nextId = 8e6, floorAt = null;', 'for (const e of entries) e.dist = Math.hypot(e.wx - eye.x, e.wy + 1 - eye.y, e.wz - eye.z);',
     'entries = entries.map((e) => meet(e, yaw));', 'const j = e.body ? jointsOf(e.body, e.m.d, e.at) : solvePose(e.m.d, e.pose);',
     'if (e.m.person) e.m.drawn = { j, at: e.at ?? { x: e.m.person.x, y: e.m.person.y, z: e.m.person.z, heading: e.m.person.heading } };',
     'if (!body || near.coming?.(e.m)) figures.person([e.wx, e.wy, e.wz], e.wh, j, e.m.d, e.m.look);'], 'park-life/near-crowd.js (draw)');
-  for (const line of ['for (const e of here) e.dist = Math.hypot(e.wx - eye.x, e.wy + 1 - eye.y, e.wz - eye.z);', 'const j = e.body ? jointsOf(e.body, e.m.d, e.at) : solvePose(e.m.d, e.pose);',
+  assert.ok(mine.includes('for (const e of here) e.dist = Math.hypot(e.wx - eye.x, e.wy + 1 - eye.y, e.wz - eye.z);') && mine.includes('const entries = here.map((e) => meeting.meet(e, 0));'), 'core/jefferson-crowd.mjs: the distances, then meet');
+  for (const line of ['const j = e.body ? jointsOf(e.body, e.m.d, e.at) : solvePose(e.m.d, e.pose);',
     'if (e.m.person) e.m.drawn = { j, at: e.at ?? { x: e.m.person.x, y: e.m.person.y, z: e.m.person.z, heading: e.m.person.heading } };',
-    'recorder.fig.person([e.wx, e.wy, e.wz], e.wh, j, e.m.d, e.m.look);']) assert.ok(mine.includes(line), `core/jefferson-crowd.mjs: ${line}`);
+    'recorder.fig.person([e.wx, e.wy, e.wz], e.wh, j, e.m.d, e.m.look);']) assert.ok(shared.includes(line), `core/near-crowd.mjs: ${line}`);
   // (the far spacing is the park's own rule, and the street hands the crowd its ground; main.js its clock, its floor, the fallen's floor and the tumble's others)
   inOrder(parkIndex, ['const LAZY_M = 62, LAZY_EVERY = 3, FARTHER_M = 110, FARTHER_EVERY = 5;'], 'park-life/index.js');
   inOrder(street, ['const crowd = addCrowd(group, ground);'], 'wharf-west/jefferson.js');
   inOrder(main, ['wharfWest.street.crowd.clock = () => seconds;', 'wharfWest.street.crowd.floor = sidewalk;',
     'promenade.state.others = runClub.people().concat(trailLife.cyclists(), parkLifeCode?.parkFolks() ?? [], crowdFolks(), race?.fans?.() ?? []);',
     'stepCrowds(camera, seconds, (x, z) => sidewalk(x, z) ?? ground(x, z));'], 'main.js (the street crowd)');
-  inOrder(core, ['? createJeffersonCrowd({ ground: terrainGround, floor: sidewalkTop, road: ground,',
-    "crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, jeffersonCrowd ? jeffersonCrowd.folks() : NO_ONE);",
+  inOrder(core, ['const crowdNumbers = crowdIds();', '? createJeffersonCrowd({ ground: terrainGround, floor: sidewalkTop, road: ground, grounded: sliceGround, ids: crowdNumbers })',
+    "crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));",
     'parkLife?.step(DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, { x: car.x, z: car.z, speed: car.speed });',
     'jeffersonCrowd?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });'], 'drive-core.mjs (the street crowd)');
   assert.ok(bridge.includes('parkLifeVersion: () => core.parkLifeVersion(),'));
+});
+
+test('Aquatic Park\'s people on the drive are life.js\'s: their spots, the walkers\' paces, each frame\'s places and poses, livingCrowd\'s rule and the site\'s detail', () => {
+  const inOrder = (text, lines, what) => {
+    let from = 0;
+    for (const line of lines) { const at = text.indexOf(line, from); assert.ok(at >= 0, `${what}: ${line}`); from = at + 1; }
+  };
+  const game = read('waterfront/aquatic-park/life.js'), near = read('waterfront/park-life/near-crowd.js'), landmarks = read('waterfront/marina-landmarks/index.js');
+  const main = read('waterfront/main.js'), parkIndex = read('waterfront/park-life/index.js');
+  const mine = read('visionos/core/aquatic-life.mjs'), shared = read('visionos/core/near-crowd.mjs'), core = read('visionos/core/drive-core.mjs');
+  // (lifeSpots, paceOf and aquaticLife's cast and people(t): every line of the game's in the core, in order)
+  const body = (text, from, to) => { const a = text.indexOf(from), b = text.indexOf(to, a); assert.ok(a >= 0 && b > a, `${from} .. ${to}`); return text.slice(a, b + to.length); };
+  const lines = (text) => text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('//') && !l.startsWith('/**') && !l.startsWith('*'));
+  const SPOTS = lines(body(game, 'const face = (fx, fz) => Math.atan2(fx, -fz);', '  return m;\n}'));
+  assert.ok(SPOTS.length > 50, `${SPOTS.length} lines of lifeSpots and paceOf`);
+  inOrder(mine, SPOTS, 'core/aquatic-life.mjs (lifeSpots, paceOf)');
+  const CAST = lines(body(game, 'const cast = lifeSpots().map((p, slot) => {', '    return cast;\n  };'));
+  assert.ok(CAST.length >= 14, `${CAST.length} lines of the cast and people(t)`);
+  inOrder(mine, CAST, 'core/aquatic-life.mjs (the cast, people(t))');
+  inOrder(game, ["import { lie, sit, sitBench, stand, walk } from '../park-life/moves.mjs';", "import { seatingBanks, standPoint, standTop } from './stands-site.mjs';",
+    "import { STEPS, beachY, lowerWalkY, shoreAt } from './site.mjs';", "import { BOATS, TOWELS, stream, towelSpot, waterEdge } from './life-geometry.js';",
+    'livingCrowd(group, figures, people, { centre: [-2660, -1240], radius: 230 });'], 'aquatic-park/life.js');
+  assert.ok(mine.includes('centre: [-2660, -1240], radius: 230,'));
+  // (near-crowd.js: livingCrowd's step and thereAndBack, word for word where the core has them)
+  inOrder(near, ['export function livingCrowd(parent, figures, people, { centre, radius = 130, far = null, on = bodiesHere(), bodies = null, drawn = null, shade, max, knock }) {',
+    'if (far) figures.group.visible = false; else crowd.draw(people(0), null, 0);',
+    'let here = Math.hypot(eye.x - centre[0], eye.z - centre[1], Math.max(0, eye.y - 150)) < radius;', 'for (let o = parent; here && o; o = o.parent) here = o.visible;',
+    'if (here) crowd.draw(people(t), camera, dt);', 'else if (close) { crowd.rest(); if (!far) crowd.draw(people(t), null, 0); }', 'close = here;',
+    'export function stepCrowds(camera, t, floor = null) {', 'floorAt = floor;'], 'park-life/near-crowd.js (livingCrowd)');
+  assert.ok(mine.includes('let here = Math.hypot(eye.x - centre[0], eye.z - centre[1], Math.max(0, eye.y - 150)) < radius;') && mine.includes('close = here;'));
+  const AND_BACK = lines(body(near, 'export function thereAndBack(t, length, speed, stop = 1.6) {', '\n}'));
+  inOrder(shared, AND_BACK, 'core/near-crowd.mjs (thereAndBack)');
+  // (marina-landmarks/index.js: the site, its detail's rule by the car, and where the people go)
+  inOrder(landmarks, ["'aquatic-park': { centre: [-2660, -1250], radius: 235, detailRange: 215 },", '  near: 420,',
+    'const d = Math.max(0, Math.hypot(car.x - s.centre[0], car.z - s.centre[1]) - s.radius);', 's.detail.visible = d < Math.min(s.detailRange ?? Infinity, budget.near);'], 'marina-landmarks/index.js');
+  assert.ok(landmarks.includes("if (life) sites['aquatic-park'].detail.add(life.group);"));
+  assert.ok(mine.includes('site: Object.freeze({ centre: [-2660, -1250], radius: 235, detailRange: 215 }), near: 420,'));
+  assert.ok(mine.includes('const d = Math.max(0, Math.hypot(car.x - site.centre[0], car.z - site.centre[1]) - site.radius);'));
+  inOrder(parkIndex, ['const LAZY_M = 62, LAZY_EVERY = 3, FARTHER_M = 110, FARTHER_EVERY = 5;'], 'park-life/index.js');
+  // (main.js: the living crowds stepped once a frame on the game's clock, fallen on the sidewalk or the road's ground)
+  inOrder(main, ['stepCrowds(camera, seconds, (x, z) => sidewalk(x, z) ?? ground(x, z));'], 'main.js');
+  inOrder(core, ['const crowdNumbers = crowdIds();', '? createAquaticLife({ floorAt: (x, z) => sidewalkTop(x, z) ?? ground(x, z), ids: crowdNumbers })',
+    'const placeCrowds = [jeffersonCrowd, aquaticLife].filter(Boolean);',
+    'crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));',
+    'aquaticLife?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, car);',
+    'jeffersonCrowd?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });'], 'drive-core.mjs (the cove\'s people)');
 });

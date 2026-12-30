@@ -30,19 +30,19 @@ test('the slice carries the shore near the course, and the exporter held its wat
   assert.ok(core.world.walls.shore.segs instanceof Float64Array);
 });
 
-test('wherever the drive can take the cab, its water\'s edge is main.js\'s: the shore, the water and the decks over it', async () => {
+test('wherever the drive can take the cab, along every way, its water\'s edge is main.js\'s: the shore, the water and the decks over it', { timeout: 1_800_000 }, async () => {
   const loaded = await city;
   const game = await gameTyre(loaded, { stream: await gameSideCurbs(loaded) });
   const core = createDriveCore(sliceText, { traffic: false });
   const counts = Object.fromEntries(Object.keys(game.decks).map((k) => [k, 0]));
   let points = 0, wet = 0, decked = 0;
-  for (let s = def.from; s <= def.to; s += 2) {
-    const p = core.route.at(s, 0), a = core.route.at(Math.min(s + 1, def.to), 0);
+  for (const way of core.ways) for (let s = way.from; s <= way.to; s += 2) {
+    const p = way.route.at(s, 0), a = way.route.at(Math.min(s + 1, way.to), 0);
     const heading = Math.atan2(a.x - p.x, -(a.z - p.z));
-    for (let u = -OUT_M; u <= OUT_M; u += 0.5) {
+    for (let u = -OUT_M; u <= OUT_M; u += way.id === 'course' ? 0.5 : 1) {
       const x = p.x + Math.cos(heading) * u, z = p.z + Math.sin(heading) * u;
       const theirs = game.levelAt(x, z), mine = core.levelAt(x, z);
-      if (!Object.is(mine, theirs)) assert.fail(`at route metre ${s}, ${u} m off the line: the core's water is at ${mine}, main.js's at ${theirs}`);
+      if (!Object.is(mine, theirs)) assert.fail(`${way.id}: at route metre ${s}, ${u} m off the line: the core's water is at ${mine}, main.js's at ${theirs}`);
       points++;
       if (theirs !== null) wet++;
       // (a deck matters only over the water: main.js's deckAt is asked nowhere else)
@@ -52,8 +52,8 @@ test('wherever the drive can take the cab, its water\'s edge is main.js\'s: the 
         decked++;
         // (the harbour's grade answers with its walkway, not a height: the same walkway, at the same place on it)
         const mine = core.deckAt(x, z);
-        if (typeof deck === 'object') assert.ok(mine?.site.id === deck.site.id && mine.t === deck.t && mine.d === deck.d && mine.level === deck.level, `the harbour's walkway at route metre ${s}, ${u} m off the line`);
-        else assert.equal(mine, deck, `the deck at route metre ${s}, ${u} m off the line`);
+        if (typeof deck === 'object') assert.ok(mine?.site.id === deck.site.id && mine.t === deck.t && mine.d === deck.d && mine.level === deck.level, `${way.id}: the harbour's walkway at route metre ${s}, ${u} m off the line`);
+        else assert.equal(mine, deck, `${way.id}: the deck at route metre ${s}, ${u} m off the line`);
         for (const [k, part] of Object.entries(game.decks)) if (part(x, z) !== null) { counts[k]++; break; }
       }
     }
@@ -62,8 +62,10 @@ test('wherever the drive can take the cab, its water\'s edge is main.js\'s: the 
   assert.ok(wet > 1e5, `${wet} points of open water`);
   // (over the water near this course: the south waterfront's decks and the wharves', Pier 39's among them)
   assert.ok(counts.southDeck > 20000 && counts.wharf > 4000, JSON.stringify(counts));
-  // (the parts of main.js's deckAt the core leaves out have no deck over the water near this course)
-  for (const k of ['bluff', 'china', 'fourth']) assert.equal(counts[k], 0, `${k}: no deck within the drive's reach`);
+  // (West Bluff's wharf deck, the core's from the places, is asked in main.js's order but stands over the levelled
+  // shore, not the water, wherever the drive reaches: its floors meet the tyres in decks.spec-node.mjs; the parts of
+  // main.js's deckAt the core leaves out have no deck over the water within the drive's reach)
+  for (const k of ['china', 'fourth']) assert.equal(counts[k], 0, `${k}: no deck within the drive's reach`);
 });
 
 /** A cab put down 6 m right of the line at route metre `s`, turned to the bay, at 10 m/s. */

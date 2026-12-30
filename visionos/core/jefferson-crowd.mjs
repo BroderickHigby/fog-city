@@ -15,43 +15,20 @@
 // phones in the photographers' hands (a computer's: with no phones drawn their arms are the game's
 // own for a phone or tablet, hands held out empty), the contact shadows.
 import { walk, stand, side } from '../../waterfront/park-life/moves.mjs';
-import { rand, bodyDims, solvePose } from '../../waterfront/park-life/rig.mjs';
-import { jointsOf, pointsOf } from '../../waterfront/park-life/tumbled.mjs';
-import { upright } from '../../waterfront/promenade/tumble.mjs';
+import { rand } from '../../waterfront/park-life/rig.mjs';
 import { streetPoint, STREET, LANES, CRAB_STANDS } from '../../waterfront/wharf-west/jefferson-site.mjs';
-import { characterFor, CROWD_FILES } from '../../src/render/crowd-humans.ts';
-import { lookLike, partRecorder } from './park-life.mjs';
+import { partRecorder } from './park-life.mjs';
+import { crowdMember, alive, crowdIds, createCrowdMeeting, drawFigure, restLayout, packFigures, NEAR_CROWD } from './near-crowd.mjs';
 
 /** crowd.js: `export const LIVE_M = 230; const LIFT = .02;`; near-crowd.js: `const FOLKS_M = 70;` and `let nextId = 8e6`. */
-export const JEFFERSON_CROWD = Object.freeze({ liveM: 230, lift: 0.02, folksM: 70, firstId: 8e6, group: 9001, activity: 'jefferson-street', venue: 'street' });
+export const JEFFERSON_CROWD = Object.freeze({ liveM: 230, lift: 0.02, folksM: NEAR_CROWD.folksM, firstId: NEAR_CROWD.firstId, group: 9001, activity: 'jefferson-street', venue: 'street' });
 const LIVE_M = JEFFERSON_CROWD.liveM, LIFT = JEFFERSON_CROWD.lift, FOLKS_M = JEFFERSON_CROWD.folksM;
 /** park-life/index.js: `const LAZY_M = 62, LAZY_EVERY = 3, FARTHER_M = 110, FARTHER_EVERY = 5;` (the headset's spacing here starts at FOLKS_M) */
 const LAZY_EVERY = 3, FARTHER_M = 110, FARTHER_EVERY = 5;
-const TAU = Math.PI * 2;
 /** pier45/wharf-wheels.js (a page module): `export const SIGN = {x:-1937.98,z:-1423.65,heading:-Math.atan2(.565,.825)};` */
 const SIGN = {x:-1937.98,z:-1423.65,heading:-Math.atan2(.565,.825)};
 
-/**
- * near-crowd.js crowdMember: somebody of a crowd, the rig size and a look whose shirt matches the real body's.
- * `slot` is the place in the crowd's list: neighbors in the list never get the same person.
- */
-export function crowdMember(seed, { slot, height, build, look = {} }) {
-  const n = CROWD_FILES.length;
-  if (slot !== undefined) seed += 8 * (n + characterFor(slot) - (seed >>> 3) % n); // (near-bodies.js picks the file from seed >>> 3)
-  const m = { kind: 'adult', role: 'visitor', seed, d: bodyDims({ height, build }) };
-  m.look = Object.assign(lookLike(m), look);
-  return m;
-}
-
-/** near-crowd.js alive: adds breath and small turns of the head and the weight to a pose of somebody who stands or sits. */
-export function alive(pose, t, seed) {
-  const a = (seed % 97) / 97 * TAU, slow = Math.sin(t * 0.43 + a) + 0.6 * Math.sin(t * 0.171 + 2.3 * a);
-  return { ...pose,
-    cBend: (pose.cBend ?? 0) + 0.012 * Math.sin(t * 1.5 + a),
-    cTurn: (pose.cTurn ?? 0) + 0.035 * slow,
-    hTurn: (pose.hTurn ?? 0) + 0.2 * slow,
-    hNod: (pose.hNod ?? 0) + 0.04 * Math.sin(t * 0.61 + 1.7 * a) };
-}
+export { crowdMember, alive };
 
 /** crowd.js crowdPlan, word for word: the walkers of both sidewalks, the queues at the crab stands, the sign's photographers. */
 export function crowdPlan(count = 84) {
@@ -88,35 +65,21 @@ export function crowdPlan(count = 84) {
  * person beyond it is not drawn). step(seconds, eye) once a frame on the game's clock; folks() the
  * persons the next tick's crowd may throw; info() and packed() the crowd as one park group.
  */
-export function createJeffersonCrowd({ ground, floor = null, road = ground, grounded = () => true, lazy = true } = {}) {
+export function createJeffersonCrowd({ ground, floor = null, road = ground, grounded = () => true, lazy = true, ids = crowdIds() } = {}) {
   const recorder = partRecorder();
-  const floorAt = (x, z) => floor?.(x, z) ?? road(x, z);
-  let plan, nextId, folks, drawnParts, posedAt, layout, live, version = 0, drawn = 0, frame = 0;
-  const restParts = (m) => { recorder.fig.person([0, 0, 0], 0, solvePose(m.d, stand(m.d)), m.d, m.look); return recorder.take(); };
+  const floorAt = (x, z) => floor?.(x, z) ?? road(x, z), meeting = createCrowdMeeting({ ids, floorAt });
+  let plan, drawnParts, posedAt, layout, live, version = 0, drawn = 0, frame = 0;
   function start() {
     // (crowd.js addCrowd: `const plan = crowdPlan().map((p, slot) => { const m = crowdMember(p.seed, {slot, height: p.height, build: p.build}); return {...p, m, d: m.d, entry: {m}}; });`)
     plan = crowdPlan().map((p, slot) => {
       const m = crowdMember(p.seed, {slot, height: p.height, build: p.build});
       return {...p, m, d: m.d, entry: {m}};
     });
-    nextId = JEFFERSON_CROWD.firstId; folks = []; drawnParts = plan.map(() => null); posedAt = plan.map(() => 0); live = false; drawn = 0;
+    meeting.begin(); drawnParts = plan.map(() => null); posedAt = plan.map(() => 0); live = false; drawn = 0;
     const [ox, oz] = streetPoint((STREET.west + STREET.east) / 2, 0);
-    layout = { origin: [ox, ground(ox, oz), oz], members: plan.map((p) => restParts(p.m).map(([shape, , , , , color]) => [shape, ...color])) };
+    layout = { origin: [ox, ground(ox, oz), oz], members: restLayout(recorder, plan.map((p) => p.m), stand) };
   }
   start();
-
-  /** near-crowd.js meet: the entry of somebody the car can reach, as given, or where their fall has them (the street's frame is the world's: yaw 0). */
-  function meet(e, yaw) {
-    const { m } = e;
-    if (e.dist > FOLKS_M || m.kind !== 'adult') { if (m.person) m.person.fall = null; return e; }
-    const w = m.person ??= { id: nextId++, type: 'walker', knockable: true, v: 0, pointsNow: () => m.drawn && pointsOf(m.drawn.j, m.d, m.drawn.at) };
-    const x = e.wx, y = e.wy, z = e.wz, heading = e.wh + yaw;
-    folks.push(w);
-    if (!w.fall) { w.x = x; w.y = y; w.z = z; w.heading = heading; return e; }
-    Object.assign(w.fall.home, { x, z, heading });
-    const floor = y + floorAt(w.x, w.z) - floorAt(x, z), body = w.fall.points ?? upright(w, floor);
-    return { ...e, wx: w.x, wy: floor, wz: w.z, wh: w.heading - yaw, pose: { ground: true }, body, at: { x: w.x, y: floor, z: w.z, heading: w.heading }, after: null };
-  }
 
   /**
    * One frame of crowd.js draw and near-crowd.js draw: `seconds` the game's clock, `eye` the camera ({ x, y, z }).
@@ -161,15 +124,10 @@ export function createJeffersonCrowd({ ground, floor = null, road = ground, grou
     }
     // near-crowd.js draw: `for (const e of entries) e.dist = Math.hypot(e.wx - eye.x, e.wy + 1 - eye.y, e.wz - eye.z);`, then
     // `entries = entries.map((e) => meet(e, yaw));`, and each drawn from its fall's points or its pose
-    folks = [];
+    meeting.begin();
     for (const e of here) e.dist = Math.hypot(e.wx - eye.x, e.wy + 1 - eye.y, e.wz - eye.z);
-    const entries = here.map((e) => meet(e, 0));
-    for (const e of entries) {
-      const j = e.body ? jointsOf(e.body, e.m.d, e.at) : solvePose(e.m.d, e.pose);
-      if (e.m.person) e.m.drawn = { j, at: e.at ?? { x: e.m.person.x, y: e.m.person.y, z: e.m.person.z, heading: e.m.person.heading } };
-      recorder.fig.person([e.wx, e.wy, e.wz], e.wh, j, e.m.d, e.m.look);
-      parts[e.i] = recorder.take();
-    }
+    const entries = here.map((e) => meeting.meet(e, 0));
+    for (const e of entries) parts[e.i] = drawFigure(recorder, e);
     // (somebody out of reach, or standing as last drawn beyond the persons' 70 m, falls no more: near-crowd.js meet)
     for (let i = 0; i < plan.length; i++) if (plan[i].m.person && !(shown[i] && parts[i] && here.includes(plan[i].entry))) plan[i].m.person.fall = null;
     drawnParts = parts;
@@ -180,7 +138,7 @@ export function createJeffersonCrowd({ ground, floor = null, road = ground, grou
   return {
     step, start,
     /** The persons the car can knock over, as the last frame met them (near-crowd.js folks(), through crowdFolks()). */
-    folks: () => folks,
+    folks: () => meeting.folks(),
     /** How many are drawn now. */
     count: () => drawn,
     get version() { return version; },
@@ -192,20 +150,7 @@ export function createJeffersonCrowd({ ground, floor = null, road = ground, grou
     },
     /** This frame's parts, as core/park-life.mjs packed() writes a group's: 12 numbers a part, zeros for those not drawn. */
     packed(out = [], from = 0) {
-      if (!live) return out;
-      const [ox, oy, oz] = layout.origin;
-      let o = from;
-      layout.members.forEach((member, i) => {
-        const p = drawnParts[i];
-        if (!p) { for (let k = 0; k < member.length * 12; k++) out[o++] = 0; return; }
-        for (const [, X, Y, Z, P] of p) {
-          out[o++] = X[0]; out[o++] = X[1]; out[o++] = X[2];
-          out[o++] = Y[0]; out[o++] = Y[1]; out[o++] = Y[2];
-          out[o++] = Z[0]; out[o++] = Z[1]; out[o++] = Z[2];
-          out[o++] = P[0] - ox; out[o++] = P[1] - oy; out[o++] = P[2] - oz;
-        }
-      });
-      return out;
+      return live ? packFigures(out, from, layout.members, drawnParts, layout.origin) : out;
     },
     /** The parts of this frame's figures in the world, [shape, X, Y, Z, P] each, by plan index (null: not drawn): for tests. */
     parts: () => drawnParts,

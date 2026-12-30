@@ -102,6 +102,20 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   tyre height together on the whole city as `main.js` does, page modules and all, and holds the
   core's to it at 1.13 million points out to 112 m from the line, where the drive turns the cab
   back, and to 4,000 more round Gashouse Cove (`harbor.spec-node.mjs`, below).
+  Off the course, the drive's other ways meet two more of `tireHeight`'s surfaces (Dec 30): West
+  Bluff's wharf deck and promenade floors (`westBluff.deckAt`, the floor triangles the slice
+  already carries for its shop visitor, called where `main.js` calls it, after the north piers'
+  floors and before the shore; the water's `deckAt` asks it in the game's order too), and
+  Aquatic Park's promenade, steps, stands and sand (`aquatic-park/site.mjs` `shoreContact`).
+  `core/shore.mjs` is `site.mjs`'s `shoreSurface` and `shoreContact` word for word under a drift
+  guard, with one change of speed: `stands-site.mjs` tries its 190 stand cells one by one, and
+  the copy finds the same cells through a 2 m grid, tried in the same order, so the first that
+  holds the point is the same (equal to the game's at 2.5 million points every quarter metre
+  round the cove; 6.5 µs a call without a JIT where the game's takes 60 to 77, and the cab asks
+  about 40 times a tick by the cove). `decks.spec-node.mjs` now holds the core's whole tyre
+  height to the game's along every way of the drive (1.95 million points; the course every half
+  metre across). Not carried: the Presidio's kerbs (`presidio-site.mjs`, built from the city's
+  roads), which the park ride meets at 187 of those points by the Lombard Gate.
 - **The city by squares.** The city's blocks, junction patches, kerbs and lane stripes are cut
   into 1 km squares, and the app draws the blocks within 2.5 km of the cab and the road layers
   within 600 m (`scene.json` `city.drawM` and `detailM`, written by the exporter).
@@ -1561,7 +1575,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
 - **Jefferson Street's sidewalk crowd** (Dec 30, CORE_VERSION 66). The game fills the same street
   with 105 people (`wharf-west/crowd.js`): 84 walking its two sidewalks, 15 queueing at the six crab
   stands and six by the crab wheel's sign, two of them with their hands raised for a picture (as the
-  game poses its figures; it draws phones only in its skinned bodies' hands), drawn as figures
+  game poses them where it has no phones to draw), drawn as figures
   within 230 m of the camera, and those within 70 m handed to the crowd's tumble (`near-crowd.js`
   `crowdFolks`, in `promenade.state.others` after the run club's and the park groups'), so a car
   driven onto the sidewalk throws them as it throws the promenade's people.
@@ -1575,8 +1589,29 @@ Only rendering, head tracking, comfort and native input live in Swift.
   `jefferson-crowd.spec` checks the figures against the game's own `crowd.js` made in Node (five
   eyes by five times, every part), the far ones held no longer than their spacing, the cab driven
   along the sidewalk into a walker (thrown, in the air, on the ground with the head low, up again),
-  and the drive core's and the bundle's park lists alike. Not carried: the game's skinned bodies for
-  the nearest of them (the computer's only), contact shadows.
+  and the drive core's and the bundle's park lists alike. Not carried, all three a computer's only:
+  skinned bodies for the nearest of them, the phones a computer puts in the two photographers'
+  hands (their arms held round it before the face), contact shadows.
+- **Aquatic Park's people** (Dec 30, CORE_VERSION 67). The game seats 39 people round the cove
+  (`aquatic-park/life.js`): ten on the bleachers, eleven walking the upper and lower promenades
+  there and back, four on the beach steps, seven sitting or lying on towels, three at the water's
+  edge and four rowing the club boats. It hands them to `near-crowd.js` `livingCrowd` inside the
+  site's detail group, so they stand where they were made from the moment the site's detail shows
+  (within 215 m of its 235 m round the site, by the car), are live while the camera is within 230 m
+  of the cove, and are left as they stand when it goes; those within 70 m are persons the car can
+  knock over, as on Jefferson Street. `core/aquatic-life.mjs` carries `lifeSpots`, the walkers'
+  paces, each frame's places and poses and `livingCrowd`'s rule word for word (the drift guard pins
+  the lines), on the shared `core/near-crowd.mjs` (`crowdMember`, `alive`, `thereAndBack`, the draw's
+  `meet`), whose one counter numbers every place crowd's persons as the page's does; the drive core
+  steps it before the street's crowd (main.js `stepCrowds` comes before the picture) and lists it as
+  one more park group (`aquatic-park`). The far ones are posed every third or fifth frame, as on
+  Jefferson Street, all of them on the first frame live. `aquatic-life.spec` checks every part
+  against the game's own `life.js` made in Node (`tools/game-aquatic-life.mjs`: a load hook hands out
+  its `people(t)` and figures) at six times, the made/live/left/shown rules, the far poses held no
+  longer than their spacing, the cab driven along the upper promenade into a walker (the beach's
+  barrier keeps cars above the steps, so the sand's people are out of reach, as in the game), and the
+  drive core's and the bundle's park lists alike. Not carried: the computer's skinned bodies near
+  the camera and contact shadows.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -4702,6 +4737,11 @@ The cloud cannot measure or judge these:
     whether the far ones look smooth enough though posed every third or fifth frame, and whether
     one struck by the cab on the sidewalk is thrown, lies and gets up again. Note the frame time
     with the street in view.
+94. **Aquatic Park's people** (Dec 30: the park groups' `aquatic-park` group): drive Beach Street
+    past the cove. Say whether the people sit on the bleachers and the beach steps (not floating
+    above or sunk into the tiers), lie and sit on the towels on the sand, stand at the water's edge,
+    row in the three boats and walk the promenades, and whether a walker struck on the upper
+    promenade is thrown, lies and gets up again.
 
 ## Street scenery from the running game
 
