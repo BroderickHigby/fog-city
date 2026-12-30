@@ -82,3 +82,19 @@ test('someone nudged off a curb keeps their feet on the road, and nobody is nudg
   keepApart([below, walker], { floor });
   assert.ok(Math.abs(walker.y - floor(walker.x, walker.z)) < 1e-9 && walker.z <= 5, 'not carried up the ledge');
 });
+
+test('a walker on the sidewalk does not pass through the line of race fans at the curb', () => {
+  // Fans stand 0.7 m apart along the curb (z = 0) and are put back on their spot every tick (race/fans-view.js).
+  const spots = Array.from({ length: 9 }, (_, i) => ({ x: i * .7 - 2.8, z: 0 }));
+  const fans = spots.map((s, i) => ({ id: 100 + i, x: s.x, z: s.z, v: 0, heading: 0 }));
+  // A walker whose path runs right along the fan line, at 1.3 m/s.
+  const walker = { id: 1, x: -4, z: .05, v: 1.3, heading: Math.PI / 2 };
+  let closest = Infinity;
+  for (let t = 0; t < 360; t++) {
+    walker.x += 1.3 / 60;
+    fans.forEach((f, i) => { f.x = spots[i].x; f.z = spots[i].z; });
+    keepApart([walker, ...fans]);
+    if (walker.x > -2.5 && walker.x < 2.5) for (const f of fans) closest = Math.min(closest, Math.hypot(f.x - walker.x, f.z - walker.z));
+  }
+  assert.ok(closest > .35, `walker came within ${closest.toFixed(2)} m of a fan`);
+});
