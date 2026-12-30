@@ -123571,11 +123571,15 @@ var FogCityDriveCore = (function(exports) {
 		};
 		const layouts = /* @__PURE__ */ new Map();
 		const support = (g, x, z) => g.stage ? g.stageY : (g.visit || g.town ? sidewalk?.(x, z) : null) ?? ground(x, z) + (g.venue === "concourse" ? .12 : PARK_LIFE.lift);
-		/** Whether each drawn member's parts have the layout's shapes, in order (plain loops: the headset's JavaScript has no JIT). */
-		function sameShapes(members, laid) {
+		/**
+		* Whether each drawn member's parts have the layout's shapes, in order (plain loops: the headset's JavaScript has no JIT).
+		* `checked`: the parts the layout was last held against; the very same parts again (a far group's frame
+		* kept, which is most frames) need no second look.
+		*/
+		function sameShapes(members, laid, checked) {
 			for (let i = 0; i < members.length; i++) {
 				const p = members[i];
-				if (!p) continue;
+				if (!p || p === checked?.[i]) continue;
 				const l = laid[i];
 				if (p.length !== l.length) return false;
 				for (let k = 0; k < p.length; k++) if (p[k][0] !== l[k][0]) return false;
@@ -123857,7 +123861,7 @@ var FogCityDriveCore = (function(exports) {
 			for (const g of live) {
 				const members = drawn.get(g) ?? new Array(g.members.length).fill(null);
 				let layout = layouts.get(g.id);
-				if (layout && !sameShapes(members, layout.members)) layout = null;
+				if (layout && !sameShapes(members, layout.members, layout.drawn)) layout = null;
 				if (!layout) {
 					layout = {
 						origin: [
@@ -154729,6 +154733,11 @@ var FogCityDriveCore = (function(exports) {
 		* the crowd's people not on a fare, its guests who show and the fare's rider while they show,
 		* within 60 m of the cab, the rider first, then the nearest, then by id. The view lists only
 		* those its camera sees; a headset's camera can turn to any of them, so all round here.
+		* The crowd's people are looked for among those its own step keeps about the cab (crowd.mjs
+		* stepCrowd `state.close`: everyone within its sim radius and 14 m when it last looked, at most 15
+		* ticks or 10 m of the cab's travel ago, while nobody walks 14 m; race-quiet.mjs empties it when it
+		* sends anyone away or back): the same people as all 1,700, without going through them each tick,
+		* which the headset's JavaScript, without a JIT, feels.
 		*/
 		function shyOf() {
 			const cx = car.x, cz = car.z, list = [], pas = crowd.passenger, reach = PIGEON_VIEW.peopleM;
@@ -154739,7 +154748,7 @@ var FogCityDriveCore = (function(exports) {
 					d
 				});
 			};
-			for (const w of crowd.people) if (!w.onFare && Math.abs(w.x - cx) < reach && Math.abs(w.z - cz) < reach) consider(w);
+			for (const w of crowd.close?.list ?? crowd.people) if (!w.onFare && Math.abs(w.x - cx) < reach && Math.abs(w.z - cz) < reach) consider(w);
 			for (const w of guests()) if (w.visible !== false) consider(w);
 			if (pas?.visible) consider(pas);
 			list.sort((a, b) => (a.w === pas ? -1 : b.w === pas ? 1 : 0) || (b.w.fall?.points ? 1 : 0) - (a.w.fall?.points ? 1 : 0) || a.d - b.d || a.w.id - b.w.id);

@@ -190,11 +190,15 @@ export function createParkLife({ ground, grounded = () => true, low = false, sid
   const support = (g, x, z) => g.stage ? g.stageY : (g.visit || g.town ? sidewalk?.(x, z) : null)
     ?? ground(x, z) + (g.venue === 'concourse' ? CONCOURSE_LIFT : PARK_LIFE.lift);
 
-  /** Whether each drawn member's parts have the layout's shapes, in order (plain loops: the headset's JavaScript has no JIT). */
-  function sameShapes(members, laid) {
+  /**
+   * Whether each drawn member's parts have the layout's shapes, in order (plain loops: the headset's JavaScript has no JIT).
+   * `checked`: the parts the layout was last held against; the very same parts again (a far group's frame
+   * kept, which is most frames) need no second look.
+   */
+  function sameShapes(members, laid, checked) {
     for (let i = 0; i < members.length; i++) {
       const p = members[i];
-      if (!p) continue;
+      if (!p || p === checked?.[i]) continue;
       const l = laid[i];
       if (p.length !== l.length) return false;
       for (let k = 0; k < p.length; k++) if (p[k][0] !== l[k][0]) return false;
@@ -348,7 +352,7 @@ export function createParkLife({ ground, grounded = () => true, low = false, sid
       const members = drawn.get(g) ?? new Array(g.members.length).fill(null);
       let layout = layouts.get(g.id);
       // (a member whose parts are not the layout's has the layout made again: the app builds it anew)
-      if (layout && !sameShapes(members, layout.members)) layout = null;
+      if (layout && !sameShapes(members, layout.members, layout.drawn)) layout = null;
       if (!layout) {
         const origin = [g.x, support(g, g.x, g.z), g.z];
         layout = { origin, members: g.members.map((m, i) => (members[i] ?? restParts(m)).map(([shape, , , , , color]) => [shape, ...color])) };

@@ -1460,11 +1460,16 @@ export function createDriveCore(source, options = {}) {
    * the crowd's people not on a fare, its guests who show and the fare's rider while they show,
    * within 60 m of the cab, the rider first, then the nearest, then by id. The view lists only
    * those its camera sees; a headset's camera can turn to any of them, so all round here.
+   * The crowd's people are looked for among those its own step keeps about the cab (crowd.mjs
+   * stepCrowd `state.close`: everyone within its sim radius and 14 m when it last looked, at most 15
+   * ticks or 10 m of the cab's travel ago, while nobody walks 14 m; race-quiet.mjs empties it when it
+   * sends anyone away or back): the same people as all 1,700, without going through them each tick,
+   * which the headset's JavaScript, without a JIT, feels.
    */
   function shyOf() {
     const cx = car.x, cz = car.z, list = [], pas = crowd.passenger, reach = PIGEON_VIEW.peopleM;
     const consider = (w) => { const d = Math.hypot(w.x - cx, w.z - cz); if (d < reach) list.push({ w, d }); };
-    for (const w of crowd.people) if (!w.onFare && Math.abs(w.x - cx) < reach && Math.abs(w.z - cz) < reach) consider(w);
+    for (const w of crowd.close?.list ?? crowd.people) if (!w.onFare && Math.abs(w.x - cx) < reach && Math.abs(w.z - cz) < reach) consider(w);
     for (const w of guests()) if (w.visible !== false) consider(w);
     if (pas?.visible) consider(pas);
     // (view.js render's sort: the fare's rider, then anyone tumbling off a bonnet, then the nearest; no robots here)

@@ -3154,9 +3154,18 @@ test('the promenade\'s dogs and pigeons are still placed, trotted, scattered and
   ], 'view.js list');
   inOrder(read('waterfront/promenade/index.js'), ['draw(car,dt,camera,otherPeople,rehearsing=false){view.render(car,dt,camera,otherPeople,walker,rehearsing);},'], 'promenade/index.js');
   inOrder(read('waterfront/main.js'), ["promenade?.draw(rendered.car,dt,camera,guests,readyPeople && mode==='intro' && cityReady);"], 'main.js frame');
-  // (the headset has no robots, robot-uprising/ comes with the guns: reachOf is the distance)
+  // (the headset has no robots, robot-uprising/ comes with the guns: reachOf is the distance; it looks among
+  // those the crowd's step keeps about the cab, everyone within the crowd's sim radius and 14 m when it last
+  // looked, which holds all within the pigeons' 60 m: crowd.mjs and race-quiet.mjs as they stand)
+  inOrder(read('waterfront/promenade/crowd.mjs'), [
+    'export const SIM_RADIUS=230;', 'const BUSY_RADIUS=182;',
+    'if(!c||state.tick>=c.until||Math.abs(car.x-c.x)+Math.abs(car.z-c.z)>10||Math.abs(at.x-c.px)+Math.abs(at.z-c.pz)>10){',
+    'const about=(w,p)=>{const r=(w.busy?BUSY_RADIUS:SIM_RADIUS)+14;return Math.abs(w.x-p.x)<r&&Math.abs(w.z-p.z)<r;};',
+    'state.close={until:state.tick+15,x:car.x,z:car.z,px:at.x,pz:at.z,list:state.people.filter(w=>w.fall||about(w,car)||player&&about(w,player))};',
+  ], 'crowd.mjs close list');
+  inOrder(read('waterfront/promenade/race-quiet.mjs'), ['if(changed)state.close=null;'], 'race-quiet.mjs empties the close list');
   inOrder(core, [
-    'for (const w of crowd.people) if (!w.onFare && Math.abs(w.x - cx) < reach && Math.abs(w.z - cz) < reach) consider(w);',
+    'for (const w of crowd.close?.list ?? crowd.people) if (!w.onFare && Math.abs(w.x - cx) < reach && Math.abs(w.z - cz) < reach) consider(w);',
     'for (const w of guests()) if (w.visible !== false) consider(w);', 'if (pas?.visible) consider(pas);',
     'list.sort((a, b) => (a.w === pas ? -1 : b.w === pas ? 1 : 0) || (b.w.fall?.points ? 1 : 0) - (a.w.fall?.points ? 1 : 0) || a.d - b.d || a.w.id - b.w.id);',
     'animals = crowd ? createAnimals(crowd) : null;', 'streetWalkers?.frame(car);', 'if (crowd && animals) animals.pose(car, shyOf, DT);',
