@@ -6,7 +6,9 @@ import fs from 'node:fs';
 import * as T from 'three';
 import { TREE_MODELS, installStreetCrowns, nearestTrees } from './tree-crowns.js';
 import { toldPlace } from '../load-time/used-at.mjs';
-import { distanceTo } from '../load-time/policy.mjs';
+import { distanceTo, makeClassifier } from '../load-time/policy.mjs';
+import { createNearFirst } from '../load-time/near-first.mjs';
+import POLICY from '../load-time/policy.json' with { type: 'json' };
 
 T.TextureLoader.prototype.load = () => new T.Texture(); // (this test needs no pictures)
 const file = (key) => fs.readFileSync(new URL('../../public/' + key, import.meta.url));
@@ -14,7 +16,7 @@ const table = JSON.parse(file('tiles/sf/street-trees.json'));
 const settled = () => new Promise((resolve) => setTimeout(resolve, 30));
 
 /** installStreetCrowns with a layer that writes down what it gets, and a line on which the full models wait for `land(name)`. */
-function plant({ nearest, broken = [] } = {}) {
+function plant({ nearest, broken = [], cards } = {}) {
   const got = [], asked = [], waiting = new Map();
   const layer = {
     setCrowns: (species, set) => got.push({ species, waiting: !!set.waiting, later: !!set.heroesLater, set }),
@@ -30,7 +32,7 @@ function plant({ nearest, broken = [] } = {}) {
     };
     return /_lod\d\.glb$/.test(key) ? answer() : new Promise((resolve) => waiting.set(key, () => resolve(answer())));
   };
-  const done = installStreetCrowns(layer, '/root/', { nearest });
+  const done = installStreetCrowns(layer, '/root/', { nearest, cards });
   const land = async (...names) => { for (const name of names) waiting.get(`models/vegetation/${name}.glb`)(); await settled(); };
   return { got, asked, done, land };
 }
@@ -83,4 +85,37 @@ test('each file is told how near its nearest tree stands, and a full model that 
   assert.ok(uses('broadleaf-round')[0].reach < ferry.broadleaf);
   assert.equal(uses('broadleaf-round')[0].light, true, 'its light model stands there until it comes');
   assert.deepEqual(uses('magnolia'), [{ d: ferry.broadleaf, reach: Infinity, light: false }], 'its trunk is in the light model too');
+});
+
+test('a phone has no pictures of whole trees: where the small copies did not come, the start waits for the leaves and the bark of the trees near by, else they stand bare', async () => {
+  let copies = false; // (is the file of the small copies in? load-time/index.js)
+  const rules = makeClassifier(POLICY), street = createNearFirst({ policy: POLICY, rules, viewer: () => ({ x: 0, z: 0 }), standIn: () => copies, after() {} });
+  const worn = new Set(), { load } = T.TextureLoader.prototype;
+  T.TextureLoader.prototype.load = function (url) { worn.add(url.replace('/root/', '')); return load.call(this, url); };
+  const first = () => [...worn].filter((key) => street.is(key)).map((key) => key.split('/').pop()).sort();
+  try {
+    // (a computer: the pictures of whole trees stand there, and small copies of the leaves come with the start)
+    plant({ nearest: Promise.resolve({ broadleaf: 20, conifer: 6200 }) });
+    await settled();
+    assert.ok(worn.has('textures/vegetation/leaf-atlas-broadleaf.webp'));
+    assert.deepEqual(first(), []);
+    worn.clear();
+    plant({ nearest: Promise.resolve({ broadleaf: 20, conifer: 6200 }), cards: false });
+    await settled();
+    copies = true;
+    assert.deepEqual(first(), [], 'its trees wear the copies');
+    copies = false;
+    const waits = first();
+    assert.deepEqual(waits, ['bark-furrow.webp', 'bark-lenticel.webp', 'bark-plane.webp', 'bark-smooth.webp', 'leaf-atlas-broadleaf.webp'], 'no pine stands near');
+    const kB = waits.reduce((sum, name) => sum + file('textures/vegetation/' + name).length, 0) / 1000;
+    assert.ok(kB < 2000, `${Math.round(kB)} kB more before the photo goes`);
+    // (their fine relief comes next, and nobody waits for it)
+    const relief = [...worn].filter((key) => key.endsWith('-normal.webp') && !key.includes('conifer') && !/fibrous|plated/.test(key));
+    assert.equal(relief.length, 5);
+    for (const key of relief) assert.equal(distanceTo(toldPlace(key), null), 20, key);
+    // among the pines of the park theirs count as well
+    plant({ nearest: Promise.resolve({ broadleaf: 90, conifer: 15 }), cards: false });
+    await settled();
+    assert.deepEqual(first().filter((name) => !waits.includes(name)), ['bark-fibrous.webp', 'bark-plated.webp', 'leaf-atlas-conifer.webp']);
+  } finally { T.TextureLoader.prototype.load = load; }
 });

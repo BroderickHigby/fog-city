@@ -13,15 +13,17 @@
 // lively-fares/pace.mjs; false: the plain rider).
 // knocks (optional: knockables/knocks.mjs): with it the market stalls come apart when a car hits them.
 // robots (optional: robot-uprising/crowd-robots.js): people it has taken are drawn as its robots.
+// state (optional): the crowd that promenadeCrowdSteps(the same options) has made, a step at a time (the game's start behind the menu).
 // update(): camera is optional (without it, the cab's heading stands in for the view).
 // The fare's passenger replaces the marker's capsule rider (createMarkers(scene,ground,!promenade)
 // hides it). Gate the pickup on them: updateFare(...,promenade.passenger()?.state==='boarded'), or
 // hold a driver while holdCab() is true.
 // No network use beyond loading the shipped models from assetRoot; no clock; no Math.random.
 import streetActs from '../park-life/street-acts.json' with {type:'json'};
-import {createCrowd,stepCrowd,crowdDigest,noticeHorn,localHail,streetHail,clearHail,resetPassenger,DT} from './crowd.mjs';
+import {crowdSteps,stepCrowd,crowdDigest,noticeHorn,localHail,streetHail,clearHail,resetPassenger,DT} from './crowd.mjs';
 import {AREAS,STRIP_WIDTH,makeFrame,framePoint} from './places.mjs';
 import {createPromenadeView} from './view.js';
+import {runSteps} from '../air-perf/steps.mjs';
 export {loadPromenadeAssets} from './view.js';
 
 /** Ticks a long frame may catch up; past that the crowd simply runs slow for a moment. */
@@ -40,13 +42,21 @@ function roadsideCircles(route,roadside,areas){
   return out;
 }
 
-export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roadside=null,doorMove=null,riderReady,density=1,low=false,traffic=[],onRoad=null,standing,curbTop,apronHeight,deckHeight,initialFocus,assets,areas=AREAS,lively=true,knocks=null,robots=null,tumble=!/[?&]tumble=0/.test(globalThis.location?.search??'')}={}){
-  if(!scene||!route||!world||!curbs)throw TypeError('createPromenade needs scene, route, world and curbs');
+/** The people and their walks (crowd.mjs) from createPromenade's options, in steps (air-perf/steps.mjs). It reads the world as it is now. */
+export function* promenadeCrowdSteps({route,world,curbs,roadside=null,doorMove=null,riderReady,density=1,low=false,traffic=[],onRoad=null,standing,curbTop,apronHeight,deckHeight,areas=AREAS,lively=true,tumble=!/[?&]tumble=0/.test(globalThis.location?.search??'')}){
   const busy=!low&&!/[?&]busy=0/.test(globalThis.location?.search??'');
   // (people walk round the street acts of park-life, which a phone does not have)
   const acts=busy?streetActs.map(({x,z,radius})=>({x,z,r:radius*.92,kind:'act'})):[];
   const stalls=busy?streetActs.filter(a=>a.activity==='market-stand'):[];
-  const state=createCrowd(route,world,curbs,{stalls,obstacles:[...roadsideCircles(route,roadside,areas),...acts],areas,doorMove,riderReady,density,traffic,onRoad,standing,curbTop,apronHeight,deckHeight,lively,busy,tumble});
+  const circles=roadsideCircles(route,roadside,areas);
+  yield;
+  return yield* crowdSteps(route,world,curbs,{stalls,obstacles:[...circles,...acts],areas,doorMove,riderReady,density,traffic,onRoad,standing,curbTop,apronHeight,deckHeight,lively,busy,tumble});
+}
+
+export async function createPromenade(scene,options={}){
+  const {route,world,curbs,assetRoot='/',low=false,initialFocus,assets,areas=AREAS,knocks=null,robots=null}=options;
+  if(!scene||!route||!world||!curbs)throw TypeError('createPromenade needs scene, route, world and curbs');
+  const state=options.state??runSteps(promenadeCrowdSteps(options));
   const view=await createPromenadeView(scene,state,{assetRoot,low,initialFocus,assets,knocks,robots});
   let carry=0,disposed=false,walker=null;
   return {

@@ -37,6 +37,23 @@ test('a start waits for the landmarks in its view, and asks once for each place'
   assert.equal(it.missing, false, 'back at the first place: it is there already');
 });
 
+test('a screen that is turned, or a window that gets smaller, shows other landmarks: the start waits for those, not for what left the picture', () => {
+  const statue = site('r-evolution'), tower = site('salesforce-tower'), { it, log } = first([statue, tower], (eye) => (eye.aspect > 1 ? ['r-evolution'] : ['salesforce-tower']));
+  const eye = camera(0), shape = (aspect, fov = 62) => { Object.assign(eye, { aspect, fov }).updateProjectionMatrix(); return eye; };
+  assert.deepEqual(it.look(shape(2.4)), [statue]);
+  assert.deepEqual(it.look(shape(2.41, 62.2)), [], 'an address bar that goes away, a lens that breathes: the same view');
+  assert.deepEqual(it.late, ['r-evolution']);
+  // (it is out of the picture now, so it is never drawn: a phone that was turned while the game loaded stood before the photo for ever, 2026-12-29)
+  assert.deepEqual(it.look(shape(.49)), [tower], 'the same place, held upright');
+  assert.deepEqual(it.late, ['salesforce-tower']);
+  it.done('salesforce-tower');
+  assert.equal(it.missing, false);
+  assert.deepEqual(it.look(shape(.49)), []);
+  assert.deepEqual(it.look(shape(2.4)), [statue], 'and back: what is still missing there counts again');
+  assert.equal(it.missing, true);
+  assert.deepEqual(log, ['looks', 'looks', 'looks']);
+});
+
 test('a light version stands there until the full model is drawn', async () => {
   const hall = site('city-hall'), { it, files, log } = first([hall], () => ['city-hall']);
   it.look(camera(0));

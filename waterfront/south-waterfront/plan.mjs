@@ -11,6 +11,7 @@ import landmarksDoc from '../../content/landmarks.json' with { type: 'json' };
 import { toLocal } from '../../src/geo/project.ts';
 import { SEAWALL, FERRY, PIER_ONE, PIER14, PIERS, PIER_DECKS, GREENS, HARBOR, EXCLUDE } from './sites.mjs';
 import landingOutlines from './landing-outlines.json' with { type: 'json' };
+import { runSteps } from '../air-perf/steps.mjs';
 
 export const GAP = 0.04;
 export const FACE_OFFSET = 0.12;
@@ -110,7 +111,9 @@ export function ferryTransform(doc = landmarksDoc) {
  * Build the plan. ground(x, z): the drawn ground height (required). water(x, z): true over open
  * water (default: ground at most waterY + 0.05). building(id): { baseY, topY } of a footprint record.
  */
-export function planSouthWaterfront({ ground, water = null, roads = null, building = () => null, landmarks = landmarksDoc, waterY = 0, include = {} } = {}) {
+export const planSouthWaterfront = (options) => runSteps(planSouthWaterfrontSteps(options));
+/** The same in steps (air-perf/steps.mjs). */
+export function* planSouthWaterfrontSteps({ ground, water = null, roads = null, building = () => null, landmarks = landmarksDoc, waterY = 0, include = {} } = {}) {
   if (typeof ground !== 'function') throw TypeError('planSouthWaterfront needs ground(x, z)');
   const isWater = water ?? ((x, z) => ground(x, z) <= waterY + 0.05);
   const g = (x, z) => { const h = ground(x, z); return finite(h) ? h : waterY; };
@@ -211,8 +214,10 @@ export function planSouthWaterfront({ ground, water = null, roads = null, buildi
     return true;
   }
 
+  yield;
   // ---- Seawall promenade strips (deck over the coarse shore, seawall face, coping, railing).
   if (want.seawall) for (const run of SEAWALL) {
+    yield;
     const st = resample(run.line, 2);
     const rows = st.map((p) => {
       // Promenade level: the upper quartile of the drawn ground 6-26 m inland, past the game's
@@ -333,6 +338,7 @@ export function planSouthWaterfront({ ground, water = null, roads = null, buildi
     }
   }
 
+  yield;
   // ---- Ferry Building bay side, ferry gates, plaza, flags.
   const fb = ferryTransform(landmarks);
   if (want.ferry && fb) {
@@ -417,6 +423,7 @@ export function planSouthWaterfront({ ground, water = null, roads = null, buildi
     }
   }
 
+  yield;
   // ---- Pier 14: walkway on piles with a round end, railings, lamps.
   if (want.pier14) {
     const f = frame(PIER14.root, PIER14.end), h = PIER14.widthM / 2, out = [];
@@ -432,8 +439,10 @@ export function planSouthWaterfront({ ground, water = null, roads = null, buildi
     for (let t = 32; t < f.L - 10; t += 36) addBench(`pier14-bench-${t}`, PIER14.root[0] + f.dx * t, PIER14.root[1] + f.dz * t, walk.top, Math.atan2(f.dz, f.dx));
   }
 
+  yield;
   // ---- Historic piers: bulkhead fronts, slip-side skins, aprons with fascia and piles.
   if (want.piers) for (const pier of PIERS) {
+    yield;
     const rec = building(pier.building);
     const front = pier.front;
     // Deck level: the sidewalk in front of the bulkhead, else the pier deck 10 m inside its land end.
@@ -468,14 +477,18 @@ export function planSouthWaterfront({ ground, water = null, roads = null, buildi
     return [line[0][0] + f.dx * t + f.nx * off, line[0][1] + f.dz * t + f.nz * off];
   }
 
+  yield;
   // ---- Pier decks the game draws as water (Pier 30-32's east half, Pier 40).
   if (want.pier30) for (const d of PIER_DECKS) {
+    yield;
     const deck = addDeck(d.id, d.polygon, g(...d.level), { kind: 'pier', landEdges: d.landEdges });
     stats[d.id] = deck.top;
   }
 
+  yield;
   // ---- Landscaped greens: turf beds 12 cm above their ground, with a low curb.
   if (want.greens) for (const gr of GREENS) {
+    yield;
     const poly = gr.polygon;
     const ccw = polygonArea(poly) > 0 ? poly : poly.slice().reverse();
     // The bed sits on whichever is higher: the drawn ground or a promenade strip under it.
@@ -485,6 +498,7 @@ export function planSouthWaterfront({ ground, water = null, roads = null, buildi
     plan.greens.push({ id: gr.id, name: gr.name, polygon: ccw, top: +(hi + GREEN_RISE).toFixed(3) });
   }
 
+  yield;
   // ---- South Beach Harbor: docks, fingers, boats.
   if (want.harbor) {
     const top = waterY + DOCK_TOP;

@@ -195,6 +195,15 @@ export function createField(course, { seed = 1, entries = FIELD, order = gridOrd
   });
 }
 
+/** Behind the loading photo the grid only stands there: after a step that moved no car the next one is this many ticks later (index.js). */
+export const SLEEP_TICKS = 15;
+/** Did a step move one of these cars, its body on the springs included? `before`, `after`: their states, in the same order. */
+export const stirs = (before, after) => before.length !== after.length || before.some((a, i) => {
+  const b = after[i], p = a.car, q = b.car, s = a.susp ?? {}, t = b.susp ?? {}, moved = (x, y) => !(Math.abs((x ?? 0) - (y ?? 0)) < 1e-4);
+  return moved(p.x, q.x) || moved(p.y, q.y) || moved(p.z, q.z) || moved(p.heading, q.heading) || moved(p.pitch, q.pitch) || moved(p.roll, q.roll) ||
+    moved(s.offset, t.offset) || moved(s.pitch, t.pitch) || moved(s.roll, t.roll);
+});
+
 /** A car as the drivers see it: { key, s (its counted metre), d, speed, lateral, heading, x, z }. `moving`
  * (m/s, rival-driver.mjs movedSpeed): how fast it really goes; a car wedged in a corner reads its stale
  * speed and stands still, and the others see it standing (and go round it) rather than follow it. */

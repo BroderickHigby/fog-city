@@ -76,7 +76,8 @@
 // Any failure (no createImageBitmap, an SVG, a fetch error) releases the texture as it was. Off with
 // ?quality=cinema, ?trailer=, ?texGate=0. window.__airPerf.info().textureGate has its counts.
 import * as T from 'three';
-import { phase } from './ready.js';
+import { phase, settleShare } from './ready.js';
+import { isAnswered } from '../menu-starts/asked.mjs';
 import { isMissed } from './look-around.js';
 import { createStripUploader, uploadCostMs } from './strip-upload.mjs';
 
@@ -150,6 +151,8 @@ export const PHONE_WAIT_MS = 60000;
 export const WORKER_WAIT_MS = 20000;
 /** On a phone: how long after its last upload a picture is kept (a copy with other settings that comes later decodes it again). */
 export const PHONE_EVICT_AFTER_MS = 500;
+/** A closed picture that will not open again (the browser has no memory for it) is tried so often, this long apart. Then its textures go on without it. */
+const OPEN_TRIES = 3, OPEN_AGAIN_MS = 1000;
 /** On a phone: what the open pictures and those being decoded may weigh together. This many decodes run whatever they
  *  weigh: a model is placed, and its pictures go to the graphics chip and close, only when all of them are decoded. */
 export const PHONE_OPEN_MB = 64;
@@ -448,9 +451,14 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     rec.restoring ??= decode({ urgent: true, full: rec.origin.full }, rec.origin.blob, rec.origin.opts).then((bitmap) => {
       origin.set(bitmap, rec.origin);
       source.data = bitmap; source.dataReady = true;
-      rec.gone = false; rec.at = performance.now(); stats.restored++;
-    }, () => { /* the texture keeps what the GPU has */ }).then(() => { rec.restoring = null; });
-    rec.restoring.then(() => { if (waiting.has(texture)) ready.push({ texture, pixels: rec.w * rec.h, at: performance.now() }); });
+      rec.gone = false; rec.at = performance.now(); rec.failed = 0; stats.restored++;
+    }, () => { rec.failed = (rec.failed ?? 0) + 1; return rec.failed < OPEN_TRIES ? new Promise((go) => { setTimeout(go, OPEN_AGAIN_MS); }) : null; }).then(() => { rec.restoring = null; });
+    rec.restoring.then(() => {
+      if (!waiting.has(texture)) return;
+      // (nobody waits for it any longer. The chip has its picture if a texture with the same settings brought it; if not, what wears it stays black)
+      if (rec.failed >= OPEN_TRIES) { release(texture); stats.failed++; console.warn('[texture gate] this picture could not be opened again: ' + (texture.name || rec.origin.blob?.type || 'no name')); }
+      else ready.push({ texture, pixels: rec.w * rec.h, at: performance.now() });
+    });
   }
 
   // --- far pictures are small (see the head of this file) ---
@@ -552,8 +560,19 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   };
   // A frame's uploads are counted by the GPU process's work as well as by the time on this thread (strip-upload.mjs).
   let sentMs = 0;
-  // (not while the game waits for the city: its screen is dark or still, and the wait must be short)
-  const charge = (texture, pixels) => { if (strip && !phase.settling) sentMs += uploadCostMs(pixels, texture.colorSpace === T.SRGBColorSpace); };
+  // (not while the photo stands in front and the game waits for the city: its screen is still, and the wait must be short. Behind the start menu each
+  // ms counts for two: that process draws the menu too, and a question of the game waited there for 0.1 s behind a row of pictures)
+  const charge = (texture, pixels) => { noteSent(); if (strip && !(phase.settling && isAnswered())) sentMs += uploadCostMs(pixels, texture.colorSpace === T.SRGBColorSpace) * (phase.settling ? 2 : 1); };
+  // (so many pieces of pictures have gone to the graphics process: who asks that one something waits for them, ready-made.mjs)
+  const noteSent = () => { phase.sends = (phase.sends ?? 0) + 1; };
+  /** On a phone three makes every picture as small as main.js says, in any draw. This one says itself that it needs more: only init() may send it. */
+  const staysLarge = (texture) => capPx > 0 && texture.userData.mostPx > renderer?.capabilities?.maxTextureSize;
+  const init = (texture) => {
+    noteSent();
+    const its = renderer.capabilities, most = its?.maxTextureSize, large = staysLarge(texture);
+    if (large) its.maxTextureSize = texture.userData.mostPx;
+    try { renderer.initTexture(texture); } finally { if (large) its.maxTextureSize = most; }
+  };
   const elapsed = (t0) => Math.max(performance.now() - t0, sentMs);
   /** Strips of the running picture until the time is up (one at least). */
   function workJob(t0, budget) {
@@ -574,27 +593,27 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       return;
     } while (phase.settling || elapsed(t0) < budget);
   }
+  /** Another texture with the same settings brought this picture to the graphics chip already. A mark for upload counts on the
+   *  picture, not on its texture, so three would send it again for each of them: ten walls of one stone sent it ten times. */
+  const shared = (texture) => { const rec = strip && records.get(texture.source); return Boolean(rec) && !rec.gone && rec.keys.has(uploadKey(texture)); };
   /** A texture's turn to upload. False when its picture goes up over the next frames. */
   function upload(texture) {
     const source = texture.source;
-    if (strip?.fits(texture)) {
-      // (another texture with the same settings brought this picture already: nothing to send)
-      if (records.get(source)?.keys.has(uploadKey(texture))) { strip.give(texture, release); stats.sharedUploads++; stats.uploaded++; return true; }
-      if (!phase.settling) {
-        const pixels = source.data.width * source.data.height;
-        startJob(source, [texture], (keys) => {
-          wanted.delete(texture);
-          if (!usable(texture)) return;
-          if (texture.source === source && keys.has(uploadKey(texture))) strip.give(texture, release);
-          else { release(texture); try { renderer.initTexture(texture); } catch { /* uploaded by its next draw */ } }
-          stats.uploaded++;
-        }, () => { if (usable(texture)) ready.push({ texture, pixels, at: performance.now() }); });
-        return false;
-      }
+    if (shared(texture)) { strip.give(texture, release); stats.sharedUploads++; stats.uploaded++; return true; }
+    if (strip?.fits(texture) && !phase.settling) {
+      const pixels = source.data.width * source.data.height;
+      startJob(source, [texture], (keys) => {
+        wanted.delete(texture);
+        if (!usable(texture)) return;
+        if (texture.source === source && keys.has(uploadKey(texture))) strip.give(texture, release);
+        else { release(texture); try { init(texture); } catch { /* uploaded by its next draw */ } }
+        stats.uploaded++;
+      }, () => { if (usable(texture)) ready.push({ texture, pixels, at: performance.now() }); });
+      return false;
     }
     if (texture.image) charge(texture, texture.image.width * texture.image.height);
     release(texture);
-    if (renderer) { try { renderer.initTexture(texture); } catch { /* drawn (and uploaded) as before */ } stats.uploaded++; }
+    if (renderer) { try { init(texture); } catch { /* drawn (and uploaded) as before */ } stats.uploaded++; }
     return true;
   }
   const owes = (rec, source) => { for (const ref of rec.owed) { const t = ref.deref(); if (!t || t.source !== source) rec.owed.delete(ref); } return rec.owed.size > 0; };
@@ -637,22 +656,23 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       t.source = to;
       const mark = () => { owe(t); plainSet.call(t, true); };
       if (sent?.has(uploadKey(t))) { strip.give(t, mark); continue; }
+      if (shared(t)) { strip.give(t, mark); stats.sharedUploads++; continue; }
+      charge(t, to.data.width * to.data.height);
       mark();
-      if (renderer) try { renderer.initTexture(t); } catch { /* uploaded by its next draw */ }
+      if (renderer) try { init(t); } catch { /* uploaded by its next draw */ }
     }
     rec.moving = false; moving--;
     if (small) stats.shrunk++; else stats.grown++;
     if (!rec.keys.size && !owes(rec, from)) closePicture(from, rec); // (a texture that still wears it decodes it again when it next uploads)
   }
   // --- small copies that came with the start (see the head of this file) ---
-  const copies = new Map(); // a small copy's Blob -> { textures: Set(WeakRef(texture)) that wear it, file: the whole file's Blob, once it is in, half }
+  const copies = new Map(); // a small copy's Blob -> { textures: Set(WeakRef(texture)) that wear it, file: the whole file's Blob, once it is in, size: its pixels, where the size it is opened at depends on them }
   function awaitFull(texture, blob) {
     let copy = copies.get(blob);
     if (!copy) {
-      copies.set(blob, (copy = { textures: new Set(), file: null, half: null }));
+      copies.set(blob, (copy = { textures: new Set(), file: null, size: null }));
       blob.full().then(async (file) => {
-        const size = halve ? imageSizeFromBytes(new Uint8Array(await file.slice(0, HEAD_BYTES).arrayBuffer())) : null;
-        copy.half = size && halvedSize(...size); // (Low: as bitmapSource does)
+        if (halve || capPx > 0) copy.size = imageSizeFromBytes(new Uint8Array(await file.slice(0, HEAD_BYTES).arrayBuffer()));
         copy.file = file;
       }).catch(() => {}); // (it does not come: the copy stays)
     }
@@ -674,8 +694,8 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
         if (moving >= MAX_MOVING) return;
         const rec = records.get(source);
         if (rec.moving || rec.restoring || !rec.keys.size || textures.some((t) => waiting.has(t))) continue; // (not on the graphics chip yet)
-        const half = copy.half && { resizeWidth: copy.half[0], resizeHeight: copy.half[1], resizeQuality: 'medium' };
-        rec.base = { ...rec.base, blob: copy.file, opts: { ...rec.base.opts, ...half } };
+        const [w, h] = copy.size ?? [0, 0], to = openedSize(w, h, textures[0], halve);
+        rec.base = { ...rec.base, blob: copy.file, opts: { ...rec.base.opts, ...(to && resizedTo(to)) }, full: w * h * 4 };
         rec.small = true;
         if (!(placed.get(source)?.d >= nearM)) resize(source, rec, textures, false); // (else resizePlaced does it when its wearer is near)
       }
@@ -718,13 +738,20 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     try { return T.ColorManagement.getPrimaries(T.ColorManagement.workingColorSpace) === T.ColorManagement.getPrimaries(texture.colorSpace); } catch { return true; }
   };
 
+  /** The size at which this texture's file of w x h pixels is opened, or null: its own. (A very large one at half its size at Low; on a phone none over capPx,
+   *  and one without colors at dataPx. A picture that needs more there, a map of thin lines, or less, says so itself: userData.mostPx) */
+  const openedSize = (w, h, texture, low) => {
+    if ((capPx > 0 || low) && texture.userData.mostPx) return cappedSize(w, h, texture.userData.mostPx);
+    const half = low ? halvedSize(w, h) : null;
+    return cappedSize(half?.[0] ?? w, half?.[1] ?? h, texture.colorSpace === T.SRGBColorSpace ? capPx : dataPx) ?? half;
+  };
+  const resizedTo = ([w, h]) => ({ resizeWidth: w, resizeHeight: h, resizeQuality: 'medium' });
+
   function bitmapSource(texture, urgent = false) {
     const img = texture.image;
-    const opts = bitmapOptions(texture, sameColor(texture));
-    const half = halve && playable ? halvedSize(img.naturalWidth, img.naturalHeight) : null;
-    const cap = cappedSize(half?.[0] ?? img.naturalWidth, half?.[1] ?? img.naturalHeight, texture.colorSpace === T.SRGBColorSpace ? capPx : dataPx); // (a phone: never over capPx)
-    const size = cap ?? half;
-    if (size) Object.assign(opts, { resizeWidth: size[0], resizeHeight: size[1], resizeQuality: 'medium' });
+    const opts = bitmapOptions(texture, sameColor(texture)), size = openedSize(img.naturalWidth, img.naturalHeight, texture, halve && playable);
+    const cap = capPx > 0 ? size : null, half = cap ? null : size;
+    if (size) Object.assign(opts, resizedTo(size));
     const key = `${opts.imageOrientation}|${opts.premultiplyAlpha}|${opts.colorSpaceConversion}|${size ?? ''}`;
     let byFlags = sources.get(img);
     if (!byFlags) sources.set(img, (byFlags = new Map()));
@@ -881,15 +908,22 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     if (!playable) playable = document.body?.classList.contains('city-ready') ?? false;
     const t0 = performance.now();
     const interval = t0 - lastFrameAt;
+    // (behind the start menu a question to the graphics process waits for a gap between the pictures: ready-made.mjs hold)
+    const rests = t0 < phase.sendsAgainAt && !isAnswered();
     if (!playable) {
-      while (ready.length) { const { texture } = ready.shift(); if (usable(texture)) release(texture); }
+      while (ready.length) {
+        const { texture } = ready.shift();
+        if (!usable(texture)) continue;
+        release(texture);
+        if (staysLarge(texture)) try { init(texture); } catch { /* uploaded by its next draw */ }
+      }
     } else {
       // asked-for maps: uploaded here, not in the middle of a draw
       // (in play: as far as the frame has time left for pictures, ready.js createPurse; none: they wait for one of the next frames)
-      const own = playBudgetMs(phase.settling, wanted.size, interval, phase.scale ?? 1, phase.stretch ?? 1);
+      const own = playBudgetMs(phase.settling, wanted.size, interval, settleShare(), phase.stretch ?? 1);
       const wide = stripBudgetMs(own, interval);
       const strips = phase.settling || !(job || ready.length) ? wide : phase.room('pictures', wide);
-      const none = !(strips > 0), budget = Math.min(own, strips), stripBudget = strips;
+      const none = rests || !(strips > 0), budget = Math.min(own, strips), stripBudget = strips;
       sentMs = 0;
       if (job && !none) workJob(t0, stripBudget);
       let spent = none || job !== null || elapsed(t0) > budget;
@@ -914,7 +948,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
         wanted.delete(texture);
         const k = decodeQueue.indexOf(texture); if (k >= 0) decodeQueue.splice(k, 1);
         release(texture);
-        if (renderer) try { renderer.initTexture(texture); } catch { /* drawn as before */ }
+        if (renderer) try { init(texture); } catch { /* drawn as before */ }
         stats.forced++;
         break;
       }
@@ -948,7 +982,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     if (evict && kept.size) evictOld(t0);
     if (farOn && playable) {
       // (one picture a frame takes its other size; while the game waits for the city, as many as the budget allows)
-      for (let n = 0; swaps.length && (n < 1 || (phase.settling && performance.now() - t0 < SETTLE_FRAME_MS)); n++) {
+      for (let n = 0; !rests && swaps.length && (n < 1 || (phase.settling && elapsed(t0) < SETTLE_FRAME_MS * (phase.share ?? 1))); n++) {
         const large = (w) => strip !== null && !phase.settling && w.textures.length > 0 && strip.fits(w.textures[0], w.to);
         let k = swaps.findIndex((w) => !w.small && !(job && large(w)));
         if (k < 0) k = swaps.findIndex((w) => !(job && large(w)));

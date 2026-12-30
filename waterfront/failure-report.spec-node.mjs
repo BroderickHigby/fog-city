@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createGate } from './menu-starts/asked.mjs';
 import { describeError, failureReport, startFailureMessage, NO_WEBGL, START_FAILED } from './failure-report.mjs';
 
 test('an error is reported by name, message and stack frames, without hosts or queries', () => {
@@ -38,4 +40,24 @@ test('a query after a bracket in a URL is dropped too, and a bare object without
   assert.equal(describeError(new Error('bad https://fogcity.fun/assets/model(1).glb?driver=Sam here')).error_message, 'bad /assets/model(1).glb here');
   assert.equal(describeError(Object.assign(Object.create(null), { message: 'gone' })).error_message, 'gone');
   assert.equal(describeError(new Error('Failed to fetch /assets/x.glb?driver=Sam')).error_message, 'Failed to fetch /assets/x.glb');
+});
+
+test('a start that fails behind the start menu is reported at once, for the player may leave without a press; the player reads it at the press', () => {
+  const main = readFileSync(new URL('./main.js', import.meta.url), 'utf8');
+  const cut = (from, to) => { const a = main.indexOf(from), b = main.indexOf(to, a); assert.ok(a > 0 && b > a, `${from} is no longer in main.js`); return main.slice(a, b); };
+  const code = cut('function showRecovery(message) {', '// (2026-12-05: a failed start') + cut('function failGame(error, message) {', '/** A fault the game carries on through');
+  const gate = createGate((run) => run()), page = {}, sent = [], shown = [];
+  gate.shut();
+  const failGame = new Function('scope', `let needsReload, failureReported = false; const startDone = false, earlyGrid = null; const { window, whenAsked, isAsked, showGraphicsHelp, browserFamily, navigator, recovery, console, lastLoadMark, browserFacts, failureReport, track, startAnalytics, NO_WEBGL } = scope; ${code}; return failGame;`)({
+    window: Object.assign(page, { __fcShowFailure: (message) => shown.push(message) }), whenAsked: gate.whenOpen, isAsked: gate.isOpen, showGraphicsHelp: (dialog, reason) => shown.push(`help: ${reason}`), browserFamily: () => 'chrome',
+    navigator: { userAgent: '' }, recovery: {}, console: { error() {} }, lastLoadMark: () => 'got-world', browserFacts: () => ({ ms: 9000 }), failureReport, NO_WEBGL,
+    track: (kind, report) => sent.push([kind, report.stage, report.seconds, report.graphics ?? null, report.browser_family ?? null, report.pressed]), startAnalytics: ({ soon }) => sent.push(soon ? 'sent at once' : 'later') });
+  failGame(Object.assign(new Error('no context'), { reason: 'blocked' }), NO_WEBGL);
+  assert.deepEqual(sent, [['load_failed', 'got-world', 9, 'blocked', 'chrome', false], 'sent at once']);
+  assert.equal(page.__waterfrontFailure.message, NO_WEBGL);
+  assert.deepEqual(shown, [], 'nothing disturbs somebody who only looks');
+  gate.open();
+  assert.deepEqual(shown, [NO_WEBGL, 'help: blocked']);
+  failGame(new Error('another one'), START_FAILED);
+  assert.deepEqual([sent.length, shown.at(-1)], [2, START_FAILED], 'one report a page');
 });

@@ -4,16 +4,17 @@ import { FrontSide as front, BackSide as back, DoubleSide as both } from 'three'
 import { PATIENCE_MS } from './first-draw-pace.mjs';
 import { installShaderGate } from './shader-gate.js';
 import { phase } from './ready.js';
+import { askForGame, offerGame } from '../menu-starts/asked.mjs';
 
 const caster = (more = {}) => ({ geometry: { attributes: { position: {} } }, ...more });
 // Run the renderer hooks with the real drive and shadow budgets and a controllable GPU fence.
-function world(t, search = '') {
+function world(t, search = '', body = ['city-ready', 'playing']) {
   const w = { programs: 0, behind: false, t: 0, made: new Set(), drawn: 0, batches: [] };
   let frame;
   const before = { document: globalThis.document, location: globalThis.location, requestAnimationFrame: globalThis.requestAnimationFrame };
   const previous = { picture: phase.picture, settling: phase.settling, mine: phase.mine };
   t.after(() => { Object.assign(globalThis, before); Object.assign(phase, previous); });
-  globalThis.document = { body: { classList: { contains: name => name === 'city-ready' || name === 'playing' } } };
+  globalThis.document = { body: { classList: { contains: name => body.includes(name) } } };
   globalThis.location = { search: '?earlyFrame=0&' + search };
   globalThis.requestAnimationFrame = callback => { frame = callback; };
   t.mock.method(performance, 'now', () => w.t);
@@ -28,7 +29,7 @@ function world(t, search = '') {
     } },
     renderBufferDirect(cam, sc, geometry, material, object, key) {
       w.drawn++;
-      if (!w.made.has(key)) { w.made.add(key); w.programs++; renderer.info.programs.push({}); }
+      if (!w.made.has(key)) { w.made.add(key); w.programs++; renderer.info.programs.push({ isReady: () => true, getAttributes() {}, getUniforms() {} }); }
     },
     compile(stand, camera) { w.batches.push({ camera, objects: [...stand.list] }); },
   };
@@ -104,7 +105,7 @@ test('after a long stop all are over the limit together, and still one goes out 
   }
 });
 
-const scene = { isScene: true }, camera = { userData: {} };
+const scene = { isScene: true, children: [] }, camera = { userData: {} };
 const mesh = () => ({ geometry: {}, userData: {}, material: {} });
 function queue(w, objects) {
   for (const o of objects) w.renderer.__fcShaderGateNote(camera, scene, o.material, o);
@@ -173,6 +174,30 @@ test('unculled scenery waits in a drive, the player car and separate passes do n
   assert.equal(w.drawn, 2);
   w.frame();
   assert.equal(w.batches[0].objects.at(-1), street);
+});
+
+test('behind the start menu unculled scenery waits until a press has its answer: a press is heard between two pictures', t => {
+  offerGame();
+  t.after(() => askForGame({ later: (run) => run() }));
+  const w = world(t, '', ['city-ready', 'city-shown']), street = mesh(), held = mesh(), late = mesh(), effect = mesh();
+  queue(w, [mesh()]);
+  const draw = (object, sc = scene) => {
+    object.frustumCulled = false;
+    w.renderer.renderBufferDirect(camera, sc, object.geometry, object.material, object);
+  };
+  draw(street);
+  assert.equal(w.drawn, 0);
+  draw(effect, { isScene: true });
+  assert.equal(w.drawn, 1, 'a picture of its own is drawn at once');
+  w.frame();
+  assert.equal(w.batches[0].objects.at(-1), street);
+  let answered = null;
+  askForGame({ frame: null, later: (run) => { answered = run; } });
+  draw(held);
+  assert.equal(w.drawn, 1, 'the press has its answer first, the photo with its bar');
+  answered();
+  draw(late);
+  assert.equal(w.drawn, 2, 'from then on until the drive begins it comes at once, as before');
 });
 
 test('the two mirror passes wait on their own programs when only the front face is linked', t => {

@@ -77,7 +77,7 @@ test('its eyes in a browser: the press, the photo, the count behind it, and a pr
       window.__airPerf = { info: () => { throw new ReferenceError('a part of the game is not made yet'); } }; says.push(window.__complete());
       window.__airPerf = { info: () => ({ ready: city }) };
       document.getElementById('early-race').addEventListener('keydown', (e) => { if (e.key === 'Enter') root.add('loading-photo'); });
-      document.body.classList.add('city-shown'); await turn(); // (the menu's first picture)
+      document.body.classList.add('city-ready'); await turn(); // (the game's first picture)
       document.getElementById('race-clock').textContent = '0:00.0 · 3.0 mi'; await turn();
       const quiet = structuredClone(window.__start);
       count.textContent = '3'; count.hidden = false; await turn(); // (the fault: it counts behind the photo)
