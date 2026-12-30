@@ -2543,6 +2543,9 @@ async function start() {
   function raceEndFrame(dt) {
     const long = { long: trainer.connected() }; // (a trainer rider goes on to the long courses: race/next-course.mjs longOnId)
     const after = mode === 'driver' ? race.afterRace?.(long) : null;
+    // (while its count runs, held or not, the race keeps its result card: issue 833, E4)
+    const counting = raceEnd.view();
+    race.keepResult?.(Boolean(after && counting && counting.key === after.key && counting.left !== null));
     if (!after) raceEnd.close('race:');
     else if (!raceEnd.up()) {
       const near = nearbyThings(missions()?.spots?.() ?? [], car);

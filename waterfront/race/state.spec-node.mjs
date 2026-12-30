@@ -153,6 +153,17 @@ test('the banner lasts 3 s, the result card takes a rematch honk, or ends by its
   assert.ok(types(r.events).includes('end'));
 });
 
+test('while the choice after the race counts down (keep), the card stays however long; then it ends as before (issue 833)', () => {
+  const card = run(stepRace(toGo(), { finished: 'dax' }).state, TIMING.banner).state;
+  let r = run(card, TIMING.result * 6, { keep: true }); // (a rider stops a minute for a drink)
+  assert.equal(r.state.phase, 'result');
+  assert.ok(!types(r.events).includes('end'));
+  assert.equal(stepRace(r.state, { horn: true }).state.phase, 'grid');
+  r = run(r.state, 2);
+  assert.equal(r.state.phase, 'idle');
+  assert.ok(types(r.events).includes('end'));
+});
+
 test('the menu offers a way out of a race, and never a price for it', () => {
   assert.equal(leaveLabel(), 'Leave race');
 });

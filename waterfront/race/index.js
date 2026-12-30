@@ -741,11 +741,11 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
    * One sim tick. ctx: { car, horn (rising edge), blocked, driving, throttle (the player's own), touch,
    * dt, walker (the player on foot, or null) }.
    */
-  let autoGas = false, lastBlocked = null;
+  let autoGas = false, lastBlocked = null, keepCard = false;
   function tick({ car, horn = false, blocked = null, driving = false, throttle = 0, touch = false, dt = 1 / HZ, walker = null, worldReady = undefined }) {
     autoGas = touch;
     onward = drivesOn(Math.hypot(car?.speed ?? 0, car?.lateral ?? 0), throttle);
-    const input = { horn: horn || pendingHorn, blocked, driving };
+    const input = { horn: horn || pendingHorn, blocked, driving, keep: keepCard };
     lastBlocked = blocked;
     pendingHorn = false;
     speeds[state.tick % HZ] = Math.hypot(car.speed, car.lateral ?? 0);
@@ -1371,6 +1371,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
      * The choice under the result card (race-end/: next race, race again, things near): { key (this race's), next ({ id, name,
      * level } or null) } while the card is up, else null. The opening race has no card: sticky/index.js offers its own choice.
      */
+    /** The choice after the race is counting down (race-end/, main.js): the result card stays until it is done. */
+    keepResult(on) { keepCard = Boolean(on); },
     afterRace(options = {}) {
       if (state.phase !== 'result' || state.openingRun || wasLeft(state)) return null;
       return { key: 'race:' + state.raceId, next: this.followOnCourse(null, options) };

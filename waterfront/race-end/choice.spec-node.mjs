@@ -72,3 +72,16 @@ test('take and close', () => {
   c.close('race:');
   assert.equal(c.up(), false);
 });
+
+test('a long stop (two minutes) holds the count where it was; pedalling again it goes on from there and starts the lit one', () => {
+  const c = createEndChoice();
+  c.open('race:3', ['next', 'again'], { autoS: END.rideS });
+  for (let i = 0; i < 60; i++) c.step(1 / 60);
+  const before = c.left();
+  for (let i = 0; i < 120 * 60; i++) assert.equal(c.step(1 / 60, { hold: true }), null);
+  assert.ok(c.up());
+  assert.equal(c.left(), before);
+  let started = null;
+  for (let i = 0; i < END.rideS * 60 && !started; i++) started = c.step(1 / 60);
+  assert.equal(started, 'next');
+});
