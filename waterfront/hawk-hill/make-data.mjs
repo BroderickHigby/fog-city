@@ -87,7 +87,7 @@ export function makeRoute(ways, dem) {
   const line = evenLine(raw);
   // corners rounded the way a road is built (OpenStreetMap's junctions turn in a point): a [1 2 1] pass 24 times, about
   // a 7 m radius, so the walls on the inside of a turn stay clear of each other; the bridge's sidewalk stays where it is
-  const held = line.map((p) => { const { t } = toBridge(p.x, p.z); return p.kind === KIND.sidewalk && t >= MERGE_T && t <= DECK.north + 40; });
+  const held = line.map((p) => { const { t } = toBridge(p.x, p.z); return p.kind === KIND.sidewalk && t >= MERGE_T + 40 && t <= DECK.north - 10; });
   for (let pass = 0; pass < 24; pass++) {
     const xs = line.map((p) => p.x), zs = line.map((p) => p.z);
     for (let i = 1; i < line.length - 1; i++) if (!held[i]) { line[i].x = (xs[i - 1] + 2 * xs[i] + xs[i + 1]) / 4; line[i].z = (zs[i - 1] + 2 * zs[i] + zs[i + 1]) / 4; }
