@@ -6,8 +6,8 @@
 //
 //   node scripts/qa/waterfront/joined-programs.mjs [ferry,market]     without names all starts (some 7 minutes on 4 cores; ferry alone 2)
 //   JOBS=3       pages at once
-//   CHIP=metal   on the graphics chip of this computer, not on the software renderer. The game joins texts on Apple chips only, so GitHub draws them on one
-//                of its Macs when they change (.github/workflows/waterfront-joined-programs.yml)
+//   CHIP=metal   on the graphics chip of this computer, not on the software renderer: on a Mac, when the lists or the joining have changed, because the
+//                game joins texts on Apple chips only
 //   COST=own     says only how long this computer takes to make the programs that the loading photo waits for, one after the other: own or joined
 //
 // After programs.json was recorded again (program-list.mjs), or when the joining changes.
