@@ -6,7 +6,7 @@
 // and every element keeps its own listeners: this file only moves nodes (see model.mjs for the plan).
 // Also here: the driver-name row for the race result card, the name field in the pause menu, and
 // arrow-key and gamepad focus in the start menu.
-import { arrangeMenu, cardPress, cardQuiet, CHOICE_CARDS, LABELS, PAUSE_NAME_PASS, padEdges, staysInField, stepIndex } from './model.mjs';
+import { arrangeMenu, cardPress, cardQuiet, CHOICE_CARDS, LABELS, PAUSE_NAME_PASS, PAUSE_TIMES, padEdges, skyChoices, staysInField, stepIndex } from './model.mjs';
 import { nameKeeper } from './name.mjs';
 import { flightAvailable } from '../flight-access.mjs';
 import { openingHintNow } from '../race/opening-prize.mjs';
@@ -62,7 +62,8 @@ body.sticky-finish #act-hint { display: none; } /* (the one-time F hint never co
 #options .mc-pause-name .row > button { flex: 0 0 auto; width: auto; padding: 0 14px; }
 #options .mc-pause-name input { flex: 1 1 auto; width: auto; min-width: 0; height: 42px; padding: 0 10px; color: #f8f1df; background: #233337; border: 1px solid #85928c77; border-radius: 4px; font: inherit; font-size: 15px; font-weight: 600; }
 #options .mc-pause-name .opt-note { margin: 0; min-height: 1em; }
-#options .mc-time-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+#options .mc-time-row { display: grid; grid-template-columns: repeat(var(--mc-n, 5), 1fr); gap: 6px; }
+@media (max-width: 560px) { #options .mc-time-row { grid-template-columns: repeat(4, 1fr); } }
 #options .mc-time-row button { justify-content: center; padding: 0 4px; font-size: 13px; }
 #options .mc-time-row button[aria-pressed="true"] { box-shadow: inset 0 -3px 0 var(--gold, #f7c774); }
 #options .mc-fold { gap: 6px; }
@@ -391,7 +392,7 @@ function attachPauseName($) {
  * "More", "Radio host" and "Controls". Nothing is deleted and every node keeps its listeners: this only moves
  * nodes, again each time the menu opens, so a button another module adds later is folded too.
  */
-export const PAUSE_TIMES = Object.freeze([['morning', 'Morning'], ['clear', 'Day'], ['golden', 'Golden'], ['dusk', 'Dusk'], ['night', 'Night']]);
+export { PAUSE_TIMES, skyChoices };
 /** Stays on the front of the pause menu, by id; MORE folds away in this order. */
 export const PAUSE_MORE = Object.freeze(['ride', 'recover', 'restart', 'waterfront-route', 'fly-drive', 'album-menu', 'album-menu-photo', 'qa-ride-menu', 'street-view']);
 export const PAUSE_RADIO_FOLD = Object.freeze(['host-voice', 'radio-host']);
@@ -399,21 +400,30 @@ function attachPauseTidy($) {
   const options = $('options'), weather = $('weather');
   if (!options || options.querySelector('.mc-time')) return null;
   const fold = (title, cls) => el('details', { className: 'opt-group mc-fold ' + cls }, el('summary', { textContent: title }));
-  const row = el('div', { className: 'mc-time-row', role: 'group', ariaLabel: 'Time of day' });
-  const buttons = PAUSE_TIMES.map(([id, label]) => {
-    const b = el('button', { type: 'button', textContent: label });
-    b.dataset.weather = id;
-    b.onclick = () => {
-      if (!weather || weather.disabled || ![...weather.options].some((o) => o.value === id)) return;
-      weather.value = id;
-      weather.onchange?.(); // (main.js chooseWeather; the picker has no other listener)
-      mark();
-    };
-    row.append(b);
-    return b;
-  });
-  const mark = () => { for (const b of buttons) { b.setAttribute('aria-pressed', String(weather?.value === b.dataset.weather)); b.disabled = Boolean(weather?.disabled); } };
-  const time = el('section', { className: 'opt-group mc-time' }, el('h2', { textContent: 'Time of day' }), row);
+  const row = el('div', { className: 'mc-time-row', role: 'group', ariaLabel: 'Time and weather' });
+  // (one button per choice of the game's own Weather picker, so the picker itself need not show: menu-layers hides it)
+  let buttons = [], built = '';
+  const build = () => {
+    const ids = weather ? [...weather.options].map((o) => o.value) : [];
+    const key = ids.join('|');
+    if (key === built) return;
+    built = key;
+    buttons = skyChoices(weather ? [...weather.options].map((o) => [o.value, o.textContent]) : []).map(([id, label]) => {
+      const b = el('button', { type: 'button', textContent: label });
+      b.dataset.weather = id;
+      b.onclick = () => {
+        if (!weather || weather.disabled || ![...weather.options].some((o) => o.value === id)) return;
+        weather.value = id;
+        weather.onchange?.(); // (main.js chooseWeather; the picker has no other listener)
+        mark();
+      };
+      return b;
+    });
+    row.replaceChildren(...buttons);
+    row.style.setProperty('--mc-n', String(Math.max(1, buttons.length)));
+  };
+  const mark = () => { build(); for (const b of buttons) { b.setAttribute('aria-pressed', String(weather?.value === b.dataset.weather)); b.disabled = Boolean(weather?.disabled); } };
+  const time = el('section', { className: 'opt-group mc-time' }, el('h2', { textContent: 'Time and weather' }), row);
   options.prepend(time);
   const more = fold('More', 'mc-pause-more'), host = fold('Radio host', 'mc-pause-host'), keys = fold(onTouch() ? 'Controller' : 'Controls', 'mc-pause-keys');
   const whole = (n) => (n?.parentElement?.tagName === 'LABEL' ? n.parentElement : n);
