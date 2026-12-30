@@ -24,8 +24,8 @@
 // changes under 0.9 m apply in full; city.js authoredHeight takes every graded sample through
 // courseGradeAt, so larger ones do too), and kerbs, paint and props read the same ground, so what the
 // car drives on and what is drawn stay one surface.
-import { meshGroundReader, groundWater } from '../../src/sim/world.ts';
-import { levelSource } from '../road-level/index.mjs';
+import { meshGroundReader, groundWater, setHeight } from '../../src/sim/world.ts';
+import { levelShare, levelSource } from '../road-level/index.mjs';
 
 export const GRADE = Object.freeze({
   /** Route metres graded (the race course, 24 to 5,977, with a margin). */
@@ -236,7 +236,7 @@ export function gradeCourse(world, route, options = {}) {
     const mask = corridor && gradeMask({ x0: g.x0, z0: g.z0, cellSizeM: c, nx, nz }, corridor), moves = level && new Map();
     // (the heights of a level tile are laid when they are first asked for: only for the tiles under the course)
     if (level && mask && !mask.includes(1)) continue;
-    const share = level && g.heights && level.share;
+    const share = level && levelShare(g);
     if (level && !share) continue;
     for (let iz = iz0; iz <= iz1; iz++) {
       const z = g.z0 + iz * c, kept = options.append ? graded.get(z) : null;
@@ -290,7 +290,7 @@ export function gradeCourse(world, route, options = {}) {
     if (before === value) continue;
     undo.push([g, k, before]);
     maxRaise = Math.max(maxRaise, value - before); maxDrop = Math.min(maxDrop, value - before);
-    g.heights[k] = value;
+    setHeight(g, k, value);
   }
   return { changed: undo.length, maxRaise, maxDrop, undo };
 }
@@ -327,6 +327,6 @@ export function courseGradeAt(x, z, height) {
 /** Put back the lattice samples gradeCourse changed (before/after comparisons). */
 export function ungradeCourse(result) {
   graded.clear();
-  for (let i = result.undo.length - 1; i >= 0; i--) { const [g, k, before] = result.undo[i]; g.heights[k] = before; }
+  for (let i = result.undo.length - 1; i >= 0; i--) { const [g, k, before] = result.undo[i]; setHeight(g, k, before); }
   return result.undo.length;
 }

@@ -3,7 +3,9 @@
 // The rest of the city (5 MB) comes in while somebody drives, and its 1.8 million
 // numbers in one go stopped the picture for 30 ms: so the way back also goes in
 // steps (../air-perf/steps.mjs), PART numbers each.
+// The facts of the pack's houses may stand behind it (house-facts.mjs): they are not the pack's, and the way back leaves them out.
 import { runSteps } from '../air-perf/steps.mjs';
+import { packEnd } from './house-facts.mjs';
 
 const PART = 60000;
 function layout(bytes, restore) {
@@ -175,6 +177,7 @@ function* footprintResiduals(dv, blocks, buildings, points, edges, coords, resto
 export const encodeStreetPack = bytes => runSteps(filter(bytes, false));
 /** The way back in steps: a generator that returns the bytes of the FCWC file. */
 export function* decodeStreetPackSteps(bytes) {
+  bytes = bytes.subarray(0, packEnd(bytes));
   if (bytes[3] === 0x43) {
     layout(bytes, false);
     return bytes;

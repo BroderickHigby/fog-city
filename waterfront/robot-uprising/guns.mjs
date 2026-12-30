@@ -9,34 +9,44 @@ const LOOKS = Object.freeze({
   heavy: Object.freeze({ light: Object.freeze([.55, 1.3, 5]), flight: 1 / 10, size: 2.4 }),
   spread: Object.freeze({ light: BLUE, flight: 1 / 12, size: .55 }),
 });
+/** Limited ammo (owner, 2026-12-29: "I should have a limited amount of ammo as well", issue 821): every gun has a magazine (cell: shots in it)
+ * and `cells` magazines in all, the one in the gun counted. Nothing charges by itself: the blue packs (packs.mjs) fill every gun. */
+export const AMMO = Object.freeze({
+  pistol: Object.freeze({ cell: 12, cells: 4 }),   // 12 / 36
+  shotgun: Object.freeze({ cell: 6, cells: 4 }),   // 6 / 18
+  ray: Object.freeze({ cell: 18, cells: 5 }),      // 18 / 72
+});
 /** The kinds of shot of the ray gun (Z or the mouse wheel, on a controller up on the cross). uses: what it takes out of the cell. charge: s the trigger is held before it goes. burn: how much of a robot it sets on fire (0..1). */
-const RAY = { id: 'ray', name: 'Ray gun', key: 3, auto: true, ray: true, long: true, cell: 18, cells: 7, reload: 1.4, empty: .35, trickle: 2.4, burst: 12 };
+const RAY = { id: 'ray', name: 'Ray gun', key: 3, auto: true, ray: true, long: true, ...AMMO.ray, reload: 1.4, empty: .35 };
 const RAY_SHOTS = Object.freeze([
   Object.freeze({ ...RAY, kind: 'rapid', every: 1 / 6, pellets: 1, spread: 0, damage: .8, range: 90, push: .92, kick: .55, climb: .004, uses: 1, burn: .5, look: LOOKS.rapid }),
   Object.freeze({ ...RAY, kind: 'heavy', charge: .6, every: .35, pellets: 1, spread: 0, damage: 6, range: 110, push: 9, kick: 1.5, climb: .035, uses: 6, burn: 1, look: LOOKS.heavy }),
   Object.freeze({ ...RAY, kind: 'spread', every: .45, pellets: 8, spread: .065, damage: .65, range: 32, push: 5, kick: .9, climb: .014, uses: 4, burn: .25, look: LOOKS.spread }),
 ]);
 /** key: the number that takes it. every: seconds between shots. auto: fires while held. spread: rad. push: m/s given to the robot. climb: rad the sight goes up with a shot.
- * long: held at the shoulder. ray: drawn as a bolt of light. cell: shots in one energy cell; reload: seconds to change it; empty: s until he does it by himself once it is empty; cells: how many the battery holds; trickle: shots a second it charges by itself; burst: from so many on it shoots again. The first one is in the hand on getting out of the car. */
+ * long: held at the shoulder. ray: drawn as a bolt of light. cell: shots in one magazine (the ray gun's energy cell); reload: seconds to change it; empty: s until he does it by himself once it is empty; cells: how many magazines in all (AMMO). The first one is in the hand on getting out of the car. */
 export const GUNS = Object.freeze([
   Object.freeze({ ...RAY_SHOTS[0], shots: RAY_SHOTS }),
-  Object.freeze({ id: 'shotgun', name: 'Shotgun', key: 2, every: .72, auto: true, pellets: 9, spread: .075, damage: .8, range: 30, push: 5.5, kick: 1, long: true }),
-  Object.freeze({ id: 'pistol', name: 'Pistol', key: 1, every: .17, auto: true, pellets: 1, spread: .004, damage: 1, range: 90, push: 1.6, kick: .35 }),
+  Object.freeze({ id: 'shotgun', name: 'Shotgun', key: 2, every: .72, auto: true, pellets: 9, spread: .075, damage: .8, range: 30, push: 5.5, kick: 1, long: true, ...AMMO.shotgun, reload: 1.6, empty: .4 }),
+  Object.freeze({ id: 'pistol', name: 'Pistol', key: 1, every: .17, auto: true, pellets: 1, spread: .004, damage: 1, range: 90, push: 1.6, kick: .35, ...AMMO.pistol, reload: 1.2, empty: .3 }),
 ]);
 
 /** What a gun shoots now: kind `k` of its shots, or the gun itself. */
 export const shotOf = (gun, k = 0) => gun.shots?.[k % gun.shots.length] ?? gun;
 
-/** The charge of a gun that has a battery: a cell of so many shots, and `cells` of them in all. spend() a shot; an empty cell is changed by
- * itself (at: 0..1 through the change, or null). It charges by itself, slowly: with nothing left he shoots in short bursts. fill(): a battery pack. */
+/** The ammo of a gun: a magazine of `cell` shots, and `cells` of them in all. spend() a shot; an empty magazine is changed by
+ * itself from the spare (at: 0..1 through the change, or null). Nothing comes back by itself: fill() is a pack (or a new start). */
 export function createCell(gun) {
   const all = gun.cell ? gun.cell * gun.cells : Infinity;
   let left = gun.cell ?? Infinity, store = all - left, t = null, out = 0;
-  if (!gun.cell) store = Infinity;
   return {
     get left() { return left; }, get share() { return gun.cell ? left / gun.cell : 1; }, get at() { return t === null ? null : t / gun.reload; },
+    /** Whole shots in the spare magazines. */
+    get spare() { return gun.cell ? Math.floor(store) : Infinity; },
     /** All that is left, 0..1. */
     get charge() { return gun.cell ? Math.min(1, (left + store) / all) : 1; },
+    /** Nothing in the magazine and nothing spare. */
+    get dry() { return Boolean(gun.cell) && left < 1 && store < 1; },
     ready: () => t === null && left >= 1,
     /** (a shot that takes more than is left takes that) */
     spend(n = 1) { if (gun.cell && (left = Math.max(0, left - n)) < 1) { store += left; left = 0; out = 0; } },
@@ -44,11 +54,20 @@ export function createCell(gun) {
     fill() { if (gun.cell) { left = gun.cell; store = all - left; t = null; } },
     step(dt) {
       if (!gun.cell) return;
-      if (left + store < all) store = Math.min(all - left, store + gun.trickle * dt);
-      if (t === null) { if (left < 1 && (out += dt) >= gun.empty && store >= gun.burst) t = 0; return; }
+      if (t === null) { if (left < 1 && (out += dt) >= gun.empty && store >= 1) t = 0; return; }
       if ((t += dt) >= gun.reload) { t = null; const n = Math.min(gun.cell - left, Math.floor(store)); left += n; store -= n; }
     },
   };
+}
+
+/** What the count beside the sight says for a gun's ammo: {big, small, look}. look: 'empty' (nothing at all), 'reload' (a magazine goes in),
+ * 'low' (a quarter or less in it) or ''. */
+export function ammoLine(gun, cell) {
+  if (!gun?.cell) return null;
+  if (cell.dry) return { big: 'EMPTY', small: 'find a blue pack', look: 'empty' };
+  if (cell.at !== null) return { big: 'RELOAD', small: `${cell.spare}`, look: 'reload' };
+  const left = Math.floor(cell.left);
+  return { big: String(left), small: `/ ${cell.spare}`, look: left <= gun.cell / 4 ? 'low' : '' };
 }
 
 export const BODY = Object.freeze({ r: .3, low: .25, high: 1.62 });

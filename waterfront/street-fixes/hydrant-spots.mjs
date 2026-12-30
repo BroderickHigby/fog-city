@@ -2,37 +2,27 @@
 // graph are separate surveys, so some points fall inside a drawn carriageway: a hydrant stood in a
 // driving lane of The Embarcadero. Each such point moves square to the street, over the nearer kerb.
 // The open middle of a crossing belongs to no street's own width, so the junction paving counts as well.
+import { squareAt } from '../../src/sim/number-grid.ts';
+import { streetGrid } from '../street-pieces.mjs';
+
 const CELL = 64;
 /** Behind the kerb line, metres (the drawn kerb strip is 2.35 m deep), and how far a point may move. */
 export const HYDRANT_INSET_M = 0.5, HYDRANT_MAX_MOVE_M = 14;
 
 function segmentGrid(roads) {
-  const grid = new Map();
-  for (const e of roads.edges) {
-    if (e.pedestrian || e.kind === 'freeway' || e.kind === 'ramp' || e.gradeSeparated || e.bridge) continue;
-    const half = e.widthM / 2, reach = half + HYDRANT_INSET_M;
-    for (let i = 1; i < e.points.length; i++) {
-      const [ax, az] = e.points[i - 1], [bx, bz] = e.points[i], seg = { ax, az, bx, bz, half };
-      for (let x = Math.floor((Math.min(ax, bx) - reach) / CELL); x <= Math.floor((Math.max(ax, bx) + reach) / CELL); x++)
-        for (let z = Math.floor((Math.min(az, bz) - reach) / CELL); z <= Math.floor((Math.max(az, bz) + reach) / CELL); z++) {
-          const key = `${x},${z}`;
-          if (!grid.has(key)) grid.set(key, []);
-          grid.get(key).push(seg);
-        }
-    }
-  }
-  return grid;
+  const has = (e) => !(e.pedestrian || e.kind === 'freeway' || e.kind === 'ramp' || e.gradeSeparated || e.bridge);
+  return { half: Float64Array.from(roads.edges, (e) => e.widthM / 2), ...streetGrid(roads.edges, CELL, (e) => has(e) ? e.widthM / 2 + HYDRANT_INSET_M : null) };
 }
 
 /** The segment whose carriageway (x, z) is deepest in: {in: metres inside the kerb line, nx, nz (away from the line)}, or null. */
-function deepest(grid, x, z) {
+function deepest({ grid, pieces, half }, x, z) {
   let best = null;
-  for (const s of grid.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? []) {
-    const dx = s.bx - s.ax, dz = s.bz - s.az, l = Math.hypot(dx, dz);
+  for (let s = squareAt(grid, x, z), n = grid.starts[s]; n < grid.starts[s + 1]; n++) {
+    const k = grid.items[n], ax = pieces.ax[k], az = pieces.az[k], dx = pieces.bx[k] - ax, dz = pieces.bz[k] - az, l = Math.hypot(dx, dz);
     if (!l) continue;
-    const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / (l * l))), d = Math.hypot(x - s.ax - dx * t, z - s.az - dz * t), inside = s.half - d;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (l * l))), d = Math.hypot(x - ax - dx * t, z - az - dz * t), inside = half[pieces.edge[k]] - d;
     if (inside <= 0 || (best && inside <= best.in)) continue;
-    const side = (z - s.az) * dx - (x - s.ax) * dz >= 0 ? 1 : -1;
+    const side = (z - az) * dx - (x - ax) * dz >= 0 ? 1 : -1;
     best = { in: inside, nx: -dz / l * side, nz: dx / l * side };
   }
   return best;
@@ -55,9 +45,9 @@ function besideCrossing(h, free, inset = HYDRANT_INSET_M * 0.8) {
  * `crossing(x, z)`: true on the paving of a junction (it costs 0.1 ms a junction, so ask only for hydrants in view).
  */
 export function createHydrantSpot(roads, blocked = () => false, crossing = () => false) {
-  const grid = segmentGrid(roads), free = (x, z) => !deepest(grid, x, z) && !crossing(x, z) && !blocked(x, z);
+  const streets = segmentGrid(roads), free = (x, z) => !deepest(streets, x, z) && !crossing(x, z) && !blocked(x, z);
   return (h) => {
-    const at = deepest(grid, h.x, h.z);
+    const at = deepest(streets, h.x, h.z);
     if (!at && !crossing(h.x, h.z)) return h;
     let best = null;
     if (at) for (let along = 0; along <= HYDRANT_MAX_MOVE_M; along += 1) for (const a of along ? [-along, along] : [0]) for (const side of [1, -1]) {

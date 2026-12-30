@@ -391,6 +391,29 @@ test('no kerb car anywhere in the city stands in a building or over open water',
   assert.ok(cars.length > 278000, String(cars.length)); // (none on the park's car-free streets: car-free.mjs)
 });
 
+test('the houses beside a tile are the same from a packed neighbour, and none is made for the question', async () => {
+  const { footprintsNear, housesNear } = await import('./plan.mjs');
+  const { decodeColliderPack, housesMade, houseAt, openColliderPack } = await import('../../src/sim/pack.ts');
+  const { cutColliderPack } = await import('../load-time/start-area.mjs');
+  const pack = readFileSync(new URL('../../public/tiles/sf/world.colliders.bin', import.meta.url));
+  const [some] = cutColliderPack(pack, (ix, iz) => ix >= -7 && ix <= -5 && iz >= 7 && iz <= 9); // (round t-6_8)
+  const own = decodeColliderPack(some).tiles, packed = openColliderPack(some).tiles, box = [-3000, 4000, -2500, 4500];
+  let beside = 0;
+  own.forEach((tile, i) => {
+    const near = housesNear(box, packed[i]);
+    assert.deepEqual(near, footprintsNear(box, tile.buildings), tile.tileId);
+    assert.deepEqual(housesNear(box, tile), near, tile.tileId); // (a tile that is not packed)
+    beside += tile.ix === -6 && tile.iz === 8 ? 0 : near.length;
+  });
+  assert.ok(beside > 20, String(beside));
+  assert.equal(packed.reduce((n, tile) => n + housesMade(tile), 0), 0);
+  assert.deepEqual(housesNear(box, undefined), []);
+  // One that somebody has made already is taken as it is.
+  const tile = packed.find(t => t.tileId === 't-6_8');
+  assert.equal(housesNear(box, tile)[0].pts.length > 2 && houseAt(tile, 0).footprint.length > 2, true);
+  assert.deepEqual(housesNear(box, tile), footprintsNear(box, own.find(t => t.tileId === 't-6_8').buildings));
+});
+
 test('a tile planned as the game plans it (its own footprints and its neighbours\') parks no car in a building', async () => {
   const { footprintsNear, rectTouchesRing } = await import('./plan.mjs');
   // A footprint well clear of the box is left out; one that reaches it is kept with its bounding box.

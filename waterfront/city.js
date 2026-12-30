@@ -314,14 +314,17 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const drawnTile = tile => isLevelled(tile.tileId)
     ? levelTile(gradeBenchTile(gradeLincolnTile(gradePotreroTile(gradeTelegraphTile(smoothStreetTile(tile))))), tile.ground)
     : gradeBenchTile(gradeTelegraphTile(tile));
+  // (the slip beside Pier 15 last: its water is water in the drawn ground too)
+  const cityTile = collider => openSlipTile(drawnTile(replaceRecords(collider)), { heights: false });
   const roadGrade = (x, z, h) => isLevelled(tileIdAt(x, z)) ? h : lincolnRoadGrade(x, z, potreroRoadGrade(x, z, h));
   const terrain = new TerrainCache({
     manifest,
+    tile: options.packTile, // (from the street pack in memory; the tile's own file when that does not have it)
     load: (file) => assets.json(TILE_DIR + file),
     routeHeight: typeof groundHeight === 'function' ? (x,z)=>palaceBasinGrade(x,z,groundHeight(x,z)) : null,
     // (the race course grade last: its samples are drawn where the car drives, however far they moved)
     authoredHeight: (x, z, h) => courseGradeAt(x, z, palaceBasinGrade(x,z,roadGrade(x,z,streetTerrainGrade(x, z, northWaterfrontGrade(x, z, h))))),
-    transform: collider => openSlipTile(drawnTile(replaceRecords(collider)), { heights: false }),
+    transform: cityTile,
   });
   const shared = materials.shared;
   // Roofs, wall palette, far windows, dark streets and trees as seen from the air (city-air/).
@@ -482,6 +485,9 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     maxConcurrent: 3,
     loadGltf: loadTile,
     readySteps: prepareTile,
+    // (a tile whose glb failed is built from its houses. Its own file also says how many stories each has: load-time/house-facts.mjs leaves that out)
+    fallbackCollider: id => assets.json(`${TILE_DIR}${id}.collider.json`)
+      .then(({ ground, buildings }) => cityTile({ tileId: id, ground, buildings })).catch(() => null),
     onReady: (group) => { life.ready(group); },
     // Steps: the streamer runs them inside its frame budget while a tile's glb is being built.
     *prepareBuildingGeometry(id, geometry, matrix, group, detailSources) {
