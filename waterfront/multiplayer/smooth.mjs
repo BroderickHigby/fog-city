@@ -16,17 +16,47 @@ export const SMOOTH = Object.freeze({
   driftMs: 2,
   /** A car not heard from for this long (ms) is standing: nothing meets it at speed. */
   staleMs: 1500,
+  /** A track that may draw nearer the present (minDelayMs) waits this much past two of its recent message gaps (ms). */
+  marginMs: 40,
+  /** …and moves its delay toward that by at most this much a second (ms), so the car slows or hurries a little, never jumps. */
+  slewMs: 150,
+  /** The nearest the present a track with a floor is drawn (ms): two of the near rate's gaps and the margin. */
+  nearDelayMs: 90,
 });
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const mix = (a, b, t) => a + (b - a) * t;
 
-/** delayMs: how far in the past this car is drawn (a slower sender needs more). */
-export function createTrack({ delayMs = SMOOTH.delayMs } = {}) {
+/**
+ * delayMs: how far in the past this car is drawn (a slower sender needs more). minDelayMs, when lower:
+ * the delay follows the sender's own pace between the two, so a lobby car that starts sending faster
+ * (another driver near it) is drawn nearer the present. Owner, 2026-12-29: "I literally just passed her...
+ * there we are. But it's delayed."
+ */
+export function createTrack({ delayMs = SMOOTH.delayMs, minDelayMs = delayMs } = {}) {
   const snaps = []; // { t (the sender's clock, ms), x, y, z, heading, speed, lateral, pitch, roll, steer, f }
   let offset = null, offsetAt = 0, heardAt = -Infinity;
+  const floor = Math.min(minDelayMs, delayMs);
+  let delay = delayMs, delayAt = null;
+  /** Two of the widest of the last few gaps between messages, and a margin, inside floor..delayMs. */
+  const wanted = () => {
+    let gap = 0;
+    for (let i = Math.max(1, snaps.length - 4); i < snaps.length; i++) gap = Math.max(gap, snaps[i].t - snaps[i - 1].t);
+    return gap > 0 ? Math.min(delayMs, Math.max(floor, 2 * gap + SMOOTH.marginMs)) : delayMs;
+  };
+  function follow(localMs) {
+    if (floor >= delayMs) return;
+    if (delayAt !== null) {
+      const step = SMOOTH.slewMs * Math.max(0, localMs - delayAt) / 1000, want = wanted();
+      // (a slower pace is met twice as fast: until then the car runs on past its newest place, which runOnMs covers)
+      delay = want > delay ? Math.min(want, delay + 2 * step) : Math.max(want, delay - step);
+    }
+    delayAt = localMs;
+  }
   return {
     get count() { return snaps.length; },
+    /** How far in the past the car is drawn now (ms). */
+    get delayMs() { return delay; },
     /** A place: `c` the sender's clock (ms; 0: not stamped), `p` the unpacked pose, `f` its flags, `localMs` this browser's clock. */
     push(c, p, f, localMs) {
       heardAt = localMs;
@@ -55,7 +85,8 @@ export function createTrack({ delayMs = SMOOTH.delayMs } = {}) {
       if (!n) return null;
       out.stale = localMs - heardAt > SMOOTH.staleMs;
       if (snaps[0].held || offset === null) return Object.assign(out, snaps[n - 1], { speed: 0, lateral: 0, stale: true });
-      const at = localMs - offset - delayMs;
+      follow(localMs);
+      const at = localMs - offset - delay;
       const last = snaps[n - 1];
       if (at >= last.t) {
         // (past the newest place: run on at its speed along its heading a short while, then stand)

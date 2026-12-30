@@ -399,3 +399,37 @@ test('the name above another player\'s car shows beside it too, never larger on 
   assert.ok(CAR_VIEW.tagTo >= 5000);
   assert.ok(onScreen(3000) > .03);
 });
+
+test('a lobby track draws nearer the present once its sender speeds up, without a jump', () => {
+  // 6 a second at 40 m/s (about 90 mph), then 15 a second: the delay falls from 380 ms toward two gaps and a margin.
+  const track = createTrack({ delayMs: 380, minDelayMs: SMOOTH.delayMs });
+  const pose = (t) => ({ x: 0.04 * t, y: 0, z: 0, heading: 0, speed: 40, lateral: 0, pitch: 0, roll: 0, steer: 0 });
+  let t = 1000;
+  for (; t < 4000; t += 1000 / 6) track.push(t, pose(t), 0, t + 50);
+  track.sample(t + 50);
+  assert.equal(track.delayMs, 380);
+  let last = null, biggest = 0;
+  for (let now = t; now < t + 4000; now += 1000 / 60) {
+    if (Math.round(now) % 67 < 17) track.push(now, pose(now), 0, now + 50);
+    const at = track.sample(now + 50);
+    if (last !== null) biggest = Math.max(biggest, Math.abs(at.x - last));
+    last = at.x;
+  }
+  const want = 2 * 1000 / 15 + SMOOTH.marginMs;
+  assert.ok(track.delayMs < want + 15, `delay ${track.delayMs} ms`);
+  assert.ok(biggest < 40 * 1.3 / 60 + 0.2, `largest step ${biggest} m in one frame`); // never more than a frame's drive and a little
+});
+
+test('a track without a floor keeps its fixed delay', () => {
+  const track = createTrack();
+  for (let t = 1000; t < 2000; t += 67) track.push(t, { x: t, y: 0, z: 0, heading: 0, speed: 0, lateral: 0, pitch: 0, roll: 0, steer: 0 }, 0, t);
+  track.sample(2000);
+  assert.equal(track.delayMs, SMOOTH.delayMs);
+});
+
+test('a near driver sending 30 a second is drawn about 107 ms in the past, not 140 or 380', () => {
+  const track = createTrack({ delayMs: 380, minDelayMs: SMOOTH.nearDelayMs });
+  const pose = (t) => ({ x: 0.076 * t, y: 0, z: 0, heading: 0, speed: 76, lateral: 0, pitch: 0, roll: 0, steer: 0 });
+  for (let t = 1000; t < 6000; t += 1000 / 30) { track.push(t, pose(t), 0, t + 40); track.sample(t + 40); }
+  assert.ok(Math.abs(track.delayMs - (2 * 1000 / 30 + SMOOTH.marginMs)) < 2, `delay ${track.delayMs} ms`);
+});
