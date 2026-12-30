@@ -4,7 +4,7 @@
 // Also here: the key names in the menu follow what the player holds (F → Y with a controller), and the quit step, which ends a
 // trainer ride and sends it to Strava before the game goes back to the start screen.
 // main.js: const layers = attachMenuLayers({ $, trainer, board: profile?.client }); in menuPad: if (layers?.pad(...)) return true.
-import { TABS, tabFor, stepTab, keyLabel, quitLabel, quitPlan, savedLine, padAction, driveFront, nameLabel, resumeLabel } from './model.mjs';
+import { TABS, tabFor, stepTab, keyLabel, quitLabel, quitPlan, savedLine, padAction, driveFront, nameLabel, resumeLabel, switchLabel, onOffPicker } from './model.mjs';
 import { createSettingsSync } from './sync.mjs';
 import { holding } from '../key-names.mjs';
 import { nameKeeper } from '../menu-clean/name.mjs';
@@ -32,6 +32,17 @@ const CSS = `
 #options .ml-head > button.ml-resume-btn:hover { background-color: #ffd68e; }
 #options .ml-head > button.ml-quit-btn { color: #ffd9d0; border-color: #ff9c8a77; background: #ff6a5a1f; }
 #options.ml .ml-gone { display: none !important; }
+#options.ml button.ml-switch { --ml-fs: 14px; display: flex; align-items: center; gap: 10px; font-size: 0; text-align: left; }
+#options.ml button.ml-switch::before { content: attr(data-ml-label); flex: 1 1 auto; font-size: var(--ml-fs); line-height: 1.25; }
+#options.ml button.ml-switch > .key-name { flex: 0 0 auto; margin-left: 0; font-size: 11px; }
+#options.ml button.ml-switch::after { content: ''; flex: 0 0 auto; width: 38px; height: 22px; border-radius: 11px; box-sizing: border-box;
+  border: 1px solid #d9d9c455; background: #0b1a1e radial-gradient(circle at 10px 50%, #d9d9c4 7px, transparent 7.5px); transition: background .15s ease; }
+#options.ml button.ml-switch[aria-pressed="true"]::after { border-color: #ffe2a8; background: var(--gold, #f7c774) radial-gradient(circle at 26px 50%, #16272b 7px, transparent 7.5px); }
+#options.ml button.ml-switch[aria-pressed="true"]:not(:disabled) { border-color: #85928c55; box-shadow: none; }
+#options.ml > section.ml-settings { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; align-items: end; }
+#options.ml > section.ml-settings > :is(h2, .opt-note, p) { grid-column: 1 / -1; }
+@media (max-width: 480px) { #options.ml > section.ml-settings { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { #options.ml button.ml-switch::after { transition: none; } }
 #options.ml .key-name { margin-left: auto; padding: 2px 6px; min-width: 1.6em; text-align: center; border: 1px solid #d9d9c444; border-radius: 5px;
   font: 600 11px/1.3 'SF Mono', Menlo, monospace; color: #d9d9c4cc; white-space: nowrap; }
 #options.ml .key-name:empty { display: none; }
@@ -62,6 +73,11 @@ const CSS = `
   #options .ml-who strong { font-size: 15px; }
   #options .ml-tabs { padding-bottom: 2px; }
   #options .ml-head > button { min-width: 96px; }
+  #options.ml > section.ml-settings > h2 { display: none; }
+  #options.ml .mc-pause-name > label { display: none; }
+  #options.ml .mc-pause-name input { height: 34px; }
+  #options.ml .mc-pause-name .opt-note:empty { display: none; }
+  #options.ml > section.ml-settings label.opt-field { gap: 2px; }
 }
 `;
 
@@ -184,6 +200,41 @@ export function attachMenuLayers({ $ = (id) => document.getElementById(id), trai
     }
   }
 
+  // ------------------------------------------------------------ Settings and Radio: a setting that is on or off is a switch row
+  // (review, 2026-12-29: "Sound on" drawn as a button; the Weather picker said again what the time-and-weather row says)
+  const named = new WeakSet();
+  const nameIt = (b) => { const t = [...b.childNodes].filter((c) => !(c.nodeType === 1 && c.classList.contains('key-name'))).map((c) => c.textContent).join(''); b.dataset.mlLabel = switchLabel(t); };
+  function dressSettings() {
+    for (const part of options.children) {
+      if (part.dataset.mlTab !== 'settings' && part.dataset.mlTab !== 'radio') continue;
+      for (const b of part.querySelectorAll('button[aria-pressed]')) {
+        if (b.closest('.mc-time-row') || b.classList.contains('ml-proxy')) continue;
+        b.classList.add('ml-switch');
+        nameIt(b);
+        // (its own module writes "Sound off" on a press: the row's name follows, the switch shows the state)
+        if (!named.has(b)) { named.add(b); new MutationObserver(() => nameIt(b)).observe(b, { childList: true, characterData: true, subtree: true }); }
+      }
+      for (const select of part.querySelectorAll('select')) {
+        const label = select.closest('label');
+        const pick = onOffPicker([...select.options].map((o) => [o.value, o.textContent]));
+        if (!pick || !label || label.previousElementSibling?.classList.contains('ml-proxy')) continue;
+        const proxy = el('button', { type: 'button', className: 'ml-switch ml-proxy' });
+        proxy.dataset.mlLabel = switchLabel(label.querySelector('span')?.textContent ?? select.getAttribute('aria-label') ?? '');
+        proxy.title = select.title || '';
+        const sync = () => proxy.setAttribute('aria-pressed', String(select.value === pick.on));
+        proxy.onclick = () => { select.value = select.value === pick.on ? pick.off : pick.on; select.dispatchEvent(new Event('change', { bubbles: true })); sync(); };
+        select.addEventListener('change', sync);
+        sync();
+        label.before(proxy);
+        label.classList.add('ml-gone');
+      }
+    }
+    $('opt-settings')?.parentElement?.classList.add('ml-settings');
+    // (the time-and-weather row has a button for every weather: the picker stays for the V key, out of sight)
+    const weatherLabel = $('weather')?.closest('label');
+    if (weatherLabel) weatherLabel.classList.toggle('ml-gone', Boolean(options.querySelector('.mc-time-row button')));
+  }
+
   // ------------------------------------------------------------ key names follow what the player holds
   let device = null;
   function names() {
@@ -261,7 +312,7 @@ export function attachMenuLayers({ $ = (id) => document.getElementById(id), trai
     if (!open) { if (confirming) openQuit(false); return; }
     takeName(); mark(); show('drive'); device = null; names();
     // (after menu-clean's own fold on this open, which watches the same attribute)
-    setTimeout(() => { if (!options.hidden) { arrangeDrive(); mark(); show(tab); } }, 0);
+    setTimeout(() => { if (!options.hidden) { arrangeDrive(); mark(); dressSettings(); show(tab); } }, 0);
     // (what the player holds can change while the menu is up: a look twice a second, only while it is open)
     ticker = setInterval(names, 500);
   }
@@ -296,6 +347,7 @@ export function attachMenuLayers({ $ = (id) => document.getElementById(id), trai
     info: () => ({ tab, tabs: visibleTabs(), confirming, device, quit: quitBtn.textContent, resume: resumeBtn.textContent, name: whoName.textContent,
       drive: [...($('opt-drive')?.parentElement?.children ?? [])].filter((n) => n.id && n.tagName !== 'H2' && !n.classList.contains('ml-gone') && !n.hidden).map((n) => n.id),
       parts: [...options.children].filter((n) => n.dataset.mlTab).map((n) => [n.id || n.getAttribute('aria-labelledby') || n.className, n.dataset.mlTab]),
+      switches: [...options.querySelectorAll('button.ml-switch')].map((b) => [b.id || b.dataset.mlLabel, b.dataset.mlLabel, b.getAttribute('aria-pressed') === 'true']),
       sync: sync.state.last }),
     show, openQuit, sync,
   };

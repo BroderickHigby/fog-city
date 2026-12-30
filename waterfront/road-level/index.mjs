@@ -6,15 +6,15 @@ import { benchSource } from '../city-surfaces/road-bench.mjs';
 import { gradedSource } from '../marine-drive/index.mjs';
 import { somaSource } from '../soma-streets/grade.mjs';
 import { bryantShare, bryantSource } from '../bay-bridge/bryant-grade.mjs';
-import { unpackStreets } from './pack.mjs';
+import { eachStreet } from './pack.mjs';
 import { LEVEL_M, indexStations, levelHeights } from './surface.mjs';
 import { STATIONS } from './stations.mjs';
 import { gradeHighway, gradesTile } from '../highway/index.mjs';
 
 let index = null;
-const tiles = () => index ??= indexStations(unpackStreets(STATIONS));
+const tiles = () => index ??= indexStations(eachStreet(STATIONS));
 /** For the bake: the world as it is without them (''), or with others. */
-export const useStations = text => { index = indexStations(text ? unpackStreets(text) : []); };
+export const useStations = text => { index = indexStations(text ? eachStreet(text) : []); };
 const sources = new WeakMap();
 /** {original, changed}: the shipped ground under a levelled field, and its 10 m cells that moved. */
 export const levelSource = field => sources.get(field);
