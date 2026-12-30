@@ -42,7 +42,7 @@ import { sportsVehicles } from '../street-vehicles.mjs';
 import { DAX_FILE } from '../occupants/roster.mjs';
 import { TAKE_SPEED } from '../any-car/rules.mjs';
 import { GO_TICK } from './state.mjs';
-import { BOOST, createBoost, gainBoost, firing, pipsReady, createLaunch, stepLaunch, LAUNCH, inSlipstream, nearMisses } from './boost.mjs';
+import { BOOST, createBoost, gainBoost, firing, pipsReady, createLaunch, stepLaunch, LAUNCH, inSlipstream, nearMisses, catchUpUnits, cellLine } from './boost.mjs';
 import { createDrift, stepDrift } from './drift.mjs';
 import { createRaceCar, stepRaceCar, settleRaceCar, wallSinOf } from './race-car.mjs';
 import { layoutPickups, crosswalksNear, createPickups, stepPickups } from './pickups.mjs';
@@ -357,7 +357,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   let graceUntil = -1, respawns = 0;
   // Help for a car that is stuck or off the course (drive notes 2026-11-29, item 1): course.mjs raceHelp.
   let help = createHelp();
-  const stats = { bursts: 0, kicks: 0, best: 0, driftSeconds: 0, gained: {}, launch: null, daxCells: 0, daxBursts: 0, daxHits: 0, daxSpins: 0, daxResets: 0, steals: 0, rivalResets: [] };
+  const stats = { bursts: 0, kicks: 0, best: 0, driftSeconds: 0, gained: {}, launch: null, daxCells: 0, daxBursts: 0, daxHits: 0, daxSpins: 0, daxResets: 0, steals: 0, rivalResets: [], catchUp: 0 };
   // The race moves (moves.mjs): what the player's car did since the last step, the push this tick, the last stretch's word.
   // (the last tick a trainer rider asked for his race (trainerRace): the field races him honestly, field.mjs rivalDrive)
   let honestUntil = -1;
@@ -368,7 +368,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     car3 = createRaceCar(0);
     launch = createLaunch();
     slipSeconds = 0; nearCount = 0; nearMemory = new Map(); graceUntil = -1; respawns = 0; help = createHelp();
-    Object.assign(stats, { bursts: 0, kicks: 0, best: 0, driftSeconds: 0, gained: {}, launch: null, daxCells: 0, daxBursts: 0, daxHits: 0, daxSpins: 0, daxResets: 0, rivalResets: [] });
+    Object.assign(stats, { bursts: 0, kicks: 0, best: 0, driftSeconds: 0, gained: {}, launch: null, daxCells: 0, daxBursts: 0, daxHits: 0, daxSpins: 0, daxResets: 0, rivalResets: [], catchUp: 0 });
   }
   // (the opening race: little to read, owner 2026-12-24. The bottles by the speed flash; only the last stretch is said in words)
   function pay(kind, text, level) { if (course.opening && kind !== 'stretch') boostHud.flash(); else boostHud.pay(kind === 'stretch' ? 'move' : kind, text, level); }
@@ -826,9 +826,17 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       for (const it of others) if (!loose.has(it.key)) takers.push({ who: it.key, x: it.d.car.x, z: it.d.car.z });
       const pk = stepPickups(pickups, takers, state.tick);
       pickups = pk.pickups;
+      // (the comeback, issue 853: how far the player trails the leader of the field on the course, for a blue cell's worth)
+      let leadBest = daxDriving() ? dax.progress.best : -Infinity;
+      for (const it of others) if (!loose.has(it.key)) leadBest = Math.max(leadBest, it.d.progress.best);
+      const behindM = Number.isFinite(leadBest) ? leadBest - you.best : 0;
       for (const t of pk.taken) {
         pickupsView.collected(t.id);
-        if (t.who === 'player') { audio()?.effect?.('pickup', t.type === 'gold'); gain(t.units, t.type === 'gold' ? 'gold' : 'cell'); pay(t.type === 'gold' ? 'gold' : 'cell', t.type === 'gold' ? 'Gold NOS · 4 bottles' : 'NOS +25'); nosHint.took(t); }
+        if (t.who === 'player') {
+          const units = t.type === 'gold' ? t.units : Math.max(t.units, catchUpUnits(behindM));
+          audio()?.effect?.('pickup', t.type === 'gold'); gain(units, t.type === 'gold' ? 'gold' : 'cell'); pay(t.type === 'gold' ? 'gold' : 'cell', t.type === 'gold' ? 'Gold NOS · 4 bottles' : cellLine(units)); nosHint.took(t);
+          if (units > t.units) stats.catchUp = (stats.catchUp ?? 0) + units - t.units;
+        }
         else if (t.who === 'dax') { dax = daxGain(dax, t.units, t.type); stats.daxCells++; }
         else { const i = others.findIndex((it) => it.key === t.who); if (i >= 0) others[i] = { ...others[i], d: daxGain(others[i].d, t.units, t.type) }; }
       }
