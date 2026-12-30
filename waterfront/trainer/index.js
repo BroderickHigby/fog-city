@@ -82,11 +82,12 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     clipsAsked = true;
     import('../clips/index.js').then((m) => { clips = m.createClips({ force: forceClips, onChange: () => menuView?.refresh(), notice: (t) => hud.notice(t) }); menuView?.refresh(); }).catch((e) => console.warn('Clips unavailable', e));
   }
-  /** Once a drawn frame (main.js): { canvas, dt, phase, left, speed }. Costs nothing without a trainer and Strava. */
+  /** Once a drawn frame (main.js): { canvas, dt, phase, left, speed }, or null when the player is not driving. Costs nothing without a trainer and Strava. */
   function film(f) {
+    if (!f || !settings.clips) { clips?.stop(); clipsAt = -Infinity; return; }
     if (now() - clipsAt > 5000) { // (the look at the stored sign-in, now and then)
       clipsAt = now();
-      clipsOn = settings.clips && (forceClips ? Boolean(source()) : source() === 'trainer' && Boolean(strava?.view().connected));
+      clipsOn = forceClips ? Boolean(source()) : source() === 'trainer' && Boolean(strava?.view().connected);
       if (clipsOn) loadClips();
     }
     if (!clips) return;

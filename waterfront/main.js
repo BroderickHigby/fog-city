@@ -4138,7 +4138,7 @@ async function start() {
       lastSettleDraw = performance.now();
       photoFades = false;
       if (frameOnce) frameOnce.onceAFrame(() => sceneLook.render(scene, camera)); else sceneLook.render(scene, camera);
-      if (mode === 'driver') trainer.film({ canvas: renderer.domElement, dt: raw, phase: race.phase(), left: race.leftM(), speed: Math.max(0, car.speed) }); // (short clips for a rider's Strava: clips/)
+      trainer.film(mode === 'driver' ? { canvas: renderer.domElement, dt: raw, phase: race.phase(), left: race.leftM(), speed: Math.max(0, car.speed) } : null); // (short clips for a rider's Strava: clips/)
       if (canvasCovered()) unseenLine?.sent(); else unseenLine?.clear();
       airPhase.sends = (airPhase.sends ?? 0) + 1; // (a question to the graphics process waits for a picture: air-perf/ready-made.mjs)
       // (what the player's car mirrors, from this frame's place: the paint shows it in the next picture)

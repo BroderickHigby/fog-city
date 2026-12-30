@@ -18,7 +18,10 @@ function openStore() {
   });
   const store = async (mode) => (await opened).transaction('clips', mode).objectStore('clips');
   return {
-    put: async (clip) => ask((await store('readwrite')).put(clip)),
+    put: async (clip) => { // (a full disk can also show only when the whole write is closed off)
+      const s = await store('readwrite'), t = s.transaction;
+      return new Promise((ok, no) => { t.oncomplete = () => ok(); t.onabort = t.onerror = () => no(t.error ?? new Error('not written')); s.put(clip); });
+    },
     all: async () => (await ask((await store('readonly')).getAll())).sort((a, b) => b.at - a.at),
     remove: async (id) => ask((await store('readwrite')).delete(id)),
   };
@@ -58,9 +61,15 @@ export function createClips({ force = false, onChange = () => {}, notice = () =>
     if (t.drop || !(t.seconds >= 5) || !t.chunks.length) return;
     const clip = { id: 'c' + t.at.toString(36), at: t.at, why: t.why, seconds: t.seconds, blob: new Blob(t.chunks, { type: 'video/mp4' }) };
     try {
-      await store.put(clip);
+      const old = await store.all();
+      while (old.length >= CLIP.keep) await store.remove(old.pop().id);
+      for (;;) {
+        try { await store.put(clip); break; } catch (e) { // (the disk is full: the oldest clips make room)
+          if (!old.length) throw e;
+          await store.remove(old.pop().id);
+        }
+      }
       ofRide++;
-      for (const old of (await store.all()).slice(CLIP.keep)) await store.remove(old.id);
     } catch (e) { console.warn('Clips: not kept', e); }
     load();
   }
