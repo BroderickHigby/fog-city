@@ -11,6 +11,7 @@
 //
 // A file that is needed sooner does not wait for one of these. They go with the lowest priority: a server that speaks HTTP/2 or 3 sends
 // the others first. And only as many go at once as the line brings in SHARE_MS, for a server that sends all of them side by side.
+import { QUICK } from './line-seen.mjs';
 import { plainGet } from './shared-fetch.mjs';
 
 /** Files at once on a quick line. (A browser opens six ways to a server that speaks HTTP/1.1: the near street keeps two.) */
@@ -22,13 +23,7 @@ const FILE_BYTES = 1e6;
 /** Bytes a second (8 Mbit/s). On a slower line the near street has all of it. */
 export const SLOW = 1e6;
 
-/**
- * Bytes a second (40 Mbit/s). A slower line has no rest to fill: there the loading picture waits for the line, not for the page. So only the
- * near street's own files come before their turn, and none of the first half minute's takes the line from them. (With 12 Mbit/s in Golden
- * Gate Park 28 MB of those came first, and the picture stood twice as long, 2026-12-30.)
- */
-export const QUICK = 5e6;
-/** Which of these held files may come before their turn? turns: [{ first: the near street's own, next: of the first half minute }, ...]. */
+/** Which of these held files may come before their turn? On a slow line only the near street's own. turns: [{ first: is it one of them, next: of the first half minute }, ...]. */
 export const beforeTurn = (turns, rate) => turns.filter(({ first, next }) => first || (next && rate >= QUICK));
 
 /** Files that may be on the line together before their turn. `rate`: bytes a second that the line brings, 0 while nobody knows it. */

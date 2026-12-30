@@ -104,7 +104,7 @@ const small = createSmallPictures({
 /** A small copy of a picture (a Blob), or null when there is none or its full picture is in. `full()` gets the file's bytes. */
 export const smallPicture = (key, full) => (small.has(key)
   ? small.get(key, async () => new Blob([await full()])).catch(full) : null);
-const street = createNearFirst({ policy: POLICY, rules, viewer: () => viewer?.(), way: () => globalThis.__fcAirPhase?.way ?? null, standIn: small.has });
+const street = createNearFirst({ policy: POLICY, rules, viewer: () => viewer?.(), way: () => globalThis.__fcAirPhase?.way ?? null, standIn: small.has, rate: () => line?.rate() ?? 0 });
 /** The near city is in (city.js settledNear): the files that waited for it go. */
 export const nearStreetIn = () => { street.finish(); };
 /** Is the city round the player built, at this moment (main.js, once per frame)? The loading picture waits for no file that is asked for then. */
@@ -164,11 +164,9 @@ function pump() {
   const now = performance.now();
   if (!street.room && now - lookedAt < LOOK_MS) return;
   lookedAt = now;
-  const turns = inOrder();
-  // (behind the picture the full models of the start's view only, for the first half minute all that has a turn, then the rest too)
-  const least = globalThis.__fcAirPhase?.ahead ? 1 : picture > 0 && now - picture < NEAR_ALONE_MS ? 3 : 0;
-  for (const turn of turns) {
-    if (!turn.first && (!street.room || turn.next < least)) break;
+  const when = { ahead: globalThis.__fcAirPhase?.ahead, behind: picture > 0 && now - picture < NEAR_ALONE_MS };
+  for (const turn of inOrder()) {
+    if (!street.lets(turn, when)) break;
     letGo(turn);
   }
 }

@@ -3,6 +3,12 @@
 
 /** Files of so many bytes tell how quick the connection is. */
 const SEEN_FROM = 150e3;
+/**
+ * Bytes a second (40 Mbit/s). A slower line has no rest to fill: there the loading picture waits for the line, not for the page. So only the near
+ * street's own files come until it has gone, and none of the first half minute's takes the line from them (./near-first.mjs lets, ./beforehand.mjs
+ * beforeTurn). In Golden Gate Park with 12 Mbit/s 9 MB of car bodies came first, and the picture stood nine seconds longer (2026-12-30).
+ */
+export const QUICK = 5e6;
 
 /**
  * Bytes a second that the connection gives at least: the files that came, over the time in which any of them was coming (0: too little to

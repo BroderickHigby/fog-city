@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { readFileSync } from 'node:fs';
-import { FIRST_M, FULL_LOOK_MS, FULL_MS, NEAR_ALONE_MS, NEAR_STUCK_MS, REST_AT_ONCE, createNearFirst, inPicture } from './near-first.mjs';
+import { FIRST_M, FULL_LOOK_MS, FULL_MS, NEAR_ALONE_MS, NEAR_STUCK_MOST_MS, NEAR_STUCK_MS, REST_AT_ONCE, createNearFirst, inPicture } from './near-first.mjs';
 import { distanceTo, makeClassifier } from './policy.mjs';
 import { usedAt } from './used-at.mjs';
 import { OPENING } from './opening-plan.mjs';
@@ -11,9 +11,9 @@ const policy = JSON.parse(fs.readFileSync(new URL('./policy.json', import.meta.u
 const rules = makeClassifier(policy, { base: 'http://127.0.0.1:4173/' });
 const FERRY = { x: -30, y: 4, z: -60 }, MARINA = { x: -4078, y: 4, z: -999 };
 function bench(at = FERRY) {
-  const alarms = [], clock = { ms: 0 };
-  const street = createNearFirst({ policy, rules, viewer: () => at, after: (fn, ms) => alarms.push([fn, ms]), now: () => clock.ms });
-  return { street, alarms, clock };
+  const alarms = [], clock = { ms: 0 }, line = { rate: 0 };
+  const street = createNearFirst({ policy, rules, viewer: () => at, rate: () => line.rate, after: (fn, ms) => alarms.push([fn, ms]), now: () => clock.ms });
+  return { street, alarms, clock, line };
 }
 const turn = () => new Promise((r) => setImmediate(r));
 
@@ -140,6 +140,32 @@ test('the rest of the city goes a few files at a time, and not beside a file of 
   assert.equal(street.room, true);
 });
 
+test('a large file of the near street that is still on its way does not hang: nothing goes in front of it', async () => {
+  const { street, clock, line } = bench();
+  line.rate = 1.5e6; // (12 Mbit/s. The start in Golden Gate Park sees the Academy of Sciences, 3.7 MB, and waited for it behind 9 MB of car bodies.)
+  street.finish();
+  let mask, academy;
+  street.track(new Promise((r) => { mask = r; })); street.track(new Promise((r) => { academy = r; }));
+  clock.ms += NEAR_STUCK_MS - 500;
+  mask(); await turn(); // (the line brings something: it works)
+  clock.ms += NEAR_STUCK_MS - 500;
+  assert.equal(street.room, false, 'the last file came less than six seconds ago');
+  academy(); await turn();
+  assert.equal(street.room, true);
+
+  // On a phone line of 3.4 Mbit/s that file alone takes nine seconds.
+  line.rate = 0.425e6;
+  street.track(new Promise(() => {}));
+  clock.ms += 10_000;
+  assert.equal(street.room, false, 'it may still be on its way');
+  clock.ms += 10_001;
+  assert.equal(street.room, true, 'one that never comes holds nothing up for ever');
+  line.rate = 0.01e6;
+  street.track(new Promise(() => {}));
+  clock.ms += NEAR_STUCK_MOST_MS + 1;
+  assert.equal(street.room, true, 'however slow the line is');
+});
+
 test('what stands behind the player goes first too, but the picture does not wait for it', () => {
   // (he looks north, -z; the picture is as wide as it is far away: 45 degrees to each side)
   const v = { x: 0, y: 4, z: 0, dx: 0, dz: -1, side: 1 };
@@ -178,9 +204,9 @@ test('the picture waits for the files that are still on the line', async () => {
 
 /** A start whose first half minute goes north; the camera behind the car looks that way. */
 function wayBench() {
-  const way = Array.from({ length: 37 }, (_, i) => ({ x: FERRY.x, z: FERRY.z - 25 * i, heading: 0 })), clock = { ms: 0 }, now = { way };
+  const way = Array.from({ length: 37 }, (_, i) => ({ x: FERRY.x, z: FERRY.z - 25 * i, heading: 0 })), clock = { ms: 0 }, now = { way }, line = { rate: 0 };
   const eye = { x: FERRY.x, y: 6, z: FERRY.z + 7, dx: 0, dz: -1, side: 1 };
-  return { way, clock, now, eye, street: createNearFirst({ policy, rules, viewer: () => eye, way: () => now.way, now: () => clock.ms }) };
+  return { way, clock, now, eye, line, street: createNearFirst({ policy, rules, viewer: () => eye, way: () => now.way, rate: () => line.rate, now: () => clock.ms }) };
 }
 const SEDAN = 'models/waterfront-fleet/sedan.lod0.glb', WALKER = 'models/crowd/Male_Adult_04.glb';
 
@@ -200,6 +226,25 @@ test('the full models of the start come before what stands along the way of the 
   assert.deepEqual(turns(), [3, 3, 2, 2, 2, 1, 0, 0]);
   now.way = null;
   assert.deepEqual(turns(), [0, 0, 0, 0, 0, 0, 0, 0], 'where nobody knows the way, nothing has a turn');
+});
+
+test('on a slow line only the near street\'s own files go while the loading picture stands, and it waits for no full model', () => {
+  const { street, line } = wayBench();
+  street.finish();
+  const tile = { first: true, next: 0 }, car = { first: false, next: 3 }, bench = { first: false, next: 2 }, far = { first: false, next: 0 };
+  // Behind the picture; behind it while the way of the first half minute is made; in that half minute; later.
+  const go = () => [{ behind: true }, { behind: true, ahead: true }, { ahead: true }, {}].map((when) => [tile, car, bench, far].filter((turn) => street.lets(turn, when)).length);
+  for (const mbps of [0, 50, 100, Infinity]) { // (0: nobody knows)
+    line.rate = mbps * 1e6 / 8;
+    assert.deepEqual(go(), [2, 3, 3, 4], mbps + ' Mbit/s');
+    assert.equal(wayBench().street.waitsFull([SEDAN]), 1);
+  }
+  for (const mbps of [3.4, 12, 25]) {
+    line.rate = mbps * 1e6 / 8;
+    assert.deepEqual(go(), [1, 1, 3, 4], mbps + ' Mbit/s');
+    assert.equal(street.waitsFull([SEDAN]), 0, 'it would wait for a file that does not come');
+  }
+  assert.match(readFileSync(new URL('./index.js', import.meta.url), 'utf8'), /if \(!street\.lets\(turn, when\)\) break;\n\s+letGo\(turn\);/, 'the gate asks');
 });
 
 test('the picture waits for the full models of the start while they come quickly', async () => {
