@@ -8,7 +8,7 @@ import { GUNS } from '../../../../../waterfront/robot-uprising/guns.mjs';
 import { MPH } from './car-numbers.mjs';
 
 export const RAY = GUNS.find((g) => g.name === 'Ray gun');
-const SHOTGUN = GUNS.find((g) => g.id === 'shotgun');
+const SHOTGUN = GUNS.find((g) => g.id === 'shotgun'), PISTOL = GUNS.find((g) => g.id === 'pistol');
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 /** Radians that the sight turns for one pixel of the mouse, and the most pixels that the game takes from one move (robot-uprising/aim.js). */
@@ -55,7 +55,7 @@ export const gunLook = (s) => s.eval(() => {
   return { t: +(i.simTick / 60).toFixed(2), eye: i.camera, onFoot: Boolean(i.onFoot), y: i.onFoot?.y ?? i.car.y, speed: +i.car.speed.toFixed(2), car: { x: i.car.x, z: i.car.z, heading: i.car.heading }, cents: i.earnings.cents, race: i.race.phase,
     gun: g?.gun ?? null, there: Boolean(g), offered: Boolean(g?.offered), low: Boolean(g?.low), aim: g ? { yaw: g.aim.yaw, pitch: g.aim.pitch } : null, robots: g?.robots ?? 0, broken: g?.broken ?? 0, health: g?.health ?? null, best: g?.best ?? 0,
     shots: g?.shots ?? 0, hits: g?.hits ?? 0, tracers: g?.effects?.tracers ?? 0, burning: all.filter((r) => r.fire > .05 && r.phase !== 'down').length || (g?.effects?.burning ?? 0), target: g?.target ?? null, nearest: live[0] ?? null, near: live.slice(0, 12), ready: live.length,
-    kind: g?.kind ?? null, drum: g?.cell ?? null, charge: g?.charge ?? null, reloading: (g?.reload ?? null) !== null, raised: g?.zoom ?? null, resets: i.resetHint?.padResets ?? 0, wave: g?.wave ?? 0, pause: g?.phase === 'rest', beaten: g?.beaten ?? null, rest: g?.rest ?? 0, word: shown('gun-beaten'), paid: g?.pay?.cents ?? 0, owed: g?.pay?.owed ?? 0, fromCar: i.onFoot ? +Math.hypot(i.onFoot.x - i.car.x, i.onFoot.z - i.car.z).toFixed(1) : 0, count: shown('gun-count'),
+    kind: g?.kind ?? null, drum: g?.cell ?? null, charge: g?.charge ?? null, ammo: g?.ammo ? { left: g.ammo.left, spare: g.ammo.spare } : null, reloading: (g?.reload ?? null) !== null, raised: g?.zoom ?? null, resets: i.resetHint?.padResets ?? 0, wave: g?.wave ?? 0, pause: g?.phase === 'rest', beaten: g?.beaten ?? null, rest: g?.rest ?? 0, word: shown('gun-beaten'), paid: g?.pay?.cents ?? 0, owed: g?.pay?.owed ?? 0, fromCar: i.onFoot ? +Math.hypot(i.onFoot.x - i.car.x, i.onFoot.z - i.car.z).toFixed(1) : 0, count: shown('gun-count'),
     hint: shown('gun-hint'), box: document.querySelector('#gun-box:not([hidden]) kbd.on')?.dataset.gun ?? null, over: shown('gun-over') };
 });
 /** The game goes on by one picture (a tenth of a second) and stands still again. (Holds count: a hand that changes the gun in the middle of a fight holds the game a second time, and every hold has to let go for that picture.) */
@@ -156,11 +156,40 @@ export function harmed(before, now, full) {
   const was = new Map(before.map((r) => [r.id, r]));
   return now.filter((r) => { const b = was.get(r.id); return r.hp < (b?.hp ?? full) || (r.phase === 'down' && b?.phase !== 'down'); }).map((r) => r.id);
 }
+/** The shots that he has for the gun in his hand. Endless in a game without limited ammo, where the shotgun and the pistol never run dry. */
+export const shotsLeft = (v) => (v.ammo ? v.ammo.left + v.ammo.spare : Infinity);
 /**
- * The gun that a player changes to now, or null: he keeps the one in his hand. The ray gun's battery holds 126 shots and then gives some two
- * a second, a tenth of what a long wave takes. The shotgun needs no battery, and the ray gun charges while it is away.
+ * The gun that a player changes to now, or null: he keeps the one in his hand. `charge` is what the ray gun has, 0 to 1. With an empty ray gun he takes the
+ * shotgun, and with limited ammo (robot-uprising/guns.mjs AMMO) the pistol after that one; the ray gun again when it is half full. Without limited ammo it
+ * charges while it is away; else a blue pack fills all three.
  */
-export const betterGun = (v) => (v.gun === RAY.id && v.charge < .06 ? SHOTGUN : v.gun === SHOTGUN.id && v.charge > .5 ? RAY : null);
+export function betterGun(v) {
+  if (v.gun === RAY.id) return v.charge < .06 ? SHOTGUN : null;
+  if (v.gun === SHOTGUN.id) return v.charge > .5 ? RAY : shotsLeft(v) < 1 ? PISTOL : null;
+  return v.gun === PISTOL.id && v.ammo && v.charge > .5 ? RAY : null;
+}
+/** Does he go for a blue pack now? In the pause between two waves when a quarter of the ray gun's shots is gone, in a fight when no gun has a shot left. */
+export const needsPack = (v) => Boolean(v.ammo) && (v.pause ? v.charge < .75 : shotsLeft(v) < 1 && !betterGun(v));
+/**
+ * Runs to the nearest blue pack and through it, as a player does: the sight on it, W and Shift down (robot-uprising/packs.mjs). { metres, seconds, carried }: how
+ * far it was, and whether he had to be set down before it because a car or a wall stood in his way for `seconds`. Null when no pack floats there, or he has none after all.
+ */
+export async function fetchPack(s, hands, seconds = 9) {
+  const from = await gunLook(s), full = (v) => v.charge > .98 || !v.gun;
+  const pack = await s.eval(() => { const w = window.__waterfront, me = w.info().onFoot; return me && w.guns.info().packs.map((p) => ({ x: p.x, y: p.y, z: p.z, metres: Math.hypot(p.x - me.x, p.z - me.z) })).sort((a, b) => a.metres - b.metres)[0]; });
+  if (!pack) return null;
+  const run = async (limit) => {
+    await s.page.keyboard.down('Shift'); await hands.gas(true);
+    try { return await wait(s, full, limit, (v) => hands.aim(toRobot(v.eye, v.aim, { ...pack, y: pack.y - 1.1 }))); } finally { await hands.gas(false); await s.page.keyboard.up('Shift'); }
+  };
+  let v = await run(seconds), carried = false;
+  if (!v) {
+    carried = true;
+    await s.eval((p) => { const w = window.__waterfront, me = w.info().onFoot, h = Math.atan2(p.x - me.x, -(p.z - me.z)); w.guns.aim(h, 0); return w.placeWalker(p.x - Math.sin(h) * 2.5, p.z + Math.cos(h) * 2.5, h, true); }, pack);
+    v = await run(4);
+  }
+  return v?.gun ? { metres: Math.round(pack.metres), seconds: +(v.t - from.t).toFixed(1), carried } : null;
+}
 /** The robot that a careful hand stays with for as long as it stands, however near another one comes. */
 export const only = (near, before) => near.find((r) => r.id === before) ?? near[0] ?? null;
 /** A careful finger: only while the sight is on that robot, and not before the last shot has landed (a bolt flies for a twelfth of a second). `shotAt`: when the last one went. */

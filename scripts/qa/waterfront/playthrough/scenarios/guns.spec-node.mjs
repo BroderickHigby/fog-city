@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAim } from '../../../../../waterfront/robot-uprising/aim.js';
-import { betterGun, finger, fromSeat, harmed, mark, mouseMoves, only, scenarios, stickFor, taps, toRobot } from './guns.mjs';
+import { betterGun, finger, fromSeat, harmed, mark, mouseMoves, needsPack, only, scenarios, stickFor, taps, toRobot } from './guns.mjs';
 
 const near = (a, b, by = 1e-6) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
 /** The game's own sight, on a page of nothing: `send(type, event)` is what the browser would tell it. */
@@ -117,4 +117,20 @@ test('with an empty battery he takes the shotgun, and the ray gun again when it 
   assert.equal(betterGun(v('shotgun', .55))?.id, 'ray');
   assert.equal(betterGun(v('pistol', .02)), null); // (a gun that somebody chose stays)
   assert.equal(betterGun(v(null, .02)), null);
+});
+
+test('with limited ammo he takes the next gun that has a shot left, goes for a blue pack when none has, and takes the ray gun again after it', () => {
+  const v = (gun, charge, left, spare, pause = false) => ({ gun, charge, pause, ammo: { left, spare } });
+  assert.equal(betterGun(v('ray', .05, 4, 0))?.id, 'shotgun');
+  assert.equal(betterGun(v('shotgun', .05, 2, 0)), null);
+  assert.equal(betterGun(v('shotgun', .05, 0, 6)), null); // (a magazine goes in)
+  assert.equal(betterGun(v('shotgun', .05, 0, 0))?.id, 'pistol');
+  assert.equal(betterGun(v('pistol', .05, 0, 0)), null);
+  assert.equal(betterGun(v('pistol', 1, 12, 36))?.id, 'ray');
+  assert.equal(needsPack(v('pistol', .05, 0, 0)), true);
+  assert.equal(needsPack(v('shotgun', .05, 0, 0)), false); // (the pistol first)
+  assert.equal(needsPack(v('ray', .3, 9, 18)), false);
+  assert.equal(needsPack(v('ray', .3, 9, 18, true)), true); // (in the pause he fills up)
+  assert.equal(needsPack(v('ray', .9, 9, 72, true)), false);
+  assert.equal(needsPack({ gun: 'shotgun', charge: .02, pause: true }), false); // (a game without limited ammo)
 });
