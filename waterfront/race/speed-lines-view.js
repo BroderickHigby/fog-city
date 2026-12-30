@@ -1,13 +1,15 @@
 // The speed lines' screen layer: one canvas over the game, drawn only while the lines show (speed-lines.mjs has
 // the rules). It is drawn at half the screen's size and stretched (soft streaks need no more), and it is hidden,
-// not just clear, when the level is 0, so it costs nothing in ordinary driving.
+// not just clear, when the level is 0, so it costs nothing in ordinary driving. Plain alpha, not mix-blend-mode:screen
+// (until 2026-12-30): white over the street is the same either way, and a blended layer the size of the screen made
+// the browser copy the whole game picture for it every frame from 50 mph on (frame drops at speed, 2026-12-29).
 import { createSpeedLines, stepSpeedLines, speedLineShapes } from './speed-lines.mjs';
 
 export function createSpeedLinesView(doc = globalThis.document) {
   if (!doc?.body) return null;
   const el = doc.createElement('canvas');
   el.id = 'race-speed-lines';
-  el.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:6;display:none;mix-blend-mode:screen';
+  el.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:6;display:none';
   doc.body.append(el);
   const g = el.getContext('2d');
   const state = createSpeedLines();

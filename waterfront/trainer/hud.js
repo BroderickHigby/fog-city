@@ -4,7 +4,7 @@ import { miles, kcal, averageWatts, zone, ZONE_COLORS } from './ride.mjs';
 
 const CSS = `
 #trainer-hud{position:absolute;right:24px;bottom:142px;z-index:6;min-width:208px;padding:10px 12px 9px;border-radius:10px;
-  background:rgba(12,16,20,.78);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#eef2f5;
+  background:rgba(12,16,20,.86);color:#eef2f5;
   font:500 12px/1.25 system-ui,-apple-system,"Segoe UI",sans-serif;pointer-events:none;box-shadow:0 6px 22px rgba(0,0,0,.28)}
 #trainer-hud[hidden]{display:none}
 #trainer-hud .th-top{display:flex;align-items:baseline;gap:8px}
@@ -20,6 +20,9 @@ const CSS = `
 #trainer-hud .th-status:empty{display:none}
 #trainer-hud .th-hint{margin-top:8px;padding:6px 8px;border-radius:6px;background:#f2c230;color:#0b0f12;font:800 13px/1.25 system-ui,sans-serif;max-width:230px}
 #trainer-hud .th-hint:empty{display:none}
+/* (the race's own words at the right, "Passed Ana · 7th" and "Grab the NOS", would lie on this card: with it up they stand beside it) */
+@media (pointer:fine) and (min-width:900px){body:has(#trainer-hud:not([hidden])) #hud #race-pay{right:296px;bottom:156px}
+  body:has(#trainer-hud:not([hidden])) #race-nos-hint{right:296px;bottom:200px}}
 @media (max-width:700px){#trainer-hud{right:12px;bottom:96px;min-width:170px}#trainer-hud .th-watts{font-size:30px}}
 `;
 

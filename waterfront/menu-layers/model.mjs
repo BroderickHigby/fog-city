@@ -107,7 +107,7 @@ export function quitPlan(ride, device) {
     return { title: 'End your ride?', line: `Your ride goes to Strava${ride.athlete ? ' (' + ride.athlete + ')' : ''}, then the game goes back to the start screen.`, go: choose('Save ride and quit'), stay };
   }
   if (ride?.recording) {
-    return { title: 'End your ride?', line: 'Your ride is kept on this computer and goes to Strava once you connect it (Trainer → Strava). Then the game goes back to the start screen.', go: choose('Save ride and quit'), stay };
+    return { title: 'End your ride?', line: 'Your ride is kept on this computer and goes to Strava by itself once you connect it. Connect now, or save it as a file for strava.com/upload. Then the game goes back to the start screen.', go: choose('Save ride and quit'), stay };
   }
   return { title: 'Quit this drive?', line: 'The game goes back to the start screen. Your money, cars and best times stay.', go, stay };
 }
@@ -117,7 +117,7 @@ export function savedLine(r) {
   if (!r) return 'Going back to the start screen…';
   if (r.sent) return 'Saved to Strava. Going back to the start screen…';
   if (r.connected) return 'Strava did not answer: the ride waits on this computer and goes next time. Going back to the start screen…';
-  if (r.ride || r.waiting) return 'Your ride is kept on this computer. Connect Strava in Trainer to send it. Going back to the start screen…';
+  if (r.ride || r.waiting) return 'Your ride is kept on this computer and goes to Strava once you connect it (Connect your Strava on the start screen). Going back to the start screen…';
   return 'Going back to the start screen…';
 }
 
