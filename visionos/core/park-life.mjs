@@ -83,7 +83,7 @@ const SHAPE_INDEX = new Map(PARK_SHAPES.map((k, i) => [k, i]));
  * The game's figure drawing with its parts kept: figures.js's own person, dog and duck (and their
  * limb, framed and ball) write through `put`, which this keeps as [shape, X, Y, Z, P, colour].
  */
-function partRecorder() {
+export function partRecorder() {
   const fig = Object.create(Figures.prototype);
   let parts = [];
   fig.put = (key, X, Y, Z, P, color) => { parts.push([SHAPE_INDEX.get(key), X, Y, Z, P, color]); };

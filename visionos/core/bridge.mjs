@@ -236,7 +236,7 @@ export function createBridge(sliceText, options = {}) {
      * type indexes them), prop (numbers a prop takes in parkPropPoses), version, groups: [{ id,
      * activity, venue, origin [x, y, z], members: [[[shape, r, g, b], ...], ...] }] }, or "null".
      */
-    parkLifeVersion: () => core.parkLife?.version ?? -1,
+    parkLifeVersion: () => core.parkLifeVersion(),
     parkLife: () => JSON.stringify(core.parkLifeInfo()),
     /**
      * The park's groups' parts as the last tick posed them (drive-core.mjs parkLifePacked), in the

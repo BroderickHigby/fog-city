@@ -1558,6 +1558,25 @@ Only rendering, head tracking, comfort and native input live in Swift.
   the street before and after the knocks are given them, a car driven into a stand tick for tick
   against the game's knocks, the core asking them through the Hyde pier, and the cab driven into
   a stand with the app told where it lies.
+- **Jefferson Street's sidewalk crowd** (Dec 30, CORE_VERSION 66). The game fills the same street
+  with 105 people (`wharf-west/crowd.js`): 84 walking its two sidewalks, 15 queueing at the six crab
+  stands and six by the crab wheel's sign, two of them with their hands raised for a picture (as the
+  game poses its figures; it draws phones only in its skinned bodies' hands), drawn as figures
+  within 230 m of the camera, and those within 70 m handed to the crowd's tumble (`near-crowd.js`
+  `crowdFolks`, in `promenade.state.others` after the run club's and the park groups'), so a car
+  driven onto the sidewalk throws them as it throws the promenade's people.
+  `core/jefferson-crowd.mjs` carries the plan, the walking, the poses and the near crowd's `meet`
+  word for word (the drift guard pins those lines) and writes each figure part by part as
+  `figures.js` does; the drive core steps it after the park groups, adds its near people to the
+  crowd's others and lists it as one more park group (`jefferson-street`, the last), so the app
+  draws it with the park groups' own meshes and no Swift change. One headset saving the game does
+  not make: those beyond 70 m are posed every third frame and beyond 110 m every fifth (spread by
+  their place in the plan), standing as last posed in between; nearer ones every frame.
+  `jefferson-crowd.spec` checks the figures against the game's own `crowd.js` made in Node (five
+  eyes by five times, every part), the far ones held no longer than their spacing, the cab driven
+  along the sidewalk into a walker (thrown, in the air, on the ground with the head low, up again),
+  and the drive core's and the bundle's park lists alike. Not carried: the game's skinned bodies for
+  the nearest of them (the computer's only), contact shadows.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -4677,6 +4696,12 @@ The cloud cannot measure or judge these:
     crab stand at Taylor. Say whether it flies and lies where it lands, whether a gap is left in
     the street where it stood (no ghost of it), and whether the pylons, planters and bollards
     stop the cab as solid things.
+93. **Jefferson Street's sidewalk crowd** (Dec 30: the park groups' `jefferson-street` group):
+    drive Jefferson Street from Hyde to Powell. Say whether the walkers, the queues at the crab
+    stands and the group by the crab wheel's sign stand on the sidewalk (no floating, no sinking),
+    whether the far ones look smooth enough though posed every third or fifth frame, and whether
+    one struck by the cab on the sidewalk is thrown, lies and gets up again. Note the frame time
+    with the street in view.
 
 ## Street scenery from the running game
 

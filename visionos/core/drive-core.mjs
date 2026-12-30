@@ -100,6 +100,7 @@ import { createSouthContacts, stallContacts, STALLS } from './south-contacts.mjs
 import { createPlaceContacts } from './place-contacts.mjs';
 import { createRunClub } from './run-club.mjs';
 import { createJefferson } from './jefferson.mjs';
+import { createJeffersonCrowd } from './jefferson-crowd.mjs';
 import { createStreetKit, kitItems, KIT } from './street-kit.mjs';
 import { createHarbor } from './harbor.mjs';
 import { createNearBodies, nearReach, NEAR_VIEW, NEAR_ROW, NEAR_PLAY } from './near-bodies.mjs';
@@ -135,7 +136,7 @@ import { makeBikeLane } from '../../waterfront/marina-trail/lane.mjs';
 import { createCoreStreetMap } from './street-map.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 65;
+export const CORE_VERSION = 66;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -1143,6 +1144,13 @@ export function createDriveCore(source, options = {}) {
     grounded: (x, z) => !world.tileGround || world.tileGround.has(cellKey(Math.floor(x / TILE_SIZE_M), Math.floor(z / TILE_SIZE_M))),
     sidewalk: sidewalkTop,
   });
+  // Jefferson Street's sidewalk crowd (wharf-west/crowd.js, core/jefferson-crowd.mjs): on the street's
+  // ground (wharf-west/index.js `meshGroundHeight(world, x, z)`) or its paving (main.js
+  // `wharfWest.street.crowd.floor = sidewalk;`), fallen on the sidewalk or the road's ground (main.js
+  // stepCrowds), drawn as a park group; those within 70 m of the cab are persons the crowd's tumble throws
+  const jeffersonCrowd = harness ? null : context?.jeffersonCrowd !== undefined ? context.jeffersonCrowd : context?.roads ? null : slice.placeContacts
+    ? createJeffersonCrowd({ ground: terrainGround, floor: sidewalkTop, road: ground, grounded: (x, z) => !world.tileGround || world.tileGround.has(cellKey(Math.floor(x / TILE_SIZE_M), Math.floor(z / TILE_SIZE_M))) })
+    : null;
   // Marina Green's kites (marina-boulevard/index.js createKites, core/kites.mjs), over the game's
   // road ground under each reel; flown by the page's clock while the cab is within reach of the Green
   const kites = harness ? null : createKites({ ground });
@@ -1355,9 +1363,27 @@ export function createDriveCore(source, options = {}) {
    * The park's live groups as the app builds them (core/park-life.mjs info: `version`, and each
    * group's id, activity, origin and its members' parts, [shape, r, g, b]), or null with none.
    */
-  const parkLifeInfo = () => (parkLife ? { shapes: PARK_SHAPES, hair: PARK_HAIR, part: PARK_PART, props: PARK_PROPS, prop: PARK_PROP, ...parkLife.info() } : null);
-  /** The park's groups' parts as last posed (core/park-life.mjs packed, PARK_PART each). */
-  const parkLifePacked = () => parkLife?.packed() ?? [];
+  const parkLifeInfo = () => {
+    if (!parkLife) return null;
+    const info = parkLife.info(), street = jeffersonCrowd?.group();
+    return { shapes: PARK_SHAPES, hair: PARK_HAIR, part: PARK_PART, props: PARK_PROPS, prop: PARK_PROP, ...info, version: parkLifeVersion(), groups: street ? info.groups.concat([street]) : info.groups };
+  };
+  /**
+   * How many times the groups have changed: the park's and Jefferson Street's crowd's changes together
+   * (the crowd is drawn as one more group, last), or -1 without park life.
+   */
+  const parkLifeVersion = () => (parkLife ? parkLife.version + (jeffersonCrowd?.version ?? 0) : -1);
+  /** The park's groups' parts as last posed (core/park-life.mjs packed, PARK_PART each), then the street crowd's. */
+  const parkLifePacked = () => {
+    const own = parkLife?.packed() ?? [], street = jeffersonCrowd?.group();
+    if (!street) return own;
+    let n = 0;
+    for (const m of street.members) n += m.length * PARK_PART;
+    const out = new Float64Array(own.length + n);
+    out.set(own);
+    jeffersonCrowd.packed(out, own.length);
+    return out;
+  };
   /** Their props as last placed (core/park-life.mjs propsPacked, PARK_PROP each). */
   const parkPropsPacked = () => parkLife?.propsPacked() ?? [];
   /** Marina Green's kites (core/kites.mjs): the kinds a piece names and its size; null in the harness. */
@@ -2978,7 +3004,7 @@ export function createDriveCore(source, options = {}) {
       // keep their own paths: the README's gap list.)
       crowd.closed = streetClosed;
       crowd.fans = streetClosed && Boolean(stand && race?.openingRun());
-      crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE);
+      crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, jeffersonCrowd ? jeffersonCrowd.folks() : NO_ONE);
       stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);
     }
     // (main.js frame, after the steps: `runClub.update(dt,camera.position);`, the cab for the camera: whether the
@@ -3009,6 +3035,9 @@ export function createDriveCore(source, options = {}) {
     // (main.js frame: `parkLife(scene, terrainGround, dt, camera, { player, car: rendered.car, onFoot,
     // ride, weather })`, the cab for the camera and the car alike; the taxi is no sports car)
     parkLife?.step(DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, { x: car.x, z: car.z, speed: car.speed });
+    // (wharf-west/crowd.js: Jefferson Street's crowd drawn once a rendered frame on the game's clock, `seconds`,
+    // its camera's place the eye; near-crowd.js draw meets those within 70 m, whom the next tick's crowd may throw)
+    jeffersonCrowd?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });
     // (main.js frame: `trailLife.update(dt,car,camera.position,promenade?.state.people ?? [])`, the
     // Marina trail's riders round their loop, slowing for the cab and those on foot near them, the
     // cab for the camera)
@@ -3853,7 +3882,7 @@ export function createDriveCore(source, options = {}) {
     /** The air taxis (core/air-taxis.mjs), for tests. */
     airTaxis,
     /** The park's groups (core/park-life.mjs createParkLife), for tests; null in the harness. */
-    parkLife,
+    parkLife, parkLifeVersion, jeffersonCrowd,
     /** The sidewalk acts' ground (main.js `sidewalk`: the kerbs' stone top, or null), for tests. */
     sidewalkTop,
     /** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */
