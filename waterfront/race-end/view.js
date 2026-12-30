@@ -100,12 +100,12 @@ export function attachRaceEnd({ parent, riding = () => false, hold = () => false
       draw();
       return true;
     },
-    /** A key of the keyboard, by its name. True when it was the list's: 1 to 9 a row, Enter or T the lit one, Escape closes. */
+    /** A key of the keyboard, by its name. True when it was the list's: 1 to 9 a row, Enter the lit one, Escape closes. (T opens the races: race/index.js startPress.) */
     press(name) {
       if (!choice.up() || !spec) return false;
       const n = /^[1-9]$/.test(name) ? spec.choices[Number(name) - 1]?.id : null;
       if (n) { choice.take(n); run(n); return true; }
-      if (name === 'Enter' || name.toLowerCase() === 't') { run(choice.take()); return true; }
+      if (name === 'Enter') { run(choice.take()); return true; }
       if (name === 'Escape') { choice.take('drive'); run('drive'); return true; }
       return false;
     },

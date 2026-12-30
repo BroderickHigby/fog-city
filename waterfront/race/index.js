@@ -1118,7 +1118,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   let retry = null;
   /** One press of Start race (the button, T, or the gamepad's View button). */
   function startPress(car, blocked = null) {
-    if (globalThis.__fogRaceEnd?.press?.('t')) return state.phase === 'grid'; // (the list after a race is up: View starts its lit row, as in this one)
+    // (the list after a race is up, race-end/: the Race button, T and View open the races, as always, and start nothing by themselves;
+    // while the result card is up that list has them all)
+    if (globalThis.__fogRaceEnd?.up?.()) { if (state.phase === 'result' && !wasLeft(state)) return false; globalThis.__fogRaceEnd.close(); }
     if (wasLeft(state)) { const r = stopRace(state); state = r.state; handle(r.events, car); } // (another race, right away: the last one is over)
     if (state.phase !== 'idle' && state.phase !== 'offered') return false;
     // The course list first (nearest first); one more press (the button, T, View or Enter) starts the first.
