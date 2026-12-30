@@ -119,7 +119,8 @@ import { coffeeFloor,coffeeFootWorld } from './city-facades/mira/entry.mjs';
 import { restaurantFloor, restaurantFootWorld } from './soma-streets/restaurant-entry.mjs';
 import { createFootPavement } from './foot-pavement.js';
 import { addStreetFixes } from './street-fixes/index.js';
-import { REPLACED as highwayReplacements, highwayLevel, onLevel } from './highway/index.mjs';
+import { highwayLevel, onLevel } from './highway/index.mjs';
+import { PLAZA_HOUSES } from './highway/plaza-houses.mjs';
 import { createForecourt } from './street-fixes/forecourt.mjs';
 import { medianContact } from './street-fixes/great-highway-median.mjs';
 import { medianTop } from './marina-boulevard/median.mjs';
@@ -943,7 +944,7 @@ async function start() {
   startQueue.later('chestnut-steps', LATE_SITES.chestnutSteps, (m) => m.chestnutStepsSteps(scene, world, { quality, ground }), r => { chestnutSteps = r; }, hideLate); // the Chestnut Street stairway, Culebra Terrace's steps and cottages (waterfront/chestnut-steps)
   startQueue.later('arguello', LATE_SITES.arguello, (m) => m.createArguello(scene, ground), r => { arguello = r; }, hideLate); // the Presidio gate on Arguello and Temple Emanu-El's dome
   startQueue.later('great-highway', LATE_SITES.greatHighway, (m) => m.greatHighwaySteps(scene, world, { quality }), r => { greatHighway = r; }); // its planted median (street-fixes)
-  const replacedIds = new Set([...highwayReplacements, ...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(crissyBuildings?.replacedIds ?? []), ...(pier70?.replacedIds ?? []), ...(japanCenter?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? []), ...(arguello?.replacedIds ?? []), ...(chestnutSteps?.replacedIds ?? [])]);
+  const replacedIds = new Set([...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(crissyBuildings?.replacedIds ?? []), ...(pier70?.replacedIds ?? []), ...(japanCenter?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? []), ...(arguello?.replacedIds ?? []), ...(chestnutSteps?.replacedIds ?? [])]);
   const replacedBuildings = buildingRecords(world.tiles, replacedIds);
   programsTurn();
   const museumParc=addMuseumParc(scene,world,startupFocus);
@@ -966,7 +967,7 @@ async function start() {
     streetJson, roads, clearTreeSite, buildingCells: world.cells, intersections, breakables:street.breakables,
     landmarksInView: (view, sites) => landmarksInView(world, view, sites),
     parkedTaken: (x,z) => !parked.open(x,z,5) || coitPlaza.occupied(x,z), parkedLooks: parked.looks,
-    replacedBuildings: replacedBuildings.concat(museumParc, replacedPortBuildings, pier39.replacedBuildings, pier35.replacedBuildings, ferryArch.replacedBuildings, pier41Buildings.replacedBuildings, franciscan.replacedBuildings, sheds.replacedBuildings, hydePier.replacedBuildings, turnaround.replacedBuildings, warehouse.replacedBuildings, rowingClubs.replacedBuildings, bakery.replacedBuildings),
+    replacedBuildings: replacedBuildings.concat(PLAZA_HOUSES, museumParc, replacedPortBuildings, pier39.replacedBuildings, pier35.replacedBuildings, ferryArch.replacedBuildings, pier41Buildings.replacedBuildings, franciscan.replacedBuildings, sheds.replacedBuildings, hydePier.replacedBuildings, turnaround.replacedBuildings, warehouse.replacedBuildings, rowingClubs.replacedBuildings, bakery.replacedBuildings),
     onTilePrepared(root) {
       harborGrade.trimCityGround(root);
       trimBallparkQuay(root);
