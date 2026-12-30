@@ -8,10 +8,11 @@ const PER_FRAME = 2, MOVED_M = 0.04;
 
 /** `standing(x, z)`: what a thing stands on there, drawn yet or not. `quick(x, z)`: the same from what is drawn now. */
 export function createTreeSeats(standing, quick) {
-  const tops = new Map(), key = (x, z) => x + ',' + z;
-  let queue = [], soon = false;
+  const key = (x, z) => x + ',' + z;
+  let tops = new Map(), before = tops, queue = [], soon = false;
+  const height = (x, z) => tops.get(key(x, z)) ?? before.get(key(x, z)) ?? quick(x, z);
   return {
-    height: (x, z) => tops.get(key(x, z)) ?? quick(x, z),
+    height,
     /** After a planting around (cx, cz). `trees`: rows [id, x, z, …]. */
     planted(trees, cx, cz) {
       const block = (v) => Math.floor(v / 64);
@@ -24,11 +25,13 @@ export function createTreeSeats(standing, quick) {
     step(x, z) {
       if (!queue.length) return false;
       for (let n = 0; n < PER_FRAME && queue.length; n++) {
-        const t = queue.pop(), before = quick(t[1], t[2]), top = standing(t[1], t[2]);
+        const t = queue.pop(), was = height(t[1], t[2]), top = standing(t[1], t[2]);
         tops.set(key(t[1], t[2]), top);
-        if (Math.abs(top - before) > MOVED_M && Math.hypot(t[1] - x, t[2] - z) < SEAT_SOON_M) soon = true;
+        if (Math.abs(top - was) > MOVED_M && Math.hypot(t[1] - x, t[2] - z) < SEAT_SOON_M) soon = true;
       }
       return !queue.length && soon;
     },
+    /** The sidewalks may be others now (the whole city is in): after the next planting every tree is asked again, and stands where it stood until then. */
+    again() { before = tops; tops = new Map(); },
   };
 }
