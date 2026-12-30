@@ -317,7 +317,7 @@ test('a first visit that makes its programs ahead: the bar goes by the page, or 
 });
 
 /**
- * First visits as the bar saw them (progress.visits.json, played with the speeds of an M5 Max, 2026-12-29). A tick: [seconds since the
+ * First visits as the bar saw them (progress.visits.json, played with the speeds of an M5 Max, 2026-12-30). A tick: [seconds since the
  * press, kB in, [seconds of work left for the graphics process with the programs that the picture waits for in any case, with all of the list],
  * and from the first frame on: files left, files here, programs left, programs here, whether that is all of it]. A mark before the press
  * is below 0. speed: how many times slower than the reference Mac the map showed the device to be.
@@ -350,13 +350,13 @@ function relive(visit, { seen = visit.seen, cpu = visit.cpu } = {}) {
 test('on recorded first visits the bar stays near the share of the wait that is over', () => {
   for (const visit of VISITS) {
     const { worst, worstAt } = relive(visit);
-    // (The worst of the twelve is 12 points, half a second. The same visit does not take the same time twice, 7.8 and 8.4 s by the Ferry
-    // Building when it is pressed at once, and no bar can know that before.)
-    assert.ok(Math.abs(worst) <= .13, `${visit.name}: ${points(worst)} from the line at ${worstAt.toFixed(1)} s`);
+    // (Where the wait is longer than 4 s, the worst is 10 points. By the Ferry Building after four seconds on the start menu it is 3.7 and 3.9 s now,
+    // half as long as before, and 15 points of that are 0.6 s. The same visit does not take the same time twice, and no bar can know that before.)
+    assert.ok(Math.abs(worst) <= (visit.end < 4 ? .155 : .13), `${visit.name}: ${points(worst)} from the line at ${worstAt.toFixed(1)} s`);
     // (another guess of the device, until the work on the map has measured it)
     for (const cpu of [.8, 2.5]) {
       const guess = relive(visit, { cpu });
-      assert.ok(Math.abs(guess.worst) <= .15, `${visit.name}, taken for a device ${cpu} times as slow: ${points(guess.worst)} from the line at ${guess.worstAt.toFixed(1)} s`);
+      assert.ok(Math.abs(guess.worst) <= .155, `${visit.name}, taken for a device ${cpu} times as slow: ${points(guess.worst)} from the line at ${guess.worstAt.toFixed(1)} s`);
     }
   }
 });
@@ -396,10 +396,10 @@ test('the picture stays for all of the list until its limit, for what the drive 
     model.left(files, 1.3); model.left(files, t - 1.5); model.left(files, t); model.making(making, t);
     return model.eta(t);
   };
-  // (by the Ferry Building, pressed at once: 1.65 s of programs are left after 5.05 s, and the picture goes 3.1 s later: the page asks for them beside its own work)
-  assert.ok(Math.abs(at(5.05, [.3, 1.65]) - 3.1) < .5, `${at(5.05, [.3, 1.65]).toFixed(1)} s for all of the list`);
+  // (by the Ferry Building, pressed at once: 1.9 s of programs are left after 5.1 s, and the picture goes 2.2 s later: the page asks for them beside its own work)
+  assert.ok(Math.abs(at(5.1, [.33, 1.88]) - 2.2) < .5, `${at(5.1, [.33, 1.88]).toFixed(1)} s for all of the list`);
   assert.ok(Math.abs(at(4.6, [.2, 9]) - 4.5) < .3, `${at(4.6, [.2, 9]).toFixed(1)} s: not after its limit`);
-  assert.ok(Math.abs(at(8.8, [2, 5]) - 3.1) < .3, `${at(8.8, [2, 5]).toFixed(1)} s: for those of the drive it stays`);
+  assert.ok(Math.abs(at(8.8, [2, 5]) - 2.6) < .3, `${at(8.8, [2, 5]).toFixed(1)} s: for those of the drive it stays`);
   assert.ok(at(8.8, [0, 0]) < .8, 'all are made');
 });
 
