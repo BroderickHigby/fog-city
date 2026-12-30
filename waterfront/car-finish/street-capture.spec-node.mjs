@@ -72,7 +72,8 @@ test('drawing the mirror leaves the renderer and the scene as they were, also af
 
 test('a driving car draws one side at most every few frames, and a jump over the map starts anew', () => {
   const r = fake(), mirror = createStreetCapture(city(), r, { level: 'medium' });
-  let x = 0; const step = (n) => { for (let i = 0; i < n; i++) { x += .4; mirror.update({ x, y: 0, z: 0, speed: 24 }, { seconds: x / 24, light: 'clear' }); } };
+  // (a clock of its own, 60 frames a second: on a busy computer one step took long by the real clock, and a frame that ran long gets no picture)
+  let x = 0; const step = (n) => { for (let i = 0; i < n; i++) { x += .4; mirror.update({ x, y: 0, z: 0, speed: 24 }, { seconds: x / 24, light: 'clear', now: x / 24 * 1000 }); } };
   step(SIDES.length); const start = r.seen.length;
   step(CAPTURE.medium.every * 10);
   assert.equal(r.seen.length - start, 10);
