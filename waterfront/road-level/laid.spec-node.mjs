@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { setHeight } from '../../src/sim/world.ts';
-import { keepSmallWhere, levelShare, levelSource, levelTile, restLevels, stats } from './index.mjs';
+import { keepSmallWhere, levelShare, levelSource, levelTile, restLevels, stats, stillLevel } from './index.mjs';
 
 const shipped = id => JSON.parse(readFileSync(new URL(`../../public/tiles/sf/${id}.collider.json`, import.meta.url)));
 /** The same tile twice, as the two worlds have it: equal numbers in different objects. */
@@ -35,6 +35,11 @@ test('who writes into a height gets a list of his own: the other city keeps the 
   const copy = { ...drawn, x0: 0 };
   setHeight(copy, at, 1);
   assert.equal(copy.heights[at], 1);
+  assert.deepEqual(Array.from(drawn.heights), was);
+  // (also a copy that counts as level still: Pier 39's tile gets new water, and a race course grades it. Each city built in the same page drifted by some centimeters)
+  const wet = stillLevel({ ground: drawn }, { ground: { ...drawn, water: [] } }).ground;
+  setHeight(wet, at, 2);
+  assert.equal(wet.heights[at], 2);
   assert.deepEqual(Array.from(drawn.heights), was);
   // (the small triangles of the drawn city are its own)
   const sizes = Array.from(driven.sizes);
