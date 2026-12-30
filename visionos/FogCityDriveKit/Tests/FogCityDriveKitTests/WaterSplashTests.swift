@@ -65,7 +65,7 @@ final class WaterSplashTests: XCTestCase {
     }
 
     /// A cab put down at route metre 700, 6 m right of the line, turned to the bay at 10 m/s, its
-    /// throttle at 0.6: over the kerb, off the promenade and into the water at tick 90; the burst
+    /// throttle at 0.6: over the kerb, off the promenade and into the water at tick 86; the burst
     /// (1.05 s, 63 calls in which the game counts no tick), put back ashore turned inland, three
     /// flashes, and on. Node's calls, events and frames.
     func testADriveIntoTheBayBurstsHoldsStillAndPutsTheCabAshore() throws {
@@ -92,34 +92,34 @@ final class WaterSplashTests: XCTestCase {
             let now = [frame.waterPhase.rawValue, frame.cabHidden ? 1 : 0]
             if now != last { changes.append([call] + now); last = now }
             if frame.waterPhase == .burst { burstTicks.insert(frame.tick) }
-            if call == 153 { ageAshore = frame.waterAge }
+            if call == 149 { ageAshore = frame.waterAge }
         }
         print("water: in at call \(water.first?.call ?? -1), ashore at \(recovered.first?.call ?? -1); phases \(changes)")
         XCTAssertEqual(water.count, 1)
-        XCTAssertEqual(water.first?.call, 90)
+        XCTAssertEqual(water.first?.call, 86)
         let hit = try XCTUnwrap(water.first?.event)
-        XCTAssertEqual(hit.x ?? 0, -283.4680181690513, accuracy: 1e-6)
+        XCTAssertEqual(hit.x ?? 0, -282.97376189801486, accuracy: 1e-6)
         XCTAssertEqual(hit.y, 0, "the bay's water is at 0")
-        XCTAssertEqual(hit.z ?? 0, -388.5438572112598, accuracy: 1e-6)
-        XCTAssertEqual(hit.heading ?? 0, 0.9570964858346597, accuracy: 1e-6)
+        XCTAssertEqual(hit.z ?? 0, -388.19647911879196, accuracy: 1e-6)
+        XCTAssertEqual(hit.heading ?? 0, 0.4089876654932491, accuracy: 1e-6)
         // the game's splash, heard where the cab met the water
-        XCTAssertEqual(splash.map(\.call), [90])
+        XCTAssertEqual(splash.map(\.call), [86])
         // (the sound bank's own splash since the bank came in: at the burst's level and the voice's gain for a kind with none of its own, 0.8)
         let splashGain: Double = 0.76 * 0.8, splashRate: Double = 1.06 - 0.12 * 0.76
         XCTAssertEqual(splash.first?.event.layers, [SoundLayer(clip: "splash", gain: splashGain, rate: splashRate, delay: 0)])
         XCTAssertEqual(splash.first?.event.x ?? 0, hit.x ?? 1, accuracy: 1e-12)
         // nothing moves in the burst: the game counts no tick
-        XCTAssertEqual(burstTicks, [90])
+        XCTAssertEqual(burstTicks, [86])
         // put back ashore, 63 calls on, turned inland
-        XCTAssertEqual(recovered.map(\.call), [153])
+        XCTAssertEqual(recovered.map(\.call), [149])
         let ashore = try XCTUnwrap(recovered.first?.event)
         XCTAssertEqual(ashore.water, true)
-        XCTAssertEqual(ashore.x ?? 0, -293.43525729496037, accuracy: 1e-6)
-        XCTAssertEqual(ashore.z ?? 0, -381.52253196548554, accuracy: 1e-6)
-        XCTAssertEqual(ashore.heading ?? 0, 4.098689139424453, accuracy: 1e-6)
+        XCTAssertEqual(ashore.x ?? 0, -287.82228488068233, accuracy: 1e-6)
+        XCTAssertEqual(ashore.z ?? 0, -377.01002798867273, accuracy: 1e-6)
+        XCTAssertEqual(ashore.heading ?? 0, 3.5505803190830423, accuracy: 1e-6)
         XCTAssertEqual(ageAshore, 1.05, accuracy: 1e-9)
         // hidden in the burst, then three flashes (0.34 s each, off for the last 44% of it), then driving
-        XCTAssertEqual(changes, [[0, 0, 0], [90, 1, 1], [153, 2, 0], [165, 2, 1], [174, 2, 0], [185, 2, 1], [194, 2, 0], [206, 2, 1], [215, 0, 0]])
+        XCTAssertEqual(changes, [[0, 0, 0], [86, 1, 1], [149, 2, 0], [161, 2, 1], [170, 2, 0], [181, 2, 1], [190, 2, 0], [202, 2, 1], [211, 0, 0]])
         XCTAssertEqual(core.frame.waterPhase, WaterPhase.none)
         XCTAssertEqual(core.frame.tick, 177)
     }

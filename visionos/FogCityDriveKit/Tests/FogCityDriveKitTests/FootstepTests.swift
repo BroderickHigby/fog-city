@@ -15,10 +15,10 @@ final class FootstepTests: XCTestCase {
                 steps.append((tick, event, frame[.x], frame[.z]))
             }
         }
-        // (Node, through the same calls: 69 steps of six walkers in the first ten seconds at the
-        // start, the first at tick 21, of person 0)
-        XCTAssertEqual(steps.count, 69)
-        XCTAssertEqual(Set(steps.compactMap { $0.event.person }), [0, 1, 12, 42, 60, 61])
+        // (Node, through the same calls: 67 steps of nine walkers in the first ten seconds at the
+        // start, the first at tick 21, of person 0; Dec 30's game)
+        XCTAssertEqual(steps.count, 67)
+        XCTAssertEqual(Set(steps.compactMap { $0.event.person }), [0, 1, 12, 42, 60, 61, 575, 576, 577])
         let first = try XCTUnwrap(steps.first)
         XCTAssertEqual(first.tick, 21)
         XCTAssertEqual(first.event.clip, "step-2")
@@ -61,8 +61,9 @@ final class FootstepTests: XCTestCase {
                 XCTAssertEqual(long(24), 48000, name)
                 XCTAssertEqual(word(34), 16, name)
                 let seconds = Double(long(40)) / 2 / 48000
+                // (the sound bank's step recordings, 0.70 to 0.91 s with their tails, since Dec 24)
                 XCTAssertGreaterThan(seconds, 0.15, name)
-                XCTAssertLessThan(seconds, 0.3, name)
+                XCTAssertLessThan(seconds, 1, name)
             }
         }
         // (none for a recording the game does not have, or a pitch no walker has)

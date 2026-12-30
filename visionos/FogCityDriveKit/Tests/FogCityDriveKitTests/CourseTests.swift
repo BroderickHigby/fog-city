@@ -2,11 +2,12 @@ import XCTest
 import simd
 @testable import FogCityDriveKit
 
-/// The web game's course list and its stake races in the kit (visionos/core/race-session.mjs over
-/// waterfront/race: field.mjs, settle.mjs, forfeit.mjs, the race card's words). Node holds the core
+/// The web game's course list and its races in the kit (visionos/core/race-session.mjs over
+/// waterfront/race: field.mjs, settle.mjs, the race card's words). Node holds the core
 /// to the game's own headless race tick for tick (visionos/tests/courses.spec-node.mjs). Here: the
-/// list where the drive starts in the game's words, the Fisherman's Wharf sprint for the stake run
-/// under JavaScriptCore against what Node recorded through the same bridge calls
+/// list where the drive starts in the game's words, the Fisherman's Wharf sprint (today a ladder
+/// course: level 5, its prize by place, no stake on Dax) under JavaScriptCore against what Node
+/// recorded through the same bridge calls
 /// (export-reference.mjs exportCourseReference), and the app's loop racing a pick from the list to
 /// its result card and starting it again.
 final class CourseTests: XCTestCase {
@@ -58,12 +59,14 @@ final class CourseTests: XCTestCase {
         let list = core.courseList()
         XCTAssertEqual(list, ref.list, "the list where the drive starts, in the game's words")
         XCTAssertEqual(list.title, "Race · choose a course")
+        // (race/index.js lists the courses without the opening race, which the start menu's Race button
+        // starts; of the game's courses the slice races the wharf sprint)
         let ids: [String] = list.items.map(\.id)
-        XCTAssertTrue(ids.contains("opening"))
+        XCTAssertFalse(ids.contains("opening"))
         XCTAssertTrue(ids.contains("wharf"))
         let wharf = try XCTUnwrap(list.items.first { $0.id == "wharf" })
         XCTAssertEqual(wharf.name, "Fisherman's Wharf sprint")
-        XCTAssertTrue(wharf.line.hasPrefix("2.7 km · 1 lap · "), wharf.line)
+        XCTAssertEqual(wharf.line, "1.7 mi", "the game's miles")
         // (nearest start first: the list's own order)
         var last = -1.0
         for item in list.items {
@@ -85,10 +88,11 @@ final class CourseTests: XCTestCase {
         XCTAssertEqual(info.cells.map(\.id), ref.info.cells.map(\.id))
         XCTAssertEqual(info.cells.count, 20, "every NOS cell of the wharf course")
         XCTAssertEqual(info.arrows, ref.info.arrows, "the course's arrow gates and turn boards")
-        XCTAssertEqual(info.openingRun, false, "a pick from the list is the stake race")
-        let wantStake: Double = 100_000
-        XCTAssertEqual(info.stakeCents, wantStake)
+        XCTAssertEqual(info.openingRun, false)
+        XCTAssertEqual(info.stakeCents, 0, "a ladder course races for its level's prize, not a stake on Dax")
         XCTAssertEqual(info.status, ref.info.status)
+        XCTAssertEqual(info.status, "Fisherman's Wharf sprint · Level 5 · 1st pays $2,000")
+        XCTAssertEqual(info.rivals.count, 4, "a course with a drawn grid slot fields four rivals however few are asked for (race-session.mjs DRAWN_LEAST)")
         XCTAssertEqual(core.frame.racePhase, .countdown, "the count begins at once")
         XCTAssertTrue(Self.close(core.frame.values, ref.start), "the grid is the same grid")
 
@@ -117,23 +121,23 @@ final class CourseTests: XCTestCase {
         print("JSC wharf replay: \(tick) ticks; first divergence at tick \(diverged); \(banner) (Node: \(wantFinish?.banner ?? "?") at tick \(wantFinish?.tick ?? -1))")
         let line = try XCTUnwrap(finish, "the race reaches the line under JavaScriptCore")
         let won = try XCTUnwrap(line.won)
-        let stake: Double = won ? 100_000 : -100_000
-        XCTAssertEqual(line.stakeCents, stake, "$1,000 on Dax")
-        XCTAssertEqual(line.of, ref.course.rivals + 1)
+        // (the money the race settles: its prize for the place, booked as the race's pay, and any purse)
+        let stake = line.stakeCents ?? 0
+        XCTAssertGreaterThanOrEqual(stake, 0, "a ladder race pays its prize or nothing; no stake is lost")
+        XCTAssertEqual(line.of, info.rivals.count + 1)
         XCTAssertTrue(frame.finished)
-        let kept = try XCTUnwrap(wallet, "the stake and the purse are kept in the wallet")
+        let kept = try XCTUnwrap(wallet, "the prize and the purse are kept in the wallet")
         let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(kept.utf8)) as? [String: Any])
         let purse = line.purseCents ?? 0
         let cents = (saved["cents"] as? NSNumber)?.doubleValue ?? .nan
-        XCTAssertEqual(cents, stake + purse, "the wallet: the stake and the purse")
-        let card = try XCTUnwrap(core.raceCard(), "the stake race's result card")
-        XCTAssertTrue(card.title.hasSuffix(" OF 4"), card.title)
-        XCTAssertTrue(card.text.hasPrefix("Fisherman's Wharf sprint. "), card.text)
+        XCTAssertEqual(cents, stake + purse, "the wallet: the prize and the purse")
+        let card = try XCTUnwrap(core.raceCard(), "the race's result card")
+        XCTAssertTrue(card.title.hasSuffix(" OF 5"), card.title)
+        XCTAssertTrue(card.text.hasPrefix("Fisherman's Wharf sprint. Level 5. "), card.text)
         XCTAssertEqual(card.won, won)
         var labels: [String] = []
         for row in card.rows { labels.append(row.first ?? "") }
-        XCTAssertTrue(labels.contains("Race"), "\(labels)")
-        XCTAssertTrue(labels.contains("Purse"), "\(labels)")
+        for label in ["Prize", "Balance", "Time", "Best time"] { XCTAssertTrue(labels.contains(label), "\(label) in \(labels)") }
         if firstDivergence == nil {
             XCTAssertEqual(line.banner, wantFinish?.banner)
             XCTAssertEqual(line.won, wantFinish?.won)
@@ -155,7 +159,7 @@ final class CourseTests: XCTestCase {
         loop.autodrive = true
         XCTAssertTrue(plan.isRace)
         XCTAssertEqual(loop.core.race?.course, "wharf")
-        XCTAssertEqual(loop.core.race?.rivals.count, 1)
+        XCTAssertEqual(loop.core.race?.rivals.count, 4, "one asked for, four fielded on a course with a drawn grid slot")
         XCTAssertNil(loop.card)
         let inputs = DriveLoop.Inputs()
         var finishedAt: Int?
@@ -165,9 +169,9 @@ final class CourseTests: XCTestCase {
         }
         XCTAssertNotNil(finishedAt, "the wharf sprint is run and the car stops past the line within 150 s")
         let card = try XCTUnwrap(loop.card, "the pause card's result card")
-        XCTAssertTrue(card.title.hasSuffix(" OF 2"), card.title)
+        XCTAssertTrue(card.title.hasSuffix(" OF 5"), card.title)
         let result = try XCTUnwrap(loop.result)
-        XCTAssertEqual(result.of, 2)
+        XCTAssertEqual(result.of, 5)
         print("unattended wharf sprint: \(result.title) in \(result.clock); \(card.text)")
         // (after a second at the finish the same pick starts again by itself, from its grid; the card goes)
         var restarted = false

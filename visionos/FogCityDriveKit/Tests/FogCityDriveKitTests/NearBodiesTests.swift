@@ -246,7 +246,8 @@ final class NearBodiesTests: XCTestCase {
             sample += 1
         }
         XCTAssertEqual(sample, ref.rows.count)
-        XCTAssertGreaterThan(compared, ref.rows.count * 10)
+        // (eight bodies a sample in Dec 30's reference: 104 in its 13 samples)
+        XCTAssertGreaterThan(compared, ref.rows.count * 6)
         var jogging = false
         for row in ref.rows {
             for body in NearBody.bodies(packed: row.rows) where body.body >= ref.runnersFrom { jogging = true }

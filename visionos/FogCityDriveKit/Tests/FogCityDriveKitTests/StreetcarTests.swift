@@ -232,7 +232,7 @@ final class StreetcarTests: XCTestCase {
                    1, 1, 1, 0.12624125552638465, 0.85, -4.759419117416023, 2.293403186550786, 0, 0, 9, 1.0350000000000001, 0.85, 1.44, 3.141592653589793,
                    0, 0, 10, -1.0350000000000001, 0.85, -1.44, 0, 0, 0, 4, 1.0350000000000001, 0.85, -1.44, 0,
                    0, 0, 3, -1.0350000000000001, 0.85, 1.44, 3.141592653589793, 0, 1, 5, 0.08517536795997152, 0.85, 2.366594256228117, 3.138848494623428,
-                   0, 1, 6, 0.21011759066471133, 0.85, 0.1620556069602442, 1.8389071098647236],
+                   0, 1, 12, -0.07550364910781414, 0.85, 0.36894258661171636, 2.5961086907280015],
         ]
         var most = 0, seated = 0, standing = 0, doorway = 0
         for tick in 1...3600 {
@@ -256,10 +256,10 @@ final class StreetcarTests: XCTestCase {
                 XCTAssertEqual(got.yaw, w.yaw, accuracy: 1e-6, "tick \(tick) rider \(i) yaw")
             }
         }
-        // (Node over the same 3,600 ticks: at most 11 inside at once; 22,202 seated, 2,991 standing, 491 in a doorway)
+        // (Node over the same 3,600 ticks: at most 11 inside at once; 22,202 seated, 3,017 standing, 491 in a doorway)
         XCTAssertEqual(most, 11)
         XCTAssertEqual(Double(seated), 22202, accuracy: 60)
-        XCTAssertEqual(Double(standing), 2991, accuracy: 30)
+        XCTAssertEqual(Double(standing), 3017, accuracy: 30)
         XCTAssertEqual(Double(doorway), 491, accuracy: 10)
         print("the F line's riders inside over 3,600 ticks: at most \(most), \(seated) seated, \(standing) standing, \(doorway) in a doorway")
     }

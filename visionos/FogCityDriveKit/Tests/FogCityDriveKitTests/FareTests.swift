@@ -280,10 +280,12 @@ final class FareTests: XCTestCase {
         } else {
             XCTAssertLessThan(worstPosition, 25, "a last-bit divergence stays a nudge, not a different drive")
         }
-        // the game's fare run began with the first fare offered and is on: its panel shows, the trip
-        // meter does not (the game hides it), and each fare paid paid its tips into the wallet
+        // the game's fare run began with the first fare offered and is on: its panel shows (or, as the
+        // shift ends a moment after the second fare is paid, its tip in the panel's place: Node's last
+        // words), the trip meter does not (the game hides it), and each fare paid paid its tips into the wallet
         XCTAssertEqual(core.frame.fareRun, FareRunState.on)
-        XCTAssertNotNil(core.fareRunText()?.panel)
+        let runWordsNow = core.fareRunText()
+        XCTAssertTrue(runWordsNow?.panel != nil || runWordsNow?.tip != nil, "the run's panel, or the tip in its place")
         XCTAssertNil(core.fareText()?.meter)
         XCTAssertNil(core.fareRunResult(), "no card while the run is on")
         let runs = events.filter { $0.event.type == "run" }
@@ -456,7 +458,8 @@ final class FareTests: XCTestCase {
         let ref = try reference()
         let style = ref.info.mark
         let samples = ref.marks.filter { $0.drawn != nil } + ref.bare
-        XCTAssertGreaterThan(ref.marks.filter { $0.drawn != nil }.count, 20)
+        // (17 drawn marks in Dec 30's reference: the rides are booked further on today)
+        XCTAssertGreaterThan(ref.marks.filter { $0.drawn != nil }.count, 12)
         XCTAssertEqual(ref.bare.count, 12)
         var pieces = 0, standIns = 0, beams = 0
         for sample in samples {
@@ -532,7 +535,8 @@ final class FareTests: XCTestCase {
         for values in ref.frames {
             let frame = DriveFrame(values: values)
             let fraction = frame[.door]
-            XCTAssertTrue(fraction >= 0 && fraction <= 1)
+            // (swung against its stop it bounces up to 5 % past it: driver-door/script.mjs swingTo, door-times.mjs)
+            XCTAssertTrue(fraction >= 0 && fraction <= 1.0501, "\(fraction)")
             if fraction > 0 {
                 open += 1
                 most = max(most, fraction)
@@ -625,12 +629,18 @@ final class FareTests: XCTestCase {
         XCTAssertEqual(FareHUD.dollars(-299), "−$2.99")
         XCTAssertEqual(FareHUD.Summary(label: "Shift total", total: "$104.62", rides: 4, cents: 10_462).line, "4 rides this shift, $104.62")
         XCTAssertEqual(FareHUD.Summary(label: "Shift total", total: "$18.53", rides: 1, cents: 1853).line, "1 ride this shift, $18.53")
-        // (every paid ride's words are the game's: "Fare paid · $18.53 of $18.53")
+        // (a ride paid in full says nothing on the meter's line: the game's receipt names only a fare that
+        // damage or lateness cut, "Fare paid · $58.10 of $64.06", fare-receipt.mjs; the fare run's tip says it)
         let paid = try XCTUnwrap(ref.events.first { $0.event.phase == "paid" })
         XCTAssertEqual(paid.event.amount, 1853)
+        XCTAssertEqual(paid.event.quote, 1853)
         let paidAt = paid.tick
         let after = ref.texts.first { $0.tick > paidAt }
-        XCTAssertEqual(after?.text?.note, "Fare paid · $18.53 of $18.53")
+        XCTAssertNotNil(after?.text, "words after the fare is paid")
+        XCTAssertNil(after?.text?.note)
+        let tipped = ref.runTexts.first { $0.tick > paidAt }
+        XCTAssertEqual(tipped?.text?.tip?.text, "+$37.33")
+        XCTAssertEqual(tipped?.text?.tip?.small, "Tip · total $55.86")
     }
 
     /// What a booking costs: the game's dispatch looks over the course's streets for a ride, once a

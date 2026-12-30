@@ -86,14 +86,19 @@ final class ConeTests: XCTestCase {
     }
 
     /// The cab driven along the kerb by hand (the car's own controls, steered by its distance from
-    /// the route's line) strikes all three: each slides, tips over and lies still, the knock is
-    /// heard as the game's cone, and a new drive stands them up again.
-    func testTheCabSendsTheConesSkiddingAndANewDriveStandsThemUp() throws {
+    /// the route's line) passes the first cone and strikes the other two: each is thrown, tumbles
+    /// (the game's knockables are rigid bodies since Dec 24: one goes over its tip and rolls back)
+    /// and lies still on its side, and a new drive stands them up again. A light thing knocked
+    /// makes no sound of its own in today's game: knocks.mjs hands only a heavy blow to the car's
+    /// contacts, which the impact tracker hears. Node's numbers, through the same calls
+    /// (visionos/.scratch/kit/cones.mjs replayed them on Dec 30).
+    func testTheCabSendsTheConesTumblingAndANewDriveStandsThemUp() throws {
         let core = try makeCore()
         Self.assertStanding(core.takeEvents(), "at the start")
         var frame = core.frame
         var last = frame[.routeD]
         var struck: [Int: Int] = [:], lies: [Int: (tick: Int, pose: ConePose)] = [:], lastTold: [Int: ConePose] = [:]
+        var most: [Int: Double] = [:]
         var knocks: [String] = [], told = 0
         for tick in 0..<(60 * 16) {
             let d = frame[.routeD], rate = (d - last) * 60
@@ -104,32 +109,36 @@ final class ConeTests: XCTestCase {
                 if let pose = ConePose(event) {
                     told += 1
                     if struck[pose.index] == nil { struck[pose.index] = tick }
-                    if let was = lastTold[pose.index] { XCTAssertGreaterThanOrEqual(pose.tilt, was.tilt, "a cone never stands up again by itself") }
+                    most[pose.index] = max(most[pose.index] ?? 0, pose.tilt)
+                    // (once struck its turn is the body's, and its tilt is how far that turn has its up from the sky's)
+                    let q = try XCTUnwrap(pose.q, "cone \(pose.index) at tick \(tick): the body's turn")
+                    let up = simd_act(simd_quatd(ix: q.x, iy: q.y, iz: q.z, r: q.w), SIMD3<Double>(0, 1, 0))
+                    XCTAssertEqual(acos(max(-1, min(1, up.y))), pose.tilt, accuracy: 1e-6)
+                    XCTAssertEqual(Double(pose.matrix.columns.1.y), up.y, accuracy: 1e-5, "drawn as the body is turned")
                     lastTold[pose.index] = pose
                     if pose.rest { lies[pose.index] = (tick, pose) }
                 }
                 if event.type == "sound", event.kind == "cone", let clip = event.layers?.first?.clip { knocks.append(clip) }
             }
         }
-        print("JSC cones: struck at ticks \(struck.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }), lying since \(lies.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value.tick)" }); \(told) events, knocks \(knocks) (Node: struck 137, 163 and 190 on; lying since 183, 351, 486; 533 events)")
-        XCTAssertEqual(Set(struck.keys), [0, 1, 2], "all three were struck")
-        XCTAssertLessThanOrEqual(abs((struck[0] ?? -99) - 137), 3, "the first is touched at tick 137 in Node")
-        // (every one is told until it lies still, and the last word on each is that it rests)
-        for index in 0..<3 {
+        print("JSC cones: struck at ticks \(struck.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }), lying since \(lies.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value.tick)" }); \(told) events (Node: struck 134 and 160; lying since 270 and 292; 270 events)")
+        XCTAssertEqual(Set(struck.keys), [1, 2], "the first is passed by, the other two struck")
+        XCTAssertLessThanOrEqual(abs((struck[1] ?? -99) - 134), 3, "the second is touched at tick 134 in Node")
+        XCTAssertLessThanOrEqual(abs((struck[2] ?? -99) - 160), 3, "the third at tick 160")
+        // (every one is told until it lies still, and the last word on each is that it rests: on its side)
+        for index in [1, 2] {
             let end = try XCTUnwrap(lies[index], "cone \(index) came to rest")
             XCTAssertEqual(lastTold[index], end.pose)
-            XCTAssertLessThanOrEqual(end.pose.tilt, 1.24 + 1e-12)
+            XCTAssertEqual(end.pose.tilt, Double.pi / 2, accuracy: 1e-3, "cone \(index) lies on its side")
         }
-        // (the first is only brushed aside; the other two go over and lie tens of metres on: Node's places)
+        XCTAssertGreaterThan(most[1] ?? 0, 3, "the second goes over its tip (Node: 3.135 rad) and rolls back onto its side")
+        // (where they lie: Node's places)
         let second = try XCTUnwrap(lies[1]).pose, third = try XCTUnwrap(lies[2]).pose
-        XCTAssertEqual(second.tilt, 1.24, accuracy: 1e-9)
-        XCTAssertEqual(third.tilt, 1.24, accuracy: 1e-9)
-        XCTAssertEqual(second.x, 66.466, accuracy: 0.5)
-        XCTAssertEqual(second.z, 120.123, accuracy: 0.5)
-        XCTAssertEqual(third.x, 53.507, accuracy: 0.5)
-        XCTAssertEqual(third.z, 105.332, accuracy: 0.5)
-        XCTAssertFalse(knocks.isEmpty, "a cone going over is heard")
-        XCTAssertTrue(knocks.allSatisfy { $0 == "cone" }, "as the sound bank's own recording, as the game plays it: \(knocks)")
+        XCTAssertEqual(second.x, 76.623, accuracy: 0.5)
+        XCTAssertEqual(second.z, 132.196, accuracy: 0.5)
+        XCTAssertEqual(third.x, 73.663, accuracy: 0.5)
+        XCTAssertEqual(third.z, 120.985, accuracy: 0.5)
+        XCTAssertTrue(knocks.isEmpty, "a light thing knocked is not heard: \(knocks)")
         XCTAssertEqual(frame[.routeD], 6.7, accuracy: 0.2, "the cab along the kerb")
         core.reset()
         Self.assertStanding(core.takeEvents(), "a new drive stands them up")

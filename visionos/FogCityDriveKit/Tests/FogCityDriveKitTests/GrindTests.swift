@@ -40,12 +40,13 @@ final class GrindTests: XCTestCase {
         XCTAssertNil(DriveFrame.zero.grindPlace(), "a frame of zeros grinds nothing")
     }
 
-    /// A cab put down on the line at route metre 400, turned half a radian to the right at 12 m/s, its
-    /// throttle at 0.7 and steered 0.35 right: into the seawall at call 92, and along it, the loop
-    /// following the speed, the panel knocked 37 times. Node's calls, events and frames.
+    /// A cab put down on the line at route metre 400, turned 0.35 rad to the right at 12 m/s, its
+    /// throttle at 0.7 and steered 0.25 right: over the kerb, into the seawall at call 78 and along it,
+    /// the loop following the speed, the panel knocked 30 times. Node's calls, events and frames (Dec
+    /// 30's game: turned half a radian, as before, the cab now meets the wall nose first and stops).
     func testACabGroundAlongTheSeawallPlaysTheGamesGrind() throws {
         let core = try makeCore()
-        let place: JSValue = try XCTUnwrap(core.context.evaluateScript("(function (b, s, side) { var c = b.core, p = c.route.at(s, 0), q = c.route.at(s + 1, 0); var h = Math.atan2(q.x - p.x, -(q.z - p.z)) + side * 0.5; c.placeCar({ x: p.x, y: c.ground(p.x, p.z), z: p.z, heading: h, speed: 12 }); return [p.x, p.z, h]; })"))
+        let place: JSValue = try XCTUnwrap(core.context.evaluateScript("(function (b, s, side) { var c = b.core, p = c.route.at(s, 0), q = c.route.at(s + 1, 0); var h = Math.atan2(q.x - p.x, -(q.z - p.z)) + side * 0.35; c.placeCar({ x: p.x, y: c.ground(p.x, p.z), z: p.z, heading: h, speed: 12 }); return [p.x, p.z, h]; })"))
         let at = try XCTUnwrap(place.call(withArguments: [core.bridge as Any, 400, 1])?.toArray() as? [NSNumber])
         XCTAssertEqual(at[0].doubleValue, -130.1451281149825, accuracy: 1e-9)
         XCTAssertEqual(at[1].doubleValue, -128.47306748082585, accuracy: 1e-9)
@@ -55,7 +56,7 @@ final class GrindTests: XCTestCase {
         var first = -1, ticks = 0, recovered = false
         var clips: [String: Int] = [:], knocks: [(call: Int, event: DriveEvent)] = [], frames: [Int: DriveFrame] = [:]
         for call in 0..<360 {
-            let frame = core.step(.raw(throttle: 0.7, steer: 0.35, handbrake: 0, kickdown: false))
+            let frame = core.step(.raw(throttle: 0.7, steer: 0.25, handbrake: 0, kickdown: false))
             for event in core.takeEvents() {
                 if event.type == "recover" { recovered = true }
                 if event.type == "sound", event.kind == "knock" { knocks.append((call, event)) }
@@ -69,19 +70,19 @@ final class GrindTests: XCTestCase {
             } else {
                 XCTAssertEqual([frame[.grindGain], frame[.grindRate]], [0, 1])
             }
-            if [93, 120, 200].contains(call) { frames[call] = frame }
+            if [79, 120, 200].contains(call) { frames[call] = frame }
         }
         print("grind along the seawall: from call \(first), \(ticks) ticks, \(clips), \(knocks.count) knocks")
         XCTAssertFalse(recovered)
-        XCTAssertEqual(first, 92)
-        XCTAssertEqual(ticks, 264)
-        XCTAssertEqual(clips, ["grind-concrete-0": 136, "grind-concrete-1": 122, "grind-concrete-2": 6])
-        XCTAssertEqual(knocks.count, 37)
+        XCTAssertEqual(first, 78)
+        XCTAssertEqual(ticks, 282)
+        XCTAssertEqual(clips, ["grind-concrete-0": 65, "grind-concrete-1": 59, "grind-concrete-2": 72, "grind-concrete-3": 86])
+        XCTAssertEqual(knocks.count, 30)
         // the first knocks: one of the four renders in turn, at the voice's gain, where the body slides
         let want: [(call: Int, clip: String, gain: Double, x: Double, z: Double)] = [
-            (110, "grind-knock-0", 0.2585122813345642, -127.52337831292542, -154.6413496095426),
-            (114, "grind-knock-1", 0.08642321078150789, -127.9735914490989, -155.10159739600024),
-            (119, "grind-knock-2", 0.1183400522704859, -128.06069747755495, -155.41195515777434),
+            (91, "grind-knock-0", 0.29009610325362456, -127.30638960597102, -154.01881695482285),
+            (93, "grind-knock-1", 0.08063804117030939, -127.38744540442102, -154.21568027045612),
+            (96, "grind-knock-2", 0.13081998076153287, -127.90053286247412, -154.5842719064146),
         ]
         for (got, w) in zip(knocks.prefix(3), want) {
             XCTAssertEqual(got.call, w.call)
@@ -94,9 +95,9 @@ final class GrindTests: XCTestCase {
         }
         // the loop, its gain and rate, and where on the body it slides, at three moments
         let snaps: [Int: [Double]] = [
-            93: [2, 0.7181775248360641, 1.1508286822385043, 2.175310996078608, 1.0035179861768437],
-            120: [2, 0.3452753097431489, 0.9265075102917099, 2.268728263417364, 0.7390061482039132],
-            200: [1, 0.3742181913433295, 0.97758756931488, 1.0284921626710373, 1.6710399780946015],
+            79: [3, 0.48317194291235704, 0.8785075786473792, 2.2742301491672876, 0.7133454568196687],
+            120: [1, 0.3660418967517683, 0.9437005773806528, 1.8167473783055152, 1.4351552976952138],
+            200: [2, 0.4751917838118446, 1.1323192339964487, 0.007564297084640348, 0.967147574408147],
         ]
         let fields: [FrameField] = [.grindClip, .grindGain, .grindRate, .grindAhead, .grindRight]
         for (call, values) in snaps {
@@ -105,8 +106,8 @@ final class GrindTests: XCTestCase {
         }
         // heard from the cab's right front, where the seawall meets it (the chassis's frame: x right, z back)
         let side = try XCTUnwrap(frames[120]?.grindPlace(height: 0.5))
-        XCTAssertEqual(side.x, 0.7390061482039132, accuracy: 1e-6)
+        XCTAssertEqual(side.x, 1.4351552976952138, accuracy: 1e-6)
         XCTAssertEqual(side.y, 0.5)
-        XCTAssertEqual(side.z, -2.268728263417364, accuracy: 1e-6)
+        XCTAssertEqual(side.z, -1.8167473783055152, accuracy: 1e-6)
     }
 }

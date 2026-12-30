@@ -55,7 +55,10 @@ final class ParkRideTests: XCTestCase {
         for _ in 0..<Int(220.0 / Self.display) {
             let out = loop.update(dt: Self.display, inputs: inputs)
             XCTAssertNotEqual(out.phase, .finished, "no end card while the ride is on")
-            for e in out.events where e.type == "park" { park = e }
+            // (the arrow is for the player's own hands on the wheel: the guided cab, the assisted drive among
+            // the street's traffic, has none, fare-session.mjs goalArrow `tour`; so the player takes the wheel,
+            // the touch controls with nothing held, once the ride is booked)
+            for e in out.events where e.type == "park" { park = e; inputs.mode = .gazePinch }
             for e in out.events where e.type == "fare" && e.phase == "booked" { booked = e }
             guard park != nil, let hud = out.hud else { continue }
             XCTAssertNil(loop.core.race, "the race is over at its paid line")

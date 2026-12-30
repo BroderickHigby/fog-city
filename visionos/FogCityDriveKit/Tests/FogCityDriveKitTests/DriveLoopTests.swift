@@ -49,8 +49,8 @@ final class DriveLoopTests: XCTestCase {
         XCTAssertLessThanOrEqual(abs(ticks - 600), 1, "10 s at 90 Hz is 600 game ticks, ran \(ticks)")
         XCTAssertEqual(loop.core.frame.tick, ticks)
         XCTAssertEqual(loop.phase, .driving)
-        // the core in Node: 600 assisted ticks from the grid reach route metre 159 at 13.3 m/s
-        XCTAssertEqual(loop.core.frame.routeS, 159, accuracy: 3)
+        // the core in Node: 600 assisted ticks from the grid reach route metre 167.07 at 13.33 m/s (Dec 30's game)
+        XCTAssertEqual(loop.core.frame.routeS, 167, accuracy: 3)
         XCTAssertEqual(loop.core.frame.speed, 13.3, accuracy: 0.3)
     }
 
@@ -244,8 +244,9 @@ final class DriveLoopTests: XCTestCase {
             XCTAssertEqual(out.rig.world.columns.1.y, 1, accuracy: 1e-5)
         }
         let finish = try XCTUnwrap(finishedAt, "the assisted driver pulls up past the finish")
-        // Node: the core stops past the line after 22,740 ticks (379.0 s)
-        XCTAssertEqual(finish, 379.0, accuracy: 4)
+        // Node: the core is past the line after 22,367 ticks (372.8 s) and the cab stops about a second on
+        // (Dec 30's game; JavaScriptCore's loop: 373.9 s)
+        XCTAssertEqual(finish, 373.9, accuracy: 4)
         let restart = try XCTUnwrap(restartedAt, "an unattended run starts again")
         XCTAssertEqual(restart - finish, 1, accuracy: 0.1)
         XCTAssertLessThanOrEqual(loop.core.frame.tick, 2)

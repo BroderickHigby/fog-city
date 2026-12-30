@@ -378,9 +378,13 @@ public enum CableCarSounds {
         return out
     }
 
-    /// The hum's level against its clip as rendered for a listener `track` m from the line.
+    /// The hum's level against its clip as rendered for a listener `track` m from the line. The
+    /// game's loop is the sound bank's rolling voice at 0.13 of the earshot's gain (cable-car/audio.js
+    /// `cable(target * .13)`), and that voice stops at a level of 0.0001 or less (sound-bank.mjs
+    /// rollingEffect `if (!(gain > .0001))`): so silent from about 44.88 m, short of the earshot.
     public static func humTarget(track: Double) -> Double {
-        earshotGain(.hum, track)
+        let gain = earshotGain(.hum, track)
+        return gain * 0.13 > 0.0001 ? gain : 0
     }
 
     /// The hum's level after `dt` s easing from `current` toward `target` (Web Audio's

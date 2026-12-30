@@ -85,10 +85,10 @@ final class PeopleTests: XCTestCase {
         XCTAssertEqual(core.people, 0)
         XCTAssertEqual(core.peopleDigest(), 0, "empty pavements until the people are handed over")
         let before = core.frame
-        XCTAssertEqual(try core.populate(people: try record()), 606)
+        XCTAssertEqual(try core.populate(people: try record()), 1656)
         XCTAssertEqual(core.people, ref.count)
         XCTAssertEqual(core.peopleDigest(), ref.start, "everyone where Node has them before the first tick")
-        XCTAssertEqual(core.peopleDigest(), 2_962_721_255)
+        XCTAssertEqual(core.peopleDigest(), 3_937_014_178)
         XCTAssertEqual(core.frame, before, "the drive starts again where it started")
         XCTAssertNil(core.frame.waiting)
         XCTAssertNil(core.race)
@@ -99,7 +99,7 @@ final class PeopleTests: XCTestCase {
             XCTAssertTrue("\(error)".contains("not a Fog City vision people record"), "\(error)")
         }
         XCTAssertThrowsError(try core.populate(people: "not json"))
-        XCTAssertEqual(core.people, 606)
+        XCTAssertEqual(core.people, 1656)
         XCTAssertEqual(core.peopleDigest(), ref.start)
 
         // empty pavements again: the drive is the one without people
@@ -262,11 +262,11 @@ final class PeopleTests: XCTestCase {
         _ = core.takeEvents()
         // (the reference's sample after tick 600)
         XCTAssertEqual(core.peopleDigest(), ref.digests[600 / ref.every], "ten seconds on, everyone where Node has them")
-        XCTAssertEqual(core.peopleDigest(), 2_460_377_419)
+        XCTAssertEqual(core.peopleDigest(), 575_724_743)
         XCTAssertNotEqual(core.peopleDigest(), ref.start)
         core.reset()
         XCTAssertEqual(core.peopleDigest(), ref.start, "a new drive: everyone where they stood")
-        XCTAssertEqual(core.people, 606)
+        XCTAssertEqual(core.people, 1656)
 
         try core.startRace(rivals: 3, seed: 7)
         XCTAssertEqual(core.peopleDigest(), ref.start, "the grid: everyone where they stood")
@@ -274,7 +274,7 @@ final class PeopleTests: XCTestCase {
         _ = core.takeEvents()
         XCTAssertEqual(core.frame.racePhase, .racing)
         // (Node, five seconds on from the grid with its test driver at the wheel)
-        XCTAssertEqual(core.peopleDigest(), 59_680_656, "the people walk on beside the race, as Node has them")
+        XCTAssertEqual(core.peopleDigest(), 722_247_825, "the people walk on beside the race, as Node has them")
         core.reset()
         XCTAssertNil(core.race)
         XCTAssertEqual(core.peopleDigest(), ref.start)
@@ -316,7 +316,7 @@ final class PeopleTests: XCTestCase {
         _ = core.takeEvents()
         let street = timed(core, Self.cruise, ticks: 1200)
         print("JSC tick among traffic and people (JIT \(jit)): median \(ms(street.median)) ms, p99 \(ms(street.p99)) ms; the core made in \(ms(Double(made - began) / 1e6)) ms, \(core.people) people handed over in \(ms(handed)) ms")
-        XCTAssertEqual(core.people, 606)
+        XCTAssertEqual(core.people, 1656)
         XCTAssertLessThan(street.median, 1000.0 / 60.0, "a tick among traffic and people must at least fit a 60 Hz tick on this Mac")
 
         // Marina Blvd: the cab stood on the route 4,450 m along, rolling

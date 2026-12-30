@@ -146,8 +146,9 @@ final class FanTests: XCTestCase {
     }
 
     /// Each piece as RealityKit places it (a turn, a scale along the shape's axes, a place) is the
-    /// matrix the game's Figures.put writes; a limb's left-handed basis is drawn with its Z turned
-    /// round (its eight-sided tube is the same shape mirrored so).
+    /// matrix the game's Figures.put writes. Every basis is right-handed today: figures.js's limb
+    /// was mirrored until PR 373 made it Z = X x u (a basis handed the other way would be drawn with
+    /// its Z turned round).
     func testAPieceIsPlacedAsTheGamesMatrixDrawsIt() throws {
         let ref = try reference(), record = try record()
         var limbs = 0, others = 0
@@ -161,8 +162,8 @@ final class FanTests: XCTestCase {
                     XCTAssertEqual(simd_determinant(r), 1, accuracy: 1e-9, "a turn")
                     let x = r.columns.0 * placed.scale.x, y = r.columns.1 * placed.scale.y, z = r.columns.2 * placed.scale.z
                     let mirrored = simd_dot(simd_cross(piece.x, piece.y), piece.z) < 0
-                    XCTAssertEqual(mirrored, piece.part == .limb, "only the limbs are mirrored (figures.js limb's basis)")
-                    if mirrored { limbs += 1 } else { others += 1 }
+                    XCTAssertFalse(mirrored, "\(piece.part): no piece is mirrored (figures.js limb's basis is right-handed)")
+                    if piece.part == .limb { limbs += 1 } else { others += 1 }
                     for (a, b) in [(x, piece.x), (y, piece.y), (z, mirrored ? -piece.z : piece.z), (placed.translation, piece.p)] {
                         XCTAssertLessThan(simd_length(a - b), 1e-9, "\(piece.part)")
                     }
@@ -181,7 +182,7 @@ final class FanTests: XCTestCase {
         let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice)
         let text = try String(contentsOf: Self.recordURL, encoding: .utf8)
         XCTAssertEqual(core.cheer(fans: text), ref.count)
-        XCTAssertEqual(core.fans, 1891)
+        XCTAssertEqual(core.fans, 1924)
         XCTAssertEqual(core.fanPoses().count, ref.before, "a free drive: no one cheers")
         _ = try core.startRace(rivals: ref.race.rivals, seed: ref.race.seed)
         var frame = core.frame, sample = 0, worst = 0.0, worstSum = 0.0
@@ -283,7 +284,7 @@ final class FanTests: XCTestCase {
         XCTAssertEqual(view.parts, FanPart.allCases.map(\.name))
         XCTAssertEqual(view.roughness, 0.82)
         XCTAssertEqual(view.hairRoughness, 0.6)
-        XCTAssertEqual(view.triangles["limb"], 16, "figures.js's eight-sided tube")
+        XCTAssertEqual(view.triangles["limb"], 42, "figures.js's seven-sided tube in three rings, fullest below the joint")
         let path = Paths.scene.appendingPathComponent(view.file)
         guard FileManager.default.fileExists(atPath: path.path) else { throw XCTSkip("the scene's files are not exported") }
         let file = try FCMeshFile(contentsOf: path)

@@ -191,9 +191,12 @@ final class KerbTests: XCTestCase {
     }
 
     /// The cab stood 12 m behind the pickup at the course's kerb, rolling at 9 m/s: the pickup is
-    /// struck, shoved along with its parking brake on, rocks and comes to rest. The opening race
-    /// keeps the cars on its own street away, and a new drive has them back. Tick for tick as Node
-    /// has it through the same calls.
+    /// struck and shoved along the kerb with its parking brake on, into the two cars ahead of it,
+    /// which it shoves on in their turn; each rocks and comes to rest. No wall to the cab: a shoved
+    /// car gives way (knockables' rigid bodies, the game since Dec 24), so no "hit" is told, only
+    /// the crashes' sounds. The opening race keeps the cars on its own street away, and a new drive
+    /// has them back. Tick for tick as Node has it through the same calls (numbers of Dec 30, the
+    /// game of main 17c6ffdd: visionos/.scratch/kit/kerb-shove.mjs replayed them).
     func testAShovedKerbCarMovesAsTheGameMovesItAndTheRaceKeepsItsStreetClear() throws {
         let core = try makeCore()
         XCTAssertEqual(core.furnish(scenery: Self.street), 0)
@@ -214,6 +217,7 @@ final class KerbTests: XCTestCase {
 
         var moves: [(tick: Int, event: DriveEvent)] = [], crashes: [(tick: Int, event: DriveEvent)] = [], hits: [(tick: Int, speed: Double)] = []
         var told: [Int] = []
+        let chain: Set<String> = [pickup.id, "kerb:c8838000L:1", "kerb:c8838000L:0"]
         for tick in 0..<420 {
             core.step(.raw(throttle: tick < 60 ? 0.6 : 0, steer: 0, handbrake: 0, kickdown: false))
             let events = core.takeEvents()
@@ -225,42 +229,43 @@ final class KerbTests: XCTestCase {
             }
             changes = view.apply(events)
             if !changes.moved.isEmpty { told.append(tick) }
-            XCTAssertTrue(changes.moved.allSatisfy { $0 == pickup.id })
+            XCTAssertTrue(changes.moved.allSatisfy { chain.contains($0) })
         }
         print("kerb: the pickup moved from tick \(moves.first?.tick ?? -1) to \(moves.last?.tick ?? -1) (\(moves.count) events)")
         XCTAssertNil(core.lastScriptError)
-        XCTAssertEqual(moves.count, 70, "one a tick while it moves")
-        XCTAssertEqual(moves.map(\.tick), Array(41...110))
-        XCTAssertEqual(told, Array(41...110))
-        XCTAssertTrue(moves.allSatisfy { $0.event.id == pickup.id }, "no other car was touched")
-        XCTAssertEqual(moves.filter { $0.event.rest == true }.map(\.tick), [110], "the last says it stands still")
-        let first = try XCTUnwrap(moves.first?.event), last = try XCTUnwrap(moves.last?.event)
-        XCTAssertEqual(first.x ?? 0, -1763.0510244215714, accuracy: 1e-6)
+        XCTAssertEqual(moves.count, 364, "one a tick for each car while it moves")
+        let mine = moves.filter { $0.event.id == pickup.id }
+        XCTAssertEqual(mine.map(\.tick), Array(35...215))
+        XCTAssertEqual(moves.filter { $0.event.id == "kerb:c8838000L:1" }.map(\.tick), Array(102...207), "the car ahead, struck by the pickup")
+        XCTAssertEqual(moves.filter { $0.event.id == "kerb:c8838000L:0" }.map(\.tick), Array(116...192), "and the one ahead of that")
+        XCTAssertEqual(told, Array(35...215))
+        XCTAssertEqual(Set(moves.map { $0.event.id ?? "" }), chain, "no other car was touched")
+        XCTAssertEqual(moves.filter { $0.event.rest == true }.map(\.tick), [192, 207, 215], "the last word on each says it stands still")
+        let first = try XCTUnwrap(mine.first?.event), last = try XCTUnwrap(mine.last?.event)
+        XCTAssertEqual(first.x ?? 0, -1763.0584500218717, accuracy: 1e-6)
         XCTAssertEqual(first.y ?? 0, 4.561583000000001, accuracy: 1e-6)
-        XCTAssertEqual(first.z ?? 0, -1160.1110154698, accuracy: 1e-6)
-        XCTAssertEqual(first.heading ?? 0, 2.988216597684594, accuracy: 1e-6)
-        XCTAssertEqual(first.pitch ?? 0, 0.013069052020529937, accuracy: 1e-6, "it rocks on its springs")
-        XCTAssertEqual(first.roll ?? 0, -0.007485843104178449, accuracy: 1e-6)
-        XCTAssertEqual(last.x ?? 0, -1762.5752631507369, accuracy: 1e-6)
-        XCTAssertEqual(last.y ?? 0, 4.573282000152849, accuracy: 1e-6)
-        XCTAssertEqual(last.z ?? 0, -1157.1333674410187, accuracy: 1e-6)
-        XCTAssertEqual(last.heading ?? 0, 2.975554601394302, accuracy: 1e-6)
-        XCTAssertEqual(last.pitch ?? 0, 0.0037427468753826166, accuracy: 1e-6)
-        XCTAssertEqual(last.roll ?? 0, -0.007382143043431061, accuracy: 1e-6)
+        XCTAssertEqual(first.z ?? 0, -1160.0360395906414, accuracy: 1e-6)
+        XCTAssertEqual(first.heading ?? 0, 2.966963377150318, accuracy: 1e-6)
+        XCTAssertEqual(first.pitch ?? 0, 0.016690513206912113, accuracy: 1e-6, "it rocks on its springs")
+        XCTAssertEqual(first.roll ?? 0, -0.005120484321285859, accuracy: 1e-6)
+        XCTAssertEqual(last.x ?? 0, -1760.2194928256904, accuracy: 1e-6)
+        XCTAssertEqual(last.y ?? 0, 4.65617947961722, accuracy: 1e-6)
+        XCTAssertEqual(last.z ?? 0, -1141.1388677854256, accuracy: 1e-6)
+        XCTAssertEqual(last.heading ?? 0, 3.0215625826256187, accuracy: 1e-6)
+        XCTAssertEqual(last.pitch ?? 0, 0.007527632634841085, accuracy: 1e-6)
+        XCTAssertEqual(last.roll ?? 0, 0.0012086811110197286, accuracy: 1e-6)
         let dx = (last.x ?? 0) - pickup.x, dz = (last.z ?? 0) - pickup.z
-        XCTAssertEqual((dx * dx + dz * dz).squareRoot(), 3.115313277430128, accuracy: 1e-6, "shoved along the kerb, its parking brake on")
-        XCTAssertEqual(crashes.map(\.tick), [41, 76])
+        XCTAssertEqual((dx * dx + dz * dz).squareRoot(), 19.282178407873758, accuracy: 1e-6, "shoved along the kerb, its parking brake on")
+        XCTAssertEqual(crashes.map(\.tick), [35, 102])
         XCTAssertEqual(crashes.first?.event.kind, "vehicle", "heard as a car struck")
         XCTAssertEqual(crashes.first?.event.layers?.map(\.clip), ["crash-heavy", "crash-crunch-1", "crash-glass"])
-        XCTAssertEqual(crashes.last?.event.layers?.map(\.clip), ["crash-bump-2"])
-        XCTAssertEqual(hits.map(\.tick), [41, 76])
-        XCTAssertEqual(hits.first?.speed ?? 0, 8.432, accuracy: 1e-2)
-        XCTAssertEqual(hits.last?.speed ?? 0, 1.631, accuracy: 1e-2)
-        XCTAssertEqual(core.frame.speed, 0, accuracy: 1e-6, "the cab stopped against it")
+        XCTAssertEqual(crashes.last?.event.layers?.map(\.clip), ["crash-heavy", "crash-crunch-2", "crash-glass"], "the pickup into the car ahead")
+        XCTAssertEqual(hits.map(\.tick), [], "a shoved car gives way: no wall to the cab")
+        XCTAssertEqual(core.frame.speed, 0, accuracy: 1e-6, "the cab stopped behind it")
 
         // the view has the pickup where it came to rest, and the app carries its triangles there:
         // its own place goes to where the car now is, turned as the car has turned
-        XCTAssertEqual(Array(view.shoved.keys), [pickup.id])
+        XCTAssertEqual(Set(view.shoved.keys), chain)
         let lies = try XCTUnwrap(view.pose(of: pickup.id))
         XCTAssertEqual(lies[.x], last.x)
         XCTAssertEqual(lies[.pitch], last.pitch)
@@ -269,9 +274,9 @@ final class KerbTests: XCTestCase {
         XCTAssertEqual(Double(carried.foot.x), lies[.x], accuracy: 2e-3)
         XCTAssertEqual(Double(carried.foot.y), lies[.y], accuracy: 2e-3)
         XCTAssertEqual(Double(carried.foot.z), lies[.z], accuracy: 2e-3)
-        // (turned by 0.83 degrees in all, most of it about the upright: its heading changed by 0.0125 rad)
-        XCTAssertEqual(Double(carried.turn.angle), 0.014523, accuracy: 5e-4)
-        XCTAssertEqual(Double(abs(carried.turn.axis.y)), 0.858, accuracy: 0.02)
+        // (turned by 1.9 degrees in all, nearly all of it about the upright: its heading changed by 0.0335 rad)
+        XCTAssertEqual(Double(carried.turn.angle), 0.033639, accuracy: 5e-4)
+        XCTAssertEqual(Double(abs(carried.turn.axis.y)), 0.996, accuracy: 0.02)
 
         // the opening race at its grid: the cars on its own street are away, the one round the corner stands
         _ = try core.startRace(rivals: 3, seed: 7)
@@ -546,6 +551,8 @@ final class KerbTests: XCTestCase {
         game.invokeMethod("placeCar", withArguments: [["x": -1764.9016744141147, "y": 4.330520903441688, "z": -1172.0685494596905, "heading": pickup.heading, "speed": 9.0]])
         var said: [(tick: Int, event: DriveEvent)] = []
         var shoved = 0
+        // (the pickup, and the two cars it shoves on ahead of it: 4 and 5)
+        let shovedOn = [info.cars[4].id, info.cars[5].id]
         for tick in 0..<420 {
             core.step(.raw(throttle: tick < 60 ? 0.6 : 0, steer: 0, handbrake: 0, kickdown: false))
             let events = core.takeEvents()
@@ -554,6 +561,9 @@ final class KerbTests: XCTestCase {
                 shoved += 1
                 XCTAssertTrue(view.shown.contains(6) || said.last?.event.show?.contains(6) == true, "the pickup is whole while it is shoved")
             }
+            for (index, id) in zip([4, 5], shovedOn) where events.contains(where: { $0.type == "kerb" && $0.id == id }) {
+                XCTAssertTrue(view.shown.contains(index), "car \(index) is whole while it is shoved")
+            }
             let changes = view.apply(events)
             if tick == 0 {
                 XCTAssertEqual(changes.show, [1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
@@ -561,16 +571,19 @@ final class KerbTests: XCTestCase {
             }
         }
         XCTAssertNil(core.lastScriptError)
-        XCTAssertEqual(shoved, 70)
-        XCTAssertEqual(said.map(\.tick), [0, 102])
-        XCTAssertEqual(said.map { $0.event.reset }, [false, false])
+        XCTAssertEqual(shoved, 181)
+        XCTAssertEqual(said.map(\.tick), [0, 51, 99])
+        XCTAssertEqual(said.map { $0.event.reset }, [false, false, false])
         // (of the fifteen, 2, 3 and 0 are the farthest ahead: 47.5 m and more, out of range)
         XCTAssertEqual(said.first?.event.show, [1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
         XCTAssertEqual(said.first?.event.hide, [])
-        // (ten metres on, the two beyond come within range ahead, and the two farthest behind give way)
-        XCTAssertEqual(said.last?.event.show, [2, 3])
-        XCTAssertEqual(said.last?.event.hide, [8, 11])
-        XCTAssertEqual(view.shown, [1, 2, 3, 4, 5, 6, 7, 9, 10, 12, 13, 14])
+        // (ten metres on, the two beyond come within range ahead, and the two farthest behind give way;
+        // ten more, as the cab follows the shoved cars, the last ahead comes in and one behind goes)
+        XCTAssertEqual(said[1].event.show, [2, 3])
+        XCTAssertEqual(said[1].event.hide, [8, 11])
+        XCTAssertEqual(said.last?.event.show, [0])
+        XCTAssertEqual(said.last?.event.hide, [7])
+        XCTAssertEqual(view.shown, [0, 1, 2, 3, 4, 5, 6, 9, 10, 12, 13, 14])
         XCTAssertEqual(view.shown.count, whole.max)
 
         // the race at its grid, far from here, and a new drive: each says the whole choice again
@@ -579,7 +592,7 @@ final class KerbTests: XCTestCase {
         XCTAssertEqual(grid.map(\.reset), [true])
         XCTAssertEqual(grid.first?.show, [])
         var changes = view.apply(grid)
-        XCTAssertEqual(changes.hide, [1, 2, 3, 4, 5, 6, 7, 9, 10, 12, 13, 14])
+        XCTAssertEqual(changes.hide, [0, 1, 2, 3, 4, 5, 6, 9, 10, 12, 13, 14])
         XCTAssertEqual(changes.show, [])
         core.reset()
         let again = core.takeEvents().filter { $0.type == "kerbWhole" }

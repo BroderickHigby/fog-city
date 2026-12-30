@@ -102,7 +102,8 @@ public struct GarageText: Decodable, Equatable {
         public var kind: String
         public var name: String
         public var about: String
-        public var price: Int
+        /// Its price in cents; nil for a thing not for sale (a career rank's reward: its action says how it is earned).
+        public var price: Int?
         public var status: String
         public var using: Bool
         public var owned: Bool

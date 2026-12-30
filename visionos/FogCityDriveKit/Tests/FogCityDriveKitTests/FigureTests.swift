@@ -477,9 +477,9 @@ final class FigureTests: XCTestCase {
         // may differ in a last bit, as for the cab's frames; from here on `standing` is this engine's own)
         let standing = core.peoplePoses()
         XCTAssertTrue(PeopleTests.alike(standing, try rows(-1)), "before the first tick")
-        // (59 of the pavements' people and 13 of the F line's riders on the Ferry Building's platform)
-        XCTAssertEqual(standing.count, 72)
-        XCTAssertEqual(standing.filter { $0.index >= 606 + 997 }.count, 13)
+        // (100 of the pavements' people and 13 of the F line's riders on the Ferry Building's platform)
+        XCTAssertEqual(standing.count, 113)
+        XCTAssertEqual(standing.filter { $0.index >= 1656 + 997 }.count, 13)
         XCTAssertTrue(standing.contains { $0.tier == 0 } && standing.contains { $0.tier == 1 })
         // (the nearest first, all within the view's reach of the cab)
         let cab = SIMD3<Double>(core.frame[.x], 0, core.frame[.z])
@@ -496,10 +496,10 @@ final class FigureTests: XCTestCase {
             _ = core.takeEvents()
             if tick == 0 || tick == 599 { XCTAssertTrue(PeopleTests.alike(core.peoplePoses(), try rows(tick)), "tick \(tick)") }
         }
-        // (ten seconds on: 107 of the pavements' people and the F line's riders, and 31 of the market's
+        // (ten seconds on: 159 of the pavements' people, the F line's 13 riders, and 28 of the market's
         // people and the side streets' walkers, whose looks come after the crosswalks')
-        XCTAssertEqual(try rows(599).count, 138)
-        XCTAssertEqual(try rows(599).filter { $0.index >= 606 + 997 + 1000 + 24 }.count, 31)
+        XCTAssertEqual(try rows(599).count, 200)
+        XCTAssertEqual(try rows(599).filter { $0.index >= 1656 + 997 + 1000 + 24 }.count, 28)
 
         // the drive's loop: those in sight with every step, standing and under way; a new drive
         // shows everyone where they stood
@@ -527,7 +527,7 @@ final class FigureTests: XCTestCase {
 
         // beside a race the pavements can be kept empty, and a free drive after it has its people again
         try core.populate(people: try String(contentsOf: Paths.people, encoding: .utf8), inRace: false)
-        XCTAssertEqual(core.people, 606)
+        XCTAssertEqual(core.people, 1656)
         XCTAssertEqual(core.peoplePoses(), standing)
         try core.startRace(rivals: 3, seed: 7)
         XCTAssertEqual(core.peoplePoses(), [])

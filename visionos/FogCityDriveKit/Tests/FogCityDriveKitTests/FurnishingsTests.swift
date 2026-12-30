@@ -38,15 +38,19 @@ final class FurnishingsTests: XCTestCase {
         XCTAssertEqual(street.count, street.lamps.count + street.stones.count + street.knockables.count)
         // (the street kit's things, held under their knock keys since the pack's format 10, lift too)
         let kitCount: Int = street.kit?.count ?? 0
-        XCTAssertEqual(kitCount, 9, "the street kit's bins, benches and racks the pack draws")
-        XCTAssertEqual(street.liftable, street.lamps.count + street.knockables.count + kitCount, "the bollards stand fast")
+        XCTAssertEqual(kitCount, 20, "the street kit's bins, benches, racks, cabinets, planters and shelters the pack draws")
+        // (and Jefferson Street's six crab stands, since Dec 30)
+        let stands: [String] = (street.jefferson ?? []).map(\.id)
+        XCTAssertEqual(stands, (0..<6).map { "crab-stand:\($0)" })
+        XCTAssertTrue((street.jefferson ?? []).allSatisfy { $0.kind == "crab-stand" })
+        XCTAssertEqual(street.liftable, street.lamps.count + street.knockables.count + kitCount + stands.count, "the bollards stand fast")
         XCTAssertGreaterThan(street.triangles, 0)
         let ids = street.lamps.map(\.id) + street.stones.map(\.id) + street.knockables.map(\.id)
         XCTAssertEqual(Set(ids).count, ids.count, "each named once")
         XCTAssertTrue(Set(ids).isDisjoint(with: m.drawnProps), "none of them is one of the slice's props")
-        XCTAssertTrue(street.lamps.allSatisfy { $0.id.hasPrefix("lamp@") && ["mast", "lantern", "ferry", "south"].contains($0.style) }, "the roadside's three styles and the south waterfront's posts")
+        XCTAssertTrue(street.lamps.allSatisfy { $0.id.hasPrefix("lamp@") && ["mast", "lantern", "ferry", "south", "embarcadero"].contains($0.style) }, "the roadside's three styles, the south waterfront's posts and the Embarcadero's own poles")
         XCTAssertTrue(street.stones.allSatisfy { $0.id.hasPrefix("stone@") })
-        XCTAssertEqual(Set(street.knockables.map(\.kind)), ["litter-bin", "bench", "news-rack", "bike-rack"], "the kinds the game's cars knock about")
+        XCTAssertEqual(Set(street.knockables.map(\.kind)), ["litter-bin", "bench", "news-rack", "bike-rack", "hydrant"], "the kinds the game's cars knock about (hydrants since Dec 24)")
         XCTAssertTrue(street.knockables.allSatisfy { $0.id.hasPrefix($0.kind + "@") && abs($0.yaw) <= Double.pi + 1e-9 })
         for lamp in street.lamps { XCTAssertTrue(lamp.x.isFinite && lamp.z.isFinite && lamp.y > -5 && lamp.y < 120, lamp.id) }
         for thing in street.knockables { XCTAssertTrue(thing.x.isFinite && thing.z.isFinite && thing.y > -5 && thing.y < 120, thing.id) }
@@ -90,19 +94,21 @@ final class FurnishingsTests: XCTestCase {
         let street = Street(core)
         XCTAssertEqual(core.furnish(scenery: street.record(lamps: [60], stones: [200], bins: [12])), 3)
         var knocks: [(tick: Int, event: DriveEvent)] = [], toppled: [(tick: Int, event: DriveEvent)] = [], crashes: [(tick: Int, event: DriveEvent)] = []
+        var thrown: [(tick: Int, event: DriveEvent)] = []
         for tick in 0..<300 {
             core.step(.raw(throttle: 1, steer: 0, handbrake: 0, kickdown: false))
             for event in core.takeEvents() {
                 if event.type == "knock" { knocks.append((tick, event)) }
                 if event.type == "topple" { toppled.append((tick, event)) }
                 if event.type == "sound", event.kind == "vehicle" { crashes.append((tick, event)) }
+                if event.type == "sound", event.kind == "cone" { thrown.append((tick, event)) }
             }
         }
         print("furnishings: the bin moved from tick \(knocks.first?.tick ?? -1) to \(knocks.last?.tick ?? -1) (\(knocks.count) knocks), the lamp went over at \(toppled.first?.tick ?? -1)")
         let firstTick = try XCTUnwrap(knocks.first?.tick), lastTick = try XCTUnwrap(knocks.last?.tick)
         XCTAssertEqual(firstTick, 64, "struck")
         XCTAssertEqual(knocks.map(\.tick), Array(firstTick...lastTick), "one a tick while it moves")
-        XCTAssertTrue((200...245).contains(knocks.count), "\(knocks.count) ticks in the air and sliding (Node: 222)")
+        XCTAssertTrue((200...245).contains(knocks.count), "\(knocks.count) ticks in the air and sliding (Node: 235)")
         XCTAssertTrue(knocks.allSatisfy { $0.event.id == "litter-bin@12" && $0.event.kind == "litter-bin" })
         XCTAssertEqual(knocks.filter { $0.event.rest == true }.map(\.tick), [lastTick], "the last says it lies still")
         let first = try XCTUnwrap(knocks.first?.event), last = try XCTUnwrap(knocks.last?.event)
@@ -129,8 +135,13 @@ final class FurnishingsTests: XCTestCase {
         XCTAssertTrue((160...166).contains(fell), "the lamp went over on tick \(fell) (Node: 163)")
         XCTAssertEqual(toppled.first?.event.id, "lamp@60")
         XCTAssertEqual(toppled.first?.event.kind, "lamp")
+        // (the bin struck at 17 m/s is a heavy enough blow to join the car's contacts, knocks.mjs, and a light
+        // thing's strike is the sound bank's recorded cone, Node's at tick 64; the lamp's crash then takes the
+        // crunch's other take, as the game's strikes take turns)
+        XCTAssertEqual(thrown.map(\.tick), [firstTick], "the bin's strike heard")
+        XCTAssertEqual(thrown.first?.event.layers?.map(\.clip), ["cone"])
         XCTAssertEqual(crashes.first?.tick, fell, "heard as the game hears it: a panel crash")
-        XCTAssertEqual(crashes.first?.event.layers?.map(\.clip), ["crash-heavy", "crash-crunch-1", "crash-glass"])
+        XCTAssertEqual(crashes.first?.event.layers?.map(\.clip), ["crash-heavy", "crash-crunch-2", "crash-glass"])
         XCTAssertEqual(crashes.first?.event.speed ?? 0, 41.608, accuracy: 0.5)
 
         // a new drive: the bin stands where it stood and the lamp post is up again, and it all goes the same way

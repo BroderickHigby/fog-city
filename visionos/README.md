@@ -1541,17 +1541,35 @@ Only rendering, head tracking, comfort and native input live in Swift.
   the towel goes when the bench under it is knocked away, as the club hides it. Not carried yet:
   the green's visitors (`green-visitors.js`: a fresh random seed each session, their push-ups and
   kisses posed by their own actors) and a runner's tumble drawn as they fall (they keep jumping).
+- **Jefferson Street's crab stands** (Dec 30, CORE_VERSION 65). Today's game furnishes
+  Jefferson Street from Hyde to Powell (`wharf-west/jefferson.js`), the street the Fisherman's
+  Wharf sprint runs: six crab stands at Taylor, which a car knocks loose (`main.js` makes them the
+  knocks' first source right after `createKnocks`: `wharfWest.street.loosen(knocks)`), and five
+  wayfinding pylons, seven planters, 24 lamp banners and eight bollards, which stand. The game
+  asks them through the Hyde pier's `nearby`, which `wharf-west/index.js` widens with the
+  street's. `core/jefferson.mjs` takes the places from the game's own site module
+  (`jefferson-site.mjs`) and the circles and the stands' sizes from `jefferson.js` word for word
+  (the drift guard pins those lines); the drive core widens its Hyde pier the same way
+  (`place-contacts.mjs` `street`) and loosens the stands into its knocks before the run club's and
+  the kit's. Drawn: the scenery capture holds each stand's triangles apart under its knock key
+  (`holdJeffersonStands`, the record's `furnishings.jefferson`), and the app lifts a struck stand
+  out of the street's mesh and moves it as the drive's knock events say, as it does the litter
+  bins. `jefferson.spec` checks the circles against the game's own module at every half metre of
+  the street before and after the knocks are given them, a car driven into a stand tick for tick
+  against the game's knocks, the core asking them through the Hyde pier, and the cab driven into
+  a stand with the app told where it lies.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
-  45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`): 3.6 kg
-  each, sent skidding by the car through the game's own collision (`src/sim/car.ts`
-  `bodyAfter`), slowing by 3.6 m/s each second, tipping over as they go and lying where they
-  stop until a new drive. Those lines are in the game's scene code, so the core mirrors them
-  number for number under a drift guard (`CONES` in `drive-core.mjs`): the cab and the race's
-  rivals meet them as the roadside's `nearby` gives them, only the player's car moves them,
-  and a strike is heard as the sound bank's recorded cone, as the game plays it. A "cone" event says where each one
-  is (a new drive and the race's grid tell all three; a struck one every tick until it lies
-  still), and the app draws the game's cone model (`public/models/traffic-cone.glb`, 346
-  triangles, exported as `traffic-cone.fcm`) turned and tipped as the game turns it
+  45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
+  they are the game's knockables, rigid bodies thrown by the car through
+  `waterfront/knockables/knocks.mjs`: a struck cone tumbles (it may go over its tip and roll
+  back), comes to rest on its side and lies there until a new drive. The core gives them to the
+  same knocks (`CONES` in `drive-core.mjs`, under a drift guard): only the player's car moves
+  them, and, as in the game, a light thing knocked makes no sound of its own (knocks.mjs hands
+  only a heavy blow to the car's contacts, which the impact tracker hears). A "cone" event says
+  where each one is (a new drive and the race's grid tell all three; a struck one every tick
+  until it lies still) and, once struck, how the body has turned it (`q`, the game's
+  `knockedMatrix` about the model's foot); the app draws the game's cone model
+  (`public/models/traffic-cone.glb`, 346 triangles, exported as `traffic-cone.fcm`) so
   (`ConePose`). Neither reference drive touches them.
 - **Into the bay.** As in the web game, a cab driven off the promenade goes into the water
   (`waterfront/water-crash.mjs`, run by the core as `main.js` step runs it): its nose is swept
@@ -4654,6 +4672,11 @@ The cloud cannot measure or judge these:
     with seventeen more skinned bodies and the coffee truck in view. Drive into the club's
     chalkboard and the truck's board: say whether they fly and lie where they land, whether the
     truck takes the blow as the web game's does, and whether the towel goes when the bench is knocked.
+92. **Jefferson Street's crab stands** (Dec 30: `furnishings.jefferson` in the scenery record):
+    race the Fisherman's Wharf sprint along Jefferson Street, or drive there freely, and knock a
+    crab stand at Taylor. Say whether it flies and lies where it lands, whether a gap is left in
+    the street where it stood (no ghost of it), and whether the pylons, planters and bollards
+    stop the cab as solid things.
 
 ## Street scenery from the running game
 

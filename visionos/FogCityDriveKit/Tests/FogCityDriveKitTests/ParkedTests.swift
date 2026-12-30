@@ -12,6 +12,12 @@ import JavaScriptCore
 final class ParkedTests: XCTestCase {
     func makeCore() throws -> DriveCore { try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice) }
 
+    /// The game parks no cars today (waterfront/parked-share.mjs PARKED_LEVEL 0, the owner's word of Dec 25), so the
+    /// slice parks none and the tests of its cars wait for them, as visionos/tests/parked.spec-node.mjs does.
+    func skipWhileNoneParked(_ info: ParkedInfo) throws {
+        if info.cars.isEmpty { throw XCTSkip("the game parks no cars today (parked-share.mjs PARKED_LEVEL 0)") }
+    }
+
     /// A list of `count` cars a metre apart along x, for the view's own tests.
     func someCars(_ count: Int) throws -> ParkedInfo {
         let cars = (0..<count).map { "{\"id\":\"car:\($0)\",\"model\":\"sedan\",\"tint\":\"#e7e9eb\",\"x\":\($0),\"y\":2,\"z\":-5,\"heading\":0.5,\"pitch\":0.01,\"roll\":-0.02}" }
@@ -108,6 +114,7 @@ final class ParkedTests: XCTestCase {
         let core = try makeCore()
         let info = try XCTUnwrap(core.parked(), "the slice has no parked cars: run node visionos/tools/export-slice.mjs")
         XCTAssertEqual(core.info.parked, info.cars.count)
+        try skipWhileNoneParked(info)
         XCTAssertEqual(info.cars.count, 414)
         XCTAssertEqual(info.view, ParkedInfo.View(drawM: 175, stepM: 8, shadeM: 65, edges: [25, 90], hysteresis: [3, 6]), "the game's view (parked-view.js, fleet-tiers.mjs)")
         XCTAssertEqual(Set(info.cars.map(\.id)).count, 414, "each car once")
@@ -168,6 +175,7 @@ final class ParkedTests: XCTestCase {
     func testAShovedCarMovesAsTheGameMovesItAndANewDriveStandsItAgain() throws {
         let core = try makeCore()
         let info = try XCTUnwrap(core.parked())
+        try skipWhileNoneParked(info)
         var view = ParkedView(info)
         _ = view.apply(core.takeEvents())
         XCTAssertTrue(view.tiers.isEmpty)

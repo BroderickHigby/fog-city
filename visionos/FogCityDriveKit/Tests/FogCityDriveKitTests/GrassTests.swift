@@ -160,8 +160,9 @@ final class GrassTests: XCTestCase {
         let tufts = try tufts()
         XCTAssertEqual(tufts.tufts.count, scene.tufts.count)
         XCTAssertTrue(tufts.tufts.allSatisfy { Int($0.leaf) < scene.picture.leaves })
-        // (the game's tufts: mown lawn 8 to 20 cm, Pier 39's beds 2 to 5 cm; ranks in 0..1, rank-sorted in each chunk)
-        XCTAssertTrue(tufts.tufts.allSatisfy { $0.height > 0.01 && $0.height < 0.25 && $0.rank >= 0 && $0.rank < 1 })
+        // (the game's tufts: mown lawn 8 to 20 cm, a site's own longer grass (turf.mjs `spec.grass`: up to 0.5 m in
+        // this slice), Pier 39's beds 2 to 5 cm, the dunes' beach grass to 0.75 m; ranks in 0..1, rank-sorted in each chunk)
+        XCTAssertTrue(tufts.tufts.allSatisfy { $0.height > 0.01 && $0.height < 0.76 && $0.rank >= 0 && $0.rank < 1 })
         for chunk in tufts.chunks.values where chunk.count > 1 {
             for i in 1..<chunk.count { XCTAssertLessThanOrEqual(tufts.tufts[chunk.first + i - 1].rank, tufts.tufts[chunk.first + i].rank) }
         }

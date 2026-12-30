@@ -341,16 +341,17 @@ final class TrafficTests: XCTestCase {
                     if car.lamp > 0, firstLit == nil { firstLit = tick }
                     if car.lamp > 0.98 * lamps.full, firstFull == nil { firstFull = tick }
                     if tick == 299 { braking = car.lamp }
-                    if tick == 599 { standing = car.lamp; stoodAt = car.pose[.speed] }
+                    if tick == 449 { standing = car.lamp; stoodAt = car.pose[.speed] }
                 } else {
                     XCTAssertEqual(car.lamp, 0, "car \(car.index) drives on at tick \(tick)")
                 }
             }
         }
-        // (Node: the hatch in sight ahead, traffic-0, brakes from tick 195, its lamps full eight
-        // ticks on; at tick 299 it is still braking, at 4.4 m/s, and at tick 599 it stands, lit)
-        XCTAssertEqual(firstLit, 195)
-        XCTAssertEqual(firstFull, 203)
+        // (Node: the hatch in sight ahead, traffic-0, brakes from tick 226, its lamps full eight
+        // ticks on; at tick 299 it is still braking, at 4.6 m/s, it stands from about tick 340, lit,
+        // and drives on again from about tick 500)
+        XCTAssertEqual(firstLit, 226)
+        XCTAssertEqual(firstFull, 234)
         XCTAssertEqual(braking, 2.2, accuracy: 1e-9)
         XCTAssertEqual(standing, 2.2, accuracy: 1e-9)
         XCTAssertEqual(stoodAt, 0, accuracy: 1e-3)

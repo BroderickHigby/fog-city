@@ -105,9 +105,10 @@ final class DriveCoreTests: XCTestCase {
         let core = try makeCore()
         let manifest = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
         let files = try XCTUnwrap(manifest.audio.contact, "the scene carries the contact clips")
-        // (the twelve recordings, and as rendered from the game's voices the sign's knock, one clip a step of the strike's
-        // speed, the splash, the grind's sixteen loops and its four knocks)
-        XCTAssertEqual(files.count, 12 + 5 + 1 + 16 + 4)
+        // (the twelve recordings, the sound bank's own landing, cone and splash the game plays for those strikes since
+        // Dec 24, and as rendered from the game's voices the sign's knock, one clip a step of the strike's speed, the
+        // splash, the grind's sixteen loops and its four knocks)
+        XCTAssertEqual(files.count, 12 + 3 + 5 + 1 + 16 + 4)
         XCTAssertNotNil(files[ContactSound.scrapeClip], "the underbody loop")
         for step in 0...4 { XCTAssertEqual(files["sign-knock-\(step)"], "audio/contact/sign-knock-\(step).wav") }
         var sounds: [(tick: Int, event: DriveEvent)] = []
@@ -129,7 +130,8 @@ final class DriveCoreTests: XCTestCase {
         }
         print("contact sounds: " + sounds.map { DriveCoreTests.line($0.tick, $0.event.kind ?? "?", $0.event.layers) }.joined(separator: " "))
         XCTAssertGreaterThanOrEqual(sounds.first?.tick ?? 0, 840, "a clean road is silent")
-        XCTAssertTrue(scraped.count <= 4 && scraped.allSatisfy { $0 > 900 && $0 < 960 }, "the floor scrapes only as the cab mounts the kerb: \(scraped)")
+        // (Node: ticks 894, 898 and 899, among the four tyres' climbs from 890 to 901)
+        XCTAssertTrue(scraped.count <= 4 && scraped.allSatisfy { $0 >= 890 && $0 < 960 }, "the floor scrapes only as the cab mounts the kerb: \(scraped)")
         for (_, event) in sounds {
             let layers = try XCTUnwrap(event.layers)
             XCTAssertFalse(layers.isEmpty)
@@ -161,12 +163,17 @@ final class DriveCoreTests: XCTestCase {
         // on the harder drops: kerb-sounds.mjs's clunk at a level of 0.7 or more)
         XCTAssertTrue(drops.allSatisfy { ($0.layers?.map(\.clip) ?? []).first == "kerb-drop" }, "\(drops.map { $0.layers?.map(\.clip) ?? [] })")
         XCTAssertTrue(drops.allSatisfy { ($0.layers?.map(\.clip) ?? []).dropFirst().allSatisfy { $0 == "kerb-clunk" } })
-        // the wall behind the palms at 15 m/s: the full crash and, a moment later, its crunch
+        // (on the apron the cab brushes a streetcar of the F line going by, at about 4 m/s: a crunch alone, the
+        // strikes' first; Node hears it at tick 916)
+        let brushes = sounds.filter { $0.event.kind == "streetcar" }
+        XCTAssertEqual(brushes.map { $0.event.layers?.map(\.clip) ?? [] }, [["crash-crunch-1"]])
+        // the wall behind the palms at 22 m/s: the full crash and, a moment later, its crunch, the other take of
+        // the two as the game's strikes take turns
         let walls = sounds.map(\.event).filter { $0.kind == "wall" }
         XCTAssertEqual(walls.count, 1)
         let wall = try XCTUnwrap(walls.first)
         XCTAssertGreaterThan(wall.speed ?? 0, 12)
-        XCTAssertEqual(wall.layers?.map(\.clip), ["crash-heavy", "crash-crunch-1"])
+        XCTAssertEqual(wall.layers?.map(\.clip), ["crash-heavy", "crash-crunch-2"])
         XCTAssertEqual(wall.layers?.map(\.delay), [0, 0.035])
         XCTAssertEqual(wall.layers?.first?.gain ?? 0, 0.9, accuracy: 1e-9)
         XCTAssertEqual(wall.layers?.last?.gain ?? 0, 0.45, accuracy: 1e-9)
