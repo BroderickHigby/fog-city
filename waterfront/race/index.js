@@ -80,7 +80,7 @@ import { emitGameEvent } from '../game-events.mjs';
 
 import { distanceText, miles } from '../units.mjs';
 import { wayOf } from '../air-perf/first-stretch.mjs';
-import { AFTER_RACE, afterRaceCruise } from './trainer-after.mjs';
+import { AFTER_RACE, afterRaceCruise, afterRaceStarts } from './trainer-after.mjs';
 // The race's own modules main.js reaches through this one import.
 export { carLimits, standStill, stepCarBody, wholeCar } from './car-step.mjs';
 export { activeTune, tuneParam, TUNE_START_METRE, RACE_KEYS } from './tune.mjs';
@@ -1591,7 +1591,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     trainerRace: (car = null) => {
       if (state.phase === 'racing' && route) {
         honestUntil = state.tick + 2;
-        trainerAfterRun = { route, s: you.s, finish: course.finish ?? route.length, checked: false, end: Math.min(route.length, (course.finish ?? route.length) + (course.runOut ?? 180)) - AFTER_RACE.margin };
+        trainerAfterRun = { route, s: you.s, checked: false, end: Math.min(route.length, (course.finish ?? route.length) + (course.runOut ?? 180)) - AFTER_RACE.margin };
         return {
           pace: course.pace ?? 1,
           steer: (car, cruise, { boost = false } = {}) => raceAutopilot(route, car, route.nearest(car.x, car.z, you.s), {
@@ -1601,11 +1601,11 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       }
       // (after the line: the run-out at an easy pace; the next grid, another course or a car far off it ends it)
       if (!trainerAfterRun || route !== trainerAfterRun.route || state.phase === 'grid' || state.phase === 'countdown') { trainerAfterRun = null; return null; }
-      // (only after the rider's own crossing of the line: a race left, timed out or won by the field while the rider was
-      //  still out on the course goes back to free drive)
+      // (only after the rider's own crossing of the line: a race left, timed out, or ended by the field's DNF timer while the
+      //  rider was still out on the course, even a few metres short, goes back to free drive)
       if (!trainerAfterRun.checked) {
         trainerAfterRun.checked = true;
-        if (state.how !== 'line' || trainerAfterRun.s < trainerAfterRun.finish - AFTER_RACE.lineSlack) { trainerAfterRun = null; return null; }
+        if (!afterRaceStarts({ how: state.how, crossed: crossedAt.has('player') })) { trainerAfterRun = null; return null; }
       }
       // (far off the course ends it whoever steers: a rider who took the wheel and drove away is in free drive again)
       if (car && trainerAfterRun.route.nearest(car.x, car.z, trainerAfterRun.s).dist > AFTER_RACE.offCourse) { trainerAfterRun = null; return null; }
