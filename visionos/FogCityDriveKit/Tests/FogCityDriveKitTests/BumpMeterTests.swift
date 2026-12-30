@@ -65,7 +65,8 @@ final class BumpMeterTests: XCTestCase {
 
     /// The box as the core writes it (core/bump-meter.mjs paint), counted and settling.
     func testTheBoxDecodesAsTheCoreWritesIt() throws {
-        let text = #"{"trip":"vision-3","wild":false,"deal":false,"face":"uneasy","colour":"#ffd65a","bumps":2,"many":false,"tip":"$6","cents":600,"what":"−$2","label":"2 bumps, tip $6"}"#
+        // (two hashes: the colour's `"#` would end a one-hash raw string)
+        let text = ##"{"trip":"vision-3","wild":false,"deal":false,"face":"uneasy","colour":"#ffd65a","bumps":2,"many":false,"tip":"$6","cents":600,"what":"−$2","label":"2 bumps, tip $6"}"##
         let box = try JSONDecoder().decode(BumpText.self, from: Data(text.utf8))
         XCTAssertEqual(box.bumps, 2)
         XCTAssertEqual(box.wild, false)
