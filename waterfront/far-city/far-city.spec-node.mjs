@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { farHullAttributes, hullBox, hullSeed, FAR_EDGE_NONE, FAR_SKIRT_M, KIND_WALL, KIND_ROOF } from './hulls.mjs';
 import { MASK, encodeDistance, decodeDistance } from './mask-layout.mjs';
-import { FAR_CITY_ANCHORS, patchFarCityFragment, patchFarCityVertex, installFarCityShader, litRoomsTexture } from './shader.js';
+import { SPECKS_M, FAR_CITY_ANCHORS, patchFarCityFragment, patchFarCityVertex, installFarCityShader, litRoomsTexture } from './shader.js';
 import { installFarAir } from '../city-air/shaders.js';
 import { FarLayer } from '../../src/render/far-layer.ts';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
@@ -160,4 +160,13 @@ test('the lit rooms pattern is fixed and about a third lit', () => {
   assert.ok(lit > 0.2 && lit < 0.42, `lit share ${lit}`);
   assert.ok([...a.image.data].every((v, i) => i % 2 === 0 || v === 0 || v === a.image.data[i - 1]), 'a cool room is as bright as its red channel');
   a.dispose(); b.dispose();
+});
+
+test('the painted cars at the kerb are gone from close by: nobody stands on squares of paint while the near streets load', () => {
+  assert.ok(SPECKS_M[0] >= 100 && SPECKS_M[1] > SPECKS_M[0], 'plain asphalt round the driver');
+  const source = readFileSync(new URL('./shader.js', import.meta.url), 'utf8');
+  const mixes = source.match(/mix\( asphalt, parked, [^\n]*/g);
+  assert.equal(mixes?.length, 1, 'one place paints them');
+  assert.match(mixes[0], /kerb \* 0\.8 \* smoothstep\( \$\{SPECKS_M\[0\][^}]*\}, \$\{SPECKS_M\[1\][^}]*\}, away \)/);
+  assert.match(source, /float fcAway = distance\( cameraPosition, vFarWorld \);/);
 });
