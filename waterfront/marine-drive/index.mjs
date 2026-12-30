@@ -40,17 +40,17 @@ function* gradeSteps(tileId, field) {
  * record replacements). Returns a new array; tiles the correction does not reach are the same
  * objects. Run it once.
  */
-export function correctMarineDriveTiles(tiles) { return tiles.map((t) => runSteps(marineDriveTile(t))); }
-/** One of these tiles: the steps in which it gets its grade (air-perf/steps.mjs), or the tile itself where the correction does not reach. */
-export const marineDriveTile = (t) => (TILES.includes(t.tileId) ? tileSteps(t) : t);
-function* tileSteps(t) {
+export function correctMarineDriveTiles(tiles) { return tiles.map((t) => runSteps(marineDriveTileSteps(t))); }
+/** One of these tiles, in steps (air-perf/steps.mjs). */
+export function* marineDriveTileSteps(t) {
+  if (!TILES.includes(t.tileId)) return t;
   const ground = yield* gradeSteps(t.tileId, t.ground);
   return ground ? tileWith(t, { ground }) : t;
 }
 
 /** One streamed collider with the same grade (city.js TerrainCache transform). Same object if untouched. */
 export function correctMarineDriveCollider(collider) {
-  return collider ? runSteps(marineDriveTile(collider)) : collider;
+  return collider ? runSteps(marineDriveTileSteps(collider)) : collider;
 }
 
 const inField = (f, x, z) => x >= f.x0 && z >= f.z0 && x <= f.x0 + (f.nx - 1) * f.cellSizeM && z <= f.z0 + (f.nz - 1) * f.cellSizeM;

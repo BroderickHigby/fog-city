@@ -11,15 +11,15 @@ import { replaceMiraSite } from './city-facades/mira/site.mjs';
 import { gradeLincolnTile } from './city-surfaces/lincoln.mjs';
 import { surveyedThirdCrossing } from './soma-streets/crossing.mjs';
 import { gradeTelegraphTile } from './city-surfaces/telegraph.mjs';
-import { benchTile } from './city-surfaces/road-bench.mjs';
+import { benchTileSteps } from './city-surfaces/road-bench.mjs';
 import { levelTile } from './road-level/index.mjs';
 import { addHighwayWalls, highwayLevel } from './highway/index.mjs';
 import { gradePotreroTile } from './city-surfaces/potrero.mjs';
 import { addPlazaLawns } from './city-surfaces/neighborhoods.mjs';
 import { bridgeGates, addGateColliders } from './city-surfaces/bridge-gates.mjs';
 import { smoothStreetTile } from './city-surfaces/street-grade.mjs';
-import { somaTile } from './soma-streets/grade.mjs';
-import { bryantTile } from './bay-bridge/bryant-grade.mjs';
+import { somaTileSteps } from './soma-streets/grade.mjs';
+import { bryantTileSteps } from './bay-bridge/bryant-grade.mjs';
 import {addMunicipalGate} from './aquatic-park/municipal-site.mjs';
 import {replaceTurnaroundTile} from './hyde-pier/turnaround-site.mjs';
 import {replaceHydePierTile} from './hyde-pier/pier-site.mjs';
@@ -46,12 +46,12 @@ import { COURSES, START_COURSES, buildCourse } from './race/courses.mjs';
 import { gradeOpeningReturn } from './sticky/opening-grade.mjs';
 import { gradeHydeCrest } from './cablecar-jump/crest.mjs';
 import { gradeCaliforniaCrest } from './california-jump/crest.mjs';
-import { northWaterfrontTile } from './landscape/north-grades.mjs';
+import { northWaterfrontTileSteps } from './landscape/north-grades.mjs';
 import pioneerPark from './coit-park/crowns.json' with { type: 'json' };
 import { replaceCoitStair } from './coit-park/stair.mjs';
 import { oldMasonTrees } from './presidio/old-mason-parking.mjs';
 import { correctEastBeachStreetDetail, fromUV } from './presidio-frontages/site.mjs';
-import { marineDriveTile, MARINE_DRIVE_TREES } from './marine-drive/index.mjs';
+import { marineDriveTileSteps, MARINE_DRIVE_TREES } from './marine-drive/index.mjs';
 import { correctPresidioRoads, extendItinerary } from './presidio/mason.mjs';
 import { correctPresidioStreetDetail } from './presidio/street-detail.mjs';
 import { RAINBOW_TREES } from './public-art/pond-site.mjs';
@@ -191,7 +191,7 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again = null) {
   });
   tiles = yield* eachTile(tiles, tile => replaceFortPointTiles([tile]).tiles[0]);
   tiles = yield* eachTile(tiles, tile => removeStalePierBuildings(tile, replacedPortBuildings));
-  tiles = yield* eachTile(tiles, marineDriveTile);
+  tiles = yield* eachTile(tiles, marineDriveTileSteps);
   // The drive needs static ground, buildings and shore. Traffic routing over
   // every SF lane is much more expensive and isn't used by this entry point.
   const shore = again ? again.boundary : slipShore(westBluffBoundary(beachBoundary(correctStreetBoundary(boundary))));
@@ -206,11 +206,11 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again = null) {
     const index = tiles.indexOf(parkTile);
     tiles[index] = { ...parkTile, buildings:parkTile.buildings.filter(b => b.id !== '201006.0169595') };
   }
-  for (const change of [addFieldBuilding, smoothStreetTile, gradeTelegraphTile, gradePotreroTile, gradeLincolnTile, benchTile]) tiles = yield* eachTile(tiles, tile => change(tile));
+  for (const change of [addFieldBuilding, smoothStreetTile, gradeTelegraphTile, gradePotreroTile, gradeLincolnTile, benchTileSteps]) tiles = yield* eachTile(tiles, tile => change(tile));
   // (streets level; the tiles with a place that lays its own ground below come after it)
   const LATER = new Set(['t0_2', 't-1_2', 't-2_2']);
-  tiles = yield* eachTile(restoreMarinaHouseTiles(tiles), northWaterfrontTile);
-  for (const change of [tile => LATER.has(tile.tileId) ? tile : levelTile(tile), splitPowerhouse, replaceMiraSite, bryantTile, somaTile, tile => LATER.has(tile.tileId) ? levelTile(tile) : tile]) tiles = yield* eachTile(tiles, tile => change(tile));
+  tiles = yield* eachTile(restoreMarinaHouseTiles(tiles), northWaterfrontTileSteps);
+  for (const change of [tile => LATER.has(tile.tileId) ? tile : levelTile(tile), splitPowerhouse, replaceMiraSite, bryantTileSteps, somaTileSteps, tile => LATER.has(tile.tileId) ? levelTile(tile) : tile]) tiles = yield* eachTile(tiles, tile => change(tile));
   tiles = correctStreetTiles(tiles, replacedPortBuildings);
   yield;
   tiles = dryWharfDecks(tiles);
@@ -480,7 +480,11 @@ function* prepareTablesSteps({ streetTrees, rawMarkings, rawFurniture, rawSigns,
   const lawns = addPlazaLawns(rawLawns);
   // The ballpark plazas use tall fan palms. Keep their surveyed location and the same tree IDs for collisions.
   // (Arguello's kerb trees behind its real kerb: arguello/width.mjs)
-  const wharfTrees = registerSkyStarTrees(registerHillstoneTrees(registerMedianPalms(registerMissionPalms(registerFerryPalms({ ...streetTrees, trees: correctArguelloTrees(streetTrees.trees, streetTrees.classes) })))));
+  let wharfTrees = { ...streetTrees, trees: correctArguelloTrees(streetTrees.trees, streetTrees.classes) };
+  for (const register of [registerFerryPalms, registerMissionPalms, registerMedianPalms, registerHillstoneTrees, registerSkyStarTrees]) {
+    yield;
+    wharfTrees = register(wharfTrees);
+  }
   yield;
   const fanClass = wharfTrees.classes.length;
   const ballparkPalms = BALLPARK_TREES.map(([id, x, z, , height]) => [id, x, z, fanClass, height]);

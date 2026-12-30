@@ -32,8 +32,8 @@ plane is flat to the railing, and the tyre contact equals the drawn surface.
 ## Use
 
 ```js
-// world.mjs prepareWorld(), right after buildWorld:
-gradeHarborWorld(world, roads);
+// world.mjs prepareWorldSteps(), right after the world is built (all at once: gradeHarborWorld(world, roads)):
+yield* harborGradeSteps(world, roads);
 
 // main.js
 const harborGrade = createHarborGrade(scene, { world, roads, routeCurbs, shadows: !low, streamed: true });

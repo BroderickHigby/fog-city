@@ -72,7 +72,7 @@ function segHit(ox, oz, dx, dz, ax, az, bx, bz) {
 
 /** A line in runs of RUN pieces, in their order, each with the box of the points that lie at most `reach` metres from it. */
 const RUN = 16;
-function runsOf({ kind, points }, reach) {
+export function runsOf({ kind, points }, reach) {
   const out = [], room = reach + 0.1;
   for (let from = 1; from < points.length; from += RUN) {
     const to = Math.min(points.length, from + RUN), box = [Infinity, Infinity, -Infinity, -Infinity];

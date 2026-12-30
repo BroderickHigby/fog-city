@@ -45,11 +45,12 @@ function surveyed(ground, field) {
 }
 
 /** One tile with its corrected ground; the same object where there is nothing to correct. */
-export function gradeBenchTile(tile) { return runSteps(benchTile(tile)); }
-/** The steps in which a tile is corrected (air-perf/steps.mjs), or the tile itself. */
-export const benchTile = (tile) => (!tile?.ground || !table[tile.tileId] || sources.has(tile.ground) ? tile : tileSteps(tile));
-function* tileSteps(tile) {
-  const ground = tile.ground, delta = correction(tile.tileId);
+export function gradeBenchTile(tile) { return runSteps(benchTileSteps(tile)); }
+/** The same in steps (air-perf/steps.mjs). */
+export function* benchTileSteps(tile) {
+  const ground = tile?.ground;
+  if (!ground || !table[tile.tileId] || sources.has(ground)) return tile;
+  const delta = correction(tile.tileId);
   // (a tile that already has a finer lattice keeps it, when the correction fits on it)
   const spacing = Math.min(BENCH_M, ground.cellSizeM);
   // (on the correction's own lattice each node has its number in the table)

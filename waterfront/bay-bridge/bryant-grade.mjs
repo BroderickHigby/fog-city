@@ -105,10 +105,10 @@ const barriers = wall.slice(1).map((b,i) => {
     baseY:Math.min(a.low,b.low)-0.35,topY:Math.max(a.high,b.high)+1.04};
 });
 
-export function correctBryantCollider(tile) { return runSteps(bryantTile(tile)); }
-/** The steps in which the tile gets its two streets (air-perf/steps.mjs); any other tile as it is. */
-export const bryantTile = (tile) => (tile?.tileId !== 't0_2' || tile.ground?.cellSizeM !== 10 ? tile : tileSteps(tile));
-function* tileSteps(tile) {
+export function correctBryantCollider(tile) { return runSteps(bryantTileSteps(tile)); }
+/** The same in steps (air-perf/steps.mjs). */
+export function* bryantTileSteps(tile) {
+  if (tile?.tileId !== 't0_2' || tile.ground?.cellSizeM !== 10) return tile;
   // A 2.5 m sample can place interpolated Bryant asphalt on the exposed Delancey wall.
   // A metre resolves two driveable benches; the steep interpolation stays behind the concrete.
   const result = yield* refineStreetFieldSteps(tile.ground, terrace, 1);

@@ -13,9 +13,9 @@ export function northWaterfrontGrade(x, z, height) {
 }
 
 /** The city and physics use the exact same changes at the heightfield vertices. */
-export const gradeNorthWaterfrontTiles = (tiles) => tiles.map(tile => runSteps(northWaterfrontTile(tile)));
-/** One tile: the new one, the steps in which it is made (air-perf/steps.mjs), or the tile itself. */
-export function northWaterfrontTile(tile) {
+export const gradeNorthWaterfrontTiles = (tiles) => tiles.map(tile => runSteps(northWaterfrontTileSteps(tile)));
+/** One tile, in steps (air-perf/steps.mjs): each one that changes is a step of its own. */
+export function* northWaterfrontTileSteps(tile) {
   const field = tile.ground;
   if (tile.tileId===SLIP_TILE) return openSlipTile(tile);
   if (field && tile.tileId==='t-9_-3'){
@@ -24,10 +24,7 @@ export function northWaterfrontTile(tile) {
   }
   if (!field || field.z0 > -1100 || field.z0 + field.cellSizeM * (field.nz - 1) < -1730 ||
       field.x0 > -2392 || field.x0 + field.cellSizeM * (field.nx - 1) < -3424) return tile;
-  return gradeSteps(tile);
-}
-function* gradeSteps(tile) {
-  yield; // (each tile is a step of its own)
+  yield;
   return graded(tile);
 }
 function graded(tile) {
