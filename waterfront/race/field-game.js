@@ -424,8 +424,10 @@ export function createCourseMenu({ onPick, records = null }) {
   return {
     /** Open the list for a player at (x, z); `trainer`: a smart trainer is connected, the long flat races come first (long-races.mjs). */
     open(courses, x, z, { trainer = false } = {}) {
-      items = trainerOrder(coursesByDistance(courses, x, z), { trainer, order: courses.filter((c) => c.long).map((c) => c.id) });
-      sel = 0; open = true; render(); el.hidden = false; el.scrollTop = 0;
+      items = coursesByDistance(courses, x, z); sel = 0;
+      // (with a trainer connected, the long flat races come first: issue 840)
+      items = trainerOrder(items, { trainer, order: courses.filter((c) => c.long).map((c) => c.id) });
+      open = true; render(); el.hidden = false; el.scrollTop = 0;
     },
     close, isOpen: () => open, pickFirst: () => pick(0), pick,
     /** View, T or Enter: the highlighted row (row 1 until the d-pad moves it). */

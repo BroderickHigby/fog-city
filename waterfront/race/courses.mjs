@@ -212,6 +212,9 @@ export const COURSES = Object.freeze([
     id: 'geary-beach', name: 'Geary Boulevard to the beach', short: 'Geary Blvd · the Richmond · Cliff House · Great Highway', laps: 1, pace: 1, long: true, start: 130, runOut: 150, straight: true,
     // (`hold`: the Great Hwy's node at Lincoln Way stays where it is: run straight over it, the lane meets the kerb of the junction's island)
     hold: Object.freeze(['c6436201']),
+    // (graded along Geary Blvd only: Point Lobos Ave down to the Cliff House is laid level already (road-level), and a course
+    // grade over it left 4 cm bumps in its outer lanes and lifted the curb cars there, city-surfaces/road-bench)
+    grade: Object.freeze({ to: 4000 }),
     only: Object.freeze(['Geary Blvd', 'Point Lobos Ave', 'Great Hwy']),
     bounds: Object.freeze([-10700, -5000, 800, 8200]),
     stops: Object.freeze([['n27229000', 'Geary Blvd'], ['n27917000', 'Point Lobos Ave'], ['n33559000', 'Cliff House'], ['n27942000', 'Great Hwy'], ['n32904000', 'Great Hwy at Sloat Blvd'], ['n33521000', 'Lake Merced']]),
