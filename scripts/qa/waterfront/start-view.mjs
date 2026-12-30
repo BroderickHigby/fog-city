@@ -7,10 +7,11 @@
 // its plain stand-in is drawn (src/render/landmark-fallback.ts); a parked car, a tree or a walker is not, while its simpler
 // version is. What was missing is only noted while the game starts, and measured at the end: a picture that is read back waits
 // for every program that is being made.
-// A thing comes late when it was not there as the picture began to go, stands still in two later looks, and is seen: it covers
-// MIN_SHARE of the view, behind whatever stands in front of it. Not late are another version of the same thing at the same
-// place, and the detailed streets more than NEAR_M away (the far city shows the same buildings until they come). Of one mesh that
-// is built anew (the details of the nearest buildings), only what its former shape did not cover counts.
+// A thing comes late when it was not there as the picture began to go, stands still in two later looks (with pictures of the game
+// in between: reveal.mjs), and is seen: it covers MIN_SHARE of the view, behind whatever stands in front of it. Not late are
+// another version of the same thing at the same place, a sharper picture that is laid over the same ground (it says so:
+// userData.sharper), and the detailed streets more than NEAR_M away (the far city shows the same buildings until they come). Of
+// one mesh that is built anew (the details of the nearest buildings), only what its former shape did not cover counts.
 
 export function installStartView() {
   const NEAR_M = 450, SAME_M = 1, MIN_SHARE = 2e-4, PUSHED_M = 12;
@@ -209,6 +210,8 @@ export function installStartView() {
     /** What is being drawn right now: "parent/object: material (pass)". */
     get drawing() { return drawing && `${called(drawing[0])}: ${drawing[1]?.name || drawing[1]?.type}${drawing[2]?.isScene ? '' : ' (shadow or screen)'}${drawing[0].frustumCulled === false ? ' (no view test)' : ''}`; },
     get looks() { return looks.length; },
+    /** How many pictures of the game there were. */
+    get frames() { return frames; },
     /** What each look found, by name: [[ms, the names]]. */
     notes: () => looks.map((l) => [Math.round(l.t), [...l.things.values()].map((thing) => thing.name.slice(-120))]),
     /** As if these things had not been there (a check of the test itself). */
@@ -219,7 +222,7 @@ export function installStartView() {
       /** Meters from the camera to the 500 m square of a detailed street ("tile:t-2_0"). */
       const square = (t) => { const id = /\/tile:t(-?\d+)_(-?\d+)/.exec(t.name), p = camera.matrixWorld.elements; return id ? Math.hypot(...[p[12] / 500 - id[1], p[14] / 500 - id[2]].map((v) => Math.max(-v, v - 1, 0) * 500)) : 0; };
       const shapes = new Map([...first.values()].map((t) => [t.o, t.shape]));
-      const now = new Map([...look(camera)].filter(([key, t]) => !first.has(key) && !there(t) && square(t) <= NEAR_M));
+      const now = new Map([...look(camera)].filter(([key, t]) => !first.has(key) && !t.o.userData.sharper && !there(t) && square(t) <= NEAR_M));
       // The details of the houses near the player are built anew when the car has gone 20 m: a rival may push it that far while nobody drives.
       const from = camera.matrixWorld.elements, to = globalThis.__fcAirPhase.view.camera.matrixWorld.elements, pushed = Math.hypot(from[12] - to[12], from[14] - to[14]) > PUSHED_M;
       for (const [key, t] of now) if (t.shape && shapes.get(t.o)?.attributes.position?.array.length) { if (pushed) now.delete(key); else t.former = shapes.get(t.o); }

@@ -363,6 +363,8 @@ async function main() {
     await page.waitForTimeout(lateMs * SLOW);
     await page.evaluate(() => { window.__late = window.__startView.late(); });
     await page.waitForTimeout(1000);
+    // (a computer without a graphics chip draws one picture in 4 s: without a new one what drives past would stand still)
+    await page.evaluate(() => new Promise((done) => { const from = window.__startView.frames, turn = () => (window.__startView.frames < from + 3 ? requestAnimationFrame(turn) : done()); turn(); }));
     return page.evaluate(() => {
       const view = window.__startView, look = (before) => { window.__drawNow = true; const rows = view.seen(view.late(before)); window.__drawNow = false; return rows; };
       const rows = look(window.__late);

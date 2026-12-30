@@ -54,7 +54,7 @@ export function createGoldenGatePark(scene,ground,renderer,clearTreeSite) {
       if(!p.mesh){
         // the drawn lawn, the park's paths and the graded aerial (waterfront/ggp-ground/ground-material.js)
         const mat=createParkGroundMaterial(renderer,{map:texture,polygonOffsetFactor:p.detail?-3:-1,name:'ggp-ground '+p.id});
-        p.mesh=new T.Mesh(groundGrid(p.bounds,ground,p.detail?.095:.075),mat);p.mesh.name='Golden Gate Park '+p.id;p.mesh.receiveShadow=true;scene.add(p.mesh);
+        p.mesh=new T.Mesh(groundGrid(p.bounds,ground,p.detail?.095:.075),mat);p.mesh.name='Golden Gate Park '+p.id;p.mesh.receiveShadow=true;p.mesh.userData.sharper=p.detail===true;scene.add(p.mesh);
       }
       p.mesh.visible=true;p.mesh.material.map=texture;
     }
