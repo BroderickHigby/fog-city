@@ -50,28 +50,39 @@ function rng(seed) {
   return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
 }
 
+/** Points and faces that grow. In the types that the graphics chip takes, so nothing is copied number by number at the end (that was most of a cell's time). */
 class Soup {
-  constructor(origin) { this.o = origin; this.pos = []; this.nrm = []; this.col = []; this.leaf = []; this.idx = []; }
-  get count() { return this.pos.length / 3; }
+  constructor(origin) {
+    this.o = origin; this.count = 0; this.at = 0; // (points, and numbers in idx)
+    this.pos = new Float32Array(12288); this.nrm = new Int8Array(12288); this.col = new Uint8Array(12288); this.leaf = new Uint8Array(4096); this.idx = new Uint32Array(24576);
+  }
+  /** Room for so many more points and numbers in idx. */
+  room(points, corners) {
+    const more = (list, n) => { if (n <= list.length) return list; const out = new list.constructor(Math.max(n, 2 * list.length)); out.set(list); return out; };
+    if (this.count + points > this.leaf.length) { this.leaf = more(this.leaf, this.count + points); for (const k of ['pos', 'nrm', 'col']) this[k] = more(this[k], 3 * this.leaf.length); }
+    this.idx = more(this.idx, this.at + corners);
+  }
 }
 
 /** An irregular foliage lump: a 12-point hull, every point pushed in or out, soft normals. */
 function lump(m, cx, cy, cz, rx, ry, rz, R, p, tint, crown) {
-  const base = m.count, a = R() * 6.2832, ca = Math.cos(a), sa = Math.sin(a), tone = 0.84 + 0.32 * R();
+  m.room(12, 60);
+  const { pos, nrm, col, leaf, idx } = m, base = m.count, a = R() * 6.2832, ca = Math.cos(a), sa = Math.sin(a), tone = 0.84 + 0.32 * R();
   for (const v of ICO_V) {
     const k = 0.72 + 0.56 * R();
     const ux = v[0] * ca - v[2] * sa, uz = v[0] * sa + v[2] * ca, uy = v[1];
     const px = cx + ux * rx * k, py = cy + uy * ry * k, pz = cz + uz * rz * k;
-    m.pos.push(px - m.o[0], py - m.o[1], pz - m.o[2]);
+    const i = m.count++, at = 3 * i;
+    pos[at] = px - m.o[0]; pos[at + 1] = py - m.o[1]; pos[at + 2] = pz - m.o[2];
     // out of the lump, leaning out of the whole crown and a little up: the crown shades as one mass
     const nx = ux * 0.55 + (px - crown[0]) * crown[3], ny = uy * 0.55 + (py - crown[1]) * crown[3] + 0.14, nz = uz * 0.55 + (pz - crown[2]) * crown[3];
     const l = 127 / (Math.hypot(nx, ny, nz) || 1);
-    m.nrm.push(nx * l, ny * l, nz * l);
+    nrm[at] = Math.round(nx * l); nrm[at + 1] = Math.round(ny * l); nrm[at + 2] = Math.round(nz * l);
     const t = Math.min(1, Math.max(0, 0.5 + 0.28 * uy + (py - crown[1]) * crown[4]));
-    for (let c = 0; c < 3; c++) m.col.push(Math.min(255, Math.sqrt((p.bot[c] + (p.top[c] - p.bot[c]) * t) * tone * tint[c]) * 255));
-    m.leaf.push(255);
+    for (let c = 0; c < 3; c++) col[at + c] = Math.round(Math.min(255, Math.sqrt((p.bot[c] + (p.top[c] - p.bot[c]) * t) * tone * tint[c]) * 255)); // (the square root of the linear colour)
+    leaf[i] = 255;
   }
-  for (const i of ICO_F) m.idx.push(base + i);
+  for (const i of ICO_F) idx[m.at++] = base + i;
 }
 
 /** A tapering prism from a to b (trunk or limb), open at both ends. */
@@ -82,19 +93,21 @@ function limb(m, a, b, r0, r1, sides, c0, c1, R) {
   let s = [ax[1] * u[2] - ax[2] * u[1], ax[2] * u[0] - ax[0] * u[2], ax[0] * u[1] - ax[1] * u[0]];
   const sl = Math.hypot(...s); s = s.map((c) => c / sl);
   const t = [ax[1] * s[2] - ax[2] * s[1], ax[2] * s[0] - ax[0] * s[2], ax[0] * s[1] - ax[1] * s[0]];
-  const base = m.count;
+  m.room(2 * sides, 6 * sides);
+  const { pos, nrm, col, leaf, idx } = m, base = m.count;
   for (let end = 0; end < 2; end++) for (let k = 0; k < sides; k++) {
-    const ang = (k / sides) * 6.2832, c = Math.cos(ang), sn = Math.sin(ang), r = end ? r1 : r0, p = end ? b : a, col = end ? c1 : c0;
+    const ang = (k / sides) * 6.2832, c = Math.cos(ang), sn = Math.sin(ang), r = end ? r1 : r0, p = end ? b : a, bark = end ? c1 : c0;
     const nx = s[0] * c + t[0] * sn, ny = s[1] * c + t[1] * sn, nz = s[2] * c + t[2] * sn;
-    m.pos.push(p[0] + nx * r - m.o[0], p[1] + ny * r - m.o[1], p[2] + nz * r - m.o[2]);
-    m.nrm.push(nx * 127, ny * 127, nz * 127);
+    const i = m.count++, at = 3 * i;
+    pos[at] = p[0] + nx * r - m.o[0]; pos[at + 1] = p[1] + ny * r - m.o[1]; pos[at + 2] = p[2] + nz * r - m.o[2];
+    nrm[at] = Math.round(nx * 127); nrm[at + 1] = Math.round(ny * 127); nrm[at + 2] = Math.round(nz * 127);
     const shade = 0.8 + 0.34 * R();
-    for (let i = 0; i < 3; i++) m.col.push(Math.min(255, Math.sqrt(col[i] * shade) * 255));
-    m.leaf.push(0);
+    for (let c = 0; c < 3; c++) col[at + c] = Math.round(Math.min(255, Math.sqrt(bark[c] * shade) * 255));
+    leaf[i] = 0;
   }
   for (let k = 0; k < sides; k++) {
     const k1 = (k + 1) % sides;
-    m.idx.push(base + k, base + k1, base + sides + k1, base + k, base + sides + k1, base + sides + k);
+    for (const c of [k, k1, sides + k1, k, sides + k1, sides + k]) idx[m.at++] = base + c;
   }
 }
 
@@ -192,12 +205,12 @@ export function growScrub(m, [x, y, z, h, seed]) {
 }
 
 function toGeometry(m) {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(m.pos), 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(Int8Array.from(m.nrm, Math.round), 3, true));
-  g.setAttribute('color', new THREE.BufferAttribute(Uint8Array.from(m.col, Math.round), 3, true)); // square root of the linear colour
-  g.setAttribute('leaf', new THREE.BufferAttribute(Uint8Array.from(m.leaf), 1, true));
-  g.setIndex(new THREE.BufferAttribute(m.count > 65535 ? new Uint32Array(m.idx) : new Uint16Array(m.idx), 1));
+  const g = new THREE.BufferGeometry(), n = m.count;
+  g.setAttribute('position', new THREE.BufferAttribute(m.pos.slice(0, 3 * n), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(m.nrm.slice(0, 3 * n), 3, true));
+  g.setAttribute('color', new THREE.BufferAttribute(m.col.slice(0, 3 * n), 3, true)); // square root of the linear colour
+  g.setAttribute('leaf', new THREE.BufferAttribute(m.leaf.slice(0, n), 1, true));
+  g.setIndex(new THREE.BufferAttribute(n > 65535 ? m.idx.slice(0, m.at) : new Uint16Array(m.idx.subarray(0, m.at)), 1));
   g.computeBoundingSphere();
   g.computeBoundingBox();
   return g;
@@ -304,7 +317,7 @@ class PlantCell extends THREE.LOD {
     mesh.updateMatrixWorld(true);
     if (tier === 'scrub') this.scrub = mesh; else this.tiers[tier] = mesh;
     this.stats.built++;
-    this.stats.triangles += g.soup.idx.length / 3;
+    this.stats.triangles += g.soup.at / 3;
     return true;
   }
 

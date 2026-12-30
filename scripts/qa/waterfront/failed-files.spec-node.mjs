@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFailedFiles } from './failed-files.mjs';
+import { createFailedFiles, openRequests } from './failed-files.mjs';
 
 test('a refused file that arrives on a later try is not a failure; one that never arrives is', () => {
   let t = 0;
@@ -32,4 +32,11 @@ test('a dropped connection waits for a later try like a refused file; another ne
   assert.deepEqual(files.recovered, ['net::ERR_CONNECTION_CLOSED /a.glb']);
   assert.equal(files.lost('net::ERR_CERT_DATE_INVALID', '/c.glb'), 'net::ERR_CERT_DATE_INVALID /c.glb');
   assert.equal(files.lost('net::ERR_NAME_NOT_RESOLVED', '/c.glb'), 'net::ERR_NAME_NOT_RESOLVED /c.glb');
+});
+
+test('a request that hangs is named with its waiting time, the oldest first and without its query', () => {
+  const ask = (url) => ({ url: () => url });
+  const open = new Map([[ask('https://a.test/b.glb'), 5000], [ask('wss://a.test/room?session=key'), 1000]]);
+  assert.deepEqual(openRequests(open, 301_000), ['300 s wss://a.test/room', '296 s https://a.test/b.glb']);
+  assert.equal(openRequests(open, 301_000, 1).length, 1);
 });

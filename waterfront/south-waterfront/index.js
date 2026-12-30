@@ -21,7 +21,7 @@ import * as T from 'three';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { usedAt } from '../load-time/used-at.mjs';
-import { frame, planSouthWaterfront, CLEAR_ROAD_M } from './plan.mjs';
+import { frame, planSouthWaterfrontSteps, CLEAR_ROAD_M } from './plan.mjs';
 import { housesIn } from '../../src/sim/pack.ts';
 import {
   Builder, addDeck, addStrip, addRail, lampGeometries, addBench, pileGeometry, bollardGeometry, rockGeometry, addFacade, addSkin,
@@ -44,6 +44,7 @@ import { createBoatGeometries, REF, triangles } from '../harbor/models.js';
 import { MOTION_GLSL, PERIOD, sizeFactor, swellPhase, waveFactor } from '../harbor/motion.mjs';
 import { HULL_COLORS, CANVAS_COLORS } from '../harbor/plan.mjs';
 import { PRESETS } from '../art/presets.js';
+import { runSteps } from '../air-perf/steps.mjs';
 import { meshGroundHeight, groundWater } from '../../src/sim/world.ts';
 
 export { SUPPRESS, SOUTH_STOPS, VERIFIED, EXCLUDE };
@@ -124,7 +125,9 @@ function boatMesh(geometry, capacity, material, name) {
  * Build the south waterfront into `scene`. Returns { group, plan, meshes, nearby, deckHeight,
  * update, setWeather, info, dispose, suppressBuildingIds, stops, walkable }.
  */
-export function createSouthWaterfront(scene, { world = null, ground = null, roads = null, waterY = 0, quality = 'high', shadows = true, collide = true, labels = true, include = {}, benchModels = false } = {}) {
+export function createSouthWaterfront(...given) { return runSteps(southWaterfrontSteps(...given)); }
+/** The same in steps (air-perf/steps.mjs): the plan, the piers' fronts, the rest of the shapes. */
+export function* southWaterfrontSteps(scene, { world = null, ground = null, roads = null, waterY = 0, quality = 'high', shadows = true, collide = true, labels = true, include = {}, benchModels = false } = {}) {
   if (!scene || typeof scene.add !== 'function') throw TypeError('createSouthWaterfront needs a scene');
   if (!world && typeof ground !== 'function') throw TypeError('createSouthWaterfront needs world or ground(x, z)');
   const t0 = performance.now();
@@ -135,7 +138,8 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   wanted.add(PIER_ONE.building);
   const records = new Map();
   for (const tile of world?.tiles ?? []) for (const b of housesIn(tile, wanted)) records.set(b.id, b);
-  const plan = planSouthWaterfront({ ground: groundAt, water: waterAt, roads, building: (id) => records.get(id) ?? null, waterY, include });
+  const plan = yield* planSouthWaterfrontSteps({ ground: groundAt, water: waterAt, roads, building: (id) => records.get(id) ?? null, waterY, include });
+  yield;
   const low = quality === 'low', castShadows = shadows && !low;
 
   const group = new T.Group();
@@ -164,6 +168,7 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   for (const r of plan.rails) addRail(zones[zoneIndex(r.line[0][1])].metal, r);
   // benchModels: the street furniture kit draws plan.benches as textured GLB benches instead.
   if (!benchModels) for (const b of plan.benches) addBench(zones[zoneIndex(b.z)].solid, b.x, b.y, b.z, b.heading);
+  yield;
   const pierPanes = low ? null : new SashGlass();
   const labelRects = addNorthPierFronts(zones[0].solid, records, groundAt, pierPanes);
   const bulkheadLights={p:[],c:[]};
@@ -172,6 +177,7 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   labelRects.push(...addCentralBulkheads(zones[0].solid, records, groundAt, bulkheadLights, zones[0].metal, wingFinishes, pierPanes));
   const glassEnd = zones[0].metal.p.length / 3;
   addNorthPierSides(zones[0].solid,records,groundAt,pierPanes);
+  yield;
   const rooms = new RoomBuilder();
   for (const f of plan.facades) {
     const rect = addFacade(zones[zoneIndex(f.a[1])].solid, f, rooms);
@@ -200,6 +206,7 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
   if (pierOne && pierOneDeck) addPierOneShed(zones[0], pierOne, pierOneDeck.top, disposables, pierPanes);
   const pierSeven = records.get(PIER_SEVEN.id);
   if (pierSeven) addPierSeven(pierSeven, zones[0], plan, waterY, disposables);
+  yield;
   if (pierPanes?.triangles) {
     const geo = pierPanes.geometry(), glass = sashMaterial();
     geo.computeBoundingBox();
@@ -237,6 +244,7 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
     // drop them here (tens of MB of plain arrays otherwise stay live for the session).
     for (const key of ['deck', 'solid', 'metal', 'cloth', 'glow']) z[key] = null;
   }
+  yield;
   const fineFacadeMeshes = zones[0].meshes.filter(mesh => mesh.userData.detailDistance);
 
   // ---- Open pier doors: the shed interiors behind them, one interior-mapped draw.

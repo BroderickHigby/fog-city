@@ -1,11 +1,12 @@
 import * as T from 'three';
 import {Builder,rgb} from '../marina-landmarks/geometry.js';
 import {meshGroundHeight} from '../../src/sim/world.ts';
-import {planting} from './vegetation.js';
+import {plantingSteps} from './vegetation.js';
 import {cableCar} from './cable-car.js';
 import {addParkSign} from './park-sign.js';
 import {personParts,CLOTHES,SKIN} from '../cable-car/model.js';
 import {standingCrowd} from '../park-life/near-crowd.js';
+import {runSteps} from '../air-perf/steps.mjs';
 import {station, gardens, beds, parkPaths, parkTrees, stationApron, platform, tracks, queue,
   gardenFence, turntable, tableRadius, carPlaces, kiosk, hutPlaces} from './turnaround-site.mjs';
 
@@ -180,15 +181,21 @@ function shelterColliders(fixed,line){
 }
 // options.line: the moving Powell–Hyde line (waterfront/cable-car) draws the rails, the
 // turning table and the cars, so the site leaves out its own rails, table deck and parked cars.
-export function addTurnaround(scene,world,{line=false}={}){
+export const addTurnaround=(...given)=>runSteps(turnaroundSteps(...given));
+/** The same in steps (air-perf/steps.mjs): the wharf is built after the loading photo (wharf/index.js). */
+export function* turnaroundSteps(scene,world,{line=false}={}){
   const ground=(x,z)=>meshGroundHeight(world,x,z);
   const group=new T.Group();group.name='Hyde and Beach turnaround and Victorian Park';scene.add(group);
   const surface=new Builder(),turf=new Builder(),cobbles=new Builder(),details=new Builder(),fence=[],fixed=[];
   surface.drape(parkPaths,ground,.255,paving,2.1);
+  yield;
   surface.drape(stationApron,ground,.294,paving,1.4);
-  for(const ring of gardens){turf.drape(ring,ground,.319,white,1.85);kerb(details,ring,ground,rgb('#a29d91'));}
+  yield;
+  for(const ring of gardens){turf.drape(ring,ground,.319,white,1.85);kerb(details,ring,ground,rgb('#a29d91'));yield;}
   for(const ring of beds){surface.drape(ring,ground,.34,mulch,1.1);surface.outline(ring,.11,ground,.355,border);}
+  yield;
   cobbles.drape(platform,ground,.378,white,1.20);
+  yield;
   const railBed=tracks[0];
   for(let i=1;i<railBed.length;i++){
     if(i>6)surface.stripe(railBed[i-1],railBed[i],3.1,ground,.369,sand,.70);
@@ -199,16 +206,32 @@ export function addTurnaround(scene,world,{line=false}={}){
   for(const [u,v] of [[550,400],[541,394],[410,308]]){
     const a=station(u-4,v+5),b=station(u+2,v-4);details.stripe(a,b,.62,ground,.418,warn,.5);
   }
-  if(!line)table(details,ground);ironFence(details,queue,ground,false,fence);ironFence(details,offsetLine(queue,1.15),ground,false,fence);ironFence(details,gardenFence,ground,true,fence);
+  if(!line)table(details,ground);
+  yield;
+  ironFence(details,queue,ground,false,fence);ironFence(details,offsetLine(queue,1.15),ground,false,fence);
+  yield;
+  ironFence(details,gardenFence,ground,true,fence);
+  yield;
   pavilion(details,kiosk,ground,true);for(const c of hutPlaces)pavilion(details,c,ground,false);
   for(const bed of beds)surface.drape(bed,ground,.31,mulch,1.15);
   shelterColliders(fixed,line);
+  yield;
   // The Maritime National Historical Park entrance sign in its bed at the park's Hyde and Jefferson tip.
   const entrance=addParkSign(details,group,ground);
   for(const [,x,z,,h] of parkTrees)fixed.push({x,z,r:h*.034,person:false});
-  group.add(mesh(surface),textured(turf,new URL('./aquatic-lawns.webp',import.meta.url).href,(x,z)=>[((x+2740)*3-380)/740,1-((z+1750)*3-1220)/430],false));
+  yield;
+  group.add(mesh(surface));
+  yield;
+  group.add(textured(turf,new URL('./aquatic-lawns.webp',import.meta.url).href,(x,z)=>[((x+2740)*3-380)/740,1-((z+1750)*3-1220)/430],false));
+  yield;
   group.add(textured(cobbles,new URL('./cobblestones.webp',import.meta.url).href,(x,z)=>[(x*.59-z*.81)/1.25,(x*.81+z*.59)/2.5],true,new URL('./cobblestones-normal.webp',import.meta.url).href));
-  const near=mesh(details);near.castShadow=true;group.add(near,planting(ground),contactPatches(ground,line));
+  yield;
+  const near=mesh(details);near.castShadow=true;
+  yield;
+  const plants=yield* plantingSteps(ground);
+  yield;
+  group.add(near,plants,contactPatches(ground,line));
+  yield;
   const waiting=riders(ground,queueRiders());group.add(waiting);
   standingCrowd(group,'Riders waiting near',queueRiders().map(([x,z,heading],i)=>({x,y:ground(x,z)+.38,z,heading,seed:52000+i*1223})),queue[4],waiting);
   if(!line)for(const {center:[x,z],yaw,number} of carPlaces){

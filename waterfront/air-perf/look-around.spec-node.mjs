@@ -30,7 +30,7 @@ test('prepares what is near and not yet drawn, nearest first, a few at a time', 
 });
 
 test('behind the loading photo a frame brings many of them, and few again as soon as the photo goes', () => {
-  const root = new T.Group(), open = new Set(), things = Array.from({ length: 90 }, (_, i) => box(0, 20 + i));
+  const root = new T.Group(), open = new Set(), things = Array.from({ length: 2 * BEHIND.each + 40 }, (_, i) => box(0, 20 + i / 2));
   let limits = BEHIND, t = 1000;
   root.add(...things);
   const picker = createLookAround({ open, now: () => t, limitsNow: () => limits }), frame = () => { t += 100; for (const o of [...open]) { picker.asked(o); picker.reached(o); } picker.frame(root, { x: 0, z: 0 }); };

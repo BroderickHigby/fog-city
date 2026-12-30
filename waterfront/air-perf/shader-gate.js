@@ -49,9 +49,9 @@ export function asksLimited(params, vendor = globalThis.navigator?.vendor ?? '')
 }
 
 import { Group, Sphere, Vector3, Vector4 } from 'three';
-import { phase } from './ready.js';
+import { phase, settleShare } from './ready.js';
 import { COST_MS, MENU_COST_MS, PHOTO_COST_MS, PHOTO_PRICE, SETTLE_COST_MS, STORED_PRICE, STORED_READS, createStoredWatch, installFirstDrawPace } from './first-draw-pace.mjs';
-import { createPhotoPrograms } from './behind-photo.mjs';
+import { createFirstLooks, createPhotoPrograms } from './behind-photo.mjs';
 import { createLinkQueue, MOST, MOST_AHEAD, MOST_IN_PLAY } from './link-queue.mjs';
 import { BESIDE, KEEP_MADE_MS, OTHERS } from './ready-made.mjs';
 import { endUnfollowed } from './open-ready-made.mjs';
@@ -62,6 +62,9 @@ import { createSidesGate } from './two-sides.mjs';
 import { toWay } from './first-stretch.mjs';
 import { inView, isMissed, mayPrepare, ofShownLandmark } from './look-around.js';
 import { HIDDEN_LARGE, standInFor, unseenPaints } from './soon-programs.mjs';
+import { isAnswered } from '../menu-starts/asked.mjs';
+import { photoHides } from '../menu-starts/loading-photo.mjs';
+import { LOOKING } from '../load-time/early-programs.mjs';
 import { lookAround } from '../../src/render/look-around.ts';
 
 /** ready(program): isReady() within the frame's time for questions; false when it may not be asked now. */
@@ -339,9 +342,9 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   const pace = installFirstDrawPace(gl, { stored: watch.stored, safari: globalThis.navigator?.vendor?.startsWith('Apple') === true, flag: new URLSearchParams(globalThis.location?.search ?? '').get('firstPace'),
     costMs: () => photo ? PHOTO_COST_MS : document.body?.classList.contains('playing') ? COST_MS : phase.settling ? SETTLE_COST_MS : MENU_COST_MS });
   if (pace) stats.pace = pace.stats;
-  // Behind the loading photo of the first start (behind-photo.mjs): on until it fades. (Not when it comes back for another race:
-  // the old place stands under it then until it covers all. Not in Safari's engine, which has no pace.) ?photoWork=0: off.
-  const photoUp = () => { const c = globalThis.document?.documentElement?.classList; return Boolean(c?.contains('loading-photo') && !c.contains('loading-photo-again')); };
+  // Behind the loading photo of the first start (behind-photo.mjs), in front of the start menu or behind it: on until it fades. (Not when it
+  // comes back for another race: the old place stands under it then until it covers all. Not in Safari's engine, which has no pace.) ?photoWork=0: off.
+  const photoUp = () => photoHides() && !globalThis.document?.documentElement?.classList.contains('loading-photo-again');
   let photo = pace && photoUp() && renderer.info?.programs && new URLSearchParams(globalThis.location?.search ?? '').get('photoWork') !== '0'
     ? createPhotoPrograms({ may: () => { if (!listed()) return pace.may(); pace.note(); return true; }, note: () => { if (live) pace.note(); } }) : null;
   // The same for the shadows of the drive after it: one whose program is still being linked is left out for a few pictures. The page
@@ -373,7 +376,8 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
    *  way to the graphics process: a question is answered at once then. */
   function makeMore(guess) {
     if (!photo || !photoUp()) return;
-    made.step({ most: Math.max(0, (made.awaited ? BESIDE.atOnce : BESIDE.after) - links.flying), ahead: BESIDE.ahead, used: (p) => drawn.has(p), guess, idle: () => { photo.readAhead(PHOTO_READ_MS, made.sees); }, asks: () => photo.asks(made.sees) });
+    // (while the start menu stands in front, few are on their way: a picture of the page waits for them)
+    made.step({ most: Math.max(0, (made.awaited ? BESIDE.atOnce : BESIDE.after) - links.flying), ahead: isAnswered() ? BESIDE.ahead : LOOKING.ahead, used: (p) => drawn.has(p), guess, idle: () => { photo.readAhead(PHOTO_READ_MS, made.sees); }, asks: () => photo.asks(made.sees) });
   }
   if (photo) {
     stats.photo = photo.stats; stats.links = links.stats;
@@ -567,7 +571,9 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   function drawBehindPhoto(cam, sc, geometry, material, object, group) {
     const view = sc !== null, firsts = photo.stats.drawn;
     if (view) { if (sc !== scene || cam !== camera) { scene = sc; camera = cam; } pictures++; }
-    if (!photo.draw(view ? 'view' : 'shadow', () => links.making(() => direct.call(renderer, cam, sc, geometry, material, object, group)))) {
+    if (view && !looks.may(object)) { stats.skipped++; return; }
+    const draw = () => photo.draw(view ? 'view' : 'shadow', () => links.making(() => direct.call(renderer, cam, sc, geometry, material, object, group)));
+    if (!(view ? looks.draw(object, draw) : draw())) {
       stats.skipped++; pace.hold();
       const program = props.get(material).currentProgram;
       // (the photo waits for the shadows too, and for every part of a landmark that takes the place of its light version)
@@ -579,10 +585,10 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     // (the first few tell what one costs here: nothing on a later visit. This is the only question that waits. The list's own draws tell it too)
     if (!listed() && probes.length < PROBES) { const t0 = performance.now(); gl.getError(); probes.push(performance.now() - t0); if (probes.length === PROBES) pace.guess(Math.max(0.1, probes.sort((a, b) => a - b)[PROBES >> 1])); }
   }
-  const probes = [];
+  const probes = [], looks = createFirstLooks({ off: isAnswered });
   /** Once a frame while the photo is up. When it goes, the programs answer for themselves again, and the gate goes on as in a drive. */
   function photoFrame() {
-    if (pictures !== photoPictures) { photoPictures = pictures; photo.picture(); }
+    if (pictures !== photoPictures) { photoPictures = pictures; photo.picture(); looks.picture(); }
     if (photoUp()) {
       const idle = pace.made();
       if (listed()) { if (photo.stats.drawn > photoDrawn) made.after(photo.stats.drawn - photoDrawn); photoDrawn = photo.stats.drawn; } else if (idle) photo.readAhead(PHOTO_READ_MS);
@@ -594,16 +600,16 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     watch.tell(stored());
     photo.end(); photo = null;
     for (const p of open) later.watch(p);
-    if (made) { made.shown(); setTimeout(() => made.clear(), KEEP_MADE_MS); }
+    if (made) { listRests(true); setTimeout(() => made.clear(), KEEP_MADE_MS); }
   }
   let photoPictures = 0, photoDrawn = 0; // (the pictures so far, and the programs that they drew)
   /** First uses have had their time in this frame (in play: also when the frame has none left for them, ready.js createPurse). */
   const noTimeFor = (settling) => {
-    const left = (settling ? SETTLE_FIRST_USE_MS * (phase.scale ?? 1) : FIRST_USE_MS * (phase.stretch ?? 1)) - firstUseMs;
+    const left = (settling ? SETTLE_FIRST_USE_MS * settleShare() : FIRST_USE_MS * (phase.stretch ?? 1)) - firstUseMs;
     return left <= 0 || (!settling && !(phase.room('programs', left) > 0));
   };
   /** main.js: would a picture bring something that the last one left out? (null: nothing is left out behind a photo now) */
-  phase.picture = () => photo && live ? (listed() || pace.made()) && (photo.ready() || sent.size > 0) : null;
+  phase.picture = () => photo && live ? (listed() || pace.made()) && (photo.ready() || sent.size > 0 || looks.left) : null;
   // In a drive, what is never culled waits for a new program like the rest: the trees of the Panhandle and the things in the
   // parks are such sets, and all their programs came in the one frame that reached them (his Mac, Oak St into the park, 658 ms).
   // The player's car and separate passes draw immediately. ?freePass=1 disables this drive pacing.
@@ -616,7 +622,8 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     return false;
   };
   const waitsToo = (sc, material, object) => {
-    if (!driving || sc !== scene) return false;
+    // (behind the start menu too, before the press: the bushes of the parks came in one picture there, and it took 0.25 s)
+    if (!(driving || (pacedDrive && !isAnswered())) || sc !== scene) return false;
     const program = props.get(material).currentProgram;
     return (program === undefined || !drawn.has(program)) && !isMine(object);
   };
@@ -890,10 +897,14 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   stats.busyNear = () => (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length) + (photo?.lacksShadows() ? 1 : 0);
   /** Behind the photo of a first visit: are programs still made, and not only fetched from the browser's store? */
   stats.makes = () => live && photo !== null && !stored();
-  /** Programs of the start's list that the photo still waits for; `all`: and the others. */
-  stats.madeLeft = (all) => (all ? made?.left : made?.awaited) ?? 0;
-  /** The photo goes in a moment: a draw for the list would be a stop now. What is left of it is only linked. */
-  stats.madeStops = () => { made?.shown(); };
+  let rests = false, allMade = false; // (nothing of the list is drawn now. All of it was made once)
+  /** The photo goes in a moment, or has gone: a draw for the list would be a stop, and what is left of it is only linked. */
+  function listRests(on) { if (on === rests) return; if (on && !made?.left) allMade = true; rests = on; made?.rests(on); }
+  /** Programs of the start's list that the photo still waits for; `all`: and the others. (When all of it was made, for none: one that a part of the
+   *  city asks for after that has nobody who sends it while the list rests. The photo stood nine seconds for it, and without an end in front of the start menu.) */
+  stats.madeLeft = (all) => (allMade ? 0 : (all ? made?.left : made?.awaited) ?? 0);
+  /** Does the photo go in a moment? False: something else has come before that, and the work goes on behind it. */
+  stats.madeRests = (on) => { if (photo) listRests(on); };
   /** Programs that a picture used for the first time (governor.js). */
   stats.programsDrawn = () => (pace?.stats.firsts ?? drawn.count) + (made?.stats.drawn ?? 0);
   let leftOver = createLeftOver();

@@ -6,7 +6,7 @@ export const DONE = 0x91b1;
 /** A chip that keeps its state, says what it was asked, and links and draws when the test says so. */
 export function chip() {
   let next = 0, busy = false;
-  const thing = (kind) => ({ kind, id: ++next }), names = {}, log = [], linked = new Set(), signs = new Set(), problems = [];
+  const thing = (kind) => ({ kind, id: ++next }), names = {}, log = [], linked = new Set(), refused = new Set(), signs = new Set(), problems = [];
   const state = { program: null, layout: null, array: null, draws: null, reads: null, box: null, unit: 0x84c0, mask: [true, true, true, true], blends: [1, 0, 1, 0], how: [1, 1], on: new Set(['SCISSOR_TEST']), textures: {} };
   const said = {
     CURRENT_PROGRAM: () => state.program, VERTEX_ARRAY_BINDING: () => state.layout, ARRAY_BUFFER_BINDING: () => state.array, DRAW_FRAMEBUFFER_BINDING: () => state.draws, READ_FRAMEBUFFER_BINDING: () => state.reads,
@@ -17,13 +17,15 @@ export function chip() {
   const told = { VERSION: 'WebGL 2.0', SAMPLES: 4, SCISSOR_BOX: [0, 0, 300, 150], VIEWPORT: [0, 0, 300, 150], MAX_TEXTURE_MAX_ANISOTROPY_EXT: 16, UNMASKED_RENDERER_WEBGL: 'a chip' }, extensions = new Map();
   // (a question to the graphics process waits for the draws before it: the page would stand still)
   const question = (what) => { if (busy) problems.push(`${what} asked while the last draws are made`); };
+  // (each program has these three, and the switches of a joined text)
+  const uniforms = (p) => [{ name: 'map', type: SAMPLER, size: 1 }, { name: 'color', type: 0x8b51, size: 1 }, { name: 'shade[0]', type: SHADOW, size: 2 }, ...new Set(p.shaders[1].text.match(/fcOn\d+/g))].map((u) => u.name ? u : { name: u, type: 0x8b56, size: 1 });
   const own = {
     TEXTURE0: 0x84c0, COLOR_ATTACHMENT0: 0x8ce0,
     createProgram: () => ({ ...thing('program'), shaders: [], first: null }), createShader: (kind) => ({ ...thing('shader'), type: kind, text: null }),
-    shaderSource: (s, text) => { s.text = text; }, compileShader() {}, attachShader: (p, s) => { p.shaders.push(s); },
-    bindAttribLocation: (p, place, name) => { p.first = name; }, linkProgram: (p) => { log.push(['link', p.shaders[1].text]); },
-    getProgramParameter(p, what) { if (what === DONE) return linked.has(p.shaders[1].text); assert.ok(!p.gone, 'this program is gone'); if (!p.known) question('a program'); p.known = true; return what === 'LINK_STATUS' ? true : what === 'ACTIVE_UNIFORMS' ? 3 : 0; },
-    getActiveUniform: (p, i) => [{ name: 'map', type: SAMPLER, size: 1 }, { name: 'color', type: 0x8b51, size: 1 }, { name: 'shade[0]', type: SHADOW, size: 2 }][i],
+    shaderSource: (s, text) => { s.text = text; }, compileShader() {}, attachShader: (p, s) => { p.shaders.push(s); }, detachShader: (p, s) => { assert.ok(p.shaders.includes(s)); p.shaders = p.shaders.filter((one) => one !== s); },
+    bindAttribLocation: (p, place, name) => { p.first = name; }, linkProgram: (p) => { p.known = false; log.push(['link', p.shaders[1].text]); }, getProgramInfoLog: (p) => { question('a log'); return refused.has(p.shaders[1].text) ? 'Fragment shader is not compiled.' : ''; }, getShaderInfoLog: (s) => (refused.has(s.text) ? 'too many words' : ''),
+    getProgramParameter(p, what) { if (what === DONE) return linked.has(p.shaders[1].text); if (what === 'DELETE_STATUS') return Boolean(p.gone); assert.ok(!p.gone, 'this program is gone'); if (!p.known) question('a program'); p.known = true; return what === 'LINK_STATUS' ? !refused.has(p.shaders[1].text) : what === 'ACTIVE_UNIFORMS' ? uniforms(p).length : 0; },
+    getActiveUniform: (p, i) => uniforms(p)[i],
     getUniformLocation: (p, name) => name, useProgram: (p) => { assert.ok(!p?.gone, 'this program is gone'); state.program = p; }, uniform1iv: (place, units) => { state.program[place] = units; },
     activeTexture: (unit) => { state.unit = unit; }, createTexture: () => thing('texture'), bindTexture: (target, t) => { state.textures[`${state.unit} ${target}`] = t; }, texImage2D() {}, texImage3D() {}, texParameteri() {},
     createFramebuffer: () => ({ ...thing('frame'), at: {} }), bindFramebuffer(target, f) { if (target !== 'READ_FRAMEBUFFER') state.draws = f; if (target !== 'DRAW_FRAMEBUFFER') state.reads = f; },
@@ -47,7 +49,7 @@ export function chip() {
   };
   // (its functions belong to its kind, as in a browser: somebody may put one of its own in front, and take it away)
   const gl = new Proxy(Object.create(own), { get: (o, name) => (name in o ? o[name] : (names[name] ??= name)) });
-  return { gl, log, state, problems, link: (...texts) => { for (const t of texts) linked.add(t); }, done() { busy = false; for (let i = 1; i <= next; i++) signs.add(i); }, rest() { busy = false; } };
+  return { gl, log, state, problems, link: (...texts) => { for (const t of texts) linked.add(t); }, /** Texts that its compiler does not take. */ refuse: (...texts) => { for (const t of texts) refused.add(t); }, done() { busy = false; for (let i = 1; i <= next; i++) signs.add(i); }, rest() { busy = false; } };
 }
 export const state = (more = {}) => ({ kind: 4, blend: null, mask: 15, cover: false, into: { at: { 0x8ce0: ['RGBA16F', 4], 0x8d00: ['DEPTH24', 4] }, colors: [true, false] }, shape: [['position', 0, 3, 5126, false, false, 0, 0, 0], ['gone', 0, 3, 5126, false, false, 0, 0, 0], ['normal', 0, 3, 5120, true, false, 4, 0, 1]], ...more });
 export const program = (pixel, states = [state()], first = 'position') => ({ vertex: 'v', pixel, first, states });
@@ -55,15 +57,16 @@ export const of = (log, what) => log.filter(([kind]) => kind === what).map(([, t
 
 /**
  * The same chip with a clock (ms): a graphics process that does one thing after the other, and linkers beside it, with the times of a Mac. Who asks it
- * something waits for all before. drawMs: a number, or one for each program in the order of their draws. A fence answers anew in the next task only.
+ * something waits for all before. drawMs: a number, or one for each program in the order of their draws. askMs: so long waits the first question about
+ * each program besides. A fence answers anew in the next task only.
  */
-export function timedChip({ linkers = 8, linkMs = 110, sendMs = 0.5, drawMs = 34, againMs = 0.9 } = {}) {
+export function timedChip({ linkers = 8, linkMs = 110, sendMs = 0.5, drawMs = 34, againMs = 0.9, askMs = 0 } = {}) {
   const stage = chip(), workers = new Array(linkers).fill(0), drawn = new Set(), draws = [];
   let t = 0, free = 0, task = 0, waited = 0;
   const does = (ms) => { const from = Math.max(free, t); free = from + ms; return from; }, asks = () => { if (free > t) { waited += free - t; t = free; } };
   const own = {
     linkProgram(p) { stage.gl.linkProgram(p); const at = does(sendMs) + sendMs, w = workers.indexOf(Math.min(...workers)); p.linkedAt = workers[w] = Math.max(at, workers[w]) + linkMs; },
-    getProgramParameter(p, what) { if (what === DONE) return p.linkedAt <= t; if (!p.known) asks(); return stage.gl.getProgramParameter(p, what); },
+    getProgramParameter(p, what) { if (what === DONE) return p.linkedAt <= t; if (!p.known) { asks(); t += askMs; } return stage.gl.getProgramParameter(p, what); },
     checkFramebufferStatus() { asks(); return stage.gl.checkFramebufferStatus(); },
     drawArraysInstanced(...how) {
       const p = stage.state.program, ms = drawn.has(p) ? againMs : typeof drawMs === 'function' ? drawMs(drawn.size) : drawMs;
@@ -73,6 +76,8 @@ export function timedChip({ linkers = 8, linkMs = 110, sendMs = 0.5, drawMs = 34
   };
   return {
     gl: new Proxy(stage.gl, { get: (o, name) => own[name] ?? o[name] }), log: stage.log, draws, now: () => t,
+    /** The game sends it something else: pictures. */
+    send(ms) { does(ms); },
     /** The page does something else for so long: in the same task, or a new one begins then. */
     pass(ms) { t += ms; }, newTask(ms = 0) { t += ms; task = t; },
     get onItsWay() { return Math.max(0, free - t); }, get waited() { return waited; },

@@ -174,10 +174,11 @@ function beginVisit() {
 }
 if (typeof window !== 'undefined') {
   mediumCanvas();
-  // The first page reads the level too, for what it makes ahead (early-programs.mjs, early-city.mjs). Until "Play Online" its
-  // address stays as it came, for somebody may copy it for a friend with another computer, and it uses up no try: another tab
-  // may have the game. (menu-starts/online.js says when, before the game's own code runs.)
-  if (globalThis.document?.getElementById?.('play-assets')) addEventListener('fc-play', beginVisit, { once: true });
+  // The first page reads the level too. Until the game begins to load, its address stays as it came, for somebody may copy it for
+  // a friend with another computer, and it uses up no try: another tab may have the game. (menu-starts/online.js says when: behind
+  // the start menu a moment after its first look, and with Start race where nothing loads before that. It has often said so before
+  // this module comes.)
+  if (globalThis.document?.getElementById?.('play-assets') && !globalThis.__fcVisit) addEventListener('fc-play', beginVisit, { once: true });
   else beginVisit();
 }
 

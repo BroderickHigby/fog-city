@@ -45,6 +45,18 @@ export function leavesForRace(v, near, course) {
   return hash(v.id) % R.thin !== 0;
 }
 
+/** Can a point be as near as RACE_TRAFFIC.near to `path` ({ xs, zs })? By the box round it: `false` is sure. Without a path it can. */
+function besideBox(path) {
+  if (!path?.xs?.length) return () => true;
+  const near = RACE_TRAFFIC.near;
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i < path.xs.length; i++) {
+    x0 = Math.min(x0, path.xs[i]); x1 = Math.max(x1, path.xs[i]);
+    z0 = Math.min(z0, path.zs[i]); z1 = Math.max(z1, path.zs[i]);
+  }
+  return (x, z) => x >= x0 - near && x <= x1 + near && z >= z0 - near && z <= z1 + near;
+}
+
 /**
  * Take the street's cars off the course round `car`: each goes 100 km off the map, and `hidden` (Map: car, its state) keeps
  * where it was. Before the race (`all`) at once: the player is on the way to the grid, and a closed course (`opening`)
@@ -63,8 +75,11 @@ export function clearCourse(traffic, hidden, car, course, { route = course.route
     v.active = false;
   }
   if (!all) return;
-  if (clear) traffic?.close?.((x, z) => leavesForRace({}, route.nearest(x, z), rule));
-  else traffic?.open?.();
+  if (clear) {
+    // (asked of every road point of the city, in the moment of the press: nearly all of them are outside the box round the course)
+    const canBeNear = besideBox(route.path);
+    traffic?.close?.((x, z) => canBeNear(x, z) && leavesForRace({}, route.nearest(x, z), rule));
+  } else traffic?.open?.();
 }
 
 /**

@@ -59,7 +59,7 @@ export function createStartHintView({ doc = globalThis.document, storage = null,
       // The d-pad on the course list: up and down move the highlight (in driving the d-pad does nothing).
       const d = padEdges(dpadWas, pad, [MENU_PAD.up, MENU_PAD.down]);
       if (listOpen && !menuOpen && onPadMove && (d[MENU_PAD.up] || d[MENU_PAD.down])) { padMoves++; onPadMove(d[MENU_PAD.down] ? 1 : -1); }
-      if (e.edge && !menuOpen && button?.shown && button.enabled && onPadStart) { padPresses++; onPadStart(); pressed = true; }
+      if (e.edge && !menuOpen && ((button?.shown && button.enabled) || globalThis.__fogRaceEnd?.up?.()) && onPadStart) { padPresses++; onPadStart(); pressed = true; }
       // The touch HUD already has a Race button. A tutorial would cover the map.
       const ready = !touchLayout?.matches && device !== 'touch'
         && Boolean(button?.shown && button.enabled) && !menuOpen && !listOpen;
