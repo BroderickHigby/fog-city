@@ -15,6 +15,8 @@ import { GRID, WATER } from './grid.mjs';
 import { buildSummit, createSummitCrowd, tunnelCut, PEOPLE_M, TOP } from './summit.js';
 import { createScrub } from './scrub.js';
 import { buildWelcome } from './welcome.js';
+import { createFinishClock, createFinishCard } from './finish.mjs';
+import { createDeckCars } from './deck-cars.js';
 
 /** The scanned grass the Marin landforms use (CC0), for the ground up close. */
 const SCRUB = new URL('../art/land-scrub.webp', import.meta.url).href, ROCK = new URL('../art/land-rock.webp', import.meta.url).href;
@@ -80,14 +82,15 @@ export function attachHawkHill(ctx) {
       const view = createHawkView({ heights, route, cover, groundAt, detail, rock, asphalt, shape: tunnelCut(groundAt) });
       const summit = buildSummit({ route, groundAt });
       view.group.add(summit.mesh);
-      view.group.add(buildWelcome(ctx.ground, route.points[0][2]).group);
+      const welcome = buildWelcome(ctx.ground, route.points[0][2]);
+      view.group.add(welcome.group);
       // (no scrub on the paths, the toilets, the rack or the parking lane at the top)
       const keepOut = [...TOP.toilets.map(([x, z]) => [x, z, 6]), ...TOP.crossing.map(([x, z]) => [x, z, 4]), [...TOP.tunnel[0], 9], [...TOP.rack, 6], ...TOP.parking.map(([x, z]) => [x, z, 9])];
       const scrub = createScrub({ route, groundAt, keepOut });
       view.group.add(scrub.group);
       view.group.visible = false;
       scene.add(view.group);
-      kit = { route, ride, view, groundAt, summit, scrub, crowd: null, world: ride.world(ctx.world) };
+      kit = { route, ride, view, groundAt, summit, scrub, crowd: null, world: ride.world(ctx.world), clock: createFinishClock(ride.length, ctx.storage ?? globalThis.localStorage), deckCars: createDeckCars(scene), welcome: welcome.spots };
       globalThis.__hawkHill = hook;
       return kit;
     }).catch((error) => { console.warn('[hawk hill]', error); loading = null; throw error; });
@@ -105,12 +108,49 @@ export function attachHawkHill(ctx) {
       const rideSurface = kit.ride.rideSurface(car);
       return rideSurface ? { world: kit.world, rideSurface } : null;
     },
-    draw(car, dt) { kit.view.update(car, 1); kit.scrub.update(car); people(car, dt ?? 1 / 60); clearAir(car); },
+    draw(car, dt) { kit.view.update(car, 1); kit.scrub.update(car); people(car, dt ?? 1 / 60); clearAir(car); watch(car); opening(dt ?? 1 / 60); kit.deckCars.update(riderAt.set(car.x, car.y ?? 0, car.z)); },
     back(car) { const p = kit.ride.at(car.x, car.z, car.y); return p && Math.abs(p.d) < ON_M ? kit.ride.back(car) : null; },
     // a trainer rider on the ride (trainer/index.js drive): a road bike's own speed for the watts and the grade, and the
     // ride's line steered for a rider hands off, from the Welcome Center to the top (MacBook test 2026-12-30)
     trainer: { real: true, steer: (car) => kit.ride.steer(car) },
   };
+  const riderAt = new T.Vector3();
+  // The opening look: the ride starts on the Welcome Center's plaza with the bridge ahead and the plaza behind, so for a
+  // few seconds the camera stands over the plaza and looks along it, from the Round House to the statue of Joseph
+  // Strauss (welcome.json), before it goes back behind the rider. (Coordinator's review 2026-12-30: from the start the
+  // tester saw the parapet and no Welcome Center.)
+  // Two shots, cut between: the Round House across its lawn from the north-west, then the statue on its plinth
+  // from the plaza's edge, each drifting a little, then back behind the rider.
+  const SHOTS = [
+    { dur: 2.6, from: () => [-7240, 59, -1338], move: [3, -.5, -1], to: () => { const [x, y, z] = kit.welcome.roundHouse; return [x, y + 2.5, z]; } },
+    { dur: 2.4, from: () => { const [x, y, z] = kit.welcome.strauss; return [x + 8.5, y + 2, z + 8]; }, move: [-1.5, 0, -1], to: () => { const [x, y, z] = kit.welcome.strauss; return [x, y + 1.4, z]; } },
+  ];
+  let openT = null;
+  function opening(dt) {
+    if (openT === null) return;
+    openT += dt;
+    let t = openT, shot = SHOTS.find((s) => (t < s.dur ? true : ((t -= s.dur), false)));
+    if (!shot) { openT = null; act.shot?.(null); return; }
+    const k = t / shot.dur, e = k * k * (3 - 2 * k), [fx, fy, fz] = shot.from(), [tx, ty, tz] = shot.to();
+    act.shot?.({ x: fx + shot.move[0] * e, y: fy + shot.move[1] * e, z: fz + shot.move[2] * e, to: { x: tx, y: ty, z: tz } });
+  }
+  // the finish: the clock from the Welcome Center to the top, and the card with the time and the two ways on (finish.mjs)
+  let card = null;
+  function watch(car) {
+    const p = kit.ride.at(car.x, car.z, car.y);
+    if (!p) return;
+    const done = kit.clock.step(p.s, Math.abs(car.speed ?? 0), performance.now());
+    if (!done) return;
+    card ??= createFinishCard({ onAgain: () => { go(); }, onCity: backToCity });
+    card.show(done);
+    hook.finished = done;
+  }
+  /** Off the bike and into the car, on the city's road by the Welcome Center where the ride began. */
+  function backToCity() {
+    ctx.trainer?.setBike?.(false);
+    const p = kit.route.points[0];
+    act.travel?.(p[0], p[1]);
+  }
   // the people at the top: made once a rider comes within PEOPLE_M of the finish, drawn only while that near
   let making = null;
   function people(car, dt) {
@@ -141,11 +181,11 @@ export function attachHawkHill(ctx) {
   let landBase = null, landMine = null;
   function clearAir(car) {
     const k = Math.max(0, Math.min(1, ((car?.y ?? 0) - 90) / 140)), e = k * k * (3 - 2 * k);
-    setHazeScale(1 - 0.65 * e);
+    setHazeScale(1 - 0.8 * e);
     const air = LAND_AIR.uniforms?.uLandAir?.value;
     if (!air) return;
     if (landMine === null || Math.abs(air.x - landMine) > 1e-3) landBase = air.x;
-    air.x = landMine = landBase * (1 + 1.5 * e);
+    air.x = landMine = landBase * (1 + 3.5 * e);
   }
   function restoreAir() {
     setHazeScale(1);
@@ -155,7 +195,7 @@ export function attachHawkHill(ctx) {
   }
   function show(on) {
     if (active === on) return;
-    if (!on) restoreAir();
+    if (!on) { restoreAir(); card?.hide(); kit.deckCars.update(null); }
     active = on;
     kit.view.group.visible = on;
     document.body.classList.toggle('hawk-ride', on); // (loops/quiet.mjs: no missions or offers on the ride)
@@ -187,6 +227,7 @@ export function attachHawkHill(ctx) {
   function go() {
     return load().then(() => {
       ctx.trainer?.setBike?.(true);
+      kit.clock.reset(); card?.hide(); hook.finished = null; openT = 0;
       const p = kit.ride.point(START_S + 2);
       act.place({ x: p.x, z: p.z, heading: p.heading });
       return true;
@@ -199,7 +240,7 @@ export function attachHawkHill(ctx) {
     info: () => {
       const land = scene.getObjectByName('atmosphere-landforms');
       return { loaded: Boolean(kit), active, hole: land?.material?.uniforms?.uLandHole?.value.toArray() ?? null, landMaterial: land?.material?.type ?? null,
-        ...(kit ? { length: kit.ride.length, enter: kit.ride.enter, view: kit.view.stats(), summit: kit.summit.triangles, scrub: kit.scrub.count, scrubTriangles: kit.scrub.triangles(), crowd: kit.crowd?.info() ?? null } : {}) };
+        ...(kit ? { length: kit.ride.length, enter: kit.ride.enter, view: kit.view.stats(), summit: kit.summit.triangles, scrub: kit.scrub.count, scrubTriangles: kit.scrub.triangles(), crowd: kit.crowd?.info() ?? null, deckCars: kit.deckCars.info(), welcome: kit.welcome } : {}) };
     },
     /** (QA) the Marin landforms shown or not, to see what each ground draws */
     landforms: (on) => { const land = scene.getObjectByName('atmosphere-landforms'); if (land) land.visible = on; return Boolean(land); },
@@ -233,6 +274,11 @@ export function attachHawkHill(ctx) {
       return out;
     },
     /** (QA) the first object of the scene with this name, to try a change on it in a review */
+    /** (QA) the finish clock (finish.mjs), and the last finish shown: { seconds, best, newBest } */
+    clock: () => kit?.clock ?? null,
+    /** (QA) the camera at { x, y, z } looking `to` a point; null gives it back */
+    shot: (at) => act.shot?.(at),
+    finished: null,
     named(name) { return scene.getObjectByName(name) ?? null; },
     /** (QA) the scene's named objects matching a pattern: whether they and every parent are visible, and where */
     scan(pattern) {

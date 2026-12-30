@@ -25,7 +25,7 @@ export function scrubSpots(route, groundAt, keepOut = []) {
     if (g === null || g < 2 || !clear(x, z, spare)) return;
     // (low round the top, where the brush is cropped and the view over the bridge is open: Commons, 'Golden Gate Bridge
     //  seen from Hawk Hill', 2013)
-    const low = Math.hypot(x - P[top][0], z - P[top][1]) < 70 ? .5 : 1;
+    const low = !kind && Math.hypot(x - P[top][0], z - P[top][1]) < 70 ? .5 : 1;
     out.push([x, z, (kind ? .7 + rand() * .7 : .8 + rand() ** 1.5 * 1.6) * low, kind]);
   };
   // beside the road: from the first road point after the bridge, ten clumps every 2 m on each side, 1.6 to 17 m out
@@ -45,6 +45,13 @@ export function scrubSpots(route, groundAt, keepOut = []) {
   for (let k = 0; k < 2600; k++) {
     const r = Math.sqrt(rand()) * 230, a = rand() * Math.PI * 2;
     put(cx + Math.cos(a) * r, cz + Math.sin(a) * r, rand() < .5 ? 1 : 0, 2);
+  }
+  // the top itself, round the restrooms and out to the far bank: grass tufts close together and low plants among them,
+  // so the trodden ground between the paths is not bare (coordinator's review 2026-12-30: smooth and pale there)
+  // (about one tuft to 3 m² within 60 m, as thick as the grass stands in the photos; 4 triangles a tuft)
+  for (let k = 0; k < 4200; k++) {
+    const r = Math.sqrt(64 + rand() * (3600 - 64)), a = rand() * Math.PI * 2;
+    put(cx + Math.cos(a) * r, cz + Math.sin(a) * r, rand() < .85 ? 1 : 0, 1.4);
   }
   return out;
 }
@@ -181,7 +188,7 @@ export function createScrub({ route, groundAt, keepOut }) {
   const kinds = [
     { list: spots.filter((s) => s[3] === 0), geo: bushGeo, mat: bushMat, far: DRAW_M.bush, colours: ['#6f7856', '#79805c', '#69744d'], name: 'hawk-hill-bushes' },
     { list: spots.filter((s) => s[3] === 0), geo: sprayGeo, mat: sprayMat, far: DRAW_M.bush, colours: ['#8e9a6c', '#9aa078', '#86935f', '#a3a383', '#7e8d5c', '#949b70', '#a59a6e'], name: 'hawk-hill-bush-leaves' },
-    { list: spots.filter((s) => s[3] === 1), geo: grassGeo, mat: grassMat, far: DRAW_M.grass, colours: ['#d9c48a', '#e3d29b', '#c4b277', '#b3b07a', '#cfc08d'], name: 'hawk-hill-grass' },
+    { list: spots.filter((s) => s[3] === 1), geo: grassGeo, mat: grassMat, far: DRAW_M.grass, colours: ['#d9c48a', '#c4b277', '#b3b07a', '#9aa266', '#8f9a5c', '#a9a36c'], name: 'hawk-hill-grass' },
   ];
   const group = new T.Group();
   group.name = 'hawk-hill-scrub';

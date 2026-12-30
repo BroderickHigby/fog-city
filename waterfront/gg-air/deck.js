@@ -221,16 +221,18 @@ export function deckTraffic(profile, seed = 11) {
   cars.forEach((car, i) => mesh.setColorAt(i, col.setHex(car.colour)));
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
   const yawAlong = profile.alongZ ? 0 : Math.PI / 2;
-  let lastT = -1;
-  function place(t) {
-    if (Math.abs(t - lastT) < 1e-3) return;
+  const zero = new THREE.Vector3(0, 0, 0);
+  let lastT = -1, hide = null;
+  function place(t, force = false) {
+    if (!force && Math.abs(t - lastT) < 1e-3) return;
     lastT = t;
     cars.forEach((car, i) => {
       const a = profile.a0 + ((((car.s0 + car.dir * car.speed * t) % length) + length) % length);
       const h = heightAt(profile, a);
       if (profile.alongZ) p.set(profile.c0 + car.c, h, a); else p.set(a, h, profile.c0 + car.c);
       q.setFromAxisAngle(up, yawAlong + (car.dir > 0 ? 0 : Math.PI));
-      m.compose(p, q, one);
+      // (a car drawn in full near a rider, hawk-hill/deck-cars.js, is left out here)
+      m.compose(p, q, hide?.has(i) ? zero : one);
       mesh.setMatrixAt(i, m);
     });
     mesh.instanceMatrix.needsUpdate = true;
@@ -239,6 +241,13 @@ export function deckTraffic(profile, seed = 11) {
   mesh.frustumCulled = false; // the cars move along 2.6 km; the bounding sphere would be stale
   const frozen = param('bayTime') !== null;
   mesh.onBeforeRender = () => { if (!frozen) place((globalThis.performance?.now?.() ?? 0) / 1000); };
+  // (for a close look from the bridge's sidewalk, hawk-hill/deck-cars.js: where each car is at time t, in this mesh's
+  //  frame, and which of them to leave out because they are drawn in full there)
+  const at = (car, t) => {
+    const a = profile.a0 + ((((car.s0 + car.dir * car.speed * t) % length) + length) % length), h = heightAt(profile, a);
+    return { x: profile.alongZ ? profile.c0 + car.c : a, y: h, z: profile.alongZ ? a : profile.c0 + car.c, yaw: yawAlong + (car.dir > 0 ? 0 : Math.PI) };
+  };
+  mesh.userData.traffic = { cars, at, setHidden(set) { hide = set; place(lastT, true); }, now: () => lastT };
   return { mesh, cars, place };
 }
 

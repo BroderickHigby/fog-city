@@ -18,6 +18,8 @@ const DRAWN_T = [-840, 1730], DRAWN_C = 13.4;
 /** Over the road as the city's streets are drawn (m). */
 const LIFT = 0.1;
 const ORANGE = '#c0362c';
+/** The bridge's railing on the traffic side, in the bridge model's own International Orange as it reads in the sun. */
+const RAIL = '#cf5632';
 /** The guardrail's weathered wood. */
 const PAINT = '#d9d6cc', YELLOW = '#d8a42b', DIRT = '#7a6c55';
 /** The bike lane's width, from the edge line to its stripe (m; photos of lower Conzelman). */
@@ -142,9 +144,9 @@ export function createHawkView({ heights, route, cover, groundAt, detail = null,
             if (onTop > 0.0) {
               float t1 = dot(texture2D(tHawkDetail, R2 * xz / 1.1 + .3).rgb, vec3(.33)) * ${(1 / DETAIL_MEAN).toFixed(3)};
               float t2 = dot(texture2D(tHawkDetail, R1 * xz / 4.3 + .6).rgb, vec3(.33)) * ${(1 / DETAIL_MEAN).toFixed(3)};
-              vec3 grass = mix(vec3(.30, .26, .13), vec3(.17, .18, .09), smoothstep(.85, 1.2, t2));       // straw … olive
+              vec3 grass = mix(vec3(.27, .25, .12), vec3(.15, .17, .08), smoothstep(.8, 1.1, t2));        // straw … olive
               grass *= mix(1.0, clamp(t1, .6, 1.4), fine);
-              grass = mix(grass, vec3(.08, .1, .055), smoothstep(1.25, 1.4, t2) * .7);                     // low plants
+              grass = mix(grass, vec3(.08, .1, .055), smoothstep(1.12, 1.32, t2) * .75);                   // low plants
               float path = 0.0;
               for (int k = 0; k < 6; k++) {
                 vec2 a = hawkPaths[k].xy, b = hawkPaths[k].zw, ab = b - a;
@@ -311,6 +313,16 @@ export function createHawkView({ heights, route, cover, groundAt, detail = null,
     if (i % 2 === 0) quad(side(i, -half - .25, LIFT, ORANGE), side(i, -half - .25, LIFT + 1.2, ORANGE), vert(...offset(i, -half - .25, .12, LIFT), ORANGE), vert(...offset(i, -half - .25, .12, LIFT + 1.2), ORANGE));
     // piers every 30 m, under the path and under the lanes
     if (i % 15 === 0) for (const d of [0, 13, deckRight - 2]) pier(i, d);
+  }
+  // On the bridge the path is kept from the lanes by the bridge's own railing on the traffic side: orange steel, a top
+  // rail and a mid rail on posts, about 1.1 m (photos from the west sidewalk; the coordinator's review 2026-12-30: with
+  // nothing there the rider seemed to share the lane with the cars). One run along the right edge of the path, in the
+  // view's own mesh: no extra draw call, about 5,400 triangles over the 2.7 km.
+  for (let i = enter; i < summit; i++) {
+    if (!drawnByBridge(i) || !drawnByBridge(i + 1)) continue;
+    const e = P[i][3] / 2 - .05, e2 = P[i + 1][3] / 2 - .05;
+    for (const [lo, hi] of [[.5, .58], [1.02, 1.12]]) quad(side(i, e, LIFT + lo, RAIL), side(i, e, LIFT + hi, RAIL), side(i + 1, e2, LIFT + lo, RAIL), side(i + 1, e2, LIFT + hi, RAIL));
+    if (i % 2 === 0) quad(side(i, e, LIFT, RAIL), side(i, e, LIFT + 1.12, RAIL), vert(...offset(i, e, .1, LIFT), RAIL), vert(...offset(i, e, .1, LIFT + 1.12), RAIL));
   }
   // where the way stands over the ground off the bridge and the viaduct (the ramp up from the Welcome Center): a wall
   // down each side and a concrete rail along it
