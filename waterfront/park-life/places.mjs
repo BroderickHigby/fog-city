@@ -9,7 +9,7 @@ import venues from './venues.json' with { type: 'json' };
 import { ACTIVITIES } from './activities.mjs';
 import { hash32 } from './rig.mjs';
 import coast from '../landscape/surfaces.json' with { type: 'json' };
-import { DATA as PANHANDLE, COURTS, inPark as inPanhandle, plantTrees, stripXZ, insidePolygon, polylineDistance, pathClearance } from '../panhandle/site.mjs';
+import { DATA as PANHANDLE, COURTS, inPark as inPanhandle, standingTrees, stripXZ, insidePolygon, polylineDistance, pathClearance } from '../panhandle/site.mjs';
 // Read-only layouts of the neighbours: the Music Concourse (ggp-concourse) and Alamo Square (alamo-square).
 import { toWorld, toConcourse, benchRows, concourseTrees, lamps as concourseLamps, FOUNTAINS, AXIS_ROTATION } from '../ggp-concourse/layout.mjs';
 import { plantTrees as alamoTrees } from '../alamo-square/park.js';
@@ -20,6 +20,7 @@ import sillyActs from './silly-acts.json' with { type: 'json' }; // (place-silly
 import { SILLY_RUNS, SILLY_SPOTS } from './silly.mjs';
 import streetActs from './street-acts.json' with { type: 'json' }; // (place-street-acts.mjs)
 import { QUEUE_AT, QUEUE_HEADING } from '../ice-cream-truck/site.mjs';
+import { SALSA, TACO_CARTS } from '../mission/site.mjs';
 import { ARSICAULT_LINE } from '../arguello/site.mjs';
 
 // The coast's lawns are the photographed meadows of the ground (landscape/surfaces.json).
@@ -160,6 +161,15 @@ export const PLAN = [
   ...townActs.map(({ activity, x, z, heading }) => ({ venue: 'street', activity, at: [x, z], heading, fixed: true, route: true, act: true, town: true, liveM: 150 })),
   // People who fool around, all over the city and along the drive (silly.mjs; not on phones)
   ...sillyActs.map(([kind, x, z, heading]) => ({ venue: 'street', activity: [...SILLY_RUNS, ...SILLY_SPOTS][kind], at: [x, z], heading, fixed: true, route: true, act: true, town: true, silly: true, liveM: 140 })),
+  // The Mission (issue #725, waterfront/mission/site.mjs): salsa on the BART plazas and taco carts on the sidewalks.
+  // Placed exactly, like the ice cream queue; appended last so the groups above keep their seeds.
+  ...SALSA.map((p) => ({ venue: 'street', activity: 'salsa', fixed: true, at: p.at, heading: p.heading })),
+  ...TACO_CARTS.map((p) => ({ venue: 'street', activity: 'taco-cart', fixed: true, at: p.at, heading: p.heading })),
+  // Haight-Ashbury (issue #735, waterfront/haight-street): hand drummers on the north sidewalk of Haight Street,
+  // 2.4 m out from the shopfronts, in front of Love on Haight at Masonic and of San Francisco Mercantile near Cole.
+  // Appended last so the groups above keep their seeds.
+  { venue: 'street', activity: 'sidewalk-drummers', fixed: true, at: [-4574.6, 2802.5], heading: 2.982 },
+  { venue: 'street', activity: 'sidewalk-drummers', fixed: true, at: [-4965.2, 2866], heading: 2.982 },
 ];
 
 export const CONCOURSE = toLocal(37.7706, -122.4676);
@@ -170,8 +180,6 @@ function curbClearance(x, z) {
   for (const r of venues.roads) best = Math.min(best, polylineDistance(x, z, r.points) - r.half - r.walk);
   return best;
 }
-let trees = null;
-const panhandleTrees = () => (trees ??= plantTrees());
 
 // Obstacles as circles [x, z, r]: tree trunks and crowns that reach the ground, benches, fountain basins, lamp posts.
 let concourse = null, alamo = null;
@@ -202,7 +210,7 @@ export function obstacleProblem(venue, x, z, r = 0.35, { benches = true } = {}) 
     if (polylineDistance(x, z, [...o.ring, o.ring[0]]) < r + 4.5) return 'edge wall or stair';
     if (Math.hypot(x - o.ring[0][0], z - o.ring[0][1]) < r + 19) return 'the grand stair';
   } else if (venue === 'panhandle') {
-    for (const t of panhandleTrees()) if (Math.hypot(t[0] - x, t[1] - z) < r + 0.9) return 'tree';
+    for (const t of standingTrees()) if (Math.hypot(t[0] - x, t[1] - z) < r + 0.9) return 'tree';
   }
   return '';
 }
@@ -227,7 +235,7 @@ export const POSTCARD_VIEW = Object.freeze({ eye: [-3575, 81.5, 2185], target: [
 export function spotProblem(venue, x, z, r, spec = {}) {
   if (venue === 'panhandle') {
     if (!inPanhandle(x, z, r * 0.8)) return 'outside the Panhandle lawn';
-    if (panhandleTrees().some((t) => Math.hypot(t[0] - x, t[1] - z) < r * 0.85 + 0.6)) return 'tree trunk';
+    if (standingTrees().some((t) => Math.hypot(t[0] - x, t[1] - z) < r * 0.85 + 0.6)) return 'tree trunk';
     if (pathClearance(x, z) < r * 0.4) return 'on a path';
     if (ringDistance(x, z, PANHANDLE.playgrounds[0].ring) < r + 1) return 'playground';
     for (const c of COURTS) if (ringDistance(x, z, c.ring) < r + 1) return 'court';

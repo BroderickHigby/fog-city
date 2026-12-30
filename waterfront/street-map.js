@@ -78,7 +78,7 @@ export function createStreetMap({ world, roads, boundary, districts }, { now = (
     }
     longestMs = Math.max(longestMs, now() - t0);
   }
-  function paint(position, heading) {
+  function paint(position, heading, looks = true) {
     const far = cached ? Math.hypot(cached.x - position.x, cached.z - position.z) : Infinity;
     // A sheet begun for a place the car has since left far behind (a respawn, a teleport) is begun again here.
     if (job && far >= HARD_M && Math.hypot(job.pose.x - position.x, job.pose.z - position.z) >= HARD_M) job = null;
@@ -86,9 +86,11 @@ export function createStreetMap({ world, roads, boundary, districts }, { now = (
       const pose = { x: position.x, z: position.z, heading };
       job = { pose, steps: steps(sheets[1 - front].ink, pose, heading) };
     }
-    // The first sheet, and one the car has outrun, finish at once.
-    if (job) advance(far >= HARD_M ? Infinity : SLICE_MS);
+    // The first sheet, and one the car has outrun, finish at once when the player looks at the map.
+    if (job) advance(looks && far >= HARD_M ? Infinity : SLICE_MS);
   }
+  /** The sheet round `car` while nobody looks (behind the start menu): a slice at a time, the first one too. */
+  const prepare = (car) => paint(car, car.heading, false);
   function draw(ctx, car) {
     paint(car, car.heading);
     ctx.save();
@@ -99,7 +101,7 @@ export function createStreetMap({ world, roads, boundary, districts }, { now = (
   }
   /** The street the car is on (the last one while it is off the road, a block at most) and the next that crosses it. */
   function streets(car, look = true) {
-    const roads = atlas.query([car.x - 160, car.z - 160, car.x + 160, car.z + 160]);
+    const roads = atlas.query([car.x - 160, car.z - 160, car.x + 160, car.z + 160], false);
     const name = streetHere(roads, car);
     if (name) lastStreet = { x: car.x, z: car.z, name };
     const here = name ?? (lastStreet && Math.hypot(car.x - lastStreet.x, car.z - lastStreet.z) < 100 ? lastStreet.name : null);
@@ -117,7 +119,7 @@ export function createStreetMap({ world, roads, boundary, districts }, { now = (
     ctx.lineWidth = size * .28;
     ctx.strokeStyle = '#0d1a1d';
     ctx.fillStyle = '#fff4d8';
-    shownNames = placeNames({ roads: atlas.query([car.x - reach, car.z - reach, car.x + reach, car.z + reach]), car, view, skip, size, most, before: shownNames, measure: (text) => ctx.measureText(text).width });
+    shownNames = placeNames({ roads: atlas.query([car.x - reach, car.z - reach, car.x + reach, car.z + reach], false), car, view, skip, size, most, before: shownNames, measure: (text) => ctx.measureText(text).width });
     for (const n of shownNames) { ctx.setTransform(1, 0, 0, view.tall ?? 1, n.px, n.py); ctx.strokeText(n.text, 0, 0); ctx.fillText(n.text, 0, 0); }
     ctx.restore();
   }
@@ -142,5 +144,5 @@ export function createStreetMap({ world, roads, boundary, districts }, { now = (
     cached = null;
     job = null; // (a repaint under way was of the old atlas)
   }
-  return { draw, names, streets, placeAt, districtAt, refresh, info: () => ({ features: atlas.features, repaints, longestMs }) };
+  return { draw, prepare, names, streets, placeAt, districtAt, refresh, info: () => ({ features: atlas.features, repaints, longestMs }) };
 }

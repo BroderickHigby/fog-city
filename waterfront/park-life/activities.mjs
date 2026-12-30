@@ -90,6 +90,44 @@ def('drum-circle', {
   },
 });
 
+// Haight-Ashbury (waterfront/haight-street): hand drummers sit on the sidewalk against a shopfront and a
+// dancer in tie-dye sways in front of them. Small enough for a city sidewalk (2.4 m out from the wall).
+def('sidewalk-drummers', {
+  label: 'Hand drummers and a dancer on the Haight Street sidewalk', radius: 1.8, stare: 'look', fixed: true,
+  cast: () => [adult('drummer', { seat: 0, hippie: true }), adult('drummer', { seat: 1, hippie: true }), adult('drummer', { seat: 2, hippie: true }), adult('dancer', { style: 'sway', hippie: true })],
+  frame(g, t, ms) {
+    const out = [], props = [], beat = t * 1.9;
+    for (const m of ms) {
+      const d = m.d;
+      if (m.role === 'drummer') {
+        const x = (m.seat - 1) * 1.05, z = 0.55 + (m.seat === 1 ? 0.15 : 0);
+        const pattern = [[0, 1], [0, 0.5, 1, 1.5], [0.5, 1.5]][m.seat];
+        const bar = cyc(beat + m.seat * 0.17, 2);
+        const lift = (s) => {
+          const mine = pattern.filter((_, k) => (k % 2 === 0) === (s < 0));
+          if (!mine.length) return 0.05;
+          let since = 9, gap = 2;
+          mine.forEach((p, k) => { const dt = cyc(bar - p, 2); if (dt < since) { since = dt; gap = cyc((mine[(k + 1) % mine.length] - p), 2) || 2; } });
+          return 0.15 * Math.sin(clamp(since / gap, 0, 1) * Math.PI);
+        };
+        const top = 0.56;
+        const pose = { ...sit(d, 'knees', { bend: 0.28 }), footL: [-0.3, d.ankleY, -0.5], footR: [0.3, d.ankleY, -0.5], kneeL: [-1, 0.6, -0.2], kneeR: [1, 0.6, -0.2],
+          handL: [-0.09, top + 0.02 + lift(-1), -0.43], handR: [0.09, top + 0.02 + lift(1), -0.43], elbowL: [-1, -0.3, 0.3], elbowR: [1, -0.3, 0.3],
+          hNod: 0.25 + 0.12 * Math.abs(Math.sin(beat * Math.PI)), hTilt: 0.08 * Math.sin(beat * 0.5 + m.seat) };
+        const heading = (m.seat - 1) * -0.25;
+        out.push({ x, z, heading, pose });
+        const c = Math.cos(heading), s = Math.sin(heading);
+        props.push({ type: 'djembe', x: x + 0.44 * s, y: 0, z: z - 0.44 * c, yaw: heading, pitch: 0.18 });
+      } else {
+        const x = 0.35 * Math.sin(t * 0.23), z = -0.95;
+        const pose = dance(d, m.style, beat * 0.5);
+        out.push({ x, z, heading: Math.PI + 0.5 * Math.sin(t * 0.17) + (pose.turn ?? 0), pose });
+      }
+    }
+    return { members: out, props };
+  },
+});
+
 def('skate-ring', {
   label: 'Roller skaters dancing in a ring', radius: 8.5, stare: 'look', onRoad: true,
   cast: () => Array.from({ length: 7 }, (_, i) => adult('skater', { skates: true, slot: i })),
@@ -654,7 +692,8 @@ function touristPose(d, kind, p, s) {
   }
 }
 // Five friends as friends stand for a picture: three behind, two low in front, nobody level with the next. [x, z]
-const TOURIST_SPOTS = [[-0.88, -0.12], [-0.42, 0.62], [-0.06, -0.3], [0.4, 0.5], [0.86, 0.02]];
+// (the outer two walk past the low ones on the way to the picture and back: half a meter apart, whatever their seed)
+const TOURIST_SPOTS = [[-0.98, -0.12], [-0.5, 0.62], [-0.02, -0.3], [0.5, 0.5], [0.98, 0.02]];
 def('tourist-photo', {
   label: 'Friends who have their photograph taken, each with a pose of their own', radius: 6, stare: 'stop',
   cast: () => [...Array.from({ length: 5 }, (_, i) => adult('tourist', { slot: i })), adult('photographer')],
@@ -672,7 +711,7 @@ def('tourist-photo', {
       }
       const i = m.slot, r = rand(m.seed, 'late'), s = i < 2 ? -1 : i > 2 ? 1 : n % 2 ? 1 : -1;
       const jig = (k) => 0.12 * (rand(m.seed, k) - 0.5), [sx, sz] = TOURIST_SPOTS[i], home = [sx + jig('x'), sz + jig('z')];
-      const huddle = [phX + [-0.75, -0.42, 0.02, 0.44, 0.78][i], phZ - [0.35, 0.8, 0.95, 0.78, 0.3][i]];
+      const huddle = [phX + [-1, -0.5, 0, 0.5, 1][i], phZ - [0.35, 0.8, 0.95, 0.78, 0.3][i]];
       // everybody picks a pose; no two next to each other take the same
       const kind = leap && i !== 3 ? 'jump' : TOURIST_POSES[(n * 4 + i * 2 + (g.seed % 9)) % TOURIST_POSES.length], low = i === 1 || i === 3;
       const settle = 0.5 + 1.1 * r, away = shot + 0.5 + 0.9 * rand(m.seed, 'away');
@@ -1216,6 +1255,147 @@ def('bike-ride', {
       if (m.slot === 2 && cyc(t, 17) < 2.5) pose = { ...pose, handR: side(1, 0.3, 0.1, -0.35), hTurn: 0.4 };
       out.push({ x, z, heading, pose, turnable: false });
       props.push({ type: 'bike', rider: i, x, y: 0, z, yaw: heading, s: sc, color: g.seed + i });
+    });
+    return { members: out, props };
+  },
+});
+
+// --- The Mission (issue #725): salsa on the BART plazas and taco carts on the sidewalks (mission/site.mjs) ----------
+// Salsa "on 1", about 180 beats a minute: the leader steps forward with the left foot on 1, rocks back on 2, closes on
+// 3, pauses on 4, steps back with the right on 5, rocks on 6, closes on 7. The follower mirrors it. Hips move on every
+// step. Now and then the leader raises the joined hands and the follower turns once to the right under them. A
+// drummer on a conga keeps the time, a speaker plays, and two people watch and clap the clave.
+const SALSA_LIFT = 0.2; // the plaza paving over the ground the group stands on
+function salsaFeet(d, count, lead) {
+  // one foot travels 0.22 m forward (leader, counts 1-3) or back (follower), then the other back (counts 5-7)
+  const go = (a, b) => (count < a ? 0 : count < a + 1 ? ease(count - a) : count < b ? 1 : count < b + 1 ? 1 - ease(count - b) : 0);
+  const first = go(0, 2), second = go(4, 6), sign = lead ? 1 : -1, step = 0.22;
+  const lift = (k0) => (count >= k0 && count < k0 + 1 ? 0.04 * Math.sin((count - k0) * Math.PI) : 0) + (count >= k0 + 2 && count < k0 + 3 ? 0.04 * Math.sin((count - k0 - 2) * Math.PI) : 0);
+  // leader: left forward first; follower: right back first
+  const fl = lead ? [-d.hipHalf * 1.05, d.ankleY + lift(0), -step * first * sign] : [-d.hipHalf * 1.05, d.ankleY + lift(4), step * second * sign];
+  const fr = lead ? [d.hipHalf * 1.05, d.ankleY + lift(4), step * second * sign] : [d.hipHalf * 1.05, d.ankleY + lift(0), -step * first * sign];
+  // the hips sway over the foot that takes the weight
+  const sway = Math.sin(count * Math.PI);
+  return { footL: fl, footR: fr, px: 0.045 * sway, pTurn: 0.12 * sway, cTurn: -0.08 * sway, hipY: d.hipY * (0.955 - 0.012 * Math.abs(sway)) };
+}
+def('salsa', {
+  label: 'Salsa dancing on the plaza', radius: 5.4, stare: 'look', fixed: true,
+  cast: () => [
+    ...[0, 1, 2].flatMap((c) => [adult('dancer', { lead: true, couple: c }), adult('dancer', { lead: false, couple: c })]),
+    adult('drummer'), adult('watcher', { slot: 0 }), adult('watcher', { slot: 1, phone: true }), child('watcher', { slot: 2 }),
+  ],
+  frame(g, t, ms) {
+    const out = new Array(ms.length), props = [], beat = t * 3, spots = [[-2.3, -0.6], [0.4, -1.8], [2.5, 0.2]];
+    for (let c = 0; c < 3; c++) {
+      const lead = ms.find((m) => m.couple === c && m.lead), fol = ms.find((m) => m.couple === c && !m.lead);
+      const b = beat + c * 0.06, count = cyc(b, 8), bar = Math.floor(b / 8);
+      // couples turn slowly round the plaza while they dance
+      const axis = 0.6 * c + 0.25 * Math.sin(t * 0.11 + c * 2), ax = Math.cos(axis), az = Math.sin(axis), [cx, cz] = spots[c];
+      const gap = 0.36, L = { x: cx - ax * gap, z: cz - az * gap }, F = { x: cx + ax * gap, z: cz + az * gap };
+      L.heading = face(L.x, L.z, F.x, F.z); F.heading = face(F.x, F.z, L.x, L.z);
+      // the turn: every second bar for the first couple, every fourth for the others, on counts 4 to 8
+      const turning = (c === 0 ? bar % 2 === 1 : (bar + c) % 4 === 0) && count >= 3.6;
+      const spin = turning ? ease(clamp((count - 4) / 3.4, 0, 1)) : 0;
+      F.heading += spin * TAU;
+      const lp = { ...salsaFeet(lead.d, count, true) }, fp = { ...salsaFeet(fol.d, count, false) };
+      // joined hands: the leader's left holds the follower's right, beside the couple at shoulder height
+      const hold = [(L.x + F.x) / 2 + Math.cos(L.heading) * -0.3, 1.25 * lead.d.H / 1.72 + SALSA_LIFT, (L.z + F.z) / 2 + Math.sin(L.heading) * -0.3];
+      const raised = turning ? Math.sin(clamp((count - 3.6) / 4, 0, 1) * Math.PI) : 0;
+      const handUp = [(L.x + F.x) / 2, hold[1] + 0.8 * raised, (L.z + F.z) / 2];
+      const joint = raised > 0.05 ? [hold[0] + (handUp[0] - hold[0]) * raised, hold[1] + (handUp[1] - hold[1]) * raised, hold[2] + (handUp[2] - hold[2]) * raised] : hold;
+      lp.handL = toMember({ ...L, lift: SALSA_LIFT }, joint); lp.elbowL = [-1, -0.6, 0.2];
+      fp.handR = toMember({ ...F, lift: SALSA_LIFT }, joint); fp.elbowR = [1, -0.6, 0.2];
+      if (turning) {
+        // the free hands: the leader's right out for balance, the follower's left curled in for the spin
+        lp.handR = side(1, 0.3, -0.15, -0.2); fp.handL = side(-1, 0.05, 0.1, -0.2);
+      } else {
+        // closed hold: the leader's right on the follower's shoulder blade, her left on his shoulder
+        const back = [F.x + Math.sin(F.heading) * -0.05 + Math.cos(F.heading) * -0.15, 1.22 * fol.d.H / 1.72 + SALSA_LIFT, F.z - Math.cos(F.heading) * -0.05 + Math.sin(F.heading) * -0.15];
+        lp.handR = toMember({ ...L, lift: SALSA_LIFT }, back); lp.elbowR = [1, -0.4, 0.1];
+        const shoulder = [L.x + Math.cos(L.heading) * 0.18 + Math.sin(L.heading) * 0.05, 1.38 * lead.d.H / 1.72 + SALSA_LIFT, L.z + Math.sin(L.heading) * 0.18 - Math.cos(L.heading) * 0.05];
+        fp.handL = toMember({ ...F, lift: SALSA_LIFT }, shoulder); fp.elbowL = [-1, -0.4, 0.1];
+      }
+      lp.hNod = 0.06; fp.hNod = 0.04 + (turning ? 0.1 : 0); fp.hTilt = 0.1 * Math.sin(b * Math.PI * 0.5);
+      out[ms.indexOf(lead)] = { ...L, lift: SALSA_LIFT, pose: lp };
+      out[ms.indexOf(fol)] = { ...F, lift: SALSA_LIFT, pose: fp };
+    }
+    ms.forEach((m, i) => {
+      if (out[i]) return;
+      const d = m.d;
+      if (m.role === 'drummer') {
+        // standing at a conga behind the dancers, slapping the tumbao: open tones on 4 and 8
+        const hit = (k) => { const u = cyc(beat + k * 0.5, 1); return 0.09 * Math.sin(clamp(u / 0.8, 0, 1) * Math.PI); };
+        out[i] = { x: 0, z: 3.4, heading: Math.PI, lift: SALSA_LIFT, pose: { ...stand(d), cBend: 0.22, hNod: 0.2 + 0.08 * Math.abs(Math.sin(beat * Math.PI)),
+          footL: [-0.2, d.ankleY, 0.05], footR: [0.22, d.ankleY, -0.05],
+          handL: [-0.11, 0.86 + hit(0), -0.42], handR: [0.11, 0.86 + hit(1), -0.42], elbowL: [-1, -0.3, 0.3], elbowR: [1, -0.3, 0.3] } };
+        props.push({ type: 'conga', x: 0, y: SALSA_LIFT, z: 2.92, yaw: Math.PI });
+        return;
+      }
+      // the watchers clap the 3-2 clave (counts 1, 2.5, 4, 6, 7), one films on a phone
+      const spot = [[-1.8, 3.1], [1.6, 3.2], [3.6, 2.2]][m.slot], x = spot[0], z = spot[1];
+      const k = cyc(beat, 8), clave = [0, 1.5, 3, 5, 6].some((q) => k >= q && k < q + 0.35) ? 1 : 0;
+      let pose = { ...stand(d), hipY: d.hipY * (0.985 - 0.01 * Math.abs(Math.sin(beat * Math.PI * 0.5))), pLean: 0.03 * Math.sin(beat * Math.PI * 0.5),
+        handL: side(-1, -0.04 + 0.08 * (1 - clave), -0.12, -0.32), handR: side(1, -0.04 + 0.08 * (1 - clave), -0.12, -0.32) };
+      if (m.phone) { pose = { ...stand(d), cBend: -0.03, handL: side(-1, -0.12, 0.28, -0.34), handR: side(1, -0.12, 0.3, -0.34), hNod: -0.12 }; props.push({ type: 'phone', attach: { m: i, joint: 'wrR', offset: [-0.05, 0.05, 0] } }); }
+      if (m.kind === 'child') pose = dance(d, 'bounce', beat * 0.5);
+      if (pose.turn) { pose = { ...pose }; delete pose.turn; }
+      out[i] = { x, z, heading: face(x, z, 0, -0.5), lift: SALSA_LIFT, pose };
+    });
+    props.push({ type: 'speaker', x: 1.2, y: SALSA_LIFT, z: 3.6, yaw: Math.PI });
+    return { members: out, props };
+  },
+});
+
+// A taco cart under a striped umbrella: its cook works the griddle at the back (+z, the kerb side), the customers line
+// up along the sidewalk (-x) and step to the front (-z) to order. Every 12 s one is handed a taco and walks off along
+// the sidewalk eating it, then comes back to the end of the line.
+const CART_LIFT = 0.2;
+def('taco-cart', {
+  label: 'A taco cart with a short line', radius: 3.6, stare: 'look', fixed: true,
+  cast: () => [adult('cook'), adult('customer', { slot: 0 }), adult('customer', { slot: 1, phone: true }), child('customer', { slot: 2 }), adult('customer', { slot: 3 })],
+  frame(g, t, ms) {
+    const per = 12, n = Math.floor(t / per), u = t - n * per, buyers = ms.filter((m) => m.role === 'customer'), N = buyers.length, out = [], props = [];
+    const spot = (p) => (p === 0 ? [-0.1, -0.85] : [-0.55 - p * 0.8, -0.95 + 0.08 * Math.sin(p * 2.3)]);
+    const EAT = [2.6, -1.2];
+    props.push({ type: 'taco-cart', x: 0, y: CART_LIFT, z: 0, yaw: 0 });
+    ms.forEach((m, i) => {
+      const d = m.d;
+      if (m.role === 'cook') {
+        // flips on the griddle, then turns to hand over the taco at 7 s
+        const give = pulse(u, 6.6, 8.2, 0.5), flip = Math.sin(t * 5) * (1 - give);
+        out.push({ x: 0.1, z: 0.72, heading: 0, lift: CART_LIFT, pose: { ...stand(d), cBend: 0.12, hNod: 0.35 - 0.2 * give,
+          handR: side(1, 0.05 + 0.1 * give, -0.05 + 0.04 * flip + 0.15 * give, -0.38 - 0.15 * give), handL: side(-1, 0.06, -0.12, -0.34) } });
+        if (give > 0.3) props.push({ type: 'taco', attach: { m: i, joint: 'wrR', offset: [0, 0.04, 0] } });
+        return;
+      }
+      const k = buyers.indexOf(m), p = (((k - n) % N) + N) % N;
+      let x, z, heading = Math.PI / 2, pose = stand(d), taco = false;
+      if (p === 0) {
+        const w = stroll(d, u, 0.6, 1.8, spot(1), spot(0));
+        ({ x, z } = w);
+        if (w.moving) { pose = w.pose; heading = w.heading; } else heading = 0 + Math.PI;
+        const reach = pulse(u, 6.8, 8.6, 0.5);
+        if (!w.moving) pose = { ...stand(d), handR: side(1, 0.05 + 0.3 * reach, 0.12 + 0.25 * reach, -0.42 * reach - 0.05), hNod: 0.1 };
+        taco = u > 8.2;
+      } else if (p === N - 1) {
+        // the last served walks off eating, then back to the end of the line
+        if (u < 3) { const w = stroll(d, u, 0, 3, spot(0), EAT); ({ x, z, pose } = w); heading = w.moving ? w.heading : 0; taco = true; }
+        else if (u < 8.5) { [x, z] = EAT; heading = -Math.PI / 2 + 0.4; taco = true; const bite = pulse(cyc(u, 2.5), 0.4, 1.4, 0.3);
+          pose = { ...stand(d), handR: side(1, 0.0, 0.32 + 0.12 * bite, -0.25 - 0.05 * bite), hNod: -0.05 + 0.15 * bite }; }
+        else {
+          // back to the end of the line round the outside, clear of the people waiting
+          const BY = [-3.6, -1.45], w = u < 10 ? stroll(d, u, 8.5, 10, EAT, BY, { linear: true }) : stroll(d, u, 10, 11.8, BY, spot(N - 1));
+          ({ x, z, pose } = w); heading = w.moving ? w.heading : Math.PI / 2;
+        }
+      } else {
+        const w = stroll(d, u, 0.3 + p * 0.2, 1.4 + p * 0.2, spot(p + 1), spot(p));
+        ({ x, z, pose } = w);
+        heading = w.moving ? w.heading : Math.PI / 2 + 0.25 * Math.sin(t * 0.3 + k);
+        if (!w.moving && m.phone) pose = { ...stand(d), cBend: 0.12, hNod: 0.55, handL: side(-1, -0.12, 0.12, -0.32), handR: side(1, -0.12, 0.14, -0.32) };
+        if (!w.moving && m.phone) props.push({ type: 'phone', attach: { m: i, joint: 'wrL', offset: [0.06, 0.03, 0] }, pitch: -1.0 });
+      }
+      out.push({ x, z, heading, lift: CART_LIFT, pose });
+      if (taco) props.push({ type: 'taco', attach: { m: i, joint: 'wrR', offset: [0, 0.04, 0] } });
     });
     return { members: out, props };
   },

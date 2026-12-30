@@ -22,7 +22,8 @@
     // storage (the game trades it for tokens), then this window closes, or goes back to the game if it was not a pop-up.
     const q = new URLSearchParams(location.search);
     const answer = { code: q.get('code') ?? '', scope: q.get('scope') ?? '', state: q.get('state') ?? '', error: q.get('error') ?? '', at: Date.now() };
-    try { localStorage.setItem('fogcity.strava.auth', JSON.stringify(answer)); } catch {}
+    // (only an answer from Strava: this page opened by itself leaves nothing for the game)
+    if (answer.code || answer.error) { try { localStorage.setItem('fogcity.strava.auth', JSON.stringify(answer)); } catch {} }
     try { window.opener?.postMessage({ fogcityStrava: true }, location.origin); } catch {}
     const said = document.getElementById('said');
     said.textContent = answer.error ? 'Strava was not connected. You can close this window.' : 'Strava is connecting to Fog City. You can close this window.';

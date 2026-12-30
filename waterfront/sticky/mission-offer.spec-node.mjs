@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cardMission, takeMission, missionLive } from './mission-offer.mjs';
+import { readFileSync } from 'node:fs';
+import { cardMission, takeMission, missionLive, storyTold } from './mission-offer.mjs';
 
 const at = { x: -6900, z: -500, heading: 1 };
 
@@ -39,4 +40,14 @@ test('a fault in the missions never breaks the card', () => {
 test('a mission is live while it has an id', () => {
   assert.equal(missionLive({ live: () => 'getaway' }), true);
   assert.equal(missionLive({ live: () => null }), false);
+});
+
+test('key Y begins the next chapter only while the line under the map names one (issue 573)', () => {
+  const line = (o = {}) => ({ hidden: false, dataset: { story: 'bomb' }, checkVisibility: () => true, ...o });
+  assert.equal(storyTold(line()), true);
+  assert.equal(storyTold(line({ hidden: true })), false, 'a rider is booked, or an offer stands on the screen');
+  assert.equal(storyTold(line({ dataset: { story: '' } })), false, 'it names a fare');
+  assert.equal(storyTold(line({ checkVisibility: () => false })), false, 'the player\'s own goal is on the map: the style hides it');
+  assert.equal(storyTold(null), true, 'a page without that line');
+  assert.match(readFileSync(new URL('./index.js', import.meta.url), 'utf8'), /next\.dataset\.story = thing\.story \?\? '';/);
 });

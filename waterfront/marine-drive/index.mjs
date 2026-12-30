@@ -2,6 +2,7 @@
 // No three.js here (world.mjs and the node specs import it); the drawn-tile and bridge parts are
 // in render.js. API.md (QA folder) and README.md give the exact staging hooks.
 import { heightOnField } from '../../src/sim/world.ts';
+import { tileWith } from '../../src/sim/pack.ts';
 import { gradeField, TILES } from './field.mjs';
 import treeFile from './trees.json' with { type: 'json' };
 
@@ -42,7 +43,7 @@ export function correctMarineDriveTiles(tiles) {
   return tiles.map((t) => {
     if (!TILES.includes(t.tileId)) return t;
     const ground = grade(t.tileId, t.ground);
-    return ground ? { ...t, ground } : t;
+    return ground ? tileWith(t, { ground }) : t;
   });
 }
 
@@ -50,7 +51,7 @@ export function correctMarineDriveTiles(tiles) {
 export function correctMarineDriveCollider(collider) {
   if (!collider || !TILES.includes(collider.tileId)) return collider;
   const ground = grade(collider.tileId, collider.ground);
-  return ground ? { ...collider, ground } : collider;
+  return ground ? tileWith(collider, { ground }) : collider;
 }
 
 const inField = (f, x, z) => x >= f.x0 && z >= f.z0 && x <= f.x0 + (f.nx - 1) * f.cellSizeM && z <= f.z0 + (f.nz - 1) * f.cellSizeM;

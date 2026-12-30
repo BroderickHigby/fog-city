@@ -15,6 +15,7 @@ import {
   projectOnPath,
   sameCorner,
   walkPath,
+  type Path,
   type RoadsFile,
   type TileCollider,
   type World,
@@ -264,5 +265,55 @@ describe("grid city road graph", () => {
     expect(a.edges.map((e) => e.id)).toEqual(b.edges.map((e) => e.id));
     expect(JSON.stringify(a.edges.map((e) => e.lanePaths))).toBe(JSON.stringify(b.edges.map((e) => e.lanePaths)));
     expect(JSON.stringify(a.areas)).toBe(JSON.stringify(b.areas));
+  });
+});
+
+describe("projectOnPath", () => {
+  /** A look at every piece of the path: the first piece with the smallest distance. */
+  const plain = (p: Path, x: number, z: number): { s: number; d: number; dist: number } => {
+    let best = { s: 0, d: 0, dist: Infinity };
+    for (let i = 0; i + 1 < p.xs.length; i++) {
+      const [ax, az] = [p.xs[i]!, p.zs[i]!];
+      const [ex, ez] = [p.xs[i + 1]! - ax, p.zs[i + 1]! - az];
+      const l2 = ex * ex + ez * ez;
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2)) : 0;
+      const [px, pz] = [ax + ex * t, az + ez * t];
+      const dist = Math.sqrt((x - px) * (x - px) + (z - pz) * (z - pz));
+      if (dist >= best.dist) continue;
+      const l = Math.sqrt(l2);
+      best = { s: p.cum[i]! + t * l, d: l > 0 ? ((x - px) * -ez + (z - pz) * ex) / l : 0, dist };
+    }
+    return best;
+  };
+  const pathOf = (points: Array<[number, number]>): Path => {
+    const cum = [0];
+    for (let i = 1; i < points.length; i++) cum.push(cum[i - 1]! + Math.sqrt((points[i]![0] - points[i - 1]![0]) ** 2 + (points[i]![1] - points[i - 1]![1]) ** 2));
+    return { xs: points.map((p) => p[0]), zs: points.map((p) => p[1]), cum, len: cum.at(-1)! };
+  };
+
+  it("gives the same place as a look at every piece, on winding, crossing and closed paths", () => {
+    let seed = 11;
+    const roll = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let round = 0; round < 24; round++) {
+      const points: Array<[number, number]> = [[0, 0]];
+      let heading = 0;
+      const vertices = 2 + Math.floor(roll() * roll() * 400);
+      while (points.length < vertices) {
+        const [x, z] = points.at(-1)!;
+        heading += (roll() - 0.5) * (round % 3 === 0 ? 3 : 0.5);
+        // (every now and then the same place twice, and a long straight piece)
+        const step = roll() < 0.05 ? 0 : roll() < 0.05 ? 180 : 0.4 + roll() * 12;
+        points.push([x + Math.sin(heading) * step, z - Math.cos(heading) * step]);
+      }
+      if (round % 4 === 0) points.push([0, 0]);
+      const path = pathOf(points);
+      for (let i = 0; i < 300; i++) {
+        const [vx, vz] = points[Math.floor(roll() * points.length)]!;
+        // (on a vertex, near the path, far from it)
+        const away = i % 5 === 0 ? 0 : i % 5 === 1 ? 2000 : 40;
+        const [x, z] = [vx + (roll() - 0.5) * away, vz + (roll() - 0.5) * away];
+        expect(projectOnPath(path, x, z)).toEqual(plain(path, x, z));
+      }
+    }
   });
 });

@@ -10,6 +10,8 @@ import { startBot } from '../../../../../server/multiplayer/bot.mjs';
 const ROOM = 'TWOPL', FEET = 3.28084, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** What a player may see of another one's car: seconds until it is there, and feet that it jumps. */
 export const LIMITS = Object.freeze({ seen: 5, jumpFeet: 3 });
+/** Seconds of one picture from which on the machine stood still (a picture of this small window takes about 0.04). */
+const STOOD = .12;
 
 /**
  * The line of a player at home to the server at `target`: every piece of data comes `delay` to `delay + jitter` ms later, in order.
@@ -44,15 +46,19 @@ export async function homeLine(target, { delay = 40, jitter = 30, rng = Math.ran
   };
 }
 
-/** The worst step of a car that drives `speed` m/s, in feet away from what that speed gives: [[ms, x, z], ...] as the page drew it. */
+/**
+ * The worst step of a car that drives `speed` m/s, in feet away from what that speed gives: [[ms, x, z], ...] as the page drew it.
+ * `tookSeconds`: how long the picture with that step took.
+ */
 export function worstJump(seen, speed) {
-  let worst = 0, pictures = 0, longest = 0;
+  let worst = 0, took = 0, pictures = 0, longest = 0;
   for (let n = 1; n < seen.length; n++) {
     const [t0, x0, z0] = seen[n - 1], [t, x, z] = seen[n], dt = (t - t0) / 1000;
-    worst = Math.max(worst, Math.abs(Math.hypot(x - x0, z - z0) - speed * dt) * FEET);
+    const off = Math.abs(Math.hypot(x - x0, z - z0) - speed * dt) * FEET;
+    if (off > worst) { worst = off; took = dt; }
     longest = Math.max(longest, dt); pictures++;
   }
-  return { feet: +worst.toFixed(2), pictures, longestPicture: +longest.toFixed(2) };
+  return { feet: +worst.toFixed(2), tookSeconds: +took.toFixed(2), pictures, longestPicture: +longest.toFixed(2) };
 }
 
 const room = (s) => s.eval(() => { const i = globalThis.__fogMultiplayer?.info(); return i ? { link: i.link, code: i.room?.code ?? null, me: i.account?.name ?? null, players: (i.room?.players ?? []).map((p) => p.name), note: i.ui.note } : null; });
@@ -103,12 +109,18 @@ export const scenario = {
           const there = await within(() => sees(s, name), whole, 30);
           if (!there) throw new StepFailed('The other car never came', { seen: await sees(s, name), room: await room(s) });
           await sleep(2000);
-          await s.eval((who) => window.__pt.other.watch(who), name);
-          await sleep(15000);
-          const seen = await s.eval(() => window.__pt.other.end()), jump = worstJump(seen, speed);
-          if (jump.pictures < 20) throw new StepFailed(`Only ${jump.pictures} pictures of the other car in 15 seconds`, jump);
-          if (jump.feet > LIMITS.jumpFeet) throw new StepFailed(`The other car jumped ${jump.feet} feet`, jump);
-          return { ...jump, seenAfter: there.seconds };
+          // (the driver and the room run on the machine that draws the pictures: when it stood still for a moment, they did too, and the step
+          // of that one picture says nothing about the line. Then the 15 seconds are looked at again, three times at most)
+          const stood = [];
+          for (;;) {
+            await s.eval((who) => window.__pt.other.watch(who), name);
+            await sleep(15000);
+            const seen = await s.eval(() => window.__pt.other.end()), jump = worstJump(seen, speed);
+            if (jump.pictures < 20) throw new StepFailed(`Only ${jump.pictures} pictures of the other car in 15 seconds`, { ...jump, stood });
+            if (jump.feet <= LIMITS.jumpFeet) return { ...jump, seenAfter: there.seconds, stood };
+            if (jump.tookSeconds < STOOD || stood.length === 2) throw new StepFailed(`The other car jumped ${jump.feet} feet`, { ...jump, stood });
+            stood.push(jump);
+          }
         } finally { driver.close(); }
       });
       const both = await s.step(`A second player comes in: each sees the other's car within ${LIMITS.seen} seconds, with the name above it`, async () => {

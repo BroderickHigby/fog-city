@@ -12,16 +12,11 @@
 // Every part is one primitive with one material, so each pools as one instanced kind.
 
 import type * as THREE from "three";
-import { setPalmModels, type PalmModel, type PalmModelSet, type PalmSpecies } from "./street-trees.ts";
+import { TREES_NEAR_M } from "./street-detail.ts";
+import { expectPalmModels, setPalmModels, PALM_TIER_M, type PalmModel, type PalmModelSet, type PalmSpecies } from "./street-trees.ts";
 
 export const PALM_VARIANTS = ["a", "b", "c"] as const;
 const SUFFIX = ["", "_lod1", "_lod2"] as const;
-
-export function palmModelUrls(root: string): string[] {
-  const out: string[] = [];
-  for (const species of ["feather", "fan"] as const) for (const v of PALM_VARIANTS) for (const s of SUFFIX) out.push(`${root}models/vegetation/palm-${species}-${v}${s}.glb`);
-  return out;
-}
 
 interface Extras { segHeight: number; baseHeight: number; taper: number; crownMaxY: number; crownSpan: number; segYawSteps?: number; }
 
@@ -105,18 +100,34 @@ export function addLeafShading(m: THREE.Material, leafUMax = PALM_LEAF_U_MAX, lo
   m.customProgramCacheKey = () => `fc-palm-leaf-shading-v2-${look}-${leafUMax.toFixed(5)}`;
 }
 
+const SPECIES = ["feather", "fan"] as const satisfies readonly PalmSpecies[];
+/** Metres from where the game begins to the nearest palm of each species. */
+export type NearestPalms = Record<PalmSpecies, number>;
+/** Metres that the player drives until the next files are here: a palm that is so much farther away than a tier's limit gets that tier with the first files. */
+const DRIVE_M = 100;
+/** The tiers of a species that the first picture draws: none where a street places no palm of it yet. (Near palms draw the mid tier until the near one is here.) */
+export const palmTiersSeen = (metres: number): number[] => (metres > TREES_NEAR_M ? [] : metres > PALM_TIER_M[1] + DRIVE_M ? [2] : [1, 2]);
+
+/** The files of one tier of a species, as paths under the asset root: its three models and the pictures that these name. */
+export function palmFiles(species: PalmSpecies, tier: number): string[] {
+  const own = `vegetation/palm-${species}-`, pictures = tier === 2 ? ["far_albedo", "bark_albedo_lod1"] : ["bark", "leaf"].flatMap((part) => ["albedo", "normal", "orm"].map((kind) => `${part}_${kind}${SUFFIX[tier]}`));
+  return [...PALM_VARIANTS.map((v) => `models/${own}${v}${SUFFIX[tier]}.glb`), ...pictures.map((name) => `textures/${own}${name}.webp`)];
+}
+
 let nearTier: Promise<PalmModelSet | null> = Promise.resolve(null);
-/** Resolves when the near tier (the heaviest files) has arrived and is in use; for tools and tests. */
+/** Resolves when all files (the near tier has the heaviest) have arrived and are in use; for tools and tests. */
 export function palmNearTierReady(): Promise<PalmModelSet | null> { return nearTier; }
 
 /**
- * Load the palm files with `load` (a GLTFLoader.loadAsync, or the asset layer's equivalent): the mid and far
- * tiers first (the promise resolves then), the near tier after them (see palmNearTierReady),
- * share one material per species, tier and name across them (every variant of a tier uses the same
- * atlas; a file's own copy is disposed), and hand
- * the set to street-trees.ts. Resolves to null, leaving the procedural palms, if any file fails.
+ * Load the palm files with `load` (a GLTFLoader.loadAsync, or the asset layer's equivalent): first the tiers that the
+ * first picture draws (`nearest`; not known: the mid and far tiers of both species), and the promise resolves with them;
+ * then the other mid and far tiers and the near tiers (see palmNearTierReady). They
+ * share one material per species, tier and name (every variant of a tier uses the same
+ * atlas; a file's own copy is disposed), and street-trees.ts gets
+ * the set. Resolves to null, leaving the procedural palms, if one of the first files fails.
  */
-export async function loadPalmModels(load: (url: string) => Promise<{ scene: THREE.Object3D }>, root = "/"): Promise<PalmModelSet | null> {
+export async function loadPalmModels(load: (url: string) => Promise<{ scene: THREE.Object3D }>, root = "/", nearest: NearestPalms = { feather: 0, fan: 0 }): Promise<PalmModelSet | null> {
+  expectPalmModels();
   const materials = new Map<string, THREE.Material>();
   const geometries = new Map<string, THREE.BufferGeometry>();
   // Every file of a species and tier carries the same atlases under the same material names.
@@ -145,7 +156,6 @@ export async function loadPalmModels(load: (url: string) => Promise<{ scene: THR
     materials.set(key, m);
     return m;
   };
-  const SPECIES = ["feather", "fan"] as const satisfies readonly PalmSpecies[];
   // One tier of one species: its three variants load together (they share one texture set; the files
   // name the same sibling WebP files, so the browser fetches each texture once).
   const loadTier = async (species: PalmSpecies, lod: number): Promise<PalmModel[]> => {
@@ -170,26 +180,41 @@ export async function loadPalmModels(load: (url: string) => Promise<{ scene: THR
       };
     });
   };
-  try {
-    // [tier][variant] per species. Startup waits only for the mid and far tiers (small files); the near tier
-    // (the heavy 2048 px atlases) arrives afterwards and near palms draw the mid tier until then.
-    const tiers: Record<PalmSpecies, PalmModel[][]> = { feather: [], fan: [] };
-    for (const lod of [1, 2]) for (const species of SPECIES) tiers[species][lod] = await loadTier(species, lod);
-    const build = (): PalmModelSet => {
-      const of = (sp: PalmSpecies): PalmModel[][] => PALM_VARIANTS.map((_, i) => [(tiers[sp][0] ?? tiers[sp][1]!)[i]!, tiers[sp][1]![i]!, tiers[sp][2]![i]!]);
-      return { feather: of("feather"), fan: of("fan") };
-    };
-    const set = build();
+  // [tier][variant] per species. A tier that is not here yet is drawn as the next one that is.
+  const tiers: Record<PalmSpecies, PalmModel[][]> = { feather: [], fan: [] }, failed = new Set<PalmSpecies>();
+  const bring = async (wanted: readonly (readonly [PalmSpecies, number])[]): Promise<PalmModelSet> => {
+    await Promise.all(wanted.map(async ([species, tier]) => { tiers[species][tier] = await loadTier(species, tier); }));
+    const set: PalmModelSet = {};
+    for (const species of SPECIES) {
+      const [near, mid, far] = tiers[species];
+      if (failed.has(species)) set[species] = null;
+      else if (mid ?? far) set[species] = PALM_VARIANTS.map((_, i) => [(near ?? mid ?? far)![i]!, (mid ?? far)![i]!, (far ?? mid)![i]!]);
+    }
     setPalmModels(set);
-    nearTier = (async () => {
-      for (const species of SPECIES) tiers[species][0] = await loadTier(species, 0);
-      const full = build();
-      setPalmModels(full);
-      return full;
-    })().catch((err) => { console.warn("[fog-city] near palm tier not loaded; near palms keep the mid tier:", err); return set; });
     return set;
+  };
+  const order = SPECIES.slice().sort((a, b) => nearest[a] - nearest[b]);
+  const seen = order.flatMap((species) => palmTiersSeen(nearest[species]).map((tier) => [species, tier] as const));
+  let set: PalmModelSet;
+  try {
+    set = await bring(seen);
   } catch (err) {
     console.warn("[fog-city] palm models not loaded; keeping the procedural palms:", err);
+    setPalmModels(null);
     return null;
   }
+  nearTier = (async () => {
+    // (the others' far and mid tiers, then the near tiers with their 2048 px atlases)
+    for (const species of order) {
+      const others = [1, 2].filter((tier) => !tiers[species][tier]).map((tier) => [species, tier] as const);
+      if (others.length) set = await bring(others).catch((err) => {
+        console.warn("[fog-city] palm models not loaded; these palms are procedural:", species, err);
+        if (!tiers[species][1] && !tiers[species][2]) failed.add(species);
+        return bring([]);
+      });
+    }
+    for (const species of order) if (!failed.has(species)) set = await bring([[species, 0]]);
+    return set;
+  })().catch((err) => { console.warn("[fog-city] near palm tier not loaded; near palms keep the mid tier:", err); return set; });
+  return set;
 }

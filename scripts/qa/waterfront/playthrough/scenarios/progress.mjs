@@ -4,7 +4,7 @@
 // the tiles and the Buy, Use and Rematch buttons, Esc and the pad's B to close. Test hooks only look, and give
 // a start position (a saved game) where the subject starts there.
 import { HAND } from '../bot-core.mjs';
-import { StepFailed } from '../session.mjs';
+import { START_RACE, StepFailed } from '../session.mjs';
 import { PAINTS, HORNS, forSale, priceText } from '../../../../../waterfront/progress/catalog.mjs';
 import { signedDollars } from '../../../../../waterfront/taximeter.mjs';
 import { PURSE } from './races.mjs';
@@ -88,7 +88,7 @@ const firstPurchase = {
     });
 
     const race = await s.step('Race the opening race and get $1,000', async () => {
-      await s.click('#sticky-intro-race');
+      await s.click(START_RACE);
       await s.until('the race to leave the menu', (v) => v.mode === 'driver' && v.race.phase !== 'idle', { sim: 20, wall: 90 });
       const v = await raceToEnd(s, 'the finish line');
       const end = await s.until('the $1,000 on the meter', (v) => v.earnings.cents >= 100000, { sim: 30 });
@@ -165,7 +165,7 @@ const firstPurchase = {
     // opening race pays the purse by place, waterfront/race/opening-prize.mjs)
     await s.step('The opening race again after the reload: it pays the purse by place, not the $1,000 again', async () => {
       const v0 = await s.view(), before = v0.earnings.cents, seen = new Set(Object.keys(v0.earnings.recent ?? {}));
-      if (!await s.click('#sticky-intro-race', { must: false })) return { offered: false };
+      if (!await s.click(START_RACE, { must: false })) return { offered: false };
       await s.until('the race to leave the menu', (v) => v.mode === 'driver' && v.race.phase !== 'idle', { sim: 20, wall: 90 });
       await raceToEnd(s, 'the finish line');
       const end = await s.until('the race to end', (v) => v.race.phase === 'idle' && v.race.result, { sim: 30 });

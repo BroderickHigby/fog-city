@@ -1,7 +1,7 @@
 // The game behind another tab for five minutes (a call, a message, a look at the map): in a race, with a rider booked, and on
 // foot. When the player comes back, the game stands where it stood: no race lost, no minutes driven in one frame, and it goes on.
 // The clock is the real one, so the first frame after it is five minutes long, as in a browser.
-import { StepFailed } from '../session.mjs';
+import { START_RACE, StepFailed } from '../session.mjs';
 import { stopRaceByKeys } from './bindings.mjs';
 
 const HZ = 60;
@@ -74,7 +74,7 @@ export const scenario = {
     });
     if (!open.ok) return;
     await s.step('Five minutes in a race: it waits, counts in and goes on', async () => {
-      await s.click('#sticky-intro-race');
+      await s.click(START_RACE);
       await s.until('the race', (v) => v.mode === 'driver' && v.race.phase !== 'idle', { sim: 20, wall: 90 });
       await s.goal({ kind: 'race', launch: true });
       await s.until('200 m of the race', (v) => v.race.phase === 'racing' && v.race.s > 200, { sim: 120 });

@@ -27,6 +27,7 @@ import { RIBBON_LINE } from './ribbon-trace.mjs';
 import { lineDistance, lodLevel, solidCircles, toWorld, SOLIDS } from './geometry.mjs';
 import { applyCoraleeFinish } from './coralee-finish.js';
 import { ribbonGeometries, coraleeGeometries, frameGeometries, triangles, COLORS } from './models.js';
+import { runSteps } from '../air-perf/steps.mjs';
 
 export const BUDGET = Object.freeze({
   /** Distances (metres) from the viewer: near model inside `near`, far model inside `far`, else hidden. */
@@ -51,7 +52,9 @@ function baseHeight(ground, anchor, kind) {
   return sum / pts.length;
 }
 
-export function createPublicArt(scene, { world, ground, quality = 'high', shadows = true, include = IDS, ribbonLight = false, loopGround = null } = {}) {
+export const createPublicArt = (...given) => runSteps(publicArtSteps(...given));
+/** The same in steps (air-perf/steps.mjs): a shape or two each step. */
+export function* publicArtSteps(scene, { world, ground, quality = 'high', shadows = true, include = IDS, ribbonLight = false, loopGround = null } = {}) {
   if (!scene || (!world && !ground)) throw TypeError('createPublicArt needs a scene and the world (or a ground function)');
   for (const id of include) if (!IDS.includes(id)) throw TypeError('unknown public art id ' + id);
   const heightAt = ground ?? ((x, z) => meshGroundHeight(world, x, z));
@@ -93,7 +96,6 @@ export function createPublicArt(scene, { world, ground, quality = 'high', shadow
   applyCoraleeFinish(mats.mosaic, true);
 
   const items = [];
-  let ribbon = null;
   for (const item of INSTALLATIONS) {
     if (!include.includes(item.id)) continue;
     if (item.kind === 'line') {
@@ -105,8 +107,8 @@ export function createPublicArt(scene, { world, ground, quality = 'high', shadow
       root.add(strip, glass);
       root.matrixAutoUpdate = false;
       group.add(root);
-      ribbon = { item, root, lod: 'near', length: g.length, triangles: triangles(g.strip) + triangles(g.glass) };
-      items.push(ribbon);
+      items.push({ item, root, lod: 'near', length: g.length, triangles: triangles(g.strip) + triangles(g.glass) });
+      yield;
       continue;
     }
     const anchor = anchorOf(item), kind = SOLID_KIND[item.id];
@@ -119,7 +121,9 @@ export function createPublicArt(scene, { world, ground, quality = 'high', shadow
     near.name = 'near'; far.name = 'far';
     let nearTris = 0, farTris = 0;
     if (item.id === 'coralee') {
-      const n = coraleeGeometries(1), f = coraleeGeometries(0);
+      const n = coraleeGeometries(1);
+      yield;
+      const f = coraleeGeometries(0);
       const body = mesh(n.body, mats.bronze, 'coralee-body'), scales = mesh(n.scales, mats.mosaic, 'coralee-scales');
       body.castShadow = scales.castShadow = castShadows;
       body.receiveShadow = scales.receiveShadow = true;
@@ -142,6 +146,7 @@ export function createPublicArt(scene, { world, ground, quality = 'high', shadow
     root.updateMatrixWorld(true);
     group.add(root);
     items.push({ item, root, near, far, anchor: { ...anchor, y }, kind, lod: 'near', nearTris, farTris, solids: solidCircles(kind, anchor) });
+    yield;
   }
   scene.add(group);
   const loop = loopGround && createLoopGallery(group, loopGround, quality === 'low', shadows);
@@ -161,7 +166,7 @@ export function createPublicArt(scene, { world, ground, quality = 'high', shadow
     loop?.update(viewer,seconds);
     drawn = 0;
     for (const it of items) {
-      if (it === ribbon) {
+      if (it.item.kind === 'line') {
         const d = lineDistance(RIBBON_LINE, viewer.x, viewer.z);
         setLod(it, it.lod !== 'off' ? (d <= radii.ribbonLeave ? 'near' : 'off') : (d <= radii.ribbon ? 'near' : 'off'));
         if (it.lod !== 'off') drawn += 2;
@@ -210,7 +215,7 @@ export function createPublicArt(scene, { world, ground, quality = 'high', shadow
         loop: loopInfo,
         weather,
         ribbonLight,
-        ribbonLength: ribbon?.length ?? 0,
+        ribbonLength: items.find((it) => it.item.kind === 'line')?.length ?? 0,
         triangles: {
           near: items.reduce((n, it) => n + (it.nearTris ?? it.triangles), 0),
           far: items.reduce((n, it) => n + (it.farTris ?? it.triangles), 0),

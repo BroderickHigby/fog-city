@@ -385,6 +385,11 @@ function think(i, w) {
     bot.backing = 0; bot.stuck = createStuck();
     return { throttle: 0, brake: 1, steer: 0, hold: true, arrived: true, limit: 0, offset: bot.offset, why: 'the rider gets in' };
   }
+  // A mission holds the car while its first card stands, while its guest gets in and at its result: a player waits, and is not stuck.
+  if (globalThis.__fogMissions?.holds?.()) {
+    bot.backing = 0; bot.stuck = createStuck();
+    return { throttle: 0, brake: 1, steer: 0, hold: true, limit: 0, offset: bot.offset, why: 'a mission holds the car' };
+  }
   const path = pathFor(i, w);
   if (!path) { bot.error = 'no path for goal ' + g.kind; return { throttle: 0, brake: 1, steer: 0 }; }
   const racing = g.kind === 'race';
@@ -593,6 +598,10 @@ function watch(i) {
   seen.help = help;
   if (respawns > seen.respawns) finding('race-respawn', i, { respawns });
   seen.respawns = respawns;
+  // A race counts only when the player sees the game (main.js gameSeen): never while the loading photo stands in front of it.
+  const hidden = Boolean(window.__fcCurtain) && !document.body.classList.contains('city-shown') && ['countdown', 'racing'].includes(i.race?.phase);
+  if (hidden && !seen.raceHidden) finding('race-behind-photo', i);
+  seen.raceHidden = hidden;
   // A fare that ended without pay.
   if (seen.tripId && ['pickup', 'drop'].includes(seen.phase) && (i.tripId !== seen.tripId || i.phase === 'expired' || !i.phase) && !i.lastReceipt) {
     finding('fare-ended-unpaid', i, { was: seen.phase, now: i.phase ?? null, trip: seen.tripId });

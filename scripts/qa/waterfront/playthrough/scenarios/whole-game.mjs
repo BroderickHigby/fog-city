@@ -45,7 +45,11 @@ export const scenario = {
       const v = await s.view(), card = v.sticky?.card ?? null;
       if (!card) return null;
       await still();
-      if ((await s.view()).sticky?.card) { await s.tap(HAND.close, 10); await s.until('B to close the card', (v) => !v.sticky?.card, { sim: 8 }); }
+      // (a card that has just come up may miss the first press: a player presses again)
+      for (let n = 1; (await s.view()).sticky?.card; n++) {
+        if (n > 3) throw new StepFailed(`B pressed three times does not close the card "${card}"`);
+        await s.tap(HAND.close, 10); await s.until('B to close the card', (v) => !v.sticky?.card, { sim: 3 }).catch(() => null);
+      }
       await s.pass(1.6); // (the way out of the car takes a moment: a driver who gets out by the same press is seen now)
       if ((await s.view()).onFoot) throw new StepFailed(`B on the card "${card}" opened the door`);
       return card;

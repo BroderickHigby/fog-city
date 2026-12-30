@@ -1,4 +1,5 @@
 import { buildWorld } from '../src/sim/world.ts';
+import { copyCells } from '../src/sim/house-cells.ts';
 
 /** The cell maps that the replacement now running may change in place (inOneCopy). */
 let ours = null;
@@ -21,8 +22,8 @@ export function replaceFootBuilding(world, source, parts) {
   const old = index([source]),
     updated = index(parts);
   const mine = ours?.has(world.cells) && ours.has(world.cellBoxes);
-  const cells = mine ? world.cells : new Map(world.cells),
-    cellBoxes = mine ? world.cellBoxes : new Map(world.cellBoxes);
+  const cells = mine ? world.cells : copyCells(world.cells),
+    cellBoxes = mine ? world.cellBoxes : copyCells(world.cellBoxes);
   ours?.add(cells).add(cellBoxes);
   for (const key of new Set([...old.cells.keys(), ...updated.cells.keys()])) {
     const existing = cells.get(key) ?? [],

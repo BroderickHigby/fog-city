@@ -4,6 +4,7 @@
 // buildings.json holds their OpenStreetMap footprints and heights (scripts/data/mission-bay-osm.mjs,
 // © OpenStreetMap contributors, ODbL: docs/data-sources.md), only where the survey has nothing.
 import { heightOnField } from '../../src/sim/world.ts';
+import { housesIn, tileWithMore } from '../../src/sim/pack.ts';
 import data from './buildings.json' with { type: 'json' };
 
 export const CHASE_CENTER_ID = 'osm-way-579646390';
@@ -11,6 +12,8 @@ export const CHASE_CENTER_ID = 'osm-way-579646390';
  * unnamed service road): gone, so neither traffic nor the guide sends anyone into the arena. */
 export const GONE_EDGES = new Set(['c15015000', 'c15016000', 'c15052000', 'c15053000']);
 export const missionBayBuildings = data.buildings;
+/** Their ids: who looks for them asks by id, and the other houses stay packed (src/sim/pack.ts). */
+export const missionBayIds = new Set(missionBayBuildings.map(b => b.id));
 
 export function correctMissionBayRoads(roads) {
   if (!roads.edges.some(e => GONE_EDGES.has(e.id))) return roads;
@@ -41,6 +44,6 @@ export function missionBayRecord(b, field) {
 }
 export function addMissionBayTile(tile) {
   const list = byTile.get(tile.tileId);
-  if (!list || !tile.ground || tile.buildings.some(b => b.id === list[0].id)) return tile;
-  return { ...tile, buildings: [...tile.buildings, ...list.map(b => missionBayRecord(b, tile.ground))] };
+  if (!list || !tile.ground || housesIn(tile, missionBayIds).length) return tile;
+  return tileWithMore(tile, list.map(b => missionBayRecord(b, tile.ground)));
 }

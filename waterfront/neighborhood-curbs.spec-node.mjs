@@ -233,6 +233,19 @@ test('the guard loads contact at once after a teleport and with no prefetch budg
   assert(timed.stats().generated>timed.stats().guardLoads,'prefetch still makes progress');
 });
 
+test('a cab put down where it stands has its curbs already: prime builds nothing, a restart builds all of them again',()=>{
+  // (main.js recoverCab: at the press on Start race the car is put on the grid that it stands on behind the menu)
+  const hood=createNeighborhoodCurbs(roads,world,{route,markings}),car={x:-1015,z:755,heading:.4,speed:0,lateral:0};
+  const built=hood.prime(car).added.length;
+  assert(built>4,`${built} chunks round the cab`);
+  for(let i=0;i<30;i++)hood.update(car);
+  const {generated}=hood.stats();
+  assert.deepEqual(hood.prime(car),{added:[],removed:[]});
+  assert.equal(hood.stats().generated,generated);
+  hood.reset(car);
+  assert(hood.stats().generated>=generated+built);
+});
+
 test('a strip has contact only while its mesh is shown',()=>{
   const p={x:-2040,z:-1110,heading:0,speed:0,lateral:0};
   const hidden=createNeighborhoodCurbs(roads,world,{route,markings,onAdd:()=>null});hidden.prime(p);

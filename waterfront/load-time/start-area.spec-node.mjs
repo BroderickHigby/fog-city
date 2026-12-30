@@ -1,19 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { cutColliderPack, mergeTiles, inStartArea, inStartPack, START_AREA, START_EXTRA_TILES, adopt, adoptSteps, splitTables, mergeTables } from './start-area.mjs';
 import { STREET_TABLES, encodeTables } from './street-tables.mjs';
 import { propIndex } from '../../src/sim/props.ts';
 import { encodeStreetPack } from './street-pack.mjs';
-import { decodeColliderPack } from '../../src/sim/pack.ts';
-import { loadWorld } from '../world.mjs';
+import { factsForPack, houseFacts, withFacts } from './house-facts.mjs';
+import { decodeColliderPack, housesCount, housesMade } from '../../src/sim/pack.ts';
+import { loadWorld, prepareWorld } from '../world.mjs';
+import { digest } from './digest.mjs';
 import { groundHeight, groundWater, circleBlocked } from '../../src/sim/world.ts';
 import { propsNear } from '../../src/sim/props.ts';
 import { createParked } from '../parked.mjs';
 import { buildingRecords } from '../city/building-records.mjs';
 import { CENTRAL_BULKHEADS, PIER_ONE, PIER_SEVEN, PIERS } from '../south-waterfront/sites.mjs';
 import { steinerParkedCars } from '../alamo-square/steiner-parked.mjs';
+import { pier17FootWorld } from '../embarcadero/pier-seventeen-site.mjs';
+import { walkingWorld } from '../walking-world.mjs';
+import { Scene } from 'three';
+import { createMissionBay } from '../mission-bay/view.js';
 
 const dir = new URL('../../public/tiles/sf/', import.meta.url);
 const pack = readFileSync(new URL('world.colliders.bin', dir));
@@ -25,30 +30,9 @@ const buffer = bytes => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + 
 const allTables = Object.fromEntries(STREET_TABLES.map(f => [f, JSON.parse(readFileSync(new URL(f, dir), 'utf8'))]));
 const tableParts = splitTables(allTables);
 const tableBytes = value => buffer(encodeTables(JSON.stringify(value)));
-
-// A canonical walk over everything the world holds: Maps, typed arrays and
-// non-enumerable grades included. Same hash = same values, bit for bit.
-function digest(value) {
-  const hash = createHash('sha256'), seen = new Map();
-  const walk = v => {
-    if (v === null || typeof v !== 'object') {
-      if (typeof v === 'function') return hash.update('f');
-      if (typeof v === 'number') { const b = Buffer.alloc(8); b.writeDoubleLE(v); return hash.update(b); }
-      return hash.update(typeof v + ':' + String(v) + ';');
-    }
-    if (seen.has(v)) return hash.update('@' + seen.get(v));
-    seen.set(v, seen.size);
-    if (ArrayBuffer.isView(v)) return hash.update(Buffer.from(v.buffer, v.byteOffset, v.byteLength));
-    if (v instanceof Map) { hash.update('M' + v.size); for (const [k, x] of v) { walk(k); walk(x); } return; }
-    if (v instanceof Set) { hash.update('S' + v.size); for (const x of v) walk(x); return; }
-    if (Array.isArray(v)) { hash.update('A' + v.length); for (const x of v) walk(x); return; }
-    const keys = Reflect.ownKeys(v).filter(k => k !== 'startArea').map(String).sort();
-    hash.update('O' + keys.join(','));
-    for (const k of keys) walk(v[k]);
-  };
-  walk(value);
-  return hash.digest('hex');
-}
+// A street pack as the build writes it: what the survey says of its houses stands behind it (house-facts.mjs).
+const ownFile = async id => JSON.parse(readFileSync(new URL(id + '.collider.json', dir), 'utf8'));
+const builtPack = async part => withFacts(encodeStreetPack(part), await factsForPack(part, ownFile));
 
 test('the start and rest packs hold every tile of the citywide pack, record for record', () => {
   const [start, rest] = cutColliderPack(pack, inStartPack);
@@ -122,6 +106,8 @@ test('the start world answers like the full world inside the start area, and bec
   function world0() { return staged.world; }
   assert.ok(staged.world.startArea);
   const { world } = staged, cells = world.cells, tiles = world.tiles;
+  const walk = walkingWorld(world, [pier17FootWorld]); // (the world people walk in: a copy, made at the start and again when the city is in)
+  assert.notEqual(walk, world);
 
   // (b) Ground and water match today everywhere; buildings and props inside the
   // start area (60 m from its edge: a building on the edge belongs to one tile).
@@ -193,6 +179,9 @@ test('the start world answers like the full world inside the start area, and bec
     assert.equal(digest(heldTables[f]), digest(await today.streetJson(f)), f);
   }
   assert.equal(propIndex(world), heldIndex);
+  walkingWorld(world, [pier17FootWorld], walk);
+  for (const held of [world, walk]) assert.equal(held.props.names, heldIndex.rows.names, 'the names of the 118,000 props are there once');
+  assert.equal(world.props.names.length, today.world.props.names.length);
   assert.equal(digest(heldIndex), digest(propIndex(today.world)));
   assert.equal(digest(staged.lawns), digest(today.lawns));
   assert.equal(digest(staged.intersections.forRoute(staged.route)), digest(today.intersections.forRoute(today.route)));
@@ -202,11 +191,40 @@ test('the start world answers like the full world inside the start area, and bec
     assert.equal(digest(world[key]), digest(today.world[key]), key);
 });
 
+test('the drawn city gets its tiles from the packs: the houses and heights of the tiles\' own files, and no file is asked for', { timeout: 600_000 }, async () => {
+  const [start, rest] = await Promise.all(cutColliderPack(pack, inStartPack).map(builtPack)), asked = [];
+  const staged = await loadWorld(url => { asked.push(String(url).split('/').at(-1)); return fakeFetch(url); }, Promise.resolve(buffer(start)), Promise.resolve(tableBytes(tableParts.start)),
+    { rest: async () => buffer(rest), restTables: async () => tableBytes(tableParts.rest) });
+  const { tiles } = staged.world, told = Object.keys(houseFacts(start)(0, 'x'));
+  const same = async id => {
+    const tile = staged.packTile(id), file = await ownFile(id);
+    assert.deepEqual([tile.tileId, housesMade(tile), tile.buildings.length > 0], [id, 0, true]);
+    assert.deepEqual({ ...tile.ground, heights: Array.from(tile.ground.heights), water: Array.from(tile.ground.water) }, file.ground, id);
+    assert.deepEqual([...tile.buildings], file.buildings.map(({ id, footprint, baseY, topY, meta }) =>
+      ({ id, footprint, baseY, topY, meta: Object.fromEntries(told.map(key => [key, key === 'parcel' && meta.parcel !== '1300001' ? undefined : meta[key]])) })), id);
+    // The driven city keeps its own houses and heights, and says nothing of the survey.
+    const driven = tiles.find(t => t.tileId === id);
+    assert.ok(driven.buildings[0] !== tile.buildings[0] && !('meta' in driven.buildings[0]) && staged.packTile(id) !== tile, id);
+    return driven.ground.heights.some((h, i) => h !== file.ground.heights[i]);
+  };
+  // At the start: the tiles whose houses are in. The others come from their own files.
+  const near = ['t0_0', 't-1_-1', 't-4_-3', START_EXTRA_TILES[0]], far = ['t-20_10', 't-6_8', 't-3_12'];
+  const graded = []; for (const id of near) graded.push(await same(id));
+  assert.ok(graded.includes(true), 'one of them has streets that were made level for the car: the drawn city does that by itself');
+  assert.deepEqual([...far, 't99_99'].map(staged.packTile), [null, null, null, null]);
+  await staged.full();
+  for (const id of [...near, ...far]) await same(id);
+  assert.equal(staged.packTile('t99_99'), null);
+  assert.deepEqual(asked.filter(file => file.includes('collider')), []);
+});
+
 test('a failed rest pack falls back to the citywide file', { timeout: 600_000 }, async () => {
   const [start] = cutColliderPack(pack, inStartPack);
-  const staged = await loadWorld(fakeFetch, Promise.resolve(buffer(encodeStreetPack(start))), Promise.resolve(tableBytes(tableParts.start)),
+  const staged = await loadWorld(fakeFetch, Promise.resolve(buffer(await builtPack(start))), Promise.resolve(tableBytes(tableParts.start)),
     { rest: async () => { throw Error('offline'); }, restTables: async () => null });
   await staged.full();
+  // (that file says nothing of the survey: the drawn city goes on with the tiles of the start pack, and asks for the others' own files)
+  assert.deepEqual([housesCount(staged.packTile('t0_0')) > 0, staged.packTile('t-20_10')], [true, null]);
   assert.equal(staged.world.tiles.length, decodeColliderPack(pack).tiles.length);
   assert.equal(digest(await staged.streetJson('street-signs.json')), digest(await (await loadWorld(fakeFetch)).streetJson('street-signs.json')));
 });
@@ -232,6 +250,7 @@ test('a failed upgrade leaves the start world as it was, and the next try reads 
   online = true;
   assert.equal(await staged.full(), staged.world);
   assert.deepEqual([restAsked, cityAsked], [2, 1]);
+  assert.equal(staged.packTile('t0_0'), null, 'these packs were built without the facts of the houses');
   assert.equal(staged.world.startArea, undefined);
   assert.equal(staged.world.tiles.length, decodeColliderPack(pack).tiles.length);
 });
@@ -246,4 +265,35 @@ test('a start away from the Ferry Building gets the full world before it begins'
   assert.equal(staged.world.startArea, undefined);
   assert.equal(staged.world.tiles.length, decodeColliderPack(pack).tiles.length);
   assert.equal(await staged.full(), staged.world);
+});
+
+test('the city is the same with packed houses and with plain ones: every tile, street, square of houses and shore line, after all repairs of the map', { timeout: 600_000 }, () => {
+  const table = f => JSON.parse(readFileSync(new URL(f, dir), 'utf8')), city = tiles => prepareWorld(tiles, table('roads.json'), table('boundary.json'));
+  const plain = city(decodeColliderPack(pack).tiles), made = t => t.reduce((n, tile) => n + housesMade(tile), 0), all = plain.world.tiles.reduce((n, tile) => n + tile.buildings.length, 0);
+  const packed = city(new Uint8Array(pack)); assert.ok(made(packed.world.tiles) < all / 10, 'the second one is packed'); assert.equal(made(plain.world.tiles), all, 'and the first one is not');
+  assert.deepEqual(Object.keys(packed), Object.keys(plain));
+  for (const part of Object.keys(plain)) if (part !== 'world') assert.equal(digest(packed[part]), digest(plain[part]), part);
+  for (const part of Object.keys(plain.world)) if (part !== 'tiles') assert.equal(digest(packed.world[part]), digest(plain.world[part]), `world.${part}`);
+  plain.world.tiles.forEach((tile, i) => assert.equal(digest(packed.world.tiles[i]), digest(tile), tile.tileId));
+});
+
+test('the houses of the city stay packed: a load makes only those that a repair of the map changes', { timeout: 600_000 }, async () => {
+  const [start, rest] = cutColliderPack(pack, inStartPack);
+  const staged = await loadWorld(fakeFetch, Promise.resolve(buffer(encodeStreetPack(start))), Promise.resolve(tableBytes(tableParts.start)),
+    { rest: async () => buffer(encodeStreetPack(rest)), restTables: async () => tableBytes(tableParts.rest) });
+  const { tiles, cells } = staged.world, made = () => tiles.reduce((n, t) => n + housesMade(t), 0);
+  assert.ok(made() < 10_000, `${made()} of the start area`);
+  await staged.full();
+  assert.ok(tiles.reduce((n, t) => n + housesCount(t), 0) > 170_000);
+  const loaded = made();
+  assert.ok(loaded < 12_000, `${loaded} of the city`);
+  // A look at the Sunset makes the houses there, and no others.
+  const far = decodeColliderPack(pack).tiles.find(t => t.tileId === 't-20_10').buildings[0];
+  assert.ok(circleBlocked(staged.world, ...far.footprint[0], 1));
+  assert.ok(made() > loaded && made() < loaded + 60, `${made() - loaded} more`);
+  assert.equal(staged.world.cells, cells);
+  // The view of the blocks built since the survey finds its own houses by id (their tiles were made at the load).
+  const before = made(), blocks = createMissionBay(new Scene(), { world: () => staged.world });
+  assert.equal(blocks.update({ x: 450, z: 2960 }), true);
+  assert.equal(made() - before, 0, `${made() - before} more for Mission Bay`);
 });

@@ -49,15 +49,22 @@ export function asksLimited(params, vendor = globalThis.navigator?.vendor ?? '')
 }
 
 import { Group, Sphere, Vector3, Vector4 } from 'three';
-import { phase } from './ready.js';
+import { phase, settleShare } from './ready.js';
 import { COST_MS, MENU_COST_MS, PHOTO_COST_MS, PHOTO_PRICE, SETTLE_COST_MS, STORED_PRICE, STORED_READS, createStoredWatch, installFirstDrawPace } from './first-draw-pace.mjs';
-import { createPhotoPrograms } from './behind-photo.mjs';
+import { createFirstLooks, createPhotoPrograms } from './behind-photo.mjs';
 import { createLinkQueue, MOST, MOST_AHEAD, MOST_IN_PLAY } from './link-queue.mjs';
 import { BESIDE, KEEP_MADE_MS, OTHERS } from './ready-made.mjs';
+import { endUnfollowed } from './open-ready-made.mjs';
 import { createDrawPicker, withStandIns } from './menu-draws.mjs';
+import { createChanges } from './changed-materials.mjs';
+import { createMirrorGate } from './mirror-first-draws.mjs';
+import { createSidesGate } from './two-sides.mjs';
 import { toWay } from './first-stretch.mjs';
 import { inView, isMissed, mayPrepare, ofShownLandmark } from './look-around.js';
 import { HIDDEN_LARGE, standInFor, unseenPaints } from './soon-programs.mjs';
+import { isAnswered } from '../menu-starts/asked.mjs';
+import { photoHides } from '../menu-starts/loading-photo.mjs';
+import { LOOKING } from '../load-time/early-programs.mjs';
 import { lookAround } from '../../src/render/look-around.ts';
 
 /** ready(program): isReady() within the frame's time for questions; false when it may not be asked now. */
@@ -301,7 +308,7 @@ class Counted extends WeakSet {
 
 /** lookAround: objects out of view reach the draw hooks (look-around.js), so the menu can draw them for their program. */
 export function installShaderGate({ renderer, enabled = true, lookAround: drawsOutOfView = true }) {
-  const stats = { on: false, skipped: 0, compiled: 0, waited: 0, timedOut: 0, firstUses: 0, firstUseWaits: 0, primed: 0, late: 0 };
+  const stats = { on: false, skipped: 0, compiled: 0, waited: 0, timedOut: 0, firstUses: 0, firstUseWaits: 0, primed: 0, late: 0, met: 0 }; // (met: programs a picture has asked for)
   const slowLog = typeof location !== 'undefined' && new URLSearchParams(location.search).get('gateLog') === '1' ? (stats.slow = []) : null;
   const gl = renderer?.getContext?.();
   if (!enabled || !gl || !renderer.extensions?.get?.('KHR_parallel_shader_compile')) return stats;
@@ -335,9 +342,9 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   const pace = installFirstDrawPace(gl, { stored: watch.stored, safari: globalThis.navigator?.vendor?.startsWith('Apple') === true, flag: new URLSearchParams(globalThis.location?.search ?? '').get('firstPace'),
     costMs: () => photo ? PHOTO_COST_MS : document.body?.classList.contains('playing') ? COST_MS : phase.settling ? SETTLE_COST_MS : MENU_COST_MS });
   if (pace) stats.pace = pace.stats;
-  // Behind the loading photo of the first start (behind-photo.mjs): on until it fades. (Not when it comes back for another race:
-  // the old place stands under it then until it covers all. Not in Safari's engine, which has no pace.) ?photoWork=0: off.
-  const photoUp = () => { const c = globalThis.document?.documentElement?.classList; return Boolean(c?.contains('loading-photo') && !c.contains('loading-photo-again')); };
+  // Behind the loading photo of the first start (behind-photo.mjs), in front of the start menu or behind it: on until it fades. (Not when it
+  // comes back for another race: the old place stands under it then until it covers all. Not in Safari's engine, which has no pace.) ?photoWork=0: off.
+  const photoUp = () => photoHides() && !globalThis.document?.documentElement?.classList.contains('loading-photo-again');
   let photo = pace && photoUp() && renderer.info?.programs && new URLSearchParams(globalThis.location?.search ?? '').get('photoWork') !== '0'
     ? createPhotoPrograms({ may: () => { if (!listed()) return pace.may(); pace.note(); return true; }, note: () => { if (live) pace.note(); } }) : null;
   // The same for the shadows of the drive after it: one whose program is still being linked is left out for a few pictures. The page
@@ -351,6 +358,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   const links = photo ? createLinkQueue({ gl }) : null;
   // Programs of the start that were made while the page built the street (ready-made.mjs), and those that still come.
   const made = photo ? phase.readyMade ?? null : null;
+  if (!photo) endUnfollowed(phase.readyMade, renderer.info.programs);
   const isMade = (p) => { drawn.add(p); read.add(p); linked.add(p); photo?.known(p); };
   /** Somebody needs this program: the level (link-queue.mjs). One of the start's list has its place there already: only what is missed goes before it. */
   const waits = (p) => made?.waits(p) || links.waits(p);
@@ -358,17 +366,18 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   /** Once a frame: the next programs go to the browser, `most` at a time. Those of the start's list first: the others are for things that it
    *  did not draw. While the photo waits for the list, only those of them go that a picture lacks. */
   function linkMore(idle, most) {
-    if (made?.left && !photo) made.step({ most: Math.max(0, most - links.flying), draws: 0 });
+    if (made?.left && !photo) made.step({ most: Math.max(0, most - links.flying), ahead: 0 });
     links.frame(idle, made?.left ? Math.min(most, OTHERS) : most, listed() && made.awaited ? 2 : undefined);
   }
   // (Does this start have such a list? Then the pictures behind the photo may bring as many new programs as are ready: they are few.)
   let elsewhere = false; // (the player was put in another part of the city: the list is not about that)
   const listed = () => Boolean(made?.fits) && !elsewhere;
-  /** Behind the photo the next programs of the list go between two pictures too: as soon as the graphics process has made the last ones.
-   *  The game's own are read then: that is the moment when a question is answered at once. */
+  /** Behind the photo the next programs of the list go between two pictures too. The game's own are read in a moment when nothing is on its
+   *  way to the graphics process: a question is answered at once then. */
   function makeMore(guess) {
     if (!photo || !photoUp()) return;
-    made.step({ most: Math.max(0, (made.awaited ? BESIDE.atOnce : BESIDE.after) - links.flying), draws: BESIDE.draws, used: (p) => drawn.has(p), guess, idle: () => { photo.readAhead(PHOTO_READ_MS, made.sees); } });
+    // (while the start menu stands in front, few are on their way: a picture of the page waits for them)
+    made.step({ most: Math.max(0, (made.awaited ? BESIDE.atOnce : BESIDE.after) - links.flying), ahead: isAnswered() ? BESIDE.ahead : LOOKING.ahead, used: (p) => drawn.has(p), guess, idle: () => { photo.readAhead(PHOTO_READ_MS, made.sees); }, asks: () => photo.asks(made.sees) });
   }
   if (photo) {
     stats.photo = photo.stats; stats.links = links.stats;
@@ -413,7 +422,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   // (the texture gate leaves a new object out while its maps wait; its program is compiled meanwhile)
   renderer.__fcShaderGateNote = (cam, sc, material, object) => {
     if (!live || goesFree(object) || renderer.debug.checkShaderErrors) return;
-    if (sc !== scene || cam !== camera) { scene = sc; camera = cam; }
+    if ((sc !== scene || cam !== camera) && !(mirrors && cam.userData?.mirror)) { scene = sc; camera = cam; }
     if (props.get(material).currentProgram === undefined) queue.add(object);
   };
   let live = false, scene = null, camera = null; // the last scene pass's scene and camera (the compile target)
@@ -562,7 +571,9 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   function drawBehindPhoto(cam, sc, geometry, material, object, group) {
     const view = sc !== null, firsts = photo.stats.drawn;
     if (view) { if (sc !== scene || cam !== camera) { scene = sc; camera = cam; } pictures++; }
-    if (!photo.draw(view ? 'view' : 'shadow', () => links.making(() => direct.call(renderer, cam, sc, geometry, material, object, group)))) {
+    if (view && !looks.may(object)) { stats.skipped++; return; }
+    const draw = () => photo.draw(view ? 'view' : 'shadow', () => links.making(() => direct.call(renderer, cam, sc, geometry, material, object, group)));
+    if (!(view ? looks.draw(object, draw) : draw())) {
       stats.skipped++; pace.hold();
       const program = props.get(material).currentProgram;
       // (the photo waits for the shadows too, and for every part of a landmark that takes the place of its light version)
@@ -574,10 +585,10 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     // (the first few tell what one costs here: nothing on a later visit. This is the only question that waits. The list's own draws tell it too)
     if (!listed() && probes.length < PROBES) { const t0 = performance.now(); gl.getError(); probes.push(performance.now() - t0); if (probes.length === PROBES) pace.guess(Math.max(0.1, probes.sort((a, b) => a - b)[PROBES >> 1])); }
   }
-  const probes = [];
+  const probes = [], looks = createFirstLooks({ off: isAnswered });
   /** Once a frame while the photo is up. When it goes, the programs answer for themselves again, and the gate goes on as in a drive. */
   function photoFrame() {
-    if (pictures !== photoPictures) { photoPictures = pictures; photo.picture(); }
+    if (pictures !== photoPictures) { photoPictures = pictures; photo.picture(); looks.picture(); }
     if (photoUp()) {
       const idle = pace.made();
       if (listed()) { if (photo.stats.drawn > photoDrawn) made.after(photo.stats.drawn - photoDrawn); photoDrawn = photo.stats.drawn; } else if (idle) photo.readAhead(PHOTO_READ_MS);
@@ -589,21 +600,115 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     watch.tell(stored());
     photo.end(); photo = null;
     for (const p of open) later.watch(p);
-    if (made) { made.shown(); setTimeout(() => made.clear(), KEEP_MADE_MS); }
+    if (made) { listRests(true); setTimeout(() => made.clear(), KEEP_MADE_MS); }
   }
   let photoPictures = 0, photoDrawn = 0; // (the pictures so far, and the programs that they drew)
   /** First uses have had their time in this frame (in play: also when the frame has none left for them, ready.js createPurse). */
   const noTimeFor = (settling) => {
-    const left = (settling ? SETTLE_FIRST_USE_MS * (phase.scale ?? 1) : FIRST_USE_MS * (phase.stretch ?? 1)) - firstUseMs;
+    const left = (settling ? SETTLE_FIRST_USE_MS * settleShare() : FIRST_USE_MS * (phase.stretch ?? 1)) - firstUseMs;
     return left <= 0 || (!settling && !(phase.room('programs', left) > 0));
   };
   /** main.js: would a picture bring something that the last one left out? (null: nothing is left out behind a photo now) */
-  phase.picture = () => photo && live ? (listed() || pace.made()) && (photo.ready() || sent.size > 0) : null;
+  phase.picture = () => photo && live ? (listed() || pace.made()) && (photo.ready() || sent.size > 0 || looks.left) : null;
+  // In a drive, what is never culled waits for a new program like the rest: the trees of the Panhandle and the things in the
+  // parks are such sets, and all their programs came in the one frame that reached them (his Mac, Oak St into the park, 658 ms).
+  // The player's car and separate passes draw immediately. ?freePass=1 disables this drive pacing.
+  const pacedDrive = Boolean(pace) && new URLSearchParams(globalThis.location?.search ?? '').get('freePass') !== '1';
+  let driving = false;
+  const COMPILES_IN_DRIVE = 8; // objects a frame
+  const isMine = (object) => {
+    const mine = phase.mine?.();
+    if (mine) for (let o = object; o; o = o.parent) if (o === mine) return true;
+    return false;
+  };
+  const waitsToo = (sc, material, object) => {
+    // (behind the start menu too, before the press: the bushes of the parks came in one picture there, and it took 0.25 s)
+    if (!(driving || (pacedDrive && !isAnswered())) || sc !== scene) return false;
+    const program = props.get(material).currentProgram;
+    return (program === undefined || !drawn.has(program)) && !isMine(object);
+  };
+  // After one long stop everything that waits is over its limit together: in a drive one a frame is drawn all the same.
+  let forced = 0;
+  const mayForce = (object, material) => !driving || rank(object, material) === 0 || forced++ === 0;
+  const first = (p) => {
+    readProgram(p);
+    read.add(p); linked.add(p); drawn.add(p);
+    fresh.delete(p); pending.delete(p);
+  };
+  const timing = { isDrawn: (p) => drawn.has(p), ready: isReady, may: () => pace.may(), first };
+  // The mirrors draw into a target of their own and need other programs for it (mirror-first-draws.mjs).
+  const mirrors = pacedDrive ? createMirrorGate({
+    ...timing,
+    compile(object, target, side) {
+      const paint = object.material;
+      if (!paint || Array.isArray(paint)) return null;
+      const material = props.get(paint);
+      if (!material.currentProgram || !scene || !camera) return undefined;
+      const was = renderer.getRenderTarget(), record = { ...material }, originalSide = paint.side;
+      try {
+        // Three restores DoubleSide after drawing. Compiling both here would
+        // leave its front program current even for a queued back-face pass.
+        paint.side = side;
+        renderer.setRenderTarget(target);
+        stand.list = [object];
+        renderer.compile(stand, camera, scene);
+        return material.currentProgram;
+      }
+      catch { return null; }
+      finally {
+        paint.side = originalSide;
+        stand.list = [];
+        renderer.setRenderTarget(was);
+        Object.assign(material, record);
+      }
+    },
+  }) : null;
+  if (mirrors) stats.mirrors = mirrors.stats;
+  // A material that changes in view keeps its old program until the new one is made (changed-materials.mjs).
+  const changes = pacedDrive ? createChanges({
+    props: (m) => props.get(m), ...timing,
+    compile(object, material) {
+      if (!scene || !camera) return null;
+      try { stand.list = [object]; renderer.compile(stand, camera, scene); return props.get(material).currentProgram; }
+      catch { return null; }
+      finally { stand.list = []; }
+    },
+  }) : null;
+  if (changes) stats.changes = changes.stats;
+  // What shows both sides and is see-through has two programs (two-sides.mjs).
+  const sides = pacedDrive ? createSidesGate({
+    programsOf: (m) => props.get(m).programs?.values() ?? [], ...timing,
+  }) : null;
+  if (sides) stats.sides = sides.stats;
   renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
     if (photo && live && material && (sc === null || sc.isScene) && drawing !== null && drawing === phase.view?.scene && !renderer.debug.checkShaderErrors) return drawBehindPhoto(cam, sc, geometry, material, object, group);
-    // (a person's body is never culled, but it waits like the rest: a new one stopped the frame for its program, 96 ms on the Mac)
-    if (live && sc !== null && sc.isScene && !goesFree(object) && material && !renderer.debug.checkShaderErrors) {
-      if (sc !== scene || cam !== camera) { scene = sc; camera = cam; }
+    // At a new location a mirror can be the first pass. Wait for the main
+    // camera before ranking its objects or asking for their programs.
+    if (mirrors && live && cam.userData?.mirror && sc !== null && sc !== scene && !renderer.debug.checkShaderErrors) return;
+    if (live && sc !== null && sc === scene && material && !renderer.debug.checkShaderErrors) {
+      if (mirrors && cam.userData?.mirror) {
+        if (driving) {
+          if (!mirrors.lets(object, material, renderer.getRenderTarget())) return;
+          return direct.call(this, cam, sc, geometry, material, object, group);
+        }
+        const had = props.get(material).currentProgram;
+        if (had && drawn.has(had)) {
+          direct.call(this, cam, sc, geometry, material, object, group);
+          const program = props.get(material).currentProgram;
+          if (program) drawn.add(program);
+          mirrors.drew(object, material);
+          return;
+        }
+      }
+      if (driving && props.get(material).currentProgram && !isMine(object)) {
+        changes.before(object, material);
+        if (!sides.lets(material)) { stats.skipped++; return; }
+      }
+    }
+    if (live && sc !== null && sc.isScene && material && !renderer.debug.checkShaderErrors
+      && (!goesFree(object) || waitsToo(sc, material, object))) {
+      // The mirror sees different lights. It cannot supply the main camera for the next compile.
+      if ((sc !== scene || cam !== camera) && !(mirrors && cam.userData?.mirror)) { scene = sc; camera = cam; }
       pictures++;
       const program = props.get(material).currentProgram;
       const settling = phase.settling || earlyUntil !== 0; // (the early start is a wait for the city too)
@@ -612,18 +717,18 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
         // (a material the compile did not take up is drawn after the wait all the same)
         const first = unseen.get(material);
         if (first === undefined) unseen.set(material, performance.now());
-        if (first === undefined || performance.now() - first < maxWait) { queue.add(object); stats.skipped++; return; }
+        if (first === undefined || performance.now() - first < maxWait || !mayForce(object, material)) { queue.add(object); stats.skipped++; return; }
         stats.timedOut++;
       }
       // (early first frame) a program something else began to compile, the start's warm-up above all
       if (program !== undefined && !met.has(program)) {
-        met.add(program);
+        met.add(program); stats.met++;
         if (!isReady(program)) { pending.set(program, performance.now()); fresh.add(program); stats.waited++; }
       }
       const since = pending.get(program);
       if (since !== undefined) {
         if (isReady(program) || (pace && rank(object, material) === 0 && ask(program))) pending.delete(program);
-        else if (performance.now() - since < maxWait) {
+        else if (performance.now() - since < maxWait || !mayForce(object, material)) {
           stats.skipped++;
           if (pace && !drawn.has(program)) {
             const r = rank(object, material);
@@ -728,6 +833,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   function flush() {
     requestAnimationFrame(flush);
     firstUseMs = 0;
+    forced = 0;
     depthMs = 0;
     shadows.picture();
     asker.frame();
@@ -737,6 +843,8 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     rankNow = rankHeld; rankHeld = 2;
     const playing = document.body?.classList.contains('playing') === true;
     starting = startWindow(playing, performance.now());
+    driving = pacedDrive && playing && !photo && !phase.settling;
+    if (driving) { mirrors.frame(); changes.frame(); }
     // (behind the loading picture the player was put in another part of the city: what is new there is waited for as at the start)
     if (place !== phase.place) { place = phase.place; elsewhere = true; cityWaited = cityMet = false; leftOver = createLeftOver(); paintsMet = new WeakMap(); search = null; stats.soon = undefined; }
     if (phase.settling) cityWaited = true; else if (cityWaited) cityMet = true;
@@ -759,8 +867,13 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     const depthWaits = depthLeft; depthLeft = false;
     if (earlyUntil && (performance.now() > earlyUntil || (stats.early.frames++ > 2 && !queue.size && !pending.size && !depthWaits))) { earlyUntil = 0; stats.early.ms = Math.round(performance.now() - stats.early.at); }
     if (!queue.size || !scene) return;
-    stand.list = [...queue];
-    queue.clear();
+    // During a drive, limit work even when dozens of objects reach the queue at once.
+    const limit = driving ? COMPILES_IN_DRIVE : Infinity;
+    for (const object of queue) {
+      stand.list.push(object);
+      queue.delete(object);
+      if (stand.list.length >= limit) break;
+    }
     for (const p of renderer.info.programs ?? []) known.add(p); // (what exists before this compile is not new)
     let materials = null;
     try { materials = renderer.compile(stand, camera, scene); } catch { materials = null; }
@@ -784,10 +897,14 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   stats.busyNear = () => (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length) + (photo?.lacksShadows() ? 1 : 0);
   /** Behind the photo of a first visit: are programs still made, and not only fetched from the browser's store? */
   stats.makes = () => live && photo !== null && !stored();
-  /** Programs of the start's list that the photo still waits for; `all`: and the others. */
-  stats.madeLeft = (all) => (all ? made?.left : made?.awaited) ?? 0;
-  /** The photo goes in a moment: a draw for the list would be a stop now. What is left of it is only linked. */
-  stats.madeStops = () => { made?.shown(); };
+  let rests = false, allMade = false; // (nothing of the list is drawn now. All of it was made once)
+  /** The photo goes in a moment, or has gone: a draw for the list would be a stop, and what is left of it is only linked. */
+  function listRests(on) { if (on === rests) return; if (on && !made?.left) allMade = true; rests = on; made?.rests(on); }
+  /** Programs of the start's list that the photo still waits for; `all`: and the others. (When all of it was made, for none: one that a part of the
+   *  city asks for after that has nobody who sends it while the list rests. The photo stood nine seconds for it, and without an end in front of the start menu.) */
+  stats.madeLeft = (all) => (allMade ? 0 : (all ? made?.left : made?.awaited) ?? 0);
+  /** Does the photo go in a moment? False: something else has come before that, and the work goes on behind it. */
+  stats.madeRests = (on) => { if (photo) listRests(on); };
   /** Programs that a picture used for the first time (governor.js). */
   stats.programsDrawn = () => (pace?.stats.firsts ?? drawn.count) + (made?.stats.drawn ?? 0);
   let leftOver = createLeftOver();

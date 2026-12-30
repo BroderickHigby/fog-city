@@ -21,7 +21,7 @@
 import { fleetDrawLift } from '../vehicle-ground.mjs';
 import * as THREE from 'three';
 import { buildKit } from './kit.mjs';
-import { planBuilding, planKerb, sharedRoadIndex, districtLookup, pointGrid, footprintsNear } from './plan.mjs';
+import { planBuilding, planKerb, sharedRoadIndex, districtLookup, pointGrid, housesNear } from './plan.mjs';
 import { cleanRing } from '../city-air/roof-detail.mjs';
 import { EXCLUDED_IDS } from './excluded-ids.mjs';
 import { NORTH_BEACH_BOX, AIR_TREE_CLASSES } from '../city-air/trees.mjs';
@@ -237,9 +237,9 @@ export function createStreetLife(parent, options = {}) {
         if (!data.shops.has(s.buildingId)) data.shops.set(s.buildingId, []);
         data.shops.get(s.buildingId).push(s);
       }
-      data.hydrants = pointGrid((hydrants?.hydrants ?? []).map((h) => [h.x, h.z]));
-      data.noPark = pointGrid((signs?.curb ?? []).filter((c) => c.kind === 'noParking' || c.kind === 'tow').map((c) => [c.x, c.z]));
-      data.trees = pointGrid((trees?.trees ?? []).filter(Array.isArray).map((t) => [t[1], t[2]]));
+      data.hydrants = pointGrid((hydrants?.hydrants ?? []).map((h) => [h.x, h.z]), 100);
+      data.noPark = pointGrid((signs?.curb ?? []).filter((c) => c.kind === 'noParking' || c.kind === 'tow').map((c) => [c.x, c.z]), 100);
+      data.trees = pointGrid((trees?.trees ?? []).filter(Array.isArray).map((t) => [t[1], t[2]]), 40);
       for (const r of parking?.rules ?? []) {
         const k = r.edge + '/' + r.side;
         if (!data.rules.has(k)) data.rules.set(k, new Set());
@@ -305,7 +305,7 @@ export function createStreetLife(parent, options = {}) {
     const m = /^t(-?\d+)_(-?\d+)$/.exec(t.tileId);
     if (m && colliders) {
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-        if (dx || dz) buildings.push(...footprintsNear(box, colliders.get(`t${Number(m[1]) + dx}_${Number(m[2]) + dz}`)?.buildings));
+        if (dx || dz) buildings.push(...housesNear(box, colliders.get(`t${Number(m[1]) + dx}_${Number(m[2]) + dz}`)));
       }
     }
     const nb = NORTH_BEACH_BOX;
@@ -535,11 +535,11 @@ export function createStreetLife(parent, options = {}) {
       if ('pieces' in parts) { near.mesh.visible = !!parts.pieces; far.mesh.visible = !!parts.pieces; (bodies ?? plain).mesh.visible = !!parts.pieces; real.group.visible = !!parts.pieces; }
       if ('trees' in parts) { treesOff = !parts.trees; if (treesOff) foliage?.removePlacements?.('street-life'); else treesDirty = true; }
     },
-    /** Once per frame: plan one waiting tile, then refresh what is drawn when the camera moved. */
+    /** Once per frame: plan one waiting tile (not in a frame that draws a picture behind the start menu), then refresh what is drawn when the camera moved. */
     update(camera) {
       const p = camera?.position;
       if (!p) return;
-      if (data.ready) {
+      if (data.ready && !phase.draws) {
         let best = null, bd = Infinity;
         for (const t of tiles.values()) {
           if (t.planned) continue;
@@ -689,7 +689,7 @@ export function createStreetLife(parent, options = {}) {
       return { tiles: tiles.size, planned, pieces, cars, trees, shown: { ...shown }, planMs: Math.round(planMs), dataReady: data.ready, hidden: hidden.size, taken: taken.size, clearwayLeftOut, clearwayKeptInView };
     },
     loaded: loading,
-    refreshData: readData,
+    refreshData() { seats.again(); treesDirty = true; return readData(); },
     dispose() {
       foliage?.removePlacements?.('street-life');
       disposed = true;

@@ -3,10 +3,10 @@
 // means); this file feeds it what the page can measure and draws it. It runs with the first small
 // script of the page (waterfront/menu-starts/index.js), seconds before the game module.
 //
-// A web visit can wait at the platform choice (menu-starts/online.js): the city's files are asked
-// for only at Play Online, when online.js calls window.__fcStartPacks (build.mjs). The bar starts
-// then, and its clock counts from that moment (onlineStartMs; 0 when the city is asked for as the
-// page opens). Files that were in before it (the menu's own script and style) are no part of the wait.
+// On a web visit the city loads behind the start menu, and nobody waits for it (menu-starts/online.js).
+// The bar starts when the player wants the game (online.js calls window.__fcStartPacks, build.mjs), and
+// its clock counts from that moment (pressedMs; 0 when the city is asked for as the page opens). What
+// was in and built before it is no part of the wait.
 //
 // What it measures:
 //   the street pack       its bytes, counted as they arrive by the page's first script (build.mjs)
@@ -16,14 +16,16 @@
 //                         the page fetches itself from the page's own count (plan.seen)
 //   the build stages      the marks main.js sets (./timings.js markLoad)
 //   the rest              what the picture still waits for after the first frame, counted by the game (./signals.mjs)
+//   the connection        those bytes over the time, and at least what the files show that are in, the first page's too (lineSeen)
 //   the device            the length of the task that builds the world, and from the second visit
 //                         on, how long each stage took on this device the last time (localStorage)
 // The fill moves by a compositor animation, so it keeps moving while the page builds the city and
 // the main thread is busy. ?loadBar=0 turns the bar off.
-import { createLoadProgress, DEFAULT_RATE, STAGES, WEBKIT } from './progress.mjs';
+import { createLoadProgress, DEFAULT_RATE, mapReference, STAGES, STILL, WEBKIT } from './progress.mjs';
+import { lineSeen } from './line-seen.mjs';
 import { countStreams, loadSignals } from './signals.mjs';
-import { onlineStartMs } from '../menu-starts/online.js';
-import { inLoadingPhoto } from '../menu-starts/loading-photo.mjs';
+import { pressedMs } from '../menu-starts/online.js';
+import { inLoadingPhoto, photoHides } from '../menu-starts/loading-photo.mjs';
 
 const STORE = 'fogCityLoadBar';
 /** Bodies of the plan's files of this size or more are counted as they arrive. */
@@ -68,11 +70,15 @@ export function remember(result, before, firstVisit = !before) {
   return out;
 }
 
+/** Is the end of this load a measure for the next one? Not on a first visit (above). And not without the loading photo: the city shows with its
+ *  first picture then, and nothing waits for the rest of it. Pure. */
+export const endCounts = ({ firstVisit, photo }) => !firstVisit && photo;
+
 function install() {
   if (new URLSearchParams(location.search).get('loadBar') === '0') return;
   const startPacks = window.__fcStartPacks;
   if (!document.getElementById('play-assets') || typeof startPacks !== 'function') { begin(); return; }
-  // The city waits for Play Online (or a direct start a moment from now): begin with its request.
+  // Nobody waits for the city yet (or a direct start asks for it a moment from now): begin when somebody does.
   window.__fcStartPacks = (...args) => {
     window.__fcStartPacks = startPacks;
     const out = startPacks(...args); // (first: begin() reads the pack fetch it starts)
@@ -84,8 +90,9 @@ function install() {
 function begin() {
   const status = document.getElementById('load-status');
   if (!status || document.getElementById('load-bar') || document.body.classList.contains('city-shown')) return;
-  /** The page's clock (ms) when the city was asked for: the bar's time 0. */
-  const origin = onlineStartMs;
+  /** The page's clock (ms) when the player wanted the game: the bar's time 0. */
+  const origin = pressedMs;
+  const photo = photoHides(); // (the game shows when it goes)
 
   // ---------------------------------------------------------------- the bar itself
   const bar = document.createElement('div');
@@ -117,7 +124,7 @@ function begin() {
       return file && sizes.has(file) ? file : null;
     } catch { return null; }
   };
-  // Files in before the city was asked for are not part of the wait.
+  // Files that were in before are not part of the wait.
   if (origin > 0) {
     for (const entry of performance.getEntriesByType?.('resource') ?? []) {
       const file = fileOf(entry.name);
@@ -130,10 +137,13 @@ function begin() {
   const first = packBytes + sum(plan?.first), late = sum(plan?.late);
   const scripts = [...sizes.keys()].filter((file) => /\.(js|css)$/.test(file) && file in (plan?.first ?? {}));
   const finished = new Set();
+  const came = new Map(); // what came over the line (not from the browser's store), for lineSeen
+  const note = (entry) => { if (entry.transferSize > 0 && entry.encodedBodySize > 0 && entry.responseStart > 0) came.set(entry.name + entry.startTime, [entry.responseStart, entry.responseEnd, entry.encodedBodySize]); };
+  try { for (const kind of ['navigation', 'resource']) performance.getEntriesByType(kind).forEach(note); } catch { /* the bar learns it from the first bytes */ }
   let watch = null;
   try {
     watch = new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) { const file = fileOf(entry.name); if (file) finished.add(file); }
+      for (const entry of list.getEntries()) { const file = fileOf(entry.name); if (file) finished.add(file); note(entry); }
     });
     watch.observe({ type: 'resource', buffered: true });
   } catch { /* the bar then goes by the pack and the stages */ }
@@ -164,18 +174,25 @@ function begin() {
   const phone = matchMedia?.('(pointer: coarse)').matches;
   const webkit = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|OPR/.test(navigator.userAgent);
   const downlink = navigator.connection?.downlink; // Mbit/s, where the browser tells (it stops at 10)
+  const cpu = phone ? 3 : cores >= 10 ? 1.3 : cores >= 8 ? 1.8 : 2.5;
+  /** The map of the city, where the first page has begun with it: { seconds: the work so far, ready, near: only the near streets } (./early-city.mjs). */
+  const map = () => globalThis.__fcMap?.() ?? null;
+  const begun = map(), mapDone = !begun ? 0 : begun.ready ? 1 : Math.min(0.9, begun.seconds / (cpu * mapReference(begun)));
   const model = createLoadProgress({ first, late }, {
-    cpu: phone ? 3 : cores >= 10 ? 1.3 : cores >= 8 ? 1.8 : 2.5,
+    cpu,
     rate: downlink > 0 && downlink < 10 ? Math.max(1, downlink) * 125e3 : DEFAULT_RATE,
     profile: webkit ? WEBKIT : null,
     learned: saved,
     firstVisit,
+    mapDone,
+    still: phone ? undefined : STILL[window.__fcStart], // (counted on computers; a phone reads the whole city first)
   });
+  if (begun?.ready) model.prepared(begun.seconds, mapReference(begun));
 
   // ---------------------------------------------------------------- drawing
-  /** The bar's clock: seconds since the city was asked for. */
+  /** The bar's clock: seconds since the player wanted the game. */
   const seconds = (at = performance.now()) => Math.max(0, at - origin) / 1000;
-  let running = null, shownPercent = -1, over = false, wasHidden = document.hidden;
+  let running = null, shownPercent = -1, over = false, wasHidden = document.hidden, noted = 0;
   /** path: [[seconds from t, share], ...] (progress.mjs aim). */
   function draw(path, t) {
     const total = path.at(-1)[0];
@@ -201,7 +218,9 @@ function begin() {
     if (document.hidden) { wasHidden = true; return; }
     const t = seconds();
     model.bytes(received(), t);
+    if (came.size !== noted) { noted = came.size; model.line(lineSeen(came.values())); }
     model.left(loadSignals.left(), t);
+    try { model.making(globalThis.__fcMaking?.() ?? null, t); } catch { /* the bar goes by the rest */ } // (air-perf/ready-made.mjs)
     draw(model.aim(t), t);
     label(model.shown(t));
   }
@@ -214,11 +233,12 @@ function begin() {
   function onMark(name, at = performance.now()) {
     if (over) return;
     if (name === 'got-world' && pulse) {
-      const task = (at - beat) / 1000;
+      const beside = map(), task = (at - beat) / 1000;
       stopPulse();
-      if (!wasHidden && !document.hidden && task > 0.06) model.prepared(task);
+      if (beside?.seconds) model.prepared(beside.seconds, mapReference({ near: beside.near, done: mapDone }));
+      else if (!wasHidden && !document.hidden && task > 0.06) model.prepared(task);
     }
-    model.mark(name, seconds(at));
+    model.mark(name, (at - origin) / 1000); // (before the press: less than 0. The game loads behind the start menu, ./early-game.mjs)
     // The world is built: a file of the first part that has not come was not needed for it (the sky
     // module at low quality). Do not wait for its bytes.
     if (name === 'world') for (const file of Object.keys(plan?.first ?? {})) if (!streamed(file)) finished.add(file);
@@ -247,7 +267,7 @@ function begin() {
     bar.classList.add('done');
     setTimeout(() => bar.remove(), 900);
     if (!wasHidden) {
-      try { const keep = remember(model.result(), saved, firstVisit); if (keep) localStorage.setItem(STORE, JSON.stringify({ ...keep, release })); } catch { /* no memory */ }
+      try { const keep = remember(model.result(), saved, !endCounts({ firstVisit, photo })); if (keep) localStorage.setItem(STORE, JSON.stringify({ ...keep, release })); } catch { /* no memory */ }
     }
   }
   const recovery = document.getElementById('game-recovery');
@@ -258,7 +278,7 @@ function begin() {
   seen.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   if (recovery) seen.observe(recovery, { attributes: true, attributeFilter: ['open'] });
   // (the repo's checks read the model here; `at`: seconds since the page opened, default now;
-  // `origin`: seconds since the page opened when the city was asked for, the bar's time 0)
+  // `origin`: seconds since the page opened when the player wanted the game, the bar's time 0)
   window.__fcLoadBar = {
     info(at = performance.now() / 1000) {
       const t = seconds(at * 1000);

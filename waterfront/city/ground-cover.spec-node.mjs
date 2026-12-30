@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createGroundCover, installNearCover, installFarCover } from './ground-cover.js';
-import { cellKey } from '../../src/sim/world.ts';
+import { buildWorld, cellKey } from '../../src/sim/world.ts';
+import { decodeColliderPack, housesMade, openColliderPack } from '../../src/sim/pack.ts';
+import { encodeWorldColliders } from '../../pipeline/lib/world-colliders.ts';
 import { RoomBuilder, roomMaterial } from '../south-waterfront/shed-interior.js';
 
 const GREY = new THREE.Color(0x8f8b82);
@@ -52,6 +54,18 @@ test('far land gets smooth normals and goes green only where few buildings stand
   for (let i = 0; i < n.count; i++) assert.ok(Math.abs(n.getY(i) - 1) < 1e-6, 'flat land has an upward normal');
   assert.equal(greenAt(g, 0, 0), false, 'a crowded block keeps its street grey');
   assert.equal(greenAt(g, 700, 700), true, 'open hillside');
+});
+
+test('far land counts the houses of a packed city without making one, and gets the same green', () => {
+  const flat = Array.from({ length: 51 * 51 }, () => 0);
+  const bytes = encodeWorldColliders({ origin: { lat: 37.7955, lon: -122.3937 }, tileSizeM: 500, tiles: [0, 1].map((ix) => ({
+    tileId: `t${ix}_0`, ix, iz: 0, ground: { x0: ix * 500, z0: 0, cellSizeM: 10, nx: 51, nz: 51, heights: flat, water: flat },
+    buildings: Array.from({ length: ix ? 40 : 400 }, (_, i) => { const x = ix * 500 + (i % 20) * 24, z = Math.floor(i / 20) * 24; return { id: `201006.${String(i + 1).padStart(7, '0')}`, footprint: [[x, z], [x + 12, z], [x + 12, z + 12]], baseY: 0, topY: 9 }; }) })) });
+  const green = (tiles) => { const g = grid(10, 100, 50); createGroundCover({ roads: null, cells: buildWorld(tiles).cells }).tintFar(g, new THREE.Matrix4(), () => true); return g; };
+  const { tiles } = openColliderPack(bytes), packed = green(tiles), plain = green(decodeColliderPack(bytes).tiles);
+  assert.deepEqual(packed.attributes.color.array, plain.attributes.color.array);
+  assert.deepEqual([greenAt(packed, 200, 200), greenAt(packed, 900, 400)], [false, true]);
+  assert.deepEqual(tiles.map(housesMade), [0, 0]);
 });
 
 test('the cover and interior shaders install without touching geometry, and openings carry their room', () => {

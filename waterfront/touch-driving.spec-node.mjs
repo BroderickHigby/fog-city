@@ -5,6 +5,7 @@ import { makeCar } from '../src/sim/car.ts';
 import { stepReferenceDriving } from '../src/sim/reference-driving.ts';
 import { QUICK_NOS, QUICK_ROAD } from './race/tune.mjs';
 import { bindRaceStart, bindTouchDriving, thumbTravel, thumbWalk, touchDrivingInput } from './touch-driving.mjs';
+import { withThumbHelp } from './sticky/thumb-help.mjs';
 
 const dt = 1/60;
 const grip = { arcadeCab:true, roadTyres:true, quick:QUICK_ROAD, serviceBrake:true, capacity:[2.28,2.28,2.28,2.28], halfTrack:.77, yawK2:1.6 };
@@ -181,6 +182,29 @@ test('the touch Horn and Drift buttons: held keys the game reads, Drift brakes l
   assert.ok(shift.kickdown===false && shift.throttle>.99);
   const city=touchDrivingInput({steer:1,throttle:0},1,new Set(['w']),20,dt);
   assert.ok(city.brake>0 && city.throttle===0, 'outside a race the corner auto-brake is as before');
+});
+
+test('Boost on the street gives full gas while its burst runs, also with the help for one thumb on top (issue 476)', () => {
+  class Control extends EventTarget {
+    dataset = {};
+    style = { setProperty() {} };
+    setPointerCapture() {}
+    setAttribute() {}
+    getBoundingClientRect() { return {width:145,height:145}; }
+  }
+  const slider=new Control(), pedal=new Control(), boost=new Control();
+  slider.parentElement=new Control(); pedal.parentElement=new Control(); boost.dataset.key='shift';
+  // (the page puts the help on the same object that the game asks: sticky/index.js)
+  const controls=bindTouchDriving(slider,pedal,[boost],()=>{});
+  withThumbHelp(controls,()=>({heading:0,road:{heading:0,d:0,lane:0}}));
+  const press=(type)=>boost.dispatchEvent(Object.assign(new Event(type,{cancelable:true}),{pointerId:3,pointerType:'touch',clientX:0}));
+  const drive=(ticks,firing)=>{ let input; for(let i=0;i<ticks;i++) input=controls.sample(45,dt,false,false,firing); return input; };
+  press('pointerdown');
+  assert.ok(drive(1,false).boost,'the press reaches the bottles');
+  assert.equal(drive(20,true).throttle,1,'the thumb is on Boost, not on the gas: the burst gives the gas');
+  press('pointerup');
+  assert.equal(drive(20,true).throttle,1,'one press is one whole burst');
+  assert.equal(drive(20,false).throttle,0,'no gas after it');
 });
 
 test('the touch panel has Horn and Drift buttons beside Boost', () => {

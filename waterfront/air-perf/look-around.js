@@ -63,22 +63,25 @@ const bytesOf = (geometry) => {
 const PLAY = { open: MAX_OPEN, each: NEW_PER_FRAME, bytes: SHAPE_BYTES, read: READ_PER_FRAME, restMs: REST_MS };
 /** While a race counts, the picture stands still: a little more a frame, for all that stands along the way (first-stretch.mjs). */
 export const COUNT = { open: 2 * MAX_OPEN, each: 2 * NEW_PER_FRAME, bytes: 2 * SHAPE_BYTES, read: 3 * READ_PER_FRAME, restMs: REST_MS / 3 };
+/** Behind the loading photo nobody sees how long a picture takes, and few are drawn (main.js): each brings much more.
+ *  (The way of the first 900 m went up in 4 to 6 pictures with these numbers, in 17 to 22 with a quarter of them.) */
+export const BEHIND = { open: 32 * MAX_OPEN, each: 48 * NEW_PER_FRAME, bytes: 40 * SHAPE_BYTES, read: 20 * READ_PER_FRAME, restMs: 0 };
 /** A large thing is seen from farther off: it counts within RADIUS_M and this many times its own size of the way. */
 export const LARGE = 6;
 
 /**
  * The picker, without a renderer (tests drive it). asked(o) and reached(o) come from the draw path: the renderer wanted
  * to draw a part of o, and the part got through the gates. frame(root, at, way) runs once a frame. `away(sphere)`: another
- * measure of how far off a thing is than the circle round the car (Infinity: it does not count).
+ * measure of how far off a thing is than the circle round the car (Infinity: it does not count). `limitsNow()`: how much a frame may bring.
  */
-export function createLookAround({ open = lookAround, now = () => performance.now(), limits = PLAY, away = null, seen = new WeakSet() } = {}) {
+export function createLookAround({ open = lookAround, now = () => performance.now(), limitsNow = () => PLAY, away = null, seen = new WeakSet() } = {}) {
   const stats = { on: true, prepared: 0, gaveUp: 0, unasked: 0, open: 0, waiting: 0, readings: 0, left: null };
   // (seen: drawn at least once, in view or not)
   const work = new Map(); // object in the set -> { asked, reached, frames }
   const later = new WeakMap(); // object that gave up -> when it may be tried again
   let stack = null, found = [], list = [], restUntil = 0;
   const leave = (o) => { open.delete(o); work.delete(o); };
-  function read(root, at, way) {
+  function read(root, at, way, limits) {
     if (!stack) {
       if (now() < restUntil) return;
       stack = [root]; found = [];
@@ -105,6 +108,7 @@ export function createLookAround({ open = lookAround, now = () => performance.no
     asked(o) { const w = work.get(o); if (w) w.asked++; },
     reached(o) { const w = work.get(o); if (w) w.reached++; else if (!seen.has(o)) seen.add(o); },
     frame(root, at, way = { x: 0, z: 0 }) {
+      const limits = limitsNow();
       for (const [o, w] of work) {
         if (w.asked > 0 && w.reached >= w.asked) { seen.add(o); leave(o); stats.prepared++; continue; }
         w.unasked = w.asked > 0 ? 0 : w.unasked + 1;
@@ -112,7 +116,7 @@ export function createLookAround({ open = lookAround, now = () => performance.no
         if (w.unasked >= UNASKED_FRAMES) { leave(o); later.set(o, now() + 10000); stats.unasked++; continue; }
         if (++w.frames > GIVE_UP_FRAMES) { leave(o); later.set(o, now() + 10000); stats.gaveUp++; }
       }
-      read(root, at, way);
+      read(root, at, way, limits);
       for (let n = 0, bytes = 0; n < limits.each && list.length && work.size < limits.open && bytes < limits.bytes;) {
         const { o } = list.shift();
         if (seen.has(o) || open.has(o) || !o.parent) continue;
@@ -218,7 +222,7 @@ export function installLookAroundDraws({ renderer, enabled = true }) {
   const seen = new WeakSet(), picker = enabled ? createLookAround({ seen }) : null;
   if (picker) drawnOnce = seen;
   // (while the race counts: all that stands along the way of the first half minute, first-stretch.mjs)
-  const ahead = enabled ? createLookAround({ seen, limits: COUNT, away: ({ center, radius }) => toWay(center.x, center.z) - radius * LARGE }) : null;
+  const ahead = enabled ? createLookAround({ seen, limitsNow: () => (phase.settling ? BEHIND : COUNT), away: ({ center, radius }) => toWay(center.x, center.z) - radius * LARGE }) : null;
   let active = picker;
   const inner = renderer.renderBufferDirect;
   let through = false;
@@ -254,7 +258,7 @@ export function installLookAroundDraws({ renderer, enabled = true }) {
       };
       if (!picker) return;
       const at = new T.Vector3(), before = new T.Vector3(), way = { x: 0, z: 0 };
-      let last = 0;
+      let last = 0, picture = 0;
       const tick = (t) => {
         requestAnimationFrame(tick);
         const view = phase.view, ready = view?.scene && view.camera && document.body.classList.contains('city-ready');
@@ -262,7 +266,8 @@ export function installLookAroundDraws({ renderer, enabled = true }) {
         if (next !== active) { active.pause(); active = next; next.stats.left = null; last = 0; }
         if (!ready || (phase.settling && active !== ahead)) { active.pause(); last = 0; return; }
         at.setFromMatrixPosition(view.camera.matrixWorld);
-        if (active === ahead) { ahead.frame(view.scene, at); return; }
+        // (behind the photo not every frame has a picture, and only a picture says which of the things it asked for are ready)
+        if (active === ahead) { if (picture !== (picture = renderer.info.render.frame)) ahead.frame(view.scene, at); return; }
         const s = (t - last) / 1000;
         // (the camera's own way over the ground; a jump to another place is not a way)
         const k = last && s > 0 && at.distanceTo(before) < 60 * s + 1 ? Math.min(1, s * 3) : 0;

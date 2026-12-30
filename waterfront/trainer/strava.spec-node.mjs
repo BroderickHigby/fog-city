@@ -200,3 +200,32 @@ test('helpers: the sign-in address beside the game, duplicates, local time', () 
   assert.equal(duplicateOf('nope'), null);
   assert.match(localIso(T0), /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/);
 });
+
+test('whether a Strava app is known: typed in, from the Worker, or not yet asked', async () => {
+  const { createStrava, memoryStore } = await import('./strava.mjs');
+  let answer = { clientId: '' };
+  const fetchImpl = async () => ({ ok: true, status: 200, json: async () => answer });
+  const s = createStrava({ storage: memoryStore(), fetchImpl });
+  assert.equal(s.knownApp(), null);
+  await s.askApp();
+  assert.equal(s.knownApp(), false);
+  assert.equal(await s.authorizeUrl('https://fogcity.fun/'), null);
+  s.setCredentials('123', 'a'.repeat(40));
+  assert.equal(s.knownApp(), true);
+  const t = createStrava({ storage: memoryStore(), fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ clientId: '777' }) }) });
+  await t.askApp();
+  assert.equal(t.knownApp(), true);
+  assert.match(await t.authorizeUrl('https://fogcity.fun/'), /client_id=777/);
+});
+
+test('a Worker that cannot be reached counts as no app, and is asked again later', async () => {
+  const { createStrava, memoryStore } = await import('./strava.mjs');
+  let up = false;
+  const fetchImpl = async () => { if (!up) throw new TypeError('Failed to fetch'); return { ok: true, status: 200, json: async () => ({ clientId: '55' }) }; };
+  const s = createStrava({ storage: memoryStore(), fetchImpl });
+  await s.askApp();
+  assert.equal(s.knownApp(), false);
+  up = true;
+  await s.askApp();
+  assert.equal(s.knownApp(), true);
+});

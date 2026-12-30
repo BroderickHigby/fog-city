@@ -28,6 +28,18 @@ The preview address is printed by the `Deploy the preview` step
 (`https://fog-city-preview.<account>.workers.dev/`). Anyone with the address can open it, and
 `_headers` tells search engines not to list it.
 
+## A release goes out in two steps (`release.sh`)
+
+Cloudflare changes its machines one after the other. For a moment one machine gives the new page
+while another still has the build before, so the page's own files answer 404 and the game does not
+start. `release.sh` therefore deploys twice:
+
+1. the new files with the pages of the build before (that build's files are still there, `keep-old-builds.mjs`);
+2. when every answer has the new files for 30 s without a break, and 30 s more: the new pages.
+
+So a page finds its files in every mix of machines. After the second step the job waits in the same way,
+then the driving probe visits. The move of fogcity.fun must use `release.sh` too.
+
 ## Cache rules (`_headers`)
 
 - `/assets/*` has a content hash in each file name: one year, immutable.

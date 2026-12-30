@@ -5,6 +5,7 @@
 // 0.6 m orthophoto, sampled every thirtieth of each aisle from water to land.
 import * as T from 'three';
 import {Builder,rgb} from '../marina-landmarks/geometry.js';
+import {housesIn} from '../../src/sim/pack.ts';
 
 const west='201006.0000249',middle='201006.0000447',east='201006.0000217';
 const samples={
@@ -165,10 +166,8 @@ function waterEnd(kit,id,position,detail){
 }
 
 export function addPier35Shed(scene,world){
-  const records=new Map();
-  for(const tile of world.tiles)for(const b of tile.buildings){
-    if(Object.hasOwn(samples,b.id))records.set(b.id,b);
-  }
+  const records=new Map(),ids=new Set(Object.keys(samples));
+  for(const tile of world.tiles)for(const b of housesIn(tile,ids))records.set(b.id,b);
   const group=new T.Group();group.name='Pier 35 timber transit shed';
   const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.91});
   const levels=[true,false].map(detail=>{

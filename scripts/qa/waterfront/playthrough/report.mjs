@@ -3,12 +3,13 @@
 
 /** How bad a finding is: lower is worse. */
 export const SEVERITY = Object.freeze({
-  'not-a-number': 0, softlock: 0, 'fare-ended-unpaid': 1, 'fare-paid-nothing': 1, 'card-over-fare': 1, 'reset-pressed': 2, 'in-the-air': 2, 'long-wait': 2, 'traffic-jam': 2,
+  'not-a-number': 0, softlock: 0, 'race-behind-photo': 0, 'fare-ended-unpaid': 1, 'fare-paid-nothing': 1, 'card-over-fare': 1, 'reset-pressed': 2, 'in-the-air': 2, 'long-wait': 2, 'traffic-jam': 2,
   rolled: 3, water: 3, 'race-help-offered': 3, 'race-respawn': 3, stuck: 4, moved: 5,
 });
 export const MEANING = Object.freeze({
   'not-a-number': 'The car left the world: a position that is not a number.',
   softlock: 'The player pressed R three times in 90 seconds and was still stuck.',
+  'race-behind-photo': 'A race counted down or ran while the loading photo still stood in front of the game.',
   'fare-ended-unpaid': 'A fare ended without pay.',
   'fare-paid-nothing': 'A fare was driven to its end and paid $0.',
   'card-over-fare': 'The shift card came up over a fare: a rider waited at the curb or was on board.',

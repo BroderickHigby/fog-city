@@ -28,5 +28,7 @@ test('a race keeps the road free: the name comes after it, for the district the 
 test('every name in the city data reads as a name, with no slash', () => {
   const { districts } = JSON.parse(readFileSync(new URL('../../public/tiles/sf/districts.json', import.meta.url), 'utf8'));
   assert.ok(districts.length > 30);
-  for (const { name } of districts) assert.match(localName(name), /^[A-Z][A-Za-z -]+$/, name);
+  // A name may carry its own name in Chinese after it (Chinatown 華埠).
+  for (const { name } of districts) assert.match(localName(name), /^[A-Z][A-Za-z -]+( [\u4e00-\u9fff]+)?$/u, name);
+  assert.equal(localName('Chinatown'), 'Chinatown 華埠');
 });

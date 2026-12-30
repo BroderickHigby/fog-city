@@ -31,6 +31,11 @@ export function nextChapter(missions, touch = false, pad = deviceInHand() === 'p
   return c ? { x: c.x, z: c.z, label: touch ? c.brief ?? c.name : c.name, key: touch ? null : pad ? 'D-pad ↓' : 'Y', color: c.color, offered: Boolean(c.offered), story: c.id } : null;
 }
 
+/** Does the line under the map (`#sticky-next`) name the story's next chapter now? Its key counts only then: with a rider booked, or with
+ *  the player's own goal on the map, the line is gone, and Y at the marker of a jump took the player to a mission across the city (issue
+ *  573). Without that line in the page the key counts as ever. */
+export const storyTold = (line) => !line || (!line.hidden && Boolean(line.dataset?.story) && line.checkVisibility?.() !== false);
+
 /** Does the getaway follow the race by itself? Not for a player who is further in the story: then the offer names their next chapter. */
 export function secondWanted(missions) {
   const c = ask(missions, 'chapter');

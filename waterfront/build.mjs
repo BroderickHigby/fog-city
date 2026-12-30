@@ -12,14 +12,18 @@ import { writeOpeningCab } from './load-time/cab-pack.mjs';
 import { writeGridFleet } from './load-time/grid-fleet.mjs';
 import { writeWalkingDog } from './load-time/dog-pack.mjs';
 import { packPictures } from './load-time/small-pictures.mjs';
-import { smallPictures } from '../scripts/assets/small-pictures.mjs';
+import { singlePictures, smallPictures } from '../scripts/assets/small-pictures.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
+import { factsForPack, withFacts } from './load-time/house-facts.mjs';
 import { sizeOpeningPlan, wireSize } from './load-time/opening-plan.mjs';
 import { firstStartText } from './menu-starts/first-start.mjs';
 import { DRAWN_STARTS, FERRY_START } from './sticky/opening-starts.mjs';
 import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
 import { thriftyThree } from './load-time/three-thrift.mjs';
 import { PROGRAMS_PLACE, writeLists } from './load-time/program-files.mjs';
+import { gradedPlaces } from './city-surfaces/course-grade.mjs';
+import { packGrades } from './city-surfaces/grade-pack.mjs';
+import { prepareWorld } from './world.mjs';
 import { stepMarks } from './load-time/step-marks.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -113,9 +117,11 @@ async function writePack(name, bytes) {
 const colliders = await fs.readFile(path.join(source, 'tiles/sf/world.colliders.bin'));
 // The start-area tiles come first; the page fetches the rest after the first
 // frame (load-time/start-area.mjs). Both are plain FCWC v1 packs.
-const [startColliders, restColliders] = cutColliderPack(colliders, inStartPack);
-const packName = await writePack('streets-start', encodeStreetPack(startColliders));
-const restName = await writePack('streets-rest', encodeStreetPack(restColliders));
+// Behind each stands what the survey says of its houses, from the tiles' own files, for the drawn city (load-time/house-facts.mjs).
+const [startStreets, restStreets] = await Promise.all(cutColliderPack(colliders, inStartPack).map(async pack =>
+  withFacts(encodeStreetPack(pack), await factsForPack(pack, async id => JSON.parse(await fs.readFile(path.join(source, 'tiles/sf', id + '.collider.json'), 'utf8'))))));
+const packName = await writePack('streets-start', startStreets);
+const restName = await writePack('streets-rest', restStreets);
 const tables = await Promise.all(STREET_TABLES.map(file =>
   fs.readFile(path.join(source, 'tiles/sf', file), 'utf8')));
 // The records near the start first, the others after the first frame (load-time/start-area.mjs).
@@ -129,6 +135,10 @@ const tableName = await writePack('street-tables-start', encoded);
 const restText = JSON.stringify(tableParts.rest), restTables = encodeTables(restText);
 if (decodeTables(restTables) !== restText) throw Error('Street table rest round trip failed');
 const restTableName = await writePack('street-tables-rest', restTables);
+// The race courses as the whole city has them: worked out here once, and not at every start (city-surfaces/grade-pack.mjs).
+const record = file => JSON.parse(tables[STREET_TABLES.indexOf(file)]);
+const grades = packGrades(prepareWorld(new Uint8Array(colliders), record('roads.json'), record('boundary.json')).world, gradedPlaces());
+const gradeName = await writePack('course-grades', grades);
 const { lods } = JSON.parse(await fs.readFile(path.join(source, 'models/humanoid-vat.json'), 'utf8')).models.adult;
 const walks = await Promise.all([0, 1].map(async i => {
   const bytes = await fs.readFile(path.join(source, 'models', 'humanoid-vat-adult-lod' + i + '.bin'));
@@ -143,6 +153,12 @@ const walkingDog = await writeWalkingDog(path.join(outDir, 'assets'));
 const pictures = await smallPictures(), picturePack = packPictures(pictures);
 const pictureFile = 'small-pictures-' + createHash('sha256').update(picturePack).digest('hex').slice(0, 8) + '.bin';
 await fs.writeFile(path.join(outDir, 'assets', pictureFile), picturePack);
+// (those that only a few starts wear: one file each, small-<name>-<hash>.webp, which the gate lets through at once)
+const singles = Object.fromEntries(await Promise.all((await singlePictures()).map(async ([key, bytes]) => {
+  const file = `small-${key.replace(/^asset:|\.\w+$/g, '')}-${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.webp`;
+  await fs.writeFile(path.join(outDir, 'assets', file), bytes);
+  return [key, './assets/' + file];
+})));
 const dogImport = '../assets/walking-dog.glb?url', dogModule = '\0packed-walking-dog';
 let dogSwapped = false;
 // Every import() of the game goes through Vite's preload helper. There, a module that does not arrive is asked for
@@ -157,7 +173,7 @@ await build({
   define: {
     __OPENING_CAB__: JSON.stringify(await writeOpeningCab(path.join(outDir, 'assets'))),
     __GRID_FLEET__: JSON.stringify(await writeGridFleet(source, path.join(outDir, 'assets'))),
-    __SMALL_PICTURES__: JSON.stringify({ file: './assets/' + pictureFile, keys: pictures.map(([key]) => key) }),
+    __SMALL_PICTURES__: JSON.stringify({ file: './assets/' + pictureFile, keys: pictures.map(([key]) => key), singles }),
   },
   plugins: [{
     name: 'packed-walking-dog',
@@ -170,8 +186,8 @@ await build({
       dogSwapped = true;
       return 'export default ' + JSON.stringify('./assets/' + walkingDog) + ';';
     },
-    buildEnd() {
-      if (!dogSwapped) this.error('promenade/view.js no longer imports ' + dogImport + ': update the packed walking dog step');
+    buildEnd(error) {
+      if (!error && !dogSwapped) this.error('promenade/view.js no longer imports ' + dogImport + ': update the packed walking dog step');
     },
   }, {
     name: 'second-try-for-imports',
@@ -266,12 +282,22 @@ await build({
           window.__fcPoster = ${JSON.stringify({ ...poster, preview, starts })};
           window.__fcOpeningPlan = ${JSON.stringify(plan)};
           ${PROGRAMS_PLACE}${JSON.stringify(programs && await writeLists(programs, outDir))};
-          window.__fcStartPacks = () => {
-            // The list of this start's graphics programs (load-time/programs.json), together with the code: air-perf/ready-made.mjs.
-            // Safari and phones make their programs in another way.
-            const programs = window.__fcPrograms?.[window.__fcStart];
-            window.__fcPrograms = !programs || navigator.vendor.startsWith('Apple') || matchMedia('(pointer: coarse)').matches ? null :
-              fetch(programs, { priority: 'high' }).then(r => r.ok ? r.json() : null).catch(() => null);
+          // The list of this start's graphics programs (load-time/programs.json), or null: Safari and phones make their programs in
+          // another way. The first page asks for it once it stands (load-time/early-programs.mjs), else it comes with the code.
+          window.__fcProgramList = (() => {
+            let list = null;
+            return priority => {
+              const file = window.__fcPrograms?.[window.__fcStart];
+              if (!file || navigator.vendor.startsWith('Apple') || matchMedia('(pointer: coarse)').matches) return null;
+              return list ??= fetch(file, { priority }).then(r => r.ok ? r.json() : null).catch(() => null).then(its => its ?? (list = null));
+            };
+          })();
+          // When the player wants the game (menu-starts/online.js), or before it, as the game loads behind the start menu (load-time/early-city.mjs).
+          window.__fcStartPacks = () => window.__fcAskPacks();
+          window.__fcAskPacks = () => {
+            window.__fcAskPacks = () => {};
+            // (behind the start menu the first page has asked for the list: menu-starts/grid.js)
+            if (document.documentElement.classList.contains('loading-photo')) window.__fcProgramList('high');
             if (typeof DecompressionStream === 'undefined') return;
             // Prefer the smaller Brotli copy where the browser can inflate it.
             let codec = 'gzip';
@@ -295,7 +321,7 @@ await build({
               } }));
               return new Response(body.pipeThrough(new DecompressionStream(codec))).arrayBuffer();
             }).then(bytes => bytes?.byteLength === size ? bytes : null).catch(() => null);
-            window.__fcOpeningPack = inflate(fetch(pick('./assets/${packName}')), ${startColliders.length}, pick('assets/${packName}'));
+            window.__fcOpeningPack = inflate(fetch(pick('./assets/${packName}')), ${startStreets.length}, pick('assets/${packName}'));
             // The other street tiles and records, in a worker: a main thread busy with the first frame must not
             // hold the stream and the line (a page without workers reads them here). Each worker starts now,
             // while the page waits for its files: a worker made at the busy end of the start runs only when
@@ -329,16 +355,18 @@ await build({
             // Keep the same direct fetch as the collision pack. The game's
             // district loader defers unrecognised binaries until after play.
             const get = window.fetch.bind(window);
-            // The street records come with the street pack, at Play Online: the world is built in one long
+            // The street records come with the street pack: the world is built in one long
             // task once both are in, and then runs while the taxi and the rest of the start still download.
             // Asked for when the game began (after its 1.7 MB script), they came last but one, and on a slow
             // processor that task then waited for them (2026-12-24, cloud at 12 Mbps: 'world' 1.2 s later).
             const tables = inflate(get(pick('./assets/${tableName}')), ${encoded.length}, pick('assets/${tableName}'));
+            const grades = inflate(get(pick('./assets/${gradeName}')), ${grades.length}, pick('assets/${gradeName}'));
             window.__fcOpeningExtras = () => ({
               tables,
+              grades,
               // The other street tiles and records: asked for once the near street is in (main.js upgradeWorld), or at once by
               // starts away from the Ferry Building.
-              rest: late('${restName}', ${restColliders.length}),
+              rest: late('${restName}', ${restStreets.length}),
               restTables: late('${restTableName}', ${restTables.length}),
               // The walkers' animation, asked for once 'after' resolves (the taxi and the sky picture are in). With
               // 'detailed' (the first race: its first picture stands), the detailed one, the first, comes then, in a worker.
@@ -369,6 +397,8 @@ await build({
             // Claim the menu and its static dependencies first. The game reuses
             // that module, so Play and the radio keep a single instance.
             { name: 'grid', priority: 2, test: id => id === entries.grid },
+            // What the first page does beside it comes in a file of its own, and the game reuses that one, too.
+            { name: 'early', priority: 2, test: id => ['early-programs', 'early-city'].some(name => id === path.join(root, 'load-time', name + '.mjs')) },
             // Cache Three separately from city edits. Only group startup code,
             // leaving dynamic districts, CSS and Vite's shared page helpers alone.
             { name: 'three', priority: 1, tags: ['$initial'], test: /[/\\]node_modules[/\\]three[/\\]/ },
@@ -386,6 +416,8 @@ await fs.writeFile(home, deferRenderer(await fs.readFile(home, 'utf8')));
 await fs.mkdir(path.join(outDir, 'fonts/districts'), { recursive: true });
 await fs.copyFile(path.join(root, 'fonts/districts/LICENSES.txt'), path.join(outDir, 'fonts/districts/LICENSES.txt'));
 await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));
+// The icons and the web manifest, as they are (index.html links them with vite-ignore; scripts/icons/make-icons.sh).
+await fs.cp(path.join(root, 'icons'), path.join(outDir, 'icons'), { recursive: true });
 if (smallRace) {
   const race = path.join(outDir, 'race'), page = path.join(race, 'index.html'), canonical = /<link rel="canonical"[^>]*>/;
   execFileSync(process.execPath, [path.join(root, 'phone-race/build.mjs'), race, '--web'], { stdio: 'inherit' });

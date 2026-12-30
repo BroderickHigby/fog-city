@@ -43,3 +43,19 @@ test('the first race starts on the grid’s one file, and the distant meshes com
   assert.deepEqual([van.near.name, van.mid.name, van.far.name], ['cargo-van.lod0.glb', 'cargo-van.glb', 'cargo-van.lod2.glb']);
   assert.equal((await vehicleFamilyFar('cargo-van')).name, 'cargo-van.lod2.glb', 'a rival’s far mesh is always its own');
 });
+
+test('the garage gets a body of its own, which shares nothing with the cars in the streets', async (t) => {
+  const { files, ownVehicleFamily, vehicleFamilyTiers } = await fresh(t, 'garage');
+  const own = new GLTFLoader(), { near } = await vehicleFamilyTiers('sedan'), one = await ownVehicleFamily('sedan', own), other = await ownVehicleFamily('sedan', own);
+  assert.equal(one.name, 'sedan.lod0.glb', 'the near one, as in the streets');
+  assert.ok(one !== near && other !== one, 'read anew each time');
+  assert.equal(files.filter((file) => file === 'sedan.lod0.glb').length, 3);
+  assert.equal((await vehicleFamilyTiers('sedan')).near, near, 'the streets keep theirs');
+});
+
+test('the garage takes the middle body when the near file does not come', async (t) => {
+  const { ownVehicleFamily } = await fresh(t, 'garage-mid');
+  const load = GLTFLoader.prototype.loadAsync;
+  t.mock.method(GLTFLoader.prototype, 'loadAsync', (url) => (url.endsWith('.lod0.glb') ? Promise.reject(Error('no line')) : load(url)));
+  assert.equal((await ownVehicleFamily('sedan', new GLTFLoader())).name, 'sedan.glb');
+});

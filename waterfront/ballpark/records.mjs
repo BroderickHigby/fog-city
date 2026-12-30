@@ -16,6 +16,7 @@
 // which leaves the field, bowl and outfield open above the walls for cameras.
 import { ODOUL_GATE, FOOTPRINT, SOURCE_RECORDS, SITES, PORTWALK, PORTWALK_Y, PORTWALK_LAND, COVE_EDGE } from './plan.mjs';
 import { plazaPalms, sealsPlazaPalms } from './site.mjs';
+import { housesIn } from '../../src/sim/pack.ts';
 
 export const BALLPARK_RECORDS = SOURCE_RECORDS;
 export const BALLPARK_TREES = Object.freeze([...plazaPalms(), ...sealsPlazaPalms()].map(Object.freeze));
@@ -127,7 +128,9 @@ function landDistance(x, z) {
  */
 export function gradePortwalk(tile) {
   const g = tile?.ground;
-  if (!g || !Array.isArray(g.heights)) return tile;
+  // (where it lies comes first: an opened pack makes the list of a tile's heights only when somebody asks for it)
+  if (!g || g.x0 > 570 || g.z0 > 2050 || g.x0 + (g.nx - 1) * g.cellSizeM < 280 || g.z0 + (g.nz - 1) * g.cellSizeM < 1890) return tile;
+  if (!Array.isArray(g.heights)) return tile;
   const y = PORTWALK_Y - 0.03;
   let heights = null, water = null;
   for (let j = 0; j < g.nz; j++) for (let i = 0; i < g.nx; i++) {
@@ -147,12 +150,12 @@ export function gradePortwalk(tile) {
   return { ...tile, ground: { ...g, heights, ...(water ? { water } : {}) } };
 }
 
+const SOURCE_IDS = new Set(SOURCE_RECORDS);
 /** One tile with the ballpark's records replaced (city.js TerrainCache transform). Same object if untouched. */
 export function replaceBallparkCollider(tile) {
   tile = gradePortwalk(tile);
-  if (!tile || !Array.isArray(tile.buildings)) return tile;
-  const ids = new Set(SOURCE_RECORDS);
-  const sources = tile.buildings.filter((b) => ids.has(b.id));
+  const ids = SOURCE_IDS;
+  const sources = housesIn(tile, ids);
   if (!sources.length) return tile;
   const podium = sources.find((b) => b.id === SOURCE_RECORDS[0]);
   // Across the 2000 m tile seam, DataSF models the gate as a seven-metre, windowed house.
@@ -175,11 +178,10 @@ export function replaceBallparkCollider(tile) {
  * world.tiles). Unchanged tiles keep their identity.
  */
 export function replaceBallparkTiles(tiles) {
-  const ids = new Set(SOURCE_RECORDS);
   const sources = [];
   const out = tiles.map((tile) => {
     const next = replaceBallparkCollider(tile);
-    if (next !== tile) sources.push(...tile.buildings.filter((b) => ids.has(b.id)));
+    if (next !== tile) sources.push(...housesIn(tile, SOURCE_IDS));
     return next;
   });
   return { tiles: out, sources };

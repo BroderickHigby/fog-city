@@ -6,6 +6,7 @@
 // choice) and jumped flat out, at a middle speed and too slow; a car on its roof must come back on its wheels.
 import { StepFailed } from '../session.mjs';
 import { askRider, driveFare } from './fares.mjs';
+import { HAND } from '../bot-core.mjs';
 
 const page = new URL('../playground.page.js', import.meta.url);
 const viewport = { width: 1024, height: 640 }; // (the map's side list needs the room)
@@ -57,6 +58,32 @@ export async function jumpThere(s, id) {
   return s.until('the picture over the jump to go', (v) => !pg(v).hopping, { sim: 60, wall: 90 });
 }
 
+/** How long (s) the marker's line may wait for what goes before it. After a player's first big jump that is two new ranks, a feat and
+ *  the offer of a mission, 25 s together, and somebody may talk after that. */
+const LINE_WAITS = 45;
+/** The marker's line stands on the screen: now its keys are its own. */
+const lineUp = async (s) => {
+  try { return await s.until('the line at the marker', (v) => pg(v).phase === 'intro' && pg(v).offered, { sim: LINE_WAITS, wall: 150 }); } catch (error) {
+    // (what it waits for: somebody who talks, another card)
+    if (error instanceof StepFailed && pg(s.last).phase === 'intro') throw new StepFailed(`The marker's line waits for more than ${LINE_WAITS} s`, { front: await s.eval(() => ({ ...globalThis.__fogLoops?.info?.().hud, caption: document.getElementById('race-caption')?.hidden === false ? document.getElementById('race-caption').innerText : null, race: document.getElementById('race-card')?.hidden === false })) });
+    throw error;
+  }
+};
+
+/** Whoever stands at a marker and wants a rider puts its line away first (X on the keys): while it stands, the controller's X is its own. */
+const putAway = async (s) => {
+  await s.until('the marker', (v) => pg(v).phase === 'intro', { sim: 4, wall: 20 }).catch(() => null);
+  if (pg(s.last).phase !== 'intro') return;
+  for (let press = 1; ; press++) {
+    await lineUp(s);
+    await s.key('x');
+    try { await s.until('the line to go (X)', (v) => pg(v).phase === 'free', { sim: 5, wall: 20 }); return; } catch (error) {
+      // (news can come before the line in the moment of the press: the key is not the line's then, and a player presses again)
+      if (!(error instanceof StepFailed) || press === 3 || pg(s.last).offered) throw error;
+    }
+  }
+};
+
 /** The thing's own start, read from the playground's list (for the line the bot drives). */
 const TRUCK_JUMPS = new Set(['jump-stunt-lot', 'jump-stunt-beach']); // (the ramp trucks: list() does not say so)
 const challenge = async (s, id) => {
@@ -88,10 +115,17 @@ async function runJump(s, c, top, { from = 'card' } = {}) {
     await s.until('the jump\'s card', (v) => pg(v).phase === 'intro' && pg(v).id === c.id, { sim: 8,
       fail: (v) => (pg(v).phase === 'free' && Math.abs(v.car.speed) < .3 && v.t > (s.cardWait ??= v.t) + 6 ? `no card at the marker (the cab stands ${round(Math.hypot(v.car.x - c.start.x, v.car.z - c.start.z))} m from it, fare "${v.fare.phase}")` : null) });
     } finally { s.cardWait = undefined; }
+    // (a player who came for this jump presses Y before its line is up, while somebody still talks: that is no story, issue 573)
+    if (!pg(s.last).offered) {
+      await s.key('y'); await s.pass(.5);
+      const live = await s.eval(() => globalThis.__fogMissions?.live?.() ?? null);
+      if (live) throw new StepFailed(`Key Y at the marker, before its line was up, began the mission "${live}"`);
+    }
+    if (pg(s.last).phase === 'intro') await lineUp(s);
   }
   await s.goal({ kind: 'brake' });
   await s.quiet('moved', 5); // (the game puts the car on the start line: not a finding)
-  await s.key('y');
+  if (['intro', 'result'].includes(pg(s.last).phase)) await s.key('y');
   await s.until('the count', (v) => ['count', 'run'].includes(pg(v).phase) && pg(v).id === c.id, { sim: 3, wall: 20 });
   const placed = s.last.car;
   await s.until('GO', (v) => pg(v).phase === 'run', { sim: 6 });
@@ -197,8 +231,9 @@ const jumps = {
         return r;
       });
       void slow;
-      await s.step(`${c.name}: Drive on (X), the car drives`, async () => {
-        if (pg(s.last).phase === 'result') await s.key('x');
+      const byPad = done.length % 2 === 1; // (one after the other, so that both ways are pressed)
+      await s.step(`${c.name}: Drive on (${byPad ? 'pad B' : 'X'}), the car drives`, async () => {
+        if (pg(s.last).phase === 'result') { if (byPad) await s.tap(HAND.close, 8); else await s.key('x'); }
         await s.until('the card to close', (v) => pg(v).phase === 'free', { sim: 5, wall: 20 });
         await driveOn(s, 10);
       });
@@ -240,30 +275,28 @@ const fare = {
     if (!open.ok) return;
     await s.step('Before any fare: a marker shows its card (Green Street jump)', async () => {
       const v = await jumpThere(s, 'jump-green');
-      const w = await s.until('the card', (v) => pg(v).phase === 'intro', { sim: 6 });
+      const w = await lineUp(s);
       await s.key('x');
       await s.until('the card to close', (v) => pg(v).phase === 'free', { sim: 5, wall: 20 });
       return { at: { x: round(v.car.x), z: round(v.car.z) }, card: pg(w).card };
     });
-    await s.step('Pad B on a card closes it (the driver stays in), pad A on a card starts the run', async () => {
-      // (owner, 2026-12-14: A starts, B closes; the card keys Y and X are the keyboard's)
+    await s.step('Pad B at a marker is the car\'s own (its line stays, the driver stays in), pad X starts the run', async () => {
+      // (issue 518, 2026-12-25: A boosts and B drifts, so what offers itself on the street takes X, the button that also takes a rider)
       await jumpThere(s, 'jump-taylor');
-      await s.until('the card', (v) => pg(v).phase === 'intro', { sim: 6 });
-      await s.tap(1, 8);
-      const closed = await s.until('the card to close', (v) => pg(v).phase === 'free', { sim: 3, wall: 20 }).catch(() => null);
-      if (!closed) throw new StepFailed(`Pad B left the card open (playground "${pg(s.last).phase}")`);
+      await lineUp(s);
+      await s.tap(HAND.drift, 8);
       await s.pass(1);
-      if (s.last.onFoot) throw new StepFailed('Pad B on the card also got the driver out of the cab');
+      if (s.last.onFoot) throw new StepFailed('Pad B at the marker also got the driver out of the cab');
+      if (pg(s.last).phase !== 'intro') throw new StepFailed(`Pad B at the marker put its line away (playground "${pg(s.last).phase}")`);
       await jumpThere(s, 'jump-green');
-      await s.until('the card', (v) => pg(v).phase === 'intro', { sim: 6 });
-      await s.tap(0, 8);
+      await lineUp(s);
+      await s.tap(HAND.fare, 8);
       const started = await s.until('the count', (v) => ['count', 'run'].includes(pg(v).phase), { sim: 3, wall: 20 }).catch(() => null);
-      if (!started) throw new StepFailed(`Pad A on the card did not start the run (playground "${pg(s.last).phase}")`);
-      await s.key('x'); // (Stop)
-      await s.until('the result card', (v) => pg(v).phase === 'result', { sim: 5, wall: 20 });
-      await s.tap(1, 8);
-      await s.until('the result card to close (pad B)', (v) => pg(v).phase === 'free', { sim: 3, wall: 20 });
-      return { closedBy: 'B', startedBy: 'A' };
+      if (!started) throw new StepFailed(`Pad X at the marker did not start the run (playground "${pg(s.last).phase}")`);
+      // (Stop: it is over at once and leaves no card, issue 491. Pad B on a result: playground-jumps)
+      await s.key('x');
+      await s.until('the run to be over (X)', (v) => pg(v).phase === 'free', { sim: 5, wall: 20 });
+      return { startedBy: 'pad X', stoppedBy: 'X' };
     });
     const book = () => {
       let asked = -100;
@@ -302,6 +335,7 @@ const fare = {
     const booked = await s.step('Book a fare, then L and "Jump there": refused, or the pickup ends and the cab goes', async () => {
       await jumpThere(s, 'jump-chestnut').catch(() => null);
       await s.goal({ kind: 'brake' });
+      await putAway(s);
       const at = await book(), before = s.last.car, cents = at.earnings?.cents;
       await s.key('l');
       await s.until('the map (L)', (v) => pg(v).mapOpen, { sim: 5, wall: 30 });
@@ -322,10 +356,21 @@ const fare = {
       if (w.fare.phase === 'pickup') throw new StepFailed(`"Jump there" moved the cab ${round(far(w))} m with the rider still booked`);
       if (w.earnings?.cents !== cents) throw new StepFailed(`"Jump there" in a pickup changed the money from ${cents} to ${w.earnings?.cents} cents`);
       await s.goal({ kind: 'brake' });
+      await putAway(s);
       await book();
       return { jumped: round(far(w)), fare: w.fare.phase ?? null };
     }, { task: '#493' });
     if (!booked.ok) return;
+    await s.step('Key Y at the marker of a jump, with the rider booked: no chapter of the story begins, and the rider stays booked', async () => {
+      const story = () => s.eval(() => { const m = globalThis.__fogMissions, line = document.getElementById('sticky-next'); return { next: m?.nextChapter?.() ?? null, live: m?.live?.() ?? null, line: line?.checkVisibility() ? line.innerText : null }; });
+      const a = await story(), before = await s.view();
+      if (!a.next) return { skipped: 'the story has no next chapter here' };
+      await s.key('y'); await s.pass(3);
+      const b = await story(), v = await s.view(), moved = Math.hypot(v.car.x - before.car.x, v.car.z - before.car.z);
+      if (b.live) throw new StepFailed(`Key Y began "${b.live}", with a rider booked and nothing on the screen that names it`, { a, b });
+      if (v.fare.phase !== 'pickup' || v.fare.tripId !== before.fare.tripId || moved > 5) throw new StepFailed(`After key Y the fare is "${v.fare.phase}", and the car is ${round(moved)} m away`, { a, b });
+      return { next: a.next, line: a.line };
+    }, { task: '#573' });
     // (the booked fare, driven as the fares scenarios drive it: the pickup, the drop-off, the receipt)
     const paid = await (async () => {
       const t = s.last.fare.target;
@@ -391,9 +436,7 @@ function stuntScenario(site, name) {
         await s.step(`After ${label}: the car drives on`, () => driveOn(s, 10));
         await s.step('Back to the ramp: L, the truck, "Jump there", Not now (X)', async () => {
           await jumpThere(s, id);
-          await s.until('the card', (v) => pg(v).phase === 'intro', { sim: 6 }).catch(() => null);
-          if (pg(s.last).phase === 'intro') await s.key('x');
-          await s.until('the card to close', (v) => pg(v).phase === 'free', { sim: 5, wall: 20 });
+          await putAway(s);
         });
       }
     },

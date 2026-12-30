@@ -3,6 +3,7 @@
 import palace from "../../content/palace-of-fine-arts.json" with { type: "json" };
 import { toLocal } from "../geo/project.ts";
 import { buildWorld, groundHeight, type BuildingCollider, type TileCollider } from "../sim/world.ts";
+import { housesIn } from "../sim/pack.ts";
 import { dcos, dsin } from "../sim/dmath.ts";
 import { splitStreetSpans } from "./street-spans.ts";
 
@@ -47,7 +48,8 @@ function* replacePalace(tiles:TileCollider[],world:string|undefined):Generator<v
   const sources:BuildingCollider[]=[],holders=new Set<TileCollider>();
   let n=0;
   for(const tile of tiles){
-    for(const b of tile.buildings)if(ids.has(b.id)){sources.push(b);holders.add(tile);}
+    const found=housesIn(tile,ids);
+    if(found.length){sources.push(...found);holders.add(tile);}
     if(++n%STEP_TILES===0)yield;
   }
   // A small test/partial world that contains none of this site is left untouched.

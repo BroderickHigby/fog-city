@@ -36,7 +36,8 @@ node macos/Tests/update-flow.mjs "$(mktemp -d)"
 14. A new game that says nothing gives way too, when its time is up.
 15. The good game after them is taken.
 16. A game that needs a newer app is not taken.
-17. Old versions leave the disk, and the app keeps the signature that we gave it.
+17. Each start writes down its seconds ([how long a start takes](#how-long-a-start-takes)).
+18. Old versions leave the disk, and the app keeps the signature that we gave it.
 
 After each start they also check that the player's progress went on, and that what the game stored at the moment of quitting is there.
 
@@ -62,6 +63,16 @@ With `DEVELOPER_ID_APPLICATION` set, `local` signs with that identity and still 
 The package embeds the public static build inside the signed app. An internal WebKit scheme reads those files directly. The app uses App Sandbox with the outbound client entitlement required by WebKit’s helper processes and online play. The app opens no local server. Its WebKit content rules (`onlineContentRules` in [GameSite.swift](./Sources/GameSite.swift)) let the game reach only the two Fog City game servers, the multiplayer rooms (HTTPS and a web socket) and the shared leaderboard (HTTPS), and block every other HTTP and web socket address, for example the website's analytics relay and Google sign-in. The automated check and the App Store screenshots use `offlineContentRules`, which block every address. To build a small QA shell for the current website instead, leave `FOG_CITY_SITE_DIR` unset. That edition requires internet to start and uses the same WebKit renderer.
 
 The verifier extracts the archive, checks its signature, entitlements and minimum system version for both CPU slices, and starts a separate muted QA window behind the active app. It opens the real game, selects driving and sends W only to that window. Its receipt includes actual driving distance, keyboard event provenance, local/online source and HTTP resource count. WebKit suppresses display-frame callbacks for an occluded window on some systems. In QA mode the verifier records whether it had to deliver pending presentation callbacks while hidden. Ordinary play uses WebKit’s own frame clock. Release verification requires native frames, the embedded site with a valid revision, and zero HTTP resources (the check stays offline). Set `FOG_CITY_COMPOSITOR_PROBE=1` to require the same native clock for local QA. The probe uses an eight-pixel-square, non-key, click-through window in the reserved menu-bar area, with a normal-size WebKit rendering surface behind it. This mode requires native frames and skips synthetic presentation entirely.
+
+## How long a start takes
+
+Each start writes down the seconds from the press on the icon to the window, to the page's picture, to the menu, to the game and to the drive. In brackets stand the page's own numbers: its shader programs so far, how long the page was held up, and what the loading picture waited for. **Game → Copy Launch Diagnostics** has the lines of this start and the one before it. The log of macOS keeps them for some days:
+
+```sh
+log show --last 1d --style compact --predicate 'subsystem == "fun.fogcity.player"'
+```
+
+macOS keeps the finished shaders of each app, so the first start of a new version takes longer than the next one. After a restart of the Mac the game does not open by itself, as other apps do: the city would load while everything else does.
 
 ## What the app adds to the game
 

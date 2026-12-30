@@ -2,6 +2,7 @@
 // settings: how fast the car goes for the bike, how much of the hills the legs feel, rider weight, FTP, paint, units.
 import { miles, kcal } from './ride.mjs';
 import { clock } from './hud.js';
+import { setupMarkup, setupCss, wireSetup } from './strava-setup.mjs';
 
 export function createTrainerMenu(options, api) {
   const section = document.createElement('section');
@@ -12,6 +13,7 @@ export function createTrainerMenu(options, api) {
     <p class="opt-note" id="trainer-status" aria-live="polite"></p>
     <button id="trainer-connect" type="button">Connect trainer (Bluetooth)</button>
     <button id="trainer-hr" type="button">Add heart rate strap</button>
+    <button id="trainer-zwift" type="button">Connect Zwift controller</button>
     <button id="trainer-sim" type="button">Try without a trainer</button>
     <label class="opt-field" id="trainer-sim-row" hidden><span>Simulated watts</span><select id="trainer-sim-watts" aria-label="Simulated watts"></select></label>
     <button id="trainer-bike" type="button" aria-pressed="false" aria-keyshortcuts="K">Ride the bike<span class="key-name">&nbsp;· K</span></button>
@@ -19,6 +21,13 @@ export function createTrainerMenu(options, api) {
     <label class="opt-field"><span>Game speed</span><select id="trainer-gear" aria-label="Game speed"></select></label>
     <label class="opt-field"><span>Hills on the trainer</span><select id="trainer-hills" aria-label="Hills on the trainer">
       <option value="0">Off (flat)</option><option value="0.25">25 %</option><option value="0.5">50 %</option><option value="0.75">75 %</option><option value="1">100 % (real grade)</option></select></label>
+    <label class="opt-field"><span>Pedal feel</span><select id="trainer-style" aria-label="Pedal feel">
+      <option value="spin">Spin: easy, fast cadence</option><option value="mixed">Mixed</option><option value="climb">Hill training: real climbs</option></select></label>
+    <label class="opt-field"><span>Resistance</span><select id="trainer-resist" aria-label="Resistance">
+      <option value="gears">Virtual gears (D-pad ↑ ↓)</option><option value="erg">ERG: hold the watts (D-pad ↑ ↓)</option></select></label>
+    <p class="opt-note" id="trainer-resist-now"></p>
+    <button id="trainer-easier" type="button">Easier</button>
+    <button id="trainer-harder" type="button">Harder</button>
     <label class="opt-field"><span>Rider weight (kg)</span><select id="trainer-mass" aria-label="Rider weight (kg)"></select></label>
     <label class="opt-field"><span>FTP (watts)</span><select id="trainer-ftp" aria-label="FTP (watts)"></select></label>
     <label class="opt-field"><span>Bike paint</span><select id="trainer-paint" aria-label="Bike paint"></select></label>
@@ -34,11 +43,9 @@ export function createTrainerMenu(options, api) {
       <button id="strava-earlier" type="button" hidden></button>
       <button id="strava-skip-earlier" type="button" hidden>Don't send the earlier riding</button>
       <ul id="strava-rides" style="list-style:none;margin:6px 0;padding:0;font-size:13px"></ul>
-      <details id="strava-own" style="margin:6px 0;font-size:13px"><summary>Use my own Strava app</summary>
-        <p class="opt-note">From strava.com/settings/api (Authorization Callback Domain: fogcity.fun). Kept in this browser only.</p>
-        <label class="opt-field"><span>Client ID</span><input id="strava-id" inputmode="numeric" autocomplete="off"></label>
-        <label class="opt-field"><span>Client Secret</span><input id="strava-secret" type="password" autocomplete="off"></label>
-        <button id="strava-save" type="button">Save</button>
+      <style>${setupCss('#trainer-menu')}</style>
+      <details id="strava-own" style="margin:6px 0;font-size:13px"><summary>Set up Strava (once on each computer)</summary>
+        ${setupMarkup('strava-menu')}
       </details>
       <button id="strava-off" type="button" hidden>Disconnect Strava on this computer</button>
     </div>`;
@@ -59,6 +66,7 @@ export function createTrainerMenu(options, api) {
 
   $('trainer-connect').addEventListener('click', () => api.connect());
   $('trainer-hr').addEventListener('click', () => api.heartRate());
+  $('trainer-zwift').addEventListener('click', () => api.zwift?.());
   $('trainer-sim').addEventListener('click', () => api.simulate());
   $('trainer-off').addEventListener('click', () => api.disconnect());
   $('trainer-bike').addEventListener('click', () => api.toggleBike());
@@ -71,16 +79,28 @@ export function createTrainerMenu(options, api) {
   $('trainer-ftp').addEventListener('change', (e) => { const v = Number(e.target.value); if (v >= 80 && v <= 600) api.change('ftp', v); });
   paint.addEventListener('change', () => api.change('paint', paint.value));
   $('trainer-units').addEventListener('change', (e) => api.change('units', e.target.value));
+  $('trainer-resist').addEventListener('change', (e) => api.setResist(e.target.value));
+  $('trainer-style').addEventListener('change', (e) => api.setStyle?.(e.target.value));
+  $('trainer-easier').addEventListener('click', () => api.shift(-1));
+  $('trainer-harder').addEventListener('click', () => api.shift(1));
 
   const strava = api.strava;
   if (strava) {
     $('strava').hidden = false;
-    $('strava-connect').addEventListener('click', () => strava.connect());
+    // (no Strava app known yet: the one-time setup opens in place of a dead end)
+    $('strava-connect').addEventListener('click', async () => {
+      const r = await strava.connect();
+      if (r === false) { $('strava-own').open = true; menuSetup.focus(); }
+      else if (r === 'ready') { $('strava-connect').textContent = 'Sign in to Strava now'; $('strava-connect').focus(); }
+      else $('strava-connect').textContent = 'Connect Strava';
+    });
     $('strava-off').addEventListener('click', () => strava.disconnect());
     $('strava-finish').addEventListener('click', () => { strava.finish(); refresh(); });
     $('strava-earlier').addEventListener('click', () => strava.sendEarlier());
     $('strava-skip-earlier').addEventListener('click', () => strava.skipEarlier());
-    $('strava-save').addEventListener('click', () => { strava.setCredentials($('strava-id').value, $('strava-secret').value); $('strava-secret').value = ''; refresh(); });
+    const menuSetup = wireSetup($('strava-own'), 'strava-menu', {
+      save: (id, secret) => { strava.setCredentials(id, secret); menuSetup.say('Saved in this browser.'); strava.connect(); refresh(); },
+    });
   }
   const STATUS = { waiting: 'waiting to send', sending: 'sending…', sent: 'on Strava', failed: 'not taken' };
   function refreshStrava(dist) {
@@ -139,6 +159,9 @@ export function createTrainerMenu(options, api) {
     if (simulated) pick($('trainer-sim-watts'), Math.round(api.simWatts() / 10) * 10);
     paint.value = s.paint;
     $('trainer-units').value = s.units;
+    $('trainer-resist').value = s.resist;
+    $('trainer-style').value = s.style ?? 'mixed';
+    $('trainer-resist-now').textContent = s.resist === 'erg' ? `The trainer holds ${s.ergWatts} W.` : `Gear ${s.shift > 0 ? '+' : ''}${s.shift}: ${s.shift === 0 ? 'the street as it is' : s.shift > 0 ? s.shift + ' % steeper than the street' : -s.shift + ' % flatter than the street'}.`;
     const { ride, lifetime } = api.totals(), km = s.units === 'km';
     const dist = (m) => (km ? (m / 1000).toFixed(1) + ' km' : miles(m).toFixed(1) + ' mi');
     refreshStrava(dist);

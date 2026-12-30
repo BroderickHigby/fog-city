@@ -5,6 +5,7 @@ import {Builder} from '../marina-landmarks/geometry.js';
 import {BERTHS} from './berths.mjs';
 import {SHIPS} from './fleet.mjs';
 import {Labels} from './labels.js';
+import {runSteps} from '../air-perf/steps.mjs';
 
 export const FAR_M = 480;
 /** Ratlines are drawn only this close: farther, 1 px lines merge into dark shapes on the shrouds. */
@@ -37,7 +38,9 @@ function lineMesh(points, material, name) {
 /** Fleet centre: the LOD switches on the distance to it (the fleet spans about 170 m). */
 export const FLEET = Object.freeze({x: BERTHS.reduce((a, b) => a + b.x, 0) / BERTHS.length, z: BERTHS.reduce((a, b) => a + b.z, 0) / BERTHS.length});
 
-export function addShips(scene) {
+export const addShips = (scene) => runSteps(shipsSteps(scene));
+/** The same in steps (air-perf/steps.mjs), a ship each. */
+export function* shipsSteps(scene) {
   const group = new T.Group();
   group.name = 'Hyde Street Pier historic ships';
   const solid = new T.MeshStandardMaterial({vertexColors: true, roughness: .78, metalness: 0});
@@ -60,6 +63,7 @@ export function addShips(scene) {
     layer.position.set(-FLEET.x, 0, -FLEET.z);
     for (const berth of BERTHS) {
       const hull = SHIPS[berth.id](kit, lines, near);
+      yield;
       if (!near) continue;
       for (const n of NAMES.filter((n) => n[0] === berth.id)) nameBoards(labels, hull, n);
       const L = hull.form.length / 2;
@@ -92,6 +96,7 @@ export function addShips(scene) {
       const m = labels.mesh('Fleet name boards'); labelMats.push(m.material); layer.add(m);
     }
     lod.addLevel(layer, near ? 0 : FAR_M);
+    yield;
   }
   group.add(lod);
   scene.add(group);

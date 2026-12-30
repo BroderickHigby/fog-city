@@ -131,12 +131,21 @@ The city runtime has its own suites:
 - `tests/sim/pack.test.ts`: the sim's reader for the citywide collider pack
   (`src/sim/pack.ts`) round-trips everything the pipeline's encoder writes and decodes exactly
   what the pipeline's reference reader (`pipeline/lib/world-colliders.ts`) gives, on synthetic
-  packs and on the whole committed city; it refuses a foreign, newer, truncated or lying file;
+  packs and on the whole committed city; the reader that keeps the houses packed until somebody
+  asks for them (`openColliderPack`) gives the same tiles, and makes only the houses that were
+  asked for; it refuses a foreign, newer, truncated or lying file;
   it matches the per-tile JSON (minus `meta`) and builds the same world. The tile index:
   `groundHeight` looks pipeline tiles up by `floor(x / 500)`, `floor(z / 500)` and returns
   exactly the old scan's heights at 170,000 points of a synthetic 2 x 2 pack including every
   border and corner, and at 20,000 seeded points over the whole city (half on tile borders and
   corners); hand-made worlds keep the scan.
+- `tests/sim/house-cells.test.ts`: the building index over packed houses (`src/sim/house-cells.ts`)
+  answers cell for cell, and in the same order, what the index of plain tiles answers.
+  `waterfront/load-time/start-area.spec-node.mjs` compares the whole prepared city, packed and
+  plain, and holds the number of houses that a load makes (under 12,000 of 181,000). What makes
+  houses later, in play, is not held by a test: a new pass over all tiles asks by id
+  (`housesIn`, `eachHouseIn`) or for boxes and counts, and never reads `tile.buildings` of the
+  whole city.
 - `tests/sim/boundary.test.ts`: `boundary.json` walls (`src/sim/boundary.ts`), two-sided. A
   car at full throttle (and at 50 m/s) into a wall stops at it from any angle and counts the
   hit; a walker stops; nobody gets out onto the water side; a wall never reaches a point well
@@ -214,6 +223,7 @@ sets its own (`it(name, fn, 60_000)`).
 | Spec | Proves | Prerequisites (skips without) |
 |---|---|---|
 | `waterfront-floor.spec.ts` | Renders an unobstructed plane through Waterfront’s half-resolution ambient occlusion pass. To catch horizontal shadow bands, the darkest of 100 sampled rows must average above 245 out of 255 in the occlusion mask. | Chromium |
+| `waterfront-start-menu-keys.spec.ts` | Walks through the shipping start menu with the arrow keys, with only the 3D part replaced: after typing a name the down arrow goes on and the name is kept, an accent that is still being typed keeps its keys, and the arrows go through More with the card of today's shift and the leaderboard and round again. A controller goes the same way, one press of A starts one shift, and B closes only the board. No key reaches the game behind the menu. |
 | `waterfront-touch-layout.spec.ts` | Checks the shipped Waterfront HUD at phone sizes in both orientations, including simulated display cutouts. Verifies that menus, steering, pedals and vehicle actions are reachable, checks touch target sizes, spacing and map clearance, that a phone player can close the list of races without a race, and that the result of a race and Dax’s chase stand clear of the sticks. | Chromium |
 | `waterfront-loops-cards.spec.ts` | Opens the shipped Waterfront page with the real game loops (`waterfront/loops`) and a stand-in for the 3D game, on a computer, a phone held sideways and a phone held upright. Checks that one card shows at a time, in the order of `loops/front.mjs`; that every page of the Career panel stays under 110 words, fits its panel and names no key on a phone; that the card of a happening or a lost item far away makes its offer for a few seconds, goes, and is back when the player takes it or comes near; that each thing is told once: on its card, or in a note while the card can not show; that the menu opens above them; that the cards of the deliveries and the mixer are one short line; and that on seven phone sizes, with the notch and the home line of an iPhone, no card, no note and no guest's pitch leaves the safe part of the screen, stands on the game's own buttons or cuts its words off. | Chromium |
 | `waterfront-trap-result.spec.ts` | Crosses the Embarcadero speed trap at 109.99 and 110 mph using the Playground scene. Checks the visible speed, medal and score, then verifies each saved result after reload. |
@@ -388,7 +398,7 @@ On every pull request and every push to main, on Ubuntu with Node 22 and pnpm (v
 plain git), `pnpm install --frozen-lockfile`, typecheck, unit tests, `pnpm build` (the static
 web build; it fails if the build breaks the host's limits), Playwright browsers with system
 dependencies. A second job runs `pnpm e2e` (with `E2E_REQUIRE` from the repository variable)
-split by spec file over six runners at once, one browser per runner (`tests/e2e/shards.ts` deals
+split by spec file over six runners, three at a time, one browser per runner (`tests/e2e/shards.ts` deals
 the files out by the minutes they take, about half an hour each; `--workers=1`,
 `fail-fast: false`): as one job the browser suite outgrew a 90-minute limit on 2026-12-04, and two
 workers on one runner starved each other's real-time waits. The first shard then runs `pnpm shots`
@@ -533,7 +543,8 @@ GitHub's machines have no graphics chip, so `scripts/qa/waterfront/frame-work.mj
 draw calls, triangles, shader programs, texture memory and script time. It opens main's build and the change's build
 on the same machine, puts the car at five fixed places (Ferry Building, Pier 39, Marina Boulevard, Market Street,
 Golden Gate Park) and at the start of a race with its full field, holds the game's clock while the city loads, and
-counts 60 frames at each. The draw calls are counted and left out, so a frame takes 50 ms and not seconds. Two runs of
+counts 60 frames at each. Before the first place it waits until the street around the start is complete, so that both builds
+have drawn the same shops there. The draw calls are counted and left out, so a frame takes 50 ms and not seconds. Two runs of
 the same build give the same draw calls and triangles; texture memory differs by up to 2 percent.
 
 It runs in the "Waterfront release" check of a pull request that changes something drawn; for others it says that

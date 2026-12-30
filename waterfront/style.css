@@ -753,6 +753,41 @@ body:has(#race-card:not([hidden])) #race-start-hint { display: none; }
 #race-actions[hidden] { display: none; }
 #race-actions button { flex: 1; padding: 7px 8px; border: 1px solid #d4127a; background: #2a1222; color: #fff4d7; font: inherit; font-size: 13px; border-radius: 3px; cursor: pointer; }
 #race-actions button:hover, #race-actions button:focus-visible { background: #4a1838; }
+/* The list after a race (race-end/): every race and things to do, on the left between the cash and the small map. */
+#race-end-choice { position: absolute; left: 24px; top: 68px; bottom: 236px; width: min(330px, 40vw); max-height: 860px; display: flex; flex-direction: column; z-index: 6;
+  box-sizing: border-box; padding: 10px 6px 8px 12px; background: var(--panel); border-left: 3px solid #d4127a; border-radius: 6px; color: #fff4d7; font-size: 13px; pointer-events: auto; animation: race-end-in .22s ease-out; }
+@keyframes race-end-in { from { transform: translateX(-24px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #race-end-choice { animation: none; } }
+#race-end-choice .head { display: flex; align-items: center; justify-content: space-between; flex: none; font: 700 17px/1.2 system-ui, sans-serif; }
+#race-end-choice .head button { width: 36px; height: 32px; border: 0; background: none; color: inherit; font: 24px/1 system-ui, sans-serif; cursor: pointer; }
+#race-end-choice .rows { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; scrollbar-width: thin; }
+#race-end-choice h3 { margin: 10px 0 5px; font: 600 11px/1.2 system-ui, sans-serif; color: #c3d1c2; }
+#race-end-choice .rows > h3:first-child { margin-top: 4px; }
+#race-end-choice .rows button { display: grid; grid-template-columns: 20px 1fr auto; column-gap: 7px; align-items: center; width: 100%; margin: 0 0 5px; padding: 6px 9px; text-align: left;
+  border: 1px solid #d4127a55; border-radius: 4px; background: #2a1222; color: inherit; font: 600 13px/1.25 system-ui, sans-serif; cursor: pointer; }
+#race-end-choice .rows button small { grid-column: 2 / -1; font: 400 11.5px/1.3 system-ui, sans-serif; letter-spacing: 0; color: #d6cdb8; }
+#race-end-choice .rows button i { font-style: normal; color: var(--gold); }
+#race-end-choice .rows button.lit { border-color: var(--gold); background: #3f1c32; box-shadow: inset 0 0 0 1px var(--gold); }
+#race-end-choice .rows button:hover, #race-end-choice .rows button:focus-visible { background: #4a1838; }
+#race-end-choice kbd, #race-end-tip kbd { display: inline-block; min-width: 9px; padding: 1px 5px; border-radius: 4px; background: #f3ead6; color: #14201f; font: 700 11px/1.35 system-ui, sans-serif; text-align: center; }
+#race-end-choice kbd:empty { visibility: hidden; }
+#race-end-choice:not([data-hand="keys"]) .rows kbd { display: none; }
+#race-end-choice:not([data-hand="keys"]) .rows button { grid-template-columns: 1fr auto; }
+#race-end-choice:not([data-hand="keys"]) .rows button small { grid-column: 1 / -1; }
+#race-end-choice .foot { flex: none; padding-top: 6px; color: #d6cdb8; font: 400 11.5px/1.75 system-ui, sans-serif; }
+#race-end-choice .foot:empty { display: none; }
+#race-end-tip { position: absolute; left: 24px; top: 72px; padding: 8px 12px; border-radius: 6px; background: var(--panel); border-left: 3px solid #d4127a; color: #fff4d7; font: 600 13px/1.4 system-ui, sans-serif; z-index: 6; }
+/* (the list has the next race and the rematch: the card's own buttons for them step back; "Back to the shift" and a rival's rematch stay.
+   The offer of a mission stands where the list is, and the hint for the Race button says what the list says) */
+body:has(#race-end-choice) :is(#race-next, #race-rematch, #mission-offer, #race-start-hint, #race-end-tip) { display: none !important; }
+/* (a low window: over the small map, or no row would fit) */
+@media (max-height: 560px) { #race-end-choice { bottom: 16px; z-index: 34; } } /* (under the Menu, 35) */
+@media (pointer: coarse) {
+  #race-end-choice { top: max(10px, env(safe-area-inset-top)); bottom: max(10px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); width: min(330px, calc(100vw - 24px)); max-height: none; z-index: 34; background: #14201ff2; }
+  #race-end-choice .rows button { min-height: 44px; }
+  #race-end-choice .head button { width: 44px; height: 44px; }
+  body:has(#race-end-choice) :is(#touch, #touch-interact, #caption-toggle, #navcard) { visibility: hidden; }
+}
 #race-card-timer { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #d4127a; }
 /* Dax's chase after a race (race/story.js chaseHud). */
 #race-chase {
@@ -847,9 +882,11 @@ body:has(#race-status:not([hidden])) #sticky-toast small { font-size: 10px; }
 /* The opening menu stays anchored over the city and scrolls within short viewports. */
 #loading-view { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 html:not(.loading-photo-again) body:not(.city-shown) #world canvas { visibility: hidden; }
+/* What the game's parts add to the first page while somebody still looks at it (load-time/early-game.mjs hideAdded). */
+[data-behind] { display: none !important; }
 /* The loading photo (menu-starts/loading-photo.mjs): the start's picture alone with a thin bar at the bottom, in front of
    everything, until the game behind it is ready to be seen. Then it fades (.loading-photo-out, FADE_MS there). It comes back
-   (.loading-photo-again) while the game puts the player in another part of the city. */
+   (.loading-photo-again) while the game puts the player in another part of the city, and at a start before the city is complete. */
 html.loading-photo #loading-view, html.loading-photo-out #loading-view { position: fixed; z-index: 70; }
 html.loading-photo-again #loading-view { animation: photo-in .25s ease-out; }
 @keyframes photo-in { from { opacity: 0; } }
@@ -859,11 +896,13 @@ html.loading-photo :is(#intro, #vignette) { opacity: 0; visibility: hidden; }
 html.loading-photo #vignette { transition: opacity .3s ease-out, visibility 0s .3s; }
 html.loading-photo-out :is(#intro, #vignette) { transition: opacity .45s ease-out; }
 html.loading-photo-out #loading-view { opacity: 0; transition: opacity .45s ease-in-out; }
+/* (the city is complete while the start menu still stands: it comes in over the photo there) */
+html.photo-behind-out #world canvas { animation: photo-in .45s ease-in-out; }
 #load-dock { position: fixed; z-index: 71; inset: auto 0 max(env(safe-area-inset-bottom), clamp(18px, 6vh, 56px)); width: min(300px, 44vw); margin: 0 auto; pointer-events: none; }
 #load-dock::before { content: ''; position: fixed; inset: auto 0 0; height: 24vh; background: linear-gradient(0deg, #04101899, transparent); }
 #load-dock #load-bar { position: relative; height: 4px; margin: 0; background: #ffffff47; box-shadow: none; }
 #load-dock #load-retry { position: relative; display: block; min-height: 44px; margin: 14px auto 0; padding: 0 22px; border: 1px solid #ffffff80; border-radius: 22px; background: #172326d9; color: #fff8e5; font-weight: 600; pointer-events: auto; }
-/* (on the way to another place nothing measures the wait: a light runs along the line) */
+/* (when it comes back nothing measures the wait: a light runs along the line) */
 html.loading-photo-again #load-dock::after { content: ''; display: block; height: 4px; border-radius: 3px; background: linear-gradient(90deg, transparent, var(--gold), transparent) no-repeat 0 / 40% 100% #ffffff47; animation: load-run 1.1s ease-in-out infinite; }
 @keyframes load-run { from { background-position: -66% 0; } to { background-position: 166% 0; } }
 html.loading-photo-out #load-dock { opacity: 0; transition: opacity .45s ease-out; }
@@ -1812,6 +1851,9 @@ body.city-shown #intro.grid-start:not(.grid-options, .choosing) #load-status[hid
 #intro.grid-start.choosing:not(.grid-options) .start-panel { position: static; width: min(350px, 100%); }
 #intro.grid-start.choosing:not(.grid-options) :is(.grid-controls,.mc-hint,.touch-guide,#load-status,#load-bar),
 #intro:not(.choosing) #platforms { display: none; }
+/* The front keeps Start race simple: the game's full trainer row (heart rate, Zwift, pedal feel) lives in Options; the front's
+   own Connect your trainer is trainer/front.js (issue 744). */
+#intro.grid-start:not(.grid-options) .trainer-start { display: none !important; } /* (its own style says display: flex) */
 #intro.grid-start.choosing:not(.grid-options) #early-race:not(.waiting)::before {
   background: currentColor; clip-path: polygon(10% 0,100% 50%,10% 100%); transform: none; width: 17px; height: 19px;
 }
@@ -1897,3 +1939,8 @@ body:has(#pg-arrow.way:not([hidden])) #district-name { top: max(244px, 32vh); }
   100% { opacity: 0; clip-path: inset(-20% -5% -20% 0); }
 }
 @media (prefers-reduced-motion: reduce) { #district-name { animation: none; } }
+/* A short window keeps the start front's trainer row to its first button (Connect smart trainer); heart rate and Zwift
+   stay in Options there, so Start race keeps its place under the title (first-race e2e at 480x300). trainer/index.js */
+@media (max-height: 460px) {
+  #intro:not(.grid-options) .trainer-start :is(#trainer-start-hr, #trainer-start-zwift) { display: none; }
+}

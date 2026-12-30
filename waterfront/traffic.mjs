@@ -15,6 +15,7 @@ import { circleBlockedBand, meshGroundHeight } from '../src/sim/world.ts';
 import { advanceCab, tourInput, DT } from './journey.mjs';
 import { CAR_FREE_EDGES } from './car-free.mjs';
 import { drivingRule } from './intersections.mjs';
+import { runSteps } from './air-perf/steps.mjs';
 import { makeRoute } from './route.mjs';
 
 const spacing = [64, 305, 703.27, 1237.65, 1697.65, 2307.65, 3057.65, 3807.65, 4777.65, 5277.65, 5777.65];
@@ -605,16 +606,15 @@ const leadsOn = (exits, exit, dead) => (exits.get(exit.to) ?? []).some((on) => o
 // The exits that lead nowhere: onto a blocked street, or to a node with no way on but back (a cul-de-sac, the
 // edge of the map), and every exit that leads only to those.
 export function deadExits(exits, blocked) {
-  const dead = new Set();
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (const list of exits.values()) for (const exit of list) {
-      if (dead.has(exit)) continue;
-      if (!blocked.has(exit.edge.id) && leadsOn(exits, exit, dead)) continue;
-      dead.add(exit);
-      changed = true;
-    }
+  const dead = new Set(), into = new Map(), ask = [];
+  // An exit is asked about once, and again only when a way on from its far end has turned out dead.
+  const add = (exit) => { dead.add(exit); ask.push(exit); };
+  for (const list of exits.values()) for (const exit of list) {
+    if (!into.has(exit.to)) into.set(exit.to, []);
+    into.get(exit.to).push(exit);
+    if (blocked.has(exit.edge.id) || !leadsOn(exits, exit, dead)) add(exit);
   }
+  while (ask.length) for (const exit of into.get(ask.pop().from) ?? []) if (!dead.has(exit) && !leadsOn(exits, exit, dead)) add(exit);
   return dead;
 }
 /**
@@ -647,10 +647,13 @@ export function bodyOverlap(a, ma, b, mb, slim = 0.96) {
 const hash = (n) => { let h = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); return (h ^ (h >>> 16)) >>> 0; };
 
 /** `ambientCars`: how many cars to keep round the player (off the tour and out of a race). Each one drawn costs the graphics chip: a phone keeps the default. */
-export function createTraffic(world, route, roads, intersections, { ambientCars = AMBIENT_CARS } = {}) {
-  const vehicles = [],
-    plans = [...sideRoutes(route, roads), ...waterfrontRoutes(route, roads), ...neighborhoodRoutes(roads)];
+export const createTraffic = (...args) => runSteps(trafficSteps(...args));
+/** The same in steps, for a start that rests between them (air-perf/steps.mjs): the routes, the streets' exits, each car. */
+export function* trafficSteps(world, route, roads, intersections, { ambientCars = AMBIENT_CARS } = {}) {
+  const vehicles = [], plans = [];
+  for (const routes of [() => sideRoutes(route, roads), () => waterfrontRoutes(route, roads), () => neighborhoodRoutes(roads)]) { plans.push(...routes()); yield; }
   const streets = streetExits(roads), { exits, byId, nodes, far } = streets;
+  yield;
   // Streets a car could not get along (something stands in the road there: learned when a car is stuck with
   // nothing ahead of it), and with them every exit that leads nowhere. No car is sent that way again.
   // The car-free streets count as such from the start (car-free.mjs): cars still cross them where an open street does.
@@ -727,9 +730,10 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
     const { route: next, added } = streetsAhead(edge, forward ? edge.points : edge.points.slice().reverse(), forward ? edge.a : edge.b, forward ? edge.b : edge.a, v.home);
     return added > 40 ? next : null;
   }
-  function reset() {
+  const reset = () => runSteps(refill());
+  function* refill() {
     vehicles.length = 0;
-    plans.forEach(({ path, s, kind = 'side street', cruise: limit }, i) => {
+    for (const [i, { path, s, kind = 'side street', cruise: limit }] of plans.entries()) {
       const cruise = limit ?? 8.5 + (i % 4);
       const state = startPose(path, s, i === 0 ? 5 : cruise);
       vehicles.push({
@@ -760,7 +764,8 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
         rules: rulesFor(path),
         ruleState: {},
       });
-    });
+      yield;
+    }
   }
   const offMap = (v) => Math.abs(v.state.x) > 5e4 || Math.abs(v.state.z) > 5e4;
   function nearby(player) {
@@ -1186,6 +1191,6 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   function putBack(pairs) {
     for (const [v, c] of pairs) if (!v.taken) { if (seenAt(c)) leave(v); else v.state = c; }
   }
-  reset();
+  yield* refill();
   return { vehicles, reset, nearby, overhead, update, lend, giveBack, scene, streets, wayAt, seenAt, putBack, close, open };
 }

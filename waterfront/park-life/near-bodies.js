@@ -8,7 +8,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { CROWD_FILES } from '../../src/render/crowd-humans.ts';
 import { crowdPrototype } from '../../src/render/crowd-prototypes.ts';
-import { compactCrowdAvatar } from '../../src/render/crowd-avatar-compact.ts';
+import { compactCrowdAvatar, onlyRead } from '../../src/render/crowd-avatar-compact.ts';
 import { HumanFeet } from '../../src/render/human-feet.ts';
 import { HAIR_ALPHA_CUT } from '../../src/render/player-body.ts';
 import { discoLook, discoWardrobe } from '../promenade/disco.mjs';
@@ -40,7 +40,8 @@ export const outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];
 
 export function parkPrint(m) {
   if (m.kind !== 'adult' || m.sport || m.vest || m.skates || m.role === 'runner' || m.role === 'skater') return null;
-  return discoLook(m.seed, outfitOf(m), m.role === 'dancer');
+  // the Haight's drummers and dancers always wear the 1970s prints
+  return discoLook(m.seed, outfitOf(m), m.role === 'dancer' || m.hippie === true);
 }
 
 // One set of outfits for every place in the city: url -> { state, tries, at, gltf, height }.
@@ -60,7 +61,7 @@ function load(url) {
     return new Uint8Array(await r.arrayBuffer());
   };
   crowdPrototype(url, read, async (bytes) => {
-    loader ??= createGltfLoader();
+    loader ??= createGltfLoader().register(onlyRead);
     const gltf = await loader.parseAsync(bytes.buffer, '');
     try { await compactCrowdAvatar(gltf.scene, { alphaTest: HAIR_ALPHA_CUT, side: T.FrontSide }); } catch { /* keep the authored primitives */ }
     return gltf;

@@ -39,7 +39,7 @@ const SHADOW_M = 100;
 const LAZY_M = 62, LAZY_EVERY = 3, FARTHER_M = 110, FARTHER_EVERY = 5;
 /** Things a hand closes around. */
 const HELD_UPRIGHT = new Set(['cup', 'cone', 'bottle']);
-const SMALL_PROPS = new Set(['cup', 'phone', 'sandwich', 'bottle', 'bowl', 'plate', 'watermelon', 'cone', 'ball', 'tennis', 'camera', 'headphones', 'headset']);
+const SMALL_PROPS = new Set(['cup', 'phone', 'sandwich', 'bottle', 'bowl', 'plate', 'watermelon', 'cone', 'ball', 'tennis', 'camera', 'headphones', 'headset', 'taco']);
 /** The park ground images and the Panhandle lawn are drawn 7.5 to 9.5 cm over the terrain. */
 const LIFT = 0.085;
 let instance = null;
@@ -66,7 +66,10 @@ export function behind(g, view) {
 
 /** The one per-frame hook. */
 export function parkLife(scene, ground, dt, camera, state = {}) {
-  if (!instance || instance.scene !== scene) instance = createParkLife(scene, ground);
+  if (!instance || instance.scene !== scene) {
+    instance = createParkLife(scene, ground);
+    if (state.unseen) return instance; // (behind the loading photo: their bodies in the next frame, the two together take a tenth of a second)
+  }
   instance.update(dt, camera, state);
   return instance;
 }
@@ -75,14 +78,24 @@ export function parkLife(scene, ground, dt, camera, state = {}) {
 export const eventVisitors = () => instance?.visitors() ?? [];
 export const parkFolks = () => instance?.folks() ?? [];
 
-export function createParkLife(scene, ground) {
-  const root = new T.Group(); root.name = 'park life'; scene.add(root);
+/** What this visit has of the park people. */
+function visit() {
   const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
   // low quality mode (?quality=low, as main.js decides it) halves the live groups and the skinned bodies
-  const low = params.get('quality') === 'low', caps = liveCaps(low);
+  const low = params.get('quality') === 'low';
   // The street acts (?busy=0: without them) share their streets with the sidewalk crowd's own skinned bodies: only the nearest few are skinned.
-  const acts = !low && params.get('busy') !== '0';
-  const groups = placeGroups(acts ? PLAN : PLAN.filter((p) => !p.act), { low }).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));
+  return { params, low, acts: !low && params.get('busy') !== '0' };
+}
+let places = null;
+const placesFor = ({ acts, low }) => placeGroups(acts ? PLAN : PLAN.filter((p) => !p.act), { low });
+/** main.js, when this code has come: the places are looked for in a task of their own (40 ms), not in the frame that shows the first of them. */
+export function findPlaces() { places = placesFor(visit()); }
+
+export function createParkLife(scene, ground) {
+  const root = new T.Group(); root.name = 'park life'; scene.add(root);
+  const { params, low, acts } = visit(), caps = liveCaps(low);
+  const groups = (places ?? placesFor({ acts, low })).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));
+  places = null;
   let figures = null, props = null, shadows = null, near = null, awake = false, frame = 0;
   let standing = [], visitors = [], folks = [], clock = 0, louds = [], promenade = null, sidewalk = null;
   const scan = { age: SCAN, size: -1, x: 0, z: 0, list: [], was: [], nearest: Infinity };

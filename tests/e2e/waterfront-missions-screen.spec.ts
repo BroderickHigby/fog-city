@@ -18,7 +18,7 @@ const standIn = `
   requestAnimationFrame(frame);
   window.__screen = { hud, rows: MISSIONS, pressed };
 `;
-const COMPUTERS = [[1280, 720, 0, 0, 0, 0], [1000, 620, 0, 0, 0, 0]] as unknown as readonly PhoneScreen[], MINE = ["getaway", "robotaxi", "bomb"];
+const COMPUTERS = [[1280, 720, 0, 0, 0, 0], [1000, 620, 0, 0, 0, 0]] as unknown as readonly PhoneScreen[], MINE = ["getaway", "robotaxi", "bomb", "heist"];
 /** Tablets on their side and upright, with the app's whole screen: the status line above, the home line below. */
 const TABLETS = [[1180, 820, 24, 0, 20, 0], [1366, 1024, 24, 0, 20, 0], [1024, 768, 20, 0, 0, 0], [820, 1180, 24, 0, 20, 0], [744, 1133, 24, 0, 20, 0]] as unknown as readonly PhoneScreen[];
 /** What a thumb needs. (On a phone held upright the start card stands over the small map, for the three seconds that it is up.) */
@@ -89,7 +89,7 @@ async function look(page: Page, screens: readonly PhoneScreen[], hold: (s: Phone
 test("a mission's cards on a computer: nothing cut off, nothing on a button, eight words at most", async ({ page }) => {
   const errors = await open(page);
   const goals = await page.evaluate((mine) => (window as any).__screen.rows.filter((r: any) => mine.includes(r.id)).map((r: any) => r.goal), MINE);
-  expect(goals).toHaveLength(3);
+  expect(goals).toHaveLength(MINE.length);
   for (const goal of goals) expect(goal.split(/\s+/).length, goal).toBeLessThanOrEqual(8);
   const hold = (s: PhoneScreen) => page.setViewportSize({ width: s[0], height: s[1] });
   await look(page, COMPUTERS, hold);
@@ -144,6 +144,20 @@ test("Bomb on board: too slow turns the speed red and it is the largest number, 
   await expect(page.locator("#mission-card b")).toHaveText("Stay above 70!");
 });
 
+test("while the start card says where to go, the arrow points and says nothing", async ({ page }) => {
+  await open(page);
+  const arrow = page.locator("#mission-hud .arrow");
+  await page.evaluate(() => {
+    const { hud, rows } = (window as any).__screen;
+    hud.clear(); hud.card(rows.find((r: any) => r.id === "heist"), "Dax hides his gold on Alcatraz"); hud.target({ x: 400, z: -900, label: "Pier 33" });
+  });
+  await expect(arrow).toBeVisible();
+  await expect(page.locator("#mission-card b")).toHaveText("Get to Pier 33!");
+  expect(await arrow.textContent()).toBe("");
+  await page.evaluate(() => (window as any).__screen.hud.go("GO!"));
+  await expect(arrow).toHaveText(/^Pier 33 · 0\.6 mi$/);
+});
+
 test("the buttons of a mission do what they say", async ({ page }) => {
   await open(page);
   await show(page, "getaway", "drive");
@@ -154,4 +168,39 @@ test("the buttons of a mission do what they say", async ({ page }) => {
   await page.getByRole("button", { name: /^Next: / }).click();
   await page.getByRole("button", { name: "Drive on" }).click();
   expect(await page.evaluate(() => (window as any).__screen.pressed)).toEqual(["stop", "retry", "next", "close"]);
+});
+
+// (Issue 518: a card with two buttons gave the controller only the big one, so "Again" beside "Next: ..." needed the mouse.)
+test("with a controller in hand each button of the result wears its own: A the big one, Y the other", async ({ page }) => {
+  const errors = await open(page);
+  const texts = () => page.locator("#mission-result .row button").allTextContents(), caps = page.locator("#mission-result .btn-cap");
+  const press = (what: string) => page.evaluate((w) => (window as any).__screen.hud.press(w), what);
+  const has = (what: string) => page.evaluate((w) => (window as any).__screen.hud.has(w), what);
+  await show(page, "getaway", "won");
+  await expect(caps).toHaveCount(0); // (the keys: as it was)
+  const hold = (down: boolean) => page.evaluate((pressed) => {
+    navigator.getGamepads = () => [{ connected: true, axes: [0, 0, 0, 0], buttons: [{ pressed, value: Number(pressed) }] } as unknown as Gamepad];
+  }, down);
+  await hold(true); // (the player takes it up while the card stands there)
+  await expect(caps).toHaveText(["Y", "A"]);
+  await hold(false);
+  expect(await texts()).toEqual(["Again Y", expect.stringMatching(/^Next: .+ A$/)]);
+  await expect(page.locator("#mission-result button.main")).toHaveText(/^Next: .+ A$/);
+  expect(await has("second")).toBe(true); // (a press of Y from a car that still drives is the card's: pad-buttons.mjs cardY)
+  expect([await press("second"), await press("main")]).toEqual([true, true]);
+  // Lost: "Retry" is the big one, and the next mission stands beside it.
+  await show(page, "getaway", "lost");
+  await expect(caps).toHaveText(["A", "Y"]);
+  expect([await press("main"), await press("second")]).toEqual([true, true]);
+  // One button only: Y has nothing to press, and stays the door of the car.
+  await page.evaluate(() => { const { hud, rows } = (window as any).__screen; hud.clear(); hud.card(rows[0]); hud.result(rows[0], { won: false, title: "Caught!", stars: 0, cents: 0, lines: [] }); });
+  await expect(caps).toHaveText(["A"]);
+  expect([await has("main"), await has("second")]).toEqual([true, false]);
+  expect(await press("second")).toBe(false);
+  expect(await page.evaluate(() => (window as any).__screen.pressed)).toEqual(["retry", "next", "retry", "next"]);
+  // The keys again: the buttons say their words alone.
+  await page.keyboard.press("Shift");
+  await expect(caps).toHaveCount(0);
+  expect(await texts()).toEqual(["Retry"]);
+  expect(errors).toEqual([]);
 });
