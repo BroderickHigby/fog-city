@@ -12,7 +12,7 @@ import { writeOpeningCab } from './load-time/cab-pack.mjs';
 import { writeGridFleet } from './load-time/grid-fleet.mjs';
 import { writeWalkingDog } from './load-time/dog-pack.mjs';
 import { packPictures } from './load-time/small-pictures.mjs';
-import { smallPictures } from '../scripts/assets/small-pictures.mjs';
+import { singlePictures, smallPictures } from '../scripts/assets/small-pictures.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
 import { sizeOpeningPlan, wireSize } from './load-time/opening-plan.mjs';
 import { firstStartText } from './menu-starts/first-start.mjs';
@@ -150,6 +150,12 @@ const walkingDog = await writeWalkingDog(path.join(outDir, 'assets'));
 const pictures = await smallPictures(), picturePack = packPictures(pictures);
 const pictureFile = 'small-pictures-' + createHash('sha256').update(picturePack).digest('hex').slice(0, 8) + '.bin';
 await fs.writeFile(path.join(outDir, 'assets', pictureFile), picturePack);
+// (those that only a few starts wear: one file each, small-<name>-<hash>.webp, which the gate lets through at once)
+const singles = Object.fromEntries(await Promise.all((await singlePictures()).map(async ([key, bytes]) => {
+  const file = `small-${key.replace(/^asset:|\.\w+$/g, '')}-${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.webp`;
+  await fs.writeFile(path.join(outDir, 'assets', file), bytes);
+  return [key, './assets/' + file];
+})));
 const dogImport = '../assets/walking-dog.glb?url', dogModule = '\0packed-walking-dog';
 let dogSwapped = false;
 // Every import() of the game goes through Vite's preload helper. There, a module that does not arrive is asked for
@@ -164,7 +170,7 @@ await build({
   define: {
     __OPENING_CAB__: JSON.stringify(await writeOpeningCab(path.join(outDir, 'assets'))),
     __GRID_FLEET__: JSON.stringify(await writeGridFleet(source, path.join(outDir, 'assets'))),
-    __SMALL_PICTURES__: JSON.stringify({ file: './assets/' + pictureFile, keys: pictures.map(([key]) => key) }),
+    __SMALL_PICTURES__: JSON.stringify({ file: './assets/' + pictureFile, keys: pictures.map(([key]) => key), singles }),
   },
   plugins: [{
     name: 'packed-walking-dog',

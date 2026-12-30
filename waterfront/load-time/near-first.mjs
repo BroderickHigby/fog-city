@@ -149,6 +149,8 @@ export function createNearFirst({ policy, rules, viewer, way = () => null, stand
     /** Does everything go? And a promise that resolves then. */
     get open() { return open; },
     opened,
+    /** Is the line so slow that only what the loading picture waits for goes behind it? (Until somebody knows its speed it counts as quick.) */
+    get slow() { return slow(); },
     /** May one more file of the rest of the city go now? */
     get room() { return open && rest < REST_AT_ONCE && (flying.size === 0 || now() - movedAt > stuckMs()); },
     /**

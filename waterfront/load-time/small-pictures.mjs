@@ -7,6 +7,9 @@
 // city is built with the copies. A copy is a Blob with one more thing on it, full(): it asks for the whole file, which then
 // waits for its turn like any other held file. The texture gate calls it once something wears the copy, and changes the
 // pictures one by one (waterfront/air-perf/texture-gate.js).
+//
+// Some places wear large pictures of their own: the start at North Beach waited for 4 MB of decks, sheds and boat clubs. Their
+// copies are files of their own, and only a slow line brings them first (`singles`).
 
 /**
  * [[key, bytes, whole], ...] -> one file: the length of its list (four bytes), the list as JSON [[key, at, length, whole], ...],
@@ -34,19 +37,34 @@ export function readPictures(buffer) {
 /**
  * `keys`: what the file holds (policy.mjs assetKey). `load()`: the file's bytes, asked for with the first picture.
  * `on()`: may the copies be used now?
+ * `singles`: { key: address }, copies of pictures that only a few starts wear, each a file of its own, and `loadSingle(address)`: its Blob. They are worn
+ * while `slow()` says that the line is slow; on a quick one the start waits for the pictures themselves. That is asked once for each picture, with the
+ * first question about it: the loading picture either waits for a picture or for its copy, and this must not change while the picture is on its way.
  */
-export function createSmallPictures({ keys = [], load, on = () => true }) {
-  const known = new Set(keys);
+export function createSmallPictures({ keys = [], load, singles = {}, loadSingle, slow = () => false, on = () => true }) {
+  const known = new Set(keys), single = (key) => Object.hasOwn(singles, key), worn = new Map(), loaded = new Map();
   let pack = null, failed = false;
+  const has = (key) => {
+    if (!single(key)) return known.has(key) && !failed;
+    if (!worn.has(key)) worn.set(key, slow());
+    return worn.get(key);
+  };
+  const copy = async (key) => {
+    if (!single(key)) {
+      pack ??= load().then(readPictures).catch((error) => { failed = true; throw error; });
+      return (await pack).get(key);
+    }
+    if (!loaded.has(key)) loaded.set(key, loadSingle(singles[key]).then((blob) => ({ blob, whole: false })).catch((error) => { worn.set(key, false); throw error; }));
+    return loaded.get(key);
+  };
   return {
     /** Is there a copy, and is its full picture still to come? */
-    has: (key) => known.has(key) && !failed && on(),
+    has: (key) => on() && has(key),
     /** The copy. `full()` gets the whole file's Blob; it is called once at most, when something wears the copy. */
     async get(key, full) {
-      pack ??= load().then(readPictures).catch((error) => { failed = true; throw error; });
-      const { blob, whole } = (await pack).get(key);
+      const { blob, whole } = await copy(key);
       let coming = null;
-      if (!whole) blob.full ??= () => (coming ??= full().then((file) => { known.delete(key); return file; }));
+      if (!whole) blob.full ??= () => (coming ??= full().then((file) => { known.delete(key); worn.set(key, false); return file; }));
       return blob;
     },
     /** Did the file not come? The full pictures are then used, as they come. */

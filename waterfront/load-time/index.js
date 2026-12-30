@@ -92,12 +92,17 @@ let playable = false, ahead = false, inflight = 0, lastMove = 0, viewer = null;
 const stalled = [], log = { started: 0, held: 0, released: 0, done: 0 };
 // The pictures of the start view come as small copies first, on every device (./small-pictures.mjs; not where the texture gate cannot change a picture
 // later). The loading picture waits for the file that has them: the pictures themselves come last of all files.
-const SMALL = typeof __SMALL_PICTURES__ === 'undefined' ? null : __SMALL_PICTURES__; // { file, keys } (waterfront/build.mjs)
+const SMALL = typeof __SMALL_PICTURES__ === 'undefined' ? null : __SMALL_PICTURES__; // { file, keys, singles } (waterfront/build.mjs)
 const small = createSmallPictures({
   keys: SMALL?.keys,
   load: () => street.track(fetch(SMALL.file, { priority: 'low' }).then((answer) => {
     if (!answer.ok) throw Error('Small pictures: ' + answer.status);
     return answer.arrayBuffer();
+  })),
+  singles: SMALL?.singles, slow: () => street.slow,
+  loadSingle: (url) => street.track(fetch(url, { priority: 'high' }).then((answer) => {
+    if (!answer.ok) throw Error('Small picture: ' + answer.status);
+    return answer.blob();
   })),
   on: () => ON && Boolean(globalThis.__fcFullLater),
 });

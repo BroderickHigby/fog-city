@@ -56,6 +56,25 @@ export const SMALL_PICTURES = Object.freeze({
   ...Object.fromEntries(['broadleaf', 'conifer'].flatMap((leaf) => ['', '-normal'].map((kind) => [plant('leaf-atlas-' + leaf + kind), [512, 45]]))),
   ...Object.fromEntries(['smooth', 'furrow', 'plane', 'lenticel', 'fibrous', 'plated'].flatMap((bark) => ['', '-normal'].map((kind) => [plant('bark-' + bark + kind), [256, 45]]))),
 });
+const deck = (name) => 'waterfront/deck-surfaces/' + name + '.webp', wharf = (name) => 'waterfront/hyde-pier/' + name + '.webp';
+/**
+ * The same for large pictures that only a few starts wear: their loading picture waited for them, 4 MB at North Beach. In the release each copy is a file of
+ * its own, and only a slow line brings it before the picture (`singles` in waterfront/load-time/small-pictures.mjs). Only pictures that T.TextureLoader
+ * gets and that nobody reads the pixels of.
+ */
+export const SINGLE_PICTURES = Object.freeze({
+  // the decks and yards of the waterfront, 4 m of them in one picture
+  ...Object.fromEntries(['timber-deck_albedo', 'timber-deck_normal', 'marine-concrete_albedo', 'marine-concrete_normal', 'marine-concrete_orm',
+    'pier-asphalt_albedo', 'pier-asphalt_normal', 'pier-asphalt_orm'].map((name) => [deck(name), [512, 45]])),
+  // Aquatic Park, the Hyde Street Pier and Pier 45 (North Beach)
+  ...Object.fromEntries(['clubs-dock', 'clubs-shingles', 'clubs-siding', 'cobblestones', 'cobblestones-normal', 'pier-lettering'].map((name) => [wharf(name), [512, 45]])),
+  ...Object.fromEntries(['clubs-decals', 'visitor-masonry', 'visitor-frontage'].map((name) => [wharf(name), [768, 45]])), // (many parts in one picture)
+  [wharf('magnolia')]: [256, 45], 'waterfront/pier45/sheds-materials.webp': [1024, 45], 'waterfront/pier45/crab-sign.webp': [256, 45],
+  // brick near the Ferry Building, the two bazaars in Chinatown, the ground of Alamo Square (Fillmore Street)
+  'waterfront/ballpark/textures/brick-color.webp': [512, 45], 'waterfront/ballpark/textures/brick-normal.webp': [512, 45],
+  ...Object.fromEntries(['sing-chong-california', 'sing-chong-grant', 'sing-fat-grant'].map((name) => [`waterfront/district-landmarks/surfaces/${name}.webp`, [400, 50]])),
+  'waterfront/alamo-square/park-ground.webp': [1024, 45],
+});
 /** Files that wear another file's copy: at Low the windows read sheets of 1,024 pixels (src/render/window-atlas.ts). */
 export const SAME_COPY = Object.freeze(Object.fromEntries(['day', 'night'].map((time) => [facade(`window-atlas-${time}-1k`), facade('window-atlas-' + time)])));
 /** Bump when the method changes: every copy is then made again. */
@@ -69,20 +88,25 @@ export const copyName = (source, bytes, [px, quality]) =>
 /** What the page asks for (waterfront/load-time/policy.mjs assetKey): a path under public/, or a file that the build names itself. */
 export const pictureKey = (source) => (source.startsWith('public/') ? source.slice('public/'.length) : 'asset:' + path.basename(source));
 
-/** [[key, bytes, whole], ...] for the build. A copy that is missing or out of date stops it. */
+/** Each source's copy (or the file itself). One that is missing or out of date stops the build. */
+const copiesOf = async (pictures) => new Map(await Promise.all(Object.entries(pictures).map(async ([source, how]) => {
+  const bytes = await readFile(path.join(ROOT, source));
+  if (!how) return [source, bytes];
+  try {
+    return [source, await readFile(path.join(SMALL_PICTURES_DIR, copyName(source, bytes, how)))];
+  } catch {
+    throw Error('No small copy of ' + source + ' as it is now: run node scripts/assets/small-pictures.mjs');
+  }
+})));
+/** [[key, bytes, whole], ...] for the build: the copies of the start view, which go into one file. */
 export async function smallPictures() {
-  const made = new Map(await Promise.all(Object.entries(SMALL_PICTURES).map(async ([source, how]) => {
-    const bytes = await readFile(path.join(ROOT, source));
-    if (!how) return [source, bytes];
-    try {
-      return [source, await readFile(path.join(SMALL_PICTURES_DIR, copyName(source, bytes, how)))];
-    } catch {
-      throw Error('No small copy of ' + source + ' as it is now: run node scripts/assets/small-pictures.mjs');
-    }
-  })));
+  const made = await copiesOf(SMALL_PICTURES);
   for (const [source, other] of Object.entries(SAME_COPY)) made.set(source, made.get(other));
   return [...made].map(([source, bytes]) => [pictureKey(source), bytes, SMALL_PICTURES[source] === null]);
 }
+
+/** [[key, bytes], ...] for the build: the copies that are files of their own. */
+export const singlePictures = async () => [...await copiesOf(SINGLE_PICTURES)].map(([source, bytes]) => [pictureKey(source), bytes]);
 
 async function make(source, bytes, [px, quality], out, work) {
   let input = path.join(ROOT, source);
@@ -95,7 +119,7 @@ async function make(source, bytes, [px, quality], out, work) {
 async function main() {
   const check = process.argv.includes('--check'), have = new Set(await readdir(SMALL_PICTURES_DIR).catch(() => []));
   const want = new Map();
-  for (const [source, how] of Object.entries(SMALL_PICTURES)) if (how) {
+  for (const [source, how] of Object.entries({ ...SMALL_PICTURES, ...SINGLE_PICTURES })) if (how) {
     const bytes = await readFile(path.join(ROOT, source));
     want.set(copyName(source, bytes, how), [source, bytes, how]);
   }
@@ -115,7 +139,8 @@ async function main() {
     }));
   } finally { await rm(work, { recursive: true, force: true }); }
   for (const name of old) await rm(path.join(SMALL_PICTURES_DIR, name));
-  const all = await smallPictures();
-  console.log(`${missing.length} made, ${old.length} removed; ${all.length} pictures, ${Math.round(packPictures(all).length / 1000)} kB`);
+  const all = await smallPictures(), singles = await singlePictures();
+  console.log(`${missing.length} made, ${old.length} removed; ${all.length} pictures, ${Math.round(packPictures(all).length / 1000)} kB; ${
+    singles.length} files of their own, ${Math.round(singles.reduce((sum, [, bytes]) => sum + bytes.length, 0) / 1000)} kB`);
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
