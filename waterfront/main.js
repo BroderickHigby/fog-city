@@ -3640,7 +3640,9 @@ async function start() {
     const navigating = fare?.parkRide && fareTarget(fare) && !walking.player && !riding;
     // (no words while driving: F gets out at any speed, the F prompt shows once stopped; the menu has "Jump out")
     const idleHint = !walking.player && actPrompt.action === 'jump';
-    if (navigating || idleHint || walking.riding) actPromptView.hide();
+    // (the controls row at the bottom already says F/Y Get out or Get in: the same words above the car once more are left out, control-hints/bar.js)
+    const inRow = (controlBar.shows('door') || controlBar.shows('get-in')) && /^F · Get (out|in)$/.test(actPrompt.label);
+    if (navigating || idleHint || walking.riding || inRow) actPromptView.hide();
     else actPromptView.set(inHand(actPrompt.label), Boolean(actPrompt.action));
     const action = $('touch-interact');
     action.hidden = !actPrompt.action || actPrompt.action === 'jump';
