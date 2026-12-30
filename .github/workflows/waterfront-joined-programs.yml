@@ -1,0 +1,71 @@
+name: Joined graphics programs on an Apple chip
+# In Chrome on an Apple chip the start joins the pixel texts of the game's graphics programs, so that the chip has fewer of them to make
+# (waterfront/load-time/joined-pixels.mjs). This draws each joined program beside its own one on one of GitHub's Macs, in Chrome, with the
+# Mac's own graphics chip, and compares every pixel (scripts/qa/waterfront/joined-programs.mjs). First it says how long the chip takes to
+# make the programs that the loading photo waits for, own and joined. All other machines of GitHub draw in software.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/waterfront-joined-programs.yml
+      - scripts/qa/waterfront/joined-programs.*
+      - waterfront/load-time/glsl.mjs
+      - waterfront/load-time/joined-pixels.mjs
+      - waterfront/load-time/program-files.mjs
+      - waterfront/load-time/program-list.mjs
+      - waterfront/load-time/programs.json
+  # (a trial before the pull request: which of GitHub's Macs can be had)
+  push:
+    branches: [claude/project-thread-67w99a]
+    paths: [.github/workflows/waterfront-joined-programs.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: waterfront-joined-programs-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  draw:
+    name: Draw them on ${{ matrix.mac }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-15, macos-14]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 45
+    env:
+      CHROMIUM_PATH: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+      CHIP: metal
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            .github
+            scripts/qa/waterfront
+            waterfront/load-time
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Which computer is this
+        run: |
+          sw_vers; sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+          system_profiler SPDisplaysDataType || true
+          "$CHROMIUM_PATH" --version
+      # (in turn, and each time without what the system kept of the programs from the time before)
+      - name: How long the chip takes to make the programs
+        run: |
+          kept="$(getconf DARWIN_USER_CACHE_DIR)"
+          for round in 1 2; do for texts in own joined; do
+            find "$kept" -type d -name 'com.apple.metal*' -print -prune -exec rm -rf {} + || true
+            COST=$texts node scripts/qa/waterfront/joined-programs.mjs ferry,market
+          done; done
+      - name: Draw each program both ways
+        if: ${{ !cancelled() }}
+        env:
+          JOBS: 2
+        run: node scripts/qa/waterfront/joined-programs.mjs

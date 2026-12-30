@@ -5,7 +5,10 @@
 // would not see a wrong one.
 //
 //   node scripts/qa/waterfront/joined-programs.mjs [ferry,market]     without names all starts (some 7 minutes on 4 cores; ferry alone 2)
-//   JOBS=3   pages at once
+//   JOBS=3       pages at once
+//   CHIP=metal   on the graphics chip of this computer, not on the software renderer. The game joins texts on Apple chips only, so GitHub draws them on one
+//                of its Macs when they change (.github/workflows/waterfront-joined-programs.yml)
+//   COST=own     says only how long this computer takes to make the programs that the loading photo waits for, one after the other: own or joined
 //
 // After programs.json was recorded again (program-list.mjs), or when the joining changes.
 import { readFileSync } from 'node:fs';
@@ -16,11 +19,11 @@ import { readPrograms, SWITCH } from '../../../waterfront/load-time/program-list
 
 /** Different pixel texts among the programs that the loading photo waits for, at most. */
 const MOST = { ferry: 110 }, MOST_ELSEWHERE = 95;
-const APART = 1e-3, NOTICED = 0.9, DRAWN = 0.05, JOBS = Number(process.env.JOBS) || 3;
+const APART = 1e-3, NOTICED = 0.9, DRAWN = 0.05, { CHIP, COST } = process.env, JOBS = COST ? 1 : Number(process.env.JOBS) || 3;
 
 const all = JSON.parse(readFileSync(new URL('../../../waterfront/load-time/programs.json', import.meta.url), 'utf8')), starts = process.argv[2]?.split(',') ?? Object.keys(all.starts);
 const page = readFileSync(new URL('./joined-programs.page.js', import.meta.url), 'utf8').replace(/^(\/\/.*\n)+/, '');
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--ignore-gpu-blocklist', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--ignore-gpu-blocklist', ...(CHIP ? [`--use-angle=${CHIP}`] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'])] });
 let failed = false;
 try {
   const said = [], pages = await Promise.all(Array.from({ length: JOBS }, async () => {
@@ -29,8 +32,17 @@ try {
     await tab.evaluate(`(${page})(${JSON.stringify(SWITCH)})`);
     return tab;
   }));
+  const chip = await pages[0].evaluate(() => window.__graphicsChip);
+  console.log(`${browser.version()}, ${chip}`);
+  if (CHIP && /swiftshader|llvmpipe|software/i.test(chip)) throw new Error('no graphics chip draws here');
   for (const start of starts) {
     const from = Date.now(), list = listOf(all, start), programs = joinPrograms(readPrograms(list), { photo: list.photo }), its = programs.filter((p) => p.made), results = [];
+    if (COST) {
+      const made = programs.slice(0, list.photo).map(({ vertex, pixel, first, made }) => (made && COST === 'joined' ? { ...made, first } : { vertex, pixel, first }));
+      const times = await pages[0].evaluate((made) => window.__makePrograms(made), made), slow = [...times].sort((a, b) => b - a);
+      console.log(`${start}, ${COST} texts: ${made.length} programs with ${new Set(made.map(({ pixel }) => pixel)).size} pixel texts in ${(times.reduce((a, b) => a + b, 0) / 1000).toFixed(2)} s, the slowest ${slow.slice(0, 5).map((ms) => Math.round(ms)).join(', ')} ms`);
+      continue;
+    }
     const met = new Map(); // (joined pixel text -> the switches it has, and those that were seen)
     const texts = new Set(programs.slice(0, list.photo).map((p) => (p.made ?? p).pixel)).size, most = MOST[start] ?? MOST_ELSEWHERE;
     let next = 0;

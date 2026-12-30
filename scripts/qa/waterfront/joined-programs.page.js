@@ -4,6 +4,7 @@
   const canvas = document.createElement('canvas'), gl = canvas.getContext('webgl2', { antialias: false, alpha: true });
   if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('no float pictures');
   gl.getExtension('OES_texture_float_linear'); gl.getExtension('WEBGL_multi_draw');
+  window.__graphicsChip = gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
   /** Points on a side of the picture, triangles, and what stands where nothing was drawn. */
   const SIZE = 48, TRIANGLES = 160, NOTHING = -7;
   /** The same number from 0 to 1 for the same name, whoever asks. */
@@ -126,6 +127,14 @@
     gl.deleteVertexArray(layout);
     return many(outputs, (i) => { const numbers = new Float32Array(SIZE * SIZE * 4); gl.readBuffer(gl.COLOR_ATTACHMENT0 + i); gl.readPixels(0, 0, SIZE, SIZE, gl.RGBA, gl.FLOAT, numbers); return numbers; });
   }
+  const outputsOf = (pixel) => Math.max(1, ...[...pixel.matchAll(/layout\s*\(\s*location\s*=\s*(\d)\s*\)\s*out/g)].map(([, n]) => Number(n) + 1));
+  /** How long each of them takes (ms) until its first picture is there, one after the other. */
+  window.__makePrograms = (programs) => programs.map(({ vertex, pixel, first, on }) => {
+    const from = performance.now(), { program, why } = link({ vertex, pixel }, first);
+    if (why) throw new Error(why);
+    draw(program, { on, seed: 'one', outputs: outputsOf(pixel) });
+    return performance.now() - from;
+  });
   /** How far two pictures are apart at most (as a part of the number), and which part of them was drawn at all. */
   function compare(a, b) {
     let most = 0, drawn = 0;
@@ -145,7 +154,7 @@
     if (own.why || joined.why) out.why = own.why ? `its own text: ${own.why}` : `the joined text: ${joined.why}`;
     else {
       const names = new Set(uniformsOf(own.program).map(({ name }) => name)), switches = uniformsOf(joined.program).map(({ name }) => name).filter((name) => name.startsWith(SWITCH)).map((name) => Number(name.slice(SWITCH.length)));
-      const outputs = Math.max(1, ...[...pixel.matchAll(/layout\s*\(\s*location\s*=\s*(\d)\s*\)\s*out/g)].map(([, n]) => Number(n) + 1));
+      const outputs = outputsOf(pixel);
       for (const seed of ['one', 'two']) {
         const a = draw(own.program, { seed, outputs }), b = draw(joined.program, { on: made.on, seed, outputs, own: names }), { most, drawn } = compare(a, b);
         out.most = Math.max(out.most, most); out.drawn = Math.max(out.drawn, drawn);
