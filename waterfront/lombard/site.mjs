@@ -348,13 +348,12 @@ export function addLombardWalls(world) {
   const walls = world?.walls;
   if (!walls?.segments || !walls.cells || walls.lombard) return world;
   const CELL = 50, key = (cx, cz) => (cx + 1048576) * 2097152 + (cz + 1048576);
-  // A car meets a post as a small cross, a hand wider than it is drawn (a bumper is tested at points). Its arms end there: when they acted on 0.4 m
-  // past their ends, two posts held a car that put its corner between them. A person meets it round, as it is drawn, and steps past it (`post`, src/sim/collide.ts).
+  // A post is a small cross in the list of walls, and both a car and a person meet it round, about as wide as it is drawn (`post`, src/sim/collide.ts):
+  // a car is tested against a wall at points, so its arms slipped in between two of them and held it both ways.
   const post = ([u, v]) => { const r = BOLLARD_R + 0.14; return [[fromUV(u - r, v), fromUV(u + r, v)], [fromUV(u, v - r), fromUV(u, v + r)]]; };
-  const posts = new Set(BOLLARDS.flatMap(post));
+  const posts = new Set(BOLLARDS.flatMap(post)), free = 0.4;
   const lines = [...kerbLines(), ...posts, ...[...END_WALLS, ...STAIR_WALLS].map((w) => w.map((p) => fromUV(...p)))];
   for (const line of lines) {
-    const free = posts.has(line) ? 0.02 : 0.4;
     for (let i = 0; i + 1 < line.length; i++) {
       const [ax, az] = line[i], [bx, bz] = line[i + 1], len = Math.hypot(bx - ax, bz - az);
       if (len < 0.02) continue;

@@ -38,8 +38,8 @@ export function watchCorners(city, courseId, n, size) {
         }
         s.flipped = flipped;
         const v = movedSpeed(it.d, 1 / 60);
-        if (v < RULES.slow) s.still += 1 / 60;
-        else if (v > RULES.moves) { if (s.still > 1) stands.push({ ...at, s: +s.still.toFixed(1) }); s.still = 0; }
+        if (v < RULES.slow) { s.still += 1 / 60; s.where = at; } // (a car that is put back moves again somewhere else)
+        else if (v > RULES.moves) { if (s.still > 1) stands.push({ ...s.where, s: +s.still.toFixed(1) }); s.still = 0; }
       }
     } });
   const times = result.order.filter((o) => o.key !== 'player' && o.at !== null).map((o) => o.at);

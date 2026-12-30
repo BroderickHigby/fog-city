@@ -9,7 +9,7 @@ import test from 'node:test';
 import { loadRaceCity } from './field-table.mjs';
 import { runFieldRace } from './field-race.mjs';
 import { fieldOf } from './field.mjs';
-import { watchCourses } from './street-corners.mjs';
+import { near, watchCourses } from './street-corners.mjs';
 import { seedOf } from './rival-driver.mjs';
 import { airSpans, airBetween, COURSES, AIR } from './courses.mjs';
 import { lombardQueueCars } from '../lombard/queue.mjs';
@@ -56,10 +56,10 @@ test('the field gets round the hilltop turn: hardly a rival put back there for n
   assert.ok(all.length <= 6, all.length + ' of ' + (fieldOf().length + 1) + ' cars put back at the hilltop: ' + all.join(' '));
 });
 
-// The posts beside the top of the crooked block held a car that ran into them: it could move neither way, and a rival stood there up to
-// 9.5 s until he was put back (6 times in 12 races, while a post's lines reached 0.4 m past their ends).
+// A post beside the top of the crooked block slipped in between two of the points at which a car is tested against a wall, and held it both ways:
+// a rival stood there for 8.0 and 11.4 s in two of these races, until he was put back.
 test('a rival who runs into the posts at the top of Lombard Street gets away again', async () => {
-  const races = await watchCourses(['lombard'], [1, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
-  const stood = races.flatMap((r) => r.stands.filter((s) => s.s > 5).map((s) => `race ${r.seed}: ${s.key} ${s.s} s`));
+  const races = await watchCourses(['lombard'], [13, 14, 15, 16, 80, 85]);
+  const posts = { x: -2280, z: -729, r: 9 }, stood = races.flatMap((r) => near(posts, r.stands).filter((s) => s.s > 3).map((s) => `race ${r.seed}: ${s.key} ${s.s} s`));
   assert.deepEqual(stood, []);
 });
