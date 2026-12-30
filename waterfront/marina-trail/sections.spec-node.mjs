@@ -8,7 +8,7 @@ import { buildGradeModel, railingCircles, harborSurfaces } from '../harbor-grade
 import { railingGeometry } from '../harbor-grade/geometry.mjs';
 import { makeMarinaTrail, TRAIL_WIDTH } from './alignment.mjs';
 import { crossingCircles, onTrailCrossing, trailCurbCut, TRAIL_CROSSINGS } from './crossings.mjs';
-import { makeSections } from './sections.mjs';
+import { TRIANGLES, makeSections } from './sections.mjs';
 import { trailEdge } from './edge.mjs';
 import { patchTop } from '../landscape/patch.mjs';
 import { roadGround } from '../crossings/streets.mjs';
@@ -118,11 +118,25 @@ const real = (() => {
 
 test('no ground and no grass comes through the paving, anywhere on the path (issue 488, test 6)', () => {
   const through = [];
-  for (let s = 0; s <= trail.length; s += 0.5) for (let o = -HALF + 0.05; o < HALF; o += 0.35) {
-    const p = trail.at(s, o), over = real.drawn(p.x, p.z) - real.sections.height(s, o);
-    if (over > -0.004) through.push([Math.round(s), +o.toFixed(1), +over.toFixed(3)]);
+  for (let s = 0; s <= trail.length; s += 0.25) for (let o = -HALF; o <= HALF; o += 0.15) {
+    const p = trail.at(s, o), y = real.sections.height(s, o), lawn = Math.max(real.ground(p.x, p.z), real.grass(p.x, p.z)) - y, over = real.harbor.drawnGround(p.x, p.z) - y;
+    if (lawn > -0.015 || over > -0.004) through.push([Math.round(s), +o.toFixed(1), +Math.max(lawn, over).toFixed(3)]);
   }
   assert.deepEqual(through.slice(0, 5), [], `${through.length} places, the highest ${Math.max(...through.map((t) => t[2]))} m over the path`);
+});
+
+test('the height that is asked for is the one that is drawn: two flat triangles between two cross sections', () => {
+  const { sections } = real, { step } = sections;
+  let bent = 0;
+  for (let i = 0; i < sections.count; i++) {
+    const corners = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([u, t]) => [u, t, sections.height((i + t) * step - (t ? 1e-9 : 0), -HALF + u * TRAIL_WIDTH)]);
+    for (const triangle of TRIANGLES) for (const w of [[0.1, 0.3, 0.6], [0.8, 0.1, 0.1], [0.34, 0.33, 0.33]]) {
+      const [u, t, y] = [0, 1, 2].map((k) => triangle.reduce((sum, c, n) => sum + corners[c][k] * w[n], 0));
+      assert.ok(Math.abs(sections.height((i + t) * step, -HALF + u * TRAIL_WIDTH) - y) < 1e-6, `station ${((i + t) * step).toFixed(1)}`);
+    }
+    if (Math.abs(corners[0][2] + corners[3][2] - corners[1][2] - corners[2][2]) > 0.08) bent++;
+  }
+  assert.ok(bent > 5, `${bent} pieces in which a height between four corners is not the drawn one`);
 });
 
 test('the paving stays flat for a rider: at most 8 percent, along it and from side to side', () => {
@@ -143,16 +157,25 @@ const walks = (() => {
 })();
 const outer = (p) => { const l = Math.hypot(p.nx, p.nz); return [p.x + p.nx * p.width, p.z + p.nz * p.width, p.nx / l, p.nz / l]; };
 
+// How far a point is from the path, measured from its center line and not with the code under test: 0 at its edge, less than 0 on it.
+const centers = Array.from({ length: Math.floor(trail.length * 4) + 1 }, (_, i) => trail.at(i / 4));
+const beside = (x, z) => { let near = 0, d = Infinity; centers.forEach((p, i) => { const q = (p.x - x) ** 2 + (p.z - z) ** 2; if (q < d) { d = q; near = i; } }); return { m: Math.sqrt(d) - HALF, s: near / 4 }; };
+
 test('the sidewalk beside the path ends in a straight line: its paving runs up to the edge of the path (issue 488, test 6)', () => {
-  let met = 0, mason = 0;
+  let met = 0, mason = 0, decks = 0; const short = [];
   for (const { seg, a, b } of walks.backs) for (const [p, back] of [[seg.a, a], [seg.b, b]]) {
-    const [x, z, nx, nz] = outer(p), at = walks.edge(x, z, nx, nz);
-    if (!at || back.wall) continue;
+    const [x, z, nx, nz] = outer(p), from = beside(x, z);
+    // (up to 3 m beside the path, and looking at it)
+    if (from.m < 0.02 || from.m > 2.9 || beside(x + nx * from.m, z + nz * from.m).m > 0.1) continue;
+    if (walks.deck(x + nx * from.m / 2, z + nz * from.m / 2)) { decks++; continue; }
+    const end = beside(x + nx * back.m, z + nz * back.m), under = (real.sections.top(x + nx * back.m, z + nz * back.m) ?? real.sections.height(end.s, -HALF)) - back.y;
+    if (back.wall || end.m >= 0.08) { short.push([Math.round(x), Math.round(z), back.wall ? 'wall' : +end.m.toFixed(2)]); continue; }
     met++; if (x < -5000) mason++;
-    assert.ok(Math.abs(back.m - at.m) < 0.08, `it ends ${(back.m - at.m).toFixed(2)} m from the edge at ${x.toFixed(0)}, ${z.toFixed(0)}`);
-    assert.ok(back.y < at.y && back.y > at.y - 0.04, `${(at.y - back.y).toFixed(3)} m under the path at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+    // (where a sidewalk turns into the path its paving may go on under it: the line that is seen is the edge of the path)
+    assert.ok(under > -0.005 && (under < 0.06 || end.m < -0.08), `${under.toFixed(3)} m under the path at ${x.toFixed(0)}, ${z.toFixed(0)}`);
   }
   assert.ok(met > 1000 && mason > 500, `${met} ends beside the path, ${mason} of them on Mason Street`);
+  assert.deepEqual(short, [], `${short.length} ends do not reach the path (${decks} have the harbor's deck between them and it)`);
 });
 
 test('no grass and no ground comes through the sidewalk beside the path, from the curb to its paving', () => {

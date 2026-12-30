@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { AIR_LITE } from '../air-perf/lite.js';
 import { TRAIL_WIDTH } from './alignment.mjs';
+import { TRIANGLES } from './sections.mjs';
 import { onTrailCrossing } from './crossings.mjs';
 import { advanceRider, createRiderStates, riderSpeed } from './motion.mjs';
 import { createLaneRiders, stepLaneRider } from './lane.mjs';
@@ -143,8 +144,8 @@ function makePaving(scene, trail, sections) {
       }
       if (i > start)
         for (let j = 0; j < 3; j++) {
-          const a = (i - start - 1) * 4 + j;
-          indices.push(a, a + 1, a + 4, a + 1, a + 5, a + 4);
+          const a = (i - start - 1) * 4 + j, corners = [a, a + 1, a + 4, a + 5];
+          for (const triangle of TRIANGLES) for (const k of triangle) indices.push(corners[k]);
         }
     }
     const geo = new T.BufferGeometry();

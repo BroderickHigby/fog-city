@@ -39,6 +39,19 @@ test('the mesh and the height that the bike path asks for are the same', () => {
   assert.equal(top(20, 42), -Infinity);
 });
 
+test('no slit opens between a flat cell and one in parts: both draw the same line on the side that they share', () => {
+  // (small waves that a flat cell may leave out: up to 2.5 cm)
+  const wavy = (x, z) => cut(x, z) + 0.025 * Math.sin(x * 1.3) * Math.sin(z * 1.1), bounds = [0, 0, 60, 60], { top, inParts } = patchLattice(bounds, wavy), g = mesh(bounds, wavy);
+  let both = 0;
+  for (let side = 10; side < 60; side += 10) for (let w = 0.4; w < 60; w += 0.7) for (const [x, z, dx, dz] of [[side, w, 1e-6, 0], [w, side, 0, 1e-6]]) {
+    assert.ok(Math.abs(top(x - dx, z - dz) - top(x + dx, z + dz)) < 1e-4, `${(Math.abs(top(x - dx, z - dz) - top(x + dx, z + dz)) * 100).toFixed(1)} cm at ${x}, ${z.toFixed(1)}`);
+    const cell = (a, b) => inParts(Math.floor(a / 10), Math.floor(b / 10));
+    if (cell(x - dx, z - dz) !== cell(x + dx, z + dz)) both++;
+  }
+  assert.ok(both > 50, `${both} points between a flat cell and one in parts`);
+  for (let x = 0.3; x < 60; x += 1.7) for (let z = 0.2; z < 60; z += 1.9) assert.ok(Math.abs(over(g, x, z) - top(x, z)) < 1e-4, `the mesh at ${x}, ${z}`);
+});
+
 test('the look of the grass and the sand runs over a cell as before, in parts or not', () => {
   const g = mesh([0, 0, 60, 60], cut, (x) => [x < 15 ? 1 : 0, x >= 15 ? 1 : 0]);
   for (let i = 0; i < g.turf.length; i++) {
