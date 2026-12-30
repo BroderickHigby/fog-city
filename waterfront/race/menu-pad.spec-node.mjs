@@ -48,3 +48,7 @@ test('A and B on the result card and in the list of races: main.js asks them bef
   assert.match(card, /if \(menu\.isOpen\(\)\) \{ if \(b\) menu\.close\(\); else if \(a\) menu\.pickSelected\(\); return true; \}/);
   assert.match(card, /if \(press\.close\) this\.stop\(car\); else if \(press\.start\) pendingHorn = true;/);
 });
+
+test('Y alone is not for the list of races: it stays the door there, as it was before Y became the other button of a mission\'s result', () => {
+  assert.match(src('../main.js'), /\(a \|\| b \|\| x\) && race\?\.padCard\(/);
+});

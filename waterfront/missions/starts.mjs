@@ -23,6 +23,9 @@ export const STARTS = Object.freeze({
   firstS: 20, nextS: 120, afterS: 75, callM: 2400,
   /** An offer stands so long (s). */
   offerS: 14,
+  /** One that is called out can have been read after so long (s): nobody expects it, and a press before that is not meant for it. (The
+   *  controller's X also calls a rider: pressed in the moment of a call it began a mission at the other end of the city, issue 810.) */
+  ripeS: 0.7,
 });
 
 /**
@@ -37,6 +40,7 @@ export function createStarts({ rules = {}, called = 0 } = {}) {
   let shut = null, passed = null, inside = 0, wait = called ? S.nextS : S.firstS, offer = null, left = 0, calls = 0, lx = Infinity, lz = Infinity;
   let ended = false; // (used(): a game has just ended here, or begins from afar)
   let asked = false, wanted = false; // (soon(): the next call may come in the quiet minute; the offer that is up is one that may stay in it)
+  let told = false, age = 0, before = null; // (the offer that is up was called out; so long the player has seen it, s; the offer of the frame before)
   const out = { near: null, start: null, call: null, offer: null };
   const same = (a, b) => Boolean(a && b) && a.id === b.id && a.spot === b.spot;
   return {
@@ -53,15 +57,17 @@ export function createStarts({ rules = {}, called = 0 } = {}) {
       const there = p.free && best && least <= (p.foot ? S.footM : S.carM) && (p.foot || Math.abs(p.speed) <= S.slow) && !same(best, shut);
       inside = there ? inside + p.dt : 0;
       if (there && inside >= S.holdS) { out.start = best; inside = 0; offer = null; }
-      else if (p.free && !p.foot && best && least <= S.passM && !same(best, shut) && !same(best, passed) && (!p.rest || same(best, p.goal))) { passed = offer = best; wanted = same(best, p.goal); left = S.offerS; wait = Math.max(wait, S.afterS); }
+      else if (p.free && !p.foot && best && least <= S.passM && !same(best, shut) && !same(best, passed) && (!p.rest || same(best, p.goal))) { passed = offer = best; told = false; wanted = same(best, p.goal); left = S.offerS; wait = Math.max(wait, S.afterS); }
       // (its seconds run only while the player sees it, and at half the pace while something else is on)
       if (offer && ((p.rest && !wanted) || (left -= !p.free ? p.dt * 0.5 : p.seen === false ? 0 : p.dt) <= 0)) offer = null;
       if (p.free && !offer && !out.start && !p.foot && (wait -= p.dt) <= 0 && (!p.rest || asked)) {
         const it = p.pick?.() ?? null;
         wait = it ? S.nextS : 5;
-        if (it && it.meters <= S.callM) { offer = it; wanted = asked; left = S.offerS; calls++; out.call = it; }
+        if (it && it.meters <= S.callM) { offer = it; told = true; wanted = asked; left = S.offerS; calls++; out.call = it; }
         asked = false;
       }
+      age = same(offer, before) ? age + (p.free && p.seen !== false ? p.dt : 0) : 0;
+      before = offer;
       out.offer = p.free ? offer : null;
       return out;
     },
@@ -74,6 +80,9 @@ export function createStarts({ rules = {}, called = 0 } = {}) {
     soon(seconds = 0) { if (offer) { wanted = true; left = S.offerS; } else { asked = true; wait = Math.min(wait, seconds); } },
     /** The player waved the offer off, or took it. */
     away() { offer = null; asked = false; wait = S.nextS; },
+    /** Is the offer one that the player knows of: they drove by its ring, or it was called out and has stood long enough to be read? A
+     *  button that means something else without it (the controller's X: a rider) takes it only then. */
+    ripe: () => offer !== null && (!told || age >= S.ripeS),
     info: () => ({ offer, left: +left.toFixed(1), wait: +wait.toFixed(1), asked, shut, calls }),
   };
 }
