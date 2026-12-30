@@ -1692,6 +1692,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       start: { at: startAt && { ...startAt }, button: lastButton && { ...lastButton }, arrival: arrival && { side: arrival.side, t: arrival.t, done: arrival.done,
         target: arrival.plan && { ...arrival.plan.target }, from: arrival.plan && { ...arrival.plan.from } } },
       waypoints: waypoints.info(), fans: fans?.info() ?? null,
+      playerDrift: { drift: { phase: driftNow().phase, count: driftNow().count, level: driftNow().level }, kicks: stats.kicks },
       swap: swap && { phase: swap.phase, t: +swap.t.toFixed(2), door: swap.door, runner: swap.runner, eta: swap.eta }, inTaxi,
       course: { id: course.id, name: course.name, km: +(course.length / 1000).toFixed(2), laps: course.laps, finish: course.finish, start: course.start, lapLength: course.lapLength, level: levelNow(), pace: course.pace ?? 1 },
       field: {

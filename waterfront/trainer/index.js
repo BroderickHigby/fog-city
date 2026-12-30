@@ -14,7 +14,7 @@
 // ?trainer=sim connects the simulated trainer at the start (tests and trying it out).
 import { createTrainerLink, bluetoothMissing } from './bluetooth.mjs';
 import { createSimTrainer } from './sim-trainer.mjs';
-import { RIDER, GRADE, CAR_GEARS, DEFAULT_GEAR, DEFAULT_HILLS, EFFORT, refWatts, stepSpeed, legsDrive, stopTarget, easedStopBrake, legsThrottle, riderBrakes, holdBack, effortSpeed, effortTarget, emptyLog, logRide, kcal, miles, averageWatts, zone, ZONE_COLORS } from './ride.mjs';
+import { RIDER, GRADE, CAR_GEARS, DEFAULT_GEAR, DEFAULT_HILLS, EFFORT, refWatts, stepSpeed, legsDrive, stopTarget, easedStopBrake, legsThrottle, riderBrakes, driftSteer, holdBack, effortSpeed, effortTarget, emptyLog, logRide, kcal, miles, averageWatts, zone, ZONE_COLORS } from './ride.mjs';
 import { raceTop, RACE_PACE } from './race-pace.mjs';
 import { PAINTS, DEFAULT_PAINT } from './bike-model.js';
 import { createTrainerHud } from './hud.js';
@@ -178,7 +178,13 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
       const ref = refNow();
       want = race ? raceTop(smoothWatts, ref, { grade, pace: race.pace ?? 1, rider: rider() }) : effortSpeed(smoothWatts, ref, grade, rider());
       if (race) racePace = want;
-      target = braking ? Math.min(target, carSpeed) : effortTarget(target, want, dt);
+      target = braking ? Math.min(target, carSpeed) : effortTarget(target, want, dt, carSpeed);
+      // (easing off: the smoothed watts lag the legs by a moment, so while the legs push less than that average they never ask
+      //  the car up past its own speed; MacBook test 2026-12-30, 70 -> 95 mph at 120 W after a harder effort)
+      if (w < smoothWatts && !braking) {
+        const now = race ? raceTop(w, ref, { grade, pace: race.pace ?? 1, rider: rider() }) : effortSpeed(w, ref, grade, rider());
+        target = Math.min(target, Math.max(now, carSpeed));
+      }
       blocked = carSpeed < 0.5 && target > 1.5 ? blocked + dt : 0;
       ridden = blocked > 1 ? 0 : braking ? Math.min(bikeSpeed, carSpeed) : bikeSpeed;
       if (blocked > 1) target = Math.min(target, 1.2); // (the legs still ask for a creep, so steering away frees it)
@@ -242,7 +248,9 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     // (at a crawl the legs' stop brake goes on the brake itself, never as a reverse: it holds the car on a descent)
     let brake = c.brake > 0 && carSpeed <= 1 ? Math.max(manual.brake ?? 0, c.brake) : manual.brake;
     if (zeroNow && nos) brake = Math.max(brake ?? 0, 0.55); // (ends a burst still burning: no gas at 0 W)
-    return { ...manual, throttle, brake, boost: bike || zeroNow ? false : manual.boost };
+    // (a held drift in a race: the extra lock past its start is mostly taken out, so the drift keeps its speed: ride.mjs driftSteer)
+    const steer = race && manual.drift && !bike ? driftSteer(manual.steer ?? 0) : manual.steer;
+    return { ...manual, steer, throttle, brake, boost: bike || zeroNow ? false : manual.boost };
   }
 
   // ------------------------------------------------------------ resistance (resistance.mjs): the hill, gears or ERG

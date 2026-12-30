@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseIndoorBikeData, parsePowerMeasurement, parseCscMeasurement, parseHeartRate, simulation, targetPower,
   parseControlResponse, revsPerMinute } from './ftms.mjs';
-import { steadySpeed, stepSpeed, chase, legsDrive, stopTarget, easedStopBrake, legsThrottle, riderBrakes, holdBack, emptyLog, logRide, kcal, miles, zone, averageWatts } from './ride.mjs';
+import { steadySpeed, stepSpeed, chase, legsDrive, stopTarget, easedStopBrake, legsThrottle, riderBrakes, driftSteer, holdBack, emptyLog, logRide, kcal, miles, zone, averageWatts } from './ride.mjs';
 import { createTrainerLink, bluetoothMissing } from './bluetooth.mjs';
 import { createSimTrainer } from './sim-trainer.mjs';
 
@@ -458,4 +458,20 @@ test('a strap chosen after Disconnect was pressed is dropped', async () => {
   await asking;
   assert.equal(link.info().heartRateName, '');
   assert.equal(fake.devices[0].disconnected, 1);
+});
+
+test('a trainer rider\'s held drift keeps its speed: full lock past the drift\'s start is mostly taken out', async () => {
+  // (owner, 2026-12-30: "When I drift in a race, I should just be able to drift and go". In the game a held drift at full
+  //  lock lost 72 -> 24 mph: the race's deep-slip scrub. Issue 861 E1-E3.)
+  assert.equal(driftSteer(0), 0);
+  assert.equal(driftSteer(0.3), 0.3);
+  assert.equal(driftSteer(-0.5), -0.5);
+  assert.ok(driftSteer(0.55) > 0.5, 'a push past half still starts the drift (drift.mjs needs over 0.5)');
+  assert.ok(Math.abs(driftSteer(1) - 0.6) < 1e-9 && Math.abs(driftSteer(-1) + 0.6) < 1e-9, 'full lock holds 0.6');
+  const { drift, RACE_DRIFT } = await import('../race/drift.mjs').then(async (m) => ({ drift: m, RACE_DRIFT: (await import('../../src/sim/race-driving.ts')).RACE_DRIFT })).catch(() => ({}));
+  if (drift?.driftHold) {
+    const deep = drift.driftHold(1).slip, held = drift.driftHold(driftSteer(1)).slip;
+    const scrub = (slip) => RACE_DRIFT.deepScrub * Math.max(0, slip - RACE_DRIFT.centred);
+    assert.ok(scrub(held) < scrub(deep) * 0.65, `scrub at full lock ${scrub(held).toFixed(2)} vs ${scrub(deep).toFixed(2)} m/s^2`);
+  }
 });

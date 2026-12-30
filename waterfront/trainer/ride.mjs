@@ -72,7 +72,10 @@ export function effortSpeed(watts, ref = EFFORT.defaultRef, grade = 0, rider = R
   return EFFORT.knee + span * (1 - Math.exp(-(v - EFFORT.knee) / span));
 }
 /** One tick of the speed asked for: up at once, down no faster than a coast. */
-export const effortTarget = (prev, want, dt) => Math.max(want, prev - EFFORT.coast * dt, 0);
+// (an easing rider's old speed fades at the coast, but never above the car's own speed: the car coasts down to the new
+//  watts and is never pulled up toward a speed from before. MacBook test 2026-12-30: down to 120 W from a harder effort the
+//  car went on from 70 to 95 mph, chasing a target still at 114 mph and fading at 2.5 m/s^2; owner: "I'm going way too fast")
+export const effortTarget = (prev, want, dt, carSpeed = Infinity) => Math.max(want, Math.min(prev - EFFORT.coast * dt, carSpeed), 0);
 
 /** The steady speed (m/s) a power holds on a grade: the cubic of the cycling power equation, solved by bisection. */
 export function steadySpeed(watts, grade = 0, rider = RIDER) {
@@ -158,6 +161,16 @@ export const stopTarget = (prev, carSpeed, dt) => Math.max(0, Math.min(prev, car
 export function legsThrottle(c, { carSpeed = 0, race = false, drifting = false, gas = 0 } = {}) {
   if (c.brake > 0 && carSpeed > 1 && !race && !drifting) return -c.brake;
   return Math.max(c.throttle, Math.max(0, gas));
+}
+/**
+ * A trainer rider's steering while the drift button is held in a race (owner, 2026-12-30: "When I drift in a race, I should
+ * just be able to drift and go"). Past the drift's start (|steer| 0.5) the stick's extra lock is mostly taken out, so full lock
+ * holds a near-centred slip (about 35 degrees, not 40): the race's deep-slip scrub (RACE_DRIFT.deepScrub) took 72 -> 24 mph
+ * in 1.8 s at full lock. A light touch still starts and steers the drift as before.
+ */
+export function driftSteer(steer) {
+  const m = Math.abs(steer);
+  return m <= 0.5 ? steer : Math.sign(steer) * (0.5 + (m - 0.5) * 0.2);
 }
 /** The rider is braking: the stick's reverse (throttle under 0) or a brake of its own (the race's LT, S or B). */
 export const riderBrakes = (manual) => (manual?.throttle ?? 0) < -0.05 || (manual?.brake ?? 0) > 0.05;
