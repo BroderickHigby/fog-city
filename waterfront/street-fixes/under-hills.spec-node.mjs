@@ -6,7 +6,7 @@ import { loadRaceCity } from '../race/field-table.mjs';
 import { useStations } from '../road-level/index.mjs';
 import { underHills } from '../road-level/keeps.mjs';
 
-const OVER_ROAD = .4; // m: how far the ground may stand over the middle of the road at its curb
+const OVER_ROAD = .45; // m: how far the ground may stand over the middle of the road at its curb
 const WALK = 2.3;     // m: the sidewalk
 const CROSSING = 6;   // m from each end, where a steep street may begin beside this one
 

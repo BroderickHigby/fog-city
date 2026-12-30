@@ -18,6 +18,11 @@ export const useStations = text => { index = indexStations(text ? unpackStreets(
 const sources = new WeakMap();
 /** {original, changed}: the shipped ground under a levelled field, and its 10 m cells that moved. */
 export const levelSource = field => sources.get(field);
+/** A tile's ground made anew from a level one (`{ ...ground, water }`) is level still: without this a race course would grade it as surveyed ground. */
+export function stillLevel(before, after) {
+  if (before?.ground !== after?.ground && sources.has(before?.ground) && !sources.has(after?.ground)) sources.set(after.ground, sources.get(before.ground));
+  return after;
+}
 export const isLevelled = id => tiles().has(id) || gradesTile(id);
 export const tileIdAt = (x, z) => 't' + Math.floor(x / 500) + '_' + Math.floor(z / 500);
 export const stats = { laid: 0, again: 0, ms: 0 };
