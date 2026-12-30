@@ -3027,7 +3027,7 @@ async function start() {
     // Y (pad-buttons.mjs): out of the car, at a stop and while it moves, and in again. In a race it is the rocket.
     const doorPad = Boolean(pad?.buttons[PAD.y]?.pressed), jumpPad = Boolean(pad?.buttons[PAD.a]?.pressed);
     if (padInMenu) { doorPadHeld = doorPad; jumpPadHeld = jumpPad; farePadHeld = !!pad?.buttons[PAD.x]?.pressed; grabPadHeld = !!pad?.buttons[PAD.lb]?.pressed; }
-    const yDoes = padY({ onFoot: Boolean(walking.player), locked: race.locked(), rockets: Boolean(rockets && race.racing() && rockets.armed()), canLeave: race.locked() && race.canLeave(car), speed: Math.hypot(car.speed, car.lateral) });
+    const yDoes = padY({ onFoot: Boolean(walking.player), locked: race.locked(), rockets: Boolean(rockets && race.racing() && rockets.armed()), canLeave: race.locked() && padY({ locked: true, canLeave: race.canLeave(car), speed: car.speed }) === 'door', speed: Math.hypot(car.speed, car.lateral) });
     if (doorPad && !doorPadHeld && yDoes !== 'rocket') { if (yDoes === 'locked') race.refuse(); else useKey(); } // (nobody leaves a race with Y)
     doorPadHeld = doorPad;
     // (the walking body loads during the first drive, so a dive out of the car has it at once; on a phone at the first exit)
@@ -3258,7 +3258,7 @@ async function start() {
     // (the controls row at the bottom middle, owner 2026-12-30: what drives now, by the buttons of what the player holds: control-hints/bar.js)
     const gunOut = Boolean(gunplay?.armed);
     controlBar.update({ show: $('options').hidden && !scripted && !empty && !aboard && !wrecks.busy() && !handlingDoor && (Boolean(walking.player) || mode === 'driver'),
-      onFoot: Boolean(walking.player), race: race.racing() || race.locked(), canLeave: race.locked() && race.canLeave(car), rockets: race.racing() && Boolean(rockets?.armed?.()), gun: gunOut, reloads: Boolean(gunplay?.reloads), trainer: trainer.connected(),
+      onFoot: Boolean(walking.player), race: race.racing() || race.locked(), canLeave: race.locked() && padY({ locked: true, canLeave: race.canLeave(car), speed: car.speed }) === 'door', rockets: race.racing() && Boolean(rockets?.armed?.()), gun: gunOut, reloads: Boolean(gunplay?.reloads), trainer: trainer.connected(),
       gears: trainer.dpad() && !walking.player && !gunOut && !resetHint.shown }, holding(), controlHints.info().kind);
     flown = car.grounded || walking.player ? 0 : flown + DT;
     if (!walking.player && !aboard && !someone && thrownOut(before, advanced, contacts)) throwOut(before);

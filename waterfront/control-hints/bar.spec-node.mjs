@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { barChips, barNames, firstCap } from './bar.mjs';
 import { ROWS, row } from '../controls/bindings.mjs';
+import { padY } from '../pad-buttons.mjs';
 
 const drive = { show: true, onFoot: false, race: false, rockets: false, gun: false, reloads: true, trainer: false, gears: false, gunLine: '' };
 const text = (chips) => chips.map((c) => (c.cap ? c.cap + ' ' + c.label : c.label)).join(' · ');
@@ -36,6 +37,13 @@ test('a gun out: shoot, reload and put away, in the car and on foot; the gun lin
   assert.equal(text(barChips({ ...drive, gun: true }, 'pad')), 'RT Gas · LT Brake · RB Drift · A Boost · LB Shoot · X Reload · D-pad ↓ Put away · Y Get out');
   assert.equal(text(barChips({ ...drive, gun: true, gunLine: 'D-pad ↓Put it away' }, 'pad')), 'RT Gas · LT Brake · RB Drift · A Boost · LB Shoot · X Reload · Y Get out');
   assert.equal(text(barChips({ ...drive, onFoot: true, gun: true, gunLine: 'XReload' }, 'pad')), 'RT Aim · RT Shoot · D-pad ↓ Put away · Y Get in');
+});
+
+test('in a race, Get out only when Y gets him out: the race lets him and the car is (nearly) still', () => {
+  const canLeave = (o) => padY({ locked: true, ...o }) === 'door';
+  assert.equal(canLeave({ canLeave: true, speed: 0.5 }), true);
+  assert.equal(canLeave({ canLeave: true, speed: 20 }), false, 'moving: Y fires a rocket or is refused');
+  assert.equal(text(barChips({ ...drive, race: true, canLeave: canLeave({ canLeave: true, speed: 20 }) }, 'pad')), 'RT Gas · LT Brake · RB Drift · A Boost');
 });
 
 test('a gun that does not reload (pistol, shotgun): no Reload chip', () => {
