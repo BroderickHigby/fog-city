@@ -32,6 +32,8 @@ import { agreeToRules, needsRules, onRulesAgreed } from '../online-safety/rules.
 const SEND_EVERY = HZ / MP.poseHz, LOBBY_SEND_EVERY = HZ / MP.lobbyPoseHz;
 /** A lobby car is drawn this far in the past (ms): two of its slower messages and a little more. */
 const LOBBY_DELAY_MS = 380;
+/** A lobby car with another driver this near (m) sends at the full rate, and is drawn as near the present as that allows. */
+const NEAR_SEND_M = 250;
 /** The lobby is asked for again this long after a try that did not get in (ms). */
 const LOBBY_RETRY_MS = 30_000;
 const TICK_MS = 1000 / HZ;
@@ -70,7 +72,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   const tab = Math.random().toString(36).slice(2, 12);
   const solid = !/[?&]mpSolid=0\b/.test(location.search);
   let link = null, room = null, linkStatus = 'closed', wanted = setup.room, wantedAt = 0, wantedTries = 0, entering = false, serverConfig = null;
-  let ticks = 0, sentCar = null, hornWas = false, graceUntil = 0, frames = 0, goShownUntil = 0;
+  let ticks = 0, nearSomeone = false, sentCar = null, hornWas = false, graceUntil = 0, frames = 0, goShownUntil = 0;
   // The clock stamped on each place sent: the sim's own (one tick is 1/60 s), set again from the wall clock after a pause.
   let simClock = performance.now();
   const full = new Set();
@@ -166,7 +168,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     if (p && slot !== room.me) views.set(slot, { name: shownName(p), car: viewModel(p.car), tag: !isHidden(p) });
   }
   function addPlayer(p) {
-    room.players.set(p.i, { name: p.name, pid: typeof p.pid === 'string' && p.pid ? p.pid : null, car: cleanCar(p.car), member: Boolean(p.member), track: createTrack({ delayMs: room.open ? LOBBY_DELAY_MS : SMOOTH.delayMs }), pose: null, metre: null });
+    room.players.set(p.i, { name: p.name, pid: typeof p.pid === 'string' && p.pid ? p.pid : null, car: cleanCar(p.car), member: Boolean(p.member), track: createTrack(room.open ? { delayMs: LOBBY_DELAY_MS, minDelayMs: SMOOTH.delayMs } : { delayMs: SMOOTH.delayMs }), pose: null, metre: null });
     showView(p.i);
   }
   /** The drawn car for a model id another player drives (a model this game cannot draw is a taxi). */
@@ -590,8 +592,8 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
       }
       if (!room || linkStatus !== 'open') { hornWas = horn; return; }
       race.tick(car);
-      if (ticks % 30 === 0) { arrive(); nearStep(); }
-      if (ticks % (room.open ? LOBBY_SEND_EVERY : SEND_EVERY) === 0) {
+      if (ticks % 30 === 0) { arrive(); nearStep(); nearSomeone = Boolean(whereNow) && others().some(([, p]) => p.pose && Math.hypot(p.pose.x - whereNow.x, p.pose.z - whereNow.z) < NEAR_SEND_M); }
+      if (ticks % (room.open && !nearSomeone ? LOBBY_SEND_EVERY : SEND_EVERY) === 0) {
         const wall = performance.now();
         if (Math.abs(wall - simClock) > 250) simClock = wall;
         const m = { t: 'p', c: Math.round(simClock), s: packPose(car, car.steer ?? 0), f: (braking ? FLAG.brake : 0) | (foot ? FLAG.foot : 0) | (car.grounded === false ? FLAG.air : 0) | (away ? FLAG.away : 0) };
