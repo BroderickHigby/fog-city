@@ -3,13 +3,14 @@
 // the bakery court, the wharf's crab wheel sign, the SkyStar boarding, Pier 41's plaza and the Little
 // Embarcadero (main.js nearbyObjects, `...westBluff.nearby(point), ... ...littleEmbarcadero.nearby(point)`).
 // The core's (core/place-contacts.mjs, over the slice's `placeContacts`) is held to the game's own
-// modules, made in Node on the whole city as main.js makes them (tools/game-places.mjs).
+// modules, made in Node on the whole city as main.js makes them (tools/game-places.mjs); so are the
+// people two of them keep, the lagoon walk's ten walkers and West Bluff's shop visitor, tick for tick.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { createDriveCore, nearestWay } from '../core/drive-core.mjs';
-import { PLACE_ORDER } from '../core/place-contacts.mjs';
+import { createDriveCore, nearestWay, PEOPLE_ROW } from '../core/drive-core.mjs';
+import { PLACE_ORDER, createPlaceContacts } from '../core/place-contacts.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
 import { gamePlaces, PLACE_NAMES } from '../tools/game-places.mjs';
@@ -19,11 +20,13 @@ import { shopLeaf } from '../../waterfront/marine-drive/west-bluff-site.mjs';
 
 const root = new URL('../../', import.meta.url);
 const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
+// (the people record by its path: tools/export-people.mjs loads the lagoon walk itself, before the hook)
+const PEOPLE_FILE = (name) => new URL(`../FogCityVision/Resources/${name}.people.json`, import.meta.url);
 const slice = JSON.parse(sliceText);
 const read = (file) => readFileSync(new URL(`public/tiles/sf/${file}`, root));
 const game = loadWorld(async (url) => new Response(read(url.split('/').at(-1)))).then((loaded) => gamePlaces(loaded));
-/** The game's list for one place (the lagoon walk's walkers are people the slice does not carry). */
-const theirs = (places, name, p) => { const got = places[name].nearby(p); return name === 'lagoonWalk' ? got.filter((o) => !o.person) : got; };
+/** The game's list for one place (the lagoon walk's walkers among it, where they stand). */
+const theirs = (places, name, p) => places[name].nearby(p);
 /** Every circle a place's record holds: objects with x and z, a barrier's ends ({ a, b }: [x, y, z]), and [x, z] pairs. */
 function circlesOf(v, out = []) {
   if (v && Array.isArray(v.a) && Array.isArray(v.b)) out.push({ x: v.a[0], z: v.a[2] }, { x: v.b[0], z: v.b[2] });
@@ -68,6 +71,46 @@ test('the places along the drive hand the car the circles their own game modules
   }
   console.log(`places: ${asked} places asked, ${met} by a place's circles`);
   assert.ok(met > 3000, `${met} of ${asked}`);
+  // (the lagoon walk's walkers among its circles, where they stand before anyone has stepped them)
+  assert.ok(mine.lagoon.length === 10 && mine.lagoon.every((w) => theirs(places, 'lagoonWalk', w).some((o) => o.person && o.x === w.x && o.z === w.z)));
+});
+
+test('the lagoon walk\'s walkers walk their lanes, turn at the ends and wait for the cab, tick for tick as the game\'s own', async () => {
+  const { places, ground } = await game;
+  // (the game's lagoon walk here stands on the road's ground, as tools/game-places.mjs makes it, so the core's
+  // walkers get the same: in the drive their ground is main.js's, the kerb tops before the road)
+  const mine = createPlaceContacts(slice.placeContacts, { ground, walkway: ground });
+  const fields = (w) => ({ id: w.id, x: w.x, y: w.y, z: w.z, heading: w.heading, v: w.v, travel: w.travel, type: w.type, tote: w.tote });
+  assert.deepEqual(mine.lagoon.map(fields), places.lagoonWalk.people.map(fields), 'placed alike before the first tick');
+  // (a cab standing across the first route's lane, by its middle point: walkers on that side wait behind
+  // it, and those behind them in turn; the second route's walk on round it)
+  const car = { x: -2046, z: -1405.6, heading: Math.PI / 2, speed: 0 };
+  const LANE = slice.placeContacts.places.lagoonWalk.lane, half = (w) => w.path.length + Math.PI * LANE;
+  const side = new Map();
+  let waits = 0, walks = 0, turned = 0;
+  for (let t = 0; t < 60 * 120; t++) {
+    // (main.js: `const lagoonVisitors=lagoonWalk.tick(walking.player ?? car,car,walking.player,DT);`)
+    const want = places.lagoonWalk.tick(car, car, undefined, 1 / 60);
+    mine.step(car, 1 / 60);
+    if (t % 15) continue;
+    assert.deepEqual(mine.visitors().map(fields), want.map(fields), `tick ${t}`);
+    for (const w of want) {
+      if (w.v === 0) waits++; else walks++;
+      // (which way along: out on the one lane, or back on the other after the turn)
+      const back = w.travel % (2 * half(w)) > half(w);
+      if (side.has(w.id) && side.get(w.id) !== back) turned++;
+      side.set(w.id, back);
+    }
+  }
+  console.log(`lagoon walk: ${waits} waits, ${walks} walking, ${turned} turns at a lane's end`);
+  assert.ok(waits > 50 && walks > 1000 && turned > 10, `some waited behind the cab (${waits}), the rest walked (${walks}) and turned at the lanes' ends (${turned})`);
+  // (far off, the walk keeps its walkers home: none among the visitors)
+  mine.step({ x: -1500, z: -1000, heading: 0, speed: 0 }, 1 / 60);
+  assert.deepEqual(mine.visitors(), []);
+  assert.deepEqual(places.lagoonWalk.tick({ x: -1500, z: -1000 }, { x: -1500, z: -1000 }, undefined, 1 / 60), []);
+  // the drive's own: their ground main.js's, the kerb tops before the road
+  const src = readFileSync(new URL('../core/drive-core.mjs', import.meta.url), 'utf8');
+  assert.ok(src.includes('ground, walkway: (x, z) => routeStoneTop(x, z) ?? sides?.stoneTop(x, z) ?? ground(x, z),'));
 });
 
 test('West Bluff\'s shop door swings as its visitor comes and goes, the same in the core as in the game', async () => {
@@ -83,10 +126,12 @@ test('West Bluff\'s shop door swings as its visitor comes and goes, the same in 
   let open = 0, people = 0;
   for (let t = 0; t < 60 * 90; t++) {
     // (main.js: `westBluff.tick(walking.player ?? car,car,walking.player,DT)`; the core's step is the drive's)
-    places.westBluff.tick(car, car, undefined, 1 / 60);
+    const out = places.westBluff.tick(car, car, undefined, 1 / 60);
     mine.step(car, 1 / 60);
     if (t % 15) continue;
     assert.deepEqual(mine.shop(), places.westBluff.shopInfo(), `tick ${t}`);
+    // (the visitor among the crowd's guests, on the hut's floor and its ramp as west-bluff.js deckAt has them)
+    assert.deepEqual(JSON.parse(JSON.stringify(mine.visitors())), JSON.parse(JSON.stringify(out)), `tick ${t}: the visitor`);
     for (const p of probes) assert.equal(JSON.stringify(mine.each.westBluff(p)), JSON.stringify(places.westBluff.nearby(p)), `tick ${t} at ${p.x.toFixed(2)}, ${p.z.toFixed(2)}`);
     if (mine.shop().angle > 0.5) open++;
     if (mine.each.westBluff({ x: mine.shop().x, z: mine.shop().z }).some((o) => o.person)) people++;
@@ -136,14 +181,49 @@ test('the bundle meets the places exactly as the core module', () => {
   const bundled = vm.runInContext('FogCityDriveCore.createDriveCore(sliceText)', context);
   const module = createDriveCore(sliceText);
   const [lx, lz] = shopLeaf(0, 0.5);
-  const car = { x: lx + 30, z: lz + 30, heading: 0, speed: 0 };
-  for (let t = 0; t < 60 * 40; t++) {
-    bundled.placeContacts.step(car, 1 / 60);
-    module.placeContacts.step(car, 1 / 60);
+  for (const car of [{ x: lx + 30, z: lz + 30, heading: 0, speed: 0 }, { x: -2046, z: -1405.6, heading: Math.PI / 2, speed: 0 }]) {
+    for (let t = 0; t < 60 * 40; t++) {
+      bundled.placeContacts.step(car, 1 / 60);
+      module.placeContacts.step(car, 1 / 60);
+    }
+    assert.deepEqual(JSON.parse(JSON.stringify(bundled.placeContacts.visitors())), JSON.parse(JSON.stringify(module.placeContacts.visitors())));
   }
+  assert.ok(module.placeContacts.visitors().length === 10, 'the lagoon walkers out by the second cab');
   assert.deepEqual(JSON.parse(JSON.stringify(bundled.placeContacts.shop())), module.placeContacts.shop());
   for (const name of PLACE_ORDER) {
     const c = circlesOf(slice.placeContacts.places[name])[0];
     for (const p of [{ x: c.x + 1, z: c.z }, { x: c.x, z: c.z - 2 }, { x: lx + 1, z: lz }]) assert.equal(JSON.stringify(bundled.placeContacts.nearby(p)), JSON.stringify(module.placeContacts.nearby(p)), `${name} at ${p.x}, ${p.z}`);
   }
 });
+
+test('the lagoon walk\'s walkers are among the people drawn by the wharf, each in the look the game gives them', () => {
+  const core = createDriveCore(sliceText);
+  core.populate(readFileSync(PEOPLE_FILE('embarcadero'), 'utf8'));
+  // (the looks end with the places' own people: the lagoon walk's ten, then West Bluff's shop visitor)
+  const record = JSON.parse(readFileSync(PEOPLE_FILE('embarcadero'), 'utf8')).figures.visitors;
+  assert.deepEqual(record.map((row) => row[0]), [760100, 760101, 760102, 760103, 760104, 760105, 760106, 760107, 760108, 760109, 760210]);
+  const from = core.peopleInfo().looks.length - record.length, W = PEOPLE_ROW.length;
+  assert.deepEqual(core.peopleInfo().looks.slice(from), record.map((row) => row.slice(1)));
+  // (the cab standing on the nearest way to the walk's first path, which runs 9 m off it)
+  const near = nearestWay(core.ways, -2046, -1405.2);
+  assert.ok(near.dist < 15, `${near.way.id} ${near.dist.toFixed(1)} m off`);
+  const at = near.way.route.at(near.s, 0);
+  core.placeCar({ x: at.x, z: at.z, heading: at.heading, y: core.ground(at.x, at.z), speed: 0 });
+  const seen = new Set();
+  for (let t = 0; t < 60 * 10; t++) {
+    core.step({ throttle: 0, brake: 1, steer: 0 });
+    core.takeEvents();
+    if (t % 30) continue;
+    const rows = core.peoplePacked();
+    for (let i = 0; i < rows.length; i += W) {
+      if (rows[i] < from || rows[i] - from >= 10) continue;
+      const walker = core.placeContacts.lagoon[rows[i] - from];
+      seen.add(walker.id);
+      // (drawn where the walk has them, at their feet's height, facing their way)
+      assert.deepEqual([rows[i + 4], rows[i + 6]].map((v) => +v.toFixed(3)), [walker.x, walker.z].map((v) => +v.toFixed(3)), `walker ${walker.id}`);
+      assert.ok(Math.abs(rows[i + 5] - walker.y) < 1e-3, `walker ${walker.id} at their height`);
+    }
+  }
+  assert.ok(seen.size >= 8, `${seen.size} of the ten walkers drawn`);
+});
+

@@ -35913,7 +35913,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return Infinity;
 	}
-	function grid$1(state, active, guests) {
+	function grid$2(state, active, guests) {
 		const cells = /* @__PURE__ */ new Map();
 		const add = (w) => {
 			const k = cellKey$2(Math.floor(w.x / 3), Math.floor(w.z / 3));
@@ -37081,7 +37081,7 @@ var FogCityDriveCore = (function(exports) {
 			};
 		}
 		for (const w of state.close.list) if (!w.onFare && (w.fall || nearby(w, car) || player && nearby(w, player))) active.push(w);
-		const cells = grid$1(state, active, guests);
+		const cells = grid$2(state, active, guests);
 		const dodgers = active.filter((w) => w.dodge);
 		if (state.lively) {
 			for (const e of state.louds ?? []) noticeLoud(state, e, active);
@@ -79088,6 +79088,15 @@ var FogCityDriveCore = (function(exports) {
 		[-6821, -1462.7],
 		[-6849.5, -1471.5]
 	].at(-1);
+	function insideWharf(x, z) {
+		if (x < -6781 || x > -6666 || z < -1551 || z > -1442) return false;
+		let inside = false;
+		for (let i = 0, j = wharf.length - 1; i < wharf.length; j = i++) {
+			const [a, b] = wharf[i], [c, d] = wharf[j];
+			if (b > z !== d > z && x < (c - a) * (z - b) / (d - b) + a) inside = !inside;
+		}
+		return inside;
+	}
 	var [eastBay, westBay, , eastInland] = hutRing;
 	var hutLength = Math.hypot(westBay[0] - eastBay[0], westBay[1] - eastBay[1]);
 	var hutWidth = Math.hypot(eastInland[0] - eastBay[0], eastInland[1] - eastBay[1]);
@@ -79234,20 +79243,76 @@ var FogCityDriveCore = (function(exports) {
 		"littleEmbarcadero"
 	]);
 	var NONE = Object.freeze([]);
+	function grid$1() {
+		const cells = /* @__PURE__ */ new Map(), key = (x, z) => Math.floor(x / 8) * 4096 + Math.floor(z / 8);
+		function put(x, z, value) {
+			const k = key(x, z);
+			if (!cells.has(k)) cells.set(k, []);
+			cells.get(k).push(value);
+		}
+		return {
+			put,
+			get: (x, z) => cells.get(key(x, z)) ?? []
+		};
+	}
 	/**
 	* The places from the slice's record (null: none, an older slice): { nearby(point) }, the circles a
-	* car meets near `point` ({ x, z }) in main.js's order, each list the game's own.
+	* car meets near `point` ({ x, z }) in main.js's order, each list the game's own. `ground` is main.js's
+	* `ground`, `walkway` the lagoon walkers' (main.js `(x,z) => curbTop(x,z) ?? curbs.stream.stoneTop(x,z)
+	* ?? ground(x,z)`).
 	*/
-	function createPlaceContacts(record, { ground = () => 0 } = {}) {
+	function createPlaceContacts(record, { ground = () => 0, walkway = ground } = {}) {
 		if (!record) return {
 			nearby: () => [],
-			step() {}
+			step() {},
+			visitors: () => NONE
 		};
 		const P = record.places;
 		const bluffCells = new Map(P.westBluff.cells.map(([k, list]) => [k, list]));
 		const bluffKey = (x, z) => Math.floor(x / 8) * 4096 + Math.floor(z / 8);
 		const obstacles = { get: (x, z) => bluffCells.get(bluffKey(x, z)) ?? NONE };
-		const shop = shopVisitor(ground, () => {});
+		const hutFloor = P.westBluff.hutFloor, deckY = P.westBluff.deckY;
+		const floors = grid$1();
+		function supportTri(a, b, c) {
+			const [ax, ay, az] = a, bx = b[0] - ax, bz = b[2] - az, cx = c[0] - ax, cz = c[2] - az;
+			const determinant = bx * cz - bz * cx;
+			if (Math.abs(determinant) < 1e-4) return;
+			const contains = (x, z) => {
+				const u = ((x - ax) * cz - (z - az) * cx) / determinant, v = (bx * (z - az) - bz * (x - ax)) / determinant;
+				if (u >= -1e-5 && v >= -1e-5 && u + v <= 1.00001) return ay + u * (b[1] - ay) + v * (c[1] - ay);
+			};
+			const xs = [
+				ax,
+				b[0],
+				c[0]
+			], zs = [
+				az,
+				b[2],
+				c[2]
+			];
+			for (let i = Math.floor(Math.min(...xs) / 8); i <= Math.floor(Math.max(...xs) / 8); i++) for (let j = Math.floor(Math.min(...zs) / 8); j <= Math.floor(Math.max(...zs) / 8); j++) floors.put(i * 8, j * 8, contains);
+		}
+		for (const [a, b, c] of P.westBluff.floors ?? NONE) supportTri(a, b, c);
+		const wharfFloor = (x, z) => deckY - .0025 * Math.max(0, Math.min(105, (x + 6777) * .475 - (z + 1445) * .88));
+		function deckAt(x, z) {
+			if (x < -7412 || x > -6665 || z < -1735 || z > -1387) return void 0;
+			if (insideWharf(x, z)) return wharfFloor(x, z);
+			if (x >= -6797 && x <= -6767 && z >= -1434 && z <= -1411) {
+				const [u, v] = hutLocal(x, z);
+				if (u >= .24 && u <= hutLength && Math.abs(v) <= hutWidth / 2) return hutFloor;
+				if (u >= -1.32 && u < .24 && Math.abs(v) <= 1.55) {
+					const t = (u + 1.32) / 1.56, toe = ground(...hutPoint(-1.32, v)) + .085;
+					return toe + (hutFloor - toe) * t;
+				}
+			}
+			let highest = -Infinity;
+			for (const triangle of floors.get(x, z)) {
+				const y = triangle(x, z);
+				if (y !== void 0) highest = Math.max(highest, y);
+			}
+			return Number.isFinite(highest) ? highest : void 0;
+		}
+		const shop = shopVisitor(deckY === void 0 ? ground : (x, z) => deckAt(x, z) ?? ground(x, z), () => {});
 		function westBluff({ x, z }) {
 			if (x < -7415 || x > -6660 || z < -1741 || z > -1382) return NONE;
 			const close = shop.nearby({
@@ -79258,11 +79323,109 @@ var FogCityDriveCore = (function(exports) {
 			return close;
 		}
 		const envelope = P.lagoonWalk.envelope;
+		const people = [];
+		const LANE = P.lagoonWalk.lane ?? 0;
+		const TURN = Math.PI * LANE;
+		const height = walkway;
+		function linePath(points) {
+			const segments = [];
+			let length = 0;
+			for (let i = 1; i < points.length; i++) {
+				const [x, z] = points[i - 1], [bx, bz] = points[i];
+				const dx = bx - x, dz = bz - z, span = Math.hypot(dx, dz);
+				segments.push({
+					x,
+					z,
+					dx: dx / span,
+					dz: dz / span,
+					start: length,
+					end: length + span
+				});
+				length += span;
+			}
+			function at(distance, offset = 0) {
+				const s = segments.find((item) => distance <= item.end) ?? segments.at(-1);
+				return {
+					x: s.x + s.dx * (distance - s.start) - s.dz * offset,
+					z: s.z + s.dz * (distance - s.start) + s.dx * offset,
+					heading: Math.atan2(s.dx, -s.dz)
+				};
+			}
+			return {
+				length,
+				at
+			};
+		}
+		for (const row of P.lagoonWalk.routes ?? []) {
+			const path = linePath(row.line);
+			for (let i = 0; i < row.count; i++) {
+				const forward = i % 2 === 0, station = (i + .5) * path.length / row.count;
+				people.push({
+					id: 760100 + people.length,
+					path,
+					travel: forward ? station : 2 * path.length + TURN - station,
+					cruise: .86 + i % 3 * .15,
+					v: 0,
+					type: "walker",
+					tote: i % 4 === 1,
+					knockable: true
+				});
+			}
+		}
+		function place(p) {
+			const length = p.path.length, lap = 2 * (length + TURN), travel = p.travel % lap;
+			let station, offset, yaw;
+			if (travel <= length) {
+				station = travel;
+				offset = -LANE;
+				yaw = 0;
+			} else if (travel < length + TURN) {
+				yaw = (travel - length) / LANE;
+				station = length + LANE * Math.sin(yaw);
+				offset = -LANE * Math.cos(yaw);
+			} else if (travel <= 2 * length + TURN) {
+				station = 2 * length + TURN - travel;
+				offset = LANE;
+				yaw = Math.PI;
+			} else {
+				yaw = Math.PI + (travel - 2 * length - TURN) / LANE;
+				station = LANE * Math.sin(yaw);
+				offset = -LANE * Math.cos(yaw);
+			}
+			const at = p.path.at(station, offset);
+			p.x = at.x;
+			p.z = at.z;
+			p.y = height(at.x, at.z);
+			p.heading = at.heading + yaw;
+		}
+		for (const p of people) place(p);
 		const inArea = ({ x, z }) => x >= -2152 && x <= -1984 && z >= -1515 && z <= -1377;
 		function lagoonWalk(point) {
 			if (!inArea(point)) return NONE;
 			const close = (p) => Math.abs(p.x - point.x) < 6 && Math.abs(p.z - point.z) < 6;
-			return envelope.filter(close);
+			return envelope.filter(close).concat(people.filter(close).map((p) => ({
+				x: p.x,
+				z: p.z,
+				r: .32,
+				person: true
+			})));
+		}
+		function tick(view, car, player, dt) {
+			if (Math.abs(view.x + 2070) > 260 || Math.abs(view.z + 1440) > 260) return [];
+			for (const p of people) {
+				if (p.fall) continue;
+				const fx = Math.sin(p.heading), fz = -Math.cos(p.heading);
+				const ahead = (other, radius) => {
+					if (!other || other === p) return false;
+					const dx = other.x - p.x, dz = other.z - p.z;
+					const along = dx * fx + dz * fz;
+					return along >= -.15 && along < radius + .65 && Math.abs(dx * fz - dz * fx) < radius;
+				};
+				p.v = ahead(car, 1.55) || ahead(player, .57) || people.some((other) => ahead(other, .53)) ? 0 : p.cruise;
+				p.travel += p.v * dt;
+				place(p);
+			}
+			return people;
 		}
 		const ring = P.turnaround.entrance.ring, s = P.turnaround.entrance.sign;
 		const box = ring.reduce((b, [x, z]) => [
@@ -79364,6 +79527,7 @@ var FogCityDriveCore = (function(exports) {
 			pier41Plaza,
 			littleEmbarcadero
 		];
+		let lagoonVisitors = NONE, shopVisitors = NONE;
 		return {
 			/** main.js nearbyObjects' part of the places, in its order. */
 			nearby(point) {
@@ -79374,10 +79538,20 @@ var FogCityDriveCore = (function(exports) {
 				}
 				return out ?? NONE;
 			},
-			/** One tick of the places that move (main.js step: `westBluff.tick(walking.player ?? car,car,walking.player,DT)`, no one on foot). */
+			/**
+			* One tick of the places that move (main.js step: `const lagoonVisitors=lagoonWalk.tick(walking.player ?? car,car,walking.player,DT);
+			* const shopVisitors=westBluff.tick(walking.player ?? car,car,walking.player,DT);`, no one on foot): who each now has out.
+			*/
 			step(car, dt) {
-				shop.step(car, car, void 0, dt);
+				lagoonVisitors = tick(car, car, void 0, dt);
+				shopVisitors = shop.step(car, car, void 0, dt);
 			},
+			/** The lagoon walk's walkers and West Bluff's shop visitor out after the last step, in main.js's guests' order. */
+			visitors: () => lagoonVisitors.length || shopVisitors.length ? lagoonVisitors.concat(shopVisitors) : NONE,
+			/** The lagoon walk's walkers, out or not (for the checks). */
+			lagoon: people,
+			/** West Bluff's decks, as west-bluff.js deckAt (for the checks). */
+			deckAt,
 			/** West Bluff's shop: its visitor and door (shop-visitor.js info). */
 			shop: () => shop.info(),
 			/** Each place's own answer (for the checks). */
@@ -150538,7 +150712,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 62;
+	var CORE_VERSION = 63;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -151504,7 +151678,10 @@ var FogCityDriveCore = (function(exports) {
 			return out;
 		} });
 		const kit = harness ? null : context?.kit !== void 0 ? context.kit ? createStreetKit(kitItems(context.kit), { knocks }) : null : context?.roads ? null : slice.kit ? createStreetKit(kitItems(slice.kit), { knocks }) : null;
-		const places = harness ? null : context?.places !== void 0 ? context.places : context?.roads ? null : slice.placeContacts ? createPlaceContacts(slice.placeContacts, { ground }) : null;
+		const places = harness ? null : context?.places !== void 0 ? context.places : context?.roads ? null : slice.placeContacts ? createPlaceContacts(slice.placeContacts, {
+			ground,
+			walkway: (x, z) => routeStoneTop(x, z) ?? sides?.stoneTop(x, z) ?? ground(x, z)
+		}) : null;
 		if (cones.length) knocks.add({ near: (point, reach) => cones.filter((c) => Math.abs(c.x - point.x) < reach + 1 && Math.abs(c.z - point.z) < reach + 1) });
 		const fleet = harness ? null : context ? context.parked ?? null : slice.parked ? parkedFleet(slice.parked) : null;
 		const art = harness ? null : context?.publicArt !== void 0 ? context.publicArt : context?.roads ? null : slice.publicArt ? createSliceArt(slice.publicArt) : null;
@@ -151738,7 +151915,7 @@ var FogCityDriveCore = (function(exports) {
 		* the people at the crosswalks, the F line's riders, the Marina trail's two kite fliers and the
 		* walkers of the side streets and the market; no one else walks this street.
 		*/
-		const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, trailLife ? trailLife.fliers : NO_ONE, residents);
+		const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, trailLife ? trailLife.fliers : NO_ONE, places?.visitors?.() ?? NO_ONE, residents);
 		let footsteps = createFootsteps();
 		/** One tick of footsteps.mjs over the crowd, its steps as 'footstep' events at the walkers' feet. */
 		function hearFootsteps() {
@@ -151865,6 +152042,8 @@ var FogCityDriveCore = (function(exports) {
 			const figures = people?.record?.figures;
 			if (!figures) return null;
 			const walkers = figures.transit && figures.crosswalk ? figures.walkers ?? [] : [];
+			const fliers = figures.transit && figures.crosswalk && figures.walkers ? figures.fliers ?? [] : [];
+			const visitors = fliers.length ? figures.visitors ?? [] : [];
 			return {
 				count: people.record.count,
 				view: PEOPLE_VIEW,
@@ -151879,7 +152058,8 @@ var FogCityDriveCore = (function(exports) {
 					...figures.transit ?? [],
 					...figures.transit ? figures.crosswalk ?? [] : [],
 					...walkers.map((row) => row.slice(1)),
-					...figures.transit && figures.crosswalk && figures.walkers ? (figures.fliers ?? []).map((row) => row.slice(1)) : []
+					...fliers.map((row) => row.slice(1)),
+					...visitors.map((row) => row.slice(1))
 				] : figures.looks
 			};
 		}
@@ -151934,6 +152114,16 @@ var FogCityDriveCore = (function(exports) {
 			if (!figures?.transit || !figures.crosswalk || !figures.walkers || !figures.fliers) return -1;
 			const k = figures.fliers.findIndex((row) => row[0] === id);
 			return k < 0 ? -1 : people.record.count + FARE_RIDER_IDS.count + figures.transit.length + figures.crosswalk.length + figures.walkers.length + k;
+		}
+		/**
+		* The lagoon walk's walkers' and West Bluff's shop visitor's place in peopleInfo().looks, by their
+		* id (after the fliers'), or -1 where the record keeps no look for them (they are not drawn).
+		*/
+		function visitorLook(id) {
+			const figures = people?.record?.figures;
+			if (!figures?.transit || !figures.crosswalk || !figures.walkers || !figures.fliers?.length || !figures.visitors) return -1;
+			const k = figures.visitors.findIndex((row) => row[0] === id);
+			return k < 0 ? -1 : people.record.count + FARE_RIDER_IDS.count + figures.transit.length + figures.crosswalk.length + figures.walkers.length + figures.fliers.length + k;
 		}
 		/** The fare's rider's place in peopleInfo().looks: -1 with no rider, or without figures. */
 		const riderLook = () => crowd?.passenger && people?.record?.figures ? lookOf(crowd.passenger.id) : -1;
@@ -152062,6 +152252,16 @@ var FogCityDriveCore = (function(exports) {
 					index
 				});
 			}
+			for (const w of places?.visitors?.() ?? NO_ONE) {
+				const index = visitorLook(w.id);
+				if (w.visible === false || index < 0) continue;
+				const d = Math.hypot(w.x - cx, w.z - cz);
+				if (d <= far) list.push({
+					w,
+					d,
+					index
+				});
+			}
 			for (const w of residents) {
 				const index = walkerLook(w.id);
 				if (w.visible === false || index < 0) continue;
@@ -152137,8 +152337,8 @@ var FogCityDriveCore = (function(exports) {
 				if (index < rows.length) return rows[index][3];
 				index -= rows.length;
 			}
-			const walkers = figures.walkers ?? [];
-			const row = index < walkers.length ? walkers[index] : figures.fliers?.[index - walkers.length];
+			const walkers = figures.walkers ?? [], fliers = figures.fliers ?? [];
+			const row = index < walkers.length ? walkers[index] : index < walkers.length + fliers.length ? fliers[index - walkers.length] : figures.visitors?.[index - walkers.length - fliers.length];
 			return row ? row[4] : 0;
 		}
 		/**
@@ -154832,7 +155032,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 62,
+				coreVersion: 63,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,

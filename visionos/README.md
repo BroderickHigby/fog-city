@@ -1488,6 +1488,28 @@ Only rendering, head tracking, comfort and native input live in Swift.
   drive meets none of them, the Fisherman's Wharf stake race does (its reference was written
   again: a rival brushes the turnaround's sign bed by Hyde Street, and the order at the line
   changes as the game's would).
+- **The places' own people** (Dec 30, CORE_VERSION 63). Two of those places keep people of their
+  own, and `main.js` steps them once a tick after the transit's riders and counts them among the
+  crowd's guests, between the kite fliers and the side streets' walkers (`const lagoonVisitors=
+  lagoonWalk.tick(...)`, `const shopVisitors=westBluff.tick(...)`): the lagoon walk's ten walkers
+  by the wharf, who walk the two paths' lanes 0.42 m either side, turn round at each end, wait
+  for a car or one another standing in their way, and stand in its circles as people; and West
+  Bluff's shop visitor, who walks out of the Warming Hut, down its ramp and along the wharf's
+  deck and the promenade and back. The slice carries the walk's paths and lane, and West
+  Bluff's decks as the game built them: the hut's floor, the wharf's height and the
+  promenade's 8,686 floor triangles (`lagoonWalk.routes`, `lane`, `westBluff.hutFloor`,
+  `deckY`, `floors`; a second line of the load hook keeps each triangle `supportTri` puts on
+  its grid). `core/place-contacts.mjs` runs the walk's `linePath`, `place` and `tick`, and
+  `west-bluff.js` `grid`, `supportTri`'s triangle test and `deckAt` for the visitor's feet,
+  word for word under the drift guard, and `export-slice.mjs` fails unless the core's decks equal
+  the game's at every half metre of their box (38,745 points on a deck); the walkers stand on
+  the kerb tops before the road, as `main.js` hands the walk its ground. They are among the core's guests in `main.js`'s order (so a fan,
+  fare or rider meets them as in the game) and the people the app draws: `export-people.mjs`
+  picks each one's look as `view.js lookOf` does from the ids the modules give them (760100 to
+  760109, and 760210), in the people record's `figures.visitors`. `place-contacts.spec`
+  checks the walkers and the visitor against the game's own modules tick for tick for two
+  minutes with a cab standing across a lane (positions, heights, headings, speeds; some wait
+  behind it), the walkers among the walk's circles, and the bundle alike.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`): 3.6 kg
   each, sent skidding by the car through the game's own collision (`src/sim/car.ts`
@@ -4914,9 +4936,9 @@ a stall's loose parts, a car's rollover drawn, the camera-led traffic viewer, th
 corrections in `city.js`, the voices' direct plan for a cone, a splash or a landing, the cable car
 track's painted band at high quality (`track.mjs` `trackBand`: drawn as the game's plain strips of
 its low quality), the cable car's riders on the nearest car and the crowds standing in its queues,
-a trail cyclist thrown off as their bicycle tips over (`bikes.js` `fallen`), the lagoon walk's
-walkers (people the game's cars step round), West Bluff's shop visitor and door drawn (the
-scenery shows the door shut; the leaf's circles do swing), the Marina run club (its runners, and
+a trail cyclist thrown off as their bicycle tips over (`bikes.js` `fallen`), the lagoon walkers'
+totes and a walker knocked over (`tumble.mjs`), West Bluff's shop door drawn swinging (the
+scenery shows it shut; the leaf's circles do swing, and its visitor walks), the Marina run club (its runners, and
 the loose things a car knocks about, `marina-trail/run-club.js`, are left out of the scenery and
 not met), the stunt ramp trucks' decks ridden (`stunts/`: the trucks are drawn), the relics' beams,
 the wild plane and whale, and the robot uprising's effects. The cab's own

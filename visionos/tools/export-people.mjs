@@ -34,6 +34,9 @@ import { figureRecord, FIGURE_SOURCES } from './game-figures.mjs';
 import { walkersRecord } from './game-walkers.mjs';
 import { createDriveCore, alongWays } from '../core/drive-core.mjs';
 import { trailFliers } from '../core/trail-life.mjs';
+import { addLagoonWalk } from '../../waterfront/fishermans-wharf/lagoon-walk.js';
+import { shopVisitor } from '../../waterfront/marine-drive/shop-visitor.js';
+import { shopLeaf } from '../../waterfront/marine-drive/west-bluff-site.mjs';
 import { createNeighborhoodCurbs } from '../../waterfront/neighborhood-curbs.mjs';
 import { curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
 
@@ -95,6 +98,16 @@ const read = (file) => readFileSync(new URL(file, tilesDir));
  * result, traffic: the game's traffic that crowd watches }). `loaded`: the game's city if it is
  * already loaded (world.mjs loadWorld).
  */
+/**
+ * The lagoon walk's walkers and West Bluff's shop visitor (main.js `lagoonVisitors`, `shopVisitors`,
+ * among the crowd's guests), as their modules make them: their ids, which their looks go by.
+ */
+export function placeVisitors() {
+  const lagoon = addLagoonWalk({ add() {} }, () => 0).people;
+  const [lx, lz] = shopLeaf(0, .5), at = { x: lx, z: lz };
+  return [...lagoon, ...shopVisitor(() => 0, () => {}).step(at, at, undefined, 0)].map((w) => ({ id: w.id }));
+}
+
 export async function gamePeople(id = 'embarcadero', loaded = null) {
   const slice = JSON.parse(readFileSync(SLICE_FILE(id), 'utf8'));
   loaded ??= await loadWorld(async (url) => new Response(read(url.split('/').at(-1))));
@@ -304,7 +317,7 @@ export async function gamePeople(id = 'embarcadero', loaded = null) {
     crosswalks,
     walkers: walkers.record,
     // (the Marina trail's kite fliers: their looks go by their ids and role alone, wherever they stand)
-    figures: figureRecord(state, undefined, { crosswalk: crossings.people, walkers: walkers.people, fliers: trailFliers(() => 0) }),
+    figures: figureRecord(state, undefined, { crosswalk: crossings.people, walkers: walkers.people, fliers: trailFliers(() => 0), visitors: placeVisitors() }),
   };
   record.peopleVersion = sha256(JSON.stringify({ ...record, source: { ...record.source, commit: null } })).slice(0, 16);
   return { record, game, traffic, slice, crossings };

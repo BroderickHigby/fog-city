@@ -42,12 +42,14 @@ export const PLACE_HOOKS = Object.freeze({
   westBluff: {
     file: 'waterfront/marine-drive/west-bluff.js',
     from: 'return {group,deckAt,nearby,update,tick:shop.step,shopInfo:shop.info};',
-    to: 'return {__contacts:{obstacles,shop},group,deckAt,nearby,update,tick:shop.step,shopInfo:shop.info};',
+    to: 'return {__contacts:{obstacles,shop,hutFloor:hut.floor,deckY,floors:floors.triangles??[]},group,deckAt,nearby,update,tick:shop.step,shopInfo:shop.info};',
+    // (and each floor triangle as supportTri holds it, kept on its grid: deckAt's last word)
+    also: [{ from: 'const xs=[ax,b[0],c[0]],zs=[az,b[2],c[2]];', to: '(floors.triangles??=[]).push([a,b,c]);const xs=[ax,b[0],c[0]],zs=[az,b[2],c[2]];' }],
   },
   lagoonWalk: {
     file: 'waterfront/fishermans-wharf/lagoon-walk.js',
     from: 'return {mesh,people,tick,nearby};',
-    to: 'return {__contacts:{envelope},mesh,people,tick,nearby};',
+    to: 'return {__contacts:{envelope,routes,LANE},mesh,people,tick,nearby};',
   },
   turnaround: {
     file: 'waterfront/hyde-pier/turnaround.js',
@@ -97,17 +99,21 @@ export async function load(url, context, nextLoad) {
   const edit = edits.get(url);
   if (!edit) return loaded;
   const text = String(loaded.source);
-  if (text.split(edit.from).length !== 2) throw Error('game-places.mjs: ' + url + ' no longer returns ' + edit.from);
-  return { ...loaded, source: text.replace(edit.from, () => edit.to) };
+  let source = text;
+  for (const { from, to } of [edit, ...(edit.also ?? [])]) {
+    if (source.split(from).length !== 2) throw Error('game-places.mjs: ' + url + ' no longer has ' + from);
+    source = source.replace(from, () => to);
+  }
+  return { ...loaded, source };
 }`;
 let hooked = false;
 function hook() {
   if (hooked) return;
   hooked = true;
-  for (const { file, from } of Object.values(PLACE_HOOKS)) {
-    if (readFileSync(new URL(file, root), 'utf8').split(from).length !== 2) throw Error(`game-places.mjs: ${file} no longer returns ${from}`);
+  for (const { file, from, also = [] } of Object.values(PLACE_HOOKS)) {
+    for (const line of [from, ...also.map((e) => e.from)]) if (readFileSync(new URL(file, root), 'utf8').split(line).length !== 2) throw Error(`game-places.mjs: ${file} no longer has ${line}`);
   }
-  register(`data:text/javascript,${encodeURIComponent(HOOK)}`, { data: Object.values(PLACE_HOOKS).map(({ file, from, to }) => ({ url: new URL(file, root).href, from, to })) });
+  register(`data:text/javascript,${encodeURIComponent(HOOK)}`, { data: Object.values(PLACE_HOOKS).map(({ file, from, to, also }) => ({ url: new URL(file, root).href, from, to, also })) });
 }
 
 /**

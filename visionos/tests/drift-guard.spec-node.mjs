@@ -2387,7 +2387,7 @@ test('the people at the crosswalks are still made, stepped, given way to and dra
   // the crowd steps beside and the footsteps hear; counted in the stalled cab's way; drawn
   inOrder(core, [
     'const crossing = () => (!crowd ? NO_ONE : crossings ? crossings.crossing.concat(crowd.crossing) : crowd.crossing);',
-    'const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, trailLife ? trailLife.fliers : NO_ONE, residents);',
+    'const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, trailLife ? trailLife.fliers : NO_ONE, places?.visitors?.() ?? NO_ONE, residents);',
     'const others = crowd.passenger?.visible ? guests().concat(crowd.passenger) : guests();',
     'for (const w of crossings.people) {', 'if (w.visible === false || index < 0) continue;', 'if (d <= far) list.push({ w, d, index });',
     'list.sort((a, b) => (b.w.fall?.points ? 1 : 0) - (a.w.fall?.points ? 1 : 0) || a.d - b.d || a.w.id - b.w.id);',
@@ -2519,7 +2519,7 @@ test('the walkers of the side streets and the market are still made, stepped, li
   // -- the core makes them once over its stream with main.js's sidewalk and the knockables, steps
   // them after the F line's riders, lists them among its guests, and updates the layers after the tick
   inOrder(core, [
-    'const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, trailLife ? trailLife.fliers : NO_ONE, residents);',
+    'const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, trailLife ? trailLife.fliers : NO_ONE, places?.visitors?.() ?? NO_ONE, residents);',
     'crossings?.reset();',
     'walkersMade = people?.walkers && sides ? people.walkers({ stream: sides, world, routeSegments: curbs.segments, apronHeight: forecourt?.height,',
     'sidewalk: (x, z) => routeStoneTop(x, z) ?? sides.stoneTop(x, z), moving: () => knocks.moving(), changes: () => knocks.changes() }) : null;',
@@ -7057,7 +7057,7 @@ test('the city\'s own places along the drive still hand the car their circles as
   assert.deepEqual(PLACE_ORDER, Object.keys(PLACE_HOOKS));
   inOrder(main, ['const things = [...runClub.nearby(point), ...streetFurniture.nearby(point), ...shopLeaves, ...(neighborhoodWalkers?.nearby(point) ?? []).filter(notRobot), ...westBluff.nearby(point),'], 'main.js');
   // (each place's return line, which tools/game-places.mjs widens by one key, and its nearby as the core mirrors it)
-  for (const { file, from } of Object.values(PLACE_HOOKS)) inOrder(read(file), [from], file);
+  for (const { file, from, also = [] } of Object.values(PLACE_HOOKS)) for (const line of [...also.map((e) => e.from), from]) inOrder(read(file), [line], file);
   inOrder(read(PLACE_HOOKS.westBluff.file), [
     'const cells=new Map(),key=(x,z)=>Math.floor(x/8)*4096+Math.floor(z/8);',
     'const putObstacle=(x,z,r)=>obstacles.put(x,z,{x,z,r});',
@@ -7100,7 +7100,8 @@ test('the city\'s own places along the drive still hand the car their circles as
     'const bluffKey = (x, z) => Math.floor(x / 8) * 4096 + Math.floor(z / 8);', 'if (x < -7415 || x > -6660 || z < -1741 || z > -1382) return NONE;',
     'for (let i = Math.floor((x - 5) / 8); i <= Math.floor((x + 5) / 8); i++)', 'for (let j = Math.floor((z - 5) / 8); j <= Math.floor((z + 5) / 8); j++)',
     'if (Math.abs(x - obstacle.x) < 5 && Math.abs(z - obstacle.z) < 5) close.push(obstacle);',
-    'const inArea = ({ x, z }) => x >= -2152 && x <= -1984 && z >= -1515 && z <= -1377;', 'const close = (p) => Math.abs(p.x - point.x) < 6 && Math.abs(p.z - point.z) < 6;',
+    'const inArea=({x,z})=>x>=-2152&&x<=-1984&&z>=-1515&&z<=-1377;', 'const close=p=>Math.abs(p.x-point.x)<6 && Math.abs(p.z-point.z)<6;',
+    'return envelope.filter(close).concat(people.filter(close).map(p=>({x:p.x,z:p.z,r:.32,person:true})));',
     'if (p.x < box[0] - 5 || p.x > box[2] + 5 || p.z < box[1] - 5 || p.z > box[3] + 5) return [];', 'out.push({ x: a[0] + t * dx, z: a[1] + t * dz, r: 0.12, person: false });', 'out.push({ x: sx, z: sz, r: 0.3, person: false });',
     'if (p.x < -2449 || p.x > -2381 || p.z < -1313 || p.z > -1244) return entrance.nearby(p);', 'const out = fixed.filter((o) => Math.abs(p.x - o.x) < 7 && Math.abs(p.z - o.z) < 7);',
     'const x = a[0] + t * dx, z = a[1] + t * dz; if (Math.hypot(p.x - x, p.z - z) < 4) out.push({ x, z, r, person: false });', 'out.push(...entrance.nearby(p));',
@@ -7117,10 +7118,56 @@ test('the city\'s own places along the drive still hand the car their circles as
     'let obstacles = harness ? [] : [...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
     'stepTransit();', 'places?.step(car, DT);', 'residents = streetWalkers ? streetWalkers.step(car, DT) : NO_ONE;',
   ], 'drive-core.mjs (the car)');
-  // (West Bluff's shop: the game's own visitor and door, stepped once a tick after the transit's riders)
-  inOrder(main, ['transit.step(car,streetViewer);', 'const shopVisitors=westBluff.tick(walking.player ?? car,car,walking.player,DT);', 'const residents=neighborhoodWalkers?.step(walking.player ?? car,car,walking.player,DT) ?? [];'], 'main.js (the shop)');
-  inOrder(read(PLACE_HOOKS.westBluff.file), ["import {shopVisitor} from './shop-visitor.js';", 'const shop=shopVisitor((x,z)=>deckAt(x,z)??ground(x,z),hut.setDoor);'], 'west-bluff.js (the shop)');
-  inOrder(mine, ["import { shopVisitor } from '../../waterfront/marine-drive/shop-visitor.js';", 'const shop = shopVisitor(ground, () => {});', 'const close = shop.nearby({ x, z });', 'step(car, dt) { shop.step(car, car, undefined, dt); },'], 'core/place-contacts.mjs (the shop)');
+  // (the lagoon walk's walkers and West Bluff's shop: stepped once a tick after the transit's riders, the lagoon's first,
+  // and among the crowd's guests between the kite fliers and the side streets' walkers)
+  inOrder(main, ['transit.step(car,streetViewer);', 'const lagoonVisitors=lagoonWalk.tick(walking.player ?? car,car,walking.player,DT);',
+    'const shopVisitors=westBluff.tick(walking.player ?? car,car,walking.player,DT);', 'const residents=neighborhoodWalkers?.step(walking.player ?? car,car,walking.player,DT) ?? [];',
+    'guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people(),missions()?.people?.() ?? []);'], 'main.js (the places\' people)');
+  inOrder(core, ['ground, walkway: (x, z) => routeStoneTop(x, z) ?? sides?.stoneTop(x, z) ?? ground(x, z),', 'const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, trailLife ? trailLife.fliers : NO_ONE, places?.visitors?.() ?? NO_ONE, residents);',
+    'for (const w of places?.visitors?.() ?? NO_ONE) {', 'const index = visitorLook(w.id);', 'for (const w of residents) {'], 'drive-core.mjs (the places\' people)');
+  inOrder(main, ['const lagoonWalk = addLagoonWalk(scene,(x,z) => curbTop(x,z) ?? curbs.stream.stoneTop(x,z) ?? ground(x,z));'], 'main.js (the lagoon walkers\' ground)');
+  inOrder(main, ['const sidewalk = (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z);'], 'main.js (sidewalk)');
+  // (the lagoon walk's walkers, made, placed and stepped word for word)
+  const LAGOON = [
+    'function linePath(points) {', 'const segments = [];', 'let length = 0;', 'for (let i=1; i<points.length; i++) {', 'const [x,z]=points[i-1], [bx,bz]=points[i];',
+    'const dx=bx-x, dz=bz-z, span=Math.hypot(dx,dz);', 'segments.push({ x,z,dx:dx/span,dz:dz/span, start:length, end:length+span });', 'length+=span;',
+    'function at(distance,offset=0) {', 'const s=segments.find(item=>distance<=item.end)??segments.at(-1);',
+    'return { x:s.x+s.dx*(distance-s.start)-s.dz*offset, z:s.z+s.dz*(distance-s.start)+s.dx*offset,', 'heading:Math.atan2(s.dx,-s.dz) };', 'return {length,at};',
+    'const path=linePath(row.line);', 'for(let i=0;i<row.count;i++){', 'const forward=i%2===0, station=(i+.5)*path.length/row.count;',
+    'people.push({id:760100+people.length,path,travel:forward ? station : 2*path.length+TURN-station,', "cruise:.86+(i%3)*.15,v:0,type:'walker',tote:i%4===1,knockable:true});",
+    'function place(p) {', 'const length=p.path.length,lap=2*(length+TURN),travel=p.travel%lap;', 'let station,offset,yaw;', 'if(travel<=length){', 'station=travel;offset=-LANE;yaw=0;',
+    '}else if(travel<length+TURN){', 'yaw=(travel-length)/LANE;station=length+LANE*Math.sin(yaw);offset=-LANE*Math.cos(yaw);', '}else if(travel<=2*length+TURN){',
+    'station=2*length+TURN-travel;offset=LANE;yaw=Math.PI;', '}else{', 'yaw=Math.PI+(travel-2*length-TURN)/LANE;station=LANE*Math.sin(yaw);offset=-LANE*Math.cos(yaw);',
+    'const at=p.path.at(station,offset);', 'p.x=at.x;p.z=at.z;p.y=height(at.x,at.z);p.heading=at.heading+yaw;', 'for(const p of people)place(p);',
+    'const inArea=({x,z})=>x>=-2152&&x<=-1984&&z>=-1515&&z<=-1377;', 'const close=p=>Math.abs(p.x-point.x)<6 && Math.abs(p.z-point.z)<6;',
+    'return envelope.filter(close).concat(people.filter(close).map(p=>({x:p.x,z:p.z,r:.32,person:true})));',
+    'function tick(view,car,player,dt) {', 'if(Math.abs(view.x+2070)>260 || Math.abs(view.z+1440)>260)return [];', 'for(const p of people){', 'if(p.fall)continue;',
+    'const fx=Math.sin(p.heading),fz=-Math.cos(p.heading);', 'const ahead=(other,radius)=>{', 'if(!other || other===p) return false;', 'const dx=other.x-p.x,dz=other.z-p.z;',
+    'const along=dx*fx+dz*fz;', 'return along>=-.15 && along<radius+.65 && Math.abs(dx*fz-dz*fx)<radius;',
+    'const blocked=ahead(car,1.55)||ahead(player,.57)||people.some(other=>ahead(other,.53));', 'p.v=blocked ? 0 : p.cruise;', 'p.travel+=p.v*dt;', 'place(p);', 'return people;',
+  ];
+  inOrder(read(PLACE_HOOKS.lagoonWalk.file), ['const LANE = .42;', 'const TURN = Math.PI * LANE;', ...LAGOON], 'lagoon-walk.js (the walkers)');
+  inOrder(mine, ['const TURN = Math.PI * LANE;', ...LAGOON], 'core/place-contacts.mjs (the lagoon walkers)');
+  // (West Bluff's shop: the game's own visitor and door, its feet on the bluff's decks as west-bluff.js deckAt has them:
+  // the wharf, the hut's floor and ramp, the highest of the floor triangles supportTri keeps on its grid)
+  const GRID = ['const cells=new Map(),key=(x,z)=>Math.floor(x/8)*4096+Math.floor(z/8);', 'function put(x,z,value){const k=key(x,z);if(!cells.has(k))cells.set(k,[]);cells.get(k).push(value);}',
+    'return {put,get:(x,z)=>cells.get(key(x,z))??[]};'];
+  const TRIANGLE = ['const [ax,ay,az]=a,bx=b[0]-ax,bz=b[2]-az,cx=c[0]-ax,cz=c[2]-az;', 'const determinant=bx*cz-bz*cx;', 'if(Math.abs(determinant)<.0001)return;', 'const contains=(x,z)=>{',
+    'const u=((x-ax)*cz-(z-az)*cx)/determinant,v=(bx*(z-az)-bz*(x-ax))/determinant;', 'if(u>=-.00001&&v>=-.00001&&u+v<=1.00001)return ay+u*(b[1]-ay)+v*(c[1]-ay);',
+    'const xs=[ax,b[0],c[0]],zs=[az,b[2],c[2]];', 'for(let i=Math.floor(Math.min(...xs)/8);i<=Math.floor(Math.max(...xs)/8);i++)', 'for(let j=Math.floor(Math.min(...zs)/8);j<=Math.floor(Math.max(...zs)/8);j++)floors.put(i*8,j*8,contains);'];
+  const DECK = (floor) => ['function deckAt(x,z){', 'if(x< -7412||x> -6665||z< -1735||z> -1387)return undefined;', 'if(insideWharf(x,z))return wharfFloor(x,z);', 'if(x>=-6797&&x<=-6767&&z>=-1434&&z<=-1411){',
+    'const [u,v]=hutLocal(x,z);', `if(u>=.24&&u<=hutLength&&Math.abs(v)<=hutWidth/2)return ${floor};`, 'if(u>=-1.32&&u<.24&&Math.abs(v)<=1.55){',
+    'const t=(u+1.32)/1.56,toe=ground(...hutPoint(-1.32,v))+.085;', `return toe+(${floor}-toe)*t;`,
+    'let highest=-Infinity;', 'for(const triangle of floors.get(x,z)){', 'const y=triangle(x,z);if(y!==undefined)highest=Math.max(highest,y);', 'return Number.isFinite(highest)?highest:undefined;'];
+  inOrder(read(PLACE_HOOKS.westBluff.file), ["import {shopVisitor} from './shop-visitor.js';", 'import {insideWharf,wharf,eastShore,storeShore,driveShore,hutPoint,hutLocal,hutLength,hutWidth} from \'./west-bluff-site.mjs\';',
+    ...GRID, 'const deckY=ground(-6781.2,-1440)+.04;', 'const wharfFloor=(x,z)=>deckY-.0025*Math.max(0,Math.min(105,(x+6777)*.475-(z+1445)*.88));',
+    'function supportTri(a,b,c,color=pavement) {', 'built.triFacing(a,b,c,color,[0,1,0]);', ...TRIANGLE, 'const hut=warmingHut(ground);',
+    'const shop=shopVisitor((x,z)=>deckAt(x,z)??ground(x,z),hut.setDoor);', ...DECK('hut.floor')], 'west-bluff.js (the shop)');
+  inOrder(mine, ["import { shopVisitor } from '../../waterfront/marine-drive/shop-visitor.js';", "import { insideWharf, hutLocal, hutPoint, hutLength, hutWidth } from '../../waterfront/marine-drive/west-bluff-site.mjs';",
+    ...GRID, 'const hutFloor = P.westBluff.hutFloor, deckY = P.westBluff.deckY;', 'function supportTri(a,b,c) {', ...TRIANGLE, 'for (const [a, b, c] of P.westBluff.floors ?? NONE) supportTri(a, b, c);',
+    'const wharfFloor=(x,z)=>deckY-.0025*Math.max(0,Math.min(105,(x+6777)*.475-(z+1445)*.88));', ...DECK('hutFloor'),
+    'const shop = shopVisitor(deckY === undefined ? ground : (x,z)=>deckAt(x,z)??ground(x,z), () => {});', 'const close = shop.nearby({ x, z });',
+    'lagoonVisitors = tick(car, car, undefined, dt);', 'shopVisitors = shop.step(car, car, undefined, dt);'], 'core/place-contacts.mjs (the shop)');
   inOrder(core, ['const around = (point) => [...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point),'], 'drive-core.mjs (the race)');
   assert.deepEqual(missed, []);
 });

@@ -305,13 +305,14 @@ function southContactsRecord({ sw, plan, points, reach, cell }) {
  * and its circles carried as it keeps them: every one of each place's lists, and of West Bluff's grid
  * the cells within reach of the drive's ways. core/place-contacts.mjs mirrors each nearby; this fails
  * unless what it makes of the record equals the game's own at every point 2 m along the drive's ways
- * and 1 m across, out to where the drive turns the cab back (West Bluff's shop door and its visitor as
- * the game has them before their first step: the core runs the game's own shop-visitor.js; the lagoon
- * walk's walkers are people, whom the car steps round: left out of both).
+ * and 1 m across, out to where the drive turns the cab back (West Bluff's shop door and its visitor, and
+ * the lagoon walk's walkers, as the game has them before their first step: the core runs the game's own
+ * shop-visitor.js on the hut's floor, `hutFloor`, and steps the walkers on the lagoon walk's `routes`
+ * as lagoon-walk.js does, place-contacts.spec-node.mjs).
  */
 async function placeContactsRecord({ loaded, points, reach }) {
   if (PLACE_ORDER.join() !== PLACE_NAMES.join()) throw Error('places: core/place-contacts.mjs and tools/game-places.mjs list them in different orders');
-  const { places } = await gamePlaces(loaded);
+  const { places, ground } = await gamePlaces(loaded);
   const plain = (v) => JSON.parse(JSON.stringify(v));
   const C = (name) => places[name].__contacts;
   // (West Bluff's grid: the cells of its obstacles within reach, each as the grid keeps it, `Math.floor(x/8)*4096+Math.floor(z/8)`)
@@ -327,8 +328,8 @@ async function placeContactsRecord({ loaded, points, reach }) {
   const record = {
     source: 'waterfront/main.js nearbyObjects',
     places: {
-      westBluff: { source: PLACE_HOOKS_FILE('westBluff'), cells },
-      lagoonWalk: { source: PLACE_HOOKS_FILE('lagoonWalk'), envelope: plain(C('lagoonWalk').envelope) },
+      westBluff: { source: PLACE_HOOKS_FILE('westBluff'), cells, hutFloor: C('westBluff').hutFloor, deckY: C('westBluff').deckY, floors: plain(C('westBluff').floors) },
+      lagoonWalk: { source: PLACE_HOOKS_FILE('lagoonWalk'), envelope: plain(C('lagoonWalk').envelope), routes: plain(C('lagoonWalk').routes), lane: C('lagoonWalk').LANE },
       turnaround: { source: PLACE_HOOKS_FILE('turnaround'), fixed: plain(C('turnaround').fixed), fence: plain(C('turnaround').fence), entrance: { ring, sign: [inside.x, inside.z] } },
       hydePier: { source: PLACE_HOOKS_FILE('hydePier'), obstacles: plain(C('hydePier').obstacles), barriers: plain(C('hydePier').barriers) },
       bakeryCourt: { source: PLACE_HOOKS_FILE('bakeryCourt'), fixed: plain(C('bakeryCourt').fixed) },
@@ -338,9 +339,16 @@ async function placeContactsRecord({ loaded, points, reach }) {
       littleEmbarcadero: { source: PLACE_HOOKS_FILE('littleEmbarcadero'), obstacles: plain(C('littleEmbarcadero').obstacles) },
     },
   };
-  // (what the core makes of the record, against the game's own: the lagoon's walkers left out of both)
-  const core = createPlaceContacts(JSON.parse(JSON.stringify(record)));
-  const theirs = (name, p) => { const got = places[name].nearby(p); return name === 'lagoonWalk' ? got.filter((o) => !o.person) : got; };
+  // (what the core makes of the record, against the game's own, the lagoon's walkers among them)
+  const core = createPlaceContacts(JSON.parse(JSON.stringify(record)), { ground });
+  const theirs = (name, p) => places[name].nearby(p);
+  // (West Bluff's decks, where its shop visitor walks: every half metre of deckAt's box alike)
+  let decks = 0;
+  for (let x = -7412; x <= -6665; x += 0.5) for (let z = -1735; z <= -1387; z += 0.5) {
+    const want = places.westBluff.deckAt(x, z), got = core.deckAt(x, z);
+    if (got !== want) throw Error(`places: West Bluff's deck at ${x}, ${z} is ${got} where the game's is ${want}`);
+    if (want !== undefined) decks++;
+  }
   const out = reach * 0.7 + 2;
   let checked = 0, met = 0;
   const each = Object.fromEntries(PLACE_NAMES.map((n) => [n, 0]));
@@ -359,7 +367,7 @@ async function placeContactsRecord({ loaded, points, reach }) {
       if (any) met++;
     }
   }
-  record.checked = { outM: out, points: checked, met, each };
+  record.checked = { outM: out, points: checked, met, each, decks };
   return record;
 }
 const PLACE_HOOKS_FILE = (name) => GAME_PLACE_FILES[name];

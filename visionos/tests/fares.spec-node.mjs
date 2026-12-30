@@ -486,7 +486,7 @@ test('the rider gets in by the door and steps out in the game\'s own time, and a
   const info = core.peopleInfo();
   assert.deepEqual(FARE_RIDER_IDS, FARE_RIDERS);
   assert.equal(record.figures.riders.length, FARE_RIDER_IDS.count);
-  assert.equal(info.looks.length, record.count + FARE_RIDER_IDS.count + record.figures.transit.length + record.figures.crosswalk.length + record.figures.walkers.length + record.figures.fliers.length);
+  assert.equal(info.looks.length, record.count + FARE_RIDER_IDS.count + record.figures.transit.length + record.figures.crosswalk.length + record.figures.walkers.length + record.figures.fliers.length + record.figures.visitors.length);
   assert.deepEqual(info.looks.slice(0, record.count), record.figures.looks);
   assert.deepEqual(info.looks.slice(record.count, record.count + FARE_RIDER_IDS.count), record.figures.riders);
   for (const [shape, row, height, phase] of record.figures.riders) {

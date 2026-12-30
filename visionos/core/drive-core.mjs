@@ -133,7 +133,7 @@ import { makeBikeLane } from '../../waterfront/marina-trail/lane.mjs';
 import { createCoreStreetMap } from './street-map.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 62;
+export const CORE_VERSION = 63;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -891,7 +891,10 @@ export function createDriveCore(source, options = {}) {
   // inner lagoon's guardrails, the Hyde and Beach turnaround, Hyde Street Pier, the bakery court, the
   // wharf's sign, the SkyStar wheel's queue, Pier 41's plaza, Little Embarcadero), where the slice has
   // them; a test's whole city may bring the game's own (context.places).
-  const places = harness ? null : context?.places !== undefined ? context.places : context?.roads ? null : slice.placeContacts ? createPlaceContacts(slice.placeContacts, { ground }) : null;
+  const places = harness ? null : context?.places !== undefined ? context.places : context?.roads ? null : slice.placeContacts ? createPlaceContacts(slice.placeContacts, {
+    // (main.js: `addLagoonWalk(scene,(x,z) => curbTop(x,z) ?? curbs.stream.stoneTop(x,z) ?? ground(x,z))`: its walkers' feet)
+    ground, walkway: (x, z) => routeStoneTop(x, z) ?? sides?.stoneTop(x, z) ?? ground(x, z),
+  }) : null;
   // (roadside.js, created after the kit in main.js: its cones, the third source of the knockables)
   if (cones.length) knocks.add({ near: (point, reach) => cones.filter((c) => Math.abs(c.x - point.x) < reach + 1 && Math.abs(c.z - point.z) < reach + 1) });
   // The kerb-parked cars: the game's createParked on the slice's streets, less the few the slice
@@ -1152,7 +1155,9 @@ export function createDriveCore(source, options = {}) {
    * the people at the crosswalks, the F line's riders, the Marina trail's two kite fliers and the
    * walkers of the side streets and the market; no one else walks this street.
    */
-  const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, trailLife ? trailLife.fliers : NO_ONE, residents);
+  // (main.js: `guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,
+  // walkOffs.people(),missions()?.people?.() ?? [])`: no one walks off a ride or a mission on the headset)
+  const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, trailLife ? trailLife.fliers : NO_ONE, places?.visitors?.() ?? NO_ONE, residents);
   // The shoes heard (FOOTSTEPS): street-audio.js's own footsteps.mjs, which picks the walkers and times their steps.
   let footsteps = createFootsteps();
   /** One tick of footsteps.mjs over the crowd, its steps as 'footstep' events at the walkers' feet. */
@@ -1246,11 +1251,14 @@ export function createDriveCore(source, options = {}) {
     // (and the F line's first riders', after the dispatch's: TRANSIT_RIDER_IDS; then the people at
     // the crosswalks', in the record's order: crosswalkLook)
     // (and the walkers' of the side streets and the market, after the crosswalks', in the record's
-    // order: walkerLook; then the Marina trail's kite fliers', after the walkers': flierLook)
+    // order: walkerLook; then the Marina trail's kite fliers', after the walkers': flierLook; then the
+    // lagoon walk's walkers' and West Bluff's shop visitor's, after the fliers': visitorLook)
     const walkers = figures.transit && figures.crosswalk ? figures.walkers ?? [] : [];
+    const fliers = figures.transit && figures.crosswalk && figures.walkers ? figures.fliers ?? [] : [];
+    const visitors = fliers.length ? figures.visitors ?? [] : [];
     return { count: people.record.count, view: PEOPLE_VIEW, clips: figures.clips, walk: figures.walk, slots: figures.slots, shapes: figures.shapes, palette: figures.palette,
       looks: figures.riders ? [...figures.looks, ...figures.riders, ...(figures.transit ?? []), ...(figures.transit ? figures.crosswalk ?? [] : []),
-        ...walkers.map((row) => row.slice(1)), ...(figures.transit && figures.crosswalk && figures.walkers ? (figures.fliers ?? []).map((row) => row.slice(1)) : [])] : figures.looks };
+        ...walkers.map((row) => row.slice(1)), ...fliers.map((row) => row.slice(1)), ...visitors.map((row) => row.slice(1))] : figures.looks };
   }
   // A walker's height off the surface is asked again only when they have moved (the view asks it
   // of everyone it draws every frame; most people within sight stand, sit out of reach of the
@@ -1305,6 +1313,16 @@ export function createDriveCore(source, options = {}) {
     if (!figures?.transit || !figures.crosswalk || !figures.walkers || !figures.fliers) return -1;
     const k = figures.fliers.findIndex((row) => row[0] === id);
     return k < 0 ? -1 : people.record.count + FARE_RIDER_IDS.count + figures.transit.length + figures.crosswalk.length + figures.walkers.length + k;
+  }
+  /**
+   * The lagoon walk's walkers' and West Bluff's shop visitor's place in peopleInfo().looks, by their
+   * id (after the fliers'), or -1 where the record keeps no look for them (they are not drawn).
+   */
+  function visitorLook(id) {
+    const figures = people?.record?.figures;
+    if (!figures?.transit || !figures.crosswalk || !figures.walkers || !figures.fliers?.length || !figures.visitors) return -1;
+    const k = figures.visitors.findIndex((row) => row[0] === id);
+    return k < 0 ? -1 : people.record.count + FARE_RIDER_IDS.count + figures.transit.length + figures.crosswalk.length + figures.walkers.length + figures.fliers.length + k;
   }
   /** The fare's rider's place in peopleInfo().looks: -1 with no rider, or without figures. */
   const riderLook = () => (crowd?.passenger && people?.record?.figures ? lookOf(crowd.passenger.id) : -1);
@@ -1404,6 +1422,13 @@ export function createDriveCore(source, options = {}) {
         if (d <= far) list.push({ w, d, index });
       }
     }
+    // (and the lagoon walk's walkers and West Bluff's shop visitor, main.js `lagoonVisitors,shopVisitors`, among the view's otherPeople)
+    for (const w of places?.visitors?.() ?? NO_ONE) {
+      const index = visitorLook(w.id);
+      if (w.visible === false || index < 0) continue;
+      const d = Math.hypot(w.x - cx, w.z - cz);
+      if (d <= far) list.push({ w, d, index });
+    }
     // (and the walkers of the side streets and the market, main.js `residents`, among the view's otherPeople)
     for (const w of residents) {
       const index = walkerLook(w.id);
@@ -1462,8 +1487,8 @@ export function createDriveCore(source, options = {}) {
       if (index < rows.length) return rows[index][3];
       index -= rows.length;
     }
-    const walkers = figures.walkers ?? [];
-    const row = index < walkers.length ? walkers[index] : figures.fliers?.[index - walkers.length];
+    const walkers = figures.walkers ?? [], fliers = figures.fliers ?? [];
+    const row = index < walkers.length ? walkers[index] : index < walkers.length + fliers.length ? fliers[index - walkers.length] : figures.visitors?.[index - walkers.length - fliers.length];
     return row ? row[4] : 0;
   }
   /**
@@ -2915,9 +2940,10 @@ export function createDriveCore(source, options = {}) {
     // (main.js step: `transit.step(car,streetViewer); transitPeople=transit.people();`, the F line's
     // riders after the streetcars, and among the crowd's `guests`)
     stepTransit();
-    // (main.js step: `const shopVisitors=westBluff.tick(walking.player ?? car,car,walking.player,DT);`, after the
-    // transit's riders: West Bluff's shop visitor walks and its door swings, the cab for the view; its
-    // visitor is not among the crowd's guests here, nor drawn)
+    // (main.js step: `const lagoonVisitors=lagoonWalk.tick(walking.player ?? car,car,walking.player,DT);
+    // const shopVisitors=westBluff.tick(walking.player ?? car,car,walking.player,DT);`, after the transit's
+    // riders: the lagoon walk's walkers and West Bluff's shop visitor walk, and its door swings, the cab
+    // for the view; those out are among the crowd's guests, and drawn)
     places?.step(car, DT);
     // (main.js step: `const residents=neighborhoodWalkers?.step(walking.player ?? car,car,walking.player,DT) ?? [];`,
     // after the transit's riders and the page's shops, and among the crowd's guests)

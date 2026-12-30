@@ -64,8 +64,9 @@ test('with the loop fare asked for, the note books the game\'s ride and the guid
   // (the Marina trail's riders and kite fliers, from the scene's record: the ride passes the fliers)
   assert.equal(core.trailRiders(readFileSync(new URL(TRAIL_LIFE_CORE, SCENE_DIR('embarcadero')), 'utf8')), 26);
   assert.equal(core.trailFliers.length, 2);
-  const fliersFrom = core.peopleInfo().looks.length - core.trailFliers.length, W = PEOPLE_ROW.length;
-  const fliersSeen = new Set(), kitesSeen = new Set();
+  // (the looks end with the fliers', then the places' own people's: the lagoon walk's ten and West Bluff's shop visitor)
+  const visitorsFrom = core.peopleInfo().looks.length - 11, fliersFrom = visitorsFrom - core.trailFliers.length, W = PEOPLE_ROW.length;
+  const fliersSeen = new Set(), kitesSeen = new Set(), visitorsSeen = new Set();
   core.startRace({ rivals: 3, seed: 1 });
   assert.ok(core.parkTrip, 'the ride is reserved as the race starts (main.js reserveParkRide)');
   const park = core.ways.find((way) => way.id === 'park');
@@ -93,7 +94,7 @@ test('with the loop fare asked for, the note books the game\'s ride and the guid
       if ((t - parkAt) % 15 === 0) {
         // (the kite fliers among those drawn, each in their own look, and their kites and lines)
         const rows = core.peoplePacked();
-        for (let i = 0; i < rows.length; i += W) if (rows[i] >= fliersFrom) fliersSeen.add(rows[i] - fliersFrom);
+        for (let i = 0; i < rows.length; i += W) if (rows[i] >= visitorsFrom) visitorsSeen.add(rows[i] - visitorsFrom); else if (rows[i] >= fliersFrom) fliersSeen.add(rows[i] - fliersFrom);
         const kites = core.trailKitesPacked();
         for (let i = 0; i < kites.length; i += TRAIL_KITE_PART) kitesSeen.add(TRAIL_KITE_KINDS[kites[i]]);
       }
@@ -135,6 +136,8 @@ test('with the loop fare asked for, the note books the game\'s ride and the guid
   assert.deepEqual(recovers, [], 'the guided cab is never put back on the ride');
   // (the ride passes the Marina trail's two kite fliers: drawn in their looks, their kites over them)
   assert.deepEqual([...fliersSeen].sort(), [0, 1], 'both kite fliers drawn on the way');
+  // (and the Warming Hut's shop visitor, 23 m off Marine Drive, the last of the looks)
+  assert.deepEqual([...visitorsSeen], [10], 'West Bluff\'s shop visitor drawn on the way');
   assert.deepEqual([...kitesSeen].sort(), ['kite-0', 'kite-1', 'line'], 'both kites and their lines drawn on the way');
   for (const phase of ['booked', 'aboard', 'arrived', 'paid']) assert.ok(phases.includes(phase), `the ride went through ${phase} (${phases.join(', ')})`);
   assert.ok(paidAt > parkAt, 'the ride was paid');

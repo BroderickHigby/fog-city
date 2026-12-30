@@ -157,7 +157,7 @@ export const TRANSIT_RIDERS = Object.freeze({ from: 810000, count: 1000 });
  * `clips`: the three clips' own numbers (frames a second, how many, how long; the walk's ground
  * speed, which keeps a planted foot still).
  */
-export function figureRecord(state, prepared = figureMeta(), { crosswalk = [], walkers = [], fliers = [] } = {}) {
+export function figureRecord(state, prepared = figureMeta(), { crosswalk = [], walkers = [], fliers = [], visitors = [] } = {}) {
   const { meta, palette, looks, clip, lookOf } = figureLooks(state, prepared);
   // (a fare's rider the dispatch sends is no resident: view.js picks their look by their id alone)
   const riders = Array.from({ length: FARE_RIDERS.count }, (_, k) => lookOf({ id: FARE_RIDERS.from + k }));
@@ -171,7 +171,10 @@ export function figureRecord(state, prepared = figureMeta(), { crosswalk = [], w
   // (the Marina trail's two kite fliers, `fliers`: view.js createKites' own, by their id and their
   // role, which view.js does not dress)
   const flying = fliers.map((w) => lookOf({ id: w.id, role: w.role }));
-  const everyone = [...looks, ...riders, ...transit, ...crossers, ...walking, ...flying];
+  // (the lagoon walk's walkers and West Bluff's shop visitor, `visitors`: main.js's lagoonVisitors and
+  // shopVisitors among the view's otherPeople, by their id, which view.js does not dress)
+  const visiting = visitors.map((w) => lookOf({ id: w.id, role: w.role }));
+  const everyone = [...looks, ...riders, ...transit, ...crossers, ...walking, ...flying, ...visiting];
   const shapes = [...new Set(everyone.map((l) => l.variant))].sort((a, b) => a - b);
   // (the residents' and the dispatch's rows in the game's order, then the rows only the F line's
   // riders wear, then those only the people at the crosswalks wear, each in the game's order
@@ -182,6 +185,7 @@ export function figureRecord(state, prepared = figureMeta(), { crosswalk = [], w
   rows.push(...sorted(crossers).filter((r) => !rows.includes(r)));
   rows.push(...sorted(walking).filter((r) => !rows.includes(r)));
   rows.push(...sorted(flying).filter((r) => !rows.includes(r)));
+  rows.push(...sorted(visiting).filter((r) => !rows.includes(r)));
   for (const l of everyone) {
     if (!(l.height > 0.5 && l.height < 1.5) || !Number.isFinite(l.phase) || !meta.variants[l.variant] || !palette.rows[l.palette]) throw new Error('a person has no figure: ' + JSON.stringify(l));
     if (meta.variants[l.variant].model !== FIGURE_MODEL) throw new Error(`a person is a ${meta.variants[l.variant].model}, which the drive has no figure for`);
@@ -208,6 +212,8 @@ export function figureRecord(state, prepared = figureMeta(), { crosswalk = [], w
     walkers: walking.map((l, k) => [walkers[k].id, shapes.indexOf(l.variant), rows.indexOf(l.palette), l.height, l.phase]),
     // (and one for each of the Marina trail's kite fliers, [id, shape, palette row, height, phase], by their id: after the walkers')
     fliers: flying.map((l, k) => [fliers[k].id, shapes.indexOf(l.variant), rows.indexOf(l.palette), l.height, l.phase]),
+    // (and one for each of the lagoon walk's walkers and West Bluff's shop visitor, [id, shape, palette row, height, phase]: after the fliers')
+    visitors: visiting.map((l, k) => [visitors[k].id, shapes.indexOf(l.variant), rows.indexOf(l.palette), l.height, l.phase]),
   };
 }
 
