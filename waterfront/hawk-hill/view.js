@@ -18,8 +18,26 @@ const DRAWN_T = [-840, 1730], DRAWN_C = 13.4;
 /** Over the road as the city's streets are drawn (m). */
 const LIFT = 0.1;
 const ORANGE = '#c0362c';
+/** The guardrail's weathered wood. */
+const TIMBER = '#5e4a36', TIMBER_TOP = '#6e5843', POST = '#4f3e2e';
 /** The photo's brightness on the ground, and the scan's mean (land-scrub.webp). */
 const GROUND_TINT = .6, DETAIL_MEAN = .1075; // (linear)
+
+/** In a row of 0/1 flags: close gaps of up to `gap` and drop runs shorter than `least`. */
+export function fillRuns(flags, gap, least) {
+  const n = flags.length;
+  for (let i = 0; i < n; i++) if (!flags[i] && i > 0 && flags[i - 1]) {
+    let j = i; while (j < n && !flags[j]) j++;
+    if (j < n && j - i <= gap) flags.fill(1, i, j);
+    i = j - 1;
+  }
+  for (let i = 0; i < n; i++) if (flags[i]) {
+    let j = i; while (j < n && flags[j]) j++;
+    if (j - i < least) flags.fill(0, i, j);
+    i = j - 1;
+  }
+  return flags;
+}
 
 export const holeBox = () => [GRID.x0, GRID.z0, GRID.x0 + (GRID.nx - 1) * GRID.step, SOUTH];
 
@@ -193,6 +211,35 @@ export function createHawkView({ heights, route, cover, groundAt, detail = null 
     const corner = (u, w, y) => vert(cx + Math.cos(hh) * u + Math.sin(hh) * w, y, cz + Math.sin(hh) * u - Math.cos(hh) * w, '#9a958a');
     const ring = [[-r, -r], [r, -r], [r, r], [-r, r]];
     for (let k = 0; k < 4; k++) { const [u1, w1] = ring[k], [u2, w2] = ring[(k + 1) % 4]; quad(corner(u1, w1, foot), corner(u2, w2, foot), corner(u1, w1, top), corner(u2, w2, top)); }
+  }
+  // Conzelman Road's guardrail: wooden posts and a timber rail on the side where the hill falls away (the ground 6 m
+  // out more than 1.2 m under the road), in runs of 12 m or more; short gaps in a run are closed. It stands where the
+  // ride's wall is (ride.mjs EDGE), so the wall the rider meets is one they can see.
+  const onRoad = (i) => P[i][4] === KIND.road && !raised(i) && !viaduct(i);
+  for (const s of [-1, 1]) {
+    const want = new Uint8Array(n);
+    for (let i = enter; i <= summit; i++) {
+      if (!onRoad(i)) continue;
+      const hh = heading(i), d = P[i][3] / 2 + 6, g = groundAt(P[i][0] + Math.cos(hh) * d * s, P[i][1] + Math.sin(hh) * d * s);
+      want[i] = g === null || P[i][2] - g > 1.2 ? 1 : 0;
+    }
+    fillRuns(want, 6, 6);
+    for (let i = enter; i < summit; i++) {
+      if (!want[i] || !want[i + 1]) continue;
+      const e = s * (P[i][3] / 2 + .45), e2 = s * (P[i + 1][3] / 2 + .45);
+      for (const [lo, hi] of [[.42, .72]]) {
+        quad(side(i, e, LIFT + lo, TIMBER), side(i, e, LIFT + hi, TIMBER), side(i + 1, e2, LIFT + lo, TIMBER), side(i + 1, e2, LIFT + hi, TIMBER));
+        quad(side(i, e, LIFT + hi, TIMBER_TOP), side(i, e + s * .16, LIFT + hi, TIMBER_TOP), side(i + 1, e2, LIFT + hi, TIMBER_TOP), side(i + 1, e2 + s * .16, LIFT + hi, TIMBER_TOP));
+      }
+      post(i, e + s * .22, .2, .8, POST);
+    }
+  }
+  function post(i, d, w, tall, hex) {
+    const hh = heading(i), cx = P[i][0] + Math.cos(hh) * d, cz = P[i][1] + Math.sin(hh) * d, foot = Math.min(P[i][2], groundAt(cx, cz) ?? P[i][2]) - .3, top = P[i][2] + LIFT + tall, r = w / 2;
+    const corner = (u, v, y) => vert(cx + Math.cos(hh) * u + Math.sin(hh) * v, y, cz + Math.sin(hh) * u - Math.cos(hh) * v, hex);
+    const ring = [[-r, -r], [r, -r], [r, r], [-r, r]];
+    for (let k = 0; k < 4; k++) { const [u1, v1] = ring[k], [u2, v2] = ring[(k + 1) % 4]; quad(corner(u1, v1, foot), corner(u2, v2, foot), corner(u1, v1, top), corner(u2, v2, top)); }
+    quad(corner(-r, -r, top), corner(r, -r, top), corner(-r, r, top), corner(r, r, top));
   }
   // the finish: a checkered line right across the road at the summit
   {

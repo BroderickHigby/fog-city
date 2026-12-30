@@ -10,6 +10,7 @@ import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { createRide } from './ride.mjs';
 import { createHawkView, holeBox } from './view.js';
 import { GRID, WATER } from './grid.mjs';
+import { buildSummit, createSummitCrowd, PEOPLE_M } from './summit.js';
 
 /** The scanned grass the Marin landforms use (CC0), for the ground up close. */
 const SCRUB = new URL('../art/land-scrub.webp', import.meta.url).href;
@@ -48,9 +49,11 @@ export function attachHawkHill(ctx) {
       const heights = new Int16Array(buffer), groundAt = groundOf(heights);
       const ride = createRide(route);
       const view = createHawkView({ heights, route, cover, groundAt, detail });
+      const summit = buildSummit({ route, groundAt });
+      view.group.add(summit.mesh);
       view.group.visible = false;
       scene.add(view.group);
-      kit = { route, ride, view, groundAt, world: ride.world(ctx.world) };
+      kit = { route, ride, view, groundAt, summit, crowd: null, world: ride.world(ctx.world) };
       globalThis.__hawkHill = hook;
       return kit;
     }).catch((error) => { console.warn('[hawk hill]', error); loading = null; throw error; });
@@ -68,9 +71,20 @@ export function attachHawkHill(ctx) {
       const rideSurface = kit.ride.rideSurface(car);
       return rideSurface ? { world: kit.world, rideSurface } : null;
     },
-    draw(car) { kit.view.update(car, 1); },
+    draw(car, dt) { kit.view.update(car, 1); people(car, dt ?? 1 / 60); },
     back(car) { const p = kit.ride.at(car.x, car.z, car.y); return p && Math.abs(p.d) < ON_M ? kit.ride.back(car) : null; },
   };
+  // the people at the top: made once a rider comes within PEOPLE_M of the finish, drawn only while that near
+  let making = null;
+  function people(car, dt) {
+    const f = kit.ride.point(kit.ride.length), close = Math.hypot(car.x - f.x, car.z - f.z) < PEOPLE_M;
+    if (kit.crowd) { kit.crowd.frame(dt, close ? car : null); return; }
+    if (!close || making) return;
+    making = import('../trainer/bike-model.js').then(({ createBikeModel }) => {
+      kit.crowd = createSummitCrowd(kit.view.group, { route: kit.route, groundAt: kit.groundAt, benches: kit.summit.benches,
+        makeBike: (paint) => { const b = createBikeModel({ paint }); b.pose?.({ roll: 0, crank: 1.2, steer: .3 }); return b; } });
+    }).catch((error) => { console.warn('[hawk hill] summit people', error); });
+  }
   function show(on) {
     if (active === on) return;
     active = on;
@@ -115,19 +129,19 @@ export function attachHawkHill(ctx) {
     info: () => {
       const land = scene.getObjectByName('atmosphere-landforms');
       return { loaded: Boolean(kit), active, hole: land?.material?.uniforms?.uLandHole?.value.toArray() ?? null, landMaterial: land?.material?.type ?? null,
-        ...(kit ? { length: kit.ride.length, enter: kit.ride.enter, view: kit.view.stats() } : {}) };
+        ...(kit ? { length: kit.ride.length, enter: kit.ride.enter, view: kit.view.stats(), summit: kit.summit.triangles, crowd: kit.crowd?.info() ?? null } : {}) };
     },
     /** (QA) the Marin landforms shown or not, to see what each ground draws */
     landforms: (on) => { const land = scene.getObjectByName('atmosphere-landforms'); if (land) land.visible = on; return Boolean(land); },
     load,
     go,
     at: (s) => kit?.ride.point(s) ?? null,
-    put(s) {
+    put(s, turn = 0) {
       if (!kit) return false;
       const p = kit.ride.point(s);
       show(true);
       // (setOuting puts the rider at `at` on the ride's own road; act.place would put them on the city's ground)
-      act.outing({ ...outing, at: { x: p.x, y: p.y, z: p.z, heading: p.heading, speed: 0 } });
+      act.outing({ ...outing, at: { x: p.x, y: p.y, z: p.z, heading: p.heading + turn, speed: 0 } });
       return true;
     },
     ride: () => kit?.ride ?? null,

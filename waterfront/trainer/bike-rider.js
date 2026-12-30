@@ -28,8 +28,8 @@ export function pedalAt(side, c, out = new T.Vector3()) {
 function helmetGeometry() {
   // an aero road helmet: a smooth shell, long tail, vents along the top
   const shell = new T.SphereGeometry(1, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.62);
-  shell.scale(0.108, 0.098, 0.142);
-  shell.translate(0, -0.035, 0.012);
+  shell.scale(0.113, 0.118, 0.147);
+  shell.translate(0, -0.06, 0.012);
   const pos = shell.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const z = pos.getZ(i);
@@ -95,7 +95,7 @@ export async function loadBikeRider() {
   const shellMat = new T.MeshPhysicalMaterial({ color: 0xeef0f2, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 });
   const ventMat = new T.MeshStandardMaterial({ color: 0x15171a, roughness: 0.6 });
   const shell = new T.Mesh(helmetGeometry(), shellMat); shell.castShadow = true; lid.add(shell);
-  const vents = mergeGeometries([-0.05, -0.017, 0.017, 0.05].map((x) => new T.BoxGeometry(0.012, 0.008, 0.075).translate(x, 0.058 - Math.abs(x) * 0.25, -0.012)));
+  const vents = mergeGeometries([-0.05, -0.017, 0.017, 0.05].map((x) => new T.BoxGeometry(0.012, 0.008, 0.075).translate(x, 0.05 - Math.abs(x) * 0.3, -0.012)));
   lid.add(new T.Mesh(vents, ventMat));
   group.add(lid);
   // the helmet goes on the skull: from the head bone (at the top of the neck) up along the neck's line
@@ -121,4 +121,4 @@ export async function loadBikeRider() {
 /** The helmet's tilt (rad): the rider looks up the road with the back bent forward. */
 const HELMET_PITCH = 0.18;
 /** The helmet's place from the head bone: along the neck's line and forward of it (m). */
-const HELMET = Object.freeze({ along: 0.05, up: 0.085, ahead: 0 });
+const HELMET = Object.freeze({ along: 0.05, up: 0.15, ahead: 0.01 });

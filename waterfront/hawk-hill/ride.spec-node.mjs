@@ -86,3 +86,26 @@ test('the road ends in a wall at the summit, and nothing stands across it at the
   const car = ride1((route.enter - 2) * 2, 2);
   assert.ok(ride.at(car.x, car.z, car.y).s > route.enter * 2 + 8, 'it rolls on onto the deck');
 });
+
+test('the top of Hawk Hill: the people stand off the road, the crowd faces it, and the guardrail runs are whole', async () => {
+  const { summitPeople, TOP } = await import('./summit.js');
+  const { fillRuns } = await import('./view.js');
+  const route = JSON.parse(readFileSync(new URL('./route.json', import.meta.url), 'utf8'));
+  const ride = createRide(route);
+  const people = summitPeople(route, TOP.benches.map(([x, z]) => ({ x, z, y: 246, yaw: 0 })));
+  assert.ok(people.filter((p) => p.kind === 'cheer').length >= 6, 'a crowd at the finish');
+  assert.ok(['sit', 'eat', 'talk'].every((k) => people.some((p) => p.kind === k)), 'riders sitting, eating and talking');
+  for (const p of people) {
+    // (the nearest of the road's points, every 2 m: past the road's end the ride's own `at` reads along its last piece)
+    let off = Infinity, i = 0;
+    route.points.forEach((q, k) => { const d = Math.hypot(q[0] - p.x, q[1] - p.z); if (d < off) { off = d; i = k; } });
+    assert.ok(off > route.points[i][3] / 2 + .5, `${p.kind} ${p.k} stands off the road (${off.toFixed(2)} m from its middle)`);
+    const at = { i };
+    if (p.kind === 'cheer') {
+      // facing the road: the way they face points back toward the road's middle
+      const P = route.points[at.i], fx = Math.sin(p.h), fz = -Math.cos(p.h);
+      assert.ok((P[0] - p.x) * fx + (P[1] - p.z) * fz > 0, `cheer ${p.k} faces the road`);
+    }
+  }
+  assert.deepEqual([...fillRuns(Uint8Array.from([1, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1]), 2, 4)], [1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
+});
