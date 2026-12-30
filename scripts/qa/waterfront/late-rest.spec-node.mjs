@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { onlyLate, watchMemory } from './late-rest.mjs';
+import { onlyLate, slowOrStuck, watchMemory } from './late-rest.mjs';
 
 const visit = (more = {}) => ({ browser: 'webkit', late: true, waitedMs: 420_300, state: { failed: false, failure: null, mode: 'driver', rest: { tries: 0 } }, errors: [], missing: [], peakMB: 7704, ...more });
 
@@ -29,4 +29,14 @@ test('the check is still red then: the words come beside the failure, and the li
   const smoke = readFileSync(new URL('./smoke.mjs', import.meta.url), 'utf8'), job = readFileSync(new URL('../../../.github/workflows/waterfront-live-smoke.yml', import.meta.url), 'utf8');
   assert.match(smoke, /report\.ok = false;\s+report\.failure = error\.message;/);
   assert.match(job, /SMOKE_REST_MS: \$\{\{ matrix\.browser == 'webkit' && '420000' \|\| '' \}\}/);
+});
+
+test('a page that stopped answering: slow, stuck or gone, and the visit fails in each case', async () => {
+  const after = (ms, fail) => new Promise((done, no) => setTimeout(fail ? no : done, ms));
+  assert.match(await slowOrStuck(after(20), 60_000, 500), /^SLOW, NOT STUCK.* 60 s/);
+  assert.match(await slowOrStuck(after(20, true), 60_000, 500), /^THE PAGE IS GONE/);
+  assert.match(await slowOrStuck(new Promise(() => {}), 60_000, 50), /^STUCK/);
+  const smoke = readFileSync(new URL('./smoke.mjs', import.meta.url), 'utf8');
+  assert.match(smoke, /slowOrStuck\(answer, STEP_MS\)\);\n      throw error;/);
+  assert.match(smoke, /const STEP_MS = Number\(process\.env\.SMOKE_STEP_MS \?\? 60000\);/);
 });
