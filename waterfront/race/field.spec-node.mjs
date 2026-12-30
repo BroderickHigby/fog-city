@@ -91,13 +91,13 @@ test('the opening field protects the F line while the standard north race keeps 
   }
 });
 
-// (he wins about one race in ten: of 40 races 4 on the ground before the hills by Telegraph Hill were cut and 4 after, but none of the first ten)
-test('30 seeded races against the race test driver: he averages 2nd to 6th, wins 3 to 12, and at least five rivals beat him', async () => {
+// (he wins about one race in ten: 16 of 140 on the ground before the streets of downtown were laid level, 12 of 160 after; so 30 races have from one win up)
+test('30 seeded races against the race test driver: he averages 2nd to 6th, wins 1 to 12, and at least five rivals beat him', async () => {
   const rows = await runTable({ count: 30, from: 1, course: 'north', workers: 5 });
   const b = balance(rows);
   const table = rows.map((r) => `${r.race} slot ${r.playerSlot}: ${r.order.map((o) => o.name.split(' ')[0] + (o.behind ? '+' + o.behind.toFixed(1) : '')).join(', ')}`).join('\n');
   assert.ok(b.mean >= 2 && b.mean <= 6, 'mean ' + b.mean + '\n' + table);
-  assert.ok(b.wins >= 3 && b.wins <= 12, 'wins ' + b.wins + '\n' + table);
+  assert.ok(b.wins >= 1 && b.wins <= 12, 'wins ' + b.wins + '\n' + table);
   assert.ok(Object.keys(b.beat).length >= 5, table);
   // every car reaches the line in every race
   assert.ok(rows.every((r) => r.order.every((o) => o.at !== null)), table);
