@@ -350,9 +350,9 @@ export function addLombardWalls(world) {
   const CELL = 50, key = (cx, cz) => (cx + 1048576) * 2097152 + (cz + 1048576);
   // a post is a small cross, a hand wider than it is drawn (a bumper is tested at points): solid from every side, with room to walk past
   const post = ([u, v]) => { const r = BOLLARD_R + 0.14; return [[fromUV(u - r, v), fromUV(u + r, v)], [fromUV(u, v - r), fromUV(u, v + r)]]; };
-  const lines = [...kerbLines(), ...BOLLARDS.flatMap(post), ...[...END_WALLS, ...STAIR_WALLS].map((w) => w.map((p) => fromUV(...p)))];
+  const posts = new Set(BOLLARDS.flatMap(post)), lines = [...kerbLines(), ...posts, ...[...END_WALLS, ...STAIR_WALLS].map((w) => w.map((p) => fromUV(...p)))];
   for (const line of lines) {
-    const free = line.length === 2 && Math.hypot(line[1][0] - line[0][0], line[1][1] - line[0][1]) < 0.5 ? 0.02 : 0.4; // (a post ends where it is drawn)
+    const free = posts.has(line) ? 0.02 : 0.4; // (a post ends where it is drawn: reaching 0.4 m further, two of them held a car that put its corner between them)
     for (let i = 0; i + 1 < line.length; i++) {
       const [ax, az] = line[i], [bx, bz] = line[i + 1], len = Math.hypot(bx - ax, bz - az);
       if (len < 0.02) continue;
