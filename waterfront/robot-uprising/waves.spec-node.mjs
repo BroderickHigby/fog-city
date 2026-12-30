@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createUprising, coming, hit, lower, rise, step, targets, TUNE } from './uprising.mjs';
-import { WAVE, createWaves, stepWaves, waveOf } from './waves.mjs';
+import { WAVE, createWaves, place, stepWaves, waveOf } from './waves.mjs';
 import { PACK, createPacks, stepPacks } from './packs.mjs';
 import { GUNS, createCell } from './guns.mjs';
 
@@ -111,4 +111,14 @@ test('the charge runs down while he fires and a pack fills it; nothing charges b
   assert.equal(fire(20), 0, 'empty stays empty');
   c.fill(); assert.equal(c.charge, 1); let wait = 0; while (!c.ready() && wait < 1) { c.step(DT); wait += DT; } assert.ok(wait < .5, 'ready ' + wait);
   for (const other of GUNS.slice(1)) assert.ok(other.cell > 0, other.id + ' has a magazine too');
+});
+// (Dec 30: the plaza of the Ferry Building lies 0.6 m over the terrain. Asked near the player's height on the street, it is a roof, and whoever is put there stands in the paving up to the knees)
+test('a robot that gathers on a plaza higher than the street stands on it, and one under a roof stays under it', () => {
+  // The ground as the game gives it: near a height, a deck at most half a meter higher than that.
+  const over = (terrain, deck) => (x, z, y) => (deck <= y + .5 ? deck : terrain);
+  for (const [street, terrain, deck, stands] of [[2.1, 2.1, 2.7, 2.7], [2.1, 5, 5.15, 5.15], [2.1, 2.1, 2.25, 2.25], [2.1, 2.1, 7, 2.1], [2.1, -.4, 2.1, 2.1]]) {
+    const w = createWaves(5), ctx = { player: { x: 0, y: street, z: 0 }, car: null, ground: over(terrain, deck), solid: () => false, sees: () => true, view: 0 }; let seen = 0;
+    for (let i = 0; i < 40; i++) { const p = place(w, ctx); if (p) { seen++; assert.ok(Math.abs(p.y - stands) < .01, `on a street at ${street} m: put at ${p.y} m, one stands at ${stands} m there`); } }
+    assert.ok(seen > 20);
+  }
 });
