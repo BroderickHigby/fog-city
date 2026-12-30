@@ -129,28 +129,32 @@ test("in a race on a computer the line with the prizes and the rocket box cover 
   expect(errors).toEqual([]);
 });
 
-// (the row of controls at the bottom and the line with the prizes come from two changes: together they must leave each other room)
-test("in a race on a computer the row of controls, the line with the prizes, the rocket box and the speed cover nothing of each other", async ({ page }) => {
+// (the row of controls at the bottom and the line with the prizes come from two changes: together they must leave each other room. "Hold RB to drift" lay
+// on the rocket box in a window of 1280 x 720, seen by the robots on 2026-12-30)
+test("in a race on a computer the row of controls, the hint of a button, the line with the prizes, the rocket box and the speed cover nothing of each other", async ({ page }) => {
   const errors = await open(page);
   await page.evaluate(async (line) => {
-    const { createRocketHud } = await import("/waterfront/race/rockets/hud.js" as string), { createControlBar } = await import("/waterfront/control-hints/bar.js" as string), w = window as any;
+    const { createRocketHud } = await import("/waterfront/race/rockets/hud.js" as string), { createControlBar } = await import("/waterfront/control-hints/bar.js" as string);
+    const { createControlHints } = await import("/waterfront/control-hints/view.js" as string), w = window as any, parent = document.getElementById("race-count")?.parentElement ?? document.body;
     w.__rockets = createRocketHud(); w.__rockets.show(true); w.__rockets.update({ rounds: 8, most: 8, reload: 0 }, true); w.__rockets.health(100);
-    w.__bar = createControlBar({ parent: document.getElementById("race-count")?.parentElement ?? document.body });
-    const notice = document.getElementById("notice")!;
-    notice.hidden = false; notice.textContent = line;
+    w.__bar = createControlBar({ parent }); w.__hints = createControlHints({ parent, device: () => w.__held });
+    document.getElementById("notice")!.textContent = line;
   }, START_LINE);
   for (const [width, height] of WINDOWS) {
     await page.setViewportSize({ width, height });
-    for (const device of ["pad", "keys"]) {
-      const wrong = await page.evaluate((device) => {
-        (window as any).__bar.update({ show: true, race: true, rockets: true }, device);
-        const boxes = ["#control-bar", "#notice", "#race-rockets", "#meter", "#map"].map((q) => ({ q, node: document.querySelector(q)! })).filter(({ node }) => node?.checkVisibility()).map(({ q, node }) => ({ q, b: node.getBoundingClientRect() }));
+    for (const device of ["pad", "keys"]) for (const line of [true, false]) for (const hint of [true, false]) {
+      const wrong = await page.evaluate(({ device, line, hint }) => {
+        const w = window as any, car = { x: 0, z: 0, speed: 27, yawRate: 0.9, grounded: true, sinceContact: 999 }; // (at full lock at 60 mph: "Hold RB to drift")
+        w.__held = device; w.__bar.update({ show: true, race: true, rockets: true }, device);
+        w.__hints.hide(); if (hint) w.__hints.update({ driving: true, dt: 1, car, steer: 1, throttle: 1, brake: 0, drifting: false });
+        document.getElementById("notice")!.hidden = !line;
+        const boxes = ["#control-bar", "#race-rockets", "#meter", "#map", "#notice", "#control-hint"].map((q) => ({ q, node: document.querySelector(q)! })).filter(({ node }) => node?.checkVisibility()).map(({ q, node }) => ({ q, b: node.getBoundingClientRect() }));
         const wrong = boxes.flatMap(({ q, b }, i) => boxes.slice(i + 1).filter(({ b: c }) => b.left < c.right - 1 && c.left < b.right - 1 && b.top < c.bottom - 1 && c.top < b.bottom - 1).map((other) => `${other.q} on ${q}`));
         for (const { q, b } of boxes) if (b.left < 0 || b.right > innerWidth || b.bottom > innerHeight) wrong.push(`${q} at ${[b.left, b.top, b.right, b.bottom].map(Math.round).join(" ")}`);
-        // (under 900 px the rocket box and the row have no room beside the small map: there it is about the line)
-        return boxes.length === 5 ? wrong.filter((w) => innerWidth >= 900 || w.includes("#notice")) : ["only " + boxes.map((k) => k.q).join(" ")];
-      }, device);
-      expect(wrong, `${width} x ${height}, ${device}`).toEqual([]);
+        // (under 900 px the rocket box and the row have no room beside the small map: there it is about the line and the hint)
+        return boxes.length === 4 + Number(line) + Number(hint) ? wrong.filter((w) => innerWidth >= 900 || /#notice|#control-hint/.test(w)) : ["only " + boxes.map((k) => k.q).join(" ")];
+      }, { device, line, hint });
+      expect(wrong, `${width} x ${height}, ${device}${line ? ", with the line" : ""}${hint ? ", with the hint" : ""}`).toEqual([]);
     }
   }
   expect(errors).toEqual([]);

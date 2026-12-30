@@ -51,6 +51,11 @@ const CSS = `
     body:has(#race-rockets:not([hidden])) #notice { left: calc((100vw + 63px) / 2); max-width: max(220px, calc(100vw - 387px)); bottom: 66px; }
     body.control-bar-on:has(#race-rockets:not([hidden])) #notice { left: calc((100vw + 63px) / 2); max-width: max(220px, calc(100vw - 387px)); bottom: 152px; }
   }
+  /* ("Hold RB to drift", control-hints/view.js, stands in the middle of the window, over the row of controls. The line with the prizes reaches up to it, and in
+     a window of up to 1440 px this box reaches under it: it stands over both. The line of the radio, #bayfm-line, keeps its own place for it) */
+  body.control-bar-on:has(#race-rockets:not([hidden])):has(#notice:not([hidden])):not(:has(#bayfm-line:not([hidden]))) #control-hint { bottom: 152px; }
+  @media (max-width: 1440px) { body.control-bar-on:has(#race-rockets:not([hidden])):not(:has(#bayfm-line:not([hidden]))) #control-hint { bottom: 152px; } }
+  @media (max-width: 1270px) { body.control-bar-on:has(#race-rockets:not([hidden])):has(#notice:not([hidden])):not(:has(#bayfm-line:not([hidden]))) #control-hint { bottom: 228px; } }
 }
 /* (phones: the count is on the Rocket button itself, which stands over the gas stick, out of the touch row's grid:
    in the grid it took the middle cell over the speed, and a box at the top lay over the place and time) */
