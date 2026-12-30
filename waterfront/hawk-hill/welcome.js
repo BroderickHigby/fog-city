@@ -4,8 +4,11 @@
 // One mesh of coloured faces and one of the beds (two draw calls), stood on the city's ground.
 import * as T from 'three';
 import data from './welcome.json';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { createGltfLoader } from '../../src/render/gltf-loader.ts';
+import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 
-const CURB = '#8f8b84', CREAM = '#e2d6b8', GLASS = '#5a6670', WHITE = '#efece4', RED = '#8e3a30', DECKING = '#9a8f80', SOFFIT = '#6d3a33', ROOF = '#8f8a80', PAVING = '#a8a49c',
+const CURB = '#8f8b84', CREAM = '#e2d6b8', GLASS = '#5a6670', WHITE = '#efece4', RED = '#8e3a30', DECKING = '#9a8f80', SOFFIT = '#6d3a33', ROOF = '#8f8a80', PAVING = '#8f8a80',
   TIMBER = '#8a6a4a', BRONZE = '#5b4a33', BRONZE_TOP = '#6e5c42';
 
 function centre(poly) {
@@ -74,21 +77,23 @@ export function buildWelcome(ground, base = 51) {
       for (let k = 0; k < n; k++) upright(...at(k), ...at(k + 1), ya, yb, side);
       flat(Array.from({ length: n }, (_, k) => at(k)), yb, top);
     };
-    disc(7, y0 - 1.6, y0 + .06, CURB, PAVING);                                     // (a low wall where the ground falls away)
+    // the paved circle laid on the ground as it lies, flush, its rim a hand's width proud of the grass and rounded
+    // down to it (coordinator's review: the slab with a raised edge read wrong)
+    {
+      const rings = [0, 2.5, 5, 6.6, 7], k0 = pos.length / 3;
+      for (const rr of rings) for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2, px = x + Math.cos(a) * rr, pz = z + Math.sin(a) * rr;
+        v(px, gy(px, pz) + (rr < 7 ? .05 : -.02), pz, rr < 7 ? PAVING : CURB);
+      }
+      for (let r = 0; r < rings.length - 1; r++) for (let k = 0; k < n; k++) {
+        const a = k0 + r * n + k, b = k0 + r * n + (k + 1) % n, cc = a + n, d = b + n;
+        idx.push(a, b, cc, b, d, cc);
+      }
+    }
     disc(1.75, y0, y0 + .62, BRONZE, BRONZE_TOP);
     disc(.5, y0 + .62, y0 + .7, BRONZE, BRONZE);                                   // the figure's footing
-    const box = (cx, cz, sx, sz, ya, yb, hex) => {
-      const p = [[cx - sx, cz - sz], [cx + sx, cz - sz], [cx + sx, cz + sz], [cx - sx, cz + sz]];
-      for (let k = 0; k < 4; k++) upright(...p[k], ...p[(k + 1) % 4], ya, yb, hex);
-      flat(p, yb, hex);
-    };
-    const f = y0 + .7;
-    box(x, z, .2, .13, f, f + .85, BRONZE);                                         // legs
-    box(x, z, .3, .19, f + .5, f + 1.55, BRONZE);                                   // the long coat
-    box(x - .33, z, .07, .08, f + .85, f + 1.5, BRONZE);                            // arms
-    box(x + .33, z, .07, .08, f + .85, f + 1.5, BRONZE);
-    box(x, z, .1, .1, f + 1.55, f + 1.67, BRONZE);                                  // neck
-    box(x, z, .12, .13, f + 1.67, f + 1.92, BRONZE);                                // head
+    // (the figure itself: one of the game's crowd bodies cast in bronze, loaded after: strausFigure below)
+    spots.figure = [x, y0 + .7, z];
   }
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
@@ -113,6 +118,7 @@ export function buildWelcome(ground, base = 51) {
   const beds = new T.Mesh(bg, new T.MeshStandardMaterial({ map: bedTexture(), roughness: 1, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
   beds.name = 'hawk-hill welcome beds'; beds.receiveShadow = true; beds.matrixAutoUpdate = false;
   const group = new T.Group(); group.name = 'hawk-hill welcome'; group.add(mesh, beds);
+  statueFigure(group, spots.figure);
   return { group, triangles: idx.length / 3 + bi.length / 3, spots };
 }
 
@@ -134,4 +140,40 @@ function bedTexture() {
   }
   const t = new T.CanvasTexture(cv); t.wrapS = t.wrapT = T.RepeatWrapping; t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
   return t;
+}
+
+/** The Strauss figure: a man from the game's crowd (public/models/crowd, Microsoft Rocketbox, MIT) standing with his
+ *  arms at his sides, every part in one bronze, on the plinth's footing at `at`, facing the way the riders come in (south-east). */
+const STATUE_FILE = 'models/crowd/Male_Adult_08.glb', STATUE_TURN = 3.97;
+function statueFigure(parent, at) {
+  if (!at || typeof window === 'undefined') return;
+  const bronze = new T.MeshStandardMaterial({ color: '#7a5c38', metalness: .55, roughness: .38, emissive: '#2a1d10', emissiveIntensity: .6 });
+  createGltfLoader().loadAsync(CITY_ASSET_ROOT + STATUE_FILE).then((gltf) => {
+    const body = clone(gltf.scene);
+    body.name = 'hawk-hill strauss statue';
+    const bone = (n) => body.getObjectByName('Bip01_' + n);
+    body.position.set(at[0], at[1], at[2]);
+    body.rotation.y = STATUE_TURN;
+    body.scale.setScalar(1.12);                                            // (a little over life size, as cast)
+    parent.add(body);
+    // arms down from the bind pose to the sides, a little forward: each upper arm turned in the world so its elbow
+    // lies below its shoulder, then the forearm the same for the hand
+    const down = new T.Vector3(), a = new T.Vector3(), b = new T.Vector3(), q = new T.Quaternion(), pq = new T.Quaternion();
+    const fwd = new T.Vector3(-Math.sin(STATUE_TURN), 0, -Math.cos(STATUE_TURN));  // (the body faces its own −Z)
+    const aim = (n, child, dir) => {
+      const bn = bone(n), ch = bone(child);
+      if (!bn || !ch) return;
+      body.updateMatrixWorld(true);
+      bn.getWorldPosition(a); ch.getWorldPosition(b);
+      q.setFromUnitVectors(b.sub(a).normalize(), dir);
+      bn.parent.getWorldQuaternion(pq);
+      // world turn q applied to the bone: local' = parent⁻¹ · q · parent · local
+      bn.quaternion.premultiply(pq.clone().invert().multiply(q).multiply(pq));
+    };
+    for (const side of ['L', 'R']) {
+      aim(side + '_UpperArm', side + '_Forearm', down.set(0, -1, 0).addScaledVector(fwd, .12).normalize().clone());
+      aim(side + '_Forearm', side + '_Hand', down.set(0, -1, 0).addScaledVector(fwd, .3).normalize().clone());
+    }
+    body.traverse((o) => { if (o.isMesh) { o.material = bronze; o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+  }).catch(() => {});
 }

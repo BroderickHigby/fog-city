@@ -123,7 +123,7 @@ export function attachHawkHill(ctx) {
   // from the plaza's edge, each drifting a little, then back behind the rider.
   const SHOTS = [
     { dur: 2.6, from: () => [-7240, 59, -1338], move: [3, -.5, -1], to: () => { const [x, y, z] = kit.welcome.roundHouse; return [x, y + 2.5, z]; } },
-    { dur: 2.4, from: () => { const [x, y, z] = kit.welcome.strauss; return [x + 8.5, y + 2, z + 8]; }, move: [-1.5, 0, -1], to: () => { const [x, y, z] = kit.welcome.strauss; return [x, y + 1.4, z]; } },
+    { dur: 2.4, from: () => { const [x, y, z] = kit.welcome.strauss; return [x + 5.6, y + 2.2, z + 5.4]; }, move: [-1, 0, -1], to: () => { const [x, y, z] = kit.welcome.strauss; return [x, y + 1.8, z]; } },
   ];
   let openT = null;
   function opening(dt) {
