@@ -490,6 +490,7 @@ async function start() {
       const ratio = frameRatio(budget, width, height, devicePixelRatio, airPerf.dropped === true);
       renderer.setDrawingBufferSize(width, height, ratio);
     } else renderer.setSize(width, height, false);
+    airPhase.emptied?.(); // (a canvas of another size is empty: the photo stays until the game was drawn once more)
   }
   resizeView();
   airPerf.fit = resizeView; // (the frame-rate watch takes its step down back: air-perf/governor.js)
@@ -2249,6 +2250,7 @@ async function start() {
   // computer too, sees all that the first stretch draws)
   const askedAt = () => (isAsked() ? Math.max(pressedMs, 1000 * params.get('madeBy') - MADE_BY_MS) : performance.now());
   const curtain = createCurtain({ rule: { ...CURTAIN, mostMs: photoLimit || CURTAIN.mostMs, lastMs: Math.max(CURTAIN.lastMs, 1.5 * photoLimit) }, waited: isAsked });
+  airPhase.emptied = curtain.emptied;
   const FAR_MOVE_M = 200;
   let afterCurtain = null; // (a start that only begins when the game shows: Ride along, the flight)
   function showGame() {
@@ -2697,6 +2699,8 @@ async function start() {
   // frame is drawn (it asks for the last pictures and programs), so a short quiet time is enough.
   const HOP_SCALE = 2.5, HOP_QUIET_MS = 120, settleScale = airPhase.scale;
   let hopHeld = false, mapCovers = false; // (mapCovers: the city map is open, over the whole picture)
+  /** Nobody sees the game's canvas: the loading photo, the cover of a jump or the open map lies over all of it. Then the browser holds no picture back (air-perf/picture-line.mjs). */
+  const canvasCovered = () => photoHides() || hopHeld || mapCovers;
   const hopCity = {
     whole: () => { if (world.startArea) upgradeWorld(); return !world.startArea && !worldRefreshing; },
     // (the rule for the poster of a start holds here too, curtain.mjs, but not for longer than a jump may take: hop.mjs HOP.enough)
@@ -3673,8 +3677,8 @@ async function start() {
   let filmClock = null, filmCam = null;
   /** While the city settles: is it time for a picture? */
   function pictureDue() {
-    // (behind the photo the browser waits for no picture: on a slow graphics chip they would pile up)
-    if (photoHides() && unseenLine?.late()) return false;
+    // (where nobody sees them the browser waits for no picture: on a slow graphics chip they would pile up)
+    if (canvasCovered() && unseenLine?.late()) return false;
     // (not while the poster only waits for what the pictures themselves bring: a full model that takes the place of its light one,
     // smooth frames, the first draw of each new program. Behind the photo of a first visit the graphics process makes those by itself:
     // a picture comes soon when some are ready (air-perf/behind-photo.mjs), or for the things along the way (look-around.js))
@@ -4045,7 +4049,7 @@ async function start() {
       lastSettleDraw = performance.now();
       photoFades = false;
       if (frameOnce) frameOnce.onceAFrame(() => sceneLook.render(scene, camera)); else sceneLook.render(scene, camera);
-      if (photoHides()) unseenLine?.sent();
+      if (canvasCovered()) unseenLine?.sent(); else unseenLine?.clear();
       airPhase.sends = (airPhase.sends ?? 0) + 1; // (a question to the graphics process waits for a picture: air-perf/ready-made.mjs)
       // (what the player's car mirrors, from this frame's place: the paint shows it in the next picture)
       // (only a car with the paint that shows it: not a bike, a streetcar or a family car)

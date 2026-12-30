@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createCurtain, CURTAIN, photoForStart, QUIET, saysLoading } from './curtain.mjs';
 
 /** A curtain with a clock of its own: run(ms, missing) steps 60 frames a second and returns the ms at which it opened, or null. */
@@ -170,6 +171,21 @@ test('on a slow graphics chip, where few frames draw a picture, it goes only aft
   curtain.close();
   const at = steps((CURTAIN.mostMs + 1000) / 16, null, false);
   assert.ok(at !== null && at * 16 >= CURTAIN.mostMs, `it went after ${at * 16} ms`);
+});
+
+test('a phone that is turned behind the photo: its canvas is empty, and the photo waits for one more picture', () => {
+  let t = 0;
+  const curtain = createCurtain({ now: () => t }), steps = (many, missing, drawn) => { for (let i = 0; i < many; i++) { t += 16; if (curtain.step(missing, 16, null, null, drawn)) return i + 1; } return null; };
+  curtain.close();
+  steps(20, 'cars', true);
+  assert.equal(steps(3, null, true), null); // (drawn with everything there, and the smooth frames have begun)
+  curtain.emptied();
+  assert.equal(steps(60, null, false), null, 'the photo went, and there was nothing behind it');
+  assert.ok(steps(1, null, true) !== null);
+  // (main.js says so wherever the canvas gets its size)
+  const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+  assert.match(main, /function resizeView\(\) \{[\s\S]{0,1200}?\n    airPhase\.emptied\?\.\(\);[^\n]*\n  \}\n  resizeView\(\);/);
+  assert.match(main, /\n  airPhase\.emptied = curtain\.emptied;/);
 });
 
 test('nobody waits longer than lastMs, whatever comes', () => {

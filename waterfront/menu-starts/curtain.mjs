@@ -86,6 +86,8 @@ export function createCurtain({ now = () => performance.now(), rule = CURTAIN, w
       note('open');
       return true;
     },
+    /** The game's canvas has got another size (a phone was turned): it is empty until the next picture, whatever was drawn before. */
+    emptied() { stood = false; },
     /** The picture is in front of the game. */
     get closed() { return phase !== 'open'; },
     /** Something is still being built behind it: the work may take long frames, and few pictures are drawn (air-perf/ready.js). */
