@@ -31,7 +31,9 @@ const START_S = 104, HANDOFF_I = 40;
 export function attachHawkHill(ctx) {
   const { scene, params, act } = ctx;
   let kit = null, loading = null, active = false;
-  const start = params.get('hawk') === '1';
+  // (?hawk=1, or Menu → Trainer → Ride to Hawk Hill pressed before this module was in: trainer/menu.js)
+  const start = params.get('hawk') === '1' || Boolean(globalThis.__hawkHillWanted);
+  globalThis.__hawkHillWanted = false;
 
   function groundOf(heights) {
     const { nx, nz, step, x0, z0 } = GRID;

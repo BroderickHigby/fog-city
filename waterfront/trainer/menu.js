@@ -72,7 +72,8 @@ export function createTrainerMenu(options, api) {
   $('trainer-off').addEventListener('click', () => api.disconnect());
   $('trainer-bike').addEventListener('click', () => api.toggleBike());
   // (hawk-hill/: on the bike at the Welcome Center, ready to ride over the bridge; the ride loads when it is asked for)
-  $('trainer-hawk').addEventListener('click', () => globalThis.__hawkHill?.go?.());
+  // (asked for before the ride's few kilobytes are in, as on the start menu: it starts as soon as they are, hawk-hill/index.js)
+  $('trainer-hawk').addEventListener('click', () => { if (globalThis.__hawkHill?.go) globalThis.__hawkHill.go(); else globalThis.__hawkHillWanted = true; });
   $('trainer-pedal').addEventListener('click', () => api.change('pedalToDrive', !api.settings.pedalToDrive));
   $('trainer-reset').addEventListener('click', () => { api.resetRide(); refresh(); });
   $('trainer-sim-watts').addEventListener('change', (e) => api.setSimWatts(Number(e.target.value)));
