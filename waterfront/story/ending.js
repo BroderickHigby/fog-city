@@ -18,14 +18,14 @@ body.story-end :is(#mission-offer,#gigs-tracker,#hud-notes,#gun-hint,#race-start
 `;
 
 export function createEnding(ctx, { color = () => null, doc = globalThis.document } = {}) {
-  let due = null, sheet = null, shown = 0;
-  const progress = () => globalThis.fogCityProgress ?? null;
+  let due = null, sheet = null, shown = 0, gone = false;
+  const progress = () => globalThis.fogCityProgress ?? null, give = () => { progress()?.grant?.('car', CAR, 'story'); };
   function close() { sheet?.remove(); sheet = null; doc.body.classList.remove('story-end'); }
   function show(line) {
     addStyle('story-end-css', CSS);
     // (the race's own result says the same with numbers: it goes)
     ctx.race?.stop?.(ctx.get().car);
-    progress()?.grant?.('car', CAR, 'story');
+    give();
     const drive = el('button', { type: 'button', class: 'main', text: !onTouch() && deviceInHand() === 'pad' ? 'Drive his car · A' : withKey('Drive his car', 'Y'), on: { click: () => { close(); progress()?.drive?.(CAR); } } });
     sheet = el('div', { id: 'story-end', attrs: { role: 'dialog', 'aria-label': 'The end of the story' } },
       el('h2', { text: 'San Francisco is yours' }), line ? el('p', { text: '“' + line + '”' }) : null,
@@ -44,11 +44,13 @@ export function createEnding(ctx, { color = () => null, doc = globalThis.documen
   }, true);
   return {
     /** The last race is won. `line`: what Dax says. The card comes when the place has gone. */
-    due(line) { due = { line, left: 0.6 }; },
+    due(line) { if (gone) give(); else due = { line, left: 0.6 }; },
     frame(dt, state) {
       if (due && !doc.body.classList.contains('finish-show') && (due.left -= dt) <= 0) { const { line } = due; due = null; show(line); }
       else if (sheet && (state.racing || state.run || state.intro || state.mission)) close();
     },
+    /** The missions are switched off (missions/index.js off): no card comes, and nobody waits for one. The car that was won is the player's. */
+    off() { gone = true; if (due) give(); due = null; if (sheet) close(); },
     /** The card is up or on its way: nothing else is offered. */
     on: () => sheet !== null || due !== null,
     up: () => sheet !== null,

@@ -137,7 +137,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   }
   /** Begin at a place of the table: where the car stands when it is there already (or for the loop), else the car is brought. */
   function begin(place, { from = 'map', here = false, pose = null, ...more } = {}) {
-    if (!place || !isOpen(place.row) || hands.online() || pg()?.hopping?.()) return false;
+    if (gone || !place || !isOpen(place.row) || hands.online() || pg()?.hopping?.()) return false;
     if (place.row.race) return toLastRace(place);
     if (place.row.night) return toNight(place, from);
     speaker.ready(place.row.id); // (somebody shouts as it begins)
@@ -176,6 +176,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   const ask = { dt: 0, free: false, rest: false, night: false, seen: true, foot: false, x: 0, z: 0, speed: 0, spots: open, goal: null, pick: () => { const at = me(), o = pick(at); return o ? { ...placeOf(o.row, o.spot), meters: o.meters } : null; } };
   const view = { x: 0, y: 0, z: 0 };
   let nightDue = 0; // (so long Robot night still tries to begin, s)
+  let gone = false; // (switched off for the session: off())
   let shown = 0; // (how long the result has been up, s)
   let wasLive = false; // (was a mission on in the frame before?)
   /** Does the player see the offer now? (loops/hud.js: one thing at a time) */
@@ -265,13 +266,14 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   const again$ = globalThis.document?.getElementById?.('menu-race'), storyButton = again$ && globalThis.document.createElement('button');
   if (storyButton) {
     storyButton.id = 'menu-story';
+    storyButton.hidden = true; // (until it has a name)
     storyButton.addEventListener('click', () => { if (story.over()) startOver(); ctx.menu?.(false); playChapter(); });
     again$.before(storyButton);
   }
   /** The story from its beginning, and what the voices tell of it. */
   function startOver() { story.again(); globalThis.__fogLoops?.module?.('voices')?.again?.(); }
   function nameStory() {
-    const row = chapter(), text = story.over() ? 'Play the story again' : row ? 'Story · ' + row.name : '';
+    const row = chapter(), text = gone ? '' : story.over() ? 'Play the story again' : row ? 'Story · ' + row.name : '';
     if (storyButton && storyButton.textContent !== text) { storyButton.textContent = text; storyButton.hidden = !text; }
   }
   // The end of the last race, won or lost (the garage's rematch with Dax is the same race).
@@ -382,5 +384,14 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     test: Object.freeze({ run, places: hands.places, traffic: ctx.traffic, blocked: hands.env.blocked }),
   });
   globalThis.__fogMissions = api;
-  return { frame, info: api.state, api };
+  /** loops/index.js: the missions failed too often, and no frame of theirs comes any more. From here on the game is one without them
+   *  (?missions=off): whoever asks __fogMissions waited for good, for the start card that holds the car or for the last card of the story. */
+  function off() {
+    gone = true;
+    if (globalThis.__fogMissions === api) globalThis.__fogMissions = null;
+    for (const end of [() => run.close('broken'), () => ending.off(), () => hud.offer(null), () => rings.frame(0, [], view, true), nameStory]) {
+      try { end(); } catch (error) { console.warn('[missions] off', error); }
+    }
+  }
+  return { frame, info: api.state, api, off };
 }
