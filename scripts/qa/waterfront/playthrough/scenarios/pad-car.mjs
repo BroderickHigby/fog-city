@@ -159,6 +159,7 @@ export const scenario = {
     });
 
     await s.step('The card at the end of a shift: the gas drives off and it goes, up on the D-pad puts no car back, B closes it, A starts the next shift, and nobody gets out', async () => {
+      await s.quiet('fare-ended-unpaid', 30); // (a rider aboard goes with the shift: the robot ends it)
       const show = () => s.eval(() => (globalThis.__sticky?.endShiftForTest ? globalThis.__sticky.endShiftForTest() ?? 'does not fit here' : null));
       const card = () => s.eval(() => document.querySelector('.sticky-card')?.dataset.kind ?? null), foot = async () => Boolean((await s.view()).onFoot);
       const first = await show();
@@ -216,6 +217,7 @@ export const scenario = {
     // none is out. Somebody who stood by in the step before may be one now, seen on 2026-12-29: so the car goes on down the road first)
     const robotsOut = () => s.eval(() => Boolean(window.__waterfront.guns?.info?.()?.on));
     if ((await gunLook(s)).there) await s.step('A rider is called, and a gun comes out: the button on the screen no longer names X, and X leaves the rider alone', async () => {
+      await s.quiet('fare-ended-unpaid', 30); // (the robot sends off the rider of the step before)
       await dropFare(s, INPUTS.pad);
       if ((await look(s)).menuOpen) await INPUTS.pad.close(s);
       await still();
