@@ -92,6 +92,7 @@ The hosted game can count unique visitors, sessions and a few game events in [Po
 | `fare_complete` | `mode`, `cents`, `metres` |
 | `race_start` | `course`, `rematch` |
 | `race_finish` | `course`, `rematch`, `won`, `how`, `position`, `field`, `seconds` |
+| `race_frames` | Sent once at the line beside `race_finish`, from the green light on ([race/frame-summary.mjs](./race/frame-summary.mjs)): `avg_fps`, `worst_fps` (the slowest 1% of frames), `graphics` (`low`, `medium`, `high`, `cinema`), `rivals_in_view_avg`, `rivals_in_view_most`. Gaps over a second (a hidden tab) are left out; a race under 60 frames sends nothing |
 
 ## Check the drive
 
