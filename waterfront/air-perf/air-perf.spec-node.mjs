@@ -413,6 +413,30 @@ test('the rest of the city comes in a minute too on a computer that draws a pict
   for (const ms of [16, 16, 16, 900, 16, 16]) { meter.frame(ms); assert.equal(jobBudget(STEP_MS, meter.drawMs()), STEP_MS); }
 });
 
+test('start queue: a far place too takes more of a picture that a slow computer draws in seconds', async () => {
+  const { createStartQueue } = await import('./start-queue.js');
+  const { phase, STRETCH_MAX } = await import('./ready.js');
+  const was = { drawMs: phase.drawMs, stretch: phase.stretch };
+  // (6.4 s of work in pieces of 10 ms, what the far places of a start take on GitHub's machines: how many pictures until all stand?)
+  const pictures = async (drawMs, stretch) => {
+    Object.assign(phase, { drawMs, stretch });
+    let time = 0, n = 0;
+    const q = createStartQueue({ at: { x: 20000, z: 0 }, now: () => time });
+    q.later('far', [0, 0], function* () { for (let i = 0; i < 640; i++) { time += 10; yield; } return true; }, () => {});
+    q.started();
+    for (; q.pending() && n < 1000; n++) { q.pump({ x: 0, z: 0 }, false); await new Promise((ok) => setTimeout(ok)); }
+    return n;
+  };
+  try {
+    // One picture in 2.4 s: 100 of them were four minutes, and the release check gave up after five (2026-12-30).
+    const slow = await pictures(2400, STRETCH_MAX);
+    assert.ok(slow <= 12, `${slow} pictures`);
+    // A computer that draws in time gives a far place no more than before.
+    const quick = await pictures(16, 1);
+    assert.ok(quick >= 640, `${quick} pictures`);
+  } finally { Object.assign(phase, was); }
+});
+
 test('start queue: behind the loading photo only the parts that it waits for have a turn', async () => {
   const { createStartQueue, HERE_M } = await import('./start-queue.js');
   const built = [], asked = [], car = { x: 0, z: 0 }, site = { here: [0, HERE_M - 1], next: [0, HERE_M + 1], far: [-6000, 0] };

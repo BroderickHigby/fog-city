@@ -74,7 +74,8 @@ export const HERE_M = 1000;
 export const STEP_MS = 4, MENU_STEP_MS = 12, SETTLE_STEP_MS = 40;
 /** The rest of the city is 5 to 10 s of work on a slow computer. One that draws a picture in seconds (a computer without
  *  a graphics chip, the release check) gave it 64 ms a picture, and the city was not in after 4 minutes (2026-12-25).
- *  So the game's own jobs may take more of a frame that takes over SLOW_FRAME_MS to draw, up to half of the time at SLOWEST_FRAME_MS. */
+ *  So the game's own jobs may take more of a frame that takes over SLOW_FRAME_MS to draw, up to half of the time at SLOWEST_FRAME_MS.
+ *  The far places too (2026-12-30): 6.4 s of work at 64 ms a picture were 100 pictures of 2.4 s, and the check gave up after 5 minutes. */
 export const SLOW_FRAME_MS = 250, SLOWEST_FRAME_MS = 600, SLOW_SHARE = 0.5;
 export function jobBudget(small, drawMs = 0) {
   const share = SLOW_SHARE * Math.min(1, (drawMs - SLOW_FRAME_MS) / (SLOWEST_FRAME_MS - SLOW_FRAME_MS));
@@ -119,7 +120,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
   function work() {
     const { job, steps } = running, t0 = now();
     const small = phase.settling ? SETTLE_STEP_MS * settleShare() : (menu ? MENU_STEP_MS : STEP_MS) * (phase.stretch ?? 1);
-    const own = phase.whole ? Infinity : job.resolve ? jobBudget(small, phase.drawMs) : small;
+    const own = phase.whole ? Infinity : jobBudget(small, phase.drawMs);
     // (in play: as far as the frame has time left, ready.js createPurse; none: the next frame's pump asks again)
     const budget = phase.settling || phase.whole ? own : phase.room(job.resolve ? 'the city' : 'a far place', own);
     if (!(budget > 0)) return;
