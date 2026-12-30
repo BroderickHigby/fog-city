@@ -382,3 +382,38 @@ describe("walls between the car and the walker", () => {
     }
   });
 });
+
+describe("a thin post", () => {
+  // As waterfront/lombard/site.mjs sets one: two pieces that cross in its middle, whose arms act on past their ends for a car.
+  const R = 0.12;
+  const post = (arm: number): World => {
+    const world = terrainWorld(() => 0, 20);
+    const piece = (ax: number, az: number, bx: number, bz: number) => ({ ax, az, bx, bz, ux: (bx - ax) / (2 * arm), uz: (bz - az) / (2 * arm), nx: (bz - az) / (2 * arm), nz: -(bx - ax) / (2 * arm), len: 2 * arm, kind: "kerb" as const, reachA: 0.4, reachB: 0.4, post: R });
+    const cells = new Map<number, number[]>();
+    for (const cx of [-1, 0]) for (const cz of [-1, 0]) cells.set((cx + 1048576) * 2097152 + (cz + 1048576), [0, 1]);
+    return { ...world, walls: { segments: [piece(-arm, 0, arm, 0), piece(0, -arm, 0, arm)], cells, gaps: 0, corridors: [], shore: { cells: new Map(), lines: [] } } as unknown as World["walls"] };
+  };
+
+  it("a walker who holds forward steps past it, wherever he meets it, and never stands in it", () => {
+    const world = post(0.26);
+    for (let i = -10; i <= 10; i++) {
+      let f = makeFoot(i * 0.05, 0, 3, 0), nearest = Infinity, t = 0;
+      for (; t < 60 * 6 && f.z > -2; t++) {
+        f = stepFoot(world, f, { throttle: 1, steer: 0, brake: 0, actions: 0 }, [], []);
+        nearest = Math.min(nearest, Math.hypot(f.x, f.z));
+      }
+      expect(f.z, `from ${(i * 0.05).toFixed(2)} m beside its middle`).toBeLessThanOrEqual(-2);
+      expect(nearest).toBeGreaterThanOrEqual(FOOT.radius + R);
+      // (five metres at a jog take a second and a half; the way round costs at most two more, straight at it)
+      expect(t / 60).toBeLessThan(3.8);
+      if (Math.abs(i * 0.05) > FOOT.radius + R + 0.01) expect(f.x).toBeCloseTo(i * 0.05, 6);
+    }
+  });
+
+  it("a car still stops at it", () => {
+    const world = post(0.26);
+    let s = createInitialState(world, 1, ["p1"], { x: 0, z: 9, heading: 0 });
+    s = run(world, s, F(1), 240);
+    expect(s.players.p1!.car.z).toBeGreaterThan(CAR.halfLength - 0.3);
+  });
+});

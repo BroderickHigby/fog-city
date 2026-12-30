@@ -23,7 +23,7 @@ export {DRIVER_FILE, RIDER_FILES, DAX_FILE} from './roster.mjs';
 // (the crowd's maps are 512 px; Dax and the driver have 1024 px colour maps)
 const CLOSE_UP_MAP_SIDE=1024;
 import {characterFor} from '../../src/render/crowd-humans.ts';
-import {compactCrowdAvatar} from '../../src/render/crowd-avatar-compact.ts';
+import {compactCrowdAvatar,onlyRead} from '../../src/render/crowd-avatar-compact.ts';
 import {HAIR_ALPHA_CUT} from '../../src/render/player-body.ts';
 import {SEATS,GRIP,STEERING_WHEEL,passengerSeatFor,seatCharacter,pose,palmPoint} from './seat-pose.mjs';
 import {snapshotPose,boneList,applyPose} from '../boarding/pose.mjs';
@@ -45,7 +45,7 @@ async function loadSeated(bytes,file,seat,renderer,compact){
   const t0=performance.now();
   const data=await bytes(file);
   const fetched=performance.now();
-  const gltf=await createGltfLoader().register(waitedFor).parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
+  const gltf=await createGltfLoader().register(waitedFor).register(onlyRead).parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
   const root=gltf.scene;
   const mesh=await compact(root);
   // The character's own standing idle (frame 0) is the start of the seated solve.

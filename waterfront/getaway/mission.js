@@ -7,7 +7,7 @@
 //
 // `at.rolling`: it begins while the car drives (right after a race): nothing stops, the stranger has been on the back seat all along.
 import { beside, createHopIn } from '../missions/hop-in.mjs';
-import { GAME, HUNTERS, HUNTER_KG, SPIKES, overStrip, settle, shout } from './rules.mjs';
+import { GAME, HUNTERS, HUNTER_KG, SPIKES, left, overStrip, settle, shout } from './rules.mjs';
 
 /** The scene begins here (s of the start card's clock): the car stands by then (missions/table.mjs card). */
 const FROM_S = -2.4;
@@ -22,7 +22,7 @@ const BILLS = Object.freeze(['#8fd694', '#6fbf78', '#c8efc4', '#eaf7e4']);
 export function start(m, at) {
   const { env } = m, stranger = createHopIn(env, { rolling: at.rolling });
   const chase = m.chase({ tell, mass: HUNTER_KG, rules: { ...HUNTERS, total: GAME.cars, held: true, startMin: at.rolling ? 34 : 58, startV: at.rolling ? 0 : 21, grab: true, catchS: GAME.grabS } });
-  let over = false, bag = GAME.bag, by = 'ram', hits = 0, rams = 0, grabs = 0, stood = false, car = null, yelled = false;
+  let over = false, bag = GAME.bag, had = bag, by = 'ram', hits = 0, rams = 0, grabs = 0, stood = false, car = null, yelled = false;
   // (spike strips on the street, and how long the tires are still flat, s)
   const strips = [], pieces = env.actors.boxes?.take(HUNTERS.spikes * 2) ?? null;
   let flat = 0, flats = 0, sparkIn = 0, was = null;
@@ -100,6 +100,8 @@ export function start(m, at) {
       if (stranger.in < 1) stranger.step(dt, car); // (one at the door shuts it as the car leaves)
       const how = chase.step(dt, f);
       if (over) return;
+      // (a ram is told while the traffic moves, before this step: `had` is what the last step left in the bag)
+      had = bag = left(how, bag, had);
       tires(dt, car, f.t);
       const end = how === 'free' ? how : bag <= 0 ? 'empty' : f.t >= GAME.mostS ? 'range' : null;
       // (at the end too: the sign of the last one stayed red under "You lost them!")
