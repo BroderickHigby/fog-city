@@ -119,7 +119,7 @@ function splitCrossings(edges) {
     const t = ((cx - ax) * vz - (cz - az) * vx) / det, s = ((cx - ax) * uz - (cz - az) * ux) / det;
     if (t < 0 || t > 1 || s < 0 || s > 1) return;
     const x = ax + ux * t, z = az + uz * t, sharp = Math.abs(det) / Math.hypot(ux, uz) / Math.hypot(vx, vz);
-    const far = q => [q.points[0], q.points.at(-1)].every(p => Math.hypot(p[0] - x, p[1] - z) > 8);
+    const far = q => [q.points[0], q.points.at(-1)].every(p => Math.hypot(p[0] - x, p[1] - z) > 5);
     if (sharp < .4 || !far(e) || !far(f)) return;
     const node = 'x:' + [e.id, f.id].sort().join(':');
     for (const [q, n, u] of [[e, i, t], [f, k, s]]) { const l = cuts.get(q) ?? []; if (!l.some(c => c.node === node)) l.push({ at: n - 1 + u, node, p: [x, z] }); cuts.set(q, l); }

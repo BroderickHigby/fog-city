@@ -1,5 +1,5 @@
 // What the level streets leave as it is (bake.mjs only; the game does not load this file).
-// - Places that lay their own ground: Telegraph Hill, the Cliff House bend, Third and Folsom, Bryant over Delancey,
+// - Places that lay their own ground: the loop at Coit Tower, the Cliff House bend, Third and Folsom, Bryant over Delancey,
 //   Marine Drive, Lombard's crooked block. The streets around them are laid to meet them.
 // - The hills that throw a car: the jumps of the playground, the cable car jump on Hyde Street, the California
 //   Street jump, the hill course, the crest of the north course on Bay Street. These streets become level from curb
@@ -31,7 +31,6 @@ const AS_IS = { 'jump-pierce': [-66, -44] }; // metres from the crest: the step 
 /** Ground beside the streets that stays: steep blocks without a street that a car flies down: the ground there stays, though streets on both sides move. */
 export const GAPS = [{ half: 5.5, own: false, points: [[-2507, -788.8], [-2498, -790], [-2489, -791.2], [-2480, -792.4], [-2473, -793.4]] }]; // Chestnut St above Culebra Ter
 const HARBOR = 45;                // metres from the harbor's walls and lots
-const TELEGRAPH = new Set(['c12479001', 'c12479002']); // (its two banks are graded as one)
 
 /** The streetcar tracks in the middle of the Embarcadero: the rails lie on the ground between the two level roadways. */
 export function trackBed(roads, muni, ground) {
@@ -47,6 +46,9 @@ const SHORE_END = [-2476.6, -1327.1, 16];
 const STAIR_ENDS = [[-854.2, -733.9, 12], [-1684.8, -286, 12], [-4516.8, 199, 12], [-2508.2, -708, 20]];
 // The crossings at both ends of Lombard's crooked block, which lie nearly level on the survey: its posts, hedges and bricks are set to that ground.
 const LOMBARD_ENDS = [-5, LOMBARD_M + 5].map(u => [...lombardAt(u, 0), 18]);
+
+// The loop at the top of Telegraph Hill, beside the statue and the stairs of Coit Tower, which stand on the surveyed ground.
+const COIT_LOOP = [-1078.2, -801.6, 22];
 
 /** The streets that a race runs over. */
 export const racedStreets = roads => new Set([...COURSES, ...START_COURSES].flatMap(c => {
@@ -104,8 +106,8 @@ export function keeps(world, roads) {
     return Math.hypot(ax + dx * t - x, az + dz * t - z) < ASIDE;
   }));
   return (id, x, z, dx, dz) => {
-    if ([SHORE_END, ...STAIR_ENDS, ...LOMBARD_ENDS].some(p => Math.hypot(x - p[0], z - p[1]) < p[2])) return GROUND;
-    if (id === EDGE_WEST || id === EDGE_EAST || TELEGRAPH.has(id)) return GROUND;
+    if ([SHORE_END, ...STAIR_ENDS, ...LOMBARD_ENDS, COIT_LOOP].some(p => Math.hypot(x - p[0], z - p[1]) < p[2])) return GROUND;
+    if (id === EDGE_WEST || id === EDGE_EAST) return GROUND;
     for (const [a, b] of [[0, 0], [NEAR, 0], [-NEAR, 0], [0, NEAR], [0, -NEAR]]) if (authored(x + a, z + b)) return GROUND;
     if (harbor.some(p => Math.hypot(p[0] - x, p[1] - z) < HARBOR)) return GROUND;
     return cells.has(Math.round(x / 8) + ',' + Math.round(z / 8)) ? near(x, z, dx, dz)?.kind ?? 0 : 0;
