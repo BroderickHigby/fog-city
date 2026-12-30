@@ -229,7 +229,6 @@ import {
   rollingResistance,
   tireContactLimits,
 } from './landscape/driving-surface.mjs';
-import { roadDistance } from './wet-pavement/road-distance.js';
 import { fallFloor } from './promenade/crowd.mjs';
 import { createChase } from './chase.js';
 import { carsAmong } from './chase-room.mjs';
@@ -921,8 +920,8 @@ async function start() {
     assetRoot: CITY_ASSET_ROOT,
     roadside: street,
     traffic: traffic.vehicles,
-    // (on a carriageway of the road graph: a body knocked over there lies on the asphalt, promenade/crowd.mjs groundOf. The first fall makes the list of the streets, not the start)
-    onRoad: ((distance) => (x, z) => (distance ??= roadDistance(roads, 1))(x, z) === 0)(),
+    // (on a carriageway of the road graph: a body knocked over there lies on the asphalt, promenade/crowd.mjs groundOf. The tires' list of the streets says it)
+    onRoad: surface.onRoad,
     // (the parked cars and the street's curb cars, which a rider walks around)
     standing: (at) => [...parked.nearby(at), ...(city?.streetLife?.nearby?.(at) ?? []), ...strays.filter(({ record: v }) => Math.hypot(v.state.x - at.x, v.state.z - at.z) < 11).map(({ record }) => ({ body: vehicleBody(record) }))],
     curbTop,
