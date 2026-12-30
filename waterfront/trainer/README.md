@@ -34,6 +34,10 @@ until they are on Strava, so a ride without a network, or before connecting, goe
 ride's TCX for uploading by hand (strava.com/upload/select). What the totals counted before rides were recorded one by
 one can go as a single manual entry (distance and time). The simulator and the keys are not recorded.
 
+A ride is called "Fog City Ride" there, or "Fog City Race" when it had a race. **Clips** (`../clips/`): with Strava connected
+the game records up to eight clips of 30 s a ride and keeps them in the browser; Strava takes no video from other apps, so
+the rider saves or shares them. `?trainer=sim&clips=force` records without a trainer, Strava or a fast machine.
+
 The Strava app's secret lives on the Worker `server/strava` (README there: setting up the app). Files: `ride-file.mjs`
 (the recording and the TCX), `strava.mjs` (sign-in, the waiting rides, uploads), `../strava/index.html` (where Strava's
 sign-in comes back). Tests: `strava.spec-node.mjs`.

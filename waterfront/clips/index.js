@@ -1,0 +1,109 @@
+// Short clips of a trainer ride, for the rider's Strava (issue: plan.mjs says when). The picture on the screen is copied into a
+// small canvas right after it is drawn, 30 times a second, and the browser's own video encoder makes an MP4 of it.
+// Strava takes no video from other apps, so the clips stay in this browser (IndexedDB) until the rider saves or shares them.
+import { CLIP, clipFile, clipLabel, createPace, createPlan, crop } from './plan.mjs';
+
+// (H.264 in MP4 only: the one kind that phones and Strava take)
+const TYPES = ['video/mp4;codecs=avc1.4D401F', 'video/mp4;codecs=avc1.42E01F', 'video/mp4;codecs=avc1', 'video/mp4'];
+export const clipType = () => TYPES.find((t) => globalThis.MediaRecorder?.isTypeSupported?.(t)) ?? '';
+
+/** The clips on disk: put, all (newest first), remove. */
+function openStore() {
+  const ask = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  const opened = new Promise((ok, no) => {
+    const r = indexedDB.open('fogcity-clips', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('clips', { keyPath: 'id' });
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => no(r.error);
+  });
+  const store = async (mode) => (await opened).transaction('clips', mode).objectStore('clips');
+  return {
+    put: async (clip) => ask((await store('readwrite')).put(clip)),
+    all: async () => (await ask((await store('readonly')).getAll())).sort((a, b) => b.at - a.at),
+    remove: async (id) => ask((await store('readwrite')).delete(id)),
+  };
+}
+
+export function createClips({ force = false, onChange = () => {}, notice = () => {} } = {}) {
+  const type = clipType(), plan = createPlan(), pace = createPace(CLIP, force), store = openStore();
+  let list = [], take = null, small = null, ctx = null, ride = null, ofRide = 0;
+  const load = async () => { try { list = await store.all(); } catch (e) { console.warn('Clips', e); } onChange(); };
+  load();
+
+  function begin(why) {
+    if (!small) {
+      small = document.createElement('canvas');
+      small.width = CLIP.width; small.height = CLIP.height;
+      ctx = small.getContext('2d', { alpha: false });
+    }
+    try {
+      const stream = small.captureStream(CLIP.fps), rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: CLIP.bitsPerSecond });
+      const t = { why, rec, chunks: [], at: Date.now(), from: performance.now(), last: -Infinity, over: 0, drop: false };
+      rec.ondataavailable = (e) => { if (e.data.size) t.chunks.push(e.data); };
+      rec.onerror = () => { t.drop = true; end(); };
+      rec.onstop = () => { for (const track of stream.getTracks()) track.stop(); keep(t); };
+      rec.start();
+      take = t;
+      pace.begin();
+    } catch (e) { console.warn('Clips', e); take = null; }
+  }
+  function end() {
+    const t = take;
+    if (!t) return;
+    take = null;
+    t.seconds = (performance.now() - t.from) / 1000;
+    try { t.rec.stop(); } catch { /* (it had stopped by itself) */ }
+  }
+  async function keep(t) {
+    if (t.drop || !(t.seconds >= 5) || !t.chunks.length) return;
+    const clip = { id: 'c' + t.at.toString(36), at: t.at, why: t.why, seconds: t.seconds, blob: new Blob(t.chunks, { type: 'video/mp4' }) };
+    try {
+      await store.put(clip);
+      ofRide++;
+      for (const old of (await store.all()).slice(CLIP.keep)) await store.remove(old.id);
+    } catch (e) { console.warn('Clips: not kept', e); }
+    load();
+  }
+
+  return {
+    /** Once a frame, right after the picture was drawn (its pixels are gone in the next task). */
+    frame({ canvas, dt, ride: id, phase, left, speed, line }) {
+      pace.frame(dt, Boolean(take));
+      if (ride && id !== ride && ofRide) { notice(`${ofRide} ${ofRide === 1 ? 'clip' : 'clips'} from this ride: Menu, Trainer`); ofRide = 0; }
+      ride = id;
+      const why = plan.step({ dt, ride: id, phase, left, speed, recording: Boolean(take) || !type || !pace.ready() });
+      if (why) begin(why);
+      if (!take) return;
+      const now = performance.now();
+      if (now - take.last >= 1000 / CLIP.fps - 4) {
+        take.last = now;
+        ctx.drawImage(canvas, ...crop(canvas.width, canvas.height), 0, 0, CLIP.width, CLIP.height);
+        ctx.font = '600 26px system-ui, sans-serif';
+        ctx.fillStyle = 'rgba(8, 14, 18, .62)';
+        ctx.fillRect(24, CLIP.height - 70, ctx.measureText(line).width + 32, 46);
+        ctx.fillStyle = '#fff';
+        ctx.fillText(line, 40, CLIP.height - 38);
+      }
+      if (pace.slow()) { take.drop = true; end(); onChange(); return; }
+      if (take.why === 'finish' && phase !== 'racing') take.over ||= now;
+      if (!id || now - take.from >= CLIP.seconds * 1000 || (take.over && now - take.over >= CLIP.afterFinishS * 1000)) end();
+    },
+    /** The player left the drive, or turned clips off. */
+    stop: end,
+    list: () => list.map((c) => ({ id: c.id, label: clipLabel(c), mb: Math.max(1, Math.round(c.blob.size / 1e6)), url: () => URL.createObjectURL(c.blob) })),
+    state: () => ({ supported: Boolean(type), recording: take?.why ?? null, slowed: pace.off() }),
+    save(id) {
+      const c = list.find((it) => it.id === id);
+      if (!c) return;
+      const a = document.createElement('a'), url = URL.createObjectURL(c.blob);
+      a.href = url; a.download = clipFile(c); a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    },
+    canShare: () => { try { return navigator.canShare?.({ files: [new File([''], 'a.mp4', { type: 'video/mp4' })] }) === true; } catch { return false; } },
+    share(id) {
+      const c = list.find((it) => it.id === id);
+      return c && navigator.share({ files: [new File([c.blob], clipFile(c), { type: 'video/mp4' })] }).catch(() => {}); // (closed without sharing)
+    },
+    async remove(id) { await store.remove(id); await load(); },
+  };
+}
