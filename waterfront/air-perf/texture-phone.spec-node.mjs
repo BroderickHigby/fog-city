@@ -1,9 +1,11 @@
 // The texture gate on a phone (capPx): which pictures go to the graphics chip small, which grow, and how many are open at once.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BoxGeometry, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, RepeatWrapping, Scene, Texture } from 'three';
+import { BoxGeometry, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, Scene, Texture } from 'three';
 import { phase } from './ready.js';
 import { afterAwake, installTextureGate, uploadKey, PHONE_BUSY_LANES, PHONE_EVICT_AFTER_MS, PHONE_OPEN_MB, PHONE_WAIT_MS } from './texture-gate.js';
+// (what a picture that repeats needs)
+import { RepeatWrapping } from 'three';
 
 /** The first bytes of a PNG of this size: all the gate reads before it asks for a decode. */
 const png = (w, h) => { const b = new Uint8Array(32); b.set([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]); new DataView(b.buffer).setUint32(16, w); new DataView(b.buffer).setUint32(20, h); return new Blob([b], { type: 'image/png' }); };

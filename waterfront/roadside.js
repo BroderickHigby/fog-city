@@ -25,14 +25,14 @@ import { isHowardMedianPaving } from './embarcadero/median-paving.mjs';
 import { passCullFor } from '../src/render/pass-cull.ts';
 import { createLampModels } from './street-lamp-models.js';
 import { installSidewalkAge } from './city/street-age.mjs';
-import { runSteps } from './air-perf/steps.mjs';
 import { createCurbPaint } from './curb-paint.mjs';
 import { dressParkWalks, inGoldenGatePark, inPanhandle } from './ggp-ground/kerbs.js';
 
-export function createCurbView(...given) { return runSteps(curbViewSteps(...given)); }
-/** The same in steps (air-perf/steps.mjs). */
-export function* curbViewSteps(scene, route, routeCurbs, world, roads, markings, forecourtStrips = [], { aged = false } = {}) {
+export function createCurbView(scene, route, routeCurbs, world, roads, markings, forecourtStrips = [], { aged = false } = {}) {
   const ferry = new Set(forecourtStrips);
+  // It is built in steps (air-perf/steps.mjs): runSteps(createCurbView(...)) has it at once. (Its lines are not set in: pull request
+  // 878 changes one of them. Set them in when that is closed.)
+  return (function* () {
   const names=new Map(roads.edges.filter(e=>e.name==='Market St'||e.name==='Van Ness Ave').map(e=>[e.id,e.name]));
   const brick=new T.TextureLoader().load(new URL('./pier39/plaza-pavers.webp',import.meta.url).href);
   brick.wrapS=brick.wrapT=T.RepeatWrapping;brick.colorSpace=T.SRGBColorSpace;brick.anisotropy=8;
@@ -45,7 +45,6 @@ export function* curbViewSteps(scene, route, routeCurbs, world, roads, markings,
   const curbZone = aged ? createCurbPaint(roads, markings) : null;
   if (aged) installSidewalkAge(stone);
   const backs = createSidewalkBacks(world, openGround(roads, (x, z) => inGoldenGatePark(x, z) || inPanhandle(x, z)));
-  yield;
   function add(geometry, segments) {
     const back = backs.add(segments);
     let index = 0;
@@ -92,6 +91,7 @@ export function* curbViewSteps(scene, route, routeCurbs, world, roads, markings,
     dressParkWalks(mesh, segments); // Golden Gate Park: walks, kerbs and verges over the strips (ggp-ground/kerbs.js)
     return mesh;
   }
+  yield;
   const drawn=(segments)=>{const all=withEndRamps(segments,seg=>ferry.has(seg));return add(curbGeometry(all),all);};
   drawn(routeCurbs.segments);
   yield;
@@ -114,6 +114,7 @@ export function* curbViewSteps(scene, route, routeCurbs, world, roads, markings,
     pavingAt(x, z) { const at = inGoldenGatePark(x, z) || inPanhandle(x, z) ? null : backs.paving(x, z); return at && !ferry.has(at.seg) ? at : null; },
     get strips() { return backs.count; },
     setWet:stone.userData.setWet, updateWet:stone.userData.step };
+  })();
 }
 function radial() {
   const canvas = document.createElement('canvas');

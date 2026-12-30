@@ -50,7 +50,7 @@ import { raceAutopilot } from './autopilot.mjs';
 import { createPickupsView } from './pickups-view.js';
 import { createRaceFx } from './fx.js';
 import { addScuff, followCar, hitBetween } from '../car-finish/scuffs.mjs';
-import { SLEEP_TICKS, stirs } from './field.mjs'; // (the cars of the grid sleep until the count)
+import { SLEEP_TICKS, stirs } from './field.mjs'; // (the cars of the grid sleep until the count. A line of its own while pull requests change the other one)
 import { setSpeedState } from '../look/speed-state.mjs';
 import { createFans } from './fans-view.js';
 import { createRaceCost } from './grid-cost.js';

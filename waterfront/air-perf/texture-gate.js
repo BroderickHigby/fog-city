@@ -138,10 +138,10 @@ export const FAR_MIN_PX = 128;
 export const PHONE_MIN_PIXELS = 192 * 192;
 /** On a phone: how long a decode that has started is waited for (the time the page is awake) before its full-size <img> is used. */
 export const PHONE_WAIT_MS = 60000;
-/** A closed picture that will not open again (the browser has no memory for it) is tried so often, this long apart. Then its textures go on without it. */
-const OPEN_TRIES = 3, OPEN_AGAIN_MS = 1000;
 /** On a phone: how long after its last upload a picture is kept (a copy with other settings that comes later decodes it again). */
 export const PHONE_EVICT_AFTER_MS = 500;
+/** A closed picture that will not open again (the browser has no memory for it) is tried so often, this long apart. Then its textures go on without it. */
+const OPEN_TRIES = 3, OPEN_AGAIN_MS = 1000;
 /** On a phone: what the open pictures and those being decoded may weigh together. This many decodes run whatever they
  *  weigh: a model is placed, and its pictures go to the graphics chip and close, only when all of them are decoded. */
 export const PHONE_OPEN_MB = 64;

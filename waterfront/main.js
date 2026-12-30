@@ -268,7 +268,7 @@ import { browserFrame, frameRatio } from './air-perf/browser-frame.js';
 import { lookLevelFromParams, lookSettings } from './look/settings.js';
 import { PRESETS, WEATHER_CHOICES, startingWeatherFor } from './art/presets.js';
 
-import { curbViewSteps, createRoadside } from './roadside.js';
+import { createCurbView, createRoadside } from './roadside.js';
 import { createTreeWells } from './street-fixes/tree-wells.mjs';
 import { createInstruments } from './instruments.js';
 import { southWalks } from './promenade/places.mjs';
@@ -736,7 +736,7 @@ async function start() {
   const drawnCurbTop = stoneTop(withEndRamps(routeCurbs.segments)); // (its end ramps too)
   const forecourt = createForecourt(routeCurbs, terrainGround, curbTop);
   await pause();
-  const pavement = await pieces(curbViewSteps(
+  const pavement = await ((...given) => pieces(createCurbView(...given)))(
     scene,
     route,
     routeCurbs,
@@ -745,7 +745,7 @@ async function start() {
     markings,
     forecourt.strips,
     { aged: !low && params.get('roadWear') !== '0' },
-  ));
+  );
   function wheelDeck(x, z) {
     return southWaterfront.deckHeight(x, z) ?? chinaBasin.deckHeight(x, z) ?? streetcarPlatform(x, z);
   }
@@ -846,7 +846,6 @@ async function start() {
   await pause();
   // Patio tables beside real cafe, restaurant and bar doors on the played streets; ?patio=0 turns them off.
   const patio = params.get('patio') === '0' ? null : createPatioLayer(scene, { knocks, sidewalk: (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z), blocked: (x, z, r) => circleBlocked(world, x, z, r), assetRoot: CITY_ASSET_ROOT, shadows: !low });
-  await pause();
   const trailLife = createTrailLife(scene,{trail:bikeTrail,ground,curbTop:trailCurbTop,harborGrade,low,
     lane:params.get('busy')==='0'?null:makeBikeLane(routeCurbs.segments),laneTop:curbTop});
   await pause();
@@ -2476,8 +2475,8 @@ async function start() {
   try { store=localStorage; } catch { store=null; }
   await pause();
   const meter=createTaximeter(store);
-  await pause();
-  (() => { // (`race` is set in a function of its own, as in `made`. Its lines are not set in: other branches change them)
+  await rest(); // (without a turn for the graphics programs: the race's function begins with one)
+  (() => { // (`race` is set in a function of its own, as in `made`. Its lines are not set in while the pull requests 850 and 860 change them)
   // Race Dax (waterfront/race): honk for an offer, honk again to race him to Marina Green.
   programsTurn();
   race = createRace({ openingAt, seen: gameSeen, courseReady: c => !world.startArea || routeInStartArea(c.route, c.start, c.closed ? c.start + c.lapLength : c.finish), scene, vehicleSurface, route: northRoute, ground, puddleAt: tirePuddleAt, $, meter, traffic, takeover, audio: () => streetAudio, world, crosswalks: markings.junctions, chase, camera,

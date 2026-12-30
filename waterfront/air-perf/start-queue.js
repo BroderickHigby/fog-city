@@ -22,7 +22,7 @@
 // loads its code at once (await the promise before `later`); a queued part loads it after the
 // first frame (all queued parts' code is fetched at the first pump), then builds in a later task.
 // A part whose build returns steps (steps.mjs) runs STEP_MS of them after each frame, so it never stops the
-// picture; at the start, and for a caller that does not queue, all its steps run at once. With `pieces` (a runner of steps that
+// picture (a computer that takes seconds for a picture gives it more: SLOW_SHARE); at the start, and for a caller that does not queue, all its steps run at once. With `pieces` (a runner of steps that
 // rests between them: load-time/early-game.mjs, behind the start menu) the start's own parts wait for here(), one after the other.
 // A queued part whose code is late does not hold up the others; one whose code fails to load is dropped.
 //   await queue.code({ name: [[x, z], () => import('./part/index.js')] });
@@ -75,8 +75,10 @@ export const STEP_MS = 4, MENU_STEP_MS = 12, SETTLE_STEP_MS = 40;
 /** The rest of the city is 5 to 10 s of work on a slow computer. One that draws a picture in seconds (a computer without
  *  a graphics chip, the release check) gave it 64 ms a picture, and the city was not in after 4 minutes (2026-12-25).
  *  So the game's own jobs may take more of a frame that takes over SLOW_FRAME_MS to draw, up to half of the time at SLOWEST_FRAME_MS.
- *  The far places too (2026-12-30): 6.4 s of work at 64 ms a picture were 100 pictures of 2.4 s, and the check gave up after 5 minutes. */
-export const SLOW_FRAME_MS = 250, SLOWEST_FRAME_MS = 600, SLOW_SHARE = 0.5;
+ *  The far places too (2026-12-30), and the next one goes on with what one leaves of that time: with 192 ms a picture and a picture
+ *  of its own for each small part, 17 of them took 43 pictures of 2.4 s, and the check gave up after 5 minutes. But only on a computer
+ *  that is slow all the time (SLOW_STRETCH: all of its last pictures took over a quarter of a second), not after two long pictures. */
+export const SLOW_FRAME_MS = 250, SLOWEST_FRAME_MS = 600, SLOW_SHARE = 0.5, SLOW_STRETCH = 8;
 export function jobBudget(small, drawMs = 0) {
   const share = SLOW_SHARE * Math.min(1, (drawMs - SLOW_FRAME_MS) / (SLOWEST_FRAME_MS - SLOW_FRAME_MS));
   return Math.max(small, drawMs * share);
@@ -115,12 +117,13 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
     } catch (error) { drop(job, error); return; }
     finish(job, result, now() - t0, late);
   }
-  /** Steps of the running part (or job) until this frame's time is up (one at least). */
-  let running = null, menu = true;
+  /** Steps of the running part (or job) until this frame's time is up (one at least). `before`: what other parts had of it (ms). */
+  let running = null, menu = true, before = 0;
+  const slow = () => (phase.stretch ?? 1) >= SLOW_STRETCH;
+  const smallMs = () => (phase.settling ? SETTLE_STEP_MS * settleShare() : (menu ? MENU_STEP_MS : STEP_MS) * (phase.stretch ?? 1));
   function work() {
     const { job, steps } = running, t0 = now();
-    const small = phase.settling ? SETTLE_STEP_MS * settleShare() : (menu ? MENU_STEP_MS : STEP_MS) * (phase.stretch ?? 1);
-    const own = phase.whole ? Infinity : jobBudget(small, phase.drawMs);
+    const own = phase.whole ? Infinity : (job.resolve || slow() ? jobBudget(smallMs(), phase.drawMs) : smallMs()) - before;
     // (in play: as far as the frame has time left, ready.js createPurse; none: the next frame's pump asks again)
     const budget = phase.settling || phase.whole ? own : phase.room(job.resolve ? 'the city' : 'a far place', own);
     if (!(budget > 0)) return;
@@ -157,15 +160,21 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
   const channel = typeof MessageChannel === 'function' ? new MessageChannel() : null;
   let focus = at, reach = Infinity;
   function next() {
-    busy = false;
-    if (running) { work(); return; }
-    if (jobs.length) { const job = jobs.shift(); running = { job, steps: job.steps, ms: 0, n: 0 }; work(); return; }
+    busy = false; before = 0;
+    const t0 = now();
+    // (a slow computer: the next part has what is left of the time when one has ended)
+    while (turn() && slow() && (before = now() - t0) < jobBudget(smallMs(), phase.drawMs));
+  }
+  /** One job or part, or a piece of it. Has a part ended? (After a job nothing more: who waits for its result comes first.) */
+  function turn() {
+    if (running) { const part = !running.job.resolve; work(); return part && !running; }
+    if (jobs.length) { const job = jobs.shift(); running = { job, steps: job.steps, ms: 0, n: 0 }; work(); return false; }
     // The nearest part whose code is here. A part whose code is still on the way keeps its place and
     // does not hold up the parts behind it (a slow or hanging file); it is built in a later task, after
     // the module has arrived. A part whose code did not load is dropped: the game goes on without it.
     // (`reach`: on a drive, only a part near the camera; a far part does not take the turn of a near one that waits for its code)
     // (in play a new one begins in a frame that has time left)
-    if (!phase.settling && !phase.whole && !(phase.room('a far place', STEP_MS * (phase.stretch ?? 1)) > 0)) return;
+    if (!phase.settling && !phase.whole && !(phase.room('a far place', STEP_MS * (phase.stretch ?? 1)) > 0)) return false;
     let best = -1, bestD = Infinity;
     for (let i = queue.length - 1; i >= 0; i--) {
       const code = codes.get(queue[i].name);
@@ -180,9 +189,10 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
       if (code && !code.mod) { fetchCode(code).catch(() => {}); continue; }
       if (d <= bestD) { bestD = d; best = i; }
     }
-    if (best < 0) return;
+    if (best < 0) return false;
     const [job] = queue.splice(best, 1);
     run(job, true);
+    return !running;
   }
   if (channel) { channel.port1.onmessage = next; channel.port1.unref?.(); } // (node: the port does not hold the process open)
   const post = () => { if (channel) channel.port2.postMessage(0); else setTimeout(next, 0); };
@@ -226,15 +236,15 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
       if (!starting && m > fetched) { fetched = m; for (const code of codes.values()) if (within(code.site, position, m)) fetchCode(code).catch(() => {}); }
       if (busy || starting) return;
       menu = wide;
+      // (told with every picture: a part may also begin in what the running one leaves of the time)
+      reach = Math.min(m, !wide && position ? DRIVE_NEAR_M : Infinity);
+      if (position) focus = { x: position.x, z: position.z };
       if (running || jobs.length) { busy = true; post(); return; }
       if (!queue.length || !m) return;
       // (air-perf 4: no gap while the game waits for the city; slow frames: none either when a frame is already several parts long)
       if (++gap <= GAP_FRAMES && !phase.settling && !((phase.stretch ?? 1) >= 4)) return;
-      const most = Math.min(m, !wide && position ? DRIVE_NEAR_M : Infinity);
-      if (!queue.some((j) => within(j.site, position, most))) return;
+      if (!queue.some((j) => within(j.site, position, reach))) return;
       gap = 0; busy = true;
-      if (position) focus = { x: position.x, z: position.z };
-      reach = most;
       post();
     },
     pending() { return queue.length + jobs.length + (running ? 1 : busy ? 1 : 0); },

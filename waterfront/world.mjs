@@ -43,7 +43,7 @@ import { BALLPARK_TREES, replaceBallparkTiles } from './ballpark/records.mjs';
 import { gradeHarborWorld } from './harbor-grade/grade.mjs';
 import { gradeCourse, otherStreets } from './city-surfaces/course-grade.mjs';
 import { layGrades } from './city-surfaces/grade-pack.mjs';
-import { readStreetsSteps } from './road-level/index.mjs'; // (in steps, while the photo stands)
+import { readStreetsSteps } from './road-level/index.mjs'; // (in steps, while the photo stands. A line of its own while 786, 846 and 860 change the other one)
 import { COURSES, START_COURSES, buildCourse } from './race/courses.mjs';
 import { gradeOpeningReturn } from './sticky/opening-grade.mjs';
 import { gradeHydeCrest } from './cablecar-jump/crest.mjs';

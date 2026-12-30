@@ -363,7 +363,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     //  it comes back here)
     globalThis.addEventListener?.('storage', (e) => { if (e.key === AUTH_KEY && e.newValue) strava.completeAuth(); });
     globalThis.addEventListener?.('message', (e) => { if (e.origin === location.origin && e.data?.fogcityStrava) strava.completeAuth(); });
-    // (nothing goes to Strava while somebody only looks at the first page, which may have begun the game. The lines inside are not set in: other branches change them)
+    // (nothing goes to Strava while somebody only looks at the first page, which may have begun the game. The lines inside are not set in while the pull requests 847 and 860 change them)
     whenAsked(() => {
     // (what the totals held before rides were recorded one by one can go to Strava as one entry, Menu → Trainer; noted
     //  once the trainer is built, since noting it refreshes the menu)

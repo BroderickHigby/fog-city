@@ -88,7 +88,7 @@ export function createStretch({ baseMs = STRETCH_BASE_MS, max = STRETCH_MAX, fra
 // While the game waits for the city, on the menu, behind the open map and on a computer that needs a quarter of a second
 // for a picture each keeps the time of its own, as before. Off with ?share=0.
 export const DISPLAY_MS = 1000 / 60;
-/** A computer that needs this long for a picture (ms) loads as before (start-queue.js jobBudget). */
+/** A computer that needs this long for a picture (ms) has no purse: each kind of work keeps its own time, the start queue a longer one (start-queue.js). */
 export const SLOW_DRAW_MS = 250;
 /** The part of the time between two pictures that may be full, the least and the most time for loading, and the smallest piece (ms). */
 export const FILL = 0.9, LEAST_MS = 3, MOST_MS = 12, SMALLEST_MS = 0.3;

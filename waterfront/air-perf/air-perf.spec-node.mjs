@@ -413,27 +413,48 @@ test('the rest of the city comes in a minute too on a computer that draws a pict
   for (const ms of [16, 16, 16, 900, 16, 16]) { meter.frame(ms); assert.equal(jobBudget(STEP_MS, meter.drawMs()), STEP_MS); }
 });
 
-test('start queue: a far place too takes more of a picture that a slow computer draws in seconds', async () => {
-  const { createStartQueue } = await import('./start-queue.js');
+test('start queue: a computer that draws a picture in seconds builds the far places in few pictures, a quick one as before', async () => {
+  const { createStartQueue, HERE_M, MENU_STEP_MS, SLOW_SHARE, STEP_MS } = await import('./start-queue.js');
   const { phase, STRETCH_MAX } = await import('./ready.js');
   const was = { drawMs: phase.drawMs, stretch: phase.stretch };
-  // (6.4 s of work in pieces of 10 ms, what the far places of a start take on GitHub's machines: how many pictures until all stand?)
-  const pictures = async (drawMs, stretch) => {
+  // (the far places of the Ferry Building's start and what each took on GitHub's slowest machine on 2026-12-30, ms: 6.2 s together)
+  const FAR = [574, 291, 1423, 140, 17, 211, 128, 592, 1156, 784, 311, 119, 194, 177, 73, 17, 7], PIECE = 5;
+  const picture = () => new Promise((ok) => setTimeout(ok));
+  /** Pictures until all of them stand, and the most time that one gave (ms). `wide`: the car is parked, as in the release check. */
+  const build = async ({ drawMs, stretch, wide = true, parts = FAR }) => {
     Object.assign(phase, { drawMs, stretch });
-    let time = 0, n = 0;
+    let time = 0, n = 0, most = 0;
     const q = createStartQueue({ at: { x: 20000, z: 0 }, now: () => time });
-    q.later('far', [0, 0], function* () { for (let i = 0; i < 640; i++) { time += 10; yield; } return true; }, () => {});
+    parts.forEach((ms, i) => q.later(`far ${i}`, [i, 0], function* () { for (let left = ms; left > 0; left -= PIECE) { time += Math.min(PIECE, left); yield; } }, () => {}));
     q.started();
-    for (; q.pending() && n < 1000; n++) { q.pump({ x: 0, z: 0 }, false); await new Promise((ok) => setTimeout(ok)); }
-    return n;
+    for (; q.pending() && n < 3000; n++) { const t0 = time; q.pump({ x: 0, z: 0 }, wide); await picture(); most = Math.max(most, time - t0); }
+    return { n, most };
   };
   try {
-    // One picture in 2.4 s: 100 of them were four minutes, and the release check gave up after five (2026-12-30).
-    const slow = await pictures(2400, STRETCH_MAX);
-    assert.ok(slow <= 12, `${slow} pictures`);
-    // A computer that draws in time gives a far place no more than before.
-    const quick = await pictures(16, 1);
-    assert.ok(quick >= 640, `${quick} pictures`);
+    // One picture in 2.4 s: with a picture of its own for every small part the far places alone took two of the check's five minutes.
+    const slow = await build({ drawMs: 2400, stretch: STRETCH_MAX });
+    assert.ok(slow.n <= 7, `${slow.n} pictures`);
+    assert.ok(slow.most <= 2400 * SLOW_SHARE + PIECE, `${slow.most} ms of one picture`);
+    // A computer that draws in time gives a far place no more than before, also after two long pictures (their middle one is long too).
+    for (const drawMs of [16, 600]) {
+      assert.ok((await build({ drawMs, stretch: 1, wide: false, parts: [200] })).most < STEP_MS + PIECE, `in play, ${drawMs} ms`);
+      const menu = await build({ drawMs, stretch: 1, parts: [100, 5, 5] });
+      assert.ok(menu.most < MENU_STEP_MS + PIECE && menu.n >= 100 / (MENU_STEP_MS + PIECE) + 2, `on the menu, ${drawMs} ms: ${menu.most} ms, ${menu.n} pictures`);
+    }
+    // What is left of a picture goes only to a part that may have its turn now, and never in front of who waits for a job's result.
+    Object.assign(phase, { drawMs: 2400, stretch: STRETCH_MAX });
+    const did = [], car = { x: 0, z: 0 }, q = createStartQueue({ at: { x: 20000, z: 0 }, now: () => 0 });
+    for (const [name, x] of [['a', 100], ['b', 200], ['next', HERE_M + 1], ['far', -6000], ['farther', -7000]]) q.later(name, [x, 0], () => did.push(name));
+    q.started();
+    for (let i = 0; i < 3; i++) { q.pump(car, true, HERE_M); await picture(); }
+    assert.deepEqual(did, ['a', 'b'], 'behind the loading photo: what it waits for');
+    for (let i = 0; i < 3; i++) { q.pump(car, false); await picture(); }
+    assert.deepEqual(did, ['a', 'b', 'next'], 'in play: what is near');
+    void q.job('the city', (function* () { yield; did.push('job'); })()).then(() => did.push('its result'));
+    q.pump(car, true); await picture();
+    assert.deepEqual(did.slice(3), ['job', 'its result']);
+    q.pump(car, true); await picture();
+    assert.deepEqual(did.slice(5), ['far', 'farther'], 'parked: all that is left, in one picture');
   } finally { Object.assign(phase, was); }
 });
 
