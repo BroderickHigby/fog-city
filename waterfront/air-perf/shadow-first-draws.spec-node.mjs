@@ -176,10 +176,10 @@ test('unculled scenery waits in a drive, the player car and separate passes do n
   assert.equal(w.batches[0].objects.at(-1), street);
 });
 
-test('behind the start menu unculled scenery waits until somebody presses: a press is heard between two pictures', t => {
+test('behind the start menu unculled scenery waits until a press has its answer: a press is heard between two pictures', t => {
   offerGame();
-  t.after(askForGame);
-  const w = world(t, '', ['city-ready', 'city-shown']), street = mesh(), late = mesh(), effect = mesh();
+  t.after(() => askForGame({ later: (run) => run() }));
+  const w = world(t, '', ['city-ready', 'city-shown']), street = mesh(), held = mesh(), late = mesh(), effect = mesh();
   queue(w, [mesh()]);
   const draw = (object, sc = scene) => {
     object.frustumCulled = false;
@@ -191,9 +191,13 @@ test('behind the start menu unculled scenery waits until somebody presses: a pre
   assert.equal(w.drawn, 1, 'a picture of its own is drawn at once');
   w.frame();
   assert.equal(w.batches[0].objects.at(-1), street);
-  askForGame();
+  let answered = null;
+  askForGame({ frame: null, later: (run) => { answered = run; } });
+  draw(held);
+  assert.equal(w.drawn, 1, 'the press has its answer first, the photo with its bar');
+  answered();
   draw(late);
-  assert.equal(w.drawn, 2, 'from the press on until the drive begins it comes at once, as before');
+  assert.equal(w.drawn, 2, 'from then on until the drive begins it comes at once, as before');
 });
 
 test('the two mirror passes wait on their own programs when only the front face is linked', t => {
