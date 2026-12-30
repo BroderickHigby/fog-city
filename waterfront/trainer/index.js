@@ -14,7 +14,7 @@
 // ?trainer=sim connects the simulated trainer at the start (tests and trying it out).
 import { createTrainerLink, bluetoothMissing } from './bluetooth.mjs';
 import { createSimTrainer } from './sim-trainer.mjs';
-import { RIDER, GRADE, CAR_GEARS, DEFAULT_GEAR, DEFAULT_HILLS, EFFORT, refWatts, stepSpeed, legsDrive, stopTarget, easedStopBrake, legsThrottle, riderBrakes, driftSteer, easeBrake, holdBack, effortSpeed, effortTarget, emptyLog, logRide, kcal, miles, averageWatts, zone, ZONE_COLORS } from './ride.mjs';
+import { RIDER, GRADE, CAR_GEARS, DEFAULT_GEAR, DEFAULT_HILLS, EFFORT, refWatts, stepSpeed, legsDrive, stopTarget, easedStopBrake, legsThrottle, riderBrakes, driftSteer, easeBrake, NOS_OVER, holdBack, effortSpeed, effortTarget, emptyLog, logRide, kcal, miles, averageWatts, zone, ZONE_COLORS } from './ride.mjs';
 import { raceTop, RACE_PACE } from './race-pace.mjs';
 import { PAINTS, DEFAULT_PAINT } from './bike-model.js';
 import { createTrainerHud } from './hud.js';
@@ -233,7 +233,9 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     if (stopped) { stopAt = stopTarget(stopAt, carSpeed, dt); target = Math.min(target, stopAt); chaseHeld = 0; } else stopAt = Infinity;
     if (race?.steer && settings.autoSteer && !bike && handsOff) {
       // (a NOS burst under the race driver: it cruises flat out, so the burst is felt at any watts; MacBook test, 150 W)
-      const cruise = nos && !zeroNow && !stopped ? Math.max(target, carSpeed + 30) : target;
+      const cruise = nos && !zeroNow && !stopped ? Math.max(target, Math.min(carSpeed + 30, wantNow + NOS_OVER)) : target;
+      // (past the burst's cap a feather of brake holds the boost's push off: race-driving.ts pushes only with no brake)
+      const nosCap = nos && carSpeed > wantNow + NOS_OVER ? 0.04 : 0;
       const auto = race.steer(cruise, { boost: !stopped && !zeroNow && smoothWatts >= refNow() * RACE_PACE.push });
       if (auto) {
         steering = 'auto';
@@ -241,12 +243,15 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
         //  burning ends at once: the race's boost stops on a brake past 0.5)
         const stopBrake = Math.max(stopped && !drift ? easedStopBrake(legsDrive(carSpeed, target, 0, dt).brake, slowing, carSpeed) : 0, zeroNow && nos ? 0.55 : 0);
         const ease = !stopped && !nos && nosFloor <= wantNow ? easeBrake(carSpeed - wantNow) : 0;
-        const brake = Math.max(ease, braking ? Math.max(auto.brake ?? 0, manual.brake ?? 0, -(manual.throttle ?? 0)) : auto.brake ?? 0, stopBrake);
+        const brake = Math.max(ease, nosCap, braking ? Math.max(auto.brake ?? 0, manual.brake ?? 0, -(manual.throttle ?? 0)) : auto.brake ?? 0, stopBrake);
         return { ...manual, throttle: brake > 0 || zeroNow ? 0 : auto.throttle, brake, steer: auto.steer, drift: Boolean(auto.drift), boost: !zeroNow && !braking && Boolean(auto.boost || manual.boost) };
       }
     }
     if (braking) return manual;
-    if (nos && !bike && !zeroNow && !((manual.brake ?? 0) > 0)) return { ...manual, throttle: 1, brake: 0, boost: manual.boost }; // (the rider's brake still wins and ends the burst)
+    if (nos && !bike && !zeroNow && !((manual.brake ?? 0) > 0)) {
+      if (effort && carSpeed > wantNow + NOS_OVER) return { ...manual, throttle: 0, brake: 0.04, boost: manual.boost }; // (the burst's cap: see NOS_OVER)
+      return { ...manual, throttle: 1, brake: 0, boost: manual.boost };
+    } // (the rider's brake still wins and ends the burst)
     const legs = legsDrive(carSpeed, target, stopped ? 0 : Math.max(w, 1), dt, chaseHeld);
     const c = stopped ? { ...legs, brake: easedStopBrake(legs.brake, slowing, carSpeed) } : legs;
     chaseHeld = c.held;
