@@ -20,3 +20,9 @@ export function trainerOrder(items, { trainer = false, order = [] } = {}) {
   const long = items.filter((it) => it.course.long).sort((a, b) => rank(a) - rank(b));
   return [...long, ...items.filter((it) => !it.course.long)];
 }
+
+/** The lap the player is on, 1 to `course.laps`, on a closed course of more than one lap; 0 on any other. */
+export const lapOf = (course, best) => {
+  if (!course?.closed || !(course.laps > 1) || !(course.lapLength > 0)) return 0;
+  return Math.min(course.laps, Math.max(1, Math.floor((best - course.start) / course.lapLength) + 1));
+};

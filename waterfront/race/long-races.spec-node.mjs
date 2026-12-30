@@ -55,3 +55,16 @@ test('each long course: 10 to 25 km, few and gentle corners, a flat climb', () =
   const ggp = measure(city.courses.find((x) => x.id === 'ggp'));
   assert.ok(ggp.corners / ggp.km > 2, JSON.stringify(ggp));
 });
+
+test('a course of more than one lap says which lap the player is on', async () => {
+  const { lapOf } = await import('./long-races.mjs');
+  const loop = { closed: true, laps: 2, start: 130, lapLength: 11165 };
+  assert.equal(lapOf(loop, 130), 1);
+  assert.equal(lapOf(loop, 130 + 11164), 1);
+  assert.equal(lapOf(loop, 130 + 11166), 2);
+  assert.equal(lapOf(loop, 130 + 30000), 2, 'never past the last lap');
+  assert.equal(lapOf({ ...loop, laps: 1 }, 5000), 0, 'one lap: nothing said');
+  assert.equal(lapOf({ laps: 1, start: 130 }, 5000), 0, 'an open course: nothing said');
+  const race = (await import('node:fs')).readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(race, /'Lap ' \+ lap \+ '\/' \+ course\.laps/);
+});

@@ -28,6 +28,7 @@ import { createSwap, stepSwap, resultLine } from './swap.mjs';
 import { buildCourses, courseCells } from './courses.mjs';
 import { coursesWith, openingDef } from './opening-race.mjs';
 import { prizeLine, prizeResult, prizeFor, dollars, raceLevel, ladderOf } from './ladder.mjs';
+import { lapOf } from './long-races.mjs';
 import { createRaceRecords, bestRows, nextUp } from './records.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
 import { FIELD, PACK, FIELD_SIZE, askedSize, fieldOf, fieldSizeFor, rivalDrive, spreadOn, leaderGone, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE, CHASE } from './field.mjs';
@@ -1182,7 +1183,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       el('race-gap')?.classList.toggle('event', Boolean(daxOut && !loose.has('race:dax')));
       setText('race-gap', daxOut && !loose.has('race:dax') ? CONTACT_LINES.out : me < 0 ? course.name + (rematch ? ' · rematch' : state.openingRun ? (!openingPays ? '' : openingPrize.paid() ? ' · 1st pays ' + dollars(purseFor(1)) : ' · $1,000 at the finish') : levelNow() ? ' · Level ' + levelNow() + ' · 1st pays ' + dollars(prizeFor(1, levelNow())) : ' · $1,000 on Dax')
         : [ahead ? '▲ ' + ahead.name + ' ' + sec(ahead, rows[me]) : 'Leading', behind ? '▼ ' + behind.name + ' ' + sec(behind, rows[me]) : ''].filter(Boolean).join(' · '));
-      setText('race-clock', raceClock(seconds) + ' · ' + distanceText(Math.max(0, finish - you.best)));
+      // (a course of more than one lap says which lap the player is on: the Golden Gate Park loop and the Great Highway loop, issue 840)
+      const lap = lapOf(course, you.best);
+      setText('race-clock', (lap ? 'Lap ' + lap + '/' + course.laps + ' · ' : '') + raceClock(seconds) + ' · ' + distanceText(Math.max(0, finish - you.best)));
     }
     const offered = state.phase === 'offered', result = state.phase === 'result' && !state.openingRun && !wasLeft(state);
     show('race-card', offered || result);
@@ -1695,7 +1698,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         target: arrival.plan && { ...arrival.plan.target }, from: arrival.plan && { ...arrival.plan.from } } },
       waypoints: waypoints.info(), fans: fans?.info() ?? null,
       swap: swap && { phase: swap.phase, t: +swap.t.toFixed(2), door: swap.door, runner: swap.runner, eta: swap.eta }, inTaxi,
-      course: { id: course.id, name: course.name, km: +(course.length / 1000).toFixed(2), laps: course.laps, finish: course.finish, start: course.start, lapLength: course.lapLength, level: levelNow(), pace: course.pace ?? 1 },
+      course: { id: course.id, name: course.name, km: +(course.length / 1000).toFixed(2), laps: course.laps, lap: lapOf(course, you?.best ?? course.start), finish: course.finish, start: course.start, lapLength: course.lapLength, level: levelNow(), pace: course.pace ?? 1 },
       field: {
         order: lastOrder, rows: standingRows().map((r) => ({ key: r.key, name: r.name, gapS: r.gapS === null ? null : +r.gapS.toFixed(2), done: r.done })),
         crossed: Object.fromEntries([...crossedAt].map(([k, t]) => [k, +t.toFixed(2)])), playerSlot: order ? order.player + 1 : null,
