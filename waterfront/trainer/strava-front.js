@@ -82,7 +82,12 @@ export function attachStravaFront({ row, doc = globalThis.document, win = global
   win.addEventListener?.('focus', refresh);
   // (the game's own sign-in writes the same storage in this window, which raises no event: a light look while the
   //  menu shows, one storage read a second)
-  const timer = setInterval(() => { if (box.getClientRects().length) refresh(); }, 1000);
+  // (attribute reads only, no layout; it stops for good once the drive starts and the menu goes)
+  const intro = box.closest('#intro');
+  const timer = setInterval(() => {
+    if (intro?.hidden) { clearInterval(timer); return; }
+    if (!panel.hidden || !strava.view().connected) refresh();
+  }, 1000);
   timer?.unref?.();
   refresh();
   return { box, refresh };
