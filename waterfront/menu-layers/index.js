@@ -4,18 +4,19 @@
 // Also here: the key names in the menu follow what the player holds (F → Y with a controller), and the quit step, which ends a
 // trainer ride and sends it to Strava before the game goes back to the start screen.
 // main.js: const layers = attachMenuLayers({ $, trainer, board: profile?.client }); in menuPad: if (layers?.pad(...)) return true.
-import { TABS, tabFor, stepTab, keyLabel, quitLabel, quitPlan, savedLine, padAction, driveFront, nameLabel, resumeLabel, switchLabel, onOffPicker } from './model.mjs';
+import { TABS, tabFor, stepTab, keyLabel, quitLabel, quitPlan, labelParts, savedLine, padAction, driveFront, nameLabel, resumeLabel, switchLabel, onOffPicker } from './model.mjs';
 import { createSettingsSync } from './sync.mjs';
 import { holding } from '../key-names.mjs';
+import { buttonCap } from '../control-hints/button-cap.js';
 import { nameKeeper } from '../menu-clean/name.mjs';
 
 const CSS = `
 #options.ml { top: 64px; left: 50%; right: auto; transform: translateX(-50%); width: min(760px, calc(100vw - 24px));
   display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 12px 14px; }
 #options.ml > * { min-width: 0; }
-#options.ml > .ml-head, #options.ml > .ml-tabs, #options.ml > .ml-quit, #options.ml > .mc-time { grid-column: 1 / -1; }
+#options.ml > .ml-head, #options.ml > .ml-bumpers, #options.ml > .ml-tabs, #options.ml > .ml-quit, #options.ml > .mc-time { grid-column: 1 / -1; }
 #options.ml > .ml-head { order: -3; display: flex; align-items: end; gap: 10px; }
-#options.ml > .ml-tabs { order: -2; }
+#options.ml > .ml-bumpers, #options.ml > .ml-tabs { order: -2; }
 #options.ml > .mc-time { order: -1; }
 #options.ml > .ml-off { display: none !important; }
 #options.ml.ml-confirming > :not(.ml-head, .ml-quit) { display: none !important; }
@@ -51,13 +52,26 @@ const CSS = `
 #options .ml-tabs { display: grid; grid-template-columns: repeat(var(--ml-n, 4), 1fr); gap: 6px; padding-bottom: 4px; border-bottom: 1px solid #d9d9c433; }
 #options .ml-tabs > button { justify-content: center; text-align: center; font-weight: 700; letter-spacing: .02em; }
 #options .ml-tabs > button[aria-selected="true"] { color: #16272b; background: var(--gold, #f7c774); border-color: #ffe2a8; box-shadow: none; }
-#options .ml-tabs .ml-bumper { font: 600 10px/1 'SF Mono', Menlo, monospace; opacity: .7; padding: 0 4px; }
-#options .ml-tabs:not(.ml-pad) .ml-bumper { display: none; }
+/* (owner, 2026-12-30: LB and RB "should probably be above buttons ... maybe they're an orange color"; shown only with a controller) */
+#options .ml-bumpers { display: flex; align-items: center; justify-content: space-between; margin-bottom: -6px; color: #d9d9c4cc;
+  font: 700 12px/1 'Avenir Next', system-ui, sans-serif; letter-spacing: .02em; }
+#options .ml-bumpers[hidden] { display: none; }
+#options .ml-bumpers > span { display: inline-flex; align-items: center; gap: 6px; }
+#options .ml-bumpers .btn-cap.pad { background: #ff8a2a; color: #1a1406; font-size: 13px; box-shadow: inset 0 0 0 1.5px #ffc38f, 0 2px 0 rgba(0,0,0,.5); }
+#options .ml-bumpers .ml-bump-mid { font-weight: 600; opacity: .75; }
+#options.ml .ml-sep { display: none; }
+#options.ml button > .btn-cap { margin-left: 8px; font-size: 13px; }
+#options.ml .key-name:has(> .btn-cap) { border: 0; padding: 0; min-width: 0; }
+#options.ml .key-name > .btn-cap { font-size: 13px; }
 #options .ml-quit { display: grid; gap: 10px; padding: 6px 2px; }
 #options .ml-quit h2 { font-size: 13px; }
 #options .ml-quit p { margin: 0; color: #f7efde; font-size: 15px; line-height: 1.45; }
 #options .ml-quit .ml-quit-go { color: #16272b; background: var(--gold, #f7c774); border-color: #ffe2a8; font-weight: 800; justify-content: center; }
 #options .ml-quit .ml-quit-stay { justify-content: center; }
+#options .ml-quit .ml-quit-ways { display: grid; gap: 8px; }
+#options .ml-quit .ml-quit-ways[hidden] { display: none; }
+#options .ml-quit .ml-quit-strava { justify-content: center; }
+#options .ml-quit .ml-quit-upload { color: var(--gold, #f7c774); font-size: 14px; font-weight: 700; text-align: center; }
 #options .ml-quit .ml-quit-note { min-height: 1.2em; color: var(--gold, #f7c774); font: 13px/1.4 Menlo, monospace; }
 @media (max-width: 640px) {
   #options.ml { grid-template-columns: 1fr; left: 12px; right: 12px; transform: none; width: auto; }
@@ -82,7 +96,7 @@ const CSS = `
 `;
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
-const OWN = ['ml-head', 'ml-tabs', 'ml-quit'];
+const OWN = ['ml-head', 'ml-bumpers', 'ml-tabs', 'ml-quit'];
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /**
@@ -110,18 +124,23 @@ export function attachMenuLayers({ $ = (id) => document.getElementById(id), trai
   let tab = 'drive';
   const tabs = el('div', { className: 'ml-tabs', role: 'tablist', ariaLabel: 'Menu' });
   const tabButtons = new Map(TABS.map(([id, label]) => {
-    const b = el('button', { type: 'button', role: 'tab' }, el('span', { className: 'ml-bumper', textContent: id === 'drive' ? 'LB' : '' }), label, el('span', { className: 'ml-bumper', textContent: '' }));
+    const b = el('button', { type: 'button', role: 'tab' }, label);
     b.dataset.tab = id;
     b.onclick = () => show(id);
     tabs.append(b);
     return [id, b];
   }));
-  // (LB on the first tab, RB on the last: the bumpers step between them, so each end names the way on)
-  const ends = () => {
-    const visible = [...tabButtons.values()].filter((b) => !b.hidden);
-    for (const b of visible) for (const s of b.querySelectorAll('.ml-bumper')) s.textContent = '';
-    if (visible.length) { visible[0].firstChild.textContent = 'LB'; visible.at(-1).lastChild.textContent = 'RB'; }
-    tabs.style.setProperty('--ml-n', String(visible.length));
+  const ends = () => tabs.style.setProperty('--ml-n', String([...tabButtons.values()].filter((b) => !b.hidden).length));
+  // (above the tabs, with a controller in hand: LB at the left end, RB at the right, as orange bumper caps)
+  const bumpers = el('div', { className: 'ml-bumpers', hidden: true },
+    el('span', {}, '◀', buttonCap(document, 'LB', 'pad')), el('span', { className: 'ml-bump-mid', textContent: 'Change tab' }),
+    el('span', {}, buttonCap(document, 'RB', 'pad'), '▶'));
+  bumpers.setAttribute('aria-hidden', 'true');
+  // (a label with its button drawn as the button: "Quit" and an X cap; the text stays "Quit · X" for readers)
+  const capped = (btn, text, dev) => {
+    const [label, name] = labelParts(text);
+    btn.replaceChildren(label);
+    if (name) btn.append(el('span', { className: 'ml-sep', textContent: ' · ' }), buttonCap(document, name, dev === 'pad' ? 'pad' : 'keys'));
   };
 
   // ------------------------------------------------------------ the quit step
@@ -130,8 +149,14 @@ export function attachMenuLayers({ $ = (id) => document.getElementById(id), trai
   const go = el('button', { type: 'button', className: 'ml-quit-go', textContent: 'Quit' });
   const stay = el('button', { type: 'button', className: 'ml-quit-stay', textContent: 'Keep driving' });
   const note = el('p', { className: 'ml-quit-note', role: 'status' });
-  const quitBox = el('section', { className: 'ml-quit opt-group', hidden: true, ariaLabel: 'Quit' }, quitTitle, quitLine, go, stay, note);
-  options.prepend(head, tabs, quitBox);
+  // (a ride waiting for Strava: both ways to get it there, owner 2026-12-30 at the save-ride step, "so fix Strava")
+  const rideConnect = el('button', { type: 'button', className: 'ml-quit-strava', textContent: 'Connect Strava now' });
+  const rideFile = el('button', { type: 'button', className: 'ml-quit-strava', textContent: 'Save this ride as a file' });
+  const rideUpload = el('a', { className: 'ml-quit-upload', href: 'https://www.strava.com/upload/select', target: '_blank', rel: 'noopener noreferrer',
+    textContent: 'Then upload the file at strava.com/upload' });
+  const rideWays = el('div', { className: 'ml-quit-ways', hidden: true }, rideConnect, rideFile, rideUpload);
+  const quitBox = el('section', { className: 'ml-quit opt-group', hidden: true, ariaLabel: 'Quit' }, quitTitle, quitLine, rideWays, go, stay, note);
+  options.prepend(head, bumpers, tabs, quitBox);
 
   // ------------------------------------------------------------ which part is in which tab
   const partOf = (n) => ({ id: n.id, labelledBy: n.getAttribute('aria-labelledby') ?? '', classes: [...n.classList] });
@@ -244,11 +269,12 @@ export function attachMenuLayers({ $ = (id) => document.getElementById(id), trai
     for (const span of options.querySelectorAll('.key-name')) {
       span.dataset.key ??= span.textContent.replace(/^[\s\u00a0]*·\s*/, '').trim();
       const name = keyLabel(span.dataset.key, device);
-      span.textContent = name;
+      span.replaceChildren(name && device === 'pad' ? buttonCap(document, name, 'pad') : name);
     }
-    quitBtn.textContent = quitLabel(device);
-    resumeBtn.textContent = resumeLabel(device);
+    capped(quitBtn, quitLabel(device), device);
+    capped(resumeBtn, resumeLabel(device), device);
     tabs.classList.toggle('ml-pad', device === 'pad');
+    bumpers.hidden = device !== 'pad';
     if (confirming) fillQuit();
   }
 
@@ -262,8 +288,23 @@ export function attachMenuLayers({ $ = (id) => document.getElementById(id), trai
   };
   function fillQuit() {
     const plan = quitPlan(ride(), device ?? holding());
-    quitTitle.textContent = plan.title; quitLine.textContent = plan.line; go.textContent = plan.go; stay.textContent = plan.stay;
+    quitTitle.textContent = plan.title; quitLine.textContent = plan.line; capped(go, plan.go, device ?? holding()); capped(stay, plan.stay, device ?? holding());
+    const r = ride();
+    rideWays.hidden = !(r?.recording && !r.connected);
+    rideConnect.hidden = !trainer?.connectStrava;
+    rideFile.hidden = !trainer?.downloadRide;
   }
+  rideConnect.onclick = async () => {
+    // (no Strava app known yet: the Trainer tab's Strava setup takes over, strava-setup.mjs)
+    if ((await trainer.connectStrava()) !== false) { note.textContent = 'Sign in to Strava in the new window. The ride goes there once it connects.'; return; }
+    openQuit(false);
+    show('trainer');
+    const own = document.getElementById('strava-own');
+    if (own) { own.open = true; own.scrollIntoView?.({ block: 'center' }); document.getElementById('strava-menu-open')?.focus({ preventScroll: true }); }
+  };
+  rideFile.onclick = () => {
+    note.textContent = trainer.downloadRide('current') ? 'Saved to your Downloads. Upload it at strava.com/upload.' : 'There is no ride to save yet.';
+  };
   function openQuit(open) {
     if (quitting) return;
     confirming = open;
@@ -344,7 +385,7 @@ export function attachMenuLayers({ $ = (id) => document.getElementById(id), trai
       return true;
     },
     confirming: () => confirming,
-    info: () => ({ tab, tabs: visibleTabs(), confirming, device, quit: quitBtn.textContent, resume: resumeBtn.textContent, name: whoName.textContent,
+    info: () => ({ tab, tabs: visibleTabs(), confirming, device, bumpers: !bumpers.hidden, quit: quitBtn.textContent, resume: resumeBtn.textContent, name: whoName.textContent,
       drive: [...($('opt-drive')?.parentElement?.children ?? [])].filter((n) => n.id && n.tagName !== 'H2' && !n.classList.contains('ml-gone') && !n.hidden).map((n) => n.id),
       parts: [...options.children].filter((n) => n.dataset.mlTab).map((n) => [n.id || n.getAttribute('aria-labelledby') || n.className, n.dataset.mlTab]),
       switches: [...options.querySelectorAll('button.ml-switch')].map((b) => [b.id || b.dataset.mlLabel, b.dataset.mlLabel, b.getAttribute('aria-pressed') === 'true']),

@@ -121,3 +121,16 @@ test('no fare route drives the same block twice', () => {
     }
   }
 });
+
+test('the streets of a short ride stay made for the next question, and those of a search through the city are gone at its end', () => {
+  // (the city's 11,000 streets are numbers, and a question makes the ones that it asks for)
+  const own = createCityDispatch(roads, world), car = spawnCab(world, north, 100);
+  const ride = (id) => {
+    const { route, s } = neighborhoodStart(roads, id), { x, z } = route.at(s);
+    return { metres: own.routeTo(car, { x, z }).route.length, made: own.streetsMade() };
+  };
+  assert.equal(own.streetsMade(), 0);
+  const near = ride('district-chinatown'), far = ride('district-lincoln-park');
+  assert.ok(near.metres < 2000 && near.made > 100 && near.made < 2000, JSON.stringify(near));
+  assert.ok(far.metres > 8000 && far.made === 0, JSON.stringify(far));
+});

@@ -7,6 +7,7 @@
 // and kerb shading inside the box; paint sits PAINT_LIFT_M above the ground with a stronger
 // polygon offset.
 
+import { JunctionRow } from "./junction-rows.ts";
 import { MeshBuilder, srgb, type MeshData, type RGB } from "./tile-geometry.ts";
 import type { GroundFn } from "./types.ts";
 
@@ -69,6 +70,7 @@ export interface RawJunction { readonly id: string; readonly x: number; readonly
 
 /** Can this record be decoded? */
 export function isJunction(r: unknown): r is RawJunction {
+  if (r instanceof JunctionRow) return true;
   const o = r as Partial<Record<keyof RawJunction, unknown>> | null | undefined;
   return Boolean(o) && typeof o!.id === "string" && typeof o!.x === "number" && typeof o!.z === "number" && Array.isArray(o!.ring) && Array.isArray(o!.legs);
 }
@@ -79,6 +81,7 @@ type RawLeg = [string, number, number, number, number, number, number, Crosswalk
 export function decodeJunction(r: RawJunction): MarkingJunction;
 export function decodeJunction(r: unknown): MarkingJunction | null;
 export function decodeJunction(r: unknown): MarkingJunction | null {
+  if (r instanceof JunctionRow) return r.decoded();
   if (!isJunction(r)) return null;
   const o = r, x = o.x, z = o.z;
   const ring = o.ring.map((v, i) => v + (i % 2 === 0 ? x : z));

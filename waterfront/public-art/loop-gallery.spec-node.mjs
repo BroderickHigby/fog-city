@@ -85,7 +85,9 @@ test('the sculptures on a race course are away for the race and back after it', 
   const city = await loadRaceCity();
   const on = (id) => LOOP_WORKS.filter((w) => onCourse(city.courses.find((c) => c.id === id), w.x, w.z)).map((w) => w.id).sort();
   assert.deepEqual(on('ggp'), ['kind', 'smile']);
-  for (const c of city.courses) if (c.id !== 'ggp') assert.deepEqual(on(c.id), [], c.id);
+  // (the long trainer race of issue 840 runs JFK Drive the whole way to the beach, past these and Tires to Totems)
+  assert.deepEqual(on('park-beach'), ['kind', 'smile', 'tires-to-totems']);
+  for (const c of city.courses) if (c.id !== 'ggp' && c.id !== 'park-beach') assert.deepEqual(on(c.id), [], c.id);
   const gallery = createLoopGallery(new T.Group(), () => 0);
   const smile = LOOP_WORKS.find((w) => w.id === 'smile'), at = { x: smile.x, z: smile.z };
   const lod = () => gallery.info().installations.find((i) => i.id === 'smile').lod;

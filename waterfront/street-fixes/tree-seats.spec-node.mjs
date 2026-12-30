@@ -32,3 +32,21 @@ test('a tree on bare ground asks for nothing', () => {
   seats.planted([row('a', 5)], 0, 0);
   assert.equal(seats.step(0, 0), false);
 });
+
+test('once the whole city is in every tree is asked again, and stands where it stood until then', () => {
+  let stone = 0.385, asked = 0;
+  const seats = createTreeSeats(() => { asked++; return stone; }, () => 0), trees = [row('a', 10), row('b', SEAT_REACH_M - 20)];
+  seats.planted(trees, 0, 0);
+  seats.step(0, 0);
+  assert.deepEqual([asked, seats.height(10, 0)], [2, 0.385]);
+  // (the sidewalk under both had ended before the crossing, its corner's record came later)
+  stone = 0;
+  seats.again();
+  assert.equal(seats.height(10, 0), 0.385, 'nothing sinks before it is asked');
+  seats.planted(trees, 0, 0);
+  assert.equal(seats.step(0, 0), true, 'the near one moves: a planting');
+  assert.deepEqual([asked, seats.height(10, 0), seats.height(SEAT_REACH_M - 20, 0)], [4, 0, 0]);
+  seats.again();
+  seats.planted(trees, 0, 0);
+  assert.equal(seats.step(0, 0), false, 'the same heights again: no planting');
+});

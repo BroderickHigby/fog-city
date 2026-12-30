@@ -670,9 +670,11 @@ export function attachPlayground(ctx) {
     const me = playerPos(g);
     if (h.target && me) {
       arrow.hidden = false;
-      const bearing = Math.atan2(h.target.x - me.x, -(h.target.z - me.z)), look = Math.atan2(viewDir.x, -viewDir.z);
+      // (`aim`: a point ahead along the streets, and `metres` the drive there, when the kind knows the way: a delivery)
+      const to = h.target.aim ?? h.target, far = h.target.metres ?? Math.hypot(h.target.x - me.x, h.target.z - me.z);
+      const bearing = Math.atan2(to.x - me.x, -(to.z - me.z)), look = Math.atan2(viewDir.x, -viewDir.z);
       arrow.querySelector('svg').style.transform = `rotate(${bearing - look}rad)`;
-      put(arrow.querySelector('span'), h.target.way ? h.target.label : `${h.target.label} · ${distanceText(Math.hypot(h.target.x - me.x, h.target.z - me.z))}`);
+      put(arrow.querySelector('span'), h.target.way ? h.target.label : `${h.target.label} · ${distanceText(far)}`);
     } else arrow.hidden = true;
   }
 

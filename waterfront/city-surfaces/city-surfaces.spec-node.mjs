@@ -10,6 +10,8 @@ import {bridgeGates,addGateColliders} from './bridge-gates.mjs';
 import {smoothStreetTile} from './street-grade.mjs';
 import {addPlazaLawns,sidewalkFinish} from './neighborhoods.mjs';
 import {createDrivingSurface} from '../landscape/driving-surface.mjs';
+import {lawnList} from '../../src/render/lawns.ts';
+import {adopt} from '../load-time/start-area.mjs';
 
 const base=new URL('../../public/tiles/sf/',import.meta.url);
 const read=n=>fs.readFileSync(new URL(n,base));
@@ -50,6 +52,13 @@ test('mapped plaza turf and sidewalk finishes stop at the street',()=>{
   assert.equal(sidewalkFinish('Market St',-1100,1100),-1);
   assert.equal(sidewalkFinish('Van Ness Ave',-2650,-200),-2);
   assert.equal(sidewalkFinish('Market St',-4400,2500),0);
+});
+
+test('the lawns are read once, also when the street tables are put together again for the whole city',()=>{
+  const source=JSON.parse(read('street-grass.json')),start=addPlazaLawns(source),lawns=lawnList(start);
+  assert.equal(lawns.count,source.grass.length+4);
+  adopt(start,addPlazaLawns(source));
+  assert.equal(lawnList(start),lawns);
 });
 
 test('25th Street keeps the hillside profile while the cab and asphalt share a gentle sideways slope', async () => {

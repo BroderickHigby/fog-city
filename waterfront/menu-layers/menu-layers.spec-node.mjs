@@ -64,7 +64,7 @@ test('the quit step says where a trainer ride goes', () => {
 test('the line after saving', () => {
   assert.match(savedLine({ connected: true, sent: 1 }), /^Saved to Strava/);
   assert.match(savedLine({ connected: true, sent: 0, waiting: 1 }), /did not answer/);
-  assert.match(savedLine({ connected: false, ride: {} }), /Connect Strava in Trainer/);
+  assert.match(savedLine({ connected: false, ride: {} }), /Connect your Strava on the start screen/);
   assert.equal(savedLine(null), 'Going back to the start screen…');
 });
 
@@ -200,4 +200,13 @@ test('a setting that is on or off is a switch named without its state', async ()
   assert.deepEqual(onOffPicker([['on', 'On'], ['off', 'Off']]), { on: 'on', off: 'off' });
   assert.equal(onOffPicker([['auto', 'Auto'], ['low', 'Low']]), null);
   assert.equal(onOffPicker([['on', 'On'], ['off', 'Off'], ['x', 'Maybe']]), null);
+});
+
+test('labelParts: a menu label splits into its words and the button drawn beside them', async () => {
+  const { labelParts } = await import('./model.mjs');
+  const { row } = await import('../controls/bindings.mjs');
+  assert.deepEqual(labelParts('Quit · X'), ['Quit', 'X']);
+  assert.deepEqual(labelParts('Keep driving · B'), ['Keep driving', 'B']);
+  assert.deepEqual(labelParts('Resume'), ['Resume', '']);
+  assert.deepEqual(labelParts(quitLabel('pad')), ['Quit', row('menu-quit').pad]);
 });

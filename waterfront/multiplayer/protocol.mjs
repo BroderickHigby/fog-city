@@ -29,6 +29,8 @@ export const MP = Object.freeze({
   lobbyPoseHz: 6,
   /** Car poses a second from each player. */
   poseHz: 15,
+  /** …and while another driver is near (multiplayer/index.js NEAR_SEND_M): seeing each other move is what matters then. */
+  nearPoseHz: 30,
   /** The longest message the room reads (bytes of text). */
   maxBytes: 1200,
   /** The longest message the game reads (bytes of text): a full lobby's welcome is far longer than a player's message. */

@@ -54,7 +54,9 @@ test('no pole or post stands on the asphalt anywhere in the city, but those on a
 test('the game takes them out of what it draws and of what a car hits', () => {
   const world = readFileSync(new URL('../world.mjs', import.meta.url), 'utf8');
   assert.match(world, /\{ furniture, signs \} = clearPolesOffRoad\(detail, roads\)/);
-  assert.ok(world.indexOf('clearPolesOffRoad(detail, roads)') < world.indexOf('propsFromStreetDetail({ furniture'));
+  const hits = world.indexOf('packedPropsSteps({ furniture'); // (what a car can hit is packed from the furniture and the signs that are left)
+  assert.ok(hits > 0 && world.indexOf('clearPolesOffRoad(detail, roads)') < hits);
+  assert.match(world.slice(hits, world.indexOf('\n', hits)), /signs \}\)/);
 });
 
 test('the renderer fills in no signal head for a pole that was taken out of the road', async () => {

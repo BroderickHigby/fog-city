@@ -26,3 +26,17 @@ export function blurShare({ dt, speed, boost = 0 }) {
   if (!(dt > 0) || dt > .2) return 0;
   return smooth(BLUR_FROM, BLUR_FULL, speed + (boost ? 6 : 0)) * Math.min(1, (.85 + .25 * smooth(BLUR_FULL, 60, speed)) / 60 / dt);
 }
+
+/** The car's box, as the blur's onCar() tests it (2.75 m along, 1.3 m aside, 0.05 to 2.4 m up the grade), on the screen:
+ *  [min u, min v, max u, max v] padded by `pad`, or the whole screen when a corner is behind the camera. `project(x, y, z)`
+ *  gives [u, v] or null. Only the depth under this box can be a car, so a tap outside every box needs no depth read. */
+export function carScreenBox(c, project, pad = 0) {
+  const fx = Math.sin(c.heading), fz = -Math.cos(c.heading), g = c.pitch ? Math.tan(c.pitch) : 0, y0 = c.y ?? 0;
+  let x0 = Infinity, v0 = Infinity, x1 = -Infinity, v1 = -Infinity;
+  for (const along of [-2.75, 2.75]) for (const side of [-1.3, 1.3]) for (const up of [0.05, 2.4]) {
+    const q = project(c.x + fx * along - fz * side, y0 + up + along * g, c.z + fz * along + fx * side);
+    if (!q) return [-1, -1, 2, 2];
+    x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); v0 = Math.min(v0, q[1]); v1 = Math.max(v1, q[1]);
+  }
+  return [x0 - pad, v0 - pad, x1 + pad, v1 + pad];
+}

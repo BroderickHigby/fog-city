@@ -52,14 +52,28 @@ export function controlSeconds(rules, pickup, drop) {
 // it about 3 s of running clock, so a ride that touched nothing could pay less than its quote.)
 export const TRAFFIC_STOP_S = STOP_SIGN_S;
 const RUNNING_MS = 3;
+/** The fare with `seconds` more to go. (The deadline ran out before: the time first pays back what it has gone over, the rest is left.) */
+function moreTime(fare, seconds) {
+  const overdue = fare.overdue ?? 0, repaid = Math.min(overdue, seconds);
+  return { ...fare, overdue: overdue - repaid, left: fare.left + seconds - repaid };
+}
 /** A guided fare given the time for a stop for traffic (`waiting`: main.js waitingFor) as the cab comes to stand for it. */
 export function creditTrafficStop(fare, waiting, speed) {
   if (fare?.phase !== 'drop' || fare.manual || !fare.tripId) return fare;
   if (Math.abs(speed) > RUNNING_MS) return fare.rolling ? fare : { ...fare, rolling: true };
   if (!fare.rolling || (waiting !== 'traffic' && waiting !== 'crosswalk')) return fare;
-  // (the deadline ran out while it braked: the time first pays back what it has gone over, the rest is left)
-  const overdue = fare.overdue ?? 0, repaid = Math.min(overdue, TRAFFIC_STOP_S);
-  return { ...fare, rolling: false, overdue: overdue - repaid, left: fare.left + TRAFFIC_STOP_S - repaid, trafficStops: (fare.trafficStops ?? 0) + 1 };
+  return { ...moreTime(fare, TRAFFIC_STOP_S), rolling: false, trafficStops: (fare.trafficStops ?? 0) + 1 };
+}
+/**
+ * A guided fare booked before the stop signs of the far streets were in (main.js renewStops) gets their time, as a booking
+ * with them would have given it. `known`, `rules`: the route's stop places before and after; `metres`: where the cab is.
+ */
+export function creditNewStops(fare, known, rules, metres) {
+  if (!['pickup', 'drop'].includes(fare?.phase) || fare.manual || !fare.tripId) return fare;
+  const aboard = fare.phase === 'drop', from = aboard ? { s: Math.max(fare.pickup.s, metres) } : fare.pickup;
+  const seconds = controlSeconds(rules, from, fare.drop) - controlSeconds(known, from, fare.drop);
+  if (seconds <= 0) return fare;
+  return { ...(aboard ? moreTime(fare, seconds) : fare), allowance: fare.allowance + seconds };
 }
 
 // What lateness and a light touch cost (2026-12-24, the damage crew's options B and F, reports/damage.md: in

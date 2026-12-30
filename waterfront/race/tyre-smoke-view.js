@@ -10,10 +10,10 @@
 //    is thin in a short zone round the car and fades near the camera, so the road ahead stays readable.
 import * as T from 'three';
 import { TYRE_SMOKE, look } from './tyre-smoke.mjs';
-import { lampPlan } from '../night-lights/plan.mjs';
+import { lampList } from '../night-lights/plan.mjs';
 import { markLate, lateUniforms, LATE_GLSL } from '../look/late.js';
 // Drift visuals (2026-11-30, trailer pass): three more lights on the smoke, all in its own shader, no new draw:
-//  - street lamps: at night each billow near a street light (night-lights/plan.mjs lampPlan) takes its warm
+//  - street lamps: at night each billow near a street light (night-lights/plan.mjs lampList) takes its warm
 //    light by distance, so smoke rolling under a lamp glows amber and dark between lamps;
 //  - the sun behind it: seen toward a low sun the thin edges of the smoke light up (forward scatter);
 //  - far smoke (rivals') thins past 70 m, so a far trail is a haze, not a wall.
@@ -146,16 +146,20 @@ function unmaskMesh(o) {
   delete o.userData.smokeMask;
 }
 
-/** The street lamps in a grid of SMOKE_VIEW.lamps.cell m, for the smoke's lamp light. */
+/**
+ * The street lamps in squares of SMOKE_VIEW.lamps.cell m, for the smoke's lamp light. A square is made when smoke first drifts near it: all
+ * the city's at once took 12 MB and one long frame at dusk.
+ */
 export function lampGrid(roads) {
-  const grid = new Map(), C = SMOKE_VIEW.lamps.cell;
-  if (!roads?.edges) return grid;
-  for (const l of lampPlan(roads)) {
-    const k = Math.floor(l.x / C) + ',' + Math.floor(l.z / C);
-    if (!grid.has(k)) grid.set(k, []);
-    grid.get(k).push([l.x, l.y + 7.5, l.z]);
-  }
-  return grid;
+  const C = SMOKE_VIEW.lamps.cell, squares = new Map();
+  if (!roads?.edges) return squares;
+  const list = lampList(roads), square = (key) => {
+    const [i, j] = key.split(',').map(Number), here = (n) => Math.floor(list.x(n) / C) === i && Math.floor(list.z(n) / C) === j;
+    const lamps = [...list.around((i + .5) * C, (j + .5) * C, C / 2)].filter(here).sort((a, b) => a - b).map((n) => [list.x(n), list.y(n) + 7.5, list.z(n)]);
+    squares.set(key, lamps);
+    return lamps;
+  };
+  return { size: list.count, get: (key) => squares.get(key) ?? square(key) };
 }
 /** The lamps' light on a point (a share 0..~1.5): each lamp by its distance, gone past `cut` m. */
 export function lampLight(grid, x, y, z) {
