@@ -56,7 +56,8 @@
 //             driving   at the wheel of a car (free roam, a fare or a run), not on foot, not flying
 //             racing    a race owns the car (grid, countdown, running)
 //             run       the Playground run in progress: { id, kind } or null
-//             card      a Playground challenge says how it went
+//             card      a Playground challenge says how it went, or the list after a race is up (race-end/: it stands where the
+//                       left column is)
 //             mission   a mission has the screen (missions/): hold, and neither free nor roam. `paid`: its result card is up
 //             fare      'pickup' (on the way to a rider) or 'drop' (a rider on board), else null
 //             shift     a fare shift or the daily shift is on (their own combo scores the driving)
@@ -185,7 +186,7 @@ export function attachLoops(main) {
   const look = (g, dt = 0) => {
     readPlayground(playground(), pg);
     const classes = document.body.classList, missions = globalThis.__fogMissions;
-    return loopState(g, { mission: Boolean(missions?.live?.()), paid: missions?.phase?.() === 'result', racing: Boolean(race?.locked?.()), run: runNow(), shift: shiftOn(), daily: classes.contains('daily-on'), card: pg.phase === 'result', map: pg.map, quiet: quiet(classes, dt), calm: calm(classes, dt) });
+    return loopState(g, { mission: Boolean(missions?.live?.()), paid: missions?.phase?.() === 'result', racing: Boolean(race?.locked?.()), run: runNow(), shift: shiftOn(), daily: classes.contains('daily-on'), card: pg.phase === 'result' || globalThis.__fogRaceEnd?.up?.() === true, map: pg.map, quiet: quiet(classes, dt), calm: calm(classes, dt) });
   };
   let state = look(get());
   // (in the quiet and in the calm a module's note waits here, and the wait ends in one note: quiet.mjs)
