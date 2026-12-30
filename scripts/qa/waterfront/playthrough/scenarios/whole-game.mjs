@@ -165,8 +165,8 @@ export const scenario = {
 
     await s.step('One more ride, after all of it', async () => {
       await intoCar(); await closeCard();
-      // (a ride begins on a street. Who stands off the streets has the car put back first, as a player does: up on the D-pad. The report
-      // says so, with a picture: it can be the game that left the car there)
+      // (a ride begins on a street. Who stands off the streets has the car put back first, as a player does: up on the D-pad. The log
+      // of the play says so, and a picture shows where: it can be the game that left the car there)
       const stood = (await s.view()).car, off = (await nearestStreet(s, stood)).metres;
       let putBack = null;
       if (off > 40) {
@@ -174,6 +174,7 @@ export const scenario = {
         await s.quiet('moved', 8); await s.tap(HAND.route, 8); await s.pass(4);
         const now = (await nearestStreet(s, (await s.view()).car)).metres;
         putBack = { from: [Math.round(stood.x), Math.round(stood.z)], metres: [Math.round(off), Math.round(now)] };
+        s.log('  the car stood off the streets', `${putBack.metres[0]} m at ${putBack.from}, put back to ${putBack.metres[1]} m`);
         if (now > 40) throw new StepFailed(`Up on the D-pad left the car ${Math.round(now)} m from the next street (${Math.round(off)} m before)`, putBack);
       }
       const before = (await s.view()).earnings.rides, t0 = s.last.t;
