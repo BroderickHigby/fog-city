@@ -141,6 +141,12 @@ export function legsDrive(speed, target, watts, dt, held = 0) {
   //  asked for at high speed, 6.8 s from 104 mph and 7 s from 150)
   return { throttle: 0, brake: over > 0.3 ? Math.min(1, 0.45 + over * 0.2) : 0, held: 0 };
 }
+/**
+ * The legs' stop brake, eased off while the car already slows harder than EFFORT.stop asks (a climb, a kerb, the race's own
+ * drag): no brake on top then, so a stop on a hill is as smooth as on the flat (MacBook test, 2026-12-30: 57 -> 0 mph in
+ * 1 s uphill at 0 W). `slowing`: the car's smoothed deceleration, m/s². A standing car keeps its hold.
+ */
+export const easedStopBrake = (brake, slowing, carSpeed) => (carSpeed > 1 && slowing > EFFORT.stop * 1.25 ? 0 : brake);
 /** At 0 W: the speed asked for, falling from what the car has by EFFORT.stop (never above the car's own speed). */
 export const stopTarget = (prev, carSpeed, dt) => Math.max(0, Math.min(prev, carSpeed) - EFFORT.stop * dt);
 /**

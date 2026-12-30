@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseIndoorBikeData, parsePowerMeasurement, parseCscMeasurement, parseHeartRate, simulation, targetPower,
   parseControlResponse, revsPerMinute } from './ftms.mjs';
-import { steadySpeed, stepSpeed, chase, legsDrive, stopTarget, legsThrottle, riderBrakes, holdBack, emptyLog, logRide, kcal, miles, zone, averageWatts } from './ride.mjs';
+import { steadySpeed, stepSpeed, chase, legsDrive, stopTarget, easedStopBrake, legsThrottle, riderBrakes, holdBack, emptyLog, logRide, kcal, miles, zone, averageWatts } from './ride.mjs';
 import { createTrainerLink, bluetoothMissing } from './bluetooth.mjs';
 import { createSimTrainer } from './sim-trainer.mjs';
 
@@ -98,6 +98,10 @@ test('at 0 W the legs give the car no gas at all, and it slows clearly to a stop
   while (t > 0 && secs < 30) { t = stopTarget(t, s, 1 / 60); s = Math.min(s, t + 0.5); secs += 1 / 60; }
   assert.ok(secs < 2.6, `60 mph to a stop in ${secs.toFixed(1)} s after the 0.6 s wait`);
   assert.equal(stopTarget(50, 20, 1 / 60) < 20, true);
+  // already slowing harder than the stop asks (a climb): no brake on top; a standing car keeps its hold
+  assert.equal(easedStopBrake(0.8, 25, 20), 0);
+  assert.equal(easedStopBrake(0.8, 10, 20), 0.8);
+  assert.equal(easedStopBrake(0.6, 25, 0.3), 0.6);
   // pedalling, the legs still chase the speed asked for
   assert.ok(legsDrive(20, 30, 200, 1 / 60).throttle > 0);
   assert.deepEqual(legsDrive(20, 30, 200, 1 / 60, 0.1), chase(20, 30, 1 / 60, 0.1));
