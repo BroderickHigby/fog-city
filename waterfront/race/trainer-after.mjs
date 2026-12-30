@@ -7,6 +7,7 @@ export const AFTER_RACE = Object.freeze({
   decel: 3,       // m/s^2: the stop near the run-out's end comes in at this
   margin: 12,     // m short of the run-out's end
   offCourse: 25,  // m: a car farther off the course is the rider's own again
+  lineSlack: 15,  // m: the rider's own crossing (a race left or won by the field with the rider far back gets no run-out)
 });
 
 /** The cruise after the line: the legs' speed, no more than the easy pace, and down to 0 at the run-out's end. */

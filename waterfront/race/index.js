@@ -1588,10 +1588,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
      * A trainer rider's race (waterfront/trainer, race-pace.mjs), past Go only: { pace (the course's), steer(car, cruise, { boost })
      * (the race driver's input toward `cruise` m/s on this course's line: autopilot.mjs, as the test driver races) }, or null.
      */
-    trainerRace: () => {
+    trainerRace: (car = null) => {
       if (state.phase === 'racing' && route) {
         honestUntil = state.tick + 2;
-        trainerAfterRun = { route, s: you.s, end: Math.min(route.length, (course.finish ?? route.length) + (course.runOut ?? 180)) - AFTER_RACE.margin };
+        trainerAfterRun = { route, s: you.s, finish: course.finish ?? route.length, checked: false, end: Math.min(route.length, (course.finish ?? route.length) + (course.runOut ?? 180)) - AFTER_RACE.margin };
         return {
           pace: course.pace ?? 1,
           steer: (car, cruise, { boost = false } = {}) => raceAutopilot(route, car, route.nearest(car.x, car.z, you.s), {
@@ -1601,6 +1601,14 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       }
       // (after the line: the run-out at an easy pace; the next grid, another course or a car far off it ends it)
       if (!trainerAfterRun || route !== trainerAfterRun.route || state.phase === 'grid' || state.phase === 'countdown') { trainerAfterRun = null; return null; }
+      // (only after the rider's own crossing of the line: a race left, timed out or won by the field while the rider was
+      //  still out on the course goes back to free drive)
+      if (!trainerAfterRun.checked) {
+        trainerAfterRun.checked = true;
+        if (state.how !== 'line' || trainerAfterRun.s < trainerAfterRun.finish - AFTER_RACE.lineSlack) { trainerAfterRun = null; return null; }
+      }
+      // (far off the course ends it whoever steers: a rider who took the wheel and drove away is in free drive again)
+      if (car && trainerAfterRun.route.nearest(car.x, car.z, trainerAfterRun.s).dist > AFTER_RACE.offCourse) { trainerAfterRun = null; return null; }
       return {
         pace: course.pace ?? 1, after: true,
         steer: (car, cruise) => {
