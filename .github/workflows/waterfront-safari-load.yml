@@ -1,33 +1,29 @@
 name: Waterfront Safari load
-# (a study for issue 909 and issue 421, test 21, on a branch only: real Safari and Chrome of a hosted Mac visit two states of the game.
-# Read-only: it publishes nothing. The numbers are in the job's log.)
+# One measured load of the built game in real Safari on a hosted Mac: how long the start menu takes,
+# how much of that is shader compiling and main-thread work, and Safari's memory. Read-only: it
+# publishes nothing. The numbers are in the job log and the uploaded artifact.
 on:
   workflow_dispatch:
-    inputs:
-      light:
-        description: The commit with the lighter start after lost graphics, and texMax on a computer
-        required: true
+
+concurrency:
+  group: waterfront-safari-load-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build (${{ matrix.name }})
+  safari:
+    name: Load the game in Safari (${{ matrix.mac }})
+    # (hosted Apple-silicon Macs are sometimes out of capacity: the Intel one is a second chance at a result)
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # (main right before the start of #812, and main of now)
-          - { name: before, commit: 06f8655a7d23e307279b5502f56e388db24d52b0 }
-          - { name: now, commit: afa318a804c1568e2867f734deabc57ff29294fc }
-          - { name: light, commit: "${{ inputs.light }}" }
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+        mac: [macos-latest]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with:
-          ref: ${{ matrix.commit }}
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
         with:
@@ -35,98 +31,24 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:waterfront "$RUNNER_TEMP/site"
-      - run: node scripts/qa/waterfront/stamp-pages.mjs "$RUNNER_TEMP/site" "${{ matrix.commit }}"
-      - run: tar -C "$RUNNER_TEMP" -chf "$RUNNER_TEMP/site-${{ matrix.name }}.tar" site
-      - uses: actions/upload-artifact@v6
-        with:
-          name: site-${{ matrix.name }}
-          path: ${{ runner.temp }}/site-${{ matrix.name }}.tar
-          compression-level: 0
-          retention-days: 2
-
-  # Hosted Macs with an Apple chip are often sold out, so each kind of machine gets its try, and no job waits for another one.
-  safari:
-    name: Real Safari (${{ matrix.mac }})
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        mac: [macos-latest, macos-15, macos-26-intel] # (the Intel ones are free more often; no Apple chip, 14 GB: they compare the memory, they do not run out of it)
-    runs-on: ${{ matrix.mac }}
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v6
-        with:
-          path: ${{ runner.temp }}/sites
-          merge-multiple: true
-      - name: The two sites, and the machine
+      - name: Let safaridriver drive Safari
         run: |
-          for name in before now light; do mkdir -p "$RUNNER_TEMP/$name"; tar -C "$RUNNER_TEMP/$name" -xf "$RUNNER_TEMP/sites/site-$name.tar"; rm "$RUNNER_TEMP/sites/site-$name.tar"; done
-          ls "$RUNNER_TEMP/before/site" | head -4; ls "$RUNNER_TEMP/now/site" | head -4
-          sw_vers; sysctl hw.memsize hw.ncpu machdep.cpu.brand_string; df -h / | tail -1
-          system_profiler SPDisplaysDataType | head -24 || true
-      - run: sudo safaridriver --enable
-      - name: Real Safari, with the memory of its processes
-        run: >
-          node scripts/qa/waterfront/safari-visits.mjs
-          "now=$RUNNER_TEMP/now/site"
-          "before=$RUNNER_TEMP/before/site"
-          "light=$RUNNER_TEMP/light/site?quality=medium&texMax=1024"
-          "light=$RUNNER_TEMP/light/site"
-          "before=$RUNNER_TEMP/before/site"
-          "now=$RUNNER_TEMP/now/site"
-          "now=$RUNNER_TEMP/now/site?quality=medium&texHalf=1"
-          "now=$RUNNER_TEMP/now/site?quality=low"
-
-  chrome:
-    name: Chrome on an Apple chip (${{ matrix.mac }})
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        mac: [macos-latest, macos-15]
-    runs-on: ${{ matrix.mac }}
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v6
-        with:
-          path: ${{ runner.temp }}/sites
-          merge-multiple: true
-      - name: The two sites, and the machine
-        run: |
-          for name in before now light; do mkdir -p "$RUNNER_TEMP/$name"; tar -C "$RUNNER_TEMP/$name" -xf "$RUNNER_TEMP/sites/site-$name.tar"; rm "$RUNNER_TEMP/sites/site-$name.tar"; done
-          ls "$RUNNER_TEMP/before/site" | head -4; ls "$RUNNER_TEMP/now/site" | head -4
-          sw_vers; sysctl hw.memsize hw.ncpu machdep.cpu.brand_string; df -h / | tail -1
-          system_profiler SPDisplaysDataType | head -24 || true
-      - name: The joined graphics programs of two starts on this chip
+          sw_vers
+          system_profiler SPDisplaysDataType | head -20 || true
+          sudo safaridriver --enable
+      - name: Load the game in Safari
         env:
-          CHIP: metal
-          CHROMIUM_PATH: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
-        run: node scripts/qa/waterfront/joined-programs.mjs ferry,market
-      - name: First visits by the clock
-        if: always()
+          SETTLE_MS: 40000
+        # (the first load also warms the machine's own shader cache, so it is repeated before the comparisons)
         run: >
-          node scripts/qa/waterfront/chrome-visits.mjs 3
-          "before=$RUNNER_TEMP/before/site"
-          "now=$RUNNER_TEMP/now/site"
-          "now=$RUNNER_TEMP/now/site?joinedPrograms=1"
-      - name: The joined graphics programs of all starts on this chip
-        if: always()
-        env:
-          CHIP: metal
-          CHROMIUM_PATH: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
-        run: node scripts/qa/waterfront/joined-programs.mjs
+          node scripts/qa/waterfront/safari-load.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/safari-load"
+          "quality=medium&weather=clear"
+          "quality=medium&weather=clear"
+          "quality=medium&weather=clear&readyAll=1"
+          "quality=medium&weather=clear&texFar=1"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: safari-load-${{ matrix.mac }}
+          path: ${{ runner.temp }}/safari-load
+          if-no-files-found: ignore
