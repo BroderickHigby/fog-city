@@ -3,37 +3,24 @@
 // it signs in through the same Strava code the game uses (strava.mjs, the same local storage), so the game finds the
 // connection when it starts. Where no Strava app is known yet (typed in once, or set on the Strava Worker), the press
 // opens the one-time setup (strava-setup.mjs) in place of a dead end. Once the app is known, connecting is one press.
-import { createStrava, KEY, AUTH_KEY, WORKER } from './strava.mjs';
-import { setupMarkup, wireSetup } from './strava-setup.mjs';
+import { createStrava, KEY, AUTH_KEY } from './strava.mjs';
+import { setupMarkup, setupCss, wireSetup } from './strava-setup.mjs';
 
 const CSS = `
 #intro .trainer-front .strava-front-status { margin: 0; color: #e6ecea; font-size: 13px; text-shadow: 0 1px 3px #000; }
 #intro .trainer-front .strava-front-status:empty { display: none; }
-#intro .trainer-front .strava-setup { display: grid; gap: 6px; max-height: 46vh; overflow: auto; padding: 10px 12px; background: #0c1b24ee; border: 1px solid var(--gold, #f7c774);
-  border-radius: 6px; color: #f8f1df; font-size: 13px; line-height: 1.4; }
-#intro .trainer-front .strava-setup[hidden] { display: none; }
-#intro .trainer-front .strava-setup p, #intro .trainer-front .strava-setup ol { margin: 0; }
-#intro .trainer-front .strava-setup ol { padding-left: 1.3em; display: grid; gap: 4px; }
-#intro .trainer-front .strava-setup ul { margin: 3px 0; padding-left: 1em; }
-#intro .trainer-front .strava-setup b { color: var(--gold, #f7c774); user-select: all; }
-#intro .trainer-front .strava-setup a { color: var(--gold, #f7c774); font-weight: 700; }
-#intro .trainer-front .strava-setup .ss-field { display: grid; gap: 2px; font-weight: 700; }
-#intro .trainer-front .strava-setup input { width: 100%; box-sizing: border-box; height: 38px; padding: 0 10px; color: #f8f1df; background: #233337;
-  border: 1px solid #85928c99; border-radius: 4px; font: inherit; font-size: 15px; }
-#intro .trainer-front .strava-setup .ss-save { height: 42px; color: #16272b; background: var(--gold, #f7c774); border: 1px solid #ffe2a8;
-  border-radius: 4px; font: inherit; font-weight: 700; cursor: pointer; }
-#intro .trainer-front .strava-setup .ss-note { color: #d5dddb; font-size: 12px; }
-#intro .trainer-front .strava-setup .ss-note.bad { color: var(--gold, #f7c774); }
+#intro .trainer-front .strava-setup { max-height: 46vh; overflow: auto; }
+${setupCss('#intro .trainer-front')}
 `;
 
 const ICON = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5M5 14v5h14v-5"/></svg>';
 
 /** Puts the Strava button at the end of the start menu's trainer row. */
-export function attachStravaFront({ row, doc = globalThis.document, win = globalThis, strava, fetchImpl = (...a) => globalThis.fetch(...a) } = {}) {
+export function attachStravaFront({ row, doc = globalThis.document, win = globalThis, strava } = {}) {
   if (!row || doc.getElementById('strava-front-connect')) return null;
   let storage;
   try { storage = win.localStorage; storage.getItem(KEY); } catch { return null; }
-  strava ??= createStrava({ fetchImpl });
+  strava ??= createStrava();
   doc.head.append(Object.assign(doc.createElement('style'), { id: 'strava-front-css', textContent: CSS }));
   const box = doc.createElement('div');
   box.className = 'strava-front';
@@ -49,9 +36,7 @@ export function attachStravaFront({ row, doc = globalThis.document, win = global
 
   // The Worker's own app (set once for every computer), asked for ahead of the press: Strava's window must open
   // inside the click, before any answer could come back.
-  let workerId = null;
-  fetchImpl(WORKER + '/config').then((r) => (r.ok ? r.json() : {})).then((c) => { workerId = c?.clientId || ''; }, () => { workerId = ''; });
-  const known = () => strava.view().hasOwnApp || Boolean(workerId);
+  strava.askApp();
 
   function refresh() {
     const v = strava.view();
@@ -78,8 +63,8 @@ export function attachStravaFront({ row, doc = globalThis.document, win = global
 
   button.addEventListener('click', async () => {
     if (strava.view().connected) { say('Strava is connected. Disconnect it in Menu → Trainer → Strava.'); return; }
-    if (workerId === null || known()) { if (!(await signIn())) openSetup(); return; }
-    openSetup();
+    if (strava.knownApp() === false) { openSetup(); return; }
+    if (!(await signIn())) openSetup();
   });
   const setup = wireSetup(box, 'strava-front', {
     save: (id, secret) => {

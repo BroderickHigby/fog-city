@@ -2,7 +2,7 @@
 // settings: how fast the car goes for the bike, how much of the hills the legs feel, rider weight, FTP, paint, units.
 import { miles, kcal } from './ride.mjs';
 import { clock } from './hud.js';
-import { setupMarkup, wireSetup } from './strava-setup.mjs';
+import { setupMarkup, setupCss, wireSetup } from './strava-setup.mjs';
 
 export function createTrainerMenu(options, api) {
   const section = document.createElement('section');
@@ -43,6 +43,7 @@ export function createTrainerMenu(options, api) {
       <button id="strava-earlier" type="button" hidden></button>
       <button id="strava-skip-earlier" type="button" hidden>Don't send the earlier riding</button>
       <ul id="strava-rides" style="list-style:none;margin:6px 0;padding:0;font-size:13px"></ul>
+      <style>${setupCss('#trainer-menu')}</style>
       <details id="strava-own" style="margin:6px 0;font-size:13px"><summary>Set up Strava (once on each computer)</summary>
         ${setupMarkup('strava-menu')}
       </details>

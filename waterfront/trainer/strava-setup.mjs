@@ -14,6 +14,26 @@ export const STRAVA_APP = [
   ['Authorization Callback Domain', 'fogcity.fun'],
 ];
 
+/** The setup's look, under `scope` (a selector for the box that holds it). */
+export function setupCss(scope) {
+  const q = (x) => x.split(',').map((y) => `${scope} .strava-setup ${y.trim()}`).join(', ');
+  return `${scope} .strava-setup { display: grid; gap: 6px; padding: 10px 12px; background: #0c1b24ee; border: 1px solid var(--gold, #f7c774);
+  border-radius: 6px; color: #f8f1df; font-size: 13px; line-height: 1.4; }
+${scope} .strava-setup[hidden] { display: none; }
+${q('p, ol')} { margin: 0; }
+${q('ol')} { padding-left: 1.3em; display: grid; gap: 4px; }
+${q('ul')} { margin: 3px 0; padding-left: 1em; }
+${q('b')} { color: var(--gold, #f7c774); user-select: all; }
+${q('a')} { color: var(--gold, #f7c774); font-weight: 700; }
+${q('.ss-field')} { display: grid; gap: 2px; font-weight: 700; }
+${q('input')} { width: 100%; box-sizing: border-box; height: 38px; padding: 0 10px; color: #f8f1df; background: #233337;
+  border: 1px solid #85928c99; border-radius: 4px; font: inherit; font-size: 15px; }
+${q('.ss-save')} { height: 42px; justify-content: center; color: #16272b; background: var(--gold, #f7c774); border: 1px solid #ffe2a8;
+  border-radius: 4px; font: inherit; font-weight: 700; cursor: pointer; }
+${q('.ss-note')} { color: #d5dddb; font-size: 12px; }
+${q('.ss-note.bad')} { color: var(--gold, #f7c774); }`;
+}
+
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** The setup's markup; `p` prefixes every id so it can appear in two places. */

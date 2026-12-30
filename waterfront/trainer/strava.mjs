@@ -132,11 +132,16 @@ export function createStrava({ storage = localStore(), fetchImpl = (...a) => glo
   }
 
   /** The Strava app's client id: typed in here, else the Worker's own. */
+  let workerId = null; // (the Worker's answer, once asked: '' = it has no app)
   async function clientId() {
     const s = state();
     if (s.clientId) return s.clientId;
-    try { return (await call('/config')).clientId || ''; } catch { return ''; }
+    if (workerId) return workerId;
+    try { workerId = (await call('/config')).clientId || ''; } catch { return ''; }
+    return workerId;
   }
+  /** Whether a Strava app is known now: true, false, or null while the Worker has not answered yet. */
+  function knownApp() { return state().clientId ? true : workerId === null ? null : Boolean(workerId); }
   /** The address of Strava's sign-in, and the state that must come back with the code. */
   async function authorizeUrl(href) {
     const id = await clientId();
@@ -233,7 +238,7 @@ export function createStrava({ storage = localStore(), fetchImpl = (...a) => glo
 
   return {
     tick, checkIdle, finish, saveCurrent, noteEarlier, skipEarlier, sendEarlier, sendWaiting, retry,
-    authorizeUrl, completeAuth, disconnect, setCredentials,
+    authorizeUrl, completeAuth, disconnect, setCredentials, knownApp, askApp: () => clientId(),
     /** The ride's TCX file, for saving by hand. */
     tcx: (id) => { const r = id === 'current' ? current : storage.get(rideKey(id)); return r ? toTcx(r) : null; },
     current: () => (current ? { id: current.id, start: current.start, meters: current.meters, seconds: elapsedSeconds(current) } : null),

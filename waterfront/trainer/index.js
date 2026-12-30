@@ -309,6 +309,11 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     }).catch((e) => console.warn('Trainer menu unavailable', e));
   }
   async function connectStrava() {
+    // (no Strava app known: no window at all, the setup takes over)
+    if (strava.knownApp() === false) {
+      hud.notice('Strava needs a one-time setup: Menu → Trainer → Strava shows the two-minute steps.');
+      return false;
+    }
     // (the window opens on the click itself, so no pop-up blocker stops it; the address follows)
     const win = globalThis.open?.('', 'fogcity-strava', 'width=560,height=780');
     const url = await strava.authorizeUrl(location.href);
@@ -338,7 +343,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     globalThis.addEventListener?.('message', (e) => { if (e.origin === location.origin && e.data?.fogcityStrava) strava.completeAuth(); });
     // (what the totals held before rides were recorded one by one can go to Strava as one entry, Menu → Trainer; noted
     //  once the trainer is built, since noting it refreshes the menu)
-    queueMicrotask(() => { strava.noteEarlier(lifetime); strava.checkIdle(); strava.completeAuth().then((done) => { if (!done) strava.sendWaiting(); }); });
+    queueMicrotask(() => { strava.noteEarlier(lifetime); strava.checkIdle(); strava.askApp(); strava.completeAuth().then((done) => { if (!done) strava.sendWaiting(); }); });
     // (a ride ends five minutes after the legs stop, driving or not)
     setInterval(() => strava.checkIdle(), 15_000);
   }
