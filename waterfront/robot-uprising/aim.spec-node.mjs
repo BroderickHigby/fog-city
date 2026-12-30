@@ -65,3 +65,12 @@ test('among robots the press itself raises the hanging gun and fires until the b
   // (a press that began with the gun up, and the gun is put away under it: it raises nothing)
   const away = mouse(true); away.armed = true; away.down(0); away.armed = false; assert.equal(away.a.click(), false);
 });
+
+test('the map or the menu opens right after a gun is pulled: the mouse that the browser gives a moment later is let go at once (issue 469)', () => {
+  const doc = Object.assign(new EventTarget(), { pointerLockElement: null, exitPointerLock() { doc.pointerLockElement = null; doc.dispatchEvent(new Event('pointerlockchange')); } });
+  let asked = 0; const canvas = { ownerDocument: doc, requestPointerLock() { asked++; } }, give = () => { doc.pointerLockElement = canvas; doc.dispatchEvent(new Event('pointerlockchange')); };
+  const aim = createAim(canvas, { armed: () => true, playing: () => true });
+  aim.hold(); assert.equal(asked, 1); aim.free(); give(); assert.equal(aim.locked(), false, 'the map has the mouse');
+  aim.hold(); give(); assert.equal(aim.locked(), true, 'back in the game the gun has it again'); aim.free(); assert.equal(aim.locked(), false);
+  aim.hold(); give(); assert.equal(aim.locked(), true); aim.dispose(); assert.equal(aim.locked(), false);
+});

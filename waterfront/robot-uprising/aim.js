@@ -12,11 +12,15 @@ export function createAim(canvas, { armed, ready = () => false, now = () => fals
   let press = null, clicked = false, last = null; // (last: where the robot it goes along with was a tick ago)
   const doc = canvas.ownerDocument;
   const locked = () => doc.pointerLockElement === canvas;
+  let wanted = false; // (the browser gives the mouse a moment after it was asked: whoever opened the map or the menu in that moment had no mouse there)
   function hold() {
+    wanted = true;
     if (locked() || !canvas.requestPointerLock) return;
     try { canvas.requestPointerLock()?.catch?.(() => {}); } catch { /* the pointer then stays free: moving it still aims */ }
   }
-  const free = () => { if (locked()) doc.exitPointerLock?.(); };
+  const free = () => { wanted = false; if (locked()) doc.exitPointerLock?.(); };
+  const given = () => { if (!wanted && locked()) doc.exitPointerLock?.(); };
+  doc.addEventListener('pointerlockchange', given);
   function move(e) {
     if (!armed() || !playing()) return;
     const k = .0024;
@@ -64,6 +68,6 @@ export function createAim(canvas, { armed, ready = () => false, now = () => fals
       } else last = null;
     },
     set(yaw, pitch = 0) { aim.yaw = wrap(yaw); aim.pitch = pitch; aim.button = false; },
-    dispose() { globalThis.removeEventListener?.('blur', blur); doc.removeEventListener('wheel', roll); doc.removeEventListener('pointermove', move); doc.removeEventListener('pointerdown', down); doc.removeEventListener('pointerup', up); free(); },
+    dispose() { globalThis.removeEventListener?.('blur', blur); doc.removeEventListener('wheel', roll); doc.removeEventListener('pointermove', move); doc.removeEventListener('pointerdown', down); doc.removeEventListener('pointerup', up); free(); doc.removeEventListener('pointerlockchange', given); },
   };
 }
