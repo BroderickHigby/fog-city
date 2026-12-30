@@ -175,7 +175,7 @@ function pump() {
 // (not on a phone, not where the visitor saves data, and only where the browser tells of enough memory: Safari's engine, which tells
 // nothing, is short of it in the whole city; ?beforehand=0: diagnosis)
 const hand = ON && navigator.deviceMemory >= 4 && !pageQuality.handheld && !navigator.connection?.saveData && params.get('beforehand') !== '0' ? createBeforehand(fetchAgain(window.fetch.bind(window))) : null;
-const line = hand && watchLine();
+const line = ON ? watchLine() : null; // (everywhere: what goes behind the loading picture depends on it, too)
 let looking = false;
 /**
  * The line rests while the page builds the street: the held files that have a turn come now, the near street's in front, until the

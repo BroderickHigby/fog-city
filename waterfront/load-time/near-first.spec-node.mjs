@@ -244,7 +244,9 @@ test('on a slow line only the near street\'s own files go while the loading pict
     assert.deepEqual(go(), [1, 1, 3, 4], mbps + ' Mbit/s');
     assert.equal(street.waitsFull([SEDAN]), 0, 'it would wait for a file that does not come');
   }
-  assert.match(readFileSync(new URL('./index.js', import.meta.url), 'utf8'), /if \(!street\.lets\(turn, when\)\) break;\n\s+letGo\(turn\);/, 'the gate asks');
+  const gate = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(gate, /if \(!street\.lets\(turn, when\)\) break;\n\s+letGo\(turn\);/, 'the gate asks');
+  assert.match(gate, /const line = ON \? watchLine\(\) : null;/, 'on a phone and in Safari too, where no file comes before its turn');
 });
 
 test('the picture waits for the full models of the start while they come quickly', async () => {
