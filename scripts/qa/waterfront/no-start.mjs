@@ -32,6 +32,8 @@ const FAULTS = {
   'silent-roads': { silent: /\/city-assets\/tiles\/sf\/[a-z-]+\.json/ },
   // (each file without an answer once: the page asks once more by itself, and the game starts)
   'silent-once': { silent: /\/assets\/((streets|street-tables)-(start|rest)|course-grades|programs)-|\/city-assets\/tiles\/sf\/[a-z-]+\.json/, times: 1, starts: true },
+  // (and once 45 s late, after the second ask has its answer)
+  'silent-late': { silent: /\/assets\/((streets|street-tables)-(start|rest)|course-grades|programs)-|\/city-assets\/tiles\/sf\/[a-z-]+\.json/, times: 1, late: 45, starts: true },
   'silent-car-once': { silent: /\/foschia-[^/]*\.glb/, times: 1, starts: true },
   'silent-everything': { silent: /\/(assets|city-assets)\//, afterPress: true },
   'lost-3d': { lost: true, says: /graphics (paused|stopped)/i },
@@ -50,7 +52,7 @@ const server = /^https?:/.test(dist) ? null : await serveDir(dist, 0, { compress
 const origin = server ? `http://127.0.0.1:${server.address().port}/` : dist;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--mute-audio', '--ignore-gpu-blocklist', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 
-async function tryStart(name, { no3d, phone, refused, silent, times = Infinity, starts, afterPress, lost, says = silent ? /takes longer/i : /can't load|could not load/i }) {
+async function tryStart(name, { no3d, phone, refused, silent, times = Infinity, late, starts, afterPress, lost, says = silent ? /takes longer/i : /can't load|could not load/i }) {
   const context = await browser.newContext(phone ? { ...devices['Pixel 7 landscape'] } : { viewport: { width: 1280, height: 720 } });
   try {
     const page = await context.newPage(), broken = [];
@@ -64,7 +66,8 @@ async function tryStart(name, { no3d, phone, refused, silent, times = Infinity, 
     if (silent) await page.route((url) => silent.test(url.pathname) && (pressed || !afterPress), (route) => {
       const { pathname } = new URL(route.request().url()), n = (asked.get(pathname) ?? 0) + 1;
       asked.set(pathname, n);
-      return n > times ? route.continue() : undefined;
+      if (n > times) return route.continue();
+      if (late) setTimeout(() => route.continue().catch(() => {}), late * 1000); // (the page may be closed by then)
     });
     await page.goto(origin, { waitUntil: 'domcontentloaded' });
     const button = page.locator('#early-race'), dialog = page.locator('#game-recovery');

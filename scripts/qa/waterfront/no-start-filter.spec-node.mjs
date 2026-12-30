@@ -48,5 +48,5 @@ test('without a filter all configured recovery faults run', (t) => {
   const result = run(t, undefined);
   assert.equal(run(t, '').stdout, result.stdout);
   assert.match(result.stdout, /FAIL silent-once: fixture/, 'those that get no answer too (issue 897)');
-  assert.match(result.stdout, /FAIL: 21 of 21/);
+  assert.match(result.stdout, /FAIL: 22 of 22/);
 });
