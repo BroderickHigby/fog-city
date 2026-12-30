@@ -50,6 +50,8 @@ export const HELD_MOST_MS = 3000;
 const ASKS = 24;
 /** Linked programs that are asked what they read, in one go: 20 ms on a Mac. */
 const READS = 100;
+/** Behind the start menu no longer than this in one task (ms): where each question waits a little, a hundred of them held the page for 0.4 s. */
+export const READ_MS = 30;
 const SIZE = 4, NUMBERS = 4096, TRIANGLES = 4, DONE = 0x91b1, DEPTH = 0x8d00, STENCIL = 0x8d20, DEPTH_STENCIL = 0x821a;
 /** While the page builds the street, somebody comes by this often (ms), and between two long pieces of it (turn()). */
 export const EVERY_MS = 8;
@@ -297,14 +299,21 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     const [first, ...others] = way.map((w) => w.cost * price + w.texts * SEND_MS), since = now() - Math.max(begun[1], way[0].at), rest = others.reduce((ms, w) => ms + w, 0);
     return guess ? Math.max(0, first + rest - since) : Math.max(0, first - since) + rest;
   }
-  /** All that is linked is asked what it reads, while nothing is on its way. (If the guess was wrong, the first answer waits, and tells when it was done.) */
-  function readLinked() {
-    const from = now();
-    for (const row of linked.splice(0, READS)) {
+  /** All that is linked is asked what it reads, while nothing is on its way. (If the guess was wrong, the first answer waits, and tells when it was done.)
+   *  False: the page needs a pause first, and nothing goes out before the others had their turn. */
+  let asking = 0; // (so long have the questions held the page since the last task of its own, ms)
+  function readLinked(guess) {
+    const from = now(), due = linked.splice(0, READS), lasts = () => asking + now() - from;
+    if (!guess) asking = 0;
+    while (due.length && (hurry() || lasts() < READ_MS)) {
+      const row = due.shift();
       look(row);
       if (row.reads) { row.boxes = row.states.map((state) => boxOf(state.into)); ready.push(row); }
       if (way.length) { const t = now(); done(way.length, t - from > 1 ? t : Math.min(t, Math.max(seen, way[0].at)), t); }
     }
+    asking = lasts();
+    linked.unshift(...due);
+    return !due.length;
   }
   /** The next ones, for about so long (ms), one at least: what somebody misses first, then what the photo waits for. */
   function drawSome(ms) {
@@ -383,13 +392,14 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
       if (ahead > 0 && quiet && !guess) { idle?.(); askedAt = now(); }
       linked = linked.filter(still); ready = ready.filter(still);
       const waits = !guess && idle !== null && now() - askedAt > ASK_EVERY_MS && asks(), room = waits ? 0 : ahead - onItsWay(guess), reads = draws && quiet && linked.length > 0;
+      let paused = false;
       if (draws && ahead > 0 && (reads || (ready.length && (quiet || room > price / 2)))) aside(() => {
         // (the questions first, while nothing is on its way; the draws last: they are the long work)
-        if (reads) readLinked();
+        if (reads && !readLinked(guess)) { paused = true; return; }
         more();
         drawn = drawSome(room);
       });
-      more();
+      if (!paused) more();
       if (drawn.length || texts) setFence(drawn.length, costs(drawn), texts);
       noteTimes();
       return drawn.length;

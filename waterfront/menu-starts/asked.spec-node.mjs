@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { ANSWER_MS, askForGame, cityStands, createGate, holdKeys, isAnswered, isAsked, offerGame, whenAnswered, whenAsked, whenStands } from './asked.mjs';
+import { ANSWER_MS, askForGame, cityStands, createGate, holdKeys, isAnswered, isAsked, LATE_MS, offerGame, whenAnswered, whenAsked, whenStands } from './asked.mjs';
 
 test('what waits for a gate runs when it opens: each once, in its order, and one that fails does not stop the next', async () => {
   const told = [], ran = [], gate = createGate((run) => { Promise.resolve().then(run).catch((error) => told.push(error.message)); });
@@ -96,6 +96,21 @@ test('the press has its answer when a frame of the page was drawn after it, or a
     hidden.timers[0][0]();
     assert.equal(isAnswered(), true);
   });
+});
+
+test('while somebody looks at the page, full speed waits for the frame with the photo, however late it comes', () => {
+  const waits = (hidden) => {
+    const timers = [], had = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    Object.defineProperty(globalThis, 'document', { value: { hidden }, configurable: true });
+    try { offerGame(); askForGame({ frame: () => {}, later: (run, ms) => timers.push([run, ms]) }); }
+    finally { if (had) Object.defineProperty(globalThis, 'document', had); else delete globalThis.document; }
+    timers[0][0]();
+    assert.equal(isAnswered(), true, 'and it does not wait for ever');
+    return timers.map(([, ms]) => ms);
+  };
+  // (a busy graphics process shows a frame after 0.2 s and more)
+  assert.ok(LATE_MS >= 1000 && ANSWER_MS <= 100);
+  assert.deepEqual([waits(false), waits(true)], [[LATE_MS], [ANSWER_MS]]);
 });
 
 test('work at full speed begins when the press has its answer on the screen, not with the press', () => {

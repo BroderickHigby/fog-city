@@ -4,7 +4,7 @@ import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, Norma
 import { WebGLState } from 'three/src/renderers/webgl/WebGLState.js';
 import { packTexts } from '../load-time/program-list.mjs';
 import { endUnfollowed, openReadyMade, threeAgain } from './open-ready-made.mjs';
-import { AHEAD_MS, ASK_EVERY_MS, createReadyMade, ENOUGH, EVERY_MS, HELD_MOST_MS, HELD_MS } from './ready-made.mjs';
+import { AHEAD_MS, ASK_EVERY_MS, createReadyMade, ENOUGH, EVERY_MS, HELD_MOST_MS, HELD_MS, READ_MS } from './ready-made.mjs';
 import { DONE, chip, of, program, state, timedChip } from './ready-made.test-chip.mjs';
 import { phase } from './ready.js';
 import { installShaderGate } from './shader-gate.js';
@@ -205,6 +205,31 @@ test('somebody waits behind the photo: the question goes at once, whatever pictu
     made.goOn({ onDrawn: () => {}, putBack: () => {}, hurry: () => waits }); // (the game takes over what the first page began)
     for (let i = 0; i < 5; i++) { sent++; chip.send(60); made.step({ idle: () => { turns.push(i); }, asks: () => true }); chip.newTask(8); }
     assert.deepEqual(turns, waits ? [0] : [], waits ? 'the graphics process does not rest for it' : 'before the press the page answers, and the question waits');
+  }
+});
+
+// (Seen on 2026-12-30: the photo came 0.45 s after the press. The browser of the check answers the first question about each program only after some
+// ms, and a hundred of them went out in one go, before the press and once more behind it.)
+test('behind the start menu the questions about linked programs hold a task of the page no longer than a moment, and all go at once when somebody waits', () => {
+  const ASK = 4, run = (waits, guesses) => {
+    const chip = timedChip({ askMs: ASK, linkMs: 1 }), tasks = [];
+    const made = createReadyMade({ ...many(150), gl: chip.gl, now: chip.now, hurry: () => waits });
+    for (let i = 0; made.left && i < 5000; i++) {
+      const from = chip.now();
+      made.step({ most: 150, ahead: 70 });
+      // (a long task of the page, and somebody comes by in it)
+      for (let n = 0; n < guesses; n++) { chip.pass(1); made.step({ most: 150, ahead: 70, guess: true }); }
+      tasks.push(chip.now() - from - guesses);
+      chip.newTask(8);
+    }
+    return { longest: Math.max(...tasks), end: chip.now(), left: made.left, drawn: made.stats.drawn };
+  };
+  for (const guesses of [0, 10]) {
+    const looks = run(false, guesses), waits = run(true, guesses), what = JSON.stringify({ guesses, looks, waits });
+    assert.ok(looks.longest <= READ_MS + ASK, `the start menu stands still: ${what}`);
+    assert.ok(waits.longest > 3 * READ_MS, `after the press nothing rests: ${what}`);
+    assert.deepEqual([looks.left, waits.left, looks.drawn, waits.drawn], [0, 0, 150, 150], what);
+    assert.ok(looks.end < 1.1 * waits.end, `the pauses cost the graphics process next to nothing: ${what}`);
   }
 });
 

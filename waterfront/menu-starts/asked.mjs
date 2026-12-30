@@ -32,8 +32,10 @@ export const { isOpen: isAsked, whenOpen: whenAsked } = asked;
 /** The press has its answer on the screen, the loading photo with its bar. From then on the start holds the page as long as it likes, and not before: it is
  *  often in the middle of its work at the press, and on a slow computer the photo came 3.6 s later. */
 export const { isOpen: isAnswered, whenOpen: whenAnswered } = answered;
-/** The page's answer was drawn: a frame later, and after this long at the latest (ms: no frames come in a tab behind another one). */
+/** The page's answer was drawn: a frame later. No frames come in a tab behind another one: there after this long (ms), */
 export const ANSWER_MS = 100;
+/** and in one that somebody looks at after this long at the latest: when the graphics process is busy, the frame with the photo comes late, and full speed would begin before it. */
+export const LATE_MS = 1000;
 /** The page offers the game first, and the visitor presses. whenAsked(run): then, and at once where the game is wanted already. */
 export const offerGame = () => { asked.shut(); answered.shut(); stands.shut(); };
 export function askForGame({ frame = globalThis.requestAnimationFrame, later = setTimeout } = {}) {
@@ -41,7 +43,7 @@ export function askForGame({ frame = globalThis.requestAnimationFrame, later = s
   if (answered.isOpen()) return;
   // (what a frame asks for is done before it is drawn, and a timer comes behind it)
   frame?.(() => { later(answered.open, 0); });
-  later(answered.open, ANSWER_MS);
+  later(answered.open, globalThis.document?.hidden === false ? LATE_MS : ANSWER_MS);
 }
 /** main.js: the city shows. whenStands(run): what a drive needs soon and the city does not. Behind the start menu it begins when the city is
  *  complete there, so that a race that is asked for then has it already. With the press at the latest, and at once where the game is wanted already. */
