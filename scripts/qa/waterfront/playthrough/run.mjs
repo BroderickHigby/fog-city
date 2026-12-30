@@ -17,7 +17,7 @@
 // --film SECONDS     a picture every SECONDS of game time (default: only when something goes wrong), to look at a run by eye
 // --draw             draw every frame (slow under the software renderer); --gpu: use the machine's GPU; --headed
 // --shard K/N        play every N-th run only, the K-th of them (N machines share one list of runs)
-// --merge DIR,DIR    no play: gather the runs of these report directories into one report in --out
+// --merge DIR,DIR    no play: gather the runs of these report directories (or of the folder that holds them) into one report in --out
 // Exit code 1 when a step of a scenario failed, 2 when the runner itself did.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -179,12 +179,24 @@ function lostRun(name, stepName, error, scenario = null) {
 }
 
 /**
+ * The report directories in a folder that GitHub's download filled: one for each machine. When one machine was alone, its files
+ * lie in the folder itself (download-artifact makes no folder for a single artifact), so then it is the folder.
+ */
+const holdsReport = (dir) => existsSync(path.join(dir, 'plan.json')) || existsSync(path.join(dir, 'runs'));
+function reportDirs(dir) {
+  if (holdsReport(dir)) return [dir];
+  const inside = existsSync(dir) ? readdirSync(dir).sort().map((name) => path.join(dir, name)).filter(holdsReport) : [];
+  if (!inside.length) throw new Error(`${dir} has no runs and no plan: there is nothing to merge`);
+  return inside;
+}
+
+/**
  * --merge: the runs of several report directories as one report (the pictures are copied beside it). A run that a
  * machine's plan names and that did not come back, and a machine of the workflow that sent no plan, are failed
  * runs of the report: a missing result is not left out of the count. CodeRabbit on PR 249.
  */
 export function merge(o) {
-  const runs = [];
+  const runs = [], dirs = o.merge.flatMap(reportDirs);
   freshRuns(o.out);
   mkdirSync(path.join(o.out, 'pictures'), { recursive: true });
   // (a run file or picture of the same name in two inputs: the copy would keep one file and count two runs, so it
@@ -198,7 +210,7 @@ export function merge(o) {
   // (the plans, plan.json: the runs each machine owes, and its number of the workflow's machines)
   const owed = new Map(), machines = new Set();
   let of = null;
-  for (const dir of o.merge) {
+  for (const dir of dirs) {
     const file = path.join(dir, 'plan.json');
     if (existsSync(file)) {
       const plan = JSON.parse(readFileSync(file, 'utf8'));

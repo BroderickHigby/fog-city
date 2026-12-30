@@ -102,6 +102,7 @@ jobs:
           name: playthrough-${{ matrix.shard }}
           path: ${{ runner.temp }}/playthrough
           if-no-files-found: ignore
+          overwrite: true
 
   # The same bots in WebKitGTK, the engine of Safari on Linux (playthrough/webdriver.mjs): its menus, storage, sound and
   # scripts are Safari's, its graphics here are software, so nothing is said about frame rates. GitHub's Macs, which have
@@ -125,13 +126,21 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: WebKitGTK and what its window and its sound need
         timeout-minutes: 20
-        # (a mirror that hangs or crawls: each try has its own end, and apt keeps the packages that it already has)
+        # (a mirror that hangs or crawls: each try has its own end, the next one asks another mirror first, and apt keeps the packages
+        # that it already has. Both commands stand in the `if`: the shell of a step stops at the first command that fails outside one,
+        # and so a silent mirror ended this job at its first try on 2026-12-29. A good try takes 30 seconds)
         run: |
+          mirrors="${APT_MIRRORS:-/etc/apt/apt-mirrors.txt}"
           for try in 1 2 3; do
-            timeout 120 sudo apt-get update
-            timeout 400 sudo apt-get install -y --no-install-recommends webkit2gtk-driver xvfb dbus-x11 python3-gi \
-              gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav && break
-            if [ "$try" = 3 ]; then exit 1; fi
+            if timeout 90 sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update &&
+              timeout 290 sudo apt-get install -y --no-install-recommends webkit2gtk-driver xvfb dbus-x11 python3-gi \
+                gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav; then break; fi
+            if [ "$try" = 3 ]; then echo "::error::three tries brought no WebKitGTK packages"; exit 1; fi
+            echo "::warning::the packages did not come (try $try of 3)"
+            if [ -f "$mirrors" ]; then
+              asked="$(grep -oE 'priority:[0-9]+' "$mirrors" | sort -t: -k2 -n | head -n 1)"
+              sudo sed -i "s/$asked\$/priority:$((10 * try))/" "$mirrors" || true
+            fi
             sleep 20
           done
           dpkg-query -W webkit2gtk-driver
@@ -156,6 +165,7 @@ jobs:
           name: safari-${{ matrix.shard }}
           path: ${{ runner.temp }}/playthrough
           if-no-files-found: ignore
+          overwrite: true
 
   # The keep list (issue 529, playthrough/keep.mjs): is what the owner likes still as good as it was? Every night its robots
   # measure all lines and compare them with keep-numbers.json, and the lines that are judged by eye are pictured in two copies of
@@ -216,6 +226,7 @@ jobs:
           name: keep-list
           path: ${{ runner.temp }}/keep
           if-no-files-found: ignore
+          overwrite: true
 
   report:
     name: Report
@@ -231,9 +242,10 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
+      # (the machines' files only: when a job runs a second time, the report of the first time lies there too)
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern: playthrough-*
+          pattern: playthrough-[0-9]*
           path: ${{ runner.temp }}/parts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -241,16 +253,14 @@ jobs:
           path: ${{ runner.temp }}/safari-parts
       - name: Gather the runs into one report
         run: |
-          dirs=$(ls -d "$RUNNER_TEMP"/parts/*/ 2>/dev/null | paste -sd, -)
-          if [ -z "$dirs" ]; then echo "No runs came back." >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$(ls -A "$RUNNER_TEMP/parts" 2>/dev/null)" ]; then echo "No runs came back." >> "$GITHUB_STEP_SUMMARY"
           else
-            node scripts/qa/waterfront/playthrough/run.mjs --merge "$dirs" --out "$RUNNER_TEMP/report" || [ $? -eq 1 ]
+            node scripts/qa/waterfront/playthrough/run.mjs --merge "$RUNNER_TEMP/parts" --out "$RUNNER_TEMP/report" || [ $? -eq 1 ]
             cat "$RUNNER_TEMP/report/REPORT.md" >> "$GITHUB_STEP_SUMMARY"
           fi
-          dirs=$(ls -d "$RUNNER_TEMP"/safari-parts/*/ 2>/dev/null | paste -sd, -)
-          if [ -z "$dirs" ]; then echo "No runs came back from Safari's engine." >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$(ls -A "$RUNNER_TEMP/safari-parts" 2>/dev/null)" ]; then echo "No runs came back from Safari's engine." >> "$GITHUB_STEP_SUMMARY"
           else
-            node scripts/qa/waterfront/playthrough/run.mjs --merge "$dirs" --out "$RUNNER_TEMP/report/safari" || [ $? -eq 1 ]
+            node scripts/qa/waterfront/playthrough/run.mjs --merge "$RUNNER_TEMP/safari-parts" --out "$RUNNER_TEMP/report/safari" || [ $? -eq 1 ]
             (echo; echo "# In Safari's engine"; cat "$RUNNER_TEMP/report/safari/REPORT.md") >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/upload-artifact@v6
@@ -258,3 +268,4 @@ jobs:
           name: playthrough-report
           path: ${{ runner.temp }}/report
           if-no-files-found: ignore
+          overwrite: true
