@@ -351,6 +351,8 @@ import { createCashCounter } from './cash-counter.mjs';
 import { viewHeading } from './goal-arrow.mjs';
 import { playerCar } from './player-car.mjs';
 import { createTrainer, BIKE_RIG } from './trainer/index.js';
+import { attachRaceEnd } from './race-end/view.js';
+import { endOffer } from './race-end/offer.mjs';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -2158,6 +2160,9 @@ async function start() {
     if (globalThis.__fogPlayground?.mapOpen?.()) { if (b) globalThis.__fogPlayground.closeMap(); else globalThis.__fogPlayground.padMap?.({ up, down, a }); menuPadLatched = true; return true; }
     // (a card that has the focus reads the pad itself: the run's results, the shift's total, the day's sheet. cardTakes says which
     // buttons are the card's and not the car's)
+    // (the list after a race, race-end/: the D-pad lights a row, A takes it at any speed, as a trainer rider rolls on; B drives on.
+    // It holds the pad's A, B and D-pad while it is up: right after a race, where a boost or a drift means nothing)
+    if (mode === 'driver' && raceEnd.up()) { raceEnd.pad({ left, right, up, down, a, b }); menuPadLatched = true; return true; }
     const sheet = mode !== 'intro' && document.activeElement?.closest?.('.sticky-card, .daily-sheet');
     if (sheet) { menuPadLatched = true; return cardTakes(sheet.dataset.kind, (i) => Boolean(pad.buttons[i]?.pressed)); }
     // (what stands on the screen comes first: a mission, a challenge, a delivery, a race's result card or its list. A starts, but only from a
@@ -2561,24 +2566,43 @@ async function start() {
   /** "Drive there" on the map, after letGo(): the car drives itself to `target` { x, z, name }. Returns null, or why it can't: 'off-street' (it stands off the streets), 'no-street' or 'no-way'. */
   // A trainer rider's way into races and from race to race (owner, 2026-12-29: "it should be extremely clear on how to race";
   // "once they finish a race, have them go on to the next race ... keep going from race to race"). The ride card's yellow line
-  // says what to do now; on the result card the legs that keep going take the next race (race/index.js continueRace), with
-  // no card to answer: stopping pedalling, or any other choice on the card, stays.
-  let trainerNextIn = 0;
-  const TRAINER_NEXT_S = 7;
-  function trainerRaceHints(dt) {
-    if (!trainer.connected() || mode !== 'driver' || walking.player) { trainerNextIn = 0; trainer.hint(''); return; }
+  // says what to do now. After any race the list opens on the left (race-end/, owner 2026-12-29: "open the menu on the left side that
+  // has more races ... so they're not just free roaming"): the next race, this one again, every other race, things to do in the city.
+  // Its lit row starts by itself while a rider's legs keep going; stopping pedalling, or the Menu, holds it.
+  const raceEnd = attachRaceEnd({
+    parent: $('hud'),
+    riding: () => trainer.connected() && mode === 'driver' && !walking.player,
+    hold: () => !$('options').hidden || (trainer.connected() && !trainer.pedalling()),
+    blocked: () => pageUp(),
+    device: () => holding(),
+    me: () => ({ x: car.x, z: car.z, gas: (lastInput.throttle ?? 0) > .3 }),
+  });
+  let raceEndOf = null; // (the race whose list was opened: closed, it stays closed)
+  /** Once a frame: the list after a race with a result card (the opening race's own comes from sticky/index.js), and its count. */
+  function raceEndFrame(dt) {
+    const after = mode === 'driver' && !walking.player ? race.afterRace?.({ long: trainer.connected() }) : null; // (a trainer rider goes on to the long courses: race/next-course.mjs longOnId)
+    if (after && after.key !== raceEndOf) {
+      raceEndOf = after.key;
+      const again = () => (race.resultUp() ? race.rematch() : race.goRace(after.now, car));
+      raceEnd.offer({ key: after.key, stays: true, drive: () => { if (race.resultUp()) race.stop(car); }, stale: raceEndStale,
+        choices: endOffer({ race, missions: missions(), playground: globalThis.__fogPlayground, car, now: after.now, next: after.next?.id ?? null, again }) });
+    }
+    raceEnd.frame(dt);
+  }
+  /** Something else began some other way (a race, a mission, a challenge, a rider, the map, on foot): the list goes. */
+  const raceEndStale = () => mode !== 'driver' || Boolean(walking.player) || !['idle', 'result'].includes(race.phase?.() ?? 'idle') || race.listOpen() || multiplayer?.racing()
+    || missions()?.live?.() || ['count', 'run'].includes(globalThis.__fogPlayground?.phase?.()) || globalThis.__fogPlayground?.mapOpen?.() === true;
+  function trainerRaceHints() {
+    if (!trainer.connected() || mode !== 'driver' || walking.player) { trainer.hint(''); return; }
     const phase = race.phase?.() ?? 'idle';
-    // (with Menu open, nothing starts by itself: the countdown waits until the rider is back)
-    if (phase === 'result' && race.resultUp() && !$('options').hidden) { trainerNextIn = 0; trainer.hint(''); return; }
-    if (phase === 'result' && race.resultUp()) {
-      if (!trainer.pedalling()) { trainerNextIn = 0; trainer.hint('Keep pedalling for the next race'); return; }
-      trainerNextIn += dt;
-      const left = Math.max(0, Math.ceil(TRAINER_NEXT_S - trainerNextIn));
-      trainer.hint(`Next race in ${left} s · stop pedalling to stay here`);
-      if (trainerNextIn >= TRAINER_NEXT_S) { trainerNextIn = 0; race.continueRace(car); }
+    // (with Menu open, nothing starts by itself: the count waits until the rider is back)
+    const after = raceEnd.view();
+    if (after && !$('options').hidden) { trainer.hint(''); return; }
+    if (after) {
+      trainer.hint(after.left === null ? '' : !trainer.pedalling() ? 'Keep pedalling: ' + after.label
+        : `${after.label} in ${Math.max(0, Math.ceil(after.left))} s · stop pedalling to stay here`);
       return;
     }
-    trainerNextIn = 0;
     if (phase === 'grid' || phase === 'countdown') trainer.hint(!gamepadDriving && trainer.info().settings.autoSteer && !trainer.onBike() ? 'Pedal hard at GO · the race steers for you' : 'Pedal hard at GO · you steer');
     else if (phase === 'racing') trainer.hint(trainer.info().steering === 'auto' ? 'Auto steering · steer any time to take over' : '');
     else if (phase === 'idle' && !race.locked()) trainer.hint(withName('Start a race', 'T', 'View ⧉ (two squares)', gamepadDriving ? 'pad' : 'keys'));
@@ -3666,7 +3690,8 @@ async function start() {
     if (trainer.onBike() && (walking.player || riding)) trainer.setBike(false);
     if (trainer.onBike()) cab.setVisible(false);
     trainer.frame(dt, rendered.car, cab.reflectionExclusions[0], { visible: crash.visible && !outing?.drive, hud: mode !== 'intro' && mode !== 'flight' });
-    trainerRaceHints(dt);
+    raceEndFrame(dt);
+    trainerRaceHints();
     // (pedalling on the start screen starts the free drive, as the Free drive button does)
     if (mode === 'intro' && trainer.pedalling() && !$('drive').disabled && !$('drive').hidden && $('options').hidden) $('drive').click();
     wrecks.blink((riding ? riding.view : cab).body, riding ? null : cab.reflectionExclusions[1]);
