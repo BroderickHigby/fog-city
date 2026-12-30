@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { bake, corridorKey, corridorOf, inputTrees, SCENERY_DIR, SCENERY_FORMAT, SCENERY_FORMAT_VERSION, TRAIL_MARKS, TRAIL_PAVING, TRAIL_SURFACE } from '../tools/capture-scenery.mjs';
+import { bake, corridorKey, corridorOf, inputTrees, RELIEF_NEAR_M, SCENERY_DIR, SCENERY_FORMAT, SCENERY_FORMAT_VERSION, TRAIL_MARKS, TRAIL_PAVING, TRAIL_SURFACE } from '../tools/capture-scenery.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
 import { lookKeyOf } from '../tools/capture-shader-looks.mjs';
 import { readPNG } from '../tools/road-air.mjs';
@@ -455,11 +455,12 @@ const packFile = new URL(manifest.file, dir);
  * The chunk square a node of the pack is in, and what of that chunk it holds, if not the chunk
  * itself: its `props` (and furnishings), its `kerb` cars, or those of them the race keeps off its
  * street (`kerb-course`; kerb-cars.spec-node.mjs has the cars), or the street `trees` the cab can
- * come near, tree by tree (near-trees.spec-node.mjs has them).
+ * come near, tree by tree (near-trees.spec-node.mjs has them), or the buildings' `relief`, drawn
+ * near the cab only.
  */
 const square = (name) => {
-  const m = /^scenery:(-?\d+)_(-?\d+)(?::(props|kerb|kerb-course|trees))?$/.exec(name);
-  assert.ok(m, `${name}: a chunk, or the props, the kerb cars or the street trees of one`);
+  const m = /^scenery:(-?\d+)_(-?\d+)(?::(props|kerb|kerb-course|trees|relief))?$/.exec(name);
+  assert.ok(m, `${name}: a chunk, or the props, the kerb cars, the street trees or the buildings' relief of one`);
   return { i: Number(m[1]), j: Number(m[2]), props: m[3] === 'props', held: m[3] ?? null };
 };
 
@@ -469,13 +470,24 @@ test('the captured pack holds the street scenery along the route and nothing tha
   // the chunks, and under those with props the parts that hold them
   const chunks = h.nodes.filter((n) => n.parent === -1);
   assert.equal(chunks.length, manifest.chunks);
-  assert.equal(h.nodes.length - chunks.length, manifest.props.nodes + manifest.kerbCars.nodes + manifest.nearTrees.nodes);
+  assert.equal(h.nodes.length - chunks.length, manifest.props.nodes + manifest.kerbCars.nodes + manifest.nearTrees.nodes + manifest.relief.nodes);
   assert.equal(h.nodes.filter((n) => square(n.name).held === 'trees').length, manifest.nearTrees.nodes);
+  // the buildings' relief (building-character.ts, the nearest 36 buildings within 140 m of the game's
+  // camera) in nodes of its own, its material alone, drawn near the cab only (RELIEF_NEAR_M)
+  const reliefNodes = h.nodes.filter((n) => square(n.name).held === 'relief');
+  assert.equal(reliefNodes.length, manifest.relief.nodes);
+  assert.ok(manifest.relief.nodes > 30, 'the relief of the buildings along the drive');
+  assert.equal(manifest.relief.nearM, RELIEF_NEAR_M);
+  assert.equal(manifest.relief.triangles, reliefNodes.reduce((t, n) => t + n.parts.reduce((u, q) => u + q.indexCount / 3, 0), 0));
+  // (a material is named for every look it draws: one the relief shares with nothing else is its alone)
+  for (const n of reliefNodes) for (const q of n.parts) assert.match(h.materials[q.material].name, /(^|: |, )building-character-relief(,|$)/, `${n.name}: the relief's material`);
+  for (const n of h.nodes) if (square(n.name).held !== 'relief') for (const q of n.parts) assert.doesNotMatch(h.materials[q.material].name, /^(palette: )?building-character-relief$/, `${n.name}: no relief outside the relief nodes`);
   assert.equal(h.nodes.filter((n) => square(n.name).props).length, manifest.props.nodes);
   for (const n of h.nodes) {
     const at = square(n.name);
     if (n.parent === -1) assert.ok(!at.held && n.extras == null, `${n.name}: a chunk holds no props itself`);
-    else assert.ok(at.held && n.name === `${h.nodes[n.parent]?.name}:${at.held}` && n.extras.props.length > 0 && n.parts.length > 0, `${n.name}: under its chunk`);
+    // (a relief node holds nothing to lift out)
+    else assert.ok(at.held && n.name === `${h.nodes[n.parent]?.name}:${at.held}` && (at.held === 'relief' ? n.extras == null : n.extras.props.length > 0) && n.parts.length > 0, `${n.name}: under its chunk`);
   }
   assert.equal(h.materials.length, manifest.materials);
   let triangles = 0;
@@ -493,7 +505,9 @@ test('the captured pack holds the street scenery along the route and nothing tha
   for (const want of [/palm-fronds/, /palm-trunk/, /sf-tree-leaves/, /fc:signal-pole/, /fc:signal-head/, /fc:signal-lens/]) assert.ok([...byMaterial.keys()].some((k) => want.test(k)), `has ${want}`);
   // nobody walking or riding, no cars but those parked at the kerbs (the game's street-life kit: plain paint)
   for (const k of byMaterial.keys()) assert.ok(!/humanoid|vat_|body_glass|body_paint|tyre|wheel_/.test(k), `nothing that moves: ${k}`);
-  for (const k of Object.keys(manifest.kinds)) assert.ok(!/^waterfront:bicycles|^park life|cyclist|humanoid|vat-lod|pedestrian(?! heads)/.test(k), `nothing that moves: ${k}`);
+  // (nor the game's moving traffic, the run club's loose things the car knocks about, the wild plane and wave,
+  // the uprising's effects or the relics' beams: capture-scenery.mjs EXCLUDE_TOP)
+  for (const k of Object.keys(manifest.kinds)) assert.ok(!/^waterfront:bicycles|^park life|cyclist|humanoid|vat-lod|pedestrian(?! heads)|^traffic(\/|$)|^Marina Run Club|^wild (plane|wave)|^uprising:|^Relics(\/|$)/.test(k), `nothing that moves: ${k}`);
   // everything near the drive's road, and the street trees within their own reach of it (the
   // game's far trees: capture-scenery.mjs FAR_TREES_M)
   const core = createDriveCore(sliceText);
@@ -515,7 +529,8 @@ test('the captured pack holds the street scenery along the route and nothing tha
   assert.ok(treeChunks.length > 0, 'the far trees are in chunks of their own past the rest');
   assert.deepEqual(treeChunks.sort(), [...manifest.farTreeChunks].sort(), 'the manifest names those chunks (the app leaves them out with -farTrees NO)');
   // a frame's worth: what the app draws at once (chunks whose square is within drawM of the cab, as
-  // SceneryCulling does) stays a headset-sized load; the frame time itself needs the headset
+  // SceneryCulling does, and their relief within the relief's nearM) stays a headset-sized load; the
+  // frame time itself needs the headset
   const c = manifest.capture.chunkM;
   let worst = 0, parts = 0, where = 0, racing = 0;
   // (along the course and the park ride's way, every 25 m: `where` names the way and the metre)
@@ -526,7 +541,7 @@ test('the captured pack holds the street scenery along the route and nothing tha
       // (a chunk's props and kerb cars are drawn with their chunk; the race hides the kerb cars on its own street)
       const { i, j, held } = square(n.name);
       const dx = Math.max(Math.abs(p.x - (i + 0.5) * c) - c / 2, 0), dz = Math.max(Math.abs(p.z - (j + 0.5) * c) - c / 2, 0);
-      if (Math.hypot(dx, dz) >= manifest.drawM) continue;
+      if (Math.hypot(dx, dz) >= (held === 'relief' ? manifest.relief.nearM : manifest.drawM)) continue;
       k += n.parts.length;
       for (const q of n.parts) { t += q.indexCount / 3; if (held === 'kerb-course') away += q.indexCount / 3; }
     }
@@ -553,7 +568,10 @@ test('the captured pack holds the street scenery along the route and nothing tha
   // park metre 8,000, and 1,145 parts. Since Dec 23 the park's trees are all at their lightest in
   // the scenery (PARK_TREE_NEAR_M gone: the app draws the near ones at the groves' own levels, whose
   // load is near-trees.spec-node.mjs's): the most is 1.87 M by the Marina, course metre 4,950, and
-  // 1,124 parts.)
+  // 1,124 parts. On Dec 30, with today's game, every station's relief drawn out to 450 m made it
+  // 2.28 M by Fort Mason, course metre 3,325, 0.89 M of it relief; the relief drawn within 140 m only,
+  // as the game details its buildings, the most is 1.81 M at course metre 3,225, and 1,295 parts at
+  // course metre 3,100, 619 of them the trees nodes' street trees.)
   assert.ok(worst < 2.2e6, `at most 2.2 M scenery triangles drawn at once (worst ${worst}, at ${where} m)`);
   assert.ok(parts < 1300, `at most 1,300 scenery draw parts at once (worst ${parts})`);
 });

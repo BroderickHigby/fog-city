@@ -835,7 +835,7 @@ test('the neighbourhood\'s kerb cars are still captured, looked up, met, shoved,
   assert.ok(kit.includes('let turn = simd_normalize(chassisTurn * home.chassisTurn.inverse)') && kit.includes('return (turn, to + turn.act(foot - from))'));
   assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveCore.swift').includes('decoded(KerbInfo.self, "kerb")'));
   assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/SceneData.swift').includes('public static let courseKerbSuffix = ":kerb-course"'));
-  assert.ok(tool.includes("const HELD_NODES = { held: 'props', kerb: 'kerb', 'kerb-course': 'kerb-course', trees: 'trees' };"));
+  assert.ok(tool.includes("const HELD_NODES = { held: 'props', kerb: 'kerb', 'kerb-course': 'kerb-course', trees: 'trees', relief: 'relief' };"));
   const session = read('visionos/FogCityVision/Sources/DriveSession.swift');
   assert.ok(session.includes('shoveKerb(out.events)') && session.includes('hasSuffix(SceneryManifest.courseKerbSuffix)'));
 });
@@ -5103,7 +5103,7 @@ test('the game still lays Golden Gate Park\'s ground as golden-gate-park/index.j
   for (const p of PARK_PATCHES) assert.ok(PARK_GROUND.test('Golden Gate Park ' + p.id), `capture-scenery.mjs PARK_GROUND: ${p.id}`);
   assert.ok(PARK_GROUND.test('Golden Gate Park road shoulders'), 'capture-scenery.mjs: the shoulders are park-edges.mjs\'s');
   assert.ok(!PARK_GROUND.test('Golden Gate Park trees'), 'capture-scenery.mjs: the trees stay in the scenery');
-  assert.ok(scenery.includes("if (!PARK_GROUND.test(o.path.split('/')[0]))"), 'capture-scenery.mjs: the patches left out by their names');
+  assert.ok(scenery.includes("if (PARK_GROUND.test(o.path.split('/')[0])) continue;"), 'capture-scenery.mjs: the patches left out by their names');
   assert.ok(exporter.includes('parkPart(p.site, p.normals, p.rec, p.alpha, [ti * TILE_M, tj * TILE_M, (ti + 1) * TILE_M, (tj + 1) * TILE_M])'), 'export-scene.mjs: each patch over each tile');
 });
 
@@ -7123,4 +7123,24 @@ test('the city\'s own places along the drive still hand the car their circles as
   inOrder(mine, ["import { shopVisitor } from '../../waterfront/marine-drive/shop-visitor.js';", 'const shop = shopVisitor(ground, () => {});', 'const close = shop.nearby({ x, z });', 'step(car, dt) { shop.step(car, car, undefined, dt); },'], 'core/place-contacts.mjs (the shop)');
   inOrder(core, ['const around = (point) => [...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point),'], 'drive-core.mjs (the race)');
   assert.deepEqual(missed, []);
+});
+
+test('the buildings\' relief is still the game\'s details of the buildings near its camera: the nearest 36 within 140 m, one material', () => {
+  // -- the game: building-character.ts BuildingDetailLayer
+  const game = read('src/render/building-character.ts');
+  assert.ok(game.includes('export const BUILDING_DETAIL_RADIUS=140;'));
+  assert.ok(game.includes('export const BUILDING_DETAIL_COUNT=36;'));
+  assert.ok(game.includes('.filter(v=>v.d<BUILDING_DETAIL_RADIUS).sort((a,b)=>a.d-b.d||(a.b.id<b.b.id?-1:a.b.id>b.b.id?1:0)).slice(0,BUILDING_DETAIL_COUNT).map(v=>v.b);'));
+  assert.ok(game.includes('private readonly material=new THREE.MeshStandardMaterial({name:"building-character-relief",'));
+  // -- the bake: the relief in its chunk's relief node, drawn near the cab within the game's radius
+  const tool = read('visionos/tools/capture-scenery.mjs');
+  assert.ok(tool.includes("const RELIEF_MATERIAL = 'building-character-relief';"));
+  assert.ok(tool.includes('export const RELIEF_NEAR_M = 140;'));
+  assert.ok(tool.includes("const s = sink(ck, slot > 0 ? (T ?? P).group ?? 'held' : relief ? 'relief' : null);"));
+  // -- the app: shown by SceneryCulling at the relief's reach, every look round the cab
+  const kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/SceneData.swift');
+  assert.ok(kit.includes('public static let reliefSuffix = ":relief"'));
+  const session = read('visionos/FogCityVision/Sources/DriveSession.swift');
+  assert.ok(session.includes('reliefNear = SceneryCulling(centres: centres, chunkM: scenery.capture.chunkM, radius: near)'));
+  assert.ok(session.includes('showRelief(x: x, z: z)'));
 });

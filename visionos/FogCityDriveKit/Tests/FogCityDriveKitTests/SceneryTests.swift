@@ -27,7 +27,11 @@ final class SceneryTests: XCTestCase {
     func testTheManifestDescribesTheSlicesScenery() throws {
         let m = try manifest()
         XCTAssertEqual(m.format, "fog-city-vision-scenery")
-        XCTAssertEqual(m.formatVersion, 10, "the pack names the props, the street's furnishings and the kerb cars it draws and holds them under their chunks, the buildings the game hides for its own models, the street trees the cab can come near, tree by tree, with their near and close-up models, the Marina trail's paint, the streets of the held time trials, Golden Gate Park's trees near the ways at the groves' levels, and the street furniture kit's bins, benches and racks")
+        XCTAssertEqual(m.formatVersion, 11, "the pack names the props, the street's furnishings and the kerb cars it draws and holds them under their chunks, the buildings the game hides for its own models, the street trees the cab can come near, tree by tree, with their near and close-up models, the Marina trail's paint, the streets of the held time trials, Golden Gate Park's trees near the ways at the groves' levels, the street furniture kit's bins, benches and racks, and the buildings' relief in nodes of its own drawn near the cab")
+        let relief = try XCTUnwrap(m.relief, "a pack of Dec 30 2026 or later holds the buildings' relief apart")
+        XCTAssertEqual(relief.nearM, 140, "the game's BUILDING_DETAIL_RADIUS: it details the buildings within 140 m of its camera")
+        XCTAssertGreaterThan(relief.nodes, 30)
+        XCTAssertGreaterThan(relief.triangles, 0)
         XCTAssertEqual(m.slice.id, "embarcadero")
         XCTAssertEqual(m.slice.id, try SliceData.load(Paths.slice).sliceId, "captured for the slice the app drives")
         XCTAssertEqual(m.slice.corridor.count, 16)
@@ -46,7 +50,8 @@ final class SceneryTests: XCTestCase {
         let m = try manifest()
         let file = try pack(m)
         XCTAssertEqual(file.header.uvOrigin, "bottom-left")
-        XCTAssertEqual(file.header.nodes.count, m.chunks + (m.props?.nodes ?? 0) + (m.kerbCars?.nodes ?? 0) + (m.nearTrees?.nodes ?? 0), "the chunks, and under some the parts that hold props and furnishings, those that hold kerb cars and those that hold the street trees the cab comes near")
+        let under = (m.props?.nodes ?? 0) + (m.kerbCars?.nodes ?? 0) + (m.nearTrees?.nodes ?? 0) + (m.relief?.nodes ?? 0)
+        XCTAssertEqual(file.header.nodes.count, m.chunks + under, "the chunks, and under some the parts that hold props and furnishings, those that hold kerb cars, those that hold the street trees the cab comes near and those of the buildings' relief")
         XCTAssertEqual(file.header.materials.count, m.materials)
         XCTAssertEqual(file.header.images.count, m.images)
         XCTAssertEqual(file.triangleCount, m.triangles)
@@ -61,9 +66,11 @@ final class SceneryTests: XCTestCase {
                 XCTAssertTrue(node.parent >= 0 && node.parent < i, node.name)
                 if node.parent >= 0, node.parent < i {
                     let chunk = file.header.nodes[node.parent].name
-                    XCTAssertTrue([chunk + ":props", chunk + ":kerb", chunk + SceneryManifest.courseKerbSuffix, chunk + ":trees"].contains(node.name), node.name)
+                    XCTAssertTrue([chunk + ":props", chunk + ":kerb", chunk + SceneryManifest.courseKerbSuffix, chunk + ":trees", chunk + SceneryManifest.reliefSuffix].contains(node.name), node.name)
                 }
-                XCTAssertFalse(node.held.isEmpty, node.name)
+                // (the relief holds nothing to lift out: it is drawn near the cab, or not at all)
+                let relief = node.name.hasSuffix(SceneryManifest.reliefSuffix)
+                XCTAssertEqual(node.held.isEmpty, relief, node.name)
                 XCTAssertFalse(node.parts.isEmpty, node.name)
             }
             XCTAssertEqual(node.matrix, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], "\(node.name): in the game's own frame")
@@ -313,6 +320,36 @@ final class SceneryTests: XCTestCase {
         XCTAssertEqual(one.visible(x: 160, z: 0), [true], "near edge 85 m away, centre 160 m")
         XCTAssertEqual(one.visible(x: 180, z: 0), [false], "near edge 105 m away")
         XCTAssertEqual(one.visible(x: 140, z: -140), [true], "near corner 92 m away")
+    }
+
+    /// The buildings' relief is drawn near the cab only, as the game details only the buildings within
+    /// 140 m of its camera (building-character.ts): a chunk's relief comes on as its square comes
+    /// within the relief's nearM, while the chunk itself is drawn from drawM (DriveSession.showRelief).
+    func testTheBuildingsReliefIsDrawnNearTheCabOnly() throws {
+        let m = try manifest()
+        let relief = try XCTUnwrap(m.relief, "a pack of Dec 30 2026 or later holds the buildings' relief apart")
+        let file = try pack(m)
+        var centres: [SIMD2<Double>] = []
+        for node in file.header.nodes where node.name.hasSuffix(SceneryManifest.reliefSuffix) {
+            XCTAssertGreaterThanOrEqual(node.parent, 0, node.name)
+            if node.parent < 0 { continue }
+            let chunk = file.header.nodes[node.parent].name
+            let centre = try XCTUnwrap(m.chunkCentre(chunk), chunk)
+            centres.append(centre)
+        }
+        XCTAssertEqual(centres.count, relief.nodes)
+        XCTAssertFalse(centres.isEmpty)
+        if centres.isEmpty { return }
+        let near = SceneryCulling(centres: centres, chunkM: m.capture.chunkM, radius: relief.nearM)
+        let drawn = SceneryCulling(centres: centres, chunkM: m.capture.chunkM, radius: m.drawM)
+        let c = centres[0]
+        let inside = near.visible(x: c.x, z: c.y)
+        XCTAssertTrue(inside[0], "the cab in the relief's chunk")
+        let off = c.x + m.capture.chunkM / 2 + relief.nearM + 10
+        let past = near.visible(x: off, z: c.y)
+        let chunkPast = drawn.visible(x: off, z: c.y)
+        XCTAssertFalse(past[0], "10 m past the relief's reach from the square's edge: the relief is out")
+        XCTAssertTrue(chunkPast[0], "while its chunk is drawn")
     }
 
     func testChunksAreWantedAheadOfTheirDrawingAndLetGoWellPastIt() {

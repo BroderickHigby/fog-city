@@ -65,6 +65,10 @@ final class DriveSession {
     /// and lies where the drive's events say.
     private var kerb: KerbView?
     private var courseKerb: [Entity] = []
+    /// The buildings' relief under the chunks (SceneryManifest.relief), each drawn while the cab is
+    /// near its chunk, as the game details only the buildings near its camera.
+    private var relief: [Entity] = []
+    private var reliefNear: SceneryCulling?
     /// The kerb cars nearest the cab are drawn whole, as the game draws them: while the drive says
     /// a car is whole its triangles are out of its mesh and the game's own model of it stands
     /// there (KerbWholeCars). `kerbIDs`: the cars' names in the drive's order, by which a
@@ -415,6 +419,20 @@ final class DriveSession {
                     if let holder = byName[node.name] { holders[i] = holder }
                 }
                 courseKerb = byName.filter { $0.key.hasSuffix(SceneryManifest.courseKerbSuffix) }.map(\.value)
+                // (the relief stays out until the first look round the cab, showRelief)
+                if let near = scenery.relief?.nearM {
+                    var found: [Entity] = []
+                    var centres: [SIMD2<Double>] = []
+                    for (chunk, centre) in chunks {
+                        for child in chunk.children where child.name.hasSuffix(SceneryManifest.reliefSuffix) {
+                            child.isEnabled = false
+                            found.append(child)
+                            centres.append(centre)
+                        }
+                    }
+                    relief = found
+                    reliefNear = SceneryCulling(centres: centres, chunkM: scenery.capture.chunkM, radius: near)
+                }
                 sceneryFile = file
                 held = SceneryProps(nodes: file.header.nodes)
                 // (the record goes to the game's code whole: its furnishings and its kerb cars)
@@ -1588,6 +1606,7 @@ final class DriveSession {
             } else {
                 primeStreams(x: x, z: z)
             }
+            showRelief(x: x, z: z)
             drawnSquares = Set(cityChunks.filter(\.isEnabled).map(\.name))
         }
         // (the models the streams have lined up, the nearest first, a frame's share at a time)
@@ -2155,6 +2174,18 @@ final class DriveSession {
         }
         let chunks = Set(nodes.indices.filter { nodes[$0].parent < 0 && isChunk(nodes[$0].name) })
         return { i in chunks.contains(top[i]) }
+    }
+
+    /// The buildings' relief of the chunks near the cab, the rest left out: the game details the
+    /// nearest 36 buildings within 140 m of its camera (building-character.ts), and a chunk within
+    /// the relief's nearM of the cab holds every facade that near (SceneryManifest.relief).
+    private func showRelief(x: Double, z: Double) {
+        guard let near = reliefNear else { return }
+        let shown = near.visible(x: x, z: z)
+        for i in relief.indices where i < shown.count {
+            let on = shown[i]
+            if relief[i].isEnabled != on { relief[i].isEnabled = on }
+        }
     }
 
     /// Every stream's chunks shown and made round (x, z) at once (a drive's start).

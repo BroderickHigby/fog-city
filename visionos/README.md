@@ -4629,7 +4629,15 @@ buildings' relief of cornices, bays and sills its nearest 36 buildings' (`buildi
 `BuildingDetailLayer`), so two stations 100 m apart had sent most of a street's relief twice,
 and until Dec 22 the pack drew 4.05 M triangles of relief where 2.34 M are different ones (1.9 M
 triangles fewer in all, the street detail's merged signs and blades among them; the drawn-at-once
-most by Ghirardelli fell from 2.38 M to below the test's 2.2 M). Those big merged meshes are cut
+most by Ghirardelli fell from 2.38 M to below the test's 2.2 M). Since Dec 30 (scenery format 11)
+the relief is held apart in a node under each chunk's (`scenery:<i>_<j>:relief`) and drawn only
+while the cab is within 140 m of the chunk's square, as the game details only the nearest 36
+buildings within 140 m of its camera (`BUILDING_DETAIL_RADIUS`; a facade that near lies in a
+chunk that near, so the headset details at least what the game does): drawn out to the whole
+450 m, every station's relief at once was 0.89 M triangles by Fort Mason, and that point broke
+the 2.2 M budget. The capture still does not wait for the game's relief to finish building at
+each station (it builds a building a frame), so how much relief a capture holds varies a little
+run to run (0.60 M to 0.89 M at that point); drawn near only, that no longer moves the budget. Those big merged meshes are cut
 to the drive's reach triangle by triangle, and until Dec 22 a triangle went by its middle alone:
 the pier sheds' long sides are single triangles whose middles lie far out on the piers, so the
 pale shed past Pier 19 (the game's `south-waterfront.js`) was missing and the city's plain brick

@@ -1530,6 +1530,22 @@ public struct SceneryManifest: Decodable {
     /// The node names end this way where a chunk's kerb cars are those the opening race keeps off its street.
     public static let courseKerbSuffix = ":kerb-course"
 
+    /// The buildings' relief, the game's details of the buildings near its camera (src/render/
+    /// building-character.ts: the nearest 36 within 140 m of their footprints): a node of its own
+    /// under each chunk's that has any ("scenery:<i>_<j>:relief", `nodes` of them, `triangles` in
+    /// all), which the app draws while the cab is within `nearM` of the chunk's square
+    /// (SceneryCulling with that radius). Nil in a pack made before Dec 30 2026, whose relief is
+    /// drawn with its chunk.
+    public struct Relief: Decodable {
+        public var nodes: Int
+        public var nearM: Double
+        public var triangles: Int
+    }
+    public var relief: Relief?
+
+    /// The node names end this way where a chunk's node holds the buildings' relief.
+    public static let reliefSuffix = ":relief"
+
     public static func load(_ url: URL) throws -> SceneryManifest {
         try JSONDecoder().decode(SceneryManifest.self, from: Data(contentsOf: url))
     }

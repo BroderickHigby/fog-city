@@ -75,8 +75,10 @@ export const SCENERY_FORMAT = 'fog-city-vision-scenery';
  * trees' are; the trees' band 190 m.
  * 10: the game's street furniture kit's bins, benches and racks within reach (the slice's `kit`)
  * held in their chunks' props nodes under their knock keys, and listed (`furnishings.kit`).
+ * 11: the buildings' relief in relief nodes of its own under its chunks', drawn near the cab only
+ * (`relief`: RELIEF_NEAR_M), as the game details only the buildings near its camera.
  */
-export const SCENERY_FORMAT_VERSION = 10;
+export const SCENERY_FORMAT_VERSION = 11;
 /** The Marina trail's paving pieces (waterfront/marina-trail/view.js makePaving: `mesh.name`). */
 export const TRAIL_PAVING = 'marina-trail:paving';
 /**
@@ -225,7 +227,20 @@ const KIT_BATCH = /^street-furniture-kit\/([a-z_]+?)(?:_b)?:\w+:lod1$/;
 const KIT_MATERIAL = 'street-life:kit';
 const KERB_PATH = 'waterfront-city/street-life:kerb-cars', FACADE_PATH = 'waterfront-city/street-life:facades';
 /** The groups of things a chunk holds to be lifted out, and the node under the chunk's that holds each. */
-const HELD_NODES = { held: 'props', kerb: 'kerb', 'kerb-course': 'kerb-course', trees: 'trees' };
+const HELD_NODES = { held: 'props', kerb: 'kerb', 'kerb-course': 'kerb-course', trees: 'trees', relief: 'relief' };
+/**
+ * The buildings' relief (src/render/building-character.ts BuildingDetailLayer: one mesh, one
+ * material, `building-character-relief`): the game details only the buildings near its camera,
+ * `const nearest=[...].filter(v=>v.d<BUILDING_DETAIL_RADIUS)...slice(0,BUILDING_DETAIL_COUNT)`, the
+ * nearest 36 within 140 m of their footprints. A chunk's relief goes in a node of its own
+ * ("scenery:<i>_<j>:relief", nothing in it to lift) that the app draws only while the cab is within
+ * RELIEF_NEAR_M of the chunk's square, as SceneryCulling measures: a facade within the game's 140 m
+ * lies in a chunk that near, so the headset details at least what the game does (and, a chunk being
+ * 150 m across, some buildings further off). Drawn out to the whole 450 m, every station's relief
+ * at once was 0.9 M triangles by Fort Mason (Dec 30), more than the game ever draws.
+ */
+const RELIEF_MATERIAL = 'building-character-relief';
+export const RELIEF_NEAR_M = 140;
 const HELD_GROUPS = [null, ...Object.keys(HELD_NODES)];
 
 /**
@@ -266,7 +281,12 @@ function pageCapture({ station, reach, treeReach = reach, marks = null }) {
   if (marks) for (const o of scene.children) if (o.isInstancedMesh && !o.name && o.geometry?.parameters?.width === marks.plane[0] && o.geometry.parameters.height === marks.plane[1]) o.name = marks.name;
   // (waterfront:bicycles: the Marina trail's riders, who move; public-art: drawn from its own export;
   // park life: Golden Gate Park's people, dogs and their games, every one moving through its activity)
-  const EXCLUDE_TOP = /^(park life|night-lights|race:|drift:|any-car|daily-beacon|playground|progress:|Water impact|Tire impressions|Electric air taxis|Bay passenger catamaran|pier39-night|Coit Tower visitors|Powell–Hyde cable car line|SkyStar|Fisherman’s Wharf crab wheel|waterfront:bicycles|public-art|cab|Cab)/;
+  // (and since the game of Dec 29: its moving traffic, waterfront/traffic-view.js 'traffic', which the
+  // drive runs itself; the Marina run club's loose things, which the car knocks about, run-club.js;
+  // the wild plane and the whale's wave, wild/; the robot uprising's effects; the relics' beams,
+  // relics/view.js. Caught at each station where it was then, the traffic stood frozen in the road:
+  // 1.2 M triangles, and a different set each capture)
+  const EXCLUDE_TOP = /^(park life|night-lights|race:|drift:|any-car|daily-beacon|playground|progress:|Water impact|Tire impressions|Electric air taxis|Bay passenger catamaran|pier39-night|Coit Tower visitors|Powell–Hyde cable car line|SkyStar|Fisherman’s Wharf crab wheel|waterfront:bicycles|public-art|cab|Cab|traffic$|Marina Run Club|wild plane|wild wave|uprising:|Relics$)/;
   // people (vertex-animated walkers; a signal's "pedestrian heads" are not people) and the close-up
   // ('hero', lod0) twins of furniture the far set also has
   const EXCLUDE_ANY = /vat-lod|humanoid|pedestrian(?! heads)|:hero:|lod0\b|-lod0|:lod0/;
@@ -876,8 +896,40 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     for (const [id, g] of Object.entries(c.geometries)) geometries.set(id, g);
     for (const [id, m] of Object.entries(c.materials)) materials.set(id, m);
     for (const [id, t] of Object.entries(c.textures)) textures.set(id, t);
-    // (a copy of each object and instance: the bake marks them, and a capture may be baked again)
-    for (const o of c.objects) if (!PARK_GROUND.test(o.path.split('/')[0])) objects.push({ ...o, instances: o.instances.map((i) => ({ ...i })) });
+  }
+  // One thing is taken once, whichever station sent it. The page keeps that tally itself (pageCapture
+  // `cap.seen`), but a capture resumed with --resume-at is two pages, and the second sends again what
+  // the first had: a resumed capture of Dec 30 drew the Hyde pier's fleet, the wharf's deck tops and
+  // 1.2 M triangles of the city twice. Keys as the page's, by what the page's ids stand for (a page's
+  // geometry and material ids are its own): a mesh by its place, an instance by its name, its
+  // materials' names, its geometry's corners, where it stands and which way it faces.
+  const TREE_LEVEL = /^(sf:foliage:[^:]+):([0-2]):(bark|leaves)$/;
+  const r1 = (x) => Math.round(x * 10) / 10, cm = (x) => Math.round(x * 100), turn = (x) => Math.round(x * 50);
+  const taken = new Set();
+  let resent = 0;
+  for (const c of captures) {
+    for (const o of c.objects) {
+      if (PARK_GROUND.test(o.path.split('/')[0])) continue;
+      if (!o.instanced && o.center) {
+        const key = `${o.path}|${r1(o.center[0])},${r1(o.center[1])},${r1(o.center[2])}`;
+        if (taken.has(key)) { resent++; continue; }
+        taken.add(key);
+        // (a copy of each object and instance: the bake marks them, and a capture may be baked again)
+        objects.push({ ...o, instances: o.instances.map((i) => ({ ...i })) });
+        continue;
+      }
+      const look = TREE_LEVEL.test(o.name) ? '' : o.materials.map((id) => (id ? materials.get(id)?.name ?? '' : '')).join('+');
+      const corners = geometries.get(o.geometry)?.count ?? 0;
+      const head = `${o.path}|${o.name.replace(/ \d$/, '').replace(TREE_LEVEL, '$1:$3')}|${look}|${corners}`;
+      const instances = o.instances.filter(({ m }) => {
+        const key = `${head}|${cm(m[12])},${cm(m[13])},${cm(m[14])}|${turn(m[0])},${turn(m[2])},${turn(m[8])},${turn(m[10])}`;
+        if (taken.has(key)) return false;
+        taken.add(key);
+        return true;
+      });
+      resent += o.instances.length - instances.length;
+      if (instances.length) objects.push({ ...o, instances: instances.map((i) => ({ ...i })) });
+    }
   }
   // The colours the game's own shaders give its models' materials (capture-shader-looks.mjs: Pier 19's
   // pale mineral coat over the yellow-brown stone scan, 640 Davis's red-brown over the yellow brick, ...):
@@ -1135,7 +1187,13 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     if (!sl.planned) life.unplanned++;
     life.moved += sl.moved ?? 0;
     for (const car of sl.cars) if (!life.cars.has(car.id)) life.cars.set(car.id, car);
-    for (const piece of sl.pieces) life.pieces.push(piece);
+    // (a piece once, as the page's own key has it: a resumed capture's second page sends them again)
+    for (const piece of sl.pieces) {
+      const e = piece.m, key = `${piece.g}|${cm(e[12])},${cm(e[13])},${cm(e[14])}|${turn(e[0])},${turn(e[2])},${turn(e[8])},${turn(e[10])}`;
+      if (taken.has(key)) { resent++; continue; }
+      taken.add(key);
+      life.pieces.push(piece);
+    }
     if (sl.kit) { life.sizes = sl.kit; life.look = sl.look; }
   }
   const kerbCars = [];
@@ -1246,6 +1304,8 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
         const tm = tex?.matrix ?? null;
         const flip = tex ? tex.flipY === false : false;
         const flipWinding = (det < 0) !== (mat.side === 1);
+        // (the buildings' relief goes in its chunk's relief node: RELIEF_MATERIAL)
+        const relief = mat.name === RELIEF_MATERIAL;
         if (!kindIndex.has(`${o.path}|${mid}`)) kindIndex.set(`${o.path}|${mid}`, kindIndex.size);
         const kind = `${kindIndex.get(`${o.path}|${mid}`)}`;
         const end = Math.min(g.index.length, r.start + r.count);
@@ -1323,7 +1383,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
           }
           if (T) T.triangles++;
           const slot = (T ?? P)?.slot ?? 0;
-          const s = sink(ck, slot > 0 ? (T ?? P).group ?? 'held' : null);
+          const s = sink(ck, slot > 0 ? (T ?? P).group ?? 'held' : relief ? 'relief' : null);
           s.b.own.push(slot);
           const i0 = vert(s, g.index[t]), i1 = vert(s, g.index[t + 1]), i2 = vert(s, g.index[t + 2]);
           if (flipWinding) s.b.idx.push(i0, i2, i1); else s.b.idx.push(i0, i1, i2);
@@ -1556,7 +1616,8 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
         const part = merged[k];
         if (part.uvs && fcMaterials[part.material].normalTex != null) part.tangents = computeTangents(part.positions, part.normals, part.uvs, part.indices);
       }
-      nodes.push({ name: `scenery:${ck}:${suffix}`, parent, parts: mine.map((k) => merged[k]), extras: { props: held } });
+      // (a relief node holds nothing to lift: it is drawn near the cab only, RELIEF_NEAR_M)
+      nodes.push({ name: `scenery:${ck}:${suffix}`, parent, parts: mine.map((k) => merged[k]), ...(group === 'relief' ? {} : { extras: { props: held } }) });
     }
   }
   fcMaterials.forEach((m, i) => { m.name = (m.name === 'palette' ? 'palette: ' : '') + [...fcNames[i]].sort().join(', '); });
@@ -1619,7 +1680,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     triangles: kerbCars.reduce((n, K) => n + K.triangles, 0),
   };
   const lifeStats = { stations: life.stations, unplanned: life.unplanned, moved: life.moved, facadePieces, facadeTriangles: counts.get(FACADE_PATH)?.triangles ?? 0 };
-  return { materials: drawnMaterials, images, nodes, farChunks, nearTrees, stats: { triangles, instances, skipped, uncoloured, repeated: repeatedTriangles, objects: objects.length, props: propStats, furnishings: furnishingStats, kerbCars: kerbStats, streetLife: lifeStats, trail, looks: [...looked].sort(), kinds: byTriangles(counts), detail: byTriangles(detail), twoFaced: [...new Set([...twoFaced].map((mid) => materials.get(mid).name))].sort() } };
+  return { materials: drawnMaterials, images, nodes, farChunks, nearTrees, stats: { triangles, instances, resent, skipped, uncoloured, repeated: repeatedTriangles, objects: objects.length, props: propStats, furnishings: furnishingStats, kerbCars: kerbStats, streetLife: lifeStats, trail, looks: [...looked].sort(), kinds: byTriangles(counts), detail: byTriangles(detail), twoFaced: [...new Set([...twoFaced].map((mid) => materials.get(mid).name))].sort() } };
 }
 
 const round6 = (v) => Math.round(v * 1e6) / 1e6;
@@ -2337,6 +2398,10 @@ export async function writeScenery(id = 'embarcadero', options = {}) {
     // node under them ("scenery:<i>_<j>:props") for the parts that hold props, which says where
     // each one's triangles are (two signs on one post are lifted as the first of them).
     props: { nodes: baked.nodes.filter((n) => n.name.endsWith(':props')).length, liftable: baked.stats.props.liftable.length, triangles: baked.stats.props.triangles, drawn: baked.stats.props.drawn },
+    // The buildings' relief (building-character.ts, the game's details of the buildings near its
+    // camera): in a node of its own under its chunk's ("scenery:<i>_<j>:relief", `nodes` of them),
+    // which the app draws while the cab is within `nearM` of the chunk's square (RELIEF_NEAR_M).
+    relief: { nodes: baked.nodes.filter((n) => n.name.endsWith(':relief')).length, nearM: RELIEF_NEAR_M, triangles: baked.nodes.filter((n) => n.name.endsWith(':relief')).reduce((t, n) => t + n.parts.reduce((u, q) => u + q.indices.length / 3, 0), 0) },
     // The street's furnishings the pack draws, as the game stood them: its lamp posts and light
     // furniture (bins, benches, news and bike racks), each liftable like a prop and named in its
     // chunk's props node, and the Ferry Building's bollards, which stand fast. The app hands this
@@ -2395,7 +2460,7 @@ export async function writeScenery(id = 'embarcadero', options = {}) {
     .replace(/"<capacity (\[[\d,]*\])>"/, '$1')
     .replace('"<trail rows>"', () => `[\n   ${Array.from({ length: Math.ceil(sectionRows.length / 10) }, (_, k) => sectionRows.slice(k * 10, k * 10 + 10).map((row) => JSON.stringify(row)).join(',')).join(',\n   ')}\n  ]`);
   writeFileSync(new URL('scenery.json', dir), text + '\n');
-  return { manifest, detail: baked.stats.detail, props: baked.stats.props, bytes: file.length, seconds, sha256: createHash('sha256').update(file).digest('hex') };
+  return { manifest, detail: baked.stats.detail, props: baked.stats.props, resent: baked.stats.resent, bytes: file.length, seconds, sha256: createHash('sha256').update(file).digest('hex') };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
@@ -2419,7 +2484,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const limit = arg('stations') ? Number(arg('stations')) : Infinity;
     const folder = (name) => (arg(name) ? pathToFileURL(resolve(arg(name)) + '/') : null);
     const r = await writeScenery(id, { limit, port: Number(arg('port') ?? 5199), keep: folder('keep-raw'), from: folder('from-raw'), resumeAt: Number(arg('resume-at') ?? 0) });
-    console.log(`wrote ${fileURLToPath(SCENERY_DIR(id))}scenery.fcm ${(r.bytes / 1e6).toFixed(1)} MB in ${r.seconds.toFixed(0)} s: ${r.manifest.triangles} triangles, ${r.manifest.chunks} chunks, ${r.manifest.materials} materials, ${r.manifest.images} images`);
+    console.log(`wrote ${fileURLToPath(SCENERY_DIR(id))}scenery.fcm ${(r.bytes / 1e6).toFixed(1)} MB in ${r.seconds.toFixed(0)} s: ${r.manifest.triangles} triangles, ${r.manifest.chunks} chunks, ${r.manifest.materials} materials, ${r.manifest.images} images${r.resent ? ` (${r.resent} things a resumed page sent again, taken once)` : ''}`);
     console.log(JSON.stringify(r.manifest.kinds, null, 1));
     const { drawn, liftable, ...props } = r.props;
     console.log(`props: ${drawn.length} drawn as the game's own, ${liftable.length} of them liftable, ${JSON.stringify(props)}`);
