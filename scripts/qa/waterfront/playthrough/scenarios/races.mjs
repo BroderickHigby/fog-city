@@ -51,6 +51,10 @@ export const COURSES = {
   lombard: { start: 'filbert-crest', name: 'Lombard Street' },
   california: { start: 'pacific-heights', name: 'California Street' },
   market: { start: 'castro', name: 'Market Street' },
+  // (the long flat races for a smart trainer, issue 840: off the ladder, 10 to 22 km)
+  'park-beach': { start: 'inner-sunset', name: 'Golden Gate Park to Lake Merced' },
+  'ocean-loop': { start: 'inner-sunset', name: 'Great Highway loop' },
+  'geary-beach': { start: 'inner-richmond', name: 'Geary Boulevard to the beach' },
 };
 
 /**

@@ -10,6 +10,8 @@
 // Moves (the points and the labels are in chain.mjs):
 //   near     a traffic car passed with under MOVE.clearance between the bodies and no touch (tier 2: a close shave)
 //   thread   two near misses on opposite sides in the same moment
+//   nearDrift a near miss while a drift that counted is still going: a Drift-by (issue 852; it replaces the near miss)
+//   nearAir  a near miss while the car is in the air after air that counted: a Fly-by (issue 852; likewise)
 //   drift    a slide held on the ground; tiers by its length
 //   air      time off the ground; tiers by its length
 //   landing  a soft, straight touchdown after air that counted
@@ -236,7 +238,9 @@ function nearMisses(d, car, v, bodies, count) {
     if (pass.done) {
       if (d.near.size >= NEAR_MEMORY) for (const [key, at] of d.near) if (d.tick - at >= MOVE.nearEvery) d.near.delete(key);
       d.near.set(pass.key, d.tick);
-      push(d, 'near', pass.gap <= MOVE.shave ? 2 : 1, pass.gap);
+      // (two moves at once are a move of their own, worth more than both: in the air a Fly-by, in a drift a Drift-by)
+      const flying = d.air > 0 && d.airTier > 0 && !d.airDead, drifting = d.slideTier > 0 && !d.slideDead;
+      push(d, flying ? 'nearAir' : drifting ? 'nearDrift' : 'near', pass.gap <= MOVE.shave ? 2 : 1, pass.gap);
       if (d.lastSide === -pass.side && d.tick - d.lastNear <= MOVE.thread) push(d, 'thread', 1);
       d.lastSide = pass.side; d.lastNear = d.tick;
       passes.splice(k, 1);

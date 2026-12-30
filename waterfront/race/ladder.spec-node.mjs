@@ -12,10 +12,11 @@ import { runTable, balance } from './field-table.mjs';
 
 const ladder = ladderOf(COURSES);
 
-test('every race but Race Dax and the opening run has a level, 1 to 12 with none missing or shared', () => {
+test('every race but Race Dax, the opening run and the long trainer races has a level, 1 to 12 with none missing or shared', () => {
   assert.deepEqual(ladder.map((c) => c.level), Array.from({ length: ladder.length }, (_, i) => i + 1));
   assert.equal(ladder.length, 12);
-  for (const c of COURSES) assert.equal(Boolean(c.level), !c.north && !c.opening, c.id);
+  for (const c of COURSES) assert.equal(Boolean(c.level), !c.north && !c.opening && !c.long, c.id);
+  // (the long flat trainer races of issue 840 are off the ladder: they are for riding, not for the money)
   // (the iconic courses of 2026-12-15 are on it)
   for (const id of ['golden-gate', 'castro', 'coit', 'lombard', 'california', 'market']) assert.ok(ladder.some((c) => c.id === id), id);
   // (each course's own pace for the field: the balance table set it, in the band the rival drivers stay sane in)

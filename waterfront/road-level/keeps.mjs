@@ -77,8 +77,15 @@ const onIslands = (x, z) => x > 1200 && z < -1000;
 // Stanyan Street between Fulton and Grove Streets crosses the line: it is laid level with the block that it leads into.
 const JOINS = new Set(['c12081000']);
 export const inSouth = ({ id, points }) => JOINS.has(id) || points.every(([x, z]) => z > SOUTH_FROM(x)) || points.every(([x, z]) => onIslands(x, z));
+// Where the hillside stood highest over a road in the hills north of that line, ahead of the rest of them: the foot of Telegraph Hill's cliff, which lay
+// over the west side of Sansome Street from Filbert to Green Street, 2 m at the curb and as high as a roof behind it, and the ends of the streets above it. The streets that cross these stay on the survey and run into them.
+const UNDER_HILLS = new Set(['c11557000', 'c11558000', 'c7774000', 'c7773002', 'c13691000', 'c8433000', 'c3523000', 'c9317101', 'c9317201', 'c9318101', 'c9318201',
+  'c8435000', 'c12836000', 'c7773001', 'c2222000', 'c3953000', 'c12556102']);
+// (streets that only meet those: on the survey's ground a wheel would feel a kink there)
+const MEET_THEM = new Set(['c19965000', 'c2221002', 'c3992000', 'c6415000', 'c9315101', 'c9315102', 'c9315201', 'c12478000', 'c10388000', 'c6416000', 'c12837000', 'c9314000']);
+export const underHills = ({ id }) => UNDER_HILLS.has(id);
 /** The streets that are laid level (bake.mjs). */
-export const inLevel = e => inWest(e) || onUpperMarket(e) || inSouth(e) || onArguello(e);
+export const inLevel = e => inWest(e) || onUpperMarket(e) || inSouth(e) || onArguello(e) || underHills(e) || MEET_THEM.has(e.id);
 
 export function keeps(world, roads) {
   const fields = new Map(world.tiles.map(t => [t.tileId, t.ground])), shipped = new Map();

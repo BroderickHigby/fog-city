@@ -163,8 +163,8 @@ test('the car stands: under stopSpeed for stopTicks, said once a stand', () => {
 });
 
 /** The car north at `v` past a body on its `side` (-1 left, 1 right) with `gap` m between them, the body north at `bv`. */
-function pass(gap, { v = 22, bv = 8, side = 1, hw = 0.95, frames = 120, touchAt = -1, d = createDetector(), key = 'car-1', extra = null } = {}) {
-  const car = car0({ speed: v, z: 40 });
+function pass(gap, { v = 22, bv = 8, side = 1, hw = 0.95, frames = 120, touchAt = -1, d = createDetector(), key = 'car-1', extra = null, lateral = 0, air = false } = {}) {
+  const car = car0({ speed: v, z: 40, lateral });
   const body = { key, x: side * (MOVE.halfWidth + hw + gap), z: 20, heading: 0, speed: bv, hl: 2.3, hw };
   const list = [body];
   if (extra) list.push(extra);
@@ -174,10 +174,13 @@ function pass(gap, { v = 22, bv = 8, side = 1, hw = 0.95, frames = 120, touchAt 
     car.z -= v * 2 / 60; body.z -= bv * 2 / 60;
     if (extra) extra.z -= (extra.speed ?? 0) * 2 / 60;
     car.sinceContact = touchAt >= 0 && f * 2 >= touchAt ? f * 2 - touchAt : 600;
+    if (air) { car.grounded = false; car.airTicks = (f + 1) * 2; }
     for (const e of detect(d, car, list, list.length, 2)) out.push(e.type + ':' + e.tier);
   }
   return out;
 }
+/** Only the near-miss kinds of a pass (a drift or air of its own also counts in such a pass). */
+const nearKinds = (events) => events.filter((e) => /^(near|nearDrift|nearAir|thread):/.test(e));
 
 test('a near miss: a moving car passed within a meter and not touched; within the shave it is a close shave', () => {
   assert.deepEqual(pass(0.7), ['near:1']);
@@ -245,4 +248,23 @@ test('off the street (where people walk) nothing counts: a slide or a flight tha
   for (let f = 0; f < 80; f++) { c3.z -= 22 * 2 / 60; body.z -= 8 * 2 / 60; for (const e of detect(d3, c3, [body], 1, 2, false)) near.push(e.type); }
   assert.deepEqual(near, []);
   assert.equal(d3.held, false);
+});
+
+test('synergy (issue 852): a near miss in a counted drift is a Drift-by, in counted air a Fly-by; each replaces the near miss', () => {
+  // a slide held through the pass: the drift counts on its own, and the pass is a Drift-by, not a near miss
+  const drifting = pass(0.6, { lateral: 3.4 });
+  assert.ok(drifting.includes('drift:1'), drifting.join());
+  assert.deepEqual(nearKinds(drifting), ['nearDrift:1']);
+  assert.deepEqual(nearKinds(pass(MOVE.shave - 0.05, { lateral: 3.4 })), ['nearDrift:2']);
+  // in the air through the pass: a Fly-by (air wins over a slide)
+  const flying = pass(0.6, { air: true });
+  assert.ok(flying.includes('air:1'), flying.join());
+  assert.deepEqual(nearKinds(flying), ['nearAir:1']);
+  assert.deepEqual(nearKinds(pass(MOVE.shave - 0.05, { air: true, lateral: 3.4 })), ['nearAir:2']);
+  // on the ground with no slide: still a plain near miss
+  assert.deepEqual(nearKinds(pass(0.6)), ['near:1']);
+  // a slide that began just after a touch counts for nothing, so its pass is a plain near miss
+  const dead = pass(0.6, { lateral: 3.4, touchAt: 0 });
+  assert.ok(!dead.some((e) => e.startsWith('drift')), dead.join());
+  assert.deepEqual(nearKinds(dead), ['near:1']);
 });

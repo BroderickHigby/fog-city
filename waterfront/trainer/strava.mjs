@@ -15,7 +15,7 @@ export const KEY = 'fogcity.strava.v1';
 export const CURRENT_KEY = 'fogcity.ride.current';
 export const AUTH_KEY = 'fogcity.strava.auth';
 export const rideKey = (id) => 'fogcity.ride.' + id;
-export const OWNER_ONLY = 'This Strava account cannot use the game\'s Strava app: Strava lets a new app connect only its owner. On this computer use “Use my own Strava app” below, or “Save file” on each ride and upload it at strava.com/upload.';
+export const OWNER_ONLY = 'This Strava account cannot use this Strava app yet: a new app connects only its owner. The owner can raise it to 10 athletes on strava.com/settings/api (no review). Or use “Set up Strava” below with an app made in this account, or “Save file” on each ride and upload it at strava.com/upload.';
 const MIN_MOVING_S = 60, MIN_METERS = 200, KEEP_SENT = 20;
 
 export function localStore(ls = globalThis.localStorage) {
@@ -132,11 +132,17 @@ export function createStrava({ storage = localStore(), fetchImpl = (...a) => glo
   }
 
   /** The Strava app's client id: typed in here, else the Worker's own. */
+  let workerId = null; // (the Worker's answer, once asked: '' = it has no app)
   async function clientId() {
     const s = state();
     if (s.clientId) return s.clientId;
-    try { return (await call('/config')).clientId || ''; } catch { return ''; }
+    if (workerId) return workerId;
+    // (a Worker that cannot be reached cannot sign anyone in either: '' until it answers, asked again next time)
+    try { workerId = (await call('/config')).clientId || ''; } catch { workerId = ''; }
+    return workerId;
   }
+  /** Whether a Strava app is known now: true, false, or null while the Worker has not answered yet. */
+  function knownApp() { return state().clientId ? true : workerId === null ? null : Boolean(workerId); }
   /** The address of Strava's sign-in, and the state that must come back with the code. */
   async function authorizeUrl(href) {
     const id = await clientId();
@@ -233,7 +239,7 @@ export function createStrava({ storage = localStore(), fetchImpl = (...a) => glo
 
   return {
     tick, checkIdle, finish, saveCurrent, noteEarlier, skipEarlier, sendEarlier, sendWaiting, retry,
-    authorizeUrl, completeAuth, disconnect, setCredentials,
+    authorizeUrl, completeAuth, disconnect, setCredentials, knownApp, askApp: () => clientId(),
     /** The ride's TCX file, for saving by hand. */
     tcx: (id) => { const r = id === 'current' ? current : storage.get(rideKey(id)); return r ? toTcx(r) : null; },
     current: () => (current ? { id: current.id, start: current.start, meters: current.meters, seconds: elapsedSeconds(current) } : null),
