@@ -64,7 +64,7 @@ test('the quit step says where a trainer ride goes', () => {
 test('the line after saving', () => {
   assert.match(savedLine({ connected: true, sent: 1 }), /^Saved to Strava/);
   assert.match(savedLine({ connected: true, sent: 0, waiting: 1 }), /did not answer/);
-  assert.match(savedLine({ connected: false, ride: {} }), /Connect Strava in Trainer/);
+  assert.match(savedLine({ connected: false, ride: {} }), /Connect your Strava on the start screen/);
   assert.equal(savedLine(null), 'Going back to the start screen…');
 });
 
