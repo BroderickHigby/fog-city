@@ -68,7 +68,7 @@ export const CHALLENGES = Object.freeze([
     line: 'Frame the clock tower, the Bay Bridge and the Transamerica Pyramid.', at: { lat: 37.79504, lon: -122.39436 },
     targets: ['ferry', 'bayBridge', 'transamerica'] },
   { id: 'deliver-ferry', kind: 'delivery', district: 'embarcadero', name: 'Farmers market run',
-    line: 'Five crates from the Ferry Building market. Stop at each door.', at: { lat: 37.79413, lon: -122.39528 } },
+    line: 'Five crates from the Ferry Building market. Stop at each gold marker.', at: { lat: 37.79413, lon: -122.39528 } },
   // ---------------- Fisherman's Wharf (Pier 39)
   { id: 'tt-pier39-ghirardelli', kind: 'trial', district: 'wharf', name: 'Pier 39 to Ghirardelli',
     line: 'Beach St, Mason St, North Point St: to the chocolate sign.',
@@ -79,7 +79,7 @@ export const CHALLENGES = Object.freeze([
     line: 'The Pier 39 gate, the crab sign and Alcatraz out in the bay.', at: { lat: 37.80808, lon: -122.40922 },
     targets: ['pier39', 'wharfSign', 'alcatraz'] },
   { id: 'deliver-wharf', kind: 'delivery', district: 'wharf', name: 'Sourdough run',
-    line: 'Five bread bowls, still warm. Stop at each door.', at: { lat: 37.80685, lon: -122.41385 } },
+    line: 'Five bread bowls, still warm. Stop at each gold marker.', at: { lat: 37.80685, lon: -122.41385 } },
   // ---------------- Telegraph Hill (Coit Tower)
   { id: 'tt-coit-ferry', kind: 'trial', district: 'telegraph', name: 'Coit Tower to the Ferry Building',
     line: 'Down the hill, across Broadway, along the water.',
@@ -145,7 +145,7 @@ export const CHALLENGES = Object.freeze([
     line: 'Oracle Park, the Bay Bridge and the Salesforce Tower.', at: { lat: 37.77883, lon: -122.39061 },
     targets: ['oracle', 'bayBridge', 'salesforce'] },
   { id: 'deliver-soma', kind: 'delivery', district: 'soma', name: 'Garlic fries run',
-    line: 'Five orders from the ballpark. Stop at each door.', at: { lat: 37.77967, lon: -122.39171 } },
+    line: 'Five orders from the ballpark. Stop at each gold marker.', at: { lat: 37.77967, lon: -122.39171 } },
   // ---------------- Civic Center (City Hall)
   { id: 'tt-cityhall-alamo', kind: 'trial', district: 'civic', name: 'City Hall to Alamo Square',
     line: 'McAllister St, Fulton St, up to the Painted Ladies.',
@@ -156,7 +156,7 @@ export const CHALLENGES = Object.freeze([
     line: 'The City Hall dome, the Salesforce Tower and Sutro Tower.', at: { lat: 37.78033, lon: -122.41807 },
     targets: ['cityHall', 'salesforce', 'sutro'] },
   { id: 'deliver-civic', kind: 'delivery', district: 'civic', name: 'Hayes Valley lunch run',
-    line: 'Five lunches to the offices. Stop at each door.', at: { lat: 37.77808, lon: -122.42106 } },
+    line: 'Five lunches to the offices. Stop at each gold marker.', at: { lat: 37.77808, lon: -122.42106 } },
   // ---------------- Alamo Square (the Painted Ladies)
   { id: 'jump-steiner', kind: 'jump', district: 'alamo', name: 'Steiner Street jump', street: 'Steiner St',
     line: 'North on Steiner St past the Painted Ladies, over the top.', crest: { x: -3429.5, z: 2318.4 }, heading: -0.158, runUp: 110, par: 6 },

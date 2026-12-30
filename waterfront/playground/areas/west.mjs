@@ -46,7 +46,7 @@ export const west = Object.freeze({
   challenges: Object.freeze([
     // ---------------- Inner Richmond
     { id: 'deliver-clement', kind: 'delivery', district: 'inner-richmond', name: 'Clement Street run',
-      line: 'Five boxes of pork buns for a robotics demo day. Stop at each door.', at: { x: -6276.2, z: 1396.8 } },
+      line: 'Five boxes of pork buns for a robotics demo day. Stop at each gold marker.', at: { x: -6276.2, z: 1396.8 } },
     { id: 'trap-park-presidio', kind: 'trap', district: 'inner-richmond', name: 'Park Presidio speed trap',
       line: 'North on Park Presidio Blvd, through the camera at Clement St.', gate: { x: -6937.7, z: 1300.4 }, heading: -0.058, runUp: 300 },
     { id: 'photo-inner-richmond', kind: 'photo', district: 'inner-richmond', name: 'Inner Richmond postcards',
@@ -57,7 +57,7 @@ export const west = Object.freeze({
       line: 'The Peace Pagoda, the cathedral up the hill and Sutro Tower.', at: { x: -3262.4, z: 1115.2 },
       targets: [SIGHTS.peacePagoda, SIGHTS.stMarys, 'sutro'] },
     { id: 'deliver-japantown', kind: 'delivery', district: 'japantown', name: 'Japantown mochi run',
-      line: 'Five boxes of mochi for a robot demo day. The robots may not eat them. Stop at each door.', at: { x: -3034.1, z: 1078.3 } },
+      line: 'Five boxes of mochi for a robot demo day. The robots may not eat them. Stop at each gold marker.', at: { x: -3034.1, z: 1078.3 } },
     // ---------------- Lakeshore
     { id: 'tt-john-muir', kind: 'trial', district: 'lakeshore', name: 'John Muir Drive by the lake',
       line: 'From Skyline Blvd round the south shore of Lake Merced. The fog keeps its own time.',
@@ -65,7 +65,7 @@ export const west = Object.freeze({
     { id: 'trap-19th-ave', kind: 'trap', district: 'lakeshore', name: '19th Avenue speed trap',
       line: 'South on 19th Ave, past the college. The camera grades on a curve.', gate: { x: -7183.1, z: 8050.1 }, heading: -3.099, runUp: 350 },
     { id: 'deliver-park-merced', kind: 'delivery', district: 'lakeshore', name: 'Park Merced key run',
-      line: 'Five spare keys for neighbors whose smart locks updated overnight. Stop at each door.', at: { x: -7473.8, z: 8542.1 } },
+      line: 'Five spare keys for neighbors whose smart locks updated overnight. Stop at each gold marker.', at: { x: -7473.8, z: 8542.1 } },
     // ---------------- Lone Mountain/USF
     { id: 'photo-lone-mountain', kind: 'photo', district: 'lone-mountain-usf', name: 'Lone Mountain postcards',
       line: 'The two spires of St. Ignatius, the Lone Mountain tower and Sutro Tower.', at: { x: -5256.8, z: 1961.6 },
@@ -74,7 +74,7 @@ export const west = Object.freeze({
       line: 'West on Turk Blvd, downhill past the university. The camera has tenure.', gate: { x: -5420.4, z: 1987.2 }, heading: -1.721, runUp: 330 },
     // ---------------- Oceanview/Merced/Ingleside
     { id: 'deliver-ocean-ave', kind: 'delivery', district: 'oceanview-merced-ingleside', name: 'Ocean Avenue run',
-      line: 'Five study-group pizzas for a startup that still calls itself a study group. Stop at each door.', at: { x: -5532.6, z: 7940.0 } },
+      line: 'Five study-group pizzas for a startup that still calls itself a study group. Stop at each marker.', at: { x: -5532.6, z: 7940.0 } },
     { id: 'jump-lakeview', kind: 'jump', district: 'oceanview-merced-ingleside', name: 'Lakeview Avenue jump', street: 'Lakeview Ave',
       line: 'Up Lakeview Ave, flat out over the top. Land it straight.', crest: { x: -5291.3, z: 8601.5 }, heading: -0.973, runUp: 230, par: 15 },
     { id: 'trap-holloway', kind: 'trap', district: 'oceanview-merced-ingleside', name: 'Holloway Avenue speed trap',
@@ -92,7 +92,7 @@ export const west = Object.freeze({
     { id: 'jump-pacific', kind: 'jump', district: 'pacific-heights', name: 'Pacific Avenue jump', street: 'Pacific Ave',
       line: 'West on Pacific Ave, the last crest before the Presidio. Land it straight.', crest: { x: -4630.7, z: 403.7 }, heading: -1.731, runUp: 230, par: 23 },
     { id: 'deliver-fillmore', kind: 'delivery', district: 'pacific-heights', name: 'Upper Fillmore run',
-      line: 'Five oat-milk cortados for five founders working from home. Stop at each door.', at: { x: -3575.2, z: 482.6 } },
+      line: 'Five oat-milk cortados for five founders working from home. Stop at each gold marker.', at: { x: -3575.2, z: 482.6 } },
     { id: 'tt-broadway', kind: 'trial', district: 'pacific-heights', name: 'Broadway over the hills',
       line: 'West on Broadway past the mansions, over three hills, to the Presidio wall.',
       stops: [['n26571000', 'Octavia St'], ['n26887000', 'Lyon St']], bounds: [-4800, -2900, -150, 450] },
@@ -106,7 +106,7 @@ export const west = Object.freeze({
     { id: 'trap-great-highway', kind: 'trap', district: 'sunset-parkside', name: 'Great Highway speed trap',
       line: 'South on the Great Highway, the dunes on your right. As fast as the car goes.', gate: { x: -10145.7, z: 4799.6 }, heading: 3.039, runUp: 340 },
     { id: 'deliver-noriega', kind: 'delivery', district: 'sunset-parkside', name: 'Noriega Street run',
-      line: 'Five breakfast burritos for a surf-forecast startup. It forecast fog. Stop at each door.', at: { x: -8328.8, z: 4637.2 } },
+      line: 'Five breakfast burritos for a surf-forecast startup. It forecast fog. Stop at each gold marker.', at: { x: -8328.8, z: 4637.2 } },
     { id: 'photo-ocean-beach', kind: 'photo', district: 'sunset-parkside', name: 'Ocean Beach postcards',
       line: 'The Dutch Windmill, the Cliff House up the beach and Sutro Tower inland.', at: { x: -10188.8, z: 3910.1 },
       targets: [SIGHTS.dutchWindmill, SIGHTS.cliffHouse, 'sutro'] },
@@ -132,7 +132,7 @@ export const west = Object.freeze({
     { id: 'jump-broderick', kind: 'jump', district: 'western-addition', name: 'Broderick Street jump', street: 'Broderick St',
       line: 'North on Broderick St, past Turk St. The street drops away mid-block.', crest: { x: -4121.7, z: 1728.2 }, heading: -0.159, runUp: 230, par: 17 },
     { id: 'deliver-divisadero', kind: 'delivery', district: 'western-addition', name: 'Divisadero run',
-      line: 'Five cold brews for a launch party in a garage. Stop at each door.', at: { x: -3983.4, z: 1655.1 } },
+      line: 'Five cold brews for a launch party in a garage. Stop at each gold marker.', at: { x: -3983.4, z: 1655.1 } },
     { id: 'trap-geary', kind: 'trap', district: 'western-addition', name: 'Geary underpass speed trap',
       line: 'West on Geary Blvd, down under Fillmore St. The camera waits at the bottom.', gate: { x: -3499.5, z: 1237.4 }, heading: -1.728, runUp: 330 },
   ].map((c) => Object.freeze(c))),

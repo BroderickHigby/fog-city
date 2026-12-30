@@ -6,8 +6,10 @@ const plazaBeds=[
   [-665,-757,-664,-762,-661,-764,-655,-764,-640,-767,-625,-769,-622,-769,-623,-767,-631,-765,-649,-761],
   [-676,-823,-673,-822,-665,-816,-657,-809,-647,-799,-638,-789,-630,-778,-631,-773,-640,-771,-650,-769,-660,-768,-665,-769,-667,-773,-668,-778,-669,-784,-668,-790,-669,-800,-672,-804,-675,-810,-675,-817],
 ];
+// (the same rows each time: the table is put together again when the whole city is in, and its lawns are not read twice)
+const plazaLawns=plazaBeds.map((ring,i)=>({id:'levis-plaza-turf-'+i,kind:'lawn',rings:[ring]}));
 export function addPlazaLawns(source){
-  return {...source,grass:[...source.grass,...plazaBeds.map((ring,i)=>({id:'levis-plaza-turf-'+i,kind:'lawn',rings:[ring]}))]};
+  return {...source,grass:[...source.grass,...plazaLawns]};
 }
 // The downtown Market Street sidewalk is herringbone brick. Van Ness uses
 // larger concrete panels along the rebuilt boulevard, from Market to Lombard.

@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { drawMap, mapCacheInfo, mapScale, releaseMapCache } from "../../src/ui/minimap.ts";
-import { atlasFor, MAP_COLORS, MapAtlas, routeSegments } from "../../src/ui/map-atlas.ts";
+import { atlasFor, MAP_COLORS, MapAtlas, paintAtlas, routeSegments, type MapFeature } from "../../src/ui/map-atlas.ts";
 import { mapCoordinates } from "../../src/ui/navigation.ts";
 import { uiProjection } from "../../src/ui/projection.ts";
 import { createInitialState } from "../../src/sim/step.ts";
 import { buildWorld } from "../../src/sim/world.ts";
-import { decodeColliderPack, housesMade, openColliderPack } from "../../src/sim/pack.ts";
+import { decodeColliderPack, houseAt, housesMade, openColliderPack, tileWithMore } from "../../src/sim/pack.ts";
+import type { TileCollider } from "../../src/sim/world.ts";
 import { encodeWorldColliders } from "../../pipeline/lib/world-colliders.ts";
 import type { RoadGraph } from "../../src/render/types.ts";
 import type { MapGeography, UiView } from "../../src/ui/types.ts";
@@ -62,7 +63,7 @@ it("indexes the whole city in steps, with the same answers as in one go",()=>{
   expect(pauses).toBeGreaterThan(8);expect(atlas.features).toBe(whole.features);expect(atlas.features).toBe(40+4500+2);expect(atlas.hasGround).toBe(false);
   for(const box of [[-100,-100,100,100],[900,-900,1500,-500],[-1e5,-1e5,1e5,1e5]] as const)expect(atlas.query(box)).toEqual(whole.query(box));
 });
-it("draws a city whose houses are packed the same, and asks only for the houses in the picture",()=>{
+it("draws a city whose houses are packed the same, and makes none of its houses for that",()=>{
   const flat=Array.from({length:51*51},()=>0);
   const bytes=encodeWorldColliders({origin:{lat:37.7955,lon:-122.3937},tileSizeM:500,tiles:Array.from({length:12},(_,i)=>{const ix=i%4,iz=Math.floor(i/4);return{tileId:`t${ix}_${iz}`,ix,iz,
     ground:{x0:ix*500,z0:iz*500,cellSizeM:10,nx:51,nz:51,heights:flat,water:flat},
@@ -72,17 +73,32 @@ it("draws a city whose houses are packed the same, and asks only for the houses 
   const {roads}=geography(),plain=new MapAtlas({roads,boundary:null,tiles:whole}),tiles=openColliderPack(bytes).tiles,packed=new MapAtlas({roads,boundary:null,tiles});
   const made=()=>tiles.reduce((n,t)=>n+housesMade(t),0);
   expect([packed.features,packed.hasGround]).toEqual([plain.features,plain.hasGround]);expect(packed.features).toBe(12*90+12+1);
+  // (a packed house's corners are read when they are drawn)
+  const drawn=(list:readonly MapFeature[])=>list.map(f=>f.kind==="building"?{kind:f.kind,bounds:f.bounds,shade:f.shade,rings:f.rings}:f);
+  const box=[620,540,980,890] as const,all=[-50,-50,2100,1600] as const,wide=[-20000,-20000,20000,20000] as const;
   // The streets alone: no house.
-  const box=[620,540,980,890] as const;
-  expect(packed.query(box,false)).toEqual(plain.query(box).filter(f=>f.kind!=="building"));expect(made()).toBe(0);
-  const seen=packed.query(box),houses=seen.filter(f=>f.kind==="building");
-  expect(seen).toEqual(plain.query(box));expect(houses.length).toBeGreaterThan(30);expect(made()).toBe(houses.length);
-  expect(packed.query(box)).toEqual(seen);packed.query(box).forEach((f,i)=>expect(f).toBe(seen[i]));
-  // The whole town: every house once, in the same order, whichever were there before.
-  const all=[-50,-50,2100,1600] as const;
-  expect(packed.query(all)).toEqual(plain.query(all));expect(made()).toBe(12*90);
-  const wide=[-20000,-20000,20000,20000] as const;
-  expect(packed.query(wide)).toEqual(plain.query(wide));
+  expect(packed.query(box,false)).toEqual(plain.query(box).filter(f=>f.kind!=="building"));
+  // A part of the town, the whole town, and more than the town: every house once, in the same order.
+  expect(packed.query(box).filter(f=>f.kind==="building").length).toBeGreaterThan(30);
+  for(const at of [box,all,wide,box])expect(drawn(packed.query(at))).toEqual(drawn(plain.query(at)));
+  const sheets=[plain,packed].map(atlas=>{const target=canvas();paintAtlas(target.context as unknown as CanvasRenderingContext2D,atlas,{x:800,z:700},300,200);return target.context;});
+  expect(sheets[1]!.lines.length).toBeGreaterThan(100);
+  for(const list of ["moves","lines","rects","strokes"] as const)expect(sheets[1]![list]).toEqual(sheets[0]![list]);
+  // Houses built since the survey stand behind the packed ones of their tile, with corners finer than a centimeter: one of them touches a part of the town by less than that.
+  const more=[[979.9994,700.25,12],[640.1234,600.5678,9.5]].map(([x,z,w],i)=>({id:`new-${i}`,footprint:[[x!,z!],[x!+w!,z!],[x!+w!,z!+w!],[x!,z!+w!]] as [number,number][],baseY:3,topY:30+i})),grown=(list:readonly TileCollider[])=>new MapAtlas({roads,boundary:null,tiles:list.map((t,i)=>i===5?tileWithMore(t,more):t)});
+  const [plainGrown,packedGrown]=[grown(whole),grown(tiles)],edge=[620,540,979.9996,890] as const;
+  for(const at of [edge,box,all,wide])expect(drawn(packedGrown!.query(at))).toEqual(drawn(plainGrown!.query(at)));
+  expect(packedGrown!.query(edge).length).toBe(packed.query(edge).length+2);
+  expect(made()).toBe(0);
+  // A house that somebody else has asked for is drawn as it is now.
+  const asked=houseAt(tiles[5]!,3),corner=asked.footprint[0]!;expect(made()).toBe(1);
+  const spot=[corner[0],corner[1],corner[0]+1,corner[1]+1] as const;
+  expect(packed.query(spot).filter(f=>f.kind==="building").map(f=>f.kind==="building"&&f.rings[0])).toContain(asked.footprint);
+  // The big map draws one place again and again: its shapes stay as long as the map.
+  const kept=new MapAtlas({roads,boundary:null,tiles},[],[],true),first=kept.query(box),corners=first.map(f=>f.kind==="building"?f.rings:null);
+  expect(drawn(first)).toEqual(drawn(plain.query(box)));
+  kept.query(box).forEach((f,i)=>{expect(f).toBe(first[i]);if(f.kind==="building")expect(f.rings).toBe(corners[i]);});
+  expect(made()).toBe(1);
 });
 it("uses actual directed curved route edges for the phone and mini map",()=>{
   const state=createInitialState(buildWorld([]),1,["p"],{x:0,z:0,heading:0}),source=geography();

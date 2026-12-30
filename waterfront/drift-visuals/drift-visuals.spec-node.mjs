@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { SKID, markAlpha, markStrength, markWidth, createSkids, layMarks } from './skid-marks.mjs';
 import { DRIFT_CAMERA, createDriftCamera, stepDriftCamera } from './camera.mjs';
 import { squealCents } from './squeal.mjs';
 import { windAt, smokeHardness, TYRE_SMOKE, createSmoke, emitTyres, stepSmoke } from '../race/tyre-smoke.mjs';
-import { lampLight, SMOKE_VIEW } from '../race/tyre-smoke-view.js';
+import { lampGrid, lampLight, SMOKE_VIEW } from '../race/tyre-smoke-view.js';
+import { lampPlan } from '../night-lights/plan.mjs';
 
 const drive = (sk, key, n, { slip = .49, speed = 22, surface = null, level = 2, ground = null, wet = 0, dt = 1 / 60, t0 = 0 } = {}) => {
   const out = [];
@@ -141,4 +143,15 @@ test('street lamps light the smoke under them and not between far lamps', () => 
   assert.ok(under > beside && beside > 0, `${under} ${beside}`);
   assert.equal(far, 0);
   assert.equal(lampLight(new Map(), 0, 0, 0), 0);
+});
+
+test('the smoke finds every lamp of the city in its square, though a square is made only when smoke comes near', () => {
+  const roads = JSON.parse(readFileSync(new URL('../../public/tiles/sf/roads.json', import.meta.url), 'utf8')), lamps = lampPlan(roads);
+  const C = SMOKE_VIEW.lamps.cell, key = (x, z) => Math.floor(x / C) + ',' + Math.floor(z / C), squares = new Map(), grid = lampGrid(roads);
+  for (const { x, y, z } of lamps) squares.set(key(x, z), [...squares.get(key(x, z)) ?? [], [x, y + 7.5, z]]);
+  assert.ok(lamps.length > 40000 && grid.size === lamps.length, `${lamps.length} ${grid.size}`);
+  for (const [at, own] of squares) assert.deepEqual(grid.get(at), own, at);
+  assert.deepEqual(grid.get('4000,4000'), []);
+  for (const { x, y, z } of lamps.filter((_, n) => n % 500 === 0)) assert.equal(lampLight(grid, x + 2, y + 1, z - 3), lampLight(squares, x + 2, y + 1, z - 3));
+  assert.equal(lampGrid(null).size, 0);
 });
