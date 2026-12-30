@@ -12,6 +12,18 @@ export function gapTo(thing, x, z) {
   return a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b);
 }
 
+/**
+ * The floor under a driver who tumbles, as (x, z, y): what a walker stands on there, or the street as the tires have it
+ * (sidewalks, piers), whichever is higher. level(x, z, y, ground) is the road at height `y` where a road passes over or
+ * under another place (highway/index.mjs): in a tunnel the ground is the hill over the driver's head, so the road counts.
+ */
+export function floorUnder({ walk, ground, tires, level }) {
+  return (x, z, y) => {
+    const g = ground(x, z), road = level(x, z, y, g);
+    return Math.max(walk(x, z, y), road === g ? g + tires(x, z) : road);
+  };
+}
+
 /** The game's obstacle circles near a point as things a body can meet. */
 export function thingsFrom(circles, y, car = null) {
   const out = [], seen = new Set();
