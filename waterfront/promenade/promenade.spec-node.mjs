@@ -195,7 +195,8 @@ test('the new districts keep people clear of walls and water while they walk',()
   }
 });
 
-test('a cab driven along the sidewalk: people get out of its way on their feet and are never touched',()=>{
+/** A cab along the Ferry Building's sidewalk for nine seconds, `aside` metres off its line. */
+function sidewalkDrive(speed=9,aside=0){
   const state=createCrowd(route,world,curbs);
   const track=state.tracks.find(t=>t.area==='ferry'&&t.kind==='strip');
   // Clear the path a little so the test is about the cab, then aim it down the strip at people.
@@ -205,19 +206,32 @@ test('a cab driven along the sidewalk: people get out of its way on their feet a
   let s0=450;
   while(state.people.some(w=>{const q=framePoint(track.frame,s0,1.2,{});return Math.hypot(w.x-q.x,w.z-q.z)<18;}))s0-=2;
   const p=framePoint(track.frame,s0,1.2,{});
-  let car=makeCar(p.x,p.z,Math.atan2(p.tx,-p.tz),meshGroundHeight(world,p.x,p.z));car={...car,speed:9};
+  let car=makeCar(p.x,p.z,Math.atan2(p.tx,-p.tz),meshGroundHeight(world,p.x,p.z));car={...car,speed};
   const lane=route.street(s0).width/2+1.2;
   let minClear=Infinity;
   for(let t=0;t<60*9;t++){
-    const pos=route.nearest(car.x,car.z),input=tourInput(route,car,pos,null,9,lane);
+    const pos=route.nearest(car.x,car.z),input=tourInput(route,car,pos,null,9,lane+aside);
     car=advanceCab(world,car,input);
     stepCrowd(state,car,null);
     for(const w of state.people)if(Math.abs(w.x-car.x)<6&&Math.abs(w.z-car.z)<6)minClear=Math.min(minClear,clearOf(car,w));
   }
+  return {state,ahead,minClear};
+}
+
+test('a cab driven along the sidewalk: people get out of its way on their feet and are never touched',()=>{
+  const {state,ahead,minClear}=sidewalkDrive();
   assert(state.stats.dodges>=ahead.length-1,'people dodged: '+state.stats.dodges);
   assert(minClear>0,'nobody inside the cab (closest '+minClear.toFixed(2)+' m)');
   assert(state.stats.overrides===0,'the dodge, not the last-resort shove, does the work: '+state.stats.overrides);
   for(const w of state.people)if(!w.dodge)assert(!solidAt(world,w.x,w.z,.2),`person ${w.id} dodged into a building or the bay`);
+});
+
+test('nobody who runs clear of a cab turns back across its path, on whatever line it comes',()=>{
+  for(const [speed,aside] of [[9,.04],[9.02,-.02],[9.1,-.04],[9.3,.08],[9.5,-.12],[9.7,.12],[9.9,0],[10,.16]]){
+    const {state,minClear}=sidewalkDrive(speed,aside);
+    assert.equal(state.stats.overrides,0,`${speed} m/s, ${aside} m aside: shoved out of the way ${state.stats.overrides} times`);
+    assert(minClear>.75,`${speed} m/s, ${aside} m aside: ${minClear.toFixed(2)} m from the cab`);
+  }
 });
 
 /** A walker 2.5 m before the longest crossing on any strip: a real junction mouth (Beach St at Fisherman's Wharf). */
