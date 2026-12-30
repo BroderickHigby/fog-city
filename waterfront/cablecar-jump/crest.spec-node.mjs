@@ -47,6 +47,16 @@ test('the race taxi at 40 m/s flies about 4.5 m over the inbound track and lands
   assert.ok(rows[37].peak > 3.3 && rows[45].peak > rows[40].peak);
 });
 
+test('Hyde St comes into the Lombard St crossing level from side to side, and drops nowhere', () => {
+  // (the bank of the corner house lay on the west lane as a hump of 0.6 to 0.9 m, which fell off onto the crossing: a jolt at 30 mph)
+  const a = [-2270, -641], L = Math.hypot(19, 120), at = (d, o) => [a[0] - 19 / L * d + 120 / L * o, a[1] - 120 / L * d - 19 / L * o];
+  for (let d = 50; d <= 75; d += 1) for (const o of [-6, -4, -2, 2, 4, 6]) {
+    const y = ground(...at(d, o)), where = at(d, o).map((n) => n.toFixed(0)).join(', ');
+    assert.ok(Math.abs(y - ground(...at(d, 0))) < 0.35, `${where}: ${(y - ground(...at(d, 0))).toFixed(2)} m off the middle of the street`);
+    assert.ok(Math.abs(y - ground(...at(d + 1, o))) < 0.16, `${where}: a drop of ${(y - ground(...at(d + 1, o))).toFixed(2)} m in one metre`);
+  }
+});
+
 test('a cable car under the apex: the taxi passes over its roof, never through it', () => {
   const cable = buildCableRoute(roads, ground, site);
   const r = jumpOver({ world, route, ground, lip, v: 40, offset: TRAILER.lane });
