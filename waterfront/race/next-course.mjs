@@ -10,12 +10,24 @@ export function nextCourseId({ pick = null, rematch = false, current = null, fal
 
 /**
  * Race to race (owner, 2026-12-29, riding the trainer: "once they finish a race, have them go on to the next race ... keep
- * going from race to race to race"). The course after this one: the next level that a podium earned (`next`, records.mjs
- * nextUp), else this course again when it is on the ladder, else (the opening race, Race Dax) the ladder's first. `ladder`:
- * the ladder's courses in order (ladder.mjs ladderOf).
+ * going from race to race to race"; 2026-12-30: "have the option to finish another race or do another race"). The "Next race"
+ * after this one, which is never this one again ("Race again" is that): the next level that a podium earned (`next`,
+ * records.mjs nextUp), else the ladder's course after this one (round to the first), else (the opening race, Race Dax) the
+ * ladder's first. `ladder`: the ladder's courses in order (ladder.mjs ladderOf). A ladder of one races that one.
  */
 export function followOnId({ next = null, current = null, ladder = [] } = {}) {
   if (next) return next;
-  if (current && ladder.some((c) => c.id === current)) return current;
-  return ladder[0]?.id ?? current ?? null;
+  const at = ladder.findIndex((c) => c.id === current);
+  if (at < 0) return ladder[0]?.id ?? current ?? null;
+  return ladder[(at + 1) % ladder.length].id;
+}
+
+/**
+ * A trainer rider's "Next race" (owner, 2026-12-30: "there should be a lot longer races with maybe less curves"): the long
+ * courses (`long: true`, PR 850), the one after this one, round to the first; null when there are none (then followOnId).
+ */
+export function longOnId({ current = null, longs = [] } = {}) {
+  if (!longs.length) return null;
+  const at = longs.findIndex((c) => c.id === current);
+  return longs[(at + 1) % longs.length].id;
 }

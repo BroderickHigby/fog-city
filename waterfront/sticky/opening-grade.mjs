@@ -3,7 +3,6 @@
 import { buildItinerary, makeRoute } from '../route.mjs';
 import { OPENING_COURSE } from './opening-course.mjs';
 import { gradeCourse, GRADE } from '../city-surfaces/course-grade.mjs';
-import { setHeight } from '../../src/sim/world.ts';
 
 /**
  * Metres past the north carriageway's edge that stay the north course's ground: the kerb, the fill and
@@ -20,15 +19,13 @@ export function gradeOpeningReturn(world, roads, north) {
   // Follow the directed street graph back, rather than reversing the polyline
   // onto the wrong carriageway. Beach St already has the north course's grade.
   const lap = makeRoute(buildItinerary(roads, [...OPENING_COURSE.stops].reverse()));
-  const r = gradeCourse(world, lap, { from: 300, to: lap.length, keep: [], append: true, sigma: 15, slopeSigma: 20 });
-  const undo = [];
+  // (asked at the samples of the survey, also on a tile with level streets, so that two tiles agree on their edge)
   let restored = 0;
-  for (const entry of r.undo) {
-    const [g, k, before] = entry, c = g.cellSizeM;
-    const x = g.x0 + (k % g.nx) * c, z = g.z0 + Math.floor(k / g.nx) * c;
-    const n = north.nearest(x, z);
-    if (n.s <= NORTH_START || n.dist <= north.street(n.s).width / 2 + NORTH_REACH) { setHeight(g, k, before); restored++; }
-    else undo.push(entry);
-  }
-  return { ...r, changed: undo.length, undo, restored };
+  const hold = (x, z) => {
+    const n = north.nearest(x, z), held = n.s <= NORTH_START || n.dist <= north.street(n.s).width / 2 + NORTH_REACH;
+    if (held) restored++;
+    return held;
+  };
+  const r = gradeCourse(world, lap, { from: 300, to: lap.length, keep: [], append: true, sigma: 15, slopeSigma: 20, hold });
+  return { ...r, restored };
 }

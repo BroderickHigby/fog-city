@@ -3,7 +3,7 @@
   "Bayview Hunters Point": { "font": "sairastencilone", "color": "#ffd9a8", "why": "the stencils of the shipyard" },
   "Bernal Heights": { "font": "caveatbrush", "color": "#ffe9a6", "why": "a hand-painted village sign" },
   "Castro/Upper Market": { "font": "limelight", "color": "#ffe37a", "glow": "#ff4fa0", "why": "the theater marquee" },
-  "Chinatown": { "font": "mashanzheng", "color": "#ffe2a0", "stroke": 0.012, "why": "a Chinese brush hand" },
+  "Chinatown": { "font": "lxgwwenkaitc", "file": "LXGWWenKaiTC-Bold.ttf", "color": "#ffe2a0", "stroke": 0.012, "why": "a brush hand in the traditional characters of the gate and the street signs: 華埠 is what Chinatown calls itself" },
   "Excelsior": { "font": "lilitaone", "color": "#ffd166", "why": "a diner sign" },
   "Financial District/South Beach": { "font": "cinzel", "axes": { "wght": 700 }, "color": "#f2e6c4", "why": "letters cut in the stone of a bank" },
   "Glen Park": { "font": "amarante", "color": "#dff3b8", "stroke": 0.012, "why": "Art Nouveau leaves, for the canyon" },

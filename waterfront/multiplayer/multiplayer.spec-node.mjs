@@ -82,11 +82,12 @@ test('another car is drawn between its messages, a moment in the past, whatever 
   const at = track.sample(304);
   assert.ok(Math.abs(at.x - (1 + (124 - 66) / 66)) < 1e-9);
   assert.equal(at.stale, false);
-  // past the newest place the car runs on along its heading (east), then stands
+  // past the newest place the car runs on along its heading (east), slowing, then stands
+  const ran = (ms) => SMOOTH.runOnFadeMs * (1 - Math.exp(-ms / SMOOTH.runOnFadeMs)) / 1000;
   const on = track.sample(304 + SMOOTH.delayMs + 100);
-  assert.ok(Math.abs(on.x - (4 + 15 * 0.1)) < 1e-6 && on.speed === 15);
+  assert.ok(Math.abs(on.x - (4 + 15 * ran(100))) < 1e-6 && on.speed === 15);
   const stood = track.sample(304 + 5000);
-  assert.ok(Math.abs(stood.x - (4 + 15 * SMOOTH.runOnMs / 1000)) < 1e-6 && stood.speed === 0 && stood.stale);
+  assert.ok(Math.abs(stood.x - (4 + 15 * ran(SMOOTH.runOnMs))) < 1e-6 && stood.speed === 0 && stood.stale);
 });
 
 test('a heading turns the short way round, a reset is a jump, and the room\'s first word stands still', () => {
@@ -398,4 +399,75 @@ test('the name above another player\'s car shows beside it too, never larger on 
   // (a player across the city still has a readable tag: owner, 2026-12-29 "be able to see other players")
   assert.ok(CAR_VIEW.tagTo >= 5000);
   assert.ok(onScreen(3000) > .03);
+});
+
+test('a lobby track draws nearer the present once its sender speeds up, without a jump', () => {
+  // 6 a second at 40 m/s (about 90 mph), then 15 a second: the delay falls from 380 ms toward two gaps and a margin.
+  const track = createTrack({ delayMs: 380, minDelayMs: SMOOTH.delayMs });
+  const pose = (t) => ({ x: 0.04 * t, y: 0, z: 0, heading: 0, speed: 40, lateral: 0, pitch: 0, roll: 0, steer: 0 });
+  let t = 1000;
+  for (; t < 4000; t += 1000 / 6) track.push(t, pose(t), 0, t + 50);
+  track.sample(t + 50);
+  assert.equal(track.delayMs, 380);
+  let last = null, biggest = 0;
+  for (let now = t; now < t + 4000; now += 1000 / 60) {
+    if (Math.round(now) % 67 < 17) track.push(now, pose(now), 0, now + 50);
+    const at = track.sample(now + 50);
+    if (last !== null) biggest = Math.max(biggest, Math.abs(at.x - last));
+    last = at.x;
+  }
+  const want = 2 * 1000 / 15 + SMOOTH.marginMs;
+  assert.ok(track.delayMs < want + 15, `delay ${track.delayMs} ms`);
+  assert.ok(biggest < 40 * 1.3 / 60 + 0.2, `largest step ${biggest} m in one frame`); // never more than a frame's drive and a little
+});
+
+test('a track without a floor keeps its fixed delay', () => {
+  const track = createTrack();
+  for (let t = 1000; t < 2000; t += 67) track.push(t, { x: t, y: 0, z: 0, heading: 0, speed: 0, lateral: 0, pitch: 0, roll: 0, steer: 0 }, 0, t);
+  track.sample(2000);
+  assert.equal(track.delayMs, SMOOTH.delayMs);
+});
+
+test('a near driver sending 30 a second is drawn about 107 ms in the past, not 140 or 380', () => {
+  const track = createTrack({ delayMs: 380, minDelayMs: SMOOTH.nearDelayMs });
+  const pose = (t) => ({ x: 0.076 * t, y: 0, z: 0, heading: 0, speed: 76, lateral: 0, pitch: 0, roll: 0, steer: 0 });
+  for (let t = 1000; t < 6000; t += 1000 / 30) { track.push(t, pose(t), 0, t + 40); track.sample(t + 40); }
+  assert.ok(Math.abs(track.delayMs - (2 * 1000 / 30 + SMOOTH.marginMs)) < 2, `delay ${track.delayMs} ms`);
+});
+
+test('a near driver whose page stalls is drawn slowing and catching up: never ahead of where it is, never stepping back', () => {
+  // The other page as the game runs it: frames at 60 Hz, a 60 Hz fixed step, each frame's time cut to 0.16 s, the sim
+  // clock stamped on each place (set to the wall past 250 ms), 30 places a second, at 67 m/s (150 mph) east. Its main
+  // thread stops for 300 ms twice and 200 ms once, as a busy Mac's does (MacBook test, issue 832: the car stepped back).
+  const track = createTrack({ delayMs: SMOOTH.delayMs, minDelayMs: SMOOTH.nearDelayMs });
+  const DT = 1000 / 60, v = 67, net = 30, stalls = [[3000, 300], [4200, 200], [6000, 300]];
+  const truth = [], inbox = [];
+  let x = 0, sim = 0, acc = 0, ticks = 0, last = 0;
+  for (let w = 0; w < 12_000; w += DT) {
+    const s = stalls.find(([at]) => w >= at && w - DT < at);
+    if (s) w += s[1];
+    acc += Math.min(w - last, 160); last = w;
+    while (acc >= DT) {
+      acc -= DT; ticks++; sim += DT; x += v * DT / 1000;
+      if (ticks % 2 === 0) { if (Math.abs(w - sim) > 250) sim = w; inbox.push({ at: w + net, c: Math.round(sim), x }); }
+    }
+    truth.push([w, x]);
+  }
+  const at = (w) => { let i = 0; while (i + 1 < truth.length && truth[i + 1][0] <= w) i++; return truth[i][1]; };
+  let prev = null, ahead = 0, back = 0, behind = 0;
+  for (let now = 5; now < 12_000; now += DT) {
+    while (inbox.length && inbox[0].at <= now) { const m = inbox.shift(); track.push(m.c, { x: m.x, y: 0, z: 0, heading: Math.PI / 2, speed: v, lateral: 0, pitch: 0, roll: 0, steer: 0 }, 0, m.at); }
+    const p = track.sample(now);
+    if (!p || now < 1000) continue;
+    ahead = Math.max(ahead, p.x - at(now));
+    if (prev !== null) back = Math.max(back, prev - p.x);
+    prev = p.x;
+    if (now > 11_000) behind = Math.max(behind, at(now) - p.x);
+  }
+  assert.ok(back < 0.01, `stepped back ${back.toFixed(2)} m`);
+  // (the first stall cannot be seen coming: the car runs on, slowing, at most its speed times runOnFadeMs; the later ones are met by a longer delay)
+  assert.ok(ahead < v * SMOOTH.runOnFadeMs / 1000, `drawn ${ahead.toFixed(1)} m ahead of where it was`);
+  // (back to two near gaps, the margin and the network's 30 ms behind, give or take a frame's drive)
+  const settled = (2 * 1000 / 30 + SMOOTH.marginMs + net) * v / 1000 + v * DT / 1000;
+  assert.ok(behind < settled, `still ${behind.toFixed(1)} m behind 5 s after the last stall, against ${settled.toFixed(1)}`);
 });
