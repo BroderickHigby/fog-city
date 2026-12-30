@@ -3258,7 +3258,7 @@ async function start() {
     // (the controls row at the bottom middle, owner 2026-12-30: what drives now, by the buttons of what the player holds: control-hints/bar.js)
     const gunOut = Boolean(gunplay?.armed);
     controlBar.update({ show: $('options').hidden && !scripted && !empty && !aboard && !wrecks.busy() && !handlingDoor && (Boolean(walking.player) || mode === 'driver'),
-      onFoot: Boolean(walking.player), race: race.racing() || race.locked(), rockets: race.racing() && Boolean(rockets?.armed?.()), gun: gunOut, reloads: Boolean(gunplay?.reloads), trainer: trainer.connected(),
+      onFoot: Boolean(walking.player), race: race.racing() || race.locked(), canLeave: race.locked() && race.canLeave(car), rockets: race.racing() && Boolean(rockets?.armed?.()), gun: gunOut, reloads: Boolean(gunplay?.reloads), trainer: trainer.connected(),
       gears: trainer.dpad() && !walking.player && !gunOut && !resetHint.shown }, holding(), controlHints.info().kind);
     flown = car.grounded || walking.player ? 0 : flown + DT;
     if (!walking.player && !aboard && !someone && thrownOut(before, advanced, contacts)) throwOut(before);

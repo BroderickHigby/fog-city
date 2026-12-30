@@ -29,6 +29,7 @@ test('a trainer: "Pedal to go" in place of the gas, and the D-pad gears while th
 test('a race: the rocket when armed, and no Get out', () => {
   assert.equal(text(barChips({ ...drive, race: true, rockets: true }, 'pad')), 'RT Gas · LT Brake · RB Drift · A Boost · X Rocket');
   assert.equal(text(barChips({ ...drive, race: true }, 'keys')), 'W Gas · S Brake · Space Drift · Shift Boost');
+  assert.equal(text(barChips({ ...drive, race: true, canLeave: true }, 'pad')), 'RT Gas · LT Brake · RB Drift · A Boost · Y Get out', 'the race lets him out to take Dax\'s car');
 });
 
 test('a gun out: shoot, reload and put away, in the car and on foot; the gun line is never repeated', () => {
