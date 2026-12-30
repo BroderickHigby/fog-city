@@ -16,7 +16,7 @@
   // "ai": { "binding": "AI" },
   // "send_email": [{ "name": "OWNER_MAIL" }],
   "vars": {
-    "ALLOWED_ORIGINS": "https://fogcity.fun,https://www.fogcity.fun",
+    "ALLOWED_ORIGINS": "https://fogcity.fun,https://www.fogcity.fun,https://fog-city-preview.broderickhigby.workers.dev,fogcity-game://local",
     "GITHUB_REPO": "BroderickHigby/fog-city",
     "PUBLIC_URL": "https://fog-city-feedback.broderickhigby.workers.dev",
     "MAIL_FROM": "requests@fogcity.fun"

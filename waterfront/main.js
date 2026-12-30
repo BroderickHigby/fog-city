@@ -2757,7 +2757,7 @@ async function start() {
   $('voices').onclick = () => markVoices(setVoicesOn(!voicesOn()));
   markVoices();
   $('menu').onclick = () => menu($('options').hidden);
-  // Players' requests (issue 721): the mic button beside Menu, off until the owner turns it on (?feedback=1 to try it).
+  // Players' requests (issue 721): the mic button beside Menu (?feedback=0 hides it).
   const feedback = mountFeedbackButton($('menu').parentElement, feedbackSettings(params), {
     opened: () => menu(false),
     closed: () => { if (mode !== 'intro' && $('options').hidden) $('world').focus({ preventScroll: true }); },

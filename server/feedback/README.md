@@ -39,10 +39,14 @@ running (it asked for work in the last 15 minutes): 60 minutes per request ahead
 
 ## Status
 
-- The button is **off**: `FEEDBACK.on` in `waterfront/feedback/button.mjs`. Try it with `?feedback=1`.
-- The Worker is **not deployed**. See `cloudflare/wrangler.jsonc` for the steps.
-- Speech to text defaults to the browser's own (free; Chrome, Edge and Safari; the browser maker hears the
-  audio). `speech: 'server'` records instead and sends it to Workers AI Whisper (needs the `ai` binding).
+- Step 1 (Dec 30): the button is **on** for mouse and keyboard players (`FEEDBACK.on`); touch-first screens
+  keep it off unless `?feedback=1`; `?feedback=0` hides it. Requests are stored, cleaned and limited, and the
+  player is thanked with no promise of a time or a fix (no Mac is working the queue yet).
+- Read new requests with `pnpm feedback` (token from the environment or the Mac's Keychain).
+- Step 2: the Mac fixer and the owner's Allow email, once the fixer's macOS user and the Cloudflare email check
+  are done.
+- Speech to text is the browser's own (free; Chrome, Edge and Safari; some browsers send the sound to their
+  maker). `speech: 'server'` records instead and sends it to Workers AI Whisper (needs the `ai` binding).
 
 ## Try it locally
 

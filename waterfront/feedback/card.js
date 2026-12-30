@@ -98,9 +98,9 @@ export function createFeedbackCard({ anchor, settings, hooks = {}, fetchImpl = (
       el('h2', { textContent: 'Tell us about Fog City' }),
       kinds,
       el('p', { textContent: 'Say it in up to 30 seconds. You can also start with "bug", "feature request" or "question".' }),
-      el('ul', {}, el('li', { textContent: 'Your words (not your voice) are read by us and by an AI, and may become a public request on GitHub.' }),
-        el('li', { textContent: 'Please do not say your name, email, phone number or address.' }),
-        el('li', { textContent: 'The recording is not kept.' })),
+      el('ul', {}, el('li', { textContent: 'We get only your words, never your voice. We and an AI read them, and they may become a public request on GitHub.' }),
+        el('li', { textContent: 'Your browser turns your speech into text. Some browsers send the sound to their maker to do that.' }),
+        el('li', { textContent: 'Please do not say your name, email, phone number or address.' })),
       el('div', { className: 'fb-row' }, record, el('button', { type: 'button', textContent: 'Type instead', onclick: () => review('') })),
       canSpeak ? err : el('p', { className: 'fb-note', textContent: 'This browser cannot turn speech into text. You can type instead.' }),
     );

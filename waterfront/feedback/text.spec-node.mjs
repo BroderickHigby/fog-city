@@ -69,3 +69,16 @@ test('a player can say what it is first (issue 721)', async () => {
   assert.deepEqual(kindFromSpeech('question: how do I drift'), { kind: 'question', text: 'How do I drift' });
   assert.deepEqual(kindFromSpeech('add more bugs to the park'), { kind: null, text: 'add more bugs to the park' });
 });
+
+test('the button is on for mouse and keyboard players, off on touch-first screens unless asked, and ?feedback=0 hides it', async () => {
+  const { feedbackSettings, FEEDBACK } = await import('./button.mjs');
+  const q = (s) => new URLSearchParams(s);
+  assert.equal(FEEDBACK.on, true);
+  assert.equal(feedbackSettings(q(''), FEEDBACK, false).on, true);
+  assert.equal(feedbackSettings(q('feedback=0'), FEEDBACK, false).on, false);
+  assert.equal(feedbackSettings(q(''), FEEDBACK, true).on, false);
+  assert.equal(feedbackSettings(q('feedback=1'), FEEDBACK, true).on, true);
+  assert.equal(feedbackSettings(q('feedbackUrl=http://localhost:8790'), FEEDBACK, false).url, 'http://localhost:8790');
+  assert.equal(feedbackSettings(q('feedbackUrl=https://evil.example/'), FEEDBACK, false).url, FEEDBACK.url, "a shared link cannot send players' words elsewhere");
+  assert.equal(feedbackSettings(q('feedbackUrl=https://x.broderickhigby.workers.dev.evil.example'), FEEDBACK, false).url, FEEDBACK.url);
+});

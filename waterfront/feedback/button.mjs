@@ -1,21 +1,25 @@
 // The top-right mic button for players' requests (issue 721). Only the button is made at start;
 // the card, its styles and the microphone code load on the first press (test 9: no start-up work).
 //
-// Off until the owner turns it on: FEEDBACK.on, or ?feedback=1 to try it. ?feedbackUrl= points it
-// at another server (a local one: `node server/feedback/main.mjs`).
+// On for everyone (the owner, Dec 29 2026); ?feedback=0 hides it. ?feedbackUrl= points it at another
+// server (a local one: `node server/feedback/main.mjs`).
 
 export const FEEDBACK = Object.freeze({
-  on: false,
+  on: true,
   url: 'https://fog-city-feedback.broderickhigby.workers.dev',
   // 'browser': the browser's own speech to text (Chrome, Edge, Safari); others type.
   // 'server': record, then the feedback server transcribes (needs its AI binding).
   speech: 'browser',
 });
 
-export function feedbackSettings(params, base = FEEDBACK) {
-  const on = params.get('feedback') === '1' || (base.on && params.get('feedback') !== '0');
+/** Touch-first screens (tablets) keep their crowded top bar for now; ?feedback=1 still shows the button there. */
+const touchFirst = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+
+export function feedbackSettings(params, base = FEEDBACK, touch = touchFirst()) {
+  const on = params.get('feedback') === '1' || (base.on && params.get('feedback') !== '0' && !touch);
   const asked = params.get('feedbackUrl');
-  const url = asked && /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?)/.test(asked) ? asked.replace(/\/$/, '') : base.url;
+  // (only the owner's own Workers or this machine: a shared link must not send players' words elsewhere)
+  const url = asked && /^(https:\/\/[\w-]+\.broderickhigby\.workers\.dev|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)\/?$/.test(asked) ? asked.replace(/\/$/, '') : base.url;
   const speech = ['browser', 'server'].includes(params.get('feedbackSpeech')) ? params.get('feedbackSpeech') : base.speech;
   return { on, url, speech };
 }

@@ -5,13 +5,17 @@
 //   node scripts/feedback/review.mjs rejected | posted | all
 //   node scripts/feedback/review.mjs approve <group>     also reject, reopen
 //
-// FEEDBACK_ADMIN_TOKEN (the Worker's ADMIN_TOKEN secret) comes from the environment only and is never
-// printed. FEEDBACK_URL defaults to the hosted server.
+// FEEDBACK_ADMIN_TOKEN (the Worker's ADMIN_TOKEN secret) comes from the environment, or on a Mac from the
+// Keychain (service "fog-city-feedback-admin"), and is never printed. FEEDBACK_URL defaults to the hosted server.
+//   security add-generic-password -a "$USER" -s fog-city-feedback-admin -w     (asks for it, hidden)
 const URL_BASE = (process.env.FEEDBACK_URL ?? 'https://fog-city-feedback.broderickhigby.workers.dev').replace(/\/$/, '');
-const token = process.env.FEEDBACK_ADMIN_TOKEN ?? '';
+import { spawnSync } from 'node:child_process';
+const fromKeychain = () => process.platform === 'darwin'
+  ? (spawnSync('security', ['find-generic-password', '-s', 'fog-city-feedback-admin', '-w'], { encoding: 'utf8' }).stdout ?? '').trim() : '';
+const token = process.env.FEEDBACK_ADMIN_TOKEN || fromKeychain();
 const clean = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '?');
 
-if (token.length < 24) { console.error('Set FEEDBACK_ADMIN_TOKEN (24+ characters).'); process.exit(2); }
+if (token.length < 24) { console.error('Set FEEDBACK_ADMIN_TOKEN (24+ characters), or keep it in the Keychain (see the top of this file).'); process.exit(2); }
 if (!/^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)/.test(URL_BASE)) { console.error('FEEDBACK_URL must be https (or this machine).'); process.exit(2); }
 const headers = { authorization: 'Bearer ' + token, 'content-type': 'application/json' };
 const [first = 'open', second] = process.argv.slice(2);

@@ -136,8 +136,9 @@ export function createFeedbackApp({ store, config, github = null, transcribe = n
       const what = kind === 'bug' ? 'this bug' : 'your idea';
       return { text: `We're on it! We're checking ${what} right now. If it's a good fit for Fog City, a fix could be ready in ${when}.`, eta: when };
     }
-    if (kind === 'question') return { text: 'Thanks for asking! We read every question.', eta: null };
-    return { text: kind === 'bug' ? 'Thanks for the report! We check every one, and real bugs get fixed.' : 'Thanks for the idea! We check every one, and good ones get built.', eta: null };
+    // (no promise of a time or a fix here: nothing may be working on it yet)
+    const what = { bug: 'bug report', question: 'question' }[kind] ?? 'idea';
+    return { text: `Thanks! We got your ${what}, and we read every one.`, eta: null };
   }
 
   /** The owner's Mac asks for its next step: publish an allowed fix, evaluate a new request, or build an accepted one. */
