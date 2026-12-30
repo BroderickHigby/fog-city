@@ -94,6 +94,23 @@ function openAtPauses(path, name, pause, text) {
   return { pauses: pauses.length, open: [...open].sort(), early: [...early].sort() };
 }
 
+/** What the page tells a test robot (`window.__x = ...`) can be asked at any moment of the start: the names in such a report that `name` makes only
+ *  after its next pause. (In a `try` they are no fault: the report leaves them out.) */
+function openReports(path, name, pause, text) {
+  const { file, made } = read(path, text), open = new Set();
+  let build = null, reports = 0;
+  file.forEachChild((node) => { if (ts.isFunctionDeclaration(node) && node.name.text === name) build = node; });
+  const lines = build.body.statements, pauses = lines.filter((line) => line.getText(file) === pause);
+  for (const line of lines) (function look(node, told) {
+    if (ts.isTryStatement(node)) return;
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && /^window\.__/.test(node.left.getText(file))) { told = true; reports++; }
+    const at = told && made(node), next = at && pauses.find((rest) => rest.pos > line.pos);
+    if (next && at.pos >= next.pos && at.end <= build.body.end) open.add(node.text);
+    node.forEachChild((child) => look(child, told));
+  })(line, false);
+  return { reports, open: [...open].sort() };
+}
+
 test('a part near the start uses nothing that main.js makes only later', () => {
   const { calls, found } = tooEarly(MAIN);
   assert.ok(calls >= 10, `${calls} parts looked at`);
@@ -148,4 +165,15 @@ test('that rule sees a name that a function reaches through another one, and not
   for (const line of ['load().then(() => rain);', 'load().then(() => { wet(); });', '(async () => { await load(); wet(); })();', 'async function go() { await load(); wet(); } go();',
     'queueMicrotask(() => wet());', 'new Promise((done) => done(rain));']) assert.deepEqual(open(line), { pauses: 2, open: ['rain'], early: ['rain'] }, line);
   assert.deepEqual(open('load().then(() => { button.onclick = () => rain; });'), { pauses: 2, open: ['rain'], early: [] });
+});
+
+test('a test robot can ask the page how far the start is, at any moment', () => {
+  const { reports, open } = openReports(MAIN, 'start', 'await pause();');
+  assert.ok(reports > 3, `${reports} reports`);
+  assert.deepEqual(open, []); // (2026-12-30: window.__fcLoad.info() threw until the start queue was made, just when a start hung there)
+  const start = (line) => `async function start() {\n  ${line}\n  await pause();\n  const rain = 1;\n  return rain;\n}\n`, of = (line) => openReports(MAIN, 'start', 'await pause();', start(line)).open;
+  assert.deepEqual(of('window.__sky = { info: () => ({ rain }) };'), ['rain']);
+  assert.deepEqual(of('window.__sky = { info: () => { try { return rain; } catch { return null; } } };'), []);
+  assert.deepEqual(of('window.__sky = { info: () => ({ rain: 2 }) };'), []);
+  assert.deepEqual(of('const sky = () => rain;'), []);
 });
