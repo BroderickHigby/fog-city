@@ -44,6 +44,8 @@ import { sizeHandheld } from './handheld-frame.js';
 import { deliveryStats } from './deliveries.js';
 import { installFastSkinnedSphere } from '../../src/render/skinned-points.ts';
 import { BEAT_MS, createGeometryRelease } from './geometry-release.js';
+import { loadListPacker } from './sleep-lists.js';
+import { createPictureSleep } from './sleep-pictures.js';
 import { lookSettings } from '../look/settings.js';
 
 
@@ -203,6 +205,26 @@ export function stripsAllowed(params) {
   return params.get('texStrips') !== '0';
 }
 
+/** Packing what waits in the page, the shapes before their first draw (geometry-release.js) and the pictures that the page has
+ *  painted (sleep-pictures.js): the most of a frame it takes (ms), also where frames are long, and when its code is asked for. */
+const SLEEP_MS = 4, SLEEP_CODE_AFTER_MS = 2000;
+export function letSleep(kinds) {
+  if (!kinds.length) return;
+  setTimeout(() => { loadListPacker().then((packer) => { for (const { it, check } of kinds) it.sleepWith(packer, { check }); }).catch((error) => console.warn('Shapes and pictures stay awake', error)); }, SLEEP_CODE_AFTER_MS);
+  const line = [...kinds];
+  const frame = () => {
+    requestAnimationFrame(frame);
+    // (behind the loading picture every millisecond belongs to the start)
+    const seen = !phase.settling, one = seen ? line.find(({ it }) => it.sleepy()) : null, room = one ? phase.room('sleeping shapes', SLEEP_MS) : 0;
+    let took = 0;
+    // One kind in a frame, in turn: a first step is taken however long it is, and two of them could be over the limit.
+    for (const kind of line) took += kind.it.sleep(kind === one ? room : 0, seen);
+    if (room > 0) line.push(...line.splice(line.indexOf(one), 1));
+    if (took > 0) phase.spend(took);
+  };
+  requestAnimationFrame(frame);
+}
+
 export function installAirPerf({ renderer, look }) {
   if (typeof window === 'undefined') return null;
   const params = new URLSearchParams(location.search);
@@ -214,21 +236,28 @@ export function installAirPerf({ renderer, look }) {
   const looksAround = !pageQuality.cinema && !pageQuality.handheld && !params.has('trailer') && params.get('lookAround') !== '0';
   const around = installLookAroundDraws({ renderer, enabled: looksAround });
   const shaderGate = installShaderGate({ renderer, lookAround: looksAround, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('shaderGate') !== '0' });
+  // (a phone or tablet: what the page has painted itself sleeps packed once the chip has it: sleep-pictures.js)
+  const paintedSleep = params.get('canvasSleep') ?? '1', pictures = pageQuality.handheld && paintedSleep !== '0' ? createPictureSleep() : null;
   const textureGate = installTextureGate({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('texGate') !== '0', evict: params.get('texEvict') !== '0', far: params.get('texFar') !== '0', strips: stripsAllowed(params), // (on since 2026-12-04: 16 frozen views on a real GPU matched; ?texFar=0 turns it off)
     farM: Number(params.get('texFar')) >= 50 ? Number(params.get('texFar')) : pageQuality.handheld ? HANDHELD_FAR_M : undefined, // (?texFar=1: on at the default distance; 50 or more: that many metres)
     halve: (pageQuality.level === 'low' || (pageQuality.level === 'medium' && params.get('texHalf') === '1')) && params.get('texHalf') !== '0', // (air-perf 3: half-size large maps; 2026-12-03: Low only, Medium on ?texHalf=1)
     capPx: pageQuality.handheld ? handheldTexturePx(params) : 0, dataPx: pageQuality.handheld ? handheldDataPx(params) : 0, // (a phone or tablet at Low: no picture is decoded larger: device-profile.mjs)
-    keepMs: numberFrom(params, 'texKeep'), openMB: numberFrom(params, 'texOpen') }); // (for measurements: how long a picture stays open after its upload, and the MB of open pictures where decodes wait)
+    keepMs: numberFrom(params, 'texKeep'), openMB: numberFrom(params, 'texOpen'), canvasFar: pageQuality.handheld && params.get('canvasFar') !== '0', pictures }); // (for measurements: how long a picture stays open after its upload, and the MB of open pictures where decodes wait)
   around.install();
   phase.leftOut = around.leftOut;
   // (the page lets the people's pictures go once the graphics chip holds them, on every device: ?crowdFree=0 keeps them)
   if (params.get('crowdFree') !== '0') saveCrowdMemory({ side: pageQuality.handheld ? HANDHELD_CROWD_PX : undefined, releaseBytes: true });
   // (a phone or tablet at Low: the page lets a shape's numbers go once the graphics chip holds them: geometry-release.js)
-  const shapes = (params.get('geomFree') ?? (pageQuality.handheld ? '1' : '0')) !== '0' ? createGeometryRelease(renderer.getContext()) : null;
-  if (shapes) setInterval(() => shapes.beat(), BEAT_MS);
+  const sleeps = params.get('geomSleep') ?? '1';
+  const shapes = (params.get('geomFree') ?? (pageQuality.handheld ? '1' : '0')) !== '0' ? createGeometryRelease(renderer.getContext(), { thin: params.get('geomThin') !== '0', restMs: sleeps === '0' ? null : undefined }) : null;
+  if (shapes) setInterval(() => shapes.beat(undefined, !phase.settling), BEAT_MS);
   // After a lost graphics context: whether the page has to load again, because shapes or pictures were on the chip only.
   // (Pictures too since 2026-12-29: the texture gate closes them on a computer as well, and a game that "went on by itself" was black.)
   state.shapesLost = () => (shapes?.lost() ?? false) || crowdAtlasesReleased() > 0 || (textureGate.evicted ?? 0) > 0;
+  letSleep([shapes && sleeps !== '0' && { it: shapes, check: sleeps === 'check' }, pictures && { it: pictures, check: paintedSleep === 'check' }].filter(Boolean));
+  // (the detail pass reads every large shape once, by and by: it takes those first whose numbers leave the page soon, and they wait
+  // for it, as do those that came after its last look at the scene)
+  if (shapes) import('../../src/render/pass-cull.ts').then(({ cellReads }) => { cellReads.where = shapes.where; shapes.waitFor((list, at) => at > cellReads.listedAt || cellReads.wanted.has(list)); }).catch(() => {});
   const shadowProxies = installShadowProxies({ renderer, enabled: AIR_LITE && params.get('shadowProxy') !== '0' });
   installFastSkinnedSphere();
   const hiddenSkip = installHiddenMatrixSkip({ enabled: AIR_LITE && params.get('hiddenSkip') !== '0' }); // air-perf 3
@@ -250,7 +279,7 @@ export function installAirPerf({ renderer, look }) {
   state.busyFull = () => ((window.__loadGate?.fullLeft?.() ?? 0) > 0 ? 'full models' : (phase.leftOut?.handing ?? 0) > 0 ? 'hand-over' : null);
   // And along the way of the first half minute (first-stretch.mjs): its files, and each thing there drawn once out of view.
   state.busyAhead = () => ((window.__loadGate?.aheadLeft?.() ?? 0) > 0 ? 'files' : around.waitsAhead?.() ? 'things' : shaderGate.waitsSoon?.() ? 'programs' : null);
-  window.__airPerf = { info: () => ({ ...state, fit: undefined, wayBack: state.wayBack?.() ?? null, tries: qualityTries.info(), busy: state.busy(), busyNear: state.busyNear(), ahead: { ...around.ahead }, pixelRatio: renderer.getPixelRatio(), shadowEvery, loadStretch: Math.round((globalThis.__fcAirPhase?.stretch ?? 1) * 10) / 10, lookAround: { ...around.stats }, shaderGate: { ...shaderGate }, thrift: { ...thrift }, textureGate: { ...textureGate }, shadowProxies: { ...shadowProxies }, hiddenSkip: { ...hiddenSkip }, deliveries: { ...deliveryStats }, share: globalThis.__fcAirPhase?.purse?.() ?? null, shapesLost: state.shapesLost(), geometry: shapes?.info() ?? null }) };
+  window.__airPerf = { info: () => ({ ...state, fit: undefined, wayBack: state.wayBack?.() ?? null, tries: qualityTries.info(), busy: state.busy(), busyNear: state.busyNear(), ahead: { ...around.ahead }, pixelRatio: renderer.getPixelRatio(), shadowEvery, loadStretch: Math.round((globalThis.__fcAirPhase?.stretch ?? 1) * 10) / 10, lookAround: { ...around.stats }, shaderGate: { ...shaderGate }, thrift: { ...thrift }, textureGate: { ...textureGate }, shadowProxies: { ...shadowProxies }, hiddenSkip: { ...hiddenSkip }, deliveries: { ...deliveryStats }, share: globalThis.__fcAirPhase?.purse?.() ?? null, shapesLost: state.shapesLost(), geometry: shapes?.info() ?? null }), shapes, pictures }; // (shapes, pictures: for the tools that measure the page's memory)
   // The sun's shadow map is drawn on every frame. ?shadowEvery=2 on Medium draws it on every second frame
   // (a measurement flag, shadowEveryFor above): it was Medium's default until 2026-12-03 and made moving cars flicker.
   const shadowEvery = shadowEveryFor({ level: pageQuality.level, cinema: pageQuality.cinema, trailer: params.has('trailer'), flag: params.get('shadowEvery') });

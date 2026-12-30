@@ -7,8 +7,10 @@
 //   - the side of a surface that is drawn. Paint without light and shadows never ask for it. A lit surface asks which way it is
 //     looked at, to turn its normal: seen from the front, and a one-sided surface is only drawn from there, the answer is
 //     "times 1", so it can have the text of a two-sided one.
-// And one change more: a program that the page has made already, from the list of the start's programs, is taken as it is
-// (air-perf/ready-made.mjs), and set up before three.js reads it: it may have a pixel text together with others.
+// And three changes more: a program that the page has made already, from the list of the start's programs, is taken as it is
+// (air-perf/ready-made.mjs), and set up before three.js reads it: it may have a pixel text together with others. And before three.js
+// uploads a list it asks for what goes to the chip, so that one which waits in a short or packed form needs no list of its own in
+// the page (air-perf/geometry-release.js).
 // waterfront/build.mjs changes these lines in the built game. Each has to be there exactly as often as said, or the build stops:
 // a new three.js has to be looked at again. The dev server and the unit tests keep three.js as it is.
 
@@ -62,6 +64,7 @@ export const THRIFT = [
   ["flipSided: material.side === BackSide,", 1, "flipSided: shaderID !== 'depth' && shaderID !== 'distance' && material.side === BackSide,"],
   ['	const program = gl.createProgram();\n', 1, ''], // (further down, where its texts are known)
   [MAKES, 1, TAKES],
+  ['		const array = attribute.array;\n		const usage = attribute.usage;\n', 1, '		const array = attribute.fcForChip?.( gl ) ?? attribute.array;\n		const usage = attribute.usage;\n'],
   ['	function onFirstUse( self ) {\n\n		// check', 1, '	function onFirstUse( self ) {\n\n		fcMade?.begin?.();\n		// check'],
 ];
 

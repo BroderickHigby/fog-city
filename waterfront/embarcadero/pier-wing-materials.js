@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { SKY_PARS, SKY_FUNCS } from '../art/sky.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { dropGeometry } from '../../src/render/drop-geometry.ts';
 
 const textureFiles = {
   cloth: [
@@ -206,7 +207,7 @@ export function finishPierWing(group,builders,leaves,skyUniforms,entrance=false)
     }
   };
   group.userData.dispose=()=>{
-    for (const child of group.children) child.geometry.dispose();
+    for (const child of group.children) dropGeometry(child.geometry);
     for (const material of Object.values(materials)) material.dispose();
     for (const texture of textures) texture.dispose();
   };

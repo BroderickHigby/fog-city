@@ -3,6 +3,7 @@ import {agricultureKit} from './agriculture-materials.js';
 import {applyPierNineStoneCoating,pierNineStoneMaps} from './pier-nine-south.js';
 import {pier19,P19,local19} from './pier-nineteen-south-site.mjs';
 import {arch19 as s,facadeDepth,gateDepth,archRoof,aisleY,archCrest,isTower,archTopStations,archGrade} from './pier-nineteen-gate-site.mjs';
+import { dropGeometry } from '../../src/render/drop-geometry.ts';
 
 const C=s.centre,R=s.radius,A=C-R,B=C+R,H=s.spring;
 const ivory=0xe2e1d7,light=0xe9e7dc,shadow=0xb9bcb3,iron=0x535957;
@@ -402,6 +403,6 @@ export function createPierNineteenGate(ground=()=>s.grade){
     mesh.castShadow=key!=='clerestory'&&key!=='lamp';mesh.receiveShadow=true;group.add(mesh);
   }
   group.userData.setNight=v=>{night.value=T.MathUtils.clamp(v,0,1);m.lamp.emissiveIntensity=.23+4.8*night.value;m.clerestory.emissiveIntensity=.38+1.82*night.value;};
-  group.userData.dispose=()=>{for(const o of group.children)o.geometry.dispose();for(const material of Object.values(m))material.dispose();for(const t of textures)t.dispose();};
+  group.userData.dispose=()=>{for(const o of group.children)dropGeometry(o.geometry);for(const material of Object.values(m))material.dispose();for(const t of textures)t.dispose();};
   return group;
 }
