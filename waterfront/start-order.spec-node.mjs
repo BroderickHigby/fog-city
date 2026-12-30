@@ -28,7 +28,10 @@ function read(path, text = ts.sys.readFile(path)) {
   };
 }
 
-/** "name (line)" of all that build() and assign() of a startQueue.later(...) use at once and that the code declares only after it. */
+/** Is this function given to a promise, then(...) for example? The start rests between its parts, so such a function can run in the very next rest. */
+const soon = (node) => ts.isCallExpression(node.parent) && node.parent.arguments.includes(node) && /(^|\.)(then|catch|finally|queueMicrotask)$/.test(node.parent.expression.getText());
+
+/** "name (line)" of all that build() and assign() of a startQueue.later(...) use at once, or in the next rest, and that the code declares only after it. */
 function tooEarly(path, text) {
   const { file, line, made } = read(path, text), found = [];
   let calls = 0;
@@ -36,7 +39,7 @@ function tooEarly(path, text) {
     if (ts.isCallExpression(node) && node.expression.getText(file) === 'startQueue.later') {
       calls++;
       for (const part of node.arguments.slice(2, 4)) (function uses(inner) {
-        if (ts.isFunctionLike(inner) && inner !== part) return; // (a function of its own runs later)
+        if (ts.isFunctionLike(inner) && inner !== part && !soon(inner)) return; // (a function of its own runs later)
         const at = made(inner);
         if (at?.pos > node.end && !ts.isFunctionDeclaration(at)) found.push(`${inner.text} (${line(inner.getStart(file))})`);
         ts.forEachChild(inner, uses);
@@ -89,6 +92,9 @@ test('the rule sees the fault that it was made for', () => {
   assert.deepEqual(tooEarly(MAIN, start('r => { highway = r; r.setWeather(weather); }')).found, ['weather (3)']);
   assert.deepEqual(tooEarly(MAIN, start('r => { highway = r; }, r => r.setWeather(weather)')).found, []);
   assert.deepEqual(tooEarly(MAIN, start('r => { highway = r; r.later = () => weather; }')).found, []);
+  // (2026-12-30: Chinatown's signs asked for the weather as soon as they were warm. The start at the Ferry Building never opened)
+  assert.deepEqual(tooEarly(MAIN, start('r => { r.warm().then(() => { highway = r; r.setWeather(weather); }); }')).found, ['weather (3)']);
+  assert.deepEqual(tooEarly(MAIN, start('r => { r.warm().then(() => { highway = r; }); }')).found, []);
 });
 
 // What only a frame of the game, a key, or a part that is built after the first frame can ask for. All of them wait until the start is
