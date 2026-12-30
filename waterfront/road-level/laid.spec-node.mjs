@@ -84,7 +84,10 @@ test('a height is written with setHeight only: a line that writes into a list ma
   const own = new Set(['waterfront/city-surfaces/lincoln.mjs', 'src/sim/world.ts']), found = [], root = new URL('../../', import.meta.url);
   for (const dir of ['waterfront', 'src']) for (const file of readdirSync(new URL(dir, root), { recursive: true })) {
     if (!/\.(m?js|ts)$/.test(file) || /node_modules|spec-node|stations\.mjs/.test(file) || own.has(dir + '/' + file)) continue;
-    if (/\.heights\[[^\]]*\]\s*(=[^=]|[-+*]=|\+\+|--)/.test(readFileSync(new URL(dir + '/' + file, root), 'utf8'))) found.push(dir + '/' + file);
+    const text = readFileSync(new URL(dir + '/' + file, root), 'utf8'), write = '\\[[^\\]]*\\]\\s*(=[^=]|[-+*]=|\\+\\+|--)';
+    if (new RegExp('\\.heights' + write).test(text)) found.push(dir + '/' + file);
+    // (nor into a list that was taken out of a ground by its name: const { heights, nx } = ground)
+    else if (/\b(const|let)\s*(\w+\s*=[^;]*,\s*)?\{[^{}=]*\bheights\b(?!\s*:)[^{}]*\}\s*=/.test(text) && new RegExp('(^|[^.\\w])heights' + write, 'm').test(text)) found.push(dir + '/' + file);
   }
   assert.deepEqual(found, []);
 });

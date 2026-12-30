@@ -5,7 +5,8 @@ import { mapCoordinates } from "../../src/ui/navigation.ts";
 import { uiProjection } from "../../src/ui/projection.ts";
 import { createInitialState } from "../../src/sim/step.ts";
 import { buildWorld } from "../../src/sim/world.ts";
-import { decodeColliderPack, houseAt, housesMade, openColliderPack } from "../../src/sim/pack.ts";
+import { decodeColliderPack, houseAt, housesMade, openColliderPack, tileWithMore } from "../../src/sim/pack.ts";
+import type { TileCollider } from "../../src/sim/world.ts";
 import { encodeWorldColliders } from "../../pipeline/lib/world-colliders.ts";
 import type { RoadGraph } from "../../src/render/types.ts";
 import type { MapGeography, UiView } from "../../src/ui/types.ts";
@@ -83,6 +84,11 @@ it("draws a city whose houses are packed the same, and makes none of its houses 
   const sheets=[plain,packed].map(atlas=>{const target=canvas();paintAtlas(target.context as unknown as CanvasRenderingContext2D,atlas,{x:800,z:700},300,200);return target.context;});
   expect(sheets[1]!.lines.length).toBeGreaterThan(100);
   for(const list of ["moves","lines","rects","strokes"] as const)expect(sheets[1]![list]).toEqual(sheets[0]![list]);
+  // Houses built since the survey stand behind the packed ones of their tile, with corners finer than a centimeter: one of them touches a part of the town by less than that.
+  const more=[[979.9994,700.25,12],[640.1234,600.5678,9.5]].map(([x,z,w],i)=>({id:`new-${i}`,footprint:[[x!,z!],[x!+w!,z!],[x!+w!,z!+w!],[x!,z!+w!]] as [number,number][],baseY:3,topY:30+i})),grown=(list:readonly TileCollider[])=>new MapAtlas({roads,boundary:null,tiles:list.map((t,i)=>i===5?tileWithMore(t,more):t)});
+  const [plainGrown,packedGrown]=[grown(whole),grown(tiles)],edge=[620,540,979.9996,890] as const;
+  for(const at of [edge,box,all,wide])expect(drawn(packedGrown!.query(at))).toEqual(drawn(plainGrown!.query(at)));
+  expect(packedGrown!.query(edge).length).toBe(packed.query(edge).length+2);
   expect(made()).toBe(0);
   // A house that somebody else has asked for is drawn as it is now.
   const asked=houseAt(tiles[5]!,3),corner=asked.footprint[0]!;expect(made()).toBe(1);
