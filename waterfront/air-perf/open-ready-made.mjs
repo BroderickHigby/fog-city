@@ -4,7 +4,7 @@
 import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, SubtractEquation, ZeroFactor } from 'three';
 import { joinsTexts, LOOKING } from '../load-time/early-programs.mjs';
 import { readPrograms } from '../load-time/program-list.mjs';
-import { isAnswered, isAsked } from '../menu-starts/asked.mjs';
+import { isAnswered } from '../menu-starts/asked.mjs';
 import { photoHides } from '../menu-starts/loading-photo.mjs';
 import { askFirst, forgetAnswers } from './known-answers.mjs';
 import { phase } from './ready.js';
@@ -41,7 +41,7 @@ export function openReadyMade({ renderer, list, msaa, early = null, refused = ()
   if (!photo || options.get('photoWork') === '0') list = null;
   // (Safari's engine makes one program after the other in its graphics process, and each question waits for all of them)
   if (!(list || early) || options.get('programList') === '0' || navigator.vendor?.startsWith('Apple') || !askFirst(gl)) { delete globalThis.__fcMaking; return null; }
-  let maker = null, begun = false, rests = false, beat = null, open = true, go = (guess) => { maker.step({ guess, ...(isAsked() ? null : LOOKING) }); }; // (somebody still looks at the first page: few at a time)
+  let maker = null, begun = false, rests = false, beat = null, open = true, go = (guess) => { maker.step({ guess, ...(isAnswered() ? null : LOOKING) }); }; // (somebody still looks at the first page: few at a time)
   const made = {
     onDrawn: () => {}, stats: early?.stats ?? { at: null },
     adopt: (p) => maker?.adopt(p),

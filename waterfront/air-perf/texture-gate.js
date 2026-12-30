@@ -77,7 +77,7 @@
 // ?quality=cinema, ?trailer=, ?texGate=0. window.__airPerf.info().textureGate has its counts.
 import * as T from 'three';
 import { phase, settleShare } from './ready.js';
-import { isAsked } from '../menu-starts/asked.mjs';
+import { isAnswered } from '../menu-starts/asked.mjs';
 import { isMissed } from './look-around.js';
 import { createStripUploader, uploadCostMs } from './strip-upload.mjs';
 
@@ -562,7 +562,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   let sentMs = 0;
   // (not while the photo stands in front and the game waits for the city: its screen is still, and the wait must be short. Behind the start menu each
   // ms counts for two: that process draws the menu too, and a question of the game waited there for 0.1 s behind a row of pictures)
-  const charge = (texture, pixels) => { noteSent(); if (strip && !(phase.settling && isAsked())) sentMs += uploadCostMs(pixels, texture.colorSpace === T.SRGBColorSpace) * (phase.settling ? 2 : 1); };
+  const charge = (texture, pixels) => { noteSent(); if (strip && !(phase.settling && isAnswered())) sentMs += uploadCostMs(pixels, texture.colorSpace === T.SRGBColorSpace) * (phase.settling ? 2 : 1); };
   // (so many pieces of pictures have gone to the graphics process: who asks that one something waits for them, ready-made.mjs)
   const noteSent = () => { phase.sends = (phase.sends ?? 0) + 1; };
   /** On a phone three makes every picture as small as main.js says, in any draw. This one says itself that it needs more: only init() may send it. */
@@ -907,7 +907,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     const t0 = performance.now();
     const interval = t0 - lastFrameAt;
     // (behind the start menu a question to the graphics process waits for a gap between the pictures: ready-made.mjs hold)
-    const rests = t0 < phase.sendsAgainAt && !isAsked();
+    const rests = t0 < phase.sendsAgainAt && !isAnswered();
     if (!playable) {
       while (ready.length) {
         const { texture } = ready.shift();

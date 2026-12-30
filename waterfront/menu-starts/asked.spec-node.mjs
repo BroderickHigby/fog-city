@@ -1,6 +1,7 @@
 // The game loads behind the start menu before anybody asks for it (load-time/early-game.mjs). Until the press it answers no key and says nothing,
 // and what runs by itself waits until the start is through (asked.mjs).
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { ANSWER_MS, askForGame, cityStands, createGate, holdKeys, isAnswered, isAsked, offerGame, whenAnswered, whenAsked, whenStands } from './asked.mjs';
 
@@ -95,4 +96,14 @@ test('the press has its answer when a frame of the page was drawn after it, or a
     hidden.timers[0][0]();
     assert.equal(isAnswered(), true);
   });
+});
+
+test('work at full speed begins when the press has its answer on the screen, not with the press', () => {
+  // (in the frame of the press it would go to the graphics process in front of the loading photo, and that would show up to 0.7 s later)
+  const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const gates = readdirSync(new URL('../air-perf/', import.meta.url)).filter((file) => /\.m?js$/.test(file) && !file.includes('.spec-'));
+  assert.ok(gates.length > 20);
+  for (const file of gates) assert.doesNotMatch(read(`air-perf/${file}`), /\b(isAsked|whenAsked)\b/, file);
+  assert.match(read('main.js'), /if \(!isAnswered\(\)\) \{ airPhase\.share = MENU_SHARE; whenAnswered\(\(\) => \{ airPhase\.share = 1; \}\); \}/);
+  assert.match(read('load-time/early-programs.mjs'), /answered = isAnswered\b/);
 });

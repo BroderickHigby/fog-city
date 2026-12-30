@@ -62,7 +62,7 @@ import { createSidesGate } from './two-sides.mjs';
 import { toWay } from './first-stretch.mjs';
 import { inView, isMissed, mayPrepare, ofShownLandmark } from './look-around.js';
 import { HIDDEN_LARGE, standInFor, unseenPaints } from './soon-programs.mjs';
-import { isAsked } from '../menu-starts/asked.mjs';
+import { isAnswered } from '../menu-starts/asked.mjs';
 import { photoHides } from '../menu-starts/loading-photo.mjs';
 import { LOOKING } from '../load-time/early-programs.mjs';
 import { lookAround } from '../../src/render/look-around.ts';
@@ -377,7 +377,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   function makeMore(guess) {
     if (!photo || !photoUp()) return;
     // (while the start menu stands in front, few are on their way: a picture of the page waits for them)
-    made.step({ most: Math.max(0, (made.awaited ? BESIDE.atOnce : BESIDE.after) - links.flying), ahead: isAsked() ? BESIDE.ahead : LOOKING.ahead, used: (p) => drawn.has(p), guess, idle: () => { photo.readAhead(PHOTO_READ_MS, made.sees); }, asks: () => photo.asks(made.sees) });
+    made.step({ most: Math.max(0, (made.awaited ? BESIDE.atOnce : BESIDE.after) - links.flying), ahead: isAnswered() ? BESIDE.ahead : LOOKING.ahead, used: (p) => drawn.has(p), guess, idle: () => { photo.readAhead(PHOTO_READ_MS, made.sees); }, asks: () => photo.asks(made.sees) });
   }
   if (photo) {
     stats.photo = photo.stats; stats.links = links.stats;
@@ -585,7 +585,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     // (the first few tell what one costs here: nothing on a later visit. This is the only question that waits. The list's own draws tell it too)
     if (!listed() && probes.length < PROBES) { const t0 = performance.now(); gl.getError(); probes.push(performance.now() - t0); if (probes.length === PROBES) pace.guess(Math.max(0.1, probes.sort((a, b) => a - b)[PROBES >> 1])); }
   }
-  const probes = [], looks = createFirstLooks({ off: isAsked });
+  const probes = [], looks = createFirstLooks({ off: isAnswered });
   /** Once a frame while the photo is up. When it goes, the programs answer for themselves again, and the gate goes on as in a drive. */
   function photoFrame() {
     if (pictures !== photoPictures) { photoPictures = pictures; photo.picture(); looks.picture(); }
@@ -623,7 +623,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   };
   const waitsToo = (sc, material, object) => {
     // (behind the start menu too, before the press: the bushes of the parks came in one picture there, and it took 0.25 s)
-    if (!(driving || (pacedDrive && !isAsked())) || sc !== scene) return false;
+    if (!(driving || (pacedDrive && !isAnswered())) || sc !== scene) return false;
     const program = props.get(material).currentProgram;
     return (program === undefined || !drawn.has(program)) && !isMine(object);
   };

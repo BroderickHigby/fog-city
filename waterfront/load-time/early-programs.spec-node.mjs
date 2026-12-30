@@ -4,21 +4,21 @@ import { WebGLRenderer } from 'three';
 import { chip, of, state } from '../air-perf/ready-made.test-chip.mjs';
 import { CONTEXT_LADDER } from '../graphics-check/check.mjs';
 import { packTexts } from './program-list.mjs';
-import { LOOKING, PRESSED, asThree, createEarly, joinsTexts, madeAhead } from './early-programs.mjs';
+import { ANSWERED, LOOKING, asThree, createEarly, joinsTexts, madeAhead } from './early-programs.mjs';
 
 const HIGH = { level: 'high', cinema: false, handheld: false };
 const listOf = (...names) => ({ ...packTexts(['v', ...names]), states: [state()], programs: names.map((n, i) => [0, i + 1, 'position', 0]), photo: names.length });
 /** A first page: its canvases (the first one is for the graphics check only), its clock in the test's hand. */
 function page({ list = listOf('a', 'b', 'c', 'd', 'e'), quality = HIGH, params = new URLSearchParams(), step = 0, manualShadows = false } = {}) {
   const stage = chip(), made = [], turns = [], doc = { hidden: false };
-  let lost = false, pressed = false, t = 0;
+  let lost = false, answered = false, t = 0;
   const own = { isContextLost: () => lost, getExtension: (name) => (name === 'WEBGL_lose_context' ? { loseContext() { lost = true; } } : stage.gl.getExtension(name)) };
   const gl = new Proxy(stage.gl, { get: (o, name) => own[name] ?? o[name] }), tab = new EventTarget();
   const makeCanvas = () => { const canvas = { style: {}, asked: null, getContext(kind, how) { canvas.asked = [kind, how]; return gl; } }; made.push(canvas); return canvas; };
   const early = createEarly();
   const find = () => ({ ok: true, attributes: CONTEXT_LADDER[step], step, manualShadows });
-  const begin = () => early.begin({ list, quality, params, doc, page: tab, makeCanvas, find, pressed: () => pressed, later: (run, ms) => { turns.push([run, ms]); }, now: () => t });
-  return { ...stage, gl, made, turns, doc, tab, early, begin, lose() { lost = true; }, press() { pressed = true; }, next(after = 8) { t += after; const [run, ms] = turns.shift() ?? assert.fail('nobody comes by any more'); run(); return ms; } };
+  const begin = () => early.begin({ list, quality, params, doc, page: tab, makeCanvas, find, answered: () => answered, later: (run, ms) => { turns.push([run, ms]); }, now: () => t });
+  return { ...stage, gl, made, turns, doc, tab, early, begin, lose() { lost = true; }, answer() { answered = true; }, next(after = 8) { t += after; const [run, ms] = turns.shift() ?? assert.fail('nobody comes by any more'); run(); return ms; } };
 }
 
 test('the first page begins with the programs of its start, a few at a time, so that its own pictures come in between', async () => {
@@ -40,11 +40,11 @@ test('the first page begins with the programs of its start, a few at a time, so 
   }
 });
 
-test('after the press more goes out at once: nobody looks at the first page any more', async () => {
+test('when the press is answered on the screen more goes out at once: nobody looks at the first page any more', async () => {
   const names = Array.from({ length: 80 }, (_, i) => `p${i}`), p = page({ list: listOf(...names) });
   await p.begin();
-  p.press(); p.next();
-  assert.equal(of(p.log, 'link').length, PRESSED.most);
+  p.answer(); p.next();
+  assert.equal(of(p.log, 'link').length, ANSWERED.most);
   p.link(...names); p.done(); p.next(); p.done(); p.next();
   assert.ok(of(p.log, 'draw').length > 6);
 });

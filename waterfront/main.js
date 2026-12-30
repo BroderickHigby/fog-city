@@ -260,7 +260,7 @@ import { createCurtain, CURTAIN, photoForStart, QUIET, saysLoading } from './men
 import { coverGame, photoGone, photoHides } from './menu-starts/loading-photo.mjs';
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { createStartQueue, inView, warmPrograms, deferStartAllowed, HERE_M, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
-import { cityStands, isAsked, startBegins, startIsThrough, whenAsked, whenStands } from './menu-starts/asked.mjs';
+import { cityStands, isAnswered, isAsked, startBegins, startIsThrough, whenAnswered, whenAsked, whenStands } from './menu-starts/asked.mjs';
 import { onlineStartMs, pressedMs } from './menu-starts/online.js';
 import { pageQuality } from './load-time/quality.js';
 import { HANDHELD_CANVAS_PX, handheldTexturePx } from './device-profile.mjs';
@@ -440,7 +440,7 @@ async function start() {
     ? openReadyMade({ renderer, early, list: photoHides() ? window.__fcProgramList?.() : null, msaa: lookSettings(lookLevelFromParams(params)).msaa, refused: (why) => reportError('joined program refused', Error(why)) }) : null;
   await readyMade?.here;
   // (nobody has pressed yet: the menu answers between two frames, so each of them builds half as much: air-perf/ready.js)
-  if (!isAsked()) { airPhase.share = MENU_SHARE; whenAsked(() => { airPhase.share = 1; }); }
+  if (!isAnswered()) { airPhase.share = MENU_SHARE; whenAnswered(() => { airPhase.share = 1; }); }
   // Between two parts of the start: the programs have their turn, and behind the start menu, before anybody has pressed, the browser a pause (load-time/early-game.mjs).
   const rest = createRest(), pause = () => { readyMade?.turn(); return rest(); }, pieces = (steps) => inPieces(steps, pause);
   // (a phone or tablet at Low: three scales any larger picture down to this on upload; the texture gate already decodes

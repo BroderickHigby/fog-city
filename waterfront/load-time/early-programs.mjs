@@ -12,14 +12,15 @@
 import { askFirst, keepAnswers } from '../air-perf/known-answers.mjs';
 import { AT_ONCE, BESIDE, createReadyMade, EVERY_MS } from '../air-perf/ready-made.mjs';
 import { findContext } from '../graphics-check/check.mjs';
+import { isAnswered } from '../menu-starts/asked.mjs';
 import { lookLevelFromParams, lookSettings } from '../look/settings.js';
 import { readPrograms } from './program-list.mjs';
 import { gameParams, pageQuality } from './quality.js';
 
 /** So many programs are with the browser at once, and so much work for the graphics process is on its way (ms): two first draws on a Mac. */
 export const LOOKING = { most: 24, ahead: 70 };
-/** From the press on, while the game's code comes and runs. */
-export const PRESSED = { most: AT_ONCE, ahead: BESIDE.ahead };
+/** Once the press has its answer on the screen (the loading photo), while the game's code comes and runs. */
+export const ANSWERED = { most: AT_ONCE, ahead: BESIDE.ahead };
 /** The page is in the background: somebody looks again after (ms). */
 const AWAY_MS = 500;
 
@@ -47,8 +48,8 @@ export function createEarly() {
   /** The visitor goes on to another page. The browser may keep this one for its Back button. */
   const leaves = () => { if (its) letGo(); };
   return {
-    /** menu-starts/grid.js, once the first page stands. Resolves to true when it has begun. pressed(): the visitor wants the game (menu-starts/online.js). */
-    async begin({ list, quality = pageQuality, params = gameParams(), page = globalThis, doc = document, pressed = () => !doc.getElementById('play-assets'), makeCanvas = () => doc.createElement('canvas'), find = findContext, later = setTimeout, now = () => performance.now() }) {
+    /** menu-starts/grid.js, once the first page stands. Resolves to true when it has begun. answered(): the visitor has pressed and sees the loading photo (menu-starts/asked.mjs). */
+    async begin({ list, quality = pageQuality, params = gameParams(), page = globalThis, doc = document, answered = isAnswered, makeCanvas = () => doc.createElement('canvas'), find = findContext, later = setTimeout, now = () => performance.now() }) {
       if (over || its || !madeAhead(quality) || params.get('programList') === '0') return false;
       const programs = await list;
       if (!programs || over) return false;
@@ -67,7 +68,7 @@ export function createEarly() {
       const mine = its;
       (function turn() {
         if (its !== mine || gl.isContextLost() || !maker.left) return;
-        if (!doc.hidden) maker.step(pressed() ? PRESSED : LOOKING);
+        if (!doc.hidden) maker.step(answered() ? ANSWERED : LOOKING);
         later(turn, doc.hidden ? AWAY_MS : EVERY_MS);
       })();
       return true;
