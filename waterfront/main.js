@@ -3702,7 +3702,7 @@ async function start() {
   function drawOrBuild() {
     const rehearsal = !rehearsed && !isAsked();
     rehearsed = true;
-    airPhase.draws = !isAsked() && !rehearsal && pictureDue();
+    airPhase.draws = !isAsked() && !rehearsal && !(canvasCovered() && performance.now() < airPhase.sendsAgainAt) && pictureDue(); // (sendsAgainAt: a question waits for a gap, air-perf/ready-made.mjs)
     return rehearsal;
   }
   function nextFrame(ms) {

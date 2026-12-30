@@ -25,7 +25,8 @@ export const MAX_HOLD_MS = 25000;
  *  `place` counts how often the player was put in another part of the city behind the loading picture (main.js). */
 export const phase = (globalThis.__fcAirPhase ??= { settling: false, scale: 1, place: 0 });
 /** How much of a settle budget a frame may spend. phase.share (main.js): half of it while the game loads behind the start menu, which answers its
- *  visitor between two frames; the whole of it from the press on. (phase.draws: this frame draws a picture there, so it builds nothing.) */
+ *  visitor between two frames; the whole of it from the press on. (phase.draws: this frame draws a picture there, so it builds nothing.
+ *  phase.sends: so many pictures have gone to the graphics process; phase.sendsAgainAt: before that moment none goes there, ready-made.mjs.) */
 export const settleShare = (of = phase) => (of.scale ?? 1) * (of.share ?? 1);
 export const MENU_SHARE = 0.5;
 // (?buildSteps=0, for measurements: a district or a street tile is built in one go, as before 2026-12-24)

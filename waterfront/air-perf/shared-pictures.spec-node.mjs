@@ -140,3 +140,21 @@ test('behind the start menu a few pictures go to the graphics chip in a frame; f
   assert.ok(Math.max(...await next(40)) > 2 * most, 'the photo stands in front: the wait must be short');
   assert.equal(street.sent.length, 120);
 });
+
+test('behind the start menu a question may ask for a gap: no picture goes to the graphics chip until then, and the press ends that', async (t) => {
+  const was = { settling: phase.settling, share: phase.share };
+  t.after(() => { askForGame(); delete phase.sendsAgainAt; Object.assign(phase, was); });
+  const street = openStreet(t), next = async (frames) => { const before = street.sent.length; for (let i = 0; i < frames; i++) await street.run(0.05); return street.sent.length - before; };
+  offerGame(); Object.assign(phase, { settling: true, share: MENU_SHARE });
+  for (let i = 0; i < 200; i++) { const [map] = await street.walls(1, png(512)); street.scene.add(boxAt(map, 20 + i)); street.draw(map); }
+  assert.ok(await next(4) > 0);
+  const sends = phase.sends;
+  phase.sendsAgainAt = performance.now() + 250; // (ready-made.mjs hold)
+  assert.equal(await next(4), 0, 'a gap');
+  assert.equal(phase.sends, sends, 'and nobody counts one');
+  assert.ok(await next(6) > 0, 'it ends by itself');
+  phase.sendsAgainAt = performance.now() + 1e6;
+  assert.equal(await next(2), 0);
+  askForGame();
+  assert.ok(await next(2) > 0, 'from the press on the photo stands in front, and nothing rests');
+});

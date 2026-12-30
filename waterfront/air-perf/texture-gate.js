@@ -906,6 +906,8 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     if (!playable) playable = document.body?.classList.contains('city-ready') ?? false;
     const t0 = performance.now();
     const interval = t0 - lastFrameAt;
+    // (behind the start menu a question to the graphics process waits for a gap between the pictures: ready-made.mjs hold)
+    const rests = t0 < phase.sendsAgainAt && !isAsked();
     if (!playable) {
       while (ready.length) {
         const { texture } = ready.shift();
@@ -919,7 +921,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       const own = playBudgetMs(phase.settling, wanted.size, interval, settleShare(), phase.stretch ?? 1);
       const wide = stripBudgetMs(own, interval);
       const strips = phase.settling || !(job || ready.length) ? wide : phase.room('pictures', wide);
-      const none = !(strips > 0), budget = Math.min(own, strips), stripBudget = strips;
+      const none = rests || !(strips > 0), budget = Math.min(own, strips), stripBudget = strips;
       sentMs = 0;
       if (job && !none) workJob(t0, stripBudget);
       let spent = none || job !== null || elapsed(t0) > budget;
@@ -978,7 +980,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     if (evict && kept.size) evictOld(t0);
     if (farOn && playable) {
       // (one picture a frame takes its other size; while the game waits for the city, as many as the budget allows)
-      for (let n = 0; swaps.length && (n < 1 || (phase.settling && elapsed(t0) < SETTLE_FRAME_MS * (phase.share ?? 1))); n++) {
+      for (let n = 0; !rests && swaps.length && (n < 1 || (phase.settling && elapsed(t0) < SETTLE_FRAME_MS * (phase.share ?? 1))); n++) {
         const large = (w) => strip !== null && !phase.settling && w.textures.length > 0 && strip.fits(w.textures[0], w.to);
         let k = swaps.findIndex((w) => !w.small && !(job && large(w)));
         if (k < 0) k = swaps.findIndex((w) => !(job && large(w)));

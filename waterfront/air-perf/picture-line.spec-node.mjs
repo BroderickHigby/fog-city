@@ -85,4 +85,6 @@ test('the game asks before each picture that nobody sees, also where the browser
   // (a frame without a picture must not count as one: the photo would go before the last of the race cars was drawn, menu-starts/curtain.mjs)
   assert.match(main, /const drew = isAsked\(\) \? pictureDue\(\) : airPhase\.draws;\s*if \(drew\) \{/);
   assert.match(main, /if \(curtain\.step\([^\n]*, drew\)\) showGame\(\);/);
+  // (behind the start menu none goes while a question to the graphics process waits for a gap: ready-made.mjs hold)
+  assert.match(main, /airPhase\.draws = !isAsked\(\) && !rehearsal && !\(canvasCovered\(\) && performance\.now\(\) < airPhase\.sendsAgainAt\) && pictureDue\(\);/);
 });

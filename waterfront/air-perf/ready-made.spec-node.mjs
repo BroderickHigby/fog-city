@@ -4,7 +4,7 @@ import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, Norma
 import { WebGLState } from 'three/src/renderers/webgl/WebGLState.js';
 import { packTexts } from '../load-time/program-list.mjs';
 import { endUnfollowed, openReadyMade, threeAgain } from './open-ready-made.mjs';
-import { AHEAD_MS, ASK_EVERY_MS, createReadyMade, ENOUGH, HELD_MS } from './ready-made.mjs';
+import { AHEAD_MS, ASK_EVERY_MS, createReadyMade, ENOUGH, HELD_MOST_MS, HELD_MS } from './ready-made.mjs';
 import { DONE, chip, of, program, state, timedChip } from './ready-made.test-chip.mjs';
 import { phase } from './ready.js';
 import { installShaderGate } from './shader-gate.js';
@@ -153,12 +153,48 @@ test('inside a long task a guess has to do, and it knows nothing of those pictur
   assert.ok(looks.end < 1.15 * waits.end, `${looks.end} ms against ${waits.end}`);
 });
 
-test('pictures all the time: the question has its turn all the same', () => {
+// (Seen on 2026-12-30: the start menu stood still for 0.12 s by the Ferry Building. The pictures of the city came one behind the other, so there was
+// never a gap for the question; after half a second it went all the same, and the page waited for the whole row in front of it.)
+/** Pictures all the time, the chip always so far behind with them (ms). listens: the game sends none while the maker asks it to. */
+function askedInARow({ behind = 0, each = 8, listens = true }) {
   const chip = timedChip(), turns = [];
-  let sent = 0;
-  const made = createReadyMade({ ...many(3), gl: chip.gl, now: chip.now, sends: () => sent });
-  for (let i = 0; i < 200; i++) { sent++; chip.send(6); made.step({ idle: () => { turns.push(chip.now()); }, asks: () => true }); chip.newTask(8); }
-  assert.ok(turns.length >= 2 && turns.every((t, i) => t - (turns[i - 1] ?? 0) < HELD_MS + 200), turns.join());
+  let sent = 1, again = 0;
+  const made = createReadyMade({ ...many(3), gl: chip.gl, now: chip.now, sends: () => sent, hold: (ms) => { if (listens) again = chip.now() + ms; } });
+  chip.send(behind);
+  for (let i = 0; i < 1000; i++) {
+    if (chip.now() >= again) { sent++; chip.send(each); }
+    made.step({ idle: () => { turns.push([Math.round(chip.now()), Math.round(chip.onItsWay)]); }, asks: () => true });
+    chip.newTask(8);
+  }
+  return turns;
+}
+
+test('pictures all the time: the game sends none for a moment, the question has its turn, and the page does not stand still', () => {
+  for (const how of [{ each: 6 }, { behind: 120 }, { behind: 900 }]) {
+    const turns = askedInARow(how), what = JSON.stringify([how, turns]);
+    assert.ok(turns.length >= 5, what);
+    assert.ok(turns.every(([at], i) => at - (turns[i - 1]?.[0] ?? 0) < HELD_MS + 2 * (how.behind ?? 0) + 130), `it waits too long: ${what}`); // (first for the end of what the maker itself has sent)
+    assert.ok(turns.every(([, ms]) => ms === 0), `the page stands still: ${what}`);
+  }
+});
+
+test('and when the game does not listen, the question waits a few seconds at most', () => {
+  const turns = askedInARow({ behind: 120, listens: false });
+  assert.ok(turns.length >= 2 && turns.every(([at], i) => at - (turns[i - 1]?.[0] ?? 0) < HELD_MOST_MS + 300), JSON.stringify(turns));
+});
+
+test('a question that has gone away does not hurry the next one', () => {
+  const chip = timedChip(), turns = [];
+  let sent = 1, asks = false;
+  const made = createReadyMade({ ...many(3), gl: chip.gl, now: chip.now, sends: () => sent }), step = () => { made.step({ idle: () => { if (asks) turns.push(chip.onItsWay); }, asks: () => asks }); chip.newTask(8); };
+  for (let i = 0; i < 100; i++) step();
+  assert.equal(made.left, 0);
+  asks = true; sent++; chip.send(60); step(); asks = false; // (somebody else has read what it wanted to know)
+  for (let ms = 0; ms < 2 * HELD_MOST_MS; ms += 8) step();
+  asks = true; sent++; chip.send(120); step();
+  assert.deepEqual(turns, [], 'it has only just come');
+  for (let i = 0; i < 20; i++) step();
+  assert.equal(turns[0], 0);
 });
 
 test('somebody waits behind the photo: the question goes at once, whatever pictures are on their way', () => {
