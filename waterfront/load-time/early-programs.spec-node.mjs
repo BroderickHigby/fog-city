@@ -156,10 +156,14 @@ test('nothing begins where the start makes its programs in another way', async (
 });
 
 test('joined pixel texts are for Chrome on an Apple chip, where they were measured; a test may say otherwise', () => {
-  const joins = (name, address = '') => joinsTexts({ getExtension: () => (name === null ? null : { UNMASKED_RENDERER_WEBGL: 1 }), getParameter: () => name }, new URLSearchParams(address));
+  const gl = (name) => ({ getExtension: () => (name === null ? null : { UNMASKED_RENDERER_WEBGL: 1 }), getParameter: () => name });
+  const joins = (name, address = '') => joinsTexts(gl(name), new URLSearchParams(address), true);
   for (const name of ['ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)', 'ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)']) assert.equal(joins(name), true, name);
   for (const name of ['ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0, D3D11)', 'ANGLE (Intel Inc., ANGLE Metal Renderer: Intel(R) Iris(TM) Plus Graphics, Unspecified Version)', 'Apple M1, or similar', 'Adreno (TM) 740', '', null]) assert.equal(joins(name), false, String(name));
   assert.equal(joins('Adreno (TM) 740', '?gpu=Apple M5 Max'), true);
   assert.equal(joins('Adreno (TM) 740', '?joinedPrograms=1'), true);
   assert.equal(joins('ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)', '?joinedPrograms=0'), false);
+  // (until a Mac has drawn them nobody gets them but a test that asks for them)
+  const APPLE = 'ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)';
+  assert.deepEqual(['', '?gpu=Apple M5 Max', '?joinedPrograms=1'].map((address) => joinsTexts(gl(APPLE), new URLSearchParams(address))), [false, false, true]);
 });

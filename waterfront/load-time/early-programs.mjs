@@ -27,13 +27,18 @@ const AWAY_MS = 500;
 /** Does a page of this quality make its programs ahead of time? */
 export const madeAhead = (quality) => quality.level !== 'low' && !quality.cinema && !quality.handheld;
 
+/**
+ * Do Apple chips get the joined texts? Not yet: they are equal point by point in software, but nobody has drawn them on a real Apple chip. With them the photo at
+ * the Ferry Building goes two seconds sooner on a played M5 Max (7.3 in place of 9.6, 2026-12-30). After a pair of first visits on a Mac this can become true.
+ */
+const ON_APPLE = false;
 /** Is the browser on this chip quicker with pixel texts that several programs have together (./joined-pixels.mjs)? That was measured in Chrome on an Apple chip,
  *  so it gets them there only. ?joinedPrograms=1 or 0 says it for a test. */
-export function joinsTexts(gl, params) {
+export function joinsTexts(gl, params, onApple = ON_APPLE) {
   const say = params.get('joinedPrograms'), info = gl.getExtension('WEBGL_debug_renderer_info');
   if (say !== null) return say === '1';
   // (?gpu= names a chip for a test: ./quality.js)
-  return /Metal Renderer: Apple|^Apple M\d+( \w+)?$/.test(params.get('gpu') ?? (info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) ?? '');
+  return onApple && /Metal Renderer: Apple|^Apple M\d+( \w+)?$/.test(params.get('gpu') ?? (info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) ?? '');
 }
 
 /** What three.js asks a canvas for with these settings of its renderer. A canvas gives its context only once, so it has to be the same here. */
