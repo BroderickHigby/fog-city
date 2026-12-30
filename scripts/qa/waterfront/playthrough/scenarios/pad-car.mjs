@@ -298,6 +298,8 @@ export const scenario = {
         }
         await s.tap(HAND.fare, 8);
         const taken = await wait(s, activity, (p) => ['count', 'run'].includes(p), 3), fare = (await s.view()).fare?.phase ?? null;
+        // (let go first: the tap lasts for some reads of the pad, and a hold that begins before it is over is no new press. A slow machine is still in the tap here)
+        await s.pass(.5);
         await s.goal({ kind: 'pad', buttons: { [HAND.fare]: 1 } }); await s.pass(1.2); await s.goal({ kind: 'idle' });
         const over = await wait(s, activity, (p) => p === 'free' || p === 'intro', 4);
         if (!taken) throw new StepFailed('X did not take the line of the activity', { phase: await activity(s) });

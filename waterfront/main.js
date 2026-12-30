@@ -335,6 +335,7 @@ import { createCashCounter } from './cash-counter.mjs';
 import { viewHeading } from './goal-arrow.mjs';
 import { playerCar } from './player-car.mjs';
 import { createTrainer, BIKE_RIG } from './trainer/index.js';
+import { feedbackSettings, mountFeedbackButton } from './feedback/button.mjs';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -2873,6 +2874,12 @@ async function start() {
   $('voices').onclick = () => markVoices(setVoicesOn(!voicesOn()));
   markVoices();
   $('menu').onclick = () => menu($('options').hidden);
+  // Players' requests (issue 721): the mic button beside Menu (?feedback=0 hides it).
+  const feedback = mountFeedbackButton($('menu').parentElement, feedbackSettings(params), {
+    opened: () => menu(false),
+    closed: () => { if (mode !== 'intro' && $('options').hidden) $('world').focus({ preventScroll: true }); },
+  });
+  if (feedback) $('menu').addEventListener('click', () => { if (!$('options').hidden) feedback.close(); });
   $('restart').onclick = () => {
     race.stop(car);
     knocks.reset();
@@ -2989,7 +2996,7 @@ async function start() {
     if (k === 'x' && rockets && race.racing() && !walking.player && rockets.armed()) { event.preventDefault(); rockets.trigger(); }
     if (k === 'g') { event.preventDefault(); requestGrab(); }
     if (k === 'e') { event.preventDefault(); if (!requestTalk()) { riderKeyDown = true; if (race.locked() && !walking.player || !driveKey()) requestRider(true); } }
-    if (k === 'r' && gunplay?.reload()) return; // (with the ray gun out R changes its drum)
+    if (k === 'r' && gunplay?.reload()) return; // (with a gun out R puts in a new magazine)
     if (k === 'r') recover();
     if (k === 't' && !walking.player) race.start(car, raceStartBlocked());
     if (k === 'v') cycleWeather();

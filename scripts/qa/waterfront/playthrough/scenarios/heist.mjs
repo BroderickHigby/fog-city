@@ -70,8 +70,9 @@ const pad = {
       if (!/^Next: .+ A$/.test(card.big ?? '') || !buttons.includes('Retry Y')) throw new StepFailed(`The card's buttons do not say which is which: ${buttons.join(', ')}`, card);
       await s.picture('two-buttons');
       await s.tap(HAND.other, 8);
-      const m = await until(s, 'Y on the card to play that part again', (m) => m.id === 'heist' && !m.card && m.stage === HUNTED, 6);
-      if (m.onFoot || !m.boat) throw new StepFailed('The same press opened the door', m);
+      // (the part begins under its start card, and the boat is there only once that part is loaded: on a slow machine a look before that found the car on the pier)
+      const m = await until(s, 'Y on the card to play that part again', (m) => m.onFoot || (m.id === 'heist' && m.phase === 'live' && m.stage === HUNTED && m.boat), 12);
+      if (m.onFoot) throw new StepFailed('The same press opened the door', m);
       return { buttons };
     });
     // (this press ended the outing inside the boat's own step, and the game stopped)

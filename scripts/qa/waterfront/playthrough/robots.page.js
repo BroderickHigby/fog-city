@@ -21,9 +21,10 @@
       const metres = to(r);
       if (!known.has(r.id)) { known.add(r.id); seen.push([r.id, t, g.wave, +metres.toFixed(1), Number(scrap(r.id) && r.phase === 'down'), r.phase, i.onFoot ? 'foot' : 'car', Number((g.beaten ?? null) !== null)]); }
       if (IDLE.includes(r.phase)) { if (r.phase === 'down' && scrap(r.id)) continue; known.delete(r.id); continue; }
-      now.set(r.id, metres);
+      now.set(r.id, { x: r.x, z: r.z });
       if (metres < REACH) near++;
-      if (before?.robots.has(r.id) && t > before.t && r.phase === 'hunt') rush = Math.max(rush, (before.robots.get(r.id) - metres) / (t - before.t));
+      // (how much nearer it came by its own legs: from its last place to its new one, both as far as he stands now. His own run is not the robot's)
+      if (before?.robots.has(r.id) && t > before.t && r.phase === 'hunt') rush = Math.max(rush, (to(before.robots.get(r.id)) - metres) / (t - before.t));
     }
     before = { t, robots: now };
     const big = document.getElementById('gun-wave');

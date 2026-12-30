@@ -2,7 +2,7 @@
 // out, beats five waves on foot with the ray gun, walks through a battery pack, and then only stands there. The page notes each picture
 // of the fight (robots.page.js); what the tasks ask for is read from these notes.
 import { StepFailed } from '../session.mjs';
-import { RAY, betterGun, fight, gunLook, keyHands, loseTheFight, wait } from './guns.mjs';
+import { RAY, betterGun, fetchPack, fight, gunLook, keyHands, loseTheFight, needsPack, wait } from './guns.mjs';
 
 const FEET = 3.28084;
 /** What the tasks ask for, in seconds, feet and robots. */
@@ -76,18 +76,20 @@ export const scenario = {
       await hand.pull(RAY);
       const beaten = []; // (a player who stands still and only aims loses in the third or fourth wave: from the second one on he gets help when he needs it, and `helped` says how often)
       for (let n = 1; n <= WANT.waves; n++) {
-        let helped = 0, changed = 0; // changed: how often he took another gun (with the ray gun alone its battery was empty in the second wave, and the fourth one was not beaten in 240 s)
+        let helped = 0, changed = 0; const packs = []; // changed: how often he took another gun (with the ray gun alone its battery was empty in the second wave, and the fourth one was not beaten in 240 s). packs: the blue packs that he ran for
+        const care = async (v) => { if (n > 1 && v.beaten === null && (v.health < 40 || v.near.filter((r) => r.metres < 3).length >= 3)) { await s.eval(() => window.__pt.robots.rescue(12)); helped++; } };
         const a = await gunLook(s), v = await fight(s, hand, async (v) => {
-          if (n > 1 && v.beaten === null && (v.health < 40 || v.near.filter((r) => r.metres < 3).length >= 3)) { await s.eval(() => window.__pt.robots.rescue(12)); helped++; }
+          await care(v);
           const other = !v.pause && betterGun(v);
-          if (other) { await hand.pull(other); changed++; }
+          if (other) { await hand.pull(other); changed++; } else if (!v.pause && needsPack(v)) packs.push(await fetchPack(s, hand, { each: care }));
           return v.pause;
         }, 240), b = v ?? await gunLook(s);
         await take();
-        beaten.push({ wave: n, robots: b.broken - a.broken, seconds: +(b.t - a.t).toFixed(1), health: b.health, ...(helped ? { helped } : {}), ...(changed ? { changed } : {}) });
+        beaten.push({ wave: n, robots: b.broken - a.broken, seconds: +(b.t - a.t).toFixed(1), health: b.health, ...(helped ? { helped } : {}), ...(changed ? { changed } : {}), ...(packs.length ? { packs } : {}) });
         if (!v?.gun || !v.pause) throw new StepFailed(v ? `The robots won in wave ${n}` : `Wave ${n} was not beaten in 240 s`, { beaten });
         counts.push({ wave: n, beaten: v.broken, shown: +(v.count?.match(/^\d+/)?.[0] ?? NaN), says: v.count });
         if (n === 1 || n === WANT.waves) await s.picture(`after-wave-${n}`);
+        if (n < WANT.waves && needsPack(v)) { packs.push(await fetchPack(s, hand, { each: care })); beaten.at(-1).packs = packs; const full = await gunLook(s), other = betterGun(full); if (other) await hand.pull(other); }
         if (n < WANT.waves && !await wait(s, (v) => !v.pause, 15, async () => {})) throw new StepFailed(`No wave comes within 15 s after wave ${n}`, { beaten });
       }
       return { beaten };
