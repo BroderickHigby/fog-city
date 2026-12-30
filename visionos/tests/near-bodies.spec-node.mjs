@@ -65,8 +65,11 @@ test('the scene\'s near clips and record are the game\'s, and its bodies are the
   for (const [i, body] of header.bodies.entries()) {
     // (the core's clip numbers are the file's: the body's own, then the activity bank's; a runner's own only)
     const own = i < RIDER_FILES.length ? record.bodies[i].clips : record.runners[i - RIDER_FILES.length].clips, bank = i < RIDER_FILES.length ? record.activity : [];
-    assert.deepEqual(body.clips.map((c) => c.name), [...own.map(([name]) => name), ...bank.map(([name]) => `activity:${name}`)], body.file);
-    assert.deepEqual(body.clips.map((c) => Math.fround(c.duration)), [...own, ...bank].map(([, d]) => Math.fround(d)), body.file);
+    // (and a runner body's run club jumping jacks after its own: core/run-club.mjs plays them by these numbers)
+    const club = i < RIDER_FILES.length ? [] : Object.values(record.runners[i - RIDER_FILES.length].runClub ?? {});
+    club.forEach((c, j) => assert.equal(c.clip, own.length + j, body.file));
+    assert.deepEqual(body.clips.map((c) => c.name), [...own.map(([name]) => name), ...bank.map(([name]) => `activity:${name}`), ...club.map((c) => c.name)], body.file);
+    assert.deepEqual(body.clips.map((c) => Math.fround(c.duration)), [...own, ...bank].map(([, d]) => Math.fround(d)).concat(club.map(() => 1)), body.file);
     assert.equal(body.parents[0], -1, 'the top bone first');
     assert.equal(body.parents.filter((p) => p < 0).length, 1, `${body.file}: one top bone`);
   }

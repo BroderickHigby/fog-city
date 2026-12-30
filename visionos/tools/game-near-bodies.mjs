@@ -24,6 +24,9 @@ import { loadActivityBank } from '../../src/render/crowd-activities.ts';
 import { RUNNERS } from '../../waterfront/promenade/runners/index.js';
 import { RIDER_FILES, withoutImages } from './game-occupants.mjs';
 import { oneDraw, sprintNote } from '../core/near-bodies.mjs';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { bakeJack } from '../../waterfront/marina-trail/jumping-jack.mjs';
+import { RUN_CLUB } from '../core/run-club.mjs';
 
 const root = new URL('../../', import.meta.url);
 
@@ -64,7 +67,44 @@ export async function gameNearBodies() {
   for (const file of RIDER_FILES) kinds.push(await PlayerBodies.load(gameBytes, false, file, {}));
   const runners = [];
   for (const r of RUNNERS) runners.push(await PlayerBodies.load(runnerBytes, false, r.url, {}));
-  return { files: RIDER_FILES, kinds, bank, runners: { files: RUNNER_FILES, ids: RUNNERS.map((r) => r.id), kinds: runners } };
+  // (and the Marina run club's jumping jacks each runner body plays, after its own clips)
+  const runClub = runners.map((k, i) => runClubClips(RUNNERS[i].id, k));
+  return { files: RIDER_FILES, kinds, bank, runners: { files: RUNNER_FILES, ids: RUNNERS.map((r) => r.id), kinds: runners, runClub } };
+}
+
+/**
+ * The jumping jacks the Marina run club bakes on a runner body (marina-trail/run-club.js warmup:
+ * `const body=clone(gltf.scene); return {body, clip:bakeJack(body,gltf.animations,{standing:leader})};`),
+ * where its people wear it (core/run-club.mjs RUN_CLUB.positions): `jack` for a runner of the rings,
+ * `standing` for the leader on the bench. Each: the clip as the near clips file keeps it, every posed
+ * bone held as the warmed-up body holds it (three.js leaves a bone no track moves as the body it was
+ * cloned from has it: the idle clip's first pose, the moved arms and legs at the clip's), the bones
+ * the jack turns turned; and its root track (`.position`, the hop and the feet kept on the ground) as
+ * the lift of the body at each of its keys, which fall every 1/32 s.
+ */
+export function runClubClips(id, kind) {
+  const wants = { jack: RUN_CLUB.positions.some((p) => !p.leading && p.outfit === id), standing: RUN_CLUB.positions.some((p) => p.leading && p.outfit === id) };
+  const out = {};
+  for (const [which, want] of Object.entries(wants)) {
+    if (!want) continue;
+    const body = clone(kind.gltf.scene);
+    const baked = bakeJack(body, kind.gltf.animations, { standing: which === 'standing' });
+    const root = baked.tracks.find((t) => t.name === '.position');
+    if (!root || baked.duration !== 1) throw new Error(`runner ${id}: the run club's jumping jack has no root track or is not a second long`);
+    const n = root.times.length - 1;
+    if (Array.from(root.times).some((t, k) => Math.abs(t - k / n) > 1e-6)) throw new Error(`runner ${id}: the jumping jack's keys are not evenly spaced`);
+    const turns = baked.tracks.filter((t) => t !== root), turned = new Set(turns.map((t) => t.name.slice(0, t.name.lastIndexOf('.'))));
+    const held = [];
+    for (const b of posedBones(body)) {
+      held.push(new T.VectorKeyframeTrack(`${b.name}.position`, [0], b.position.toArray()));
+      if (!turned.has(b.name)) held.push(new T.QuaternionKeyframeTrack(`${b.name}.quaternion`, [0], b.quaternion.toArray()));
+      held.push(new T.VectorKeyframeTrack(`${b.name}.scale`, [0], b.scale.toArray()));
+    }
+    // (the root's place: x and z where the body stands in its scene, y lifted from where the body was made)
+    const lift = Array.from({ length: n + 1 }, (_, k) => root.values[k * 3 + 1] - body.position.y);
+    out[which] = { clip: new T.AnimationClip(RUN_CLUB.clips[which], baked.duration, [...turns, ...held]), lift };
+  }
+  return out;
 }
 
 /**
@@ -157,7 +197,7 @@ export function clipsOf(kind, bank) {
 }
 /** The bodies of the near clips file, in its order: RIDER_FILES' with the bank, then the runners' without ([file, kind, bank]). */
 export function nearBodiesInOrder({ files, kinds, bank, runners }) {
-  return [...kinds.map((k, i) => [files[i], k, bank]), ...runners.kinds.map((k, i) => [runners.files[i], k, null])];
+  return [...kinds.map((k, i) => [files[i], k, bank]), ...runners.kinds.map((k, i) => [runners.files[i], k, null, runners.runClub?.[i] ?? {}])];
 }
 
 /**
@@ -172,8 +212,13 @@ export function nearCore({ files, kinds, bank, runners }) {
     bodies: kinds.map((k, i) => of(k, files[i])),
     activity: [...bank.clips].map(([name, c]) => [name, c.duration]),
     // (the joggers' bodies: in the near clips file after the riders', so a jogger's body there is RIDER_FILES.length + its place here)
-    runners: runners.kinds.map((k, i) => ({ id: runners.ids[i], ...of(k, runners.files[i]) })),
+    runners: runners.kinds.map((k, i) => ({ id: runners.ids[i], ...of(k, runners.files[i]), ...runClubOf(k, runners.runClub?.[i]) })),
   };
+}
+/** A runner body's run club jumping jacks for the core: each one's place among the body's clips in the near clips file, and its root's lift a key. */
+function runClubOf(k, club) {
+  if (!club || !Object.keys(club).length) return {};
+  return { runClub: Object.fromEntries(Object.entries(club).map(([which, c], j) => [which, { clip: k.clips.length + j, name: c.clip.name, lift: c.lift }])) };
 }
 
 /**
@@ -228,7 +273,7 @@ export function writeNearClips(near) {
     }
     return row;
   };
-  const bodies = order.map(([file, k, bank]) => {
+  const bodies = order.map(([file, k, bank, club = {}]) => {
     const scene = k.gltf.scene;
     scene.updateMatrixWorld(true);
     const own = skeletonOf(scene);
@@ -238,7 +283,7 @@ export function writeNearClips(near) {
     if (own.slice(1).some((b) => !b.parent?.isBone) || top.parent?.isBone) throw new Error(`${file}: only the top bone may hang from a node that is not a bone`);
     // (the scene's own nodes above the top bone, in the scene's frame)
     const chain = new T.Matrix4().copy(scene.matrixWorld).invert().multiply(top.parent.matrixWorld);
-    const clips = clipsOf(k, bank).map((c) => ({ name: c.name, duration: c.duration, tracks: c.tracks.map((t) => track(t, boneOf)) }));
+    const clips = [...clipsOf(k, bank), ...Object.values(club).map((c) => c.clip)].map((c) => ({ name: c.name, duration: c.duration, tracks: c.tracks.map((t) => track(t, boneOf)) }));
     return {
       file,
       skeleton: own.map((b) => named.get(b.name)),

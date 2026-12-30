@@ -1013,7 +1013,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
   posed now and turns the wheels, cranks and pedals; the app's `TrailBikesView` draws the pool
   (one skinned mesh a body, `jointTransforms` each frame, the frames and riders grounded by the
   system's soft shadow). The riders ride on through every new drive, as the page's do from its
-  load. Not carried: the run club warming up by its bench beside the trail (`run-club.js`) and the frames' sun
+  load. Not carried: the frames' sun
   shadows (the contact shadow and the system's grounding stand in). `-trailRiders NO` leaves the
   trail empty. The desk preview
   draws them too (`preview-scene.mjs`: posed and skinned as `CyclistPose` and RealityKit do;
@@ -1510,6 +1510,29 @@ Only rendering, head tracking, comfort and native input live in Swift.
   checks the walkers and the visitor against the game's own modules tick for tick for two
   minutes with a cab standing across a lane (positions, heights, headings, speeds; some wait
   behind it), the walkers among the walk's circles, and the bundle alike.
+- **The Marina run club** (Dec 30, CORE_VERSION 64). By the promenade bench 33 m off the
+  Marina trail the game keeps a running club warming up (`marina-trail/run-club.js`): a leader
+  standing on the bench and sixteen runners in two arcs round it doing jumping jacks, a coffee
+  truck and two A-frame boards a car knocks about. `main.js` makes it after the furniture
+  layer's knock source and before the street furniture kit's, asks its circles first among the
+  things a car meets (the runners within 8 m, the truck's and boards' footprints where the knocks
+  have left them), counts its runners first among the people the crowd's tumble knocks over or
+  steps aside, and draws it while its camera is within 265 m. `core/run-club.mjs` keeps those
+  places, outfits, people, circles and knock source word for word under the drift guard, and the
+  drive core puts them in the same places of its own lists (the cab's obstacles, a rival's
+  `around`, the knocks, `crowd.others`), stepping the club after the crowd with the cab for the
+  camera. The runners are drawn in the runner bodies the headset already has: the near clips file
+  now carries each outfit's jumping jack as the club's `warmup` bakes it (the game's own `bakeJack`,
+  the leader's standing one too), its root's rise kept apart as a lift; each runner's row starts
+  the clip at `i*.137` and plays it at `.87+(i%5)*.029` as the club's mixers do, and runs once a
+  runner is on their way aside or back. `run-club.spec` holds the core to the game's module made
+  in Node: the people and every circle at each half metre within 40 m of the bench (25,921
+  points), a car driven into the club's board and its truck knocked tick for tick as the game's
+  knocks do with the circles following, and the drive core's seventeen rows (bodies, clips,
+  times, heights, facings) while the club is drawn and none past 265 m. Not carried yet: the
+  truck, boards, towel and bottles drawn (the scenery leaves the whole club out; drawing the loose
+  things where the knocks put them needs a page-side change and a recapture), the green's
+  visitors (`green-visitors.js`), and a runner's tumble drawn as they fall (they keep jumping).
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`): 3.6 kg
   each, sent skidding by the car through the game's own collision (`src/sim/car.ts`
@@ -4938,9 +4961,9 @@ track's painted band at high quality (`track.mjs` `trackBand`: drawn as the game
 its low quality), the cable car's riders on the nearest car and the crowds standing in its queues,
 a trail cyclist thrown off as their bicycle tips over (`bikes.js` `fallen`), the lagoon walkers'
 totes and a walker knocked over (`tumble.mjs`), West Bluff's shop door drawn swinging (the
-scenery shows it shut; the leaf's circles do swing, and its visitor walks), the Marina run club (its runners, and
-the loose things a car knocks about, `marina-trail/run-club.js`, are left out of the scenery and
-not met), the stunt ramp trucks' decks ridden (`stunts/`: the trucks are drawn), the relics' beams,
+scenery shows it shut; the leaf's circles do swing, and its visitor walks), the Marina run club's
+coffee truck, boards, towel and bottles drawn (they are met and knocked, but the scenery leaves the
+club out), its green's visitors and a runner's fall drawn, the stunt ramp trucks' decks ridden (`stunts/`: the trucks are drawn), the relics' beams,
 the wild plane and whale, and the robot uprising's effects. The cab's own
 sound now plays the bank's loops and the NOS's bang, jet and purge as the game does, but not a gear
 change's click (the taxi has none).

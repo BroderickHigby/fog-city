@@ -98,6 +98,7 @@ import { createAirTaxis, AIR_TAXI_ROW, AIR_TAXIS_VIEW } from './air-taxis.mjs';
 import { createSliceArt, ART_LEVELS, ART_REACH_M, LOOP_REACH } from './public-art.mjs';
 import { createSouthContacts, stallContacts, STALLS } from './south-contacts.mjs';
 import { createPlaceContacts } from './place-contacts.mjs';
+import { createRunClub } from './run-club.mjs';
 import { createStreetKit, kitItems, KIT } from './street-kit.mjs';
 import { createHarbor } from './harbor.mjs';
 import { createNearBodies, nearReach, NEAR_VIEW, NEAR_ROW, NEAR_PLAY } from './near-bodies.mjs';
@@ -133,7 +134,7 @@ import { makeBikeLane } from '../../waterfront/marina-trail/lane.mjs';
 import { createCoreStreetMap } from './street-map.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 63;
+export const CORE_VERSION = 64;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -886,6 +887,10 @@ export function createDriveCore(source, options = {}) {
   // The game's street furniture kit near the drive (core/street-kit.mjs, the slice's `kit`): its
   // benches, bins, racks, cabinets, planters and bus shelter, the second source of the knockables
   // as main.js adds them (the furniture layer's, then the kit's); a test's whole city brings none.
+  // The Marina run club by its bench beside the trail (core/run-club.mjs, marina-trail/run-club.js): its
+  // runners, and its truck and boards, the second source of the knockables as main.js creates the club
+  // (after the furniture layer, before the kit); a test's whole city may bring its own (context.runClub).
+  const runClub = harness ? null : context?.runClub !== undefined ? context.runClub : context?.roads ? null : createRunClub(ground, { knocks });
   const kit = harness ? null : context?.kit !== undefined ? (context.kit ? createStreetKit(kitItems(context.kit), { knocks }) : null) : context?.roads ? null : slice.kit ? createStreetKit(kitItems(slice.kit), { knocks }) : null;
   // The solid pieces of the city's own places along the drive (core/place-contacts.mjs: West Bluff, the
   // inner lagoon's guardrails, the Hyde and Beach turnaround, Hyde Street Pier, the bakery court, the
@@ -1496,7 +1501,10 @@ export function createDriveCore(source, options = {}) {
    * its NEAR_PLAY clips; none without the record or on empty pavements.
    */
   function nearPacked() {
-    return nearBodies ? Float64Array.from(nearBodies.packed(), (n) => finite(n)) : new Float64Array(0);
+    // (and the run club's runners, in their runner bodies jumping, while the club is drawn: run-club.js draws its own)
+    const club = runClub && nearRecord ? runClub.packed(nearRecord) : NO_ONE;
+    if (!club.length) return nearBodies ? Float64Array.from(nearBodies.packed(), (n) => finite(n)) : new Float64Array(0);
+    return Float64Array.from([...(nearBodies ? nearBodies.packed() : NO_ONE), ...club], (n) => finite(n));
   }
   /**
    * The near bodies' record (tools/game-near-bodies.mjs nearCore, as an object or JSON text), or
@@ -1869,7 +1877,7 @@ export function createDriveCore(source, options = {}) {
     return out;
   }
   /** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the street furniture kit, the city's places, the roadside, the south waterfront, the market's tables, the public art, the parked cars, the traffic, the streetcars, the cable cars, the kerb cars). */
-  const around = (point) => [...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];
+  const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];
   // (what a rival meets on the street: the fixtures and props still standing, each solid; only the player's car knocks one over)
   const STANDING = Object.freeze({ speed: 0, lateral: 0 });
   function streetNear(point) {
@@ -1993,13 +2001,13 @@ export function createDriveCore(source, options = {}) {
    * its drawn model), tick by tick until it lies still, and again if the car strikes it where it lies.
    */
   function knockLight(contacts) {
-    if (!light.length && !kit?.knockable.size && !cones.length) return;
+    if (!light.length && !runClub && !kit?.knockable.size && !cones.length) return;
     // (for the tests: the car as its body step left it, which the knocks take)
     options.knockTap?.(car);
     // (main.js `car = knocks.step(car, DT, contacts)`: a heavy blow joins the car's own contacts, for the springs' jolt and the crash's sound)
     car = knocks.step(car, DT, contacts);
     // (a thing is thrown from where it stood, within the car's length of the car)
-    for (const item of [...light, ...(kit ? kit.items : [])]) {
+    for (const item of [...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : [])]) {
       const key = item.key ?? item.knock;
       if (!key || Math.abs(item.x - car.x) > CAR.halfLength + 3 || Math.abs(item.z - car.z) > CAR.halfLength + 3) continue;
       // (the turn its drawing stands at: the source's `yaw`, for the kit's things `-it.heading`)
@@ -2854,7 +2862,7 @@ export function createDriveCore(source, options = {}) {
     const beach = harness ? [] : beachCarBarrier(car);
     // (main.js nearbyObjects: then the places, `...westBluff.nearby(point), ... ...littleEmbarcadero.nearby(point)`, before the
     // roadside; West Bluff's shop visitor among them is a person, whom the car's list leaves out)
-    let obstacles = harness ? [] : [...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);
+    let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);
     // (main.js nearbyObjects: after the roadside the south waterfront and the market's tables, then the public art, before the parked cars)
     if (south) obstacles.push(...south.nearby(car));
     if (!harness) obstacles.push(...stallContacts(tents, car));
@@ -2957,13 +2965,17 @@ export function createDriveCore(source, options = {}) {
       // race/index.js lined: the opening race's fans along the kerb; promenade/race-quiet.mjs keeps the busy sidewalks' extra
       // people away while a race starts. And `promenade.state.others = runClub.people().concat(trailLife.cyclists(),
       // parkLifeCode?.parkFolks() ?? [], crowdFolks(), race?.fans?.() ?? []);`, the people of other modules the crowd's
-      // tumble knocks over: the park's grown-ups near the cab as its last frame drew them. The run club, the trail's
-      // cyclists, the near crowds of the city's own places and the race's fans keep their own paths: the README's gap list.)
+      // tumble knocks over: the run club's runners while it is drawn (core/run-club.mjs) and the park's grown-ups near the
+      // cab as its last frame drew them. The trail's cyclists, the near crowds of the city's own places and the race's fans
+      // keep their own paths: the README's gap list.)
       crowd.closed = streetClosed;
       crowd.fans = streetClosed && Boolean(stand && race?.openingRun());
-      crowd.others = parkLife?.folks() ?? [];
+      crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE);
       stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);
     }
+    // (main.js frame, after the steps: `runClub.update(dt,camera.position);`, the cab for the camera: whether the
+    // club is drawn, which the next tick's crowd reads, and its runners' clips moved on)
+    runClub?.step(car, DT);
     // (main.js step, after the crowd's: a stop for traffic is given its time, a blow is charged, and the ride moves on)
     if (shift) shift.after(car, before, result.advanced, guide.waitingFor, guided, Boolean(bumps?.tipped(contacts)));
     // (main.js step: streetAudio.contact, heard from inside the cab)
@@ -3684,6 +3696,8 @@ export function createDriveCore(source, options = {}) {
     southContacts: south, placeContacts: places, stallTents: () => tents,
     /** The game's street furniture kit near the drive (core/street-kit.mjs createStreetKit: items, knockable, nearby, near), or null. */
     streetKit: kit,
+    /** The Marina run club (core/run-club.mjs createRunClub: step, nearby, people, items, visible, packed), or null. */
+    runClub,
     /** The Marina harbour's grade (core/harbor.mjs createHarbor: model, contact, nearby), or null. */
     harbor,
     reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, trailRiders, trailPacked, trailInfo, trailKitesPacked, useStreetMap, mapView, mapSheet, mapSheetOps, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,

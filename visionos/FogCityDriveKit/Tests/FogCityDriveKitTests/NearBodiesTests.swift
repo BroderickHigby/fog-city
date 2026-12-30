@@ -82,9 +82,11 @@ final class NearBodiesTests: XCTestCase {
         XCTAssertEqual(file.tracks.count, scene.tracks)
         XCTAssertEqual(file.keys.count, scene.keys)
         XCTAssertEqual(file.header.bodies.count, scene.bodies.count)
-        // (the record the core takes names the same clips, in the same order: the body's own, then the bank's; a runner's own only)
+        // (the record the core takes names the same clips, in the same order: the body's own, then the bank's; a runner's own,
+        // then the run club's jumping jacks its outfit is baked with, at the places the record gives them)
         struct Record: Decodable {
-            struct Body: Decodable { var file: String; var clips: [[ClipField]] }
+            struct Club: Decodable { var clip: Int; var name: String }
+            struct Body: Decodable { var file: String; var clips: [[ClipField]]; var runClub: [String: Club]? }
             var bodies: [Body]
             var activity: [[ClipField]]
             var runners: [Body]
@@ -101,6 +103,11 @@ final class NearBodiesTests: XCTestCase {
                 for bank in record.activity {
                     if let name = bank.first?.name { names.append("activity:" + name) }
                 }
+            }
+            let club: [Record.Club] = (own.runClub ?? [:]).values.sorted { $0.clip < $1.clip }
+            for jack in club {
+                XCTAssertEqual(jack.clip, names.count, body.file)
+                names.append(jack.name)
             }
             XCTAssertEqual(body.clips.map(\.name), names, body.file)
             // (the skin's joints are the body's bones, in its order, hung the same way)

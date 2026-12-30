@@ -79568,846 +79568,6 @@ var FogCityDriveCore = (function(exports) {
 			}
 		};
 	}
-	//#endregion
-	//#region visionos/core/street-kit.mjs
-	/** index.js BLOCK: collision circles per kind in the model's own frame (x, z, r). */
-	var KIT_BLOCK = Object.freeze({
-		"bench-promenade": [
-			[
-				-.8,
-				0,
-				.42
-			],
-			[
-				0,
-				0,
-				.42
-			],
-			[
-				.8,
-				0,
-				.42
-			]
-		],
-		"bench-city": [[
-			-.55,
-			0,
-			.4
-		], [
-			.55,
-			0,
-			.4
-		]],
-		"litter-bin": [[
-			0,
-			0,
-			.34
-		]],
-		"bike-rack-u": [
-			[
-				-.35,
-				0,
-				.06
-			],
-			[
-				0,
-				0,
-				.06
-			],
-			[
-				.35,
-				0,
-				.06
-			]
-		],
-		"bike-rack-ring": [[
-			0,
-			0,
-			.22
-		]],
-		"news-rack": [[
-			0,
-			0,
-			.3
-		]],
-		"news-rack-row": [
-			[
-				-.75,
-				0,
-				.27
-			],
-			[
-				-.25,
-				0,
-				.27
-			],
-			[
-				.25,
-				0,
-				.27
-			],
-			[
-				.75,
-				0,
-				.27
-			]
-		],
-		"planter-concrete": [[
-			0,
-			0,
-			.61
-		]],
-		"utility-cabinet": [[
-			-.25,
-			0,
-			.3
-		], [
-			.25,
-			0,
-			.3
-		]],
-		"signal-cabinet": [[
-			0,
-			0,
-			.5
-		]],
-		"tree-grate": [],
-		"bus-shelter": [
-			[
-				-2,
-				.7,
-				.12
-			],
-			[
-				0,
-				.7,
-				.12
-			],
-			[
-				2,
-				.7,
-				.12
-			],
-			[
-				2,
-				-.45,
-				.12
-			],
-			[
-				-2,
-				-.45,
-				.12
-			],
-			[
-				-.95,
-				.42,
-				.2
-			],
-			[
-				.95,
-				.42,
-				.2
-			]
-		]
-	});
-	var KIT = Object.freeze({
-		/** index.js nearby: the things whose middle is within this of the point. */
-		nearM: 28,
-		/** index.js's source: a thing is listed when within the asked reach and this on each axis. */
-		listPad: 2.5,
-		/** The slice record's row. */
-		fields: Object.freeze([
-			"key",
-			"kind",
-			"x",
-			"z",
-			"y",
-			"heading"
-		])
-	});
-	/** The kit's things from the slice's record (rows of KIT.fields), in index.js's order. */
-	function kitItems(record) {
-		return (Array.isArray(record?.items) ? record.items : []).filter((r) => Array.isArray(r) && typeof r[1] === "string" && [
-			2,
-			3,
-			5
-		].every((k) => Number.isFinite(r[k]))).map(([key, kind, x, z, y, heading]) => Object.freeze({
-			...typeof key === "string" ? { knock: key } : {},
-			kind,
-			x,
-			z,
-			y: Number.isFinite(y) ? y : null,
-			heading
-		}));
-	}
-	/**
-	* The kit over `items` (kitItems). `knocks` (knocks.mjs createKnocks): the drive's knockables, which
-	* the kit's source joins and whose state its nearby reads. Returns { items, knockable (the knock
-	* keys), nearby(point), source, near(point, reach) }.
-	*/
-	function createStreetKit(items, { knocks = null } = {}) {
-		function nearby(point) {
-			const out = [];
-			for (const it of items) {
-				if (Math.hypot(it.x - point.x, it.z - point.z) > KIT.nearM) continue;
-				if (it.knock && knocks?.knocked(it.knock)) continue;
-				const c = Math.cos(-it.heading), s = Math.sin(-it.heading);
-				for (const [lx, lz, r] of KIT_BLOCK[it.kind] ?? [[
-					0,
-					0,
-					.4
-				]]) out.push({
-					x: it.x + lx * c + lz * s,
-					z: it.z - lx * s + lz * c,
-					r,
-					prop: it.kind,
-					...it.knock && knocks ? { knock: it.knock } : {}
-				});
-			}
-			return out;
-		}
-		const source = { near(point, reach) {
-			const out = [];
-			for (const it of items) {
-				if (!it.knock || Math.abs(it.x - point.x) > reach + KIT.listPad || Math.abs(it.z - point.z) > reach + KIT.listPad) continue;
-				out.push({
-					key: it.knock,
-					kind: it.kind,
-					x: it.x,
-					z: it.z,
-					y: it.y,
-					yaw: -it.heading
-				});
-			}
-			return out;
-		} };
-		knocks?.add(source);
-		return {
-			items,
-			knockable: new Set(items.filter((it) => it.knock).map((it) => it.knock)),
-			nearby,
-			source,
-			near: source.near
-		};
-	}
-	surfaces_default$2.flatMap((site) => site.areas.filter((a) => a.kind === "meadow").map((a) => a.ring));
-	/** Deck top above the collider ground: the raised sidewalk's top (curbs.mjs). */
-	var DECK_LIFT = CURB_BASE_LIFT + CURB_HEIGHT;
-	/** Lot top above the collider ground: the road ribbon's height. */
-	var LOT_LIFT = .2;
-	/** The drawn ground in front of a wall is pushed to at most this height (below the water at 0). */
-	var WATER_FLOOR = -1.4;
-	Object.freeze({
-		width: .5,
-		nose: .06,
-		rise: .035,
-		depth: .28
-	});
-	/** Railing: centre line inset from the wall face, post spacing, height; collision circles. */
-	var RAIL = Object.freeze({
-		inset: .32,
-		postSpacing: 1.9,
-		height: 1.07,
-		radius: .22,
-		circleSpacing: .42,
-		gate: 1.7
-	});
-	Object.freeze({
-		pitch: 2.7,
-		depth: 5,
-		line: .1
-	});
-	/** Gangway landings: added where a photographed gangway top lies less than `needed` m inside the wall. */
-	var LANDING = Object.freeze({
-		width: 2.2,
-		needed: .3,
-		reach: .9,
-		minDepth: .6,
-		thickness: .35
-	});
-	/** Spatial index cell, metres. */
-	var CELL$1 = 20;
-	var clamp$7 = (v, a, b) => Math.max(a, Math.min(b, v));
-	var cellKey$1 = (x, z) => Math.floor(x / CELL$1) + "," + Math.floor(z / CELL$1);
-	var segKey = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
-	var NO_SEGS = [];
-	/** Resample a polyline every `step` metres (keeps both ends). */
-	function resample$1(points, step) {
-		const path = makePath$1(points.map((p) => p[0]), points.map((p) => p[1])), n = Math.max(1, Math.round(path.len / step)), out = [];
-		for (let i = 0; i <= n; i++) {
-			const p = pathPoint(path, path.len * i / n);
-			out.push([p.x, p.z]);
-		}
-		return {
-			points: out,
-			length: path.len
-		};
-	}
-	function segHit(ox, oz, dx, dz, ax, az, bx, bz) {
-		const ex = bx - ax, ez = bz - az, den = dx * ez - dz * ex;
-		if (Math.abs(den) < 1e-9) return Infinity;
-		const s = ((ax - ox) * ez - (az - oz) * ex) / den, u = ((ax - ox) * dz - (az - oz) * dx) / den;
-		return s >= 0 && u >= -1e-6 && u <= 1 + 1e-6 ? s : Infinity;
-	}
-	/** The kerb lines (curb strip's road edge) of roads.json edges on one side, as polylines. */
-	function kerbLines(roads, ids, side) {
-		const byId = /* @__PURE__ */ new Map(), wanted = new Set(ids), lines = [];
-		for (const e of roads.edges) if (wanted.has(e.id)) byId.set(e.id, e);
-		for (const id of ids) {
-			const e = byId.get(id);
-			if (!e) continue;
-			const path = makePath$1(e.points.map((p) => p[0]), e.points.map((p) => p[1])), half = (e.widthM ?? 8) / 2, pts = [];
-			for (let s = 0; s <= path.len + 1e-6; s += 1) {
-				const ss = Math.min(s, path.len), p = pathPoint(path, ss), a = pathPoint(path, Math.max(0, ss - 4)), b = pathPoint(path, Math.min(path.len, ss + 4));
-				const L = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / L * side, nz = (b.x - a.x) / L * side;
-				pts.push([p.x + nx * half, p.z + nz * half]);
-			}
-			lines.push({
-				id,
-				points: pts
-			});
-		}
-		return lines;
-	}
-	function smoothArray(values, radius) {
-		return values.map((_, i) => {
-			let s = 0, n = 0;
-			for (let k = Math.max(0, i - radius); k <= Math.min(values.length - 1, i + radius); k++) {
-				s += values[k];
-				n++;
-			}
-			return s / n;
-		});
-	}
-	/** Signed area (positive = counter-clockwise in x,z with +z south as drawn on a map). */
-	function ringArea(r) {
-		let a = 0;
-		for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]);
-		return a / 2;
-	}
-	/**
-	* Build one site: wall stations with tangent, inward normal, deck width, land kind and level K.
-	* `ground(x,z)`: the collider ground before grading.
-	*/
-	function buildSite(site, roads, ground, lots = []) {
-		const { points: wall, length } = resample$1(site.wall, 1);
-		const n = wall.length;
-		const tan = wall.map((_, i) => {
-			const a = wall[Math.max(0, i - 2)], b = wall[Math.min(n - 1, i + 2)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-			return [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
-		});
-		const limits = [];
-		for (const land of site.land) if (land.kind === "kerb") for (const k of kerbLines(roads, land.edges, land.side)) limits.push({
-			kind: "kerb",
-			id: k.id,
-			points: k.points
-		});
-		else limits.push({
-			kind: "line",
-			points: land.points
-		});
-		const raw = wall.map((p, i) => {
-			const [tx, tz] = tan[i], nx = tz, nz = -tx;
-			let best = Infinity, kind = "max";
-			for (const lim of limits) {
-				const pts = lim.points;
-				for (let j = 1; j < pts.length; j++) {
-					const s = segHit(p[0], p[1], nx, nz, pts[j - 1][0], pts[j - 1][1], pts[j][0], pts[j][1]);
-					if (s < best) {
-						best = s;
-						kind = lim.kind;
-					}
-				}
-			}
-			return {
-				width: Math.min(best, site.maxWidth),
-				kind: best <= site.maxWidth ? kind : "max"
-			};
-		});
-		let widths = smoothArray(raw.map((r) => r.width), 1);
-		const turn = tan.map((t, i) => {
-			const a = tan[Math.max(0, i - 3)], b = tan[Math.min(n - 1, i + 3)];
-			const cross = a[0] * b[1] - a[1] * b[0], dot = a[0] * b[0] + a[1] * b[1];
-			return Math.atan2(cross, dot) / Math.max(1, Math.min(n - 1, i + 3) - Math.max(0, i - 3));
-		});
-		widths = widths.map((w, i) => {
-			const k = -turn[i];
-			return k > 1e-4 ? Math.min(w, .8 / k) : w;
-		});
-		const stations = wall.map((p, i) => {
-			const [tx, tz] = tan[i], nx = tz, nz = -tx, w = Math.max(1.2, widths[i]);
-			return {
-				t: length * i / (n - 1),
-				x: p[0],
-				z: p[1],
-				tx,
-				tz,
-				nx,
-				nz,
-				width: w,
-				kind: raw[i].kind,
-				ix: p[0] + nx * w,
-				iz: p[1] + nz * w
-			};
-		});
-		const probe = site.levelProbe ?? 0, levelLot = site.levelLot ? lots.find((l) => l.id === site.levelLot) : null;
-		const rawLevel = stations.map((s) => {
-			if (s.kind === "kerb") return ground(s.ix, s.iz);
-			if (levelLot) return levelLot.level;
-			if (!probe) return ground(s.ix, s.iz);
-			let h = -Infinity;
-			for (let d = 0; d <= probe + 1e-6; d += 1) h = Math.max(h, ground(s.ix + s.nx * d, s.iz + s.nz * d) - .01 * d);
-			return h;
-		});
-		const level = smoothArray(rawLevel, 6).map((v, i) => stations[i].kind === "kerb" ? Math.min(v, rawLevel[i]) : v);
-		stations.forEach((s, i) => {
-			s.level = level[i];
-		});
-		const ring = [...stations.map((s) => [s.x, s.z]), ...stations.slice().reverse().map((s) => [s.ix, s.iz])];
-		const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
-		const bbox = [
-			Math.min(...xs),
-			Math.min(...zs),
-			Math.max(...xs),
-			Math.max(...zs)
-		];
-		const gates = [];
-		for (const g of GANGWAYS) {
-			let best = null;
-			for (let i = 1; i < n; i++) {
-				const a = stations[i - 1], b = stations[i], ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1;
-				const f = clamp$7(((g.to[0] - a.x) * ex + (g.to[1] - a.z) * ez) / l2, 0, 1), px = a.x + ex * f, pz = a.z + ez * f;
-				const dist = Math.hypot(g.to[0] - px, g.to[1] - pz);
-				if (!best || dist < best.dist) best = {
-					a,
-					b,
-					f,
-					px,
-					pz,
-					dist
-				};
-			}
-			if (!best || best.dist > 4) continue;
-			const { a, b, f } = best, lerp = (k) => a[k] + (b[k] - a[k]) * f;
-			const st = {
-				t: lerp("t"),
-				x: best.px,
-				z: best.pz,
-				nx: lerp("nx"),
-				nz: lerp("nz"),
-				tx: lerp("tx"),
-				tz: lerp("tz"),
-				level: lerp("level")
-			};
-			if ((g.from[0] - st.x) * st.nx + (g.from[1] - st.z) * st.nz > 0) continue;
-			const dTo = (g.to[0] - st.x) * st.nx + (g.to[1] - st.z) * st.nz;
-			const depth = dTo < LANDING.needed ? Math.max(LANDING.minDepth, LANDING.reach - dTo) : 0;
-			const gate = {
-				id: g.id,
-				...st,
-				t0: st.t - RAIL.gate / 2,
-				t1: st.t + RAIL.gate / 2,
-				depth
-			};
-			if (depth > 0) {
-				const hw = LANDING.width / 2, ox = -st.nx * depth, oz = -st.nz * depth;
-				gate.ring = [
-					[st.x - st.tx * hw, st.z - st.tz * hw],
-					[st.x + st.tx * hw, st.z + st.tz * hw],
-					[st.x + st.tx * hw + ox, st.z + st.tz * hw + oz],
-					[st.x - st.tx * hw + ox, st.z - st.tz * hw + oz]
-				];
-			}
-			gates.push(gate);
-		}
-		return {
-			id: site.id,
-			basin: site.basin,
-			label: site.label,
-			ends: site.ends,
-			endRail: site.endRail,
-			length,
-			stations,
-			ring,
-			bbox,
-			gates,
-			area: Math.abs(ringArea(ring))
-		};
-	}
-	/** A lot's plateau: the 70th percentile of the ground on a 2 m grid inside its outline. */
-	function lotLevel(ring, ground) {
-		const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]), h = [];
-		for (let x = Math.min(...xs) + 1; x < Math.max(...xs); x += 2) for (let z = Math.min(...zs) + 1; z < Math.max(...zs); z += 2) if (pointInPolygon(x, z, ring)) h.push(ground(x, z));
-		h.sort((a, b) => a - b);
-		return h.length ? h[Math.floor(h.length * .7)] : Math.min(...ring.map((p) => ground(p[0], p[1])));
-	}
-	function buildLot(lot, ground) {
-		const ring = lot.ring.map((p) => [p[0], p[1]]);
-		const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
-		let best = 0, angle = 0;
-		for (let i = 0; i < ring.length; i++) {
-			const a = ring[i], b = ring[(i + 1) % ring.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
-			if (L > best) {
-				best = L;
-				angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
-			}
-		}
-		return {
-			id: lot.id,
-			label: lot.label,
-			ring,
-			angle,
-			area: Math.abs(ringArea(ring)),
-			bbox: [
-				Math.min(...xs),
-				Math.min(...zs),
-				Math.max(...xs),
-				Math.max(...zs)
-			],
-			entrances: lot.entrances.map((e) => ({
-				id: e.id,
-				ring: e.ring.map((p) => [p[0], p[1]])
-			})),
-			stalls: (lot.stalls ?? []).map((r) => ({
-				line: r.line.map((p) => [p[0], p[1]]),
-				toward: [r.toward[0], r.toward[1]]
-			})),
-			level: lotLevel(ring, ground)
-		};
-	}
-	/**
-	* The grade model. Options: roads (roads.json, corrected as loadWorld serves it), ground ((x,z) =>
-	* collider ground BEFORE gradeHarborWorld; used for the land levels), sites, lots.
-	*/
-	function buildGradeModel({ roads, ground, sites = SITES, lots = LOTS }) {
-		if (!roads || typeof ground !== "function") throw TypeError("buildGradeModel needs roads and ground");
-		const L = lots.map((l) => buildLot(l, ground));
-		const S = sites.map((s) => buildSite(s, roads, ground, L));
-		const segs = /* @__PURE__ */ new Map();
-		S.forEach((site, si) => {
-			const st = site.stations;
-			for (let i = 1; i < st.length; i++) {
-				const a = st[i - 1], b = st[i], pad = Math.max(15, site.stations[i].width) + 2;
-				for (let cx = Math.floor((Math.min(a.x, b.x) - pad) / CELL$1); cx <= Math.floor((Math.max(a.x, b.x) + pad) / CELL$1); cx++) for (let cz = Math.floor((Math.min(a.z, b.z) - pad) / CELL$1); cz <= Math.floor((Math.max(a.z, b.z) + pad) / CELL$1); cz++) {
-					const k = segKey(cx, cz);
-					if (!segs.has(k)) segs.set(k, []);
-					segs.get(k).push([si, i]);
-				}
-			}
-		});
-		/**
-		* Nearest wall position: {site, i (segment end index), f, t (metres along), d (inland +), level,
-		* width, station}. Null when no wall is within the index padding.
-		*/
-		let lastX = NaN, lastZ = NaN, lastP = null;
-		function project(x, z) {
-			if (x === lastX && z === lastZ) return lastP;
-			lastP = projectOnce(x, z);
-			lastX = x;
-			lastZ = z;
-			return lastP;
-		}
-		function projectOnce(x, z) {
-			let bd = Infinity, bsi = -1, bi = 0, bf = 0, bpx = 0, bpz = 0;
-			for (const [si, i] of segs.get(segKey(Math.floor(x / CELL$1), Math.floor(z / CELL$1))) ?? NO_SEGS) {
-				const st = S[si].stations, a = st[i - 1], b = st[i];
-				const ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1;
-				const f = clamp$7(((x - a.x) * ex + (z - a.z) * ez) / l2, 0, 1);
-				const px = a.x + ex * f, pz = a.z + ez * f, dist = Math.hypot(x - px, z - pz);
-				if (dist < bd) {
-					bd = dist;
-					bsi = si;
-					bi = i;
-					bf = f;
-					bpx = px;
-					bpz = pz;
-				}
-			}
-			if (bsi < 0) return null;
-			const site = S[bsi], a = site.stations[bi - 1], b = site.stations[bi], f = bf;
-			const nx = a.nx + (b.nx - a.nx) * f, nz = a.nz + (b.nz - a.nz) * f;
-			const sideSign = (x - bpx) * nx + (z - bpz) * nz >= 0 ? 1 : -1;
-			return {
-				site,
-				i: bi,
-				f,
-				t: a.t + (b.t - a.t) * f,
-				d: sideSign * bd,
-				level: a.level + (b.level - a.level) * f,
-				width: a.width + (b.width - a.width) * f,
-				atEnd: bi === 1 && f === 0 || bi === site.stations.length - 1 && f === 1
-			};
-		}
-		const inBox = (b, x, z, pad = 0) => x >= b[0] - pad && x <= b[2] + pad && z >= b[1] - pad && z <= b[3] + pad;
-		/**
-		* The site whose deck covers (x,z), with its projection; null elsewhere. The deck is the ribbon
-		* from each wall station inland by its width: inside when the nearest wall point is not an end
-		* and 0 <= d <= width there; past either end the ribbon's outline decides.
-		*/
-		const landings = S.flatMap((site) => site.gates.filter((g) => g.ring).map((g) => ({
-			site,
-			gate: g
-		})));
-		function deckAt(x, z) {
-			const p = project(x, z);
-			if (!p) return null;
-			if (p.d < 0 && p.d > -LANDING.reach - 3) {
-				for (const { site, gate } of landings) if (site === p.site && Math.abs(p.t - gate.t) < LANDING.width && pointInPolygon(x, z, gate.ring)) return {
-					...p,
-					level: gate.level,
-					landing: gate
-				};
-			}
-			if (!p.atEnd) return p.d >= 0 && p.d <= p.width ? p : null;
-			const site = p.site;
-			return pointInPolygon(x, z, site.ring) ? {
-				...p,
-				level: nearestLevel(site, x, z)
-			} : null;
-		}
-		function nearestLevel(site, x, z) {
-			let bd = Infinity, lv = 0;
-			for (const s of site.stations) {
-				const d = (s.x - x) ** 2 + (s.z - z) ** 2;
-				if (d < bd) {
-					bd = d;
-					lv = s.level;
-				}
-			}
-			return lv;
-		}
-		function lotAt(x, z) {
-			for (const lot of L) if (inBox(lot.bbox, x, z) && pointInPolygon(x, z, lot.ring)) return lot;
-			return null;
-		}
-		/** In front of a wall (water side) within the bank band, along the wall's length. */
-		function bankAt(x, z) {
-			const p = project(x, z);
-			if (!p || p.d >= 0 || -p.d > 15 || p.atEnd) return null;
-			return p;
-		}
-		/** Lot top level at (x,z) for a lot (flat at its plateau where the lattice sags). */
-		return {
-			sites: S,
-			lots: L,
-			landings,
-			project,
-			deckAt,
-			lotAt,
-			bankAt
-		};
-	}
-	/**
-	* The collider ground as it was before gradeHarborWorld (the same drawn-mesh triangles as
-	* meshGroundHeight); the ground itself when the world was not graded.
-	*/
-	function originalGround(world) {
-		const r = world.harborGrade;
-		if (!r?.original?.size || !world.tileGround) return (x, z) => meshGroundHeight(world, x, z);
-		return (x, z) => {
-			const g = world.tileGround.get(cellKey$3(Math.floor(x / 500), Math.floor(z / 500)));
-			const o = g && r.original.get(g);
-			return o ? heightOnField(o, x, z) : meshGroundHeight(world, x, z);
-		};
-	}
-	/**
-	* The grade's surfaces and tests over a world (graded or not). `ground(x,z)`: the world's collider
-	* ground now (default meshGroundHeight(world, ...)).
-	*/
-	function harborSurfaces(model, world, ground = (x, z) => meshGroundHeight(world, x, z)) {
-		/** Deck top at (x,z) inside a deck (flat at the land level K where the lattice sags). */
-		const deckTop = (x, z, p = model.deckAt(x, z)) => Math.max(ground(x, z), p.level) + DECK_LIFT;
-		/** Lot top at (x,z) inside a lot (flat at its plateau where the lattice sags). */
-		const lotTop = (x, z, lot = model.lotAt(x, z)) => Math.max(ground(x, z), lot.level) + LOT_LIFT;
-		const before = originalGround(world);
-		/**
-		* Height of the drawn surface: deck, lot, the lowered bank in front of a wall, else the ground,
-		* never above the ground before grading (the sim's flattened samples in front of a wall reach
-		* up to a lattice cell past the bank band; the drawn water does not rise with them).
-		*/
-		function drawnGround(x, z) {
-			const p = model.deckAt(x, z);
-			if (p) return deckTop(x, z, p);
-			const lot = model.lotAt(x, z);
-			if (lot) return lotTop(x, z, lot);
-			if (model.bankAt(x, z)) return WATER_FLOOR;
-			if (pierCut(x, z)) return pierFloor(x, z) ?? -1.4;
-			return Math.min(ground(x, z), before(x, z));
-		}
-		/**
-		* Open water as drawn: the lowered bank in front of a wall, else the world's water mask, and the
-		* drawn ground at or under the water plane (for placing hulls against a wall).
-		*/
-		function drawnWater(x, z) {
-			if (model.deckAt(x, z) || model.lotAt(x, z)) return false;
-			return !!model.bankAt(x, z) || groundWater(world, x, z) && drawnGround(x, z) <= .01;
-		}
-		/**
-		* Where a ramp from (ax, az) on the water toward (bx, bz) first reaches a deck (a wall top or a
-		* gangway landing), to a millimetre: {x, z, y: deck top, f: fraction of the way}; null if never.
-		*/
-		function landing(ax, az, bx, bz) {
-			const n = Math.max(2, Math.ceil(Math.hypot(bx - ax, bz - az) / .1));
-			let lo = -1;
-			for (let i = 0; i <= n; i++) if (model.deckAt(ax + (bx - ax) * i / n, az + (bz - az) * i / n)) {
-				lo = i;
-				break;
-			}
-			if (lo <= 0) return null;
-			let a = (lo - 1) / n, b = lo / n;
-			for (let k = 0; k < 20; k++) {
-				const m = (a + b) / 2;
-				if (model.deckAt(ax + (bx - ax) * m, az + (bz - az) * m)) b = m;
-				else a = m;
-			}
-			const x = ax + (bx - ax) * b, z = az + (bz - az) * b;
-			return {
-				x,
-				z,
-				y: deckTop(x, z),
-				f: b
-			};
-		}
-		/** Tyre and walker contact above the road plane (ground + CURB_BASE_LIFT): 0.16 on a deck, 0 elsewhere. */
-		function contact(x, z) {
-			const p = model.deckAt(x, z);
-			return p ? deckTop(x, z, p) - ground(x, z) - CURB_BASE_LIFT : 0;
-		}
-		return {
-			deckTop,
-			lotTop,
-			drawnGround,
-			drawnWater,
-			landing,
-			contact
-		};
-	}
-	/** The wall point and inward normal at `t` metres along a site's wall. */
-	function stationAt(site, t) {
-		const st = site.stations;
-		let lo = 1, hi = st.length - 1;
-		while (lo < hi) {
-			const mid = lo + hi >> 1;
-			if (st[mid].t < t) lo = mid + 1;
-			else hi = mid;
-		}
-		const a = st[lo - 1], b = st[lo], f = clamp$7((t - a.t) / (b.t - a.t || 1), 0, 1);
-		return {
-			x: a.x + (b.x - a.x) * f,
-			z: a.z + (b.z - a.z) * f,
-			nx: a.nx + (b.nx - a.nx) * f,
-			nz: a.nz + (b.nz - a.nz) * f,
-			tx: a.tx + (b.tx - a.tx) * f,
-			tz: a.tz + (b.tz - a.tz) * f,
-			level: a.level + (b.level - a.level) * f,
-			width: a.width + (b.width - a.width) * f
-		};
-	}
-	/** How far from the wall the railing across an end return reaches (m). */
-	var endRailReach = (site, end) => Math.min(site.stations.at(end === "start" ? 0 : -1).width - .3, site.endRail?.[end] ?? Infinity);
-	/** Railing collision circles along every wall (and the end returns), skipping gangway gates. */
-	function railingCircles(model) {
-		const out = [];
-		for (const site of model.sites) {
-			const st = site.stations, L = site.length;
-			const ts = [];
-			for (let t = .2; t <= L - .2; t += RAIL.circleSpacing) if (!site.gates.some((g) => t > g.t0 && t < g.t1)) ts.push(t);
-			for (const g of site.gates) ts.push(g.t0, g.t1);
-			for (const t of ts.sort((a, b) => a - b)) {
-				const p = stationAt(site, t);
-				out.push({
-					x: p.x + p.nx * RAIL.inset,
-					z: p.z + p.nz * RAIL.inset,
-					r: RAIL.radius,
-					person: false,
-					harbor: site.id
-				});
-			}
-			for (const [end, s] of [["start", st[0]], ["end", st.at(-1)]]) {
-				if (site.ends?.[end] !== "return") continue;
-				const sx = end === "start" ? s.tx : -s.tx, sz = end === "start" ? s.tz : -s.tz;
-				for (let d = RAIL.inset; d <= endRailReach(site, end); d += RAIL.circleSpacing) out.push({
-					x: s.x + s.nx * d + sx * RAIL.inset,
-					z: s.z + s.nz * d + sz * RAIL.inset,
-					r: RAIL.radius,
-					person: false,
-					harbor: site.id
-				});
-			}
-		}
-		return out;
-	}
-	/** A grid of circles for nearby(x, z, r) queries. */
-	function circleIndex(circles) {
-		const grid = /* @__PURE__ */ new Map();
-		for (const c of circles) {
-			const k = cellKey$1(c.x, c.z);
-			if (!grid.has(k)) grid.set(k, []);
-			grid.get(k).push(c);
-		}
-		return (x, z, r) => {
-			const out = [];
-			for (let cx = Math.floor((x - r) / CELL$1); cx <= Math.floor((x + r) / CELL$1); cx++) for (let cz = Math.floor((z - r) / CELL$1); cz <= Math.floor((z + r) / CELL$1); cz++) for (const c of grid.get(cx + "," + cz) ?? []) if ((c.x - x) ** 2 + (c.z - z) ** 2 <= (r + c.r) ** 2) out.push(c);
-			return out;
-		};
-	}
-	//#endregion
-	//#region visionos/core/harbor.mjs
-	/** index.js: `const nearby = (car, r = 9) => near(car.x, car.z, r);` (metres). */
-	var HARBOR = Object.freeze({ nearM: 9 });
-	/**
-	* The ground before the grade, as gradeHarborWorld reads it to build its model (world.ts
-	* meshGroundReader on the ungraded world: a tile's lattice where its survey does not say sea, else
-	* 0): each field the record names copied with its samples put back, the slice's ground elsewhere.
-	*/
-	function harborGroundBefore(record, world) {
-		const fields = new Map(world.tiles.filter((t) => t.ground).map((t) => [t.tileId, t.ground]));
-		const original = /* @__PURE__ */ new Map();
-		for (const [tileId, k, height] of record.original) {
-			const g = fields.get(tileId);
-			if (!g) continue;
-			if (!original.has(g)) original.set(g, {
-				...g,
-				heights: g.heights.slice()
-			});
-			original.get(g).heights[k] = height;
-		}
-		const before = Object.create(world, { harborGrade: { value: { original } } });
-		if (!world.tileGround) return originalGround(before);
-		return (x, z) => {
-			const g = world.tileGround.get(cellKey$3(Math.floor(x / 500), Math.floor(z / 500)));
-			if (!g) return meshGroundHeight(world, x, z);
-			return g.surveyedWater?.(x, z) !== true ? heightOnField(original.get(g) ?? g, x, z) : 0;
-		};
-	}
-	/**
-	* The harbour's grade over the slice (`record`: the slice's `harbor`; `world`: its world, graded;
-	* `roads`: its streets). Returns { model, contact(x, z), nearby(point), circles } as index.js makes
-	* them, or null without a record.
-	*/
-	function createHarbor(record, world, roads) {
-		if (!record) return null;
-		return harborOf(buildGradeModel({
-			roads,
-			ground: harborGroundBefore(record, world)
-		}), world);
-	}
-	/**
-	* index.js over a model: the contact and the railing (its `ground` the world's drawn ground now;
-	* `circles` the railing's, `near` their grid). The game's own model serves a whole-city context.
-	*/
-	function harborOf(model, world) {
-		const ground = (x, z) => meshGroundHeight(world, x, z);
-		const surfaces = harborSurfaces(model, world, ground);
-		const circles = railingCircles(model), near = circleIndex(circles);
-		const nearby = (car, r = HARBOR.nearM) => near(car.x, car.z, r);
-		return Object.freeze({
-			model,
-			contact: surfaces.contact,
-			nearby,
-			circles
-		});
-	}
 	/**
 	* @license
 	* Copyright 2010-2026 Three.js Authors
@@ -81179,7 +80339,7 @@ var FogCityDriveCore = (function(exports) {
 	* @param {number} max - The max value.
 	* @return {number} The clamped value.
 	*/
-	function clamp$6(value, min, max) {
+	function clamp$7(value, min, max) {
 		return Math.max(min, Math.min(max, value));
 	}
 	/**
@@ -81490,7 +80650,7 @@ var FogCityDriveCore = (function(exports) {
 		* @param {number} max - The max value.
 		* @return {number} The clamped value.
 		*/
-		clamp: clamp$6,
+		clamp: clamp$7,
 		/**
 		* Computes the Euclidean modulo of the given parameters that
 		* is `( ( n % m ) + m ) % m`.
@@ -82055,8 +81215,8 @@ var FogCityDriveCore = (function(exports) {
 		* @return {Vector2} A reference to this vector.
 		*/
 		clamp(min, max) {
-			this.x = clamp$6(this.x, min.x, max.x);
-			this.y = clamp$6(this.y, min.y, max.y);
+			this.x = clamp$7(this.x, min.x, max.x);
+			this.y = clamp$7(this.y, min.y, max.y);
 			return this;
 		}
 		/**
@@ -82070,8 +81230,8 @@ var FogCityDriveCore = (function(exports) {
 		* @return {Vector2} A reference to this vector.
 		*/
 		clampScalar(minVal, maxVal) {
-			this.x = clamp$6(this.x, minVal, maxVal);
-			this.y = clamp$6(this.y, minVal, maxVal);
+			this.x = clamp$7(this.x, minVal, maxVal);
+			this.y = clamp$7(this.y, minVal, maxVal);
 			return this;
 		}
 		/**
@@ -82086,7 +81246,7 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		clampLength(min, max) {
 			const length = this.length();
-			return this.divideScalar(length || 1).multiplyScalar(clamp$6(length, min, max));
+			return this.divideScalar(length || 1).multiplyScalar(clamp$7(length, min, max));
 		}
 		/**
 		* The components of this vector are rounded down to the nearest integer value.
@@ -82210,7 +81370,7 @@ var FogCityDriveCore = (function(exports) {
 			const denominator = Math.sqrt(this.lengthSq() * v.lengthSq());
 			if (denominator === 0) return Math.PI / 2;
 			const theta = this.dot(v) / denominator;
-			return Math.acos(clamp$6(theta, -1, 1));
+			return Math.acos(clamp$7(theta, -1, 1));
 		}
 		/**
 		* Computes the distance from the given vector to this instance.
@@ -82718,7 +81878,7 @@ var FogCityDriveCore = (function(exports) {
 		* @return {number} The angle in radians.
 		*/
 		angleTo(q) {
-			return 2 * Math.acos(Math.abs(clamp$6(this.dot(q), -1, 1)));
+			return 2 * Math.acos(Math.abs(clamp$7(this.dot(q), -1, 1)));
 		}
 		/**
 		* Rotates this quaternion by a given angular step to the given quaternion.
@@ -83460,9 +82620,9 @@ var FogCityDriveCore = (function(exports) {
 		* @return {Vector3} A reference to this vector.
 		*/
 		clamp(min, max) {
-			this.x = clamp$6(this.x, min.x, max.x);
-			this.y = clamp$6(this.y, min.y, max.y);
-			this.z = clamp$6(this.z, min.z, max.z);
+			this.x = clamp$7(this.x, min.x, max.x);
+			this.y = clamp$7(this.y, min.y, max.y);
+			this.z = clamp$7(this.z, min.z, max.z);
 			return this;
 		}
 		/**
@@ -83476,9 +82636,9 @@ var FogCityDriveCore = (function(exports) {
 		* @return {Vector3} A reference to this vector.
 		*/
 		clampScalar(minVal, maxVal) {
-			this.x = clamp$6(this.x, minVal, maxVal);
-			this.y = clamp$6(this.y, minVal, maxVal);
-			this.z = clamp$6(this.z, minVal, maxVal);
+			this.x = clamp$7(this.x, minVal, maxVal);
+			this.y = clamp$7(this.y, minVal, maxVal);
+			this.z = clamp$7(this.z, minVal, maxVal);
 			return this;
 		}
 		/**
@@ -83493,7 +82653,7 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		clampLength(min, max) {
 			const length = this.length();
-			return this.divideScalar(length || 1).multiplyScalar(clamp$6(length, min, max));
+			return this.divideScalar(length || 1).multiplyScalar(clamp$7(length, min, max));
 		}
 		/**
 		* The components of this vector are rounded down to the nearest integer value.
@@ -83703,7 +82863,7 @@ var FogCityDriveCore = (function(exports) {
 			const denominator = Math.sqrt(this.lengthSq() * v.lengthSq());
 			if (denominator === 0) return Math.PI / 2;
 			const theta = this.dot(v) / denominator;
-			return Math.acos(clamp$6(theta, -1, 1));
+			return Math.acos(clamp$7(theta, -1, 1));
 		}
 		/**
 		* Computes the distance from the given vector to this instance.
@@ -85810,10 +84970,10 @@ var FogCityDriveCore = (function(exports) {
 		* @return {Vector4} A reference to this vector.
 		*/
 		clamp(min, max) {
-			this.x = clamp$6(this.x, min.x, max.x);
-			this.y = clamp$6(this.y, min.y, max.y);
-			this.z = clamp$6(this.z, min.z, max.z);
-			this.w = clamp$6(this.w, min.w, max.w);
+			this.x = clamp$7(this.x, min.x, max.x);
+			this.y = clamp$7(this.y, min.y, max.y);
+			this.z = clamp$7(this.z, min.z, max.z);
+			this.w = clamp$7(this.w, min.w, max.w);
 			return this;
 		}
 		/**
@@ -85827,10 +84987,10 @@ var FogCityDriveCore = (function(exports) {
 		* @return {Vector4} A reference to this vector.
 		*/
 		clampScalar(minVal, maxVal) {
-			this.x = clamp$6(this.x, minVal, maxVal);
-			this.y = clamp$6(this.y, minVal, maxVal);
-			this.z = clamp$6(this.z, minVal, maxVal);
-			this.w = clamp$6(this.w, minVal, maxVal);
+			this.x = clamp$7(this.x, minVal, maxVal);
+			this.y = clamp$7(this.y, minVal, maxVal);
+			this.z = clamp$7(this.z, minVal, maxVal);
+			this.w = clamp$7(this.w, minVal, maxVal);
 			return this;
 		}
 		/**
@@ -85845,7 +85005,7 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		clampLength(min, max) {
 			const length = this.length();
-			return this.divideScalar(length || 1).multiplyScalar(clamp$6(length, min, max));
+			return this.divideScalar(length || 1).multiplyScalar(clamp$7(length, min, max));
 		}
 		/**
 		* The components of this vector are rounded down to the nearest integer value.
@@ -87192,7 +86352,7 @@ var FogCityDriveCore = (function(exports) {
 			const m31 = te[2], m32 = te[6], m33 = te[10];
 			switch (order) {
 				case "XYZ":
-					this._y = Math.asin(clamp$6(m13, -1, 1));
+					this._y = Math.asin(clamp$7(m13, -1, 1));
 					if (Math.abs(m13) < .9999999) {
 						this._x = Math.atan2(-m23, m33);
 						this._z = Math.atan2(-m12, m11);
@@ -87202,7 +86362,7 @@ var FogCityDriveCore = (function(exports) {
 					}
 					break;
 				case "YXZ":
-					this._x = Math.asin(-clamp$6(m23, -1, 1));
+					this._x = Math.asin(-clamp$7(m23, -1, 1));
 					if (Math.abs(m23) < .9999999) {
 						this._y = Math.atan2(m13, m33);
 						this._z = Math.atan2(m21, m22);
@@ -87212,7 +86372,7 @@ var FogCityDriveCore = (function(exports) {
 					}
 					break;
 				case "ZXY":
-					this._x = Math.asin(clamp$6(m32, -1, 1));
+					this._x = Math.asin(clamp$7(m32, -1, 1));
 					if (Math.abs(m32) < .9999999) {
 						this._y = Math.atan2(-m31, m33);
 						this._z = Math.atan2(-m12, m22);
@@ -87222,7 +86382,7 @@ var FogCityDriveCore = (function(exports) {
 					}
 					break;
 				case "ZYX":
-					this._y = Math.asin(-clamp$6(m31, -1, 1));
+					this._y = Math.asin(-clamp$7(m31, -1, 1));
 					if (Math.abs(m31) < .9999999) {
 						this._x = Math.atan2(m32, m33);
 						this._z = Math.atan2(m21, m11);
@@ -87232,7 +86392,7 @@ var FogCityDriveCore = (function(exports) {
 					}
 					break;
 				case "YZX":
-					this._z = Math.asin(clamp$6(m21, -1, 1));
+					this._z = Math.asin(clamp$7(m21, -1, 1));
 					if (Math.abs(m21) < .9999999) {
 						this._x = Math.atan2(-m23, m22);
 						this._y = Math.atan2(-m31, m11);
@@ -87242,7 +86402,7 @@ var FogCityDriveCore = (function(exports) {
 					}
 					break;
 				case "XZY":
-					this._z = Math.asin(-clamp$6(m12, -1, 1));
+					this._z = Math.asin(-clamp$7(m12, -1, 1));
 					if (Math.abs(m12) < .9999999) {
 						this._x = Math.atan2(m32, m22);
 						this._y = Math.atan2(m13, m11);
@@ -88942,8 +88102,8 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		setHSL(h, s, l, colorSpace = ColorManagement.workingColorSpace) {
 			h = euclideanModulo(h, 1);
-			s = clamp$6(s, 0, 1);
-			l = clamp$6(l, 0, 1);
+			s = clamp$7(s, 0, 1);
+			l = clamp$7(l, 0, 1);
 			if (s === 0) this.r = this.g = this.b = l;
 			else {
 				const p = l <= .5 ? l * (1 + s) : l + s - l * s;
@@ -89096,7 +88256,7 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		getHex(colorSpace = SRGBColorSpace) {
 			ColorManagement.workingToColorSpace(_color.copy(this), colorSpace);
-			return Math.round(clamp$6(_color.r * 255, 0, 255)) * 65536 + Math.round(clamp$6(_color.g * 255, 0, 255)) * 256 + Math.round(clamp$6(_color.b * 255, 0, 255));
+			return Math.round(clamp$7(_color.r * 255, 0, 255)) * 65536 + Math.round(clamp$7(_color.g * 255, 0, 255)) * 256 + Math.round(clamp$7(_color.b * 255, 0, 255));
 		}
 		/**
 		* Returns the hexadecimal value of this color as a string (for example, 'FFFFFF').
@@ -96583,13 +95743,13 @@ var FogCityDriveCore = (function(exports) {
 				vec.crossVectors(tangents[i - 1], tangents[i]);
 				if (vec.length() > Number.EPSILON) {
 					vec.normalize();
-					const theta = Math.acos(clamp$6(tangents[i - 1].dot(tangents[i]), -1, 1));
+					const theta = Math.acos(clamp$7(tangents[i - 1].dot(tangents[i]), -1, 1));
 					normals[i].applyMatrix4(mat.makeRotationAxis(vec, theta));
 				}
 				binormals[i].crossVectors(tangents[i], normals[i]);
 			}
 			if (closed === true) {
-				let theta = Math.acos(clamp$6(normals[0].dot(normals[segments]), -1, 1));
+				let theta = Math.acos(clamp$7(normals[0].dot(normals[segments]), -1, 1));
 				theta /= segments;
 				if (tangents[0].dot(vec.crossVectors(normals[0], normals[segments])) > 0) theta = -theta;
 				for (let i = 1; i <= segments; i++) {
@@ -97956,7 +97116,7 @@ var FogCityDriveCore = (function(exports) {
 				phiLength
 			};
 			segments = Math.floor(segments);
-			phiLength = clamp$6(phiLength, 0, Math.PI * 2);
+			phiLength = clamp$7(phiLength, 0, Math.PI * 2);
 			const indices = [];
 			const vertices = [];
 			const uvs = [];
@@ -104416,73 +103576,6 @@ var FogCityDriveCore = (function(exports) {
 		}
 	};
 	//#endregion
-	//#region waterfront/promenade/glances.mjs
-	function glanceYaw(w, heading, car, hornAge, y, player = null) {
-		if (w.dodge || w.jog || w.hailActive || w.id % 4 === 1) return 0;
-		const passing = player && Math.abs(y - player.y) < 1.4 && w.mode === "walk" && (w.v > .2 || Math.abs(player.speed) > .2) && !w.chat && Math.hypot(player.x - w.x, player.z - w.z) < 3.4;
-		const target = passing ? player : car;
-		if (Math.abs(y - target.y) > 3) return 0;
-		const dx = target.x - w.x, dz = target.z - w.z;
-		const d = Math.hypot(dx, dz);
-		const heard = hornAge >= .1 + w.id % 13 * .02 && hornAge < 1 + w.id % 5 * .1;
-		const listening = !passing && heard && w.v > .2;
-		const range = passing ? 3.4 : listening ? 18 : 6 + w.id % 5;
-		if (d < .6 || d >= range || !passing && !listening && (w.id % 2 || !(Math.abs(car.speed) > 4))) return 0;
-		const relative = Math.atan2(dx, -dz) - heading;
-		const angle = Math.atan2(Math.sin(relative), Math.cos(relative));
-		const weight = Math.min(1, (range - d) / 2, Math.max(0, (2.1 - Math.abs(angle)) / .6));
-		return weight ? -Math.max(-.64, Math.min(.64, angle)) * weight : 0;
-	}
-	function createGlances() {
-		const rigs = /* @__PURE__ */ new WeakMap(), posed = [];
-		const up = new Vector3(), parent = new Quaternion(), turn = new Quaternion();
-		return {
-			begin() {
-				for (const rig of posed) rig.head.quaternion.copy(rig.original);
-				posed.length = 0;
-			},
-			apply(root, target, dt, continuous) {
-				if (!root) return;
-				let rig = rigs.get(root);
-				if (!rig) {
-					if (!target) return;
-					const head = root.getObjectByName("Bip01_Head");
-					if (!head?.parent) return;
-					rig = {
-						head,
-						original: new Quaternion(),
-						yaw: 0
-					};
-					rigs.set(root, rig);
-				}
-				if (!continuous) rig.yaw = 0;
-				rig.yaw += (target - rig.yaw) * (1 - Math.exp(-9 * Math.max(0, dt)));
-				if (Math.abs(rig.yaw) < .001) return;
-				const { head } = rig;
-				rig.original.copy(head.quaternion);
-				head.parent.getWorldQuaternion(parent);
-				up.set(0, 1, 0).applyQuaternion(parent.invert());
-				head.quaternion.premultiply(turn.setFromAxisAngle(up, rig.yaw));
-				posed.push(rig);
-			}
-		};
-	}
-	//#endregion
-	//#region waterfront/promenade/gait.mjs
-	function walkingGait(look, speed) {
-		const relaxed = look.phase < 2;
-		const strollAt = relaxed ? .92 : .75;
-		const briskAt = relaxed ? 1.69 : 1.31;
-		const previous = look.gait;
-		if (speed < strollAt + (previous === "stroll" ? .06 : 0)) return look.gait = "stroll";
-		if (speed < 1.1 + (previous === "slow" ? .08 : 0)) return look.gait = "slow";
-		if (speed > briskAt - (previous === "brisk" ? .11 : 0)) return look.gait = "brisk";
-		return look.gait = "casual";
-	}
-	//#endregion
-	//#region waterfront/occupants/roster.mjs
-	var RIDER_FILES = Object.freeze(CROWD_FILES.filter((file) => file !== "models/crowd/Male_Adult_10.glb"));
-	//#endregion
 	//#region waterfront/promenade/runners/index.js
 	/** Running outfits. vat: the far tier's palette (humanoid-vat.json slots); skin: its skin tone index, hair: its hair name. */
 	var RUNNERS = [
@@ -104681,6 +103774,1095 @@ var FogCityDriveCore = (function(exports) {
 		};
 		return humans;
 	}
+	//#endregion
+	//#region visionos/core/run-club.mjs
+	var bench = [-4263, -1183];
+	var truck = [-4278.93, -1183.05];
+	var TRUCK_YAW = -Math.PI / 2;
+	var TRUCK_BOARD = [2.05, -1.315];
+	var BENCH_KEY = "kit:run-club-bench:bench-promenade";
+	var loose = {
+		truck: {
+			key: "run-club:truck",
+			kind: "coffee-truck",
+			x: truck[0],
+			z: truck[1],
+			yaw: TRUCK_YAW,
+			lift: .02
+		},
+		truckBoard: {
+			key: "run-club:truck-board",
+			kind: "sandwich-board",
+			x: truck[0] - TRUCK_BOARD[1],
+			z: truck[1] + TRUCK_BOARD[0],
+			yaw: TRUCK_YAW,
+			lift: .02,
+			size: [
+				.62,
+				.92,
+				.43
+			]
+		},
+		clubBoard: {
+			key: "run-club:board",
+			kind: "sandwich-board",
+			x: bench[0] + 1,
+			z: bench[1] + 4.15,
+			yaw: 0,
+			lift: .045,
+			size: [
+				.82,
+				.91,
+				.4
+			]
+		}
+	};
+	var positions = [{
+		x: bench[0],
+		z: bench[1],
+		leading: true,
+		outfit: "tee-teal"
+	}];
+	for (const [count, radius] of [[7, 3.25], [9, 5.25]]) for (let i = 0; i < count; i++) {
+		const t = (i / (count - 1) - .5) * Math.PI * .94 + (count === 7 ? .018 : -.02);
+		positions.push({
+			x: bench[0] + radius * Math.cos(t),
+			z: bench[1] + radius * Math.sin(t),
+			outfit: RUNNERS[(positions.length * 3 + 1) % RUNNERS.length].id
+		});
+	}
+	Object.freeze({
+		bench: Object.freeze([...bench]),
+		positions: Object.freeze(positions.map((p) => Object.freeze({ ...p }))),
+		benchKey: BENCH_KEY,
+		loose: Object.freeze(Object.fromEntries(Object.entries(loose).map(([name, it]) => [name, Object.freeze({ ...it })]))),
+		/** run-club.js: `group.visible=Math.hypot(camera.x-bench[0],camera.z-bench[1])<265;` */
+		drawM: 265,
+		/** The near clips' names of the two jumping jacks (game-near-bodies.mjs runClubClips): the runners', and the leader's on the bench. */
+		clips: Object.freeze({
+			jack: "jumping-jack",
+			standing: "jumping-jack:standing"
+		})
+	});
+	/**
+	* The run club on the drive's ground (main.js: `createRunClub(scene,ground,marinaSeed,knocks)`, the
+	* game's `ground`), its loose things added to `knocks`. `step(view, dt)` is the club's update for
+	* one tick with the cab for its camera; `nearby(point)`, `people()`, `items`, `packed(record)`.
+	*/
+	function createRunClub(ground, { knocks = null } = {}) {
+		const people = positions.map((p, i) => ({
+			id: 761e3 + i,
+			x: p.x,
+			z: p.z,
+			v: 0,
+			type: "walker",
+			knockable: true,
+			y: ground(p.x, p.z) + .05,
+			heading: p.leading ? Math.PI / 2 : -Math.atan2(p.x - bench[0], p.z - bench[1])
+		}));
+		const benchGone = () => !!knocks?.pose(BENCH_KEY);
+		const items = Object.fromEntries(Object.entries(loose).map(([name, it]) => [name, {
+			...it,
+			y: ground(it.x, it.z) + it.lift
+		}]));
+		const movable = Object.values(items);
+		knocks?.add({ near: (p, reach) => movable.filter((it) => Math.abs(it.x - p.x) < reach + 4 && Math.abs(it.z - p.z) < reach + 4) });
+		const contacts = () => movable.flatMap((it) => {
+			const pose = knocks?.pose(it.key);
+			if (pose && it !== items.truck) return [];
+			const [qx, qy, qz, qw] = pose?.q ?? [
+				0,
+				Math.sin(it.yaw / 2),
+				0,
+				Math.cos(it.yaw / 2)
+			];
+			const yaw = Math.atan2(2 * (qx * qz + qw * qy), 1 - 2 * (qx * qx + qy * qy));
+			return footprint(pose?.x ?? it.x, pose?.z ?? it.z, yaw, it.size ?? weightOf(it.kind).size).map((c) => ({
+				...c,
+				...knocks ? { knock: it.key } : {}
+			}));
+		});
+		const actors = positions.map((p, i) => ({
+			person: people[i],
+			jack: i * .137,
+			scale: .87 + i % 5 * .029,
+			run: null,
+			stage: p.leading ? .461 : 0,
+			homeX: null,
+			homeZ: null
+		}));
+		let visible = false;
+		const social = {
+			nearby: () => [],
+			people: () => []
+		};
+		return {
+			/** run-club.js update(dt,camera) for one tick (the view's camera: the cab). */
+			step(view, dt) {
+				visible = Math.hypot(view.x - bench[0], view.z - bench[1]) < 265;
+				if (!visible) return;
+				for (const a of actors) {
+					const w = a.person;
+					const go = w.v > .1;
+					if (go !== (a.run !== null)) a.run = go ? 0 : null;
+					a.jack += dt * a.scale;
+					if (a.run !== null) a.run += dt * a.scale;
+					a.homeX ??= w.x;
+					a.homeZ ??= w.z;
+				}
+			},
+			nearby: (p) => Math.hypot(p.x - bench[0], p.z - bench[1]) < 34 ? [
+				...people.filter((w) => Math.hypot(p.x - w.x, p.z - w.z) < 8).map((w) => ({
+					x: w.x,
+					z: w.z,
+					r: .33,
+					person: true
+				})),
+				...contacts(),
+				...social.nearby(p)
+			] : social.nearby(p),
+			people: () => visible ? people.concat(social.people()) : social.people(),
+			/** The loose things, as the knocks have them (for the knocks' drawing). */
+			items: movable,
+			/** Whether the club is drawn (its camera within 265 m of the bench). */
+			get visible() {
+				return visible;
+			},
+			/**
+			* The runners drawn, as near bodies' rows (NEAR_ROW, then NEAR_PLAY each), with `record` the
+			* scene's near bodies (`runners[i].runClub`: each runner body's jumping jacks, their places among
+			* its clips and their root's lift); none while the club is not drawn.
+			*/
+			packed(record) {
+				if (!visible || !record?.runners?.length) return [];
+				const out = [], gone = benchGone(), base = record.bodies.length;
+				positions.forEach((p, i) => {
+					const a = actors[i], w = a.person, r = record.runners.findIndex((b) => b.id === p.outfit);
+					const jack = (record.runners[r]?.runClub)?.[p.leading ? "standing" : "jack"];
+					if (!jack) return;
+					const off = Math.min(1, Math.hypot(w.x - (a.homeX ?? w.x), w.z - (a.homeZ ?? w.z)) / .4);
+					const y = ground(w.x, w.z) + .05 + (gone ? 0 : a.stage) * (1 - off);
+					if (a.run !== null) {
+						const run = record.runners[r].clips.findIndex(([name]) => name === "run");
+						const duration = record.runners[r].clips[run]?.[1] ?? 1;
+						out.push(w.id, base + r, w.x, y, w.z, w.heading, y - 1e3, 0, 1, run, a.run % duration, 1);
+					} else {
+						const t = a.jack % 1, keys = jack.lift, n = keys.length - 1, k = Math.min(n - 1, Math.floor(t * n)), u = t * n - k;
+						const lift = keys[k] + (keys[k + 1] - keys[k]) * u;
+						out.push(w.id, base + r, w.x, y + lift, w.z, w.heading, y - 1e3, 0, 1, jack.clip, t, 1);
+					}
+				});
+				return out;
+			}
+		};
+	}
+	//#endregion
+	//#region visionos/core/street-kit.mjs
+	/** index.js BLOCK: collision circles per kind in the model's own frame (x, z, r). */
+	var KIT_BLOCK = Object.freeze({
+		"bench-promenade": [
+			[
+				-.8,
+				0,
+				.42
+			],
+			[
+				0,
+				0,
+				.42
+			],
+			[
+				.8,
+				0,
+				.42
+			]
+		],
+		"bench-city": [[
+			-.55,
+			0,
+			.4
+		], [
+			.55,
+			0,
+			.4
+		]],
+		"litter-bin": [[
+			0,
+			0,
+			.34
+		]],
+		"bike-rack-u": [
+			[
+				-.35,
+				0,
+				.06
+			],
+			[
+				0,
+				0,
+				.06
+			],
+			[
+				.35,
+				0,
+				.06
+			]
+		],
+		"bike-rack-ring": [[
+			0,
+			0,
+			.22
+		]],
+		"news-rack": [[
+			0,
+			0,
+			.3
+		]],
+		"news-rack-row": [
+			[
+				-.75,
+				0,
+				.27
+			],
+			[
+				-.25,
+				0,
+				.27
+			],
+			[
+				.25,
+				0,
+				.27
+			],
+			[
+				.75,
+				0,
+				.27
+			]
+		],
+		"planter-concrete": [[
+			0,
+			0,
+			.61
+		]],
+		"utility-cabinet": [[
+			-.25,
+			0,
+			.3
+		], [
+			.25,
+			0,
+			.3
+		]],
+		"signal-cabinet": [[
+			0,
+			0,
+			.5
+		]],
+		"tree-grate": [],
+		"bus-shelter": [
+			[
+				-2,
+				.7,
+				.12
+			],
+			[
+				0,
+				.7,
+				.12
+			],
+			[
+				2,
+				.7,
+				.12
+			],
+			[
+				2,
+				-.45,
+				.12
+			],
+			[
+				-2,
+				-.45,
+				.12
+			],
+			[
+				-.95,
+				.42,
+				.2
+			],
+			[
+				.95,
+				.42,
+				.2
+			]
+		]
+	});
+	var KIT = Object.freeze({
+		/** index.js nearby: the things whose middle is within this of the point. */
+		nearM: 28,
+		/** index.js's source: a thing is listed when within the asked reach and this on each axis. */
+		listPad: 2.5,
+		/** The slice record's row. */
+		fields: Object.freeze([
+			"key",
+			"kind",
+			"x",
+			"z",
+			"y",
+			"heading"
+		])
+	});
+	/** The kit's things from the slice's record (rows of KIT.fields), in index.js's order. */
+	function kitItems(record) {
+		return (Array.isArray(record?.items) ? record.items : []).filter((r) => Array.isArray(r) && typeof r[1] === "string" && [
+			2,
+			3,
+			5
+		].every((k) => Number.isFinite(r[k]))).map(([key, kind, x, z, y, heading]) => Object.freeze({
+			...typeof key === "string" ? { knock: key } : {},
+			kind,
+			x,
+			z,
+			y: Number.isFinite(y) ? y : null,
+			heading
+		}));
+	}
+	/**
+	* The kit over `items` (kitItems). `knocks` (knocks.mjs createKnocks): the drive's knockables, which
+	* the kit's source joins and whose state its nearby reads. Returns { items, knockable (the knock
+	* keys), nearby(point), source, near(point, reach) }.
+	*/
+	function createStreetKit(items, { knocks = null } = {}) {
+		function nearby(point) {
+			const out = [];
+			for (const it of items) {
+				if (Math.hypot(it.x - point.x, it.z - point.z) > KIT.nearM) continue;
+				if (it.knock && knocks?.knocked(it.knock)) continue;
+				const c = Math.cos(-it.heading), s = Math.sin(-it.heading);
+				for (const [lx, lz, r] of KIT_BLOCK[it.kind] ?? [[
+					0,
+					0,
+					.4
+				]]) out.push({
+					x: it.x + lx * c + lz * s,
+					z: it.z - lx * s + lz * c,
+					r,
+					prop: it.kind,
+					...it.knock && knocks ? { knock: it.knock } : {}
+				});
+			}
+			return out;
+		}
+		const source = { near(point, reach) {
+			const out = [];
+			for (const it of items) {
+				if (!it.knock || Math.abs(it.x - point.x) > reach + KIT.listPad || Math.abs(it.z - point.z) > reach + KIT.listPad) continue;
+				out.push({
+					key: it.knock,
+					kind: it.kind,
+					x: it.x,
+					z: it.z,
+					y: it.y,
+					yaw: -it.heading
+				});
+			}
+			return out;
+		} };
+		knocks?.add(source);
+		return {
+			items,
+			knockable: new Set(items.filter((it) => it.knock).map((it) => it.knock)),
+			nearby,
+			source,
+			near: source.near
+		};
+	}
+	surfaces_default$2.flatMap((site) => site.areas.filter((a) => a.kind === "meadow").map((a) => a.ring));
+	/** Deck top above the collider ground: the raised sidewalk's top (curbs.mjs). */
+	var DECK_LIFT = CURB_BASE_LIFT + CURB_HEIGHT;
+	/** Lot top above the collider ground: the road ribbon's height. */
+	var LOT_LIFT = .2;
+	/** The drawn ground in front of a wall is pushed to at most this height (below the water at 0). */
+	var WATER_FLOOR = -1.4;
+	Object.freeze({
+		width: .5,
+		nose: .06,
+		rise: .035,
+		depth: .28
+	});
+	/** Railing: centre line inset from the wall face, post spacing, height; collision circles. */
+	var RAIL = Object.freeze({
+		inset: .32,
+		postSpacing: 1.9,
+		height: 1.07,
+		radius: .22,
+		circleSpacing: .42,
+		gate: 1.7
+	});
+	Object.freeze({
+		pitch: 2.7,
+		depth: 5,
+		line: .1
+	});
+	/** Gangway landings: added where a photographed gangway top lies less than `needed` m inside the wall. */
+	var LANDING = Object.freeze({
+		width: 2.2,
+		needed: .3,
+		reach: .9,
+		minDepth: .6,
+		thickness: .35
+	});
+	/** Spatial index cell, metres. */
+	var CELL$1 = 20;
+	var clamp$6 = (v, a, b) => Math.max(a, Math.min(b, v));
+	var cellKey$1 = (x, z) => Math.floor(x / CELL$1) + "," + Math.floor(z / CELL$1);
+	var segKey = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
+	var NO_SEGS = [];
+	/** Resample a polyline every `step` metres (keeps both ends). */
+	function resample$1(points, step) {
+		const path = makePath$1(points.map((p) => p[0]), points.map((p) => p[1])), n = Math.max(1, Math.round(path.len / step)), out = [];
+		for (let i = 0; i <= n; i++) {
+			const p = pathPoint(path, path.len * i / n);
+			out.push([p.x, p.z]);
+		}
+		return {
+			points: out,
+			length: path.len
+		};
+	}
+	function segHit(ox, oz, dx, dz, ax, az, bx, bz) {
+		const ex = bx - ax, ez = bz - az, den = dx * ez - dz * ex;
+		if (Math.abs(den) < 1e-9) return Infinity;
+		const s = ((ax - ox) * ez - (az - oz) * ex) / den, u = ((ax - ox) * dz - (az - oz) * dx) / den;
+		return s >= 0 && u >= -1e-6 && u <= 1 + 1e-6 ? s : Infinity;
+	}
+	/** The kerb lines (curb strip's road edge) of roads.json edges on one side, as polylines. */
+	function kerbLines(roads, ids, side) {
+		const byId = /* @__PURE__ */ new Map(), wanted = new Set(ids), lines = [];
+		for (const e of roads.edges) if (wanted.has(e.id)) byId.set(e.id, e);
+		for (const id of ids) {
+			const e = byId.get(id);
+			if (!e) continue;
+			const path = makePath$1(e.points.map((p) => p[0]), e.points.map((p) => p[1])), half = (e.widthM ?? 8) / 2, pts = [];
+			for (let s = 0; s <= path.len + 1e-6; s += 1) {
+				const ss = Math.min(s, path.len), p = pathPoint(path, ss), a = pathPoint(path, Math.max(0, ss - 4)), b = pathPoint(path, Math.min(path.len, ss + 4));
+				const L = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / L * side, nz = (b.x - a.x) / L * side;
+				pts.push([p.x + nx * half, p.z + nz * half]);
+			}
+			lines.push({
+				id,
+				points: pts
+			});
+		}
+		return lines;
+	}
+	function smoothArray(values, radius) {
+		return values.map((_, i) => {
+			let s = 0, n = 0;
+			for (let k = Math.max(0, i - radius); k <= Math.min(values.length - 1, i + radius); k++) {
+				s += values[k];
+				n++;
+			}
+			return s / n;
+		});
+	}
+	/** Signed area (positive = counter-clockwise in x,z with +z south as drawn on a map). */
+	function ringArea(r) {
+		let a = 0;
+		for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]);
+		return a / 2;
+	}
+	/**
+	* Build one site: wall stations with tangent, inward normal, deck width, land kind and level K.
+	* `ground(x,z)`: the collider ground before grading.
+	*/
+	function buildSite(site, roads, ground, lots = []) {
+		const { points: wall, length } = resample$1(site.wall, 1);
+		const n = wall.length;
+		const tan = wall.map((_, i) => {
+			const a = wall[Math.max(0, i - 2)], b = wall[Math.min(n - 1, i + 2)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+			return [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+		});
+		const limits = [];
+		for (const land of site.land) if (land.kind === "kerb") for (const k of kerbLines(roads, land.edges, land.side)) limits.push({
+			kind: "kerb",
+			id: k.id,
+			points: k.points
+		});
+		else limits.push({
+			kind: "line",
+			points: land.points
+		});
+		const raw = wall.map((p, i) => {
+			const [tx, tz] = tan[i], nx = tz, nz = -tx;
+			let best = Infinity, kind = "max";
+			for (const lim of limits) {
+				const pts = lim.points;
+				for (let j = 1; j < pts.length; j++) {
+					const s = segHit(p[0], p[1], nx, nz, pts[j - 1][0], pts[j - 1][1], pts[j][0], pts[j][1]);
+					if (s < best) {
+						best = s;
+						kind = lim.kind;
+					}
+				}
+			}
+			return {
+				width: Math.min(best, site.maxWidth),
+				kind: best <= site.maxWidth ? kind : "max"
+			};
+		});
+		let widths = smoothArray(raw.map((r) => r.width), 1);
+		const turn = tan.map((t, i) => {
+			const a = tan[Math.max(0, i - 3)], b = tan[Math.min(n - 1, i + 3)];
+			const cross = a[0] * b[1] - a[1] * b[0], dot = a[0] * b[0] + a[1] * b[1];
+			return Math.atan2(cross, dot) / Math.max(1, Math.min(n - 1, i + 3) - Math.max(0, i - 3));
+		});
+		widths = widths.map((w, i) => {
+			const k = -turn[i];
+			return k > 1e-4 ? Math.min(w, .8 / k) : w;
+		});
+		const stations = wall.map((p, i) => {
+			const [tx, tz] = tan[i], nx = tz, nz = -tx, w = Math.max(1.2, widths[i]);
+			return {
+				t: length * i / (n - 1),
+				x: p[0],
+				z: p[1],
+				tx,
+				tz,
+				nx,
+				nz,
+				width: w,
+				kind: raw[i].kind,
+				ix: p[0] + nx * w,
+				iz: p[1] + nz * w
+			};
+		});
+		const probe = site.levelProbe ?? 0, levelLot = site.levelLot ? lots.find((l) => l.id === site.levelLot) : null;
+		const rawLevel = stations.map((s) => {
+			if (s.kind === "kerb") return ground(s.ix, s.iz);
+			if (levelLot) return levelLot.level;
+			if (!probe) return ground(s.ix, s.iz);
+			let h = -Infinity;
+			for (let d = 0; d <= probe + 1e-6; d += 1) h = Math.max(h, ground(s.ix + s.nx * d, s.iz + s.nz * d) - .01 * d);
+			return h;
+		});
+		const level = smoothArray(rawLevel, 6).map((v, i) => stations[i].kind === "kerb" ? Math.min(v, rawLevel[i]) : v);
+		stations.forEach((s, i) => {
+			s.level = level[i];
+		});
+		const ring = [...stations.map((s) => [s.x, s.z]), ...stations.slice().reverse().map((s) => [s.ix, s.iz])];
+		const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
+		const bbox = [
+			Math.min(...xs),
+			Math.min(...zs),
+			Math.max(...xs),
+			Math.max(...zs)
+		];
+		const gates = [];
+		for (const g of GANGWAYS) {
+			let best = null;
+			for (let i = 1; i < n; i++) {
+				const a = stations[i - 1], b = stations[i], ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1;
+				const f = clamp$6(((g.to[0] - a.x) * ex + (g.to[1] - a.z) * ez) / l2, 0, 1), px = a.x + ex * f, pz = a.z + ez * f;
+				const dist = Math.hypot(g.to[0] - px, g.to[1] - pz);
+				if (!best || dist < best.dist) best = {
+					a,
+					b,
+					f,
+					px,
+					pz,
+					dist
+				};
+			}
+			if (!best || best.dist > 4) continue;
+			const { a, b, f } = best, lerp = (k) => a[k] + (b[k] - a[k]) * f;
+			const st = {
+				t: lerp("t"),
+				x: best.px,
+				z: best.pz,
+				nx: lerp("nx"),
+				nz: lerp("nz"),
+				tx: lerp("tx"),
+				tz: lerp("tz"),
+				level: lerp("level")
+			};
+			if ((g.from[0] - st.x) * st.nx + (g.from[1] - st.z) * st.nz > 0) continue;
+			const dTo = (g.to[0] - st.x) * st.nx + (g.to[1] - st.z) * st.nz;
+			const depth = dTo < LANDING.needed ? Math.max(LANDING.minDepth, LANDING.reach - dTo) : 0;
+			const gate = {
+				id: g.id,
+				...st,
+				t0: st.t - RAIL.gate / 2,
+				t1: st.t + RAIL.gate / 2,
+				depth
+			};
+			if (depth > 0) {
+				const hw = LANDING.width / 2, ox = -st.nx * depth, oz = -st.nz * depth;
+				gate.ring = [
+					[st.x - st.tx * hw, st.z - st.tz * hw],
+					[st.x + st.tx * hw, st.z + st.tz * hw],
+					[st.x + st.tx * hw + ox, st.z + st.tz * hw + oz],
+					[st.x - st.tx * hw + ox, st.z - st.tz * hw + oz]
+				];
+			}
+			gates.push(gate);
+		}
+		return {
+			id: site.id,
+			basin: site.basin,
+			label: site.label,
+			ends: site.ends,
+			endRail: site.endRail,
+			length,
+			stations,
+			ring,
+			bbox,
+			gates,
+			area: Math.abs(ringArea(ring))
+		};
+	}
+	/** A lot's plateau: the 70th percentile of the ground on a 2 m grid inside its outline. */
+	function lotLevel(ring, ground) {
+		const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]), h = [];
+		for (let x = Math.min(...xs) + 1; x < Math.max(...xs); x += 2) for (let z = Math.min(...zs) + 1; z < Math.max(...zs); z += 2) if (pointInPolygon(x, z, ring)) h.push(ground(x, z));
+		h.sort((a, b) => a - b);
+		return h.length ? h[Math.floor(h.length * .7)] : Math.min(...ring.map((p) => ground(p[0], p[1])));
+	}
+	function buildLot(lot, ground) {
+		const ring = lot.ring.map((p) => [p[0], p[1]]);
+		const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
+		let best = 0, angle = 0;
+		for (let i = 0; i < ring.length; i++) {
+			const a = ring[i], b = ring[(i + 1) % ring.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+			if (L > best) {
+				best = L;
+				angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
+			}
+		}
+		return {
+			id: lot.id,
+			label: lot.label,
+			ring,
+			angle,
+			area: Math.abs(ringArea(ring)),
+			bbox: [
+				Math.min(...xs),
+				Math.min(...zs),
+				Math.max(...xs),
+				Math.max(...zs)
+			],
+			entrances: lot.entrances.map((e) => ({
+				id: e.id,
+				ring: e.ring.map((p) => [p[0], p[1]])
+			})),
+			stalls: (lot.stalls ?? []).map((r) => ({
+				line: r.line.map((p) => [p[0], p[1]]),
+				toward: [r.toward[0], r.toward[1]]
+			})),
+			level: lotLevel(ring, ground)
+		};
+	}
+	/**
+	* The grade model. Options: roads (roads.json, corrected as loadWorld serves it), ground ((x,z) =>
+	* collider ground BEFORE gradeHarborWorld; used for the land levels), sites, lots.
+	*/
+	function buildGradeModel({ roads, ground, sites = SITES, lots = LOTS }) {
+		if (!roads || typeof ground !== "function") throw TypeError("buildGradeModel needs roads and ground");
+		const L = lots.map((l) => buildLot(l, ground));
+		const S = sites.map((s) => buildSite(s, roads, ground, L));
+		const segs = /* @__PURE__ */ new Map();
+		S.forEach((site, si) => {
+			const st = site.stations;
+			for (let i = 1; i < st.length; i++) {
+				const a = st[i - 1], b = st[i], pad = Math.max(15, site.stations[i].width) + 2;
+				for (let cx = Math.floor((Math.min(a.x, b.x) - pad) / CELL$1); cx <= Math.floor((Math.max(a.x, b.x) + pad) / CELL$1); cx++) for (let cz = Math.floor((Math.min(a.z, b.z) - pad) / CELL$1); cz <= Math.floor((Math.max(a.z, b.z) + pad) / CELL$1); cz++) {
+					const k = segKey(cx, cz);
+					if (!segs.has(k)) segs.set(k, []);
+					segs.get(k).push([si, i]);
+				}
+			}
+		});
+		/**
+		* Nearest wall position: {site, i (segment end index), f, t (metres along), d (inland +), level,
+		* width, station}. Null when no wall is within the index padding.
+		*/
+		let lastX = NaN, lastZ = NaN, lastP = null;
+		function project(x, z) {
+			if (x === lastX && z === lastZ) return lastP;
+			lastP = projectOnce(x, z);
+			lastX = x;
+			lastZ = z;
+			return lastP;
+		}
+		function projectOnce(x, z) {
+			let bd = Infinity, bsi = -1, bi = 0, bf = 0, bpx = 0, bpz = 0;
+			for (const [si, i] of segs.get(segKey(Math.floor(x / CELL$1), Math.floor(z / CELL$1))) ?? NO_SEGS) {
+				const st = S[si].stations, a = st[i - 1], b = st[i];
+				const ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1;
+				const f = clamp$6(((x - a.x) * ex + (z - a.z) * ez) / l2, 0, 1);
+				const px = a.x + ex * f, pz = a.z + ez * f, dist = Math.hypot(x - px, z - pz);
+				if (dist < bd) {
+					bd = dist;
+					bsi = si;
+					bi = i;
+					bf = f;
+					bpx = px;
+					bpz = pz;
+				}
+			}
+			if (bsi < 0) return null;
+			const site = S[bsi], a = site.stations[bi - 1], b = site.stations[bi], f = bf;
+			const nx = a.nx + (b.nx - a.nx) * f, nz = a.nz + (b.nz - a.nz) * f;
+			const sideSign = (x - bpx) * nx + (z - bpz) * nz >= 0 ? 1 : -1;
+			return {
+				site,
+				i: bi,
+				f,
+				t: a.t + (b.t - a.t) * f,
+				d: sideSign * bd,
+				level: a.level + (b.level - a.level) * f,
+				width: a.width + (b.width - a.width) * f,
+				atEnd: bi === 1 && f === 0 || bi === site.stations.length - 1 && f === 1
+			};
+		}
+		const inBox = (b, x, z, pad = 0) => x >= b[0] - pad && x <= b[2] + pad && z >= b[1] - pad && z <= b[3] + pad;
+		/**
+		* The site whose deck covers (x,z), with its projection; null elsewhere. The deck is the ribbon
+		* from each wall station inland by its width: inside when the nearest wall point is not an end
+		* and 0 <= d <= width there; past either end the ribbon's outline decides.
+		*/
+		const landings = S.flatMap((site) => site.gates.filter((g) => g.ring).map((g) => ({
+			site,
+			gate: g
+		})));
+		function deckAt(x, z) {
+			const p = project(x, z);
+			if (!p) return null;
+			if (p.d < 0 && p.d > -LANDING.reach - 3) {
+				for (const { site, gate } of landings) if (site === p.site && Math.abs(p.t - gate.t) < LANDING.width && pointInPolygon(x, z, gate.ring)) return {
+					...p,
+					level: gate.level,
+					landing: gate
+				};
+			}
+			if (!p.atEnd) return p.d >= 0 && p.d <= p.width ? p : null;
+			const site = p.site;
+			return pointInPolygon(x, z, site.ring) ? {
+				...p,
+				level: nearestLevel(site, x, z)
+			} : null;
+		}
+		function nearestLevel(site, x, z) {
+			let bd = Infinity, lv = 0;
+			for (const s of site.stations) {
+				const d = (s.x - x) ** 2 + (s.z - z) ** 2;
+				if (d < bd) {
+					bd = d;
+					lv = s.level;
+				}
+			}
+			return lv;
+		}
+		function lotAt(x, z) {
+			for (const lot of L) if (inBox(lot.bbox, x, z) && pointInPolygon(x, z, lot.ring)) return lot;
+			return null;
+		}
+		/** In front of a wall (water side) within the bank band, along the wall's length. */
+		function bankAt(x, z) {
+			const p = project(x, z);
+			if (!p || p.d >= 0 || -p.d > 15 || p.atEnd) return null;
+			return p;
+		}
+		/** Lot top level at (x,z) for a lot (flat at its plateau where the lattice sags). */
+		return {
+			sites: S,
+			lots: L,
+			landings,
+			project,
+			deckAt,
+			lotAt,
+			bankAt
+		};
+	}
+	/**
+	* The collider ground as it was before gradeHarborWorld (the same drawn-mesh triangles as
+	* meshGroundHeight); the ground itself when the world was not graded.
+	*/
+	function originalGround(world) {
+		const r = world.harborGrade;
+		if (!r?.original?.size || !world.tileGround) return (x, z) => meshGroundHeight(world, x, z);
+		return (x, z) => {
+			const g = world.tileGround.get(cellKey$3(Math.floor(x / 500), Math.floor(z / 500)));
+			const o = g && r.original.get(g);
+			return o ? heightOnField(o, x, z) : meshGroundHeight(world, x, z);
+		};
+	}
+	/**
+	* The grade's surfaces and tests over a world (graded or not). `ground(x,z)`: the world's collider
+	* ground now (default meshGroundHeight(world, ...)).
+	*/
+	function harborSurfaces(model, world, ground = (x, z) => meshGroundHeight(world, x, z)) {
+		/** Deck top at (x,z) inside a deck (flat at the land level K where the lattice sags). */
+		const deckTop = (x, z, p = model.deckAt(x, z)) => Math.max(ground(x, z), p.level) + DECK_LIFT;
+		/** Lot top at (x,z) inside a lot (flat at its plateau where the lattice sags). */
+		const lotTop = (x, z, lot = model.lotAt(x, z)) => Math.max(ground(x, z), lot.level) + LOT_LIFT;
+		const before = originalGround(world);
+		/**
+		* Height of the drawn surface: deck, lot, the lowered bank in front of a wall, else the ground,
+		* never above the ground before grading (the sim's flattened samples in front of a wall reach
+		* up to a lattice cell past the bank band; the drawn water does not rise with them).
+		*/
+		function drawnGround(x, z) {
+			const p = model.deckAt(x, z);
+			if (p) return deckTop(x, z, p);
+			const lot = model.lotAt(x, z);
+			if (lot) return lotTop(x, z, lot);
+			if (model.bankAt(x, z)) return WATER_FLOOR;
+			if (pierCut(x, z)) return pierFloor(x, z) ?? -1.4;
+			return Math.min(ground(x, z), before(x, z));
+		}
+		/**
+		* Open water as drawn: the lowered bank in front of a wall, else the world's water mask, and the
+		* drawn ground at or under the water plane (for placing hulls against a wall).
+		*/
+		function drawnWater(x, z) {
+			if (model.deckAt(x, z) || model.lotAt(x, z)) return false;
+			return !!model.bankAt(x, z) || groundWater(world, x, z) && drawnGround(x, z) <= .01;
+		}
+		/**
+		* Where a ramp from (ax, az) on the water toward (bx, bz) first reaches a deck (a wall top or a
+		* gangway landing), to a millimetre: {x, z, y: deck top, f: fraction of the way}; null if never.
+		*/
+		function landing(ax, az, bx, bz) {
+			const n = Math.max(2, Math.ceil(Math.hypot(bx - ax, bz - az) / .1));
+			let lo = -1;
+			for (let i = 0; i <= n; i++) if (model.deckAt(ax + (bx - ax) * i / n, az + (bz - az) * i / n)) {
+				lo = i;
+				break;
+			}
+			if (lo <= 0) return null;
+			let a = (lo - 1) / n, b = lo / n;
+			for (let k = 0; k < 20; k++) {
+				const m = (a + b) / 2;
+				if (model.deckAt(ax + (bx - ax) * m, az + (bz - az) * m)) b = m;
+				else a = m;
+			}
+			const x = ax + (bx - ax) * b, z = az + (bz - az) * b;
+			return {
+				x,
+				z,
+				y: deckTop(x, z),
+				f: b
+			};
+		}
+		/** Tyre and walker contact above the road plane (ground + CURB_BASE_LIFT): 0.16 on a deck, 0 elsewhere. */
+		function contact(x, z) {
+			const p = model.deckAt(x, z);
+			return p ? deckTop(x, z, p) - ground(x, z) - CURB_BASE_LIFT : 0;
+		}
+		return {
+			deckTop,
+			lotTop,
+			drawnGround,
+			drawnWater,
+			landing,
+			contact
+		};
+	}
+	/** The wall point and inward normal at `t` metres along a site's wall. */
+	function stationAt(site, t) {
+		const st = site.stations;
+		let lo = 1, hi = st.length - 1;
+		while (lo < hi) {
+			const mid = lo + hi >> 1;
+			if (st[mid].t < t) lo = mid + 1;
+			else hi = mid;
+		}
+		const a = st[lo - 1], b = st[lo], f = clamp$6((t - a.t) / (b.t - a.t || 1), 0, 1);
+		return {
+			x: a.x + (b.x - a.x) * f,
+			z: a.z + (b.z - a.z) * f,
+			nx: a.nx + (b.nx - a.nx) * f,
+			nz: a.nz + (b.nz - a.nz) * f,
+			tx: a.tx + (b.tx - a.tx) * f,
+			tz: a.tz + (b.tz - a.tz) * f,
+			level: a.level + (b.level - a.level) * f,
+			width: a.width + (b.width - a.width) * f
+		};
+	}
+	/** How far from the wall the railing across an end return reaches (m). */
+	var endRailReach = (site, end) => Math.min(site.stations.at(end === "start" ? 0 : -1).width - .3, site.endRail?.[end] ?? Infinity);
+	/** Railing collision circles along every wall (and the end returns), skipping gangway gates. */
+	function railingCircles(model) {
+		const out = [];
+		for (const site of model.sites) {
+			const st = site.stations, L = site.length;
+			const ts = [];
+			for (let t = .2; t <= L - .2; t += RAIL.circleSpacing) if (!site.gates.some((g) => t > g.t0 && t < g.t1)) ts.push(t);
+			for (const g of site.gates) ts.push(g.t0, g.t1);
+			for (const t of ts.sort((a, b) => a - b)) {
+				const p = stationAt(site, t);
+				out.push({
+					x: p.x + p.nx * RAIL.inset,
+					z: p.z + p.nz * RAIL.inset,
+					r: RAIL.radius,
+					person: false,
+					harbor: site.id
+				});
+			}
+			for (const [end, s] of [["start", st[0]], ["end", st.at(-1)]]) {
+				if (site.ends?.[end] !== "return") continue;
+				const sx = end === "start" ? s.tx : -s.tx, sz = end === "start" ? s.tz : -s.tz;
+				for (let d = RAIL.inset; d <= endRailReach(site, end); d += RAIL.circleSpacing) out.push({
+					x: s.x + s.nx * d + sx * RAIL.inset,
+					z: s.z + s.nz * d + sz * RAIL.inset,
+					r: RAIL.radius,
+					person: false,
+					harbor: site.id
+				});
+			}
+		}
+		return out;
+	}
+	/** A grid of circles for nearby(x, z, r) queries. */
+	function circleIndex(circles) {
+		const grid = /* @__PURE__ */ new Map();
+		for (const c of circles) {
+			const k = cellKey$1(c.x, c.z);
+			if (!grid.has(k)) grid.set(k, []);
+			grid.get(k).push(c);
+		}
+		return (x, z, r) => {
+			const out = [];
+			for (let cx = Math.floor((x - r) / CELL$1); cx <= Math.floor((x + r) / CELL$1); cx++) for (let cz = Math.floor((z - r) / CELL$1); cz <= Math.floor((z + r) / CELL$1); cz++) for (const c of grid.get(cx + "," + cz) ?? []) if ((c.x - x) ** 2 + (c.z - z) ** 2 <= (r + c.r) ** 2) out.push(c);
+			return out;
+		};
+	}
+	//#endregion
+	//#region visionos/core/harbor.mjs
+	/** index.js: `const nearby = (car, r = 9) => near(car.x, car.z, r);` (metres). */
+	var HARBOR = Object.freeze({ nearM: 9 });
+	/**
+	* The ground before the grade, as gradeHarborWorld reads it to build its model (world.ts
+	* meshGroundReader on the ungraded world: a tile's lattice where its survey does not say sea, else
+	* 0): each field the record names copied with its samples put back, the slice's ground elsewhere.
+	*/
+	function harborGroundBefore(record, world) {
+		const fields = new Map(world.tiles.filter((t) => t.ground).map((t) => [t.tileId, t.ground]));
+		const original = /* @__PURE__ */ new Map();
+		for (const [tileId, k, height] of record.original) {
+			const g = fields.get(tileId);
+			if (!g) continue;
+			if (!original.has(g)) original.set(g, {
+				...g,
+				heights: g.heights.slice()
+			});
+			original.get(g).heights[k] = height;
+		}
+		const before = Object.create(world, { harborGrade: { value: { original } } });
+		if (!world.tileGround) return originalGround(before);
+		return (x, z) => {
+			const g = world.tileGround.get(cellKey$3(Math.floor(x / 500), Math.floor(z / 500)));
+			if (!g) return meshGroundHeight(world, x, z);
+			return g.surveyedWater?.(x, z) !== true ? heightOnField(original.get(g) ?? g, x, z) : 0;
+		};
+	}
+	/**
+	* The harbour's grade over the slice (`record`: the slice's `harbor`; `world`: its world, graded;
+	* `roads`: its streets). Returns { model, contact(x, z), nearby(point), circles } as index.js makes
+	* them, or null without a record.
+	*/
+	function createHarbor(record, world, roads) {
+		if (!record) return null;
+		return harborOf(buildGradeModel({
+			roads,
+			ground: harborGroundBefore(record, world)
+		}), world);
+	}
+	/**
+	* index.js over a model: the contact and the railing (its `ground` the world's drawn ground now;
+	* `circles` the railing's, `near` their grid). The game's own model serves a whole-city context.
+	*/
+	function harborOf(model, world) {
+		const ground = (x, z) => meshGroundHeight(world, x, z);
+		const surfaces = harborSurfaces(model, world, ground);
+		const circles = railingCircles(model), near = circleIndex(circles);
+		const nearby = (car, r = HARBOR.nearM) => near(car.x, car.z, r);
+		return Object.freeze({
+			model,
+			contact: surfaces.contact,
+			nearby,
+			circles
+		});
+	}
+	//#endregion
+	//#region waterfront/promenade/glances.mjs
+	function glanceYaw(w, heading, car, hornAge, y, player = null) {
+		if (w.dodge || w.jog || w.hailActive || w.id % 4 === 1) return 0;
+		const passing = player && Math.abs(y - player.y) < 1.4 && w.mode === "walk" && (w.v > .2 || Math.abs(player.speed) > .2) && !w.chat && Math.hypot(player.x - w.x, player.z - w.z) < 3.4;
+		const target = passing ? player : car;
+		if (Math.abs(y - target.y) > 3) return 0;
+		const dx = target.x - w.x, dz = target.z - w.z;
+		const d = Math.hypot(dx, dz);
+		const heard = hornAge >= .1 + w.id % 13 * .02 && hornAge < 1 + w.id % 5 * .1;
+		const listening = !passing && heard && w.v > .2;
+		const range = passing ? 3.4 : listening ? 18 : 6 + w.id % 5;
+		if (d < .6 || d >= range || !passing && !listening && (w.id % 2 || !(Math.abs(car.speed) > 4))) return 0;
+		const relative = Math.atan2(dx, -dz) - heading;
+		const angle = Math.atan2(Math.sin(relative), Math.cos(relative));
+		const weight = Math.min(1, (range - d) / 2, Math.max(0, (2.1 - Math.abs(angle)) / .6));
+		return weight ? -Math.max(-.64, Math.min(.64, angle)) * weight : 0;
+	}
+	function createGlances() {
+		const rigs = /* @__PURE__ */ new WeakMap(), posed = [];
+		const up = new Vector3(), parent = new Quaternion(), turn = new Quaternion();
+		return {
+			begin() {
+				for (const rig of posed) rig.head.quaternion.copy(rig.original);
+				posed.length = 0;
+			},
+			apply(root, target, dt, continuous) {
+				if (!root) return;
+				let rig = rigs.get(root);
+				if (!rig) {
+					if (!target) return;
+					const head = root.getObjectByName("Bip01_Head");
+					if (!head?.parent) return;
+					rig = {
+						head,
+						original: new Quaternion(),
+						yaw: 0
+					};
+					rigs.set(root, rig);
+				}
+				if (!continuous) rig.yaw = 0;
+				rig.yaw += (target - rig.yaw) * (1 - Math.exp(-9 * Math.max(0, dt)));
+				if (Math.abs(rig.yaw) < .001) return;
+				const { head } = rig;
+				rig.original.copy(head.quaternion);
+				head.parent.getWorldQuaternion(parent);
+				up.set(0, 1, 0).applyQuaternion(parent.invert());
+				head.quaternion.premultiply(turn.setFromAxisAngle(up, rig.yaw));
+				posed.push(rig);
+			}
+		};
+	}
+	//#endregion
+	//#region waterfront/promenade/gait.mjs
+	function walkingGait(look, speed) {
+		const relaxed = look.phase < 2;
+		const strollAt = relaxed ? .92 : .75;
+		const briskAt = relaxed ? 1.69 : 1.31;
+		const previous = look.gait;
+		if (speed < strollAt + (previous === "stroll" ? .06 : 0)) return look.gait = "stroll";
+		if (speed < 1.1 + (previous === "slow" ? .08 : 0)) return look.gait = "slow";
+		if (speed > briskAt - (previous === "brisk" ? .11 : 0)) return look.gait = "brisk";
+		return look.gait = "casual";
+	}
+	//#endregion
+	//#region waterfront/occupants/roster.mjs
+	var RIDER_FILES = Object.freeze(CROWD_FILES.filter((file) => file !== "models/crowd/Male_Adult_10.glb"));
 	//#endregion
 	//#region visionos/core/near-bodies.mjs
 	/**
@@ -150712,7 +150894,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 63;
+	var CORE_VERSION = 64;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -151677,6 +151859,7 @@ var FogCityDriveCore = (function(exports) {
 			}
 			return out;
 		} });
+		const runClub = harness ? null : context?.runClub !== void 0 ? context.runClub : context?.roads ? null : createRunClub(ground, { knocks });
 		const kit = harness ? null : context?.kit !== void 0 ? context.kit ? createStreetKit(kitItems(context.kit), { knocks }) : null : context?.roads ? null : slice.kit ? createStreetKit(kitItems(slice.kit), { knocks }) : null;
 		const places = harness ? null : context?.places !== void 0 ? context.places : context?.roads ? null : slice.placeContacts ? createPlaceContacts(slice.placeContacts, {
 			ground,
@@ -152346,7 +152529,9 @@ var FogCityDriveCore = (function(exports) {
 		* its NEAR_PLAY clips; none without the record or on empty pavements.
 		*/
 		function nearPacked() {
-			return nearBodies ? Float64Array.from(nearBodies.packed(), (n) => finite(n)) : /* @__PURE__ */ new Float64Array(0);
+			const club = runClub && nearRecord ? runClub.packed(nearRecord) : NO_ONE;
+			if (!club.length) return nearBodies ? Float64Array.from(nearBodies.packed(), (n) => finite(n)) : /* @__PURE__ */ new Float64Array(0);
+			return Float64Array.from([...nearBodies ? nearBodies.packed() : NO_ONE, ...club], (n) => finite(n));
 		}
 		/**
 		* The near bodies' record (tools/game-near-bodies.mjs nearCore, as an object or JSON text), or
@@ -152799,6 +152984,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		/** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the street furniture kit, the city's places, the roadside, the south waterfront, the market's tables, the public art, the parked cars, the traffic, the streetcars, the cable cars, the kerb cars). */
 		const around = (point) => [
+			...runClub ? runClub.nearby(point) : [],
 			...kit ? kit.nearby(point) : [],
 			...places ? places.nearby(point) : [],
 			...streetNear(point),
@@ -153015,10 +153201,14 @@ var FogCityDriveCore = (function(exports) {
 		* its drawn model), tick by tick until it lies still, and again if the car strikes it where it lies.
 		*/
 		function knockLight(contacts) {
-			if (!light.length && !kit?.knockable.size && !cones.length) return;
+			if (!light.length && !runClub && !kit?.knockable.size && !cones.length) return;
 			options.knockTap?.(car);
 			car = knocks.step(car, DT, contacts);
-			for (const item of [...light, ...kit ? kit.items : []]) {
+			for (const item of [
+				...light,
+				...runClub ? runClub.items : [],
+				...kit ? kit.items : []
+			]) {
 				const key = item.key ?? item.knock;
 				if (!key || Math.abs(item.x - car.x) > CAR.halfLength + 3 || Math.abs(item.z - car.z) > CAR.halfLength + 3) continue;
 				if (knocks.knocked(key) && !flung.has(key)) {
@@ -154044,6 +154234,7 @@ var FogCityDriveCore = (function(exports) {
 			const contacts = [];
 			const beach = harness ? [] : beachCarBarrier(car);
 			let obstacles = harness ? [] : [
+				...runClub ? runClub.nearby(car).filter((o) => !o.person) : [],
 				...kit ? kit.nearby(car) : [],
 				...places ? places.nearby(car).filter((o) => !o.person) : [],
 				...obstaclesNear(car),
@@ -154130,9 +154321,10 @@ var FogCityDriveCore = (function(exports) {
 				people.before?.(before);
 				crowd.closed = streetClosed;
 				crowd.fans = streetClosed && Boolean(stand && race?.openingRun());
-				crowd.others = parkLife?.folks() ?? [];
+				crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE);
 				stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, void 0, cableGuests, null);
 			}
+			runClub?.step(car, DT);
 			if (shift) shift.after(car, before, result.advanced, guide.waitingFor, guided, Boolean(bumps?.tipped(contacts)));
 			const heard = impacts.update({
 				before,
@@ -155032,7 +155224,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 63,
+				coreVersion: 64,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -155109,6 +155301,8 @@ var FogCityDriveCore = (function(exports) {
 			stallTents: () => tents,
 			/** The game's street furniture kit near the drive (core/street-kit.mjs createStreetKit: items, knockable, nearby, near), or null. */
 			streetKit: kit,
+			/** The Marina run club (core/run-club.mjs createRunClub: step, nearby, people, items, visible, packed), or null. */
+			runClub,
 			/** The Marina harbour's grade (core/harbor.mjs createHarbor: model, contact, nearby), or null. */
 			harbor,
 			reset: () => reset(),

@@ -715,8 +715,8 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   const nearby = main.slice(main.indexOf('function nearbyObjects(point, onFoot = false) {'), main.indexOf('...(multiplayer?.obstacles(point) ?? [])];'));
   assert.ok(nearby.indexOf('...street.nearby(point)') > 0 && nearby.indexOf('...parked.nearby(point)') > nearby.indexOf('...street.nearby(point)'));
   assert.ok(main.includes('body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)],'), 'the rivals meet them too');
-  assert.ok(core.indexOf('if (fleet) obstacles.push(...fleet.nearby(car));') > core.indexOf('let obstacles = harness ? [] : [...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);'));
-  assert.ok(core.includes('street: harness ? null : (point) => around(point).concat(beachCarBarrier(point)),') && core.includes('const around = (point) => [...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
+  assert.ok(core.indexOf('if (fleet) obstacles.push(...fleet.nearby(car));') > core.indexOf('let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);'));
+  assert.ok(core.includes('street: harness ? null : (point) => around(point).concat(beachCarBarrier(point)),') && core.includes('const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
   // -- shoved: after the roadside's props, before the race hears of the tick's contacts
   const order = ['street.update(DT, contacts);', 'parked.update(contacts, peopleNear);', 'race.impacts(contacts);'].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], 'main.js step order');
@@ -989,7 +989,7 @@ test('the assisted drive among traffic still keeps the road rules as main.js kee
   assert.ok(core.includes('const stopping = shift ? fareNow.stopping : readRule(near);'));
   assert.ok(core.includes('if (guide && guide.readAt !== tick + 1) readRule(navigation.nearest(car.x, car.z));'));
   // -- what stands near a point, for that clear stretch and for the race's cars
-  assert.ok(core.includes('const around = (point) => [...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
+  assert.ok(core.includes('const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
   // -- the wait at a red light as the game's dashboard words it
   assert.ok(read('waterfront/instruments.js').includes("export const greenNote = (note, seconds) => [note, 'Green in ' + seconds + ' s'].filter(Boolean).join(' · ');"));
 });
@@ -1155,7 +1155,7 @@ test('the work zone\'s cones still stand, are met, knocked, drawn and stood up a
   assert.ok(roadside.includes('return { id: c.key, x: pose?.x ?? c.x, z: pose?.z ?? c.z, vx: pose?.vx ?? 0, vz: pose?.vz ?? 0, tilt: pose ? tiltOf(pose) : 0, mass: weightOf(\'cone\').kg };'));
   // -- the car's tick knocks them right after its body moved (main.js `car = knocks.step(car, DT, contacts)`), draws them after the props it broke, and a new drive stands them up
   assert.ok(main.includes('street.update(DT, contacts);') && main.includes('street.reset();') && main.includes('knocks.reset();'));
-  assert.ok(core.includes('breakables.update(contacts);\n    stepCones();') && core.includes('if (!light.length && !kit?.knockable.size && !cones.length) return;'));
+  assert.ok(core.includes('breakables.update(contacts);\n    stepCones();') && core.includes('if (!light.length && !runClub && !kit?.knockable.size && !cones.length) return;'));
   const reset = roadside.indexOf('function reset() {', update.at(-1));
   for (const line of ['breakables.reset();', 'c.y = meshGroundHeight(world, c.x, c.z) + 0.22 + curbs.contact(c.x, c.z);', 'drawCone(c, null);']) assert.ok(roadside.indexOf(line, reset) > reset && roadside.indexOf(line, reset) - reset < 260, line);
   assert.ok(core.includes('c.y = meshGroundHeight(world, c.x, c.z) + CONES.lift + kerbContact(c.x, c.z);') && core.includes('c.drawn = null; c.settled = true;'));
@@ -2722,7 +2722,7 @@ test('the cab still goes into the bay, bursts, is put back ashore, flashes and s
   ], 'drive-core.mjs');
   inOrder(core, ["street: harness ? null : (point) => around(point).concat(beachCarBarrier(point)),",
     'const beach = harness ? [] : beachCarBarrier(car);',
-    'let obstacles = harness ? [] : [...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
+    'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
     // (main.js nearbyObjects: on the highway's deck or in its tunnel, only what is on the car's own level; the beach's barrier
     // comes after nearbyObjects there)
     'const level = harness ? null : onLevel(car, ground);', 'if (level) obstacles = obstacles.filter((o) => beach.includes(o) || level(o));',
@@ -3378,8 +3378,8 @@ test('the public art is still met and shown as public-art/index.js and loop-gall
   inOrder(core, [
     "const art = harness ? null : context?.publicArt !== undefined ? context.publicArt : context?.roads ? null : slice.publicArt ? createSliceArt(slice.publicArt) : null;",
     'art?.update({ x: car.x, z: car.z });',
-    'const around = (point) => [...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []),',
-    'let obstacles = harness ? [] : [...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
+    'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []),',
+    'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
     'if (art) obstacles.push(...art.nearby(car));',
     'if (fleet) obstacles.push(...fleet.nearby(car));',
   ], 'drive-core.mjs');
@@ -3461,7 +3461,7 @@ test('the south waterfront\'s circles and the market\'s tables are still met as 
   inOrder(main, ['street.reset();', 'southWaterfront.resetLamps();'], 'main.js (restart)');
   // -- the core
   inOrder(core, [
-    'let obstacles = harness ? [] : [...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
+    'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
     'if (south) obstacles.push(...south.nearby(car));',
     'if (!harness) obstacles.push(...stallContacts(tents, car));',
     'if (art) obstacles.push(...art.nearby(car));',
@@ -5666,7 +5666,7 @@ test('the park\'s groups are still stepped, placed and drawn as park-life/index.
   // (main.js step: the park's grown-ups among the people the crowd's tumble knocks over; the core hands its own)
   assert.ok(main.includes('promenade.state.others = runClub.people().concat(trailLife.cyclists(), parkLifeCode?.parkFolks() ?? [], crowdFolks(), race?.fans?.() ?? []);'), 'main.js: the crowd\'s others');
   const driveCore = readFileSync(new URL('../core/drive-core.mjs', import.meta.url), 'utf8');
-  assert.ok(driveCore.includes('const sidewalkTop = (x, z) => routeStoneTop(x, z) ?? sides?.stoneTop(x, z) ?? null;') && driveCore.includes('crowd.others = parkLife?.folks() ?? [];'), 'drive-core: the sidewalk and the crowd\'s others');
+  assert.ok(driveCore.includes('const sidewalkTop = (x, z) => routeStoneTop(x, z) ?? sides?.stoneTop(x, z) ?? null;') && driveCore.includes('crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE);'), 'drive-core: the sidewalk and the crowd\'s others');
   const figures = readFileSync(new URL('../../waterfront/park-life/figures.js', import.meta.url), 'utf8');
   // (three's instanced normal: the app turns the figures' normals as this shader chunk does)
   const normal = readFileSync(new URL('../../node_modules/three/src/renderers/shaders/ShaderChunk/defaultnormal_vertex.glsl.js', import.meta.url), 'utf8');
@@ -6557,10 +6557,10 @@ test('the street furniture kit is still met and knocked about as street-furnitur
     'const knocks = harness ? createKnocks() : createKnocks({',
     'knocks.add({',
     'const kit = harness ? null : context?.kit !== undefined ? (context.kit ? createStreetKit(kitItems(context.kit), { knocks }) : null) : context?.roads ? null : slice.kit ? createStreetKit(kitItems(slice.kit), { knocks }) : null;',
-    'const around = (point) => [...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point),',
+    'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point),',
     "if (knocks.knocked(key) && !flung.has(key)) { flung.set(key, null); knockYaw.set(key, item.knock ? -item.heading : item.yaw ?? 0); }",
     'const { at, turn } = knockDrawn(pose, knockYaw.get(key) ?? 0);',
-    'let obstacles = harness ? [] : [...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
+    'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
   ], 'drive-core.mjs');
   assert.deepEqual(missed, [], 'lines of the game or the core that have moved');
 });
@@ -6628,7 +6628,7 @@ test('the Marina harbour\'s walkways and railing still meet the car as harbor-gr
     '?? wharfHeight(x, z) ?? (harbor ? harbor.model.deckAt(x, z) : null);',
     'for (const c of cones) if (!knocks.knocked(c.key) && Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push({ x: c.x, z: c.z, r: CONES.r, person: false, knock: c.key });',
     'if (harbor) out.push(...harbor.nearby(car));',
-    'const around = (point) => [...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point),',
+    'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point),',
     'for (const c of cones) if (!knocks.knocked(c.key) && Math.hypot(point.x - c.x, point.z - c.z) < CONES.reachM) out.push({ x: c.x, z: c.z, r: CONES.r, person: false, knock: c.key });',
     'if (harbor) out.push(...harbor.nearby(point));',
   ], 'drive-core.mjs');
@@ -7115,7 +7115,7 @@ test('the city\'s own places along the drive still hand the car their circles as
     'const asks = [westBluff, lagoonWalk, turnaround, hydePier, bakeryCourt, wharfWheels, skyStarBoarding, pier41Plaza, littleEmbarcadero];',
   ], 'core/place-contacts.mjs');
   inOrder(core, [
-    'let obstacles = harness ? [] : [...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
+    'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
     'stepTransit();', 'places?.step(car, DT);', 'residents = streetWalkers ? streetWalkers.step(car, DT) : NO_ONE;',
   ], 'drive-core.mjs (the car)');
   // (the lagoon walk's walkers and West Bluff's shop: stepped once a tick after the transit's riders, the lagoon's first,
@@ -7168,7 +7168,7 @@ test('the city\'s own places along the drive still hand the car their circles as
     'const wharfFloor=(x,z)=>deckY-.0025*Math.max(0,Math.min(105,(x+6777)*.475-(z+1445)*.88));', ...DECK('hutFloor'),
     'const shop = shopVisitor(deckY === undefined ? ground : (x,z)=>deckAt(x,z)??ground(x,z), () => {});', 'const close = shop.nearby({ x, z });',
     'lagoonVisitors = tick(car, car, undefined, dt);', 'shopVisitors = shop.step(car, car, undefined, dt);'], 'core/place-contacts.mjs (the shop)');
-  inOrder(core, ['const around = (point) => [...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point),'], 'drive-core.mjs (the race)');
+  inOrder(core, ['const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point),'], 'drive-core.mjs (the race)');
   assert.deepEqual(missed, []);
 });
 
@@ -7190,4 +7190,59 @@ test('the buildings\' relief is still the game\'s details of the buildings near 
   const session = read('visionos/FogCityVision/Sources/DriveSession.swift');
   assert.ok(session.includes('reliefNear = SceneryCulling(centres: centres, chunkM: scenery.capture.chunkM, radius: near)'));
   assert.ok(session.includes('showRelief(x: x, z: z)'));
+});
+
+test('the Marina run club on the drive is run-club.js\'s: its people, circles, loose things, knocks and jumping jacks, where main.js asks them', () => {
+  const inOrder = (text, lines, what) => {
+    let from = 0;
+    for (const line of lines) { const at = text.indexOf(line, from); assert.ok(at >= 0, `${what}: ${line}`); from = at + 1; }
+  };
+  const game = read('waterfront/marina-trail/run-club.js'), mine = read('visionos/core/run-club.mjs'), core = read('visionos/core/drive-core.mjs');
+  // (where the club stands, what a car moves there, its runners' places and outfits, its people and their circles, word for word)
+  const SAME = [
+    'const bench = [-4263,-1183], truck = [-4278.93,-1183.05];', 'const TRUCK_YAW = -Math.PI/2, TRUCK_BOARD = [2.05,-1.315];', "const BENCH_KEY = 'kit:run-club-bench:bench-promenade';",
+    'const loose = {', "truck:{ key:'run-club:truck', kind:'coffee-truck', x:truck[0], z:truck[1], yaw:TRUCK_YAW, lift:.02 },",
+    "truckBoard:{ key:'run-club:truck-board', kind:'sandwich-board', x:truck[0]-TRUCK_BOARD[1], z:truck[1]+TRUCK_BOARD[0], yaw:TRUCK_YAW, lift:.02, size:[.62,.92,.43] },",
+    "clubBoard:{ key:'run-club:board', kind:'sandwich-board', x:bench[0]+1, z:bench[1]+4.15, yaw:0, lift:.045, size:[.82,.91,.4] },",
+    "const positions = [{ x:bench[0], z:bench[1], leading:true, outfit:'tee-teal' }];", 'for (const [count,radius] of [[7,3.25],[9,5.25]]) {', 'for (let i=0;i<count;i++) {',
+    'const t = (i/(count-1)-.5)*Math.PI*.94 + (count===7?.018:-.02);', 'positions.push({ x:bench[0]+radius*Math.cos(t), z:bench[1]+radius*Math.sin(t),',
+    'outfit:RUNNERS[(positions.length*3+1)%RUNNERS.length].id });',
+    "const people=positions.map((p,i)=>({id:761000+i,x:p.x,z:p.z,v:0,type:'walker',knockable:true,", 'y:ground(p.x,p.z)+.05,heading:p.leading?Math.PI/2:-Math.atan2(p.x-bench[0],p.z-bench[1])}));',
+    'const benchGone=()=>!!knocks?.pose(BENCH_KEY);', 'const items=Object.fromEntries(Object.entries(loose).map(([name,it])=>[name,{...it,y:ground(it.x,it.z)+it.lift}]));',
+    'knocks?.add({near:(p,reach)=>movable.filter(it=>Math.abs(it.x-p.x)<reach+4&&Math.abs(it.z-p.z)<reach+4)});',
+    'const contacts=()=>movable.flatMap(it=>{', 'const pose=knocks?.pose(it.key);', 'if(pose&&it!==items.truck)return [];', 'const [qx,qy,qz,qw]=pose?.q??[0,Math.sin(it.yaw/2),0,Math.cos(it.yaw/2)];',
+    'const yaw=Math.atan2(2*(qx*qz+qw*qy),1-2*(qx*qx+qy*qy));', 'return footprint(pose?.x??it.x,pose?.z??it.z,yaw,it.size??weightOf(it.kind).size).map(c=>({...c,...(knocks?{knock:it.key}:{})}));',
+    'nearby:p=>Math.hypot(p.x-bench[0],p.z-bench[1])<34?[...people.filter(w=>Math.hypot(p.x-w.x,p.z-w.z)<8).map(w=>({x:w.x,z:w.z,r:.33,person:true})),...contacts(),...social.nearby(p)]:social.nearby(p),',
+  ];
+  inOrder(game, SAME, 'run-club.js');
+  inOrder(mine, SAME, 'core/run-club.mjs');
+  // (the actors the core steps: each one's jumping jack baked once per outfit, the leader's standing, its mixer started and paced
+  // as here; a run once on their way; drawn while the club is; listed only then; the green's visitors not carried)
+  inOrder(game, ['return {body, clip:bakeJack(body,gltf.animations,{standing:leader})};', "export const runClip=clips=>clips.find(c=>c.name==='run')??clips[0];",
+    'const social=createGreenVisitors(scene,ground,socialSeed);', 'group.visible=Math.hypot(camera.x-bench[0],camera.z-bench[1])<265;', 'if(!group.visible)return;', 'const k=p.outfit+(p.leading?\' leader\':\'\');',
+    'anchor.position.set(p.x,ground(p.x,p.z)+.05+(p.leading?.461:0),p.z);', 'const jack=mixer.clipAction(clip).play();mixer.setTime(i*.137);mixer.timeScale=.87+(i%5)*.029;',
+    'const run=mixer.clipAction(runClip(models.get(p.outfit).animations));', 'stage:p.leading?.461:0,',
+    'if(w.v>.1!==a.run.isRunning()){const go=w.v>.1;a.jack.setEffectiveWeight(go?0:1);if(go)a.run.reset().play();else a.run.stop();}', 'a.mixer.update(dt);',
+    'const off=Math.min(1,Math.hypot(w.x-(a.homeX??=w.x),w.z-(a.homeZ??=w.z))/.4);', 'a.anchor.position.set(w.x,ground(w.x,w.z)+.05+(gone?0:a.stage)*(1-off),w.z);a.anchor.rotation.y=-w.heading;',
+    'nearby:p=>', 'people:()=>group.visible&&actors.length?people.concat(social.people()):social.people(),'], 'run-club.js (the actors)');
+  inOrder(mine, ['const actors = positions.map((p, i) => ({ person: people[i], jack: i * .137, scale: .87 + (i % 5) * .029, run: null, stage: p.leading ? .461 : 0, homeX: null, homeZ: null }));',
+    'visible = Math.hypot(view.x - bench[0], view.z - bench[1]) < 265;', 'if (!visible) return;', 'const go = w.v > .1;', 'if (go !== (a.run !== null)) a.run = go ? 0 : null;',
+    'a.jack += dt * a.scale;', 'if (a.run !== null) a.run += dt * a.scale;', 'people:()=>visible?people.concat(social.people()):social.people(),',
+    "const jack = club?.[p.leading ? 'standing' : 'jack'];", 'const off = Math.min(1, Math.hypot(w.x - (a.homeX ?? w.x), w.z - (a.homeZ ?? w.z)) / .4);', 'const y = ground(w.x, w.z) + .05 + (gone ? 0 : a.stage) * (1 - off);',
+    "const run = record.runners[r].clips.findIndex(([name]) => name === 'run');"], 'core/run-club.mjs (the actors)');
+  // (main.js: made after the furniture layer's knocks, before the street furniture kit's; first among the things a car meets;
+  // its people first among the crowd's others the tumble knocks over; updated in the frame with the camera)
+  inOrder(main, ['const knocks = createKnocks(', 'const runClub = createRunClub(scene,ground,marinaSeed,knocks);', 'const streetFurniture = createStreetFurniture(scene,{knocks,',
+    'const things = [...runClub.nearby(point), ...streetFurniture.nearby(point),',
+    'promenade.state.others = runClub.people().concat(trailLife.cyclists(), parkLifeCode?.parkFolks() ?? [], crowdFolks(), race?.fans?.() ?? []);',
+    'runClub.update(dt,camera.position);'], 'main.js (the run club)');
+  inOrder(core, ["import { createRunClub } from './run-club.mjs';", 'const runClub = harness ? null : context?.runClub !== undefined ? context.runClub : context?.roads ? null : createRunClub(ground, { knocks });',
+    'const kit = ', 'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []),',
+    'for (const item of [...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : [])]) {',
+    'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []),',
+    'crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE);', 'runClub?.step(car, DT);'], 'drive-core.mjs (the run club)');
+  // (the jumping jacks the near bodies' clips file carries: the game's own bakeJack, once per outfit the club wears)
+  const near = read('visionos/tools/game-near-bodies.mjs');
+  assert.ok(near.includes("import { bakeJack } from '../../waterfront/marina-trail/jumping-jack.mjs';"));
+  assert.ok(near.includes("const baked = bakeJack(body, kind.gltf.animations, { standing: which === 'standing' });"));
 });
