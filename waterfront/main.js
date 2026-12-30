@@ -694,6 +694,7 @@ async function start() {
     harbor: [LATE_SITES.harbor, () => import('./harbor/index.js')],
     'marina-landmarks': [LATE_SITES.fortMason, () => import('./marina-landmarks/index.js')],
     arguello: [LATE_SITES.arguello, () => import('./arguello/index.js')],
+    'upper-market': [LATE_SITES.upperMarket, () => import('./upper-market/index.js')],
   });
   // (awaited below, before the first district: a failed load is the start's failure there, not also an unhandled rejection here)
   lateCode.catch(() => {});
@@ -928,6 +929,7 @@ async function start() {
   const updateNeighborhoodPaint = createNeighborhoodMarkings(scene,route,roads,ground,junctionPaint);
   // (far from the start: built after the first frame, air-perf/start-queue.js; `null` until then)
   let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null, chestnutSteps = null, greatHighway = null, highway = null, crissyBuildings = null, pier70 = null, japanCenter = null, presidioTerrace = null, arguello = null, haightStreet = null;
+  let upperMarket = null; // (its own line, so other late sites added above don't collide with it)
   const hideLate = (r) => { const ids = new Set(r.replacedIds ?? []); city.hideBuildings(ids, buildingRecords(world.tiles, ids)); };
   await lateCode;
   startQueue.later('marina-restaurants', LATE_SITES.chestnut, (m) => m.marinaRestaurantsSteps(scene, world, { quality }), r => { marinaRestaurants = r; }, r => { hideLate(r); r.setWeather(weather); });
@@ -942,6 +944,7 @@ async function start() {
   startQueue.later('presidio-terrace', LATE_SITES.presidioTerrace, (m) => m.presidioTerraceSteps(scene, { quality, ground }), r => { presidioTerrace = r; }); // the Presidio Terrace gate and its guard (presidio-heights/)
   startQueue.later('chestnut-steps', LATE_SITES.chestnutSteps, (m) => m.chestnutStepsSteps(scene, world, { quality, ground }), r => { chestnutSteps = r; }, hideLate); // the Chestnut Street stairway, Culebra Terrace's steps and cottages (waterfront/chestnut-steps)
   startQueue.later('arguello', LATE_SITES.arguello, (m) => m.createArguello(scene, ground), r => { arguello = r; }, hideLate); // the Presidio gate on Arguello and Temple Emanu-El's dome
+  startQueue.later('upper-market', LATE_SITES.upperMarket, (m) => m.createUpperMarketSteps(scene, { ground, roads, world }), r => { upperMarket = r; r.update(startupFocus); }); // Market's F-line rails and wires, the Castro flag (waterfront/upper-market)
   startQueue.later('great-highway', LATE_SITES.greatHighway, (m) => m.greatHighwaySteps(scene, world, { quality }), r => { greatHighway = r; }); // its planted median (street-fixes)
   const replacedIds = new Set([...highwayReplacements, ...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(crissyBuildings?.replacedIds ?? []), ...(pier70?.replacedIds ?? []), ...(japanCenter?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? []), ...(arguello?.replacedIds ?? []), ...(chestnutSteps?.replacedIds ?? [])]);
   const replacedBuildings = buildingRecords(world.tiles, replacedIds);
@@ -3747,6 +3750,7 @@ async function start() {
     presidioTerrace?.update(dt, walking.player ?? car, camera.position);
     greatHighway?.update(camera.position);
     arguello?.update(camera.position);
+    upperMarket?.update(camera.position);
     highway?.update(camera.position);
     marinaRestaurants?.update(camera.position);
     haightStreet?.update(camera.position);

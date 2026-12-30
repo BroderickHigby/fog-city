@@ -45,6 +45,7 @@ export const LATE_SITES = {
   haight: [-4880, 2860],
   presidioTerrace: [-5808, 800],
   arguello: [-5790, 900], // the Presidio's Arguello Gate and Temple Emanu-El's dome (waterfront/arguello)
+  upperMarket: [-3130, 3130], // Market Street's F-line from Octavia to Castro and the Castro flag (waterfront/upper-market)
 };
 /** The queue is on for a played start; off for trailers, the cinematic level, review cameras and fly starts. */
 export function deferStartAllowed(params) {
