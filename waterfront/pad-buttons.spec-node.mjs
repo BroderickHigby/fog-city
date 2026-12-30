@@ -120,6 +120,14 @@ test('under the shift\'s total only A, B and the D-pad are the card\'s: the car 
   assert.equal(takes(undefined, PAD.rt), true, 'nor under the sheet of the day');
 });
 
+test('the list after a race has the buttons that it names, D-pad, A and B: a rider, the door and the horn are the road\'s (issue 891)', () => {
+  const takes = (...held) => cardTakes('race-end-choice', (i) => held.includes(i));
+  for (const i of [PAD.a, PAD.b, PAD.up, PAD.down, PAD.left, PAD.right]) assert.equal(takes(i), true, 'button ' + i);
+  for (const name of ['x', 'y', 'lb', 'rb', 'lt', 'rt', 'l3', 'r3']) assert.equal(takes(PAD[name]), false, name);
+  assert.equal(takes(), false, 'nothing is pressed');
+  assert.equal(takes(PAD.rt, PAD.a), true, 'A with the gas down');
+});
+
 test('on the street the brake wins over a gas that is still down, as in a race', () => {
   const pedals = (rt, lt) => padPedals({ axes: [0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: false, value: i === PAD.rt ? rt : i === PAD.lt ? lt : 0 })) });
   assert.deepEqual([pedals(1, 0), pedals(.4, .03), pedals(0, 0)], [1, .4, 0], 'the gas alone, with a trigger that never rests at zero');
