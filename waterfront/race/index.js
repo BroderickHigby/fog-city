@@ -167,7 +167,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   // (where this page's opening race is: sticky/opening-starts.mjs)
   openingAt = FERRY_START,
   // (menu-starts/curtain.mjs: false while the loading picture is in front of the game; a race then counts when it is gone)
-  seen = () => true }) {
+  seen = () => true, trainer = () => false }) {
+  // (a smart trainer is connected: the race list puts the long flat races first, long-races.mjs)
+  const trainerOn = () => { try { return Boolean(trainer()); } catch { return false; } };
   let state = createRaceState();
   // A rival's rematch (waterfront/progress): { rival } for the race it starts, one against one on the
   // rival's course, with no stake and no purse; null for every other race.
@@ -1112,7 +1114,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     if (blocked) { menu.close(); return false; }
     // (the loop's "Race again" note is up: the press runs the loop again, not the course list)
     if (retry && !menu.isOpen()) { const go = retry; retry = null; lastCar = car; return go(); }
-    if (!menu.isOpen()) { menu.open(listed, car.x, car.z); lastCar = car; return false; }
+    if (!menu.isOpen()) { menu.open(listed, car.x, car.z, { trainer: trainerOn() }); lastCar = car; return false; }
     menu.pickSelected();
     return state.phase === 'grid';
   }
