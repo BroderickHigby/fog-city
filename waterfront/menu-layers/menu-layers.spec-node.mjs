@@ -201,3 +201,12 @@ test('a setting that is on or off is a switch named without its state', async ()
   assert.equal(onOffPicker([['auto', 'Auto'], ['low', 'Low']]), null);
   assert.equal(onOffPicker([['on', 'On'], ['off', 'Off'], ['x', 'Maybe']]), null);
 });
+
+test('labelParts: a menu label splits into its words and the button drawn beside them', async () => {
+  const { labelParts } = await import('./model.mjs');
+  const { row } = await import('../controls/bindings.mjs');
+  assert.deepEqual(labelParts('Quit · X'), ['Quit', 'X']);
+  assert.deepEqual(labelParts('Keep driving · B'), ['Keep driving', 'B']);
+  assert.deepEqual(labelParts('Resume'), ['Resume', '']);
+  assert.deepEqual(labelParts(quitLabel('pad')), ['Quit', row('menu-quit').pad]);
+});
