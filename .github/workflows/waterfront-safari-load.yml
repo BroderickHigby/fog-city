@@ -1,54 +1,75 @@
 name: Waterfront Safari load
-# One measured load of the built game in real Safari on a hosted Mac: how long the start menu takes,
-# how much of that is shader compiling and main-thread work, and Safari's memory. Read-only: it
-# publishes nothing. The numbers are in the job log and the uploaded artifact.
+# A STUDY ON A BRANCH, NOT FOR MAIN. Read-only: it visits sites and publishes nothing, the numbers and pictures are in the jobs' logs.
+#   windows: does the live game start on Windows, how long does it take, and does each of its graphics programs work with Direct3D's compiler? A hosted
+#            Windows machine has no graphics chip, so Direct3D's own software renderer (WARP) draws, but the programs go through the same compiler as
+#            on a player's computer, and that work is done by the processor there too.
+# (The first try, run 52858440578, ended at the checkout: Git on Windows refuses the name waterfront/assets/radio/host/aux.mp3. Its second try of real
+#  Safari on an Intel Mac goes on by itself, so this one has another group.)
 on:
   workflow_dispatch:
 
 concurrency:
-  group: waterfront-safari-load-${{ github.ref }}
+  # (a name of its own: it must not end the studies that run or wait on the same branch)
+  group: waterfront-windows-study-2-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  safari:
-    name: Load the game in Safari (${{ matrix.mac }})
-    # (hosted Apple-silicon Macs are sometimes out of capacity: the Intel one is a second chance at a result)
+  windows:
+    name: Windows (${{ matrix.what }})
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-latest]
-    runs-on: ${{ matrix.mac }}
-    timeout-minutes: 40
+        what: [programs, joined, laptop, plain, firefox]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      ANGLE: d3d11-warp,d3d11
+      CHANNEL: chrome
+      # (what Chrome on a usual Windows laptop calls its graphics chip)
+      INTEL: 'ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 vs_5_0 ps_5_0, D3D11)'
     steps:
+      - name: Let Git have a file name that Windows reserves (aux.mp3), and leave the ends of lines alone
+        run: |
+          git config --system core.protectNTFS false
+          git config --global core.protectNTFS false
+          git config --global core.autocrlf false
       - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            scripts/qa/waterfront
+            waterfront/load-time
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build:waterfront "$RUNNER_TEMP/site"
-      - name: Let safaridriver drive Safari
+      - name: Make the programs of two starts, then the same without Direct3D
+        if: matrix.what == 'programs'
         run: |
-          sw_vers
-          system_profiler SPDisplaysDataType | head -20 || true
-          sudo safaridriver --enable
-      - name: Load the game in Safari
+          node scripts/qa/waterfront/win-programs.mjs ferry,market
+          ANGLE=swiftshader node scripts/qa/waterfront/win-programs.mjs ferry
+      - name: Do the joined texts draw the same
+        if: matrix.what == 'joined'
         env:
-          SETTLE_MS: 40000
-        # (the first load also warms the machine's own shader cache, so it is repeated before the comparisons)
-        run: >
-          node scripts/qa/waterfront/safari-load.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/safari-load"
-          "quality=medium&weather=clear"
-          "quality=medium&weather=clear"
-          "quality=medium&weather=clear&readyAll=1"
-          "quality=medium&weather=clear&texFar=1"
-      - if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: safari-load-${{ matrix.mac }}
-          path: ${{ runner.temp }}/safari-load
-          if-no-files-found: ignore
+          CHIP: d3d11-warp
+          CHROMIUM_PATH: 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+        run: node scripts/qa/waterfront/joined-programs.mjs ferry
+      - name: Visit the live site as a laptop with an Intel chip
+        if: matrix.what == 'laptop'
+        run: GPU="$INTEL" NAME=laptop node scripts/qa/waterfront/win-visit.mjs https://fogcity.fun/
+      - name: Visit the live site as this machine is
+        if: matrix.what == 'plain'
+        run: NAME=plain node scripts/qa/waterfront/win-visit.mjs https://fogcity.fun/
+      - name: Visit the live site with Firefox
+        if: matrix.what == 'firefox'
+        run: |
+          pnpm exec playwright install firefox
+          BROWSER=firefox NAME=firefox node scripts/qa/waterfront/win-visit.mjs https://fogcity.fun/
