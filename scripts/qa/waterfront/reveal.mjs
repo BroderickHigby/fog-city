@@ -10,8 +10,8 @@
 //   still   from then until Go no car moves: at most 1 mm and .05 degrees from one frame to the next
 //   count   the countdown's first digit comes when the picture is gone, not before
 //   wait    the game waits behind the picture for 40 s at most (waterfront/menu-starts/curtain.mjs) and one long frame, or LIMIT_S
-//   black   no dark screen at any time; when the picture comes back, the old place stands under it until it is opaque; when it is
-//           gone the game draws a new one at least every second
+//   black   no dark screen at any time; when the picture comes back, the old place stands under it until it is opaque; after
+//           that no second goes by in which the game's frames draw nothing (one long frame belongs to `smooth`)
 //   missing from the moment the picture starts to go, for LATE_S, every building, street, tree and other still thing in the
 //           view is drawn, the landmarks too: none waits for its graphics program or its picture, and none goes away for a
 //           moment because a better version of it came
@@ -71,7 +71,7 @@ const RIDE_M = Number(process.env.RIDE_M ?? 0), FRESH = Number(process.env.FRESH
 const FADE_IN_MS = 250, STAND_MS = 2000, SMOOTH_FOR_MS = 10000;
 /** The jump on the map: Alamo Square, on its hill more than two miles from the race at the wharf. */
 const JUMP = { x: -3602, z: 2120 };
-/** The game stands still when it draws no new picture for this long. */
+/** The game stands still when its frames draw nothing for this long together. (One frame that takes long is for the rule `smooth`.) */
 const FROZEN_MS = 1000;
 /** So many parts of the game are named in the report: those that the picture waited for last. */
 const HELD = 12;

@@ -20,7 +20,7 @@ export function installStartView() {
   const STAND_IN = /\/landmark-fallback:/;
   const round = (v) => Math.round(v * 10) / 10;
   // Which things the game draws, each frame (frame() is called once a frame, drew() at every draw). There are frames that build and draw nothing: they
-  // take nothing out of the picture that is on the screen, so only the frames with a draw count. (One that stands for a second breaks a rule of its own.)
+  // take nothing out of the picture that is on the screen, so only the frames with a draw count. (When they draw nothing for a second, reveal.mjs says so: its rule `black`.)
   const drawnAt = new WeakMap(), LAST = 2; // (a thing is drawn when one of the last two pictures had it)
   let frames = 0, drew = false, now = null, drawing = null; // (frames: those in which the game drew. drawing: [object, material, scene] of the draw that is going on, in any pass)
   function watch() {

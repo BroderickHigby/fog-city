@@ -54,7 +54,8 @@ test('a better version that waits beside its old one takes nothing out of the pi
   assert.deepEqual(missing(), []);
 });
 
-test('with the old one gone from the picture it is missing, whatever else of the new one is drawn', () => {
+// (where two parts of the new one have the same name and the same middle, the recorder asks for the last of them)
+test('with the old one gone from the picture it is missing, though another part of the new one is drawn', () => {
   const { better, draws, missing } = street();
   better('house', 'new roof');
   better('house', 'new wall');
