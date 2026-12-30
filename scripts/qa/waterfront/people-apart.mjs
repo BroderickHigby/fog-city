@@ -9,6 +9,7 @@
 // that lets several ticks pass shows several ticks' moves at once.
 //
 //   node scripts/qa/waterfront/people-apart.mjs [base-url]      (default http://127.0.0.1:5173)
+//   APART=0 turns the keeping apart off (the crowd's own moves, a control)
 //   SECONDS=30 SPOTS='Name:x:z;Name:x:z' CHROME=chrome node scripts/qa/waterfront/people-apart.mjs http://127.0.0.1:5196
 import { chromium } from '@playwright/test';
 
@@ -21,7 +22,7 @@ const browser = await chromium.launch({ channel: process.env.CHROME ?? 'chrome',
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
-await page.goto(`${base}${process.env.PATH_PREFIX ?? "/waterfront/"}?view=wharf&weather=clear&perf=1&mute=1&analytics=off`);
+await page.goto(`${base}${process.env.PATH_PREFIX ?? "/waterfront/"}?view=wharf&weather=clear&perf=1&mute=1&analytics=off${process.env.APART === "0" ? "&apart=0" : ""}`);
 await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, { timeout: 240000 });
 await page.locator('#drive').click();
 await page.waitForFunction(() => window.__waterfront.info().mode !== 'intro', null, { timeout: 240000 });

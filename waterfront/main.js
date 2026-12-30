@@ -1287,6 +1287,9 @@ async function start() {
    * mission people keep their own places, and so does the fare's passenger (onFare). */
   /** The crowd sets a walker's x and z from its spot on its lane every tick: a push goes into that spot. */
   const partShift = (p, dx, dz) => Boolean(promenade?.state.nudge && promenade.state.people.includes(p) && promenade.state.nudge(p, dx, dz));
+  /** Who keeps a move to the next tick: crowd walkers off a crossing and out of a dodge (partShift moves their
+   * spot on their lane). Everyone else gets the whole push again every tick, as since #818. */
+  const partKept = (p) => Boolean(promenade?.state.people.includes(p) && !p.dodge && p.mode !== 'cross' && Number.isFinite(p.s) && Number.isFinite(p.u));
   function peopleToPart(at, groups) {
     const near = (p) => Math.abs(p.x - at.x) < 80 && Math.abs(p.z - at.z) < 80 && notRobot(p);
     const out = (promenade?.state.people ?? []).filter(near);
@@ -3438,7 +3441,7 @@ async function start() {
     promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,parkLifeCode ? guests.concat(parkLifeCode.eventVisitors()) : guests,empty && Math.abs(car.speed) > 1 ? null : walking.player);
     // Nobody walks through anybody, nor through a car (promenade/personal-space.mjs; ?apart=0 for a comparison).
     partGroups = [crossings?.people, lagoonVisitors, shopVisitors, residents, promenade?.state.others];
-    if (keepPeopleApart) keepApart(peopleToPart(walking.player ?? car, partGroups), { cars: carsToPart(walking.player ?? car), blocked: (x, z) => circleBlocked(world, x, z, .2), floor: promenade ? (x, z, p) => promenade.state.surface(x, z, p.base) : null, shift: partShift });
+    if (keepPeopleApart) keepApart(peopleToPart(walking.player ?? car, partGroups), { cars: carsToPart(walking.player ?? car), blocked: (x, z) => circleBlocked(world, x, z, .2), floor: promenade ? (x, z, p) => promenade.state.surface(x, z, p.base) : null, shift: partShift, kept: partKept });
     // (a stop the guided driver makes for traffic is given a stop sign's time, taximeter.mjs creditTrafficStop)
     if (!riding && mode === 'tour') fare = creditTrafficStop(fare, waitingFor, car.speed);
     if (!riding) fare = updateFare(

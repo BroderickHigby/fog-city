@@ -145,3 +145,12 @@ test('a person whose owner sets x and z every tick is moved through shift, so th
   for (let t = 0; t < 30; t++) { e.x = .3; c.x = 0; keepApart([c, e]); }
   assert.ok(e.x - c.x < PERSON_GAP);
 });
+
+test('someone put back on their own spot every tick, who cannot be shifted, gets the whole push each tick (#815)', () => {
+  // A race fan or a run club runner is placed by its owner every tick: a little at a time would never get
+  // them apart, so they keep the push of #818, worked out again each tick.
+  const fan = { x: 0, z: 0, v: 0 }, other = { x: .3, z: 0, v: 0 };
+  keepApart([fan, other], { kept: (p) => p !== fan });
+  assert.ok(Math.abs(fan.x + .1) < 1e-9, `the fan takes its whole half of the push: ${fan.x}`);
+  assert.ok(Math.abs(other.x - .3) <= MOST_INSIDE + 1e-9, 'the other, kept, moves a little at a time');
+});

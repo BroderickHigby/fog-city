@@ -242,7 +242,10 @@ export function createCrowd(route,world,curbs,options={}){
     const track=w.track>=0?tracks[w.track]:null;
     if(!track||w.dodge||w.mode==='cross'||!Number.isFinite(w.s)||!Number.isFinite(w.u))return false;
     framePoint(track.frame,w.s,w.u,tmp2);
-    w.u+=dx*tmp2.nx+dz*tmp2.nz;w.s+=dx*tmp2.tx+dz*tmp2.tz;
+    const du=dx*tmp2.nx+dz*tmp2.nz;
+    // (the line it steers to moves with it: else it steers straight back into whoever it was moved off,
+    // a tug of war seen as a wobble; the next pick of a line still sees everyone near)
+    w.u+=du;w.s+=dx*tmp2.tx+dz*tmp2.tz;if(w.uLine!==undefined)w.uLine+=du;
     framePoint(track.frame,w.s,w.u,tmp2);w.x=tmp2.x;w.z=tmp2.z;
     return true;
   };
