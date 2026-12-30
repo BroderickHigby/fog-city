@@ -29,7 +29,7 @@ export const TUNE = Object.freeze({
   carGap: .75, carBreak: 5, carBreakBack: 2.2, // to a car: they strike from this far off its body; a car this fast blows them up (backing up: this fast, owner 2026-12-28: "you're not able to mow them down in reverse"; a car backs up at 8 m/s at most and gets there slowly)
   aim: .75, shots: 3, between: .16, after: .45, // a shooter stands, opens its arm and aims for so long, then fires so many
   shootFrom: 10, shootTo: 34, shooters: 4, charge: 1.1, restMin: 2.2, restMax: 5.4, // from how far, how many at once; s after an attack begins before the first shot; the pause until the next time
-  lull: 1, lullCar: .6, quick: 1.2, late: 3, // nobody has shot for so long (s), at a car that moves: one does then (issue 462, test 10: a shot every 2 s), from beside him a single bolt that burns so much; s after which one on its way counts as outrun
+  lull: 1, lullCar: .6, chase: 3, quick: 1.2, late: 3, // nobody has shot for so long (s), at a car that drives or drove so many s ago: one does then (issue 462, test 10: a shot every 2 s), from beside him a single bolt that burns so much; s after which one on its way counts as outrun
   bolt: 21, boltLife: 2.4, burn: 3, // a bolt's speed (m/s), how long it flies, and what it does to the player's health
   near: 5.5, shove: 8,          // a robot that blows up pushes those this near (m) away, at up to so many m/s; it never hurts them (owner, 2026-12-25)
   burns: 6,                     // s that a robot on fire burns on after its last hit
@@ -77,7 +77,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = (v, to, rate, dt) => v + (to - v) * -Math.expm1(-rate * dt);
 
 export function createUprising(seed = 7) {
-  return { on: false, wave: 0, t: 0, shotAt: 0, rng: seed | 0, robots: new Map(), broken: 0, shows: 0, health: TUNE.health, hurtAt: -99, overrun: false, spread: true, bolts: [], spared: new Map(),
+  return { on: false, wave: 0, t: 0, shotAt: 0, droveAt: -99, rng: seed | 0, robots: new Map(), broken: 0, shows: 0, health: TUNE.health, hurtAt: -99, overrun: false, spread: true, bolts: [], spared: new Map(),
     // (waves.mjs: how many more people may turn; how many did, and how many robots were left behind, since it last looked; the wave's strength)
     taking: Infinity, takes: 0, strays: 0, grade: null, events: [],
     // (shows: how many of the beaten were people on the street whom a shot showed to be robots, show(): they are not of the wave)
@@ -296,17 +296,19 @@ export function step(s, dt, ctx) {
   const quiet = Boolean(s.beaten) || s.t < s.quietTo;
   let striking = 0, aiming = 0, sure = 0;
   // (who drives runs over one that stands in the car's way to aim at him: before a shot comes from there, that is no shot)
-  const chase = Boolean(car) && Math.abs(car.speed) > 1;
-  for (const r of all) { if (r.phase === 'strike') striking++; if (r.phase === 'aim') { aiming++; if (!chase || r.fired || !inWay(car, r)) sure++; } }
-  // (nobody has shot for a moment: one does. Not one that still runs to him: one that waits for its turn, or one that has struck him (they only struck
-  // then, before), or one that he outruns, and of those that run after a moving car any; the farthest off of them, so the blows go on, and one in the
-  // car's way only when there is no other, one at a time. It aims as long as ever)
-  if (s.on && !quiet && !sure && s.t - s.shotAt > (chase ? TUNE.lullCar : TUNE.lull) && (!car || Math.abs(car.speed) < 22)) {
-    let gunner = null, best = aiming ? 0 : -Infinity;
+  if (car && Math.abs(car.speed) > 1) s.droveAt = s.t;
+  const chase = s.t - s.droveAt < TUNE.chase, inLane = (r) => chase && Boolean(car) && inWay(car, r);
+  for (const r of all) { if (r.phase === 'strike') striking++; if (r.phase === 'aim') { aiming++; if (r.fired || !inLane(r)) sure++; } }
+  // (nobody has shot for a moment: one does, the farthest off, so the blows go on. One that waits for its turn, one that has struck him (they only struck
+  // then, before) or one that he outruns, and any of those that run after a car. If there is none, then one that still runs to him, but not the last one
+  // of all: that one runs; or one in the car's way, one at a time. It aims as long as ever)
+  if (s.on && !quiet && !sure && aiming < TUNE.shooters && s.t - s.shotAt > (chase ? TUNE.lullCar : TUNE.lull) && (!car || Math.abs(car.speed) < 22)) {
+    let gunner = null, best = aiming ? 0 : -Infinity; const alone = coming(s) < 2;
     for (const r of all) {
-      if (r.phase !== 'hunt' || r.lost & LOST.armR || (r.raid && r.gone) || r.blind > s.t) continue;
-      const d = Math.hypot(player.x - r.x, player.z - r.z), rank = chase && inWay(car, r) ? d - TUNE.shootTo : d; if (rank <= best || d > TUNE.shootTo) continue; // (in the way: 0 or less)
-      if (chase || (s.paced && s.t < r.go) || ((r.struck || s.t - r.go > TUNE.late) && d < TUNE.shootFrom)) { gunner = r; best = rank; }
+      if ((r.phase !== 'hunt' && !(r.phase === 'strike' && r.struck)) || r.lost & LOST.armR || (r.raid && r.gone) || r.blind > s.t) continue;
+      const d = Math.hypot(player.x - r.x, player.z - r.z); if (d > TUNE.shootTo) continue;
+      const free = chase ? !inLane(r) : (s.paced && s.t < r.go) || ((r.struck || s.t - r.go > TUNE.late) && d < TUNE.shootFrom); if (!free && !chase && alone) continue;
+      const rank = free ? d : d - TUNE.shootTo; if (rank > best) { gunner = r; best = rank; } // (0 or less: only when there is no other)
     }
     if (gunner && ctx.sees?.({ x: gunner.x, y: gunner.y + 1.3, z: gunner.z }, { x: player.x, y: player.y + 1, z: player.z }) === false) gunner.blind = s.t + .5;
     else if (gunner) { gunner.phase = 'aim'; gunner.t = 0; gunner.fired = 0; gunner.salvo = Math.hypot(player.x - gunner.x, player.z - gunner.z) > TUNE.shootFrom ? TUNE.shots : 1; aiming++; s.events.push({ type: 'aim', robot: gunner }); }
