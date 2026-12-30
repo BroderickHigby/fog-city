@@ -143,6 +143,35 @@ test('while a slow line still brings something the picture stays, also past its 
   assert.ok(t - stopped >= CURTAIN.stillMs - 2100);
 });
 
+test('on a slow graphics chip, where few frames draw a picture, it goes only after one that was drawn with everything there', () => {
+  let t = 0;
+  const curtain = createCurtain({ now: () => t }), step = (missing, drawn, lacks = null) => { t += 16; return curtain.step(missing, 16, lacks, null, drawn); };
+  const steps = (many, ...what) => { for (let i = 0; i < many; i++) if (step(...what)) return i + 1; return null; };
+  curtain.close();
+  steps(20, 'cars', true);
+  // (the cars of the race came after the last picture: whoever saw the game now would see the street without them)
+  assert.equal(steps(200, null, false), null, 'the photo went, and no picture had the cars yet');
+  assert.ok(steps(1, null, true) !== null, 'one picture had everything, and the frames since then were smooth');
+  // (that picture leaves something out: the next ones bring it, and the one that has all of it is enough)
+  curtain.close();
+  steps(20, 'cars', true); steps(20, null, false);
+  assert.equal(steps(1, null, true, 'view'), null);
+  assert.equal(steps(60, null, false, 'view'), null);
+  assert.equal(steps(1, null, true), null, 'the smooth frames begin now');
+  assert.ok(steps(CURTAIN.frames + 1, null, false) !== null, 'it had everything: nobody waits for another one');
+  // (a picture of the quiet moment has everything too, but not one from before something else came)
+  curtain.close();
+  steps(20, 'city', true); steps(5, QUIET, false); steps(1, QUIET, true); steps(10, QUIET, false);
+  assert.equal(steps(1, null, false), 1);
+  curtain.close();
+  steps(20, 'city', true); steps(3, QUIET, true); steps(3, 'files', false); steps(10, QUIET, false);
+  assert.equal(steps(200, null, false), null);
+  // (and nobody waits for ever for a chip that draws nothing any more)
+  curtain.close();
+  const at = steps((CURTAIN.mostMs + 1000) / 16, null, false);
+  assert.ok(at !== null && at * 16 >= CURTAIN.mostMs, `it went after ${at * 16} ms`);
+});
+
 test('nobody waits longer than lastMs, whatever comes', () => {
   let t = 0, here = 0;
   const curtain = createCurtain({ now: () => t });

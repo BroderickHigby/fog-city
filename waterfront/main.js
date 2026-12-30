@@ -4040,7 +4040,8 @@ async function start() {
     // (air-perf 4) While the game waits for the city with the view held still (the menu, a race start's dark
     // screen) or the city map covers it, the picture is drawn 4 times a second, not every frame: the frame's time goes to the build.
     // (before anybody has pressed, a frame that has built something leaves the picture to the next one)
-    if (isAsked() ? pictureDue() : airPhase.draws) {
+    const drew = isAsked() ? pictureDue() : airPhase.draws;
+    if (drew) {
       lastSettleDraw = performance.now();
       photoFades = false;
       if (frameOnce) frameOnce.onceAFrame(() => sceneLook.render(scene, camera)); else sceneLook.render(scene, camera);
@@ -4099,7 +4100,7 @@ async function start() {
     if (young && (calm || worldReady.here) && !full && !airPhase.ahead && !wayMade) goAhead(askedAt() + MADE_BY_MS);
     const along = makes && staysForPrograms({ now: performance.now(), asked: askedAt(), awaited: airPerf.madeLeft(), left: airPerf.madeLeft(true), ahead: airPhase.ahead }) ? 'first stretch' : null;
     onlyChip = wayMade && along !== null;
-    if (curtain.step(race.gridWaits() ?? (photoFades ? 'photo' : full ?? along ?? (cityReady ? null : worldReady.waitingFor ?? QUIET)), raw * 1000, curtain.closed && airPhase.leftOut?.lacks(camera) ? 'view' : null, curtain.closed ? arrived() : null)) showGame();
+    if (curtain.step(race.gridWaits() ?? (photoFades ? 'photo' : full ?? along ?? (cityReady ? null : worldReady.waitingFor ?? QUIET)), raw * 1000, curtain.closed && airPhase.leftOut?.lacks(camera) ? 'view' : null, curtain.closed ? arrived() : null, drew)) showGame();
     if (curtain.closed && !curtain.building) airPerf?.madeStops?.(); // (it goes after a few smooth frames)
     airPhase.settling = readyHold && (curtain.building || (!cityReady && (mode === 'intro' || hopHeld)));
     if (mode === 'intro') {

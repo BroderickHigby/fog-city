@@ -52,4 +52,7 @@ test('the game asks before each picture behind the photo, also where the browser
   const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
   assert.match(main, /function pictureDue\(\) \{\s*(?:\/\/[^\n]*\n\s*)*if \(photoHides\(\) && unseenLine\?\.late\(\)\) return false;/);
   assert.match(main, /sceneLook\.render\(scene, camera\);\s*if \(photoHides\(\)\) unseenLine\?\.sent\(\);/);
+  // (a frame without a picture must not count as one: the photo would go before the last of the race cars was drawn, menu-starts/curtain.mjs)
+  assert.match(main, /const drew = isAsked\(\) \? pictureDue\(\) : airPhase\.draws;\s*if \(drew\) \{/);
+  assert.match(main, /if \(curtain\.step\([^\n]*, drew\)\) showGame\(\);/);
 });

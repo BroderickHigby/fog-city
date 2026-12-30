@@ -8,7 +8,9 @@
 //   - the near city is complete: its streets, signs, trees and skyline, their pictures and programs (air-perf/ready.js);
 //   - nothing that stands in the view is left out of the picture, the landmarks above all: on a first visit the browser still
 //     makes the programs of the Ferry Building's walls when all of its files are here (air-perf/look-around.js createLeftOut);
-//   - FRAMES frames in a row ran without a stop: what a program or a picture costs the first time is paid behind the picture.
+//   - FRAMES frames in a row ran without a stop: what a program or a picture costs the first time is paid behind the picture;
+//   - the game has been drawn since the last of all that came. On a slow graphics chip few frames draw behind the picture
+//     (air-perf/picture-line.mjs), and the street would show without the cars that came after the last one.
 //   - what the start shows stands there in its full model, not in the light one that came first, where the line brings the full
 //     ones quickly (load-time/near-first.mjs waitsFull).
 // What stands along the way of the first half minute is made ready right after it, while the race counts (air-perf/first-stretch.mjs).
@@ -48,19 +50,20 @@ export const photoForStart = ({ ready, waits }) => !ready && waits !== null;
 export function createCurtain({ now = () => performance.now(), rule = CURTAIN, waited = () => true } = {}) {
   let phase = 'open', since = 0, from = 0, spent = 0, good = 0, waits = null; // (from: somebody waits since then. spent: ms of waiting for smooth frames)
   let came = null, cameAt = 0, last = 0; // (what had arrived, and when the last of it did; the last frame)
+  let whole = false, stood = false; // (whole: everything was there at the last frame. stood: the game was drawn since then)
   const log = []; // [name, ms after it closed]: what it waited for, for runs and tests
   const note = (name) => { if (log.length < 60 && log.at(-1)?.[0] !== name) log.push([name, Math.round(now() - since)]); };
   return {
     /** The picture is in front of the game from now on. */
-    close() { phase = 'build'; since = from = cameAt = last = now(); came = null; spent = good = 0; waits = null; log.length = 0; },
+    close() { phase = 'build'; since = from = cameAt = last = now(); came = null; spent = good = 0; waits = null; whole = stood = false; log.length = 0; },
     /** No picture is in front (it never was, or the start failed). */
     drop() { phase = 'open'; },
     /**
      * Once per frame, after it was drawn. `missing`: what is not ready yet, one word, or null, or QUIET; `frameMs`: how long the
      * frame took; `lacks`: what the view lacks, one word, or null; `arrived`: how much is here, a number that grows with every file,
-     * shape, picture and program. Returns true in the one frame in which the picture may go.
+     * shape, picture and program; `drawn`: this frame drew the game. Returns true in the one frame in which the picture may go.
      */
-    step(missing, frameMs, lacks = null, arrived = null) {
+    step(missing, frameMs, lacks = null, arrived = null, drawn = true) {
       if (phase === 'open') return false;
       const t = now(), away = t - last > (rule.awayMs ?? Infinity) ? t - last : 0;
       since += away; from += away; cameAt += away; last = t;
@@ -68,7 +71,9 @@ export function createCurtain({ now = () => performance.now(), rule = CURTAIN, w
       if (!wanted) from = t;
       if (arrived !== null && arrived !== came) { came = arrived; cameAt = t; }
       const comes = arrived !== null && t - cameAt < (rule.stillMs ?? 0) && t - from < (rule.lastMs ?? 0);
-      const late = wanted && t - since >= rule.mostMs && !comes, lacking = late ? null : missing && missing !== QUIET ? missing : lacks;
+      const late = wanted && t - since >= rule.mostMs && !comes, misses = !late && missing && missing !== QUIET, lacking = late ? null : misses ? missing : lacks;
+      stood = !misses && (stood || (whole && drawn));
+      whole = !misses;
       waits = lacking ?? (late ? null : missing);
       if (lacking) { phase = 'build'; good = 0; note(lacking); return false; }
       if (phase === 'build') { phase = 'smooth'; good = 0; note(waits ?? 'smooth'); return false; }
@@ -76,7 +81,7 @@ export function createCurtain({ now = () => performance.now(), rule = CURTAIN, w
       spent += frameMs;
       if (waits) return false; // (QUIET: its frames count)
       note('smooth');
-      if (good < rule.frames && spent < rule.smoothMs) return false;
+      if (!(stood || late) || (good < rule.frames && spent < rule.smoothMs)) return false;
       phase = 'open';
       note('open');
       return true;
