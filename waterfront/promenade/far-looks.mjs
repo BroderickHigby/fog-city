@@ -59,3 +59,12 @@ export function farLook(vat, id, dressed) {
   const file = RIDER_FILES[characterFor(id, RIDER_FILES.length)], look = looks.get(file);
   return look ? { ...look, palette: vat.palette.rowOfPerson(nameOf(file) + (dressed ? dyeSlot(id) : 0)) } : null;
 }
+
+/**
+ * The far figure on a phone or on Low. At most seven real bodies stand there, so nearly everybody stays a figure, and the dark
+ * average colors of the real clothes would make a dark crowd: bright clothes, on the skin and the height of the real body.
+ */
+export function brightLook(vat, id, { outfit, hair, skin, height, variant }) {
+  const own = farLook(vat, id, false);
+  return { variant, height: own?.height ?? height, palette: vat.palette.rowOf(outfit, hair, own?.skin ?? skin) };
+}
