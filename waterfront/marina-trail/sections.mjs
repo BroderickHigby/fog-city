@@ -11,7 +11,7 @@ const HALF = TRAIL_WIDTH / 2,
   LATTICE = 2.5,
   CELL = 8;
 
-/** A piece of paving between two cross sections is drawn as these two triangles (view.js). Its corners: 0 and 1 the inner and the outer edge
+/** A piece of paving between two cross sections is drawn as these two triangles (paving.mjs). Its corners: 0 and 1 the inner and the outer edge
  * of this section, 2 and 3 those of the next. */
 export const TRIANGLES = [[0, 1, 2], [1, 3, 2]];
 /** How much each of the four corners counts at (u, t), 0 to 1 from the inner to the outer edge and from this section to the next. */
@@ -24,11 +24,11 @@ const weights = (u, t) => (u + t <= 1 ? [1 - u - t, u, t, 0] : [0, 1 - t, 1 - u,
 export function makeSections(trail, ground, curbTop, harborGrade, grass = () => -Infinity) {
   const count = Math.ceil(trail.length / 2.5),
     step = trail.length / count;
-  // The corners of the paving, with the ground and the harbor's deck under them (each is asked for once: this runs while the game starts).
+  // The corners of the paving, with the ground, the harbor's deck and the grass under them (asked for once each: this runs while the game starts).
   const corners = Array.from({ length: count + 1 }, (_, i) =>
     [-HALF, HALF].map((offset) => {
       const { x, z } = trail.at(i * step, offset);
-      return { x, z, ground: ground(x, z), deck: harborGrade.drawnGround(x, z) };
+      return { x, z, ground: ground(x, z), deck: harborGrade.drawnGround(x, z), grass: grass(x, z) };
     }),
   );
   // (at a crossing the paving lies on the road)
@@ -61,9 +61,11 @@ export function makeSections(trail, ground, curbTop, harborGrade, grass = () => 
       at = [...corners[i], ...corners[Math.min(i + 1, count)]],
       lift = onTrailCrossing((at[0].x + at[3].x) / 2, (at[0].z + at[3].z) / 2, step + HALF) ? CURB_BASE_LIFT : 0,
       deck = at.some((p) => p.deck > p.ground);
-    const rise = (x, z, w) => {
-      const top = Math.max(ground(x, z) + lift, grass(x, z), deck ? harborGrade.drawnGround(x, z) : -Infinity),
-        paving = row.inner * w[0] + row.outer * w[1] + next.inner * w[2] + next.outer * w[3];
+    const highest = (soil, lawn, boards) => Math.max(soil + lift, lawn, deck ? boards : -Infinity),
+      under = (x, z) => highest(ground(x, z), grass(x, z), deck ? harborGrade.drawnGround(x, z) : -Infinity),
+      stands = (p) => highest(p.ground, p.grass, p.deck);
+    const rise = (top, w) => {
+      const paving = row.inner * w[0] + row.outer * w[1] + next.inner * w[2] + next.outer * w[3];
       if (paving >= top + OVER) return;
       const share = (top + OVER - paving) / (w[0] * w[0] + w[1] * w[1] + w[2] * w[2] + w[3] * w[3]);
       row.inner += share * w[0];
@@ -78,7 +80,7 @@ export function makeSections(trail, ground, curbTop, harborGrade, grass = () => 
           const w = [0, 0, 0, 0];
           w[m] = 1 - f;
           w[n] = f;
-          rise(p.x + (q.x - p.x) * f, p.z + (q.z - p.z) * f, w);
+          rise(f === 0 ? stands(p) : f === 1 ? stands(q) : under(p.x + (q.x - p.x) * f, p.z + (q.z - p.z) * f), w);
         },
         meetLines = (from, to) => {
           for (let k = Math.ceil(Math.min(from, to) / LATTICE); k * LATTICE < Math.max(from, to); k++) meet((k * LATTICE - from) / (to - from));
@@ -108,14 +110,14 @@ export function makeSections(trail, ground, curbTop, harborGrade, grass = () => 
           w[a] = 1 - u - v;
           w[b] = u;
           w[c] = v;
-          rise(x, z, w);
+          rise(under(x, z), w);
         }
     // (the harbor's deck lies on no lattice, but it is level: where it begins or ends under a piece of the path it is looked at every 25 cm)
     if (deck && [[0, 1], [2, 3], [0, 2], [1, 3]].some(([a, b]) => Math.abs(at[a].deck - at[b].deck) > 0.05))
       for (let t = 0; t <= 1; t += 0.1)
         for (let u = 0; u <= 1; u += 0.0625) {
           const w = weights(u, t);
-          rise(at[0].x * w[0] + at[1].x * w[1] + at[2].x * w[2] + at[3].x * w[3], at[0].z * w[0] + at[1].z * w[1] + at[2].z * w[2] + at[3].z * w[3], w);
+          rise(under(at[0].x * w[0] + at[1].x * w[1] + at[2].x * w[2] + at[3].x * w[3], at[0].z * w[0] + at[1].z * w[1] + at[2].z * w[2] + at[3].z * w[3]), w);
         }
   };
   for (let i = 0; i <= count; i++) clear(i, [[0, 1]]);

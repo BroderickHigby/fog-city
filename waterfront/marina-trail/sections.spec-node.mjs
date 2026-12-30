@@ -181,7 +181,7 @@ const centers = Array.from({ length: Math.floor(trail.length * 4) + 1 }, (_, i) 
 const beside = (x, z) => { let near = 0, d = Infinity; centers.forEach((p, i) => { const q = (p.x - x) ** 2 + (p.z - z) ** 2; if (q < d) { d = q; near = i; } }); return { m: Math.sqrt(d) - HALF, s: near / 4 }; };
 
 test('the sidewalk beside the path ends in a straight line: its paving runs up to the edge of the path (issue 488, test 6)', () => {
-  let met = 0, mason = 0, decks = 0; const short = [];
+  let met = 0, mason = 0, decks = 0, corner = 0; const short = [];
   for (const { seg, a, b } of walks.backs) for (const [p, back] of [[seg.a, a], [seg.b, b]]) {
     const [x, z, nx, nz] = outer(p), from = beside(x, z);
     // (up to 3 m beside the path, and looking at it)
@@ -190,10 +190,13 @@ test('the sidewalk beside the path ends in a straight line: its paving runs up t
     const end = beside(x + nx * back.m, z + nz * back.m), under = (real.sections.top(x + nx * back.m, z + nz * back.m) ?? real.sections.height(end.s, -HALF)) - back.y;
     if (back.wall || end.m >= 0.08) { short.push([Math.round(x), Math.round(z), back.wall ? 'wall' : +end.m.toFixed(2)]); continue; }
     met++; if (x < -5000) mason++;
-    // (where a sidewalk turns into the path its paving may go on under it: the line that is seen is the edge of the path)
-    assert.ok(under > -0.005 && (under < 0.06 || end.m < -0.08), `${under.toFixed(3)} m under the path at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+    // (one corner alone, where a sidewalk turns into the path: its paving goes on under it for 1.6 m. The line that is seen is the edge of the path)
+    if (end.m < -0.16 && Math.hypot(x + 3391, z + 1115) < 1.5) { corner++; assert.ok(under > 0 && under < 0.2 && end.m < 0, `the corner: ${under.toFixed(3)} m under the path`); continue; }
+    assert.ok(end.m > -0.16, `it goes on ${(-end.m).toFixed(2)} m under the path at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+    assert.ok(under > 0 && under < 0.04, `${under.toFixed(3)} m under the path at ${x.toFixed(0)}, ${z.toFixed(0)}`);
   }
   assert.ok(met > 1000 && mason > 500, `${met} ends beside the path, ${mason} of them on Mason Street`);
+  assert.equal(corner, 2, 'the two ends that meet at the corner');
   assert.deepEqual(short, [], `${short.length} ends do not reach the path (${decks} have the harbor's deck between them and it)`);
 });
 
