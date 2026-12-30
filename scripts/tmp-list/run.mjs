@@ -8,10 +8,11 @@ const b=await chromium.launch({executablePath:process.env.CHROME||undefined,args
 const p=await (await b.newContext({viewport:{width:1280,height:720}})).newPage(); p.setDefaultTimeout(400000);
 let errors=0; p.on('pageerror',e=>{errors++;log('ERR',e.message.slice(0,200));}); p.on('crash',()=>{log('crash');process.exit(3);});
 await p.route('**/mp/quick*',r=>r.abort());
-await p.addInitScript(()=>{const B=Array.from({length:17},()=>({pressed:false,value:0}));window.__pad=B;const pad={connected:true,id:'Xbox Wireless Controller (STANDARD GAMEPAD)',index:0,mapping:'standard',axes:[0,0,0,0],buttons:B,get timestamp(){return performance.now();}};navigator.getGamepads=()=>[pad,null,null,null];});
+await p.addInitScript(()=>{const B=Array.from({length:17},()=>({pressed:false,value:0}));window.__pad=B;const pad={connected:true,id:'Xbox Wireless Controller (STANDARD GAMEPAD)',index:0,mapping:'standard',axes:[0,0,0,0],buttons:B,get timestamp(){return performance.now();}};Navigator.prototype.getGamepads=()=>[pad,null,null,null];});
 const st=()=>p.evaluate(()=>{const R=globalThis.__fogRaceEnd,i=window.__waterfront.info(),v=R?.view?.();return {list:R?.up?.()??null,lit:v?.label??null,race:i.race?.phase,hail:document.getElementById('hail')?.hidden?null:document.getElementById('hail')?.textContent,mph:Math.round((i.speed??i.car?.speed??0)*2.237),foot:Boolean(i.walking??i.onFoot??i.walker)};});
 const hold=(i,on)=>p.evaluate(([i,on])=>{__pad[i]={pressed:on,value:+on};},[i,on]);
-const press=async(i,ms=900)=>{await hold(i,true);await p.waitForTimeout(ms);await hold(i,false);await p.waitForTimeout(900);};
+const frames=n=>p.evaluate(async n=>{for(let i=0;i<n;i++)await new Promise(requestAnimationFrame);},n); // (a frame takes 1 to 7 s on GitHub's machines: a press shorter than that is no press)
+const press=async(i,ms=900)=>{await hold(i,true);await p.waitForTimeout(ms);await frames(3);await hold(i,false);await frames(3);};
 const shot=n=>p.screenshot({path:`${out}/${n}.jpg`,type:'jpeg',quality:72,timeout:300000});
 const until=(f,ms=200000)=>p.waitForFunction(f,null,{timeout:ms,polling:300});
 await p.goto(url+'?perf=1&view=ferry&weather=clear&quality=low&analytics=off');

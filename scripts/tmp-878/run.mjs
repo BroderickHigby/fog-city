@@ -13,7 +13,8 @@ await p.addInitScript(()=>{const B=Array.from({length:17},()=>({pressed:false,va
 const shot=n=>p.screenshot({path:`${out}/${engine}-${n}.jpg`,type:'jpeg',quality:72,timeout:300000});
 const until=(f,ms=200000)=>p.waitForFunction(f,null,{timeout:ms,polling:300});
 const hold=(i,on)=>p.evaluate(([i,on])=>{__pad[i]={pressed:on,value:+on};},[i,on]);
-const press=async(i,ms=900)=>{await hold(i,true);await p.waitForTimeout(ms);await hold(i,false);await p.waitForTimeout(900);};
+const frames=n=>p.evaluate(async n=>{for(let i=0;i<n;i++)await new Promise(requestAnimationFrame);},n); // (a frame takes 1 to 7 s on GitHub's machines: a press shorter than that is no press)
+const press=async(i,ms=900)=>{await hold(i,true);await p.waitForTimeout(ms);await frames(3);await hold(i,false);await frames(3);};
 const mission=()=>p.evaluate(()=>{const s=globalThis.__fogMissions?.state?.()??{};const f=globalThis.__fogMissions;return {id:s.id??f?.live?.()??null,phase:s.phase??f?.phase?.()??null,mode:window.__waterfront.info().mode,buttons:[...document.querySelectorAll('#mission-result .row button')].map(x=>x.textContent)};});
 try {
   await p.goto(url+'?perf=1&view=ferry&weather=clear&quality=low&analytics=off');
