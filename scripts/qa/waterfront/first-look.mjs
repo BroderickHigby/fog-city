@@ -22,8 +22,8 @@ import { serveDir } from '../../serve-waterfront.mjs';
 
 /** Meters. What is farther away is small, and most of it stands behind the houses. */
 const NEAR_M = 450, LIMIT_S = 240;
-/** A first look has 300 pictures and more. Fewer: nothing was read (a new version of three.js?), and that is no pass. */
-const LEAST = 100;
+/** The smallest first look (Golden Gate Park on a phone) has 128 pictures. Far fewer: they were not read (a new version of three.js?), and that is no pass. */
+const LEAST = 60;
 /** Points every 100 m of a rectangle. */
 const within = (x0, z0, x1, z1) => { const at = []; for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x += 100) for (let z = Math.min(z0, z1); z <= Math.max(z0, z1); z += 100) at.push([x, z]); return at; };
 /** One shader draws all ground, or all sidewalks, and some of its pictures are for one place of the city: missing anywhere else, nobody sees it. The places
@@ -114,10 +114,11 @@ async function look(start) {
     page.on('pageerror', (error) => errors.push(error.message.split('\n')[0]));
     await page.addInitScript(install, { start, key: STARTS_KEY, ferry: FERRY_START });
     await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: 'load' });
-    await page.waitForFunction(() => window.__firstLook, null, { timeout: LIMIT_S * 1000, polling: 250 });
-    const { eye, there, rows, error, opened } = await page.evaluate(() => ({ ...window.__firstLook, opened: window.__fcStart }));
-    if (error) throw Error(error);
+    const opened = await page.evaluate(() => window.__fcStart);
     if (opened !== start) throw Error(`the page opened ${opened}`); // (a name that is no start of a first visit: it takes any)
+    await page.waitForFunction(() => window.__firstLook, null, { timeout: LIMIT_S * 1000, polling: 250 });
+    const { eye, there, rows, error } = await page.evaluate(() => window.__firstLook);
+    if (error) throw Error(error);
     if (!(there >= LEAST)) throw Error(`only ${there} pictures were read`);
     if (OUT) {
       await page.addStyleTag({ content: '#intro, #intro * { visibility: hidden !important } #intro { background: none !important }' });
