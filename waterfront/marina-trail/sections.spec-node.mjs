@@ -9,6 +9,13 @@ import { railingGeometry } from '../harbor-grade/geometry.mjs';
 import { makeMarinaTrail, TRAIL_WIDTH } from './alignment.mjs';
 import { crossingCircles, onTrailCrossing, trailCurbCut, TRAIL_CROSSINGS } from './crossings.mjs';
 import { makeSections } from './sections.mjs';
+import { trailEdge } from './edge.mjs';
+import { patchTop } from '../landscape/patch.mjs';
+import { roadGround } from '../crossings/streets.mjs';
+import { stoneTop } from '../streetcar/riders/platforms.mjs';
+import { waterfrontCurbs } from '../world.mjs';
+import { CURB_HEIGHT } from '../curbs.mjs';
+import { createSidewalkBacks, openGround } from '../street-fixes/sidewalk-back.mjs';
 
 const data = (name) => readFileSync(new URL('../../public/tiles/sf/' + name, import.meta.url));
 const { route, roads, world } = prepareWorld(
@@ -98,4 +105,46 @@ test('shoes find the drawn paving across the path and nothing beside it', () => 
     }
   const beside = trail.at(900, HALF + 1);
   assert.equal(steps.top(beside.x, beside.z), null);
+});
+
+// The path as the game lays it: on the real ground, beside the real sidewalks, over the photographed grass.
+const real = (() => {
+  const ground = (x, z) => roadGround(world, x, z), harbor = harborSurfaces(world.harborGrade?.model ?? buildGradeModel({ roads, ground: (x, z) => meshGroundHeight(world, x, z) }), world, (x, z) => meshGroundHeight(world, x, z));
+  const sites = JSON.parse(readFileSync(new URL('../landscape/surfaces.json', import.meta.url))), grass = patchTop(sites, ground), { routeCurbs } = waterfrontCurbs(route, roads, world, route);
+  const sections = makeSections(trail, ground, stoneTop(routeCurbs.segments), harbor, grass);
+  return { ground, harbor, grass, routeCurbs, sections, drawn: (x, z) => Math.max(ground(x, z), harbor.drawnGround(x, z), grass(x, z)) };
+})();
+
+test('no ground and no grass comes through the paving, anywhere on the path (issue 488, test 6)', () => {
+  const through = [];
+  for (let s = 0; s <= trail.length; s += 0.5) for (let o = -HALF + 0.05; o < HALF; o += 0.35) {
+    const p = trail.at(s, o), over = real.drawn(p.x, p.z) - real.sections.height(s, o);
+    if (over > -0.004) through.push([Math.round(s), +o.toFixed(1), +over.toFixed(3)]);
+  }
+  assert.deepEqual(through.slice(0, 5), [], `${through.length} places, the highest ${Math.max(...through.map((t) => t[2]))} m over the path`);
+});
+
+test('the paving stays flat for a rider: at most 8 percent, along it and from side to side', () => {
+  const { sections } = real;
+  for (let i = 0; i < sections.count; i++) {
+    const s = i * sections.step, a = sections.height(s, -HALF), b = sections.height(s, HALF);
+    assert.ok(Math.abs(a - b) <= 0.08 * TRAIL_WIDTH + 1e-6, `side slope at ${s.toFixed(0)}`);
+    for (const o of [-HALF, HALF]) assert.ok(Math.abs(sections.height(s + sections.step, o) - sections.height(s, o)) <= 0.08 * sections.step + 1e-6, `slope at ${s.toFixed(0)}`);
+  }
+});
+
+test('the sidewalk beside the path ends in a straight line: its paving runs up to the edge of the path (issue 488, test 6)', () => {
+  const edge = trailEdge(trail, real.sections), { backs } = createSidewalkBacks(world, openGround(roads), edge).add(real.routeCurbs.segments);
+  let met = 0;
+  for (const { seg, a, b } of backs) for (const [p, back] of [[seg.a, a], [seg.b, b]]) {
+    const x = p.x + p.nx * p.width, z = p.z + p.nz * p.width, l = Math.hypot(p.nx, p.nz), at = edge(x, z, p.nx / l, p.nz / l);
+    if (seg.drop || !at || back.wall) continue;
+    met++;
+    assert.ok(Math.abs(back.m - at.m) < 0.08, `it ends ${(back.m - at.m).toFixed(2)} m from the edge at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+    assert.ok(back.y < at.y && back.y > at.y - 0.04, `${(at.y - back.y).toFixed(3)} m under the path at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+    // (and no grass comes through it on the way; at a few places of Marina Boulevard the raised strip itself lies 2 cm low in it)
+    const top = p.outerY + CURB_HEIGHT;
+    for (const f of [0.25, 0.5, 0.75]) { const m = back.m * f, gx = x + p.nx / l * m, gz = z + p.nz / l * m; assert.ok(real.drawn(gx, gz) < top + (back.y - top) * f + 0.025, `ground over the sidewalk at ${gx.toFixed(0)}, ${gz.toFixed(0)}`); }
+  }
+  assert.ok(met > 400, `${met} ends beside the path`);
 });

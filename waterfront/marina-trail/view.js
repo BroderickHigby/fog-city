@@ -3,7 +3,6 @@ import { AIR_LITE } from '../air-perf/lite.js';
 import { TRAIL_WIDTH } from './alignment.mjs';
 import { onTrailCrossing } from './crossings.mjs';
 import { advanceRider, createRiderStates, riderSpeed } from './motion.mjs';
-import { makeSections } from './sections.mjs';
 import { createLaneRiders, stepLaneRider } from './lane.mjs';
 import { createBicycle, loadCyclists } from './bikes.js';
 import { warm } from '../load-time/warm.js';
@@ -256,8 +255,7 @@ function createKites(scene, ground) {
     };
   });
 }
-export function createTrailLife(scene, { trail, ground, curbTop, harborGrade, low, lane = null, laneTop = null }) {
-  const sections = makeSections(trail, ground, curbTop, harborGrade);
+export function createTrailLife(scene, { trail, sections, ground, low, lane = null, laneTop = null }) {
   const paving = makePaving(scene, trail, sections),
     riders = createRiderStates(trail),
     laneRiders = lane && !low ? createLaneRiders(lane) : [], onLane = [], cab = {};

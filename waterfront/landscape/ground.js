@@ -15,6 +15,7 @@ import clearance from './turf.json' with { type: 'json' };
 import { pointInPolygon } from '../../src/sim/world.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { turfRaster, turfRasterSteps } from './turf.mjs';
+import { PATCH_CELL, PATCH_LIFT, patchTop } from './patch.mjs';
 import { phase } from '../air-perf/ready.js';
 import { createBladeField } from './blades.js';
 import { createParkBlades } from './park-blades.js';
@@ -33,7 +34,7 @@ const surfaces = [...coastal, ...upperFort, ...fortMason, campus];
 import {fieldFurniture,fieldPaint} from './washington-field.js';
 import campusPhoto from './washington-campus.webp?url';
 const photos = { west, marina, 'washington-campus':campusPhoto, 'upper-fort-mason':upperPhoto, 'great-meadow': meadow };
-const CELL = 10;
+const CELL = PATCH_CELL;
 
 function* groundPatchSteps({ bounds, areas }, height) {
   const [x0, z0, x1, z1] = bounds;
@@ -48,7 +49,7 @@ function* groundPatchSteps({ bounds, areas }, height) {
       const x = left + ix * CELL, z = top + iz * CELL;
       sand.push(beaches.some(a=>pointInPolygon(x,z,a.ring)) ? 1 : 0);
       turf.push(meadows.some((a) => pointInPolygon(x, z, a.ring) && !a.holes?.some(h=>pointInPolygon(x,z,h))) ? 1 : 0);
-      xyz.push(x, height(x, z) + 0.045, z);
+      xyz.push(x, height(x, z) + PATCH_LIFT, z);
       uv.push((x - x0) / (x1 - x0), 1 - (z - z0) / (z1 - z0));
       if (ix + 1 < nx && iz + 1 < nz) {
         // Same diagonal as heightOnField and the San Francisco terrain mesh.
@@ -194,6 +195,8 @@ export function createCoastalGround(scene, ground, renderer, bikeClearance=[]) {
       raster.ground=height;
       field.addSite(raster);
     },
+    /** How high it is drawn at a point (also before its photographs are in), or -Infinity where none of it lies. */
+    top: patchTop(surfaces, ground),
     update,
     info: () => sites.filter((s) => s.mesh?.visible).map((s) => s.spec.id),
     /** Blade field counters: tufts drawn, chunks cached and built, capacity and radius. */
