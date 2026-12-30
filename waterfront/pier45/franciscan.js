@@ -3,7 +3,8 @@
 // https://www.sf.gov/sites/default/files/2024-11/item_3a._lbr-2016-17-070_red_and_white_fleet.pdf
 import * as T from 'three';
 import {Builder,rgb,triangulate,ringArea} from '../marina-landmarks/geometry.js';
-import {RESTAURANT,BOX_OFFICE,dining,restaurantFloor,glassLift,entryCanopy,patio,ticketCabin,ticketLegs,ticketCenter,polygon} from './franciscan-site.mjs';
+import {housesIn} from '../../src/sim/pack.ts';
+import {RESTAURANT,BOX_OFFICE,FRANCISCAN_SOURCES,dining,restaurantFloor,glassLift,entryCanopy,patio,ticketCabin,ticketLegs,ticketCenter,polygon} from './franciscan-site.mjs';
 
 const windowsURL=new URL('./franciscan-windows.webp',import.meta.url).href;
 const artURL=new URL('./franciscan-signs.webp',import.meta.url).href;
@@ -320,9 +321,7 @@ function layer(data,url,windows){
 }
 export function addFranciscan(scene,world){
  const byId=new Map();
- for(const tile of world.tiles)for(const b of [...(tile.franciscanSources||[]),...tile.buildings]){
-  if(b.id===RESTAURANT||b.id===BOX_OFFICE)byId.set(b.id,b);
- }
+ for(const tile of world.tiles)for(const b of [...(tile.franciscanSources||[]),...housesIn(tile,FRANCISCAN_SOURCES)])byId.set(b.id,b);
  const group=new T.Group();group.name='Franciscan Crab Restaurant and Red & White Fleet box office';
  const solid=new T.MeshStandardMaterial({vertexColors:true,roughness:.84});
  const levels=[true,false].map(near=>{

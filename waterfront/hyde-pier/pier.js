@@ -5,6 +5,7 @@ import * as T from 'three';
 import {Builder,rgb,triangulate} from '../marina-landmarks/geometry.js';
 import {useDeckDetail} from '../deck-surfaces/index.js';
 import {meshGroundHeight} from '../../src/sim/world.ts';
+import {housesIn} from '../../src/sim/pack.ts';
 import wharves from '../fishermans-wharf/decks.json' with {type:'json'};
 import {PIER_DECK as deck,HYDE_PIER_SOURCE_IDS,gantry,streetGate,feeHuts,storageRoof,storeBoats,shops,rampEnds} from './pier-site.mjs';
 
@@ -276,5 +277,5 @@ export function addHydePier(scene,world){
     return out;
   }
   const ids=new Set(HYDE_PIER_SOURCE_IDS);
-  return {group,nearby,replacedBuildings:world.tiles.flatMap(t=>t.hydePierSources??t.buildings.filter(b=>ids.has(b.id)))};
+  return {group,nearby,replacedBuildings:world.tiles.flatMap(t=>t.hydePierSources??housesIn(t,ids))};
 }

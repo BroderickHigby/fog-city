@@ -3,58 +3,17 @@ import assert from 'node:assert/strict';
 import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, NormalBlending, OneFactor, SubtractEquation, ZeroFactor } from 'three';
 import { WebGLState } from 'three/src/renderers/webgl/WebGLState.js';
 import { packTexts } from '../load-time/program-list.mjs';
-import { createReadyMade, ENOUGH, openReadyMade, threeAgain } from './ready-made.mjs';
-
-const SAMPLER = 0x8b5e, SHADOW = 0x8b62, DONE = 0x91b1;
-/** A chip that keeps its state, says what it was asked, and links and draws when the test says so. */
-function chip() {
-  let next = 0, busy = false;
-  const thing = (kind) => ({ kind, id: ++next }), names = {}, log = [], linked = new Set(), signs = new Set(), problems = [];
-  const state = { program: null, layout: null, array: null, draws: null, reads: null, box: null, unit: 0x84c0, mask: [true, true, true, true], blends: [1, 0, 1, 0], how: [1, 1], on: new Set(['SCISSOR_TEST']), textures: {} };
-  const said = {
-    CURRENT_PROGRAM: () => state.program, VERTEX_ARRAY_BINDING: () => state.layout, ARRAY_BUFFER_BINDING: () => state.array, DRAW_FRAMEBUFFER_BINDING: () => state.draws, READ_FRAMEBUFFER_BINDING: () => state.reads,
-    RENDERBUFFER_BINDING: () => state.box, ACTIVE_TEXTURE: () => state.unit, TEXTURE_BINDING_2D: () => state.textures[`${state.unit} TEXTURE_2D`] ?? null,
-  }; // (what the browser knows by itself: all else would be a question to the graphics process)
-  // (a question to the graphics process waits for the draws before it: the page would stand still)
-  const question = (what) => { if (busy) problems.push(`${what} asked while the last draws are made`); };
-  const own = {
-    TEXTURE0: 0x84c0, COLOR_ATTACHMENT0: 0x8ce0,
-    createProgram: () => ({ ...thing('program'), shaders: [], first: null }), createShader: (kind) => ({ ...thing('shader'), type: kind, text: null }),
-    shaderSource: (s, text) => { s.text = text; }, compileShader() {}, attachShader: (p, s) => { p.shaders.push(s); },
-    bindAttribLocation: (p, place, name) => { p.first = name; }, linkProgram: (p) => { log.push(['link', p.shaders[1].text]); },
-    getProgramParameter(p, what) { if (what === DONE) return linked.has(p.shaders[1].text); if (!p.known) question('a program'); p.known = true; return what === 'LINK_STATUS' ? true : what === 'ACTIVE_UNIFORMS' ? 3 : 0; },
-    getActiveUniform: (p, i) => [{ name: 'map', type: SAMPLER, size: 1 }, { name: 'color', type: 0x8b51, size: 1 }, { name: 'shade[0]', type: SHADOW, size: 2 }][i],
-    getUniformLocation: (p, name) => name, useProgram: (p) => { state.program = p; }, uniform1iv: (place, units) => { state.program[place] = units; },
-    activeTexture: (unit) => { state.unit = unit; }, createTexture: () => thing('texture'), bindTexture: (target, t) => { state.textures[`${state.unit} ${target}`] = t; }, texImage2D() {}, texImage3D() {}, texParameteri() {},
-    createFramebuffer: () => ({ ...thing('frame'), at: {} }), bindFramebuffer(target, f) { if (target !== 'READ_FRAMEBUFFER') state.draws = f; if (target !== 'DRAW_FRAMEBUFFER') state.reads = f; },
-    createRenderbuffer: () => thing('box'), bindRenderbuffer: (target, b) => { state.box = b; }, renderbufferStorageMultisample(target, samples, format) { state.box.is = [format, samples]; },
-    framebufferRenderbuffer: (target, place, what, b) => { state.draws.at[place] = b.is; }, drawBuffers: (list) => { state.draws.colors = list; }, checkFramebufferStatus: () => { question('a picture'); const { 0x8d00: depth, 0x8d20: stencil } = state.draws.at; return depth && stencil && depth !== stencil ? 'FRAMEBUFFER_UNSUPPORTED' : 'FRAMEBUFFER_COMPLETE'; }, deleteFramebuffer() {},
-    enable: (what) => { state.on.add(what); }, disable: (what) => { state.on.delete(what); }, isEnabled: (what) => state.on.has(what),
-    blendFuncSeparate: (...a) => { state.blends = a; }, blendEquationSeparate: (...a) => { state.how = a; }, colorMask: (...a) => { state.mask = a; },
-    createVertexArray: () => ({ ...thing('layout'), rows: [] }), bindVertexArray: (l) => { state.layout = l; }, deleteVertexArray: (l) => { l.gone = true; },
-    getAttribLocation: (p, name) => ({ position: 0, normal: 1 })[name] ?? -1, enableVertexAttribArray: (i) => { state.layout.rows.push(i); }, vertexAttribPointer() {}, vertexAttribIPointer() {}, vertexAttribDivisor() {},
-    drawArraysInstanced(kind) {
-      busy = true;
-      log.push(['draw', state.program.shaders[1].text, { kind, at: state.draws.at, colors: state.draws.colors, blend: state.on.has('BLEND') ? [...state.blends, ...state.how] : null, mask: state.mask, cut: state.on.has('SCISSOR_TEST'), rows: state.layout.rows, reads: [state.program.map, state.program['shade[0]']] }]);
-    },
-    getParameter: (what) => (said[what] ?? assert.fail(`${what} is a question to the graphics process`))(), createBuffer: () => thing('numbers'), bindBuffer: (target, b) => { state.array = b; }, bufferData() {},
-    fenceSync: () => thing('fence'), getSyncParameter: (f) => (signs.has(f.id) ? 'SIGNALED' : 'UNSIGNALED'), deleteSync() {}, flush() {}, isContextLost: () => false,
-    deleteProgram: (p) => { log.push(['delete', p.shaders[1].text]); }, deleteShader() {}, getExtension: () => ({}),
-  };
-  const gl = new Proxy(own, { get: (o, name) => (name in o ? o[name] : (names[name] ??= name)) });
-  return { gl, log, state, problems, link: (...texts) => { for (const t of texts) linked.add(t); }, done() { busy = false; for (let i = 1; i <= next; i++) signs.add(i); }, rest() { busy = false; } };
-}
-const state = (more = {}) => ({ kind: 4, blend: null, mask: 15, cover: false, into: { at: { 0x8ce0: ['RGBA16F', 4], 0x8d00: ['DEPTH24', 4] }, colors: [true, false] }, shape: [['position', 0, 3, 5126, false, false, 0, 0, 0], ['gone', 0, 3, 5126, false, false, 0, 0, 0], ['normal', 0, 3, 5120, true, false, 4, 0, 1]], ...more });
-const program = (pixel, states = [state()], first = 'position') => ({ vertex: 'v', pixel, first, states });
-const of = (log, what) => log.filter(([kind]) => kind === what).map(([, text]) => text);
+import { endUnfollowed, openReadyMade, threeAgain } from './open-ready-made.mjs';
+import { AHEAD_MS, ASK_EVERY_MS, createReadyMade, ENOUGH } from './ready-made.mjs';
+import { DONE, chip, of, program, state, timedChip } from './ready-made.test-chip.mjs';
 
 test('the browser gets them in the order of the list, so many at once', () => {
   const { gl, log, link } = chip(), made = createReadyMade({ gl, programs: ['a', 'b', 'c', 'd'].map((n) => program(n)) });
-  made.step({ most: 3, draws: 0 });
+  made.step({ most: 3, ahead: 0 });
   assert.deepEqual(of(log, 'link'), ['a', 'b', 'c']);
-  made.step({ most: 3, draws: 0 });
+  made.step({ most: 3, ahead: 0 });
   assert.equal(of(log, 'link').length, 3);
-  link('a'); made.step({ most: 3, draws: 0 });
+  link('a'); made.step({ most: 3, ahead: 0 });
   assert.deepEqual(of(log, 'link'), ['a', 'b', 'c', 'd']);
   assert.equal(made.left, 4); // (linked, and not drawn)
 });
@@ -62,7 +21,7 @@ test('the browser gets them in the order of the list, so many at once', () => {
 test('a linked one is drawn once in each of its states, and the chip is then as it was', () => {
   const stage = chip(), { gl, log } = stage, blend = [770, 771, 1, 771, 32774, 32774];
   stage.state.program = { kind: 'of the game' }; stage.state.textures['33984 TEXTURE_2D'] = { kind: 'of the game too' };
-  const before = JSON.stringify([stage.state, [...stage.state.on]]);
+  const before = JSON.stringify([{ ...stage.state, program: null }, [...stage.state.on]]);
   // (three.js sets these two itself)
   const putBack = () => { gl.colorMask(true, true, true, true); gl.blendFuncSeparate(1, 0, 1, 0); gl.blendEquationSeparate(1, 1); gl.disable('BLEND'); };
   const made = createReadyMade({ gl, msaa: 2, putBack, programs: [program('a', [state(), state({ kind: 0, blend, mask: 7, into: { at: { 0x8ce0: ['RGBA', 0] }, colors: [true] } }), state({ into: { at: { 0x8ce0: null }, colors: [true] } })])] });
@@ -89,36 +48,71 @@ test('depth and stencil are one picture, and a program that no picture here fits
   assert.equal(made.sees(b), false, 'the game reads and draws it itself');
 });
 
-test('nothing is asked and nothing drawn while the graphics process works on the last ones', () => {
-  const stage = chip(), { gl, log } = stage, names = ['a', 'b', 'c', 'd'], made = createReadyMade({ gl, programs: names.map((n) => program(n)) });
-  made.step(); stage.link(...names);
-  assert.equal(made.step({ draws: 3 }), 0); // (it takes in the texts)
+const many = (n, photo = n) => ({ programs: Array.from({ length: n }, (_, i) => program(`p${i}`)), photo });
+
+test('nothing is asked while the graphics process works; what was asked before is drawn meanwhile, as long as it has less than so much to do', () => {
+  let t = 0;
+  const stage = chip(), { gl, log } = stage, names = ['a', 'b', 'c', 'd', 'e'], made = createReadyMade({ gl, programs: names.map((n) => program(n)), now: () => t }), step = () => made.step({ ahead: 80 });
+  step(); stage.link('a', 'b', 'c', 'd');
+  assert.equal(step(), 0, 'it takes in the texts');
   stage.done();
-  assert.equal(made.step({ draws: 3 }), 3);
-  assert.equal(made.step({ draws: 3 }), 0);
-  assert.deepEqual(of(log, 'draw'), ['a', 'b', 'c']);
-  stage.done(); made.step({ draws: 3 });
+  assert.equal(step(), 3, 'some 30 ms each');
+  assert.equal(step(), 0);
+  stage.link('e'); t += 40;
+  assert.equal(step(), 1, 'one is done by now, as far as one can tell');
+  t += 400;
+  assert.equal(step(), 0, 'nobody has asked the last one what it reads');
+  stage.done(); t += 8;
+  assert.equal(step(), 1);
   assert.deepEqual(of(log, 'draw'), names);
   assert.deepEqual(stage.problems, []);
 });
 
-test('in the middle of a long task the fence says nothing new: a guess has to do, and it learns from an answer that came late', () => {
-  let ms = 0;
-  const stage = chip(), { gl, log } = stage, names = Array.from({ length: 12 }, (_, i) => `p${i}`), made = createReadyMade({ gl, programs: names.map((n) => program(n)), now: () => ms });
-  made.step(); stage.link(...names); stage.done();
-  made.step({ draws: 4 }); // (with the last of a task)
-  assert.equal(made.step({ draws: 4, guess: true }), 0);
-  ms += 1000; stage.rest(); // (done, but the page's fence does not know)
-  assert.equal(made.step({ draws: 4 }), 0);
-  const ask = gl.getProgramParameter;
-  gl.getProgramParameter = (p, what) => { if (what !== DONE) ms += 50; return ask(p, what); }; // (a slower chip than the guess)
-  assert.equal(made.step({ draws: 4, guess: true }), 4);
-  gl.getProgramParameter = ask;
-  stage.rest(); ms += 4 * 55 * 1.5; // (more than the first guess, less than it says now)
-  assert.equal(made.step({ draws: 4, guess: true }), 0);
-  ms += 4 * 55 * 4;
-  assert.equal(made.step({ draws: 4, guess: true }), 4);
-  assert.deepEqual(of(log, 'draw'), names);
+test('the graphics process always has the next one at hand, and never much more than it was meant to have', () => {
+  for (const [drawMs, ahead] of [[34, 70], [34, 350], [(i) => (i < 16 ? 74 : 15 + (i * 7) % 40), 350], [90, 350], [6, 70]]) {
+    const chip = timedChip({ drawMs, ...(drawMs < 10 && { linkMs: 20 }) }), made = createReadyMade({ ...many(150), gl: chip.gl, now: chip.now }), most = [];
+    for (let i = 0; made.left && i < 5000; i++) { made.step({ ahead }); most.push([chip.draws.length, chip.onItsWay]); chip.newTask(8); }
+    const what = `${drawMs}, ${ahead} ms`;
+    assert.equal(made.stats.drawn, 150, what);
+    assert.ok(chip.busy > 0.93, `${what}: at work ${Math.round(100 * chip.busy)} % of the time`);
+    assert.ok(chip.waited < 30, `${what}: the page waited ${chip.waited} ms`);
+    const over = Math.max(...most.filter(([n]) => n > 40).map(([, ms]) => ms));
+    assert.ok(over < 1.4 * ahead + (drawMs > 60 ? 90 : 40), `${what}: ${Math.round(over)} ms on the way`);
+  }
+});
+
+test('in long tasks of the page too, where a fence says nothing new and a guess has to do', () => {
+  for (const drawMs of [34, 25, 60]) {
+    const chip = timedChip({ drawMs }), made = createReadyMade({ ...many(150), gl: chip.gl, now: chip.now });
+    // (tasks of 1.2 s, and somebody comes by in them every 0.3 s)
+    for (let i = 0; made.left && i < 400; i++) { made.step({ guess: i % 4 !== 0 }); if (i % 4 === 3) chip.newTask(300); else chip.pass(300); }
+    assert.equal(made.stats.drawn, 150);
+    assert.ok(chip.busy > 0.88, `${drawMs} ms: at work ${Math.round(100 * chip.busy)} % of the time`);
+    assert.ok(chip.waited < 400, `${drawMs} ms: the page waited ${Math.round(chip.waited)} ms`); // (once, for a guess that was too low)
+  }
+  assert.ok(AHEAD_MS > 2 * 300);
+});
+
+test('the game has a question: nothing more goes out until it had its turn, and that is soon', () => {
+  const chip = timedChip(), made = createReadyMade({ ...many(150), gl: chip.gl, now: chip.now }), turns = [];
+  let since = null;
+  const idle = () => { turns.push([chip.now(), chip.onItsWay]); since = null; };
+  for (let i = 0; made.left && i < 5000; i++) {
+    if (i % 100 === 50) since ??= chip.now();
+    made.step({ ahead: 350, idle, asks: () => since !== null });
+    if (since !== null) assert.ok(chip.now() - since < ASK_EVERY_MS + 350 + 3 * 34, 'it waits too long');
+    chip.newTask(8);
+  }
+  assert.ok(turns.length > 3 && turns.every(([, ms]) => ms === 0), 'answered at once');
+  assert.ok(chip.busy > 0.9, `at work ${Math.round(100 * chip.busy)} % of the time`);
+});
+
+test('what the photo waits for goes first', () => {
+  const stage = chip(), { gl, log } = stage, made = createReadyMade({ gl, programs: ['a', 'b', 'c', 'd'].map((n) => program(n)), photo: 2 });
+  made.step({ ahead: 1 }); stage.link('c', 'd'); stage.done(); made.step({ ahead: 1 });
+  stage.link('a', 'b'); stage.done();
+  for (let i = 0; i < 4; i++) { made.step({ ahead: 1 }); stage.done(); }
+  assert.deepEqual(of(log, 'draw'), ['c', 'a', 'b', 'd']);
 });
 
 test('with a batch come first its questions, then the texts of the next programs, then its draws', () => {
@@ -131,13 +125,13 @@ test('with a batch come first its questions, then the texts of the next programs
 
 test('three.js gets the program of the same texts, once, and hears whether it was drawn', () => {
   const stage = chip(), { gl } = stage, heard = [], made = createReadyMade({ gl, programs: ['a', 'b', 'c'].map((n) => program(n)), onDrawn: (p) => heard.push(p.name) });
-  made.step({ most: 2 }); stage.link('a', 'b'); stage.done(); made.step({ most: 2, draws: 1 });
+  made.step({ most: 2 }); stage.link('a', 'b'); stage.done(); made.step({ most: 2, ahead: 1 });
   assert.equal(made.take('v', 'a', 'uv'), undefined); // (another name at place 0)
   const a = made.take('v', 'a', 'position'), b = made.take('v', 'b', 'position'), pa = { name: 'a', program: a.program }, pb = { name: 'b', program: b.program };
   assert.equal(a.shaders.length, 2);
   assert.equal(made.take('v', 'a', 'position'), undefined);
   assert.equal(made.adopt(pa), true); assert.equal(made.adopt(pb), false); assert.equal(made.adopt({ program: { kind: 'of the game' } }), undefined);
-  stage.done(); made.step({ draws: 1 });
+  stage.done(); made.step({ ahead: 1 });
   assert.deepEqual(heard, ['b']);
 });
 
@@ -152,7 +146,7 @@ test('one whose turn has not come keeps its place: for three.js it is not linked
   link('c', 'd', 'e'); // (a browser says of a program that nobody has asked it to link that it is done with it)
   assert.deepEqual([c, d, e].map((p) => [made.waits(p), p.isReady()]), [[true, false], [true, false], [true, false]]);
   made.want(d);
-  assert.deepEqual([of(log, 'link'), made.waits(d), d.isReady()], [['a', 'd'], false, true]);
+  assert.deepEqual([of(log, 'link'), made.waits(d), d.isReady()], [['a', 'd'], true, true]); // (it is not drawn yet)
   assert.equal(e.getUniforms(), 'uniforms'); // (somebody uses it)
   assert.deepEqual(of(log, 'link'), ['a', 'd', 'e']);
   link('a'); made.step({ most: 9 });
@@ -160,6 +154,36 @@ test('one whose turn has not come keeps its place: for three.js it is not linked
   assert.equal(c.isReady(), true);
   assert.deepEqual([made.stats.early, made.stats.wanted, made.stats.met], [3, 2, 3]);
   assert.equal(made.adopt({ program: { kind: 'of the game' } }), undefined);
+});
+
+test('what a picture misses is drawn before all others, then what the photo waits for', () => {
+  const stage = chip(), { gl, log, link, done } = stage, names = ['a', 'b', 'c', 'd', 'e'], made = createReadyMade({ gl, programs: names.map((n) => program(n)), photo: 2 });
+  made.step(); link(...names); done();
+  const [d, e] = ['d', 'e'].map((n) => threes(gl, made.take('v', n, 'position')));
+  made.adopt(d); made.adopt(e);
+  assert.deepEqual([d, e].map(made.waits), [true, true]);
+  made.want(e);
+  for (let i = 0; i < 5; i++) { made.step({ ahead: 1 }); done(); }
+  assert.deepEqual(of(log, 'draw'), ['e', 'a', 'b', 'c', 'd']);
+  assert.deepEqual([made.waits(e), made.stats.wanted], [false, 0]);
+  const late = chip(), after = createReadyMade({ gl: late.gl, programs: [program('a')] });
+  after.step(); late.link('a');
+  const a = threes(late.gl, after.take('v', 'a', 'position'));
+  after.adopt(a); after.shown();
+  assert.equal(after.waits(a), false, 'the photo is gone: the game draws it');
+});
+
+test('it says how long the graphics process still needs for what the photo waits for', () => {
+  let t = 0;
+  const stage = chip(), names = Array.from({ length: 20 }, (_, i) => `p${i}`), made = createReadyMade({ gl: stage.gl, programs: names.map((n) => program(n)), photo: 10, now: () => t });
+  assert.equal(made.secondsLeft, .3, 'a guess of 30 ms each');
+  made.step(); stage.link(...names); t += 100; stage.done(); made.step({ ahead: 120 });
+  assert.ok(Math.abs(made.secondsLeft - .3) < .02, 'four are on their way, and not done yet');
+  for (let i = 0; i < 8; i++) { t += 400; stage.done(); made.step({ ahead: 120 }); }
+  t += 400; stage.done(); made.step({ ahead: 0 });
+  assert.equal(made.secondsLeft, 0);
+  for (let i = 0; i < ENOUGH; i++) made.take('v', `other ${i}`, 'position');
+  assert.equal(made.secondsLeft, null, 'this list is of no use here');
 });
 
 test('one that the game has drawn, or let go, is not drawn again', () => {
@@ -192,17 +216,20 @@ test('at the end the programs go that nobody has asked for', () => {
   assert.equal(made.take('v', 'b', 'position'), undefined);
 });
 
-test('three.js then has the blending and the mask of its own notes on the chip, whatever they said', () => {
+test('three.js then has the program, the blending and the mask of its own notes on the chip, whatever they said', () => {
   // (three's own state module on a chip that keeps what it is told)
-  const real = { blend: null, how: null, mask: null, on: false }, names = {}, own = {
+  const real = { blend: null, how: null, mask: null, on: false, program: null }, names = {}, own = {
+    useProgram: (p) => { real.program = p; },
     blendFunc: (a, b) => { real.blend = [a, b, a, b]; }, blendFuncSeparate: (...a) => { real.blend = a; }, blendEquation: (a) => { real.how = [a, a]; }, blendEquationSeparate: (...a) => { real.how = a; },
     colorMask: (...a) => { real.mask = a; }, enable: (w) => { if (w === 'BLEND') real.on = true; }, disable: (w) => { if (w === 'BLEND') real.on = false; }, getParameter: () => [0, 0, 1, 1], getExtension: () => null,
   }, gl = new Proxy(own, { get: (o, name) => (name in o ? o[name] : /^[A-Z0-9_]+$/.test(name) ? (names[name] ??= name) : () => ({})) });
   for (const [blending, ...more] of [[NoBlending], [NormalBlending, AddEquation], [AdditiveBlending, AddEquation], [CustomBlending, SubtractEquation, ZeroFactor, ZeroFactor, null, null, null, new Color(0, 0, 0), 0], [CustomBlending, AddEquation, OneFactor, OneFactor, null, null, null, new Color(1, 0, 0), 1]]) {
     const state = new WebGLState(gl, { get: () => false, has: () => false }), again = threeAgain({ state });
-    state.setBlending(blending, ...more); state.buffers.color.setMask(false);
-    gl.blendFuncSeparate(7, 7, 7, 7); gl.blendEquationSeparate(7, 7); gl.colorMask(false, true, false, true); // (what the early draws leave)
+    state.setBlending(blending, ...more); state.buffers.color.setMask(false); state.useProgram('its own');
+    gl.blendFuncSeparate(7, 7, 7, 7); gl.blendEquationSeparate(7, 7); gl.colorMask(false, true, false, true); gl.useProgram(null); // (what the early draws leave)
     again();
+    assert.equal(state.useProgram('its own'), true, 'it sets it again');
+    assert.equal(real.program, 'its own');
     assert.deepEqual([real.on, real.mask, real.how.includes(7), real.blend.includes(7)], [false, [true, true, true, true], false, false]);
     state.setBlending(NormalBlending, AddEquation);
     assert.deepEqual([real.on, real.how, real.blend], [true, ['FUNC_ADD', 'FUNC_ADD'], ['SRC_ALPHA', 'ONE_MINUS_SRC_ALPHA', 'ONE', 'ONE_MINUS_SRC_ALPHA']]);
@@ -212,7 +239,7 @@ test('three.js then has the blending and the mask of its own notes on the chip, 
 test('the photo waits for the first ones only, and once the game shows, nothing is drawn here any more', () => {
   const stage = chip(), { gl, log } = stage, names = ['a', 'b', 'c', 'd'], made = createReadyMade({ gl, programs: names.map((n) => program(n)), photo: 2 });
   assert.equal(made.awaited, 2);
-  made.step(); stage.link('a', 'b', 'c'); stage.done(); made.step({ draws: 2 });
+  made.step(); stage.link('a', 'b', 'c'); stage.done(); made.step({ ahead: 60 });
   assert.deepEqual(of(log, 'draw'), ['a', 'b']);
   assert.equal(made.awaited, 0);
   assert.equal(made.left, 2);
@@ -228,24 +255,24 @@ test('the photo waits for the first ones only, and once the game shows, nothing 
 test('it says when the photo had what it waits for, and how fast the others went', () => {
   let t = 0;
   const stage = chip(), names = Array.from({ length: 30 }, (_, i) => `p${i}`), made = createReadyMade({ gl: stage.gl, programs: names.map((n) => program(n)), photo: 10, now: () => t });
-  const next = (...linked) => { t += 100; stage.link(...linked); stage.done(); made.step({ draws: 20 }); };
+  const next = (...linked) => { t += 100; stage.link(...linked); stage.done(); made.step(); };
   next(); next(...names.slice(0, 5)); next(...names.slice(5, 10));
   assert.deepEqual([made.stats.photoLinked, made.stats.photoDrawn], [300, 300]);
   next(...names.slice(10)); next(); next();
-  assert.deepEqual(made.stats.went, [[500, 30, 30]]); // (twelve questions in one go)
+  assert.deepEqual(made.stats.went, [[400, 30, 30]]);
   assert.equal(made.stats.photo, 10);
 });
 
 test('its draws tell whether an earlier visit left the versions of the chip, but not when the page was in a long task meanwhile', () => {
-  // (ten are drawn at a time, `each` ms for one, and somebody comes by every `gap` ms)
+  // (one is drawn at a time, in `each` ms, and somebody comes by every `gap` ms)
   const afterVisit = (each, gap) => {
-    let t = 0, doneAt = 0, batches = 0;
+    let t = 0, doneAt = 0;
     const stage = chip(), names = Array.from({ length: 60 }, (_, i) => `p${i}`), made = createReadyMade({ gl: stage.gl, programs: names.map((n) => program(n)), now: () => t });
     made.step(); stage.link(...names);
-    for (; batches < 4; t += gap) {
+    for (; made.left; t += gap) {
       if (t >= doneAt) stage.done();
-      const drawn = made.step({ draws: 10 });
-      if (drawn) { batches++; doneAt = t + drawn * each; }
+      const drawn = made.step({ ahead: 1 });
+      if (drawn) doneAt = t + drawn * each;
     }
     return made.stored;
   };
@@ -254,8 +281,8 @@ test('its draws tell whether an earlier visit left the versions of the chip, but
 
 test('the first draws of the game itself count too, and what it asks has its turn when nothing is on its way, before the next draws', () => {
   const stage = chip(), { gl, log } = stage, names = ['a', 'b', 'c'], made = createReadyMade({ gl, programs: names.map((n) => program(n)) }), idle = () => { log.push(['ask', '']); };
-  const next = (how) => { log.length = 0; made.step({ draws: 1, idle, ...how }); return log.map(([what, text]) => `${what} ${text}`.trim()); };
-  made.step({ draws: 0 }); stage.link(...names); stage.done(); made.step({ draws: 0 });
+  const next = (how) => { log.length = 0; made.step({ ahead: 1, idle, ...how }); return log.map(([what, text]) => `${what} ${text}`.trim()); };
+  made.step({ ahead: 0 }); stage.link(...names); stage.done(); made.step({ ahead: 0 });
   made.after(2);
   assert.deepEqual(next(), []);
   stage.done();
@@ -276,7 +303,7 @@ test('it sees to its own programs as long as it draws them', () => {
 
 test('somebody comes by all the time from the first turn on until the game shows, and it is the gate once that follows', async () => {
   const stage = chip(), wait = () => new Promise((go) => { setTimeout(go, 40); }), goes = [];
-  const renderer = { getContext: () => stage.gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {} } };
+  const renderer = { getContext: () => stage.gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {}, useProgram() {} } };
   const list = { ...packTexts(['v', 'a', 'b']), states: [state()], programs: [[0, 1, 'position', 0], [0, 2, 'position', 0]], photo: 1 };
   const made = openReadyMade({ renderer, list, msaa: 4, options: new URLSearchParams(), photo: true });
   await made.here; await wait();
@@ -292,6 +319,45 @@ test('somebody comes by all the time from the first turn on until the game shows
   made.turn(); await wait();
   assert.equal(goes.length, so);
   made.clear();
+});
+
+test('nobody follows the list: it ends, and what three.js has got from it is linked before three.js asks for it', async () => {
+  const stage = chip(), { gl, log } = stage, sent = (name) => of(log, 'link').includes(name), texts = ['v', 'a', 'b', 'c'];
+  const renderer = { getContext: () => gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {}, useProgram() {} } };
+  const list = { ...packTexts(texts), states: [state()], programs: [1, 2, 3].map((i) => [0, i, 'position', 0]), photo: 3 };
+  const made = openReadyMade({ renderer, list, msaa: 4, options: new URLSearchParams(), photo: true });
+  await made.here;
+  // (a browser says of a program that it was never asked to link that it is done with it: three.js reads its inputs then, finds none, and never asks again)
+  const { program: its } = globalThis.__fcReadyMade.take('v', 'b', 'position'), b = { program: its, isReady: () => !sent('b') || gl.getProgramParameter(its, DONE), getUniforms: () => (sent('b') ? 'uniforms' : 'nothing') };
+  assert.deepEqual([b.isReady(), b.getUniforms()], [true, 'nothing'], 'this is the fault');
+  endUnfollowed(made, [b, { program: { kind: 'of the game' } }]);
+  assert.deepEqual([of(log, 'link'), b.isReady(), b.getUniforms()], [['b'], false, 'uniforms']);
+  assert.equal(globalThis.__fcReadyMade, undefined, 'three.js makes the others itself');
+  made.turn(); await new Promise((go) => { setTimeout(go, 40); });
+  assert.deepEqual(log.map(([what, text]) => `${what} ${text}`), ['link b'], 'nothing more is sent, drawn or thrown away');
+  assert.deepEqual([made.left, made.awaited], [0, 0]);
+  endUnfollowed(null, undefined); // (Safari, a phone, Low, or a city that loads behind the start menu: there is no list)
+});
+
+test('when the graphics stop and come back, three.js gets no program from before', async () => {
+  const stage = chip(), canvas = new EventTarget();
+  const renderer = { domElement: canvas, getContext: () => stage.gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {}, useProgram() {} } };
+  const made = openReadyMade({ renderer, list: { ...packTexts(['v', 'a', 'b']), states: [state()], programs: [[0, 1, 'position', 0], [0, 2, 'position', 0]], photo: 2 }, msaa: 4, options: new URLSearchParams(), photo: true });
+  await made.here;
+  made.turn(); stage.link('a', 'b'); stage.done();
+  assert.ok(globalThis.__fcReadyMade.take('v', 'a', 'position').program, 'three.js asks here');
+  canvas.dispatchEvent(new Event('webglcontextlost'));
+  assert.equal(globalThis.__fcReadyMade, undefined, 'and from now on it makes its own');
+  assert.deepEqual([made.left, made.awaited], [0, 0], 'the loading photo waits for none of them');
+});
+
+test('a program that three has let go is never touched again', () => {
+  const { gl, state: now, link, done } = chip(), maker = createReadyMade({ gl, programs: [program('a')] }), old = gl.createProgram();
+  gl.useProgram(old);
+  maker.step(); link('a'); done();
+  gl.attachShader(old, { text: 'old' }); gl.attachShader(old, { text: 'old' }); gl.deleteProgram(old);
+  maker.step();
+  assert.deepEqual([maker.stats.drawn, now.program], [1, null]);
 });
 
 test('the city loads behind the start menu: nobody goes on with the list there, so three.js gets no program from it', async () => {

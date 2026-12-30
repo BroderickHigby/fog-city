@@ -59,6 +59,9 @@ export async function measure(browser, base, { places = PLACES, log = () => {} }
     // at the same spots on both builds, however long a place takes to load.
     await page.evaluate(() => { window.__waterfront.film({ clock: true }); document.getElementById('drive').click(); });
     await page.waitForFunction(() => window.__waterfront.info().mode === 'driver', null, { timeout: 120_000 });
+    // (The street around the start is complete before the car leaves it. Else the shops behind the car are drawn once on one build
+    // and never on the other, whichever came a moment sooner, and their fifteen programs count as grown at every place.)
+    await settle(page);
     for (const place of places) {
       const from = Date.now();
       await go(page, place);

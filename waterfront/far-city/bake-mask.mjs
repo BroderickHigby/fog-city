@@ -18,6 +18,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ONE_MARKET_RECORDS, TOWERS } from '../city/one-market.mjs';
 import { MASK, encodeDistance } from './mask-layout.mjs';
 import { roadHalfWidth } from '../../src/render/roads.ts';
 
@@ -79,19 +80,25 @@ log(`roads: ${roads.edges.length} edges, ${segments} segments`);
 // ---------------------------------------------------------------- buildings
 const manifest = JSON.parse(readFileSync(path.join(TILES, 'manifest.json'), 'utf8'));
 const buildings = [];
+const addBuilding = (ring, top) => {
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity, area2 = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [x, z] = ring[i], [x2, z2] = ring[(i + 1) % ring.length];
+    if (x < minX) minX = x; if (x > maxX) maxX = x; if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+    area2 += x * z2 - x2 * z;
+  }
+  buildings.push({ ring, top, minX, minZ, maxX, maxZ, turn: area2 >= 0 ? 1 : -1 });
+};
+// The One Market towers stand where the game builds them, not where the survey has them.
+const rebuilt = new Set(ONE_MARKET_RECORDS.map((r) => r.id));
+for (const { ring, roof } of TOWERS) addBuilding(ring, roof);
 for (const tile of manifest.tiles) {
   if (!tile.collider || !(tile.stats?.buildings > 0)) continue;
   const doc = JSON.parse(readFileSync(path.join(TILES, tile.collider), 'utf8'));
   for (const b of doc.buildings ?? []) {
     const ring = b.footprint;
     if (!Array.isArray(ring) || ring.length < 3 || !(b.topY > b.baseY)) continue;
-    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity, area2 = 0;
-    for (let i = 0; i < ring.length; i++) {
-      const [x, z] = ring[i], [x2, z2] = ring[(i + 1) % ring.length];
-      if (x < minX) minX = x; if (x > maxX) maxX = x; if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
-      area2 += x * z2 - x2 * z;
-    }
-    buildings.push({ ring, top: b.topY, minX, minZ, maxX, maxZ, turn: area2 >= 0 ? 1 : -1 });
+    if (!rebuilt.has(b.id)) addBuilding(ring, b.topY);
   }
 }
 log(`buildings: ${buildings.length}`);

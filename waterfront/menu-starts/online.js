@@ -6,7 +6,7 @@ export function offerPlatforms(protocol, params, ua = '') {
   if (/AppleWebKit/.test(ua) && /iPhone|iPad|Macintosh/.test(ua) && !/Safari|Chrome|CriOS|FxiOS/.test(ua)) return false;
   if (protocol !== 'https:' && protocol !== 'http:') return false;
   return [...params.keys()].every(k => k.startsWith('utm_') ||
-    ['ref', 'fbclid', 'gclid', 'ttclid', 'analytics', 'mp', 'board', 'mute', 'weather', 'quality'].includes(k));
+    ['ref', 'fbclid', 'gclid', 'ttclid', 'analytics', 'mp', 'board', 'mute', 'weather', 'quality', 'bgLoad'].includes(k));
 }
 
 /** Can this device use one of our apps? (An Android phone can use neither the Mac's nor the iPhone's.) */
@@ -16,6 +16,17 @@ export const appsHelp = (ua = '') => !/Android/.test(ua);
 // first gesture where that is off. Cancel or Back to grid must not reset the clock while a download is in flight.
 export let onlineStartMs = 0;
 export const cityLoadMs = (now = performance.now()) => now - onlineStartMs;
+
+const SIGNS = ['pointermove', 'pointerdown', 'wheel', 'keydown', 'gamepadconnected'], LISTEN = { capture: true, passive: true };
+/** begin(), once, at the first thing that somebody does on the page. (A pointer that only lies there tells of a move of nothing.) */
+export function atFirstSign(begin, page = window) {
+  const sign = (e) => {
+    if (e.type === 'pointermove' && !e.movementX && !e.movementY) return;
+    for (const name of SIGNS) page.removeEventListener(name, sign, LISTEN);
+    begin();
+  };
+  for (const name of SIGNS) page.addEventListener(name, sign, LISTEN);
+}
 
 /**
  * Does this visit load the city behind the menu? Yes, unless the visitor asked their browser to save data or the
@@ -43,6 +54,7 @@ export function prepareOnline($, eligible, cancel, { behind = loadsBehindMenu(ne
     if (!assets.isConnected) { if (shown) startLoadingPhoto(); return; }
     assets.remove();
     if (eligible) onlineStartMs = performance.now();
+    window.dispatchEvent(new Event('fc-play')); // (the visit of the game begins: load-time/quality.js)
     // (before the packs: the bar then goes under the picture, load-time/bar.js)
     if (shown) startLoadingPhoto();
     const graph = document.importNode(assets.content, true);
@@ -58,6 +70,8 @@ export function prepareOnline($, eligible, cancel, { behind = loadsBehindMenu(ne
   $('start-options').addEventListener('click', () => load({ shown: false }), { once: true });
   if (behind) later(() => load({ shown: false }));
   return {
+    /** The city loads behind the menu: then the first page has nothing to make ahead (grid.js). */
+    behind,
     mount(box) { box.append(platforms); platforms.hidden = !appsHelp(globalThis.navigator?.userAgent); },
     choose(choosing) {
       intro.classList.toggle('choosing', choosing);

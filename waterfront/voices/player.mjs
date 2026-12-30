@@ -3,6 +3,7 @@
 // a new line stops the one on air. play() returns false when the line has no recording: the
 // caller then shows the caption only (no built-in voice, robot.mjs).
 import { lineId } from './lines.mjs';
+import { voicesOn, onVoicesChange } from './switch.mjs';
 
 /** So many decoded lines stay in memory. */
 export const KEPT_LINES = 24;
@@ -51,6 +52,8 @@ export function createVoicePlayer(ctx, bus, clipUrl) {
   /** Says `text` in `voice` at `gain` (pan -1..1), `after` seconds from now; `file` is the recording's URL when it is not one of clipUrl's (story-voices). Returns true when a recording exists and is on its way. */
   function play(voice, text, { gain = .8, pan = 0, after = 0, file = null, onEnd = () => {} } = {}) {
     const id = lineId(text), url = file ?? clipUrl(voice, id), at = ctx.currentTime + after;
+    // (the player turned the voices off: the line is its caption, as one with no recording)
+    if (!voicesOn()) { last = { voice, id, text, recorded: Boolean(url), state: 'caption', off: true }; return false; }
     if (url) stop();
     last = { voice, id, text, recorded: Boolean(url), state: url ? 'loading' : 'caption' };
     if (!url) { missing++; return false; }
@@ -79,6 +82,7 @@ export function createVoicePlayer(ctx, bus, clipUrl) {
     }).catch(() => { if (mine === ticket) line.state = 'failed'; onEnd(false); });
     return true;
   }
+  onVoicesChange((on) => { if (!on) fade(); }); // (a line on air goes when the voices are turned off)
   return {
     play, ready, stop, fade,
     speaking: () => Boolean(current) || air?.state === 'loading',

@@ -21,6 +21,12 @@ const activity = (s) => s.eval(() => globalThis.__fogPlayground?.phase?.() ?? nu
 /** Does the activity stand on the screen as one line with its button, not as a card? */
 const offerLine = (s) => s.eval(() => { const b = document.querySelector('#pg-offer'); return Boolean(b && !b.hidden && b.getClientRects().length); });
 
+/** As if somebody talked: the race's caption stands there with words in it, whatever the game writes (`on`), or it is the game's own again. */
+const talk = (s, on) => s.eval((on) => {
+  const n = document.getElementById('race-caption');
+  if (on) { n.classList.remove('name-only'); Object.defineProperty(n, 'hidden', { configurable: true, get: () => false, set() {} }); } else delete n.hidden;
+}, on);
+
 /** What `presses` presses of the boost gave: `before` and `after` each one's count of boosts. Every press must give one, no more. */
 export function boostsWrong(before, after) {
   const got = after.map((b, n) => b - (n ? after[n - 1] : before)), bad = got.findIndex((n) => n !== 1);
@@ -137,7 +143,7 @@ export const scenario = {
       return detail;
     });
 
-    await s.step('The card at the end of a shift: the gas drives off and it goes, B closes it, A starts the next shift, and nobody gets out', async () => {
+    await s.step('The card at the end of a shift: the gas drives off and it goes, up on the D-pad puts no car back, B closes it, A starts the next shift, and nobody gets out', async () => {
       const show = () => s.eval(() => (globalThis.__sticky?.endShiftForTest ? globalThis.__sticky.endShiftForTest() ?? 'does not fit here' : null));
       const card = () => s.eval(() => document.querySelector('.sticky-card')?.dataset.kind ?? null), foot = async () => Boolean((await s.view()).onFoot);
       const first = await show();
@@ -146,14 +152,20 @@ export const scenario = {
       const gone = await wait(s, async () => ({ card: await card() }), (c) => c.card === null, 8), mph = round((await raceLook(s)).speed * MPH);
       await still();
       if (!gone) throw new StepFailed(`The gas does not drive the car away from under the card (${mph} mph)`, { mph });
-      await show(); await s.pass(1.2); await s.tap(HAND.close, 8); await s.pass(1.6);
+      await show(); await s.pass(1.2);
+      // (up on the D-pad moves the card's mark. It put the car back as well, found by a reader of the code on 2026-12-29)
+      const resets = () => s.eval(() => window.__waterfront.info().resetHint?.padResets ?? 0), were = await resets();
+      await s.tap(HAND.route, 8); await s.pass(.4);
+      const up = { put: await resets() - were, card: await card() };
+      if (up.put || up.card !== 'sticky-shift-card') throw new StepFailed(up.put ? 'Up on the D-pad under the card put the car back on the street' : 'Up on the D-pad closed the card', up);
+      await s.tap(HAND.close, 8); await s.pass(1.6);
       const afterB = { card: await card(), onFoot: await foot() };
       if (afterB.card || afterB.onFoot) throw new StepFailed(afterB.onFoot ? 'B on the card opened the door' : 'B did not close the card', afterB);
       await show(); await s.pass(1.2); await s.tap(HAND.choose, 8); await s.pass(.6);
       const afterA = { card: await card(), shift: await s.eval(() => globalThis.__sticky.info().shift.on), onFoot: await foot() };
       await dropFare(s, INPUTS.pad);
       if (afterA.card || !afterA.shift || afterA.onFoot) throw new StepFailed('A on "Again" did not start the next shift', afterA);
-      return { gas: 'drives off, the card goes', B: 'closes it', A: 'starts the next shift' };
+      return { gas: 'drives off, the card goes', up: 'moves the mark', B: 'closes it', A: 'starts the next shift' };
     });
 
     await s.step('Y at a standstill: out of the car, and with one more press in again; the horn button does not honk on foot', async () => {
@@ -198,9 +210,10 @@ export const scenario = {
       const again = await gunLook(s), detail = { gun: before.gun, held: held.shots - before.shots, again: again.shots - held.shots };
       await s.goal({ kind: 'idle' }); await s.tap(HAND.gunAway, 8); await s.pass(1.5);
       // (the empty car has rolled on, up to 155 m on a slow machine: too far for the door. Up on the D-pad, without a gun, puts the player
-      // back at the wheel)
-      await s.quiet('moved', 8);
-      await s.tap(HAND.route, 8); await s.until('the player back in the car', (v) => !v.onFoot && v.mode === 'driver', { sim: 25 });
+      // back at the wheel. Robots that came for the gun may just have knocked him down: a press counts when he stands again)
+      const back = (v) => !v.onFoot && v.mode === 'driver';
+      for (let n = 0; n < 5 && !back(await s.view()); n++) { await s.quiet('moved', 8); await s.tap(HAND.route, 8); await s.pass(4); }
+      await s.until('the player back in the car', back, { sim: 5 });
       if (!before.gun) throw new StepFailed('Right on the D-pad pulled no gun in the car', detail);
       if (detail.held) throw new StepFailed(`${detail.held} shots by themselves in 3 s, with the gas held from the car on`, detail);
       if (!detail.again) throw new StepFailed('The trigger, let go once and pulled again, fires nothing', detail);
@@ -220,6 +233,14 @@ export const scenario = {
       await still();
       await jumpThere(s, 'jump-green');
       if (!await wait(s, activity, (p) => p === 'intro', 6)) throw new StepFailed('Nothing came up at the start of the second activity', { phase: await activity(s) });
+      // (while somebody talks the line waits unseen. X is its own then, too: it calls no rider away from a marker that the player stands at)
+      await talk(s, true); await s.pass(.4);
+      const hiddenLine = !await offerLine(s);
+      await s.tap(HAND.fare, 8); await s.pass(1.2);
+      const early = { fare: (await s.view()).fare?.phase ?? null, phase: await activity(s) };
+      await talk(s, false); await s.pass(.4);
+      if (!hiddenLine) throw new StepFailed('Somebody talks, and the line of the activity stands on the screen');
+      if (early.fare === 'pickup' || early.phase !== 'intro') throw new StepFailed(`X at a marker whose line waited for a voice: the fare is "${early.fare}", the activity "${early.phase}"`, early);
       if (await offerLine(s)) {
         for (const [name, button] of [['A', HAND.choose], ['B', HAND.close]]) {
           await s.tap(button, 8); await s.pass(.5);

@@ -39,6 +39,7 @@
 //                                   offer and goes (offer.mjs)
 //             hud.offering()        an offer that key Y takes stands on the screen (a challenge, a delivery ...): the key is
 //                                   its button's, so nobody else may answer it
+//             hud.waiting()         such an offer is there, also while it waits for somebody who talks
 //             panel.open(sectionId?), panel.close(), panel.isOpen()   the Career panel (career/ owns it)
 //             storage               localStorage, or null in a private window: keep working without it
 //             claim(key, owner), release(key, owner), claimed(key)   one module says a thing is its own for now, so the
@@ -89,7 +90,8 @@
 //   floor(x, z) (the drawn road's height), knocks (knockables/knocks.mjs), traffic (traffic.mjs), people(point), standing(point) (all
 //   that is within 11 m of a point): street-events/ only,
 //   act: { place(pose), travel(x, z), kick(k) (a shove for the car: wild/kick.mjs), jolt(0 to 1) (shakes the view),
-//          letGo({ loop }), shot(camera), door(), riderReady(id), boost(dv, most) (missions/ only) } }
+//          letGo({ loop }), shot(camera), door(), riderReady(id), boost(dv, most) (missions/ only),
+//          outing(stage or null) (a mission's own boat or road: main.js setOuting) } }
 // Off with ?loops=off; never on in a trailer shot (?trailer=...).
 import { emitGameEvent, onGameEvent, recentGameEvents } from '../game-events.mjs';
 import { attachNotes, note, notes } from '../hud-notes/index.js';
@@ -210,7 +212,7 @@ export function attachLoops(main) {
   };
   const release = (key, owner) => { if (claims.get(key) === owner) claims.delete(key); };
   const claimed = (key) => claims.get(key) ?? null;
-  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note: say, drop: notes.drop }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot, shows: hud.shows, onScreen: hud.onScreen, offering: hud.offering }, panel,
+  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note: say, drop: notes.drop }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot, shows: hud.shows, onScreen: hud.onScreen, offering: hud.offering, waiting: hud.waiting }, panel,
     claim, release, claimed };
 
   attachNotes({
@@ -299,6 +301,9 @@ export function attachLoops(main) {
     onScreen: hud.onScreen,
     /** An offer with a button of its own stands on the screen: key Y and the controller's X are that button's (hud.js). */
     offering: hud.offering,
+    /** One that stands where the player is (a challenge at its marker) is there, also while it waits for somebody who talks: the
+     *  controller's X is its button's then too, and does nothing yet. */
+    here: hud.here,
     /** main.js's menu pad: new presses of A, B and X. True when a module took them. */
     padCard: (press) => mods.some(({ m, off }) => !off && m.padCard?.(press) === true),
     modules: () => mods.map((x) => x.id),

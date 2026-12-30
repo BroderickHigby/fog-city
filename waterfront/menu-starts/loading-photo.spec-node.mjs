@@ -103,6 +103,17 @@ test('a race or a jump to another place brings the same picture back until that 
   assert.equal(coverGame(), false, '?loadingPhoto=0');
 });
 
+test('the city loads behind the start menu: the photo that comes at Start race has its line with the light that runs', () => {
+  const p = page();
+  Object.defineProperty(p.view, 'src', { set: (v) => p.view.setAttribute('src', v) });
+  const { photo } = attach(p);
+  photo.finish(true); // (the menu's first picture: the photo was never up)
+  assert.equal(p.byId.has('load-dock'), false);
+  assert.equal(coverGame(), true);
+  assert.ok(p.byId.has('load-dock'), 'a picture on which nothing moves looks like a game that hangs');
+  assert.match(css, /html\.loading-photo-again #load-dock::after \{[^}]*animation: load-run/);
+});
+
 test('a start that fails brings the menu back and keeps the picture behind the message', () => {
   const p = page();
   const { photo, timers } = attach(p);

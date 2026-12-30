@@ -24,6 +24,8 @@ export const CURTAIN = Object.freeze({
   mostMs: 40000, stillMs: 8000, lastMs: 90000,
   /** Frames in a row, none longer than stopMs; a computer that never gets there is not asked for more than smoothMs in all. */
   frames: 6, stopMs: 60, smoothMs: 1200,
+  /** So long without one picture: the tab was behind another one, or the computer slept. Nothing was built then, and the time does not count. */
+  awayMs: 20000,
 });
 
 /** `missing` when nothing is missing, and the city only waits a moment to see whether something else comes (air-perf/ready.js
@@ -34,15 +36,20 @@ export const QUIET = 'quiet';
  *  still comes goes on without words: only a start that waits for it (`choice`) says so. `ready`: the city round the player is complete. */
 export const saysLoading = ({ choice, ready, shown }) => choice !== null || !(ready || shown);
 
+/** Start race is pressed after the menu's first picture (early-race.mjs): does the loading photo come back? The city behind the menu is still
+ *  being built then, for 5 to 15 s, and nobody shall race through it. `waits`: what it waits for (air-perf/ready.js waitingFor); null: it is
+ *  complete, and only the moment runs in which something else could come. */
+export const photoForStart = ({ ready, waits }) => !ready && waits !== null;
+
 /** One curtain for the page. `now`: the page's clock (ms). */
 export function createCurtain({ now = () => performance.now(), rule = CURTAIN } = {}) {
   let phase = 'open', since = 0, spent = 0, good = 0, waits = null; // (spent: ms of waiting for smooth frames)
-  let came = null, cameAt = 0; // (what had arrived, and when the last of it did)
+  let came = null, cameAt = 0, last = 0; // (what had arrived, and when the last of it did; the last frame)
   const log = []; // [name, ms after it closed]: what it waited for, for runs and tests
   const note = (name) => { if (log.length < 60 && log.at(-1)?.[0] !== name) log.push([name, Math.round(now() - since)]); };
   return {
     /** The picture is in front of the game from now on. */
-    close() { phase = 'build'; since = cameAt = now(); came = null; spent = good = 0; waits = null; log.length = 0; },
+    close() { phase = 'build'; since = cameAt = last = now(); came = null; spent = good = 0; waits = null; log.length = 0; },
     /** No picture is in front (it never was, or the start failed). */
     drop() { phase = 'open'; },
     /**
@@ -52,7 +59,9 @@ export function createCurtain({ now = () => performance.now(), rule = CURTAIN } 
      */
     step(missing, frameMs, lacks = null, arrived = null) {
       if (phase === 'open') return false;
-      const t = now(), ms = t - since;
+      const t = now(), away = t - last > (rule.awayMs ?? Infinity) ? t - last : 0;
+      since += away; cameAt += away; last = t;
+      const ms = t - since;
       if (arrived !== null && arrived !== came) { came = arrived; cameAt = t; }
       const comes = arrived !== null && t - cameAt < (rule.stillMs ?? 0) && ms < (rule.lastMs ?? 0);
       const late = ms >= rule.mostMs && !comes, lacking = late ? null : missing && missing !== QUIET ? missing : lacks;

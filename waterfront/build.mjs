@@ -266,12 +266,22 @@ await build({
           window.__fcPoster = ${JSON.stringify({ ...poster, preview, starts })};
           window.__fcOpeningPlan = ${JSON.stringify(plan)};
           ${PROGRAMS_PLACE}${JSON.stringify(programs && await writeLists(programs, outDir))};
-          window.__fcStartPacks = () => {
-            // The list of this start's graphics programs (load-time/programs.json), together with the code: air-perf/ready-made.mjs.
-            // Safari and phones make their programs in another way.
-            const programs = window.__fcPrograms?.[window.__fcStart];
-            window.__fcPrograms = !programs || navigator.vendor.startsWith('Apple') || matchMedia('(pointer: coarse)').matches ? null :
-              fetch(programs, { priority: 'high' }).then(r => r.ok ? r.json() : null).catch(() => null);
+          // The list of this start's graphics programs (load-time/programs.json), or null: Safari and phones make their programs in
+          // another way. The first page asks for it once it stands (load-time/early-programs.mjs), else it comes with the code.
+          window.__fcProgramList = (() => {
+            let list = null;
+            return priority => {
+              const file = window.__fcPrograms?.[window.__fcStart];
+              if (!file || navigator.vendor.startsWith('Apple') || matchMedia('(pointer: coarse)').matches) return null;
+              return list ??= fetch(file, { priority }).then(r => r.ok ? r.json() : null).catch(() => null).then(its => its ?? (list = null));
+            };
+          })();
+          // At Play Online (menu-starts/online.js), or before it when the first page makes the map of the city ready (load-time/early-city.mjs).
+          window.__fcStartPacks = () => window.__fcAskPacks();
+          window.__fcAskPacks = () => {
+            window.__fcAskPacks = () => {};
+            // (a city that loads behind the start menu does without the list: air-perf/open-ready-made.mjs)
+            if (document.documentElement.classList.contains('loading-photo')) window.__fcProgramList('high');
             if (typeof DecompressionStream === 'undefined') return;
             // Prefer the smaller Brotli copy where the browser can inflate it.
             let codec = 'gzip';
@@ -369,6 +379,8 @@ await build({
             // Claim the menu and its static dependencies first. The game reuses
             // that module, so Play and the radio keep a single instance.
             { name: 'grid', priority: 2, test: id => id === entries.grid },
+            // What the first page does beside it comes in a file of its own, and the game reuses that one, too.
+            { name: 'early', priority: 2, test: id => ['early-programs', 'early-city'].some(name => id === path.join(root, 'load-time', name + '.mjs')) },
             // Cache Three separately from city edits. Only group startup code,
             // leaving dynamic districts, CSS and Vite's shared page helpers alone.
             { name: 'three', priority: 1, tags: ['$initial'], test: /[/\\]node_modules[/\\]three[/\\]/ },

@@ -1,6 +1,6 @@
 import { CAR } from '../src/sim/car.ts';
 import { boxBlocked } from '../src/sim/collide.ts';
-import { isDispatchStreet } from './city-dispatch.mjs';
+import { isSurfaceStreet } from './city-dispatch.mjs';
 import { groundWater, circleBlockedBand } from '../src/sim/world.ts';
 
 // Find a ground-level lane with space for the body and a short departure.
@@ -10,7 +10,7 @@ import { groundWater, circleBlockedBand } from '../src/sim/world.ts';
 export function recoveryPose(car, roads, world, height, nearby) {
   const lanes = [];
   for (const edge of roads.edges) {
-    if (!isDispatchStreet(edge)) continue;
+    if (!isSurfaceStreet(edge)) continue;
     for (let i = 1; i < edge.points.length; i++) {
       let [ax, az] = edge.points[i - 1], [bx, bz] = edge.points[i];
       const length = Math.hypot(bx - ax, bz - az);

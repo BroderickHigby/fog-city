@@ -1,0 +1,10 @@
+import { chromium } from '@playwright/test';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const page = await b.newPage({ viewport: { width: 800, height: 500 } }); const bad = [];
+page.on('pageerror', e => bad.push(e.message)); page.on('console', m => m.type() === 'error' && bad.push(m.text()));
+await page.goto('http://127.0.0.1:4191/?view=' + process.argv[2] + '&perf=1&lookAround=0&weather=clear&quality=medium&shaderGate=0');
+await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, { timeout: 300000 });
+await page.waitForFunction(() => { let n = 0; window.__fcFrameTest.scene.traverse(o => { if (/^deck-surface/.test(o.material?.name) && o.material.map?.image?.width > 1) n++; }); return n >= 3; }, null, { timeout: 330000, polling: 3000 }).catch(() => console.log('not loaded'));
+await page.waitForTimeout(8000);
+console.log(JSON.stringify(await page.evaluate(() => { const f = window.__fcFrameTest, out = {}; (f.scene ?? window.__waterfront.scene)?.traverse(o => { for (const m of [o.material].flat()) if (m && (/^deck-surface|harbor-dock/.test(m.name) || m.userData?.deckSurface)) out[m.name + '|' + o.name] = [m.version, m.map?.image?.width, m.normalMap?.image?.width, m.roughnessMap?.image?.width, m.roughness, f.renderer.properties.get(m).programs?.size]; }); return out; })));
+await page.screenshot({ path: '/tmp/w/deck.png' }); console.log(JSON.stringify(bad.slice(0, 6))); await b.close();

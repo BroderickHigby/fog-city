@@ -1,7 +1,7 @@
 // The small, interactive part of the menu can run while the renderer downloads.
 // main.js imports this same module, so the first gesture and audio graph survive.
 import { startPick } from './index.js';
-import { offerPlatforms, prepareOnline } from './online.js';
+import { atFirstSign, offerPlatforms, prepareOnline } from './online.js';
 import { earlyRace } from './early-race.mjs';
 import { attachMenuClean } from '../menu-clean/index.js';
 import { createVoiceBudget } from '../voice-budget.mjs';
@@ -45,6 +45,18 @@ export const earlyGrid = opening
 if (earlyGrid) attachTrainerFront({ after: document.querySelector('#intro .grid-early') });
 // The menu has its first look: index.html's first script kept the page's raw words out of sight until now.
 document.documentElement.classList.remove('menu-coming');
+// The game loads behind the menu and makes all of its own. Where it waits for the press (?bgLoad=0, online.js), the browser begins with the
+// graphics programs of this start while the visitor looks at the menu (../load-time/early-programs.mjs), and from the first move of the
+// pointer, key or controller on with the map of the city (../load-time/early-city.mjs).
+if (online && !online.behind && !navigator.connection?.saveData) {
+  const looked = new Promise(resolve => atFirstSign(resolve));
+  const begin = () => (window.requestIdleCallback ?? setTimeout)(() => {
+    const list = $('play-assets') && window.__fcProgramList?.('low'); // (null from Play Online on: the game does it then)
+    if (list) import('../load-time/early-programs.mjs').then(({ beginEarly }) => beginEarly({ list })).catch(() => { /* the game makes them */ });
+    looked.then(() => import('../load-time/early-city.mjs')).then(({ beginEarlyCity }) => beginEarlyCity()).catch(() => { /* the game makes it */ });
+  }, { timeout: 1000 });
+  if (document.readyState === 'complete') begin(); else addEventListener('load', begin, { once: true });
+}
 
 function openRadio(opening) {
   const audioContext = earlySound();
