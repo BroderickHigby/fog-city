@@ -17,7 +17,7 @@ import { createLink } from './link.mjs';
 import { startOnline } from './online.mjs';
 import { driversOnline, onOnlineChange, onlineCount } from './online-store.mjs';
 import { HZ, createLiveRace, liveStandings, seenName } from './live-race.mjs';
-import { createArrival, meetPoint, metres } from './meet.mjs';
+import { createArrival, mayTake, meetPoint, metres } from './meet.mjs';
 import { createNearRace, nearestCourse, wantsIn } from './near-race.mjs';
 import { FLAG, MP, MP_KEYS, SAY, SAY_EVERY_MS, cleanCar, cleanPose, cleanRoomCode, isOpenRoom, isSay, makeRoomCode, packPose, unpackPose } from './protocol.mjs';
 import { inviteUrl } from './setup.mjs';
@@ -51,11 +51,11 @@ const HINT_AFTER = 20 * HZ;
  * suspension), createView(model) (a drawn car), takeover (seated drivers), roads and northRoute (the
  * courses are built on them), courses ([{ id, name, km, laps }]), traffic, place(pose, route) (put the
  * player's car there, true when done), travel(point) (put it on the clear street nearest a point, true when done), release() (back to the street's own route), blocked() (why no
- * race can start now, or null), cityReady() (the streets round the car are built), vehicle() (the
+ * race can start now, or null), engaged() (a mission, a challenge or Robot night has the player: the room starts nothing by itself), cityReady() (the streets round the car are built), vehicle() (the
  * model id of the car the player drives).
  */
 export function attachMultiplayer({ setup, scene, $, ground, springs, createView, takeover = null, roads, northRoute, courses = [], traffic = null,
-  place, release, travel = () => false, blocked = () => null, cityReady = () => true, vehicle = () => 'taxi' }) {
+  place, release, travel = () => false, blocked = () => null, engaged = () => false, cityReady = () => true, vehicle = () => 'taxi' }) {
   let storage = null;
   try { storage = localStorage; } catch { /* private mode: the account lasts this page only */ }
   const identity = createIdentity({ base: setup.base, storage });
@@ -333,6 +333,9 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   const inRace = (slot) => ['grid', 'countdown', 'racing'].includes(race.view.phase) && Boolean(race.view.entrants?.includes(slot));
   /** Why this player cannot be put somewhere else now, or null. */
   function stuck() { const why = blocked(); return why ? WHY[why] ?? WHY.busy : inRace(room?.me) ? 'Finish this race first.' : null; }
+  /** Nothing has the player, so the room may put them beside another driver or into a race without a question (2026-12-29: a player
+   *  who had just begun the Alcatraz heist was put a mile away beside another driver, and then into a race with them). */
+  function leftAlone() { return mayTake({ stuck: stuck(), tag: playing(tag, room?.me), engaged: engaged() }); }
   /** Puts the player's car on the street behind another driver. */
   function goTo(slot) {
     const p = room?.players.get(slot);
@@ -353,7 +356,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   function arrive() {
     if (!arrival.on || !room || !whereNow) return;
     const targets = others().filter(([slot, p]) => p.pose && !isHidden(p) && !inRace(slot)).map(([slot, p]) => ({ slot, name: p.name, metres: metres(p.pose, whereNow) }));
-    const next = arrival.step({ now: Date.now(), targets, blocked: Boolean(stuck()) || playing(tag, room.me) });
+    const next = arrival.step({ now: Date.now(), targets, blocked: !leftAlone() });
     if (next?.late) ui.toast('To join ' + next.late + ', open Multiplayer and press Go to');
     else if (next) goTo(next.go);
   }
@@ -362,7 +365,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   const nearRace = createNearRace();
   function nearStep() {
     if (!room || !whereNow) { nearRace.step({ now: Date.now(), me: null }); return; }
-    const free = race.view.phase === 'idle' && !blocked() && !playing(tag, room.me);
+    const free = race.view.phase === 'idle' && leftAlone();
     const list = others().filter(([slot, p]) => p.pose && !isHidden(p) && !inRace(slot) && !((p.pose.f | 0) & (FLAG.foot | FLAG.away)))
       .map(([slot, p]) => ({ slot, name: shownName(p), x: p.pose.x, z: p.pose.z }));
     const next = nearRace.step({ now: Date.now(), me: whereNow, mySlot: room.me, others: list, free });
@@ -377,7 +380,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   /** The room's race was asked for by a driver next to this one, naming this player: say "in" without a key. */
   function joinNearRace(m) {
     const by = room?.players.get(m.by)?.pose ?? null;
-    if (!wantsIn(m, room.me, by, whereNow) || blocked() || playing(tag, room.me)) return;
+    if (!wantsIn(m, room.me, by, whereNow) || !leftAlone()) return;
     if (!link?.send({ t: 'race', a: 'in' })) return;
     nearRace.done([m.by], Date.now());
     ui.toast('Racing ' + nameOf(m.by) + ' at ' + (courseName(m.course) ?? m.course) + '!');
