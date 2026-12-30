@@ -5,10 +5,10 @@ permissions: { contents: read }
 concurrency: { group: scratch-picture, cancel-in-progress: false }
 jobs:
   picture:
-    name: Picture, before and after (${{ matrix.n }})
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4] } }
+    name: Picture (${{ matrix.w }})
+    strategy: { fail-fast: false, matrix: { w: ['golden night', 'fog clear', 'dusk morning'] } }
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
@@ -18,7 +18,6 @@ jobs:
       - run: bash .github/scripts/playwright-install.sh install --with-deps chromium
         env: { PLAYWRIGHT_TRY_SECONDS: "300" }
       - run: |
-          order=ab; [ $(( ${{ matrix.n }} % 2 )) = 0 ] && order=ba
-          TIMES=2 node scripts/tmp-measure.mjs https://fogcity.fun/ "$RUNNER_TEMP/out" $order 2>&1 | cut -c1-900
+          for w in ${{ matrix.w }}; do node scripts/tmp-measure.mjs https://fogcity.fun/ "$RUNNER_TEMP/out" $w 8 2>&1 | cut -c1-900 || true; done
       - if: always()
         run: for f in "$RUNNER_TEMP"/out/*.jpg; do echo "PICTURE $(basename "$f") $(base64 -w0 "$f")"; done
