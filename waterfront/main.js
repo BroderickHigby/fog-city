@@ -3126,6 +3126,8 @@ async function start() {
   let heldStill = false;
   const stillFor = (manual) => {
     if (!heldStill) return false;
+    // (a race, a mission or a fare picked from the card after the calm ride: that game drives the car, and holds it itself where it needs)
+    if (race.info().phase !== 'idle' || missions()?.live?.() || fareTarget(fare)) { heldStill = false; return false; }
     if (Math.abs(manual.steer ?? 0) > 0.12 || (manual.brake ?? 0) > 0.05 || (manual.throttle ?? 0) > 0.05 || manual.boost) heldStill = false;
     return heldStill;
   };
@@ -3478,7 +3480,9 @@ async function start() {
       : mode !== 'driver' ? 'mode:' + mode : empty ? 'empty' : aboard ? 'aboard' : wrecks.busy() ? 'wreck' : handlingDoor ? 'door' : null;
     controlBar.update({ show: !barOff, hiddenBy: barOff,
       onFoot: Boolean(walking.player), race: race.racing() || race.locked(), canLeave: race.locked() && padY({ locked: true, canLeave: race.canLeave(car), speed: Math.hypot(car.speed, car.lateral) }) === 'door', rockets: race.racing() && Boolean(rockets?.armed?.()), gun: gunOut, reloads: Boolean(gunplay?.reloads), trainer: trainer.connected(),
-      gears: trainer.dpad() && !walking.player && !gunOut, resetShown: resetHint.shown, held: heldStill, rolling: Boolean(walking.player && empty && Math.hypot(car.speed, car.lateral) > ROLL.board) }, holding(), controlHints.info().kind);
+      gears: trainer.dpad() && !walking.player && !gunOut, resetShown: resetHint.shown,
+      // (one next step at a time: the card after a ride or race first, then "Steer to start driving", MacBook test of 2a104490)
+      held: heldStill && !raceEnd.up() && !document.querySelector('.sticky-card'), cancel: Boolean(fare?.calm && fareTarget(fare)), rolling: Boolean(walking.player && empty && Math.hypot(car.speed, car.lateral) > ROLL.board) }, holding(), controlHints.info().kind);
     flown = car.grounded || walking.player ? 0 : flown + DT;
     if (!walking.player && !aboard && !someone && thrownOut(before, advanced, contacts)) throwOut(before);
     if (empty) { if (stepEmpty()) return; }
