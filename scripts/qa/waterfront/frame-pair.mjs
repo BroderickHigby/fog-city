@@ -153,6 +153,13 @@ export function again(rows) {
 /** 1: a loss. 2: something was not measured, or is not certain. 0: no loss in all of it. */
 export const exitCode = (rows) => rows.some((r) => r.loss) ? 1 : !rows.length || rows.some((r) => r.missing || r.unsure) ? 2 : 0;
 
+/** How many pixels the two games drew. With different numbers the pair says nothing. */
+export function drawn(plays) {
+  const of = (side) => [...new Set(plays.filter((p) => p.side === side && p.drawn).map((p) => p.drawn))], main = of('main'), change = of('change'), all = [...new Set([...main, ...change])];
+  if (!all.length) return 'pixels drawn: not known';
+  return all.length === 1 ? `${all[0]} pixels drawn` : `NOT THE SAME NUMBER OF PIXELS (main ${main.join(', ') || 'not known'}, change ${change.join(', ') || 'not known'}): no fair pair`;
+}
+
 /** The table for the text of the pull request. */
 export function table(rows) {
   const n = (list, key, digits) => list.map((x) => x[key].toFixed(digits)).join(', ') || 'none', both = (row, key, digits) => `${n(row.main, key, digits)} | ${n(row.change, key, digits)}`;
@@ -191,15 +198,16 @@ async function main(argv) {
     // (a play that stops early still wrote the rides that it finished: the others count as not measured)
     await new Promise((done, no) => spawn(process.execPath, words, { env, stdio: 'inherit' }).on('error', no).on('exit', done));
     const got = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { rides: [], errors: [], failed: ['Open the game'] };
-    plays.push({ side, round, asked: rides, revision: got.revision ?? null, errors: got.errors, failed: got.failed ?? [], rides: got.rides.map(({ times, ...r }) => ({ ...r, numbers: rideNumbers(times) })) });
+    plays.push({ side, round, asked: rides, revision: got.revision ?? null, drawn: got.drawn ?? null, errors: got.errors, failed: got.failed ?? [], rides: got.rides.map(({ times, ...r }) => ({ ...r, numbers: rideNumbers(times) })) });
   };
   const revision = (side) => plays.find((p) => p.side === side && p.revision)?.revision ?? 'unknown';
-  let rows = [], text = '', todo = o.rides;
+  let rows = [], text = '', todo = o.rides, code = 2;
   for (let round = 1; round <= o.most && todo.length; round++) {
     for (const side of sides(round)) await play(side, round, todo);
     rows = compare(plays, o.rides);
-    const code = exitCode(rows);
-    text = [`Main ${revision('main')}, change ${revision('change')}, ${o.quality} quality, ${o.window}${o.software ? ', nothing drawn: no number of a real computer' : ` with ${o.ratio} pixels for one of the page's`}, ${o.seconds} seconds a ride, one number for each round.`, '', table(rows), '',
+    const pixels = drawn(plays);
+    code = pixels.startsWith('NOT') ? 2 : exitCode(rows);
+    text = [`Main ${revision('main')}, change ${revision('change')}, ${o.quality} quality, ${o.window}${o.software ? ', nothing drawn: no number of a real computer' : ` with ${o.ratio} pixels for one of the page's`}, ${pixels}, ${o.seconds} seconds a ride, one number for each round.`, '', table(rows), '',
       code === 1 ? 'A loss.' : code === 2 ? 'Not certain or not measured: see the lines above. That is not "no loss".' : 'No loss.'].join('\n');
     writeFileSync(path.join(o.out, 'frame-pair.md'), text + '\n');
     writeFileSync(path.join(o.out, 'frame-pair.json'), JSON.stringify({ options: { ...o, out: undefined, main: undefined, change: undefined }, plays, rows }, null, 1));
@@ -208,6 +216,6 @@ async function main(argv) {
     if (round >= o.rounds) todo = again(rows);
   }
   console.log(`\n${path.join(o.out, 'frame-pair.md')}`);
-  return exitCode(rows);
+  return code;
 }
 if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (error) => { console.error(error.message); process.exitCode = 2; });

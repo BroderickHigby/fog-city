@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RIDES, rideNumbers, order, compare, again, table, exitCode, errorLines } from './frame-pair.mjs';
+import { RIDES, rideNumbers, order, compare, again, table, exitCode, errorLines, drawn } from './frame-pair.mjs';
 
 const steady = (ms, seconds = 60) => Array(Math.round(seconds * 1000 / ms)).fill(ms);
 /** Sixty seconds at `fps` with these single long frames in them, ms. */
@@ -203,4 +203,11 @@ test('the command: wrong words, a used folder and a folder that is no game stop 
     assert.match(text, told);
   }
   assert.match(say(path.join(dir, 'link.mjs'), '--seconds', '300')[1], /90/, 'called through a link');
+});
+
+test('the head of the table says how many pixels both games drew, and says so when they did not draw the same', () => {
+  const play = (side, size) => ({ side, drawn: size });
+  assert.equal(drawn([play('main', '2160 x 1350'), play('change', '2160 x 1350'), play('change', null)]), '2160 x 1350 pixels drawn');
+  assert.equal(drawn([play('main', '2160 x 1350'), play('change', '1440 x 900')]), 'NOT THE SAME NUMBER OF PIXELS (main 2160 x 1350, change 1440 x 900): no fair pair');
+  assert.equal(drawn([play('main', null)]), 'pixels drawn: not known');
 });

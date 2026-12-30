@@ -47,7 +47,7 @@ export const scenarios = [{
   id: 'frame-rate', title: 'Frames a second on six rides, with the real clock', task: '#417', onRequest: true, minutes: 30,
   page: [new URL('../on-foot.page.js', import.meta.url), new URL('./races.page.js', import.meta.url), new URL('../frame-rate.page.js', import.meta.url)],
   async run(s) {
-    const seconds = Number(process.env.PT_FRAMES_SECONDS ?? 60), wanted = process.env.PT_FRAMES_RIDES?.split(',') ?? RIDES.map(([id]) => id), ratio = process.env.PT_FRAMES_RATIO, out = { revision: null, rides: [], failed: [] };
+    const seconds = Number(process.env.PT_FRAMES_SECONDS ?? 60), wanted = process.env.PT_FRAMES_RIDES?.split(',') ?? RIDES.map(([id]) => id), ratio = process.env.PT_FRAMES_RATIO, out = { revision: null, drawn: null, rides: [], failed: [] };
     const save = () => { if (process.env.PT_FRAMES_OUT) writeFileSync(process.env.PT_FRAMES_OUT, JSON.stringify({ ...out, errors: errorLines(s.errors) })); };
     /** A step, and whether it went well. The file names the ones that failed. */
     const step = async (name, fn) => { const { ok } = await s.step(name, fn); if (!ok) { out.failed.push(name); save(); } return ok; };
@@ -95,7 +95,8 @@ export const scenarios = [{
       await s.warp(false);
       await s.click('#drive');
       await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 30, wall: 90 });
-      return { bootSeconds: s.bootSeconds, revision: s.revision };
+      out.drawn = await s.eval(() => { const c = document.querySelector('#world canvas'); return c ? `${c.width} x ${c.height}` : null; });
+      return { bootSeconds: s.bootSeconds, revision: s.revision, drawn: out.drawn };
     };
     // (a start that fails, or a city that is not whole, would be measured as if it were the ride: no ride then)
     if (!await step('Open the game and press Drive, with the real clock', async () => { await s.boot(query); return drive(); })) return;
