@@ -124306,9 +124306,9 @@ var FogCityDriveCore = (function(exports) {
 	var LIFT = JEFFERSON_CROWD.lift;
 	var FOLKS_M = JEFFERSON_CROWD.folksM;
 	/** park-life/index.js: `const LAZY_M = 62, LAZY_EVERY = 3, FARTHER_M = 110, FARTHER_EVERY = 5;` (the headset's spacing here starts at FOLKS_M) */
-	var LAZY_EVERY$1 = 3;
-	var FARTHER_M$1 = 110;
-	var FARTHER_EVERY$1 = 5;
+	var LAZY_EVERY$2 = 3;
+	var FARTHER_M$2 = 110;
+	var FARTHER_EVERY$2 = 5;
 	/** pier45/wharf-wheels.js (a page module): `export const SIGN = {x:-1937.98,z:-1423.65,heading:-Math.atan2(.565,.825)};` */
 	var SIGN = {
 		x: -1937.98,
@@ -124432,7 +124432,7 @@ var FogCityDriveCore = (function(exports) {
 				if (flat > LIVE_M) continue;
 				if (!grounded(wx, wz)) continue;
 				shown[i] = true;
-				const every = flat > FARTHER_M$1 ? FARTHER_EVERY$1 : LAZY_EVERY$1;
+				const every = flat > FARTHER_M$2 ? FARTHER_EVERY$2 : LAZY_EVERY$2;
 				if (lazy && flat > FOLKS_M && drawnParts[i] && (frame + i) % every && frame - posedAt[i] < every) {
 					parts[i] = drawnParts[i];
 					continue;
@@ -124647,9 +124647,9 @@ var FogCityDriveCore = (function(exports) {
 		venue: "cove"
 	});
 	/** park-life/index.js: `const LAZY_M = 62, LAZY_EVERY = 3, FARTHER_M = 110, FARTHER_EVERY = 5;` (the headset's spacing here starts at near-crowd.js's FOLKS_M) */
-	var LAZY_EVERY = 3;
-	var FARTHER_M = 110;
-	var FARTHER_EVERY = 5;
+	var LAZY_EVERY$1 = 3;
+	var FARTHER_M$1 = 110;
+	var FARTHER_EVERY$1 = 5;
 	var face = (fx, fz) => Math.atan2(fx, -fz);
 	/** The shore's direction (east along the beach) at x. */
 	function along(x) {
@@ -124821,7 +124821,7 @@ var FogCityDriveCore = (function(exports) {
 				for (let i = 0; i < entries.length; i++) {
 					const e = entries[i];
 					e.dist = Math.hypot(e.wx - eye.x, e.wy + 1 - eye.y, e.wz - eye.z);
-					const flat = Math.hypot(e.wx - eye.x, e.wz - eye.z), every = flat > FARTHER_M ? FARTHER_EVERY : LAZY_EVERY;
+					const flat = Math.hypot(e.wx - eye.x, e.wz - eye.z), every = flat > FARTHER_M$1 ? FARTHER_EVERY$1 : LAZY_EVERY$1;
 					if (lazy && !fresh && flat > NEAR_CROWD.folksM && (frame + i) % every && frame - posedAt[i] < every) {
 						if (e.m.person) e.m.person.fall = null;
 						continue;
@@ -124863,6 +124863,1971 @@ var FogCityDriveCore = (function(exports) {
 			/** The parts of this frame's figures in the world, [shape, X, Y, Z, P, colour] each, in the cast's order: for tests. */
 			parts: () => drawnParts
 		};
+	}
+	//#endregion
+	//#region waterfront/hyde-pier/turnaround-site.mjs
+	var turnaround_site_exports = /* @__PURE__ */ __exportAll({
+		beds: () => beds,
+		carPlaces: () => carPlaces,
+		gardenFence: () => gardenFence,
+		gardens: () => gardens,
+		hutPlaces: () => hutPlaces,
+		kiosk: () => kiosk,
+		parkPaths: () => parkPaths,
+		parkTrees: () => parkTrees,
+		platform: () => platform,
+		queue: () => queue,
+		replaceTurnaroundTile: () => replaceTurnaroundTile,
+		station: () => station,
+		stationApron: () => stationApron,
+		stationIds: () => stationIds,
+		tableRadius: () => tableRadius,
+		tracks: () => tracks,
+		turntable: () => turntable
+	});
+	var park = (u, v) => [-2740 + (u + 380) / 3, -1750 + (v + 1220) / 3];
+	var station = (u, v) => [-2465 + u * 115 / 800, -1315 + v * 115 / 800];
+	var trace = (fn, points) => points.map((p) => fn(...p));
+	var gardens = [
+		[
+			[204, 152],
+			[269, 104],
+			[305, 98],
+			[338, 94],
+			[341, 100],
+			[239, 209]
+		],
+		[
+			[253, 226],
+			[347, 121],
+			[365, 134],
+			[386, 160],
+			[403, 189],
+			[414, 218],
+			[423, 250],
+			[302, 273],
+			[281, 268]
+		],
+		[
+			[357, 108],
+			[379, 84],
+			[443, 75],
+			[452, 90],
+			[513, 80],
+			[513, 65],
+			[570, 56],
+			[581, 109],
+			[550, 114],
+			[529, 125],
+			[517, 143],
+			[510, 164],
+			[511, 185],
+			[517, 238],
+			[434, 249],
+			[428, 221],
+			[420, 197],
+			[406, 165],
+			[382, 133]
+		],
+		[
+			[590, 54],
+			[657, 41],
+			[666, 95],
+			[599, 108]
+		],
+		[
+			[120, 289],
+			[207, 239],
+			[215, 246],
+			[195, 273],
+			[183, 290],
+			[148, 303],
+			[121, 318]
+		],
+		[
+			[185, 300],
+			[206, 306],
+			[227, 323],
+			[238, 347],
+			[238, 360],
+			[111, 390],
+			[105, 381],
+			[121, 342],
+			[148, 318]
+		],
+		[
+			[232, 247],
+			[239, 240],
+			[264, 276],
+			[235, 282]
+		],
+		[
+			[242, 290],
+			[264, 286],
+			[273, 318],
+			[251, 324]
+		],
+		[
+			[37, 393],
+			[99, 350],
+			[111, 343],
+			[97, 379],
+			[93, 386],
+			[16, 400]
+		]
+	].map((p) => trace(park, p));
+	var parkPaths = trace(park, [
+		[340, 92],
+		[369, 70],
+		[388, 56],
+		[417, 53],
+		[421, 60],
+		[453, 58],
+		[459, 63],
+		[499, 56],
+		[503, 49],
+		[659, 26],
+		[666, 35],
+		[701, 255],
+		[674, 281],
+		[354, 334],
+		[275, 352],
+		[242, 364],
+		[177, 380],
+		[92, 393],
+		[11, 405],
+		[25, 386],
+		[107, 327],
+		[108, 303],
+		[187, 243],
+		[185, 235],
+		[205, 222],
+		[223, 207],
+		[202, 161]
+	]);
+	var stationApron = trace(station, [
+		[196, 346],
+		[176, 321],
+		[167, 241],
+		[169, 199],
+		[181, 160],
+		[203, 129],
+		[238, 108],
+		[274, 96],
+		[328, 89],
+		[402, 78],
+		[510, 61],
+		[536, 146],
+		[556, 195],
+		[546, 237],
+		[599, 304],
+		[615, 348],
+		[646, 414],
+		[596, 451],
+		[550, 469],
+		[432, 486],
+		[306, 501],
+		[175, 471],
+		[170, 358]
+	]);
+	var platform = trace(station, [
+		[254, 307],
+		[233, 282],
+		[216, 252],
+		[212, 229],
+		[218, 204],
+		[233, 181],
+		[255, 164],
+		[284, 153],
+		[307, 153],
+		[332, 160],
+		[419, 224],
+		[442, 195],
+		[525, 181],
+		[541, 233],
+		[541, 292],
+		[602, 380],
+		[596, 429],
+		[562, 447],
+		[443, 363],
+		[379, 327],
+		[321, 310]
+	]);
+	var beds = [
+		[
+			[170, 351],
+			[159, 262],
+			[158, 206],
+			[168, 157],
+			[189, 124],
+			[216, 100],
+			[259, 85],
+			[354, 68],
+			[505, 47],
+			[529, 62],
+			[538, 112],
+			[554, 148],
+			[562, 218],
+			[540, 219],
+			[528, 183],
+			[447, 195],
+			[418, 215],
+			[350, 166],
+			[320, 153],
+			[285, 149],
+			[253, 158],
+			[234, 172],
+			[219, 194],
+			[210, 220],
+			[214, 252],
+			[231, 285],
+			[259, 311],
+			[254, 346]
+		],
+		[
+			[267, 310],
+			[288, 283],
+			[323, 279],
+			[350, 294],
+			[373, 321],
+			[373, 349],
+			[350, 366],
+			[307, 373],
+			[277, 357]
+		],
+		[
+			[402, 353],
+			[427, 358],
+			[467, 386],
+			[526, 435],
+			[510, 455],
+			[403, 475],
+			[377, 457],
+			[372, 419]
+		],
+		[
+			[466, 281],
+			[504, 243],
+			[544, 234],
+			[567, 251],
+			[580, 297],
+			[568, 319],
+			[548, 329],
+			[509, 310]
+		],
+		[
+			[524, 326],
+			[554, 303],
+			[587, 310],
+			[613, 343],
+			[622, 379],
+			[596, 407],
+			[557, 392]
+		]
+	].map((p) => trace(station, p));
+	var turntable = station(280, 229);
+	var tableRadius = 4.65;
+	var carPlaces = [[
+		282,
+		235,
+		.75,
+		12
+	], [
+		506,
+		368,
+		.95,
+		23
+	]].map(([u, v, yaw, number]) => ({
+		center: station(u, v),
+		yaw,
+		number
+	}));
+	var kiosk = station(255, 399);
+	var hutPlaces = [[449, 295], [345, 324]].map((p) => station(...p));
+	var queue = trace(station, [
+		[417, 236],
+		[336, 176],
+		[309, 165],
+		[283, 166],
+		[258, 175],
+		[239, 193],
+		[229, 217],
+		[228, 239],
+		[238, 262],
+		[258, 281]
+	]);
+	var gardenFence = trace(station, [
+		[252, 303],
+		[229, 277],
+		[215, 246],
+		[212, 221],
+		[218, 199],
+		[231, 178],
+		[253, 161],
+		[280, 152],
+		[307, 153],
+		[332, 161],
+		[416, 222]
+	]);
+	var tracks = [[
+		[280, 229],
+		[300, 246],
+		[332, 269],
+		[377, 294],
+		[424, 319],
+		[476, 348],
+		[523, 381],
+		[568, 415],
+		[608, 446],
+		[647, 485],
+		[665, 513],
+		[680, 552],
+		[690, 601]
+	], [
+		[300, 238],
+		[316, 242],
+		[335, 249],
+		[358, 265],
+		[385, 290],
+		[409, 315],
+		[447, 343],
+		[494, 375],
+		[546, 411],
+		[589, 444],
+		[620, 479],
+		[646, 516],
+		[662, 556],
+		[674, 605]
+	]].map((p) => trace(station, p));
+	var parkTrees = [
+		[
+			310,
+			326,
+			8.7
+		],
+		[
+			509,
+			275,
+			8.4
+		],
+		[
+			574,
+			353,
+			8.2
+		],
+		[
+			419,
+			415,
+			7.1
+		],
+		[
+			537,
+			144,
+			4.6
+		],
+		[
+			396,
+			148,
+			3.6
+		],
+		[
+			252,
+			126,
+			3.2
+		],
+		[
+			490,
+			95,
+			3.9
+		]
+	].map(([u, v, h], i) => [
+		6610801 + i,
+		...station(u, v),
+		0,
+		h
+	]);
+	var stationIds = [
+		"201006.0161302",
+		"201006.0170812",
+		"201006.0170863",
+		"201006.0171125"
+	];
+	function replaceTurnaroundTile(tile) {
+		const sources = tile.buildings.filter((b) => stationIds.includes(b.id));
+		if (!sources.length) return tile;
+		return {
+			...tile,
+			turnaroundSources: sources,
+			buildings: tile.buildings.filter((b) => !stationIds.includes(b.id))
+		};
+	}
+	/** park-life/index.js: `const LAZY_M = 62, LAZY_EVERY = 3, FARTHER_M = 110, FARTHER_EVERY = 5;` (the headset's spacing here starts at near-crowd.js's FOLKS_M) */
+	var LAZY_EVERY = 3;
+	var FARTHER_M = 110;
+	var FARTHER_EVERY = 5;
+	/**
+	* A standing crowd. `spots`: [{ x, y, z, heading, seed }] as the game hands standingCrowd; `centre`: [x, z], its
+	* centre; `group`: { id, activity, venue } as a park group; `standInM`: see above; `floorAt(x, z)`: where a knocked
+	* person lands (main.js stepCrowds' floor); `ids`: the drive's one counter of crowd persons (near-crowd.js's module
+	* counter); `lazy`: the headset's spacing of far figures' poses (see step).
+	*/
+	function createStandingCrowd({ spots, centre, group, standInM = 0, floorAt = null, ids = crowdIds(), lazy = true }) {
+		const recorder = partRecorder(), meeting = createCrowdMeeting({
+			ids,
+			floorAt
+		});
+		const radius = 110;
+		const cast = spots.map((p, slot) => {
+			const m = crowdMember(p.seed, {
+				slot,
+				height: 1.56 + .28 * rand$1(p.seed, 1),
+				build: 1.4 * rand$1(p.seed, 2) - .7
+			});
+			return {
+				m,
+				wx: p.x,
+				wy: p.y,
+				wz: p.z,
+				wh: p.heading,
+				pose: stand(m.d)
+			};
+		});
+		const people = (t) => {
+			for (const e of cast) e.pose = alive$1(stand(e.m.d), t, e.m.seed);
+			return cast;
+		};
+		const mid = cast.reduce((a, e) => Math.hypot(e.wx - centre[0], e.wz - centre[1]) < Math.hypot(a.wx - centre[0], a.wz - centre[1]) ? e : a, cast[0]);
+		const layout = {
+			origin: [
+				centre[0],
+				mid ? mid.wy : 0,
+				centre[1]
+			],
+			members: restLayout(recorder, cast.map((e) => e.m), stand)
+		};
+		let drawnParts = standInM > 0 ? people(0).map((e) => drawFigure(recorder, e)) : cast.map(() => null);
+		let posedAt = cast.map(() => 0), close = false, shown = false, version = 0, frame = 0;
+		/**
+		* One frame: `seconds` the game's clock, `eye` the camera ({ x, y, z }). livingCrowd's step: live within 110 m of the
+		* centre, at rest as they stood when the camera goes. With `lazy` (the headset's budget), somebody beyond the persons'
+		* 70 m is posed again every third frame, beyond 110 m every fifth, spread by their place in the crowd and never held
+		* longer than that; all are posed on the first frame live.
+		*/
+		function step(seconds, eye) {
+			frame++;
+			const here = Math.hypot(eye.x - centre[0], eye.z - centre[1], Math.max(0, eye.y - 150)) < radius;
+			const drawn = here || standInM > 0 && Math.hypot(eye.x - centre[0], eye.z - centre[1]) < standInM;
+			if (drawn !== shown) {
+				shown = drawn;
+				version++;
+			}
+			if (here) {
+				meeting.begin();
+				const entries = people(seconds), parts = drawnParts.slice(), fresh = !close;
+				for (let i = 0; i < entries.length; i++) {
+					const e = entries[i];
+					e.dist = Math.hypot(e.wx - eye.x, e.wy + 1 - eye.y, e.wz - eye.z);
+					const flat = Math.hypot(e.wx - eye.x, e.wz - eye.z), every = flat > FARTHER_M ? FARTHER_EVERY : LAZY_EVERY;
+					if (lazy && !fresh && flat > NEAR_CROWD.folksM && (frame + i) % every && frame - posedAt[i] < every) {
+						if (e.m.person) e.m.person.fall = null;
+						continue;
+					}
+					posedAt[i] = frame;
+					parts[i] = drawFigure(recorder, meeting.meet(e, 0));
+				}
+				drawnParts = parts;
+			} else if (close) {
+				meeting.rest();
+				drawnParts = standInM > 0 ? people(seconds).map((e) => drawFigure(recorder, e)) : cast.map(() => null);
+			}
+			close = here;
+		}
+		return {
+			step,
+			/** The persons the car can knock over, as the last frame met them. */
+			folks: () => meeting.folks(),
+			/** How many are drawn now. */
+			count: () => shown ? cast.length : 0,
+			/** Whether they are live (the camera within 110 m of the centre). */
+			live: () => close,
+			get version() {
+				return version;
+			},
+			get cast() {
+				return cast;
+			},
+			centre,
+			/** The crowd as a park group (core/park-life.mjs info()), while the headset draws them; else null. */
+			group: () => shown ? {
+				id: group.id,
+				activity: group.activity,
+				venue: group.venue,
+				origin: layout.origin.map((v) => Math.round(v * 1e4) / 1e4),
+				members: layout.members
+			} : null,
+			/** This frame's parts, as core/park-life.mjs packed() writes a group's. */
+			packed: (out = [], from = 0) => shown ? packFigures(out, from, layout.members, drawnParts, layout.origin) : out,
+			/** The parts of this frame's figures in the world, [shape, X, Y, Z, P, colour] each (null for one not drawn): for tests. */
+			parts: () => drawnParts
+		};
+	}
+	//#endregion
+	//#region visionos/core/turnaround-crowd.mjs
+	var TURNAROUND_CROWD = Object.freeze({
+		/** near-crowd.js standingCrowd: `{ centre, radius: 110, far, on }`, the centre turnaround.js gives it (queue[4]). */
+		centre: queue[4],
+		radius: 110,
+		/** The headset's own: the queue is drawn while the cab is within this of its centre (the game draws its simple riders from anywhere). */
+		drawM: 300,
+		/** As a park group: the id after Aquatic Park's (9002), its activity and venue. */
+		group: 9003,
+		activity: "turnaround-queue",
+		venue: "queue"
+	});
+	/** turnaround.js queueRiders, word for word: [x, z, heading] every 1.2 m from 10.5 m to the head of the queue, between the two rails. */
+	function queueRiders(line = queue, start = 10.5, step = 1.2) {
+		const out = [];
+		let left = start, k = 0;
+		for (let i = 1; i < line.length; i++) {
+			const a = line[i - 1], b = line[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l;
+			for (; left < l; left += step, k++) {
+				const across = .42 + .36 * (k * 7919 % 13 / 12), jog = (k * 104729 % 11 / 10 - .5) * .3;
+				const x = a[0] + ux * (left + jog) - uz * across, z = a[1] + uz * (left + jog) + ux * across;
+				out.push([
+					x,
+					z,
+					Math.atan2(-ux, uz) + (k * 31 % 7 / 6 - .5) * .9
+				]);
+			}
+			left -= l;
+		}
+		return out;
+	}
+	/** The spots turnaround.js hands standingCrowd, on the game's ground there (addTurnaround: `meshGroundHeight(world,x,z)`). */
+	var turnaroundSpots = (ground) => queueRiders().map(([x, z, heading], i) => ({
+		x,
+		y: ground(x, z) + .38,
+		z,
+		heading,
+		seed: 52e3 + i * 1223
+	}));
+	/**
+	* The queue's riders. `ground(x, z)`: the game's ground there (the turnaround's own, meshGroundHeight); `floorAt(x, z)`:
+	* where a knocked rider lands (main.js stepCrowds' floor); `ids`: the drive's one counter of crowd persons
+	* (near-crowd.js's module counter); `lazy`: the headset's spacing of far figures' poses (core/standing-crowd.mjs).
+	* The figures stand in for the far riders wherever the cab is within TURNAROUND_CROWD.drawM of the queue.
+	*/
+	function createTurnaroundCrowd({ ground, floorAt = null, ids = crowdIds(), lazy = true }) {
+		const { centre, drawM, group, activity, venue } = TURNAROUND_CROWD;
+		return createStandingCrowd({
+			spots: turnaroundSpots(ground),
+			centre,
+			standInM: drawM,
+			floorAt,
+			ids,
+			lazy,
+			group: {
+				id: group,
+				activity,
+				venue
+			}
+		});
+	}
+	//#endregion
+	//#region waterfront/cable-car/route.mjs
+	var TRACK_OFFSET = 1.75;
+	var CABLE_SPEED = 4.25;
+	var NODES = Object.freeze({
+		powellEddy: "n50350000",
+		powellJackson: "n25049000",
+		powellWashington: "n25048000",
+		hydeJackson: "n25276000",
+		hydeWashington: "n25261000",
+		hydeBeach: "n30766000"
+	});
+	/** Named stops (longer dwell) by the cross street of the node the car stops before. */
+	var NAMED_STOPS = Object.freeze({
+		"Powell St": [
+			"O'Farrell St",
+			"Geary St",
+			"Post St",
+			"Sutter St",
+			"California St",
+			"Clay St"
+		],
+		"Hyde St": [
+			"Pacific Ave",
+			"Broadway",
+			"Vallejo St",
+			"Green St",
+			"Union St",
+			"Filbert St",
+			"Greenwich St",
+			"Lombard St",
+			"Chestnut St",
+			"North Point St",
+			"Washington St",
+			"Jackson St"
+		],
+		"Jackson St": [
+			"Mason St",
+			"Taylor St",
+			"Jones St",
+			"Leavenworth St"
+		],
+		"Washington St": [
+			"Leavenworth St",
+			"Jones St",
+			"Taylor St",
+			"Mason St"
+		]
+	});
+	var hyp = Math.hypot;
+	function unit(dx, dz) {
+		const l = hyp(dx, dz) || 1;
+		return [dx / l, dz / l];
+	}
+	/** The chain of edges of one street from node a to node b (breadth-first over that street). */
+	function streetChain(roads, name, from, to) {
+		const edges = roads.edges.filter((e) => e.name === name);
+		const at = /* @__PURE__ */ new Map();
+		for (const e of edges) for (const n of [e.a, e.b]) {
+			if (!at.has(n)) at.set(n, []);
+			at.get(n).push(e);
+		}
+		const prev = /* @__PURE__ */ new Map([[from, null]]), queue = [from];
+		while (queue.length) {
+			const n = queue.shift();
+			if (n === to) break;
+			for (const e of at.get(n) ?? []) {
+				const m = e.a === n ? e.b : e.a;
+				if (!prev.has(m)) {
+					prev.set(m, {
+						e,
+						n
+					});
+					queue.push(m);
+				}
+			}
+		}
+		if (!prev.has(to)) throw new Error(`no ${name} chain from ${from} to ${to}`);
+		const steps = [];
+		for (let n = to; prev.get(n); n = prev.get(n).n) steps.unshift({
+			edge: prev.get(n).e,
+			from: prev.get(n).n,
+			to: n
+		});
+		const points = [], nodes = [];
+		for (const { edge, from: a } of steps) {
+			const pts = edge.a === a ? edge.points : [...edge.points].reverse();
+			if (!points.length) {
+				points.push(pts[0]);
+				nodes.push({
+					node: a,
+					i: 0
+				});
+			}
+			for (let i = 1; i < pts.length; i++) points.push(pts[i]);
+			nodes.push({
+				node: edge.a === a ? edge.b : edge.a,
+				i: points.length - 1,
+				edge: edge.id
+			});
+		}
+		return {
+			points,
+			nodes,
+			steps
+		};
+	}
+	/** Offset a polyline to the right of travel by d (miter at the vertices). */
+	function offsetLine(points, d) {
+		if (!d) return points.map((p) => [p[0], p[1]]);
+		return points.map((p, i) => {
+			const a = points[Math.max(0, i - 1)], b = points[Math.min(points.length - 1, i + 1)];
+			const [tx, tz] = unit(b[0] - a[0], b[1] - a[1]);
+			return [p[0] - tz * d, p[1] + tx * d];
+		});
+	}
+	function lineMeet(a0, a1, b0, b1) {
+		const r = [a1[0] - a0[0], a1[1] - a0[1]], s = [b1[0] - b0[0], b1[1] - b0[1]];
+		const den = r[0] * s[1] - r[1] * s[0];
+		if (Math.abs(den) < 1e-6) return [(a1[0] + b0[0]) / 2, (a1[1] + b0[1]) / 2];
+		const t = ((b0[0] - a0[0]) * s[1] - (b0[1] - a0[1]) * s[0]) / den;
+		return [a0[0] + r[0] * t, a0[1] + r[1] * t];
+	}
+	/** Join polylines end to start; perpendicular joins meet where their lines cross. */
+	function joinLegs(legs) {
+		const out = [];
+		for (const leg of legs) {
+			const pts = leg.map((p) => [p[0], p[1]]);
+			if (out.length > 1 && pts.length > 1) {
+				const a0 = out[out.length - 2], a1 = out[out.length - 1], b0 = pts[0], b1 = pts[1];
+				const [ax, az] = unit(a1[0] - a0[0], a1[1] - a0[1]), [bx, bz] = unit(b1[0] - b0[0], b1[1] - b0[1]);
+				if (Math.abs(ax * bz - az * bx) > .35) {
+					out[out.length - 1] = lineMeet(a0, a1, b0, b1);
+					pts.shift();
+				} else if (hyp(a1[0] - b0[0], a1[1] - b0[1]) < .3) pts.shift();
+			}
+			out.push(...pts);
+		}
+		return out;
+	}
+	/** Round every vertex with a circular arc: radius `corner` at turns over 35°, else `bend`. */
+	function filletLine(points, corner = 10, bend = 60) {
+		const out = [points[0]];
+		for (let i = 1; i < points.length - 1; i++) {
+			const p = points[i], a = points[i - 1], b = points[i + 1];
+			const [ux, uz] = unit(p[0] - a[0], p[1] - a[1]), [vx, vz] = unit(b[0] - p[0], b[1] - p[1]);
+			const turn = Math.atan2(ux * vz - uz * vx, ux * vx + uz * vz);
+			if (Math.abs(turn) < .01) {
+				out.push(p);
+				continue;
+			}
+			const la = hyp(p[0] - a[0], p[1] - a[1]), lb = hyp(b[0] - p[0], b[1] - p[1]);
+			let r = Math.abs(turn) > .6 ? corner : bend;
+			let t = r * Math.tan(Math.abs(turn) / 2);
+			const lim = Math.min(la, lb) * .48;
+			if (t > lim) {
+				t = lim;
+				r = t / Math.tan(Math.abs(turn) / 2);
+			}
+			const n = Math.max(2, Math.ceil(Math.abs(turn) * r / 1.2));
+			const p0 = [p[0] - ux * t, p[1] - uz * t], p1 = [p[0] + vx * t, p[1] + vz * t];
+			let nx = -uz, nz = ux;
+			if (nx * vx + nz * vz < 0) {
+				nx = -nx;
+				nz = -nz;
+			}
+			const cx = p0[0] + nx * r, cz = p0[1] + nz * r;
+			const a0 = Math.atan2(p0[1] - cz, p0[0] - cx), a1 = Math.atan2(p1[1] - cz, p1[0] - cx);
+			const sweep = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0));
+			for (let k = 0; k <= n; k++) {
+				const ang = a0 + sweep * (k / n);
+				out.push([cx + Math.cos(ang) * r, cz + Math.sin(ang) * r]);
+			}
+		}
+		out.push(points[points.length - 1]);
+		return out;
+	}
+	/** Resample a polyline every `step` metres: { xs, zs, s, length }. */
+	function resample$1(points, step = 1) {
+		const cum = [0];
+		for (let i = 1; i < points.length; i++) cum.push(cum[i - 1] + hyp(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
+		const length = cum[cum.length - 1], n = Math.max(1, Math.round(length / step));
+		const xs = new Float64Array(n + 1), zs = new Float64Array(n + 1);
+		let j = 0;
+		for (let k = 0; k <= n; k++) {
+			const s = length * k / n;
+			while (j < cum.length - 2 && cum[j + 1] < s) j++;
+			const seg = cum[j + 1] - cum[j] || 1, t = Math.min(1, Math.max(0, (s - cum[j]) / seg));
+			xs[k] = points[j][0] + (points[j + 1][0] - points[j][0]) * t;
+			zs[k] = points[j][1] + (points[j + 1][1] - points[j][1]) * t;
+		}
+		return {
+			xs,
+			zs,
+			length,
+			step: length / n
+		};
+	}
+	function nearestIndex(path, x, z, from = 0, to = path.xs.length) {
+		let best = from, d = Infinity;
+		for (let i = from; i < to; i++) {
+			const e = (path.xs[i] - x) ** 2 + (path.zs[i] - z) ** 2;
+			if (e < d) {
+				d = e;
+				best = i;
+			}
+		}
+		return {
+			i: best,
+			d: Math.sqrt(d)
+		};
+	}
+	/** The default Hyde & Beach terminal tracks from waterfront/hyde-pier/turnaround-site.mjs. */
+	function hydeTerminal(site) {
+		return {
+			table: site.turntable,
+			arrive: [...site.tracks[1]].reverse(),
+			depart: site.tracks[0]
+		};
+	}
+	/**
+	* The whole line. roads: roads.json; ground(x,z): road height; site: { turntable, tracks }
+	* of the Hyde & Beach turnaround (waterfront/hyde-pier/turnaround-site.mjs).
+	*/
+	function buildCableRoute(roads, ground, site) {
+		const N = NODES, node = new Map(roads.nodes.map((n) => [n.id, n]));
+		const degree = /* @__PURE__ */ new Map();
+		for (const e of roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
+		const crossName = (id, street) => {
+			for (const e of roads.edges) if ((e.a === id || e.b === id) && e.name !== street) return e.name;
+			return null;
+		};
+		const chain = (name, a, b) => streetChain(roads, name, a, b);
+		const powellUp = chain("Powell St", N.powellEddy, N.powellJackson);
+		const jacksonW = chain("Jackson St", N.powellJackson, N.hydeJackson);
+		const hydeDown = chain("Hyde St", N.hydeJackson, N.hydeBeach);
+		const hydeUp = chain("Hyde St", N.hydeBeach, N.hydeWashington);
+		const washE = chain("Washington St", N.hydeWashington, N.powellWashington);
+		const powellDown = chain("Powell St", N.powellWashington, N.powellEddy);
+		const e0 = powellUp.points[0], e1 = powellUp.points[1];
+		const [px, pz] = unit(e0[0] - e1[0], e0[1] - e1[1]);
+		const powellTable = [e0[0] + px * 10, e0[1] + pz * 10];
+		const powellStub = [e0[0] + px * 3, e0[1] + pz * 3];
+		const term = hydeTerminal(site);
+		const trimFromEnd = (pts, metres) => {
+			const out = [...pts];
+			let left = metres;
+			while (out.length > 1 && left > 0) {
+				const a = out[out.length - 2], b = out[out.length - 1], l = hyp(b[0] - a[0], b[1] - a[1]);
+				if (l > left) {
+					const t = (l - left) / l;
+					out[out.length - 1] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+					break;
+				}
+				out.pop();
+				left -= l;
+			}
+			return out;
+		};
+		const trimFromStart = (pts, metres) => trimFromEnd([...pts].reverse(), metres).reverse();
+		const outbound = filletLine(joinLegs([
+			[powellTable, powellStub],
+			trimFromStart(offsetLine(powellUp.points, TRACK_OFFSET), 0),
+			offsetLine(jacksonW.points, 0),
+			trimFromEnd(offsetLine(hydeDown.points, TRACK_OFFSET), 30),
+			term.arrive,
+			[term.table]
+		]), 10, 60);
+		const inbound = filletLine(joinLegs([
+			term.depart,
+			trimFromStart(offsetLine(hydeUp.points, TRACK_OFFSET), 30),
+			offsetLine(washE.points, 0),
+			offsetLine(powellDown.points, TRACK_OFFSET),
+			[powellStub, powellTable]
+		]), 10, 60);
+		const out = resample$1(outbound, 1), back = resample$1(inbound, 1);
+		const total = out.xs.length + back.xs.length - 1;
+		const xs = new Float64Array(total), zs = new Float64Array(total), ys = new Float64Array(total);
+		xs.set(out.xs);
+		zs.set(out.zs);
+		xs.set(back.xs.subarray(1), out.xs.length);
+		zs.set(back.zs.subarray(1), out.xs.length);
+		const outLength = out.length, length = out.length + back.length;
+		const sAt = new Float64Array(total);
+		for (let i = 0; i < out.xs.length; i++) sAt[i] = i * out.step;
+		for (let i = 1; i < back.xs.length; i++) sAt[out.xs.length - 1 + i] = outLength + i * back.step;
+		const raw = Array.from(xs, (x, i) => ground(x, zs[i]));
+		for (let i = 0; i < total; i++) {
+			let sum = 0, n = 0;
+			for (let k = -2; k <= 2; k++) {
+				const j = i + k;
+				if (j < 0 || j >= total) continue;
+				sum += raw[j];
+				n++;
+			}
+			ys[i] = sum / n;
+		}
+		const path = {
+			xs,
+			zs,
+			ys,
+			s: sAt,
+			length,
+			outbound: outLength,
+			count: total
+		};
+		const crossings = [], stops = [], signals = [];
+		const legs = [
+			[
+				"Powell St",
+				powellUp,
+				0,
+				out.xs.length
+			],
+			[
+				"Jackson St",
+				jacksonW,
+				0,
+				out.xs.length
+			],
+			[
+				"Hyde St",
+				hydeDown,
+				0,
+				out.xs.length
+			],
+			[
+				"Hyde St",
+				hydeUp,
+				out.xs.length - 1,
+				total
+			],
+			[
+				"Washington St",
+				washE,
+				out.xs.length - 1,
+				total
+			],
+			[
+				"Powell St",
+				powellDown,
+				out.xs.length - 1,
+				total
+			]
+		];
+		for (const [street, c, from, to] of legs) c.nodes.forEach((n, k) => {
+			const p = node.get(n.node);
+			if (!p || (degree.get(n.node) ?? 0) < 3) return;
+			const hit = nearestIndex(path, p.x, p.z, from, to);
+			if (hit.d > 12) return;
+			const s = sAt[hit.i], cross = crossName(n.node, street);
+			if (crossings.some((c2) => Math.abs(c2.s - s) < 4)) return;
+			crossings.push({
+				s,
+				node: n.node,
+				street,
+				cross,
+				x: p.x,
+				z: p.z
+			});
+			const approach = k > 0 ? c.nodes[k].edge : null;
+			const stopAt = s - 11.5;
+			if (stopAt > (from === 0 ? 0 : outLength) + 20 && approach && /( St| Ave|Broadway)$/.test(cross ?? "")) {
+				const named = (NAMED_STOPS[street] ?? []).includes(cross);
+				stops.push({
+					s: stopAt,
+					node: n.node,
+					edge: approach,
+					street,
+					cross,
+					dwell: named ? 9 : 3.5,
+					named
+				});
+				signals.push({
+					s: stopAt,
+					node: n.node,
+					edge: approach
+				});
+			}
+		});
+		crossings.sort((a, b) => a.s - b.s);
+		stops.sort((a, b) => a.s - b.s);
+		signals.sort((a, b) => a.s - b.s);
+		return {
+			path,
+			crossings,
+			stops,
+			signals,
+			tables: [{
+				id: "powell",
+				name: "Powell & Market",
+				s: 0,
+				x: powellTable[0],
+				z: powellTable[1],
+				y: ground(...powellTable)
+			}, {
+				id: "hyde",
+				name: "Hyde & Beach",
+				s: outLength,
+				x: term.table[0],
+				z: term.table[1],
+				y: ground(...term.table)
+			}],
+			length,
+			outbound: outLength,
+			legs: legs.map(([street, c]) => ({
+				street,
+				from: c.nodes[0].node,
+				to: c.nodes.at(-1).node,
+				length: c.points.length
+			}))
+		};
+	}
+	/** Index and fraction of cycle distance s (wrapped). */
+	function locate(path, s) {
+		const L = path.length;
+		s = (s % L + L) % L;
+		let lo = 0, hi = path.count - 1;
+		while (hi - lo > 1) {
+			const m = lo + hi >> 1;
+			if (path.s[m] <= s) lo = m;
+			else hi = m;
+		}
+		const seg = path.s[hi] - path.s[lo] || 1;
+		return {
+			i: lo,
+			j: hi,
+			t: Math.min(1, Math.max(0, (s - path.s[lo]) / seg)),
+			s
+		};
+	}
+	/** World point at cycle distance s: { x, y, z }. */
+	function pointAt(route, s) {
+		const p = route.path, { i, j, t } = locate(p, s);
+		return {
+			x: p.xs[i] + (p.xs[j] - p.xs[i]) * t,
+			y: p.ys[i] + (p.ys[j] - p.ys[i]) * t,
+			z: p.zs[i] + (p.zs[j] - p.zs[i]) * t
+		};
+	}
+	/**
+	* A car's pose at s: centre on the slot, heading from its two trucks (2.2 m either side),
+	* pitch from the rail heights under the trucks. The trucks never straddle a table cusp.
+	*/
+	function poseAt(route, s, half = 2.2) {
+		const L = route.length, out = route.outbound;
+		let s0 = s - half, s1 = s + half;
+		const legStart = s < out ? 0 : out, legEnd = s < out ? out : L;
+		if (s0 < legStart) {
+			s0 = legStart;
+			s1 = legStart + 2 * half;
+		}
+		if (s1 > legEnd) {
+			s1 = legEnd;
+			s0 = legEnd - 2 * half;
+		}
+		const a = pointAt(route, s0), b = pointAt(route, s1), c = pointAt(route, s);
+		const dx = b.x - a.x, dz = b.z - a.z, l = hyp(dx, dz) || 1;
+		const heading = Math.atan2(dx, -dz);
+		return {
+			x: c.x,
+			y: (a.y + b.y) / 2,
+			z: c.z,
+			heading,
+			pitch: Math.atan2(b.y - a.y, l),
+			tx: dx / l,
+			tz: dz / l
+		};
+	}
+	//#endregion
+	//#region waterfront/cable-car/service.mjs
+	var SERVICE = Object.freeze({
+		cableSpeed: CABLE_SPEED,
+		accel: .55,
+		brake: 1,
+		maxBrake: 2.8,
+		gap: 14.5,
+		zone: 46,
+		halfLength: 4.3,
+		halfWidth: 1.22,
+		clearance: 1.75,
+		lookahead: 34,
+		settle: 3,
+		turn: 22,
+		board: 18
+	});
+	var clamp$5 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var wrap$5 = (s, L) => (s % L + L) % L;
+	var curve = (d, b) => Math.sqrt(Math.max(0, 2 * b * d));
+	/** Cars spaced evenly round the cycle; the first stands on the Hyde & Beach table. */
+	function initialCableState(route, { cars = 6 } = {}) {
+		const L = route.length, list = [];
+		for (let k = 0; k < cars; k++) {
+			const s = wrap$5(route.outbound + k * L / cars, L);
+			list.push(carAt(route, k + 1, s));
+		}
+		return {
+			tick: 0,
+			cars: list,
+			holds: {
+				signal: 0,
+				car: 0,
+				zone: 0,
+				obstacle: 0
+			}
+		};
+	}
+	/** One car at cycle distance s (snapped onto a table when within 2 m of one). */
+	function carAt(route, id, s, turn = null) {
+		const L = route.length;
+		const table = route.tables.find((t) => Math.min(Math.abs(wrap$5(s - t.s, L)), Math.abs(wrap$5(t.s - s, L))) < 2);
+		const car = {
+			id,
+			s: table ? table.s === 0 ? L : table.s : s,
+			v: table ? 0 : CABLE_SPEED,
+			mode: "run",
+			t: 0,
+			served: -1,
+			hold: "",
+			bell: 0,
+			clack: 0,
+			table: null,
+			gripped: true
+		};
+		if (table) {
+			car.mode = "table";
+			car.table = {
+				id: table.id,
+				phase: turn === null ? "settle" : "turn",
+				t: turn === null ? SERVICE.settle : SERVICE.turn * (1 - turn),
+				turn: turn ?? 0
+			};
+		}
+		return car;
+	}
+	/** Arrival and departure headings at each table (the car turns from one to the other). */
+	function tableHeadings(route) {
+		const out = {};
+		for (const t of route.tables) {
+			const arrive = t.s === 0 ? route.length - .01 : t.s - .01, depart = t.s === 0 ? .01 : t.s + .01;
+			out[t.id] = {
+				arrive: poseAt(route, arrive).heading,
+				depart: poseAt(route, depart).heading
+			};
+		}
+		return out;
+	}
+	/** Turn progress (0..1) eased as two people push: slow start, steady walk, slow stop. */
+	var easeTurn = (u) => u * u * (3 - 2 * u);
+	/** A car's world pose: on a table the heading follows the turn. */
+	function cablePose(route, car, headings = tableHeadings(route)) {
+		if (car.mode === "table") {
+			const t = route.tables.find((k) => k.id === car.table.id), h = headings[t.id];
+			const base = poseAt(route, car.table.id === "powell" ? .01 : t.s + .01);
+			let sweep = wrap$5(h.depart - h.arrive, Math.PI * 2);
+			if (sweep < .3) sweep += Math.PI * 2;
+			const heading = h.arrive + sweep * easeTurn(car.table.turn);
+			return {
+				...base,
+				x: t.x,
+				z: t.z,
+				heading,
+				pitch: 0,
+				tx: Math.sin(heading),
+				tz: -Math.cos(heading),
+				turning: car.table.phase === "turn"
+			};
+		}
+		return poseAt(route, car.s);
+	}
+	function nextStop(route, car) {
+		const stops = route.stops;
+		for (let k = 0; k < stops.length; k++) {
+			if (k === car.served) continue;
+			if (stops[k].s > car.s - .35) return k;
+		}
+		return -1;
+	}
+	function zoneOf(route, s) {
+		const L = route.length;
+		for (const t of route.tables) if (Math.min(wrap$5(s - t.s, L), wrap$5(t.s - s, L)) <= SERVICE.zone) return t.id;
+		return null;
+	}
+	/**
+	* Distance along the path to the first obstacle on the rails ahead, or Infinity.
+	* obstacles: [{ x, z, r }] (r: the obstacle's half size).
+	*/
+	function obstacleAhead(route, car, pose, obstacles, reach) {
+		let best = Infinity;
+		const near = obstacles.filter((o) => Math.abs(o.x - pose.x) < reach + 6 && Math.abs(o.z - pose.z) < reach + 6);
+		if (!near.length) return best;
+		const L = route.length;
+		const legEnd = car.s <= route.outbound ? route.outbound : L;
+		for (let d = SERVICE.halfLength - 1; d <= reach; d += 1.25) {
+			if (car.s + d > legEnd + .5) break;
+			const p = poseAt(route, wrap$5(car.s + d, L));
+			for (const o of near) {
+				const dx = o.x - p.x, dz = o.z - p.z;
+				const across = Math.abs(dx * -p.tz + dz * p.tx), along = dx * p.tx + dz * p.tz;
+				if (across < SERVICE.clearance + (o.r ?? .3) && Math.abs(along) < .8 + (o.r ?? .3)) best = Math.min(best, d - SERVICE.halfLength);
+			}
+			if (best < Infinity) break;
+		}
+		return best;
+	}
+	/**
+	* One fixed tick. input: { dt, vehicles: [{x,z,r}], people: [{x,z}], aspect(node, edge) ->
+	* 'green' | 'yellow' | 'red' | null, driven: { id, grip, brake } | null }.
+	*/
+	/** A race's hold on the street: looked for this far past the braking distance, this far ahead of a stop; stopped this far short (m). */
+	var CABLE_HOLD = Object.freeze({
+		look: 30,
+		dwell: 40,
+		short: 6
+	});
+	/** Metres from the car's grip to the first point `held` along its line, within `reach`; Infinity if none. */
+	function cableHeldAhead(route, s, reach, held) {
+		for (let d = 0; d <= reach; d += 4) {
+			const p = poseAt(route, ((s + d) % route.length + route.length) % route.length);
+			if (held(p.x, p.z)) return d;
+		}
+		return Infinity;
+	}
+	/**
+	* True when a car's grip or its rear half (grip − SERVICE.halfLength) stands where `held` is true: a car a
+	* race finds on its course (race/hills.mjs) drives on out of it on its own line, past its stops and
+	* signals, and only then waits. (A car stopped short of the course has only its nose near it: it waits.)
+	*/
+	function cableInHold(route, s, held) {
+		for (let d = -SERVICE.halfLength; d <= 1e-9; d += SERVICE.halfLength / 4) {
+			const p = poseAt(route, ((s + d) % route.length + route.length) % route.length);
+			if (held(p.x, p.z)) return true;
+		}
+		return false;
+	}
+	function stepCableCars(route, state, input = {}) {
+		const { dt = 1 / 60, vehicles = [], people = [], aspect = () => null, driven = null, held = null } = input;
+		const L = route.length, S = SERVICE;
+		const holds = { ...state.holds };
+		const order = state.cars.map((c, i) => ({
+			c,
+			i
+		})).sort((a, b) => a.c.s - b.c.s);
+		const obstacles = vehicles.concat(people.map((p) => ({
+			x: p.x,
+			z: p.z,
+			r: .35
+		})));
+		const cars = state.cars.map((c) => ({
+			...c,
+			table: c.table && { ...c.table }
+		}));
+		const zones = {};
+		for (const c of state.cars) {
+			const z = zoneOf(route, c.s);
+			if (z) (zones[z] ??= []).push(c.id);
+		}
+		order.forEach(({ c: before, i }, k) => {
+			const car = cars[i];
+			const ahead = order[(k + 1) % order.length].c;
+			let gap = order.length > 1 ? wrap$5(ahead.s - before.s, L) : Infinity;
+			if (order.length > 1 && gap === 0) gap = L;
+			const player = driven && driven.id === car.id ? driven : null;
+			car.hold = "";
+			if (car.mode === "table") {
+				const tb = car.table;
+				tb.t -= dt;
+				if (tb.phase === "turn") tb.turn = clamp$5(1 - tb.t / S.turn, 0, 1);
+				if (tb.t <= 0) {
+					if (tb.phase === "settle") {
+						tb.phase = "turn";
+						tb.t = S.turn;
+					} else if (tb.phase === "turn") {
+						tb.phase = "board";
+						tb.t = S.board;
+						tb.turn = 1;
+					} else {
+						car.mode = "run";
+						car.s = tb.id === "powell" ? .02 : route.outbound + .02;
+						car.table = null;
+						car.v = 0;
+						car.served = -1;
+						car.bell += 2;
+					}
+				}
+				return;
+			}
+			const inside = Boolean(held) && !player && cableInHold(route, car.s, held);
+			if (car.mode === "dwell") {
+				car.t -= dt;
+				if (inside) {
+					car.mode = "run";
+					car.hold = "clearing";
+					car.bell += 2;
+					return;
+				}
+				const stop = route.stops[car.served];
+				const red = stop && signalRed(aspect, stop, 0, 0);
+				if (red) {
+					car.hold = "signal";
+					holds.signal++;
+				}
+				const raced = held && cableHeldAhead(route, car.s, CABLE_HOLD.dwell, held) < Infinity;
+				if (raced) car.hold = "race";
+				if (car.t <= 0 && !red && !raced && gap - S.gap > 1) {
+					car.mode = "run";
+					car.bell += 2;
+				}
+				return;
+			}
+			const pose = poseAt(route, wrap$5(car.s, L));
+			const limits = [];
+			const want = player ? player.grip ? S.cableSpeed : 0 : S.cableSpeed;
+			limits.push([want, player ? player.brake ? "brake" : player.grip ? "" : "released" : ""]);
+			const legEnd = car.s < route.outbound ? route.outbound : L;
+			const toTable = legEnd - car.s;
+			limits.push([curve(toTable - .05, S.brake) + (toTable > .4 ? .15 : 0), "table"]);
+			const k2 = nextStop(route, car);
+			const stop = k2 >= 0 ? route.stops[k2] : null;
+			if (stop && !player && !inside && stop.s < legEnd) limits.push([curve(stop.s - car.s, S.brake) + .12, "stop"]);
+			if (gap < Infinity) limits.push([curve(gap - S.gap, S.brake), "car"]);
+			if (held && !inside) {
+				const d = cableHeldAhead(route, car.s, car.v * car.v / (2 * S.brake) + CABLE_HOLD.look, held);
+				if (d < Infinity) limits.push([curve(d - CABLE_HOLD.short, S.brake), "race"]);
+			}
+			const entering = route.tables.map((t) => {
+				return {
+					t,
+					d: (t.s === 0 ? L : t.s) - S.zone - car.s
+				};
+			}).find((e) => e.d > -.5 && e.d < 60);
+			if (entering && (zones[entering.t.id] ?? []).some((id) => id !== car.id)) limits.push([curve(entering.d - .5, S.brake), "zone"]);
+			for (const sg of inside ? [] : route.signals) {
+				const d = sg.s - car.s;
+				if (d < -.3 || d > 70) continue;
+				if (signalRed(aspect, sg, d, car.v)) {
+					limits.push([curve(d, S.brake), "signal"]);
+					break;
+				}
+			}
+			const reach = Math.min(S.lookahead, car.v * car.v / (2 * S.brake) + 12);
+			const obstacle = obstacleAhead(route, car, pose, obstacles, reach);
+			if (obstacle < Infinity) limits.push([curve(obstacle - 2.5, S.maxBrake), "obstacle"]);
+			let target = Infinity, why = "";
+			for (const [v, w] of limits) if (v < target) {
+				target = v;
+				why = w;
+			}
+			target = Math.max(0, target);
+			const brakeHard = why === "obstacle" || why === "car" || why === "zone";
+			if (player?.brake) target = Math.min(target, Math.max(0, car.v - S.brake * dt));
+			car.v = car.v < target ? Math.min(target, car.v + S.accel * dt) : Math.max(target, car.v - (brakeHard ? S.maxBrake : S.brake * 1.6) * dt);
+			if (target < .05 && why && why !== "stop" && why !== "table" && why !== "") {
+				car.hold = why;
+				if (holds[why] !== void 0 && car.v < .05) holds[why]++;
+			}
+			const prev = car.s;
+			let next = car.s + car.v * dt;
+			if (inside) car.hold = "clearing";
+			if (stop && !player && !inside && prev <= stop.s && next >= stop.s - .3 && car.v < .5) {
+				next = stop.s;
+				car.v = 0;
+				car.mode = "dwell";
+				car.t = stop.dwell;
+				car.served = k2;
+			} else if (stop && next > stop.s + .3) car.served = k2;
+			if (next >= legEnd - .3 && car.v < .6) {
+				next = legEnd;
+				car.v = 0;
+				car.mode = "table";
+				car.table = {
+					id: route.tables.find((tb) => (tb.s === 0 ? L : tb.s) === legEnd).id,
+					phase: "settle",
+					t: S.settle,
+					turn: 0
+				};
+			}
+			if (gap < Infinity) next = Math.min(next, prev + Math.max(0, gap - S.gap));
+			next = Math.min(next, legEnd);
+			for (const cr of route.crossings) if (prev + 2.2 < cr.s && next + 2.2 >= cr.s) car.clack++;
+			car.s = next;
+			if (car.mode === "table" && car.table.id === "powell") car.s = L;
+			car.gripped = car.v > .1 || (player ? player.grip : true);
+		});
+		return {
+			tick: state.tick + 1,
+			cars,
+			holds
+		};
+	}
+	function signalRed(aspect, sg, d, v) {
+		const a = aspect(sg.node, sg.edge);
+		if (a === "red") return true;
+		return a === "yellow" && v * v / (2 * SERVICE.brake) < d + .5;
+	}
+	//#endregion
+	//#region visionos/core/base64.mjs
+	var ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+	var VALUE = new Map([...ALPHABET].map((c, i) => [c, i]));
+	function invalid(message) {
+		const error = new Error(message);
+		error.name = "InvalidCharacterError";
+		return error;
+	}
+	/** btoa: a string of code units 0 to 255 as base64, padded with '='. */
+	function btoa$1(data) {
+		const s = String(data);
+		let out = "";
+		for (let i = 0; i < s.length; i += 3) {
+			const a = s.charCodeAt(i), b = i + 1 < s.length ? s.charCodeAt(i + 1) : 0, c = i + 2 < s.length ? s.charCodeAt(i + 2) : 0;
+			if (a > 255 || b > 255 || c > 255) throw invalid("The string to be encoded contains characters outside of the Latin1 range.");
+			const n = a << 16 | b << 8 | c;
+			out += ALPHABET[n >> 18 & 63] + ALPHABET[n >> 12 & 63] + (i + 1 < s.length ? ALPHABET[n >> 6 & 63] : "=") + (i + 2 < s.length ? ALPHABET[n & 63] : "=");
+		}
+		return out;
+	}
+	/** atob: base64 (whitespace ignored, padding optional) as a string of code units 0 to 255. */
+	function atob$1(data) {
+		let s = String(data).replace(/[\t\n\f\r ]/g, "");
+		if (s.length % 4 === 0) s = s.replace(/={1,2}$/, "");
+		if (s.length % 4 === 1) throw invalid("The string to be decoded is not correctly encoded.");
+		let out = "", buffer = 0, bits = 0;
+		for (const c of s) {
+			const v = VALUE.get(c);
+			if (v === void 0) throw invalid("The string to be decoded is not correctly encoded.");
+			buffer = buffer << 6 | v;
+			bits += 6;
+			if (bits >= 8) {
+				bits -= 8;
+				out += String.fromCharCode(buffer >> bits & 255);
+				buffer &= (1 << bits) - 1;
+			}
+		}
+		return out;
+	}
+	//#endregion
+	//#region visionos/core/cable-cars.mjs
+	/**
+	* index.js's distances (`const NEAR_M = 170, PEOPLE_M = 140, VIEW_M = 1400`: the near car within
+	* nearM of the viewer, its riders, crews and the waiting lines within peopleM, the line drawn at all
+	* while the viewer is within viewM of its slot), main.js's reach for the points the traffic gives
+	* way to (`Math.abs(p.x - car.x) < 260 && Math.abs(p.z - car.z) < 260`), and model.js's car
+	* (`CAR`: height) and index.js's ROOF_CLEAR (a body this far over the roof passes above it).
+	*/
+	var CABLE_CARS = Object.freeze({
+		nearM: 170,
+		peopleM: 140,
+		viewM: 1400,
+		yieldM: 260,
+		carHeight: 3.2,
+		roofClear: .1
+	});
+	/**
+	* Each car in cableCarsPacked(), as index.js draws it: its body on the slot (cablePose, lifted by
+	* makeLift), `inbound` (1 when it shows the Powell & Market board: on a table, the leg it leaves on
+	* once it has turned), `pushing` (1 while the crew push it round on a table: its gripman and
+	* conductor step off and two crew push at its ends), `table` (the table it stands on, an index in
+	* CABLE_CAR_TABLES, or -1) and its speed.
+	*/
+	var CABLE_CAR_FIELDS = Object.freeze([
+		"x",
+		"y",
+		"z",
+		"heading",
+		"pitch",
+		"inbound",
+		"pushing",
+		"table",
+		"v"
+	]);
+	var CABLE_CAR_TABLES = Object.freeze(["powell", "hyde"]);
+	/**
+	* index.js's people (draw: `addPerson(kind, matrix, clothes, skin, idx)`), each one of model.js's two
+	* figures (`personParts`: standing, seated) tinted by two colours: `clothes`, a place in model.js's
+	* CLOTHES or CABLE_PEOPLE.uniform for UNIFORM (the gripman, the conductor and the table crews), and
+	* `skin`, a place in SKIN. A car's riders stand in its frame (`riderLayout`, the same for a car
+	* every tick): `crew` 1 for the gripman and the conductor, who step off while the car is pushed
+	* round on a table. The waiting lines stand where the line's record puts them; the crews pushing a
+	* car round and those idle at a table's edge change with the tick (cableCarCrew), each drawn while
+	* its anchor (ax, az: the car pushed, the table, or the person in line) is within peopleM.
+	*/
+	var CABLE_PEOPLE = Object.freeze({
+		kinds: Object.freeze(["stand", "sit"]),
+		clothes: 10,
+		skin: 6,
+		uniform: 10
+	});
+	var CABLE_RIDER_FIELDS = Object.freeze([
+		"kind",
+		"x",
+		"y",
+		"z",
+		"yaw",
+		"clothes",
+		"skin",
+		"crew"
+	]);
+	var CABLE_QUEUE_FIELDS = Object.freeze([
+		"x",
+		"y",
+		"z",
+		"yaw",
+		"clothes",
+		"skin"
+	]);
+	var CABLE_CREW_FIELDS = Object.freeze([
+		"clothes",
+		"skin",
+		"x",
+		"y",
+		"z",
+		"yaw",
+		"pitch",
+		"ax",
+		"az"
+	]);
+	/** index.js makeLift: the rail top over the drawn ground, the street or the raised Hyde & Beach platform. */
+	function makeLift(site) {
+		const [hx, hz] = site.turntable;
+		return (x, z) => {
+			const d = Math.hypot(x - hx, z - hz);
+			return .245 + .205 * (d < 44 ? 1 : d > 60 ? 0 : 1 - (d - 44) / 16);
+		};
+	}
+	/** index.js hash: a car's riders, picked by its id and their place. */
+	function hash$3(a, b) {
+		let h = a * 374761393 + b * 668265263 >>> 0;
+		h = Math.imul(h ^ h >>> 13, 1274126177) >>> 0;
+		return (h >>> 8) / 16777216;
+	}
+	/** index.js riderLayout: riders of one car in local coordinates, [kind, x, y, z, yaw, role]. */
+	function riderLayout(id) {
+		const out = [[
+			"stand",
+			0,
+			.72,
+			-2.32,
+			0,
+			"gripman"
+		], [
+			"stand",
+			.38,
+			.72,
+			3.78,
+			-Math.PI / 2,
+			"conductor"
+		]];
+		let k = 0;
+		for (const s of [-1, 1]) {
+			for (const z of [
+				-3.55,
+				-2.95,
+				-2.35,
+				-1.75,
+				-1.15
+			]) if (hash$3(id, k++) < .72) out.push([
+				"sit",
+				s * .98,
+				1.08,
+				z,
+				s > 0 ? -Math.PI / 2 : Math.PI / 2,
+				"rider"
+			]);
+			for (const z of [
+				-3.25,
+				-1.95,
+				-.85,
+				3.25
+			]) if (hash$3(id, k++) < .55) out.push([
+				"stand",
+				s * 1.43,
+				.49,
+				z,
+				s > 0 ? -Math.PI / 2 + .5 * s : Math.PI / 2 + .5 * s,
+				"board"
+			]);
+		}
+		return out;
+	}
+	/**
+	* CABLE_RIDER_FIELDS of car `id`'s riders, as index.js draw tints them: the gripman and the
+	* conductor in UNIFORM, the others `CLOTHES[(c.id * 7 + k * 3) % CLOTHES.length]`, each
+	* `SKIN[(c.id * 5 + k) % SKIN.length]` (k: the rider's place in the layout).
+	*/
+	function cableRiders(id) {
+		const out = [];
+		riderLayout(id).forEach(([kind, x, y, z, yaw, role], k) => {
+			const uniform = role === "gripman" || role === "conductor";
+			out.push(CABLE_PEOPLE.kinds.indexOf(kind), x, y, z, yaw, uniform ? CABLE_PEOPLE.uniform : (id * 7 + k * 3) % CABLE_PEOPLE.clothes, (id * 5 + k) % CABLE_PEOPLE.skin, uniform ? 1 : 0);
+		});
+		return out;
+	}
+	/** index.js's waiting lines as it lays them out, word for word: [{ x, z, y, yaw }], before draw turns each. */
+	function queuePoints(route, site, ground) {
+		const queues = [];
+		{
+			const q = site.queue;
+			let left = .4, made = 0;
+			for (let i = 1; i < q.length && made < 11; i++) {
+				const a = q[i - 1], b = q[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+				const ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l;
+				for (; left < l && made < 11; left += .92, made++) {
+					const x = a[0] + ux * left - uz * .75, z = a[1] + uz * left + ux * .75;
+					queues.push({
+						x,
+						z,
+						y: ground(x, z) + .38,
+						yaw: -Math.atan2(-ux, uz)
+					});
+				}
+				left -= l;
+			}
+			const pt = route.tables.find((t) => t.id === "powell"), p = poseAt(route, 6);
+			for (let k = 0; k < 9; k++) {
+				const x = pt.x - p.tz * -7.2 + p.tx * (2 + k * .9), z = pt.z + p.tx * -7.2 + p.tz * (2 + k * .9);
+				queues.push({
+					x,
+					z,
+					y: ground(x, z) + .2,
+					yaw: -Math.atan2(-p.tx, p.tz)
+				});
+			}
+		}
+		return queues;
+	}
+	/**
+	* The waiting lines as index.js lays them out (CABLE_QUEUE_FIELDS: at most 11 along the Hyde &
+	* Beach queue rail, nine on the west side of Powell at Market), on main.js's ground, each turned as
+	* draw turns it (`qp.yaw + Math.sin(k * 2.3) * 0.4`) and tinted `CLOTHES[(k * 3 + 1) % ...]`,
+	* `SKIN[(k * 2) % ...]`.
+	*/
+	function cableQueues(route, site, ground) {
+		const queues = queuePoints(route, site, ground);
+		const out = [];
+		queues.forEach((qp, k) => out.push(qp.x, qp.y, qp.z, qp.yaw + Math.sin(k * 2.3) * .4, (k * 3 + 1) % CABLE_PEOPLE.clothes, k * 2 % CABLE_PEOPLE.skin));
+		return out;
+	}
+	var atobOf = () => typeof globalThis.atob === "function" ? globalThis.atob : atob$1;
+	var btoaOf = () => typeof globalThis.btoa === "function" ? globalThis.btoa : btoa$1;
+	/** A Float64Array as base64 of its little-endian bytes (exactly: every double as it is). */
+	function doublesToBase64(values) {
+		const bytes = new Uint8Array(Float64Array.from(values).buffer);
+		let text = "";
+		for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+		return btoaOf()(text);
+	}
+	function base64ToDoubles(text) {
+		const raw = atobOf()(text), bytes = new Uint8Array(raw.length);
+		for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+		return new Float64Array(bytes.buffer);
+	}
+	/**
+	* The slice's record of the line: route.mjs buildCableRoute's own result, its path as doubles, and
+	* for each signal the phase group main.js's intersections give its approach (traffic-signals.ts
+	* signalAspect: `control.approaches.get(edge)`, `control.groupCount`, `control.greenSeconds`), or
+	* null where the junction has none (signalAspect answers null there).
+	*/
+	function cableLineRecord(route, controls, ground) {
+		const p = route.path;
+		return {
+			source: "waterfront/cable-car/route.mjs buildCableRoute(roads, ground, site), main.js: ground roadGround, site hyde-pier/turnaround-site.mjs",
+			path: {
+				xs: doublesToBase64(p.xs),
+				zs: doublesToBase64(p.zs),
+				ys: doublesToBase64(p.ys),
+				s: doublesToBase64(p.s),
+				length: p.length,
+				outbound: p.outbound,
+				count: p.count
+			},
+			crossings: route.crossings,
+			stops: route.stops,
+			signals: route.signals,
+			tables: route.tables,
+			length: route.length,
+			outbound: route.outbound,
+			legs: route.legs,
+			phases: route.signals.map((sg) => {
+				const control = controls?.get(sg.node), group = control?.approaches.get(sg.edge);
+				return control && group !== void 0 ? {
+					group,
+					groupCount: control.groupCount,
+					...control.greenSeconds !== void 0 ? { greenSeconds: control.greenSeconds } : {}
+				} : null;
+			}),
+			queues: cableQueues(route, turnaround_site_exports, ground)
+		};
+	}
+	/** The line from a slice's record: { route (as buildCableRoute gives it), phases }. */
+	function restoreCableLine(record) {
+		const p = record.path;
+		return {
+			route: {
+				path: {
+					xs: base64ToDoubles(p.xs),
+					zs: base64ToDoubles(p.zs),
+					ys: base64ToDoubles(p.ys),
+					s: base64ToDoubles(p.s),
+					length: p.length,
+					outbound: p.outbound,
+					count: p.count
+				},
+				crossings: record.crossings,
+				stops: record.stops,
+				signals: record.signals,
+				tables: record.tables,
+				length: record.length,
+				outbound: record.outbound,
+				legs: record.legs
+			},
+			phases: record.phases,
+			queues: record.queues
+		};
+	}
+	/** The line on a whole city, as main.js builds it: `createCablecars(scene, { roads, ground, site: turnaroundSite, ... })`. */
+	function cityCableLine(roads, ground, controls) {
+		return restoreCableLine(cableLineRecord(buildCableRoute(roads, ground, turnaround_site_exports), controls, ground));
+	}
+	/**
+	* The service as index.js runs it. line: { route, phases } (restoreCableLine or cityCableLine);
+	* ground(x, z): main.js `ground` (roadGround), for the roof a body may pass over.
+	*/
+	function createCableCars(line, { ground }) {
+		const { route, phases } = line;
+		const lift = makeLift(turnaround_site_exports);
+		const headings = tableHeadings(route);
+		const phaseOf = new Map(route.signals.map((sg, i) => [sg.node + "|" + sg.edge, phases[i]]));
+		const aspectAt = (tick) => (node, edge) => {
+			const phase = phaseOf.get(node + "|" + edge);
+			return phase ? signalPhase(node, phase.group, tick, phase.groupCount, phase.greenSeconds).aspect : null;
+		};
+		let state = initialCableState(route, { cars: 6 }), railHold = null, events = [], time = 0;
+		const lastBell = /* @__PURE__ */ new Map(), lastClack = /* @__PURE__ */ new Map();
+		const tablesTurn = {};
+		const P = route.path;
+		const poseOf = (c) => {
+			const p = cablePose(route, c, headings);
+			return {
+				...p,
+				y: p.y + lift(p.x, p.z)
+			};
+		};
+		let poseState = null, poseList = [];
+		function poses() {
+			if (poseState !== state) {
+				poseList = state.cars.map(poseOf);
+				poseState = state;
+			}
+			return poseList;
+		}
+		const turnTables = () => {
+			const list = poses();
+			state.cars.forEach((c, i) => {
+				if (c.mode === "table") tablesTurn[c.table.id] = list[i].heading;
+			});
+		};
+		turnTables();
+		function trackDistance(x, z) {
+			let best = Infinity;
+			for (let i = 0; i < P.count; i += 6) {
+				const d = (P.xs[i] - x) ** 2 + (P.zs[i] - z) ** 2;
+				if (d < best) best = d;
+			}
+			return Math.sqrt(best);
+		}
+		function trackWithin(x, z, m) {
+			const m2 = m * m;
+			for (let i = 0; i < P.count; i += 6) if ((P.xs[i] - x) ** 2 + (P.zs[i] - z) ** 2 < m2) return true;
+			return false;
+		}
+		return {
+			route,
+			get state() {
+				return state;
+			},
+			lift,
+			/** CABLE_QUEUE_FIELDS for each of the waiting lines (the line's record; none in an old one). */
+			queues: line.queues ?? [],
+			/** index.js nearby: fixed circles for the cab's step, each car within reach (rail-bound, it does not yield). */
+			nearby(point) {
+				const out = [];
+				for (const p of poses()) {
+					if (Math.abs(p.x - point.x) > 30 || Math.abs(p.z - point.z) > 30) continue;
+					for (const a of [
+						-3.15,
+						-1.05,
+						1.05,
+						3.15
+					]) {
+						const x = p.x + p.tx * a, z = p.z + p.tz * a;
+						if (point.y !== void 0 && point.y > ground(x, z) + lift(x, z) + CABLE_CARS.carHeight + CABLE_CARS.roofClear) continue;
+						out.push({
+							x,
+							z,
+							r: 1.24,
+							person: false
+						});
+					}
+				}
+				return out;
+			},
+			/** index.js yieldPoints: points along each car body for traffic to yield to (as it yields to people). */
+			yieldPoints() {
+				const out = [], list = poses();
+				for (let i = 0; i < list.length; i++) {
+					const p = list[i], c = state.cars[i];
+					for (const a of [
+						-4,
+						0,
+						4
+					]) out.push({
+						x: p.x + p.tx * a,
+						z: p.z + p.tz * a,
+						heading: p.heading,
+						v: c.v,
+						cable: true
+					});
+				}
+				return out;
+			},
+			/** index.js setHold: a race holds the street where held(x, z) is true (null: no hold). */
+			setHold(fn) {
+				railHold = typeof fn === "function" ? fn : null;
+			},
+			/**
+			* index.js update, one fixed tick: vehicles [{ x, z, r }], people [{ x, z }], the tick main.js
+			* has counted (simTick, for the signals), no player at the grip.
+			*/
+			update({ dt, vehicles, people, tick }) {
+				state = stepCableCars(route, state, {
+					dt,
+					vehicles,
+					people,
+					aspect: aspectAt(tick),
+					driven: null,
+					held: railHold
+				});
+				const list = poses();
+				for (let i = 0; i < state.cars.length; i++) {
+					const c = state.cars[i], p = list[i];
+					if ((lastBell.get(c.id) ?? c.bell) < c.bell) events.push({
+						kind: "bell",
+						id: c.id,
+						x: p.x,
+						y: p.y,
+						z: p.z,
+						count: c.bell - lastBell.get(c.id)
+					});
+					if ((lastClack.get(c.id) ?? c.clack) < c.clack) events.push({
+						kind: "clack",
+						id: c.id,
+						x: p.x,
+						y: p.y,
+						z: p.z,
+						v: c.v
+					});
+					lastBell.set(c.id, c.bell);
+					lastClack.set(c.id, c.clack);
+				}
+				if (events.length > 40) events = events.slice(-40);
+			},
+			/** index.js events: the sounds since the last call. */
+			events() {
+				const out = events;
+				events = [];
+				return out;
+			},
+			trackDistance,
+			/**
+			* index.js view(observer): the line is drawn while the viewer is within viewM of its slot, and
+			* then each table's deck takes the heading of a car standing on it. Called once a drawn frame
+			* in the game; here once a tick with the cab, after the tick.
+			*/
+			view(observer, dt = 0) {
+				time += dt;
+				if (!trackWithin(observer.x, observer.z, CABLE_CARS.viewM)) return false;
+				turnTables();
+				return true;
+			},
+			/**
+			* The tables' decks (each one's heading, in CABLE_CAR_TABLES' order) and the crews as index.js
+			* draw places them after the last view: two pushing each car round at its ends while its table
+			* turns (bobbing as they push, leant into it), and two idle at each table's edge, either side of
+			* its deck, while no car turns on it (CABLE_CREW_FIELDS, anchored at the car and the table).
+			*/
+			crew() {
+				const out = CABLE_CAR_TABLES.map((id) => tablesTurn[id] ?? headings[id].depart);
+				const list = poses();
+				state.cars.forEach((c, i) => {
+					const p = list[i];
+					if (!(c.mode === "table" && c.table.phase === "turn")) return;
+					for (const end of [-1, 1]) {
+						const lz = end * 4.55, lx = end * .95, h = p.heading;
+						const wx = p.x + Math.cos(h) * lx - Math.sin(h) * lz, wz = p.z + Math.sin(h) * lx + Math.cos(h) * lz;
+						const rx = wx - p.x, tx = -(wz - p.z), face = Math.atan2(tx, -rx);
+						const bob = Math.abs(Math.sin(time * 3.2 + end)) * .03;
+						out.push(CABLE_PEOPLE.uniform, (c.id + end + 2) % CABLE_PEOPLE.skin, wx, p.y + 0 + bob, wz, -face, -.32, p.x, p.z);
+					}
+				});
+				for (const t of route.tables) {
+					if (state.cars.some((c) => c.mode === "table" && c.table.id === t.id && c.table.phase === "turn")) continue;
+					const y = t.y + lift(t.x, t.z) - .012, rotation = -(tablesTurn[t.id] ?? headings[t.id].depart);
+					for (const k of [0, 1]) {
+						const a = rotation + Math.PI / 2 + k * Math.PI + .35;
+						const x = t.x + Math.cos(a) * 5.4, z = t.z + Math.sin(a) * 5.4;
+						out.push(CABLE_PEOPLE.uniform, (k + 3) % CABLE_PEOPLE.skin, x, y, z, a, 0, t.x, t.z);
+					}
+				}
+				return out;
+			},
+			/** Each table's deck heading as index.js last turned it (its mesh starts at the departure heading). */
+			tableHeadings() {
+				return CABLE_CAR_TABLES.map((id) => tablesTurn[id] ?? headings[id].depart);
+			},
+			/** CABLE_CAR_FIELDS for each car. */
+			packed() {
+				const out = [], list = poses();
+				state.cars.forEach((c, i) => {
+					const p = list[i];
+					const inbound = c.mode === "table" ? c.table.id === "hyde" === c.table.turn > .5 : c.s > route.outbound;
+					const pushing = c.mode === "table" && c.table.phase === "turn";
+					out.push(p.x, p.y, p.z, p.heading, p.pitch, inbound ? 1 : 0, pushing ? 1 : 0, c.mode === "table" ? CABLE_CAR_TABLES.indexOf(c.table.id) : -1, c.v);
+				});
+				return out;
+			},
+			/** index.js reset: the cars spaced round the line again, as the game loaded them. */
+			reset() {
+				state = initialCableState(route, { cars: 6 });
+				lastBell.clear();
+				lastClack.clear();
+				events = [];
+			}
+		};
+	}
+	//#endregion
+	//#region visionos/core/cable-line-crowds.mjs
+	var CABLE_LINE_CROWDS = Object.freeze({
+		/** As park groups: the ids after the turnaround's queue (9003), one a line (Hyde and Beach, Powell and Market), their activity and venue. */
+		groups: Object.freeze([9004, 9005]),
+		activity: "cable-car-line",
+		venue: "queue"
+	});
+	/**
+	* The waiting lines from the queue rows (CABLE_QUEUE_FIELDS), as index.js splits them and hands them to standingCrowd:
+	* [{ from (the first row's index), centre: [x, z], spots: [{ x, y, z, heading, seed }] }], none without rows.
+	*/
+	function cableLines(rows) {
+		const W = CABLE_QUEUE_FIELDS.length, queues = [];
+		for (let o = 0; o + W <= rows.length; o += W) queues.push({
+			x: rows[o],
+			y: rows[o + 1],
+			z: rows[o + 2],
+			turned: rows[o + 3]
+		});
+		if (!queues.length) return [];
+		const rail = queues.findIndex((q, k) => k && Math.hypot(q.x - queues[k - 1].x, q.z - queues[k - 1].z) > 50);
+		return [queues.slice(0, rail), queues.slice(rail)].map((line, n) => {
+			const { x, z } = line[line.length >> 1];
+			return {
+				from: n ? queues.length - line.length : 0,
+				centre: [x, z],
+				spots: line.map((q, k) => ({
+					x: q.x,
+					y: q.y,
+					z: q.z,
+					heading: -q.turned,
+					seed: 63e3 + n * 9001 + k * 1123
+				}))
+			};
+		});
+	}
+	/** Which queue rows each line's group stands for, for the app's simple figures: [{ from, count, group }]. */
+	var cableQueueLines = (rows) => cableLines(rows).map((l, n) => ({
+		from: l.from,
+		count: l.spots.length,
+		group: CABLE_LINE_CROWDS.groups[n]
+	}));
+	/**
+	* The two lines' crowds from the queue rows. `floorAt(x, z)`: where a knocked person lands (main.js stepCrowds'
+	* floor); `ids`: the drive's one counter of crowd persons; `lazy`: the headset's spacing of far figures' poses.
+	*/
+	function createCableLineCrowds({ rows, floorAt = null, ids = crowdIds(), lazy = true }) {
+		return cableLines(rows).map((l, n) => createStandingCrowd({
+			spots: l.spots,
+			centre: l.centre,
+			standInM: 0,
+			floorAt,
+			ids,
+			lazy,
+			group: {
+				id: CABLE_LINE_CROWDS.groups[n],
+				activity: CABLE_LINE_CROWDS.activity,
+				venue: CABLE_LINE_CROWDS.venue
+			}
+		}));
 	}
 	//#endregion
 	//#region visionos/core/street-kit.mjs
@@ -125123,12 +127088,12 @@ var FogCityDriveCore = (function(exports) {
 	});
 	/** Spatial index cell, metres. */
 	var CELL$1 = 20;
-	var clamp$5 = (v, a, b) => Math.max(a, Math.min(b, v));
+	var clamp$4 = (v, a, b) => Math.max(a, Math.min(b, v));
 	var cellKey$1 = (x, z) => Math.floor(x / CELL$1) + "," + Math.floor(z / CELL$1);
 	var segKey = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
 	var NO_SEGS = [];
 	/** Resample a polyline every `step` metres (keeps both ends). */
-	function resample$1(points, step) {
+	function resample(points, step) {
 		const path = makePath$1(points.map((p) => p[0]), points.map((p) => p[1])), n = Math.max(1, Math.round(path.len / step)), out = [];
 		for (let i = 0; i <= n; i++) {
 			const p = pathPoint(path, path.len * i / n);
@@ -125186,7 +127151,7 @@ var FogCityDriveCore = (function(exports) {
 	* `ground(x,z)`: the collider ground before grading.
 	*/
 	function buildSite(site, roads, ground, lots = []) {
-		const { points: wall, length } = resample$1(site.wall, 1);
+		const { points: wall, length } = resample(site.wall, 1);
 		const n = wall.length;
 		const tan = wall.map((_, i) => {
 			const a = wall[Math.max(0, i - 2)], b = wall[Math.min(n - 1, i + 2)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
@@ -125272,7 +127237,7 @@ var FogCityDriveCore = (function(exports) {
 			let best = null;
 			for (let i = 1; i < n; i++) {
 				const a = stations[i - 1], b = stations[i], ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1;
-				const f = clamp$5(((g.to[0] - a.x) * ex + (g.to[1] - a.z) * ez) / l2, 0, 1), px = a.x + ex * f, pz = a.z + ez * f;
+				const f = clamp$4(((g.to[0] - a.x) * ex + (g.to[1] - a.z) * ez) / l2, 0, 1), px = a.x + ex * f, pz = a.z + ez * f;
 				const dist = Math.hypot(g.to[0] - px, g.to[1] - pz);
 				if (!best || dist < best.dist) best = {
 					a,
@@ -125408,7 +127373,7 @@ var FogCityDriveCore = (function(exports) {
 			for (const [si, i] of segs.get(segKey(Math.floor(x / CELL$1), Math.floor(z / CELL$1))) ?? NO_SEGS) {
 				const st = S[si].stations, a = st[i - 1], b = st[i];
 				const ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1;
-				const f = clamp$5(((x - a.x) * ex + (z - a.z) * ez) / l2, 0, 1);
+				const f = clamp$4(((x - a.x) * ex + (z - a.z) * ez) / l2, 0, 1);
 				const px = a.x + ex * f, pz = a.z + ez * f, dist = Math.hypot(x - px, z - pz);
 				if (dist < bd) {
 					bd = dist;
@@ -125587,7 +127552,7 @@ var FogCityDriveCore = (function(exports) {
 			if (st[mid].t < t) lo = mid + 1;
 			else hi = mid;
 		}
-		const a = st[lo - 1], b = st[lo], f = clamp$5((t - a.t) / (b.t - a.t || 1), 0, 1);
+		const a = st[lo - 1], b = st[lo], f = clamp$4((t - a.t) / (b.t - a.t || 1), 0, 1);
 		return {
 			x: a.x + (b.x - a.x) * f,
 			z: a.z + (b.z - a.z) * f,
@@ -129192,7 +131157,7 @@ var FogCityDriveCore = (function(exports) {
 	};
 	Object.freeze([0, 1]);
 	var fract = (v) => v - Math.floor(v);
-	function hash$3(n) {
+	function hash$2(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
@@ -129206,7 +131171,7 @@ var FogCityDriveCore = (function(exports) {
 	function chooseSeat(id, taken, door = null) {
 		const from = door == null ? null : doorOf(door);
 		let best = null, bestCost = Infinity;
-		const u = hash$3(id * 2654435761) / 4294967296;
+		const u = hash$2(id * 2654435761) / 4294967296;
 		for (const s of SEATS) {
 			if (taken.has(s.i)) continue;
 			const mate = SEATS.find((o) => o !== s && o.z === s.z && Math.sign(o.x) === Math.sign(s.x));
@@ -129232,7 +131197,7 @@ var FogCityDriveCore = (function(exports) {
 	var QUEUE_GAP = .62;
 	var PAUSE_AT_DOOR = .35;
 	var GET_UP = .35;
-	var wrap$5 = (a) => {
+	var wrap$4 = (a) => {
 		a %= 2 * Math.PI;
 		return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a;
 	};
@@ -129295,8 +131260,8 @@ var FogCityDriveCore = (function(exports) {
 				r.moving = false;
 				return true;
 			}
-			const turn = wrap$5(yawToward(dx, dz) - r.yaw);
-			r.yaw = wrap$5(r.yaw + Math.max(-4.5 * dt, Math.min(TURN$1 * dt, turn)));
+			const turn = wrap$4(yawToward(dx, dz) - r.yaw);
+			r.yaw = wrap$4(r.yaw + Math.max(-4.5 * dt, Math.min(TURN$1 * dt, turn)));
 			const step = Math.min(dist, WALK * dt * (.3 + .7 * Math.max(0, Math.cos(turn))));
 			r.x += dx / dist * step;
 			r.z += dz / dist * step;
@@ -131869,13 +133834,13 @@ var FogCityDriveCore = (function(exports) {
 	});
 	//#endregion
 	//#region waterfront/race/input.mjs
-	var clamp$4 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-	var approach = (v, target, step) => v + clamp$4(target - v, -step, step);
+	var clamp$3 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var approach = (v, target, step) => v + clamp$3(target - v, -step, step);
 	/** The stick after the race filter: inner deadzone 0.1, outer 0.95, response exponent 1.5. */
 	function raceStick(axis) {
 		const a = Math.abs(axis);
 		if (a <= .1) return 0;
-		const t = clamp$4((a - .1) / .85, 0, 1);
+		const t = clamp$3((a - .1) / .85, 0, 1);
 		return Math.sign(axis) * t * Math.sqrt(t);
 	}
 	/** A trigger after the race filter: deadzone 0.05. */
@@ -132221,7 +134186,7 @@ var FogCityDriveCore = (function(exports) {
 		/** A board the camera comes nearer than near[1] m shrinks away, gone at near[0] m (it never fills the view). */
 		near: Object.freeze([5, 11])
 	});
-	var wrap$4 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var wrap$3 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	/** The next turn ahead of route metre `s`: { corner, dist } or null. */
 	function nextCorner(corners, s) {
 		const c = corners.find((k) => k.s > s - 5);
@@ -132260,7 +134225,7 @@ var FogCityDriveCore = (function(exports) {
 		if (near.dist <= W.offDist) return null;
 		const p = route.at(Math.max(best, near.s) + W.backAhead);
 		return {
-			bearing: wrap$4(Math.atan2(p.x - car.x, -(p.z - car.z)) - car.heading),
+			bearing: wrap$3(Math.atan2(p.x - car.x, -(p.z - car.z)) - car.heading),
 			dist: near.dist
 		};
 	}
@@ -132347,8 +134312,8 @@ var FogCityDriveCore = (function(exports) {
 		jump: 30
 	});
 	var TURN = Math.PI * 2;
-	var clamp$3 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-	var wrap$3 = (a) => a - TURN * Math.round(a / TURN);
+	var clamp$2 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var wrap$2 = (a) => a - TURN * Math.round(a / TURN);
 	function toText(bytes) {
 		let s = "";
 		for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
@@ -132375,12 +134340,12 @@ var FogCityDriveCore = (function(exports) {
 		v.setInt32(12, pz, true);
 		for (let i = 0; i < n; i++) {
 			const s = samples[i], at = GHOST.header + i * GHOST.sample;
-			const dx = clamp$3(Math.round(s.x * 100) - px, -32768, 32767), dz = clamp$3(Math.round(s.z * 100) - pz, -32768, 32767);
+			const dx = clamp$2(Math.round(s.x * 100) - px, -32768, 32767), dz = clamp$2(Math.round(s.z * 100) - pz, -32768, 32767);
 			px += dx;
 			pz += dz;
 			v.setInt16(at, dx, true);
 			v.setInt16(at + 2, dz, true);
-			v.setInt16(at + 4, clamp$3(Math.round((s.y ?? 0) * 100), -32768, 32767), true);
+			v.setInt16(at + 4, clamp$2(Math.round((s.y ?? 0) * 100), -32768, 32767), true);
 			v.setUint16(at + 6, Math.round((s.heading % TURN + TURN) % TURN / TURN * 65536) & 65535, true);
 		}
 		return toText(bytes);
@@ -132429,7 +134394,7 @@ var FogCityDriveCore = (function(exports) {
 	* jumps. Before the start it waits on its first sample; `done` is true past its last.
 	*/
 	function ghostPoseAt(ghost, seconds, out = {}) {
-		const last = ghost.count - 1, f = clamp$3(seconds * ghost.rate, 0, last);
+		const last = ghost.count - 1, f = clamp$2(seconds * ghost.rate, 0, last);
 		const i = Math.min(Math.floor(f), Math.max(0, last - 1)), j = Math.min(i + 1, last);
 		let t = f - i;
 		const dx = ghost.x[j] - ghost.x[i], dz = ghost.z[j] - ghost.z[i], run = Math.hypot(dx, dz);
@@ -132437,7 +134402,7 @@ var FogCityDriveCore = (function(exports) {
 		out.x = ghost.x[i] + dx * t;
 		out.z = ghost.z[i] + dz * t;
 		out.y = ghost.y[i] + (ghost.y[j] - ghost.y[i]) * t;
-		out.heading = ghost.heading[i] + wrap$3(ghost.heading[j] - ghost.heading[i]) * t;
+		out.heading = ghost.heading[i] + wrap$2(ghost.heading[j] - ghost.heading[i]) * t;
 		out.pitch = run > .5 && run <= GHOST.jump ? Math.atan2(ghost.y[j] - ghost.y[i], run) : 0;
 		out.done = seconds * ghost.rate >= last;
 		return out;
@@ -135990,11 +137955,11 @@ var FogCityDriveCore = (function(exports) {
 	var riderNear = (hail) => hail?.distance < 28;
 	//#endregion
 	//#region waterfront/goal-arrow.mjs
-	var wrap$2 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var wrap$1 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	/** From `me` { x, z } to `goal` { x, z }, in a straight line: { bearing (rad, + right of `facing`), metres }. */
 	function goalDirection(goal, me, facing = me.heading ?? 0) {
 		return {
-			bearing: wrap$2(Math.atan2(goal.x - me.x, me.z - goal.z) - facing),
+			bearing: wrap$1(Math.atan2(goal.x - me.x, me.z - goal.z) - facing),
 			metres: Math.hypot(goal.x - me.x, goal.z - me.z)
 		};
 	}
@@ -137086,7 +139051,7 @@ var FogCityDriveCore = (function(exports) {
 		})
 	]);
 	/** A small string hash (FNV-1a): the same trip always gets the same mood. */
-	function hash$2(text) {
+	function hash$1(text) {
 		let h = 2166136261;
 		for (let i = 0; i < text.length; i++) {
 			h ^= text.charCodeAt(i);
@@ -137094,7 +139059,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return h >>> 0;
 	}
-	var moodFor = (tripId, sequence = 0) => MOODS[(hash$2(String(tripId)) + sequence) % MOODS.length];
+	var moodFor = (tripId, sequence = 0) => MOODS[(hash$1(String(tripId)) + sequence) % MOODS.length];
 	/** The fare clock (s) for a drop `metres` away by the street route: 35 to 90 s, a share for the mood. */
 	function fareClock(metres, mood = MOODS[3]) {
 		return Math.round(Math.min(CLOCK.max, Math.max(CLOCK.min, rideSeconds(metres) * mood.clock)));
@@ -138541,7 +140506,7 @@ var FogCityDriveCore = (function(exports) {
 	]);
 	var MPH = 2.23694;
 	var DEG = 180 / Math.PI;
-	var wrap$1 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	/** A point of the challenge data in local metres: `{ lat, lon }` or `{ x, z }`. */
 	var local = (p) => p.lat !== void 0 ? toLocal$3(p.lat, p.lon) : {
 		x: p.x,
@@ -138773,7 +140738,7 @@ var FogCityDriveCore = (function(exports) {
 		const look = Math.atan2(s.view.fx, -s.view.fz);
 		for (const t of targets) {
 			const d = Math.hypot(t.x - s.view.x, t.z - s.view.z);
-			const off = Math.abs(wrap$1(Math.atan2(t.x - s.view.x, -(t.z - s.view.z)) - look)) * DEG;
+			const off = Math.abs(wrap(Math.atan2(t.x - s.view.x, -(t.z - s.view.z)) - look)) * DEG;
 			if (off <= R.cone && d > t.range) hint = `${t.name}: get closer`;
 			if (off <= R.cone && d <= t.range && (!best || off < best.off)) best = {
 				t,
@@ -139043,7 +141008,7 @@ var FogCityDriveCore = (function(exports) {
 											landingSpeed: car.landingSpeed,
 											roll: car.roll,
 											pitch: car.pitch,
-											yawOff: wrap$1(car.heading - travel)
+											yawOff: wrap(car.heading - travel)
 										}
 									}, ch.par),
 									dist,
@@ -139191,7 +141156,7 @@ var FogCityDriveCore = (function(exports) {
 		"freeway",
 		"ramp"
 	]);
-	function hash$1(text) {
+	function hash(text) {
 		let h = 2166136261;
 		for (let i = 0; i < text.length; i++) {
 			h ^= text.charCodeAt(i);
@@ -139225,7 +141190,7 @@ var FogCityDriveCore = (function(exports) {
 	function pickDrops(roads, id, start, { count = DROPS$1.count, apart = DROPS$1.apart, ok = null } = {}) {
 		const pts = streetPoints(roads, start).map((p) => ({
 			...p,
-			h: hash$1(id + "|" + p.key)
+			h: hash(id + "|" + p.key)
 		})).sort((a, b) => a.h - b.h);
 		const chosen = [];
 		for (const p of pts) {
@@ -140805,7 +142770,7 @@ var FogCityDriveCore = (function(exports) {
 		});
 		const out = (p) => -((p.x - K.x) * n.x + (p.z - K.z) * n.z);
 		const along = (p) => (p.x - K.x) * u.x + (p.z - K.z) * u.z;
-		const angle = Math.abs(wrap$1(car.heading - ch.heading)) * DEG;
+		const angle = Math.abs(wrap(car.heading - ch.heading)) * DEG;
 		let inside = angle <= R.maxAngle;
 		for (const [a, b] of [
 			[R.halfLength, R.halfWidth],
@@ -146515,7 +148480,7 @@ var FogCityDriveCore = (function(exports) {
 		dusk: .5,
 		fog: .8
 	};
-	var clamp$2 = (v, min, max) => Math.max(min, Math.min(max, v));
+	var clamp$1 = (v, min, max) => Math.max(min, Math.min(max, v));
 	function createTireTrails(scene, ground, curbs) {
 		const geometry = new BufferGeometry();
 		const position = new Float32BufferAttribute(new Float32Array(SEGMENTS * 6 * 3), 3).setUsage(DynamicDrawUsage);
@@ -146706,7 +148671,7 @@ var FogCityDriveCore = (function(exports) {
 				for (let i = 0; i < used; i++) {
 					const age = time - born[i];
 					if (age < 27 || born[i] === -Infinity) continue;
-					const alpha = strength[i] * clamp$2((LIFETIME - age) / 5, 0, 1);
+					const alpha = strength[i] * clamp$1((LIFETIME - age) / 5, 0, 1);
 					for (let j = i * 6; j < i * 6 + 6; j++) tint.setW(j, alpha);
 					if (!alpha) born[i] = -Infinity;
 					tint.needsUpdate = true;
@@ -151217,1734 +153182,8 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
-	//#region waterfront/cable-car/route.mjs
-	var TRACK_OFFSET = 1.75;
-	var CABLE_SPEED = 4.25;
-	var NODES = Object.freeze({
-		powellEddy: "n50350000",
-		powellJackson: "n25049000",
-		powellWashington: "n25048000",
-		hydeJackson: "n25276000",
-		hydeWashington: "n25261000",
-		hydeBeach: "n30766000"
-	});
-	/** Named stops (longer dwell) by the cross street of the node the car stops before. */
-	var NAMED_STOPS = Object.freeze({
-		"Powell St": [
-			"O'Farrell St",
-			"Geary St",
-			"Post St",
-			"Sutter St",
-			"California St",
-			"Clay St"
-		],
-		"Hyde St": [
-			"Pacific Ave",
-			"Broadway",
-			"Vallejo St",
-			"Green St",
-			"Union St",
-			"Filbert St",
-			"Greenwich St",
-			"Lombard St",
-			"Chestnut St",
-			"North Point St",
-			"Washington St",
-			"Jackson St"
-		],
-		"Jackson St": [
-			"Mason St",
-			"Taylor St",
-			"Jones St",
-			"Leavenworth St"
-		],
-		"Washington St": [
-			"Leavenworth St",
-			"Jones St",
-			"Taylor St",
-			"Mason St"
-		]
-	});
-	var hyp = Math.hypot;
-	function unit(dx, dz) {
-		const l = hyp(dx, dz) || 1;
-		return [dx / l, dz / l];
-	}
-	/** The chain of edges of one street from node a to node b (breadth-first over that street). */
-	function streetChain(roads, name, from, to) {
-		const edges = roads.edges.filter((e) => e.name === name);
-		const at = /* @__PURE__ */ new Map();
-		for (const e of edges) for (const n of [e.a, e.b]) {
-			if (!at.has(n)) at.set(n, []);
-			at.get(n).push(e);
-		}
-		const prev = /* @__PURE__ */ new Map([[from, null]]), queue = [from];
-		while (queue.length) {
-			const n = queue.shift();
-			if (n === to) break;
-			for (const e of at.get(n) ?? []) {
-				const m = e.a === n ? e.b : e.a;
-				if (!prev.has(m)) {
-					prev.set(m, {
-						e,
-						n
-					});
-					queue.push(m);
-				}
-			}
-		}
-		if (!prev.has(to)) throw new Error(`no ${name} chain from ${from} to ${to}`);
-		const steps = [];
-		for (let n = to; prev.get(n); n = prev.get(n).n) steps.unshift({
-			edge: prev.get(n).e,
-			from: prev.get(n).n,
-			to: n
-		});
-		const points = [], nodes = [];
-		for (const { edge, from: a } of steps) {
-			const pts = edge.a === a ? edge.points : [...edge.points].reverse();
-			if (!points.length) {
-				points.push(pts[0]);
-				nodes.push({
-					node: a,
-					i: 0
-				});
-			}
-			for (let i = 1; i < pts.length; i++) points.push(pts[i]);
-			nodes.push({
-				node: edge.a === a ? edge.b : edge.a,
-				i: points.length - 1,
-				edge: edge.id
-			});
-		}
-		return {
-			points,
-			nodes,
-			steps
-		};
-	}
-	/** Offset a polyline to the right of travel by d (miter at the vertices). */
-	function offsetLine(points, d) {
-		if (!d) return points.map((p) => [p[0], p[1]]);
-		return points.map((p, i) => {
-			const a = points[Math.max(0, i - 1)], b = points[Math.min(points.length - 1, i + 1)];
-			const [tx, tz] = unit(b[0] - a[0], b[1] - a[1]);
-			return [p[0] - tz * d, p[1] + tx * d];
-		});
-	}
-	function lineMeet(a0, a1, b0, b1) {
-		const r = [a1[0] - a0[0], a1[1] - a0[1]], s = [b1[0] - b0[0], b1[1] - b0[1]];
-		const den = r[0] * s[1] - r[1] * s[0];
-		if (Math.abs(den) < 1e-6) return [(a1[0] + b0[0]) / 2, (a1[1] + b0[1]) / 2];
-		const t = ((b0[0] - a0[0]) * s[1] - (b0[1] - a0[1]) * s[0]) / den;
-		return [a0[0] + r[0] * t, a0[1] + r[1] * t];
-	}
-	/** Join polylines end to start; perpendicular joins meet where their lines cross. */
-	function joinLegs(legs) {
-		const out = [];
-		for (const leg of legs) {
-			const pts = leg.map((p) => [p[0], p[1]]);
-			if (out.length > 1 && pts.length > 1) {
-				const a0 = out[out.length - 2], a1 = out[out.length - 1], b0 = pts[0], b1 = pts[1];
-				const [ax, az] = unit(a1[0] - a0[0], a1[1] - a0[1]), [bx, bz] = unit(b1[0] - b0[0], b1[1] - b0[1]);
-				if (Math.abs(ax * bz - az * bx) > .35) {
-					out[out.length - 1] = lineMeet(a0, a1, b0, b1);
-					pts.shift();
-				} else if (hyp(a1[0] - b0[0], a1[1] - b0[1]) < .3) pts.shift();
-			}
-			out.push(...pts);
-		}
-		return out;
-	}
-	/** Round every vertex with a circular arc: radius `corner` at turns over 35°, else `bend`. */
-	function filletLine(points, corner = 10, bend = 60) {
-		const out = [points[0]];
-		for (let i = 1; i < points.length - 1; i++) {
-			const p = points[i], a = points[i - 1], b = points[i + 1];
-			const [ux, uz] = unit(p[0] - a[0], p[1] - a[1]), [vx, vz] = unit(b[0] - p[0], b[1] - p[1]);
-			const turn = Math.atan2(ux * vz - uz * vx, ux * vx + uz * vz);
-			if (Math.abs(turn) < .01) {
-				out.push(p);
-				continue;
-			}
-			const la = hyp(p[0] - a[0], p[1] - a[1]), lb = hyp(b[0] - p[0], b[1] - p[1]);
-			let r = Math.abs(turn) > .6 ? corner : bend;
-			let t = r * Math.tan(Math.abs(turn) / 2);
-			const lim = Math.min(la, lb) * .48;
-			if (t > lim) {
-				t = lim;
-				r = t / Math.tan(Math.abs(turn) / 2);
-			}
-			const n = Math.max(2, Math.ceil(Math.abs(turn) * r / 1.2));
-			const p0 = [p[0] - ux * t, p[1] - uz * t], p1 = [p[0] + vx * t, p[1] + vz * t];
-			let nx = -uz, nz = ux;
-			if (nx * vx + nz * vz < 0) {
-				nx = -nx;
-				nz = -nz;
-			}
-			const cx = p0[0] + nx * r, cz = p0[1] + nz * r;
-			const a0 = Math.atan2(p0[1] - cz, p0[0] - cx), a1 = Math.atan2(p1[1] - cz, p1[0] - cx);
-			const sweep = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0));
-			for (let k = 0; k <= n; k++) {
-				const ang = a0 + sweep * (k / n);
-				out.push([cx + Math.cos(ang) * r, cz + Math.sin(ang) * r]);
-			}
-		}
-		out.push(points[points.length - 1]);
-		return out;
-	}
-	/** Resample a polyline every `step` metres: { xs, zs, s, length }. */
-	function resample(points, step = 1) {
-		const cum = [0];
-		for (let i = 1; i < points.length; i++) cum.push(cum[i - 1] + hyp(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
-		const length = cum[cum.length - 1], n = Math.max(1, Math.round(length / step));
-		const xs = new Float64Array(n + 1), zs = new Float64Array(n + 1);
-		let j = 0;
-		for (let k = 0; k <= n; k++) {
-			const s = length * k / n;
-			while (j < cum.length - 2 && cum[j + 1] < s) j++;
-			const seg = cum[j + 1] - cum[j] || 1, t = Math.min(1, Math.max(0, (s - cum[j]) / seg));
-			xs[k] = points[j][0] + (points[j + 1][0] - points[j][0]) * t;
-			zs[k] = points[j][1] + (points[j + 1][1] - points[j][1]) * t;
-		}
-		return {
-			xs,
-			zs,
-			length,
-			step: length / n
-		};
-	}
-	function nearestIndex(path, x, z, from = 0, to = path.xs.length) {
-		let best = from, d = Infinity;
-		for (let i = from; i < to; i++) {
-			const e = (path.xs[i] - x) ** 2 + (path.zs[i] - z) ** 2;
-			if (e < d) {
-				d = e;
-				best = i;
-			}
-		}
-		return {
-			i: best,
-			d: Math.sqrt(d)
-		};
-	}
-	/** The default Hyde & Beach terminal tracks from waterfront/hyde-pier/turnaround-site.mjs. */
-	function hydeTerminal(site) {
-		return {
-			table: site.turntable,
-			arrive: [...site.tracks[1]].reverse(),
-			depart: site.tracks[0]
-		};
-	}
-	/**
-	* The whole line. roads: roads.json; ground(x,z): road height; site: { turntable, tracks }
-	* of the Hyde & Beach turnaround (waterfront/hyde-pier/turnaround-site.mjs).
-	*/
-	function buildCableRoute(roads, ground, site) {
-		const N = NODES, node = new Map(roads.nodes.map((n) => [n.id, n]));
-		const degree = /* @__PURE__ */ new Map();
-		for (const e of roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
-		const crossName = (id, street) => {
-			for (const e of roads.edges) if ((e.a === id || e.b === id) && e.name !== street) return e.name;
-			return null;
-		};
-		const chain = (name, a, b) => streetChain(roads, name, a, b);
-		const powellUp = chain("Powell St", N.powellEddy, N.powellJackson);
-		const jacksonW = chain("Jackson St", N.powellJackson, N.hydeJackson);
-		const hydeDown = chain("Hyde St", N.hydeJackson, N.hydeBeach);
-		const hydeUp = chain("Hyde St", N.hydeBeach, N.hydeWashington);
-		const washE = chain("Washington St", N.hydeWashington, N.powellWashington);
-		const powellDown = chain("Powell St", N.powellWashington, N.powellEddy);
-		const e0 = powellUp.points[0], e1 = powellUp.points[1];
-		const [px, pz] = unit(e0[0] - e1[0], e0[1] - e1[1]);
-		const powellTable = [e0[0] + px * 10, e0[1] + pz * 10];
-		const powellStub = [e0[0] + px * 3, e0[1] + pz * 3];
-		const term = hydeTerminal(site);
-		const trimFromEnd = (pts, metres) => {
-			const out = [...pts];
-			let left = metres;
-			while (out.length > 1 && left > 0) {
-				const a = out[out.length - 2], b = out[out.length - 1], l = hyp(b[0] - a[0], b[1] - a[1]);
-				if (l > left) {
-					const t = (l - left) / l;
-					out[out.length - 1] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-					break;
-				}
-				out.pop();
-				left -= l;
-			}
-			return out;
-		};
-		const trimFromStart = (pts, metres) => trimFromEnd([...pts].reverse(), metres).reverse();
-		const outbound = filletLine(joinLegs([
-			[powellTable, powellStub],
-			trimFromStart(offsetLine(powellUp.points, TRACK_OFFSET), 0),
-			offsetLine(jacksonW.points, 0),
-			trimFromEnd(offsetLine(hydeDown.points, TRACK_OFFSET), 30),
-			term.arrive,
-			[term.table]
-		]), 10, 60);
-		const inbound = filletLine(joinLegs([
-			term.depart,
-			trimFromStart(offsetLine(hydeUp.points, TRACK_OFFSET), 30),
-			offsetLine(washE.points, 0),
-			offsetLine(powellDown.points, TRACK_OFFSET),
-			[powellStub, powellTable]
-		]), 10, 60);
-		const out = resample(outbound, 1), back = resample(inbound, 1);
-		const total = out.xs.length + back.xs.length - 1;
-		const xs = new Float64Array(total), zs = new Float64Array(total), ys = new Float64Array(total);
-		xs.set(out.xs);
-		zs.set(out.zs);
-		xs.set(back.xs.subarray(1), out.xs.length);
-		zs.set(back.zs.subarray(1), out.xs.length);
-		const outLength = out.length, length = out.length + back.length;
-		const sAt = new Float64Array(total);
-		for (let i = 0; i < out.xs.length; i++) sAt[i] = i * out.step;
-		for (let i = 1; i < back.xs.length; i++) sAt[out.xs.length - 1 + i] = outLength + i * back.step;
-		const raw = Array.from(xs, (x, i) => ground(x, zs[i]));
-		for (let i = 0; i < total; i++) {
-			let sum = 0, n = 0;
-			for (let k = -2; k <= 2; k++) {
-				const j = i + k;
-				if (j < 0 || j >= total) continue;
-				sum += raw[j];
-				n++;
-			}
-			ys[i] = sum / n;
-		}
-		const path = {
-			xs,
-			zs,
-			ys,
-			s: sAt,
-			length,
-			outbound: outLength,
-			count: total
-		};
-		const crossings = [], stops = [], signals = [];
-		const legs = [
-			[
-				"Powell St",
-				powellUp,
-				0,
-				out.xs.length
-			],
-			[
-				"Jackson St",
-				jacksonW,
-				0,
-				out.xs.length
-			],
-			[
-				"Hyde St",
-				hydeDown,
-				0,
-				out.xs.length
-			],
-			[
-				"Hyde St",
-				hydeUp,
-				out.xs.length - 1,
-				total
-			],
-			[
-				"Washington St",
-				washE,
-				out.xs.length - 1,
-				total
-			],
-			[
-				"Powell St",
-				powellDown,
-				out.xs.length - 1,
-				total
-			]
-		];
-		for (const [street, c, from, to] of legs) c.nodes.forEach((n, k) => {
-			const p = node.get(n.node);
-			if (!p || (degree.get(n.node) ?? 0) < 3) return;
-			const hit = nearestIndex(path, p.x, p.z, from, to);
-			if (hit.d > 12) return;
-			const s = sAt[hit.i], cross = crossName(n.node, street);
-			if (crossings.some((c2) => Math.abs(c2.s - s) < 4)) return;
-			crossings.push({
-				s,
-				node: n.node,
-				street,
-				cross,
-				x: p.x,
-				z: p.z
-			});
-			const approach = k > 0 ? c.nodes[k].edge : null;
-			const stopAt = s - 11.5;
-			if (stopAt > (from === 0 ? 0 : outLength) + 20 && approach && /( St| Ave|Broadway)$/.test(cross ?? "")) {
-				const named = (NAMED_STOPS[street] ?? []).includes(cross);
-				stops.push({
-					s: stopAt,
-					node: n.node,
-					edge: approach,
-					street,
-					cross,
-					dwell: named ? 9 : 3.5,
-					named
-				});
-				signals.push({
-					s: stopAt,
-					node: n.node,
-					edge: approach
-				});
-			}
-		});
-		crossings.sort((a, b) => a.s - b.s);
-		stops.sort((a, b) => a.s - b.s);
-		signals.sort((a, b) => a.s - b.s);
-		return {
-			path,
-			crossings,
-			stops,
-			signals,
-			tables: [{
-				id: "powell",
-				name: "Powell & Market",
-				s: 0,
-				x: powellTable[0],
-				z: powellTable[1],
-				y: ground(...powellTable)
-			}, {
-				id: "hyde",
-				name: "Hyde & Beach",
-				s: outLength,
-				x: term.table[0],
-				z: term.table[1],
-				y: ground(...term.table)
-			}],
-			length,
-			outbound: outLength,
-			legs: legs.map(([street, c]) => ({
-				street,
-				from: c.nodes[0].node,
-				to: c.nodes.at(-1).node,
-				length: c.points.length
-			}))
-		};
-	}
-	/** Index and fraction of cycle distance s (wrapped). */
-	function locate(path, s) {
-		const L = path.length;
-		s = (s % L + L) % L;
-		let lo = 0, hi = path.count - 1;
-		while (hi - lo > 1) {
-			const m = lo + hi >> 1;
-			if (path.s[m] <= s) lo = m;
-			else hi = m;
-		}
-		const seg = path.s[hi] - path.s[lo] || 1;
-		return {
-			i: lo,
-			j: hi,
-			t: Math.min(1, Math.max(0, (s - path.s[lo]) / seg)),
-			s
-		};
-	}
-	/** World point at cycle distance s: { x, y, z }. */
-	function pointAt(route, s) {
-		const p = route.path, { i, j, t } = locate(p, s);
-		return {
-			x: p.xs[i] + (p.xs[j] - p.xs[i]) * t,
-			y: p.ys[i] + (p.ys[j] - p.ys[i]) * t,
-			z: p.zs[i] + (p.zs[j] - p.zs[i]) * t
-		};
-	}
-	/**
-	* A car's pose at s: centre on the slot, heading from its two trucks (2.2 m either side),
-	* pitch from the rail heights under the trucks. The trucks never straddle a table cusp.
-	*/
-	function poseAt(route, s, half = 2.2) {
-		const L = route.length, out = route.outbound;
-		let s0 = s - half, s1 = s + half;
-		const legStart = s < out ? 0 : out, legEnd = s < out ? out : L;
-		if (s0 < legStart) {
-			s0 = legStart;
-			s1 = legStart + 2 * half;
-		}
-		if (s1 > legEnd) {
-			s1 = legEnd;
-			s0 = legEnd - 2 * half;
-		}
-		const a = pointAt(route, s0), b = pointAt(route, s1), c = pointAt(route, s);
-		const dx = b.x - a.x, dz = b.z - a.z, l = hyp(dx, dz) || 1;
-		const heading = Math.atan2(dx, -dz);
-		return {
-			x: c.x,
-			y: (a.y + b.y) / 2,
-			z: c.z,
-			heading,
-			pitch: Math.atan2(b.y - a.y, l),
-			tx: dx / l,
-			tz: dz / l
-		};
-	}
-	//#endregion
-	//#region waterfront/cable-car/service.mjs
-	var SERVICE = Object.freeze({
-		cableSpeed: CABLE_SPEED,
-		accel: .55,
-		brake: 1,
-		maxBrake: 2.8,
-		gap: 14.5,
-		zone: 46,
-		halfLength: 4.3,
-		halfWidth: 1.22,
-		clearance: 1.75,
-		lookahead: 34,
-		settle: 3,
-		turn: 22,
-		board: 18
-	});
-	var clamp$1 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-	var wrap = (s, L) => (s % L + L) % L;
-	var curve = (d, b) => Math.sqrt(Math.max(0, 2 * b * d));
-	/** Cars spaced evenly round the cycle; the first stands on the Hyde & Beach table. */
-	function initialCableState(route, { cars = 6 } = {}) {
-		const L = route.length, list = [];
-		for (let k = 0; k < cars; k++) {
-			const s = wrap(route.outbound + k * L / cars, L);
-			list.push(carAt(route, k + 1, s));
-		}
-		return {
-			tick: 0,
-			cars: list,
-			holds: {
-				signal: 0,
-				car: 0,
-				zone: 0,
-				obstacle: 0
-			}
-		};
-	}
-	/** One car at cycle distance s (snapped onto a table when within 2 m of one). */
-	function carAt(route, id, s, turn = null) {
-		const L = route.length;
-		const table = route.tables.find((t) => Math.min(Math.abs(wrap(s - t.s, L)), Math.abs(wrap(t.s - s, L))) < 2);
-		const car = {
-			id,
-			s: table ? table.s === 0 ? L : table.s : s,
-			v: table ? 0 : CABLE_SPEED,
-			mode: "run",
-			t: 0,
-			served: -1,
-			hold: "",
-			bell: 0,
-			clack: 0,
-			table: null,
-			gripped: true
-		};
-		if (table) {
-			car.mode = "table";
-			car.table = {
-				id: table.id,
-				phase: turn === null ? "settle" : "turn",
-				t: turn === null ? SERVICE.settle : SERVICE.turn * (1 - turn),
-				turn: turn ?? 0
-			};
-		}
-		return car;
-	}
-	/** Arrival and departure headings at each table (the car turns from one to the other). */
-	function tableHeadings(route) {
-		const out = {};
-		for (const t of route.tables) {
-			const arrive = t.s === 0 ? route.length - .01 : t.s - .01, depart = t.s === 0 ? .01 : t.s + .01;
-			out[t.id] = {
-				arrive: poseAt(route, arrive).heading,
-				depart: poseAt(route, depart).heading
-			};
-		}
-		return out;
-	}
-	/** Turn progress (0..1) eased as two people push: slow start, steady walk, slow stop. */
-	var easeTurn = (u) => u * u * (3 - 2 * u);
-	/** A car's world pose: on a table the heading follows the turn. */
-	function cablePose(route, car, headings = tableHeadings(route)) {
-		if (car.mode === "table") {
-			const t = route.tables.find((k) => k.id === car.table.id), h = headings[t.id];
-			const base = poseAt(route, car.table.id === "powell" ? .01 : t.s + .01);
-			let sweep = wrap(h.depart - h.arrive, Math.PI * 2);
-			if (sweep < .3) sweep += Math.PI * 2;
-			const heading = h.arrive + sweep * easeTurn(car.table.turn);
-			return {
-				...base,
-				x: t.x,
-				z: t.z,
-				heading,
-				pitch: 0,
-				tx: Math.sin(heading),
-				tz: -Math.cos(heading),
-				turning: car.table.phase === "turn"
-			};
-		}
-		return poseAt(route, car.s);
-	}
-	function nextStop(route, car) {
-		const stops = route.stops;
-		for (let k = 0; k < stops.length; k++) {
-			if (k === car.served) continue;
-			if (stops[k].s > car.s - .35) return k;
-		}
-		return -1;
-	}
-	function zoneOf(route, s) {
-		const L = route.length;
-		for (const t of route.tables) if (Math.min(wrap(s - t.s, L), wrap(t.s - s, L)) <= SERVICE.zone) return t.id;
-		return null;
-	}
-	/**
-	* Distance along the path to the first obstacle on the rails ahead, or Infinity.
-	* obstacles: [{ x, z, r }] (r: the obstacle's half size).
-	*/
-	function obstacleAhead(route, car, pose, obstacles, reach) {
-		let best = Infinity;
-		const near = obstacles.filter((o) => Math.abs(o.x - pose.x) < reach + 6 && Math.abs(o.z - pose.z) < reach + 6);
-		if (!near.length) return best;
-		const L = route.length;
-		const legEnd = car.s <= route.outbound ? route.outbound : L;
-		for (let d = SERVICE.halfLength - 1; d <= reach; d += 1.25) {
-			if (car.s + d > legEnd + .5) break;
-			const p = poseAt(route, wrap(car.s + d, L));
-			for (const o of near) {
-				const dx = o.x - p.x, dz = o.z - p.z;
-				const across = Math.abs(dx * -p.tz + dz * p.tx), along = dx * p.tx + dz * p.tz;
-				if (across < SERVICE.clearance + (o.r ?? .3) && Math.abs(along) < .8 + (o.r ?? .3)) best = Math.min(best, d - SERVICE.halfLength);
-			}
-			if (best < Infinity) break;
-		}
-		return best;
-	}
-	/**
-	* One fixed tick. input: { dt, vehicles: [{x,z,r}], people: [{x,z}], aspect(node, edge) ->
-	* 'green' | 'yellow' | 'red' | null, driven: { id, grip, brake } | null }.
-	*/
-	/** A race's hold on the street: looked for this far past the braking distance, this far ahead of a stop; stopped this far short (m). */
-	var CABLE_HOLD = Object.freeze({
-		look: 30,
-		dwell: 40,
-		short: 6
-	});
-	/** Metres from the car's grip to the first point `held` along its line, within `reach`; Infinity if none. */
-	function cableHeldAhead(route, s, reach, held) {
-		for (let d = 0; d <= reach; d += 4) {
-			const p = poseAt(route, ((s + d) % route.length + route.length) % route.length);
-			if (held(p.x, p.z)) return d;
-		}
-		return Infinity;
-	}
-	/**
-	* True when a car's grip or its rear half (grip − SERVICE.halfLength) stands where `held` is true: a car a
-	* race finds on its course (race/hills.mjs) drives on out of it on its own line, past its stops and
-	* signals, and only then waits. (A car stopped short of the course has only its nose near it: it waits.)
-	*/
-	function cableInHold(route, s, held) {
-		for (let d = -SERVICE.halfLength; d <= 1e-9; d += SERVICE.halfLength / 4) {
-			const p = poseAt(route, ((s + d) % route.length + route.length) % route.length);
-			if (held(p.x, p.z)) return true;
-		}
-		return false;
-	}
-	function stepCableCars(route, state, input = {}) {
-		const { dt = 1 / 60, vehicles = [], people = [], aspect = () => null, driven = null, held = null } = input;
-		const L = route.length, S = SERVICE;
-		const holds = { ...state.holds };
-		const order = state.cars.map((c, i) => ({
-			c,
-			i
-		})).sort((a, b) => a.c.s - b.c.s);
-		const obstacles = vehicles.concat(people.map((p) => ({
-			x: p.x,
-			z: p.z,
-			r: .35
-		})));
-		const cars = state.cars.map((c) => ({
-			...c,
-			table: c.table && { ...c.table }
-		}));
-		const zones = {};
-		for (const c of state.cars) {
-			const z = zoneOf(route, c.s);
-			if (z) (zones[z] ??= []).push(c.id);
-		}
-		order.forEach(({ c: before, i }, k) => {
-			const car = cars[i];
-			const ahead = order[(k + 1) % order.length].c;
-			let gap = order.length > 1 ? wrap(ahead.s - before.s, L) : Infinity;
-			if (order.length > 1 && gap === 0) gap = L;
-			const player = driven && driven.id === car.id ? driven : null;
-			car.hold = "";
-			if (car.mode === "table") {
-				const tb = car.table;
-				tb.t -= dt;
-				if (tb.phase === "turn") tb.turn = clamp$1(1 - tb.t / S.turn, 0, 1);
-				if (tb.t <= 0) {
-					if (tb.phase === "settle") {
-						tb.phase = "turn";
-						tb.t = S.turn;
-					} else if (tb.phase === "turn") {
-						tb.phase = "board";
-						tb.t = S.board;
-						tb.turn = 1;
-					} else {
-						car.mode = "run";
-						car.s = tb.id === "powell" ? .02 : route.outbound + .02;
-						car.table = null;
-						car.v = 0;
-						car.served = -1;
-						car.bell += 2;
-					}
-				}
-				return;
-			}
-			const inside = Boolean(held) && !player && cableInHold(route, car.s, held);
-			if (car.mode === "dwell") {
-				car.t -= dt;
-				if (inside) {
-					car.mode = "run";
-					car.hold = "clearing";
-					car.bell += 2;
-					return;
-				}
-				const stop = route.stops[car.served];
-				const red = stop && signalRed(aspect, stop, 0, 0);
-				if (red) {
-					car.hold = "signal";
-					holds.signal++;
-				}
-				const raced = held && cableHeldAhead(route, car.s, CABLE_HOLD.dwell, held) < Infinity;
-				if (raced) car.hold = "race";
-				if (car.t <= 0 && !red && !raced && gap - S.gap > 1) {
-					car.mode = "run";
-					car.bell += 2;
-				}
-				return;
-			}
-			const pose = poseAt(route, wrap(car.s, L));
-			const limits = [];
-			const want = player ? player.grip ? S.cableSpeed : 0 : S.cableSpeed;
-			limits.push([want, player ? player.brake ? "brake" : player.grip ? "" : "released" : ""]);
-			const legEnd = car.s < route.outbound ? route.outbound : L;
-			const toTable = legEnd - car.s;
-			limits.push([curve(toTable - .05, S.brake) + (toTable > .4 ? .15 : 0), "table"]);
-			const k2 = nextStop(route, car);
-			const stop = k2 >= 0 ? route.stops[k2] : null;
-			if (stop && !player && !inside && stop.s < legEnd) limits.push([curve(stop.s - car.s, S.brake) + .12, "stop"]);
-			if (gap < Infinity) limits.push([curve(gap - S.gap, S.brake), "car"]);
-			if (held && !inside) {
-				const d = cableHeldAhead(route, car.s, car.v * car.v / (2 * S.brake) + CABLE_HOLD.look, held);
-				if (d < Infinity) limits.push([curve(d - CABLE_HOLD.short, S.brake), "race"]);
-			}
-			const entering = route.tables.map((t) => {
-				return {
-					t,
-					d: (t.s === 0 ? L : t.s) - S.zone - car.s
-				};
-			}).find((e) => e.d > -.5 && e.d < 60);
-			if (entering && (zones[entering.t.id] ?? []).some((id) => id !== car.id)) limits.push([curve(entering.d - .5, S.brake), "zone"]);
-			for (const sg of inside ? [] : route.signals) {
-				const d = sg.s - car.s;
-				if (d < -.3 || d > 70) continue;
-				if (signalRed(aspect, sg, d, car.v)) {
-					limits.push([curve(d, S.brake), "signal"]);
-					break;
-				}
-			}
-			const reach = Math.min(S.lookahead, car.v * car.v / (2 * S.brake) + 12);
-			const obstacle = obstacleAhead(route, car, pose, obstacles, reach);
-			if (obstacle < Infinity) limits.push([curve(obstacle - 2.5, S.maxBrake), "obstacle"]);
-			let target = Infinity, why = "";
-			for (const [v, w] of limits) if (v < target) {
-				target = v;
-				why = w;
-			}
-			target = Math.max(0, target);
-			const brakeHard = why === "obstacle" || why === "car" || why === "zone";
-			if (player?.brake) target = Math.min(target, Math.max(0, car.v - S.brake * dt));
-			car.v = car.v < target ? Math.min(target, car.v + S.accel * dt) : Math.max(target, car.v - (brakeHard ? S.maxBrake : S.brake * 1.6) * dt);
-			if (target < .05 && why && why !== "stop" && why !== "table" && why !== "") {
-				car.hold = why;
-				if (holds[why] !== void 0 && car.v < .05) holds[why]++;
-			}
-			const prev = car.s;
-			let next = car.s + car.v * dt;
-			if (inside) car.hold = "clearing";
-			if (stop && !player && !inside && prev <= stop.s && next >= stop.s - .3 && car.v < .5) {
-				next = stop.s;
-				car.v = 0;
-				car.mode = "dwell";
-				car.t = stop.dwell;
-				car.served = k2;
-			} else if (stop && next > stop.s + .3) car.served = k2;
-			if (next >= legEnd - .3 && car.v < .6) {
-				next = legEnd;
-				car.v = 0;
-				car.mode = "table";
-				car.table = {
-					id: route.tables.find((tb) => (tb.s === 0 ? L : tb.s) === legEnd).id,
-					phase: "settle",
-					t: S.settle,
-					turn: 0
-				};
-			}
-			if (gap < Infinity) next = Math.min(next, prev + Math.max(0, gap - S.gap));
-			next = Math.min(next, legEnd);
-			for (const cr of route.crossings) if (prev + 2.2 < cr.s && next + 2.2 >= cr.s) car.clack++;
-			car.s = next;
-			if (car.mode === "table" && car.table.id === "powell") car.s = L;
-			car.gripped = car.v > .1 || (player ? player.grip : true);
-		});
-		return {
-			tick: state.tick + 1,
-			cars,
-			holds
-		};
-	}
-	function signalRed(aspect, sg, d, v) {
-		const a = aspect(sg.node, sg.edge);
-		if (a === "red") return true;
-		return a === "yellow" && v * v / (2 * SERVICE.brake) < d + .5;
-	}
-	//#endregion
-	//#region waterfront/hyde-pier/turnaround-site.mjs
-	var turnaround_site_exports = /* @__PURE__ */ __exportAll({
-		beds: () => beds,
-		carPlaces: () => carPlaces,
-		gardenFence: () => gardenFence,
-		gardens: () => gardens,
-		hutPlaces: () => hutPlaces,
-		kiosk: () => kiosk,
-		parkPaths: () => parkPaths,
-		parkTrees: () => parkTrees,
-		platform: () => platform,
-		queue: () => queue,
-		replaceTurnaroundTile: () => replaceTurnaroundTile,
-		station: () => station,
-		stationApron: () => stationApron,
-		stationIds: () => stationIds,
-		tableRadius: () => tableRadius,
-		tracks: () => tracks,
-		turntable: () => turntable
-	});
-	var park = (u, v) => [-2740 + (u + 380) / 3, -1750 + (v + 1220) / 3];
-	var station = (u, v) => [-2465 + u * 115 / 800, -1315 + v * 115 / 800];
-	var trace = (fn, points) => points.map((p) => fn(...p));
-	var gardens = [
-		[
-			[204, 152],
-			[269, 104],
-			[305, 98],
-			[338, 94],
-			[341, 100],
-			[239, 209]
-		],
-		[
-			[253, 226],
-			[347, 121],
-			[365, 134],
-			[386, 160],
-			[403, 189],
-			[414, 218],
-			[423, 250],
-			[302, 273],
-			[281, 268]
-		],
-		[
-			[357, 108],
-			[379, 84],
-			[443, 75],
-			[452, 90],
-			[513, 80],
-			[513, 65],
-			[570, 56],
-			[581, 109],
-			[550, 114],
-			[529, 125],
-			[517, 143],
-			[510, 164],
-			[511, 185],
-			[517, 238],
-			[434, 249],
-			[428, 221],
-			[420, 197],
-			[406, 165],
-			[382, 133]
-		],
-		[
-			[590, 54],
-			[657, 41],
-			[666, 95],
-			[599, 108]
-		],
-		[
-			[120, 289],
-			[207, 239],
-			[215, 246],
-			[195, 273],
-			[183, 290],
-			[148, 303],
-			[121, 318]
-		],
-		[
-			[185, 300],
-			[206, 306],
-			[227, 323],
-			[238, 347],
-			[238, 360],
-			[111, 390],
-			[105, 381],
-			[121, 342],
-			[148, 318]
-		],
-		[
-			[232, 247],
-			[239, 240],
-			[264, 276],
-			[235, 282]
-		],
-		[
-			[242, 290],
-			[264, 286],
-			[273, 318],
-			[251, 324]
-		],
-		[
-			[37, 393],
-			[99, 350],
-			[111, 343],
-			[97, 379],
-			[93, 386],
-			[16, 400]
-		]
-	].map((p) => trace(park, p));
-	var parkPaths = trace(park, [
-		[340, 92],
-		[369, 70],
-		[388, 56],
-		[417, 53],
-		[421, 60],
-		[453, 58],
-		[459, 63],
-		[499, 56],
-		[503, 49],
-		[659, 26],
-		[666, 35],
-		[701, 255],
-		[674, 281],
-		[354, 334],
-		[275, 352],
-		[242, 364],
-		[177, 380],
-		[92, 393],
-		[11, 405],
-		[25, 386],
-		[107, 327],
-		[108, 303],
-		[187, 243],
-		[185, 235],
-		[205, 222],
-		[223, 207],
-		[202, 161]
-	]);
-	var stationApron = trace(station, [
-		[196, 346],
-		[176, 321],
-		[167, 241],
-		[169, 199],
-		[181, 160],
-		[203, 129],
-		[238, 108],
-		[274, 96],
-		[328, 89],
-		[402, 78],
-		[510, 61],
-		[536, 146],
-		[556, 195],
-		[546, 237],
-		[599, 304],
-		[615, 348],
-		[646, 414],
-		[596, 451],
-		[550, 469],
-		[432, 486],
-		[306, 501],
-		[175, 471],
-		[170, 358]
-	]);
-	var platform = trace(station, [
-		[254, 307],
-		[233, 282],
-		[216, 252],
-		[212, 229],
-		[218, 204],
-		[233, 181],
-		[255, 164],
-		[284, 153],
-		[307, 153],
-		[332, 160],
-		[419, 224],
-		[442, 195],
-		[525, 181],
-		[541, 233],
-		[541, 292],
-		[602, 380],
-		[596, 429],
-		[562, 447],
-		[443, 363],
-		[379, 327],
-		[321, 310]
-	]);
-	var beds = [
-		[
-			[170, 351],
-			[159, 262],
-			[158, 206],
-			[168, 157],
-			[189, 124],
-			[216, 100],
-			[259, 85],
-			[354, 68],
-			[505, 47],
-			[529, 62],
-			[538, 112],
-			[554, 148],
-			[562, 218],
-			[540, 219],
-			[528, 183],
-			[447, 195],
-			[418, 215],
-			[350, 166],
-			[320, 153],
-			[285, 149],
-			[253, 158],
-			[234, 172],
-			[219, 194],
-			[210, 220],
-			[214, 252],
-			[231, 285],
-			[259, 311],
-			[254, 346]
-		],
-		[
-			[267, 310],
-			[288, 283],
-			[323, 279],
-			[350, 294],
-			[373, 321],
-			[373, 349],
-			[350, 366],
-			[307, 373],
-			[277, 357]
-		],
-		[
-			[402, 353],
-			[427, 358],
-			[467, 386],
-			[526, 435],
-			[510, 455],
-			[403, 475],
-			[377, 457],
-			[372, 419]
-		],
-		[
-			[466, 281],
-			[504, 243],
-			[544, 234],
-			[567, 251],
-			[580, 297],
-			[568, 319],
-			[548, 329],
-			[509, 310]
-		],
-		[
-			[524, 326],
-			[554, 303],
-			[587, 310],
-			[613, 343],
-			[622, 379],
-			[596, 407],
-			[557, 392]
-		]
-	].map((p) => trace(station, p));
-	var turntable = station(280, 229);
-	var tableRadius = 4.65;
-	var carPlaces = [[
-		282,
-		235,
-		.75,
-		12
-	], [
-		506,
-		368,
-		.95,
-		23
-	]].map(([u, v, yaw, number]) => ({
-		center: station(u, v),
-		yaw,
-		number
-	}));
-	var kiosk = station(255, 399);
-	var hutPlaces = [[449, 295], [345, 324]].map((p) => station(...p));
-	var queue = trace(station, [
-		[417, 236],
-		[336, 176],
-		[309, 165],
-		[283, 166],
-		[258, 175],
-		[239, 193],
-		[229, 217],
-		[228, 239],
-		[238, 262],
-		[258, 281]
-	]);
-	var gardenFence = trace(station, [
-		[252, 303],
-		[229, 277],
-		[215, 246],
-		[212, 221],
-		[218, 199],
-		[231, 178],
-		[253, 161],
-		[280, 152],
-		[307, 153],
-		[332, 161],
-		[416, 222]
-	]);
-	var tracks = [[
-		[280, 229],
-		[300, 246],
-		[332, 269],
-		[377, 294],
-		[424, 319],
-		[476, 348],
-		[523, 381],
-		[568, 415],
-		[608, 446],
-		[647, 485],
-		[665, 513],
-		[680, 552],
-		[690, 601]
-	], [
-		[300, 238],
-		[316, 242],
-		[335, 249],
-		[358, 265],
-		[385, 290],
-		[409, 315],
-		[447, 343],
-		[494, 375],
-		[546, 411],
-		[589, 444],
-		[620, 479],
-		[646, 516],
-		[662, 556],
-		[674, 605]
-	]].map((p) => trace(station, p));
-	var parkTrees = [
-		[
-			310,
-			326,
-			8.7
-		],
-		[
-			509,
-			275,
-			8.4
-		],
-		[
-			574,
-			353,
-			8.2
-		],
-		[
-			419,
-			415,
-			7.1
-		],
-		[
-			537,
-			144,
-			4.6
-		],
-		[
-			396,
-			148,
-			3.6
-		],
-		[
-			252,
-			126,
-			3.2
-		],
-		[
-			490,
-			95,
-			3.9
-		]
-	].map(([u, v, h], i) => [
-		6610801 + i,
-		...station(u, v),
-		0,
-		h
-	]);
-	var stationIds = [
-		"201006.0161302",
-		"201006.0170812",
-		"201006.0170863",
-		"201006.0171125"
-	];
-	function replaceTurnaroundTile(tile) {
-		const sources = tile.buildings.filter((b) => stationIds.includes(b.id));
-		if (!sources.length) return tile;
-		return {
-			...tile,
-			turnaroundSources: sources,
-			buildings: tile.buildings.filter((b) => !stationIds.includes(b.id))
-		};
-	}
-	//#endregion
-	//#region visionos/core/base64.mjs
-	var ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-	var VALUE = new Map([...ALPHABET].map((c, i) => [c, i]));
-	function invalid(message) {
-		const error = new Error(message);
-		error.name = "InvalidCharacterError";
-		return error;
-	}
-	/** btoa: a string of code units 0 to 255 as base64, padded with '='. */
-	function btoa$1(data) {
-		const s = String(data);
-		let out = "";
-		for (let i = 0; i < s.length; i += 3) {
-			const a = s.charCodeAt(i), b = i + 1 < s.length ? s.charCodeAt(i + 1) : 0, c = i + 2 < s.length ? s.charCodeAt(i + 2) : 0;
-			if (a > 255 || b > 255 || c > 255) throw invalid("The string to be encoded contains characters outside of the Latin1 range.");
-			const n = a << 16 | b << 8 | c;
-			out += ALPHABET[n >> 18 & 63] + ALPHABET[n >> 12 & 63] + (i + 1 < s.length ? ALPHABET[n >> 6 & 63] : "=") + (i + 2 < s.length ? ALPHABET[n & 63] : "=");
-		}
-		return out;
-	}
-	/** atob: base64 (whitespace ignored, padding optional) as a string of code units 0 to 255. */
-	function atob$1(data) {
-		let s = String(data).replace(/[\t\n\f\r ]/g, "");
-		if (s.length % 4 === 0) s = s.replace(/={1,2}$/, "");
-		if (s.length % 4 === 1) throw invalid("The string to be decoded is not correctly encoded.");
-		let out = "", buffer = 0, bits = 0;
-		for (const c of s) {
-			const v = VALUE.get(c);
-			if (v === void 0) throw invalid("The string to be decoded is not correctly encoded.");
-			buffer = buffer << 6 | v;
-			bits += 6;
-			if (bits >= 8) {
-				bits -= 8;
-				out += String.fromCharCode(buffer >> bits & 255);
-				buffer &= (1 << bits) - 1;
-			}
-		}
-		return out;
-	}
-	//#endregion
-	//#region visionos/core/cable-cars.mjs
-	/**
-	* index.js's distances (`const NEAR_M = 170, PEOPLE_M = 140, VIEW_M = 1400`: the near car within
-	* nearM of the viewer, its riders, crews and the waiting lines within peopleM, the line drawn at all
-	* while the viewer is within viewM of its slot), main.js's reach for the points the traffic gives
-	* way to (`Math.abs(p.x - car.x) < 260 && Math.abs(p.z - car.z) < 260`), and model.js's car
-	* (`CAR`: height) and index.js's ROOF_CLEAR (a body this far over the roof passes above it).
-	*/
-	var CABLE_CARS = Object.freeze({
-		nearM: 170,
-		peopleM: 140,
-		viewM: 1400,
-		yieldM: 260,
-		carHeight: 3.2,
-		roofClear: .1
-	});
-	/**
-	* Each car in cableCarsPacked(), as index.js draws it: its body on the slot (cablePose, lifted by
-	* makeLift), `inbound` (1 when it shows the Powell & Market board: on a table, the leg it leaves on
-	* once it has turned), `pushing` (1 while the crew push it round on a table: its gripman and
-	* conductor step off and two crew push at its ends), `table` (the table it stands on, an index in
-	* CABLE_CAR_TABLES, or -1) and its speed.
-	*/
-	var CABLE_CAR_FIELDS = Object.freeze([
-		"x",
-		"y",
-		"z",
-		"heading",
-		"pitch",
-		"inbound",
-		"pushing",
-		"table",
-		"v"
-	]);
-	var CABLE_CAR_TABLES = Object.freeze(["powell", "hyde"]);
-	/**
-	* index.js's people (draw: `addPerson(kind, matrix, clothes, skin, idx)`), each one of model.js's two
-	* figures (`personParts`: standing, seated) tinted by two colours: `clothes`, a place in model.js's
-	* CLOTHES or CABLE_PEOPLE.uniform for UNIFORM (the gripman, the conductor and the table crews), and
-	* `skin`, a place in SKIN. A car's riders stand in its frame (`riderLayout`, the same for a car
-	* every tick): `crew` 1 for the gripman and the conductor, who step off while the car is pushed
-	* round on a table. The waiting lines stand where the line's record puts them; the crews pushing a
-	* car round and those idle at a table's edge change with the tick (cableCarCrew), each drawn while
-	* its anchor (ax, az: the car pushed, the table, or the person in line) is within peopleM.
-	*/
-	var CABLE_PEOPLE = Object.freeze({
-		kinds: Object.freeze(["stand", "sit"]),
-		clothes: 10,
-		skin: 6,
-		uniform: 10
-	});
-	var CABLE_RIDER_FIELDS = Object.freeze([
-		"kind",
-		"x",
-		"y",
-		"z",
-		"yaw",
-		"clothes",
-		"skin",
-		"crew"
-	]);
-	var CABLE_QUEUE_FIELDS = Object.freeze([
-		"x",
-		"y",
-		"z",
-		"yaw",
-		"clothes",
-		"skin"
-	]);
-	var CABLE_CREW_FIELDS = Object.freeze([
-		"clothes",
-		"skin",
-		"x",
-		"y",
-		"z",
-		"yaw",
-		"pitch",
-		"ax",
-		"az"
-	]);
-	/** index.js makeLift: the rail top over the drawn ground, the street or the raised Hyde & Beach platform. */
-	function makeLift(site) {
-		const [hx, hz] = site.turntable;
-		return (x, z) => {
-			const d = Math.hypot(x - hx, z - hz);
-			return .245 + .205 * (d < 44 ? 1 : d > 60 ? 0 : 1 - (d - 44) / 16);
-		};
-	}
-	/** index.js hash: a car's riders, picked by its id and their place. */
-	function hash(a, b) {
-		let h = a * 374761393 + b * 668265263 >>> 0;
-		h = Math.imul(h ^ h >>> 13, 1274126177) >>> 0;
-		return (h >>> 8) / 16777216;
-	}
-	/** index.js riderLayout: riders of one car in local coordinates, [kind, x, y, z, yaw, role]. */
-	function riderLayout(id) {
-		const out = [[
-			"stand",
-			0,
-			.72,
-			-2.32,
-			0,
-			"gripman"
-		], [
-			"stand",
-			.38,
-			.72,
-			3.78,
-			-Math.PI / 2,
-			"conductor"
-		]];
-		let k = 0;
-		for (const s of [-1, 1]) {
-			for (const z of [
-				-3.55,
-				-2.95,
-				-2.35,
-				-1.75,
-				-1.15
-			]) if (hash(id, k++) < .72) out.push([
-				"sit",
-				s * .98,
-				1.08,
-				z,
-				s > 0 ? -Math.PI / 2 : Math.PI / 2,
-				"rider"
-			]);
-			for (const z of [
-				-3.25,
-				-1.95,
-				-.85,
-				3.25
-			]) if (hash(id, k++) < .55) out.push([
-				"stand",
-				s * 1.43,
-				.49,
-				z,
-				s > 0 ? -Math.PI / 2 + .5 * s : Math.PI / 2 + .5 * s,
-				"board"
-			]);
-		}
-		return out;
-	}
-	/**
-	* CABLE_RIDER_FIELDS of car `id`'s riders, as index.js draw tints them: the gripman and the
-	* conductor in UNIFORM, the others `CLOTHES[(c.id * 7 + k * 3) % CLOTHES.length]`, each
-	* `SKIN[(c.id * 5 + k) % SKIN.length]` (k: the rider's place in the layout).
-	*/
-	function cableRiders(id) {
-		const out = [];
-		riderLayout(id).forEach(([kind, x, y, z, yaw, role], k) => {
-			const uniform = role === "gripman" || role === "conductor";
-			out.push(CABLE_PEOPLE.kinds.indexOf(kind), x, y, z, yaw, uniform ? CABLE_PEOPLE.uniform : (id * 7 + k * 3) % CABLE_PEOPLE.clothes, (id * 5 + k) % CABLE_PEOPLE.skin, uniform ? 1 : 0);
-		});
-		return out;
-	}
-	/**
-	* The waiting lines as index.js lays them out (CABLE_QUEUE_FIELDS: at most 11 along the Hyde &
-	* Beach queue rail, nine on the west side of Powell at Market), on main.js's ground, each turned as
-	* draw turns it (`qp.yaw + Math.sin(k * 2.3) * 0.4`) and tinted `CLOTHES[(k * 3 + 1) % ...]`,
-	* `SKIN[(k * 2) % ...]`.
-	*/
-	function cableQueues(route, site, ground) {
-		const queues = [];
-		{
-			const q = site.queue;
-			let left = .4, made = 0;
-			for (let i = 1; i < q.length && made < 11; i++) {
-				const a = q[i - 1], b = q[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-				const ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l;
-				for (; left < l && made < 11; left += .92, made++) {
-					const x = a[0] + ux * left - uz * .75, z = a[1] + uz * left + ux * .75;
-					queues.push({
-						x,
-						z,
-						y: ground(x, z) + .38,
-						yaw: -Math.atan2(-ux, uz)
-					});
-				}
-				left -= l;
-			}
-			const pt = route.tables.find((t) => t.id === "powell"), p = poseAt(route, 6);
-			for (let k = 0; k < 9; k++) {
-				const x = pt.x - p.tz * -7.2 + p.tx * (2 + k * .9), z = pt.z + p.tx * -7.2 + p.tz * (2 + k * .9);
-				queues.push({
-					x,
-					z,
-					y: ground(x, z) + .2,
-					yaw: -Math.atan2(-p.tx, p.tz)
-				});
-			}
-		}
-		const out = [];
-		queues.forEach((qp, k) => out.push(qp.x, qp.y, qp.z, qp.yaw + Math.sin(k * 2.3) * .4, (k * 3 + 1) % CABLE_PEOPLE.clothes, k * 2 % CABLE_PEOPLE.skin));
-		return out;
-	}
-	var atobOf = () => typeof globalThis.atob === "function" ? globalThis.atob : atob$1;
-	var btoaOf = () => typeof globalThis.btoa === "function" ? globalThis.btoa : btoa$1;
-	/** A Float64Array as base64 of its little-endian bytes (exactly: every double as it is). */
-	function doublesToBase64(values) {
-		const bytes = new Uint8Array(Float64Array.from(values).buffer);
-		let text = "";
-		for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
-		return btoaOf()(text);
-	}
-	function base64ToDoubles(text) {
-		const raw = atobOf()(text), bytes = new Uint8Array(raw.length);
-		for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-		return new Float64Array(bytes.buffer);
-	}
-	/**
-	* The slice's record of the line: route.mjs buildCableRoute's own result, its path as doubles, and
-	* for each signal the phase group main.js's intersections give its approach (traffic-signals.ts
-	* signalAspect: `control.approaches.get(edge)`, `control.groupCount`, `control.greenSeconds`), or
-	* null where the junction has none (signalAspect answers null there).
-	*/
-	function cableLineRecord(route, controls, ground) {
-		const p = route.path;
-		return {
-			source: "waterfront/cable-car/route.mjs buildCableRoute(roads, ground, site), main.js: ground roadGround, site hyde-pier/turnaround-site.mjs",
-			path: {
-				xs: doublesToBase64(p.xs),
-				zs: doublesToBase64(p.zs),
-				ys: doublesToBase64(p.ys),
-				s: doublesToBase64(p.s),
-				length: p.length,
-				outbound: p.outbound,
-				count: p.count
-			},
-			crossings: route.crossings,
-			stops: route.stops,
-			signals: route.signals,
-			tables: route.tables,
-			length: route.length,
-			outbound: route.outbound,
-			legs: route.legs,
-			phases: route.signals.map((sg) => {
-				const control = controls?.get(sg.node), group = control?.approaches.get(sg.edge);
-				return control && group !== void 0 ? {
-					group,
-					groupCount: control.groupCount,
-					...control.greenSeconds !== void 0 ? { greenSeconds: control.greenSeconds } : {}
-				} : null;
-			}),
-			queues: cableQueues(route, turnaround_site_exports, ground)
-		};
-	}
-	/** The line from a slice's record: { route (as buildCableRoute gives it), phases }. */
-	function restoreCableLine(record) {
-		const p = record.path;
-		return {
-			route: {
-				path: {
-					xs: base64ToDoubles(p.xs),
-					zs: base64ToDoubles(p.zs),
-					ys: base64ToDoubles(p.ys),
-					s: base64ToDoubles(p.s),
-					length: p.length,
-					outbound: p.outbound,
-					count: p.count
-				},
-				crossings: record.crossings,
-				stops: record.stops,
-				signals: record.signals,
-				tables: record.tables,
-				length: record.length,
-				outbound: record.outbound,
-				legs: record.legs
-			},
-			phases: record.phases,
-			queues: record.queues
-		};
-	}
-	/** The line on a whole city, as main.js builds it: `createCablecars(scene, { roads, ground, site: turnaroundSite, ... })`. */
-	function cityCableLine(roads, ground, controls) {
-		return restoreCableLine(cableLineRecord(buildCableRoute(roads, ground, turnaround_site_exports), controls, ground));
-	}
-	/**
-	* The service as index.js runs it. line: { route, phases } (restoreCableLine or cityCableLine);
-	* ground(x, z): main.js `ground` (roadGround), for the roof a body may pass over.
-	*/
-	function createCableCars(line, { ground }) {
-		const { route, phases } = line;
-		const lift = makeLift(turnaround_site_exports);
-		const headings = tableHeadings(route);
-		const phaseOf = new Map(route.signals.map((sg, i) => [sg.node + "|" + sg.edge, phases[i]]));
-		const aspectAt = (tick) => (node, edge) => {
-			const phase = phaseOf.get(node + "|" + edge);
-			return phase ? signalPhase(node, phase.group, tick, phase.groupCount, phase.greenSeconds).aspect : null;
-		};
-		let state = initialCableState(route, { cars: 6 }), railHold = null, events = [], time = 0;
-		const lastBell = /* @__PURE__ */ new Map(), lastClack = /* @__PURE__ */ new Map();
-		const tablesTurn = {};
-		const P = route.path;
-		const poseOf = (c) => {
-			const p = cablePose(route, c, headings);
-			return {
-				...p,
-				y: p.y + lift(p.x, p.z)
-			};
-		};
-		let poseState = null, poseList = [];
-		function poses() {
-			if (poseState !== state) {
-				poseList = state.cars.map(poseOf);
-				poseState = state;
-			}
-			return poseList;
-		}
-		const turnTables = () => {
-			const list = poses();
-			state.cars.forEach((c, i) => {
-				if (c.mode === "table") tablesTurn[c.table.id] = list[i].heading;
-			});
-		};
-		turnTables();
-		function trackDistance(x, z) {
-			let best = Infinity;
-			for (let i = 0; i < P.count; i += 6) {
-				const d = (P.xs[i] - x) ** 2 + (P.zs[i] - z) ** 2;
-				if (d < best) best = d;
-			}
-			return Math.sqrt(best);
-		}
-		function trackWithin(x, z, m) {
-			const m2 = m * m;
-			for (let i = 0; i < P.count; i += 6) if ((P.xs[i] - x) ** 2 + (P.zs[i] - z) ** 2 < m2) return true;
-			return false;
-		}
-		return {
-			route,
-			get state() {
-				return state;
-			},
-			lift,
-			/** CABLE_QUEUE_FIELDS for each of the waiting lines (the line's record; none in an old one). */
-			queues: line.queues ?? [],
-			/** index.js nearby: fixed circles for the cab's step, each car within reach (rail-bound, it does not yield). */
-			nearby(point) {
-				const out = [];
-				for (const p of poses()) {
-					if (Math.abs(p.x - point.x) > 30 || Math.abs(p.z - point.z) > 30) continue;
-					for (const a of [
-						-3.15,
-						-1.05,
-						1.05,
-						3.15
-					]) {
-						const x = p.x + p.tx * a, z = p.z + p.tz * a;
-						if (point.y !== void 0 && point.y > ground(x, z) + lift(x, z) + CABLE_CARS.carHeight + CABLE_CARS.roofClear) continue;
-						out.push({
-							x,
-							z,
-							r: 1.24,
-							person: false
-						});
-					}
-				}
-				return out;
-			},
-			/** index.js yieldPoints: points along each car body for traffic to yield to (as it yields to people). */
-			yieldPoints() {
-				const out = [], list = poses();
-				for (let i = 0; i < list.length; i++) {
-					const p = list[i], c = state.cars[i];
-					for (const a of [
-						-4,
-						0,
-						4
-					]) out.push({
-						x: p.x + p.tx * a,
-						z: p.z + p.tz * a,
-						heading: p.heading,
-						v: c.v,
-						cable: true
-					});
-				}
-				return out;
-			},
-			/** index.js setHold: a race holds the street where held(x, z) is true (null: no hold). */
-			setHold(fn) {
-				railHold = typeof fn === "function" ? fn : null;
-			},
-			/**
-			* index.js update, one fixed tick: vehicles [{ x, z, r }], people [{ x, z }], the tick main.js
-			* has counted (simTick, for the signals), no player at the grip.
-			*/
-			update({ dt, vehicles, people, tick }) {
-				state = stepCableCars(route, state, {
-					dt,
-					vehicles,
-					people,
-					aspect: aspectAt(tick),
-					driven: null,
-					held: railHold
-				});
-				const list = poses();
-				for (let i = 0; i < state.cars.length; i++) {
-					const c = state.cars[i], p = list[i];
-					if ((lastBell.get(c.id) ?? c.bell) < c.bell) events.push({
-						kind: "bell",
-						id: c.id,
-						x: p.x,
-						y: p.y,
-						z: p.z,
-						count: c.bell - lastBell.get(c.id)
-					});
-					if ((lastClack.get(c.id) ?? c.clack) < c.clack) events.push({
-						kind: "clack",
-						id: c.id,
-						x: p.x,
-						y: p.y,
-						z: p.z,
-						v: c.v
-					});
-					lastBell.set(c.id, c.bell);
-					lastClack.set(c.id, c.clack);
-				}
-				if (events.length > 40) events = events.slice(-40);
-			},
-			/** index.js events: the sounds since the last call. */
-			events() {
-				const out = events;
-				events = [];
-				return out;
-			},
-			trackDistance,
-			/**
-			* index.js view(observer): the line is drawn while the viewer is within viewM of its slot, and
-			* then each table's deck takes the heading of a car standing on it. Called once a drawn frame
-			* in the game; here once a tick with the cab, after the tick.
-			*/
-			view(observer, dt = 0) {
-				time += dt;
-				if (!trackWithin(observer.x, observer.z, CABLE_CARS.viewM)) return false;
-				turnTables();
-				return true;
-			},
-			/**
-			* The tables' decks (each one's heading, in CABLE_CAR_TABLES' order) and the crews as index.js
-			* draw places them after the last view: two pushing each car round at its ends while its table
-			* turns (bobbing as they push, leant into it), and two idle at each table's edge, either side of
-			* its deck, while no car turns on it (CABLE_CREW_FIELDS, anchored at the car and the table).
-			*/
-			crew() {
-				const out = CABLE_CAR_TABLES.map((id) => tablesTurn[id] ?? headings[id].depart);
-				const list = poses();
-				state.cars.forEach((c, i) => {
-					const p = list[i];
-					if (!(c.mode === "table" && c.table.phase === "turn")) return;
-					for (const end of [-1, 1]) {
-						const lz = end * 4.55, lx = end * .95, h = p.heading;
-						const wx = p.x + Math.cos(h) * lx - Math.sin(h) * lz, wz = p.z + Math.sin(h) * lx + Math.cos(h) * lz;
-						const rx = wx - p.x, tx = -(wz - p.z), face = Math.atan2(tx, -rx);
-						const bob = Math.abs(Math.sin(time * 3.2 + end)) * .03;
-						out.push(CABLE_PEOPLE.uniform, (c.id + end + 2) % CABLE_PEOPLE.skin, wx, p.y + 0 + bob, wz, -face, -.32, p.x, p.z);
-					}
-				});
-				for (const t of route.tables) {
-					if (state.cars.some((c) => c.mode === "table" && c.table.id === t.id && c.table.phase === "turn")) continue;
-					const y = t.y + lift(t.x, t.z) - .012, rotation = -(tablesTurn[t.id] ?? headings[t.id].depart);
-					for (const k of [0, 1]) {
-						const a = rotation + Math.PI / 2 + k * Math.PI + .35;
-						const x = t.x + Math.cos(a) * 5.4, z = t.z + Math.sin(a) * 5.4;
-						out.push(CABLE_PEOPLE.uniform, (k + 3) % CABLE_PEOPLE.skin, x, y, z, a, 0, t.x, t.z);
-					}
-				}
-				return out;
-			},
-			/** Each table's deck heading as index.js last turned it (its mesh starts at the departure heading). */
-			tableHeadings() {
-				return CABLE_CAR_TABLES.map((id) => tablesTurn[id] ?? headings[id].depart);
-			},
-			/** CABLE_CAR_FIELDS for each car. */
-			packed() {
-				const out = [], list = poses();
-				state.cars.forEach((c, i) => {
-					const p = list[i];
-					const inbound = c.mode === "table" ? c.table.id === "hyde" === c.table.turn > .5 : c.s > route.outbound;
-					const pushing = c.mode === "table" && c.table.phase === "turn";
-					out.push(p.x, p.y, p.z, p.heading, p.pitch, inbound ? 1 : 0, pushing ? 1 : 0, c.mode === "table" ? CABLE_CAR_TABLES.indexOf(c.table.id) : -1, c.v);
-				});
-				return out;
-			},
-			/** index.js reset: the cars spaced round the line again, as the game loaded them. */
-			reset() {
-				state = initialCableState(route, { cars: 6 });
-				lastBell.clear();
-				lastClack.clear();
-				events = [];
-			}
-		};
-	}
-	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 68;
+	var CORE_VERSION = 70;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -154154,6 +154393,11 @@ var FogCityDriveCore = (function(exports) {
 		});
 		const crowdNumbers = crowdIds();
 		const sliceGround = (x, z) => !world.tileGround || world.tileGround.has(cellKey$4(Math.floor(x / 500), Math.floor(z / 500)));
+		const turnaroundCrowd = harness ? null : context?.turnaroundCrowd !== void 0 ? context.turnaroundCrowd : context?.roads ? null : slice.placeContacts && sliceGround(...TURNAROUND_CROWD.centre) ? createTurnaroundCrowd({
+			ground: terrainGround,
+			floorAt: (x, z) => sidewalkTop(x, z) ?? ground(x, z),
+			ids: crowdNumbers
+		}) : null;
 		const jeffersonCrowd = harness ? null : context?.jeffersonCrowd !== void 0 ? context.jeffersonCrowd : context?.roads ? null : slice.placeContacts ? createJeffersonCrowd({
 			ground: terrainGround,
 			floor: sidewalkTop,
@@ -154161,11 +154405,21 @@ var FogCityDriveCore = (function(exports) {
 			grounded: sliceGround,
 			ids: crowdNumbers
 		}) : null;
+		const cableLineCrowds = harness || !cable ? [] : context?.cableLineCrowds !== void 0 ? context.cableLineCrowds : context?.roads ? [] : createCableLineCrowds({
+			rows: cable.queues,
+			floorAt: (x, z) => sidewalkTop(x, z) ?? ground(x, z),
+			ids: crowdNumbers
+		});
 		const aquaticLife = harness ? null : context?.aquaticLife !== void 0 ? context.aquaticLife : context?.roads ? null : slice.placeContacts && sliceGround(...AQUATIC_LIFE.centre) ? createAquaticLife({
 			floorAt: (x, z) => sidewalkTop(x, z) ?? ground(x, z),
 			ids: crowdNumbers
 		}) : null;
-		const placeCrowds = [jeffersonCrowd, aquaticLife].filter(Boolean);
+		const placeCrowds = [
+			turnaroundCrowd,
+			jeffersonCrowd,
+			...cableLineCrowds,
+			aquaticLife
+		].filter(Boolean);
 		const kites = harness ? null : createKites({ ground });
 		let trailLife = null;
 		let animals = null;
@@ -156459,6 +156713,16 @@ var FogCityDriveCore = (function(exports) {
 				z: car.z,
 				speed: car.speed
 			});
+			turnaroundCrowd?.step(scenic * DT, {
+				x: car.x,
+				y: car.y + BOATS_EYE_M,
+				z: car.z
+			});
+			for (const line of cableLineCrowds) line.step(scenic * DT, {
+				x: car.x,
+				y: car.y + BOATS_EYE_M,
+				z: car.z
+			});
 			aquaticLife?.step(scenic * DT, {
 				x: car.x,
 				y: car.y + BOATS_EYE_M,
@@ -157148,7 +157412,8 @@ var FogCityDriveCore = (function(exports) {
 				},
 				queues: {
 					fields: CABLE_QUEUE_FIELDS,
-					rows: cable.queues
+					rows: cable.queues,
+					lines: cableQueueLines(cable.queues)
 				},
 				crew: { fields: CABLE_CREW_FIELDS }
 			};
@@ -157340,7 +157605,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 68,
+				coreVersion: 70,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -157704,6 +157969,8 @@ var FogCityDriveCore = (function(exports) {
 			parkLifeVersion,
 			jeffersonCrowd,
 			aquaticLife,
+			turnaroundCrowd,
+			cableLineCrowds,
 			/** The sidewalk acts' ground (main.js `sidewalk`: the kerbs' stone top, or null), for tests. */
 			sidewalkTop,
 			/** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */

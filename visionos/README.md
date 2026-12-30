@@ -1627,6 +1627,46 @@ Only rendering, head tracking, comfort and native input live in Swift.
   reach), and `decks.spec-node.mjs` now finds the whole tyre height equal there too. Making it
   costs some 24 ms at the start; a contact 1.2 µs and a list of its things 28 µs without a JIT.
   Not carried: the site's parked cars (the game parks none today, `parked-share.mjs`).
+- **The turnaround's queue** (Dec 30, CORE_VERSION 69). The Hyde and Beach cable car turnaround
+  (`hyde-pier/turnaround.js`) fills its queue rails with 29 riders from 10.5 m along the queue, one
+  every 1.2 m (`queueRiders`): simple instanced figures seen from beyond 110 m, and within 110 m of
+  the queue a `near-crowd.js` `standingCrowd` of real figures on the turnaround's raised floor
+  (0.38 m over its ground), each shifting their weight (`alive(stand(d), t, seed)`), those within
+  70 m persons the car can knock over. The headset's queue stood empty: the scenery capture holds
+  neither kind (1 to 8 stray triangles at each rider's place). `core/turnaround-crowd.mjs` carries
+  `queueRiders`, the spots turnaround.js hands the crowd, `standingCrowd`'s cast and pose and
+  `livingCrowd`'s rule word for word (the drift guard pins the lines), on the shared
+  `core/near-crowd.mjs`; the drive core makes it first of the places' crowds and steps it before
+  the cove's people, in the order `main.js` makes and steps them, and lists it as one more park
+  group (`turnaround-queue`). Beyond 110 m the riders stand as made, drawn within 300 m of the
+  queue (the headset's own reach: its figures stand in for the game's simple ones); the far ones
+  are posed every third or fifth frame, as on Jefferson Street. `turnaround-crowd.spec` checks
+  every part against the game's own `standingCrowd` made in Node (`tools/game-turnaround-crowd.mjs`:
+  a load hook hands out its `people(t)` and figures) at six times, the made/live/left/shown rules,
+  the far poses, and the drive core's and the bundle's park lists alike with the cab by the queue.
+  A live frame with all 29 within 70 m costs some 4 ms without a JIT (0.37 ms with one); a whole
+  tick by the queue took 10.8 ms without a JIT, against 12.4 ms 600 m east of it. Not carried: the
+  computer's skinned bodies near the camera and contact shadows. `core/standing-crowd.mjs` holds
+  the standing crowd the queues share.
+- **The cable car line's waiting lines** (Dec 30, CORE_VERSION 70). `cable-car/index.js` lays out
+  two lines of people waiting for a car (eleven along the Hyde and Beach queue rail, ahead of the
+  turnaround's riders, nine on the west side of Powell at Market), drawn as the cable car model's
+  simple standing figure; within 110 m of a line's middle person it hands that line to
+  `near-crowd.js` `standingCrowd` and leaves its simple figures out (`if (!waiting[k < rail ? 0 :
+  1].visible) return;`), so near the camera they are real figures shifting their weight, those
+  within 70 m persons the car can knock over. On the headset the head of the Hyde and Beach queue
+  stayed simple figures beside the turnaround's real riders. `core/cable-line-crowds.mjs` splits
+  the line's queue rows where index.js splits them and hands each line's spots to the shared
+  standing crowd (each one turned as the simple figure is, negated: the same number); they are
+  drawn only while live, as two more park groups (`cable-car-line`, 9004 and 9005), and the cable
+  cars' info says which rows each group stands for (`queues.lines`), so the app leaves out a line's
+  simple figures while its group is drawn (`CableCarPeople.placed(..., standing:)`). The drive core
+  makes them after Jefferson Street's crowd and before the cove's people and steps them between
+  the turnaround's riders and the cove's, as `main.js` makes and steps them. `cable-line-crowds.spec`
+  checks the split and spots against index.js's own lines, every part against the game's
+  `standingCrowd` at five times, the live/drawn rules, and the drive core's and the bundle's park
+  lists with the cab at Hyde and Beach; the kit's `CableCarTests` checks the simple figures left
+  out. Not carried: the computer's skinned bodies and contact shadows.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -4763,6 +4803,17 @@ The cloud cannot measure or judge these:
     store deck's open edge, the lot's bollards and the campus walls where they are drawn (not
     short of them or inside them), and whether the tyres climb the beach kerb, the curb-cut ramps
     and the refilled slabs either side of the store's drive as the drawn stone shows them.
+96. **The turnaround's queue** (Dec 30: the park groups' `turnaround-queue` group): drive Beach
+    Street past the Hyde and Beach cable car turnaround. Say whether the 29 riders stand in the
+    queue rails on the turnaround's floor (not floating above it or sunk into it), shift their
+    weight once the cab is within about 110 m, and whether one struck by the cab is thrown, lies and
+    gets up again. Note the frame time there, where the queue, the cove's people and Jefferson
+    Street's crowd can all be live.
+97. **The cable car line's waiting lines** (Dec 30: the park groups' `cable-car-line` groups): come
+    to the Hyde and Beach turnaround along Beach Street. Say whether the eleven at the head of the
+    queue turn from simple figures into real ones about 110 m away, with no frame where both the
+    simple and the real ones, or neither, stand in their places, and whether they turn back to
+    simple figures as the cab leaves.
 
 ## Street scenery from the running game
 
@@ -5082,7 +5133,7 @@ rematch, the daily shift's stake with Dax, the wharf's west street stalls, a kno
 a stall's loose parts, a car's rollover drawn, the camera-led traffic viewer, the newer tile
 corrections in `city.js`, the voices' direct plan for a cone, a splash or a landing, the cable car
 track's painted band at high quality (`track.mjs` `trackBand`: drawn as the game's plain strips of
-its low quality), the cable car's riders on the nearest car and the crowds standing in its queues,
+its low quality), the cable car's riders on the nearest car,
 a trail cyclist thrown off as their bicycle tips over (`bikes.js` `fallen`), the lagoon walkers'
 totes and a walker knocked over (`tumble.mjs`), West Bluff's shop door drawn swinging (the
 scenery shows it shut; the leaf's circles do swing, and its visitor walks), the Marina run club's

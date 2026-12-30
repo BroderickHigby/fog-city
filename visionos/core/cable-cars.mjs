@@ -92,13 +92,8 @@ export function cableRiders(id) {
   return out;
 }
 
-/**
- * The waiting lines as index.js lays them out (CABLE_QUEUE_FIELDS: at most 11 along the Hyde &
- * Beach queue rail, nine on the west side of Powell at Market), on main.js's ground, each turned as
- * draw turns it (`qp.yaw + Math.sin(k * 2.3) * 0.4`) and tinted `CLOTHES[(k * 3 + 1) % ...]`,
- * `SKIN[(k * 2) % ...]`.
- */
-export function cableQueues(route, site, ground) {
+/** index.js's waiting lines as it lays them out, word for word: [{ x, z, y, yaw }], before draw turns each. */
+export function queuePoints(route, site, ground) {
   const queues = [];
   {
     const q = site.queue;
@@ -118,6 +113,17 @@ export function cableQueues(route, site, ground) {
       queues.push({ x, z, y: ground(x, z) + 0.2, yaw: -Math.atan2(-p.tx, p.tz) });
     }
   }
+  return queues;
+}
+
+/**
+ * The waiting lines as index.js lays them out (CABLE_QUEUE_FIELDS: at most 11 along the Hyde &
+ * Beach queue rail, nine on the west side of Powell at Market), on main.js's ground, each turned as
+ * draw turns it (`qp.yaw + Math.sin(k * 2.3) * 0.4`) and tinted `CLOTHES[(k * 3 + 1) % ...]`,
+ * `SKIN[(k * 2) % ...]`.
+ */
+export function cableQueues(route, site, ground) {
+  const queues = queuePoints(route, site, ground);
   const out = [];
   queues.forEach((qp, k) => out.push(qp.x, qp.y, qp.z, qp.yaw + Math.sin(k * 2.3) * 0.4, (k * 3 + 1) % CABLE_PEOPLE.clothes, (k * 2) % CABLE_PEOPLE.skin));
   return out;

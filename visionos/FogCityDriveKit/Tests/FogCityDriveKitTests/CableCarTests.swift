@@ -254,6 +254,28 @@ final class CableCarTests: XCTestCase {
         var hum: [[Double]]
     }
 
+    /// index.js draw leaves a waiting line's simple figures out while its real people stand there
+    /// (`if (!waiting[k < rail ? 0 : 1].visible) return;`): the core says which rows each line's park
+    /// group stands for (core/cable-line-crowds.mjs: eleven at Hyde & Beach, nine at Powell & Market),
+    /// and the app leaves out the rows of a line whose group is drawn, and only those.
+    func testALinesSimpleFiguresStayOutWhileItsRealPeopleStandThere() throws {
+        let core = try makeCore()
+        let info = try XCTUnwrap(core.cableCars())
+        let queues = try XCTUnwrap(info.queues)
+        let lines = try XCTUnwrap(queues.lines, "the core says which rows each line's group stands for")
+        XCTAssertEqual(lines.map(\.from), [0, 11])
+        XCTAssertEqual(lines.map(\.count), [11, 9])
+        XCTAssertEqual(lines.map(\.group), [9004, 9005])
+        let hyde = info.tables[1]
+        let crew = CableCarCrew()
+        let all = CableCarPeople.placed(info: info, cars: [], crew: crew, x: hyde.x, z: hyde.z)
+        XCTAssertEqual(all.count, 11, "the eleven in line at Hyde & Beach, the only people near with no car there")
+        let other = CableCarPeople.placed(info: info, cars: [], crew: crew, x: hyde.x, z: hyde.z, standing: [9005, 9003])
+        XCTAssertEqual(other.count, 11, "Powell & Market's crowd and the turnaround's riders leave this line be")
+        let own = CableCarPeople.placed(info: info, cars: [], crew: crew, x: hyde.x, z: hyde.z, standing: [9004])
+        XCTAssertEqual(own.count, 0, "its own crowd stands there instead")
+    }
+
     /// The bells and crossings the core hands over in a minute of raw calls, the same under
     /// JavaScriptCore as Node's (Fixtures/reference-cable-sounds.json); and what the kit plays for
     /// each, heard from ten places from on the car to past the bell's earshot, against what the

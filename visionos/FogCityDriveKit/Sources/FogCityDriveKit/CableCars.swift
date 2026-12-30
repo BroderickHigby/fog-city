@@ -45,8 +45,17 @@ public struct CableCarInfo: Decodable, Equatable {
     }
     /// The waiting lines at the tables, `fields` numbers each, in the world: x, y, z, yaw, clothes, skin.
     public struct Queues: Decodable, Equatable {
+        /// One waiting line: its rows (from the `from`-th, `count` of them) and the park group of the
+        /// real people who stand there near the camera (DriveCore.cableCarInfo, core/cable-line-crowds.mjs).
+        public struct Line: Decodable, Equatable {
+            public var from: Int
+            public var count: Int
+            public var group: Int
+        }
         public var fields: [String]
         public var rows: [Double]
+        /// The lines the rows make (none from an older core: every row is drawn then).
+        public var lines: [Line]?
     }
     /// The crew rows' fields (DriveCore.cableCarCrew after the decks' headings).
     public struct Crew: Decodable, Equatable {
@@ -252,7 +261,11 @@ public enum CableCarPeople {
     /// while their anchor is, each one in line while they are. A rider's matrix is the car's frame
     /// times its place in it (turned `yaw` about up); a crew member pushing is leant forward
     /// (YXZ: pitch, yaw), one idle is only turned.
-    public static func placed(info: CableCarInfo, cars: [CableCarPose], crew: CableCarCrew, x: Double, z: Double) -> [CableCarPerson] {
+    ///
+    /// `standing`: the park groups drawn now (ParkLifeInfo's ids). index.js draw leaves out a waiting
+    /// line's simple figures while its real people stand there (`if (!waiting[k < rail ? 0 : 1].visible)
+    /// return;`): here, the rows of a line whose group is among them.
+    public static func placed(info: CableCarInfo, cars: [CableCarPose], crew: CableCarCrew, x: Double, z: Double, standing: Set<Int> = []) -> [CableCarPerson] {
         var out: [CableCarPerson] = []
         let range = info.view.peopleM
         func near(_ px: Double, _ pz: Double) -> Bool { hypot(px - x, pz - z) <= range }
@@ -281,13 +294,22 @@ public enum CableCarPeople {
         if let queues = info.queues {
             let width = max(queues.fields.count, 6)
             let rows = queues.rows
+            var hidden = [Bool](repeating: false, count: rows.count / width)
+            for line in queues.lines ?? [] where standing.contains(line.group) {
+                let end = min(line.from + line.count, hidden.count)
+                if line.from >= 0, line.from < end {
+                    for k in line.from..<end { hidden[k] = true }
+                }
+            }
             var at = 0
+            var k = 0
             while at + width <= rows.count {
-                if near(rows[at], rows[at + 2]) {
+                if !hidden[k], near(rows[at], rows[at + 2]) {
                     let matrix = translation(rows[at], rows[at + 1], rows[at + 2]) * rotationY(rows[at + 3])
                     out.append(CableCarPerson(kind: .stand, matrix: matrix, clothes: Int(rows[at + 4].rounded()), skin: Int(rows[at + 5].rounded())))
                 }
                 at += width
+                k += 1
             }
         }
         return out

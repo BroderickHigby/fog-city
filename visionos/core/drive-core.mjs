@@ -104,6 +104,8 @@ import { createRunClub } from './run-club.mjs';
 import { createJefferson } from './jefferson.mjs';
 import { createJeffersonCrowd } from './jefferson-crowd.mjs';
 import { createAquaticLife, AQUATIC_LIFE } from './aquatic-life.mjs';
+import { createTurnaroundCrowd, TURNAROUND_CROWD } from './turnaround-crowd.mjs';
+import { createCableLineCrowds, cableQueueLines } from './cable-line-crowds.mjs';
 import { crowdIds } from './near-crowd.mjs';
 import { createStreetKit, kitItems, KIT } from './street-kit.mjs';
 import { createHarbor } from './harbor.mjs';
@@ -140,7 +142,7 @@ import { makeBikeLane } from '../../waterfront/marina-trail/lane.mjs';
 import { createCoreStreetMap } from './street-map.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 68;
+export const CORE_VERSION = 70;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -1171,9 +1173,22 @@ export function createDriveCore(source, options = {}) {
   // (the persons of every place's crowd numbered from one counter, as near-crowd.js numbers the page's: core/near-crowd.mjs)
   const crowdNumbers = crowdIds();
   const sliceGround = (x, z) => !world.tileGround || world.tileGround.has(cellKey(Math.floor(x / TILE_SIZE_M), Math.floor(z / TILE_SIZE_M)));
+  // The riders waiting in the Hyde and Beach turnaround's queue (hyde-pier/turnaround.js, near-crowd.js standingCrowd,
+  // core/turnaround-crowd.mjs): on the turnaround's ground (addTurnaround: `meshGroundHeight(world,x,z)`), live while the
+  // eye is within 110 m of the queue, fallen on main.js stepCrowds's floor; made before Jefferson Street's crowd and the
+  // cove's people, as main.js makes the turnaround (`addTurnaround(scene,world,{line:true})`) before them
+  const turnaroundCrowd = harness ? null : context?.turnaroundCrowd !== undefined ? context.turnaroundCrowd : context?.roads ? null : slice.placeContacts && sliceGround(...TURNAROUND_CROWD.centre)
+    ? createTurnaroundCrowd({ ground: terrainGround, floorAt: (x, z) => sidewalkTop(x, z) ?? ground(x, z), ids: crowdNumbers })
+    : null;
   const jeffersonCrowd = harness ? null : context?.jeffersonCrowd !== undefined ? context.jeffersonCrowd : context?.roads ? null : slice.placeContacts
     ? createJeffersonCrowd({ ground: terrainGround, floor: sidewalkTop, road: ground, grounded: sliceGround, ids: crowdNumbers })
     : null;
+  // The cable car line's two waiting lines as real people near the eye (cable-car/index.js: a standingCrowd for each
+  // line, core/cable-line-crowds.mjs), from the line's queue rows, live within 110 m of a line's middle person (the app
+  // leaves that line's simple figures out meanwhile: cableCarInfo's queues.lines); made after Jefferson Street's crowd,
+  // as main.js makes the cable cars after the wharf's west street, and fallen on main.js stepCrowds's floor
+  const cableLineCrowds = harness || !cable ? [] : context?.cableLineCrowds !== undefined ? context.cableLineCrowds : context?.roads ? []
+    : createCableLineCrowds({ rows: cable.queues, floorAt: (x, z) => sidewalkTop(x, z) ?? ground(x, z), ids: crowdNumbers });
   // Aquatic Park's people (aquatic-park/life.js aquaticLife, core/aquatic-life.mjs): on the bleachers, the
   // promenades, the sand and in the club boats, live while the eye is within 230 m of the cove and drawn
   // as a park group while the site's detail shows; fallen on main.js stepCrowds's floor (`(x, z) =>
@@ -1182,7 +1197,7 @@ export function createDriveCore(source, options = {}) {
     ? createAquaticLife({ floorAt: (x, z) => sidewalkTop(x, z) ?? ground(x, z), ids: crowdNumbers })
     : null;
   // (the places' crowds, drawn as park groups after the park's own, in this order)
-  const placeCrowds = [jeffersonCrowd, aquaticLife].filter(Boolean);
+  const placeCrowds = [turnaroundCrowd, jeffersonCrowd, ...cableLineCrowds, aquaticLife].filter(Boolean);
   // Marina Green's kites (marina-boulevard/index.js createKites, core/kites.mjs), over the game's
   // road ground under each reel; flown by the page's clock while the cab is within reach of the Green
   const kites = harness ? null : createKites({ ground });
@@ -3076,7 +3091,10 @@ export function createDriveCore(source, options = {}) {
     // (wharf-west/crowd.js: Jefferson Street's crowd drawn once a rendered frame on the game's clock, `seconds`,
     // its camera's place the eye; near-crowd.js draw meets those within 70 m, whom the next tick's crowd may throw)
     // (main.js frame: `stepCrowds(camera, seconds, (x, z) => sidewalk(x, z) ?? ground(x, z));`, before the picture:
-    // the places' living crowds, Aquatic Park's people; marina-landmarks/index.js shows the site's detail by the car)
+    // the places' living crowds in the order they were made, the turnaround's queue, then Aquatic Park's people;
+    // marina-landmarks/index.js shows the cove's detail by the car)
+    turnaroundCrowd?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });
+    for (const line of cableLineCrowds) line.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });
     aquaticLife?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, car);
     jeffersonCrowd?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });
     // (main.js frame: `trailLife.update(dt,car,camera.position,promenade?.state.people ?? [])`, the
@@ -3599,7 +3617,7 @@ export function createDriveCore(source, options = {}) {
       view: { nearM: CABLE_CARS.nearM, peopleM: CABLE_CARS.peopleM, viewM: CABLE_CARS.viewM, track }, fields: CABLE_CAR_FIELDS,
       people: { kinds: CABLE_PEOPLE.kinds, clothes: CABLE_PEOPLE.clothes, skin: CABLE_PEOPLE.skin, uniform: CABLE_PEOPLE.uniform },
       riders: { source: 'waterfront/cable-car/index.js riderLayout', fields: CABLE_RIDER_FIELDS, cars: cable.state.cars.map((c) => cableRiders(c.id)) },
-      queues: { fields: CABLE_QUEUE_FIELDS, rows: cable.queues },
+      queues: { fields: CABLE_QUEUE_FIELDS, rows: cable.queues, lines: cableQueueLines(cable.queues) },
       crew: { fields: CABLE_CREW_FIELDS },
     };
   }
@@ -3923,7 +3941,7 @@ export function createDriveCore(source, options = {}) {
     /** The air taxis (core/air-taxis.mjs), for tests. */
     airTaxis,
     /** The park's groups (core/park-life.mjs createParkLife), for tests; null in the harness. */
-    parkLife, parkLifeVersion, jeffersonCrowd, aquaticLife,
+    parkLife, parkLifeVersion, jeffersonCrowd, aquaticLife, turnaroundCrowd, cableLineCrowds,
     /** The sidewalk acts' ground (main.js `sidewalk`: the kerbs' stone top, or null), for tests. */
     sidewalkTop,
     /** The bodies inside the cars and in their doorways after the last tick (aboard.mjs update), for tests. */

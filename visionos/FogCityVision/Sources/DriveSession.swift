@@ -1671,7 +1671,10 @@ final class DriveSession {
         }
         streetcars?.update(out.streetcars, viewer: e)
         streetcars?.riders(out.streetcarRiders, poses: out.streetcars, viewer: e)
-        cableCars?.update(out.cableCars, crew: out.cableCrew, viewer: e)
+        // (a waiting line's simple figures stay out while its real people, a park group, stand there:
+        // only while the park's groups are drawn at all)
+        let standing: Set<Int> = parkLife == nil ? [] : Set((out.parkLife?.groups ?? []).map { $0.id })
+        cableCars?.update(out.cableCars, crew: out.cableCrew, viewer: e, standing: standing)
         cableAudio?.update(dt: dt, eye: e)
         cabRider?.update(out.frame, dt: running ? dt : 0, boarding: out.boarding)
         showCab(out.frame)

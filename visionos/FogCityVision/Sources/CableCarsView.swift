@@ -145,8 +145,9 @@ final class CableCarsView {
 
     /// A drawn frame: the line, its cars and its people as index.js draw() draws them for a viewer
     /// at `viewer` (the eye, in the game's coordinates), from the cars between their last two ticks
-    /// and the decks and crews after the last.
-    func update(_ poses: [CableCarPose], crew: CableCarCrew, viewer: SIMD3<Double>) {
+    /// and the decks and crews after the last. `standing`: the park groups drawn now, for the waiting
+    /// lines whose real people stand there (CableCarPeople.placed).
+    func update(_ poses: [CableCarPose], crew: CableCarCrew, viewer: SIMD3<Double>, standing: Set<Int> = []) {
         // (index.js view(): the whole line only while the viewer is within VIEW_M of its track)
         let shown = info.shown(x: viewer.x, z: viewer.z)
         if root.isEnabled != shown { root.isEnabled = shown }
@@ -178,7 +179,7 @@ final class CableCarsView {
                 for board in cars[i].boards { board?.isEnabled = false }
             }
         }
-        place(CableCarPeople.placed(info: info, cars: poses, crew: crew, x: viewer.x, z: viewer.z))
+        place(CableCarPeople.placed(info: info, cars: poses, crew: crew, x: viewer.x, z: viewer.z, standing: standing))
     }
 
     /// The people index.js draws, each on a figure of its kind tinted by its clothes and skin.

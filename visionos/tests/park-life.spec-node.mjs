@@ -207,8 +207,8 @@ test('the bundle the app runs, in a bare JavaScript context, tells the park\'s g
     bridge.tick(MODES.assist, 13, 0, 0, 0, 0);
     last = module.stepAssist({ cruise: 13 });
     if (t % 30) continue;
-    // (the park's changes and the places' crowds' (Jefferson Street's, Aquatic Park's), which go to the app as more groups)
-    assert.equal(bridge.parkLifeVersion(), module.parkLife.version + module.jeffersonCrowd.version + module.aquaticLife.version, `tick ${t}`);
+    // (the park's changes and the places' crowds' (the turnaround's queue, Jefferson Street's, the cable car line's waiting lines, Aquatic Park's), which go to the app as more groups)
+    assert.equal(bridge.parkLifeVersion(), module.parkLife.version + module.turnaroundCrowd.version + module.jeffersonCrowd.version + module.cableLineCrowds.reduce((a, c) => a + c.version, 0) + module.aquaticLife.version, `tick ${t}`);
     assert.equal(bridge.parkLifeVersion(), module.parkLifeVersion(), `tick ${t}`);
     // (as DriveLoop reads it: the groups only when they changed, the poses while there are groups)
     if (bridge.parkLifeVersion() !== version) {

@@ -4,6 +4,7 @@
 // core: the slice's line is the line the game builds on its whole city, the same cars on every tick
 // of a drive among the traffic, a race's hold, a car standing off the cab on its rails and the cab
 // meeting its body, the traffic given the cars' points to give way to, and what the app is handed.
+import { cableQueueLines } from '../core/cable-line-crowds.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -337,7 +338,8 @@ test('the app is handed the cable cars: the line\'s tables and view, each car\'s
   assert.deepEqual(info.people, { kinds: ['stand', 'sit'], clothes: 10, skin: 6, uniform: 10 });
   assert.deepEqual(info.riders.fields, CABLE_RIDER_FIELDS);
   assert.deepEqual(info.riders.cars, info.cars.map((id) => coreRiders(id)));
-  assert.deepEqual(info.queues, { fields: CABLE_QUEUE_FIELDS, rows: line.queues });
+  // (and which rows each waiting line's real people stand for near the camera: core/cable-line-crowds.mjs)
+  assert.deepEqual(info.queues, { fields: CABLE_QUEUE_FIELDS, rows: line.queues, lines: cableQueueLines(line.queues) });
   assert.deepEqual(info.crew, { fields: CABLE_CREW_FIELDS });
   for (let t = 0; t < 600; t++) bridge.tick(0, 0, 0, 1);
   assert.equal(bridge.cableCarPoses().length, 6 * CABLE_CAR_FIELDS.length);

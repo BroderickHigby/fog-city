@@ -7445,7 +7445,7 @@ test('Aquatic Park\'s people on the drive are life.js\'s: their spots, the walke
   // (main.js: the living crowds stepped once a frame on the game's clock, fallen on the sidewalk or the road's ground)
   inOrder(main, ['stepCrowds(camera, seconds, (x, z) => sidewalk(x, z) ?? ground(x, z));'], 'main.js');
   inOrder(core, ['const crowdNumbers = crowdIds();', '? createAquaticLife({ floorAt: (x, z) => sidewalkTop(x, z) ?? ground(x, z), ids: crowdNumbers })',
-    'const placeCrowds = [jeffersonCrowd, aquaticLife].filter(Boolean);',
+    'const placeCrowds = [turnaroundCrowd, jeffersonCrowd, ...cableLineCrowds, aquaticLife].filter(Boolean);',
     'crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));',
     'aquaticLife?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, car);',
     'jeffersonCrowd?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });'], 'drive-core.mjs (the cove\'s people)');
@@ -7476,4 +7476,75 @@ test('the Presidio\'s Lombard Gate site still meets the car as presidio-frontage
     'const curb = presidioContact(x, z) || pavement(x, z);',
     '...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point),',
     '...(places ? places.nearby(car).filter((o) => !o.person) : []), ...(presidio ? presidio.nearby(car) : []), ...obstaclesNear(car),'], 'drive-core.mjs');
+});
+
+test('the riders waiting in the Hyde and Beach turnaround\'s queue are still turnaround.js\'s and standingCrowd\'s, made before the other places\' crowds', () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const inOrder = (text, lines, what) => {
+    let from = 0;
+    for (const line of lines) { const at = text.indexOf(line, from); assert.ok(at >= 0, `${what}: ${line}`); from = at + 1; }
+  };
+  const lines = (text) => text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('//') && !l.startsWith('/**') && !l.startsWith('*'));
+  const body = (text, from, to) => { const a = text.indexOf(from), b = text.indexOf(to, a); assert.ok(a >= 0 && b > a, `${from} .. ${to}`); return text.slice(a, b + to.length); };
+  const turnaround = read('waterfront/hyde-pier/turnaround.js'), near = read('waterfront/park-life/near-crowd.js'), main = read('waterfront/main.js');
+  const mine = read('visionos/core/turnaround-crowd.mjs'), standing = read('visionos/core/standing-crowd.mjs'), core = read('visionos/core/drive-core.mjs');
+  // -- turnaround.js: queueRiders word for word, and the spots and centre it hands standingCrowd
+  const QUEUE = lines(body(turnaround, 'export function queueRiders(line=queue,start=10.5,step=1.2){', '  return out;\n}'));
+  assert.ok(QUEUE.length >= 12, `${QUEUE.length} lines of queueRiders`);
+  inOrder(mine, QUEUE, 'core/turnaround-crowd.mjs (queueRiders)');
+  assert.ok(turnaround.includes("standingCrowd(group,'Riders waiting near',queueRiders().map(([x,z,heading],i)=>({x,y:ground(x,z)+.38,z,heading,seed:52000+i*1223})),queue[4],waiting);"));
+  assert.ok(turnaround.includes('const ground=(x,z)=>meshGroundHeight(world,x,z);'));
+  assert.ok(mine.includes('queueRiders().map(([x,z,heading],i)=>({x,y:ground(x,z)+.38,z,heading,seed:52000+i*1223}))'));
+  assert.ok(mine.includes('centre: queue[4], radius: STANDING_RADIUS_M,') && standing.includes('export const STANDING_RADIUS_M = 110;'));
+  // -- near-crowd.js standingCrowd's cast and people(t), and livingCrowd's step with a far group
+  inOrder(near, ['export function standingCrowd(parent, name, spots, centre, far, on = bodiesHere()) {',
+    'const m = crowdMember(p.seed, { slot, height: 1.56 + 0.28 * rand(p.seed, 1), build: 1.4 * rand(p.seed, 2) - 0.7 });',
+    'return { m, wx: p.x, wy: p.y, wz: p.z, wh: p.heading, pose: stand(m.d) };',
+    'for (const e of cast) e.pose = alive(stand(e.m.d), t, e.m.seed);', '}, { centre, radius: 110, far, on });'], 'near-crowd.js standingCrowd');
+  inOrder(near, ['let here = Math.hypot(eye.x - centre[0], eye.z - centre[1], Math.max(0, eye.y - 150)) < radius;',
+    'if (here) crowd.draw(people(t), camera, dt);', 'else if (close) { crowd.rest(); if (!far) crowd.draw(people(t), null, 0); }',
+    'if (far) { figures.group.visible = here; far.visible = !here; }'], 'near-crowd.js livingCrowd');
+  inOrder(standing, ['const m = crowdMember(p.seed, { slot, height: 1.56 + 0.28 * rand(p.seed, 1), build: 1.4 * rand(p.seed, 2) - 0.7 });',
+    'return { m, wx: p.x, wy: p.y, wz: p.z, wh: p.heading, pose: stand(m.d) };', 'for (const e of cast) e.pose = alive(stand(e.m.d), t, e.m.seed);',
+    'const here = Math.hypot(eye.x - centre[0], eye.z - centre[1], Math.max(0, eye.y - 150)) < radius;'], 'core/standing-crowd.mjs');
+  assert.ok(mine.includes('return createStandingCrowd({ spots: turnaroundSpots(ground), centre, standInM: drawM, floorAt, ids, lazy, group: { id: group, activity, venue } });'));
+  // -- main.js: the turnaround made before Jefferson Street (wharf west) and the late sites; its crowd stepped with the living ones
+  inOrder(main, ['const turnaround = addTurnaround(scene,world,{line:true});', 'const wharfWest = addWharfWest(scene, world, hydePier);'], 'main.js (made)');
+  inOrder(main, ['stepCrowds(camera, seconds, (x, z) => sidewalk(x, z) ?? ground(x, z));'], 'main.js (stepped)');
+  // -- the core: made first of the places' crowds, on the turnaround's ground; stepped before the cove's people
+  inOrder(core, ['const crowdNumbers = crowdIds();',
+    '? createTurnaroundCrowd({ ground: terrainGround, floorAt: (x, z) => sidewalkTop(x, z) ?? ground(x, z), ids: crowdNumbers })',
+    '? createJeffersonCrowd(', ': createCableLineCrowds(', '? createAquaticLife(',
+    'const placeCrowds = [turnaroundCrowd, jeffersonCrowd, ...cableLineCrowds, aquaticLife].filter(Boolean);',
+    'turnaroundCrowd?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });',
+    'for (const line of cableLineCrowds) line.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });',
+    'aquaticLife?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, car);'], 'drive-core.mjs');
+});
+
+test('the cable car line\'s waiting lines still turn into real people near the camera as cable-car/index.js has them, and the app leaves their simple figures out', () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const index = read('waterfront/cable-car/index.js'), mine = read('visionos/core/cable-line-crowds.mjs'), core = read('visionos/core/drive-core.mjs');
+  const cars = read('visionos/core/cable-cars.mjs'), kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/CableCars.swift');
+  const session = read('visionos/FogCityVision/Sources/DriveSession.swift');
+  // -- index.js: the lines split where two people stand over 50 m apart, each handed to standingCrowd round its middle
+  // person, its simple figures left out while the crowd stands there; the queue people laid out before draw turns them
+  const RAIL = 'const rail = queues.findIndex((q, k) => k && Math.hypot(q.x - queues[k - 1].x, q.z - queues[k - 1].z) > 50);';
+  for (const line of [RAIL,
+    'const waiting = [queues.slice(0, rail), queues.slice(rail)].map((line, n) => {',
+    'const far = { visible: true }, { x, z } = line[line.length >> 1];',
+    "standingCrowd(group, 'cable car line ' + n, line.map((q, k) => ({ x: q.x, y: q.y, z: q.z, heading: -q.yaw - Math.sin((k + n * rail) * 2.3) * 0.4, seed: 63000 + n * 9001 + k * 1123 })), [x, z], far);",
+    'if (!waiting[k < rail ? 0 : 1].visible) return; // (real people stand there: standingCrowd below)',
+    'local.makeRotationY(qp.yaw + Math.sin(k * 2.3) * 0.4).setPosition(qp.x, qp.y, qp.z);',
+  ]) assert.ok(index.includes(line), `cable-car/index.js: ${line}`);
+  // -- the core: the same split and spots from the queue rows (each row's turn, negated), standing crowds drawn only while live
+  assert.ok(mine.includes(RAIL));
+  for (const line of ['return [queues.slice(0, rail), queues.slice(rail)].map((line, n) => {', 'const { x, z } = line[line.length >> 1];',
+    'spots: line.map((q, k) => ({ x: q.x, y: q.y, z: q.z, heading: -q.turned, seed: 63000 + n * 9001 + k * 1123 }))', 'spots: l.spots, centre: l.centre, standInM: 0, floorAt, ids, lazy,'])
+    assert.ok(mine.includes(line), `core/cable-line-crowds.mjs: ${line}`);
+  assert.ok(cars.includes('queues.forEach((qp, k) => out.push(qp.x, qp.y, qp.z, qp.yaw + Math.sin(k * 2.3) * 0.4, (k * 3 + 1) % CABLE_PEOPLE.clothes, (k * 2) % CABLE_PEOPLE.skin));'), 'core/cable-cars.mjs: the rows turned as draw turns them');
+  assert.ok(core.includes(': createCableLineCrowds({ rows: cable.queues, floorAt: (x, z) => sidewalkTop(x, z) ?? ground(x, z), ids: crowdNumbers });'));
+  assert.ok(core.includes('queues: { fields: CABLE_QUEUE_FIELDS, rows: cable.queues, lines: cableQueueLines(cable.queues) },'));
+  // -- the app: a line's rows left out while its group is drawn, the groups only while the park's are drawn at all
+  assert.ok(kit.includes('for line in queues.lines ?? [] where standing.contains(line.group) {') && kit.includes('if !hidden[k], near(rows[at], rows[at + 2]) {'), 'CableCars.swift');
+  assert.ok(session.includes('let standing: Set<Int> = parkLife == nil ? [] : Set((out.parkLife?.groups ?? []).map { $0.id })') && session.includes('cableCars?.update(out.cableCars, crew: out.cableCrew, viewer: e, standing: standing)'), 'DriveSession.swift');
 });
