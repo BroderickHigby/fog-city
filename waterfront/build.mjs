@@ -335,7 +335,8 @@ await build({
               file = pick(file);
               const url = new URL('./assets/' + file, location.href).href;
               const job = 'onmessage=async e=>{try{const r=await fetch(e.data[0],{priority:e.data[1]});' +
-                'if(!r.ok||!r.body)throw 0;const b=await new Response(r.body.pipeThrough(new DecompressionStream("' + codec + '"))).arrayBuffer();' +
+                'if(!r.ok||!r.body)throw 0;const s=r.body.pipeThrough(new TransformStream({transform(p,t){postMessage(p.byteLength);t.enqueue(p)}}));' +
+                'const b=await new Response(s.pipeThrough(new DecompressionStream("' + codec + '"))).arrayBuffer();' +
                 'postMessage(b,[b])}catch{postMessage(null)}}';
               const spawn = () => {
                 const source = URL.createObjectURL(new Blob([job], {type: 'text/javascript'}));
@@ -351,7 +352,11 @@ await build({
                 try {
                   const worker = waiting ?? spawn();
                   waiting = null;
-                  worker.onmessage = e => { worker.terminate(); e.data?.byteLength === size ? resolve(e.data) : here(); };
+                  worker.onmessage = e => {
+                    // (a part has come in: a start that still moves, load-time/stands-still.mjs. The bar does not count it)
+                    if (typeof e.data === 'number') { opening.away = (opening.away ?? 0) + e.data; return; }
+                    worker.terminate(); e.data?.byteLength === size ? resolve(e.data) : here();
+                  };
                   worker.onerror = () => { worker.terminate(); here(); };
                   worker.postMessage([url, priority]);
                 } catch { here(); }

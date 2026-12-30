@@ -2,16 +2,26 @@
 // error came, and the player was told nothing. A request without an answer, or a step that never ends, reports itself to nobody.
 //
 // So while somebody waits, the page looks once a second at all that can come: bytes, files, the steps of the start, and what the photo still
-// waits for (./bar.js). When nothing of it has changed for LOOKS looks, the photo says so and offers to load the page anew, and every file that has
+// waits for (./bar.js). When nothing of it has changed for 20 looks, the photo says so and offers to load the page anew, and every file that has
 // not come is asked for once more, beside its first request (the event 'fc-again': onceMore below, askAgain in ./second-try.mjs). Looks are counted,
-// not seconds: a long task or a page in the background is one look, not a stopped start. A slow line that still moves gets no words.
+// not seconds: a long task or a page in the background is one look, not a stopped start. A slow line that still moves gets no words, and more looks
+// (patience).
 
-/** Looks in a row that saw nothing new. */
+/** Looks in a row that saw nothing new, at least. */
 export const LOOKS = 20;
 export const LOOK_MS = 1000;
+/** Nobody hears of a script that is still on its way, and the game's own come side by side: so many bytes on the line. */
+const UNHEARD = 3e6;
+/** Bytes a second of a line that nobody knows yet: who comes back after a release has nearly all files in the browser's store, and still loads the new scripts. */
+const UNKNOWN_LINE = 1.5e5;
+/** So many looks on this line (bytes a second, ./line-seen.mjs lineSeen): twice the time of those scripts, for other files share the line. Pure. */
+export const patience = (rate) => Math.min(120, Math.max(LOOKS, Math.ceil(2 * UNHEARD / (rate > 0 && rate < Infinity ? rate : UNKNOWN_LINE))));
 
-/** news(): text or number that changes with everything that comes. look(), once every LOOK_MS -> has the start stood still for `looks` looks (again)? Pure. */
-export function createWatch({ news, looks = LOOKS }) {
+/** The bytes of the packs that are in, of those that a worker reads too (../build.mjs). plan: __fcOpeningPlan. Pure. */
+export const packsIn = (plan) => Object.values(plan?.seen ?? {}).reduce((sum, bytes) => sum + bytes, (plan?.got ?? 0) + (plan?.away ?? 0));
+
+/** news(): text or number that changes with everything that comes. look(), once every LOOK_MS -> has the start stood still for looks() looks (again)? Pure. */
+export function createWatch({ news, looks = () => LOOKS }) {
   let seen, quiet = -1; // (the first look only learns what is there)
   return {
     look() {
@@ -19,7 +29,9 @@ export function createWatch({ news, looks = LOOKS }) {
       try { now = news(); } catch { /* (no news) */ }
       quiet = quiet >= 0 && now === seen ? quiet + 1 : 0;
       seen = now;
-      return quiet > 0 && quiet % looks === 0;
+      if (quiet < looks()) return false;
+      quiet = 0;
+      return true;
     },
   };
 }

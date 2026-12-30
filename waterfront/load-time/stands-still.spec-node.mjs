@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { createWatch, createWords, LOOKS, ofTheStart, onceMore } from './stands-still.mjs';
+import { createWatch, createWords, LOOKS, ofTheStart, onceMore, packsIn, patience } from './stands-still.mjs';
 
 // Issue 897: a visit stood at the loading photo for five minutes. No file was refused, no error came, and the player was told nothing.
 
@@ -23,7 +23,7 @@ test('a start in which nothing new comes stands still after so many looks, not o
 
 test('anything new begins the count anew, also when the start stood still already', () => {
   let news = 0;
-  const watch = createWatch({ news: () => news, looks: 3 });
+  const watch = createWatch({ news: () => news, looks: () => 3 });
   for (const [now, still] of [[0, false], [0, false], [0, false], [1, false], [1, false], [1, false], [1, true], [2, false], [2, false], [2, false], [2, true]]) {
     news = now;
     assert.equal(watch.look(), still, `${now}`);
@@ -36,8 +36,31 @@ test('a slow line that still moves never stands still', () => {
   for (let i = 0; i < 20 * LOOKS; i++) assert.equal(watch.look(), false);
 });
 
+test('a slow line gets more time: nobody hears of the scripts, 3 MB side by side, until each one is whole', () => {
+  const at = (mbit) => patience(mbit * 125_000);
+  assert.deepEqual([at(100), at(12), at(3)], [LOOKS, LOOKS, LOOKS], 'most lines');
+  assert.deepEqual([at(1.2), at(0.8), at(0.1)], [40, 60, 120], 'twice what the scripts need, two minutes at most');
+  for (const unknown of [0, Infinity, NaN, undefined]) assert.equal(patience(unknown), 40, 'a line that nobody knows yet: a visitor whose files lie in the browser\'s store');
+  // The line can show itself slow, or quick, while the watch looks on.
+  let looks = 3;
+  const watch = createWatch({ news: () => 'the same', looks: () => looks });
+  assert.deepEqual([watch.look(), watch.look(), watch.look()], [false, false, false]);
+  looks = 5;
+  assert.deepEqual([watch.look(), watch.look(), watch.look()], [false, false, true]);
+  looks = 2;
+  assert.deepEqual([watch.look(), watch.look(), watch.look()], [false, true, false]);
+});
+
+test('every part of a pack that comes in is news, a worker\'s too', () => {
+  assert.equal(packsIn(undefined), 0);
+  assert.equal(packsIn({ got: 5, seen: { 'assets/tables.bin': 30, 'assets/grades.bin': 200 }, away: 1000 }), 1235);
+  const build = readFileSync(new URL('../build.mjs', import.meta.url), 'utf8'), late = build.slice(build.indexOf('const late = (file, size) => {'), build.indexOf('const tables = onceMore('));
+  assert.match(late, /transform\(p,t\)\{postMessage\(p\.byteLength\);t\.enqueue\(p\)\}/, 'the worker tells of each part');
+  assert.match(late, /if \(typeof e\.data === 'number'\) \{ opening\.away = \(opening\.away \?\? 0\) \+ e\.data; return; \}/, 'and the page counts it, with the worker left at work');
+});
+
 test('what cannot be read is no news, and never stops the start', () => {
-  const watch = createWatch({ news: () => { throw Error('not there yet'); }, looks: 2 });
+  const watch = createWatch({ news: () => { throw Error('not there yet'); }, looks: () => 2 });
   assert.deepEqual([watch.look(), watch.look(), watch.look()], [false, false, true]);
 });
 
@@ -65,12 +88,14 @@ test('the song that plays beside a start that stands is no news, nor is a word w
 
 test('the bar looks once a second while somebody waits, not on a hidden page, and ends it with itself', () => {
   const bar = readFileSync(new URL('./bar.js', import.meta.url), 'utf8'), close = bar.slice(bar.indexOf('function close(done)'), bar.indexOf('const recovery ='));
-  assert.match(bar, /setInterval\(\(\) => \{\n    if \(document\.hidden \|\| !watchStart\.look\(\)\) return;\n    words\.show\(\);\n    dispatchEvent\(new Event\('fc-again'\)\);/);
+  // (Nor while the page says that the game cannot load: one button to try again is enough.)
+  assert.match(bar, /setInterval\(\(\) => \{\n    if \(document\.hidden \|\| recovery\?\.open \|\| !watchStart\.look\(\)\) return;\n    words\.show\(\);\n    dispatchEvent\(new Event\('fc-again'\)\);/);
   assert.match(close, /clearInterval\(looker\);/);
   assert.match(close, /words\.remove\(\);/);
   // All that can come counts: bytes, files, steps, rests between the parts, and what the photo waits for once the game draws.
   assert.match(bar, /if \(ofTheStart\(entry\.name, location\.href\)\) files\+\+;/);
-  assert.match(bar, /news: \(\) => \[received\(\), files, loadSignals\.marks\(\)\.length, globalThis\.__fcRests, JSON\.stringify\(loadSignals\.left\(\)\)\]\.join\(\)/);
+  assert.match(bar, /news: \(\) => \[received\(\), packsIn\(plan\), files, loadSignals\.marks\(\)\.length, globalThis\.__fcRests, JSON\.stringify\(loadSignals\.left\(\)\)\]\.join\(\)/);
+  assert.match(bar, /looks: \(\) => patience\(lineSeen\(came\.values\(\)\)\)/);
   assert.match(readFileSync(new URL('./early-game.mjs', import.meta.url), 'utf8'), /globalThis\.__fcRests = \(globalThis\.__fcRests \?\? 0\) \+ 1/);
   assert.match(readFileSync(new URL('../main.js', import.meta.url), 'utf8'), /here: arrived\(\)/);
 });
