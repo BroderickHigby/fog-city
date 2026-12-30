@@ -1,0 +1,27 @@
+// The live check (smoke.mjs) is red when the rest of the city is not in within its time. In Safari's engine on a machine without a
+// graphics chip that wait goes almost only into drawing pictures, so a slow machine can cause it with a good site (2026-12-30: 165 to
+// 379 s on GitHub's machines, limit 420 s). This says plainly when that wait is the only thing wrong. The check stays red.
+import { execFileSync } from 'node:child_process';
+import { LIMIT_MB, largestPage } from './webkit-memory.mjs';
+
+/** Watches the memory of WebKit's page processes on Linux: { stop() -> the highest in MB, or null when none was seen }. */
+export function watchMemory(everyMs = 5000, list = () => execFileSync('ps', ['-eo', 'rss=,comm='], { encoding: 'utf8' })) {
+  let peak = 0;
+  const look = () => { try { peak = Math.max(peak, largestPage(list())); } catch { /* no ps: the memory stays unknown */ } };
+  const timer = setInterval(look, everyMs);
+  timer.unref();
+  return { stop() { clearInterval(timer); look(); return peak || null; } };
+}
+
+/**
+ * The plain words for a visit whose only fault is that wait, or null when anything else is wrong too.
+ * late: that wait ran out; waitedMs; state: the last look at the page; errors, missing: page errors and files that did not come; peakMB.
+ */
+export function onlyLate({ browser, late, waitedMs, state, errors = [], missing = [], peakMB = null }) {
+  if (browser !== 'webkit' || !late || errors.length || missing.length) return null;
+  if (!state || state.failed || state.failure || state.mode !== 'driver' || (state.rest?.tries ?? 0) > 0) return null;
+  if (peakMB !== null && peakMB > LIMIT_MB) return null;
+  const memory = peakMB === null ? 'its memory was not measured' : `its highest memory was ${peakMB} MB (limit ${LIMIT_MB} MB)`;
+  return `ONLY THE TIME: in Safari's engine the rest of the city was not in after ${Math.round(waitedMs / 1000)} s. The page answered, the car could be driven, ` +
+    `no error, no missing file; ${memory}. A slow machine without a graphics chip can cause this. A slower game looks the same: compare with the other browsers and the run before.`;
+}

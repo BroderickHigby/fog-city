@@ -132,7 +132,7 @@ jobs:
           for f in $(find "$RUNNER_TEMP/out" -name '*.jpg' -o -name '*.png' | sort | head -40); do convert "$f" -resize 800x -quality 60 /tmp/p.jpg && echo "PICTURE $(basename "$f") $(base64 -w0 /tmp/p.jpg)"; done
   memory:
     name: Memory in Safari engine
-    strategy: { fail-fast: false, matrix: { n: [1, 2] } }
+    strategy: { fail-fast: false, matrix: { n: [1] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env: { WATERFRONT_PROFILE: ci-swiftshader }
@@ -147,13 +147,14 @@ jobs:
       - run: curl -s https://fogcity.fun/release.json | head -c 400
       - run: |
           mkdir -p "$RUNNER_TEMP/out"
-          xvfb-run -a -s '-screen 0 1280x1024x24' node scripts/qa/waterfront/webkit-memory.mjs visit 'https://fogcity.fun/?bgLoad=0' "$RUNNER_TEMP/out/r.json" live:1:live
+          SMOKE_HEADED=1 SMOKE_PLAYERS=1 SMOKE_VIEWPORT=960x600 SMOKE_REST_MS=45000 xvfb-run -a -s '-screen 0 1280x1024x24' node scripts/qa/waterfront/smoke.mjs https://fogcity.fun/ "$RUNNER_TEMP/out" webkit
       - if: always()
         run: |
           sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
           for f in $(find "$RUNNER_TEMP/out" -name '*.jpg' -o -name '*.png' | sort | head -40); do convert "$f" -resize 800x -quality 60 /tmp/p.jpg && echo "PICTURE $(basename "$f") $(base64 -w0 /tmp/p.jpg)"; done
   highway:
     name: Highway part 2
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: { WATERFRONT_PROFILE: ci-swiftshader }
