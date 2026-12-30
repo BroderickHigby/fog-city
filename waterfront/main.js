@@ -2931,7 +2931,7 @@ async function start() {
     if (k === 'x' && rockets && race.racing() && !walking.player && rockets.armed()) { event.preventDefault(); rockets.trigger(); }
     if (k === 'g') { event.preventDefault(); requestGrab(); }
     if (k === 'e') { event.preventDefault(); riderKeyDown = true; if (race.locked() && !walking.player || !driveKey()) requestRider(true); }
-    if (k === 'r' && gunplay?.reload()) return; // (with the ray gun out R changes its drum)
+    if (k === 'r' && gunplay?.reload()) return; // (with a gun out R puts in a new magazine)
     if (k === 'r') recover();
     if (k === 't' && !walking.player) race.start(car, raceStartBlocked());
     if (k === 'v') cycleWeather();
