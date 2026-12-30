@@ -220,7 +220,7 @@ test('the drawn city gets its tiles from the packs: the houses and heights of th
 
 test('the rest of the city comes in small steps', { timeout: 600_000 }, async () => {
   // A time differs from computer to computer. How often a step asks one of these does not, and each long piece that this
-  // work had asked one of them very often. (The poles beside the road are still one piece: street-fixes/poles-off-road.mjs.)
+  // work had asked one of them very often.
   const limits = { abs: 160_000, round: 160_000, hypot: 320_000 }, own = {}, asked = { abs: 0, round: 0, hypot: 0 }, long = [];
   const [start, rest] = cutColliderPack(pack, inStartPack);
   const run = async (steps) => {
@@ -235,7 +235,7 @@ test('the rest of the city comes in small steps', { timeout: 600_000 }, async ()
     { rest: async () => buffer(encodeStreetPack(rest)), restTables: async () => tableBytes(tableParts.rest), run });
   for (const name in limits) { own[name] = Math[name]; Math[name] = (...a) => { asked[name]++; return own[name](...a); }; }
   try { await staged.full(); } finally { Object.assign(Math, own); }
-  assert.ok(long.length <= 1, `these steps need a pause (air-perf/steps.mjs): ${long.join(', ')}`);
+  assert.deepEqual(long, [], 'these steps need a pause (air-perf/steps.mjs)');
 });
 
 test('a failed rest pack falls back to the citywide file', { timeout: 600_000 }, async () => {
