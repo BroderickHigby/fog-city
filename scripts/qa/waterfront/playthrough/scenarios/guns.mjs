@@ -168,7 +168,7 @@ export function betterGun(v) {
   if (v.gun === SHOTGUN.id) return v.charge > .5 ? RAY : shotsLeft(v) < 1 ? PISTOL : null;
   return v.gun === PISTOL.id && v.ammo && v.charge > .5 ? RAY : null;
 }
-/** Does he go for a blue pack now? In the pause between two waves when a quarter of the ray gun's shots is gone, in a fight when no gun has a shot left. */
+/** Does he go for a blue pack now? In the pause between two waves when a quarter of the ray gun's shots is gone, in a fight when the gun in his hand is empty and no other is worth taking (up to five shots of the ray gun can be left then). */
 export const needsPack = (v) => Boolean(v.ammo) && (v.pause ? v.charge < .75 : shotsLeft(v) < 1 && !betterGun(v));
 /**
  * Runs to the nearest blue pack and through it, as a player does: the sight on it, W and Shift down (robot-uprising/packs.mjs). { metres, seconds, carried }: how
