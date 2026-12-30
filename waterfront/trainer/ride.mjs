@@ -143,6 +143,18 @@ export function legsDrive(speed, target, watts, dt, held = 0) {
 }
 /** At 0 W: the speed asked for, falling from what the car has by EFFORT.stop (never above the car's own speed). */
 export const stopTarget = (prev, carSpeed, dt) => Math.max(0, Math.min(prev, carSpeed) - EFFORT.stop * dt);
+/**
+ * The car's throttle from the legs' chase (`c`: { throttle, brake }). The legs may ease the car back to their speed, but
+ * never brake it in a race or while the drift button is held: a drift's push, its exit kick, a boost or a descent there
+ * is the player's own speed to keep (owner, 2026-12-30: "when I drift in a race, I should just be able to drift and go";
+ * a legs' brake ate the push and could end the drift). The controller's gas still adds to the legs.
+ */
+export function legsThrottle(c, { carSpeed = 0, race = false, drifting = false, gas = 0 } = {}) {
+  if (c.brake > 0 && carSpeed > 1 && !race && !drifting) return -c.brake;
+  return Math.max(c.throttle, Math.max(0, gas));
+}
+/** The rider is braking: the stick's reverse (throttle under 0) or a brake of its own (the race's LT, S or B). */
+export const riderBrakes = (manual) => (manual?.throttle ?? 0) < -0.05 || (manual?.brake ?? 0) > 0.05;
 
 /** Riding totals. `log` is plain data (it goes to local storage between visits). */
 export const emptyLog = () => ({ seconds: 0, movingSeconds: 0, meters: 0, kj: 0, maxWatts: 0, climbM: 0, best: { s5: 0, s60: 0, s300: 0 }, window: [] });
