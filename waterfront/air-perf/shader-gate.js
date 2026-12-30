@@ -897,10 +897,12 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   stats.busyNear = () => (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length) + (photo?.lacksShadows() ? 1 : 0);
   /** Behind the photo of a first visit: are programs still made, and not only fetched from the browser's store? */
   stats.makes = () => live && photo !== null && !stored();
-  /** Programs of the start's list that the photo still waits for; `all`: and the others. */
-  stats.madeLeft = (all) => (all ? made?.left : made?.awaited) ?? 0;
+  let goes = false; // (the photo waits for no program of the list any more)
+  /** Programs of the start's list that the photo still waits for; `all`: and the others. (Once it goes, for none: one that a part of the city asks for
+   *  then has nobody who sends it before the photo is gone. The photo stood nine seconds for it, and without an end in front of the start menu.) */
+  stats.madeLeft = (all) => (goes ? 0 : (all ? made?.left : made?.awaited) ?? 0);
   /** The photo goes in a moment: a draw for the list would be a stop now. What is left of it is only linked. */
-  stats.madeStops = () => { made?.shown(); };
+  stats.madeStops = () => { goes = true; made?.shown(); };
   /** Programs that a picture used for the first time (governor.js). */
   stats.programsDrawn = () => (pace?.stats.firsts ?? drawn.count) + (made?.stats.drawn ?? 0);
   let leftOver = createLeftOver();

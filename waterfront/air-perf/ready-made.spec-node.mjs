@@ -6,6 +6,8 @@ import { packTexts } from '../load-time/program-list.mjs';
 import { endUnfollowed, openReadyMade, threeAgain } from './open-ready-made.mjs';
 import { AHEAD_MS, ASK_EVERY_MS, createReadyMade, ENOUGH, HELD_MS } from './ready-made.mjs';
 import { DONE, chip, of, program, state, timedChip } from './ready-made.test-chip.mjs';
+import { phase } from './ready.js';
+import { installShaderGate } from './shader-gate.js';
 
 test('the browser gets them in the order of the list, so many at once', () => {
   const { gl, log, link } = chip(), made = createReadyMade({ gl, programs: ['a', 'b', 'c', 'd'].map((n) => program(n)) });
@@ -127,6 +129,28 @@ test('the game sends pictures there too: a question waits for a fence behind the
   assert.ok(told.longest < 5, `it stands still for ${told.longest} ms`);
   assert.deepEqual([blind.left, told.left], [0, 0]);
   assert.ok(told.end < 1.1 * blind.end, `${told.end} ms against ${blind.end}`);
+});
+
+test('inside a long task a guess has to do, and it knows nothing of those pictures: no question goes behind them there, unless somebody waits', () => {
+  const run = (waits) => {
+    const chip = timedChip(), held = [];
+    let sent = 0;
+    const made = createReadyMade({ ...many(150), gl: chip.gl, now: chip.now, sends: () => sent, hurry: () => waits });
+    // (tasks of 60 ms, and somebody comes by in them every 15)
+    for (let i = 0; made.left && i < 5000; i++) {
+      if (i % 40 === 21) { sent++; chip.send(140); }
+      const from = chip.now();
+      made.step({ ahead: 70, guess: i % 4 !== 0 });
+      held.push(chip.now() - from);
+      if (i % 4 === 3) chip.newTask(15); else chip.pass(15);
+    }
+    return { longest: Math.round(Math.max(...held)), end: chip.now(), left: made.left };
+  };
+  const looks = run(false), waits = run(true);
+  assert.ok(looks.longest < 40, `the start menu stands still for ${looks.longest} ms`);
+  assert.ok(waits.longest > 40, `after the press the graphics process does not rest for it: ${waits.longest} ms`);
+  assert.deepEqual([looks.left, waits.left], [0, 0]);
+  assert.ok(looks.end < 1.15 * waits.end, `${looks.end} ms against ${waits.end}`);
 });
 
 test('pictures all the time: the question has its turn all the same', () => {
@@ -273,6 +297,33 @@ test('three.js asks again for a joined one: another program of the same texts. T
   assert.deepEqual(of(log, 'delete'), [JOINED], 'the first one, that nobody has');
   second.begin();
   assert.deepEqual([second.pixel, second.made], [null, { on: 0b11 }], 'the texts are gone');
+});
+
+// (Dec 30: one timed visit of 25. A park far away was built in the last tenth of a second before the photo went, and wore the texts of a program that was there
+// already. Nobody sends such a one behind the photo any more, and the photo waited for it: nine seconds, and without an end in front of the start menu.)
+test('the photo is about to go, and a part of the city that comes then asks for one more program: the photo does not stay for it, and it goes to the browser after the photo', (t) => {
+  const stage = chip(), { gl, log } = stage, page = new Set(['loading-photo']), has = (set) => ({ classList: { contains: (name) => set.has(name) } }), before = {}, props = new WeakMap();
+  let frame = null;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const [name, value] of Object.entries({ document: { documentElement: has(page), body: has(new Set(['city-ready'])) }, location: { search: '' }, requestAnimationFrame: (run) => { frame = run; } })) {
+    before[name] = Object.getOwnPropertyDescriptor(globalThis, name); Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+  }
+  t.after(() => { phase.readyMade = null; for (const [name, was] of Object.entries(before)) if (was) Object.defineProperty(globalThis, name, was); else delete globalThis[name]; });
+  const renderer = {
+    getContext: () => gl, extensions: { get: () => true }, debug: {}, info: { programs: [] }, compile() {}, renderBufferDirect() {}, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {}, useProgram() {} },
+    properties: { get: (it) => props.get(it) ?? props.set(it, {}).get(it) },
+  };
+  const maker = createReadyMade({ gl, programs: joinedOnes(0b01) }), made = phase.readyMade = openReadyMade({ renderer, early: { maker, stats: maker.stats }, msaa: 4, options: new URLSearchParams() });
+  const gate = installShaderGate({ renderer }), take = () => maker.take('v', 'own 0', 'position');
+  take(); maker.step(); stage.link(JOINED); stage.done(); maker.step();
+  assert.deepEqual([of(log, 'draw'), gate.madeLeft(), gate.madeLeft(true)], [[JOINED], 0, 0], 'all of the list is made');
+  gate.madeStops();
+  take(); made.turn(); frame(); frame();
+  assert.deepEqual([made.left, of(log, 'link')], [1, [JOINED]], 'one more, and nobody sends it while the photo stands');
+  assert.deepEqual([gate.madeLeft(), gate.madeLeft(true)], [0, 0], 'the photo does not wait for it');
+  page.clear(); frame(); frame(); frame();
+  assert.deepEqual([made.left, of(log, 'link'), of(log, 'draw')], [0, [JOINED, JOINED], [JOINED]], 'it is linked beside the drive, and its first draw is the game\'s own');
+  made.clear();
 });
 
 // (the joined texts are drawn beside the own ones in the test browser only: no one has seen each of them on each chip. A refused program draws nothing, and says nothing)

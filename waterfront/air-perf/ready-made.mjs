@@ -368,7 +368,8 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
       const more = () => { while (waiting.length && sent.length < most) { const row = waiting.shift(); if (gone(row)) continue; send(row); texts++; } };
       const still = (row) => !gone(row) && !(row.user && used(row.user));
       lookAtFences(guess);
-      const quiet = guess ? onItsWay(true) === 0 : way.length === 0 && (!(linked.length || asks()) || nothingElse());
+      // (a guess knows nothing of the pictures that the game has sent since the last fence: only who waits for the game behind the photo asks behind them)
+      const quiet = guess ? onItsWay(true) === 0 && (told === sends() || hurry()) : way.length === 0 && (!(linked.length || asks()) || nothingElse());
       if (ahead > 0 && quiet && !guess) { idle?.(); askedAt = now(); }
       linked = linked.filter(still); ready = ready.filter(still);
       const waits = !guess && idle !== null && now() - askedAt > ASK_EVERY_MS && asks(), room = waits ? 0 : ahead - onItsWay(guess), reads = quiet && linked.length > 0;
