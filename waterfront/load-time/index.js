@@ -118,6 +118,8 @@ export const nearStreetIn = () => { street.finish(); };
 export const nearCityBuilt = (is) => { street.built = is; };
 /** Has the near street the line to itself (until it is in)? What is far away then waits (city.js). */
 export const nearStreetAlone = () => ON && !street.open;
+/** Is the line too slow for more than the near street while the poster stands (line-seen.mjs QUICK)? main.js then waits for no more. */
+export const slowLine = () => ON && street.slow;
 /** Resolves when the near street is in. Null where nothing is held: then nothing waits for it either. */
 export const afterNearStreet = () => (ON ? street.opened : null);
 

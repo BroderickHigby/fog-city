@@ -18,7 +18,7 @@ import { benchSites, LAYER_KINDS } from './street-furniture-kit/placements.mjs';
 import { createTrailLife } from './marina-trail/view.js';
 import { makeBikeLane } from './marina-trail/lane.mjs';
 import * as T from 'three';
-import { afterNearStreet, firstFrameFilesIn, nearCityBuilt, pictureStands, trackLoads, withoutShaderLogs } from './load-time/index.js';
+import { afterNearStreet, firstFrameFilesIn, nearCityBuilt, pictureStands, slowLine, trackLoads, withoutShaderLogs } from './load-time/index.js';
 import { NEAR_ALONE_MS } from './load-time/near-first.mjs';
 import { signalLeft } from './load-time/signals.mjs';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
@@ -253,7 +253,7 @@ import { createRest, inPieces } from './load-time/early-game.mjs';
 import { nearFirst, openWorld } from './load-time/start-world.mjs';
 import { openShaderGate } from './air-perf/shader-gate.js'; // (Air frame-rate watch, Medium wet mirror)
 import { MENU_SHARE, phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
-import { AHEAD_MS, MADE_BY_MS, staysForPrograms, wayOf } from './air-perf/first-stretch.mjs';
+import { AHEAD_MS, MADE_BY_MS, staysForPrograms, wayBehindPoster, wayOf } from './air-perf/first-stretch.mjs';
 import { landmarksInView } from './city/landmark-sight.mjs';
 import { createSight } from './air-perf/in-sight.mjs';
 import { createCurtain, CURTAIN, photoForStart, QUIET, saysLoading } from './menu-starts/curtain.mjs'; // (the picture in front of the game goes when the game is ready to be seen)
@@ -4101,16 +4101,17 @@ async function start() {
     if (mode === 'intro' && (cityReady || curtain.waits === QUIET) && !document.hidden) readySound();
     if (race.movesPlayer()) closeCurtain();
     const busyAhead = airPhase.ahead ? airPerf?.busyAhead?.() ?? null : null;
-    // (behind the picture its time is over only when that waits for no program either)
+    // (behind the picture its time is over only when that waits for no program either, or when the line proves too slow for it)
     const making = curtain.closed && airPhase.way && airPerf?.makesPrograms?.() ? airPerf.madeLeft() : 0;
-    if (airPhase.ahead && (!busyAhead || (performance.now() > aheadUntil && !making))) { airPhase.ahead = false; wayMade = curtain.closed; }
+    const slow = curtain.closed && slowLine();
+    if (airPhase.ahead && (!busyAhead || slow || (performance.now() > aheadUntil && !making))) { airPhase.ahead = false; wayMade = curtain.closed && !slow; }
     // (the city waits a moment to see whether something else comes: the full models come in that time already)
     const calm = cityReady || worldReady.waitingFor === null;
     if (!curtain.closed) fullSince = 0; else if (calm) fullSince ||= performance.now();
     const full = calm && airPhase.way && performance.now() - fullSince < FULL_WAIT_MS ? airPerf?.busyFull?.() ?? null : null;
     // On a first visit the browser still makes the programs of the drive then. Nobody sees its stops behind the picture, so the way
     // of the first half minute has its turn there as long as the start is young; what is left is made while the race counts.
-    const makes = curtain.closed && airPhase.way && airPerf?.makesPrograms?.(), young = makes && performance.now() < askedAt() + MADE_BY_MS;
+    const makes = curtain.closed && airPhase.way && airPerf?.makesPrograms?.(), young = makes && wayBehindPoster({ now: performance.now(), asked: askedAt(), slow });
     if (young && (calm || worldReady.here) && !full && !airPhase.ahead && !wayMade) goAhead(askedAt() + MADE_BY_MS);
     const along = makes && staysForPrograms({ now: performance.now(), asked: askedAt(), awaited: airPerf.madeLeft(), left: airPerf.madeLeft(true), ahead: airPhase.ahead }) ? 'first stretch' : null;
     onlyChip = wayMade && along !== null;
