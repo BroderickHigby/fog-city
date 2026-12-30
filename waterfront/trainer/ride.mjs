@@ -43,8 +43,9 @@ export const EFFORT = Object.freeze({
   ftpShare: 0.8,   // the hard watts as a share of the FTP
   smooth: 1.5,     // s: the watts are smoothed over about this (a pedal stroke's wobble must not shake the car)
   coast: 2.5,      // m/s²: with the legs stopped, the speed asked for falls this fast (the car coasts down, not brakes)
-  stop: 7,         // m/s²: stopped pedalling, the speed asked for falls this fast, with no gas: a firm, smooth brake (100 mph
-                   // to a stop in about 6.5 s; owner 2026-12-30: "when I stop pedaling, it should brake ... pretty quickly")
+  stop: 11,        // m/s²: stopped pedalling, the speed asked for falls this fast, with no gas: a firm, smooth brake (60 mph
+                   // to a stop in about 3 s, 100 mph in about 4.5 s; owner 2026-12-30: "when I stop pedaling, it should brake ...
+                   // pretty quickly"; at 7 the MacBook test took 6.6 s from 63 mph, too slow)
   hill: Object.freeze({ min: -0.04, max: 0.06, power: 0.3 }), // the grade the game's speed feels (of what the hills setting passes on)
 });
 /** The hard watts the game's speed is reckoned against, for an FTP the rider set (or none). */

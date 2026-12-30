@@ -215,7 +215,9 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
       const auto = race.steer(target, { boost: smoothWatts >= refNow() * RACE_PACE.push });
       if (auto) {
         steering = 'auto';
-        const brake = auto.brake ?? 0;
+        // (stopped pedalling: no gas, and the legs' stop brake under the race driver's steering too; MacBook test: without
+        //  it the car only coasted there, 6.6 s from 63 mph)
+        const brake = Math.max(auto.brake ?? 0, stopped && !manual.drift ? legsDrive(carSpeed, target, 0, dt).brake : 0);
         return { ...manual, throttle: brake > 0 || stopped ? 0 : auto.throttle, brake, steer: auto.steer, drift: Boolean(auto.drift), boost: Boolean(auto.boost || manual.boost) };
       }
     }
@@ -474,7 +476,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     connectStrava: () => (strava ? connectStrava() : undefined),
     /** Strava's state and the ride being recorded (tests). */
     strava: () => (strava ? { ...strava.view(settings.units), current: strava.current() } : null),
-    info: () => ({ source: source(), status: status.state, name: status.name, bike, watts, steering, racePace, smoothWatts, target, ref: refNow(), cadence, bikeSpeed, ridden, blocked, grade, settings: { ...settings },
+    info: () => ({ source: source(), status: status.state, name: status.name, bike, watts, steering, legsStopped: zeroFor >= LEGS_STOP_S, racePace, smoothWatts, target, ref: refNow(), cadence, bikeSpeed, ridden, blocked, grade, settings: { ...settings },
       ride: { meters: log.meters, seconds: log.seconds, kcal: kcal(log), averageWatts: averageWatts(log), best: log.best }, lifetime: { ...lifetime }, viewReady: Boolean(view) }),
     /** Tests: the simulated trainer's watts and cadence. */
     simulate(next = {}) { startSim(); sim.set(next); },
