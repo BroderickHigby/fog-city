@@ -122,6 +122,7 @@ import { attachStreetEvents } from '../street-events/index.js';
 import { attachStoryVoices } from '../story/voices.js';
 import { attachWild } from '../wild/index.js';
 import { attachSilly } from '../silly/index.js';
+import { attachBigTipper } from '../big-tipper/index.js';
 
 const MODULES = Object.freeze([
   ['career', attachCareer], ['gigs', attachGigs], ['flow', attachFlow], ['streets', attachStreets], ['relics', attachRelics],
@@ -131,7 +132,7 @@ const MODULES = Object.freeze([
   // (wave 3: a rider's request, the city's happenings, feats)
   ['requests', attachFareRequests], ['happenings', attachHappenings], ['feats', attachFeats],
   // (wave 4: regulars, lost and found, the cable car grip, coin viewers, angel stakes)
-  ['regulars', attachRegulars], ['lostfound', attachLostFound], ['gripman', attachGripman], ['viewers', attachViewers], ['angel', attachAngel],
+  ['regulars', attachRegulars], ['lostfound', attachLostFound], ['bigtip', attachBigTipper], ['gripman', attachGripman], ['viewers', attachViewers], ['angel', attachAngel],
   // (the two activities: cold chain deliveries by car, out of the foggy mixer on foot)
   ['coldchain', attachColdChain], ['mixer', attachMixer],
   // (the missions: before the street's own events, which stop for one)

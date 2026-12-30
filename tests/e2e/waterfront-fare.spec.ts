@@ -31,7 +31,7 @@ const dollars = (cents: number) => "$" + (cents / 100).toFixed(2);
 // The game loops (waterfront/loops: a career rank, a gig, flow tips, streets driven, a relic, a rider's request,
 // a happening) pay lines of their own, as the fare run's tips do; the first fare brings rank 2 ('rank:2').
 // The fare's money is the rest.
-const LOOP_LINE = /^(rank|gig|flow|streets|relic|request|happening|regular|lost|grip|viewer|angel|cold|pitch|discovery|humbled|mixer):/;
+const LOOP_LINE = /^(rank|gig|flow|streets|relic|request|happening|regular|lost|grip|viewer|angel|cold|pitch|discovery|humbled|mixer|bigtip):/;
 
 // Check the rendered game's active encounter lists, not just the rule that decides visibility.
 async function encounters(page: Page) {
