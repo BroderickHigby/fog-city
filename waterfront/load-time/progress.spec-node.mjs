@@ -357,8 +357,8 @@ test('each start has a recorded first visit on a slow line, where the starts dif
 test('on recorded first visits the bar stays near the share of the wait that is over', () => {
   for (const visit of VISITS) {
     const { worst, worstAt } = relive(visit);
-    // (Where the wait is longer than 4 s, the worst is 12 points. After four seconds on the start menu it is 1 to 3.9 s, and 20 points of that are
-    // 0.2 to 0.8 s. The same visit does not take the same time twice, and no bar can know that before.)
+    // (Where the wait is at least 4 s, the worst is 12 points. On a quick line four seconds on the start menu leave 1 to 3.9 s, and 20 points of that
+    // are 0.2 to 0.8 s. The same visit does not take the same time twice, and no bar can know that before.)
     assert.ok(Math.abs(worst) <= (visit.end < 4 ? .2 : .13), `${visit.name}: ${points(worst)} from the line at ${worstAt.toFixed(1)} s`);
     // (another guess of the device, until the work on the map has measured it)
     for (const cpu of [.8, 2.5]) {

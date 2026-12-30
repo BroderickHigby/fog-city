@@ -50,10 +50,10 @@ export const LISTED = Object.freeze({ streets: 0.4, city: 0.5, built: 0.2, playa
 /**
  * What a start loads from its first picture to the moment the photo goes, by its id (window.__fcStart): on a slow line this is most of that wait. Five
  * starts read the streets of their own surroundings first and need 4 MB then. Golden Gate Park sees the Academy of Sciences and the map of its own lawns
- * and paths. The four others have LISTED.bytes: they need 3 to 4 MB too, but they read the streets of the whole city before their first picture, 6 MB
- * that `first` does not count, so the plan comes to that picture too early and makes up for it here.
+ * and paths. The four others need 3 to 4 MB too, but they read the streets of the whole city before their first picture, 6 MB that `first` does not
+ * count, so the plan comes to that picture too early and makes up for it here: LISTED.bytes, at Twin Peaks a little more.
  */
-export const STILL = Object.freeze({ ferry: 4e6, 'golden-gate': 4e6, california: 4e6, chinatown: 4e6, 'north-beach': 4e6, 'golden-gate-park': 16e6 });
+export const STILL = Object.freeze({ ferry: 4e6, 'golden-gate': 4e6, california: 4e6, chinatown: 4e6, 'north-beach': 4e6, 'golden-gate-park': 16e6, 'twin-peaks': 7.5e6 });
 /**
  * The first page may have made the map of the city ready before the press (./early-city.mjs). This is then left of `first`, on the
  * reference Mac. (2026-12-29: the 'world' mark 0.3 s after the press instead of 1.6.)
