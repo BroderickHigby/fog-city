@@ -242,6 +242,10 @@ export const scenario = {
 
     // (the gas and the trigger are one button: who gets out with the gas still down has not pulled a trigger)
     if ((await gunLook(s)).there) await s.step('Out of the moving car with a gun out and the gas held: no shot before the button was let go once', async () => {
+      // (the robots of the step before may have knocked him down while the rider got out: no gun comes out for 6 s after that, by the game's own
+      // rule, seen on 2026-12-30. So they are left behind first, and the gun may rest)
+      await place(s, 250); await s.eval(() => window.__pt.straight.end());
+      if (!await wait(s, gunLook, (v) => v.beaten === null && v.rest === 0, 15)) throw new StepFailed('No gun can come out, 15 s after the robots were left behind', await gunLook(s));
       await place(s, 250, 20 / MPH); await s.eval(() => window.__pt.straight.end());
       await s.tap(HAND.gun, 8); await s.pass(.5);
       const before = await gunLook(s), gas = { kind: 'pad', axes: [0, 0, 0, 0], buttons: { [HAND.gas]: 1 } };
