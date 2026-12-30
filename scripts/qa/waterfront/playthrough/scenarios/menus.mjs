@@ -332,6 +332,7 @@ function pauseScenario(kind) {
         const v0 = await look(s);
         if (v0.menuOpen) { await input.close(s); await s.pass(.3); }
         // (money: a fare paid would take minutes; the race purse is the quick way, so the check is of what the code does)
+        await s.quiet('moved', 15); // (the drive starts again at its first place)
         const a = await choose(s, input, 'restart', 2);
         const b = await look(s);
         // (the game's reset() closes the menu: one still open is a failure of the step, noted before the menu is
@@ -367,6 +368,7 @@ function pauseScenario(kind) {
         // too: so what a press must do comes from the fare at the press. One press that a booking met in the same
         // moment is let pass.)
         const booked = (v) => ['pickup', 'drop'].includes(v.fare), did = [];
+        await s.quiet('fare-ended-unpaid', 200); // (the robot cancels its rides here on purpose)
         let closedBy = null, wrong = null, gotOut = 0;
         for (let n = 0; n < 7 && !(did.includes('booked') && did.includes('cancelled')); n++) {
           if (await riderOut(s, input)) gotOut++;
