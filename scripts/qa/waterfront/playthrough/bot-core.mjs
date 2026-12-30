@@ -379,8 +379,9 @@ export function shiftTotal(title, line = '') {
   return { cents: Math.round(Number(money[1].replaceAll(',', '')) * 100), fares: fares ? Number(fares[1]) : null };
 }
 
-// (each game loop books its pay on the meter under its own id: `gig:dmngts:2`, `rank:3`, `streets:district:marina:25`)
-const LOOP_PAY = /^(rank|gig|flow|streets|relic|relic-set|request|happening|regular|lost|grip|viewer|angel):/;
+// (each game loop books its pay on the meter under its own id: `gig:dmngts:2`, `rank:3`, `streets:district:marina:25`; the browser
+//  tests have the same list, LOOP_LINE, and a unit test compares the two)
+const LOOP_PAY = /^(rank|gig|flow|streets|relic|relic-set|request|happening|regular|lost|grip|viewer|angel|cold|pitch|discovery|humbled|mixer|bigtip):/;
 /**
  * The meter without what the game's loops pay while the player drives (a new rank, a gig, flow tips, new streets, a rider's
  * request ...), so that a check of a fare's or a race's money still holds when one of them pays at the same time.

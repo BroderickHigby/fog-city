@@ -378,6 +378,15 @@ test('a rank or a gig that pays during a race or a fare is not the money of that
   for (const id of ['flow:3', 'streets:district:marina:25', 'relic:7', 'relic-set:dotcom', 'request:x', 'happening:slow-2', 'regular:wen:1', 'lost:badge-1.k', 'grip:4', 'viewer:coit-1', 'angel:x:1']) assert.equal(withoutLoopPay({ cents: 5, recent: { [id]: 5 } }, new Map()).cents, 0, id);
 });
 
+test('what a browser test leaves out of a fare or a race, the robots leave out too', () => {
+  // (about one rider in 20 tips big since PR 857. The browser tests learned that, the robots did not: "The shift card says 5 fares and
+  //  $306.52, but the meter got $341.52", a big tip of $35)
+  const e2e = new URL('../../../../tests/e2e/', import.meta.url);
+  const kinds = new Set(readdirSync(e2e).filter((f) => f.endsWith('.spec.ts')).flatMap((f) => (/LOOP_LINE = \/\^\(([a-z|-]+)\):\//.exec(readFileSync(new URL(f, e2e), 'utf8'))?.[1] ?? '').split('|')).filter(Boolean));
+  assert.ok(kinds.has('bigtip') && kinds.size >= 18, [...kinds].join(' '));
+  for (const kind of kinds) assert.equal(withoutLoopPay({ cents: 5, recent: { [kind + ':x']: 5 } }, new Map()).cents, 0, kind);
+});
+
 test('a press of the pad lasts for one whole frame, however often the game reads the pad in it', () => {
   // (a frame: six steps of the game's clock, each reads the pad; then the card's own look)
   const looks = (polls, readsAFrame) => {
