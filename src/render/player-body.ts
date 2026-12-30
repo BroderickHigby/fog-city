@@ -15,7 +15,7 @@ import { MOTIONS, ONCE, motionFor, type Motion } from "./human-motion.ts";
 import { HumanFeet, type HumanSupportHeight } from "./human-feet.ts";
 import { disposeRenderObjects } from "./gpu-instance-ownership.ts";
 import { crowdPrototype, type CrowdPrototype } from "./crowd-prototypes.ts";
-import { compactCrowdAvatar } from "./crowd-avatar-compact.ts";
+import { compactCrowdAvatar, straightenTangents } from "./crowd-avatar-compact.ts";
 import { retireRenderTree } from "./renderer-warmup.ts";
 import { ACTIVITY_FADE_S, pickActivity, type ActivityBank, type ActivityPlay } from "./crowd-activities.ts";
 
@@ -485,6 +485,7 @@ export class PlayerBodies {
       const parsed = await createGltfLoader().parseAsync(buffer.slice().buffer as ArrayBuffer, "");
       try {
         if (options.compactCrowd) await compactCrowdAvatar(parsed.scene, { alphaTest: HAIR_ALPHA_CUT, side: THREE.FrontSide });
+        else parsed.scene.traverse(object => { if ((object as THREE.Mesh).isMesh) straightenTangents((object as THREE.Mesh).geometry); });
       } catch (error) {
         disposeBodyPrototype(parsed.scene);
         throw error;

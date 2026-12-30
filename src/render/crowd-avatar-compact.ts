@@ -184,6 +184,20 @@ function dropWhiteSecondary(geometry: THREE.BufferGeometry): void {
   geometry.deleteAttribute("color_1");
 }
 
+/** The tangents in the people's files are turned by 90 degrees round the upright axis: they point into the body, and folds and
+ *  faces are lit from a wrong side (issue 873). Turned back they lie in the skin. Those that lie there already stay. */
+export function straightenTangents(geometry: THREE.BufferGeometry): void {
+  const tangent = geometry.getAttribute("tangent"), normal = geometry.getAttribute("normal");
+  if (!tangent || !normal) return;
+  let asItIs = 0, turned = 0;
+  for (let i = 0; i < tangent.count; i++) {
+    const nx = normal.getX(i), ny = normal.getY(i), nz = normal.getZ(i), x = tangent.getX(i), y = tangent.getY(i), z = tangent.getZ(i);
+    asItIs += Math.abs(nx * x + ny * y + nz * z);
+    turned += Math.abs(nx * z + ny * y - nz * x);
+  }
+  if (turned < asItIs) for (let i = 0; i < tangent.count; i++) tangent.setXYZ(i, tangent.getZ(i), tangent.getY(i), -tangent.getX(i));
+}
+
 /** Mutates only this owned prototype, atomically after every image and new resource is ready. */
 export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly<CompactAvatarOptions> = {}): Promise<THREE.SkinnedMesh> {
   const meshes: THREE.SkinnedMesh[] = [];
@@ -228,6 +242,7 @@ export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly
     for (let i = 0; i < meshes.length; i++) {
       const geometry = meshes[i]!.geometry.clone(), oldUV = geometry.getAttribute("uv");
       copies.push(geometry);
+      straightenTangents(geometry);
       geometry.setAttribute("uv", uv(oldUV, colorAtlas.rects[i]!, colorAtlas.texture.image.width, colorAtlas.texture.image.height));
       geometry.setAttribute("uv1", uv(oldUV, normalAtlas.rects[i]!, normalAtlas.texture.image.width, normalAtlas.texture.image.height, !materials[i]!.normalMap));
       const roughUV = new Float32Array(oldUV.count * 2);
