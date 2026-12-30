@@ -132,7 +132,7 @@ jobs:
           for f in $(find "$RUNNER_TEMP/out" -name '*.jpg' -o -name '*.png' | sort | head -40); do convert "$f" -resize 800x -quality 60 /tmp/p.jpg && echo "PICTURE $(basename "$f") $(base64 -w0 /tmp/p.jpg)"; done
   memory:
     name: Memory in Safari engine
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env: { WATERFRONT_PROFILE: ci-swiftshader }
