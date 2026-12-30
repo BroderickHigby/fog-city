@@ -124,7 +124,14 @@ export function createRide(route) {
   function steer(car) {
     const p = at(car.x, car.z, car.y);
     if (!p) return 0;
-    const v = Math.max(0, car.speed ?? 0), look = Math.max(5, Math.min(14, 3 + v * 0.7));
+    const v = Math.max(0, car.speed ?? 0);
+    let look = Math.max(5, Math.min(14, 3 + v * 0.7));
+    // (in the bike lane a shorter look on a tight bend, so the bike follows the lane round it rather than across it:
+    //  no more than 0.7 R, R from the bend over the next 6 m; the hairpin at 3320 m has R ≈ 9 m)
+    if (P[Math.min(n - 1, Math.round(p.s / STEP))] && p.s / STEP >= laneFrom && p.s / STEP < laneTo) {
+      let b6 = point(Math.min(summit * STEP, p.s + 6)).heading - heading(p.i); b6 = Math.abs(Math.atan2(Math.sin(b6), Math.cos(b6)));
+      if (b6 > 1e-3) look = Math.max(3.5, Math.min(look, 0.3 * 6 / b6));
+    }
     const s = Math.min(summit * STEP, p.s + look), q = point(s), k = Math.min(n - 1, Math.round(s / STEP));
     // (the bend between here and there: a point that far ahead lies inside the curve by about look·bend/4 more than the
     //  rider will, so the right-hand offset gives that back on a right-hand bend and the bike keeps off the inside wall;
@@ -134,7 +141,9 @@ export function createRide(route) {
     //  the middle)
     const inLane = k >= laneFrom && k < laneTo;
     const keep = P[k][4] === KIND.road && k > lastDeck ? Math.max(0, P[k][3] / 2 - (inLane ? LANE_MIDDLE : RIGHT_OF_EDGE)) : 0;
-    const off = Math.max(-keep, keep - Math.min(inLane ? 0.6 : Infinity, Math.max(0, bend) * look / 4)) - (p.d > p.half - 0.2 ? 0.8 : p.d < -p.half + 0.2 ? -0.8 : 0);
+    // (in the lane, both ways: a point `look` ahead on a bend of radius R lies look²/8R inside the arc the rider holds,
+    //  and bend ≈ look/R, so bend·look/8 gives it back on either hand and the wheels stay between the lane's lines)
+    const off = Math.max(-keep, keep - (inLane ? bend * look / 5 : Math.max(0, bend) * look / 4)) - (p.d > p.half - 0.2 ? 0.8 : p.d < -p.half + 0.2 ? -0.8 : 0);
     const tx = q.x + Math.cos(q.heading) * off, tz = q.z + Math.sin(q.heading) * off;
     let error = Math.atan2(tx - car.x, -(tz - car.z)) - car.heading;
     error = Math.atan2(Math.sin(error), Math.cos(error));

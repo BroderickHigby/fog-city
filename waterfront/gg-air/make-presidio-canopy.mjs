@@ -8,7 +8,8 @@
 //   conifer  Monterey cypress, 12 to 24 m, most of the canopy, in groves;
 //   gum      blue gum, 25 to 40 m, one in five, taller than the cypress;
 //   scrub    coyote brush on the steep shore face below the trees.
-// A point is dropped on or beside a road (half width + sidewalk + 3 m), within 6 m of a building,
+// A point is dropped on or beside a road (half width + sidewalk + 3 m), within 11 m of the Welcome Center's path to the
+// bridge, within 6 m of a building,
 // near the fort, at the Fort Point postcard corner, below 6 m (the beach and riprap) or in a clearing.
 //
 //   LC_ALL=C node waterfront/gg-air/make-presidio-canopy.mjs [--debug <file.ppm>]
@@ -21,6 +22,14 @@ import { inside, noise2 } from '../golden-gate-set/make-sutro-forest.mjs';
 
 /** The wooded bluff: from the fort's landward side east along Marine Drive to the Crissy end of
  * the bluff, south across the bridge approach to Lincoln Boulevard. */
+/** The path from the Golden Gate Bridge Welcome Center up to the bridge's west sidewalk (the Hawk Hill ride,
+ * hawk-hill/route.json from OpenStreetMap, every 10 m): kept clear 11 m each side, so no crown hangs over it and the
+ * chase camera behind a rider never sits inside one (MacBook test 2026-12-30, the screen filled with leaves at 330 m). */
+export const WELCOME_PATH = Object.freeze([
+  [-7195.8, -1358.0], [-7188.2, -1352.0], [-7182.2, -1345.5], [-7177.4, -1337.9], [-7175.2, -1330.9], [-7172.2, -1328.5], [-7167.6, -1329.2], [-7169.4, -1325.4], [-7176.3, -1319.1], [-7183.9, -1312.6], [-7191.5, -1306.1], [-7199.0, -1299.5], [-7206.6, -1292.9], [-7214.1, -1286.3], [-7221.5, -1279.6], [-7228.8, -1272.8], [-7236.3, -1266.8], [-7244.8, -1264.8], [-7252.6, -1268.7], [-7259.3, -1275.8], [-7265.8, -1283.5], [-7272.2, -1291.1], [-7278.4, -1298.9], [-7284.0, -1307.1], [-7288.8, -1315.4], [-7289.2, -1323.5], [-7284.5, -1331.0], [-7282.4, -1339.2], [-7285.2, -1348.2], [-7289.3, -1357.3], [-7293.8, -1366.2], [-7298.7, -1374.9], [-7303.6, -1383.6], [-7308.8, -1392.1], [-7314.1, -1400.6], [-7319.4, -1409.1], [-7324.7, -1417.6], [-7330.0, -1426.1], [-7335.3, -1434.6], [-7340.4, -1443.1], [-7345.4, -1451.8], [-7350.1, -1460.7], [-7354.4, -1469.7], [-7358.5, -1478.8], [-7362.3, -1488.0], [-7365.8, -1497.4], [-7369.1, -1506.8], [-7372.0, -1516.4], [-7374.4, -1526.1], [-7376.1, -1535.9], [-7377.2, -1545.8], [-7378.2, -1555.8], [-7379.1, -1565.8], [-7380.1, -1575.7], [-7381.1, -1585.7], [-7382.1, -1595.6], [-7383.0, -1605.6], [-7384.0, -1615.5], [-7385.0, -1625.5], [-7386.0, -1635.4], [-7386.9, -1645.4], [-7387.9, -1655.3], [-7388.9, -1665.3], [-7389.9, -1675.2], [-7390.9, -1685.2], [-7391.8, -1695.1], [-7392.8, -1705.1], [-7393.8, -1715.0],
+]);
+const PATH_CLEAR = 11;
+
 export const CANOPY_OUTLINE = Object.freeze([
   [-7520, -1600], [-7420, -1640], [-7290, -1610], [-7160, -1560], [-7020, -1500], [-6900, -1440],
   [-6830, -1330], [-6870, -1200], [-7020, -1130], [-7200, -1100], [-7380, -1120], [-7520, -1200], [-7580, -1380],
@@ -70,6 +79,7 @@ export function bakeCanopy(root = new URL('../../', import.meta.url)) {
   const clear = (x, z) => {
     for (const s of segs) if (segDist(x, z, s.a, s.b) < s.hw + s.sw + 3) return false;
     for (const b of buildings) if (ringDist(b.footprint, x, z) < 6) return false;
+    for (let i = 1; i < WELCOME_PATH.length; i++) if (segDist(x, z, WELCOME_PATH[i - 1], WELCOME_PATH[i]) < PATH_CLEAR) return false;
     return Math.hypot(x - FORT[0], z - FORT[1]) > 110 && !inPostcardView(x, z);
   };
   const conifer = [], gum = [], scrub = [];

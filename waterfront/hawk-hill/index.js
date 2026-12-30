@@ -189,6 +189,23 @@ export function attachHawkHill(ctx) {
       return true;
     },
     ride: () => kit?.ride ?? null,
+    /** (QA) what the scene draws within r metres of the ride at s: meshes by name, with the instances that near */
+    near(s, r = 12) {
+      const p = kit?.ride.point(s); if (!p) return [];
+      const at = new T.Vector3(p.x, p.y, p.z), m = new T.Matrix4(), v = new T.Vector3(), out = [];
+      scene.traverse((o) => {
+        if (!o.isMesh || !o.visible || o.name.startsWith('hawk-hill')) return;
+        if (o.isInstancedMesh) { let k = 0; for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); v.setFromMatrixPosition(m).applyMatrix4(o.matrixWorld); if (v.distanceTo(at) < r) k++; } if (k) out.push(`${o.name || o.parent?.name}#${k}`); return; }
+        o.geometry.computeBoundingSphere?.(); const b = o.geometry.boundingSphere; if (!b) return;
+        v.copy(b.center).applyMatrix4(o.matrixWorld); if (v.distanceTo(at) < r + b.radius * o.matrixWorld.getMaxScaleOnAxis() && b.radius < 60) out.push(`${o.name || o.parent?.name}`);
+      });
+      // and what a ray from the rider back toward the chase camera (behind and above) passes through
+      const back = new T.Vector3(-Math.sin(p.heading), 0.35, Math.cos(p.heading)).normalize(), ray = new T.Raycaster(at.clone().add(new T.Vector3(0, 1.5, 0)), back, 0, 9);
+      const hits = [];
+      scene.traverse((o) => { if (!o.isMesh || o.isSkinnedMesh || !o.visible) return; try { ray.intersectObject(o, false, hits); } catch { /* (no camera for sprites) */ } });
+      for (const h of hits) if (!h.object.name.startsWith('hawk-hill')) out.push(`ray:${h.object.name || h.object.parent?.name}|${h.object.parent?.name}|${h.object.parent?.parent?.name}@${h.distance.toFixed(1)}`);
+      return out;
+    },
     /** (QA) show or hide one part of the drawn ride by its name (hawk-hill-scrub, hawk-hill summit people, ...) */
     part(name, on) { const o = kit?.view.group.getObjectByName(name); if (o) o.visible = on; return Boolean(o); },
   };

@@ -10,7 +10,7 @@ import { stepCarBody, carLimits } from '../race/car-step.mjs';
 import { restingSuspension, wheelSupports } from '../suspension.mjs';
 import { modelHeight, toBridge, DECK } from '../heist/deck.mjs';
 import { createRide } from './ride.mjs';
-import { GRID, WATER, DRAWN, KIND } from './grid.mjs';
+import { GRID, WATER, DRAWN, KIND, BIKE_LANE, LANE_MIDDLE } from './grid.mjs';
 
 const route = JSON.parse(readFileSync(new URL('./route.json', import.meta.url), 'utf8'));
 const ride = createRide(route), P = route.points;
@@ -84,10 +84,18 @@ test('a rider nobody steers rides the whole way on the ride\'s own line, slow an
   for (const top of [4, 8, 12]) { // m/s: about 9, 18 and 27 mph, past the speeds a rider holds on the climb
     const p0 = ride.point((route.enter + 3) * 2);
     let car = { ...makeCar(p0.x, p0.z, p0.heading, p0.y), speed: top }, springs = restingSuspension(wheelSupports(car, level)), t = 0, far = 0, stuck = 0, worst = 0;
+    // (in the bike lane, from 20 m into it to McCullough Rd: the bike's middle at least 0.25 m inside each of its lines;
+    //  MacBook test 2026-12-30, up to 2.4 m off the line in the bends at 3200-4700 m)
+    const [lf, lt] = ride.lane, laneOut = { left: 0, right: 0, at: null };
     for (; t < 2400 && far < ride.length - 6; t += 1 / 60) {
       const here = ride.at(car.x, car.z, car.y);
       far = Math.max(far, here.s);
       worst = Math.max(worst, Math.abs(here.d) - here.half);
+      if (here.s > lf * 2 + 20 && here.s < lt * 2) {
+        const inner = here.half - LANE_MIDDLE - BIKE_LANE.width / 2 + 0.25, outer = here.half - BIKE_LANE.edge - 0.25;
+        if (inner - here.d > laneOut.left) Object.assign(laneOut, { left: inner - here.d, at: here.s });
+        if (here.d - outer > laneOut.right) Object.assign(laneOut, { right: here.d - outer, at: here.s });
+      }
       stuck = car.speed < 0.5 ? stuck + 1 / 60 : 0;
       assert.ok(stuck < 3, `it never stops (stopped at ${here.s.toFixed(0)} m at ${top} m/s)`);
       const input = { throttle: car.speed > top ? 0 : 1, steer: ride.steer(car), brake: car.speed > top + 2 ? .5 : 0, actions: 0 };
@@ -96,6 +104,9 @@ test('a rider nobody steers rides the whole way on the ride\'s own line, slow an
     }
     assert.ok(far >= ride.length - 6, `at ${top} m/s it reached the summit (${far.toFixed(0)} of ${ride.length.toFixed(0)} m)`);
     assert.ok(worst < 0.1, `at ${top} m/s it kept on the road (${worst.toFixed(2)} m past an edge at most)`);
+    // (the lane climbs: 4 and 8 m/s, 9 and 18 mph, cover a rider on it, as the MacBook measured 11 to 16 mph on the climb
+    //  at 200 and 320 W; 27 mph into the 9 m hairpin at 3320 m is past what any rider holds there)
+    if (top <= 8) assert.ok(laneOut.left <= 0 && laneOut.right <= 0, `at ${top} m/s it kept in the bike lane (out by ${laneOut.left.toFixed(2)} m on the left, ${laneOut.right.toFixed(2)} m on the right, worst at ${laneOut.at?.toFixed(0)} m)`);
   }
 });
 

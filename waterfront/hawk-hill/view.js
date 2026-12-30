@@ -241,7 +241,8 @@ export function createHawkView({ heights, route, cover, groundAt, detail = null,
       const lane = i >= laneFrom && i < laneTo;
       for (const s of [-1, 1]) quad(side(i, s * (hw - .35), LIFT + .01, PAINT), side(i, s * (hw - .2), LIFT + .01, PAINT), side(i + 1, s * (hw2 - .35), LIFT + .01, PAINT), side(i + 1, s * (hw2 - .2), LIFT + .01, PAINT));
       if (lane) quad(side(i, hw - L1, LIFT + .01, PAINT), side(i, hw - L0, LIFT + .01, PAINT), side(i + 1, hw2 - L1, LIFT + .01, PAINT), side(i + 1, hw2 - L0, LIFT + .01, PAINT));
-      else for (const c of [-.17, .07]) quad(side(i, c, LIFT + .01, YELLOW), side(i, c + .1, LIFT + .01, YELLOW), side(i + 1, c, LIFT + .01, YELLOW), side(i + 1, c + .1, LIFT + .01, YELLOW));
+      // (no centre line on the plaza's ramp and footbridge before the bridge: a path, not Conzelman)
+      else if (i > laneFrom) for (const c of [-.17, .07]) quad(side(i, c, LIFT + .01, YELLOW), side(i, c + .1, LIFT + .01, YELLOW), side(i + 1, c, LIFT + .01, YELLOW), side(i + 1, c + .1, LIFT + .01, YELLOW));
       // the dirt and gravel edge, down to the ground
       for (const s of [-1, 1]) {
         const edge = (k, d) => { const hh = heading(k), x = P[k][0] + Math.cos(hh) * d, z = P[k][1] + Math.sin(hh) * d, g = groundAt(x, z) ?? P[k][2] - 1; return vert(x, Math.max(P[k][2] - .8, Math.min(P[k][2] + LIFT - .04, g + .05)), z, DIRT); };
@@ -250,7 +251,7 @@ export function createHawkView({ heights, route, cover, groundAt, detail = null,
       }
       // (a bike and an arrow every 40 m, as the lane's stencils are painted; Caltrans MUTCD 9C-3)
       if (lane && i % 20 === 0) marks.push({ i, d: hw - LM, cell: 0 }, { i: i + 3, d: hw - LM, cell: 1 });
-      if (!lane && i % 40 === 0) marks.push({ i, d: hw / 2 + .1, cell: 2 });
+      if (!lane && i > laneFrom && i % 40 === 0) marks.push({ i, d: hw / 2 + .1, cell: 2 });
     }
   }
   // The viaduct north of the bridge (US 101 over the Fort Baker road): the sidewalk on its west edge, the highway's
