@@ -173,14 +173,15 @@ export const needsPack = (v) => Boolean(v.ammo) && (v.pause ? v.charge < .75 : s
 /**
  * Runs to the nearest blue pack and through it, as a player does: the sight on it, W and Shift down (robot-uprising/packs.mjs). { metres, seconds, carried }: how
  * far it was, and whether he had to be set down before it because a car or a wall stood in his way for `seconds`. Null when no pack floats there, or he has none after all.
+ * `each`: what else his friends do meanwhile (a wave may come while he runs).
  */
-export async function fetchPack(s, hands, seconds = 9) {
+export async function fetchPack(s, hands, { seconds = 9, each = async () => {} } = {}) {
   const from = await gunLook(s), full = (v) => v.charge > .98 || !v.gun;
   const pack = await s.eval(() => { const w = window.__waterfront, me = w.info().onFoot; return me && w.guns.info().packs.map((p) => ({ x: p.x, y: p.y, z: p.z, metres: Math.hypot(p.x - me.x, p.z - me.z) })).sort((a, b) => a.metres - b.metres)[0]; });
   if (!pack) return null;
   const run = async (limit) => {
     await s.page.keyboard.down('Shift'); await hands.gas(true);
-    try { return await wait(s, full, limit, (v) => hands.aim(toRobot(v.eye, v.aim, { ...pack, y: pack.y - 1.1 }))); } finally { await hands.gas(false); await s.page.keyboard.up('Shift'); }
+    try { return await wait(s, full, limit, async (v) => { await each(v); await hands.aim(toRobot(v.eye, v.aim, { ...pack, y: pack.y - 1.1 })); }); } finally { await hands.gas(false); await s.page.keyboard.up('Shift'); }
   };
   let v = await run(seconds), carried = false;
   if (!v) {
