@@ -11,7 +11,9 @@ import { prepareWorld } from '../world.mjs';
 import { buildCourse } from '../race/courses.mjs';
 import { createStuntCourse } from '../stunts/course.mjs';
 import { CHALLENGES, DISTRICTS, resolveChallenge, forward, RULES } from './challenges.mjs';
-import { pickDrops } from './drops.mjs';
+import { pickDrops, shortestOrder } from './drops.mjs';
+import { createNavigator } from './waypoint.mjs';
+import { createRun } from './runs.mjs';
 import { trialPar } from './score.mjs';
 
 const source = (name) => readFileSync(new URL('../../public/tiles/sf/' + name, import.meta.url));
@@ -80,6 +82,31 @@ test('every delivery finds five doors on the streets round its start', () => {
     assert.equal(drops.length, RULES.delivery.drops, c.id);
     assert.deepEqual(drops, pickDrops(roads, c.id, c.start, { ok: (x, z) => !groundWater(world, x, z) })); // (the same every time)
   }
+});
+
+// (owner, 2026-12-29: "the farmer's market run doesn't really make sense": three of its five doors were "The Embarcadero",
+// and nearest-next drove up The Embarcadero, back past the start, then downtown: 3.4 km by road)
+test('every delivery\'s doors are on five different streets, in the shortest drive, with the way along the streets', () => {
+  const nav = createNavigator(roads);
+  for (const c of resolved.filter((k) => k.kind === 'delivery')) {
+    const run = createRun(c, { roads, world }), drops = run.state.drops;
+    assert.equal(new Set(drops.map((d) => d.street)).size, drops.length, c.id + ': ' + drops.map((d) => d.street).join(', '));
+    const out = run.step({ t: 0.1, dt: 0.1, car: { x: c.start.x, z: c.start.z, speed: 0, hits: 0 } });
+    const t = out.hud.target, way = nav.route(c.start, drops[0]);
+    assert.ok(t.aim && Number.isFinite(t.metres), c.id);
+    assert.ok(Math.abs(t.metres - way.length) < 25, `${c.id}: ${t.metres.toFixed(0)} m against ${way.length.toFixed(0)} m`);
+    assert.ok(Math.hypot(t.aim.x - c.start.x, t.aim.z - c.start.z) < 40, c.id); // (the arrow points down the street, not through the block)
+  }
+  const ferry = resolved.find((k) => k.id === 'deliver-ferry'), d = createRun(ferry, { roads, world }).state.drops;
+  let at = ferry.start, metres = 0;
+  for (const p of d) { metres += nav.route(at, p).length; at = p; }
+  assert.ok(metres < 2800, 'the farmers market run is ' + metres.toFixed(0) + ' m by road');
+});
+
+test('the drops come in the order of the shortest drive', () => {
+  // (start at 0; doors on a line at 300, -100 and 100: nearest-next goes 100, -100, 300 = 600 m; the best is -100, 100, 300 = 500 m)
+  const order = shortestOrder({ x: 0, z: 0 }, [{ x: 300, z: 0 }, { x: -100, z: 0 }, { x: 100, z: 0 }]);
+  assert.deepEqual(order.map((p) => p.x), [-100, 100, 300]);
 });
 
 // (playthrough 2026-12-14: the Chestnut St and Steiner St run-ups left the street by 7.8 m and 5.4 m, through
