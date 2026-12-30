@@ -252,7 +252,11 @@ function begin() {
   // (issue 897: nothing comes any more, and nobody says so)
   const watchStart = createWatch({ news: () => [received(), files, loadSignals.marks().length, globalThis.__fcRests, JSON.stringify(loadSignals.left())].join() });
   const words = createWords({ box: bar.parentElement });
-  const looker = setInterval(() => { if (!document.hidden) words.show(watchStart.look()); }, LOOK_MS);
+  const looker = setInterval(() => {
+    if (document.hidden || !watchStart.look()) return;
+    words.show();
+    dispatchEvent(new Event('fc-again')); // (what has not come is asked for once more)
+  }, LOOK_MS);
   refresh();
 
   // ---------------------------------------------------------------- the game shows, or a failed start

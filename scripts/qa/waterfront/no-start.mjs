@@ -9,7 +9,7 @@
 import { chromium, devices } from '@playwright/test';
 import { serveDir } from '../../serve-waterfront.mjs';
 
-const LIMIT_S = 20, SILENT_S = 60, AT_ONCE = Number(process.env.JOBS) || 2;
+const LIMIT_S = 20, SILENT_S = 60, ONCE_S = 120, AT_ONCE = Number(process.env.JOBS) || 2;
 /** The files that do not come ("refused"), or a browser without 3D graphics. */
 const FAULTS = {
   'no-3d': { no3d: true },
@@ -28,7 +28,10 @@ const FAULTS = {
   'silent-rest': { silent: /\/assets\/(streets|street-tables)-rest-/ },
   'silent-script': { silent: /\/assets\/atmosphere-[^/]*\.js/ },
   'silent-models': { silent: /\.glb(\?|$)/ },
-  'silent-once': { silent: /\/assets\/(streets-start|street-tables-start|course-grades)-/, times: 1 },
+  'silent-roads': { silent: /\/city-assets\/tiles\/sf\/[a-z-]+\.json/ },
+  // (each file without an answer once: the page asks once more by itself, and the game starts)
+  'silent-once': { silent: /\/assets\/((streets|street-tables)-(start|rest)|course-grades|programs)-|\/city-assets\/tiles\/sf\/[a-z-]+\.json/, times: 1, starts: true },
+  'silent-models-once': { silent: /\.glb(\?|$)/, times: 1, starts: true },
   'silent-everything': { silent: /\/(assets|city-assets)\//, afterPress: true },
   'lost-3d': { lost: true, says: /graphics (paused|stopped)/i },
 };
@@ -46,7 +49,7 @@ const server = /^https?:/.test(dist) ? null : await serveDir(dist, 0, { compress
 const origin = server ? `http://127.0.0.1:${server.address().port}/` : dist;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--mute-audio', '--ignore-gpu-blocklist', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 
-async function tryStart(name, { no3d, phone, refused, silent, times = Infinity, afterPress, lost, says = silent ? /takes longer/i : /can't load|could not load/i }) {
+async function tryStart(name, { no3d, phone, refused, silent, times = Infinity, starts, afterPress, lost, says = silent ? /takes longer/i : /can't load|could not load/i }) {
   const context = await browser.newContext(phone ? { ...devices['Pixel 7 landscape'] } : { viewport: { width: 1280, height: 720 } });
   try {
     const page = await context.newPage(), broken = [];
@@ -68,8 +71,8 @@ async function tryStart(name, { no3d, phone, refused, silent, times = Infinity, 
     const pressedAt = Date.now();
     pressed = true;
     if (!(await dialog.isVisible())) await button.click();
-    const limit = silent ? SILENT_S : LIMIT_S;
-    const shows = () => page.waitForFunction(() => (document.getElementById('game-recovery').open || document.getElementById('load-retry')?.checkVisibility() ? 'told' : document.body.classList.contains('city-shown') ? 'started' : null), null, { timeout: silent ? 1000 * SILENT_S + 5000 : LIMIT_S * 4000 })
+    const limit = starts ? ONCE_S : silent ? SILENT_S : LIMIT_S;
+    const shows = () => page.waitForFunction((starts) => (document.getElementById('game-recovery').open || (!starts && document.getElementById('load-retry')?.checkVisibility()) ? 'told' : document.body.classList.contains('city-shown') ? 'started' : null), starts, { timeout: silent ? 1000 * limit + 5000 : LIMIT_S * 4000 })
       .then((h) => h.jsonValue(), () => null);
     let end = await shows(), from = pressedAt;
     if (lost && end === 'started') {
@@ -78,7 +81,7 @@ async function tryStart(name, { no3d, phone, refused, silent, times = Infinity, 
       end = await shows();
     }
     const seconds = (Date.now() - from) / 1000;
-    if (end === 'started') return { seconds, text: 'The game started without it.', broken: [] };
+    if (end === 'started') return { seconds, text: starts ? 'The game asked once more, and started.' : 'The game started without it.', broken: seconds > limit ? [`it took ${seconds.toFixed(0)} s`] : [] };
     if (!end) return { seconds, broken: ['no message, last stage: ' + await page.evaluate(() => window.__fcLoad?.info?.().detail?.marks?.at(-1)?.[0])] };
     if (seconds > limit) broken.push(`the message took ${seconds.toFixed(0)} s`);
     await page.waitForTimeout(300);

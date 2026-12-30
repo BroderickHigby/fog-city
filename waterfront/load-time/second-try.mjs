@@ -8,6 +8,7 @@
 // build.mjs adds `globalThis.__fcAgain` to the address of every import().
 // What stays: when the file that failed is one that the module itself imports, those browsers keep that failure too,
 // and the game goes on without the part, as before.
+// A request that gets no answer at all, neither good nor bad (issue 897), is asked for once more when nothing comes any more (askAgain).
 // Not covered: a file whose body breaks off halfway, and an <img> that does not go through fetch.
 
 /** The waits before the second, third and fourth try (ms). */
@@ -42,6 +43,34 @@ export async function importAgain(load, waits = WAITS) {
   }
 }
 
+/** Requests without an answer: what asks for each of them a second time. */
+const open = new Set();
+/** Nothing comes any more (./stands-still.mjs): each file that has no answer yet is asked for once more, beside its first request. -> how many */
+export function askAgain() {
+  const waiting = [...open];
+  open.clear();
+  for (const ask of waiting) ask();
+  return waiting.length;
+}
+/** One request, and perhaps a second one beside it (askAgain): the first answer counts, an error only when no other request is on its way. The second goes
+ *  to another address: a browser may let a second request for the same one wait for the first. */
+function answered(fetchImpl, input, init, base) {
+  return new Promise((resolve, reject) => {
+    let going = 0;
+    const ask = (what) => {
+      going++;
+      fetchImpl(what, init).then((response) => { open.delete(second); resolve(response); }, (error) => { if (--going) return; open.delete(second); reject(error); });
+    };
+    const second = () => {
+      const request = typeof input === 'object' && 'method' in input ? input : null, url = new URL(request?.url ?? input, base);
+      url.searchParams.set('again', '1');
+      ask(request ? new Request(url, request) : url.href);
+    };
+    open.add(second);
+    ask(input);
+  });
+}
+
 /** A fetch() that asks again for a file of this site. Calls to other servers, and all but GET, pass through once. */
 export function fetchAgain(fetchImpl, { waits = WAITS, base = globalThis.location?.href } = {}) {
   const again = (input, init) => {
@@ -58,7 +87,7 @@ export function fetchAgain(fetchImpl, { waits = WAITS, base = globalThis.locatio
     for (let n = 0; ; n++) {
       const last = n >= waits.length;
       try {
-        const response = await fetchImpl(input, init);
+        const response = await answered(fetchImpl, input, init, base);
         if (last || !BUSY.has(response.status)) return response;
         response.body?.cancel().catch(() => {});
       } catch (error) {

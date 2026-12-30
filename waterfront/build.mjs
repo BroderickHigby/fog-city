@@ -17,6 +17,7 @@ import { encodeStreetPack } from './load-time/street-pack.mjs';
 import { factsForPack, withFacts } from './load-time/house-facts.mjs';
 import { sizeOpeningPlan, wireSize } from './load-time/opening-plan.mjs';
 import { firstStartText } from './menu-starts/first-start.mjs';
+import { onceMore } from './load-time/stands-still.mjs';
 import { DRAWN_STARTS, FERRY_START } from './sticky/opening-starts.mjs';
 import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
 import { thriftyThree } from './load-time/three-thrift.mjs';
@@ -289,10 +290,12 @@ await build({
             return priority => {
               const file = window.__fcPrograms?.[window.__fcStart];
               if (!file || navigator.vendor.startsWith('Apple') || matchMedia('(pointer: coarse)').matches) return null;
-              return list ??= fetch(file, { priority }).then(r => r.ok ? r.json() : null).catch(() => null).then(its => its ?? (list = null));
+              return list ??= onceMore(again => fetch(file + again, { priority }).then(r => r.ok ? r.json() : null).catch(() => null)).then(its => its ?? (list = null));
             };
           })();
           // When the player wants the game (menu-starts/online.js), or before it, as the game loads behind the start menu (load-time/early-city.mjs).
+          // (a file without an answer is asked for once more when nothing comes any more: load-time/stands-still.mjs)
+          const onceMore = ${onceMore};
           window.__fcStartPacks = () => window.__fcAskPacks();
           window.__fcAskPacks = () => {
             window.__fcAskPacks = () => {};
@@ -321,7 +324,7 @@ await build({
               } }));
               return new Response(body.pipeThrough(new DecompressionStream(codec))).arrayBuffer();
             }).then(bytes => bytes?.byteLength === size ? bytes : null).catch(() => null);
-            window.__fcOpeningPack = inflate(fetch(pick('./assets/${packName}')), ${startStreets.length}, pick('assets/${packName}'));
+            window.__fcOpeningPack = onceMore(again => inflate(fetch(pick('./assets/${packName}') + again), ${startStreets.length}, pick('assets/${packName}')));
             // The other street tiles and records, in a worker: a main thread busy with the first frame must not
             // hold the stream and the line (a page without workers reads them here). Each worker starts now,
             // while the page waits for its files: a worker made at the busy end of the start runs only when
@@ -341,8 +344,9 @@ await build({
               };
               let waiting = null;
               try { waiting = spawn(); waiting.onerror = () => { waiting = null; }; } catch {}
-              return (priority = 'high') => new Promise(resolve => {
-                const here = () => resolve(inflate(get(url, {priority}), size, 'assets/' + file));
+              return (priority = 'high') => onceMore(again => new Promise(resolve => {
+                const here = () => resolve(inflate(get(url + again, {priority}), size, 'assets/' + file));
+                if (again) return here();
                 try {
                   const worker = waiting ?? spawn();
                   waiting = null;
@@ -350,7 +354,7 @@ await build({
                   worker.onerror = () => { worker.terminate(); here(); };
                   worker.postMessage([url, priority]);
                 } catch { here(); }
-              });
+              }));
             };
             // Keep the same direct fetch as the collision pack. The game's
             // district loader defers unrecognised binaries until after play.
@@ -359,8 +363,8 @@ await build({
             // task once both are in, and then runs while the taxi and the rest of the start still download.
             // Asked for when the game began (after its 1.7 MB script), they came last but one, and on a slow
             // processor that task then waited for them (2026-12-24, cloud at 12 Mbps: 'world' 1.2 s later).
-            const tables = inflate(get(pick('./assets/${tableName}')), ${encoded.length}, pick('assets/${tableName}'));
-            const grades = inflate(get(pick('./assets/${gradeName}')), ${grades.length}, pick('assets/${gradeName}'));
+            const tables = onceMore(again => inflate(get(pick('./assets/${tableName}') + again), ${encoded.length}, pick('assets/${tableName}')));
+            const grades = onceMore(again => inflate(get(pick('./assets/${gradeName}') + again), ${grades.length}, pick('assets/${gradeName}')));
             window.__fcOpeningExtras = () => ({
               tables,
               grades,
@@ -371,7 +375,7 @@ await build({
               // The walkers' animation, asked for once 'after' resolves (the taxi and the sky picture are in). With
               // 'detailed' (the first race: its first picture stands), the detailed one, the first, comes then, in a worker.
               walks: (after, detailed) => ${JSON.stringify(walks)}.map(({file, size}, i) => {
-                if (i || !detailed) return Promise.resolve(after).then(() => inflate(get(pick('./assets/' + file), {priority: 'low'}), size, pick('assets/' + file)));
+                if (i || !detailed) return Promise.resolve(after).then(() => onceMore(again => inflate(get(pick('./assets/' + file) + again, {priority: 'low'}), size, pick('assets/' + file))));
                 const load = late(file, size);
                 return detailed.then(() => load());
               })
