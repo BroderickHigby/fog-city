@@ -116,7 +116,8 @@ test("Robot night: begun on the map it gets dark, robots come with no gun out, e
   await expect(sky).toHaveValue("night", FRAMES);
   await advance(page, 130);
   await expect(page.locator("#gun-call"), "the radio says it, and the words are there to read").toBeVisible(FRAMES);
-  await expect.poll(() => page.evaluate(() => {
+  await expect.poll(() => page.evaluate(async () => {
+    await new Promise(requestAnimationFrame); // (a drawn frame sets the music's step anew)
     const h = (window as unknown as W).__waterfront;
     return h.guns.info()!.call ? h.info().radio?.stepped : "the call is over";
   }), { ...FRAMES, message: "the music steps back under the radio's voice" }).toBe(true);
