@@ -21,7 +21,7 @@
 //                         on, how long each stage took on this device the last time (localStorage)
 // The fill moves by a compositor animation, so it keeps moving while the page builds the city and
 // the main thread is busy. ?loadBar=0 turns the bar off.
-import { createLoadProgress, DEFAULT_RATE, mapReference, STAGES, WEBKIT } from './progress.mjs';
+import { createLoadProgress, DEFAULT_RATE, mapReference, STAGES, STILL, WEBKIT } from './progress.mjs';
 import { lineSeen } from './line-seen.mjs';
 import { countStreams, loadSignals } from './signals.mjs';
 import { pressedMs } from '../menu-starts/online.js';
@@ -185,6 +185,7 @@ function begin() {
     learned: saved,
     firstVisit,
     mapDone,
+    still: phone ? undefined : STILL[window.__fcStart], // (counted on computers; a phone reads the whole city first)
   });
   if (begun?.ready) model.prepared(begun.seconds, mapReference(begun));
 

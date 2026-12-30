@@ -39,14 +39,21 @@ export const FIRST_VISIT = Object.freeze({ bytes: 4e6, programs: 180, programS: 
 /**
  * The browser makes the programs of the start while the page builds the street, where that has a list of them (./program-list.mjs, making()).
  * The stages up to the first frame are then shorter. After it the picture stays for the page's own work: `frames` seconds on every device,
- * and `work` times the device's speed, or until the last `bytes` are here (the pictures of the first view, on a slow line). When the near city is
+ * and `work` times the device's speed, or until the last `bytes` are here (the files of the first view, on a slow line; STILL has them by the start). When the near city is
  * there, the hand-over and the last frames take `last` seconds more.
  * The graphics process may be behind. A program is asked for by the page, which has more to do: the list takes `slower` times the seconds
  * of its programs, and `after` seconds later the picture goes. What stands along the way of the first half mile is made behind it too,
- * until `by`, in seconds since the player wanted the game (air-perf/first-stretch.mjs MADE_BY_MS).
- * (Thirty played starts at five places, 2026-12-30, with the speeds of an M5 Max and three lines: progress.visits.json.)
+ * until `by`, in seconds since the player wanted the game (air-perf/first-stretch.mjs MADE_BY_MS). (On a slow line the last bytes last longer.)
+ * (38 played starts, 2026-12-30, with the speeds of an M5 Max and three lines, on the slow one at all ten starts: progress.visits.json.)
  */
-export const LISTED = Object.freeze({ streets: 0.4, city: 0.5, built: 0.2, playable: 0.2, frames: 1.8, work: 1, bytes: 7e6, last: 1, slower: 1.05, after: 0.15, by: 9, tail: 0.1 });
+export const LISTED = Object.freeze({ streets: 0.4, city: 0.5, built: 0.2, playable: 0.2, frames: 1.8, work: 1, bytes: 6.5e6, last: 1, slower: 1.05, after: 0.15, by: 9, tail: 0.1 });
+/**
+ * What a start loads from its first picture to the moment the photo goes, by its id (window.__fcStart): on a slow line this is most of that wait. Five
+ * starts read the streets of their own surroundings first and need 4 MB then. Golden Gate Park sees the Academy of Sciences and the map of its own lawns
+ * and paths. The four others have LISTED.bytes: they need 3 to 4 MB too, but they read the streets of the whole city before their first picture, 6 MB
+ * that `first` does not count, so the plan comes to that picture too early and makes up for it here.
+ */
+export const STILL = Object.freeze({ ferry: 4e6, 'golden-gate': 4e6, california: 4e6, chinatown: 4e6, 'north-beach': 4e6, 'golden-gate-park': 16e6 });
 /**
  * The first page may have made the map of the city ready before the press (./early-city.mjs). This is then left of `first`, on the
  * reference Mac. (2026-12-29: the 'world' mark 0.3 s after the press instead of 1.6.)
@@ -101,9 +108,10 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
  * stage it names is taken at that time, whatever cpu and profile say.
  * firstVisit: the browser has nothing of the game yet (FIRST_VISIT).
  * mapDone: how much of the map the first page had made ready when the player wanted the game (0 to 1).
+ * still: the bytes that this start loads after its first picture (STILL, LISTED.bytes).
  * All times are seconds since the page opened, or since the player wanted the game (bar.js). A mark before that moment has a time below 0.
  */
-export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, rate = DEFAULT_RATE, profile = null, learned = null, firstVisit = false, mapDone = 0 } = {}) {
+export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, rate = DEFAULT_RATE, profile = null, learned = null, firstVisit = false, mapDone = 0, still = LISTED.bytes } = {}) {
   const ref = { ...REFERENCE };
   if (profile) for (const key of Object.keys(ref)) ref[key] *= profile[key] ?? 1;
   const reached = new Map(); // mark -> time
@@ -119,7 +127,7 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
   const takes = (stage, programS = FIRST_VISIT.programS) => (stage === 'first' ? 1 - mapDone * (1 - MAP_READY_FIRST_S / REFERENCE.first) : 1) * (learned?.[stage] > 0 ? learned[stage]
     : list && LISTED[stage] ? k * LISTED[stage]
       : stage !== 'shown' || !firstVisit ? k * ref[stage]
-        : list ? Math.max(LISTED.frames + k * LISTED.work, LISTED.bytes / speed()) + LISTED.tail
+        : list ? Math.max(LISTED.frames + k * LISTED.work, still / speed()) + LISTED.tail
           : Math.max(k * ref.shown, FIRST_VISIT.bytes / speed(), FIRST_VISIT.programs * programS) + FIRST_VISIT.tail);
 
   /** Bytes a second since the first report, or null while that is too short to tell. */

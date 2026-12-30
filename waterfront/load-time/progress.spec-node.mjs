@@ -7,10 +7,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createLoadProgress, HOLD_AT, LISTED, mapReference, REFERENCE, REFERENCE_MAP_S, REFERENCE_NEAR_MAP_S, STAGES, WEBKIT } from './progress.mjs';
+import { createLoadProgress, HOLD_AT, LISTED, mapReference, REFERENCE, REFERENCE_MAP_S, REFERENCE_NEAR_MAP_S, STAGES, STILL, WEBKIT } from './progress.mjs';
 import { endCounts, recall, remember, sameRelease } from './bar.js';
 import { lineSeen } from './line-seen.mjs';
 import { MADE_BY_MS } from '../air-perf/first-stretch.mjs';
+import { DRAWN_STARTS } from '../sticky/opening-starts.mjs';
 
 const LOADS = JSON.parse(readFileSync(new URL('./progress.loads.json', import.meta.url), 'utf8'));
 // (recorded before the picture stayed until the near city was ready, 2026-12-24: that last part is added as the reference has it)
@@ -317,14 +318,14 @@ test('a first visit that makes its programs ahead: the bar goes by the page, or 
 });
 
 /**
- * First visits as the bar saw them (progress.visits.json, played with the speeds of an M5 Max, 2026-12-30). A tick: [seconds since the
+ * First visits as the bar saw them (progress.visits.json, played with the speeds of an M5 Max, 2026-12-30; start: its id). A tick: [seconds since the
  * press, kB in, [seconds of work left for the graphics process with the programs that the picture waits for in any case, with all of the list],
  * and from the first frame on: files left, files here, programs left, programs here, whether that is all of it]. A mark before the press
  * is below 0. speed: how many times slower than the reference Mac the map showed the device to be.
  */
 const VISITS = JSON.parse(readFileSync(new URL('./progress.visits.json', import.meta.url), 'utf8'));
 function relive(visit, { seen = visit.seen, cpu = visit.cpu } = {}) {
-  const model = createLoadProgress({ first: visit.first, late: visit.late }, { cpu, rate: 1.4 * 125e3, firstVisit: true, mapDone: visit.mapDone }); // (Chrome took the line for 1.4 Mbit/s)
+  const model = createLoadProgress({ first: visit.first, late: visit.late }, { cpu, rate: 1.4 * 125e3, firstVisit: true, mapDone: visit.mapDone, still: STILL[visit.start] }); // (Chrome took the line for 1.4 Mbit/s)
   if (visit.mapDone === 1) model.prepared(visit.speed, 1);
   // (what the first page had begun before the press is told at the press)
   const moments = [0, ...visit.ticks.map(([t]) => t), ...Object.values(visit.marks).filter((t) => t > 0)].sort((a, b) => a - b);
@@ -346,6 +347,12 @@ function relive(visit, { seen = visit.seen, cpu = visit.cpu } = {}) {
   }
   return { worst, worstAt };
 }
+
+test('each start has a recorded first visit on a slow line, where the starts differ most', () => {
+  const slow = VISITS.filter(({ name }) => /pressed at once, 12 Mbps/.test(name)).map(({ start }) => start);
+  assert.deepEqual([...new Set(slow)].sort(), [...DRAWN_STARTS].sort());
+  for (const id of Object.keys(STILL)) assert.ok(DRAWN_STARTS.includes(id), `${id} is no start`);
+});
 
 test('on recorded first visits the bar stays near the share of the wait that is over', () => {
   for (const visit of VISITS) {
