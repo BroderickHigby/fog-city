@@ -20,28 +20,53 @@ const [FADE, CREST_FADE] = [ALONG, CREST_ALONG].map(a => Float64Array.from({ len
 
 const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-/**
- * Stations by tile. `streets`: [{half, own, sharp, points: [[x, z, y, tilt], ...]}], `own` false for a street that
- * only guards its ground. tilt: metres of rise per metre to the left of the direction of travel (dz, -dx).
- */
-export function indexStations(streets) {
-  const tiles = new Map(), ends = new Map(), at = (x, z) => Math.round(x / 2) + ',' + Math.round(z / 2);
-  for (const { points } of streets) for (const [x, z] of [points[0], points.at(-1)]) ends.set(at(x, z), (ends.get(at(x, z)) ?? 0) + 1);
-  const alone = (x, z) => { let n = 0; for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) n += ends.get(at(x + 2 * i, z + 2 * k)) ?? 0; return n < 2; };
-  for (const { half, own, sharp, points } of streets) for (let i = 0; i < points.length; i++) {
-    const [x, z, y, tilt] = points[i], a = points[Math.max(0, i - 1)], b = points[Math.min(points.length - 1, i + 1)];
-    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, dx = (b[0] - a[0]) / l, dz = (b[1] - a[1]) / l, grade = own ? (b[2] - a[2]) / l : 0;
-    const wide = own ? half + WALK + REACH[1] : half + KEEP, r = Math.hypot(wide, CUT);
-    const s = { x, z, y, dx, dz, gx: grade * dx + tilt * dz, gz: grade * dz - tilt * dx, half, own, sharp, wide,
-      stop: i === 0 && alone(x, z) ? -1 : i === points.length - 1 && alone(x, z) ? 1 : 0 }; // (a dead end: past it is past its curb)
-    for (let tx = Math.floor((x - r) / TILE); tx <= Math.floor((x + r) / TILE); tx++) for (let tz = Math.floor((z - r) / TILE); tz <= Math.floor((z + r) / TILE); tz++) {
-      const id = 't' + tx + '_' + tz;
-      let list = tiles.get(id); if (!list) tiles.set(id, list = []);
-      list.push(s);
-    }
+/** The stations of one tile. They are kept as numbers and made when they are asked for, one object for all of them: 350,000 objects were 100 MB. */
+class TileStations {
+  constructor(streets) { this.streets = streets; this.at = []; this.own = false; }
+  /** Station i of street k. */
+  add(k, i) { this.at.push(k * MOST + i); }
+  *[Symbol.iterator]() {
+    const s = { x: 0, z: 0, y: 0, dx: 0, dz: 0, gx: 0, gz: 0, half: 0, own: false, sharp: false, wide: 0, stop: 0 };
+    for (const at of this.at) yield station(this.streets[Math.floor(at / MOST)], at % MOST, s);
   }
+}
+const MOST = 65536; // stations in a street
+
+function station({ half, own, sharp, points: p, first, last }, i, s) {
+  const n = p.length / 4, a = Math.max(0, i - 1) * 4, b = Math.min(n - 1, i + 1) * 4, tilt = p[i * 4 + 3];
+  const l = Math.hypot(p[b] - p[a], p[b + 1] - p[a + 1]) || 1, dx = (p[b] - p[a]) / l, dz = (p[b + 1] - p[a + 1]) / l, grade = own ? (p[b + 2] - p[a + 2]) / l : 0;
+  s.x = p[i * 4]; s.z = p[i * 4 + 1]; s.y = p[i * 4 + 2]; s.dx = dx; s.dz = dz;
+  s.gx = grade * dx + tilt * dz; s.gz = grade * dz - tilt * dx;
+  s.half = half; s.own = own; s.sharp = sharp; s.wide = own ? half + WALK + REACH[1] : half + KEEP;
+  s.stop = i === 0 && first ? -1 : i === n - 1 && last ? 1 : 0; // (a dead end: past it is past its curb)
+  return s;
+}
+
+/**
+ * Stations by tile. `list`: {half, own, sharp, points} of each street (pack.mjs eachStreet: x, z, y, tilt of each point in one table, or
+ * [[x, z, y, tilt], ...]), `own` false for a street that only guards its ground. tilt: metres of rise per metre to the left of the
+ * direction of travel (dz, -dx). The station that a tile's list gives is good until it gives the next one.
+ */
+export function indexStations(list) {
+  const tiles = new Map(), ends = new Map(), at = (x, z) => Math.round(x / 2) + ',' + Math.round(z / 2);
+  const streets = Array.from(list, ({ half, own, sharp, points: p }) => ({ half, own, sharp, points: p instanceof Float64Array ? p : Float64Array.from(p.flat()), first: false, last: false }));
+  for (const { points: p } of streets) for (const i of [0, p.length - 4]) { const key = at(p[i], p[i + 1]); ends.set(key, (ends.get(key) ?? 0) + 1); }
+  const alone = (x, z) => { let n = 0; for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) n += ends.get(at(x + 2 * i, z + 2 * k)) ?? 0; return n < 2; };
+  streets.forEach((street, k) => {
+    const { half, own, points: p } = street, n = p.length / 4, r = Math.hypot(own ? half + WALK + REACH[1] : half + KEEP, CUT);
+    if (n > MOST) throw new Error('A street of ' + n + ' stations');
+    street.first = alone(p[0], p[1]); street.last = alone(p[n * 4 - 4], p[n * 4 - 3]);
+    for (let i = 0; i < n; i++) {
+      const x = p[i * 4], z = p[i * 4 + 1];
+      for (let tx = Math.floor((x - r) / TILE); tx <= Math.floor((x + r) / TILE); tx++) for (let tz = Math.floor((z - r) / TILE); tz <= Math.floor((z + r) / TILE); tz++) {
+        const id = 't' + tx + '_' + tz;
+        let list = tiles.get(id); if (!list) tiles.set(id, list = new TileStations(streets));
+        list.add(k, i); list.own ||= own;
+      }
+    }
+  });
   // (a tile where every street keeps its ground is not changed)
-  for (const [id, list] of tiles) if (!list.some(s => s.own)) tiles.delete(id);
+  for (const [id, list] of tiles) if (list.own) list.at = Uint32Array.from(list.at); else tiles.delete(id);
   return tiles;
 }
 
