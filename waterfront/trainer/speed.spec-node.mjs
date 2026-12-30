@@ -9,13 +9,20 @@ import { raceTop, RACE_PACE } from './race-pace.mjs';
 
 const mph = (v) => v * 2.23694;
 
-test('by effort, with no FTP set: 200 W is about 100 mph, 400 W about 150 mph, 600 to 700 W 170 to 200 mph, 150 W at least 85 mph', () => {
+test('by effort, with no FTP set: 200 W is about 100 mph, 400 W about 150 mph, 600 to 700 W 170 to 200 mph, 150 W about 85 mph', () => {
   const ref = refWatts(0);
   assert.ok(mph(effortSpeed(200, ref)) >= 98 && mph(effortSpeed(200, ref)) <= 115, `200 W: ${mph(effortSpeed(200, ref)).toFixed(0)} mph`);
   assert.ok(mph(effortSpeed(400, ref)) >= 145 && mph(effortSpeed(400, ref)) <= 158, `400 W: ${mph(effortSpeed(400, ref)).toFixed(0)} mph`);
   for (const w of [600, 700]) assert.ok(mph(effortSpeed(w, ref)) >= 170 && mph(effortSpeed(w, ref)) <= 200, `${w} W: ${mph(effortSpeed(w, ref)).toFixed(0)} mph`);
-  assert.ok(mph(effortSpeed(150, ref)) >= 85, `150 W: ${mph(effortSpeed(150, ref)).toFixed(0)} mph`);
+  assert.ok(mph(effortSpeed(150, ref)) >= 78 && mph(effortSpeed(150, ref)) <= 92, `150 W: ${mph(effortSpeed(150, ref)).toFixed(0)} mph`);
   assert.equal(effortSpeed(0, ref), 0);
+});
+test('easy pedalling is slow: the speed climbs steeply up to the hard watts (25 W was about 60 mph on 2026-12-30)', () => {
+  const ref = refWatts(0), at = (w) => mph(effortSpeed(w, ref));
+  assert.ok(at(25) >= 8 && at(25) <= 16, `25 W: ${at(25).toFixed(0)} mph`);
+  assert.ok(at(50) <= 30, `50 W: ${at(50).toFixed(0)} mph`);
+  assert.ok(at(100) >= 40 && at(100) <= 58, `100 W: ${at(100).toFixed(0)} mph`);
+  assert.ok(Math.abs(at(ref) - 100) < 0.5, 'still 100 mph at the hard watts');
 });
 test('by effort it scales to the rider: a 150 W rider with a 150 W FTP goes as fast as a 300 W one with 300', () => {
   assert.ok(Math.abs(effortSpeed(150, refWatts(150)) - effortSpeed(300, refWatts(300))) < 0.2);

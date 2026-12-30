@@ -3301,7 +3301,7 @@ async function start() {
     flown = car.grounded || walking.player ? 0 : flown + DT;
     if (!walking.player && !aboard && !someone && thrownOut(before, advanced, contacts)) throwOut(before);
     if (empty) { if (stepEmpty()) return; }
-    else if (crashReset(suspension) || race.autoRejoin?.() || wrecks.due()) { recover(); wrecks.repair((riding ? riding.view : cab).body); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
+    else if (crashReset(suspension) || (race.autoRejoin?.() && !(race.resetHelp?.() === 'stuck' && trainer.info().holding)) || wrecks.due()) { recover(); wrecks.repair((riding ? riding.view : cab).body); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
     const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle, puddleAt: tirePuddleAt });
     if (!deck) trails.tick(tires, DT);
     race.setTires(tires);
@@ -3676,7 +3676,7 @@ async function start() {
     trainer.frame(dt, rendered.car, cab.reflectionExclusions[0], { visible: crash.visible && !outing?.drive, hud: mode !== 'intro' && mode !== 'flight' });
     trainerRaceHints(dt);
     // (pedalling on the start screen starts the free drive, as the Free drive button does)
-    if (mode === 'intro' && trainer.pedalling() && !$('drive').disabled && !$('drive').hidden && $('options').hidden) $('drive').click();
+    if (mode === 'intro' && trainer.startPedalling() && !$('drive').disabled && !$('drive').hidden && $('options').hidden) $('drive').click();
     wrecks.blink((riding ? riding.view : cab).body, riding ? null : cab.reflectionExclusions[1]);
     drawWaterCrash(crash);
     gunplay?.begin();
