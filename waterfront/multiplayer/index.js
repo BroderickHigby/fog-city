@@ -677,7 +677,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     report: (slot, why) => report(slot, why),
     info: () => ({ on: true, off, rules, app, base: setup.base, online: { open: Boolean(online?.open), count: onlineCount() }, account: identity.account, link: linkStatus, rtt: link?.rtt ?? null, solid,
       room: room && { code: room.code, open: room.open, me: room.me, players: [...room.players].map(([slot, p]) => ({ slot, name: p.name, pid: p.pid, hidden: hiddenSlot(slot), car: p.car, member: p.member, metre: p.metre,
-        x: p.pose?.x ?? null, z: p.pose?.z ?? null, heading: p.pose?.heading ?? null, speed: p.pose?.speed ?? null, stale: p.pose?.stale ?? null, heard: p.track.count })) },
+        x: p.pose?.x ?? null, z: p.pose?.z ?? null, heading: p.pose?.heading ?? null, speed: p.pose?.speed ?? null, stale: p.pose?.stale ?? null, heard: p.track.count, delayMs: Math.round(p.track.delayMs), heardMsAgo: Math.round(performance.now() - p.track.heardAt) })), sendHz: nearSomeone ? MP.nearPoseHz : room.open ? MP.lobbyPoseHz : MP.poseHz },
       race: race.info(), near: nearRace.info(), fill: fill.list.map((f) => ({ slot: f.slot, name: f.name, finishMs: f.finishMs, metre: Math.round(f.metreAt(fill.ms)) })), tag, cars: views.info(), ui: ui.info(), hiddenTraffic: hidden.size }),
   };
   globalThis.__fogMultiplayer = hooks;
