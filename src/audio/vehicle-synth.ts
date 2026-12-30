@@ -402,7 +402,7 @@ function buffers(ctx: BaseAudioContext, e: EngineProfile): EngineBuffers {
 }
 
 /** The loops of one engine, one loop a step (4 to 8 ms each), so that a menu can make them ahead of the drive, and a
- * drive that begins before that one a picture: the synth then finds them ready. A run goes on where another one was left. */
+ * drive that begins before that a few a picture: the synth then finds them ready. A run goes on where another one was left. */
 export function* engineBufferSteps(ctx: BaseAudioContext, e: EngineProfile = INLINE_FOUR): Generator<void, EngineBuffers, void> {
   let per = rendered.get(ctx);
   if (!per) rendered.set(ctx, (per = new Map()));

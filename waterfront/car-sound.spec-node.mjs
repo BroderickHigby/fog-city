@@ -149,26 +149,29 @@ function drive(sound, ctx, model, pictures) {
   for (let i = 0; i < pictures; i++) { const before = ctx.loops; ctx.currentTime += DT; sound.frame((state = stepPowertrain(state, model, 10, 1, DT))); each.push(ctx.loops - before); }
   return each;
 }
+/** A computer on which one loop takes `ms`. */
+const clock = (ctx, ms) => () => ctx.currentTime * 1000 + ctx.loops * ms;
 
-test('a drive that begins before the engine loops are made: no picture makes more than one of them, and the engine is heard when they are there', async (t) => {
+test('a drive that begins before the engine loops are made: a picture makes them for 12 ms, and the engine is heard when they are there', async (t) => {
   t.mock.method(globalThis, 'fetch', () => new Promise(() => {})); // (the recorded engine is still on its way)
   const { createCarSound, carSoundSteps } = await import('./car-sound.mjs');
-  for (const model of ['foschia-spider', 'family']) {
+  for (const model of ['foschia-spider', 'family']) for (const [ms, most] of [[30, 1], [8, 2], [3, 4]]) {
     const e = powertrain(model).profile, all = e.bankRpms.length * 2, heard = (sound) => Object.values(sound.info().outGain)[0];
-    const ctx = pretendAudio(e), sound = createCarSound(ctx, ctx.destination, { base: '/' });
-    const each = drive(sound, ctx, model, all);
-    assert.equal(Math.max(...each), 1, model + ': one a picture');
-    assert.equal(heard(sound), 0, model + ': silent so far');
+    const what = `${model}, ${ms} ms a loop: `;
+    const ctx = pretendAudio(e), sound = createCarSound(ctx, ctx.destination, { base: '/', now: clock(ctx, ms) });
+    const each = drive(sound, ctx, model, Math.ceil(all / most) - 1);
+    assert.deepEqual(each, each.map(() => most), what + 'loops in each picture');
+    assert.equal(heard(sound), 0, what + 'silent so far');
     drive(sound, ctx, model, 2);
-    assert.equal(ctx.loops, all, model + ': each of them once');
-    assert.ok(heard(sound) > 0, model + ': heard');
+    assert.equal(ctx.loops, all, what + 'each of them once');
+    assert.ok(heard(sound) > 0, what + 'heard');
     // What a menu had begun goes on; what it had finished is heard in the first picture.
     for (const begun of [5, all + 1]) {
-      const ctx = pretendAudio(e), menu = carSoundSteps(ctx, model), sound = createCarSound(ctx, ctx.destination, { base: '/' });
+      const ctx = pretendAudio(e), menu = carSoundSteps(ctx, model), sound = createCarSound(ctx, ctx.destination, { base: '/', now: clock(ctx, ms) });
       for (let i = 0; i < begun; i++) menu.next();
-      drive(sound, ctx, model, Math.max(1, all + 2 - begun));
-      assert.equal(ctx.loops, all, `${model}: ${begun} from the menu, each of them once`);
-      assert.ok(heard(sound) > 0, `${model}: ${begun} from the menu, heard`);
+      drive(sound, ctx, model, Math.max(1, Math.ceil((all - begun) / most) + 1));
+      assert.equal(ctx.loops, all, `${what}${begun} from the menu, each of them once`);
+      assert.ok(heard(sound) > 0, `${what}${begun} from the menu, heard`);
     }
   }
 });
@@ -190,7 +193,7 @@ test('a recorded engine that comes first is played at once, and no more loops ar
   const manifest = readFileSync(new URL('../public/audio/engine/manifest.json', import.meta.url));
   t.mock.method(globalThis, 'fetch', async (url) => new Response(String(url).endsWith('.json') ? manifest : new Uint8Array(8)));
   const { createCarSound } = await import('./car-sound.mjs');
-  const model = 'foschia-spider', e = powertrain(model).profile, ctx = pretendAudio(e), sound = createCarSound(ctx, ctx.destination, { base: '/' });
+  const model = 'foschia-spider', e = powertrain(model).profile, ctx = pretendAudio(e), sound = createCarSound(ctx, ctx.destination, { base: '/', now: clock(ctx, 30) });
   drive(sound, ctx, model, 3);
   const { loops } = ctx;
   assert.ok(loops > 0 && loops < e.bankRpms.length * 2);

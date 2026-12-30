@@ -6,7 +6,7 @@
 //
 // stepPowertrain is pure (it runs in the sim step, like cab-audio.mjs's cabAudio did); its
 // `cut`/`cutS` let main.js ease the torque during an upshift, and `dash` feeds the instruments.
-// createCarSound holds one synth per kind of car, made when that car is first driven: its loops one a picture.
+// createCarSound holds one synth per kind of car, made when that car is first driven: its loops a few a picture.
 //
 // Recorded engines (2026-11-29): each car can play an engine made from real recordings
 // (src/audio/sample-engine.ts, loops in public/audio/engine/). ENGINES lists each car's choices,
@@ -235,7 +235,11 @@ export const RECORDED = {
   'v8-low': { set: 'v8', tuning: { pitch: 0.82, lowDb: 4, topDb: -4, trim: 0.45 } },
 };
 
-/** A synth that is silent until it is made: `standIn()` works on it for one step a picture and gives it when it is there. */
+/** How long a picture goes on making the loops of an engine, ms, and always one of them: the engine is heard about as soon
+ * as when they were all made inside one picture, and no picture waits for more than this and its last loop. */
+const LOOPS_MS = 12;
+
+/** A synth that is silent until it is made: `standIn()` works on it for a moment of each picture and gives it when it is there. */
 function synthVoice(standIn) {
   let synth = null;
   return {
@@ -283,7 +287,7 @@ export function* carSoundSteps(ctx, model) {
 }
 
 /** The player car's sound: one voice per car and engine choice, made on first use, faded when left. */
-export function createCarSound(ctx, output, { base = CITY_ASSET_ROOT, wanted = WANTED, radioAudible = () => false } = {}) {
+export function createCarSound(ctx, output, { base = CITY_ASSET_ROOT, wanted = WANTED, radioAudible = () => false, now = () => performance.now() } = {}) {
   const bus = ctx.createGain();
   bus.connect(output);
   let mix = 1, ducked = false;
@@ -293,12 +297,16 @@ export function createCarSound(ctx, output, { base = CITY_ASSET_ROOT, wanted = W
   let previousGear = null;
   let active = null, activeKey = null, sounding = false, sets = null;
   // (An engine's loops are 0.1 to 0.5 s of work in all. The menu makes them ahead, carSoundSteps; a drive that begins
-  // before that, or in another car, makes one a picture and hears the engine when the last one is there.)
+  // before that, or in another car, makes a few a picture and hears the engine when the last one is there.)
   const synthFor = (model) => {
     const pt = powertrain(model);
     if (pt.kind === 'electric') return () => new SoftElectricDrive(ctx, bus);
     const loops = engineBufferSteps(ctx, pt.profile);
-    return () => (loops.next().done ? new VehicleSynth(ctx, bus, pt.profile) : null);
+    return () => {
+      const until = now() + LOOPS_MS;
+      do if (loops.next().done) return new VehicleSynth(ctx, bus, pt.profile); while (now() < until);
+      return null;
+    };
   };
   const engineOf = (model) => engineFor(carOf(model), wanted);
   const keyFor = (model) => `${model}:${engineOf(model)}`;
