@@ -3,7 +3,7 @@
 // game time); this play judges how many there are and when they come. Whether a line is funny is not for a robot.
 // `story-chapters` (controller) and `keys-story-chapters`: the whole story by the one button that is offered each time. How a chapter is
 // won is not their business (scripts/qa/waterfront/missions/ drives them): the first is left twice, the second lost twice, the others end
-// as won, and the last race is driven against a slow Dax. The page is loaded again on the way.
+// as won, and the last race is driven against Dax at his full pace, with the rocket. The page is loaded again on the way.
 import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
 
@@ -344,14 +344,16 @@ function chapterPlay(hand) {
         const name = (await s.eval((id) => globalThis.__fogMissions.list().find((m) => m.id === id)?.name ?? null, tale.LAST));
         const pressed = await take(s, tale.LAST, name, TOLD.seconds, look);
         await s.until('the grid', (v) => ['grid', 'countdown'].includes(v.race.phase), { sim: 40, wall: 240 });
-        await s.eval(() => window.__waterfront.raceTest({ daxPace: .55 }));
+        // (the beginner's robot fires too, as the game tells every player at Go: a direct hit takes Dax out of the race. Without one only the
+        // best drivers beat him, for here he drives as fast as against any player)
+        await s.eval(() => { window.__pt.bot.skill.rockets = true; });
         await s.goal({ kind: 'race', launch: true });
         await s.until('the green light', (v) => v.race.phase === 'racing', { sim: 60 });
         const { cars, rematch } = await s.eval(() => { const r = window.__waterfront.info().race; return { cars: r.field.rows.map((c) => c.name), rematch: r.rematch }; });
         if (cars.length !== 2 || rematch?.rival !== 'dax') throw new StepFailed(`${cars.length} cars are in the last race: ${cars.join(', ')}`, { rematch });
         const end = await s.drive('the finish line', { kind: 'race' }, (v) => !['racing', 'countdown', 'grid'].includes(v.race.phase), { sim: 420, progress: (v) => v.race.s, stall: 90 });
         await s.goal({ kind: 'idle' });
-        if (end.race.winner !== 'player') throw new StepFailed(`The robot lost against a Dax at half speed${s.o?.skill === 'novice' ? ' (a novice goes 54 mph at most and takes no boost: whether Dax drives slower for this robot is the owner\'s choice, #417)' : ''}`, { race: { winner: end.race.winner, how: end.race.how } });
+        if (end.race.winner !== 'player') throw new StepFailed(`The robot lost against Dax after ${end.race.rockets ?? 0} rockets`, { race: { winner: end.race.winner, how: end.race.how, rockets: end.race.rockets } });
         return { pressed, cars, seconds: round(end.race.seconds) };
       });
       if (!raced.ok) return;
@@ -364,12 +366,19 @@ function chapterPlay(hand) {
         const car = await wait(s, (v) => v.end === null && v.vehicle === 'riptide-spider', 20), now = await tell(s);
         if (!car) throw new StepFailed(`The button on the last card did not put the player into his car: he sits in ${JSON.stringify(now.vehicle)}`, now);
         await s.pass(1.5); await s.picture('his-car');
+        // (the last race ends at its own ring, and his car is put down beside the player's: that ring once began the race again)
+        for (const from = now.t; ;) {
+          const v = await tell(s);
+          if (v.race !== 'idle' || v.live) throw new StepFailed(`${round(v.t - from)} s after the last card something begins by itself: ${v.live ?? 'a race'}`, v);
+          if (v.t - from > 8) break;
+          await s.pass(.5);
+        }
         const list = await s.eval(() => globalThis.__fogMissions.list().filter((m) => !m.open).map((m) => m.id));
         if (!now.over || list.length) throw new StepFailed(`After the end the story is ${now.over ? 'over' : 'not over'}, and closed are: ${list.join(', ') || 'none'}`, now);
         return { card: v.end, vehicle: now.vehicle };
       });
       await s.step('The menu offers the story from its beginning', async () => {
-        await s.key('Escape'); await s.pass(.6);
+        await s.key('Escape'); await s.until('the menu', (v) => v.menuOpen, { sim: 3, wall: 30 }); // (it holds the game's clock)
         const text = await s.eval(() => { const n = document.getElementById('menu-story'); return n?.checkVisibility() ? n.textContent : null; });
         if (!/again/i.test(text ?? '')) throw new StepFailed(`The menu says "${text}"`);
         await s.click('#menu-story');
