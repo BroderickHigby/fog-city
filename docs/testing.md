@@ -566,14 +566,18 @@ The frame rate itself comes from a Mac: write the numbers before and after under
 One command makes them, on a computer with a graphics chip and Google Chrome:
 
 ```
-node scripts/qa/waterfront/frame-pair.mjs --main BUILT_MAIN --change BUILT_CHANGE --out FOLDER
+node scripts/qa/waterfront/frame-pair.mjs --main BUILT_MAIN --change BUILT_CHANGE --out NEW_FOLDER
 ```
 
 Write each build's commit into it first (`node scripts/qa/waterfront/stamp-pages.mjs FOLDER COMMIT`): the table then names both.
 A robot (`frame-rate`) plays six rides in both built games in turn, about 40 minutes: main, change, change, main. Nothing else
-runs meanwhile, and nobody uses the computer. The table for the pull request is in `FOLDER/frame-pair.md`. A ride is a loss when
-the change is slower in both rounds by more than two rides of one build differ, when it has a stop of over 0.1 s in both rounds
-where main has none, or when only it has an error in the page. "Not certain" is not "no loss": ride again with `--rounds 4`.
+runs meanwhile, and nobody uses the computer. Rides that are not certain after these two rounds are ridden again by themselves, up
+to four rounds. The table for the pull request is in `NEW_FOLDER/frame-pair.md`. It compares frames a second, the time that jerks
+take, new stops, and errors of the page, for each ride and for all together:
+
+- a loss is there in three rounds or more, and comes by chance once in a hundred times;
+- "no loss" says how much it can be at most;
+- "not certain" and "not measured" are not "no loss": find out why, then ride again with `--rounds 4 --most 8`.
 
 ## Merging: the tests-passed status
 
