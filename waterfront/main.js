@@ -295,6 +295,7 @@ import { createStreetSpots } from './robot-uprising/street-spots.mjs';
 import { ferryStallContacts } from './promenade/ferry-stalls.js';
 import { MAIN_STREETS } from './promenade/main-streets.mjs';
 import { createNeighborhoodWalkers } from './promenade/neighborhood-walks.mjs';
+import { keepApart } from './promenade/personal-space.mjs';
 import { createCrosswalks, pedestrianSpeedLimit } from './promenade/crosswalks.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
@@ -1263,6 +1264,36 @@ async function start() {
   const notRobot = (p) => !gunplay?.taken(p.id);
   /** A page stands over the game (the Menu, the city map, the Career page): a gun gives the mouse back there, and its keys do nothing. */
   const pageUp = () => !$('options').hidden || document.body.classList.contains('career-panel-open') || globalThis.__fogPlayground?.mapOpen?.() === true;
+  const keepPeopleApart = params.get('apart') !== '0';
+  /** The people drawn round `at` that personal-space.mjs keeps apart: the crowd, the residents, the visitors
+   * of the parks and the shops, the run club. Riders of buses and trams, people getting out of cars and
+   * mission people keep their own places, and so does the fare's passenger (onFare). */
+  function peopleToPart(at, groups) {
+    const near = (p) => Math.abs(p.x - at.x) < 80 && Math.abs(p.z - at.z) < 80 && notRobot(p);
+    const out = (promenade?.state.people ?? []).filter(near);
+    for (const group of groups) if (group) for (const p of group) if (near(p)) out.push(p);
+    return out;
+  }
+  /** The cars people step out of near `at`: traffic, the parked rows and kerb cars, and the cab only while it
+   * stands parked with its driver on foot. The cab being driven is never one: people get out of its way
+   * or go over its hood (promenade/tumble.mjs), and never hold it up. */
+  function carsToPart(at) {
+    const boxes = [];
+    const add = (v) => {
+      const c = v.state, d = v.model?.dimensions;
+      if (!c || !d || Math.abs(c.x - at.x) > 90 || Math.abs(c.z - at.z) > 90) return;
+      boxes.push({ x: c.x, z: c.z, heading: c.heading, hl: d.halfLength, hw: d.halfWidth, y: c.y });
+    };
+    for (const v of traffic.vehicles) if (!v.taken && !v.gone && v.active !== false) add(v);
+    for (const v of parked.cars) if (!v.taken) add(v);
+    const cab = taxiPark?.car ?? (walking.player && Math.abs(car.speed) < .3 ? car : null);
+    if (cab) boxes.push({ x: cab.x, z: cab.z, heading: cab.heading, hl: CAR.halfLength, hw: CAR.halfWidth, y: cab.y });
+    return (x, z) => {
+      const out = boxes.filter((b) => Math.abs(b.x - x) < 4 && Math.abs(b.z - z) < 4);
+      for (const c of city.streetLife.nearby?.({ x, z }, { fixed: true }) ?? []) if (Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push(c);
+      return out;
+    };
+  }
   /** Everyone on foot within 20 m of a point: nothing thrown or shoved may reach them. */
   function peopleBy(point) {
     const near = (p) => Math.abs(p.x - point.x) < 20 && Math.abs(p.z - point.z) < 20;
@@ -3332,6 +3363,8 @@ async function start() {
     try { gunplay?.tick(DT, { held: foot('x') }); } catch (error) { reportError('gunplay', error); }
     // (while the empty car rolls it is the car that people get out of the way of, not the driver behind it)
     promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,parkLifeCode ? guests.concat(parkLifeCode.eventVisitors()) : guests,empty && Math.abs(car.speed) > 1 ? null : walking.player);
+    // Nobody walks through anybody, nor through a car (promenade/personal-space.mjs; ?apart=0 for a comparison).
+    if (keepPeopleApart) keepApart(peopleToPart(walking.player ?? car, [crossings?.people, lagoonVisitors, shopVisitors, residents, promenade?.state.others]), { cars: carsToPart(walking.player ?? car), blocked: (x, z) => circleBlocked(world, x, z, .2) });
     // (a stop the guided driver makes for traffic is given a stop sign's time, taximeter.mjs creditTrafficStop)
     if (!riding && mode === 'tour') fare = creditTrafficStop(fare, waitingFor, car.speed);
     if (!riding) fare = updateFare(
