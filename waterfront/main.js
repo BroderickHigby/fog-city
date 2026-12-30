@@ -349,6 +349,7 @@ import { createCashCounter } from './cash-counter.mjs';
 import { viewHeading } from './goal-arrow.mjs';
 import { playerCar } from './player-car.mjs';
 import { createTrainer, BIKE_RIG } from './trainer/index.js';
+import { feedbackSettings, mountFeedbackButton } from './feedback/button.mjs';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -2760,6 +2761,12 @@ async function start() {
   $('voices').onclick = () => markVoices(setVoicesOn(!voicesOn()));
   markVoices();
   $('menu').onclick = () => menu($('options').hidden);
+  // Players' requests (issue 721): the mic button beside Menu (?feedback=0 hides it).
+  const feedback = mountFeedbackButton($('menu').parentElement, feedbackSettings(params), {
+    opened: () => menu(false),
+    closed: () => { if (mode !== 'intro' && $('options').hidden) $('world').focus({ preventScroll: true }); },
+  });
+  if (feedback) $('menu').addEventListener('click', () => { if (!$('options').hidden) feedback.close(); });
   $('restart').onclick = () => {
     race.stop(car);
     knocks.reset();
@@ -2876,7 +2883,7 @@ async function start() {
     if (k === 'x' && rockets && race.racing() && !walking.player && rockets.armed()) { event.preventDefault(); rockets.trigger(); }
     if (k === 'g') { event.preventDefault(); requestGrab(); }
     if (k === 'e') { event.preventDefault(); riderKeyDown = true; if (race.locked() && !walking.player || !driveKey()) requestRider(true); }
-    if (k === 'r' && gunplay?.reload()) return; // (with the ray gun out R changes its drum)
+    if (k === 'r' && gunplay?.reload()) return; // (with a gun out R puts in a new magazine)
     if (k === 'r') recover();
     if (k === 't' && !walking.player) race.start(car, raceStartBlocked());
     if (k === 'v') cycleWeather();
@@ -3259,7 +3266,7 @@ async function start() {
     flown = car.grounded || walking.player ? 0 : flown + DT;
     if (!walking.player && !aboard && !someone && thrownOut(before, advanced, contacts)) throwOut(before);
     if (empty) { if (stepEmpty()) return; }
-    else if (crashReset(suspension) || race.autoRejoin?.() || wrecks.due()) { recover(); wrecks.repair((riding ? riding.view : cab).body); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
+    else if (crashReset(suspension) || (race.autoRejoin?.() && !(race.resetHelp?.() === 'stuck' && trainer.info().holding)) || wrecks.due()) { recover(); wrecks.repair((riding ? riding.view : cab).body); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
     const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle, puddleAt: tirePuddleAt });
     if (!deck) trails.tick(tires, DT);
     race.setTires(tires);
@@ -3628,7 +3635,7 @@ async function start() {
     trainer.frame(dt, rendered.car, cab.reflectionExclusions[0], { visible: crash.visible && !outing?.drive, hud: mode !== 'intro' && mode !== 'flight' });
     trainerRaceHints(dt);
     // (pedalling on the start screen starts the free drive, as the Free drive button does)
-    if (mode === 'intro' && trainer.pedalling() && !$('drive').disabled && !$('drive').hidden && $('options').hidden) $('drive').click();
+    if (mode === 'intro' && trainer.startPedalling() && !$('drive').disabled && !$('drive').hidden && $('options').hidden) $('drive').click();
     wrecks.blink((riding ? riding.view : cab).body, riding ? null : cab.reflectionExclusions[1]);
     drawWaterCrash(crash);
     gunplay?.begin();
