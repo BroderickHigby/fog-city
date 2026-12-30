@@ -6,8 +6,8 @@
 import { runSteps } from '../air-perf/steps.mjs';
 
 const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-/** Streets read between two pauses. */
-const STEP_STREETS = 40;
+/** How many of each column's whole numbers make one meter (the fall: meters a meter). */
+export const SCALE = [10, 10, 100, 1000];
 
 export function packStreets(streets) {
   const heads = [], columns = [[], [], [], []];
@@ -16,7 +16,7 @@ export function packStreets(streets) {
     for (let k = 0; k < 4; k++) {
       let a = 0, b = 0;
       points.forEach((p, i) => {
-        const v = Math.round(p[k] * [10, 10, 100, 1000][k]);
+        const v = Math.round(p[k] * SCALE[k]);
         columns[k].push(v - (i > 1 ? 2 * b - a : b));
         a = b; b = v;
       });
@@ -33,11 +33,15 @@ export function packStreets(streets) {
   }).join('\n');
 }
 
-export const unpackStreets = text => runSteps(unpackStreetsSteps(text));
-/** The same in steps (air-perf/steps.mjs): all of the city's streets take a computer a tenth of a second. */
-export function* unpackStreetsSteps(text) {
+/**
+ * The streets as numbers, as they lie in the string: street e has the stations starts[e] to starts[e + 1], half[e] is half its width (m),
+ * kind[e] says how it is laid (above), and `columns` are the x and z (dm), height (cm) and fall (1/1000) of all stations.
+ */
+export const unpackStations = text => runSteps(unpackStationsSteps(text));
+/** The same in steps (air-perf/steps.mjs): one of the four numbers of all stations each. */
+export function* unpackStationsSteps(text) {
   const value = new Int8Array(128); for (let i = 0; i < 64; i++) value[DIGITS.charCodeAt(i)] = i;
-  const readers = text.trim().split('\n').map(line => {
+  const [head, ...rows] = (text.trim() || 'A\n\n\n\n').split('\n').map(line => {
     let at = 0;
     return () => {
       let n = 0, scale = 1, d;
@@ -45,17 +49,21 @@ export function* unpackStreetsSteps(text) {
       return n % 2 ? -(n + 1) / 2 : n / 2;
     };
   });
-  const streets = [], [head, ...columns] = readers;
-  for (;;) {
-    const half = head() / 100;
-    if (!half) break;
-    const kind = head(), n = head(), points = Array.from({ length: n }, () => [0, 0, 0, 0]);
-    for (let k = 0; k < 4; k++) {
-      let a = 0, b = 0;
-      for (let i = 0; i < n; i++) { const v = columns[k]() + (i > 1 ? 2 * b - a : b); points[i][k] = v / [10, 10, 100, 1000][k]; a = b; b = v; }
-    }
-    streets.push({ half, own: kind > 0, sharp: kind === 2, points });
-    if (streets.length % STEP_STREETS === 0) yield;
+  const half = [], kind = [], starts = [0];
+  for (let wide; (wide = head()); ) { half.push(wide / 100); kind.push(head()); starts.push(starts.at(-1) + head()); }
+  const columns = [];
+  for (const row of rows) {
+    yield;
+    const all = new Int32Array(starts.at(-1));
+    for (let e = 0; e < half.length; e++) for (let i = starts[e], a = 0, b = 0; i < starts[e + 1]; i++) { const v = all[i] = row() + (i > starts[e] + 1 ? 2 * b - a : b); a = b; b = v; }
+    columns.push(all);
   }
-  return streets;
+  return { starts: Uint32Array.from(starts), half: Float64Array.from(half), kind: Uint8Array.from(kind), columns };
+}
+
+/** The same, a list of points for each street, as tests and tools read them: [{half, own, sharp, points: [[x, z, y, tilt], ...]}] (surface.mjs). */
+export function unpackStreets(text) {
+  const { starts, half, kind, columns } = unpackStations(text);
+  return Array.from(half, (wide, e) => ({ half: wide, own: kind[e] > 0, sharp: kind[e] === 2,
+    points: Array.from({ length: starts[e + 1] - starts[e] }, (_, i) => columns.map((all, k) => all[starts[e] + i] / SCALE[k])) }));
 }

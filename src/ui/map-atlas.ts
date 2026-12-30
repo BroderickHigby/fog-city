@@ -1,6 +1,6 @@
 // SF geography only. Immutable source vertices are shared with the city, indexed once; a
 // neighborhood paint builds temporary vector paths, then the minimap caches the raster.
-import { houseAt, housesBoxes, housesCount, housesPacked, housesReach } from "../sim/pack.ts";
+import { housePlans, housesReach, type HousePlans } from "../sim/pack.ts";
 import type { BuildingCollider, Heightfield, TileCollider } from "../sim/world.ts";
 import { route } from "./navigation.ts";
 import type { MapEdge, MapGeography, MapNode, MapPoint, MapView } from "./types.ts";
@@ -27,11 +27,34 @@ function bounds(points:readonly (readonly number[])[]):MapBounds|null {
   for(const p of points){const x=p[0],z=p[1];if(typeof x!=="number"||typeof z!=="number"||!Number.isFinite(x+z))return null;x0=Math.min(x0,x);z0=Math.min(z0,z);x1=Math.max(x1,x);z1=Math.max(z1,z);}
   return[x0,z0,x1,z1];
 }
-/** The houses of one tile. Of a tile whose houses are still packed (sim/pack.ts) each gets its shape when a query first reaches it: until then it is null, and only its box is here. */
-interface Block { readonly tile:TileCollider; readonly reach:MapBounds; readonly boxes:Float64Array|null; readonly houses:(MapPolygon|null)[] }
+/**
+ * The houses of one tile. Those of a tile whose houses are still packed (sim/pack.ts) get a shape for each query, and none is
+ * made for the map: a drive of half an hour draws nearly every house of the city once, and they would all stay. `made`: the
+ * shapes of a map that keeps them.
+ */
+interface Block { readonly reach:MapBounds; readonly plans:HousePlans|null; readonly houses:readonly MapPolygon[]; readonly made:(MapPolygon|null|undefined)[]|null }
+const shadeOf=(height:number):number=>height>45?2:height>15?1:0;
 function house(building:BuildingCollider):MapPolygon|null {
-  const b=building.footprint.length<3?null:bounds(building.footprint),height=building.topY-building.baseY;
-  return b&&{kind:"building",rings:[building.footprint],bounds:b,shade:height>45?2:height>15?1:0};
+  const b=building.footprint.length<3?null:bounds(building.footprint);
+  return b&&{kind:"building",rings:[building.footprint],bounds:b,shade:shadeOf(building.topY-building.baseY)};
+}
+/** A house that is still packed. Its corners are read when it is drawn, and stay when the map keeps its shapes. */
+class PackedShape implements MapPolygon {
+  readonly kind="building" as const;
+  readonly bounds:MapBounds;
+  readonly shade:number;
+  private readonly plans:HousePlans;
+  private readonly i:number;
+  private readonly keep:boolean;
+  private drawn:readonly Ring[]|null=null;
+  constructor(plans:HousePlans,i:number,keep:boolean){const b=plans.boxes,k=i*4;this.plans=plans;this.i=i;this.keep=keep;this.bounds=[b[k]!/100,b[k+1]!/100,b[k+2]!/100,b[k+3]!/100];this.shade=shadeOf(plans.height(i));}
+  get rings():readonly Ring[]{
+    if(this.drawn)return this.drawn;
+    const rings=[this.plans.outline(this.i)];if(this.keep)this.drawn=rings;return rings;
+  }
+}
+function packedHouse(plans:HousePlans,i:number,keep:boolean):MapPolygon|null {
+  const known=plans.known(i);return known?house(known):plans.corners(i)<3?null:new PackedShape(plans,i,keep);
 }
 const indexes=new WeakMap<object,MapAtlas>();
 const EMPTY_EDGES:readonly MapEdge[]=[];
@@ -40,9 +63,12 @@ export class MapAtlas {
   private readonly cells=new Map<number,MapFeature[]>();
   private readonly large:MapFeature[]=[];
   private readonly blocks:Block[]=[];
+  private readonly keep:boolean;
   hasGround=false;
   features=0;
-  constructor(geography:MapGeography|undefined,nodes:readonly MapNode[]=[],edges:readonly MapEdge[]=[]){
+  /** `keep`: the shapes of packed houses stay, for a map that is drawn at the same place again and again. Let the atlas go with it. */
+  constructor(geography:MapGeography|undefined,nodes:readonly MapNode[]=[],edges:readonly MapEdge[]=[],keep=false){
+    this.keep=keep;
     for(const _ of this.fill(geography,nodes,edges));
   }
   /** The same atlas with a pause every few tiles, for a page that indexes the whole city while the game runs. */
@@ -55,10 +81,10 @@ export class MapAtlas {
     const seen=new Set<string>();
     for(const tile of geography?.tiles??[]){
       const field=tile.ground;if(field&&field.nx>1&&field.nz>1){ground=true;add({kind:"ground",field,bounds:[field.x0,field.z0,field.x0+(field.nx-1)*field.cellSizeM,field.z0+(field.nz-1)*field.cellSizeM]});}
-      const packed=housesPacked(tile),houses:(MapPolygon|null)[]=packed?new Array(housesCount(tile)).fill(null):[];
-      if(!packed)for(const building of tile.buildings){if(seen.has(building.id))continue;seen.add(building.id);const shape=house(building);if(shape)houses.push(shape);}
-      homes+=houses.length;
-      const reach=houses.length?housesReach(tile):null;if(reach)this.blocks.push({tile,reach,boxes:packed?housesBoxes(tile):null,houses});
+      const plans=housePlans(tile),houses:MapPolygon[]=[];
+      if(!plans)for(const building of tile.buildings){if(seen.has(building.id))continue;seen.add(building.id);const shape=house(building);if(shape)houses.push(shape);}
+      const many=plans?plans.count:houses.length;homes+=many;
+      const reach=many?housesReach(tile):null;if(reach)this.blocks.push({reach,plans,houses,made:plans&&this.keep?new Array(many).fill(undefined):null});
       if(++n%STEP_TILES===0)yield;
     }
     yield;
@@ -84,9 +110,10 @@ export class MapAtlas {
     if(!houses)return out;
     // (cell by cell too, then in the order of the tiles)
     const rows:MapPolygon[][]=[];
-    for(const {tile,reach,boxes,houses} of this.blocks)if(overlap(reach,box))for(let i=0,k=0;i<houses.length;i++,k+=4){
-      if(boxes&&!(boxes[k]!<=box[2]&&boxes[k+2]!>=box[0]&&boxes[k+1]!<=box[3]&&boxes[k+3]!>=box[1]))continue;
-      const f=houses[i]??=house(houseAt(tile,i));
+    for(const {reach,plans,houses,made} of this.blocks)if(overlap(reach,box))for(let i=0,k=0,boxes=plans?.boxes,many=plans?plans.count:houses.length;i<many;i++,k+=4){
+      if(boxes&&!(boxes[k]!/100<=box[2]&&boxes[k+2]!/100>=box[0]&&boxes[k+1]!/100<=box[3]&&boxes[k+3]!/100>=box[1]))continue;
+      let f=plans?made?.[i]:houses[i]!;
+      if(f===undefined){f=packedHouse(plans!,i,this.keep);if(made)made[i]=f;}
       if(!f||!overlap(f.bounds,box))continue;
       if(wide)out.push(f);
       else(rows[(Math.max(x0,Math.floor(f.bounds[0]/CELL))-x0)*(z1-z0+1)+Math.max(z0,Math.floor(f.bounds[1]/CELL))-z0]??=[]).push(f);

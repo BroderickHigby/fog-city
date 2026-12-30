@@ -2,6 +2,9 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { TrafficSignalControls } from "../../src/sim/traffic-signals.ts";
 import type { TileCollider } from "../../src/sim/world.ts";
+import { decodeColliderPack, housesMade, openColliderPack } from "../../src/sim/pack.ts";
+import { encodeWorldColliders } from "../../pipeline/lib/world-colliders.ts";
+import { ORIGIN } from "../../src/geo/project.ts";
 import { createSharedMaterials } from "../../src/render/materials.ts";
 import { supplementalSignals, supplementalSignalsSteps } from "../../src/render/signal-placement.ts";
 import { StreetDetailLayer } from "../../src/render/street-detail.ts";
@@ -59,6 +62,21 @@ describe("supplemental signal placement", () => {
     expect(north.z).toBeLessThan(-19.35);
     expect(north.x).toBeLessThan(-5.35);
     expect(result.unplaced).toEqual([]);
+  });
+
+  it("makes only the houses of a packed tile that stand by a crossing without a head, and answers the same", () => {
+    const S = 51, samples = S * S;
+    const ground51 = { x0: -500, z0: -500, cellSizeM: 10, nx: S, nz: S, heights: new Array<number>(samples).fill(3), water: new Array<number>(samples).fill(0) };
+    const wall = { id: "201006.0000001", footprint: [[-9, -19], [-5, -19], [-5, -4], [-9, -4]] as Array<[number, number]>, baseY: 0, topY: 10 };
+    const far = { id: "201006.0000002", footprint: [[-480, -480], [-470, -480], [-470, -470]] as Array<[number, number]>, baseY: 0, topY: 10 };
+    const bytes = encodeWorldColliders({ origin: { lat: ORIGIN.lat, lon: ORIGIN.lon }, tileSizeM: 500,
+      tiles: [{ tileId: "t-1_-1", ix: -1, iz: -1, ground: ground51, buildings: [wall, far] }] });
+    const [tile] = openColliderPack(bytes).tiles;
+    const place = (t: TileCollider) => supplementalSignals([], { roads: crossing(), controls, ground, colliders: new Map([[t.tileId, t]]) });
+    const packed = place(tile!);
+    expect(housesMade(tile!)).toBe(1);
+    expect(packed).toEqual(place(decodeColliderPack(bytes).tiles[0]!));
+    expect(packed.signals.find(s => s.id.endsWith(":north"))!.z).toBeLessThan(-19.35);
   });
 
   it("reports a blocked approach and never plants poles in water or invalid ground", () => {

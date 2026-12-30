@@ -9,6 +9,7 @@
 // corridor height, open water), the tile stays as built.
 import * as THREE from 'three';
 import { heightOnField } from '../../src/sim/world.ts';
+import { housesPacked } from '../../src/sim/pack.ts';
 import { runSteps } from '../air-perf/steps.mjs';
 
 export const CONFORM_FULL_M = 0.9;
@@ -32,9 +33,10 @@ export const conformField = (field, routeHeight, authoredHeight) => runSteps(con
 export function* conformFieldSteps(field, routeHeight, authoredHeight) {
   if (!field || (typeof routeHeight !== 'function' && typeof authoredHeight !== 'function')) return null;
   const { x0, z0, nx, nz, cellSizeM } = field;
-  // (the level streets asked for the same grades already: road-level/index.mjs keepSmallWhere)
+  // (the level streets asked for the same grades already: road-level/index.mjs keepSmallWhere. They are 320 KB, and nobody needs them after this)
   const known = field.authored && field.authored.by === authoredHeight ? field.authored.heights : null;
-  const heights = new Float32Array(nx * nz);
+  if (known) field.authored = null;
+  const heights = new Float32Array(nx * nz), was = field.heights;
   let moved = false;
   let points = 0;
   for (let iz = 0; iz < nz; iz++) {
@@ -43,7 +45,7 @@ export function* conformFieldSteps(field, routeHeight, authoredHeight) {
     for (let ix = 0; ix < nx; ix++) {
       const k = iz * nx + ix;
       const x = x0 + ix * cellSizeM, z = z0 + iz * cellSizeM;
-      const original = field.heights[k] ?? 0;
+      const original = was[k] ?? 0;
       const t = (known ? known[k] : authoredHeight?.(x, z, original)) ?? original;
       let r = NaN;
       try { if (routeHeight) r = Number(routeHeight(x, z)); } catch { /* Keep the authored grade. */ }
@@ -100,9 +102,13 @@ const IDENTITY = new THREE.Matrix4();
  * (most recently used last). Ground lookups use the tile under (x, z).
  */
 export class TerrainCache {
-  /** transform(collider) runs once per fetched collider (the world's record replacements). */
-  constructor({ manifest, load, routeHeight = null, authoredHeight = null, max = COLLIDER_CACHE_MAX, transform = (c) => c }) {
+  /**
+   * transform(collider) runs once per collider (the world's record replacements). `tile(id)` gives a tile that is in memory
+   * already, and null for one that has to be fetched with `load`.
+   */
+  constructor({ manifest, tile = () => null, load, routeHeight = null, authoredHeight = null, max = COLLIDER_CACHE_MAX, transform = (c) => c }) {
     this.size = manifest.tileSizeM ?? 500;
+    this.tile = tile;
     this.load = load;
     this.transform = transform;
     this.routeHeight = routeHeight;
@@ -113,7 +119,7 @@ export class TerrainCache {
     this.deltas = new Map();
     this.near = { tx: NaN, tz: NaN, id: '', ground: undefined }; // the tile asked for last: the next vertex is nearly always in it
     this.pending = new Map();
-    this.stats = { fetched: 0, failed: 0, evicted: 0, conformedTiles: 0, maxDeltaM: 0 };
+    this.stats = { fetched: 0, atHand: 0, failed: 0, evicted: 0, conformedTiles: 0, maxDeltaM: 0 };
     this.height = (x, z) => this.terrainAt(x, z) + this.deltaAt(x, z);
   }
 
@@ -136,13 +142,15 @@ export class TerrainCache {
     if (!spec?.collider) return Promise.resolve(null);
     let p = this.pending.get(id);
     if (p) return p;
-    p = Promise.resolve().then(() => this.load(spec.collider)).then((c) => {
+    p = Promise.resolve().then(() => this.tile(id) ?? this.load(spec.collider)).then((c) => {
       this.pending.delete(id);
       if (!c || typeof c !== 'object') return null;
-      const collider = this.transform({ tileId: c.tileId ?? id, ground: c.ground ?? null, buildings: Array.isArray(c.buildings) ? c.buildings : [] });
+      // (a packed tile makes its houses when they are drawn: a copy of its fields would ask for all of them)
+      const atHand = housesPacked(c);
+      const collider = this.transform(atHand ? c : { tileId: c.tileId ?? id, ground: c.ground ?? null, buildings: Array.isArray(c.buildings) ? c.buildings : [] });
       this.map.set(id, collider);
       this.near.tx = NaN;
-      this.stats.fetched++;
+      this.stats[atHand ? 'atHand' : 'fetched']++;
       this.trim(Infinity, 0, 0);
       return collider;
     }, (err) => {

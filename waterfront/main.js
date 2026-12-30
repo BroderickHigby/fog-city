@@ -260,6 +260,7 @@ import { createCurtain, CURTAIN, photoForStart, QUIET, saysLoading } from './men
 import { coverGame, photoGone, photoHides } from './menu-starts/loading-photo.mjs';
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { createStartQueue, inView, warmPrograms, deferStartAllowed, HERE_M, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
+import { createHeightRest } from './air-perf/rest-heights.mjs'; // (ground heights that nobody asks for leave the page)
 import { cityStands, isAnswered, isAsked, startBegins, startIsThrough, whenAnswered, whenAsked, whenStands } from './menu-starts/asked.mjs';
 import { onlineStartMs, pressedMs } from './menu-starts/online.js';
 import { pageQuality } from './load-time/quality.js';
@@ -500,7 +501,7 @@ async function start() {
   airPerf.fit = resizeView; // (the frame-rate watch takes its step down back: air-perf/governor.js)
   new ResizeObserver(resizeView).observe(viewport);
   const lightBalance = installLightBalance({ renderer, scene, enabled: lightBalanceAllowed(params) });
-  if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), startQueue: startQueue.info(), lightBalance: { ...lightBalance }, ready: (() => { try { const ci = city.info(); return { cityReady, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info(), near: ci.near, landmarksLate: ci.landmarksLate, tiles: ci.tiles, far: ci.far && { loaded: ci.far.loaded, queued: ci.far.queued, loading: ci.far.loading } }; } catch { return null; } })() }); }
+  if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), startQueue: startQueue.info(), heights: airPhase.heights?.info() ?? null, lightBalance: { ...lightBalance }, ready: (() => { try { const ci = city.info(); return { cityReady, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info(), near: ci.near, landmarksLate: ci.landmarksLate, tiles: ci.tiles, far: ci.far && { loaded: ci.far.loaded, queued: ci.far.queued, loading: ci.far.loading } }; } catch { return null; } })() }); }
   trackLoads({ scene, camera, renderer });
   airPhase.view = { scene, camera }; // (air-perf/texture-gate.js: far textures are small)
   // Cab models load alongside the city. They only sample its decks at render time.
@@ -544,7 +545,7 @@ async function start() {
   const walks = extras?.walks?.(cityFiles, afterStreet);
   const appearance = loadCityAppearance({ ferryStart, handheld: pageQuality.handheld, after: cityFiles,
     sendLayer: (texture) => { renderer.initTexture(texture); return new Promise(requestAnimationFrame); } });
-  const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, clearTreeSite, parking, lawns, districts, boundary, full: fullWorld }, cab, env] =
+  const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, packTile, clearTreeSite, parking, lawns, districts, boundary, full: fullWorld }, cab, env] =
     await Promise.all([skyLoad, worldLoad, cabLoad, reflectionLoad]);
   const walkingModels = loadPromenadeAssets(CITY_ASSET_ROOT, walks, { after: afterStreet });
   // A deep link can await its own interior first. Observe early rejection now;
@@ -1000,7 +1001,7 @@ async function start() {
     footSurfaces:footPavement.surfaces,
     lagoonMaterial:sky.lagoonMaterial, lagoonReflection:sky.lagoonReflection,
     surveyedMarin: !!scene.getObjectByName('atmosphere-landforms'),
-    streetJson, roads, clearTreeSite, buildingCells: world.cells, intersections, breakables:street.breakables,
+    streetJson, packTile, roads, clearTreeSite, buildingCells: world.cells, intersections, breakables:street.breakables,
     landmarksInView: (view, sites) => landmarksInView(world, view, sites),
     parkedTaken: (x,z) => !parked.open(x,z,5) || coitPlaza.occupied(x,z), parkedLooks: parked.looks,
     replacedBuildings: replacedBuildings.concat(PLAZA_HOUSES, museumParc ?? [], replacedPortBuildings, wharf?.replacedBuildings ?? []),
@@ -4465,6 +4466,7 @@ async function start() {
     const whenWhole = () => (!world.startArea || performance.now() > until) ? loopsWhenIdle() : setTimeout(whenWhole, 500);
     whenWhole();
   });
+  airPhase.heights = createHeightRest({ tiles: world.tiles, at: () => camera.position, ready: () => !world.startArea, off: params.get('heightRest') === '0' });
   // The rest of the street tiles after the first frame (load-time/start-area.mjs). The full world moves into
   // the same world object, Maps and tile list; the far districts wait for it (startQueue.pump above).
   let worldUpgrade = null, upgradeTries = 0, worldRefreshing = false;

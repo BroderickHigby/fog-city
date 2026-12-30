@@ -1,6 +1,7 @@
 // Fill missing rendered heads from the same controlled approaches used by the cars.
 // Runs once at street-detail admission; source records and simulation data stay unchanged.
 import type { BuildingCollider, TileCollider } from "../sim/world.ts";
+import { houseAt, housesBoxes } from "../sim/pack.ts";
 import type { TrafficSignalControls } from "../sim/traffic-signals.ts";
 import { pointAt, polylineLength, roadHalfWidth, sidewalkWidth } from "./roads.ts";
 import type { SignalRecord } from "./street-furniture.ts";
@@ -103,12 +104,24 @@ export function* supplementalSignalsSteps(existing: readonly SignalRecord[], opt
         Math.max(a[0], b[0]) + radius, Math.max(a[1], b[1]) + radius]);
     }
   }
-  for (const tile of tiles) { yield; for (const building of tile.buildings) {
-    if (building.footprint.length < 3 || building.footprint.length > 20_000 || !building.footprint.every(validPoint)) continue;
-    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-    for (const [x, z] of building.footprint) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z); }
-    add({ kind: "building", building }, [x0 - POLE_RADIUS, z0 - POLE_RADIUS, x1 + POLE_RADIUS, z1 + POLE_RADIUS]);
-  } }
+  const reachesWanted = ([x0, z0, x1, z1]: Bounds): boolean => {
+    const ax = Math.floor(x0 / CELL), az = Math.floor(z0 / CELL), bx = Math.floor(x1 / CELL), bz = Math.floor(z1 / CELL);
+    if ((bx - ax + 1) * (bz - az + 1) > 4096) return true;
+    for (let x = ax; x <= bx; x++) for (let z = az; z <= bz; z++) if (wanted.has(key(x, z))) return true;
+    return false;
+  };
+  for (const tile of tiles) {
+    yield;
+    // (by its box first: a packed tile makes a house when somebody asks for it, and most stand by no such crossing)
+    const boxes = housesBoxes(tile);
+    for (let i = 0, k = 0; k < boxes.length; i++, k += 4) {
+      const box: Bounds = [boxes[k]! - POLE_RADIUS, boxes[k + 1]! - POLE_RADIUS, boxes[k + 2]! + POLE_RADIUS, boxes[k + 3]! + POLE_RADIUS];
+      if (!reachesWanted(box)) continue;
+      const building = houseAt(tile, i);
+      if (building.footprint.length < 3 || building.footprint.length > 20_000 || !building.footprint.every(validPoint)) continue;
+      add({ kind: "building", building }, box);
+    }
+  }
   const addPole = (p: SignalRecord): void => {
     if (validPoint([p.x, p.z])) add({ kind: "pole", x: p.x, z: p.z }, [p.x - 1, p.z - 1, p.x + 1, p.z + 1]);
   };

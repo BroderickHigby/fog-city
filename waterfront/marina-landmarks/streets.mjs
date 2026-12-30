@@ -1,30 +1,19 @@
 // Clearance from the street graph: how far a point is outside the nearest carriageway
 // (distance to the centreline less half the drawn width). Pure; built once per roads.json.
+import { squareOf } from '../../src/sim/number-grid.ts';
+import { streetGrid } from '../street-pieces.mjs';
+
 export function streetGapFn(roads, cell = 60) {
-  const bins = new Map();
-  const key = (i, j) => i * 100003 + j;
-  for (const e of roads?.edges ?? []) {
-    const p = e.points;
-    for (let k = 1; k < p.length; k++) {
-      const [ax, az] = p[k - 1], [bx, bz] = p[k], half = e.widthM / 2;
-      const seg = { ax, az, bx, bz, half };
-      for (let i = Math.floor((Math.min(ax, bx) - half) / cell); i <= Math.floor((Math.max(ax, bx) + half) / cell); i++) {
-        for (let j = Math.floor((Math.min(az, bz) - half) / cell); j <= Math.floor((Math.max(az, bz) + half) / cell); j++) {
-          const k2 = key(i, j);
-          if (!bins.has(k2)) bins.set(k2, []);
-          bins.get(k2).push(seg);
-        }
-      }
-    }
-  }
+  const edges = roads?.edges ?? [], half = Float64Array.from(edges, (e) => e.widthM / 2);
+  const { grid, pieces: { edge, ax, az, bx, bz } } = streetGrid(edges, cell, (e, i) => half[i]);
   return (x, z) => {
     let best = Infinity;
     const ci = Math.floor(x / cell), cj = Math.floor(z / cell);
     for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
-      for (const s of bins.get(key(i, j)) ?? []) {
-        const dx = s.bx - s.ax, dz = s.bz - s.az, l = dx * dx + dz * dz;
-        const t = l ? Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / l)) : 0;
-        best = Math.min(best, Math.hypot(x - s.ax - dx * t, z - s.az - dz * t) - s.half);
+      for (let s = squareOf(grid, i, j), n = grid.starts[s]; n < grid.starts[s + 1]; n++) {
+        const k = grid.items[n], dx = bx[k] - ax[k], dz = bz[k] - az[k], l = dx * dx + dz * dz;
+        const t = l ? Math.max(0, Math.min(1, ((x - ax[k]) * dx + (z - az[k]) * dz) / l)) : 0;
+        best = Math.min(best, Math.hypot(x - ax[k] - dx * t, z - az[k] - dz * t) - half[edge[k]]);
       }
     }
     return best;

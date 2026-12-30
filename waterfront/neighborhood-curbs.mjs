@@ -38,10 +38,13 @@
 // return the mesh: a falsy return leaves that chunk without contact.
 import {makePath} from '../src/sim/roads.ts';
 import {groundWater,blocksBand,pointInPolygon,cellKey} from '../src/sim/world.ts';
+import {numberGridSteps,squareOf} from '../src/sim/number-grid.ts';
 import {CURB_STEP,CURB_WIDTH,MARINA_WALK_WIDTH,CURB_BASE_LIFT,curbGround,curbSample,curbSegment,curbGeometry,withEndRamps,stoneTopIn,binHeight,curbCellKey,insertCurbCell} from './curbs.mjs';
+import {JunctionRow,ringOf} from '../src/render/junction-rows.ts';
 import {harborCurbCut} from './harbor-grade/cuts.mjs';
 import {trailCurbCut} from './marina-trail/crossings.mjs';
 import {REACH_M as BACK_REACH_M} from './street-fixes/sidewalk-back.mjs';
+import {streetPieces} from './street-pieces.mjs';
 import {runSteps} from './air-perf/steps.mjs';
 
 export const CHUNK_M=64;
@@ -142,24 +145,6 @@ function flipped(e){
   const p=e.points,s=p[1]??p[0],t=p.at(-2)??p.at(-1);
   return t[0]<s[0]||(t[0]===s[0]&&t[1]<s[1]);
 }
-/** Small-integer key of a PIECE_CELL cell (|cell| < 1024, so SF fits with room to spare). */
-const gridKey=(x,z)=>(x+1024)*2048+(z+1024);
-function boxCells(x0,z0,x1,z1,visit){
-  for(let x=Math.floor(x0/PIECE_CELL);x<=Math.floor(x1/PIECE_CELL);x++)for(let z=Math.floor(z0/PIECE_CELL);z<=Math.floor(z1/PIECE_CELL);z++)visit(gridKey(x,z));
-}
-/** Items listed per cell, in one Int32Array (compressed rows). cellsOf(i, visit) visits each cell item i covers. */
-function* cellIndex(n,cellsOf){
-  const counts=new Map();
-  for(let i=0;i<n;i++)cellsOf(i,k=>counts.set(k,(counts.get(k)??0)+1));
-  const slot=new Map(),start=new Int32Array(counts.size+1);
-  let total=0,j=0;
-  for(const [k,c] of counts){slot.set(k,j);start[j++]=total;total+=c;}
-  start[j]=total;
-  yield;
-  const fill=start.slice(0,j),items=new Int32Array(total);
-  for(let i=0;i<n;i++)cellsOf(i,k=>{items[fill[slot.get(k)]++]=i;});
-  return {slot,start,items};
-}
 function inFlat(x,z,X,Z,o,n){
   let inside=false;
   for(let i=0,j=n-1;i<n;j=i++){
@@ -180,15 +165,32 @@ function quadFlat(q,X,Z,o,n){
   return false;
 }
 
+const outline=[];
+/** Lays the corners of junction patch i into rings.x and rings.z, when they are not there already. */
+function layRing(rings,i){
+  if(rings.last===i)return;
+  const row=rings.row[i],ring=ringOf(row,outline),n=ring.length>>1;
+  rings.x.length=rings.z.length=n;
+  for(let k=0;k<n;k++){rings.x[k]=ring[k*2]+row.x;rings.z[k]=ring[k*2+1]+row.z;}
+  rings.last=i;
+}
+
+/** Why a street has no strips; the first word: it has. */
+const REASONS=['','route','pedestrian','gradeSeparated','noSidewalkKind','bridge','narrow','degenerate'];
+/** Of a street in `flags`: strips run from its last point to its first; its first and its last node join two streets only. */
+const FLIP=1,TWO_AT_START=2,TWO_AT_END=4;
+
 /**
- * The street index, built once from roads.json and street-markings.json:
- * per edge its eligibility and trims, every centreline piece of every edge in
- * a cell index (pavement and band checks), and the junction patches.
- * `old`: an index of the same roads with other markings, whose pieces stand for these too.
+ * The street index, built once from roads.json and street-markings.json, as columns of numbers (street n is
+ * roads.edges[n]): whether it has strips and its trims, and in one grid of PIECE_CELL squares the centreline pieces of
+ * every street (pavement and band checks) and after them the junction patches.
+ * Pieces are counted in the order in which the strips run: street n has pieces first[n] to first[n+1], and piece()
+ * finds the ends of one in the list that the whole game shares (street-pieces.mjs).
+ * `old`: an index of the same roads with other markings, whose lengths stand for these too.
  * Steps (air-perf/steps.mjs) of a few milliseconds each: the game reads it a second time while one drives.
  */
 function* indexStreets(roads,routeIds,markings,old=null){
-  const raw=roads.edges,elevated=gradeSeparated(raw);
+  const raw=roads.edges,count=raw.length,elevated=gradeSeparated(raw),pieces=streetPieces(raw);
   yield;
   // Per node: street count, and the two widest half-widths with the widest street's id.
   const degree=new Map(),widest=new Map();
@@ -202,87 +204,93 @@ function* indexStreets(roads,routeIds,markings,old=null){
   raw.forEach((e,i)=>{if(elevated.has(i))return;const hw=(e.widthM??8)/2;note(e.a,e.id,hw);note(e.b,e.id,hw);});
   yield;
   const exceptions={legsForUnknownEdges:0,repeatedLegs:0,fallbackJunctionTrims:0,selfLoops:0,consumedByTrims:0,dividedTwins:0};
-  const ids=new Set(raw.map(e=>e.id)),legs=new Map(),rx=[],rz=[],ringOff=[],ringLen=[],ringBox=[];
-  let read=0;
-  for(const j of markings?.junctions??[]){
-    if(++read%500===0)yield;
-    if(!Array.isArray(j.legs))continue;
-    const byEdge=new Map();
+  // How far the crosswalks and patches of the junction at each end reach into a street, and the patches with their boxes.
+  const number=new Map(raw.map((e,i)=>[e.id,i])),reachA=new Float64Array(count).fill(NaN),reachB=new Float64Array(count).fill(NaN);
+  const junctions=(markings?.junctions??[]).filter(j=>j instanceof JunctionRow||Array.isArray(j.legs)),newest=new Map(junctions.map((j,i)=>[j.id,i]));
+  const patches=[],ringBox=[],outline=[];
+  for(let row=0;row<junctions.length;row++){
+    if(row%500===0)yield;
+    const j=junctions[row],seen=[],mine=newest.get(j.id)===row;
     for(const l of j.legs){
       if(!Array.isArray(l)||l.length<10)continue;
-      if(!ids.has(l[0])){exceptions.legsForUnknownEdges++;continue;}
-      const reach=Math.max(l[6],l[9])+Math.max(0,l[3]*l[1]+l[4]*l[2])+MOUTH_MARGIN;
-      if(byEdge.has(l[0]))exceptions.repeatedLegs++;
-      byEdge.set(l[0],Math.max(byEdge.get(l[0])??0,reach));
+      const i=number.get(l[0]);
+      if(i===undefined){exceptions.legsForUnknownEdges++;continue;}
+      const reach=Math.max(l[6],l[9])+Math.max(0,l[3]*l[1]+l[4]*l[2])+MOUTH_MARGIN,again=seen.includes(i);
+      if(again)exceptions.repeatedLegs++;else seen.push(i);
+      if(!mine)continue;
+      if(raw[i].a===j.id)reachA[i]=Math.max(again?reachA[i]:0,reach);
+      if(raw[i].b===j.id)reachB[i]=Math.max(again?reachB[i]:0,reach);
     }
-    legs.set(j.id,byEdge);
-    if(Array.isArray(j.ring)&&j.ring.length>=6){
+    const ring=ringOf(j,outline);
+    if(ring.length>=6){
       let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
-      ringOff.push(rx.length);ringLen.push(j.ring.length>>1);
-      for(let i=0;i+1<j.ring.length;i+=2){
-        const x=j.ring[i]+j.x,z=j.ring[i+1]+j.z;rx.push(x);rz.push(z);
+      patches.push(j);
+      for(let i=0;i+1<ring.length;i+=2){
+        const x=ring[i]+j.x,z=ring[i+1]+j.z;
         x0=Math.min(x0,x);z0=Math.min(z0,z);x1=Math.max(x1,x);z1=Math.max(z1,z);
       }
       ringBox.push(x0,z0,x1,z1);
     }
   }
-  const rings={x:Float64Array.from(rx),z:Float64Array.from(rz),off:Int32Array.from(ringOff),len:Int32Array.from(ringLen),box:Float64Array.from(ringBox)};
-  yield;
-  rings.cells=yield* cellIndex(ringLen.length,(i,visit)=>boxCells(rings.box[i*4],rings.box[i*4+1],rings.box[i*4+2],rings.box[i*4+3],visit));
+  // The outlines stay in the table; the one asked for last lies in x and z, its corners in the city's metres.
+  const rings={row:patches,box:Float64Array.from(ringBox),last:-1,x:[],z:[]};
   yield;
   const pairs=new Map();
   raw.forEach(e=>{const k=e.a<e.b?e.a+'|'+e.b:e.b+'|'+e.a;pairs.set(k,(pairs.get(k)??0)+1);});
   for(const n of pairs.values())if(n>1)exceptions.dividedTwins+=n-1;
-  const trim=(node,id)=>{
+  const trim=(node,id,leg)=>{
     const d=degree.get(node)??1,w=widest.get(node),other=!w?0:w[0]===id?w[2]:w[1];
-    const leg=legs.get(node)?.get(id);
-    if(leg!==undefined)return Math.max(leg,other+1);
+    if(!Number.isNaN(leg))return Math.max(leg,other+1);
     if(d>=3){exceptions.fallbackJunctionTrims++;return other+CROSSWALK_M+MOUTH_MARGIN;}
     return d===2?.5:1;
   };
-  const reasons={route:0,pedestrian:0,gradeSeparated:0,noSidewalkKind:0,bridge:0,narrow:0,degenerate:0};
-  let nPieces=0;
-  if(!old)for(const e of raw)for(let i=1;i<e.points.length;i++)if(e.points[i][0]!==e.points[i-1][0]||e.points[i][1]!==e.points[i-1][1])nPieces++;
-  const P=old?.pieces??{ax:new Float64Array(nPieces),az:new Float64Array(nPieces),bx:new Float64Array(nPieces),bz:new Float64Array(nPieces),
-    s0:new Float64Array(nPieces),s1:new Float64Array(nPieces),e:new Int32Array(nPieces),cells:null};
-  const edges=[],eligible=[];let p=0;
-  for(let index=0;index<raw.length;index++){
-    if(index%2000===0)yield;
-    const e=raw[index];
-    const hw=(e.widthM??8)/2,flip=flipped(e),pts=e.points,n=pts.length,at=i=>flip?pts[n-1-i]:pts[i];
+  const hw=new Float64Array(count),len=old?.len??new Float64Array(count),t0=new Float64Array(count),t1=new Float64Array(count);
+  const K=new Int32Array(count),why=new Uint8Array(count),flags=new Uint8Array(count),first=new Uint32Array(count+1);
+  const reasons=Object.fromEntries(REASONS.slice(1).map(r=>[r,0]));
+  const index={raw,count,hw,len,t0,t1,K,why,flags,first,pieces,pieceCount:pieces.count,rings,grid:null,reasons,exceptions,eligible:0,withStrips:0,segmentsPossible:0};
+  for(let i=0;i<count;i++){
+    if(i%2000===0)yield;
+    const e=raw[i];
+    hw[i]=(e.widthM??8)/2;first[i+1]=first[i]+Math.max(0,e.points.length-1);
+    const flip=flipped(e),start=flip?e.b:e.a,end=flip?e.a:e.b,n=e.points.length;
+    flags[i]=(flip?FLIP:0)|(degree.get(start)===2?TWO_AT_START:0)|(degree.get(end)===2?TWO_AT_END:0);
     // Arc length exactly as makePath sums it, so the lazy path has the same length.
-    let len=old?old.edges[index].len:0;
-    if(!old)for(let i=1;i<n;i++){
-      const a=at(i-1),b=at(i),dx=b[0]-a[0],dz=b[1]-a[1],d=Math.sqrt(dx*dx+dz*dz);
-      if(dx!==0||dz!==0){P.ax[p]=a[0];P.az[p]=a[1];P.bx[p]=b[0];P.bz[p]=b[1];P.s0[p]=len;P.s1[p]=len+d;P.e[p]=index;p++;}
-      len+=d;
-    }
-    let reason=null;
+    if(!old){let m=0;for(let k=first[i];k<first[i+1];k++)m+=pieceLength(index,i,k);len[i]=m;}
+    let reason='';
     if(routeIds.has(e.id))reason='route';
     else if(e.pedestrian===true)reason='pedestrian';
-    else if(elevated.has(index))reason='gradeSeparated';
+    else if(elevated.has(i))reason='gradeSeparated';
     else if(NO_SIDEWALK.has(e.kind))reason='noSidewalkKind';
     else if(e.bridge===true)reason='bridge';
     else if(!(e.oneway||Math.round(e.lanes)>=2)||(e.widthM??0)<5)reason='narrow';
-    else if(n<2||len<1)reason='degenerate';
+    else if(n<2||len[i]<1)reason='degenerate';
     if(e.a===e.b)exceptions.selfLoops++;
-    const rec={index,id:e.id,name:e.name??'',kind:e.kind,hw,start:flip?e.b:e.a,end:flip?e.a:e.b,flip,len,path:null,
-      route:routeIds.has(e.id),eligible:reason===null,reason,t0:0,t1:0,K:0};
+    why[i]=REASONS.indexOf(reason);
     if(reason)reasons[reason]++;
     else{
-      rec.t0=trim(rec.start,e.id);rec.t1=trim(rec.end,e.id);
-      const span=len-rec.t0-rec.t1;
-      rec.K=span>.1?Math.ceil(span/STEP):0;
-      if(!rec.K)exceptions.consumedByTrims++;
-      eligible.push(rec);
+      t0[i]=trim(start,e.id,flip?reachB[i]:reachA[i]);t1[i]=trim(end,e.id,flip?reachA[i]:reachB[i]);
+      const span=len[i]-t0[i]-t1[i];
+      K[i]=span>.1?Math.ceil(span/STEP):0;
+      if(!K[i])exceptions.consumedByTrims++;
+      index.eligible++;index.withStrips+=K[i]>0;index.segmentsPossible+=2*K[i];
     }
-    edges.push(rec);
   }
-  P.cells??=yield* cellIndex(nPieces,(i,visit)=>{
-    const r=edges[P.e[i]].hw+WIDTH+.5;
-    boxCells(Math.min(P.ax[i],P.bx[i])-r,Math.min(P.az[i],P.bz[i])-r,Math.max(P.ax[i],P.bx[i])+r,Math.max(P.az[i],P.bz[i])+r,visit);
+  yield;
+  const {ax,az,bx,bz,edge}=pieces,{box}=rings;
+  index.grid=yield* numberGridSteps(pieces.count+patches.length,PIECE_CELL,(n,out)=>{
+    const p=n-pieces.count;
+    if(p>=0){for(let k=0;k<4;k++)out[k]=box[p*4+k];return;}
+    const k=pieceAt(index,edge[n],n),r=hw[edge[n]]+WIDTH+.5;
+    if(ax[k]===bx[k]&&az[k]===bz[k])return;
+    out[0]=Math.min(ax[k],bx[k])-r;out[1]=Math.min(az[k],bz[k])-r;out[2]=Math.max(ax[k],bx[k])+r;out[3]=Math.max(az[k],bz[k])+r;
   });
-  return {edges,eligible,pieces:P,rings,degree,reasons,exceptions,segmentsPossible:eligible.reduce((n,e)=>n+2*e.K,0)};
+  return index;
+}
+/** The place in the shared list of piece k of street i: a street whose strips run backwards counts from its end. */
+const pieceAt=(index,i,k)=>index.flags[i]&FLIP?index.first[i]+index.first[i+1]-1-k:k;
+function pieceLength(index,i,k){
+  const {ax,az,bx,bz}=index.pieces,p=pieceAt(index,i,k),dx=bx[p]-ax[p],dz=bz[p]-az[p];
+  return Math.sqrt(dx*dx+dz*dz);
 }
 
 // ---------------------------------------------------------------------------
@@ -311,7 +319,7 @@ export function createNeighborhoodCurbs(roads,world,options={}){
   const height=curbGround(world);
   const live=new Map(),cells=new Map();
   let liveSegments=0,saturated=false,disposed=false,mark=0;
-  let P=index.pieces,R=index.rings,pieceSeen=new Uint32Array(P.e.length),ringSeen=new Uint32Array(R.len.length);
+  let seen=new Uint32Array(index.pieceCount+index.rings.row.length);
   /**
    * The whole city after the start area (load-time/start-area.mjs): the junction paint and the houses of all other streets.
    * A new record moves the ends of every street it names, and with them all strips of these streets; a new house stops a
@@ -320,18 +328,16 @@ export function createNeighborhoodCurbs(roads,world,options={}){
    * (air-perf/steps.mjs), a chunk a step: the old strips go out and the new ones come in within it.
    */
   function* refreshSteps(markings=opts.markings){
-    const before=index.edges;
+    const before=index;
     index=yield* indexStreets(roads,routeIds,markings,index);
-    P=index.pieces;R=index.rings;pieceSeen=new Uint32Array(P.e.length);ringSeen=new Uint32Array(R.len.length);
-    paths.clear();plannedChunks.clear();
-    const moved=i=>index.edges[i].t0!==before[i].t0||index.edges[i].t1!==before[i].t1,{slot,start,items}=P.cells,r=CURB_REACH_M;
+    seen=new Uint32Array(index.pieceCount+index.rings.row.length);
+    streets.clear();plannedChunks.clear();
+    const {grid,pieces,pieceCount,t0,t1}=index,moved=e=>t0[e]!==before.t0[e]||t1[e]!==before.t1[e],square=v=>Math.floor(v/PIECE_CELL),r=CURB_REACH_M;
     const early=[...live].filter(([,{chunk:{x0,z0,houses}}])=>{
-      let found=housesBy(x0,z0)!==houses;
-      boxCells(x0-r,z0-r,x0+CHUNK_M+r,z0+CHUNK_M+r,cell=>{
-        const j=slot.get(cell);
-        if(j!==undefined)for(let t=start[j],end=start[j+1];t<end&&!found;t++)found=moved(P.e[items[t]]);
-      });
-      return found;
+      if(housesBy(x0,z0)!==houses)return true;
+      for(let px=square(x0-r);px<=square(x0+CHUNK_M+r);px++)for(let pz=square(z0-r);pz<=square(z0+CHUNK_M+r);pz++)
+        for(let sq=squareOf(grid,px,pz),t=grid.starts[sq],end=grid.starts[sq+1];t<end&&grid.items[t]<pieceCount;t++)if(moved(pieces.edge[grid.items[t]]))return true;
+      return false;
     });
     for(const [key,rec] of early){
       yield;
@@ -339,22 +345,26 @@ export function createNeighborhoodCurbs(roads,world,options={}){
       evict(key);load(rec.chunk.cx,rec.chunk.cz);
     }
   }
-  // Edge paths are built on first use and kept for the PATH_CACHE most recent edges.
-  const paths=new Map();
-  function pathOf(e){
-    if(e.path){paths.delete(e.index);paths.set(e.index,e);return e.path;}
-    const pts=roads.edges[e.index].points,n=pts.length,xs=new Array(n),zs=new Array(n);
-    for(let i=0;i<n;i++){const q=e.flip?pts[n-1-i]:pts[i];xs[i]=q[0];zs[i]=q[1];}
-    e.path=makePath(xs,zs);paths.set(e.index,e);
-    if(paths.size>PATH_CACHE){const [old,rec]=paths.entries().next().value;rec.path=null;paths.delete(old);}
-    return e.path;
+  // A street with strips and its path, made on first use; the PATH_CACHE most recent ones are kept.
+  const streets=new Map();
+  function streetAt(i){
+    let e=streets.get(i);
+    if(e)streets.delete(i);
+    else{
+      const r=roads.edges[i],flip=index.flags[i]&FLIP,pts=r.points,n=pts.length,xs=new Array(n),zs=new Array(n);
+      for(let k=0;k<n;k++){const q=flip?pts[n-1-k]:pts[k];xs[k]=q[0];zs[k]=q[1];}
+      e={index:i,id:r.id,name:r.name??'',start:flip?r.b:r.a,end:flip?r.a:r.b,path:makePath(xs,zs)};
+      if(streets.size>=PATH_CACHE)streets.delete(streets.keys().next().value);
+    }
+    streets.set(i,e);
+    return e;
   }
   const counters={updates:0,generated:0,evicted:0,guardLoads:0,candidates:0,lastUpdateMs:0,peakUpdateMs:0,peakChunkMs:0,peakLiveChunks:0,peakLiveSegments:0,peakCandidatesInUpdate:0,deferredByCap:0,hiddenChunks:0};
 
   function sharesBend(e,f){
     // Edges that continue each other through a two-street node keep their own ends.
-    for(const n of [e.start,e.end])if((n===f.start||n===f.end)&&(index.degree.get(n)??0)===2)return true;
-    return false;
+    const flags=index.flags[e.index],{a,b}=roads.edges[f];
+    return !!(flags&TWO_AT_START)&&(e.start===a||e.start===b)||!!(flags&TWO_AT_END)&&(e.end===a||e.end===b);
   }
   function keep(e,quad,box,base,tally){
     const [x0,z0,x1,z1]=box;
@@ -365,28 +375,26 @@ export function createNeighborhoodCurbs(roads,world,options={}){
     for(let i=0;i<8;i+=2)if(groundWater(world,quad[i],quad[i+1])){tally.water++;return false;}
     if(groundWater(world,(quad[0]+quad[4])/2,(quad[1]+quad[5])/2)){tally.water++;return false;}
     mark++;
-    const {slot,start,items}=P.cells,rc=R.cells;
+    const {grid,pieces:P,pieceCount,rings:R,hw:halves,why,K,flags}=index,{starts,items}=grid,own=halves[e.index];
     for(let cx=Math.floor(x0/PIECE_CELL);cx<=Math.floor(x1/PIECE_CELL);cx++)for(let cz=Math.floor(z0/PIECE_CELL);cz<=Math.floor(z1/PIECE_CELL);cz++){
-      const key=gridKey(cx,cz),j=slot.get(key);
-      if(j!==undefined)for(let t=start[j],end=start[j+1];t<end;t++){
+      for(let sq=squareOf(grid,cx,cz),t=starts[sq],end=starts[sq+1];t<end;t++){
         const i=items[t];
-        if(pieceSeen[i]===mark)continue;
-        pieceSeen[i]=mark;
-        const f=index.edges[P.e[i]],ax=P.ax[i],az=P.az[i],bx=P.bx[i],bz=P.bz[i],r=f.hw+WIDTH+.5;
-        if(Math.min(ax,bx)-r>x1||Math.max(ax,bx)+r<x0||Math.min(az,bz)-r>z1||Math.max(az,bz)+r<z0)continue;
-        const d2=quadSeg2(quad,ax,az,bx,bz);
-        if(f===e){if(d2<(e.hw-OWN_MARGIN)**2){tally.pavement++;return false;}continue;}
-        if(d2<(f.hw+PAVEMENT_MARGIN)**2){tally.pavement++;return false;}
-        const lower=f.route||(f.eligible&&f.K>0&&f.index<e.index);
-        if(lower&&d2<(f.hw+WIDTH-BAND_MARGIN)**2&&!sharesBend(e,f)){tally.band++;return false;}
-      }
-      const g=rc.slot.get(key);
-      if(g!==undefined)for(let t=rc.start[g],end=rc.start[g+1];t<end;t++){
-        const i=rc.items[t];
-        if(ringSeen[i]===mark)continue;
-        ringSeen[i]=mark;
-        if(R.box[i*4]>x1||R.box[i*4+2]<x0||R.box[i*4+1]>z1||R.box[i*4+3]<z0)continue;
-        if(quadFlat(quad,R.x,R.z,R.off[i],R.len[i])){tally.junction++;return false;}
+        if(seen[i]===mark)continue;
+        seen[i]=mark;
+        if(i>=pieceCount){
+          const p=i-pieceCount;
+          if(R.box[p*4]>x1||R.box[p*4+2]<x0||R.box[p*4+1]>z1||R.box[p*4+3]<z0)continue;
+          layRing(R,p);
+          if(quadFlat(quad,R.x,R.z,0,R.x.length)){tally.junction++;return false;}
+          continue;
+        }
+        const f=P.edge[i],k=pieceAt(index,f,i),hw=halves[f],r=hw+WIDTH+.5;
+        if(Math.min(P.ax[k],P.bx[k])-r>x1||Math.max(P.ax[k],P.bx[k])+r<x0||Math.min(P.az[k],P.bz[k])-r>z1||Math.max(P.az[k],P.bz[k])+r<z0)continue;
+        const d2=flags[f]&FLIP?quadSeg2(quad,P.bx[k],P.bz[k],P.ax[k],P.az[k]):quadSeg2(quad,P.ax[k],P.az[k],P.bx[k],P.bz[k]);
+        if(f===e.index){if(d2<(own-OWN_MARGIN)**2){tally.pavement++;return false;}continue;}
+        if(d2<(hw+PAVEMENT_MARGIN)**2){tally.pavement++;return false;}
+        const lower=REASONS[why[f]]==='route'||(!why[f]&&K[f]>0&&f<e.index);
+        if(lower&&d2<(hw+WIDTH-BAND_MARGIN)**2&&!sharesBend(e,f)){tally.band++;return false;}
       }
     }
     // The survey's street widths leave many walls less than a full strip from the curb. Dropping those
@@ -415,28 +423,30 @@ export function createNeighborhoodCurbs(roads,world,options={}){
   /** Generate one chunk's strips. Pure: the same chunk always gives the same strips. */
   function generate(cx,cz){
     const start=performance.now(),x0=cx*CHUNK_M,z0=cz*CHUNK_M,x1=x0+CHUNK_M,z1=z0+CHUNK_M;
-    const spans=new Map();
-    const {slot,start:first,items}=P.cells;
+    const spans=new Map(),{grid,pieces:P,pieceCount,why,K,first,hw,t0:trims0,t1:trims1}=index;
     for(let px=Math.floor(x0/PIECE_CELL);px<Math.ceil(x1/PIECE_CELL);px++)for(let pz=Math.floor(z0/PIECE_CELL);pz<Math.ceil(z1/PIECE_CELL);pz++){
-      const j=slot.get(gridKey(px,pz));
-      if(j!==undefined)for(let t=first[j],end=first[j+1];t<end;t++){
-        const i=items[t],e=index.edges[P.e[i]];
-        if(!e.eligible||!e.K)continue;
-        const span=spans.get(e);
-        if(span){span[0]=Math.min(span[0],P.s0[i]-STEP);span[1]=Math.max(span[1],P.s1[i]+STEP);}
-        else spans.set(e,[P.s0[i]-STEP,P.s1[i]+STEP]);
+      for(let sq=squareOf(grid,px,pz),t=grid.starts[sq],end=grid.starts[sq+1];t<end;t++){
+        const i=grid.items[t];
+        if(i>=pieceCount)break; // (the junction patches stand behind the pieces)
+        const e=P.edge[i];
+        if(why[e]||!K[e])continue;
+        let from=0;
+        for(let k=first[e];k<i;k++)from+=pieceLength(index,e,k);
+        const to=from+pieceLength(index,e,i),span=spans.get(e);
+        if(span){span[0]=Math.min(span[0],from-STEP);span[1]=Math.max(span[1],to+STEP);}
+        else spans.set(e,[from-STEP,to+STEP]);
       }
     }
     const tally={candidates:0,degenerate:0,water:0,pavement:0,band:0,junction:0,building:0,driveway:0};
     const segments=[];
-    for(const e of [...spans.keys()].sort((p,q)=>p.index-q.index)){
-      const path=pathOf(e),[lo,hi]=spans.get(e),k0=Math.max(0,Math.ceil((lo-e.t0)/STEP)),k1=Math.min(e.K-1,Math.floor((hi-e.t0)/STEP)),last=path.len-e.t1;
+    for(const i of [...spans.keys()].sort((p,q)=>p-q)){
+      const e=streetAt(i),{path}=e,half=hw[i],t0=trims0[i],[lo,hi]=spans.get(i),k0=Math.max(0,Math.ceil((lo-t0)/STEP)),k1=Math.min(K[i]-1,Math.floor((hi-t0)/STEP)),last=path.len-trims1[i];
       for(const side of [-1,1])for(let k=k0;k<=k1;k++){
-        const s=e.t0+k*STEP;
+        const s=t0+k*STEP;
         if(s>=last)break;
         tally.candidates++;
         // The next strip starts at exactly this end, so strips join bit for bit across chunks.
-        const a=curbSample(path,s,side,e.hw,height,e.name),b=curbSample(path,Math.min(e.t0+(k+1)*STEP,last),side,e.hw,height,e.name);
+        const a=curbSample(path,s,side,half,height,e.name),b=curbSample(path,Math.min(t0+(k+1)*STEP,last),side,half,height,e.name);
         const mx=(a.x+b.x)/2,mz=(a.z+b.z)/2;
         if(mx<x0||mx>=x1||mz<z0||mz>=z1)continue;
         const seg=curbSegment(a,b);
@@ -578,7 +588,7 @@ export function createNeighborhoodCurbs(roads,world,options={}){
     const primed=car?prime(car):{added:[],removed:[]};
     return {added:primed.added,removed:[...removed,...primed.removed]};
   }
-  function dispose(){reset(null);disposed=true;plannedChunks.clear();paths.clear();index.edges.length=0;}
+  function dispose(){reset(null);disposed=true;plannedChunks.clear();streets.clear();}
 
   const contact=(x,z)=>binHeight(cells.get(curbCellKey(x,z)),x,z);
   /** True when every chunk whose strips could reach (x, z) is generated and, if it has strips, shown. */
@@ -630,9 +640,12 @@ export function createNeighborhoodCurbs(roads,world,options={}){
     inspectChunk:(cx,cz)=>generate(cx,cz),
     stats:()=>({...counters,liveChunks:live.size,liveSegments,liveBytes:liveSegments*BYTES_PER_SEGMENT,saturated,indexMs}),
     /** What the index found in the source data: exclusion counts and exceptions. */
-    report:()=>({edges:index.edges.length,eligible:index.eligible.length,withStrips:index.eligible.filter(e=>e.K).length,
+    report:()=>({edges:index.count,eligible:index.eligible,withStrips:index.withStrips,
       possibleSegments:index.segmentsPossible,excluded:{...index.reasons},exceptions:{...index.exceptions},indexMs}),
-    edge:id=>{const e=index.edges.find(r=>r.id===id);return e&&{id:e.id,name:e.name,kind:e.kind,eligible:e.eligible,reason:e.reason,t0:e.t0,t1:e.t1,K:e.K,length:e.len,start:e.start,end:e.end};},
+    edge:id=>{
+      const i=roads.edges.findIndex(e=>e.id===id),e=roads.edges[i],flip=index.flags[i]&FLIP;
+      return e&&{id,name:e.name??'',kind:e.kind,eligible:!index.why[i],reason:REASONS[index.why[i]]||null,t0:index.t0[i],t1:index.t1[i],K:index.K[i],length:index.len[i],start:flip?e.b:e.a,end:flip?e.a:e.b};
+    },
   };
 }
 /** Heap per live strip (record, contact bins, chunk share), measured in Node 26 on 2026-11-26; the mesh's GPU copy is extra (324 bytes). */

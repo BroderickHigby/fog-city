@@ -1,10 +1,12 @@
 // Focused regressions for the waterfront city adapter: node --test waterfront/city/city.spec-node.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { createCityMaterials, ROAD_PAINT, weatherLook } from './surface.js';
 import { conformField, conformGeometry, CONFORM_ZERO_M, TerrainCache } from './terrain.js';
 import { heightOnField } from '../../src/sim/world.ts';
+import { housesMade, housesPacked, openColliderPack, tileAgain } from '../../src/sim/pack.ts';
 
 const compile = (material) => {
   const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
@@ -54,6 +56,26 @@ test('route conform moves ground and road together, and leaves big mismatches al
   assert.ok(Math.abs(road.getAttribute('position').getY(0) - (groundUnder + 0.04)) < 1e-6, 'road keeps its lift above the moved ground');
   assert.equal(conformField(field, () => 2 + CONFORM_ZERO_M + 1), null);
   assert.equal(conformField(field, () => NaN), null);
+});
+
+test('a tile that is in memory already is not fetched, and its houses stay packed', async () => {
+  const pack = readFileSync(new URL('../../public/tiles/sf/world.colliders.bin', import.meta.url));
+  const opened = openColliderPack(pack).tiles.filter(t => ['t0_0', 't-1_0'].includes(t.tileId));
+  const manifest = { tileSizeM: 500, tiles: opened.map(t => ({ id: t.tileId, collider: t.tileId + '.collider.json' })) };
+  const fetched = [], changed = [];
+  const cache = new TerrainCache({ manifest, tile: id => id === 't0_0' ? tileAgain(opened.find(t => t.tileId === id)) : null,
+    load: async file => { fetched.push(file); const { ground, buildings } = opened.find(t => file.startsWith(t.tileId)); return { ground, buildings }; },
+    transform: collider => { changed.push(collider.tileId); return collider; } });
+  const [here, other] = [await cache.ensure('t0_0'), await cache.ensure('t-1_0')];
+  assert.deepEqual([fetched, changed], [['t-1_0.collider.json'], ['t0_0', 't-1_0']]);
+  assert.deepEqual([cache.stats.atHand, cache.stats.fetched, cache.stats.failed], [1, 1, 0]);
+  assert.deepEqual([housesPacked(here), housesMade(here), housesPacked(other)], [true, 0, false]);
+  assert.equal(await cache.ensure('t0_0'), here);
+  const { ground } = opened.find(t => t.tileId === 't0_0');
+  assert.equal(cache.height(123.4, 56.7), heightOnField(ground, 123.4, 56.7));
+  // Gone and asked for again: from memory again.
+  cache.drop('t0_0');
+  assert.equal(await cache.ensure('t0_0') !== here && fetched.length, 1);
 });
 
 test('a record-only tile waits to conform until its height is sampled, once per residency', async () => {

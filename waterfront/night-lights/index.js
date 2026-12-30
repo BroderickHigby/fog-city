@@ -11,12 +11,15 @@
 // Returns { info(), dispose() }. Data and pure rules: ./plan.mjs (spec: plan.spec-node.mjs).
 import * as T from 'three';
 import { fcUniforms } from '../../src/render/materials.ts';
-import { FLOODLIT, LAMP_CELL, LAMP_HEIGHT, LAMP_REACH, lampPlan, nightLevel, duskShare, DUSK_HAZE } from './plan.mjs';
+import { FLOODLIT, LAMP_CELL, LAMP_HEIGHT, LAMP_REACH, lampList, nightLevel, duskShare, DUSK_HAZE } from './plan.mjs';
 import { LETTER_ENDS, LETTERING, endPoint } from '../aquatic-park/lettering.js';
 import { SHOREFRONT_Y } from '../aquatic-park/site.mjs';
 import { AIR_LITE } from '../air-perf/lite.js';
 
 const POOL_RANGE = 1100, HEAD_RANGE = 7000;
+// New light on the road takes about this long of a frame (ms), and what is this much out of range (m) goes again. The clock is asked between two
+// steps, and the longest step is one cell of lamps: after a jump at night a slow computer took 10 to 31 ms in one frame, all cells at once 260.
+const LAY_MS = 3, LEAVE_M = 400;
 /** The pool on the road (radius, m) and the cone of light under each lamp head (width at the head and at the road, m). */
 // POOL_LIFT: how far over the fitted road the pool lies. It was 0.3 m everywhere, so the light was drawn over the
 // lower third of every wheel and cars looked sunk into the road (owner, 2026-12-04: "fix the tires being under the
@@ -288,79 +291,84 @@ function skyGlowMaterial(shared) {
   });
 }
 
-/** Pools and heads for one cell of lamps. */
-function lampCell(lamps, poolMat, headMat, ground = null, standing = null) {
+/** Corners of the light of one lamp: its pool's 4, and 8 of the two crossed cards of its cone. */
+const PER = 12;
+const POOL = [[-1, -1], [1, -1], [1, 1], [-1, 1]], CARD = [[-1, 0], [1, 0], [1, 1], [-1, 1]];
+
+/**
+ * The light of lamp l on the road, the i-th of its cell: its corners into `pos`, and its head into `heads` from place `head` on.
+ * `ground(x, z)`: the road's own height and slopes under the pool. Without it the height runs straight between the street's end nodes:
+ * on a hill street whose profile bends, or one with a cross fall, the pool hung in the air as a bright sheet.
+ */
+function layLamp(l, i, ground, pos, heads = null, head = 0) {
+  // pool centre toward the roadway from the pole
+  const cx = l.x - l.nx * 3.4, cz = l.z - l.nz * 3.4;
+  let lift = 0.3, y0 = l.y + l.gx * (cx - l.x) + l.gz * (cz - l.z), across = l.gx * l.nx + l.gz * l.nz, along = -l.gx * l.nz + l.gz * l.nx;
+  if (ground) {
+    const h = (u, v) => ground(cx + u * l.nx - v * l.nz, cz + u * l.nz + v * l.nx), mid = h(0, 0);
+    if (Number.isFinite(mid)) {
+      const a0 = h(-3, 0), a1 = h(3, 0), l0 = h(0, -9), l1 = h(0, 9);
+      y0 = mid; lift = POOL_LIFT;
+      if (Number.isFinite(a0) && Number.isFinite(a1)) across = Math.max(-.2, Math.min(.2, (a1 - a0) / 6));
+      if (Number.isFinite(l0) && Number.isFinite(l1)) along = Math.max(-.35, Math.min(.35, (l1 - l0) / 18));
+    }
+  }
+  let at = i * PER * 3;
+  const corner = (x, y, z) => { pos[at++] = x; pos[at++] = y; pos[at++] = z; };
+  // (long along the street, POOL_ACROSS m across it: a round pool this size lay over the sidewalks and into the house fronts)
+  for (const [u, v] of POOL) corner(cx + u * POOL_ACROSS * l.nx - v * POOL_RADIUS * l.nz, y0 + lift + across * u * POOL_ACROSS + along * v * POOL_RADIUS, cz + u * POOL_ACROSS * l.nz + v * POOL_RADIUS * l.nx);
+  // (a lamp of another shape says where its light is: city-lamps/chinatown.js)
+  const reach = l.reach ?? LAMP_REACH, height = l.lens ?? LAMP_HEIGHT;
+  const hx = l.x - l.nx * reach, hz = l.z - l.nz * reach, foot = y0 + 0.35, top = Math.max(foot + 4, (ground ? y0 : l.y) + height - 0.15);
+  // the cone: one card across the street and one along it, CONE_TOP m wide at the head, CONE_FOOT m at the road
+  for (const [ax, az] of [[l.nx, l.nz], [-l.nz, l.nx]]) for (const [u, v] of CARD) {
+    const w = (v ? CONE_FOOT : CONE_TOP) / 2;
+    corner((v ? hx - l.nx * 1.2 : hx) + ax * u * w, v ? foot : top, (v ? hz - l.nz * 1.2 : hz) + az * u * w);
+  }
+  if (!heads) return;
+  // the head on the post's own lens, once the ground there is read
+  const own = ground ? ground(l.x, l.z) : NaN;
+  layHead(l, Number.isFinite(own) ? own : l.y, heads, head);
+  // a lamp with no post (city-lamps/) shows no head and no cone, its road stays lit; a knocked-over one gives no light
+  if (l.post === false || l.out) { at = (i * PER + (l.out ? 0 : 4)) * 3; while (at < (i + 1) * PER * 3) corner(hx, -1e4, hz); }
+}
+/** The head of a lamp that stands at height y, into `heads` from place `head` on. */
+function layHead(l, y, heads, head) {
+  const reach = l.reach ?? LAMP_REACH;
+  heads[head] = l.x - l.nx * reach; heads[head + 1] = l.post === false || l.out ? -1e4 : y + (l.lens ?? LAMP_HEIGHT); heads[head + 2] = l.z - l.nz * reach;
+}
+
+/** The pools and cones of one cell of lamps, not yet laid on the road. */
+function lampPools(lamps, material) {
   // (owner, 2026-12-04: "at nighttime, we need to still have street lights that show up and shine down ... bright enough
   // that there aren't any black spots". The pool was a tight 7.5 m disc: a hot blob with black road between lamps 36 m
   // apart. Now a soft oval 30 m long, so neighbouring pools meet, and each lamp shows its cone of light in the air: two
   // crossed cards from the head down to the road, in the same draw.)
-  const R = POOL_RADIUS, per = 12; // vertices per lamp: the pool's 4, two cone cards' 8
-  const pos = new Float32Array(lamps.length * per * 3), corner = new Float32Array(lamps.length * per * 3), index = [];
-  const heads = new Float32Array(lamps.length * 3);
-  // `fit`: the road's own height and slopes under each pool (ground(x, z)), read the first time the cell is shown.
-  // Without it the height runs straight between the street's end nodes: on a hill street whose profile bends, or one
-  // with a cross fall, the pool hung in the air as a bright sheet.
-  const place = (fit) => lamps.forEach((l, i) => {
-    // pool centre toward the roadway from the pole
-    const cx = l.x - l.nx * 3.4, cz = l.z - l.nz * 3.4, b = i * per;
-    let lift = 0.3, y0 = l.y + l.gx * (cx - l.x) + l.gz * (cz - l.z), across = l.gx * l.nx + l.gz * l.nz, along = -l.gx * l.nz + l.gz * l.nx;
-    if (fit) {
-      const h = (u, v) => ground(cx + u * l.nx - v * l.nz, cz + u * l.nz + v * l.nx), mid = h(0, 0);
-      if (Number.isFinite(mid)) {
-        const a0 = h(-3, 0), a1 = h(3, 0), l0 = h(0, -9), l1 = h(0, 9);
-        y0 = mid; lift = POOL_LIFT;
-        if (Number.isFinite(a0) && Number.isFinite(a1)) across = Math.max(-.2, Math.min(.2, (a1 - a0) / 6));
-        if (Number.isFinite(l0) && Number.isFinite(l1)) along = Math.max(-.35, Math.min(.35, (l1 - l0) / 18));
-      }
-    }
-    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([u, v], k) => {
-      // (long along the street, POOL_ACROSS m across it: a round pool this size lay over the sidewalks and into the
-      // house fronts)
-      const x = cx + u * POOL_ACROSS * l.nx - v * R * l.nz, z = cz + u * POOL_ACROSS * l.nz + v * R * l.nx;
-      pos.set([x, y0 + lift + across * u * POOL_ACROSS + along * v * R, z], (b + k) * 3);
-      corner.set([u, v, 0], (b + k) * 3);
-    });
-    // (a lamp of another shape says where its light is: city-lamps/chinatown.js)
-    const reach = l.reach ?? LAMP_REACH, height = l.lens ?? LAMP_HEIGHT;
-    const hx = l.x - l.nx * reach, hz = l.z - l.nz * reach, foot = y0 + 0.35, top = Math.max(foot + 4, (fit ? y0 : l.y) + height - 0.15);
-    // the head on the post's own lens, once the ground there is read
-    const at = fit ? ground(l.x, l.z) : NaN;
-    heads.set([hx, (Number.isFinite(at) ? at : l.y) + height, hz], i * 3);
-    // the cone: one card across the street and one along it, CONE_TOP m wide at the head, CONE_FOOT m at the road
-    [[l.nx, l.nz], [-l.nz, l.nx]].forEach(([ax, az], card) => {
-      const q = b + 4 + card * 4;
-      [[-1, 0], [1, 0], [1, 1], [-1, 1]].forEach(([u, v], k) => {
-        const w = (v ? CONE_FOOT : CONE_TOP) / 2, fx = v ? hx - l.nx * 1.2 : hx, fz = v ? hz - l.nz * 1.2 : hz;
-        pos.set([fx + ax * u * w, v ? foot : top, fz + az * u * w], (q + k) * 3);
-        corner.set([u, v, 1], (q + k) * 3);
-      });
-    });
-    // a lamp with no post (city-lamps/) shows no head and no cone, its road stays lit; a knocked-over one gives no light
-    if (l.post === false || l.out) {
-      heads.set([hx, -1e4, hz], i * 3);
-      for (let k = l.out ? 0 : 4; k < per; k++) pos.set([hx, -1e4, hz], (b + k) * 3);
-    }
+  const g = new T.BufferGeometry(), pos = new Float32Array(lamps.length * PER * 3), corners = [], index = [];
+  lamps.forEach((l, i) => {
+    layLamp(l, i, null, pos);
+    for (const [u, v] of POOL) corners.push(u, v, 0);
+    for (let card = 0; card < 2; card++) for (const [u, v] of CARD) corners.push(u, v, 1);
+    const b = i * PER;
+    index.push(b, b + 2, b + 1, b, b + 3, b + 2);
+    for (const q of [b + 4, b + 8]) index.push(q, q + 2, q + 1, q, q + 3, q + 2);
   });
-  place(false);
-  lamps.forEach((l, i) => { const b = i * per; index.push(b, b + 2, b + 1, b, b + 3, b + 2); for (const q of [b + 4, b + 8]) index.push(q, q + 2, q + 1, q, q + 3, q + 2); });
-  const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.BufferAttribute(pos, 3));
-  g.setAttribute('corner', new T.BufferAttribute(corner, 3));
+  g.setAttribute('position', places(pos));
+  g.setAttribute('corner', new T.Float32BufferAttribute(corners, 3));
   g.setIndex(index); g.computeBoundingSphere();
-  g.boundingSphere.radius += 12; // (room for the fit, which leaves the sphere alone: a dark lamp's corners go far below)
-  const pools = new T.Mesh(g, poolMat);
-  const hg = new T.BufferGeometry();
-  hg.setAttribute('position', new T.BufferAttribute(heads, 3)); hg.computeBoundingSphere();
-  const points = new T.Points(hg, headMat);
-  for (const o of [pools, points]) { o.matrixAutoUpdate = false; o.castShadow = false; o.receiveShadow = false; o.renderOrder = 4; o.userData.passCullSafe = true; }
-  pools.name = 'night-street-pools'; points.name = 'night-street-heads';
-  /** Lay the pools on the road as it is (once, when the cell is first shown). */
-  const fit = () => {
-    if (!ground) return;
-    if (standing) for (const l of lamps) standing(l);
-    place(true); g.attributes.position.needsUpdate = true; hg.attributes.position.needsUpdate = true;
-  };
-  return { pools, points, centre: g.boundingSphere.center.clone(), fit, fitted: !ground };
+  g.boundingSphere.radius += 12; // (room for the road's own height, which leaves the sphere alone: a dark lamp's corners go far below)
+  return quiet(new T.Mesh(g, material), 'night-street-pools');
+}
+/** (Written again when a lamp falls or a new cell is laid, so a phone keeps them in the page: air-perf/geometry-release.js reads other lists back from the chip.) */
+const places = (list) => new T.BufferAttribute(list, 3).setUsage(T.DynamicDrawUsage);
+function quiet(o, name) {
+  o.name = name; o.matrixAutoUpdate = false; o.castShadow = false; o.receiveShadow = false; o.renderOrder = 4; o.userData.passCullSafe = true; o.visible = false;
+  return o;
+}
+function headPoints(positions, material) {
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', places(positions)); g.computeBoundingSphere();
+  return quiet(new T.Points(g, material), 'night-street-heads');
 }
 
 /** A curved warm band behind the MARITIME MUSEUM letters, both ends of the bathhouse. */
@@ -439,43 +447,76 @@ export function attachNightLights(scene, { roads = null, ground = null, roadLigh
   group.add(wash);
 
   const poolMat = poolMaterial(shared), headMat = headMaterial(shared, Boolean(standing)), ledMat = ledMaterial(shared);
+  let list = null, heads = null;
+  const waiting = []; // the cells whose light is to be laid on the road, the nearest one last
+  /**
+   * The heads of all lamps (they show from far away), and where each cell is. The light of a cell on the road is laid when it comes near by
+   * night: all 800 cells took 17 MB, and one long stop at the start and at dusk.
+   */
   const buildLamps = () => {
     if (built || !roads) return;
     built = true;
-    const byCell = new Map();
-    for (const l of lampPlan(roads)) { if (!byCell.has(l.cell)) byCell.set(l.cell, []); byCell.get(l.cell).push(l); }
-    roadLight?.setLamps(byCell);
-    for (const lamps of byCell.values()) {
-      const c = lampCell(lamps, poolMat, headMat, ground, standing);
-      c.pools.visible = c.points.visible = false;
-      group.add(c.pools);
-      if (!AIR_LITE) group.add(c.points);
-      cells.push({ ...c, lamps, count: lamps.length });
-    }
+    list = lampList(roads);
+    roadLight?.setLamps(list);
+    const all = new Float32Array(list.count * 3), own = {};
+    let at = 0;
+    list.cells.forEach((key, c) => {
+      const numbers = list.inCell(c), first = at;
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; // the box of its pools
+      for (let i = 0; i < numbers.length; i++, at += 3) {
+        const l = list.known(numbers[i]) ?? list.read(numbers[i], own), cx = l.x - l.nx * 3.4, cz = l.z - l.nz * 3.4, u = Math.abs(l.nx), v = Math.abs(l.nz);
+        x0 = Math.min(x0, cx - POOL_ACROSS * u - POOL_RADIUS * v); x1 = Math.max(x1, cx + POOL_ACROSS * u + POOL_RADIUS * v);
+        z0 = Math.min(z0, cz - POOL_ACROSS * v - POOL_RADIUS * u); z1 = Math.max(z1, cz + POOL_ACROSS * v + POOL_RADIUS * u);
+        layHead(l, l.y, all, at);
+      }
+      cells.push({ key, x: (x0 + x1) / 2, z: (z0 + z1) / 2, count: numbers.length, first, far: Infinity, pools: null, points: null, asked: 0, laid: false, stale: false });
+    });
+    if (!cells.length) return;
     // air-perf 2: every cell's lamp heads in one draw (some 70 point draws at dusk before). The cells still
     // decide what is shown: the shader drops heads past the cells' range (NL_CUT).
-    if (AIR_LITE && cells.length) {
-      const all = new Float32Array(cells.reduce((n, c) => n + c.points.geometry.attributes.position.array.length, 0));
-      let at = 0;
-      for (const c of cells) { c.headAt = at; all.set(c.points.geometry.attributes.position.array, at); at += c.points.geometry.attributes.position.array.length; }
-      const hg = new T.BufferGeometry();
-      hg.setAttribute('position', new T.BufferAttribute(all, 3)); hg.computeBoundingSphere();
-      heads = new T.Points(hg, headMat);
-      heads.matrixAutoUpdate = false; heads.renderOrder = 4; heads.userData.passCullSafe = true; heads.name = 'night-street-heads';
-      heads.frustumCulled = false; heads.visible = false;
-      group.add(heads);
-    }
+    if (AIR_LITE) { heads = headPoints(all, headMat); heads.frustumCulled = false; group.add(heads); }
+    else for (const c of cells) group.add(c.points = headPoints(all.slice(c.first, c.first + c.count * 3), headMat));
+    // (the first cell's stay in the scene for good: the shader gate and the cinema lights find the material there before the first dusk)
+    group.add(cells[0].pools = lampPools(list.get(cells[0].key), poolMat));
   };
-  let heads = null;
   /** Lay a cell's lamps on the road as it is, without the lights of missing and fallen lamps. */
-  function fitCell(c) {
-    c.fitted = true;
-    c.fit();
-    if (!heads) return;
-    const own = c.points.geometry.attributes.position.array, all = heads.geometry.attributes.position;
-    all.array.set(own, c.headAt);
-    all.addUpdateRange(c.headAt, own.length);
-    all.needsUpdate = true;
+  function layCell(c, lamps) {
+    if (!c.pools) group.add(c.pools = lampPools(lamps, poolMat));
+    const pos = c.pools.geometry.attributes.position, head = (c.points ?? heads).geometry.attributes.position, at = c.points ? 0 : c.first, to = head.array, into = pos.array;
+    lamps.forEach((l, i) => layLamp(l, i, ground, into, to, at + i * 3));
+    pos.needsUpdate = true;
+    head.addUpdateRange(at, lamps.length * 3); head.needsUpdate = true;
+    c.laid = true; c.stale = false;
+  }
+  /** Which cells show, from the camera at p. */
+  function look(p, on) {
+    let any = false;
+    waiting.length = 0;
+    for (const c of cells) {
+      c.far = Math.hypot(c.x - p.x, c.z - p.z) - LAMP_CELL * 0.71;
+      const near = on && c.far < POOL_RANGE, seen = on && c.far < HEAD_RANGE;
+      if (near && (!c.laid || c.stale)) waiting.push(c);
+      if (c.pools) c.pools.visible = near && c.laid;
+      if (c.points) c.points.visible = seen;
+      any ||= seen;
+      if (c.pools && c.far > POOL_RANGE + LEAVE_M && c !== cells[0]) { c.pools.removeFromParent(); c.pools.geometry.dispose(); c.pools = null; c.laid = false; }
+    }
+    if (heads) heads.visible = any;
+    waiting.sort((a, b) => b.far - a.far);
+  }
+  /**
+   * The light of the cells that wait, nearest first, for LAY_MS of this frame. First which of a cell's lamps have a post, which asks for the
+   * houses and trees beside each one, then six heights of the road for each.
+   */
+  function lay() {
+    const until = AIR_LITE ? performance.now() + LAY_MS : Infinity;
+    do {
+      const c = waiting.at(-1), lamps = list.get(c.key);
+      while (standing && c.asked < lamps.length) { standing(lamps[c.asked++]); if (performance.now() >= until) return; }
+      waiting.pop();
+      layCell(c, lamps);
+      c.pools.visible = true;
+    } while (waiting.length && performance.now() < until);
   }
 
   const scan = () => {
@@ -543,19 +584,11 @@ export function attachNightLights(scene, { roads = null, ground = null, roadLigh
     const now = performance.now();
     if (now >= scanAt) { scan(); scanAt = now + (now - startedAt < FAST_FOR ? SCAN_FAST : SCAN_SLOW); }
     if (frame === 2) setTimeout(buildLamps, 0);
-    const on = next > 0.01;
-    if (on !== level > 0.01) { for (const f of floods) f.mesh.visible = on; sky.visible = on; wash.visible = on; }
+    const on = next > 0.01, turned = on !== level > 0.01;
+    if (turned) { for (const f of floods) f.mesh.visible = on; sky.visible = on; wash.visible = on; }
     level = next;
-    if (frame % 15 === 1 || !on) {
-      const p = camera.position;
-      for (const c of cells) {
-        const d = Math.hypot(c.centre.x - p.x, c.centre.z - p.z) - LAMP_CELL * 0.71;
-        c.pools.visible = on && d < POOL_RANGE;
-        if (c.pools.visible && !c.fitted) fitCell(c); // (six height reads a lamp, once)
-        c.points.visible = on && d < HEAD_RANGE;
-      }
-      if (heads) heads.visible = cells.some((c) => c.points.visible);
-    }
+    if (frame % 15 === 1 || turned) look(camera.position, on);
+    if (waiting.length) lay();
   }
 
   const api = {
@@ -564,14 +597,14 @@ export function attachNightLights(scene, { roads = null, ground = null, roadLigh
     /** Lamps changed (knocked over, stood up again, or their ground came in): their cells are laid again when next shown. */
     relight(lamps = null) {
       const keys = lamps && new Set(lamps.map((l) => l.cell));
-      for (const c of cells) if (!keys || keys.has(c.lamps[0].cell)) c.fitted = !ground;
+      for (const c of cells) if (!keys || keys.has(c.key)) { c.stale = true; c.asked = 0; }
       roadLight?.relight?.();
     },
     info: () => ({ level: shared.level.value, dark: shared.dark.value, floods: floods.map((f) => ({ id: f.spec.id, target: f.target.name, visible: f.mesh.visible, tris: ((f.merged ? f.mesh : f.target).geometry.index?.count ?? (f.merged ? f.mesh : f.target).geometry.attributes.position.count) / 3 })),
-      cells: cells.length, lamps: cells.reduce((n, c) => n + c.count, 0), poolsShown: cells.filter((c) => c.pools.visible).length, headsShown: cells.filter((c) => c.points.visible).length }),
+      cells: cells.length, lamps: cells.reduce((n, c) => n + c.count, 0), poolsShown: cells.filter((c) => c.pools?.visible).length, poolsWaiting: waiting.length, headsShown: level > 0.01 ? cells.filter((c) => c.far < HEAD_RANGE).length : 0 }),
     dispose() {
       for (const f of floods) { f.mesh.removeFromParent(); f.mesh.material.dispose(); if (f.merged) { f.mesh.geometry.dispose(); f.target.traverse((o) => { o.userData.nightFloodDone = false; }); } f.target.userData.nightFloodDone = false; }
-      for (const c of cells) { c.pools.geometry.dispose(); c.points.geometry.dispose(); }
+      for (const c of cells) { c.pools?.geometry.dispose(); c.points?.geometry.dispose(); }
       heads?.geometry.dispose();
       for (const m of [poolMat, headMat, ledMat, sky.material, wash.material]) m.dispose();
       sky.geometry.dispose(); wash.geometry.dispose(); driver.geometry.dispose(); driver.material.dispose();

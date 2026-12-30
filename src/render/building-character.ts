@@ -29,6 +29,11 @@ export interface BuildingCharacter {
   heights?:true;
 }
 
+/** Relief goes on a building's longest walls, at most this many: the others (half of the city's) are not kept. */
+export const RELIEF_WALLS=6;
+const wallLength=(w:CharacterWall):number=>Math.hypot(w.bx-w.ax,w.bz-w.az);
+function longestWalls(walls:Iterable<CharacterWall>):CharacterWall[]{return[...walls].sort((a,c)=>wallLength(c)-wallLength(a)).slice(0,RELIEF_WALLS);}
+
 /** Classify only from the available visual record; unknown dates remain unknown. */
 export function buildingFamily(height:number,glazing:number,year:number|null,color:Readonly<RGB>):BuildingFamily {
   if(glazing<.2)return 2;
@@ -146,7 +151,7 @@ export function* characterizeSteps(geo:THREE.BufferGeometry,matrix:THREE.Matrix4
         rise[i*4]=Number.isFinite(above)?Math.min(255,Math.max(0,Math.round(above/WALL_GROUND_STEP_M))):0;
       }
     }
-    out.push({id,seed,family,baseY,height,facade:code,wall:finish.wall,walls,footprint:collider?.footprint??[],minX,maxX,minZ,maxZ,...(collider?.underY!==undefined?{underY:collider.underY}:{}),...(army?{army}:{}),...(heights?{heights:true as const}:{})});
+    out.push({id,seed,family,baseY,height,facade:code,wall:finish.wall,walls:longestWalls(walls),footprint:collider?.footprint??[],minX,maxX,minZ,maxZ,...(collider?.underY!==undefined?{underY:collider.underY}:{}),...(army?{army}:{}),...(heights?{heights:true as const}:{})});
   }
   geo.setAttribute("_building",new THREE.BufferAttribute(values,4));
   geo.setAttribute("_frontage",new THREE.Uint8BufferAttribute(finishes,4,true));
@@ -210,7 +215,7 @@ export function addBuildingCharacter(mb:MeshBuilder,b:Readonly<BuildingCharacter
   const paint = residentialTrim[hashString(b.id) % residentialTrim.length]!;
   const stone=b.family===2?tint(b.wall,1.26):b.family===3?paint[0]!:tint(b.wall,1.3);
   const accent=b.family===4?METAL:b.family===3?paint[1]!:tint(stone,.82+b.seed*.25);
-  const walls=[...b.walls].sort((a,c)=>Math.hypot(c.bx-c.ax,c.bz-c.az)-Math.hypot(a.bx-a.ax,a.bz-a.az)).slice(0,6);
+  const walls=longestWalls(b.walls);
   const wallPoint=(w:CharacterWall,p:WallPoint):THREE.Vector3=>{
     const length=Math.hypot(w.bx-w.ax,w.bz-w.az);
     return new THREE.Vector3(w.ax+(w.bx-w.ax)/length*p.along+w.nx*p.out,p.y,w.az+(w.bz-w.az)/length*p.along+w.nz*p.out);

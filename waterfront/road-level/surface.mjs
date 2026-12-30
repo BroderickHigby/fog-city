@@ -6,7 +6,10 @@
 // them, on a 2.5 m lattice. Every station is a small plane; a point takes the planes near it, weighed by
 // distance, so bends and corners come out smooth. Behind the sidewalk a bank meets the old ground.
 // The driven ground (world.mjs) and the drawn ground (city.js) both use this, on the same shipped survey.
+import { numberGridSteps, squareOf } from '../../src/sim/number-grid.ts';
+import { heightOnField } from '../../src/sim/world.ts';
 import { runSteps } from '../air-perf/steps.mjs';
+import { SCALE } from './pack.mjs';
 
 export const LEVEL_M = 2.5;
 const TILE = 500, NODES = TILE / LEVEL_M + 1;
@@ -16,39 +19,57 @@ export const WALK = 3.4;   // level past the curb: the sidewalk
 const BANK = .9;           // steepest cut or fill behind it
 const REACH = [9, 16];     // metres past the sidewalk where the bank has met the old ground
 const KEEP = 5;            // a street that is not changed keeps its own ground this far past its curb
-const STEP_STREETS = 40;   // streets put in the index between two pauses
 
 const [FADE, CREST_FADE] = [ALONG, CREST_ALONG].map(a => Float64Array.from({ length: CUT * 20 + 1 }, (_, i) => Math.exp(-((i / 20) ** 2) / (2 * a * a))));
 
 const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-/**
- * Stations by tile. `streets`: [{half, own, sharp, points: [[x, z, y, tilt], ...]}], `own` false for a street that
- * only guards its ground. tilt: metres of rise per metre to the left of the direction of travel (dz, -dx).
- */
-export const indexStations = streets => runSteps(indexStationsSteps(streets));
-/** The same in steps (air-perf/steps.mjs), a few streets each. */
-export function* indexStationsSteps(streets) {
-  const tiles = new Map(), ends = new Map(), at = (x, z) => Math.round(x / 2) + ',' + Math.round(z / 2);
-  for (const { points } of streets) for (const [x, z] of [points[0], points.at(-1)]) ends.set(at(x, z), (ends.get(at(x, z)) ?? 0) + 1);
+/** For each street 1 when its first station is a dead end, plus 2 when its last one is: past it is past its curb. */
+function deadEnds({ starts, half, columns: [X, Z] }) {
+  const ends = new Map(), dead = new Uint8Array(half.length), at = (x, z) => Math.round(x / 2) * 65536 + Math.round(z / 2); // (squares of 2 m)
+  const each = f => { for (let e = 0; e < half.length; e++) for (const [i, bit] of [[starts[e], 1], [starts[e + 1] - 1, 2]]) f(X[i] / SCALE[0], Z[i] / SCALE[1], e, bit); };
   const alone = (x, z) => { let n = 0; for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) n += ends.get(at(x + 2 * i, z + 2 * k)) ?? 0; return n < 2; };
-  let read = 0;
-  for (const { half, own, sharp, points } of streets) for (let i = 0; i < points.length; i++) {
-    if (!i && ++read % STEP_STREETS === 0) yield;
-    const [x, z, y, tilt] = points[i], a = points[Math.max(0, i - 1)], b = points[Math.min(points.length - 1, i + 1)];
-    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, dx = (b[0] - a[0]) / l, dz = (b[1] - a[1]) / l, grade = own ? (b[2] - a[2]) / l : 0;
-    const wide = own ? half + WALK + REACH[1] : half + KEEP, r = Math.hypot(wide, CUT);
-    const s = { x, z, y, dx, dz, gx: grade * dx + tilt * dz, gz: grade * dz - tilt * dx, half, own, sharp, wide,
-      stop: i === 0 && alone(x, z) ? -1 : i === points.length - 1 && alone(x, z) ? 1 : 0 }; // (a dead end: past it is past its curb)
-    for (let tx = Math.floor((x - r) / TILE); tx <= Math.floor((x + r) / TILE); tx++) for (let tz = Math.floor((z - r) / TILE); tz <= Math.floor((z + r) / TILE); tz++) {
-      const id = 't' + tx + '_' + tz;
-      let list = tiles.get(id); if (!list) tiles.set(id, list = []);
-      list.push(s);
-    }
-  }
+  each((x, z) => ends.set(at(x, z), (ends.get(at(x, z)) ?? 0) + 1));
+  each((x, z, e, bit) => { if (alone(x, z)) dead[e] |= bit; });
+  return dead;
+}
+
+/**
+ * The stations of the city by tile. `stations`: pack.mjs unpackStations, whole numbers; what a tile's ground needs is worked out from them
+ * when the tile asks (`of`): 108,000 stations with all of it, kept, were 19 MB. A street that is not `own` only guards its ground.
+ * fall (tilt): meters of rise per meter to the left of the direction of travel (dz, -dx).
+ */
+export const indexStations = stations => runSteps(indexStationsSteps(stations));
+/** The same in steps (air-perf/steps.mjs), a few milliseconds each. */
+export function* indexStationsSteps({ starts, half, kind, columns: [X, Z, Y, T] }) {
+  const dead = deadEnds({ starts, half, columns: [X, Z] }), street = half.length > 65536 ? new Uint32Array(X.length) : new Uint16Array(X.length);
+  for (let e = 0; e < half.length; e++) street.fill(e, starts[e], starts[e + 1]);
+  yield;
+  const wide = e => kind[e] ? half[e] + WALK + REACH[1] : half[e] + KEEP;
+  const grid = yield* numberGridSteps(street.length, TILE, (i, box) => {
+    const x = X[i] / SCALE[0], z = Z[i] / SCALE[1], r = Math.hypot(wide(street[i]), CUT);
+    box[0] = x - r; box[1] = z - r; box[2] = x + r; box[3] = z + r;
+  });
+  const station = i => {
+    const e = street[i], a = Math.max(starts[e], i - 1), b = Math.min(starts[e + 1] - 1, i + 1), own = kind[e] > 0;
+    const x = X[i] / SCALE[0], z = Z[i] / SCALE[1], tilt = T[i] / SCALE[3], ax = X[a] / SCALE[0], az = Z[a] / SCALE[1], bx = X[b] / SCALE[0], bz = Z[b] / SCALE[1];
+    const l = Math.hypot(bx - ax, bz - az) || 1, dx = (bx - ax) / l, dz = (bz - az) / l, grade = own ? (Y[b] / SCALE[2] - Y[a] / SCALE[2]) / l : 0;
+    return { x, z, y: Y[i] / SCALE[2], dx, dz, gx: grade * dx + tilt * dz, gz: grade * dz - tilt * dx, half: half[e], own, sharp: kind[e] === 2, wide: wide(e),
+      stop: i === starts[e] && dead[e] & 1 ? -1 : i === starts[e + 1] - 1 && dead[e] & 2 ? 1 : 0 };
+  };
+  yield;
   // (a tile where every street keeps its ground is not changed)
-  for (const [id, list] of tiles) if (!list.some(s => s.own)) tiles.delete(id);
-  return tiles;
+  const squares = new Map();
+  for (let i = grid.i0; i < grid.i0 + grid.ni; i++) for (let j = grid.j0; j < grid.j0 + grid.nj; j++) {
+    const s = squareOf(grid, i, j);
+    if (grid.items.subarray(grid.starts[s], grid.starts[s + 1]).some(n => kind[street[n]])) squares.set('t' + i + '_' + j, s);
+  }
+  return {
+    ids: () => squares.keys(),
+    has: id => squares.has(id),
+    /** The stations that reach a tile, or null when no level street does. */
+    of: id => { const s = squares.get(id); return s === undefined ? null : Array.from(grid.items.subarray(grid.starts[s], grid.starts[s + 1]), station); },
+  };
 }
 
 /**
@@ -73,6 +94,14 @@ export function latticeOf(ground, x0 = ground.x0, z0 = ground.z0) {
         : tx + tz <= 1 ? h00 + (h10 - h00) * tx + (h01 - h00) * tz : h11 + (h01 - h11) * (1 - tx) + (h10 - h11) * (1 - tz);
     }
   }
+  return out;
+}
+
+/** The heights of a ground at every node of another one's lattice, row by row. */
+export function onLattice(ground, { x0, z0, nx, nz, cellSizeM }) {
+  if (cellSizeM === LEVEL_M && nx === NODES && nz === NODES) return latticeOf(ground, x0, z0);
+  const out = new Float64Array(nx * nz);
+  for (let k = 0, j = 0; k < nz; k++) for (let i = 0; i < nx; i++) out[j++] = heightOnField(ground, x0 + i * cellSizeM, z0 + k * cellSizeM);
   return out;
 }
 

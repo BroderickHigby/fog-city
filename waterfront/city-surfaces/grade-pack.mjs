@@ -11,6 +11,7 @@
 //   each ground: its two tile numbers, how many of its samples a course changed, how many of those keep a height of their own;
 //     the samples, each as the step from the one before; and which of them (0, 1, ...) keep their own
 //   the heights of the places, then the own ones
+import { setHeight } from '../../src/sim/world.ts';
 import { setGraded } from './course-grade.mjs';
 
 const MARK = 0x31474346, STEP_M = .5;
@@ -65,10 +66,10 @@ export function layGrades(world, file) {
   for (let i = 0, own = places; i < grounds; i++) {
     const g = groundOf.get(`t${whole[at]}_${whole[at + 1]}`), samples = at + 4, mine = samples + whole[at + 2], end = mine + whole[at + 3];
     if (g) {
-      const { heights, x0, z0, nx, cellSizeM } = g; // (level streets work out theirs now, as they do for the courses)
+      const { x0, z0, nx, cellSizeM } = g; // (level streets work out theirs now, as they do for the courses)
       for (let j = samples, k = 0, next = mine; j < mine; j++) {
         k += whole[j];
-        heights[k] = next < end && whole[next] === j - samples ? values[own + next++ - mine] : graded.get(z0 + Math.floor(k / nx) * cellSizeM).get(x0 + k % nx * cellSizeM);
+        setHeight(g, k, next < end && whole[next] === j - samples ? values[own + next++ - mine] : graded.get(z0 + Math.floor(k / nx) * cellSizeM).get(x0 + k % nx * cellSizeM));
       }
     }
     own += end - mine; at = end;

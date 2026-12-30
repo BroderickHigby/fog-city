@@ -5,7 +5,9 @@
 // The sidewalks of the guided route are all known at the start; those of the side streets are made in chunks near
 // the cab, so an object farther off asks for the planned chunk (neighborhood-curbs.mjs plannedStoneTop).
 
+import { ringOf } from '../../src/render/junction-rows.ts';
 import { decodeJunction, patchHeight } from '../../src/render/street-markings.ts';
+import { numberGrid, squareAt } from '../../src/sim/number-grid.ts';
 import { runSteps } from '../air-perf/steps.mjs';
 
 /** Places kept: a palm asks for its height again each time its distance tier changes. */
@@ -43,32 +45,43 @@ function reachOf(ring) {
   return r;
 }
 
+/** Corners whose asphalt heights are kept, those asked for last: 18 KB each, and the poles of one place ask for the same few. */
+const KEPT_CORNERS = 64;
+
 /**
  * (x, z) => the top of the junction asphalt drawn there, or null: a signal can stand on it.
  * `junctions`: the records of street-markings.json. Its refresh() reads the list again, in steps (air-perf/steps.mjs): it has more records now, the whole city is in.
  */
 export function createJunctionTop(junctions, ground) {
-  const CELL = 64;
-  let cells;
+  const CELL = 64, heights = new Map();
+  let rows, reach, grid;
   function* refresh() {
-    const next = new Map();
-    let n = 0;
-    for (const j of junctions) {
-      const r = reachOf(j.ring), entry = { j, r, height: null };
-      for (let a = Math.floor((j.x - r) / CELL); a <= Math.floor((j.x + r) / CELL); a++) for (let b = Math.floor((j.z - r) / CELL); b <= Math.floor((j.z + r) / CELL); b++) {
-        const key = a + ',' + b;
-        if (next.has(key)) next.get(key).push(entry); else next.set(key, [entry]);
-      }
-      if (++n % 1000 === 0) yield;
+    const outline = [], list = [...junctions], far = new Float64Array(list.length);
+    for (let n = 0; n < list.length; n++) {
+      far[n] = reachOf(ringOf(list[n], outline));
+      if (n % 1000 === 999) yield;
     }
-    cells = next;
+    rows = list; reach = far;
+    grid = numberGrid(rows.length, CELL, (n, box) => {
+      const { x, z } = rows[n], r = reach[n];
+      box[0] = x - r; box[1] = z - r; box[2] = x + r; box[3] = z + r;
+    });
+    heights.clear();
   }
   runSteps(refresh());
   const junctionHeight = (record) => { const j = decodeJunction(record); return j ? patchHeight(j, ground) : () => -Infinity; };
+  function heightOf(n) {
+    const height = heights.get(n) ?? junctionHeight(rows[n]);
+    heights.delete(n);
+    if (heights.size >= KEPT_CORNERS) heights.delete(heights.keys().next().value);
+    heights.set(n, height);
+    return height;
+  }
   const junctionTop = (x, z) => {
     let top = -Infinity;
-    for (const e of cells.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL)) ?? []) {
-      if (Math.hypot(x - e.j.x, z - e.j.z) <= e.r) top = Math.max(top, (e.height ??= junctionHeight(e.j))(x, z));
+    for (let s = squareAt(grid, x, z), k = grid.starts[s]; k < grid.starts[s + 1]; k++) {
+      const n = grid.items[k];
+      if (Math.hypot(x - rows[n].x, z - rows[n].z) <= reach[n]) top = Math.max(top, heightOf(n)(x, z));
     }
     return top === -Infinity ? null : top;
   };
