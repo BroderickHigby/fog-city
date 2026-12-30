@@ -3715,7 +3715,7 @@ async function start() {
     raceEndFrame(dt);
     trainerRaceHints();
     // (pedalling on the start screen starts the free drive, as the Free drive button does)
-    if (mode === 'intro' && trainer.pedalling() && !$('drive').disabled && !$('drive').hidden && $('options').hidden) $('drive').click();
+    if (mode === 'intro' && trainer.startPedalling() && !$('drive').disabled && !$('drive').hidden && $('options').hidden) $('drive').click();
     wrecks.blink((riding ? riding.view : cab).body, riding ? null : cab.reflectionExclusions[1]);
     drawWaterCrash(crash);
     gunplay?.begin();
