@@ -22,8 +22,9 @@
 // loads its code at once (await the promise before `later`); a queued part loads it after the
 // first frame (all queued parts' code is fetched at the first pump), then builds in a later task.
 // A part whose build returns steps (steps.mjs) runs STEP_MS of them after each frame, so it never stops the
-// picture (a computer that takes seconds for a picture gives it more: SLOW_SHARE); at the start, and for a caller that does not queue, all its steps run at once. With `pieces` (a runner of steps that
-// rests between them: load-time/early-game.mjs, behind the start menu) the start's own parts wait for here(), one after the other.
+// picture (a computer that takes seconds for a picture gives it more: SLOW_SHARE); at the start, and for a caller
+// that does not queue, all its steps run at once. With `pieces` (a runner of steps that rests between them:
+// load-time/early-game.mjs, behind the start menu) the start's own parts wait for here(), one after the other.
 // A queued part whose code is late does not hold up the others; one whose code fails to load is dropped.
 //   await queue.code({ name: [[x, z], () => import('./part/index.js')] });
 //   queue.later(name, [x, z], (part) => part.create(...), assign, afterLate);
@@ -76,8 +77,8 @@ export const STEP_MS = 4, MENU_STEP_MS = 12, SETTLE_STEP_MS = 40;
  *  a graphics chip, the release check) gave it 64 ms a picture, and the city was not in after 4 minutes (2026-12-25).
  *  So the game's own jobs may take more of a frame that takes over SLOW_FRAME_MS to draw, up to half of the time at SLOWEST_FRAME_MS.
  *  The far places too (2026-12-30), and the next one goes on with what one leaves of that time: with 192 ms a picture and a picture
- *  of its own for each small part, 17 of them took 43 pictures of 2.4 s, and the check gave up after 5 minutes. But only on a computer
- *  that is slow all the time (SLOW_STRETCH: all of its last pictures took over a quarter of a second), not after two long pictures. */
+ *  of its own for each small part, the 17 of a start take 43 pictures at best, 2 minutes at 2.4 s. But only on a computer that is slow
+ *  all the time (SLOW_STRETCH: all of its last pictures took over a quarter of a second), not after two long pictures. */
 export const SLOW_FRAME_MS = 250, SLOWEST_FRAME_MS = 600, SLOW_SHARE = 0.5, SLOW_STRETCH = 8;
 export function jobBudget(small, drawMs = 0) {
   const share = SLOW_SHARE * Math.min(1, (drawMs - SLOW_FRAME_MS) / (SLOWEST_FRAME_MS - SLOW_FRAME_MS));
