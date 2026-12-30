@@ -24,6 +24,15 @@ export function createWatch({ news, looks = LOOKS }) {
   };
 }
 
+/** Is this address a file that the start can wait for? The radio reads on beside a start that stands still, and so do the servers that count
+ *  visits or players. page: the address of the page. Pure. */
+export function ofTheStart(address, page) {
+  try {
+    const { origin, pathname } = new URL(address, page);
+    return origin === new URL(page).origin && !/\.(mp3|m4a|ogg|opus|wav)$/i.test(pathname);
+  } catch { return false; }
+}
+
 /** One line and one button under the bar, made when they are first needed. box: where they stand. again(): the button. */
 export function createWords({ box, doc = document, again = () => location.reload() }) {
   let parts = null;

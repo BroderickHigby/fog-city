@@ -90,7 +90,7 @@ async function tryStart(name, { no3d, phone, refused, silent, times = Infinity, 
     const again = page.getByRole('button', { name: 'Try again' }), many = await again.count();
     if (many !== 1) broken.push(`${many} buttons to try again`);
     else {
-      const loaded = page.waitForEvent('domcontentloaded', { timeout: 10000 }).then(() => true, () => false);
+      const loaded = page.waitForRequest((request) => request.isNavigationRequest(), { timeout: 10000 }).then(() => true, () => false); // (where nothing answers, the new page is not in either)
       await again.click({ timeout: 3000 }).catch(() => broken.push('the button cannot be pressed'));
       if (!(await loaded)) broken.push('the button does not load the page anew');
     }

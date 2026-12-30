@@ -26,7 +26,7 @@ import { lineSeen } from './line-seen.mjs';
 import { countStreams, loadSignals } from './signals.mjs';
 import { pressedMs } from '../menu-starts/online.js';
 import { inLoadingPhoto, photoHides } from '../menu-starts/loading-photo.mjs';
-import { createWatch, createWords, LOOK_MS } from './stands-still.mjs';
+import { createWatch, createWords, ofTheStart, LOOK_MS } from './stands-still.mjs';
 
 const STORE = 'fogCityLoadBar';
 /** Bodies of the plan's files of this size or more are counted as they arrive. */
@@ -139,7 +139,8 @@ function begin() {
   const scripts = [...sizes.keys()].filter((file) => /\.(js|css)$/.test(file) && file in (plan?.first ?? {}));
   const finished = new Set();
   const came = new Map(); // what came over the line (not from the browser's store), for lineSeen
-  const note = (entry) => { if (entry.transferSize > 0 && entry.encodedBodySize > 0 && entry.responseStart > 0) came.set(entry.name + entry.startTime, [entry.responseStart, entry.responseEnd, entry.encodedBodySize]); };
+  let files = 0; // (that the start can wait for: ./stands-still.mjs)
+  const note = (entry) => { if (ofTheStart(entry.name, location.href)) files++; if (entry.transferSize > 0 && entry.encodedBodySize > 0 && entry.responseStart > 0) came.set(entry.name + entry.startTime, [entry.responseStart, entry.responseEnd, entry.encodedBodySize]); };
   try { for (const kind of ['navigation', 'resource']) performance.getEntriesByType(kind).forEach(note); } catch { /* the bar learns it from the first bytes */ }
   let watch = null;
   try {
@@ -249,7 +250,7 @@ function begin() {
   const unlisten = loadSignals.listen((kind, name) => { if (kind === 'mark') onMark(name); });
   const ticker = setInterval(refresh, TICK_MS);
   // (issue 897: nothing comes any more, and nobody says so)
-  const watchStart = createWatch({ news: () => [received(), came.size, loadSignals.marks().length, globalThis.__fcRests, JSON.stringify(loadSignals.left())].join() });
+  const watchStart = createWatch({ news: () => [received(), files, loadSignals.marks().length, globalThis.__fcRests, JSON.stringify(loadSignals.left())].join() });
   const words = createWords({ box: bar.parentElement });
   const looker = setInterval(() => { if (!document.hidden) words.show(watchStart.look()); }, LOOK_MS);
   refresh();
