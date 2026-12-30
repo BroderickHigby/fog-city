@@ -72,7 +72,10 @@ export function effortSpeed(watts, ref = EFFORT.defaultRef, grade = 0, rider = R
   return EFFORT.knee + span * (1 - Math.exp(-(v - EFFORT.knee) / span));
 }
 /** One tick of the speed asked for: up at once, down no faster than a coast. */
-export const effortTarget = (prev, want, dt) => Math.max(want, prev - EFFORT.coast * dt, 0);
+// (an easing rider's old speed fades at the coast, but never above the car's own speed: the car coasts down to the new
+//  watts and is never pulled up toward a speed from before. MacBook test 2026-12-30: down to 120 W from a harder effort the
+//  car went on from 70 to 95 mph, chasing a target still at 114 mph and fading at 2.5 m/s^2; owner: "I'm going way too fast")
+export const effortTarget = (prev, want, dt, carSpeed = Infinity) => Math.max(want, Math.min(prev - EFFORT.coast * dt, carSpeed), 0);
 
 /** The steady speed (m/s) a power holds on a grade: the cubic of the cycling power equation, solved by bisection. */
 export function steadySpeed(watts, grade = 0, rider = RIDER) {
@@ -149,6 +152,45 @@ export function legsDrive(speed, target, watts, dt, held = 0) {
 export const easedStopBrake = (brake, slowing, carSpeed) => (carSpeed > 1 && slowing > EFFORT.stop * 1.25 ? 0 : brake);
 /** At 0 W: the speed asked for, falling from what the car has by EFFORT.stop (never above the car's own speed). */
 export const stopTarget = (prev, carSpeed, dt) => Math.max(0, Math.min(prev, carSpeed) - EFFORT.stop * dt);
+/**
+ * The car's throttle from the legs' chase (`c`: { throttle, brake }). The legs may ease the car back to their speed, but
+ * never brake it in a race or while the drift button is held: a drift's push, its exit kick, a boost or a descent there
+ * is the player's own speed to keep (owner, 2026-12-30: "when I drift in a race, I should just be able to drift and go";
+ * a legs' brake ate the push and could end the drift). The controller's gas still adds to the legs.
+ */
+export function legsThrottle(c, { carSpeed = 0, race = false, drifting = false, gas = 0 } = {}) {
+  if (c.brake > 0 && carSpeed > 1 && !race && !drifting) return -c.brake;
+  return Math.max(c.throttle, Math.max(0, gas));
+}
+/**
+ * A trainer rider's steering while the drift button is held at drift speed in a race (owner, 2026-12-30: "When I drift in
+ * a race, I should just be able to drift and go"). `side` is the drift's side, 0 before it starts; returns the steer to pass
+ * on and the side. A small push (DRIFT_STEER.start of the stick) starts the drift: it reads as just past drift.mjs's 0.5
+ * (the MacBook test's 0.55 stick started none). Once it runs, steering in asks for at most `steerIn` (full lock holds about
+ * 31 degrees of slip, not 40: the deep-slip scrub took a held drift 72 -> 24 mph), and steering out widens the line as before.
+ */
+// (start 0.035: after the race's stick curve, race/input.mjs raceStick, a fifth of the stick reads 0.040 and 0.3 reads 0.11;
+//  the MacBook test's 0.2 and 0.3 sticks started no drift at 0.15)
+export const DRIFT_STEER = Object.freeze({ start: 0.035, kick: 0.51, steerIn: 0.3 });
+export function driftSteer(steer, side = 0) {
+  const s = Math.max(-1, Math.min(1, steer)), m = Math.abs(s);
+  if (!side) return m >= DRIFT_STEER.start ? { steer: Math.sign(s) * DRIFT_STEER.kick, side: Math.sign(s) } : { steer: s, side: 0 };
+  const k = s * side; // (into the drift: positive)
+  return { steer: side * (k >= 0 ? k * DRIFT_STEER.steerIn : k), side };
+}
+
+/**
+ * The legs' gentle brake when the car runs well over the watts' speed (an easing rider, a descent ending): the car comes down
+ * at about 5 to 7 m/s^2 instead of coasting at under 2 (MacBook test 2026-12-30: 146 -> 84 mph in 8 s after 400 -> 120 W).
+ * Never in a held drift or while a burst's speed still fades: those keep their push.
+ */
+export const easeBrake = (over) => (over > 2 ? Math.min(0.5, 0.15 + (over - 2) * 0.03) : 0);
+
+/** How far a NOS burst may carry a trainer rider past the watts' speed, m/s (about 50 mph): a burst is felt at any watts
+ *  but never outruns a hard effort by far (MacBook test 2026-12-30: 84 -> 164 mph at 150 W, the race's boost ceiling). */
+export const NOS_OVER = 22;
+/** The rider is braking: the stick's reverse (throttle under 0) or a brake of its own (the race's LT, S or B). */
+export const riderBrakes = (manual) => (manual?.throttle ?? 0) < -0.05 || (manual?.brake ?? 0) > 0.05;
 
 /** Riding totals. `log` is plain data (it goes to local storage between visits). */
 export const emptyLog = () => ({ seconds: 0, movingSeconds: 0, meters: 0, kj: 0, maxWatts: 0, climbM: 0, best: { s5: 0, s60: 0, s300: 0 }, window: [] });

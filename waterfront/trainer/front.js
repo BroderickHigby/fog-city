@@ -12,6 +12,7 @@
 import { bluetoothMissing, TRAINER_REQUEST } from './bluetooth.mjs';
 import { focusAfterConnect } from './start.mjs';
 import { FTP, readFtp, withFtp, asksFtp, startingFtp } from './ftp.mjs';
+import { attachStravaFront } from './strava-front.js';
 
 const STORE_KEY = 'fogcity.trainer.v1'; // (index.js keeps the trainer's settings under the same key)
 
@@ -135,5 +136,7 @@ export function attachTrainerFront({ after, doc = globalThis.document, nav = glo
     else if (!chosenName) label.textContent = 'Connect your trainer';
     if (text) say(text);
   });
+  // (owner, 2026-12-30: "Connect your Strava" on the menu's first page, under the trainer)
+  attachStravaFront({ row, doc, win });
   return { row, connect };
 }

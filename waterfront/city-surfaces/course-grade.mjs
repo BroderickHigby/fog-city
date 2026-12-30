@@ -204,7 +204,7 @@ export function otherStreets(roads, route, margin) {
  * they are; the north course's Bay St crest by default), append (another course after the first: samples
  * graded before stay as they are), and for a course that keeps jumps (race/hills.mjs): crests (smoothed with their
  * own Gaussian), tables (cross streets kept level), kerb (samples this far past the edge take the road's grade)
- * and kerbSpan (the metres that wider kerb applies on), spare (otherStreets: past SPARE.edge those keep their ground). Returns { changed, maxRaise, maxDrop, undo }.
+ * and kerbSpan (the metres that wider kerb applies on), spare (otherStreets: past SPARE.edge those keep their ground), hold ((x, z) => true: this sample keeps its height). Returns { changed, maxRaise, maxDrop, undo }.
  */
 export function gradeCourse(world, route, options = {}) {
   const from = options.from ?? GRADE.from, to = options.to ?? GRADE.to, kerbAll = options.kerb ?? GRADE.kerb;
@@ -220,7 +220,18 @@ export function gradeCourse(world, route, options = {}) {
   const corridor = gradeCorridor(route, kerbAll);
   // Every sample is asked on the ground as it was: the heights are written after the last question. So the
   // border samples, which neighbouring tiles repeat, get the same answer twice.
-  const writes = [];
+  const writes = [], held = [];
+  const step = g => { const level = levelSource(g); return level ? level.from.cellSizeM : g.cellSizeM; }, fields = new Map(world.tiles.flatMap(t => t.ground ? [[t.ground.x0 + ',' + t.ground.z0, t.ground]] : []));
+  const beside = (g, dx, dz) => fields.get(g.x0 + dx * (g.nx - 1) * g.cellSizeM + ',' + (g.z0 + dz * (g.nz - 1) * g.cellSizeM));
+  // On an edge whose other tile has fewer samples the ground runs straight between those: the finer tile follows them, or the edge would open.
+  const onEdge = (g, c, ix, iz, nx, nz, x, z, asked) => {
+    const dx = ix === 0 ? -1 : ix === nx - 1 ? 1 : 0, dz = iz === 0 ? -1 : iz === nz - 1 ? 1 : 0;
+    if (!dx === !dz) return asked(x, z); // (inside the tile, or at a corner, which every tile has)
+    const next = beside(g, dx, dz), wide = next ? step(next) : 0, along = dx ? z - g.z0 : x - g.x0, past = wide > c ? along % wide : 0;
+    if (!past) return asked(x, z);
+    const [a, b] = [along - past, along - past + wide].map(v => dx ? [x, g.z0 + v] : [g.x0 + v, z]), ha = asked(...a), hb = asked(...b);
+    return ha === null && hb === null ? null : (ha ?? ground(...a)) * (1 - past / wide) + (hb ?? ground(...b)) * past / wide;
+  };
   for (const tile of world.tiles) {
     const g = tile.ground;
     if (!g) continue;
@@ -246,12 +257,19 @@ export function gradeCourse(world, route, options = {}) {
         const x = g.x0 + ix * c;
         // (appending another course: a sample an earlier course graded keeps that grade, so a street two
         // courses share keeps the first course's profile, the north course's Bay St crest among them)
-        const value = kept?.has(x) ? null : decide(x, z);
+        const value = kept?.has(x) ? null : onEdge(g, c, ix, iz, nx, nz, x, z, asked);
         if (value === null) continue;
         if (level) moves.set(iz * nx + ix, value - ground(x, z)); else writes.push([g, iz * g.nx + ix, value]);
       }
     }
     if (moves?.size) between(g, share, per, nx, moves, writes);
+  }
+  function asked(x, z) {
+    if (options.append && graded.get(z)?.has(x)) return null;
+    const value = decide(x, z);
+    if (value === null || !options.hold?.(x, z)) return value;
+    held.push([x, z]);
+    return null;
   }
   /** The height the grade gives the sample at (x, z), or null where it leaves the ground alone. */
   function decide(x, z) {
@@ -284,6 +302,8 @@ export function gradeCourse(world, route, options = {}) {
     if (!graded.has(z)) graded.set(z, new Map());
     graded.get(z).set(x, value);
   }
+  // (`hold`: samples that keep their height, and no later course grades them)
+  for (const [x, z] of held) { if (!graded.has(z)) graded.set(z, new Map()); if (!graded.get(z).has(x)) graded.get(z).set(x, ground(x, z)); }
   let maxRaise = 0, maxDrop = 0;
   for (const [g, k, value] of writes) {
     const before = g.heights[k];
