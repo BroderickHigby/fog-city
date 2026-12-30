@@ -3,7 +3,7 @@
 // globalThis.__fogRaceEnd: offer({ key, choices: [{ id, group, label, note, run }], pick, ridePick, autoS, stays, drive, stale, gone }),
 // close(prefix), up(), view(), pad({ left, right, up, down, a, b }), frame(dt). main.js offers the result card's list and reads the
 // pad; sticky/index.js offers the one after the opening race.
-import { END, GROUPS, createEndChoice, drivenOn } from './choice.mjs';
+import { END, GROUPS, createEndChoice, drivenOn, drivenWay } from './choice.mjs';
 
 const TIP_MS = 7000;
 
@@ -115,7 +115,7 @@ export function attachRaceEnd({ parent, riding = () => false, hold = () => false
       // (the gas down and well on his way: he wants the road, not the list. A trainer rider rolls on by himself: the count is his)
       const at = me();
       if (spec?.stays && !riding() && at && from) {
-        on = drivenOn(on, { meters: Math.hypot(at.x - from.x, at.z - from.z), gas: at.gas, dt });
+        on = drivenOn(on, { meters: drivenWay(on, from, at), gas: at.gas, dt }); from = at;
         if (on.away) { choice.close(); dropped({ tell: true }); draw(); return; }
       }
       const id = choice.step(dt, { hold: hold() });

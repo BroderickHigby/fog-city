@@ -2156,7 +2156,7 @@ async function start() {
     rightStick.here(Boolean(pad)); // (its setting is in this menu)
     if (!pad) return false;
     const edge = (i) => { const p = !!pad.buttons[i]?.pressed, was = menuPadHeld.get(i); menuPadHeld.set(i, p); return p && !was; };
-    const start = edge(9), up = edge(12), down = edge(13), left = edge(14), right = edge(15), a = edge(0), b = edge(1), x = edge(PAD.x);
+    const start = edge(9), up = edge(12), down = edge(13), left = edge(14), right = edge(15), a = edge(0), b = edge(1), x = edge(PAD.x), y = edge(PAD.y);
     const open = !$('options').hidden;
     if (start && mode !== 'intro' && mode !== 'flight') { menu(!open); menuPadLatched = true; return true; }
     if (open) {
@@ -2180,8 +2180,13 @@ async function start() {
     // (a card that has the focus reads the pad itself: the run's results, the shift's total, the day's sheet. cardTakes says which
     // buttons are the card's and not the car's)
     // (the list after a race, race-end/: the D-pad lights a row, A takes it at any speed, as a trainer rider rolls on; B drives on.
-    // It holds the pad's A, B and D-pad while it is up: right after a race, where a boost or a drift means nothing)
-    if (mode === 'driver' && raceEnd.up()) { raceEnd.pad({ left, right, up, down, a, b }); menuPadLatched = true; return true; }
+    // It holds the pad's A, B and D-pad while it is up: right after a race, where a boost or a drift means nothing. The other buttons are
+    // the road's: who calls a rider, X, or opens the door, Y, drives on, and the list goes with that press, issue 891)
+    if (mode === 'driver' && raceEnd.up()) {
+      raceEnd.pad({ left, right, up, down, a, b: b || x || y });
+      const its = cardTakes('race-end-choice', (i) => Boolean(pad.buttons[i]?.pressed));
+      if (its || !(x || y)) { menuPadLatched = its; return its; }
+    }
     const sheet = mode !== 'intro' && document.activeElement?.closest?.('.sticky-card, .daily-sheet');
     if (sheet) { menuPadLatched = true; return cardTakes(sheet.dataset.kind, (i) => Boolean(pad.buttons[i]?.pressed)); }
     // (what stands on the screen comes first: a mission, a challenge, a delivery, a race's result card or its list. A starts, but only from a
@@ -2601,7 +2606,7 @@ async function start() {
     hold: () => !$('options').hidden || (trainer.connected() && !trainer.pedalling()),
     blocked: () => pageUp(),
     device: () => holding(),
-    me: () => ({ x: car.x, z: car.z, gas: (lastInput.throttle ?? 0) > .3 }),
+    me: () => ({ x: car.x, z: car.z, gas: lastInput.throttle ?? 0 }),
   });
   let raceEndOf = null; // (the race whose list was opened: closed, it stays closed)
   /** Once a frame: the list after a race with a result card (the opening race's own comes from sticky/index.js), and its count. */

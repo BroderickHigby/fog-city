@@ -68,10 +68,12 @@ export function padY({ onFoot = false, locked = false, rockets = false, canLeave
 
 /**
  * The buttons of the controller that a card takes from the car while it has the focus: all of them under the run's results. Under the
- * shift's total only A, B and the d-pad: that card goes when the car drives off, when a rider is called (X) or when the player gets out
- * (Y), so the pedals, the stick, X and Y stay the car's (playthrough whole-game, 2026-12-25: nothing moved until a key was pressed).
+ * shift's total and beside the list after a race (race-end/) only A, B and the d-pad: these go when the car drives off, when a rider is
+ * called (X) or when the player gets out (Y), so the pedals, the stick, X and Y stay the car's (playthrough whole-game, 2026-12-25:
+ * nothing moved until a key was pressed; the race robots, 2026-12-30: no rider came for half a mile).
  */
-export const cardTakes = (kind, pressed) => kind !== 'sticky-shift-card' || [PAD.a, PAD.b, PAD.up, PAD.down, PAD.left, PAD.right].some((i) => pressed(i));
+export const cardTakes = (kind, pressed) => !BESIDE_THE_ROAD.includes(kind) || [PAD.a, PAD.b, PAD.up, PAD.down, PAD.left, PAD.right].some((i) => pressed(i));
+const BESIDE_THE_ROAD = ['sticky-shift-card', 'race-end-choice'];
 
 /**
  * The right trigger is the gas in the car and the gun on foot. The gas that is still down when the player gets out is no shot: on foot
