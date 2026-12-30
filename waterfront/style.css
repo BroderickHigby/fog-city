@@ -901,6 +901,8 @@ html.photo-behind-out #world canvas { animation: photo-in .45s ease-in-out; }
 #load-dock { position: fixed; z-index: 71; inset: auto 0 max(env(safe-area-inset-bottom), clamp(18px, 6vh, 56px)); width: min(300px, 44vw); margin: 0 auto; pointer-events: none; }
 #load-dock::before { content: ''; position: fixed; inset: auto 0 0; height: 24vh; background: linear-gradient(0deg, #04101899, transparent); }
 #load-dock #load-bar { position: relative; height: 4px; margin: 0; background: #ffffff47; box-shadow: none; }
+/* (a start in which nothing comes any more says so, with a way to begin anew: load-time/stands-still.mjs) */
+#load-dock #load-slow { position: relative; margin: 14px 0 0; text-align: center; color: #fff8e5; font-weight: 600; text-shadow: 0 1px 3px #000c; }
 #load-dock #load-retry { position: relative; display: block; min-height: 44px; margin: 14px auto 0; padding: 0 22px; border: 1px solid #ffffff80; border-radius: 22px; background: #172326d9; color: #fff8e5; font-weight: 600; pointer-events: auto; }
 /* (when it comes back nothing measures the wait: a light runs along the line) */
 html.loading-photo-again #load-dock::after { content: ''; display: block; height: 4px; border-radius: 3px; background: linear-gradient(90deg, transparent, var(--gold), transparent) no-repeat 0 / 40% 100% #ffffff47; animation: load-run 1.1s ease-in-out infinite; }

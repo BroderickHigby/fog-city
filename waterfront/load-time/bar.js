@@ -26,6 +26,7 @@ import { lineSeen } from './line-seen.mjs';
 import { countStreams, loadSignals } from './signals.mjs';
 import { pressedMs } from '../menu-starts/online.js';
 import { inLoadingPhoto, photoHides } from '../menu-starts/loading-photo.mjs';
+import { createWatch, createWords, LOOK_MS } from './stands-still.mjs';
 
 const STORE = 'fogCityLoadBar';
 /** Bodies of the plan's files of this size or more are counted as they arrive. */
@@ -247,6 +248,10 @@ function begin() {
   for (const [name, at] of loadSignals.marks()) onMark(name, at);
   const unlisten = loadSignals.listen((kind, name) => { if (kind === 'mark') onMark(name); });
   const ticker = setInterval(refresh, TICK_MS);
+  // (issue 897: nothing comes any more, and nobody says so)
+  const watchStart = createWatch({ news: () => [received(), came.size, loadSignals.marks().length, globalThis.__fcRests, JSON.stringify(loadSignals.left())].join() });
+  const words = createWords({ box: bar.parentElement });
+  const looker = setInterval(() => { if (!document.hidden) words.show(watchStart.look()); }, LOOK_MS);
   refresh();
 
   // ---------------------------------------------------------------- the game shows, or a failed start
@@ -254,6 +259,8 @@ function begin() {
     if (over) return;
     over = true;
     clearInterval(ticker);
+    clearInterval(looker);
+    words.remove();
     if (pulse) stopPulse();
     unlisten();
     seen.disconnect();

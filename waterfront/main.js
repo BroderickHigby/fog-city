@@ -2290,7 +2290,7 @@ async function start() {
   // (the loading bar asks what the picture still waits for, and how much is here: load-time/progress.mjs)
   signalLeft(() => (!curtain.closed ? null : {
     files: window.__loadGate?.left?.() ?? 0, programs: airPerf?.programsLeft?.() ?? 0,
-    done: { files: window.__loadGate?.done?.() ?? 0, programs: airPerf?.programsDrawn?.() ?? 0 }, whole: cityReady,
+    done: { files: window.__loadGate?.done?.() ?? 0, programs: airPerf?.programsDrawn?.() ?? 0 }, whole: cityReady, here: arrived(), // (here: load-time/stands-still.mjs)
   }));
   // The picture in front of the game stays until what stands behind it is ready to be seen (menu-starts/curtain.mjs): at the
   // page's start, and when a race or a jump puts the player in another part of the city. The class `playing` waits for it

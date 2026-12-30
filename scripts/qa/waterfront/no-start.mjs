@@ -1,13 +1,15 @@
 // What does the page say when the game cannot start, or stops? Pass or fail, on a built site (issue 485). For each fault: within
 // LIMIT_S after the press the page says in plain words that the game cannot load, and offers one button to try again, which
 // loads the page anew. (Or the game starts without that file.) The same when the 3D graphics go away during play.
+// And when a file gets no answer at all, neither good nor bad (issue 897: a visit stood at the loading photo for 300 s): within
+// SILENT_S the game starts, because the page asked once more or goes on without the file, or the photo says that nothing comes.
 //
 //   node scripts/qa/waterfront/no-start.mjs <built site, or the address of a running game>
 //   ONLY=three-script,no-3d  some of the faults       SHOTS=<folder>  a picture of each message
 import { chromium, devices } from '@playwright/test';
 import { serveDir } from '../../serve-waterfront.mjs';
 
-const LIMIT_S = 20, AT_ONCE = 2;
+const LIMIT_S = 20, SILENT_S = 60, AT_ONCE = Number(process.env.JOBS) || 2;
 /** The files that do not come ("refused"), or a browser without 3D graphics. */
 const FAULTS = {
   'no-3d': { no3d: true },
@@ -20,6 +22,14 @@ const FAULTS = {
   'street-tables': { refused: /\/assets\/street-tables-(start|rest)-|\/city-assets\/tiles\/sf\/[a-z-]+\.json/ },
   models: { refused: /\.glb(\?|$)/ },
   everything: { refused: /\/(assets|city-assets)\//, afterPress: true },
+  'silent-street-pack': { silent: /\/assets\/streets-start-/ },
+  'silent-street-tables': { silent: /\/assets\/street-tables-start-/ },
+  'silent-grades': { silent: /\/assets\/course-grades-/ },
+  'silent-rest': { silent: /\/assets\/(streets|street-tables)-rest-/ },
+  'silent-script': { silent: /\/assets\/atmosphere-[^/]*\.js/ },
+  'silent-models': { silent: /\.glb(\?|$)/ },
+  'silent-once': { silent: /\/assets\/(streets-start|street-tables-start|course-grades)-/, times: 1 },
+  'silent-everything': { silent: /\/(assets|city-assets)\//, afterPress: true },
   'lost-3d': { lost: true, says: /graphics (paused|stopped)/i },
 };
 /** Words a player does not know. */
@@ -36,7 +46,7 @@ const server = /^https?:/.test(dist) ? null : await serveDir(dist, 0, { compress
 const origin = server ? `http://127.0.0.1:${server.address().port}/` : dist;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--mute-audio', '--ignore-gpu-blocklist', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 
-async function tryStart(name, { no3d, phone, refused, afterPress, lost, says = /can't load|could not load/i }) {
+async function tryStart(name, { no3d, phone, refused, silent, times = Infinity, afterPress, lost, says = silent ? /takes longer/i : /can't load|could not load/i }) {
   const context = await browser.newContext(phone ? { ...devices['Pixel 7 landscape'] } : { viewport: { width: 1280, height: 720 } });
   try {
     const page = await context.newPage(), broken = [];
@@ -45,13 +55,21 @@ async function tryStart(name, { no3d, phone, refused, afterPress, lost, says = /
     // (the drawing itself is not the question here)
     else await page.addInitScript(() => { for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements']) WebGL2RenderingContext.prototype[k] = () => {}; });
     if (refused) await page.route((url) => refused.test(url.pathname) && (pressed || !afterPress), (route) => route.abort('failed'));
+    // (no answer: `times` for each file, then it comes)
+    const asked = new Map();
+    if (silent) await page.route((url) => silent.test(url.pathname) && (pressed || !afterPress), (route) => {
+      const { pathname } = new URL(route.request().url()), n = (asked.get(pathname) ?? 0) + 1;
+      asked.set(pathname, n);
+      return n > times ? route.continue() : undefined;
+    });
     await page.goto(origin, { waitUntil: 'domcontentloaded' });
     const button = page.locator('#early-race'), dialog = page.locator('#game-recovery');
     await Promise.race([button.waitFor({ timeout: 30000 }), dialog.waitFor({ timeout: 30000 })]);
     const pressedAt = Date.now();
     pressed = true;
     if (!(await dialog.isVisible())) await button.click();
-    const shows = () => page.waitForFunction(() => (document.getElementById('game-recovery').open ? 'told' : document.body.classList.contains('city-shown') ? 'started' : null), null, { timeout: LIMIT_S * 4000 })
+    const limit = silent ? SILENT_S : LIMIT_S;
+    const shows = () => page.waitForFunction(() => (document.getElementById('game-recovery').open || document.getElementById('load-retry')?.checkVisibility() ? 'told' : document.body.classList.contains('city-shown') ? 'started' : null), null, { timeout: silent ? 1000 * SILENT_S + 5000 : LIMIT_S * 4000 })
       .then((h) => h.jsonValue(), () => null);
     let end = await shows(), from = pressedAt;
     if (lost && end === 'started') {
@@ -62,10 +80,10 @@ async function tryStart(name, { no3d, phone, refused, afterPress, lost, says = /
     const seconds = (Date.now() - from) / 1000;
     if (end === 'started') return { seconds, text: 'The game started without it.', broken: [] };
     if (!end) return { seconds, broken: ['no message, last stage: ' + await page.evaluate(() => window.__fcLoad?.info?.().detail?.marks?.at(-1)?.[0])] };
-    if (seconds > LIMIT_S) broken.push(`the message took ${seconds.toFixed(0)} s`);
+    if (seconds > limit) broken.push(`the message took ${seconds.toFixed(0)} s`);
     await page.waitForTimeout(300);
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
-    const text = (await dialog.innerText()).replace(/\s+/g, ' ').trim();
+    const text = (await ((await dialog.isVisible()) ? dialog : page.locator('#load-dock')).innerText()).replace(/\s+/g, ' ').trim();
     if (!says.test(text)) broken.push('it does not say what happened');
     if (JARGON.test(text)) broken.push(`it says "${JARGON.exec(text)[0]}"`);
     // (the button is seen when nothing stands in front of it)
