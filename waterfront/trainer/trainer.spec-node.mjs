@@ -90,10 +90,13 @@ test('at 0 W the legs give the car no gas at all, and it slows clearly to a stop
   assert.equal(legsDrive(20, 20, 0, 1 / 60).brake, 0); // (at the speed asked for: no brake)
   assert.ok(legsDrive(40, 10, 0, 1 / 60).brake > 0); // (far over the speed asked for: the soft brake)
   assert.ok(legsDrive(0.2, 0, 0, 1 / 60).brake > 0); // (standing still, held still)
-  // the speed asked for falls from the car's own, never above it, to 0 in about 6.5 s from 100 mph
+  // the speed asked for falls from the car's own, never above it, to 0 in about 4 s from 100 mph and under 3 s from 60 mph
   let t = Infinity, s = 44.7, secs = 0;
   while (t > 0 && secs < 30) { t = stopTarget(t, s, 1 / 60); s = Math.min(s, t + 0.5); secs += 1 / 60; }
-  assert.ok(secs > 5 && secs < 8, `100 mph to a stop in ${secs.toFixed(1)} s`);
+  assert.ok(secs > 3 && secs < 5, `100 mph to a stop in ${secs.toFixed(1)} s`);
+  t = Infinity; s = 26.8; secs = 0;
+  while (t > 0 && secs < 30) { t = stopTarget(t, s, 1 / 60); s = Math.min(s, t + 0.5); secs += 1 / 60; }
+  assert.ok(secs < 2.6, `60 mph to a stop in ${secs.toFixed(1)} s after the 0.6 s wait`);
   assert.equal(stopTarget(50, 20, 1 / 60) < 20, true);
   // pedalling, the legs still chase the speed asked for
   assert.ok(legsDrive(20, 30, 200, 1 / 60).throttle > 0);

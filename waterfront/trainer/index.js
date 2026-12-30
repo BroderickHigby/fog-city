@@ -479,7 +479,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     connectStrava: () => (strava ? connectStrava() : undefined),
     /** Strava's state and the ride being recorded (tests). */
     strava: () => (strava ? { ...strava.view(settings.units), current: strava.current() } : null),
-    info: () => ({ source: source(), status: status.state, name: status.name, bike, watts, steering, racePace, smoothWatts, target, ref: refNow(), cadence, bikeSpeed, ridden, blocked, grade, settings: { ...settings },
+    info: () => ({ source: source(), status: status.state, name: status.name, bike, watts, steering, legsStopped: zeroFor >= LEGS_STOP_S, racePace, smoothWatts, target, ref: refNow(), cadence, bikeSpeed, ridden, blocked, grade, settings: { ...settings },
       ride: { meters: log.meters, seconds: log.seconds, kcal: kcal(log), averageWatts: averageWatts(log), best: log.best }, lifetime: { ...lifetime }, viewReady: Boolean(view) }),
     /** Tests: the simulated trainer's watts and cadence. */
     simulate(next = {}) { startSim(); sim.set(next); },
