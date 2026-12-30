@@ -29,7 +29,7 @@ export const madeAhead = (quality) => quality.level !== 'low' && !quality.cinema
 
 /**
  * Do Apple chips get the joined texts? Not yet: they are equal point by point in software, but nobody has drawn them on a real Apple chip. With them the photo at
- * the Ferry Building goes two seconds sooner on a played M5 Max (7.3 in place of 9.6, 2026-12-30). After a pair of first visits on a Mac this can become true.
+ * the Ferry Building goes about two seconds sooner on a played M5 Max (2026-12-30). After a pair of first visits on a Mac this can become true.
  */
 const ON_APPLE = false;
 /** Does this chip get the pixel texts that several programs have together (./joined-pixels.mjs)? Chrome on an Apple chip is quicker with them, so nobody else

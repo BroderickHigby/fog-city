@@ -256,6 +256,7 @@ test('three.js gets the program of the same texts, once, and hears whether it wa
   const a = made.take('v', 'a', 'position'), b = made.take('v', 'b', 'position'), pa = { name: 'a', program: a.program }, pb = { name: 'b', program: b.program };
   assert.equal(a.shaders.length, 2);
   assert.equal(made.take('v', 'a', 'position'), undefined);
+  assert.deepEqual([made.stats.met, made.stats.again, made.stats.other], [2, 1, 1], 'the game has a pair: three.js makes the second one, and these are no texts that the list does not know');
   assert.equal(made.adopt(pa), true); assert.equal(made.adopt(pb), false); assert.equal(made.adopt({ program: { kind: 'of the game' } }), undefined);
   stage.done(); made.step({ ahead: 1 });
   assert.deepEqual(heard, ['b']);

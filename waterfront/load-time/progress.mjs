@@ -42,17 +42,16 @@ export const FIRST_VISIT = Object.freeze({ bytes: 4e6, programs: 180, programS: 
  * and `work` times the device's speed, or until the last `bytes` are here (the files of the first view, on a slow line; STILL has them by the start). When the near city is
  * there, the hand-over and the last frames take `last` seconds more.
  * The graphics process may be behind. A program is asked for by the page, which has more to do: the list takes `slower` times the seconds
- * of its programs while the page still finds more things for the picture, and `found` times once it has them all (then the page only draws, and the
- * last programs cost less than the first ones, which set the price). `after` seconds later the picture goes. What stands along the way of the first
- * half mile is made behind it too, until `by`, in seconds since the player wanted the game (air-perf/first-stretch.mjs MADE_BY_MS). (On a slow line
- * the last bytes last longer.)
+ * of its programs while the page still finds more things for the picture, and `found` times once it has them all: then the page only draws, and the
+ * list goes quicker than its price says. `after` seconds later the picture goes. What stands along the way of the first half mile is made behind it
+ * too, until `by`, in seconds since the player wanted the game (air-perf/first-stretch.mjs MADE_BY_MS). (On a slow line the last bytes last longer.)
  * (40 played starts, 2026-12-30, with the speeds of an M5 Max and three lines, on the slow one at all ten starts: progress.visits.json.)
  */
 export const LISTED = Object.freeze({ streets: 0.4, city: 0.5, built: 0.2, playable: 0.2, frames: 1.8, work: 0.6, bytes: 6.5e6, last: 1, slower: 1.05, found: 0.85, after: 0.15, by: 9, tail: 0.1 });
 /**
  * What a start loads from its first picture to the moment the photo goes, by its id (window.__fcStart): on a slow line this is most of that wait. Five
- * starts read the streets of their own surroundings first and need 4 MB then. Golden Gate Park sees the Academy of Sciences and the map of its own lawns
- * and paths. The four others need 3 to 4 MB too, but they read the streets of the whole city before their first picture, 6 MB that `first` does not
+ * starts read the streets of their own surroundings first and need 2.4 to 4 MB then. Golden Gate Park sees the Academy of Sciences and the map of its own
+ * lawns and paths. The four others need 2.3 to 3.3 MB, but they read the streets of the whole city before their first picture, 6 MB that `first` does not
  * count, so the plan comes to that picture too early and makes up for it here: LISTED.bytes, at Twin Peaks a little more.
  */
 export const STILL = Object.freeze({ ferry: 4e6, 'golden-gate': 4e6, california: 4e6, chinatown: 4e6, 'north-beach': 4e6, 'golden-gate-park': 16e6, 'twin-peaks': 7.5e6 });

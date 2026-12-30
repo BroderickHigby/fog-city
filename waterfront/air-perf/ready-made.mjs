@@ -342,9 +342,11 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
         if (++stats.other >= ENOUGH && stats.other > 2 * stats.met && !over) stop('other texts');
         return undefined;
       }
-      // (another program with these texts: the chip knows them by now. But of a joined one it does not know three's own texts, so the next one has the joined ones, too)
+      // (another program with these texts: the chip knows them by now, and three makes it itself. But of a joined one it does not know three's own texts, so the next one
+      // has the joined ones, too)
+      if (row.out) { stats.again++; return undefined; }
       if (row.given) { row = { ...row, ...FRESH, shaders: [], awaited: false, cost: AGAIN }; rows.push(row); if (!over) waiting.unshift(row); stats.again++; }
-      else if (!row.made) known.get(vertex).delete(pixel);
+      else if (!row.made) known.get(vertex).set(pixel, { first: row.first, out: true });
       row.given = true; stats.met++;
       if (!row.program) { stats.early++; prepare(row); }
       return row;
