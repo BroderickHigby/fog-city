@@ -12,6 +12,8 @@ import { driveFare } from './fares.mjs';
 import { RAY, fight, gunLook, padHands, wait } from './guns.mjs';
 import { INPUTS, dropFare, look, mark } from './menus.mjs';
 import { raceOnce } from './races.mjs';
+import { nearestStreet } from './on-foot.mjs';
+import { densify, loadRoads, streetGraph, wayOn } from './street-plan.mjs';
 
 const game = await import('../../../../../waterfront/sticky/opening-starts.mjs').catch(() => null);
 const RACING = ['grid', 'countdown', 'racing'], RIDES = 5, MPH = 2.23694;
@@ -150,8 +152,11 @@ export const scenario = {
       if (a.gun) await hand.away();
       if ((await gunLook(s)).gun) throw new StepFailed('Down on the D-pad did not put the gun away', await gunLook(s));
       await intoCar();
-      // (robots who are here stay robots until they are beaten or far behind: the player drives off)
-      await s.goal({ kind: 'route' });
+      // (robots who are here stay robots until they are beaten or far behind: the player drives off, on along the street he is in. The
+      // line of the race before can be two miles away: the way back to it went across the park, where no ride begins, seed 2, Dec 30)
+      const { x, z, heading } = (await s.view()).car, on = wayOn(streetGraph(await loadRoads()), { x, z, heading }, 900);
+      // (a street that ends soon is no way out: robots give up only 120 m behind)
+      await s.goal(on?.metres >= 200 ? { kind: 'points', points: densify([[x, z], ...on.points]), top: 18 } : { kind: 'route' });
       const v = await wait(s, (v) => !v.robots, 60);
       await s.goal({ kind: 'brake' });
       if (!v) throw new StepFailed(`${(await gunLook(s)).robots} robots are left a minute after the gun went away`, await gunLook(s));
@@ -160,8 +165,20 @@ export const scenario = {
 
     await s.step('One more ride, after all of it', async () => {
       await intoCar(); await closeCard();
+      // (a ride begins on a street. Who stands off the streets has the car put back first, as a player does: up on the D-pad. The log
+      // of the play says so, and a picture shows where: it can be the game that left the car there)
+      const stood = (await s.view()).car, off = (await nearestStreet(s, stood)).metres;
+      let putBack = null;
+      if (off > 40) {
+        await s.picture('off-the-streets');
+        await s.quiet('moved', 8); await s.tap(HAND.route, 8); await s.pass(4);
+        const now = (await nearestStreet(s, (await s.view()).car)).metres;
+        putBack = { from: [Math.round(stood.x), Math.round(stood.z)], metres: [Math.round(off), Math.round(now)] };
+        s.log('  the car stood off the streets', `${putBack.metres[0]} m at ${putBack.from}, put back to ${putBack.metres[1]} m`);
+        if (now > 40) throw new StepFailed(`Up on the D-pad left the car ${Math.round(now)} m from the next street (${Math.round(off)} m before)`, putBack);
+      }
       const before = (await s.view()).earnings.rides, t0 = s.last.t;
-      if (await driveFare(s, RIDES + 1)) return { seconds: Math.round(s.last.t - t0), rides: [before, (await s.view()).earnings.rides] };
+      if (await driveFare(s, RIDES + 1)) return { seconds: Math.round(s.last.t - t0), rides: [before, (await s.view()).earnings.rides], putBack };
       throw new StepFailed('After the fight a ride does not go to its end any more');
     });
 

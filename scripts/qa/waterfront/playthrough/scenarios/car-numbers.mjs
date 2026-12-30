@@ -192,7 +192,8 @@ export const scenario = {
     await s.step('The car still steers while it brakes', async () => {
       const r = await measure(s, 'the turn under braking', 200, 80 / MPH, async (drive) => {
         await drive({}, (n) => n.length > 20, 2);
-        const notes = await drive({ brake: 1, steer: .5 }, (n) => n.at(-1)[1] < 25 / MPH || Math.abs(n.at(-1)[3]) > 3, 10);
+        // (2 m to the side are enough: a slow machine stops the car a metre later, and at 4 m it counts as out of its lane)
+        const notes = await drive({ brake: 1, steer: .5 }, (n) => n.at(-1)[1] < 25 / MPH || Math.abs(n.at(-1)[3]) > 2, 10);
         return { across: +(notes.at(-1)[3] - notes[0][3]).toFixed(2), turned: +(Math.max(...notes.map((q) => q[6])) * 180 / Math.PI).toFixed(1) };
       });
       if (!(r.across > .5)) throw new StepFailed(`With the brake down and the stick to the right the car went ${r.across} m to the side`, r);

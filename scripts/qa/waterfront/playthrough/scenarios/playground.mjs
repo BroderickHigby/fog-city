@@ -5,7 +5,7 @@
 // a fare. The ramp trucks are started from the start menu (?view=stunt-lot | stunt-beach, the menu's own
 // choice) and jumped flat out, at a middle speed and too slow; a car on its roof must come back on its wheels.
 import { StepFailed } from '../session.mjs';
-import { askRider, driveFare } from './fares.mjs';
+import { askRider, driveFare, receiptOf } from './fares.mjs';
 import { HAND } from '../bot-core.mjs';
 
 const page = new URL('../playground.page.js', import.meta.url);
@@ -41,6 +41,8 @@ export async function pickOnMap(s, id) {
   await s.click(`#pg-map details ${row}`);
 }
 
+/** How long (s of the real clock) a robot waits for the picture over a jump. */
+const HOP_WALL_S = 240;
 /** L, the thing in the map's list, "Jump there". Returns where the cab stands. */
 export async function jumpThere(s, id) {
   await s.goal({ kind: 'brake' });
@@ -52,10 +54,11 @@ export async function jumpThere(s, id) {
   const before = s.last.car;
   await s.quiet('moved', 5);
   await s.click('#pg-map .sel button.jump');
-  // (a picture covers the game until the streets there are built, 53 s at most: playground/hop.mjs. The brakes hold for as long)
-  await s.until('the cab at the start', (v) => !pg(v).mapOpen && Math.hypot(v.car.x - before.x, v.car.z - before.z) > 1, { sim: 60, wall: 90,
+  // (a picture covers the game until the streets there are built, 53 s at most: playground/hop.mjs. The brakes hold for as long. It counts
+  // the time of the frames, .1 s each: a slow machine draws one in a second or two while a new part of the city is built)
+  await s.until('the cab at the start', (v) => !pg(v).mapOpen && Math.hypot(v.car.x - before.x, v.car.z - before.z) > 1, { sim: 60, wall: HOP_WALL_S,
     fail: (v) => (pg(v).toast && /first|No clear/i.test(pg(v).toast) ? `"Jump there" was refused: ${pg(v).toast}` : null) });
-  return s.until('the picture over the jump to go', (v) => !pg(v).hopping, { sim: 60, wall: 90 });
+  return s.until('the picture over the jump to go', (v) => !pg(v).hopping, { sim: 60, wall: HOP_WALL_S });
 }
 
 /** How long (s) the marker's line may wait for what goes before it. After a player's first big jump that is two new ranks, a feat and
@@ -377,11 +380,10 @@ const fare = {
       const pick = await s.step('Fare: pull up at the pickup', () => s.drive('the rider to get in', { kind: 'route', stop: { x: t.x, z: t.z, heading: t.heading, s: t.s } },
         (v) => v.fare.phase === 'drop', { sim: 300, stall: 75, progress: (v) => (v.fare.phase === 'pickup' && Math.abs(v.car.speed) < .7 && v.bot.input?.arrived ? 1e9 : v.route.s) }));
       if (!pick.ok) return false;
-      const d = s.last.fare.target;
+      const d = s.last.fare.target, trip = s.last.fare.tripId;
       const drop = await s.step('Fare: drive to the drop-off and get paid', async () => {
         await s.drive('the drop-off', { kind: 'route', stop: { x: d.x, z: d.z, heading: d.heading, s: d.s } }, (v) => v.fare.phase === 'complete', { sim: 600, stall: 90, progress: (v) => v.route.s });
-        const r = await s.until('the receipt', (v) => v.receipt, { sim: 60 });
-        return { amount: r.receipt.amount };
+        return { amount: receiptOf(await s.until('the receipt', (v) => receiptOf(v, trip), { sim: 60 }), trip).amount };
       });
       return drop.ok;
     })();

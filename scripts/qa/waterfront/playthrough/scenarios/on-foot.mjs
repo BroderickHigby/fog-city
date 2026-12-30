@@ -7,7 +7,7 @@
 // subject of that test starts there, as the brief allows). Nothing else calls the game's own functions.
 import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
-import { askOnce, askRider, whatTook } from './fares.mjs';
+import { askOnce, askRider, receiptOf, whatTook } from './fares.mjs';
 import { WATER_CRASH_CENTS } from '../../../../../waterfront/taximeter.mjs';
 
 const PAGE = new URL('../on-foot.page.js', import.meta.url);
@@ -209,9 +209,9 @@ async function finishFare(s, trip, { lateOk = false } = {}) {
   await s.drive('the drop-off', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
     (v) => v.fare.phase === 'complete' && v.fare.tripId === trip, { sim: 240 + (target.s - from) / 4, stall: 90, progress: (v) => v.route.s,
       fail: (v) => (v.fare.tripId !== trip || !['drop', 'complete'].includes(v.fare.phase) ? `the fare is "${v.fare.phase}" before the drop-off` : null) });
-  const r = await s.until('the receipt', (v) => v.receipt && v.fare.tripId === trip, { sim: 60 });
-  if (r.receipt.amount <= 0 && !(lateOk && (r.receipt.damage ?? 0) < r.receipt.quote)) throw new StepFailed(`The fare paid ${dollars(r.receipt.amount)} of ${dollars(r.receipt.quote)}`, { receipt: r.receipt });
-  return { amount: r.receipt.amount, quote: r.receipt.quote, metres: r.receipt.metres, damage: r.receipt.damage ?? null, late: r.receipt.late ?? null };
+  const receipt = receiptOf(await s.until('the receipt', (v) => receiptOf(v, trip), { sim: 60 }), trip);
+  if (receipt.amount <= 0 && !(lateOk && (receipt.damage ?? 0) < receipt.quote)) throw new StepFailed(`The fare paid ${dollars(receipt.amount)} of ${dollars(receipt.quote)}`, { receipt });
+  return { amount: receipt.amount, quote: receipt.quote, metres: receipt.metres, damage: receipt.damage ?? null, late: receipt.late ?? null };
 }
 
 // ------------------------------------------------------------------ on foot

@@ -98,10 +98,11 @@ async function outAndIn(s) {
   return s.step('Get out and back in by touch', async () => {
     await s.goal({ kind: 'brake' });
     await s.until('the taxi to stand', (v) => Math.abs(v.car.speed) < .3, { sim: 20 });
-    await s.goal({ kind: 'idle' });
+    // (the other thumb holds the brake: on a steep street the taxi rolls without it, and the door has no button while it rolls)
     const label = await s.until('a Get out button', (v) => v.extra.touch?.interact, { sim: 10 });
     await s.hands.tap('#touch-interact');
     const out = await s.until('the player to be on foot', (v) => v.onFoot, { sim: 10, wall: 40 });
+    await s.goal({ kind: 'idle' });
     const look = await s.hands.look('on foot');
     // (walk 6 m away from the door, then back to the taxi)
     const away = await fewSteps(s, out);
