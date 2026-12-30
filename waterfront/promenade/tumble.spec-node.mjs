@@ -232,3 +232,21 @@ test('getting up, every joint stays its body thickness over the street: no hip o
     for (let u = .05; u <= 1; u += .05) rise.at(u).forEach((p, j) => assert.ok(p[1] - THICK[j] >= ground(p[0], p[2]) - 1e-9, `u ${u.toFixed(2)} joint ${j}: ${(p[1] - THICK[j] - ground(p[0], p[2])).toFixed(3)} m`));
   }
 });
+
+test('on a side-street sidewalk a knocked-over person lies on its curb stone, not the bare ground under it (#894)', async () => {
+  const { fallFloor } = await import('./crowd.mjs');
+  const { ROAD_TOP } = await import('./places.mjs');
+  // The side streets' sidewalk (curbs.stream.stoneTop) stands 18 cm over the bare ground at x < 0; the road is x > 2.
+  const state = { surface: (x, z, base) => 10 + base, onRoad: (x) => x > 2, stoneTop: (x) => (x < 0 ? 10.18 : null) };
+  assert.equal(fallFloor(state, -1, 0), 10.18, 'on the sidewalk: its stone top');
+  assert.equal(fallFloor(state, 5, 0), 10 + ROAD_TOP, 'on the road: the asphalt, as before');
+  assert.equal(fallFloor(state, 1, 0), 10, 'between them: the ground, as before');
+});
+
+test('the crowd reads the side streets\' sidewalk from the curbs: the stone and the paving behind it up to the buildings (#894)', async () => {
+  const { fallFloor } = await import('./crowd.mjs');
+  const state = createCrowd(route, world, { ...curbs, stream: { stoneTop: (x) => (x === 1 ? 500 : null) }, backTop: (x) => (x === 2 ? 600 : null) }, { density: .0001 });
+  assert.equal(fallFloor(state, 1, 0), 500, 'on the stone');
+  assert.equal(fallFloor(state, 2, 0), 600, 'on the paving behind it');
+  assert.ok(fallFloor(state, 3, 0) < 100, 'elsewhere: the ground, as before');
+});
