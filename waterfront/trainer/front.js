@@ -11,6 +11,7 @@
 // Only where the browser has Bluetooth (Chrome, Edge): Safari's menu stays Start race alone.
 import { menuKey } from '../menu-clean/model.mjs';
 import { bluetoothMissing, TRAINER_REQUEST } from './bluetooth.mjs';
+import { focusAfterConnect } from './start.mjs';
 import { FTP, readFtp, withFtp, asksFtp, startingFtp } from './ftp.mjs';
 
 const STORE_KEY = 'fogcity.trainer.v1'; // (index.js keeps the trainer's settings under the same key)
@@ -24,6 +25,8 @@ const CSS = `
 #intro .trainer-front .tf-connect svg { width: 22px; height: 22px; fill: none; stroke: var(--gold, #f7c774); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #intro .trainer-front .tf-status { margin: 0; min-height: 0; color: #e6ecea; font-size: 13px; text-shadow: 0 1px 3px #000; }
 #intro .trainer-front .tf-status:empty { display: none; }
+#intro .trainer-front .trainer-live-watts { color: var(--gold, #f7c774); font-size: 15px; text-shadow: 0 1px 3px #000; }
+#intro .trainer-front .trainer-live-watts:empty { display: none; }
 #intro .trainer-front form { display: grid; gap: 6px; padding: 10px 12px; background: #0c1b24ee; border: 1px solid var(--gold, #f7c774); border-radius: 6px; }
 #intro .trainer-front form[hidden] { display: none; }
 #intro .trainer-front form label { display: grid; gap: 2px; color: #f8f1df; font-size: 14px; font-weight: 700; }
@@ -55,6 +58,7 @@ export function attachTrainerFront({ after, doc = globalThis.document, nav = glo
   row.className = 'trainer-front';
   row.innerHTML = `<button type="button" class="tf-connect" id="trainer-front-connect">${ICON}<span>Connect your trainer</span></button>
     <p class="tf-status" id="trainer-front-status" role="status" aria-live="polite"></p>
+    <b class="trainer-live-watts"></b>
     <form class="tf-ftp" id="trainer-front-ftp" hidden>
       <label for="trainer-front-watts">Your FTP<small>The watts you can hold hard for an hour. Your speed follows your effort against it.</small></label>
       <div class="tf-row"><input id="trainer-front-watts" inputmode="numeric" autocomplete="off" aria-describedby="trainer-front-note"><span>W</span>
@@ -68,14 +72,19 @@ export function attachTrainerFront({ after, doc = globalThis.document, nav = glo
   // (typing a number never reaches the game's keys or the menu's Enter-to-start; Escape and the arrows up and down still do: menu-clean)
   for (const type of ['keydown', 'keyup', 'keypress']) input.addEventListener(type, (e) => { if (!menuKey(e)) e.stopPropagation(); });
 
-  let chosenName = '', skipped = false;
+  let chosenName = '', skipped = false, connectedNow = false;
   function askFtp() {
     if (skipped || !asksFtp(kept())) { form.hidden = true; return; }
     if (form.hidden) { input.value = String(startingFtp(kept())); form.hidden = false; }
   }
   function say(text) { status.textContent = text; }
   // (after the question, Enter or A goes to Start race again, not to this row's button)
-  const backToStart = () => (doc.getElementById('early-race') ?? button).focus({ preventScroll: true });
+  // (once early-race is gone, the menu's own first button has its place)
+  const startButton = () => doc.getElementById('early-race') ?? doc.querySelector('#intro .mc-front .mc-go') ?? button;
+  const backToStart = () => startButton().focus({ preventScroll: true });
+  // (a trainer is chosen: on to the FTP question's Save, or to Start race. Left on this row's button, A asked for a trainer
+  // again; in the number box A does nothing)
+  const moveOn = () => focusAfterConnect({ active: doc.activeElement, button, body: doc.body, next: form.hidden ? startButton() : form.querySelector('.tf-save') })?.focus({ preventScroll: true });
 
   async function connect() {
     // the game is there: its own connect (its failures show in its words, here and in Options)
@@ -87,6 +96,7 @@ export function attachTrainerFront({ after, doc = globalThis.document, nav = glo
       // (the game's own row is hidden on the front: what it said comes here by 'fc-trainer-status'; a cancelled chooser
       //  may say nothing at all, so this row says it)
       if (status.textContent.startsWith('Choose')) say(NONE);
+      if (connectedNow) moveOn();
       return;
     }
     let device;
@@ -102,6 +112,7 @@ export function attachTrainerFront({ after, doc = globalThis.document, nav = glo
     label.textContent = 'Trainer: ' + chosenName;
     say('Connects as the city finishes loading. Pedal to start.');
     askFtp();
+    moveOn();
   }
   button.addEventListener('click', () => { connect(); });
 
@@ -120,6 +131,7 @@ export function attachTrainerFront({ after, doc = globalThis.document, nav = glo
   // the game's trainer says how it is doing (index.js showStart)
   win.addEventListener?.('fc-trainer-status', (e) => {
     const { connected = false, name = '', text = '' } = e.detail ?? {};
+    connectedNow = connected;
     if (connected) { chosenName = name || chosenName || 'Trainer'; label.textContent = 'Trainer: ' + chosenName; askFtp(); }
     else if (!chosenName) label.textContent = 'Connect your trainer';
     if (text) say(text);
