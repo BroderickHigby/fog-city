@@ -3,7 +3,7 @@
 // In the open, on foot and in a standing car, in an early, a middle and the largest wave, against a player who does nothing.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createUprising, hit, rise, step } from './uprising.mjs';
+import { LOST, TUNE, createUprising, hit, rise, step } from './uprising.mjs';
 import { createWaves, stepWaves } from './waves.mjs';
 
 const DT = 1 / 60, CAR = { x: 0, z: 0, heading: 0, speed: 0, hw: 1, hl: 2.3 };
@@ -37,3 +37,27 @@ for (const [where, car] of [['on foot', null], ['in the car', CAR]]) test(`a fai
   }
 });
 test('and they do come: the first blow within 8 s of the attack', () => { for (let seed = 1; seed <= 10; seed++) { const { attack, blows } = wave(1, seed, null); assert.ok(blows[0].t - attack <= 8, `${blows[0].t - attack}`); } });
+
+/** One wave against somebody who does nothing but stand, run sideways at `pace` m/s, or sit in the car: when the shots come, s after the attack, and his health. */
+function shotsAt(n, seed, car, pace) {
+  const s = createUprising(seed), w = createWaves(seed), people = crowd(seed + 4), player = { x: 0, y: 0, z: 0 }, ctx = { player, car, people: () => people, ground: () => 0, solid: () => false, sees: () => true, view: 0 };
+  let attack = null, first = null, last = 0, gap = 0, down = null; rise(s); w.n = n - 1; w.phase = 'rest'; w.t = 99;
+  for (let t = 0; t < 40 && !(t - attack > 20 && attack !== null); t += DT) {
+    const there = [...s.robots.values()].filter((r) => r.phase !== 'down' && !(r.lost & LOST.armR)).sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z)), near = there[0];
+    if (attack !== null && near && pace) { const d = Math.hypot(near.x - player.x, near.z - player.z) || 1; player.x -= (near.z - player.z) / d * pace * DT; player.z += (near.x - player.x) / d * pace * DT; }
+    stepWaves(w, s, DT, ctx); step(s, DT, ctx); if (w.n !== n) break;
+    if (s.beaten || s.health <= 0) down ??= t - attack; s.beaten = null; if (down !== null) s.health = 100;
+    for (const e of s.events) { if (e.type === 'attack') { attack ??= t; last = t; } if (e.type === 'shoot') { first ??= t - attack; last = t; } } s.events.length = w.events.length = 0;
+    if (attack === null) continue;
+    if (!near || Math.hypot(near.x - player.x, near.z - player.z) > 30.48) last = t; else if (first !== null) gap = Math.max(gap, t - last);
+  }
+  return { first, gap, down };
+}
+// (issue 462, test 10. Before, all that had reached him only struck: 6 to 16 s went by without a shot)
+for (const [who, car, pace] of [['who stands', null, 0], ['who runs sideways', null, 6.9], ['in the car', CAR, 0]]) test(`they shoot back at one ${who}: the first shot within 5 s of the attack, then never 2 s without one while they are within 100 ft`, () => {
+  for (const n of [1, 2, 4, 12]) for (let seed = 1; seed <= 10; seed++) {
+    const { first, gap } = shotsAt(n, seed, car, pace), at = `wave ${n}, seed ${seed}`;
+    assert.ok(first !== null && first <= 5, `${at}: the first shot after ${first} s`);
+    assert.ok(gap <= 2, `${at}: ${gap.toFixed(1)} s without a shot`);
+  }
+});

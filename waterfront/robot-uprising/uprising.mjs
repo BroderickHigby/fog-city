@@ -29,6 +29,7 @@ export const TUNE = Object.freeze({
   carGap: .75, carBreak: 5, carBreakBack: 2.2, // to a car: they strike from this far off its body; a car this fast blows them up (backing up: this fast, owner 2026-12-28: "you're not able to mow them down in reverse"; a car backs up at 8 m/s at most and gets there slowly)
   aim: .75, shots: 3, between: .16, after: .45, // a shooter stands, opens its arm and aims for so long, then fires so many
   shootFrom: 10, shootTo: 34, shooters: 4, charge: 1.1, restMin: 2.2, restMax: 5.4, // from how far, how many at once; s after an attack begins before the first shot; the pause until the next time
+  lull: 1, quick: 1.2, late: 3, // nobody has shot for so long (s): one does then (issue 462, test 10: a shot every 2 s), from beside him a single bolt that burns so much; s after which one on its way counts as outrun
   bolt: 21, boltLife: 2.4, burn: 3, // a bolt's speed (m/s), how long it flies, and what it does to the player's health
   near: 5.5, shove: 8,          // a robot that blows up pushes those this near (m) away, at up to so many m/s; it never hurts them (owner, 2026-12-25)
   burns: 6,                     // s that a robot on fire burns on after its last hit
@@ -67,7 +68,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = (v, to, rate, dt) => v + (to - v) * -Math.expm1(-rate * dt);
 
 export function createUprising(seed = 7) {
-  return { on: false, wave: 0, t: 0, rng: seed | 0, robots: new Map(), broken: 0, shows: 0, health: TUNE.health, hurtAt: -99, overrun: false, spread: true, bolts: [], spared: new Map(),
+  return { on: false, wave: 0, t: 0, shotAt: 0, rng: seed | 0, robots: new Map(), broken: 0, shows: 0, health: TUNE.health, hurtAt: -99, overrun: false, spread: true, bolts: [], spared: new Map(),
     // (waves.mjs: how many more people may turn; how many did, and how many robots were left behind, since it last looked; the wave's strength)
     taking: Infinity, takes: 0, strays: 0, grade: null, events: [],
     // (shows: how many of the beaten were people on the street whom a shot showed to be robots, show(): they are not of the wave)
@@ -208,8 +209,8 @@ function shoot(s, r, player, car) {
   // (without its head it shoots wild)
   const wild = r.lost & LOST.head ? .3 : .05, lead = t * (car ? .8 : .25), x = player.x + (s.pvx ?? 0) * lead + (next(s) - .5) * l * wild, z = player.z + (s.pvz ?? 0) * lead + (next(s) - .5) * l * wild;
   const dx = x - b.x, dy = player.y + up - b.y, dz = z - b.z, k = TUNE.bolt / (Math.hypot(dx, dy, dz) || 1);
-  s.bolts.push({ ...b, vx: dx * k, vy: dy * k, vz: dz * k, t: 0, id: r.id });
-  s.events.push({ type: 'shoot', robot: r, ...b });
+  s.bolts.push({ ...b, vx: dx * k, vy: dy * k, vz: dz * k, t: 0, id: r.id, burn: r.salvo === 1 ? TUNE.quick : TUNE.burn });
+  s.events.push({ type: 'shoot', robot: r, ...b }); s.shotAt = s.t;
 }
 /** The bolts fly on; one that meets the player, a wall or the ground is gone. */
 function fly(s, dt, { player, car, ground, solid }) {
@@ -221,7 +222,7 @@ function fly(s, dt, { player, car, ground, solid }) {
       b.x += b.vx * dt / 2; b.y += b.vy * dt / 2; b.z += b.vz * dt / 2;
       const met = car ? carGap(car, b.x, b.z) < .1 && b.y - player.y < 1.6 : Math.hypot(b.x - player.x, b.z - player.z) < .42 && b.y - player.y < 1.9 && b.y > player.y;
       if (met) {
-        gone = true; s.health = Math.max(0, s.health - TUNE.burn * (car ? .5 : 1)); s.hurtAt = s.t;
+        gone = true; s.health = Math.max(0, s.health - (b.burn ?? TUNE.burn) * (car ? .5 : 1)); s.hurtAt = s.t;
         s.events.push({ type: 'burned', x: b.x, y: b.y, z: b.z, vx: b.vx, vz: b.vz, car: Boolean(car) });
       } else if (solid(b.x, b.z, b.y - 1) || b.y < ground(b.x, b.z, b.y)) { gone = true; s.events.push({ type: 'fizzle', x: b.x, y: b.y, z: b.z }); }
     }
@@ -276,11 +277,23 @@ export function step(s, dt, ctx) {
   // (faster as the count goes up, so a fight that goes on gets harder)
   const heat = Math.min(1, s.broken / 45);
   // (they come running, all of them: the first shots are fired a few seconds later)
-  if (s.warning && s.t >= s.quietTo) { s.warning = false; if (s.on) s.events.push({ type: 'attack' }); queue(s, all, player); for (const r of all) r.wait = TUNE.charge + 3.5 * next(s); }
+  if (s.warning && s.t >= s.quietTo) { s.warning = false; if (s.on) s.events.push({ type: 'attack' }); s.shotAt = s.t + TUNE.charge; queue(s, all, player); for (const r of all) r.wait = TUNE.charge + 3.5 * next(s); }
   if (s.beaten) s.beaten.t += dt;
   const quiet = Boolean(s.beaten) || s.t < s.quietTo;
   let striking = 0, aiming = 0;
   for (const r of all) { if (r.phase === 'strike') striking++; if (r.phase === 'aim') aiming++; }
+  // (nobody has shot for a moment: one does. Not one that still runs to him: one that waits for its turn, or one that has struck him (they only struck
+  // then, before), or one that he outruns; the farthest off of them, so the blows go on. It aims as long as ever)
+  if (s.on && !quiet && !aiming && s.t - s.shotAt > TUNE.lull && (!car || Math.abs(car.speed) < 22)) {
+    let gunner = null, far = 0;
+    for (const r of all) {
+      if (r.phase !== 'hunt' || r.lost & LOST.armR || (r.raid && r.gone) || r.blind > s.t) continue;
+      const d = Math.hypot(player.x - r.x, player.z - r.z); if (d <= far || d > TUNE.shootTo) continue;
+      if ((s.paced && s.t < r.go) || ((r.struck || s.t - r.go > TUNE.late) && d < TUNE.shootFrom)) { gunner = r; far = d; }
+    }
+    if (gunner && ctx.sees?.({ x: gunner.x, y: gunner.y + 1.3, z: gunner.z }, { x: player.x, y: player.y + 1, z: player.z }) === false) gunner.blind = s.t + .5;
+    else if (gunner) { gunner.phase = 'aim'; gunner.t = 0; gunner.fired = 0; gunner.salvo = far > TUNE.shootFrom ? TUNE.shots : 1; aiming++; s.events.push({ type: 'aim', robot: gunner }); }
+  }
   for (const r of all) {
     r.t += dt;
     r.drop = ease(r.drop, (r.lost & LEGS) === LEGS ? TUNE.low : 0, 9, dt);
@@ -331,8 +344,8 @@ export function step(s, dt, ctx) {
     } else if (r.phase === 'aim') {
       // It stands, its arm open and glowing: that is the warning. Then its shots, one after the other.
       face = Math.atan2(dx, -dz);
-      if (r.fired < TUNE.shots && r.t >= TUNE.aim + r.fired * TUNE.between) { r.fired++; shoot(s, r, player, car); }
-      if (r.t >= TUNE.aim + TUNE.shots * TUNE.between + TUNE.after) { r.phase = 'hunt'; r.t = 0; r.wait = TUNE.restMin + (TUNE.restMax - TUNE.restMin) * next(s); }
+      if (r.fired < r.salvo && r.t >= TUNE.aim + r.fired * TUNE.between) { r.fired++; shoot(s, r, player, car); }
+      if (r.t >= TUNE.aim + r.salvo * TUNE.between + TUNE.after) { r.phase = 'hunt'; r.t = 0; r.wait = TUNE.restMin + (TUNE.restMax - TUNE.restMin) * next(s); }
     } else {
       r.wait -= dt;
       const gap = car ? carGap(car, r.x, r.z) : d, near = car ? TUNE.carGap : TUNE.strike;
@@ -351,7 +364,7 @@ export function step(s, dt, ctx) {
         if (r.t >= TUNE.windup + TUNE.rest) { r.phase = 'hunt'; r.t = 0; }
       // (it shoots also while it waits for its turn to run: something always comes at him)
       } else if (r.wait <= 0 && !(r.lost & LOST.armR) && aiming < TUNE.shooters && d > TUNE.shootFrom && d < TUNE.shootTo && (!car || Math.abs(car.speed) < 22) && (ctx.sees?.({ x: r.x, y: r.y + 1.3, z: r.z }, { x: player.x, y: player.y + 1, z: player.z }) ?? true)) {
-        r.phase = 'aim'; r.t = 0; r.fired = 0; aiming++;
+        r.phase = 'aim'; r.t = 0; r.fired = 0; r.salvo = TUNE.shots; aiming++;
         s.events.push({ type: 'aim', robot: r });
       } else if (held(s, r, gap, car)) {
         // (not its turn yet: it stands and stares, and one that is too near still steps back)
