@@ -715,8 +715,8 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   const nearby = main.slice(main.indexOf('function nearbyObjects(point, onFoot = false) {'), main.indexOf('...(multiplayer?.obstacles(point) ?? [])];'));
   assert.ok(nearby.indexOf('...street.nearby(point)') > 0 && nearby.indexOf('...parked.nearby(point)') > nearby.indexOf('...street.nearby(point)'));
   assert.ok(main.includes('body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)],'), 'the rivals meet them too');
-  assert.ok(core.indexOf('if (fleet) obstacles.push(...fleet.nearby(car));') > core.indexOf('let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);'));
-  assert.ok(core.includes('street: harness ? null : (point) => around(point).concat(beachCarBarrier(point)),') && core.includes('const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
+  assert.ok(core.indexOf('if (fleet) obstacles.push(...fleet.nearby(car));') > core.indexOf('let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...(presidio ? presidio.nearby(car) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);'));
+  assert.ok(core.includes('street: harness ? null : (point) => around(point).concat(beachCarBarrier(point)),') && core.includes('const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
   // -- shoved: after the roadside's props, before the race hears of the tick's contacts
   const order = ['street.update(DT, contacts);', 'parked.update(contacts, peopleNear);', 'race.impacts(contacts);'].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], 'main.js step order');
@@ -989,7 +989,7 @@ test('the assisted drive among traffic still keeps the road rules as main.js kee
   assert.ok(core.includes('const stopping = shift ? fareNow.stopping : readRule(near);'));
   assert.ok(core.includes('if (guide && guide.readAt !== tick + 1) readRule(navigation.nearest(car.x, car.z));'));
   // -- what stands near a point, for that clear stretch and for the race's cars
-  assert.ok(core.includes('const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
+  assert.ok(core.includes('const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
   // -- the wait at a red light as the game's dashboard words it
   assert.ok(read('waterfront/instruments.js').includes("export const greenNote = (note, seconds) => [note, 'Green in ' + seconds + ' s'].filter(Boolean).join(' · ');"));
 });
@@ -2572,7 +2572,7 @@ test('the side streets\' kerbs are still streamed round the cab, felt by its tyr
   inOrder(sides, ['return createNeighborhoodCurbs(curbRoads(sideCurbStreets(slice)), world, { route, markings: sideCurbMarkings(slice) });'], 'side-curbs.mjs');
   inOrder(core, [
     'const pavement = sides ? sides.contactWith(curbs.contact) : curbs.contact;',
-    'const curb = pavement(x, z);',
+    'const curb = presidioContact(x, z) || pavement(x, z);',
     'return shore === null ? kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, kerbContact(x, z)) : shore.h;',
     'c.y = meshGroundHeight(world, c.x, c.z) + CONES.lift + kerbContact(c.x, c.z);',
     'car = { ...makeCar(pose.x, pose.z, pose.heading, ground(pose.x, pose.z)), speed };', 'if (start && sides) curbView(sides.reset(car), true);', 'suspension = restingSuspension(wheelSupports(car, tyre));',
@@ -2629,7 +2629,7 @@ test('the aprons, pier floors, decks and platforms under the tyres are still mai
   inOrder(decks, ['return createForecourt(routeCurbs, terrainGround, stoneTop(routeCurbs.segments));'], 'decks.mjs (the forecourt)');
   inOrder(core, [
     'const wheelDeck = (x, z) => southDeck?.(x, z) ?? platform?.(x, z) ?? null;',
-    'const curb = pavement(x, z);', 'const deck = wheelDeck(x, z);', 'return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);',
+    'const curb = presidioContact(x, z) || pavement(x, z);', 'const deck = wheelDeck(x, z);', 'return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);',
     'const forecourt = harness ? null : makeForecourt(curbs, terrainGround);', 'const pierFloor = northPierHeight(terrainGround);',
     'const apron = forecourt?.tireHeight(x, z);', 'if (apron != null) return apron;',
     'const deck = pierFloor(x, z) ?? bluffDeck(x, z);', 'if (deck != null) return deck - ground(x, z) - CURB_BASE_LIFT;',
@@ -2735,7 +2735,7 @@ test('the cab still goes into the bay, bursts, is put back ashore, flashes and s
   ], 'drive-core.mjs');
   inOrder(core, ["street: harness ? null : (point) => around(point).concat(beachCarBarrier(point)),",
     'const beach = harness ? [] : beachCarBarrier(car);',
-    'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
+    'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...(presidio ? presidio.nearby(car) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
     // (main.js nearbyObjects: on the highway's deck or in its tunnel, only what is on the car's own level; the beach's barrier
     // comes after nearbyObjects there)
     'const level = harness ? null : onLevel(car, ground);', 'if (level) obstacles = obstacles.filter((o) => beach.includes(o) || level(o));',
@@ -3391,8 +3391,8 @@ test('the public art is still met and shown as public-art/index.js and loop-gall
   inOrder(core, [
     "const art = harness ? null : context?.publicArt !== undefined ? context.publicArt : context?.roads ? null : slice.publicArt ? createSliceArt(slice.publicArt) : null;",
     'art?.update({ x: car.x, z: car.z });',
-    'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []),',
-    'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
+    'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []),',
+    'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...(presidio ? presidio.nearby(car) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
     'if (art) obstacles.push(...art.nearby(car));',
     'if (fleet) obstacles.push(...fleet.nearby(car));',
   ], 'drive-core.mjs');
@@ -3474,7 +3474,7 @@ test('the south waterfront\'s circles and the market\'s tables are still met as 
   inOrder(main, ['street.reset();', 'southWaterfront.resetLamps();'], 'main.js (restart)');
   // -- the core
   inOrder(core, [
-    'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
+    'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...(presidio ? presidio.nearby(car) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
     'if (south) obstacles.push(...south.nearby(car));',
     'if (!harness) obstacles.push(...stallContacts(tents, car));',
     'if (art) obstacles.push(...art.nearby(car));',
@@ -6570,10 +6570,10 @@ test('the street furniture kit is still met and knocked about as street-furnitur
     'const knocks = harness ? createKnocks() : createKnocks({',
     'knocks.add({',
     'const kit = harness ? null : context?.kit !== undefined ? (context.kit ? createStreetKit(kitItems(context.kit), { knocks }) : null) : context?.roads ? null : slice.kit ? createStreetKit(kitItems(slice.kit), { knocks }) : null;',
-    'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point),',
+    'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point),',
     "if (knocks.knocked(key) && !flung.has(key)) { flung.set(key, null); knockYaw.set(key, item.knock ? -item.heading : item.yaw ?? 0); }",
     'const { at, turn } = knockDrawn(pose, knockYaw.get(key) ?? 0);',
-    'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
+    'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...(presidio ? presidio.nearby(car) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
   ], 'drive-core.mjs');
   assert.deepEqual(missed, [], 'lines of the game or the core that have moved');
 });
@@ -6641,7 +6641,7 @@ test('the Marina harbour\'s walkways and railing still meet the car as harbor-gr
     '?? wharfHeight(x, z) ?? (harbor ? harbor.model.deckAt(x, z) : null);',
     'for (const c of cones) if (!knocks.knocked(c.key) && Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push({ x: c.x, z: c.z, r: CONES.r, person: false, knock: c.key });',
     'if (harbor) out.push(...harbor.nearby(car));',
-    'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point),',
+    'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point),',
     'for (const c of cones) if (!knocks.knocked(c.key) && Math.hypot(point.x - c.x, point.z - c.z) < CONES.reachM) out.push({ x: c.x, z: c.z, r: CONES.r, person: false, knock: c.key });',
     'if (harbor) out.push(...harbor.nearby(point));',
   ], 'drive-core.mjs');
@@ -7128,7 +7128,7 @@ test('the city\'s own places along the drive still hand the car their circles as
     'const asks = [westBluff, lagoonWalk, turnaround, hyde, bakeryCourt, wharfWheels, skyStarBoarding, pier41Plaza, littleEmbarcadero];',
   ], 'core/place-contacts.mjs');
   inOrder(core, [
-    'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
+    'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...(presidio ? presidio.nearby(car) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
     'stepTransit();', 'places?.step(car, DT);', 'residents = streetWalkers ? streetWalkers.step(car, DT) : NO_ONE;',
   ], 'drive-core.mjs (the car)');
   // (the lagoon walk's walkers and West Bluff's shop: stepped once a tick after the transit's riders, the lagoon's first,
@@ -7181,7 +7181,7 @@ test('the city\'s own places along the drive still hand the car their circles as
     'const wharfFloor=(x,z)=>deckY-.0025*Math.max(0,Math.min(105,(x+6777)*.475-(z+1445)*.88));', ...DECK('hutFloor'),
     'const shop = shopVisitor(deckY === undefined ? ground : (x,z)=>deckAt(x,z)??ground(x,z), () => {});', 'const close = shop.nearby({ x, z });',
     'lagoonVisitors = tick(car, car, undefined, dt);', 'shopVisitors = shop.step(car, car, undefined, dt);'], 'core/place-contacts.mjs (the shop)');
-  inOrder(core, ['const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point),'], 'drive-core.mjs (the race)');
+  inOrder(core, ['const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point),'], 'drive-core.mjs (the race)');
   assert.deepEqual(missed, []);
 });
 
@@ -7450,4 +7450,31 @@ test('Aquatic Park\'s people on the drive are life.js\'s: their spots, the walke
     'crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));',
     'aquaticLife?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, car);',
     'jeffersonCrowd?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });'], 'drive-core.mjs (the cove\'s people)');
+});
+
+test('the Presidio\'s Lombard Gate site still meets the car as presidio-frontages/site.mjs and main.js have it', () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const inOrder = (text, lines, what) => {
+    let from = 0;
+    for (const line of lines) { const at = text.indexOf(line, from); assert.ok(at >= 0, `${what}: ${line}`); from = at + 1; }
+  };
+  const main = read('waterfront/main.js'), site = read('waterfront/presidio-frontages/site.mjs'), core = read('visionos/core/drive-core.mjs');
+  // -- main.js: made once on the route's kerbs; first in the kerb contact; its things after the places' and Jefferson Street's
+  inOrder(main, ["import { createPresidioSite, curbRoads, REPLACED_BUILDINGS as presidioReplacements } from './presidio-frontages/site.mjs';",
+    'const { routeCurbs, northSegments } = waterfrontCurbs(northRoute, roads, world, route);',
+    'const presidio = createPresidioSite({ world, roads, routeCurbs });',
+    'const curbs = harborGrade.wrapCurbs({', 'const curb = presidio.contact(x, z) || pavement.contact(x, z);'], 'main.js (made, kerbs)');
+  inOrder(main, ['...littleEmbarcadero.nearby(point), ...street.nearby(point), ...presidio.nearby(point), ...(arguello?.nearby(point) ?? []),'], 'main.js nearbyObjects');
+  // -- the site module: what the core calls, as it is (made from roads, world and the route's kerbs; contact and nearby)
+  inOrder(site, ['export function createPresidioSite({ world, roads, routeCurbs }) {', 'const cuts = routeCurbs ? curbCuts(routeCurbs, roads, world) : [];',
+    'function contact(x, z) {', 'function nearby(car, reach = 12) {',
+    'site, cuts, curbFill, surfaces, contact, surfaceKind, paved, obstacles, nearby, parkedCars, terminusParkedCars,'], 'presidio-frontages/site.mjs');
+  // -- the core: the same module on the slice's world, streets and route kerbs; first in the kerb contact; after the places' things
+  inOrder(core, ["import { createPresidioSite } from '../../waterfront/presidio-frontages/site.mjs';",
+    'const curbs = context?.curbs ?? trimJunctionCurbs(makeCurbs(route, roads, world), { roads, world });',
+    'const presidio = harness ? null : context?.presidio !== undefined ? context.presidio : createPresidioSite({ world, roads, routeCurbs: curbs });',
+    'const presidioContact = presidio ? presidio.contact : () => 0;',
+    'const curb = presidioContact(x, z) || pavement(x, z);',
+    '...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point),',
+    '...(places ? places.nearby(car).filter((o) => !o.person) : []), ...(presidio ? presidio.nearby(car) : []), ...obstaclesNear(car),'], 'drive-core.mjs');
 });

@@ -99,6 +99,7 @@ import { createAirTaxis, AIR_TAXI_ROW, AIR_TAXIS_VIEW } from './air-taxis.mjs';
 import { createSliceArt, ART_LEVELS, ART_REACH_M, LOOP_REACH } from './public-art.mjs';
 import { createSouthContacts, stallContacts, STALLS } from './south-contacts.mjs';
 import { createPlaceContacts } from './place-contacts.mjs';
+import { createPresidioSite } from '../../waterfront/presidio-frontages/site.mjs';
 import { createRunClub } from './run-club.mjs';
 import { createJefferson } from './jefferson.mjs';
 import { createJeffersonCrowd } from './jefferson-crowd.mjs';
@@ -139,7 +140,7 @@ import { makeBikeLane } from '../../waterfront/marina-trail/lane.mjs';
 import { createCoreStreetMap } from './street-map.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 67;
+export const CORE_VERSION = 68;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -809,8 +810,15 @@ export function createDriveCore(source, options = {}) {
   const southDeck = harness ? null : context?.southDeck !== undefined ? context.southDeck : context?.roads ? null : makeSouthDeck(slice);
   const platform = harness ? null : pier39Platform(ground);
   const wheelDeck = (x, z) => southDeck?.(x, z) ?? platform?.(x, z) ?? null;
+  // The Presidio's Lombard Gate site by the park ride (presidio-frontages/site.mjs createPresidioSite, as main.js
+  // makes it): the game's own module over the slice's streets, ground and route kerbs, which build it the same as
+  // the whole city does (presidio.spec-node.mjs holds its kerbs and its things to the game's at every way point). Its kerbs, curb-cut
+  // ramps, planters and store deck come before the route's kerbs (main.js curbs.contact: `presidio.contact(x, z) ||
+  // pavement.contact(x, z)`); its welcome sign, deck edge, lot bollards and campus walls follow the places' things.
+  const presidio = harness ? null : context?.presidio !== undefined ? context.presidio : createPresidioSite({ world, roads, routeCurbs: curbs });
+  const presidioContact = presidio ? presidio.contact : () => 0;
   const deckContact = (x, z) => {
-    const curb = pavement(x, z);
+    const curb = presidioContact(x, z) || pavement(x, z);
     const deck = wheelDeck(x, z);
     return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);
   };
@@ -1939,7 +1947,7 @@ export function createDriveCore(source, options = {}) {
     return out;
   }
   /** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the street furniture kit, the city's places, the roadside, the south waterfront, the market's tables, the public art, the parked cars, the traffic, the streetcars, the cable cars, the kerb cars). */
-  const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];
+  const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];
   // (what a rival meets on the street: the fixtures and props still standing, each solid; only the player's car knocks one over)
   const STANDING = Object.freeze({ speed: 0, lateral: 0 });
   function streetNear(point) {
@@ -2922,9 +2930,10 @@ export function createDriveCore(source, options = {}) {
     // (main.js: `knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person), ...beachCarBarrier(car), ...]))`: Aquatic Park's
     // seating banks and the posts above its sand are a car's obstacles; a knockable is no obstacle, the knocks strike it)
     const beach = harness ? [] : beachCarBarrier(car);
-    // (main.js nearbyObjects: then the places, `...westBluff.nearby(point), ... ...littleEmbarcadero.nearby(point)`, before the
-    // roadside; West Bluff's shop visitor among them is a person, whom the car's list leaves out)
-    let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);
+    // (main.js nearbyObjects: then the places, `...westBluff.nearby(point), ... ...littleEmbarcadero.nearby(point)`, then
+    // `...street.nearby(point), ...presidio.nearby(point)`, before the roadside; West Bluff's shop visitor among them is a
+    // person, whom the car's list leaves out)
+    let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...(presidio ? presidio.nearby(car) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);
     // (main.js nearbyObjects: after the roadside the south waterfront and the market's tables, then the public art, before the parked cars)
     if (south) obstacles.push(...south.nearby(car));
     if (!harness) obstacles.push(...stallContacts(tents, car));
@@ -3762,7 +3771,7 @@ export function createDriveCore(source, options = {}) {
     /** The public art beside the course (core/public-art.mjs createSliceArt: ids, nearby, update, packed), or null. */
     publicArt: art,
     /** The south waterfront's circles (core/south-contacts.mjs createSouthContacts), or null; the market's tents the tables stand at. */
-    southContacts: south, placeContacts: places, stallTents: () => tents,
+    southContacts: south, placeContacts: places, presidio, stallTents: () => tents,
     /** The game's street furniture kit near the drive (core/street-kit.mjs createStreetKit: items, knockable, nearby, near), or null. */
     streetKit: kit,
     /** The Marina run club (core/run-club.mjs createRunClub: step, nearby, people, items, visible, packed), or null. */

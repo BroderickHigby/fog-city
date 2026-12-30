@@ -539,7 +539,7 @@ var FogCityDriveCore = (function(exports) {
 	/** Miter joins on a corridor's sides are at most this many half widths from the centreline. */
 	var MITER_LIMIT = 2;
 	/** Integer cell coordinates packed into one number (as world.ts cellKey). */
-	function cellKey$4(cx, cz) {
+	function cellKey$5(cx, cz) {
 		return (cx + 1048576) * 2097152 + (cz + 1048576);
 	}
 	function polylineOf(kind, closed, pts) {
@@ -578,7 +578,7 @@ var FogCityDriveCore = (function(exports) {
 		const z0 = Math.floor(((az < bz ? az : bz) - pad) / WALL_CELL_M);
 		const z1 = Math.floor(((az > bz ? az : bz) + pad) / WALL_CELL_M);
 		for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
-			const key = cellKey$4(cx, cz);
+			const key = cellKey$5(cx, cz);
 			let l = cells.get(key);
 			if (!l) cells.set(key, l = []);
 			if (l[l.length - 1] !== k) l.push(k);
@@ -661,7 +661,7 @@ var FogCityDriveCore = (function(exports) {
 			for (let cx = c0x - k; cx <= c0x + k; cx++) {
 				const edge = cx === c0x - k || cx === c0x + k;
 				for (let cz = c0z - k; cz <= c0z + k; cz += edge || k === 0 ? 1 : 2 * k) {
-					const l = shore.cells.get(cellKey$4(cx, cz));
+					const l = shore.cells.get(cellKey$5(cx, cz));
 					if (!l) continue;
 					for (const i of l) {
 						const o = i * SHORE_STRIDE;
@@ -697,7 +697,7 @@ var FogCityDriveCore = (function(exports) {
 		const z0 = Math.floor((az < bz ? az : bz) / WALL_CELL_M);
 		const z1 = Math.floor((az > bz ? az : bz) / WALL_CELL_M);
 		for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
-			const l = shore.cells.get(cellKey$4(cx, cz));
+			const l = shore.cells.get(cellKey$5(cx, cz));
 			if (!l) continue;
 			for (const i of l) {
 				if (seen.has(i)) continue;
@@ -764,7 +764,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	/** The line offset d to the right of travel (negative: left), mitred at its bends. */
-	function offsetLine$1(xs, zs, d) {
+	function offsetLine$2(xs, zs, d) {
 		const n = xs.length;
 		const nx = [];
 		const nz = [];
@@ -820,8 +820,8 @@ var FogCityDriveCore = (function(exports) {
 			zs.push(z);
 		}
 		if (xs.length < 2) return null;
-		const right = offsetLine$1(xs, zs, halfW);
-		const left = offsetLine$1(xs, zs, -halfW);
+		const right = offsetLine$2(xs, zs, halfW);
+		const left = offsetLine$2(xs, zs, -halfW);
 		const ring = [];
 		for (let i = 0; i < right.xs.length; i++) ring.push(right.xs[i], right.zs[i]);
 		for (let i = left.xs.length - 1; i >= 0; i--) ring.push(left.xs[i], left.zs[i]);
@@ -860,9 +860,9 @@ var FogCityDriveCore = (function(exports) {
 		for (const key of shore.cells.keys()) {
 			const cx = Math.floor((Math.floor(key / 2097152) - 1048576) * WALL_CELL_M / 300);
 			const cz = Math.floor((key % 2097152 - 1048576) * WALL_CELL_M / 300);
-			for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) coarse.add(cellKey$4(cx + dx, cz + dz));
+			for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) coarse.add(cellKey$5(cx + dx, cz + dz));
 		}
-		const nearShore = (x, z) => coarse.has(cellKey$4(Math.floor(x / 300), Math.floor(z / 300)));
+		const nearShore = (x, z) => coarse.has(cellKey$5(Math.floor(x / 300), Math.floor(z / 300)));
 		for (const e of edges) {
 			const opened = opens(e);
 			if (!opened && !landFreeway(e, shore)) continue;
@@ -1185,7 +1185,7 @@ var FogCityDriveCore = (function(exports) {
 		const cz0 = Math.floor((z - r) / WALL_CELL_M);
 		const cz1 = Math.floor((z + r) / WALL_CELL_M);
 		for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) {
-			const l = walls.cells.get(cellKey$4(cx, cz));
+			const l = walls.cells.get(cellKey$5(cx, cz));
 			if (!l) continue;
 			for (const k of l) if (!out.includes(k)) out.push(k);
 		}
@@ -1845,10 +1845,10 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region src/sim/world.ts
-	var CELL$4 = 50;
+	var CELL$5 = 50;
 	var GROUND_CELL = 250;
 	/** Integer cell coordinates (|c| < 2^20) packed into one number, for allocation-free Map keys. */
-	function cellKey$3(cx, cz) {
+	function cellKey$4(cx, cz) {
 		return (cx + 1048576) * 2097152 + (cz + 1048576);
 	}
 	/** cellKey(ix, iz) -> heightfield when every heightfield sits exactly on its own tile, else null. */
@@ -1860,7 +1860,7 @@ var FogCityDriveCore = (function(exports) {
 			if (!g) continue;
 			const ix = Math.floor(g.x0 / T);
 			const iz = Math.floor(g.z0 / T);
-			const key = cellKey$3(ix, iz);
+			const key = cellKey$4(ix, iz);
 			if (g.x0 !== ix * T || g.z0 !== iz * T || (g.nx - 1) * g.cellSizeM !== T || (g.nz - 1) * g.cellSizeM !== T || out.has(key)) return null;
 			out.set(key, g);
 		}
@@ -1896,8 +1896,8 @@ var FogCityDriveCore = (function(exports) {
 				if (z < minZ) minZ = z;
 				if (z > maxZ) maxZ = z;
 			}
-			for (let cx = Math.floor(minX / CELL$4); cx <= Math.floor(maxX / CELL$4); cx++) for (let cz = Math.floor(minZ / CELL$4); cz <= Math.floor(maxZ / CELL$4); cz++) {
-				const key = cellKey$3(cx, cz);
+			for (let cx = Math.floor(minX / CELL$5); cx <= Math.floor(maxX / CELL$5); cx++) for (let cz = Math.floor(minZ / CELL$5); cz <= Math.floor(maxZ / CELL$5); cz++) {
+				const key = cellKey$4(cx, cz);
 				let list = cells.get(key);
 				let boxes = boxLists.get(key);
 				if (!list || !boxes) {
@@ -1932,7 +1932,7 @@ var FogCityDriveCore = (function(exports) {
 			const x1 = g.x0 + (g.nx - 1) * g.cellSizeM;
 			const z1 = g.z0 + (g.nz - 1) * g.cellSizeM;
 			for (let gx = Math.floor(g.x0 / GROUND_CELL); gx <= Math.floor(x1 / GROUND_CELL); gx++) for (let gz = Math.floor(g.z0 / GROUND_CELL); gz <= Math.floor(z1 / GROUND_CELL); gz++) {
-				const key = cellKey$3(gx, gz);
+				const key = cellKey$4(gx, gz);
 				let list = groundIndex.get(key);
 				if (!list) groundIndex.set(key, list = []);
 				list.push(t);
@@ -1966,8 +1966,8 @@ var FogCityDriveCore = (function(exports) {
 	function groundWater(world, x, z) {
 		let g;
 		const tg = world.tileGround;
-		if (tg) g = tg.get(cellKey$3(Math.floor(x / 500), Math.floor(z / 500)));
-		else for (const t of world.groundIndex.get(cellKey$3(Math.floor(x / GROUND_CELL), Math.floor(z / GROUND_CELL))) ?? []) {
+		if (tg) g = tg.get(cellKey$4(Math.floor(x / 500), Math.floor(z / 500)));
+		else for (const t of world.groundIndex.get(cellKey$4(Math.floor(x / GROUND_CELL), Math.floor(z / GROUND_CELL))) ?? []) {
 			const h = t.ground;
 			if (h && x >= h.x0 && z >= h.z0 && x <= h.x0 + (h.nx - 1) * h.cellSizeM && z <= h.z0 + (h.nz - 1) * h.cellSizeM) {
 				g = h;
@@ -1994,18 +1994,18 @@ var FogCityDriveCore = (function(exports) {
 	/** Buildings whose bounding cells overlap the square of half-size r around (x, z). Deterministic order. */
 	function nearbyBuildings(world, x, z, r) {
 		const out = [];
-		const cx0 = Math.floor((x - r) / CELL$4);
-		const cx1 = Math.floor((x + r) / CELL$4);
-		const cz0 = Math.floor((z - r) / CELL$4);
-		const cz1 = Math.floor((z + r) / CELL$4);
+		const cx0 = Math.floor((x - r) / CELL$5);
+		const cx1 = Math.floor((x + r) / CELL$5);
+		const cz0 = Math.floor((z - r) / CELL$5);
+		const cz1 = Math.floor((z + r) / CELL$5);
 		if (cx0 === cx1 && cz0 === cz1) {
-			const list = world.cells.get(cellKey$3(cx0, cz0));
+			const list = world.cells.get(cellKey$4(cx0, cz0));
 			if (!list) return out;
 			if (distinctIds(list)) return list.slice();
 		}
 		const seen = /* @__PURE__ */ new Set();
 		for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) {
-			const list = world.cells.get(cellKey$3(cx, cz));
+			const list = world.cells.get(cellKey$4(cx, cz));
 			if (!list) continue;
 			for (const b of list) {
 				if (seen.has(b.id)) continue;
@@ -2063,15 +2063,15 @@ var FogCityDriveCore = (function(exports) {
 		if (tg) {
 			const ix = Math.floor(x / 500);
 			const iz = Math.floor(z / 500);
-			let g = tg.get(cellKey$3(ix, iz));
+			let g = tg.get(cellKey$4(ix, iz));
 			if (!g) {
 				const onX = x === ix * 500;
 				const onZ = z === iz * 500;
-				g = (onX ? tg.get(cellKey$3(ix - 1, iz)) : void 0) ?? (onZ ? tg.get(cellKey$3(ix, iz - 1)) : void 0) ?? (onX && onZ ? tg.get(cellKey$3(ix - 1, iz - 1)) : void 0);
+				g = (onX ? tg.get(cellKey$4(ix - 1, iz)) : void 0) ?? (onZ ? tg.get(cellKey$4(ix, iz - 1)) : void 0) ?? (onX && onZ ? tg.get(cellKey$4(ix - 1, iz - 1)) : void 0);
 			}
 			return g ?? null;
 		}
-		const candidates = world.groundIndex.get(cellKey$3(Math.floor(x / GROUND_CELL), Math.floor(z / GROUND_CELL)));
+		const candidates = world.groundIndex.get(cellKey$4(Math.floor(x / GROUND_CELL), Math.floor(z / GROUND_CELL)));
 		if (!candidates) return null;
 		for (const t of candidates) {
 			const g = t.ground;
@@ -2106,7 +2106,7 @@ var FogCityDriveCore = (function(exports) {
 		if (world.level) h = world.level(x, z, feet, h);
 		const lim = feet + ROOF_STEP_M;
 		if (lim <= h) return h;
-		const key = cellKey$3(Math.floor(x / CELL$4), Math.floor(z / CELL$4));
+		const key = cellKey$4(Math.floor(x / CELL$5), Math.floor(z / CELL$5));
 		const list = world.cells.get(key);
 		if (!list) return h;
 		const bb = world.cellBoxes.get(key);
@@ -2197,8 +2197,8 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function circleBlocked(world, x, z, r) {
 		const r2 = r * r;
-		for (let cx = Math.floor((x - r) / CELL$4); cx <= Math.floor((x + r) / CELL$4); cx++) for (let cz = Math.floor((z - r) / CELL$4); cz <= Math.floor((z + r) / CELL$4); cz++) {
-			const key = cellKey$3(cx, cz);
+		for (let cx = Math.floor((x - r) / CELL$5); cx <= Math.floor((x + r) / CELL$5); cx++) for (let cz = Math.floor((z - r) / CELL$5); cz <= Math.floor((z + r) / CELL$5); cz++) {
+			const key = cellKey$4(cx, cz);
 			const list = world.cells.get(key);
 			if (!list) continue;
 			const bb = world.cellBoxes.get(key);
@@ -2222,8 +2222,8 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function circleBlockedBand(world, x, z, r, bottom, top) {
 		const r2 = r * r;
-		for (let cx = Math.floor((x - r) / CELL$4); cx <= Math.floor((x + r) / CELL$4); cx++) for (let cz = Math.floor((z - r) / CELL$4); cz <= Math.floor((z + r) / CELL$4); cz++) {
-			const key = cellKey$3(cx, cz);
+		for (let cx = Math.floor((x - r) / CELL$5); cx <= Math.floor((x + r) / CELL$5); cx++) for (let cz = Math.floor((z - r) / CELL$5); cz <= Math.floor((z + r) / CELL$5); cz++) {
+			const key = cellKey$4(cx, cz);
 			const list = world.cells.get(key);
 			if (!list) continue;
 			const bb = world.cellBoxes.get(key);
@@ -3938,7 +3938,7 @@ var FogCityDriveCore = (function(exports) {
 			const p = list[i];
 			if (byId.has(p.id)) continue;
 			byId.set(p.id, p);
-			const k = cellKey$3(Math.floor(p.x / 16), Math.floor(p.z / 16));
+			const k = cellKey$4(Math.floor(p.x / 16), Math.floor(p.z / 16));
 			let l = cells.get(k);
 			if (!l) cells.set(k, l = []);
 			l.push(i);
@@ -3955,7 +3955,7 @@ var FogCityDriveCore = (function(exports) {
 	function propsNear(world, x, z, r) {
 		const idx = propIndex(world);
 		const out = [];
-		for (let cx = Math.floor((x - r) / 16); cx <= Math.floor((x + r) / 16); cx++) for (let cz = Math.floor((z - r) / 16); cz <= Math.floor((z + r) / 16); cz++) for (const i of idx.cells.get(cellKey$3(cx, cz)) ?? []) {
+		for (let cx = Math.floor((x - r) / 16); cx <= Math.floor((x + r) / 16); cx++) for (let cz = Math.floor((z - r) / 16); cz <= Math.floor((z + r) / 16); cz++) for (const i of idx.cells.get(cellKey$4(cx, cz)) ?? []) {
 			const p = idx.list[i];
 			if ((p.x - x) * (p.x - x) + (p.z - z) * (p.z - z) <= r * r) out.push(i);
 		}
@@ -7288,11 +7288,11 @@ var FogCityDriveCore = (function(exports) {
 	var sidewalkWidth = (street, nz) => street === "Marina Blvd" && nz < -.45 ? MARINA_WALK_WIDTH : CURB_WIDTH;
 	var STEP$3 = CURB_STEP;
 	var WIDTH$1 = CURB_WIDTH;
-	var CELL$3 = 16;
-	var curbCellKey = (x, z) => Math.floor(x / CELL$3) + "," + Math.floor(z / CELL$3);
+	var CELL$4 = 16;
+	var curbCellKey = (x, z) => Math.floor(x / CELL$4) + "," + Math.floor(z / CELL$4);
 	var key$6 = curbCellKey;
 	function insertCurbCell(grid, box, item) {
-		for (let x = Math.floor(box[0] / CELL$3); x <= Math.floor(box[2] / CELL$3); x++) for (let z = Math.floor(box[1] / CELL$3); z <= Math.floor(box[3] / CELL$3); z++) {
+		for (let x = Math.floor(box[0] / CELL$4); x <= Math.floor(box[2] / CELL$4); x++) for (let z = Math.floor(box[1] / CELL$4); z <= Math.floor(box[3] / CELL$4); z++) {
 			const k = x + "," + z, bin = grid.get(k);
 			if (bin) bin.push(item);
 			else grid.set(k, [item]);
@@ -20373,7 +20373,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/south-waterfront/landing-parking.mjs
-	var rows$1 = [
+	var rows$2 = [
 		[[-130.56, -272.88], [-22.44, -352.25]],
 		[[-130.88, -257.25], [-90.88, -285.69]],
 		[[-30.88, -331.31], [-9.94, -346.31]],
@@ -20381,7 +20381,7 @@ var FogCityDriveCore = (function(exports) {
 		[[-63.69, -338.5], [-18.69, -371.31]]
 	];
 	function forEachBay(visit) {
-		rows$1.forEach(([[ax, az], [bx, bz]], row) => {
+		rows$2.forEach(([[ax, az], [bx, bz]], row) => {
 			const dx = bx - ax, dz = bz - az;
 			const bays = Math.floor(Math.hypot(dx, dz) / 2.75);
 			const heading = Math.atan2(dx, -dz);
@@ -35918,7 +35918,7 @@ var FogCityDriveCore = (function(exports) {
 	function grid$3(state, active, guests) {
 		const cells = /* @__PURE__ */ new Map();
 		const add = (w) => {
-			const k = cellKey$2(Math.floor(w.x / 3), Math.floor(w.z / 3));
+			const k = cellKey$3(Math.floor(w.x / 3), Math.floor(w.z / 3));
 			let c = cells.get(k);
 			if (!c) cells.set(k, c = []);
 			c.push(w);
@@ -35928,11 +35928,11 @@ var FogCityDriveCore = (function(exports) {
 		if (state.passenger?.visible) add(state.passenger);
 		return cells;
 	}
-	var cellKey$2 = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
+	var cellKey$3 = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
 	function near$1(cells, x, z, fn) {
 		const cx = Math.floor(x / 3), cz = Math.floor(z / 3);
 		for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-			const c = cells.get(cellKey$2(cx + i, cz + j));
+			const c = cells.get(cellKey$3(cx + i, cz + j));
 			if (c) for (const o of c) fn(o);
 		}
 	}
@@ -38733,8 +38733,8 @@ var FogCityDriveCore = (function(exports) {
 	var maxZ = Math.max(...cells$1.map((c) => c.bounds[3]));
 	var GRID_M = 2;
 	var cols = Math.floor((maxX - minX) / GRID_M) + 1;
-	var rows = Math.floor((maxZ - minZ) / GRID_M) + 1;
-	var grid$2 = Array.from({ length: cols * rows }, () => []);
+	var rows$1 = Math.floor((maxZ - minZ) / GRID_M) + 1;
+	var grid$2 = Array.from({ length: cols * rows$1 }, () => []);
 	cells$1.forEach((cell, k) => {
 		const [x0, z0, x1, z1] = cell.bounds;
 		for (let i = Math.floor((x0 - minX) / GRID_M); i <= Math.floor((x1 - minX) / GRID_M); i++) for (let j = Math.floor((z0 - minZ) / GRID_M); j <= Math.floor((z1 - minZ) / GRID_M); j++) grid$2[j * cols + i].push(k);
@@ -69206,7 +69206,7 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/highway/index.mjs
 	var lines = LINES$2;
 	var cells = null;
-	var CELL$2 = 20;
+	var CELL$3 = 20;
 	var EDGE = .6;
 	/** Pieces between two stations. */
 	function pieces() {
@@ -69237,14 +69237,14 @@ var FogCityDriveCore = (function(exports) {
 			cells = /* @__PURE__ */ new Map();
 			for (const p of pieces()) {
 				const w = Math.max(p.left, p.right) + 1, x1 = p.x + p.dx * p.l, z1 = p.z + p.dz * p.l;
-				for (let cx = Math.floor((Math.min(p.x, x1) - w) / CELL$2); cx <= Math.floor((Math.max(p.x, x1) + w) / CELL$2); cx++) for (let cz = Math.floor((Math.min(p.z, z1) - w) / CELL$2); cz <= Math.floor((Math.max(p.z, z1) + w) / CELL$2); cz++) {
+				for (let cx = Math.floor((Math.min(p.x, x1) - w) / CELL$3); cx <= Math.floor((Math.max(p.x, x1) + w) / CELL$3); cx++) for (let cz = Math.floor((Math.min(p.z, z1) - w) / CELL$3); cz <= Math.floor((Math.max(p.z, z1) + w) / CELL$3); cz++) {
 					let list = cells.get(key$3(cx, cz));
 					if (!list) cells.set(key$3(cx, cz), list = []);
 					list.push(p);
 				}
 			}
 		}
-		return cells.get(key$3(Math.floor(x / CELL$2), Math.floor(z / CELL$2)));
+		return cells.get(key$3(Math.floor(x / CELL$3), Math.floor(z / CELL$3)));
 	}
 	/** How far above its feet a body can step up, as on a roof (src/sim/world.ts ROOF_STEP_M). */
 	var STEP_UP = .5;
@@ -70312,7 +70312,7 @@ var FogCityDriveCore = (function(exports) {
 				az + (dz1 - az) * ka
 			];
 			for (let cx = Math.floor(x0 / BUILDING_CELL); cx <= Math.floor(x1 / BUILDING_CELL); cx++) for (let cz = Math.floor(z0 / BUILDING_CELL); cz <= Math.floor(z1 / BUILDING_CELL); cz++) {
-				const k = cellKey$3(cx, cz), list = world.cells.get(k), bb = world.cellBoxes.get(k);
+				const k = cellKey$4(cx, cz), list = world.cells.get(k), bb = world.cellBoxes.get(k);
 				if (!list) continue;
 				for (let i = 0; i < list.length; i++) {
 					if (bb[i * 4] > x1 || bb[i * 4 + 2] < x0 || bb[i * 4 + 1] > z1 || bb[i * 4 + 3] < z0) continue;
@@ -70694,7 +70694,9 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** Heap per live strip (record, contact bins, chunk share), measured in Node 26 on 2026-11-26; the mesh's GPU copy is extra (324 bytes). */
 	var BYTES_PER_SEGMENT = 1050;
-	var LOT_NORTH_V = [
+	//#endregion
+	//#region waterfront/presidio/old-mason-parking.mjs
+	var outline$1 = [
 		[
 			-1793,
 			-5519,
@@ -70735,12 +70737,169 @@ var FogCityDriveCore = (function(exports) {
 			-5523.5,
 			-5464.5
 		]
-	][0][0];
+	];
+	var LOT_NORTH_V = outline$1[0][0];
 	var westDrive = Object.freeze({
 		u: -5516,
 		half: 3.5,
 		kerbV: -1799.6
 	});
+	var rows = [
+		[
+			-1788.6,
+			5.25,
+			0,
+			[[-5508, -5481], [-5451, -5428]]
+		],
+		[
+			-1774,
+			-5.25,
+			0,
+			[[-5504, -5486], [-5480, -5432]]
+		],
+		[
+			-1773.9,
+			5.25,
+			0,
+			[[-5504, -5486], [-5480, -5432]]
+		],
+		[
+			-1757.8,
+			-5.25,
+			0,
+			[[-5506, -5446], [-5438, -5430]]
+		],
+		[
+			-1757.7,
+			5.25,
+			0,
+			[[-5506, -5446], [-5438, -5430]]
+		],
+		[
+			-1740.1,
+			-5.2,
+			0,
+			[
+				[-5508, -5476],
+				[-5463, -5448],
+				[-5435, -5428]
+			]
+		],
+		[
+			-1737.6,
+			5.2,
+			0,
+			[
+				[-5508, -5476],
+				[-5463, -5448],
+				[-5435, -5428]
+			]
+		],
+		[
+			-1720.8,
+			-4.7,
+			1.9,
+			[[-5507, -5445]]
+		],
+		[
+			-1720.7,
+			4.7,
+			-1.9,
+			[[-5507, -5445]]
+		],
+		[
+			-1706,
+			-5.1,
+			0,
+			[[-5510, -5465]]
+		]
+	];
+	var islands = [
+		[
+			-5509,
+			-5505,
+			-1777.6,
+			-1771.4
+		],
+		[
+			-5486,
+			-5481,
+			-1777,
+			-1771.2
+		],
+		[
+			-5510.8,
+			-5506.5,
+			-1761.9,
+			-1753.6
+		],
+		[
+			-5445.8,
+			-5441,
+			-1761.7,
+			-1754.5
+		],
+		[
+			-5474.8,
+			-5464.1,
+			-1744,
+			-1738.4
+		],
+		[
+			-5442,
+			-5436,
+			-1742.6,
+			-1737.1
+		],
+		[
+			-5511.6,
+			-5507.4,
+			-1723.9,
+			-1717.1
+		]
+	];
+	function oldMasonParking(fromUV) {
+		const boundary = outline$1.map(([v, west]) => fromUV(west, v)).concat(outline$1.map(([v, , east]) => fromUV(east, v)).reverse());
+		const stripes = [], stalls = [];
+		for (const [row, [head, depth, lean, runs]] of rows.entries()) {
+			const pitch = lean ? 3.15 : 2.72;
+			const [dx, dz] = fromUV(-lean, -depth);
+			const heading = Math.atan2(dx, -dz);
+			for (const [start, end] of runs) {
+				const count = Math.floor((end - start) / pitch);
+				for (let i = 0; i <= count; i++) {
+					const u = start + i * pitch, v = head + depth / 2;
+					stripes.push([fromUV(u, head), fromUV(u + lean, head + depth)]);
+					if (i === count) break;
+					const center = u + (pitch + lean) / 2, [x, z] = fromUV(center, v);
+					stalls.push({
+						id: "mason-" + row + "-" + start + "-" + i,
+						row,
+						u: center,
+						v,
+						x,
+						z,
+						heading
+					});
+				}
+			}
+		}
+		return {
+			boundary,
+			stripes,
+			stalls,
+			planters: islands.map(([lo, hi, front, rear]) => [
+				fromUV(lo + .8, front),
+				fromUV(hi - .8, front),
+				fromUV(hi, front + .8),
+				fromUV(hi, rear - .8),
+				fromUV(hi - .8, rear),
+				fromUV(lo + .8, rear),
+				fromUV(lo, rear - .8),
+				fromUV(lo, front + .8)
+			])
+		};
+	}
 	//#endregion
 	//#region waterfront/presidio-frontages/site.mjs
 	var T = Math.atan2(-1038.01 + 1028.25, -4840.27 + 4900.76);
@@ -70755,11 +70914,19 @@ var FogCityDriveCore = (function(exports) {
 	var toUV = (x, z) => [x * C$4 + z * S$2, -x * S$2 + z * C$4];
 	/** Aligned frame (u, v) to the project frame [x, z]. */
 	var fromUV = (u, v) => [u * C$4 - v * S$2, u * S$2 + v * C$4];
-	Object.freeze({
+	/** Compass bearing (radians clockwise from north) of the aligned +u and +v directions. */
+	var BEARING = Object.freeze({
 		east: Math.atan2(C$4, -S$2),
 		south: Math.atan2(-S$2, -C$4)
 	});
 	var r2 = (v) => Math.round(v * 100) / 100;
+	/** The four corners of an aligned rectangle, project frame, clockwise on the map. */
+	var rectRing = ([u0, u1], [v0, v1]) => [
+		fromUV(u0, v0),
+		fromUV(u1, v0),
+		fromUV(u1, v1),
+		fromUV(u0, v1)
+	].map(([x, z]) => [r2(x), r2(z)]);
 	Object.freeze({
 		footprints: "DataSF Building Footprints (ynuv-fyni), records 201006.0000173 and 201006.0000910, as in public/tiles/sf/world.colliders.bin",
 		complex: "Presidio Trust, \"New Seven-Building Campus Leasing Opportunity at Presidio\", 2021-04-15 (1180 Old Mason St, seven wood-frame warehouses, 1917)",
@@ -70770,12 +70937,19 @@ var FogCityDriveCore = (function(exports) {
 		fetched: "2026-11-26"
 	});
 	Object.freeze(["sf-8c2d1100ba94"]);
-	Object.freeze([
+	/** DataSF records whose baked city mesh the frontages replace (hide them; keep their colliders). */
+	var REPLACED_BUILDINGS = Object.freeze([
 		"201006.0000173",
 		"201006.0000910",
 		"201006.0006616"
 	]);
-	Object.freeze([
+	/**
+	* The seven warehouses and their links, aligned rectangles [u0, u1] x [v0, v1] read from the
+	* footprint vertices (v -1795.5 is the shared north wall line, v -1774.6 the internal seam,
+	* v -1754.5 the south wall line). ridge/eave: absolute heights; topY of the footprint record
+	* is the ridge. Gable roofs run along u.
+	*/
+	var WAREHOUSES = Object.freeze([
 		{
 			id: "block1-north",
 			number: "1185",
@@ -70844,7 +71018,7 @@ var FogCityDriveCore = (function(exports) {
 		...w,
 		eave: w.ridge - (w.number === "1184" ? 3.7 : 2.9)
 	}));
-	Object.freeze([
+	var CRISSY_CAMPUS = Object.freeze([
 		{
 			id: "historic-center",
 			u: [-5239.09, -5206.97],
@@ -70870,7 +71044,8 @@ var FogCityDriveCore = (function(exports) {
 			across: true
 		}
 	]);
-	Object.freeze([
+	/** Low flat-roofed links on the same footprint records. */
+	var LINKS = Object.freeze([
 		{
 			id: "store-entry",
 			record: "201006.0000173",
@@ -70894,7 +71069,8 @@ var FogCityDriveCore = (function(exports) {
 			top: 3.6
 		}
 	]);
-	Object.freeze({
+	/** The store: a fictional name on the real storefront at 1188 (no real name or mark is used). */
+	var STORE = Object.freeze({
 		name: "FAST PET",
 		tagline: "FEED  ·  SUPPLIES  ·  SELF-SERVE DOG WASH",
 		number: "1188",
@@ -70917,7 +71093,8 @@ var FogCityDriveCore = (function(exports) {
 			y: [4.05, 5.15]
 		})
 	});
-	Object.freeze({
+	/** Paved lot areas (aligned rectangles): the beach strip and the two blocks south of it. */
+	var LOT = Object.freeze({
 		strip: Object.freeze({
 			u: [-4930, -4618],
 			v: [-1962, -1943.5]
@@ -70952,7 +71129,12 @@ var FogCityDriveCore = (function(exports) {
 			.15
 		])
 	});
-	Object.freeze([Object.freeze({
+	/**
+	* The two drives from Mason St to the lot: the DataSF edge that joins Mason St, its Mason St
+	* node and the NAIP centreline of the real drive (u). Both are already drawn as road ribbons
+	* by the shipped tiles; the route curb leaves a gap at each.
+	*/
+	var DRIVES = Object.freeze([Object.freeze({
 		id: "east",
 		edge: "c19784001",
 		node: "n51533000",
@@ -71036,11 +71218,12 @@ var FogCityDriveCore = (function(exports) {
 	var local$1 = ([lon, lat]) => [r2((lon + 122.3937) * 88075.7734), r2(-(lat - 37.7955) * 110992.5853)];
 	/** East Crissy Trail (NPS 16141), project frame, gate end first. */
 	var EAST_CRISSY_TRAIL = Object.freeze(NPS_EAST_CRISSY.map(local$1));
-	Object.freeze({
+	var NPS_TRAIL_LINES = Object.freeze({
 		bayTrail: NPS_BAY_TRAIL.map(local$1),
 		eastCrissy: EAST_CRISSY_TRAIL
 	});
-	Object.freeze({
+	/** The Bay Trail band behind the Mason St north curb strip: offsets from the street centre (m). */
+	var BAY_TRAIL = Object.freeze({
 		inner: 8.05,
 		outer: 11.55,
 		edges: Object.freeze([
@@ -71053,17 +71236,792 @@ var FogCityDriveCore = (function(exports) {
 		westU: -4959,
 		eastU: -4593.6
 	});
-	Object.freeze({
+	/** The welcome sign on the north verge just past Lyon St and Yacht Rd, facing westbound traffic. */
+	var WELCOME = Object.freeze({
 		u: -4604,
 		v: -1829,
 		length: 4.8,
 		depth: .7,
 		face: Math.PI / 7
 	});
-	Object.freeze({
+	function ringArea$1(ring) {
+		let a = 0;
+		for (let i = 0; i < ring.length; i++) {
+			const [x1, z1] = ring[i], [x2, z2] = ring[(i + 1) % ring.length];
+			a += x1 * z2 - x2 * z1;
+		}
+		return a / 2;
+	}
+	/** A polyline offset to one side by d (positive: left of travel in the x-z plane). */
+	function offsetLine$1(points, d) {
+		return points.map((p, i) => {
+			const a = points[Math.max(0, i - 1)], b = points[Math.min(points.length - 1, i + 1)];
+			const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+			return [p[0] + dz / l * d, p[1] - dx / l * d];
+		});
+	}
+	/** Points every `step` metres along a polyline (ends included). */
+	function resample$2(points, step) {
+		const out = [points[0]];
+		let carry = 0;
+		for (let i = 1; i < points.length; i++) {
+			const [ax, az] = points[i - 1], [bx, bz] = points[i], l = Math.hypot(bx - ax, bz - az);
+			let t = step - carry;
+			while (t < l) {
+				out.push([ax + (bx - ax) * t / l, az + (bz - az) * t / l]);
+				t += step;
+			}
+			carry = l - (t - step);
+		}
+		const last = points.at(-1);
+		if (Math.hypot(out.at(-1)[0] - last[0], out.at(-1)[1] - last[1]) > .2) out.push(last);
+		return out;
+	}
+	/** A band polygon between two offsets of a centre line, as one ring. */
+	function band(centre, inner, outer) {
+		return [...offsetLine$1(centre, inner), ...offsetLine$1(centre, outer).reverse()].map(([x, z]) => [r2(x), r2(z)]);
+	}
+	/** The Mason St centre from the Marina Gate west, gate first, from the (corrected) road graph. */
+	function masonCentre(roads) {
+		const byId = new Map(roads.edges.map((e) => [e.id, e]));
+		let at = "n27027000";
+		const pts = [];
+		for (const id of BAY_TRAIL.edges) {
+			const e = byId.get(id);
+			if (!e) throw new Error(`presidio-frontages: ${id} is missing from roads`);
+			const reverse = e.b === at;
+			if (!reverse && e.a !== at) throw new Error(`presidio-frontages: ${id} does not continue from ${at}`);
+			const p = reverse ? e.points.slice().reverse() : e.points;
+			for (const q of pts.length ? p.slice(1) : p) pts.push([q[0], q[1]]);
+			at = reverse ? e.a : e.b;
+		}
+		return pts;
+	}
+	/** The Mason St centre clipped to aligned u in [u0, u1], resampled every `step` m, east to west. */
+	function masonBetween(roads, u0, u1, step = 2) {
+		return resample$2(resample$2(masonCentre(roads), .5).filter(([x, z]) => {
+			const u = toUV(x, z)[0];
+			return u >= u0 && u <= u1;
+		}), step);
+	}
+	/** Every drawn and physical part, in the project frame. Pure; the same call gives the same site. */
+	function presidioSite(roads) {
+		const buildings = WAREHOUSES.map((w) => {
+			let ring = rectRing(w.u, w.v);
+			if (w.chamfer) {
+				const [cu, cv] = w.chamfer;
+				ring = [
+					fromUV(w.u[0], w.v[0]),
+					fromUV(w.u[1], w.v[0]),
+					fromUV(w.u[1], cv),
+					fromUV(cu, w.v[1]),
+					fromUV(w.u[0], w.v[1])
+				].map(([x, z]) => [r2(x), r2(z)]);
+			}
+			return {
+				...w,
+				ring,
+				roofRing: rectRing(w.u, w.v)
+			};
+		});
+		const links = LINKS.map((l) => ({
+			...l,
+			ring: rectRing(l.u, l.v)
+		}));
+		const lot = {
+			strip: rectRing(LOT.strip.u, LOT.strip.v),
+			central: rectRing(LOT.central.u, LOT.central.v),
+			west: rectRing(LOT.west.u, LOT.west.v),
+			island: rectRing(LOT.island.u, LOT.island.v)
+		};
+		const stalls = [];
+		const { pitch } = LOT;
+		for (const [row, [v0, v1]] of Object.entries(LOT.rows)) for (let u = LOT.strip.u[0] + 1; u + pitch <= LOT.strip.u[1] - 1; u += pitch) {
+			const uc = u + pitch / 2;
+			if (row === "south" && LOT.openings.some(([a, b]) => uc + pitch / 2 > a && uc - pitch / 2 < b)) continue;
+			const [x, z] = fromUV(uc, (v0 + v1) / 2);
+			stalls.push({
+				id: `${row}:${stalls.length}`,
+				row,
+				u: r2(uc),
+				x: r2(x),
+				z: r2(z),
+				heading: row === "north" ? BEARING.south + Math.PI : BEARING.south,
+				width: pitch,
+				depth: v1 - v0
+			});
+		}
+		const stripes = [];
+		for (const [row, [v0, v1]] of Object.entries(LOT.rows)) {
+			const us = stalls.filter((s) => s.row === row).flatMap((s) => [r2(s.u - pitch / 2), r2(s.u + pitch / 2)]);
+			for (const u of [...new Set(us)]) stripes.push([fromUV(u, v0), fromUV(u, v1)].map(([x, z]) => [r2(x), r2(z)]));
+		}
+		const curbLines = [];
+		{
+			const [v, width, height] = LOT.beachCurb;
+			curbLines.push({
+				id: "beach-curb",
+				u: LOT.strip.u,
+				v,
+				a: fromUV(LOT.strip.u[0], v),
+				b: fromUV(LOT.strip.u[1], v),
+				width,
+				height
+			});
+		}
+		const centre = masonBetween(roads, BAY_TRAIL.westU, BAY_TRAIL.eastU);
+		const trail = band(centre, -BAY_TRAIL.inner, -BAY_TRAIL.outer);
+		const trailSides = {
+			inner: offsetLine$1(centre, -BAY_TRAIL.inner),
+			outer: offsetLine$1(centre, -BAY_TRAIL.outer)
+		};
+		const trailCentre = offsetLine$1(centre, -(BAY_TRAIL.inner + BAY_TRAIL.outer) / 2).map(([x, z]) => [r2(x), r2(z)]);
+		const gateLink = [trailCentre[0], NPS_TRAIL_LINES.bayTrail.at(-1)];
+		const gateLinkSides = {
+			inner: offsetLine$1(resample$2(gateLink, 2), 1.75),
+			outer: offsetLine$1(resample$2(gateLink, 2), -1.75)
+		};
+		const crissyEnd = EAST_CRISSY_TRAIL.findIndex(([x, z]) => toUV(x, z)[1] < LOT.strip.v[1]);
+		let crissy = EAST_CRISSY_TRAIL.slice(0, crissyEnd < 0 ? void 0 : crissyEnd);
+		if (crissyEnd > 0) {
+			const [ax, az] = EAST_CRISSY_TRAIL[crissyEnd - 1], [bx, bz] = EAST_CRISSY_TRAIL[crissyEnd];
+			const va = toUV(ax, az)[1], vb = toUV(bx, bz)[1], t = (LOT.strip.v[1] + .3 - va) / (vb - va);
+			crissy = [...crissy, [r2(ax + (bx - ax) * t), r2(az + (bz - az) * t)]];
+		}
+		const crissyBand = band(crissy, 1.25, -1.25);
+		const crissySides = {
+			inner: offsetLine$1(resample$2(crissy, 2), 1.25),
+			outer: offsetLine$1(resample$2(crissy, 2), -1.25)
+		};
+		const deck = rectRing(STORE.deck.u, STORE.deck.v);
+		const welcome = (() => {
+			const [x, z] = fromUV(WELCOME.u, WELCOME.v);
+			const heading = BEARING.east + WELCOME.face;
+			return {
+				x: r2(x),
+				z: r2(z),
+				heading,
+				length: WELCOME.length,
+				depth: WELCOME.depth
+			};
+		})();
+		return {
+			terminusLot: oldMasonParking(fromUV),
+			buildings,
+			links,
+			lot,
+			stalls,
+			stripes,
+			curbLines,
+			trail,
+			trailSides,
+			trailCentre,
+			gateLink,
+			gateLinkSides,
+			crissy,
+			crissyBand,
+			crissySides,
+			deck,
+			welcome,
+			drives: DRIVES
+		};
+	}
+	/** The route-end drive surface without the curb data (the kerb is 5.7 m off the node). */
+	function routeEndDriveRing(roads) {
+		const node = (roads.nodes ?? []).find((n) => n.id === ROUTE_END.node);
+		const [, nv] = node ? toUV(node.x, node.z) : [0, -1805.1];
+		const d = ROUTE_END.drive, kerbV = nv + 5.7;
+		return rectRing([d.u - d.half, d.u + d.half], [kerbV - .2, kerbV + d.length]);
+	}
+	var FIELD = Object.freeze({
 		u: [-4930, -4598],
 		v: [-1943.5, -1818.6]
 	});
+	function presidioSurfaces(roads) {
+		const site = presidioSite(roads);
+		const sites = [
+			{
+				id: "presidio-east-beach-lot",
+				areas: [
+					{
+						kind: "meadow",
+						ring: site.lot.island
+					},
+					{
+						kind: "pavement",
+						ring: site.lot.strip
+					},
+					{
+						kind: "pavement",
+						ring: site.lot.central
+					},
+					{
+						kind: "pavement",
+						ring: site.lot.west
+					},
+					{
+						kind: "pavement",
+						ring: site.trail
+					},
+					{
+						kind: "pavement",
+						ring: band(site.gateLink, 1.75, -1.75)
+					},
+					{
+						kind: "pavement",
+						ring: site.crissyBand
+					},
+					{
+						kind: "pavement",
+						ring: site.deck
+					}
+				]
+			},
+			{
+				id: "old-mason-parking",
+				areas: [
+					...site.terminusLot.planters.map((ring) => ({
+						kind: "meadow",
+						ring
+					})),
+					{
+						kind: "pavement",
+						ring: site.terminusLot.boundary
+					},
+					{
+						kind: "pavement",
+						ring: rectRing([westDrive.u - westDrive.half, westDrive.u + westDrive.half], [westDrive.kerbV - .3, LOT_NORTH_V])
+					}
+				]
+			},
+			{
+				id: "presidio-route-end-drive",
+				areas: [{
+					kind: "pavement",
+					ring: routeEndDriveRing(roads)
+				}]
+			},
+			{
+				id: "presidio-east-beach-field",
+				areas: [{
+					kind: "meadow",
+					ring: rectRing(FIELD.u, FIELD.v)
+				}]
+			}
+		];
+		for (const s of sites) {
+			const xs = s.areas.flatMap((a) => a.ring.map((p) => p[0])), zs = s.areas.flatMap((a) => a.ring.map((p) => p[1]));
+			s.bounds = [
+				Math.min(...xs),
+				Math.min(...zs),
+				Math.max(...xs),
+				Math.max(...zs)
+			].map(r2);
+			for (const a of s.areas) if (ringArea$1(a.ring) < 0) a.ring.reverse();
+		}
+		return sites.map(({ id, bounds, areas }) => ({
+			id,
+			bounds,
+			areas
+		}));
+	}
+	var CELL$2 = 8;
+	var cellKey$2 = (x, z) => Math.floor(x / CELL$2) + "," + Math.floor(z / CELL$2);
+	function gridInsert(grid, box, item) {
+		for (let cx = Math.floor(box[0] / CELL$2); cx <= Math.floor(box[2] / CELL$2); cx++) for (let cz = Math.floor(box[1] / CELL$2); cz <= Math.floor(box[3] / CELL$2); cz++) {
+			const k = cx + "," + cz;
+			if (!grid.has(k)) grid.set(k, []);
+			grid.get(k).push(item);
+		}
+	}
+	/**
+	* The real curb cut at each drive. makeCurbs leaves a 16 m gap in the north curb strip of Mason
+	* St at each drive (the DataSF ribbon, its margins and the junction trim). A drive is 7.8 m
+	* wide. This refills the strip from each gap end to `flare` m short of the drive, with curb
+	* segments made by curbs.mjs from the same street, and ramps each new slab end down to the
+	* road over that `flare` (a flared driveway cut; the crosswalk across the mouth is kept).
+	* routeCurbs: the guided route's curbs (makeCurbs output, after any trim).
+	*/
+	function curbCuts(routeCurbs, roads, world, flare = 1.4) {
+		const byId = new Map(roads.edges.map((e) => [e.id, e]));
+		const nodes = new Map((roads.nodes ?? []).map((n) => [n.id, n]));
+		const height = curbGround(world);
+		return DRIVES.map((d) => {
+			const e = byId.get(d.edge);
+			if (!e) throw new Error(`presidio-frontages: drive edge ${d.edge} is missing`);
+			const n = nodes.get(d.node);
+			const node = n ? [n.x, n.z] : e.a === d.node ? e.points[0] : e.points.at(-1);
+			const [nu, nv] = toUV(node[0], node[1]);
+			const half = e.widthM / 2;
+			const ends = [];
+			for (const seg of routeCurbs.segments) for (const p of [seg.a, seg.b]) {
+				if (toUV(p.nx, p.nz)[1] > -.5) continue;
+				const [pu, pv] = toUV(p.x, p.z);
+				if (Math.abs(pv - nv) < 9 && Math.abs(pu - nu) < 16) ends.push({
+					p,
+					du: pu - nu
+				});
+			}
+			const west = ends.filter((q) => q.du < -1).sort((a, b) => b.du - a.du)[0];
+			const east = ends.filter((q) => q.du > 1).sort((a, b) => a.du - b.du)[0];
+			if (!west || !east) return {
+				...d,
+				node: [r2(node[0]), r2(node[1])],
+				gap: null,
+				fill: [],
+				flares: []
+			};
+			const fill = [];
+			const cutAt = half + flare;
+			for (const id of BAY_TRAIL.edges) {
+				const m = byId.get(id);
+				if (!(m.a === d.node || m.b === d.node)) continue;
+				const path = makePath$1(m.points.map((q) => q[0]), m.points.map((q) => q[1]));
+				const probe = (side) => toUV(curbSample(path, path.len / 2, side, m.widthM / 2, height).nx, curbSample(path, path.len / 2, side, m.widthM / 2, height).nz)[1];
+				const side = probe(1) < 0 ? 1 : -1;
+				const uAt = (s) => toUV(...(() => {
+					const q = curbSample(path, s, side, m.widthM / 2, height);
+					return [q.x, q.z];
+				})())[0] - nu;
+				const sAt = (du) => {
+					let lo = 0, hi = path.len;
+					const rising = uAt(hi) > uAt(lo);
+					for (let i = 0; i < 40; i++) {
+						const mid = (lo + hi) / 2;
+						if (uAt(mid) < du === rising) lo = mid;
+						else hi = mid;
+					}
+					return (lo + hi) / 2;
+				};
+				for (const [from, to] of [[west.du, -cutAt], [cutAt, east.du]]) {
+					const lo = Math.max(from, Math.min(uAt(0), uAt(path.len))), hi = Math.min(to, Math.max(uAt(0), uAt(path.len)));
+					if (hi - lo < .3) continue;
+					const s0 = sAt(lo), s1 = sAt(hi), n = Math.max(1, Math.ceil(Math.abs(s1 - s0) / CURB_STEP));
+					for (let k = 0; k < n; k++) {
+						const seg = curbSegment(curbSample(path, s0 + (s1 - s0) * k / n, side, m.widthM / 2, height), curbSample(path, s0 + (s1 - s0) * (k + 1) / n, side, m.widthM / 2, height));
+						if (seg) fill.push(seg);
+					}
+				}
+			}
+			const flares = [];
+			for (const sign of [-1, 1]) {
+				const pts = fill.flatMap((g) => [g.a, g.b]).filter((p) => Math.sign(toUV(p.x, p.z)[0] - nu) === sign);
+				if (!pts.length) continue;
+				const p = pts.sort((a, b) => Math.abs(toUV(a.x, a.z)[0] - nu) - Math.abs(toUV(b.x, b.z)[0] - nu))[0];
+				flares.push({
+					a: [p.x, p.z],
+					n: [p.nx, p.nz],
+					width: CURB_WIDTH,
+					dir: [-C$4 * sign, -S$2 * sign],
+					length: flare,
+					base: p.y,
+					outerBase: p.outerY
+				});
+			}
+			return {
+				...d,
+				node: [r2(node[0]), r2(node[1])],
+				drive: {
+					u: r2(nu),
+					half
+				},
+				gap: {
+					west: {
+						x: r2(west.p.x),
+						z: r2(west.p.z),
+						du: r2(west.du)
+					},
+					east: {
+						x: r2(east.p.x),
+						z: r2(east.p.z),
+						du: r2(east.du)
+					},
+					width: r2(east.du - west.du)
+				},
+				fill,
+				flares
+			};
+		});
+	}
+	/**
+	* Curb segments (curbs.mjs form) on one side of Mason St, between two offsets du from a node
+	* along u, built on whichever of `edgeIds` covers each part. side: 'north' or 'south'.
+	*/
+	function fillSide(roads, world, edgeIds, nodeId, nu, side, from, to) {
+		const byId = new Map(roads.edges.map((e) => [e.id, e]));
+		const height = curbGround(world), out = [];
+		for (const id of edgeIds) {
+			const m = byId.get(id);
+			if (!m || !(m.a === nodeId || m.b === nodeId)) continue;
+			const path = makePath$1(m.points.map((q) => q[0]), m.points.map((q) => q[1]));
+			const half = m.widthM / 2;
+			const nv = (sd) => {
+				const q = curbSample(path, path.len / 2, sd, half, height);
+				return toUV(q.nx, q.nz)[1];
+			};
+			const sd = side === "north" === nv(1) < 0 ? 1 : -1;
+			const uAt = (sx) => {
+				const q = curbSample(path, sx, sd, half, height);
+				return toUV(q.x, q.z)[0] - nu;
+			};
+			const rising = uAt(path.len) > uAt(0);
+			const sAt = (du) => {
+				let lo = 0, hi = path.len;
+				for (let i = 0; i < 40; i++) {
+					const mid = (lo + hi) / 2;
+					if (uAt(mid) < du === rising) lo = mid;
+					else hi = mid;
+				}
+				return (lo + hi) / 2;
+			};
+			const lo = Math.max(Math.min(from, to), Math.min(uAt(0), uAt(path.len))), hi = Math.min(Math.max(from, to), Math.max(uAt(0), uAt(path.len)));
+			if (hi - lo < .3) continue;
+			const s0 = sAt(lo), s1 = sAt(hi), n = Math.max(1, Math.ceil(Math.abs(s1 - s0) / CURB_STEP));
+			for (let k = 0; k < n; k++) {
+				const seg = curbSegment(curbSample(path, s0 + (s1 - s0) * k / n, sd, half, height), curbSample(path, s0 + (s1 - s0) * (k + 1) / n, sd, half, height));
+				if (seg) out.push(seg);
+			}
+		}
+		return out;
+	}
+	/** The flare at the fill end nearest `towardDu` (a slab end ramping into the drive). */
+	function flareAt(fill, nu, towardDu, flare) {
+		const pts = fill.flatMap((g) => [g.a, g.b]);
+		if (!pts.length) return null;
+		const p = pts.sort((a, b) => Math.abs(toUV(a.x, a.z)[0] - nu - towardDu) - Math.abs(toUV(b.x, b.z)[0] - nu - towardDu))[0];
+		const dir = Math.sign(towardDu - (toUV(p.x, p.z)[0] - nu));
+		return {
+			a: [p.x, p.z],
+			n: [p.nx, p.nz],
+			width: CURB_WIDTH,
+			dir: [C$4 * dir, S$2 * dir],
+			length: flare,
+			base: p.y,
+			outerBase: p.outerY
+		};
+	}
+	/**
+	* The route end at Crissy Field: the north walk refilled whole; on the south side, the walk
+	* refilled up to the real drive with a flared cut into it. The route curbs end at the last slab
+	* found in routeCurbs; the side-street strip is cut at the drive by curbRoads.
+	*/
+	function routeEndCut(routeCurbs, roads, world, flare = 1.4) {
+		const node = (roads.nodes ?? []).find((n) => n.id === ROUTE_END.node);
+		if (!node) return null;
+		const [nu, nv] = toUV(node.x, node.z);
+		const ends = {
+			north: -Infinity,
+			south: -Infinity
+		};
+		for (const side of ["north", "south"]) {
+			let best = Infinity;
+			for (const seg of routeCurbs.segments) for (const p of [seg.a, seg.b]) {
+				const [pu, pv] = toUV(p.x, p.z);
+				if ((side === "north" ? pv < nv : pv > nv) && Math.abs(pv - nv) < 9 && pu - nu > .5 && pu - nu < best) best = pu - nu;
+			}
+			ends[side] = best;
+		}
+		if (!Number.isFinite(ends.north) || !Number.isFinite(ends.south)) return null;
+		const d = ROUTE_END.drive, du = d.u - nu;
+		const north = fillSide(roads, world, ROUTE_END.edges, ROUTE_END.node, nu, "north", ROUTE_END.fillWest, ends.north);
+		const south = fillSide(roads, world, ROUTE_END.edges, ROUTE_END.node, nu, "south", du + d.half + flare, ends.south);
+		const f = flareAt(south, nu, du + d.half, flare);
+		const kerbV = nv + 5.7;
+		return {
+			id: "route-end",
+			node: [r2(node.x), r2(node.z)],
+			gaps: {
+				north: [ROUTE_END.fillWest, r2(ends.north)],
+				south: [r2(du + d.half + flare), r2(ends.south)]
+			},
+			drive: {
+				u: d.u,
+				half: d.half
+			},
+			fill: [...north, ...south],
+			flares: f ? [f] : [],
+			surface: rectRing([d.u - d.half, d.u + d.half], [kerbV - .2, kerbV + d.length]),
+			stub: [fromUV(d.u, kerbV - .3), fromUV(d.u, kerbV + d.length)].map(([x, z]) => [r2(x), r2(z)])
+		};
+	}
+	/**
+	* The site's physical layer: build once after makeCurbs.
+	*  - contact(x, z): height above the road of the site's raised parts (the beach curb, the curb
+	*    cut flares that ramp each slab end to the road, and the store deck), 0 elsewhere. Combine
+	*    it with the route curbs wherever curbs.contact feeds a tyre.
+	*  - paved(x, z), surfaceKind(x, z): 'pavement' | 'meadow' | null (outside the site).
+	*  - obstacles: fixed circles {x, z, r} (sign plinth, deck edge, lot bollards); nearby(car).
+	*  - parkedCars(world): a few cars in the stalls, in parked.mjs's vehicle form.
+	*  - curbRoads(roads): roads for createCurbView: the lot's streets get no raised sidewalks.
+	*/
+	function createPresidioSite({ world, roads, routeCurbs }) {
+		const site = presidioSite(roads);
+		const cuts = routeCurbs ? curbCuts(routeCurbs, roads, world) : [];
+		const end = routeCurbs ? routeEndCut(routeCurbs, roads, world) : null;
+		if (end) cuts.push(end);
+		const surfaces = presidioSurfaces(roads);
+		const grid = /* @__PURE__ */ new Map();
+		const items = [];
+		for (const c of site.curbLines) {
+			const item = {
+				kind: "strip",
+				u: c.u,
+				v: c.v,
+				width: c.width,
+				height: c.height
+			};
+			items.push(item);
+			const xs = [c.a[0], c.b[0]], zs = [c.a[1], c.b[1]];
+			gridInsert(grid, [
+				Math.min(...xs) - 1,
+				Math.min(...zs) - 1,
+				Math.max(...xs) + 1,
+				Math.max(...zs) + 1
+			], item);
+		}
+		for (const cut of cuts) for (const f of cut.flares ?? []) {
+			const [ax, az] = f.a, [nx, nz] = f.n;
+			const item = {
+				kind: "flare",
+				ax,
+				az,
+				nx,
+				nz,
+				width: f.width,
+				dx: f.dir[0],
+				dz: f.dir[1],
+				length: f.length,
+				height: .16
+			};
+			items.push(item);
+			gridInsert(grid, [
+				ax - 4,
+				az - 4,
+				ax + 4,
+				az + 4
+			], item);
+		}
+		const curbFill = cuts.flatMap((c) => c.fill);
+		for (const seg of curbFill) {
+			const item = {
+				kind: "segment",
+				seg
+			};
+			items.push(item);
+			gridInsert(grid, [
+				Math.min(seg.a.x, seg.b.x) - CURB_WIDTH,
+				Math.min(seg.a.z, seg.b.z) - CURB_WIDTH,
+				Math.max(seg.a.x, seg.b.x) + CURB_WIDTH,
+				Math.max(seg.a.z, seg.b.z) + CURB_WIDTH
+			], item);
+		}
+		for (const ring of site.terminusLot.planters) {
+			const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
+			gridInsert(grid, [
+				Math.min(...xs),
+				Math.min(...zs),
+				Math.max(...xs),
+				Math.max(...zs)
+			], {
+				kind: "planter",
+				ring
+			});
+		}
+		{
+			const item = {
+				kind: "deck",
+				u: STORE.deck.u,
+				v: STORE.deck.v,
+				height: STORE.deck.top
+			};
+			items.push(item);
+			const xs = site.deck.map((p) => p[0]), zs = site.deck.map((p) => p[1]);
+			gridInsert(grid, [
+				Math.min(...xs),
+				Math.min(...zs),
+				Math.max(...xs),
+				Math.max(...zs)
+			], item);
+		}
+		function itemHeight(it, x, z) {
+			if (it.kind === "planter") return pointInPolygon(x, z, it.ring) ? .14 : 0;
+			if (it.kind === "strip") {
+				const [u, v] = toUV(x, z), across = v - it.v;
+				if (u < it.u[0] - .05 || u > it.u[1] + .05 || across < -.12 || across > it.width + .12) return 0;
+				return it.height * Math.max(0, Math.min(1, (across + .12) / .24, (it.width + .12 - across) / .24));
+			}
+			if (it.kind === "flare") {
+				const px = x - it.ax, pz = z - it.az;
+				const across = px * it.nx + pz * it.nz;
+				if (across < -.1 || across > it.width + .1) return 0;
+				const along = px * it.dx + pz * it.dz;
+				if (along < -.05 || along > it.length) return 0;
+				return it.height * Math.max(0, 1 - along / it.length);
+			}
+			if (it.kind === "segment") return segmentHeight(it.seg, x, z);
+			if (it.kind === "deck") {
+				const [u, v] = toUV(x, z);
+				if (u < it.u[0] || u > it.u[1] || v > it.v[1] || v < it.v[0] - .24) return 0;
+				return it.height * Math.max(0, Math.min(1, (v - it.v[0] + .24) / .24));
+			}
+			return 0;
+		}
+		function contact(x, z) {
+			const bin = grid.get(cellKey$2(x, z));
+			if (!bin) return 0;
+			let best = 0;
+			for (const it of bin) best = Math.max(best, itemHeight(it, x, z));
+			return best;
+		}
+		const areas = surfaces.flatMap((s) => s.areas);
+		const box = surfaces.reduce((b, s) => [
+			Math.min(b[0], s.bounds[0]),
+			Math.min(b[1], s.bounds[1]),
+			Math.max(b[2], s.bounds[2]),
+			Math.max(b[3], s.bounds[3])
+		], [
+			Infinity,
+			Infinity,
+			-Infinity,
+			-Infinity
+		]);
+		function surfaceKind(x, z) {
+			if (x < box[0] || z < box[1] || x > box[2] || z > box[3]) return null;
+			for (const a of areas) if (pointInPolygon(x, z, a.ring)) return a.kind;
+			return null;
+		}
+		const paved = (x, z) => surfaceKind(x, z) === "pavement";
+		const obstacles = [];
+		{
+			const w = site.welcome, ex = Math.sin(w.heading + Math.PI / 2), ez = -Math.cos(w.heading + Math.PI / 2);
+			for (const t of [
+				-1.65,
+				-.55,
+				.55,
+				1.65
+			]) obstacles.push({
+				id: "welcome",
+				x: r2(w.x + ex * t),
+				z: r2(w.z + ez * t),
+				r: .45
+			});
+			for (let u = STORE.deck.u[0] + .3; u <= STORE.deck.u[1] - .3 + 1e-6; u += .6) {
+				const [x, z] = fromUV(u, STORE.deck.v[0] + .2);
+				obstacles.push({
+					id: "deck",
+					x: r2(x),
+					z: r2(z),
+					r: .32
+				});
+			}
+			for (const u of [LOT.strip.u[0] + .4, LOT.strip.u[1] - .4]) for (const v of [
+				LOT.strip.v[0] + 1.5,
+				LOT.strip.v[0] + 4.5,
+				LOT.strip.v[1] - 4.5,
+				LOT.strip.v[1] - 1.5
+			]) {
+				const [x, z] = fromUV(u, v);
+				obstacles.push({
+					id: "bollard",
+					x: r2(x),
+					z: r2(z),
+					r: .14
+				});
+			}
+		}
+		const campusBins = /* @__PURE__ */ new Map();
+		for (const building of CRISSY_CAMPUS.filter((b) => b.across)) {
+			const ring = rectRing(building.u, building.v);
+			for (let side = 0; side < ring.length; side++) {
+				const a = ring[side], b = ring[(side + 1) % ring.length];
+				const steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / .82);
+				for (let i = 0; i < steps; i++) {
+					const x = a[0] + (b[0] - a[0]) * i / steps, z = a[1] + (b[1] - a[1]) * i / steps;
+					const key = cellKey$2(x, z);
+					if (!campusBins.has(key)) campusBins.set(key, []);
+					campusBins.get(key).push({
+						x,
+						z,
+						r: .42,
+						person: false
+					});
+				}
+			}
+		}
+		function nearby(car, reach = 12) {
+			const out = [];
+			for (const o of obstacles) if (Math.abs(o.x - car.x) < reach && Math.abs(o.z - car.z) < reach) out.push({
+				x: o.x,
+				z: o.z,
+				r: o.r,
+				person: false
+			});
+			for (let ix = Math.floor((car.x - reach) / CELL$2); ix <= Math.floor((car.x + reach) / CELL$2); ix++) for (let iz = Math.floor((car.z - reach) / CELL$2); iz <= Math.floor((car.z + reach) / CELL$2); iz++) for (const o of campusBins.get(ix + "," + iz) ?? []) if (Math.abs(o.x - car.x) < reach && Math.abs(o.z - car.z) < reach) out.push(o);
+			return out;
+		}
+		/** Parked cars for createParked's list: same record shape, deterministic. */
+		function pickCars(rows, w, count, focusU) {
+			const chosen = [];
+			const scored = rows.map((s, i) => ({
+				s,
+				k: (Math.imul(i + 17, 2654435761) >>> 0) % 997 / 997 + Math.min(Math.abs(s.u - focusU), 120) / 200
+			}));
+			scored.sort((a, b) => a.k - b.k);
+			for (const { s } of scored) {
+				if (chosen.length >= count) break;
+				if (chosen.some((c) => Math.abs(c.s.u - s.u) < LOT.pitch * 1.5 && c.s.row === s.row)) continue;
+				const seed = Math.imul(chosen.length + 3, 2246822519) >>> 0;
+				const model = parkedPick(streetVehicles, seed, seed >>> 9);
+				const heading = (seed >>> 7) % 2 ? s.heading : s.heading + Math.PI;
+				const y = w ? meshGroundHeight(w, s.x, s.z) : 0;
+				const state = makeCar(s.x, s.z, heading, y);
+				const v = {
+					id: `parked:presidio-lot:${s.id}`,
+					model,
+					mass: model.mass,
+					home: state,
+					state,
+					seed: seed ^ 1540483477,
+					awake: false
+				};
+				if (w) {
+					if (vehicleCircles(v).some((c) => circleBlockedBand(w, c.x, c.z, c.r + .12, y + .3, y + 1.5) || propsNear(w, c.x, c.z, c.r + .6).some((o) => Math.hypot(o.x - c.x, o.z - c.z) < c.r + o.r + .1))) continue;
+				}
+				chosen.push({
+					s,
+					v
+				});
+			}
+			return chosen.map((c) => c.v);
+		}
+		const parkedCars = (w = world, count = 8) => pickCars(site.stalls, w, count, -4772.8);
+		const terminusParkedCars = (w = world, count = 12) => pickCars(site.terminusLot.stalls, w, count, -5472);
+		return {
+			site,
+			cuts,
+			curbFill,
+			surfaces,
+			contact,
+			surfaceKind,
+			paved,
+			obstacles,
+			nearby,
+			parkedCars,
+			terminusParkedCars,
+			replacedBuildings: REPLACED_BUILDINGS,
+			curbRoads: (r = roads) => curbRoads(r),
+			info: () => ({
+				stalls: site.stalls.length,
+				obstacles: obstacles.length,
+				cuts: cuts.map((c) => ({
+					id: c.id,
+					gap: c.gap?.width ?? c.gaps,
+					fill: c.fill.length,
+					flares: c.flares.length
+				}))
+			})
+		};
+	}
 	/** roads.json for the curb layer only: the lot's streets become kind 'alley' (no sidewalk strip). */
 	function curbRoads(roads) {
 		const lot = new Set(LOT_EDGES);
@@ -124543,7 +125501,7 @@ var FogCityDriveCore = (function(exports) {
 		const r = world.harborGrade;
 		if (!r?.original?.size || !world.tileGround) return (x, z) => meshGroundHeight(world, x, z);
 		return (x, z) => {
-			const g = world.tileGround.get(cellKey$3(Math.floor(x / 500), Math.floor(z / 500)));
+			const g = world.tileGround.get(cellKey$4(Math.floor(x / 500), Math.floor(z / 500)));
 			const o = g && r.original.get(g);
 			return o ? heightOnField(o, x, z) : meshGroundHeight(world, x, z);
 		};
@@ -124713,7 +125671,7 @@ var FogCityDriveCore = (function(exports) {
 		const before = Object.create(world, { harborGrade: { value: { original } } });
 		if (!world.tileGround) return originalGround(before);
 		return (x, z) => {
-			const g = world.tileGround.get(cellKey$3(Math.floor(x / 500), Math.floor(z / 500)));
+			const g = world.tileGround.get(cellKey$4(Math.floor(x / 500), Math.floor(z / 500)));
 			if (!g) return meshGroundHeight(world, x, z);
 			return g.surveyedWater?.(x, z) !== true ? heightOnField(original.get(g) ?? g, x, z) : 0;
 		};
@@ -151986,7 +152944,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 67;
+	var CORE_VERSION = 68;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -152871,8 +153829,14 @@ var FogCityDriveCore = (function(exports) {
 		const southDeck = harness ? null : context?.southDeck !== void 0 ? context.southDeck : context?.roads ? null : makeSouthDeck(slice);
 		const platform = harness ? null : pier39Platform(ground);
 		const wheelDeck = (x, z) => southDeck?.(x, z) ?? platform?.(x, z) ?? null;
+		const presidio = harness ? null : context?.presidio !== void 0 ? context.presidio : createPresidioSite({
+			world,
+			roads,
+			routeCurbs: curbs
+		});
+		const presidioContact = presidio ? presidio.contact : () => 0;
 		const deckContact = (x, z) => {
-			const curb = pavement(x, z);
+			const curb = presidioContact(x, z) || pavement(x, z);
 			const deck = wheelDeck(x, z);
 			return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);
 		};
@@ -153185,11 +154149,11 @@ var FogCityDriveCore = (function(exports) {
 		const sidewalkTop = (x, z) => routeStoneTop(x, z) ?? sides?.stoneTop(x, z) ?? null;
 		const parkLife = harness ? null : createParkLife({
 			ground: terrainGround,
-			grounded: (x, z) => !world.tileGround || world.tileGround.has(cellKey$3(Math.floor(x / 500), Math.floor(z / 500))),
+			grounded: (x, z) => !world.tileGround || world.tileGround.has(cellKey$4(Math.floor(x / 500), Math.floor(z / 500))),
 			sidewalk: sidewalkTop
 		});
 		const crowdNumbers = crowdIds();
-		const sliceGround = (x, z) => !world.tileGround || world.tileGround.has(cellKey$3(Math.floor(x / 500), Math.floor(z / 500)));
+		const sliceGround = (x, z) => !world.tileGround || world.tileGround.has(cellKey$4(Math.floor(x / 500), Math.floor(z / 500)));
 		const jeffersonCrowd = harness ? null : context?.jeffersonCrowd !== void 0 ? context.jeffersonCrowd : context?.roads ? null : slice.placeContacts ? createJeffersonCrowd({
 			ground: terrainGround,
 			floor: sidewalkTop,
@@ -154126,6 +155090,7 @@ var FogCityDriveCore = (function(exports) {
 			...runClub ? runClub.nearby(point) : [],
 			...kit ? kit.nearby(point) : [],
 			...places ? places.nearby(point) : [],
+			...presidio ? presidio.nearby(point) : [],
 			...streetNear(point),
 			...south ? south.standing(point) : [],
 			...stallContacts(tents, point),
@@ -155377,6 +156342,7 @@ var FogCityDriveCore = (function(exports) {
 				...runClub ? runClub.nearby(car).filter((o) => !o.person) : [],
 				...kit ? kit.nearby(car) : [],
 				...places ? places.nearby(car).filter((o) => !o.person) : [],
+				...presidio ? presidio.nearby(car) : [],
 				...obstaclesNear(car),
 				...beach
 			].filter((c) => !c.knock);
@@ -156374,7 +157340,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 67,
+				coreVersion: 68,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -156448,6 +157414,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The south waterfront's circles (core/south-contacts.mjs createSouthContacts), or null; the market's tents the tables stand at. */
 			southContacts: south,
 			placeContacts: places,
+			presidio,
 			stallTents: () => tents,
 			/** The game's street furniture kit near the drive (core/street-kit.mjs createStreetKit: items, knockable, nearby, near), or null. */
 			streetKit: kit,

@@ -114,8 +114,8 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   round the cove; 6.5 µs a call without a JIT where the game's takes 60 to 77, and the cab asks
   about 40 times a tick by the cove). `decks.spec-node.mjs` now holds the core's whole tyre
   height to the game's along every way of the drive (1.95 million points; the course every half
-  metre across). Not carried: the Presidio's kerbs (`presidio-site.mjs`, built from the city's
-  roads), which the park ride meets at 187 of those points by the Lombard Gate.
+  metre across), the Presidio site's kerbs by the park ride's Lombard Gate among them (187 points;
+  see "The Presidio's Lombard Gate site" below).
 - **The city by squares.** The city's blocks, junction patches, kerbs and lane stripes are cut
   into 1 km squares, and the app draws the blocks within 2.5 km of the cab and the road layers
   within 600 m (`scene.json` `city.drawM` and `detailM`, written by the exporter).
@@ -1612,6 +1612,21 @@ Only rendering, head tracking, comfort and native input live in Swift.
   barrier keeps cars above the steps, so the sand's people are out of reach, as in the game), and the
   drive core's and the bundle's park lists alike. Not carried: the computer's skinned bodies near
   the camera and contact shadows.
+- **The Presidio's Lombard Gate site** (Dec 30, CORE_VERSION 68). The park ride passes the
+  Presidio's store and lot (`presidio-frontages/site.mjs`), which `main.js` makes once on the
+  route's kerbs (`createPresidioSite({ world, roads, routeCurbs })`): its beach kerb, the curb-cut
+  ramps and refilled slabs either side of the store's drive, the lot's planters and the store deck
+  are the first thing the tyres' kerb contact asks (`presidio.contact(x, z) || pavement.contact(x,
+  z)`), and its welcome sign's plinth, the deck's open edge, the lot's bollards and the 2022
+  campus's walls are solid among the places' things (`...street.nearby(point),
+  ...presidio.nearby(point)`). The scenery already drew them; the headset's cab drove through them
+  and over the kerbs. The core now makes the site with the game's own module on the slice's
+  ground, streets and route kerbs, and it comes out the same as the game's on the whole city:
+  `presidio.spec-node.mjs` holds its kerbs to the game's every metre out to 112 m along every way
+  of the drive (1.39 million points, 187 of them raised) and its things every 4 m (all 198 within
+  reach), and `decks.spec-node.mjs` now finds the whole tyre height equal there too. Making it
+  costs some 24 ms at the start; a contact 1.2 µs and a list of its things 28 µs without a JIT.
+  Not carried: the site's parked cars (the game parks none today, `parked-share.mjs`).
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -4742,6 +4757,11 @@ The cloud cannot measure or judge these:
     above or sunk into the tiers), lie and sit on the towels on the sand, stand at the water's edge,
     row in the three boats and walk the promenades, and whether a walker struck on the upper
     promenade is thrown, lies and gets up again.
+95. **The Presidio's Lombard Gate site** (Dec 30): on the park ride, steer off the road by the
+    Presidio's store and lot. Say whether the cab stops against the welcome sign's plinth, the
+    store deck's open edge, the lot's bollards and the campus walls where they are drawn (not
+    short of them or inside them), and whether the tyres climb the beach kerb, the curb-cut ramps
+    and the refilled slabs either side of the store's drive as the drawn stone shows them.
 
 ## Street scenery from the running game
 

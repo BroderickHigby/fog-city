@@ -119,7 +119,7 @@ test('the drive core draws the runners in their runner bodies doing the club\'s 
   });
   // (the club's runners are among those the crowd's tumble knocks over, as main.js has them: `promenade.state.others = runClub.people().concat(...)`)
   const src = readFileSync(new URL('../core/drive-core.mjs', import.meta.url), 'utf8');
-  assert.ok(src.includes('crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE);'));
+  assert.ok(src.includes('crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));'));
 });
 
 test('the scene draws the club\'s truck, boards, towel and bottles in the game\'s own shapes, each about its base and standing where the drive core stands it', async () => {
