@@ -43,13 +43,13 @@ function roadsideCircles(route,roadside,areas){
 }
 
 /** The people and their walks (crowd.mjs) from createPromenade's options, in steps (air-perf/steps.mjs). It reads the world as it is now. */
-export function* promenadeCrowdSteps({route,world,curbs,roadside=null,doorMove=null,riderReady,density=1,low=false,traffic=[],standing,curbTop,apronHeight,deckHeight,areas=AREAS,lively=true,tumble=!/[?&]tumble=0/.test(globalThis.location?.search??'')}){
+export function* promenadeCrowdSteps({route,world,curbs,roadside=null,doorMove=null,riderReady,density=1,low=false,traffic=[],onRoad=null,standing,curbTop,apronHeight,deckHeight,areas=AREAS,lively=true,tumble=!/[?&]tumble=0/.test(globalThis.location?.search??'')}){
   const busy=!low&&!/[?&]busy=0/.test(globalThis.location?.search??'');
   // (people walk round the street acts of park-life, which a phone does not have)
   const acts=busy?streetActs.map(({x,z,radius})=>({x,z,r:radius*.92,kind:'act'})):[];
   const circles=roadsideCircles(route,roadside,areas);
   yield;
-  return yield* crowdSteps(route,world,curbs,{obstacles:[...circles,...acts],areas,doorMove,riderReady,density,traffic,standing,curbTop,apronHeight,deckHeight,lively,busy,tumble});
+  return yield* crowdSteps(route,world,curbs,{obstacles:[...circles,...acts],areas,doorMove,riderReady,density,traffic,onRoad,standing,curbTop,apronHeight,deckHeight,lively,busy,tumble});
 }
 
 export async function createPromenade(scene,options={}){
