@@ -29,7 +29,7 @@ export const TUNE = Object.freeze({
   carGap: .75, carBreak: 5, carBreakBack: 2.2, // to a car: they strike from this far off its body; a car this fast blows them up (backing up: this fast, owner 2026-12-28: "you're not able to mow them down in reverse"; a car backs up at 8 m/s at most and gets there slowly)
   aim: .75, shots: 3, between: .16, after: .45, // a shooter stands, opens its arm and aims for so long, then fires so many
   shootFrom: 10, shootTo: 34, shooters: 4, charge: 1.1, restMin: 2.2, restMax: 5.4, // from how far, how many at once; s after an attack begins before the first shot; the pause until the next time
-  lull: 1, quick: 1.2, late: 3, // nobody has shot for so long (s): one does then (issue 462, test 10: a shot every 2 s), from beside him a single bolt that burns so much; s after which one on its way counts as outrun
+  lull: 1, lullCar: .6, quick: 1.2, late: 3, // nobody has shot for so long (s), at a car that moves: one does then (issue 462, test 10: a shot every 2 s), from beside him a single bolt that burns so much; s after which one on its way counts as outrun
   bolt: 21, boltLife: 2.4, burn: 3, // a bolt's speed (m/s), how long it flies, and what it does to the player's health
   near: 5.5, shove: 8,          // a robot that blows up pushes those this near (m) away, at up to so many m/s; it never hurts them (owner, 2026-12-25)
   burns: 6,                     // s that a robot on fire burns on after its last hit
@@ -181,6 +181,11 @@ export function carGap(car, x, z) {
   return Math.hypot(a, c);
 }
 
+/** Whether a moving car runs over the one who stands at `r` before it has aimed and shot. */
+const inWay = (car, r) => {
+  const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), dx = r.x - car.x, dz = r.z - car.z, along = (dx * fx + dz * fz) * Math.sign(car.speed);
+  return along > 0 && along < car.hl + Math.abs(car.speed) * (TUNE.aim + TUNE.between) && Math.abs(-dx * fz + dz * fx) < car.hw + .6;
+};
 function crumble(s, r, vx, vz, how) {
   r.phase = 'down'; r.t = 0; r.v = 0; r.vx = r.vz = 0; r.shown = null;
   if (r.raid) r.gone = true;
@@ -289,19 +294,22 @@ export function step(s, dt, ctx) {
   if (s.warning && s.t >= s.quietTo) { s.warning = false; if (s.on) s.events.push({ type: 'attack' }); s.shotAt = s.t + TUNE.charge; queue(s, all, player); for (const r of all) r.wait = TUNE.charge + 3.5 * next(s); }
   if (s.beaten) s.beaten.t += dt;
   const quiet = Boolean(s.beaten) || s.t < s.quietTo;
-  let striking = 0, aiming = 0;
-  for (const r of all) { if (r.phase === 'strike') striking++; if (r.phase === 'aim') aiming++; }
+  let striking = 0, aiming = 0, sure = 0;
+  // (who drives runs over one that stands in the car's way to aim at him: before a shot comes from there, that is no shot)
+  const chase = Boolean(car) && Math.abs(car.speed) > 1;
+  for (const r of all) { if (r.phase === 'strike') striking++; if (r.phase === 'aim') { aiming++; if (!chase || r.fired || !inWay(car, r)) sure++; } }
   // (nobody has shot for a moment: one does. Not one that still runs to him: one that waits for its turn, or one that has struck him (they only struck
-  // then, before), or one that he outruns, and of those that run after a moving car any; the farthest off of them, so the blows go on. It aims as long as ever)
-  if (s.on && !quiet && !aiming && s.t - s.shotAt > TUNE.lull && (!car || Math.abs(car.speed) < 22)) {
-    let gunner = null, far = 0; const chase = car && Math.abs(car.speed) > 6;
+  // then, before), or one that he outruns, and of those that run after a moving car any; the farthest off of them, so the blows go on, and one in the
+  // car's way only when there is no other, one at a time. It aims as long as ever)
+  if (s.on && !quiet && !sure && s.t - s.shotAt > (chase ? TUNE.lullCar : TUNE.lull) && (!car || Math.abs(car.speed) < 22)) {
+    let gunner = null, best = aiming ? 0 : -Infinity;
     for (const r of all) {
       if (r.phase !== 'hunt' || r.lost & LOST.armR || (r.raid && r.gone) || r.blind > s.t) continue;
-      const d = Math.hypot(player.x - r.x, player.z - r.z); if (d <= far || d > TUNE.shootTo) continue;
-      if (chase || (s.paced && s.t < r.go) || ((r.struck || s.t - r.go > TUNE.late) && d < TUNE.shootFrom)) { gunner = r; far = d; }
+      const d = Math.hypot(player.x - r.x, player.z - r.z), rank = chase && inWay(car, r) ? d - TUNE.shootTo : d; if (rank <= best || d > TUNE.shootTo) continue; // (in the way: 0 or less)
+      if (chase || (s.paced && s.t < r.go) || ((r.struck || s.t - r.go > TUNE.late) && d < TUNE.shootFrom)) { gunner = r; best = rank; }
     }
     if (gunner && ctx.sees?.({ x: gunner.x, y: gunner.y + 1.3, z: gunner.z }, { x: player.x, y: player.y + 1, z: player.z }) === false) gunner.blind = s.t + .5;
-    else if (gunner) { gunner.phase = 'aim'; gunner.t = 0; gunner.fired = 0; gunner.salvo = far > TUNE.shootFrom ? TUNE.shots : 1; aiming++; s.events.push({ type: 'aim', robot: gunner }); }
+    else if (gunner) { gunner.phase = 'aim'; gunner.t = 0; gunner.fired = 0; gunner.salvo = Math.hypot(player.x - gunner.x, player.z - gunner.z) > TUNE.shootFrom ? TUNE.shots : 1; aiming++; s.events.push({ type: 'aim', robot: gunner }); }
   }
   for (const r of all) {
     r.t += dt;

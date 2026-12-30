@@ -57,12 +57,13 @@ function shotsAt(n, seed, still, pace) {
   return { first, gap, down };
 }
 // (issue 462, test 10. Before, all that had reached him only struck: 6 to 16 s went by without a shot)
-for (const [who, car, pace] of [['who stands', null, 0], ['who runs sideways', null, 6.9], ['in the car', CAR, 0], ['who drives at 18 mph', CAR, 8], ['who drives at 30 mph', CAR, 13.4]]) test(`they shoot back at one ${who}: the first shot within 5 s of the attack, then never 2 s without one while they are within 100 ft`, () => {
+// (who drives runs over some that aim at him. The slow ones were left alone longest: up to 4.2 s at 13 mph)
+const DRIVES = [[7, 3], [11, 5], [13, 6], [16, 7], [18, 8], [30, 13.4], [45, 20]].map(([mph, pace]) => [`who drives at ${mph} mph`, CAR, pace]);
+for (const [who, car, pace] of [['who stands', null, 0], ['who runs sideways', null, 6.9], ['in the car', CAR, 0], ...DRIVES]) test(`they shoot back at one ${who}: the first shot within 5 s of the attack, then never 2 s without one while they are within 100 ft`, () => {
   for (const n of [1, 2, 4, 12]) for (let seed = 1; seed <= 10; seed++) {
     const { first, gap } = shotsAt(n, seed, car, pace), at = `wave ${n}, seed ${seed}`;
     assert.ok(first !== null && first <= 5, `${at}: the first shot after ${first} s`);
-    // (who drives runs over some that aim at him, and then the next one has to aim first)
-    assert.ok(gap <= (car && pace ? 2.6 : 2), `${at}: ${gap.toFixed(1)} s without a shot`);
+    assert.ok(gap <= 2, `${at}: ${gap.toFixed(1)} s without a shot`);
   }
 });
 test('he who does nothing is not beaten in the first 10 seconds of any wave, on foot or in the car (issue 587, test 1)', () => {
