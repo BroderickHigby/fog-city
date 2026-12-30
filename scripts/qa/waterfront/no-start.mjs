@@ -3,6 +3,7 @@
 // loads the page anew. (Or the game starts without that file.) The same when the 3D graphics go away during play.
 // And when a file gets no answer at all, neither good nor bad (issue 897: a visit stood at the loading photo for 300 s): within
 // SILENT_S the game starts, because the page asked once more or goes on without the file, or the photo says that nothing comes.
+// (A game that starts without its file has SILENT_S too, a refused one as well: the start itself takes long without a graphics chip.)
 //
 //   node scripts/qa/waterfront/no-start.mjs <built site, or the address of a running game>
 //   ONLY=three-script,no-3d  some of the faults       SHOTS=<folder>  a picture of each message
@@ -81,7 +82,7 @@ async function tryStart(name, { no3d, phone, refused, silent, times = Infinity, 
       end = await shows();
     }
     const seconds = (Date.now() - from) / 1000;
-    if (end === 'started') return { seconds, text: starts ? 'The game asked once more, and started.' : 'The game started without it.', broken: seconds > limit ? [`it took ${seconds.toFixed(0)} s`] : [] };
+    if (end === 'started') return { seconds, text: starts ? 'The game asked once more, and started.' : 'The game started without it.', broken: seconds > Math.max(limit, SILENT_S) ? [`it took ${seconds.toFixed(0)} s`] : [] };
     if (!end) return { seconds, broken: ['no message, last stage: ' + await page.evaluate(() => window.__fcLoad?.info?.().detail?.marks?.at(-1)?.[0])] };
     if (seconds > limit) broken.push(`the message took ${seconds.toFixed(0)} s`);
     await page.waitForTimeout(300);
