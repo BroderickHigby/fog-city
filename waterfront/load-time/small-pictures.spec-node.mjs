@@ -52,8 +52,8 @@ test('a phone wears the copies of leaves, bark and ground at once; for the pictu
   const worn = [...text('../street-canopy/tree-crowns.js').match(/const WORN = Object\.freeze\(\{([^}]*)\}/)[1].matchAll(/'([\w-]+)'/g)].flatMap(([, name]) => [name, name + '-normal']);
   assert.ok(worn.length >= 14);
   for (const name of worn) assert.ok(phone.includes(`textures/vegetation/${name}.webp`), name);
-  // all that the ground of every street tile is drawn with, also where nobody sees the difference
-  const ground = ['../city/cover-scans.js', '../landscape/fort-point-cover.js', '../fishermans-wharf/shore.js', '../golden-gate-set/ground.js']
+  // all that the ground of every street tile is drawn with, also where nobody sees the difference, and the bricks of Market Street's sidewalks
+  const ground = ['../roadside.js', '../city/cover-scans.js', '../landscape/fort-point-cover.js', '../fishermans-wharf/shore.js', '../golden-gate-set/ground.js']
     .flatMap((file) => [...text(file).matchAll(/new URL\('[^']*?([\w-]+\.(?:webp|png))',\s*import\.meta\.url\)/g)].map(([, name]) => 'asset:' + name));
   assert.ok(ground.length >= 5, ground.join());
   for (const key of ground) assert.ok(phone.includes(key), key);

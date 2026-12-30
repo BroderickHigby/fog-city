@@ -13,6 +13,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { chromium, devices } from '@playwright/test';
 import { toLocal } from '../../../src/geo/project.ts';
+import { sidewalkFinish } from '../../../waterfront/city-surfaces/neighborhoods.mjs';
 import { MASK as PARK } from '../../../waterfront/ggp-ground/mask-codec.mjs';
 import { REGION as SUTRO } from '../../../waterfront/golden-gate-set/region.mjs';
 import { inPicture } from '../../../waterfront/load-time/near-first.mjs';
@@ -21,27 +22,31 @@ import { serveDir } from '../../serve-waterfront.mjs';
 
 /** Meters. What is farther away is small, and most of it stands behind the houses. */
 const NEAR_M = 450, LIMIT_S = 240;
-/** Points every 100 m of a rectangle, and where the policy of the loader has seen a file (waterfront/load-time/policy.json). */
+/** A first look has 300 pictures and more. Fewer: nothing was read (a new version of three.js?), and that is no pass. */
+const LEAST = 100;
+/** Points every 100 m of a rectangle. */
 const within = (x0, z0, x1, z1) => { const at = []; for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x += 100) for (let z = Math.min(z0, z1); z <= Math.max(z0, z1); z += 100) at.push([x, z]); return at; };
-const SEEN = JSON.parse(readFileSync(new URL('../../../waterfront/load-time/policy.json', import.meta.url), 'utf8')).seen;
-/** One shader draws all ground, or all sidewalks, and some of its pictures are for one place of the city: missing anywhere else, nobody sees it. */
+/** One shader draws all ground, or all sidewalks, and some of its pictures are for one place of the city: missing anywhere else, nobody sees it. The places
+ *  come from the parts that draw there, never from the loader's own lists: those are what this check looks after. */
 const [fortWest, fortEast] = [toLocal(37.804, -122.481), toLocal(37.813, -122.467)]; // (landscape/fort-point-cover.js)
 const ONLY_AT = {
   fcFortCover: within(fortWest.x, fortWest.z, fortEast.x, fortEast.z),
   wharfDryMask: [[-2580, -1840, -1177, -1300], [-352, -563, 122, -95]].flatMap((box) => within(...box)), // (fishermans-wharf/shore.js)
   fcSutroMask: within(...SUTRO),
   parkOverview: within(PARK.x0, PARK.z0, PARK.x1, PARK.z1),
-  uMarinaConcrete: SEEN['waterfront/deck-surfaces/marine-concrete_albedo.webp'],
-  uSidewalkBrick: SEEN['waterfront/ballpark/textures/brick-color.webp'],
+  // (roadside.js)
+  uSidewalkBrick: JSON.parse(readFileSync(new URL('../../../public/tiles/sf/roads.json', import.meta.url), 'utf8')).edges
+    .flatMap(({ name, points }) => points.filter(([x, z]) => sidewalkFinish(name, x, z) === -1)),
 };
 
-const [site, ...asked] = process.argv.slice(2), { DEVICE, OUT, JOBS = 1 } = process.env;
+const [site, ...asked] = process.argv.slice(2), { DEVICE, OUT } = process.env, JOBS = Math.max(1, Number(process.env.JOBS) || 1);
 if (!site) throw Error('Name a built site');
 const starts = asked.length ? asked : [...DRAWN_STARTS];
 const { defaultBrowserType, ...options } = DEVICE ? devices[DEVICE] ?? (() => { throw Error('No such device: ' + DEVICE); })() : { viewport: { width: 1280, height: 800 } };
 if (OUT) mkdirSync(OUT, { recursive: true });
 
-/** In the page, before its scripts: window.__firstLook = [[what misses it, the picture's name in the shader, meters, how many]], read as the photo goes. */
+/** In the page, before its scripts: window.__firstLook = { eye, there: pictures on the graphics chip, rows: [[what misses one, the picture's name in the shader,
+ *  meters, how many]] }, read as the photo goes. */
 function install({ start, key, ferry }) {
   if (start !== ferry) {
     localStorage.setItem(key, JSON.stringify({ last: 'none', left: [start] }));
@@ -72,7 +77,7 @@ function install({ start, key, ferry }) {
     return Math.max(0, Math.hypot(c.x - e[12], c.y - e[13], c.z - e[14]) - r);
   }
   function read() {
-    const sides = sidesOf(), rows = new Map();
+    const sides = sidesOf(), rows = new Map(), there = new Set();
     scene.traverseVisible((o) => {
       if (!o.geometry || !o.material || (o.isInstancedMesh && !o.count) || !o.layers.test(camera.layers)) return;
       const metres = metresTo(o, sides);
@@ -83,7 +88,8 @@ function install({ start, key, ferry }) {
         const { currentProgram, uniforms = {} } = material?.visible ? renderer.properties.get(material) : {};
         if (!currentProgram) continue; // (nobody has drawn it yet: it is not seen at all)
         for (const [name, uniform] of Object.entries(uniforms)) for (const picture of [uniform?.value].flat()) {
-          if (!picture?.isTexture || picture.isRenderTargetTexture || renderer.properties.get(picture).__webglTexture) continue;
+          if (!picture?.isTexture || picture.isRenderTargetTexture) continue;
+          if (renderer.properties.get(picture).__webglTexture) { there.add(picture); continue; }
           const id = `${names.join(' of ')} ${name}`, row = rows.get(id) ?? [names.join(' of '), name, metres, 0];
           row[2] = Math.min(row[2], metres); row[3]++;
           rows.set(id, row);
@@ -91,7 +97,7 @@ function install({ start, key, ferry }) {
       }
     });
     const e = camera.matrixWorld.elements, l = Math.hypot(e[8], e[10]); // (near-first.mjs inPicture: the camera, its way over the ground, how far it sees to each side)
-    return { eye: { x: e[12], z: e[14], dx: -e[8] / l, dz: -e[10] / l, side: 1 / camera.projectionMatrix.elements[0] }, rows: [...rows.values()].sort((a, b) => a[2] - b[2]) };
+    return { eye: { x: e[12], z: e[14], dx: -e[8] / l, dz: -e[10] / l, side: 1 / camera.projectionMatrix.elements[0] }, there: there.size, rows: [...rows.values()].sort((a, b) => a[2] - b[2]) };
   }
   new MutationObserver((_, me) => {
     if (!document.body?.classList.contains('city-shown')) return;
@@ -100,7 +106,7 @@ function install({ start, key, ferry }) {
   }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
 }
 
-const server = await serveDir(site, 0, { compress: /\.(html|js|mjs|css|json|svg|bin)$/ }), failed = [];
+const server = await serveDir(site, 0, { compress: /\.(html|js|mjs|css|json|svg|bin)$/ }), passed = new Set();
 async function look(start) {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--mute-audio', '--ignore-gpu-blocklist', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), began = Date.now();
   try {
@@ -109,25 +115,27 @@ async function look(start) {
     await page.addInitScript(install, { start, key: STARTS_KEY, ferry: FERRY_START });
     await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__firstLook, null, { timeout: LIMIT_S * 1000, polling: 250 });
-    const { eye, rows, error } = await page.evaluate(() => window.__firstLook);
+    const { eye, there, rows, error, opened } = await page.evaluate(() => ({ ...window.__firstLook, opened: window.__fcStart }));
     if (error) throw Error(error);
+    if (opened !== start) throw Error(`the page opened ${opened}`); // (a name that is no start of a first visit: it takes any)
+    if (!(there >= LEAST)) throw Error(`only ${there} pictures were read`);
     if (OUT) {
       await page.addStyleTag({ content: '#intro, #intro * { visibility: hidden !important } #intro { background: none !important }' });
       writeFileSync(`${OUT}/${start}.png`, await page.screenshot({ timeout: 120_000 }));
     }
     const elsewhere = ([, name]) => ONLY_AT[name] && !ONLY_AT[name].some((at) => Math.hypot(at[0] - eye.x, at[1] - eye.z) <= NEAR_M && inPicture(at, eye));
-    const near = rows.filter((row) => row[2] <= NEAR_M && !elsewhere(row)), rest = rows.length - near.length;
-    if (near.length || errors.length) failed.push(start);
-    console.log(`${near.length || errors.length ? 'FAIL' : 'pass'} ${start}: ${near.length} pictures are missing within ${NEAR_M} m, ${rest} farther away or for another place; the photo went after ${Math.round((Date.now() - began) / 1000)} s`);
+    const near = rows.filter((row) => row[2] <= NEAR_M && !elsewhere(row)), other = [...new Set(rows.filter(elsewhere).map(([, name]) => name))], far = rows.filter((row) => row[2] > NEAR_M && !elsewhere(row)).length;
+    if (!near.length && !errors.length) passed.add(start);
+    console.log(`${passed.has(start) ? 'pass' : 'FAIL'} ${start}: ${there} pictures are there, ${near.length} are missing within ${NEAR_M} m, ${far} farther away; not looked for here: ${other.join(', ') || 'none'}; the photo went after ${Math.round((Date.now() - began) / 1000)} s`);
     for (const [what, name, metres, many] of near) console.log(`     ${Math.round(metres)} m: ${name} of ${what || 'something without a name'}${many > 1 ? ` (${many} times)` : ''}`);
     for (const message of new Set(errors)) console.log('     page error: ' + message);
   } catch (error) {
-    failed.push(start);
     console.log(`FAIL ${start}: ${String(error.message).split('\n')[0]}`);
   } finally { await browser.close(); }
 }
 const left = [...starts];
-await Promise.all(Array.from({ length: Number(JOBS) }, async () => { while (left.length) await look(left.shift()); }));
+await Promise.all(Array.from({ length: JOBS }, async () => { while (left.length) await look(left.shift()); }));
 server.close?.();
-console.log(failed.length ? `FAIL: ${failed.join(', ')}` : `pass: ${starts.length} first looks${DEVICE ? ' on a ' + DEVICE : ''} show nothing without its pictures`);
+const failed = starts.filter((start) => !passed.has(start));
+console.log(failed.length ? `FAIL: ${failed.join(', ')}` : `pass: ${passed.size} first looks${DEVICE ? ' on a ' + DEVICE : ''} show nothing without its pictures`);
 process.exit(failed.length ? 1 : 0);

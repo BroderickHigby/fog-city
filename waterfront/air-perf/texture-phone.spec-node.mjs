@@ -262,6 +262,8 @@ test('a picture that will not open a second time is asked for three times, a sec
   scene.add(boxAt(wall, 5));
   await run(4);
   assert.equal(stats.evicted, 1, 'the chip has it, and it is closed');
+  const told = [];
+  t.mock.method(console, 'warn', (...words) => { told.push(words.join(' ')); });
   const asked = refuse(), other = wall.clone(); // (the same picture with other settings has to be sent again)
   other.wrapS = RepeatWrapping;
   other.needsUpdate = true;
@@ -272,6 +274,8 @@ test('a picture that will not open a second time is asked for three times, a sec
   assert.equal(asked.length, 3, `asked at ${asked.slice(0, 9)}`);
   assert.ok(asked[2] - asked[0] >= 2000);
   assert.equal(stats.waiting, 0, 'the photo goes');
+  assert.equal(stats.failed, 1);
+  assert.deepEqual([told.length, /wall/.test(told[0])], [1, true], 'and somebody hears of it');
 });
 
 test('a decode that hangs gives its place to the next one; time while the phone slept does not count', async (t) => {

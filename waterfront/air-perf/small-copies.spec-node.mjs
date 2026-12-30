@@ -10,7 +10,7 @@ import { imageSizeFromBytes, installTextureGate, PHONE_OPEN_MB, uploadKey } from
 const png = (side) => { const b = new Uint8Array(32); b.set([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]); new DataView(b.buffer).setUint32(16, side); new DataView(b.buffer).setUint32(20, side); return new Blob([b], { type: 'image/png' }); };
 
 /** settings: the gate's. */
-function openStreet(t, { playable = true, ...settings } = {}) {
+function openStreet(t, { playable = true, limit = 16384, ...settings } = {}) {
   for (const [obj, names] of [
     [globalThis, ['window', 'document', 'HTMLImageElement', 'ImageBitmap', 'createImageBitmap', 'requestAnimationFrame', '__fcBlobImages', '__fcTexSmall', '__fcFullLater']],
     [Texture.prototype, ['needsUpdate', '__fcTextureGate']],
@@ -37,20 +37,21 @@ function openStreet(t, { playable = true, ...settings } = {}) {
     },
     requestAnimationFrame: (callback) => frames.push(callback),
   });
+  const capabilities = { maxTextureSize: limit }; // (three makes any larger picture smaller on its way: main.js sets this on a phone)
   const initTexture = (texture) => { // (as three does it: one upload for each version and set of settings, then onUpdate)
     const key = `${uploadKey(texture)}|${texture.version}`;
     if (texture.version === 0 || known.get(texture.source) === key || texture.source.dataReady === false) return;
     known.set(texture.source, key);
-    sizes.set(texture, [...(sizes.get(texture) ?? []), texture.image.width]);
+    sizes.set(texture, [...(sizes.get(texture) ?? []), Math.min(texture.image.width, capabilities.maxTextureSize)]);
     texture.onUpdate?.(texture);
   };
   const scene = new Scene(), camera = new PerspectiveCamera(60, 2, 0.1, 9000);
   phase.view = { scene, camera };
   t.after(() => { delete phase.view; });
-  const stats = installTextureGate({ renderer: { renderBufferDirect() {}, initTexture }, evict: true, far: true, ...settings });
+  const stats = installTextureGate({ renderer: { renderBufferDirect() {}, initTexture, capabilities }, evict: true, far: true, ...settings });
   for (const callback of frames.splice(0)) callback(clock);
   return {
-    scene, camera, stats, asked, broken,
+    scene, camera, stats, asked, broken, capabilities,
     most: () => most,
     /** Every size of this texture that went to the graphics chip. */
     sizes: (texture) => sizes.get(texture) ?? [],
@@ -153,4 +154,21 @@ test('a file that never comes leaves the copy on the wall', async (t) => {
   scene.add(boxAt(wall, 30));
   await run(8);
   assert.deepEqual([sizes(wall), stats.copies], [[256], 1]);
+});
+
+// (the map of Golden Gate Park's paths, one meter a pixel, was opened at 256 pixels on a phone: no path of the park was left. 2026-12-30)
+test('a picture that names the size it needs keeps it on a phone; the others stay small, and so does the limit of three', async (t) => {
+  const { picture, run, sizes, capabilities } = openStreet(t, { capPx: 512, dataPx: 256, limit: 1024 });
+  const paths = picture(png(4096), 4096), bumps = picture(png(4096), 4096), wall = picture(png(4096), 4096, SRGBColorSpace);
+  paths.userData.mostPx = 3072;
+  await run(8);
+  assert.deepEqual([paths, bumps, wall].map(sizes), [[3072], [256], [512]]);
+  assert.equal(capabilities.maxTextureSize, 1024);
+});
+
+test('on a computer it comes whole', async (t) => {
+  const { picture, run, sizes } = openStreet(t), paths = picture(png(4096), 4096);
+  paths.userData.mostPx = 3072;
+  await run(8);
+  assert.deepEqual(sizes(paths), [4096]);
 });

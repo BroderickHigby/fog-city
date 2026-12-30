@@ -455,7 +455,8 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     }, () => { rec.failed = (rec.failed ?? 0) + 1; return rec.failed < OPEN_TRIES ? new Promise((go) => { setTimeout(go, OPEN_AGAIN_MS); }) : null; }).then(() => { rec.restoring = null; });
     rec.restoring.then(() => {
       if (!waiting.has(texture)) return;
-      if (rec.failed >= OPEN_TRIES) release(texture); // (it keeps what the graphics chip has, and nobody waits for it)
+      // (nobody waits for it any longer. The chip has its picture if a texture with the same settings brought it; if not, what wears it stays black)
+      if (rec.failed >= OPEN_TRIES) { release(texture); stats.failed++; console.warn('[texture gate] this picture could not be opened again: ' + (texture.name || rec.origin.blob?.type || 'no name')); }
       else ready.push({ texture, pixels: rec.w * rec.h, at: performance.now() });
     });
   }
@@ -564,7 +565,12 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   const charge = (texture, pixels) => { noteSent(); if (strip && !(phase.settling && isAsked())) sentMs += uploadCostMs(pixels, texture.colorSpace === T.SRGBColorSpace) * (phase.settling ? 2 : 1); };
   // (so many pieces of pictures have gone to the graphics process: who asks that one something waits for them, ready-made.mjs)
   const noteSent = () => { phase.sends = (phase.sends ?? 0) + 1; };
-  const init = (texture) => { noteSent(); renderer.initTexture(texture); };
+  const init = (texture) => {
+    noteSent();
+    const its = renderer.capabilities, most = its?.maxTextureSize, own = capPx > 0 ? texture.userData.mostPx : 0;
+    if (own > most) its.maxTextureSize = own; // (on a phone three makes every picture as small as main.js says: not this one)
+    try { renderer.initTexture(texture); } finally { if (own > most) its.maxTextureSize = most; }
+  };
   const elapsed = (t0) => Math.max(performance.now() - t0, sentMs);
   /** Strips of the running picture until the time is up (one at least). */
   function workJob(t0, budget) {
@@ -730,8 +736,10 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     try { return T.ColorManagement.getPrimaries(T.ColorManagement.workingColorSpace) === T.ColorManagement.getPrimaries(texture.colorSpace); } catch { return true; }
   };
 
-  /** The size at which this texture's file of w x h pixels is opened, or null: its own. (A very large one at half its size at Low; on a phone none over capPx, and one without colors at dataPx) */
+  /** The size at which this texture's file of w x h pixels is opened, or null: its own. (A very large one at half its size at Low; on a phone none over capPx,
+   *  and one without colors at dataPx. A map of thin lines says itself how small it may be there: userData.mostPx) */
   const openedSize = (w, h, texture, low) => {
+    if (capPx > 0 && texture.userData.mostPx) return cappedSize(w, h, texture.userData.mostPx);
     const half = low ? halvedSize(w, h) : null;
     return cappedSize(half?.[0] ?? w, half?.[1] ?? h, texture.colorSpace === T.SRGBColorSpace ? capPx : dataPx) ?? half;
   };

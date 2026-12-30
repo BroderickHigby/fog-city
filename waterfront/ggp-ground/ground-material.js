@@ -13,12 +13,13 @@ import { LAWN_OLIVE_GLSL } from '../landscape/lawn-olive.mjs';
 import { grassNoiseGLSL } from '../../src/render/grass-noise.ts';
 import { lawnBlades, LAWN_BLADES_GLSL } from '../landscape/lawn-blades.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
-import { MASK, DIST_SCALE, KEEP_BELOW, SHADE_BASE, SHADE_SPAN } from './mask-codec.mjs';
+import { MASK, DIST_SCALE, KEEP_BELOW, PHONE_MASK_PX, SHADE_BASE, SHADE_SPAN } from './mask-codec.mjs';
 
 const turfDetail = new URL('../landscape/turf-detail.webp', import.meta.url).href;
 const overviewUrl = new URL('../golden-gate-park/overview.webp', import.meta.url).href;
 const maskUrl = new URL('./mask.png', import.meta.url).href;
-/** The files that only the park's ground needs (golden-gate-park/index.js tells the loader where). */
+/** What the ground is drawn with and nothing stands in for (golden-gate-park/index.js tells the loader where). The far hills read the overview too
+ *  (golden-gate-park/terrain-material.js), and the blades of grass the map (landscape/park-blades.js): both in the park only. */
 export const GROUND_FILES = Object.freeze([maskUrl, overviewUrl]);
 
 /** Distance (m) over which the aerial gives way to the drawn lawn: [all lawn, all aerial]. */
@@ -32,7 +33,7 @@ export function groundTextures(renderer) {
   // (lost: it cannot be had, and nobody waits for it: dressed.mjs)
   const load = (url) => { const texture = loader.load(url, undefined, undefined, () => { texture.userData.lost = true; }); return texture; };
   const mask = load(maskUrl);
-  mask.flipY = false; mask.colorSpace = T.NoColorSpace; mask.anisotropy = aniso;
+  mask.flipY = false; mask.colorSpace = T.NoColorSpace; mask.anisotropy = aniso; mask.userData.mostPx = PHONE_MASK_PX;
   mask.minFilter = T.LinearMipmapLinearFilter; mask.magFilter = T.LinearFilter;
   const overview = load(overviewUrl);
   overview.colorSpace = T.SRGBColorSpace; overview.anisotropy = aniso;

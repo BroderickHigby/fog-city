@@ -7,7 +7,7 @@ import {createGroves} from './groves.js';
 import {createValleyGardens} from './valley.js';
 import {createMusicConcourse} from '../ggp-concourse/index.js';
 import {createParkGroundMaterial,groundTextures,GROUND_FILES} from '../ggp-ground/ground-material.js';
-import {groundPieces,metresTo,parkStands,tellGround} from '../ggp-ground/dressed.mjs';
+import {groundPieces,lose,metresTo,parkStands,tellGround} from '../ggp-ground/dressed.mjs';
 import {setParkGround} from '../ggp-ground/kerbs.js';
 import {parkWalkMaterials} from '../ggp-ground/walk-material.js';
 const imageUrls=import.meta.glob('./*.webp',{eager:true,import:'default',query:'?url'});
@@ -36,7 +36,7 @@ export function createGoldenGatePark(scene,ground,renderer,clearTreeSite) {
     p[slot]=loader.load(urlOf(p,key),texture=>{
       texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=anisotropy;
       texture.userData.ready=true;
-    },undefined,()=>{p[slot]=null;p.lost=true;});
+    },undefined,()=>{p[slot]=null;lose(p,key);});
   }
   let lastX=Infinity,lastY=Infinity,lastZ=Infinity,lastUpdate=-Infinity;
   return {update(eye){
@@ -63,5 +63,5 @@ export function createGoldenGatePark(scene,ground,renderer,clearTreeSite) {
     if(gardens)gardens.visible=distance<350;
   },
   /** Does the park near this eye wear its lawns and paths? The loading photo waits for it (../main.js worldReady). */
-  stands:eye=>parkStands(eye,patches,()=>Object.values(groundTextures(renderer)))};
+  stands:eye=>parkStands(eye,patches,()=>groundTextures(renderer))};
 }

@@ -3,14 +3,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { groundPieces, parkStands, placesIn, tellGround } from './dressed.mjs';
+import { groundPieces, lose, parkStands, placesIn, tellGround } from './dressed.mjs';
 import { inGoldenGatePark } from './kerbs.js';
 import { createNearFirst, FIRST_M } from '../load-time/near-first.mjs';
 import { makeClassifier } from '../load-time/policy.mjs';
 
 const POLICY = JSON.parse(readFileSync(new URL('../load-time/policy.json', import.meta.url), 'utf8')), text = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
 const JFK = { x: -5425, y: 80, z: 2727 }, FERRY = { x: 106, y: 5, z: 192 }, MARKET = { x: -4361, y: 60, z: 4185 };
-const picture = (version = 0) => ({ version, userData: {} });
+const picture = (version = 0) => ({ version, userData: {} }), key = (name) => 'asset:' + name;
+let told = false;
+/** Which of these files the loader lets go before the rest of the city, for a viewer here. (Places are told once, for the whole page.) */
+function firstAt(eye) {
+  if (!told) tellGround(groundPieces(), ['/assets/mask-BcHXfLJz.png', '/assets/overview-eechMkta.webp'], (piece, kind) => `/assets/${piece.id}${kind === 'far' ? '-far' : ''}-abcdefgh.webp`);
+  told = true;
+  const street = createNearFirst({ policy: POLICY, rules: makeClassifier(POLICY), viewer: () => eye, after() {} });
+  return (...names) => names.filter((name) => street.is(key(name)));
+}
 
 test('the places of the ground are in the park, and no part of it is far from one', () => {
   const places = groundPieces().filter((piece) => !piece.detail).flatMap((piece) => placesIn(piece.bounds));
@@ -20,25 +28,39 @@ test('the places of the ground are in the park, and no part of it is far from on
 });
 
 test('a start in the park gets the pictures of its ground first; no other start waits for them', () => {
-  const key = (name) => 'asset:' + name;
-  tellGround(groundPieces(), ['/assets/mask-BcHXfLJz.png', '/assets/overview-eechMkta.webp'], (piece, kind) => `/assets/${piece.id}${kind === 'far' ? '-far' : ''}-abcdefgh.webp`);
-  let at = JFK;
-  const street = createNearFirst({ policy: POLICY, rules: makeClassifier(POLICY), viewer: () => at, after() {} }), first = (...names) => names.filter((name) => street.is(key(name)));
-  assert.deepEqual(first('mask.png', 'overview.webp', 'park4-far.webp', 'park4.webp', 'park0-far.webp', 'valley.webp'), ['mask.png', 'overview.webp', 'park4-far.webp'], 'a sharp picture comes later: the plain one is drawn until then');
-  for (at of [FERRY, MARKET]) assert.deepEqual(first('mask.png', 'overview.webp', 'park4-far.webp', 'park4.webp'), []);
+  assert.deepEqual(firstAt(JFK)('mask.png', 'overview.webp', 'park4-far.webp', 'park4.webp', 'park0-far.webp', 'valley.webp'), ['mask.png', 'overview.webp', 'park4-far.webp'], 'a sharp picture comes later: the plain one is drawn until then');
+  for (const at of [FERRY, MARKET]) assert.deepEqual(firstAt(at)('mask.png', 'overview.webp', 'park4-far.webp', 'park4.webp'), []);
 });
 
 test('the photo waits until the ground near by lies there and its pictures are on the graphics chip', () => {
-  const pieces = groundPieces(), pictures = [picture(), picture(1)], stands = (eye) => parkStands(eye, pieces, () => pictures), east = pieces.find((piece) => piece.id === 'park4');
+  // (turf and asphalt have small copies. Without the file of those they come with the rest of the city, and nobody waits for them)
+  const pieces = groundPieces(), pictures = { mask: picture(), overview: picture(1), turf: picture(), asphalt: picture() }, stands = (eye) => parkStands(eye, pieces, () => pictures), east = pieces.find((piece) => piece.id === 'park4');
   assert.equal(stands(JFK), false, 'no ground yet');
   east.mesh = {};
   assert.equal(stands(JFK), false, 'the map of the paths is still to come');
-  pictures[0].version = 1;
+  pictures.mask.version = 1;
   assert.equal(stands(JFK), true, 'nobody waits for the piece next to it, half a mile away, and for the two that lie on them');
-  pictures[0].version = 0; pictures[0].userData.lost = true;
+  pictures.mask.version = 0; pictures.mask.userData.lost = true;
   assert.equal(stands(JFK), true, 'a file that cannot be had holds nothing up');
-  delete east.mesh; east.lost = true;
+  delete east.mesh;
+  lose(east, 'near');
+  assert.equal(stands(JFK), false, 'without the sharp picture the plain one is still to come');
+  lose(east, 'far');
   assert.equal(stands(JFK), true);
+});
+
+// (a race that begins somewhere else than the page: a file that the loader does not count as near is held until the photo has gone)
+test('the photo never waits for a file that the loader holds back', () => {
+  let waited = 0;
+  for (let x = -10900; x < -4600; x += 90) for (let z = 1700; z < 4100; z += 90) {
+    const eye = { x, y: 60, z }, first = firstAt(eye);
+    for (const piece of groundPieces()) {
+      if (parkStands(eye, [piece], () => assert.fail('the ground is not there yet'))) continue;
+      waited++;
+      assert.deepEqual(first(piece.id + '-far.webp', 'mask.png', 'overview.webp').length, 3, `${x}, ${z}: ${piece.id}`);
+    }
+  }
+  assert.ok(waited > 700, String(waited));
 });
 
 test('a start elsewhere does not wait for the park, nor ask for its pictures', () => {
@@ -51,7 +73,8 @@ test('the game asks: the photo of a start, and all pictures of the ground at onc
   const park = text('../golden-gate-park/index.js'), ground = text('./ground-material.js');
   assert.match(park, /tellGround\(patches,GROUND_FILES,urlOf\)/);
   assert.match(park, /if\(!p\.detail\)\{request\(p,'far'\);groundTextures\(renderer\);\}/);
-  assert.match(park, /p\[slot\]=null;p\.lost=true;/);
+  assert.match(park, /p\[slot\]=null;lose\(p,key\);/);
+  assert.match(park, /stands:eye=>parkStands\(eye,patches,\(\)=>groundTextures\(renderer\)\)/);
   assert.match(ground, /GROUND_FILES = Object\.freeze\(\[maskUrl, overviewUrl\]\)/);
   assert.match(ground, /texture\.userData\.lost = true/);
 });
