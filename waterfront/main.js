@@ -133,6 +133,7 @@ import { crashReset, resetIn } from './race/crash-view.js';
 import { createFocusHint } from './reset-hint/focus-hint.js';
 import { createResetHintView } from './reset-hint/reset-hint-view.js';
 import { createControlHints } from './control-hints/view.js';
+import { createControlBar } from './control-hints/bar.js';
 import { nextCorner, onRouteAt } from './control-hints/hints.mjs';
 import { realTurns } from './turn-ahead.mjs';
 import { createWetPavement } from './wet-pavement/wet-pavement.js';
@@ -1246,7 +1247,7 @@ async function start() {
     if (next?.rig) Object.assign(chase.rig, next.rig);
     outing = next ?? null;
     // (the car's own hints, "Hold RB to drift" and "Press R to reset": in the boat nothing else would take them away)
-    if (next?.drive) { controlHints.hide(); resetHint.update({ car, driving: false, dt: DT }); }
+    if (next?.drive) { controlHints.hide(); controlBar.hide(); resetHint.update({ car, driving: false, dt: DT }); }
     // (a key or a thumb held through the cut goes on: nobody has to let go and press again. The stage makes its own cut: no loading picture)
     if (next?.at && recoverCab(next.at, { keepDriving: true, cover: false })) { car = { ...car, speed: next.at.speed ?? 0 }; previousCar = car; }
   }
@@ -2922,6 +2923,7 @@ async function start() {
   let padInMenu = false; // (a card or the menu has the pad's A, B and Y: menuPad)
   const resetHint = createResetHintView({ parent: $('race-count')?.parentElement ?? document.body, storage: store, onReset: () => recover() }); // (the reset prompt: reset-hint/)
   const controlHints = createControlHints({ parent: $('race-count')?.parentElement ?? document.body }); // ("Hold RB to drift" when it is needed: control-hints/)
+  const controlBar = createControlBar({ parent: $('race-count')?.parentElement ?? document.body }); // (all the controls in one row at the bottom middle: control-hints/bar.js)
   const tuneNow = () => activeTune(tuneSwitch, race.locked(), race.openingOn() ? 'taxi' : riding?.record?.model?.id ?? ownCar);
   /** After the line a car that nobody drives brakes by itself, along its street (finish/look.mjs). On a phone: while no thumb is down. */
   let easeUntil = 0;
@@ -3252,6 +3254,11 @@ async function start() {
     const byHandNow = mode === 'driver' && !walking.player && !aboard && !wrecks.busy() && !handlingDoor && !raceAuto && !scripted && !empty && !suspension.tumble && $('options').hidden;
     controlHints.update({ driving: byHandNow && (Math.abs(car.speed) < 14 || trainer.info().steering !== 'auto'), car, steer: input.steer, throttle: input.throttle, brake: input.brake, drifting,
       corner: byHandNow && Math.abs(car.speed) >= 14 ? nextCorner(realTurns(navigation), pos.s) : null, onRoute: byHandNow && Math.abs(car.speed) >= 14 && onRouteAt(navigation, pos, car.heading), teach: byHandNow && globalThis.__fogPlayground?.running?.() === 'drift' ? 'drift' : null, dt: DT });
+    // (the controls row at the bottom middle, owner 2026-12-30: what drives now, by the buttons of what the player holds: control-hints/bar.js)
+    const gunOut = Boolean(gunplay?.armed);
+    controlBar.update({ show: $('options').hidden && !scripted && !empty && !aboard && !wrecks.busy() && !handlingDoor && (Boolean(walking.player) || mode === 'driver'),
+      onFoot: Boolean(walking.player), race: race.racing(), rockets: Boolean(rockets?.armed?.()), gun: gunOut, trainer: trainer.connected(),
+      gears: trainer.dpad() && !walking.player && !gunOut }, holding(), controlHints.info().kind);
     flown = car.grounded || walking.player ? 0 : flown + DT;
     if (!walking.player && !aboard && !someone && thrownOut(before, advanced, contacts)) throwOut(before);
     if (empty) { if (stepEmpty()) return; }
@@ -4133,7 +4140,7 @@ async function start() {
         weather,
         car: { ...car }, lostNumbers,
         rendered,
-        waterCrash: waterCrash.info(), resetHint: resetHint.info(), controlHints: controlHints.info(), horn: hornHeld,
+        waterCrash: waterCrash.info(), resetHint: resetHint.info(), controlHints: controlHints.info(), controlBar: controlBar.info(), horn: hornHeld,
         controls: { ...lastInput },
         braking,
         suspension: { ...suspension },
