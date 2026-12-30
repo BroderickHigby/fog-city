@@ -46,6 +46,8 @@ import { computeTangents, encodePNG, writeFCMesh } from './fcmesh.mjs';
 import { GROVE_LEVELS, NEAR_TREE_LEVELS, groveFillPlace, groveHeight, groveRule, groveTreePrototype, groveVariant, matrixOf, nearTreeRule, nearestColour, paletteOf, pickGroveTrees, pickNearTrees, placeOf, treePrototype } from './near-trees.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
 import { KNOCKABLE_KINDS as KIT_KNOCKED } from '../../waterfront/knockables/knocks.mjs';
+import { weightOf } from '../../waterfront/knockables/weights.mjs';
+import { CRAB_STANDS, streetPoint } from '../../waterfront/wharf-west/jefferson-site.mjs';
 import { createDriveCore, FURNISHINGS } from '../core/drive-core.mjs';
 import { heldChallenges, TRIAL_REACH_SHARE } from '../core/playground.mjs';
 import { buildKit } from '../../waterfront/street-life/kit.mjs';
@@ -833,6 +835,60 @@ const AGGREGATE_M = 150;
  * the shoulders in the shapes park-edges.mjs has the game make, so the bake leaves them out.
  */
 export const PARK_GROUND = /^Golden Gate Park (park\d|valley|concourse|road shoulders)$/;
+/**
+ * Jefferson Street's props (wharf-west/jefferson.js: its crab stands, pylons, planters, bollards and lamp banners) are a
+ * three.js LOD, the near level within 260 m of the Taylor corner and the far one past it (`lod.addLevel(layer, near ? 0 : 260)`).
+ * Each station takes the level its camera chose, so the pack held both, each through the other. The bake keeps the near
+ * level, drawn at every distance, and leaves the far one out.
+ */
+export const JEFFERSON_FAR = /^Wharf west: [^/]*\/Jefferson Street props\/.*, far$/;
+/** The near level's meshes that hold the crab stands' triangles: the props, the signs, the stands' lamps. */
+export const JEFFERSON_NEAR = /^Wharf west: [^/]*\/Jefferson Street props\/.*Jefferson Street (crab stands, pylons, planters and banners|signs|stand lamps)$/;
+
+/**
+ * Jefferson Street's crab stands in the near level's meshes (JEFFERSON_NEAR), as jefferson.js crabStand draws each about its
+ * place on the street (jefferson-site.mjs streetPoint, its counter's length along the street and its depth across, its
+ * awning out over the pavement, its posts and sign board up to 2.95 m): every triangle whose middle lies in a stand's box
+ * is that stand's (`triangleProps`). Its place (`foot`) is the game's item's (crabItem: the street point, on the ground there,
+ * turned `PI / 2 - heading`), the ground there the lowest of its triangles' corners, the foot of its counter's sides.
+ * Throws if a stand has none, or if anything else of those meshes would be held as one (they stand clear of each other).
+ */
+export function holdJeffersonStands(objects, geo) {
+  const meshes = objects.filter((o) => !o.instanced && JEFFERSON_NEAR.test(o.path));
+  if (!meshes.length) return [];
+  const depth = weightOf('crab-stand').size[2];
+  const stands = CRAB_STANDS.map((s, i) => {
+    const [x, z, heading] = streetPoint(s.x, s.off);
+    const F = { id: 'crab-stand:' + i, foot: [x, Infinity, z], furnishing: 'jefferson', kind: 'crab-stand', yaw: Math.PI / 2 - heading, drawn: true, slot: 0, triangles: 0 };
+    // (jefferson.js frame: along the street (sin, -cos) of its heading, across to the north (fz, -fx))
+    const fx = Math.sin(heading), fz = -Math.cos(heading);
+    const box = (px, pz) => {
+      const dx = px - x, dz = pz - z, a = dx * fx + dz * fz, c = dx * fz - dz * fx;
+      return Math.abs(a) <= s.len / 2 + 0.25 && c >= -depth / 2 - 0.35 && c <= depth / 2 + 0.15;
+    };
+    return { F, box };
+  });
+  for (const o of meshes) {
+    const g = geo(o.geometry), m = o.instances[0].m, p = g.position, ix = g.index;
+    o.triangleProps = new Array(Math.floor(ix.length / 3)).fill(null);
+    for (let t = 0; t + 2 < ix.length; t += 3) {
+      let cx = 0, cz = 0, low = Infinity;
+      for (const v of [ix[t] * 3, ix[t + 1] * 3, ix[t + 2] * 3]) {
+        cx += m[0] * p[v] + m[4] * p[v + 1] + m[8] * p[v + 2] + m[12];
+        cz += m[2] * p[v] + m[6] * p[v + 1] + m[10] * p[v + 2] + m[14];
+        low = Math.min(low, m[1] * p[v] + m[5] * p[v + 1] + m[9] * p[v + 2] + m[13]);
+      }
+      const held = stands.filter(({ box }) => box(cx / 3, cz / 3));
+      if (held.length > 1) throw new Error(`a triangle of ${o.name} lies in two crab stands' boxes`);
+      if (!held.length) continue;
+      const { F } = held[0];
+      o.triangleProps[t / 3] = F;
+      F.foot[1] = Math.min(F.foot[1], low);
+    }
+  }
+  for (const { F } of stands) if (!Number.isFinite(F.foot[1])) throw new Error(`no triangle of Jefferson Street's near props is ${F.id}'s`);
+  return stands.map(({ F }) => F);
+}
 
 /** { key: [instances, triangles] }, the most triangles first. */
 const byTriangles = (map) => Object.fromEntries([...map.entries()].sort((a, b) => b[1].triangles - a[1].triangles || (a[0] < b[0] ? -1 : 1)).map(([k, c]) => [k, [c.instances, c.triangles]]));
@@ -909,7 +965,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
   let resent = 0;
   for (const c of captures) {
     for (const o of c.objects) {
-      if (PARK_GROUND.test(o.path.split('/')[0])) continue;
+      if (PARK_GROUND.test(o.path.split('/')[0]) || JEFFERSON_FAR.test(o.path)) continue;
       if (!o.instanced && o.center) {
         const key = `${o.path}|${r1(o.center[0])},${r1(o.center[1])},${r1(o.center[2])}`;
         if (taken.has(key)) { resent++; continue; }
@@ -1175,6 +1231,9 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
       inst.prop = F;
     }
   }
+  // (Jefferson Street's crab stands: a car knocks them loose, core/jefferson.mjs, and the game draws a struck one where it lies,
+  // its triangles out of the street's mesh, jefferson.js moveStands; each is a thing to lift out, named by its knock key)
+  for (const F of holdJeffersonStands(objects, geo)) furnished.set('jefferson|' + F.id, F);
   const furnishings = [...furnished.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
   furnishings.forEach((F, i) => { if (i && furnishings[i - 1].id === F.id) throw new Error(`two furnishings named ${F.id}`); });
   // ---- The game's street life (KIT_MATERIAL): its kerb cars within reach of the road, each a
@@ -1666,6 +1725,8 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     knockables: of('knockables').map((F) => ({ ...at(F), kind: F.kind, yaw: round6(F.yaw) })),
     // (the street furniture kit's, named by their knock keys: the drive core has them from the slice)
     kit: of('kit').map((F) => ({ ...at(F), kind: F.kind, yaw: round6(F.yaw) })),
+    // (Jefferson Street's crab stands, named by their knock keys: the drive core has them from the game's own site module)
+    jefferson: of('jefferson').map((F) => ({ ...at(F), kind: F.kind, yaw: round6(F.yaw), triangles: F.triangles })),
     triangles: furnishings.reduce((n, F) => n + (F.furnishing === 'stones' ? 0 : F.triangles), 0),
   };
   // What the drive core is told of the kerbs (drive-core.mjs furnish): the game's record of each

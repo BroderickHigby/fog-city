@@ -75568,7 +75568,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	/** Raised planters with a stone face: middle s, t, half length along s and t, height. */
-	var PLANTERS = Object.freeze([
+	var PLANTERS$1 = Object.freeze([
 		...[-11, 11].flatMap((s) => [14, 25].map((t) => ({
 			s,
 			t,
@@ -75672,7 +75672,7 @@ var FogCityDriveCore = (function(exports) {
 		25,
 		30
 	].map((t) => [s, t])));
-	Object.freeze(PLANTERS.flatMap((p) => {
+	Object.freeze(PLANTERS$1.flatMap((p) => {
 		return (p.plant === "plum" ? [-1.7, 1.7] : p.b > 7.5 ? [
 			-5.4,
 			0,
@@ -77463,7 +77463,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/bay-water/lanes.mjs
-	var LANES = Object.freeze([
+	var LANES$1 = Object.freeze([
 		{
 			id: "ferry-sausalito",
 			kind: "ferry",
@@ -77870,7 +77870,7 @@ var FogCityDriveCore = (function(exports) {
 		"speed"
 	]);
 	/** The catamaran at the downtown float (ferries/index.js `downtown`), after the lanes' boats. */
-	var DOCKED_LANE = LANES.length;
+	var DOCKED_LANE = LANES$1.length;
 	Object.freeze({
 		/** ferries/index.js: `downtown.visible=Math.hypot(car.x-182,car.z-29)<1750;` */
 		dockedM: 1750,
@@ -77905,7 +77905,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** The boats on their lanes and the catamaran at its float; `pose(t, eye)` poses them at the page's time t (s). */
 	function createBoats() {
-		const lanes = LANES.map((lane) => ({
+		const lanes = LANES$1.map((lane) => ({
 			lane,
 			track: lane.mode === "pingpong" ? laneTrack(lane) : null
 		}));
@@ -77959,7 +77959,7 @@ var FogCityDriveCore = (function(exports) {
 			},
 			/** BOAT_ROW rows, one a boat in sight. */
 			packed: () => rows,
-			lanes: LANES.length
+			lanes: LANES$1.length
 		};
 	}
 	//#endregion
@@ -79261,7 +79261,7 @@ var FogCityDriveCore = (function(exports) {
 	* `ground`, `walkway` the lagoon walkers' (main.js `(x,z) => curbTop(x,z) ?? curbs.stream.stoneTop(x,z)
 	* ?? ground(x,z)`).
 	*/
-	function createPlaceContacts(record, { ground = () => 0, walkway = ground } = {}) {
+	function createPlaceContacts(record, { ground = () => 0, walkway = ground, street = null } = {}) {
 		if (!record) return {
 			nearby: () => [],
 			step() {},
@@ -79516,11 +79516,15 @@ var FogCityDriveCore = (function(exports) {
 			if (p.x < -1806 || p.x > -1682 || p.z < -1508 || p.z > -1478) return NONE;
 			return little.filter((o) => Math.abs(o.x - p.x) < 7 && Math.abs(o.z - p.z) < 7);
 		}
+		const hyde = street ? (p) => {
+			const own = hydePier(p), props = street.nearby(p);
+			return props.length ? own.length ? own.concat(props) : props : own;
+		} : hydePier;
 		const asks = [
 			westBluff,
 			lagoonWalk,
 			turnaround,
-			hydePier,
+			hyde,
 			bakeryCourt,
 			wharfWheels,
 			skyStarBoarding,
@@ -79559,7 +79563,7 @@ var FogCityDriveCore = (function(exports) {
 				westBluff,
 				lagoonWalk,
 				turnaround,
-				hydePier,
+				hydePier: hyde,
 				bakeryCourt,
 				wharfWheels,
 				skyStarBoarding,
@@ -103953,6 +103957,232 @@ var FogCityDriveCore = (function(exports) {
 					}
 				});
 				return out;
+			}
+		};
+	}
+	//#endregion
+	//#region waterfront/wharf-west/jefferson-site.mjs
+	var CENTRE$2 = [
+		[-1657.92, -1456.76],
+		[-1802.42, -1434.14],
+		[-1946.69, -1411.17],
+		[-2091.44, -1388.89],
+		[-2115.22, -1385.05],
+		[-2235.9, -1365.55],
+		[-2381.86, -1341.91]
+	];
+	Object.freeze({
+		west: -2381.86,
+		east: -1657.92,
+		half: 5.5
+	});
+	var CROSS = Object.freeze({
+		powell: -1657.92,
+		mason: -1802.42,
+		taylor: -1946.69,
+		jones: -2091.44,
+		leavenworth: -2235.9,
+		hyde: -2381.86
+	});
+	/** [x, z, heading] of the street-frame point; heading is the compass bearing of east along the street. */
+	function streetPoint$1(x, off = 0) {
+		for (let i = 0; i < CENTRE$2.length - 1; i++) {
+			const [ax, az] = CENTRE$2[i], [bx, bz] = CENTRE$2[i + 1];
+			if ((x - ax) * (x - bx) > 0 && i < CENTRE$2.length - 2) continue;
+			const cz = az + (x - ax) / (bx - ax) * (bz - az);
+			const ex = ax - bx, ez = az - bz, l = Math.hypot(ex, ez), ux = ex / l, uz = ez / l;
+			return [
+				x + uz * off,
+				cz - ux * off,
+				Math.atan2(ux, -uz)
+			];
+		}
+	}
+	var CRAB_STANDS = Object.freeze([
+		{
+			x: -1989,
+			off: 8.25,
+			sign: "crabStation",
+			len: 3.6
+		},
+		{
+			x: -1981.6,
+			off: 8.25,
+			sign: "freshCrab",
+			len: 3.2
+		},
+		{
+			x: -1974.6,
+			off: 8.25,
+			sign: "grotto",
+			len: 3.6
+		},
+		{
+			x: -1967,
+			off: 8.25,
+			sign: "alioto",
+			len: 3.6
+		},
+		{
+			x: -1927,
+			off: 10.6,
+			sign: "chowder",
+			len: 3.2
+		},
+		{
+			x: -1919.5,
+			off: 10.6,
+			sign: "cocktail",
+			len: 2.8
+		}
+	]);
+	var PYLONS = Object.freeze([
+		{
+			x: -2372,
+			off: -8.2
+		},
+		{
+			x: -2112,
+			off: 8.4
+		},
+		{
+			x: -1952,
+			off: -8.4
+		},
+		{
+			x: -1795,
+			off: 8.4
+		},
+		{
+			x: -1666,
+			off: -8.2
+		}
+	]);
+	var PLANTERS = Object.freeze([
+		{
+			x: -2280,
+			off: 9.4
+		},
+		{
+			x: -2200,
+			off: 9.4
+		},
+		{
+			x: -2150,
+			off: 9.4
+		},
+		{
+			x: -2125,
+			off: 9.2
+		},
+		{
+			x: -2165,
+			off: -9.6
+		},
+		{
+			x: -1870,
+			off: 9.4
+		},
+		{
+			x: -1840,
+			off: 9.4
+		}
+	]);
+	var PLANTER_R = .8;
+	var BOLLARDS = Object.freeze([...[-1, 1].flatMap((s) => [
+		0,
+		1,
+		2,
+		3
+	].map((k) => ({
+		x: CROSS.taylor + s * (7.5 + k * 1.6),
+		off: 6.4
+	})))]);
+	var BANNERS = Object.freeze([
+		-2350,
+		-2290,
+		-2230,
+		-2170,
+		-2110,
+		-2050,
+		-1990,
+		-1930,
+		-1870,
+		-1810,
+		-1750,
+		-1690
+	].flatMap((x, i) => [{
+		x,
+		off: 6.3
+	}, {
+		x: x + 30,
+		off: -6.3
+	}]));
+	Object.freeze([
+		[6.5, 1],
+		[7.2, -1],
+		[-6.7, -1],
+		[-7.9, 1]
+	]);
+	//#endregion
+	//#region visionos/core/jefferson.mjs
+	/** A crab stand as an object a car moves (jefferson.js crabItem): its place, turn and size. */
+	function crabItem(s, i, ground) {
+		const [x, z, h] = streetPoint$1(s.x, s.off), [, height, depth] = weightOf("crab-stand").size;
+		return {
+			key: "crab-stand:" + i,
+			kind: "crab-stand",
+			x,
+			z,
+			y: ground(x, z),
+			yaw: Math.PI / 2 - h,
+			size: [
+				s.len,
+				height,
+				depth
+			]
+		};
+	}
+	/**
+	* Jefferson Street's props over `ground(x, z)` (wharf-west/index.js: `meshGroundHeight(world, x, z)`).
+	* `nearby(p)` is jefferson.js's; `loosen(knocks)` makes the stands the knocks' source, as the game's.
+	*/
+	function createJefferson(ground) {
+		const obstacles = [];
+		const at = (s, r) => {
+			const [px, pz] = streetPoint$1(s.x, s.off);
+			obstacles.push({
+				x: px,
+				z: pz,
+				r
+			});
+		};
+		for (const s of PYLONS) at(s, .4);
+		for (const s of PLANTERS) at(s, PLANTER_R + .05);
+		for (const s of BANNERS) at(s, .12);
+		for (const s of BOLLARDS) at(s, .14);
+		const stands = CRAB_STANDS.map((s, i) => crabItem(s, i, ground));
+		const all = obstacles.map((o) => ({
+			...o,
+			person: false
+		}));
+		let knocks = null;
+		return {
+			stands,
+			obstacles,
+			nearby(p) {
+				if (p.x < -2400 || p.x > -1640 || p.z < -1480 || p.z > -1320) return [];
+				const close = (o) => Math.abs(p.x - o.x) < 6 && Math.abs(p.z - o.z) < 6;
+				return [...all.filter(close), ...stands.filter((it) => close(it) && !knocks?.knocked(it.key)).flatMap((it) => footprint(it.x, it.z, it.yaw, it.size).map((c) => ({
+					...c,
+					person: false,
+					...knocks ? { knock: it.key } : {}
+				})))];
+			},
+			/** From here on a car moves the stands (knockables/knocks.mjs). */
+			loosen(k) {
+				knocks = k;
+				k.add({ near: (p, reach) => stands.filter((it) => Math.abs(it.x - p.x) < reach + 2 && Math.abs(it.z - p.z) < reach + 2) });
 			}
 		};
 	}
@@ -150894,7 +151124,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 64;
+	var CORE_VERSION = 65;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -151851,6 +152081,8 @@ var FogCityDriveCore = (function(exports) {
 			people: knockPeople
 		});
 		const flung = /* @__PURE__ */ new Map(), knockYaw = /* @__PURE__ */ new Map();
+		const jefferson = harness ? null : context?.jefferson !== void 0 ? context.jefferson : context?.roads ? null : slice.placeContacts ? createJefferson((x, z) => meshGroundHeight(world, x, z)) : null;
+		jefferson?.loosen(knocks);
 		knocks.add({ near(point, reach) {
 			const out = [];
 			for (const item of light) {
@@ -151863,7 +152095,8 @@ var FogCityDriveCore = (function(exports) {
 		const kit = harness ? null : context?.kit !== void 0 ? context.kit ? createStreetKit(kitItems(context.kit), { knocks }) : null : context?.roads ? null : slice.kit ? createStreetKit(kitItems(slice.kit), { knocks }) : null;
 		const places = harness ? null : context?.places !== void 0 ? context.places : context?.roads ? null : slice.placeContacts ? createPlaceContacts(slice.placeContacts, {
 			ground,
-			walkway: (x, z) => routeStoneTop(x, z) ?? sides?.stoneTop(x, z) ?? ground(x, z)
+			walkway: (x, z) => routeStoneTop(x, z) ?? sides?.stoneTop(x, z) ?? ground(x, z),
+			street: jefferson
 		}) : null;
 		if (cones.length) knocks.add({ near: (point, reach) => cones.filter((c) => Math.abs(c.x - point.x) < reach + 1 && Math.abs(c.z - point.z) < reach + 1) });
 		const fleet = harness ? null : context ? context.parked ?? null : slice.parked ? parkedFleet(slice.parked) : null;
@@ -153201,10 +153434,11 @@ var FogCityDriveCore = (function(exports) {
 		* its drawn model), tick by tick until it lies still, and again if the car strikes it where it lies.
 		*/
 		function knockLight(contacts) {
-			if (!light.length && !runClub && !kit?.knockable.size && !cones.length) return;
+			if (!light.length && !runClub && !jefferson && !kit?.knockable.size && !cones.length) return;
 			options.knockTap?.(car);
 			car = knocks.step(car, DT, contacts);
 			for (const item of [
+				...jefferson ? jefferson.stands : [],
 				...light,
 				...runClub ? runClub.items : [],
 				...kit ? kit.items : []
@@ -155224,7 +155458,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 64,
+				coreVersion: 65,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -155303,6 +155537,8 @@ var FogCityDriveCore = (function(exports) {
 			streetKit: kit,
 			/** The Marina run club (core/run-club.mjs createRunClub: step, nearby, people, items, visible, packed), or null. */
 			runClub,
+			/** Jefferson Street's props (core/jefferson.mjs createJefferson: stands, obstacles, nearby, loosen), or null. */
+			jefferson,
 			/** The Marina harbour's grade (core/harbor.mjs createHarbor: model, contact, nearby), or null. */
 			harbor,
 			reset: () => reset(),

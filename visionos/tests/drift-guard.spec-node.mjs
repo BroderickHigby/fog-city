@@ -1155,7 +1155,7 @@ test('the work zone\'s cones still stand, are met, knocked, drawn and stood up a
   assert.ok(roadside.includes('return { id: c.key, x: pose?.x ?? c.x, z: pose?.z ?? c.z, vx: pose?.vx ?? 0, vz: pose?.vz ?? 0, tilt: pose ? tiltOf(pose) : 0, mass: weightOf(\'cone\').kg };'));
   // -- the car's tick knocks them right after its body moved (main.js `car = knocks.step(car, DT, contacts)`), draws them after the props it broke, and a new drive stands them up
   assert.ok(main.includes('street.update(DT, contacts);') && main.includes('street.reset();') && main.includes('knocks.reset();'));
-  assert.ok(core.includes('breakables.update(contacts);\n    stepCones();') && core.includes('if (!light.length && !runClub && !kit?.knockable.size && !cones.length) return;'));
+  assert.ok(core.includes('breakables.update(contacts);\n    stepCones();') && core.includes('if (!light.length && !runClub && !jefferson && !kit?.knockable.size && !cones.length) return;'));
   const reset = roadside.indexOf('function reset() {', update.at(-1));
   for (const line of ['breakables.reset();', 'c.y = meshGroundHeight(world, c.x, c.z) + 0.22 + curbs.contact(c.x, c.z);', 'drawCone(c, null);']) assert.ok(roadside.indexOf(line, reset) > reset && roadside.indexOf(line, reset) - reset < 260, line);
   assert.ok(core.includes('c.y = meshGroundHeight(world, c.x, c.z) + CONES.lift + kerbContact(c.x, c.z);') && core.includes('c.drawn = null; c.settled = true;'));
@@ -5103,7 +5103,7 @@ test('the game still lays Golden Gate Park\'s ground as golden-gate-park/index.j
   for (const p of PARK_PATCHES) assert.ok(PARK_GROUND.test('Golden Gate Park ' + p.id), `capture-scenery.mjs PARK_GROUND: ${p.id}`);
   assert.ok(PARK_GROUND.test('Golden Gate Park road shoulders'), 'capture-scenery.mjs: the shoulders are park-edges.mjs\'s');
   assert.ok(!PARK_GROUND.test('Golden Gate Park trees'), 'capture-scenery.mjs: the trees stay in the scenery');
-  assert.ok(scenery.includes("if (PARK_GROUND.test(o.path.split('/')[0])) continue;"), 'capture-scenery.mjs: the patches left out by their names');
+  assert.ok(scenery.includes("if (PARK_GROUND.test(o.path.split('/')[0]) || JEFFERSON_FAR.test(o.path)) continue;"), 'capture-scenery.mjs: the patches left out by their names');
   assert.ok(exporter.includes('parkPart(p.site, p.normals, p.rec, p.alpha, [ti * TILE_M, tj * TILE_M, (ti + 1) * TILE_M, (tj + 1) * TILE_M])'), 'export-scene.mjs: each patch over each tile');
 });
 
@@ -7112,7 +7112,7 @@ test('the city\'s own places along the drive still hand the car their circles as
     'if (Math.abs(p.x - WHEEL.x) > 39 || Math.abs(p.z - WHEEL.z) > 26) return NONE;', 'return circles.filter((b) => Math.abs(p.x - b.x) < 7 && Math.abs(p.z - b.z) < 7);',
     'if (point.x < -1660 || point.x > -1580 || point.z < -1502 || point.z > -1450) return NONE;', 'return plaza.filter((p) => Math.abs(point.x - p.x) < 7 && Math.abs(point.z - p.z) < 7);',
     'if (p.x < -1806 || p.x > -1682 || p.z < -1508 || p.z > -1478) return NONE;', 'return little.filter((o) => Math.abs(o.x - p.x) < 7 && Math.abs(o.z - p.z) < 7);',
-    'const asks = [westBluff, lagoonWalk, turnaround, hydePier, bakeryCourt, wharfWheels, skyStarBoarding, pier41Plaza, littleEmbarcadero];',
+    'const asks = [westBluff, lagoonWalk, turnaround, hyde, bakeryCourt, wharfWheels, skyStarBoarding, pier41Plaza, littleEmbarcadero];',
   ], 'core/place-contacts.mjs');
   inOrder(core, [
     'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
@@ -7238,7 +7238,7 @@ test('the Marina run club on the drive is run-club.js\'s: its people, circles, l
     'runClub.update(dt,camera.position);'], 'main.js (the run club)');
   inOrder(core, ["import { createRunClub } from './run-club.mjs';", 'const runClub = harness ? null : context?.runClub !== undefined ? context.runClub : context?.roads ? null : createRunClub(ground, { knocks });',
     'const kit = ', 'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []),',
-    'for (const item of [...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : [])]) {',
+    'for (const item of [...(jefferson ? jefferson.stands : []), ...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : [])]) {',
     'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []),',
     'crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE);', 'runClub?.step(car, DT);'], 'drive-core.mjs (the run club)');
   // (the things the scene draws, tools/game-run-club.mjs and export-scene.mjs exportRunClub: the truck's file and its board
@@ -7255,4 +7255,65 @@ test('the Marina run club on the drive is run-club.js\'s: its people, circles, l
   const near = read('visionos/tools/game-near-bodies.mjs');
   assert.ok(near.includes("import { bakeJack } from '../../waterfront/marina-trail/jumping-jack.mjs';"));
   assert.ok(near.includes("const baked = bakeJack(body, kind.gltf.animations, { standing: which === 'standing' });"));
+});
+
+test('Jefferson Street on the drive is jefferson.js\'s: its crab stands a car knocks loose and its pylons, planters, banners and bollards, asked through the Hyde pier as wharf-west/index.js asks them', () => {
+  const inOrder = (text, lines, what) => {
+    let from = 0;
+    for (const line of lines) { const at = text.indexOf(line, from); assert.ok(at >= 0, `${what}: ${line}`); from = at + 1; }
+  };
+  const game = read('waterfront/wharf-west/jefferson.js'), index = read('waterfront/wharf-west/index.js'), main = read('waterfront/main.js');
+  const mine = read('visionos/core/jefferson.mjs'), places = read('visionos/core/place-contacts.mjs'), core = read('visionos/core/drive-core.mjs');
+  const bake = read('visionos/tools/capture-scenery.mjs');
+  // (the game's: a stand's item, each standing thing's circle and their order, its nearby and its knocks' source)
+  inOrder(game, [
+    "import {streetPoint, CRAB_STANDS, PYLONS, PLANTERS, PLANTER_R, BOLLARDS, BANNERS} from './jefferson-site.mjs';",
+    'function crabStand(kit, labels, s, ground, near) {', 'const f = frame(s.x, s.off, y0), L = s.len, D = 1.05;',
+    'boxAt(kit, f, 0, D / 2 - .06, L + .1, .08, 2.3, .62, C.red);',
+    'function crabItem(s, i, ground) {', "const [x, z, h] = streetPoint(s.x, s.off), [, height, depth] = weightOf('crab-stand').size;",
+    "return {key: 'crab-stand:' + i, kind: 'crab-stand', x, z, y: ground(x, z), yaw: Math.PI / 2 - h, size: [s.len, height, depth]};",
+    'function pylon(kit, labels, s, ground) {', 'return {x: px, z: pz, r: .4};', 'function planter(kit, s, ground, near) {', 'return {x: px, z: pz, r: R + .05};',
+    'function banner(kit, labels, s, ground) {', 'return {x: px, z: pz, r: .12};',
+    'const stands = CRAB_STANDS.map((s, i) => crabItem(s, i, ground));',
+    'for (const s of PYLONS) { const o = pylon(kit, labels, s, ground); if (near) obstacles.push(o); }',
+    'for (const s of PLANTERS) { const o = planter(kit, s, ground, near); if (near) obstacles.push(o); }',
+    'if (near) for (const s of BANNERS) obstacles.push(banner(kit, labels, s, ground));',
+    'for (const s of BOLLARDS) {', "if (near) { kit.cylinder(px, y + .95, pz, .13, .06, C.bollard, 8); obstacles.push({x: px, z: pz, r: .14}); }",
+    'lod.addLevel(layer, near ? 0 : 260);',
+    'const all = obstacles.map((o) => ({...o, person: false}));',
+    "g.translate(-it.x, -it.y, -it.z).rotateY(-it.yaw).computeBoundingSphere();",
+    'pieces.add(it.key, looseStand(i), it);',
+    'if (p.x < -2400 || p.x > -1640 || p.z < -1480 || p.z > -1320) return [];',
+    'const close = (o) => Math.abs(p.x - o.x) < 6 && Math.abs(p.z - o.z) < 6;',
+    'return [...all.filter(close), ...stands.filter((it) => close(it) && !knocks?.knocked(it.key))',
+    '.flatMap((it) => footprint(it.x, it.z, it.yaw, it.size).map((c) => ({...c, person: false, ...(knocks ? {knock: it.key} : {})})))];',
+    'loosen(k) {', 'knocks = k; seen = k.changes();',
+    'k.add({near: (p, reach) => stands.filter((it) => Math.abs(it.x - p.x) < reach + 2 && Math.abs(it.z - p.z) < reach + 2)});',
+  ], 'wharf-west/jefferson.js');
+  // (the Hyde pier asks them after its own, on the drawn ground; main.js loosens them first of all the knockables' sources)
+  inOrder(index, ['const ground = (x, z) => meshGroundHeight(world, x, z);', 'const street = addJefferson(group, ground);', 'hydePier.nearby = (p) => [...own(p), ...street.nearby(p)];'], 'wharf-west/index.js');
+  inOrder(main, ['const knocks = createKnocks({ floor: streetFloor, blocked: (x, z, r) => circleBlocked(world, x, z, r),', 'wharfWest.street.loosen(knocks);', 'const furniture = params.get(\'furniture\') === \'0\' ? null : createStreetFurnitureLayer(scene, { knocks,'], 'main.js');
+  // (the core's, the same in its own spacing)
+  inOrder(mine, [
+    "import { streetPoint, CRAB_STANDS, PYLONS, PLANTERS, PLANTER_R, BOLLARDS, BANNERS } from '../../waterfront/wharf-west/jefferson-site.mjs';",
+    "const [x, z, h] = streetPoint(s.x, s.off), [, height, depth] = weightOf('crab-stand').size;",
+    "return { key: 'crab-stand:' + i, kind: 'crab-stand', x, z, y: ground(x, z), yaw: Math.PI / 2 - h, size: [s.len, height, depth] };",
+    'for (const s of PYLONS) at(s, .4);', 'for (const s of PLANTERS) at(s, PLANTER_R + .05);', 'for (const s of BANNERS) at(s, .12);', 'for (const s of BOLLARDS) at(s, .14);',
+    'const all = obstacles.map((o) => ({ ...o, person: false }));',
+    'if (p.x < -2400 || p.x > -1640 || p.z < -1480 || p.z > -1320) return [];', 'const close = (o) => Math.abs(p.x - o.x) < 6 && Math.abs(p.z - o.z) < 6;',
+    'return [...all.filter(close), ...stands.filter((it) => close(it) && !knocks?.knocked(it.key))',
+    '.flatMap((it) => footprint(it.x, it.z, it.yaw, it.size).map((c) => ({ ...c, person: false, ...(knocks ? { knock: it.key } : {}) })))];',
+    'k.add({ near: (p, reach) => stands.filter((it) => Math.abs(it.x - p.x) < reach + 2 && Math.abs(it.z - p.z) < reach + 2) });',
+  ], 'core/jefferson.mjs');
+  inOrder(places, ['const hyde = street ? (p) => { const own = hydePier(p), props = street.nearby(p); return props.length ? (own.length ? own.concat(props) : props) : own; } : hydePier;',
+    'const asks = [westBluff, lagoonWalk, turnaround, hyde, bakeryCourt, wharfWheels, skyStarBoarding, pier41Plaza, littleEmbarcadero];'], 'core/place-contacts.mjs');
+  inOrder(core, [
+    "const knocks = harness ? createKnocks() : createKnocks({ floor: (x, z) => ground(x, z) + CURB_BASE_LIFT + tyre(x, z), blocked: (x, z, r) => circleBlocked(world, x, z, r), people: knockPeople });",
+    'const jefferson = harness ? null : context?.jefferson !== undefined ? context.jefferson : context?.roads ? null : slice.placeContacts ? createJefferson((x, z) => meshGroundHeight(world, x, z)) : null;',
+    'jefferson?.loosen(knocks);', 'knocks.add({', 'street: jefferson,',
+    'for (const item of [...(jefferson ? jefferson.stands : []), ...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : [])]) {',
+  ], 'core/drive-core.mjs');
+  // (the scenery pack: the LOD's near level only, each stand's triangles held under its key)
+  inOrder(bake, ["export const JEFFERSON_FAR = /^Wharf west: [^/]*\\/Jefferson Street props\\/.*, far$/;", 'if (PARK_GROUND.test(o.path.split(\'/\')[0]) || JEFFERSON_FAR.test(o.path)) continue;',
+    "for (const F of holdJeffersonStands(objects, geo)) furnished.set('jefferson|' + F.id, F);"], 'capture-scenery.mjs');
 });

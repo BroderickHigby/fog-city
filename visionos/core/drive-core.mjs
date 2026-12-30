@@ -99,6 +99,7 @@ import { createSliceArt, ART_LEVELS, ART_REACH_M, LOOP_REACH } from './public-ar
 import { createSouthContacts, stallContacts, STALLS } from './south-contacts.mjs';
 import { createPlaceContacts } from './place-contacts.mjs';
 import { createRunClub } from './run-club.mjs';
+import { createJefferson } from './jefferson.mjs';
 import { createStreetKit, kitItems, KIT } from './street-kit.mjs';
 import { createHarbor } from './harbor.mjs';
 import { createNearBodies, nearReach, NEAR_VIEW, NEAR_ROW, NEAR_PLAY } from './near-bodies.mjs';
@@ -134,7 +135,7 @@ import { makeBikeLane } from '../../waterfront/marina-trail/lane.mjs';
 import { createCoreStreetMap } from './street-map.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 64;
+export const CORE_VERSION = 65;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -873,6 +874,11 @@ export function createDriveCore(source, options = {}) {
   };
   const knocks = harness ? createKnocks() : createKnocks({ floor: (x, z) => ground(x, z) + CURB_BASE_LIFT + tyre(x, z), blocked: (x, z, r) => circleBlocked(world, x, z, r), people: knockPeople });
   const flung = new Map(), knockYaw = new Map();
+  // Jefferson Street's crab stands, pylons, planters, banners and bollards (core/jefferson.mjs, wharf-west/jefferson.js), where the
+  // slice has the city's places, whose Hyde pier asks them (wharf-west/index.js); the stands the first source of the knockables,
+  // as main.js loosens them right after createKnocks; a test's whole city may bring the game's own (context.jefferson).
+  const jefferson = harness ? null : context?.jefferson !== undefined ? context.jefferson : context?.roads ? null : slice.placeContacts ? createJefferson((x, z) => meshGroundHeight(world, x, z)) : null;
+  jefferson?.loosen(knocks);
   knocks.add({
     // (street-furniture-layer.js: the layer's source of knockables, item for item)
     near(point, reach) {
@@ -899,6 +905,8 @@ export function createDriveCore(source, options = {}) {
   const places = harness ? null : context?.places !== undefined ? context.places : context?.roads ? null : slice.placeContacts ? createPlaceContacts(slice.placeContacts, {
     // (main.js: `addLagoonWalk(scene,(x,z) => curbTop(x,z) ?? curbs.stream.stoneTop(x,z) ?? ground(x,z))`: its walkers' feet)
     ground, walkway: (x, z) => routeStoneTop(x, z) ?? sides?.stoneTop(x, z) ?? ground(x, z),
+    // (wharf-west/index.js: the Hyde pier's nearby asks Jefferson Street's after its own)
+    street: jefferson,
   }) : null;
   // (roadside.js, created after the kit in main.js: its cones, the third source of the knockables)
   if (cones.length) knocks.add({ near: (point, reach) => cones.filter((c) => Math.abs(c.x - point.x) < reach + 1 && Math.abs(c.z - point.z) < reach + 1) });
@@ -2001,13 +2009,13 @@ export function createDriveCore(source, options = {}) {
    * its drawn model), tick by tick until it lies still, and again if the car strikes it where it lies.
    */
   function knockLight(contacts) {
-    if (!light.length && !runClub && !kit?.knockable.size && !cones.length) return;
+    if (!light.length && !runClub && !jefferson && !kit?.knockable.size && !cones.length) return;
     // (for the tests: the car as its body step left it, which the knocks take)
     options.knockTap?.(car);
     // (main.js `car = knocks.step(car, DT, contacts)`: a heavy blow joins the car's own contacts, for the springs' jolt and the crash's sound)
     car = knocks.step(car, DT, contacts);
     // (a thing is thrown from where it stood, within the car's length of the car)
-    for (const item of [...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : [])]) {
+    for (const item of [...(jefferson ? jefferson.stands : []), ...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : [])]) {
       const key = item.key ?? item.knock;
       if (!key || Math.abs(item.x - car.x) > CAR.halfLength + 3 || Math.abs(item.z - car.z) > CAR.halfLength + 3) continue;
       // (the turn its drawing stands at: the source's `yaw`, for the kit's things `-it.heading`)
@@ -3698,6 +3706,8 @@ export function createDriveCore(source, options = {}) {
     streetKit: kit,
     /** The Marina run club (core/run-club.mjs createRunClub: step, nearby, people, items, visible, packed), or null. */
     runClub,
+    /** Jefferson Street's props (core/jefferson.mjs createJefferson: stands, obstacles, nearby, loosen), or null. */
+    jefferson,
     /** The Marina harbour's grade (core/harbor.mjs createHarbor: model, contact, nearby), or null. */
     harbor,
     reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, trailRiders, trailPacked, trailInfo, trailKitesPacked, useStreetMap, mapView, mapSheet, mapSheetOps, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,

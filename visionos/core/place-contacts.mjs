@@ -39,7 +39,7 @@ function grid() {
  * `ground`, `walkway` the lagoon walkers' (main.js `(x,z) => curbTop(x,z) ?? curbs.stream.stoneTop(x,z)
  * ?? ground(x,z)`).
  */
-export function createPlaceContacts(record, { ground = () => 0, walkway = ground } = {}) {
+export function createPlaceContacts(record, { ground = () => 0, walkway = ground, street = null } = {}) {
   if (!record) return { nearby: () => [], step() {}, visitors: () => NONE };
   const P = record.places;
 
@@ -245,7 +245,9 @@ export function createPlaceContacts(record, { ground = () => 0, walkway = ground
     return little.filter((o) => Math.abs(o.x - p.x) < 7 && Math.abs(o.z - p.z) < 7);
   }
 
-  const asks = [westBluff, lagoonWalk, turnaround, hydePier, bakeryCourt, wharfWheels, skyStarBoarding, pier41Plaza, littleEmbarcadero];
+  // (wharf-west/index.js, `street` Jefferson Street's props, core/jefferson.mjs: `hydePier.nearby = (p) => [...own(p), ...street.nearby(p)];`)
+  const hyde = street ? (p) => { const own = hydePier(p), props = street.nearby(p); return props.length ? (own.length ? own.concat(props) : props) : own; } : hydePier;
+  const asks = [westBluff, lagoonWalk, turnaround, hyde, bakeryCourt, wharfWheels, skyStarBoarding, pier41Plaza, littleEmbarcadero];
   let lagoonVisitors = NONE, shopVisitors = NONE;
   return {
     /** main.js nearbyObjects' part of the places, in its order. */
@@ -274,6 +276,6 @@ export function createPlaceContacts(record, { ground = () => 0, walkway = ground
     /** West Bluff's shop: its visitor and door (shop-visitor.js info). */
     shop: () => shop.info(),
     /** Each place's own answer (for the checks). */
-    each: { westBluff, lagoonWalk, turnaround, hydePier, bakeryCourt, wharfWheels, skyStarBoarding, pier41Plaza, littleEmbarcadero },
+    each: { westBluff, lagoonWalk, turnaround, hydePier: hyde, bakeryCourt, wharfWheels, skyStarBoarding, pier41Plaza, littleEmbarcadero },
   };
 }

@@ -13,7 +13,7 @@
   "public/models": "a0cc33428954eb131362b880d863715b8c33e781",
   "public/tiles/sf": "093b7629cbcc37eb133310dd4bad5f62220d9884",
   "public/textures": "08b81a9897cb34d01c47bbd48845a1e6d192f5d1",
-  "visionos/tools/capture-scenery.mjs": "ad8d700f2195ae2286e547e5633750983f5ad9ef",
+  "visionos/tools/capture-scenery.mjs": "6d3d0e74d61b4ef7ac45080e10d6bccf369b9442",
   "visionos/tools/fcmesh.mjs": "2238efc6cfd6d17f5599712d41dcb1f1687cc4fe",
   "visionos/tools/near-trees.mjs": "1f9d56e430802180dc3b66e5112e38ebb7ddc8fb"
  },
@@ -29,8 +29,8 @@
  "file": "scenery.fcm",
  "drawM": 450,
  "chunks": 292,
- "materials": 1310,
- "images": 421,
+ "materials": 1309,
+ "images": 420,
  "farTreeChunks": [
   "scenery:-10_-6",
   "scenery:-10_-7",
@@ -143,8 +143,8 @@
   "scenery:1_4",
   "scenery:2_3"
  ],
- "triangles": 8382736,
- "instances": 27388,
+ "triangles": 8380550,
+ "instances": 27386,
  "kinds": {
   "waterfront-city/sf:foliage": [
    17864,
@@ -366,10 +366,6 @@
    1,
    9157
   ],
-  "Wharf west: Hyde pier fleet and Jefferson Street/Jefferson Street props": [
-   4,
-   8598
-  ],
   "marina-trail:paving": [
    8,
    8502
@@ -404,6 +400,10 @@
   ],
   "Coastal ground west": [
    1,
+   6412
+  ],
+  "Wharf west: Hyde pier fleet and Jefferson Street/Jefferson Street props": [
+   2,
    6412
   ],
   "Street repairs (Embarcadero bike lane, Pier 35 crosswalk, flush rails, Pier 5 hedge, road wear)/Hedge opposite Pier 5": [
@@ -1112,7 +1112,7 @@
   ]
  },
  "props": {
-  "nodes": 96,
+  "nodes": 98,
   "liftable": 2619,
   "triangles": 2067414,
   "drawn": [
@@ -11941,7 +11941,63 @@
     "yaw": 2.202606
    }
   ],
-  "triangles": 1164660
+  "jefferson": [
+   {
+    "id": "crab-stand:0",
+    "x": -1990.255064,
+    "y": 2.825335,
+    "z": -1412.811597,
+    "kind": "crab-stand",
+    "yaw": 0.152722,
+    "triangles": 595
+   },
+   {
+    "id": "crab-stand:1",
+    "x": -1982.855064,
+    "y": 2.998637,
+    "z": -1413.950609,
+    "kind": "crab-stand",
+    "yaw": 0.152722,
+    "triangles": 595
+   },
+   {
+    "id": "crab-stand:2",
+    "x": -1975.855064,
+    "y": 3.235033,
+    "z": -1415.028053,
+    "kind": "crab-stand",
+    "yaw": 0.152722,
+    "triangles": 595
+   },
+   {
+    "id": "crab-stand:3",
+    "x": -1968.255064,
+    "y": 3.27382,
+    "z": -1416.197849,
+    "kind": "crab-stand",
+    "yaw": 0.152722,
+    "triangles": 595
+   },
+   {
+    "id": "crab-stand:4",
+    "x": -1928.66669,
+    "y": 3.420504,
+    "z": -1424.773099,
+    "kind": "crab-stand",
+    "yaw": 0.15789,
+    "triangles": 595
+   },
+   {
+    "id": "crab-stand:5",
+    "x": -1921.16669,
+    "y": 3.387191,
+    "z": -1425.967215,
+    "kind": "crab-stand",
+    "yaw": 0.15789,
+    "triangles": 595
+   }
+  ],
+  "triangles": 1168230
  },
  "kerbCars": {
   "nodes": 0,

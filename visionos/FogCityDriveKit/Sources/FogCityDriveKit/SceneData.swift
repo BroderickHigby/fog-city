@@ -1510,11 +1510,14 @@ public struct SceneryManifest: Decodable {
         public var knockables: [Knockable]
         /// The street furniture kit's things the pack holds (absent in a pack captured before Dec 23 2026).
         public var kit: [Knockable]?
+        /// Jefferson Street's crab stands the pack holds apart, under their knock keys (`crab-stand:<i>`:
+        /// core/jefferson.mjs; absent in a pack captured before Dec 30 2026).
+        public var jefferson: [Knockable]?
         public var triangles: Int
         /// How many the drive core takes from this record (lamps, bollards and light things; the kit's come with the slice).
         public var count: Int { lamps.count + stones.count + knockables.count }
         /// How many of them the app can lift out of the pack's meshes.
-        public var liftable: Int { lamps.count + knockables.count + (kit?.count ?? 0) }
+        public var liftable: Int { lamps.count + knockables.count + (kit?.count ?? 0) + (jefferson?.count ?? 0) }
     }
     public var furnishings: Furnishings?
 

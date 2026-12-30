@@ -17,6 +17,9 @@ import { gamePlaces, PLACE_NAMES } from '../tools/game-places.mjs';
 import { CAR } from '../../src/sim/car.ts';
 import { loadWorld } from '../../waterfront/world.mjs';
 import { shopLeaf } from '../../waterfront/marine-drive/west-bluff-site.mjs';
+import { createKnocks } from '../../waterfront/knockables/knocks.mjs';
+import { meshGroundHeight } from '../../src/sim/world.ts';
+import { withoutPage } from '../tools/game-crowd.mjs';
 
 const root = new URL('../../', import.meta.url);
 const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
@@ -24,7 +27,20 @@ const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
 const PEOPLE_FILE = (name) => new URL(`../FogCityVision/Resources/${name}.people.json`, import.meta.url);
 const slice = JSON.parse(sliceText);
 const read = (file) => readFileSync(new URL(`public/tiles/sf/${file}`, root));
-const game = loadWorld(async (url) => new Response(read(url.split('/').at(-1)))).then((loaded) => gamePlaces(loaded));
+// (and, as wharf-west/index.js widens it, the Hyde pier's list goes on with Jefferson Street's props, their
+// stands loosened as main.js loosens them: core/jefferson.mjs, held to the game's in jefferson.spec-node.mjs)
+const game = loadWorld(async (url) => new Response(read(url.split('/').at(-1)))).then(async (loaded) => {
+  const made = await gamePlaces(loaded);
+  const street = await withoutPage(async () => {
+    const G = await import('three');
+    const { addJefferson } = await import('../../waterfront/wharf-west/jefferson.js');
+    return addJefferson(new G.Group(), (x, z) => meshGroundHeight(loaded.world, x, z));
+  });
+  street.loosen(createKnocks());
+  const own = made.places.hydePier.nearby;
+  made.places.hydePier.nearby = (p) => [...own(p), ...street.nearby(p)];
+  return made;
+});
 /** The game's list for one place (the lagoon walk's walkers among it, where they stand). */
 const theirs = (places, name, p) => places[name].nearby(p);
 /** Every circle a place's record holds: objects with x and z, a barrier's ends ({ a, b }: [x, y, z]), and [x, z] pairs. */
