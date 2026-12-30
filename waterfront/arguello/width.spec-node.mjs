@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ARGUELLO, ARGUELLO_LANES, ARGUELLO_EDGES, arguelloPaint, besideArguello, onPatch, POST_BACK_M, TREE_BACK_M } from './width.mjs';
+import { ARGUELLO, ARGUELLO_LANES, ARGUELLO_EDGES, arguelloPaint, besideArguello, correctArguelloDetail, nearArguello, onPatch, stepOut, POST_BACK_M, TREE_BACK_M } from './width.mjs';
 import { GATE_EDGE } from './site.mjs';
 import { correctRoads, prepareStreetDetail } from '../world.mjs';
 import { clearPolesOffRoad } from '../street-fixes/poles-off-road.mjs';
@@ -90,6 +90,37 @@ test('the street trees along it stand behind the new kerb, and every one of them
   const classes = rows.classes;
   const standing = after.filter((r) => clearStreetTree(clear, r, classes));
   assert.equal(standing.length, after.length, `${after.length - standing.length} of Arguello's trees would be taken off the road`);
+});
+
+test('every tree and post of the city is asked, and only those beside Arguello cost a look at its blocks: the answers stay the same', () => {
+  const { trees, classes } = json('street-trees.json'), raw = { furniture: json('street-furniture.json'), signs: json('street-signs.json') };
+  // The answer without the box: the question about every block (issue 507: it took a tenth of a second when the city arrived).
+  const slowly = (x, z, back, corner) => {
+    const at = besideArguello(x, z, corner), to = half + back;
+    if (!at || at.d >= to || at.d > half + 2) return null;
+    return [x + at.nx * (to - at.d), z + at.nz * (to - at.d)].map((v) => Math.round(v * 100) / 100);
+  };
+  const { signals, stopSigns } = raw.furniture, { corners, curb } = raw.signs;
+  let asked = 0, moved = 0, inside = 0;
+  const look = (x, z, back) => {
+    for (const corner of [false, true]) {
+      const p = stepOut(x, z, back, corner), q = slowly(x, z, back, corner);
+      if (p?.[0] !== q?.[0] || p?.[1] !== q?.[1]) assert.fail(`${x}, ${z} (corner: ${corner}): ${p} and not ${q}`);
+      asked++; if (q) moved++;
+    }
+    if (nearArguello(x, z)) inside++;
+  };
+  for (const p of [...signals, ...stopSigns, ...corners, ...curb]) look(p.x, p.z, POST_BACK_M);
+  for (const t of trees) look(t[1], t[2], TREE_BACK_M);
+  // (a net of points round the street, across the edge of the box, where no tree of today may stand)
+  for (let x = -5830; x <= -5665; x += 1.5) for (let z = 655; z <= 2385; z += 1.5) look(x, z, TREE_BACK_M);
+  assert.ok(asked > 400000 && moved > 1000 && inside < asked / 4, `${asked} questions, ${moved} moved, ${inside} in the box`);
+  // The work itself: how often a distance is measured for the whole city's trees and posts.
+  const hypot = Math.hypot;
+  let measured = 0;
+  Math.hypot = (...a) => { measured++; return hypot(...a); };
+  try { correctArguelloTrees(trees, classes); correctArguelloDetail(raw); } finally { Math.hypot = hypot; }
+  assert.ok(measured > 1000 && measured < 60000, `${measured} distances measured for ${trees.length + signals.length + stopSigns.length + corners.length + curb.length} trees and posts`);
 });
 
 test('the paint: a white line at each travel lane, a buffer, a green bike lane and a line by the parked cars, inside the kerb', () => {
