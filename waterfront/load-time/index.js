@@ -38,7 +38,7 @@ import './quick-three.mjs'; // (the sums over whole shapes, sooner)
 import { setWarmTarget } from './warm.js';
 import { paceDelivery } from '../air-perf/deliveries.js';
 import { countBody } from './signals.mjs';
-import { NEAR_ALONE_MS, createNearFirst } from './near-first.mjs';
+import { NEAR_ALONE_MS, createNearFirst, startView } from './near-first.mjs';
 import { plainGet, shareFetch, shareLoad } from './shared-fetch.mjs';
 import { createSmallPictures } from './small-pictures.mjs';
 import { fetchAgain } from './second-try.mjs';
@@ -104,7 +104,9 @@ const small = createSmallPictures({
 /** A small copy of a picture (a Blob), or null when there is none or its full picture is in. `full()` gets the file's bytes. */
 export const smallPicture = (key, full) => (small.has(key)
   ? small.get(key, async () => new Blob([await full()])).catch(full) : null);
-const street = createNearFirst({ policy: POLICY, rules, viewer: () => viewer?.(), way: () => globalThis.__fcAirPhase?.way ?? null, standIn: small.has, rate: () => line?.rate() ?? 0 });
+/** Where the player looks from. Until the first frame's files are in, the camera stands nowhere yet: the start's own place tells it. */
+const eye = () => (ahead ? null : startView(globalThis.__fcAirPhase?.way)) ?? viewer?.();
+const street = createNearFirst({ policy: POLICY, rules, viewer: eye, way: () => globalThis.__fcAirPhase?.way ?? null, standIn: small.has, rate: () => line?.rate() ?? 0 });
 /** The near city is in (city.js settledNear): the files that waited for it go. */
 export const nearStreetIn = () => { street.finish(); };
 /** Is the city round the player built, at this moment (main.js, once per frame)? The loading picture waits for no file that is asked for then. */
@@ -140,7 +142,7 @@ const LOOK_MS = 500;
 let lookedAt = 0;
 /** May this held file go at all, is it one of the near street's (first), and which turn has it in the first half minute (next: near-first.mjs aheadOf)? */
 function turnOf(h) {
-  const v = viewer?.(), next = street.aheadOf(h.key);
+  const v = eye(), next = street.aheadOf(h.key);
   return h.kind === 'near' && !inReach(h.place, v) && !next ? null : { h, first: street.is(h.key), next, metres: distanceTo(h.place, v) };
 }
 const inOrder = () => held.map(turnOf).filter(Boolean).sort((a, b) => b.first - a.first || b.next - a.next || a.metres - b.metres);

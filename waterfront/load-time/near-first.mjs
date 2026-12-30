@@ -71,6 +71,16 @@ export function inPicture([x, z], { x: x0, z: z0, dx, dz, side }) {
   return ahead > -BESIDE_M && beside < Math.max(0, ahead) * side + BESIDE_M * Math.hypot(1, side);
 }
 
+/**
+ * Where a start looks from before its camera stands there: the place of its car, and the way it looks (first-stretch.mjs wayOf). The game puts
+ * the camera behind the car when the files of the first frame are in. Until then it stands at 0, 0, the Ferry Building's clock: at the nine other
+ * starts the line brought 2 MB of the Embarcadero in front of the start's own street (2026-12-30).
+ */
+export function startView(way) {
+  const at = way?.[0];
+  return at ? { x: at.x, y: 0, z: at.z, dx: Math.sin(at.heading), dz: -Math.cos(at.heading), side: 1 } : null;
+}
+
 /** `rules`: policy.mjs makeClassifier, `viewer()`: where the player looks from (inPicture), `standIn(key)`: is there a small copy? `rate()`: bytes a second that the line brings, 0: nobody knows. */
 export function createNearFirst({ policy, rules, viewer, way = () => null, standIn = () => false, rate = () => 0, after = (fn, ms) => setTimeout(fn, ms), now = () => performance.now() }) {
   const list = (policy.first ?? []).map((s) => new RegExp(s)), stood = (policy.standIn ?? []).map((s) => new RegExp(s));

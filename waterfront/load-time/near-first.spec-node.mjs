@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { readFileSync } from 'node:fs';
-import { FIRST_M, FULL_LOOK_MS, FULL_MS, NEAR_ALONE_MS, NEAR_STUCK_MOST_MS, NEAR_STUCK_MS, REST_AT_ONCE, createNearFirst, inPicture } from './near-first.mjs';
+import { FIRST_M, FULL_LOOK_MS, FULL_MS, NEAR_ALONE_MS, NEAR_STUCK_MOST_MS, NEAR_STUCK_MS, REST_AT_ONCE, createNearFirst, inPicture, startView } from './near-first.mjs';
 import { distanceTo, makeClassifier } from './policy.mjs';
 import { usedAt } from './used-at.mjs';
 import { OPENING } from './opening-plan.mjs';
@@ -164,6 +164,19 @@ test('a large file of the near street that is still on its way does not hang: no
   street.track(new Promise(() => {}));
   clock.ms += NEAR_STUCK_MOST_MS + 1;
   assert.equal(street.room, true, 'however slow the line is');
+});
+
+test('before the camera stands at the start, its street is the near one, not the Ferry Building\'s', () => {
+  const pier = 'waterfront/deck-surfaces/marine-concrete_albedo.webp', way = [{ x: -4361, z: 4185, heading: Math.PI / 2 }, { x: -4336, z: 4185, heading: Math.PI / 2 }];
+  const is = (viewer) => createNearFirst({ policy, rules, viewer: () => viewer }).is(pier);
+  assert.equal(is({ x: 0, y: 0, z: 0, dx: 0, dz: -1, side: 1 }), true, 'the piers stand beside the place where a camera begins');
+  assert.equal(is(startView(way)), false, 'Market Street is three miles away');
+  const { x, z, dx, dz } = startView(way);
+  assert.deepEqual([x, z, Math.round(dx), Math.round(dz) + 0], [-4361, 4185, 1, 0], 'it looks along its street');
+  assert.deepEqual([startView(null), startView([])], [null, null], 'a visit without a race of its own has no such place');
+  const gate = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(gate, /const eye = \(\) => \(ahead \? null : startView\(globalThis\.__fcAirPhase\?\.way\)\) \?\? viewer\?\.\(\);/);
+  assert.equal(gate.match(/viewer\?\.\(\)/g).length, 1, 'every part of the gate asks the same');
 });
 
 test('what stands behind the player goes first too, but the picture does not wait for it', () => {
