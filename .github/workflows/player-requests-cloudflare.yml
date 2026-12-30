@@ -1,0 +1,98 @@
+name: Player requests on Cloudflare
+# Tests the player request server (server/player-requests), then deploys it as a Worker with a D1 database.
+# main deploys fog-city-requests. A pull request from this repository, or a manual run
+# on another branch, deploys a separate test copy (fog-city-requests-test) with its own database.
+on:
+  push:
+    branches: [main]
+    paths: ['server/player-requests/**', 'scripts/requests/**', 'server/leaderboard/rate-limit.mjs', '.github/workflows/player-requests-cloudflare.yml']
+  pull_request:
+    paths: ['server/player-requests/**', 'scripts/requests/**', 'server/leaderboard/rate-limit.mjs', '.github/workflows/player-requests-cloudflare.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: player-requests-cloudflare-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Player request tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          # (the tests need no packages, so there is no pnpm here and nothing to cache)
+          package-manager-cache: false
+      - run: node --test 'server/player-requests/test/*.spec-node.mjs'
+
+  deploy:
+    name: Deploy the request server
+    needs: test
+    # (a pull request from a fork gets no secrets and does not deploy)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: "false"
+      CONFIG: server/player-requests/wrangler.jsonc
+    steps:
+      - name: Check for the Cloudflare secrets
+        id: secrets
+        run: |
+          if [[ -n "$CLOUDFLARE_API_TOKEN" && -n "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "Request server deploy skipped: CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.secrets.outputs.present == 'true'
+        uses: actions/checkout@v5
+      - if: steps.secrets.outputs.present == 'true'
+        uses: pnpm/action-setup@v5
+      - if: steps.secrets.outputs.present == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Find or make the database
+        if: steps.secrets.outputs.present == 'true'
+        run: |
+          name=fog-city-requests
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then name=fog-city-requests-test; fi
+          echo "NAME=$name" >> "$GITHUB_ENV"
+          find_id() {
+            pnpm dlx wrangler@4.165.0 d1 list --json > "$RUNNER_TEMP/d1.json"
+            node -e 'const l = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); const d = l.find((x) => x.name === process.argv[2]); if (d) console.log(d.uuid);' "$RUNNER_TEMP/d1.json" "$name"
+          }
+          id=$(find_id)
+          if [[ -z "$id" ]]; then
+            pnpm dlx wrangler@4.165.0 d1 create "$name"
+            id=$(find_id)
+          fi
+          test -n "$id"
+          # (the checked-in config has a placeholder id and the main names; this copy is the runner's)
+          sed -i "s/00000000-0000-0000-0000-000000000000/$id/; s/\"database_name\": \"fog-city-requests\"/\"database_name\": \"$name\"/" "$CONFIG"
+      - name: Bring the tables up to date
+        if: steps.secrets.outputs.present == 'true'
+        run: pnpm dlx wrangler@4.165.0 d1 migrations apply "$NAME" --remote --config "$CONFIG"
+      - name: Deploy
+        id: deploy
+        if: steps.secrets.outputs.present == 'true'
+        run: |
+          pnpm dlx wrangler@4.165.0 deploy --config "$CONFIG" --name "$NAME" | tee "$RUNNER_TEMP/wrangler.log"
+          url=$(grep -o 'https://[a-z0-9.-]*\.workers\.dev' "$RUNNER_TEMP/wrangler.log" | head -n 1)
+          test -n "$url"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Player requests: $url" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the deployed server
+        if: steps.secrets.outputs.present == 'true'
+        # (it waits until a new address answers)
+        run: |
+          node server/player-requests/smoke.mjs "${{ steps.deploy.outputs.url }}" https://fogcity.fun --speech

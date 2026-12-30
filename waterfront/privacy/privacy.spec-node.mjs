@@ -14,6 +14,8 @@ import { hiddenDrivers, hideDriver, useHiddenStorage } from '../online-safety/hi
 import { REPORTS } from '../../server/multiplayer/directory.mjs';
 import { REPORT_WHY as BOARD_REASONS, REPORTS_TO_RESET } from '../../server/leaderboard/app.mjs';
 import { DEFAULT_RATES } from '../../server/leaderboard/rate-limit.mjs';
+import { LIMITS } from '../../server/player-requests/worker.mjs';
+import { CLIP_MS, requestServer } from '../voice-requests/setup.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
@@ -72,6 +74,21 @@ test('privacy: says what the apps, the website and online play keep, and how to 
   assert.match(text, /PostHog/);
   assert.match(text, /Do Not Track or Global Privacy Control/);
   assert.match(text, /\?analytics=off/);
+});
+
+test('privacy: what it says about requests in the game matches the code', () => {
+  const text = words(pages.privacy), clip = CLIP_MS / 1000;
+  assert.ok(pages.privacy.includes('id="requests"'), 'the panel links here');
+  assert.ok(text.includes(`for ${clip} seconds at most`));
+  assert.match(text, /turns it into text\. We do not store it/);
+  assert.match(text, /The server deletes a request 30 days after it is on the list/);
+  assert.match(text, /The apps do not have it/);
+  assert.equal(requestServer({ meta: 'https://requests.example', location: { protocol: 'https:', hostname: 'fogcity.fun' }, app: true }), null);
+  // (what is stored: the words and the game's own facts. A new column needs a new line in the policy.)
+  const table = fs.readFileSync(path.join(root, 'server/player-requests/migrations/0001_requests.sql'), 'utf8');
+  const columns = /requests \(([\s\S]*?)\n\);/.exec(table)[1].replace(/--.*$/gm, '').split(',').map((c) => c.trim().split(/\s+/)[0]);
+  assert.deepEqual(columns, ['id', 'at', 'words', 'how', 'place', 'x', 'z', 'mode', 'device', 'revision', 'issue', 'filed_at']);
+  assert.ok(Math.max(LIMITS.speech.windowMs, LIMITS.send.windowMs) <= 3_600_000, 'a count and the hourly clean-up fit in two hours');
 });
 
 test('privacy: the analytics claims match the code', () => {

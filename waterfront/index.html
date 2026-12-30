@@ -10,6 +10,9 @@
     <!-- Live multiplayer (waterfront/multiplayer): the room server's address (server/multiplayer/cloudflare,
          Worker fog-city-mp), or "same-origin". Empty: off. A page on this machine ignores it. -->
     <meta name="fog-city-multiplayer" content="https://fog-city-mp.broderickhigby.workers.dev" />
+    <!-- The microphone button (waterfront/voice-requests): the server that takes what players ask for
+         (server/player-requests). Empty: no button. A page on this machine needs ?requests=1. The apps have none. -->
+    <meta name="fog-city-requests" content="https://fog-city-requests.broderickhigby.workers.dev" />
     <!-- Anonymous usage counts (waterfront/analytics.mjs). The PostHog project API key (phc_…, public by design) is in
          content (project "Fog City", US cloud). data-host is the relay in server/analytics-relay, which forwards to
          PostHog so ad blockers that block posthog.com still let the counts through. Empty content turns them off. -->
