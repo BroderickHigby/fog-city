@@ -1,5 +1,5 @@
-// Frames a second on six rides, one after the other in one page, with the real clock and every picture drawn: the first drive while the
-// rest of the city still arrives, three streets by car, a run along the wharf, and a race with the full field. For a real computer:
+// Frames a second on six rides, with the real clock and every picture drawn: in one page the first drive while the rest of the city still
+// arrives, three streets by car and a run along the wharf, and in a new page a race with the full field. For a real computer:
 // frame-pair.mjs plays it in two built games in turn and compares them. It is not in the nightly run (on request only).
 // The bot drives as a player does, so the traffic is not the same twice: compare two plays of one build before two builds.
 // PT_FRAMES_OUT: the file for every frame's time, written after each ride. PT_FRAMES_SECONDS (60), PT_FRAMES_QUALITY (high),
@@ -8,7 +8,7 @@ import { writeFileSync } from 'node:fs';
 import { StepFailed } from '../session.mjs';
 import { rideNumbers } from '../../frame-pair.mjs';
 import { densify, loadRoads, planRoute, streetGraph } from './street-plan.mjs';
-import { getIn, getOut } from './on-foot.mjs';
+import { getOut } from './on-foot.mjs';
 import { putAtSpeed } from './car-numbers.mjs';
 import { pickCourse } from './races.mjs';
 
@@ -79,14 +79,15 @@ export const scenarios = [{
     };
 
     s.o.findingPictures = s.o.coveredPictures = 0; // (a picture holds the page: it would count as a stop)
-    await s.step('Open the game and press Drive, with the real clock', async () => {
-      await s.boot({ view: 'ferry', quality: process.env.PT_FRAMES_QUALITY ?? 'high', raceCars: '24' });
+    const query = { view: 'ferry', quality: process.env.PT_FRAMES_QUALITY ?? 'high', raceCars: '24' };
+    const drive = async () => {
       out.revision = s.revision;
       await s.warp(false);
       await s.click('#drive');
       await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 30, wall: 90 });
       return { bootSeconds: s.bootSeconds, revision: s.revision };
-    });
+    };
+    await s.step('Open the game and press Drive, with the real clock', async () => { await s.boot(query); return drive(); });
     await ride('first', async () => { const { x, z, heading } = (await s.view()).car; return along(await streetOf({ from: { x, z, heading }, to: STREETS.first.to })); });
     await s.step('The rest of the city', async () => {
       await s.goal({ kind: 'brake' });
@@ -102,13 +103,8 @@ export const scenarios = [{
       return got;
     });
     if (wanted.includes('race')) {
-      if (s.last?.onFoot) await s.step('Back at the wheel', async () => {
-        await s.goal({ kind: 'idle' });
-        await s.quiet('moved', 5);
-        await s.eval(() => { const c = window.__waterfront.info().car, side = c.heading - Math.PI / 2; return window.__waterfront.placeWalker(c.x + 1.8 * Math.sin(side), c.z - 1.8 * Math.cos(side), c.heading, true); });
-        await s.pass(1.5);
-        return getIn(s);
-      });
+      // (a new page: after five places the first one holds half the city, and a race is mostly the first thing of a visit)
+      await s.step('A new page for the race', async () => { await s.reload(query); return drive(); });
       await pickCourse(s, 'north');
       await ride('race', async () => {
         await s.goal({ kind: 'race', launch: true });
