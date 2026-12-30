@@ -1286,10 +1286,13 @@ async function start() {
    * of the parks and the shops, the run club. Riders of buses and trams, people getting out of cars and
    * mission people keep their own places, and so does the fare's passenger (onFare). */
   /** The crowd sets a walker's x and z from its spot on its lane every tick: a push goes into that spot. */
-  const partShift = (p, dx, dz) => Boolean(promenade?.state.nudge && promenade.state.people.includes(p) && promenade.state.nudge(p, dx, dz));
+  // (the crowd's walkers, as a set made once a tick: includes() on the whole crowd for every push cost 12 % of a frame's script)
+  let crowdWalkers = new Set(), crowdOf = null;
+  const isCrowd = (p) => { const people = promenade?.state.people; if (!people) return false; if (crowdOf !== people || crowdWalkers.size !== people.length) { crowdWalkers = new Set(people); crowdOf = people; } return crowdWalkers.has(p); };
+  const partShift = (p, dx, dz) => Boolean(promenade?.state.nudge && isCrowd(p) && promenade.state.nudge(p, dx, dz));
   /** Who keeps a move to the next tick: crowd walkers off a crossing and out of a dodge (partShift moves their
    * spot on their lane). Everyone else gets the whole push again every tick, as since #818. */
-  const partKept = (p) => Boolean(promenade?.state.people.includes(p) && !p.dodge && p.mode !== 'cross' && Number.isFinite(p.s) && Number.isFinite(p.u));
+  const partKept = (p) => Boolean(isCrowd(p) && !p.dodge && p.mode !== 'cross' && Number.isFinite(p.s) && Number.isFinite(p.u));
   function peopleToPart(at, groups) {
     const near = (p) => Math.abs(p.x - at.x) < 80 && Math.abs(p.z - at.z) < 80 && notRobot(p);
     const out = (promenade?.state.people ?? []).filter(near);
