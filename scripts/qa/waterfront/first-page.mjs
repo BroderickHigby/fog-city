@@ -3,8 +3,8 @@
 // tests 11, 16, 20, 23, 24 and 26 to 28):
 //   a visitor who presses   A on a controller after LOOK_S seconds, and once more while the game loads: the loading photo comes to the front with its
 //                           bar within ANSWER_MS, the start is the one in the photo, the race begins by itself, once. The graphics stay, no error; the
-//                           game took over most of the programs that were made ahead, and the browser made (nearly) none of them twice: three.js
-//                           itself has a few pairs with the same texts
+//                           game took over most of the programs that were made ahead, and the browser made none a second time that lay there ready.
+//                           (three.js itself asks for a few pairs with the same texts: the second one of a pair is made then)
 //   a visitor who stays     touches nothing until the game has its first picture, then moves the pointer and tries some keys: the page looks the
 //                           same, picture for picture, until the last program is made and the city is complete, and its menu after that,
 //                           with Start race in focus from the start. Nothing is heard, no server is asked (the visitor has a name on the
@@ -26,7 +26,7 @@ import { writeFileSync } from 'node:fs';
 import { chromium, devices } from '@playwright/test';
 import { serveDir } from '../../serve-waterfront.mjs';
 
-const LOOK_S = 4, PAIRS = 5, ANSWER_MS = Number(process.env.ANSWER_MS) || 100, LIMIT_S = 150;
+const LOOK_S = 4, SPARE = 1, PAIRS = 8, ANSWER_MS = Number(process.env.ANSWER_MS) || 100, LIMIT_S = 150;
 
 const [dist, out] = process.argv.slice(2);
 if (!dist) throw Error('node scripts/qa/waterfront/first-page.mjs <built site>');
@@ -187,10 +187,10 @@ async function visit(name, press, extra = null, { search = '', init = null } = {
     const { answer, photo, dock, lost, start, twice, made, linked, failed, heard, waits } = await page.evaluate(() => {
       const { pressed, answered, photo, lost, linked } = window.__firstPage, times = new Map();
       for (const [texts, on] of linked) { const key = texts + JSON.stringify(Object.entries(on).sort()); times.set(key, (times.get(key) ?? 0) + 1); }
-      return { answer: answered - pressed, photo: Boolean(photo), dock: Boolean(document.getElementById('load-dock')), lost, start: window.__fcStart, twice: [...times.values()].filter((n) => n > 1).length, linked: linked.length,
+      return { answer: answered - pressed, photo: Boolean(photo), dock: Boolean(document.getElementById('load-dock')), lost, start: window.__fcStart, twice: linked.length - times.size, linked: linked.length,
         made: window.__airPerf?.info().shaderGate.made ?? null, failed: document.getElementById('game-recovery').open, heard: window.__firstPage.heard(), waits: window.__fcCurtain?.info().log ?? [] };
     });
-    said.push(`${before.complete ? 'the city was complete' : 'not complete yet'} at the press, answer after ${answer.toFixed(0)} ms${photo ? ' with the photo' : ''}, ${before.begun} programs begun before it (${made?.before?.[0] ?? 0} by the first page), ${made?.met ?? 0} of ${made?.listed ?? 0} listed programs taken, ${linked} made in all, ${twice} of them twice`);
+    said.push(`${before.complete ? 'the city was complete' : 'not complete yet'} at the press, answer after ${answer.toFixed(0)} ms${photo ? ' with the photo' : ''}, ${before.begun} programs begun before it (${made?.before?.[0] ?? 0} by the first page), ${made?.met ?? 0} of ${made?.listed ?? 0} listed programs taken, ${linked} made in all, ${twice} of them with the texts of another one, ${made?.again ?? 0} of these because the game has a pair`);
     if (why || failed) broken.push('the game did not start' + (why ? ': ' + why : ''));
     if (!(answer <= ANSWER_MS)) broken.push(`the press was answered after ${answer.toFixed(0)} ms`);
     if (photo === before.complete) broken.push(before.complete ? `the photo came back in a complete city: ${waits.map(([what, ms]) => `${what} ${ms} ms`).join(', ')}` : 'no photo stood in front of a city that was not complete');
@@ -200,7 +200,9 @@ async function visit(name, press, extra = null, { search = '', init = null } = {
     if (!heard) broken.push('the game is silent after the press');
     if (extra !== nothingYet && !(made?.before?.[0] > 0)) broken.push('the first page made no program before the game took over');
     if (!made || made.met < made.listed / 2) broken.push('the game does not use what the first page made: are the lists still those of this game (program-list.mjs)?');
-    if (twice > PAIRS) broken.push(`${twice} programs were made twice`);
+    // (SPARE: the small one with which the page finds out whether the chip compares shadows, once for the first page and once for the game)
+    if (twice - (made?.again ?? 0) > SPARE) broken.push(`${twice - (made?.again ?? 0)} programs were made a second time although one lay ready`);
+    if (made?.again > PAIRS) broken.push(`the game has ${made.again} pairs of programs with the same texts`);
   } catch (error) { broken.push(String(error.message).split('\n')[0]); } finally { await context.close(); }
   console.log(`${broken.length ? 'FAIL' : 'pass'} ${name}: ${said.join('; ')}${broken.length ? '\n     ' + broken.join('\n     ') : ''}`);
   return broken.length === 0;
