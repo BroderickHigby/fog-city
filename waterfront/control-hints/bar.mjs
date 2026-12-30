@@ -20,6 +20,8 @@ export function firstCap(text) {
 const CHIPS = Object.freeze({
   gas: { label: 'Gas' },
   pedal: { label: 'Pedal to go', plain: true },
+  // (a car handed over standing, main.js act.hold: the Hawk Hill ride's "Back to the city". It goes when the player steers)
+  held: { id: 'steer', label: 'Steer to start driving', pad: () => 'Left stick', keys: () => 'A / D' },
   brake: { label: 'Brake', pad: () => row('brake').hint.pad, keys: () => row('brake').hint.keys },
   drift: { label: 'Drift', pad: () => row('drift').hint.pad, keys: () => row('drift').hint.keys },
   boost: { label: 'Boost' },
@@ -49,7 +51,8 @@ function chip(name) {
  * The names of the chips for now. s: { show (driving by hand or on foot, no menu or card in front), onFoot, race (a race is under way),
  * race (a race is on or about to start: no Get out), canLeave (the race lets him out now: to take Dax's car), rockets (this race's rockets are armed), gun (a gun is out), reloads (that gun reloads), trainer (a trainer's pedals are the gas), gears (the D-pad is the
  * trainer's gears now), resetShown (the reset prompt shows: D-pad ↑ resets then, so no gears), rolling (on foot while the car he jumped out of
- * still rolls faster than he can hop back in: no Get in), gunLine (what the gun's own line says, '' when none) }.
+ * still rolls faster than he can hop back in: no Get in), held (the car is held standing until the player steers: that line in
+ * place of the gas), gunLine (what the gun's own line says, '' when none) }.
  */
 export function barNames(s) {
   if (!s?.show) return [];
@@ -59,7 +62,7 @@ export function barNames(s) {
     else out.push('walk', 'jump', 'run');
     if (!s.rolling) out.push('get-in');
   } else {
-    out.push(s.trainer ? 'pedal' : 'gas');
+    out.push(s.held ? 'held' : s.trainer ? 'pedal' : 'gas');
     out.push('brake', 'drift', 'boost');
     if (s.race && s.rockets) out.push('rocket');
     if (s.gun) out.push('gun-shoot-car', ...(s.reloads ? ['gun-reload'] : []), 'gun-away');

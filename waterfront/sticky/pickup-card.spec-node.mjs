@@ -37,3 +37,9 @@ test('after the opening race: a trainer rider is booked the calm ride, anyone el
   // (another start's line is not on Marina Blvd: no Crissy Field ride from there)
   assert.deepEqual(afterOpening({ ferry: false, rider: true }), { book: null, row: false });
 });
+
+test('hands off on a trainer: the card says the car stops by itself, one instruction (MacBook test of 577ad66c)', () => {
+  const fare = { calm: true, phase: 'pickup', pickup: { label: 'Crissy Field' }, drop: { label: 'Fort Point · Golden Gate Bridge' } };
+  assert.equal(pickupCard({ fare, left: 900, device: 'auto' }).how, 'The car stops for you at the green circle');
+  assert.equal(pickupCard({ fare: { ...fare, phase: 'drop' }, left: 100, device: 'auto' }).how, 'The car stops for you at the gold circle');
+});

@@ -67,7 +67,7 @@ const CSS = `
 #sticky-pickup small{display:block;color:#3ddc84;font-size:11px;text-transform:uppercase;letter-spacing:.14em}#sticky-pickup b{display:block;font:800 24px/1.15 system-ui}#sticky-pickup span{display:block;color:#e9dcc0}#sticky-pickup i{display:block;margin-top:5px;font:700 14px/1.3 system-ui;font-style:normal;color:#fbf2d9}
 @media(max-height:550px),(max-width:600px){#sticky-pickup{top:132px;padding:5px 12px 7px}#sticky-pickup small{display:none}#sticky-pickup b{font-size:17px}#sticky-pickup i{font-size:13px}}
 body:has(#sticky-pickup:not([hidden])) #sticky-coach{visibility:hidden}
-body.loop-hud.calm-ride #sticky-arrow:not([hidden]){display:block !important}body.calm-pickup #trip-meter{display:none !important}body.calm-ride #sticky-arrow span{display:none}
+body.loop-hud.calm-ride #sticky-arrow:not([hidden]){display:block !important}body.calm-pickup #trip-meter{display:none !important}body.calm-ride #sticky-arrow span{display:none}body.calm-ride #gun-hint,body.calm-ride .cb-chip[data-id="boost"],body.calm-ride .cb-chip[data-id="drift"]{display:none !important}
 @keyframes sticky-note-in{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translateX(-50%)}}
 #sticky-layer{position:fixed;inset:0;pointer-events:none;z-index:30;font:500 14px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;color:#f8f1df}
 #sticky-layer button{pointer-events:auto;font:inherit;cursor:pointer;border-radius:999px;border:1px solid #f7c774;background:rgba(15,26,29,.9);color:#f8f1df;padding:10px 18px}
@@ -312,7 +312,7 @@ export function attachSticky(ctx) {
         ...(wantSecond ? [{ id: 'getaway', label: 'Getaway', note: 'Right here', run: () => { run = startSecond() ? raceDone(run, raced, runT, 'mission') : runOff(run); } }] : []),
         // (the calm ride, issue 911: only from the Ferry Building's line on Marina Blvd, where its way to Crissy Field starts)
         ...(crissyRow ? [{ id: 'crissy', label: 'Passenger at Crissy Field', note: 'A calm ride to Fort Point · the Presidio',
-          run: () => { run = act.startParkRide?.({ at: 'crissy' }) ? raceDone(run, raced, runT, 'fare') : runOff(run); } }] : []),
+          run: () => { run = act.startParkRide?.({ at: 'crissy' }) ? raceDone(run, raced, runT, 'fare') : runOff(run); finishNote?.remove(); finishNote = null; } }] : []),
       ],
       again: () => { run = createRun(); startOpening(false, true); act.closeMenu?.(); } });
     const offered = chooser.offer({ key: 'opening:' + ++afterOpenings, choices, pick: wantSecond ? 'getaway' : 'next', ridePick: next ? 'next' : null, stays: !wantSecond,
@@ -751,8 +751,9 @@ export function attachSticky(ctx) {
   const calmCard = el('div', { id: 'sticky-pickup', role: 'status', hidden: true });
   function calmCardFrame(g, mission) {
     const target = g.target, car = g.walking ?? g.car;
-    const device = globalThis.__fogRaceEnd?.riding?.() ? 'trainer' : hintDevice();
-    const words = !mission && !card && g.mode === 'driver' && target ? pickupCard({ fare: g.fare, left: Math.hypot(target.x - car.x, target.z - car.z), device }) : null;
+    const device = g.fare?.handsOff ? 'auto' : globalThis.__fogRaceEnd?.riding?.() ? 'trainer' : hintDevice();
+    // (one after the other: the race's "You earned" note first, then the passenger's card, MacBook test of 577ad66c)
+    const words = !mission && !card && !finishNote?.isConnected && g.mode === 'driver' && target ? pickupCard({ fare: g.fare, left: Math.hypot(target.x - car.x, target.z - car.z), device }) : null;
     const said = words ? [words.kicker, words.title, words.line, words.how].join('|') : '';
     if (calmCard.dataset.said === said) return;
     calmCard.dataset.said = said;

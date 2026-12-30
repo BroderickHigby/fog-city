@@ -129,9 +129,11 @@ export function createInstruments(outbound, geography) {
       note = pickup ? (boarding ? 'Passenger boarding · stay stopped'
         : close ? 'Stop beside the rider' : fare.calm ? 'Pick up at ' + fare.pickup.label : fare.parkRide ? marinaPickup : '')
         : 'Drop off passenger · '+Math.ceil(fare.left)+' s';
-      dir = boarding ? 'Passenger boarding' : close ? 'Hold the brake' : (pickup ? 'Pickup' : 'Drop-off') + ' · ' + formatDistance(distance);
+      // (the calm ride's card says how to stop, sticky/pickup-card.mjs: one instruction at a time, MacBook test of 577ad66c)
+      if (fare.calm) note = boarding ? 'Passenger boarding' : '';
+      dir = boarding ? 'Passenger boarding' : close && !fare.calm ? 'Hold the brake' : (pickup ? 'Pickup' : 'Drop-off') + ' · ' + formatDistance(distance);
       arrow = close ? '●' : mapArrow(turn);
-      if (!pickup && fare.tripId) note = close ? 'Pull over to let your passenger out' : fare.parkRide ? parkDrop + ' · ' + Math.ceil(fare.left) + ' s' : '';
+      if (!pickup && fare.tripId && !fare.calm) note = close ? 'Pull over to let your passenger out' : fare.parkRide ? parkDrop + ' · ' + Math.ceil(fare.left) + ' s' : '';
       // (owner, 2026-12-24: two hints under the car were too much; the drop-off arrow and the map card already say where)
     } else if (receipt) note = receiptLine(receipt, performance.now() / 1000);
     else if (fare?.depleted) note = 'Fare ran out · passenger getting out';

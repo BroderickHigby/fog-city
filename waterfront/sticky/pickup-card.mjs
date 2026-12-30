@@ -3,12 +3,14 @@
 // words of the device in the player's hands. Pure: words in, words out. The DOM is sticky/index.js's.
 //   node --test waterfront/sticky/pickup-card.spec-node.mjs
 
-/** How to stop in the circle, by device ('keys' | 'pad' | 'touch' | 'trainer'). */
+/** How to stop in the circle, by device ('keys' | 'pad' | 'touch' | 'trainer' | 'auto'). */
 export const STOP_WORDS = Object.freeze({
   keys: 'S to stop in the green circle',
   pad: 'LT to stop in the green circle',
   touch: 'Pull the right stick to stop in the green circle',
   trainer: 'Stop pedalling in the green circle',
+  // (the game steers a hands-off trainer rider and stops the car at the circle itself: nothing to do, main.js trainerFare)
+  auto: 'The car stops for you at the green circle',
 });
 
 /** Meters as a player reads them: "350 m" under a kilometre, "1.4 km" from there. */
