@@ -33,7 +33,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /**
  * o: { scene, camera, renderer, canvas, hud, crowd (createCrowdRobots), allowed() -> bool, playing() -> bool (no menu),
- *   walker() -> foot state or null, carry() -> bool (on foot with nothing else in hand), car() -> car state, carHalf {hl, hw}, people() -> list, ground(x, z, y), solid(x, z, y),
+ *   walker() -> foot state or null, carry() -> bool (on foot with nothing else in hand), car() -> car state, carHalf {hl, hw}, people() -> list, ground(x, z, y) near the height y (without y: where the crowd's own drawing puts a walker), solid(x, z, y),
  *   things(point), sees(a, b) -> bool, wallAt(x, y, z) -> bool, carAim() (the driver's gun is by bearing) ,
  *   waits() -> bool (a mission, a rider in the car: Robot night does not begin now), mission() -> bool (it stops for this too), nightSky(on), wallet {adjust(id, cents)}, map() -> the city map or null,
  *   onAir(on) (a call is being said: the music steps back),
@@ -176,7 +176,7 @@ export function createGunplay(o) {
   // (a walker of the crowd has no height of their own: the ground says it)
   function walkers(from, range) {
     const out = [];
-    for (const q of o.strollers(from, range)) { const p = state.robots.get(q.id) ?? q; if (Math.abs(p.x - from.x) < range && Math.abs(p.z - from.z) < range && canShow(state, p)) out.push({ id: p.id, person: q, x: p.x, y: Number.isFinite(p.y) ? p.y : o.ground(p.x, p.z, from.y), z: p.z, drop: 0 }); }
+    for (const q of o.strollers(from, range)) { const p = state.robots.get(q.id) ?? q; if (Math.abs(p.x - from.x) < range && Math.abs(p.z - from.z) < range && canShow(state, p)) out.push({ id: p.id, person: q, x: p.x, y: Number.isFinite(p.y) ? p.y : o.ground(p.x, p.z), z: p.z, drop: 0 }); }
     return out;
   }
   /** The robot under the sight: from the shoulder's eye (on foot) or by bearing (from the car). */

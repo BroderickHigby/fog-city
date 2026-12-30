@@ -101,7 +101,7 @@ still turning aside, and at the end every person walks on. Children, dogs, rider
 | `fair-time.spec-node.mjs` | holds the time a player has to shoot: `TUNE.start/backing/fair/turnOf/strikes` in `uprising.mjs`, `front` in `waves.mjs` |
 | `defeat.mjs`, `fall.js` | how he is beaten and comes back: the times and places (pure), and the rag doll |
 | `guns.mjs` | the three guns as data, and what a shot meets. Pure |
-| `skin.js` | the change, in the crowd's own shaders: plates by plates from the chest out, no second model, no extra draw |
+| `skin.js` | the change, in the crowd's own shaders: plates by plates from the chest out, no second model, no extra draw; at night the steel does not burn out to white in the car's headlights |
 | `pose.js` | arms, head and hands moved over the clip that played, and put back before the next |
 | `crowd-robots.js` | the hook `promenade/view.js` calls: a robot is drawn as its person's own body, near or far |
 | `effects.js`, `lean.mjs` | parts, sparks, shots, eyes: fixed pools; how the street leans under them |
@@ -112,7 +112,7 @@ still turning aside, and at the end every person walks on. Children, dogs, rider
 | `heavy-model.js`, `heavy-hands.mjs` | the heavy ray gun: steel, blue fire, drum; and the hands on it (written by `fit-hands.mjs`) |
 | `ray-model.js`, `ray-effects.js`, `tracer-sound.mjs` | shoulder gun, tracer ribbons, fire, smoke and film recordings |
 | `explosions.js`, `boom-*.webp`, `make-explosions.py` | the fireballs, their pictures, and what makes them |
-| `blast.js`, `sky-light.mjs` | smoke, dust, sparks, flames, burnt patches: fixed pools; how much of the sky's light the smoke takes: by day all, at night a third |
+| `blast.js`, `sky-light.mjs` | smoke, dust, sparks, flames, burnt patches: fixed pools; how much of the sky's light the smoke takes: by day all, at night a third (and the patches of light on the street are then three times as strong) |
 | `waves.mjs` | change, stare, attack, rest |
 | `nightfall.mjs`, `map-layer.js`, `pay.mjs` | when Robot night comes; its button on the map; the money for each robot. The first and last are pure |
 | `calls.mjs`, `call-voice.js`, `voice/` | which line comes when (pure); its recording; the twelve recordings |

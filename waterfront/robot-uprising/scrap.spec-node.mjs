@@ -107,6 +107,22 @@ test('a person who changes, a limb that comes off and a robot on fire: on a stee
     assert.ok(seen > 300 && deep < seen * .03, `${name}: ${deep} of ${seen} sparks under the street`); fx.dispose();
   }
 });
+test('the small arcs on a person who changes are threads of light with kinks, as fine as a spark, and never a bar', () => {
+  const fx = createEffects(new T.Scene(), dice(5), { ground: () => 0 }), at = new T.Vector3(4, 1.2, 2), r = { id: 1, x: 4, y: 0, z: 2, heading: .7, drop: 0, lost: 0, t: TUNE.turn / 2 };
+  const bars = fx.group.getObjectByName('uprising:beams').geometry, lines = fx.group.getObjectByName('uprising:sparks').geometry, { from, to, tint } = lines.attributes; let arcs = 0, frames = 0;
+  for (let i = 0; i < 300; i++) {
+    fx.changing(r, at, 1); fx.frame(DT);
+    assert.equal(bars.instanceCount, 0, 'light as thick as a bolt on a person who changes'); let kinks = 0, before = arcs;
+    for (let k = 0; k < lines.instanceCount; k++) {
+      if (tint.getZ(k) < tint.getX(k)) { kinks = 0; continue; } // (a spark is orange, an arc is blue)
+      assert.ok(from.getW(k) <= .0047, `an arc ${from.getW(k)} m thick`);
+      const on = kinks && Math.hypot(from.getX(k) - to.getX(k - 1), from.getY(k) - to.getY(k - 1), from.getZ(k) - to.getZ(k - 1)) < 1e-5; kinks = on ? kinks + 1 : 1; if (kinks === 4) arcs++;
+    }
+    if (arcs > before) frames++;
+  }
+  assert.ok(arcs > 60 && arcs < 200, `${arcs} arcs of four kinks in 5 seconds`); assert.ok(frames > 60); for (let i = 0; i < 5; i++) fx.frame(DT);
+  for (let k = 0; k < lines.instanceCount; k++) assert.ok(tint.getZ(k) < tint.getX(k), 'an arc stands on in the air'); fx.dispose();
+});
 test('the green light under a robot\'s bolt lies on the street, whichever way it flies', () => {
   // (the street of these tests climbs .27 to the east and .15 to the north; the last bolt flies level across it)
   for (const [vx, vz] of [[20, 0], [-14, 9], [0, 0], [9, 16.2]]) {
@@ -123,6 +139,20 @@ test('the green light lies on the street from the robot\'s arm to the car: the b
     for (let i = 0; i < 40; i++) { b.x += b.vx * DT; b.z += b.vz * DT; b.y = ground(b.x, b.z) + up; fx.bolts([b], 0); }
     for (let i = 0; i < form.count; i++) if (Math.abs(form.getZ(i) - 6) < .01 && born.getW(i) > -1) { const over = born.getY(i) - ground(born.getX(i), born.getZ(i)); n++; assert.ok(over > .005 && over < .08, `a bolt ${up} m up: its light is ${over.toFixed(2)} m over the street`); }
     assert.ok(n > 3, `${n} lights`); fx.dispose();
+  }
+});
+test('where a steep street meets a level one, the green light turns with the street: never under it, never over it', () => {
+  // (level, then a quarter up or down from 9 m on; and the other way round)
+  for (const [ground, name] of [[(x) => Math.max(0, x - 9) * .25, 'up'], [(x) => Math.max(0, x - 9) * -.25, 'down'], [(x) => Math.min(0, x - 9) * .25, 'up to the level'], [(x) => Math.min(0, x - 9) * -.25, 'down to the level']]) {
+    const fx = createEffects(new T.Scene(), dice(5), { ground }), b = { id: 1, x: 0, y: 0, z: 2, vx: 18, vy: 0, vz: 0, t: 1 };
+    const { move, form, born } = fx.group.getObjectByName('uprising:fire').geometry.attributes; let n = 0;
+    for (let i = 0; i < 70; i++) { b.x += b.vx * DT; b.y = ground(b.x) + 1.1; fx.bolts([b], 0); }
+    for (let i = 0; i < form.count; i++) if (Math.abs(form.getZ(i) - 6) < .01 && born.getW(i) > -1) {
+      const x = born.getX(i), over = born.getY(i) - ground(x), lean = (ground(x + .1) - ground(x - .1)) / .2; n++;
+      assert.ok(over > .005 && over < .08, `${name}: ${x.toFixed(1)} m on, its light is ${over.toFixed(2)} m over the street`);
+      if (Math.abs(x - 9) > 3) assert.ok(Math.abs(move.getX(i) - lean) < .03, `${name}: ${x.toFixed(1)} m on, it leans ${move.getX(i).toFixed(2)}, the street ${lean.toFixed(2)}`);
+    }
+    assert.ok(n > 8, `${n} lights`); fx.dispose();
   }
 });
 test('a bolt\'s light asks for the street again every few meters, not in each frame', () => {

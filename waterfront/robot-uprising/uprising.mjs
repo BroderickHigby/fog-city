@@ -150,7 +150,8 @@ export function calm(s) {
 function take(s, p, ground) {
   const run = next(s);
   const r = {
-    id: p.id, src: p, x: p.x, z: p.z, y: p.y ?? ground(p.x, p.z, 0), heading: p.heading ?? 0, v: 0, vx: 0, vz: 0,
+    // (a walker of the crowd has no height of their own: the ground without a height says where the crowd draws them. Asked near a height, a plaza more than half a meter above it is a roof)
+    id: p.id, src: p, x: p.x, z: p.z, y: Number.isFinite(p.y) ? p.y : ground(p.x, p.z), heading: p.heading ?? 0, v: 0, vx: 0, vz: 0,
     phase: 'turn', t: 0, morph: 0, hp: s.grade?.hp ?? TUNE.hp, side: next(s) < .5 ? -1 : 1, pace: Math.min(1, (run < .22 ? 1 : .15 + .6 * next(s)) + (s.grade?.pace ?? 0)), lane: (next(s) - .5) * 2, hits: 0, lost: 0, torn: 0, fire: 0, lit: -99, drop: 0, wait: 1 + 4 * next(s), fired: 0, probe: Math.floor(next(s) * 6), turnTo: null,
   };
   // What the crowd's own drawing needs of the person: their looks, and none of what they were doing.

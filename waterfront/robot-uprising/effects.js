@@ -10,6 +10,7 @@ import { createExplosions } from './explosions.js';
 import { createRayEffects } from './ray-effects.js';
 import { leanAt } from './lean.mjs';
 import { skyOnSmoke } from './sky-light.mjs';
+import { steelAtNight } from './skin.js';
 
 const PARTS = [
   // [shape, x (right), y, z (forward), size x y z, tone]: where each part sits on a standing robot
@@ -18,7 +19,7 @@ const PARTS = [
   ['rod', .10, .72, 0, .13, .42, .13, .5], ['rod', -.10, .72, 0, .13, .42, .13, .5], ['rod', .10, .29, 0, .10, .42, .10, .45], ['rod', -.10, .29, 0, .10, .42, .10, .45],
   ['box', .12, 1.36, .10, .13, .12, .02, .7], ['box', -.12, 1.30, .10, .12, .14, .02, .75], ['box', .1, 1.1, -.1, .15, .12, .02, .65],
 ];
-const ROBOTS = 26, SPARKS = 1500, BEAMS = 90, EYES = 110, ARMS = 12, PETALS = 3, STUMPS = 48;
+const ROBOTS = 26, SPARKS = 1500, BEAMS = 90, EYES = 110, ARMS = 12, PETALS = 3, STUMPS = 48, ARCS = 120, KINKS = 4, ARC = [2.2, 3.2, 7];
 /** The parts that come off, as pieces of PARTS, and their joint: [pieces, to the right, up]. */
 const LIMBS = { head: [[0, 1], 0, 1.52], chest: [[15, 16], 0, 1.3], armR: [[7, 9], .2, 1.38], armL: [[8, 10], -.2, 1.38], legR: [[11, 13], .1, .9], legL: [[12, 14], -.1, .9] };
 const THEIRS = .22; // half the width of a robot's shot of green fire (m)
@@ -59,7 +60,7 @@ function blockShape() {
 /** `ground(x, z, y)`: the street near height y; without it everything is flat. */
 export function createEffects(scene, random = Math.random, { ground = null } = {}) {
   const group = new T.Group(); group.name = 'uprising:effects'; group.visible = false; scene.add(group);
-  const metal = new T.MeshStandardMaterial({ color: 0xffffff, metalness: .82, roughness: .38 });
+  const metal = steelAtNight(new T.MeshStandardMaterial({ color: 0xffffff, metalness: .82, roughness: .38 }));
   const perKind = { box: PARTS.filter((p) => p[0] === 'box').length, rod: PARTS.filter((p) => p[0] === 'rod').length };
   const pool = (geometry, material, n, name) => {
     const m = new T.InstancedMesh(geometry, material, n);
@@ -76,7 +77,7 @@ export function createEffects(scene, random = Math.random, { ground = null } = {
   const tube = (r0, l, z) => new T.CylinderGeometry(r0, r0, l, 10).rotateX(Math.PI / 2).translate(0, 0, z);
   const barrels = pool(mergeGeometries([tube(.026, .34, -.17), tube(.040, .03, -.10), tube(.040, .03, -.17), tube(.040, .03, -.24), tube(.034, .05, -.33)]), metal, ARMS, 'barrels'); barrels.setColorAt(0, new T.Color(1, 1, 1));
   const petals = pool(new RoundedBoxGeometry(.075, .014, .20, 1, .005).translate(0, 0, .10), metal, ARMS * PETALS, 'petals'); petals.setColorAt(0, new T.Color(1, 1, 1));
-  let arms = 0;
+  let arms = 0, threads = 0; const thread = new Float32Array(ARCS * 6); // (the small arcs of this frame, end to end)
 
   // Sparks: each a short streak of light along its way (blast.js draws them).
   const sp = { at: new Float32Array(SPARKS * 3), v: new Float32Array(SPARKS * 3), life: new Float32Array(SPARKS), of: new Float32Array(SPARKS).fill(1), tint: new Float32Array(SPARKS * 3), floor: new Float32Array(SPARKS), leanX: new Float32Array(SPARKS), leanZ: new Float32Array(SPARKS), next: 0, live: 0 };
@@ -235,12 +236,19 @@ export function createEffects(scene, random = Math.random, { ground = null } = {
     ray.burn(r, r.fire, clock + r.id * .61);
     if (random() < dt * 14 * r.fire * (m < 25 ? 1 : .3)) { const x = r.x + (random() - .5) * .4, y = r.y - r.drop + .6 + random(), z = r.z + (random() - .5) * .4; spark(x, y, z, 1, { speed: .8, up: 3, life: .8, ...beside(r, x, z) }); }
   }
+  /** A small arc of electricity for this frame alone, from a to b, with kinks: drawn as fine as a spark (a bolt of light is a white bar from 20 m). */
+  function arc(a, b) {
+    for (let i = 0, x = a.x, y = a.y, z = a.z; i < KINKS && threads < ARCS; i++, threads++) {
+      const k = (i + 1) / KINKS, off = i < KINKS - 1 ? .16 : 0, nx = a.x + (b.x - a.x) * k + (random() - .5) * off, ny = a.y + (b.y - a.y) * k + (random() - .5) * off, nz = a.z + (b.z - a.z) * k + (random() - .5) * off;
+      thread.set([x, y, z, nx, ny, nz], threads * 6); x = nx; y = ny; z = nz;
+    }
+  }
   /** A person who changes, each frame, at a joint `at`: sparks jump out of the seams and small arcs run between the plates. */
   function changing(r, at, much) {
     const k = r.t / TUNE.turn, heat = Math.max(0, Math.min(1, (k - .12) * 5)) * Math.max(0, Math.min(1, (.92 - k) * 6));
     if (!heat || random() > much * heat) return;
     spark(at.x, at.y, at.z, 2, { speed: 2.6, up: 1.6, tint: [5, 1.7, .4], life: .5, ...beside(r, at.x, at.z) });
-    if (random() < .4) { w.set(random() - .5, random() - .5, random() - .5).multiplyScalar(.5).add(at); v.copy(at).lerp(w, .5); v.y += (random() - .5) * .2; blasts.beam(at, v, .006, 1.6, 2.2, 5); blasts.beam(v, w, .005, 1.6, 2.2, 5); }
+    if (random() < .4) arc(at, w.set(random() - .5, random() - .5, random() - .5).multiplyScalar(.5).add(at));
     if (random() < .12) blasts.puff('sheen', r.x, r.y + .03, r.z, { ...slope(r), life: .16, size: 2.2, to: 1.8 });
     if (random() < .10) blasts.puff('wisp', at.x, at.y, at.z, { vy: .7, life: .9, size: .15, to: .6 });
   }
@@ -296,7 +304,7 @@ export function createEffects(scene, random = Math.random, { ground = null } = {
   function frame(dt, eyeAt = null) {
     blasts.day = told ?? skyOnSmoke();
     group.visible = Boolean(more || ray.active() || stumps || wrecks.length || fires.length || shots.length || eyeCount || eyes.count || sp.live || arms || blasts.live || booms.active() || sp.life.some((l) => l > 0));
-    if (!group.visible) { arms = 0; blasts.frame(dt); return; }
+    if (!group.visible) { arms = threads = 0; blasts.frame(dt); return; }
     barrels.count = arms; petals.count = arms * PETALS;
     for (const mesh of [barrels, petals]) if (mesh.count) { mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor.needsUpdate = true; }
     arms = 0;
@@ -384,6 +392,8 @@ export function createEffects(scene, random = Math.random, { ground = null } = {
         from[q4] = sp.at[j] - sp.v[j] * long; from[q4 + 1] = sp.at[j + 1] - sp.v[j + 1] * long; from[q4 + 2] = sp.at[j + 2] - sp.v[j + 2] * long; from[q4 + 3] = .0014 + .0032 * thin;
         tint[i] = sp.tint[j]; tint[i + 1] = sp.tint[j + 1]; tint[i + 2] = sp.tint[j + 2]; n++;
       }
+      for (let k = 0; k < threads && n < SPARKS; k++, n++) { from.set(thread.subarray(k * 6, k * 6 + 3), n * 4); from[n * 4 + 3] = .0046; to.set(thread.subarray(k * 6 + 3, k * 6 + 6), n * 3); tint.set(ARC, n * 3); }
+      threads = 0;
       return n;
     });
   }
