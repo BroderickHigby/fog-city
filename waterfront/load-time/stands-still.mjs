@@ -25,11 +25,11 @@ export function createWatch({ news, looks = LOOKS }) {
 }
 
 /** Is this address a file that the start can wait for? The radio reads on beside a start that stands still, and so do the servers that count
- *  visits or players. page: the address of the page. Pure. */
+ *  visits or players (the site's own host counts under /cdn-cgi/). page: the address of the page. Pure. */
 export function ofTheStart(address, page) {
   try {
     const { origin, pathname } = new URL(address, page);
-    return origin === new URL(page).origin && !/\.(mp3|m4a|ogg|opus|wav)$/i.test(pathname);
+    return origin === new URL(page).origin && !/\.(mp3|m4a|ogg|opus|wav)$|^\/cdn-cgi\//i.test(pathname);
   } catch { return false; }
 }
 

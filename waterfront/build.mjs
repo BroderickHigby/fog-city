@@ -283,6 +283,9 @@ await build({
           window.__fcPoster = ${JSON.stringify({ ...poster, preview, starts })};
           window.__fcOpeningPlan = ${JSON.stringify(plan)};
           ${PROGRAMS_PLACE}${JSON.stringify(programs && await writeLists(programs, outDir))};
+          // These files are asked for directly, the second time too (a file without an answer is asked for once more when nothing comes any more:
+          // load-time/stands-still.mjs). The game's own loader holds what it does not know until the race runs.
+          const get = window.fetch.bind(window), onceMore = ${onceMore};
           // The list of this start's graphics programs (load-time/programs.json), or null: Safari and phones make their programs in
           // another way. The first page asks for it once it stands (load-time/early-programs.mjs), else it comes with the code.
           window.__fcProgramList = (() => {
@@ -290,12 +293,10 @@ await build({
             return priority => {
               const file = window.__fcPrograms?.[window.__fcStart];
               if (!file || navigator.vendor.startsWith('Apple') || matchMedia('(pointer: coarse)').matches) return null;
-              return list ??= onceMore(again => fetch(file + again, { priority }).then(r => r.ok ? r.json() : null).catch(() => null)).then(its => its ?? (list = null));
+              return list ??= onceMore(again => get(file + again, { priority }).then(r => r.ok ? r.json() : null).catch(() => null)).then(its => its ?? (list = null));
             };
           })();
           // When the player wants the game (menu-starts/online.js), or before it, as the game loads behind the start menu (load-time/early-city.mjs).
-          // (a file without an answer is asked for once more when nothing comes any more: load-time/stands-still.mjs)
-          const onceMore = ${onceMore};
           window.__fcStartPacks = () => window.__fcAskPacks();
           window.__fcAskPacks = () => {
             window.__fcAskPacks = () => {};
@@ -324,7 +325,7 @@ await build({
               } }));
               return new Response(body.pipeThrough(new DecompressionStream(codec))).arrayBuffer();
             }).then(bytes => bytes?.byteLength === size ? bytes : null).catch(() => null);
-            window.__fcOpeningPack = onceMore(again => inflate(fetch(pick('./assets/${packName}') + again), ${startStreets.length}, pick('assets/${packName}')));
+            window.__fcOpeningPack = onceMore(again => inflate(get(pick('./assets/${packName}') + again), ${startStreets.length}, pick('assets/${packName}')));
             // The other street tiles and records, in a worker: a main thread busy with the first frame must not
             // hold the stream and the line (a page without workers reads them here). Each worker starts now,
             // while the page waits for its files: a worker made at the busy end of the start runs only when
@@ -356,9 +357,6 @@ await build({
                 } catch { here(); }
               }));
             };
-            // Keep the same direct fetch as the collision pack. The game's
-            // district loader defers unrecognised binaries until after play.
-            const get = window.fetch.bind(window);
             // The street records come with the street pack: the world is built in one long
             // task once both are in, and then runs while the taxi and the rest of the start still download.
             // Asked for when the game began (after its 1.7 MB script), they came last but one, and on a slow

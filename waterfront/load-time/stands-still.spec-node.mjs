@@ -60,7 +60,7 @@ test('the song that plays beside a start that stands is no news, nor is a word w
   // (2026-12-30: the first try of this message never came. The radio read the next part of its song every quarter of a minute)
   const page = 'https://fogcity.example/game/?quality=low', of = (address) => ofTheStart(address, page);
   for (const file of ['https://fogcity.example/game/assets/streets-start-1.br.bin', '/city-assets/models/street/lamp.glb', './assets/game-1.js?again=1']) assert.equal(of(file), true, file);
-  for (const file of ['https://fogcity.example/game/assets/there-you-are-1.mp3', '/assets/host/line-3.MP3?x=1', 'https://counts.example/batch/', 'blob:https://elsewhere.example/1', 'http://[']) assert.equal(of(file), false, file);
+  for (const file of ['https://fogcity.example/game/assets/there-you-are-1.mp3', '/assets/host/line-3.MP3?x=1', 'https://counts.example/batch/', '/cdn-cgi/rum?', 'blob:https://elsewhere.example/1', 'http://[']) assert.equal(of(file), false, file);
 });
 
 test('the bar looks once a second while somebody waits, not on a hidden page, and ends it with itself', () => {
@@ -95,10 +95,12 @@ test('a file of the first page that has not come is asked for once more, at anot
 
 test('who asks for a file listens: the page\'s first script, its workers and the game\'s own requests', () => {
   const build = readFileSync(new URL('../build.mjs', import.meta.url), 'utf8'), loader = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
-  assert.match(build, /const onceMore = \$\{onceMore\};/); // (the text of the function goes into the page)
+  // (the text of the function goes into the page. And the page's own fetch, not the one that the game puts in its place: that one held the second request)
+  assert.match(build, /const get = window\.fetch\.bind\(window\), onceMore = \$\{onceMore\};/);
   assert.doesNotMatch(String(onceMore), /\b(import|LOOKS|createWatch)\b/);
   // Every file that the first script opens itself goes through it.
   const script = build.slice(build.indexOf('window.__fcAskPacks = () => {'), build.indexOf('// \'detailed\' (the first race'));
-  assert.equal(script.match(/inflate\((fetch|get)\(/g)?.length, script.match(/again => inflate\((fetch|get)\(|resolve\(inflate\(get\(url \+ again/g)?.length);
+  assert.equal(script.match(/inflate\(get\(/g)?.length, script.match(/again => inflate\(get\(|resolve\(inflate\(get\(url \+ again/g)?.length);
+  assert.doesNotMatch(script, /inflate\(fetch\(/);
   assert.match(loader, /addEventListener\('fc-again', askAgain\)/);
 });
