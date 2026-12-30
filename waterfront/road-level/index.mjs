@@ -18,6 +18,11 @@ export const useStations = text => { index = indexStations(text ? eachStreet(tex
 const sources = new WeakMap();
 /** {original, changed}: the shipped ground under a levelled field, and its 10 m cells that moved. */
 export const levelSource = field => sources.get(field);
+/** A tile's ground made anew from a level one (`{ ...ground, water }`) is level still: without this a race course would grade it as surveyed ground. */
+export function stillLevel(before, after) {
+  if (before?.ground !== after?.ground && sources.has(before?.ground) && !sources.has(after?.ground)) sources.set(after.ground, sources.get(before.ground));
+  return after;
+}
 export const isLevelled = id => tiles().has(id) || gradesTile(id);
 export const tileIdAt = (x, z) => 't' + Math.floor(x / 500) + '_' + Math.floor(z / 500);
 export const stats = { laid: 0, again: 0, ms: 0 };
@@ -75,7 +80,13 @@ export function levelTile(tile, shipped = null) {
     if (fine) {
       const at = 500 / LEVEL_M + 1, x = i => ground.x0 + i * LEVEL_M, z = k => ground.z0 + k * LEVEL_M;
       const change = { x0: ground.x0, z0: ground.z0, cellSizeM: LEVEL_M, nx: at, nz: at, heights: heights.map((h, j) => h - heightOnField(ground, x(j % at), z(Math.floor(j / at)))) };
-      return Array.from(ground.heights, (h, j) => { const px = ground.x0 + j % n * M, pz = ground.z0 + Math.floor(j / n) * M; return h + (1 - bryantShare(px, pz)) * heightOnField(change, px, pz); });
+      // (on its edge it follows the lattice, which the next tile has: between two of those points the finer ones would stand off it)
+      const laid = { ...change, heights }, last = n - 1;
+      return Array.from(ground.heights, (h, j) => {
+        const i = j % n, k = Math.floor(j / n), px = ground.x0 + i * M, pz = ground.z0 + k * M, own = bryantShare(px, pz);
+        if (i === 0 || k === 0 || i === last || k === last) return h + (1 - own) * (heightOnField(laid, px, pz) - h);
+        return h + (1 - own) * heightOnField(change, px, pz);
+      });
     }
     keepSmallNodes(gradeHighway(tile.tileId, heights, ground.x0, ground.z0, n, M), n, sizes); // (cut and fill beside the highway)
     source.share = share;

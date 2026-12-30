@@ -58,6 +58,10 @@ export const racedStreets = roads => new Set([...COURSES, ...START_COURSES].flat
 // Upper Market Street, from Guerrero Street to Douglass Street (issue 733): on the survey it tilted and humped, worst past Castro Street.
 const MARKET_FROM_X = -2745, MARKET_TO_X = -4027;
 export const onUpperMarket = ({ name, points }) => name === 'Market St' && points.every(([x]) => x < MARKET_FROM_X && x > MARKET_TO_X);
+// Where the hillside stood highest over a road (issue 828): the foot of Telegraph Hill's cliff over Sansome Street, and the ends of the streets above it. street-fixes/under-hills.spec-node.mjs looks at them.
+const UNDER_HILLS = new Set(['c11557000', 'c11558000', 'c7774000', 'c7773002', 'c13691000', 'c8433000', 'c3523000', 'c9317101', 'c9317201', 'c9318101', 'c9318201',
+  'c8435000', 'c12836000', 'c7773001', 'c2222000', 'c3953000', 'c12556102']);
+export const underHills = ({ id }) => UNDER_HILLS.has(id);
 /** The streets that are laid level (bake.mjs): every one that lies on the ground. A street left out here keeps the ground of the survey, and the level ones run into it. */
 export const inLevel = () => true;
 
