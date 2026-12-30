@@ -125,7 +125,7 @@ export function createGunHud(hud) {
       fullFor = Math.max(0, fullFor - dt); put('full', fullFor > 0, (v) => charge.classList.toggle('full', v));
       hitFor = Math.max(0, hitFor - dt); put('hit', hitFor > 0, (v) => sight.classList.toggle('hit', v));
       put('hurt', Math.round(view.hurt * 20) / 20, (v) => { hurt.style.opacity = v; });
-      if (view.hurtFrom) put('hurtFrom', view.hurtFrom.map(Math.round).join(), () => { const [x, y] = view.hurtFrom; hurtSide.style.left = x + '%'; hurtSide.style.top = y + '%'; });
+      if (view.hurtFrom) put('hurtFrom', view.hurtFrom, ([x, y]) => { hurtSide.style.left = x + '%'; hurtSide.style.top = y + '%'; });
       put('hurtSide', view.hurtFrom ? Math.round(view.hurt * 20) / 20 : 0, (v) => { hurtSide.style.opacity = v; });
       if (alarmOf) {
         alarmAt += dt; const k = alarmAt / alarmOf; if (k >= 1.12 || !view.fight) alarmOf = 0;

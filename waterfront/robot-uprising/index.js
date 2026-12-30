@@ -37,11 +37,11 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
  *   things(point), sees(a, b) -> bool, wallAt(x, y, z) -> bool, carAim() (the driver's gun is by bearing) ,
  *   waits() -> bool (a mission, a rider in the car: Robot night does not begin now), mission() -> bool (it stops for this too), nightSky(on), wallet {adjust(id, cents)}, map() -> the city map or null,
  *   onAir(on) (a call is being said: the music steps back),
- *   spot(player, random) -> a free place on a street near them or null, footRoot(), driverRoot(), eyeLevel(), sound(), storage, rayGun() -> the ray gun's glTF, daylight() -> 0..1, warmGroups(), seed }
+ *   spot(player, random) -> a free place on a street near them or null, footRoot(), driverRoot(), eyeLevel(), sound(), storage, rayGun() -> the ray gun's glTF, warmGroups(), seed }
  */
 export function createGunplay(o) {
   const { scene, camera, renderer, canvas, crowd } = o;
-  const state = createUprising(o.seed ?? 7), effects = createEffects(scene), guns = createGuns({ load: o.rayGun }), cells = new Map(GUNS.map((g) => [g.id, createCell(g)])), poser = createPoser(), hud = createGunHud(o.hud);
+  const state = createUprising(o.seed ?? 7), effects = createEffects(scene, undefined, { ground: o.ground }), guns = createGuns({ load: o.rayGun }), cells = new Map(GUNS.map((g) => [g.id, createCell(g)])), poser = createPoser(), hud = createGunHud(o.hud);
   const seed = o.seed ?? 1 + Math.floor(Math.random() * 1e9), waves = createWaves(seed), packs = createPacks(seed), packView = createPacksView(effects), battery = cells.get(GUNS.find((g) => g.cell).id);
   let time = 0, dry = 0, modelIn = false, asked = false, slow = 0, slowAt = -9; // slow: s (of the clock on the wall) that time still runs slower, right after an explosion
   scene.add(guns.group); crowd.attach(state, effects);
@@ -473,7 +473,7 @@ export function createGunplay(o) {
         guns.group.position.copy(hand); guns.group.up.copy(side); guns.group.lookAt(v.copy(hand).sub(aimAt));
       }
     }
-    effects.day = o.daylight?.() ?? 1; if (state.bolts.length) effects.bolts(state.bolts, 0);
+    if (state.bolts.length) effects.bolts(state.bolts, 0);
     if (gun) {
       target = state.beaten ? null : sightOn();
       const me = w ?? o.car(), root = o.busy() ? null : w ? (o.eyeLevel() && !gun.ray ? null : o.footRoot()) : o.driverRoot();
