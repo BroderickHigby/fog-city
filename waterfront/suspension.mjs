@@ -200,8 +200,8 @@ export const TUMBLE = Object.freeze({
   // onto its wheels at rightRate (rad/s), lifted up to rightHop (m) half way: a roof in 0.6 s, a side in 0.3 s.
   rightSpeed: 4, rightAfter: .2, rightRate: 6.5, rightHop: .3,
   resetAfter: 1, // (owner, 2026-12-03: a crash must not end the race; was 2) s at rest on its side or roof before a race car is put back on the course
-  rocking: 4, // s: a race car that has stopped is put back after this long, even if its body still rocks on an edge (it rocked for four before the second at rest began)
   most: 8, // s: the put-back if the car has still not righted itself
+  standsMost: 4, // s: a race rival's wreck that hardly moves is put back then, also when it is not flat yet (one stood on its nose against a house for 6 s)
 });
 const HALF_PI = Math.PI / 2;
 const extent = (axis) => (axis === 'roll' ? TUMBLE.halfWidth : TUMBLE.halfLength);
@@ -355,14 +355,14 @@ function stepTumble(car, previous, contact, dt) {
   const next = { ...car, speed: car.speed * slow, lateral: car.lateral * slow, yawRate: (car.yawRate ?? 0) * Math.exp(-2.5 * dt) };
   const planar = Math.hypot(next.speed, next.lateral);
   t.still = t.settled && planar < TUMBLE.stillSpeed ? t.still + dt : 0;
-  t.stopped = planar < TUMBLE.stillSpeed ? (t.stopped ?? 0) + dt : 0;
   // (`slow`: how long it has lain on its side or roof under TUMBLE.rightSpeed, before it rights itself)
   t.slow = t.settled && t.flipped && !t.righting && planar < TUMBLE.rightSpeed ? (t.slow ?? 0) + dt : 0;
   const supports = wheelSupports(next, contact);
   // On its wheels again (a full roll, or righted): the springs take it, rolling on at its speed.
   if (t.settled && !t.flipped && !t.righting && (!t.putBack || t.still > 0)) return { car: next, suspension: restingSuspension(supports) };
   if (t.putBack) {
-    t.reset = (t.flipped && (t.still >= TUMBLE.resetAfter || t.stopped >= TUMBLE.rocking)) || t.t >= TUMBLE.most;
+    t.stands = planar < TUMBLE.stillSpeed ? (t.stands ?? 0) + dt : 0;
+    t.reset = (t.flipped && t.still >= TUMBLE.resetAfter) || t.stands >= TUMBLE.standsMost || t.t >= TUMBLE.most;
     return { car: next, suspension: posed({ ...previous, supports, impact: previous.impact * Math.exp(-12 * dt) }, t) };
   }
   if (t.slow >= TUMBLE.rightAfter) {

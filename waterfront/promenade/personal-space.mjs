@@ -12,8 +12,15 @@
 export const PERSON_GAP = 0.5;
 /** Room (m) from a person's centre to a car's outline. */
 export const CAR_ROOM = 0.3;
-/** Most a person is moved in one tick (m): two people dropped on one spot part over a few ticks. */
-const MOST = 0.35;
+/** Most a person is moved apart from others in one tick (m), all their pairs together: an overlap is
+ * taken out over several ticks, at up to 1.8 m/s at 60 ticks a second, never in one jump. (#815: at
+ * 0.35 m in one tick, people twitched sideways by a third of a metre without a step.) */
+export const MOST = 0.03;
+/** Centres closer than this (m) are shoulders inside shoulders: that much is taken out faster, up to
+ * MOST_INSIDE a tick, so a walker never stays inside someone while the rest of the gap opens slowly. */
+export const INSIDE = .36, MOST_INSIDE = .07;
+/** Most a person who cannot be shifted (see keepApart's kept) is moved in a tick (m). */
+const WHOLE = .35;
 /** Most a person is moved out of a car in one tick (m): across a whole car's half width and some. */
 const CAR_MOST = 1.5;
 /** Below this speed (m/s) a person is standing (talking, queueing, at a stall): the walker goes round them. */
@@ -28,11 +35,19 @@ const levelApart = (a, b) => Number.isFinite(a.y) && Number.isFinite(b.y) && Mat
 
 /** Highest step (m) a nudge may carry someone up or down: a curb, not a wall or a ledge. */
 const STEP = .45;
-let floorAt = null;
-function move(p, dx, dz, blocked, most = MOST) {
-  const d = Math.hypot(dx, dz);
+let floorAt = null, used = null, shiftBy = null, keptBy = null;
+function move(p, dx, dz, blocked, most = MOST, cap = MOST) {
+  let d = Math.hypot(dx, dz);
   if (d < 1e-6) return false;
-  if (d > most) { dx *= most / d; dz *= most / d; }
+  // Out of a car is not spread out (a car may be driving into them); apart from people is, from a
+  // budget per person per tick shared by all their pairs.
+  // Someone whose owner puts them back on their own spot every tick and who cannot be shifted gets the
+  // whole push each tick (it is worked out again every tick, so it moves with them, not in a jump).
+  const budget = used && most === MOST && (!keptBy || keptBy(p));
+  if (used && most === MOST && !budget) most = WHOLE;
+  if (budget) most = Math.max(0, cap - (used.get(p) ?? 0));
+  if (most < 1e-6) return false;
+  if (d > most) { dx *= most / d; dz *= most / d; d = most; }
   const x = p.x + dx, z = p.z + dz;
   if (blocked(x, z)) return false;
   // Someone who carries their own height (y) keeps their feet on the ground they are moved onto:
@@ -44,7 +59,9 @@ function move(p, dx, dz, blocked, most = MOST) {
       p.y += to - from;
     }
   }
-  p.x = x; p.z = z;
+  // (an owner that sets x and z from its own state each tick takes the move into that state: shift)
+  if (!shiftBy?.(p, dx, dz)) { p.x = x; p.z = z; }
+  if (budget) used.set(p, (used.get(p) ?? 0) + d);
   return true;
 }
 
@@ -81,12 +98,16 @@ export function outOfCar(body, x, z, room = CAR_ROOM) {
  * heading). `cars(x, z)`: the cars near a spot, boxes {x,z,heading,hl,hw,y?} or circles {x,z,r,y?}.
  * `blocked(x, z)`: true where nobody can stand (a building, the bay). `floor(x, z, person)`: the
  * walking surface's height there (curbs included), so that someone with a y keeps their feet on it.
+ * `shift(person, dx, dz)`: moves someone whose owner sets x and z from its own state every tick, and
+ * returns true; false leaves the move to x and z. `kept(person)`: true when a move written to that person
+ * stays to the next tick (shift takes them, or nobody resets x and z); only those are moved a little at a
+ * time, the others get the whole push again every tick, as before (default: everyone is kept).
  * Moves people in place.
  * Returns how many were moved.
  */
-export function keepApart(people, { cars = () => [], blocked = () => false, floor = null, gap = PERSON_GAP } = {}) {
+export function keepApart(people, { cars = () => [], blocked = () => false, floor = null, shift = null, kept = null, gap = PERSON_GAP } = {}) {
   let moved = 0;
-  floorAt = floor;
+  floorAt = floor; used = new Map(); shiftBy = shift; keptBy = kept;
   const live = people.filter((p) => !skip(p) && Number.isFinite(p.x) && Number.isFinite(p.z));
   // People apart: a grid of 1 m cells, each pair once.
   const cells = new Map(), key = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
@@ -108,13 +129,15 @@ export function keepApart(people, { cars = () => [], blocked = () => false, floo
         // Who steps: a walker round someone standing; two walkers or two standers share it.
         let share = va < STILL && vb >= STILL ? 1 : vb < STILL && va >= STILL ? 0 : .5;
         let nx = d > 1e-6 ? dx / d : 0, nz = d > 1e-6 ? dz / d : 0;
-        // Two walkers meeting nearly head-on (or one dead on top of the other) step to the side, each to
+        // Two walkers meeting head-on or nearly (or one dead on top of the other) step to the side, each to
         // their own right, rather than pushing back along their way.
         const ha = Number.isFinite(a.heading) ? a.heading : null;
         let push = gap - d;
         if (ha !== null && va >= STILL) {
           const fx = Math.sin(ha), fz = -Math.cos(ha);
-          if (d < 1e-6 || nx * fx + nz * fz > .8) {
+          // (.3, not straight ahead only: the sidestep now takes a few ticks, and by the second the other
+          // is a little to the side; it is still a sidestep, not a push back along the way.)
+          if (d < 1e-6 || nx * fx + nz * fz > .3) {
             // (forward (sin, -cos) → right (cos, sin)). a moves by -n and b by +n: a steps right of b,
             // unless b is already a little to a's right, then a keeps left of b.
             const rx = Math.cos(ha), rz = Math.sin(ha);
@@ -127,10 +150,11 @@ export function keepApart(people, { cars = () => [], blocked = () => false, floo
         }
         if (d < 1e-6 && ha === null) { nx = 1; nz = 0; }
         // a goes -n, b goes +n; whoever cannot (a wall) leaves it to the other.
-        const am = share < 1 ? move(a, -nx * push * (1 - share), -nz * push * (1 - share), blocked) : false;
-        const bm = share > 0 ? move(b, nx * push * share, nz * push * share, blocked) : false;
-        if (share < 1 && !am && share > 0) move(b, nx * push * (1 - share), nz * push * (1 - share), blocked);
-        if (share > 0 && !bm && share < 1) move(a, -nx * push * share, -nz * push * share, blocked);
+        const cap = d < INSIDE ? MOST_INSIDE : MOST;
+        const am = share < 1 ? move(a, -nx * push * (1 - share), -nz * push * (1 - share), blocked, MOST, cap) : false;
+        const bm = share > 0 ? move(b, nx * push * share, nz * push * share, blocked, MOST, cap) : false;
+        if (share < 1 && !am && share > 0) move(b, nx * push * (1 - share), nz * push * (1 - share), blocked, MOST, cap);
+        if (share > 0 && !bm && share < 1) move(a, -nx * push * share, -nz * push * share, blocked, MOST, cap);
         if (am || bm) moved++;
       }
     }
@@ -144,6 +168,6 @@ export function keepApart(people, { cars = () => [], blocked = () => false, floo
       if (out && move(p, out.dx, out.dz, blocked, CAR_MOST)) moved++;
     }
   }
-  floorAt = null;
+  floorAt = null; used = null; shiftBy = null; keptBy = null;
   return moved;
 }

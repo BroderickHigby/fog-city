@@ -2,7 +2,7 @@
 // The list after a race (issue 848): what is in it, in which order, what each row does, and when it goes by itself.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { END, endList, drivenOn, createEndChoice } from './choice.mjs';
+import { END, endList, drivenOn, drivenWay, createEndChoice } from './choice.mjs';
 import { endOffer } from './offer.mjs';
 
 const races = [
@@ -74,6 +74,36 @@ test('the list stays until it is answered; a short choice still goes by itself',
   c.close(); c.open('race:2', ['next']);
   c.step(END.lifeS + 1);
   assert.equal(c.up(), false);
+});
+
+test('in a city the foot comes off the gas all the time: the seconds on the gas count together, and the list goes (issue 891)', () => {
+  let s = null, seconds = 0;
+  // (a second on the gas, a second off it, 15 m each)
+  for (let k = 0; k < 40 && !s?.away; k++, seconds++) s = drivenOn(s, { meters: 15 * k, gas: k % 2 === 0, dt: 1 });
+  assert.equal(s.away, true, 'still up after ' + seconds + ' s');
+  assert.ok(seconds <= 2 * END.awayS + 5, 'it took ' + seconds + ' s');
+});
+
+test('a light foot counts too: 30 mph need a tenth of the pedal, and the list goes (issue 891)', () => {
+  let s = null, seconds = 0;
+  for (; seconds < 40 && !s?.away; seconds++) s = drivenOn(s, { meters: 13.4 * seconds, gas: .1, dt: 1 });
+  assert.equal(s.away, true, 'still up after ' + seconds + ' s');
+  assert.ok(13.4 * seconds < END.awayM + 30, 'it stood for ' + Math.round(13.4 * seconds) + ' m');
+  // (a trigger that does not come back to zero is no foot on the gas)
+  s = null;
+  for (let k = 0; k < 20; k++) s = drivenOn(s, { meters: 400, gas: .02, dt: 1 });
+  assert.equal(s.away, false);
+});
+
+test('round a block the way counts, not how far off he is (issue 891)', () => {
+  let s = null, from = { x: 0, z: 40 }, seconds = 0;
+  // (13 m a second on a circle of 80 m: he is never more than 80 m from where the list opened)
+  for (; seconds < 40 && !s?.away; seconds++) {
+    const a = 13 * (seconds + 1) / 40, at = { x: 40 * Math.sin(a), z: 40 * Math.cos(a) };
+    s = drivenOn(s, { meters: drivenWay(s, from, at), gas: 1, dt: 1 }); from = at;
+  }
+  assert.equal(s.away, true, 'still up after ' + seconds + ' s');
+  assert.ok(13 * seconds < END.awayM + 30, 'it stood for ' + 13 * seconds + ' m');
 });
 
 test('driving on takes both the way and the gas: a car that rolls out keeps its list', () => {
