@@ -14,7 +14,7 @@
 // ?trainer=sim connects the simulated trainer at the start (tests and trying it out).
 import { createTrainerLink, bluetoothMissing } from './bluetooth.mjs';
 import { createSimTrainer } from './sim-trainer.mjs';
-import { RIDER, GRADE, CAR_GEARS, DEFAULT_GEAR, DEFAULT_HILLS, EFFORT, refWatts, stepSpeed, legsDrive, stopTarget, easedStopBrake, legsThrottle, riderBrakes, holdBack, effortSpeed, effortTarget, emptyLog, logRide, kcal, miles, averageWatts, zone, ZONE_COLORS } from './ride.mjs';
+import { RIDER, GRADE, CAR_GEARS, DEFAULT_GEAR, DEFAULT_HILLS, EFFORT, refWatts, stepSpeed, legsDrive, stopTarget, easedStopBrake, legsThrottle, riderBrakes, driftSteer, easeBrake, holdBack, effortSpeed, effortTarget, emptyLog, logRide, kcal, miles, averageWatts, zone, ZONE_COLORS } from './ride.mjs';
 import { raceTop, RACE_PACE } from './race-pace.mjs';
 import { PAINTS, DEFAULT_PAINT } from './bike-model.js';
 import { createTrainerHud } from './hud.js';
@@ -26,7 +26,8 @@ const STORE_KEY = 'fogcity.trainer.v1';
 // (2: the game's speed by effort became the default, 2026-12-29: a stored 'quick', the old default, moves to it once)
 const SPEED_VERSION = 2;
 const LEGS_STOP_S = 0.6;      // s of 0 W before the legs count as stopped (a missed stroke or a dropped reading does not brake)
-const AUTO_STEER_AFTER = 1.5; // s after the player's own steering lets go, the race steering takes the wheel again
+const AUTO_STEER_AFTER = 1.5;
+const AUTO_STEER_AFTER_DRIFT = 0.5; // s: after a held drift lets go, the race steering catches the car sooner (MacBook test: a released drift ran into the wall) // s after the player's own steering lets go, the race steering takes the wheel again
 const STALE_MS = 3000;          // no reading for this long: the legs have stopped (or the trainer went to sleep)
 const KEY_WATTS = 300, BOOST_WATTS = 700;
 export const BIKE_RIG = Object.freeze({ boom: 0.68, rise: 0.95, aim: 1.15, fast: false });
@@ -109,7 +110,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   // ------------------------------------------------------------ the ride
   let stopAt = Infinity, zeroFor = 0, slowing = 0, lastSpeed = 0, riderBraking = false, street = 0, bike = false, bikeSpeed = 0, log = emptyLog(), sinceSave = 0, chaseHeld = 0, nosFloor = 0, blocked = 0, ridden = 0, grade = 0, watts = 0, cadence = 0;
   // the game's speed by effort: the smoothed watts, the speed asked for (m/s), the race steering and the player's own
-  let smoothWatts = 0, target = 0, steering = 'you', ownSteerFor = Infinity, racePace = null;
+  let smoothWatts = 0, target = 0, driftSide = 0, sinceDrift = Infinity, wantNow = 0, steering = 'you', ownSteerFor = Infinity, racePace = null;
   /** The hard watts the game's speed is reckoned against (ride.mjs refWatts): from the rider's FTP once set. */
   const refNow = () => refWatts(settings.ftpSet ? settings.ftp : 0);
   let view = null, viewLoading = null, crank = 0, roll = 0, lean = 0, steerShown = 0;
@@ -155,7 +156,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
    * (race-pace.mjs), and with nobody steering, the race driver steers. `nos`: the player's NOS burst is firing now
    * (race.nos().firing): the legs then never brake the car back during the burst.
    */
-  function drive(manual, car, dt, { allowed = true, race = null, nos = false } = {}) {
+  function drive(manual, car, dt, { allowed = true, race = null, nos = false, drift = false } = {}) {
+    // (drift: the drift button is held; the race's drift for a trainer rider is the street drift, race/index.js streetNos)
     const w = pedalWatts(manual);
     const src = powerSource(), sensor = source();
     watts = w ?? 0;
@@ -178,7 +180,14 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
       const ref = refNow();
       want = race ? raceTop(smoothWatts, ref, { grade, pace: race.pace ?? 1, rider: rider() }) : effortSpeed(smoothWatts, ref, grade, rider());
       if (race) racePace = want;
-      target = braking ? Math.min(target, carSpeed) : effortTarget(target, want, dt);
+      wantNow = want;
+      target = braking ? Math.min(target, carSpeed) : effortTarget(target, want, dt, carSpeed);
+      // (easing off: the smoothed watts lag the legs by a moment, so while the legs push less than that average they never ask
+      //  the car up past its own speed; MacBook test 2026-12-30, 70 -> 95 mph at 120 W after a harder effort)
+      if (w < smoothWatts && !braking) {
+        const now = race ? raceTop(w, ref, { grade, pace: race.pace ?? 1, rider: rider() }) : effortSpeed(w, ref, grade, rider());
+        target = Math.min(target, Math.max(now, carSpeed));
+      }
       blocked = carSpeed < 0.5 && target > 1.5 ? blocked + dt : 0;
       ridden = blocked > 1 ? 0 : braking ? Math.min(bikeSpeed, carSpeed) : bikeSpeed;
       if (blocked > 1) target = Math.min(target, 1.2); // (the legs still ask for a creep, so steering away frees it)
@@ -196,11 +205,13 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
       if ((sinceSave += dt) > 10) { sinceSave = 0; persist(); }
     }
     ownSteerFor = Math.abs(manual.steer ?? 0) > 0.12 ? 0 : ownSteerFor + dt;
+    sinceDrift = drift ? 0 : sinceDrift + dt;
+    const handsOff = ownSteerFor > (sinceDrift < 3 ? AUTO_STEER_AFTER_DRIFT : AUTO_STEER_AFTER) && !drift;
     zeroFor = w > 0 ? 0 : zeroFor + dt; // (counted under the rider's brake too, so letting go of it after a stop brings no gas)
     riderBraking = braking;
     // the controller's brake and reverse still win; the gas adds to the legs. In a race the brake is the rider's alone:
     // no pedal gas under it, and the race driver keeps steering a hands-off rider who only holds the brake (slow in, turn).
-    if (braking && !(race?.steer && settings.autoSteer && !bike && ownSteerFor > AUTO_STEER_AFTER && Math.abs(manual.steer ?? 0) <= 0.12)) return manual;
+    if (braking && !(race?.steer && settings.autoSteer && !bike && handsOff && Math.abs(manual.steer ?? 0) <= 0.12)) return manual;
     // NOS on top of the legs: while a burst fires the car runs flat out and nothing brakes it back to the legs' speed;
     // afterwards the speed it gained fades at the legs' coast (effortTarget), so a burst is a clear, lasting push.
     // (stopped pedalling wins over a burst too: owner 2026-12-30, "at 0 watts ... not have any gas at all"; the MacBook test
@@ -220,14 +231,17 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     const stopped = legsOff;
     slowing += ((lastSpeed - carSpeed) / Math.max(dt, 1e-3) - slowing) * Math.min(1, dt / 0.15); lastSpeed = carSpeed;
     if (stopped) { stopAt = stopTarget(stopAt, carSpeed, dt); target = Math.min(target, stopAt); chaseHeld = 0; } else stopAt = Infinity;
-    if (race?.steer && settings.autoSteer && !bike && ownSteerFor > AUTO_STEER_AFTER) {
-      const auto = race.steer(target, { boost: !stopped && !zeroNow && smoothWatts >= refNow() * RACE_PACE.push });
+    if (race?.steer && settings.autoSteer && !bike && handsOff) {
+      // (a NOS burst under the race driver: it cruises flat out, so the burst is felt at any watts; MacBook test, 150 W)
+      const cruise = nos && !zeroNow && !stopped ? Math.max(target, carSpeed + 30) : target;
+      const auto = race.steer(cruise, { boost: !stopped && !zeroNow && smoothWatts >= refNow() * RACE_PACE.push });
       if (auto) {
         steering = 'auto';
         // (stopped pedalling: no gas, and the legs' stop brake, under the race driver's steering too; at 0 W a burst still
         //  burning ends at once: the race's boost stops on a brake past 0.5)
-        const stopBrake = Math.max(stopped && !manual.drift ? easedStopBrake(legsDrive(carSpeed, target, 0, dt).brake, slowing, carSpeed) : 0, zeroNow && nos ? 0.55 : 0);
-        const brake = Math.max(braking ? Math.max(auto.brake ?? 0, manual.brake ?? 0, -(manual.throttle ?? 0)) : auto.brake ?? 0, stopBrake);
+        const stopBrake = Math.max(stopped && !drift ? easedStopBrake(legsDrive(carSpeed, target, 0, dt).brake, slowing, carSpeed) : 0, zeroNow && nos ? 0.55 : 0);
+        const ease = !stopped && !nos && nosFloor <= wantNow ? easeBrake(carSpeed - wantNow) : 0;
+        const brake = Math.max(ease, braking ? Math.max(auto.brake ?? 0, manual.brake ?? 0, -(manual.throttle ?? 0)) : auto.brake ?? 0, stopBrake);
         return { ...manual, throttle: brake > 0 || zeroNow ? 0 : auto.throttle, brake, steer: auto.steer, drift: Boolean(auto.drift), boost: !zeroNow && !braking && Boolean(auto.boost || manual.boost) };
       }
     }
@@ -237,12 +251,18 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     const c = stopped ? { ...legs, brake: easedStopBrake(legs.brake, slowing, carSpeed) } : legs;
     chaseHeld = c.held;
     // (in a race or a held drift the pedals never brake; stopping them still brakes in a race, as the owner asked)
-    const pedal = legsThrottle(c, { carSpeed, race: Boolean(race) && !stopped, drifting: Boolean(manual.drift), gas: src && !bike ? manual.throttle ?? 0 : 0 });
-    const throttle = zeroNow ? Math.min(0, pedal) : pedal; // (0 W: no gas at all)
+    const pedal = legsThrottle(c, { carSpeed, race: Boolean(race) && !stopped, drifting: Boolean(drift), gas: src && !bike ? manual.throttle ?? 0 : 0 });
+    // (well over the watts' speed, easing off: the legs' gentle brake, not in a held drift nor while a burst's speed fades)
+    const ease = effort && !stopped && !drift && !bike && carSpeed > 1 && (manual.throttle ?? 0) <= 0.05 && nosFloor <= wantNow ? easeBrake(carSpeed - wantNow) : 0;
+    const throttle = zeroNow ? Math.min(0, pedal) : ease > 0 ? Math.min(pedal, -ease) : pedal; // (0 W: no gas at all)
     // (at a crawl the legs' stop brake goes on the brake itself, never as a reverse: it holds the car on a descent)
     let brake = c.brake > 0 && carSpeed <= 1 ? Math.max(manual.brake ?? 0, c.brake) : manual.brake;
     if (zeroNow && nos) brake = Math.max(brake ?? 0, 0.55); // (ends a burst still burning: no gas at 0 W)
-    return { ...manual, throttle, brake, boost: bike || zeroNow ? false : manual.boost };
+    // (a held drift in a race: the extra lock past its start is mostly taken out, so the drift keeps its speed: ride.mjs driftSteer)
+    let steer = manual.steer;
+    if (race && drift && !bike && (driftSide || carSpeed > 14) && carSpeed > 10) ({ steer, side: driftSide } = driftSteer(manual.steer ?? 0, driftSide));
+    else driftSide = 0;
+    return { ...manual, steer, throttle, brake, boost: bike || zeroNow ? false : manual.boost };
   }
 
   // ------------------------------------------------------------ resistance (resistance.mjs): the hill, gears or ERG
