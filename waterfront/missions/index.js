@@ -342,7 +342,8 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     /** The id of the story's next chapter, or null (story/voices.js asks). */
     nextChapter: () => (ctx.night?.on() ? null : chapter()?.id ?? null),
     playChapter,
-    story: Object.freeze({ over: story.over, played: () => rows.filter((r) => story.passed(r.id)).map((r) => r.id), steps: () => story.steps(inStory), again: () => { startOver(); nameStory(); } }),
+    /** (ending: the last card is up or on its way, and nothing else is offered) */
+    story: Object.freeze({ over: story.over, ending: () => ending.on(), played: () => rows.filter((r) => story.passed(r.id)).map((r) => r.id), steps: () => story.steps(inStory), again: () => { startOver(); nameStory(); } }),
     /** Is the car held (the start card, the result)? main.js asks every tick. */
     holds: () => run.holds(),
     phase: () => run.phase(),
