@@ -157,6 +157,9 @@ export function attachHawkHill(ctx) {
     hook.cityReturn = pose;
     if (pose) act.place({ x: pose.x, z: pose.z, heading: pose.heading });
     else act.travel?.(p[0], p[1]);
+    // (handed over standing: a rider still pedalling from the climb does not set off with nobody steering; it goes when they
+    //  steer, brake or press the gas, main.js act.hold)
+    act.hold?.(true);
   }
   // the people at the top: made once a rider comes within PEOPLE_M of the finish, drawn only while that near
   let making = null;
@@ -233,7 +236,7 @@ export function attachHawkHill(ctx) {
   /** On the bike at the Welcome Center, facing the way to the bridge (?hawk=1, Menu → Trainer → Ride to Hawk Hill). */
   function go() {
     return load().then(() => {
-      ctx.trainer?.setBike?.(true);
+      ctx.trainer?.setBike?.(true); act.hold?.(false);
       kit.clock.reset(); card?.hide(); hook.finished = null; openT = 0;
       const p = kit.ride.point(START_S + 2);
       act.place({ x: p.x, z: p.z, heading: p.heading });

@@ -3105,6 +3105,15 @@ async function start() {
   const controlBar = createControlBar({ parent: $('race-count')?.parentElement ?? document.body }); // (all the controls in one row at the bottom middle: control-hints/bar.js)
   const tuneNow = () => activeTune(tuneSwitch, race.locked(), race.openingOn() ? 'taxi' : riding?.record?.model?.id ?? ownCar);
   /** After the line a car that nobody drives brakes by itself, along its street (finish/look.mjs). On a phone: while no thumb is down. */
+  // (a car handed over standing, act.hold: the Hawk Hill ride's "Back to the city", hawk-hill/index.js. It stays held, the
+  //  trainer's legs included, until the player steers, brakes or presses the gas; MacBook test of 534c1cf: at 250 W the car
+  //  nobody steered ran to 106 mph and off the road at the next bend)
+  let heldStill = false;
+  const stillFor = (manual) => {
+    if (!heldStill) return false;
+    if (Math.abs(manual.steer ?? 0) > 0.12 || (manual.brake ?? 0) > 0.05 || (manual.throttle ?? 0) > 0.05 || manual.boost) heldStill = false;
+    return heldStill;
+  };
   let easeUntil = 0;
   function afterFinish(input) {
     if (simTick >= easeUntil || (touchDriving && touch.active) || walking.player || riding) return input;
@@ -3368,7 +3377,7 @@ async function start() {
     const input = empty ? emptyInput(empty.t, empty.pull) : walking.player || handlingDoor ? {throttle:0,steer:0,brake:1,actions:0}
       : wrecks.wrecked() ? {throttle:0,steer:0,brake:.35,actions:0}
       : deck?.hold ? {throttle:0,steer:manual.steer,brake:.6,actions:0}
-      : trialHeld || race.brakesHeld() || multiplayer?.held() || hopHeld || curtain.closed || missions()?.holds?.() ? {throttle:0,steer:manual.steer,brake:1,actions:0}
+      : trialHeld || race.brakesHeld() || multiplayer?.held() || hopHeld || curtain.closed || missions()?.holds?.() || stillFor(manual) ? {throttle:0,steer:manual.steer,brake:1,actions:0}
         : raceAuto ? (pos.s > raceAuto.stopAt ? {throttle:0,steer:0,brake:1,actions:0} : raceAuto.drive?.(car, pos)
           ?? tourInput(navigation, car, pos, null, raceAuto.cruise, navigation.lane(pos.s) + (navigation.street(pos.s).oneway ? 1.8 : 0)))
           : mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane)
@@ -4517,7 +4526,7 @@ async function start() {
     floor: streetFloor, knocks, traffic, people: point => nearbyObjects(point).filter(o => o.person), standing: point => nearbyObjects(point),
     // (the story's Robot night, missions/: is it in this game, is it on, begin it, and how one ended)
     night: gunplay && { here: () => gunplay !== null, on: () => gunplay.night, begin: () => gunplay.beginNight(), ended: (fn) => gunplay.onNight(fn) },
-    act: { letGo, easeOff: () => { easeUntil = simTick + EASE_S * 60; }, place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
+    act: { letGo, easeOff: () => { easeUntil = simTick + EASE_S * 60; }, hold: (on = true) => { heldStill = Boolean(on); }, place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
       // (missions/: the camera stands at { x, y, z } and looks `to` a point, until it is given back with null; where somebody gets in)
       shot(at) { const was = sceneShot; sceneShot = at; if (was?.to && !at?.to) { chase.high = at?.high ?? 0; chase.near = at?.near ?? 0; chase(car, 0, true); } }, door: () => curbsideDoorPoint(car, promenade?.state.doorMove?.stance ?? BOARD.stance), riderReady: id => cab.boarding.ready(id),
       // (missions/bomb: a gate that makes the car faster, up to `most` m/s, with a boost's fire: only for a car on its wheels, with the player at its wheel)

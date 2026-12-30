@@ -174,7 +174,9 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     if (w === null || (!bike && (!settings.pedalToDrive || !src))) { smoothWatts = 0; target = 0; return manual; }
     // (an outing that asks for it, the Hawk Hill ride: the bike's own speed, as a road bike holds it for the watts and the grade)
     const effort = !ride?.real && (settings.gear === 'effort' || Boolean(race));
-    const gear = effort ? 1 : bike ? 1 : CAR_GEARS[settings.gear];
+    // (an outing's own ride keeps gear 1 even off the bike: the Hawk Hill ride's "Back to the city" takes the rider off the
+    //  bike a frame before the ride lets go, and the effort setting's gear 0 then divided the distance by zero: "NaN MILES")
+    const gear = effort || bike || ride?.real ? 1 : CAR_GEARS[settings.gear];
     // the bike's own speed (the ride card, the log); a car held back (braking, a wall, the kerb) holds the bike back too
     bikeSpeed = stepSpeed(bikeSpeed, w, grade, dt, rider());
     const carSpeed = Math.max(0, car.speed ?? 0);
