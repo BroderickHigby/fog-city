@@ -327,10 +327,27 @@ export function* chinatownStreetSteps(scene, world, { quality = 'high', ground =
       p.group.add(mesh);
     }
   }
-  root.visible = true;
+  // (hidden until the game shows it: warm() first, then update(), so the first frame with it draws no new shader)
   const meshes = () => { let k = 0; root.traverse((o) => { if (o.isMesh) k++; }); return k; };
   return {
     replacedIds: [],
+    /** Upload the atlas and compile the shaders before the first frame that draws Chinatown (the race starts here:
+     *  compiling the lanterns' glow in that frame cost about 50 ms on the iMac). Resolves after at most `ms`, and
+     *  never rejects: a slow or failed compile only means the first frame pays for it, as before. */
+    warm(renderer, camera, scene, ms = 1500) {
+      const was = [root.visible, ...parts.map((q) => q.group?.visible)];
+      let done;
+      try {
+        renderer.initTexture?.(texture);
+        root.visible = true; for (const q of parts) if (q.group) q.group.visible = true; // (compile() skips what is hidden)
+        done = renderer.compileAsync ? renderer.compileAsync(root, camera, scene) : Promise.resolve();
+      } catch (e) {
+        done = Promise.reject(e);
+      } finally {
+        root.visible = was[0]; parts.forEach((q, i) => { if (q.group) q.group.visible = was[i + 1]; });
+      }
+      return Promise.race([done.catch(() => {}), new Promise((r) => setTimeout(r, ms))]);
+    },
     update(p) {
       root.visible = Math.hypot(p.x - CHINATOWN_SITE[0], p.z - CHINATOWN_SITE[1]) < VISIBLE_M;
       if (!root.visible) return;

@@ -141,3 +141,32 @@ test('the whole of Chinatown builds from the real tiles, cheap to draw, and move
   assert.ok(Math.abs(lb.min.y - box.min.y - 0.42) < 0.01, `${lb.min.y} vs ${box.min.y}`);
   lifted.result.dispose();
 });
+
+test('it stays hidden until shown, and warming never holds it back or shows it', async () => {
+  const { result, scene } = await build('low', (x, z) => 30 + 0 * x * z);
+  const root = scene.getObjectByName('Chinatown');
+  assert.equal(root.visible, false, 'hidden when built: the game warms its shaders first');
+  const seen = [];
+  const renderer = { initTexture() {}, compileAsync: (obj) => { seen.push(obj.visible); return Promise.resolve(); } };
+  await result.warm(renderer, {}, scene);
+  assert.deepEqual(seen, [true], 'compiled while visible (compile skips what is hidden)');
+  assert.equal(root.visible, false, 'and hidden again after');
+  // A compile that never finishes, or one that throws, still lets it be shown.
+  const t = Date.now();
+  await result.warm({ compileAsync: () => new Promise(() => {}) }, {}, scene, 50);
+  assert.ok(Date.now() - t < 1000);
+  await result.warm({ initTexture() { throw Error('lost context'); } }, {}, scene, 50);
+  await result.warm({ compileAsync: () => Promise.reject(Error('no')) }, {}, scene, 50);
+  assert.equal(root.visible, false);
+  // Shown only near Chinatown: a player who has left by then does not get it drawn.
+  result.update({ x: -3000, z: 900 });
+  assert.equal(root.visible, false);
+  result.update({ x: -1106, z: 168 });
+  assert.equal(root.visible, true);
+  result.dispose();
+});
+
+test('the game shows Chinatown only after warming it, where the camera is then', () => {
+  const main = fs.readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+  assert.match(main, /r\.warm\(renderer, camera, scene\)\.then\(\(\) => \{ chinatownStreet = r; r\.update\(camera\.position\); \}\)/);
+});
