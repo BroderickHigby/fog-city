@@ -211,16 +211,14 @@ jobs:
           tar -xf "$RUNNER_TEMP/pages-artifact/artifact.tar" -C "$RUNNER_TEMP/site"
           test "$(node -p "require('$RUNNER_TEMP/site/release.json').revision")" = "$GITHUB_SHA"
           cp deploy/cloudflare/_headers "$RUNNER_TEMP/site/_headers"
-      - name: Deploy the preview
+      # (Cloudflare's machines change one after the other: first the new files with the old pages, then the new pages)
+      - name: Deploy the preview in two steps
         id: deploy
         if: steps.secrets.outputs.present == 'true'
         run: |
           name=fog-city-preview
           if [[ "$GITHUB_REF" != refs/heads/main ]]; then name=fog-city-preview-test; fi
-          pnpm dlx wrangler@4.165.0 deploy --config deploy/cloudflare/wrangler.jsonc --name "$name" --assets "$RUNNER_TEMP/site" | tee "$RUNNER_TEMP/wrangler.log"
-          url=$(grep -o 'https://[a-z0-9.-]*\.workers\.dev' "$RUNNER_TEMP/wrangler.log" | head -n 1)
-          test -n "$url"
-          echo "url=$url/" >> "$GITHUB_OUTPUT"
+          bash deploy/cloudflare/release.sh "$RUNNER_TEMP/site" "$name"
       - if: steps.secrets.outputs.present == 'true'
         run: pnpm exec playwright install --with-deps chromium
       - name: Verify the preview revision and measure cold and warm drives
