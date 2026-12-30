@@ -3303,7 +3303,7 @@ async function start() {
       (rider?.state === 'boarded' && !fareTarget(fare));
     const raceAuto = race.autopilot();
     // (a trainer rider's race: the legs set the top speed against the field and, with nobody steering, the race steers: waterfront/trainer)
-    const trainerRace = (at) => { if (!trainer.connected()) return null; const r = race.trainerRace?.(); return r && { pace: r.pace, steer: (cruise, o) => r.steer(at, cruise, o) }; };
+    const trainerRace = (at) => { if (!trainer.connected()) return null; const r = race.trainerRace?.(at); return r && { pace: r.pace, after: Boolean(r.after), steer: (cruise, o) => r.steer(at, cruise, o) }; };
     // Playground counts after the driving frame. Keep sampling every input, but
     // park the car and leave boost and drift alone until the trial clock starts.
     const trialHeld = mode === 'driver' && globalThis.__fogPlayground?.holdsTrialStart?.();
@@ -3675,8 +3675,10 @@ async function start() {
     const navigating = fare?.parkRide && fareTarget(fare) && !walking.player && !riding;
     // (no words while driving: F gets out at any speed, the F prompt shows once stopped; the menu has "Jump out")
     const idleHint = !walking.player && actPrompt.action === 'jump';
-    if (navigating || idleHint || walking.riding) actPromptView.hide();
-    else if (walking.player && !busy && smallTalk?.prompt()) actPromptView.set([smallTalk.prompt(), actPrompt.action && actPrompt.label].filter(Boolean).map((t) => inHand(t)).join(' \u00a0\u00a0 '), true); // (one line for both keys)
+    // (the controls row at the bottom already says F/Y Get out or Get in: the same words above the car once more are left out, control-hints/bar.js)
+    const inRow = (controlBar.shows('door') || controlBar.shows('get-in')) && /^F · Get (out|in)$/.test(actPrompt.label), talks = walking.player && !busy && smallTalk?.prompt();
+    if (navigating || idleHint || walking.riding || (inRow && !talks)) actPromptView.hide();
+    else if (talks) actPromptView.set([talks, !inRow && actPrompt.action && actPrompt.label].filter(Boolean).map((t) => inHand(t)).join(' \u00a0\u00a0 '), true); // (one line for both keys)
     else actPromptView.set(inHand(actPrompt.label), Boolean(actPrompt.action));
     const action = $('touch-interact');
     action.hidden = !actPrompt.action || actPrompt.action === 'jump';

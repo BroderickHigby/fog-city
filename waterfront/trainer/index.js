@@ -158,6 +158,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
    * (race.nos().firing): the legs then never brake the car back during the burst.
    */
   function drive(manual, car, dt, { allowed = true, race = null, nos = false, drift = false } = {}) {
+    // (after the finish the race's easy run-out is for a rider who lets the race steer; anyone else is in free drive, own gear)
+    if (race?.after && !(settings.autoSteer && !bike)) race = null;
     // (drift: the drift button is held; the race's drift for a trainer rider is the street drift, race/index.js streetNos)
     const w = pedalWatts(manual);
     const src = powerSource(), sensor = source();

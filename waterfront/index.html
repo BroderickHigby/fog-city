@@ -27,7 +27,20 @@
         if (!upright) document.documentElement.classList.add('turn-sideways');
       })();
     </script>
-    <link rel="icon" href="data:," />
+    <!-- The icons (scripts/icons/make-icons.sh). vite-ignore: build.mjs copies waterfront/icons as they are, so the
+         manifest's own icon paths stay right. The link preview needs a full address. -->
+    <link rel="icon" href="./icons/favicon.ico" sizes="32x32" vite-ignore />
+    <link rel="icon" href="./icons/favicon-32.png" type="image/png" vite-ignore />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" vite-ignore />
+    <link rel="manifest" href="./icons/site.webmanifest" vite-ignore />
+    <meta name="apple-mobile-web-app-title" content="Fog City" />
+    <meta property="og:title" content="Fog City" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://fogcity.fun/" />
+    <meta property="og:image" content="https://fogcity.fun/icons/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
     <title>Fog City · The Waterfront</title>
   </head>
   <body>
