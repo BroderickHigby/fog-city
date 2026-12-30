@@ -4114,7 +4114,7 @@ async function start() {
     const along = makes && staysForPrograms({ now: performance.now(), asked: askedAt(), awaited: airPerf.madeLeft(), left: airPerf.madeLeft(true), ahead: airPhase.ahead }) ? 'first stretch' : null;
     onlyChip = wayMade && along !== null;
     if (curtain.step(race.gridWaits() ?? (photoFades ? 'photo' : full ?? along ?? (cityReady ? null : worldReady.waitingFor ?? QUIET)), raw * 1000, curtain.closed && airPhase.leftOut?.lacks(camera) ? 'view' : null, curtain.closed ? arrived() : null, drew)) showGame();
-    if (curtain.closed && !curtain.building) airPerf?.madeStops?.(); // (it goes after a few smooth frames)
+    if (curtain.closed) airPerf?.madeRests?.(!curtain.building); // (it goes after a few smooth frames)
     airPhase.settling = readyHold && (curtain.building || (!cityReady && (mode === 'intro' || hopHeld)));
     if (mode === 'intro') {
       menuPan.hold(readyHold && !cityReady);

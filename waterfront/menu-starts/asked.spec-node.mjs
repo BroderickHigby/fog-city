@@ -2,7 +2,7 @@
 // and what runs by itself waits until the start is through (asked.mjs).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { askForGame, cityStands, createGate, holdKeys, isAsked, offerGame, whenAsked, whenStands } from './asked.mjs';
+import { ANSWER_MS, askForGame, cityStands, createGate, holdKeys, isAnswered, isAsked, offerGame, whenAnswered, whenAsked, whenStands } from './asked.mjs';
 
 test('what waits for a gate runs when it opens: each once, in its order, and one that fails does not stop the next', async () => {
   const told = [], ran = [], gate = createGate((run) => { Promise.resolve().then(run).catch((error) => told.push(error.message)); });
@@ -68,4 +68,31 @@ test('what waited for the press begins one part a task, and what a drive needs s
   askForGame();
   await task(); await task();
   assert.deepEqual(ran, ['loops']);
+});
+
+// (Dec 30: a controller pressed Start race while the game was in the middle of its start. The photo came 3.6 s later on a slow computer, once in ten visits.)
+test('the press has its answer when a frame of the page was drawn after it, or after a moment where no frame comes', () => {
+  const press = () => { const its = { frames: [], timers: [] }; askForGame({ frame: (run) => its.frames.push(run), later: (run, ms) => its.timers.push([run, ms]) }); return its; };
+  let shown = 0;
+  offerGame();
+  assert.equal(isAnswered(), false);
+  whenAnswered(() => { shown++; });
+  const { frames, timers } = press();
+  assert.deepEqual([isAsked(), isAnswered(), frames.length, timers.map(([, ms]) => ms)], [true, false, 1, [ANSWER_MS]]);
+  frames[0]();
+  assert.equal(isAnswered(), false, 'what a frame asks for runs before it is drawn');
+  assert.equal(timers[1][1], 0);
+  timers[1][0]();
+  assert.equal(isAnswered(), true);
+  return Promise.resolve().then(() => {
+    assert.equal(shown, 1);
+    timers[0][0]();
+    const again = press();
+    assert.deepEqual([again.frames, again.timers, isAnswered()], [[], [], true], 'only the first press has to be answered');
+    // (another tab is in front: no frame comes)
+    offerGame();
+    const hidden = press();
+    hidden.timers[0][0]();
+    assert.equal(isAnswered(), true);
+  });
 });

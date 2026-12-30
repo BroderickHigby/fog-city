@@ -4,7 +4,7 @@ import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, Norma
 import { WebGLState } from 'three/src/renderers/webgl/WebGLState.js';
 import { packTexts } from '../load-time/program-list.mjs';
 import { endUnfollowed, openReadyMade, threeAgain } from './open-ready-made.mjs';
-import { AHEAD_MS, ASK_EVERY_MS, createReadyMade, ENOUGH, HELD_MOST_MS, HELD_MS } from './ready-made.mjs';
+import { AHEAD_MS, ASK_EVERY_MS, createReadyMade, ENOUGH, EVERY_MS, HELD_MOST_MS, HELD_MS } from './ready-made.mjs';
 import { DONE, chip, of, program, state, timedChip } from './ready-made.test-chip.mjs';
 import { phase } from './ready.js';
 import { installShaderGate } from './shader-gate.js';
@@ -270,7 +270,7 @@ test('what a picture misses is drawn before all others, then what the photo wait
   const late = chip(), after = createReadyMade({ gl: late.gl, programs: [program('a')] });
   after.step(); late.link('a');
   const a = threes(late.gl, after.take('v', 'a', 'position'));
-  after.adopt(a); after.shown();
+  after.adopt(a); after.rests(true);
   assert.equal(after.waits(a), false, 'the photo is gone: the game draws it');
 });
 
@@ -335,10 +335,9 @@ test('three.js asks again for a joined one: another program of the same texts. T
   assert.deepEqual([second.pixel, second.made], [null, { on: 0b11 }], 'the texts are gone');
 });
 
-// (Dec 30: one timed visit of 25. A park far away was built in the last tenth of a second before the photo went, and wore the texts of a program that was there
-// already. Nobody sends such a one behind the photo any more, and the photo waited for it: nine seconds, and without an end in front of the start menu.)
-test('the photo is about to go, and a part of the city that comes then asks for one more program: the photo does not stay for it, and it goes to the browser after the photo', (t) => {
-  const stage = chip(), { gl, log } = stage, page = new Set(['loading-photo']), has = (set) => ({ classList: { contains: (name) => set.has(name) } }), before = {}, props = new WeakMap();
+/** The shader gate of a start with this list, behind its photo. frame(): the next one of the page. */
+function gateOf(t, programs) {
+  const stage = chip(), page = new Set(['loading-photo']), has = (set) => ({ classList: { contains: (name) => set.has(name) } }), before = {}, props = new WeakMap();
   let frame = null;
   t.mock.timers.enable({ apis: ['setTimeout'] });
   for (const [name, value] of Object.entries({ document: { documentElement: has(page), body: has(new Set(['city-ready'])) }, location: { search: '' }, requestAnimationFrame: (run) => { frame = run; } })) {
@@ -346,19 +345,41 @@ test('the photo is about to go, and a part of the city that comes then asks for 
   }
   t.after(() => { phase.readyMade = null; for (const [name, was] of Object.entries(before)) if (was) Object.defineProperty(globalThis, name, was); else delete globalThis[name]; });
   const renderer = {
-    getContext: () => gl, extensions: { get: () => true }, debug: {}, info: { programs: [] }, compile() {}, renderBufferDirect() {}, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {}, useProgram() {} },
+    getContext: () => stage.gl, extensions: { get: () => true }, debug: {}, info: { programs: [] }, compile() {}, renderBufferDirect() {}, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {}, useProgram() {} },
     properties: { get: (it) => props.get(it) ?? props.set(it, {}).get(it) },
   };
-  const maker = createReadyMade({ gl, programs: joinedOnes(0b01) }), made = phase.readyMade = openReadyMade({ renderer, early: { maker, stats: maker.stats }, msaa: 4, options: new URLSearchParams() });
-  const gate = installShaderGate({ renderer }), take = () => maker.take('v', 'own 0', 'position');
-  take(); maker.step(); stage.link(JOINED); stage.done(); maker.step();
+  const maker = createReadyMade({ gl: stage.gl, programs }), made = phase.readyMade = openReadyMade({ renderer, early: { maker, stats: maker.stats }, msaa: 4, options: new URLSearchParams() });
+  return { ...stage, page, maker, made, gate: installShaderGate({ renderer }), frame: () => frame() };
+}
+
+// (Dec 30: one timed visit of 25. A park far away was built in the last tenth of a second before the photo went, and wore the texts of a program that was there
+// already. Nobody sends such a one while the list rests, and the photo waited for it: nine seconds, and without an end in front of the start menu.)
+test('the photo is about to go, and a part of the city that comes then asks for one more program: the photo does not stay for it, and it goes to the browser after the photo', (t) => {
+  const { log, page, maker, made, gate, frame, link, done } = gateOf(t, joinedOnes(0b01)), take = () => maker.take('v', 'own 0', 'position');
+  take(); maker.step(); link(JOINED); done(); maker.step();
   assert.deepEqual([of(log, 'draw'), gate.madeLeft(), gate.madeLeft(true)], [[JOINED], 0, 0], 'all of the list is made');
-  gate.madeStops();
+  gate.madeRests(true);
   take(); made.turn(); frame(); frame();
   assert.deepEqual([made.left, of(log, 'link')], [1, [JOINED]], 'one more, and nobody sends it while the photo stands');
   assert.deepEqual([gate.madeLeft(), gate.madeLeft(true)], [0, 0], 'the photo does not wait for it');
   page.clear(); frame(); frame(); frame();
   assert.deepEqual([made.left, of(log, 'link'), of(log, 'draw')], [0, [JOINED, JOINED], [JOINED]], 'it is linked beside the drive, and its first draw is the game\'s own');
+  gate.madeRests(false);
+  assert.equal(made.left, 0, 'another photo, later in the drive: the list has nothing to do with it');
+  made.clear();
+});
+
+// (Dec 30: the photo is calm for a frame, then the last car comes, and it stays. The list had ended with that first frame, whatever was left of it.)
+test('a calm moment, and then something else comes: the photo waits for the rest of the list all the same, and the work on it goes on', (t) => {
+  const { log, made, gate, frame, link, done } = gateOf(t, ['a', 'b', 'c'].map((n) => program(n)));
+  const beat = () => { t.mock.timers.tick(EVERY_MS); done(); };
+  frame(); made.turn(); link('a'); done(); beat(); beat();
+  assert.deepEqual([of(log, 'draw'), gate.madeLeft()], [['a'], 2]);
+  gate.madeRests(true); link('b'); beat(); beat();
+  assert.deepEqual([of(log, 'draw'), gate.madeLeft() > 0], [['a'], true], 'a draw would be a stop in the calm moment');
+  gate.madeRests(false); link('c');
+  for (let i = 0; i < 6; i++) beat();
+  assert.deepEqual([of(log, 'draw'), gate.madeLeft(true)], [['a', 'b', 'c'], 0]);
   made.clear();
 });
 
@@ -390,7 +411,7 @@ test('three.js uses a refused one before its turn, or long after the photo: it d
   now.begin();
   assert.deepEqual([of(log, 'link'), now.program.shaders.map((s) => s.text), stage.state.program], [[JOINED, 'own 0'], ['v', 'own 0'], game]);
   stage.link(JOINED, 'own 0'); stage.done(); made.adopt({ program: now.program }); made.adopt({ program: late.program });
-  made.shown(); made.step(); made.clear();
+  made.rests(true); made.step(); made.clear();
   late.begin();
   assert.deepEqual([of(log, 'link').slice(2), late.program.shaders.map((s) => s.text)], [[JOINED, 'own 1'], ['v', 'own 1']]);
   // (what the first page has found the game hears when it takes over)
@@ -466,13 +487,26 @@ test('the photo waits for the first ones only, and once the game shows, nothing 
   assert.deepEqual(of(log, 'draw'), ['a', 'b']);
   assert.equal(made.awaited, 0);
   assert.equal(made.left, 2);
-  made.shown(); stage.link('d'); stage.done();
+  made.rests(true); stage.link('d'); stage.done();
   assert.equal(made.step(), 0);
   assert.deepEqual(of(log, 'draw'), ['a', 'b']);
   assert.equal(made.left, 0);
   // (linked, not drawn: three gets it, and its first draw has its turn like any other)
   const row = made.take(program('d').vertex, program('d').pixel, 'position');
   assert.equal(made.adopt({ program: row.program }), false);
+});
+
+test('something else comes before the photo goes: the work on the list goes on where it was', () => {
+  const stage = chip(), { gl, log } = stage, names = ['a', 'b', 'c', 'd', 'e'], made = createReadyMade({ gl, programs: names.map((n) => program(n)), photo: 1 });
+  made.step(); stage.link('a', 'b', 'c'); stage.done(); made.step({ ahead: 1 }); stage.done();
+  assert.deepEqual([of(log, 'draw'), made.left], [['a'], 4]);
+  made.rests(true); stage.link('d'); made.step(); stage.done();
+  assert.deepEqual([of(log, 'draw'), made.left], [['a'], 1], 'd is linked, no more');
+  made.rests(false);
+  assert.equal(made.left, 4, 'three of them still need their first draw');
+  stage.link('e');
+  for (let i = 0; i < 3; i++) { made.step(); stage.done(); }
+  assert.deepEqual([of(log, 'draw'), made.left], [names, 0]);
 });
 
 test('it says when the photo had what it waits for, and how fast the others went', () => {
@@ -520,7 +554,7 @@ test('the first draws of the game itself count too, and what it asks has its tur
 test('it sees to its own programs as long as it draws them', () => {
   const stage = chip(), made = createReadyMade({ gl: stage.gl, programs: [program('a')] }), a = { program: made.take('v', 'a', 'position').program };
   assert.deepEqual([made.sees(a), made.sees({ program: { kind: 'of the game' } })], [true, false]);
-  made.shown();
+  made.rests(true);
   assert.equal(made.sees(a), false);
 });
 
@@ -537,10 +571,15 @@ test('somebody comes by all the time from the first turn on until the game shows
   made.turn(); await wait();
   assert.equal(goes[0], true, 'between two pieces of the start');
   assert.ok(goes.length > 1 && goes.slice(1).every((guess) => guess === false), 'and by the clock');
-  made.shown();
+  made.rests(true);
   const so = goes.length;
   made.turn(); await wait();
   assert.equal(goes.length, so);
+  made.rests(false); made.rests(false); made.rests(true); made.rests(false); await wait();
+  assert.ok(goes.length > so, 'the photo stays a little longer');
+  const { length } = goes;
+  await wait();
+  assert.ok(goes.length - length <= 40 / EVERY_MS + 1, `one beat, not one for each time: ${goes.length - length}`);
   made.clear();
 });
 

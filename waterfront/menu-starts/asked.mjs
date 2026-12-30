@@ -27,11 +27,22 @@ export function createGate(each = (run) => { Promise.resolve().then(run); }) {
 
 /** What waited for the press begins one part a task: the press itself is answered first, and a race that starts with it does not stop for all of them at once. */
 const oneATask = (run) => { setTimeout(run, 0); };
-const asked = createGate(oneATask), through = createGate(), stands = createGate(oneATask);
+const asked = createGate(oneATask), answered = createGate(), through = createGate(), stands = createGate(oneATask);
 export const { isOpen: isAsked, whenOpen: whenAsked } = asked;
+/** The press has its answer on the screen, the loading photo with its bar. From then on the start holds the page as long as it likes, and not before: it is
+ *  often in the middle of its work at the press, and on a slow computer the photo came 3.6 s later. */
+export const { isOpen: isAnswered, whenOpen: whenAnswered } = answered;
+/** The page's answer was drawn: a frame later, and after this long at the latest (ms: no frames come in a tab behind another one). */
+export const ANSWER_MS = 100;
 /** The page offers the game first, and the visitor presses. whenAsked(run): then, and at once where the game is wanted already. */
-export const offerGame = () => { asked.shut(); stands.shut(); };
-export const askForGame = () => { asked.open(); stands.open(); };
+export const offerGame = () => { asked.shut(); answered.shut(); stands.shut(); };
+export function askForGame({ frame = globalThis.requestAnimationFrame, later = setTimeout } = {}) {
+  asked.open(); stands.open();
+  if (answered.isOpen()) return;
+  // (what a frame asks for is done before it is drawn, and a timer comes behind it)
+  frame?.(() => { later(answered.open, 0); });
+  later(answered.open, ANSWER_MS);
+}
 /** main.js: the city shows. whenStands(run): what a drive needs soon and the city does not. Behind the start menu it begins when the city is
  *  complete there, so that a race that is asked for then has it already. With the press at the latest, and at once where the game is wanted already. */
 export const { whenOpen: whenStands, open: cityStands } = stands;

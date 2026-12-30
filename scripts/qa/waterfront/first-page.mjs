@@ -41,8 +41,10 @@ function watch(start) {
   gl.getSupportedExtensions = function () { return [...new Set([...getSupportedExtensions.call(this), NAME])]; };
   gl.getExtension = function (name) { return name === NAME ? { COMPLETION_STATUS_KHR: LINKED } : getExtension.call(this, name); };
   gl.getProgramParameter = function (program, what) { return what === LINKED ? program !== seen.held : getProgramParameter.call(this, program, what); };
-  const { get } = URLSearchParams.prototype;
+  // (madeBy: a first visit, although the programs cost nothing here, where nothing is drawn. Else the game takes them for those of an earlier visit, and waits for none)
+  const { get, has } = URLSearchParams.prototype;
   URLSearchParams.prototype.get = function (name) { return name === 'gpu' ? 'Apple M5 Max' : get.call(this, name); };
+  URLSearchParams.prototype.has = function (name, ...value) { return name === 'madeBy' || has.call(this, name, ...value); };
   const texts = new WeakMap(), parts = new WeakMap();
   gl.shaderSource = function (shader, text) { texts.set(shader, text); return shaderSource.call(this, shader, text); };
   gl.attachShader = function (program, shader) { (parts.get(program) ?? parts.set(program, []).get(program)).push(shader); return attachShader.call(this, program, shader); };

@@ -4,7 +4,7 @@
 import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, SubtractEquation, ZeroFactor } from 'three';
 import { joinsTexts, LOOKING } from '../load-time/early-programs.mjs';
 import { readPrograms } from '../load-time/program-list.mjs';
-import { isAsked } from '../menu-starts/asked.mjs';
+import { isAnswered, isAsked } from '../menu-starts/asked.mjs';
 import { photoHides } from '../menu-starts/loading-photo.mjs';
 import { askFirst, forgetAnswers } from './known-answers.mjs';
 import { phase } from './ready.js';
@@ -41,7 +41,7 @@ export function openReadyMade({ renderer, list, msaa, early = null, refused = ()
   if (!photo || options.get('photoWork') === '0') list = null;
   // (Safari's engine makes one program after the other in its graphics process, and each question waits for all of them)
   if (!(list || early) || options.get('programList') === '0' || navigator.vendor?.startsWith('Apple') || !askFirst(gl)) { delete globalThis.__fcMaking; return null; }
-  let maker = null, begun = false, shown = false, open = true, go = (guess) => { maker.step({ guess, ...(isAsked() ? null : LOOKING) }); }; // (somebody still looks at the first page: few at a time)
+  let maker = null, begun = false, rests = false, beat = null, open = true, go = (guess) => { maker.step({ guess, ...(isAsked() ? null : LOOKING) }); }; // (somebody still looks at the first page: few at a time)
   const made = {
     onDrawn: () => {}, stats: early?.stats ?? { at: null },
     adopt: (p) => maker?.adopt(p),
@@ -54,9 +54,14 @@ export function openReadyMade({ renderer, list, msaa, early = null, refused = ()
     get stored() { return maker?.stored ?? false; },
     get left() { return maker ? maker.left : open ? 1 : 0; },
     get awaited() { return maker ? maker.awaited : open ? 1 : 0; },
-    shown() { shown = true; maker?.shown(); },
+    /** The photo goes in a moment, or has gone (ready-made.mjs). False: it stays a little longer. */
+    rests(on) {
+      if (on === rests) return;
+      rests = on; maker?.rests(on);
+      if (!on && begun) beat ??= setTimeout(tick, EVERY_MS);
+    },
     turn() {
-      if (begun) { if (maker && !shown) go(true); return; }
+      if (begun) { if (maker && !rests) go(true); return; }
       begun = true;
       tick();
     },
@@ -65,8 +70,8 @@ export function openReadyMade({ renderer, list, msaa, early = null, refused = ()
   };
   // (the graphics stopped, and may come back: three.js makes its programs again then, and these are of the canvas's old life)
   renderer.domElement?.addEventListener('webglcontextlost', () => made.clear(), { once: true });
-  function tick() { if (shown || !begun || !maker) return; go(false); setTimeout(tick, EVERY_MS); }
-  const its = { onDrawn: (p) => made.onDrawn(p), putBack: threeAgain(renderer), sends: () => phase.sends ?? 0, hold: (ms) => { phase.sendsAgainAt = performance.now() + ms; }, hurry: isAsked, refused };
+  function tick() { beat = null; if (rests || !begun || !maker) return; go(false); beat = setTimeout(tick, EVERY_MS); }
+  const its = { onDrawn: (p) => made.onDrawn(p), putBack: threeAgain(renderer), sends: () => phase.sends ?? 0, hold: (ms) => { phase.sendsAgainAt = performance.now() + ms; }, hurry: isAnswered, refused };
   if (early) {
     forgetAnswers(gl);
     globalThis.__fcReadyMade = maker = early.maker;

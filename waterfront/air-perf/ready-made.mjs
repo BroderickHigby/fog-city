@@ -271,7 +271,7 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     return false;
   }
   /** Is there a question at all? (The time that the last one waited does not count for the next.) */
-  function isDue(asks) { const due = linked.length > 0 || asks(); if (!due) since = 0; return due; }
+  function isDue(asks) { const due = (draws && linked.length > 0) || asks(); if (!due) since = 0; return due; }
   /** So many of the oldest ones are done, since some time between `from` and `to`. */
   function done(many, from, to) {
     const its = way.splice(0, many); told = Math.max(told, its.at(-1).sends);
@@ -320,6 +320,7 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     }
     return drawn;
   }
+  const toMake = () => (draws ? [waiting, sent, linked, ready] : [waiting, sent]).flat();
   const gone = (row) => row.user !== null && row.user.program === undefined; // (three let it go with its last material)
   // (what three has got from here already is made in any case)
   function stop(why) { over = true; stats.over = why; const left = waiting; waiting = []; for (const row of left) if (row.user && !gone(row)) send(row); }
@@ -371,7 +372,7 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
       sent = sent.filter((row) => {
         if (gone(row)) return false;
         if (polls >= ASKS || (polls++, !gl.getProgramParameter(row.program, DONE))) return true;
-        row.linked = true; stats.linked++; if (draws) linked.push(row);
+        row.linked = true; stats.linked++; linked.push(row);
         return false;
       });
       const more = () => { while (waiting.length && sent.length < most) { const row = waiting.shift(); if (gone(row)) continue; send(row); texts++; } };
@@ -381,8 +382,8 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
       const quiet = guess ? onItsWay(true) === 0 && (told === sends() || hurry()) : way.length === 0 && (!isDue(asks) || nothingElse());
       if (ahead > 0 && quiet && !guess) { idle?.(); askedAt = now(); }
       linked = linked.filter(still); ready = ready.filter(still);
-      const waits = !guess && idle !== null && now() - askedAt > ASK_EVERY_MS && asks(), room = waits ? 0 : ahead - onItsWay(guess), reads = quiet && linked.length > 0;
-      if (ahead > 0 && (reads || (ready.length && (quiet || room > price / 2)))) aside(() => {
+      const waits = !guess && idle !== null && now() - askedAt > ASK_EVERY_MS && asks(), room = waits ? 0 : ahead - onItsWay(guess), reads = draws && quiet && linked.length > 0;
+      if (draws && ahead > 0 && (reads || (ready.length && (quiet || room > price / 2)))) aside(() => {
         // (the questions first, while nothing is on its way; the draws last: they are the long work)
         if (reads) readLinked();
         more();
@@ -407,18 +408,19 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
       stats.before = [stats.sent, stats.linked, stats.drawn];
       if (stats.apart) refused(stats.why);
     },
-    /** Programs of the list that are not made yet, and those that the photo waits for. */
-    get left() { return waiting.length + sent.length + linked.length + ready.length; },
-    get awaited() { return [waiting, sent, linked, ready].reduce((sum, list) => sum + list.filter((row) => row.awaited).length, 0); },
+    /** Programs of the list that are not made yet, and those that the photo waits for. (While nothing is drawn here, one is made when it is linked.) */
+    get left() { return toMake().length; },
+    get awaited() { return toMake().filter((row) => row.awaited).length; },
     /** The graphics process is busy for so long (s), as far as one can tell: [with those that the photo waits for in any case, with all of the list]. null: this
      *  browser's texts are others (load-time/bar.js). */
     get secondsLeft() {
       if (over) return null;
-      const way = onItsWay(true), left = [waiting, sent, linked, ready].flat();
+      const way = onItsWay(true), left = toMake();
       return [left.filter((row) => row.awaited), left].map((list) => (costs(list) * price + way) / 1000);
     },
-    /** The game shows in a moment. A draw here would be a stop there: the rest is only linked, and drawn when the scene needs it. */
-    shown() { draws = false; linked = []; ready = []; },
+    /** The game shows in a moment, or it does already. A draw here would be a stop there: the rest is only linked, and drawn when the scene needs it.
+     *  False: something else has come that the photo waits for, and the work goes on. */
+    rests(on) { draws = !on; },
     /** What nobody asked for goes. */
     clear() {
       if (!over) stop('done');

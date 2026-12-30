@@ -600,7 +600,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     watch.tell(stored());
     photo.end(); photo = null;
     for (const p of open) later.watch(p);
-    if (made) { made.shown(); setTimeout(() => made.clear(), KEEP_MADE_MS); }
+    if (made) { listRests(true); setTimeout(() => made.clear(), KEEP_MADE_MS); }
   }
   let photoPictures = 0, photoDrawn = 0; // (the pictures so far, and the programs that they drew)
   /** First uses have had their time in this frame (in play: also when the frame has none left for them, ready.js createPurse). */
@@ -897,12 +897,14 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   stats.busyNear = () => (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length) + (photo?.lacksShadows() ? 1 : 0);
   /** Behind the photo of a first visit: are programs still made, and not only fetched from the browser's store? */
   stats.makes = () => live && photo !== null && !stored();
-  let goes = false; // (the photo waits for no program of the list any more)
-  /** Programs of the start's list that the photo still waits for; `all`: and the others. (Once it goes, for none: one that a part of the city asks for
-   *  then has nobody who sends it before the photo is gone. The photo stood nine seconds for it, and without an end in front of the start menu.) */
-  stats.madeLeft = (all) => (goes ? 0 : (all ? made?.left : made?.awaited) ?? 0);
-  /** The photo goes in a moment: a draw for the list would be a stop now. What is left of it is only linked. */
-  stats.madeStops = () => { goes = true; made?.shown(); };
+  let rests = false, allMade = false; // (nothing of the list is drawn now. All of it was made once)
+  /** The photo goes in a moment, or has gone: a draw for the list would be a stop, and what is left of it is only linked. */
+  function listRests(on) { if (on === rests) return; if (on && !made?.left) allMade = true; rests = on; made?.rests(on); }
+  /** Programs of the start's list that the photo still waits for; `all`: and the others. (When all of it was made, for none: one that a part of the
+   *  city asks for after that has nobody who sends it while the list rests. The photo stood nine seconds for it, and without an end in front of the start menu.) */
+  stats.madeLeft = (all) => (allMade ? 0 : (all ? made?.left : made?.awaited) ?? 0);
+  /** Does the photo go in a moment? False: something else has come before that, and the work goes on behind it. */
+  stats.madeRests = (on) => { if (photo) listRests(on); };
   /** Programs that a picture used for the first time (governor.js). */
   stats.programsDrawn = () => (pace?.stats.firsts ?? drawn.count) + (made?.stats.drawn ?? 0);
   let leftOver = createLeftOver();

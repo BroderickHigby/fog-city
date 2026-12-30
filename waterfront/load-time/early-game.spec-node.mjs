@@ -46,8 +46,8 @@ test('what the game adds to the first page is not seen before the press, and wha
 });
 
 test('while nobody has pressed, the next part of the start waits for a pause that the browser has', async () => {
-  let clock = 0, asked = false;
-  const pauses = [], rest = createRest({ asked: () => asked, now: () => clock, idle: (go) => pauses.push(go) });
+  let clock = 0, asked = false, answered = false;
+  const pauses = [], shown = [], rest = createRest({ asked: () => asked, answered: () => answered, whenShown: (go) => shown.push(go), now: () => clock, idle: (go) => pauses.push(go) });
   clock += PART_MS - 1;
   assert.equal(rest(), undefined, 'small parts run together');
   clock += 1;
@@ -60,6 +60,28 @@ test('while nobody has pressed, the next part of the start waits for a pause tha
   await settle();
   assert.ok(on);
   assert.equal(rest(), undefined, 'the time that it waited does not count');
-  clock += 3 * PART_MS; asked = true;
-  assert.equal(rest(), undefined, 'and from the press on nothing rests');
+  // (pressed: the photo comes first, then all the rest in one go, which may be seconds)
+  clock += 3 * PART_MS; asked = true; on = false;
+  Promise.resolve(rest()).then(() => { on = true; });
+  await settle();
+  assert.deepEqual([on, pauses.length, shown.length], [false, 0, 1]);
+  answered = true; shown.shift()();
+  await settle();
+  assert.ok(on);
+  clock += 3 * PART_MS;
+  assert.equal(rest(), undefined, 'and then nothing rests');
+});
+
+test('pressed while the start rests: its next part waits for the photo too', async () => {
+  let clock = 0, asked = false, answered = false, on = false;
+  const pauses = [], shown = [], rest = createRest({ asked: () => asked, answered: () => answered, whenShown: (go) => shown.push(go), now: () => clock, idle: (go) => pauses.push(go) });
+  clock += PART_MS;
+  Promise.resolve(rest()).then(() => { on = true; });
+  asked = true;
+  pauses.shift()(); // (the pause comes before the next frame does)
+  await settle();
+  assert.deepEqual([on, shown.length], [false, 1]);
+  answered = true; shown.shift()();
+  await settle();
+  assert.ok(on);
 });

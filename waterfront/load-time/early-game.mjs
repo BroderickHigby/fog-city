@@ -5,9 +5,9 @@
 // city is complete (menu-starts/loading-photo.mjs, curtain.mjs).
 //
 // Between two parts of the start stands a rest: until the press the next part begins in a pause that the browser has, so that the menu answers
-// at once. From the press on, and on a page that asks for the game as it opens, a rest is nothing.
+// at once. When the press has its answer on the screen, and on a page that asks for the game as it opens, a rest is nothing.
 import { isSteps } from '../air-perf/steps.mjs';
-import { isAsked, whenAsked } from '../menu-starts/asked.mjs';
+import { isAnswered, isAsked, whenAnswered, whenAsked } from '../menu-starts/asked.mjs';
 import { idlePause } from './early-city.mjs';
 
 /** What the game's parts add to the start menu (a button) is not seen before the press: the page looks as it did, and nothing moves under the pointer. */
@@ -33,9 +33,13 @@ export function beginEarlyGame(begin, { asked = isAsked, locks = globalThis.navi
 /** Parts of the start that took less than this together (ms) need no rest between them. */
 export const PART_MS = 8;
 /** () -> what the start waits for between two parts (await rest()): a promise on the first page, else nothing. */
-export function createRest({ asked = isAsked, now = () => performance.now(), idle = idlePause } = {}) {
+export function createRest({ asked = isAsked, answered = isAnswered, whenShown = whenAnswered, now = () => performance.now(), idle = idlePause } = {}) {
   let from = now();
-  return () => (asked() || now() - from < PART_MS ? undefined : new Promise((go) => { idle(go); }).then(() => { from = now(); }));
+  const answer = () => (asked() && !answered() ? new Promise(whenShown) : undefined);
+  return () => {
+    if (asked()) return answer();
+    return now() - from < PART_MS ? undefined : new Promise((go) => { idle(go); }).then(() => { from = now(); return answer(); });
+  };
 }
 /** A long part that is built in steps (air-perf/steps.mjs), with the same rests between them. -> what it returns. */
 export async function inPieces(steps, rest) {
