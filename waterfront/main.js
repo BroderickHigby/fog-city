@@ -3853,8 +3853,9 @@ async function start() {
     const life = parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, knocks, promenade, sidewalk, talk: smallTalk?.hold, unseen: airPhase.settling });
     missionLife(scene, camera);
     presidioGate(scene, camera);
-    // (live music from the street acts as the player passes, and Bay FM steps back for it: street-music/)
-    streetMusic?.frame({ listener: streetViewer, mover: walking.player ? null : car, life, on: mode !== 'intro' && mode !== 'flight' && !racePaused, line: lineOnAir || Boolean(radio?.onAir()), dt });
+    // (live music from the street acts as the player passes, and Bay FM steps back for it: street-music/. Behind the loading photo nobody hears a
+    // band: its music, 0.6 MB at the Ferry Building, comes after the files that the photo waits for)
+    streetMusic?.frame({ listener: streetViewer, mover: walking.player ? null : car, life, on: mode !== 'intro' && mode !== 'flight' && !racePaused && !photoHides(), line: lineOnAir || Boolean(radio?.onAir()), dt });
     alamoSquare?.update();
     spill.update();
     wrecks.frame();

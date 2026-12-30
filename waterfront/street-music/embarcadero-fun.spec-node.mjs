@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { registerHooks } from 'node:module';
 import { prepareWorld } from '../world.mjs';
 import { pathPoint } from '../../src/sim/roads.ts';
 import { roadHalfWidth } from '../../src/render/roads.ts';
@@ -170,4 +171,25 @@ test('past Pier 39 the drive has at least 9 kinds of acts and 6 kinds of music, 
   const tunes = bandsOf(rest).map((b) => b.tune);
   assert.ok(new Set(tunes).size >= 6, tunes.join(', '));
   tunes.forEach((t, i) => i && assert.notEqual(t, tunes[i - 1]));
+});
+
+test('behind the loading photo no band is heard, and its music is not loaded: the files that the photo waits for go first', async () => {
+  const main = fs.readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+  assert.match(main, /streetMusic\?\.frame\(\{.* on: [^,]* && !photoHides\(\),/);
+  // (the build takes in the tunes and their lengths as code)
+  const hooks = registerHooks({ load: (url, context, next) => {
+    const source = url.endsWith('.mp3?url') ? JSON.stringify(url.split('/').pop()) : url.endsWith('/lengths.json') ? fs.readFileSync(new URL(url), 'utf8') : null;
+    return source === null ? next(url, context) : { format: 'module', shortCircuit: true, source: 'export default ' + source };
+  } });
+  const { createStreetMusic } = await import('./index.js').finally(() => hooks.deregister()), band = bands[0], asked = [], was = globalThis.fetch;
+  const node = () => ({ gain: { value: 0, setTargetAtTime() {} }, connect: (next) => next }), ctx = { state: 'running', currentTime: 0, createGain: node, createDynamicsCompressor: node, createBiquadFilter: node };
+  const music = createStreetMusic({ ctx, bus: node(), giveWay() {} }), at = { x: band.x + 5, z: band.z };
+  const frame = (on) => music.frame({ listener: { ...at, fx: 0, fz: -1 }, mover: { ...at, heading: 0, speed: 0 }, life: { groups: acts }, on, dt: DT });
+  globalThis.fetch = (url) => { asked.push(String(url)); return new Promise(() => {}); };
+  try {
+    for (let i = 0; i < 30; i++) frame(false);
+    assert.deepEqual(asked, []);
+    frame(true);
+    assert.ok(asked.some((url) => url.includes(band.tune)), asked.join());
+  } finally { globalThis.fetch = was; }
 });
