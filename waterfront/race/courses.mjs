@@ -179,6 +179,46 @@ export const COURSES = Object.freeze([
       ['n30738000', 'Market St'], ['n30737000', 'Market St'], ['n30735000', 'Market St'], ['n30734000', 'Market St'], ['n30731000', 'Market St'], ['n30730000', 'Market St'], ['n30729000', 'Market St'],
       ['n30728000', 'Market St'], ['n30727000', 'Ferry Building'], ['n30726000', 'Market St'], ['n30725000', 'Ferry Building']]),
   }),
+  // Long, flat races for a smart trainer (owner on the trainer, 2026-12-29: "some of these races are too hard ... with the
+  // trainer. So there should be a lot longer races with maybe less curves"). `long`: off the ladder, listed first while a
+  // trainer is connected (long-races.mjs), each 10 to 25 km on the city's flattest wide streets with few corners. Every
+  // street named in `only`: the route builder would take the side streets of the Sunset grid.
+  Object.freeze({
+    // (JFK Drive end to end through Golden Gate Park, gently down from the Conservatory of Flowers to Ocean Beach, then left
+    // onto the Great Highway and 5 km flat along the beach to Lake Merced)
+    id: 'park-beach', name: 'Golden Gate Park to Lake Merced', short: 'JFK Drive · de Young · Ocean Beach · Great Highway', laps: 1, pace: 1, long: true, start: 130, runOut: 150,
+    // (the rise on JFK Drive at Transverse Dr: at 110 mph the car leaves the road for half a second, a jump the course keeps)
+    jumps: Object.freeze([Object.freeze({ s: 2235, name: 'John F. Kennedy Dr' })]),
+    bounds: Object.freeze([-10700, -5200, 2200, 8200]),
+    stops: Object.freeze([['n26443000', 'John F. Kennedy Dr'], ['n27185000', 'John F. Kennedy Dr'], ['n32855000', 'Conservatory of Flowers'], ['n27188000', 'John F. Kennedy Dr'], ['n27187000', 'John F. Kennedy Dr'],
+      ['n27197000', 'John F. Kennedy Dr'], ['n27257000', 'John F. Kennedy Dr'], ['n27260000', 'de Young'], ['n27259000', 'John F. Kennedy Dr'], ['n27451000', 'John F. Kennedy Dr'], ['n27464000', 'John F. Kennedy Dr'],
+      ['n27524000', 'John F. Kennedy Dr'], ['n27820000', 'Spreckels Lake'], ['n27826000', 'John F. Kennedy Dr'], ['n32850000', 'John F. Kennedy Dr'], ['n32849000', 'John F. Kennedy Dr'], ['n27827000', 'John F. Kennedy Dr'], ['n27869000', 'John F. Kennedy Dr'],
+      ['n32842000', 'John F. Kennedy Dr'], ['n27967000', 'Dutch Windmill'], ['n32846000', 'John F. Kennedy Dr'], ['n27966000', 'Ocean Beach'], ['n27942000', 'Great Hwy'], ['n32904000', 'Great Hwy at Sloat Blvd'], ['n33521000', 'Lake Merced']]),
+  }),
+  Object.freeze({
+    // (the Great Highway along Ocean Beach, round the top of Lake Merced, up Sunset Blvd and down Lincoln Way to the beach,
+    // twice: four corners a lap, left turns all, and the climb up Sunset Blvd rises 35 m in 3.8 km)
+    id: 'ocean-loop', name: 'Great Highway loop', short: 'Great Hwy · Lake Merced · Sunset Blvd · Lincoln Way', laps: 2, pace: 1, closed: true, long: true, start: 130, runOut: 180, straight: true,
+    only: Object.freeze(['Great Hwy', 'Skyline Blvd', 'Lake Merced Blvd', 'Sunset Blvd', '36th Ave', 'Lincoln Way']),
+    // (Sunset Blvd humps where four avenues' cross streets meet it, a block apart: at 110 mph the car hops each, by lap metre)
+    jumps: Object.freeze([['Sunset Blvd at Ortega St', 8370], ['Sunset Blvd at Noriega St', 8578], ['Sunset Blvd at Moraga St', 8790], ['Sunset Blvd at Judah St', 9412]].map(([name, s]) => Object.freeze({ s, name }))),
+    bounds: Object.freeze([-10700, -8400, 3000, 8200]),
+    stops: Object.freeze([['n27942000', 'Great Hwy'], ['n32904000', 'Great Hwy at Sloat Blvd'], ['n33521000', 'Skyline Blvd'], ['n33519000', 'Lake Merced Blvd'], ['n23308000', 'Sunset Blvd'],
+      ['n27737000', 'Sunset Blvd'], ['n27745000', 'Lincoln Way'], ['n27964000', 'Lincoln Way'], ['n27942000', 'Great Hwy']]),
+  }),
+  Object.freeze({
+    // (west on Geary Blvd from Arguello through the Richmond, over the rise at the top and down Point Lobos Ave past the
+    // Cliff House to the beach, then the Great Highway south to Lake Merced)
+    id: 'geary-beach', name: 'Geary Boulevard to the beach', short: 'Geary Blvd · the Richmond · Cliff House · Great Highway', laps: 1, pace: 1, long: true, start: 130, runOut: 150, straight: true,
+    // (`hold`: the Great Hwy's node at Lincoln Way stays where it is: run straight over it, the lane meets the kerb of the junction's island)
+    hold: Object.freeze(['c6436201']),
+    // (graded along Geary Blvd only: Point Lobos Ave down to the Cliff House is laid level already (road-level), and a course
+    // grade over it left 4 cm bumps in its outer lanes and lifted the curb cars there, city-surfaces/road-bench)
+    grade: Object.freeze({ to: 4000 }),
+    only: Object.freeze(['Geary Blvd', 'Point Lobos Ave', 'Great Hwy']),
+    bounds: Object.freeze([-10700, -5000, 800, 8200]),
+    stops: Object.freeze([['n27229000', 'Geary Blvd'], ['n27917000', 'Point Lobos Ave'], ['n33559000', 'Cliff House'], ['n27942000', 'Great Hwy'], ['n32904000', 'Great Hwy at Sloat Blvd'], ['n33521000', 'Lake Merced']]),
+  }),
 ]);
 
 /**
@@ -307,8 +347,9 @@ const JOG = 9, JOG_OVER = 40;
  * back at every junction. The node moves onto the line between the points before and after it.
  * `corner`: { edge id: [index, point] or a list of them }, points of the road graph moved clear of a curb corner.
  * `aside`: { edge id: metres to the left }, a street whose houses stand on its right lane (the survey's width is more than the street's).
+ * `hold`: edge ids whose first node stays where the road graph has it (a junction island's kerb stands on the straight line).
  */
-export function straightened(itinerary, corner = {}, aside = {}) {
+export function straightened(itinerary, corner = {}, aside = {}, hold = []) {
   const moved = (id, i) => { const c = corner[id]; return c && (Array.isArray(c[0]) ? c : [c]).find((m) => m[0] === i)?.[1]; };
   const edges = itinerary.edges.map((e) => ({ ...e, points: e.points.map((p, i) => [...(moved(e.id, i) ?? p)]) }));
   for (const e of edges) {
@@ -320,7 +361,7 @@ export function straightened(itinerary, corner = {}, aside = {}) {
   }
   for (let i = 1; i < edges.length; i++) {
     const a = edges[i - 1], b = edges[i];
-    if (!a.oneway || !b.oneway || a.name !== b.name) continue;
+    if (!a.oneway || !b.oneway || a.name !== b.name || hold.includes(b.id)) continue;
     // (a long piece keeps its own line past JOG_OVER m from the node: the curbs follow it)
     const n = b.points[0];
     const near = (list, at) => { const [o, w] = [list[at], n], l = Math.hypot(o[0] - w[0], o[1] - w[1]); if (l > JOG_OVER * 1.2) list.splice(list === a.points ? at + 1 : at, 0, [w[0] + (o[0] - w[0]) * JOG_OVER / l, w[1] + (o[1] - w[1]) * JOG_OVER / l]); };
@@ -355,7 +396,7 @@ export function buildCourse(roads, def, { north = null } = {}) {
   }
   // (`only`: the streets the course may use, where the route builder would leave it for one it prefers)
   const own = def.only ? { ...roads, edges: roads.edges.filter((e) => def.only.includes(e.name)) } : roads;
-  const found = buildItinerary(own, def.stops, def.bounds ?? COURSE_RULES.bounds), it = def.straight ? straightened(found, def.corner, def.aside) : found;
+  const found = buildItinerary(own, def.stops, def.bounds ?? COURSE_RULES.bounds), it = def.straight ? straightened(found, def.corner, def.aside, def.hold) : found;
   let route;
   if (def.closed) route = unrolled(it, def.laps, def.runOut ?? 80);
   else route = windowedRoute(makeRoute(it));
