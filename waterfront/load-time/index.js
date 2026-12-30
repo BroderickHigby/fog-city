@@ -100,10 +100,10 @@ const small = createSmallPictures({
     return answer.arrayBuffer();
   })),
   singles: SMALL?.singles, slow: () => street.slow,
-  loadSingle: (url) => street.track(fetch(url, { priority: 'high' }).then((answer) => {
+  loadSingle: (url, key) => street.track(fetch(url, { priority: 'high' }).then((answer) => {
     if (!answer.ok) throw Error('Small picture: ' + answer.status);
     return answer.blob();
-  })),
+  }), true, key),
   on: () => ON && Boolean(globalThis.__fcFullLater),
 });
 /** A small copy of a picture (a Blob), or null when there is none or its full picture is in. `full()` gets the file's bytes. */
@@ -467,9 +467,9 @@ if (typeof window !== 'undefined') {
     held: () => held.map(({ key, kind }) => ({ key, kind })),
     stalled: () => [...stalled],
     stats: () => ({ ...log, beforehand: hand?.count ?? 0, held: held.length, inflight, firstLeft: street.left, firstFlying: street.flying, restLeft: street.rest, nearFirst: !street.open, playable }),
-    /** Files that are here; those that the picture may wait for (the near street's and the full models), on the line or held. */
+    /** Files that are here; those that the picture may wait for (the near street's, and on a line that is not slow the full models), on the line or held. */
     done: () => log.done,
-    left: () => street.left + street.leftAhead(held.map((h) => h.key), 3),
+    left: () => street.left + (street.slow ? 0 : street.leftAhead(held.map((h) => h.key), 3)),
     /** The full models of the start's own view that the picture still waits for, and all files of the first half minute (near-first.mjs). */
     fullLeft: () => street.waitsFull(held.map((h) => h.key)),
     aheadLeft: () => street.leftAhead(held.map((h) => h.key)),

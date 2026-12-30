@@ -6,7 +6,7 @@ const SEEN_FROM = 150e3;
 /**
  * Bytes a second (40 Mbit/s). A slower line has no rest to fill: there the loading picture waits for the line, not for the page. So only the near
  * street's own files come until it has gone, and none of the first half minute's takes the line from them (./near-first.mjs lets, ./beforehand.mjs
- * beforeTurn). In Golden Gate Park with 12 Mbit/s 9 MB of car bodies came first, and the picture stood ten seconds longer (2026-12-30).
+ * beforeTurn). In Golden Gate Park with 12 Mbit/s 9 MB of car bodies went in front of the museum that the picture waits for: six seconds (2026-12-30).
  */
 export const QUICK = 5e6;
 

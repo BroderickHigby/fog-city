@@ -250,7 +250,7 @@ test('on a slow line only the near street\'s own files go while the loading pict
   for (const mbps of [0, 50, 100, Infinity]) { // (0: nobody knows)
     line.rate = mbps * 1e6 / 8;
     assert.deepEqual(go(), [2, 3, 3, 4], mbps + ' Mbit/s');
-    assert.equal(wayBench().street.waitsFull([SEDAN]), 1);
+    assert.equal(street.waitsFull([SEDAN]), 1, mbps + ' Mbit/s: the full models come');
   }
   for (const mbps of [3.4, 12, 25]) {
     line.rate = mbps * 1e6 / 8;
@@ -259,6 +259,7 @@ test('on a slow line only the near street\'s own files go while the loading pict
   }
   const gate = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
   assert.match(gate, /if \(!street\.lets\(turn, when\)\) break;\n\s+letGo\(turn\);/, 'the gate asks');
+  assert.match(gate, /left: \(\) => street\.left \+ \(street\.slow \? 0 : street\.leftAhead\(/, 'and the loading bar counts no file that does not come');
   assert.match(gate, /const line = ON \? watchLine\(\) : null;/, 'on a phone and in Safari too, where no file comes before its turn');
 });
 

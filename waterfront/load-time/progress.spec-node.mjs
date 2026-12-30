@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createLoadProgress, HOLD_AT, LISTED, mapReference, REFERENCE, REFERENCE_MAP_S, REFERENCE_NEAR_MAP_S, STAGES, STILL, WEBKIT } from './progress.mjs';
 import { endCounts, recall, remember, sameRelease } from './bar.js';
-import { lineSeen } from './line-seen.mjs';
+import { lineSeen, watchLine } from './line-seen.mjs';
 import { MADE_BY_MS } from '../air-perf/first-stretch.mjs';
 import { DRAWN_STARTS } from '../sticky/opening-starts.mjs';
 
@@ -366,6 +366,25 @@ test('on recorded first visits the bar stays near the share of the wait that is 
       assert.ok(Math.abs(guess.worst) <= (visit.end < 4 ? .2 : .155), `${visit.name}, taken for a device ${cpu} times as slow: ${points(guess.worst)} from the line at ${guess.worstAt.toFixed(1)} s`);
     }
   }
+});
+
+test('the browser tells each file that came, and what lay in its store says nothing about the line', () => {
+  let tell;
+  const line = watchLine({ Watch: class { constructor(run) { tell = (...files) => run({ getEntries: () => files }); } observe() {} } });
+  const file = (responseStart, responseEnd, encodedBodySize, transferSize = encodedBodySize + 300) => ({ responseStart, responseEnd, encodedBodySize, transferSize });
+  assert.equal(line.rate(), 0, 'nobody knows yet');
+  tell(file(0, 50, 1e6), file(100, 200, 0)); // (another site's file says neither when it began nor how large it is)
+  assert.equal(line.rate(), 0);
+  tell(file(100, 300, 5e5), file(150, 300, 5e5));
+  assert.equal(line.rate(), 5e6);
+  tell(file(300, 302, 9e6, 0));
+  assert.equal(line.rate(), 5e6, 'one from the store');
+  tell(file(1000, 2000, 2e6));
+  assert.equal(line.rate(), 2.5e6);
+  const again = watchLine({ Watch: class { constructor(run) { tell = (...files) => run({ getEntries: () => files }); } observe() {} } });
+  tell(file(300, 302, 9e6, 0));
+  assert.equal(again.rate(), Infinity, 'a second visit: everything is here');
+  assert.equal(watchLine({ Watch: null }).rate(), 0, 'a browser that does not tell');
 });
 
 test('the files that are in show how quick the line is, whatever the browser guesses', () => {

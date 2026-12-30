@@ -45,8 +45,9 @@ test('without the file the whole pictures are used, as before', async () => {
 test('a picture that only a few starts wear has a copy of its own, which only a slow line brings', async () => {
   let slow = true, wholes = 0;
   const asked = [], singles = { 'deck.webp': 'small-deck.webp', 'sheds.webp': 'small-sheds.webp', 'clubs.webp': 'small-clubs.webp' };
-  const small = createSmallPictures({ keys: ['road.webp'], load: async () => pack(), singles, slow: () => slow, loadSingle: async (url) => {
+  const small = createSmallPictures({ keys: ['road.webp'], load: async () => pack(), singles, slow: () => slow, loadSingle: async (url, key) => {
     asked.push(url);
+    assert.equal(url, `small-${key}`, 'the key tells where the picture is used: the loading photo waits only for what the camera sees');
     if (url === 'small-sheds.webp') throw new Error('offline');
     return new Blob([bytes(4)]);
   } });
@@ -100,7 +101,7 @@ test('every device wears the copies at once: of walls and windows, leaves and ba
   const gate = text('./index.js');
   assert.match(gate, /on: \(\) => ON && Boolean\(globalThis\.__fcFullLater\),/, 'a phone too');
   assert.match(gate, /load: \(\) => street\.track\(/);
-  assert.match(gate, /loadSingle: \(url\) => street\.track\(/);
+  assert.match(gate, /loadSingle: \(url, key\) => street\.track\(fetch\(url, [^]*?\}\), true, key\),/);
 });
 
 // (North Beach with 12 megabits a second, pressed at once: its photo went 1.5 seconds later than in the version before. 2026-12-30, issue 421, test 32)

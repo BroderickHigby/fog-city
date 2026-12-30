@@ -44,9 +44,8 @@ export const REST_AT_ONCE = 8;
 /** The rest does not wait for a near file longer than this after the last one was asked for or came: one that hangs holds nothing up. */
 export const NEAR_STUCK_MS = 6000;
 /**
- * A large file is no file that hangs: on a slow line the rest waits as long as LARGE bytes take there, at most NEAR_STUCK_MOST_MS. (The start
- * in Golden Gate Park sees the Academy of Sciences, 3.7 MB. With 12 Mbit/s it took more than six seconds beside others; 9 MB of car bodies went
- * in front of it then, and the loading picture stood ten seconds longer. 2026-12-30)
+ * A large file is no file that hangs. Below 8 Mbit/s LARGE bytes take longer than that: there the rest waits for as long as they take, at most
+ * NEAR_STUCK_MOST_MS. (While the loading picture stands, the rest waits on every slow line anyway: lets.)
  */
 export const NEAR_STUCK_MOST_MS = 20_000;
 const LARGE = 6e6;
@@ -104,7 +103,7 @@ export function createNearFirst({ policy, rules, viewer, way = () => null, stand
       ? p.some((at) => Math.hypot(at[0] - v.x, at[1] - v.z) <= Math.min(FIRST_M, reach) && inPicture(at, v))
       : d <= Math.min(FIRST_M, reach)));
   }
-  /** (where nobody knows how quick the line is, as in Safari's engine, it counts as quick) */
+  /** (until somebody knows how quick the line is, it counts as quick) */
   const slow = () => { const bytes = rate(); return bytes > 0 && bytes < QUICK; };
   const stuckMs = () => { const bytes = rate(); return bytes > 0 ? Math.max(NEAR_STUCK_MS, Math.min(NEAR_STUCK_MOST_MS, LARGE / bytes * 1000)) : NEAR_STUCK_MS; };
   const moved = (v, was) => !was || Math.hypot(v.x - was.x, v.z - was.z) > SAME_M || !(v.dx * was.dx + v.dz * was.dz >= SAME_TURN);

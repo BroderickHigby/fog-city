@@ -37,7 +37,7 @@ export function readPictures(buffer) {
 /**
  * `keys`: what the file holds (policy.mjs assetKey). `load()`: the file's bytes, asked for with the first picture.
  * `on()`: may the copies be used now?
- * `singles`: { key: address }, copies of pictures that only a few starts wear, each a file of its own, and `loadSingle(address)`: its Blob. They are worn
+ * `singles`: { key: address }, copies of pictures that only a few starts wear, each a file of its own, and `loadSingle(address, key)`: its Blob. They are worn
  * while `slow()` says that the line is slow; on a quick one the start waits for the pictures themselves. That is asked once for each picture, with the
  * first question about it: the loading picture either waits for a picture or for its copy, and this must not change while the picture is on its way.
  */
@@ -54,7 +54,7 @@ export function createSmallPictures({ keys = [], load, singles = {}, loadSingle,
       pack ??= load().then(readPictures).catch((error) => { failed = true; throw error; });
       return (await pack).get(key);
     }
-    if (!loaded.has(key)) loaded.set(key, loadSingle(singles[key]).then((blob) => ({ blob, whole: false })).catch((error) => { worn.set(key, false); throw error; }));
+    if (!loaded.has(key)) loaded.set(key, loadSingle(singles[key], key).then((blob) => ({ blob, whole: false })).catch((error) => { worn.set(key, false); throw error; }));
     return loaded.get(key);
   };
   return {

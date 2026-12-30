@@ -78,7 +78,7 @@ export function createStreetMusic({ ctx, bus, giveWay = () => {} }) {
   return {
     /**
      * Once a frame. `listener`: { x, z, fx, fz } (the camera), `mover`: { x, z, heading, speed } (the car, or null on foot),
-     * `life`: park life (its groups), `on`: false while the game is paused or in its menu, `line`: somebody speaks.
+     * `life`: park life (its groups), `on`: false while the game is paused, in its menu or behind the loading photo, `line`: somebody speaks.
      */
     frame({ listener, mover = null, life, on = true, line = false, dt }) {
       clock += dt;
