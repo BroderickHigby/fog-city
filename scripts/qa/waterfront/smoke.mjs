@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { loadsBehindMenu, menuFault } from './menu-first.mjs';
-import { onlyLate, watchMemory } from './late-rest.mjs';
+import { onlyLate, slowOrStuck, watchMemory } from './late-rest.mjs';
 import { restTiming, visibleCity } from './rest-timing.mjs';
 import os from 'node:os';
 import path from 'node:path';
@@ -112,7 +112,12 @@ async function until(report, read, done, ms, what, measure = (fn) => fn()) {
   const deadline = Date.now() + ms;
   let state = null, last = '';
   while (Date.now() < deadline) {
-    state = await measure(() => within(STEP_MS, `Reading the page (${what})`, read()));
+    let answer;
+    try { state = await measure(() => within(STEP_MS, `Reading the page (${what})`, answer = read())); } catch (error) {
+      // (the visit has failed; this only finds out if the page was slow or is stuck for good)
+      if (/did not answer within/.test(error.message)) log(report.player, report.slowOrStuck = await slowOrStuck(answer, STEP_MS));
+      throw error;
+    }
     report.state = state;
     const now = `mode ${state?.mode} driveReady ${state?.driveReady}${state?.online ? " online menu" : ""}${state?.restPending ? ` rest of city pending ${JSON.stringify(state.rest)}` : ""}`;
     if (now !== last) { log(report.player, now); last = now; }
@@ -288,6 +293,7 @@ async function visit(n) {
     if (report.errors.length) console.error(report.errors.join('\n'));
     report.peakMB = memory?.stop() ?? null;
     report.onlyLate = onlyLate({ browser: browserName, late: error.late === REST, waitedMs: error.waitedMs, state: report.state, errors: report.errors, missing: report.files?.failed(), peakMB: report.peakMB });
+    if (report.slowOrStuck) console.error(`::error title=${browserName}: the page stopped answering::${report.slowOrStuck}`);
     if (report.onlyLate) {
       console.error(`::error title=${browserName}: only the wait for the rest of the city::${report.onlyLate}`);
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${report.onlyLate}\n\n`);
