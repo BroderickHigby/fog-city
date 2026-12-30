@@ -54,10 +54,10 @@ test('every device wears the copies at once: of walls and windows, leaves and ba
   const house = [kit.low.albedo, kit.low.detail, kit.rooms.day, kit.rooms.night, ...[...windows.matchAll(/const WINDOW_ATLAS_FILES(?:_LOW)? = \[([^\]]*)\]/g)].flatMap(([, names]) => [...names.matchAll(/"([^"]+)"/g)].map(([, name]) => name))];
   assert.equal(house.length, 9);
   for (const name of house) assert.ok(copies.has('textures/facades/' + name), name);
-  // all that the ground of every street tile is drawn with, also where nobody sees the difference, and the bricks of Market Street's sidewalks
-  const ground = ['../roadside.js', '../city/cover-scans.js', '../landscape/fort-point-cover.js', '../fishermans-wharf/shore.js', '../golden-gate-set/ground.js']
+  // all that the ground of every street tile is drawn with, also where nobody sees the difference, the bricks of Market Street's sidewalks, and the sand
+  const ground = ['../roadside.js', '../city/cover-scans.js', '../landscape/fort-point-cover.js', '../fishermans-wharf/shore.js', '../golden-gate-set/ground.js', '../landscape/sand-detail.js']
     .flatMap((file) => [...text(file).matchAll(/new URL\('[^']*?([\w-]+\.(?:webp|png))',\s*import\.meta\.url\)/g)].map(([, name]) => 'asset:' + name));
-  assert.ok(ground.length >= 5, ground.join());
+  assert.ok(ground.length >= 7, ground.join());
   for (const key of ground) assert.ok(copies.has(key), key);
   // (the photo waits for the file that has them)
   const gate = text('./index.js');

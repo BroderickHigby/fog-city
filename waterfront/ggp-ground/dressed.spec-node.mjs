@@ -51,10 +51,11 @@ test('the photo waits until the ground near by lies there and its pictures are o
 
 // (a race that begins somewhere else than the page: a file that the loader does not count as near is held until the photo has gone)
 test('the photo never waits for a file that the loader holds back', () => {
+  const pieces = groundPieces();
   let waited = 0;
   for (let x = -10900; x < -4600; x += 90) for (let z = 1700; z < 4100; z += 90) {
     const eye = { x, y: 60, z }, first = firstAt(eye);
-    for (const piece of groundPieces()) {
+    for (const piece of pieces) {
       if (parkStands(eye, [piece], () => assert.fail('the ground is not there yet'))) continue;
       waited++;
       assert.deepEqual(first(piece.id + '-far.webp', 'mask.png', 'overview.webp').length, 3, `${x}, ${z}: ${piece.id}`);

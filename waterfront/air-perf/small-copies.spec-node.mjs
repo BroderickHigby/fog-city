@@ -166,9 +166,30 @@ test('a picture that names the size it needs keeps it on a phone; the others sta
   assert.equal(capabilities.maxTextureSize, 1024);
 });
 
-test('on a computer it comes whole', async (t) => {
-  const { picture, run, sizes } = openStreet(t), paths = picture(png(4096), 4096);
+// (three itself sends what is here before the first frame, with its first draw: on a quick line the map came that small after all)
+test('it keeps it also when it is here before the first frame', async (t) => {
+  const { picture, run, sizes, draw, capabilities } = openStreet(t, { playable: false, capPx: 512, dataPx: 256, limit: 1024 });
+  const paths = picture(png(4096), 4096), wall = picture(png(4096), 4096, SRGBColorSpace);
+  paths.userData.mostPx = 3072;
+  await run(2);
+  for (const texture of [paths, wall]) draw(texture);
+  assert.deepEqual([paths, wall].map(sizes), [[3072], [512]]);
+  assert.equal(capabilities.maxTextureSize, 1024);
+});
+
+test('a picture that needs less than a phone gives to others stays that small when its whole file comes', async (t) => {
+  const { copy, run, sizes, draw } = openStreet(t, { playable: false, capPx: 512, dataPx: 256, limit: 1024 });
+  const rooms = new Texture(await createImageBitmap(copy('rooms', 512, 1024), { imageOrientation: 'flipY', resizeWidth: 256, resizeHeight: 256 }));
+  rooms.colorSpace = SRGBColorSpace; rooms.userData.mostPx = 256; rooms.needsUpdate = true;
+  draw(rooms);
+  document.body.classList.contains = () => true;
+  await run(4);
+  assert.deepEqual(sizes(rooms), [256, 256]);
+});
+
+for (const [computer, settings, side] of [['a computer it comes whole', {}, 4096], ['a computer at Low it has the size that it names, not half of its own', { halve: true }, 3072]]) test('on ' + computer, async (t) => {
+  const { picture, run, sizes } = openStreet(t, settings), paths = picture(png(4096), 4096);
   paths.userData.mostPx = 3072;
   await run(8);
-  assert.deepEqual(sizes(paths), [4096]);
+  assert.deepEqual(sizes(paths), [side]);
 });
