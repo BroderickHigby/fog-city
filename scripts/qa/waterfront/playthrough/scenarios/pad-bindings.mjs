@@ -45,7 +45,7 @@ const rowsOn = (s, id, title) => s.eval(([id, title]) => {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** One press, with the time for the next one to count as new. Real time: the open menu pauses a race. */
-const press = async (s, button) => { await s.tap(button, 6); await sleep(500); };
+const press = async (s, button) => { await s.press(button, 6); await sleep(500); }; // (until the button is up again: on GitHub's machines six polls take longer than the pause)
 
 /** In a race, with the controller alone: the menu, the focus down to `id` (through the "More" fold when it is in there), and A. The open menu stops the race's clock, so all of it goes by real time. */
 export async function takeInMenu(s, id, start, choose) {
@@ -333,14 +333,14 @@ export const scenario = {
 
     if (street.has('Pull or change a gun')) {
       const hold = (b) => (on) => s.goal(on ? { kind: 'pad', buttons: { [b]: 1 } } : { kind: 'idle' }), away = one(street, 'Put it away');
-      const sides = hand(street, 'Pull or change a gun').map((b) => ({ name: b === BUTTON['D-pad →'] ? 'D-pad →' : 'D-pad ←', press: () => s.tap(b, 8), by: b === BUTTON['D-pad →'] ? 1 : -1 }));
+      const sides = hand(street, 'Pull or change a gun').map((b) => ({ name: b === BUTTON['D-pad →'] ? 'D-pad →' : 'D-pad ←', press: () => s.press(b, 8), by: b === BUTTON['D-pad →'] ? 1 : -1 }));
       await gunButtons(s, {
-        pull: sides.slice(-1), change: sides, kinds: hand(street, 'Change the shot').map((b) => ({ name: street.get('Change the shot'), press: () => s.tap(b, 8) })),
+        pull: sides.slice(-1), change: sides, kinds: hand(street, 'Change the shot').map((b) => ({ name: street.get('Change the shot'), press: () => s.press(b, 8) })),
         shoot: street.get('Shoot').split('/').map((words) => ({ name: words.trim(), hold: hold(handOf(words.trim())[0]), foot: /on foot/.test(words) })),
         raise: { name: street.get('Aim'), hold: (on) => s.goal(on ? { kind: 'pad', buttons: { [one(street, 'Aim')]: .5 } } : { kind: 'idle' }) },
-        reload: { name: street.get('Reload'), press: () => s.tap(one(street, 'Reload'), 8) },
-        away: { name: street.get('Put it away'), press: () => s.tap(away, 8) },
-      }, () => s.tap(one(street, 'Get out, or in'), 8));
+        reload: { name: street.get('Reload'), press: () => s.press(one(street, 'Reload'), 8) },
+        away: { name: street.get('Put it away'), press: () => s.press(away, 8) },
+      }, () => s.press(one(street, 'Get out, or in'), 8));
     }
 
     await s.step(`Return to route (${street.get('Return to route')})`, async () => {

@@ -59,7 +59,11 @@ export const scenario = {
       await s.quiet('moved', 30); // (the game puts the car on the grid)
       await s.hands.tap(KEY('horn'), { hold: 200 }); await s.pass(.8); await s.hands.tap(KEY('horn'), { hold: 200 });
       const v = await wait(s, raceLook, (v) => ['grid', 'countdown'].includes(v.phase), 4);
-      if (!v) throw new StepFailed(`Two taps of Horn left the race at "${(await raceLook(s)).phase}"`, { v: await raceLook(s) });
+      // (no race can start with a rider booked, on foot or in a mission: the detail says which it was)
+      if (!v) {
+        const now = await s.view(), said = await s.eval(() => ['notice', 'race-caption', 'mission-offer', 'pg-offer'].map((id) => document.getElementById(id)).filter((n) => n && !n.hidden && n.getClientRects().length).map((n) => `${n.id}: ${n.textContent.trim().slice(0, 80)}`));
+        throw new StepFailed(`Two taps of Horn left the race at "${(await raceLook(s)).phase}"`, { v: await raceLook(s), fare: now.fare.phase, onFoot: now.onFoot, said });
+      }
       await leaveRace(s);
       return { race: v.phase };
     });

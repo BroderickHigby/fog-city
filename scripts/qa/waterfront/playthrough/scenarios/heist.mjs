@@ -30,7 +30,7 @@ async function begin(s, stage) {
 }
 const hold = (s, buttons, axes = [0, 0, 0, 0]) => s.goal({ kind: 'pad', axes, buttons });
 /** One press while the game may stand still (the menu stops it): the clock on the wall counts. */
-async function press(s, button) { await s.tap(button, 8); await sleep(700); return tell(s); }
+async function press(s, button) { await s.press(button, 8); await sleep(700); return tell(s); }
 
 const pad = {
   id: 'heist-pad', task: '#459', title: 'The Alcatraz heist with a controller: the card, the next chapter, the menu, X held',
