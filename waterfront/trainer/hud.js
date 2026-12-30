@@ -20,6 +20,9 @@ const CSS = `
 #trainer-hud .th-status:empty{display:none}
 #trainer-hud .th-hint{margin-top:8px;padding:6px 8px;border-radius:6px;background:#f2c230;color:#0b0f12;font:800 13px/1.25 system-ui,sans-serif;max-width:230px}
 #trainer-hud .th-hint:empty{display:none}
+/* (the race's own words at the right, "Passed Ana · 7th" and "Grab the NOS", would lie on this card: with it up they stand beside it) */
+@media (pointer:fine) and (min-width:900px){body:has(#trainer-hud:not([hidden])) #hud #race-pay{right:296px;bottom:156px}
+  body:has(#trainer-hud:not([hidden])) #race-nos-hint{right:296px;bottom:200px}}
 @media (max-width:700px){#trainer-hud{right:12px;bottom:96px;min-width:170px}#trainer-hud .th-watts{font-size:30px}}
 `;
 

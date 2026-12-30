@@ -25,7 +25,7 @@ body:has(#options:not([hidden])) #control-bar{display:none}
 /* (a race: the row names the button that fires, so the rockets' count drops its own; in a window where the row reaches it, the count stands
    over the row and the notice, clear of the speed and the trainer's card: race/rockets/hud.js) */
 body.control-bar-on #race-rockets :is(kbd,.fire){display:none}
-@media (max-width:1700px){body.control-bar-on #race-rockets{right:218px;bottom:110px}body.control-bar-on #race-rockets-tip{right:278px;bottom:150px}}
+@media (max-width:1700px){body.control-bar-on #race-rockets{right:290px;bottom:108px}body.control-bar-on #race-rockets-tip{right:290px;bottom:150px}}
 body.control-bar-on #notice{bottom:76px}
 body.control-bar-on #bayfm-line{bottom:122px}
 body.control-bar-on #act-prompt,body.control-bar-on #move-prompt{bottom:166px}
