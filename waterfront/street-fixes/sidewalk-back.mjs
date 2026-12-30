@@ -11,6 +11,8 @@
 import { circleBlocked, meshGroundHeight } from '../../src/sim/world.ts';
 import { CURB_HEIGHT, MARINA_WALK_WIDTH } from '../curbs.mjs';
 import { BANK_M } from './forecourt.mjs';
+import { squareAt } from '../../src/sim/number-grid.ts';
+import { streetGrid } from '../street-pieces.mjs';
 
 /** The paving looks this far behind the strip for a wall, meters; probe spacing. */
 export const REACH_M = 6, PROBE_M = 0.25;
@@ -108,17 +110,15 @@ export function createSidewalkBacks(world, open, path) {
 
 /** open(x, z) for createSidewalkBacks: no roadway within a meter of the point, and not `kept` (a park that dresses its own edge). */
 export function openGround(roads, kept = () => false) {
-  const grid = new Map(), SIZE = 32, key = (i, j) => i * 4096 + j;
-  for (const e of roads.edges) for (let i = 1; i < e.points.length; i++) {
-    const [ax, az] = e.points[i - 1], [bx, bz] = e.points[i], r = (e.widthM ?? 10) / 2 + 1, item = [ax, az, bx - ax, bz - az, r * r];
-    for (let cx = Math.floor((Math.min(ax, bx) - r) / SIZE); cx <= Math.floor((Math.max(ax, bx) + r) / SIZE); cx++)
-      for (let cz = Math.floor((Math.min(az, bz) - r) / SIZE); cz <= Math.floor((Math.max(az, bz) + r) / SIZE); cz++) {
-        const k = key(cx, cz), bin = grid.get(k);
-        if (bin) bin.push(item); else grid.set(k, [item]);
-      }
-  }
-  return (x, z) => !kept(x, z) && !(grid.get(key(Math.floor(x / SIZE), Math.floor(z / SIZE))) ?? []).some(([ax, az, dx, dz, r2]) => {
-    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-    return (x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2 < r2;
-  });
+  const reach = Float64Array.from(roads.edges, (e) => (e.widthM ?? 10) / 2 + 1);
+  const { grid, pieces: { edge, ax, az, bx, bz } } = streetGrid(roads.edges, 32, (e, i) => reach[i]);
+  return (x, z) => {
+    if (kept(x, z)) return false;
+    for (let s = squareAt(grid, x, z), n = grid.starts[s]; n < grid.starts[s + 1]; n++) {
+      const k = grid.items[n], dx = bx[k] - ax[k], dz = bz[k] - az[k], r = reach[edge[k]];
+      const t = Math.max(0, Math.min(1, ((x - ax[k]) * dx + (z - az[k]) * dz) / (dx * dx + dz * dz || 1)));
+      if ((x - ax[k] - dx * t) ** 2 + (z - az[k] - dz * t) ** 2 < r * r) return false;
+    }
+    return true;
+  };
 }

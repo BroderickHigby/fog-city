@@ -17,6 +17,8 @@ import fs from 'node:fs';
 import { useStations } from '../../waterfront/road-level/index.mjs';
 import { fileURLToPath } from 'node:url';
 import { loadWorld, waterfrontCurbs } from '../../waterfront/world.mjs';
+import { forestProps } from '../../waterfront/presidio/forest.mjs';
+import { propsFromStreetDetail } from '../../src/sim/props.ts';
 import { buildItinerary } from '../../waterfront/route.mjs';
 import { bayStreet, levelCurbs } from './phone-bay-street.mjs';
 import { oneStreet, straightened } from './phone-boulevard.mjs';
@@ -211,12 +213,15 @@ export async function bake(city, course = COURSES.piers) {
   // The heights of route.json are those of the page's own (rounded) ground.
   const small = buildWorld([pack, fine].filter(Boolean).flatMap(bytes => decodeColliderPack(bytes).tiles));
   const { northSegments } = waterfrontCurbs(route, roads, world);
+  // (the city's own props are packed, src/sim/props.ts: here they are asked for as they stand in the street tables, trees first)
+  const [trees, furniture, signs] = await Promise.all(['street-trees.json', 'street-furniture.json', 'street-signs.json'].map(file => city.streetJson(file)));
+  const props = propsFromStreetDetail({ trees: { ...trees, trees: [...trees.trees, ...forestProps()] }, furniture, signs });
   const ground = (x, z) => roadGround(small, x, z), whole = { ground, race: raceRoute(roads, ground, course), street: {
     version: 1,
     attribution: 'Trees, signals, stop signs, street signs and street centerlines: City and County of San Francisco, DataSF (see waterfront/CREDITS.md)',
     undersides: undersides(tiles),
     curbs: curbLines(northSegments.filter(({ a }) => inside(a.x, a.z))),
-    props: world.props.filter(p => inside(p.x, p.z)),
+    props: props.filter(p => inside(p.x, p.z)),
   } };
   const files = (street, race) => new Map([
     ['world.colliders.bin', pack],
