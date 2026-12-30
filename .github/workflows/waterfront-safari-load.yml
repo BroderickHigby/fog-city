@@ -1,54 +1,62 @@
 name: Waterfront Safari load
-# One measured load of the built game in real Safari on a hosted Mac: how long the start menu takes,
-# how much of that is shader compiling and main-thread work, and Safari's memory. Read-only: it
-# publishes nothing. The numbers are in the job log and the uploaded artifact.
+# A STUDY ON A BRANCH, NOT FOR MAIN (issue 909). Read-only: it opens built sites on the machine itself and publishes nothing, the numbers and pictures
+# are in the job's log. Real Safari on a hosted Mac without an Apple chip (14 GB), opened by hand, because its test driver does not find it there: does
+# it lose the graphics while the rest of the city comes, as a hosted Mac with an Apple chip (7 GB) did, and with which state of the game?
 on:
   workflow_dispatch:
 
 concurrency:
-  group: waterfront-safari-load-${{ github.ref }}
+  # (a name of its own: it must not end the studies that run or wait on the same branch)
+  group: waterfront-safari-by-hand-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  safari:
-    name: Load the game in Safari (${{ matrix.mac }})
-    # (hosted Apple-silicon Macs are sometimes out of capacity: the Intel one is a second chance at a result)
+  intel:
+    name: Real Safari by hand (macos-26-intel, ${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-latest]
-    runs-on: ${{ matrix.mac }}
-    timeout-minutes: 40
+        part: [one, two]
+    runs-on: macos-26-intel
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v5
+        with:
+          sparse-checkout: scripts/qa/waterfront
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build:waterfront "$RUNNER_TEMP/site"
-      - name: Let safaridriver drive Safari
-        run: |
-          sw_vers
-          system_profiler SPDisplaysDataType | head -20 || true
-          sudo safaridriver --enable
-      - name: Load the game in Safari
-        env:
-          SETTLE_MS: 40000
-        # (the first load also warms the machine's own shader cache, so it is repeated before the comparisons)
-        run: >
-          node scripts/qa/waterfront/safari-load.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/safari-load"
-          "quality=medium&weather=clear"
-          "quality=medium&weather=clear"
-          "quality=medium&weather=clear&readyAll=1"
-          "quality=medium&weather=clear&texFar=1"
-      - if: always()
-        uses: actions/upload-artifact@v6
+          package-manager-cache: false
+      # (built by the study before this one: the game before 812, as it is live, and with the lighter start)
+      - uses: actions/download-artifact@v6
         with:
-          name: safari-load-${{ matrix.mac }}
-          path: ${{ runner.temp }}/safari-load
-          if-no-files-found: ignore
+          path: ${{ runner.temp }}/sites
+          merge-multiple: true
+          run-id: 52851263337
+          github-token: ${{ github.token }}
+      - name: The sites, and the machine
+        run: |
+          for name in before now light; do mkdir -p "$RUNNER_TEMP/$name"; tar -C "$RUNNER_TEMP/$name" -xf "$RUNNER_TEMP/sites/site-$name.tar"; rm "$RUNNER_TEMP/sites/site-$name.tar"; done
+          sw_vers; sysctl hw.memsize hw.ncpu machdep.cpu.brand_string
+          defaults read /Applications/Safari.app/Contents/Info CFBundleShortVersionString || true
+          system_profiler SPDisplaysDataType | head -24 || true
+      - name: Real Safari, with the memory of its processes
+        if: matrix.part == 'one'
+        run: >
+          node scripts/qa/waterfront/safari-by-hand.mjs
+          "now=$RUNNER_TEMP/now/site"
+          "before=$RUNNER_TEMP/before/site"
+          "light=$RUNNER_TEMP/light/site?quality=medium&texMax=1024"
+          "now=$RUNNER_TEMP/now/site"
+      - name: The same in another order
+        if: matrix.part == 'two'
+        run: >
+          node scripts/qa/waterfront/safari-by-hand.mjs
+          "before=$RUNNER_TEMP/before/site"
+          "now=$RUNNER_TEMP/now/site"
+          "before=$RUNNER_TEMP/before/site"
+          "light=$RUNNER_TEMP/light/site?quality=medium&texMax=1024"
