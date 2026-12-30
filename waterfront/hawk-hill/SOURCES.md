@@ -6,6 +6,7 @@ of Hawk Hill ([issue 877](https://github.com/BroderickHigby/fog-city/issues/877)
 
 | File | Made from | Licence and credit |
 |---|---|---|
+| `welcome.json` | OpenStreetMap, Overpass API, 2026-12-30: ways 112072207 (Round House), 164569681 (Welcome Center), 1560016307/308/316/317 (planted beds) and node 6467168692 (Joseph Strauss statue), in local metres | ODbL, as above |
 | `osm-lines.json` | OpenStreetMap highway ways, Overpass API, 2026-12-30. The query is in the file. | ODbL. "© OpenStreetMap contributors" (in the game's Sources and credits) |
 | `route.json` | `osm-lines.json` (the line, `make-route.mjs`) and the two below (its heights) | ODbL for the line, as above |
 | `public/hawk-hill/ground.bin` | USGS 3DEP bare-earth DEM, [ImageServer `exportImage`](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer), bbox −122.545, 37.808, −122.470, 37.842, 3300 × 1890, float32. SHA-256 of the GeoTIFF: `0aad6a42f3274e0765262a070b73fd27d8cf8b5b0b2f719d0e02fba4d34076ab` | Public domain (USGS, 17 U.S.C. §105). "USGS National Map 3D Elevation Program (3DEP)" |
