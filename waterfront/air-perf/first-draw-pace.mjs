@@ -123,7 +123,8 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
 /** Markers among the commands of a real context. */
 export const markersOf = (gl) => ({
   fence: () => { const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return s; },
-  passed: (s) => !s || gl.isContextLost() || gl.getSyncParameter(s, gl.SYNC_STATUS) === gl.SIGNALED,
+  // (null: a marker from before the graphics were lost and came back. Nothing runs behind it any more)
+  passed: (s) => { const state = !s || gl.isContextLost() ? null : gl.getSyncParameter(s, gl.SYNC_STATUS); return state === null || state === gl.SIGNALED; },
   drop: (s) => { if (s) gl.deleteSync(s); },
 });
 

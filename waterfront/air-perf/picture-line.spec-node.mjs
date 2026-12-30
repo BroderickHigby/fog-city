@@ -44,6 +44,9 @@ test('on a context: one marker behind each picture, gone when it is passed; noth
   line.sent(); assert.equal(made, 1); assert.equal(line.late(), false);
   t = LATE_MS + 1; assert.equal(line.late(), true); // (not passed for so long)
   done = true; assert.equal(line.late(), false); assert.equal(gone, 1);
+  // (the graphics were lost and came back while the city loaded: a marker from before answers nothing any more, and must not hold the pictures)
+  done = false; line.sent(); t += LATE_MS + 1; assert.equal(line.late(), true);
+  gl.getSyncParameter = () => null; assert.equal(line.late(), false);
   assert.equal(installPictureLine(gl, { safari: true }), null);
   assert.equal(installPictureLine({}, { safari: false }), null);
 });
