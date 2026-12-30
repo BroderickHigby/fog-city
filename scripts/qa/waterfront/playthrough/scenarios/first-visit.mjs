@@ -125,14 +125,15 @@ export async function sceneryApart(first, second, open = launchBrowser) {
 
 /**
  * In the page: the loading photo may stand for `seconds` (main.js ?photoLimit, told to the game without the address: the page stays the plain one). By its own
- * clock it goes after 40 s, complete or not (menu-starts/curtain.mjs CURTAIN.mostMs). A machine without a graphics chip is far from ready then, and two visits
- * show two different unfinished cities when the race counts (12.9 percent apart, 2026-12-30). So here the photo waits for the city on every machine.
+ * clock it goes after 40 to 90 s, complete or not (menu-starts/curtain.mjs CURTAIN: from mostMs on when nothing new comes in, at lastMs in any case). A machine
+ * without a graphics chip is far from ready then, and two visits show two different unfinished cities when the race counts (12.9 percent apart, 2026-12-30). So
+ * here the photo waits for the city on every machine.
  */
 export function patientPhoto(seconds) {
   const { get } = URLSearchParams.prototype;
   URLSearchParams.prototype.get = function (key) { return key === 'photoLimit' ? String(seconds) : get.call(this, key); };
 }
-export const PHOTO_S = 600;
+export const PHOTO_S = 600; // (a machine without a graphics chip, four cores: the city was complete 71 and 94 s after the press; two cores: 49 and 85 s)
 
 /** What is wrong with the press itself. */
 function pressFaults(pressed) {
