@@ -38,7 +38,7 @@ const FAULTS = {
   'silent-car-once': { silent: /\/foschia-[^/]*\.glb/, times: 1, starts: true },
   // (a model, too, that the page's helper has on the line before its turn: load-time/beforehand.mjs)
   'silent-models-once': { silent: /\.glb(\?|$)/, times: 1, starts: true },
-  // (the load began with Options, without the photo, so many seconds before Start race: the words stand on the photo all the same)
+  // (the load began with Options, without the photo, so many seconds before Start race: the words stand in the menu, and then on the photo)
   'silent-after-options': { silent: /\/assets\/streets-start-/, options: 0 },
   'silent-in-options': { silent: /\/assets\/streets-start-/, options: 45 },
   'silent-everything': { silent: /\/(assets|city-assets)\//, afterPress: true },
@@ -82,6 +82,8 @@ async function tryStart(name, { no3d, phone, refused, silent, times = Infinity, 
       const open = page.locator('#start-options');
       await open.click();
       await page.waitForTimeout(options * 1000);
+      if (options > SILENT_S / 2 && !(await page.evaluate(() => ['load-slow', 'load-retry'].every((id) => document.getElementById(id)?.checkVisibility({ opacityProperty: true, visibilityProperty: true }))))) broken.push('Options does not show it');
+      if (options && process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-menu.png` });
       await open.click(); // (Back to grid)
     }
     const pressedAt = Date.now();

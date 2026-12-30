@@ -63,19 +63,19 @@ export function createWords({ bar, doc = document, again = () => location.reload
 
 /** A file of the page's first script. job(again, signal) -> a promise of it, or of null when it did not come. When nothing comes any more and the file is not in,
  *  the job is done once more beside the first, with '?again=1' for its address (a browser may let a second request for the same one wait for the first), the next
- *  time with '?again=2'. The first file that comes counts, null only when no other request is on its way, and the slower ones are let go (signal). The listener
- *  goes too: with it the page would keep 40 MB of unpacked streets for the whole drive. This function's text goes into the page (../build.mjs), so it uses
- *  nothing from this file. */
+ *  time with '?again=2'. The first file that comes counts, null only when no other request is on its way or three have failed, and the slower ones are let go
+ *  (signal). The listener goes too: with it the page would keep 40 MB of unpacked streets for the whole drive. This function's text goes into the page
+ *  (../build.mjs), so it uses nothing from this file. */
 export function onceMore(job) {
   return new Promise((done) => {
     const going = new Set();
-    let asks = 0;
+    let asks = 0, lost = 0;
     const ask = () => {
       const own = new AbortController(), again = asks ? '?again=' + asks : '';
       asks++;
       going.add(own);
       job(again, own.signal).then((its) => {
-        if (!going.delete(own) || (its == null && going.size)) return;
+        if (!going.delete(own) || (its == null && going.size && ++lost < 3)) return;
         removeEventListener('fc-again', ask);
         for (const slower of going) slower.abort();
         going.clear();

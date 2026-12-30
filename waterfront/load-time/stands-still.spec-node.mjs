@@ -154,6 +154,12 @@ test('a request that fails takes nothing from the other one that is still on its
   assert.equal(await refused, 'first', 'the second is refused, and the first comes after all');
   ends.lost(null); ends['lost?again=1'](null);
   assert.equal(await lost, null, 'none is left');
+  const never = file('never');
+  quiet(); quiet(); quiet();
+  ends['never?again=1'](null); ends['never?again=2'](null);
+  assert.equal(await now(never), 'on its way');
+  ends['never?again=3'](null);
+  assert.equal(await now(never), null, 'refused three times: the game goes on without it, also while the first request is silent');
 }));
 
 test('the slower request of the two is let go, and the page keeps nothing of a file that is in', () => firstFiles(async ({ file, ends, signals, quiet, listeners }) => {
