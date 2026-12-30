@@ -27,7 +27,8 @@ export function trolleyWires({ roads, world, ground, near }) {
     lines.push({ e, mx, mz, half: Math.hypot(Math.max(...xs) - mx, Math.max(...zs) - mz), wires: null });
     runs.add(n);
   });
-  function contact({ e }) {
+  function contact(line) {
+    const { e } = line;
     const out = [], offs = e.oneway ? [0] : [-e.widthM / 5, e.widthM / 5];
     let prev = null, carry = STEP_M;
     const post = (x, z, nx, nz) => {
@@ -44,9 +45,44 @@ export function trolleyWires({ roads, world, ground, near }) {
       let s = STEP_M - carry;
       for (; s < len; s += STEP_M) post(ax + (bx - ax) * s / len, az + (bz - az) * s / len, nx, nz);
       carry = len - (s - STEP_M);
-      if (i === e.points.length - 1 && carry > 0.5) post(bx, bz, nx, nz);
+      if (i === e.points.length - 1 && carry > 0.5) {
+        const previous = prev;
+        post(bx, bz, nx, nz);
+        // Only the two-way Fillmore spur terminates at this Marina Boulevard node.
+        if (e.id === 'c5573000' && e.b === 'n26791000' && !e.oneway && previous && prev !== previous) {
+          line.suspension = marinaTurn(prev, out);
+        }
+      }
     }
     return out;
+  }
+  /** The 22 turns back on Fillmore at Marina. Join the two pairs at the waterfront end of the short spur. */
+  function marinaTurn(tips, out) {
+    const [x, y, z] = tips[0].map((v, i) => (v + tips[3][i]) / 2);
+    const crowns = [];
+    for (let i = 0; i < 2; i++) {
+      const from = tips[i], to = tips[3 - i], dx = from[0] - x, dz = from[2] - z;
+      let prev = from;
+      for (let step = 1; step <= 8; step++) {
+        const angle = Math.PI * step / 8, c = Math.cos(angle), s = Math.sin(angle);
+        const p = step === 8 ? to : [x + dx * c - dz * s, y, z + dz * c + dx * s];
+        out.push([...prev, ...p, 0, 0.011]);
+        if (step === 4) crowns.push(p);
+        prev = p;
+      }
+    }
+
+    // The two contacts stay apart below one suspension point. Pull it out to an existing pole on each side.
+    const hanger = [(crowns[0][0] + crowns[1][0]) / 2, y + 0.35, (crowns[0][2] + crowns[1][2]) / 2];
+    const poles = near(x, z, 60), stays = [];
+    // The standing lamps on the Fillmore approach and Marina curb, by road ID and lamp index.
+    for (const [edge, index] of [['c5572201', 2], ['c8704101', 5]]) {
+      const pole = poles.find((p) => roads.edges[p.edge]?.id === edge && p.i === index);
+      if (!pole) continue;
+      const h = ground(pole.x, pole.z);
+      if (Number.isFinite(h)) stays.push({ pole, wire: [...hanger, pole.x, h + HOLD_M, pole.z, 0.15, 0.009] });
+    }
+    return { stays, droppers: crowns.map((p) => [...p, ...hanger, 0, 0.009]) };
   }
   /** What holds the wires up at a post: the wall across the street, or else the nearest post there. */
   function hold(l) {
@@ -63,7 +99,13 @@ export function trolleyWires({ roads, world, ground, near }) {
       for (const line of lines) {
         if (Math.hypot(line.mx - x, line.mz - z) > r + line.half) continue;
         any = true;
-        out.push(...(line.wires ??= contact(line)));
+        const spans = line.wires ??= contact(line);
+        out.push(...spans);
+        if (line.suspension) {
+          const { stays, droppers } = line.suspension;
+          if (stays.some(({ pole }) => !pole.fall)) out.push(...droppers);
+          for (const { pole, wire } of stays) if (!pole.fall) out.push(wire);
+        }
       }
       if (any) for (const l of near(x, z, r)) {
         if (l.fall || !runs.has(l.edge)) continue;
@@ -72,6 +114,6 @@ export function trolleyWires({ roads, world, ground, near }) {
       }
       return out;
     },
-    recheck() { for (const line of lines) line.wires = null; },
+    recheck() { for (const line of lines) { line.wires = null; line.suspension = null; } },
   };
 }
