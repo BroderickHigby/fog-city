@@ -100,21 +100,27 @@ test('who asks for a model of the street or of a tree says where it stands: a be
   // (Nobody told the place of the Panhandle's benches: on California Street, a mile from there, the loading picture waited for the full model. 2026-12-30)
   const WATERFRONT = new URL('../', import.meta.url);
   const known = {
-    'alamo-square/park.js models/vegetation/': 'no such file is asked for: conifers.js draws the trees',
-    'lombard/props.js models/street/': 'the light mast lamp stands on every street',
-    'pier39-night/plan.mjs models/street/': 'index.js beside it tells the place',
-    'street-canopy/bake-page.js models/vegetation/': 'a page of the bake, not of the game',
+    'alamo-square/park.js models/vegetation/*': 'no such file is asked for: conifers.js draws the trees',
+    'lombard/props.js models/street/lamp-cobra_lod1.glb': 'the light mast lamp stands on every street',
+    'pier39-night/plan.mjs models/street/lamp-promenade_lod1.glb': 'index.js beside it tells the place',
+    'street-canopy/bake-page.js models/vegetation/*': 'a page of the bake, not of the game',
   };
-  const untold = [], seen = new Set();
+  /** The models that a text names. One whose name is put together there: its folder and a star (so two calls for one folder count as one here). */
+  const modelsIn = (text) => [...text.matchAll(/models\/(?:street|vegetation)\/[^'"`]*/g)].map(([name]) => name.replace(/\$\{[^]*|(?<=\/)$/, '*'));
+  const untold = [];
   for (const file of fs.readdirSync(WATERFRONT, { recursive: true })) {
     if (!/\.m?js$/.test(file) || /spec-node|^load-time/.test(file)) continue;
-    const code = readFileSync(new URL(file, WATERFRONT), 'utf8').replace(/\/\*[^]*?\*\/|(?<=^|\s)\/\/.*$/gm, '');
-    const named = [...new Set(code.match(/models\/(?:street|vegetation)\//g))].map((folder) => `${file} ${folder}`);
-    for (const name of named) seen.add(name);
-    if ((code.match(/\busedAt\(/g) ?? []).length < named.filter((name) => !known[name]).length) untold.push(file);
+    let code = readFileSync(new URL(file, WATERFRONT), 'utf8').replace(/\/\*[^]*?\*\/|(?<=^|\s)\/\/.*$/gm, '');
+    if (!modelsIn(code).length) continue;
+    // what the calls of usedAt name, themselves or through a constant of this file
+    const calls = [...code.matchAll(/\busedAt\(/g)].map(({ index }) => { let open = 0, end = index + 6; do open += { '(': 1, ')': -1 }[code[end++]] ?? 0; while (open); return code.slice(index, end); });
+    const constants = new Map([...code.matchAll(/\bconst (\w+) = (.*)/g)].map(([, name, value]) => [name, value]));
+    const told = (text, deep = 3) => [...modelsIn(text), ...(deep ? [...new Set(text.match(/\w+/g))].flatMap((word) => (constants.has(word) ? told(constants.get(word), deep - 1) : [])) : [])];
+    const its = new Set(calls.flatMap((call) => told(call)));
+    for (const call of calls) code = code.replace(call, '');
+    for (const model of new Set(modelsIn(code))) if (!its.has(model) && !its.has(model.replace(/[^/]*$/, '*'))) untold.push(`${file} ${model}`);
   }
-  assert.deepEqual(untold, []);
-  for (const name of Object.keys(known)) assert.ok(seen.has(name), name + ': no longer there');
+  assert.deepEqual(untold.sort(), Object.keys(known));
 });
 
 test('a file that one part needs a mile away and another one right here is one of the near street', () => {

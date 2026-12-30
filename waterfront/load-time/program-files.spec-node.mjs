@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { COMPARE_TEXTS } from '../graphics-check/shadow-compare.mjs';
 import { PHOTO_MS, joinStarts, listOf, playsOf, withJoined } from './program-files.mjs';
 import { readPrograms, readTexts } from './program-list.mjs';
 
@@ -44,4 +45,10 @@ test('the page gets the joined pixel texts beside the own ones: each browser tak
   assert.deepEqual(readPrograms(list, true), own, 'a list without them');
   const size = (its) => JSON.stringify(its).length;
   assert.ok(size(both) < size(list) * 1.3, `${size(list)} and ${size(both)} characters`);
+});
+
+test('the recorded lists are without the small test of the chip: the page has made that one before it reads its list', () => {
+  const texts = readTexts(JSON.parse(readFileSync(new URL('./programs.json', import.meta.url), 'utf8')));
+  assert.ok(texts.length > 600);
+  for (const text of COMPARE_TEXTS) assert.ok(!texts.includes(text));
 });

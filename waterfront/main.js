@@ -3707,9 +3707,9 @@ async function start() {
    * without its picture (true): what each part works out once, and what a picture costs the first time, are two turns of the page.
    */
   function drawOrBuild() {
-    const rehearsal = !rehearsed && !isAsked();
+    const rehearsal = !rehearsed && !isAnswered();
     rehearsed = true;
-    airPhase.draws = !isAsked() && !rehearsal && !(canvasCovered() && performance.now() < airPhase.sendsAgainAt) && pictureDue(); // (sendsAgainAt: a question waits for a gap, air-perf/ready-made.mjs)
+    airPhase.draws = !isAnswered() && !rehearsal && !(canvasCovered() && performance.now() < airPhase.sendsAgainAt) && pictureDue(); // (sendsAgainAt: a question waits for a gap, air-perf/ready-made.mjs)
     return rehearsal;
   }
   function nextFrame(ms) {
@@ -4060,8 +4060,8 @@ async function start() {
     warming?.warm.before(2, warmLights);
     // (air-perf 4) While the game waits for the city with the view held still (the menu, a race start's dark
     // screen) or the city map covers it, the picture is drawn 4 times a second, not every frame: the frame's time goes to the build.
-    // (before anybody has pressed, a frame that has built something leaves the picture to the next one)
-    const drew = isAsked() ? pictureDue() : airPhase.draws;
+    // (until a press has its answer, a frame that has built something leaves the picture to the next one)
+    const drew = isAnswered() ? pictureDue() : airPhase.draws;
     if (drew) {
       lastSettleDraw = performance.now();
       photoFades = false;

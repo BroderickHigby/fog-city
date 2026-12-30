@@ -97,7 +97,8 @@ export function createSteinerLamps(ground) {
   placeGlare();
   // The mast model (loads in the browser only).
   if (typeof document !== 'undefined') {
-    usedAt(['models/street/lamp-cobra.glb'], sites.map((s) => s.foot));
+    // (from farther away nobody misses them: the start on Fillmore Street, 360 m from the first one, does not wait for them)
+    usedAt(['models/street/lamp-cobra.glb'], sites.map((s) => s.foot), { reach: 200 });
     new GLTFLoader().load(CITY_ASSET_ROOT + 'models/street/lamp-cobra.glb', (gltf) => {
       gltf.scene.updateMatrixWorld(true);
       gltf.scene.traverse((m) => {

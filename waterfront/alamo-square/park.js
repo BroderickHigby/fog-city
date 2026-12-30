@@ -24,6 +24,8 @@ const GROUND_URL = new URL('./park-ground.webp', import.meta.url).href;
 const CLASSES_URL = new URL('./park-classes.png', import.meta.url).href;
 const PATHS_URL = new URL('./park-paths.png', import.meta.url).href;
 const TURF_URL = new URL('../landscape/turf-detail.webp', import.meta.url).href;
+/** From farther away (m) nobody misses a bench or a bin: the start on Fillmore Street, 250 m from the park, does not wait for them. */
+const SEEN_M = 200;
 const GROUND = { x0: survey.grid.x0, z0: survey.grid.z0, x1: survey.grid.x0 + survey.grid.nx * survey.grid.cell, z1: survey.grid.z0 + survey.grid.nz * survey.grid.cell };
 
 const seeded = (seed) => { let s = seed >>> 0; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); };
@@ -499,10 +501,10 @@ function furniture(group, m, terrain, survey, classes, shadows, passCull = null,
   if (typeof document !== 'undefined') {
     // The bench model's seat faces +z: turn it to face the path.
     const toPath = (s) => Math.atan2(s.toPath[0], s.toPath[1]);
-    usedAt(['models/street/bench-city.glb'], benches.map((s) => [s.x, s.z]));
+    usedAt(['models/street/bench-city.glb'], benches.map((s) => [s.x, s.z]), { reach: SEEN_M });
     place('models/street/bench-city.glb', benches, toPath, stand('bench-city', benches, toPath));
     const bins = benches.filter((_, i) => i % 3 === 0).map((s) => ({ ...s, x: s.x + s.toPath[1] * 1.4, z: s.z - s.toPath[0] * 1.4 })), upright = () => 0;
-    usedAt(['models/street/litter-bin_lod1.glb'], bins.map((s) => [s.x, s.z]));
+    usedAt(['models/street/litter-bin_lod1.glb'], bins.map((s) => [s.x, s.z]), { reach: SEEN_M });
     place('models/street/litter-bin_lod1.glb', bins, upright, stand('litter-bin', bins, upright));
   }
   return { lamps: lamps.length, benches: benches.length };

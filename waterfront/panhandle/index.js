@@ -430,9 +430,9 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
     furniture = { kinds: {}, sites };
     // (a kind is drawn when both of its models are here: both are needed from where it can be seen at all)
     for (const [kind, file] of kinds) usedAt([`models/street/${file}.glb`, `models/street/${file}_lod1.glb`], sites[kind].map((s) => [s.x, s.z]), { reach: FURNITURE_RANGE[kind] });
-    for (const [kind, file] of kinds) {
-      const [near, far] = await Promise.all([load(file), load(file + '_lod1')]);
-      const levels = [near, far].map((gltf) => {
+    // (all at once: at the start in Golden Gate Park the lamps are of the near street and the bins are not, so nobody waits for another kind)
+    await Promise.all(kinds.map(async ([kind, file]) => {
+      const levels = (await Promise.all([load(file), load(file + '_lod1')])).map((gltf) => {
         const parts = [];
         gltf.scene.updateMatrixWorld(true);
         gltf.scene.traverse((o) => {
@@ -447,20 +447,23 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
         return parts;
       });
       furniture.kinds[kind] = levels;
-    }
+      if (kind === 'lamp') lampLight(sites.lamp, levels[0]);
+      lastEye = null; // (drawn with the next frame)
+    }));
     info.lamps = sites.lamp.length; info.benches = sites.bench.length;
-    // night: a glare sprite at each lantern and a pool of light on the ground
+  }
+  /** Night: a glare sprite at each lantern and a pool of light on the ground. `parts`: the lantern's full model. */
+  function lampLight(lamps, parts) {
     let lensY = 3.9;
-    for (const m of furniture.kinds.lamp[0]) if (m.material.userData.lens) { m.geometry.computeBoundingBox(); lensY = m.geometry.boundingBox.getCenter(new T.Vector3()).applyMatrix4(m.userData.local).y; }
-    const glare = new T.Points(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(sites.lamp.flatMap((l) => [l.x, ground(l.x, l.z) + lensY, l.z]), 3)), new T.PointsMaterial({ map: glareTexture(), size: 3.2, color: 0xffd9a6, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 1 }));
+    for (const m of parts) if (m.material.userData.lens) { m.geometry.computeBoundingBox(); lensY = m.geometry.boundingBox.getCenter(new T.Vector3()).applyMatrix4(m.userData.local).y; }
+    const glare = new T.Points(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(lamps.flatMap((l) => [l.x, ground(l.x, l.z) + lensY, l.z]), 3)), new T.PointsMaterial({ map: glareTexture(), size: 3.2, color: 0xffd9a6, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 1 }));
     glare.name = 'Panhandle lamp glare'; glare.frustumCulled = false;
-    const pool = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: glareTexture(), color: 0xffc98a, transparent: true, opacity: 0.55, depthWrite: false, blending: T.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }), sites.lamp.length);
-    sites.lamp.forEach((l, i) => { mtx.compose(pos.set(l.x, ground(l.x, l.z) + 0.16, l.z), q.identity(), scl.set(11, 1, 11)); pool.setMatrixAt(i, mtx); });
+    const pool = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: glareTexture(), color: 0xffc98a, transparent: true, opacity: 0.55, depthWrite: false, blending: T.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }), lamps.length);
+    lamps.forEach((l, i) => { mtx.compose(pos.set(l.x, ground(l.x, l.z) + 0.16, l.z), q.identity(), scl.set(11, 1, 11)); pool.setMatrixAt(i, mtx); });
     pool.name = 'Panhandle lamp pools'; pool.frustumCulled = false;
     lampGlow = { glare, pool };
     root.add(glare, pool);
     cull(pool);
-    lastEye = null;
   }
   // A car knocks its bins and benches over, as on the streets (knockables/knocks.mjs).
   let knocks = null, seen = 0;

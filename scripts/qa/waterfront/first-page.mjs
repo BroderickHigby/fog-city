@@ -26,7 +26,7 @@ import { writeFileSync } from 'node:fs';
 import { chromium, devices } from '@playwright/test';
 import { serveDir } from '../../serve-waterfront.mjs';
 
-const LOOK_S = 4, SPARE = 1, PAIRS = 8, ANSWER_MS = Number(process.env.ANSWER_MS) || 100, LIMIT_S = 150;
+const LOOK_S = 4, PAIRS = 5, ANSWER_MS = Number(process.env.ANSWER_MS) || 100, LIMIT_S = 150;
 
 const [dist, out] = process.argv.slice(2);
 if (!dist) throw Error('node scripts/qa/waterfront/first-page.mjs <built site>');
@@ -200,8 +200,7 @@ async function visit(name, press, extra = null, { search = '', init = null } = {
     if (!heard) broken.push('the game is silent after the press');
     if (extra !== nothingYet && !(made?.before?.[0] > 0)) broken.push('the first page made no program before the game took over');
     if (!made || made.met < made.listed / 2) broken.push('the game does not use what the first page made: are the lists still those of this game (program-list.mjs)?');
-    // (SPARE: the small one with which the page finds out whether the chip compares shadows, once for the first page and once for the game)
-    if (twice - (made?.again ?? 0) > SPARE) broken.push(`${twice - (made?.again ?? 0)} programs were made a second time although one lay ready`);
+    if (twice > (made?.again ?? 0)) broken.push(`${twice - (made?.again ?? 0)} programs were made a second time although one lay ready`);
     if (made?.again > PAIRS) broken.push(`the game has ${made.again} pairs of programs with the same texts`);
   } catch (error) { broken.push(String(error.message).split('\n')[0]); } finally { await context.close(); }
   console.log(`${broken.length ? 'FAIL' : 'pass'} ${name}: ${said.join('; ')}${broken.length ? '\n     ' + broken.join('\n     ') : ''}`);

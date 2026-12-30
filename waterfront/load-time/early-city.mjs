@@ -6,7 +6,7 @@
 // (main.js: takeEarlyCity()). On a phone and on a slow line the game makes it itself, in pieces too while nobody has pressed (ownMap).
 import { gameParams, pageQuality } from './quality.js';
 import { isSteps, runSteps } from '../air-perf/steps.mjs';
-import { isAsked } from '../menu-starts/asked.mjs';
+import { isAnswered } from '../menu-starts/asked.mjs';
 
 /** One piece of the work at the most (ms): while somebody looks at the page, and from the press on, beside the game's code. */
 export const LOOKING_MS = 20, PRESSED_MS = 40;
@@ -49,9 +49,9 @@ const tells = (mine) => () => ({ seconds: mine.seconds, ready: mine.ready, near:
 
 /**
  * main.js, where the first page has not begun with the map: { pace: how its steps run, done(): it is made }. While nobody has pressed it comes in
- * pieces too, and the loading bar can ask how far it is: in one go it held the menu of a phone for seconds. Once the game is wanted, in one go.
+ * pieces too, and the loading bar can ask how far it is: in one go it held the menu of a phone for seconds. In one go once a press has its answer.
  */
-export function ownMap({ near = false, pressed = isAsked, ...how } = {}) {
+export function ownMap({ near = false, pressed = isAnswered, ...how } = {}) {
   if (pressed()) return { pace: undefined, done() {} };
   const mine = { seconds: 0, ready: false, near };
   globalThis.__fcMap = tells(mine);

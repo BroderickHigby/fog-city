@@ -104,6 +104,11 @@ test('work at full speed begins when the press has its answer on the screen, not
   const gates = readdirSync(new URL('../air-perf/', import.meta.url)).filter((file) => /\.m?js$/.test(file) && !file.includes('.spec-'));
   assert.ok(gates.length > 20);
   for (const file of gates) assert.doesNotMatch(read(`air-perf/${file}`), /\b(isAsked|whenAsked)\b/, file);
-  assert.match(read('main.js'), /if \(!isAnswered\(\)\) \{ airPhase\.share = MENU_SHARE; whenAnswered\(\(\) => \{ airPhase\.share = 1; \}\); \}/);
+  const main = read('main.js');
+  assert.match(main, /if \(!isAnswered\(\)\) \{ airPhase\.share = MENU_SHARE; whenAnswered\(\(\) => \{ airPhase\.share = 1; \}\); \}/);
+  // (until then a frame draws a picture or builds, never both)
+  assert.match(main, /airPhase\.draws = !isAnswered\(\) && /);
+  assert.match(main, /const drew = isAnswered\(\) \? pictureDue\(\) : airPhase\.draws;/);
   assert.match(read('load-time/early-programs.mjs'), /answered = isAnswered\b/);
+  assert.match(read('load-time/early-city.mjs'), /ownMap\(\{ near = false, pressed = isAnswered,/);
 });
