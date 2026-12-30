@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { TOLD, WANT, cardFaults, daxPace, endings, freeSeconds, scenarios, voiceFaults, voicesOf } from './story.mjs';
+import { TOLD, WANT, cardFaults, endings, freeSeconds, scenarios, voiceFaults, voicesOf } from './story.mjs';
 
 const line = (t, o = {}) => ({ t, id: `line-${t}`, speaker: 'bayfm', text: 'Good news, San Francisco!', seconds: 6, ...o });
 /** Ten minutes from second 100 on: a line every `every` seconds, four speakers in turn. */
@@ -59,9 +59,4 @@ test('the start card of a chapter: one line of eight words at most, and twelve w
 test('the chapters end in every way: left twice, lost twice, then won', () => {
   assert.deepEqual(endings(['a', 'b', 'c', 'd']), [{ id: 'a', end: 'left', times: 2 }, { id: 'b', end: 'lost', times: 2 }, { id: 'c', end: 'won', times: 1 }, { id: 'd', end: 'won', times: 1 }]);
   assert.deepEqual(endings(['a', 'b', 'c', 'robot-night']).at(-1), { id: 'robot-night', end: 'beaten', times: 2 }, 'in Robot night the robots win twice');
-});
-
-test('Dax drives the last race slower than each robot can: a novice goes 54 mph at most', () => {
-  assert.ok(daxPace('novice') < daxPace('average'));
-  assert.equal(daxPace(undefined), daxPace('average'));
 });

@@ -132,8 +132,6 @@ export function cardFaults({ why, texts }) {
   if (all > TOLD.screen) bad.push(`${all} words on the screen (${texts.map((t) => `${t.where}: ${t.text}`).join(' | ')})`);
   return bad;
 }
-/** How fast Dax drives the last race, as a part of his own pace: slow enough for everybody. A novice goes 54 mph at most and takes no boost: at half his pace Dax won. */
-export const daxPace = (skill) => (skill === 'novice' ? .35 : .55);
 /** The chapter that the robots play (story/robot-night.mjs): no start card, it gets dark where the player is. */
 export const NIGHT = 'robot-night';
 /** How each chapter of `open` (ids, the last race left out) ends in this play: left twice, lost twice, then won. In Robot night the robots win twice: three minutes of it are guns-waves.mjs' business. */
@@ -346,14 +344,14 @@ function chapterPlay(hand) {
         const name = (await s.eval((id) => globalThis.__fogMissions.list().find((m) => m.id === id)?.name ?? null, tale.LAST));
         const pressed = await take(s, tale.LAST, name, TOLD.seconds, look);
         await s.until('the grid', (v) => ['grid', 'countdown'].includes(v.race.phase), { sim: 40, wall: 240 });
-        await s.eval((daxPace) => window.__waterfront.raceTest({ daxPace }), daxPace(s.o?.skill));
+        await s.eval(() => window.__waterfront.raceTest({ daxPace: .55 }));
         await s.goal({ kind: 'race', launch: true });
         await s.until('the green light', (v) => v.race.phase === 'racing', { sim: 60 });
         const { cars, rematch } = await s.eval(() => { const r = window.__waterfront.info().race; return { cars: r.field.rows.map((c) => c.name), rematch: r.rematch }; });
         if (cars.length !== 2 || rematch?.rival !== 'dax') throw new StepFailed(`${cars.length} cars are in the last race: ${cars.join(', ')}`, { rematch });
         const end = await s.drive('the finish line', { kind: 'race' }, (v) => !['racing', 'countdown', 'grid'].includes(v.race.phase), { sim: 420, progress: (v) => v.race.s, stall: 90 });
         await s.goal({ kind: 'idle' });
-        if (end.race.winner !== 'player') throw new StepFailed('The robot lost against a slow Dax', { race: { winner: end.race.winner, how: end.race.how } });
+        if (end.race.winner !== 'player') throw new StepFailed(`The robot lost against a Dax at half speed${s.o?.skill === 'novice' ? ' (a novice goes 54 mph at most and takes no boost: whether Dax drives slower for this robot is the owner\'s choice, #417)' : ''}`, { race: { winner: end.race.winner, how: end.race.how } });
         return { pressed, cars, seconds: round(end.race.seconds) };
       });
       if (!raced.ok) return;

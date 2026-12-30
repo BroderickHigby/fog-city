@@ -94,32 +94,34 @@ test('X calls a rider while a mission waits unseen behind a caption, and is the 
   }
 });
 
-test('who wants a rider rolls on until the marker lies behind the car, however long a red light holds it there', async (t) => {
+test('who wants a rider rolls on until the marker lies behind the car, for 20 seconds at most', async (t) => {
   t.after(() => { delete globalThis.document; });
-  // (Clement Street at 7th Avenue, a novice, 2026-12-30: the robot rolled up to a red light and gave up after 20 s, in the moment in which a
-  //  mission's line took the place of the marker's. It braked as the light turned green, still beside the marker, and nobody was ever called)
-  const s = pad((now) => ({ [CHALLENGE]: { seen: true, behind: now >= 18 && now < 32, gone: now >= 41 }, ...(now >= 18 && now < 32 ? { [MISSION]: { seen: true } } : {}) }));
+  // (a mission's line takes the place of the marker's: the car is at the marker all the same)
+  const s = pad((now) => ({ [CHALLENGE]: { seen: true, behind: now >= 8, gone: now >= 14 }, ...(now >= 8 ? { [MISSION]: { seen: true } } : {}) }));
   s.goals = []; s.goal = async (g) => { s.goals.push(g.kind); };
   assert.equal(await rollOn(s), true);
-  assert.equal(s.seconds, 41, 'clear of the marker');
+  assert.equal(s.seconds, 14, 'clear of the marker');
   assert.deepEqual(s.goals, ['route', 'brake']);
+  const held = pad(() => ({ [CHALLENGE]: { seen: true } })); held.goal = async () => {};
+  assert.equal(await rollOn(held), true);
+  assert.equal(held.seconds, 20, 'a red light');
   const free = pad(() => ({ [CHALLENGE]: { gone: true } })); free.goal = async () => { throw new Error('nothing to roll away from'); };
   assert.equal(await rollOn(free), false);
 });
 
-test('one press for a rider: it waits until the offer has gone, also when that takes longer than a mission\'s 14 seconds, and says when it gave up', async (t) => {
+test('one press for a rider: it waits until the offer has gone, 20 seconds at most, and says when it gave up', async (t) => {
   t.after(() => { delete globalThis.document; });
-  const late = pad((now) => (now < 27 ? { [MISSION]: { seen: true } } : {}));
+  const late = pad((now) => (now < 14 ? { [MISSION]: { seen: true } } : {}));
   assert.equal(await askOnce(late), true);
-  assert.deepEqual([late.taps, late.seconds], [[HAND.fare], 27]);
+  assert.deepEqual([late.taps, late.seconds], [[HAND.fare], 14]);
   const never = pad(() => ({ [CHALLENGE]: { seen: true } }));
   assert.equal(await askOnce(never), false, 'no press');
-  assert.deepEqual(never.taps, []);
+  assert.deepEqual([never.taps, never.seconds], [[], 20]);
 });
 
 /** A street, second by second, with the lines that offer something (as `pad` has them). A rider comes `wait` seconds after the first press. */
 function street(lines, wait) {
-  const s = Object.assign(pad(() => lines(s.t)), { t: 0, last: null, pressed: null, goal: async () => {},
+  const s = Object.assign(pad(() => lines(s.t, s)), { t: 0, last: null, pressed: null, goals: [], goal: async (g) => { s.goals.push(g.kind); },
     tap: async (button) => { s.taps.push(button); s.pressed ??= s.t; },
     view: async () => {
       const come = s.pressed !== null && s.t >= s.pressed + wait;
@@ -139,7 +141,7 @@ function street(lines, wait) {
   return s;
 }
 
-test('a rider is asked for as soon as X is free, and has 45 seconds from that press on', async (t) => {
+test('a rider is asked for as soon as X is free, and the ride has 45 seconds as ever', async (t) => {
   t.after(() => { delete globalThis.document; });
   // (Filbert Street and Clement Street, a novice, in the night of 2026-12-30: the start stands beside a challenge, and a mission is called
   //  out after 20 s. The tries came every eight seconds, each one into a line, and the ride failed before anybody was asked)
@@ -149,15 +151,32 @@ test('a rider is asked for as soon as X is free, and has 45 seconds from that pr
   assert.ok(between.pressed < 20, 'asked between the two lines: ' + between.pressed + ' s');
   // (a mission that comes the moment the marker's line goes)
   const long = (now) => (now < 20 ? { [CHALLENGE]: { seen: true } } : now < 34 ? { [MISSION]: { seen: true } } : {});
-  const after = street(long, 30), second = await bookFare(after, 1);
+  const after = street(long, 20), second = await bookFare(after, 1);
   assert.equal(second.ok, true, second.error);
   assert.ok(after.pressed <= 36, 'asked as soon as the mission had gone: ' + after.pressed + ' s');
-  // (nobody comes: a fault of the game, and said 45 s after the press, not later)
+  // (nobody comes: a fault of the game, and said after 45 s)
   const nobody = street(() => ({}), 1000), third = await bookFare(nobody, 1);
   assert.equal(third.ok, false);
-  assert.match(third.error, /no rider within 45 s of the first press/);
-  assert.ok(nobody.t - nobody.pressed <= 47, `${nobody.t - nobody.pressed} s`);
+  assert.match(third.error, /not within 45 s of game time$/);
+  assert.ok(nobody.t - nobody.pressed <= 46, `${nobody.t - nobody.pressed} s`);
   assert.ok(nobody.taps.length >= 5, 'and asked again every eight seconds: ' + nobody.taps.length);
+});
+
+test('at a red light beside a challenge\'s marker the car rolls on as soon as it can, and a ride that nobody could be asked for says who had X', async (t) => {
+  t.after(() => { delete globalThis.document; });
+  // (Clement Street at 7th Avenue, a novice, 2026-12-30: the light was red for 21 s. The robot gave up rolling after 20, in the moment in which a
+  //  mission's line took the place of the marker's, and stood beside the marker for good)
+  const red = street((now, s) => {
+    if (now >= 22 && s.goals.at(-1) === 'route') s.free ??= now + 3; // (the light is green, and in 3 s the car is clear of the marker)
+    return { [CHALLENGE]: { seen: true, behind: now >= 19 && now < 33, gone: now >= (s.free ?? Infinity) }, ...(now >= 19 && now < 33 ? { [MISSION]: { seen: true } } : {}) };
+  }, 8), ride = await bookFare(red, 1);
+  assert.equal(ride.ok, true, ride.error);
+  assert.ok(red.pressed <= 35, 'asked as soon as the mission had gone: ' + red.pressed + ' s');
+  assert.equal(red.goals.at(-1), 'brake', 'and the car stands again, clear of the marker');
+  const stuck = street(() => ({ [CHALLENGE]: { seen: true } }), 5), none = await bookFare(stuck, 1);
+  assert.equal(none.ok, false);
+  assert.match(none.error, /not within 45 s of game time \(X belonged to a challenge's or a mission's line at \d+ of \d+ tries\)$/);
+  assert.deepEqual(stuck.taps, []);
 });
 
 test('a ride counts as paid also when somebody else at the stop is booked at once, which takes the receipt out of the game', async () => {

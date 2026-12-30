@@ -71,23 +71,20 @@ export async function raceOver(s) {
 }
 /**
  * A challenge's line stands as long as the car stands at its marker, and X takes that before a rider. Two starts of the menu are beside
- * one (Clement Street, Filbert Street): a driver who wants a rider rolls on, also when a red light holds the car there first. True when
- * the car rolled.
+ * one (Clement Street, Filbert Street): a driver who wants a rider rolls on. True when the car rolled.
  */
-export async function rollOn(s, seconds = 90) {
+export async function rollOn(s, seconds = 20) {
   if (!(await s.eval(atMarker))) return false;
   await s.goal({ kind: 'route', top: 8 });
   for (let t = 0; t < seconds && await s.eval(atMarker); t += .5) await s.pass(.5);
   await s.goal({ kind: 'brake' });
   return true;
 }
-/** One press of X, as soon as no offer has that button (a mission has it for 14 s, and longer when something else is on meanwhile). False: no press. */
-export async function askOnce(s, seconds = 45) {
+/** One press of X, as soon as no offer has that button (a mission has it for 14 s). False: no press. */
+export async function askOnce(s, seconds = 20) {
   for (let t = 0; t < seconds; t++) { if (await askRider(s)) return true; await s.pass(1); }
   return false;
 }
-/** A rider comes within so long of the first press [s of game time]. */
-const RIDER_S = 45;
 /**
  * A rider is booked (the shift asks by itself after a fare). `ask`: how the player asks for a rider (X on the
  * pad; E by key).
@@ -100,20 +97,28 @@ export function bookFare(s, n, { ask = () => askRider(s) } = {}) {
     // more. A rider asked for under the card is not in the shift, and its card and the meter then differ:
     // damage-fares-fort and damage-fares-pacific-heights, run 49401693033)
     const card = (v) => v.sticky?.card === 'sticky-shift-card';
-    let asked = -100, first = null;
+    let asked = -100, tries = 0, held = 0, rolls = false;
     await s.pass(1);
     if (!booked(s.last) && !card(s.last)) await rollOn(s);
-    // (a challenge at its marker, and then a mission that is called out, can hold X for most of a minute: fares-filbert-crest and
-    // fares-inner-richmond, 2026-12-30. No press went out then: the next try comes a second later in place of eight, and the rider's own
-    // seconds begin with the first press that went out)
-    const v = await s.until('a booking', (v) => booked(v) || card(v), { sim: 2 * RIDER_S, every: 300,
+    // (a challenge at its marker, and then a mission that is called out, can hold X for more than half a minute: fares-filbert-crest and
+    // fares-inner-richmond, 2026-12-30. Such a try went out to nobody: the next one comes a second later in place of eight, and a car that a
+    // red light held at the marker rolls on meanwhile)
+    const again = async (at) => {
+      held++; asked = at - 7;
+      const near = await s.eval(atMarker);
+      if (near !== rolls) { rolls = near; await s.goal(near ? { kind: 'route', top: 8 } : { kind: 'brake' }); }
+    };
+    const v = await s.until('a booking', (v) => booked(v) || card(v), { sim: 45, every: 300,
       fail: (v) => {
-        if (first !== null && v.t - first > RIDER_S) return `no rider within ${RIDER_S} s of the first press`;
         if (v.fare.target || card(v) || v.t - asked <= 8) return null;
         const at = asked = v.t;
-        Promise.resolve(ask()).then((went) => { if (went === false) asked = at - 7; else first ??= at; }).catch(() => {});
+        tries++;
+        Promise.resolve(ask()).then((went) => (went === false ? again(at) : null)).catch(() => {});
         return null;
-      } });
+      } }).catch((error) => {
+      if (error instanceof StepFailed && held) error.message += ` (X belonged to a challenge's or a mission's line at ${held} of ${tries} tries)`;
+      throw error;
+    });
     if (!booked(v)) return { card: true, shiftSeconds: v.sticky.shift.t };
     return { pickup: v.fare.booking.pickup, drop: v.fare.booking.drop, quote: v.fare.quote, toPickup: Math.round(v.fare.target.s - v.route.s), route: Math.round(v.route.length), shiftSeconds: v.sticky?.shift.t ?? null };
   });
