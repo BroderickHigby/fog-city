@@ -3191,7 +3191,8 @@ async function start() {
         : raceAuto ? (pos.s > raceAuto.stopAt ? {throttle:0,steer:0,brake:1,actions:0} : raceAuto.drive?.(car, pos)
           ?? tourInput(navigation, car, pos, null, raceAuto.cruise, navigation.lane(pos.s) + (navigation.street(pos.s).oneway ? 1.8 : 0)))
           : mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane)
-            : riding?.tram ? manual : trainer.drive(manual, car, DT, { allowed: !$('options').hidden ? false : true, race: trainerRace(car), nos: race.nos().firing });
+            : riding?.tram ? manual : trainer.drive(manual, car, DT, { allowed: !$('options').hidden ? false : true, race: trainerRace(car), nos: race.nos().firing,
+              drift: !trialHeld && (touchDriving ? touch.has('drift') : foot(' ') || padDrift(pad, { quiet: padInMenu }) > .5) });
     const tryingToDrive = mode === 'tour' && !walking.player && !handlingDoor && !standStill
       && !waitingFor && cruise > 1.5 && Math.abs(input.throttle) > .3 && input.brake < .05;
     // (a standoff with a traffic car that waits for the cab: neither moves again, so it is a stall too)

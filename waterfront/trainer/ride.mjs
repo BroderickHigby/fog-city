@@ -163,15 +163,26 @@ export function legsThrottle(c, { carSpeed = 0, race = false, drifting = false, 
   return Math.max(c.throttle, Math.max(0, gas));
 }
 /**
- * A trainer rider's steering while the drift button is held in a race (owner, 2026-12-30: "When I drift in a race, I should
- * just be able to drift and go"). Past the drift's start (|steer| 0.5) the stick's extra lock is mostly taken out, so full lock
- * holds a near-centred slip (about 35 degrees, not 40): the race's deep-slip scrub (RACE_DRIFT.deepScrub) took 72 -> 24 mph
- * in 1.8 s at full lock. A light touch still starts and steers the drift as before.
+ * A trainer rider's steering while the drift button is held at drift speed in a race (owner, 2026-12-30: "When I drift in
+ * a race, I should just be able to drift and go"). `side` is the drift's side, 0 before it starts; returns the steer to pass
+ * on and the side. A small push (DRIFT_STEER.start of the stick) starts the drift: it reads as just past drift.mjs's 0.5
+ * (the MacBook test's 0.55 stick started none). Once it runs, steering in asks for at most `steerIn` (full lock holds about
+ * 31 degrees of slip, not 40: the deep-slip scrub took a held drift 72 -> 24 mph), and steering out widens the line as before.
  */
-export function driftSteer(steer) {
-  const m = Math.abs(steer);
-  return m <= 0.5 ? steer : Math.sign(steer) * (0.5 + (m - 0.5) * 0.2);
+export const DRIFT_STEER = Object.freeze({ start: 0.15, kick: 0.51, steerIn: 0.3 });
+export function driftSteer(steer, side = 0) {
+  const s = Math.max(-1, Math.min(1, steer)), m = Math.abs(s);
+  if (!side) return m >= DRIFT_STEER.start ? { steer: Math.sign(s) * DRIFT_STEER.kick, side: Math.sign(s) } : { steer: s, side: 0 };
+  const k = s * side; // (into the drift: positive)
+  return { steer: side * (k >= 0 ? k * DRIFT_STEER.steerIn : k), side };
 }
+
+/**
+ * The legs' gentle brake when the car runs well over the watts' speed (an easing rider, a descent ending): the car comes down
+ * at about 4 to 5 m/s^2 instead of coasting at under 2 (MacBook test 2026-12-30: 146 -> 84 mph in 8 s after 400 -> 120 W).
+ * Never in a held drift or while a burst's speed still fades: those keep their push.
+ */
+export const easeBrake = (over) => (over > 2 ? Math.min(0.35, 0.12 + (over - 2) * 0.015) : 0);
 /** The rider is braking: the stick's reverse (throttle under 0) or a brake of its own (the race's LT, S or B). */
 export const riderBrakes = (manual) => (manual?.throttle ?? 0) < -0.05 || (manual?.brake ?? 0) > 0.05;
 
