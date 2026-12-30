@@ -11,7 +11,7 @@
   "main": "worker.mjs",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
-  "d1_databases": [{ "binding": "DB", "database_name": "fog-city-feedback", "database_id": "SET-ME", "migrations_dir": "migrations" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "fog-city-feedback", "database_id": "aa11c693-5087-4fb5-b12d-736a51c04ca0", "migrations_dir": "migrations" }],
   // (uncomment to transcribe on the server with Workers AI Whisper instead of the browser)
   // "ai": { "binding": "AI" },
   // "send_email": [{ "name": "OWNER_MAIL" }],
