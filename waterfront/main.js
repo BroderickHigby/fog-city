@@ -3255,7 +3255,7 @@ async function start() {
     flown = car.grounded || walking.player ? 0 : flown + DT;
     if (!walking.player && !aboard && !someone && thrownOut(before, advanced, contacts)) throwOut(before);
     if (empty) { if (stepEmpty()) return; }
-    else if (crashReset(suspension) || (race.autoRejoin?.() && !(race.resetHelp?.() === 'stuck' && trainer.info().legsStopped)) || wrecks.due()) { recover(); wrecks.repair((riding ? riding.view : cab).body); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
+    else if (crashReset(suspension) || (race.autoRejoin?.() && !(race.resetHelp?.() === 'stuck' && trainer.info().holding)) || wrecks.due()) { recover(); wrecks.repair((riding ? riding.view : cab).body); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
     const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle, puddleAt: tirePuddleAt });
     if (!deck) trails.tick(tires, DT);
     race.setTires(tires);

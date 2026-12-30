@@ -43,9 +43,9 @@ export const EFFORT = Object.freeze({
   ftpShare: 0.8,   // the hard watts as a share of the FTP
   smooth: 1.5,     // s: the watts are smoothed over about this (a pedal stroke's wobble must not shake the car)
   coast: 2.5,      // m/s²: with the legs stopped, the speed asked for falls this fast (the car coasts down, not brakes)
-  stop: 11,        // m/s²: stopped pedalling, the speed asked for falls this fast, with no gas: a firm, smooth brake (60 mph
-                   // to a stop in about 3 s, 100 mph in about 4.5 s; owner 2026-12-30: "when I stop pedaling, it should brake ...
-                   // pretty quickly"; at 7 the MacBook test took 6.6 s from 63 mph, too slow)
+  stop: 13,        // m/s²: stopped pedalling, the speed asked for falls this fast, with no gas: a firm, smooth brake (after the
+                   // 0.6 s wait: 60 mph to a stop in about 2.7 s, 100 mph in about 4 s, 150 mph in about 5.8 s; owner 2026-12-30:
+                   // "when I stop pedaling, it should brake ... pretty quickly"; at 7 the MacBook test took 6.6 s from 63 mph)
   hill: Object.freeze({ min: -0.04, max: 0.06, power: 0.3 }), // the grade the game's speed feels (of what the hills setting passes on)
 });
 /** The hard watts the game's speed is reckoned against, for an FTP the rider set (or none). */
@@ -137,7 +137,9 @@ export function legsDrive(speed, target, watts, dt, held = 0) {
   if (watts > 0) return chase(speed, target, dt, held);
   if (speed < 0.6) return { throttle: 0, brake: 0.6, held: 0 };
   const over = speed - target;
-  return { throttle: 0, brake: over > 0.3 ? Math.min(0.9, 0.25 + over * 0.12) : 0, held: 0 };
+  // (a firm base and a strong pull: the MacBook test saw the old soft brake, 0.25 + 0.12 per m/s, trail the falling speed
+  //  asked for at high speed, 6.8 s from 104 mph and 7 s from 150)
+  return { throttle: 0, brake: over > 0.3 ? Math.min(1, 0.45 + over * 0.2) : 0, held: 0 };
 }
 /** At 0 W: the speed asked for, falling from what the car has by EFFORT.stop (never above the car's own speed). */
 export const stopTarget = (prev, carSpeed, dt) => Math.max(0, Math.min(prev, carSpeed) - EFFORT.stop * dt);
