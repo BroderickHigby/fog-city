@@ -31,6 +31,7 @@ import { deviceInHand, holding, inHand, withKey, withName } from './key-names.mj
 import { PAD, cardTakes, drivesOn, padBoost, padDrift, padDriftBrake, padHorn, padPedals, padY, padXCallsRider } from './pad-buttons.mjs';
 import { stepPickup } from './pickup-left.mjs';
 import { createDistrictName } from './district-name/index.js';
+import { NAME_WAITS_FOR } from './district-name/rules.mjs';
 import { makeMarinaFare } from './marina-fare.mjs';
 import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispatch.mjs';
 import { createFareClearways, kerbFree, boxDistance, UNPLANNED_STOP_M } from './fare-kerb.mjs';
@@ -4011,12 +4012,13 @@ async function start() {
           : 'Start a fare';
       // (never over the road of a race, nor over a menu, a card, a note or what somebody says)
       districtName.frame({ name: instruments.districtAt(walking.player ?? car), at: walking.player ?? car, t: seconds,
-        quiet: race.locked() || Boolean(multiplayer?.racing()) || !$('options').hidden || Boolean(document.querySelector('.sticky-card, #sticky-finish-note, .pg-card, #mission-result:not([hidden]), #race-caption:not([hidden], .name-only)')) });
+        quiet: race.locked() || Boolean(multiplayer?.racing()) || !$('options').hidden || Boolean(document.querySelector(NAME_WAITS_FOR)) });
       lastHud = seconds;
     }
     $('hud').classList.toggle('launching', race.launching());
     if (mode !== 'intro' && mode !== 'flight') race.hud({ car, inCar: !walking.player && !riding?.tram, driving: mode === 'driver', blocked: raceStartBlocked() });
     else $('race-start').hidden = true;
+    rockets?.below();
     // The player's own car is out of the menu's view: its eight large pictures and its programs were all used for the first
     // time in the first frame of a drive (a third of its 450 ms stop). The menu warms it up; a start ends that at once.
     if (!cabMet && mode === 'intro' && introMenu.ready && (!airPhase.settling || airPhase.programs || curtain.waits === QUIET)) { cabMet = true; if (!seesCab()) warmViews.unshift(cab); }

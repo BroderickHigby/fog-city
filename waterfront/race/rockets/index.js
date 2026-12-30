@@ -423,7 +423,7 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
   const info = () => ({ ...stats, armed: armed(), rockets: arsenal.rockets.length, launcher: launcherHud(arsenal), loose: [...loose.keys()], engine: Boolean(loadedEngine()), world: wrecks?.info() ?? null, view: view?.info() ?? null });
   // (_blast: a test hook, one blast on one car as the arsenal would give it)
   const _blast = (b) => { if (b.key === 'player') { applyBlast(b, new Map()); return true; } const c = cars().find((x) => x.key === b.key); return c ? throwCar(c, b) : false; };
-  return { trigger, rivalFire, applyToPlayer, frame, info, dispose, want, armed, ROCKET, _blast };
+  return { trigger, rivalFire, applyToPlayer, frame, /** After the race's own screen: its lines keep clear of it. */ below: () => hud?.below(), info, dispose, want, armed, ROCKET, _blast };
 }
 
 const fitted = new WeakMap();
