@@ -86,6 +86,7 @@ export const ROWS = Object.freeze([
   { id: 'map', modes: ['look'], action: 'City map', keys: 'M / L', pad: null, section: 'Camera & sound' },
   { id: 'map-zoom', modes: ['look'], action: 'Zoom the city map', keys: '= / -', pad: null, section: 'Camera & sound' },
   { id: 'radio', modes: ['look'], action: 'Bay FM', keys: 'B', pad: null, section: 'Camera & sound' },
+  { id: 'night', modes: ['look'], action: 'Night, or back', keys: 'N', pad: null, section: 'Camera & sound' },
   { id: 'weather', modes: ['look'], action: 'Weather', keys: 'V', pad: null, section: 'Camera & sound' },
   { id: 'sound', modes: ['look'], action: 'Sound', keys: '0', pad: null, section: 'Camera & sound' },
   { id: 'menu', modes: ['look', 'menu'], action: 'Menu', keys: 'Esc', pad: 'Start', padAction: 'Open menu', padSection: 'Controller menu', section: 'Camera & sound' },

@@ -103,6 +103,7 @@ the start screen's and the hints at the bottom of the screen read the same list.
 | City map | M / L | — |
 | Zoom the city map | = / - | — |
 | Bay FM | B | — |
+| Night, or back | N | — |
 | Weather | V | — |
 | Sound | 0 | — |
 | Menu | Esc | Start |
