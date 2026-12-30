@@ -81,9 +81,12 @@ export const DEFAULTS = Object.freeze({
    * at a third of the canvas and with the blur, they are a pixel or two. Lights, lamps and glows stay (their streaks
    * are the point). 0 keeps everything.
    */
-  smallAngle: 0.012,
-  /** The mirror is drawn on one frame in this many (the road reads the last one between: it is soft and moves little). */
-  every: 2,
+  smallAngle: 0.025,
+  /**
+   * The mirror is drawn on one frame in this many (the road reads the last one between). 1: every frame. Two made
+   * every other frame heavy and missed 60 Hz on the Mac (p95 16.8 -> 33.3 ms, issue 722): draw fewer things instead.
+   */
+  every: 1,
   /** A frame after one longer than this (ms) does not draw the mirror: the slow moment is not made longer. */
   slowFrameMs: 25,
   /** Seconds: plane smoothing, and the pass's fade in and out. */

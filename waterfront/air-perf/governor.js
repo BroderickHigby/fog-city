@@ -189,7 +189,9 @@ export function shadowEveryFor({ level, cinema = false, trailer = false, flag = 
  */
 export function airWetPavement(level = pageQuality.level) {
   if (level !== 'medium' || pageQuality.cinema || (typeof location !== 'undefined' && new URLSearchParams(location.search).has('trailer'))) return {};
-  return { steps: [{ scale: 0.3, far: 500 }, { scale: 0.25, far: 280 }], samples: 2 };
+  // (nearer on Medium: past ~300 m the road's own distance fade has the image mostly gone, and each far thing is a draw
+  // the Mac's main thread sends; issue 722 measured the mirror's draws as the night's missed frames)
+  return { steps: [{ scale: 0.3, far: 300 }, { scale: 0.25, far: 200 }], samples: 2 };
 }
 
 /** A setting from the address as a number, or undefined (the default) when it is not there. */
