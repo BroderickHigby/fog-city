@@ -33,7 +33,7 @@ const levelApart = (a, b) => Number.isFinite(a.y) && Number.isFinite(b.y) && Mat
 
 /** Highest step (m) a nudge may carry someone up or down: a curb, not a wall or a ledge. */
 const STEP = .45;
-let floorAt = null, used = null;
+let floorAt = null, used = null, shiftBy = null;
 function move(p, dx, dz, blocked, most = MOST, cap = MOST) {
   let d = Math.hypot(dx, dz);
   if (d < 1e-6) return false;
@@ -54,7 +54,8 @@ function move(p, dx, dz, blocked, most = MOST, cap = MOST) {
       p.y += to - from;
     }
   }
-  p.x = x; p.z = z;
+  // (an owner that sets x and z from its own state each tick takes the move into that state: shift)
+  if (!shiftBy?.(p, dx, dz)) { p.x = x; p.z = z; }
   if (budget) used.set(p, (used.get(p) ?? 0) + d);
   return true;
 }
@@ -92,12 +93,14 @@ export function outOfCar(body, x, z, room = CAR_ROOM) {
  * heading). `cars(x, z)`: the cars near a spot, boxes {x,z,heading,hl,hw,y?} or circles {x,z,r,y?}.
  * `blocked(x, z)`: true where nobody can stand (a building, the bay). `floor(x, z, person)`: the
  * walking surface's height there (curbs included), so that someone with a y keeps their feet on it.
+ * `shift(person, dx, dz)`: moves someone whose owner sets x and z from its own state every tick, and
+ * returns true; false leaves the move to x and z.
  * Moves people in place.
  * Returns how many were moved.
  */
-export function keepApart(people, { cars = () => [], blocked = () => false, floor = null, gap = PERSON_GAP } = {}) {
+export function keepApart(people, { cars = () => [], blocked = () => false, floor = null, shift = null, gap = PERSON_GAP } = {}) {
   let moved = 0;
-  floorAt = floor; used = new Map();
+  floorAt = floor; used = new Map(); shiftBy = shift;
   const live = people.filter((p) => !skip(p) && Number.isFinite(p.x) && Number.isFinite(p.z));
   // People apart: a grid of 1 m cells, each pair once.
   const cells = new Map(), key = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
@@ -158,6 +161,6 @@ export function keepApart(people, { cars = () => [], blocked = () => false, floo
       if (out && move(p, out.dx, out.dz, blocked, CAR_MOST)) moved++;
     }
   }
-  floorAt = null; used = null;
+  floorAt = null; used = null; shiftBy = null;
   return moved;
 }

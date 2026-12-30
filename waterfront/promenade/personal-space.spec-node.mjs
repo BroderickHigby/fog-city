@@ -132,3 +132,16 @@ test('an overlap is taken out a little at a time, never in one jump sideways (#8
   settle([a, b]);
   assert.ok(dist(a, b) >= PERSON_GAP - 1e-6, `apart ${dist(a, b)}`);
 });
+
+test('a person whose owner sets x and z every tick is moved through shift, so the move is kept (#815)', () => {
+  // The crowd places a walker from its spot on its lane each tick; a push written to x and z alone was undone
+  // by the next tick and people sank back into each other.
+  const a = { x: 0, z: 0, v: 0 }, b = { x: .3, z: 0, v: 0, lane: .3 };
+  const shift = (p, dx, dz) => { if (p !== b) return false; p.lane += dx; p.x = p.lane; p.z += dz; return true; };
+  for (let t = 0; t < 30; t++) { b.x = b.lane; keepApart([a, b], { shift }); }
+  assert.ok(b.lane - a.x >= PERSON_GAP - 1e-6, `apart ${b.lane - a.x}`);
+  // Without shift the owner puts b back every tick: they never get apart (the fault).
+  const c = { x: 0, z: 0, v: 0 }, e = { x: .3, z: 0, v: 0 };
+  for (let t = 0; t < 30; t++) { e.x = .3; c.x = 0; keepApart([c, e]); }
+  assert.ok(e.x - c.x < PERSON_GAP);
+});
