@@ -338,6 +338,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   }
   async function connectStrava() {
     // (no Strava app known: no window at all, the setup takes over)
+    if (strava.knownApp() === null) await strava.askApp(); // (rare: the Worker asked at start has not answered yet)
     if (strava.knownApp() === false) {
       hud.notice('Strava needs a one-time setup: Menu → Trainer → Strava shows the two-minute steps.');
       return false;

@@ -45,12 +45,12 @@ export function attachStravaFront({ row, doc = globalThis.document, win = global
     if (v.connected) { panel.hidden = true; if (!status.textContent || status.textContent.startsWith('Sign in')) say('Your trainer rides go to Strava by themselves.'); }
   }
 
-  async function signIn() {
+  async function signIn({ popup = true } = {}) {
     // (opened on the press itself, so no pop-up blocker stops it; the address follows)
-    const w = win.open?.('', 'fogcity-strava', 'width=560,height=780');
+    const w = popup ? win.open?.('', 'fogcity-strava', 'width=560,height=780') : null;
     const url = await strava.authorizeUrl(win.location.href);
     if (!url) { w?.close(); return false; }
-    say('Sign in to Strava in the new window and press Authorize.');
+    say(w ? 'Sign in to Strava in the new window and press Authorize.' : 'Opening Strava… sign in and press Authorize.');
     if (w) w.location.href = url;
     else win.location.assign(url);
     return true;
@@ -63,8 +63,14 @@ export function attachStravaFront({ row, doc = globalThis.document, win = global
 
   button.addEventListener('click', async () => {
     if (strava.view().connected) { say('Strava is connected. Disconnect it in Menu → Trainer → Strava.'); return; }
-    if (strava.knownApp() === false) { openSetup(); return; }
-    if (!(await signIn())) openSetup();
+    const known = strava.knownApp();
+    if (known === false) { openSetup(); return; }
+    if (known === true) { if (!(await signIn())) openSetup(); return; }
+    // (the Worker has not answered yet: no window until it has; then Strava opens in this tab and comes back here)
+    say('Checking Strava…');
+    await strava.askApp();
+    if (strava.knownApp()) { if (!(await signIn({ popup: false }))) openSetup(); }
+    else openSetup();
   });
   const setup = wireSetup(box, 'strava-front', {
     save: (id, secret) => {
