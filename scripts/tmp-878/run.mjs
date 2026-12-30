@@ -9,7 +9,7 @@ const p=await (await b.newContext({viewport:{width:960,height:600}})).newPage();
 let errors=0; const warned=[]; p.on('pageerror',e=>{errors++;log('ERR',e.message.slice(0,200));}); p.on('crash',()=>{log('crash');process.exit(3);});
 p.on('console',m=>{ if(/crowd model|driver unavailable|body|unavailable/i.test(m.text())){warned.push(m.text().slice(0,200));log('WARN',m.text().slice(0,200));} });
 await p.route('**/mp/quick*',r=>r.abort());
-await p.addInitScript(()=>{const B=Array.from({length:17},()=>({pressed:false,value:0}));window.__pad=B;const pad={connected:true,id:'Xbox Wireless Controller (STANDARD GAMEPAD)',index:0,mapping:'standard',axes:[0,0,0,0],buttons:B,get timestamp(){return performance.now();}};navigator.getGamepads=()=>[pad,null,null,null];});
+await p.addInitScript(()=>{const B=Array.from({length:17},()=>({pressed:false,value:0}));window.__pad=B;const pad={connected:true,id:'Xbox Wireless Controller (STANDARD GAMEPAD)',index:0,mapping:'standard',axes:[0,0,0,0],buttons:B,get timestamp(){return performance.now();}};Navigator.prototype.getGamepads=()=>[pad,null,null,null];});
 const shot=n=>p.screenshot({path:`${out}/${engine}-${n}.jpg`,type:'jpeg',quality:72,timeout:300000});
 const until=(f,ms=200000)=>p.waitForFunction(f,null,{timeout:ms,polling:300});
 const hold=(i,on)=>p.evaluate(([i,on])=>{__pad[i]={pressed:on,value:+on};},[i,on]);
@@ -27,7 +27,7 @@ try {
   log('mission keys',JSON.stringify(await p.evaluate(()=>Object.keys(globalThis.__fogMissions))));
   log('began',await p.evaluate(()=>{const f=globalThis.__fogMissions;return f.play('bomb')??null;}),JSON.stringify(await mission()));
   await until(()=>{const n=document.getElementById('mission-result');return n&&n.checkVisibility()&&n.querySelectorAll('.row button').length>1;},600000);
-  await press(5,300); log('card',JSON.stringify(await mission())); await shot('4-result');
+  await press(5,2500); log('card',JSON.stringify(await mission())); await shot('4-result');
   await press(3); await p.waitForTimeout(3000); log('after Y',JSON.stringify(await mission())); await shot('5-after-y');
 } catch(e){ log('FAIL',e.message.slice(0,400)); await shot('fail').catch(()=>{}); }
 log('page errors',errors,'body warnings',warned.length); await b.close();
