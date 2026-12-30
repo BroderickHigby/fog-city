@@ -2,6 +2,7 @@
 // recorded sound bank (waterfront/sound-bank.mjs: a single mono MP3 with silent dividers,
 // sound-bank.json's table of [first frame, frames] at 48 kHz for each clip): the horn street-audio.js
 // loops while it is held, the motor and asphalt loops drive-sound.mjs rolls under the cab, the
+// 'pressure' loop car-sound.mjs plays under a race's NOS and the 'spray' it plays off a wet road, the
 // race's start beeps (gridBeep) and the cues street-audio.js `effect()` plays. The app has no MP3
 // slicer that is sure to cut where Chromium's does (decoders differ in the frames they drop at the
 // start), so each clip is the bank decoded in a browser for a 48 kHz context, as the game decodes
@@ -27,10 +28,11 @@ export const SAMPLE_RATE = 48000;
 const TOOL = 'visionos/tools/capture-sound-bank.mjs';
 /**
  * The clips the headset plays from the bank as they are: the horn (street-audio.js horn()), the
- * motor and road loops (drive-sound.mjs SoftElectricDrive), the race's start beeps (sound-bank.mjs
- * gridBeep) and the cues of street-audio.js effect() and raceChime().
+ * motor and road loops (drive-sound.mjs SoftElectricDrive), the NOS's pressure and the wet road's
+ * spray (car-sound.mjs createCarSound: core/car-voice.mjs CAR_LOOPS), the race's start beeps
+ * (sound-bank.mjs gridBeep) and the cues of street-audio.js effect() and raceChime().
  */
-export const BANK_CLIPS = Object.freeze(['horn', 'motor', 'asphalt', 'grid', 'reward', 'pickup', 'boost', 'finish']);
+export const BANK_CLIPS = Object.freeze(['horn', 'motor', 'asphalt', 'pressure', 'spray', 'grid', 'reward', 'pickup', 'boost', 'finish']);
 export const BANK_RECORDING = () => `public/audio/${bankTable().file}`;
 
 const sha = (data) => createHash('sha256').update(data).digest('hex');

@@ -63,6 +63,7 @@ import { keyboardSteering } from '../../waterfront/keyboard-steering.mjs';
 import { padBoost, padDrift, padDriftBrake, padPedals } from '../../waterfront/pad-buttons.mjs';
 import { RACE_KEYS } from '../../waterfront/race/tune.mjs';
 import { createStreetBoost } from './street-boost.mjs';
+import { createCarVoice } from './car-voice.mjs';
 import { tourInput, clearFareStop } from '../../waterfront/journey.mjs';
 import { createCityDispatch } from '../../waterfront/city-dispatch.mjs';
 import { drivingRule } from '../../waterfront/intersections.mjs';
@@ -2025,6 +2026,9 @@ export function createDriveCore(source, options = {}) {
   let raceFx = null;
   let lastInput = { throttle: 0, steer: 0, brake: 0, actions: 0 };
   let engine = null, hum = driveMix(0, 0);
+  // (main.js: `let tireSound = 0, wheelSpray = 0;`, the tyres' loudest slide and spray the car's sound
+  // hears, and the car's sound itself, car-sound.mjs on a stand-in graph: core/car-voice.mjs)
+  let tireSound = 0, wheelSpray = 0, carVoice = null;
   let speedHistory = [];
   let hitSpeed = 0;
   // What the cab strikes, for the ear (street-audio.js: its impact tracker and, in voices.js, the count of recorded strikes).
@@ -2123,8 +2127,9 @@ export function createDriveCore(source, options = {}) {
     previousCar = car;
     previousSuspension = suspension;
     bodyFilter.reset();
-    // (main.js recoverCab and its restart: `trails.reset()`, the tyres' marks gone)
+    // (main.js recoverCab and its restart: `trails.reset()`, the tyres' marks gone, and `tireSound = wheelSpray = 0`)
     trails?.reset();
+    tireSound = wheelSpray = 0;
     // (main.js recoverCab and its restart: the guided cab's rules start over with the car)
     guideReset();
     // (the streets round where it stands are planned, as the game's streamer brings them in)
@@ -2842,6 +2847,11 @@ export function createDriveCore(source, options = {}) {
       // (for the tests: what the tyres and the pulse read this tick)
       options.tyreTap?.({ tires, car, suspension, previous: previousSuspension, before, tick: tick + 1 });
       trails?.tick(tires, DT);
+      // (main.js step, which sets them after the pulse: `tireSound = Math.max(...tires.map((t) => t.sound)); wheelSpray = 0;
+      // for (const tire of tires) wheelSpray = Math.max(wheelSpray, tire.spray);`, for the car's sound)
+      tireSound = Math.max(...tires.map((t) => t.sound));
+      wheelSpray = 0;
+      for (const tire of tires) wheelSpray = Math.max(wheelSpray, tire.spray);
       if (padDriving && tick + 1 >= nextPulse) {
         const pulse = impactFeedback(suspension, previousSuspension, car, before);
         if (pulse) {
@@ -3672,6 +3682,22 @@ export function createDriveCore(source, options = {}) {
     },
     /** The line on air and its caption in the game's words (null: none), and the host's status; null before the first frame. */
     bayFmInfo: () => (bayFm ? { line: bayFm.line, caption: bayFm.caption(), status: bayFm.status() } : null),
+    /**
+     * The cab's own sound for one display frame, after bayFm(): main.js's `carSound?.duck(line ||
+     * radio.onAir())` (Bay FM's host on air; the headset speaks no other line) and `carSound?.frame(silent
+     * ? null : engine, tireSound, car.grounded, wheelSpray)`, the game's car-sound.mjs on its stand-in
+     * graph, the clock on `dt` (s). `silent`: the drive paused or held (main.js's `racePaused`). Returns
+     * what it asks of the bank's loops (CAR_LOOPS: { level, levelTau, rate, rateTau, take } each) and of
+     * the chain they play through ({ drive, driveTau, bus, busTau }), core/car-voice.mjs.
+     */
+    carVoice(dt = 0, silent = false) {
+      carVoice ??= createCarVoice({ radioAudible: () => Boolean(bayFm?.audible()) });
+      const heard = { tire: tireSound, grounded: car.grounded, spray: wheelSpray, duck: Boolean(bayFm?.onAir()) };
+      carVoice.frame(dt, silent ? null : engine, heard);
+      // (for the tests: what the game's car sound was handed this frame)
+      options.carSoundTap?.({ state: silent ? null : engine, ...heard });
+      return { loops: carVoice.loops(), chain: carVoice.chain() };
+    },
     /**
      * What the device remembers between drives ({ [key]: text }, as the game's localStorage): the
      * reset prompt's record (how many prompts have carried the tip) is read from it; a 'store'

@@ -6,6 +6,7 @@ import { BUMP_DRAWINGS } from './bump-meter.mjs';
 import { crowdDigest } from '../../waterfront/promenade/crowd.mjs';
 import { startChime } from '../../waterfront/race/start-chime.mjs';
 import { firstSong } from '../../waterfront/bay-fm/first-song.mjs';
+import { CAR_LOOPS, CAR_LOOP_STRIDE, CAR_CHAIN } from './car-voice.mjs';
 import cues from '../../waterfront/race/start-cues.json' with { type: 'json' };
 
 /** tick() modes. `driver`: the game's race test driver at the wheel (the unattended drive). */
@@ -14,6 +15,9 @@ export const MODES = Object.freeze({ pad: 0, digital: 1, assist: 2, raw: 3, driv
 export const KEYS = Object.freeze({ gas: 1, reverse: 2, left: 4, right: 8, handbrake: 16, kickdown: 32 });
 /** Bits of bayFm()'s flags: the radio's clock runs, the host's voice is chosen on, Bay FM's music is chosen on, the sound is muted, the app is away, the music is playing. */
 export const BAY_FM_FLAGS = Object.freeze({ running: 1, voice: 2, music: 4, muted: 8, hidden: 16, playing: 32 });
+
+/** carVoice()'s layout: the loops in order, CAR_LOOP_STRIDE numbers each, then CAR_CHAIN numbers (core/car-voice.mjs). */
+export const CAR_VOICE = Object.freeze({ loops: CAR_LOOPS, stride: CAR_LOOP_STRIDE, chain: CAR_CHAIN, length: CAR_LOOPS.length * CAR_LOOP_STRIDE + CAR_CHAIN });
 
 const pack = (frame) => FRAME_FIELDS.map((k) => (Number.isFinite(frame[k]) ? frame[k] : 0));
 
@@ -76,6 +80,21 @@ export function createBridge(sliceText, options = {}) {
       if (!calls.length && line === bayFmLine) return '';
       bayFmLine = line;
       return JSON.stringify({ clock: info?.status.clock ?? 0, calls, line, caption: info?.caption ?? null });
+    },
+    /**
+     * The cab's own sound for one display frame, after bayFm() (drive-core.mjs carVoice): `dt` seconds
+     * since the last, `silent` 1 while the drive is paused or held. Returns a Float64Array of
+     * CAR_VOICE.length: for each loop of CAR_LOOPS its level target, the level's time constant (s), its
+     * playback rate target, the rate's time constant and its take (sources started: a new one starts the
+     * loop again from its first frame at level 0); then the drive's output gain target and its time
+     * constant (the motor and asphalt play through it), the car bus's target and its time constant (all four).
+     */
+    carVoice(dt, silent) {
+      const { loops, chain } = core.carVoice(Number(dt) || 0, Boolean(silent));
+      const out = new Float64Array(CAR_VOICE.length);
+      loops.forEach((l, i) => out.set([l.level, l.levelTau, l.rate, l.rateTau, l.take], i * CAR_LOOP_STRIDE));
+      out.set([chain.drive, chain.driveTau, chain.bus, chain.busTau], loops.length * CAR_LOOP_STRIDE);
+      return out;
     },
     /** The reset prompt showing now, in the game's words for a keyboard, the panel and a controller (JSON text; null: none). */
     resetHintWords: () => JSON.stringify(core.resetHintWords()),

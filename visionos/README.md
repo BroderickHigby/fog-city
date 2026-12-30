@@ -20,7 +20,7 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
 - **Rules.** `tools/build-core.mjs` bundles the web game's own driving modules (the car body
   step, surface and kerb contact, grounding, suspension, collisions and jolts, knockable props,
   race progress, respawn and stuck help, the Ride Along driver used for assisted driving, the
-  cab's render pose and body filter, the electric powertrain and its hum mix, the impact
+  cab's render pose and body filter, the electric powertrain and the car's own sound, the impact
   tracker and the plans that pick a recorded kerb or crash clip for each strike) into one plain
   script, `FogCityVision/Resources/DriveCore.js`. The app runs it in JavaScriptCore at the
   game's fixed 60 Hz through `core/bridge.mjs` (flat number arrays, no per-tick JSON).
@@ -341,7 +341,9 @@ Only rendering, head tracking, comfort and native input live in Swift.
   shift, $104.62, Shift total $104.62"). The panel's hold buttons carry their names as labels.
 - **Pause and exit.** Pause card with Resume, Drive again (New shift in a shift), Recenter and
   End drive; the Digital Crown also leaves the immersive space.
-- **Sound.** The electric taxi's soft hum and tyre noise from the game's own powertrain mix,
+- **Sound.** The taxi's own sound as the game plays it (below): the sound bank's recorded motor
+  and asphalt loops, and a race NOS's pressure, at the levels and rates the game's car sound sets
+  from the core's powertrain each frame, stepping back under Bay FM's music and its host;
   Bay FM's playlist at the game's level (no filter: the game's music plays straight): all twenty
   of the game's songs, each at its own trim (`radio.js` lists a third number for a song that is
   louder or quieter than the rest: All I Want Is Tonight .76, Love is the Funk 1.15, Foolish Game
@@ -1247,6 +1249,30 @@ Only rendering, head tracking, comfort and native input live in Swift.
   `vision-1`, `vision-2`, ..., so a new device's first three fares are all "Founder on a call",
   by the game's own rule. At the guided 30 mph pace, with its stops for lights and people, the
   fare clocks often run late, as they would for any driver that slow.
+- **The cab's own sound.** Since Dec 24 the web game's taxi sounds through the sound bank:
+  `car-sound.mjs` `createCarSound` gives the electric cab `drive-sound.mjs`'s `SoftElectricDrive`,
+  which rolls the bank's `motor` loop (level 1.8 times the drive's tone mix, rate .72 to 1.45 with
+  speed and a little more pulling) and its `asphalt` loop (the road's roar up to .15, rate .8 to
+  1.28) and, once the bank has decoded, mutes its own synth hum and tyre bed; the car's bus adds the
+  `pressure` loop under a race's NOS (.21) and the `spray` off a wet road (.19), and steps the whole
+  car back to .78 while the radio is heard (`radio.js` `audible`: music playing, a song on its way
+  for 12 s, or the host's voice) and to .6 of that under a voice on air (`main.js`
+  `carSound.duck(line || radio.onAir())`). Each loop starts from its first frame at level 0, eases
+  to its level in 0.045 s and its rate in 0.08 s, and fades in 0.025 s and stops 0.15 s on when it
+  falls silent (`sound-bank.mjs` `rollingEffect`). The core runs those modules as they are
+  (`core/car-voice.mjs`) on a stand-in audio graph that keeps what is last asked of each param,
+  fed as `main.js` feeds it each frame: the powertrain the core already steps, the tyres' loudest
+  slide and spray (`tireFeedback`, kept as `main.js` keeps them), whether the cab is on the ground,
+  Bay FM's host on air, and no engine at all while the drive is paused or a race holds it (`main.js`
+  `silent`: the drive fades out in 0.15 s). The bridge's `carVoice` gives, once a display frame
+  after `bayFm`, each loop's level and rate targets with their time constants and its take (a new
+  take plays the loop again from its start), then the drive's fade and the bus. The kit's
+  `CarLoopMixer` plays them on the audio thread as Web Audio would, every param following its
+  target sample by sample, the loops read at their rates between frames and looped whole, motor and
+  asphalt through the drive's fade and all four through the bus; `DriveAudio` plays it in place of
+  the synth (which stays only for a scene without the bank's loops, as the game's synth is its own
+  fallback until the bank has loaded). The four loops are the bank's own clips, decoded and sliced
+  as the game slices them (`tools/capture-sound-bank.mjs`, now with `pressure` and `spray`).
 - **Bay FM's host.** In the web game Bay FM's host is the city guide: as the cab drives, one
   true fact about the nearest place it has not told yet, in one of two recorded voices (Ray or
   Mack, `waterfront/bay-fm/guide-lines.json`, 88 places and 15 station lines); a station line
@@ -2594,6 +2620,20 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     JavaScriptCore against Node's answers (`reference-bay-fm.json`) and hold `BayFm.Level` to Web
     Audio's rules; the drift guard pins grid.js's budget and caption, main.js's update and mute
     and race/index.js's `launching`.
+  - the cab's own sound (`car-voice.spec-node.mjs`, 7 tests): along a free drive that pulls away,
+    coasts, stops and goes again, a race with its NOS and a wet road, every frame's loops are what
+    `drive-sound.mjs` and `car-sound.mjs` set for the state the core handed the game's car sound
+    (motor, asphalt, pressure and spray, each level and rate and their time constants; a new take
+    at each start, none at a stop); the drive's synth stays silent while the loops play; Bay FM's
+    music steps the car back to .78, a song on its way keeps it there for 12 s and it comes back
+    up at .32, the host's lines duck it to .6; a pause fades the drive in 0.15 s and stops every
+    loop; and the bridge packs it in `CAR_VOICE`'s layout. `reference-bay-fm.json` now also keeps
+    the voice each second and at each change along Bay FM's drive (380 records), which the kit's
+    `CarVoiceTests` replay in JavaScriptCore after each `bayFm`; they also hold `CarLoopMixer` to
+    Web Audio's rules (a level's time constant, a rate between frames and round the loop, a new
+    take from the start at level 0, a fade stopped 0.15 s on, the drive and bus). The drift guard
+    pins `main.js`'s car sound calls and tyre readings, `radio.js`'s `audible` and song gap, and
+    `rollingEffect`'s lines the mixer plays by.
   - the race's NOS bottles (`race-cells.spec-node.mjs`, 2 tests): the far cue in scene.json is
     the one the game's own `createPickupsView` builds for the course's 38 cells (the picture by
     its hash, the beam, core and ring by their size, the colours, each ring where the game stands
@@ -3719,7 +3759,9 @@ The cloud cannot measure or judge these:
    the Digital Crown exit, pause from the controller's Menu button. The horn (a controller's
    A, a keyboard's H, the panel's Horn, held): heard from the cab's nose at the game's level
    against the hum, and the few people standing near the cab turning to look.
-7. **Audio**: hum and tyre level against Bay FM, spatial placement, the host's lines through
+7. **Audio**: the motor and road loops' level against Bay FM and under the host's lines, their
+   pitch rising with speed, no click as a loop starts again after a stop or stops at a pause, a
+   race NOS's pressure under the music, spatial placement, the host's lines through
    the game's radio tone (they should sound like a car radio, the music unfiltered) and the
    music dipping under them and back; turning the host's voice off mid-line should fade it;
    turning the music off and on again after a while should join the song further on, with no
@@ -4781,9 +4823,9 @@ a stall's loose parts, a car's rollover drawn, the camera-led traffic viewer, th
 corrections in `city.js`, the voices' direct plan for a cone, a splash or a landing, the cable car
 track's painted band at high quality (`track.mjs` `trackBand`: drawn as the game's plain strips of
 its low quality), the cable car's riders on the nearest car and the crowds standing in its queues,
-and a trail cyclist thrown off as their bicycle tips over (`bikes.js` `fallen`). The drive's own
-sound is still the game's quiet synth hum and tyre bed: today's game plays its recorded motor and
-asphalt loops from the sound bank over them and mutes the synth while they play.
+and a trail cyclist thrown off as their bicycle tips over (`bikes.js` `fallen`). The cab's own
+sound now plays the bank's loops as the game does, but not yet the NOS's bang, jet and purge
+(`nos-sound.mjs`, made on the fly in Web Audio) or a gear change's click (the taxi has none).
 
 The bottle's label and the banner's word were captured on Linux, so their typeface is that
 machine's stand-in for the "Arial Black" the game names, and the name tags' is Inter where the

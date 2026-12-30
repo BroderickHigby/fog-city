@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import * as T from 'three';
 import { fileURLToPath } from 'node:url';
 import { DRIVE } from '../tests/representative-drive.mjs';
-import { createBridge, MODES, KEYS, BAY_FM_FLAGS } from '../core/bridge.mjs';
+import { createBridge, MODES, KEYS, BAY_FM_FLAGS, CAR_VOICE } from '../core/bridge.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
 import { MARK_HEAD, SOIL_HEAD, SOIL_ROW } from '../core/tyre-marks.mjs';
 import { FX_HEAD, SMOKE_ROW, SKID_ROW, SPARK_ROW, FLAME_ROW } from '../core/race-fx.mjs';
@@ -1197,13 +1197,19 @@ export async function exportBayFmReference() {
   const used = BAY_FM_SCRIPT.reduce((n, s) => n + (s.held || s.frames === null ? 0 : s.frames), 0);
   const script = BAY_FM_SCRIPT.map((s) => ({ ...s, held: Boolean(s.held), song: s.song ?? 0, songAt: s.songAt ?? 0, frames: s.frames ?? calls.length - used }));
   const drain = () => new Promise((done) => setImmediate(done));
-  const outputs = [], stores = [];
-  let tick = 0, frame = 0;
+  const outputs = [], stores = [], voices = [];
+  let tick = 0, frame = 0, voiceKey = null;
   for (const s of script) for (let i = 0; i < s.frames; i++) {
     if (!s.held) { bridge.tick(...calls[tick++]); await drain(); }
     const out = bridge.bayFm(1 / 60, s.flags, s.song ? s.songAt + i / 60 : 0, s.song, s.host);
     await drain();
     if (out) outputs.push({ frame, tick, ...JSON.parse(out) });
+    // The cab's own sound after the radio, as the app's DriveLoop asks it (silent while held): kept
+    // each second and at each frame where a loop starts, stops or takes again, or its chain moves.
+    const voice = Array.from(bridge.carVoice(1 / 60, s.held ? 1 : 0));
+    const key = JSON.stringify([voice.filter((_, k) => k % CAR_VOICE.stride === 4 && k < 20), voice.slice(20), voice.filter((_, k) => k % CAR_VOICE.stride === 0 && k < 20).map((v) => v > 0)]);
+    if (frame % 60 === 0 || key !== voiceKey) voices.push({ frame, voice });
+    voiceKey = key;
     for (const e of JSON.parse(bridge.events())) if (e.type === 'store' && e.key === 'bayFmGuideCursor') stores.push({ frame, text: e.text });
     frame++;
   }
@@ -1219,7 +1225,7 @@ export async function exportBayFmReference() {
     if (kept.get('bayFmFirstSong') !== titles[index]) throw Error('first-song.mjs keeps another title than it picks now');
     return { last, r, index };
   });
-  return { flags: BAY_FM_FLAGS, clips, drive, script, frames: frame, ticks: tick, outputs, stores, final: bridge.core.bayFmInfo(), titles, firstSongs };
+  return { flags: BAY_FM_FLAGS, clips, drive, script, frames: frame, ticks: tick, outputs, stores, final: bridge.core.bayFmInfo(), titles, firstSongs, carVoice: { layout: CAR_VOICE, voices } };
 }
 /** [last visit's first song or null, random number] for the first-song references. */
 export const FIRST_SONG_CASES = (titles) => [

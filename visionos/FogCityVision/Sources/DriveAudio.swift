@@ -1,9 +1,13 @@
 import AVFoundation
 import FogCityDriveKit
 
-/// The cab's sound: the taxi's soft electric drive hum and tyre bed as the web game plays it
-/// (waterfront/drive-sound.mjs, its levels computed by the game's code in the drive core each
-/// tick), Bay FM's music and its host as the game's radio plays them (waterfront/radio.js: the
+/// The cab's sound: the taxi's own sound as the web game plays it (waterfront/car-sound.mjs and
+/// drive-sound.mjs, run by the drive core on a stand-in audio graph each frame: the sound bank's
+/// motor and asphalt loops, a race's NOS pressure and a wet road's spray, at the levels and rates the
+/// game sets, through the drive's fade and the car's bus, which steps back under the radio; played
+/// here by the kit's CarLoopMixer as Web Audio plays them), or, without the bank's loops, the soft
+/// electric drive's synth hum and tyre bed the game falls back on (its levels computed by the
+/// game's code in the drive core each tick), Bay FM's music and its host as the game's radio plays them (waterfront/radio.js: the
 /// music straight to the mix at its own level; the host's lines, already through the game's
 /// car-radio tone, started, stopped, faded and ducked under as the game's own radio host asks, in
 /// the drive core), and the race's start chimes (the game's own notes, rendered by its code in the
@@ -19,6 +23,9 @@ final class DriveAudio {
     private var chimeFormat: AVAudioFormat?
     private var chimes: [Int: AVAudioPCMBuffer] = [:]
     private var hum: AVAudioSourceNode?
+    /// The bank's loops as the game's car sound plays them (nil without all four clips: the synth plays).
+    private var loops: CarLoopMixer?
+    private var loopNode: AVAudioSourceNode?
     /// A Bay FM song: its file, and its trim (radio.js `trim.gain.value = broadcasts[index][2] ?? 1`:
     /// the level that brings the song on air to the others').
     struct Song {
@@ -57,7 +64,8 @@ final class DriveAudio {
     private(set) var started = false
 
     /// `first`: the song Bay FM starts on (DriveCore.firstSong, as the game's radio picks it).
-    init(chord: [(ratio: Double, level: Double)], tracks: [Song], first: Int = 0) {
+    /// `carLoops`: the sound bank's loops in CarVoice.clips order (the scene's audio.bank files).
+    init(chord: [(ratio: Double, level: Double)], tracks: [Song], first: Int = 0, carLoops: [URL?] = []) {
         self.tracks = tracks
         self.track = max(0, first)
         params.initialize(repeating: 0, count: 6)
@@ -65,14 +73,42 @@ final class DriveAudio {
         let format = engine.outputNode.inputFormat(forBus: 0)
         let rate = format.sampleRate > 0 ? format.sampleRate : 48_000
         let mono = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)!
-        let state = HumState(chord: chord.isEmpty ? [(1, 1)] : chord, sampleRate: rate, params: params)
-        let node = AVAudioSourceNode(format: mono) { _, _, frameCount, bufferList -> OSStatus in
-            state.render(frameCount: Int(frameCount), into: UnsafeMutableAudioBufferListPointer(bufferList))
-            return noErr
+        // The car's loops from the bank (drive-sound.mjs mutes its synth once the bank has decoded:
+        // with all four here the hum is not made; without them it plays, as the game's does offline)
+        var clips: [[Float]] = []
+        var clipRate: Double = 48_000
+        for url in carLoops {
+            guard let url, let file = try? AVAudioFile(forReading: url),
+                  let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+                  (try? file.read(into: buffer)) != nil, let channel = buffer.floatChannelData?[0] else { clips.append([]); continue }
+            clipRate = file.processingFormat.sampleRate
+            clips.append(Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength))))
         }
-        hum = node
-        engine.attach(node)
-        engine.connect(node, to: engine.mainMixerNode, format: mono)
+        let mixer = CarLoopMixer(clips: clips, clipRate: clipRate, sampleRate: rate)
+        if clips.count == CarVoice.clips.count, mixer.hasClips {
+            loops = mixer
+            let node = AVAudioSourceNode(format: mono) { _, _, frameCount, bufferList -> OSStatus in
+                let buffers = UnsafeMutableAudioBufferListPointer(bufferList)
+                guard let first = buffers.first?.mData?.assumingMemoryBound(to: Float.self) else { return noErr }
+                mixer.render(frames: Int(frameCount), into: first)
+                for buffer in buffers.dropFirst() {
+                    buffer.mData?.assumingMemoryBound(to: Float.self).update(from: first, count: Int(frameCount))
+                }
+                return noErr
+            }
+            loopNode = node
+            engine.attach(node)
+            engine.connect(node, to: engine.mainMixerNode, format: mono)
+        } else {
+            let state = HumState(chord: chord.isEmpty ? [(1, 1)] : chord, sampleRate: rate, params: params)
+            let node = AVAudioSourceNode(format: mono) { _, _, frameCount, bufferList -> OSStatus in
+                state.render(frameCount: Int(frameCount), into: UnsafeMutableAudioBufferListPointer(bufferList))
+                return noErr
+            }
+            hum = node
+            engine.attach(node)
+            engine.connect(node, to: engine.mainMixerNode, format: mono)
+        }
         // (radio.js: the music straight to the mix, `gain.gain.value = .55`; the car-radio tone the owner
         // asked for is the host's, radio-tone.mjs, and is in the host's recordings already)
         engine.attach(music)
@@ -132,6 +168,16 @@ final class DriveAudio {
     /// Held (paused, or a race held in its count): the hum fades out.
     func setPaused(_ paused: Bool) {
         params[5] = paused ? 0 : 1
+    }
+
+    /// Whether the bank's loops play the car (else the drive's synth does).
+    var playsLoops: Bool { loops != nil }
+
+    /// The frame's car sound (DriveLoop.Output.carVoice): the loops' levels, rates and takes, the
+    /// drive's fade and the car bus, as the game's car-sound.mjs set them this frame.
+    func update(voice: CarVoice?) {
+        guard let loops, let voice else { return }
+        loops.set(voice)
     }
 
     func update(frame: DriveFrame) {

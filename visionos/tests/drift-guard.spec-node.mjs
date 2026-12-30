@@ -4138,6 +4138,43 @@ test('Bay FM\'s host is still made, updated, held and cut short as grid.js, main
   assert.ok(radio.includes("if (document.hidden) { host.cancel(); player.pause(); } else play();"), 'the page hidden cuts the line');
 });
 
+test('the car\'s own sound is still made, fed, ducked and lowered under the radio as main.js, radio.js and car-sound.mjs have it', () => {
+  // (core/car-voice.mjs runs car-sound.mjs on a stand-in graph, fed as main.js feeds it; the kit's CarLoopMixer plays the
+  // loops as sound-bank.mjs rollingEffect plays them; visionos/tests/car-voice.spec-node.mjs checks what it asks of them)
+  const core = readFileSync(new URL('../core/drive-core.mjs', import.meta.url), 'utf8');
+  const bayFm = readFileSync(new URL('../core/bay-fm.mjs', import.meta.url), 'utf8');
+  const voice = readFileSync(new URL('../core/car-voice.mjs', import.meta.url), 'utf8');
+  assert.ok(main.includes('carSound = createCarSound(audioContext, bus, { radioAudible: radio.audible });'), 'made on the game\'s bus, lowered while the radio is heard');
+  assert.ok(voice.includes("const sound = createCarSound(context, output, { wanted: null, radioAudible: () => Boolean(radioAudible()) });"), 'and so in the core');
+  assert.ok(main.includes('carSound?.duck(line || radio.onAir());'), 'stepped back under a voice on air');
+  assert.ok(main.includes("const silent = mode === 'flight' || walking.player || riding?.tram || racePaused || trainer.onBike();"), 'silent: off the cab or paused');
+  assert.ok(main.includes('carSound?.frame(silent ? null : engine, tireSound, car.grounded, wheelSpray);'), 'fed the engine, the tyres\' slide, the ground and the spray each frame');
+  assert.ok(core.includes('const heard = { tire: tireSound, grounded: car.grounded, spray: wheelSpray, duck: Boolean(bayFm?.onAir()) };')
+    && core.includes('carVoice.frame(dt, silent ? null : engine, heard);'), 'the core feeds it the same');
+  for (const line of ['tireSound = Math.max(...tires.map((t) => t.sound));', 'for (const tire of tires) wheelSpray = Math.max(wheelSpray, tire.spray);']) {
+    assert.ok(main.includes(line) && core.includes(line), `the tyres' sound and spray: ${line}`);
+  }
+  assert.equal(main.split('tireSound = wheelSpray = 0;').length - 1, 2, 'cleared as the cab is put back (recoverCab and reset: the core\'s place())');
+  const radio = read('waterfront/radio.js');
+  assert.ok(radio.includes('const songGap = createSongGap(() => performance.now() / 1000);') && bayFm.includes('const songGap = createSongGap(() => wall / 1000);'), 'the song gap on the page\'s clock');
+  assert.ok(radio.includes('const audible = () => songGap.heard({ on: enabled && !held, playing: playing && !player.paused, blocked }) || host.audible();'), 'the radio heard: music, a song on its way, or the host');
+  assert.ok(bayFm.includes('audible: () => songGap.heard({ on: enabled && !held, playing: !player.paused, blocked }) || host.audible(),'), 'the core\'s radio says the same');
+  assert.ok(radio.includes('return { duck, dip, onAir: host.onAir, hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel, audible };'), 'onAir is the host\'s');
+  assert.ok(read('waterfront/radio-host.mjs').includes('return { update, cancel, status, setHost, onAir, audible: () => Boolean(voice || live) };'), 'the host heard while its voice plays');
+  assert.ok(read('waterfront/menu-starts/grid.js').includes('pause() { audio?.radio.hold(true); },'), 'the pause holds the radio (the core\'s `held`)');
+  assert.ok(radio.includes('    songGap.restart();'), 'a new song gets the whole gap');
+  // (the loops: which clips, into which gain; how rollingEffect starts, moves and stops one, as the kit's mixer plays them)
+  const drive = read('waterfront/drive-sound.mjs'), carSound = read('waterfront/car-sound.mjs'), bankCode = read('waterfront/sound-bank.mjs');
+  assert.ok(drive.includes("this.motor = rollingEffect(ctx, this.out, 'motor');") && drive.includes("this.road = rollingEffect(ctx, this.out, 'asphalt');"), 'the drive\'s motor and road loops through its output');
+  assert.ok(carSound.includes("const spray = rollingEffect(ctx, bus, 'spray');") && carSound.includes("const boost = rollingEffect(ctx, bus, 'pressure');"), 'the spray and the NOS straight into the bus');
+  for (const line of ['src.loop = true;', 'src.playbackRate.value = rate;', 'level.gain.value = 0;', "voice.level.gain.setTargetAtTime(0, t, .025);", 'voice.src.stop(t + .15);',
+    'voice.level.gain.setTargetAtTime(gain, t, .045);', 'voice.src.playbackRate.setTargetAtTime(rate, t, .08);', 'if (!(gain > .0001)) {']) {
+    assert.ok(bankCode.includes(line), `sound-bank.mjs rollingEffect: ${line}`);
+  }
+  const mixer = readFileSync(new URL('../FogCityDriveKit/Sources/FogCityDriveKit/CarVoice.swift', import.meta.url), 'utf8');
+  assert.ok(mixer.includes('public static let stopAfter = 0.15'), 'the kit stops a faded loop .15 s on');
+});
+
 test("the road's asphalt scan is still laid, weighed and read as surface-textures.ts, city.js and street-detail.ts have it", () => {
   const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
   const surface = read('src/render/surface-textures.ts');

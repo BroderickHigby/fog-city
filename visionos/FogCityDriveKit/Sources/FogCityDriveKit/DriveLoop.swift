@@ -283,6 +283,9 @@ public final class DriveLoop {
         public var map: StreetMapView? = nil
         /// A sheet of the map the display has not had yet (DriveCore.mapSheet), once; nil else.
         public var mapSheet: StreetMapSheet? = nil
+        /// The cab's own sound for this frame (DriveCore.carVoice: the game's car-sound.mjs, after Bay
+        /// FM's host); nil from a core without it and before the first frame.
+        public var carVoice: CarVoice? = nil
     }
 
     /// How `advance` is paced: by a display's frames (the fixed-step clock runs none, one or more
@@ -388,6 +391,8 @@ public final class DriveLoop {
         /// The dashboard's street map (Step.map) and a sheet of it not shown before (Step.mapSheet).
         public var map: StreetMapView? = nil
         public var mapSheet: StreetMapSheet? = nil
+        /// The cab's own sound for this frame (Step.carVoice).
+        public var carVoice: CarVoice? = nil
     }
 
     /// Events the dashboard shows at once, not at its next tenth of a second.
@@ -1108,6 +1113,10 @@ public final class DriveLoop {
         // the game's lives as long as its page (each place is told once in a session).
         let radio = core.bayFm(dt: dt, radio: inputs.radio, running: phase != .paused)
         if let radio { radioCaption = radio.caption }
+        // The cab's own sound (core/car-voice.mjs: the game's car-sound.mjs), once a frame after the
+        // radio as main.js plays it: handed no engine while the drive is paused or held (main.js's
+        // `silent`, `racePaused`), when its drive fades out and its loops stop.
+        let carVoice = core.carVoice(dt: dt, silent: phase != .driving || hold.holdsSim)
         var hud: DriveHUD?
         hudClock += dt
         let garageMoved = hasGarage && Int(frame[.garageVersion]) != garageSeen
@@ -1197,7 +1206,7 @@ public final class DriveLoop {
                     fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
                     fans: fans, fansRead: fansRead, near: near, boarding: boarding, marks: marks, soil: soil, raceFx: raceFx,
                     parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites,
-             cableCars: cableCars, cableCrew: cableCrew, map: map, mapSheet: mapSheet)
+             cableCars: cableCars, cableCrew: cableCrew, map: map, mapSheet: mapSheet, carVoice: carVoice)
     }
 
     /// The marks the game's view changed, when the frame says they did (tyre-marks.mjs: its version).

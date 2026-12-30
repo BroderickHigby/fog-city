@@ -1032,7 +1032,9 @@ final class DriveSession {
             let pick = Double.random(in: 0..<1)
             let first: Int = runner.sync { loop in loop.core.firstSong(titles: titles, last: lastFirst, random: pick) } ?? 0
             if titles.indices.contains(first) { UserDefaults.standard.set(titles[first], forKey: AppModel.Keys.firstSong) }
-            let sound = DriveAudio(chord: runner.sync { $0.core.humChord } ?? [], tracks: tracks, first: first)
+            // the car's own loops from the sound bank, as the game's car-sound.mjs plays them
+            let carLoops: [URL?] = CarVoice.clips.map { id in manifest.audio.bank?[id].map { dir.appendingPathComponent($0) } }
+            let sound = DriveAudio(chord: runner.sync { $0.core.humChord } ?? [], tracks: tracks, first: first, carLoops: carLoops)
             // the race's start chimes: the count's three notes and Go, rendered by the game's own code
             let rate = sound.sampleRate
             let chimes = runner.sync { loop in (0...3).map { loop.core.chime(count: $0, rate: rate) } } ?? []
@@ -1646,6 +1648,7 @@ final class DriveSession {
         fadeEntity?.isEnabled = out.fade > 0.001
         if let audio {
             audio.update(frame: out.frame)
+            audio.update(voice: out.carVoice)
             audio.setPaused(!running)
             audio.setMusic(model.bayFmOn)
             // Bay FM's host: what the game's radio host asked of the audio (a line started or stopped,

@@ -310,6 +310,13 @@ public final class DriveCore {
         }
     }
 
+    /// The cab's own sound for one display frame of `dt` seconds, after bayFm (core/car-voice.mjs:
+    /// the web game's car-sound.mjs, fed as main.js feeds it): `silent` while the drive is paused or
+    /// held, as main.js hands it no engine then. Nil from a core without it.
+    public func carVoice(dt: Double, silent: Bool) -> CarVoice? {
+        CarVoice(packed: numbers("carVoice", [dt, silent ? 1 : 0]))
+    }
+
     /// The reset prompt showing now in the game's words (waterfront/reset-hint resetHintText) for a
     /// keyboard, the panel and a controller; nil while none shows.
     public func resetHintWords() -> ResetHintWords? {

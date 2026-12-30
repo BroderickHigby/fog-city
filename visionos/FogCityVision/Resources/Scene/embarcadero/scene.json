@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "79bd20a9d79987f8"
  },
- "sceneVersion": "b38077741843b965",
+ "sceneVersion": "bb076670f80761b3",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -5744,6 +5744,8 @@
    "horn": "audio/bank/horn.wav",
    "motor": "audio/bank/motor.wav",
    "asphalt": "audio/bank/asphalt.wav",
+   "pressure": "audio/bank/pressure.wav",
+   "spray": "audio/bank/spray.wav",
    "grid": "audio/bank/grid.wav",
    "reward": "audio/bank/reward.wav",
    "pickup": "audio/bank/pickup.wav",
@@ -51967,6 +51969,8 @@
   "audio/bank/horn.wav": "cde5379bd2aff2a741e1c9178a7e23dea4b72309dc8a51503f80aad074bab802",
   "audio/bank/motor.wav": "0bdb86f61ebdf7fdfa24157061c2ceaf0e14ed90da64b3d86e655e6a5d3c3471",
   "audio/bank/asphalt.wav": "9b91b66de5c0624698b398ce6432456cd9ca214a2db81d469dadd05613ebd8cf",
+  "audio/bank/pressure.wav": "e107cd286b9fa6daede871cf8ec9f994b2e66f8831f5f8996b149d65cc836397",
+  "audio/bank/spray.wav": "86057c192fb1efe96640e94dfa81cbaeada643263fe9f286c601ad0560f05727",
   "audio/bank/grid.wav": "6e7c3c2ae53d9de6f1e07ade693cdbc6ae3e8513e4abf2f21b891817eb48e280",
   "audio/bank/reward.wav": "f18a7f9a8c00473b4670f6d4650f2e6f4c4ad7f93da3fa7b06f631e6f40b0509",
   "audio/bank/pickup.wav": "9111a37d755208858f53d776e88607f2d746a6061390a1f96950807b3b122e6d",

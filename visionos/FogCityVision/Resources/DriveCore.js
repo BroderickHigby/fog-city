@@ -73,7 +73,7 @@ var FogCityDriveCore = (function(exports) {
 		if (y < 0) return -1.5707963267948966;
 		return 0;
 	}
-	function clamp$24(v, lo, hi) {
+	function clamp$26(v, lo, hi) {
 		return v < lo ? lo : v > hi ? hi : v;
 	}
 	/** Move v toward target by at most maxDelta. */
@@ -132,7 +132,7 @@ var FogCityDriveCore = (function(exports) {
 		from: 9,
 		gone: 22
 	});
-	var rearPivot = (v) => REAR_AXLE.behind * clamp$24((REAR_AXLE.gone - Math.abs(v)) / (REAR_AXLE.gone - REAR_AXLE.from), 0, 1);
+	var rearPivot = (v) => REAR_AXLE.behind * clamp$26((REAR_AXLE.gone - Math.abs(v)) / (REAR_AXLE.gone - REAR_AXLE.from), 0, 1);
 	/** One signed pedal step: opposite throttle brakes first; a tiny crawl cannot lock reverse. */
 	function referenceDriveSpeed(speed, throttle, brake, dt, kickdown = false, quickReverse = false, arcadeCab = false) {
 		if (speed * throttle < 0 && Math.abs(speed) < .05) speed = 0;
@@ -156,7 +156,7 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function stepReferenceDriving(c, input, traction = 1, gravityX = 0, gravityZ = 0, version = 19, contact) {
 		let heading = c.heading, speed = c.speed, lateral = c.lateral, yawRate = c.yawRate, steer = c.steer, grip = c.grip, dx = 0, dz = 0;
-		const mu = clamp$24(traction, 0, 1), drift = version >= 24;
+		const mu = clamp$26(traction, 0, 1), drift = version >= 24;
 		const arcade = contact?.arcadeCab === true, roadTyres = arcade && contact?.roadTyres === true;
 		const quick = contact?.quick, turnIn = quick?.turnIn ?? 1;
 		const front = contact ? contact.capacity[0] + contact.capacity[1] : 0;
@@ -176,7 +176,7 @@ var FogCityDriveCore = (function(exports) {
 			const recovery = arcade && !handbrake ? Math.max(slipDemand, .87 * reverseSteer) : 0;
 			const longitudinalLimit = recovery > 0 ? tireLimit * Math.sqrt(1 - recovery * recovery) : tireLimit;
 			if (Math.abs(tireAcceleration) > longitudinalLimit) {
-				tireAcceleration = clamp$24(tireAcceleration, -longitudinalLimit, longitudinalLimit);
+				tireAcceleration = clamp$26(tireAcceleration, -longitudinalLimit, longitudinalLimit);
 				next = forward + (tireAcceleration - REFERENCE_DRIVE.drag * forward * Math.abs(forward)) * H$2;
 			}
 			if (contact && (pedal > 0 || forward * input.throttle < 0) && forward * tireAcceleration < 0) {
@@ -222,20 +222,20 @@ var FogCityDriveCore = (function(exports) {
 			steer += (input.steer * (lock + .13 * reverseTurn) - steer) * STEER_RESPONSE$1 * (arcade ? 1.85 * turnIn : 1);
 			const slipRatio = Math.min(1, Math.abs(sideways) / Math.max(2, Math.abs(forward) * .18));
 			const yawLimit = (arcade && !handbrake ? Math.min(steeringGrip * (roadTyres ? (1 + ARCADE_CORNER.hold) * turnGrip + .72 * reverseTurn : cornerGain), lateralGrip * (.94 - .4 * slipRatio)) : steeringGrip * (arcade ? 1.38 : 1)) / Math.max(2, Math.abs(next));
-			const targetYaw = clamp$24(next * dtan(steer) / REFERENCE_DRIVE.wheelbase, -yawLimit, yawLimit);
+			const targetYaw = clamp$26(next * dtan(steer) / REFERENCE_DRIVE.wheelbase, -yawLimit, yawLimit);
 			if (kick) {
 				const side = (input.steer < 0 ? -1 : 1) * (next < 0 ? -1 : 1), gap = side * yawLimit - yawRate;
 				if (gap * side > 0) yawRate += side * Math.min(gap * side, REFERENCE_DRIVE.handbrakeKick);
 			}
 			const yawStep = steeringGrip * .65 * turnIn * H$2;
-			yawRate += clamp$24((targetYaw - yawRate) * YAW_RESPONSE$1 * (arcade ? 2.05 * turnIn : 1), -yawStep, yawStep);
+			yawRate += clamp$26((targetYaw - yawRate) * YAW_RESPONSE$1 * (arcade ? 2.05 * turnIn : 1), -yawStep, yawStep);
 			heading = wrapAngle$1(heading + yawRate * H$2);
 			const nfx = dsin(heading), nfz = -dcos(heading), nrx = -nfz, nrz = nfx;
 			const worldX = fx * next + rx * sideways, worldZ = fz * next + rz * sideways;
 			speed = worldX * nfx + worldZ * nfz;
 			const slip = worldX * nrx + worldZ * nrz;
 			const response = arcade && !handbrake ? TIRE_RESPONSE$1 * 3.2 * turnIn : TIRE_RESPONSE$1;
-			lateral = slip + clamp$24(-slip * response, -lateralGrip * H$2, lateralGrip * H$2);
+			lateral = slip + clamp$26(-slip * response, -lateralGrip * H$2, lateralGrip * H$2);
 			const vx = nfx * speed + nrx * lateral + gravityX * H$2, vz = nfz * speed + nrz * lateral + gravityZ * H$2;
 			speed = vx * nfx + vz * nfz;
 			lateral = vx * nrx + vz * nrz;
@@ -323,7 +323,7 @@ var FogCityDriveCore = (function(exports) {
 	function stepRaceDriving(c, input, traction, gravityX, gravityZ, contact, race) {
 		if (race.drift && c.speed >= RACE_DRIFT.minSpeed) return stepRaceDrift(c, input, traction, gravityX, gravityZ, contact, race, race.drift);
 		let heading = c.heading, speed = c.speed, lateral = c.lateral, yawRate = c.yawRate, steer = c.steer, grip = c.grip, dx = 0, dz = 0;
-		const mu = clamp$24(traction, 0, 1);
+		const mu = clamp$26(traction, 0, 1);
 		const cap = contact.capacity;
 		const front = cap[0] + cap[1], rear = cap[2] + cap[3], total = front + rear;
 		const staticAxle = REFERENCE_DRIVE.grip / 2;
@@ -362,7 +362,7 @@ var FogCityDriveCore = (function(exports) {
 				if (!reverse && race.steerCut) pull *= 1 - race.steerCut * steering;
 				if (!reverse && race.top !== void 0) {
 					const top = race.top + 2.5 * Math.max(0, race.kick ?? 0);
-					const fade = clamp$24((top - magnitude) / 8, 0, 1), under = Math.min(magnitude, top), hold = REFERENCE_DRIVE.rolling + REFERENCE_DRIVE.drag * under * under;
+					const fade = clamp$26((top - magnitude) / 8, 0, 1), under = Math.min(magnitude, top), hold = REFERENCE_DRIVE.rolling + REFERENCE_DRIVE.drag * under * under;
 					pull = pull * fade + Math.min(pull, hold * Math.abs(input.throttle)) * (1 - fade);
 				}
 				next = (reverse ? -1 : 1) * Math.min(Math.max(ceiling, rolled), rolled + pull * H$1);
@@ -383,14 +383,14 @@ var FogCityDriveCore = (function(exports) {
 			const lock = datan(turn / Math.max(next * next, turn / dtan(REFERENCE_DRIVE.steerLock)));
 			steer += (input.steer * (lock + .13 * reverseTurn) - steer) * STEER_RESPONSE * race.steer;
 			const yawLimit = Math.min(race.maxYaw, available * frontShare / Math.max(2, Math.abs(next)));
-			const targetYaw = clamp$24(next * dtan(steer) / REFERENCE_DRIVE.wheelbase, -yawLimit, yawLimit);
+			const targetYaw = clamp$26(next * dtan(steer) / REFERENCE_DRIVE.wheelbase, -yawLimit, yawLimit);
 			if (kick) {
 				const side = (input.steer < 0 ? -1 : 1) * (next < 0 ? -1 : 1), gap = side * yawLimit - yawRate;
 				if (gap * side > 0) yawRate += side * Math.min(gap * side, HANDBRAKE_KICK);
 			}
 			const yawStep = race.yawAccel * frontShare * H$1;
-			yawRate += clamp$24((targetYaw - yawRate) * YAW_RESPONSE * race.yaw, -yawStep, yawStep);
-			if (!handbrake) yawRate = clamp$24(yawRate, -race.maxYaw, race.maxYaw);
+			yawRate += clamp$26((targetYaw - yawRate) * YAW_RESPONSE * race.yaw, -yawStep, yawStep);
+			if (!handbrake) yawRate = clamp$26(yawRate, -race.maxYaw, race.maxYaw);
 			heading = wrapAngle$1(heading + yawRate * H$1);
 			const nfx = dsin(heading), nfz = -dcos(heading), nrx = -nfz, nrz = nfx;
 			const worldX = fx * next + rx * sideways, worldZ = fz * next + rz * sideways;
@@ -400,7 +400,7 @@ var FogCityDriveCore = (function(exports) {
 			const scrub = pedal > 0 && !handbrake ? latLimit * .6 * Math.min(1, Math.abs(slip) / Math.max(1, magnitude)) * Math.min(1, pedal) : 0;
 			const hold = Math.max(available, scrub) * RACE_LATERAL_MARGIN * (.55 + .45 * grip) * tail;
 			const pathCap = Math.min(hold, Math.max(2.4, Math.sqrt(speed * speed + slip * slip) * race.maxYaw));
-			lateral = slip + clamp$24(-slip * TIRE_RESPONSE * race.tire * (1 + 1.5 * turnsIn), -pathCap * H$1, pathCap * H$1);
+			lateral = slip + clamp$26(-slip * TIRE_RESPONSE * race.tire * (1 + 1.5 * turnsIn), -pathCap * H$1, pathCap * H$1);
 			const v0x = fx * forward + rx * sideways, v0z = fz * forward + rz * sideways;
 			const v1x = nfx * speed + nrx * lateral, v1z = nfz * speed + nrz * lateral;
 			const w0 = v0x * v0x + v0z * v0z, w1 = v1x * v1x + v1z * v1z;
@@ -463,13 +463,13 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function stepRaceDrift(c, input, traction, gravityX, gravityZ, contact, race, drift) {
 		let heading = c.heading, speed = c.speed, lateral = c.lateral, yawRate = c.yawRate, steer = c.steer, grip = c.grip, dx = 0, dz = 0;
-		const mu = clamp$24(traction, 0, 1);
+		const mu = clamp$26(traction, 0, 1);
 		const cap = contact.capacity;
 		const load = Math.min(1, mu / AXLE_FULL, (cap[0] + cap[1] + cap[2] + cap[3]) / (AXLE_FULL * REFERENCE_DRIVE.grip));
 		const brakeLimit = race.brake * load;
 		const driveLimit = (race.drive ?? race.brake) * load;
 		const side = drift.side < 0 ? -1 : 1;
-		const throttle = clamp$24(input.throttle, 0, 1);
+		const throttle = clamp$26(input.throttle, 0, 1);
 		const bite = Math.min(1, load / .5);
 		for (let i = 0; i < 2; i++) {
 			const v0 = Math.sqrt(speed * speed + lateral * lateral);
@@ -479,19 +479,19 @@ var FogCityDriveCore = (function(exports) {
 			const age = drift.age + (i + 1) * H$1;
 			let along = throttle * RACE_DRIFT.holdAccel + (1 - throttle) * RACE_DRIFT.coastAccel;
 			if (!drift.exit) along -= RACE_DRIFT.deepScrub * Math.max(0, beta - RACE_DRIFT.centred);
-			if (input.brake > 0) along -= clamp$24(input.brake, 0, 1) * brakeLimit * RACE_DRIFT.brakeShare;
+			if (input.brake > 0) along -= clamp$26(input.brake, 0, 1) * brakeLimit * RACE_DRIFT.brakeShare;
 			along += gravityX * cx + gravityZ * cz;
 			let v = Math.max(0, v0 + along * H$1);
 			if (input.brake <= 0 && input.throttle >= 0) v = pushed(v, 0, driveLimit, race);
 			v = Math.min(race.maxSpeed, v);
 			const latLimit = raceLateral(race, v) * load * (race.lateralScale ?? 1);
-			const aLat = Math.min((race.turnCap ?? 22) * .98, latLimit * clamp$24(drift.line, 0, 1.5), Math.max(2, v) * race.maxYaw * .98);
+			const aLat = Math.min((race.turnCap ?? 22) * .98, latLimit * clamp$26(drift.line, 0, 1.5), Math.max(2, v) * race.maxYaw * .98);
 			const sideways = gravityX * -cz + gravityZ * cx;
 			const chiRate = (side * aLat + sideways) / Math.max(2, v);
 			const target = drift.exit ? 0 : drift.slip;
 			const most = drift.exit ? RACE_DRIFT.exitRate : age < .6 ? RACE_DRIFT.entryRate * Math.min(1, age / RACE_DRIFT.kickRamp) : RACE_DRIFT.holdRate;
 			const swing = race.driftIn ?? 1;
-			const rate = clamp$24((target - beta) * (drift.exit ? RACE_DRIFT.exitGain : RACE_DRIFT.holdGain) * swing, -most * swing, most * swing) * bite;
+			const rate = clamp$26((target - beta) * (drift.exit ? RACE_DRIFT.exitGain : RACE_DRIFT.holdGain) * swing, -most * swing, most * swing) * bite;
 			const betaNext = beta + rate * H$1;
 			const chiNext = wrapAngle$1(chi + chiRate * H$1);
 			heading = wrapAngle$1(chiNext + side * betaNext);
@@ -506,7 +506,7 @@ var FogCityDriveCore = (function(exports) {
 				dz -= race.driftPivot * (dcos(was) - dcos(heading));
 			}
 			const lock = REFERENCE_DRIVE.steerLock;
-			const want = clamp$24(-side * betaNext * RACE_DRIFT.counter + input.steer * .1, -lock, lock);
+			const want = clamp$26(-side * betaNext * RACE_DRIFT.counter + input.steer * .1, -lock, lock);
 			steer += (want - steer) * STEER_RESPONSE * race.steer;
 			grip = Math.min(1, grip + 3.2 * H$1);
 		}
@@ -1321,7 +1321,7 @@ var FogCityDriveCore = (function(exports) {
 			tx: 0,
 			tz: -1
 		};
-		const t = clamp$24(s, 0, p.len);
+		const t = clamp$26(s, 0, p.len);
 		let lo = 0;
 		let hi = n - 1;
 		while (hi - lo > 1) {
@@ -1355,7 +1355,7 @@ var FogCityDriveCore = (function(exports) {
 			const ez = p.zs[i + 1] - az;
 			const l2 = ex * ex + ez * ez;
 			let t = l2 > 0 ? ((x - ax) * ex + (z - az) * ez) / l2 : 0;
-			t = clamp$24(t, 0, 1);
+			t = clamp$26(t, 0, 1);
 			const px = ax + ex * t;
 			const pz = az + ez * t;
 			const dist = Math.sqrt((x - px) * (x - px) + (z - pz) * (z - pz));
@@ -1440,13 +1440,13 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** The part of a path between arc lengths s0 and s1 (kept at least minLen long, centred, when it would vanish). */
 	function subPath(p, s0, s1, minLen = .3) {
-		let a = clamp$24(s0, 0, p.len);
-		let b = clamp$24(s1, 0, p.len);
+		let a = clamp$26(s0, 0, p.len);
+		let b = clamp$26(s1, 0, p.len);
 		if (b - a < minLen) {
-			const mid = clamp$24((a + b) / 2, 0, p.len);
+			const mid = clamp$26((a + b) / 2, 0, p.len);
 			const h = Math.min(minLen, p.len) / 2;
-			a = clamp$24(mid - h, 0, p.len);
-			b = clamp$24(mid + h, 0, p.len);
+			a = clamp$26(mid - h, 0, p.len);
+			b = clamp$26(mid + h, 0, p.len);
 		}
 		const xs = [];
 		const zs = [];
@@ -1678,7 +1678,7 @@ var FogCityDriveCore = (function(exports) {
 			n.bearings = dirs.map(([dx, dz]) => datan2(dx, -dz));
 			if (inc.length >= 3) {
 				n.radius = Math.min(15, halfW + 1.5);
-				n.stopM = (halfW + 2 + KEEP_RIGHT_M + WALK_CLEARANCE_M) * clamp$24(sharp, 1, 1.5) + 1;
+				n.stopM = (halfW + 2 + KEEP_RIGHT_M + WALK_CLEARANCE_M) * clamp$26(sharp, 1, 1.5) + 1;
 			} else if (inc.length === 2) {
 				const [ax, az] = dirs[0];
 				const [bx, bz] = dirs[1];
@@ -3007,7 +3007,7 @@ var FogCityDriveCore = (function(exports) {
 		const j = (1 + restitution) * -vn / inv;
 		const tx = -nz;
 		const tz = nx;
-		const jt = clamp$24(-(rvx * tx + rvz * tz) / inv, -CAR.bodyFriction * j, CAR.bodyFriction * j);
+		const jt = clamp$26(-(rvx * tx + rvz * tz) / inv, -CAR.bodyFriction * j, CAR.bodyFriction * j);
 		const jx = j * nx + jt * tx;
 		const jz = j * nz + jt * tz;
 		const px = circle.x + nx * circle.r;
@@ -3055,7 +3055,7 @@ var FogCityDriveCore = (function(exports) {
 		const j = (1 + restitution) * -vn / inv;
 		const tx = -nz;
 		const tz = nx;
-		const jt = clamp$24(-(rvx * tx + rvz * tz) / inv, -friction * j, friction * j);
+		const jt = clamp$26(-(rvx * tx + rvz * tz) / inv, -friction * j, friction * j);
 		const jx = j * nx + jt * tx;
 		const jz = j * nz + jt * tz;
 		const kick = spinKick(self.mass, self.k2, g.x - self.x, g.z - self.z, jx, jz);
@@ -3093,7 +3093,7 @@ var FogCityDriveCore = (function(exports) {
 	* gives it (a point's velocity from yaw rate w is w * (-oz, ox)), scaled by CAR.spinGain and capped.
 	*/
 	function spinKick(mass, k2, ox, oz, jx, jz, most = CAR.maxSpinKick) {
-		return clamp$24(CAR.spinGain * (-oz * jx + ox * jz) / (mass * k2), -most, most);
+		return clamp$26(CAR.spinGain * (-oz * jx + ox * jz) / (mass * k2), -most, most);
 	}
 	/** The car's collision rectangle. */
 	function carBox(c) {
@@ -3235,7 +3235,7 @@ var FogCityDriveCore = (function(exports) {
 			const drive = thr0 > 0 && speed >= -.1 ? thr0 * Math.min(CAR.accel, CAR.powerPerKg / Math.max(absV, 1)) : 0;
 			const longUse = Math.min(muG, Math.max(pedal * CAR.brakeDecel, drive));
 			const latBudget = Math.sqrt(Math.max(0, muG * muG - longUse * longUse));
-			const transfer = clamp$24(CAR.weightTransfer * (pedal * Math.min(CAR.brakeDecel, muG) - drive) / G, -CAR.maxTransfer, CAR.maxTransfer);
+			const transfer = clamp$26(CAR.weightTransfer * (pedal * Math.min(CAR.brakeDecel, muG) - drive) / G, -CAR.maxTransfer, CAR.maxTransfer);
 			const frontGrip = latBudget * (1 + transfer);
 			const rearGrip = latBudget * (1 - transfer);
 			let drifting = false;
@@ -3256,7 +3256,7 @@ var FogCityDriveCore = (function(exports) {
 				const want = kin * (1 + CAR.driftYawBoost * slip);
 				const wantAbs = want < 0 ? -want : want;
 				scrub = wantAbs > lim ? CAR.understeerScrub * (wantAbs - lim) / wantAbs : 0;
-				let target = clamp$24(want, -lim, lim);
+				let target = clamp$26(want, -lim, lim);
 				if (speed > 1 && slip > 0) target += CAR.stability * slip * datan2(lateral, speed);
 				yawRate += (target - yawRate) * Math.min(1, CAR.yawResponse * DT);
 			} else yawRate -= yawRate * .5 * DT;
@@ -3274,7 +3274,7 @@ var FogCityDriveCore = (function(exports) {
 				let engine = 0;
 				const brake = Math.min(muG, pedal * CAR.brakeDecel) + (drifting ? CAR.handbrakeDecel * input.brake * mu : 0);
 				if (thr > 0 && speed >= -.1) engine += Math.min(drive, muG);
-				else if (thr < 0 && speed <= .1) engine -= CAR.reverseAccel * -thr * clamp$24((CAR.maxReverse + speed) / (CAR.maxReverse * .5), 0, 1);
+				else if (thr < 0 && speed <= .1) engine -= CAR.reverseAccel * -thr * clamp$26((CAR.maxReverse + speed) / (CAR.maxReverse * .5), 0, 1);
 				const sF = g0.slopeF;
 				const gravF = -G * sF / Math.sqrt(1 + sF * sF);
 				speed += (engine + gravF) * DT;
@@ -3301,14 +3301,14 @@ var FogCityDriveCore = (function(exports) {
 			}
 		}
 		const rigid = Boolean(tireContact?.race) || Boolean(tireContact?.quick);
-		speed = clamp$24(speed, -15, rigid ? CAR.quickCap : CAR.speedCap);
+		speed = clamp$26(speed, -15, rigid ? CAR.quickCap : CAR.speedCap);
 		let x = c.x;
 		let z = c.z;
 		vx = speed * fx + lateral * rx;
 		vz = speed * fz + lateral * rz;
 		const moveVx = reference ? reference.dx / DT : vx, moveVz = reference ? reference.dz / DT : vz;
 		const travel = Math.sqrt(moveVx * moveVx + moveVz * moveVz) * DT;
-		const n = clamp$24(Math.ceil(travel / (rigid && travel > .6 ? .15 : .3)), 1, 8);
+		const n = clamp$26(Math.ceil(travel / (rigid && travel > .6 ? .15 : .3)), 1, 8);
 		const colY = c.y + ROOF_STEP_M;
 		const topY = c.y + dimensions.bodyHeight;
 		const ref = {
@@ -3505,7 +3505,7 @@ var FogCityDriveCore = (function(exports) {
 						if (race && body.breakSpeed !== void 0) {
 							vx = h.vx;
 							vz = h.vz;
-							yawRate += clamp$24(h.kick, -RACE_CONTACT.propKick, RACE_CONTACT.propKick);
+							yawRate += clamp$26(h.kick, -RACE_CONTACT.propKick, RACE_CONTACT.propKick);
 						} else if (race && nx * fx + nz * fz < -RACE_CONTACT.rearCos && h.contact.j > 1e-9) {
 							const k = Math.min(1, RACE_CONTACT.rearPass * -vn * body.mass / h.contact.j);
 							vx += (h.vx - vx) * k;
@@ -3529,7 +3529,7 @@ var FogCityDriveCore = (function(exports) {
 						} else {
 							vx = h.vx;
 							vz = h.vz;
-							yawRate += race ? clamp$24(h.kick, -RACE_CONTACT.bodyKick, RACE_CONTACT.bodyKick) : h.kick;
+							yawRate += race ? clamp$26(h.kick, -RACE_CONTACT.bodyKick, RACE_CONTACT.bodyKick) : h.kick;
 						}
 						contacts.push(box ? {
 							...h.contact,
@@ -3550,7 +3550,7 @@ var FogCityDriveCore = (function(exports) {
 				}
 				if (!res.person) scrape += -vn;
 				const glancing = race && !res.person && sinIn < RACE_CONTACT.glancingSin;
-				const soft = slip > 0 && !res.person && sinIn > RACE_CONTACT.steepSin && -vn > .8 ? clamp$24(.35 - (-vn - 3) * .05, 0, .35) : 0;
+				const soft = slip > 0 && !res.person && sinIn > RACE_CONTACT.steepSin && -vn > .8 ? clamp$26(.35 - (-vn - 3) * .05, 0, .35) : 0;
 				const e = glancing ? 0 : -vn > CAR.restitutionMin ? CAR.restitution : soft;
 				const tx = vx - vn * res.nx;
 				const tz = vz - vn * res.nz;
@@ -3570,7 +3570,7 @@ var FogCityDriveCore = (function(exports) {
 				const turnBy = beside ? delta * SLIP.align : race && light ? delta * Math.min(1, DT / RACE_CONTACT.alignSeconds) : delta;
 				const most = beside ? SLIP.turn : CAR.wallAlign * DT;
 				if (beside && yawRate * delta < 0) yawRate = 0;
-				const aligned = wrapAngle$1(heading + clamp$24(turnBy, -most, most));
+				const aligned = wrapAngle$1(heading + clamp$26(turnBy, -most, most));
 				if ((delta < 0 ? -delta : delta) < 1.2 && !boxCrossedWall(world, {
 					x,
 					z,
@@ -5452,7 +5452,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/journey.mjs
-	var clamp$23 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var clamp$25 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	var angle$3 = (v) => Math.atan2(Math.sin(v), Math.cos(v));
 	function advanceCab(world, car, input, obstacles = [], contacts = [], traction = 1, dimensions, tireContact, rideSurface) {
 		return stepCar(world, car, input, obstacles, traction, contacts, dimensions, 28, tireContact, rideSurface);
@@ -5610,7 +5610,7 @@ var FogCityDriveCore = (function(exports) {
 	var CURB_BRAKE = 2.1;
 	function tourInput(route, car, projection, stop, cruiseSpeed = 17, laneOffset) {
 		const s = projection.s, velocity = Math.max(0, car.speed);
-		const look = clamp$23(4 + velocity * .62, 4, 16);
+		const look = clamp$25(4 + velocity * .62, 4, 16);
 		let speedLimit = cruiseSpeed;
 		for (const distance of [
 			4,
@@ -5622,7 +5622,7 @@ var FogCityDriveCore = (function(exports) {
 		]) {
 			const turn = Math.abs(angle$3(route.at(s + distance + 3).heading - route.at(s + Math.max(0, distance - 8)).heading));
 			if (turn > .2 || turn > .04 && besideParkedRow(route, s + distance, laneOffset)) {
-				const cornerSpeed = clamp$23(7 / Math.sqrt(turn + .12), 3.5, 17.5);
+				const cornerSpeed = clamp$25(7 / Math.sqrt(turn + .12), 3.5, 17.5);
 				speedLimit = Math.min(speedLimit, Math.sqrt(cornerSpeed ** 2 + 2 * TOUR_BRAKE * Math.max(0, distance - 11)));
 			}
 		}
@@ -5630,7 +5630,7 @@ var FogCityDriveCore = (function(exports) {
 		const remaining = destination.s - s;
 		const lane = laneOffset ?? route.lane(s);
 		const curb = route.nearest(destination.x, destination.z).d;
-		const near = clamp$23(1 - remaining / 34, 0, 1);
+		const near = clamp$25(1 - remaining / 34, 0, 1);
 		const offset = lane + (curb - lane) * near;
 		const bend = angle$3(route.at(s + look + 4).heading - route.at(s).heading);
 		const reach = look + (bend * offset > 0 ? 2 * Math.abs(offset) * Math.tan(Math.min(Math.abs(bend), 1.57) / 2) : 0);
@@ -5638,7 +5638,7 @@ var FogCityDriveCore = (function(exports) {
 		const dx = target.x - car.x, dz = target.z - car.z;
 		const bearing = Math.atan2(dx, -dz);
 		const error = angle$3(bearing - car.heading);
-		const steer = clamp$23(error * (2.1 + velocity * .18) - car.yawRate * .36, -1, 1);
+		const steer = clamp$25(error * (2.1 + velocity * .18) - car.yawRate * .36, -1, 1);
 		const distance = Math.hypot(destination.x - car.x, destination.z - car.z);
 		if (remaining < 75) speedLimit = Math.min(speedLimit, Math.sqrt(2 * (stop?.kind ? TOUR_BRAKE : CURB_BRAKE) * Math.max(0, distance - 1)));
 		if (stop && !stop.kind && cruiseSpeed > 0 && remaining < -.8 && distance > 2.9 && dx * Math.sin(car.heading) - dz * Math.cos(car.heading) < -1) {
@@ -5646,15 +5646,15 @@ var FogCityDriveCore = (function(exports) {
 			return {
 				throttle: car.speed > -1.55 ? -.45 : 0,
 				brake: car.speed > .7 ? 1 : 0,
-				steer: clamp$23(-reverseError * 1.6, -1, 1),
+				steer: clamp$25(-reverseError * 1.6, -1, 1),
 				actions: 0
 			};
 		}
 		if (distance < 1.8 || remaining < -.8) speedLimit = 0;
 		if (Math.abs(error) > .85) speedLimit = Math.min(speedLimit, 4);
 		return {
-			throttle: clamp$23((speedLimit - velocity) * .55, 0, 1),
-			brake: speedLimit === 0 ? 1 : clamp$23((velocity - speedLimit) * .32, 0, 1),
+			throttle: clamp$25((speedLimit - velocity) * .55, 0, 1),
+			brake: speedLimit === 0 ? 1 : clamp$25((velocity - speedLimit) * .32, 0, 1),
 			steer,
 			actions: 0
 		};
@@ -9779,7 +9779,7 @@ var FogCityDriveCore = (function(exports) {
 		again: .6
 	});
 	var G$3 = 9.81;
-	var clamp$22 = (v, m) => Math.max(-m, Math.min(m, v));
+	var clamp$24 = (v, m) => Math.max(-m, Math.min(m, v));
 	/** How this jump comes down: { bank, dip, and the slide it leaves with and lands in: from, slide }, rad. The same lip at the same speed gives the same landing. */
 	function crooked(car, t) {
 		const chance = (n) => {
@@ -9787,13 +9787,13 @@ var FogCityDriveCore = (function(exports) {
 			return v - Math.floor(v);
 		};
 		const long = Math.min(1, t / FLIGHT.full), pick = ([a, b], n) => a + (b - a) * chance(n);
-		const turning = clamp$22((car.yawRate ?? 0) * t * FLIGHT.carry, FLIGHT.carryMost);
+		const turning = clamp$24((car.yawRate ?? 0) * t * FLIGHT.carry, FLIGHT.carryMost);
 		const side = Math.abs(turning) > .02 ? Math.sign(turning) : chance(1) < .5 ? -1 : 1;
 		const slide = Math.atan2(car.lateral, Math.max(1, Math.abs(car.speed))), more = (turning + side * pick(FLIGHT.aside, 3) * long) * Math.min(1, FLIGHT.calm / Math.max(1, Math.abs(car.speed)));
 		return {
 			bank: -side * pick(FLIGHT.bank, 2) * long,
 			from: slide,
-			slide: clamp$22(slide - more, FLIGHT.slide),
+			slide: clamp$24(slide - more, FLIGHT.slide),
 			dip: (chance(4) * 2 - 1) * FLIGHT.dip * long
 		};
 	}
@@ -9857,12 +9857,12 @@ var FogCityDriveCore = (function(exports) {
 		const path = Math.atan2(vy, Math.max(8, Math.abs(car.speed))) * Math.sign(car.speed || 1) * FLIGHT.arc;
 		const wantPitch = (road ? path + (road.pitch + (air.big ? -FLIGHT.flare : FLIGHT.flare) - path) * near : path) + (air.crook?.dip ?? 0) * near, wantRoll = (road ? road.roll * near : 0) + (air.crook?.bank ?? 0);
 		const quick = Math.max(FLIGHT.quick, 3 / Math.max(.1, t));
-		const toward = (now, rate, want) => clamp$22(rate + (quick * quick * (want - now) - 2 * quick * rate) * dt, FLIGHT.most);
+		const toward = (now, rate, want) => clamp$24(rate + (quick * quick * (want - now) - 2 * quick * rate) * dt, FLIGHT.most);
 		const pitchRate = toward(car.pitch, air.pitchRate, wantPitch), rollRate = toward(car.roll, air.rollRate, wantRoll);
 		let pitch = car.pitch + pitchRate * dt, roll = car.roll + rollRate * dt;
 		let deep = sunk(car, ground, pitch, roll);
 		if (deep > FLIGHT.give && air.t > .15) {
-			const here = roadUnder(ground, car.x, car.z, car.heading), slam = (d) => clamp$22(d, FLIGHT.slam * dt);
+			const here = roadUnder(ground, car.x, car.z, car.heading), slam = (d) => clamp$24(d, FLIGHT.slam * dt);
 			pitch += slam(here.pitch - pitch);
 			roll += slam(here.roll - roll);
 			deep = sunk(car, ground, pitch, roll);
@@ -10508,7 +10508,7 @@ var FogCityDriveCore = (function(exports) {
 	var rollArm = .45;
 	var pitchArm = .5;
 	var limitAcceleration = (value) => Math.max(-1.6 * gravity, Math.min(1.6 * gravity, value));
-	var clamp$21 = (value, limit) => Math.max(-limit, Math.min(limit, value));
+	var clamp$23 = (value, limit) => Math.max(-limit, Math.min(limit, value));
 	var planeLimit = [
 		4,
 		2,
@@ -10530,9 +10530,9 @@ var FogCityDriveCore = (function(exports) {
 		if (!before || !(dt > 0) || !car.grounded || !before.grounded) return null;
 		if (!before.pitch && !before.roll && !before.speed && !before.lateral) return null;
 		return [
-			clamp$21((car.y - before.y) / dt, planeLimit[0]),
-			clamp$21((car.pitch - before.pitch) / dt, planeLimit[1]),
-			clamp$21((before.roll - car.roll) / dt, planeLimit[2])
+			clamp$23((car.y - before.y) / dt, planeLimit[0]),
+			clamp$23((car.pitch - before.pitch) / dt, planeLimit[1]),
+			clamp$23((before.roll - car.roll) / dt, planeLimit[2])
 		];
 	}
 	var terrainLag = (t, k) => -(t[3 * k + 1] + 3 * follow$2 * t[3 * k]);
@@ -18196,7 +18196,7 @@ var FogCityDriveCore = (function(exports) {
 		"hydrant"
 	]);
 	var knockMass = (kind) => weightOf(kind).kg;
-	var clamp$20 = (v, a, b) => Math.max(a, Math.min(b, v));
+	var clamp$22 = (v, a, b) => Math.max(a, Math.min(b, v));
 	/** A steady number in [-1, 1) from a key: how one part scatters differently from the next. */
 	function scatter(key, n) {
 		let h = 2166136261 ^ n;
@@ -18297,8 +18297,8 @@ var FogCityDriveCore = (function(exports) {
 			if (tf === Infinity && tr === Infinity) return null;
 			let nx, nz, aside = 0;
 			if (tf <= tr) {
-				const heavy = clamp$20((s.kg - KNOCK.lightKg) / (KNOCK.heavyKg - KNOCK.lightKg), 0, 1);
-				const off = clamp$20(across / CAR.halfWidth, -1, 1);
+				const heavy = clamp$22((s.kg - KNOCK.lightKg) / (KNOCK.heavyKg - KNOCK.lightKg), 0, 1);
+				const off = clamp$22(across / CAR.halfWidth, -1, 1);
 				nx = fx * sf;
 				nz = fz * sf;
 				aside = sr * Math.max(KNOCK.sideLeast * (1 - .35 * heavy), Math.abs(off)) * (KNOCK.shed + (KNOCK.shedHeavy - KNOCK.shed) * heavy);
@@ -18307,8 +18307,8 @@ var FogCityDriveCore = (function(exports) {
 				nz = rz * sr;
 			}
 			const [low, high] = span$1(s);
-			const height = clamp$20(s.floor + KNOCK.bumper, low + .02, Math.max(low + .02, high - .02));
-			const pa = clamp$20(along, -CAR.halfLength, CAR.halfLength), pc = clamp$20(across, -CAR.halfWidth, CAR.halfWidth);
+			const height = clamp$22(s.floor + KNOCK.bumper, low + .02, Math.max(low + .02, high - .02));
+			const pa = clamp$22(along, -CAR.halfLength, CAR.halfLength), pc = clamp$22(across, -CAR.halfWidth, CAR.halfWidth);
 			const px = car.x + fx * pa + rx * pc, pz = car.z + fz * pa + rz * pc;
 			const ax = px - s.x, ay = height - s.y, az = pz - s.z;
 			const [ux, , uz] = velocityAt(s, ax, ay, az);
@@ -18393,7 +18393,7 @@ var FogCityDriveCore = (function(exports) {
 				const y = floor(s.x, s.z);
 				s.home ??= y;
 				if (Math.abs(y - s.home) > .07) s.over = 0;
-				else s.over ??= clamp$20(s.floor - y, -.4, .4);
+				else s.over ??= clamp$22(s.floor - y, -.4, .4);
 				if (Number.isFinite(y) && y + s.over < s.floor + .35) ground = y + s.over;
 			}
 			moveBody(s, dt, ground);
@@ -18424,7 +18424,7 @@ var FogCityDriveCore = (function(exports) {
 					const dx = f.x - s.x, dz = f.z - s.z, d = Math.hypot(dx, dz) || 1, nx = dx / d, nz = dz / d;
 					const vn = s.vx * nx + s.vz * nz;
 					if (vn < 1 || d > f.r + reach$3(s, nx, nz) || span$1(s)[0] > (it.y ?? 0) + 1) continue;
-					const other = free(it), ay = clamp$20(s.y, other.floor + .1, other.floor + 2 * other.half[1]) - other.y;
+					const other = free(it), ay = clamp$22(s.y, other.floor + .1, other.floor + 2 * other.half[1]) - other.y;
 					const j = 1.1 * vn / (1 / s.kg + give(other, 0, ay, 0, nx, 0, nz));
 					push$1(other, 0, ay, 0, j * nx, 0, j * nz);
 					s.vx -= j * nx / s.kg;
@@ -18519,7 +18519,7 @@ var FogCityDriveCore = (function(exports) {
 					if (clock - s.struck >= KNOCK.again) lose(blow(now, s, key, at));
 					if (s.kg > KNOCK.pushedKg) {
 						const df = CAR.halfLength + ef - Math.abs(at.along), dr = CAR.halfWidth + er - Math.abs(at.across);
-						const front = df < dr, by = clamp$20(front ? df : dr, 0, .05 + Math.abs(now.speed - (s.vx * fx + s.vz * fz)) * dt) * Math.sign(front ? at.along : at.across);
+						const front = df < dr, by = clamp$22(front ? df : dr, 0, .05 + Math.abs(now.speed - (s.vx * fx + s.vz * fz)) * dt) * Math.sign(front ? at.along : at.across);
 						const x = s.x + (front ? fx : rx) * by, z = s.z + (front ? fz : rz) * by;
 						if (!blocked?.(x, z, wallReach(s)) && !reaches(s, x, z)) {
 							s.x = x;
@@ -23145,7 +23145,7 @@ var FogCityDriveCore = (function(exports) {
 	* (v14; before, 0.6 s plus 0.025 s per m/s and a 9 m/s leap).
 	*/
 	function horizonS(speed) {
-		return clamp$24(1 + .05 * speed, 1, 2.5);
+		return clamp$26(1 + .05 * speed, 1, 2.5);
 	}
 	var DODGE_PROFILE = {
 		person: {
@@ -23511,7 +23511,7 @@ var FogCityDriveCore = (function(exports) {
 			while (i + 2 < route.length && route[i + 1].d <= dist) i++;
 			const a = route[i];
 			const b = route[i + 1];
-			const f = b.d > a.d ? clamp$24((dist - a.d) / (b.d - a.d), 0, 1) : 0;
+			const f = b.d > a.d ? clamp$26((dist - a.d) / (b.d - a.d), 0, 1) : 0;
 			const tx = a.tx + (b.tx - a.tx) * f;
 			const tz = a.tz + (b.tz - a.tz) * f;
 			const tl = Math.sqrt(tx * tx + tz * tz);
@@ -23764,7 +23764,7 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function leapShape(prof, dist) {
 		return {
-			dur: clamp$24(Math.ceil(1.5 * dist * 60 / 6 - 1e-9), 12, 60),
+			dur: clamp$26(Math.ceil(1.5 * dist * 60 / 6 - 1e-9), 12, 60),
 			peak: Math.min(prof.leapPeak, .2 + .45 * dist)
 		};
 	}
@@ -26021,7 +26021,7 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/race/autopilot.mjs
 	var wrap$11 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-	var clamp$19 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var clamp$21 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	var AUTOPILOT = Object.freeze({
 		grip: .78,
 		driftGrip: .9,
@@ -26081,14 +26081,14 @@ var FogCityDriveCore = (function(exports) {
 			const room = Math.max(0, d - 6 - (route.air?.(s, s + d) ?? 0));
 			limit = Math.min(limit, Math.sqrt(corner * corner + 2 * brakePlan * room));
 		}
-		const look = clamp$19(lookMin + AUTOPILOT.lookPerMps * v, lookMin, lookMax);
+		const look = clamp$21(lookMin + AUTOPILOT.lookPerMps * v, lookMin, lookMax);
 		const target = route.at(s + look, lane ?? route.lane(s + look));
-		let steer = clamp$19(wrap$11(Math.atan2(target.x - car.x, -(target.z - car.z)) - chi) * (1.6 + .09 * v) - (drifting ? 0 : (car.yawRate ?? 0) * .22) / turn, -1, 1);
+		let steer = clamp$21(wrap$11(Math.atan2(target.x - car.x, -(target.z - car.z)) - chi) * (1.6 + .09 * v) - (drifting ? 0 : (car.yawRate ?? 0) * .22) / turn, -1, 1);
 		if (wantDrift && !drifting) steer = cornerSide * Math.max(.7, Math.abs(steer));
 		const over = v - limit;
-		const nose = clamp$19((Math.abs(wrap$11(car.heading - route.at(s).heading)) - EXIT$1.from) / (EXIT$1.to - EXIT$1.from), 0, 1);
-		const throttle = over > 0 ? 0 : clamp$19(-over * .8, 0, 1) * (1 - EXIT$1.cut * nose);
-		const brake = over > 0 ? clamp$19(over * .35, 0, drifting || holdDrift ? .45 : 1) : 0;
+		const nose = clamp$21((Math.abs(wrap$11(car.heading - route.at(s).heading)) - EXIT$1.from) / (EXIT$1.to - EXIT$1.from), 0, 1);
+		const throttle = over > 0 ? 0 : clamp$21(-over * .8, 0, 1) * (1 - EXIT$1.cut * nose);
+		const brake = over > 0 ? clamp$21(over * .35, 0, drifting || holdDrift ? .45 : 1) : 0;
 		const straight = Math.abs(turnBetween(route, s, s + AUTOPILOT.straightLength)) < AUTOPILOT.straight && Math.abs(turnBetween(route, s, s + AUTOPILOT.straightLength / 2)) < AUTOPILOT.straight;
 		const boost = useBoost && pips >= 1 && !firing && straight && v > AUTOPILOT.boostSpeed && over < 0;
 		return {
@@ -26896,7 +26896,7 @@ var FogCityDriveCore = (function(exports) {
 		again: 4
 	});
 	var wrap$10 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-	var clamp$18 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var clamp$20 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	/**
 	* Did he run on past a corner? ctx: { route, near (route.nearest of his car), car, v (his speed),
 	* halfRoad (half the street's width there) }. Returns the corner's metre or null.
@@ -26989,7 +26989,7 @@ var FogCityDriveCore = (function(exports) {
 			input: {
 				throttle: car.speed > -M.backSpeed ? -.55 : 0,
 				brake: car.speed < -M.backSpeed - .8 ? .3 : 0,
-				steer: clamp$18(-err * M.steer, -1, 1),
+				steer: clamp$20(-err * M.steer, -1, 1),
 				drift: false,
 				boost: false,
 				actions: 0
@@ -27217,7 +27217,7 @@ var FogCityDriveCore = (function(exports) {
 	});
 	/** The offset nearest to his own that is clear of every standing car on the way to his place, or the one that is clear the furthest. */
 	function rollLane(near, cars, park, half) {
-		const own = pastStanding(near, cars, clamp$17(park.lane, -half, half), half);
+		const own = pastStanding(near, cars, clamp$19(park.lane, -half, half), half);
 		const still = cars.filter((q) => q.speed < 3 && q.s > near.s - 2 && q.s < Math.min(near.s + ROLL$1.ahead, park.s + 3));
 		const free = (l) => Math.min(Infinity, ...still.filter((q) => Math.abs(q.d - l) < ROLL$1.side).map((q) => q.s));
 		if (free(own) === Infinity) return own;
@@ -27340,7 +27340,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	var wrap$9 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-	var clamp$17 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+	var clamp$19 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	/**
 	* Dax on the grid at route metre `s`, offset `offset`, at rest. `ground(x, z)`: the road height;
 	* `tireHeight(x, z)`: the tyres' contact over it (main.js), for his springs. In a car that is
@@ -27546,7 +27546,7 @@ var FogCityDriveCore = (function(exports) {
 		for (let ds = 0; ds <= far; ds += SIDE$1.bucket) {
 			const q = sidesAt(world, route, near.s + ds);
 			if (!q) continue;
-			const swing = SIDE$1.swing * clamp$17((v - 12) / 25, 0, 1);
+			const swing = SIDE$1.swing * clamp$19((v - 12) / 25, 0, 1);
 			out.left = Math.max(out.left, Math.min(0, q.left + swing));
 			out.right = Math.min(out.right, Math.max(0, q.right - swing));
 			const over = near.d > q.right ? near.d - q.right : near.d < q.left ? q.left - near.d : 0;
@@ -27664,7 +27664,7 @@ var FogCityDriveCore = (function(exports) {
 				const touch = CAR.halfWidth + (q.r ?? .3);
 				return {
 					...q,
-					reach: clamp$17(now - W.nearer, touch + W.nearer, touch + W.person)
+					reach: clamp$19(now - W.nearer, touch + W.nearer, touch + W.person)
 				};
 			});
 		}
@@ -27745,7 +27745,7 @@ var FogCityDriveCore = (function(exports) {
 		const { route } = ctx, R = DAX_DRIVE.race, W = DAX_DRIVE.path;
 		const st = route.street(near.s), half = st.width / 2, room = Math.max(0, half - DAX_DRIVE.edge);
 		const base = ctx.targetOffset(near.s);
-		let want = clamp$17(base, -room, room);
+		let want = clamp$19(base, -room, room);
 		const P = ctx.player, rel = P ? P.s - near.s : null;
 		const shape = [];
 		let slip = false;
@@ -27773,7 +27773,7 @@ var FogCityDriveCore = (function(exports) {
 			if (!cell || c.s < cell.s - 5 || Math.abs(c.s - cell.s) <= 5 && Math.abs(c.offset - near.d) < Math.abs(cell.offset - near.d)) cell = c;
 		}
 		if (cell) {
-			want = clamp$17(cell.offset, -room, room);
+			want = clamp$19(cell.offset, -room, room);
 			why = "cell";
 		}
 		if (P && rel !== null) {
@@ -27784,12 +27784,12 @@ var FogCityDriveCore = (function(exports) {
 				const sides = [P.d + DAX_DRIVE.laneStep, P.d - DAX_DRIVE.laneStep].filter((o) => Math.abs(o) <= room + .2);
 				sides.sort((a, b) => (Math.sign(b - P.d) === side ? 1 : 0) - (Math.sign(a - P.d) === side ? 1 : 0) || Math.abs(a - want) - Math.abs(b - want));
 				if (sides.length) {
-					want = clamp$17(sides[0], -room, room);
+					want = clamp$19(sides[0], -room, room);
 					why = "pass";
 				}
 			}
 			if (rel > 0 && rel < R.inside.ahead && Math.abs(turn) > .5 && (P.d - base) * side < -R.inside.wide) {
-				want = clamp$17(base + side * R.inside.shift, -room, room);
+				want = clamp$19(base + side * R.inside.shift, -room, room);
 				why = "inside";
 			}
 			const behind = -rel;
@@ -27797,7 +27797,7 @@ var FogCityDriveCore = (function(exports) {
 				const dir = Math.sign(P.d - near.d), st = d.style ?? {};
 				d.defend = {
 					until: d.clock + (st.defendHold ?? R.defend.hold),
-					to: clamp$17(near.d + dir * Math.min(st.defendMove ?? R.defend.move, 2), -room, room)
+					to: clamp$19(near.d + dir * Math.min(st.defendMove ?? R.defend.move, 2), -room, room)
 				};
 				d.defended = near.s;
 				tally(d, "defend");
@@ -27814,7 +27814,7 @@ var FogCityDriveCore = (function(exports) {
 		const ends = (side) => straight ? Math.max(room, ((side > 0 ? st.right : st.left) ?? half) - WAY.comes.edge) : room;
 		if (ctx.lanes) comesFast(d, near, v, you, lead, ends, ctx);
 		if (lead > 0 && d.yields > d.clock) {
-			want = clamp$17(d.way * Math.max(d.way * near.d, d.way * you.d + WAY.comes.clear), -ends(-1), ends(1));
+			want = clamp$19(d.way * Math.max(d.way * near.d, d.way * you.d + WAY.comes.clear), -ends(-1), ends(1));
 			why = "way";
 			d.defend = null;
 		} else if (lead > 0 && lead < WAY.ahead && (ctx.pace ?? 1) < DAX_DRIVE.eased) {
@@ -27827,7 +27827,7 @@ var FogCityDriveCore = (function(exports) {
 		const margin = P && rel !== null && Math.abs(rel) < 2 * CAR.halfLength + 1 && Math.abs(turnOf(route, near.s, 0, 60)) > .4 ? W.tight : W.clear;
 		const length = Math.max(W.ahead, v * v / (2 * DAX_DRIVE.stopBrake) + W.extra);
 		const c = d.car, going = v > 3 ? Math.atan2(Math.sin(c.heading) * c.speed + Math.cos(c.heading) * (c.lateral ?? 0), -(-Math.cos(c.heading) * c.speed + Math.sin(c.heading) * (c.lateral ?? 0))) : c.heading;
-		const slope = Math.tan(clamp$17(wrap$9(going - route.at(near.s).heading) * (c.speed < -.3 ? 0 : 1), -.6, .6));
+		const slope = Math.tan(clamp$19(wrap$9(going - route.at(near.s).heading) * (c.speed < -.3 ? 0 : 1), -.6, .6));
 		const seen = withinReach(ctx, near, c, Math.max(length + 4, W.ahead + W.extra), Math.abs(near.d) + half + W.offRoad);
 		const room0 = (o) => pathRoom(seen, near, v, o, length, shape, margin, slope);
 		if (room0(want) === Infinity) {
@@ -27913,7 +27913,7 @@ var FogCityDriveCore = (function(exports) {
 		if (moving && rel <= 2 * CAR.halfLength) {
 			const hold = d.laneNow ?? near.d, toWall = (o) => pathRoom(seen, near, v, o, length, [], margin, slope), wall = toWall(hold);
 			if (wall !== Infinity) return {
-				lane: options.filter((o) => toWall(o) === Infinity).sort((x, y) => Math.abs(x - hold) - Math.abs(y - hold))[0] ?? clamp$17(hold, -room, room),
+				lane: options.filter((o) => toWall(o) === Infinity).sort((x, y) => Math.abs(x - hold) - Math.abs(y - hold))[0] ?? clamp$19(hold, -room, room),
 				why: "door",
 				block: wall > v * .8 ? null : {
 					s: near.s + wall + 2 * CAR.halfLength,
@@ -28026,7 +28026,7 @@ var FogCityDriveCore = (function(exports) {
 	* car at the player's, for less than a second, and looks at nothing else.
 	*/
 	function attackLine(d, near, v, ctx) {
-		const c = d.car, slope = Math.tan(clamp$17(wrap$9(c.heading + Math.atan2(c.lateral ?? 0, Math.max(1, c.speed)) - ctx.route.at(near.s).heading), -.6, .6)), shapes = [];
+		const c = d.car, slope = Math.tan(clamp$19(wrap$9(c.heading + Math.atan2(c.lateral ?? 0, Math.max(1, c.speed)) - ctx.route.at(near.s).heading), -.6, .6)), shapes = [];
 		for (const q of carsOf(ctx)) if (q !== ctx.you && Math.abs(q.s - near.s) < 40) {
 			const shape = q.shape ??= playerShape(q);
 			if (shape) shapes.push({
@@ -28046,7 +28046,7 @@ var FogCityDriveCore = (function(exports) {
 				slip: false
 			};
 		}
-		const half = ctx.route.street(near.s).width / 2, length = Math.max(12, v * .45), aim = clamp$17(lane, -half + CAR.halfWidth, half - CAR.halfWidth);
+		const half = ctx.route.street(near.s).width / 2, length = Math.max(12, v * .45), aim = clamp$19(lane, -half + CAR.halfWidth, half - CAR.halfWidth);
 		if (pathRoom(withinReach(ctx, near, c, length + 4, Math.abs(near.d) + half), near, v, aim, length, shapes, DAX_DRIVE.path.tight, slope) !== Infinity) return null;
 		d.commit = null;
 		d.defend = null;
@@ -28075,8 +28075,8 @@ var FogCityDriveCore = (function(exports) {
 			const gap = Math.max(0, ds - 2 * CAR.halfLength), t = gap / closing;
 			if (t > MEET$1.seconds) continue;
 			const slip = wrap$9(P.heading - ctx.route.at(P.s).heading), drift = (P.speed ?? 0) * Math.sin(slip) + (P.lateral ?? 0) * Math.cos(slip);
-			const half = ctx.route.street(P.s).width / 2, his = clamp$17(P.d + clamp$17(drift, -MEET$1.across, MEET$1.across) * Math.min(t, MEET$1.lead), -half, half);
-			const reach = acrossRate(v) * t / ROUND.spare, mine = near.d + clamp$17(lane - near.d, -reach, reach);
+			const half = ctx.route.street(P.s).width / 2, his = clamp$19(P.d + clamp$19(drift, -MEET$1.across, MEET$1.across) * Math.min(t, MEET$1.lead), -half, half);
+			const reach = acrossRate(v) * t / ROUND.spare, mine = near.d + clamp$19(lane - near.d, -reach, reach);
 			if (Math.abs(mine - his) > 2 * CAR.halfWidth + .25 + MEET$1.spare) continue;
 			const air = ctx.route.air?.(near.s, P.s) ?? 0;
 			cap = Math.min(cap, Math.sqrt(bv * bv + 2 * DAX_DRIVE.stopBrake * Math.max(0, gap - 1.5 - air)));
@@ -28371,7 +28371,7 @@ var FogCityDriveCore = (function(exports) {
 			right: Infinity,
 			cap: Infinity
 		} : narrowsAhead(ctx, near, v);
-		if (sides.left <= sides.right) line.lane = clamp$17(line.lane, sides.left, sides.right);
+		if (sides.left <= sides.right) line.lane = clamp$19(line.lane, sides.left, sides.right);
 		d.queued = line.why === "queue" && moving < 3 ? (d.queued ?? 0) + dt : Math.max(0, (d.queued ?? 0) - dt / 2);
 		if (line.why !== d.why && [
 			"cell",
@@ -28384,7 +28384,7 @@ var FogCityDriveCore = (function(exports) {
 		const rate = (P && rel !== null && Math.abs(rel) < 2 * CAR.halfLength + .5 && Math.sign(line.lane - (d.laneNow ?? near.d)) === Math.sign(P.d - (d.laneNow ?? near.d)) ? W.alongside : acrossRate(v)) * dt;
 		const from = d.laneNow ?? near.d;
 		const attack = line.why === "attack" ? ctx.attack : null;
-		d.laneNow = line.why === "round" || line.why === "blocked" || attack ? line.lane : from + clamp$17(line.lane - from, -rate, rate);
+		d.laneNow = line.why === "round" || line.why === "blocked" || attack ? line.lane : from + clamp$19(line.lane - from, -rate, rate);
 		d.lane = d.laneNow;
 		const P0 = DAX_DRIVE.race.push;
 		const pace0 = (ctx.pace ?? 1) * (st.pace ?? 1);
@@ -28435,7 +28435,7 @@ var FogCityDriveCore = (function(exports) {
 			input = {
 				...input,
 				throttle: 0,
-				brake: clamp$17(over * .5, .2, 1),
+				brake: clamp$19(over * .5, .2, 1),
 				drift: false,
 				boost: false
 			};
@@ -28477,7 +28477,7 @@ var FogCityDriveCore = (function(exports) {
 			} else if (!caps.hold) {
 				if (Math.abs(aimErr) > R.behind) d.turn = d.turn || (Math.abs(aimErr) > R.across && Math.abs(near.d) > 2 ? Math.sign(near.d) : Math.sign(aimErr)) || 1;
 				else if (Math.abs(aimErr) < 1) d.turn = 0;
-				const fast = v > (ctx.pack && (Math.abs(off) > R.facing || near.dist > halfRoad) ? R.back : R.speed), steer = d.turn ? d.turn : clamp$17(aimErr * 2.2 - (c.yawRate ?? 0) * .25, -1, 1);
+				const fast = v > (ctx.pack && (Math.abs(off) > R.facing || near.dist > halfRoad) ? R.back : R.speed), steer = d.turn ? d.turn : clamp$19(aimErr * 2.2 - (c.yawRate ?? 0) * .25, -1, 1);
 				input = {
 					throttle: fast ? 0 : Math.abs(aimErr) > .6 ? .6 : 1,
 					steer,
@@ -28538,7 +28538,7 @@ var FogCityDriveCore = (function(exports) {
 			};
 		} else if (Math.abs(off) > DAX_DRIVE.backwards && (d.rejoin === void 0 || d.rejoin === null)) input = {
 			throttle: .55,
-			steer: clamp$17(off * 2, -1, 1),
+			steer: clamp$19(off * 2, -1, 1),
 			brake: 0,
 			drift: false,
 			boost: false,
@@ -28860,7 +28860,7 @@ var FogCityDriveCore = (function(exports) {
 		const after = bodyAfter(body, k);
 		const s = Math.sin(c.heading), co = Math.cos(c.heading);
 		const jx = (after.vx - body.vx) * body.mass, jz = (after.vz - body.vz) * body.mass;
-		const kick = clamp$17(spinKick(body.mass, CAR.yawK2, k.x - c.x, k.z - c.z, jx, jz), -RACE_CONTACT.bodyKick, RACE_CONTACT.bodyKick);
+		const kick = clamp$19(spinKick(body.mass, CAR.yawK2, k.x - c.x, k.z - c.z, jx, jz), -RACE_CONTACT.bodyKick, RACE_CONTACT.bodyKick);
 		const v0 = Math.hypot(body.vx, body.vz), dv = Math.hypot(after.vx - body.vx, after.vz - body.vz);
 		const sinIn = v0 > 1 ? Math.min(1, dv / Math.max(1e-6, v0 + dv)) : 1;
 		const floor = sinIn < RACE_CONTACT.glancingSin ? RACE_CONTACT.glancingGrip : sinIn < RACE_CONTACT.steepSin ? RACE_CONTACT.middleGrip : CAR.impactGrip;
@@ -28920,7 +28920,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** Dax's car pose between two ticks (alpha 0..1) for drawing. */
 	function daxPoseAt(d, alpha = 1) {
-		const a = d.prev ?? d.car, b = d.car, t = clamp$17(alpha, 0, 1);
+		const a = d.prev ?? d.car, b = d.car, t = clamp$19(alpha, 0, 1);
 		return {
 			...b,
 			x: a.x + (b.x - a.x) * t,
@@ -30096,11 +30096,134 @@ var FogCityDriveCore = (function(exports) {
 			})
 		};
 	}
-	typeof document === "undefined" || new URL(
+	var sound_bank_default = {
+		file: "city-fx-456dcd72b3.mp3",
+		frames: 2111753,
+		clips: {
+			"motor": [3360, 170400],
+			"asphalt": [177120, 107520],
+			"slide": [288e3, 43680],
+			"pressure": [335040, 116160],
+			"horn": [454560, 71040],
+			"underbody-scrape": [528960, 148800],
+			"cable": [681120, 151680],
+			"crash-bump-1": [836160, 20049],
+			"crash-bump-2": [859569, 37109],
+			"crash-crunch-1": [900038, 38029],
+			"crash-crunch-2": [941427, 43885],
+			"crash-heavy": [988672, 85546],
+			"crash-glass": [1077578, 66032],
+			"kerb-climb-1": [1146970, 14197],
+			"kerb-climb-2": [1164527, 28800],
+			"kerb-tap": [1196687, 18277],
+			"kerb-drop": [1218324, 28800],
+			"kerb-clunk": [1250484, 37109],
+			"landing": [1290953, 60782],
+			"door-open": [1355095, 23632],
+			"door-close": [1382087, 27503],
+			"bell": [1412950, 107160],
+			"cone": [1523470, 21702],
+			"splash": [1548532, 88430],
+			"pickup": [1640322, 18454],
+			"shift": [1662136, 31485],
+			"grid": [1696981, 19704],
+			"finish": [1720045, 60973],
+			"track": [1784378, 15740],
+			"spray": [1803478, 102240],
+			"reward": [1909078, 19206],
+			"boost": [1931644, 15015],
+			"step-1": [1950019, 34643],
+			"step-2": [1988022, 40062],
+			"step-3": [2031444, 35364],
+			"step-4": [2070168, 38225]
+		}
+	};
+	//#endregion
+	//#region waterfront/sound-bank.mjs
+	var CITY_ASSET_ROOT$1 = typeof document === "undefined" ? "/city-assets/" : new URL(
 		/* @vite-ignore */
 		"../city-assets/",
 		{}.url
 	).href;
+	var contexts = /* @__PURE__ */ new WeakMap();
+	function soundBank(ctx) {
+		if (contexts.has(ctx)) return contexts.get(ctx);
+		const clips = /* @__PURE__ */ new Map();
+		const result = {
+			clips,
+			ready: null
+		};
+		contexts.set(ctx, result);
+		result.ready = (async () => {
+			const res = await fetch(CITY_ASSET_ROOT$1 + "audio/" + sound_bank_default.file, { priority: "low" });
+			if (!res.ok) throw Error("Audio unavailable");
+			const data = await ctx.decodeAudioData(await res.arrayBuffer());
+			const scale = data.sampleRate / 48e3;
+			if (Math.abs(data.length - sound_bank_default.frames * scale) > .09 * data.sampleRate) throw Error("Truncated effects");
+			const pcm = data.getChannelData(0);
+			const parts = Object.entries(sound_bank_default.clips).map(([id, [start, size]]) => {
+				const from = Math.round(start * scale), count = Math.round(size * scale);
+				const buffer = ctx.createBuffer(1, count, data.sampleRate);
+				buffer.copyToChannel(pcm.subarray(from, from + count), 0);
+				return [id, buffer];
+			});
+			for (const [id, buffer] of parts) clips.set(id, buffer);
+			return true;
+		})().catch(() => false);
+		return result;
+	}
+	function playEffect(ctx, bus, id, gain, rate = 1, delay = 0) {
+		const buffer = soundBank(ctx).clips.get(id);
+		if (!buffer || ctx.state !== "running" || !(gain > 0)) return false;
+		const src = ctx.createBufferSource(), level = ctx.createGain();
+		src.buffer = buffer;
+		src.playbackRate.value = rate;
+		level.gain.value = gain;
+		src.connect(level).connect(bus);
+		src.onended = () => {
+			src.disconnect();
+			level.disconnect();
+		};
+		src.start(ctx.currentTime + delay);
+		return true;
+	}
+	function rollingEffect(ctx, bus, id) {
+		const { clips } = soundBank(ctx);
+		let voice;
+		return (gain, rate = 1) => {
+			const buffer = clips.get(id);
+			if (!buffer) return false;
+			const t = ctx.currentTime;
+			if (!(gain > 1e-4)) {
+				if (voice) {
+					voice.level.gain.setTargetAtTime(0, t, .025);
+					voice.src.stop(t + .15);
+					voice = null;
+				}
+				return true;
+			}
+			if (!voice) {
+				const src = ctx.createBufferSource(), level = ctx.createGain();
+				src.buffer = buffer;
+				src.loop = true;
+				src.playbackRate.value = rate;
+				level.gain.value = 0;
+				src.connect(level).connect(bus);
+				src.onended = () => {
+					src.disconnect();
+					level.disconnect();
+				};
+				src.start();
+				voice = {
+					src,
+					level
+				};
+			}
+			voice.level.gain.setTargetAtTime(gain, t, .045);
+			voice.src.playbackRate.setTargetAtTime(rate, t, .08);
+			return true;
+		};
+	}
 	//#endregion
 	//#region src/audio/vehicle-sound.ts
 	var REDLINE_RPM = 5800;
@@ -30153,7 +30276,181 @@ var FogCityDriveCore = (function(exports) {
 		}
 	};
 	//#endregion
-	//#region src/audio/vehicle-synth.ts
+	//#region src/audio/glide.ts
+	var sent = /* @__PURE__ */ new WeakMap();
+	/** Send `param` toward `to`, unless it is on its way there already. `close`: a change this small, as a share of the value, is not heard. */
+	function glide(param, to, at, seconds, close = .001) {
+		const before = sent.get(param);
+		if (before !== void 0 && Math.abs(to - before) <= close * Math.max(Math.abs(to), Math.abs(before))) return;
+		sent.set(param, to);
+		param.setTargetAtTime(to, at, seconds);
+	}
+	/** Every parameter on every frame, changed or not: the cars of the full city, which must sound as they always did. */
+	var everyFrame = (param, to, at, seconds) => {
+		param.setTargetAtTime(to, at, seconds);
+	};
+	//#endregion
+	//#region src/audio/road-layers.ts
+	var SMOOTH_S$1 = .08;
+	var NOISE_S = 3;
+	var fin$2 = (v, d) => v !== void 0 && Number.isFinite(v) ? v : d;
+	/** Pink noise (Kellet's economy filter) from a fixed LCG: the same every run. Pure. */
+	function pinkNoise(length, seed = 625341585) {
+		const out = new Float32Array(length);
+		let s = seed >>> 0, b0 = 0, b1 = 0, b2 = 0, peak = 1e-6;
+		for (let i = 0; i < length; i++) {
+			s = Math.imul(s, 1664525) + 1013904223 >>> 0;
+			const w = s / 4294967296 * 2 - 1;
+			b0 = .99765 * b0 + w * .099046;
+			b1 = .963 * b1 + w * .2965164;
+			b2 = .57 * b2 + w * 1.0526913;
+			out[i] = b0 + b1 + b2 + w * .1848;
+			peak = Math.max(peak, Math.abs(out[i]));
+		}
+		const fade = Math.min(2048, length >> 2);
+		for (let i = 0; i < fade; i++) {
+			const a = i / fade;
+			out[i] = out[i] * a + out[length - fade + i] * (1 - a);
+		}
+		const trimmed = out.subarray(0, length - fade);
+		for (let i = 0; i < trimmed.length; i++) trimmed[i] /= peak;
+		return Float32Array.from(trimmed);
+	}
+	var tables = /* @__PURE__ */ new WeakMap();
+	function noise(ctx) {
+		let b = tables.get(ctx);
+		if (!b) {
+			const data = pinkNoise(Math.round(NOISE_S * ctx.sampleRate));
+			b = ctx.createBuffer(1, data.length, ctx.sampleRate);
+			b.copyToChannel(data, 0);
+			tables.set(ctx, b);
+		}
+		return b;
+	}
+	var RoadLayers = class {
+		roarFilter;
+		roarGain;
+		treadGain;
+		windFilter;
+		windGain;
+		squealGain;
+		squealBands = [];
+		sources;
+		send;
+		/** The shared pink-noise table (the engine's intake reads it too). */
+		table;
+		constructor(ctx, out, send = everyFrame) {
+			this.send = send;
+			const table = noise(ctx);
+			this.table = table;
+			const road = ctx.createBufferSource(), slide = ctx.createBufferSource();
+			road.buffer = slide.buffer = table;
+			road.loop = slide.loop = true;
+			this.roarFilter = ctx.createBiquadFilter();
+			this.roarFilter.type = "lowpass";
+			this.roarFilter.frequency.value = 300;
+			this.roarGain = ctx.createGain();
+			this.roarGain.gain.value = 0;
+			road.connect(this.roarFilter).connect(this.roarGain).connect(out);
+			const tread = ctx.createBiquadFilter();
+			tread.type = "bandpass";
+			tread.frequency.value = 900;
+			tread.Q.value = .9;
+			this.treadGain = ctx.createGain();
+			this.treadGain.gain.value = 0;
+			road.connect(tread).connect(this.treadGain).connect(out);
+			this.windFilter = ctx.createBiquadFilter();
+			this.windFilter.type = "bandpass";
+			this.windFilter.frequency.value = 700;
+			this.windFilter.Q.value = .45;
+			this.windGain = ctx.createGain();
+			this.windGain.gain.value = 0;
+			road.connect(this.windFilter).connect(this.windGain).connect(out);
+			const wobble = ctx.createOscillator(), depth = ctx.createGain();
+			wobble.frequency.value = 6.3;
+			depth.gain.value = 45;
+			wobble.connect(depth);
+			this.squealGain = ctx.createGain();
+			this.squealGain.gain.value = 0;
+			for (const [hz, q, level] of [[
+				1180,
+				16,
+				1
+			], [
+				2060,
+				20,
+				.55
+			]]) {
+				const f = ctx.createBiquadFilter();
+				f.type = "bandpass";
+				f.frequency.value = hz;
+				f.Q.value = q;
+				depth.connect(f.detune);
+				this.squealBands.push(f);
+				const g = ctx.createGain();
+				g.gain.value = level * 3.2;
+				slide.connect(f).connect(g).connect(this.squealGain);
+			}
+			this.squealGain.connect(out);
+			const t0 = ctx.currentTime;
+			road.start(t0);
+			slide.start(t0, NOISE_S / 2);
+			wobble.start(t0);
+			this.sources = [
+				road,
+				slide,
+				wobble
+			];
+		}
+		/** `tread`: the tread hum's share of the roar (an electric car keeps it low). */
+		set(p, t, tread = .55) {
+			const roar = Math.max(0, fin$2(p.roarGain, 0));
+			this.send(this.roarFilter.frequency, Math.max(20, fin$2(p.roarCutoff, 300)), t, SMOOTH_S$1);
+			this.send(this.roarGain.gain, roar * .8, t, SMOOTH_S$1);
+			this.send(this.treadGain.gain, roar * tread, t, SMOOTH_S$1);
+			const wind = Math.max(0, fin$2(p.windGain, 0));
+			this.send(this.windGain.gain, wind, t, SMOOTH_S$1);
+			this.send(this.windFilter.frequency, 600 + 9e3 * Math.min(.15, wind), t, SMOOTH_S$1);
+			this.send(this.squealGain.gain, Math.max(0, fin$2(p.squealGain, 0)), t, .04);
+			const cents = Math.max(-1200, Math.min(1200, fin$2(p.squealPitch, 0)));
+			for (const f of this.squealBands) this.send(f.detune, cents, t, .12);
+		}
+		stop() {
+			for (const s of this.sources) try {
+				s.stop();
+			} catch {}
+		}
+	};
+	/** The rpms the loops are made at. Neighbours are about 1.45 apart, so no loop is pitched more than about 20%. */
+	var BANK_RPMS = [
+		900,
+		1350,
+		2e3,
+		2900,
+		4100,
+		5600
+	];
+	/** RMS of an on-load and an off-load loop: a closed throttle fires softer. */
+	var ON_LOAD_RMS = .3;
+	var OFF_LOAD_RMS = .2;
+	var LOOP_PEAK = .95;
+	var LOOP_SEED = 4637054;
+	/** One pulse's length, s: long enough for the pipe resonance to ring out. */
+	var PULSE_S = .055;
+	/** The last stage before the bus: a 4th-order low-pass that keeps saturation and pulse-edge
+	* aliasing and noise fizz out of the top octave (two biquads, Butterworth Q in dB). */
+	var AIR_CUT_HZ = 9e3;
+	function airCut(ctx, to, hz = AIR_CUT_HZ) {
+		const pair = [-5.3, 2.3].map((qDb) => {
+			const f = ctx.createBiquadFilter();
+			f.type = "lowpass";
+			f.frequency.value = hz;
+			f.Q.value = qDb;
+			return f;
+		});
+		pair[0].connect(pair[1]).connect(to);
+		return pair;
+	}
 	var evenFiring = (order, banks) => order.map((cyl, i) => ({
 		deg: 720 * i / order.length,
 		cyl,
@@ -30300,10 +30597,472 @@ var FogCityDriveCore = (function(exports) {
 		airHz: 11e3
 	};
 	INLINE_FOUR.id, FLAT_PLANE_V8.id, CROSS_PLANE_V8.id;
+	/** Smoothing time constant for the level and tone parameters, s. */
+	var SMOOTH_S = .08;
+	/** The rpm follows faster, so an upshift's drop is a quick fall, not a slow sag. */
+	var RPM_SMOOTH_S = .05;
+	/** Level of the engine against the gain vehicle-sound.ts asks for: keeps it as loud as the old synth. */
+	var ENGINE_TRIM = 1.85;
+	var clamp$18 = (v, lo, hi) => v <= lo ? lo : v >= hi ? hi : v;
+	var finite$2 = (v, fallback) => Number.isFinite(v) ? v : fallback;
+	/** A fixed LCG in 0..1, so every run renders the same loops (no Math.random in the repo's style). */
+	function lcg(seed) {
+		let s = seed >>> 0;
+		return () => {
+			s = Math.imul(s, 1664525) + 1013904223 >>> 0;
+			return s / 4294967296;
+		};
+	}
+	/** One exhaust pulse at the tailpipe, for one cylinder: blowdown, the pipe's ring, the shell's ring, the rasp. */
+	function pulseKernel(rate, cylinder, loaded, pipeHz, e = INLINE_FOUR) {
+		const n = Math.round(PULSE_S * rate);
+		const k = new Float32Array(n);
+		const release = loaded ? e.release : e.release * .6;
+		const shellHz = e.shellHz * (1 + .03 * cylinder);
+		const fade = Math.round(.006 * rate);
+		for (let i = 0; i < n; i++) {
+			const t = i / rate;
+			const attack = 1 - Math.exp(-t / 35e-5);
+			const blow = Math.exp(-t / release) - .4 * Math.exp(-t / .011);
+			const pipe = Math.sin(2 * Math.PI * pipeHz * t) * Math.exp(-t / .011) * (loaded ? .55 : .36);
+			const shell = Math.sin(2 * Math.PI * shellHz * t) * Math.exp(-t / .0065) * (loaded ? .2 : .1);
+			const rasp = Math.sin(2 * Math.PI * e.raspHz * t + cylinder) * Math.exp(-t / .0018) * (loaded ? e.rasp : e.rasp * .22);
+			k[i] = attack * (blow + pipe + shell + rasp) * Math.min(1, (n - 1 - i) / fade);
+		}
+		return k;
+	}
+	/** The pulse shapes depend only on the sample rate and the take, not the bank: made once. */
+	var kernelCache = /* @__PURE__ */ new Map();
+	/**
+	* One engine loop's samples: LOOP_CYCLES four-stroke cycles at `rpm`, on load (full, harsh pulses
+	* with intake roar) or off load (soft, uneven pulses with more valve tick). Pure. Every bank and
+	* both takes draw the same firing times and strengths, so a crossfade between them stays in step.
+	*/
+	function renderEngineLoop(rate, rpm, loaded, e = INLINE_FOUR) {
+		const length = Math.round(3840 / rpm * rate);
+		const out = new Float32Array(length);
+		const perCycle = e.firing.length;
+		const firings = 32 * perCycle;
+		const interval = length / firings;
+		const timing = lcg(LOOP_SEED);
+		const noise = lcg(-1636714297);
+		const cyls = Array.from({ length: e.cylinders }, (_, c) => c);
+		const strength = cyls.map(() => .86 + timing() * .28);
+		const offset = cyls.map(() => (timing() - .5) * .05);
+		const pipeHz = cyls.map((c) => {
+			const bank = e.firing.find((f) => f.cyl === c)?.bank ?? 0;
+			return (e.pipeHz[bank] ?? e.pipeHz[0]) * (.92 + timing() * .16);
+		});
+		const key = `${e.id}:${rate}:${loaded}`;
+		let kernels = kernelCache.get(key);
+		if (!kernels) kernelCache.set(key, kernels = cyls.map((c) => pulseKernel(rate, c, loaded, pipeHz[c], e)));
+		const kn = kernels[0].length;
+		const tickN = Math.round(.005 * rate), intakeN = Math.round(.04 * rate);
+		const noiseEnv = new Float32Array(kn), intakeEnv = new Float32Array(intakeN), tick = new Float32Array(tickN);
+		for (let i = 0; i < kn; i++) {
+			const t = i / rate;
+			noiseEnv[i] = (1 - Math.exp(-t / 35e-5)) * Math.exp(-t / (loaded ? .006 : .004));
+			if (i < intakeN) intakeEnv[i] = (1 - Math.exp(-t / .002)) * Math.exp(-t / .008) * Math.min(1, (intakeN - 1 - i) / 64);
+			if (i < tickN) tick[i] = Math.sin(2 * Math.PI * 4800 * t) * Math.exp(-t / 6e-4);
+		}
+		const table = 65536;
+		const lowNoise = new Float32Array(table), highNoise = new Float32Array(table);
+		let low = 0;
+		for (let i = 0; i < table; i++) {
+			const white = noise() * 2 - 1;
+			low += (white - low) * .25;
+			lowNoise[i] = low;
+			highNoise[i] = white - low;
+		}
+		const mask = 65535;
+		const noiseLevel = loaded ? .42 : .6;
+		const intakeLevel = loaded ? .22 : .05;
+		const tickLevel = loaded ? .05 : .09;
+		const pad = kn;
+		const strip = new Float32Array(length + 2 * pad);
+		for (let f = 0; f < firings; f++) {
+			const fire = e.firing[f % perCycle], c = fire.cyl;
+			const jitter = (timing() - .5) * e.jitter;
+			const swing = .9 + timing() * .2;
+			const burble = 1 - e.burble / 2 + timing() * e.burble;
+			const amp = strength[c] * (e.bankLevel[fire.bank] ?? 1) * swing * (loaded ? 1 : .5 * burble);
+			const slot = Math.floor(f / perCycle) * perCycle + fire.deg / 720 * perCycle;
+			const start = pad + Math.round((slot + offset[c] + jitter) * interval);
+			const kernel = kernels[c];
+			const nAmp = amp * noiseLevel;
+			let n0 = Math.floor(noise() * table);
+			for (let i = 0; i < kn; i++) strip[start + i] += amp * kernel[i] + nAmp * lowNoise[n0 + i & mask] * noiseEnv[i];
+			const valve = start + Math.round(.4 * interval), tickAmp = strength[c] * tickLevel;
+			for (let i = 0; i < tickN; i++) strip[valve + i] += tickAmp * tick[i];
+			const intake = start + Math.round(.5 * interval), intakeAmp = strength[c] * intakeLevel;
+			n0 = Math.floor(noise() * table);
+			for (let i = 0; i < intakeN; i++) strip[intake + i] += intakeAmp * highNoise[n0 + i & mask] * intakeEnv[i];
+		}
+		for (let j = 0; j < strip.length; j++) out[((j - pad) % length + length) % length] += strip[j];
+		normalise(out, loaded ? ON_LOAD_RMS : OFF_LOAD_RMS);
+		if (loaded) {
+			for (let i = 0; i < length; i++) out[i] = Math.tanh(1.7 * out[i]);
+			normalise(out, ON_LOAD_RMS);
+		}
+		return out;
+	}
+	/** Remove the DC and scale to an RMS, never past LOOP_PEAK. */
+	function normalise(data, rms) {
+		let mean = 0;
+		for (let i = 0; i < data.length; i++) mean += data[i];
+		mean /= data.length || 1;
+		let energy = 0, peak = 0;
+		for (let i = 0; i < data.length; i++) {
+			const v = data[i] - mean;
+			data[i] = v;
+			energy += v * v;
+			peak = Math.max(peak, Math.abs(v));
+		}
+		const scale = Math.min(LOOP_PEAK / Math.max(peak, 1e-6), rms / Math.max(Math.sqrt(energy / (data.length || 1)), 1e-6));
+		for (let i = 0; i < data.length; i++) data[i] *= scale;
+	}
+	/**
+	* How much of each bank plays at an rpm: the two banks either side, crossfaded at equal power on a
+	* log scale (so the level holds through the blend). Below the first bank or above the last, that
+	* bank alone. A non-finite rpm reads as idle.
+	*/
+	function bankWeights(rpm, rpms = BANK_RPMS, idle = 850) {
+		const first = rpms[0], last = rpms[rpms.length - 1];
+		const r = clamp$18(finite$2(rpm, idle), first, last);
+		const w = rpms.map(() => 0);
+		let i = 0;
+		while (i < rpms.length - 2 && r > rpms[i + 1]) i++;
+		const lo = rpms[i], hi = rpms[i + 1];
+		const x = clamp$18(Math.log(r / lo) / Math.log(hi / lo), 0, 1);
+		const s = x * x * (3 - 2 * x);
+		w[i] = Math.cos(s * Math.PI / 2);
+		w[i + 1] = Math.sin(s * Math.PI / 2);
+		return w;
+	}
+	/** The on-load and off-load takes' levels at a load (0..1), at equal power. Even idle carries a little load. */
+	function loadWeights(load) {
+		const l = .1 + .9 * clamp$18(finite$2(load, 0), 0, 1);
+		return {
+			on: Math.sin(l * Math.PI / 2),
+			off: Math.cos(l * Math.PI / 2)
+		};
+	}
+	/** Over this rpm a lift-off pops (unburnt fuel lighting in a hot exhaust). */
+	var CRACKLE_RPM = 2400;
+	/** The throttle counts as lifted under this. */
+	var LIFT_POWER = .2;
+	/** The throttle must have been at least this high just before, so cruising and coasting never pop. */
+	var LIFT_FROM_POWER = .45;
+	/** A pop's level against the engine loops: a crack you hear over the road, not a gunshot. */
+	var POP_LEVEL = 2.2;
+	/**
+	* Pops and crackle after a lift-off from high rpm. Pure apart from its own state and a fixed
+	* random sequence: step it once a frame with the rpm and the pulling power (the `throttle` of
+	* EngineParams), and it returns the pops to play this frame.
+	*/
+	var OverrunCrackle = class {
+		rand;
+		peakPower = 0;
+		liftS = 0;
+		fired = false;
+		energy = 0;
+		untilPopS = 0;
+		constructor(seed = 209372190) {
+			this.rand = lcg(seed);
+		}
+		step(rpm, power, dtS) {
+			const r = finite$2(rpm, 850);
+			const l = clamp$18(finite$2(power, 0), 0, 1);
+			const dt = clamp$18(finite$2(dtS, 0), 0, .25);
+			this.peakPower = Math.max(l, this.peakPower * Math.exp(-dt / 2.5));
+			if (l < LIFT_POWER) this.liftS += dt;
+			else {
+				this.liftS = 0;
+				this.fired = false;
+				this.energy = 0;
+			}
+			if (!this.fired && this.liftS >= .22 && this.peakPower > LIFT_FROM_POWER && r > 2400) {
+				this.fired = true;
+				this.energy = Math.min(1, .45 + (r - CRACKLE_RPM) / 3e3);
+				this.untilPopS = 0;
+			}
+			this.energy *= Math.exp(-dt / (r < 1700 ? .1 : .9));
+			const pops = [];
+			if (this.energy < .04) return pops;
+			this.untilPopS -= dt;
+			while (this.untilPopS <= 0) {
+				pops.push({
+					delayS: this.rand() * dt,
+					gain: this.energy * (.35 + .65 * this.rand()),
+					rate: .8 + this.rand() * .45,
+					variant: Math.floor(this.rand() * 3) % 3
+				});
+				this.untilPopS += .03 + this.rand() * (.08 + .18 * (1 - this.energy));
+			}
+			return pops;
+		}
+	};
+	/** One exhaust pop: a sharp crack of noise with a short low thump. */
+	function renderPop(rate, variant) {
+		const n = Math.round(.045 * rate);
+		const out = new Float32Array(n);
+		const rand = lcg(37015 + variant * 7919);
+		const bodyHz = [
+			210,
+			290,
+			360
+		][variant % 3];
+		let low = 0;
+		for (let i = 0; i < n; i++) {
+			const t = i / rate;
+			const attack = 1 - Math.exp(-t / 2e-4);
+			low += (rand() * 2 - 1 - low) * .35;
+			const crack = low * Math.exp(-t / (.0035 + variant * .001));
+			const thump = Math.sin(2 * Math.PI * bodyHz * t) * Math.exp(-t / .011) * .6;
+			out[i] = attack * (crack + thump) * Math.min(1, (n - 1 - i) / (.004 * rate));
+		}
+		normalise(out, .25);
+		return out;
+	}
+	/** Rendered once per audio context: every synth on that context shares them. */
+	var rendered = /* @__PURE__ */ new WeakMap();
+	function buffers(ctx, e) {
+		const steps = engineBufferSteps(ctx, e);
+		for (;;) {
+			const r = steps.next();
+			if (r.done) return r.value;
+		}
+	}
+	/** The loops of one engine, one loop a step (4 to 8 ms each), so that a menu can make them ahead of the drive:
+	* the synth then finds them ready. A run that was left half done is simply dropped. */
+	function* engineBufferSteps(ctx, e = INLINE_FOUR) {
+		let per = rendered.get(ctx);
+		if (!per) rendered.set(ctx, per = /* @__PURE__ */ new Map());
+		const have = per.get(e.id);
+		if (have) return have;
+		const rate = ctx.sampleRate;
+		const make = (data) => {
+			const b = ctx.createBuffer(1, data.length, rate);
+			b.copyToChannel(data, 0);
+			return b;
+		};
+		const made = {
+			on: [],
+			off: [],
+			pops: []
+		};
+		for (const rpm of e.bankRpms) {
+			made.on.push(make(renderEngineLoop(rate, rpm, true, e)));
+			yield;
+		}
+		for (const rpm of e.bankRpms) {
+			made.off.push(make(renderEngineLoop(rate, rpm, false, e)));
+			yield;
+		}
+		for (let v = 0; v < 3; v++) made.pops.push(make(renderPop(rate, v)));
+		per.set(e.id, made);
+		return made;
+	}
+	/** A tanh soft clip for the live saturation stage. */
+	function softClip(drive) {
+		const curve = /* @__PURE__ */ new Float32Array(1024);
+		for (let i = 0; i < curve.length; i++) {
+			const x = i / (curve.length - 1) * 2 - 1;
+			curve[i] = Math.tanh(drive * x) / Math.tanh(drive);
+		}
+		return curve;
+	}
+	var VehicleSynth = class {
+		ctx;
+		out;
+		buf;
+		loops = [];
+		onGains = [];
+		offGains = [];
+		dry;
+		driveIn;
+		driveOut;
+		body;
+		bark;
+		engineFilter;
+		post;
+		engineGain;
+		wanderDepth;
+		intakeFilter;
+		intakeGain;
+		road;
+		profile;
+		sources = [];
+		pops = /* @__PURE__ */ new Set();
+		crackle = new OverrunCrackle();
+		air;
+		lastTime = null;
+		constructor(ctx, bus, profile = INLINE_FOUR) {
+			this.ctx = ctx;
+			this.profile = profile;
+			this.buf = buffers(ctx, profile);
+			this.out = ctx.createGain();
+			this.out.gain.value = 0;
+			this.air = airCut(ctx, bus, profile.airHz ?? 9e3);
+			this.out.connect(this.air[0]);
+			const t0 = ctx.currentTime;
+			this.engineGain = ctx.createGain();
+			this.engineGain.gain.value = 0;
+			this.engineGain.connect(this.out);
+			this.post = ctx.createBiquadFilter();
+			this.post.type = "highpass";
+			this.post.frequency.value = profile.highpassHz;
+			this.post.Q.value = .7;
+			this.post.connect(this.engineGain);
+			this.engineFilter = ctx.createBiquadFilter();
+			this.engineFilter.type = "lowpass";
+			this.engineFilter.frequency.value = 1200;
+			this.engineFilter.Q.value = .6;
+			this.engineFilter.connect(this.post);
+			this.bark = ctx.createBiquadFilter();
+			this.bark.type = "peaking";
+			this.bark.frequency.value = profile.barkHz ?? 520;
+			this.bark.Q.value = profile.barkQ ?? 1.2;
+			this.bark.gain.value = 0;
+			this.bark.connect(this.engineFilter);
+			this.body = ctx.createBiquadFilter();
+			this.body.type = "peaking";
+			this.body.frequency.value = 130;
+			this.body.Q.value = .9;
+			this.body.gain.value = 2;
+			this.body.connect(this.bark);
+			const sum = ctx.createGain();
+			this.dry = ctx.createGain();
+			this.dry.gain.value = 1;
+			this.driveIn = ctx.createGain();
+			this.driveIn.gain.value = .3;
+			this.driveOut = ctx.createGain();
+			this.driveOut.gain.value = 0;
+			const shaper = ctx.createWaveShaper();
+			shaper.curve = softClip(3);
+			shaper.oversample = "4x";
+			sum.connect(this.dry);
+			this.dry.connect(this.body);
+			sum.connect(this.driveIn);
+			this.driveIn.connect(shaper);
+			shaper.connect(this.driveOut);
+			this.driveOut.connect(this.body);
+			this.wanderDepth = ctx.createGain();
+			this.wanderDepth.gain.value = 9;
+			profile.bankRpms.forEach((rpm, i) => {
+				for (const [take, gains] of [[this.buf.on[i], this.onGains], [this.buf.off[i], this.offGains]]) {
+					const src = ctx.createBufferSource();
+					src.buffer = take;
+					src.loop = true;
+					src.playbackRate.value = profile.idleRpm / rpm;
+					this.wanderDepth.connect(src.detune);
+					const g = ctx.createGain();
+					g.gain.value = 0;
+					src.connect(g);
+					g.connect(sum);
+					gains.push(g);
+					this.loops.push(src);
+				}
+			});
+			const wanderA = ctx.createOscillator(), wanderB = ctx.createOscillator();
+			wanderA.frequency.value = .9;
+			wanderB.frequency.value = .31;
+			const halfB = ctx.createGain();
+			halfB.gain.value = .6;
+			wanderA.connect(this.wanderDepth);
+			wanderB.connect(halfB);
+			halfB.connect(this.wanderDepth);
+			const intakeSrc = ctx.createBufferSource();
+			this.road = new RoadLayers(ctx, this.out);
+			intakeSrc.buffer = this.road.table;
+			intakeSrc.loop = true;
+			intakeSrc.playbackRate.value = 1.03;
+			this.intakeFilter = ctx.createBiquadFilter();
+			this.intakeFilter.type = "bandpass";
+			this.intakeFilter.frequency.value = 800;
+			this.intakeFilter.Q.value = 1.1;
+			this.intakeGain = ctx.createGain();
+			this.intakeGain.gain.value = 0;
+			intakeSrc.connect(this.intakeFilter);
+			this.intakeFilter.connect(this.intakeGain);
+			this.intakeGain.connect(this.post);
+			for (const s of [
+				...this.loops,
+				wanderA,
+				wanderB,
+				intakeSrc
+			]) {
+				s.start(t0);
+				this.sources.push(s);
+			}
+		}
+		/** This frame's parameters, or null for silence (on foot, paused). */
+		set(p) {
+			const t = this.ctx.currentTime;
+			const dt = this.lastTime === null ? 0 : Math.max(0, t - this.lastTime);
+			this.lastTime = t;
+			this.out.gain.setTargetAtTime(p ? 1 : 0, t, p ? SMOOTH_S : .15);
+			if (!p) return;
+			const e = this.profile;
+			const rpm = clamp$18(finite$2(p.firingHz, e.idleRpm / 120 * e.cylinders) * (120 / e.cylinders), e.idleRpm * .5, e.redlineRpm * 1.1);
+			const load = clamp$18(finite$2(p.load, finite$2(p.throttle, 0)), 0, 1);
+			const level = Math.max(0, finite$2(p.engineGain, 0)) * ENGINE_TRIM * e.trim;
+			const rev = clamp$18((rpm - e.idleRpm) / (e.redlineRpm - e.idleRpm), 0, 1);
+			const banks = bankWeights(rpm, e.bankRpms, e.idleRpm);
+			const takes = loadWeights(load);
+			e.bankRpms.forEach((bankRpm, i) => {
+				const rate = rpm / bankRpm;
+				this.loops[2 * i].playbackRate.setTargetAtTime(rate, t, RPM_SMOOTH_S);
+				this.loops[2 * i + 1].playbackRate.setTargetAtTime(rate, t, RPM_SMOOTH_S);
+				this.onGains[i].gain.setTargetAtTime(banks[i] * takes.on, t, SMOOTH_S);
+				this.offGains[i].gain.setTargetAtTime(banks[i] * takes.off, t, SMOOTH_S);
+			});
+			this.wanderDepth.gain.setTargetAtTime(9 * (1 - rev) * (1 - .7 * load) + 1, t, SMOOTH_S);
+			this.dry.gain.setTargetAtTime(1 - .4 * load, t, SMOOTH_S);
+			this.driveIn.gain.setTargetAtTime(.3 + 1.3 * load, t, SMOOTH_S);
+			this.driveOut.gain.setTargetAtTime(.45 * load, t, SMOOTH_S);
+			this.body.gain.setTargetAtTime(2 + 3 * load, t, SMOOTH_S);
+			this.bark.gain.setTargetAtTime(1 + 4 * load + (e.barkBoostDb ?? 0), t, SMOOTH_S);
+			this.engineFilter.frequency.setTargetAtTime(Math.min(9e3, e.lowpassHz + e.lowpassPerRpm * rpm + 1800 * load), t, SMOOTH_S);
+			this.engineGain.gain.setTargetAtTime(level, t, SMOOTH_S);
+			this.intakeFilter.frequency.setTargetAtTime(600 + .22 * rpm, t, SMOOTH_S);
+			this.intakeGain.gain.setTargetAtTime(.07 * load * (.3 + rev), t, SMOOTH_S);
+			this.road.set(p, t);
+			const pops = this.crackle.step(rpm, clamp$18(finite$2(p.throttle, 0), 0, 1), dt);
+			if (e.crackle > 0) for (const pop of pops) this.pop({
+				...pop,
+				gain: pop.gain * e.crackle
+			}, t);
+		}
+		pop(p, t) {
+			const src = this.ctx.createBufferSource();
+			src.buffer = this.buf.pops[p.variant] ?? this.buf.pops[0];
+			src.playbackRate.value = p.rate;
+			const g = this.ctx.createGain();
+			g.gain.value = POP_LEVEL * p.gain;
+			src.connect(g);
+			g.connect(this.post);
+			src.onended = () => {
+				this.pops.delete(src);
+				g.disconnect();
+			};
+			this.pops.add(src);
+			src.start(t + p.delayS);
+		}
+		dispose() {
+			for (const s of [...this.sources, ...this.pops]) try {
+				s.stop();
+			} catch {}
+			this.pops.clear();
+			this.road.stop();
+			this.out.disconnect();
+			this.air[1].disconnect();
+		}
+	};
 	//#endregion
 	//#region waterfront/drive-sound.mjs
 	var unit$6 = (v) => v <= 0 ? 0 : v >= 1 ? 1 : v;
-	var fin = (v, d) => Number.isFinite(v) ? v : d;
+	var fin$1 = (v, d) => Number.isFinite(v) ? v : d;
 	/** The chord over the root: frequency ratio and level. */
 	var CHORD = Object.freeze([
 		[1, 1],
@@ -30320,7 +31079,7 @@ var FogCityDriveCore = (function(exports) {
 	* the tyre bed's low-pass (Hz). Everything is 0 at a standstill.
 	*/
 	function driveMix(speed, torque = 0) {
-		const v = Math.max(0, fin(speed, 0)), tq = Math.max(-1, Math.min(1, fin(torque, 0)));
+		const v = Math.max(0, fin$1(speed, 0)), tq = Math.max(-1, Math.min(1, fin$1(torque, 0)));
 		const rolling = unit$6(v / 2.5);
 		const effort = tq > 0 ? .34 + .66 * tq : .34 + .2 * -tq;
 		return {
@@ -30331,17 +31090,381 @@ var FogCityDriveCore = (function(exports) {
 			toneCutoff: 700 + 22 * Math.min(v, 44)
 		};
 	}
-	typeof document === "undefined" || new URL(
+	function tyreNoise(ctx) {
+		const length = Math.round(ctx.sampleRate * 3.1), fade = 4096;
+		const buffer = ctx.createBuffer(1, length - fade, ctx.sampleRate), raw = new Float32Array(length);
+		let seed = 2654435769, low = 0, peak = 1e-6;
+		for (let i = 0; i < length; i++) {
+			seed = Math.imul(seed, 1664525) + 1013904223 >>> 0;
+			low = .985 * low + .015 * (seed / 2147483648 - 1) * 8;
+			raw[i] = low;
+			peak = Math.max(peak, Math.abs(low));
+		}
+		const data = buffer.getChannelData(0);
+		for (let i = 0; i < data.length; i++) {
+			const a = i < fade ? i / fade : 1;
+			data[i] = (raw[i] * a + (i < fade ? raw[length - fade + i] * (1 - a) : 0)) / peak;
+		}
+		return buffer;
+	}
+	var SoftElectricDrive = class {
+		constructor(ctx, bus) {
+			this.ctx = ctx;
+			this.out = ctx.createGain();
+			this.out.gain.value = 0;
+			this.out.connect(bus);
+			this.motor = rollingEffect(ctx, this.out, "motor");
+			this.road = rollingEffect(ctx, this.out, "asphalt");
+			this.toneFilter = ctx.createBiquadFilter();
+			this.toneFilter.type = "lowpass";
+			this.toneFilter.frequency.value = 700;
+			this.toneFilter.Q.value = .4;
+			this.toneGain = ctx.createGain();
+			this.toneGain.gain.value = 0;
+			this.toneFilter.connect(this.toneGain).connect(this.out);
+			const chordLevel = CHORD.reduce((sum, [, level]) => sum + level, 0);
+			this.tones = CHORD.map(([ratio, level]) => {
+				const osc = ctx.createOscillator(), gain = ctx.createGain();
+				osc.type = "sine";
+				osc.frequency.value = 98 * ratio;
+				gain.gain.value = level / chordLevel;
+				osc.connect(gain).connect(this.toneFilter);
+				return {
+					osc,
+					ratio
+				};
+			});
+			this.tyre = ctx.createBufferSource();
+			this.tyre.buffer = tyreNoise(ctx);
+			this.tyre.loop = true;
+			this.tyreFilter = ctx.createBiquadFilter();
+			this.tyreFilter.type = "lowpass";
+			this.tyreFilter.frequency.value = 160;
+			this.tyreFilter.Q.value = .3;
+			this.tyreGain = ctx.createGain();
+			this.tyreGain.gain.value = 0;
+			this.tyre.connect(this.tyreFilter).connect(this.tyreGain).connect(this.out);
+			const t0 = ctx.currentTime;
+			for (const { osc } of this.tones) osc.start(t0);
+			this.tyre.start(t0);
+		}
+		/** Once a frame: the powertrain's params (`speed`, `torque`), or null to fade to silence. */
+		set(p) {
+			const t = this.ctx.currentTime;
+			if (!p) {
+				this.motor(0);
+				this.road(0);
+				this.out.gain.setTargetAtTime(0, t, .15);
+				return;
+			}
+			this.out.gain.setTargetAtTime(1, t, .08);
+			const mix = driveMix(p.speed, p.torque);
+			const speed = unit$6(p.speed / 55);
+			const sampled = this.motor(mix.tone * 1.8, .72 + .73 * speed + .06 * Math.max(0, p.torque));
+			const rolling = p.grounded !== false;
+			const road = this.road(rolling ? Math.min(.15, p.roarGain ?? mix.tyre) : 0, .8 + .48 * speed);
+			for (const { osc, ratio } of this.tones) osc.frequency.setTargetAtTime(mix.rootHz * ratio, t, .09);
+			this.toneGain.gain.setTargetAtTime(sampled ? 0 : mix.tone, t, .09);
+			this.toneFilter.frequency.setTargetAtTime(mix.toneCutoff, t, .12);
+			this.tyreGain.gain.setTargetAtTime(road || !rolling ? 0 : mix.tyre, t, .09);
+			this.tyreFilter.frequency.setTargetAtTime(mix.tyreCutoff, t, .2);
+		}
+		dispose() {
+			this.motor(0);
+			this.road(0);
+			for (const { osc } of this.tones) try {
+				osc.stop();
+			} catch {}
+			try {
+				this.tyre.stop();
+			} catch {}
+			this.out.disconnect();
+		}
+	};
+	//#endregion
+	//#region src/audio/sample-engine.ts
+	/** Gain and rate ramps: short enough to follow a shift, long enough never to click. */
+	var RAMP_S = .03;
+	/** The engine level the synthesised engine's engineGain maps to unity. */
+	var UNITY_GAIN = .06;
+	var clamp$17 = (v, lo, hi) => v <= lo ? lo : v >= hi ? hi : v;
+	var fin = (v, d) => v !== void 0 && Number.isFinite(v) ? v : d;
+	/**
+	* Each loop's gain at an engine speed: the two loops either side of `rpm` (rpms sorted, rising),
+	* crossfaded at equal power by the log position between them; below the first or above the last,
+	* that loop alone. Pure.
+	*/
+	function loopGains(rpm, rpms) {
+		const g = rpms.map(() => 0);
+		if (!rpms.length) return g;
+		const r = fin(rpm, rpms[0]);
+		if (r <= rpms[0]) {
+			g[0] = 1;
+			return g;
+		}
+		const last = rpms.length - 1;
+		if (r >= rpms[last]) {
+			g[last] = 1;
+			return g;
+		}
+		let i = 0;
+		while (i < last - 1 && r > rpms[i + 1]) i++;
+		const x = clamp$17(Math.log(r / rpms[i]) / Math.log(rpms[i + 1] / rpms[i]), 0, 1);
+		g[i] = Math.cos(x * Math.PI / 2);
+		g[i + 1] = Math.sin(x * Math.PI / 2);
+		return g;
+	}
+	/** The on and off sets' levels at a load (0..1), equal power. Boost pushes it to full load. Pure. */
+	function loadBlend(load, boost = 0) {
+		const l = Math.max(clamp$17(fin(load, 0), 0, 1), clamp$17(fin(boost, 0), 0, 1));
+		return {
+			on: Math.sin(l * Math.PI / 2),
+			off: Math.cos(l * Math.PI / 2)
+		};
+	}
+	/**
+	* The engine speed a set plays for a car's engine speed. A car that revs within the set's range
+	* plays it as it is; one that revs higher (a 9,000 rpm car on loops that end at 5,000) is mapped
+	* linearly from its idle..redline onto the set's idle..maxRpm, so no loop is pitched past its
+	* range. Pure.
+	*/
+	function mapRpm(rpm, carIdle, carRedline, set) {
+		const r = fin(rpm, carIdle);
+		if (!(carRedline > carIdle) || carRedline <= set.maxRpm) return r;
+		return set.idleRpm + (r - carIdle) * (set.maxRpm - set.idleRpm) / (carRedline - carIdle);
+	}
+	/**
+	* Leave room on the last V8 loop for the run past the tachometer stop.
+	* Ease into the compression from midrange so short shifts still sound distinct.
+	* At a steady redline the remaining pitch follows road speed up to 85 m/s.
+	* This affects playback only, never the gearbox or the simulation.
+	*/
+	function v8PlaybackRpm(mapped, speed, set) {
+		const span = set.maxRpm - set.idleRpm;
+		const high = clamp$17(((mapped - set.idleRpm) / span - .5) * 2, 0, 1);
+		const stretch = clamp$17((fin(speed, 0) - 48) / 37, 0, 1);
+		return Math.min(mapped, set.maxRpm) - span * high * high * (.17 - .13 * stretch);
+	}
+	/** A loop's playback rate for an engine speed. Pure. */
+	function loopRate(rpm, loopRpm) {
+		return clamp$17(fin(rpm, loopRpm) / loopRpm, .25, 4);
+	}
+	/** Fetch and decode one loop file; Ogg Opus first where the browser plays it, else the MP3. */
+	async function loadBuffer(ctx, base, loop, preferOgg) {
+		const order = preferOgg ? [loop.files.ogg, loop.files.mp3] : [loop.files.mp3, loop.files.ogg];
+		let last = null;
+		for (const url of order) try {
+			const res = await fetch(base + url);
+			if (!res.ok) throw new Error(`${url}: ${res.status}`);
+			return await ctx.decodeAudioData(await res.arrayBuffer());
+		} catch (e) {
+			last = e;
+		}
+		throw last instanceof Error ? last : new Error(String(last));
+	}
+	function oggOpusPlays() {
+		try {
+			return typeof Audio !== "undefined" && new Audio().canPlayType("audio/ogg; codecs=\"opus\"") !== "";
+		} catch {
+			return false;
+		}
+	}
+	/** Decoded sets, shared by every engine on one audio context. */
+	var decodedSets = /* @__PURE__ */ new WeakMap();
+	var SampleEngine = class {
+		engineSet;
+		/** Resolves when every loop is decoded and playing (silently until set() is called); rejects if a loop cannot load. */
+		ready;
+		ctx;
+		/** The car's one output (read by car-sound.mjs's info()). */
+		out;
+		engineGain;
+		onBus;
+		offBus;
+		top;
+		body;
+		low;
+		tuning;
+		limiter;
+		road;
+		send;
+		on = [];
+		off = [];
+		exhaust;
+		started = false;
+		disposed = false;
+		constructor(ctx, bus, set, base, tuning = {}) {
+			this.ctx = ctx;
+			this.engineSet = set;
+			this.tuning = {
+				pitch: tuning.pitch ?? 1,
+				lowDb: tuning.lowDb ?? 0,
+				topDb: tuning.topDb ?? 0,
+				trim: tuning.trim ?? 1,
+				everyFrame: tuning.everyFrame ?? false
+			};
+			this.send = this.tuning.everyFrame ? everyFrame : glide;
+			this.out = ctx.createGain();
+			this.out.gain.value = 0;
+			this.limiter = ctx.createDynamicsCompressor();
+			this.limiter.threshold.value = -9;
+			this.limiter.knee.value = 3;
+			this.limiter.ratio.value = 12;
+			this.limiter.attack.value = .003;
+			this.limiter.release.value = .12;
+			this.out.connect(this.limiter).connect(bus);
+			this.engineGain = ctx.createGain();
+			this.engineGain.gain.value = 0;
+			this.body = ctx.createBiquadFilter();
+			this.body.type = "peaking";
+			this.body.frequency.value = 160;
+			this.body.Q.value = .7;
+			this.body.gain.value = 0;
+			this.top = ctx.createBiquadFilter();
+			this.top.type = "highshelf";
+			this.top.frequency.value = set.id === "v8" ? 1650 : 2100;
+			this.top.gain.value = 0;
+			this.low = ctx.createBiquadFilter();
+			this.low.type = "lowshelf";
+			this.low.frequency.value = 220;
+			this.low.gain.value = this.tuning.lowDb;
+			const trimGain = ctx.createGain();
+			trimGain.gain.value = this.tuning.trim;
+			this.onBus = ctx.createGain();
+			this.offBus = ctx.createGain();
+			this.onBus.connect(this.body);
+			this.offBus.connect(this.body);
+			this.body.connect(this.low).connect(this.top).connect(trimGain).connect(this.engineGain).connect(this.out);
+			for (const l of set.loops) {
+				const g = ctx.createGain();
+				g.gain.value = 0;
+				g.connect(l.load === "on" ? this.onBus : this.offBus);
+				(l.load === "on" ? this.on : this.off).push({
+					rpm: l.rpm,
+					src: null,
+					gain: g
+				});
+			}
+			this.on.sort((a, b) => a.rpm - b.rpm);
+			this.off.sort((a, b) => a.rpm - b.rpm);
+			this.road = new RoadLayers(ctx, this.out, this.send);
+			let per = decodedSets.get(ctx);
+			if (!per) decodedSets.set(ctx, per = /* @__PURE__ */ new Map());
+			let buffers = per.get(set.id);
+			if (!buffers) {
+				const ogg = oggOpusPlays();
+				buffers = Promise.all(set.loops.map((l) => loadBuffer(ctx, base, l, ogg)));
+				per.set(set.id, buffers);
+			}
+			this.ready = buffers.then((bufs) => this.start(bufs));
+		}
+		/** Every loop starts at once, looping its one seamless turn; their gains stay 0 until set(). */
+		start(bufs) {
+			if (this.disposed || this.started) return;
+			const t0 = this.ctx.currentTime;
+			this.engineSet.loops.forEach((l, i) => {
+				const src = this.ctx.createBufferSource();
+				src.buffer = bufs[i];
+				src.loop = true;
+				src.loopStart = l.loopStartS;
+				src.loopEnd = l.loopEndS;
+				const slot = (l.load === "on" ? this.on : this.off).find((s) => s.rpm === l.rpm && !s.src);
+				slot.src = src;
+				src.connect(slot.gain);
+				src.start(t0, l.loopStartS + i * .618 % 1 * (l.loopEndS - l.loopStartS));
+			});
+			if (this.engineSet.id === "v8") {
+				const top = this.on.at(-1);
+				if (top?.src) {
+					const source = this.ctx.createBufferSource(), gain = this.ctx.createGain();
+					const low = this.ctx.createBiquadFilter();
+					low.type = "lowpass";
+					low.frequency.value = 410;
+					gain.gain.value = 0;
+					source.buffer = top.src.buffer;
+					source.loop = true;
+					source.loopStart = top.src.loopStart;
+					source.loopEnd = top.src.loopEnd;
+					source.connect(low).connect(gain).connect(this.onBus);
+					source.start(t0, source.loopStart);
+					this.exhaust = {
+						source,
+						gain,
+						rpm: top.rpm
+					};
+				}
+			}
+			this.started = true;
+		}
+		get playing() {
+			return this.started;
+		}
+		/** This frame's parameters, or null for silence (on foot, paused). */
+		set(p) {
+			const t = this.ctx.currentTime;
+			this.send(this.out.gain, p ? 1 : 0, t, p ? .08 : .15);
+			if (!p) return;
+			const s = this.engineSet;
+			const mapped = mapRpm(fin(p.rpm, s.idleRpm), fin(p.idleRpm, s.idleRpm), fin(p.redlineRpm, s.redlineRpm), s);
+			const rpm = clamp$17(s.id === "v8" ? v8PlaybackRpm(mapped, p.speed, s) : mapped, s.idleRpm * .6, Math.max(s.maxRpm, s.redlineRpm) * 1.15);
+			const pitch = this.tuning.pitch;
+			const boost = clamp$17(fin(p.boost, 0), 0, 1);
+			const load = clamp$17(fin(p.load, 0), 0, 1);
+			const blend = loadBlend(load, boost);
+			for (const [slots, level] of [[this.on, blend.on], [this.off, blend.off]]) {
+				const g = loopGains(rpm, slots.map((x) => x.rpm));
+				slots.forEach((x, i) => {
+					const loud = g[i] * level;
+					this.send(x.gain.gain, loud, t, RAMP_S);
+					if (x.src) this.send(x.src.playbackRate, loopRate(rpm, x.rpm) * pitch, t, RAMP_S);
+				});
+			}
+			const rev = clamp$17((rpm - s.idleRpm) / (Math.min(s.maxRpm, s.redlineRpm) - s.idleRpm), 0, 1);
+			const high = clamp$17((rev - .46) / .34, 0, 1);
+			const edge = high * high * (3 - 2 * high);
+			if (this.exhaust) {
+				const e = this.exhaust;
+				this.send(e.source.playbackRate, loopRate(rpm, e.rpm) * pitch * .5, t, RAMP_S);
+				this.send(e.gain.gain, edge * (pitch < 1 ? .32 : .56), t, RAMP_S * 2);
+			}
+			this.send(this.body.gain, (1.5 * (1 - rev) + 2.5 * edge) * load, t, RAMP_S * 2);
+			this.send(this.top.gain, this.tuning.topDb - 3 + 3 * load + 3 * boost * (1 - edge) - 5 * edge, t, RAMP_S * 2);
+			this.send(this.engineGain.gain, Math.max(0, fin(p.engineGain, 0)) / UNITY_GAIN * (1 + .1 * boost) * (1 - .12 * edge), t, RAMP_S);
+			this.road.set(p, t);
+		}
+		dispose() {
+			this.disposed = true;
+			for (const x of [...this.on, ...this.off]) try {
+				x.src?.stop();
+			} catch {}
+			this.exhaust?.source.stop();
+			this.road.stop();
+			this.out.disconnect();
+			this.limiter.disconnect();
+		}
+	};
+	//#endregion
+	//#region waterfront/asset-root.mjs
+	var CITY_ASSET_ROOT = typeof document === "undefined" ? "/city-assets/" : new URL(
 		/* @vite-ignore */
 		"../city-assets/",
 		{}.url
 	).href;
-	Object.freeze({
+	//#endregion
+	//#region waterfront/drift-visuals/squeal.mjs
+	var SQUEAL = Object.freeze({
 		light: 140,
 		full: -220,
 		from: .08,
 		to: .9
 	});
+	/** Cents to detune the squeal by, for a tyre slide 0..1 (main.js tireSound). */
+	function squealCents(slide) {
+		const s = Math.min(1, Math.max(0, Number.isFinite(slide) ? slide : 0));
+		if (s <= 0) return 0;
+		const t = Math.min(1, Math.max(0, (s - SQUEAL.from) / (SQUEAL.to - SQUEAL.from)));
+		return Math.round(SQUEAL.light + (SQUEAL.full - SQUEAL.light) * t * t * (3 - 2 * t));
+	}
 	//#endregion
 	//#region waterfront/mix.mjs
 	/** Bay FM: its level, and its level under the host's voice. */
@@ -30349,6 +31472,11 @@ var FogCityDriveCore = (function(exports) {
 	var MUSIC_DUCKED = .16;
 	/** The host's voice after its radio tone. */
 	var HOST_LEVEL = .63;
+	/** The player's car while the radio plays (with the radio off it has its full level): engine and road, and the quieter electric motor. */
+	var ENGINE_LEVEL = .24;
+	var ELECTRIC_LEVEL = .78;
+	/** How far a voice pushes the engine back. */
+	var ENGINE_DUCKED = .6;
 	//#endregion
 	//#region waterfront/car-sound.mjs
 	var ease$2 = (n, target, dt, time) => n + (target - n) * (1 - Math.exp(-dt / time));
@@ -30550,6 +31678,8 @@ var FogCityDriveCore = (function(exports) {
 	/** Recorded sets that are electric (they follow the motor, not an engine). None yet: no free recording was good enough. */
 	var ELECTRIC_SETS = /* @__PURE__ */ new Set();
 	var STORE_KEY$2 = "fogcity.engine";
+	/** How much of the road roar plays under a recorded or synthesised engine. */
+	var ROAD_SHARE = .5;
 	/** The road goes on growing above 55 mph, so that speed is heard: this much more of it at 123 mph (deep, never a rush of wind). */
 	var ROAD_RUSH$1 = 19;
 	/**
@@ -30573,6 +31703,8 @@ var FogCityDriveCore = (function(exports) {
 		}
 	}
 	var WANTED = chosenEngine();
+	/** The car a powertrain key belongs to (the taxi has two). */
+	var carOf = (model) => model === "taxi" || model === "taxi-four" ? "taxi" : Object.hasOwn(ENGINES, model) ? model : "family";
 	/** The engine sound a car plays: the one asked for if that car offers it, else its default. */
 	function engineFor(car, wanted = WANTED) {
 		const list = ENGINES[car] ?? ENGINES.family;
@@ -30712,6 +31844,194 @@ var FogCityDriveCore = (function(exports) {
 				engineGain: pt.level * (.041 + .03 * pulling + .01 * rolling + .006 * overrun),
 				squealGain: 0,
 				...road(v, contact)
+			}
+		};
+	}
+	/**
+	* Each recorded engine sound: the loop set it plays (public/audio/engine/manifest.json) and its
+	* tuning (src/audio/sample-engine.ts EngineTuning). One V8 recording serves both sports cars:
+	* 'v8-high' as recorded and bright, 'v8-low' pitched down 18% with weight and less top. The
+	* trims set each one's loudness against the synth it replaces (the engine-samples judge).
+	*/
+	var RECORDED = {
+		four: {
+			set: "four",
+			tuning: { trim: .5 }
+		},
+		"v8-high": {
+			set: "v8",
+			tuning: {
+				pitch: 1,
+				lowDb: 0,
+				topDb: 1.5,
+				trim: .5
+			}
+		},
+		"v8-low": {
+			set: "v8",
+			tuning: {
+				pitch: .82,
+				lowDb: 4,
+				topDb: -4,
+				trim: .45
+			}
+		}
+	};
+	/**
+	* A recorded engine with its synth behind it: the synth plays until the loops are decoded (or for
+	* good if they fail to load), then the two crossfade (the synth's output fades in 0.15 s, the
+	* loops' in 0.08 s).
+	*/
+	function recordedVoice(ctx, bus, engine, fallback, sets, base) {
+		const { set: setId, tuning } = RECORDED[engine] ?? {
+			set: engine,
+			tuning: {}
+		};
+		let sample = null, live = false, failed = false, liveAt = null, synth = fallback;
+		return {
+			ready: sets.then((m) => {
+				const set = m?.sets?.[setId];
+				if (!set) throw new Error(`no engine set ${setId}`);
+				sample = new SampleEngine(ctx, bus, set, base, {
+					...tuning,
+					everyFrame: true
+				});
+				return sample.ready.then(() => {
+					live = true;
+				});
+			}).catch(() => {
+				failed = true;
+			}),
+			get out() {
+				return live ? sample.out : synth?.out;
+			},
+			get state() {
+				return live ? "recorded" : failed ? "failed (synth)" : "loading (synth)";
+			},
+			set(p) {
+				if (!live) {
+					synth.set(p);
+					sample?.set(null);
+					return;
+				}
+				sample.set(p);
+				if (!synth) return;
+				liveAt ??= ctx.currentTime;
+				if (ctx.currentTime - liveAt < 1.5) synth.set(null);
+				else {
+					synth.dispose();
+					synth = null;
+				}
+			},
+			dispose() {
+				synth?.dispose();
+				sample?.dispose();
+			}
+		};
+	}
+	/** The player car's sound: one voice per car and engine choice, made on first use, faded when left. */
+	function createCarSound(ctx, output, { base = CITY_ASSET_ROOT, wanted = WANTED, radioAudible = () => false } = {}) {
+		const bus = ctx.createGain();
+		bus.connect(output);
+		let mix = 1, ducked = false;
+		const voices = /* @__PURE__ */ new Map();
+		const spray = rollingEffect(ctx, bus, "spray");
+		const boost = rollingEffect(ctx, bus, "pressure");
+		let previousGear = null;
+		let active = null, activeKey = null, sounding = false, sets = null;
+		const synthFor = (model) => {
+			const pt = powertrain(model);
+			return pt.kind === "electric" ? new SoftElectricDrive(ctx, bus) : new VehicleSynth(ctx, bus, pt.profile);
+		};
+		const engineOf = (model) => engineFor(carOf(model), wanted);
+		const keyFor = (model) => `${model}:${engineOf(model)}`;
+		const voiceFor = (model) => {
+			const key = keyFor(model);
+			if (!voices.has(key)) {
+				const engine = engineOf(model);
+				if (engine === "synth") voices.set(key, synthFor(model));
+				else {
+					sets ??= fetch(base + "audio/engine/manifest.json").then((r) => r.ok ? r.json() : null).catch(() => null);
+					voices.set(key, recordedVoice(ctx, bus, engine, synthFor(model), sets, base));
+				}
+			}
+			return voices.get(key);
+		};
+		return {
+			step: stepPowertrain,
+			/** Make a powertrain's voice now (a recorded engine starts loading), without sound. */
+			preload(model) {
+				voiceFor(model);
+			},
+			/** Resolves when every recorded engine made so far has loaded (or failed back to its synth). */
+			ready() {
+				return Promise.all([...voices.values()].map((v) => v.ready)).then(() => void 0);
+			},
+			/** Once a rendered frame: the state from stepPowertrain (or null for silence) and the tyre slide 0..1. */
+			frame(state, tire = 0, grounded = true, wetSpray = 0) {
+				if (!state) {
+					boost(0);
+					spray(0);
+					previousGear = null;
+					sounding = false;
+					for (const s of voices.values()) s.set(null);
+					return;
+				}
+				const target = (radioAudible() ? state.kind === "electric" ? ELECTRIC_LEVEL : ENGINE_LEVEL : 1) * (ducked ? ENGINE_DUCKED : 1);
+				if (mix !== target) {
+					bus.gain.setTargetAtTime(target, ctx.currentTime, target < mix ? .08 : .32);
+					mix = target;
+				}
+				const voice = voiceFor(state.model);
+				if (active && active !== voice) {
+					active.set(null);
+					previousGear = null;
+				}
+				if (state.kind === "engine" && previousGear !== null && state.gear !== previousGear && state.speed > 3) playEffect(ctx, bus, "shift", .14, state.gear > previousGear ? 1.12 : .91);
+				previousGear = state.gear;
+				spray(grounded && state.speed > 5 ? .19 * unit$5(wetSpray) : 0, .84 + .38 * unit$5(state.speed / 40));
+				boost(unit$5(state.params.boost ?? 0) * .21, .88 + .28 * unit$5(state.speed / 50));
+				active = voice;
+				activeKey = keyFor(state.model);
+				sounding = true;
+				voice.set({
+					...state.params,
+					grounded,
+					speed: state.speed,
+					squealGain: 0,
+					squealPitch: squealCents(tire),
+					windGain: 0,
+					roarGain: grounded ? (state.params.roarGain ?? 0) * (state.kind === "electric" ? 1 : ROAD_SHARE) : 0
+				});
+			},
+			/** A voice is on air: the engine steps back until it ends. */
+			duck(on) {
+				ducked = Boolean(on);
+			},
+			/** Test hook (main.js ?perf info): the voice last used, whether it plays, each voice's output gain now and state. */
+			info() {
+				const gains = {}, states = {};
+				for (const [key, s] of voices) {
+					gains[key] = +(s.out?.gain.value ?? 0).toFixed(4);
+					states[key] = s.state ?? "synth";
+				}
+				return {
+					synth: activeKey,
+					engine: activeKey?.split(":")[1] ?? null,
+					sounding,
+					outGain: gains,
+					state: states
+				};
+			},
+			dispose() {
+				boost(0);
+				spray(0);
+				for (const s of voices.values()) s.dispose();
+				voices.clear();
+				bus.disconnect();
+				active = null;
+				activeKey = null;
+				sounding = false;
 			}
 		};
 	}
@@ -30926,6 +32246,207 @@ var FogCityDriveCore = (function(exports) {
 				empties = 0;
 				streetDrift = createDrift();
 				events = [];
+			}
+		};
+	}
+	//#endregion
+	//#region visionos/core/car-voice.mjs
+	/** The loops the game's car sound plays from the bank, in the order carVoice() packs them. */
+	var CAR_LOOPS = Object.freeze([
+		"motor",
+		"asphalt",
+		"pressure",
+		"spray"
+	]);
+	/**
+	* The game's car sound on a stand-in audio context. `radioAudible`: radio.js audible() (music
+	* playing or on its way, or the host's voice). Returns frame(dt, state, { tire, grounded, spray,
+	* duck }) (main.js's two calls, the clock on `dt`), and what the graph asks of the loops now.
+	*/
+	function createCarVoice({ radioAudible = () => false } = {}) {
+		let now = 0;
+		const param = (initial) => {
+			const p = {
+				target: initial,
+				tau: 0,
+				get value() {
+					return p.target;
+				},
+				set value(v) {
+					p.target = v;
+					p.tau = 0;
+				},
+				setTargetAtTime(v, at, tau) {
+					p.target = v;
+					p.tau = tau;
+				},
+				setValueAtTime(v) {
+					p.target = v;
+					p.tau = 0;
+				},
+				linearRampToValueAtTime(v) {
+					p.target = v;
+					p.tau = 0;
+				},
+				exponentialRampToValueAtTime(v) {
+					p.target = v;
+					p.tau = 0;
+				},
+				cancelScheduledValues() {}
+			};
+			return p;
+		};
+		const node = (extra = {}) => {
+			const n = {
+				to: null,
+				from: [],
+				...extra,
+				connect(to) {
+					n.to = to;
+					to.from?.push(n);
+					if (n.playbackRate) to.loopLevel = true;
+					return to;
+				},
+				disconnect() {
+					n.to = null;
+				}
+			};
+			return n;
+		};
+		const latest = /* @__PURE__ */ new Map();
+		const takes = Object.fromEntries(CAR_LOOPS.map((id) => [id, 0]));
+		const context = {
+			sampleRate: 48e3,
+			get currentTime() {
+				return now;
+			},
+			state: "running",
+			createGain: () => node({ gain: param(1) }),
+			createBiquadFilter: () => node({
+				type: "lowpass",
+				frequency: param(350),
+				Q: param(1)
+			}),
+			createOscillator: () => node({
+				type: "sine",
+				frequency: param(440),
+				start() {},
+				stop() {}
+			}),
+			createBuffer: (channels, length, sampleRate) => {
+				const data = new Float32Array(length);
+				return {
+					length,
+					sampleRate,
+					duration: length / sampleRate,
+					numberOfChannels: channels,
+					getChannelData: () => data,
+					copyToChannel() {}
+				};
+			},
+			createBufferSource() {
+				const src = node({
+					buffer: null,
+					loop: false,
+					playbackRate: param(1),
+					onended: null,
+					startAt: null,
+					stopAt: null,
+					start(at = now) {
+						src.startAt = at;
+						const id = src.buffer?.clip;
+						if (!(id in takes)) return;
+						const last = latest.get(id)?.to;
+						if (last?.to) last.to.from = last.to.from.filter((n) => n !== last);
+						takes[id]++;
+						latest.set(id, src);
+					},
+					stop(at = now) {
+						src.stopAt = Math.min(src.stopAt ?? Infinity, at);
+					}
+				});
+				return src;
+			}
+		};
+		const real = globalThis.fetch;
+		globalThis.fetch = () => new Promise(() => {});
+		let clips;
+		try {
+			clips = soundBank(context).clips;
+		} finally {
+			if (real === void 0) delete globalThis.fetch;
+			else globalThis.fetch = real;
+		}
+		for (const [id, [, size]] of Object.entries(sound_bank_default.clips)) clips.set(id, {
+			clip: id,
+			length: size,
+			sampleRate: 48e3,
+			duration: size / 48e3,
+			numberOfChannels: 1
+		});
+		const output = node({ gain: param(1) });
+		const sound = createCarSound(context, output, {
+			wanted: null,
+			radioAudible: () => Boolean(radioAudible())
+		});
+		const bus = output.from[0];
+		const drive = () => bus.from.find((n) => n.gain && !n.loopLevel) ?? null;
+		return {
+			sound,
+			/** main.js's frame: the clock on `dt`, then `carSound.duck(duck)` and `carSound.frame(state, tire, grounded, spray)`. */
+			frame(dt, state, { tire = 0, grounded = true, spray = 0, duck = false } = {}) {
+				now += Math.max(0, dt);
+				sound.duck(duck);
+				sound.frame(state, tire, grounded, spray);
+			},
+			/** The clock (s): the stand-in context's currentTime. */
+			get clock() {
+				return now;
+			},
+			/**
+			* Each loop of CAR_LOOPS now: { level, levelTau, rate, rateTau, take } (the gain and playback rate
+			* targets the game last set and their time constants; `take` counts the sources started, so a new
+			* one means the loop starts again from its first frame at level 0). A loop that is not playing
+			* has level 0.
+			*/
+			loops() {
+				return CAR_LOOPS.map((id) => {
+					const src = latest.get(id);
+					if (!src || src.stopAt !== null && src.stopAt <= now) return {
+						level: 0,
+						levelTau: 0,
+						rate: 1,
+						rateTau: 0,
+						take: takes[id]
+					};
+					const level = src.to?.gain;
+					return {
+						level: level?.target ?? 0,
+						levelTau: level?.tau ?? 0,
+						rate: src.playbackRate.target,
+						rateTau: src.playbackRate.tau,
+						take: takes[id]
+					};
+				});
+			},
+			/**
+			* What the loops play through: { drive, driveTau } the taxi's drive's output gain target and its
+			* time constant (motor and asphalt; 0 before the first frame with a state), { bus, busTau } the
+			* car's bus (all four: the radio's music and a voice on air step it back).
+			*/
+			chain() {
+				const out = drive()?.gain;
+				return {
+					drive: out?.target ?? 0,
+					driveTau: out?.tau ?? 0,
+					bus: bus.gain.target,
+					busTau: bus.gain.tau
+				};
+			},
+			/** The drive's synth (its hum's tones and tyre bed): their gains' targets, 0 once the bank's loops play them. */
+			synth() {
+				const d = drive();
+				return (d ? d.from.filter((n) => n.gain && !n.loopLevel) : []).map((g) => g.gain.target);
 			}
 		};
 	}
@@ -126302,6 +127823,28 @@ var FogCityDriveCore = (function(exports) {
 			}
 		]
 	};
+	/** `now` gives seconds. heard({ on, playing, blocked }): is there music, or music on its way? */
+	function createSongGap(now) {
+		let quietSince = null;
+		return {
+			/** Another song starts to load: it gets the whole time again. */
+			restart() {
+				quietSince = null;
+			},
+			heard({ on, playing, blocked }) {
+				if (!on || blocked) {
+					quietSince = null;
+					return false;
+				}
+				if (playing) {
+					quietSince = null;
+					return true;
+				}
+				quietSince ??= now();
+				return now() - quietSince < 12;
+			}
+		};
+	}
 	//#endregion
 	//#region visionos/core/bay-fm.mjs
 	/** radio.js: the music's own gain (`gain.gain.value = MUSIC_LEVEL`, mix.mjs) and the key the general lines' place in their rotation is kept under. */
@@ -126507,8 +128050,10 @@ var FogCityDriveCore = (function(exports) {
 			duration: NaN
 		};
 		const clipUrl = (hostId, id) => Number.isFinite(seconds[hostId]?.[id]) ? `${CLIP}${hostId}/${id}` : null;
-		let hostOn = true, enabled = false, muted = false, hidden = false;
+		let hostOn = true, enabled = false, blocked = false, muted = false, hidden = false;
 		let wall = 0, offAt = null, everOn = false;
+		const songGap = createSongGap(() => wall / 1e3);
+		let held = false;
 		const isMuted = () => muted;
 		const budget = createVoiceBudget({ clock: () => context.currentTime });
 		const gain = context.createGain();
@@ -126549,6 +128094,7 @@ var FogCityDriveCore = (function(exports) {
 			frame({ dt = 0, running = true, car, launching = false, on = {}, music = {}, host: hostId } = {}) {
 				audio.advance(dt, running);
 				if (dt > 0) wall += dt * 1e3;
+				held = !running;
 				if (hostId && BAY_FM_HOST_IDS.includes(hostId)) host.setHost(hostId);
 				const voice = on.voice !== false, playMusic = Boolean(on.music);
 				if (hostOn && !voice) host.cancel(true);
@@ -126562,6 +128108,7 @@ var FogCityDriveCore = (function(exports) {
 						offAt = null;
 						if (join.next) {
 							host.cancel();
+							songGap.restart();
 							audio.record({
 								node: "music",
 								call: "next"
@@ -126604,6 +128151,18 @@ var FogCityDriveCore = (function(exports) {
 				host.cancel(fade);
 				return audio.take();
 			},
+			/** radio.js onAir (the host's own): a line plays, or its caption still shows. main.js steps the car's sound back under it. */
+			onAir: () => host.onAir(),
+			/**
+			* radio.js audible(), which car-sound.mjs asks each frame to lower the car under the radio:
+			* `songGap.heard({ on: enabled && !held, playing: playing && !player.paused, blocked }) || host.audible()`
+			* (the music plays, or a song is on its way for up to 12 s, or the host's voice is on).
+			*/
+			audible: () => songGap.heard({
+				on: enabled && !held,
+				playing: !player.paused,
+				blocked
+			}) || host.audible(),
 			/** The line on air ({ id, kind, place, text, seconds, voiced, source, host }) or null, and the host's status (radio-host.mjs status). */
 			get line() {
 				return line;
@@ -150516,6 +152075,7 @@ var FogCityDriveCore = (function(exports) {
 			actions: 0
 		};
 		let engine = null, hum = driveMix(0, 0);
+		let tireSound = 0, wheelSpray = 0, carVoice = null;
 		let speedHistory = [];
 		let hitSpeed = 0;
 		let impacts = createImpactTracker(), strikes = 0, scrapeLoop = null;
@@ -150638,6 +152198,7 @@ var FogCityDriveCore = (function(exports) {
 			previousSuspension = suspension;
 			bodyFilter.reset();
 			trails?.reset();
+			tireSound = wheelSpray = 0;
 			guideReset();
 			streamKerb();
 		}
@@ -151490,6 +153051,9 @@ var FogCityDriveCore = (function(exports) {
 					tick: tick + 1
 				});
 				trails?.tick(tires, DT);
+				tireSound = Math.max(...tires.map((t) => t.sound));
+				wheelSpray = 0;
+				for (const tire of tires) wheelSpray = Math.max(wheelSpray, tire.spray);
 				if (padDriving && tick + 1 >= nextPulse) {
 					const pulse = impactFeedback(suspension, previousSuspension, car, before);
 					if (pulse) {
@@ -152631,6 +154195,32 @@ var FogCityDriveCore = (function(exports) {
 				status: bayFm.status()
 			} : null,
 			/**
+			* The cab's own sound for one display frame, after bayFm(): main.js's `carSound?.duck(line ||
+			* radio.onAir())` (Bay FM's host on air; the headset speaks no other line) and `carSound?.frame(silent
+			* ? null : engine, tireSound, car.grounded, wheelSpray)`, the game's car-sound.mjs on its stand-in
+			* graph, the clock on `dt` (s). `silent`: the drive paused or held (main.js's `racePaused`). Returns
+			* what it asks of the bank's loops (CAR_LOOPS: { level, levelTau, rate, rateTau, take } each) and of
+			* the chain they play through ({ drive, driveTau, bus, busTau }), core/car-voice.mjs.
+			*/
+			carVoice(dt = 0, silent = false) {
+				carVoice ??= createCarVoice({ radioAudible: () => Boolean(bayFm?.audible()) });
+				const heard = {
+					tire: tireSound,
+					grounded: car.grounded,
+					spray: wheelSpray,
+					duck: Boolean(bayFm?.onAir())
+				};
+				carVoice.frame(dt, silent ? null : engine, heard);
+				options.carSoundTap?.({
+					state: silent ? null : engine,
+					...heard
+				});
+				return {
+					loops: carVoice.loops(),
+					chain: carVoice.chain()
+				};
+			},
+			/**
 			* What the device remembers between drives ({ [key]: text }, as the game's localStorage): the
 			* reset prompt's record (how many prompts have carried the tip) is read from it; a 'store'
 			* event carries each change. Races and shifts are handed it as they start.
@@ -153087,6 +154677,13 @@ var FogCityDriveCore = (function(exports) {
 		hidden: 16,
 		playing: 32
 	});
+	/** carVoice()'s layout: the loops in order, CAR_LOOP_STRIDE numbers each, then CAR_CHAIN numbers (core/car-voice.mjs). */
+	var CAR_VOICE = Object.freeze({
+		loops: CAR_LOOPS,
+		stride: 5,
+		chain: 4,
+		length: CAR_LOOPS.length * 5 + 4
+	});
 	var pack = (frame) => FRAME_FIELDS.map((k) => Number.isFinite(frame[k]) ? frame[k] : 0);
 	function createBridge(sliceText, options = {}) {
 		const core = createDriveCore(sliceText, options);
@@ -153197,6 +154794,32 @@ var FogCityDriveCore = (function(exports) {
 					line,
 					caption: info?.caption ?? null
 				});
+			},
+			/**
+			* The cab's own sound for one display frame, after bayFm() (drive-core.mjs carVoice): `dt` seconds
+			* since the last, `silent` 1 while the drive is paused or held. Returns a Float64Array of
+			* CAR_VOICE.length: for each loop of CAR_LOOPS its level target, the level's time constant (s), its
+			* playback rate target, the rate's time constant and its take (sources started: a new one starts the
+			* loop again from its first frame at level 0); then the drive's output gain target and its time
+			* constant (the motor and asphalt play through it), the car bus's target and its time constant (all four).
+			*/
+			carVoice(dt, silent) {
+				const { loops, chain } = core.carVoice(Number(dt) || 0, Boolean(silent));
+				const out = new Float64Array(CAR_VOICE.length);
+				loops.forEach((l, i) => out.set([
+					l.level,
+					l.levelTau,
+					l.rate,
+					l.rateTau,
+					l.take
+				], i * 5));
+				out.set([
+					chain.drive,
+					chain.driveTau,
+					chain.bus,
+					chain.busTau
+				], loops.length * 5);
+				return out;
 			},
 			/** The reset prompt showing now, in the game's words for a keyboard, the panel and a controller (JSON text; null: none). */
 			resetHintWords: () => JSON.stringify(core.resetHintWords()),
@@ -153691,6 +155314,7 @@ var FogCityDriveCore = (function(exports) {
 	exports.CABLE_PEOPLE = CABLE_PEOPLE;
 	exports.CABLE_QUEUE_FIELDS = CABLE_QUEUE_FIELDS;
 	exports.CABLE_RIDER_FIELDS = CABLE_RIDER_FIELDS;
+	exports.CAR_VOICE = CAR_VOICE;
 	exports.CORE_VERSION = CORE_VERSION;
 	exports.DRIVE_WEATHER = DRIVE_WEATHER;
 	exports.FARE_MARK = FARE_MARK;

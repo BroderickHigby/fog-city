@@ -25,6 +25,7 @@ import { createCityGuide } from '../../waterfront/bay-fm/city-guide.mjs';
 import { createVoiceBudget } from '../../waterfront/voice-budget.mjs';
 import { joinInProgress } from '../../waterfront/bay-fm/live.mjs';
 import guideScript from '../../waterfront/bay-fm/guide-lines.json' with { type: 'json' };
+import { createSongGap } from '../../waterfront/bay-fm/song-gap.mjs';
 import { MUSIC_LEVEL } from '../../waterfront/mix.mjs';
 
 /** radio.js: the music's own gain (`gain.gain.value = MUSIC_LEVEL`, mix.mjs) and the key the general lines' place in their rotation is kept under. */
@@ -146,6 +147,10 @@ export function createBayFm({ seconds = {}, store, host: firstHost = BAY_FM_HOST
   // (radio.js toggle: when the music went off on the page's clock, performance.now(), which runs on
   // through the app's pause as the game's does; and whether a song was ever put on, player.src)
   let wall = 0, offAt = null, everOn = false;
+  // (radio.js: `createSongGap(() => performance.now() / 1000)`, which tells the car's sound whether music
+  // plays or is on its way; and the pause, grid.js `radio.hold(true)`, as `held`)
+  const songGap = createSongGap(() => wall / 1000);
+  let held = false;
   const isMuted = () => muted;
   const budget = createVoiceBudget({ clock: () => context.currentTime });
   const gain = context.createGain();
@@ -176,6 +181,7 @@ export function createBayFm({ seconds = {}, store, host: firstHost = BAY_FM_HOST
     frame({ dt = 0, running = true, car, launching = false, on = {}, music = {}, host: hostId } = {}) {
       audio.advance(dt, running);
       if (dt > 0) wall += dt * 1000;
+      held = !running;
       // (radio.js setHost: the host's own setHost cuts the line on air)
       if (hostId && BAY_FM_HOST_IDS.includes(hostId)) host.setHost(hostId);
       // (radio.js toggleHost: `if (!hostOn) host.cancel(true);`; toggle, music off: `host.cancel()`;
@@ -190,7 +196,8 @@ export function createBayFm({ seconds = {}, store, host: firstHost = BAY_FM_HOST
           const join = joinInProgress(player.currentTime, player.duration, (wall - offAt) / 1000, null);
           offAt = null;
           // (radio.js next(): the host's line cut, then the next song)
-          if (join.next) { host.cancel(); audio.record({ node: 'music', call: 'next' }); } else audio.record({ node: 'music', call: 'join', value: join.at });
+          // (radio.js next() also gives the coming song the whole gap again: `songGap.restart()`)
+          if (join.next) { host.cancel(); songGap.restart(); audio.record({ node: 'music', call: 'next' }); } else audio.record({ node: 'music', call: 'join', value: join.at });
         }
         offAt = null;
         everOn = true;
@@ -217,6 +224,14 @@ export function createBayFm({ seconds = {}, store, host: firstHost = BAY_FM_HOST
     take: () => audio.take(),
     /** Stop the line on air (radio-host.mjs cancel): `fade` lowers a recording over about half a second. */
     cancel(fade = false) { host.cancel(fade); return audio.take(); },
+    /** radio.js onAir (the host's own): a line plays, or its caption still shows. main.js steps the car's sound back under it. */
+    onAir: () => host.onAir(),
+    /**
+     * radio.js audible(), which car-sound.mjs asks each frame to lower the car under the radio:
+     * `songGap.heard({ on: enabled && !held, playing: playing && !player.paused, blocked }) || host.audible()`
+     * (the music plays, or a song is on its way for up to 12 s, or the host's voice is on).
+     */
+    audible: () => songGap.heard({ on: enabled && !held, playing: !player.paused, blocked }) || host.audible(),
     /** The line on air ({ id, kind, place, text, seconds, voiced, source, host }) or null, and the host's status (radio-host.mjs status). */
     get line() { return line; },
     status: () => ({ ...host.status(), clock: context.currentTime, lines, budget: budget.info() }),

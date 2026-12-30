@@ -5,8 +5,8 @@
   "waterfront/sound-bank.json": "3544ee798f464ebb406099db8d6802c27d7a183d11445aad9b08a72d5ad00277",
   "waterfront/sound-bank.mjs": "61ec660b5771bfbe97296ee62ca43b3af51ce6b30a6aeb64348db0e355a13e8e",
   "public/audio/city-fx-456dcd72b3.mp3": "456dcd72b33a27c49f4effb0a2fce796c4556c417e2d86f903c7bd6d94b8ae0c",
-  "render": "f8160241b06ca62a0bc8d4fa90b6817d6073b687b2c4474ce7fec8ac40bf06e2",
-  "visionos/tools/capture-sound-bank.mjs": "561409eb526087d3c87d68e53af4e0a72bf970e150c579c9a3679d49e530fa1a"
+  "render": "811815e44b3cd92642b9aa94ce44b2077f7ca9dd213d70fbcf7668044a7e1734",
+  "visionos/tools/capture-sound-bank.mjs": "08aa18146d619bbaff7403d188e2e10f79ebc52e967183b65bb6b5aa1d051372"
  },
  "source": "waterfront/sound-bank.mjs soundBank(), sliced from public/audio/city-fx-456dcd72b3.mp3 by waterfront/sound-bank.json",
  "rendered": {
@@ -55,6 +55,32 @@
    "seconds": 2.24,
    "peak": 0.7683,
    "rms": 0.14446
+  },
+  "pressure": {
+   "file": "pressure.wav",
+   "bank": [
+    335040,
+    116160
+   ],
+   "sha256": "e107cd286b9fa6daede871cf8ec9f994b2e66f8831f5f8996b149d65cc836397",
+   "bytes": 232364,
+   "rate": 48000,
+   "seconds": 2.42,
+   "peak": 0.68685,
+   "rms": 0.17111
+  },
+  "spray": {
+   "file": "spray.wav",
+   "bank": [
+    1803478,
+    102240
+   ],
+   "sha256": "86057c192fb1efe96640e94dfa81cbaeada643263fe9f286c601ad0560f05727",
+   "bytes": 204524,
+   "rate": 48000,
+   "seconds": 2.13,
+   "peak": 0.78198,
+   "rms": 0.12876
   },
   "grid": {
    "file": "grid.wav",
