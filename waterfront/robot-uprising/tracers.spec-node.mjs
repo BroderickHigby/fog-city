@@ -14,7 +14,7 @@ const weapon = shotOf(GUNS.find((g) => g.id === 'ray'), 0);
 // Use the actual gun and 60 Hz simulation without opening a WebGL renderer.
 function street(t, more = {}) {
   const el = {
-    querySelector: () => el, querySelectorAll: () => [], append() {}, setAttribute() {},
+    querySelector: () => el, querySelectorAll: () => [], append() {}, prepend() {}, setAttribute() {},
     remove() {}, classList: { toggle() {} }, style: {},
   };
   el.ownerDocument = Object.assign(new EventTarget(), {
