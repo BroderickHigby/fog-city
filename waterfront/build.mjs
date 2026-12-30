@@ -401,6 +401,8 @@ await fs.writeFile(home, deferRenderer(await fs.readFile(home, 'utf8')));
 await fs.mkdir(path.join(outDir, 'fonts/districts'), { recursive: true });
 await fs.copyFile(path.join(root, 'fonts/districts/LICENSES.txt'), path.join(outDir, 'fonts/districts/LICENSES.txt'));
 await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));
+// The icons and the web manifest, as they are (index.html links them with vite-ignore; scripts/icons/make-icons.sh).
+await fs.cp(path.join(root, 'icons'), path.join(outDir, 'icons'), { recursive: true });
 if (smallRace) {
   const race = path.join(outDir, 'race'), page = path.join(race, 'index.html'), canonical = /<link rel="canonical"[^>]*>/;
   execFileSync(process.execPath, [path.join(root, 'phone-race/build.mjs'), race, '--web'], { stdio: 'inherit' });
