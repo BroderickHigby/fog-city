@@ -54,6 +54,10 @@ final class ParkRideTests: XCTestCase {
         var hiddenUnderNote = true, arrow: FareText.GoalArrow?, arrowAt: Double?
         var told: [String] = [], lastTypes: [String] = []
         for _ in 0..<Int(220.0 / Self.display) {
+            // (the note says "Brake · Marina Blvd pickup": the cab comes to the stop near the course's end, and since
+            // Dec 24 a pickup driven past ends by itself, pickup-left.mjs (within 45 m, then on above 9 m/s for 1.6 s).
+            // So the player brakes once the ride is booked, and lets go as the cab stands)
+            if park != nil { inputs.touch.brake = loop.core.frame.speed > 0.3 }
             let out = loop.update(dt: Self.display, inputs: inputs)
             // (what led up to an end card or a new race, said once, for the log)
             let types = out.events.map(\.type).filter { ["finish", "leave", "park", "fare", "race-end", "count-restart"].contains($0) }
