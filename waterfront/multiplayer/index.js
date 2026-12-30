@@ -664,6 +664,8 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     racing: () => race.racing(),
     /** Out of the race, still in the room (the city map takes the player somewhere else). */
     quitRace() { race.quit(); refreshRace(); },
+    /** The room's clock (ms) as this page has it, or null offline: two test pages on two machines line their drives up by it. */
+    serverNow: () => link?.serverNow() ?? null,
     /** R: where a race puts the car back (see live-race.mjs), or undefined when no race has a say. */
     reset() { const p = race.reset(); if (p) graceUntil = ticks + GRACE_TICKS; return p; },
     /** The other drivers for the map: [{ slot, name, colour, x, z, heading }]. */
