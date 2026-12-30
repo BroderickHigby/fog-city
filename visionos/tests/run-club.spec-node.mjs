@@ -121,3 +121,47 @@ test('the drive core draws the runners in their runner bodies doing the club\'s 
   const src = readFileSync(new URL('../core/drive-core.mjs', import.meta.url), 'utf8');
   assert.ok(src.includes('crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE);'));
 });
+
+test('the scene draws the club\'s truck, boards, towel and bottles in the game\'s own shapes, each about its base and standing where the drive core stands it', async () => {
+  const { createHash } = await import('node:crypto');
+  const { readFCMesh } = await import('../tools/fcmesh.mjs');
+  const { readRunClubArt } = await import('../tools/capture-run-club-art.mjs');
+  const dir = new URL('../FogCityVision/Resources/Scene/embarcadero/', import.meta.url);
+  const scene = JSON.parse(readFileSync(new URL('scene.json', dir), 'utf8'));
+  const view = scene.runClub;
+  assert.ok(view, 'the scene has the run club\'s things');
+  const bytes = readFileSync(new URL(view.file, dir));
+  assert.equal(scene.files[view.file], createHash('sha256').update(bytes).digest('hex'), 'stale run club: run node visionos/tools/export-scene.mjs');
+  // (where each stands: the drive core's club, on its ground and lift)
+  const core = createDriveCore(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+  assert.deepEqual(view.things.map((t) => [t.key, t.x, t.y, t.z]), core.runClub.items.map((it) => [it.key, +it.x.toFixed(4), +it.y.toFixed(4), +it.z.toFixed(4)]));
+  assert.deepEqual([view.towel.x, view.towel.z, view.towel.hiddenBy], [...RUN_CLUB.bench, RUN_CLUB.benchKey]);
+  // (the lettering is the one captured from the game's canvas)
+  assert.equal(view.lettering.sha256, readRunClubArt().record.images['run-club-board.png'].sha256);
+  const file = readFCMesh(bytes);
+  const box = (name) => {
+    const node = file.header.nodes.find((n) => n.name === name);
+    assert.ok(node, name);
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    let triangles = 0;
+    for (const p of node.parts) {
+      const { positions, indices } = file.part(p);
+      triangles += indices.length / 3;
+      for (let i = 0; i < positions.length; i++) { lo[i % 3] = Math.min(lo[i % 3], positions[i]); hi[i % 3] = Math.max(hi[i % 3], positions[i]); }
+    }
+    assert.equal(triangles, view.triangles[name], name);
+    return { lo, hi, mid: [0, 2].map((k) => (lo[k] + hi[k]) / 2) };
+  };
+  // (the truck: a step van some 6 m long, its front turned to +x as the club turns it, on its wheels; its board and
+  // the club's beside it, each a metre or less, about its own base; the towel and bottles at the bench's end, +z of it)
+  const truck = box('run-club:truck');
+  // (its service window and awning on the footway's side, +z)
+  assert.ok(truck.hi[0] - truck.lo[0] > 4.5 && truck.hi[2] - truck.lo[2] < 4 && truck.hi[2] > -truck.lo[2], `the truck lies along x, its window to +z: ${truck.lo} ${truck.hi}`);
+  assert.ok(Math.abs(truck.lo[1]) < 0.1, `the truck stands on its base: ${truck.lo[1]}`);
+  for (const name of ['run-club:truck-board', 'run-club:board']) {
+    const b = box(name);
+    assert.ok(Math.hypot(...b.mid) < 0.15 && b.hi[1] < 1.1 && Math.abs(b.lo[1]) < 0.05, `${name} about its base: ${b.lo} ${b.hi}`);
+  }
+  const towel = box('run-club:towel');
+  assert.ok(towel.lo[2] > 0.5 && towel.hi[2] < 1.2 && towel.hi[1] < 0.6, `the towel and bottles at the bench's end: ${towel.lo} ${towel.hi}`);
+});

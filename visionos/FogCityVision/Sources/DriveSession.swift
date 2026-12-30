@@ -121,6 +121,8 @@ final class DriveSession {
     /// drive has told, placed as its "cone" events say (ConePose).
     private var coneModel: Entity?
     private var cones: [Int: Entity] = [:]
+    /// The Marina run club's truck, boards, towel and bottles (RunClubView), or nil in a scene without them.
+    private var runClub: RunClubView?
     /// A taxi shift's stop and chevrons (the game's markers.js shapes; the drive says where).
     private var fareMarks: FareMarks?
     /// The playground's markers (playground/view.js): the things to do along the drive.
@@ -939,6 +941,16 @@ final class DriveSession {
                     say("could not load the cone model \(scene.file): \(error)")
                 }
             }
+            // The Marina run club's truck, boards, towel and bottles: the game's own shapes; the drive's knocks say where they lie.
+            if let scene = manifest.runClub {
+                do {
+                    let club = try RunClubView(scene: scene, dir: dir, builder: builder) { [weak self] entity in self?.lightFromSky(entity) }
+                    world.addChild(club.root)
+                    runClub = club
+                } catch {
+                    say("could not load the run club's things \(scene.file): \(error)")
+                }
+            }
             // The splash where the cab goes into the bay: the game's own shapes; the drive says where and when.
             if let scene = manifest.waterSplash {
                 do {
@@ -1525,6 +1537,7 @@ final class DriveSession {
         }
         topple(out.events.filter { $0.type == "topple" })
         knock(out.events.filter { $0.type == "knock" })
+        runClub?.take(out.events)
         parked?.apply(out.events)
         sideCurbs?.apply(out.events)
         shoveKerb(out.events)
@@ -2139,6 +2152,7 @@ final class DriveSession {
 
     /// Every prop knocked out of the scenery stands in it again (a new drive).
     private func standScenery() {
+        runClub?.standAll()
         for e in lifted { e.removeFromParent() }
         lifted.removeAll()
         loose.removeAll()

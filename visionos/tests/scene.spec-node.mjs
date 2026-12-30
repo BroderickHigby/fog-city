@@ -222,6 +222,8 @@ test('what the game draws see-through without depth writes is drawn so: every ca
   // and bay.fcm's surf and boats' wakes over the bay's squares, which the game mixes into its water in the water's shader)
   const overlays = ['thatch.fcm'];
   named['bay.fcm'] = ['bay-surf', 'bay-wake'];
+  // (and the Marina run club's coffee truck, run-club.js's GLTFLoader model: its blended glass goes without depth)
+  named['run-club.fcm'] = ['glass'];
   let carGlass = 0;
   for (const [name, bytes] of fresh.files) {
     if (!name.endsWith('.fcm')) continue;

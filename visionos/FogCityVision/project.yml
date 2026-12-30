@@ -28,6 +28,8 @@
 # playground.fcm, not into the app by themselves).
 # Resources/ParkArt holds the park easel's chart as the game's props.js paints it (`node
 # visionos/tools/capture-park-art.mjs`; committed; it goes into park-figures.fcm, not into the app by itself).
+# Resources/RunClubArt holds the Marina run club's chalkboard lettering as the game's run-club.js paints
+# it (`node visionos/tools/capture-run-club-art.mjs`; committed; it goes into run-club.fcm, not into the app by itself).
 # Resources/RoadPaint holds the road paint's worn film as the game's road-paint.js wears it (`node
 # visionos/tools/capture-road-paint.mjs`; committed; it goes into city.fcm, not into the app by itself).
 # Resources/Landforms holds the land round the bay in the game's own land shader's colours, drawn at

@@ -1,0 +1,37 @@
+{
+ "format": "fog-city-run-club-art",
+ "formatVersion": 1,
+ "inputs": {
+  "waterfront/marina-trail/run-club.js": "ca2e70650164ba2d3c5be69263efc83bb219a34b882ff03cdcf3567dbe07b9f7",
+  "visionos/tools/capture-run-club-art.mjs": "f59287c9494f219e44cc37861ed5a1592d57dd87413dad7139f44c74638c8fcf",
+  "visionos/tools/run-club-art-entry.mjs": "ba60a0f0f38a2c22331835f94b73bacbdc926fdf6d26c73e8957bf2912a2f288"
+ },
+ "images": {
+  "run-club-board.png": {
+   "sha256": "ce1fcdd4e0fecc80048ee15192d88060242e11962c7dab50de08d3ac57f72b85",
+   "bytes": 10738,
+   "size": [
+    512,
+    128
+   ]
+  }
+ },
+ "sign": {
+  "roughness": 0.78,
+  "metalness": 0,
+  "colour": "#ffffff",
+  "srgb": true,
+  "plane": [
+   0.74,
+   0.24
+  ]
+ },
+ "probes": {
+  "slate": 0.849761962890625,
+  "chalk": 0.123016357421875
+ },
+ "capturedWith": {
+  "browser": "chromium 158.0.8127.88",
+  "platform": "linux"
+ }
+}

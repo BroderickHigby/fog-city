@@ -30,6 +30,7 @@
 //     [--no-sun-shadow]          (no sun shadows; else the app's: a shadow map 45 m round the eye, the sun's maximumDistance)
 //     [--sky-lit]                (lit as the app was before Dec 23: from the sky's own picture with a hemisphere light;
 //                                else from the light picture, sky-light.mjs, at the game's own level, the bay reflecting the sky)
+//     [--no-run-club]            (none of the Marina run club's truck, boards, towel and bottles; else each where it stands)
 //     [--no-public-art]          (none of the public art beside the course; else each piece's model at the level its
 //                                distance from the camera gives, as the app's PublicArtPieces shows them)
 //     [--no-parked]              (none of the waterfront's kerb-parked fleet; else the core's parked cars within their reach,
@@ -790,6 +791,17 @@ if (${!args.includes('--no-public-art')} && scene.publicArt) {
     g.position.fromArray(item.position); g.rotation.y = item.yaw;
     for (const n of names) if (shapes.has(n)) g.add(shapes.get(n));
     if (g.children.length) world.add(g);
+  }
+}
+// (the Marina run club's truck, boards, towel and bottles as RunClubView stands them at the start of a drive: each node,
+// already turned, at its place; --no-run-club: none)
+if (${!args.includes('--no-run-club')} && scene.runClub) {
+  const shapes = new Map((await loadFCM(scene.runClub.file, false)).map((o) => [o.name, o]));
+  for (const thing of [...scene.runClub.things, scene.runClub.towel]) {
+    const shape = shapes.get(thing.node);
+    if (!shape) continue;
+    shape.matrix.makeTranslation(thing.x, thing.y, thing.z);
+    world.add(shape);
   }
 }
 if (watch && rivalChassis[watch]) {

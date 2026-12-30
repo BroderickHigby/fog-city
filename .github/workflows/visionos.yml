@@ -51,6 +51,7 @@ jobs:
           node visionos/tools/export-reference.mjs --check
           node visionos/tools/capture-race-art.mjs --check
           node visionos/tools/capture-park-art.mjs --check
+          node visionos/tools/capture-run-club-art.mjs --check
           node visionos/tools/capture-game-cabs.mjs --check
           node visionos/tools/capture-contact-synth.mjs --check
           node visionos/tools/capture-cabin-contact.mjs --check

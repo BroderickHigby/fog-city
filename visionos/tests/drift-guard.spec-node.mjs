@@ -7241,6 +7241,16 @@ test('the Marina run club on the drive is run-club.js\'s: its people, circles, l
     'for (const item of [...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : [])]) {',
     'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []),',
     'crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE);', 'runClub?.step(car, DT);'], 'drive-core.mjs (the run club)');
+  // (the things the scene draws, tools/game-run-club.mjs and export-scene.mjs exportRunClub: the truck's file and its board
+  // lifted out and centred on its base, the board and the truck as pieces about their bases, the towel hidden with the bench)
+  inOrder(game, ["createGltfLoader().loadAsync(CITY_ASSET_ROOT+'models/props/coffee-truck.glb').then(({scene:van})=>{", "const sign=van.getObjectByName('chalkboard_sign');",
+    'sign.removeFromParent();sign.position.set(-TRUCK_BOARD[0],0,-TRUCK_BOARD[1]);', 'pieces.add(items.truckBoard.key,[sign],items.truckBoard);', 'pieces.add(items.truck.key,[van],items.truck);',
+    "mesh.name='run club towel and bottles';", 'pieces.add(items.clubBoard.key,[boardMesh,board],items.clubBoard);',
+    "const movable=Object.values(items), pieces=createPieceView(group,'Marina Run Club loose things');",
+    "const gone=benchGone();(towel??=group.getObjectByName('run club towel and bottles')).visible=!gone;"], 'run-club.js (its things)');
+  const tools = read('visionos/tools/game-run-club.mjs');
+  assert.ok(tools.includes("export const RUN_CLUB_TRUCK = Object.freeze({ file: 'public/models/props/coffee-truck.glb', board: 'chalkboard_sign' });"));
+  assert.ok(read('waterfront/knockables/piece-view.js').includes('else matrix.compose(new T.Vector3(it.home.x, it.home.y, it.home.z), turn.setFromAxisAngle(up, it.home.yaw), one);'));
   // (the jumping jacks the near bodies' clips file carries: the game's own bakeJack, once per outfit the club wears)
   const near = read('visionos/tools/game-near-bodies.mjs');
   assert.ok(near.includes("import { bakeJack } from '../../waterfront/marina-trail/jumping-jack.mjs';"));

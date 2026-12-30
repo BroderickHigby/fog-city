@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "080bda505f43684e"
  },
- "sceneVersion": "510a4c420a004906",
+ "sceneVersion": "7df32f45e3902401",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -46168,6 +46168,51 @@
   "count": 3,
   "triangles": 346
  },
+ "runClub": {
+  "file": "run-club.fcm",
+  "source": "waterfront/marina-trail/run-club.js (buildProps), public/models/props/coffee-truck.glb",
+  "things": [
+   {
+    "node": "run-club:truck",
+    "key": "run-club:truck",
+    "x": -4278.93,
+    "y": 3.2068,
+    "z": -1183.05
+   },
+   {
+    "node": "run-club:truck-board",
+    "key": "run-club:truck-board",
+    "x": -4277.615,
+    "y": 3.1791,
+    "z": -1181
+   },
+   {
+    "node": "run-club:board",
+    "key": "run-club:board",
+    "x": -4262,
+    "y": 3.2353,
+    "z": -1178.85
+   }
+  ],
+  "towel": {
+   "node": "run-club:towel",
+   "x": -4263,
+   "y": 3.179,
+   "z": -1183,
+   "hiddenBy": "kit:run-club-bench:bench-promenade"
+  },
+  "lettering": {
+   "image": "run-club-board.png",
+   "sha256": "ce1fcdd4e0fecc80048ee15192d88060242e11962c7dab50de08d3ac57f72b85"
+  },
+  "colours": 7,
+  "triangles": {
+   "run-club:truck": 27660,
+   "run-club:truck-board": 540,
+   "run-club:board": 62,
+   "run-club:towel": 216
+  }
+ },
  "fare": {
   "file": "fare-marks.fcm",
   "source": "waterfront/markers.js",
@@ -52045,6 +52090,7 @@
   "audio/contact/grind-knock-2.wav": "c2c7514036f6f1bb03071e33596645f44e3f5eebb1fa8d644a6961a79fad015e",
   "audio/contact/grind-knock-3.wav": "2a486608f4cb7e7a4e97a42f354ce69e2f2db95c21158a21ddce7c12e3821639",
   "traffic-cone.fcm": "b39310176e55b24babbbaf522d01f65e88ecb523aa33fe05032d1427543aa621",
+  "run-club.fcm": "1c5062d0dfdb789d54201e14bc350bfb28c2ce0f6e8054429672f817e67cbdca",
   "fare-marks.fcm": "5682797d502fa453a26ce26666d0a59c5ca4c12c9e005e534c35b4211158502a",
   "playground.fcm": "f6c81d031b3ba3f5b0eb5a72bb763fb796963bcd1e047860fbd8638895d11a35",
   "water-splash.fcm": "e9a3c6febd22a9cf73a330f83ad9111f025af224d76561d73b8229a14c35ebfd",

@@ -907,6 +907,33 @@ public struct SceneManifest: Decodable {
         public var count: Int
         public var triangles: Int
     }
+    /// The Marina run club's things (export-scene.mjs exportRunClub: waterfront/marina-trail/run-club.js
+    /// and the coffee truck's model), each a node of `file` about its own base, already turned as it
+    /// stands. `things` stand at their places until the drive's "knock" events for their keys say where
+    /// they lie; the towel and bottles stand at the bench's foot until the bench (`hiddenBy`) is knocked.
+    public struct RunClub: Decodable {
+        public struct Thing: Decodable {
+            public var node: String
+            public var key: String
+            public var x: Double
+            public var y: Double
+            public var z: Double
+        }
+        public struct Towel: Decodable {
+            public var node: String
+            public var x: Double
+            public var y: Double
+            public var z: Double
+            public var hiddenBy: String
+        }
+        public var file: String
+        public var source: String
+        public var things: [Thing]
+        public var towel: Towel
+        public var triangles: [String: Int]
+    }
+    /// Nil in a scene exported before the run club's things.
+    public var runClub: RunClub?
     /// A taxi shift's stop (export-scene.mjs exportFareMarks): the shapes of the web game's own fare
     /// marker (waterfront/markers.js), each piece a node `<piece>-<kind>` in the pickup's colour and
     /// in the drop's, and the stand-in rider; each with its own first turn in it, so FareMarkPose

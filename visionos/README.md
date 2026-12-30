@@ -1529,10 +1529,18 @@ Only rendering, head tracking, comfort and native input live in Swift.
   in Node: the people and every circle at each half metre within 40 m of the bench (25,921
   points), a car driven into the club's board and its truck knocked tick for tick as the game's
   knocks do with the circles following, and the drive core's seventeen rows (bodies, clips,
-  times, heights, facings) while the club is drawn and none past 265 m. Not carried yet: the
-  truck, boards, towel and bottles drawn (the scenery leaves the whole club out; drawing the loose
-  things where the knocks put them needs a page-side change and a recapture), the green's
-  visitors (`green-visitors.js`), and a runner's tumble drawn as they fall (they keep jumping).
+  times, heights, facings) while the club is drawn and none past 265 m. Its things are drawn in
+  the game's own shapes (the scene's `run-club.fcm`, `export-scene.mjs exportRunClub`; the scenery
+  capture leaves the whole club out): the coffee truck from the model file the club loads, its
+  board lifted out of the file and centred on its base as the club does (27,660 and 540
+  triangles); the club's chalkboard, its towel and bottles as `buildProps` builds them, made in
+  Node (`tools/game-run-club.mjs`), the board's "MARINA RUN CLUB" lettering captured from the
+  game's canvas in a browser (`capture-run-club-art.mjs`, committed in `Resources/RunClubArt/`,
+  checked on CI). Each stands where the drive core stands it (its ground and lift) until the
+  drive's knock events say where it lies (the kit's `RunClubThings`, the app's `RunClubView`), and
+  the towel goes when the bench under it is knocked away, as the club hides it. Not carried yet:
+  the green's visitors (`green-visitors.js`: a fresh random seed each session, their push-ups and
+  kisses posed by their own actors) and a runner's tumble drawn as they fall (they keep jumping).
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`): 3.6 kg
   each, sent skidding by the car through the game's own collision (`src/sim/car.ts`
@@ -4639,6 +4647,13 @@ The cloud cannot measure or judge these:
     NOS rings glow over the wharf course's cells (not the opening's). Finish once and say whether
     the result card's rows line up; start one, leave it after Go from the pause card and say
     whether the next drive shows "You left a race. You lose $1,000." and Dax's line.
+91. **The Marina run club** (Dec 30: `RunClubView`, the runners as near bodies): drive Marina
+    Boulevard past Marina Green, where the club warms up by a bench on the trail's side, some 33 m
+    off the road. Say whether the sixteen runners jump in step-offset waves round
+    the leader on the bench, whether their feet meet the grass, and whether the frame time holds
+    with seventeen more skinned bodies and the coffee truck in view. Drive into the club's
+    chalkboard and the truck's board: say whether they fly and lie where they land, whether the
+    truck takes the blow as the web game's does, and whether the towel goes when the bench is knocked.
 
 ## Street scenery from the running game
 
@@ -4962,8 +4977,7 @@ its low quality), the cable car's riders on the nearest car and the crowds stand
 a trail cyclist thrown off as their bicycle tips over (`bikes.js` `fallen`), the lagoon walkers'
 totes and a walker knocked over (`tumble.mjs`), West Bluff's shop door drawn swinging (the
 scenery shows it shut; the leaf's circles do swing, and its visitor walks), the Marina run club's
-coffee truck, boards, towel and bottles drawn (they are met and knocked, but the scenery leaves the
-club out), its green's visitors and a runner's fall drawn, the stunt ramp trucks' decks ridden (`stunts/`: the trucks are drawn), the relics' beams,
+green visitors and a runner's fall drawn, the stunt ramp trucks' decks ridden (`stunts/`: the trucks are drawn), the relics' beams,
 the wild plane and whale, and the robot uprising's effects. The cab's own
 sound now plays the bank's loops and the NOS's bang, jet and purge as the game does, but not a gear
 change's click (the taxi has none).

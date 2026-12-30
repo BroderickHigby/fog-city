@@ -90,6 +90,9 @@ import { Figures as ParkFigures } from '../../waterfront/park-life/figures.js';
 import { PARK_SHAPES, PARK_HAIR, PARK_PART, PARK_PROPS, PARK_PROP, parkPropTints } from '../core/park-life.mjs';
 import { Props as ParkProps } from '../../waterfront/park-life/props.js';
 import { readParkArt } from './capture-park-art.mjs';
+import { readRunClubArt } from './capture-run-club-art.mjs';
+import { gameRunClubThings, RUN_CLUB_TRUCK } from './game-run-club.mjs';
+import { RUN_CLUB } from '../core/run-club.mjs';
 import { gameKites } from './game-kites.mjs';
 import { gameTrail, gameCyclists, gameTrailKites, cyclistRig, trailRecord, drawRecording, TRAIL_BIKES_FILE as TRAIL_BIKES_SOURCE, TRAIL_VIEW_FILE } from './game-trail-life.mjs';
 import { pedalTime } from './cyclist-pose.mjs';
@@ -2929,6 +2932,86 @@ export async function exportKites(slice) {
   };
 }
 
+/** The palette picture's side, in texels: one texel for each of the run club's colours. */
+const RUN_CLUB_PALETTE = 8;
+
+/**
+ * The Marina run club's things (waterfront/marina-trail/run-club.js), each a node about its own
+ * base, turned as it stands: `run-club:truck` and `run-club:truck-board`, the coffee truck's model
+ * as the club loads it (RUN_CLUB_TRUCK: the truck's own board lifted out of the file and centred
+ * on its base, `sign.position.set(-TRUCK_BOARD[0],0,-TRUCK_BOARD[1])`, both turned TRUCK_YAW);
+ * `run-club:board`, the club's chalkboard and its lettered sign as buildProps builds them
+ * (tools/game-run-club.mjs, the lettering captured from the game's canvas: capture-run-club-art.mjs);
+ * and `run-club:towel`, the lead runner's towel and bottles about the bench's foot, which the club
+ * hides once the bench is knocked away. Where each stands is the drive core's (its run club's
+ * `items`: the ground under it and its lift); once struck, where it lies is the drive's 'knock'
+ * events, as the knocks move the game's pieces (knockables/piece-view.js). Colours in a palette
+ * picture, as the boats'.
+ */
+export async function exportRunClub(slice) {
+  const art = readRunClubArt();
+  if (!art) throw new Error('no run club art: run node visionos/tools/capture-run-club-art.mjs');
+  const game = await gameRunClubThings();
+  const [frame, sign] = game.board.meshes;
+  const finish = frame.material;
+  if (game.board.meshes.length !== 2 || !finish.isMeshStandardMaterial || !finish.vertexColors || finish.color.getHex() !== 0xffffff || game.towel.material !== finish) throw new Error('the run club finishes its things another way now');
+  if (!sign.material.map || sign.material.roughness !== art.record.sign.roughness || sign.material.metalness !== art.record.sign.metalness || sign.material.color.getHex() !== 0xffffff) throw new Error('the run club\'s lettered sign changed: run node visionos/tools/capture-run-club-art.mjs');
+  const truck = await readModel(RUN_CLUB_TRUCK.file, { keepNodes: true });
+  const identity = (m) => m.every((v, i) => Math.abs(v - (i % 5 === 0 ? 1 : 0)) < 1e-9);
+  if (!truck.nodes.every((n) => identity(n.matrix))) throw new Error(`${RUN_CLUB_TRUCK.file} turns or moves its nodes now: the run club's truck board is placed from the file's own frame`);
+  const images = [...truck.images], materials = [...truck.materials];
+  const paletteImage = images.push({ name: 'run-club-palette', bytes: null, mime: 'image/png' }) - 1;
+  const letterImage = images.push({ name: 'run-club-board', bytes: art.files.get('run-club-board.png'), mime: 'image/png' }) - 1;
+  const props = materials.push(plainMaterial('run-club-props', [1, 1, 1], { baseTex: paletteImage, filter: 'nearest', wrap: 'clamp', roughness: finish.roughness, metallic: finish.metalness })) - 1;
+  const lettered = materials.push(plainMaterial('run-club-sign', [1, 1, 1], { baseTex: letterImage, wrap: 'clamp', roughness: sign.material.roughness, metallic: sign.material.metalness })) - 1;
+  const palette = palettePicture(RUN_CLUB_PALETTE, 'run club');
+  const L = RUN_CLUB.loose;
+  // (the truck's board's middle in the file: run-club.js TRUCK_BOARD, from where the club stands it beside the truck)
+  const board = [round(L.truckBoard.z - L.truck.z, 6), round(L.truck.x - L.truckBoard.x, 6)];
+  // (a file part turned about +y by `yaw` after moving it by dx, dz, as three's rotation.y turns it)
+  const turned = (q, yaw, dx = 0, dz = 0) => {
+    const c = Math.cos(yaw), s = Math.sin(yaw), positions = [], normals = [];
+    for (let i = 0; i < q.positions.length; i += 3) {
+      const x = q.positions[i] + dx, y = q.positions[i + 1], z = q.positions[i + 2] + dz, nx = q.normals[i], ny = q.normals[i + 1], nz = q.normals[i + 2];
+      positions.push(round(c * x + s * z, 5), round(y, 5), round(-s * x + c * z, 5));
+      normals.push(round(c * nx + s * nz, 5), round(ny, 5), round(-s * nx + c * nz, 5));
+    }
+    const out = { material: q.material, positions, normals, uvs: q.uvs, indices: q.indices };
+    if (q.uvs && materials[q.material].normalTex != null) out.tangents = Array.from(computeTangents(positions, normals, q.uvs, q.indices), (v) => round(v, 5));
+    return out;
+  };
+  const truckParts = [], boardParts = [];
+  for (const n of truck.nodes) for (const q of n.parts) {
+    if (n.name === RUN_CLUB_TRUCK.board) boardParts.push(turned(q, L.truckBoard.yaw, -board[0], -board[1]));
+    else truckParts.push(turned(q, L.truck.yaw));
+  }
+  if (!truckParts.length || !boardParts.length) throw new Error(`${RUN_CLUB_TRUCK.file} has no ${RUN_CLUB_TRUCK.board} beside the truck now`);
+  const club = (geometry, yaw) => ({ material: props, ...paletteWeld(geometry.clone().rotateY(yaw), palette, RUN_CLUB_PALETTE) });
+  const nodes = [
+    { name: 'run-club:truck', parts: truckParts },
+    { name: 'run-club:truck-board', parts: boardParts },
+    { name: 'run-club:board', parts: [club(frame.geometry, L.clubBoard.yaw), geometryPart(sign.geometry.clone().rotateY(L.clubBoard.yaw), lettered)] },
+    { name: 'run-club:towel', parts: [club(game.towel.geometry, 0)] },
+  ].map((n) => ({ ...n, parent: -1, matrix: [...FLAT], extras: null }));
+  images[paletteImage].bytes = palette.png();
+  // (where each stands: the drive core's own run club, on its ground; the towel at the bench's foot, where the leader stands less the club's 5 cm)
+  const core = createDriveCore(slice), [bx, bz] = RUN_CLUB.bench;
+  core.runClub.step({ x: bx, z: bz }, 0);
+  const benchFoot = core.runClub.people()[0].y - 0.05;
+  const nodeOf = { [L.truck.key]: 'run-club:truck', [L.truckBoard.key]: 'run-club:truck-board', [L.clubBoard.key]: 'run-club:board' };
+  const triangles = Object.fromEntries(nodes.map((n) => [n.name, n.parts.reduce((t, q) => t + q.indices.length / 3, 0)]));
+  return {
+    file: writeFCMesh({ materials, images, nodes, meta: { kind: 'run-club' } }),
+    view: {
+      file: 'run-club.fcm', source: `waterfront/marina-trail/run-club.js (buildProps), ${RUN_CLUB_TRUCK.file}`,
+      things: core.runClub.items.map((it) => ({ node: nodeOf[it.key], key: it.key, x: round(it.x, 4), y: round(it.y, 4), z: round(it.z, 4) })),
+      towel: { node: 'run-club:towel', x: bx, y: round(benchFoot, 4), z: bz, hiddenBy: RUN_CLUB.benchKey },
+      lettering: { image: 'run-club-board.png', sha256: art.record.images['run-club-board.png'].sha256 },
+      colours: palette.colours.size, triangles,
+    },
+  };
+}
+
 /** The park's props (see exportParkLife): their materials and nodes added to the figures' file. */
 function exportParkProps(materials, nodes) {
   const props = new ParkProps();
@@ -4505,6 +4588,9 @@ export async function exportScene(id = 'embarcadero') {
     file: 'traffic-cone.fcm', source: CONE_MODEL, count: CONES.at.length,
     triangles: coneModel.nodes.reduce((sum, n) => sum + n.parts.reduce((t, q) => t + q.indices.length / 3, 0), 0),
   };
+  // The Marina run club's truck, boards, towel and bottles (run-club.js): where each stands or lies is the drive's ('knock' events)
+  const runClub = await exportRunClub(slice);
+  files.set(runClub.view.file, runClub.file);
   // A taxi shift's stop and chevrons (markers.js): where each is is the drive's (fareMarks)
   const fareMarks = exportFareMarks();
   files.set(fareMarks.view.file, fareMarks.file);
@@ -4609,6 +4695,7 @@ export async function exportScene(id = 'embarcadero') {
     airTaxis: airTaxis.view,
     ...(publicArt ? { publicArt: publicArt.view } : {}),
     cones,
+    runClub: runClub.view,
     fare: fareMarks.view,
     ...(playground ? { playground: playground.view } : {}),
     streetcars: streetcar.view,
