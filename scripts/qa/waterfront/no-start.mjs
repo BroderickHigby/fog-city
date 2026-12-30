@@ -31,7 +31,7 @@ const FAULTS = {
   'silent-roads': { silent: /\/city-assets\/tiles\/sf\/[a-z-]+\.json/ },
   // (each file without an answer once: the page asks once more by itself, and the game starts)
   'silent-once': { silent: /\/assets\/((streets|street-tables)-(start|rest)|course-grades|programs)-|\/city-assets\/tiles\/sf\/[a-z-]+\.json/, times: 1, starts: true },
-  'silent-models-once': { silent: /\.glb(\?|$)/, times: 1, starts: true },
+  'silent-car-once': { silent: /\/foschia-[^/]*\.glb/, times: 1, starts: true },
   'silent-everything': { silent: /\/(assets|city-assets)\//, afterPress: true },
   'lost-3d': { lost: true, says: /graphics (paused|stopped)/i },
 };
