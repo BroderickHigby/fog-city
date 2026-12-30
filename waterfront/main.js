@@ -1276,7 +1276,8 @@ async function start() {
     for (const group of groups) if (group) for (const p of group) if (near(p)) out.push(p);
     return out;
   }
-  /** The cars people step out of near `at`: traffic, the parked rows and kerb cars, and the cab only while it
+  /** The cars people step out of near `at`: traffic, the parked rows and kerb cars, streetcars, cable cars, a race's
+   * other cars, and the cab only while it
    * stands parked with its driver on foot. The cab being driven is never one: people get out of its way
    * or go over its hood (promenade/tumble.mjs), and never hold it up. */
   function carsToPart(at) {
@@ -1290,9 +1291,16 @@ async function start() {
     for (const v of parked.cars) if (!v.taken) add(v);
     const cab = taxiPark?.car ?? (walking.player && Math.abs(car.speed) < .3 ? car : null);
     if (cab) boxes.push({ x: cab.x, z: cab.z, heading: cab.heading, hl: CAR.halfLength, hw: CAR.halfWidth, y: cab.y });
+    // (the streetcars and a race's other cars: a player reads them as cars too)
+    for (const c of streetcars.state.cars) { const p = streetcars.pose(c.id); if (p && Math.abs(p.x - at.x) < 90 && Math.abs(p.z - at.z) < 90) boxes.push({ x: p.x, z: p.z, heading: p.heading, hl: streetcars.halfLength, hw: streetcars.halfWidth, y: p.y }); }
+    for (const { body: b } of race?.bodies?.(at) ?? []) if (b?.box) boxes.push({ x: b.x, z: b.z, heading: b.box.heading, hl: b.box.hl, hw: b.box.hw, y: b.y });
+    const reach = Math.max(4, streetcars.halfLength + 1);
     return (x, z) => {
-      const out = boxes.filter((b) => Math.abs(b.x - x) < 4 && Math.abs(b.z - z) < 4);
+      const out = boxes.filter((b) => Math.abs(b.x - x) < reach && Math.abs(b.z - z) < reach);
       for (const c of city.streetLife.nearby?.({ x, z }, { fixed: true }) ?? []) if (Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push(c);
+      // (the cable cars and the Wharf's streetcars as their bodies' circles; not the poles and bumpers beside them)
+      for (const c of cablecars.nearby({ x, z })) if (Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push(c);
+      for (const c of wharfCars.nearby({ x, z })) if (c.body && Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push({ x: c.x, z: c.z, r: c.r, y: c.body.y });
       return out;
     };
   }
