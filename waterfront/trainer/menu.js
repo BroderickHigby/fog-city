@@ -16,6 +16,7 @@ export function createTrainerMenu(options, api) {
     <button id="trainer-sim" type="button">Try without a trainer</button>
     <label class="opt-field" id="trainer-sim-row" hidden><span>Simulated watts</span><select id="trainer-sim-watts" aria-label="Simulated watts"></select></label>
     <button id="trainer-bike" type="button" aria-pressed="false" aria-keyshortcuts="K">Ride the bike<span class="key-name">&nbsp;· K</span></button>
+    <button id="trainer-hawk" type="button">Ride to Hawk Hill (from the Golden Gate Bridge)</button>
     <button id="trainer-pedal" type="button" aria-pressed="true">Pedal to drive the car: on</button>
     <label class="opt-field"><span>Game speed</span><select id="trainer-gear" aria-label="Game speed"></select></label>
     <label class="opt-field"><span>Hills on the trainer</span><select id="trainer-hills" aria-label="Hills on the trainer">
@@ -71,6 +72,8 @@ export function createTrainerMenu(options, api) {
   $('trainer-sim').addEventListener('click', () => api.simulate());
   $('trainer-off').addEventListener('click', () => api.disconnect());
   $('trainer-bike').addEventListener('click', () => api.toggleBike());
+  // (hawk-hill/: on the bike at the Welcome Center, ready to ride over the bridge; the ride loads when it is asked for)
+  $('trainer-hawk').addEventListener('click', () => globalThis.__hawkHill?.go?.());
   $('trainer-pedal').addEventListener('click', () => api.change('pedalToDrive', !api.settings.pedalToDrive));
   $('trainer-reset').addEventListener('click', () => { api.resetRide(); refresh(); });
   $('trainer-sim-watts').addEventListener('change', (e) => api.setSimWatts(Number(e.target.value)));

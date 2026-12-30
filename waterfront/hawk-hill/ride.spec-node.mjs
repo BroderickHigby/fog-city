@@ -1,0 +1,88 @@
+// Run: node --test waterfront/hawk-hill/ride.spec-node.mjs
+// The Hawk Hill ride without a picture (issue 877): the line from OpenStreetMap, its heights from USGS 3DEP and the
+// bridge model, and a bike ridden by the game's own step from the bridge's deck to the summit between the walls.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { makeCar } from '../../src/sim/car.ts';
+import { prepareWorld } from '../world.mjs';
+import { stepCarBody, carLimits } from '../race/car-step.mjs';
+import { restingSuspension, wheelSupports } from '../suspension.mjs';
+import { modelHeight, toBridge, DECK } from '../heist/deck.mjs';
+import { createRide } from './ride.mjs';
+import { GRID, WATER, DRAWN, KIND } from './grid.mjs';
+
+const route = JSON.parse(readFileSync(new URL('./route.json', import.meta.url), 'utf8'));
+const ride = createRide(route), P = route.points;
+const bin = readFileSync(new URL('../../public/hawk-hill/ground.bin', import.meta.url)), heights = new Int16Array(bin.buffer, bin.byteOffset, bin.length / 2);
+const tile = (name) => JSON.parse(readFileSync(new URL(`../../public/tiles/sf/${name}`, import.meta.url), 'utf8'));
+const { world } = prepareWorld(new Uint8Array(readFileSync(new URL('../../public/tiles/sf/world.colliders.bin', import.meta.url))), tile('roads.json'), tile('boundary.json'));
+const turn = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const BIKE_BODY = { halfLength: 0.9, halfWidth: 0.35, bodyHeight: 1.6 };
+
+test('the line runs unbroken from the Welcome Center over the west sidewalk to the summit', () => {
+  for (let i = 1; i < P.length; i++) assert.ok(Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]) < 2.5, `a gap at point ${i}`);
+  assert.ok(ride.length > 5800 && ride.length < 6600, `${(ride.length / 1000).toFixed(2)} km`);
+  // the bridge is crossed on its west side (bikes on weekends and weekday evenings), all the way between the towers
+  const across = P.filter((p) => { const b = toBridge(p[0], p[1]); return b.t > 0 && b.t < DECK.tower; });
+  assert.ok(across.length > 500 && across.every((p) => toBridge(p[0], p[1]).c < -9), 'west sidewalk');
+  assert.ok(route.enter > 0 && route.summit === P.length - 1);
+});
+
+test('on the deck the road is the bridge model\'s, and the climb is the real one', () => {
+  for (const p of P) {
+    const b = toBridge(p[0], p[1]);
+    if (p[4] === KIND.sidewalk && b.t > DECK.south && b.t < DECK.north && Math.abs(b.c) < 13.4) assert.ok(Math.abs(p[2] - (modelHeight(b.t) - DRAWN)) < .2, `deck at ${b.t.toFixed(0)} m`);
+  }
+  const top = P.at(-1)[2];
+  // (USGS: the hill itself is about 281 m; the road ends below its top, by the old battery)
+  assert.ok(top > 230 && top < 265, `the summit road is at ${top.toFixed(0)} m`);
+  let steepest = 0;
+  for (let i = 25; i < P.length; i++) steepest = Math.max(steepest, (P[i][2] - P[i - 25][2]) / 50);
+  assert.ok(steepest < .15, `steepest 50 m: ${(steepest * 100).toFixed(1)}%`);
+});
+
+test('the ground is the size the grid says, with the sea in it', () => {
+  assert.equal(heights.length, GRID.nx * GRID.nz);
+  const wet = heights.filter((h) => h === WATER).length / heights.length;
+  assert.ok(wet > .15 && wet < .6, `${(wet * 100).toFixed(0)}% sea`);
+});
+
+test('a bike rides from the deck to the summit between the walls, and is put back on the road', () => {
+  const walls = ride.world(world), road = { wheels: Array(4).fill('pavement'), wheelDrag: null, drag: 0, grip: 1, soft: 0 }, level = () => 0;
+  for (const push of [0, .6]) { // (steady hands, and hands that pull it into the wall now and then)
+    const p0 = ride.point((route.enter + 3) * 2);
+    let car = { ...makeCar(p0.x, p0.z, p0.heading, p0.y), speed: 8 }, springs = restingSuspension(wheelSupports(car, level)), t = 0, far = 0;
+    for (; t < 1500 && far < ride.length - 6; t += 1 / 60) {
+      const here = ride.at(car.x, car.z, car.y), goal = ride.point(here.s + 9);
+      far = Math.max(far, here.s);
+      const off = turn(Math.atan2(goal.x - car.x, car.z - goal.z) - car.heading), pull = Math.floor(t) % 11 < 2 ? push : 0;
+      const input = { throttle: car.speed > 11 ? 0 : 1, steer: Math.max(-1, Math.min(1, off * 2.5 + pull)), brake: car.speed > 13 ? .5 : 0, actions: 0 };
+      const limits = carLimits(car, springs, road.wheels, 0, { manual: true });
+      ({ car, suspension: springs } = stepCarBody({ world: walls, car, input, contacts: [], suspension: springs, dimensions: BIKE_BODY, limits, roadFeel: road, tireHeight: level, dt: 1 / 60, player: true, rideSurface: ride.rideSurface(car) }));
+      assert.ok(ride.on(car), `it stays on the road (at ${here.s.toFixed(0)} m, ${here.d.toFixed(2)} m off its middle, ${car.y.toFixed(1)} m up, road ${here.y.toFixed(1)} m)`);
+    }
+    assert.ok(far >= ride.length - 6, `it reached the summit (${far.toFixed(0)} of ${ride.length.toFixed(0)} m in ${t.toFixed(0)} s)`);
+  }
+  for (const s of [500, 2000, 3300, 5000, ride.length - 20]) {
+    const p = ride.point(s), back = ride.back({ x: p.x + 1, z: p.z, y: p.y });
+    assert.ok(ride.on(back), `put back on the road at ${s} m`);
+  }
+});
+
+test('the road ends in a wall at the summit, and nothing stands across it at the deck where the riders come on', () => {
+  const walls = ride.world(world), road = { wheels: Array(4).fill('pavement'), wheelDrag: null, drag: 0, grip: 1, soft: 0 }, level = () => 0;
+  const ride1 = (s0, seconds) => {
+    const p0 = ride.point(s0);
+    let car = { ...makeCar(p0.x, p0.z, p0.heading, p0.y), speed: 10 }, springs = restingSuspension(wheelSupports(car, level));
+    for (let t = 0; t < seconds; t += 1 / 60) {
+      const limits = carLimits(car, springs, road.wheels, 0, { manual: true });
+      ({ car, suspension: springs } = stepCarBody({ world: walls, car, input: { throttle: 1, steer: 0, brake: 0, actions: 0 }, contacts: [], suspension: springs, dimensions: BIKE_BODY, limits, roadFeel: road, tireHeight: level, dt: 1 / 60, player: true, rideSurface: ride.rideSurface(car) }));
+    }
+    return car;
+  };
+  assert.ok(ride.on(ride1(ride.length - 15, 6)), 'held at the summit');
+  // (straight ahead from 4 m before the deck's start: the first wall it meets is not across the way)
+  const car = ride1((route.enter - 2) * 2, 2);
+  assert.ok(ride.at(car.x, car.z, car.y).s > route.enter * 2 + 8, 'it rolls on onto the deck');
+});

@@ -425,6 +425,7 @@ uniform vec3 uHemiGround;
 uniform vec4 uLandAir;    // visibility m, haze height m, low haze boost, share of scene fog
 uniform float uLandClock; // seconds, for the Alcatraz light's flash
 uniform vec2 uIsle;       // Alcatraz centre (x, z)
+uniform vec4 uLandHole;   // x0, z0, x1, z1: a box another, finer ground draws (hawk-hill/); empty while x1 < x0
 varying vec3 vAlbedo;
 varying float vShade;
 varying float vKind;
@@ -435,6 +436,7 @@ varying vec2 vLandXZ;
 ${SKY_FUNCS}
 void main() {
   #include <logdepthbuf_fragment>
+  if (vLandXZ.x > uLandHole.x && vLandXZ.x < uLandHole.z && vLandXZ.y > uLandHole.y && vLandXZ.y < uLandHole.w) discard;
   float dist = length(vRel);
   vec3 dir = vRel / max(dist, 1e-3);
   vec3 n = normalize(vNormalW);
@@ -559,6 +561,7 @@ export function createLandforms(shared, surveyedIsland = false) {
     uLandAir: { value: new T.Vector4(16000, 140, 1, 0.2) },
     uLandClock: { value: 0 },
     uIsle: { value: new T.Vector2(ALCATRAZ_CENTRE[0], ALCATRAZ_CENTRE[1]) },
+    uLandHole: { value: new T.Vector4(0, 0, -1, -1) },
   };
   LAND_AIR.uniforms = uniforms;
   const material = new T.ShaderMaterial({

@@ -1,0 +1,137 @@
+// The Hawk Hill ride (issue 877): from the Golden Gate Bridge Welcome Center over the bridge's west sidewalk and up
+// Conzelman Road to the top of Hawk Hill. A chunk of its own, loaded by distance: nothing of it is fetched until a
+// rider comes within LOAD_M of the bridge's south end (or the page has ?hawk=1), and the Headlands' ground is built
+// piece by piece, near first, as the rider goes (view.js).
+//
+// While a rider on the bike is on it, the ride is an outing (main.js setOuting): ride.mjs gives the height under the
+// wheels and the road's edges as walls; the city's own streets take over again before the deck.
+import * as T from 'three';
+import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { createRide } from './ride.mjs';
+import { createHawkView, holeBox } from './view.js';
+import { GRID, WATER } from './grid.mjs';
+
+/** The scanned grass the Marin landforms use (CC0), for the ground up close. */
+const SCRUB = new URL('../art/land-scrub.webp', import.meta.url).href;
+/** The data comes this near the bridge's south end (m)... */
+const LOAD_M = 1400;
+/** ...and the ride takes the bike over this near it, or this near its road (m). */
+const TAKE_M = 260, ON_M = 45;
+
+export function attachHawkHill(ctx) {
+  const { scene, params, act } = ctx;
+  let kit = null, loading = null, active = false;
+  const start = params.get('hawk') === '1';
+
+  function groundOf(heights) {
+    const { nx, nz, step, x0, z0 } = GRID;
+    return (x, z) => {
+      const fi = (x - x0) / step, fj = (z - z0) / step, i = Math.floor(fi), j = Math.floor(fj);
+      if (i < 0 || j < 0 || i >= nx - 1 || j >= nz - 1) return null;
+      const v = [heights[j * nx + i], heights[j * nx + i + 1], heights[(j + 1) * nx + i], heights[(j + 1) * nx + i + 1]];
+      if (v.some((h) => h === WATER)) return null;
+      const u = fi - i, w = fj - j;
+      return ((v[0] * (1 - u) + v[1] * u) * (1 - w) + (v[2] * (1 - u) + v[3] * u) * w) / 10;
+    };
+  }
+
+  function load() {
+    loading ??= Promise.all([
+      import('./route.json').then((m) => m.default),
+      fetch(CITY_ASSET_ROOT + 'hawk-hill/ground.bin').then((r) => { if (!r.ok) throw new Error(`ground.bin ${r.status}`); return r.arrayBuffer(); }),
+      new T.TextureLoader().loadAsync(CITY_ASSET_ROOT + 'hawk-hill/cover.webp'),
+      new T.TextureLoader().loadAsync(SCRUB).catch(() => null),
+    ]).then(([route, buffer, cover, detail]) => {
+      if (detail) { detail.colorSpace = T.SRGBColorSpace; detail.wrapS = detail.wrapT = T.RepeatWrapping; detail.anisotropy = 8; }
+      cover.colorSpace = T.SRGBColorSpace;
+      cover.anisotropy = 8;
+      const heights = new Int16Array(buffer), groundAt = groundOf(heights);
+      const ride = createRide(route);
+      const view = createHawkView({ heights, route, cover, groundAt, detail });
+      view.group.visible = false;
+      scene.add(view.group);
+      kit = { route, ride, view, groundAt, world: ride.world(ctx.world) };
+      globalThis.__hawkHill = hook;
+      return kit;
+    }).catch((error) => { console.warn('[hawk hill]', error); loading = null; throw error; });
+    return loading;
+  }
+
+  // the Marin landforms (art/landforms.js) leave the box this ground covers, while it is drawn
+  function hole(on) {
+    const land = scene.getObjectByName('atmosphere-landforms'), u = land?.material?.uniforms?.uLandHole;
+    if (u) u.value.set(...(on ? holeBox() : [0, 0, -1, -1]));
+  }
+
+  const outing = {
+    deck(car) {
+      const rideSurface = kit.ride.rideSurface(car);
+      return rideSurface ? { world: kit.world, rideSurface } : null;
+    },
+    draw(car) { kit.view.update(car, 1); },
+    back(car) { const p = kit.ride.at(car.x, car.z, car.y); return p && Math.abs(p.d) < ON_M ? kit.ride.back(car) : null; },
+  };
+  function show(on) {
+    if (active === on) return;
+    active = on;
+    kit.view.group.visible = on;
+    hole(on);
+    act.outing(on ? outing : null);
+  }
+
+  /** Is this rider at the ride: near its start, or on (or beside) its road? */
+  function near(car, metres) {
+    const e = kit.ride.point(kit.ride.enter * 2);
+    if (Math.hypot(car.x - e.x, car.z - e.z) < metres) return true;
+    const p = kit.ride.at(car.x, car.z, car.y);
+    return Boolean(p && p.i >= kit.ride.enter && Math.abs(p.d) < ON_M);
+  }
+  function tick() {
+    const { car, walking, mode } = ctx.get();
+    if (!car) return;
+    if (!kit) {
+      const e = { x: -7300, z: -1300 }; // the bridge's south end, by the Welcome Center
+      if (start || Math.hypot(car.x - e.x, car.z - e.z) < LOAD_M) load().catch(() => {});
+      return;
+    }
+    const bike = ctx.trainer?.onBike?.() ?? false;
+    show(Boolean(bike && !walking && mode === 'driver' && near(car, TAKE_M)));
+  }
+  const timer = setInterval(tick, 100);
+
+  /** On the bike at the Welcome Center, facing the way to the bridge (?hawk=1, Menu → Trainer → Ride to Hawk Hill). */
+  function go() {
+    return load().then(() => {
+      ctx.trainer?.setBike?.(true);
+      const p = kit.ride.point(0);
+      act.place({ x: p.x, z: p.z, heading: p.heading });
+      return true;
+    }).catch(() => false);
+  }
+  if (start) go();
+
+  // for the QA tools and the spec: where the ride stands, and putting a rider s metres along it
+  const hook = {
+    info: () => {
+      const land = scene.getObjectByName('atmosphere-landforms');
+      return { loaded: Boolean(kit), active, hole: land?.material?.uniforms?.uLandHole?.value.toArray() ?? null, landMaterial: land?.material?.type ?? null,
+        ...(kit ? { length: kit.ride.length, enter: kit.ride.enter, view: kit.view.stats() } : {}) };
+    },
+    /** (QA) the Marin landforms shown or not, to see what each ground draws */
+    landforms: (on) => { const land = scene.getObjectByName('atmosphere-landforms'); if (land) land.visible = on; return Boolean(land); },
+    load,
+    go,
+    at: (s) => kit?.ride.point(s) ?? null,
+    put(s) {
+      if (!kit) return false;
+      const p = kit.ride.point(s);
+      show(true);
+      // (setOuting puts the rider at `at` on the ride's own road; act.place would put them on the city's ground)
+      act.outing({ ...outing, at: { x: p.x, y: p.y, z: p.z, heading: p.heading, speed: 0 } });
+      return true;
+    },
+    ride: () => kit?.ride ?? null,
+  };
+  globalThis.__hawkHill = hook;
+  return { stop() { clearInterval(timer); if (kit) { show(false); kit.view.dispose(); } } };
+}

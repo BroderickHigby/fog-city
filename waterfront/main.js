@@ -1258,6 +1258,8 @@ async function start() {
     // (a key or a thumb held through the cut goes on: nobody has to let go and press again. The stage makes its own cut: no loading picture)
     if (next?.at && recoverCab(next.at, { keepDriving: true, cover: false })) { car = { ...car, speed: next.at.speed ?? 0 }; previousCar = car; }
   }
+  // (a bike on a road of an outing's own is a bike's size between its walls, not the cab's: the Golden Gate's sidewalk, hawk-hill/)
+  const BIKE_BODY = Object.freeze({ halfLength: 0.9, halfWidth: 0.35, bodyHeight: 1.6 });
   const PAVED = Object.freeze({ wheels: ['pavement', 'pavement', 'pavement', 'pavement'], wheelDrag: null, drag: 0, grip: 1, soft: 0 }), levelRoad = () => 0;
   const jump = { cablecar: null }; // the cable car jump: riders, ?trailer=cablecar-jump (waterfront/cablecar-jump). A field, because start() sets it after its waits (scripts/qa/waterfront/late-values.mjs)
   // (onFoot: the kerb cars come with their bodies, so the walker can jump onto one)
@@ -3288,7 +3290,7 @@ async function start() {
     chase.cars = carsAmong([...obstacles, ...race.bodies(car), ...traffic.overhead(car)]); // (the camera comes in front of a car behind: chase-room.mjs)
     let advanced = car;
     if (!parkedHere && !aboard) ({ car, suspension, advanced } = stepCarBody({ world: deck?.world ?? world, car, input, obstacles, contacts, suspension,
-      dimensions: riding?.view.family ? riding.view.drive.dimensions ?? undefined : undefined, limits, roadFeel, tireHeight: deck ? levelRoad : tireHeight, dt: DT, player: true, wrecked: wrecks.wrecked(), rideSurface: deck?.rideSurface ?? rampTrucks.rideSurface(car) }));
+      dimensions: riding?.view.family ? riding.view.drive.dimensions ?? undefined : deck && trainer.onBike() ? BIKE_BODY : undefined, limits, roadFeel, tireHeight: deck ? levelRoad : tireHeight, dt: DT, player: true, wrecked: wrecks.wrecked(), rideSurface: deck?.rideSurface ?? rampTrucks.rideSurface(car) }));
     if (!parkedHere && !aboard) {
       if (!deck) car = knocks.step(car, DT, contacts);
       // (a rocket blast's lift and roll on the player's car: waterfront/race/rockets)
@@ -4353,7 +4355,9 @@ async function start() {
   });
   // The loops (waterfront/loops): the cabbie rank, gigs, free-roam flow, streets driven, relics. A separate chunk, loaded
   // when the browser is idle after the start: nothing of it is on the way to the first frame.
-  const loopsCtx = { $, scene, camera, renderer, roads, world, ground, race, meter, params, storage: store, menu, touchScreen, geography: { world, roads, districts, boundary }, audio: () => streetAudio,
+  const loopsCtx = { $, scene, camera, renderer, roads, world, ground, race, meter, params, storage: store, menu, touchScreen,
+    // (hawk-hill/: is the player on the road bike, and put them on it)
+    trainer: { onBike: () => trainer.onBike(), setBike: on => { if (!on || canBike()) trainer.setBike(on); } }, geography: { world, roads, districts, boundary }, audio: () => streetAudio,
     get: () => ({ mode, car, walking: walking.player, riding: riding ? (riding.tram ? 'tram' : 'car') : null, vehicle: riding?.record?.model?.id ?? 'taxi', fare,
       menuOpen: !$('options').hidden, cameraMode, autopilot: Boolean(autopilot), vehicles: traffic.vehicles, weather, simTick,
       // (on a streetcar or a cable car: which one, and at a cable car's grip the grip, the brake and the bells rung)
@@ -4379,10 +4383,12 @@ async function start() {
       // (a mission's own boat or road: setOuting)
       outing: setOuting } };
   const loadLoops = () => import('./loops/index.js').then(m => m.attachLoops(loopsCtx)).catch(error => console.warn('[loops]', error));
+  // (the Hawk Hill ride, hawk-hill/: a few kilobytes until a rider comes near the bridge's south end)
+  const loadHawkHill = () => import('./hawk-hill/index.js').then(m => m.attachHawkHill(loopsCtx)).catch(error => console.warn('[hawk hill]', error));
   const loadStoryVoices = () => import('./story-voices/index.js').then(m => {
     storyVoices = m.attachStoryVoices({ audio: () => streetAudio, radio: () => radio, caption: { show: race.showLine, hide: race.hideLine }, busy: race.lineUp, clock: () => performance.now() / 1000 });
   }).catch(error => console.warn('[story voices]', error));
-  const loopsWhenIdle = () => { if (globalThis.requestIdleCallback) requestIdleCallback(loadLoops, { timeout: 5000 }); else setTimeout(loadLoops, 1500); storyVoicesWhenDriving(); };
+  const loopsWhenIdle = () => { if (globalThis.requestIdleCallback) requestIdleCallback(loadLoops, { timeout: 5000 }); else setTimeout(loadLoops, 1500); storyVoicesWhenDriving(); setTimeout(loadHawkHill, 2000); };
   const storyVoicesWhenDriving = () => (mode === 'intro' ? setTimeout(storyVoicesWhenDriving, 1000) : loadStoryVoices());
   // (on the staged start the loops wait for the rest of the city, at most a minute: their places outside the start area
   // need its ground and buildings, and their start then does not share the frames of the world upgrade)

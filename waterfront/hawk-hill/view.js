@@ -1,0 +1,225 @@
+// The Marin Headlands as the Hawk Hill ride draws them: the USGS 3DEP ground with the NAIP photo on it, built by
+// distance (fine near the rider, coarse far off, one piece a frame), the road from the bridge to the summit, and the
+// viaduct at the bridge's north end that the bridge model leaves out. The bridge itself is the city's (gg-air).
+import * as T from 'three';
+import { GRID, WATER, KIND } from './grid.mjs';
+import { toBridge } from '../heist/deck.mjs';
+
+/** Cells of the ground grid in one piece. */
+const CH = 128;
+/** Nothing of the ground south of this line (z, m): the strait, and San Francisco beyond it, are the city's. */
+export const SOUTH = -2275;
+/** How far apart the corners of a piece are (cells), by its distance from the camera (m). */
+const LEVELS = [[450, 1], [1100, 2], [2600, 4], [Infinity, 8]];
+/** The skirt each piece hangs round its edge, so a coarse piece beside a fine one leaves no crack (m). */
+const SKIRT = 12;
+/** The bridge model draws its deck (with the sidewalks) between these places along it (heist/deck.mjs). */
+const DRAWN_T = [-840, 1730], DRAWN_C = 13.4;
+/** Over the road as the city's streets are drawn (m). */
+const LIFT = 0.1;
+const ORANGE = '#c0362c';
+/** The photo's brightness on the ground, and the scan's mean (land-scrub.webp). */
+const GROUND_TINT = .6, DETAIL_MEAN = .1075; // (linear)
+
+export const holeBox = () => [GRID.x0, GRID.z0, GRID.x0 + (GRID.nx - 1) * GRID.step, SOUTH];
+
+/**
+ * heights: the Int16 grid of ground.bin (decimetres, WATER for the sea); route: route.json; cover: the photo's texture;
+ * groundAt(x, z): the ground's height (m) or null over the sea. Returns { group, update(at), dispose(), stats() }.
+ */
+export function createHawkView({ heights, route, cover, groundAt, detail = null }) {
+  const { nx, nz, step: cell, x0, z0 } = GRID;
+  const group = new T.Group();
+  group.name = 'hawk-hill';
+  // The photo is 3 m a pixel: up close the scanned grass and rock the Marin landforms use (art/land-scrub.webp, CC0)
+  // breaks it up, at 9 m and 31 m, and the photo is taken down to the brightness of the city's own grass.
+  const groundMat = new T.MeshStandardMaterial({ map: cover, roughness: 1, metalness: 0, name: 'hawk-hill-ground', color: new T.Color(GROUND_TINT, GROUND_TINT, GROUND_TINT * .92) });
+  if (detail) {
+    groundMat.onBeforeCompile = (shader) => {
+      shader.uniforms.tHawkDetail = { value: detail };
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vHawkXZ;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHawkXZ = (modelMatrix * vec4(position, 1.0)).xz;');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vHawkXZ;\nuniform sampler2D tHawkDetail;')
+        .replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          float near = 1.0 - smoothstep(60.0, 420.0, length(vHawkXZ - cameraPosition.xz));
+          vec3 d = (texture2D(tHawkDetail, vHawkXZ / 9.0).rgb + texture2D(tHawkDetail, vHawkXZ / 31.0).rgb) * ${(0.5 / DETAIL_MEAN).toFixed(3)};
+          diffuseColor.rgb *= mix(1.0, clamp(dot(d, vec3(.3, .59, .11)), 0.4, 1.7), 0.7 * near);
+        }`);
+    };
+    groundMat.customProgramCacheKey = () => 'hawk-hill-ground';
+  }
+  const h = (i, j) => { const v = heights[Math.min(nz - 1, j) * nx + Math.min(nx - 1, i)]; return v === WATER ? -3 : v / 10; };
+  const wet = (i, j) => heights[Math.min(nz - 1, j) * nx + Math.min(nx - 1, i)] === WATER;
+  const W = (nx - 1) * cell, H = (nz - 1) * cell;
+
+  const chunks = [];
+  for (let cj = 0; cj * CH < nz - 1; cj++) for (let ci = 0; ci * CH < nx - 1; ci++) {
+    const i0 = ci * CH, j0 = cj * CH, i1 = Math.min(i0 + CH, nx - 1), j1 = Math.min(j0 + CH, nz - 1);
+    if (z0 + j0 * cell > SOUTH) continue;
+    chunks.push({ i0, j0, i1, j1, box: [x0 + i0 * cell, z0 + j0 * cell, x0 + i1 * cell, z0 + j1 * cell], step: 0, mesh: null });
+  }
+  const lines = (a, b, s) => { const out = []; for (let v = a; v < b; v += s) out.push(v); out.push(b); return out; };
+
+  function build(c, s) {
+    const I = lines(c.i0, c.i1, s), J = lines(c.j0, c.j1, s), ni = I.length, nj = J.length;
+    const pos = new Float32Array((ni * nj + 2 * (ni + nj)) * 3), uv = new Float32Array((ni * nj + 2 * (ni + nj)) * 2), index = [];
+    let v = 0;
+    const put = (i, j, y) => { const x = x0 + i * cell, z = z0 + j * cell; pos.set([x, y, z], v * 3); uv.set([(x - x0) / W, 1 - (z - z0) / H], v * 2); return v++; };
+    for (const j of J) for (const i of I) put(i, j, h(i, j));
+    const at = (a, b) => b * ni + a;
+    for (let b = 0; b < nj - 1; b++) for (let a = 0; a < ni - 1; a++) {
+      const iA = I[a], iB = I[a + 1], jA = J[b], jB = J[b + 1];
+      if (z0 + jB * cell > SOUTH) continue;
+      if (wet(iA, jA) && wet(iB, jA) && wet(iA, jB) && wet(iB, jB)) continue;
+      const p = at(a, b), q = at(a + 1, b), r = at(a, b + 1), t = at(a + 1, b + 1);
+      index.push(p, r, q, q, r, t);
+    }
+    // the skirt: each edge again, SKIRT lower
+    const skirt = (edge, flip) => {
+      const top = edge.map(([a, b]) => at(a, b)), low = edge.map(([a, b]) => put(I[a], J[b], h(I[a], J[b]) - SKIRT));
+      for (let k = 0; k < edge.length - 1; k++) {
+        if (z0 + J[edge[k + 1][1]] * cell > SOUTH || z0 + J[edge[k][1]] * cell > SOUTH) continue;
+        if (flip) index.push(top[k], top[k + 1], low[k], low[k], top[k + 1], low[k + 1]);
+        else index.push(top[k], low[k], top[k + 1], top[k + 1], low[k], low[k + 1]);
+      }
+    };
+    skirt(I.map((_, a) => [a, 0]), true);
+    skirt(I.map((_, a) => [a, nj - 1]), false);
+    skirt(J.map((_, b) => [0, b]), false);
+    skirt(J.map((_, b) => [ni - 1, b]), true);
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.BufferAttribute(pos.subarray(0, v * 3), 3));
+    g.setAttribute('uv', new T.BufferAttribute(uv.subarray(0, v * 2), 2));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    g.computeBoundingSphere();
+    const mesh = new T.Mesh(g, groundMat);
+    mesh.name = 'hawk-hill-ground';
+    mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    if (c.mesh) { group.remove(c.mesh); c.mesh.geometry.dispose(); }
+    c.mesh = mesh; c.step = s;
+    group.add(mesh);
+  }
+  const wants = (c, at) => {
+    const dx = Math.max(c.box[0] - at.x, 0, at.x - c.box[2]), dz = Math.max(c.box[1] - at.z, 0, at.z - c.box[3]), d = Math.hypot(dx, dz);
+    return LEVELS.find(([far]) => d < far)[1];
+  };
+  // all of it coarse at once (some hundred triangles a piece), so nothing is missing on the first frame
+  for (const c of chunks) build(c, 8);
+
+  /** Each frame: the nearest piece that is coarser or finer than its distance asks is built again. */
+  function update(at, most = 1) {
+    let built = 0;
+    while (built < most) {
+      let best = null, bestD = Infinity;
+      for (const c of chunks) {
+        const s = wants(c, at);
+        if (s === c.step) continue;
+        const d = Math.hypot((c.box[0] + c.box[2]) / 2 - at.x, (c.box[1] + c.box[3]) / 2 - at.z) * (s < c.step ? 1 : 3);
+        if (d < bestD) { bestD = d; best = [c, s]; }
+      }
+      if (!best) return built;
+      build(...best);
+      built++;
+    }
+    return built;
+  }
+
+  // ---- the road, and the north viaduct ----
+  const P = route.points, n = P.length, enter = route.enter ?? 0, summit = route.summit ?? n - 1;
+  const pos = [], color = [], index = [], col = new T.Color();
+  const vert = (x, y, z, hex) => { col.set(hex); pos.push(x, y, z); color.push(col.r, col.g, col.b); return pos.length / 3 - 1; };
+  const quad = (a, b, c, d) => index.push(a, c, b, b, c, d);
+  const heading = (i) => { const a = P[Math.max(0, Math.min(n - 2, i))], b = P[Math.max(1, Math.min(n - 1, i + 1))]; return Math.atan2(b[0] - a[0], -(b[1] - a[1])); };
+  const side = (i, d, dy, hex) => { const hh = heading(i); return vert(P[i][0] + Math.cos(hh) * d, P[i][2] + dy, P[i][1] + Math.sin(hh) * d, hex); };
+  const drawnByBridge = (i) => { const b = toBridge(P[i][0], P[i][1]); return P[i][4] === KIND.sidewalk && b.t > DRAWN_T[0] && b.t < DRAWN_T[1] && Math.abs(b.c) < DRAWN_C; };
+  const viaduct = (i) => P[i][4] === KIND.sidewalk && !drawnByBridge(i) && P[i][2] - (groundAt(P[i][0], P[i][1]) ?? -50) > 2;
+  const band = (from, to, dy, hex, only) => {
+    for (let i = enter; i < summit; i++) {
+      if (!only(i) || !only(i + 1)) continue;
+      quad(side(i, from, dy, hex), side(i, to, dy, hex), side(i + 1, from, dy, hex), side(i + 1, to, dy, hex));
+    }
+  };
+  const paint = { [KIND.road]: '#3b3d40', [KIND.path]: '#55524d', [KIND.sidewalk]: '#7d7a73' };
+  for (let i = enter; i < summit; i++) {
+    if (drawnByBridge(i) && drawnByBridge(i + 1)) continue;
+    const hw = P[i][3] / 2, hw2 = P[i + 1][3] / 2, hex = paint[P[i][4]];
+    const hh = heading(i), hh2 = heading(i + 1);
+    const a = vert(P[i][0] - Math.cos(hh) * hw, P[i][2] + LIFT, P[i][1] - Math.sin(hh) * hw, hex), b = vert(P[i][0] + Math.cos(hh) * hw, P[i][2] + LIFT, P[i][1] + Math.sin(hh) * hw, hex);
+    const c = vert(P[i + 1][0] - Math.cos(hh2) * hw2, P[i + 1][2] + LIFT, P[i + 1][1] - Math.sin(hh2) * hw2, hex), d = vert(P[i + 1][0] + Math.cos(hh2) * hw2, P[i + 1][2] + LIFT, P[i + 1][1] + Math.sin(hh2) * hw2, hex);
+    quad(a, b, c, d);
+    // the road's paint: a white line at each edge, a broken yellow one down the middle
+    if (P[i][4] === KIND.road) {
+      for (const s of [-1, 1]) quad(side(i, s * (hw - .35), LIFT + .01, '#d9d6cc'), side(i, s * (hw - .2), LIFT + .01, '#d9d6cc'), side(i + 1, s * (hw2 - .35), LIFT + .01, '#d9d6cc'), side(i + 1, s * (hw2 - .2), LIFT + .01, '#d9d6cc'));
+      if (i % 6 < 3) quad(side(i, -.08, LIFT + .01, '#d8a42b'), side(i, .08, LIFT + .01, '#d8a42b'), side(i + 1, -.08, LIFT + .01, '#d8a42b'), side(i + 1, .08, LIFT + .01, '#d8a42b'));
+    }
+  }
+  // The viaduct north of the bridge (US 101 over the Fort Baker road): the sidewalk on its west edge, the highway's
+  // lanes to the right of it, a wall of concrete under both, piers to the ground, and the bridge's orange rail.
+  const half = 1.35, deckRight = 26, thick = 1.8;
+  band(half, half + .5, LIFT + .55, '#b9b4a8', viaduct);                  // the barrier between the path and the lanes (top)
+  band(half + .5, deckRight, LIFT - .02, '#3a3b3d', viaduct);              // the lanes
+  for (let i = enter; i < summit; i++) {
+    if (!viaduct(i) || !viaduct(i + 1)) continue;
+    // the faces: the barrier's sides, the outer edges going down, and the underside
+    quad(side(i, half, LIFT, '#a9a497'), side(i, half, LIFT + .55, '#a9a497'), side(i + 1, half, LIFT, '#a9a497'), side(i + 1, half, LIFT + .55, '#a9a497'));
+    quad(side(i, half + .5, LIFT + .55, '#a9a497'), side(i, half + .5, LIFT, '#a9a497'), side(i + 1, half + .5, LIFT + .55, '#a9a497'), side(i + 1, half + .5, LIFT, '#a9a497'));
+    quad(side(i, -half - .3, LIFT - thick, '#8f8a7e'), side(i, -half - .3, LIFT, '#8f8a7e'), side(i + 1, -half - .3, LIFT - thick, '#8f8a7e'), side(i + 1, -half - .3, LIFT, '#8f8a7e'));
+    quad(side(i, deckRight, LIFT, '#8f8a7e'), side(i, deckRight, LIFT - thick, '#8f8a7e'), side(i + 1, deckRight, LIFT, '#8f8a7e'), side(i + 1, deckRight, LIFT - thick, '#8f8a7e'));
+    quad(side(i, deckRight, LIFT - thick, '#77736a'), side(i, -half - .3, LIFT - thick, '#77736a'), side(i + 1, deckRight, LIFT - thick, '#77736a'), side(i + 1, -half - .3, LIFT - thick, '#77736a'));
+    // the rail on the west edge: two bars on posts
+    for (const [lo, hi] of [[.45, .6], [1.05, 1.2]]) quad(side(i, -half - .25, LIFT + lo, ORANGE), side(i, -half - .25, LIFT + hi, ORANGE), side(i + 1, -half - .25, LIFT + lo, ORANGE), side(i + 1, -half - .25, LIFT + hi, ORANGE));
+    if (i % 2 === 0) quad(side(i, -half - .25, LIFT, ORANGE), side(i, -half - .25, LIFT + 1.2, ORANGE), vert(...offset(i, -half - .25, .12, LIFT), ORANGE), vert(...offset(i, -half - .25, .12, LIFT + 1.2), ORANGE));
+    // piers every 30 m, under the path and under the lanes
+    if (i % 15 === 0) for (const d of [0, 13, deckRight - 2]) pier(i, d);
+  }
+  // where the way stands over the ground off the bridge and the viaduct (the ramp up from the Welcome Center): a wall
+  // down each side and a concrete rail along it
+  const raised = (i) => !drawnByBridge(i) && !viaduct(i) && P[i][2] - (groundAt(P[i][0], P[i][1]) ?? P[i][2] - 12) > .6;
+  for (let i = enter; i < summit; i++) {
+    if (!raised(i) || !raised(i + 1)) continue;
+    for (const s of [-1, 1]) {
+      const e = s * (P[i][3] / 2 + .15), e2 = s * (P[i + 1][3] / 2 + .15);
+      const down = (k, d) => { const hh = heading(k), x = P[k][0] + Math.cos(hh) * d, z = P[k][1] + Math.sin(hh) * d; return vert(x, (groundAt(x, z) ?? P[k][2] - 12) - .5, z, '#8f8a7e'); };
+      quad(down(i, e), side(i, e, LIFT, '#a39e92'), down(i + 1, e2), side(i + 1, e2, LIFT, '#a39e92'));
+      quad(side(i, e, LIFT, '#b3aea2'), side(i, e, LIFT + .85, '#b3aea2'), side(i + 1, e2, LIFT, '#b3aea2'), side(i + 1, e2, LIFT + .85, '#b3aea2'));
+    }
+  }
+  function offset(i, d, along, dy) { const hh = heading(i); return [P[i][0] + Math.cos(hh) * d + Math.sin(hh) * along, P[i][2] + dy, P[i][1] + Math.sin(hh) * d - Math.cos(hh) * along]; }
+  function pier(i, d) {
+    const hh = heading(i), cx = P[i][0] + Math.cos(hh) * d, cz = P[i][1] + Math.sin(hh) * d, top = P[i][2] + LIFT - thick, foot = (groundAt(cx, cz) ?? 0) - 1, r = 1.1;
+    const corner = (u, w, y) => vert(cx + Math.cos(hh) * u + Math.sin(hh) * w, y, cz + Math.sin(hh) * u - Math.cos(hh) * w, '#9a958a');
+    const ring = [[-r, -r], [r, -r], [r, r], [-r, r]];
+    for (let k = 0; k < 4; k++) { const [u1, w1] = ring[k], [u2, w2] = ring[(k + 1) % 4]; quad(corner(u1, w1, foot), corner(u2, w2, foot), corner(u1, w1, top), corner(u2, w2, top)); }
+  }
+  // the finish: a checkered line right across the road at the summit
+  {
+    const i = summit - 2, hw = P[i][3] / 2, squares = 10, sq = P[i][3] / squares;
+    for (let r = 0; r < 2; r++) for (let k = 0; k < squares; k++) {
+      const hex = (r + k) % 2 ? '#f2f0ea' : '#17181a', d0 = -hw + k * sq, d1 = d0 + sq, a0 = r * sq, a1 = a0 + sq;
+      const v = (d, a) => vert(...offset(i, d, a, LIFT + .02), hex);
+      quad(v(d0, a0), v(d1, a0), v(d0, a1), v(d1, a1));
+    }
+  }
+  const roadGeo = new T.BufferGeometry();
+  roadGeo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  roadGeo.setAttribute('color', new T.Float32BufferAttribute(color, 3));
+  roadGeo.setIndex(index);
+  roadGeo.computeVertexNormals();
+  const road = new T.Mesh(roadGeo, new T.MeshStandardMaterial({ vertexColors: true, roughness: .92, metalness: 0, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
+  road.name = 'hawk-hill-road';
+  road.receiveShadow = true;
+  road.matrixAutoUpdate = false;
+  group.add(road);
+
+  function dispose() {
+    for (const c of chunks) c.mesh?.geometry.dispose();
+    roadGeo.dispose(); road.material.dispose(); groundMat.dispose();
+    group.removeFromParent();
+  }
+  const stats = () => ({ pieces: chunks.length, byStep: chunks.reduce((o, c) => ({ ...o, [c.step]: (o[c.step] ?? 0) + 1 }), {}),
+    triangles: chunks.reduce((t, c) => t + (c.mesh?.geometry.index.count ?? 0) / 3, 0) + index.length / 3 });
+  return { group, update, dispose, stats };
+}

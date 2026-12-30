@@ -85,6 +85,13 @@ export function makeRoute(ways, dem) {
     if (p.kind === KIND.sidewalk && t >= MERGE_T && t <= DECK.north + 40) { const q = fromBridge(t, SIDEWALK_C); p.x = q.x; p.z = q.z; }
   }
   const line = evenLine(raw);
+  // corners rounded the way a road is built (OpenStreetMap's junctions turn in a point): a [1 2 1] pass 24 times, about
+  // a 7 m radius, so the walls on the inside of a turn stay clear of each other; the bridge's sidewalk stays where it is
+  const held = line.map((p) => { const { t } = toBridge(p.x, p.z); return p.kind === KIND.sidewalk && t >= MERGE_T && t <= DECK.north + 40; });
+  for (let pass = 0; pass < 24; pass++) {
+    const xs = line.map((p) => p.x), zs = line.map((p) => p.z);
+    for (let i = 1; i < line.length - 1; i++) if (!held[i]) { line[i].x = (xs[i - 1] + 2 * xs[i] + xs[i + 1]) / 4; line[i].z = (zs[i - 1] + 2 * zs[i] + zs[i + 1]) / 4; }
+  }
   const onDeck = line.map((p) => { const { t, c } = toBridge(p.x, p.z); return p.kind === KIND.sidewalk && t >= DECK.south && t <= DECK.north && Math.abs(c) <= 13.4; });
   // heights: the deck on the bridge; elsewhere the bare earth's median across the way, smoothed along it
   let y = line.map((p, i) => {
@@ -115,7 +122,11 @@ export function makeRoute(ways, dem) {
     y = next;
   }
   const points = line.map((p, i) => [r2(p.x), r2(p.z), r2(y[i]), WIDTH[p.kind], p.kind]);
-  return { points, onDeck };
+  // the road of its own begins where it leaves the ground to climb onto the bridge's deck: before that the city's own
+  // streets and ground carry the riders (the city's ground there is the same survey as ours, within a few decimetres)
+  let enter = onDeck.indexOf(true);
+  while (enter > 0 && Math.abs(y[enter] - dem(line[enter].x, line[enter].z)) > 0.4) enter--;
+  return { points, onDeck, enter, summit: points.length - 1 };
 }
 
 /** The ground every GRID.step metres, with the road's bench cut in, and the water flagged. */
@@ -160,8 +171,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!tif || !naip) { console.error('node waterfront/hawk-hill/make-data.mjs <3dep.tif> <naip.png>'); process.exit(1); }
   const dem = demSampler(tif);
   const { ways } = JSON.parse(readFileSync(join(here, 'osm-lines.json'), 'utf8'));
-  const { points, onDeck } = makeRoute(ways, dem);
-  writeFileSync(join(here, 'route.json'), JSON.stringify({ about: 'make-data.mjs: x, z, road height (m), width (m), kind (0 road, 1 path, 2 bridge sidewalk); every 2 m', points }).replace(/\],\[/g, '],\n[') + '\n');
+  const { points, onDeck, enter, summit } = makeRoute(ways, dem);
+  writeFileSync(join(here, 'route.json'), JSON.stringify({ about: 'make-data.mjs: x, z, road height (m), width (m), kind (0 road, 1 path, 2 bridge sidewalk); every 2 m. The ride is its own road from point `enter` to `summit`', enter, summit, points }).replace(/\],\[/g, '],\n[') + '\n');
   const ground = makeGround(points, onDeck, dem);
   mkdirSync(join(root, 'public/hawk-hill'), { recursive: true });
   writeFileSync(join(root, 'public/hawk-hill/ground.bin'), Buffer.from(ground.buffer));
