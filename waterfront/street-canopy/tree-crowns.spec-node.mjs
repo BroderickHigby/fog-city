@@ -8,7 +8,6 @@ import { TREE_MODELS, installStreetCrowns, nearestTrees } from './tree-crowns.js
 import { toldPlace } from '../load-time/used-at.mjs';
 import { distanceTo, makeClassifier } from '../load-time/policy.mjs';
 import { createNearFirst } from '../load-time/near-first.mjs';
-import { wearsCopy } from '../load-time/small-pictures.mjs';
 import POLICY from '../load-time/policy.json' with { type: 'json' };
 
 T.TextureLoader.prototype.load = () => new T.Texture(); // (this test needs no pictures)
@@ -90,7 +89,7 @@ test('each file is told how near its nearest tree stands, and a full model that 
 
 test('a phone has no pictures of whole trees: where the small copies did not come, the start waits for the leaves and the bark of the trees near by, else they stand bare', async () => {
   let copies = false; // (is the file of the small copies in? load-time/index.js)
-  const rules = makeClassifier(POLICY), street = createNearFirst({ policy: POLICY, rules, viewer: () => ({ x: 0, z: 0 }), standIn: (key) => copies && wearsCopy(key, { handheld: true }), after() {} });
+  const rules = makeClassifier(POLICY), street = createNearFirst({ policy: POLICY, rules, viewer: () => ({ x: 0, z: 0 }), standIn: () => copies, after() {} });
   const worn = new Set(), { load } = T.TextureLoader.prototype;
   T.TextureLoader.prototype.load = function (url) { worn.add(url.replace('/root/', '')); return load.call(this, url); };
   const first = () => [...worn].filter((key) => street.is(key)).map((key) => key.split('/').pop()).sort();

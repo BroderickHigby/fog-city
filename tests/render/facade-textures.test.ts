@@ -72,6 +72,32 @@ describe("facade kit", () => {
     kit.dispose();
   });
 
+  // (waterfront/load-time/small-pictures.mjs: a copy is a Blob that can ask for its file)
+  it("a phone's walls begin with small copies and wear their own files as soon as they come, without a new program", async () => {
+    fakeDecoder(512);
+    const materials = createSharedMaterials(), whole: string[] = [];
+    let come = () => {};
+    const line = new Promise<void>((resolve) => { come = resolve; });
+    const kit = loadFacadeTextures(materials, async (path) => {
+      const copy = new Blob([read(path)]) as Blob & { full?: () => Promise<Blob> };
+      if (path.endsWith("-low.webp")) copy.full = async () => { whole.push(path.split("/").pop()!); await line; return new Blob([read(path)]); };
+      return copy;
+    }, { tier: "low" });
+    expect((await kit.ready).loaded).toBe(true);
+    const shader = { uniforms: {} as Record<string, THREE.IUniform>, defines: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+    materials.building.onBeforeCompile(shader as never, null as never);
+    const worn = () => ["fcKitAlbedo", "fcKitDetail"].map((name) => shader.uniforms[name]!.value as THREE.DataArrayTexture), copies = worn(), programs = materials.building.version;
+    const gone: THREE.Texture[] = [];
+    for (const copy of copies) copy.addEventListener("dispose", () => gone.push(copy));
+    expect(whole).toEqual([manifest.low!.albedo, manifest.low!.detail]);
+    expect(worn(), "not before they are here").toEqual(copies);
+    come();
+    await vi.waitFor(() => expect(gone).toEqual(copies));
+    for (const texture of worn()) expect([copies.includes(texture), texture.image.width, texture.image.depth]).toEqual([false, 256, FACADE_KIT_LAYER_COUNT]);
+    expect(materials.building.version).toBe(programs);
+    kit.dispose();
+  });
+
   it("loads nothing and changes no material when the walls stay painted", async () => {
     const decoded = fakeDecoder(512), materials = createSharedMaterials(), bytes = vi.fn(async (path: string) => read(path));
     const original = materials.building.onBeforeCompile, key = materials.building.customProgramCacheKey();

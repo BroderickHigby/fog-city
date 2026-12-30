@@ -4,7 +4,7 @@
 //
 // The page opens as a player's does, and nobody presses anything: the game loads behind the start menu. In the moment the photo goes
 // (body.city-shown) the scene is read: all that the camera sees, and each picture that its graphics program reads. Missing is a picture that is not on
-// the graphics chip.
+// the graphics chip. And a house whose program knows no pictures of walls and windows yet: it stands in plain paint, and changes when they come.
 //
 //   node scripts/qa/waterfront/first-look.mjs <built site> [start ...]     (waterfront/sticky/opening-starts.mjs; without one: the ten of a first visit)
 //   DEVICE='Pixel 7 landscape'   on this phone or tablet (a name of Playwright's), not on a computer
@@ -22,8 +22,8 @@ import { serveDir } from '../../serve-waterfront.mjs';
 
 /** Meters. What is farther away is small, and most of it stands behind the houses. */
 const NEAR_M = 450, LIMIT_S = 240;
-/** The smallest first looks, on a phone, have some 125 pictures. Far fewer: they were not read (a new version of three.js?), and that is no pass. */
-const LEAST = 60;
+/** The smallest first look (Twin Peaks on a tablet) has 94 pictures. Far fewer: they were not read (a new version of three.js?), and that is no pass. */
+const LEAST = 50;
 /** Points every 100 m of a rectangle. */
 const within = (x0, z0, x1, z1) => { const at = []; for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x += 100) for (let z = Math.min(z0, z1); z <= Math.max(z0, z1); z += 100) at.push([x, z]); return at; };
 /** One shader draws all ground, or all sidewalks, and some of its pictures are for one place of the city: missing anywhere else, nobody sees it. The places
@@ -45,9 +45,12 @@ const starts = asked.length ? asked : [...DRAWN_STARTS];
 const { defaultBrowserType, ...options } = DEVICE ? devices[DEVICE] ?? (() => { throw Error('No such device: ' + DEVICE); })() : { viewport: { width: 1280, height: 800 } };
 if (OUT) mkdirSync(OUT, { recursive: true });
 
-/** In the page, before its scripts: window.__firstLook = { eye, there: pictures on the graphics chip, rows: [[what misses one, the picture's name in the shader,
- *  meters, how many]] }, read as the photo goes. */
-function install({ start, key, ferry }) {
+/** What a house's program calls itself (src/render/materials.ts), and what its pictures add to that name (facade-textures.ts, window-atlas.ts). */
+const HOUSE = { name: 'fc:building:', pictures: { 'the pictures of its walls': '|fc:facade-kit:', 'the pictures of its windows': '|fc:window-atlas:' } };
+
+/** In the page, before its scripts: window.__firstLook = { eye, there: pictures on the graphics chip, houses: pieces of houses, rows: [[what misses one, the
+ *  picture's name in the shader, meters, how many]] }, read as the photo goes. */
+function install({ start, key, ferry, house }) {
   if (start !== ferry) {
     localStorage.setItem(key, JSON.stringify({ last: 'none', left: [start] }));
     Object.defineProperty(navigator, 'webdriver', { get: () => false }); // (a test browser starts at the Ferry Building)
@@ -78,26 +81,32 @@ function install({ start, key, ferry }) {
   }
   function read() {
     const sides = sidesOf(), rows = new Map(), there = new Set();
+    let houses = 0;
     scene.traverseVisible((o) => {
       if (!o.geometry || !o.material || (o.isInstancedMesh && !o.count) || !o.layers.test(camera.layers)) return;
       const metres = metresTo(o, sides);
       if (metres === null) return;
       const names = [];
       for (let q = o; q && names.length < 2; q = q.parent) if (q.name) names.push(q.name);
+      const miss = (name) => {
+        const id = `${names.join(' of ')} ${name}`, row = rows.get(id) ?? [names.join(' of '), name, metres, 0];
+        row[2] = Math.min(row[2], metres); row[3]++;
+        rows.set(id, row);
+      };
       for (const material of [o.material].flat()) {
         const { currentProgram, uniforms = {} } = material?.visible ? renderer.properties.get(material) : {};
         if (!currentProgram) continue; // (nobody has drawn it yet: it is not seen at all)
         for (const [name, uniform] of Object.entries(uniforms)) for (const picture of [uniform?.value].flat()) {
           if (!picture?.isTexture || picture.isRenderTargetTexture) continue;
-          if (renderer.properties.get(picture).__webglTexture) { there.add(picture); continue; }
-          const id = `${names.join(' of ')} ${name}`, row = rows.get(id) ?? [names.join(' of '), name, metres, 0];
-          row[2] = Math.min(row[2], metres); row[3]++;
-          rows.set(id, row);
+          if (renderer.properties.get(picture).__webglTexture) there.add(picture); else miss(name);
         }
+        if (!currentProgram.cacheKey.includes(house.name)) continue;
+        houses++;
+        for (const [name, sign] of Object.entries(house.pictures)) if (!currentProgram.cacheKey.includes(sign)) miss(name);
       }
     });
     const e = camera.matrixWorld.elements, l = Math.hypot(e[8], e[10]); // (near-first.mjs inPicture: the camera, its way over the ground, how far it sees to each side)
-    return { eye: { x: e[12], z: e[14], dx: -e[8] / l, dz: -e[10] / l, side: 1 / camera.projectionMatrix.elements[0] }, there: there.size, rows: [...rows.values()].sort((a, b) => a[2] - b[2]) };
+    return { eye: { x: e[12], z: e[14], dx: -e[8] / l, dz: -e[10] / l, side: 1 / camera.projectionMatrix.elements[0] }, there: there.size, houses, rows: [...rows.values()].sort((a, b) => a[2] - b[2]) };
   }
   new MutationObserver((_, me) => {
     if (!document.body?.classList.contains('city-shown')) return;
@@ -112,12 +121,12 @@ async function look(start) {
   try {
     const page = await (await browser.newContext(options)).newPage(), errors = [];
     page.on('pageerror', (error) => errors.push(error.message.split('\n')[0]));
-    await page.addInitScript(install, { start, key: STARTS_KEY, ferry: FERRY_START });
+    await page.addInitScript(install, { start, key: STARTS_KEY, ferry: FERRY_START, house: HOUSE });
     await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: 'load' });
     const opened = await page.evaluate(() => window.__fcStart);
     if (opened !== start) throw Error(`the page opened ${opened}`); // (a name that is no start of a first visit: it takes any)
     await page.waitForFunction(() => window.__firstLook, null, { timeout: LIMIT_S * 1000, polling: 250 });
-    const { eye, there, rows, error } = await page.evaluate(() => window.__firstLook);
+    const { eye, there, houses, rows, error } = await page.evaluate(() => window.__firstLook);
     if (error) throw Error(error);
     if (!(there >= LEAST)) throw Error(`only ${there} pictures were read`);
     if (OUT) {
@@ -127,7 +136,7 @@ async function look(start) {
     const elsewhere = ([, name]) => ONLY_AT[name] && !ONLY_AT[name].some((at) => Math.hypot(at[0] - eye.x, at[1] - eye.z) <= NEAR_M && inPicture(at, eye));
     const near = rows.filter((row) => row[2] <= NEAR_M && !elsewhere(row)), other = [...new Set(rows.filter(elsewhere).map(([, name]) => name))], far = rows.filter((row) => row[2] > NEAR_M && !elsewhere(row)).length;
     if (!near.length && !errors.length) passed.add(start);
-    console.log(`${passed.has(start) ? 'pass' : 'FAIL'} ${start}: ${there} pictures are there, ${near.length} are missing within ${NEAR_M} m, ${far} farther away; not looked for here: ${other.join(', ') || 'none'}; the photo went after ${Math.round((Date.now() - began) / 1000)} s`);
+    console.log(`${passed.has(start) ? 'pass' : 'FAIL'} ${start}: ${there} pictures are there (${houses} pieces of houses seen), ${near.length} are missing within ${NEAR_M} m, ${far} farther away; not looked for here: ${other.join(', ') || 'none'}; the photo went after ${Math.round((Date.now() - began) / 1000)} s`);
     for (const [what, name, metres, many] of near) console.log(`     ${Math.round(metres)} m: ${name} of ${what || 'something without a name'}${many > 1 ? ` (${many} times)` : ''}`);
     for (const message of new Set(errors)) console.log('     page error: ' + message);
   } catch (error) {

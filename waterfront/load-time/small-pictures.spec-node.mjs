@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { createSmallPictures, packPictures, readPictures, wearsCopy } from './small-pictures.mjs';
+import { createSmallPictures, packPictures, readPictures } from './small-pictures.mjs';
 import { imageSizeFromBytes } from '../air-perf/texture-gate.js';
-import { SMALL_PICTURES, pictureKey, smallPictures } from '../../scripts/assets/small-pictures.mjs';
+import { SAME_COPY, SMALL_PICTURES, pictureKey, smallPictures } from '../../scripts/assets/small-pictures.mjs';
 
 const bytes = (...list) => new Uint8Array(list), read = async (blob) => [...new Uint8Array(await blob.arrayBuffer())];
 const pack = () => packPictures([['road.webp', bytes(1, 2, 3)], ['mask.png', bytes(9), true], ['road-1k.webp', bytes(1, 2, 3)]]).buffer;
@@ -40,26 +40,28 @@ test('without the file the whole pictures are used, as before', async () => {
   assert.equal(createSmallPictures({ load: pack }).has('road.webp'), false, 'a build without the file');
 });
 
-// (its street trees stood bare and its lawns were pale when the photo went: their pictures, 5 MB, came last of all. 2026-12-29)
-test('a phone wears the copies of leaves, bark and ground at once; for the pictures of its walls and windows the photo waits', () => {
-  const keys = Object.keys(SMALL_PICTURES).map(pictureKey), of = (handheld) => keys.filter((key) => createSmallPictures({ keys, load: pack, on: (its) => wearsCopy(its, { handheld }) }).has(key));
-  assert.deepEqual(of(false), keys);
-  const walls = keys.filter((key) => key.startsWith('textures/facades/')), phone = of(true);
-  assert.ok(walls.length >= 7);
-  assert.deepEqual(phone, keys.filter((key) => !walls.includes(key)));
+// (on a phone the street trees stood bare, the lawns were pale and every house was plain paint when the photo went: their pictures came last of all
+// files. 2026-12-29 and 30)
+test('every device wears the copies at once: of walls and windows, leaves and bark, and all that the ground is drawn with', () => {
+  const copies = new Set([...Object.keys(SMALL_PICTURES), ...Object.keys(SAME_COPY)].map(pictureKey));
   const text = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
   // every kind of leaf and bark along the streets
   const worn = [...text('../street-canopy/tree-crowns.js').match(/const WORN = Object\.freeze\(\{([^}]*)\}/)[1].matchAll(/'([\w-]+)'/g)].flatMap(([, name]) => [name, name + '-normal']);
   assert.ok(worn.length >= 14);
-  for (const name of worn) assert.ok(phone.includes(`textures/vegetation/${name}.webp`), name);
+  for (const name of worn) assert.ok(copies.has(`textures/vegetation/${name}.webp`), name);
+  // the walls and the windows of all houses, at Low (a phone) and above
+  const kit = JSON.parse(text('../../public/textures/facades/facade-kit.json')), windows = text('../../src/render/window-atlas.ts');
+  const house = [kit.low.albedo, kit.low.detail, kit.rooms.day, kit.rooms.night, ...[...windows.matchAll(/const WINDOW_ATLAS_FILES(?:_LOW)? = \[([^\]]*)\]/g)].flatMap(([, names]) => [...names.matchAll(/"([^"]+)"/g)].map(([, name]) => name))];
+  assert.equal(house.length, 9);
+  for (const name of house) assert.ok(copies.has('textures/facades/' + name), name);
   // all that the ground of every street tile is drawn with, also where nobody sees the difference, and the bricks of Market Street's sidewalks
   const ground = ['../roadside.js', '../city/cover-scans.js', '../landscape/fort-point-cover.js', '../fishermans-wharf/shore.js', '../golden-gate-set/ground.js']
     .flatMap((file) => [...text(file).matchAll(/new URL\('[^']*?([\w-]+\.(?:webp|png))',\s*import\.meta\.url\)/g)].map(([, name]) => 'asset:' + name));
   assert.ok(ground.length >= 5, ground.join());
-  for (const key of ground) assert.ok(phone.includes(key), key);
+  for (const key of ground) assert.ok(copies.has(key), key);
   // (the photo waits for the file that has them)
   const gate = text('./index.js');
-  assert.match(gate, /on: \(key\) => ON && wearsCopy\(key, pageQuality\)/);
+  assert.match(gate, /on: \(\) => ON && Boolean\(globalThis\.__fcFullLater\),/, 'a phone too');
   assert.match(gate, /load: \(\) => street\.track\(/);
 });
 
