@@ -166,7 +166,7 @@ test('it stays hidden until shown, and warming never holds it back or shows it',
   result.dispose();
 });
 
-test('the game shows Chinatown only after warming it, where the camera is then', () => {
+test('the game shows Chinatown only after warming it, where the camera is then and in the light of that moment', () => {
   const main = fs.readFileSync(new URL('../main.js', import.meta.url), 'utf8');
-  assert.match(main, /r\.warm\(renderer, camera, scene\)\.then\(\(\) => \{ chinatownStreet = r; r\.update\(camera\.position\); \}\)/);
+  assert.match(main, /r\.warm\(renderer, camera, scene\)\.then\(\(\) => \{ chinatownStreet = r; r\.setWeather\(weather\); r\.update\(camera\.position\); \}\)/);
 });

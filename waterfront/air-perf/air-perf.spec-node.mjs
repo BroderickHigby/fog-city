@@ -468,7 +468,7 @@ test('start queue: a computer that draws a picture in seconds builds the far pla
       assert.ok(menu.most < MENU_STEP_MS + PIECE, `on the menu, ${drawMs} ms: ${menu.most} ms`);
       assert.equal(menu.together, 1, `on the menu, ${drawMs} ms: one part a picture`);
     }
-    // While the start menu waits for its visitor it answers between two turns: they stay short there, behind the photo and after it.
+    // While the start menu waits for its visitor the turns of a far place stay short, behind the photo and after it: a press is answered between two of them.
     const waiting = { drawMs: 2400, stretch: STRETCH_MAX, parts: [500] };
     Object.assign(phase, { settling: true, share: MENU_SHARE });
     assert.ok((await build(waiting)).most < SETTLE_STEP_MS * MENU_SHARE + PIECE, 'behind the photo');

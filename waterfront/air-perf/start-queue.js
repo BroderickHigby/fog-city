@@ -5,9 +5,9 @@
 // the Marina houses, the Prado frontages, Alamo Square, Lombard Street, the ballpark): together about
 // 1 s of the main thread at CPU x1 and 3 s at x3, for things the start view cannot show up close.
 // Here such a part is built only when it is within NEAR_M of the start. Each other one waits in a
-// queue and is built after the first frame, one part per task (several on a computer that takes seconds
-// for a picture: SLOW_SHARE), nearest to the camera first, with a frame drawn between two tasks, so the
-// menu keeps drawing and answering while the rest arrives.
+// queue and is built after the first frame, one part per task (several on a computer that is slow at every
+// picture, SLOW_STRETCH, but not while the start menu waits), nearest to the camera first, with a frame drawn
+// between two tasks, so the menu keeps drawing and answering while the rest arrives.
 // Once the player drives (or walks), a waiting part is built only when the camera comes within
 // DRIVE_NEAR_M of it: a part costs 0.1 to 0.3 s at x1, a stall the first minute of a drive does not need.
 //   const queue = createStartQueue({ at: car, enabled });
@@ -122,7 +122,8 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
   }
   /** The part (or job) that is built now; does the menu show, or does the car stand; what other parts had of this picture's time (ms). */
   let running = null, menu = true, before = 0;
-  // (not while the start menu waits for its visitor, behind the photo or after it: it answers between two short turns)
+  // (not while the start menu waits for its visitor, behind the photo or after it: the far places are built in short turns there, and a press
+  //  is answered between two of them. The game's own jobs, the rest of the city, may take up to half of a slow picture's time there too)
   const slow = () => (phase.stretch ?? 1) >= SLOW_STRETCH && !(phase.share < 1);
   const smallMs = () => (phase.settling ? SETTLE_STEP_MS * settleShare() : (menu ? MENU_STEP_MS : STEP_MS) * (phase.stretch ?? 1));
   /** Steps of the running part (or job) until this frame's time is up (one at least). */
