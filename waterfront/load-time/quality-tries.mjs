@@ -5,10 +5,14 @@
 // What happens to a page that nobody sees says nothing: browsers stop such pages first. A try ends when its page is hidden, as
 // if it were left, and goes on when the page is seen again (2026-12-29).
 //
-// localStorage fogcity.quality.auto.tries = { failed, smooth, try }
+// Graphics that stop end the game, so a level at which that happened counts as a try that did not work, whatever the visit was. The
+// next visits are at Low then, and take smaller pictures too ("light"), until a try was good (issue 913).
+//
+// localStorage fogcity.quality.auto.tries = { failed, smooth, try, light }
 //   failed   tries in a row that did not work
 //   smooth   smooth visits at Low since then
 //   try      'next': the next visit is one; 'open': this visit is one; 'good': it is one, and it runs smoothly
+//   light    true: the graphics stopped, and no try has been good since
 // Pure but for the storage passed in. quality.js begins and ends a visit, the watch reports what it saw.
 
 export const TRIES_KEY = 'fogcity.quality.auto.tries';
@@ -16,7 +20,7 @@ export const TRIES_KEY = 'fogcity.quality.auto.tries';
 export const SMOOTH_VISITS = Object.freeze([1, 3, 6, 12, 24]);
 
 const count = (n) => (Number.isInteger(n) && n > 0 ? n : 0);
-const text = (t) => JSON.stringify({ failed: t.failed, smooth: t.smooth, ...(t.try ? { try: t.try } : {}) });
+const text = (t) => JSON.stringify({ failed: t.failed, smooth: t.smooth, ...(t.try ? { try: t.try } : {}), ...(t.light ? { light: true } : {}) });
 
 /** @param {{ getItem: (key: string) => string | null, setItem: (key: string, value: string) => void, removeItem: (key: string) => void }} storage */
 export function createTries(storage, levelKey) {
@@ -26,7 +30,7 @@ export function createTries(storage, levelKey) {
   const read = () => {
     let t = null;
     try { t = JSON.parse(get(TRIES_KEY) ?? 'null'); } catch { /* not ours */ }
-    return t && typeof t === 'object' ? { failed: count(t.failed), smooth: count(t.smooth), try: ['next', 'open', 'good'].includes(t.try) ? t.try : null } : null;
+    return t && typeof t === 'object' ? { failed: count(t.failed), smooth: count(t.smooth), try: ['next', 'open', 'good'].includes(t.try) ? t.try : null, ...(t.light === true && { light: true }) } : null;
   };
   /** Writes the tries and the level (undefined: left alone) -> puts back what was there; false when another page has written since. */
   function write(tries, level) {
@@ -36,9 +40,11 @@ export function createTries(storage, levelKey) {
     const after = keys.map(get);
     return () => keys.every((key, i) => get(key) === after[i]) && keys.every((key, i) => { put(key, before[i]); return true; });
   }
-  const failed = (t) => write({ failed: (t?.failed ?? 0) + 1, smooth: 0, try: null }, 'low');
+  const failed = (t, light = t?.light) => write({ failed: (t?.failed ?? 0) + 1, smooth: 0, try: null, light }, 'low');
   const running = (t) => t?.try === 'open' || t?.try === 'good';
   let mine = false, seenAgain = null; // (this page is the try; what puts it back when the page is seen again)
+  /** Whether a visit at Low takes smaller pictures too. (Asked before begin() as well, like next().) */
+  const light = () => { const t = read(); return t?.light === true && (get(levelKey) === 'low' || (running(t) && !mine)); };
   return {
     /** A page starts, and nobody chose its quality. Before the level is read. */
     begin() {
@@ -51,8 +57,12 @@ export function createTries(storage, levelKey) {
     /** The level that begin() will leave. (The first page works ahead for it, before anybody has asked for the game.) */
     next() { const t = read(), level = get(levelKey); return running(t) ? 'low' : t === null && level === 'low' ? 'medium' : level; },
     trying: () => mine,
-    /** The graphics of the page stopped. */
-    stopped() { const t = read(); if (mine && running(t)) failed(t); },
+    light,
+    /** The graphics of the page stopped. ended: somebody saw it, and the game cannot go on. (Said twice, it counts once.) */
+    stopped(ended = false) {
+      const t = read();
+      if (ended ? !light() : mine && running(t)) failed(t, ended || t.light);
+    },
     /** The page is left the ordinary way, or nobody sees it any more. A try that was too short to tell is made again. */
     end() {
       const t = read();
@@ -66,7 +76,7 @@ export function createTries(storage, levelKey) {
       if (at !== 'low') { if (mine && t.try === 'open') write({ ...t, try: 'good' }); return; }
       if (get(levelKey) !== 'low') return; // (Low by the graphics chip or by a try that is on its way, not by the watch)
       const smooth = t.smooth + 1;
-      if (smooth >= SMOOTH_VISITS[Math.min(t.failed, SMOOTH_VISITS.length - 1)]) write({ failed: t.failed, smooth: 0, try: 'next' }, 'medium');
+      if (smooth >= SMOOTH_VISITS[Math.min(t.failed, SMOOTH_VISITS.length - 1)]) write({ ...t, smooth: 0, try: 'next' }, 'medium');
       else write({ ...t, smooth });
     },
     /** The watch: this visit is too slow for its level, the next one starts at `next` -> takes that back. (Said before, as when

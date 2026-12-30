@@ -12,14 +12,14 @@ const anchors = new Set([...html.matchAll(/<label\b[^>]*>[\s\S]*?<\/label>/g)]
 // Evaluate a fresh page each time so the real startup code writes its automatic
 // URL marker. Keep the menu DOM and storage local to this test.
 let visit = 0;
-async function menus(t, search, storage) {
+async function menus(t, search, storage, state = { other: 1 }) {
   const controls = {};
   const url = new URL('https://example.test/game/' + search + '#drive');
   url.reload = t.mock.fn();
   const globals = {
     window: {}, location: url, localStorage: storage, HTMLCanvasElement: class {},
     history: {
-      state: { other: 1 },
+      state,
       replaceState(state, _, path) { this.state = state; if (path) url.href = new URL(path, url).href; },
     },
     Option: class {
@@ -111,4 +111,26 @@ test('the drive menu clears a manual choice but keeps the automatic performance 
   assert.equal(saved.has('fogcity.quality'), false);
   assert.equal(qualitySource(), 'auto');
   assert.equal(qualityLevel(url.search, 'NVIDIA'), 'low');
+});
+
+test('a start after the graphics stopped is lighter: the saved quality stays, and one picked in the menu counts at once', async t => {
+  for (const kept of [true, false]) {
+    const saved = new Map([['fogcity.quality', 'high']]), refuse = () => { throw new Error('blocked'); };
+    const storage = kept ? { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value), removeItem: key => saved.delete(key) }
+      : { getItem: refuse, setItem: refuse, removeItem: refuse };
+    const first = await menus(t, '?mute=1&gpu=NVIDIA', storage);
+    assert.deepEqual([first.pageQuality.level, first.pageQuality.lighter], ['high', false]);
+    first.startLighter();
+    assert.equal(first.url.search, '?mute=1&gpu=NVIDIA&quality=low');
+    assert.equal(first.url.reload.mock.callCount(), 1);
+    assert.deepEqual([history.state, saved.get('fogcity.quality')], [{ other: 1, fcLighter: true }, 'high']);
+    const { start, drive, url, pageQuality } = await menus(t, first.url.search, storage, history.state); // (the page loads again)
+    assert.deepEqual([pageQuality.level, pageQuality.lighter, start.value], ['low', true, 'low']);
+    choose(drive, 'low'); // (the address says Low already: only the mark of the lighter start goes)
+    assert.deepEqual([url.search, url.reload.mock.callCount(), history.state], [first.url.search, 1, { other: 1 }]);
+    const last = await menus(t, url.search, storage, history.state);
+    assert.deepEqual([last.pageQuality.level, last.pageQuality.lighter], ['low', false]);
+    choose(last.start, 'high');
+    assert.equal(last.url.searchParams.get('quality'), 'high');
+  }
 });
