@@ -140,8 +140,9 @@ export function installStartView() {
     return (t) => spots(t).some((spot) => [-1, 0, 1].some((i) => [-1, 0, 1].some((k) =>
       stood.get(cell(spot[0] + i * SAME_M, spot[1] + k * SAME_M))?.some(([x, z, s]) => (same || s.o !== t.o) && Math.hypot(x - spot[0], z - spot[1]) < SAME_M && t.r < s.r * 4))));
   }
-  /** Does the game show the simpler version of this body until it is ready (air-perf/hand-over.js createStandIns)? It says so; that one must be drawn, too. */
-  const coming = (o) => { for (const bodies = globalThis.__fcAirPhase.coming; o; o = o.parent) if (bodies?.has(o)) return true; return false; };
+  /** Does the game show the simpler version of this body until it is ready (air-perf/hand-over.js createStandIns, and a palm that comes nearer:
+   *  look-around.js whenDrawn)? It says so; that one must be drawn, too. */
+  const coming = (o) => { const { coming: bodies, leftOut } = globalThis.__fcAirPhase; if (leftOut?.better(o)) return true; for (; o; o = o.parent) if (bodies?.has(o)) return true; return false; };
 
   /** The game's camera as it stands now. */
   const eye = () => { const c = globalThis.__fcAirPhase.view.camera.clone(); c.matrixWorldAutoUpdate = false; return c; };
