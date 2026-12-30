@@ -15,6 +15,7 @@ import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { PROGRAMS_PLACE, joinStarts, listOf, playsOf, writeLists } from '../../../waterfront/load-time/program-files.mjs';
+import { COMPARE_TEXTS } from '../../../waterfront/graphics-check/shadow-compare.mjs';
 import { DRAWN_STARTS, FERRY_START } from '../../../waterfront/sticky/opening-starts.mjs';
 import { slowClock } from './slow-clock.mjs';
 
@@ -68,7 +69,9 @@ async function play(browser, address, start, rideS) {
   });
   await context.close();
   if (played !== start) throw Error(`the page played ${played} instead of ${start}`);
-  return { shownAt, rode, seen: rows.map((p) => ({ ...p, vertex: texts[p.vertex], pixel: texts[p.pixel] })) };
+  // (without the small test of the chip: the page has made that one before it reads the list, and would make it a second time)
+  const seen = rows.map((p) => ({ ...p, vertex: texts[p.vertex], pixel: texts[p.pixel] })).filter((p) => p.pixel !== COMPARE_TEXTS[1]);
+  return { shownAt, rode, seen };
 }
 
 async function main() {

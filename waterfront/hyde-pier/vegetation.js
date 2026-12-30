@@ -4,6 +4,7 @@ import * as T from 'three';
 import {leafLook} from '../../src/render/leaf-look.ts';
 import {Builder,rgb,pointInRing} from '../marina-landmarks/geometry.js';
 import {beds,parkTrees} from './turnaround-site.mjs';
+import {runSteps} from '../air-perf/steps.mjs';
 
 // Each card shows the whole leaf image, so its soft alpha edge stays and no card reads as a
 // rectangle. Neighbours differ only by a mirror in u and a quarter turn of the uv order.
@@ -38,7 +39,9 @@ function leaves(batch,url,name){
   if(crowned)g.setAttribute('normal',new T.Float32BufferAttribute(batch.n,3));else g.computeVertexNormals();
   const mesh=new T.Mesh(g,mat);mesh.name=name;mesh.receiveShadow=true;return mesh;
 }
-export function planting(ground){
+export const planting=(ground)=>runSteps(plantingSteps(ground));
+/** The same in steps (air-perf/steps.mjs): a crown each, the borders, a mesh each. */
+export function* plantingSteps(ground){
   const group=new T.Group(),trunks=new Builder(),foliage={p:[],uv:[],c:[],n:[]},farLeaves={p:[],uv:[],c:[],n:[]},border={p:[],uv:[],c:[]};
   let seed=78061;const random=()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;};
   const bark=rgb('#756451'),bark2=rgb('#867763');
@@ -62,6 +65,7 @@ export function planting(ground){
       spray(foliage,cx,cy-ht/2,cz,w,ht,angle,tilt,value,crown);
       if(i%3===0)spray(farLeaves,cx,cy-ht*.57,cz,w*1.18,ht*1.14,angle,tilt,value,crown);
     }
+    yield;
   }
   for(const ring of beds){
     const xs=ring.map(p=>p[0]),zs=ring.map(p=>p[1]);
@@ -71,9 +75,14 @@ export function planting(ground){
       for(let j=0;j<3;j++)spray(border,cx,y,cz,w,h,j*Math.PI/3+random()*.67,.21,.85+.31*random());
     }
   }
+  yield;
   const wood=new T.Mesh(trunks.geometry(),new T.MeshStandardMaterial({vertexColors:true,roughness:.94}));wood.castShadow=true;
+  yield;
   const mag=new URL('./magnolia.webp',import.meta.url).href;
-  const near=new T.Group();near.add(leaves(foliage,mag,'Evergreen foliage'),leaves(border,new URL('./flower-border.webp',import.meta.url).href,'Herbaceous border'));
+  const near=new T.Group();near.add(leaves(foliage,mag,'Evergreen foliage'));
+  yield;
+  near.add(leaves(border,new URL('./flower-border.webp',import.meta.url).href,'Herbaceous border'));
+  yield;
   const distant=leaves(farLeaves,mag,'Evergreen crowns at a distance');
   const lod=new T.LOD();lod.position.set(-2418,11,-1279);
   near.position.copy(lod.position).multiplyScalar(-1);distant.position.copy(near.position);

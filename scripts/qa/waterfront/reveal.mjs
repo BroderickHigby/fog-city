@@ -10,7 +10,8 @@
 //   still   from then until Go no car moves: at most 1 mm and .05 degrees from one frame to the next
 //   count   the countdown's first digit comes when the picture is gone, not before
 //   wait    the game waits behind the picture for 40 s at most (waterfront/menu-starts/curtain.mjs) and one long frame, or LIMIT_S
-//   black   no dark screen at any time; when the picture comes back, the old place stands under it until it is opaque
+//   black   no dark screen at any time; when the picture comes back, the old place stands under it until it is opaque; when it is
+//           gone the game draws a new one at least every second
 //   missing from the moment the picture starts to go, for LATE_S, every building, street, tree and other still thing in the
 //           view is drawn, the landmarks too: none waits for its graphics program or its picture, and none goes away for a
 //           moment because a better version of it came
@@ -70,6 +71,8 @@ const RIDE_M = Number(process.env.RIDE_M ?? 0), FRESH = Number(process.env.FRESH
 const FADE_IN_MS = 250, STAND_MS = 2000, SMOOTH_FOR_MS = 10000;
 /** The jump on the map: Alamo Square, on its hill more than two miles from the race at the wharf. */
 const JUMP = { x: -3602, z: 2120 };
+/** The game stands still when it draws no new picture for this long. */
+const FROZEN_MS = 1000;
 /** So many parts of the game are named in the report: those that the picture waited for last. */
 const HELD = 12;
 /** What a whole game says too: words of the browser on a test computer, and what is known about the street data. */
@@ -121,10 +124,12 @@ export function judge(frames, { race = true, pressed = frames[0]?.t ?? 0, soonS 
   for (const f of frames.slice(0, at)) for (const part of f.lacks ?? []) until[part] = +((f.t - built.t) / 1000).toFixed(1);
   const held = Object.fromEntries(Object.entries(until).sort((a, b) => b[1] - a[1]).slice(0, HELD));
   const shownS = (frames[at].t - pressed) / 1000;
-  let long = [0, 0];
+  let long = [0, 0], none = 0;
   for (let i = at + 1; i < frames.length && frames[i].t < frames[at].t + smoothMs; i++) {
     const ms = frames[i].t - frames[i - 1].t - (frames[i - 1].own ?? 0);
     if (ms > long[0]) long = [ms, frames[i - 1].t - frames[at].t];
+    none = frames[i].draws ? 0 : none + ms;
+    if (none > FROZEN_MS) out.black ??= `no new picture for a second, ${((frames[i].t - none - frames[at].t) / 1000).toFixed(1)} s after the picture began to go`;
   }
   out.soon = shownS > soonS ? `${shownS.toFixed(1)} s after the press` : null;
   out.smooth = long[0] > smoothS * 1000 ? `a frame of ${Math.round(long[0])} ms, ${(long[1] / 1000).toFixed(1)} s after the picture began to go` : null;
@@ -236,10 +241,19 @@ function record({ gpu, draw, limit, cold, firstMs, linkMs, watchMs, rideM }) {
   const PARTS_MS = 500;
   /** What of the city around the start is still to come. */
   const parts = ({ near = {} } = window.__airPerf?.info().ready ?? {}) => Object.keys(near).filter((part) => !near[part]);
+  /** What was still to come in the moment the picture began to go. (One frame later a tile from far away can have come in, and the details of the
+   *  houses, one shape for all of them, are built anew with it. Nothing leaves the picture for that.) */
+  let left = null, watched = null;
+  function watchPhoto() {
+    if (watched || !document.documentElement) return;
+    watched = new MutationObserver(() => { const on = document.documentElement.classList.contains('loading-photo'); left = on ? null : left ?? parts(); });
+    watched.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  }
   let n = 0, was = null, shownAt = Infinity, lookAt = Infinity, partsAt = 0, way = 0, last = null;
   window.__rode = null;
   const tick = (t) => {
     requestAnimationFrame(tick);
+    watchPhoto();
     if (!pressed || !document.body) return;
     const w = window.__waterfront, view = globalThis.__fcAirPhase?.view, [state, el] = front();
     const canvas = document.querySelector('#world canvas');
@@ -249,8 +263,8 @@ function record({ gpu, draw, limit, cold, firstMs, linkMs, watchMs, rideM }) {
     draws = 0;
     window.__startView.frame();
     if (state === 'on' && (n++ % 10 === 0 || was !== 'on')) f.covered = onTop(el);
-    if (was === 'on' && state !== 'on') { window.__startView.keep(); shownAt = lookAt = t; f.lacks = parts(); }
-    if (state === 'on') shownAt = lookAt = Infinity;
+    if (was === 'on' && state !== 'on') { window.__startView.keep(); shownAt = lookAt = t; f.lacks = left ?? parts(); }
+    if (state === 'on') { shownAt = lookAt = Infinity; left = null; } // (the cover of a jump is not the photo: it is asked for anew)
     was = state;
     if (rideM && shownAt < Infinity && !window.__rode) {
       const from = performance.now(), { x, z } = w.info().car, all = window.__firsts?.length ?? 0;
@@ -363,6 +377,11 @@ async function main() {
     await page.waitForTimeout(lateMs * SLOW);
     await page.evaluate(() => { window.__late = window.__startView.late(); });
     await page.waitForTimeout(1000);
+    // (a computer without a graphics chip draws one picture in 4 s: without a new one what drives past would stand still)
+    const draws = await page.evaluate((most) => new Promise((done) => {
+      const { frames } = window.__startView, until = performance.now() + most, timer = setInterval(() => { const drew = window.__startView.frames >= frames + 3; if (drew || performance.now() > until) { clearInterval(timer); done(drew); } }, 50);
+    }), 60_000);
+    if (!draws) return [['the game draws no picture any more', 1, 0, 0]];
     return page.evaluate(() => {
       const view = window.__startView, look = (before) => { window.__drawNow = true; const rows = view.seen(view.late(before)); window.__drawNow = false; return rows; };
       const rows = look(window.__late);

@@ -32,7 +32,7 @@ export function showGraphicsHelp(dialog, reason = 'no-webgl') {
   dialog.prepend(panel);
   if (help.text) {
     panel.append(el('p', { className: 'graphics-text', textContent: help.text }));
-    return { family, help };
+    return;
   }
 
   // The arrow up to the address bar, shown with step 1.
@@ -76,5 +76,4 @@ export function showGraphicsHelp(dialog, reason = 'no-webgl') {
   back.onclick = () => show(at - 1);
   next.onclick = () => show(at + 1);
   show(0);
-  return { family, help };
 }

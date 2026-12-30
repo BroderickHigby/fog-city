@@ -9,8 +9,8 @@
 import { usedAt } from '../load-time/used-at.mjs';
 import { LIGHT_LANDMARKS } from './landmarks.js';
 
-/** It is still the same view within this many meters and this turn (a cosine): what counts here is far away. */
-const SAME_M = 2, SAME_TURN = .999;
+/** It is still the same view within this many meters, this turn (a cosine) and this part of its width and height: what counts here is far away. */
+const SAME_M = 2, SAME_TURN = .999, SAME_SHAPE = .02;
 
 /**
  * `sites`: every landmark (splitLandmarks). `inView(camera, sites)`: those that the camera sees. `load(file)`: a promise of a
@@ -19,14 +19,19 @@ const SAME_M = 2, SAME_TURN = .999;
  */
 export function createFirstLandmarks({ sites, inView, load, stand, drop }) {
   const wanted = new Set(), there = new Set(), light = new Map(), ids = new Set(sites.map(({ entry }) => entry.id));
-  let from = null;
-  const same = (e) => from !== null && Math.hypot(e[12] - from[12], e[13] - from[13], e[14] - from[14]) < SAME_M
-    && e[8] * from[8] + e[9] * from[9] + e[10] * from[10] > SAME_TURN;
+  let from = null, shape = null;
+  const sameShape = (p) => [0, 5].every((i) => Math.abs(p[i] - shape[i]) <= SAME_SHAPE * Math.abs(shape[i]));
+  const same = (e, p) => from !== null && Math.hypot(e[12] - from[12], e[13] - from[13], e[14] - from[14]) < SAME_M
+    && e[8] * from[8] + e[9] * from[9] + e[10] * from[10] > SAME_TURN && sameShape(p);
   return {
-    /** The camera at the place of a start. Returns the landmarks that it sees; none when it stands where it stood at the last call. */
+    /**
+     * The camera at the place of a start. Returns the landmarks that it sees; none when it stands where it stood at the last call.
+     * A phone that is turned has another view from the same place, and so has a window that gets smaller: what left the
+     * picture is not drawn there, so it would never be ready (../air-perf/look-around.js whenDrawn), and the start would wait for ever.
+     */
     look(camera) {
-      if (!inView || !camera || same(camera.matrixWorld.elements)) return [];
-      from = [...camera.matrixWorld.elements];
+      if (!inView || !camera || same(camera.matrixWorld.elements, camera.projectionMatrix.elements)) return [];
+      from = [...camera.matrixWorld.elements]; shape = [...camera.projectionMatrix.elements];
       wanted.clear();
       const seen = inView(camera, sites);
       for (const { entry } of seen) {

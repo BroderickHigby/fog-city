@@ -59,7 +59,7 @@ SF data + authored assets + gameplay rules + audio
 
 | Target | What to verify |
 | --- | --- |
-| [Web](waterfront/README.md) | The public entry is the waterfront. Keep the start menu simple and led by Start race. The menu paints first, then the game loads behind it without a press (owner, December 2026, [744](https://github.com/BroderickHigby/fog-city/issues/744)); `?bgLoad=0` and Save-Data keep the old wait for Play. Keep direct links, free drive and saved preferences working. |
+| [Web](waterfront/README.md) | The public entry is the waterfront. Keep the start menu simple and led by Start race. The menu paints first, then the game loads behind it without a press (owner, December 2026, [744](https://github.com/BroderickHigby/fog-city/issues/744)); the photo of the start stands there until the city is complete, so nobody sees an unfinished street. `?bgLoad=0` and Save-Data keep the old wait for Play. Keep direct links, free drive and saved preferences working. |
 | [Standalone Mac](macos/README.md) | Package the verified waterfront files. Drive offline after a cold launch. Check shader stalls, light and shadow, sound, keyboard and recovery. Verify the signed disk image and drag-to-Applications flow before distributing it. |
 | [iPhone and iPad](ios/README.md) | Check the bundled [small race](waterfront/phone-race/README.md) in FogCityGame offline. Verify both landscape rotations on iPhone, wide and tall iPad windows and reachable thumbsticks. Identify full-city test builds separately. |
 | [Fog City Marina](ios/README.md) | Check the native RealityKit scene and exporter separately, including keyboard input on Mac. The FogCity scheme covers a slice of Marina Boulevard. |

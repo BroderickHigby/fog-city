@@ -78,7 +78,7 @@ export function createStreetMap({ world, roads, boundary, districts }, { now = (
     }
     longestMs = Math.max(longestMs, now() - t0);
   }
-  function paint(position, heading) {
+  function paint(position, heading, looks = true) {
     const far = cached ? Math.hypot(cached.x - position.x, cached.z - position.z) : Infinity;
     // A sheet begun for a place the car has since left far behind (a respawn, a teleport) is begun again here.
     if (job && far >= HARD_M && Math.hypot(job.pose.x - position.x, job.pose.z - position.z) >= HARD_M) job = null;
@@ -86,9 +86,11 @@ export function createStreetMap({ world, roads, boundary, districts }, { now = (
       const pose = { x: position.x, z: position.z, heading };
       job = { pose, steps: steps(sheets[1 - front].ink, pose, heading) };
     }
-    // The first sheet, and one the car has outrun, finish at once.
-    if (job) advance(far >= HARD_M ? Infinity : SLICE_MS);
+    // The first sheet, and one the car has outrun, finish at once when the player looks at the map.
+    if (job) advance(looks && far >= HARD_M ? Infinity : SLICE_MS);
   }
+  /** The sheet round `car` while nobody looks (behind the start menu): a slice at a time, the first one too. */
+  const prepare = (car) => paint(car, car.heading, false);
   function draw(ctx, car) {
     paint(car, car.heading);
     ctx.save();
@@ -142,5 +144,5 @@ export function createStreetMap({ world, roads, boundary, districts }, { now = (
     cached = null;
     job = null; // (a repaint under way was of the old atlas)
   }
-  return { draw, names, streets, placeAt, districtAt, refresh, info: () => ({ features: atlas.features, repaints, longestMs }) };
+  return { draw, prepare, names, streets, placeAt, districtAt, refresh, info: () => ({ features: atlas.features, repaints, longestMs }) };
 }

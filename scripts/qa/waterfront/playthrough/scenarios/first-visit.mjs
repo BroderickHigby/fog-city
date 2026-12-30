@@ -1,6 +1,6 @@
 // The first page as a player gets it: the plain address, a new browser profile, no robot in the page. Every other play opens the game
-// with ?perf=1, which skips all of this: the start menu stands from the first moment, the city loads behind it (menu-starts/online.js),
-// and Start race brings the loading photo as long as that city is not complete (menu-starts/curtain.mjs photoForStart).
+// with ?perf=1, which skips all of this: the start menu stands from the first moment, the city loads behind it (menu-starts/online.js) and
+// behind the photo of the start, and Start race brings that photo to the front as long as the city is not complete (menu-starts/curtain.mjs).
 // On 2026-12-29 two faults came in that no robot could see: in Chrome at Medium or High the road, the walls of the Ferry Building and
 // the player's car stayed invisible for a whole visit (air-perf/open-ready-made.mjs), and a race counted down behind the photo.
 import { readFileSync } from 'node:fs';
@@ -43,13 +43,13 @@ export function watchStart() {
   });
 }
 
-/** In the page: "Start race" after the menu's first picture of the city. Enter right then, when that is not complete yet. Or, with `whole`, a click in the
- *  first moment in which it is, and after so many seconds in any case. The question and the press are one call: while the rest of the city joins piece by piece
- *  it is "not complete" again for a moment, and a press in that moment rightly brings the photo. */
+/** In the page: "Start race" after the game's first picture, which nobody sees yet: the photo of the start still stands behind the menu. Enter right then, when the
+ *  city is not complete. Or, with `whole`, a click once the city shows, in the first moment in which it is complete, and after so many seconds in any case. The
+ *  question and the press are one call: while the rest of the city joins piece by piece it is "not complete" again for a moment. */
 export function pressStart({ buttons, whole = 0 }) {
   document.addEventListener('DOMContentLoaded', () => {
     const wait = new MutationObserver(() => {
-      if (!document.body.classList.contains('city-shown')) return;
+      if (!document.body.classList.contains(whole ? 'city-shown' : 'city-ready')) return;
       wait.disconnect();
       const from = performance.now(), press = () => {
         const complete = window.__complete();
@@ -196,7 +196,7 @@ async function waitFor(s, what, done, seconds) {
 }
 const ownErrors = (s, from) => s.errors.slice(from).filter((e) => e.kind === 'page-error').map((e) => 'an error in the page: ' + e.text);
 
-/** A visit that presses Start race at the menu's first picture of the city, until the race runs. { start, programs, count: the file with the picture of the countdown,
+/** A visit that presses Start race at the game's first picture, until the race runs. { start, programs, count: the file with the picture of the countdown,
  *  given to `keep` at once too } */
 async function pressedAtOnce(s, scripts, name, keep = () => {}) {
   await s.visit({ ...QUIET_VISIT, quality: 'high' }, { scripts: [...scripts, [patientPhoto, PHOTO_S], [watchStart], [pressStart, { buttons: START_RACE }]] });
@@ -214,7 +214,7 @@ export const scenario = {
   id: 'first-visit', title: 'The first page as a player gets it: Start race at once, the same in Chrome at High, and Start race when the city is complete', viewport: { width: 1280, height: 720 }, minutes: 45, pictureWait: 240_000, task: '#421', // (a machine without a graphics chip needed more than 90 s for one picture, 2026-12-30)
   async run(s) {
     let whole = null; // the picture of the countdown in a browser that makes each graphics program when it is asked for: nothing can be missing in it
-    await s.step('Start race at the first picture of the city: the loading photo stands until that is complete, and only then the race counts', async () => {
+    await s.step('Start race at the first picture of the game: the loading photo stands until that is complete, and only then the race counts', async () => {
       const from = s.errors.length, { start } = await pressedAtOnce(s, [], 'early-start', (count) => { whole = count; });
       const bad = [...earlyStartFaults(start), ...ownErrors(s, from)];
       if (bad.length) throw new StepFailed(bad.join('; '), start);
@@ -233,7 +233,7 @@ export const scenario = {
       const from = s.errors.length;
       // (a machine that needs more than five minutes for the city is not waited for: then this visit says nothing about the photo)
       await s.visit({ ...QUIET_VISIT, quality: 'low' }, { scripts: [[watchStart], [pressStart, { buttons: START_RACE, whole: 300 }]] });
-      await waitFor(s, 'the first picture behind the start menu', (v) => v.shown, 300);
+      await waitFor(s, 'the city behind the start menu', (v) => v.shown, 300);
       await waitFor(s, 'the press when the city is complete', (v) => v.start.pressed, 360);
       await waitFor(s, 'the countdown', (v) => v.start.counted !== null, 260);
       const { start } = await waitFor(s, 'the race', (v) => v.start.ran !== null, 180);

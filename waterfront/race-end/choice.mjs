@@ -111,6 +111,8 @@ export function createEndChoice() {
     lit: () => (key === null ? null : ids[at]),
     /** The D-pad: -1 back, +1 on, round. The count starts again for the new one. */
     move(d, autoS = null) { if (key === null) return; at = (at + d + ids.length) % ids.length; if (left !== null) left = autoS ?? left; },
+    /** The count from now on (s), or none (null): the lit one then waits for a press. */
+    count(s) { if (key !== null) left = s; },
     /** Take one now: the lit one, or `id`. Returns its id; the choice is gone. */
     take(id = null) { const out = id ?? api.lit(); api.close(); return out; },
     step(dt, { hold = false } = {}) {

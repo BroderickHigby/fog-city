@@ -8,7 +8,7 @@ import { createSharedMaterials } from "../../src/render/materials.ts";
 import { FRAME_WORK_MAX_MS, frameWorkBudgetMs } from "../../src/render/frame-budget.ts";
 import { STREET_DETAIL_BUDGET_MS, StreetDetailLayer, type StreetDetailOptions } from "../../src/render/street-detail.ts";
 import { BladeAtlas, MAX_PAGES, PAGE_ROWS, SignCell } from "../../src/render/street-signs.ts";
-import { setPalmModels, type PalmModel } from "../../src/render/street-trees.ts";
+import { expectPalmModels, setPalmModels, type PalmModel } from "../../src/render/street-trees.ts";
 
 /** Six cells in a row along x (200 m cells), each with signals, stop signs, signs, shops and a palm. */
 function docs(): Record<string, unknown> {
@@ -213,6 +213,30 @@ describe("street detail shared draws", () => {
       l.update(500, 100, 0, 0);
       expect([palms("palm crowns"), palms("palm crown f")]).toEqual([0, 6]);
     } finally { setPalmModels(null); l.dispose(); }
+  });
+
+  it("places no palm while the palm files are on their way, then the palms of the files, and the plain ones when a file fails", async () => {
+    const part = new THREE.BoxGeometry(1, 1.5, 1), mat = (): THREE.Material => new THREE.MeshStandardMaterial();
+    const model = (): PalmModel => ({ crown: part, crownMat: mat(), base: part, seg: part, trunkMat: mat(), segHeight: 1.5, baseHeight: 1, taper: .98, crownMaxY: 2.4, crownSpan: 7, segYawSteps: 0 });
+    const set = [0, 1, 2].map(() => [0, 1, 2].map(model));
+    for (const [arrives, crowns] of [[{ feather: set, fan: set }, [0, 6]], [null, [6, 0]]] as const) {
+      expectPalmModels();
+      const l = layer({ whenDrawn: (_roots, leave) => leave() });
+      const palms = (name: string): number => [...instanced(l.group)].reduce((n, m) => n + (m.name.startsWith(name) ? m.count : 0), 0);
+      try {
+        await l.load();
+        settle(l, 500);
+        expect(palms("palm ")).toBe(0);
+        expect(l.info().palms).toBe(6); // they are due, so the street knows them
+        expect(l.settled()).toBe(true);
+        setPalmModels(arrives);
+        expect(l.settled()).toBe(false); // (the photo waits until they stand)
+        settle(l, 500);
+        expect(l.settled()).toBe(true);
+        expect([palms("palm crowns"), palms("palm crown f")]).toEqual(crowns);
+        expect(l.info().palms).toBe(6);
+      } finally { setPalmModels(null); l.dispose(); }
+    }
   });
 
   it("builds a cell a part per step under a spent budget, and a drop mid-build frees what was made", async () => {

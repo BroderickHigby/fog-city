@@ -43,6 +43,7 @@ import { buttonCap } from '../control-hints/button-cap.js';
 const BARE_KEY = /^(?:[A-Z0-9]|LB|RB|LT|RT|View|Start|Space|Esc|D-pad [↑↓←→])$/;
 import { holding } from '../key-names.mjs';
 import { SHOW_S } from '../finish/look.mjs';
+import { whenThrough } from '../menu-starts/asked.mjs';
 
 /** Sights named on a ride along (S6) when the taxi passes within `near` m: the opening's and the north shore's. */
 const RIDE_SIGHTS = Object.freeze([
@@ -92,7 +93,8 @@ const CSS = `
 .sticky-card .fares{font-size:13px;color:#c9d2cf;margin:8px 0 14px}
 .sticky-card .stars{font-size:30px;letter-spacing:.12em;color:#f7c774;margin:4px 0 2px}.sticky-card .stars .off{color:#46575a}.sticky-card .next-star{margin:0 0 4px;font-size:13px;color:#cdbf9f}
 #sticky-coach{position:fixed;left:50%;top:92px;transform:translateX(-50%);z-index:25;width:max-content;max-width:min(460px,calc(100vw - 28px));padding:9px 14px;border-radius:12px;background:rgba(15,26,29,.9);border:1px solid #f7c77466;color:#fbf2d9;font:600 15px/1.35 system-ui,sans-serif;text-align:center;pointer-events:none;box-shadow:0 6px 18px #0007}
-@media (pointer:coarse){#intro.grid-start:not(.grid-options) .itinerary{display:none}#intro.grid-start #start-options{min-height:44px;min-width:44px}}
+/* (not on the first page, .choosing: its menu stands there before the game does, and nothing in it may move under the finger) */
+@media (pointer:coarse){#intro.grid-start:not(.grid-options,.choosing) .itinerary{display:none}#intro.grid-start #start-options{min-height:44px;min-width:44px}}
 @media (pointer:coarse),(max-height:500px){#sticky-coach{top:calc(env(safe-area-inset-top,0px) + 10px);font-size:14px;padding:7px 12px}}
 /* (held upright: between the edges of the Menu button, not on it) */
 @media (pointer:coarse) and (orientation:portrait){#sticky-coach{max-width:calc(100vw - 2*(var(--pad-right) + 68px))}}
@@ -775,7 +777,7 @@ export function attachSticky(ctx) {
   }
   // (the first frame after main.js has asked for its own: each frame this one then runs after the game's,
   // so it reads that frame's state and draws its marker over the map the game has painted)
-  setTimeout(() => requestAnimationFrame(frame), 0);
+  whenThrough(() => setTimeout(() => requestAnimationFrame(frame), 0)); // (menu-starts/asked.mjs)
 
   const api = {
     startGrid,
