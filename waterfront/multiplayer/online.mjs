@@ -15,7 +15,7 @@ export function startOnline({ base, session, where, WebSocketImpl = globalThis.W
   const url = base.replace(/^http/, 'ws') + '/mp/online';
   function send() {
     timer = setTimer(send, ONLINE.everyMs);
-    if (!open || doc?.hidden) return;
+    if (!open || ws.readyState > 1 || doc?.hidden) return; // (closing, after renew(): the browser would log an error)
     const p = where();
     if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z)) return;
     try { ws.send(JSON.stringify({ t: 'at', x: p.x, z: p.z, h: p.heading ?? 0 })); } catch { /* closing */ }

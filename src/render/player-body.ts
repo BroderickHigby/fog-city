@@ -18,6 +18,7 @@ import { crowdPrototype, type CrowdPrototype } from "./crowd-prototypes.ts";
 import { compactCrowdAvatar, onlyRead } from "./crowd-avatar-compact.ts";
 import { retireRenderTree } from "./renderer-warmup.ts";
 import { ACTIVITY_FADE_S, pickActivity, type ActivityBank, type ActivityPlay } from "./crowd-activities.ts";
+import { straightenTangents } from "./crowd-avatar-compact.ts";
 
 export const PLAYER_BODY_FILE = "models/generic-player.glb";
 /** The dodge clips (no mesh), shared by every human on the Rocketbox skeleton (assets/imports/rocketbox/README.md). */
@@ -487,6 +488,7 @@ export class PlayerBodies {
       const parsed = await loader.parseAsync(buffer.slice().buffer as ArrayBuffer, "");
       try {
         if (options.compactCrowd) await compactCrowdAvatar(parsed.scene, { alphaTest: HAIR_ALPHA_CUT, side: THREE.FrontSide });
+        else parsed.scene.traverse(object => { if ((object as THREE.Mesh).isMesh) straightenTangents((object as THREE.Mesh).geometry); });
       } catch (error) {
         disposeBodyPrototype(parsed.scene);
         throw error;
