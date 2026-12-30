@@ -126,6 +126,34 @@ for (const [shape, use] of Object.entries(SHAPES)) {
       expect(errors).toEqual([]);
     });
 
+    // (The list after a race, "What next?", stands where the left column is, and it stays until it is answered. The line of a gig
+    // lay on its first rows, just when the race had paid that gig; the story's "Next: Getaway driver" lay on its last ones.)
+    test("after a race the cards, the notes and the story's next line wait until the list is closed", async ({ page }) => {
+      const errors = await openLoops(page), list = page.locator("#race-end-choice"), note = page.locator("#hud-notes .note:not(.out)"), next = page.locator("#sticky-next");
+      const cards = () => page.evaluate(async () => { const w = window as any; await w.__frames(3); return w.__cards().map((c: { id: string }) => c.id); });
+      await page.evaluate(() => {
+        const n = document.getElementById("viewer-card")!; n.replaceChildren("An offer"); n.hidden = false;
+        document.getElementById("hud")!.insertAdjacentHTML("beforeend", '<button id="sticky-next" data-story="getaway">Next: Getaway driver</button>');
+      });
+      expect(await cards()).toEqual(["viewer-card"]);
+      await expect(next).toBeVisible();
+      await page.evaluate(async () => {
+        const { attachRaceEnd } = await import("/waterfront/race-end/view.js" as string), w = window as any;
+        w.__end = attachRaceEnd({ parent: document.getElementById("hud") });
+        w.__end.offer({ key: "race 1", stays: true, choices: ["Next race", "Race again"].map((label, i) => ({ id: "c" + i, group: "next", label, note: "Level 7", run() {} })) });
+        w.__fogLoops.notes.note({ title: "Gig done", line: "Win a race" });
+      });
+      await expect(list).toBeVisible();
+      expect({ cards: await cards(), note: await note.isVisible(), next: await next.isVisible() }).toEqual({ cards: [], note: false, next: false }); // (asked once: a note goes by itself)
+      await page.evaluate(() => (window as any).__end.press("Escape"));
+      await expect(list).toHaveCount(0);
+      await expect(note).toBeVisible(); // (nothing is lost: the note first, then the card)
+      expect(await page.evaluate(() => (window as any).__notes())).toEqual(["Gig done \u00b7 Win a race"]);
+      expect(await cards()).toEqual(["viewer-card"]);
+      await expect(next).toBeVisible();
+      expect(errors).toEqual([]);
+    });
+
     test("the menu opens above a note and the cards", async ({ page }) => {
       const errors = await openLoops(page);
       await page.evaluate(async () => {

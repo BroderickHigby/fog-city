@@ -778,8 +778,9 @@ body:has(#race-card:not([hidden])) #race-start-hint { display: none; }
 #race-end-choice .foot:empty { display: none; }
 #race-end-tip { position: absolute; left: 24px; top: 72px; padding: 8px 12px; border-radius: 6px; background: var(--panel); border-left: 3px solid #d4127a; color: #fff4d7; font: 600 13px/1.4 system-ui, sans-serif; z-index: 6; }
 /* (the list has the next race and the rematch: the card's own buttons for them step back; "Back to the shift" and a rival's rematch stay.
-   The offer of a mission stands where the list is, and the hint for the Race button says what the list says) */
-body:has(#race-end-choice) :is(#race-next, #race-rematch, #mission-offer, #race-start-hint, #race-end-tip) { display: none !important; }
+   The offer of a mission stands where the list is, the story's next line on the list's last rows, and the hint for the Race button says
+   what the list says) */
+body:has(#race-end-choice) :is(#race-next, #race-rematch, #mission-offer, #sticky-next, #race-start-hint, #race-end-tip) { display: none !important; }
 /* (a low window: over the small map, or no row would fit) */
 @media (max-height: 560px) { #race-end-choice { bottom: 16px; z-index: 40; } }
 @media (pointer: coarse) {
