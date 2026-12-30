@@ -65,6 +65,12 @@ export function withButton(label, id, device) {
   return name ? `${label} · ${name}` : label;
 }
 
+/** A label from withButton split into its words and its button: "Quit · X" → ['Quit', 'X'], "Quit" → ['Quit', '']. */
+export function labelParts(text) {
+  const i = String(text).lastIndexOf(' · ');
+  return i < 0 ? [String(text), ''] : [text.slice(0, i), text.slice(i + 3)];
+}
+
 /** The next tab for LB (-1) and RB (+1), wrapping. */
 export function stepTab(at, direction, tabs = TAB_IDS) {
   const i = Math.max(0, tabs.indexOf(at));

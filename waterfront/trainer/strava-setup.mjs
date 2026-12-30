@@ -1,7 +1,8 @@
 // The one-time Strava setup, shown where "Connect Strava" cannot work yet (owner, 2026-12-30, after pressing Connect:
 // "I can't connect my Strava ... It says Strava's not set up yet ... needs to be fixed"). Strava lets a game sign a
 // rider in only through an app made in a Strava account (strava.com/settings/api), and only that account's owner can
-// make it. So in place of a dead end the game says what to do there, with the exact values, and takes the app's
+// make it. A new app takes only its owner until the owner upgrades it to 10 athletes on that page (no review).
+// So in place of a dead end the game says what to do there, with the exact values, and takes the app's
 // Client ID and Secret right here. Used by the start menu (strava-front.js) and Menu → Trainer → Strava (menu.js).
 
 export const STRAVA_API_PAGE = 'https://www.strava.com/settings/api';
@@ -44,6 +45,7 @@ export function setupMarkup(p) {
     <ol class="ss-steps">
       <li><a class="ss-open" id="${p}-open" href="${STRAVA_API_PAGE}" target="_blank" rel="noopener noreferrer">Open Strava's API page</a>, signed in as you.</li>
       <li>Create an app with:<ul class="ss-values">${rows}</ul>Tick Strava's agreement, and upload any picture if it asks for an icon.</li>
+      <li>Riding with others at home? On the same page press Strava's upgrade to 10 athletes, so their own Strava accounts can connect too.</li>
       <li>Paste its Client ID and Client Secret (press Show on Strava's page) here:</li>
     </ol>
     <label class="ss-field"><span>Client ID</span><input id="${p}-id" inputmode="numeric" autocomplete="off" spellcheck="false"></label>
