@@ -26,26 +26,45 @@ export function streetPoints(roads, near, ring = DROPS.ring) {
   return out;
 }
 
+/** Every order of `list` (a delivery has five doors: 120 orders). */
+function orders(list) {
+  if (list.length <= 1) return [list.slice()];
+  const out = [];
+  list.forEach((p, i) => { for (const rest of orders([...list.slice(0, i), ...list.slice(i + 1)])) out.push([p, ...rest]); });
+  return out;
+}
+
 /**
- * The drops of a delivery: `count` doors at least `apart` m from each other, in the order a driver takes
- * them (nearest next from the start). `ok(x, z)` (optional) rejects a door (water, a building).
+ * The drops of a delivery: `count` doors at least `apart` m from each other, each on a street of its own, in the order that
+ * makes the shortest drive from the start. `ok(x, z)` (optional) rejects a door (water, a building). `dist(a, b)` (optional):
+ * the metres to drive from a to b ({ x, z }); left out, the straight line.
+ *
+ * (owner, 2026-12-29: "the farmer's market run doesn't really make sense". Nearest-next sent the Ferry Building's run up The
+ * Embarcadero, back past the start, then downtown; three of its five doors were "The Embarcadero".)
  */
-export function pickDrops(roads, id, start, { count = DROPS.count, apart = DROPS.apart, ok = null } = {}) {
+export function pickDrops(roads, id, start, { count = DROPS.count, apart = DROPS.apart, ok = null, dist = null } = {}) {
   const pts = streetPoints(roads, start).map((p) => ({ ...p, h: hash(id + '|' + p.key) })).sort((a, b) => a.h - b.h);
   const chosen = [];
   for (const p of pts) {
     if (chosen.length >= count) break;
+    if (chosen.some((q) => q.street === p.street)) continue;
     if (ok && !ok(p.x, p.z)) continue;
     if (chosen.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < apart)) continue;
     chosen.push(p);
   }
-  const ordered = [];
-  let at = start;
-  while (chosen.length) {
-    let k = 0;
-    for (let i = 1; i < chosen.length; i++) if (Math.hypot(chosen[i].x - at.x, chosen[i].z - at.z) < Math.hypot(chosen[k].x - at.x, chosen[k].z - at.z)) k = i;
-    at = chosen.splice(k, 1)[0];
-    ordered.push({ x: at.x, z: at.z, street: at.street });
+  return shortestOrder(start, chosen.map((p) => ({ x: p.x, z: p.z, street: p.street })), dist);
+}
+
+/** `drops` in the order that makes the shortest drive from `start` through all of them. */
+export function shortestOrder(start, drops, dist = null) {
+  const far = dist ?? ((a, b) => Math.hypot(a.x - b.x, a.z - b.z));
+  const all = [start, ...drops], memo = new Map();
+  const leg = (i, j) => { const k = i * 64 + j; if (!memo.has(k)) memo.set(k, far(all[i], all[j])); return memo.get(k); };
+  let best = null, bestLen = Infinity;
+  for (const order of orders(drops.map((_, i) => i + 1))) {
+    let len = 0, at = 0;
+    for (const j of order) { len += leg(at, j); at = j; if (len >= bestLen) break; }
+    if (len < bestLen) { bestLen = len; best = order; }
   }
-  return ordered;
+  return (best ?? []).map((j) => all[j]);
 }
