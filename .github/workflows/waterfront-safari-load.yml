@@ -1,86 +1,54 @@
 name: Waterfront Safari load
-# A STUDY ON A BRANCH, NOT FOR MAIN. Read-only: it visits the live site and publishes nothing, the numbers are in the jobs' logs.
-#   menu: how well does the start menu answer on Windows while the page makes its graphics programs and its map behind it?
-#   split: which part of a program's time is Direct3D's compiler and which its first draw, and do the joined texts help there?
-#   sends: what the live site answers for a few of its files (is anything stored in front of the host?)
+# One measured load of the built game in real Safari on a hosted Mac: how long the start menu takes,
+# how much of that is shader compiling and main-thread work, and Safari's memory. Read-only: it
+# publishes nothing. The numbers are in the job log and the uploaded artifact.
 on:
   workflow_dispatch:
 
 concurrency:
-  # (a name of its own: it must not end the studies that run or wait on the same branch)
-  group: waterfront-windows-menu-${{ github.ref }}
+  group: waterfront-safari-load-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  windows:
-    name: Windows menu (${{ matrix.what }})
+  safari:
+    name: Load the game in Safari (${{ matrix.mac }})
+    # (hosted Apple-silicon Macs are sometimes out of capacity: the Intel one is a second chance at a result)
     strategy:
       fail-fast: false
       matrix:
-        what: [split, high, laptop, firefox]
-    runs-on: windows-latest
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
-    env:
-      ANGLE: d3d11-warp,d3d11
-      CHANNEL: chrome
-      # (what Chrome on a usual Windows laptop calls its graphics chip)
-      INTEL: 'ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 vs_5_0 ps_5_0, D3D11)'
+        mac: [macos-latest]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 40
     steps:
-      - name: Let Git have a file name that Windows reserves (aux.mp3), and leave the ends of lines alone
-        run: |
-          git config --system core.protectNTFS false
-          git config --global core.protectNTFS false
-          git config --global core.autocrlf false
       - uses: actions/checkout@v5
-        with:
-          sparse-checkout: |
-            scripts/qa/waterfront
-            waterfront/load-time
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: The compiler and the first draw, and the joined texts
-        if: matrix.what == 'split'
-        run: node scripts/qa/waterfront/win-split.mjs ferry
-      - name: The start menu with and without the programs that are made ahead
-        if: matrix.what == 'high'
+      - run: pnpm build:waterfront "$RUNNER_TEMP/site"
+      - name: Let safaridriver drive Safari
         run: |
-          NAME=with node scripts/qa/waterfront/win-menu.mjs
-          NAME=without LIST=0 node scripts/qa/waterfront/win-menu.mjs
-          NAME=with-soon PRESS_S=1.5 node scripts/qa/waterfront/win-menu.mjs
-          NAME=without-soon PRESS_S=1.5 LIST=0 node scripts/qa/waterfront/win-menu.mjs
-      - name: The start menu of a laptop with an Intel chip (nothing is made ahead)
-        if: matrix.what == 'laptop'
-        run: |
-          GPU="$INTEL" NAME=laptop node scripts/qa/waterfront/win-menu.mjs
-          GPU="$INTEL" NAME=laptop-soon PRESS_S=1.5 node scripts/qa/waterfront/win-menu.mjs
-      - name: The start menu in Firefox (nothing is made ahead)
-        if: matrix.what == 'firefox'
-        run: |
-          pnpm exec playwright install firefox
-          BROWSER=firefox NAME=firefox node scripts/qa/waterfront/win-menu.mjs
-          BROWSER=firefox NAME=firefox-soon PRESS_S=1.5 node scripts/qa/waterfront/win-menu.mjs
-  sends:
-    name: What the live site sends
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: The first lines of the answers, asked for twice
-        run: |
-          page=$(curl -sS https://fogcity.fun/)
-          js=$(echo "$page" | grep -o '/assets/[A-Za-z0-9_-]*\.js' | head -1)
-          for f in / "$js" /city-assets/models/props/ice-cream-truck.glb /assets/riptide-spider-DvZvJsIU.glb /assets/streets-start-1e40936e1e9a94d4.bin /city-assets/textures/vegetation/leaf-atlas-conifer.webp; do
-            for i in 1 2; do
-              echo "== $f ($i)"
-              curl -sS -o /dev/null -D - -w 'got %{size_download} bytes in %{time_total} s\n' -H 'accept-encoding: gzip, br, zstd' "https://fogcity.fun$f" | tr -d '\r' | grep -i '^HTTP\|^server:\|^cf-cache\|^age:\|^x-cache\|^x-served\|^content-encoding\|^content-type\|^content-length\|^cache-control\|^vary\|^got '
-            done
-          done
+          sw_vers
+          system_profiler SPDisplaysDataType | head -20 || true
+          sudo safaridriver --enable
+      - name: Load the game in Safari
+        env:
+          SETTLE_MS: 40000
+        # (the first load also warms the machine's own shader cache, so it is repeated before the comparisons)
+        run: >
+          node scripts/qa/waterfront/safari-load.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/safari-load"
+          "quality=medium&weather=clear"
+          "quality=medium&weather=clear"
+          "quality=medium&weather=clear&readyAll=1"
+          "quality=medium&weather=clear&texFar=1"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: safari-load-${{ matrix.mac }}
+          path: ${{ runner.temp }}/safari-load
+          if-no-files-found: ignore
