@@ -314,11 +314,13 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     const url = await strava.authorizeUrl(location.href);
     if (!url) {
       win?.close();
-      hud.notice('Strava is not set up yet: Menu → Trainer → Strava → Use my own Strava app.');
-      return;
+      // (Menu → Trainer → Strava opens the one-time setup itself, strava-setup.mjs)
+      hud.notice('Strava needs a one-time setup: Menu → Trainer → Strava shows the two-minute steps.');
+      return false;
     }
     if (win) win.location.href = url;
     else { strava.saveCurrent(); persist(); location.assign(url); }
+    return true;
   }
   function downloadRide(id) {
     const tcx = strava.tcx(id);
@@ -460,7 +462,9 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
       if (connected) strava.sendWaiting();
       return { kept: Boolean(ride), connected };
     },
-    /** Opens Strava's sign-in (call it from a click or a button press, or the pop-up is blocked). */
+    /** Saves a ride as a TCX file for strava.com/upload ('current' = the ride being recorded). False when there is none. */
+    downloadRide: (id) => (strava?.tcx(id) ? (downloadRide(id), true) : false),
+    /** Opens Strava's sign-in (call it from a click or a button press, or the pop-up is blocked). False when no Strava app is known yet. */
     connectStrava: () => (strava ? connectStrava() : undefined),
     /** Strava's state and the ride being recorded (tests). */
     strava: () => (strava ? { ...strava.view(settings.units), current: strava.current() } : null),

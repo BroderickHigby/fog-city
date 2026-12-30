@@ -15,7 +15,7 @@ export const KEY = 'fogcity.strava.v1';
 export const CURRENT_KEY = 'fogcity.ride.current';
 export const AUTH_KEY = 'fogcity.strava.auth';
 export const rideKey = (id) => 'fogcity.ride.' + id;
-export const OWNER_ONLY = 'This Strava account cannot use the game\'s Strava app: Strava lets a new app connect only its owner. On this computer use “Use my own Strava app” below, or “Save file” on each ride and upload it at strava.com/upload.';
+export const OWNER_ONLY = 'This Strava account cannot use the game\'s Strava app: Strava lets a new app connect only its owner. On this computer use “Set up Strava” below with an app made in this account, or “Save file” on each ride and upload it at strava.com/upload.';
 const MIN_MOVING_S = 60, MIN_METERS = 200, KEEP_SENT = 20;
 
 export function localStore(ls = globalThis.localStorage) {

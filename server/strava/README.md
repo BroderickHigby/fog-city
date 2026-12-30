@@ -18,7 +18,7 @@ Sends trainer rides from the game to Strava (`waterfront/trainer/strava.mjs`). I
 2. Give the Worker the app's **Client ID** and **Client Secret**, either way:
    - as repository secrets `STRAVA_CLIENT_ID` and `STRAVA_CLIENT_SECRET` (the workflow
      `.github/workflows/strava-cloudflare.yml` sets them on the Worker each deploy), or
-   - in the game: Menu → Trainer → Strava → "Use my own Strava app", on each computer (kept in that browser only).
+   - in the game: the start menu's "Connect your Strava" (or Menu → Trainer → Strava → "Set up Strava"), on each computer (kept in that browser only).
 
 ## Tests
 
