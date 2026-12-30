@@ -563,6 +563,17 @@ A grown count passes with a reason in the pull request's text, one line for each
 
 The frame rate itself comes from a Mac: write the numbers before and after under `## Frame rate on the Mac`.
 
+One command makes them, on a computer with a graphics chip and Google Chrome:
+
+```
+node scripts/qa/waterfront/frame-pair.mjs --main BUILT_MAIN --change BUILT_CHANGE --out FOLDER
+```
+
+A robot (`frame-rate`) plays six rides in both built games in turn, about 40 minutes: main, change, change, main. Nothing else
+runs meanwhile, and nobody uses the computer. The table for the pull request is in `FOLDER/frame-pair.md`. A ride is a loss when
+the change is slower in both rounds by more than two rides of one build differ, when it has a stop of over 0.1 s in both rounds
+where main has none, or when only it has an error in the page. "Not certain" is not "no loss": ride again with `--rounds 4`.
+
 ## Merging: the tests-passed status
 
 Main's branch protection requires one status, `tests-passed`. Two things post it, and either
