@@ -21,11 +21,18 @@ const STARTS = {
 };
 
 /**
+ * Has one line on the screen that offers something the button X now? A challenge at its marker has it from its first moment on, seen or not.
+ * A mission that is called out has it only while the player can read it: in a narrow window the caption of somebody who talks hides that
+ * column (visibility: hidden, waterfront/loops/hud.js), the mission's seconds stand still meanwhile, and X calls a rider as ever.
+ */
+const offerHasX = () => Boolean(document.getElementById('pg-offer')?.getClientRects().length
+  || document.getElementById('mission-offer')?.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+/**
  * X on the controller calls a rider. One line on the screen that offers a mission or an activity has this button first, and it goes by
  * itself after some seconds (waterfront/missions/starts.mjs): who wants a rider drives on and asks then. False: it stands there now.
  */
 export async function askRider(s) {
-  if (await s.eval(() => ['mission-offer', 'pg-offer'].some((id) => document.getElementById(id)?.getClientRects().length))) return false;
+  if (await s.eval(offerHasX)) return false;
   await s.tap(HAND.fare, 10);
   return true;
 }
@@ -56,8 +63,11 @@ export async function rollOn(s) {
   await s.goal({ kind: 'brake' });
   return true;
 }
-/** One press of X, as soon as no offer stands on the screen. */
-export async function askOnce(s) { for (let i = 0; i < 20 && !(await askRider(s)); i++) await s.pass(1); }
+/** One press of X, as soon as no offer has that button (a mission has it for 14 s, and longer when something else is on meanwhile). False: no press. */
+export async function askOnce(s, seconds = 45) {
+  for (let t = 0; t < seconds; t++) { if (await askRider(s)) return true; await s.pass(1); }
+  return false;
+}
 /**
  * A rider is booked (the shift asks by itself after a fare). `ask`: how the player asks for a rider (X on the
  * pad; E by key).

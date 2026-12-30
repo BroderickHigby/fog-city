@@ -164,8 +164,8 @@ export function programFaults({ sent, readEarly, blindDraws }) {
 }
 
 /** What is wrong with the picture of the countdown, `apart` as sceneryApart compares it with the one of a good visit; not a number: there was nothing to compare. */
-export function pictureFaults(apart) {
-  if (typeof apart !== 'number') return ['a picture of the countdown is missing: nobody knows whether all of it was drawn'];
+export function pictureFaults(apart, visit = '') {
+  if (typeof apart !== 'number') return [`a picture of the countdown is missing${visit && ` (${visit})`}: nobody knows whether all of it was drawn`];
   return apart > APART ? [`${apart} percent of the towers, trees and walls look different from the first visit when the race counts: something is not drawn`] : [];
 }
 
@@ -202,7 +202,7 @@ async function pressedAtOnce(s, scripts, name, keep = () => {}) {
 }
 
 export const scenario = {
-  id: 'first-visit', title: 'The first page as a player gets it: Start race at once, the same in Chrome at High, and Start race when the city is complete', viewport: { width: 1280, height: 720 }, minutes: 30, pictureWait: 90_000, task: '#421',
+  id: 'first-visit', title: 'The first page as a player gets it: Start race at once, the same in Chrome at High, and Start race when the city is complete', viewport: { width: 1280, height: 720 }, minutes: 36, pictureWait: 240_000, task: '#421', // (a machine without a graphics chip needed more than 90 s for one picture, 2026-12-30)
   async run(s) {
     let whole = null; // the picture of the countdown in a browser that makes each graphics program when it is asked for: nothing can be missing in it
     await s.step('Start race at the first picture of the game: the loading photo stands until that is complete, and only then the race counts', async () => {
@@ -215,7 +215,7 @@ export const scenario = {
     await s.step('The same in Chrome at High, which makes its graphics programs beside the game: none is used before it is there, and nothing is missing when the race counts', async () => {
       const from = s.errors.length, { start, programs, count } = await pressedAtOnce(s, [[slowPrograms, 30]], 'high');
       const apart = whole && count ? await sceneryApart(path.join(s.o.out, whole), path.join(s.o.out, count)) : null;
-      const bad = [...programFaults(programs), ...pictureFaults(apart), ...earlyStartFaults(start), ...ownErrors(s, from)];
+      const bad = [...programFaults(programs), ...pictureFaults(apart, [!whole && 'the first visit', !count && 'this visit'].filter(Boolean).join(' and ')), ...earlyStartFaults(start), ...ownErrors(s, from)];
       if (bad.length) throw new StepFailed(bad.join('; '), { programs, apart, start });
       return { programs, apart, start };
     });

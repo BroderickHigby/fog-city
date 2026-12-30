@@ -80,7 +80,7 @@ export const scenario = {
         const a = await gunLook(s), v = await fight(s, hand, async (v) => {
           if (n > 1 && v.beaten === null && (v.health < 40 || v.near.filter((r) => r.metres < 3).length >= 3)) { await s.eval(() => window.__pt.robots.rescue(12)); helped++; }
           const other = !v.pause && betterGun(v);
-          if (other) { await hand.pull(other); changed++; await s.eval(() => window.__pt.hold(true)); }
+          if (other) { await hand.pull(other); changed++; }
           return v.pause;
         }, 240), b = v ?? await gunLook(s);
         await take();

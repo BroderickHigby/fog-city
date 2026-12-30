@@ -52,12 +52,12 @@ export const gunLook = (s) => s.eval(() => {
     kind: g?.kind ?? null, drum: g?.cell ?? null, charge: g?.charge ?? null, reloading: (g?.reload ?? null) !== null, raised: g?.zoom ?? null, resets: i.resetHint?.padResets ?? 0, wave: g?.wave ?? 0, pause: g?.phase === 'rest', beaten: g?.beaten ?? null, word: shown('gun-beaten'), paid: g?.pay?.cents ?? 0, owed: g?.pay?.owed ?? 0, fromCar: i.onFoot ? +Math.hypot(i.onFoot.x - i.car.x, i.onFoot.z - i.car.z).toFixed(1) : 0, count: shown('gun-count'),
     hint: shown('gun-hint'), box: document.querySelector('#gun-box:not([hidden]) kbd.on')?.dataset.gun ?? null, over: shown('gun-over') };
 });
-/** The game goes on by one picture (a tenth of a second) and stands still again. */
+/** The game goes on by one picture (a tenth of a second) and stands still again. (Holds count: a hand that changes the gun in the middle of a fight holds the game a second time, and every hold has to let go for that picture.) */
 const onePicture = (s) => s.eval(async () => {
-  const pt = window.__pt, before = pt.clock().frames;
-  pt.hold(false);
+  const pt = window.__pt, { frames: before, hold: holds } = pt.clock();
+  while (pt.clock().hold) pt.hold(false);
   while (pt.clock().frames === before) await pt.frames(1);
-  pt.hold(true);
+  for (let n = 0; n < Math.max(1, holds); n++) pt.hold(true);
 });
 /** What a hand does while the game waits for it: a wave of robots does not wait, and a look takes this machine longer than a picture. In `work` the game only goes on by pictures. */
 const still = async (s, work) => {
