@@ -38,7 +38,9 @@
       w.guns.hurt(w.guns.info().health - 100);
       for (const r of w.guns.robots()) {
         const dx = r.x - me.x, dz = r.z - me.z, d = Math.hypot(dx, dz) || 1;
-        if (d < metres && r.phase !== 'down') { w.guns.move(r.id, me.x + dx / d * 30, me.z + dz / d * 30); n++; }
+        // (one who turns back into a person is of no wave any more: moved, it hunted again, beside the one that had come for it.
+        // On a slow machine, with 20 rescues, 58 were beaten in a wave of 15)
+        if (d < metres && !IDLE.includes(r.phase)) { w.guns.move(r.id, me.x + dx / d * 30, me.z + dz / d * 30); n++; }
       }
       return n;
     },

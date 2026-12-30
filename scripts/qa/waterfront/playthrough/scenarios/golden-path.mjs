@@ -6,6 +6,14 @@ import { askOnce, firstPay, keepDriving } from './fares.mjs';
 
 const dollars = (cents) => '$' + (cents / 100).toFixed(2);
 
+/** What the player sees and what has the button X just now: the reason when a press finds nobody. */
+const onScreen = (s) => s.eval(() => {
+  const words = (id) => { const n = document.getElementById(id); return n && !n.hidden && n.getClientRects().length ? n.textContent.trim().slice(0, 60) : ''; };
+  const loops = globalThis.__fogLoops, guns = window.__waterfront?.guns?.info?.();
+  return { notice: words('notice'), button: words('hail'), offer: words('mission-offer') || words('pg-offer'),
+    card: document.querySelector('.sticky-card')?.dataset.kind ?? '', body: document.body.className, x: [loops?.offering?.(), loops?.waiting?.(), loops?.here?.(), guns?.on, guns?.armed].map(Boolean).map(Number).join('') };
+});
+
 export const scenario = {
   id: 'golden-path', task: '#411',
   title: 'First visit: opening race, $1,000, Marina pickup, Fort Point drop-off',
@@ -91,10 +99,10 @@ export const scenario = {
       // (what the screen says after the press, and where the car stood, go into the report of a press that finds nobody: "No rider here")
       const booked = (v) => v.fare.phase === 'pickup' && v.fare.tripId !== trip, asked = [];
       const ask = async () => {
-        const from = (await s.view()).car;
+        const from = (await s.view()).car, before = await onScreen(s);
         await askOnce(s); await s.pass(.4);
-        asked.push({ x: Math.round(from.x), z: Math.round(from.z), heading: +from.heading.toFixed(2), speed: +from.speed.toFixed(1),
-          said: await s.eval(() => { const n = document.getElementById('notice'); return n && !n.hidden ? n.textContent.trim() : ''; }) });
+        const after = await onScreen(s);
+        asked.push({ x: Math.round(from.x), z: Math.round(from.z), heading: +from.heading.toFixed(2), speed: +from.speed.toFixed(1), said: after.notice, before, after });
       };
       if (s.last.fare.phase !== 'pickup') await ask();
       const v = await s.until('a new booking', booked, { sim: 30 }).catch(async (e) => {
