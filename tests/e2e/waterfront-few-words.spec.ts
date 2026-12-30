@@ -3,9 +3,10 @@ import { expect, test, type Page } from "@playwright/test";
 // Few words on the road (owner, 2026-12-24: "Way too much text and stuff going on on this screen"): while the player
 // drives, the screen has at most twelve words. Not counted: the names of the street, the next cross street and the
 // district, which he asked for, nor his money and the key of the gun, which he wants there all the time (2026-12-25). A note that comes for a few seconds (a gig paid, Dax's offer) may go over it, so the
-// middle one of five looks counts.
+// middle one of five looks counts. Nor the controls row at the bottom middle (#control-bar, issue 817): the owner asked on
+// 2026-12-30 for all the controls there while he drives or walks ("pull a gun or drift", "or like brake"), newer than the limit.
 const LIMIT = 12;
-const NAMES = "#street, #direction, #place, #district-name, .shift-meter, #gun-hint";
+const NAMES = "#street, #direction, #place, #district-name, .shift-meter, #gun-hint, #control-bar";
 
 /** The words that can be read on the screen now: { id: words }. */
 const words = (page: Page) => page.evaluate((names) => {

@@ -125,9 +125,15 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
   const play = el('em', { class: 'lp-go' }), offer = el('button', { id: 'mission-offer', type: 'button', hidden: true, class: 'lp-tap', data: { calm: 'now' }, on: { click: () => act.take() } });
   slot?.(offer);
 
-  let to = null, row = null, turned = null, told = '', offered = null, held = null, sign = [], buttons = { retry: null, next: null };
+  let to = null, row = null, turned = null, told = '', offered = null, held = null, sign = [], buttons = { retry: null, next: null, main: null };
   const body = doc.body.classList;
   const write = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+  /** With a controller in hand its buttons are drawn on the result's own two: A on the big one, Y on the other (issue 518). */
+  function caps(device) {
+    for (const b of [buttons.retry, buttons.next]) if (b) b.replaceChildren(b.firstChild, ...(device === 'pad' ? [' ', buttonCap(document, b === buttons.main ? 'A' : 'Y', device)] : []));
+  }
+  /** The button of the result that a key or the pad means: 'main' (the big one), 'second' (the other one), 'retry' or 'next'; null where there is none. */
+  const named = (what) => sheet.hidden ? null : (what === 'second' ? (buttons.main === buttons.retry ? buttons.next : buttons.retry) : buttons[what]) ?? null;
   /** The words in the middle: they slam in, stand and go, on the browser's own clock. */
   function say(text, seconds = 1.2, color = '#fff', end = false) {
     flash.getAnimations().forEach((a) => a.cancel());
@@ -173,7 +179,7 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
       layer.hidden = true; body.remove('mission-hot'); bar.classList.remove('hot'); body.add('mission-paid');
       const button = (text, fn, className = '') => el('button', { type: 'button', class: className, text, on: { click: fn } });
       const retry = button(next && out.won ? 'Again' : 'Retry', () => act.retry(), ahead || out.won ? '' : 'main'), go = next && button('Next: ' + next.name, () => act.next(), ahead ? 'main' : '');
-      buttons = { retry, next: go };
+      buttons = { retry, next: go, main: ahead ? go : retry };
       sheet.style.setProperty('--n', ahead ? next.color : '#f7c774');
       const stars = [1, 2, 3].map((n) => { const s = drawing(STAR, n <= out.stars ? 'on' : ''); s.style.animationDelay = 0.12 + n * 0.16 + 's'; return s; });
       sheet.replaceChildren(...[
@@ -185,11 +191,12 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
         steps.length ? el('div', { class: 'steps', attrs: { 'aria-label': 'Story: ' + steps.filter((s) => s === 'done').length + ' of ' + steps.length } }, ...steps.map((s) => el('i', { class: s }))) : null,
         el('div', { class: go ? 'row' : 'row one' }, retry, go),
       ].filter(Boolean));
+      caps(holding());
       sheet.hidden = false;
       sheet.animate([{ opacity: 0, transform: 'translate(-50%,-42%) scale(.94)' }, { opacity: 1, transform: 'translate(-50%,-50%)' }], { duration: 240, easing: 'ease-out' });
     },
     clear() {
-      layer.hidden = card.hidden = sheet.hidden = true; to = null; buttons = { retry: null, next: null };
+      layer.hidden = card.hidden = sheet.hidden = true; to = null; buttons = { retry: null, next: null, main: null };
       flash.getAnimations().forEach((a) => a.cancel());
       bar.classList.remove('hot'); if (row) body.remove('mission-live', 'mission-paid', 'mission-hot', 'mission-' + row.id);
       row = null;
@@ -213,7 +220,7 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
     /** Each frame: the arrow turns to the target. `me`: { x, z }, `look`: the way the camera looks (radians clockwise from north). */
     frame(me, look) {
       const device = holding();
-      if (device !== held) { held = device; stop.classList.toggle('named', Boolean(row?.guns) && device === 'keys'); }
+      if (device !== held) { held = device; stop.classList.toggle('named', Boolean(row?.guns) && device === 'keys'); caps(device); }
       if (!to || !me) return;
       const dx = to.x - me.x, dz = to.z - me.z, d = Math.hypot(dx, dz), deg = Math.round(((Math.atan2(dx, -dz) - look) * 180) / Math.PI);
       if (arrow.hidden) arrow.hidden = false;
@@ -222,14 +229,15 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
       const text = !card.hidden ? '' : to.label ? to.label + ' · ' + countdownText(d) : countdownText(d);
       if (text !== told) write(far, told = text);
     },
-    /** The key or the pad on the result: 'main' (what the big button does), 'retry', 'next' or 'close'. True when it was one. */
+    /** The key or the pad on the result: 'main' (the big button), 'second' (the other one, if there is one), 'retry', 'next' or 'close'. True when it was one. */
     press(what) {
-      if (sheet.hidden) return false;
-      if (what === 'close') { act.close(); return true; }
-      const b = what === 'retry' ? buttons.retry : what === 'next' ? buttons.next : sheet.querySelector('button.main') ?? buttons.retry;
+      if (what === 'close' && !sheet.hidden) { act.close(); return true; }
+      const b = named(what);
       b?.click();
       return Boolean(b);
     },
+    /** Does the result have that button now? (A press that does not count yet, from a car that still drives, is the card's all the same.) */
+    has: (what) => Boolean(named(what)),
     up: () => ({ card: !card.hidden, box: !layer.hidden && !box.hidden, result: !sheet.hidden, offer: !offer.hidden }),
     nodes: { layer, card, sheet, offer },
   };

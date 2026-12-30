@@ -39,6 +39,10 @@ export function overStrip(strip, from, to) {
   return Math.abs((x - strip.x) * r[0] + (z - strip.z) * r[1]) < SPIKES.wide / 2 + 1;
 }
 
+/** What is in the bag when it ends. The ram that puts the last of them out does not take the last of the money: who has lost all four
+ *  never wins "$0". `had`: what was in it at the end of the moment before. */
+export const left = (how, bag, had) => (how === 'free' && bag <= 0 ? had : bag);
+
 /** How it ended: 'free' (all are out), 'range' (the time is up and you still drive), 'empty' (nothing left; `by`: the last of it went
  *  with a 'ram' or a 'grab'). */
 export function settle({ how, by = 'ram', bag, seconds, out }) {

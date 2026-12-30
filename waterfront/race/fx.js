@@ -195,7 +195,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
     if (!doc?.body) return null;
     const el = doc.createElement('div');
     el.id = 'race-nos-flash';
-    el.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:7;opacity:0;mix-blend-mode:screen;box-shadow:inset 0 0 140px 40px rgba(90,180,255,.95);background:radial-gradient(ellipse at 50% 55%, rgba(120,200,255,0) 45%, rgba(90,180,255,.45))';
+    el.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:7;opacity:0;visibility:hidden;mix-blend-mode:screen;box-shadow:inset 0 0 140px 40px rgba(90,180,255,.95);background:radial-gradient(ellipse at 50% 55%, rgba(120,200,255,0) 45%, rgba(90,180,255,.45))';
     doc.body.append(el);
     return el;
   })();
@@ -463,6 +463,8 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
         edgeAge += gdt;
         const f = edgeAge / G.screen, o = f >= 1 ? 0 : (1 - f) * G.screenMost * (reduced ? .5 : 1);
         edge.style.opacity = o.toFixed(3);
+        // (hidden between flashes: a blended layer over the game costs a copy of the picture each frame, even at opacity 0)
+        edge.style.visibility = f >= 1 ? 'hidden' : 'visible';
         if (f >= 1) edgeAge = Infinity;
       }
       // Speed lines: from 50 mph, and on any boost (the streaks fly outward: speed-lines.mjs).

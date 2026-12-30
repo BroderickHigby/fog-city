@@ -18,6 +18,9 @@
 import * as THREE from 'three';
 import { MASK } from './mask-layout.mjs';
 
+/** Metres from the eye at which the painted cars at the kerb begin to show, and at which they are whole. */
+export const SPECKS_M = [120, 260];
+
 /** Exact anchors in the far fragment and vertex shaders (three r186 chunk includes). */
 export const FAR_CITY_ANCHORS = Object.freeze({
   common: '#include <common>',
@@ -138,7 +141,7 @@ vec3 fcFarRoofTone( float k ) {
 const vec3 FC_FAR_ROOF_MEAN = vec3( 0.222, 0.221, 0.217 );
 const vec3 FC_FAR_PAINT_MEAN = vec3( 0.437, 0.408, 0.347 );
 // Streets, sidewalks, kerb parking, street trees and yards on an upward surface.
-vec3 fcFarStreets( vec3 ground, vec2 p, vec4 m, float px, float yardOnly ) {
+vec3 fcFarStreets( vec3 ground, vec2 p, vec4 m, float px, float yardOnly, float away ) {
   float aa = max( px, 0.7 );
   float n1 = fcFarNoise( p / 23.0 ), n2 = fcFarNoise( p / 4.3 );
   float road = ( 1.0 - fcFarStep( 0.0, m.x, aa ) ) * ( 1.0 - yardOnly );
@@ -160,7 +163,8 @@ vec3 fcFarStreets( vec3 ground, vec2 p, vec4 m, float px, float yardOnly ) {
            : tone < 0.85 ? vec3( 0.05, 0.09, 0.2 ) : tone < 0.93 ? vec3( 0.3, 0.04, 0.03 ) : vec3( 0.2, 0.17, 0.1 );
   float resolved = 1.0 - smoothstep( 1.3, 3.2, px );
   vec3 parked = mix( vec3( 0.19, 0.18, 0.18 ), mix( asphalt, car, step( 0.3, pick ) ), resolved );
-  asphalt = mix( asphalt, parked, kerb * 0.8 );
+  // (from close by they are squares of paint on the road: a driver put down in a new place stands on this ground until the near streets have loaded)
+  asphalt = mix( asphalt, parked, kerb * 0.8 * smoothstep( ${SPECKS_M[0].toFixed(1)}, ${SPECKS_M[1].toFixed(1)}, away ) );
   c = mix( c, asphalt, road );
   // Street trees: the surveyed canopy, broken into crowns while they still resolve.
   vec2 tq = p / 7.5, ti = floor( tq );
@@ -203,6 +207,7 @@ vec3 fcFarEmit = vec3( 0.0 );
   vec4 fcM = vec4( mix( 31.75, ( fcRaw.r * 255.0 - 128.0 ) * 0.25, fcOn ), mix( 31.75, ( fcRaw.g * 255.0 - 128.0 ) * 0.25, fcOn ),
                    fcRaw.b * 255.0 * ${MASK.heightStep.toFixed(2)} * fcOn, ( 1.0 - fcRaw.a ) * fcOn );
   float fcPx = max( length( dFdx( vFarWorld ) ), length( dFdy( vFarWorld ) ) );
+  float fcAway = distance( cameraPosition, vFarWorld );
   float fcPxLod = max( 0.0, log2( fcPx / ${(MASK.spanM / MASK.size).toFixed(3)} ) );
   float fcSeed = fract( vFcFarB.w / 4096.0 );
   float fcH = vFcFarB.z * 0.1;
@@ -274,7 +279,7 @@ vec3 fcFarEmit = vec3( 0.0 );
       fcYard = open;
       // A yard inland; on a pier the open part is its apron.
       vec3 apron = vec3( 0.165, 0.16, 0.15 ) * ( 0.78 + 0.4 * fcFarNoise( fcP / 11.0 ) );
-      c = mix( tone, mix( fcFarStreets( vec3( 0.07, 0.085, 0.05 ), fcP, fcM, fcPx, 1.0 ) * 1.5, apron, fcPier ), open );
+      c = mix( tone, mix( fcFarStreets( vec3( 0.07, 0.085, 0.05 ), fcP, fcM, fcPx, 1.0, fcAway ) * 1.5, apron, fcPier ), open );
       // A member taller than the cluster's mean stands in its own light; a yard lies at the ground, in the row's shade.
       fcShadeY = mix( max( fcShadeY, fcM.z * ( 1.0 - smoothstep( 0.0, 2.0, fcM.y ) ) ), vFarWorld.y - fcH, open );
       fcFarRough = 0.9;
@@ -420,7 +425,7 @@ vec3 fcFarEmit = vec3( 0.0 );
     farWall = 0.0; farGlass = 0.0; facade = vec2( 0.0 );
   } else if ( abs( fn.y ) > 0.55 && fcOn > 0.5 ) {
     // ------------------------------------------------------------ ground
-    diffuseColor.rgb = fcFarStreets( diffuseColor.rgb, fcP, fcM, fcPx, 0.0 );
+    diffuseColor.rgb = fcFarStreets( diffuseColor.rgb, fcP, fcM, fcPx, 0.0, fcAway );
   }
   // Night: rooms lit in runs along a floor, from a mip-mapped pattern (one texel a room).
   if ( fcNight > 0.002 ) {

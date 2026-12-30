@@ -25,6 +25,16 @@ test('a level tile is laid once for both cities, and each question gives its num
   assert.equal(stats.laid, before + 2);
 });
 
+test('where the streets decide is told without laying the tile, and the laid tile says the same', () => {
+  for (const id of ['t-4_-1', 't-3_0', 't-12_9']) {
+    const { ground } = levelTile(shipped(id)), before = stats.laid, early = levelShare(ground);
+    assert.equal(stats.laid, before, id);
+    assert.ok(early.some(v => v === 255) && early.some(v => v === 0), id);
+    assert.ok(ground.heights.length === 201 * 201 && stats.laid === before + 1, id);
+    assert.deepEqual(Array.from(levelShare(ground)), Array.from(early), id);
+  }
+});
+
 test('who writes into a height gets a list of his own: the other city keeps the ground as it was', () => {
   const [drawn, driven] = both('t-14_9'), was = Array.from(drawn.heights), at = 77 * 201 + 90;
   setHeight(driven, at, 123.25);
@@ -36,10 +46,11 @@ test('who writes into a height gets a list of his own: the other city keeps the 
   setHeight(copy, at, 1);
   assert.equal(copy.heights[at], 1);
   assert.deepEqual(Array.from(drawn.heights), was);
-  // (also a copy that counts as level still: Pier 39's tile gets new water, and a race course grades it. Each city built in the same page drifted by some centimeters)
-  const wet = stillLevel({ ground: drawn }, { ground: { ...drawn, water: [] } }).ground;
-  setHeight(wet, at, 2);
-  assert.equal(wet.heights[at], 2);
+  // (and a copy that counts as level still, as a tile with a new shore line does, too: a race course grades it)
+  const level = stillLevel({ ground: drawn }, { ground: { ...drawn } }).ground;
+  assert.ok(levelSource(level));
+  setHeight(level, at, 2);
+  assert.equal(level.heights[at], 2);
   assert.deepEqual(Array.from(drawn.heights), was);
   // (the small triangles of the drawn city are its own)
   const sizes = Array.from(driven.sizes);

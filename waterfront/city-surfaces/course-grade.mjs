@@ -56,8 +56,10 @@ export const GRADE = Object.freeze({
 export function courseProfile(route, ground, { from = GRADE.from, to = GRADE.to, sigma = GRADE.sigma, slopeSigma = GRADE.slopeSigma, keep = GRADE.keep, crests = [], tables = [], bank = Infinity } = {}) {
   const pad = Math.ceil(3 * Math.max(sigma, slopeSigma)), s0 = Math.max(0, from - pad), s1 = Math.min(route.length, to + pad);
   const n = Math.floor(s1 - s0) + 1;
-  const centre = new Float64Array(n), slope = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
+  const centre = new Float64Array(n), slope = new Float64Array(n), BLOCK = 16, known = new Uint8Array(Math.ceil(n / BLOCK));
+  // (the metres are worked out, 16 at a time, when somebody asks near them: most of a course runs on streets that are level already, and
+  // looking at their ground here would lay all their tiles before the game starts)
+  const fit = (i) => {
     const s = s0 + i, half = Math.max(1, route.street(s).width / 2 - 0.5);
     // A least-squares line across the carriageway: offset d against height.
     let sw = 0, sd = 0, sh = 0, sdd = 0, sdh = 0;
@@ -72,56 +74,63 @@ export function courseProfile(route, ground, { from = GRADE.from, to = GRADE.to,
     slope[i] = den > 1e-9 ? (sw * sdh - sd * sh) / den : 0;
     centre[i] = (sh - slope[i] * sd) / sw;
     slope[i] = Math.max(-bank, Math.min(bank, slope[i]));
-  }
+  };
+  /** Makes sure of centre and slope from metre `a` to `b`. */
+  const need = (a, b) => {
+    for (let k = Math.floor(a / BLOCK); k * BLOCK <= b; k++) if (!known[k]) { known[k] = 1; for (let i = k * BLOCK; i < Math.min(n, (k + 1) * BLOCK); i++) fit(i); }
+  };
+  /** `f` by metre, each worked out once. */
+  const once = (f) => { const known = new Float64Array(n).fill(NaN); return (i) => known[i] === known[i] ? known[i] : known[i] = f(i); };
+  /** `a` (centre or slope) smoothed with a Gaussian. */
   const blur = (a, sigma) => {
-    const out = new Float64Array(n), r = Math.ceil(3 * sigma);
+    const r = Math.ceil(3 * sigma);
     // Every metre uses the same symmetric kernel, including truncated end windows.
     const kernel = new Float64Array(2 * r + 1);
     for (let k = -r; k <= r; k++) kernel[r + k] = Math.exp(-(k * k) / (2 * sigma * sigma));
     const sum = (from, to) => { let w = 0; for (let k = from; k <= to; k++) w += kernel[k]; return w; };
     const whole = sum(0, 2 * r); // the weight of a window that is not cut off at an end
-    for (let i = 0; i < n; i++) {
+    return once((i) => {
       const first = Math.max(0, r - i), last = Math.min(2 * r, n - 1 - i + r), at = i - r;
       let v = 0;
+      need(at + first, at + last);
       for (let k = first; k <= last; k++) v += kernel[k] * a[at + k];
-      out[i] = v / (first === 0 && last === 2 * r ? whole : sum(first, last));
-    }
-    return out;
+      return v / (first === 0 && last === 2 * r ? whole : sum(first, last));
+    });
   };
-  const c = blur(centre, sigma), m = blur(slope, slopeSigma);
-  // (the crest keeps its own profile: the smooth one blends into it over keepBlend metres)
-  for (let i = 0; i < n; i++) {
+  const smoothed = blur(centre, sigma), m = blur(slope, slopeSigma), own = crests.map(([, , sc]) => blur(centre, sc));
+  let c = once((i) => {
     const s = s0 + i;
-    let w = 0;
+    let v = smoothed(i), w = 0;
+    // (the crest keeps its own profile: the smooth one blends into it over keepBlend metres)
     for (const [a, b] of keep) w = Math.max(w, Math.min(1, (s - a + GRADE.keepBlend) / GRADE.keepBlend, (b + GRADE.keepBlend - s) / GRADE.keepBlend));
-    if (w > 0) c[i] += (centre[i] - c[i]) * Math.min(1, w);
-  }
-  // (a crest the course keeps as a jump, race/hills.mjs: [from, to, sigma], the centre profile smoothed
-  // with its own Gaussian there, blended in over keepBlend metres: a smaller sigma, a sharper crest)
-  for (const [a, b, sc] of crests) {
-    const own = blur(centre, sc);
-    for (let i = 0; i < n; i++) {
-      const s = s0 + i, w = Math.min(1, (s - a + GRADE.keepBlend) / GRADE.keepBlend, (b + GRADE.keepBlend - s) / GRADE.keepBlend);
-      if (w > 0) c[i] += (own[i] - c[i]) * w;
-    }
-  }
+    if (w > 0) { need(i, i); v += (centre[i] - v) * Math.min(1, w); }
+    // (a crest the course keeps as a jump, race/hills.mjs: [from, to, sigma], the centre profile smoothed
+    // with its own Gaussian there, blended in over keepBlend metres: a smaller sigma, a sharper crest)
+    crests.forEach(([a, b], k) => {
+      const w = Math.min(1, (s - a + GRADE.keepBlend) / GRADE.keepBlend, (b + GRADE.keepBlend - s) / GRADE.keepBlend);
+      if (w > 0) v += (own[k](i) - v) * w;
+    });
+    return v;
+  });
   // (a cross street the course keeps level, race/hills.mjs: [s, half, ramp], level at its height at s for
   // `half` metres either side, joined to the street's grade by straight ramps `ramp` metres long: a street
   // falling away past it throws a car, as the flat crossings of the real hills do. `lift`: the level part that much higher,
   // metres, for a street too gentle to throw a car by itself)
   for (const [sc, half, ramp, lift = 0] of tables) {
-    const at = (s) => c[Math.max(0, Math.min(n - 1, Math.round(s - s0)))];
-    const h0 = at(sc) + lift, a = sc - half - ramp, b = sc + half + ramp, ha = at(a), hb = at(b);
-    for (let i = 0; i < n; i++) {
-      const s = s0 + i;
-      if (s <= a || s >= b) continue;
-      c[i] = s < sc - half ? ha + (h0 - ha) * (s - a) / ramp : s <= sc + half ? h0 : h0 + (hb - h0) * (s - sc - half) / ramp;
-    }
+    const under = c, at = (s) => under(Math.max(0, Math.min(n - 1, Math.round(s - s0))));
+    c = once((i) => {
+      const s = s0 + i, a = sc - half - ramp, b = sc + half + ramp;
+      if (s <= a || s >= b) return under(i);
+      const h0 = at(sc) + lift;
+      if (s >= sc - half && s <= sc + half) return h0;
+      const ha = at(a), hb = at(b);
+      return s < sc - half ? ha + (h0 - ha) * (s - a) / ramp : h0 + (hb - h0) * (s - sc - half) / ramp;
+    });
   }
   /** The smooth carriageway height at route metre s, offset d (positive to the right of travel). */
   return (s, d) => {
     const f = Math.max(0, Math.min(n - 1, s - s0)), i = Math.min(n - 2, Math.floor(f)), t = f - i;
-    return c[i] + (c[i + 1] - c[i]) * t + d * (m[i] + (m[i + 1] - m[i]) * t);
+    return c(i) + (c(i + 1) - c(i)) * t + d * (m(i) + (m(i + 1) - m(i)) * t);
   };
 }
 
@@ -280,6 +289,7 @@ export function gradeCourse(world, route, options = {}) {
     const half = route.street(near.s).width / 2, edge = Math.abs(near.d) - half;
     // (a wider kerb only on the metres `kerbSpan` names, when given: race/hills.mjs)
     const kerb = !options.kerbSpan || (near.s >= options.kerbSpan[0] && near.s <= options.kerbSpan[1]) ? kerbAll : GRADE.kerb, wide = kerb - GRADE.kerb;
+    if (!(edge <= kerb || edge < wide + GRADE.fill + GRADE.fade)) return null; // (before the ground is asked: that would lay the tile)
     const before = ground(x, z);
     let target = null;
     if (edge <= kerb) target = profile(near.s, Math.sign(near.d) * Math.min(Math.abs(near.d), half + GRADE.kerb));

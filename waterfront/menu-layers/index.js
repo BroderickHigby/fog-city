@@ -68,6 +68,10 @@ const CSS = `
 #options .ml-quit p { margin: 0; color: #f7efde; font-size: 15px; line-height: 1.45; }
 #options .ml-quit .ml-quit-go { color: #16272b; background: var(--gold, #f7c774); border-color: #ffe2a8; font-weight: 800; justify-content: center; }
 #options .ml-quit .ml-quit-stay { justify-content: center; }
+#options .ml-quit .ml-quit-ways { display: grid; gap: 8px; }
+#options .ml-quit .ml-quit-ways[hidden] { display: none; }
+#options .ml-quit .ml-quit-strava { justify-content: center; }
+#options .ml-quit .ml-quit-upload { color: var(--gold, #f7c774); font-size: 14px; font-weight: 700; text-align: center; }
 #options .ml-quit .ml-quit-note { min-height: 1.2em; color: var(--gold, #f7c774); font: 13px/1.4 Menlo, monospace; }
 @media (max-width: 640px) {
   #options.ml { grid-template-columns: 1fr; left: 12px; right: 12px; transform: none; width: auto; }
@@ -145,7 +149,13 @@ export function attachMenuLayers({ $ = (id) => document.getElementById(id), trai
   const go = el('button', { type: 'button', className: 'ml-quit-go', textContent: 'Quit' });
   const stay = el('button', { type: 'button', className: 'ml-quit-stay', textContent: 'Keep driving' });
   const note = el('p', { className: 'ml-quit-note', role: 'status' });
-  const quitBox = el('section', { className: 'ml-quit opt-group', hidden: true, ariaLabel: 'Quit' }, quitTitle, quitLine, go, stay, note);
+  // (a ride waiting for Strava: both ways to get it there, owner 2026-12-30 at the save-ride step, "so fix Strava")
+  const rideConnect = el('button', { type: 'button', className: 'ml-quit-strava', textContent: 'Connect Strava now' });
+  const rideFile = el('button', { type: 'button', className: 'ml-quit-strava', textContent: 'Save this ride as a file' });
+  const rideUpload = el('a', { className: 'ml-quit-upload', href: 'https://www.strava.com/upload/select', target: '_blank', rel: 'noopener noreferrer',
+    textContent: 'Then upload the file at strava.com/upload' });
+  const rideWays = el('div', { className: 'ml-quit-ways', hidden: true }, rideConnect, rideFile, rideUpload);
+  const quitBox = el('section', { className: 'ml-quit opt-group', hidden: true, ariaLabel: 'Quit' }, quitTitle, quitLine, rideWays, go, stay, note);
   options.prepend(head, bumpers, tabs, quitBox);
 
   // ------------------------------------------------------------ which part is in which tab
@@ -279,7 +289,26 @@ export function attachMenuLayers({ $ = (id) => document.getElementById(id), trai
   function fillQuit() {
     const plan = quitPlan(ride(), device ?? holding());
     quitTitle.textContent = plan.title; quitLine.textContent = plan.line; capped(go, plan.go, device ?? holding()); capped(stay, plan.stay, device ?? holding());
+    const r = ride();
+    rideWays.hidden = !(r?.recording && !r.connected);
+    rideConnect.hidden = !trainer?.connectStrava;
+    rideFile.hidden = !trainer?.downloadRide;
   }
+  rideConnect.onclick = async () => {
+    // (no Strava app known yet: the Trainer tab's Strava setup takes over, strava-setup.mjs)
+    const r = await trainer.connectStrava();
+    if (r === 'ready') { rideConnect.textContent = 'Sign in to Strava now'; note.textContent = 'Strava is ready. Press “Sign in to Strava now”.'; rideConnect.focus(); return; }
+    if (r === 'blocked') { note.textContent = 'The browser blocked Strava’s window. Allow pop-ups for this site, then press again.'; return; }
+    rideConnect.textContent = 'Connect Strava now';
+    if (r !== false) { note.textContent = 'Sign in to Strava in the new window. The ride goes there once it connects.'; return; }
+    openQuit(false);
+    show('trainer');
+    const own = document.getElementById('strava-own');
+    if (own) { own.open = true; own.scrollIntoView?.({ block: 'center' }); document.getElementById('strava-menu-open')?.focus({ preventScroll: true }); }
+  };
+  rideFile.onclick = () => {
+    note.textContent = trainer.downloadRide('current') ? 'Saved to your Downloads. Upload it at strava.com/upload.' : 'There is no ride to save yet.';
+  };
   function openQuit(open) {
     if (quitting) return;
     confirming = open;

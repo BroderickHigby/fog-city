@@ -7,7 +7,7 @@ import { gradedSource } from '../marine-drive/index.mjs';
 import { somaSource } from '../soma-streets/grade.mjs';
 import { bryantShare, bryantSource } from '../bay-bridge/bryant-grade.mjs';
 import { unpackStations } from './pack.mjs';
-import { LEVEL_M, indexStations, levelHeights, onLattice } from './surface.mjs';
+import { LEVEL_M, indexStations, levelHeights, onLattice, shares } from './surface.mjs';
 import { STATIONS } from './stations.mjs';
 import { gradeHighway, gradesTile } from '../highway/index.mjs';
 
@@ -76,8 +76,15 @@ function levelOf(field) {
   level.asked = true;
   return level;
 }
-/** How much of each height a level street decides (surface.mjs levelHeights), or null on a ground that has a finer lattice of its own. */
-export const levelShare = field => levelOf(field).share;
+/** How much of each height a level street decides (surface.mjs levelHeights), or null on a ground that has a finer lattice of its own. It does not lay the tile: a race
+ * course asks this first, and most courses run on streets that are level from end to end. */
+export function levelShare(field) {
+  if (field.level?.heights) return levelOf(field).share;
+  if (field.cellSizeM < LEVEL_M) return null;
+  if (!shared.has(field)) { const { id, streets } = sources.get(field); shared.set(field, shares(streets.of(id) ?? [], field.x0 / 500, field.z0 / 500)); }
+  return shared.get(field);
+}
+const shared = new Map(); // (field -> its share, asked before it was laid; restLevels lets go all of them)
 
 function lay({ x0, z0, nx: n, cellSizeM: M }, { id, streets, from: ground }) {
   const { heights, sizes, share } = levelHeights(streets.of(id) ?? [], x0 / 500, z0 / 500, (x, z) => heightOnField(ground, x, z), ground);
@@ -123,8 +130,8 @@ const slots = {
 
 const written = new Set(); // fields with a list of their own that restLevels may let go
 function ownHeights() {
-  // (a copy, { ...field }, reads the shared list as a plain one, also when stillLevel has marked it)
-  if (!Object.getOwnPropertyDescriptor(this, 'heights').get) { this.ownHeights = undefined; this.heights = this.heights.slice(); return; }
+  // (a copy, { ...field }: it took the shared list along. It may be in `sources` as well, stillLevel, so ask the copy itself: only a field of levelTile has `own`)
+  if (!Object.hasOwn(this, 'own')) { this.ownHeights = undefined; this.heights = this.heights.slice(); return; }
   if (this.own !== null) return;
   if (this.changes === null) { this.own = levelOf(this).heights.slice(); written.add(this); } else writeAgain(this);
   this.asked = true;
@@ -149,6 +156,7 @@ function keepChanges(field) {
 /** Lets go the lists that nobody asked for since the last call, and tells how many. (`most`: so many written ones a call; one whose laid ground is gone already counts for all of them.) */
 export function restLevels(most = 3) {
   const before = stats.rested;
+  shared.clear();
   let left = most;
   for (const field of written) {
     const { level } = field;

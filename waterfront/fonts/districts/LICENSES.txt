@@ -4,7 +4,7 @@ Each file holds only the letters of one name and has a name of its own.
 bayview-hunters-point.woff2: Saira Stencil One. Copyright 2019 The Saira Stencil Project Authors (https://github.com/Omnibus-Type/Saira/SairaStencil) SIL Open Font License 1.1.
 bernal-heights.woff2: Caveat Brush. Copyright 2015 Google Inc. All Rights Reserved. SIL Open Font License 1.1.
 castro-upper-market.woff2: Limelight. Copyright (c) 2011 by Sorkin Type Co (www.sorkintype.com), SIL Open Font License 1.1.
-chinatown.woff2: Ma Shan Zheng. Copyright 2018 The Ma Shan Zheng Project Authors (https://github.com/googlefonts/mashanzheng) SIL Open Font License 1.1.
+chinatown.woff2: LXGW WenKai TC. Copyright 2024 The LXGW WenKai Project Authors (https://github.com/lxgw/LxgwWenkaiTC) SIL Open Font License 1.1.
 excelsior.woff2: Lilita One. Copyright (c) 2011 Juan Montoreano (juan@remolacha.biz), SIL Open Font License 1.1.
 financial-district-south-beach.woff2: Cinzel. Copyright 2020 The Cinzel Project Authors (https://github.com/NDISCOVER/Cinzel) SIL Open Font License 1.1.
 glen-park.woff2: Amarante. Copyright (c) 2012 by Sorkin Type Co (www.sorkintype.com), with Reserved Font Name "Amarante". SIL Open Font License 1.1.
