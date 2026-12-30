@@ -416,8 +416,8 @@ test('the work on the map tells the speed of the device, whichever map it was an
 test('the picture stays for the way ahead as long as the model takes it', () => assert.equal(LISTED.by, MADE_BY_MS / 1000));
 
 test('the picture stays for all of the list until its limit, for what the drive shows first in any case', () => {
-  const at = (t, making) => {
-    const model = createLoadProgress({ first: 1.5e6, late: 1.9e6 }, { cpu: 1.3, firstVisit: true, mapDone: 1 }), files = { files: 0, done: { files: 560, programs: 300 }, programs: 2, whole: true };
+  const at = (t, making, whole = true) => {
+    const model = createLoadProgress({ first: 1.5e6, late: 1.9e6 }, { cpu: 1.3, firstVisit: true, mapDone: 1 }), files = { files: 0, done: { files: 560, programs: 300 }, programs: 2, whole };
     for (const [name, when] of Object.entries({ world: -1.6, streets: -.3, city: .4, built: .9, playable: 1.2 })) model.mark(name, when);
     model.left(files, 1.3); model.left(files, t - 1.5); model.left(files, t); model.making(making, t);
     return model.eta(t);
@@ -425,7 +425,10 @@ test('the picture stays for all of the list until its limit, for what the drive 
   // (by the Ferry Building, pressed at once: 1.9 s of programs are left after 5.1 s, and the picture goes 2.2 s later: the page asks for them beside its own work)
   assert.ok(Math.abs(at(5.1, [.33, 1.88]) - 2.2) < .5, `${at(5.1, [.33, 1.88]).toFixed(1)} s for all of the list`);
   assert.ok(Math.abs(at(4.6, [.2, 9]) - 4.5) < .3, `${at(4.6, [.2, 9]).toFixed(1)} s: not after its limit`);
-  assert.ok(Math.abs(at(8.8, [2, 5]) - (2 * LISTED.slower + LISTED.after)) < .1, `${at(8.8, [2, 5]).toFixed(1)} s: for those of the drive it stays`);
+  assert.ok(Math.abs(at(8.8, [2, 5]) - (2 * LISTED.found + LISTED.after)) < .1, `${at(8.8, [2, 5]).toFixed(1)} s: for those of the drive it stays`);
+  // (while the page still finds more for the picture, its programs take longer than the list says; once it has them all, shorter)
+  assert.ok(LISTED.found < LISTED.slower && at(3, [4, 4], false) > 4 * LISTED.slower, `${at(3, [4, 4], false).toFixed(1)} s while more is found`);
+  assert.ok(Math.abs(at(3, [4, 4]) - (4 * LISTED.found + LISTED.after)) < .1, `${at(3, [4, 4]).toFixed(1)} s with everything found`);
   assert.ok(at(8.8, [0, 0]) < .8, 'all are made');
 });
 
