@@ -240,6 +240,21 @@ export function* crowdSteps(route,world,curbs,options={}){
   }
   const surface=makeSurface(world,curbs,options.curbTop,options.apronHeight,options.deckHeight);
   const state={tick:0,busy:!!options.busy,lively:!!options.lively,tumble:!!options.tumble,others:[],riderReady:options.riderReady,doorMove:options.doorMove??null,people,tracks,tents,pigeons,passenger:null,fareKey:null,prevCar:null,stats:{dodges:0,overrides:0,waits:0,minClear:Infinity,knocked:0,leaps:0},surface,onRoad:options.onRoad??null,route,world,curbs,traffic:options.traffic??[],standing:options.standing??(()=>[]),crossing:[]};
+  /** Move a walker by (dx, dz) m and keep it: a walker's place is its spot along its lane (s) and across
+   * it (u), and every tick sets x and z from those, so a push written only to x and z is gone by the next
+   * tick (#815: people kept apart that way were pulled back into each other). On a crossing or in a
+   * dodge x and z are set from those instead, and this does nothing (false). */
+  state.nudge=(w,dx,dz)=>{
+    const track=w.track>=0?tracks[w.track]:null;
+    if(!track||w.dodge||w.mode==='cross'||!Number.isFinite(w.s)||!Number.isFinite(w.u))return false;
+    framePoint(track.frame,w.s,w.u,tmp2);
+    const du=dx*tmp2.nx+dz*tmp2.nz;
+    // (the line it steers to moves with it: else it steers straight back into whoever it was moved off,
+    // a tug of war seen as a wobble; the next pick of a line still sees everyone near)
+    w.u+=du;w.s+=dx*tmp2.tx+dz*tmp2.tz;if(w.uLine!==undefined)w.uLine+=du;
+    framePoint(track.frame,w.s,w.u,tmp2);w.x=tmp2.x;w.z=tmp2.z;
+    return true;
+  };
   for(const w of people){
     // Nobody starts inside a prop or a stall: walkers step along their run until clear.
     if(w.id%50===49)yield;
