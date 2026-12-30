@@ -2,10 +2,11 @@ import {beachSandTexture} from './sand-detail.js';
 // Crissy Field and Marina Green: the photographed open ground (surfaces.json, SOURCES.md) and
 // the grass on it.
 //
-// Each site is one mesh on the city's 10 m ground lattice, 4.5 cm above the drawn city ground,
-// textured with its NAIP orthophoto crop. The crop's alpha is the traced outline, so the city
-// ground shows only outside it. Where the outlines and the photograph agree that turf grows
-// (turf.mjs), the ground shader adds the photographed blade scan at two scales, patchy growth,
+// Each site is one mesh on the city's 10 m ground lattice, finer where a street is cut into the
+// ground (patch.mjs), 4.5 cm above the drawn city ground, textured with its NAIP orthophoto crop.
+// The crop's alpha is the traced outline, so the city ground shows only outside it. Where the
+// outlines and the photograph agree that turf grows (turf.mjs), the ground shader adds the
+// photographed blade scan at two scales, patchy growth,
 // the lighter blade sides seen at grazing angles, and shade between the blades near the cab.
 // High frequencies fade by the screen size of a pixel, not by distance, so nothing shimmers.
 // Near the cab, blades.js draws the same turf as instanced blades.
@@ -15,6 +16,7 @@ import clearance from './turf.json' with { type: 'json' };
 import { pointInPolygon } from '../../src/sim/world.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { turfRaster, turfRasterSteps } from './turf.mjs';
+import { patchSteps, patchTop } from './patch.mjs';
 import { phase } from '../air-perf/ready.js';
 import { createBladeField } from './blades.js';
 import { createParkBlades } from './park-blades.js';
@@ -33,33 +35,16 @@ const surfaces = [...coastal, ...upperFort, ...fortMason, campus];
 import {fieldFurniture,fieldPaint} from './washington-field.js';
 import campusPhoto from './washington-campus.webp?url';
 const photos = { west, marina, 'washington-campus':campusPhoto, 'upper-fort-mason':upperPhoto, 'great-meadow': meadow };
-const CELL = 10;
 
 function* groundPatchSteps({ bounds, areas }, height) {
-  const [x0, z0, x1, z1] = bounds;
-  const left = Math.floor(x0 / CELL) * CELL, top = Math.floor(z0 / CELL) * CELL;
-  const nx = Math.ceil((x1 - left) / CELL) + 1, nz = Math.ceil((z1 - top) / CELL) + 1;
-  const xyz = [], uv = [], indices = [], turf = [], sand = [];
-  const beaches = areas.filter(area=>area.kind==='sand');
-  const meadows = areas.filter((area) => area.kind === 'meadow');
-  for (let iz = 0; iz < nz; iz++) {
-    if (iz % 4 === 3) yield;
-    for (let ix = 0; ix < nx; ix++) {
-      const x = left + ix * CELL, z = top + iz * CELL;
-      sand.push(beaches.some(a=>pointInPolygon(x,z,a.ring)) ? 1 : 0);
-      turf.push(meadows.some((a) => pointInPolygon(x, z, a.ring) && !a.holes?.some(h=>pointInPolygon(x,z,h))) ? 1 : 0);
-      xyz.push(x, height(x, z) + 0.045, z);
-      uv.push((x - x0) / (x1 - x0), 1 - (z - z0) / (z1 - z0));
-      if (ix + 1 < nx && iz + 1 < nz) {
-        // Same diagonal as heightOnField and the San Francisco terrain mesh.
-        const a = iz * nx + ix;
-        indices.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1);
-      }
-    }
-  }
+  const beaches = areas.filter((area) => area.kind === 'sand'), meadows = areas.filter((area) => area.kind === 'meadow');
+  const { xyz, uv, turf, sand, indices } = yield* patchSteps(bounds, height, (x, z) => [
+    meadows.some((a) => pointInPolygon(x, z, a.ring) && !a.holes?.some((h) => pointInPolygon(x, z, h))) ? 1 : 0,
+    beaches.some((a) => pointInPolygon(x, z, a.ring)) ? 1 : 0,
+  ]);
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute(xyz, 3));
-  g.setAttribute('sandMask', new T.Float32BufferAttribute(sand,1));
+  g.setAttribute('sandMask', new T.Float32BufferAttribute(sand, 1));
   g.setAttribute('turf', new T.Float32BufferAttribute(turf, 1));
   g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
   g.setIndex(indices);
@@ -194,6 +179,8 @@ export function createCoastalGround(scene, ground, renderer, bikeClearance=[]) {
       raster.ground=height;
       field.addSite(raster);
     },
+    /** How high it is drawn at a point (also before its photographs are in), or -Infinity where none of it lies. */
+    top: patchTop(surfaces, ground),
     update,
     info: () => sites.filter((s) => s.mesh?.visible).map((s) => s.spec.id),
     /** Blade field counters: tufts drawn, chunks cached and built, capacity and radius. */
