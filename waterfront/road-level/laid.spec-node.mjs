@@ -36,10 +36,11 @@ test('who writes into a height gets a list of his own: the other city keeps the 
   setHeight(copy, at, 1);
   assert.equal(copy.heights[at], 1);
   assert.deepEqual(Array.from(drawn.heights), was);
-  // (also a copy that counts as level still: Pier 39's tile gets new water, and a race course grades it. Each city built in the same page drifted by some centimeters)
-  const wet = stillLevel({ ground: drawn }, { ground: { ...drawn, water: [] } }).ground;
-  setHeight(wet, at, 2);
-  assert.equal(wet.heights[at], 2);
+  // (and a copy that counts as level still, as a tile with a new shore line does, too: a race course grades it)
+  const level = stillLevel({ ground: drawn }, { ground: { ...drawn } }).ground;
+  assert.ok(levelSource(level));
+  setHeight(level, at, 2);
+  assert.equal(level.heights[at], 2);
   assert.deepEqual(Array.from(drawn.heights), was);
   // (the small triangles of the drawn city are its own)
   const sizes = Array.from(driven.sizes);

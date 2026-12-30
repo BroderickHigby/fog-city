@@ -132,8 +132,8 @@ export function levelHeights(stations, tx, tz, old, field = null) {
  * Most of a street is flat enough for larger triangles. Cells that lie within FLAT of two 10 m triangles (or
  * else two of 5 m) are put exactly on them, and those that hardly moved go back to the old ground, so
  * that the drawn mesh and the driven ground stay the same with a third of the triangles. Returns the
- * side of each 5 m cell's triangles in lattice steps: 4, 2 or 1. The rim of a tile stays as it is: the next
- * tile has the same heights there.
+ * side of each 5 m cell's triangles in lattice steps: 4, 2 or 1. On the rim of a tile only the rim's own
+ * heights decide (straighten): the next tile has the same ones, and the two must go on meeting.
  */
 const FLAT = .02;
 export const HALVES = (NODES - 1) / 2;
@@ -155,15 +155,28 @@ function giveBack(h, base, at) {
   for (let q = 0; q <= PER; q++) for (let p = 0, j = at + q * NODES; p <= PER; p++, j++) if (!(Math.abs(h[j] - base[j]) < FLAT)) return;
   for (let q = 0; q <= PER; q++) for (let p = 0, j = at + q * NODES; p <= PER; p++, j++) h[j] = base[j];
 }
+/** The rim of a tile in pieces of 10 m: a piece that lies within FLAT of a straight line is put on it. The next tile has the same heights there, so it does the same. */
+function straighten(h, straight) {
+  for (let side = 0; side < 4; side++) for (let q = 0; q + PER < NODES; q += PER) {
+    const step = side < 2 ? 1 : NODES, at = (side === 0 ? 0 : side === 1 ? (NODES - 1) * NODES : side === 2 ? 0 : NODES - 1) + q * step, a = h[at], b = h[at + PER * step];
+    let ok = true;
+    for (let p = 1; p < PER; p++) if (!(Math.abs(a + (b - a) * p / PER - h[at + p * step]) < FLAT)) ok = false;
+    if (ok) for (let p = 1; p < PER; p++) h[at + p * step] = a + (b - a) * p / PER;
+    straight[side * (NODES - 1) / PER + q / PER] = ok ? 1 : 0;
+  }
+}
+const straight = new Uint8Array(4 * (NODES - 1) / PER);
 // (the squares one after the other, in this order: neighbors share the nodes of their rims)
 export function flatten(h, base) {
-  const sizes = new Uint8Array(HALVES * HALVES).fill(1);
+  const sizes = new Uint8Array(HALVES * HALVES).fill(1), last = NODES - 1 - PER, m = (NODES - 1) / PER;
   for (let k = 4; k < NODES - 5; k += 4) for (let i = 4; i < NODES - 5; i += 4) giveBack(h, base, k * NODES + i);
-  for (let k = 4; k < NODES - 5; k += 4) for (let i = 4; i < NODES - 5; i += 4) if (lay(h, k * NODES + i, 4)) {
+  straighten(h, straight);
+  const onLine = (k, i) => (k > 0 || straight[i / PER]) && (k < last || straight[m + i / PER]) && (i > 0 || straight[2 * m + k / PER]) && (i < last || straight[3 * m + k / PER]);
+  for (let k = 0; k <= last; k += 4) for (let i = 0; i <= last; i += 4) if (onLine(k, i) && lay(h, k * NODES + i, 4)) {
     const c = k / 2 * HALVES + i / 2;
     sizes[c] = sizes[c + 1] = sizes[c + HALVES] = sizes[c + HALVES + 1] = 4;
   }
-  for (let k = 4; k < NODES - 5; k += 4) for (let i = 4; i < NODES - 5; i += 4) for (let q = 0; q < 4; q += 2) for (let p = 0; p < 4; p += 2) {
+  for (let k = 0; k <= last; k += 4) for (let i = 0; i <= last; i += 4) if (onLine(k, i)) for (let q = 0; q < 4; q += 2) for (let p = 0; p < 4; p += 2) {
     const c = (k + q) / 2 * HALVES + (i + p) / 2;
     if (sizes[c] === 1 && lay(h, (k + q) * NODES + i + p, 2)) sizes[c] = 2;
   }

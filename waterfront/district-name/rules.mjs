@@ -9,7 +9,7 @@ export const DISTRICT = {
 
 // The city's own list of districts (public/tiles/sf/districts.json) in the words people here use.
 const LOCAL = {
-  'Bayview Hunters Point': 'The Bayview', 'Castro/Upper Market': 'The Castro', 'Excelsior': 'The Excelsior', 'Financial District/South Beach': 'Financial District',
+  'Bayview Hunters Point': 'The Bayview', 'Chinatown': 'Chinatown 華埠', 'Castro/Upper Market': 'The Castro', 'Excelsior': 'The Excelsior', 'Financial District/South Beach': 'Financial District',
   'Haight Ashbury': 'Haight-Ashbury', 'Lone Mountain/USF': 'Lone Mountain', 'Marina': 'The Marina', 'Mission': 'The Mission', 'Oceanview/Merced/Ingleside': 'Ingleside',
   'Presidio': 'The Presidio', 'Seacliff': 'Sea Cliff', 'South of Market': 'SoMa', 'Sunset/Parkside': 'The Sunset', 'Tenderloin': 'The Tenderloin', 'West of Twin Peaks': 'West Portal',
 };
