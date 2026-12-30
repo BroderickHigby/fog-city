@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { barChips, barNames, firstCap } from './bar.mjs';
 import { ROWS, row } from '../controls/bindings.mjs';
 
-const drive = { show: true, onFoot: false, race: false, rockets: false, gun: false, trainer: false, gears: false, gunLine: '' };
+const drive = { show: true, onFoot: false, race: false, rockets: false, gun: false, reloads: true, trainer: false, gears: false, gunLine: '' };
 const text = (chips) => chips.map((c) => (c.cap ? c.cap + ' ' + c.label : c.label)).join(' · ');
 
 test('firstCap takes the first key of a binding', () => {
@@ -35,6 +35,11 @@ test('a gun out: shoot, reload and put away, in the car and on foot; the gun lin
   assert.equal(text(barChips({ ...drive, gun: true }, 'pad')), 'RT Gas · LT Brake · RB Drift · A Boost · LB Shoot · X Reload · D-pad ↓ Put away · Y Get out');
   assert.equal(text(barChips({ ...drive, gun: true, gunLine: 'D-pad ↓Put it away' }, 'pad')), 'RT Gas · LT Brake · RB Drift · A Boost · LB Shoot · X Reload · Y Get out');
   assert.equal(text(barChips({ ...drive, onFoot: true, gun: true, gunLine: 'XReload' }, 'pad')), 'RT Aim · RT Shoot · D-pad ↓ Put away · Y Get in');
+});
+
+test('a gun that does not reload (pistol, shotgun): no Reload chip', () => {
+  assert.equal(text(barChips({ ...drive, gun: true, reloads: false }, 'keys')), 'W Gas · S Brake · Space Drift · Shift Boost · Click Shoot · F Get out');
+  assert.equal(text(barChips({ ...drive, onFoot: true, gun: true, reloads: false }, 'pad')), 'RT Aim · RT Shoot · D-pad ↓ Put away · Y Get in');
 });
 
 test('on foot: walk, jump, run and get in', () => {

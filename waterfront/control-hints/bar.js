@@ -67,10 +67,10 @@ export function createControlBar({ parent = globalThis.document?.body } = {}) {
       if (--adoptAt <= 0) { adoptAt = 60; adopt(); }
       const g = el.querySelector('#gun-hint');
       const gunLine = g && !g.hidden ? g.textContent : '';
-      const chips = barChips({ ...s, gunLine }, device), key = chips.map((c) => c.id + ':' + c.cap).join(' ') + '|' + device + '|' + Boolean(gunLine);
+      const chips = barChips({ ...s, gunLine }, device), key = chips.map((c) => c.id + ':' + c.cap).join(' ') + '|' + device + '|' + Boolean(s.show && gunLine);
       if (key !== lastKey) {
         lastKey = key; shownChips = chips;
-        const on = chips.length > 0 || Boolean(gunLine); // (the gun's line shows on its own on a touch screen, as it did at the top left)
+        const on = chips.length > 0 || (Boolean(s.show) && Boolean(gunLine)); // (the gun's line shows on its own on a touch screen, as it did at the top left)
         if (el.hidden === on) { el.hidden = !on; doc.body.classList.toggle('control-bar-on', on); }
         chipsBox.textContent = '';
         for (const c of chips) {
