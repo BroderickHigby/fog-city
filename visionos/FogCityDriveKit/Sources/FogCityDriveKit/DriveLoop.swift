@@ -551,7 +551,7 @@ public final class DriveLoop {
     /// What VoiceOver was last told: when the turn line last showed (on the clock of seconds driven)
     /// and whether its brake call was said, the way back showing, and the NOS hint's line.
     private var turnSeen: Double?
-    private var turnMetres = 0
+    private var turnMetres = 0.0
     private var saidBrake = false
     private var saidBack = false
     private var saidHint: String?
@@ -596,6 +596,24 @@ public final class DriveLoop {
         let side = turn.angle < 0 ? "Left" : "Right"
         let rest = String(turn.text.dropFirst("Brake · ".count))
         return speech("Brake · \(side) · \(rest)")
+    }
+
+    /// The distance a dashboard line names, in metres: the game words it in feet, then miles
+    /// (waterfront/units.mjs distanceText: "450 ft", "0.1 mi", "1,250 ft"), and in metres before the
+    /// Dec 24 game ("160 m"); 0 for a line with none.
+    public static func metres(inLine line: String) -> Double {
+        let words = line.split(separator: " ")
+        for (i, word) in words.enumerated() where i > 0 {
+            let factor: Double
+            switch word {
+            case "ft": factor = 0.3048
+            case "mi": factor = 1609.344
+            case "m": factor = 1
+            default: continue
+            }
+            if let value = Double(words[i - 1].replacingOccurrences(of: ",", with: "")) { return value * factor }
+        }
+        return 0
     }
 
     /// The wait at a red light as it is spoken: the dashboard's "Green in 12 s" with its unit said whole.
@@ -1134,9 +1152,9 @@ public final class DriveLoop {
             // What VoiceOver hears of the dashboard: a line when it first shows, not each time it counts down.
             if let turn = fresh.race?.turn {
                 // (a new turn's line, with its side: the first after more than two seconds without one,
-                // or one whose metres jump back up, the next turn taking over from the last with no gap
+                // or one whose distance jumps back up, the next turn taking over from the last with no gap
                 // between them; and, later in the same turn, its brake call as the dashboard words it)
-                let metres = Int(turn.text.filter(\.isNumber)) ?? 0
+                let metres = DriveLoop.metres(inLine: turn.text)
                 let new = (turnSeen.map { driven - $0 > 2 } ?? true) || metres > turnMetres
                 if new {
                     spoken.append(DriveLoop.speech(turn: turn))

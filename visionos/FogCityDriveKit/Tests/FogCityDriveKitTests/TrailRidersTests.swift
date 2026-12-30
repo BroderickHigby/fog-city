@@ -178,7 +178,10 @@ final class TrailRidersTests: XCTestCase {
         }
     }
 
-    func testTheDriveTakesTheRecordAndDrawsNoBikesAtTheFerryBuilding() throws {
+    /// By the Ferry Building the bikes drawn are the northbound Embarcadero's bike lane riders (ids from
+    /// 100: marina-trail/lane.mjs createLaneRiders, which main.js hands the trail's view since the Dec 29
+    /// game), never the Marina trail's 26, kilometres off, nor its kite fliers.
+    func testTheDriveTakesTheRecordAndDrawsOnlyTheBikeLanesRidersAtTheFerryBuilding() throws {
         let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice)
         XCTAssertTrue(core.trailBikes().isEmpty)
         XCTAssertTrue(core.trailKitePoses().isEmpty)
@@ -189,7 +192,7 @@ final class TrailRidersTests: XCTestCase {
         XCTAssertTrue(loop.standing().trailBikes.isEmpty)
         for _ in 0..<30 {
             let out = loop.update(dt: 1.0 / 90, inputs: DriveLoop.Inputs())
-            XCTAssertTrue(out.trailBikes.isEmpty, "the trail is kilometres off")
+            XCTAssertTrue(out.trailBikes.allSatisfy { $0.rider >= 100 }, "the trail is kilometres off: \(out.trailBikes.map(\.rider))")
             XCTAssertTrue(out.trailKites.isEmpty, "and its kite fliers too")
         }
     }

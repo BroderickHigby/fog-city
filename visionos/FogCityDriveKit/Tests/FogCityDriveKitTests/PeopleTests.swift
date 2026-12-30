@@ -204,9 +204,10 @@ final class PeopleTests: XCTestCase {
         let dt = core.info.dt
         var step = loop.standing()
         for _ in 0..<600 { step = loop.advance(dt: dt, inputs: inputs, pace: .tick(away: false)) }
-        XCTAssertEqual(step.frame.speed, 13.26, accuracy: 0.05, "under way at the middle pace")
-        // (the two engines have driven the same ten seconds: then the numbers below are Node's to the tick)
-        let exact = abs(step.frame.speed - 13.260778957414253) < 1e-9 && core.peopleDigest() == 2_654_727_296
+        XCTAssertEqual(step.frame.speed, 13.33, accuracy: 0.05, "under way at the middle pace")
+        // (the two engines have driven the same ten seconds: then the numbers below are Node's to the tick;
+        // visionos/.scratch/kit/cab-stands.mjs replays these calls in Node)
+        let exact = abs(step.frame.speed - 13.330798553584223) < 1e-9 && core.peopleDigest() == 2_297_831_761
         let hits = step.frame[.hits]
         // 30 m on in the cab's lane; put among those crossing before each tick, as the crowd's own
         // step leaves its list for the next tick's cab and traffic
@@ -234,7 +235,7 @@ final class PeopleTests: XCTestCase {
         }
         let stoodAt = try XCTUnwrap(first, "the cab stood for them")
         // (crosswalks.mjs pedestrianSpeedLimit: the cab stops 2.1 m short of them, nose first)
-        XCTAssertEqual(nearest, 4.57, accuracy: 0.1, "the cab's middle from them")
+        XCTAssertEqual(nearest, 4.56, accuracy: 0.1, "the cab's middle from them")
         XCTAssertEqual(step.frame[.hits], hits, "and touched nothing")
         XCTAssertTrue(stoodAt > 200 && stoodAt < 330, "\(stoodAt)")
 
@@ -247,9 +248,9 @@ final class PeopleTests: XCTestCase {
         XCTAssertNotNil(moving, "and drives on once they have crossed")
         print("the cab stood for someone crossing from tick \(stoodAt) of their crossing, \(String(format: "%.3f", nearest)) m from them, and drove on \(moving ?? -1) ticks after they had crossed; \(exact ? "the drive is Node's" : "the drive left Node's")")
         if exact {
-            XCTAssertEqual(stoodAt, 262)
-            XCTAssertEqual(nearest, 4.571523446468561, accuracy: 1e-9)
-            XCTAssertEqual(moving, 56)
+            XCTAssertEqual(stoodAt, 261)
+            XCTAssertEqual(nearest, 4.563731528199169, accuracy: 1e-9)
+            XCTAssertEqual(moving, 31)
         }
     }
 

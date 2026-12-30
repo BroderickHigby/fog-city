@@ -52,9 +52,19 @@ final class ParkRideTests: XCTestCase {
         inputs.assist.moving = true
         var park: DriveEvent?, booked: DriveEvent?, note: FinishNote?, noteAt: Double?
         var hiddenUnderNote = true, arrow: FareText.GoalArrow?, arrowAt: Double?
+        var told: [String] = [], lastTypes: [String] = []
         for _ in 0..<Int(220.0 / Self.display) {
             let out = loop.update(dt: Self.display, inputs: inputs)
+            // (what led up to an end card or a new race, said once, for the log)
+            let types = out.events.map(\.type).filter { ["finish", "leave", "park", "fare", "race-end", "count-restart"].contains($0) }
+            if !types.isEmpty { lastTypes = Array((lastTypes + types).suffix(12)) }
+            if (out.phase == .finished || out.restarted), told.count < 2 {
+                let f = loop.core.frame
+                told.append("t \(String(format: "%.2f", loop.time)) s: phase \(out.phase), restarted \(out.restarted), race \(loop.core.race != nil), shift \(loop.core.shift != nil), finished \(f.finished), speed \(String(format: "%.2f", f.speed)), race phase \(f.racePhase), routeS \(String(format: "%.1f", f.routeS)), park \(park != nil), events before \(lastTypes)")
+                print("park ride: \(told.last ?? "")")
+            }
             XCTAssertNotEqual(out.phase, .finished, "no end card while the ride is on")
+            XCTAssertFalse(out.restarted, "the drive is not begun again")
             // (the arrow is for the player's own hands on the wheel: the guided cab, the assisted drive among
             // the street's traffic, has none, fare-session.mjs goalArrow `tour`; so the player takes the wheel,
             // the touch controls with nothing held, once the ride is booked)

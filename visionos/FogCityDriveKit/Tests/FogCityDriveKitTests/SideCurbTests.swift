@@ -60,13 +60,14 @@ final class SideCurbTests: XCTestCase {
         }
         XCTAssertNil(core.lastScriptError)
         print("side kerbs: \(changed.count) frames changed; \(view.shown.count) chunks up after 30 s")
-        XCTAssertEqual(changed.count, 81)
-        XCTAssertEqual(changed.prefix(6).map(\.tick), [90, 103, 142, 152, 174, 295])
-        XCTAssertEqual(changed.prefix(6).map(\.show), [0, 1, 1, 1, 0, 0])
-        XCTAssertEqual(changed.prefix(6).map(\.hide), [1, 0, 0, 0, 1, 1])
+        // (visionos/.scratch/kit/side-curbs.mjs replays these calls in Node: the same numbers)
+        XCTAssertEqual(changed.count, 79)
+        XCTAssertEqual(changed.prefix(6).map(\.tick), [114, 122, 146, 255, 269, 331])
+        XCTAssertEqual(changed.prefix(6).map(\.show), [1, 1, 0, 0, 1, 0])
+        XCTAssertEqual(changed.prefix(6).map(\.hide), [0, 0, 1, 1, 0, 1])
         XCTAssertEqual(view.shown.sorted().map(SideCurbView.key),
                        ["-6,-5", "-6,-4", "-6,-3", "-6,-2", "-5,-6", "-5,-5", "-5,-4", "-5,-3", "-5,-2", "-4,-6", "-4,-5", "-4,-4", "-4,-3", "-4,-2",
-                        "-3,-6", "-3,-5", "-3,-4", "-3,-3", "-3,-2", "-2,-6", "-2,-5", "-2,-4", "-2,-3", "-2,-2", "-1,-5", "-1,-4", "-1,-3"])
+                        "-3,-6", "-3,-5", "-3,-4", "-3,-3", "-3,-2", "-2,-6", "-2,-5", "-2,-4", "-2,-3", "-2,-2", "-1,-5", "-1,-4"])
     }
 
     /// The scene draws every chunk the stream can put up along the course that has kerbs, one node
@@ -79,19 +80,22 @@ final class SideCurbTests: XCTestCase {
         XCTAssertEqual(sides.source, "waterfront/neighborhood-curbs.mjs")
         XCTAssertEqual(sides.chunkM, 64)
         XCTAssertEqual(sides.reachM, 185)
-        XCTAssertEqual(sides.chunks, 1496)
-        XCTAssertEqual(sides.drawn, 1133)
-        XCTAssertEqual(sides.strips, 47324)
+        // (since the ride after the opening race goes to Fort Point, not Golden Gate Park: fewer chunks within reach)
+        XCTAssertEqual(sides.chunks, 1115)
+        XCTAssertEqual(sides.drawn, 606)
+        XCTAssertEqual(sides.strips, 25028)
         let fileURL = Paths.scene.appendingPathComponent(sides.file)
         guard FileManager.default.fileExists(atPath: fileURL.path) else { throw XCTSkip("no \(sides.file): run node visionos/tools/export-scene.mjs") }
         let file = try FCMeshFile(contentsOf: fileURL)
         XCTAssertEqual(file.header.nodes.count, sides.drawn)
         // (the game's poured concrete: the walk's tops and the kerb faces, the deck's two pictures;
-        // Market St's brick walk, the game's paver picture and its relief; inside Golden Gate Park the
-        // game's own dressing of its strips, the walks and the verges behind them, each in its picture)
-        XCTAssertEqual(file.header.materials.map(\.name), ["sidewalk-deck", "sidewalk-brick", "sidewalk-face", "park-edge-walks", "park-edge-verges"])
-        XCTAssertEqual(file.header.images.map(\.name), ["sidewalk-deck-colour", "sidewalk-deck-normal", "sidewalk-brick-colour", "sidewalk-brick-normal", "park-edge-walks-colour", "park-edge-verges-colour"])
-        XCTAssertEqual(file.header.materials.map(\.normalTex), [1, 3, nil, nil, nil])
+        // Marina Blvd's walk in its own window of the scans (concrete.js finish -3), its two pictures;
+        // Market St's brick walk, the game's paver picture and its relief. Golden Gate Park's dressed
+        // strips are not within reach of today's drive: SceneTests.parkReached)
+        XCTAssertEqual(file.header.materials.map(\.name), ["sidewalk-deck", "sidewalk-marina", "sidewalk-brick", "sidewalk-face"])
+        XCTAssertEqual(file.header.images.map(\.name), ["sidewalk-deck-colour", "sidewalk-deck-normal", "sidewalk-marina-colour", "sidewalk-marina-normal",
+                                                       "sidewalk-brick-colour", "sidewalk-brick-normal"])
+        XCTAssertEqual(file.header.materials.map(\.normalTex), [1, 3, 5, nil])
         XCTAssertTrue(file.header.nodes.allSatisfy { $0.parent < 0 && !$0.parts.isEmpty })
         let keys = Set(file.header.nodes.map(\.name))
         XCTAssertEqual(keys.count, sides.drawn)

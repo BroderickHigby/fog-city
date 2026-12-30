@@ -158,7 +158,8 @@ final class StreetMapTests: XCTestCase {
         let ref = try reference()
         XCTAssertEqual(ref.poses.count, 5)
         let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice)
-        XCTAssertGreaterThan(core.streetMap(record: try Self.record()), 20000)
+        // (the map's features: 12,927 since the ride after the opening race goes to Fort Point)
+        XCTAssertGreaterThan(core.streetMap(record: try Self.record()), 10000)
         for (k, pose) in ref.poses.enumerated() {
             try Self.stand(core, pose.car)
             let view = try XCTUnwrap(core.mapView(), pose.place)
@@ -255,7 +256,8 @@ final class StreetMapTests: XCTestCase {
         let ref = try reference()
         let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice)
         core.useFonts(measure: { font, text in StreetMapPainter.measure(font: font, text: text) })
-        XCTAssertGreaterThan(core.streetMap(record: try Self.record()), 20000)
+        // (the map's features: 12,927 since the ride after the opening race goes to Fort Point)
+        XCTAssertGreaterThan(core.streetMap(record: try Self.record()), 10000)
         try Self.stand(core, ref.poses[2].car)
         let view = try XCTUnwrap(core.mapView())
         let sheet = try XCTUnwrap(core.mapSheet(for: view))
@@ -299,7 +301,8 @@ final class StreetMapTests: XCTestCase {
     func testTheLoopCarriesTheMapAndEachSheetOnce() throws {
         let display = 1.0 / 90
         let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice)
-        XCTAssertGreaterThan(core.streetMap(record: try Self.record()), 20000)
+        // (the map's features: 12,927 since the ride after the opening race goes to Fort Point)
+        XCTAssertGreaterThan(core.streetMap(record: try Self.record()), 10000)
         let loop = DriveLoop(core: core, slice: try SliceData.load(Paths.slice), eye: SIMD3<Double>(-0.37, 1.155, 0.855), plan: .cruise)
         var sheets: [String] = []
         var views = 0

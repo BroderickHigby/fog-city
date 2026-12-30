@@ -113,7 +113,9 @@ final class SceneryTests: XCTestCase {
         let kitIDs: [String] = (street.kit ?? []).map { $0.id }
         XCTAssertGreaterThan(kitIDs.count, 5, "the street furniture kit's benches, bins and racks by the course")
         for id in kitIDs { XCTAssertTrue(id.hasPrefix("kit:"), "\(id): named by the kit's knock key") }
-        let furnishings = Set(street.lamps.map(\.id) + street.knockables.map(\.id) + kitIDs)
+        // (and Jefferson Street's crab stands, held as furnishings: FurnishingsTests)
+        let jeffersonIDs: [String] = (street.jefferson ?? []).map(\.id)
+        let furnishings = Set(street.lamps.map(\.id) + street.knockables.map(\.id) + kitIDs + jeffersonIDs)
         let file = try pack(m)
         var liftable = 0, triangles = 0, holders = 0, furnished = 0, furnishedTriangles = 0
         var seen = Set<String>(), kinds = Set<String>()

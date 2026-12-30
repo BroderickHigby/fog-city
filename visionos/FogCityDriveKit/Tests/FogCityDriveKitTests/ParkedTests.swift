@@ -318,6 +318,11 @@ final class ParkedTests: XCTestCase {
         let info = try XCTUnwrap(makeCore().parked())
         XCTAssertEqual(scene.cars, info.cars.count, "the scene and the slice are of one export")
         XCTAssertEqual(Set(scene.models.keys), Set(info.cars.map(\.model)))
+        // (none, and no model, while the game parks no cars: parked-share.mjs PARKED_LEVEL 0)
+        if info.cars.isEmpty {
+            XCTAssertEqual(scene.models.count, 0)
+            throw XCTSkip("the game parks no cars today (parked-share.mjs PARKED_LEVEL 0)")
+        }
         var files: Set<String> = []
         for (family, model) in scene.models {
             // (the close-up model within 25 m where the family has one, as the game's vehicleFamilyTiers gives it)

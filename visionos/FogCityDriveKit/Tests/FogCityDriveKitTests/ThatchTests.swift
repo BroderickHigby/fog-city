@@ -48,7 +48,8 @@ final class ThatchTests: XCTestCase {
     func testTheLayerIsTheOneTheSumsMakeAtEachPlace() throws {
         let ref = try reference(), shade = try shade()
         XCTAssertEqual(ref.radius, shade.scene.radius)
-        XCTAssertEqual(ref.points.count, 6)
+        // (export-reference.mjs exportThatchReference: the place with the most thatch and five spread along the ways, one fewer when it is one of them)
+        XCTAssertTrue((5...6).contains(ref.points.count), "\(ref.points.count) places")
         for point in ref.points {
             let at = "\(point.way) \(point.s)"
             let mesh = shade.mesh(x: point.x, z: point.z, origin: SIMD3(point.origin[0], point.origin[1], point.origin[2]))

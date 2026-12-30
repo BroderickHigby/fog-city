@@ -66,9 +66,14 @@ final class RunnerTests: XCTestCase {
     }
 
     /// Between two ticks the display draws DrivePose.between of the two ticks' own poses. That is
-    /// the web game's drawing: the same to the last digits for the cab, its wheels and every rival,
-    /// and within millimetres for the cab's sprung body, whose filter (driving-pose.mjs
-    /// createBodyFilter) then runs once a tick instead of once a drawn frame.
+    /// the web game's drawing: the same to the last digits for the cab's place and turn and every
+    /// rival, and within millimetres for the cab's sprung body, whose filter (driving-pose.mjs
+    /// createBodyFilter) then runs once a tick instead of once a drawn frame, and for the cab's
+    /// height and wheels, which the game (vehicle-ground.mjs placeVehicle, since the Dec 29 game)
+    /// sets down on the ground under the place it draws, where the mix of the two ticks' own placing
+    /// follows a kerb's edge less closely. A rival's speed, which turns only its wheels, starts the
+    /// game's mix from the car as its last step began (rival-driver.mjs daxPoseAt `prev`), which a
+    /// tick can leave apart from the car the tick before drew (rival 2's, ticks 282 to 290 of this race).
     func testDrawingBetweenTwoTicksIsTheGamesOwnDrawing() throws {
         let game = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice)
         let ticks = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice)
@@ -79,7 +84,8 @@ final class RunnerTests: XCTestCase {
         var before = ticks.pose(alpha: 1, dt: dt), after = before
         var rivalsBefore = ticks.rivalPoses(alpha: 1), rivalsAfter = rivalsBefore
         let sprung: Set<PoseField> = [.springOffset, .springPitch, .springRoll]
-        var apart: [Double] = []
+        let placed: Set<PoseField> = [.y, .wheel0, .wheel1, .wheel2, .wheel3]
+        var apart: [Double] = [], placedApart: [Double] = []
         var moved = 0.0
         for frame in 0..<(30 * 90) {
             let (steps, alpha) = clock.advance(by: Self.display)
@@ -97,6 +103,8 @@ final class RunnerTests: XCTestCase {
             for field in PoseField.allCases {
                 if sprung.contains(field) {
                     apart.append(abs(mixed[field] - drawn[field]))
+                } else if placed.contains(field) {
+                    placedApart.append(abs(mixed[field] - drawn[field]))
                 } else {
                     XCTAssertEqual(mixed[field], drawn[field], accuracy: 1e-9, "the cab's \(field) at frame \(frame)")
                 }
@@ -106,7 +114,7 @@ final class RunnerTests: XCTestCase {
             for (i, rival) in theirs.enumerated() where i < rivalsBefore.count && i < rivalsAfter.count {
                 let mine = DrivePose.between(rivalsBefore[i], rivalsAfter[i], alpha, mix: .rival)
                 for field in PoseField.allCases {
-                    XCTAssertEqual(mine[field], rival[field], accuracy: 1e-9, "rival \(i)'s \(field) at frame \(frame)")
+                    XCTAssertEqual(mine[field], rival[field], accuracy: field == .speed ? 1 : 1e-9, "rival \(i)'s \(field) at frame \(frame)")
                 }
             }
             moved = max(moved, hypot(after[.x] - before[.x], after[.z] - before[.z]))
@@ -115,6 +123,11 @@ final class RunnerTests: XCTestCase {
         apart.sort()
         let p99 = apart[apart.count * 99 / 100]
         XCTAssertLessThan(p99, 0.004, "the sprung body within 4 mm (4 mrad) of the game's on 99 frames of 100")
+        placedApart.sort()
+        let placedP99 = placedApart[placedApart.count * 99 / 100], placedWorst = placedApart[placedApart.count - 1]
+        XCTAssertLessThan(placedP99, 0.01, "the cab's height and wheels within a centimetre of the game's on 99 frames of 100")
+        XCTAssertLessThan(placedWorst, 0.25, "and at the worst, a wheel at a kerb's edge between two ticks, within a quarter metre")
+        print("between two ticks: the cab's height and wheels are p99 \(String(format: "%.2f", placedP99 * 1000)) mm, worst \(String(format: "%.1f", placedWorst * 1000)) mm from the game's own drawing")
         print("between two ticks: the sprung body is median \(String(format: "%.2f", apart[apart.count / 2] * 1000)) mm, p99 \(String(format: "%.2f", p99 * 1000)) mm, worst \(String(format: "%.1f", apart[apart.count - 1] * 1000)) mm from the game's own drawing")
         // and the ends: all of the way is the later tick, none of the way the earlier one's place
         XCTAssertEqual(DrivePose.between(before, after, 1), after)

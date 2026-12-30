@@ -14,6 +14,15 @@ final class SceneTests: XCTestCase {
         return try SceneManifest.load(url)
     }
 
+    /// Whether the drive reaches Golden Gate Park: today's game sends the ride after the opening race to
+    /// Fort Point (waterfront/marina-fare.mjs), and the scene then says `city.parkGround.none` and draws
+    /// none of the park's ground or edges (export-scene.mjs).
+    func parkReached() throws -> Bool {
+        let raw = try JSONSerialization.jsonObject(with: Data(contentsOf: Paths.scene.appendingPathComponent("scene.json"))) as? [String: Any]
+        let park = (raw?["city"] as? [String: Any])?["parkGround"] as? [String: Any]
+        return park?["none"] == nil
+    }
+
     func testEveryMeshFileReadsAndHangsTogether() throws {
         let scene = try manifest()
         XCTAssertEqual(scene.format, "fog-city-vision-scene")
@@ -69,9 +78,9 @@ final class SceneTests: XCTestCase {
         XCTAssertEqual(at.count, 3)
         XCTAssertGreaterThan(at[1], 0.3)
         XCTAssertLessThan(at[1], 0.5)
-        // the horn as street-audio.js plays the stock one, its recording in the scene, heard from the cab's nose
+        // the horn as street-audio.js plays it, from the game's sound bank (audio/bank), heard from the cab's nose
         let horn = try XCTUnwrap(scene.audio.horn)
-        XCTAssertEqual(horn.file, "audio/horn.mp3")
+        XCTAssertEqual(horn.file, "audio/bank/horn.wav")
         XCTAssertEqual([horn.gain, horn.attack, horn.release, horn.stop], [0.34, 0.015, 0.035, 0.045])
         XCTAssertTrue(horn.loop)
         XCTAssertTrue(FileManager.default.fileExists(atPath: Paths.scene.appendingPathComponent(horn.file).path))
@@ -357,11 +366,12 @@ final class SceneTests: XCTestCase {
         // (and the road paint's six, the green bike lane, the far double yellow, the ground's grass, the four photographed coastal lawns,
         // Golden Gate Park's six ground patches, cut out by their outline, below, and the game's three paints over its ground) every
         // other material that blends keeps one opacity for all of it
+        let park = try parkReached() ? ["park-concourse", "park-park1", "park-park2", "park-park3", "park-park4", "park-valley"] : []
         XCTAssertEqual(file.header.materials.filter { $0.opacityTex != nil }.map(\.name).sorted(),
-                       ["bike-lane-green", "coastal-great-meadow", "coastal-marina", "coastal-upper-fort-mason", "coastal-west", "ground-cover",
-                        "ground-paint-pier-27", "ground-paint-pier-half", "ground-paint-rincon", "lane-gold", "lane-green", "lane-white",
-                        "park-concourse", "park-park1", "park-park2", "park-park3", "park-park4", "park-valley", "repair-paint-red", "repair-paint-white", "road-air-yellow",
-                        "road-paint", "road-wear-drain", "road-wear-manhole", "road-wear-plain"])
+                       (["bike-lane-green", "coastal-great-meadow", "coastal-marina", "coastal-upper-fort-mason", "coastal-west", "ground-cover",
+                         "ground-paint-pier-27", "ground-paint-pier-half", "ground-paint-rincon", "lane-gold", "lane-green", "lane-white",
+                         "repair-paint-red", "repair-paint-white", "road-air-yellow",
+                         "road-paint", "road-wear-drain", "road-wear-manhole", "road-wear-plain"] + park).sorted())
     }
 
     /// The asphalt's saw-cut patches (export-scene.mjs, road-patches.mjs): their own file, a node a
@@ -428,6 +438,8 @@ final class SceneTests: XCTestCase {
         let city = try manifest().city
         let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(city.file))
         let park = file.header.materials.filter { $0.name.hasPrefix("park-") && !$0.name.hasPrefix("park-edge-") }
+        // (none when the drive reaches no part of the park: parkReached)
+        guard try parkReached() else { XCTAssertEqual(park.map(\.name), []); return }
         XCTAssertEqual(park.map(\.name).sorted(), ["park-concourse", "park-park1", "park-park2", "park-park3", "park-park4", "park-valley"])
         for m in park {
             XCTAssertEqual(m.alpha, "mask", m.name)
@@ -452,6 +464,11 @@ final class SceneTests: XCTestCase {
         let city = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(scene.city.file))
         let sides = try XCTUnwrap(scene.sideCurbs, "the scene has no side kerbs: run node visionos/tools/export-scene.mjs")
         let kerbs = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(sides.file))
+        // (none when the drive reaches no part of the park: parkReached)
+        guard try parkReached() else {
+            XCTAssertEqual((city.header.materials + kerbs.header.materials).map(\.name).filter { $0.hasPrefix("park-edge-") }, [])
+            return
+        }
         for (file, names) in [(city, ["park-edge-shoulders"]), (kerbs, ["park-edge-walks", "park-edge-verges"])] {
             for name in names {
                 let index = try XCTUnwrap(file.header.materials.firstIndex { $0.name == name }, name)
@@ -510,7 +527,11 @@ final class SceneTests: XCTestCase {
                 if part.material == green { triangles += part.indexCount / 3 } else { XCTAssertNotNil(part.tangents, node.name) }
             }
         }
-        XCTAssertEqual(triangles, 2 * 794, "a quad a stripe, as the game's green mesh")
+        // (the game's stripes: scene.json city.bikeLane.stripes, which tests/green-lane.spec-node.mjs counts from paint.mjs as the game lays them)
+        let raw = try JSONSerialization.jsonObject(with: Data(contentsOf: Paths.scene.appendingPathComponent("scene.json"))) as? [String: Any]
+        let stripes = try XCTUnwrap(((raw?["city"] as? [String: Any])?["bikeLane"] as? [String: Any])?["stripes"] as? Int)
+        XCTAssertEqual(stripes, 934)
+        XCTAssertEqual(triangles, 2 * stripes, "a quad a stripe, as the game's green mesh")
     }
 
     /// The game's worn road paint (capture-road-paint.mjs, export-scene.mjs wornPaintPart): the lane

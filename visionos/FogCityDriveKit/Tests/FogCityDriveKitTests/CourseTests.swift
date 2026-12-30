@@ -134,7 +134,10 @@ final class CourseTests: XCTestCase {
         let card = try XCTUnwrap(core.raceCard(), "the race's result card")
         XCTAssertTrue(card.title.hasSuffix(" OF 5"), card.title)
         XCTAssertTrue(card.text.hasPrefix("Fisherman's Wharf sprint. Level 5. "), card.text)
-        XCTAssertEqual(card.won, won)
+        // (the card's look goes by who won the race with Dax, race/index.js `state.winner === 'player'`; the line's
+        // `won` by the prize table, settleFinish: they part when the cab places behind the leader but ahead of Dax, as
+        // in Node's replay, 2nd of 5; the card is Node's word for word below)
+        if won { XCTAssertTrue(card.won, "a race won on the line is won on the card") }
         var labels: [String] = []
         for row in card.rows { labels.append(row.first ?? "") }
         for label in ["Prize", "Balance", "Time", "Best time"] { XCTAssertTrue(labels.contains(label), "\(label) in \(labels)") }

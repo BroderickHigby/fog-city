@@ -363,7 +363,7 @@ final class TrafficTests: XCTestCase {
     /// The soft flare round a lit lamp (the web game's taxi-lighting/glow.js, placed by fleet.js):
     /// the scene carries each family's lamps where the game's own refineFamily finds them and the
     /// glow's numbers in the drive's weather; LampGlow lights a flare as glow.js's shader does
-    /// (numbers from lamp-glow.mjs in Node, Dec 18 2026).
+    /// (numbers from lamp-glow.mjs glowAlpha in Node with the scene's fog, Dec 30 2026: visionos/.scratch/kit/glow.mjs).
     func testTheLampsFlareAsTheGamesFleetLightingDrawsThem() throws {
         let manifest = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
         let scene = try XCTUnwrap(manifest.traffic)
@@ -395,13 +395,13 @@ final class TrafficTests: XCTestCase {
         XCTAssertEqual(g.headLevel, 0.055, accuracy: 1e-12)
         // (seen square on, from the side, from in front; the headlamps' faint glow; fog's share far off)
         let back = SIMD3<Double>(0, 0, 1)
-        XCTAssertEqual(g.alpha(level: 1, normal: back, toEye: SIMD3(0, 0, 10), distance: 10), 0.41999988024963103, accuracy: 1e-12)
+        XCTAssertEqual(g.alpha(level: 1, normal: back, toEye: SIMD3(0, 0, 10), distance: 10), 0.419999437839084, accuracy: 1e-12)
         XCTAssertEqual(g.alpha(level: 1, normal: back, toEye: SIMD3(10, 0, -0.6), distance: 10), 0)
         XCTAssertEqual(g.alpha(level: 1, normal: back, toEye: SIMD3(0, 0, -10), distance: 10), 0)
         let off = 75 * Double.pi / 180
-        XCTAssertEqual(g.alpha(level: 0.5, normal: back, toEye: SIMD3(sin(off) * 30, 0, cos(off) * 30), distance: 30), 0.12427112664943853, accuracy: 1e-12)
-        XCTAssertEqual(g.alpha(level: g.headLevel, normal: SIMD3(0, 0, -1), toEye: SIMD3(0, 0, -20), distance: 20), 0.023099973654939314, accuracy: 1e-12)
-        XCTAssertEqual(g.alpha(level: 1, normal: back, toEye: SIMD3(0, 0, 250), distance: 250), 0.41992516812341862, accuracy: 1e-12)
+        XCTAssertEqual(g.alpha(level: 0.5, normal: back, toEye: SIMD3(sin(off) * 30, 0, cos(off) * 30), distance: 30), 0.12426994854195975, accuracy: 1e-12)
+        XCTAssertEqual(g.alpha(level: g.headLevel, normal: SIMD3(0, 0, -1), toEye: SIMD3(0, 0, -20), distance: 20), 0.02309987632504995, accuracy: 1e-12)
+        XCTAssertEqual(g.alpha(level: 1, normal: back, toEye: SIMD3(0, 0, 250), distance: 250), 0.4196489160670153, accuracy: 1e-12)
         XCTAssertEqual(g.alpha(level: 0.009, normal: back, toEye: SIMD3(0, 0, 10), distance: 10), 0, "under the game's least level")
         // (a flare is the lamp's size times the weather's spread across; its see-through colour the lamp's)
         XCTAssertEqual(g.diameter(tail: true), 0.24, accuracy: 1e-12)
@@ -542,13 +542,13 @@ final class TrafficTests: XCTestCase {
         XCTAssertEqual(DriveLoop.speech(wait: 12), "Green in 12 seconds")
         print("the loop among traffic: the dashboard said \"\(first.line)\" at tick \(first.tick) until tick \(gone ?? -1); VoiceOver heard \(spoken); \(exact ? "the drive is Node's" : "the drive left Node's")")
         if exact {
-            // Node: the cab first stands at the light at tick 6286, six seconds before its green
-            // (the dashboard is fresh every tenth of a second)
+            // Node: the cab first stands at a light at tick 3248, eight seconds before its green, and
+            // later at another eleven seconds before its (the dashboard is fresh every tenth of a second)
             XCTAssertTrue(first.tick >= ref.met.firstWait && first.tick <= ref.met.firstWait + 8, "\(first.tick)")
             XCTAssertEqual(first.line, "Green in \(ref.met.firstGreenIn) s")
-            XCTAssertEqual(first.line, "Green in 6 s")
-            XCTAssertEqual(spoken, ["Green in 6 seconds"])
-            XCTAssertEqual(lines, Set((1...6).map { "Green in \($0) s" }))
+            XCTAssertEqual(first.line, "Green in 8 s")
+            XCTAssertEqual(spoken, ["Green in 8 seconds", "Green in 11 seconds"])
+            XCTAssertEqual(lines, Set((1...11).map { "Green in \($0) s" }))
         }
     }
 
@@ -584,10 +584,10 @@ final class TrafficTests: XCTestCase {
     func testARaceKeepsItsCourseClearOfTrafficAndANewDriveHasItBack() throws {
         let loop = try makeLoop(.race(rivals: 3, seed: 7))
         XCTAssertNotNil(loop.core.race)
-        // (Node: of the three cars in sight of the start, the two on the course are off its street; the far one is on a side street)
+        // (Node, visionos/.scratch/kit/race-traffic.mjs: the three cars in sight of the start on a free drive all stand
+        // aside, since today's race-traffic.mjs clearCourse closes the opening race's streets within 320 m of the grid)
         let grid = loop.standing().traffic
-        XCTAssertEqual(grid.map(\.index), [1])
-        XCTAssertEqual(grid.first?.tier, 2)
+        XCTAssertEqual(grid.map(\.index), [])
         var inputs = DriveLoop.Inputs()
         inputs.mode = .assisted
         let dt = loop.core.info.dt
