@@ -85,3 +85,18 @@ test('a long stop (two minutes) holds the count where it was; pedalling again it
   for (let i = 0; i < END.rideS * 60 && !started; i++) started = c.step(1 / 60);
   assert.equal(started, 'next');
 });
+
+test('no key, no choice: open refuses it, and close and the count never throw (joined with other trainer work, a race end gave none)', () => {
+  const c = createEndChoice();
+  assert.equal(c.open(undefined, ['next', 'again'], { autoS: END.rideS }), false);
+  assert.equal(c.open('', ['next'], { autoS: 1 }), false);
+  assert.equal(c.up(), false);
+  assert.doesNotThrow(() => { c.close('race:'); c.close(undefined); c.step(1 / 60); c.take(); });
+  assert.ok(c.open('race:2', ['next'], { autoS: 0.05 }));
+  assert.doesNotThrow(() => c.close(undefined));
+  assert.equal(c.up(), false);
+  assert.ok(c.open('race:3', ['next'], { autoS: 0.05 }));
+  let started = null;
+  for (let i = 0; i < 10 && !started; i++) started = c.step(1 / 60);
+  assert.equal(started, 'next');
+});
