@@ -219,9 +219,6 @@ export function stepRace(state, input = {}) {
     }
     case 'result': {
       if (horn && !blocked && !wasLeft(s)) { s = accept(s, events, true); break; }
-      // (`keep`: the choice after the race is counting down to the next one, race-end/: the card stays while the count runs or a
-      //  rider's stop holds it, and its own timer waits; a rider who stops for a drink keeps the next race, issue 833)
-      if (input.keep && !wasLeft(s)) { s.t = Math.min(s.t, TIMING.result - 1); break; }
       if (s.t >= (wasLeft(s) ? TIMING.left : TIMING.result)) { s = { ...to(s, 'idle'), cooldownUntil: s.tick + 60 }; events.push({ type: 'end' }); }
       break;
     }

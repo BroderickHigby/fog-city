@@ -32,7 +32,7 @@ import { lapOf } from './long-races.mjs';
 import { createRaceRecords, bestRows, nextUp, bestLine } from './records.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
 import { FIELD, PACK, FIELD_SIZE, askedSize, fieldOf, fieldSizeFor, rivalDrive, spreadOn, leaderGone, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE, CHASE } from './field.mjs';
-import { nextCourseId, followOnId, longOnId } from './next-course.mjs';
+import { nextCourseId, nextAfter } from './next-course.mjs';
 import { padBackCloses } from './menu-pad.mjs';
 import { whenDrawn } from '../air-perf/hand-over.js';
 import { cardPad, drivesOn } from '../pad-buttons.mjs';
@@ -752,11 +752,11 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
    * One sim tick. ctx: { car, horn (rising edge), blocked, driving, throttle (the player's own), touch,
    * dt, walker (the player on foot, or null) }.
    */
-  let autoGas = false, lastBlocked = null, keepCard = false;
+  let autoGas = false, lastBlocked = null;
   function tick({ car, horn = false, blocked = null, driving = false, throttle = 0, touch = false, dt = 1 / HZ, walker = null, worldReady = undefined }) {
     autoGas = touch;
     onward = drivesOn(Math.hypot(car?.speed ?? 0, car?.lateral ?? 0), throttle);
-    const input = { horn: horn || pendingHorn, blocked, driving, keep: keepCard };
+    const input = { horn: horn || pendingHorn, blocked, driving };
     lastBlocked = blocked;
     pendingHorn = false;
     speeds[state.tick % HZ] = Math.hypot(car.speed, car.lateral ?? 0);
@@ -1379,8 +1379,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     followOnCourse(from = null, { long = false } = {}) {
       // (`long`: a trainer rider: the long courses with few curves come first, longOnId; without any, the ladder)
       const current = from ?? course?.id ?? null;
-      const id = (long ? longOnId({ current, longs: listed.filter((c) => c.long) }) : null)
-        ?? followOnId({ next: state.phase === 'result' ? fieldResult?.next?.id ?? null : null, current, ladder: ladderOf(listed) });
+      const id = nextAfter({ current, listed, long, fieldNext: state.phase === 'result' ? fieldResult?.next?.id ?? null : null, ladderOf });
       const c = id && (listed.find((it) => it.id === id) ?? courses.find((it) => it.id === id));
       return c ? { id: c.id, name: c.name, level: c.level ?? 0 } : null;
     },
@@ -1406,8 +1405,6 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
      * What the list after a race goes on from (race-end/): { key (this race's), now (its course), next ({ id, name,
      * level } or null) } while the result card is up, or just after the player left a race (that has no card), else null. The opening race has no card: sticky/index.js offers its own choice.
      */
-    /** The choice after the race is counting down (race-end/, main.js): the result card stays until it is done. */
-    keepResult(on) { keepCard = Boolean(on); },
     afterRace(options = {}) {
       if (state.phase !== 'result' || (state.openingRun && !wasLeft(state))) return null;
       return { key: 'race:' + state.raceId, now: course?.id ?? null, next: this.followOnCourse(null, options) };
