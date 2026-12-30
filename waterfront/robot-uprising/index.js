@@ -146,8 +146,17 @@ export function createGunplay(o) {
   /** The ray gun's model comes when a gun is first in hand, or once the drive runs quietly: never with the first load. */
   function fetchGun() { asked = true; if (!learned[CALLED]) callVoice()?.fetch(); guns.fetch().then((there) => { modelIn = there; }); }
   const toggle = (g) => { if (gun && gun === g) { learn(AWAY); stow(); } else { learn(low ? RAISED : PULLED); pull(g); } };
-  /** The key for a new drum is shown when it is needed, until it has been used once. */
-  const wantsReload = () => { const c = cells.get(gun.id); return Boolean(gun.cell) && !learned[RELOADED] && c.at === null && c.share < .3; };
+  /** The key for a new drum is shown once, from when it is needed until the first new drum is in: his press, or the empty gun that changes it by itself (issue 554). */
+  const wantsReload = () => { const c = cells.get(gun.id); return Boolean(gun.cell) && !learned[RELOADED] && (c.at !== null || c.share < .3); };
+  const nightNow = () => (isNight(night) || state.on) && !state.beaten;
+  /** The line beside his guns that names a key (hud.js, TIPS), or null. */
+  function tipNow() {
+    if (low && !gun && o.talking?.()) return null;
+    if (low) return learned[RAISED] ? null : 'raise';
+    if (gun) return wantsReload() ? 'reload' : learned[AWAY] || waves.phase === 'fight' ? null : 'away';
+    // (Robot night, or robots out, and no gun: the large line says how to pull one, however often he did; issue 712)
+    return !offered() ? null : nightNow() ? 'night' : o.walker() || !learned[PULLED] ? 'pull' : null;
+  }
   /** 1 to 4, and z for the kind of shot: true when the key is ours. */
   function key(k) {
     if (k === 'z') return turnKind();
@@ -330,7 +339,7 @@ export function createGunplay(o) {
     if (stepDefeat(defeat, dt)) back(); else if (defeat.t > DEFEAT.dark) hud.dark();
     if (gun && Boolean(w) !== onFoot) { onFoot = Boolean(w); pointer.set(w ? w.heading : 0, 0); if (w) startBlend(); else aim.idle = 9; }
     for (const c of cells.values()) c.step(dt);
-    { const at = gun?.cell ? cells.get(gun.id).at : null; if (at !== null && !changing) { charge = 0; voice()?.reload(gun.reload); } changing = at !== null; }
+    { const at = gun?.cell ? cells.get(gun.id).at : null; if (at !== null && !changing) { charge = 0; voice()?.reload(gun.reload); } if (at === null && changing && gun?.cell) learn(RELOADED); changing = at !== null; }
     wait = Math.max(0, wait - dt); sinceShot += dt; rest = Math.max(0, rest - dt);
     low = carries(); if (!o.walker()) away = false; if ((low || gun) && !asked) fetchGun();
     const pulled = footPull(pad?.buttons[PAD.rt]?.value ?? 0, Boolean(w)), press = held || pulled > .35, clicked = pointer.click() && !state.beaten;
@@ -507,9 +516,7 @@ export function createGunplay(o) {
     footsteps(dt);
     packView.frame(packs.list, time);
     effects.frame(dt, camera.position);
-    // (Robot night, or robots out, and no gun: the large line says how to pull one, however often he did; issue 712)
-    const nightNow = isNight(night) || state.on;
-    hud.frame(dt, { night: nightNow && !state.beaten, tip: talking ? null : low ? (learned[RAISED] ? null : 'raise') : gun ? (wantsReload() ? 'reload' : learned[AWAY] || waves.phase === 'fight' ? null : 'away') : offered() && nightNow && !state.beaten ? 'night' : offered() && (w || !learned[PULLED]) ? 'pull' : null, gun: gun?.id ?? null, kind: gun?.shots ? kind : null, sight: !o.busy() && playing && !state.beaten, pad: Boolean(pad) && holding() === 'pad', health: state.health / TUNE.health, broken: state.broken, wave: waves.n, fight: state.on, charge: gun?.cell || low ? battery.charge : null, target, hurt, x, y });
+    hud.frame(dt, { night: nightNow(), tip: tipNow(), gun: gun?.id ?? null, kind: gun?.shots ? kind : null, sight: !o.busy() && playing && !state.beaten, pad: Boolean(pad) && holding() === 'pad', health: state.health / TUNE.health, broken: state.broken, wave: waves.n, fight: state.on, charge: gun?.cell || low ? battery.charge : null, target, hurt, x, y });
     warm();
   }
   /** Every program this will need, made ready while nothing happens: one a frame, from a second after the drive begins. */
@@ -567,7 +574,7 @@ export function createGunplay(o) {
         const r = state.robots.get(id), side = part.endsWith('R') ? 1 : -1, right = part.startsWith('arm') ? .24 * side : part.startsWith('leg') ? .1 * side : 0, up = part === 'head' ? 1.6 : part.startsWith('leg') ? .5 : 1.25;
         if (r) wound(r, TUNE.tear, { x: -Math.sin(r.heading), y: 0, z: Math.cos(r.heading) }, 1, { x: r.x + Math.cos(r.heading) * right, y: r.y + up - r.drop, z: r.z + Math.sin(r.heading) * right });
       } },
-    info: () => ({ held: Boolean(shown), zoom, call: calls.now && { id: calls.now.id, text: calls.now.text }, voice: speaker?.info() ?? null, night: { phase: night.phase, t: night.t, left: nightLeft(night), next: night.due - night.played, nights: night.nights }, pay: { beaten: pay.beaten, cents: pay.cents, owed: pay.owed.length, each: ROBOT_CENTS }, gun: gun?.id ?? null, kind: gun ? shotOf(gun, kind).kind ?? null : null, gathering: charge, inFlight: inFlight.length, offered: offered(), low, on: state.on, robots: state.robots.size, shows: state.shows, phases: [...state.robots.values()].reduce((n, r) => { n[r.phase] = (n[r.phase] ?? 0) + 1; return n; }, {}), broken: state.broken, wave: waves.n, phase: waves.phase, packs: packs.list.map((k) => ({ x: k.x, y: k.y, z: k.z })), charge: battery.charge, health: Math.round(state.health), stare: state.stare ?? 0, beaten: state.beaten?.t ?? null, best, shots, hits, drawn, bolts: state.bolts.length, cell: gun ? cells.get(gun.id).share : null, reload: gun ? cells.get(gun.id).at : null, target: target?.robot.id ?? null, aim: { ...aim }, effects: effects.info() }),
+    info: () => ({ held: Boolean(shown), zoom, tip: tipNow(), call: calls.now && { id: calls.now.id, text: calls.now.text }, voice: speaker?.info() ?? null, night: { phase: night.phase, t: night.t, left: nightLeft(night), next: night.due - night.played, nights: night.nights }, pay: { beaten: pay.beaten, cents: pay.cents, owed: pay.owed.length, each: ROBOT_CENTS }, gun: gun?.id ?? null, kind: gun ? shotOf(gun, kind).kind ?? null : null, gathering: charge, inFlight: inFlight.length, offered: offered(), low, on: state.on, robots: state.robots.size, shows: state.shows, phases: [...state.robots.values()].reduce((n, r) => { n[r.phase] = (n[r.phase] ?? 0) + 1; return n; }, {}), broken: state.broken, wave: waves.n, phase: waves.phase, packs: packs.list.map((k) => ({ x: k.x, y: k.y, z: k.z })), charge: battery.charge, health: Math.round(state.health), stare: state.stare ?? 0, beaten: state.beaten?.t ?? null, rest: +rest.toFixed(2), best, shots, hits, drawn, bolts: state.bolts.length, cell: gun ? cells.get(gun.id).share : null, reload: gun ? cells.get(gun.id).at : null, target: target?.robot.id ?? null, aim: { ...aim }, effects: effects.info() }),
     dispose() { helpButton?.remove(); if (isNight(night)) o.nightSky?.(false); save(NIGHTS, keepNight(night)); stow(); pointer.dispose(); hud.dispose(); effects.dispose(); sound?.ray.dispose(); speaker?.dispose(); guns.dispose(); crowd.dispose(); poser.begin(); },
   };
 }

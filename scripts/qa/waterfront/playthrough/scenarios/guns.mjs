@@ -29,15 +29,21 @@ export function stickFor(turn, seconds, rate = 3.1) {
   const part = Math.min(1, Math.abs(turn) / seconds / rate);
   return part < .02 ? 0 : +(Math.sign(turn) * (.14 + .86 * part ** (1 / 1.6))).toFixed(3);
 }
-/** The moves of a mouse that starts at `at` in a window of `size`: [[x, y], ...]. At the window's edge the hand goes back to the middle first. */
+/**
+ * The moves of a mouse that starts at `at` in a window of `size`: [[x, y], ...], no new one once a look has turned 600 pixels. At the window's
+ * edge the hand goes across to the other edge: the game counts MOST pixels of that one move, the other way, and it is made good after it.
+ */
 export function mouseMoves(at, size, { turn, tilt }) {
-  let [x, y] = at, dx = turn / PIXEL, dy = -tilt / PIXEL;
-  const out = [];
-  for (let n = 0; n < 6 && Math.hypot(dx, dy) > 1; n++) {
-    const sx = Math.max(-MOST + 5, Math.min(MOST - 5, dx)), sy = Math.max(-MOST + 5, Math.min(MOST - 5, dy));
-    if (x + sx < 20 || x + sx > size[0] - 20 || y + sy < 20 || y + sy > size[1] - 20) { out.push([size[0] / 2, size[1] / 2]); return out; }
-    x += sx; y += sy; dx -= sx; dy -= sy;
-    out.push([+x.toFixed(1), +y.toFixed(1)]);
+  const EDGE = 20, STEP = MOST - 5, to = [turn / PIXEL, -tilt / PIXEL], out = [];
+  let p = at, way = 600;
+  while (way > 0 && Math.hypot(...to) > 1 && out.length < 16) {
+    // (a step goes up to the edge, also a short one: in a window 260 pixels high the way across costs more than a single whole step brings)
+    const room = p.map((v, k) => (to[k] < 0 ? v - EDGE : size[k] - EDGE - v)), step = to.map((d, k) => Math.sign(d) * Math.min(Math.abs(d), STEP, room[k] < 30 ? STEP : room[k]));
+    const across = step.map((d, k) => Math.abs(d) > room[k]);
+    const next = across.some(Boolean) ? p.map((v, k) => (across[k] ? (step[k] < 0 ? size[k] - EDGE : EDGE) : v)) : p.map((v, k) => +(v + step[k]).toFixed(1));
+    if (!across.some(Boolean)) way -= Math.hypot(...step);
+    for (const k of [0, 1]) to[k] -= Math.max(-MOST, Math.min(MOST, next[k] - p[k]));
+    out.push(p = next);
   }
   return out;
 }
@@ -49,7 +55,7 @@ export const gunLook = (s) => s.eval(() => {
   return { t: +(i.simTick / 60).toFixed(2), eye: i.camera, onFoot: Boolean(i.onFoot), y: i.onFoot?.y ?? i.car.y, speed: +i.car.speed.toFixed(2), car: { x: i.car.x, z: i.car.z, heading: i.car.heading }, cents: i.earnings.cents, race: i.race.phase,
     gun: g?.gun ?? null, there: Boolean(g), offered: Boolean(g?.offered), low: Boolean(g?.low), aim: g ? { yaw: g.aim.yaw, pitch: g.aim.pitch } : null, robots: g?.robots ?? 0, broken: g?.broken ?? 0, health: g?.health ?? null, best: g?.best ?? 0,
     shots: g?.shots ?? 0, hits: g?.hits ?? 0, tracers: g?.effects?.tracers ?? 0, burning: all.filter((r) => r.fire > .05 && r.phase !== 'down').length || (g?.effects?.burning ?? 0), target: g?.target ?? null, nearest: live[0] ?? null, near: live.slice(0, 12), ready: live.length,
-    kind: g?.kind ?? null, drum: g?.cell ?? null, charge: g?.charge ?? null, reloading: (g?.reload ?? null) !== null, raised: g?.zoom ?? null, resets: i.resetHint?.padResets ?? 0, wave: g?.wave ?? 0, pause: g?.phase === 'rest', beaten: g?.beaten ?? null, word: shown('gun-beaten'), paid: g?.pay?.cents ?? 0, owed: g?.pay?.owed ?? 0, fromCar: i.onFoot ? +Math.hypot(i.onFoot.x - i.car.x, i.onFoot.z - i.car.z).toFixed(1) : 0, count: shown('gun-count'),
+    kind: g?.kind ?? null, drum: g?.cell ?? null, charge: g?.charge ?? null, reloading: (g?.reload ?? null) !== null, raised: g?.zoom ?? null, resets: i.resetHint?.padResets ?? 0, wave: g?.wave ?? 0, pause: g?.phase === 'rest', beaten: g?.beaten ?? null, rest: g?.rest ?? 0, word: shown('gun-beaten'), paid: g?.pay?.cents ?? 0, owed: g?.pay?.owed ?? 0, fromCar: i.onFoot ? +Math.hypot(i.onFoot.x - i.car.x, i.onFoot.z - i.car.z).toFixed(1) : 0, count: shown('gun-count'),
     hint: shown('gun-hint'), box: document.querySelector('#gun-box:not([hidden]) kbd.on')?.dataset.gun ?? null, over: shown('gun-over') };
 });
 /** The game goes on by one picture (a tenth of a second) and stands still again. (Holds count: a hand that changes the gun in the middle of a fight holds the game a second time, and every hold has to let go for that picture.) */

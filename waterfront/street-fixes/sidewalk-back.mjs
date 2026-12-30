@@ -3,8 +3,9 @@
 // The strip (curbs.mjs) stands 0.385 m above the drawn ground, and the houses stand on that ground. The strip
 // ended in a short ramp 0.9 m long, so on foot every sidewalk looked like a dike with a ditch before the doors.
 // Here the paving runs on from the strip to the foot of the wall behind it, one even plane with the strip's own
-// concrete and joints. Beside a lawn or a lot it eases down over OPEN_M. The short ramp stays on medians and
-// wherever another street, or a park with its own verge, lies right behind the strip.
+// concrete and joints. Beside a lawn or a lot it eases down over OPEN_M. Where the bike path of the Marina runs behind
+// the strip, it ends at the path's edge. The short ramp stays on medians and wherever another street, or a park with
+// its own verge, lies right behind the strip.
 //
 // The same planes carry the walker's shoes (`height`). Tires keep the strip's own contact.
 import { circleBlocked, meshGroundHeight } from '../../src/sim/world.ts';
@@ -19,11 +20,14 @@ export const OPEN_M = 2;
 const FALL = 0.35;
 const CELL = 8;
 
-/** The back of one end of a strip: { m: its run, y: the height of its far edge, wall }. `open(x, z)`: free of streets and parks. */
-export function backOf(world, p, open = () => false) {
+/** The back of one end of a strip: { m: its run, y: the height of its far edge, wall }. `open(x, z)`: free of streets and parks. `path(x, z, nx, nz)`: { m, y } of the bike path's edge behind it, or null (marina-trail/edge.mjs). */
+export function backOf(world, p, open = () => false, path = () => null) {
   const l = Math.hypot(p.nx, p.nz) || 1, nx = p.nx / l, nz = p.nz / l, x = p.x + p.nx * p.width, z = p.z + p.nz * p.width;
   let m = BANK_M, wall = false;
   for (let d = PROBE_M; d <= REACH_M; d += PROBE_M) if (circleBlocked(world, x + nx * d, z + nz * d, 0.05)) { m = d; wall = true; break; }
+  // (a slope down to the ground met the path in a wavy line, and where the ground was low a strip of it showed between them; now its end goes just under the path's edge)
+  const edge = path(x, z, nx, nz);
+  if (edge && !(wall && m < edge.m)) return { m: edge.m + 0.04, y: edge.y - 0.02, wall: false };
   // (the wide Marina walk has the bike path right behind it)
   if (!wall && p.width !== MARINA_WALK_WIDTH && open(x + nx * OPEN_M, z + nz * OPEN_M)) m = OPEN_M;
   const top = p.outerY + CURB_HEIGHT, ground = (d) => meshGroundHeight(world, x + nx * d, z + nz * d);
@@ -34,14 +38,14 @@ export function backOf(world, p, open = () => false) {
 }
 
 /** Backs for drawn segments. `add(segments)` returns a handle for `remove`; `height(x, z)` is the paving there or null. */
-export function createSidewalkBacks(world, open) {
+export function createSidewalkBacks(world, open, path) {
   const cells = new Map(), key = (i, j) => i + ',' + j;
   let count = 0;
   function add(segments) {
     const ends = new Map(), handle = { keys: new Set(), items: new Set() };
     const at = (p) => {
       const k = p.x + ',' + p.z + ',' + p.nx;
-      if (!ends.has(k)) ends.set(k, backOf(world, p, open));
+      if (!ends.has(k)) ends.set(k, backOf(world, p, open, path));
       return ends.get(k);
     };
     const backs = segments.map((seg) => {

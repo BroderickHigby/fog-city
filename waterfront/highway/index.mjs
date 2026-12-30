@@ -7,6 +7,7 @@
 import { LINES as BAKED, DIPPED, PILLARS as BAKED_PILLARS, BESIDE, CROSSED } from './lines.mjs';
 import { CLEAR_M, COVER_M, DECK_M } from './plan.mjs';
 import { housesIn } from '../../src/sim/pack.ts';
+import { PLAZA_HOUSES } from './plaza-houses.mjs';
 
 let lines = BAKED, dips = DIPPED, pillars = BAKED_PILLARS, cells = null, byTile = null;
 /** For the bake and tests: other lines, or none. */
@@ -228,5 +229,5 @@ export function addHighwayWalls(tiles) {
     return { ...tile, buildings: [...tile.buildings.filter(b => !REPLACED.has(b.id)), ...more ?? []] };
   });
 }
-/** The survey's one block round the toll plaza stood across the lanes: render.js draws the plaza's canopy instead. */
-export const REPLACED = new Set(['201006.0001323', '201006.0001323-tower']);
+/** The survey's one block round the toll plaza stood across the lanes: view.js draws the plaza's roof instead. */
+export const REPLACED = new Set(PLAZA_HOUSES.map(b => b.id));

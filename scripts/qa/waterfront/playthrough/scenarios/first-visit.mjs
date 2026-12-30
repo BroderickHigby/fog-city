@@ -123,8 +123,17 @@ export async function sceneryApart(first, second, open = launchBrowser) {
   } finally { await browser.close(); }
 }
 
-/** From here on the photo may go by the clock, complete or not (menu-starts/curtain.mjs CURTAIN.mostMs): a slow machine or a slow line. */
-export const BY_CLOCK_MS = 40_000;
+/**
+ * In the page: the loading photo may stand for `seconds` (main.js ?photoLimit, told to the game without the address: the page stays the plain one). By its own
+ * clock it goes after 40 to 90 s, complete or not (menu-starts/curtain.mjs CURTAIN: from mostMs on when nothing new comes in, at lastMs in any case). A machine
+ * without a graphics chip is far from ready then, and two visits show two different unfinished cities when the race counts (12.9 percent apart, 2026-12-30). So
+ * here the photo waits for the city on every machine.
+ */
+export function patientPhoto(seconds) {
+  const { get } = URLSearchParams.prototype;
+  URLSearchParams.prototype.get = function (key) { return key === 'photoLimit' ? String(seconds) : get.call(this, key); };
+}
+export const PHOTO_S = 600; // (a machine without a graphics chip, four cores: the city was complete 71 and 94 s after the press; two cores: 49 and 85 s)
 
 /** What is wrong with the press itself. */
 function pressFaults(pressed) {
@@ -140,7 +149,7 @@ export function earlyStartFaults({ pressed, photo, behind, counted, ran, lifted 
   if (!pressed.photo && pressed.complete === false) bad.push('no loading photo came, although the city was not complete');
   if (behind.length) bad.push(`the race was at "${behind[0][1]}" while the loading photo still stood in front of it`);
   const gone = photo.filter(([, on]) => !on).at(-1)?.[0] ?? 0;
-  if (lifted?.complete === false && lifted.after < BY_CLOCK_MS) bad.push(`the loading photo went after ${(lifted.after / 1000).toFixed(1)} s, before the city was complete`);
+  if (lifted?.complete === false) bad.push(`the loading photo went after ${(lifted.after / 1000).toFixed(1)} s, before the city was complete`);
   if (counted === null) bad.push('the race never counted down');
   else if (pressed.photo && counted < gone) bad.push(`the race counted ${Math.round((gone - counted) / 100) / 10} s before the photo was gone`);
   if (ran === null) bad.push('the race never ran');
@@ -190,9 +199,9 @@ const ownErrors = (s, from) => s.errors.slice(from).filter((e) => e.kind === 'pa
 /** A visit that presses Start race at the game's first picture, until the race runs. { start, programs, count: the file with the picture of the countdown,
  *  given to `keep` at once too } */
 async function pressedAtOnce(s, scripts, name, keep = () => {}) {
-  await s.visit({ ...QUIET_VISIT, quality: 'high' }, { scripts: [...scripts, [watchStart], [pressStart, { buttons: START_RACE }]] });
+  await s.visit({ ...QUIET_VISIT, quality: 'high' }, { scripts: [...scripts, [patientPhoto, PHOTO_S], [watchStart], [pressStart, { buttons: START_RACE }]] });
   await waitFor(s, 'the start menu', (v) => v.menu || v.start?.pressed, 60);
-  await waitFor(s, 'the countdown', (v) => v.start.counted !== null, 400);
+  await waitFor(s, 'the countdown in a complete city', (v) => v.start.counted !== null, PHOTO_S);
   const count = await s.picture(`${name}-count`);
   keep(count);
   // (a machine without a graphics chip draws each picture for seconds: one needed 290 s from the first light to the green one, 2026-12-29)
@@ -202,7 +211,7 @@ async function pressedAtOnce(s, scripts, name, keep = () => {}) {
 }
 
 export const scenario = {
-  id: 'first-visit', title: 'The first page as a player gets it: Start race at once, the same in Chrome at High, and Start race when the city is complete', viewport: { width: 1280, height: 720 }, minutes: 36, pictureWait: 240_000, task: '#421', // (a machine without a graphics chip needed more than 90 s for one picture, 2026-12-30)
+  id: 'first-visit', title: 'The first page as a player gets it: Start race at once, the same in Chrome at High, and Start race when the city is complete', viewport: { width: 1280, height: 720 }, minutes: 45, pictureWait: 240_000, task: '#421', // (a machine without a graphics chip needed more than 90 s for one picture, 2026-12-30)
   async run(s) {
     let whole = null; // the picture of the countdown in a browser that makes each graphics program when it is asked for: nothing can be missing in it
     await s.step('Start race at the first picture of the game: the loading photo stands until that is complete, and only then the race counts', async () => {

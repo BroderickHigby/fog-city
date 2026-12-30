@@ -10,6 +10,8 @@ import {paintPier17Seats,pier17BenchSites,pier17Floor,pier17FootWorld} from './e
 import {clubFootHeight} from './hyde-pier/clubs-site.mjs';
 import { makeMarinaTrail } from './marina-trail/alignment.mjs';
 import { crossingCircles } from './marina-trail/crossings.mjs';
+import { makeSections } from './marina-trail/sections.mjs';
+import { trailEdge } from './marina-trail/edge.mjs';
 import { createRunClub } from './marina-trail/run-club.js';
 import { createStreetFurniture } from './street-furniture-kit/index.js';
 import { benchSites, LAYER_KINDS } from './street-furniture-kit/placements.mjs';
@@ -117,7 +119,8 @@ import { coffeeFloor,coffeeFootWorld } from './city-facades/mira/entry.mjs';
 import { restaurantFloor, restaurantFootWorld } from './soma-streets/restaurant-entry.mjs';
 import { createFootPavement } from './foot-pavement.js';
 import { addStreetFixes } from './street-fixes/index.js';
-import { REPLACED as highwayReplacements, highwayLevel, onLevel } from './highway/index.mjs';
+import { highwayLevel, onLevel } from './highway/index.mjs';
+import { PLAZA_HOUSES } from './highway/plaza-houses.mjs';
 import { createForecourt } from './street-fixes/forecourt.mjs';
 import { medianContact } from './street-fixes/great-highway-median.mjs';
 import { medianTop } from './marina-boulevard/median.mjs';
@@ -732,6 +735,9 @@ async function start() {
   await pause();
   const curbTop = stoneTop(routeCurbs.segments);
   const drawnCurbTop = stoneTop(withEndRamps(routeCurbs.segments)); // (its end ramps too)
+  // (the bike path's heights, over every ground drawn there; the sidewalks run up to its edge)
+  const bikeSections = makeSections(bikeTrail, ground, south ? stoneTop(northSegments) : curbTop, harborGrade, groundCover.top);
+  await pause();
   const forecourt = createForecourt(routeCurbs, terrainGround, curbTop);
   await pause();
   const pavement = await pieces(curbViewSteps(
@@ -742,7 +748,7 @@ async function start() {
     curbRoads(roads),
     markings,
     forecourt.strips,
-    { aged: !low && params.get('roadWear') !== '0' },
+    { aged: !low && params.get('roadWear') !== '0', path: trailEdge(bikeTrail, bikeSections, (x, z) => harborGrade.drawnGround(x, z) > ground(x, z) + 0.1) },
   ));
   function wheelDeck(x, z) {
     return southWaterfront.deckHeight(x, z) ?? chinaBasin.deckHeight(x, z) ?? streetcarPlatform(x, z);
@@ -832,7 +838,6 @@ async function start() {
   const sidewalk = (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z);
   await pause();
   const lagoonWalk = addLagoonWalk(scene,(x,z) => curbTop(x,z) ?? curbs.stream.stoneTop(x,z) ?? ground(x,z));
-  const trailCurbTop = south ? stoneTop(northSegments) : curbTop;
   const marinaSeed=params.has('perf')&&params.has('marinaSeed')?Number(params.get('marinaSeed')):undefined;
   await pause();
   const runClub = createRunClub(scene,ground,marinaSeed,knocks);
@@ -845,7 +850,7 @@ async function start() {
   // Patio tables beside real cafe, restaurant and bar doors on the played streets; ?patio=0 turns them off.
   const patio = params.get('patio') === '0' ? null : createPatioLayer(scene, { knocks, sidewalk: (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z), blocked: (x, z, r) => circleBlocked(world, x, z, r), assetRoot: CITY_ASSET_ROOT, shadows: !low });
   await pause();
-  const trailLife = createTrailLife(scene,{trail:bikeTrail,ground,curbTop:trailCurbTop,harborGrade,low,
+  const trailLife = createTrailLife(scene,{trail:bikeTrail,sections:bikeSections,ground,low,
     lane:params.get('busy')==='0'?null:makeBikeLane(routeCurbs.segments),laneTop:curbTop});
   await pause();
   const transit = createStreetcarRiders(streetcars,{ground,stripTop:curbTop});
@@ -974,7 +979,7 @@ async function start() {
   startQueue.later('great-highway', LATE_SITES.greatHighway, (m) => m.greatHighwaySteps(scene, world, { quality }), r => { greatHighway = r; }); // its planted median (street-fixes)
   await startQueue.here();
   await pause();
-  const replacedIds = new Set([...highwayReplacements, ...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(crissyBuildings?.replacedIds ?? []), ...(pier70?.replacedIds ?? []), ...(japanCenter?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? []), ...(arguello?.replacedIds ?? []), ...(chestnutSteps?.replacedIds ?? [])]);
+  const replacedIds = new Set([...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(crissyBuildings?.replacedIds ?? []), ...(pier70?.replacedIds ?? []), ...(japanCenter?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? []), ...(arguello?.replacedIds ?? []), ...(chestnutSteps?.replacedIds ?? [])]);
   const replacedBuildings = buildingRecords(world.tiles, replacedIds);
   await pause();
   const footPavement=createFootPavement();
@@ -997,7 +1002,7 @@ async function start() {
     streetJson, roads, clearTreeSite, buildingCells: world.cells, intersections, breakables:street.breakables,
     landmarksInView: (view, sites) => landmarksInView(world, view, sites),
     parkedTaken: (x,z) => !parked.open(x,z,5) || coitPlaza.occupied(x,z), parkedLooks: parked.looks,
-    replacedBuildings: replacedBuildings.concat(museumParc ?? [], replacedPortBuildings, wharf?.replacedBuildings ?? []),
+    replacedBuildings: replacedBuildings.concat(PLAZA_HOUSES, museumParc ?? [], replacedPortBuildings, wharf?.replacedBuildings ?? []),
     onTilePrepared(root) {
       harborGrade.trimCityGround(root);
       trimBallparkQuay(root);

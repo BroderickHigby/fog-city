@@ -1,6 +1,7 @@
 // The highway from the Golden Gate Bridge (issue 584): real grades, room at every crossing, nothing in a
 // lane, and a car that drives each line from end to end.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as THREE from 'three';
 import { runSteps } from '../air-perf/steps.mjs';
@@ -8,10 +9,12 @@ import { loadRaceCity } from '../race/field-table.mjs';
 import { CAR, makeCar, stepCar } from '../../src/sim/car.ts';
 import { NEUTRAL_INPUT } from '../../src/sim/contract.ts';
 import { blocksBand, circleBlocked, meshGroundHeight, nearbyBuildings, pointInPolygon, surfaceHeight } from '../../src/sim/world.ts';
+import { decodeColliderPack } from '../../src/sim/pack.ts';
 import { LIMIT } from '../city-surfaces/road-level.mjs';
 import { DECK, TUNNEL, highwayLevel, highwayLines, highwayWalls, onLevel } from './index.mjs';
 import { lineCrossings, openEdges, shape, streetCrossings } from './check.mjs';
 import { LINES } from './lines.mjs';
+import { PLAZA_HOUSES } from './plaza-houses.mjs';
 import { highwaySteps } from './view.js';
 import { CLEAR_M, DECK_M, DIPS, PLAN } from './plan.mjs';
 
@@ -140,4 +143,21 @@ test('from Marina Boulevard the whole highway is a dozen draws, and near it noth
 
 test('no edge is left open: a barrier stands on it, or another road goes on beside it', () => {
   assert.deepEqual(openEdges(lines, plan).map(o => `${o.line} ${o.i} ${o.side < 0 ? 'left' : 'right'}`), []);
+});
+
+test('a house of the survey that stands across a lane is taken out of the picture too, near and far', () => {
+  const pack = decodeColliderPack(new Uint8Array(readFileSync(new URL('../../public/tiles/sf/world.colliders.bin', import.meta.url))));
+  const found = new Map();
+  for (const tile of pack.tiles.values()) for (const b of tile.buildings) {
+    if (!b.footprint.some(([x, z]) => x > -7600 && x < -4600 && z > -1900 && z < 1100)) continue;
+    for (const { at } of lines) for (let i = 1; i < at.length; i++) {
+      const [ax, az] = at[i - 1], [x, z, y, left, right] = at[i], l = Math.hypot(x - ax, z - az), dx = (x - ax) / l, dz = (z - az) / l;
+      if (y > b.topY || y + CLEAR_M < b.baseY) continue; // (a deck over a roof, a tunnel under a house)
+      for (let off = -left; off <= right; off += .5) if (pointInPolygon(x - dz * off, z + dx * off, b.footprint)) found.set(b.id, b);
+    }
+  }
+  assert.ok(found.size, 'the survey has the block at the toll plaza');
+  for (const [id, b] of found) assert.deepEqual(PLAZA_HOUSES.find(h => h.id === id), b);
+  // The city draws none of `replacedBuildings`, from the first frame on: the driving copy of the world has lost them by then.
+  assert.match(readFileSync(new URL('../main.js', import.meta.url), 'utf8'), /replacedBuildings: replacedBuildings\.concat\(PLAZA_HOUSES,/);
 });

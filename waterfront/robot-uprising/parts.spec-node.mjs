@@ -29,6 +29,25 @@ test('each part he hits is the part that comes off, whichever way the robot face
   }
 });
 
+test('a shot takes the part it meets first, from every side: from its right the right arm and leg, from its left the left ones (issue 466, test 1)', () => {
+  // (where the parts are seen: from the side the near arm hides the chest, and the near leg the far one)
+  const SEEN = { front: [0, ['head', 'chest', 'armR', 'armL', 'legR', 'legL']], back: [Math.PI, ['head', 'chest', 'armR', 'armL', 'legR', 'legL']], 'half right': [Math.PI / 4, ['head', 'chest', 'armR', 'legR']], right: [Math.PI / 2, ['head', 'armR', 'legR']], left: [-Math.PI / 2, ['head', 'armL', 'legL']] };
+  const gun = GUNS.find((g) => g.ray);
+  for (const [side, [turn, parts]] of Object.entries(SEEN)) for (const part of parts) for (const heading of [0, 1, Math.PI, -2]) {
+    const { s, r } = one(); r.heading = heading; const at = on(r, ...PLACES[part]), from = heading + turn;
+    const o = { x: r.x + Math.sin(from) * 12, y: r.y + 1.5, z: r.z - Math.cos(from) * 12 }, d = unit({ x: at.x - o.x, y: at.y - o.y, z: at.z - o.z }), met = firstHit([r], o, d, 60);
+    assert.ok(met, `${part} from ${side}`);
+    hit(s, r, gun.damage, { x: d.x * 2, z: d.z * 2 }, { x: o.x + d.x * met.along, y: o.y + d.y * met.along, z: o.z + d.z * met.along });
+    assert.deepEqual(s.events.filter((e) => e.type === 'part').map((e) => e.part), [part], `${part} from ${side}, heading ${heading}`);
+  }
+});
+
+test('what has come off is not in the way any more: from its right the arm, then the chest, then the other arm', () => {
+  const { s, r } = one(); r.heading = 1; const d = { x: -Math.cos(r.heading), z: -Math.sin(r.heading) };
+  for (let i = 0; i < 3; i++) { r.hp = TUNE.hp; hit(s, r, GUNS.find((g) => g.ray).damage, d, on(r, 0, 1.2)); }
+  assert.deepEqual(s.events.filter((e) => e.type === 'part').map((e) => e.part), ['armR', 'chest', 'armL']);
+});
+
 test('every shot of the ray gun takes something off, and the last one breaks the rest, counted once', () => {
   const gun = GUNS.find((g) => g.ray);
   for (const [right, up] of Object.values(PLACES)) {
