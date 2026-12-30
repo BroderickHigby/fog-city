@@ -55,8 +55,8 @@ const RIDE_SIGHTS = Object.freeze([
 
 /** The finish notice stays this long (ms), then goes by itself. */
 export const FINISH_NOTE_MS = 7000;
-/** After the opening race the lit choice (the getaway) starts by itself after so long (s): race-end/. */
-const AFTER_OPENING_S = 5;
+/** After the opening race the lit row (the getaway) starts by itself after so long (s), time enough to read the list: race-end/. */
+const AFTER_OPENING_S = 10;
 const REST_MS = 20_000; // a shift ends this long after a paid fare when the player asks for no other rider
 const CSS = `
 #sticky-finish-note{position:absolute;left:50%;top:94px;transform:translateX(-50%);text-align:center;width:max-content;max-width:calc(100% - 64px);background:rgba(15,26,29,.88);padding:10px 24px 12px;border-radius:14px;border-bottom:3px solid #f7c774;box-shadow:0 8px 30px rgba(0,0,0,.4);pointer-events:none;animation:sticky-note-in .3s ease-out}
@@ -292,7 +292,7 @@ export function attachSticky(ctx) {
   /** The list after the opening race (race-end/): the getaway (when it is the next game), the next race, this race again, every other race, things to do. */
   let afterOpening = 0;
   function offerAfterOpening(chooser, { raced, wantSecond }) {
-    const next = race.followOnCourse?.(openingRace.id) ?? null;
+    const next = race.followOnCourse?.(openingRace.id, { long: Boolean(chooser.riding?.()) }) ?? null; // (a trainer rider: a long course next, race/next-course.mjs longOnId);
     const choices = endOffer({ race, missions: globalThis.__fogMissions, playground: globalThis.__fogPlayground, car: get().car, next: next?.id ?? null,
       not: wantSecond ? [SECOND.id] : [], leave: (id) => { if (id !== 'again') run = runOff(run); },
       first: wantSecond ? [{ id: 'getaway', label: 'Getaway', note: 'Right here', run: () => { run = startSecond() ? raceDone(run, raced, runT, 'mission') : runOff(run); } }] : [],

@@ -21,3 +21,13 @@ export function followOnId({ next = null, current = null, ladder = [] } = {}) {
   if (at < 0) return ladder[0]?.id ?? current ?? null;
   return ladder[(at + 1) % ladder.length].id;
 }
+
+/**
+ * A trainer rider's "Next race" (owner, 2026-12-30: "there should be a lot longer races with maybe less curves"): the long
+ * courses (`long: true`, PR 850), the one after this one, round to the first; null when there are none (then followOnId).
+ */
+export function longOnId({ current = null, longs = [] } = {}) {
+  if (!longs.length) return null;
+  const at = longs.findIndex((c) => c.id === current);
+  return longs[(at + 1) % longs.length].id;
+}

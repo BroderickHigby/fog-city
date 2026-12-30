@@ -8,8 +8,8 @@ import { distanceText } from '../units.mjs';
 export const END = Object.freeze({
   /** Things to do (missions) no further than this (m, about a third of a mile), and no more of them than this. */
   nearM: 600, nearMax: 2,
-  /** A trainer rider who keeps pedalling: the lit choice starts after so long (s). */
-  rideS: 7,
+  /** A trainer rider who keeps pedalling: the lit row starts after so long (s): time to read the list and move the light. */
+  rideS: 10,
   /** A choice that starts nothing by itself goes after so long (s): it is a few buttons, never a wall. */
   lifeS: 14,
   /** The whole list (endList, issue 848) stays until something is picked, it is closed, or the player has driven on so far (m) with

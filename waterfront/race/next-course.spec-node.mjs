@@ -1,7 +1,7 @@
 // LC_ALL=C node --test waterfront/race/next-course.spec-node.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { nextCourseId, followOnId } from './next-course.mjs';
+import { nextCourseId, followOnId, longOnId } from './next-course.mjs';
 
 test('a pick from the course list wins', () => {
   assert.equal(nextCourseId({ pick: 'wharf', rematch: false, current: 'north', fallback: 'north' }), 'wharf');
@@ -31,4 +31,12 @@ test('race to race: a podium goes up the ladder, else the ladder\'s next course 
   assert.equal(followOnId({ next: null, current: 'opening', ladder }), 'alamo');
   assert.equal(followOnId({ next: null, current: 'north', ladder: [] }), 'north');
   assert.equal(followOnId({}), null);
+});
+
+test('a trainer rider goes on to the long courses, round, from any race; none of them: null', () => {
+  const longs = [{ id: 'park-beach' }, { id: 'ocean-loop' }, { id: 'geary-beach' }];
+  assert.equal(longOnId({ current: 'opening', longs }), 'park-beach');
+  assert.equal(longOnId({ current: 'park-beach', longs }), 'ocean-loop');
+  assert.equal(longOnId({ current: 'geary-beach', longs }), 'park-beach');
+  assert.equal(longOnId({ current: 'alamo', longs: [] }), null);
 });
