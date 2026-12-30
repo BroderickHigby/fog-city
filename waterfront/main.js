@@ -3910,7 +3910,7 @@ async function start() {
     ferries.update(sceneryViewer, seconds);
     chinaBasin.update(camera.position,seconds);
     missionBay.update(camera.position);
-    caltrain.update(camera.position);
+    caltrain.update(camera.position, seconds);
     rincon.update(camera.position);
     publicArt.update(camera.position,seconds); herbCaenArt?.update(camera.position,seconds);
     metro.view(camera.position);
