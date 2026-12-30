@@ -41,12 +41,15 @@ function afterFirstPaint(fn) {
 /**
  * `ahead(begin)`: how the game begins behind the menu while nobody has pressed. begin() lets its code run; the first page makes some of what
  * it needs before that (grid.js), so that the menu stays quick.
+ * `beside()`: what goes on beside the page in any case, once: a visitor may press before the page has its last picture, and on a slow line the
+ * game's code then takes seconds to come.
  */
-export function prepareOnline($, eligible, cancel, { behind = loadsBehindMenu(new URLSearchParams(globalThis.location?.search ?? '')), later = afterFirstPaint, ahead = (begin) => begin() } = {}) {
+export function prepareOnline($, eligible, cancel, { behind = loadsBehindMenu(new URLSearchParams(globalThis.location?.search ?? '')), later = afterFirstPaint, ahead = (begin) => begin(), beside = () => {} } = {}) {
   const assets = $('play-assets');
   if (!assets) return null; // Unbundled Vite serves main.js directly.
   const intro = $('intro');
-  let visits = false, runs = false;
+  let visits = false, runs = false, helped = !behind || !eligible;
+  const help = () => { if (!helped) { helped = true; beside(); } };
   /** The visit of the game begins: its picture level is fixed now (load-time/quality.js). */
   function visit() {
     if (visits) return;
@@ -76,6 +79,7 @@ export function prepareOnline($, eligible, cancel, { behind = loadsBehindMenu(ne
     // (before the packs: the bar then goes under the picture, load-time/bar.js)
     if (shown) startLoadingPhoto();
     window.__fcStartPacks();
+    help();
     run();
     askForGame();
   }
@@ -90,7 +94,7 @@ export function prepareOnline($, eligible, cancel, { behind = loadsBehindMenu(ne
   offerGame();
   const platforms = $('platforms');
   $('start-options').addEventListener('click', () => load({ shown: false }), { once: true });
-  if (behind) later(() => { if (assets.isConnected) { visit(); ahead(begin); } });
+  if (behind) later(() => { if (assets.isConnected) { visit(); help(); ahead(begin); } });
   return {
     mount(box) { box.append(platforms); platforms.hidden = !appsHelp(globalThis.navigator?.userAgent); },
     choose(choosing) {

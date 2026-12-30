@@ -33,7 +33,7 @@ export function gridAudio(opening, muted) {
 
 const opening = startPick?.opening && !params.has('enter') && !params.has('trailer');
 const online = prepareOnline($, opening && offerPlatforms(location.protocol, params, navigator.userAgent),
-  () => earlyGrid?.cancel(), { ahead: behindTheMenu });
+  () => earlyGrid?.cancel(), { ahead: behindTheMenu, beside: programsEarly });
 // The menu has its first look, painted when this script ends: index.html's first script kept the page's raw words out of sight until now.
 // (Before Start race asks for the focus: a hidden button takes none, and then A on a controller did nothing until the city showed.)
 document.documentElement.classList.remove('menu-coming');
@@ -46,15 +46,17 @@ export const earlyGrid = opening
   : null;
 // Under Start race: Connect your trainer, then the FTP question (trainer/front.js; Chrome and Edge only).
 if (earlyGrid) attachTrainerFront({ after: document.querySelector('#intro .grid-early') });
-/**
- * The whole game loads behind the menu (online.js), and the menu stays quick: the browser makes the graphics programs of this start beside the
- * page (../load-time/early-programs.mjs), and the page the map of the city, a few milliseconds at a time (../load-time/early-city.mjs). Then
- * the game's own code runs, with a pause between its parts (../load-time/early-game.mjs). The photo of the start stands behind the menu until
- * the city is complete (loading-photo.mjs, curtain.mjs).
- */
-function behindTheMenu(begin) {
+/** The browser makes the graphics programs of this start beside the page, before a press and after it (../load-time/early-programs.mjs). */
+function programsEarly() {
   const list = window.__fcProgramList?.('low');
   if (list) import('../load-time/early-programs.mjs').then(({ beginEarly }) => beginEarly({ list })).catch(() => { /* the game makes them */ });
+}
+/**
+ * The whole game loads behind the menu (online.js), and the menu stays quick: the page makes the map of the city a few milliseconds at a time
+ * (../load-time/early-city.mjs). Then the game's own code runs, with a pause between its parts (../load-time/early-game.mjs). The photo of
+ * the start stands behind the menu until the city is complete (loading-photo.mjs, curtain.mjs).
+ */
+function behindTheMenu(begin) {
   const next = () => import('../load-time/early-game.mjs').then(({ beginEarlyGame }) => beginEarlyGame(begin)).catch(begin);
   // (a phone, or a browser that cannot open the packed streets: the game makes the map itself)
   import('../load-time/early-city.mjs').then(({ beginEarlyCity }) => beginEarlyCity({ next }) || next()).catch(next);

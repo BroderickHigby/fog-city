@@ -147,6 +147,21 @@ test('a press before the first page is through with what it makes ahead runs the
   assert.deepEqual(page.events, ['visit', 'streets', 'modules']);
 });
 
+// (On a line of 12 Mbit/s a press right after the menu's first paint left the graphics chip idle for 4.8 s, until the game's code was in.)
+test('what goes on beside the page begins once, with the load or with a press that comes sooner', t => {
+  const orders = { 'the page is complete first': page => { page.painted(); page.online.choose(false); }, 'the press comes first': page => { page.online.choose(false); page.painted(); } };
+  for (const [name, order] of Object.entries(orders)) {
+    const before = [], page = aMenu(t, { beside: () => before.push([...page.events]) });
+    order(page);
+    assert.equal(before.length, 1, name);
+    assert.ok(before[0].includes('visit') && !before[0].includes('modules'), name + ': the picture level is fixed, and the game goes on with what it finds');
+    t.mock.restoreAll();
+  }
+  let begun = 0;
+  aMenu(t, { behind: false, beside: () => { begun++; } }).online.choose(false);
+  assert.equal(begun, 0, '?bgLoad=0, or a visitor who saves data');
+});
+
 test('a page that cannot work ahead runs the game behind the menu all the same', t => {
   const page = aMenu(t);
   page.painted();
