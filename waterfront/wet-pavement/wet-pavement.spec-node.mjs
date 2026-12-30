@@ -359,3 +359,22 @@ test('cheaper mirror (issue 722): small far things are left out, lamps stay; bet
   assert.deepEqual(seen.at(-1), [true, true, true], 'smallAngle: 0 keeps everything');
   every.dispose();
 });
+
+test('night mirror past shineOnlyPast keeps only what shines (issue 722, Medium on the Mac)', () => {
+  const { renderer } = recorder();
+  const { s } = scene();
+  const seen = [];
+  const add = (name, material, size, z) => { const m = new T.Mesh(new T.SphereGeometry(size), new T.MeshStandardMaterial({ name: material })); m.name = name; m.position.set(0, 3, z); s.add(m); return m; };
+  add('near-car', 'paint', 2, -30); add('far-wall', 'stone', 12, -150); add('far-window', 'lit window', 12, -150);
+  s.updateMatrixWorld(true);
+  const names = ['near-car', 'far-wall', 'far-window'];
+  const render = renderer.render.bind(renderer);
+  renderer.render = (scene, cam) => { seen.push(names.map((n) => scene.getObjectByName(n).visible)); render(scene, cam); };
+  let now = 0;
+  const view = camera([0, 4.2, 8], [0, 2.5, -12]);
+  const wet = createWetPavement({ renderer, scene: s, camera: view, heightAt: () => 2, wetness: () => 0.72, now: () => now, shineOnlyPast: 60 });
+  for (let i = 0; i < 4; i++) { now += 16; s.onBeforeRender(renderer, s, view, null); }
+  assert.deepEqual(seen.at(-1), [true, false, true], 'near things and far lights stay; the far dark wall is left out');
+  assert.deepEqual(names.map((n) => s.getObjectByName(n).visible), [true, true, true], 'restored after the pass');
+  wet.dispose();
+});

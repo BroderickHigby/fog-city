@@ -191,7 +191,10 @@ export function airWetPavement(level = pageQuality.level) {
   if (level !== 'medium' || pageQuality.cinema || (typeof location !== 'undefined' && new URLSearchParams(location.search).has('trailer'))) return {};
   // (nearer on Medium: past ~300 m the road's own distance fade has the image mostly gone, and each far thing is a draw
   // the Mac's main thread sends; issue 722 measured the mirror's draws as the night's missed frames)
-  return { steps: [{ scale: 0.3, far: 300 }, { scale: 0.25, far: 200 }], samples: 2 };
+  // The Mac still lost 1.3 fps and some 50 smooth frames a minute at night with a 0.3 image and everything out to 300 m
+  // (issue 722). Past 60 m only what shines now (215 -> 177 draws at the Embarcadero), and a smaller image: its blur
+  // hides the pixels, and the GPU's slow frames grew with it.
+  return { steps: [{ scale: 0.22, far: 300 }, { scale: 0.18, far: 200 }], samples: 2, shineOnlyPast: 60 };
 }
 
 /** A setting from the address as a number, or undefined (the default) when it is not there. */

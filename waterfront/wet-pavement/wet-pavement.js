@@ -83,6 +83,11 @@ export const DEFAULTS = Object.freeze({
    */
   smallAngle: 0.025,
   /**
+   * Past this distance (m) only things that shine are mirrored: at night a far dark wall is black in the wet road
+   * anyway, and its lamps and windows are what reads. 0 mirrors everything out to `far`.
+   */
+  shineOnlyPast: 0,
+  /**
    * The mirror is drawn on one frame in this many (the road reads the last one between). 1: every frame. Two made
    * every other frame heavy and missed 60 Hz on the Mac (p95 16.8 -> 33.3 ms, issue 722): draw fewer things instead.
    */
@@ -189,7 +194,7 @@ export function createWetPavement(options = {}) {
   const stats = {
     state: 'on', reason: null, frames: 0, passes: 0, skipped: 0, draws: 0, triangles: 0, cpuMs: 0, gpuMs: null,
     gpuP90: null, frameP75: null, step: 0, gate: 0, weight: 0, wet: 0, plane: null, offRoad: null, excluded: excluded.length,
-    ribbonSamples: 0, reused: 0, small: 0,
+    ribbonSamples: 0, reused: 0, small: 0, shining: 0,
   };
   let enabled = opt.enabled !== false, weight = 0, last = null, disposed = false, busy = false, failed = false;
   // Shadow-casting lights, refreshed now and then: a light whose shadow map the screen pass has not
@@ -208,9 +213,9 @@ export function createWetPavement(options = {}) {
   const skip = new Set(excluded), center = new T.Vector3(), far = [];
   const shines = (o) => [o.material].flat().some((m) => m && (/light|lamp|glow|window|sign|neon/i.test(m.name ?? '') || (m.emissive && m.emissiveIntensity > 0 && (m.emissive.r + m.emissive.g + m.emissive.b > 0 || m.emissiveMap))));
   function collectCullable() {
-    cullable = [];
+    cullable = []; stats.shining = 0;
     scene.traverse((o) => {
-      if ((o.isMesh || o.isPoints || o.isLine) && o.frustumCulled && !skip.has(o) && !roadMaterials.includes(o.material)) { o.userData.fcWpShines = shines(o); cullable.push(o); }
+      if ((o.isMesh || o.isPoints || o.isLine) && o.frustumCulled && !skip.has(o) && !roadMaterials.includes(o.material)) { o.userData.fcWpShines = shines(o); if (o.userData.fcWpShines) stats.shining++; cullable.push(o); }
     });
     stats.cullable = cullable.length;
   }
@@ -229,7 +234,9 @@ export function createWetPavement(options = {}) {
       center.copy(sphere.center).applyMatrix4(o.matrixWorld);
       const radius = sphere.radius * o.matrixWorld.getMaxScaleOnAxis(), d = center.distanceTo(eye);
       if (d - radius > steps[stats.step].far) far.push(o);
-      else if (opt.smallAngle > 0 && d > radius && radius < d * opt.smallAngle && !o.userData.fcWpShines) { far.push(o); stats.small++; }
+      else if (o.userData.fcWpShines) continue;
+      else if (opt.smallAngle > 0 && d > radius && radius < d * opt.smallAngle) { far.push(o); stats.small++; }
+      else if (opt.shineOnlyPast > 0 && d - radius > opt.shineOnlyPast) { far.push(o); stats.small++; }
     }
     return far;
   }
