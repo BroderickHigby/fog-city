@@ -53,6 +53,7 @@ export const LATE_SITES = {
   parc: [-476, 1361], // Museum Parc at Third and Folsom (waterfront/soma-streets/museum-parc.js)
   mason: [-5000, -1080], // the warehouses on Old Mason Street and the East Beach lot (waterfront/presidio-frontages)
   herbCaen: [-140, -170], // the ribbon and the two sculptures on Herb Caen Way (waterfront/public-art)
+  upperMarket: [-3130, 3130], // Market Street's F-line from Octavia to Castro and the Castro flag (waterfront/upper-market)
 };
 /** The queue is on for a played start; off for trailers, the cinematic level, review cameras and fly starts. */
 export function deferStartAllowed(params) {

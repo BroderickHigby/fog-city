@@ -701,6 +701,7 @@ async function start() {
     'west-bluff': [LATE_SITES.bluff, () => import('./marine-drive/west-bluff.js')],
     'museum-parc': [LATE_SITES.parc, () => import('./soma-streets/museum-parc.js')],
     'presidio-frontages': [LATE_SITES.mason, () => import('./presidio-frontages/view.js')],
+    'upper-market': [LATE_SITES.upperMarket, () => import('./upper-market/index.js')],
   });
   // (awaited below, before the first district: a failed load is the start's failure there, not also an unhandled rejection here)
   lateCode.catch(() => {});
@@ -946,6 +947,7 @@ async function start() {
   const updateNeighborhoodPaint = createNeighborhoodMarkings(scene,route,roads,ground,junctionPaint);
   // (far from the start: built after the first frame, air-perf/start-queue.js; `null` until then)
   let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null, chestnutSteps = null, greatHighway = null, highway = null, crissyBuildings = null, pier70 = null, japanCenter = null, presidioTerrace = null, arguello = null, wharf = null, museumParc = null, frontages = null, herbCaenArt = null, haightStreet = null;
+  let upperMarket = null; // (its own line, so other late sites added above don't collide with it)
   const hideRecords = (records) => city.hideBuildings(new Set(records.map((b) => b.id)), records);
   const hideLate = (r) => { const ids = new Set(r.replacedIds ?? []); city.hideBuildings(ids, buildingRecords(world.tiles, ids)); };
   await lateCode;
@@ -968,6 +970,7 @@ async function start() {
   startQueue.later('presidio-frontages', LATE_SITES.mason, (m) => m.presidioFrontagesSteps(scene, presidio, { ground, renderer, quality }), r => { frontages = r; }, r => r.setWeather(WEATHER_CHOICES[weather].pavement));
   startQueue.later('herb-caen-art', LATE_SITES.herbCaen, () => publicArtSteps(scene, { world, quality, shadows: !low }), r => { herbCaenArt = r; }, r => r.setWeather(WEATHER_CHOICES[weather].lamps));
   startQueue.later('west-bluff', LATE_SITES.bluff, (m) => m.westBluffSteps(scene, ground), r => { westBluff = r; });
+  startQueue.later('upper-market', LATE_SITES.upperMarket, (m) => m.createUpperMarketSteps(scene, { ground, roads, world }), r => { upperMarket = r; r.update(startupFocus); }); // Market's F-line rails and wires, the Castro flag (waterfront/upper-market)
   startQueue.later('great-highway', LATE_SITES.greatHighway, (m) => m.greatHighwaySteps(scene, world, { quality }), r => { greatHighway = r; }); // its planted median (street-fixes)
   await startQueue.here();
   await pause();
@@ -3880,6 +3883,7 @@ async function start() {
     presidioTerrace?.update(dt, walking.player ?? car, camera.position);
     greatHighway?.update(camera.position);
     arguello?.update(camera.position);
+    upperMarket?.update(camera.position);
     highway?.update(camera.position);
     marinaRestaurants?.update(camera.position);
     haightStreet?.update(camera.position);

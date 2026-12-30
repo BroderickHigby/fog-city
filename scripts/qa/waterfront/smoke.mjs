@@ -17,8 +17,10 @@
 // `safari` drives real Safari through safaridriver (macOS: `sudo safaridriver --enable` once). Never run that
 // on a machine somebody is using: it opens a Safari window.
 import assert from 'node:assert/strict';
+import { appendFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { loadsBehindMenu, menuFault } from './menu-first.mjs';
+import { onlyLate, watchMemory } from './late-rest.mjs';
 import { restTiming, visibleCity } from './rest-timing.mjs';
 import os from 'node:os';
 import path from 'node:path';
@@ -119,7 +121,7 @@ async function until(report, read, done, ms, what, measure = (fn) => fn()) {
     if (done(state)) return state;
     await sleep(1000);
   }
-  throw Error(`${what} did not happen within ${Math.round(ms / 1000)} s (last state ${JSON.stringify(state)})`);
+  throw Object.assign(Error(`${what} did not happen within ${Math.round(ms / 1000)} s (last state ${JSON.stringify(state)})`), { late: what, waitedMs: ms });
 }
 
 /** Somebody opens the page and presses nothing: the menu stands, and the city begins to load by itself (#744, test 2: within 3 s on a
@@ -229,6 +231,7 @@ async function safari(report) {
   }
 }
 
+const REST = 'The rest of the city after the start area';
 async function play(report, read, drive, online) {
   const menu = await until(report, read, (s) => s?.online || (s?.mode === 'intro' && s.driveReady), MENU_MS, 'The start menu');
   const behind = loadsBehindMenu(url.href);
@@ -262,7 +265,7 @@ async function play(report, read, drive, online) {
       if (s.photo && !s.photo.gone) log(report.player, 'Poster at settlement ' + JSON.stringify(s.photo));
     }
     return visibleCity(s, Boolean(menu.photo || photo));
-  }, REST_MS, 'The rest of the city after the start area', restTiming(report.restTiming));
+  }, REST_MS, REST, restTiming(report.restTiming));
   report.visibleCitySeconds = whole.elapsedMs / 1000;
   if (report.files?.waiting()) await until(report, read, () => !report.files.waiting(), GRACE_MS + 15000, 'A later try for a refused file');
   if (whole.photo) assert.ok(whole.photo.gone, 'The loading photo is still there over the game');
@@ -272,6 +275,7 @@ async function play(report, read, drive, online) {
 async function visit(n) {
   const report = { player: n, errors: [] };
   reports.push(report);
+  const memory = browserName === 'webkit' && process.platform === 'linux' ? watchMemory() : null;
   try {
     if (browserName === 'safari') await safari(report);
     else await playwright(report, n);
@@ -282,7 +286,14 @@ async function visit(n) {
     report.failure = error.message;
     console.error(`FAILED ${browserName} visitor ${n}: ${error.message}`);
     if (report.errors.length) console.error(report.errors.join('\n'));
+    report.peakMB = memory?.stop() ?? null;
+    report.onlyLate = onlyLate({ browser: browserName, late: error.late === REST, waitedMs: error.waitedMs, state: report.state, errors: report.errors, missing: report.files?.failed(), peakMB: report.peakMB });
+    if (report.onlyLate) {
+      console.error(`::error title=${browserName}: only the wait for the rest of the city::${report.onlyLate}`);
+      if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${report.onlyLate}\n\n`);
+    }
   } finally {
+    if (memory) log(n, `highest memory of the page ${report.peakMB = memory.stop()} MB`);
     if (report.restTiming) log(n, 'Rest timing ' + JSON.stringify(report.restTiming));
   }
 }
