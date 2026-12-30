@@ -44,7 +44,7 @@ import { createSmallPictures } from './small-pictures.mjs';
 import { fetchAgain } from './second-try.mjs';
 import { beforeTurn, createBeforehand, roomFor } from './beforehand.mjs';
 import { watchLine } from './line-seen.mjs';
-// (on lines of their own while pull request 786 changes the line above that names the same file)
+// (on lines of their own: a change of the line above, which names the same file, joins without a clash)
 import { startView } from './near-first.mjs';
 import { plainGet } from './shared-fetch.mjs';
 import { releaseParser } from './release-parser.mjs';

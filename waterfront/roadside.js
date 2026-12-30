@@ -30,8 +30,8 @@ import { dressParkWalks, inGoldenGatePark, inPanhandle } from './ggp-ground/kerb
 
 export function createCurbView(scene, route, routeCurbs, world, roads, markings, forecourtStrips = [], { aged = false } = {}) {
   const ferry = new Set(forecourtStrips);
-  // It is built in steps (air-perf/steps.mjs): runSteps(createCurbView(...)) has it at once. (Its lines are not set in: pull request
-  // 878 changes one of them. Set them in when that is closed.)
+  // It gives its work in steps (air-perf/steps.mjs): runSteps(createCurbView(...)) has the curbs at once. (The lines inside are not
+  // set in: that keeps the change small.)
   return (function* () {
   const names=new Map(roads.edges.filter(e=>e.name==='Market St'||e.name==='Van Ness Ave').map(e=>[e.id,e.name]));
   const brick=new T.TextureLoader().load(new URL('./pier39/plaza-pavers.webp',import.meta.url).href);

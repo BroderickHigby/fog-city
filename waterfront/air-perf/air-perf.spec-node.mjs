@@ -441,15 +441,20 @@ test('start queue: a computer that draws a picture in seconds builds the far pla
   // (the far places of the Ferry Building's start and what each took on GitHub's slowest machine on 2026-12-30, ms: 6.2 s together)
   const FAR = [574, 291, 1423, 140, 17, 211, 128, 592, 1156, 784, 311, 119, 194, 177, 73, 17, 7], PIECE = 5;
   const picture = () => new Promise((ok) => setTimeout(ok));
-  /** Pictures until all of them stand, and the most time that one gave (ms). `wide`: the car is parked, as in the release check. */
+  /** Pictures until all of them stand, the most time that one gave (ms), and the most parts that ended in one. `wide`: the car is
+   *  parked, as in the release check. */
   const build = async ({ drawMs, stretch, wide = true, parts = FAR }) => {
     Object.assign(phase, { drawMs, stretch });
-    let time = 0, n = 0, most = 0;
+    let time = 0, n = 0, most = 0, stand = 0, together = 0;
     const q = createStartQueue({ at: { x: 20000, z: 0 }, now: () => time });
-    parts.forEach((ms, i) => q.later(`far ${i}`, [i, 0], function* () { for (let left = ms; left > 0; left -= PIECE) { time += Math.min(PIECE, left); yield; } }, () => {}));
+    parts.forEach((ms, i) => q.later(`far ${i}`, [i, 0], function* () { for (let left = ms; left > 0; left -= PIECE) { time += Math.min(PIECE, left); yield; } }, () => { stand++; }));
     q.started();
-    for (; q.pending() && n < 3000; n++) { const t0 = time; q.pump({ x: 0, z: 0 }, wide); await picture(); most = Math.max(most, time - t0); }
-    return { n, most };
+    for (; q.pending() && n < 3000; n++) {
+      const t0 = time, before = stand;
+      q.pump({ x: 0, z: 0 }, wide); await picture();
+      most = Math.max(most, time - t0); together = Math.max(together, stand - before);
+    }
+    return { n, most, together };
   };
   try {
     // One picture in 2.4 s: with a picture of its own for every small part the far places alone took two of the check's five minutes.
@@ -459,12 +464,16 @@ test('start queue: a computer that draws a picture in seconds builds the far pla
     // A computer that draws in time gives a far place no more than before, also after two long pictures (their middle one is long too).
     for (const drawMs of [16, 600]) {
       assert.ok((await build({ drawMs, stretch: 1, wide: false, parts: [200] })).most < STEP_MS + PIECE, `in play, ${drawMs} ms`);
-      const menu = await build({ drawMs, stretch: 1, parts: [100, 5, 5] });
-      assert.ok(menu.most < MENU_STEP_MS + PIECE && menu.n >= 100 / (MENU_STEP_MS + PIECE) + 2, `on the menu, ${drawMs} ms: ${menu.most} ms, ${menu.n} pictures`);
+      const menu = await build({ drawMs, stretch: 1, parts: [100, 1, 1, 1] });
+      assert.ok(menu.most < MENU_STEP_MS + PIECE, `on the menu, ${drawMs} ms: ${menu.most} ms`);
+      assert.equal(menu.together, 1, `on the menu, ${drawMs} ms: one part a picture`);
     }
-    // While the start menu waits for its visitor it answers between two turns: they stay short there.
+    // While the start menu waits for its visitor it answers between two turns: they stay short there, behind the photo and after it.
+    const waiting = { drawMs: 2400, stretch: STRETCH_MAX, parts: [500] };
     Object.assign(phase, { settling: true, share: MENU_SHARE });
-    assert.ok((await build({ drawMs: 2400, stretch: STRETCH_MAX, parts: [500] })).most < SETTLE_STEP_MS * MENU_SHARE + PIECE);
+    assert.ok((await build(waiting)).most < SETTLE_STEP_MS * MENU_SHARE + PIECE, 'behind the photo');
+    phase.settling = false;
+    assert.ok((await build(waiting)).most < MENU_STEP_MS * STRETCH_MAX + PIECE, 'the city stands, and the menu still waits');
     Object.assign(phase, { settling: was.settling, share: was.share });
     // What is left of a picture goes only to a part that may have its turn now, and never in front of who waits for a job's result.
     Object.assign(phase, { drawMs: 2400, stretch: STRETCH_MAX });
@@ -480,6 +489,22 @@ test('start queue: a computer that draws a picture in seconds builds the far pla
     assert.deepEqual(did.slice(3), ['job', 'its result']);
     q.pump(car, true); await picture();
     assert.deepEqual(did.slice(5), ['far', 'farther'], 'parked: all that is left, in one picture');
+    // The same when the job, or the part, took more than one picture: `long` takes two seconds.
+    let time = 0;
+    const long = function* () { for (let ms = 0; ms < 2000; ms += PIECE) { time += PIECE; yield; } }, told = [], stood = [];
+    const second = createStartQueue({ at: { x: 20000, z: 0 }, now: () => time });
+    second.later('a place', [6, 0], () => told.push('a place'));
+    second.started();
+    void second.job('the city', long()).then(() => told.push('its result'));
+    for (let i = 0; i < 3; i++) { second.pump(car, true); await picture(); }
+    assert.deepEqual(told, ['its result', 'a place']);
+    // The car drives off while a part is half built: what the part leaves of a picture goes to what is near the car now.
+    const third = createStartQueue({ at: { x: 20000, z: 0 }, now: () => time });
+    for (const [name, x, build] of [['half', 100, long], ['behind', 300], ['ahead', 8200]]) third.later(name, [x, 0], build ?? (() => {}), () => stood.push(name));
+    third.started();
+    third.pump(car, true); await picture();
+    third.pump({ x: 8000, z: 0 }, false); await picture();
+    assert.deepEqual(stood, ['half', 'ahead']);
   } finally { Object.assign(phase, was); }
 });
 

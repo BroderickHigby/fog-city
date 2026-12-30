@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { BoxGeometry, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, Scene, Texture } from 'three';
 import { phase } from './ready.js';
 import { afterAwake, installTextureGate, uploadKey, PHONE_BUSY_LANES, PHONE_EVICT_AFTER_MS, PHONE_OPEN_MB, PHONE_WAIT_MS } from './texture-gate.js';
-// (what a picture that repeats needs)
+// (what a picture that repeats needs. On a line of its own a change of the other import from three joins without a clash)
 import { RepeatWrapping } from 'three';
 
 /** The first bytes of a PNG of this size: all the gate reads before it asks for a decode. */

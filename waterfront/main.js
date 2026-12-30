@@ -739,7 +739,7 @@ async function start() {
   const drawnCurbTop = stoneTop(withEndRamps(routeCurbs.segments)); // (its end ramps too)
   const forecourt = createForecourt(routeCurbs, terrainGround, curbTop);
   await pause();
-  const pavement = await ((...given) => pieces(createCurbView(...given)))(
+  const pavement = await ((...given) => pieces(createCurbView(...given)))( // (in pieces; what it gets stands below as before)
     scene,
     route,
     routeCurbs,
@@ -2483,7 +2483,7 @@ async function start() {
   await pause();
   const meter=createTaximeter(store);
   await rest(); // (without a turn for the graphics programs: the race's function begins with one)
-  (() => { // (`race` is set in a function of its own, as in `made`. Its lines are not set in while the pull requests 850 and 860 change them)
+  (() => { // (`race` is set in a function of its own, as in `made`. Its lines are not set in: that keeps the change small)
   // Race Dax (waterfront/race): honk for an offer, honk again to race him to Marina Green.
   programsTurn();
   race = createRace({ openingAt, seen: gameSeen, trainer: () => trainer.connected(), courseReady: c => !world.startArea || routeInStartArea(c.route, c.start, c.closed ? c.start + c.lapLength : c.finish), scene, vehicleSurface, route: northRoute, ground, puddleAt: tirePuddleAt, $, meter, traffic, takeover, audio: () => streetAudio, world, crosswalks: markings.junctions, chase, camera,

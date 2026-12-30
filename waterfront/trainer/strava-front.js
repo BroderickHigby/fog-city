@@ -35,8 +35,9 @@ export function attachStravaFront({ row, doc = globalThis.document, win = global
   const say = (t) => { status.textContent = t; };
 
   // The Worker's own app (set once for every computer), asked for ahead of the press: Strava's window must open
-  // inside the click, before any answer could come back.
-  strava.askApp();
+  // inside the click, before any answer could come back. Asked when the visitor comes to this button, and not by everybody
+  // who opens the page: before a press no server hears of a visitor (../README.md, "How the game starts").
+  for (const type of ['pointerenter', 'focus']) button.addEventListener(type, () => { strava.askApp(); }, { once: true });
 
   function refresh() {
     const v = strava.view();
