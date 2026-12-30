@@ -18,6 +18,7 @@ import { RIDER, GRADE, CAR_GEARS, DEFAULT_GEAR, DEFAULT_HILLS, EFFORT, refWatts,
 import { raceTop, RACE_PACE } from './race-pace.mjs';
 import { PAINTS, DEFAULT_PAINT } from './bike-model.js';
 import { createTrainerHud } from './hud.js';
+import { legsStart, legsGoing, startHint, focusAfterConnect } from './start.mjs';
 import { createResistance, keptResistance } from './resistance.mjs';
 import { createZwiftPad } from './zwift-pad.mjs';
 import { createStrava, AUTH_KEY } from './strava.mjs';
@@ -237,12 +238,15 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   }
 
   // ------------------------------------------------------------ drawing
-  let pedalFor = 0;
+  let pedalFor = 0, startFor = 0;
   function frame(dt, car, chassis, { visible = true, hud: hudOn = true } = {}) {
     sim?.tick(dt);
     felt = resistance.frame(car, source() === 'trainer');
-    // (the legs are going: a trainer's watts for a second and a half, e.g. to start the drive from the start screen)
-    pedalFor = powerSource() && now() - reading.powerAt < STALE_MS && reading.power > 60 ? pedalFor + dt : 0;
+    // (the legs are going: a trainer's watts for a second and a half, e.g. for the next race; an easy spin is enough on the start screen)
+    const legs = powerSource() && now() - reading.powerAt < STALE_MS ? reading.power : 0;
+    pedalFor = legs > 60 ? pedalFor + dt : 0;
+    startFor = legsGoing(startFor, legs, dt);
+    showStartWatts(legs);
     hud.update({ watts, cadence, heartRate: now() - reading.hrAt < STALE_MS ? reading.heartRate : 0, speed: ridden, grade: felt, log, ftp: settings.ftp,
       units: settings.units, active: hudOn && (Boolean(source()) || bike), source: source(), carSpeed: Math.max(0, car?.speed ?? 0), gear: settings.gear === 'effort' ? 0 : bike ? 1 : CAR_GEARS[settings.gear], steering,
       resist: source() ? resistance.label() : '' });
@@ -349,6 +353,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     if (status.state === 'connected') startNote = '';
     else if (startNote.startsWith('Choose')) say(status.error || 'No trainer chosen. Pedal to wake it, close Zwift or the Wahoo app, then try again.');
     menuView?.refresh(); showStart();
+    // (in the start screen's Options the controller's A then starts the drive; front.js does the same for its own row)
+    if (startRow && status.state === 'connected') focusAfterConnect({ active: document.activeElement, button: startRow.querySelector('button'), body: document.body, next: document.getElementById('drive') })?.focus({ preventScroll: true });
   }
 
   // The start screen gets its own "Connect trainer": the Trainer menu opens only once driving, and pedalling on this
@@ -398,6 +404,18 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     globalThis.dispatchEvent?.(new CustomEvent('fc-trainer-status', { detail: { connected: on, name: status.name, text: startRow.querySelector('span').textContent } }));
   }
 
+  // The live watts on the start screen, here and in front.js's row. (They stand outside the live regions: a screen reader
+  // does not read each new number.)
+  let startWatts = null, shownWatts = '';
+  function showStartWatts(legs) {
+    if (!startRow) return;
+    if (!startWatts) { startWatts = document.createElement('b'); startWatts.className = 'trainer-live-watts'; startRow.append(startWatts); }
+    const text = source() === 'trainer' ? startHint(legs) : '';
+    if (text === shownWatts) return;
+    shownWatts = text;
+    for (const n of document.querySelectorAll('.trainer-live-watts')) n.textContent = text;
+  }
+
   function startSim() {
     if (sim) return;
     // (the simulated trainer stands in for a real one: a connected trainer is let go, and its last readings with it)
@@ -421,6 +439,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     onBike: () => bike,
     /** The rider has been pedalling for a second and a half. */
     pedalling: () => pedalFor > 1.5,
+    /** The same with an easy spin: starts the drive from the start screen. (front.js's FTP question, when it is on the screen, asks for more) */
+    startPedalling: () => legsStart({ spun: startFor, pushed: pedalFor, asking: startFor > 0 && Boolean(document.getElementById('trainer-front-ftp')?.getClientRects().length) }),
     watts: () => watts,
     /** A trainer or the simulator is connected (not only the keys on the bike). */
     connected: () => Boolean(powerSource()),

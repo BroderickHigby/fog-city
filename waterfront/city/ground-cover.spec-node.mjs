@@ -82,3 +82,40 @@ test('the cover and interior shaders install without touching geometry, and open
   assert.deepEqual(Array.from(geo.getAttribute('roomBox').array.slice(0, 4)), [-10, 14, 12, 60]);
   assert.equal(roomMaterial().side, THREE.FrontSide);
 });
+
+// Level streets are drawn in squares of 2.5 m, the survey in squares of 10 m. With the finer ones the grass came through the paving
+// beside the Ferry Building and at Taylor and Francisco Streets (issue 859).
+test('a finer ground grows no grass where the survey\'s squares were paved, on real blocks of the city', async () => {
+  const { world, roads } = await (await import('../race/field-table.mjs')).loadRaceCity(), cover = createGroundCover({ roads, cells: world.cells });
+  const tile = (x0, z0, step) => { const g = grid(500 / step, step).translate(x0, 0, z0); cover.tintNear(g, new THREE.Matrix4()); return g; };
+  /** How green the drawn ground is at (x, z), 0 to 1, read from its triangles' corners. */
+  const reader = (g, x0, z0, step) => {
+    const n = 500 / step + 1, c = g.attributes.color, p = g.attributes.position, green = new Float32Array(n * n);
+    for (let i = 0; i < p.count; i++) green[Math.round((p.getZ(i) - z0) / step) * n + Math.round((p.getX(i) - x0) / step)] = c.getY(i) / c.getX(i) - GREY.g / GREY.r;
+    return (x, z) => {
+      const u = (x - x0) / step, v = (z - z0) / step, i = Math.min(n - 2, Math.floor(u)), k = Math.min(n - 2, Math.floor(v)), s = u - i, t = v - k, j = k * n + i;
+      return Math.max(...(s + t <= 1 ? [j, j + 1, j + n] : [j + n + 1, j + n, j + 1]).map((q) => green[q]));
+    };
+  };
+  const paved = [[110, 170], [-1881, -997]];
+  for (const [x0, z0] of [[0, 0], [-2000, -1000], [-1500, -1000], [-1000, -500], [-2500, -1500], [-3000, -500]]) {
+    const wide = reader(tile(x0, z0, 10), x0, z0, 10), fine = reader(tile(x0, z0, 2.5), x0, z0, 2.5), faults = [];
+    let lawn = 0;
+    for (let x = x0 + 1.3; x < x0 + 500; x += 2.5) for (let z = z0 + 1; z < z0 + 500; z += 2.5) {
+      if (wide(x, z) > .01) lawn++; else if (fine(x, z) > .01) faults.push([Math.round(x), Math.round(z)]);
+    }
+    assert.equal(faults.length, 0, `tile ${x0}, ${z0}: grass on paved ground at ${faults.length} places, such as ${faults[0]}`);
+    assert.ok(lawn > 50, `tile ${x0}, ${z0} still has its green: ${lawn}`);
+    for (const [x, z] of paved) if (x >= x0 && x < x0 + 500 && z >= z0 && z < z0 + 500) assert.ok(fine(x, z) < .01, 'grass at ' + x + ', ' + z);
+  }
+});
+
+test('a steep bank beside a level street stays green up to its sidewalk, and flat ground there stays paved', () => {
+  const roads = { nodes: [], edges: [{ id: 'e', a: 'a', b: 'b', kind: 'residential', lanes: 2, widthM: 11, points: [[0, 38], [80, 38]] }] };
+  const cover = createGroundCover({ roads }), g = grid(32, 2.5), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setY(i, 10 + Math.max(0, p.getZ(i) - 48) * .5); // (level to the north of the street, a bank to the south; the sidewalks end 9.25 m from its middle)
+  cover.tintNear(g, new THREE.Matrix4());
+  assert.equal(greenAt(g, 40, 52.5), true, 'the bank');
+  assert.equal(greenAt(g, 40, 25), false, 'the yard as near on the other side');
+  assert.equal(greenAt(g, 40, 45), false, 'the sidewalk');
+});
