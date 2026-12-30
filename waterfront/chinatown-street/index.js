@@ -249,12 +249,20 @@ export function* chinatownStreetSteps(scene, world, { quality = 'high', ground =
     // its trade for the others; a front with no shop mapped gets one board of a trade.
     const [ox, oz] = b.front.origin, [ax, az] = b.front.along, [nx, nz] = b.front.out;
     const shops = b.id === TIN_HOW.building && waverly ? [] : b.shops.map((s) => ({ ...s, u: (s.x - ox) * ax + (s.z - oz) * az, d: (s.x - ox) * nx + (s.z - oz) * nz }))
-      .sort((p, q) => p.u - q.u).filter((s, i, all) => i === 0 || s.u - all[i - 1].u > 2.4).slice(0, 4);
+      .sort((p, q) => p.u - q.u).reduce((kept, s) => {
+        // two doors closer than 2.4 m share one board: the named shop's (Eastern Bakery, not the unnamed door beside it)
+        const last = kept[kept.length - 1];
+        if (!last || s.u - last.u > 2.4) kept.push(s); else if (s.name && !last.name) kept[kept.length - 1] = s;
+        return kept;
+      }, []).slice(0, 4);
     for (let i = 0; i < shops.length; i++) {
       const s = shops[i], [slot, color] = boardSlot(s.name ? boardWords(s) : { zh: tradeWord(null, s.category), en: null });
       if (s.name && !s.moved) {
-        const y = (ground ? ground(s.x, s.z) : base) - base;
-        board(kit, quads, f, s.u - COVER.half, s.u + COVER.half, slot, color, y + COVER.mid - COVER.half_h, y + COVER.mid + COVER.half_h, Math.max(0.17, s.d + COVER.ahead));
+        // In the city sign's own frame (it faces the shop's heading, which can be turned from the wall), so it hides it.
+        const hx = Math.sin(s.heading), hz = -Math.cos(s.heading), right = [-hz, hx];
+        const gy = ground ? ground(s.x, s.z) : base;
+        const own = makeFace([s.x - right[0] * COVER.half, s.z - right[1] * COVER.half], right, [hx, hz], COVER.half * 2, Number.isFinite(gy) ? gy : base);
+        board(kit, quads, own, 0, COVER.half * 2, slot, color, COVER.mid - COVER.half_h, COVER.mid + COVER.half_h, COVER.ahead);
       } else {
         const room = Math.min(3.6, w - 0.6, i ? s.u - shops[i - 1].u - 0.3 : 99, i < shops.length - 1 ? shops[i + 1].u - s.u - 0.3 : 99);
         if (room < 1.6) continue;
