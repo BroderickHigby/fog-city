@@ -37,23 +37,34 @@ export function makeSections(trail, ground, curbTop, harborGrade, grass = () => 
       0.015;
     return { inner, outer, x: (inside.x + outside.x) / 2, z: (inside.z + outside.z) / 2 };
   });
-  // Between its edges the ground can be higher than under them: a bank between the street and the lawn, or the grass,
-  // which runs straight between points 10 m apart. The paving rises until none of it comes through.
-  const across = (row, u) => row.inner + (row.outer - row.inner) * u;
-  for (let i = 0; i < count; i++)
-    for (const t of [0, 0.25, 0.5, 0.75]) {
-      const a = trail.at((i + t) * step, -HALF),
-        b = trail.at((i + t) * step, HALF),
-        lift = onTrailCrossing((a.x + b.x) / 2, (a.z + b.z) / 2, step + HALF) ? CURB_BASE_LIFT : 0;
-      // (a deck of the harbor is asked for between the edges only where one lies under an edge: it costs the most)
-      const deck = [a, b].some((p) => harborGrade.drawnGround(p.x, p.z) > ground(p.x, p.z));
-      for (const u of [0, 0.2, 0.4, 0.6, 0.8, 1]) {
-        const x = a.x + (b.x - a.x) * u, z = a.z + (b.z - a.z) * u,
-          top = Math.max(ground(x, z) + lift, grass(x, z), deck ? harborGrade.drawnGround(x, z) : -Infinity),
-          up = top + OVER - across(rows[i], u) * (1 - t) - across(rows[i + 1], u) * t;
-        if (up > 0) for (const row of [rows[i], rows[i + 1]]) { row.inner += up; row.outer += up; }
-      }
+  // Between its edges the ground can be higher than under them: a bank between the street and the lawn. The paving
+  // rises until none of it comes through, first each cross section, then what is left between two of them. Of the
+  // corners around such a point each rises by its share, so the paving is no higher than it must be.
+  const clear = (i, t) => {
+    const a = trail.at((i + t) * step, -HALF),
+      b = trail.at((i + t) * step, HALF),
+      row = rows[i],
+      next = rows[t ? i + 1 : i],
+      lift = onTrailCrossing((a.x + b.x) / 2, (a.z + b.z) / 2, step + HALF) ? CURB_BASE_LIFT : 0;
+    // (a deck of the harbor is asked for between the edges only where one lies under an edge: it costs the most)
+    const deck = [a, b].some((p) => harborGrade.drawnGround(p.x, p.z) > ground(p.x, p.z));
+    for (let part = 0; part <= 6; part++) {
+      const u = part / 6,
+        x = a.x + (b.x - a.x) * u,
+        z = a.z + (b.z - a.z) * u,
+        top = Math.max(ground(x, z) + lift, grass(x, z), deck ? harborGrade.drawnGround(x, z) : -Infinity),
+        paving = (row.inner * (1 - u) + row.outer * u) * (1 - t) + (next.inner * (1 - u) + next.outer * u) * t;
+      if (paving >= top + OVER) continue;
+      const share = (top + OVER - paving) / (((1 - u) ** 2 + u ** 2) * ((1 - t) ** 2 + t ** 2));
+      row.inner += share * (1 - t) * (1 - u);
+      row.outer += share * (1 - t) * u;
+      if (!t) continue;
+      next.inner += share * t * (1 - u);
+      next.outer += share * t * u;
     }
+  };
+  for (let i = 0; i <= count; i++) clear(i, 0);
+  for (let i = 0; i < count; i++) for (const t of [0.25, 0.5, 0.75]) clear(i, t);
   const ramp = (row, next) => {
     row.inner = Math.max(row.inner, row.outer - GRADE * TRAIL_WIDTH, next ? next.inner - GRADE * step : -Infinity);
     row.outer = Math.max(row.outer, row.inner - GRADE * TRAIL_WIDTH, next ? next.outer - GRADE * step : -Infinity);

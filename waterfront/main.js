@@ -759,7 +759,7 @@ async function start() {
     curbRoads(roads),
     markings,
     forecourt.strips,
-    { aged: !low && params.get('roadWear') !== '0', path: trailEdge(bikeTrail, bikeSections) },
+    { aged: !low && params.get('roadWear') !== '0', path: trailEdge(bikeTrail, bikeSections, (x, z) => harborGrade.drawnGround(x, z) > ground(x, z) + 0.1) },
   );
   function wheelDeck(x, z) {
     return southWaterfront.deckHeight(x, z) ?? chinaBasin.deckHeight(x, z) ?? pier39.platformHeight(x, z);

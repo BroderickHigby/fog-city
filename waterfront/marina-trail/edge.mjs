@@ -5,8 +5,8 @@ import { TRAIL_WIDTH } from './width.mjs';
 export const EDGE_REACH = 3;
 const CELL = 8;
 
-/** (x, z, nx, nz) => { m, y }: from a point along the unit normal, how far off the path's edge is and how high the paving stands there; null when it is farther than EDGE_REACH. */
-export function trailEdge(trail, sections) {
+/** (x, z, nx, nz) => { m, y }: from a point along the unit normal, how far off the path's edge is and how high the paving stands there; null when it is farther than EDGE_REACH, or when other paving lies up to it (`paved(x, z)`: the harbor's deck on Marina Boulevard). */
+export function trailEdge(trail, sections, paved = () => false) {
   const HALF = TRAIL_WIDTH / 2, cells = new Map(), key = (i, j) => (i + 32768) * 65536 + j + 32768, points = [];
   for (let i = 0; i <= sections.count; i++) { const s = Math.min(trail.length, i * sections.step), p = trail.at(s, -HALF); points.push([p.x, p.z, sections.height(s, -HALF)]); }
   for (let i = 1; i < points.length; i++) {
@@ -23,6 +23,6 @@ export function trailEdge(trail, sections) {
       if (m <= 0 || m > EDGE_REACH || t < 0 || t > 1 || (best && best.m <= m)) continue;
       best = { m, y: ay + (by - ay) * t };
     }
-    return best;
+    return best && !paved(x + nx * best.m / 2, z + nz * best.m / 2) ? best : null;
   };
 }

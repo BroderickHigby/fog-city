@@ -16,6 +16,7 @@ import { stoneTop } from '../streetcar/riders/platforms.mjs';
 import { waterfrontCurbs } from '../world.mjs';
 import { CURB_HEIGHT } from '../curbs.mjs';
 import { createSidewalkBacks, openGround } from '../street-fixes/sidewalk-back.mjs';
+import { CHUNK_M, createNeighborhoodCurbs } from '../neighborhood-curbs.mjs';
 
 const data = (name) => readFileSync(new URL('../../public/tiles/sf/' + name, import.meta.url));
 const { route, roads, world } = prepareWorld(
@@ -133,18 +134,39 @@ test('the paving stays flat for a rider: at most 8 percent, along it and from si
   }
 });
 
+// Every sidewalk beside the path: the route's own (Marina Boulevard) and those of the streets around it (Mason Street).
+const walks = (() => {
+  const seen = new Map(), hood = createNeighborhoodCurbs(roads, world, { route, markings: JSON.parse(data('street-markings.json')) });
+  for (let s = 0; s <= trail.length; s += 8) for (const o of [-12, 0]) { const p = trail.at(s, o), at = [Math.floor(p.x / CHUNK_M), Math.floor(p.z / CHUNK_M)]; if (!seen.has(at.join())) seen.set(at.join(), hood.inspectChunk(...at).segments); }
+  const deck = (x, z) => real.harbor.drawnGround(x, z) > real.ground(x, z) + 0.1, edge = trailEdge(trail, real.sections, deck);
+  return { deck, edge, backs: createSidewalkBacks(world, openGround(roads), edge).add([...real.routeCurbs.segments, ...[...seen.values()].flat()]).backs.filter(({ seg }) => !seg.drop) };
+})();
+const outer = (p) => { const l = Math.hypot(p.nx, p.nz); return [p.x + p.nx * p.width, p.z + p.nz * p.width, p.nx / l, p.nz / l]; };
+
 test('the sidewalk beside the path ends in a straight line: its paving runs up to the edge of the path (issue 488, test 6)', () => {
-  const edge = trailEdge(trail, real.sections), { backs } = createSidewalkBacks(world, openGround(roads), edge).add(real.routeCurbs.segments);
-  let met = 0;
-  for (const { seg, a, b } of backs) for (const [p, back] of [[seg.a, a], [seg.b, b]]) {
-    const x = p.x + p.nx * p.width, z = p.z + p.nz * p.width, l = Math.hypot(p.nx, p.nz), at = edge(x, z, p.nx / l, p.nz / l);
-    if (seg.drop || !at || back.wall) continue;
-    met++;
+  let met = 0, mason = 0;
+  for (const { seg, a, b } of walks.backs) for (const [p, back] of [[seg.a, a], [seg.b, b]]) {
+    const [x, z, nx, nz] = outer(p), at = walks.edge(x, z, nx, nz);
+    if (!at || back.wall) continue;
+    met++; if (x < -5000) mason++;
     assert.ok(Math.abs(back.m - at.m) < 0.08, `it ends ${(back.m - at.m).toFixed(2)} m from the edge at ${x.toFixed(0)}, ${z.toFixed(0)}`);
     assert.ok(back.y < at.y && back.y > at.y - 0.04, `${(at.y - back.y).toFixed(3)} m under the path at ${x.toFixed(0)}, ${z.toFixed(0)}`);
-    // (and no grass comes through it on the way; at a few places of Marina Boulevard the raised strip itself lies 2 cm low in it)
-    const top = p.outerY + CURB_HEIGHT;
-    for (const f of [0.25, 0.5, 0.75]) { const m = back.m * f, gx = x + p.nx / l * m, gz = z + p.nz / l * m; assert.ok(real.drawn(gx, gz) < top + (back.y - top) * f + 0.025, `ground over the sidewalk at ${gx.toFixed(0)}, ${gz.toFixed(0)}`); }
   }
-  assert.ok(met > 400, `${met} ends beside the path`);
+  assert.ok(met > 1000 && mason > 500, `${met} ends beside the path, ${mason} of them on Mason Street`);
+});
+
+test('no grass and no ground comes through the sidewalk beside the path, from the curb to its paving', () => {
+  const through = [];
+  let n = 0;
+  for (const { seg, a, b } of walks.backs) {
+    if (a.wall || b.wall || !walks.edge(...outer(seg.a)) || !walks.edge(...outer(seg.b))) continue;
+    // (the corners of the strip and of its back at both ends)
+    const [A, B] = [[seg.a, a], [seg.b, b]].map(([p, back]) => { const [x, z, nx, nz] = outer(p); return [[p.x, p.y + CURB_HEIGHT, p.z], [x, p.outerY + CURB_HEIGHT, z], [x + nx * back.m, back.y, z + nz * back.m]]; });
+    for (let t = 0; t <= 1; t += 0.2) for (const part of [0, 1]) for (let f = 0.1; f < 1; f += 0.2) {
+      const [x, y, z] = [0, 1, 2].map((k) => (A[part][k] * (1 - f) + A[part + 1][k] * f) * (1 - t) + (B[part][k] * (1 - f) + B[part + 1][k] * f) * t), over = real.drawn(x, z) - y;
+      n++; if (over > 0 && !walks.deck(x, z)) through.push([Math.round(x), Math.round(z), +over.toFixed(3)]);
+    }
+  }
+  assert.ok(n > 30000, `${n} points`);
+  assert.deepEqual(through.slice(0, 5), [], `${through.length} of ${n} points, the highest ${Math.max(...through.map((p) => p[2]))} m`);
 });
