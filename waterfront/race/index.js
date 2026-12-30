@@ -364,7 +364,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   let honestUntil = -1;
   // (a trainer rider who raced with the race steering keeps it after the line, at an easy pace along the run-out, to a stop
   //  near its end: issue 872. after: { route, s } from the finish until the next grid, another course, or 25 m off it)
-  let afterRace = null;
+  let trainerAfterRun = null;
   let moves = createMoves(), moveKick = 0, spunNow = [], touchedRival = false, boostFired = null, lastStretch = false;
   function resetM3() {
     moves = createMoves(); moveKick = 0; spunNow = []; touchedRival = false; boostFired = null; lastStretch = false;
@@ -1532,7 +1532,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     trainerRace: () => {
       if (state.phase === 'racing' && route) {
         honestUntil = state.tick + 2;
-        afterRace = { route, s: you.s, end: Math.min(route.length, (course.finish ?? route.length) + (course.runOut ?? 180)) - AFTER_RACE.margin };
+        trainerAfterRun = { route, s: you.s, end: Math.min(route.length, (course.finish ?? route.length) + (course.runOut ?? 180)) - AFTER_RACE.margin };
         return {
           pace: course.pace ?? 1,
           steer: (car, cruise, { boost = false } = {}) => raceAutopilot(route, car, route.nearest(car.x, car.z, you.s), {
@@ -1541,20 +1541,20 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         };
       }
       // (after the line: the run-out at an easy pace; the next grid, another course or a car far off it ends it)
-      if (!afterRace || route !== afterRace.route || state.phase === 'grid' || state.phase === 'countdown') { afterRace = null; return null; }
+      if (!trainerAfterRun || route !== trainerAfterRun.route || state.phase === 'grid' || state.phase === 'countdown') { trainerAfterRun = null; return null; }
       return {
         pace: course.pace ?? 1, after: true,
         steer: (car, cruise) => {
-          if (!afterRace) return null;
-          const near = afterRace.route.nearest(car.x, car.z, afterRace.s);
-          if (near.dist > AFTER_RACE.offCourse) { afterRace = null; return null; }
-          afterRace.s = near.s;
-          return raceAutopilot(afterRace.route, car, near, { ...PLAYER_DRIVE, cruise: afterRaceCruise(cruise, afterRace.end - near.s), drift: false, boost: false, pips: 0, firing: false, drifting: false });
+          if (!trainerAfterRun) return null;
+          const near = trainerAfterRun.route.nearest(car.x, car.z, trainerAfterRun.s);
+          if (near.dist > AFTER_RACE.offCourse) { trainerAfterRun = null; return null; }
+          trainerAfterRun.s = near.s;
+          return raceAutopilot(trainerAfterRun.route, car, near, { ...PLAYER_DRIVE, cruise: afterRaceCruise(cruise, trainerAfterRun.end - near.s), drift: false, boost: false, pips: 0, firing: false, drifting: false });
         },
       };
     },
-    /** The trainer rider's after-race steering, for tests: null, or how far is left to its stop (m). */
-    afterRace: () => afterRace && { s: afterRace.s, left: afterRace.end - afterRace.s },
+    /** The trainer rider's after-race steering, for tests: null, or how far is left to its stop (m). (Not afterRace: that name is race-end's own, issue 837.) */
+    trainerAfter: () => trainerAfterRun && { s: trainerAfterRun.s, left: trainerAfterRun.end - trainerAfterRun.s },
     /** Per sim tick: the player's four tire patches (tire-feedback.mjs), for the dust off soft ground. */
     setTires(patches) { tires = patches; },
     /** Test hooks (?perf): Dax's base pace, and the game's own route driving for the player. */
