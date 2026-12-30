@@ -30,7 +30,7 @@ import { coursesWith, openingDef } from './opening-race.mjs';
 import { prizeLine, prizeResult, prizeFor, dollars, raceLevel, ladderOf } from './ladder.mjs';
 import { createRaceRecords, bestRows, nextUp } from './records.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
-import { FIELD, PACK, FIELD_SIZE, askedSize, fieldOf, fieldSizeFor, rivalDrive, spreadOn, leaderGone, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE, CHASE, SLEEP_TICKS, stirs } from './field.mjs';
+import { FIELD, PACK, FIELD_SIZE, askedSize, fieldOf, fieldSizeFor, rivalDrive, spreadOn, leaderGone, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE, CHASE } from './field.mjs';
 import { nextCourseId, followOnId } from './next-course.mjs';
 import { padBackCloses } from './menu-pad.mjs';
 import { whenDrawn } from '../air-perf/hand-over.js';
@@ -42,6 +42,7 @@ import { sportsVehicles } from '../street-vehicles.mjs';
 import { DAX_FILE } from '../occupants/roster.mjs';
 import { TAKE_SPEED } from '../any-car/rules.mjs';
 import { GO_TICK } from './state.mjs';
+import { SLEEP_TICKS, stirs } from './field.mjs'; // (the cars of the grid sleep until the count)
 import { BOOST, createBoost, gainBoost, firing, pipsReady, createLaunch, stepLaunch, LAUNCH, inSlipstream, nearMisses } from './boost.mjs';
 import { createDrift, stepDrift } from './drift.mjs';
 import { createRaceCar, stepRaceCar, settleRaceCar, wallSinOf } from './race-car.mjs';

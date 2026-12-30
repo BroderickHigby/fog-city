@@ -80,6 +80,19 @@ Crossings, traffic control locations, street names, buildings, ground and trees 
 
 The [Marina cycling path](./marina-trail/README.md) follows SFMTA’s alignment along Marina Boulevard and Mason Street. The [harbor](./harbor/README.md) follows dock traces from public aerial imagery. Use `?sight=gashouse-dock` for a close view of the pedestrian gangway and fuel dock beside Lower Fort Mason. The [coastal ground source notes](./landscape/SOURCES.md) describe the grass, sand and canopy data. The [Presidio source notes](./presidio/README.md) document Mason Street. Other existing data and asset sources are listed in the [project source notes](../docs/data-sources.md).
 
+## Usage analytics
+
+The hosted game can count unique visitors, sessions and a few game events in [PostHog](https://posthog.com/docs/libraries/js). The PostHog project API key (`phc_…`, public by design) is in the `fog-city-analytics` meta tag in [index.html](./index.html). Requests go through the [analytics relay](../server/analytics-relay/README.md), a Cloudflare Worker that forwards them to PostHog, so ad blockers that block posthog.com still let the counts through. [analytics.mjs](./analytics.mjs) loads the client as a separate chunk only after the start menu is usable and the browser is idle, so it does not delay the city load. Nothing is sent from this machine, automated browsers, visitors with Do Not Track or Global Privacy Control, or `?analytics=off`. The id is anonymous and kept in localStorage (no cookies). Autocapture, session recording, surveys and feature flags are off.
+
+| Event | Properties |
+| --- | --- |
+| `$pageview`, `$pageleave` | Sent by PostHog; every event also carries `platform` (`web-desktop`, `web-touch`, `mac-app`, `ios-app`), `quality` (`high`, `low`) and the release `revision` |
+| `game_start` | `mode` (`drive`, `ride_along`, `flight`), `area`, `picked` (chosen in the menu or the URL) |
+| `time_played` | `seconds` in sight since the first `game_start` of the visit: each minute, and when the page is hidden or left. The largest one of a session is its time played ([play-clock.mjs](./play-clock.mjs)) |
+| `fare_complete` | `mode`, `cents`, `metres` |
+| `race_start` | `course`, `rematch` |
+| `race_finish` | `course`, `rematch`, `won`, `how`, `position`, `field`, `seconds` |
+
 ## How the game starts
 
 The menu paints first. Then the whole game loads behind it, and the photo of the start stands there until the city is complete ([curtain.mjs](./menu-starts/curtain.mjs)). **Start race** before that brings the same photo with its bar to the front, and the race begins by itself. So the menu must answer while the city is built behind it. For a new part of the game:
@@ -95,19 +108,6 @@ The menu paints first. Then the whole game loads behind it, and the photo of the
 - **Many new shaders?** Record the lists of graphics programs again with `node scripts/qa/waterfront/program-list.mjs <built site>`, then compare the joined ones with `node scripts/qa/waterfront/joined-programs.mjs`. An old list makes the start slower, not wrong. (The joined programs are in the lists, but no player gets them yet: `ON_APPLE` in [early-programs.mjs](./load-time/early-programs.mjs) waits for a pair of first visits on a Mac, with and without `?joinedPrograms=1`.)
 
 Check it on a built site with `scripts/qa/waterfront/first-page.mjs` (the menu), `scripts/qa/waterfront/reveal.mjs` (nothing unfinished shows) and `scripts/qa/waterfront/first-look.mjs` (nothing near is without its pictures, also on a phone).
-
-## Usage analytics
-
-The hosted game can count unique visitors, sessions and a few game events in [PostHog](https://posthog.com/docs/libraries/js). The PostHog project API key (`phc_…`, public by design) is in the `fog-city-analytics` meta tag in [index.html](./index.html). Requests go through the [analytics relay](../server/analytics-relay/README.md), a Cloudflare Worker that forwards them to PostHog, so ad blockers that block posthog.com still let the counts through. [analytics.mjs](./analytics.mjs) loads the client as a separate chunk only after the start menu is usable and the browser is idle, so it does not delay the city load. Nothing is sent from this machine, automated browsers, visitors with Do Not Track or Global Privacy Control, or `?analytics=off`. The id is anonymous and kept in localStorage (no cookies). Autocapture, session recording, surveys and feature flags are off.
-
-| Event | Properties |
-| --- | --- |
-| `$pageview`, `$pageleave` | Sent by PostHog; every event also carries `platform` (`web-desktop`, `web-touch`, `mac-app`, `ios-app`), `quality` (`high`, `low`) and the release `revision` |
-| `game_start` | `mode` (`drive`, `ride_along`, `flight`), `area`, `picked` (chosen in the menu or the URL) |
-| `time_played` | `seconds` in sight since the first `game_start` of the visit: each minute, and when the page is hidden or left. The largest one of a session is its time played ([play-clock.mjs](./play-clock.mjs)) |
-| `fare_complete` | `mode`, `cents`, `metres` |
-| `race_start` | `course`, `rematch` |
-| `race_finish` | `course`, `rematch`, `won`, `how`, `position`, `field`, `seconds` |
 
 ## Check the drive
 
