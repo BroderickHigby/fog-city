@@ -21,6 +21,19 @@ export const BOOST = Object.freeze({
   ceiling: Object.freeze({ taxi: 76, longshore: 77, riptide: 78 }),
 });
 
+// The comeback (issue 853): a blue cell is worth more to the player the further he trails the leader on the course. One bottle
+// (+25) within `from` m of the leader or ahead, rising evenly to `most` (two bottles) at `full` m or more behind, in steps of
+// `step`. Nothing slows the leader, and the HUD says why: "NOS +40 · catch-up". Gold cells and the rivals are unchanged.
+export const CATCH_UP = Object.freeze({ from: 60, full: 300, most: 50, step: 5 });
+/** The units of a blue cell for a player `behindM` metres behind the leader (0 or less: level or ahead). */
+export function catchUpUnits(behindM) {
+  const base = BOOST.gains.cell, b = Number.isFinite(behindM) ? behindM : 0;
+  const k = Math.min(1, Math.max(0, (b - CATCH_UP.from) / (CATCH_UP.full - CATCH_UP.from)));
+  return base + Math.round(k * (CATCH_UP.most - base) / CATCH_UP.step) * CATCH_UP.step;
+}
+/** The HUD line for a blue cell of `units`. */
+export const cellLine = (units) => (units > BOOST.gains.cell ? 'NOS +' + units + ' · catch-up' : 'NOS +' + units);
+
 export function createBoost(units = 0) {
   return { units: Math.min(BOOST.max, Math.max(0, units)), t: -1, reserve: 0, queued: false, fresh: false, held: false,
     bursts: 0, spent: 0, gained: Object.freeze({}) };
