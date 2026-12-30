@@ -32,3 +32,8 @@ export function createFailedFiles({ now = Date.now, graceMs = GRACE_MS } = {}) {
     waiting: () => waiting.size,
   };
 }
+
+/** The requests that are still without an answer or an error, longest first: "12 s https://site/a.glb". `open`: request -> when it
+ *  started (ms). The part after "?" is left out: it can hold a player's key. */
+export const openRequests = (open, now, most = 15) => [...open].sort((a, b) => a[1] - b[1]).slice(0, most)
+  .map(([request, at]) => `${Math.round((now - at) / 1000)} s ${request.url().split('?')[0].slice(0, 200)}`);
