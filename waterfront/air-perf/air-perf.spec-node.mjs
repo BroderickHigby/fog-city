@@ -672,6 +672,31 @@ test('new programs go out a few at a time while the graphics process is slow, an
   assert.ok(drive(60, 1000).frames < (PATIENCE_MS + 100 / A_SECOND * 1000 + 1000) / 16);
 });
 
+test('a slow chip is far behind when the oldest marker is not passed for longer than a quick one needs for all that goes out ahead, new programs or not', async () => {
+  const { createFirstDrawPace, LATE_MS, PHOTO_COST_MS } = await import('./first-draw-pace.mjs');
+  assert.ok(LATE_MS > PHOTO_COST_MS); // (a Mac that makes the programs of one picture is not late)
+  /** 8 s behind the photo: a picture every 100 ms, with `asks` only when the chip is not late. Each takes the chip `ms`. */
+  const start = (ms, asks) => {
+    let t = 0, freeAt = 0, pictures = 0, last = -Infinity, longest = 0;
+    const pace = createFirstDrawPace({ now: () => t, fence: () => freeAt, passed: (at) => t >= at });
+    for (; t < 8000; t += 16) {
+      const goes = t - last >= 100 && !(asks && pace.late());
+      if (goes) { last = t; pictures++; freeAt = Math.max(freeAt, t) + ms; }
+      pace.frame(false, goes ? 1 : 0);
+      longest = Math.max(longest, freeAt - t); // (so long a question of the page would wait now)
+    }
+    return { pictures, longest };
+  };
+  for (const quick of [8, 60, 90]) assert.deepEqual(start(quick, true), start(quick, false), `${quick} ms`); // (not one picture less)
+  const before = start(1000, false), slow = start(1000, true);
+  assert.ok(before.longest > 60_000); // (they pile up)
+  assert.ok(slow.longest <= 7000, `a question waits ${slow.longest} ms`);
+  assert.ok(slow.pictures >= 8, `${slow.pictures} pictures`); // (the chip never rests)
+  // (the first ones go out before anybody knows how slow it is, then one at a time)
+  const crawl = start(300, true);
+  assert.ok(crawl.longest <= 1800 && crawl.pictures >= 24, `${crawl.longest} ms, ${crawl.pictures} pictures`);
+});
+
 test('the menu finds one object for each program that no frame has drawn, the smallest, and puts its pictures back', async () => {
   const { createDrawPicker, withStandIns } = await import('./menu-draws.mjs');
   const T = await import('three');

@@ -9,6 +9,10 @@
 // graphics process is. New programs that cost nothing let a frame bring more of them; dear ones cut the number, down to one,
 // and while the process is behind no new one goes out and nothing is asked. The page keeps moving, and what is new comes in
 // a little later.
+//
+// late() (2026-12-30): nobody sees a picture behind the loading photo, so the browser does not wait for it, as it does in play. On a slow chip
+// they pile up in the graphics process, and the next question to it waits for all of them, and with it the page and the start menu (a phone's
+// page on a computer without a chip, in Golden Gate Park: two minutes). So main.js sends the next one there only when the chip is not late.
 
 /** Markers older than this mean that the graphics process is behind. */
 export const BEHIND_MS = 40;
@@ -23,6 +27,8 @@ export const PHOTO_COST_MS = 400, PHOTO_PRICE = 30;
 /** There, on average, a program that is stored from an earlier visit costs less than this (ms); a new one 30 to 50 (Mac M5 Max). */
 export const STORED_PRICE = 6;
 export const MOST = 256;
+/** The pictures on their way need longer than this (ms): the chip is late. (Longer than the programs of a picture may take, so a quick chip never is.) */
+export const LATE_MS = 600;
 /** A frame's new programs once cost this much: nothing is stored here. */
 const SEEN_DEAR_MS = 100;
 /** When something has been held back in every frame for this long, and fewer than A_SECOND went out a second, a frame
@@ -52,19 +58,23 @@ export function createStoredWatch() {
 
 /** The rule without a graphics context (tests drive it). fence() returns a marker, passed(marker) whether it is behind us. */
 export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () => performance.now(), costMs = () => COST_MS, stored = () => false }) {
-  const marks = []; // { mark, at, firsts, links, looks: how often it was not passed yet }
+  const marks = []; // { mark, at, firsts, links, sends: so many pictures of the game and for it went out in its frame, looks: how often it was not passed yet }
   const stats = { on: true, firsts: 0, held: 0, allowance: 0, price: FIRST_PRICE, usual: 0, longest: 0, made: 0, cost: 0 };
   let over = 0, overLinks = false; // (went out while eight markers were on the way: they belong to the next marker, never to an earlier one)
   let here = 0, usual = null, price = FIRST_PRICE, looked = false, heldSince = null, firstsThen = 0, heldHere = false;
+  let overSends = 0, each = 0, passedAt = -Infinity; // (each: ms that one of the last ones took the chip; passedAt: a marker was seen to be passed then)
   /** As many as fit into a frame's cost at this price. */
   const allowance = () => stored() ? MOST : Math.max(1, Math.min(MOST, Math.floor(Math.max(costMs(), (usual ?? 0) / 2) / Math.max(price, 0.01))));
   /** Once a frame: which markers are passed, and what the new programs behind them cost. */
   function look() {
     if (looked) return;
     looked = true;
+    const from = marks[0]?.at;
+    let done = 0, any = false;
     while (marks.length && passed(marks[0].mark)) {
-      const { mark, at, firsts, looks } = marks.shift();
+      const { mark, at, firsts, sends, looks } = marks.shift();
       drop(mark);
+      any = true; done += sends;
       const lag = now() - at;
       if (firsts === 0) usual = usual === null ? Math.min(lag, BEHIND_MS) : usual + (Math.min(lag, usual * 2 + 1) - usual) * (lag < usual ? 0.3 : 0.05); // (one long stop is not the usual)
       else {
@@ -79,6 +89,8 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
       }
       stats.price = Math.round(price * 10) / 10; stats.allowance = allowance(); stats.usual = Math.round(usual ?? 0);
     }
+    if (done) each = (now() - Math.max(from, passedAt)) / done;
+    if (any) passedAt = now();
     for (const m of marks) m.looks++;
   }
   // (only new programs count: without any on the way, a slow frame is not theirs)
@@ -94,6 +106,12 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
     clear() { look(); return price < CHEAP_PRICE || stored() ? !behind() : here === 0 && over === 0 && !overLinks && !marks.some((x) => x.firsts > 0 || x.links); },
     /** Every new program that was drawn is made. (Others may still be linked: that is done beside it, and no question waits for them.) */
     made() { look(); return here === 0 && over === 0 && !marks.some((x) => x.firsts > 0); },
+    /** Would another picture only wait in the line? */
+    late() {
+      look();
+      const sends = marks.reduce((n, m) => n + m.sends, overSends);
+      return sends > 0 && (sends * each > LATE_MS || now() - (marks[0]?.at ?? Infinity) > LATE_MS);
+    },
     /** What a new program costs here: a first guess, or a time that was measured. */
     guess(ms) { price = ms; stats.price = Math.round(ms * 10) / 10; stats.allowance = allowance(); },
     /** Something has waited in every frame for a long time: then it goes, whatever it costs. */
@@ -108,11 +126,11 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
       here++; stats.firsts++;
       return true;
     },
-    /** Once a frame, after its draws. links: programs were sent off to be linked in it. */
-    frame(links = false) {
+    /** Once a frame, after its draws. links: programs were sent off to be linked in it. sends: pictures of the game, and those that things wear, went out in it. */
+    frame(links = false, sends = 0) {
       look();
-      over += here; overLinks ||= links;
-      if (marks.length < 8) { marks.push({ mark: fence(), at: now(), firsts: over, links: overLinks, looks: 0 }); over = 0; overLinks = false; }
+      over += here; overLinks ||= links; overSends += sends;
+      if (marks.length < 8) { marks.push({ mark: fence(), at: now(), firsts: over, links: overLinks, sends: overSends, looks: 0 }); over = overSends = 0; overLinks = false; }
       if (!heldHere) heldSince = null;
       else if (heldSince === null) { heldSince = now(); firstsThen = stats.firsts; }
       here = 0; looked = heldHere = false;

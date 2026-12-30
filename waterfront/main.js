@@ -3671,6 +3671,8 @@ async function start() {
   let filmClock = null, filmCam = null;
   /** While the city settles: is it time for a picture? */
   function pictureDue() {
+    // (behind the photo the browser waits for no picture. On a slow graphics chip they would pile up there: air-perf/first-draw-pace.mjs)
+    if (airPhase.late?.()) return false;
     // (not while the poster only waits for what the pictures themselves bring: a full model that takes the place of its light one,
     // smooth frames, the first draw of each new program. Behind the photo of a first visit the graphics process makes those by itself:
     // a picture comes soon when some are ready (air-perf/behind-photo.mjs), or for the things along the way (look-around.js))

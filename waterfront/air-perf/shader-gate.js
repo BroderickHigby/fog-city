@@ -433,7 +433,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   const readAhead = createReadAhead({ take(program) { if (!read.has(program) && isReady(program)) { readProgram(program); read.add(program); } } });
   let cityWaited = false, cityMet = false; // (the start waits for the menu's own draws only until the city was ready once)
   let place = phase.place; // (main.js closeCurtain)
-  let programsBefore = 0;
+  let programsBefore = 0, sendsBefore = 0;
   let rankNow = 2, rankHeld = 2; // the most important rank held back in the last frame, and in this one
   let spare = false; // (nothing on screen was held back in the last frame)
   let heldBefore = 0;
@@ -610,6 +610,8 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   };
   /** main.js: would a picture bring something that the last one left out? (null: nothing is left out behind a photo now) */
   phase.picture = () => photo && live ? (listed() || pace.made()) && (photo.ready() || sent.size > 0 || looks.left) : null;
+  /** main.js: is the chip far behind with the pictures that nobody sees? Then no other one goes. */
+  phase.late = () => live && pace !== null && photoHides() && pace.late();
   // In a drive, what is never culled waits for a new program like the rest: the trees of the Panhandle and the things in the
   // parks are such sets, and all their programs came in the one frame that reached them (his Mac, Oak St into the park, 658 ms).
   // The player's car and separate passes draw immediately. ?freePass=1 disables this drive pacing.
@@ -837,7 +839,11 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     depthMs = 0;
     shadows.picture();
     asker.frame();
-    if (live && pace) { const n = renderer.info.programs?.length ?? 0; pace.frame(n > programsBefore); programsBefore = n; readAhead.frame(!photo && phase.settling && pace.clear()); }
+    if (live && pace) {
+      const n = renderer.info.programs?.length ?? 0, sends = phase.sends ?? 0;
+      pace.frame(n > programsBefore, sends - sendsBefore); programsBefore = n; sendsBefore = sends;
+      readAhead.frame(!photo && phase.settling && pace.clear());
+    }
     if (live && !photo && later) { later.picture(); if (pace.clear()) later.readAhead(SHADOW_READ_MS, undefined, []); }
     if (live && photo) photoFrame(); else if (live && links) linkMore(pace.clear(), document.body?.classList.contains('playing') ? MOST_IN_PLAY : MOST);
     rankNow = rankHeld; rankHeld = 2;
