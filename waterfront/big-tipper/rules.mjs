@@ -31,8 +31,9 @@ export function revealWords(cents) {
 }
 
 /** The reveal on its card (card.js): "Big tipper!" this long (s), then what it paid this long (s). Counted only while the card is
- *  on the screen (loops/hud.js onScreen): a card that waits behind another, or for a menu, keeps its time. */
-export const REVEAL = Object.freeze({ first: 1.6, then: 4.2, late: 12, giveUp: 90 });
+ *  on the screen (loops/hud.js onScreen): a card that waits behind another, or for a menu, keeps its time. A drawn frame counts
+ *  at most `frameMost` s (the loops' own cap on a frame's time): a slow or stepped game shows each step for a few frames. */
+export const REVEAL = Object.freeze({ first: 1.6, then: 4.2, late: 12, giveUp: 90, frameMost: 0.1 });
 
 /**
  * Which words the card shows: 'first' ("Big tipper!"), 'then' (the amount), or null (done). `seen`: seconds the card has been on

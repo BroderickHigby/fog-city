@@ -132,6 +132,22 @@ test('on a fare\'s calm screen the reveal is a card, not a note: its time runs o
   assert.equal(card.node.hidden, true, 'then it goes');
   assert.equal(m.info().showing, null);
   assert.equal(notes.length, 0, 'no note says it again (the notes wait out a shift: loops/quiet.mjs)');
+  // a stepped or slow game (many sim ticks in one drawn frame) still shows "Big tipper!" for some frames
+  for (const fn of listeners) fn({ type: 'fare', cents: 1839, mode: 'drive', tripId: 'y' });
+  assert.equal(m.info().last.tripId, 'z', 'the force was used up: the dice decide this one');
+});
+
+test('one drawn frame of a slow or stepped game counts at most 0.1 s of the reveal', () => {
+  const listeners = [];
+  let clock = 0;
+  const card = fakeCard();
+  const ctx = { storage: memory(), params: new URLSearchParams('bigtip=1'), on: (fn) => listeners.push(fn), notes: { note() {} },
+    meter: { adjust() {} }, hud: { slot() {}, onScreen: () => true } };
+  const m = attachBigTipper(ctx, { card, now: () => clock });
+  for (const fn of listeners) fn({ type: 'fare', cents: 1500, mode: 'drive', tripId: 's' });
+  for (let i = 0; i < 10; i++) { clock += 1; m.frame({ ticks: 600 }); }
+  assert.deepEqual(card.seen, ['Big tipper!'], 'ten frames of ten seconds each: still the first step');
+  assert.ok(Math.abs(m.info().showing.seen - 1) < 1e-9);
 });
 
 test('a card that comes on the screen long after the drop says the amount alone; one never seen for 90 s becomes a note', () => {

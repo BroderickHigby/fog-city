@@ -50,7 +50,7 @@ export function attachBigTipper(ctx, { random = Math.random, card = null, now = 
     // (the time runs on the game's own ticks, and only while the player sees the card: not behind another card, a menu, a race)
     if (ctx.hud?.onScreen?.(tipCard.node)) {
       if (!show.met) { show.met = true; show.late = t - show.born > REVEAL.late; tipCard.show(revealStep(0, show), show.words); }
-      show.seen += Math.max(0, Number(f?.ticks) || 0) / 60;
+      show.seen += Math.min(REVEAL.frameMost, Math.max(0, Number(f?.ticks) || 0) / 60);
     }
     if (!revealStep(show.seen, show)) { tipCard.show(null); show = null; }
   }
