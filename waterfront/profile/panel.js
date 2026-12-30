@@ -1,6 +1,7 @@
 // The start-menu panel: the driver name, rename, the fastest times (other players' names can be
 // hidden or reported there), optional update email with an unticked consent box, and "Delete my
 // online data". It sits inside the start menu (#intro .start-panel).
+import { whenAsked } from '../menu-starts/asked.mjs';
 import { CONSENT_TEXTS, CURRENT_CONSENT } from './consent.mjs';
 import { formatTime } from './watch.mjs';
 import { deleteOnlineData, deleteSummary } from '../online-safety/accounts.mjs';
@@ -214,6 +215,6 @@ export function createProfilePanel({ client, email: withEmail = true, courses = 
     refresh();
   });
 
-  refresh();
+  whenAsked(refresh); // (not for somebody who only looks at the first page, which may have begun the game)
   return { element: panel, refresh, showTop };
 }

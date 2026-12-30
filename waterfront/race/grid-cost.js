@@ -42,13 +42,22 @@ function planesOf(m4) {
 }
 
 /** Cells [x, y, z, r, ...] of a static mesh in world space (Float32Array), or null when it cannot be scanned. */
-function scanCells(o, cell) {
+export function scanCells(o, cell) {
   const g = o.geometry, pos = g?.attributes?.position;
   if (!pos || pos.isInterleavedBufferAttribute && !pos.getX) return null;
-  const e = o.matrixWorld.elements, seen = new Map();
+  const e = o.matrixWorld.elements, seen = new Set(), out = [];
+  // (a cell's name is one number, a text only far outside the city; most points lie in the cell of the point before them.
+  // With a text for each point the scans of a start took 0.1 s behind the loading photo)
+  let px = NaN, py = NaN, pz = NaN, pr = NaN;
   const add = (x, y, z, r) => {
-    const k = Math.floor(x / cell) + ',' + Math.floor(y / cell) + ',' + Math.floor(z / cell) + (r > cell ? ',' + Math.round(r) : '');
-    if (!seen.has(k)) seen.set(k, [(Math.floor(x / cell) + .5) * cell, (Math.floor(y / cell) + .5) * cell, (Math.floor(z / cell) + .5) * cell, Math.max(r, cell * .87)]);
+    const cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell), cr = r > cell ? Math.round(r) : 0;
+    if (cx === px && cy === py && cz === pz && cr === pr) return;
+    px = cx; py = cy; pz = cz; pr = cr;
+    const inCity = Math.abs(cx) < 8192 && Math.abs(cy) < 512 && Math.abs(cz) < 8192 && cr < 16384;
+    const k = inCity ? (((cx + 8192) * 1024 + cy + 512) * 16384 + cz + 8192) * 16384 + cr : `${cx},${cy},${cz},${cr}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push((cx + .5) * cell, (cy + .5) * cell, (cz + .5) * cell, Math.max(r, cell * .87));
   };
   if (o.isInstancedMesh) {
     if (!g.boundingSphere) g.computeBoundingSphere();
@@ -69,10 +78,7 @@ function scanCells(o, cell) {
       add(e[0] * lx + e[4] * ly + e[8] * lz + e[12], e[1] * lx + e[5] * ly + e[9] * lz + e[13], e[2] * lx + e[6] * ly + e[10] * lz + e[14], 0);
     }
   }
-  const out = new Float32Array(seen.size * 4);
-  let k = 0;
-  for (const v of seen.values()) { out.set(v, k); k += 4; }
-  return out;
+  return Float32Array.from(out);
 }
 
 const sameMatrix = (a, b) => { for (let i = 0; i < 16; i++) if (a[i] !== b[i]) return false; return true; };

@@ -5,6 +5,7 @@ import {trimJunctionCurbs} from '../embarcadero/curbs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {registerHooks} from 'node:module';
 import {prepareWorld} from '../world.mjs';
 import {CURB_BASE_LIFT,makeCurbs} from '../curbs.mjs';
 import {pointInPolygon} from '../south-waterfront/plan.mjs';
@@ -15,7 +16,7 @@ import {propsFromStreetDetail,propsNear} from '../../src/sim/props.ts';
 import {boxDistance} from '../../src/sim/dodge.ts';
 import {CAR,makeCar} from '../../src/sim/car.ts';
 import {meshGroundHeight} from '../../src/sim/world.ts';
-import {createCrowd,stepCrowd,crowdDigest,noticeHorn,localHail,resetPassenger,visiblePeople,PROFILE} from './crowd.mjs';
+import {createCrowd,stepCrowd,crowdDigest,noticeHorn,localHail,resetPassenger,visiblePeople,fallFloor,PROFILE} from './crowd.mjs';
 import {BOARD,ALIGHT} from '../boarding/script.mjs';
 import {doorMove} from '../boarding/door-move.mjs';
 
@@ -23,7 +24,7 @@ import {doorMove} from '../boarding/door-move.mjs';
 const MOVE=doorMove({hinge:[.945,.27,.34],openAngle:1.1868,length:.857,beltY:1.06,thickness:.21},[.43,.483,.72]);
 import {curbsideDoorPoint} from '../passenger-door.mjs';
 import {BIKE_LANE} from '../street-repairs/sites.mjs';
-import {framePoint,frameProject,makeSurface,solidAt,STRIP_BAND} from './places.mjs';
+import {framePoint,frameProject,makeSurface,solidAt,STRIP_BAND,ROAD_TOP} from './places.mjs';
 
 const read=f=>fs.readFileSync(new URL('../../public/tiles/sf/'+f,import.meta.url));
 const json=f=>JSON.parse(read(f));
@@ -574,4 +575,17 @@ test('Ferry Plaza sellers work behind their tables and trade gestures with the s
       assert.ok(Math.sin(vendor.heading)*(buyer.x-vendor.x)-Math.cos(vendor.heading)*(buyer.z-vendor.z)>1.7);
     }
   }
+});
+
+test('who is knocked over on a street lies on its asphalt: the road graph reaches the people through the steps in which they are made (#835)',async()=>{
+  // (index.js brings the people's view with it, whose models are addresses in the build)
+  registerHooks({load:(url,context,next)=>/\.(glb|webp|png|jpg)(\?|$)/.test(url)?{format:'module',shortCircuit:true,source:'export default '+JSON.stringify(url)}:next(url,context)});
+  const {promenadeCrowdSteps}=await import('./index.js'),{runSteps}=await import('../air-perf/steps.mjs'),{createDrivingSurface}=await import('../landscape/driving-surface.mjs');
+  const {onRoad}=createDrivingSurface(roads,{grass:[]}),state=runSteps(promenadeCrowdSteps({route,world,curbs,onRoad}));
+  const {x,z}=spawnCab(world,route,300);
+  assert.ok(onRoad(x,z),'the middle of the drive is a street');
+  assert.equal(fallFloor(state,x,z),state.surface(x,z,ROAD_TOP));
+  assert.ok(ROAD_TOP>0&&fallFloor(state,x,z)>=state.surface(x,z,0));
+  // (and the game hands it over)
+  assert.match(fs.readFileSync(new URL('../main.js',import.meta.url),'utf8'),/const crowdParts = \{[^}]*?onRoad: surface\.onRoad,/s);
 });

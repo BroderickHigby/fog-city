@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as T from 'three';
-import { createRaceCost, RACE_COST } from './grid-cost.js';
+import { createRaceCost, RACE_COST, scanCells } from './grid-cost.js';
 
 function scene() {
   const s = new T.Scene(), camera = new T.PerspectiveCamera(56, 1.7, .15, 14000);
@@ -68,4 +68,37 @@ test('outside a race nothing changes', () => {
   assert.equal(far.castShadow, true);
   assert.equal(far.layers.mask, 1);
   assert.equal(cost.info().active, false);
+});
+
+test('the cells of a shape are the same as with a text for each point, in the same order', () => {
+  /** The plain way: a text names a cell. */
+  const plain = (points, cell) => {
+    const seen = new Map();
+    for (const [x, y, z, r] of points) {
+      const k = [x, y, z].map((v) => Math.floor(v / cell)).join(',') + (r > cell ? ',' + Math.round(r) : '');
+      if (!seen.has(k)) seen.set(k, [...[x, y, z].map((v) => (Math.floor(v / cell) + .5) * cell), Math.max(r, cell * .87)]);
+    }
+    return Float32Array.from([...seen.values()].flat());
+  };
+  let seed = 7;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647, points = [];
+  for (let i = 0, at = [0, 0, 0]; i < 6000; i++) {
+    if (i % 24 === 0) at = [random() * 3000 - 1500, random() * 200 - 20, random() * 3000 - 1500];
+    points.push(at.map((v) => v + random() * 6));
+  }
+  points.push([2e6, 0, -2e6], [2e6, 9000, 1], [-15.99, -.01, 16]); // (far outside the city, and beside a border)
+  const shape = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(points.flat(), 3));
+  const mesh = new T.Mesh(shape), at = mesh.geometry.attributes.position;
+  assert.deepEqual(scanCells(mesh, 16), plain(points.map((_, i) => [at.getX(i), at.getY(i), at.getZ(i), 0]), 16));
+  // (an instanced set: one ball for each, small ones and ones wider than a cell)
+  const set = new T.InstancedMesh(new T.SphereGeometry(1), new T.MeshBasicMaterial(), 60), balls = [];
+  for (let i = 0; i < 60; i++) {
+    const size = i % 3 ? 2 : 40 + i % 7, [x, y, z] = points[i * 24].map(Math.fround);
+    set.setMatrixAt(i, new T.Matrix4().makeScale(size, size, size).setPosition(x, y, z));
+    balls.push([x, y, z, size * set.geometry.boundingSphere?.radius || size]);
+  }
+  set.geometry.computeBoundingSphere();
+  const radius = set.geometry.boundingSphere.radius, middle = set.geometry.boundingSphere.center;
+  assert.ok(middle.length() < 1e-6);
+  assert.deepEqual(scanCells(set, 16), plain(balls.map(([x, y, z], i) => [x, y, z, radius * (i % 3 ? 2 : 40 + i % 7)]), 16));
 });

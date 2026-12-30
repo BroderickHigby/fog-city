@@ -166,7 +166,8 @@ test('it stays hidden until shown, and warming never holds it back or shows it',
   result.dispose();
 });
 
-test('the game shows Chinatown only after warming it, where the camera is then', () => {
+test('the game shows Chinatown only after warming it, where the camera is then and in the light that the start has', () => {
   const main = fs.readFileSync(new URL('../main.js', import.meta.url), 'utf8');
-  assert.match(main, /r\.warm\(renderer, camera, scene\)\.then\(\(\) => \{ chinatownStreet = r; r\.update\(camera\.position\); \}\)/);
+  // (near the start the signs are there before `weather` is, and the first applyWeather() can come before they are warm)
+  assert.match(main, /r => \{ r\.setWeather\(startingWeather\); r\.warm\(renderer, camera, scene\)\.then\(\(\) => \{ chinatownStreet = r; r\.update\(camera\.position\); \}\); \}, r => r\.setWeather\(weather\)\);/);
 });

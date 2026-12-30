@@ -17,7 +17,8 @@
 export const SHARED_FILES = /\/(?:models\/(?:crowd|vegetation)\/[^/?#]+\.glb|tiles\/sf\/hydrants\.json)(?:$|[?#])/;
 export const SHARE_KEEP_MS = 15000;
 
-function plainGet(input, init) {
+/** A plain GET, without a Range or another header of its own? */
+export function plainGet(input, init) {
   const method = (init?.method ?? (typeof input === 'object' && 'method' in input ? input.method : 'GET')).toUpperCase();
   if (method !== 'GET' || init?.body) return false;
   const headers = [init?.headers, typeof input === 'object' && 'headers' in input ? input.headers : null];

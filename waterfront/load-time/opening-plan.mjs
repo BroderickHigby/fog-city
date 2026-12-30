@@ -23,6 +23,7 @@ export const OPENING = Object.freeze({
     'assets/cab-contact-shadow-*.png',
     'assets/reflection-*.webp', // the street that car paint mirrors (street-mirror.mjs)
     'assets/street-tables-start-*.bin', // the street data, packed (load-time/street-tables.mjs)
+    'assets/course-grades-*.bin', // the race courses in the map (city-surfaces/grade-pack.mjs)
     'city-assets/tiles/sf/manifest.json',
   ],
   late: [

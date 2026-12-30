@@ -93,6 +93,8 @@ export function createControlBar({ parent = globalThis.document?.body } = {}) {
       if (hot !== hotKey) { hotKey = hot; for (const c of chipsBox.children) c.classList.toggle('hot', c.dataset.id === hot); }
     },
     hide() { hiddenBy = 'outing'; if (el && !el.hidden) { el.hidden = true; doc.body.classList.remove('control-bar-on'); lastKey = ''; } },
+    /** Whether the row shows now with this chip (a bar.mjs chip name: 'door' for Get out, 'get-in' for Get in): no layout read, once a frame is fine. */
+    shows: (id) => Boolean(el && !el.hidden) && shownChips.some((c) => c.id === id),
     info: () => ({ shown: Boolean(el && !el.hidden), hiddenBy: el && !el.hidden ? null : hiddenBy ?? 'no-chips', onFoot: Boolean(lastState?.onFoot), chips: shownChips.map((c) => (c.cap ? `${c.cap} ${c.label}` : c.label)), hot: hotKey || null,
       gun: el?.querySelector('#gun-hint:not([hidden])')?.textContent.replace(/\s+/g, ' ').trim() ?? null,
       rect: el && !el.hidden ? (({ left, top, right, bottom }) => ({ left, top, right, bottom }))(el.getBoundingClientRect()) : null }),

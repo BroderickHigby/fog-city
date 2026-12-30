@@ -592,6 +592,8 @@ export function attachNightLights(scene, { roads = null, ground = null, roadLigh
   }
 
   const api = {
+    /** Finds what the floodlights shine on now, not in the first picture (30 ms of it at the Ferry Building). */
+    look() { scan(); scanAt = performance.now() + SCAN_FAST; },
     /** Lamps changed (knocked over, stood up again, or their ground came in): their cells are laid again when next shown. */
     relight(lamps = null) {
       const keys = lamps && new Set(lamps.map((l) => l.cell));

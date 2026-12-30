@@ -175,6 +175,7 @@ async function atlasTexture(bytes: Uint8Array | Blob, anisotropy: number, px = 0
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
   texture.anisotropy = anisotropy;
+  if (px > 0) texture.userData.mostPx = px; // (this may be a small copy: the texture gate opens the whole file at this size too, waterfront/air-perf/texture-gate.js)
   texture.needsUpdate = true;
   return texture;
 }
@@ -213,7 +214,8 @@ function release(texture: THREE.Texture): void {
 
 /**
  * Start the optional kit through Assets.bytes; owns its textures, never the materials' code. Tier "none" leaves the painted
- * walls and loads nothing. sendLayer: `ready` comes with the small strips, and the full ones follow, a layer at a time.
+ * walls and loads nothing. sendLayer: `ready` comes with the small strips, and the full ones follow, a layer at a time. At Low
+ * the small strips stay; one that came as a copy (BytesProvider) is changed for its own file.
  */
 export function loadFacadeTextures(
   materials: Pick<SharedMaterials, "building" | "buildingFlat">,
@@ -233,19 +235,29 @@ export function loadFacadeTextures(
   // A function, so TypeScript does not narrow `state` across the awaits below.
   const disposed = (): boolean => state === "disposed";
   const file = (name: string) => bytesProvider(FACADE_TEXTURE_ROOT + name);
+  /** Every wall wears this strip from now on. */
+  const wear = (uniform: Kit["albedo"], texture: THREE.DataArrayTexture): void => {
+    const before = uniform.value;
+    uniform.value = texture;
+    owned.splice(owned.indexOf(before), 1, texture);
+    release(before);
+  };
   /** The full strips, one after the other: only one is open at a time. */
   const grow = async (kit: Kit, send: SendLayer): Promise<void> => {
     const { layerPx, albedo, detail } = kit.manifest;
     for (const [uniform, name, colour] of [[kit.albedo, albedo, true], [kit.detail, detail, false]] as const) {
-      const full = await arrayInLayers(await file(name), layerPx, colour, anisotropy, async (texture) => {
+      wear(uniform, await arrayInLayers(await file(name), layerPx, colour, anisotropy, async (texture) => {
         await send(texture);
         if (disposed()) throw new Error("the kit is gone");
-      });
-      const small = uniform.value;
-      uniform.value = full;
-      owned.splice(owned.indexOf(small), 1, full);
-      release(small);
+      }));
     }
+  };
+  /** Low tier: a strip that began as a small copy gives way to its own file, of the same size. */
+  const whole = async (uniform: Kit["albedo"], copy: Uint8Array | Blob, px: number, colour: boolean): Promise<void> => {
+    const { full } = copy as { full?: () => Promise<Blob> };
+    if (!full) return;
+    const texture = await arrayTexture(await full(), px, colour, anisotropy, true);
+    if (disposed()) release(texture); else wear(uniform, texture);
   };
   const ready = (async () => {
     try {
@@ -254,9 +266,10 @@ export function loadFacadeTextures(
       const low = options.tier === "low" && manifest.low !== undefined;
       const send = !low && manifest.low ? options.sendLayer : null;
       const strips = low || send ? manifest.low! : manifest;
+      const walls = [file(strips.albedo), file(strips.detail)] as const;
       const results = await Promise.allSettled([
-        file(strips.albedo).then(b => arrayTexture(b, strips.layerPx, true, anisotropy, low)),
-        file(strips.detail).then(b => arrayTexture(b, strips.layerPx, false, anisotropy, low)),
+        walls[0].then(b => arrayTexture(b, strips.layerPx, true, anisotropy, low)),
+        walls[1].then(b => arrayTexture(b, strips.layerPx, false, anisotropy, low)),
         file(manifest.rooms.day).then(b => atlasTexture(b, anisotropy, low ? LOW_ROOMS_PX : 0)),
         file(manifest.rooms.night).then(b => atlasTexture(b, anisotropy, low ? LOW_ROOMS_PX : 0)),
       ]);
@@ -272,7 +285,8 @@ export function loadFacadeTextures(
       for (const material of [materials.building, materials.buildingFlat]) restore.push(install(material, kit));
       loaded = true;
       state = "ready";
-      if (send) void grow(kit, send).catch(error => { if (!disposed()) console.warn("[city] the walls keep their small pictures", error); });
+      const finer = send ? grow(kit, send) : low ? Promise.all([whole(kit.albedo, await walls[0], strips.layerPx, true), whole(kit.detail, await walls[1], strips.layerPx, false)]) : null;
+      void finer?.catch(error => { if (!disposed()) console.warn("[city] the walls keep their small pictures", error); });
       return { loaded: true, error: null, disposed: false };
     } catch (error) {
       if (!disposed()) state = "ready";

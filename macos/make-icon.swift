@@ -3,10 +3,10 @@ import AppKit
 import Foundation
 
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-let artwork = root.appendingPathComponent("waterfront/mac/bridge.svg")
+let artwork = root.appendingPathComponent("waterfront/mac/app-icon.png") // scripts/icons/make-icons.sh
 // Existing packaging scripts pass the legacy loading logo before the output path.
 let output = URL(fileURLWithPath: CommandLine.arguments.last!, isDirectory: true)
-guard let bridge = NSImage(contentsOf: artwork) else { fatalError("Missing bridge artwork") }
+guard let bridge = NSImage(contentsOf: artwork) else { fatalError("Missing the Mac icon (scripts/icons/make-icons.sh)") }
 try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
 for size in [16, 32, 128, 256, 512] {
     for scale in [1, 2] {

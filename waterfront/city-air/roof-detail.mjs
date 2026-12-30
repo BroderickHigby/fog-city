@@ -18,8 +18,10 @@ export function hashId(s) {
   return h >>> 0;
 }
 /** The n-th value in [0, 1) for a parcel. */
-export function rand(id, n) {
-  let x = (hashId(id) ^ Math.imul(n + 1, 0x9e3779b1)) >>> 0;
+export const rand = (id, n) => randOf(hashId(id), n);
+/** rand of a parcel whose id is hashed already. */
+function randOf(hash, n) {
+  let x = (hash ^ Math.imul(n + 1, 0x9e3779b1)) >>> 0;
   x ^= x >>> 16; x = Math.imul(x, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); x ^= x >>> 16;
   return (x >>> 0) / 4294967296;
 }
@@ -59,7 +61,9 @@ export function cleanRing(fp) {
       out.push(q);
     }
     if (out.length < 3) break;
+    const same = out.length === pts.length;
     pts = out;
+    if (same) break; // (nothing went, so nothing goes in the next pass)
   }
   return pts.length >= 3 ? pts : null;
 }
@@ -76,32 +80,74 @@ export function inside(pts, x, z) {
   }
   return hit;
 }
-function segDist(px, pz, a, b) {
-  const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz;
-  const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - a[0]) * dx + (pz - a[1]) * dz) / l2)) : 0;
-  return Math.hypot(px - a[0] - dx * t, pz - a[1] - dz * t);
-}
 /** Distance from a point to the ring's boundary. */
 export function edgeDistance(pts, x, z) {
-  let d = Infinity;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) d = Math.min(d, segDist(x, z, pts[j], pts[i]));
-  return d;
+  let least = Infinity;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[j], b = pts[i], ax = a[0], az = a[1], dx = b[0] - ax, dz = b[1] - az, l2 = dx * dx + dz * dz;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)) : 0, ex = x - ax - dx * t, ez = z - az - dz * t, d2 = ex * ex + ez * ez;
+    if (d2 < least) least = d2;
+  }
+  return Math.sqrt(least);
 }
+const SPOTS = [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]];
 /** A rotated rectangle (centre, half sizes, axis) lies inside the ring with `margin` to spare. */
 function rectFits(pts, cx, cz, hw, hd, ux, uz, margin) {
-  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [0, 1], [-1, 0], [1, 0], [0, 0]];
-  for (const [a, b] of corners) {
+  // The middle first: most places end there, and where the edge is farther from it than the corners are, all of them fit.
+  if (!inside(pts, cx, cz)) return false;
+  const free = edgeDistance(pts, cx, cz);
+  if (free < margin) return false;
+  if (free > margin + Math.sqrt(hw * hw + hd * hd) + 1e-6) return true;
+  for (const [a, b] of SPOTS) {
     const x = cx + ux * hw * a - uz * hd * b, z = cz + uz * hw * a + ux * hd * b;
     if (!inside(pts, x, z) || edgeDistance(pts, x, z) < margin) return false;
   }
   return true;
 }
 
+/** Points and triangles, in lists that grow (`pos`, `nrm`, `col` and `idx` show what is in them). */
 class Buffers {
-  constructor() { this.pos = []; this.nrm = []; this.col = []; this.idx = []; }
-  get vertexCount() { return this.pos.length / 3; }
-  v(x, y, z, nx, ny, nz, c) { this.pos.push(x, y, z); this.nrm.push(nx, ny, nz); this.col.push(c[0], c[1], c[2]); return this.vertexCount - 1; }
-  quad(p, n, c) { const i = p.map((q) => this.v(q[0], q[1], q[2], n[0], n[1], n[2], c)); this.idx.push(i[0], i[1], i[2], i[0], i[2], i[3]); }
+  /** With room for about `points` of them. */
+  constructor(points = 64) {
+    this.vertexCount = 0; this.corners = 0;
+    // (positions and normals with all their digits: fixWinding reads the triangles from them)
+    this.points = new Float64Array(3 * points); this.normals = new Float64Array(3 * points); this.colors = new Float32Array(3 * points); this.index = new Uint32Array(5 * points);
+  }
+  get pos() { return this.points.subarray(0, 3 * this.vertexCount); }
+  get nrm() { return this.normals.subarray(0, 3 * this.vertexCount); }
+  get col() { return this.colors.subarray(0, 3 * this.vertexCount); }
+  get idx() { return this.index.subarray(0, this.corners); }
+  v(x, y, z, nx, ny, nz, c) { this.room(1, 0); return this.point(x, y, z, nx, ny, nz, c, 1); }
+  triangle(a, b, c) { this.room(0, 3); this.corner(a, b, c); }
+  quad([p, q, r, s], [nx, ny, nz], c) { this.face(p[0], p[1], p[2], q[0], q[1], q[2], r[0], r[1], r[2], s[0], s[1], s[2], nx, ny, nz, c); }
+  /** Four points round a flat face, its normal, and its color times `k`. */
+  face(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, nx, ny, nz, c, k = 1) {
+    this.room(4, 6);
+    const i = this.point(x0, y0, z0, nx, ny, nz, c, k);
+    this.point(x1, y1, z1, nx, ny, nz, c, k); this.point(x2, y2, z2, nx, ny, nz, c, k); this.point(x3, y3, z3, nx, ny, nz, c, k);
+    this.corner(i, i + 1, i + 2); this.corner(i, i + 2, i + 3);
+  }
+  room(points, corners) {
+    if (3 * (this.vertexCount + points) > this.points.length) for (const key of ['points', 'normals', 'colors']) this[key] = grown(this[key]);
+    if (this.corners + corners > this.index.length) this.index = grown(this.index);
+  }
+  point(x, y, z, nx, ny, nz, c, k) {
+    const at = 3 * this.vertexCount, { points, normals, colors } = this;
+    points[at] = x; points[at + 1] = y; points[at + 2] = z;
+    normals[at] = nx; normals[at + 1] = ny; normals[at + 2] = nz;
+    colors[at] = c[0] * k; colors[at + 1] = c[1] * k; colors[at + 2] = c[2] * k;
+    return this.vertexCount++;
+  }
+  corner(a, b, c) {
+    const { index } = this, at = this.corners;
+    index[at] = a; index[at + 1] = b; index[at + 2] = c;
+    this.corners = at + 3;
+  }
+}
+function grown(list) {
+  const more = new list.constructor(2 * list.length);
+  more.set(list);
+  return more;
 }
 
 /**
@@ -109,14 +155,15 @@ class Buffers {
  * hw/hd half width along/across, y0..y1. `top` colours the lid.
  */
 function box(B, cx, cz, ux, uz, hw, hd, y0, y1, side, top = side) {
-  const vx = -uz, vz = ux;
-  const P = (a, b, y) => [cx + ux * hw * a + vx * hd * b, y, cz + uz * hw * a + vz * hd * b];
-  B.quad([P(-1, -1, y1), P(-1, 1, y1), P(1, 1, y1), P(1, -1, y1)], [0, 1, 0], top);
-  const sides = [[[-1, -1], [1, -1], [-vx, -vz]], [[1, -1], [1, 1], [ux, uz]], [[1, 1], [-1, 1], [vx, vz]], [[-1, 1], [-1, -1], [-ux, -uz]]];
-  for (const [[a0, b0], [a1, b1], [nx, nz]] of sides) {
-    const shade = 0.82 + 0.18 * Math.max(0, nx * 0.3 - nz * 0.95);
-    B.quad([P(a0, b0, y0), P(a1, b1, y0), P(a1, b1, y1), P(a0, b0, y1)], [nx, 0, nz], scale(side, shade));
-  }
+  const vx = -uz, vz = ux, ax = ux * hw, az = uz * hw, bx = vx * hd, bz = vz * hd;
+  // (its corners in plan: 0 back left, 1 back right, 2 front right, 3 front left)
+  const x0 = cx - ax - bx, z0 = cz - az - bz, x1 = cx + ax - bx, z1 = cz + az - bz, x2 = cx + ax + bx, z2 = cz + az + bz, x3 = cx - ax + bx, z3 = cz - az + bz;
+  B.face(x0, y1, z0, x3, y1, z3, x2, y1, z2, x1, y1, z1, 0, 1, 0, top);
+  const wall = (xa, za, xb, zb, nx, nz) => B.face(xa, y0, za, xb, y0, zb, xb, y1, zb, xa, y1, za, nx, 0, nz, side, 0.82 + 0.18 * Math.max(0, nx * 0.3 - nz * 0.95));
+  wall(x0, z0, x1, z1, -vx, -vz);
+  wall(x1, z1, x2, z2, ux, uz);
+  wall(x2, z2, x3, z3, vx, vz);
+  wall(x3, z3, x0, z0, -ux, -uz);
 }
 /** A flat rectangle just above the roof (light well, deck). */
 function slab(B, cx, cz, ux, uz, hw, hd, y, c) {
@@ -134,13 +181,13 @@ function drum(B, cx, cz, r, y0, y1, c, n = 8) {
   }
   const centre = B.v(cx, y1 + r * 0.12, cz, 0, 1, 0, scale(c, 1.1));
   const lid = ring.map((p) => B.v(cx + p[0] * r, y1, cz + p[1] * r, 0, 1, 0, scale(c, 1.05)));
-  for (let i = 0; i < n; i++) B.idx.push(centre, lid[(i + 1) % n], lid[i]);
+  for (let i = 0; i < n; i++) B.triangle(centre, lid[(i + 1) % n], lid[i]);
 }
 
 /** Every outward-facing quad's winding is fixed later by the material (DoubleSide off): keep CCW from outside. */
 function fixWinding(B, from) {
-  const p = B.pos, n = B.nrm, idx = B.idx;
-  for (let t = from; t < idx.length; t += 3) {
+  const p = B.points, n = B.normals, idx = B.index;
+  for (let t = from; t < B.corners; t += 3) {
     const a = idx[t], b = idx[t + 1], c = idx[t + 2];
     const ex = p[b * 3] - p[a * 3], ey = p[b * 3 + 1] - p[a * 3 + 1], ez = p[b * 3 + 2] - p[a * 3 + 2];
     const fx = p[c * 3] - p[a * 3], fy = p[c * 3 + 1] - p[a * 3 + 1], fz = p[c * 3 + 2] - p[a * 3 + 2];
@@ -150,8 +197,7 @@ function fixWinding(B, from) {
 }
 
 /** How a parcel reads from the air: its kind decides parapet, equipment and finishes. */
-export function roofPlan(b) {
-  const pts = cleanRing(b.footprint);
+export function roofPlan(b, pts = cleanRing(b.footprint)) {
   if (!pts || b.underY !== undefined || !(b.topY > b.baseY)) return null;
   const H = b.topY - b.baseY, area = Math.abs(ringArea(pts));
   if (H < 3.2 || area < 10) return null;
@@ -174,14 +220,14 @@ export function roofPlan(b) {
 export function addRoof(base, near, b, plan = roofPlan(b), neighbourTop = null) {
   if (!plan) return null;
   const { pts, H, area, shed, tower, commercial, residential, year } = plan;
-  const id = String(b.id), y = b.topY;
-  const r = (n) => rand(id, n);
-  const b0 = base.idx.length, n0 = near.idx.length;
+  const id = String(b.id), y = b.topY, hash = hashId(id);
+  const r = (n) => randOf(hash, n);
+  const b0 = base.corners, n0 = near.corners;
   // A hipped tile roof in the Presidio, or a slate one in Presidio Heights: nothing else stands on it.
   if (plan.hip || plan.wings) {
     for (const box of plan.wings ?? [plan.hip]) addHipRoof(base, box, y, r, area < 260);
     fixWinding(base, b0);
-    return { base: base.idx.length - b0, near: 0 };
+    return { base: base.corners - b0, near: 0 };
   }
   const ccw = ringArea(pts) > 0;
   const trim = commercial ? CONCRETE[Math.floor(r(1) * CONCRETE.length)] : TRIM[Math.floor(r(1) * TRIM.length)];
@@ -200,15 +246,15 @@ export function addRoof(base, near, b, plan = roofPlan(b), neighbourTop = null) 
       // A party wall: the neighbour's height across this edge hides the outer face, or all of it.
       const next = neighbourTop ? neighbourTop(mx - nx * 0.6, mz - nz * 0.6, id) : -Infinity;
       if (next >= y + hp + 0.3) continue;
-      const ia = [a[0] + nx * t, a[1] + nz * t], ic = [c[0] + nx * t, c[1] + nz * t];
-      if (next < y + 0.3) base.quad([[a[0], y - 0.05, a[1]], [c[0], y - 0.05, c[1]], [c[0], y + hp, c[1]], [a[0], y + hp, a[1]]], [-nx, 0, -nz], scale(trim, 0.92));
+      if (next < y + 0.3) base.face(a[0], y - 0.05, a[1], c[0], y - 0.05, c[1], c[0], y + hp, c[1], a[0], y + hp, a[1], -nx, 0, -nz, trim, 0.92);
       // Cap and inner face in one sloped quad: pale along the top, dark at its foot (two
       // triangles a side less than a cap plus a face, and the same read from the air).
-      const sl = Math.hypot(t, hp), sn = [nx * hp / sl, t / sl, nz * hp / sl];
-      const top = scale(trim, 1.06);
-      const i0 = base.v(a[0], y + hp, a[1], ...sn, top), i1 = base.v(c[0], y + hp, c[1], ...sn, top);
-      const i2 = base.v(ic[0], y + 0.02, ic[1], ...sn, inner), i3 = base.v(ia[0], y + 0.02, ia[1], ...sn, inner);
-      base.idx.push(i0, i1, i2, i0, i2, i3);
+      const sl = Math.hypot(t, hp), sx = nx * hp / sl, sy = t / sl, sz = nz * hp / sl;
+      base.room(4, 6);
+      const first = base.point(a[0], y + hp, a[1], sx, sy, sz, trim, 1.06);
+      base.point(c[0], y + hp, c[1], sx, sy, sz, trim, 1.06);
+      base.point(c[0] + nx * t, y + 0.02, c[1] + nz * t, sx, sy, sz, inner, 1); base.point(a[0] + nx * t, y + 0.02, a[1] + nz * t, sx, sy, sz, inner, 1);
+      base.corner(first, first + 1, first + 2); base.corner(first, first + 2, first + 3);
     }
   }
   // Long axis of the roof, for equipment rows (the longest edge).
@@ -223,17 +269,17 @@ export function addRoof(base, near, b, plan = roofPlan(b), neighbourTop = null) 
   let salt = 100;
   // Rejection sampling: up to `tries` spots that keep `margin` from the parapet and others.
   const spot = (hw, hd, margin, tries = 14, preferEdge = false) => {
+    const R = Math.hypot(hw, hd);
     let pick = null, pickD = Infinity;
     for (let k = 0; k < tries; k++) {
       const x = minX + (maxX - minX) * r(salt++), z = minZ + (maxZ - minZ) * r(salt++);
       if (!rectFits(pts, x, z, hw, hd, ux, uz, margin)) continue;
-      const R = Math.hypot(hw, hd);
-      if (placed.some((q) => Math.hypot(q[0] - x, q[1] - z) < q[2] + R + 0.4)) continue;
+      if (placed.length && placed.some((q) => Math.hypot(q[0] - x, q[1] - z) < q[2] + R + 0.4)) continue;
       if (!preferEdge) { pick = [x, z]; break; }
       const d = edgeDistance(pts, x, z);
       if (d < pickD) { pickD = d; pick = [x, z]; }
     }
-    if (pick) placed.push([pick[0], pick[1], Math.hypot(hw, hd)]);
+    if (pick) placed.push([pick[0], pick[1], R]);
     return pick;
   };
   // Towers: a mechanical penthouse with louvres, and often a second plant box.
@@ -309,7 +355,7 @@ export function addRoof(base, near, b, plan = roofPlan(b), neighbourTop = null) 
   }
   fixWinding(base, b0);
   fixWinding(near, n0);
-  return { base: base.idx.length - b0, near: near.idx.length - n0 };
+  return { base: base.corners - b0, near: near.corners - n0 };
 }
 
 /**
@@ -323,9 +369,9 @@ export function buildRoofs(buildings, skip = () => false) {
 
 /** buildRoofs as steps of `chunk` parcels (a generator that returns the same result), for a frame budget. */
 export function* buildRoofsSteps(buildings, skip = () => false, chunk = 6) {
-  const base = new Buffers(), near = new Buffers();
+  const base = new Buffers(64 + 80 * buildings.length), near = new Buffers(64 + 30 * buildings.length);
   // Parcels by 20 m cell, for the party-wall test: the top of whatever stands at (x, z).
-  const grid = new Map(), rings = new Map();
+  const grid = new Map(), rings = new Map(), cell = (i, j) => i * 0x100000 + j;
   for (const b of buildings) {
     const pts = b && typeof b.id === 'string' && b.underY === undefined ? cleanRing(b.footprint) : null;
     if (!pts) continue;
@@ -333,12 +379,13 @@ export function* buildRoofsSteps(buildings, skip = () => false, chunk = 6) {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); }
     for (let i = Math.floor(x0 / 20); i <= Math.floor(x1 / 20); i++) for (let j = Math.floor(z0 / 20); j <= Math.floor(z1 / 20); j++) {
-      const k = i + ',' + j; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(b);
+      const k = cell(i, j), there = grid.get(k);
+      if (there) there.push(b); else grid.set(k, [b]);
     }
   }
   const neighbourTop = (x, z, self) => {
     let top = -Infinity;
-    for (const o of grid.get(Math.floor(x / 20) + ',' + Math.floor(z / 20)) ?? []) {
+    for (const o of grid.get(cell(Math.floor(x / 20), Math.floor(z / 20))) ?? []) {
       if (o.id !== self && o.topY > top && inside(rings.get(o.id), x, z)) top = o.topY;
     }
     return top;
@@ -349,13 +396,11 @@ export function* buildRoofsSteps(buildings, skip = () => false, chunk = 6) {
   for (const b of buildings) {
     if (++seen % chunk === 0) yield;
     if (!b || typeof b.id !== 'string' || skip(b.id)) continue;
-    const bi = base.idx.length, ni = near.idx.length;
-    const out = addRoof(base, near, b, roofPlan(b), neighbourTop);
+    const bi = base.corners, ni = near.corners;
+    const out = addRoof(base, near, b, roofPlan(b, rings.get(b.id)), neighbourTop);
     if (!out || (out.base === 0 && out.near === 0)) continue;
     parcels++;
     ranges.push([b.id, bi, out.base, ni, out.near]);
   }
   return { base, near, ranges, parcels };
 }
-
-export { Buffers as RoofBuffers };

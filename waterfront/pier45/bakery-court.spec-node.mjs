@@ -13,13 +13,13 @@ import {prepareWorld} from '../world.mjs';
 import {pointInRing} from '../marina-landmarks/geometry.js';
 import {createParked} from '../parked.mjs';
 import {vehicleCircles} from '../street-vehicles.mjs';
-import {addBakeryCourt,bakeryDrawLift} from './bakery-court.js';
+import {addBakeryCourt,bakeryDrawLift,bakeryParkedCars} from './bakery-court.js';
 import {apron,patio,umbrellas,accessibleStalls,accessAisle} from './bakery-court-site.mjs';
 
 const read=name=>readFileSync(new URL('../../public/tiles/sf/'+name,import.meta.url));
 const json=name=>JSON.parse(read(name+'.json'));
 const {world,route,roads}=prepareWorld(read('world.colliders.bin'),json('roads'),json('boundary'));
-const court=addBakeryCourt(new T.Scene(),world);
+const court={...addBakeryCourt(new T.Scene(),world),parkedCars:bakeryParkedCars(world)};
 const parked=createParked(world,roads,route,json('parking'));
 const separated=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)-a.r-b.r;
 const fixtures=new Set(umbrellas.flatMap(([x,z])=>court.nearby({x,z})));
