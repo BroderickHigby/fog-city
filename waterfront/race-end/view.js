@@ -86,6 +86,8 @@ export function attachRaceEnd({ parent, riding = () => false, hold = () => false
     },
     close(prefix = '') { choice.close(prefix); if (!choice.up() && spec) dropped(); draw(); },
     up: () => choice.up(),
+    /** A trainer rider is on (sticky/index.js: the next race after the opening one is then a long one). */
+    riding: () => riding(),
     /** { key, lit, label (the lit one's), left (s, or null), ids } or null. */
     view: () => (choice.up() && spec ? { key: spec.key, lit: choice.lit(), label: spec.choices.find((c) => c.id === choice.lit())?.label ?? '', left: choice.left(), ids: spec.choices.map((c) => c.id) } : null),
     /** New presses of the controller. True when the list took them (it is up). */
