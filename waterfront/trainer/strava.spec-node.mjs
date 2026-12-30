@@ -217,3 +217,15 @@ test('whether a Strava app is known: typed in, from the Worker, or not yet asked
   assert.equal(t.knownApp(), true);
   assert.match(await t.authorizeUrl('https://fogcity.fun/'), /client_id=777/);
 });
+
+test('a Worker that cannot be reached counts as no app, and is asked again later', async () => {
+  const { createStrava, memoryStore } = await import('./strava.mjs');
+  let up = false;
+  const fetchImpl = async () => { if (!up) throw new TypeError('Failed to fetch'); return { ok: true, status: 200, json: async () => ({ clientId: '55' }) }; };
+  const s = createStrava({ storage: memoryStore(), fetchImpl });
+  await s.askApp();
+  assert.equal(s.knownApp(), false);
+  up = true;
+  await s.askApp();
+  assert.equal(s.knownApp(), true);
+});
