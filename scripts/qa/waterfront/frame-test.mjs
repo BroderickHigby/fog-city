@@ -1,7 +1,7 @@
 // Repeatable frame-time test for the waterfront game (2026-12-03).
 //
 //   node scripts/qa/waterfront/frame-test.mjs URL [--view=mission] [--seconds=60] [--cpu=1] [--size=640x400] [--dpr=1]
-//        [--mode=tour|race [--course="Ferry Building to Marina Boulevard"]] [--out=report.json] [--extra=a=1&b=2] [--chrome [--headed]] [--profile=cpu.cpuprofile] [--late=1] [--watts=N]
+//        [--mode=tour|race [--course="Ferry Building to Marina Boulevard"]] [--out=report.json] [--extra=a=1&b=2] [--chrome [--headed]] [--profile=cpu.cpuprofile] [--late=1]
 //
 // Opens URL?view=…&perf=1&readyHold=1 (the start waits for the city, as a player's does), starts Ride Along
 // (the cab drives itself through new streets) and records every frame for --seconds. With --mode=race the
@@ -74,8 +74,6 @@ if (mode === 'race') {
   const course = String(args.course ?? 'Ferry Building to Marina Boulevard');
   await page.waitForFunction(() => window.__waterfront.info().mode === 'driver', null, { timeout: 300000 });
   await page.evaluate(() => window.__waterfront.raceTest({ autopilot: { race: true, seed: 'field:2' } }));
-  // (--watts=N with --extra=trainer=sim: the simulated trainer pedals at N watts, so the car goes as fast as a rider makes it)
-  if (args.watts) await page.evaluate(w => window.__waterfront.trainer.simulate({ watts: w }), Number(args.watts));
   // (the list opens and the course is picked in one page call, as tests/e2e/waterfront-race.spec.ts does)
   await page.waitForFunction(name => {
     const start = document.getElementById('race-start');
