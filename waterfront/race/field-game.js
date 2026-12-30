@@ -6,6 +6,7 @@ import * as T from 'three';
 import { prepareModel as prepareRaceBody, whenDrawn } from '../air-perf/hand-over.js';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { coursesByDistance } from './courses.mjs';
+import { trainerOrder, raceMinutes } from './long-races.mjs';
 import { prizeFor, dollars } from './ladder.mjs';
 import { bestLine, ladderWins } from './records.mjs';
 import { raceClock } from './course.mjs';
@@ -389,8 +390,10 @@ export function createCourseMenu({ onPick, records = null }) {
       const where = i === 0 && it.dist < MENU.here ? 'Race here' : i === 0 ? 'Go to the start · ' + distanceText(it.dist) + ' away' : distanceText(it.dist) + ' away';
       // (a ladder race: its level and what first place pays, ladder.mjs)
       const level = c.level ? `<span style="color:#ffd23a;font-size:12px">Level ${c.level} · 1st pays ${dollars(prizeFor(1, c.level))}</span><br>` : '';
+      // (a long trainer race: how long it takes at 100 mph, long-races.mjs)
+      const long = c.long ? `<span style="color:#7fd4ff;font-size:12px">Long and flat · about ${raceMinutes(c)} min · for the trainer</span><br>` : '';
       const best = bestLine(records?.get(c.id) ?? null, raceClock, ordinal);
-      b.innerHTML = `${courseLine(c)}<span style="flex:1"><b>${i + 1}. ${c.name}</b><br>${level}<span style="opacity:.75;font-size:12px">${len}${c.laps > 1 ? ' · ' + c.laps + ' laps' : ''}</span><br>${best ? `<span style="color:#9cf27a;font-size:12px">${best}</span><br>` : ''}`
+      b.innerHTML = `${courseLine(c)}<span style="flex:1"><b>${i + 1}. ${c.name}</b><br>${level}${long}<span style="opacity:.75;font-size:12px">${len}${c.laps > 1 ? ' · ' + c.laps + ' laps' : ''}</span><br>${best ? `<span style="color:#9cf27a;font-size:12px">${best}</span><br>` : ''}`
         + `<span style="color:${i === 0 ? '#ffd23a' : '#9fb3c8'};font-size:12px">${where}</span></span>`;
       b.onclick = () => pick(i);
       el.append(b);
@@ -419,15 +422,20 @@ export function createCourseMenu({ onPick, records = null }) {
   doc.addEventListener('pointerdown', (e) => { if (open && !el.contains(e.target) && !e.target.closest?.('#race-start')) close(); }, true);
   function close() { open = false; el.hidden = true; }
   return {
-    /** Open the list for a player at (x, z). */
-    open(courses, x, z) { items = coursesByDistance(courses, x, z); sel = 0; open = true; render(); el.hidden = false; el.scrollTop = 0; },
+    /** Open the list for a player at (x, z); `trainer`: a smart trainer is connected, the long flat races come first (long-races.mjs). */
+    open(courses, x, z, { trainer = false } = {}) {
+      items = coursesByDistance(courses, x, z); sel = 0;
+      // (with a trainer connected, the long flat races come first: issue 840)
+      items = trainerOrder(items, { trainer, order: courses.filter((c) => c.long).map((c) => c.id) });
+      open = true; render(); el.hidden = false; el.scrollTop = 0;
+    },
     close, isOpen: () => open, pickFirst: () => pick(0), pick,
     /** View, T or Enter: the highlighted row (row 1 until the d-pad moves it). */
     pickSelected: () => pick(sel),
     /** The d-pad: move the highlight one row (-1 up, +1 down). */
     move(step) { if (!open) return; sel = moveHighlight(sel, items.length, step); mark(); },
     selected: () => sel,
-    items: () => items.map((it) => ({ id: it.course.id, name: it.course.name, km: +(it.course.length / 1000).toFixed(2), laps: it.course.laps, level: it.course.level ?? 0, dist: Math.round(it.dist) })),
+    items: () => items.map((it) => ({ id: it.course.id, name: it.course.name, km: +(it.course.length / 1000).toFixed(2), laps: it.course.laps, level: it.course.level ?? 0, long: Boolean(it.course.long), dist: Math.round(it.dist) })),
   };
 }
 
