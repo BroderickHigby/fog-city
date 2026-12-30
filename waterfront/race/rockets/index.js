@@ -24,8 +24,9 @@ import { nearbyBuildings } from '../../../src/sim/world.ts';
 export const ROCKETS = Object.freeze({
   /** Most cars thrown loose at once (desktop, phones). */
   loose: Object.freeze({ big: 10, small: 6 }),
-  /** Seconds a thrown car may stay loose before it is settled anyway. */
-  most: 7,
+  /** Seconds a thrown car may stay loose before it is settled anyway: one that blew up, and one that only flipped. (Four in ten flipped cars
+   *  slide on their roofs at a walking pace for longer than 6 s, and by then their drivers are to be back: issue 474.) */
+  most: 7, flipped: 5.8,
   /** A burnt-out wreck stays where it came to rest for this long before the race takes it away. */
   wreck: 5,
   /** Driving cars this close to a wreck are boxes in the wreck world (so wrecks hit them). */
@@ -302,7 +303,7 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
       keepClear(w, key, p);
       race.placeLoose(key, { x: p.x, y: p.y, z: p.z, vx: p.vx, vz: p.vz, heading: p.heading, q: p.q, up: p.up });
       if (w.atRest(key)) l.rest += dt;
-      const done = l.exploded ? (l.rest >= ROCKETS.wreck || l.t >= ROCKETS.most + ROCKETS.wreck) : (w.atRest(key) || l.t >= ROCKETS.most);
+      const done = l.exploded ? (l.rest >= ROCKETS.wreck || l.t >= ROCKETS.most + ROCKETS.wreck) : (w.atRest(key) || l.t >= ROCKETS.flipped);
       if (!done) continue;
       loose.delete(key);
       if (l.exploded) {

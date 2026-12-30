@@ -49,6 +49,19 @@ test('the player fires at the car ahead: it explodes, flies, burns and is out; t
   r.dispose();
 });
 
+test('a rival whom a rocket flips has his car back within 6 seconds, however long it slides on its roof (issue 474)', () => {
+  const away = [];
+  for (const speed of [0, 20, 35]) for (let seed = 1; seed <= 12; seed++) {
+    const at = new Map(), race = fakeRace([[0, -40], [4.2, -40], [-3.6, -47], [1, -52]].map(([x, z], i) => ({ key: `race:${i}`, x, z, speed }))), me = { x: 0, y: 0, z: 0, heading: 0, speed };
+    const { release, settle } = race; let tick = 0;
+    race.release = (key, how) => { const c = release.call(race, key, how); if (c) at.set(key, tick); return c; };
+    race.settle = (key, how) => { if (how === 'back') away.push((tick - at.get(key)) / 60); settle.call(race, key, how); };
+    const r = createRockets({ race, scene: new T.Scene(), player: () => ({ car: me }), seed }); race.run(5); race.setPhase('racing'); r.trigger();
+    race.run(60 * 9, () => { tick++; me.z -= speed / 60; }); r.dispose();
+  }
+  assert.ok(away.length >= 20, `${away.length} flipped`); assert.ok(Math.max(...away) <= 6, `one was away for ${Math.max(...away).toFixed(2)} s; ${away.filter((x) => x > 6).length} of ${away.length} were away for more than 6`);
+});
+
 test('a rival fires at the player ahead now and then; the hit lifts his car and starts a roll', () => {
   const race = fakeRace([{ key: 'race:dax', x: 0, z: 40 }]);
   const me = { x: 0, y: 0, z: 0, heading: 0, speed: 0, vy: 0, lateral: 0 };
