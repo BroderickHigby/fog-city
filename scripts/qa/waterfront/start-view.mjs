@@ -60,7 +60,11 @@ export function installStartView() {
       if (o.isMesh && solid(o) && g.attributes.position && g.drawRange.count > 0) {
         if (!g.boundingSphere) g.computeBoundingSphere();
         const ball = g.boundingSphere, middle = ball.center.toArray(), m = o.matrixWorld.elements;
-        const add = (at, r, i = null, matrix = null, piece = null) => { const d = Number.isFinite(r) && r > .05 ? inView(at, r) : null; if (d !== null) out.set(`${name} ${at.map(round)}`, { o, i, matrix, piece, at, r, d, name, shape: i === null ? g : null }); };
+        const add = (at, r, i = null, matrix = null, piece = null) => {
+          const d = Number.isFinite(r) && r > .05 ? inView(at, r) : null, key = `${name} ${at.map(round)}`;
+          // (twin: another one with this name at this place, the old version of a model that waits for its program)
+          if (d !== null) out.set(key, { o, i, matrix, piece, at, r, d, name, shape: i === null ? g : null, twin: out.get(key) });
+        };
         if (o.isInstancedMesh) {
           const a = o.instanceMatrix.array;
           for (let i = 0; i < o.count; i++) {
@@ -191,7 +195,7 @@ export function installStartView() {
     note(t, fresh) {
       if (fresh) { looks = []; known = null; }
       const from = eye(), all = look(from), things = new Map(), drawn = (thing) => frames - drawnAt.get(thing.o) < FRAMES;
-      const beside = places([...all.values()].filter(drawn));
+      const each = (thing) => (thing ? [thing, ...each(thing.twin)] : []), beside = places([...all.values()].flatMap(each).filter(drawn));
       for (const [key, thing] of all) if ((!drawn(thing) || STAND_IN.test(thing.name)) && (!known || known.has(key)) && !(coming(thing.o) && beside(thing))) things.set(key, { ...thing, stood: thing.i === null ? [...thing.o.matrixWorld.elements] : null });
       known = all;
       looks.push({ t, from, things });
