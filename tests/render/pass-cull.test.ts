@@ -4,9 +4,9 @@
 // blended meshes keep their order, sub-pixel meshes, shadows that cannot reach the view, big meshes
 // by their cells, index-addressed static instances, and the frame counter step. No browser.
 import * as THREE from "three";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
-  CulledSet, DetailCull, INSTANCE_GLOW_PX, INSTANCE_PX, PassCullRegistry, cellsMeet, cellsShadeView, classifySphere, colorInside, cullInstances,
+  CulledSet, DetailCull, INSTANCE_GLOW_PX, INSTANCE_PX, PassCullRegistry, cellReads, cellsMeet, cellsShadeView, classifySphere, colorInside, cullInstances,
   cullStaticInstances, meshCells, passCullFor, screenPx, shadowInside, shadowPx, type PassViews,
 } from "../../src/render/pass-cull.ts";
 import { InstancePool } from "../../src/render/instance-pool.ts";
@@ -284,6 +284,76 @@ describe("detail culling", () => {
     const few = meshCells(later)!.count;
     later.geometry = half.clone().setIndex(all);
     expect(meshCells(later)!.count).toBeGreaterThan(few);
+  });
+
+  describe("reads the numbers of large meshes", () => {
+    const names = ["chip only", "packed", "in the page", "goes soon"];
+    /** One mesh of each kind, in the scene in this order, a clock that lets every run make the cells of one mesh, and who was read. */
+    const field = (): { detail: DetailCull; meshes: THREE.Mesh[]; read: string[]; next: () => void } => {
+      const { scene: s, camera } = scene(), read: string[] = [];
+      const meshes = names.map((name, i) => {
+        let g: THREE.BufferGeometry = new THREE.PlaneGeometry(200, 200, 40, 40).rotateX(-Math.PI / 2);
+        if (name === "in the page") {
+          const data = new THREE.InterleavedBuffer(g.getAttribute("position").array as Float32Array, 3), { index } = g;
+          g = new THREE.BufferGeometry().setAttribute("position", new THREE.InterleavedBufferAttribute(data, 3, 0)).setIndex(index);
+        }
+        const position = g.getAttribute("position"), { getX } = position;
+        position.getX = function (at: number): number { if (!read.includes(name)) read.push(name); return getX.call(this, at); };
+        g.computeBoundingSphere(); read.length = 0;
+        const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial());
+        mesh.position.set(0, 0, -300 * i); s.add(mesh);
+        return mesh;
+      });
+      s.updateMatrixWorld(true);
+      const detail = new DetailCull(), registry = new PassCullRegistry();
+      return { detail, meshes, read, next: () => { detail.run(s, run(s, camera, registry), 660); detail.restore(); } };
+    };
+    const listsOf = (mesh: THREE.Mesh): object[] => {
+      const position = mesh.geometry.getAttribute("position");
+      return [(position as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? (position as THREE.InterleavedBufferAttribute).data : position, mesh.geometry.getIndex()!];
+    };
+    const wanted = (meshes: THREE.Mesh[]): string[] => names.filter((_, i) => {
+      const [a, b] = listsOf(meshes[i]!).map((list) => cellReads.wanted.has(list));
+      expect(a).toBe(b);
+      return a;
+    });
+    const withClock = (body: () => void): void => {
+      let t = 0;
+      const clock = vi.spyOn(performance, "now").mockImplementation(() => (t += 1));
+      try { body(); } finally { clock.mockRestore(); cellReads.where = null; }
+    };
+
+    it("first of those that leave the page soon, last of those that only the graphics chip has, and says which it still needs", () => withClock(() => {
+      const { detail, meshes, read, next } = field(), places = new Map(meshes.map((m, i) => [m.geometry, 3 - i]));
+      cellReads.where = (geometry) => places.get(geometry)!;
+      expect(wanted(meshes)).toEqual([]);
+      const before = performance.now();
+      next();
+      // (who lets a list go asks whether its shape has been looked at since it came)
+      expect(cellReads.listedAt).toBeGreaterThan(before);
+      expect(read).toEqual(["goes soon"]);
+      expect(wanted(meshes)).toEqual(["chip only", "packed", "in the page"]);
+      // (its place counts when its turn comes: this one has been read by somebody meanwhile)
+      places.set(meshes[0]!.geometry, 1); places.set(meshes[2]!.geometry, 2);
+      next();
+      expect(read).toEqual(["goes soon", "chip only"]);
+      expect(wanted(meshes)).toEqual(["packed", "in the page"]);
+      next(); next();
+      expect(read).toEqual(["goes soon", "chip only", "packed", "in the page"]);
+      expect(wanted(meshes)).toEqual([]);
+      expect(cellReads.listedAt).toBeLessThan(before + 9); // (one look at the scene serves many renders)
+      expect(detail.stats.cellMeshes).toBe(4);
+    }));
+
+    it("in the order of the scene, and marks nothing, where nobody asks", () => withClock(() => {
+      const { detail, meshes, read, next } = field();
+      next();
+      expect(read).toEqual(["chip only"]);
+      expect(wanted(meshes)).toEqual([]);
+      next(); next(); next();
+      expect(read).toEqual(names);
+      expect(detail.stats.cellMeshes).toBe(4);
+    }));
   });
 });
 

@@ -14,7 +14,8 @@ Object.assign(globalThis, {
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_5 like Mac OS X) Mobile/15E148', maxTouchPoints: 5, hardwareConcurrency: 6 } });
 const frames = [];
 globalThis.requestAnimationFrame = (callback) => frames.push(callback);
-const { installAirPerf } = await import('./governor.js');
+const { installAirPerf, letSleep } = await import('./governor.js');
+const { phase } = await import('./ready.js');
 const { sizeHandheld } = await import('./handheld-frame.js');
 const { lookPixels } = await import('../../src/render/pass-cull.ts');
 const { pageQuality } = await import('../load-time/quality.js');
@@ -51,4 +52,15 @@ test('a phone whose graphics chip is the limit goes to 1.4, and to 1 when that i
 
 test('a step that does not make frames shorter is taken back (Low Power Mode: 30 frames a second whatever it draws)', () => {
   assert.deepEqual(play(90, () => 33.3), { first: 2, last: 2, steps: ['pixel-ratio', 'pixel-ratio-back'], most: 2 });
+});
+
+test('shapes that wait are packed for 4 ms of a frame at most, also where frames are long, and not while the game waits for the city', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // (the packer's own code does not come here)
+  const { stretch, settling } = phase, asked = [];
+  try {
+    frames.length = 0;
+    letSleep({ sleepy: () => true, sleep(ms, seen) { asked.push([ms, seen]); return ms; }, sleepWith() {} }, false);
+    for (const [slower, waits] of [[1, false], [3, false], [1, true]]) { Object.assign(phase, { stretch: slower, settling: waits }); for (const callback of frames.splice(0)) callback(0); }
+    assert.deepEqual(asked, [[4, true], [4, true], [0, false]]);
+  } finally { Object.assign(phase, { stretch, settling }); frames.length = 0; }
 });

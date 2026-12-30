@@ -30,7 +30,11 @@
 // Sources and licences: SOURCES.md in this folder.
 import * as T from 'three';
 import { waitForSurfaceMaps } from '../air-perf/texture-gate.js';
+import { pageQuality } from '../load-time/quality.js';
 import {Builder, rgb, triangulate} from '../marina-landmarks/geometry.js';
+
+// How near a vertex colour must be to skipColor: a phone or tablet keeps it to 0.0005 (air-perf/thin-lists.js).
+const SAME_COLOR = pageQuality.handheld ? '0.001' : '0.0005';
 
 /** World metres covered by one repeat of each set (square tiles). */
 export const DECK_TILE_M = Object.freeze({timber: 4.5, concrete: 4, asphalt: 4.04});
@@ -153,7 +157,7 @@ function withMacro(material, {macro = true, skipColor = null, skipRoughness = 0.
     }` : '';
   const skip = skipColor ? /* glsl */ `
     #ifdef USE_COLOR
-      deckSkip = all(lessThan(abs(vColor.rgb - vec3(${skipColor.map((v) => v.toFixed(4)).join(', ')})), vec3(0.0005)));
+      deckSkip = all(lessThan(abs(vColor.rgb - vec3(${skipColor.map((v) => v.toFixed(4)).join(', ')})), vec3(${SAME_COLOR})));
     #endif
     if (deckSkip) diffuseColor.rgb = vec3(1.0);` : '';
   // detail {kind, axis, uniforms}: a set's colour map multiplied over the material's own map, from world x/z.

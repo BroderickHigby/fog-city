@@ -2,6 +2,7 @@ import * as T from 'three';
 import {agricultureKit} from './agriculture-materials.js';
 import {SKY_PARS,SKY_FUNCS} from '../art/sky.js';
 import {gable as s,gablePoint,gableGround,roofY,adjacentRoofY,monitorY,roofBreaks,gableDepths,gableRoofFaces,gableCoping,shoulderCoping} from './pier-seventeen-gable-site.mjs';
+import { dropGeometry } from '../../src/render/drop-geometry.ts';
 const length=s.length,base=2.75,stucco=0xe4e1da,edge=0xcacbc6,metal=0x545a5b,iron=0x394145,inside=0x626564;
 function pitchedEnvelope({face,panel,box}){
   const [left,right]=s.track,[openL,openR]=s.open,low=3.75;
@@ -305,6 +306,6 @@ export function createPierSeventeenGable(sky,ground=()=>s.grade){
     const mesh=new T.Mesh(g,all[key]);mesh.name=mesh.material.name;mesh.receiveShadow=true;mesh.castShadow=key!=='glass';group.add(mesh);
   }
   group.userData.setNight=v=>{night.value=T.MathUtils.clamp(v,0,1);all.light.emissiveIntensity=2.86*night.value;};
-  group.userData.dispose=()=>{for(const child of group.children)child.geometry.dispose();for(const m of Object.values(all))m.dispose();for(const t of textures)t.dispose();};
+  group.userData.dispose=()=>{for(const child of group.children)dropGeometry(child.geometry);for(const m of Object.values(all))m.dispose();for(const t of textures)t.dispose();};
   return group;
 }

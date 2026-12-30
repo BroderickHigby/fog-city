@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import records from './catalog.json';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { dropGeometry } from '../../src/render/drop-geometry.ts';
 import { maritimeTower, maritimeTile } from './maritime-plaza.js';
 
 import { saigoneseExterior, saigoneseShop, saigoneseTile } from './saigonese.js';
@@ -89,7 +90,7 @@ export function createPhotoFacades(parent) {
       mesh.material.userData.streetProbe?.dispose();
       if (mesh.isInstancedMesh) mesh.dispose();
       mesh.material.dispose();
-      mesh.geometry.dispose();
+      dropGeometry(mesh.geometry);
     }
   }
   return {
