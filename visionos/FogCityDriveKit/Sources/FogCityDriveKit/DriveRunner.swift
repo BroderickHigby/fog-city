@@ -422,7 +422,7 @@ public final class DriveRunner: @unchecked Sendable {
                                   fareMark: shown.fareMark, rivalLamps: shown.rivalLamps, streetcars: shown.streetcars, streetcarRiders: shown.streetcarRiders, ghost: shown.ghost,
                                   fans: shown.fans, fansRead: shown.fansRead, near: shown.near, boarding: shown.boarding, marks: marks, soil: soil, raceFx: raceFx,
                                   parkLife: shown.parkLife, parkPoses: shown.parkPoses, parkRead: shown.parkRead, parkProps: shown.parkProps, kites: shown.kites, trailBikes: shown.trailBikes, trailKites: shown.trailKites,
-                                cableCars: shown.cableCars, cableCrew: shown.cableCrew, map: shown.map, mapSheet: mapSheet, carVoice: newest.step.carVoice)
+                                cableCars: shown.cableCars, cableCrew: shown.cableCrew, map: shown.map, mapSheet: mapSheet, carVoice: newest.step.carVoice, nosVoice: newest.step.nosVoice)
         return presenter.present(step, dt: dt, inputs: inputs, recenter: recenter)
     }
 

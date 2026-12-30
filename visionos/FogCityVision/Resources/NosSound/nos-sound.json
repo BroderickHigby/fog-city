@@ -1,0 +1,79 @@
+{
+ "format": "fog-city-vision-nos-sound",
+ "formatVersion": 1,
+ "inputs": {
+  "waterfront/nos-sound.mjs": "4cebe9fbabd49a6848697142db4f04b9f1e5a004948be6990fec57007440af04",
+  "render": "3bba5541caceaed671181871f540126ee4af8a63cbe70dc40cd4dac4a0cfea00",
+  "visionos/tools/capture-nos-sound.mjs": "8b0e80d5f3e8450b094975989184a72171b1d28870bcc3a4a7388bf3547206f7"
+ },
+ "source": "waterfront/nos-sound.mjs createNosSound, rendered by its frame() on an OfflineAudioContext",
+ "rendered": {
+  "channels": "stereo",
+  "rate": 48000,
+  "jet": {
+   "attack": 4,
+   "loop": 2,
+   "seam": 0.000003882
+  }
+ },
+ "clips": {
+  "bang": {
+   "file": "bang.wav",
+   "sha256": "51d27cdd89df3aa09fa7d48e307ce88fd98619ff4a881602c293ba0f35fae4a4",
+   "bytes": 345644,
+   "rate": 48000,
+   "seconds": 1.8,
+   "peak": 0.58736,
+   "rms": 0.0777
+  },
+  "surge": {
+   "file": "surge.wav",
+   "sha256": "540a78dcac02c60fd828cbc2f8f43f51843d324cd437e110b2fa20507f452eb8",
+   "bytes": 230444,
+   "rate": 48000,
+   "seconds": 1.2,
+   "peak": 0.20916,
+   "rms": 0.02403
+  },
+  "click": {
+   "file": "click.wav",
+   "sha256": "6b4c72c047b81c33093507bff36c1363b42f18da68136adbe8d63cc3b6e783ee",
+   "bytes": 48044,
+   "rate": 48000,
+   "seconds": 0.25,
+   "peak": 0.0365,
+   "rms": 0.00199
+  },
+  "purge": {
+   "file": "purge.wav",
+   "sha256": "5ce548170937bddae2641739a1f770394e2188d6a761e8f1ee8dce2540625ef5",
+   "bytes": 268844,
+   "rate": 48000,
+   "seconds": 1.4,
+   "peak": 0.27127,
+   "rms": 0.02032
+  },
+  "jet": {
+   "file": "jet.wav",
+   "sha256": "104e0d54b6ed0d08ee492bdb1e37532512356f4bf4eca15b14cef58562871a0c",
+   "bytes": 768044,
+   "rate": 48000,
+   "seconds": 4,
+   "peak": 0.12512,
+   "rms": 0.02897
+  },
+  "jet-loop": {
+   "file": "jet-loop.wav",
+   "sha256": "3bb18ab0a766952a2426f2987e6ec0a45dc342787d0f4fa7eb1f4b5b7de0f2e6",
+   "bytes": 384044,
+   "rate": 48000,
+   "seconds": 2,
+   "peak": 0.12511,
+   "rms": 0.02935
+  }
+ },
+ "capturedWith": {
+  "browser": "chromium 158.0.8127.88",
+  "platform": "linux"
+ }
+}

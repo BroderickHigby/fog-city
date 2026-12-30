@@ -209,6 +209,9 @@ public struct SceneManifest: Decodable {
         /// The sound bank's clips the headset plays as they are (capture-sound-bank.mjs): clip id
         /// (the horn, the car's loops CarVoice.clips, the start beeps, the cues) -> file, and `source`.
         public var bank: [String: String]?
+        /// The NOS's own sounds (capture-nos-sound.mjs, rendered by the game's nos-sound.mjs): sound id
+        /// (NosVoice.sounds: bang, surge, click, purge, jet, jet-loop) -> file, and `source`.
+        public var nos: [String: String]?
         /// The taxi's horn as the game's street-audio.js sounds the stock one (drive-core.mjs HORN):
         /// its recording, looped while held, up to `gain` in `attack` s, and let go down to nothing in
         /// `release` s and stopped at `stop` s; heard from `at` in the cab's frame.

@@ -16444,7 +16444,7 @@ var FogCityDriveCore = (function(exports) {
 		body: 5,
 		tyre: 8
 	};
-	var BURST_S = .4;
+	var BURST_S$1 = .4;
 	var AUDIBLE = .03;
 	var STRIKE_STEP = .25;
 	var STRIKE_MIN = .6;
@@ -16550,8 +16550,8 @@ var FogCityDriveCore = (function(exports) {
 				speed: event.speed
 			});
 			const group = event.kind === "curb" ? "tyre" : "body";
-			while (started.length && time - started[0].time > Math.max(REPEAT_DEFAULT, BURST_S)) started.shift();
-			const burst = started.filter((s) => s.group === group && time - s.time <= BURST_S).length;
+			while (started.length && time - started[0].time > Math.max(REPEAT_DEFAULT, BURST_S$1)) started.shift();
+			const burst = started.filter((s) => s.group === group && time - s.time <= BURST_S$1).length;
 			const window = REPEAT_S[event.kind] ?? REPEAT_DEFAULT;
 			const again = started.filter((s) => s.key === event.key && time - s.time <= window).length;
 			level *= REPEAT_GAIN ** again;
@@ -32447,6 +32447,440 @@ var FogCityDriveCore = (function(exports) {
 			synth() {
 				const d = drive();
 				return (d ? d.from.filter((n) => n.gain && !n.loopLevel) : []).map((g) => g.gain.target);
+			}
+		};
+	}
+	//#endregion
+	//#region waterfront/nos-sound.mjs
+	/** Levels before the game's bus. */
+	/** All of it against the music (mix.mjs); the recorded push and pressure of sound-bank.mjs play with it. */
+	var OUT_LEVEL = .42;
+	var NOS_LEVEL = Object.freeze({
+		bang: 1.25,
+		surge: .5,
+		jet: .62,
+		purge: .5,
+		click: .35
+	});
+	var BURST_S = 1;
+	function noiseBuffer(ctx, seconds, seed) {
+		const buffer = ctx.createBuffer(1, Math.round(ctx.sampleRate * seconds), ctx.sampleRate), d = buffer.getChannelData(0);
+		let s = seed >>> 0;
+		for (let i = 0; i < d.length; i++) {
+			s = Math.imul(s, 1664525) + 1013904223 >>> 0;
+			d[i] = s / 2147483648 - 1;
+		}
+		return buffer;
+	}
+	var drive = (k) => Float32Array.from({ length: 1025 }, (_, i) => Math.tanh(k * (i / 512 - 1)) / Math.tanh(k));
+	function createNosSound({ ctx, bus, audible = () => true, onBang = () => {} }) {
+		const left = noiseBuffer(ctx, 2, 11), right = noiseBuffer(ctx, 2, 4711);
+		const out = ctx.createGain();
+		out.gain.value = OUT_LEVEL;
+		out.connect(bus);
+		const punch = ctx.createWaveShaper(), echo = ctx.createDelay(.5), echoTone = ctx.createBiquadFilter(), echoLevel = ctx.createGain();
+		punch.curve = drive(3.2);
+		punch.connect(out);
+		echo.delayTime.value = .13;
+		echoTone.type = "lowpass";
+		echoTone.frequency.value = 1500;
+		echoLevel.gain.value = .3;
+		punch.connect(echo).connect(echoTone).connect(echoLevel).connect(out);
+		echoLevel.connect(echo);
+		let jet = null, heard = null, bursts = null, empties = null, bangs = 0, surges = 0, clicks = 0, purges = 0;
+		/** Noise through a filter that glides `from` to `to` Hz: up in `attack`, down in `release`. */
+		function puff(at, { gain, type = "bandpass", from, to, q = .8, attack = .004, hold = 0, release, pan = null, into = out, buffer = left }) {
+			const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), end = at + attack + hold + release;
+			src.buffer = buffer;
+			src.loop = true;
+			f.type = type;
+			f.Q.value = q;
+			f.frequency.setValueAtTime(from, at);
+			f.frequency.exponentialRampToValueAtTime(to, end);
+			g.gain.setValueAtTime(1e-4, at);
+			g.gain.exponentialRampToValueAtTime(gain, at + attack);
+			g.gain.setValueAtTime(gain, at + attack + hold);
+			g.gain.exponentialRampToValueAtTime(1e-4, end);
+			src.connect(f).connect(g);
+			let last = g;
+			if (pan !== null) {
+				last = ctx.createStereoPanner();
+				last.pan.value = pan;
+				g.connect(last);
+			}
+			last.connect(into);
+			src.onended = () => {
+				src.disconnect();
+				f.disconnect();
+				g.disconnect();
+				last.disconnect();
+			};
+			src.start(at, at * .37 % 1);
+			src.stop(end + .02);
+		}
+		/** A tone that drops from one pitch to another. */
+		function drop(at, { gain, from, to, glide, release, type = "sine", into = punch }) {
+			const osc = ctx.createOscillator(), g = ctx.createGain();
+			osc.type = type;
+			osc.frequency.setValueAtTime(from, at);
+			osc.frequency.exponentialRampToValueAtTime(to, at + glide);
+			g.gain.setValueAtTime(1e-4, at);
+			g.gain.exponentialRampToValueAtTime(gain, at + .005);
+			g.gain.exponentialRampToValueAtTime(1e-4, at + release);
+			osc.connect(g).connect(into);
+			osc.onended = () => {
+				osc.disconnect();
+				g.disconnect();
+			};
+			osc.start(at);
+			osc.stop(at + release + .02);
+		}
+		function bang(t) {
+			bangs++;
+			const L = NOS_LEVEL.bang, hit = t + .045;
+			puff(t, {
+				gain: .3 * L,
+				type: "highpass",
+				from: 5200,
+				to: 3e3,
+				attack: .003,
+				release: .06
+			});
+			puff(hit, {
+				gain: .5 * L,
+				type: "highpass",
+				from: 1800,
+				to: 900,
+				attack: .001,
+				release: .07
+			});
+			drop(hit, {
+				gain: .85 * L,
+				from: 190,
+				to: 46,
+				glide: .22,
+				release: .55
+			});
+			drop(hit, {
+				gain: .3 * L,
+				from: 520,
+				to: 110,
+				glide: .12,
+				release: .2,
+				type: "triangle"
+			});
+			puff(hit, {
+				gain: .8 * L,
+				type: "lowpass",
+				from: 2600,
+				to: 130,
+				q: .6,
+				attack: .003,
+				hold: .03,
+				release: .6,
+				into: punch
+			});
+			onBang(1);
+		}
+		function surge(t) {
+			surges++;
+			puff(t, {
+				gain: NOS_LEVEL.surge,
+				from: 500,
+				to: 2400,
+				q: .9,
+				attack: .08,
+				release: .3
+			});
+			drop(t, {
+				gain: .35 * NOS_LEVEL.surge,
+				from: 120,
+				to: 60,
+				glide: .2,
+				release: .35
+			});
+			onBang(.5);
+		}
+		/** The jet burns until stopJet. */
+		function startJet(t) {
+			const level = ctx.createGain(), flutter = ctx.createOscillator(), depth = ctx.createGain(), nodes = [level, depth], sources = [flutter];
+			level.gain.setValueAtTime(1e-4, t);
+			level.gain.exponentialRampToValueAtTime(NOS_LEVEL.jet, t + .16);
+			level.gain.setTargetAtTime(NOS_LEVEL.jet * .72, t + .3, .3);
+			flutter.type = "triangle";
+			flutter.frequency.value = 31;
+			depth.gain.value = .22;
+			flutter.connect(depth);
+			for (const [buffer, pan] of [[left, -.7], [right, .7]]) {
+				const src = ctx.createBufferSource(), low = ctx.createBiquadFilter(), air = ctx.createBiquadFilter(), airLevel = ctx.createGain(), shake = ctx.createGain(), side = ctx.createStereoPanner();
+				src.buffer = buffer;
+				src.loop = true;
+				low.type = "bandpass";
+				low.Q.value = .7;
+				low.frequency.setValueAtTime(320, t);
+				low.frequency.exponentialRampToValueAtTime(820, t + .9);
+				air.type = "bandpass";
+				air.Q.value = 1.6;
+				air.frequency.setValueAtTime(1500, t);
+				air.frequency.exponentialRampToValueAtTime(3300, t + .9);
+				airLevel.gain.value = .42;
+				shake.gain.value = .8;
+				depth.connect(shake.gain);
+				side.pan.value = pan;
+				src.connect(low).connect(shake);
+				src.connect(air).connect(airLevel).connect(shake);
+				shake.connect(side).connect(level);
+				sources.push(src);
+				nodes.push(low, air, airLevel, shake, side);
+			}
+			const turbine = ctx.createOscillator(), whistle = ctx.createGain();
+			turbine.type = "sine";
+			turbine.frequency.setValueAtTime(700, t);
+			turbine.frequency.exponentialRampToValueAtTime(2100, t + 1.1);
+			whistle.gain.value = .045;
+			turbine.connect(whistle).connect(level);
+			sources.push(turbine);
+			nodes.push(whistle);
+			level.connect(out);
+			for (const s of sources) s.start(t);
+			jet = {
+				level,
+				sources,
+				nodes,
+				turbine
+			};
+		}
+		function stopJet(t, purge = true) {
+			if (!jet) return;
+			const { level, sources, nodes } = jet;
+			jet = null;
+			level.gain.cancelScheduledValues(t);
+			level.gain.setTargetAtTime(0, t, .05);
+			sources[0].onended = () => {
+				for (const n of [...sources, ...nodes]) n.disconnect();
+			};
+			for (const s of sources) s.stop(t + .35);
+			if (!purge) return;
+			purges++;
+			const L = NOS_LEVEL.purge;
+			puff(t, {
+				gain: .55 * L,
+				from: 6200,
+				to: 1500,
+				q: .7,
+				attack: .012,
+				hold: .05,
+				release: .34,
+				pan: .2
+			});
+			for (const [after, loud, hz, pan] of [
+				[
+					.1,
+					.9,
+					1500,
+					-.3
+				],
+				[
+					.19,
+					.6,
+					1900,
+					.3
+				],
+				[
+					.33,
+					.75,
+					1300,
+					-.1
+				]
+			]) {
+				puff(t + after, {
+					gain: loud * L,
+					type: "lowpass",
+					from: hz,
+					to: 260,
+					attack: .001,
+					release: .075,
+					pan
+				});
+				drop(t + after, {
+					gain: .5 * loud * L,
+					from: 210,
+					to: 90,
+					glide: .04,
+					release: .08
+				});
+			}
+		}
+		function click(t) {
+			clicks++;
+			for (const [after, hz] of [[0, 2600], [.055, 1700]]) puff(t + after, {
+				gain: NOS_LEVEL.click,
+				from: hz,
+				to: hz * .7,
+				q: 3,
+				attack: .001,
+				release: .022
+			});
+		}
+		function frame(state) {
+			const t = ctx.currentTime, on = ctx.state === "running" || typeof ctx.startRendering === "function";
+			if (!state) {
+				stopJet(t, false);
+				return;
+			}
+			const newBurst = !(bursts === null) && state.bursts > bursts, dry = empties !== null && state.empties > empties;
+			bursts = state.bursts;
+			empties = state.empties;
+			if (!on || !audible()) {
+				stopJet(t, false);
+				return;
+			}
+			if (newBurst && state.firing && state.t < BURST_S * .5) {
+				if (state.fresh) bang(t);
+				else surge(t);
+				heard = state.bursts;
+				if (!jet) startJet(t + (state.fresh ? .05 : 0));
+			} else if (dry) click(t);
+			else if (state.firing && !jet && heard === state.bursts) startJet(t);
+			if (!state.firing) stopJet(t);
+		}
+		return {
+			frame,
+			info: () => ({
+				bangs,
+				surges,
+				clicks,
+				purges,
+				burning: Boolean(jet)
+			}),
+			dispose() {
+				stopJet(ctx.currentTime, false);
+				out.disconnect();
+			}
+		};
+	}
+	//#endregion
+	//#region visionos/core/nos-voice.mjs
+	/** What nosVoice() packs, in this order: the counts of bangs, surges, clicks and purges made, the jets started, whether one burns, and when the last started (s after its frame). */
+	var NOS_VOICE = Object.freeze([
+		"bangs",
+		"surges",
+		"clicks",
+		"purges",
+		"jets",
+		"burning",
+		"jetDelay"
+	]);
+	/**
+	* The game's NOS sound on a stand-in audio context. `onBang(size)`: main.js's, the radio's dip
+	* (`radio.dip(.55 * size)`). Returns frame(dt, state) (main.js's call, the clock on `dt`) and what
+	* it has made so far.
+	*/
+	function createNosVoice({ onBang = () => {} } = {}) {
+		let now = 0;
+		const param = (initial) => ({
+			value: initial,
+			setValueAtTime() {},
+			setTargetAtTime() {},
+			linearRampToValueAtTime() {},
+			exponentialRampToValueAtTime() {},
+			cancelScheduledValues() {}
+		});
+		const node = (extra = {}) => ({
+			...extra,
+			connect(to) {
+				return to;
+			},
+			disconnect() {}
+		});
+		let started = [];
+		const source = (extra) => {
+			const s = node({
+				...extra,
+				startAt: null,
+				stopAt: null,
+				onended: null,
+				start(at = now) {
+					s.startAt = at;
+					started.push(s);
+				},
+				stop(at = now) {
+					s.stopAt = Math.min(s.stopAt ?? Infinity, at);
+				}
+			});
+			return s;
+		};
+		const sound = createNosSound({
+			ctx: {
+				sampleRate: 3e3,
+				get currentTime() {
+					return now;
+				},
+				state: "running",
+				createBuffer: (channels, length, sampleRate) => {
+					const data = new Float32Array(length);
+					return {
+						length,
+						sampleRate,
+						numberOfChannels: channels,
+						duration: length / sampleRate,
+						getChannelData: () => data
+					};
+				},
+				createGain: () => node({ gain: param(1) }),
+				createWaveShaper: () => node({ curve: null }),
+				createDelay: () => node({ delayTime: param(0) }),
+				createBiquadFilter: () => node({
+					type: "lowpass",
+					frequency: param(350),
+					Q: param(1)
+				}),
+				createStereoPanner: () => node({ pan: param(0) }),
+				createOscillator: () => source({
+					type: "sine",
+					frequency: param(440)
+				}),
+				createBufferSource: () => source({
+					buffer: null,
+					loop: false
+				})
+			},
+			bus: node({ gain: param(1) }),
+			audible: () => true,
+			onBang: (size) => onBang(size)
+		});
+		let jets = 0, burning = false, jetDelay = 0;
+		return {
+			sound,
+			/** main.js's frame: the clock on `dt`, then `nosSound.frame(state)` (null: silent). */
+			frame(dt, state) {
+				now += Math.max(0, dt);
+				started = [];
+				sound.frame(state);
+				const was = burning;
+				burning = sound.info().burning;
+				if (burning && !was) {
+					const jet = started.filter((s) => s.stopAt === null);
+					jets++;
+					jetDelay = jet.length ? Math.max(0, Math.min(...jet.map((s) => s.startAt)) - now) : 0;
+				}
+			},
+			/** The clock (s): the stand-in context's currentTime. */
+			get clock() {
+				return now;
+			},
+			/** What it has made so far, as NOS_VOICE names it: counts that only go up, the jet burning, and the last jet's delay after its frame. */
+			voice() {
+				const info = sound.info();
+				return {
+					bangs: info.bangs,
+					surges: info.surges,
+					clicks: info.clicks,
+					purges: info.purges,
+					jets,
+					burning,
+					jetDelay
+				};
 			}
 		};
 	}
@@ -113803,6 +114237,7 @@ var FogCityDriveCore = (function(exports) {
 		const crossedAt = /* @__PURE__ */ new Map(), hitQuiet = /* @__PURE__ */ new Map();
 		let graceUntil = -1, respawns = 0, slip = false, slipNoticeAt = -Infinity, chimes = 0, nearMemory = /* @__PURE__ */ new Map(), nearCount = 0, lastBodies = [];
 		let moves = createMoves(), moveKick = 0, spunNow = [], touchedRival = false, boostFired = null, lastStretch = false;
+		let empties = 0;
 		let events = [];
 		let stats = {
 			bursts: 0,
@@ -114499,7 +114934,10 @@ var FogCityDriveCore = (function(exports) {
 						...pay("boost", HUD_WORDS.boost)
 					});
 				}
-				if (e.from === "boost" && e.type === "empty") events.push({ type: "boost-empty" });
+				if (e.from === "boost" && e.type === "empty") {
+					empties++;
+					events.push({ type: "boost-empty" });
+				}
 				if (e.from === "drift" && e.type === "kick") {
 					stats.drifts++;
 					events.push({
@@ -114889,6 +115327,16 @@ var FogCityDriveCore = (function(exports) {
 			keyMap: () => locked(state),
 			/** The race car's NOS meter (race/index.js car3.boost): its bottles come over to the street's after the race. */
 			boostMeter: () => rc.boost,
+			/** The race car's meter as race/index.js nos() reads it in a race (its sound: nos-sound.mjs), and whether the race tune drives (tuneOn). */
+			nos: () => ({
+				firing: firing(rc.boost),
+				t: Math.max(0, rc.boost.t),
+				fresh: rc.boost.fresh,
+				bursts: rc.boost.bursts,
+				empties,
+				units: rc.boost.units,
+				tuneOn
+			}),
 			emptyBoost() {
 				rc = {
 					...rc,
@@ -127871,9 +128319,9 @@ var FogCityDriveCore = (function(exports) {
 	function createStandInAudio(seconds = {}, { gains: names = ["music", "voice"] } = {}) {
 		let now = 0, running = true, gains = 0, sources = 0;
 		const calls = [], playing = /* @__PURE__ */ new Set();
-		const param = (node, initial) => {
+		const param = (node, initial, { quiet = false } = {}) => {
 			let value = initial;
-			calls.push({
+			if (!quiet) calls.push({
 				node,
 				call: "value",
 				value,
@@ -128021,6 +128469,8 @@ var FogCityDriveCore = (function(exports) {
 					else globalThis.fetch = real;
 				}
 			},
+			/** A gain's level made outside the gains named in order (`quiet`: its first value is not noted, only what is asked of it after). */
+			param: (node, initial, options) => param(node, initial, options),
 			/** Note an ask of the music's player (where to join the song, the next song) among the graph's. */
 			record: (call) => {
 				calls.push({
@@ -128066,7 +128516,7 @@ var FogCityDriveCore = (function(exports) {
 			places: guide_lines_default.places,
 			general: guide_lines_default.general,
 			generalCursor
-		});
+		}), step = { gain: audio.param("step", 1, { quiet: true }) };
 		let line = null, lines = 0;
 		const host = createRadioHost(context, {}, gain, () => player, guide, () => hostOn && !isMuted() && !hidden && !budget?.onFoot, {
 			clipUrl,
@@ -128150,6 +128600,16 @@ var FogCityDriveCore = (function(exports) {
 			cancel(fade = false) {
 				host.cancel(fade);
 				return audio.take();
+			},
+			/**
+			* radio.js dip, the music giving way for a moment (the NOS's bang: main.js `onBang: (size) =>
+			* radio.dip(.55 * size)`), asked of its step on the radio's clock; noted among the frame's calls.
+			*/
+			dip(depth = .5, seconds = .22) {
+				const at = context.currentTime;
+				step.gain.cancelScheduledValues(at);
+				step.gain.setTargetAtTime(1 - depth, at, .015);
+				step.gain.setTargetAtTime(1, at + seconds, .22);
 			},
 			/** radio.js onAir (the host's own): a line plays, or its caption still shows. main.js steps the car's sound back under it. */
 			onAir: () => host.onAir(),
@@ -152075,7 +152535,30 @@ var FogCityDriveCore = (function(exports) {
 			actions: 0
 		};
 		let engine = null, hum = driveMix(0, 0);
-		let tireSound = 0, wheelSpray = 0, carVoice = null;
+		let tireSound = 0, wheelSpray = 0, carVoice = null, nosSound = null;
+		/**
+		* race/index.js nos(), the player's NOS now as its sound reads it: `const b = meterNow(); return { firing:
+		* firing(b), t: Math.max(0, b.t), fresh: b.fresh, bursts: car3.boost.bursts + street.bursts, empties, units:
+		* b.units };`, its meterNow `(streetOn && !tuneOn ? street : car3.boost)` and one count of dry presses.
+		* The race car's meter is the race's (core/race-session.mjs; with none, a fresh race car's, createRaceCar(0)).
+		*/
+		function nosNow() {
+			const street = streetBoost.meter(), inRace = race?.nos() ?? null;
+			const b = streetBoost.on() && !inRace?.tuneOn ? street : inRace ?? {
+				firing: false,
+				t: 0,
+				fresh: false,
+				units: 0
+			};
+			return {
+				firing: b.firing,
+				t: b.t,
+				fresh: b.fresh,
+				bursts: (inRace?.bursts ?? 0) + street.bursts,
+				empties: (inRace?.empties ?? 0) + street.empties,
+				units: b.units
+			};
+		}
 		let speedHistory = [];
 		let hitSpeed = 0;
 		let impacts = createImpactTracker(), strikes = 0, scrapeLoop = null;
@@ -154221,6 +154704,20 @@ var FogCityDriveCore = (function(exports) {
 				};
 			},
 			/**
+			* The NOS's own sound for one display frame: main.js's `nosSound?.frame(silent ? null : race.nos())`,
+			* the game's nos-sound.mjs on its stand-in graph, the clock on `dt` (s); its bang dips Bay FM's music
+			* as main.js's `onBang: (size) => radio.dip(.55 * size)` does. `silent` as carVoice's. Returns what it
+			* has made (core/nos-voice.mjs NOS_VOICE: counts of bangs, surges, clicks, purges and jets, whether
+			* the jet burns and the last one's delay after its frame).
+			*/
+			nosVoice(dt = 0, silent = false) {
+				nosSound ??= createNosVoice({ onBang: (size) => bayFm?.dip(.55 * size) });
+				const state = silent ? null : nosNow();
+				nosSound.frame(dt, state);
+				options.nosSoundTap?.({ state });
+				return nosSound.voice();
+			},
+			/**
 			* What the device remembers between drives ({ [key]: text }, as the game's localStorage): the
 			* reset prompt's record (how many prompts have carried the tip) is read from it; a 'store'
 			* event carries each change. Races and shifts are handed it as they start.
@@ -154821,6 +155318,16 @@ var FogCityDriveCore = (function(exports) {
 				], loops.length * 5);
 				return out;
 			},
+			/**
+			* The NOS's own sound for one display frame, after carVoice() (drive-core.mjs nosVoice): `dt` and
+			* `silent` as carVoice's. Returns a Float64Array of NOS_VOICE.length in NOS_VOICE's order: the bangs,
+			* surges, dry clicks and purges made so far (each new one is a sound to start now), the jets started
+			* so far, 1 while one burns (0: it fades), and the last jet's start after its frame (s).
+			*/
+			nosVoice(dt, silent) {
+				const v = core.nosVoice(Number(dt) || 0, Boolean(silent));
+				return Float64Array.from(NOS_VOICE, (k) => Number(v[k]));
+			},
 			/** The reset prompt showing now, in the game's words for a keyboard, the panel and a controller (JSON text; null: none). */
 			resetHintWords: () => JSON.stringify(core.resetHintWords()),
 			frame: () => pack(core.frame()),
@@ -155333,6 +155840,7 @@ var FogCityDriveCore = (function(exports) {
 	exports.NEAR_PLAY = NEAR_PLAY;
 	exports.NEAR_ROW = NEAR_ROW;
 	exports.NEAR_VIEW = NEAR_VIEW;
+	exports.NOS_VOICE = NOS_VOICE;
 	exports.PEOPLE_CLIPS = PEOPLE_CLIPS;
 	exports.PEOPLE_ROW = PEOPLE_ROW;
 	exports.PEOPLE_VIEW = PEOPLE_VIEW;

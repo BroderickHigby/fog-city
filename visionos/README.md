@@ -20,7 +20,7 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
 - **Rules.** `tools/build-core.mjs` bundles the web game's own driving modules (the car body
   step, surface and kerb contact, grounding, suspension, collisions and jolts, knockable props,
   race progress, respawn and stuck help, the Ride Along driver used for assisted driving, the
-  cab's render pose and body filter, the electric powertrain and the car's own sound, the impact
+  cab's render pose and body filter, the electric powertrain, the car's own sound and the NOS's, the impact
   tracker and the plans that pick a recorded kerb or crash clip for each strike) into one plain
   script, `FogCityVision/Resources/DriveCore.js`. The app runs it in JavaScriptCore at the
   game's fixed 60 Hz through `core/bridge.mjs` (flat number arrays, no per-tick JSON).
@@ -343,7 +343,9 @@ Only rendering, head tracking, comfort and native input live in Swift.
   End drive; the Digital Crown also leaves the immersive space.
 - **Sound.** The taxi's own sound as the game plays it (below): the sound bank's recorded motor
   and asphalt loops, and a race NOS's pressure, at the levels and rates the game's car sound sets
-  from the core's powertrain each frame, stepping back under Bay FM's music and its host;
+  from the core's powertrain each frame, stepping back under Bay FM's music and its host; the
+  NOS's bang, jet, surge, purge and dry click as the game makes them on the fly (below), each bang
+  dipping the music;
   Bay FM's playlist at the game's level (no filter: the game's music plays straight): all twenty
   of the game's songs, each at its own trim (`radio.js` lists a third number for a song that is
   louder or quieter than the rest: All I Want Is Tonight .76, Love is the Funk 1.15, Foolish Game
@@ -1273,6 +1275,30 @@ Only rendering, head tracking, comfort and native input live in Swift.
   the synth (which stays only for a scene without the bank's loops, as the game's synth is its own
   fallback until the bank has loaded). The four loops are the bank's own clips, decoded and sliced
   as the game slices them (`tools/capture-sound-bank.mjs`, now with `pressure` and `spray`).
+- **The NOS's own sound.** Beside the bank's recorded pressure, the web game makes its NOS on the
+  fly (`nos-sound.mjs`, the owner's "a little bit cooler" of Dec 24): a fresh burst's valve, crack,
+  punch and pressure through a saturator and the street's echo (the bang), the jet that burns while
+  the burst does (two fluttering noises, one in each ear, over a rising turbine) from 0.05 s after
+  it, a queued burst's smaller surge as it takes over, the purge and three exhaust pops as the burst
+  ends, and a dry click for a press on an empty meter; each bang dips Bay FM's music for a moment
+  (`main.js` `onBang: (size) => radio.dip(.55 * size)`). The core runs that module as it is
+  (`core/nos-voice.mjs`) on a stand-in audio graph, once a display frame after the car's sound, on
+  what `race/index.js` `nos()` would tell it: the street meter's burst when the player drives by hand
+  outside a race tune, else the race car's, the bursts of both and one count of dry presses
+  (`race/index.js` `dryPress`), and nothing while the drive is paused (its jet is cut then, with no
+  purge, and burns again when the burst goes on). The bridge's `nosVoice` gives the counts of each
+  sound made (a new one is a sound to start now), the jets started, whether one burns and when the
+  last began; Bay FM's dip comes through its frame's calls as the radio's `step` (`radio.js` `dip`,
+  mirrored in `core/bay-fm.mjs`), which the app multiplies into the music. The sounds themselves
+  are the game's, rendered by its own `createNosSound` through its own `frame()` in headless
+  Chromium's `OfflineAudioContext` (`tools/capture-nos-sound.mjs`, stereo at 48 kHz, in
+  `FogCityVision/Resources/NosSound/`): each one alone as the difference of two renders that differ
+  by it only (a bang on a burning jet less the jet alone; the end with its purge less the silent
+  cut), and the jet as its first 4 s and then a 2 s loop (its noise, flutter and turbine all repeat
+  every 2 s once its glides are done: the loop joins itself to within 4 millionths). The kit's
+  `NosMixer` plays them on the audio thread: each new one-shot from its first frame, a new jet after
+  its delay running into its loop, and a jet that no longer burns falling as `setTargetAtTime(0, t,
+  0.05)` and stopped 0.35 s on, as `stopJet` does (a new jet plays beside one still fading).
 - **Bay FM's host.** In the web game Bay FM's host is the city guide: as the cab drives, one
   true fact about the nearest place it has not told yet, in one of two recorded voices (Ray or
   Mack, `waterfront/bay-fm/guide-lines.json`, 88 places and 15 station lines); a station line
@@ -2634,6 +2660,19 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     take from the start at level 0, a fade stopped 0.15 s on, the drive and bus). The drift guard
     pins `main.js`'s car sound calls and tyre readings, `radio.js`'s `audible` and song gap, and
     `rollingEffect`'s lines the mixer plays by.
+  - the NOS's own sound (`nos-voice.spec-node.mjs`, 6 tests): a street burst's bang at the press,
+    from the street meter as `race/index.js` `nos()` reads it, its jet 0.05 s after, Bay FM's dip
+    (down to .45 at once, back from 0.22 s on); a second press queued in it surges as it takes over
+    (not fresh, the jet burning on, half the dip); one purge at the end; a burst paused part way has
+    its jet cut with no purge and started again with no second bang; presses on an empty meter click;
+    a race's NOS is heard from the race car's meter; the stand-in counts what the game's module makes
+    for a run of states; and the six sounds are the game's (up to date with `nos-sound.mjs`, in the
+    scene, the jet joining its loop). `reference-nos.json` keeps the voice at each change and Bay
+    FM's dips along a street drive with all of those, which the kit's `NosVoiceTests` replay in
+    JavaScriptCore; they also hold `NosMixer` to the game's graph (nothing made before it began is
+    played, a one-shot from its first frame, the jet's delay and loop, its fall and stop, a new jet
+    beside a fading one). The drift guard pins `main.js`'s NOS calls, `race/index.js` `nos()`, its
+    meter and dry presses, `radio.js` `dip`, and `stopJet`'s fall and stop the mixer plays by.
   - the race's NOS bottles (`race-cells.spec-node.mjs`, 2 tests): the far cue in scene.json is
     the one the game's own `createPickupsView` builds for the course's 38 cells (the picture by
     its hash, the beam, core and ring by their size, the colours, each ring where the game stands
@@ -3761,7 +3800,9 @@ The cloud cannot measure or judge these:
    against the hum, and the few people standing near the cab turning to look.
 7. **Audio**: the motor and road loops' level against Bay FM and under the host's lines, their
    pitch rising with speed, no click as a loop starts again after a stop or stops at a pause, a
-   race NOS's pressure under the music, spatial placement, the host's lines through
+   race NOS's pressure under the music, the NOS's bang, jet and purge (their level against the
+   car and the music, the jet's loop joining without a seam, the music's dip under a bang),
+   spatial placement, the host's lines through
    the game's radio tone (they should sound like a car radio, the music unfiltered) and the
    music dipping under them and back; turning the host's voice off mid-line should fade it;
    turning the music off and on again after a while should join the song further on, with no
@@ -4824,8 +4865,8 @@ corrections in `city.js`, the voices' direct plan for a cone, a splash or a land
 track's painted band at high quality (`track.mjs` `trackBand`: drawn as the game's plain strips of
 its low quality), the cable car's riders on the nearest car and the crowds standing in its queues,
 and a trail cyclist thrown off as their bicycle tips over (`bikes.js` `fallen`). The cab's own
-sound now plays the bank's loops as the game does, but not yet the NOS's bang, jet and purge
-(`nos-sound.mjs`, made on the fly in Web Audio) or a gear change's click (the taxi has none).
+sound now plays the bank's loops and the NOS's bang, jet and purge as the game does, but not a gear
+change's click (the taxi has none).
 
 The bottle's label and the banner's word were captured on Linux, so their typeface is that
 machine's stand-in for the "Arial Black" the game names, and the name tags' is Inter where the

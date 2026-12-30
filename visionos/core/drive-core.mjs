@@ -64,6 +64,7 @@ import { padBoost, padDrift, padDriftBrake, padPedals } from '../../waterfront/p
 import { RACE_KEYS } from '../../waterfront/race/tune.mjs';
 import { createStreetBoost } from './street-boost.mjs';
 import { createCarVoice } from './car-voice.mjs';
+import { createNosVoice } from './nos-voice.mjs';
 import { tourInput, clearFareStop } from '../../waterfront/journey.mjs';
 import { createCityDispatch } from '../../waterfront/city-dispatch.mjs';
 import { drivingRule } from '../../waterfront/intersections.mjs';
@@ -2028,7 +2029,18 @@ export function createDriveCore(source, options = {}) {
   let engine = null, hum = driveMix(0, 0);
   // (main.js: `let tireSound = 0, wheelSpray = 0;`, the tyres' loudest slide and spray the car's sound
   // hears, and the car's sound itself, car-sound.mjs on a stand-in graph: core/car-voice.mjs)
-  let tireSound = 0, wheelSpray = 0, carVoice = null;
+  let tireSound = 0, wheelSpray = 0, carVoice = null, nosSound = null;
+  /**
+   * race/index.js nos(), the player's NOS now as its sound reads it: `const b = meterNow(); return { firing:
+   * firing(b), t: Math.max(0, b.t), fresh: b.fresh, bursts: car3.boost.bursts + street.bursts, empties, units:
+   * b.units };`, its meterNow `(streetOn && !tuneOn ? street : car3.boost)` and one count of dry presses.
+   * The race car's meter is the race's (core/race-session.mjs; with none, a fresh race car's, createRaceCar(0)).
+   */
+  function nosNow() {
+    const street = streetBoost.meter(), inRace = race?.nos() ?? null;
+    const b = streetBoost.on() && !inRace?.tuneOn ? street : inRace ?? { firing: false, t: 0, fresh: false, units: 0 };
+    return { firing: b.firing, t: b.t, fresh: b.fresh, bursts: (inRace?.bursts ?? 0) + street.bursts, empties: (inRace?.empties ?? 0) + street.empties, units: b.units };
+  }
   let speedHistory = [];
   let hitSpeed = 0;
   // What the cab strikes, for the ear (street-audio.js: its impact tracker and, in voices.js, the count of recorded strikes).
@@ -3697,6 +3709,21 @@ export function createDriveCore(source, options = {}) {
       // (for the tests: what the game's car sound was handed this frame)
       options.carSoundTap?.({ state: silent ? null : engine, ...heard });
       return { loops: carVoice.loops(), chain: carVoice.chain() };
+    },
+    /**
+     * The NOS's own sound for one display frame: main.js's `nosSound?.frame(silent ? null : race.nos())`,
+     * the game's nos-sound.mjs on its stand-in graph, the clock on `dt` (s); its bang dips Bay FM's music
+     * as main.js's `onBang: (size) => radio.dip(.55 * size)` does. `silent` as carVoice's. Returns what it
+     * has made (core/nos-voice.mjs NOS_VOICE: counts of bangs, surges, clicks, purges and jets, whether
+     * the jet burns and the last one's delay after its frame).
+     */
+    nosVoice(dt = 0, silent = false) {
+      nosSound ??= createNosVoice({ onBang: (size) => bayFm?.dip(.55 * size) });
+      const state = silent ? null : nosNow();
+      nosSound.frame(dt, state);
+      // (for the tests: what the game's NOS sound was handed this frame)
+      options.nosSoundTap?.({ state });
+      return nosSound.voice();
     },
     /**
      * What the device remembers between drives ({ [key]: text }, as the game's localStorage): the

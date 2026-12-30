@@ -7,6 +7,7 @@ import { crowdDigest } from '../../waterfront/promenade/crowd.mjs';
 import { startChime } from '../../waterfront/race/start-chime.mjs';
 import { firstSong } from '../../waterfront/bay-fm/first-song.mjs';
 import { CAR_LOOPS, CAR_LOOP_STRIDE, CAR_CHAIN } from './car-voice.mjs';
+import { NOS_VOICE } from './nos-voice.mjs';
 import cues from '../../waterfront/race/start-cues.json' with { type: 'json' };
 
 /** tick() modes. `driver`: the game's race test driver at the wheel (the unattended drive). */
@@ -18,6 +19,7 @@ export const BAY_FM_FLAGS = Object.freeze({ running: 1, voice: 2, music: 4, mute
 
 /** carVoice()'s layout: the loops in order, CAR_LOOP_STRIDE numbers each, then CAR_CHAIN numbers (core/car-voice.mjs). */
 export const CAR_VOICE = Object.freeze({ loops: CAR_LOOPS, stride: CAR_LOOP_STRIDE, chain: CAR_CHAIN, length: CAR_LOOPS.length * CAR_LOOP_STRIDE + CAR_CHAIN });
+export { NOS_VOICE };
 
 const pack = (frame) => FRAME_FIELDS.map((k) => (Number.isFinite(frame[k]) ? frame[k] : 0));
 
@@ -95,6 +97,16 @@ export function createBridge(sliceText, options = {}) {
       loops.forEach((l, i) => out.set([l.level, l.levelTau, l.rate, l.rateTau, l.take], i * CAR_LOOP_STRIDE));
       out.set([chain.drive, chain.driveTau, chain.bus, chain.busTau], loops.length * CAR_LOOP_STRIDE);
       return out;
+    },
+    /**
+     * The NOS's own sound for one display frame, after carVoice() (drive-core.mjs nosVoice): `dt` and
+     * `silent` as carVoice's. Returns a Float64Array of NOS_VOICE.length in NOS_VOICE's order: the bangs,
+     * surges, dry clicks and purges made so far (each new one is a sound to start now), the jets started
+     * so far, 1 while one burns (0: it fades), and the last jet's start after its frame (s).
+     */
+    nosVoice(dt, silent) {
+      const v = core.nosVoice(Number(dt) || 0, Boolean(silent));
+      return Float64Array.from(NOS_VOICE, (k) => Number(v[k]));
     },
     /** The reset prompt showing now, in the game's words for a keyboard, the panel and a controller (JSON text; null: none). */
     resetHintWords: () => JSON.stringify(core.resetHintWords()),

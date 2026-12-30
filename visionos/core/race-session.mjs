@@ -197,6 +197,8 @@ export function createRaceSession(env, options = {}) {
   let graceUntil = -1, respawns = 0, slip = false, slipNoticeAt = -Infinity, chimes = 0, nearMemory = new Map(), nearCount = 0, lastBodies = [];
   // The race moves (race/index.js, moves.mjs): what the player's car did since the last step, the push this tick, the last stretch's word.
   let moves = createMoves(), moveKick = 0, spunNow = [], touchedRival = false, boostFired = null, lastStretch = false;
+  // (race/index.js dryPress's count, `empties++`: a press on the race car's empty meter; the street's are its own, street-boost.mjs)
+  let empties = 0;
   let events = [];
   let stats = { bursts: 0, drifts: 0, cells: 0, hits: 0, rivalHits: 0 };
   // The pause and its count-in (race/pause.mjs), once per drawn frame through pauseFrame().
@@ -602,7 +604,7 @@ export function createRaceSession(env, options = {}) {
     rc = r.raceCar;
     for (const e of r.events) {
       if (e.from === 'boost' && e.type === 'fire') { boostFired = e.fresh ? 'fresh' : 'queued'; stats.bursts++; if (e.fresh) events.push({ type: 'boost', ...pay('boost', HUD_WORDS.boost) }); }
-      if (e.from === 'boost' && e.type === 'empty') events.push({ type: 'boost-empty' });
+      if (e.from === 'boost' && e.type === 'empty') { empties++; events.push({ type: 'boost-empty' }); }
       if (e.from === 'drift' && e.type === 'kick') { stats.drifts++; events.push({ type: 'drift', level: e.level, kick: e.kick, ...pay('drift', HUD_WORDS.drift(e.level, e.kick)) }); }
     }
     // (the slingshot's push, moves.mjs: along the car, as a drift's exit push is)
@@ -878,6 +880,8 @@ export function createRaceSession(env, options = {}) {
     keyMap: () => locked(state),
     /** The race car's NOS meter (race/index.js car3.boost): its bottles come over to the street's after the race. */
     boostMeter: () => rc.boost,
+    /** The race car's meter as race/index.js nos() reads it in a race (its sound: nos-sound.mjs), and whether the race tune drives (tuneOn). */
+    nos: () => ({ firing: firing(rc.boost), t: Math.max(0, rc.boost.t), fresh: rc.boost.fresh, bursts: rc.boost.bursts, empties, units: rc.boost.units, tuneOn }),
     emptyBoost() { rc = { ...rc, boost: createBoost(0) }; },
     crossed: () => crossedAt.has('player'),
     crossedAt: (key) => crossedAt.get(key) ?? null,

@@ -52,9 +52,9 @@ export function createStandInAudio(seconds = {}, { gains: names = ['music', 'voi
   const calls = [], playing = new Set();
   // (an AudioParam: its value set now, a target approached from a time with a time constant, a
   // value set at a time, and what was scheduled from a time on taken back)
-  const param = (node, initial) => {
+  const param = (node, initial, { quiet = false } = {}) => {
     let value = initial;
-    calls.push({ node, call: 'value', value, at: now });
+    if (!quiet) calls.push({ node, call: 'value', value, at: now });
     return {
       get value() { return value; },
       set value(v) { value = v; calls.push({ node, call: 'value', value: v, at: now }); },
@@ -121,6 +121,8 @@ export function createStandInAudio(seconds = {}, { gains: names = ['music', 'voi
         if (real === undefined) delete globalThis.fetch; else globalThis.fetch = real;
       }
     },
+    /** A gain's level made outside the gains named in order (`quiet`: its first value is not noted, only what is asked of it after). */
+    param: (node, initial, options) => param(node, initial, options),
     /** Note an ask of the music's player (where to join the song, the next song) among the graph's. */
     record: (call) => { calls.push({ ...call, at: now }); },
     /** What was asked of the audio since the last read: { node: 'music' | 'voice' | 'source', call, ... }, in order. */
@@ -158,6 +160,10 @@ export function createBayFm({ seconds = {}, store, host: firstHost = BAY_FM_HOST
   let generalCursor = 0;
   try { generalCursor = Number(store?.getItem(BAY_FM.cursorKey)) || 0; } catch { /* Storage is optional. */ }
   const guide = createCityGuide({ places: guideScript.places, general: guideScript.general, generalCursor });
+  // (radio.js `step`, the music's step back: `gain.connect(step).connect(trim).connect(bus)`. Its duck under
+  // a line, main.js `radio.duck(line)` for a street voice or Dax, never comes here (no such line speaks on
+  // the headset), so `stepped` stays false; its dip for the NOS's bang does: 'step' calls, from 1)
+  const step = { gain: audio.param('step', 1, { quiet: true }) }, stepped = false;
   let line = null, lines = 0;
   const host = createRadioHost(context, {}, gain, () => player, guide,
     () => hostOn && !blocked && !isMuted() && !hidden && !budget?.onFoot,
@@ -224,6 +230,17 @@ export function createBayFm({ seconds = {}, store, host: firstHost = BAY_FM_HOST
     take: () => audio.take(),
     /** Stop the line on air (radio-host.mjs cancel): `fade` lowers a recording over about half a second. */
     cancel(fade = false) { host.cancel(fade); return audio.take(); },
+    /**
+     * radio.js dip, the music giving way for a moment (the NOS's bang: main.js `onBang: (size) =>
+     * radio.dip(.55 * size)`), asked of its step on the radio's clock; noted among the frame's calls.
+     */
+    dip(depth = .5, seconds = .22) {
+      if (stepped) return;
+      const at = context.currentTime;
+      step.gain.cancelScheduledValues(at);
+      step.gain.setTargetAtTime(1 - depth, at, .015);
+      step.gain.setTargetAtTime(1, at + seconds, .22);
+    },
     /** radio.js onAir (the host's own): a line plays, or its caption still shows. main.js steps the car's sound back under it. */
     onAir: () => host.onAir(),
     /**

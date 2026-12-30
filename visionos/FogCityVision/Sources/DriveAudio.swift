@@ -26,6 +26,9 @@ final class DriveAudio {
     /// The bank's loops as the game's car sound plays them (nil without all four clips: the synth plays).
     private var loops: CarLoopMixer?
     private var loopNode: AVAudioSourceNode?
+    /// The NOS's own sounds as the game's nos-sound.mjs makes them (nil without all six: no NOS sound).
+    private var nos: NosMixer?
+    private var nosNode: AVAudioSourceNode?
     /// A Bay FM song: its file, and its trim (radio.js `trim.gain.value = broadcasts[index][2] ?? 1`:
     /// the level that brings the song on air to the others').
     struct Song {
@@ -45,6 +48,8 @@ final class DriveAudio {
     private var radioClock: Double = 0
     private var radioPaused = false
     private var musicLevel = BayFm.Level(0.55)
+    /// radio.js `step`, the music's step back: its dip under the NOS's bang ('step' calls).
+    private var stepLevel = BayFm.Level(1)
     private var voiceLevel = BayFm.Level(1)
     private var lineSource: Int?
     private var lineStopAt: Double?
@@ -65,7 +70,8 @@ final class DriveAudio {
 
     /// `first`: the song Bay FM starts on (DriveCore.firstSong, as the game's radio picks it).
     /// `carLoops`: the sound bank's loops in CarVoice.clips order (the scene's audio.bank files).
-    init(chord: [(ratio: Double, level: Double)], tracks: [Song], first: Int = 0, carLoops: [URL?] = []) {
+    /// `nosSounds`: the NOS's sounds in NosVoice.sounds order (the scene's audio.nos files, stereo).
+    init(chord: [(ratio: Double, level: Double)], tracks: [Song], first: Int = 0, carLoops: [URL?] = [], nosSounds: [URL?] = []) {
         self.tracks = tracks
         self.track = max(0, first)
         params.initialize(repeating: 0, count: 6)
@@ -108,6 +114,37 @@ final class DriveAudio {
             hum = node
             engine.attach(node)
             engine.connect(node, to: engine.mainMixerNode, format: mono)
+        }
+        // The NOS's sounds (nos-sound.mjs connects them to the game's bus, beside the car's own): stereo,
+        // as the jet's and the purge's noises are panned
+        var nosClips: [[[Float]]] = []
+        var nosRate: Double = 48_000
+        for url in nosSounds {
+            guard let url, let file = try? AVAudioFile(forReading: url),
+                  let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+                  (try? file.read(into: buffer)) != nil, let data = buffer.floatChannelData else { nosClips.append([[], []]); continue }
+            nosRate = file.processingFormat.sampleRate
+            let n = Int(buffer.frameLength), channels = Int(buffer.format.channelCount)
+            let left = Array(UnsafeBufferPointer(start: data[0], count: n))
+            let right = channels > 1 ? Array(UnsafeBufferPointer(start: data[1], count: n)) : left
+            nosClips.append([left, right])
+        }
+        let nosMixer = NosMixer(sounds: nosClips, clipRate: nosRate, sampleRate: rate)
+        if nosClips.count == NosVoice.sounds.count, nosMixer.hasSounds, let stereo = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2) {
+            nos = nosMixer
+            let node = AVAudioSourceNode(format: stereo) { _, _, frameCount, bufferList -> OSStatus in
+                let buffers = UnsafeMutableAudioBufferListPointer(bufferList)
+                let n = Int(frameCount)
+                guard let left = buffers.first?.mData?.assumingMemoryBound(to: Float.self) else { return noErr }
+                let right = buffers.count > 1 ? buffers[1].mData?.assumingMemoryBound(to: Float.self) ?? left : left
+                left.initialize(repeating: 0, count: n)
+                if right != left { right.initialize(repeating: 0, count: n) }
+                nosMixer.render(frames: n, left: left, right: right)
+                return noErr
+            }
+            nosNode = node
+            engine.attach(node)
+            engine.connect(node, to: engine.mainMixerNode, format: stereo)
         }
         // (radio.js: the music straight to the mix, `gain.gain.value = .55`; the car-radio tone the owner
         // asked for is the host's, radio-tone.mjs, and is in the host's recordings already)
@@ -175,7 +212,8 @@ final class DriveAudio {
 
     /// The frame's car sound (DriveLoop.Output.carVoice): the loops' levels, rates and takes, the
     /// drive's fade and the car bus, as the game's car-sound.mjs set them this frame.
-    func update(voice: CarVoice?) {
+    func update(voice: CarVoice?, nos nosVoice: NosVoice? = nil) {
+        if let nos, let nosVoice { nos.set(nosVoice) }
         guard let loops, let voice else { return }
         loops.set(voice)
     }
@@ -273,6 +311,7 @@ final class DriveAudio {
                 case ("music", "join"): join(at: call.value ?? 0)
                 case ("music", "next"): join(at: nil)
                 case ("music", _): musicLevel.apply(call)
+                case ("step", _): stepLevel.apply(call)
                 case ("voice", _): voiceLevel.apply(call)
                 case ("source", "start"): startLine(call, url: call.clip.flatMap(file))
                 case ("source", "stop"): if call.source == lineSource { lineStopAt = min(lineStopAt ?? .infinity, call.at) }
@@ -287,9 +326,10 @@ final class DriveAudio {
             lineStopAt = nil
         }
         musicLevel.settle(upTo: radioClock)
+        stepLevel.settle(upTo: radioClock)
         voiceLevel.settle(upTo: radioClock)
-        // (radio.js: the host's music gain, then the song's trim)
-        let musicGain: Double = max(0, musicLevel.value(at: radioClock)) * songTrim
+        // (radio.js: the host's music gain, its step (`gain.connect(step).connect(trim)`), then the song's trim)
+        let musicGain: Double = max(0, musicLevel.value(at: radioClock)) * max(0, stepLevel.value(at: radioClock)) * songTrim
         music.volume = Float(musicGain)
         voice.volume = Float(max(0, voiceLevel.value(at: radioClock)))
         if running == radioPaused {

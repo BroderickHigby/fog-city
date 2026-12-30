@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "79bd20a9d79987f8"
  },
- "sceneVersion": "bb076670f80761b3",
+ "sceneVersion": "e97f95173163296b",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -5751,6 +5751,15 @@
    "pickup": "audio/bank/pickup.wav",
    "boost": "audio/bank/boost.wav",
    "finish": "audio/bank/finish.wav"
+  },
+  "nos": {
+   "source": "waterfront/nos-sound.mjs",
+   "bang": "audio/nos/bang.wav",
+   "surge": "audio/nos/surge.wav",
+   "click": "audio/nos/click.wav",
+   "purge": "audio/nos/purge.wav",
+   "jet": "audio/nos/jet.wav",
+   "jet-loop": "audio/nos/jet-loop.wav"
   },
   "horn": {
    "file": "audio/bank/horn.wav",
@@ -51976,6 +51985,12 @@
   "audio/bank/pickup.wav": "9111a37d755208858f53d776e88607f2d746a6061390a1f96950807b3b122e6d",
   "audio/bank/boost.wav": "7339e0332e455053e7aca116017e2448b6672b3389165a9ec5ba25c4b0da34fb",
   "audio/bank/finish.wav": "16920085a443e50e550838dcbec1cc4b935404b6be7f3abc9e662ab320ad4791",
+  "audio/nos/bang.wav": "51d27cdd89df3aa09fa7d48e307ce88fd98619ff4a881602c293ba0f35fae4a4",
+  "audio/nos/surge.wav": "540a78dcac02c60fd828cbc2f8f43f51843d324cd437e110b2fa20507f452eb8",
+  "audio/nos/click.wav": "6b4c72c047b81c33093507bff36c1363b42f18da68136adbe8d63cc3b6e783ee",
+  "audio/nos/purge.wav": "5ce548170937bddae2641739a1f770394e2188d6a761e8f1ee8dce2540625ef5",
+  "audio/nos/jet.wav": "104e0d54b6ed0d08ee492bdb1e37532512356f4bf4eca15b14cef58562871a0c",
+  "audio/nos/jet-loop.wav": "3bb18ab0a766952a2426f2987e6ec0a45dc342787d0f4fa7eb1f4b5b7de0f2e6",
   "audio/steps/step-1-0.wav": "5e2c4b7419f0d48b96748e87c641b8e595492a7ebb4a4af2ffa98c2479e4a5e4",
   "audio/steps/step-1-1.wav": "798dca816e0adb6c8b00229003bfc92128b8b88ddae98e2ed11741b745e1f487",
   "audio/steps/step-1-2.wav": "e21bb42bbfa8f19a5893ef6d4c0500ea1c1a55529d62aa05cb4c3d6b2e48ff2f",

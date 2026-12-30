@@ -83,6 +83,7 @@ import { readDoorSounds, DOOR_EVENTS, doorClip } from './capture-door-sounds.mjs
 import { readFootsteps, STEP_VARIANTS, STEP_PITCHES, stepClip, CUTOFF as STEP_CUTOFF } from './capture-footsteps.mjs';
 import { readCableSounds, CLACK_TAKES } from './capture-cable-sounds.mjs';
 import { readSoundBank, BANK_CLIPS } from './capture-sound-bank.mjs';
+import { readNosSound, NOS_SOUNDS } from './capture-nos-sound.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
 import { parkedFinish } from '../../waterfront/parked-detail.mjs';
 import { Figures as ParkFigures } from '../../waterfront/park-life/figures.js';
@@ -4435,6 +4436,17 @@ export async function exportScene(id = 'embarcadero') {
     if (!bytes) throw new Error(`no sound bank clip ${id}: run node visionos/tools/capture-sound-bank.mjs`);
     files.set(`audio/bank/${id}.wav`, bytes);
     audio.bank[id] = `audio/bank/${id}.wav`;
+  }
+  // The NOS's own sounds, which nos-sound.mjs makes on the fly, rendered by it (capture-nos-sound.mjs):
+  // the bang, the surge, the dry click, the purge, the jet's start and its loop; the core says when each plays
+  const nosSounds = readNosSound();
+  if (!nosSounds) throw new Error('no NOS sounds: run node visionos/tools/capture-nos-sound.mjs');
+  audio.nos = { source: 'waterfront/nos-sound.mjs' };
+  for (const id of NOS_SOUNDS) {
+    const bytes = nosSounds.files.get(id);
+    if (!bytes) throw new Error(`no NOS sound ${id}: run node visionos/tools/capture-nos-sound.mjs`);
+    files.set(`audio/nos/${id}.wav`, bytes);
+    audio.nos[id] = `audio/nos/${id}.wav`;
   }
   // The horn: the bank's recording street-audio.js loops while it is held, and how it plays it
   audio.horn = { file: audio.bank[HORN.clip], gain: HORN.gain, attack: HORN.attack, release: HORN.release, stop: HORN.stop, loop: HORN.loop, at: hornAt(cab), source: 'waterfront/street-audio.js' };

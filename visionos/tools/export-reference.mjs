@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import * as T from 'three';
 import { fileURLToPath } from 'node:url';
 import { DRIVE } from '../tests/representative-drive.mjs';
-import { createBridge, MODES, KEYS, BAY_FM_FLAGS, CAR_VOICE } from '../core/bridge.mjs';
+import { createBridge, MODES, KEYS, BAY_FM_FLAGS, CAR_VOICE, NOS_VOICE } from '../core/bridge.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
 import { MARK_HEAD, SOIL_HEAD, SOIL_ROW } from '../core/tyre-marks.mjs';
 import { FX_HEAD, SMOKE_ROW, SKID_ROW, SPARK_ROW, FLAME_ROW } from '../core/race-fx.mjs';
@@ -1227,6 +1227,50 @@ export async function exportBayFmReference() {
   });
   return { flags: BAY_FM_FLAGS, clips, drive, script, frames: frame, ticks: tick, outputs, stores, final: bridge.core.bayFmInfo(), titles, firstSongs, carVoice: { layout: CAR_VOICE, voices } };
 }
+export const NOS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-nos.json', import.meta.url);
+/**
+ * The NOS's own sound along a street drive by pad, a display frame a tick: [frames, pad tick
+ * arguments or null (the app paused: no tick, the sound silent)]. Away on the gas; a burst (the bang
+ * and its jet) and a second press in it (queued: the surge as it takes over); its end (the purge); a
+ * burst paused part way (the jet cut, no purge) and going on (its jet again, no second bang, then the
+ * purge); then presses until the meter is empty (dry clicks). Bay FM's music plays (each bang dips it).
+ */
+export const NOS_SCRIPT = Object.freeze([
+  [180, [0, 1, 0, 0, 0]],
+  [6, [0, 1, 0, 0, 2]], [30, [0, 1, 0, 0, 0]], [6, [0, 1, 0, 0, 2]], [200, [0, 1, 0, 0, 0]],
+  [6, [0, 1, 0, 0, 2]], [40, [0, 1, 0, 0, 0]], [60, null], [200, [0, 1, 0, 0, 0]],
+  ...Array.from({ length: 8 }, () => [[6, [0, 1, 0, 0, 2]], [20, [0, 1, 0, 0, 0]]]).flat(),
+]);
+const NOS_MUSIC = BAY_FM_FLAGS.running | BAY_FM_FLAGS.music | BAY_FM_FLAGS.playing;
+
+/**
+ * NOS_SCRIPT through the bridge as the app's DriveLoop runs it: each frame the tick (when not paused),
+ * Bay FM's frame (the music on, no host voice), the car's sound and the NOS's (silent while paused).
+ * Kept: the NOS voice at every frame where it changes (and its first), and each frame's 'step' calls
+ * of Bay FM's (radio.js dip under a bang).
+ */
+export function exportNosReference() {
+  const bridge = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+  const voices = [], dips = [];
+  let frame = 0, tick = 0, key = null;
+  for (const [frames, pad] of NOS_SCRIPT) for (let i = 0; i < frames; i++) {
+    if (pad) { bridge.tick(MODES.pad, ...pad); tick++; }
+    const out = bridge.bayFm(1 / 60, pad ? NOS_MUSIC : NOS_MUSIC & ~BAY_FM_FLAGS.running, frame / 60, 240, 'a');
+    bridge.events();
+    bridge.carVoice(1 / 60, pad ? 0 : 1);
+    const voice = Array.from(bridge.nosVoice(1 / 60, pad ? 0 : 1));
+    const steps = out ? JSON.parse(out).calls.filter((c) => c.node === 'step') : [];
+    if (steps.length) dips.push({ frame, calls: steps });
+    const k = JSON.stringify(voice);
+    if (k !== key) voices.push({ frame, tick, voice });
+    key = k;
+    frame++;
+  }
+  const last = voices.at(-1).voice;
+  if (!(last[0] >= 3 && last[1] >= 1 && last[2] >= 1 && last[3] >= 3 && last[4] > last[0])) throw new Error(`the NOS script did not make every sound: ${last}`);
+  return { layout: NOS_VOICE, flags: NOS_MUSIC, script: NOS_SCRIPT.map(([frames, pad]) => ({ frames, pad })), frames: frame, ticks: tick, voices, dips };
+}
+
 /** [last visit's first song or null, random number] for the first-song references. */
 export const FIRST_SONG_CASES = (titles) => [
   [null, 0], [null, 0.5], [null, 0.999999], [titles[0], 0], [titles[0], 0.999999], [titles[3], 0.16], [titles.at(-1), 0.97], ['A song no longer on air', 0.42],
@@ -2128,7 +2172,7 @@ export async function exportCableSoundsReference() {
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [COURSE_REFERENCE_FILE, text(exportCourseReference()), 'reference course'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [TYRE_SOIL_REFERENCE_FILE, text(exportTyreSoilReference()), 'reference tyre soil'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [GARAGE_REFERENCE_FILE, text(await exportGarageReference()), 'reference garage'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [GROVES_REFERENCE_FILE, text(await exportGrovesReference()), 'reference groves'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch'], [TRAIL_REFERENCE_FILE, text(await exportTrailLifeReference()), 'reference trail life'], [CABLE_CARS_REFERENCE_FILE, text(await exportCableCarsReference()), 'reference cable cars'], [CABLE_SOUNDS_REFERENCE_FILE, text(await exportCableSoundsReference()), 'reference cable sounds']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [COURSE_REFERENCE_FILE, text(exportCourseReference()), 'reference course'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [TYRE_SOIL_REFERENCE_FILE, text(exportTyreSoilReference()), 'reference tyre soil'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [GARAGE_REFERENCE_FILE, text(await exportGarageReference()), 'reference garage'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [GROVES_REFERENCE_FILE, text(await exportGrovesReference()), 'reference groves'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch'], [TRAIL_REFERENCE_FILE, text(await exportTrailLifeReference()), 'reference trail life'], [CABLE_CARS_REFERENCE_FILE, text(await exportCableCarsReference()), 'reference cable cars'], [CABLE_SOUNDS_REFERENCE_FILE, text(await exportCableSoundsReference()), 'reference cable sounds'], [NOS_REFERENCE_FILE, text(exportNosReference()), 'reference NOS']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

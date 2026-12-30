@@ -4175,6 +4175,46 @@ test('the car\'s own sound is still made, fed, ducked and lowered under the radi
   assert.ok(mixer.includes('public static let stopAfter = 0.15'), 'the kit stops a faded loop .15 s on');
 });
 
+test('the NOS\'s own sound is still made, fed and dipping the radio as main.js, race/index.js, radio.js and nos-sound.mjs have it', () => {
+  // (core/nos-voice.mjs runs nos-sound.mjs on a stand-in graph, fed race/index.js nos() as main.js feeds it; the kit's
+  // NosMixer plays its sounds, which tools/capture-nos-sound.mjs renders with it; visionos/tests/nos-voice.spec-node.mjs checks them)
+  const core = readFileSync(new URL('../core/drive-core.mjs', import.meta.url), 'utf8');
+  const bayFm = readFileSync(new URL('../core/bay-fm.mjs', import.meta.url), 'utf8');
+  const voice = readFileSync(new URL('../core/nos-voice.mjs', import.meta.url), 'utf8');
+  const raceSession = readFileSync(new URL('../core/race-session.mjs', import.meta.url), 'utf8');
+  assert.ok(main.includes('nosSound = createNosSound({ ctx: audioContext, bus, audible: () => !muted, onBang: (size) => radio.dip(.55 * size) });'), 'made on the game\'s bus, its bang dipping the radio');
+  assert.ok(core.includes('nosSound ??= createNosVoice({ onBang: (size) => bayFm?.dip(.55 * size) });'), 'and so in the core');
+  assert.ok(voice.includes("const sound = createNosSound({ ctx: context, bus: node({ gain: param(1) }), audible: () => true, onBang: (size) => onBang(size) });"), 'the game\'s own module on the stand-in');
+  assert.ok(main.includes('nosSound?.frame(silent ? null : race.nos());'), 'fed race.nos() each frame, nothing while silent');
+  assert.ok(core.includes('const state = silent ? null : nosNow();') && core.includes('nosSound.frame(dt, state);'), 'the core feeds it the same');
+  // (race/index.js nos(): which meter, the bursts of both, one count of dry presses)
+  const race = read('waterfront/race/index.js');
+  assert.ok(race.includes('nos() { const b = meterNow(); return { firing: firing(b), t: Math.max(0, b.t), fresh: b.fresh, bursts: car3.boost.bursts + street.bursts, empties, units: b.units }; },'), 'race/index.js nos()');
+  assert.ok(race.includes('const meterNow = () => (streetOn && !tuneOn ? street : car3.boost);'), 'its meter: the street\'s by hand outside a race tune, else the race car\'s');
+  assert.ok(race.includes('function dryPress() { empties++; boostHud.empty(); }'), 'one count of dry presses');
+  assert.ok(race.includes("for (const e of r.events) if (e.type === 'empty') dryPress();") && race.includes("if (e.from === 'boost' && e.type === 'empty') dryPress();"), 'the street\'s and the race car\'s');
+  assert.ok(core.includes('const b = streetBoost.on() && !inRace?.tuneOn ? street : inRace ?? { firing: false, t: 0, fresh: false, units: 0 };')
+    && core.includes('return { firing: b.firing, t: b.t, fresh: b.fresh, bursts: (inRace?.bursts ?? 0) + street.bursts, empties: (inRace?.empties ?? 0) + street.empties, units: b.units };'), 'the core reads them so');
+  assert.ok(raceSession.includes("if (e.from === 'boost' && e.type === 'empty') { empties++; events.push({ type: 'boost-empty' }); }"), 'the race session counts its dry presses');
+  // (radio.js dip on the music's step, which the core keeps as 'step' calls; its duck under a street line never comes on the headset)
+  const radio = read('waterfront/radio.js');
+  for (const line of ['  let stepped = false;', '  function dip(depth = .5, seconds = .22) {', '    if (stepped) return;', '    const at = context.currentTime;', '    step.gain.cancelScheduledValues(at);',
+    '    step.gain.setTargetAtTime(1 - depth, at, .015);', '    step.gain.setTargetAtTime(1, at + seconds, .22);', '  gain.connect(step).connect(trim).connect(bus);']) {
+    assert.ok(radio.includes(line), `radio.js: ${line}`);
+  }
+  for (const line of ['    dip(depth = .5, seconds = .22) {', '      if (stepped) return;', '      const at = context.currentTime;', '      step.gain.cancelScheduledValues(at);',
+    '      step.gain.setTargetAtTime(1 - depth, at, .015);', '      step.gain.setTargetAtTime(1, at + seconds, .22);']) {
+    assert.ok(bayFm.includes(line), `core/bay-fm.mjs: ${line.trim()}`);
+  }
+  assert.ok(main.includes('radio.duck(line);') && main.includes('const line = streetAudio.speaking() || Boolean(gunplay?.calling), now = audioContext.currentTime;'), 'the duck is under a street line or a call, none of which speaks on the headset');
+  // (how the jet starts and stops, as the kit's mixer plays it)
+  const nos = read('waterfront/nos-sound.mjs');
+  assert.ok(nos.includes('if (!jet) startJet(t + (state.fresh ? 0.05 : 0));'), 'a fresh burst\'s jet .05 s after its bang');
+  assert.ok(nos.includes('level.gain.cancelScheduledValues(t); level.gain.setTargetAtTime(0, t, 0.05);') && nos.includes('for (const s of sources) s.stop(t + 0.35);'), 'the jet falls with .05 and stops .35 s on');
+  const kit = readFileSync(new URL('../FogCityDriveKit/Sources/FogCityDriveKit/NosVoice.swift', import.meta.url), 'utf8');
+  assert.ok(kit.includes('public static let fadeTau = 0.05') && kit.includes('public static let stopAfter = 0.35'), 'and so in the kit');
+});
+
 test("the road's asphalt scan is still laid, weighed and read as surface-textures.ts, city.js and street-detail.ts have it", () => {
   const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
   const surface = read('src/render/surface-textures.ts');

@@ -317,6 +317,13 @@ public final class DriveCore {
         CarVoice(packed: numbers("carVoice", [dt, silent ? 1 : 0]))
     }
 
+    /// The NOS's own sound for one display frame of `dt` seconds, after carVoice (core/nos-voice.mjs:
+    /// the web game's nos-sound.mjs, fed race/index.js nos() as main.js feeds it): `silent` as carVoice's.
+    /// Its bang dips Bay FM's music ('step' calls in the next bayFm frame). Nil from a core without it.
+    public func nosVoice(dt: Double, silent: Bool) -> NosVoice? {
+        NosVoice(packed: numbers("nosVoice", [dt, silent ? 1 : 0]))
+    }
+
     /// The reset prompt showing now in the game's words (waterfront/reset-hint resetHintText) for a
     /// keyboard, the panel and a controller; nil while none shows.
     public func resetHintWords() -> ResetHintWords? {
