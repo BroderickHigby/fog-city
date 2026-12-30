@@ -9,14 +9,16 @@ import { RULES } from './race.mjs';
 const KEY = 'fogcity.phone.results';
 /**
  * How the rivals drive by level: their pace, how hard they fight for the places in front of the player (RULES.push), how many seconds
- * more they want to be in front of the player at the line (`edge`), and how often they go for the player's car (`hard`, rough.mjs).
+ * more they want to be in front of the player at the line (`edge`), how often they go for the player's car (`hard`, rough.mjs), and how
+ * much stronger their engines are after a rocket has hit one of them (RULES.answer).
  * A new player starts at `first`. After `dry` races without a win their day is a bad one: `chance` seconds less.
  */
-export const LEVELS = Object.freeze({ first: 2, most: 10, easiest: .976, step: .012, calm: .6, push: .9, fight: .15, edge: 1.5, more: .2, dry: 3, chance: 1.5, rough: .3, rougher: .09 });
+export const LEVELS = Object.freeze({ first: 2, most: 10, easiest: .976, step: .012, calm: .6, push: .9, fight: .15, edge: 1.5, more: .2, dry: 3, chance: 1.5, rough: .3, rougher: .09, answer: 0, louder: .022 });
 const over = (level) => level - LEVELS.first;
 export const paceAt = (level) => LEVELS.easiest + LEVELS.step * level;
 export const pushAt = (level) => Math.max(LEVELS.calm, LEVELS.push + LEVELS.fight * over(level));
 export const edgeAt = (level, dry = 0) => LEVELS.edge + LEVELS.more * over(level) - (dry >= LEVELS.dry ? LEVELS.chance : 0);
+export const answerAt = (level) => Math.max(0, LEVELS.answer + LEVELS.louder * over(level));
 export const hardAt = (level) => Math.max(0, Math.min(1, LEVELS.rough + LEVELS.rougher * over(level)));
 const whole = (n) => Number.isInteger(n) && n >= 0 && n <= LEVELS.most;
 
@@ -37,6 +39,7 @@ export function createResults(storage = null, piece = 'piers') {
     get push() { return storage ? pushAt(level) : RULES.push; },
     get edge() { return storage ? edgeAt(level, dry) : 0; },
     get hard() { return storage ? hardAt(level) : RULES.hard; },
+    get answer() { return storage ? answerAt(level) : RULES.answer; },
     get best() { return best.there; },
     /** The player's best times on this piece: { there, back }, null before the first race. */
     get times() { return { ...best }; },

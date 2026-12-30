@@ -113,18 +113,31 @@ test('a finger that stays on the brake button in a crash at a corner drives the 
 });
 
 // --- the joined control: Gas in the middle, Brake on its left side, Boost on top, all under one thumb (numbers in radii of Gas) ---
-const slide = (from, to, was) => { const way = [was], [a, b] = [podMiddle(from), podMiddle(to)]; for (let i = 0; i <= 60; i++) { const on = pedalAt(a.x + (b.x - a.x) * i / 60, a.y + (b.y - a.y) * i / 60, way.at(-1)); if (on !== way.at(-1)) way.push(on); } return way; };
+const slide = (from, to, was, rocket = false) => { const way = [was], [a, b] = [podMiddle(from), podMiddle(to)]; for (let i = 0; i <= 60; i++) { const on = pedalAt(a.x + (b.x - a.x) * i / 60, a.y + (b.y - a.y) * i / 60, way.at(-1), 'gas', rocket); if (on !== way.at(-1)) way.push(on); } return way; };
 
 test('the thumb slides from pedal to pedal without lifting, with one change each', () => {
-  for (const [a, b] of [['gas', 'brake'], ['gas', 'shift'], ['brake', 'gas'], ['shift', 'gas']]) assert.deepEqual(slide(a, b, a), [a, b]);
+  for (const rocket of [false, true]) for (const [a, b] of [['gas', 'brake'], ['gas', 'shift'], ['brake', 'gas'], ['shift', 'gas']]) assert.deepEqual(slide(a, b, a, rocket), [a, b]);
   for (const [a, b] of [['brake', 'shift'], ['shift', 'brake']]) { const way = slide(a, b, a); assert.equal(way.at(-1), b); assert.ok(way.length <= 3, way.join(' ')); }
 });
 
+test('Rocket is a part of the control only while one is loaded: the thumb slides from Gas to it and back without lifting', () => {
+  assert.deepEqual(slide('gas', 'rocket', 'gas', true), ['gas', 'rocket']); assert.deepEqual(slide('rocket', 'gas', 'rocket', true), ['rocket', 'gas']); assert.deepEqual(slide('rocket', 'shift', 'rocket', true), ['rocket', 'shift']);
+  assert.deepEqual(slide('gas', 'rocket', 'gas'), ['gas'], 'without one its place is Gas'); const { x, y } = podMiddle('rocket');
+  assert.equal(pedalAt(x, y, null, 'shift', true), 'rocket', 'with the automatic gas too'); assert.equal(pedalAt(x, y, null, 'shift'), null, 'and nothing without one: no boost by mistake');
+});
+
+test('one press fires once, and the car keeps full gas', () => {
+  let state = createPedals(), input; const step = (...held) => { ({ input, state } = stepPedals(state, .1, new Set(held), 40, DT)); return input; };
+  for (let i = 0; i < 30; i++) step('gas'); assert.equal(input.throttle, 1); assert.equal(input.rocket, false);
+  const shots = []; for (let i = 0; i < 40; i++) { step('rocket'); shots.push(input.rocket); assert.equal(input.throttle, 1); assert.equal(input.brake, 0); assert.equal(input.boost, false); }
+  assert.deepEqual(shots.map(Number).join('').replace(/0+$/, '0'), '10', 'the first tick only'); step('gas'); assert.equal(step('rocket').rocket, true, 'a new press fires again');
+});
+
 test('on an edge it does not jump from one pedal to the other', () => {
-  for (const [a, b] of [['gas', 'brake'], ['gas', 'shift'], ['brake', 'shift']]) {
+  for (const [a, b] of [['gas', 'brake'], ['gas', 'shift'], ['brake', 'shift'], ['gas', 'rocket'], ['shift', 'rocket']]) {
     const [p, q] = [podMiddle(a), podMiddle(b)]; let edge = 0, on = a;
-    for (let i = 0; i <= 200 && on === a; i++) { edge = i / 200; on = pedalAt(p.x + (q.x - p.x) * edge, p.y + (q.y - p.y) * edge, a); }
-    let turns = 0; for (let i = 0; i < 40; i++) { const k = edge + (i % 2 ? .025 : -.025), next = pedalAt(p.x + (q.x - p.x) * k, p.y + (q.y - p.y) * k, on); if (next !== on) turns++; on = next; }
+    for (let i = 0; i <= 200 && on === a; i++) { edge = i / 200; on = pedalAt(p.x + (q.x - p.x) * edge, p.y + (q.y - p.y) * edge, a, 'gas', true); }
+    let turns = 0; for (let i = 0; i < 40; i++) { const k = edge + (i % 2 ? .025 : -.025), next = pedalAt(p.x + (q.x - p.x) * k, p.y + (q.y - p.y) * k, on, 'gas', true); if (next !== on) turns++; on = next; }
     assert.ok(turns <= 1, `${a} and ${b}: ${turns} changes`);
   }
 });
@@ -138,9 +151,11 @@ test('all of it is within the reach of one thumb and covers no more of the scree
   // (points on an iPhone, with the radius that style.css gives Gas there; on an iPad; the three buttons were 78, 78 and 112 wide, and 104, 104 and 148)
   const area = (...widths) => widths.reduce((sum, w) => sum + Math.PI * w * w / 4, 0);
   for (const [radius, before, reach] of [[POD.phone, area(78, 78, 112), 95], [POD.tablet, area(104, 104, 148), 125]]) {
-    for (const pedal of ['brake', 'shift']) { const { x, y } = podMiddle(pedal); assert.ok(Math.hypot(x, y) * radius <= reach, `${pedal}: ${(Math.hypot(x, y) * radius).toFixed(0)} pt from Gas`); }
+    for (const pedal of ['brake', 'shift', 'rocket']) { const { x, y } = podMiddle(pedal); assert.ok(Math.hypot(x, y) * radius <= reach, `${pedal}: ${(Math.hypot(x, y) * radius).toFixed(0)} pt from Gas`); }
     assert.ok(podCovers() * radius ** 2 <= before, `${Math.round(podCovers() * radius ** 2)} pt² and ${Math.round(before)}`);
-    assert.ok(radius * 2 >= 96 && (POD.ring[1] - POD.ring[0]) * radius >= 44 && Math.min(...Object.values(POD.arcs).map(([from, to]) => (to - from) * Math.PI / 180 * (POD.ring[0] + POD.ring[1]) / 2 * radius)) >= 76, 'large enough for a thumb');
+    // (Apple asks for 44 points; the brake, which one needs in a hurry, is half as large again)
+    const wide = (pedal) => { const [from, to] = POD.arcs[pedal]; return (to - from) * Math.PI / 180 * (POD.ring[0] + POD.ring[1]) / 2 * radius; };
+    assert.ok(radius * 2 >= 96 && (POD.ring[1] - POD.ring[0]) * radius >= 44 && wide('brake') >= 76 && wide('shift') >= 56 && wide('rocket') >= 50, 'large enough for a thumb');
   }
 });
 

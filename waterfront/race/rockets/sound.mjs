@@ -6,7 +6,7 @@ export function createRocketSound({ ctx, bus, audible = () => true }) {
   const noise = ctx.createBuffer(1, len, ctx.sampleRate), d = noise.getChannelData(0);
   let seed = 11;
   for (let i = 0; i < len; i++) { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; d[i] = seed / 2147483648 - 1; }
-  const ok = () => ctx.state === 'running' && (typeof audible === 'function' ? audible() : audible !== false);
+  const ok = () => ctx.state === 'running' && (typeof audible === 'function' ? audible() : audible !== false), sounding = new Set();
   function burst({ gain, from, to, q = .8, attack = .005, hold = 0, release, type = 'lowpass', rate = 1 }) {
     const t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = noise; src.playbackRate.value = rate;
@@ -14,7 +14,7 @@ export function createRocketSound({ ctx, bus, audible = () => true }) {
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + attack); g.gain.setValueAtTime(gain, t + attack + hold); g.gain.exponentialRampToValueAtTime(0.0001, t + attack + hold + release);
     src.connect(f).connect(g).connect(out);
     src.start(t, Math.random() * .3);
-    src.stop(t + attack + hold + release + .05);
+    src.stop(t + attack + hold + release + .05); sounding.add(src); src.onended = () => sounding.delete(src);
   }
   /** A deep thump under a boom: a sine dropping from `from` Hz, felt more than heard (issue 713, "more fun"). */
   function thump(gain, from = 90) {
@@ -38,5 +38,7 @@ export function createRocketSound({ ctx, bus, audible = () => true }) {
       thump(.3 * level, 70);
     },
     pop() { if (ok()) burst({ gain: .22, from: 3000, to: 800, q: 2, attack: .002, release: .18, type: 'bandpass' }); },
+    /** Nothing of it sounds any more. (A sound engine that is paused plays the rest of a boom when it goes on.) */
+    stop() { for (const src of sounding) src.stop(); sounding.clear(); },
   };
 }

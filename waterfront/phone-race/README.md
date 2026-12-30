@@ -8,10 +8,11 @@ The streets, houses, cars, rivals, engine sounds and handling are the full game'
 
 ## How it plays
 
-- **Two thumbs.** The left one steers. The right one has Gas, Brake with Drift, and Boost as one joined control and slides between them without lifting. Brake pressed before a corner slows the car to the corner's speed and slides it round. "Automatic gas" in the pause gives the gas and the brakes to the car.
+- **Two thumbs.** The left one steers. The right one has Gas, Brake with Drift, Boost and, while one is loaded, Rocket as one joined control and slides between them without lifting. Brake pressed before a corner slows the car to the corner's speed and slides it round. "Automatic gas" in the pause gives the gas and the brakes to the car.
 - **$1,000 a race.** The race costs $1,000 of game money and the winner gets $2,000 back. Somebody without money races for free. It is never real money.
 - **One race after the other.** The next one begins some seconds after the finish, the other way along the street and with other drivers. A touch stops it, and Menu is always there.
 - **Rivals who fight.** One at a time comes beside the player, leans away as a sign, and slams. Who brakes or boosts away is not hit. An attack never ends the player's race. The levels aim at one win in four races for a new player, and each win makes the next race harder.
+- **A rocket launcher.** It stands on the rear deck. One tap fires, nobody has to aim: the rocket takes the nearest car ahead and follows the bends of the street. The car that it hits flies up out of a ball of fire, rolls, stands up and drives on some seconds later. Only cars are thrown, nobody is hurt.
 - **Hard crashes.** From 36 mph on a hit throws the car off the road: it rolls over in the air, bangs down, slides and drives on after about two seconds with a weak engine. The dent stays until the race is over. Nobody is ever hurt.
 
 ## Build and look
@@ -47,9 +48,10 @@ Each of them was a crash, a stop or a slow picture on a real device first.
 | [rough.mjs](rough.mjs), [drivers.mjs](drivers.mjs) | Who goes for the player, when and how; who drives in each race, and how quick on the straights |
 | [purse.mjs](purse.mjs), [board.mjs](board.mjs), [next.mjs](next.mjs) | The game money; the board with the best times; the wait for the next race |
 | [crash.mjs](crash.mjs), [dents.js](dents.js), [crash-view.js](crash-view.js) | What a hit does: which part of the car bends, what falls off, sparks, dust and sounds (no picture, Node runs it in the tests); the same drawn, with two more draws |
+| [rockets.mjs](rockets.mjs), [rocket-fire.mjs](rocket-fire.mjs), [rocket-view.js](rocket-view.js) | When the launcher is loaded, how a rocket flies and whom it hits; the pieces of its fire and smoke (both without a picture, Node runs them in the tests); all of it drawn, with two more draws and no file |
 | [way-back.mjs](way-back.mjs) | The same street the other way round |
 | [easy-line.mjs](easy-line.mjs), [rails.mjs](rails.mjs), [help.mjs](help.mjs) | The smooth line the cars follow, the soft rails beside it, and the brake help for a thumb |
-| [pedals.mjs](pedals.mjs), [controls.js](controls.js) | What the joined control does with Gas, Brake, Drift and Boost; touch, keys and controller |
+| [pedals.mjs](pedals.mjs), [controls.js](controls.js) | What the joined control does with Gas, Brake, Drift, Boost and Rocket; touch, keys and controller |
 | [hud.js](hud.js), [buzz.mjs](buzz.mjs) | What one reads on the screen; the knock in the hand |
 | [sound.js](sound.js), [songs.mjs](songs.mjs), [radio-watch.mjs](radio-watch.mjs) | Engine and radio; all songs as one file; each start begins with another song; a player that stands still is woken |
 | [street.js](street.js), [stretches.mjs](stretches.mjs), [scene.js](scene.js) | The packed street, drawn by pieces; light, shadow and sky |
