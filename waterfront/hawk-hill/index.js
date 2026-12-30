@@ -118,6 +118,16 @@ export function attachHawkHill(ctx) {
         makeBike: (paint) => { const b = createBikeModel({ paint }); b.pose?.({ roll: 0, crank: 1.2, steer: .3 }); return b; } });
     }).catch((error) => { console.warn('[hawk hill] summit people', error); });
   }
+  // On the ride the screen is a bike ride's: the trainer's panel and the map, without the cab's money, fares, pedals,
+  // drift, boost and its bottles, the gun, the race button's tips, the car's hints (back up, reset: the ride's walls and the trainer's own
+  // steering keep the bike on its way), the district's name and the game's own speed
+  if (!document.getElementById('hawk-ride-hud')) {
+    const css = document.createElement('style');
+    css.id = 'hawk-ride-hud';
+    css.textContent = ['#hud header .shift-meter', '#hail', '#meter', '#control-bar', '#gun-hint', '#gun-box', '#race-start-hint', '#district-name', '#lively-next', '#lively-rating',
+      '#control-hint', '#reset-hint', '#trainer-hud .th-hint', '#trainer-hud .th-grid > :last-child'].map((q) => `body.hawk-ride ${q}`).join(',\n') + ' { display: none !important; }';
+    document.head.append(css);
+  }
   function show(on) {
     if (active === on) return;
     active = on;

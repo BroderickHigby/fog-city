@@ -2,7 +2,7 @@
 // distance (fine near the rider, coarse far off, one piece a frame), the road from the bridge to the summit, and the
 // viaduct at the bridge's north end that the bridge model leaves out. The bridge itself is the city's (gg-air).
 import * as T from 'three';
-import { GRID, WATER, KIND } from './grid.mjs';
+import { GRID, WATER, KIND, BIKE_LANE, laneSpan } from './grid.mjs';
 import { toBridge } from '../heist/deck.mjs';
 
 /** Cells of the ground grid in one piece. */
@@ -21,9 +21,7 @@ const ORANGE = '#c0362c';
 /** The guardrail's weathered wood. */
 const PAINT = '#d9d6cc', YELLOW = '#d8a42b', DIRT = '#7a6c55';
 /** The bike lane's width, from the edge line to its stripe (m; photos of lower Conzelman). */
-const BIKE_LANE = 1.5;
 /** Where lower Conzelman's uphill bike lane runs: route points from the road's start to the McCullough junction. */
-const LANE_TO = [-8861.0, -4203.1];
 const TIMBER = '#5e4a36', TIMBER_TOP = '#6e5843', POST = '#4f3e2e';
 /** The photo's brightness on the ground, and the scan's mean (land-scrub.webp). */
 // (the survey's summer photo, dry and pale, toward the winter-and-spring green of the coastal scrub in photos from the
@@ -107,9 +105,20 @@ export function createHawkView({ heights, route, cover, groundAt, detail = null,
           vec3 f = texture2D(tHawkDetail, xz / 2.5).rgb * ${(1 / DETAIL_MEAN).toFixed(3)};
           float fl = clamp(dot(f, vec3(.3, .59, .11)), 0.35, 1.9);
           diffuseColor.rgb *= mix(1.0, fl, 0.6 * close);
-          // patches of the red earth between the brush where the slope is bare (the same photo): large, soft, few
-          float bare = smoothstep(.62, .78, texture2D(tHawkDetail, xz / 173.0 + .21).g * ${(1 / DETAIL_MEAN).toFixed(3)} * .55) * smoothstep(.95, .8, vHawkUp);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.34, .19, .12) * lum, bare * .55);
+          // the coastal scrub as one rough mat over every slope that is not a cut: coyote brush and sage, grey-green to
+          // olive, mottled light and dark at 1.7 m and 6 m (the bushes' crowns and the shade between them), with greener
+          // grass in broad swales (Commons, 'Hike out from Kirby Cove', 2022; the photo below is 3 m a pixel and too smooth)
+          {
+            float m1 = dot(texture2D(tHawkDetail, xz / 1.7 + .13).rgb, vec3(.33)) * ${(1 / DETAIL_MEAN).toFixed(3)};
+            float m2 = dot(texture2D(tHawkDetail, xz / 6.1 + .71).rgb, vec3(.33)) * ${(1 / DETAIL_MEAN).toFixed(3)};
+            float swale = smoothstep(.95, 1.25, dot(texture2D(tHawkDetail, xz / 211.0 + .4).rgb, vec3(.33)) * ${(1 / DETAIL_MEAN).toFixed(3)});
+            float hue = smoothstep(.8, 1.2, m2);
+            vec3 brush = mix(vec3(.085, .1, .065), vec3(.12, .125, .08), hue);           // grey-green … olive (linear)
+            brush = mix(brush, vec3(.075, .115, .05), swale * .6);                         // greener grass in the swales
+            brush *= clamp(pow(m1 * .55 + m2 * .45, 1.8), .35, 1.7);                       // crowns and shade
+            float mat = smoothstep(.62, .8, vHawkUp) * (0.55 + 0.4 * near);
+            diffuseColor.rgb = mix(diffuseColor.rgb, brush, mat);
+          }
           ${rock ? `float steep = smoothstep(0.74, 0.52, vHawkUp);
           vec2 side = vec2(xz.x + xz.y, vHawkW.y) / 7.0;
           vec3 r = texture2D(tHawkRock, side).rgb / vec3(0.644, 0.362, 0.179);
@@ -215,11 +224,9 @@ export function createHawkView({ heights, route, cover, groundAt, detail = null,
       quad(side(i, from, dy, hex), side(i, to, dy, hex), side(i + 1, from, dy, hex), side(i + 1, to, dy, hex));
     }
   };
-  const firstRoad = P.findIndex((p, i) => i > enter && p[4] === KIND.road);
-  let laneTo = summit, best = Infinity;
-  for (let i = enter; i < summit; i++) { const d = Math.hypot(P[i][0] - LANE_TO[0], P[i][1] - LANE_TO[1]); if (d < best) { best = d; laneTo = i; } }
-  const laneFrom = firstRoad, marks = [];
-  const paint = { [KIND.road]: '#3b3d40', [KIND.path]: '#55524d', [KIND.sidewalk]: '#7d7a73' };
+  const [laneFrom, laneTo] = laneSpan(P), marks = [];
+  const L0 = BIKE_LANE.edge + BIKE_LANE.width, L1 = L0 + BIKE_LANE.line, LM = BIKE_LANE.edge + BIKE_LANE.width / 2;
+  const paint = { [KIND.road]: '#646462', [KIND.path]: '#55524d', [KIND.sidewalk]: '#7d7a73' };
   for (let i = enter; i < summit; i++) {
     if (drawnByBridge(i) && drawnByBridge(i + 1)) continue;
     const hw = P[i][3] / 2, hw2 = P[i + 1][3] / 2, hex = paint[P[i][4]];
@@ -233,7 +240,7 @@ export function createHawkView({ heights, route, cover, groundAt, detail = null,
     if (P[i][4] === KIND.road) {
       const lane = i >= laneFrom && i < laneTo;
       for (const s of [-1, 1]) quad(side(i, s * (hw - .35), LIFT + .01, PAINT), side(i, s * (hw - .2), LIFT + .01, PAINT), side(i + 1, s * (hw2 - .35), LIFT + .01, PAINT), side(i + 1, s * (hw2 - .2), LIFT + .01, PAINT));
-      if (lane) quad(side(i, hw - BIKE_LANE - .15, LIFT + .01, PAINT), side(i, hw - BIKE_LANE, LIFT + .01, PAINT), side(i + 1, hw2 - BIKE_LANE - .15, LIFT + .01, PAINT), side(i + 1, hw2 - BIKE_LANE, LIFT + .01, PAINT));
+      if (lane) quad(side(i, hw - L1, LIFT + .01, PAINT), side(i, hw - L0, LIFT + .01, PAINT), side(i + 1, hw2 - L1, LIFT + .01, PAINT), side(i + 1, hw2 - L0, LIFT + .01, PAINT));
       else for (const c of [-.17, .07]) quad(side(i, c, LIFT + .01, YELLOW), side(i, c + .1, LIFT + .01, YELLOW), side(i + 1, c, LIFT + .01, YELLOW), side(i + 1, c + .1, LIFT + .01, YELLOW));
       // the dirt and gravel edge, down to the ground
       for (const s of [-1, 1]) {
@@ -241,7 +248,8 @@ export function createHawkView({ heights, route, cover, groundAt, detail = null,
         const k0 = s * (P[i][3] / 2), k1 = s * (P[i + 1][3] / 2);
         quad(side(i, k0, LIFT - .01, DIRT), edge(i, k0 + s * 1.1), side(i + 1, k1, LIFT - .01, DIRT), edge(i + 1, k1 + s * 1.1));
       }
-      if (lane && i % 30 === 0) marks.push({ i, d: hw - BIKE_LANE / 2 - .05, cell: 0 }, { i: i + 3, d: hw - BIKE_LANE / 2 - .05, cell: 1 });
+      // (a bike and an arrow every 40 m, as the lane's stencils are painted; Caltrans MUTCD 9C-3)
+      if (lane && i % 20 === 0) marks.push({ i, d: hw - LM, cell: 0 }, { i: i + 3, d: hw - LM, cell: 1 });
       if (!lane && i % 40 === 0) marks.push({ i, d: hw / 2 + .1, cell: 2 });
     }
   }
@@ -338,9 +346,17 @@ export function createHawkView({ heights, route, cover, groundAt, detail = null,
         .replace('#include <color_fragment>', `#include <color_fragment>
         float hawkGrain = 1.0;
         if (vHawkUp > 0.8) {
-          vec3 a = texture2D(tHawkAsphalt, vHawkW.xz / 3.0).rgb / vec3(0.11198, 0.11036, 0.09824);
+          // (sun-bleached, fine-grained asphalt, mid grey: the scan at a 1.3 m tile, its contrast halved, so the stones
+          //  read as grain and not as specks)
+          vec3 a = texture2D(tHawkAsphalt, vHawkW.xz / 1.3).rgb / vec3(0.11198, 0.11036, 0.09824);
           vec3 b = texture2D(tHawkAsphalt, vHawkW.xz / 23.0 + 0.37).rgb / vec3(0.11198, 0.11036, 0.09824);
-          vec3 g = mix(vec3(1.0), a * mix(vec3(1.0), b, 0.35), 0.85);
+          vec3 g = mix(vec3(1.0), clamp(a, 0.7, 1.35) * mix(vec3(1.0), b, 0.12), 0.45);
+          // repair patches (darker, newer asphalt) and thin meandering cracks, from the scan's broad light and dark
+          float broad = dot(texture2D(tHawkAsphalt, vHawkW.xz / 97.0 + 0.11).rgb / vec3(0.11198, 0.11036, 0.09824), vec3(.33));
+          float patchy = smoothstep(1.12, 1.16, broad);
+          float mid = dot(texture2D(tHawkAsphalt, vHawkW.xz / 13.0 + 0.53).rgb / vec3(0.11198, 0.11036, 0.09824), vec3(.33));
+          float crack = (1.0 - smoothstep(0.0, 0.012, abs(mid - 1.0))) * smoothstep(1.02, 1.08, broad);   // (only in some stretches)
+          g *= mix(1.0, 0.86, patchy) * mix(1.0, 0.6, crack * (1.0 - patchy));
           diffuseColor.rgb *= clamp(g, 0.35, 2.2);
           hawkGrain = dot(g, vec3(.33));
         }`)

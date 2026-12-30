@@ -73,11 +73,11 @@ function leafTexture() {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d');
-  g.fillStyle = '#d6d6d6'; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = '#9a9a9a'; g.fillRect(0, 0, 128, 128);
   let seed = 11;
   const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   for (let k = 0; k < 900; k++) {
-    const v = 140 + rand() * 115, x = rand() * 128, y = rand() * 128;
+    const v = 70 + rand() * 185, x = rand() * 128, y = rand() * 128;
     g.fillStyle = `rgb(${v},${v},${v})`;
     g.beginPath(); g.ellipse(x, y, 1.2 + rand() * 2.2, 0.8 + rand() * 1.2, rand() * Math.PI, 0, Math.PI * 2); g.fill();
   }
@@ -87,14 +87,19 @@ function leafTexture() {
 
 export function createScrub({ route, groundAt, keepOut }) {
   const spots = scrubSpots(route, groundAt, keepOut);
-  // a bush: three soft lumps together, as coyote brush grows
-  const lump = (x, z, r) => { const g = new T.IcosahedronGeometry(r, 0); g.scale(1, .62, 1); g.translate(x, r * .42, z); return g; };
-  const parts = [lump(0, 0, .55), lump(.42, .18, .4), lump(-.3, .34, .36)];
+  // a bush: five lumps of mixed sizes run together, broken and lumpy at the edge as coyote brush is, not round
+  const lump = (x, z, r, h) => { const g = new T.IcosahedronGeometry(r, 0); g.scale(1, h, 1); g.translate(x, r * h * .7, z); return g; };
+  const parts = [lump(0, 0, .55, .62), lump(.5, .15, .38, .7), lump(-.35, .4, .34, .55), lump(.1, -.48, .3, .8), lump(-.5, -.2, .26, .6)];
   // (corners joined, so the lumps shade smooth rather than as facets)
   const bushGeo = mergeVertices(mergeGeometries(parts.map((g) => { g.deleteAttribute('normal'); g.deleteAttribute('uv'); return g; })), 1e-4);
   parts.forEach((g) => g.dispose());
   const p = bushGeo.attributes.position;
-  for (let k = 0; k < p.count; k++) { const w = 1 + .14 * Math.sin(p.getX(k) * 9.1 + p.getZ(k) * 6.3) * Math.cos(p.getY(k) * 11.7); p.setXYZ(k, p.getX(k) * w, p.getY(k) * w, p.getZ(k) * w); }
+  // (the outline broken: each corner pushed in or out by up to a third, by two waves that do not repeat across the bush)
+  for (let k = 0; k < p.count; k++) {
+    const x = p.getX(k), y = p.getY(k), z = p.getZ(k);
+    const w = 1 + .2 * Math.sin(x * 9.1 + z * 6.3) * Math.cos(y * 11.7) + .14 * Math.sin(x * 23.3 - z * 17.9 + y * 5.1);
+    p.setXYZ(k, x * w, y * (.8 + .4 * (w - .66)), z * w);
+  }
   bushGeo.computeVertexNormals();
   // (the leaves' picture wrapped round the lumps: about three tiles to a metre)
   const uvs = new Float32Array(p.count * 2);
@@ -108,7 +113,7 @@ export function createScrub({ route, groundAt, keepOut }) {
   const grassTex = grassTexture();
   const grassMat = new T.MeshStandardMaterial({ color: '#ffffff', roughness: 1, side: T.DoubleSide, map: grassTex, alphaTest: .45 });
   const kinds = [
-    { list: spots.filter((s) => s[3] === 0), geo: bushGeo, mat: bushMat, far: DRAW_M.bush, colours: ['#5f6d4b', '#6b7754', '#58653f', '#737a5a', '#4f5c3a', '#64704c'], name: 'hawk-hill-bushes' },
+    { list: spots.filter((s) => s[3] === 0), geo: bushGeo, mat: bushMat, far: DRAW_M.bush, colours: ['#7c8a62', '#8a956c', '#74824f', '#949a76', '#6a7a4d', '#83905f'], name: 'hawk-hill-bushes' },
     { list: spots.filter((s) => s[3] === 1), geo: grassGeo, mat: grassMat, far: DRAW_M.grass, colours: ['#d9c48a', '#e3d29b', '#c4b277', '#b3b07a', '#cfc08d'], name: 'hawk-hill-grass' },
   ];
   const group = new T.Group();
@@ -134,7 +139,7 @@ export function createScrub({ route, groundAt, keepOut }) {
         const [x, z, sc] = k.list[j];
         if (Math.abs(x - rider.x) > k.far || Math.abs(z - rider.z) > k.far || Math.hypot(x - rider.x, z - rider.z) > k.far) continue;
         rot.setFromAxisAngle(up, (j * 2.399) % (Math.PI * 2));
-        size.set(sc * (.8 + (j % 5) * .1), sc * (.75 + (j % 3) * .15), sc);
+        size.set(sc * (.7 + (j % 7) * .1), sc * (.6 + ((j * 3) % 5) * .14), sc * (.75 + ((j * 5) % 6) * .1));
         q.compose(at.set(x, k.y[j], z), rot, size);
         k.mesh.setMatrixAt(n, q);
         k.mesh.setColorAt(n, c.set(k.colours[j % k.colours.length]).multiplyScalar(.85 + ((j * 37) % 11) * .03));

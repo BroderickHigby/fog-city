@@ -4,7 +4,7 @@
 // route.json (make-data.mjs) has a point every 2 m: x, z, road height, width, kind. Off the start the ride is the
 // city's own streets; from `enter` on (where the way leaves the ground for the bridge's approach) it is this road.
 import { buildWalls } from '../../src/sim/boundary.ts';
-import { KIND } from './grid.mjs';
+import { KIND, LANE_MIDDLE, laneSpan } from './grid.mjs';
 
 const STEP = 2;
 const CELL = 24;
@@ -120,6 +120,7 @@ export function createRide(route) {
    */
   let lastDeck = 0;
   for (let i = 0; i < n; i++) if (P[i][4] === KIND.sidewalk) lastDeck = i;
+  const [laneFrom, laneTo] = laneSpan(P);
   function steer(car) {
     const p = at(car.x, car.z, car.y);
     if (!p) return 0;
@@ -129,12 +130,15 @@ export function createRide(route) {
     //  rider will, so the right-hand offset gives that back on a right-hand bend and the bike keeps off the inside wall;
     //  MacBook-style test at 320 W, pinned on the inside of the 37 m bend at 4650 m)
     let bend = q.heading - heading(p.i); bend = Math.atan2(Math.sin(bend), Math.cos(bend));
-    const keep = P[k][4] === KIND.road && k > lastDeck ? Math.max(0, P[k][3] / 2 - RIGHT_OF_EDGE) : 0;
-    const off = Math.max(-keep, keep - Math.max(0, bend) * look / 4) - (p.d > p.half - 0.2 ? 0.8 : p.d < -p.half + 0.2 ? -0.8 : 0);
+    // (in the bike lane's middle below McCullough Rd, and only a little out of it on a right-hand bend; above, right of
+    //  the middle)
+    const inLane = k >= laneFrom && k < laneTo;
+    const keep = P[k][4] === KIND.road && k > lastDeck ? Math.max(0, P[k][3] / 2 - (inLane ? LANE_MIDDLE : RIGHT_OF_EDGE)) : 0;
+    const off = Math.max(-keep, keep - Math.min(inLane ? 0.6 : Infinity, Math.max(0, bend) * look / 4)) - (p.d > p.half - 0.2 ? 0.8 : p.d < -p.half + 0.2 ? -0.8 : 0);
     const tx = q.x + Math.cos(q.heading) * off, tz = q.z + Math.sin(q.heading) * off;
     let error = Math.atan2(tx - car.x, -(tz - car.z)) - car.heading;
     error = Math.atan2(Math.sin(error), Math.cos(error));
     return Math.max(-1, Math.min(1, error * (2.1 + v * 0.18) - (car.yawRate ?? 0) * 0.36));
   }
-  return { length: summit * STEP, enter, steer, summit, points: P, at, height, on, rideSurface, world, back, point, isDeck: (i) => P[i]?.[4] === KIND.sidewalk };
+  return { length: summit * STEP, enter, steer, lane: [laneFrom, laneTo], summit, points: P, at, height, on, rideSurface, world, back, point, isDeck: (i) => P[i]?.[4] === KIND.sidewalk };
 }
