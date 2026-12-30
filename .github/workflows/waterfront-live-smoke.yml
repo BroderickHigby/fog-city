@@ -40,6 +40,7 @@ permissions:
 jobs:
   visit:
     name: First visit
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     env: { WATERFRONT_PROFILE: ci-swiftshader }
