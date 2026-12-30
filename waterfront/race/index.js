@@ -25,10 +25,10 @@ import { DAX_BOOST } from './rival-rail.mjs';
 import { createDax, stepDax, receiveHit, daxCircles, daxBody, daxPoseAt, daxGain, seedOf, readyCells, putBack, DAX_DRIVE } from './rival-driver.mjs';
 import { mayBeSeen, staying, LOOK_TICKS } from './after-race.mjs';
 import { createSwap, stepSwap, resultLine } from './swap.mjs';
-import { buildCourses, courseCells } from './courses.mjs';
+import { buildCourses, courseCells, coursesByDistance } from './courses.mjs';
 import { coursesWith, openingDef } from './opening-race.mjs';
 import { prizeLine, prizeResult, prizeFor, dollars, raceLevel, ladderOf } from './ladder.mjs';
-import { createRaceRecords, bestRows, nextUp } from './records.mjs';
+import { createRaceRecords, bestRows, nextUp, bestLine } from './records.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
 import { FIELD, PACK, FIELD_SIZE, askedSize, fieldOf, fieldSizeFor, rivalDrive, spreadOn, leaderGone, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE, CHASE } from './field.mjs';
 import { nextCourseId, followOnId } from './next-course.mjs';
@@ -75,7 +75,7 @@ import { FERRY_START, OPENING_STARTS } from '../sticky/opening-starts.mjs';
 import { track } from '../analytics.mjs';
 import { emitGameEvent } from '../game-events.mjs';
 
-import { distanceText } from '../units.mjs';
+import { distanceText, miles } from '../units.mjs';
 import { wayOf } from '../air-perf/first-stretch.mjs';
 // The race's own modules main.js reaches through this one import.
 export { carLimits, standStill, stepCarBody, wholeCar } from './car-step.mjs';
@@ -1106,6 +1106,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   let retry = null;
   /** One press of Start race (the button, T, or the gamepad's View button). */
   function startPress(car, blocked = null) {
+    if (globalThis.__fogRaceEnd?.press?.('t')) return state.phase === 'grid'; // (the list after a race is up: View starts its lit row, as in this one)
     if (wasLeft(state)) { const r = stopRace(state); state = r.state; handle(r.events, car); } // (another race, right away: the last one is over)
     if (state.phase !== 'idle' && state.phase !== 'offered') return false;
     // The course list first (nearest first); one more press (the button, T, View or Enter) starts the first.
@@ -1356,6 +1357,16 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       const c = id && (listed.find((it) => it.id === id) ?? courses.find((it) => it.id === id));
       return c ? { id: c.id, name: c.name, level: c.level ?? 0 } : null;
     },
+    /** Every race of the list, for the list after a race (race-end/): its name, level, what first place pays, length, how far its start is from `car`, and the player's best there. */
+    raceRows: (car) => coursesByDistance(listed, car.x, car.z).map(({ course: c, dist }) => ({ id: c.id, name: c.name, level: c.level ?? 0, prize: c.level ? dollars(prizeFor(1, c.level)) : '',
+      miles: miles(c.length), laps: c.laps ?? 1, meters: dist, best: bestLine(records.get(c.id) ?? null, raceClock, ordinal) })),
+    /** Starts race `id` from wherever the car is: a race that is over ends first. True when its grid is set. */
+    goRace(id, car = null) {
+      if (!id) return false;
+      if (state.phase !== 'idle') this.stop(car);
+      if (car) lastCar = car;
+      return pickCourse(id);
+    },
     /** Starts the "Next race" (followOnCourse): a race that is over ends first. True when its grid is set. */
     followOn(car = null, from = null) {
       const next = this.followOnCourse(from);
@@ -1365,12 +1376,12 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       return pickCourse(next.id);
     },
     /**
-     * The choice under the result card (race-end/: next race, race again, things near): { key (this race's), next ({ id, name,
-     * level } or null) } while the card is up, else null. The opening race has no card: sticky/index.js offers its own choice.
+     * What the list after a race goes on from (race-end/): { key (this race's), now (its course), next ({ id, name,
+     * level } or null) } while the result card is up, else null. The opening race has no card: sticky/index.js offers its own choice.
      */
     afterRace() {
       if (state.phase !== 'result' || state.openingRun || wasLeft(state)) return null;
-      return { key: 'race:' + state.raceId, next: this.followOnCourse() };
+      return { key: 'race:' + state.raceId, now: course?.id ?? null, next: this.followOnCourse() };
     },
     /**
      * The gamepad's A and B (press edges). In the list of races, which a press of View opened: the marked race, the list goes.

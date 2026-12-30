@@ -753,18 +753,39 @@ body:has(#race-card:not([hidden])) #race-start-hint { display: none; }
 #race-actions[hidden] { display: none; }
 #race-actions button { flex: 1; padding: 7px 8px; border: 1px solid #d4127a; background: #2a1222; color: #fff4d7; font: inherit; font-size: 13px; border-radius: 3px; cursor: pointer; }
 #race-actions button:hover, #race-actions button:focus-visible { background: #4a1838; }
-/* The choice after a race (race-end/): next race, race again, a thing close by. In the race's corner, never at the bottom. */
-#race-end-choice { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; pointer-events: auto; }
-#race-end-choice.alone { position: absolute; top: 74px; right: 18px; width: min(300px, 78vw); margin: 0; padding: 10px 12px 12px;
-  background: var(--panel); border-left: 3px solid #d4127a; box-sizing: border-box; z-index: 5; }
-#race-end-choice button { text-align: left; padding: 7px 10px; border: 1px solid #d4127a66; background: #2a1222; color: #fff4d7; font: inherit; font-size: 13px; border-radius: 3px; cursor: pointer; }
-#race-end-choice button.lit { border-color: var(--gold); color: var(--gold); background: #3a1a2e; }
-#race-end-choice button:hover, #race-end-choice button:focus-visible { background: #4a1838; }
-#race-end-choice button i { font-style: normal; opacity: .8; }
-#race-end-choice small { color: #c3d1c2; font-size: 11px; }
-#race-end-choice small:empty { display: none; }
-/* (the choice has the next race and the rematch: the card's own buttons for them step back; "Back to the shift" and a rival's rematch stay) */
-#race-card:has(#race-end-choice) #race-next, #race-card:has(#race-end-choice) #race-rematch { display: none; }
+/* The list after a race (race-end/): every race and things to do, on the left between the cash and the small map. */
+#race-end-choice { position: absolute; left: 24px; top: 68px; bottom: 212px; width: min(330px, 40vw); max-height: 560px; display: flex; flex-direction: column; z-index: 6;
+  box-sizing: border-box; padding: 10px 6px 8px 12px; background: var(--panel); border-left: 3px solid #d4127a; border-radius: 6px; color: #fff4d7; font-size: 13px; pointer-events: auto; animation: race-end-in .22s ease-out; }
+@keyframes race-end-in { from { transform: translateX(-24px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #race-end-choice { animation: none; } }
+#race-end-choice header { display: flex; align-items: center; justify-content: space-between; flex: none; font-size: 17px; }
+#race-end-choice header button { width: 36px; height: 32px; border: 0; background: none; color: inherit; font: 24px/1 system-ui, sans-serif; cursor: pointer; }
+#race-end-choice .rows { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; scrollbar-width: thin; }
+#race-end-choice h3 { margin: 10px 0 5px; font: 600 11px/1.2 system-ui, sans-serif; color: #c3d1c2; }
+#race-end-choice .rows > h3:first-child { margin-top: 4px; }
+#race-end-choice .rows button { display: grid; grid-template-columns: 20px 1fr auto; column-gap: 7px; align-items: center; width: 100%; margin: 0 0 5px; padding: 7px 9px; text-align: left;
+  border: 1px solid #d4127a55; border-radius: 4px; background: #2a1222; color: inherit; font: 600 13px/1.25 system-ui, sans-serif; cursor: pointer; }
+#race-end-choice .rows button small { grid-column: 2 / -1; font-weight: 400; font-size: 11.5px; color: #d6cdb8; }
+#race-end-choice .rows button i { font-style: normal; color: var(--gold); }
+#race-end-choice .rows button.lit { border-color: var(--gold); background: #3f1c32; box-shadow: inset 0 0 0 1px var(--gold); }
+#race-end-choice .rows button:hover, #race-end-choice .rows button:focus-visible { background: #4a1838; }
+#race-end-choice kbd, #race-end-tip kbd { display: inline-block; min-width: 9px; padding: 1px 5px; border-radius: 4px; background: #f3ead6; color: #14201f; font: 700 11px/1.35 system-ui, sans-serif; text-align: center; }
+#race-end-choice kbd:empty { visibility: hidden; }
+#race-end-choice:not([data-hand="keys"]) .rows kbd { display: none; }
+#race-end-choice:not([data-hand="keys"]) .rows button { grid-template-columns: 1fr auto; }
+#race-end-choice:not([data-hand="keys"]) .rows button small { grid-column: 1 / -1; }
+#race-end-choice footer { flex: none; padding-top: 6px; color: #d6cdb8; font-size: 11.5px; line-height: 1.75; }
+#race-end-choice footer:empty { display: none; }
+#race-end-tip { position: absolute; left: 24px; top: 72px; padding: 8px 12px; border-radius: 6px; background: var(--panel); border-left: 3px solid #d4127a; color: #fff4d7; font: 600 13px/1.4 system-ui, sans-serif; z-index: 6; }
+/* (the list has the next race and the rematch: the card's own buttons for them step back; "Back to the shift" and a rival's rematch stay.
+   The offer of a mission stands where the list is, and the hint for the Race button says what the list says) */
+body:has(#race-end-choice) :is(#race-next, #race-rematch, #mission-offer, #race-start-hint, #race-end-tip) { display: none !important; }
+@media (pointer: coarse) {
+  #race-end-choice { top: max(10px, env(safe-area-inset-top)); bottom: max(10px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); width: min(330px, calc(100vw - 24px)); max-height: none; z-index: 40; background: #14201ff2; }
+  #race-end-choice .rows button { min-height: 44px; }
+  #race-end-choice header button { width: 44px; height: 44px; }
+  body:has(#race-end-choice) :is(#touch, #touch-interact, #caption-toggle, #navcard) { visibility: hidden; }
+}
 #race-card-timer { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #d4127a; }
 /* Dax's chase after a race (race/story.js chaseHud). */
 #race-chase {
@@ -801,7 +822,6 @@ body:has(#race-card:not([hidden])) #race-start-hint { display: none; }
   #race-gap { font-size: 12px; }
   #race-clock { font-size: 11px; flex-basis: 100%; }
   #race-card { top: auto; bottom: 150px; right: 8px; max-height: calc(100% - 270px); }
-  #race-end-choice.alone { top: auto; bottom: 150px; right: 8px; }
   #race-caption { top: 118px; max-width: 86vw; }
   #race-count.digit, #race-count.go { font-size: 84px; }
   #race-count.banner { font-size: 22px; }

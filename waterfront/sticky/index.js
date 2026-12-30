@@ -31,7 +31,7 @@ import { createCoach, stepCoach, readSeen, writeSeen } from './coach.mjs';
 import { hintDevice } from '../race/nos-hint-view.js';
 import { loopHud, driveHud, LOOP_HUD_CSS } from './loop-hud.mjs';
 import { SECOND, bestKey, playSecond, secondDone, wentOn } from './second-game.mjs';
-import { nearbyThings, endChoices } from '../race-end/choice.mjs';
+import { endOffer } from '../race-end/offer.mjs';
 import { AGAIN_S, AGAIN_NOTE_S, againText, RUN, createRun, startRun, raceDone, runOff, fareDone, readRecord, saveRun, clock as runClock, resultRows } from './presidio-run.mjs';
 import { nameKeeper } from '../menu-clean/name.mjs';
 import { bindRaceStart } from '../touch-driving.mjs';
@@ -289,23 +289,18 @@ export function attachSticky(ctx) {
       note.querySelector('span').textContent = line + (best < seconds ? ' · best ' + runClock(best) : ' · your best run') + (board.shared ? '' : ' on this device');
     }
   }
-  /** The choice after the opening race (race-end/view.js): the getaway (when it is the next game), the next race, this race again, a thing close by. */
+  /** The list after the opening race (race-end/): the getaway (when it is the next game), the next race, this race again, every other race, things to do. */
   let afterOpening = 0;
   function offerAfterOpening(chooser, { raced, wantSecond }) {
-    const missions = globalThis.__fogMissions, car = get().car;
     const next = race.followOnCourse?.(openingRace.id) ?? null;
-    const here = nearbyThings(missions?.spots?.() ?? [], car, { not: [SECOND.id], max: wantSecond ? 1 : 2 });
-    const choices = [
-      ...(wantSecond ? [{ id: 'getaway', label: 'Getaway · right here', run: () => { run = startSecond() ? raceDone(run, raced, runT, 'mission') : runOff(run); } }] : []),
-      ...endChoices({ next, here }).map((c) => ({ ...c, run: c.id === 'next' ? () => { run = runOff(run); race.followOn?.(get().car, openingRace.id); }
-        : c.id === 'again' ? () => { run = createRun(); startOpening(false, true); act.closeMenu?.(); }
-        : () => { run = runOff(run); takeMission(globalThis.__fogMissions, c.id.slice(3)); } })),
-    ];
-    if (!choices.length) { run = runOff(run); return; }
-    const offered = chooser.offer({ key: 'opening:' + ++afterOpening, choices, pick: wantSecond ? 'getaway' : 'next', ridePick: next ? 'next' : null,
+    const choices = endOffer({ race, missions: globalThis.__fogMissions, playground: globalThis.__fogPlayground, car: get().car, next: next?.id ?? null,
+      not: wantSecond ? [SECOND.id] : [], leave: (id) => { if (id !== 'again') run = runOff(run); },
+      first: wantSecond ? [{ id: 'getaway', label: 'Getaway', note: 'Right here', run: () => { run = startSecond() ? raceDone(run, raced, runT, 'mission') : runOff(run); } }] : [],
+      again: () => { run = createRun(); startOpening(false, true); act.closeMenu?.(); } });
+    const offered = chooser.offer({ key: 'opening:' + ++afterOpening, choices, pick: wantSecond ? 'getaway' : 'next', ridePick: next ? 'next' : null, stays: !wantSecond,
       autoS: wantSecond ? AFTER_OPENING_S : null, drive: () => { run = runOff(run); }, gone: () => { if (run.phase === 'race') run = runOff(run); },
-      // (another race, a mission or a ride began some other way: the choice goes)
-      stale: () => !['idle'].includes(race.info().phase) || missionLive(globalThis.__fogMissions) });
+      // (another race, a mission or a ride began some other way: the list goes)
+      stale: () => race.info().phase !== 'idle' || missionLive(globalThis.__fogMissions) || ['count', 'run'].includes(globalThis.__fogPlayground?.phase?.()) });
     if (!offered) run = runOff(run);
   }
   let finishNote = null, finishNoteTimer = 0;

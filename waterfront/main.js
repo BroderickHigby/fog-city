@@ -350,7 +350,7 @@ import { viewHeading } from './goal-arrow.mjs';
 import { playerCar } from './player-car.mjs';
 import { createTrainer, BIKE_RIG } from './trainer/index.js';
 import { attachRaceEnd } from './race-end/view.js';
-import { nearbyThings, endChoices } from './race-end/choice.mjs';
+import { endOffer } from './race-end/offer.mjs';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -2125,8 +2125,8 @@ async function start() {
     if (globalThis.__fogPlayground?.mapOpen?.()) { if (b) globalThis.__fogPlayground.closeMap(); else globalThis.__fogPlayground.padMap?.({ up, down, a }); menuPadLatched = true; return true; }
     // (a card that has the focus reads the pad itself: the run's results, the shift's total, the day's sheet. cardTakes says which
     // buttons are the card's and not the car's)
-    // (the choice after a race, race-end/: the D-pad lights one, A takes it at any speed, as a trainer rider rolls on; B drives on.
-    // It holds the pad's A, B and D-pad while it is up: a few seconds after a race, where a boost or a drift means nothing)
+    // (the list after a race, race-end/: the D-pad lights a row, A takes it at any speed, as a trainer rider rolls on; B drives on.
+    // It holds the pad's A, B and D-pad while it is up: right after a race, where a boost or a drift means nothing)
     if (mode === 'driver' && raceEnd.up()) { raceEnd.pad({ left, right, up, down, a, b }); menuPadLatched = true; return true; }
     const sheet = mode !== 'intro' && document.activeElement?.closest?.('.sticky-card, .daily-sheet');
     if (sheet) { menuPadLatched = true; return cardTakes(sheet.dataset.kind, (i) => Boolean(pad.buttons[i]?.pressed)); }
@@ -2531,26 +2531,32 @@ async function start() {
   /** "Drive there" on the map, after letGo(): the car drives itself to `target` { x, z, name }. Returns null, or why it can't: 'off-street' (it stands off the streets), 'no-street' or 'no-way'. */
   // A trainer rider's way into races and from race to race (owner, 2026-12-29: "it should be extremely clear on how to race";
   // "once they finish a race, have them go on to the next race ... keep going from race to race"). The ride card's yellow line
-  // says what to do now. After a race the choice in the race's corner (race-end/: next race, race again, things near) starts
-  // its lit one by itself while the legs keep going; stopping pedalling, or the Menu, holds it.
+  // says what to do now. After any race the list opens on the left (race-end/, owner 2026-12-29: "open the menu on the left side that
+  // has more races ... so they're not just free roaming"): the next race, this one again, every other race, things to do in the city.
+  // Its lit row starts by itself while a rider's legs keep going; stopping pedalling, or the Menu, holds it.
   const raceEnd = attachRaceEnd({
-    parent: $('race-card')?.parentElement ?? document.body,
+    parent: $('hud'),
     riding: () => trainer.connected() && mode === 'driver' && !walking.player,
     hold: () => !$('options').hidden || (trainer.connected() && !trainer.pedalling()),
-    padOn: () => Boolean(currentPad()),
+    blocked: () => pageUp(),
+    device: () => holding(),
+    me: () => ({ x: car.x, z: car.z, gas: (lastInput.throttle ?? 0) > .3 }),
   });
-  /** Once a frame: the result card's choice (the opening race's own comes from sticky/index.js), and its count. */
+  let raceEndOf = null; // (the race whose list was opened: closed, it stays closed)
+  /** Once a frame: the list after a race with a result card (the opening race's own comes from sticky/index.js), and its count. */
   function raceEndFrame(dt) {
-    const after = mode === 'driver' ? race.afterRace?.() : null;
-    if (!after) raceEnd.close('race:');
-    else if (!raceEnd.up()) {
-      const near = nearbyThings(missions()?.spots?.() ?? [], car);
-      raceEnd.offer({ key: after.key, into: $('race-card'), drive: () => race.stop(car),
-        choices: endChoices({ next: after.next, here: near }).map((c) => ({ ...c, run: c.id === 'next' ? () => race.followOn(car)
-          : c.id === 'again' ? () => race.rematch() : () => { race.stop(car); missions()?.play?.(c.id.slice(3)); } })) });
+    const after = mode === 'driver' && !walking.player ? race.afterRace?.() : null;
+    if (after && after.key !== raceEndOf) {
+      raceEndOf = after.key;
+      const again = () => (race.resultUp() ? race.rematch() : race.goRace(after.now, car));
+      raceEnd.offer({ key: after.key, stays: true, drive: () => { if (race.resultUp()) race.stop(car); }, stale: raceEndStale,
+        choices: endOffer({ race, missions: missions(), playground: globalThis.__fogPlayground, car, now: after.now, next: after.next?.id ?? null, again }) });
     }
     raceEnd.frame(dt);
   }
+  /** Something else began some other way (a race, a mission, a challenge, a rider, the map, on foot): the list goes. */
+  const raceEndStale = () => mode !== 'driver' || Boolean(walking.player) || !['idle', 'result'].includes(race.phase?.() ?? 'idle') || race.listOpen() || multiplayer?.racing()
+    || missions()?.live?.() || ['count', 'run'].includes(globalThis.__fogPlayground?.phase?.()) || globalThis.__fogPlayground?.mapOpen?.() === true;
   function trainerRaceHints() {
     if (!trainer.connected() || mode !== 'driver' || walking.player) { trainer.hint(''); return; }
     const phase = race.phase?.() ?? 'idle';
