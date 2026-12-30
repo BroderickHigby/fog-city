@@ -13,7 +13,7 @@ import walkingDogUrl from '../assets/walking-dog.glb?url'; // (waterfront/build.
 //  - Props: leashed dogs and pigeons (dog.glb, pigeon.glb, each merged to one instanced draw)
 //    and the farmers market canopies (one merged draw).
 import * as T from 'three';
-import {crowdPhase,walkingGait,stepStride} from './gait.mjs';
+import {crowdPhase,walkingGait,stepStride,groundSpeed,standingY} from './gait.mjs';
 import {createWardrobe,createWalkingLooks,streetPrint} from './wardrobe.mjs';
 import {registerPrints} from './disco.mjs';
 import {decodeCrowdPack} from '../load-time/crowd-pack.mjs';
@@ -298,7 +298,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     const consider=(w)=>{
       const dx=w.x-cx,dz=w.z-cz,d=Math.hypot(dx,dz);if(d>FAR_M)return;
       if(d<warmRange)warmBody(w);
-      const y=(w.y??surface(w.x,w.z,w.base))+(w.dodge?.hop??0)+(w.thrill?cheerHop(w,state.tick):0);
+      const y=(w.y!==undefined&&!w.fall&&w.sunk===undefined&&d<LOD0_M?standingY(w.y,surface(w.x,w.z,w.base)):w.y??surface(w.x,w.z,w.base))+(w.dodge?.hop??0)+(w.thrill?cheerHop(w,state.tick):0);
       let inView=true;
       if(camera){sphere.center.set(w.x,y+.9,w.z);inView=frustum.intersectsSphere(sphere);}
       else inView=(dx*Math.sin(car.heading)-dz*Math.cos(car.heading))>-8;
@@ -372,9 +372,10 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       const i=mesh===lod1?n1++:n0++;
       o3.position.set(x,y,z);o3.rotation.set(0,-w.heading,0);o3.scale.setScalar(look.height);o3.updateMatrix();mesh.setMatrixAt(i,o3.matrix);
       if(isClose){close++;if(!isNear)shadows.add(x,y+(w.sunk??0),z,w.heading,.6,.48);}
-      const moving=speed>.2;
+      // The feet go as fast as the body goes over the street (gait.mjs): no gliding.
+      const pace=groundSpeed(look,x,z,time,speed),moving=pace>.2;
       const clip=moving?walk:w.chat?talk:idle;
-      const startTime=moving?time-stepStride(look,w.jog&&speed>=1.85?speed*.6:speed,dt,walkMps,walkDuration):-look.phase;
+      const startTime=moving?time-stepStride(look,pace,dt,walkMps,walkDuration):-look.phase;
       setVatInstance(mesh,i,{clip,startTime,rate:1,variant:look.variant,palette:look.palette,wet:0});
       if(w.robot)robots.far(mesh,i,w.robot,x,y,z,look.height);
     }
