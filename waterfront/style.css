@@ -753,6 +753,18 @@ body:has(#race-card:not([hidden])) #race-start-hint { display: none; }
 #race-actions[hidden] { display: none; }
 #race-actions button { flex: 1; padding: 7px 8px; border: 1px solid #d4127a; background: #2a1222; color: #fff4d7; font: inherit; font-size: 13px; border-radius: 3px; cursor: pointer; }
 #race-actions button:hover, #race-actions button:focus-visible { background: #4a1838; }
+/* The choice after a race (race-end/): next race, race again, a thing close by. In the race's corner, never at the bottom. */
+#race-end-choice { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; pointer-events: auto; }
+#race-end-choice.alone { position: absolute; top: 74px; right: 18px; width: min(300px, 78vw); margin: 0; padding: 10px 12px 12px;
+  background: var(--panel); border-left: 3px solid #d4127a; box-sizing: border-box; z-index: 5; }
+#race-end-choice button { text-align: left; padding: 7px 10px; border: 1px solid #d4127a66; background: #2a1222; color: #fff4d7; font: inherit; font-size: 13px; border-radius: 3px; cursor: pointer; }
+#race-end-choice button.lit { border-color: var(--gold); color: var(--gold); background: #3a1a2e; }
+#race-end-choice button:hover, #race-end-choice button:focus-visible { background: #4a1838; }
+#race-end-choice button i { font-style: normal; opacity: .8; }
+#race-end-choice small { color: #c3d1c2; font-size: 11px; }
+#race-end-choice small:empty { display: none; }
+/* (the choice has the next race and the rematch: the card's own buttons for them step back; "Back to the shift" and a rival's rematch stay) */
+#race-card:has(#race-end-choice) #race-next, #race-card:has(#race-end-choice) #race-rematch { display: none; }
 #race-card-timer { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #d4127a; }
 /* Dax's chase after a race (race/story.js chaseHud). */
 #race-chase {
@@ -789,6 +801,7 @@ body:has(#race-card:not([hidden])) #race-start-hint { display: none; }
   #race-gap { font-size: 12px; }
   #race-clock { font-size: 11px; flex-basis: 100%; }
   #race-card { top: auto; bottom: 150px; right: 8px; max-height: calc(100% - 270px); }
+  #race-end-choice.alone { top: auto; bottom: 150px; right: 8px; }
   #race-caption { top: 118px; max-width: 86vw; }
   #race-count.digit, #race-count.go { font-size: 84px; }
   #race-count.banner { font-size: 22px; }
