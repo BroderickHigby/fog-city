@@ -61,8 +61,8 @@ export interface WallSegment {
   /** How far it acts past b. */
   reachB: number;
   /**
-   * Set on the pieces of a thin post (two that cross in its middle, which a car meets as any
-   * wall): the post's own radius, metres. A walker meets it round and steps past it
+   * Set on the pieces of a thin post (two that cross in its middle): the
+   * post's own radius, metres. A car and a walker meet it round, and a walker steps past it
    * (collide.ts resolveCircleAll), whatever the pieces' length.
    */
   post?: number;
