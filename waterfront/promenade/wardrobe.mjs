@@ -7,7 +7,7 @@ import { RIDER_FILES } from '../occupants/roster.mjs';
 import { soonDrawn } from '../air-perf/first-stretch.mjs';
 import { discoLook, discoWardrobe } from './disco.mjs';
 
-const dyes = [
+export const dyes = [
   null,
   new Vector3(.36, .61, .92),  // slate
   new Vector3(1.56, .59, .34), // terracotta

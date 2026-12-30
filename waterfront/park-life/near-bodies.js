@@ -81,18 +81,21 @@ export function standIn(url, seed, ready) {
   return from.length ? from[(seed >>> 3) % from.length] : null;
 }
 
-/** The figure's look of somebody whose real body is outfitOf(m): the same clothes, hair and skin from far away. */
-export function lookLike(m) {
+/**
+ * The figure's look of somebody whose real body is outfitOf(m): the same clothes, hair and skin from far away.
+ * `bright`: a phone or Low, where nearly everybody stays a figure. The real clothes are mostly dark, so only the skin is the body's.
+ */
+export function lookLike(m, bright = false) {
   const plain = m.kind === 'adult' && !(m.sport || m.vest || m.skates || m.role === 'runner' || m.role === 'skater');
   const body = plain ? outfitLook(outfitOf(m)) : null, print = plain ? parkPrint(m) : null;
   if (!body) return lookFor(m, print);
-  return print ? { ...lookFor(m, print), skin: body.skin } : body;
+  return print || bright ? { ...lookFor(m, print), skin: body.skin } : body;
 }
 
 export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false } = {}) {
   wardrobe ??= discoWardrobe(); dancers ??= discoWardrobe();
   const borrowed = new Map(); // member -> { url, seen }: the outfit worn while the own file loads
-  const standsIn = createStandIns();
+  const standsIn = createStandIns(undefined, { unseen: true });
   const pool = [];
   const group = new T.Group(); group.name = 'park-life near bodies'; parent.add(group);
   const q = new T.Quaternion(), q2 = new T.Quaternion(), pq = new T.Quaternion(), aq = new T.Quaternion(), aqi = new T.Quaternion();

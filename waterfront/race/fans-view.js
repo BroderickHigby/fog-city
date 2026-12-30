@@ -43,14 +43,14 @@ function holdCard(card, e, { wrL: l, wrR: r }) {
   card.visible = true;
 }
 
-function member(f) {
+function member(f, light) {
   const role = ['airGuitar', 'raiseRoof', 'robot'].includes(f.action) ? 'dancer' : 'visitor';
   const d = bodyDims({ height: 1.54 + .38 * rand(f.seed, 10), build: 2 * rand(f.seed, 11) - 1 });
   // Deal the skinned cast along the street in the same shuffled blocks as
   // the city walkers. near-bodies picks its GLB from (seed >>> 3) % length.
   const seed = f.seed + 8 * (characterFor(f.slot) - (f.seed >>> 3) % CROWD_FILES.length);
   const m = { kind: 'adult', role, seed, d };
-  m.look = lookLike(m);
+  m.look = lookLike(m, light);
   return m;
 }
 
@@ -101,7 +101,7 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
     visible.sort((a, b) => a.distance - b.distance);
     if (visible.length > budget) visible.length = budget;
     for (const f of visible) {
-      f.m ??= member(f);
+      f.m ??= member(f, light);
       // The player's car: a fan steps aside, leaps or tumbles (promenade/tumble.mjs).
       const w = f.person ??= { id: 9e6 + f.slot, type: 'walker', knockable: true, v: 0, x: f.x, z: f.z, heading: f.heading, pointsNow: () => f.joints && pointsOf(f.joints, f.m.d, { x: f.wx, y: f.wy, z: f.wz, heading: f.wh }) };
       if (!w.fall) { w.x = f.x; w.z = f.z; w.heading = f.heading; }
