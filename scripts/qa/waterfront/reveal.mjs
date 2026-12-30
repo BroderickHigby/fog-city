@@ -236,10 +236,19 @@ function record({ gpu, draw, limit, cold, firstMs, linkMs, watchMs, rideM }) {
   const PARTS_MS = 500;
   /** What of the city around the start is still to come. */
   const parts = ({ near = {} } = window.__airPerf?.info().ready ?? {}) => Object.keys(near).filter((part) => !near[part]);
+  /** What was still to come in the moment the picture began to go. (One frame later a tile from far away can have come in, and the details of the
+   *  houses, one shape for all of them, are built anew with it. Nothing leaves the picture for that.) */
+  let left = null, watched = null;
+  function watchPhoto() {
+    if (watched || !document.documentElement) return;
+    watched = new MutationObserver(() => { const on = document.documentElement.classList.contains('loading-photo'); left = on ? null : left ?? parts(); });
+    watched.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  }
   let n = 0, was = null, shownAt = Infinity, lookAt = Infinity, partsAt = 0, way = 0, last = null;
   window.__rode = null;
   const tick = (t) => {
     requestAnimationFrame(tick);
+    watchPhoto();
     if (!pressed || !document.body) return;
     const w = window.__waterfront, view = globalThis.__fcAirPhase?.view, [state, el] = front();
     const canvas = document.querySelector('#world canvas');
@@ -249,7 +258,7 @@ function record({ gpu, draw, limit, cold, firstMs, linkMs, watchMs, rideM }) {
     draws = 0;
     window.__startView.frame();
     if (state === 'on' && (n++ % 10 === 0 || was !== 'on')) f.covered = onTop(el);
-    if (was === 'on' && state !== 'on') { window.__startView.keep(); shownAt = lookAt = t; f.lacks = parts(); }
+    if (was === 'on' && state !== 'on') { window.__startView.keep(); shownAt = lookAt = t; f.lacks = left ?? parts(); }
     if (state === 'on') shownAt = lookAt = Infinity;
     was = state;
     if (rideM && shownAt < Infinity && !window.__rode) {

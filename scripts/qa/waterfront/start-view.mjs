@@ -2,7 +2,7 @@
 // "missing" and "late"). installStartView runs in the page. It reads the scene, so it needs no comparison of pictures: moving
 // things never match.
 //
-// A thing is missing when it stands in the view, and the game did not draw it in the last frames: its graphics program or its
+// A thing is missing when it stands in the view, and the game did not draw it in its last pictures: its graphics program or its
 // picture is not ready (air-perf/shader-gate.js and texture-gate.js leave it out until then). A landmark is missing too while
 // its plain stand-in is drawn (src/render/landmark-fallback.ts); a parked car, a tree or a walker is not, while its simpler
 // version is. What was missing is only noted while the game starts, and measured at the end: a picture that is read back waits
@@ -19,9 +19,10 @@ export function installStartView() {
   const MOVES = /\brace\b|traffic|park.life|crowd|walker|people|visitor|figure|pigeon|gull|bird|\bdog|boat|\bship\b|sail|streetcar|cable.?car|\btrain|air taxi|occupant|pickup|glow|smoke|spark|spray|wake|\bwater\b|atmosphere|\bsky|cloud|\bfog\b|\bcab\b|driver|\bfans\b|promenade:vat|car:bits/i;
   const STAND_IN = /\/landmark-fallback:/;
   const round = (v) => Math.round(v * 10) / 10;
-  // Which things the game draws, each frame (frame() is called once a frame, drew() at every draw).
+  // Which things the game draws, each frame (frame() is called once a frame, drew() at every draw). Behind the photo the game draws or builds, never
+  // both: a frame without a draw takes nothing out of the picture that is on the screen, so only the frames with one count.
   const drawnAt = new WeakMap(), FRAMES = 3;
-  let frames = 0, now = null, drawing = null; // (drawing: [object, material, scene] of the draw that is going on, in any pass)
+  let frames = 0, drew = false, now = null, drawing = null; // (frames: those in which the game drew. drawing: [object, material, scene] of the draw that is going on, in any pass)
   function watch() {
     const r = window.__fcFrameTest?.renderer, view = globalThis.__fcAirPhase?.view;
     if (!r || !view || r.__startViewWatch) return;
@@ -182,8 +183,8 @@ export function installStartView() {
   /** Two cameras that see the same picture, nearly. */
   const alike = (a, b) => { const p = a.matrixWorld.elements, q = b.matrixWorld.elements; return Math.hypot(p[12] - q[12], p[13] - q[13], p[14] - q[14]) < .3 && p[8] * q[8] + p[9] * q[9] + p[10] * q[10] > .9999; };
   return {
-    frame() { frames++; watch(); },
-    drew() { if (now) drawnAt.set(now, frames); },
+    frame() { if (drew) frames++; drew = false; watch(); },
+    drew() { if (now) { drawnAt.set(now, frames); drew = true; } },
     /** Keep the view of this moment. */
     keep() { camera = eye(); first = look(camera); return first.size; },
     /** Note what stands in the view of this moment and is not drawn. (`fresh`: the first look. Later, what was not there at the look before has had no frame yet.) */
