@@ -980,7 +980,8 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     set(value) {
       if (value === true && stats.on && !elsewhere.has(this.image)) {
         let rec = evict && this.source ? records.get(this.source) : null;
-        if (rec?.gone && rec.half) { this.source = rec.half; rec = records.get(rec.half); }
+        // (not one that the graphics chip has at its full size with these settings: its room there has that size)
+        if (rec?.gone && rec.half && !rec.keys.has(uploadKey(this))) { this.source = rec.half; rec = records.get(rec.half); }
         if (rec && (rec.gone || rec.restoring)) {
           if (waiting.has(this)) return;
           // (the GPU has this picture with these settings: nothing to upload; else the bytes are decoded again)

@@ -210,6 +210,27 @@ test('the full picture stays open while a texture that was marked before the fir
   assert.equal(open.size, 0, 'and then nothing stays open');
 });
 
+test('a texture that went up at its full size keeps it when it is marked again after the full picture was closed: its room on the graphics chip has that size', async (t) => {
+  const { scene, run, begin, size, open, draw } = openStreet(t, { playable: false });
+  const early = new Texture(await window.createImageBitmap(png(2048), MODEL)), whole = early.source;
+  early.name = 'early'; early.needsUpdate = true;
+  await run(1);
+  begin();
+  await run(1);
+  const late = early.clone();
+  late.name = 'late'; late.wrapS = 1000; late.needsUpdate = true;
+  scene.add(boxAt(late, 25));
+  await run(UP);
+  draw(early);
+  await run(CLOSED);
+  assert.deepEqual([size(early), size(late), open.size], [2048, 1024, 0]);
+  early.needsUpdate = true;
+  scene.add(boxAt(early, 20));
+  await run(UP);
+  assert.equal(early.source, whole, 'a half would fill only a quarter of that room');
+  assert.equal(size(early), 2048);
+});
+
 for (const worker of ['fails', 'breaks', 'none']) test(`the page makes it, at half its size too, when the worker ${{ fails: 'cannot', breaks: 'breaks', none: 'is not there' }[worker]}`, async (t) => {
   const { map, here, there, scene, run, open, size } = openStreet(t, { worker });
   const wall = await map('wall');

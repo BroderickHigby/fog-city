@@ -2154,7 +2154,7 @@ async function start() {
     // held down ends what is on; with a gun out it is the gun's. Y is the other button of a mission's result, and else the door)
     if (a || b || x || y) {
       const driving = drivesOn(Math.hypot(car.speed, car.lateral), pad.buttons[PAD.rt]?.value ?? 0), press = { a, b, x: x && !gunplay?.armed, y, driving };
-      if ((mode === 'driver' && [missions(), globalThis.__fogPlayground, globalThis.__fogLoops].some((part) => part?.padCard?.(press))) || race?.padCard({ a, b, driving, car })) { menuPadLatched = true; return true; }
+      if ((mode === 'driver' && [missions(), globalThis.__fogPlayground, globalThis.__fogLoops].some((part) => part?.padCard?.(press))) || (a || b || x) && race?.padCard({ a, b, driving, car })) { menuPadLatched = true; return true; }
     }
     // ("Next: ..." at the map names this button; with a gun out it puts the gun away; with a smart trainer it is easier, trainer/resistance.mjs)
     if (down && mode === 'driver' && !gunplay?.armed && !race?.listOpen() && !trainer.dpad() && missions()?.padNext?.()) { menuPadLatched = true; return true; }

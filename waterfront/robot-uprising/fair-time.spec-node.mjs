@@ -91,3 +91,21 @@ test('four in the way of the car aim: nobody beside the street joins them', () =
 test('he who does nothing is not beaten in the first 10 seconds of any wave, on foot or in the car (issue 587, test 1)', () => {
   for (const car of [null, CAR]) for (const n of [1, 2, 4, 12]) for (let seed = 1; seed <= 10; seed++) { const { down } = shotsAt(n, seed, car, 0); assert.ok(down === null || down >= 10, `${car ? 'car' : 'foot'}, wave ${n}, seed ${seed}: beaten after ${down?.toFixed(1)} s`); }
 });
+/** Who has little practice in a slow car: he drives it at `pace` m/s back and forth over 120 m of a street and shoots down the nearest one every so many s (none: he never shoots). Is he beaten in this wave, within a minute? */
+function loses(n, seed, pace, every) {
+  const car = { ...CAR }, s = createUprising(seed), w = createWaves(seed), people = crowd(seed + 4), player = { x: 0, y: 0, z: 0 }, ctx = { player, car, people: () => people, ground: () => 0, solid: () => false, sees: () => true, view: 0 };
+  let attack = null, turn = -1, gun = 0; rise(s); w.n = n - 1; w.phase = 'rest'; w.t = 99;
+  for (let t = 0; t < 90 && !(t - attack > 60 && attack !== null); t += DT) {
+    const v = attack === null ? 0 : pace; car.speed = v; car.z += turn * v * DT; if (car.z * turn > 60) turn = -turn; car.heading = turn < 0 ? 0 : Math.PI; player.z = car.z;
+    if (attack !== null && every && (gun += DT) >= every) { gun = 0; const [near] = [...s.robots.values()].filter((r) => ['hunt', 'aim', 'strike', 'stagger'].includes(r.phase)).sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z)); if (near) hit(s, near, 99); }
+    stepWaves(w, s, DT, ctx); step(s, DT, ctx);
+    if (s.events.some((e) => e.type === 'attack')) attack ??= t; s.events.length = w.events.length = 0;
+    if (s.beaten || s.health <= 0) return true;
+    if (attack !== null && w.n !== n) return false;
+  }
+  return false;
+}
+// (so it was before a shot came every two seconds: 0, 2 and 3 of 40 were beaten. With shots that also kept him from getting well it was 40, 40 and 36)
+for (const [what, n, pace, every] of [['who only drives on at 7 mph is not beaten in the first wave', 1, 3, null], ['who drives at 7 mph and shoots one down every 4 s wins the second', 2, 3, 4], ['who drives at 13 mph and shoots one down every 4 s wins the fourth', 4, 6, 4]]) test(`the shots that only keep the blows going do not stop him from getting well: ${what} (issue 462)`, () => {
+  const beaten = Array.from({ length: 40 }, (_, i) => i + 1).filter((seed) => loses(n, seed, pace, every)); assert.ok(beaten.length <= 5, `${beaten.length} of 40 were beaten: seeds ${beaten.join(', ')}`);
+});

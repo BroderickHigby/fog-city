@@ -29,7 +29,7 @@ export const TUNE = Object.freeze({
   carGap: .75, carBreak: 5, carBreakBack: 2.2, // to a car: they strike from this far off its body; a car this fast blows them up (backing up: this fast, owner 2026-12-28: "you're not able to mow them down in reverse"; a car backs up at 8 m/s at most and gets there slowly)
   aim: .75, shots: 3, between: .16, after: .45, // a shooter stands, opens its arm and aims for so long, then fires so many
   shootFrom: 10, shootTo: 34, shooters: 4, charge: 1.1, restMin: 2.2, restMax: 5.4, // from how far, how many at once; s after an attack begins before the first shot; the pause until the next time
-  lull: 1, lullCar: .6, chase: 3, quick: 1.2, late: 3, // nobody has shot for so long (s), at a car that drives or drove so many s ago: one does then (issue 462, test 10: a shot every 2 s), from beside him a single bolt that burns so much; s after which one on its way counts as outrun
+  lull: 1, lullCar: .6, chase: 3, quick: 1.2, late: 3, // nobody has shot for so long (s), at a car that drives or drove so many s ago: one does then (issue 462, test 10: a shot every 2 s), such a bolt burns so much and does not stop him from getting well; s after which one on its way counts as outrun
   bolt: 21, boltLife: 2.4, burn: 3, // a bolt's speed (m/s), how long it flies, and what it does to the player's health
   near: 5.5, shove: 8,          // a robot that blows up pushes those this near (m) away, at up to so many m/s; it never hurts them (owner, 2026-12-25)
   burns: 6,                     // s that a robot on fire burns on after its last hit
@@ -223,7 +223,7 @@ function shoot(s, r, player, car) {
   // (without its head it shoots wild)
   const wild = r.lost & LOST.head ? .3 : .05, lead = t * (car ? .8 : .25), x = player.x + (s.pvx ?? 0) * lead + (next(s) - .5) * l * wild, z = player.z + (s.pvz ?? 0) * lead + (next(s) - .5) * l * wild;
   const dx = x - b.x, dy = player.y + up - b.y, dz = z - b.z, k = TUNE.bolt / (Math.hypot(dx, dy, dz) || 1);
-  s.bolts.push({ ...b, vx: dx * k, vy: dy * k, vz: dz * k, t: 0, id: r.id, burn: r.salvo === 1 ? TUNE.quick : TUNE.burn });
+  s.bolts.push({ ...b, vx: dx * k, vy: dy * k, vz: dz * k, t: 0, id: r.id, burn: r.salvo === 1 || r.weak ? TUNE.quick : TUNE.burn });
   s.events.push({ type: 'shoot', robot: r, ...b }); s.shotAt = s.t;
 }
 /** The bolts fly on; one that meets the player, a wall or the ground is gone. */
@@ -236,7 +236,7 @@ function fly(s, dt, { player, car, ground, solid }) {
       b.x += b.vx * dt / 2; b.y += b.vy * dt / 2; b.z += b.vz * dt / 2;
       const met = car ? carGap(car, b.x, b.z) < .1 && b.y - player.y < 1.6 : Math.hypot(b.x - player.x, b.z - player.z) < .42 && b.y - player.y < 1.9 && b.y > player.y;
       if (met) {
-        gone = true; s.health = Math.max(0, s.health - (b.burn ?? TUNE.burn) * (car ? .5 : 1)); s.hurtAt = s.t;
+        gone = true; s.health = Math.max(0, s.health - (b.burn ?? TUNE.burn) * (car ? .5 : 1)); if (b.burn !== TUNE.quick) s.hurtAt = s.t; // (or he would never get well: these come all the time)
         s.events.push({ type: 'burned', x: b.x, y: b.y, z: b.z, vx: b.vx, vz: b.vz, car: Boolean(car) });
       } else if (solid(b.x, b.z, b.y - 1) || b.y < ground(b.x, b.z, b.y)) { gone = true; s.events.push({ type: 'fizzle', x: b.x, y: b.y, z: b.z }); }
     }
@@ -311,7 +311,7 @@ export function step(s, dt, ctx) {
       const rank = free ? d : d - TUNE.shootTo; if (rank > best) { gunner = r; best = rank; } // (0 or less: only when there is no other)
     }
     if (gunner && ctx.sees?.({ x: gunner.x, y: gunner.y + 1.3, z: gunner.z }, { x: player.x, y: player.y + 1, z: player.z }) === false) gunner.blind = s.t + .5;
-    else if (gunner) { gunner.phase = 'aim'; gunner.t = 0; gunner.fired = 0; gunner.salvo = Math.hypot(player.x - gunner.x, player.z - gunner.z) > TUNE.shootFrom ? TUNE.shots : 1; aiming++; s.events.push({ type: 'aim', robot: gunner }); }
+    else if (gunner) { gunner.phase = 'aim'; gunner.t = 0; gunner.fired = 0; gunner.weak = chase; gunner.salvo = Math.hypot(player.x - gunner.x, player.z - gunner.z) > TUNE.shootFrom ? TUNE.shots : 1; aiming++; s.events.push({ type: 'aim', robot: gunner }); }
   }
   for (const r of all) {
     r.t += dt;
@@ -383,7 +383,7 @@ export function step(s, dt, ctx) {
         if (r.t >= TUNE.windup + TUNE.rest) { r.phase = 'hunt'; r.t = 0; }
       // (it shoots also while it waits for its turn to run: something always comes at him)
       } else if (r.wait <= 0 && !(r.lost & LOST.armR) && aiming < TUNE.shooters && d > TUNE.shootFrom && d < TUNE.shootTo && (!car || Math.abs(car.speed) < 22) && (ctx.sees?.({ x: r.x, y: r.y + 1.3, z: r.z }, { x: player.x, y: player.y + 1, z: player.z }) ?? true)) {
-        r.phase = 'aim'; r.t = 0; r.fired = 0; r.salvo = TUNE.shots; aiming++;
+        r.phase = 'aim'; r.t = 0; r.fired = 0; r.weak = false; r.salvo = TUNE.shots; aiming++;
         s.events.push({ type: 'aim', robot: r });
       } else if (held(s, r, gap, car)) {
         // (not its turn yet: it stands and stares, and one that is too near still steps back)
