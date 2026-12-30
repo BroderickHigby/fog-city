@@ -33,6 +33,15 @@ export const MOVES = Object.freeze({
     name: 'Threading', how: 'A near miss on each side at the same moment.',
     tiers: Object.freeze([{ label: 'Threaded the gap', points: 250 }]),
   }),
+  // Synergies (issue 852): a near miss in a drift or in the air is worth more than the two moves apart.
+  nearDrift: Object.freeze({
+    name: 'Drift-by', how: 'A near miss while you are drifting.',
+    tiers: Object.freeze([{ label: 'Drift-by', points: 400 }, { label: 'Drift-by shave', points: 600 }]),
+  }),
+  nearAir: Object.freeze({
+    name: 'Fly-by', how: 'A near miss while you are in the air off a crest.',
+    tiers: Object.freeze([{ label: 'Fly-by', points: 500 }, { label: 'Fly-by shave', points: 750 }]),
+  }),
   drift: Object.freeze({
     name: 'Drift', how: 'Slide round a corner on the handbrake (Drift on a phone) and hold it. Longer pays more.', grows: true,
     tiers: Object.freeze([{ label: 'Drift', points: 100 }, { label: 'Long drift', points: 200 }, { label: 'Monster drift', points: 400 }]),
