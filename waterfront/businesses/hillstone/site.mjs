@@ -34,7 +34,7 @@ export const terraceTables = [...roundShades, ...squareShades].map(
 );
 
 export function correctHillstoneTile(tile) {
-  if (!tile?.buildings?.length || !['t-2_-3', 't-3_-3'].includes(tile.tileId))
+  if (!['t-2_-3', 't-3_-3'].includes(tile?.tileId) || !tile.buildings?.length)
     return tile;
   const buildings = tile.buildings
     .filter((record) => !umbrellaBuildings.has(record.id))

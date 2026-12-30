@@ -56,7 +56,7 @@ test('small talk comes a moment after what it is about, and what matters comes a
 });
 
 test('nobody hears the same words twice within a minute of a play, and what matters is always heard', () => {
-  const ONCE = new Set(['call', 'in', 'won', 'lost', 'near', 'sixty', 'seventy', 'out']); // (four cars are out in a play: four lines)
+  const ONCE = new Set(['call', 'in', 'won', 'lost', 'near', 'sixty', 'seventy', 'out', 'boat', 'gold', 'hunted']); // (four cars are out in a play: four lines)
   assert.ok(LINES.getaway.out.length - 1 >= 4);
   for (const [id, moments] of Object.entries(LINES)) for (const [moment, [, ...texts]] of Object.entries(moments)) assert.ok(ONCE.has(moment) || texts.length * REST[moment] >= 60, id + ' ' + moment);
   /** So many lines at most: one in five seconds, and the robotaxi's answers one in four. */
@@ -256,6 +256,66 @@ test('a jump on the map into a ring does not start its mission: the player leave
   let out = null; for (let x = STARTS.rearmM + 3; x > -STARTS.carM; x -= 4) out = s.step(there({ x })).start ?? out;
   assert.equal(out, spot);
   const first = createStarts(); for (let i = 0; i < 100; i++) assert.equal(first.step(there()).start, null, 'the game began in it');
+});
+
+test('a mission that ends in a ring, and another that begins there from afar (Robot night, the last race), leaves that ring shut until the player has left it (issue 573)', () => {
+  const s = createStarts(), night = { id: 'night', spot: 0, x: 4000, z: 0 }, spots = [spot, night];
+  for (let x = 60; x > 0; x -= 5) s.step(there({ x, spots })); // (they come to the ring, and its mission begins)
+  s.used(spot); for (let i = 0; i < 20; i++) s.step(there({ free: false, spots })); // (it is lost on the spot)
+  s.used(night); // ("Next: Robot night": it comes to the player, its own ring is far away)
+  for (let i = 0; i < 100; i++) assert.equal(s.step(there({ spots })).start, null, 'the car still stands there');
+  for (let x = 0; x <= STARTS.rearmM + 5; x += 5) assert.equal(s.step(there({ x, spots })).start, null);
+  let out = null; for (let x = STARTS.rearmM + 3; x > -STARTS.carM; x -= 4) out = s.step(there({ x, spots })).start ?? out;
+  assert.equal(out, spot, 'and open again for one who comes back');
+});
+
+test('at Robot night no ring starts anything: who fights on foot comes back to the car, and that stands in the ring of the mission before (issue 573)', () => {
+  const dark = { night: true, rest: true }, walk = (s, from, to, o) => { let out = null; for (let x = from; x !== to; x += Math.sign(to - x)) out = s.step(there({ x, foot: true, speed: 0, ...o })).start ?? out; return out; };
+  const s = createStarts(), far = STARTS.rearmM + 10; s.used(spot);
+  assert.equal(walk(s, 0, far, dark), null); assert.equal(walk(s, far, 0, dark), null, 'on the way back to the car');
+  for (let i = 0; i < 100; i++) assert.equal(s.step(there(dark)).start, null, 'at the wheel again, in the fight');
+  for (let i = 0; i < 100; i++) assert.equal(s.step(there()).start, null, 'the light is back: it does not begin by itself');
+  walk(s, 0, far); assert.equal(walk(s, far, 0), spot, 'and open again for one who comes back');
+  const to = createStarts(); let out = null; for (let x = 40; x >= 0; x -= 2) out = to.step(there({ x, ...dark, goal: spot })).start ?? out;
+  assert.equal(out, spot, 'the ring that the player goes to by the map is open at night, too');
+});
+
+test('a ring some car lengths ahead stays open: when a game ends before it, and for one who picks it on the map at night (issue 573)', () => {
+  const on = (s, from, o = {}) => { let out = null; for (let x = from; x > -2; x--) out = s.step(there({ x, ...o })).start ?? out; return out; };
+  const over = createStarts(); for (let x = 60; x >= 15; x -= 5) over.step(there({ x, free: false }));
+  over.used(null); assert.equal(on(over, 15), spot, 'the mission ends 15 m before the ring, and the player drives on into it');
+  const dark = { night: true, rest: true }, map = createStarts(); for (let x = 60; x >= 15; x -= 5) map.step(there({ x, ...dark }));
+  assert.equal(on(map, 15, { ...dark, goal: spot }), spot, 'picked on the map from 15 m away');
+});
+
+test('a ring that its mission began in stays shut until the player has left it by 22 m: also when the mission ends further on, when they picked it on the map, and at Robot night (issue 573)', () => {
+  const night = { id: 'night', spot: 0, x: 4000, z: 0 }, spots = [spot, night], dark = { night: true, rest: true };
+  const go = (s, from, to, o = {}) => { let out = null; for (let x = from; x !== to; x += Math.sign(to - x)) out = s.step(there({ x, spots, ...o })).start ?? out; return out; };
+  for (const goal of [null, spot]) for (const end of [0, 6, 12, 20]) for (const next of [null, night]) {
+    const s = createStarts(), say = `picked: ${Boolean(goal)}, over after ${end} m, then ${next ? 'Robot night' : 'nothing'}`, o = { goal, ...(next && dark) };
+    assert.equal(go(s, 60, -1, { goal }), spot, say); s.used(spot); go(s, 0, end, { goal, free: false }); s.used(null);
+    if (next) s.used(next);
+    for (let i = 0; i < 60; i++) assert.equal(s.step(there({ x: end, spots, ...o })).start, null, say);
+    assert.equal(go(s, end, -1, o), null, say + ': back in the ring');
+    go(s, 0, STARTS.rearmM + 2, o); assert.equal(go(s, STARTS.rearmM + 2, -1), spot, say + ': and open again for one who has left it');
+  }
+  const put = createStarts(); put.step(there({ x: 900, spots, ...dark, goal: spot }));
+  for (let i = 0; i < 60; i++) assert.equal(put.step(there({ spots, ...dark, goal: spot })).start, null, 'put down in it at night');
+});
+
+test('a mission that comes back to its own ring and ends there does not begin again by itself', () => {
+  const s = createStarts(); s.used(spot);
+  for (let x = 0; x <= 60; x += 5) s.step(there({ x, free: false })); for (let x = 60; x >= 0; x -= 5) s.step(there({ x, free: false }));
+  s.used(null); for (let i = 0; i < 100; i++) assert.equal(s.step(there()).start, null);
+});
+
+// (what index.js asks of the parts above; it needs a page, so its lines are read)
+test('the story\'s key waits for every offer that is there, counts only while its line stands under the map, and each end of a mission shuts the ring', () => {
+  const code = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(code, /if \(takeOffer\(\) \|\| \(storyTold\(document\.getElementById\('sticky-next'\)\) && nextNow\(\)\)\) event\.stopImmediatePropagation\(\);/);
+  assert.match(code, /function nextNow\(\) \{ return [^\n]*!ctx\.hud\?\.waiting\?\.\(\) && playChapter\(\); \}/, 'not only for the one that shows');
+  assert.match(code, /if \(wasLive && !live\) starts\.used\(null\);\n\s*wasLive = Boolean\(live\);/);
+  assert.match(code, /ask\.night = ctx\.night\?\.on\(\) === true \|\| nightDue > 0;/);
 });
 
 test('the radio calls one out to a player who drives about, now and then, and an offer goes by itself', () => {

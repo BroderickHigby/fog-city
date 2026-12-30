@@ -7,6 +7,7 @@
 //     --steps map,fight,next    only these, in this order (STEPS below; default: all)
 //     --size 1280x720           or --touch: a phone held sideways, 844x390
 //     --url http://...          a dev server that runs already (default: it starts one of its own)
+//     --hands keys              or thumbs (with --touch): the same driver presses the keys, or pulls the two sticks on the glass
 //     --chapter robot-night     the story stands at this chapter: those before it are won (the step `night` needs it)
 //     --trace                   a line for every half second of a drive: where the car is, what the driver does, who is after it
 //     --sound                   with the game's sound: each recorded line that is heard, when, that only one voice speaks at a time, and that
@@ -62,7 +63,7 @@ await page.evaluate(() => document.getElementById('drive').click());
 await page.waitForFunction(() => window.__waterfront.info().mode === 'driver' && window.__fogMissions, null, { timeout: 240_000 });
 log('at the wheel');
 await page.evaluate(async () => {
-  const lab = await import('/scripts/qa/waterfront/street-lab/drivers.mjs');
+  const lab = { ...await import('/scripts/qa/waterfront/street-lab/drivers.mjs'), ...await import('/scripts/qa/waterfront/missions/heist-driver.mjs') };
   const pad = { connected: true, id: 'computer driver', index: 0, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })), timestamp: 0 };
   let on = false;
   Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => (on ? [pad] : []) });
@@ -107,19 +108,23 @@ await page.evaluate(async () => {
     const i = W.info(), at = cameraIn(i), m = M.state(); camera.frames++;
     if (!at) return;
     camera.bad++;
-    if (camera.first.length < 12 && camera.bad % 5 === 1) camera.first.push([m.id, m.phase, (m.t ?? 0).toFixed(1), at, Math.round(i.car.speed * 2.237) + ' mph', 'camera ' + Math.hypot(i.camera[0] - i.car.x, i.camera[2] - i.car.z).toFixed(1) + ' m off, ' + (i.camera[1] - i.car.y).toFixed(1) + ' up'].join(' | '));
+    if (camera.first.length < 12 && camera.bad % 5 === 1) camera.first.push([m.id, m.phase, (m.t ?? 0).toFixed(1), at, Math.round(i.car.speed * 2.237) + ' mph', 'camera ' + Math.hypot(i.camera[0] - i.car.x, i.camera[2] - i.car.z).toFixed(1) + ' m off, ' + (i.camera[1] - i.car.y).toFixed(1) + ' up', m.info?.hunters ? 'turn ' + m.info.turn + ', cut-in ' + m.info.block + ', ' + m.info.hunters.filter((h) => h.on).map((h) => h.mode + ' ' + h.gap + '/' + h.d).join(' ') : ''].join(' | '));
   };
   window.__play = {
     told, trace, camera, resets: [],
     /** `seconds` of the game, 30 frames each, with this driver. Ends early once `until` (code of a function) says so. Returns the seconds that went by. */
     async go(seconds, driver, options, until) {
       if (name !== driver + JSON.stringify(options)) { name = driver + JSON.stringify(options); who = DRIVERS[driver](options); }
-      const n = Math.round(seconds * 30), done = until ? (0, eval)('(' + until + ')') : null; on = true;
+      const n = Math.round(seconds * 30), done = until ? (0, eval)('(' + until + ')') : null; on = !window.__hands;
       for (let i = 0; i < n; i++) {
         const wish = M.holds() ? null : who(W.info().car, seen), hand = typeof wish === 'function' ? wish() : { throttle: 0, steer: 0, brake: 1 };
-        pad.axes[0] = hand.steer ? Math.sign(hand.steer) * (0.1 + 0.9 * Math.min(1, Math.abs(hand.steer))) : 0;
-        key(7, Math.max(0, hand.throttle)); key(6, hand.throttle < 0 || (hand.brake && W.info().car.speed > 0.4) ? 1 : 0);
-        W.tick(1 / 30); watch();
+        const back = hand.throttle < 0 || (hand.brake && W.info().car.speed > 0.4);
+        if (window.__hands) window.__hands(hand, back);
+        else {
+          pad.axes[0] = hand.steer ? Math.sign(hand.steer) * (0.1 + 0.9 * Math.min(1, Math.abs(hand.steer))) : 0;
+          key(7, Math.max(0, hand.throttle)); key(6, back ? 1 : 0);
+        }
+        W.tick(1 / 30); watch(); window.__watch?.();
         // (wedged between a parked car and a tree: a second after the game says "Reset", they do, and after six seconds to and fro)
         const help = document.getElementById('reset-hint'); helped = help?.getClientRects().length && !help.hidden ? helped + 1 : 0;
         const c = W.info().car; if (M.holds() || Math.abs(hand.throttle) < 0.3) been.length = 0; else been.push([c.x, c.z]);
@@ -140,6 +145,31 @@ await page.evaluate(async () => {
   window.__draws = (yes) => { for (const [o, names] of calls) if (o) for (const n of names) { if (yes) delete o[n]; else o[n] = () => {}; } };
   window.__draws(false);
 });
+// `--hands keys` or `--hands thumbs` (with --touch): the same driver, but it presses the keys, or pulls the two sticks on the glass.
+await page.evaluate((hands) => {
+  if (hands === 'keys') {
+    const held = {}, hold = (key, down) => { if (Boolean(held[key]) === down) return; held[key] = down; dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { key, bubbles: true, cancelable: true })); };
+    let due = 0; // (a key is all or nothing: a small turn is a short press)
+    window.__hands = (hand, back) => {
+      due = Math.max(-1.5, Math.min(1.5, due + hand.steer)); const side = Math.abs(hand.steer) < 0.03 ? 0 : due > 0.5 ? 1 : due < -0.5 ? -1 : 0; due -= side;
+      hold('a', side < 0); hold('d', side > 0); hold('w', hand.throttle > 0.3); hold('s', Boolean(back));
+    };
+  } else if (hands === 'thumbs') {
+    const thumb = (q, id) => {
+      const pad = document.querySelector(q); pad.setPointerCapture = () => {}; let box = null; // (a made-up finger can't be captured)
+      return (x, y) => {
+        const send = (type, a, b) => pad.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: a, clientY: b, bubbles: true, cancelable: true }));
+        if (!pad.getClientRects().length) { box = null; return; }
+        if (x === null) { if (box) send('pointerup', 0, 0); box = null; return; }
+        if (!box) { box = pad.getBoundingClientRect(); send('pointerdown', box.x + box.width / 2, box.y + box.height / 2); }
+        send('pointermove', box.x + box.width * (0.5 + x * 0.5), box.y + box.height * (0.5 - y * 0.5));
+      };
+    };
+    const left = thumb('#touch .steer-stick', 71), right = thumb('#touch .drive-stick', 72);
+    window.__hands = (hand, back) => { left(Math.max(-1, Math.min(1, hand.steer)), 0); right(0, back ? -1 : Math.max(0, hand.throttle)); };
+    window.__lift = () => { left(null); right(null); }; // (a thumb that presses a button of a card has let go of its stick)
+  }
+}, arg('hands', 'pad'));
 if (has('trace')) await page.evaluate(() => { window.__trace = true; });
 const go = (seconds, driver = 'stand', options = {}, until = null) => page.evaluate(([a, b, c, d]) => window.__play.go(a, b, c, d), [seconds, driver, options, until]);
 const st = () => page.evaluate(() => {
@@ -155,7 +185,7 @@ async function picture(name) {
   await page.screenshot({ path: file, type: 'jpeg', quality: 85 });
   pictures.push(file); log('picture', name);
 }
-const press = (selector, words = null) => page.evaluate(([q, w]) => { const b = [...document.querySelectorAll(q)].find((x) => x.getClientRects().length && (!w || new RegExp(w, 'i').test(x.textContent))); b?.click(); return b ? b.textContent.trim() : null; }, [selector, words]);
+const press = (selector, words = null) => page.evaluate(([q, w]) => { window.__lift?.(); const b = [...document.querySelectorAll(q)].find((x) => x.getClientRects().length && (!w || new RegExp(w, 'i').test(x.textContent))); b?.click(); return b ? b.textContent.trim() : null; }, [selector, words]);
 const words = (selector) => page.evaluate((q) => { const o = document.querySelector(q); return o?.getClientRects().length ? o.textContent.trim() : null; }, selector);
 const LIVE = '(m) => m.phase === "live"', OVER = '(m) => m.phase === "result" || !m.id', at = (t) => `(m) => !m.id || m.t >= ${t}`;
 /** The start card up to "GO!", with a picture of it. */
@@ -198,6 +228,25 @@ const home = { x: -3657, z: -1165, heading: -0.9 };
 /** So many metres before one of a mission's rings, on its own street, looking at it. (Far off only where that street is straight: SoMa.) */
 const SOMA = 1, ahead = (id, m, ring = 0) => page.evaluate(([id, m, ring]) => { const r = window.__fogMissions.places().filter((q) => q.mission === id)[ring].start; return { x: r.x - Math.sin(r.heading) * m, z: r.z + Math.cos(r.heading) * m, heading: r.heading, ring: r }; }, [id, m, ring]);
 
+/** The heist, each frame: how high the land is under the boat, and how far the car is under the bridge's road. `dry()` says it. */
+const watchHeist = () => page.evaluate(async () => {
+  const { toBridge, modelHeight, DECK } = await import('/waterfront/heist/deck.mjs'), { ALCATRAZ_FRAME, alcatrazShore } = await import('/waterfront/heist/island.mjs');
+  const W = window.__waterfront, w = window.__heist = { boat: 0, land: -99, rock: -99, deck: 0, low: 99 };
+  window.__watch = () => {
+    const info = window.__fogMissions.state().info, b = info?.boat, run = info?.run; if (!run || window.__fogMissions.state().phase !== 'live') return;
+    if (b && (run.stage === 'out' || run.stage === 'away')) {
+      w.boat++; w.land = Math.max(w.land, W.surfaceProbe([[b.x, b.z]])[0][0]);
+      const [u, v] = ALCATRAZ_FRAME.toIsland(b.x, b.z); if (Math.abs(u) < 340 && Math.abs(v) < 190) w.rock = Math.max(w.rock, alcatrazShore(u, v));
+    }
+    if (run.stage === 'bridge') { const c = W.info().car, { t, c: side } = toBridge(c.x, c.z); if (t > DECK.south + 40 && t < DECK.north && Math.abs(side) < DECK.half + 6) { w.deck++; w.low = Math.min(w.low, c.y - modelHeight(t)); } }
+  };
+});
+async function dry() {
+  const w = await page.evaluate(() => { window.__watch = null; return window.__heist; });
+  if (w.boat) check('the boat was never on land', w.land < 1 && w.rock <= 0.5, JSON.stringify([w.boat + ' frames', 'land ' + w.land.toFixed(2) + ' m', 'rocks ' + w.rock.toFixed(1)]));
+  check('the car was never under the road of the bridge', w.deck > 100 && w.low > -1, JSON.stringify([w.deck + ' frames', 'lowest ' + w.low.toFixed(2) + ' m']));
+}
+
 // ---------------------------------------------------------------- what is played
 const STEPS = {
   /** The mark on the city map, "Start now", the start card. */
@@ -219,7 +268,7 @@ const STEPS = {
   /** Four black cars, and a driver who fights back. */
   async fight() {
     if ((await st()).id !== 'getaway') { await page.evaluate(() => window.__fogMissions.play('getaway')); await begins('getaway'); }
-    const s = await drives('getaway', 'fighting', { mph: 50 }, 170, { chased: '(m) => m.t > 7', beside: '(m) => m.info?.hits >= 1', out: '(m) => (m.info?.cars ?? []).includes("out")', over: '(m) => m.phase === "over"' });
+    const s = await drives('getaway', 'fighting', { mph: 50 }, 200, { chased: '(m) => m.t > 7', beside: '(m) => m.info?.hits >= 1', out: '(m) => (m.info?.cars ?? []).includes("out")', 'cut-in': '(m) => m.info?.block === "cut"', spikes: '(m) => (m.info?.strips ?? []).length > 0', 'brake-check': '(m) => m.info?.block === "check"', flat: '(m) => m.info?.flat > 0', over: '(m) => m.phase === "over"' });
     check('a computer driver gets away', s.phase === 'result' && s.out?.won, JSON.stringify(s.out));
     await go(0.6); await picture('getaway-result');
     check('the result says the pay', /\$\d/.test(await words('#mission-result') ?? ''), (await words('#mission-result')) ?? 'no card');
@@ -332,6 +381,79 @@ const STEPS = {
     await go(30, 'bold', { mph: 30 }, `(m, i) => Math.hypot(i.car.x - ${from.ring.x}, i.car.z - ${from.ring.z}) < 42`); await go(12, 'bold', { mph: 13 }, '(m) => Boolean(m.id)'); const s = await st();
     check('and there it begins', s.id === 'getaway' && s.from === 'ring', JSON.stringify([s.id, s.from, s.at])); await go(1); await picture('guide-there');
     check('the line is gone', (await page.evaluate(() => window.__fogPlayground.goal()?.label ?? null)) === null);
+  },
+  /** The heist, from the pier over the bay and the bridge. `heist-ring`: from its ring; `heist-far`: asked for at the other end of the city. */
+  async heist() {
+    await watchHeist(); await page.evaluate(() => window.__fogMissions.play('heist')); await begins('heist', true);
+    const s = await drives('heist', 'heist', {}, 420, { pier: '(m) => m.t > 6', boat: '(m) => m.stage === 1 && m.info.run.t > 9', gold: '(m) => m.stage === 2 && m.info.run.crates.length >= 2', car: '(m) => m.stage === 3 && m.info.run.t > 4',
+      hunted: '(m) => m.stage === 3 && m.info.hunters.some((h) => h.on && h.gap < 14)', bridge: '(m, i) => m.stage === 3 && i.car.z < -1900', over: '(m) => m.phase === "over"' });
+    check('a computer driver gets the gold away', s.phase === 'result' && s.out?.won, JSON.stringify(s.out)); await go(0.6); await picture('heist-result'); log('told', JSON.stringify(await told())); await dry();
+  },
+  /** The bridge only, for a run with other hands (--hands keys, --hands thumbs --touch). */
+  async 'heist-bridge'() {
+    await watchHeist(); await page.evaluate(async () => { const { MISSIONS } = await import('/waterfront/missions/table.mjs'); window.__fogMissions.stop(); window.__fogMissions.test.run.begin(MISSIONS.find((r) => r.id === 'heist'), 0, { stage: 3 }); });
+    await go(12, 'stand', {}, LIVE); const e = await drives('heist-bridge', 'heist', {}, 200, { deck: '(m, i) => i.car.z < -1900', over: '(m) => m.phase === "over"' });
+    check('the bridge is driven to its end', e.out?.won, JSON.stringify(e.out)); await go(0.6); await picture('heist-bridge-result'); await dry();
+  },
+  /** Hard crashes into the rail of the bridge: the driver stays at the wheel, and the car that is put back stands on the deck and drives on. */
+  async 'heist-rail'() {
+    const begin = () => page.evaluate(async () => { const { MISSIONS } = await import('/waterfront/missions/table.mjs'); window.__fogMissions.stop(); window.__fogMissions.test.run.begin(MISSIONS.find((r) => r.id === 'heist'), 0, { stage: 3, retry: true }); });
+    // (`c`: metres right of the middle of the bridge's road; the car's lane, where it is put back, is at 4.7)
+    const now = () => page.evaluate(async () => { const { toBridge } = await import('/waterfront/heist/deck.mjs'), i = window.__waterfront.info(); return { mph: i.car.speed * 2.237, y: i.car.y, z: i.car.z, c: toBridge(i.car.x, i.car.z).c, out: Boolean(i.onFoot), body: i.walkingBody }; });
+    const LANE = 4.7, DECK = 60, fast = '(m, i) => m.phase !== "live" || (i.car.y > 62 && i.car.x < -7400 && i.car.speed > 39)', crashes = [];
+    // (the game throws nobody out before the body that walks is there)
+    for (let n = 0; n < 40 && !(await now()).body; n++) await go(1, 'stand');
+    check('the driver could be thrown out: the body that walks is loaded', (await now()).body, '');
+    for (let n = 0; n < 6 && crashes.filter((c) => c.lost > 60).length < 2; n++) {
+      if (n === 0 || (await st()).phase !== 'live' || (await now()).z < -2300) { await begin(); await go(12, 'stand', {}, LIVE); }
+      await go(110, 'heist', { mph: 110 }, fast);
+      if ((await st()).phase !== 'live') continue;
+      const c = { from: 0, to: 999, y: 99, out: false }, look = (v) => { c.y = Math.min(c.y, v.y); c.out ||= v.out; };
+      for (let i = 0; i < 25; i++) { await go(0.1, 'rail'); const v = await now(); c.from = Math.max(c.from, v.mph); c.to = Math.min(c.to, v.mph); look(v); }
+      if (!crashes.length) await picture('heist-rail');
+      // (it rolls out, is put back and drives on, up there)
+      let on = 0; for (let i = 0; i < 20; i++) { await go(0.5, 'heist', { mph: 60 }); const v = await now(); on = Math.max(on, i > 8 && v.y > DECK ? v.mph : 0); look(v); }
+      if (!crashes.length) await picture('heist-rail-after');
+      crashes.push({ from: Math.round(c.from), lost: Math.round(c.from - c.to), y: Math.round(c.y), out: c.out, on: Math.round(on), phase: (await st()).phase });
+    }
+    // (in the street a hit that takes 45 mph at once throws the driver out: 60 and more in these two seconds and a half is always such a hit)
+    check('two hard crashes into the far rail (over 60 mph lost)', crashes.filter((c) => c.lost > 60).length >= 2, JSON.stringify(crashes));
+    check('the driver sits at the wheel and the car stays on the bridge, also when it is put back', crashes.length > 0 && crashes.every((c) => !c.out && c.y > DECK), JSON.stringify(crashes));
+    check('and it drives on', crashes.length > 0 && crashes.every((c) => c.on > 25), JSON.stringify(crashes));
+    // (R puts it back too: out of the lane first, so that a dead key shows)
+    if ((await st()).phase !== 'live' || (await now()).y < DECK) { await begin(); await go(12, 'stand', {}, LIVE); }
+    await go(110, 'heist', { mph: 60 }, '(m, i) => m.phase !== "live" || (i.car.y > 66 && i.car.x < -7400 && i.car.speed > 20)');
+    await go(0.6, 'rail'); const off = await now(); await page.keyboard.press('r'); await go(1, 'stand'); const r = await now();
+    check('R on the bridge puts it back into its lane, on the deck', Math.abs(off.c - LANE) > 1.5 && Math.abs(r.c - LANE) < 1 && r.y > DECK && !r.out, JSON.stringify({ off, r })); await picture('heist-rail-r');
+  },
+  /** Who stops on the bridge road is caught, and "Retry" begins there. */
+  async 'heist-caught'() {
+    await page.evaluate(async () => { const { MISSIONS } = await import('/waterfront/missions/table.mjs'); window.__fogMissions.stop(); window.__fogMissions.test.run.begin(MISSIONS.find((r) => r.id === 'heist'), 0, { stage: 3 }); });
+    await go(12, 'stand', {}, LIVE); await go(9, 'heist'); const s = await drives('heist-caught', 'stand', {}, 60, { near: '(m) => m.bar > 0.5', caught: '(m) => m.phase === "over"' });
+    check('who stops is caught', s.phase === 'result' && s.out && !s.out.won && s.out.stage === 3, JSON.stringify(s.out)); await go(0.6); await picture('heist-caught-result');
+    await press('#mission-result button', '^Retry'); await go(12, 'stand', {}, LIVE); const l = await st(); check('"Retry" begins at the bridge', l.stage === 3 && l.phase === 'live', JSON.stringify([l.stage, l.goal, l.at]));
+    const e = await drives('heist-bridge', 'heist', {}, 200, { hunted: '(m, i) => i.car.z < -1300 && m.info.hunters.some((h) => h.on && h.gap < 14)', deck: '(m, i) => i.car.z < -2300' }); check('and it can be won there', e.out?.won, JSON.stringify(e.out));
+    await press('#mission-result .x'); await go(3); const b = await st(); check('the car is back on the streets', b.at[1] > -1100, JSON.stringify(b.at)); await picture('heist-after');
+  },
+  /** The screen of the boat only. */
+  async 'heist-boat'() {
+    await page.evaluate(async () => { const { MISSIONS } = await import('/waterfront/missions/table.mjs'); window.__fogMissions.stop(); window.__fogMissions.test.run.begin(MISSIONS.find((r) => r.id === 'heist'), 0, { stage: 1 }); });
+    await go(12, 'stand', {}, LIVE); await go(7, 'heist'); await picture('heist-boat');
+    const shown = await page.evaluate(() => ['#navcard', '#race-boost', '#touch [data-key="shift"]', '#touch [data-key="drift"]'].filter((q) => document.querySelector(q)?.getClientRects().length));
+    check('no street map and no buttons of the car in the boat', !shown.length, shown.join(' '));
+  },
+  async 'heist-ring'() {
+    await page.evaluate(() => window.__fogMissions.stop()); await go(0.5);
+    await page.evaluate(() => { const r = window.__fogMissions.places().find((q) => q.mission === 'heist').start; window.__waterfront.placeCar(r.x - Math.sin(r.heading) * 34, r.z + Math.cos(r.heading) * 34, r.heading, 0); }); await go(0.6); await picture('heist-ring');
+    await go(14, 'bold', { mph: 13 }, '(m) => Boolean(m.id)'); const q = await st(); check('its ring starts it', q.id === 'heist' && q.from === 'ring', JSON.stringify([q.id, q.from]));
+    await go(12, 'stand', {}, LIVE); await go(5, 'heist'); await press('#mission-hud .stop'); await go(1); check('the × ends it', !(await st()).id);
+  },
+  async 'heist-far'() {
+    await page.evaluate((p) => window.__waterfront.placeCar(p.x, p.z, p.heading, 18), home); await go(1, 'bold', { mph: 40 });
+    await page.evaluate(() => window.__fogMissions.play('heist', { from: 'loop' })); await go(12, 'stand', {}, LIVE); const s = await st();
+    check('far from the pier the car is brought to the ring', Math.hypot(s.at[0] + 471, s.at[1] + 610) < 30, JSON.stringify(s.at));
+    const e = await go(80, 'heist', {}, '(m) => m.stage === 1 || m.phase === "over"'); check('and there is time to get to the boat', (await st()).stage === 1, e.toFixed(0) + ' s'); await page.evaluate(() => window.__fogMissions.stop()); await go(1);
+    const l = await st(); check('stopped in the boat, the car is on the street', Math.hypot(l.at[0] + 471, l.at[1] + 610) < 30, JSON.stringify(l.at));
   },
   /** Straight from the race into the chase, at speed (what the ten-minute loop asks for). */
   async loop() {

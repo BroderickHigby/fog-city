@@ -67,6 +67,37 @@ export function parcelFinish(id: string, family: FacadeFamily, source: readonly 
 /** Inside the Presidio: west of Lyon Street, north of the West Pacific Avenue wall, east of the bridge's toll plaza. */
 export const inPresidio = (x: number, z: number): boolean => x < -4690 + 0.12 * z && x > -7500 && z > -1350 && z < 250;
 
+// Presidio Heights proper: north of California Street, between Presidio Avenue and Arguello Boulevard, south of the
+// Pacific Avenue wall; and Presidio Terrace, the gated oval west of Arguello between Washington and Lake streets.
+// Lines through the DataSF centrelines (public/tiles/sf/roads.json), metres in the game's frame.
+const pacificZ = (x: number) => 401.9 + (-4632.79 - x) * .2093;
+const californiaZ = (x: number) => 871.6 + (-4408.48 - x) * .1598;
+const presidioAveX = (z: number) => -4553.69 + (z - 894.82) * .1605;
+const arguelloX = (z: number) => -5791.21 + (z - 688.05) * .0575;
+/** Presidio Terrace's oval and entrance road. */
+export const inPresidioTerrace = (x: number, z: number): boolean => x < arguelloX(z) && x > -6085 && z > 735 && z < 905;
+/** Presidio Heights' house streets, Presidio Terrace included. */
+export const inPresidioHeights = (x: number, z: number): boolean =>
+  inPresidioTerrace(x, z) || (z > pacificZ(x) && z < californiaZ(x) && x < presidioAveX(z) && x > arguelloX(z));
+
+// The houses of Presidio Heights (1900 to 1930): red and brown brick (Georgian revival), and painted clapboard,
+// shingle and smooth stucco in white, cream, warm gray, pale green and dark stained shingle. Multi-light wood sash.
+const HEIGHTS_BRICK = [0x8f4a35, 0x9a5641, 0x7c4231, 0xa0624a, 0x86513f];
+// (warm: shade and sky turn a gray wall blue; brown shingle, not gray, for the dark ones)
+const HEIGHTS_PAINT = [0xf1ebdc, 0xf1ebdc, 0xece2c8, 0xe9dbb8, 0xe3d3ae, 0xd9c9a6, 0xcdbfa3, 0xc3b8a0, 0xbcc2a2, 0x8a6a4e];
+/** Share of the neighborhood's houses that are brick. */
+export const HEIGHTS_BRICK_SHARE = .32;
+/** A house of Presidio Heights: brick (the brick wall set, family 2) or painted (a house's, family 3), and its finish. */
+export function heightsFinish(id: string, source: readonly number[]): { family: 2 | 3; wall: RGB; sash: number } {
+  const brick = rand01(id, 43) < HEIGHTS_BRICK_SHARE;
+  const list = brick ? HEIGHTS_BRICK : HEIGHTS_PAINT;
+  const tone = srgb(list[Math.floor(rand01(id, 44) * list.length)]!);
+  const light = (source[0]! * .2126 + source[1]! * .7152 + source[2]! * .0722) * .08;
+  const channel = (i: number) => tone[i]! * .92 + light;
+  const sashes = brick ? [SIX_OVER_SIX, SIX_OVER_ONE, SIX_OVER_ONE] : [SIX_OVER_ONE, DOUBLE_HUNG, PAIRED_CASEMENT, SIX_OVER_SIX, TRANSOM];
+  return { family: brick ? 2 : 3, wall: [channel(0), channel(1), channel(2)], sash: sashes[Math.floor(rand01(id, 68) * sashes.length)]! };
+}
+
 /** The five barracks of 1895 to 1897 on Montgomery Street, at the west side of the Main Post parade ground: red brick. */
 const BRICK_BARRACKS = new Set(["201006.0001569", "201006.0002027", "201006.0002089", "201006.0002093", "201006.0002101"]);
 // "A consistent white paint and red roof scheme" (Presidio Trust, West Letterman design guidelines, 2024).

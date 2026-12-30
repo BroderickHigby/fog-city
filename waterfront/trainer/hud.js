@@ -18,6 +18,8 @@ const CSS = `
 #trainer-hud .th-grid small{color:#8fa1ad;font-weight:600;letter-spacing:.06em;font-size:10px}
 #trainer-hud .th-status{margin-top:7px;color:#9fb0bc;font-size:11px;max-width:230px}
 #trainer-hud .th-status:empty{display:none}
+#trainer-hud .th-hint{margin-top:8px;padding:6px 8px;border-radius:6px;background:#f2c230;color:#0b0f12;font:800 13px/1.25 system-ui,sans-serif;max-width:230px}
+#trainer-hud .th-hint:empty{display:none}
 @media (max-width:700px){#trainer-hud{right:12px;bottom:96px;min-width:170px}#trainer-hud .th-watts{font-size:30px}}
 `;
 
@@ -36,7 +38,7 @@ export function createTrainerHud({ parent = document.body } = {}) {
   el.hidden = true;
   el.setAttribute('role', 'group');
   el.setAttribute('aria-label', 'Ride');
-  el.innerHTML = `<div class="th-top"><span class="th-watts" data-k="watts">0</span><span class="th-unit">W</span><span class="th-zone" data-k="zone">Z1</span></div>
+  el.innerHTML = `<div class="th-top"><span class="th-watts" data-k="watts">0</span><span class="th-unit">W</span><span class="th-zone" data-k="zone">Z1</span><span class="th-resist" data-k="resist" style="margin-left:8px;font-size:12px;font-weight:700;letter-spacing:.04em;opacity:.9"></span></div>
     <div class="th-bar"><i data-k="bar"></i></div>
     <div class="th-grid">
       <div><b data-k="cadence">0</b><small>RPM</small></div>
@@ -49,15 +51,18 @@ export function createTrainerHud({ parent = document.body } = {}) {
       <div><b data-k="grade">0%</b><small>GRADE</small></div>
       <div><b data-k="car">0</b><small data-k="carUnit">CAR MPH</small></div>
     </div>
-    <div class="th-status" data-k="status"></div>`;
+    <div class="th-status" data-k="status"></div>
+    <div class="th-hint" data-k="hint" role="status"></div>`;
   parent.appendChild(el);
   const k = Object.fromEntries([...el.querySelectorAll('[data-k]')].map((n) => [n.dataset.k, n]));
   const last = {};
   const set = (key, text) => { if (last[key] !== text) { last[key] = text; k[key].textContent = text; } };
-  let bike = false, statusText = '', statusUntil = 0, notice = null, noticeTimer = 0;
+  let bike = false, statusText = '', statusUntil = 0, notice = null, noticeTimer = 0, hintText = '';
   return {
     el,
     setBike(on) { bike = on; },
+    /** The line that says what to do now (start a race, the next race coming): main.js sets it each frame, '' for none. */
+    hint(text) { hintText = text ?? ''; },
     status(text) { statusText = text ?? ''; statusUntil = performance.now() + 8000; },
     /** A message that shows whether or not the ride card is up (the card hides when nothing is pedalling). */
     notice(text) {
@@ -69,13 +74,14 @@ export function createTrainerHud({ parent = document.body } = {}) {
       clearTimeout(noticeTimer);
       noticeTimer = setTimeout(() => { notice.hidden = true; }, 8000);
     },
-    update({ watts, cadence, heartRate, speed, grade, log, ftp, units, active, carSpeed, gear }) {
+    update({ watts, cadence, heartRate, speed, grade, log, ftp, units, active, carSpeed, gear, resist = '', steering = 'you' }) {
       // (written only when it changes: rewriting the attribute every frame makes the page restyle every frame)
       if (el.hidden !== !active) el.hidden = !active;
       if (!active) return;
       const z = zone(watts, ftp), color = ZONE_COLORS[z - 1];
       set('watts', String(Math.round(watts)));
       set('zone', 'Z' + z);
+      set('resist', resist);
       if (last.color !== color) { last.color = color; k.zone.style.background = color; k.bar.style.background = color; }
       const share = Math.min(1, watts / (ftp * 1.5));
       if (Math.abs((last.share ?? -1) - share) > 0.01) { last.share = share; k.bar.style.width = (share * 100).toFixed(1) + '%'; }
@@ -90,9 +96,11 @@ export function createTrainerHud({ parent = document.body } = {}) {
       set('kcal', String(Math.round(kcal(log))));
       set('avg', String(Math.round(averageWatts(log))));
       set('grade', (grade * 100).toFixed(1) + '%');
-      set('car', bike ? '—' : String(Math.round(carSpeed * (km ? 3.6 : 2.23694))));
-      set('carUnit', bike ? 'ON THE BIKE' : (km ? 'CAR KM/H ' : 'CAR MPH ') + gear + '×');
+      set('car', String(Math.round(carSpeed * (km ? 3.6 : 2.23694))));
+      // (gear 0: the game's speed by effort, ride.mjs; AUTO: the race steers for the rider)
+      set('carUnit', (bike ? (km ? 'GAME KM/H' : 'GAME MPH') : km ? 'CAR KM/H' : 'CAR MPH') + (gear ? ' ' + gear + '×' : '') + (steering === 'auto' ? ' · AUTO' : ''));
       set('status', performance.now() < statusUntil ? statusText : '');
+      set('hint', hintText);
     },
   };
 }

@@ -26,7 +26,7 @@ import { FurnitureCell, type SignalRecord, type StopSignRecord } from "./street-
 import { addPalms, buildPalms, countPalms, foliagePlacements, foliageSpecies, palmModelVersion, palmTierKey, type TreePlacement, type RenderTreeRecord as TreeRecord } from "./street-trees.ts";
 import { BladeAtlas, SignCell, namedCorner, type CornerRecord, type CurbRecord } from "./street-signs.ts";
 import { StorefrontCell, type StorefrontRecord } from "./storefront-signs.ts";
-import { STREET_DETAIL_INDEX, buildMarkingMeshes, decodeJunction, type MarkingJunction } from "./street-markings.ts";
+import { STREET_DETAIL_INDEX, buildMarkingMeshes, decodeJunction, isJunction, type MarkingJunction, type RawJunction } from "./street-markings.ts";
 import type { GroundFn } from "./types.ts";
 import type { RoadGraph } from "./types.ts";
 import type { TileCollider } from "../sim/world.ts";
@@ -110,7 +110,8 @@ interface Cell {
   key: string;
   cx: number;
   cz: number;
-  junctions: MarkingJunction[];
+  /** As they came: they are decoded when the cell is built. (Decoded, the city's 7,400 junctions take 10 MB for good.) */
+  junctions: RawJunction[];
   signals: SignalRecord[];
   stopSigns: StopSignRecord[];
   corners: CornerRecord[];
@@ -135,6 +136,8 @@ export interface StreetDetailOptions {
   paintForCell?: (junctions: readonly MarkingJunction[], base: THREE.MeshStandardMaterial) => THREE.Material;
   base: string;
   customShopIds?: ReadonlySet<string>;
+  /** Names for storefront records the storefrontNames layer leaves unnamed, merged over it (waterfront/arguello/site.mjs). */
+  extraNames?: Readonly<Record<string, { name: string }>>;
   /** Reads a JSON file under the site root (the asset layer), rejecting when it is absent. */
   json: <T>(path: string) => Promise<T>;
   ground: GroundFn;
@@ -144,6 +147,8 @@ export interface StreetDetailOptions {
   roads?: RoadGraph | null;
   signals?: TrafficSignalControls;
   colliders?: ReadonlyMap<string, TileCollider>;
+  /** Signal poles taken out of the road: no head is filled in for them (signal-placement.ts `takenOut`). */
+  takenOut?: ReadonlySet<string>;
   foliage?: {
     setOverride?(pose: ((x: number, z: number, matrix: THREE.Matrix4) => THREE.Matrix4 | null) | null): void;
     setPlacements(key: string, list: readonly TreePlacement[]): void;
@@ -364,9 +369,8 @@ export class StreetDetailLayer {
     };
     await layer("markings", (doc) => {
       for (const r of (doc.junctions as unknown[] | undefined) ?? []) {
-        const j = decodeJunction(r);
-        if (!j) continue;
-        this.cellAt(j.x, j.z).junctions.push(j);
+        if (!isJunction(r)) continue;
+        this.cellAt(r.x, r.z).junctions.push(r);
         this.junctions++;
       }
     });
@@ -386,8 +390,8 @@ export class StreetDetailLayer {
       this.treeClasses = Array.isArray(doc.classes) ? (doc.classes as string[]) : [];
       for (const t of (doc.trees as TreeRecord[] | undefined) ?? []) if (Array.isArray(t) && t.length >= 5) this.cellAt(t[1], t[2]).trees.push(t);
     });
-    let names: Record<string, { name: string }> = {};
-    await layer("storefrontNames", (doc) => { names = (doc.names ?? {}) as typeof names; });
+    let names: Record<string, { name: string }> = { ...this.opts.extraNames };
+    await layer("storefrontNames", (doc) => { names = { ...(doc.names ?? {}) as typeof names, ...this.opts.extraNames }; });
     await layer("storefronts", (doc) => {
       for (const r of (doc.storefronts as unknown[] | undefined) ?? []) {
         if (!isPlaced(r) || typeof (r as StorefrontRecord).heading !== "number" || this.opts.customShopIds?.has(r.id)) continue;
@@ -403,7 +407,7 @@ export class StreetDetailLayer {
   private addMissingSignals(): void {
     const existing = [...this.cells.values()].flatMap(cell => cell.signals);
     const result = supplementalSignals(existing, { roads: this.opts.roads, controls: this.opts.signals,
-      ground: this.opts.ground, colliders: this.opts.colliders });
+      ground: this.opts.ground, colliders: this.opts.colliders, takenOut: this.opts.takenOut });
     for (const signal of result.signals) this.cellAt(signal.x, signal.z).signals.push(signal);
     if (result.signals.length && !this.layers.includes("furniture")) this.layers.push("furniture");
     if (result.unplaced.length) console.warn(`[fog-city] ${result.unplaced.length} signal approaches have no safe supplemental pole: ` +
@@ -547,11 +551,11 @@ export class StreetDetailLayer {
     yield* this.seat(cell);
     const show = (o: THREE.Object3D): void => { built.meshes.push(o); this.group.add(o); };
     if (cell.junctions.length) {
-      const floor: THREE.Mesh[] = [];
-      const m = buildMarkingMeshes(cell.junctions, this.opts.ground);
+      const floor: THREE.Mesh[] = [], junctions = cell.junctions.map(r => decodeJunction(r));
+      const m = buildMarkingMeshes(junctions, this.opts.ground);
       const patch = new THREE.Mesh(geometryFromMeshData(m.patch), this.opts.materials.road);
       patch.name = `junctions ${cell.key}`;
-      const paint = new THREE.Mesh(geometryFromMeshData(m.paint), this.opts.paintForCell?.(cell.junctions, this.paint) ?? this.paint);
+      const paint = new THREE.Mesh(geometryFromMeshData(m.paint), this.opts.paintForCell?.(junctions, this.paint) ?? this.paint);
       paint.name = `road paint ${cell.key}`;
       floor.push(patch, paint);
       for (const mesh of floor) {

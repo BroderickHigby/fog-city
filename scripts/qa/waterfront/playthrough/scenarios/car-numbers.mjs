@@ -1,6 +1,6 @@
 // How quick the player's car is, measured in the running game with the pedals of a controller: 0 to 60 mph, the top speed on
 // gas and with boost, and 100 mph to a stop. The numbers it must reach are the owner's (../tasks.mjs has the tasks).
-// The road is the Great Highway along Ocean Beach: 2.2 km straight and level, three lanes one way, no crossing traffic.
+// The road is the Great Highway along Ocean Beach: 2.2 km straight and level, one way, 26 feet from curb to curb, no crossing traffic.
 import { StepFailed } from '../session.mjs';
 
 export const MPH = 2.236936, FEET = 3.28084;
@@ -8,6 +8,16 @@ const STEP = 1 / 60;
 
 /** The straight, south to north, and the lane right of its middle that the car takes. */
 export const ROAD = Object.freeze({ name: 'Great Hwy', from: Object.freeze([-9953.5, 6563.4]), to: Object.freeze([-10179.3, 4375.1]) });
+/**
+ * The wide street of the turns (car-turns.mjs) and of the cars at the curb (curb-cars.mjs), north to south: 59 feet from curb to curb.
+ * A car at full lock needs that, and the Great Highway has 26 feet. Its traffic comes from both sides and crosses it, so a try is short.
+ */
+export const WIDE = Object.freeze({ name: 'South Van Ness Ave', from: Object.freeze([-2123, 3007]), to: Object.freeze([-1960, 5142]) });
+/**
+ * The street of the cars that are pushed aside (keep.mjs), south to north: the Great Highway below Sloat Boulevard, 48 feet wide. Beside its
+ * right curb lies open ground. A pushed car stops at the first tree, pole or bin, and most sidewalks have one within three feet.
+ */
+export const OPEN = Object.freeze({ name: 'Great Hwy', from: Object.freeze([-9940, 7367]), to: Object.freeze([-9975, 7102]) });
 export const lineOf = ({ from: [x, z], to: [x2, z2] }, along = 0, across = 0) => {
   const heading = Math.atan2(x2 - x, z - z2);
   return { x: x + along * Math.sin(heading) + across * Math.cos(heading), z: z - along * Math.cos(heading) + across * Math.sin(heading), heading };
@@ -45,8 +55,8 @@ export function topSpeed(notes, hold = 15) {
 /** Did the speed stop growing? The last second brought less than `gain` m/s. */
 export const levelled = (notes, gain = .15) => notes.length > 180 && notes.at(-1)[1] - notes.at(-61)[1] < gain;
 
-/** The three lanes, metres right of the road's middle. */
-const LANES = [0, 3.6, -3.6];
+/** The places across the road that a try may take, metres right of its middle: a foot or more from the curbs, which stand 4 m from the middle. */
+const LANES = [0, 2, -2];
 /** Does the loading photo stand in front of the game? A move of more than 200 m brings it (waterfront/menu-starts/curtain.mjs), and the
  *  game holds the brake under it: a car that was put down at speed stands when the photo goes. */
 export const underPhoto = (s) => s.eval(() => (globalThis.__fcCurtain?.info().phase ?? 'open') !== 'open');
@@ -57,9 +67,9 @@ export async function putAtSpeed(s, put) {
   for (let n = 0; n < 300 && await underPhoto(s); n++) await s.pass(.1);
   return put();
 }
-/** The car on the road, `along` metres from the south end, at `speed`, `off` radians right of the road's direction. */
-export async function place(s, along, speed = 0, lane = 0, off = 0) {
-  const at = lineOf(ROAD, along, lane), line = lineOf(ROAD, 0, lane);
+/** The car on `road`, `along` metres from its start, at `speed`, `off` radians right of the road's direction. */
+export async function place(s, along, speed = 0, lane = 0, off = 0, road = ROAD) {
+  const at = lineOf(road, along, lane), line = lineOf(road, 0, lane);
   await s.quiet('moved', 3);
   const ok = await putAtSpeed(s, () => s.eval(({ at, line, speed }) => {
     if (!window.__waterfront.placeCar(at.x, at.z, at.heading, speed)) return false;

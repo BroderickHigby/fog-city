@@ -118,6 +118,22 @@ test('the up and down arrows leave the pause menu\'s name row; letters stay in i
   const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
   assert.match(src, /quietKeys\(box, PAUSE_NAME_PASS\)/);
 });
+test('the up and down arrows go through the start menu\'s name box as well; every other key is the box\'s', async () => {
+  // (the box of 2026-12-29 kept both: with the keyboard the focus went into "Your name" and never out of it, neither to the car nor to Start)
+  const { staysInField } = await import('./model.mjs');
+  for (const key of ['ArrowUp', 'ArrowDown']) {
+    assert.equal(staysInField(key, 'text'), false, key + ' in a line of text goes to the next choice');
+    assert.equal(staysInField(key, 'checkbox'), false, key + ' on a checkbox goes to the next choice');
+    assert.equal(staysInField(key, 'range'), true, key + ' moves a slider');
+    assert.equal(staysInField(key, 'number'), true, key + ' counts in a number field');
+  }
+  for (const key of ['e', 'r', ' ', 'ArrowLeft', 'ArrowRight', 'Escape', 'Enter']) assert.equal(staysInField(key, 'text'), true, key + ' stays in the field');
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  const startBox = src.slice(src.indexOf('export function attachStartName'));
+  assert.match(startBox.slice(0, startBox.indexOf('\n}\n')), /quietKeys\(box, PAUSE_NAME_PASS\)/, 'the box lets them out');
+  assert.match(src, /t instanceof HTMLInputElement && staysInField\(e\.key, t\.type\)\) return;/, 'the menu takes them');
+});
 test('a panel that scrolls over the running game is never quite solid', async () => {
   // Behind a solid one Chrome 158 leaves a piece of the 3D picture out, upside down: a dark box stood above the open Menu.
   const { readFile } = await import('node:fs/promises');
@@ -156,4 +172,12 @@ test('every card of the taxi loop is one that a controller answers, with the way
   assert.ok(shown.length >= 2, 'the cards are found in the source');
   assert.deepEqual(shown.filter((kind) => !CHOICE_CARDS.includes(kind)), [], 'a new card: add it to CHOICE_CARDS');
   assert.match(source, /className: 'choices' \}, again, race0, done\)/, 'the shift: "Drive free" is last');
+});
+
+test('the time-and-weather row has a button for every weather choice, short names first', async () => {
+  const { skyChoices } = await import('./model.mjs');
+  const picker = [['morning', 'Early morning'], ['clear', 'Clear afternoon'], ['golden', 'Golden hour'], ['dusk', 'Wet dusk'], ['blue-hour', 'Blue hour'], ['night', 'Night'], ['fog', 'Marine fog'], ['snow', 'Snow']];
+  assert.deepEqual(skyChoices(picker).map(([, l]) => l), ['Morning', 'Day', 'Golden', 'Dusk', 'Blue hour', 'Night', 'Fog', 'Snow']);
+  assert.deepEqual(skyChoices(picker).map(([id]) => id), picker.map(([id]) => id));
+  assert.deepEqual(skyChoices([]), []);
 });

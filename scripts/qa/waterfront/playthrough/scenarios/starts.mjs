@@ -123,9 +123,11 @@ const startsPart = (k) => ({
         if (p.width && Math.abs(p.cross) > p.width / 2 + 1) bad.push(`the taxi is ${p.cross} m from the middle of a ${p.width} m street`);
         if (p.nearest && p.nearest.kind !== 'traffic' && p.nearest.d < p.nearest.r + 1) bad.push(`a ${p.nearest.kind} car is ${p.nearest.d} m from the taxi`);
         // (the taxi drives off: not shut in by a building or a car)
-        const from = { x: p.x, z: p.z };
-        await s.drive('30 m of driving', { kind: 'route' }, (v) => Math.hypot(v.car.x - from.x, v.car.z - from.z) > 30, { sim: 45, progress: (v) => Math.hypot(v.car.x - from.x, v.car.z - from.z) * 10, stall: 25 })
-          .catch((e) => bad.push('the taxi could not drive 30 m: ' + e.message));
+        // (30 m, or less where the start's block ends sooner: before a fare the robot's line is that block, and it stops for its end.
+        // Folsom Street starts 36 m before a crossing)
+        const from = { x: p.x, z: p.z }, line = s.last.route, far = Math.round(Math.max(12, Math.min(30, line.length - line.s - 16)));
+        await s.drive(`${far} m of driving`, { kind: 'route' }, (v) => Math.hypot(v.car.x - from.x, v.car.z - from.z) > far, { sim: 45, progress: (v) => Math.hypot(v.car.x - from.x, v.car.z - from.z) * 10, stall: 25 })
+          .catch((e) => bad.push(`the taxi could not drive ${far} m: ` + e.message));
         await s.goal({ kind: 'brake' });
         await s.until('the taxi to stand', (v) => Math.abs(v.car.speed) < .3, { sim: 20 }).catch(() => {});
         await s.goal({ kind: 'idle' });

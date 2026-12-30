@@ -12,7 +12,8 @@
 // Everything else of the game's screen is away while it runs (the body's class mission-live). A box is built once; from then on only its
 // text and its numbers change (a frame that changes nothing writes nothing).
 import { addStyle, el, money } from '../loops/ui.js';
-import { holding, withName } from '../key-names.mjs';
+import { holding, nameOf, withName } from '../key-names.mjs';
+import { buttonCap } from '../control-hints/button-cap.js';
 import { countdownText } from '../units.mjs';
 import { iconSvg } from './icons.mjs';
 
@@ -205,7 +206,8 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
         }
         offered = key; offer.hidden = !o;
       }
-      if (o) write(play, withName('Play', 'Y', 'X')); // (the player may take up the controller while it stands there)
+      // (the player may take up the controller while it stands there. "Play [X]": the button drawn as itself, an oval, owner 2026-12-28)
+      if (o) { const device = holding(), name = nameOf('Y', 'X', device); if (play.dataset.cap !== device + name) { play.dataset.cap = device + name; play.replaceChildren('Play', ...(name ? [' ', buttonCap(document, name, device)] : [])); } }
     },
     offered: () => !offer.hidden,
     /** Each frame: the arrow turns to the target. `me`: { x, z }, `look`: the way the camera looks (radians clockwise from north). */
@@ -216,7 +218,8 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
       const dx = to.x - me.x, dz = to.z - me.z, d = Math.hypot(dx, dz), deg = Math.round(((Math.atan2(dx, -dz) - look) * 180) / Math.PI);
       if (arrow.hidden) arrow.hidden = false;
       if (deg !== turned) { turned = deg; needle.style.transform = 'rotate(' + deg + 'deg)'; }
-      const text = to.label ? to.label + ' · ' + countdownText(d) : countdownText(d);
+      // (while the start card says where to go, the arrow only points: twelve words on the screen at most, issue 573)
+      const text = !card.hidden ? '' : to.label ? to.label + ' · ' + countdownText(d) : countdownText(d);
       if (text !== told) write(far, told = text);
     },
     /** The key or the pad on the result: 'main' (what the big button does), 'retry', 'next' or 'close'. True when it was one. */

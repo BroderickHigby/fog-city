@@ -1,4 +1,4 @@
-// Only the west has level streets so far (road-level/bake.mjs WEST). Where they meet the surveyed ground there is no step,
+// Only the west, the south, the islands and upper Market Street have level streets so far (road-level/keeps.mjs inLevel). Where they meet the surveyed ground there is no step,
 // no crack and no bump: neither in the ground at the edge of a tile nor on a street, along or across.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -6,7 +6,7 @@ import { makePath, pathPoint } from '../../src/sim/roads.ts';
 import { heightOnField } from '../../src/sim/world.ts';
 import { loadRaceCity } from '../race/field-table.mjs';
 import { isLevelled, useStations } from '../road-level/index.mjs';
-import { inWest } from '../road-level/keeps.mjs';
+import { inLevel } from '../road-level/keeps.mjs';
 import { unpackStreets } from '../road-level/pack.mjs';
 import { STATIONS } from '../road-level/stations.mjs';
 import { findSteeper, findUneven, isRaised, onGround, raisedPlaces } from './road-level.mjs';
@@ -42,7 +42,7 @@ test('two tiles have one height on the edge they share, level streets on one sid
 // The streets on both sides of the border: within 60 m of a street that is laid level, but not level themselves.
 const near = new Set(), key = (x, z) => Math.round(x / 40) + ',' + Math.round(z / 40);
 for (const { points } of own) for (const [x, z] of points) if (x > -5950) for (let i = -2; i <= 2; i++) for (let k = -2; k <= 2; k++) near.add(key(x + 40 * i, z + 40 * k));
-const border = roads.edges.filter(e => onGround(e) && !inWest(e) && e.points.some(([x, z]) => near.has(key(x, z))));
+const border = roads.edges.filter(e => onGround(e) && !inLevel(e) && e.points.some(([x, z]) => near.has(key(x, z))));
 
 // (what may be added where a street was uneven before: half a percent of tilt, 5 cm in its shape across, 1 cm of bump)
 const MORE = { tilt: .005, ridge: .05, bump: .01 };

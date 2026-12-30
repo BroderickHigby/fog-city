@@ -8,7 +8,7 @@ import { findUneven, onGround } from '../city-surfaces/road-level.mjs';
 import { loadRaceCity } from '../race/field-table.mjs';
 import { useStations } from './index.mjs';
 import { ungradeCourse } from '../city-surfaces/course-grade.mjs';
-import { GAPS, inWest, keeps, racedStreets, trackBed } from './keeps.mjs';
+import { GAPS, inLevel, keeps, racedStreets, trackBed } from './keeps.mjs';
 import { CREST_KEPT, GROUND, solveStreets } from './solve.mjs';
 import { indexStations, levelHeights } from './surface.mjs';
 import { packStreets, unpackStreets } from './pack.mjs';
@@ -21,9 +21,9 @@ const { world, roads } = await loadRaceCity(), driven = (await loadRaceCity()).w
 for (const grade of [world.californiaCrest, world.hydeCrest, ...[...world.courseGrades].reverse(), world.courseGrade]) ungradeCourse(grade);
 const old = (x, z) => meshGroundHeight(world, x, z), graded = (x, z) => meshGroundHeight(driven, x, z);
 const raced = racedStreets(roads), streets = roads.edges.filter(onGround).map(e => ({ ...e, raced: raced.has(e.id) }));
-// So far only the streets in the west (keeps.mjs) are laid level: a tile with level streets takes longer to build while the player
+// So far only the streets in the west, the south, the islands and upper Market Street (keeps.mjs inLevel) are laid level: a tile with level streets takes longer to build while the player
 // drives, and the rest of the city follows when its tiles are stored ready made (issue 509). `--all` lays them all.
-const west = new Set(streets.filter(e => process.argv.includes('--all') || inWest(e)).map(e => e.id)), keep = keeps(world, roads);
+const west = new Set(streets.filter(e => process.argv.includes('--all') || inLevel(e)).map(e => e.id)), keep = keeps(world, roads);
 // (every other street stays on the ground of the survey, and the level ones run into it)
 const solved = solveStreets(streets, old, (id, ...at) => west.has(id) ? keep(id, ...at) : GROUND, graded), first = findUneven(roads, old), own = new Set(first.streets.map(f => f.id)), lifted = [];
 for (const [id, { moved, kept }] of solved) if (moved > .05 || kept.some(k => k >= CREST_KEPT)) own.add(id.split('/')[0]); // (beside a street that was: solve.mjs settle)

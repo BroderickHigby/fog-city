@@ -7,7 +7,7 @@ import { along, drive, linePoints, loadCity, streetRun, throughLine } from './te
 import { createBlocks } from './blocks.mjs';
 import { createDetector } from './detect.mjs';
 import { createTally } from './tally.mjs';
-import { CLOSED, CUT_OFF, SHUT } from './closed.mjs';
+import { CLOSED, CUT_OFF, IN_TUNNEL, SHUT } from './closed.mjs';
 import { shutBlocks } from './survey.mjs';
 
 const { roads, world, districts, blocks: B, edge } = await loadCity();
@@ -177,7 +177,7 @@ test('the closed list is up to date: no block that counts is shut', () => {
   // (a listed block that a car can drive again only goes uncounted: not an error, but worth a new survey)
   const open = SHUT.filter((id) => !shut.includes(id));
   if (open.length) console.log('[streets] listed as shut but open now (run the survey again):', open.join(' '));
-  for (const id of [...SHUT, ...CUT_OFF]) if (at(id) < 0) console.log('[streets] a closed block is no longer in the road file:', id);
+  for (const id of [...SHUT, ...CUT_OFF, ...IN_TUNNEL]) if (at(id) < 0) console.log('[streets] a closed block is no longer in the road file:', id);
   assert.equal(new Set(CLOSED).size, CLOSED.length, 'no id twice');
 });
 

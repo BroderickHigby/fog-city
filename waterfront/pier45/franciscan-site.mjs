@@ -1,6 +1,9 @@
 // DataSF roof records. The dining room flares over the ground floor, and the
 // boat-shaped ticket sign stands above the compact box office at its west.
+import {housesIn} from '../../src/sim/pack.ts';
+
 export const RESTAURANT='201006.0003475',BOX_OFFICE='201006.0157254';
+export const FRANCISCAN_SOURCES=new Set([RESTAURANT,BOX_OFFICE]);
 export const local=(u,z)=>[u-1850,z-1510];
 export const polygon=ring=>ring.map(([x,z])=>local(x,z));
 export const dining=[
@@ -19,7 +22,7 @@ export const restaurantFloor=dining.map(([x,z])=>[
  x<-.5?z*.939:z
 ]);
 export function replaceFranciscanTile(tile){
- const sources=tile.buildings.filter(b=>b.id===RESTAURANT||b.id===BOX_OFFICE);
+ const sources=housesIn(tile,FRANCISCAN_SOURCES);
  if(!sources.length)return tile;
  const buildings=tile.buildings.flatMap(b=>{
   const part=(name,ring,topY,underY)=>({...b,id:b.id+':pier43-half:'+name,footprint:polygon(ring),topY,...(underY===undefined?{}:{underY})});

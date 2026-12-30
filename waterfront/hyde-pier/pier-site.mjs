@@ -1,5 +1,7 @@
 // City of San Francisco, p2025_rgb8cm. The August 2025 Eureka tow postdates
 // the aerial. Positions are metres east and south from the Ferry Building.
+import {housesIn} from '../../src/sim/pack.ts';
+
 export const PIER_DECK=1.35;
 export const HYDE_PIER_SOURCE_IDS=Object.freeze([
   '201006.0169316','201006.0170870','201006.0156624','201006.0164302','201006.0007589','201006.0013763'
@@ -35,7 +37,7 @@ export function hydeRampHeight(x,z){
   return at>=0&&at<=1&&Math.abs(side)<=.74 ? .46+at*(PIER_DECK-.46):null;
 }
 export function replaceHydePierTile(tile){
-  const sources=tile.buildings.filter(b=>removed.has(b.id));if(!sources.length)return tile;
+  const sources=housesIn(tile,removed);if(!sources.length)return tile;
   const buildings=tile.buildings.flatMap(b=>{
     if(!removed.has(b.id))return [b];
     const i=old.get(b.id);

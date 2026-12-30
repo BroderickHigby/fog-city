@@ -6,7 +6,7 @@
 //   within: 2   at most 2 percent away from the copy before        least, most   a fixed limit, whatever the copy before did
 //   drop: 10    at most 10 percent less than the copy before
 // `pictures` are looked at, not measured: the same places of the two copies side by side. The line's robot takes them, or `pictured`.
-const TURN = 'Open the game, take the wheel, and turn on the Great Highway', DRIFT = 'In a drift the rear slides at least three times as far as the front';
+const TURN = 'Open the game, take the wheel, and turn on a wide street', DRIFT = 'In a drift the rear slides at least three times as far as the front';
 
 /** The robots that are quick enough for every pull request (with one machine, in about ten minutes). */
 export const QUICK = Object.freeze(['car-turns', 'keep-cars']);

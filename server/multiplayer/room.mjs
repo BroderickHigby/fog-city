@@ -31,7 +31,7 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
     const r = race, out = { t: 'race', phase: r.phase, now: now() };
     if (r.phase === 'idle') return out;
     Object.assign(out, { id: r.id, course: r.course, by: r.by, byName: r.byName });
-    if (r.phase === 'gather') Object.assign(out, { until: r.until, in: [...r.in], out: [...r.out] });
+    if (r.phase === 'gather') Object.assign(out, { until: r.until, in: [...r.in], out: [...r.out], ...(r.near ? { near: [...r.near] } : {}) });
     else if (r.phase === 'result') Object.assign(out, { until: r.until, rows: r.rows });
     else {
       Object.assign(out, { grid: r.grid, entrants: [...r.entrants] });
@@ -104,10 +104,18 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
     if (race.phase !== 'gather') return;
     // (a full grid goes at once: in a big lobby nobody waits for the rest to answer)
     if (race.in.size >= RACE.most) { toGrid(); return; }
+    // (two drivers who met in the street: the race goes as soon as the drivers who were near are in, waterfront/multiplayer/near-race.mjs)
+    if (race.near && [...race.near].every((slot) => race.in.has(slot) || !players.has(slot)) && race.in.size >= 2) { toGrid(); return; }
     const here = [...players.keys()];
-    if (here.every((slot) => race.in.has(slot) || race.out.has(slot))) { if (race.in.size) toGrid(); else setIdle(); }
+    if (here.every((slot) => race.in.has(slot) || race.out.has(slot))) { if (race.in.size >= (race.near ? 2 : 1)) toGrid(); else setIdle(); }
   }
 
+  /** The near list of a propose: other players in the room, at most a grid's worth; null when there is none. */
+  function nearSlots(list, by) {
+    if (!Array.isArray(list)) return null;
+    const near = new Set(list.filter((slot) => Number.isInteger(slot) && slot !== by && players.has(slot)).slice(0, RACE.most - 1));
+    return near.size ? near : null;
+  }
   function raceAction(player, m) {
     const r = race, slot = player.slot;
     switch (m.a) {
@@ -116,8 +124,10 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
         if (r.phase === 'gather' && r.course === m.course) { raceAction(player, { a: 'in' }); return; }
         if (r.phase !== 'idle' && r.phase !== 'result') return fail(player, 'busy', 'A race is already on in this room.');
         if (typeof m.course !== 'string' || !COURSE_RULE.test(m.course)) return fail(player, 'course', 'No such course.');
-        race = { phase: 'gather', id: ++raceSeq, course: m.course, by: slot, byName: player.name, in: new Set([slot]), out: new Set(), until: now() + RACE.gatherMs };
-        if (players.size === 1) toGrid(); else tellRace();
+        // (near: the drivers next to the proposer, who race them without being asked; see gatherDone)
+        const near = nearSlots(m.near, slot);
+        race = { phase: 'gather', id: ++raceSeq, course: m.course, by: slot, byName: player.name, in: new Set([slot]), out: new Set(), until: now() + RACE.gatherMs, ...(near ? { near } : {}) };
+        if (players.size === 1 && !near) toGrid(); else tellRace();
         return;
       }
       case 'in': case 'out':
@@ -295,7 +305,8 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
       for (const p of [...players.values()]) if (t - p.heard > MP.idleMs) this.leave(p, 4000, 'idle');
       tag.tick();
       const r = race;
-      if (r.phase === 'gather' && t >= r.until) { if (r.in.size) toGrid(); else setIdle(); }
+      // (a near race nobody else joined is called off: the proposer does not race alone)
+      if (r.phase === 'gather' && t >= r.until) { if (r.in.size >= (r.near ? 2 : 1)) toGrid(); else setIdle(); }
       else if (r.phase === 'grid' && t >= r.until) toCountdown();
       else if (r.phase === 'countdown' && t >= r.goAt) { race = { ...r, phase: 'racing', endBy: r.goAt + RACE.maxMs }; tellRace(); }
       else if (r.phase === 'racing' && t >= r.endBy) toResult();
