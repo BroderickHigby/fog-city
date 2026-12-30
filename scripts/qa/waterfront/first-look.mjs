@@ -8,6 +8,7 @@
 //
 //   node scripts/qa/waterfront/first-look.mjs <built site> [start ...]     (waterfront/sticky/opening-starts.mjs; without one: the ten of a first visit)
 //   DEVICE='Pixel 7 landscape'   on this phone or tablet (a name of Playwright's), not on a computer
+//   GPU='Apple M5 Max'           the picture level of this graphics chip. A computer without one has the lowest, and that shows other pictures
 //   MBPS=3                       a slow line. This finds what the photo does not wait for: on a quick one such a picture is there by luck, when the city
 //                                takes long to build (a computer without a graphics chip)
 //   OUT=<folder>                 a picture of each first look: LOOK AT THEM, a list does not see everything (nor that a picture is a small copy)
@@ -23,7 +24,7 @@ import { DRAWN_STARTS, FERRY_START, STARTS_KEY } from '../../../waterfront/stick
 import { serveDir } from '../../serve-waterfront.mjs';
 
 /** Meters. What is farther away is small, and most of it stands behind the houses. */
-const NEAR_M = 450, MBPS = Number(process.env.MBPS) || 0, LIMIT_S = MBPS ? 480 : 240;
+const NEAR_M = 450, MBPS = Number(process.env.MBPS) || 0, LIMIT_S = MBPS || process.env.GPU ? 480 : 240;
 /** The smallest first look (Twin Peaks on a tablet) has 94 pictures. Far fewer: they were not read (a new version of three.js?), and that is no pass. */
 const LEAST = 50;
 /** Points every 100 m of a rectangle. */
@@ -41,7 +42,7 @@ const ONLY_AT = {
     .flatMap(({ name, points }) => points.filter(([x, z]) => sidewalkFinish(name, x, z) === -1)),
 };
 
-const [site, ...asked] = process.argv.slice(2), { DEVICE, OUT } = process.env, JOBS = Math.max(1, Number(process.env.JOBS) || 1);
+const [site, ...asked] = process.argv.slice(2), { DEVICE, GPU, OUT } = process.env, JOBS = Math.max(1, Number(process.env.JOBS) || 1);
 if (!site) throw Error('Name a built site');
 const starts = asked.length ? asked : [...DRAWN_STARTS];
 const { defaultBrowserType, ...options } = DEVICE ? devices[DEVICE] ?? (() => { throw Error('No such device: ' + DEVICE); })() : { viewport: { width: 1280, height: 800 } };
@@ -52,7 +53,11 @@ const HOUSE = { name: 'fc:building:', pictures: { 'the pictures of its walls': '
 
 /** In the page, before its scripts: window.__firstLook = { eye, there: pictures on the graphics chip, houses: pieces of houses, rows: [[what misses one, the
  *  picture's name in the shader, meters, how many]] }, read as the photo goes. */
-function install({ start, key, ferry, house }) {
+function install({ start, key, ferry, house, gpu }) {
+  if (gpu) { // (airWatch: this slow computer must not lower the level)
+    const { get } = URLSearchParams.prototype, said = { gpu, airWatch: '0' };
+    URLSearchParams.prototype.get = function (name) { return said[name] ?? get.call(this, name); };
+  }
   if (start !== ferry) {
     localStorage.setItem(key, JSON.stringify({ last: 'none', left: [start] }));
     Object.defineProperty(navigator, 'webdriver', { get: () => false }); // (a test browser starts at the Ferry Building)
@@ -128,7 +133,7 @@ async function look(start) {
       await line.send('Network.enable');
       await line.send('Network.emulateNetworkConditions', { offline: false, latency: 40, downloadThroughput: MBPS * 125_000, uploadThroughput: MBPS * 125_000 });
     }
-    await page.addInitScript(install, { start, key: STARTS_KEY, ferry: FERRY_START, house: HOUSE });
+    await page.addInitScript(install, { start, key: STARTS_KEY, ferry: FERRY_START, house: HOUSE, gpu: GPU });
     await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: 'load' });
     const opened = await page.evaluate(() => window.__fcStart);
     if (opened !== start) throw Error(`the page opened ${opened}`); // (a name that is no start of a first visit: it takes any)
