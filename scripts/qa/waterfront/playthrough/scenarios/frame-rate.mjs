@@ -6,7 +6,7 @@
 // PT_FRAMES_RIDES (all six, as first,race), PT_FRAMES_RATIO (the game's own choice): how many pixels the game draws for one of the page's.
 import { writeFileSync } from 'node:fs';
 import { StepFailed } from '../session.mjs';
-import { RIDES, errorLines, rideNumbers } from '../../frame-pair.mjs';
+import { RIDES, STOP_MS, errorLines, rideNumbers } from '../../frame-pair.mjs';
 import { densify, loadRoads, planRoute, streetGraph } from './street-plan.mjs';
 import { getOut } from './on-foot.mjs';
 import { putAtSpeed } from './car-numbers.mjs';
@@ -58,7 +58,7 @@ export const scenarios = [{
       const name = RIDES.find((r) => r[0] === id)[1];
       await step(name, async () => {
         const more = await begin();
-        await s.eval(() => window.__pt.meter.start());
+        await s.eval((stop) => window.__pt.meter.start(stop), STOP_MS);
         const end = Date.now() + seconds * 1000;
         let at = null, way = 0, next = null;
         const look = (v) => {
@@ -76,7 +76,7 @@ export const scenarios = [{
         out.rides.push({ id, name, way: Math.round(way), ...got });
         save();
         const n = rideNumbers(got.times);
-        return { ...more, meters: Math.round(way), fps: +n.fps.toFixed(1), lost: +n.lost.toFixed(2), median: n.median, p95: n.p95, worst: n.worst, over50: n.over50, stops: got.stops };
+        return { ...more, meters: Math.round(way), fps: +n.fps.toFixed(1), lost: +n.lost.toFixed(2), median: n.median, p95: n.p95, worst: n.worst, jerks: n.jerks, stops: got.stops };
       });
     };
     const along = async (points) => { await s.goal({ kind: 'points', points, top: TOP, offset: LANE }); return { points: points.length }; };

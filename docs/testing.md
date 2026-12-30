@@ -570,13 +570,16 @@ node scripts/qa/waterfront/frame-pair.mjs --main BUILT_MAIN --change BUILT_CHANG
 ```
 
 Write each build's commit into it first (`node scripts/qa/waterfront/stamp-pages.mjs FOLDER COMMIT`): the table then names both.
-A robot (`frame-rate`) plays six rides in both built games in turn, about 40 minutes: main, change, change, main. Nothing else
-runs meanwhile, and nobody uses the computer. Rides that are not certain after these two rounds are ridden again by themselves, up
-to four rounds. The table for the pull request is in `NEW_FOLDER/frame-pair.md`. It compares frames a second, the time that jerks
-take, new stops, and errors of the page, for each ride and for all together:
+A robot (`frame-rate`) plays six rides in both built games in turn: first both once with short rides that nobody counts (the
+computer keeps the graphics programs that the first one had to make), then main, change, change, main. That takes about an hour.
+Nothing else runs meanwhile, and nobody uses the computer. Rides that are not certain, or that main did not finish, are ridden
+again by themselves, up to four rounds. The table for the pull request is in `NEW_FOLDER/frame-pair.md`. It compares frames a
+second (in percent), the time that jerks take, stops, and errors of the page, for each ride and for all together:
 
-- a loss is there in three rounds or more, and comes by chance once in a hundred times;
+- a loss is there in three rounds or more. Two equal builds were called a loss in 0 to 4 of 100 made-up pairs, the more the wilder the rides were;
 - "no loss" says how much it can be at most;
+- a new stop is never called a loss: the browser cleans its memory at another moment each time. The row says how long it was and where,
+  and the ride is not certain. Ride that one again with `--rides NAME --rounds 4 --out ANOTHER_FOLDER`: there again is a loss;
 - "not certain" and "not measured" are not "no loss": find out why, then ride again with `--rounds 4 --most 8`.
 
 ## Merging: the tests-passed status
