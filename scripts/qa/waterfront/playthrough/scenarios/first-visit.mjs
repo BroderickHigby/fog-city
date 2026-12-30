@@ -163,11 +163,17 @@ export function programFaults({ sent, readEarly, blindDraws }) {
   return bad;
 }
 
-/** What is wrong with the picture of the countdown, `apart` as sceneryApart compares it with the one of a good visit; not a number: there was nothing to compare. */
-export function pictureFaults(apart, visit = '') {
-  if (typeof apart !== 'number') return [`a picture of the countdown is missing${visit && ` (${visit})`}: nobody knows whether all of it was drawn`];
-  return apart > APART ? [`${apart} percent of the towers, trees and walls look different from the first visit when the race counts: something is not drawn`] : [];
+/** What is wrong with the picture of the countdown, or of the finished city (`kind`: samePictures), `apart` as sceneryApart compares it with the one of a good visit; not a number: there was nothing to compare. */
+export function pictureFaults(apart, visit = '', kind = 'count') {
+  if (typeof apart !== 'number') return [`a picture of the ${kind === 'count' ? 'countdown' : 'finished city'} is missing${visit && ` (${visit})`}: nobody knows whether all of it was drawn`];
+  return apart > APART ? [`${apart} percent of the towers, trees and walls look different from the first visit when ${kind === 'count' ? 'the race counts' : 'the city is finished'}: something is not drawn`] : [];
 }
+
+/**
+ * Which pictures of two starts show the same city: 'count', those of the countdown, or 'finished', those of the finished city after it. On a machine
+ * without a graphics chip the photo goes by its clock and shows an unfinished city, another one in each visit (12.9 percent apart, 2026-12-30).
+ */
+export const samePictures = (...starts) => (starts.some((start) => start?.lifted?.complete === false) ? 'finished' : 'count');
 
 /** The page now, for the waits of this file. */
 const look = (s) => s.call(() => ({
@@ -194,30 +200,34 @@ async function pressedAtOnce(s, scripts, name, keep = () => {}) {
   await waitFor(s, 'the start menu', (v) => v.menu || v.start?.pressed, 60);
   await waitFor(s, 'the countdown', (v) => v.start.counted !== null, 400);
   const count = await s.picture(`${name}-count`);
-  keep(count);
+  keep({ count });
   // (a machine without a graphics chip draws each picture for seconds: one needed 290 s from the first light to the green one, 2026-12-29)
   const { start, programs } = await waitFor(s, 'the race', (v) => v.start.ran !== null, 400);
   await s.picture(`${name}-race`);
-  return { start, programs, count };
+  await waitFor(s, 'the finished city', (v) => v.complete, 300);
+  const finished = await s.picture(`${name}-finished`);
+  keep({ start, count, finished });
+  return { start, programs, count, finished };
 }
 
 export const scenario = {
   id: 'first-visit', title: 'The first page as a player gets it: Start race at once, the same in Chrome at High, and Start race when the city is complete', viewport: { width: 1280, height: 720 }, minutes: 36, pictureWait: 240_000, task: '#421', // (a machine without a graphics chip needed more than 90 s for one picture, 2026-12-30)
   async run(s) {
-    let whole = null; // the picture of the countdown in a browser that makes each graphics program when it is asked for: nothing can be missing in it
+    let whole = null; // the pictures of a browser that makes each graphics program when it is asked for: nothing can be missing in them
     await s.step('Start race at the first picture of the city: the loading photo stands until that is complete, and only then the race counts', async () => {
-      const from = s.errors.length, { start } = await pressedAtOnce(s, [], 'early-start', (count) => { whole = count; });
+      const from = s.errors.length, { start } = await pressedAtOnce(s, [], 'early-start', (pictures) => { whole = pictures; });
       const bad = [...earlyStartFaults(start), ...ownErrors(s, from)];
       if (bad.length) throw new StepFailed(bad.join('; '), start);
       return start;
     });
     // (the press must come early here too: once the whole city stands behind the menu its programs are all there, also in a game with the fault)
     await s.step('The same in Chrome at High, which makes its graphics programs beside the game: none is used before it is there, and nothing is missing when the race counts', async () => {
-      const from = s.errors.length, { start, programs, count } = await pressedAtOnce(s, [[slowPrograms, 30]], 'high');
-      const apart = whole && count ? await sceneryApart(path.join(s.o.out, whole), path.join(s.o.out, count)) : null;
-      const bad = [...programFaults(programs), ...pictureFaults(apart, [!whole && 'the first visit', !count && 'this visit'].filter(Boolean).join(' and ')), ...earlyStartFaults(start), ...ownErrors(s, from)];
-      if (bad.length) throw new StepFailed(bad.join('; '), { programs, apart, start });
-      return { programs, apart, start };
+      const from = s.errors.length, { start, programs, ...pictures } = await pressedAtOnce(s, [[slowPrograms, 30]], 'high');
+      const kind = samePictures(whole?.start, start), first = whole?.[kind], second = pictures[kind];
+      const apart = first && second ? await sceneryApart(path.join(s.o.out, first), path.join(s.o.out, second)) : null;
+      const bad = [...programFaults(programs), ...pictureFaults(apart, [!first && 'the first visit', !second && 'this visit'].filter(Boolean).join(' and '), kind), ...earlyStartFaults(start), ...ownErrors(s, from)];
+      if (bad.length) throw new StepFailed(bad.join('; '), { programs, apart, kind, start });
+      return { programs, apart, kind, start };
     });
     // (at the lowest picture quality, where the city is complete soonest)
     await s.step('A player who looks at the menu until the city is complete: Start race brings no loading photo, and the race counts', async () => {

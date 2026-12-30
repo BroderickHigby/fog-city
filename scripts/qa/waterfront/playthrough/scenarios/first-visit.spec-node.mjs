@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { browserOr } from '../spec-browser.mjs';
 import { CURTAIN } from '../../../../../waterfront/menu-starts/curtain.mjs';
-import { BY_CLOCK_MS, earlyStartFaults, lateStartFaults, pictureFaults, pressStart, programFaults, sceneryApart, slowPrograms, watchStart } from './first-visit.mjs';
+import { BY_CLOCK_MS, earlyStartFaults, lateStartFaults, pictureFaults, pressStart, programFaults, samePictures, sceneryApart, slowPrograms, watchStart } from './first-visit.mjs';
 
 const pressed = { at: 100, button: 'Start race', covered: false, complete: false, photo: true }, good = { pressed, photo: [[1, false], [100, true], [900, false]], lifted: { after: 700, complete: true }, behind: [], counted: 950, ran: 4000 };
 
@@ -48,6 +48,12 @@ test('a countdown that looks different is a fault, and so is one without a pictu
   assert.deepEqual([pictureFaults(0), pictureFaults(1.4)], [[], []]);
   assert.match(pictureFaults(41.8).join(), /41\.8 percent.*not drawn/);
   for (const none of [null, undefined, 'not compared']) assert.equal(pictureFaults(none).length, 1);
+  assert.match(pictureFaults(12.9, '', 'finished').join(), /12\.9 percent.*when the city is finished: something is not drawn/);
+  assert.match(pictureFaults(null, 'this visit', 'finished').join(), /picture of the finished city is missing \(this visit\)/);
+  // (GitHub's machine, 2026-12-30: both photos went by the clock, over two unfinished cities)
+  const quick = { lifted: { after: 9400, complete: true } }, first = { lifted: { after: 138599, complete: false } }, second = { lifted: { after: 101852, complete: false } }, noPhoto = { lifted: null };
+  assert.deepEqual([samePictures(quick, quick), samePictures(quick, noPhoto)], ['count', 'count'], 'a finished city is compared at the countdown, as the player sees it first');
+  assert.deepEqual([samePictures(first, second), samePictures(first, quick), samePictures(quick, second)], ['finished', 'finished', 'finished'], 'an unfinished city is never compared with another one');
 });
 
 const PAGE = `data:text/html,${encodeURIComponent(`<!doctype html><body><div id="intro" class="choosing"><button id="early-race">Start race</button></div>
