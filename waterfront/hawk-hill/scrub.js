@@ -23,15 +23,17 @@ export function scrubSpots(route, groundAt, keepOut = []) {
   const put = (x, z, kind, spare) => {
     const g = groundAt(x, z);
     if (g === null || g < 2 || !clear(x, z, spare)) return;
-    out.push([x, z, kind ? .7 + rand() * .7 : .45 + rand() ** 2 * 1.1, kind]);
+    out.push([x, z, kind ? .7 + rand() * .7 : .8 + rand() ** 1.5 * 1.6, kind]);
   };
-  // beside the road: from the first road point after the bridge, a clump every 2 m on each side, 1.5 to 16 m out
-  const first = P.findIndex((p, i) => i > (route.enter ?? 0) && p[4] === KIND.road);
+  // beside the road: from the first road point after the bridge, seven clumps every 2 m on each side, 1.6 to 17 m out
+  // (the slopes along Conzelman are thick with coyote brush: Commons, 'Hike out from Kirby Cove', 2022)
+  let lastWalk = 0; P.forEach((p, i) => { if (p[4] === KIND.sidewalk) lastWalk = i; });
+  const first = P.findIndex((p, i) => i > lastWalk && p[4] === KIND.road);
   for (let i = Math.max(first, 0); i < top; i++) {
     const h = Math.atan2(P[i + 1][0] - P[i][0], -(P[i + 1][1] - P[i][1]));
-    for (const s of [-1, 1]) for (let k = 0; k < 2; k++) {
+    for (const s of [-1, 1]) for (let k = 0; k < 7; k++) {
       const d = s * (P[i][3] / 2 + 1.6 + rand() ** 1.6 * 15), along = (rand() - .5) * 2;
-      put(P[i][0] + Math.cos(h) * d + Math.sin(h) * along, P[i][1] + Math.sin(h) * d - Math.cos(h) * along, rand() < .55 ? 1 : 0, 1.4);
+      put(P[i][0] + Math.cos(h) * d + Math.sin(h) * along, P[i][1] + Math.sin(h) * d - Math.cos(h) * along, rand() < .25 ? 1 : 0, 1.4);
     }
   }
   // round the top: thick, out to 230 m
@@ -66,6 +68,23 @@ function grassTexture() {
   return t;
 }
 
+/** Coyote brush up close: small grey-green leaves, light and shade, in a tiling picture (canvas; outside a page, null). */
+function leafTexture() {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#d6d6d6'; g.fillRect(0, 0, 128, 128);
+  let seed = 11;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let k = 0; k < 900; k++) {
+    const v = 140 + rand() * 115, x = rand() * 128, y = rand() * 128;
+    g.fillStyle = `rgb(${v},${v},${v})`;
+    g.beginPath(); g.ellipse(x, y, 1.2 + rand() * 2.2, 0.8 + rand() * 1.2, rand() * Math.PI, 0, Math.PI * 2); g.fill();
+  }
+  const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.colorSpace = T.SRGBColorSpace;
+  return t;
+}
+
 export function createScrub({ route, groundAt, keepOut }) {
   const spots = scrubSpots(route, groundAt, keepOut);
   // a bush: three soft lumps together, as coyote brush grows
@@ -77,14 +96,19 @@ export function createScrub({ route, groundAt, keepOut }) {
   const p = bushGeo.attributes.position;
   for (let k = 0; k < p.count; k++) { const w = 1 + .14 * Math.sin(p.getX(k) * 9.1 + p.getZ(k) * 6.3) * Math.cos(p.getY(k) * 11.7); p.setXYZ(k, p.getX(k) * w, p.getY(k) * w, p.getZ(k) * w); }
   bushGeo.computeVertexNormals();
+  // (the leaves' picture wrapped round the lumps: about three tiles to a metre)
+  const uvs = new Float32Array(p.count * 2);
+  for (let k = 0; k < p.count; k++) { uvs[2 * k] = (p.getX(k) + p.getZ(k) * .7) * 3; uvs[2 * k + 1] = (p.getY(k) * 1.4 + p.getZ(k) * .5) * 3; }
+  bushGeo.setAttribute('uv', new T.BufferAttribute(uvs, 2));
   // a tuft: two crossed upright cards
   const card = (turn) => { const g = new T.PlaneGeometry(1, .8); g.translate(0, .38, 0); g.rotateY(turn); return g; };
   const grassGeo = mergeGeometries([card(0), card(Math.PI / 2)]);
-  const bushMat = new T.MeshStandardMaterial({ color: '#ffffff', roughness: 1 });
+  const leaf = leafTexture();
+  const bushMat = new T.MeshStandardMaterial({ color: '#ffffff', roughness: 1, map: leaf });
   const grassTex = grassTexture();
   const grassMat = new T.MeshStandardMaterial({ color: '#ffffff', roughness: 1, side: T.DoubleSide, map: grassTex, alphaTest: .45 });
   const kinds = [
-    { list: spots.filter((s) => s[3] === 0), geo: bushGeo, mat: bushMat, far: DRAW_M.bush, colours: ['#3f4f2c', '#4a5a32', '#56603e', '#646c4c', '#384426'], name: 'hawk-hill-bushes' },
+    { list: spots.filter((s) => s[3] === 0), geo: bushGeo, mat: bushMat, far: DRAW_M.bush, colours: ['#5f6d4b', '#6b7754', '#58653f', '#737a5a', '#4f5c3a', '#64704c'], name: 'hawk-hill-bushes' },
     { list: spots.filter((s) => s[3] === 1), geo: grassGeo, mat: grassMat, far: DRAW_M.grass, colours: ['#d9c48a', '#e3d29b', '#c4b277', '#b3b07a', '#cfc08d'], name: 'hawk-hill-grass' },
   ];
   const group = new T.Group();
@@ -92,7 +116,7 @@ export function createScrub({ route, groundAt, keepOut }) {
   const q = new T.Matrix4(), c = new T.Color(), rot = new T.Quaternion(), up = new T.Vector3(0, 1, 0), at = new T.Vector3(), size = new T.Vector3();
   for (const k of kinds) {
     // (the most that can be near at once: counted from the densest place, the top)
-    k.mesh = new T.InstancedMesh(k.geo, k.mat, Math.min(k.list.length, 6000) || 1);
+    k.mesh = new T.InstancedMesh(k.geo, k.mat, Math.min(k.list.length, 9000) || 1);
     k.mesh.name = k.name; k.mesh.count = 0; k.mesh.frustumCulled = false; k.mesh.receiveShadow = true;
     k.y = k.list.map(([x, z]) => groundAt(x, z) - .12);
     group.add(k.mesh);
@@ -125,6 +149,6 @@ export function createScrub({ route, groundAt, keepOut }) {
   return {
     group, update, count: spots.length,
     triangles: () => drawn,
-    dispose() { bushGeo.dispose(); grassGeo.dispose(); bushMat.dispose(); grassMat.dispose(); grassTex?.dispose(); group.removeFromParent(); },
+    dispose() { bushGeo.dispose(); grassGeo.dispose(); bushMat.dispose(); grassMat.dispose(); grassTex?.dispose(); leaf?.dispose(); group.removeFromParent(); },
   };
 }

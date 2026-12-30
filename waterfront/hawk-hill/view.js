@@ -107,10 +107,15 @@ export function createHawkView({ heights, route, cover, groundAt, detail = null,
           vec3 f = texture2D(tHawkDetail, xz / 2.5).rgb * ${(1 / DETAIL_MEAN).toFixed(3)};
           float fl = clamp(dot(f, vec3(.3, .59, .11)), 0.35, 1.9);
           diffuseColor.rgb *= mix(1.0, fl, 0.6 * close);
-          ${rock ? `float steep = smoothstep(0.86, 0.66, vHawkUp);
+          // patches of the red earth between the brush where the slope is bare (the same photo): large, soft, few
+          float bare = smoothstep(.62, .78, texture2D(tHawkDetail, xz / 173.0 + .21).g * ${(1 / DETAIL_MEAN).toFixed(3)} * .55) * smoothstep(.95, .8, vHawkUp);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.34, .19, .12) * lum, bare * .55);
+          ${rock ? `float steep = smoothstep(0.74, 0.52, vHawkUp);
           vec2 side = vec2(xz.x + xz.y, vHawkW.y) / 7.0;
           vec3 r = texture2D(tHawkRock, side).rgb / vec3(0.644, 0.362, 0.179);
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * clamp(dot(r, vec3(.33)), .5, 1.6) * vec3(1.08, 1.0, .9), steep * (0.35 + 0.5 * near));` : ''}
+          // (the cuts are the Headlands' red chert, banded and broken: Commons, 'Hike out from Kirby Cove', 2022, below Conzelman)
+          vec3 chert = vec3(.3, .16, .1) * clamp(dot(r, vec3(.33)), .55, 1.5);
+          diffuseColor.rgb = mix(diffuseColor.rgb, chert, steep * (0.35 + 0.45 * near));` : ''}
         }`);
     };
     groundMat.customProgramCacheKey = () => 'hawk-hill-ground' + (rock ? '-rock' : '');

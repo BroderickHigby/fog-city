@@ -30,14 +30,14 @@ export function pedalAt(side, c, out = new T.Vector3()) {
  * lines run from the brow to the tail as a helmet's vents and ribs do; the tail drawn out to a point at the back and
  * pulled down. shell(θ, φ): θ round the axis (0 = right, π/2 = top), φ from the tail (0) to the brow (π).
  */
-const HELMET_SHAPE = Object.freeze({ a: 0.112, b: 0.122, c: 0.15, down: -0.055, back: 0.012 });
+const HELMET_SHAPE = Object.freeze({ a: 0.11, b: 0.112, c: 0.155, down: -0.05, back: 0.012 });
 function shellPoint(th, ph, lift = 0, out = new T.Vector3()) {
   const { a, b, c, down, back } = HELMET_SHAPE;
-  const tail = Math.max(0, 1 - ph / 1.0) ** 2;                    // 1 at the tail's point, 0 from φ = 1 on
-  const narrow = 1 - 0.38 * tail;
+  const tail = Math.max(0, 1 - ph / 1.25) ** 2;                   // 1 at the tail's point, 0 from φ = 1.25 on
+  const narrow = 1 - 0.55 * tail;
   const r = 1 + lift;
   out.set(a * r * Math.sin(ph) * Math.cos(th) * narrow, b * r * Math.sin(ph) * Math.sin(th), c * r * Math.cos(ph));
-  out.z += 0.04 * tail; out.y += -0.03 * tail + down; out.z += back;
+  out.z += 0.07 * tail; out.y += -0.045 * tail + down; out.z += back;
   return out;
 }
 function surface(th0, th1, ph0, ph1, nt, np, lift = 0) {
@@ -68,6 +68,42 @@ function helmetParts() {
   const dial = new T.CylinderGeometry(0.018, 0.018, 0.012, 14).rotateX(Math.PI / 2).translate(0, -0.1, 0.105);
   return { shell, vents, stripes, rim, straps: mergeGeometries([...straps, dial.toNonIndexed().index ? dial : dial]) };
 }
+/**
+ * The rider's cycling kit over the runner's figure: a short-sleeved jersey with side panels and a band across the chest,
+ * black bib shorts to above the knee, bare shins with white socks and white shoes, and dark gloves. Painted by the
+ * figure's resting (T-pose) shape, which is the same for every frame: y up from the soles (0) to the shoulders (1.45),
+ * the arms out along x. The face and hair keep their own pictures.
+ */
+export const KIT = Object.freeze({ jersey: '#1d4f91', panel: '#13284a', band: '#f2f2ee', bib: '#121316', skin: '#c99272', sock: '#f4f4f2', shoe: '#eeeeea', glove: '#1a1b1e' });
+function cyclingKit(base) {
+  const m = base.clone();
+  const c = (k) => new T.Color(KIT[k]);
+  m.onBeforeCompile = (shader) => {
+    for (const k of Object.keys(KIT)) shader.uniforms['kit_' + k] = { value: c(k) };
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vKitRest;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvKitRest = position;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vKitRest;\n' + Object.keys(KIT).map((k) => `uniform vec3 kit_${k};`).join('\n'))
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        vec3 r = vKitRest; float ax = abs(r.x);
+        // the picture's light and shade stay, its colours give way to the kit's
+        float shade = clamp(dot(diffuseColor.rgb, vec3(.3, .59, .11)) * 2.2, .55, 1.25);
+        vec3 k = kit_jersey;
+        if (ax > .6) k = kit_glove;                                   // hands
+        else if (ax > .36) k = kit_skin;                              // forearms, below the short sleeves
+        else if (r.y < .085) k = kit_shoe;
+        else if (r.y < .17) k = kit_sock;
+        else if (r.y < .5) k = kit_skin;                              // shins and knees
+        else if (r.y < .98 || (r.y < 1.42 && ax < .09 && r.z < 0. && r.y < 1.05)) k = kit_bib;
+        else if (ax > .15 && ax < .21 && r.y < 1.3) k = kit_panel;      // the jersey's side panels
+        else if (r.y > 1.24 && r.y < 1.3 && ax < .2) k = kit_band;     // a band across the chest and back
+        diffuseColor.rgb = k * shade;
+      }`);
+  };
+  m.customProgramCacheKey = () => 'cycling-kit';
+  return m;
+}
+
 let prototype;
 function loadPrototype() {
   return (prototype ??= (async () => {
@@ -117,6 +153,7 @@ export async function loadBikeRider() {
   const group = new T.Group();
   group.name = 'trainer:rider';
   const body = clone(proto.root);
+  body.traverse((o) => { if (o.isMesh && o.material?.name === 'crowd_body') o.material = cyclingKit(o.material); });
   group.add(body);
   const mixer = new T.AnimationMixer(body);
   mixer.clipAction(proto.clip).play();
