@@ -31086,6 +31086,81 @@ var FogCityDriveCore = (function(exports) {
 		const f = 1 - Math.exp(-.69 * w * x) * (Math.cos(wd * x) + zeta * w / wd * Math.sin(wd * x));
 		return f + (1 - f) * smooth$9((x - .85) / .15);
 	}
+	/**
+	* A vehicle's numbers for this module, from plain data (index.js readVehicle() fills it from the
+	* GLB's door nodes and extras):
+	*   doors: {L?: door, R?: door}; door = {hinge: [x, y, z], openAngle (rad, signed as the node's
+	*     extras.openAngle: + swings a right door out), length (m, the hinge to the rear edge),
+	*     beltY (the door's top), thickness (the outer skin to the card's inner face), sillY}
+	*   driverSide: 'L' | 'R'; seat: [x, y, z] the seated driver's hip (the body's own, or the GLB's
+	*     extras.seatPoint); farSeatX: the other front seat's centre (optional).
+	*/
+	function doorSide(door) {
+		return door.hinge[0] < 0 ? -1 : 1;
+	}
+	/**
+	* The stances for one door, in its side frame (u outward, z):
+	*   stand: where the driver stands up, between the open door and the body;
+	*   end: where walking begins (and where the walk back to the car ends), behind the door's sweep;
+	*   tip / mid: the door's rear edge and middle at full swing, for the space test.
+	* `tight` puts `end` against the car's side, behind the door, for a narrow gap.
+	*/
+	function layout(spec, side, { swing = 1, tight = false } = {}) {
+		const door = spec.doors?.[side];
+		if (!door || !(door.length > .4)) return null;
+		const sx = doorSide(door), angle = Math.abs(door.openAngle), uBody = Math.abs(door.hinge[0]);
+		const zh = door.hinge[2], zr = zh + door.length;
+		const far = side !== spec.driverSide;
+		const seatU = far ? Math.abs(spec.farSeatX ?? spec.seat[0]) : sx * spec.seat[0];
+		const shift = far ? sx * ((spec.farSeatX ?? -spec.seat[0]) - spec.seat[0]) : 0;
+		const zs = spec.seat[2];
+		const a = angle * swing * 1.05;
+		const at = (r, th) => ({
+			u: uBody + r * Math.sin(th),
+			z: zh + r * Math.cos(th)
+		});
+		const stand = {
+			u: uBody + .28,
+			z: Math.min(zr - .4, Math.max(zh + .5, zs - .2 + .26 * (1 - swing)))
+		};
+		const end = tight ? {
+			u: uBody + .42,
+			z: zr + .5,
+			out: -.2
+		} : {
+			u: uBody + .6,
+			z: zr + .24,
+			out: -.3
+		};
+		const tip = at(door.length, a);
+		return {
+			side,
+			sx,
+			far,
+			swing,
+			tight,
+			angle,
+			hinge: door.hinge,
+			length: door.length,
+			uBody,
+			zh,
+			zr,
+			beltY: door.beltY,
+			sillY: door.sillY ?? door.hinge[1],
+			thickness: door.thickness ?? .2,
+			seatU,
+			shift,
+			zs,
+			stand,
+			end,
+			tip,
+			mid: at(door.length * .55, a),
+			/** The opening left between the door's rear edge (at rest on its stop) and the body. */
+			gap: Math.hypot(uBody + door.length * Math.sin(angle * swing) - uBody, zh + door.length * Math.cos(angle * swing) - zr),
+			/** How far `end` is outside the door's sweep (m, the body's centre from the rear edge's arc). */
+			endClear: Math.hypot(end.u - uBody, end.z - zh) - door.length
+		};
+	}
 	Object.freeze({
 		heave: .15,
 		roll: .5,
@@ -73121,14 +73196,14 @@ var FogCityDriveCore = (function(exports) {
 		"medium",
 		"high"
 	]);
-	var KEY$4 = "fogcity.quality";
+	var KEY$5 = "fogcity.quality";
 	/** The frame-rate watch's lowered level for a machine with no saved choice (air-perf/governor.js). */
 	var AUTO_KEY = "fogcity.quality.auto";
 	[...LEVELS];
 	function stored() {
 		if (typeof window === "undefined") return null;
 		try {
-			return localStorage.getItem(KEY$4);
+			return localStorage.getItem(KEY$5);
 		} catch {
 			return null;
 		}
@@ -102238,8 +102313,11 @@ var FogCityDriveCore = (function(exports) {
 		scene.add(head);
 		const dodge = sprintNote(body.sprintSpeedMps);
 		return oneDraw(new PlayerBodies({
-			scene,
-			animations: body.clips.map(([name, duration]) => new AnimationClip(name, duration, []))
+			gltf: {
+				scene,
+				animations: body.clips.map(([name, duration]) => new AnimationClip(name, duration, []))
+			},
+			release: () => true
 		}, false, {
 			scene: dodge,
 			animations: []
@@ -103527,6 +103605,47 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/boarding/door-move.mjs
+	/**
+	* The move for a car: `door` {hinge, openAngle, length, beltY, thickness, sillY} of the curb-side
+	* door (driver-door/index.js readDoors) and `hip` [x, y, z] of the seat it serves. Returns the
+	* points the passenger's state machine walks to and from (car frame, headings relative to the
+	* car's), or null when the door cannot be used.
+	*/
+	function doorMove(door, hip) {
+		const which = door?.hinge[0] < 0 ? "L" : "R";
+		const lay = door && hip ? layout({
+			doors: { [which]: door },
+			driverSide: which,
+			seat: hip
+		}, which) : null;
+		if (!lay || lay.gap < .6) return null;
+		lay.end = {
+			u: lay.uBody + .5,
+			z: lay.zr + (lay.zr - lay.zh > 1.1 ? .28 : .2),
+			out: -.45
+		};
+		lay.stand = {
+			u: lay.uBody + .26,
+			z: Math.min(lay.zr - .2, Math.max(lay.stand.z, lay.zh + .56, lay.zr - .55))
+		};
+		lay.seatY = hip[1];
+		lay.face = lay.zs - lay.zh < .5 ? 1.84 : 1.47;
+		lay.cross = Math.max(lay.zh + .33, lay.zs - .42);
+		const at = Object.freeze([
+			lay.sx * lay.end.u,
+			0,
+			lay.end.z
+		]);
+		return Object.freeze({
+			layout: lay,
+			stance: at,
+			heading: lay.sx * lay.end.out,
+			exit: at,
+			exitHeading: lay.sx * AWAY,
+			enter: DOOR_IN,
+			leave: DOOR_OUT
+		});
+	}
 	/** The facing (outward) the rider leaves with. */
 	var AWAY = 1.05;
 	var hand$1 = (w, at = null, curl = 0) => ({
@@ -104564,7 +104683,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/driver-door/frame.mjs
-	var _q = new Vector3$1();
+	var _q = new Vector3();
 	var hand = () => ({
 		w: 0,
 		curl: 0,
@@ -104574,15 +104693,15 @@ var FogCityDriveCore = (function(exports) {
 		x: null,
 		y: null,
 		own: [
-			new Vector3$1(),
-			new Vector3$1(),
-			new Vector3$1()
+			new Vector3(),
+			new Vector3(),
+			new Vector3()
 		]
 	});
 	/** The targets solveFrame() reads, with this module's own hand vectors. */
 	function createFrame(upright) {
 		return {
-			hips: new Vector3$1(),
+			hips: new Vector3(),
 			yaw: 0,
 			upright,
 			lean: 0,
@@ -104596,11 +104715,11 @@ var FogCityDriveCore = (function(exports) {
 			openTop: true,
 			feet: {
 				L: {
-					ankle: new Vector3$1(),
+					ankle: new Vector3(),
 					yaw: 0
 				},
 				R: {
-					ankle: new Vector3$1(),
+					ankle: new Vector3(),
 					yaw: 0
 				}
 			},
@@ -105145,12 +105264,15 @@ var FogCityDriveCore = (function(exports) {
 		"joints"
 	]);
 	var BOARDING_JOINT = 10;
-	/** The motions (main.js: the rider's entryMode while 'boarding', exitMode while 'exiting'). */
+	/**
+	* The motions (main.js: the rider's entryMode while 'boarding', exitMode while 'exiting'; boarding/index.js:
+	* `mode: 'door-in' | 'door-out' (door-move.mjs), 'board' | 'alight' (the sedan)`).
+	*/
 	var BOARDING_MODES = Object.freeze([
 		"board",
 		"alight",
-		"vault",
-		"vault-out"
+		"door-in",
+		"door-out"
 	]);
 	/** vehicle.js's draw lift over the tyres' plane, less the crossing's drop (drive-core renderPacked). */
 	var drawLift = (c) => .205 - .172 * crossingBlend(c.x, c.z);
@@ -105309,9 +105431,12 @@ var FogCityDriveCore = (function(exports) {
 			rotation: { y: 0 },
 			userData: { openAngle: data.door.openAngle }
 		};
+		const measured = data.doorMove ?? null;
+		const move = measured ? doorMove(measured.door ?? void 0, measured.hip ?? void 0) : null;
 		const boarding = createBoarding({
 			occupants,
-			door
+			door,
+			move
 		});
 		let shown = null;
 		let last = null, handed = -1;
@@ -105352,6 +105477,7 @@ var FogCityDriveCore = (function(exports) {
 		function step(passenger, car, suspension, doorFraction = 0) {
 			door.rotation.y = door.userData.openAngle * doorFraction;
 			const mode = passenger?.state === "boarding" ? passenger.entryMode : passenger?.state === "exiting" ? passenger.exitMode : null;
+			if ((mode === "door-in" || mode === "door-out") && !move) throw Error("the fare's rider takes the open cab's door, but the boarding record has no door move: export the scene again (tools/game-boarding.mjs)");
 			if (mode && car) placeVehicle(chassis, sprung, car, suspension, null, drawLift(car));
 			const was = claimed !== null;
 			boarding.update(0, {
@@ -105367,7 +105493,7 @@ var FogCityDriveCore = (function(exports) {
 				t: Math.max(0, passenger.t ?? 0)
 			} : null;
 			if (shown && !was) {
-				handed = (mode === "board" || mode === "vault") && handoff.lastWalker(passenger.id) ? passenger.id : -1;
+				handed = (mode === "board" || mode === "door-in") && handoff.lastWalker(passenger.id) ? passenger.id : -1;
 				last = null;
 			}
 			if (!shown) handed = -1;
@@ -105406,6 +105532,8 @@ var FogCityDriveCore = (function(exports) {
 			info: () => boarding.info(),
 			/** For tests: the body being posed ({root, joints, file}) or null. */
 			claimed: () => claimed,
+			/** The move through the cab's own door the boarding was made with (door-move.mjs), or null. */
+			move,
 			bodies: files.length
 		};
 	}
@@ -106550,7 +106678,7 @@ var FogCityDriveCore = (function(exports) {
 		paid: LINES$1.intro[0],
 		free: LINES$1.intro[1]
 	});
-	var KEY$3 = "fogcity.daxMet.v1";
+	var KEY$4 = "fogcity.daxMet.v1";
 	/** The phases of a race in which Dax drives beside the player (state.mjs). */
 	var RACING = /* @__PURE__ */ new Set([
 		"grid",
@@ -106563,7 +106691,7 @@ var FogCityDriveCore = (function(exports) {
 			intro: false
 		};
 		try {
-			const read = JSON.parse(store?.getItem(KEY$3) ?? "null");
+			const read = JSON.parse(store?.getItem(KEY$4) ?? "null");
 			if (read && typeof read === "object") kept = {
 				met: Number.isInteger(read.met) && read.met > 0 ? read.met : 0,
 				intro: read.intro === true
@@ -106571,7 +106699,7 @@ var FogCityDriveCore = (function(exports) {
 		} catch {}
 		const write = () => {
 			try {
-				store?.setItem(KEY$3, JSON.stringify(kept));
+				store?.setItem(KEY$4, JSON.stringify(kept));
 			} catch {}
 		};
 		let lastKey = null, lastRole = "";
@@ -108843,10 +108971,10 @@ var FogCityDriveCore = (function(exports) {
 		})
 	]);
 	var DEFAULT_GHOST_CHOICE = "ahead";
-	var KEY$2 = "fogcity.ghost.v1";
+	var KEY$3 = "fogcity.ghost.v1";
 	function read(storage) {
 		try {
-			const v = JSON.parse(storage?.getItem(KEY$2) ?? "null");
+			const v = JSON.parse(storage?.getItem(KEY$3) ?? "null");
 			return v && typeof v === "object" && v.runs && typeof v.runs === "object" ? v : {
 				choice: DEFAULT_GHOST_CHOICE,
 				runs: {}
@@ -108861,7 +108989,7 @@ var FogCityDriveCore = (function(exports) {
 	function write(storage, value) {
 		if (!storage) return false;
 		try {
-			storage.setItem(KEY$2, JSON.stringify(value));
+			storage.setItem(KEY$3, JSON.stringify(value));
 			return true;
 		} catch {
 			return false;
@@ -108912,7 +109040,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/online-safety/hidden.mjs
-	var KEY$1 = "fogcity.hidden.v1";
+	var KEY$2 = "fogcity.hidden.v1";
 	var MAX = 200;
 	/** A name is kept and matched by its first this many characters (the servers allow 24 at most). */
 	var NAME_MAX = 40;
@@ -108934,7 +109062,7 @@ var FogCityDriveCore = (function(exports) {
 	function load() {
 		if (entries) return entries;
 		try {
-			const kept = JSON.parse(store()?.getItem(KEY$1) ?? "[]");
+			const kept = JSON.parse(store()?.getItem(KEY$2) ?? "[]");
 			entries = Array.isArray(kept) ? kept.filter(valid).slice(0, MAX) : [];
 		} catch {
 			entries = [];
@@ -112177,7 +112305,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 		const keptNow = () => options.storage?.snapshot ? options.storage.snapshot() : { ...kept };
 		const meter = createTaximeter(storage);
-		const records = createRaceRecords(storage), openingPrize = createOpeningPrize(storage), daxIntro = createDaxIntro(storage);
+		const records = createRaceRecords(storage), openingPrize = createOpeningPrize(storage), daxIntro = createDaxIntro(harness ? null : storage);
 		const openingPays = options.openingPays ?? true;
 		const levelNow = () => raceLevel(course, false);
 		/** race/index.js say: a caption, for as long as the game shows it; Dax's with the line under his name the first times. */
@@ -121855,7 +121983,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/progress/store.mjs
-	var KEY = "fog-city-progress.v1";
+	var KEY$1 = "fog-city-progress.v1";
 	var UNLOCKS_KEY = "fog-city-unlocks.v1";
 	/**
 	* The owner's switches (CHANGE.md lists them), built with these defaults:
@@ -121988,7 +122116,7 @@ var FogCityDriveCore = (function(exports) {
 			if (!storage) return;
 			let text = null;
 			try {
-				text = storage.getItem(KEY);
+				text = storage.getItem(KEY$1);
 			} catch {
 				writable = false;
 				return;
@@ -122018,7 +122146,7 @@ var FogCityDriveCore = (function(exports) {
 		function save() {
 			if (!writable) return false;
 			try {
-				storage.setItem(KEY, JSON.stringify(data));
+				storage.setItem(KEY$1, JSON.stringify(data));
 				return true;
 			} catch {
 				writable = false;
@@ -126188,14 +126316,16 @@ var FogCityDriveCore = (function(exports) {
 	/** What a clip is called in the stand-in (clipUrl's answer): the host and the line. */
 	var CLIP = "bayfm:";
 	/**
-	* An audio context that makes no sound and remembers each thing asked of it: the two gains' levels
-	* (the first gain made is the music's, as radio.js makes it before the host makes the voice's), each
+	* An audio context that makes no sound and remembers each thing asked of it: the gains' levels, each
+	* named in the order made (`gains`, the last name for any after: the music's first, as radio.js makes
+	* it before the host makes the voice's; today's radio.js makes its step back under a line and its
+	* song's trim between them, so its test names those too), each
 	* buffer source started, stopped or played out, on a clock that runs only while the context does.
 	* `seconds` ({ [host]: { [line id]: seconds } }): the recordings there are and their decoded lengths;
 	* a recording's URL names its host's folder and the line (`<anything>/<host>/<line id>[.mp3]`).
 	* Also used by visionos/tests/bay-fm.spec-node.mjs to run the game's own radio.js on.
 	*/
-	function createStandInAudio(seconds = {}) {
+	function createStandInAudio(seconds = {}, { gains: names = ["music", "voice"] } = {}) {
 		let now = 0, running = true, gains = 0, sources = 0;
 		const calls = [], playing = /* @__PURE__ */ new Set();
 		const param = (node, initial) => {
@@ -126246,7 +126376,9 @@ var FogCityDriveCore = (function(exports) {
 			};
 		};
 		const plain = () => ({
-			connect() {},
+			connect(to) {
+				return to;
+			},
 			disconnect() {}
 		});
 		const context = {
@@ -126257,7 +126389,7 @@ var FogCityDriveCore = (function(exports) {
 				return running ? "running" : "suspended";
 			},
 			createGain: () => ({
-				gain: param(++gains === 1 ? "music" : "voice", 1),
+				gain: param(names[Math.min(gains++, names.length - 1)], 1),
 				...plain()
 			}),
 			createMediaElementSource: plain,
@@ -126391,7 +126523,7 @@ var FogCityDriveCore = (function(exports) {
 			generalCursor
 		});
 		let line = null, lines = 0;
-		const host = createRadioHost(context, {}, gain, player, guide, () => hostOn && !isMuted() && !hidden && !budget?.onFoot, {
+		const host = createRadioHost(context, {}, gain, () => player, guide, () => hostOn && !isMuted() && !hidden && !budget?.onFoot, {
 			clipUrl,
 			host: BAY_FM_HOST_IDS.includes(firstHost) ? firstHost : BAY_FM_HOST_IDS[0],
 			budget,
@@ -144974,7 +145106,8 @@ var FogCityDriveCore = (function(exports) {
 	]);
 	/**
 	* The kite fliers as view.js createKites makes them, among the crowd's guests: on `ground` (main.js
-	* `ground`) at their spots, facing a little west of north, still, watching their kites.
+	* `ground`) at their spots, facing a little west of north, still, watching their kites; people the
+	* crowd's tumble can knock over, as today's game marks them.
 	*/
 	function trailFliers(ground) {
 		return TRAIL_KITES.spots.map(([x, z], i) => {
@@ -144988,7 +145121,8 @@ var FogCityDriveCore = (function(exports) {
 				v: 0,
 				visible: true,
 				activity: "watching",
-				role: "kite flier"
+				role: "kite flier",
+				knockable: true
 			};
 		});
 	}
@@ -148074,13 +148208,51 @@ var FogCityDriveCore = (function(exports) {
 		/** The pan inside the cab (the bonnet view: the seat this app drives from). */
 		inCarPan: .6
 	});
-	Object.freeze([...KERB_CLIPS, ...CRASH_CLIPS]);
+	/** The recorded clips a 'sound' event's layers name (the game's public/audio/<clip>.mp3). */
 	/**
-	* The one kind of strike the game has no recording for: a light thing going over (a street sign,
-	* a cone), which voices.js synthesises alone (RECIPES.cone). Its sound changes with the speed of
+	* The strikes today's game plays from its sound bank's own recordings (voices.js `direct`, since the
+	* bank came in on Dec 24: `event.kind === 'cone' || event.kind === 'splash' || (event.kind === 'landing'
+	* && event.level >= .6)`): a light thing going over, the bay's splash and a hard landing, the clip named
+	* as the kind, at the strike's gain, a harder one a little lower, a real jump's thud under a landing
+	* (kerb-sounds.mjs jumpThud). The synthesised recipe under each plays at 0.12 in the game; here, as
+	* under the kerb and crash recordings, it is left out.
+	*/
+	var DIRECT_SOUND = Object.freeze({
+		kinds: Object.freeze(["cone", "splash"]),
+		landing: .6,
+		rate: 1.06,
+		fall: .12,
+		synth: .12
+	});
+	var DIRECT_CLIPS = Object.freeze([
+		"landing",
+		"cone",
+		"splash"
+	]);
+	/** voices.js: the plan for a strike the bank has a recording of, or null. */
+	function directPlan(event) {
+		return DIRECT_SOUND.kinds.includes(event.kind) || event.kind === "landing" && event.level >= DIRECT_SOUND.landing ? {
+			layers: [{
+				clip: event.kind,
+				gain: event.gain ?? event.level,
+				rate: DIRECT_SOUND.rate - DIRECT_SOUND.fall * event.level,
+				delay: 0
+			}, ...jumpThud(event)],
+			synth: DIRECT_SOUND.synth
+		} : null;
+	}
+	Object.freeze([
+		...KERB_CLIPS,
+		...CRASH_CLIPS,
+		...DIRECT_CLIPS
+	]);
+	/**
+	* A light thing going over (a street sign, a cone) as voices.js synthesises it (RECIPES.cone): since
+	* the sound bank the game plays the bank's recorded 'cone' for it (DIRECT_SOUND) and this recipe only
+	* until the bank has loaded, quietly under the recording after. Its sound changes with the speed of
 	* the strike in `steps` steps, `Math.round(4 * s)` with `s = clamp01(e.speed / 12)` (the count of
 	* its skitter grains); visionos/tools/capture-contact-synth.mjs renders the game's own recipe
-	* once for each step, and a 'sound' event names the step's clip.
+	* once for each step. No 'sound' event names those renders now: the scene keeps them as rendered.
 	*/
 	var SYNTH_SPEED = 12;
 	var SYNTH_STEPS = 4;
@@ -150575,12 +150747,13 @@ var FogCityDriveCore = (function(exports) {
 		}
 		/**
 		* One impact (impacts.mjs) as the game's voice plays it from the driver's seat (voices.js voice):
-		* the recorded layers of kerb-sounds.mjs or crash-sounds.mjs, each at the gain the listener hears
-		* before the master. The kind with no recording (a sign or a cone going over) plays the game's
-		* synthesised recipe as rendered for the strike's speed (CONTACT_SYNTH), at the voice's level.
+		* the sound bank's own recording for a sign or cone going over, a splash or a hard landing
+		* (DIRECT_SOUND), else the recorded layers of kerb-sounds.mjs or crash-sounds.mjs, each at the gain
+		* the listener hears before the master. Only a voice the bank has not loaded yet plays the
+		* synthesised recipe alone in the game (CONTACT_SYNTH's renders: the knock's steps).
 		*/
 		function contactSound(event) {
-			const plan = kerbPlan(event, strikes) ?? crashPlan(event, strikes);
+			const plan = directPlan(event) ?? kerbPlan(event, strikes) ?? crashPlan(event, strikes);
 			if (plan) strikes++;
 			const kindGain = CONTACT_VOICE.kindGain[event.kind] ?? CONTACT_VOICE.otherGain;
 			const heard = clamp(event.gain ?? event.level, 0, 1);
@@ -150589,16 +150762,12 @@ var FogCityDriveCore = (function(exports) {
 				gain: l.gain / Math.max(CONTACT_VOICE.minLevel, heard) * heard * kindGain,
 				rate: l.rate,
 				delay: l.delay
-			})) : event.kind === CONTACT_SYNTH.kind && heard > 0 ? [{
-				clip: CONTACT_SYNTH.clip(CONTACT_SYNTH.step(event.speed)),
-				gain: heard * kindGain,
-				rate: 1,
-				delay: 0
-			}] : [];
+			})) : [];
 			return {
 				type: "sound",
 				kind: event.kind,
 				...event.sub ? { sub: event.sub } : {},
+				...event.jump ? { jump: true } : {},
 				level: event.level,
 				gain: event.gain,
 				speed: event.speed,
@@ -151122,21 +151291,16 @@ var FogCityDriveCore = (function(exports) {
 				heading: entry.heading
 			});
 			events.push({
-				type: "sound",
-				kind: "splash",
-				level: SPLASH.level,
-				speed: SPLASH.speed,
-				x: entry.x,
-				y: entry.y,
-				z: entry.z,
-				pan: 0,
-				behind: false,
-				layers: [{
-					clip: SPLASH.clip,
-					gain: SPLASH.level,
-					rate: 1,
-					delay: 0
-				}]
+				...contactSound({
+					kind: SPLASH.kind,
+					level: SPLASH.level,
+					speed: SPLASH.speed,
+					x: entry.x,
+					z: entry.z,
+					pan: 0,
+					behind: false
+				}),
+				y: entry.y
 			});
 			return true;
 		}
@@ -152880,6 +153044,22 @@ var FogCityDriveCore = (function(exports) {
 		return samples;
 	}
 	//#endregion
+	//#region waterfront/bay-fm/first-song.mjs
+	var KEY = "bayFmFirstSong";
+	function firstSong(titles, { random = Math.random, storage } = {}) {
+		let store = storage, last = -1;
+		try {
+			store ??= globalThis.localStorage;
+			last = titles.indexOf(store.getItem(KEY));
+		} catch {}
+		const others = titles.map((_, i) => i).filter((i) => i !== last);
+		const index = others[Math.min(others.length - 1, Math.floor(random() * others.length))] ?? 0;
+		try {
+			store.setItem(KEY, titles[index]);
+		} catch {}
+		return index;
+	}
+	//#endregion
 	//#region visionos/core/bridge.mjs
 	/** tick() modes. `driver`: the game's race test driver at the wheel (the unattended drive). */
 	var MODES = Object.freeze({
@@ -153103,7 +153283,7 @@ var FogCityDriveCore = (function(exports) {
 			/**
 			* The boarding after the last tick (drive-core.mjs boardingPacked; core/boarding.mjs
 			* BOARDING_ROW): the body (its place in the record's bodies), the motion (1 board, 2 alight,
-			* 3 vault, 4 vault-out), its time (s), how many joints follow, then each joint of the rider's
+			* 3 door-in, 4 door-out: the open taxi's own door), its time (s), how many joints follow, then each joint of the rider's
 			* skin: position, turn (x, y, z, w) and scale in its parent's frame, the top joint in the cab's
 			* sprung body's frame. Empty while no one is getting in or out.
 			*/
@@ -153347,6 +153527,19 @@ var FogCityDriveCore = (function(exports) {
 			* (n 1..3, as a count event's n) or Go (n 0).
 			*/
 			chime: (n, rate) => Array.from(startChime(n > 0 ? start_cues_default.countdown[Math.min(n, start_cues_default.countdown.length) - 1].cue : start_cues_default.go.cue, rate)),
+			/**
+			* The song a new drive starts Bay FM on, as the game's radio picks it (radio.js
+			* `firstSong(broadcasts.map(([title]) => title))`, bay-fm/first-song.mjs): `titles` the playlist's
+			* titles in its order, `last` the title the last visit started on (the device's "bayFmFirstSong";
+			* "" for none), `r` the random number in [0, 1). The app keeps the chosen title itself.
+			*/
+			firstSong: (titles, last, r) => firstSong(Array.from(titles, String), {
+				random: () => r,
+				storage: {
+					getItem: () => last,
+					setItem() {}
+				}
+			}),
 			recover: () => {
 				core.recover(true);
 				return pack(core.frame());

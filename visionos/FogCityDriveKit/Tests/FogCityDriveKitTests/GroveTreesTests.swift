@@ -16,6 +16,8 @@ final class GroveTreesTests: XCTestCase {
         var trees: [[Double]]
         var species: [String]
         var steps: [[Any]]
+        /// Why there is no walk through the park (the drive reaches none of it), or nil.
+        var skipped: String?
     }
 
     private func reference() throws -> Reference {
@@ -25,12 +27,14 @@ final class GroveTreesTests: XCTestCase {
         let trees = try XCTUnwrap(json["trees"] as? [[Double]])
         let species = try XCTUnwrap(json["species"] as? [String])
         let steps = try XCTUnwrap(json["steps"] as? [[Any]])
-        return Reference(rule: rule, trees: trees, species: species, steps: steps)
+        let skipped: String? = json["skipped"] as? String
+        return Reference(rule: rule, trees: trees, species: species, steps: steps, skipped: skipped)
     }
 
     func testThePickerReplaysTheGamesOwnGroves() throws {
         let ref = try reference()
         XCTAssertEqual(ref.rule, NearTreesRecord.Groves.Rule(), "groves.js: 34 m full, 150 m light, the fill within 90 m (the thin conifers' within 150 m), bucketed each 8 m or second")
+        if let why = ref.skipped { throw XCTSkip(why) }
         XCTAssertEqual(ref.species.count, ref.trees.count)
         var trees: [(x: Double, centre: Double, z: Double, fill: Bool, species: String)] = []
         for (i, t) in ref.trees.enumerated() { trees.append((x: t[0], centre: t[1], z: t[2], fill: t[3] != 0, species: ref.species[i])) }

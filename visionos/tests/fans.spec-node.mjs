@@ -196,7 +196,8 @@ test('through the bridge, the bundle cheers with the module\'s numbers', () => {
   const info = JSON.parse(bridge.fans());
   assert.deepEqual(info.row, { head: FAN_HEAD, body: FAN_BODY, joints: FAN_JOINTS.map(([name, size]) => ({ name, size })), size: FAN_ROW });
   assert.equal(info.palette.length, record.colours.length);
-  assert.deepEqual(info.view, FAN_VIEW.full);
+  // (the app draws every fan as a figure, so it is told the budget and the reach, not the skinned bodies' reach)
+  assert.deepEqual(info.view, { budget: FAN_VIEW.full.budget, reach: FAN_VIEW.full.reach });
   const mine = createDriveCore(json);
   mine.furnish(sceneryText);
   mine.cheer(recordText);

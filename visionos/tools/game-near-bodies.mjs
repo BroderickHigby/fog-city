@@ -74,7 +74,9 @@ export async function gameNearBodies() {
  * as the crowd's compacted body does.
  */
 export function gameNearMaker({ kinds, bank, runners }) {
-  const made = (k) => oneDraw(new PlayerBodies({ scene: k.gltf.scene, animations: k.clips }, false,
+  // (today's PlayerBodies takes the crowd's shared prototype, crowd-prototypes.mjs: the parsed body and
+  // its release, never freed here)
+  const made = (k) => oneDraw(new PlayerBodies({ gltf: { scene: k.gltf.scene, animations: k.clips }, release: () => false }, false,
     { scene: sprintNote(k.sprintSpeed), animations: [] }, [], false));
   return { bank, make: () => kinds.map(made), makeRunners: () => runners.kinds.map(made) };
 }

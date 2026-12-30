@@ -49,7 +49,8 @@ test('every building of the slice wears one of the game facade looks the capture
   assert.deepEqual(styles.map((s) => s.id), record.styles.map((s) => s.id));
   assert.deepEqual(folds, record.folds);
   const all = [...characterized.values()].flat().flatMap((m) => m.buildings);
-  assert.equal(all.length, 42426);
+  // (the slice's buildings: since the ride after the race goes to Fort Point, none of Golden Gate Park's side of town)
+  assert.equal(all.length, 14810);
   const byId = new Map(record.styles.map((s) => [s.id, s]));
   let wall = 0;
   for (const b of all) {
@@ -128,10 +129,13 @@ test("each look's pictures are a whole number of the game's window cells, read b
       assert.deepEqual([glow.width, glow.height, mr.width, mr.height], [piece.width / 2, piece.height / 2, piece.width / 2, piece.height / 2]);
       assert.ok(Math.abs(piece.width / piece.w - FACADE_PPM) < 0.2 && Math.abs(piece.height / piece.h - FACADE_PPM) < 0.25);
       // normals face out of the wall; the glass is smoother than the wall; no metal outside modern frames
-      let out = 0, smooth = 0, rough = 0, metal = 0;
-      for (let i = 0; i < normal.px.length; i += 3) if (normal.px[i + 2] > 200) out++;
+      let out = 0, into = 0, smooth = 0, rough = 0, metal = 0;
+      for (let i = 0; i < normal.px.length; i += 3) { if (normal.px[i + 2] > 200) out++; if (normal.px[i + 2] < 120) into++; }
       for (let i = 0; i < mr.px.length; i += 3) { if (mr.px[i + 1] < 80) smooth++; if (mr.px[i + 1] > 120) rough++; metal = Math.max(metal, mr.px[i + 2]); }
-      assert.ok(out / (normal.px.length / 3) > 0.97, `${s.id} ${part}: normals out of the wall`);
+      // (today's kit sets its windows into the wall: a reveal's sides and a frame's fins face sideways, up to an eighth of a
+      // tower's glass wall; nothing faces into the wall)
+      assert.ok(out / (normal.px.length / 3) > 0.85, `${s.id} ${part}: normals out of the wall (${(out / (normal.px.length / 3)).toFixed(3)})`);
+      assert.equal(into, 0, `${s.id} ${part}: no normal into the wall`);
       // (the glass is 0.13 to 0.25 rough; the walls are the kit's, rough but for deco's glazed terracotta)
       const share = smooth / (mr.px.length / 3);
       assert.ok(share >= piece.stats.glassShare - 0.08, `${s.id} ${part}: smooth share ${share} vs glass ${piece.stats.glassShare}`);
@@ -148,10 +152,11 @@ test("each look's pictures are a whole number of the game's window cells, read b
       }
     }
   }
-  // the towers' glass reads lighter than the homes' walls are dark: glass over most of a curtain wall
+  // the towers' glass reads lighter than the homes' walls are dark: glass over most of a high tower's curtain wall and about half
+  // of a mid-rise's (today's kit sets the panes in frames and reveals), under a third of a home's wall
   const curtain = record.styles.filter((s) => s.layer === 'curtain'), homes = record.styles.filter((s) => s.layer === 'stucco' || s.layer === 'lap');
-  for (const s of curtain) assert.ok(s.pieces.upper.stats.glassShare > 0.6);
-  for (const s of homes) assert.ok(s.pieces.upper.stats.glassShare < 0.35);
+  for (const s of curtain) assert.ok(s.pieces.upper.stats.glassShare > (/-high-/.test(s.id) ? 0.6 : 0.45), `${s.id}: glass ${s.pieces.upper.stats.glassShare}`);
+  for (const s of homes) assert.ok(s.pieces.upper.stats.glassShare < 0.35, `${s.id}: glass ${s.pieces.upper.stats.glassShare}`);
 });
 
 test("the city's walls wear the looks at each building's own window cells, tinted at or under one, with the pictures the record names", async (t) => {

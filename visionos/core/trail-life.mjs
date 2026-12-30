@@ -56,7 +56,8 @@ export const TRAIL_KITE_POINTS = 3;
 
 /**
  * The kite fliers as view.js createKites makes them, among the crowd's guests: on `ground` (main.js
- * `ground`) at their spots, facing a little west of north, still, watching their kites.
+ * `ground`) at their spots, facing a little west of north, still, watching their kites; people the
+ * crowd's tumble can knock over, as today's game marks them.
  */
 export function trailFliers(ground) {
   return TRAIL_KITES.spots.map(([x, z], i) => {
@@ -71,6 +72,9 @@ export function trailFliers(ground) {
         visible: true,
         activity: 'watching',
         role: 'kite flier',
+        // (a person of another module the crowd's tumble may knock over, promenade/tumble.mjs; crowd.mjs
+        // takes none without it)
+        knockable: true,
       };
     return person;
   });

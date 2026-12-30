@@ -11,7 +11,7 @@
 // The glue below is radio.js's and main.js's, line for line where it can be
 // (visionos/tests/drift-guard.spec-node.mjs holds it to theirs):
 //   radio.js:   const guide = createCityGuide({ places: guideScript.places, general: guideScript.general, generalCursor });
-//               createRadioHost(context, bus, gain, player, guide, () => hostOn && !blocked && !isMuted() && !document.hidden && !budget?.onFoot,
+//               createRadioHost(context, bus, gain, () => player, guide, () => hostOn && !blocked && !isMuted() && !document.hidden && !budget?.onFoot,
 //                 { clipUrl, ..., host: savedBayFmHost(), budget, musicOn: () => enabled && !blocked, onLine: line => { ...setItem('bayFmGuideCursor', ...) } })
 //   grid.js:    createVoiceBudget({ clock: () => audioContext.currentTime })
 //   main.js:    if (mode !== 'intro' && !race.launching() && !lineOnAir && (audioContext?.currentTime ?? 0) - lineEndedAt > 8) radio?.update({x:car.x, z:car.z, driving:mode !== 'flight' && !walking.player && !missionOn, weather});
@@ -37,14 +37,16 @@ export const BAY_FM_GENERAL = Object.freeze(guideScript.general.map((line) => li
 const CLIP = 'bayfm:';
 
 /**
- * An audio context that makes no sound and remembers each thing asked of it: the two gains' levels
- * (the first gain made is the music's, as radio.js makes it before the host makes the voice's), each
+ * An audio context that makes no sound and remembers each thing asked of it: the gains' levels, each
+ * named in the order made (`gains`, the last name for any after: the music's first, as radio.js makes
+ * it before the host makes the voice's; today's radio.js makes its step back under a line and its
+ * song's trim between them, so its test names those too), each
  * buffer source started, stopped or played out, on a clock that runs only while the context does.
  * `seconds` ({ [host]: { [line id]: seconds } }): the recordings there are and their decoded lengths;
  * a recording's URL names its host's folder and the line (`<anything>/<host>/<line id>[.mp3]`).
  * Also used by visionos/tests/bay-fm.spec-node.mjs to run the game's own radio.js on.
  */
-export function createStandInAudio(seconds = {}) {
+export function createStandInAudio(seconds = {}, { gains: names = ['music', 'voice'] } = {}) {
   let now = 0, running = true, gains = 0, sources = 0;
   const calls = [], playing = new Set();
   // (an AudioParam: its value set now, a target approached from a time with a time constant, a
@@ -60,11 +62,12 @@ export function createStandInAudio(seconds = {}) {
       cancelScheduledValues(at) { calls.push({ node, call: 'cancel', at }); },
     };
   };
-  const plain = () => ({ connect() {}, disconnect() {} });
+  // (connect hands back what it fed, as Web Audio's does: `gain.connect(step).connect(trim).connect(bus)`)
+  const plain = () => ({ connect(to) { return to; }, disconnect() {} });
   const context = {
     get currentTime() { return now; },
     get state() { return running ? 'running' : 'suspended'; },
-    createGain: () => ({ gain: param(++gains === 1 ? 'music' : 'voice', 1), ...plain() }),
+    createGain: () => ({ gain: param(names[Math.min(gains++, names.length - 1)], 1), ...plain() }),
     createMediaElementSource: plain,
     createBufferSource() {
       const source = {
@@ -151,7 +154,7 @@ export function createBayFm({ seconds = {}, store, host: firstHost = BAY_FM_HOST
   try { generalCursor = Number(store?.getItem(BAY_FM.cursorKey)) || 0; } catch { /* Storage is optional. */ }
   const guide = createCityGuide({ places: guideScript.places, general: guideScript.general, generalCursor });
   let line = null, lines = 0;
-  const host = createRadioHost(context, {}, gain, player, guide,
+  const host = createRadioHost(context, {}, gain, () => player, guide,
     () => hostOn && !blocked && !isMuted() && !hidden && !budget?.onFoot,
     { clipUrl, host: BAY_FM_HOST_IDS.includes(firstHost) ? firstHost : BAY_FM_HOST_IDS[0], budget, musicOn: () => enabled && !blocked, onLine: (next) => {
       // Continue the general rotation across page reloads and short rides.

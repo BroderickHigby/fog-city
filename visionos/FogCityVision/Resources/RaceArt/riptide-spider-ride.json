@@ -5,22 +5,22 @@
  "source": "waterfront/assets/cab/riptide-spider.glb",
  "inputs": {
   "waterfront/assets/cab/riptide-spider.glb": "78b8e9b6bd0033329371ed77183f9f0ed24d34ca8ce935277d7a77d39ad465dd",
-  "waterfront/vehicle.js createCab": "183ffc34351d4fea8bf554c343e7c515b13a92f204b0c6419bf315ab141ed0b1",
+  "waterfront/vehicle.js createCab": "c5dbcb5eac1541badb4864854352868d470cf0015e469181460a7614bd2926de",
   "waterfront/vehicle.js SPORTS_RIDES.riptide-spider": "07b2a5f50473fa6b542e19bcd07d4dadbe903e93b79502d579a1e962ec6c3b18",
   "waterfront/taxi-lighting/index.js": "f1ef2ee379f174a4b734846a0dd537df61a2745802144d2efc538f255dca4cbe",
   "waterfront/taxi-lighting/sign.js": "109d77803afae80a74efc07fb44d0e6ecbf0059ef41b200235858eae2d65c396",
   "waterfront/taxi-lighting/lens.js": "a890273dc706692e80ec12e68fe0580270a5d365bfe5b65c2bef3b1de6e51b85",
   "waterfront/taxi-lighting/glow.js": "87904e1387fe82c07f74cb709c61b63387c0598d534f5e73410b0f5587a4d379",
-  "waterfront/taxi-lighting/conditions.mjs": "0a2eb0b03f911c1c969ce9af039a2726c8b87d005b9de525c89446a700391aeb",
+  "waterfront/taxi-lighting/conditions.mjs": "835e311d4c4595633fc33d4a654c66bec460332c94d276e8497e843cba251940",
   "waterfront/cab-glass.js": "f90f55b1d04c985a9b2551c390c91178fcd6fd83bf91bfe33c5dd62636f3d279",
   "weather": "clear",
-  "visionos/tools/capture-game-cabs.mjs": "036fb72b25112687a3784aca4a80c2dbfde66e66aa90501dd9ae48220f830554",
+  "visionos/tools/capture-game-cabs.mjs": "18c350dd1ba5e3f26e7c8b10df75ddd39d39e6c297ed3a32f4551173690f91ce",
   "visionos/tools/game-cabs-entry.mjs": "16a53ef1ad22459e955bfdf627aa1ed3f8ce066357abd58d7d5c459c5f7fcb9f"
  },
  "model": {
   "file": "riptide-spider-ride.glb",
-  "sha256": "bcd7057108ac2b191d3b7d40d1dd0c6ee473c2bc03d55c5361940ce4b91acf57",
-  "bytes": 4614260
+  "sha256": "de703531633eabef4c1dbf1cdae2a7953ac8c28b22e464a3737909e04e899c9e",
+  "bytes": 4614252
  },
  "ride": "Riptide Spider",
  "convertible": true,

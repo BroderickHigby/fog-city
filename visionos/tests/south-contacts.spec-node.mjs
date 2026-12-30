@@ -121,8 +121,9 @@ test('a lamp post of the south waterfront stops a slow car and goes over under a
   const roll = (speed) => core.placeCar({ ...grid, y: core.ground(grid.x, grid.z), speed });
   const drive = (ticks, throttle) => { const events = []; for (let t = 0; t < ticks; t++) { core.step({ throttle, steer: 0 }); events.push(...core.takeEvents()); } return events; };
   assert.equal(PROP_SPECS.lamp.breakSpeed, 6);
+  // (rolling on at 4.5 m/s off the throttle: today's cab gathers past the post's break speed in 10 m even at a tenth of throttle)
   roll(4.5);
-  let events = drive(360, 0.1);
+  let events = drive(360, 0);
   assert.ok(!events.some((e) => e.type === 'topple'), 'still standing under its break speed');
   assert.ok(along() < 10 - CAR.halfLength + 0.5, `the car is held short of it (${along().toFixed(2)} m on)`);
   roll(14);

@@ -624,6 +624,17 @@ public final class DriveCore {
         call("chime", [n, rate]) { ($0?.toArray() as? [NSNumber])?.map { $0.floatValue } ?? [] }
     }
 
+    /// The song a new drive starts Bay FM on, as the game's radio picks it (bay-fm/first-song.mjs):
+    /// a random one (`random` in [0, 1)), never the one the last visit started on (`last`, the title
+    /// the device keeps under the game's "bayFmFirstSong"). An index into `titles`.
+    public func firstSong(titles: [String], last: String?, random: Double) -> Int {
+        guard !titles.isEmpty else { return 0 }
+        let lastTitle: String = last ?? ""
+        let picked = number("firstSong", [titles, lastTitle, random])
+        guard picked.isFinite else { return 0 }
+        return min(max(0, Int(picked)), titles.count - 1)
+    }
+
     /// A taxi shift from the start of the drive: the web game's fares (its dispatch, taximeter and
     /// riders, visionos/core/fare-session.mjs) over the course's streets, with whoever drives. The
     /// assisted driver asks for its own rides and drives them; driving by hand, requestFare() asks.

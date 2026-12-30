@@ -788,6 +788,14 @@ test("the parked cars' models are the game's fleet at its tiers, in the parked f
   const core = createDriveCore(sliceText);
   const info = core.parkedInfo();
   assert.equal(parked.cars, info.cars.length);
+  // (parked-share.mjs PARKED_LEVEL: the game parks no cars today (owner, 2026-12-25), so the drive has none to draw: no
+  // models, and nothing of their load to weigh; kerb-cars.spec-node.mjs and parked.spec-node.mjs wait the same way)
+  const { PARKED_LEVEL } = await import('../../waterfront/parked-share.mjs');
+  if (PARKED_LEVEL === 0) {
+    assert.equal(info.cars.length, 0, 'the game parks no cars today, nor does the drive');
+    assert.deepEqual(Object.keys(parked.models), []);
+    return;
+  }
   assert.deepEqual(parked.view, { drawM: PARKED_VIEW.drawM, stepM: PARKED_VIEW.stepM, shadeM: PARKED_VIEW.shadeM, edges: [...PARKED_VIEW.edges], hysteresis: [...PARKED_VIEW.hysteresis] });
   assert.deepEqual(Object.keys(parked.models), [...new Set(info.cars.map((c) => c.model))].sort(), 'a model for every family parked along the drive');
   // (family-models.js: which families have near and far files of their own; the exporter goes by the files)

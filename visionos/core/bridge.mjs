@@ -5,6 +5,7 @@ import { COURSE_MENU } from './race-session.mjs';
 import { BUMP_DRAWINGS } from './bump-meter.mjs';
 import { crowdDigest } from '../../waterfront/promenade/crowd.mjs';
 import { startChime } from '../../waterfront/race/start-chime.mjs';
+import { firstSong } from '../../waterfront/bay-fm/first-song.mjs';
 import cues from '../../waterfront/race/start-cues.json' with { type: 'json' };
 
 /** tick() modes. `driver`: the game's race test driver at the wheel (the unattended drive). */
@@ -155,7 +156,7 @@ export function createBridge(sliceText, options = {}) {
     /**
      * The boarding after the last tick (drive-core.mjs boardingPacked; core/boarding.mjs
      * BOARDING_ROW): the body (its place in the record's bodies), the motion (1 board, 2 alight,
-     * 3 vault, 4 vault-out), its time (s), how many joints follow, then each joint of the rider's
+     * 3 door-in, 4 door-out: the open taxi's own door), its time (s), how many joints follow, then each joint of the rider's
      * skin: position, turn (x, y, z, w) and scale in its parent's frame, the top joint in the cab's
      * sprung body's frame. Empty while no one is getting in or out.
      */
@@ -388,6 +389,13 @@ export function createBridge(sliceText, options = {}) {
      * (n 1..3, as a count event's n) or Go (n 0).
      */
     chime: (n, rate) => Array.from(startChime(n > 0 ? cues.countdown[Math.min(n, cues.countdown.length) - 1].cue : cues.go.cue, rate)),
+    /**
+     * The song a new drive starts Bay FM on, as the game's radio picks it (radio.js
+     * `firstSong(broadcasts.map(([title]) => title))`, bay-fm/first-song.mjs): `titles` the playlist's
+     * titles in its order, `last` the title the last visit started on (the device's "bayFmFirstSong";
+     * "" for none), `r` the random number in [0, 1). The app keeps the chosen title itself.
+     */
+    firstSong: (titles, last, r) => firstSong(Array.from(titles, String), { random: () => r, storage: { getItem: () => last, setItem() {} } }),
     recover: () => { core.recover(true); return pack(core.frame()); },
     /**
      * A taxi shift from the start of the drive (drive-core.mjs startShift): the game's fares over

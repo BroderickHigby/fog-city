@@ -256,7 +256,8 @@ test('the bundle the app runs has the traffic too: in a bare JavaScript context 
   // (the bounds were set on a machine this one may be slower than: jitless-pace.mjs)
   const slow = slowness(out.pace);
   console.log(`jitless, a minute's drive from the grid: without traffic ${line(out.without)}; with it (${out.with.most} cars stepped at most) ${line(out.with)} (bounds scaled by ${slow.toFixed(2)} for this machine's pace)`);
-  assert.ok(out.with.most >= AMBIENT_CARS - 2, `${out.with.most} cars stepped`);
+  // (main.js keeps eight cars round the player, slice-traffic.mjs TRAFFIC_OPTIONS, where the module's default is AMBIENT_CARS)
+  assert.ok(out.with.most >= TRAFFIC_OPTIONS.ambientCars - 2, `${out.with.most} cars stepped`);
   // (my own bound, a third of a 60 Hz tick on the machine it was set on; the headset's cost is a thing to measure there)
   assert.ok(out.with.median < 6 * slow, `median tick ${out.with.median} ms`);
   assert.ok(out.with.p99 < 14 * slow, `p99 tick ${out.with.p99} ms`);
@@ -435,7 +436,8 @@ test('the opening race keeps the street\'s traffic off its course as the game\'s
   }
   assert.ok(crossed && ended !== null, 'the race ran to its end');
   assert.ok(longest <= 31, `a traffic car was on the race's street for ${longest} ticks`);
-  assert.ok(hiddenMost >= 10, `${hiddenMost} cars stood aside at once`);
+  // (today's page keeps eight cars round the player, TRAFFIC_OPTIONS: two or more of them stand aside at once)
+  assert.ok(hiddenMost >= 2, `${hiddenMost} cars stood aside at once`);
   assert.equal(struck, 0, 'the race struck no traffic car');
   for (const v of core.traffic.vehicles) assert.ok(v.gone || Math.abs(v.state.x) < 5e4, `${v.id} is on a street again`);
   // (a race left half way: a new drive has every car on its own street again, as a new core's)

@@ -40,8 +40,8 @@ function gameViews(kept = {}) {
  * asked its prompt (the resetTap), and holds the core to them. Returns what was seen.
  */
 function hold(core, views, steps, tapped) {
-  const seen = { shown: {}, tips: 0, ticks: 0, recovers: [], stores: [], words: new Map(), putBackAt: [] };
-  let asked = 0;
+  const seen = { shown: {}, tips: 0, ticks: 0, recovers: [], quiet: [], stores: [], words: new Map(), putBackAt: [] };
+  let asked = 0, wasShown = false;
   for (const [ticks, method, input] of steps) {
     for (let i = 0; i < ticks; i++) {
       const before = tapped.count;
@@ -49,12 +49,16 @@ function hold(core, views, steps, tapped) {
       const t = seen.ticks++;
       const events = core.takeEvents();
       for (const e of events) {
-        if (e.type === 'store') seen.stores.push([e.key, e.text]);
+        // (the prompt's own record; a race also keeps today's game's record that Dax has been met, race/story.js)
+        if (e.type === 'store' && e.key === RESET_HINT.key) seen.stores.push([e.key, e.text]);
         if (e.type === 'recover') seen.recovers.push(t);
+        // (a put-back with no prompt showing: main.js counts down unseen while Ride Along's driver has the wheel, `driving` false)
+        if (e.type === 'recover' && !wasShown) seen.quiet.push([t, method]);
       }
       // (asked once a tick it drives, as main.js does; not on a tick the core only puts the car back)
       if (tapped.count > before) asked++;
       const info = views.keys.view.info();
+      wasShown = Boolean(info.shown);
       assert.equal(f.resetHint, RESET_REASONS[info.reason] ?? 0, `tick ${t}: why the prompt shows`);
       assert.equal(f.resetTip, info.tip ? 1 : 0, `tick ${t}: the tip`);
       const words = core.resetHintWords();
@@ -94,17 +98,41 @@ test('along the representative drive the prompt is the game\'s own view\'s on ev
   process.stdout.write(`# reset prompt: ${seen.ticks} ticks, shown ${JSON.stringify(seen.shown)} ticks, ${seen.tips} with the tip; put back at ${seen.recovers.join(', ')}; lines: ${JSON.stringify(lines)}\n`);
   assert.ok(seen.asked > 0.95 * seen.ticks, 'the prompt is asked on the ticks that drive');
   assert.ok(seen.shown.off > 60, 'leaving the course says so, and how long before the car is put back');
-  assert.ok(seen.shown.flip > 0, 'a car on its side says so');
+  // (today's faster cab meets the promenade's wall head on and never rolls on this drive: the next test tips it over)
   assert.ok(seen.recovers.length >= 2, 'the put-backs the prompt counts down to');
-  assert.deepEqual(seen.putBackAt, seen.recovers, 'the car is put back as the prompt\'s count runs out');
+  // (leaving the course across the plaza, the count runs out and the car is put back; driven off again, Ride Along's
+  // driver takes the wheel with the count still going, the prompt hidden as main.js hides it, and it runs out unseen)
+  assert.ok(seen.quiet.every(([, method]) => method === 'stepAssist'), `a put-back without a prompt only under Ride Along's driver: ${JSON.stringify(seen.quiet)}`);
+  assert.deepEqual(seen.putBackAt, seen.recovers.filter((t) => !seen.quiet.some(([q]) => q === t)), 'the car is put back as the prompt\'s count runs out');
+  assert.ok(seen.putBackAt.length >= 1);
   // (the game's words, as the game's page draws them for each control)
   const first = [...seen.words.values()][0];
   assert.equal(first.keys.title, 'Press R to reset');
   assert.equal(first.pad.title, `Press ${RESET_HINT.padName} to reset`);
   assert.equal(first.touch.title, 'Tap Reset to reset');
   assert.match(first.keys.detail, /^Off the course · auto reset in \d\.\d s$/);
-  // (the first three prompts on a device carry the tip; the record says how many have)
-  assert.deepEqual(seen.stores.map(([, text]) => JSON.parse(text).shown), [1, 2, 3]);
+  // (the first three prompts on a device carry the tip; the record says how many have: this drive shows two)
+  assert.deepEqual(seen.stores.map(([, text]) => JSON.parse(text).shown), [1, 2]);
+});
+
+test('a cab tipped over says so, in the game\'s own words, and is put back as the count runs out', () => {
+  const tapped = { count: 0 };
+  const views = gameViews();
+  const core = createDriveCore(slice, {
+    resetTap: (s) => {
+      tapped.count++;
+      for (const { view } of Object.values(views)) view.update({ ...s, menuOpen: false });
+    },
+  });
+  // (from the start flat out on the pad, then a hard left with the drift held: the cab digs in and rolls onto its side)
+  const seen = hold(core, views, [[165, 'stepPad', { rt: 1 }], [60, 'stepPad', { rt: 1, stickX: -1, b: true }], [600, 'stepPad', {}]], tapped);
+  process.stdout.write(`# reset prompt, tipped over: shown ${JSON.stringify(seen.shown)} ticks; put back at ${seen.recovers.join(', ')}; lines: ${JSON.stringify([...seen.words.keys()])}\n`);
+  assert.ok(seen.shown.flip > 0, 'a car on its side says so');
+  const flipped = [...seen.words.values()].find((w) => /^Flipped/.test(w.keys.detail));
+  assert.ok(flipped, 'as "Flipped"');
+  assert.equal(flipped.keys.title, 'Press R to reset');
+  assert.ok(seen.recovers.length >= 1, 'and the car is put back');
+  assert.deepEqual(seen.putBackAt, seen.recovers, 'as the prompt\'s count runs out');
 });
 
 /** A race on the slice, the car left standing on the grid after Go. */

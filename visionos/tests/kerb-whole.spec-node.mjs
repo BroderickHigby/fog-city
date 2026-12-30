@@ -19,6 +19,7 @@ import { RANGES } from '../../waterfront/street-life/index.js';
 import { createRealCars, REAL_CAR_RANGE_M, REAL_CAR_MAX, REAL_CAR_ZONES, REAL_CAR_MODELS, realCarZone } from '../../waterfront/street-life/real-cars.js';
 import { MARINA_CAR_ZONE } from '../../waterfront/marina-boulevard/car-zone.mjs';
 import { kerbHeading } from '../../waterfront/street-life/kerb-cars.mjs';
+import { PARKED_LEVEL } from '../../waterfront/parked-share.mjs';
 
 const manifest = JSON.parse(readFileSync(new URL('scenery.json', SCENERY_DIR('embarcadero')), 'utf8'));
 const scene = JSON.parse(readFileSync(new URL('scene.json', SCENE_DIR('embarcadero')), 'utf8'));
@@ -27,6 +28,10 @@ const slice = JSON.parse(sliceText);
 const listed = manifest.kerbCars;
 const whole = (events) => events.filter((e) => e.type === 'kerbWhole');
 const numbers = (a, b) => a - b;
+// (parked-share.mjs PARKED_LEVEL: the game parks no cars today, its street life's kerb rows included (owner,
+// 2026-12-25), so the scenery capture has no kerb cars and none is drawn whole: the tests of the choice wait
+// for them, as kerb-cars.spec-node.mjs's do; the numbers and models are still held to the game's.)
+const NONE_PARKED = PARKED_LEVEL === 0 && listed.cars.length === 0 ? `the game parks no cars today (parked-share.mjs PARKED_LEVEL ${PARKED_LEVEL})` : false;
 
 /**
  * Which cars are whole for a cab where `core`'s is now, counted plainly over every car the core
@@ -69,6 +74,7 @@ test("the whole kerb cars' numbers and models are the game's own", () => {
   assert.equal(core.kerbInfo(), null);
   core.furnish(manifest);
   const info = core.kerbInfo();
+  if (NONE_PARKED) { assert.equal(info, null, 'no kerb cars, nothing to tell the app'); return; }
   assert.deepEqual(info.whole, { rangeM: 45, max: 12, stepM: 10, turn: 0.985, fit: [0.9, 1.1], zones: [{ box: [-4860, -1330, -3480, -1000], range: 80, max: 18 }], models: { ...REAL_CAR_MODELS } });
   assert.equal(info.cars.length, listed.cars.length);
   info.cars.forEach((c, i) => {
@@ -79,7 +85,7 @@ test("the whole kerb cars' numbers and models are the game's own", () => {
   });
 });
 
-test('along the whole course the cars drawn whole are the nearest the game would take, those ahead of the cab first, chosen again every ten metres', () => {
+test('along the whole course the cars drawn whole are the nearest the game would take, those ahead of the cab first, chosen again every ten metres', { skip: NONE_PARKED }, () => {
   const core = createDriveCore(sliceText);
   core.furnish(manifest);
   const first = whole(core.takeEvents());
@@ -129,7 +135,7 @@ test('along the whole course the cars drawn whole are the nearest the game would
   assert.ok(again < times.size * 0.1, `${again} cars swapped back and forth`);
 });
 
-test('the race clears its course of them at the grid, and a new drive says the choice afresh', () => {
+test('the race clears its course of them at the grid, and a new drive says the choice afresh', { skip: NONE_PARKED }, () => {
   const core = createDriveCore(sliceText);
   core.furnish(manifest);
   const start = whole(core.takeEvents())[0].show;
@@ -148,7 +154,7 @@ test('the race clears its course of them at the grid, and a new drive says the c
   assert.deepEqual(whole(core.takeEvents()), [{ type: 'kerbWhole', reset: true, show: start, hide: [] }]);
 });
 
-test("the game's own layer draws the chosen cars, each where the app sets its model: at its kerb, and shoved", async () => {
+test("the game's own layer draws the chosen cars, each where the app sets its model: at its kerb, and shoved", { skip: NONE_PARKED }, async () => {
   // The game's layer (real-cars.js createRealCars) with a plain block for each family's model, as
   // long and wide as the scene's file of it (its merge measures the model's length itself).
   const length = new Map(Object.entries(REAL_CAR_MODELS).map(([type, id]) => [id, scene.kerb.models[type]]));
@@ -215,7 +221,7 @@ test("the game's own layer draws the chosen cars, each where the app sets its mo
   layer.dispose();
 });
 
-test('the bundle chooses the whole cars in a bare JavaScript context exactly as the core module', () => {
+test('the bundle chooses the whole cars in a bare JavaScript context exactly as the core module', { skip: NONE_PARKED }, () => {
   const context = vm.createContext(Object.create(null));
   vm.runInContext(readFileSync(BUNDLE_FILE, 'utf8'), context, { filename: 'DriveCore.js' });
   context.sliceText = sliceText;

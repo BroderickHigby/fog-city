@@ -46,7 +46,8 @@ test('the scene\'s layer materials are each site\'s tint, see-through by the ram
   assert.equal(view.file, THATCH_FILE); assert.equal(view.data.file, THATCH_BIN);
   assert.equal(view.radius, scene.grass.spec.radius, 'the blade field\'s radius');
   assert.equal(view.lift, THATCH_LIFT); assert.equal(view.ramp, RAMP);
-  assert.deepEqual(view.sites.map((s) => s.id), ['marina', 'upper-fort-mason', 'great-meadow'], 'the sites with turf near the streets');
+  // (since Dec 24 the ride after the race passes Crissy Field to Fort Point: its west site's meadow comes near the streets too)
+  assert.deepEqual(view.sites.map((s) => s.id), ['west', 'marina', 'upper-fort-mason', 'great-meadow'], 'the sites with turf near the streets');
   const file = readFCMesh(readFileSync(new URL(view.file, dir)));
   assert.equal(file.header.nodes.length, 0);
   const ramp = readPNG(Buffer.from(file.image(0)));

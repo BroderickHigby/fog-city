@@ -19,8 +19,17 @@ final class DriveAudio {
     private var chimeFormat: AVAudioFormat?
     private var chimes: [Int: AVAudioPCMBuffer] = [:]
     private var hum: AVAudioSourceNode?
-    private let tracks: [URL]
+    /// A Bay FM song: its file, and its trim (radio.js `trim.gain.value = broadcasts[index][2] ?? 1`:
+    /// the level that brings the song on air to the others').
+    struct Song {
+        var url: URL
+        var level: Double
+    }
+    private let tracks: [Song]
+    /// The next song to queue (an index into `tracks`, counted on past its end).
     private var track = 0
+    /// The trim of the song queued now.
+    private var songTrim: Double = 1
     private var musicOn = false
     private var voicePlaying = false
     /// Bay FM as the game's radio host runs it: its clock (the radio's, which stands still while the
@@ -47,8 +56,10 @@ final class DriveAudio {
     private static let joinWait = 45
     private(set) var started = false
 
-    init(chord: [(ratio: Double, level: Double)], tracks: [URL]) {
+    /// `first`: the song Bay FM starts on (DriveCore.firstSong, as the game's radio picks it).
+    init(chord: [(ratio: Double, level: Double)], tracks: [Song], first: Int = 0) {
         self.tracks = tracks
+        self.track = max(0, first)
         params.initialize(repeating: 0, count: 6)
         params[5] = 1
         let format = engine.outputNode.inputFormat(forBus: 0)
@@ -145,19 +156,22 @@ final class DriveAudio {
     }
 
     private func scheduleNext() {
-        guard !tracks.isEmpty, let file = try? AVAudioFile(forReading: tracks[track % tracks.count]) else { return }
+        guard !tracks.isEmpty else { return }
+        let next = tracks[track % tracks.count]
+        guard let file = try? AVAudioFile(forReading: next.url) else { return }
         track += 1
-        queue(file, from: 0)
+        queue(file, from: 0, trim: next.level)
     }
 
-    /// Queues `file` from `seconds` in, after what is queued; when it has played, the next song.
-    private func queue(_ file: AVAudioFile, from seconds: Double) {
+    /// Queues `file` (its trim `trim`) from `seconds` in, after what is queued; when it has played, the next song.
+    private func queue(_ file: AVAudioFile, from seconds: Double, trim: Double) {
         let rate = file.processingFormat.sampleRate
         let length = Double(file.length) / rate
         let start = AVAudioFramePosition(max(0, min(seconds, length)) * rate)
         guard file.length - start > 0 else { return scheduleNext() }
         let begin = Double(start) / rate
         song = file
+        songTrim = trim
         songBegan = songsQueued - begin
         songLength = length
         songsQueued += length - begin
@@ -182,7 +196,7 @@ final class DriveAudio {
         music.stop()
         songsQueued = 0
         songQueued = false
-        if let seconds, let song { queue(song, from: seconds) } else { scheduleNext() }
+        if let seconds, let song { queue(song, from: seconds, trim: songTrim) } else { scheduleNext() }
         if !radioPaused { music.play() }
     }
 
@@ -228,7 +242,9 @@ final class DriveAudio {
         }
         musicLevel.settle(upTo: radioClock)
         voiceLevel.settle(upTo: radioClock)
-        music.volume = Float(max(0, musicLevel.value(at: radioClock)))
+        // (radio.js: the host's music gain, then the song's trim)
+        let musicGain: Double = max(0, musicLevel.value(at: radioClock)) * songTrim
+        music.volume = Float(musicGain)
         voice.volume = Float(max(0, voiceLevel.value(at: radioClock)))
         if running == radioPaused {
             radioPaused = !running

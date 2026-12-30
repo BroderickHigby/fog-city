@@ -59,7 +59,8 @@ final class WaterSplashTests: XCTestCase {
         XCTAssertNotNil(manifest.files[shapes.file])
         // (three's IcosahedronGeometry(1, 2): 20 faces of 9; TorusGeometry(1, .029, 8, 64): 8 x 64 quads)
         XCTAssertEqual(shapes.triangles, [shapes.sphere: 180, shapes.ring: 1024])
-        // and the game's splash sound, as its voices make it
+        // and the game's splash sound: the sound bank's recording the core names, and its voices' synthesised one as rendered
+        XCTAssertEqual(manifest.audio.contact?["splash"], "audio/contact/splash.wav")
         XCTAssertEqual(manifest.audio.contact?["water-splash"], "audio/contact/water-splash.wav")
     }
 
@@ -103,7 +104,9 @@ final class WaterSplashTests: XCTestCase {
         XCTAssertEqual(hit.heading ?? 0, 0.9570964858346597, accuracy: 1e-6)
         // the game's splash, heard where the cab met the water
         XCTAssertEqual(splash.map(\.call), [90])
-        XCTAssertEqual(splash.first?.event.layers, [SoundLayer(clip: "water-splash", gain: 0.76, rate: 1, delay: 0)])
+        // (the sound bank's own splash since the bank came in: at the burst's level and the voice's gain for a kind with none of its own, 0.8)
+        let splashGain: Double = 0.76 * 0.8, splashRate: Double = 1.06 - 0.12 * 0.76
+        XCTAssertEqual(splash.first?.event.layers, [SoundLayer(clip: "splash", gain: splashGain, rate: splashRate, delay: 0)])
         XCTAssertEqual(splash.first?.event.x ?? 0, hit.x ?? 1, accuracy: 1e-12)
         // nothing moves in the burst: the game counts no tick
         XCTAssertEqual(burstTicks, [90])

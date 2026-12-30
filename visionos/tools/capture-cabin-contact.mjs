@@ -1,4 +1,4 @@
-// The recorded kerb and crash clips as the driver hears them. Inside the cab the web game's impact
+// The recorded kerb and crash clips, and the sound bank's landing, cone and splash, as the driver hears them. Inside the cab the web game's impact
 // voice (waterfront/contact-effects/voices.js, `shade(tone, inCar)`) puts every strike through a
 // lowpass, "the panels muffle the high end", and the headset's seat is that view's seat (the game's
 // 'bonnet' camera; the footsteps are rendered as heard from it too). A RealityKit playback
@@ -15,7 +15,9 @@
 // As rendered: mono (the bank is one channel; the headset places the sound), decoded for a 48 kHz
 // context as the browser decodes it for the game, at full level, filtered at the recording's own speed. The game
 // filters after a layer's playback rate, so where the app plays a layer faster or slower the
-// filter's corner moves with it (the plans' rates run 0.8 to 1.3: 2.4 to 3.9 kHz for its 3 kHz).
+// filter's corner moves with it (the plans' rates run 0.8 to 1.3: 2.4 to 3.9 kHz for its 3 kHz; a real
+// jump's thud under a landing, kerb-sounds.mjs jumpThud, plays the drop and the clunk at 0.48 to 0.62,
+// so there the corner falls to 1.4 to 1.9 kHz: a deep thud a shade duller than the game's).
 // Each render is checked sample by sample against the Web Audio specification's lowpass. Two
 // renders can differ in the last bit of a sample or two, so `--check` holds the clips to their
 // record and the record to the game's files; it does not render again.

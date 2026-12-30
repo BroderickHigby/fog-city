@@ -32,7 +32,7 @@ import { carLimits, stepCarBody, hitClosing, standStill as restingCar } from '..
 import { restingSuspension, wheelSupports } from '../../waterfront/suspension.mjs';
 import { collisionJolt } from '../../waterfront/contact-effects/jolt.mjs';
 import { createImpactTracker } from '../../waterfront/contact-effects/impacts.mjs';
-import { kerbPlan, underbodyLoop, KERB_CLIPS } from '../../waterfront/contact-effects/kerb-sounds.mjs';
+import { jumpThud, kerbPlan, underbodyLoop, KERB_CLIPS } from '../../waterfront/contact-effects/kerb-sounds.mjs';
 import { crashPlan, CRASH_CLIPS } from '../../waterfront/contact-effects/crash-sounds.mjs';
 import { createBreakableProps } from '../../waterfront/breakable-props.mjs';
 import { createKnocks, knockMass } from '../../waterfront/knockables/knocks.mjs';
@@ -168,13 +168,31 @@ export const CONTACT_VOICE = Object.freeze({
   inCarPan: 0.6,
 });
 /** The recorded clips a 'sound' event's layers name (the game's public/audio/<clip>.mp3). */
-export const CONTACT_CLIPS = Object.freeze([...KERB_CLIPS, ...CRASH_CLIPS]);
 /**
- * The one kind of strike the game has no recording for: a light thing going over (a street sign,
- * a cone), which voices.js synthesises alone (RECIPES.cone). Its sound changes with the speed of
+ * The strikes today's game plays from its sound bank's own recordings (voices.js `direct`, since the
+ * bank came in on Dec 24: `event.kind === 'cone' || event.kind === 'splash' || (event.kind === 'landing'
+ * && event.level >= .6)`): a light thing going over, the bay's splash and a hard landing, the clip named
+ * as the kind, at the strike's gain, a harder one a little lower, a real jump's thud under a landing
+ * (kerb-sounds.mjs jumpThud). The synthesised recipe under each plays at 0.12 in the game; here, as
+ * under the kerb and crash recordings, it is left out.
+ */
+export const DIRECT_SOUND = Object.freeze({ kinds: Object.freeze(['cone', 'splash']), landing: 0.6, rate: 1.06, fall: 0.12, synth: 0.12 });
+export const DIRECT_CLIPS = Object.freeze(['landing', 'cone', 'splash']);
+/** voices.js: the plan for a strike the bank has a recording of, or null. */
+export function directPlan(event) {
+  const direct = DIRECT_SOUND.kinds.includes(event.kind) || (event.kind === 'landing' && event.level >= DIRECT_SOUND.landing);
+  return direct
+    ? { layers: [{ clip: event.kind, gain: event.gain ?? event.level, rate: DIRECT_SOUND.rate - DIRECT_SOUND.fall * event.level, delay: 0 }, ...jumpThud(event)], synth: DIRECT_SOUND.synth }
+    : null;
+}
+export const CONTACT_CLIPS = Object.freeze([...KERB_CLIPS, ...CRASH_CLIPS, ...DIRECT_CLIPS]);
+/**
+ * A light thing going over (a street sign, a cone) as voices.js synthesises it (RECIPES.cone): since
+ * the sound bank the game plays the bank's recorded 'cone' for it (DIRECT_SOUND) and this recipe only
+ * until the bank has loaded, quietly under the recording after. Its sound changes with the speed of
  * the strike in `steps` steps, `Math.round(4 * s)` with `s = clamp01(e.speed / 12)` (the count of
  * its skitter grains); visionos/tools/capture-contact-synth.mjs renders the game's own recipe
- * once for each step, and a 'sound' event names the step's clip.
+ * once for each step. No 'sound' event names those renders now: the scene keeps them as rendered.
  */
 const SYNTH_SPEED = 12, SYNTH_STEPS = 4;
 export const CONTACT_SYNTH = Object.freeze({
@@ -626,6 +644,8 @@ const NO_GRIND = Object.freeze({ grindClip: 0, grindGain: 0, grindRate: 1, grind
  * visionos/tools/capture-contact-synth.mjs as `clip`, played at `level`.
  */
 export const SPLASH = Object.freeze({ kind: 'splash', level: 0.76, speed: 12, clip: 'water-splash' });
+// (`clip` names the render of the game's synthesised splash, capture-contact-synth.mjs; since the
+// sound bank, voices.js plays the bank's recorded 'splash' over it, and the event names that: DIRECT_SOUND)
 const NO_SHIFT = Object.freeze({ farePhase: FARE_PHASES.none, fareLeft: 0, farePrice: 0, fareQuote: 0, fareMetres: -1, fareBearing: 0, rider: RIDER_STATES.none, door: 0, shiftCents: 0, shiftRides: 0, hail: 0 });
 /** Flat pavement under every wheel (the game's headless race: race/field-race.mjs ROAD). */
 const PAVEMENT = Object.freeze({ grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels: Object.freeze(['pavement', 'pavement', 'pavement', 'pavement']) });
@@ -2236,22 +2256,22 @@ export function createDriveCore(source, options = {}) {
 
   /**
    * One impact (impacts.mjs) as the game's voice plays it from the driver's seat (voices.js voice):
-   * the recorded layers of kerb-sounds.mjs or crash-sounds.mjs, each at the gain the listener hears
-   * before the master. The kind with no recording (a sign or a cone going over) plays the game's
-   * synthesised recipe as rendered for the strike's speed (CONTACT_SYNTH), at the voice's level.
+   * the sound bank's own recording for a sign or cone going over, a splash or a hard landing
+   * (DIRECT_SOUND), else the recorded layers of kerb-sounds.mjs or crash-sounds.mjs, each at the gain
+   * the listener hears before the master. Only a voice the bank has not loaded yet plays the
+   * synthesised recipe alone in the game (CONTACT_SYNTH's renders: the knock's steps).
    */
   function contactSound(event) {
-    const plan = kerbPlan(event, strikes) ?? crashPlan(event, strikes);
+    const plan = directPlan(event) ?? kerbPlan(event, strikes) ?? crashPlan(event, strikes);
     if (plan) strikes++;
     const kindGain = CONTACT_VOICE.kindGain[event.kind] ?? CONTACT_VOICE.otherGain;
     const heard = clamp(event.gain ?? event.level, 0, 1);
+    // (every kind has a plan now; a light thing going over is the bank's 'cone')
     const layers = plan
       ? plan.layers.map((l) => ({ clip: l.clip, gain: (l.gain / Math.max(CONTACT_VOICE.minLevel, heard)) * heard * kindGain, rate: l.rate, delay: l.delay }))
-      : event.kind === CONTACT_SYNTH.kind && heard > 0
-        ? [{ clip: CONTACT_SYNTH.clip(CONTACT_SYNTH.step(event.speed)), gain: heard * kindGain, rate: 1, delay: 0 }]
-        : [];
+      : [];
     return {
-      type: 'sound', kind: event.kind, ...(event.sub ? { sub: event.sub } : {}), level: event.level, gain: event.gain, speed: event.speed,
+      type: 'sound', kind: event.kind, ...(event.sub ? { sub: event.sub } : {}), ...(event.jump ? { jump: true } : {}), level: event.level, gain: event.gain, speed: event.speed,
       x: event.x, z: event.z, pan: (event.pan ?? 0) * CONTACT_VOICE.inCarPan, behind: Boolean(event.behind),
       layers,
     };
@@ -2660,8 +2680,8 @@ export function createDriveCore(source, options = {}) {
     previousSuspension = suspension;
     // (main.js: `streetAudio?.waterBurst()`, the splash as the game's voices make it, heard from inside the cab)
     events.push({ type: 'water', x: entry.x, y: entry.y, z: entry.z, heading: entry.heading });
-    events.push({ type: 'sound', kind: 'splash', level: SPLASH.level, speed: SPLASH.speed, x: entry.x, y: entry.y, z: entry.z, pan: 0, behind: false,
-      layers: [{ clip: SPLASH.clip, gain: SPLASH.level, rate: 1, delay: 0 }] });
+    // (voices.js plays the bank's recorded splash for it, a strike of its own: DIRECT_SOUND)
+    events.push({ ...contactSound({ kind: SPLASH.kind, level: SPLASH.level, speed: SPLASH.speed, x: entry.x, z: entry.z, pan: 0, behind: false }), y: entry.y });
     return true;
   }
 

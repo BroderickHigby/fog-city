@@ -42,7 +42,8 @@ const VIEW = Object.freeze({
   helpers: lines('function hash(n){', '\n', 0) + '\n' + lines('const unit=(n,salt)=>', '\n'),
   strides: lines('const strides=dogWalkers.map(', '\n'),
   flock: lines('const flock=[];\n  for(const f of state.pigeons)', '  let pigeons=null;'),
-  frame: lines('    if(dogs){\n      dogWalkers.forEach(', '    shadows.end();'),
+  // (today's view draws only the dogs within FAR_M of the eye either way, one after another, each in its coat)
+  frame: lines('    if(dogs){\n      let n=0;\n      dogWalkers.forEach(', '    shadows.end();'),
   reach: /export const LOD0_M=(\d+),FAR_M=(\d+);/.exec(viewText),
 });
 
@@ -52,12 +53,14 @@ const VIEW = Object.freeze({
  * meshes, which keep each instance's matrix and morph weights and each mesh's visibility.
  */
 function viewTwin(state) {
-  const mesh = () => ({ matrices: [], morphs: [], visible: false, instanceMatrix: {}, morphTexture: null,
-    setMatrixAt(i, m) { this.matrices[i] = m.clone(); }, setMorphAt(i, o) { this.morphs[i] = [...o.morphTargetInfluences]; } });
+  const mesh = () => ({ matrices: [], morphs: [], coats: [], count: 0, visible: false, instanceMatrix: {}, morphTexture: null, instanceColor: null,
+    setMatrixAt(i, m) { this.matrices[i] = m.clone(); }, setMorphAt(i, o) { this.morphs[i] = [...o.morphTargetInfluences]; }, setColorAt(i, c) { this.coats[i] = c; } });
   const dogs = mesh(), pigeons = mesh();
   const make = new Function('state', `${VIEW.helpers}\nconst dogWalkers=state.people.filter(w=>w.dog);\n${VIEW.strides}\n${VIEW.flock}\nreturn { dogWalkers, strides, flock, unit };`);
   const { dogWalkers, strides, flock, unit } = make(state);
-  const draw = new Function('dogs', 'dogWalkers', 'strides', 'surface', 'cx', 'cz', 'shadows', 'o3', 'dogPose', 'dogStride', 'time', 'pigeons', 'list', 'flock', 'car', 'dt', 'unit', 'morph', 'LOD0_M', 'FAR_M', VIEW.frame);
+  const draw = new Function('dogs', 'dogWalkers', 'strides', 'surface', 'cx', 'cz', 'shadows', 'o3', 'dogPose', 'dogStride', 'time', 'pigeons', 'list', 'flock', 'car', 'dt', 'unit', 'morph', 'LOD0_M', 'FAR_M', 'tints', VIEW.frame);
+  // (the coats: the view's tints, here each the coat's number)
+  const tints = Array.from({ length: DOG_VIEW.coats }, (_, k) => k);
   const o3 = new Object3D(), dogPose = { morphTargetInfluences: new Array(8).fill(0) }, morph = { morphTargetInfluences: [0] };
   const shadows = { add() {} };
   let time = 0;
@@ -65,7 +68,7 @@ function viewTwin(state) {
     dogs, pigeons, dogWalkers, strides, flock,
     frame(car, dt, list) {
       time += dt;
-      draw(dogs, dogWalkers, strides, state.surface, car.x, car.z, shadows, o3, dogPose, DOG_VIEW.strideM, time, pigeons, list, flock, car, dt, unit, morph, Number(VIEW.reach[1]), Number(VIEW.reach[2]));
+      draw(dogs, dogWalkers, strides, state.surface, car.x, car.z, shadows, o3, dogPose, DOG_VIEW.strideM, time, pigeons, list, flock, car, dt, unit, morph, Number(VIEW.reach[1]), Number(VIEW.reach[2]), tints);
     },
   };
 }
@@ -99,7 +102,8 @@ function makeCore() {
 test('through an assisted drive, every tick, the dogs and the pigeons are where the game\'s view draws them, trotting and pecking as it poses them', () => {
   const core = makeCore();
   const twin = viewTwin(core.crowd);
-  assert.equal(twin.dogWalkers.length, 29);
+  // (today's busier crowd, PR 373: 107 of its people walk a dog)
+  assert.equal(twin.dogWalkers.length, 107);
   assert.equal(twin.flock.length, 18);
   let dogRows = 0, pigeonRows = 0, pecks = 0, hops = 0, trotting = 0, mostDogs = 0, ticks = 0, shown = { dog: 0, pigeon: 0 };
   for (let t = 0; t < 60 * 150; t++) {
@@ -112,19 +116,22 @@ test('through an assisted drive, every tick, the dogs and the pigeons are where 
     assert.equal(rows.length % W, 0);
     const dogs = [], pigeons = [];
     for (let at = 0; at < rows.length; at += W) (rows[at] === ANIMALS.dog ? dogs : pigeons).push(rows.slice(at, at + W));
-    // (each kind all or none, as the view shows its mesh)
-    assert.equal(dogs.length, twin.dogs.visible ? twin.dogWalkers.length : 0, `tick ${t}: the dogs shown`);
+    // (the dogs the view draws, in its order; the pigeons all or none, as the view shows their mesh)
+    const far = Number(VIEW.reach[2]), drawn = twin.dogWalkers.filter((w) => Math.abs(w.x - car.x) <= far && Math.abs(w.z - car.z) <= far);
+    assert.equal(twin.dogs.visible ? twin.dogs.count : 0, drawn.length, `tick ${t}: the view drew the dogs within its reach`);
+    assert.equal(dogs.length, drawn.length, `tick ${t}: the dogs shown`);
     assert.equal(pigeons.length, twin.pigeons.visible ? twin.flock.length : 0, `tick ${t}: the pigeons shown`);
     if (dogs.length) shown.dog++;
     if (pigeons.length) shown.pigeon++;
     dogs.forEach((row, i) => {
-      const at = placed(twin.dogs.matrices[i]), walker = twin.dogWalkers[i];
+      const at = placed(twin.dogs.matrices[i]), walker = drawn[i];
       assert.equal(row[col('key')], core.crowd.people.indexOf(walker), `tick ${t}: dog ${i}'s walker`);
       for (const k of ['x', 'y', 'z']) assert.ok(Math.abs(row[col(k)] - at[k]) < 1e-9, `tick ${t}: dog ${i} ${k} ${row[col(k)]} ${at[k]}`);
       assert.ok(sameTurn(row[col('heading')], at.heading), `tick ${t}: dog ${i} heading`);
       const weights = dogWeights(row[col('pose')], row[col('weight')]);
       assert.deepEqual(weights.map((v) => +v.toFixed(12)), twin.dogs.morphs[i].map((v) => +v.toFixed(12)), `tick ${t}: dog ${i}'s trot`);
       assert.equal(row[col('coat')], walker.id % DOG_VIEW.coats);
+      assert.equal(row[col('coat')], twin.dogs.coats[i], `tick ${t}: dog ${i}'s coat as the view tints it`);
       if (row[col('weight')] > 0.5) trotting++;
       dogRows++;
     });
@@ -153,7 +160,11 @@ test('a new drive stands the dogs and the flocks as the view first had them; not
   core.stepAssist(cruise);
   core.takeEvents();
   const first = core.animalsPacked();
-  assert.equal(first.length, 18 * W, 'the plaza\'s pigeons, from the first tick');
+  const kinds = [];
+  for (let at = 0; at < first.length; at += W) kinds.push(first[at]);
+  assert.equal(kinds.filter((k) => k === ANIMALS.pigeon).length, 18, 'the plaza\'s pigeons, from the first tick');
+  // (and the dogs already within the view's reach either way: today's view draws those from its first frame)
+  assert.ok(kinds.filter((k) => k === ANIMALS.dog).length > 0 && kinds.every((k) => k === ANIMALS.pigeon || k === ANIMALS.dog), 'the dogs near the start too');
   for (let t = 0; t < 600; t++) { core.stepAssist(cruise); core.takeEvents(); }
   assert.notDeepEqual(core.animalsPacked(), first);
   core.reset();

@@ -196,7 +196,8 @@ test('a representative race on the slice matches the game\'s whole city tick for
   process.stdout.write(`representative race: ${ticks} ticks, Go at tick ${goTick}, finish ${JSON.stringify(seen.finish)}, drifts ${seen.drift}, bursts ${seen.boost}, cells ${seen.cell}, put back ${seen.recover}, hits ${seen.hit}, captions ${seen.captions}\n`);
 });
 
-test('the race the app shows: the grid, the count, the cars on the road, cells that come back, and the result card', () => {
+test('the race the app shows: the grid, the count, the cars on the road, cells that come back, and the result card', async () => {
+  const { roads } = await city;
   const core = createDriveCore(json);
   const first = core.startRace({ rivals: 3, seed: 5 });
   const info = core.raceInfo();
@@ -205,8 +206,12 @@ test('the race the app shows: the grid, the count, the cars on the road, cells t
   assert.equal(first.chimes, 1);
   assert.ok(Math.abs(first.goIn - (GO_TICK - TIMING.countIn) / 60) < 1e-9);
   assert.deepEqual(info.rivals.map((r) => r.id), ['dax', 'priya', 'moss'], 'the first of the game\'s field, in its order');
-  assert.equal(info.playerSlot, OPENING_SLOT);
-  assert.deepEqual([first.x, first.z], [slice.drive.grid.x, slice.drive.grid.z], 'the player on the opening slot');
+  // (field.mjs openingSlot: the opening slot of a field that has it, else the last of a smaller one's grid)
+  assert.equal(info.playerSlot, Math.min(OPENING_SLOT, first.fieldSize - 1));
+  // (race/index.js: `gridSlots(gridCourse, field.length + 1)`, a small field's own grid, so four cars stand on four slots of their own)
+  const small = gridSlots(buildCourse(roads, OPENING_COURSE), first.fieldSize), mine = small[info.playerSlot];
+  assert.ok(Math.hypot(first.x - mine.x, first.z - mine.z) < 1e-6 && Math.abs(info.grid.heading - mine.heading) < 1e-9, 'the player on the small grid\'s opening slot');
+  assert.deepEqual([first.x, first.z], [info.grid.x, info.grid.z]);
   assert.equal(new Set([info.playerSlot, ...info.rivals.map((r) => r.slot)]).size, 4, 'one car to a slot');
   assert.equal(info.cells.length, R.cells.length);
   assert.equal(first.cellsReady, 2 ** R.cells.length - 1, 'every cell stands');
@@ -214,14 +219,14 @@ test('the race the app shows: the grid, the count, the cars on the road, cells t
   const poses = core.rivalsPacked(1), n = POSE_FIELDS.length;
   assert.equal(poses.length, 3 * n);
   info.rivals.forEach((r, i) => {
-    const slot = R.grid.slots[r.slot], x = poses[i * n + POSE_FIELDS.indexOf('x')], z = poses[i * n + POSE_FIELDS.indexOf('z')], y = poses[i * n + POSE_FIELDS.indexOf('y')];
+    const slot = small[r.slot], x = poses[i * n + POSE_FIELDS.indexOf('x')], z = poses[i * n + POSE_FIELDS.indexOf('z')], y = poses[i * n + POSE_FIELDS.indexOf('y')];
     assert.ok(Math.hypot(x - slot.x, z - slot.z) < 0.01, `${r.id} on slot ${r.slot}`);
     assert.ok(Math.abs(y - core.ground(x, z)) < 0.5, `${r.id} on the ground`);
   });
   // R in the count is the grid slot again.
   for (let i = 0; i < 30; i++) core.stepPad({ rt: 1, stickX: 1 });
   core.recover(true);
-  assert.deepEqual([core.car.x, core.car.z, core.car.speed], [slice.drive.grid.x, slice.drive.grid.z, 0]);
+  assert.deepEqual([core.car.x, core.car.z, core.car.speed], [info.grid.x, info.grid.z, 0]);
   core.takeEvents();
   // The race: the test driver, without NOS so the field stays close.
   let f = core.frame(), offRoad = 0, ticks = 0, taken = null, back = null, maxBoost = 0, racedAt = null, grace = 0;
@@ -380,7 +385,7 @@ test('the app shows the game\'s own words: count labels, the place line, standin
   // No race, no race words.
   assert.equal(bridge.raceText(), 'null');
   const info = JSON.parse(bridge.startRace(3, 7));
-  assert.deepEqual(info.boost, { pip: BOOST.pip, pips: BOOST.pips, max: BOOST.max });
+  assert.deepEqual(info.boost, { pip: BOOST.pip, pips: BOOST.pips, max: BOOST.max, rack: BOOST.rack });
   const events = [];
   let f, ticks = 0, mid = null;
   do {
@@ -627,7 +632,9 @@ test('the slice\'s floating arrows are the game\'s own waypoints on the opening 
   assert.deepEqual(A.gates, way.gates.map((g) => ({ s: g.s, x: g.x, z: g.z, ground: ground(g.x, g.z), heading: g.heading })));
   assert.ok(A.gates.length >= 20, `${A.gates.length} gates`);
   // Every turn, each with every board of its row.
-  assert.deepEqual(A.corners, way.corners.map((c) => ({ s: c.s, angle: c.angle, side: c.side, sharp: c.sharp })));
+  // (each marked `told` where the game's turn warning calls it: waypoints-view.js, a real turn or a sharp bend)
+  const { isRealTurn } = await import('../../waterfront/turn-ahead.mjs');
+  assert.deepEqual(A.corners, way.corners.map((c) => ({ s: c.s, angle: c.angle, side: c.side, sharp: c.sharp, told: Boolean(c.sharp || isRealTurn(course.route, c)) })));
   assert.deepEqual(A.boards, way.boards.map((b) => ({ corner: b.corner, s: b.s, x: b.x, z: b.z, ground: b.ground, y: b.y, heading: b.heading, side: b.side })));
   // (the bend into Beach St at Pier 39, left into Mason St, right into Bay St, right into Laguna St,
   // left into Marina Boulevard and its bend to the right before the line)
@@ -730,7 +737,10 @@ test('the next gate is bright and the passed ones go; the turn line and the way 
   for (const c of called) {
     const word = c.corner.side > 0 ? 'Right' : 'Left', said = c.corner.sharp && Math.abs(c.corner.angle) > 2 ? 'Hard ' + word.toLowerCase() : word;
     assert.ok(c.lines.length >= 5, c.lines.join(' | '));
-    assert.equal(c.lines.at(-1), said + ' · 10 ft');
+    // (the last call is the turn, or for a sharp one the brake, in the last 20 ft: today's faster test driver can be past
+    // a corner's 10 ft mark within a tick of its 20 ft one; the call itself is the game's own on every tick, above)
+    const last = (c.corner.sharp ? new RegExp(`^(?:${said}|Brake) · (\\d+) ft$`) : new RegExp(`^${said} · (\\d+) ft$`)).exec(c.lines.at(-1));
+    assert.ok(last && Number(last[1]) <= 20, `the last call for the turn at metre ${Math.round(c.corner.s)}: ${c.lines.at(-1)}`);
     for (const l of c.lines) assert.match(l, new RegExp(`^(${said}|Brake) · (\\d+ ft|\\d\\.\\d mi)$`));
     if (c.corner.sharp) assert.ok(c.braked > 0 && c.lines.some((l) => l.startsWith('Brake · ')), `the ${word.toLowerCase()} at metre ${Math.round(c.corner.s)} is called with the brake`);
     else assert.equal(c.braked, 0, 'a bend is not a sharp turn: no brake call');

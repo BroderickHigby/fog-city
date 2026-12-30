@@ -26,14 +26,36 @@ test('the slice holds the ground the game measured its harbour on, before it gra
   const { world } = loaded;
   const record = slice.harbor;
   assert.equal(record.source, 'waterfront/harbor-grade/grade.mjs');
-  // (every sample the game's grade changed, as it was: world.mjs gradeHarborWorld's own copy of its field)
+  // (every sample the game's grade changed, as it was: world.mjs gradeHarborWorld's own copy of its field;
+  // and each sample a later grade changed on the slice's tiles (today's course grades, the opening return
+  // and the two crests, in world.mjs's order), as it was before the first of them)
   const fieldOf = new Map(world.tiles.filter((t) => t.ground).map((t) => [t.tileId, t.ground]));
-  assert.equal(record.original.length, world.harborGrade.undo.length);
+  const tileOf = new Map(world.tiles.filter((t) => t.ground).map((t) => [t.ground, t.tileId]));
+  const later = [world.courseGrade, ...(world.courseGrades ?? []), world.hydeCrest, world.californiaCrest].filter(Boolean);
+  const before = new Map();
+  for (const grade of [world.harborGrade, ...later]) for (const [g, k, height] of grade.undo) {
+    const key = `${tileOf.get(g)}|${k}`;
+    if (!before.has(key)) before.set(key, height);
+  }
+  const held = new Set(record.original.map(([id]) => id));
+  for (const [g, k] of world.harborGrade.undo) assert.ok(held.has(tileOf.get(g)), `the slice holds the harbour's tile ${tileOf.get(g)}`);
+  assert.equal(record.original.length, [...before.keys()].filter((key) => held.has(key.slice(0, key.lastIndexOf('|')))).length);
+  const harbours = new Set(world.harborGrade.undo.map(([g, k]) => `${tileOf.get(g)}|${k}`));
+  let changed = 0, asBefore = 0;
   for (const [id, k, height] of record.original) {
     const g = fieldOf.get(id);
+    assert.equal(before.get(`${id}|${k}`), height, `${id} sample ${k}`);
+    // (the harbour's own samples: its grade's copy of the field; grade.mjs keeps only the samples it changed)
+    if (!harbours.has(`${id}|${k}`)) continue;
     assert.equal(world.harborGrade.original.get(g).heights[k], height, `${id} sample ${k}`);
-    assert.notEqual(g.heights[k], height, `${id} sample ${k}: the grade changed it`);
+    if (g.heights[k] === height) asBefore++;
+    changed++;
   }
+  assert.equal(changed, world.harborGrade.undo.length, 'every sample of the harbour\'s grade');
+  // (today's whole city ends with five of them, all on t-10_-3, back at their surveyed height: a later step of world.mjs writes
+  // them with no grade's record. The drive's ground is the city's as it ends, which the slice's tiles hold; these are only the
+  // ground the harbour's levels were measured on.)
+  assert.ok(asBefore <= 0.01 * changed, `${asBefore} of the harbour's ${changed} samples back at their surveyed height`);
   // (every 2 m along the drive's ways and 0.5 m across, out past where the cab is turned back)
   assert.ok(record.checked.outM >= OUT_M + 3, `checked out to ${record.checked.outM} m`);
   assert.ok(record.checked.points > 3e6 && record.checked.decked > 1000 && record.checked.railed > 5000, JSON.stringify(record.checked));
@@ -47,17 +69,15 @@ test('the slice holds the ground the game measured its harbour on, before it gra
   const graded = buildGradeModel({ roads: slice.roads, ground: (x, z) => meshGroundHeight(core.world, x, z) });
   const off = Math.max(...core.harbor.model.sites.flatMap((site, i) => site.stations.map((st, k) => Math.abs(st.level - graded.sites[i].stations[k].level))));
   assert.ok(off > 0.1, `measured on the graded ground the walkways' levels are at most ${off} m off`);
-  // (the Gashouse Cove walkway, station for station; the West Harbor promenade lies wholly past where
-  // the drive turns the cab back, its ground beyond the slice's reach in places)
+  // (both walkways, station for station: the Gashouse Cove walkway, and the West Harbor promenade, which today's
+  // Fort Point ride passes along Marina Boulevard, 18 to 77 m off its line)
   const along = core.ways.flatMap((w) => { const out = []; for (let s = w.from; s <= w.to; s += 2) out.push(w.route.at(s, 0)); return out; });
   const reach = (x, z) => Math.min(...along.map((p) => Math.hypot(p.x - x, p.z - z)));
   for (const site of core.harbor.model.sites) {
     const theirs = game.model.sites.find((s) => s.id === site.id);
-    if (site.id === 'west') {
-      for (const st of site.stations) assert.ok(reach(st.x, st.z) > OUT_M + 40, `the west promenade at ${st.x}, ${st.z} is out of the drive's reach`);
-      continue;
-    }
+    assert.equal(site.stations.length, theirs.stations.length, `${site.id}'s stations`);
     site.stations.forEach((st, k) => assert.equal(st.level, theirs.stations[k].level, `${site.id} station ${k}'s level`));
+    if (site.id === 'west') assert.ok(Math.min(...site.stations.map((st) => reach(st.x, st.z))) < OUT_M, 'the Fort Point ride passes the West Harbor promenade');
   }
 });
 

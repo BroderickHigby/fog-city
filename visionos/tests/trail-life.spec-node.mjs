@@ -73,7 +73,8 @@ async function rideBeside({ trail, points, width }, ticks, carAt, walkerAt, { la
       const [, rider, x, y, z, heading, phase, roll] = row;
       assert.deepEqual([x, z, -heading], [b.position[0], b.position[2], b.rotationY], `tick ${tick} bike ${b.place}`);
       assert.ok(Math.abs(y - b.position[1]) < 1e-9, `tick ${tick} bike ${b.place}: at the paving's height`);
-      const [, frame, front, back, cranks] = b.group.children;
+      // (the machine, which tips over with a thrown rider, holds the frame, the wheels and the cranks)
+      const [frame, front, back, cranks] = b.group.children[0].children;
       assert.ok(frame.isMesh);
       assert.deepEqual([phase, roll, roll], [cranks.rotation.x, front.rotation.x, back.rotation.x], `tick ${tick} bike ${b.place}: pedals and wheels`);
       if (riderOf.has(b.place) && riderOf.get(b.place) !== rider) handedOn++;
@@ -212,11 +213,14 @@ test('the scene\'s bikes, bodies and pedalling are the game\'s own, and the scen
       for (let k = 0; k < 3; k++) worst = Math.max(worst, Math.abs(part.positions[part.indices[c] * 3 + k] - p.getComponent(idx[c], k)));
     assert.ok(worst < 2e-6, `${name}: corners within ${worst} m of the game's`);
   };
-  for (let n = 0; n < 3; n++) sameCorners(`frame-${n}`, bikes[n].group.children[1].geometry);
-  sameCorners('wheel', bikes[0].group.children[2].geometry);
-  sameCorners('cranks', bikes[0].group.children[4].geometry);
-  sameCorners('pedal', bikes[0].group.children[5].geometry);
-  for (let n = 0; n < 2; n++) sameCorners(`helmet-${n}`, bikes[n].group.children[8].geometry);
+  // (today's bikes.js: the machine its own group, which tips over with a thrown rider: frame, two wheels,
+  // cranks and two pedals; then the contact shadow, the body and the helmet)
+  const machine = (n) => bikes[n].group.children[0].children;
+  for (let n = 0; n < 3; n++) sameCorners(`frame-${n}`, machine(n)[0].geometry);
+  sameCorners('wheel', machine(0)[1].geometry);
+  sameCorners('cranks', machine(0)[3].geometry);
+  sameCorners('pedal', machine(0)[4].geometry);
+  for (let n = 0; n < 2; n++) sameCorners(`helmet-${n}`, bikes[n].group.children[3].geometry);
   // (the kite fliers' kites: each wing the game's triangles in its colours and finish, the line's)
   const kites = readFCMesh(files.get(TRAIL_KITES_FILE)), { drawn } = await gameTrailKites(() => 0);
   assert.equal(view.kites.file, TRAIL_KITES_FILE);
@@ -269,8 +273,10 @@ test('the scene\'s bikes, bodies and pedalling are the game\'s own, and the scen
         }
       });
       const parts = bikeParts(view.parts, phase, roll, places[pedal.bodies[n].head.joint], pedal.bodies[n].head.point);
-      helmetWorst = Math.max(helmetWorst, ...bike.group.children[8].position.toArray().map((c, a) => Math.abs(c - parts.helmet[a])));
-      bike.group.children.slice(5, 7).forEach((p, i) => p.position.toArray().forEach((c, a) => assert.ok(Math.abs(c - parts.pedals[i][a]) < 1e-12)));
+      // (today's bikes.js: the helmet the group's fourth child, the pedals the machine's fifth and sixth, the machine upright)
+      helmetWorst = Math.max(helmetWorst, ...bike.group.children[3].position.toArray().map((c, a) => Math.abs(c - parts.helmet[a])));
+      assert.ok(bike.group.children[0].position.lengthSq() === 0 && bike.group.children[0].rotation.z === 0, 'the machine stands upright');
+      bike.group.children[0].children.slice(4, 6).forEach((p, i) => p.position.toArray().forEach((c, a) => assert.ok(Math.abs(c - parts.pedals[i][a]) < 1e-12)));
     }
     assert.ok(worst < 2e-6, `${body.file}: skinned within ${worst} m of the game's`);
     assert.ok(helmetWorst < 1e-6, `${body.file}: the helmet within ${helmetWorst} m`);

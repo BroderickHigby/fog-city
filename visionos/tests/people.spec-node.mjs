@@ -48,7 +48,8 @@ test('the committed people are the game\'s crowd today (node visionos/tools/expo
   assert.equal(committed.tracks, game.state.tracks.length);
   assert.deepEqual(committed.source.made.areas, AREAS.map((a) => a.id));
   assert.equal(committed.source.made.density, 1);
-  assert.ok(committed.count > 500 && committed.count < 800, `${committed.count} people`);
+  // (today's busier streets, PR 373: more people and groups)
+  assert.ok(committed.count > 1200 && committed.count < 2200, `${committed.count} people`);
   assert.equal(committed.digest, crowdDigest(game.state));
   // (people are kept as far past the drive's end as the game steps them from a cab that can go there)
   assert.equal(committed.reach.to, def.to + PEOPLE_PAST_END_M);

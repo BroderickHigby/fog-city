@@ -6,8 +6,8 @@
   "waterfront/sound-bank.json": "3544ee798f464ebb406099db8d6802c27d7a183d11445aad9b08a72d5ad00277",
   "waterfront/sound-bank.mjs": "61ec660b5771bfbe97296ee62ca43b3af51ce6b30a6aeb64348db0e355a13e8e",
   "public/audio/city-fx-456dcd72b3.mp3": "456dcd72b33a27c49f4effb0a2fce796c4556c417e2d86f903c7bd6d94b8ae0c",
-  "render": "134226d0eebd7c9c4ba77e926a5b2cd4f3d995411379e74f53df7003c7e11c1e",
-  "visionos/tools/capture-cabin-contact.mjs": "c82bf4f85521ff51f056681a012afcedb10d0bb9bfe564c854e019861770b8a7"
+  "render": "1757255018667f2caf1480da79f0c32b3ce249dadb5fc04884692dcde8f19766",
+  "visionos/tools/capture-cabin-contact.mjs": "98b1bc718cd4db273f4afbb1a4f311ff4f4615b3aacb3c9c9957dc69f00512ca"
  },
  "shade": {
   "type": "lowpass",
@@ -248,6 +248,63 @@
     "heard": 0.02803
    },
    "specWorst": 1.26e-7
+  },
+  "landing": {
+   "file": "landing.wav",
+   "sha256": "306abd7709e7b42be8e5a887be8754cc3305588148011b7b1c5138afee8c47bc",
+   "bytes": 106634,
+   "rate": 48000,
+   "channels": 1,
+   "bank": [
+    1290953,
+    60782
+   ],
+   "recordingSeconds": 1.26629,
+   "seconds": 1.11031,
+   "peak": 0.81809,
+   "brightness": {
+    "recording": 0.00233,
+    "heard": 0.00093
+   },
+   "specWorst": 1.49e-7
+  },
+  "cone": {
+   "file": "cone.wav",
+   "sha256": "7f5c06e1533fd3cfc450873257833fe77a92a1b31d87001926f8e5826b8309c5",
+   "bytes": 44524,
+   "rate": 48000,
+   "channels": 1,
+   "bank": [
+    1523470,
+    21702
+   ],
+   "recordingSeconds": 0.45212,
+   "seconds": 0.46333,
+   "peak": 0.7832,
+   "brightness": {
+    "recording": 0.00957,
+    "heard": 0.00395
+   },
+   "specWorst": 1.16e-7
+  },
+  "splash": {
+   "file": "splash.wav",
+   "sha256": "b9309ca3d7fa02dca92b1422cf4a65eee32beeb9455e2292cf44237ee7a8f046",
+   "bytes": 166722,
+   "rate": 48000,
+   "channels": 1,
+   "bank": [
+    1548532,
+    88430
+   ],
+   "recordingSeconds": 1.84229,
+   "seconds": 1.73623,
+   "peak": 0.80708,
+   "brightness": {
+    "recording": 0.03849,
+    "heard": 0.01462
+   },
+   "specWorst": 1.45e-7
   }
  },
  "capturedWith": {

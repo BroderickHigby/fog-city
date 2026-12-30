@@ -29,12 +29,13 @@ test('the turf capture is fresh: the game\'s tufts near the drive\'s streets, fr
   assert.equal(record.lookLevel, 'high');
   assert.equal(record.stride, TUFT_STRIDE);
   assert.deepEqual(record.spec, { radius: 40, near: 4.5, power: 1.9, capacity: 14000, budgetMs: 2.5 });
-  // (Marina Green, the Great Meadow and Pier 39's west park are beside the course; tens of thousands of tufts)
+  // (Marina Green, the Great Meadow and Pier 39's west park are beside the course, and Crissy Field's lawn beside
+  // the Fort Point ride: over a hundred thousand tufts)
   const by = Object.fromEntries(record.rasters.map((r) => [r.id, r.tufts]));
-  for (const id of ['marina', 'great-meadow', 'west-park-0']) assert.ok(by[id] > 1000, `${id}: ${by[id]} tufts`);
+  for (const id of ['marina', 'great-meadow', 'west-park-0', 'west']) assert.ok(by[id] > 1000, `${id}: ${by[id]} tufts`);
   const count = rasters.reduce((n, r) => n + r.chunks.reduce((m, c) => m + c.tufts.length / TUFT_STRIDE, 0), 0);
   assert.equal(count, record.tufts.count);
-  assert.ok(count > 30000 && count < 150000, `${count} tufts`);
+  assert.ok(count > 30000 && count < 200000, `${count} tufts`);
   // (every tuft is one the field can keep from some street: within its radius and a metre, ranks in order in each chunk)
   const drive = createDriveCore(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
   const toStreet = streetDistance(wayStreets(drive.ways), record.spec.radius + record.rebuildM + 1);

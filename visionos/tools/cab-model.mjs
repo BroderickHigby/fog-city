@@ -82,14 +82,27 @@ function vec3s(json, bin, index) {
  */
 export async function cabDoorMove(model = CAB_MODEL, cabin = cabCabin(model)) {
   const { doorMove } = await import('../../waterfront/boarding/door-move.mjs');
+  const measured = cabDoorMeasures(model, cabin);
+  return measured && doorMove(measured.door ?? undefined, measured.hip ?? undefined);
+}
+
+/**
+ * What cabDoorMove hands the game's doorMove (door-move.mjs `doorMove(door, hip)`): { door: the curb-side
+ * door as readDoors measures it ({hinge, openAngle, length, beltY, thickness, sillY}, or null for a door
+ * readDoors would not give), hip: its seat's hip }, plain numbers; null for a car with a roof
+ * (readDoorMove's `cabin?.bodyStyle !== 'convertible'`). The boarding record carries it
+ * (tools/game-boarding.mjs), and core/boarding.mjs runs the game's doorMove on it.
+ */
+export function cabDoorMeasures(model = CAB_MODEL, cabin = cabCabin(model)) {
   if (cabin?.bodyStyle !== 'convertible') return null;
   const seat = cabin.frontRight ?? cabin.rearRight;
+  const hip = Array.isArray(seat?.hip) ? seat.hip.slice() : null;
   const name = cabin.frontRight ? 'door_FR' : 'door_RR';
   const bytes = readFileSync(new URL(model, root)), json = cabJSON(model);
   const jsonLength = bytes.readUInt32LE(12), bin = bytes.subarray(20 + jsonLength + 8);
   const node = json.nodes.find((n) => n.name === name), x = node?.extras ?? {};
-  if (!node || !Number.isFinite(x.openAngle) || x.openAngle === 0) return doorMove(undefined, seat?.hip);
-  if (x.hingeAxis && !(Math.abs(x.hingeAxis[1]) > 0.9)) return doorMove(undefined, seat?.hip);
+  if (!node || !Number.isFinite(x.openAngle) || x.openAngle === 0) return { door: null, hip };
+  if (x.hingeAxis && !(Math.abs(x.hingeAxis[1]) > 0.9)) return { door: null, hip };
   if (node.rotation || node.scale || node.matrix || node.children?.length) throw Error(`the cab's ${name} turns, scales or has parts: follow driver-door/index.js readDoors in visionos/tools/cab-model.mjs`);
   const parent = json.nodes.find((n) => n.children?.includes(json.nodes.indexOf(node)));
   const root0 = json.scenes[json.scene ?? 0].nodes.map((i) => json.nodes[i]);
@@ -100,7 +113,7 @@ export async function cabDoorMove(model = CAB_MODEL, cabin = cabCabin(model)) {
   for (const primitive of json.meshes[node.mesh].primitives) for (const p of vec3s(json, bin, primitive.attributes.POSITION)) {
     for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], p[k]); max[k] = Math.max(max[k], p[k]); }
   }
-  if (!(max[2] > -min[2])) return doorMove(undefined, seat?.hip); // (hinged at the rear: not handled)
+  if (!(max[2] > -min[2])) return { door: null, hip }; // (hinged at the rear: not handled)
   const door = { hinge, openAngle: x.openAngle, length: max[2], beltY: hinge[1] + max[1], thickness: hinge[0] < 0 ? max[0] : -min[0], sillY: Number.isFinite(x.sillY) ? x.sillY : hinge[1] };
-  return doorMove(door, seat?.hip);
+  return { door, hip };
 }

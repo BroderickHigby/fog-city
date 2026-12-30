@@ -303,9 +303,9 @@ public enum ContactSound {
 /// Something that happened during a tick (visionos/core/drive-core.mjs and race-session.mjs events).
 /// The drive: hit, land, topple (a prop or a lamp post going over), knock (a bin, bench or rack sent
 /// sliding: where it is now), recover, and sound (what the cab struck, for the ear: kind wall, post,
-/// vehicle, streetcar, cone, curb (sub climb or drop) or landing, its level and gain 0...1, its pan
-/// inside the cab, whether it is behind the driver, where it is, and the recorded clips to start;
-/// a kind the web game only synthesises has none), parkedView (which kerb-parked cars are drawn now,
+/// vehicle, streetcar, cone, curb (sub climb or drop), landing or splash, its level and gain 0...1,
+/// its pan inside the cab, whether it is behind the driver, where it is, and the recorded clips to
+/// start: the sound bank's own for a cone, a splash and a hard landing), parkedView (which kerb-parked cars are drawn now,
 /// and how finely) and parked (a parked car the cab shoved: where it is now; ParkedView reads both),
 /// kerbView (the neighbourhood's kerb cars stand at their kerbs again, with or without those on the
 /// race's course) and kerb (one of them the cab shoved: where it is now; KerbView reads both),

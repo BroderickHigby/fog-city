@@ -18,6 +18,8 @@ export const REAL_THREE = Object.freeze([
   'node_modules/three/examples/jsm/utils/SkeletonUtils.js',
   // (the fare's boarding: the game's own rig, IK and keyed poses on the bodies the game seats)
   'visionos/core/boarding.mjs', 'waterfront/boarding/index.js', 'waterfront/boarding/pose.mjs',
+  // (and the move through the open taxi's own door: door-move.mjs's keys sampled into driver-door's frame of hips, feet and hands)
+  'waterfront/driver-door/frame.mjs',
   // (the tyres' marks: the game's own view of them and of the soil they lift, core/tyre-marks.mjs)
   'waterfront/tire-trails.js', 'waterfront/contact-effects/soil-view.js',
   // (and the core's reading of the soil view's meshes: their material's side against three's DoubleSide)

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { createStreetMap } from '../../waterfront/street-map.js';
-import { createCoreStreetMap, recordedStreetMap, recordingCanvas, restoreMapGeography, MAP_OPS } from '../core/street-map.mjs';
+import { createCoreStreetMap, recordedStreetMap, recordingCanvas, restoreMapGeography, MAP_OPS, DASH } from '../core/street-map.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
 import { createBridge, MODES } from '../core/bridge.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
@@ -141,14 +141,23 @@ test('the record holds all of the game city the map can show from the drive: its
       assert.equal(ours[k].key, theirs[k].key, `layer ${k} at ${pose.x.toFixed(0)}, ${pose.z.toFixed(0)}`);
       assert.deepEqual(ours[k].shapes, theirs[k].shapes, `layer ${k} (${ours[k].key}) at ${pose.x.toFixed(0)}, ${pose.z.toFixed(0)}`);
       shapes += ours[k].shapes.length;
-      if (ours[k].key.startsWith('fillText')) names += ours[k].shapes.length;
     }
+    // (the main streets' names stand upright on top since Dec 24, street-map.js names over map-names.mjs
+    // placeNames: written on the dash, not the sheet; the record's streets give the game's names there)
+    const view = { w: DASH.w, h: DASH.h, scale: DASH.scale, cx: DASH.cx, cy: DASH.cy, tall: DASH.tall, keep: [] };
+    const c = recordingCanvas(), d = recordingCanvas(), written = c.getContext(), fillText = written.fillText;
+    written.fillText = (...args) => { names++; return fillText(...args); };
+    full.map.names(written, pose, view, DASH.letters, null, DASH.most);
+    mine.map.names(d.getContext(), pose, view, DASH.letters, null, DASH.most);
+    assert.deepEqual(d.words, c.words, `the names at ${pose.x.toFixed(0)}, ${pose.z.toFixed(0)}`);
+    assert.deepEqual(d.ops, c.ops, `where they stand at ${pose.x.toFixed(0)}, ${pose.z.toFixed(0)}`);
   }
-  // (and the sheets are full: streets, buildings and names)
-  console.log(`${poses.length} sheets: ${shapes} shapes, ${names} names within the shown disc`);
+  // (and the sheets are full: streets and buildings; and names over them)
+  console.log(`${poses.length} sheets: ${shapes} shapes; ${names} names on the dash`);
   assert.ok(shapes > 1000 * poses.length, `${shapes} shapes`);
-  assert.ok(names > 6 * poses.length, `${names} names`);
-  assert.ok(record.counts.buildings > 20000 && record.counts.streets > 3000, JSON.stringify(record.counts));
+  assert.ok(names > poses.length, `${names} names`);
+  // (the drive's ride on is the game's to Fort Point since Dec 24, 4.4 km where the park's was 8.8: a smaller city)
+  assert.ok(record.counts.buildings > 8000 && record.counts.streets > 1500, JSON.stringify(record.counts));
   assert.equal(record.reach.buildings, MAP_REACH_M);
 });
 
@@ -185,7 +194,7 @@ test('a sheet painted 2 ms a call, as the game paints one 2 ms a frame, is the s
 
 test('the core\'s map is drawMap\'s: the sheet, the route\'s line every 3 m from 260 m back to 290 m on, and the stop', () => {
   const core = createDriveCore(slice);
-  assert.ok(core.useStreetMap(recordText) > 20000);
+  assert.ok(core.useStreetMap(recordText) > 10000);
   const sheets = new Set();
   let views = 0;
   for (let t = 0; t < 1800; t++) {
@@ -233,7 +242,7 @@ test('the core\'s map is drawMap\'s: the sheet, the route\'s line every 3 m from
 
 test('the bridge and the bundle paint the map as the modules do', () => {
   const plain = createBridge(sliceText);
-  assert.ok(plain.streetMap(recordText) > 20000);
+  assert.ok(plain.streetMap(recordText) > 10000);
   const sandbox = { console };
   vm.runInNewContext(readFileSync(BUNDLE_FILE, 'utf8'), sandbox);
   const bundled = sandbox.FogCityDriveCore.createBridge(sliceText);

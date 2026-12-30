@@ -27,7 +27,7 @@ test('the cover pictures are the game\'s ground material drawn over this layout,
   assert.equal(record.format, GROUND_COVER_FORMAT);
   assert.equal(record.formatVersion, GROUND_COVER_FORMAT_VERSION);
   assert.deepEqual(await groundCoverStale(layout), []);
-  assert.match(record.material, /^fc:ground:v2\|.*wf:ground-cover:v1/);
+  assert.match(record.material, /^fc:ground:v3\|.*wf:ground-cover:v4/);
   assert.equal(record.layout.hash, layout.hash);
   assert.deepEqual(record.layout.atlas, layout.atlas);
   assert.equal(record.bareTexels < 0.02 * layout.atlas.width * layout.atlas.height, true, `${record.bareTexels} texels without ground`);
@@ -73,7 +73,8 @@ test('the layout is the game\'s own tint on the course\'s tiles, every covered c
   // (the scene's: the same after the shore's blend and the game's cuts into its ground, and without what its paints
   // cover: ground-edits.mjs)
   const edits = readGroundEdits(), cuts = groundCuts(edits.record, edits.files), paints = groundPaints(edits.record, edits.files);
-  let drawn = 0, gone = 0;
+  let drawn = 0, gone = 0, blendedGreen = 0, cutGreen = 0;
+  const greenCornered = (g, flags) => { let n = 0; for (let f = 0; f < g.indices.length; f += 3) if (flags[g.indices[f]] || flags[g.indices[f + 1]] || flags[g.indices[f + 2]]) n++; return n; };
   for (const t of layout.tiles) {
     // (the ground as the export reads it: its colours before the game's tint, which the blend reads, and its
     // positions to the export's own precision, which a piece's cut reads)
@@ -82,12 +83,17 @@ test('the layout is the game\'s own tint on the course\'s tiles, every covered c
     const blend = blendShore(plain, t.green, isWaterColour);
     const blended = blend.ground ?? plain, flags = blend.green ?? t.green;
     const got = cutGround(blended, flags, cuts);
+    blendedGreen += greenCornered(blended, flags); cutGreen += greenCornered(got.ground ?? blended, got.green ?? flags);
     const clipped = clipUnderPaint(coverPart(got.ground ?? blended, { ...t, green: got.green ?? flags }, layout), paints);
     drawn += clipped.part.indices.length / 3; gone += clipped.dropped;
   }
+  console.log(`ground cover: ${triangles} green-cornered triangles in the layout, ${blendedGreen} after the shore's blend, ${cutGreen} after the cuts, ${drawn} drawn and ${gone} under paint`);
   assert.equal(drawn, scene.city.groundCover.triangles);
   assert.equal(gone, scene.city.groundCover.underPaint);
-  assert.ok(Math.abs(drawn - triangles) < 0.2 * triangles, `${drawn} drawn of ${triangles} green`);
+  // (the shore's blend and the game's cuts add a little to the layout's green; the paints' clip then halves the triangles at
+  // their edges, more since today's game paints more of its ground)
+  assert.ok(Math.abs(cutGreen - triangles) < 0.2 * triangles, `${cutGreen} after the cuts of ${triangles} green`);
+  assert.ok(drawn + gone >= cutGreen && drawn < 1.3 * cutGreen, `${drawn} drawn of ${cutGreen} green after the cuts`);
   // the game's tint itself, on one tile, again: the same green
   const t = layout.tiles.find((x) => x.green.some((g) => g));
   assert.ok(t.green.filter(Boolean).length > 100);
@@ -116,7 +122,11 @@ test('the amount is the game\'s cover: full on the green, nil on the paving, and
   // Each place against the cover its ground's colours give (fcGroundCover's chroma and green, on the
   // colours as the triangles blend them), at the amount's texels: a picture drawn from the wrong ground,
   // turned or shifted, is far off; the few places off are where the game's own pictures of the wharf,
-  // Pier 39 and the Ferry Building's plaza paint over the ground.
+  // Pier 39 and the Ferry Building's plaza paint over the ground. (Since Dec 24 the game ends the grass at
+  // a frayed line where the cover ramps between grass and bare ground: `cover = mix( cover, edge, min( 1.0,
+  // mixed * 3.0 ) )`, `mixed` = 4 cover (1 - cover) and `edge` the line, 0 or 1 but for a pixel's softness.
+  // So on the ramp the amount may be anything from cover (1 - w) to cover (1 - w) + w, w = min(1, 3 mixed):
+  // a texel is off by how far it falls outside that.)
   const chroma = (r, g, b) => { const hi = Math.max(r, g, b), lo = Math.min(r, g, b); return (hi - lo) / Math.max(hi, 1e-3); };
   const step = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
   const near = new Map();
@@ -136,11 +146,15 @@ test('the amount is the game\'s cover: full on the green, nil on the paving, and
     }
     return 0;
   };
+  const offBy = (a, cover) => {
+    const w = Math.min(1, 12 * cover * (1 - cover)), lo = cover * (1 - w);
+    return Math.max(0, lo - a, a - (lo + w));
+  };
   let off = 0, sum = 0, n = 0;
   for (const s of layout.slots) {
     const side = s.px / AMOUNT_SCALE, ax = (s.ax + COVER.border) / AMOUNT_SCALE, ay = (s.ay + COVER.border) / AMOUNT_SCALE, span = s.texel * AMOUNT_SCALE;
     let e = 0;
-    for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) e += Math.abs(amount.px[(ay + j) * amount.width + ax + i] / 255 - coverAt(s.x0 + (i + 0.5) * span, s.z0 + (j + 0.5) * span));
+    for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) e += offBy(amount.px[(ay + j) * amount.width + ax + i] / 255, coverAt(s.x0 + (i + 0.5) * span, s.z0 + (j + 0.5) * span));
     sum += e; n += side * side;
     if (e / (side * side) > 20 / 255) off++;
   }

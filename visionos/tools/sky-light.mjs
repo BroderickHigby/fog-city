@@ -4,7 +4,9 @@
 // The web game lights its world with three things (waterfront/atmosphere.js and main.js, with
 // look/index.js's multipliers for the look's weather): the sun; a hemisphere light, the preset's
 // pale sky colour from above and its warm ground colour from below; and a street reflection map
-// (vehicle.js addReflection: urban_street_01_512.hdr through PMREM) as scene.environment at
+// (vehicle.js addReflection, since Dec 2026 phone-race/looks/reflection.webp: urban_street_01_512.hdr
+// in one byte a colour, a step of light equal for the eye, read back by load-time/street-mirror.mjs
+// as half floats, through PMREM) as scene.environment at
 // main.js's route intensity, which lights every matte surface by its colour round the sphere and
 // is what the cars' paint and glass reflect. Its sky shader only draws the sky; the water reflects
 // its own. The app has one picture to light from, and until Dec 23 that was the sky's own picture
@@ -25,6 +27,11 @@
 // The picture is committed in visionos/FogCityVision/Resources/Sky with a record (light.json);
 // `--check` holds it to the game's files and the sky's picture without a browser.
 //
+// The reflection's light is taken as the game reads it: the .hdr the picture is made from, put into
+// the steps scripts/assets/phone-reflection.py writes, each step's light as reflection.mjs gives it
+// (lightOf) in a half float; the full run holds those steps to the WebP's own pixels, decoded in a
+// browser as the game decodes it.
+//
 //   node visionos/tools/sky-light.mjs           make and write the picture and the record (about 10 s)
 //   node visionos/tools/sky-light.mjs --check   exit 1 if the sky, the game's light or this tool changed since
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -39,7 +46,7 @@ export const LIGHT_FILE = new URL('light.json', SKY_DIR);
 export const LIGHT_PICTURE = 'VisionLight.jpg';
 export const LIGHT_IMAGE = `visionos/FogCityVision/Resources/Sky/${LIGHT_PICTURE}`;
 export const LIGHT_FORMAT = 'fog-city-vision-sky-light';
-export const LIGHT_FORMAT_VERSION = 1;
+export const LIGHT_FORMAT_VERSION = 2;
 const TOOL = 'visionos/tools/sky-light.mjs';
 /** Twice the reflection map's own size each way (it is 512 x 256): the light is blurred by RealityKit's prefilter, the glossy reflections keep the map's every pixel. */
 export const LIGHT_SIZE = Object.freeze({ width: 1024, height: 512 });
@@ -47,11 +54,17 @@ export const JPEG_QUALITY = 0.95;
 /** The game's lines this tool reads its numbers from, exactly. */
 export const GAME_LINES = Object.freeze({
   envIntensity: { file: 'waterfront/main.js', pattern: /reflectionIntensity = weather === 'night' \? PRESETS\.night\.envIntensity : ([0-9.]+);/ },
-  reflection: { file: 'waterfront/vehicle.js', pattern: /import reflectionUrl from '\.\/(assets\/[a-z0-9_]+\.hdr)\?url';/ },
+  reflection: { file: 'waterfront/vehicle.js', pattern: /import reflectionUrl from '\.\/(phone-race\/looks\/reflection\.webp)\?url';/ },
+  // (the picture's own source: phone-reflection.py's SOURCE, in steps of its LOW and HIGH)
+  reflectionSource: { file: 'scripts/assets/phone-reflection.py', pattern: /SOURCE = REPO \/ "waterfront\/(assets\/[a-z0-9_]+\.hdr)"/ },
+  reflectionSteps: { file: 'scripts/assets/phone-reflection.py', pattern: /(steps = np\.round\(\(np\.log2\(source \+ 2\*\*low\) - low\) \/ \(high - low\) \* 255\)\.astype\(np\.uint8\))/ },
+  reflectionScale: { file: 'scripts/assets/phone-reflection.py', pattern: /(return out\[\.\.\., :3\] \* np\.ldexp\(1\.0, out\[\.\.\., 3\]\.astype\(int\) - 136\)\[\.\.\., None\])/ },
+  readBack: { file: 'waterfront/load-time/street-mirror.mjs', pattern: /(gl_FragColor = vec4\( exp2\( \$\{LOW\.toFixed\(4\)\} \+ \$\{\(HIGH - LOW\)\.toFixed\(4\)\} \* part \) - \$\{2 \*\* LOW\}, 1\.0 \);)/ },
 });
 const SOURCES = Object.freeze([
   'waterfront/main.js', 'waterfront/vehicle.js', 'waterfront/atmosphere.js', 'waterfront/art/presets.js', 'waterfront/look/day.js',
-  'waterfront/look/settings.js', 'waterfront/look/index.js', TOOL,
+  'waterfront/look/settings.js', 'waterfront/look/index.js', 'waterfront/phone-race/looks/reflection.mjs',
+  'waterfront/load-time/street-mirror.mjs', 'scripts/assets/phone-reflection.py', TOOL,
 ]);
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -69,7 +82,8 @@ function gameLine(name) {
 
 /** Everything the picture depends on: the game's files, its reflection map, the sky's picture, this tool. */
 export function lightInputs() {
-  const files = [...SOURCES, `waterfront/${gameLine('reflection')}`];
+  for (const name of ['reflectionSteps', 'reflectionScale', 'readBack']) gameLine(name);
+  const files = [...SOURCES, `waterfront/${gameLine('reflection')}`, `waterfront/${gameLine('reflectionSource')}`];
   const out = Object.fromEntries(files.map((f) => [f, sha(readFileSync(new URL(f, root)))]));
   out.sky = readSky()?.record.sha256 ?? null;
   out.weather = DRIVE_WEATHER;
@@ -88,13 +102,9 @@ export async function gameLight() {
   const look = weatherLook(lookSettings(LOOK_LEVEL), DRIVE_WEATHER);
   const envBase = Number(gameLine('envIntensity'));
   const hemiI = preset.hemi.intensity * look.hemi, envI = envBase * look.env;
-  const { HDRLoader } = await import('three/examples/jsm/loaders/HDRLoader.js');
+  const { W, H, steps, lightOfStep } = await reflectionSteps();
   const hdrFile = `waterfront/${gameLine('reflection')}`;
-  const hdr = new HDRLoader().parse(readFileSync(new URL(hdrFile, root)).buffer);
-  const { width: W, height: H, data } = hdr;
-  const half = (h) => { const e = (h >> 10) & 31, f = h & 1023; return e === 0 ? 2 ** -14 * (f / 1024) : 2 ** (e - 15) * (1 + f / 1024); };
-  const value = data instanceof Uint16Array ? half : (v) => v;
-  const texel = (x, y) => { const i = (y * W + ((x % W) + W) % W) * 4; return [value(data[i]), value(data[i + 1]), value(data[i + 2])]; };
+  const texel = (x, y) => { const i = (y * W + ((x % W) + W) % W) * 3; return [lightOfStep[steps[i]], lightOfStep[steps[i + 1]], lightOfStep[steps[i + 2]]]; };
   // (three's equirectangular lookup: u = atan( d.z, d.x ) / 2 pi + 0.5, v = asin( d.y ) / pi + 0.5; the
   // loaded picture's first row is straight up)
   const env = (d) => {
@@ -110,9 +120,61 @@ export async function gameLight() {
     record: {
       sun: { intensity: preset.sun.intensity, look: look.sun },
       hemi: { sky: preset.hemi.sky, ground: preset.hemi.ground, intensity: preset.hemi.intensity, look: look.hemi },
-      environment: { file: hdrFile, intensity: envBase, look: look.env },
+      environment: { file: hdrFile, from: `waterfront/${gameLine('reflectionSource')}`, intensity: envBase, look: look.env },
     },
   };
+}
+
+/**
+ * The reflection picture's steps as phone-reflection.py writes them, from the .hdr it is made from
+ * (its run-length coded points, each colour times 2 to the power of its exponent less 136), and
+ * each step's light as the game reads it back: reflection.mjs lightOf in a half float (street-mirror.mjs
+ * writes it to a half-float target, phone-race's panorama keeps half floats). Rows top first.
+ */
+export async function reflectionSteps() {
+  const { LOW, HIGH, lightOf } = await import('../../waterfront/phone-race/looks/reflection.mjs');
+  const { DataUtils } = await import('three');
+  const data = readFileSync(new URL(`waterfront/${gameLine('reflectionSource')}`, root));
+  let at = data.indexOf('\n\n') + 2;
+  const lineEnd = data.indexOf('\n', at), size = data.subarray(at, lineEnd).toString().match(/\d+/g).map(Number);
+  const [H, W] = size;
+  at = lineEnd + 1;
+  const rgbe = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) {
+    if (data[at] !== 2 || data[at + 1] !== 2) throw new Error('the reflection .hdr is not run-length coded');
+    at += 4;
+    for (let c = 0; c < 4; c++) {
+      for (let x = 0; x < W;) {
+        let n = data[at];
+        if (n > 128) { n -= 128; for (let k = 0; k < n; k++) rgbe[(y * W + x + k) * 4 + c] = data[at + 1]; at += 2; }
+        else { for (let k = 0; k < n; k++) rgbe[(y * W + x + k) * 4 + c] = data[at + 1 + k]; at += 1 + n; }
+        x += n;
+      }
+    }
+  }
+  // (numpy rounds a half to the even step)
+  const round = (v) => { const r = Math.round(v); return Math.abs(v - Math.trunc(v)) === 0.5 && r % 2 ? r - 1 : r; };
+  const steps = new Uint8Array(W * H * 3);
+  for (let i = 0; i < W * H; i++) {
+    const scale = 2 ** (rgbe[i * 4 + 3] - 136);
+    for (let k = 0; k < 3; k++) steps[i * 3 + k] = round((Math.log2(rgbe[i * 4 + k] * scale + 2 ** LOW) - LOW) / (HIGH - LOW) * 255);
+  }
+  const lightOfStep = Float64Array.from({ length: 256 }, (_, b) => DataUtils.fromHalfFloat(DataUtils.toHalfFloat(lightOf(b))));
+  return { W, H, steps, lightOfStep, LOW, HIGH };
+}
+
+/** Runs in the page: a picture's red, green and blue bytes as the game reads the reflection (reflection.mjs loadReflection). */
+async function pageSteps({ webp }) {
+  const bin = atob(webp), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/webp' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), { width, height } = bitmap;
+  const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
+  context.drawImage(bitmap, 0, 0); bitmap.close();
+  const px = context.getImageData(0, 0, width, height).data, rgb = new Uint8Array(width * height * 3);
+  for (let i = 0; i < width * height; i++) { rgb[i * 3] = px[i * 4]; rgb[i * 3 + 1] = px[i * 4 + 1]; rgb[i * 3 + 2] = px[i * 4 + 2]; }
+  let s = '';
+  for (let i = 0; i < rgb.length; i += 0x8000) s += String.fromCharCode.apply(null, rgb.subarray(i, i + 0x8000));
+  return { width, height, rgb: btoa(s) };
 }
 
 /** A picture's direction at pixel (x, y) of W x H: u = 0.5 + compass azimuth / 2 pi, v = 0.5 + elevation / pi, top row up. */
@@ -170,6 +232,14 @@ export async function makeLight() {
   const browser = await chromium.launch({ executablePath: existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined, args: ['--no-sandbox'] });
   try {
     const page = await browser.newPage();
+    // the reflection's steps as made here against the game's picture, decoded as the game decodes it
+    const made = await reflectionSteps(), got = await page.evaluate(pageSteps, { webp: readFileSync(new URL(`waterfront/${gameLine('reflection')}`, root)).toString('base64') });
+    if (got.width !== made.W || got.height !== made.H) throw new Error(`the reflection picture is ${got.width} x ${got.height}, its .hdr ${made.W} x ${made.H}`);
+    const shown = Buffer.from(got.rgb, 'base64');
+    let differing = 0;
+    for (let i = 0; i < shown.length; i++) if (shown[i] !== made.steps[i]) differing++;
+    if (differing) throw new Error(`the reflection picture's steps differ from its .hdr's in ${differing} of ${shown.length} bytes`);
+    game.record.environment.stepsChecked = shown.length;
     const { width: W, height: H } = LIGHT_SIZE;
     // the sky picture's light from above, the level to keep
     // (at its own size: the light is averaged in linear colour)

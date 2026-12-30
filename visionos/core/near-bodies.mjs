@@ -98,10 +98,11 @@ function standIn(body) {
   head.name = 'Bip01_Head';
   scene.add(head);
   const dodge = sprintNote(body.sprintSpeedMps);
-  // (PlayerBodies.load: `new PlayerBodies(gltf, shadows, dodge, mixamoDodge, driverGait)`; its clips are
+  // (PlayerBodies.load: `new PlayerBodies(body, shadows, dodge, await mixamoDodge(bytes, file), ...)`, `body`
+  // the crowd's shared prototype, crowd-prototypes.ts: { gltf, release }; its clips are
   // `[...gltf.animations, ...dodge.animations, ...mixamoDodge]`, looked up by name in that order)
-  return oneDraw(new PlayerBodies({ scene, animations: body.clips.map(([name, duration]) => new AnimationClip(name, duration, [])) },
-    false, { scene: dodge, animations: [] }, [], false));
+  const gltf = { scene, animations: body.clips.map(([name, duration]) => new AnimationClip(name, duration, [])) };
+  return oneDraw(new PlayerBodies({ gltf, release: () => true }, false, { scene: dodge, animations: [] }, [], false));
 }
 /**
  * A body costs CrowdHumans' budget what the game's crowd body costs it: one draw (CrowdHumans loads

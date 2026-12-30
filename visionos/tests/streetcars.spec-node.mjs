@@ -24,6 +24,7 @@ import { createAboard } from '../../waterfront/streetcar/cabin/aboard.mjs';
 import { FLOOR, SEATS, SEAT, cushionTopAt } from '../../waterfront/streetcar/cabin/layout.mjs';
 import { HEAD_LIMIT } from '../../waterfront/streetcar/cabin/pose.mjs';
 import { RIDER_FILES } from '../../waterfront/occupants/roster.mjs';
+import { createStandIns } from '../../waterfront/promenade/tumble.mjs';
 import { characterFor } from '../../src/render/crowd-humans.ts';
 import { cabinRiders } from '../tools/game-occupants.mjs';
 import { CABIN_RIDER_NODES, SCENE_DIR } from '../tools/export-scene.mjs';
@@ -97,7 +98,9 @@ test('a streetcar stops the cab as a 20 t body and takes the blow along its rail
   // (at a right angle the blow is across the rails: the rails take it, the car barely moves along them)
   assert.ok(Math.abs(hit.across) > 5 * Math.abs(hit.along), JSON.stringify(hit));
   assert.ok(hit.impulse > 1000, JSON.stringify(hit));
-  assert.ok(Math.abs(core.car.speed) < 3, 'the cab stopped against it');
+  // (today's cab meets it at 15 m/s and is still pressing on as the blow is heard: a fifth of a second on, foot down)
+  for (let t = 0; t < 12; t++) { core.step({ throttle: 1, steer: 0 }); core.takeEvents(); }
+  assert.ok(Math.abs(core.car.speed) < 3, `the cab stopped against it (${core.car.speed.toFixed(2)} m/s)`);
   const after = carPose(rails, core.streetcars.cars[0]);
   assert.ok(Math.hypot(after.x - pose.x, after.z - pose.z) < 0.05, 'still on its rails at its platform');
 });
@@ -193,7 +196,16 @@ test('the F line\'s riders come to its platforms, board, ride and get off as the
   // (main.js: `const transit = createStreetcarRiders(streetcars,{ground,stripTop:curbTop});` with
   // `const curbTop = stoneTop(routeCurbs.segments);`, stepped after the streetcars with the cab)
   const alongside = createStreetcarRiders({ alignment: core.rails, get state() { return core.streetcars; } }, { ground: core.ground, stripTop: stoneTop(core.curbs.segments) });
-  assert.deepEqual(core.transitPeople, alongside.people(), 'before the first tick');
+  // (main.js: `const keepRiders = createStandIns();` and `transitPeople=keepRiders(transit.people())`, promenade/tumble.mjs:
+  // each rider kept as one person the cab can knock over, `knockable` and with no `fall` while standing)
+  const keep = createStandIns();
+  const riders = () => keep(alongside.people());
+  // (the crowd walks among the riders and writes what each remembers of the cab on them, crowd.mjs cabThreat and
+  // promenade/reaction.mjs watchCab's `cabSeen`, which keepRiders keeps as main.js has it; the crowd's own check,
+  // people.spec, holds that to the game's: here the riders are compared without it)
+  const seen = (list) => list.map(({ cabSeen, ...w }) => w);
+  const ours = () => seen(core.transitPeople);
+  assert.deepEqual(ours(), riders(), 'before the first tick');
   assert.ok(core.transitPeople.length > 10, `${core.transitPeople.length} on the platforms at the start`);
   const states = {}, steps = new Set();
   let boarded = 0, gone = 0, most = 0;
@@ -203,7 +215,7 @@ test('the F line\'s riders come to its platforms, board, ride and get off as the
     const before = new Set(alongside.state.riders.filter((r) => r.state === 'aboard').map((r) => r.id));
     const was = alongside.state.riders.length;
     alongside.step(core.frame());
-    if (tick % 4 === 0 || tick < 60) assert.deepEqual(core.transitPeople, alongside.people(), `tick ${tick}`);
+    if (tick % 4 === 0 || tick < 60) assert.deepEqual(ours(), seen(riders()), `tick ${tick}`);
     for (const r of alongside.state.riders) { states[r.state] = (states[r.state] ?? 0) + 1; if (r.state === 'aboard' && !before.has(r.id)) boarded++; }
     if (alongside.state.riders.length < was) gone += was - alongside.state.riders.length;
     most = Math.max(most, alongside.state.riders.length);
@@ -215,7 +227,7 @@ test('the F line\'s riders come to its platforms, board, ride and get off as the
       for (const key of ['look', 'jog', 'dog', 'leader', 'mate', 'track', 'dodge']) assert.equal(w[key], undefined, key);
     }
   }
-  assert.deepEqual(core.transitPeople, alongside.people(), 'after a minute');
+  assert.deepEqual(ours(), seen(riders()), 'after a minute');
   assert.ok(boarded > 5 && gone > 2, `${boarded} boarded, ${gone} went on their way`);
   assert.ok(states.waiting > 0 && states.aboard > 0 && states.leaving > 0, JSON.stringify(states));
   // (their steps are heard as the game hears its guests', from a walker near the cab)
@@ -224,7 +236,7 @@ test('the F line\'s riders come to its platforms, board, ride and get off as the
   const digest = ridersDigest(alongside.state);
   core.reset();
   const fresh = createStreetcarRiders({ alignment: core.rails, get state() { return core.streetcars; } }, { ground: core.ground, stripTop: stoneTop(core.curbs.segments) });
-  assert.deepEqual(core.transitPeople, fresh.people());
+  assert.deepEqual(ours(), createStandIns()(fresh.people()));
   assert.notEqual(ridersDigest(fresh.state), digest);
   // -- and none beside a race that keeps the pavements empty
   core.populate(readFileSync(PEOPLE_FILE('embarcadero'), 'utf8'), { race: false });

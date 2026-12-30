@@ -3073,11 +3073,13 @@ export async function exportTrailLife(slice) {
   const core = trailRecord(await gameTrail(), sections.rows);
   files.set(TRAIL_LIFE_CORE, Buffer.from(JSON.stringify(core) + '\n'));
   const { prototypes, bikes } = await gameCyclists(6);
-  // (each bike's parts in the order createBicycle adds them: the shadow, the frame, two wheels, the
-  // cranks, two pedals, the body and the helmet)
+  // (each bike's parts in the order createBicycle adds them: the machine, which tips over with a
+  // thrown rider, holding the frame, two wheels, the cranks and two pedals; the shadow, the body
+  // and the helmet)
   const partsOf = (bike) => {
-    const shadow = bike.group.children[0], [frame, front, back, cranks, left, right] = bike.group.children.slice(1, 7), helmet = bike.group.children[8];
-    if (!shadow.material?.isMeshBasicMaterial || bike.group.children[7].isMesh || !helmet.isMesh || bike.group.children.length !== 9) throw new Error('bikes.js builds its bicycles another way now');
+    const [machine, shadow, body, helmet] = bike.group.children, [frame, front, back, cranks, left, right] = machine?.children ?? [];
+    if (machine?.isMesh || machine?.children.length !== 6 || !shadow.material?.isMeshBasicMaterial || body.isMesh || !helmet.isMesh || bike.group.children.length !== 4) throw new Error('bikes.js builds its bicycles another way now');
+    if (machine.position.lengthSq() !== 0 || machine.rotation.z !== 0) throw new Error('a bicycle is drawn tipped over');
     if (front.geometry !== back.geometry || left.geometry !== right.geometry) throw new Error('bikes.js\'s wheels or pedals are no longer one shape');
     return { shadow, frame, wheels: [front, back], cranks, pedals: [left, right], helmet };
   };
@@ -3542,18 +3544,27 @@ export async function exportCableCars(slice) {
   const game = createCablecars(scene3, { roads: loaded.roads, ground, site: turnaroundSite, quality: 'high' });
   // (main.js applyWeather: `cablecars.setWeather(lamps)`)
   game.setWeather(WEATHER_CHOICES[DRIVE_WEATHER].lamps);
-  const line = restoreCableLine(slice.cableCars), path = game.route.path;
-  if (line.route.path.count !== path.count || line.route.length !== game.route.length || line.route.path.xs.some((v, i) => v !== path.xs[i]) || line.route.path.ys.some((v, i) => v !== path.ys[i])) {
+  // (index.js's api: `route: () => route`, the built line, read only)
+  const built = game.route();
+  const line = restoreCableLine(slice.cableCars), path = built.path;
+  if (line.route.path.count !== path.count || line.route.length !== built.length || line.route.path.xs.some((v, i) => v !== path.xs[i]) || line.route.path.ys.some((v, i) => v !== path.ys[i])) {
     throw new Error('the slice\'s cable car line is not the game\'s: run node visionos/tools/export-slice.mjs');
   }
   // (index.js's group: the track, the two tables, the near car's paint, metal and glass, the
   // outbound and inbound boards, the far car, then the standing clothes and skin and the seated
   // clothes and skin)
   const kids = scene3.children[0].children;
-  const [track, ...rest] = kids;
-  const tables = rest.slice(0, game.route.tables.length);
+  const [band, ...rest] = kids;
+  // (since Dec 2026 the game draws its track at the high quality as one flat band its shader paints
+  // the rails, slot and bays on, track.mjs trackBand; not carried yet: the track here is the strips the
+  // game keeps for a phone, from its own low-quality line)
+  const lowScene = new ThreeScene();
+  createCablecars(lowScene, { roads: loaded.roads, ground, site: turnaroundSite, quality: 'low' });
+  const track = lowScene.children[0].children[0];
+  if (band.name !== 'cable-car-track' || band.material.name !== 'cable-car-band' || !band.geometry.getAttribute('across')) throw new Error('cable-car/index.js no longer draws its track as track.mjs\'s band');
+  const tables = rest.slice(0, built.tables.length);
   const [paint, metal, glass, boardsOut, boardsIn, far, standClothes, standSkin, sitClothes, sitSkin] = rest.slice(tables.length);
-  if (track.name !== 'cable-car-track' || tables.some((t, i) => t.name !== `turntable ${game.route.tables[i].name}`)
+  if (track.name !== 'cable-car-track' || !track.material.vertexColors || tables.some((t, i) => t.name !== `turntable ${built.tables[i].name}`)
     || ![paint, metal, glass, boardsOut, boardsIn, far, standClothes, standSkin, sitClothes, sitSkin].every((m) => m instanceof InstancedMesh)
     || boardsOut.material === boardsIn.material || standClothes.geometry === sitClothes.geometry) {
     throw new Error('cable-car/index.js no longer builds its group as export-scene.mjs reads it');
@@ -3613,7 +3624,7 @@ export async function exportCableCars(slice) {
   });
   // The decks, in their own frames (index.js: the mesh at the table's centre, its deck height).
   const tableView = tables.map((mesh, i) => {
-    const t = game.route.tables[i], name = `table-${t.id}`;
+    const t = built.tables[i], name = `table-${t.id}`;
     nodes.push({ name, parent: -1, matrix: flat, extras: null, parts: [palettePart(mesh.geometry, mTable)] });
     return { id: t.id, node: name, x: mesh.position.x, y: mesh.position.y, z: mesh.position.z };
   });
@@ -4379,10 +4390,10 @@ export async function exportScene(id = 'embarcadero') {
   const audio = { radio: [], guide: {} };
   for (const t of slice.audio.bayFm.playlist) {
     const src = new URL(t.file, root);
-    if (!existsSync(src)) continue;
+    if (!existsSync(src)) throw Error(`Bay FM's ${t.title} has no file at ${t.file}`);
     const file = `audio/radio/${t.file.split('/').pop()}`;
     files.set(file, readFileSync(src));
-    audio.radio.push({ title: t.title, file });
+    audio.radio.push({ title: t.title, file, level: t.level });
   }
   // The host's lines as the driver hears them: each recording through the game's radio tone
   // (capture-bay-fm-host.mjs), for the places along the course and the general lines, with how long

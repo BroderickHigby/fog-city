@@ -80,9 +80,16 @@ test('each page the game\'s list links to is in the slice whole: all its words i
 test('what the app plays and draws is credited: every Bay FM track, the recordings of a strike, the map', () => {
   const radio = credits.sections.slice(credits.sections.findIndex((s) => s.title === 'Bay FM music credits'));
   const tracks = radio.flatMap((s) => s.lines.map(plain));
-  assert.equal(slice.audio.bayFm.playlist.length, 16);
+  // (every song the game's radio lists, counted in its source: a song with a trim of its own is one too)
+  const radioSource = readFileSync(new URL('../../waterfront/radio.js', import.meta.url), 'utf8');
+  const listed = radioSource.slice(radioSource.indexOf('const broadcasts = ['), radioSource.indexOf('];', radioSource.indexOf('const broadcasts = [')));
+  assert.equal(slice.audio.bayFm.playlist.length, listed.split('\n').filter((line) => line.trim().startsWith("['")).length);
+  assert.ok(slice.audio.bayFm.playlist.length >= 20);
+  // (the station's own songs are listed by title alone under "Bay FM originals", generated for the game)
+  const originals = radio.find((s) => s.title === 'Bay FM originals')?.lines.map(plain) ?? [];
   for (const track of slice.audio.bayFm.playlist) {
     const [title, artist] = track.title.split(' · ');
+    if (artist === 'Bay FM') { assert.ok(originals.includes(title), `${track.title} is in the Bay FM originals`); continue; }
     // (the page gives a guest recording its full name: "Foolish Game (Levihica Remix) by Attic Ella featuring snowflake")
     const line = tracks.find((t) => t.startsWith(title + ' by ') || t.startsWith(title + ' ('));
     assert.ok(line, `${track.title} is in the Bay FM credits`);
@@ -95,9 +102,11 @@ test('what the app plays and draws is credited: every Bay FM track, the recordin
   assert.ok(tracks.some((t) => t.includes('ElevenLabs') && t.includes('machine-generated speech')));
 
   const sound = credits.sections.find((s) => s.title === 'Sound').lines.map(plain);
-  const families = { kerb: /^Kerb sounds: /, crash: /^Crash sounds: /, underbody: /^Underbody scrape/ };
+  // (the sound bank's landing, cone and splash are the game's own city sounds, made for it: "curb hits, crashes")
+  const families = { kerb: /^Kerb sounds: /, crash: /^Crash sounds: /, underbody: /^Underbody scrape/, city: /^City and car sounds: .*curb hits, crashes/ };
+  const own = { landing: 'city', cone: 'city', splash: 'city' };
   for (const clip of CONTACT_CLIPS) {
-    const family = clip.split('-')[0];
+    const family = own[clip] ?? clip.split('-')[0];
     assert.ok(families[family], `the clip ${clip} belongs to a credited family`);
     assert.ok(sound.some((line) => families[family].test(line)), `${clip}: its recordings are credited`);
   }

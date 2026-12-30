@@ -10,6 +10,7 @@ import { createDriveCore } from '../core/drive-core.mjs';
 import { createProgressSession, GARAGE_MARKER, GARAGE_WORDS, paintTexel, linearOf, paintLook } from '../core/progress-session.mjs';
 import { createTaximeter } from '../../waterfront/taximeter.mjs';
 import { activeTune } from '../../waterfront/race/tune.mjs';
+import { BOOST } from '../../waterfront/race/boost.mjs';
 import { actionFor } from '../../waterfront/progress/shop-view.js';
 import { itemOf, PAINTS } from '../../waterfront/progress/catalog.mjs';
 import { KEY as PROGRESS_KEY } from '../../waterfront/progress/store.mjs';
@@ -105,8 +106,10 @@ test('a race at its line tells the rivals\' stories as the game\'s page does, an
   g.raceFinished = (r) => { races.push(r); return finished(r); };
   core.startRace({ rivals: 7, seed: 1 });
   const info = core.raceInfo();
-  assert.equal(info.boost.pips, 5, 'the larger tank: five bottles');
-  assert.equal(info.boost.max, 125);
+  // (today's meter holds eight bottles, race/boost.mjs; the larger tank one more: catalog.mjs "nine in place of eight")
+  assert.equal(BOOST.pips, 8);
+  assert.equal(info.boost.pips, 9, 'the larger tank: nine bottles');
+  assert.equal(info.boost.max, BOOST.max + BOOST.pip);
   let f, t = 0;
   do { f = core.stepRaceDriver(); t++; } while (!races.length && t < 60 * 260);
   assert.equal(races.length, 1, 'the line reported once');
@@ -114,7 +117,7 @@ test('a race at its line tells the rivals\' stories as the game\'s page does, an
   const base = activeTune(null, true, 'taxi');
   assert.deepEqual(tuneOf(base), page.hook.raceTune(base));
   for (const [input, out] of tunes.filter((_, i) => i % 97 === 0)) assert.deepEqual(out, page.hook.raceTune(input));
-  assert.equal(tunes.at(-1)[1].boostCap, 125);
+  assert.equal(tunes.at(-1)[1].boostCap, BOOST.max + BOOST.pip);
   assert.ok(Math.abs(tunes.at(-1)[1].brake / tunes.at(-1)[0].brake - 1 / 0.95) < 1e-12);
   // (the same race into the page's hook: the same stories kept, the same rows on the card)
   const race = races[0];

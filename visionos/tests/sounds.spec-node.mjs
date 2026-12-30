@@ -5,11 +5,13 @@
 //    it mirrors from the game's Web Audio voice (voices.js). Here every impact of a drive is played
 //    through voices.js itself, on a context that records what it starts: the same clips at the same
 //    gain, rate, delay and pan;
-//  - a representative drive sounds as it should: tyres on the apron's kerb on the side they strike,
-//    the wall as the full crash, a palm as a crunch, and nothing while the car drives clean;
+//  - a representative drive sounds as it should: tyres on the promenade's kerb on the side they strike,
+//    the wall as the full crash, a jump's landing as the sound bank's own landing with the car's weight
+//    under it, a toppled tree as a heavy body, and nothing while the car drives clean;
 //  - a rival's panel is a car hit; a palm that stands is a pole; a drive repeats note for note after a reset;
-//  - a street sign going over, which the game has no recording for and synthesises, plays that
-//    recipe as rendered from the game's own voices (visionos/tools/capture-contact-synth.mjs);
+//  - a street sign going over plays the sound bank's own recording, as the game's voice has since the
+//    bank (voices.js `direct`); the synthesised recipe the game plays only before the bank has loaded
+//    is rendered from the game's own voices too (visionos/tools/capture-contact-synth.mjs);
 //  - the scene carries every clip the core can name, byte for byte the game's.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,7 +23,7 @@ import { KERB_CLIPS, underbodyLoop, KERB_SOUND } from '../../waterfront/contact-
 import { CRASH_CLIPS, CRASH_SOUND } from '../../waterfront/contact-effects/crash-sounds.mjs';
 import { propsNear } from '../../src/sim/props.ts';
 import { circleBlocked } from '../../src/sim/world.ts';
-import { createDriveCore, CONTACT_CLIPS, CONTACT_VOICE, CONTACT_SYNTH, SYNTH_CLIPS, RENDERED_CLIPS, SPLASH, GRIND, GRIND_CLIPS, KNOCK_CLIPS, FRAME_FIELDS } from '../core/drive-core.mjs';
+import { createDriveCore, CONTACT_CLIPS, CONTACT_VOICE, CONTACT_SYNTH, SYNTH_CLIPS, RENDERED_CLIPS, SPLASH, GRIND, GRIND_CLIPS, KNOCK_CLIPS, FRAME_FIELDS, DIRECT_SOUND, DIRECT_CLIPS } from '../core/drive-core.mjs';
 import { readContactSynth, contactSynthStale, synthInputs, stepSpeed, samplesOf, measure, SAMPLE_RATE, RENDER, GRIND_RENDER, KNOCK_THROWS } from '../tools/capture-contact-synth.mjs';
 import { readCabinContact, cabinContactStale, cabinInputs, cabinShade, recordingOf, brightness, DULL, CABIN_FORMAT } from '../tools/capture-cabin-contact.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
@@ -89,7 +91,7 @@ test('every impact of a drive is told to the app as the game\'s own voice plays 
       // (the impact as impacts.mjs gave it to street-audio.js: placed from the cabin, the cab where the tick left it)
       const placed = placeSound(e.x, e.z, core.car, null, true);
       const from = started.length;
-      voices.hit({ kind: e.kind, sub: e.sub, level: e.level, gain: e.gain, speed: e.speed, pan: placed.pan, behind: placed.behind }, when, { inCar: true });
+      voices.hit({ kind: e.kind, sub: e.sub, level: e.level, gain: e.gain, speed: e.speed, jump: e.jump, pan: placed.pan, behind: placed.behind }, when, { inCar: true });
       const played = playedBy(started, from, when);
       assert.equal(e.layers.length, played.length, `${e.kind}: ${e.layers.length} layers, the game's voice starts ${played.length} clips`);
       e.layers.forEach((l, i) => {
@@ -97,7 +99,8 @@ test('every impact of a drive is told to the app as the game\'s own voice plays 
         near(l.gain, played[i].gain, 1e-12, `${l.clip} gain`);
         near(l.rate, played[i].rate, 1e-12, `${l.clip} rate`);
         near(l.delay, played[i].delay, 1e-9, `${l.clip} delay`);
-        assert.ok(l.gain > 0 && l.gain <= 1 && l.rate > 0.6 && l.rate < 1.4 && l.delay >= 0 && l.delay < 0.05, `${l.clip} ${l.gain} ${l.rate} ${l.delay}`);
+        // (a real jump's thud plays an octave and more down: kerb-sounds.mjs jumpThud, rates 0.48 to 0.62)
+        assert.ok(l.gain > 0 && l.gain <= 1 && l.rate > (e.jump ? 0.45 : 0.6) && l.rate < 1.4 && l.delay >= 0 && l.delay < 0.05, `${l.clip} ${l.gain} ${l.rate} ${l.delay}`);
         if (!moved) near(e.pan, played[i].pan, 1e-12, `${l.clip} pan`);
         assert.equal(played[i].filter, 'lowpass', 'inside the cab the panels muffle it');
         // (and the app's clip was muffled by that very filter: capture-cabin-contact.mjs)
@@ -108,8 +111,9 @@ test('every impact of a drive is told to the app as the game\'s own voice plays 
       assert.ok(Math.abs(e.pan) <= CONTACT_VOICE.inCarPan + 1e-12);
     }
   });
-  assert.ok(sounds >= 40 && layers >= sounds, `${sounds} impacts, ${layers} clips`);
-  assert.deepEqual(Object.keys(kinds).sort(), ['curb', 'vehicle', 'wall']);
+  // (today's drive: kerbs, the walls, a jump's landing and a softer one, and the tree the cab topples, a heavy body)
+  assert.ok(sounds >= 25 && layers >= sounds, `${sounds} impacts, ${layers} clips`);
+  assert.deepEqual(Object.keys(kinds).sort(), ['curb', 'landing', 'vehicle', 'wall']);
   assert.equal(voices.info().recorded.synthOnly, 0, 'every clip was there to play');
   assert.equal(Object.values(voices.info().recorded.played).reduce((a, b) => a + b, 0), layers);
   console.log(`contact sounds on the representative drive: ${sounds} impacts (${Object.entries(kinds).map(([k, n]) => `${n} ${k}`).join(', ')}), ${layers} clips, each as voices.js plays it`);
@@ -126,10 +130,10 @@ test('the drive sounds as it should: the kerb under the tyre that strikes it, th
       assert.ok(f.scrapeGain <= 0.62 && f.scrapeRate >= 0.82 && f.scrapeRate <= 1.27, `the floor's scrape ${f.scrapeGain} ${f.scrapeRate}`);
     } else assert.deepEqual([f.scrapeGain, f.scrapeRate], [0, 1]);
   });
-  // (the first 14 s: Ride Along's driver on the Embarcadero, nothing struck)
-  assert.deepEqual(heard.filter((e) => e.t < 14), [], 'a clean road is silent');
-  // (then over the kerb onto the Ferry Building's apron on the right: the right front tyre strikes first, then the left, then the rear pair)
-  const mount = heard.filter((e) => e.t >= 14 && e.t < 16 && e.kind === 'curb' && e.sub === 'climb');
+  // (the first 10 s: Ride Along's driver on the Embarcadero, nothing struck)
+  assert.deepEqual(heard.filter((e) => e.t < 10), [], 'a clean road is silent');
+  // (then over the kerb onto the promenade on the right: the right front tyre strikes first, then the left, then the rear pair)
+  const mount = heard.filter((e) => e.t >= 10 && e.t < 12 && e.kind === 'curb' && e.sub === 'climb');
   assert.ok(mount.length >= 4, `the four tyres climb the kerb (${mount.length})`);
   assert.ok(mount[0].pan > 0.2 && !mount[0].behind, 'the right front tyre first');
   assert.ok(mount.some((e) => e.pan < -0.2) && mount.some((e) => e.behind), 'the left and the rear tyres too');
@@ -141,18 +145,28 @@ test('the drive sounds as it should: the kerb under the tyre that strikes it, th
   }
   const drops = heard.filter((e) => e.kind === 'curb' && e.sub === 'drop');
   assert.ok(drops.length >= 10 && drops.every((e) => e.layers[0].clip === 'kerb-drop'), 'tyres dropping off the kerb');
-  // (the wall behind the palms at 15 m/s: the full crash, its crunch a moment later; no glass on masonry)
+  // (the wall behind the palms, hard: the full crash, its crunch a moment later; no glass on masonry)
   const walls = heard.filter((e) => e.kind === 'wall');
-  assert.ok(walls.length >= 2);
+  assert.ok(walls.length >= 1);
   const hardest = walls.reduce((a, b) => (b.speed > a.speed ? b : a));
   assert.ok(hardest.speed > 12 && hardest.level >= CRASH_SOUND.heavy, `a hard hit on the wall (${hardest.speed.toFixed(1)} m/s, level ${hardest.level.toFixed(2)})`);
   assert.deepEqual(hardest.layers.map((l) => [l.clip.replace(/-[12]$/, ''), l.delay]), [['crash-heavy', 0], ['crash-crunch', 0.035]]);
   assert.ok(hardest.layers[0].rate < 0.88, 'masonry plays lower, a hard hit lower still');
   assert.ok(walls.every((e) => e.layers.every((l) => l.clip !== 'crash-glass')));
-  // (a palm knocked over: a body the car carries away, a panel's crunch)
-  const palm = heard.filter((e) => e.kind === 'vehicle');
-  assert.equal(palm.length, 1);
-  assert.match(palm[0].layers[0].clip, /^crash-(bump|crunch)-[12]$/);
+  // (the jump off the plaza: the sound bank's own landing, a hard one, the whole car's weight an octave
+  // and more down under it (voices.js `direct`, kerb-sounds.mjs jumpThud); a softer landing later is a
+  // tyre's drop off a step)
+  const landings = heard.filter((e) => e.kind === 'landing');
+  const jump = landings.find((e) => e.jump);
+  assert.ok(jump && jump.level >= DIRECT_SOUND.landing, 'a real jump lands hard');
+  assert.deepEqual(jump.layers.map((l) => [l.clip, l.delay]), [['landing', 0], ['kerb-drop', 0.004], ['kerb-clunk', 0.02]]);
+  near(jump.layers[0].rate, DIRECT_SOUND.rate - DIRECT_SOUND.fall * jump.level, 1e-12, 'a harder landing a little lower');
+  assert.ok(jump.layers[1].rate < 0.62 && jump.layers[2].rate < 0.6, 'the thud well down');
+  assert.ok(landings.filter((e) => e.level < DIRECT_SOUND.landing).every((e) => e.layers[0].clip === 'kerb-drop' && !e.layers.some((l) => l.clip === 'landing')), 'a soft landing is a drop');
+  // (the tree the cab knocks over: a heavy body, the full crash; impacts.mjs bodyKind gives anything from 60 kg to 6 t a vehicle's sound)
+  const tree = heard.filter((e) => e.kind === 'vehicle');
+  assert.equal(tree.length, 1);
+  assert.deepEqual(tree[0].layers.slice(0, 2).map((l) => l.clip.replace(/-[12]$/, '')), ['crash-heavy', 'crash-crunch']);
   // (the rest of the course with Ride Along's driver: six corners and the hill, nothing struck but the odd kerb)
   const late = heard.filter((e) => e.t > 60);
   assert.ok(late.every((e) => e.kind === 'curb'), `after the first minute only tyres on kerbs (${[...new Set(late.map((e) => e.kind))]})`);
@@ -180,12 +194,16 @@ test('a rival\'s panel sounds as a car, and a drive repeats note for note after 
   assert.ok(panel, 'and on that tick it sounded as a car');
   near(panel.speed, hit.speed, 1e-9, 'the closing speed the race counted');
   assert.ok(panel.pan < 0, 'from the left, where the rival was');
-  assert.deepEqual(panel.layers.map((l) => l.clip.replace(/-[12]$/, '')), ['crash-heavy', 'crash-crunch', 'crash-glass'], 'a hard, fast hit on a car: the full crash and its glass');
+  // (as hard as the race's start makes it: today's grid has the rival closer, so the touch is softer)
+  const clips = panel.layers.map((l) => l.clip.replace(/-[12]$/, ''));
+  if (panel.level >= CRASH_SOUND.heavy) assert.deepEqual(clips.slice(0, 2), ['crash-heavy', 'crash-crunch'], 'a hard hit on a car: the full crash');
+  else assert.deepEqual(clips, [panel.level >= CRASH_SOUND.crunch ? 'crash-crunch' : 'crash-bump'], 'a lighter hit on a car: a panel\'s crunch, or a bump');
   // (the cars touch again as they part: the solver's contact list says it is still a panel, and how fast)
   // (and the panels grind as they part: grind.spec-node.mjs holds those knocks to the game's voice)
   const early = first.filter((e) => e.type === 'sound' && e.kind !== 'curb' && e.kind !== GRIND.knockKind && e.t < 60 * 8.5);
-  assert.deepEqual(early.map((e) => e.kind), ['vehicle', 'vehicle'], 'two touches on the rival, both a car\'s panel');
-  assert.match(early[1].layers[0].clip, /^crash-bump-[12]$/, 'the second a low-speed knock');
+  // (today's grid: one touch on the rival, then the cab, swinging back across the field, meets a post)
+  assert.equal(early[0]?.kind, 'vehicle', 'the first touch is the rival\'s panel');
+  assert.ok(early.length >= 2 && early.every((e) => e.kind === 'vehicle' || e.kind === 'post'), `then only cars and posts (${early.map((e) => e.kind)})`);
   for (const e of cars) {
     assert.match(e.layers[0].clip, /^crash-(bump|crunch)-[12]$|^crash-heavy$/);
     assert.equal(e.layers.some((l) => l.clip === 'crash-glass'), e.level >= CRASH_SOUND.glassLevel && e.speed >= CRASH_SOUND.glassSpeed, 'glass only on a hard, fast hit');
@@ -215,9 +233,10 @@ test('a palm struck too slowly to fall is a pole: a light, higher knock, from th
       core.placeCar({ x: palm.x - hx * 8, z: palm.z - hz * 8, heading, y: core.ground(palm.x - hx * 8, palm.z - hz * 8), speed: 5.6 });
       const heard = [];
       let toppled = 0;
-      // (up to the touch: where the car goes after it is another story)
+      // (up to the touch: where the car goes after it is another story; coasting in, as today's cab
+      // pulls past the palm's 7 m/s on even a light throttle over eight metres)
       for (let t = 0; t < 150 && !heard.length; t++) {
-        core.step({ throttle: 0.12, steer: 0 });
+        core.step({ throttle: 0, steer: 0 });
         for (const e of core.takeEvents()) { if (e.type === 'sound' && e.kind !== 'curb') heard.push(e); if (e.type === 'topple') toppled++; }
       }
       assert.equal(toppled, 0, 'the palm stands');
@@ -231,7 +250,7 @@ test('a palm struck too slowly to fall is a pole: a light, higher knock, from th
   assert.ok(tried >= 2, `palms with a clear run-up: ${tried}`);
 });
 
-test('a street sign going over is the game\'s synthesised knock, the clip rendered for the strike\'s speed at the voice\'s level', () => {
+test('a street sign going over is the sound bank\'s own recording, as the game\'s voice plays it for the strike', () => {
   const core = createDriveCore(json);
   const { ctx, started } = recordingContext();
   const voices = createImpactVoices(ctx, {}, { samples: new Map(CONTACT_CLIPS.map((clip) => [clip, { clip, duration: 0.5 }])) });
@@ -252,7 +271,8 @@ test('a street sign going over is the game\'s synthesised knock, the clip render
       }
       if (!clear) continue;
       tried++;
-      for (const [speed, throttle] of [[3, 0.15], [5, 0.1], [8, 0.2], [11, 0.4]]) {
+      // (the lightest coasting in: today's cab pulls past a touch's 4.5 m/s on even a light throttle)
+      for (const [speed, throttle] of [[3, 0.03], [5, 0.1], [8, 0.2], [11, 0.4]]) {
         core.reset();
         core.placeCar({ x: sign.x - hx * 8, z: sign.z - hz * 8, heading, y: core.ground(sign.x - hx * 8, sign.z - hz * 8), speed });
         let e = null, toppled = 0;
@@ -263,20 +283,20 @@ test('a street sign going over is the game\'s synthesised knock, the clip render
         }
         assert.equal(e?.kind, 'cone', `${sign.id} from ${speed} m/s: a sign is a light thing going over`);
         assert.equal(toppled, 1, 'and it goes over');
-        const step = Math.round(4 * Math.min(1, e.speed / 12));
-        assert.equal(CONTACT_SYNTH.step(e.speed), step);
-        assert.deepEqual(e.layers.map((l) => [l.clip, l.rate, l.delay]), [[`sign-knock-${step}`, 1, 0]], `struck at ${e.speed.toFixed(1)} m/s`);
-        assert.ok(SYNTH_CLIPS.includes(e.layers[0].clip));
-        // the game's own voice for the same event: no recording, its recipe alone, at this level
+        // (the strike's speed in the synthesised recipe's steps: only to see a touch and a full strike both heard)
+        const step = CONTACT_SYNTH.step(e.speed);
+        assert.deepEqual(e.layers.map((l) => [l.clip, l.delay]), [['cone', 0]], `struck at ${e.speed.toFixed(1)} m/s: the bank's own recording`);
+        near(e.layers[0].rate, DIRECT_SOUND.rate - DIRECT_SOUND.fall * e.level, 1e-12, 'a harder strike a little lower');
+        // the game's own voice for the same event: the bank's recording (its recipe quietly under it, which the headset leaves out)
         const placed = placeSound(e.x, e.z, core.car, null, true);
-        const from = started.length, before = voices.info();
+        const from = started.length, before = voices.info().recorded.played.cone ?? 0;
         const voice = voices.hit({ kind: e.kind, level: e.level, gain: e.gain, speed: e.speed, pan: placed.pan, behind: placed.behind }, when, { inCar: true });
-        const sources = started.slice(from).map((s) => s.source);
-        assert.ok(sources.length && sources.every((source) => !source.buffer?.clip), 'the game plays no recording for it');
-        assert.deepEqual(voices.info().recorded, before.recorded, 'and counts none');
-        // (RECIPES.cone: two bands of noise and 2 + Math.round(4 * s) skitter grains, each a noise source)
-        assert.equal(sources.length - 4, step, 'the clip is the one rendered with the grains the game\'s voice starts at this speed');
-        near(e.layers[0].gain, voice.level, 1e-12, 'the voice\'s level');
+        const played = playedBy(started, from, when);
+        assert.deepEqual(played.map((l) => l.clip), ['cone'], 'the game plays the bank\'s recording for it');
+        assert.equal(voices.info().recorded.played.cone, before + 1, 'and counts it');
+        near(e.layers[0].gain, played[0].gain, 1e-12, 'at the gain the game plays it');
+        near(e.layers[0].rate, played[0].rate, 1e-12, 'and the rate');
+        near(voice.level, Math.min(1, e.gain ?? e.level) * CONTACT_VOICE.kindGain.cone, 1e-12, 'the voice\'s level');
         near(e.layers[0].gain, Math.min(1, e.gain ?? e.level) * CONTACT_VOICE.kindGain.cone, 1e-12, 'the level heard');
         assert.ok(e.layers[0].gain > 0.3 && e.layers[0].gain <= 1);
         near(e.pan, placed.pan * CONTACT_VOICE.inCarPan, 1e-12, 'its pan');
@@ -287,7 +307,7 @@ test('a street sign going over is the game\'s synthesised knock, the clip render
   }
   assert.equal(tried, 3, 'three signs with a clear run-up');
   assert.deepEqual(Object.keys(heardSteps), ['1', '2', '3', '4'], `a touch to a full strike (${JSON.stringify(heardSteps)})`);
-  console.log(`signs knocked over: ${Object.entries(heardSteps).map(([step, n]) => `${n} as sign-knock-${step}`).join(', ')}`);
+  console.log(`signs knocked over: ${Object.entries(heardSteps).map(([step, n]) => `${n} at speed step ${step}`).join(', ')}`);
 });
 
 test('the rendered knock is the game\'s voices as they are now, and sounds like one: a hollow knock, then the skitter', () => {
@@ -358,7 +378,8 @@ test('the floor on a kerb plays the game\'s underbody loop: its gain and rate co
 });
 
 test('the scene carries every clip the core can name, byte for byte the game\'s', () => {
-  assert.deepEqual([...CONTACT_CLIPS], [...KERB_CLIPS, ...CRASH_CLIPS]);
+  assert.deepEqual([...CONTACT_CLIPS], [...KERB_CLIPS, ...CRASH_CLIPS, ...DIRECT_CLIPS]);
+  assert.deepEqual([...DIRECT_CLIPS], ['landing', 'cone', 'splash']);
   const scene = JSON.parse(readFileSync(new URL('scene.json', SCENE_DIR('embarcadero')), 'utf8'));
   assert.deepEqual(Object.keys(scene.audio.contact).sort(), [...CONTACT_CLIPS, ...RENDERED_CLIPS].sort());
   // (the game's recordings, as the driver hears them: through the lowpass of the game's voice inside the cab)
@@ -385,7 +406,7 @@ test('the scene carries every clip the core can name, byte for byte the game\'s'
     assert.equal(scene.files[file], createHash('sha256').update(synth.files.get(clip)).digest('hex'), `${clip}: the rendered clip`);
     assert.equal(scene.files[file], synth.record.clips[clip].sha256, `${clip}: as its record names it`);
   }
-  assert.equal(Object.keys(scene.audio.contact).length, 18 + GRIND_CLIPS.length + KNOCK_CLIPS.length);
+  assert.equal(Object.keys(scene.audio.contact).length, 21 + GRIND_CLIPS.length + KNOCK_CLIPS.length);
 });
 
 test('the recordings as the driver hears them: each through the lowpass the game\'s voice sets inside the cab, and duller for it', () => {

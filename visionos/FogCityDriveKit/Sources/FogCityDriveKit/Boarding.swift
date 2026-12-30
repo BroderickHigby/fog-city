@@ -2,8 +2,9 @@ import Foundation
 import simd
 
 /// The fare getting into and out of the cab as the web game draws it (waterfront/boarding): the
-/// rider walks to the curbside rear door, pulls it open, ducks in and sits, and at the drop vaults
-/// out over the side, one continuous motion on the body the game seats. The drive core runs the
+/// rider walks to the curbside rear door, swings it open, steps in through it and sits, and at the
+/// drop steps out through it the same way back (the open taxi's own door move, door-move.mjs), one
+/// continuous motion on the body the game seats. The drive core runs the
 /// game's own createBoarding on that body (core/boarding.mjs, the scene's boarding record) and
 /// says, each tick the rider is getting in or out, where each of the body's joints is
 /// (drive-core.mjs boardingPacked): the app gives them to the rider's skinned body
@@ -12,11 +13,12 @@ import simd
 /// where the game's occupants hang).
 public struct BoardingPose: Equatable {
     /// The motion (core/boarding.mjs BOARDING_MODES): main.js's entryMode while 'boarding' and
-    /// exitMode while 'exiting'. The game's crossover cab boards and vaults out.
+    /// exitMode while 'exiting'. The game's open crossover taxi takes its own rear door both ways
+    /// (door-in, door-out); a car with a roof boards and alights.
     public enum Mode: Int, Equatable {
-        case board = 1, alight, vault, vaultOut
+        case board = 1, alight, doorIn, doorOut
         /// A way in (the rest are ways out).
-        public var entering: Bool { self == .board || self == .vault }
+        public var entering: Bool { self == .board || self == .doorIn }
     }
     /// The body: its place in the scene's rider bodies (RIDER_FILES' order).
     public var body: Int

@@ -5,7 +5,7 @@
 import { createNeighborhoodWalkers } from '../../waterfront/promenade/neighborhood-walks.mjs';
 import { stoneTop } from '../../waterfront/streetcar/riders/index.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
-import { gameFixtureLayers } from '../tools/game-walkers.mjs';
+import { gameFixtureLayers, mainStreetEdges } from '../tools/game-walkers.mjs';
 
 /**
  * The page's patio and bike-share layers over the whole city (`loaded`: world.mjs loadWorld's),
@@ -35,7 +35,8 @@ export async function gameWalkers(loaded, { stream, routeSegments }) {
     moving = parts.moving ?? (() => false);
     changes = parts.changes ?? (() => 0);
     knocked = parts.knocked ?? (() => false);
-    const walkers = createNeighborhoodWalkers(stream, loaded.world, { apronHeight: parts.apronHeight, fixtures: () => [...(bikeShare?.footprints() ?? []), ...(patio?.footprints() ?? [])] });
+    // (main.js: `main: ... new Set(roads.edges.filter(e => MAIN_STREETS.has(e.name)).map(e => e.id))`, more walkers on a main street)
+    const walkers = createNeighborhoodWalkers(stream, loaded.world, { apronHeight: parts.apronHeight, fixtures: () => [...(bikeShare?.footprints() ?? []), ...(patio?.footprints() ?? [])], main: mainStreetEdges(loaded.roads) });
     let people = [];
     return {
       step(car, dt) { people = walkers.step(car, car, null, dt); return people; },

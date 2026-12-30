@@ -15,7 +15,7 @@ import { makeSideCurbs, CHUNK_M } from '../core/side-curbs.mjs';
 import { createStreetWalkers, walkerChunk, LOCAL_WALKER_IDS } from '../core/walkers.mjs';
 import { gameSideCurbs } from './game-side-curbs.mjs';
 import { gameLayers } from './game-walkers.mjs';
-import { gamePatioPlan, gameBikeShare, marketPeople, walkerReach, FIXTURE_REACH_M } from '../tools/game-walkers.mjs';
+import { gamePatioPlan, gameBikeShare, marketPeople, walkerReach, mainStreetEdges, FIXTURE_REACH_M } from '../tools/game-walkers.mjs';
 import { PEOPLE_FILE } from '../tools/export-people.mjs';
 import { createNeighborhoodWalkers, localRoutes } from '../../waterfront/promenade/neighborhood-walks.mjs';
 import { createForecourt } from '../../waterfront/street-fixes/forecourt.mjs';
@@ -46,12 +46,14 @@ test('the people record keeps the chunks where the slice lays out the game\'s ow
   const game = await gameSideCurbs(loaded);
   const record = committed.walkers;
   const points = line(core);
+  // (main.js walks up to MAIN_WALKERS more on a main street, `main`: the city's main streets' edges; the core has the record's)
+  const main = mainStreetEdges(loaded.roads), ourMain = new Set(record.main);
   assert.equal(record.reach, walkerReach(def.buffer));
   // -- every kept chunk lays out on the slice the game's own walks, to the bit
   let walks = 0;
   for (const key of record.chunks) {
     const [cx, cz] = key.split(',').map(Number);
-    const theirs = localRoutes(game.inspectChunk(cx, cz), loaded.world), mine = localRoutes(core.sideCurbs.inspectChunk(cx, cz), core.world);
+    const theirs = localRoutes(game.inspectChunk(cx, cz), loaded.world, main), mine = localRoutes(core.sideCurbs.inspectChunk(cx, cz), core.world, ourMain);
     assert.ok(theirs.length > 0, `chunk ${key} has walks`);
     assert.deepStrictEqual(mine, theirs, `the walks of chunk ${key}`);
     for (const w of theirs) assert.equal(walkerChunk(w.id), key);
@@ -68,12 +70,12 @@ test('the people record keeps the chunks where the slice lays out the game\'s ow
   for (let cx = Math.floor((Math.min(...xs) - 100) / CHUNK_M); cx <= Math.floor((Math.max(...xs) + 100) / CHUNK_M); cx++)
     for (let cz = Math.floor((Math.min(...zs) - 100) / CHUNK_M); cz <= Math.floor((Math.max(...zs) + 100) / CHUNK_M); cz++) {
       if (boxAway(points, cx, cz) > 100) continue;
-      if (!localRoutes(game.inspectChunk(cx, cz), loaded.world).length) continue;
+      if (!localRoutes(game.inspectChunk(cx, cz), loaded.world, main).length) continue;
       near++;
       // (unless a walk of it passes a dock the slice cannot place as the page does, or the chunk
       // reaches out past the slice's buffer and its kerbs differ only out there: a chunk is 64 m)
       if (!kept.has(`${cx},${cz}`)) {
-        const theirs = game.inspectChunk(cx, cz), walksOf = localRoutes(theirs, loaded.world);
+        const theirs = game.inspectChunk(cx, cz), walksOf = localRoutes(theirs, loaded.world, main);
         if (walksOf.some((w) => apart.some((st) => w.path.xs.some((x, i) => Math.hypot(x - st.x, w.path.zs[i] - st.z) < FIXTURE_REACH_M.dock)))) { beside++; continue; }
         const text = (g) => JSON.stringify(g), ours = core.sideCurbs.inspectChunk(cx, cz).segments;
         const mine = new Set(ours.map(text)), gameSet = new Set(theirs.segments.map(text));
@@ -106,8 +108,8 @@ test('the people record keeps the chunks where the slice lays out the game\'s ow
   const byId = new Map(bike.stations.map((st) => [st.id, st]));
   for (const st of record.bike.stations) assert.deepStrictEqual(st, byId.get(st.id));
   // (of the stations a cab the drive keeps on can plan, BIKE_PLAN_M round it, those the slice places as the page does; all within
-  // 110 m of the course; along the park ride, whose slice is only its buffer, one 30 m off Arguello Blvd is left out: it snaps to
-  // a cross street whose kerbs run on past the slice, so the slice cannot say it places it as the page does)
+  // 110 m of the course; along the Fort Point ride, whose slice is only its buffer, one 86 m off it at Lincoln Blvd and Hoffman St
+  // is left out: it snaps to a cross street whose kerbs run on past the slice, so the slice cannot say it places it as the page does)
   let reachable = 0;
   const rideApart = [];
   for (const st of bike.stations) {
@@ -118,7 +120,7 @@ test('the people record keeps the chunks where the slice lays out the game\'s ow
     if (d < 110) assert.ok(held, `station ${st.id} (${Math.round(d)} m off the course)`);
     else if (dWays < 110 && !held) rideApart.push(st.id);
   }
-  assert.deepEqual(rideApart, ['bfb90ed7-6039-4c61-9b13-fb60b1786dde'], 'the docks within 110 m of the park ride that the record leaves out');
+  assert.deepEqual(rideApart, ['2009736356508496012'], 'the docks within 110 m of the Fort Point ride that the record leaves out');
   assert.equal(record.bike.stations.length + record.checked.stationsApart, reachable);
 
   // -- who they are: each walker of a kept chunk, then the market's people, each with a look
@@ -182,7 +184,7 @@ test('along the course and off to either side, every walker the drive hands on i
     const forecourt = createForecourt(routeCurbs, (x, z) => meshGroundHeight(world, x, z), stoneTop(routeCurbs.segments));
     const { bikeShare, patio } = await gameLayers(loaded, { stream, routeSegments: routeCurbs.segments });
     const fixtures = () => [...bikeShare.footprints(), ...patio.footprints()];
-    const theirs = createNeighborhoodWalkers(stream, world, { apronHeight: forecourt.height, fixtures });
+    const theirs = createNeighborhoodWalkers(stream, world, { apronHeight: forecourt.height, fixtures, main: mainStreetEdges(roads) });
     // The drive's: over the slice's own stream and city, the record's patios and docks.
     const sides = makeSideCurbs(slice, core.world, core.route);
     const curbTop = stoneTop(core.curbs.segments);

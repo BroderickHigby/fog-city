@@ -25,7 +25,7 @@ test('the edit pictures are the game\'s ground material drawn over its edited pl
   assert.deepEqual(groundEditsStale(), []);
   assert.deepEqual(record.errors, []);
   // (the material with every edit surface.js makes to it, in the order it makes them)
-  assert.match(record.material, /^fc:ground:v2\|wf:pier-half-paving\|fort-point-naip-1\|rincon-path-false\|pier27-survey-paving\|fishermans-wharf\|torpedo-wharf-water\|/);
+  assert.match(record.material, /^fc:ground:v3\|wf:pier-half-paving\|fort-point-naip-1\|rincon-path-false\|pier27-survey-paving\|fishermans-wharf\|torpedo-wharf-water\|/);
   const surface = source('waterfront/city/surface.js');
   const order = ['installPierHalfPaving(shared.ground)', 'installFortPointCover(shared.ground)', 'installRinconPaving(shared.ground)', 'installPlazaPaving(shared.ground)', 'trimWharfTerrain(shared.ground)', 'openWharfWater(shared.ground)'];
   const at = order.map((s) => surface.indexOf(s));

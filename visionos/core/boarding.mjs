@@ -1,7 +1,12 @@
 // The fare getting into and out of the cab as the web game draws it (waterfront/boarding): the
-// rider walks to the curbside rear door, pulls it open, ducks in and sits, and at the drop vaults
-// out over the side, one continuous motion on the body the game seats (the occupants' rider
-// body). The game's own createBoarding runs here, as main.js runs it each frame
+// rider walks to the curbside rear door, takes the handle and swings it open, steps into the
+// opening, sits, brings one leg in and then the other and pulls the door shut, and at the drop
+// steps out through it the same way back, one continuous motion on the body the game seats (the
+// occupants' rider body). The taxi is open, so its rider takes the door: vehicle.js hands
+// createBoarding the move through the car's own door (boarding/index.js readDoorMove, the game's
+// door-move.mjs doorMove of the door's measures and its seat's hip), and main.js hands the crowd
+// the same move, whose rider then gets in by 'door-in' and out by 'door-out'. The record carries
+// those measures (tools/cab-model.mjs cabDoorMeasures) and this runs the game's doorMove on them. The game's own createBoarding runs here, as main.js runs it each frame
 // (`cab.boarding.update(dt, {id, mode, t, groundY, handoff})`), its keyed poses, two-bone IK and
 // reach and headroom assists the game's own code (boarding/choreography.mjs, pose.mjs).
 //
@@ -29,6 +34,7 @@
 // 0.35 s as they step off (on the reference shift the two are about a centimetre apart).
 import * as T from 'three';
 import { createBoarding } from '../../waterfront/boarding/index.js';
+import { doorMove } from '../../waterfront/boarding/door-move.mjs';
 import { placeVehicle } from '../../waterfront/vehicle-ground.mjs';
 import { crossingBlend } from '../../waterfront/soma-streets/crossing.mjs';
 import { RIDER_FILES } from '../../waterfront/occupants/roster.mjs';
@@ -41,8 +47,11 @@ import { RIDER_FILES } from '../../waterfront/occupants/roster.mjs';
  */
 export const BOARDING_ROW = Object.freeze(['body', 'mode', 't', 'joints']);
 export const BOARDING_JOINT = 10;
-/** The motions (main.js: the rider's entryMode while 'boarding', exitMode while 'exiting'). */
-export const BOARDING_MODES = Object.freeze(['board', 'alight', 'vault', 'vault-out']);
+/**
+ * The motions (main.js: the rider's entryMode while 'boarding', exitMode while 'exiting'; boarding/index.js:
+ * `mode: 'door-in' | 'door-out' (door-move.mjs), 'board' | 'alight' (the sedan)`).
+ */
+export const BOARDING_MODES = Object.freeze(['board', 'alight', 'door-in', 'door-out']);
 /** vehicle.js's draw lift over the tyres' plane, less the crossing's drop (drive-core renderPacked). */
 const drawLift = (c) => 0.205 - 0.172 * crossingBlend(c.x, c.z);
 
@@ -156,7 +165,11 @@ export function createSliceBoarding(record, { fileFor }) {
   // (the door node as the boarding reads it: its turn, and the model's open angle vehicle.js swings it by)
   if (!Number.isFinite(data.door?.openAngle)) throw Error('the boarding record has no door');
   const door = { name: data.door.node, rotation: { y: 0 }, userData: { openAngle: data.door.openAngle } };
-  const boarding = createBoarding({ occupants, door });
+  // (vehicle.js: `const doorMove = readDoorMove(model, cabin);` and `createBoarding({ occupants, door, move: doorMove })`;
+  // readDoorMove: null for a car with a roof, else `doorMove(readDoors(model, ...).R, seat?.hip)`)
+  const measured = data.doorMove ?? null;
+  const move = measured ? doorMove(measured.door ?? undefined, measured.hip ?? undefined) : null;
+  const boarding = createBoarding({ occupants, door, move });
   let shown = null;
   // (boarding/handoff.mjs createPassengerHandoff as the boarding reads it: lastWalker(id) the walker's
   // last drawn pose, kept as walker() keeps it, in float32 lists; seedWalker, for the walker
@@ -191,13 +204,15 @@ export function createSliceBoarding(record, { fileFor }) {
     door.rotation.y = door.userData.openAngle * doorFraction;
     // (main.js: `mode: rider?.state==='boarding' ? rider.entryMode : rider?.state==='exiting' ? rider.exitMode : null`)
     const mode = passenger?.state === 'boarding' ? passenger.entryMode : passenger?.state === 'exiting' ? passenger.exitMode : null;
+    if ((mode === 'door-in' || mode === 'door-out') && !move) throw Error("the fare's rider takes the open cab's door, but the boarding record has no door move: export the scene again (tools/game-boarding.mjs)");
     if (mode && car) placeVehicle(chassis, sprung, car, suspension, null, drawLift(car));
     const was = claimed !== null;
     boarding.update(0, { id: passenger?.id, mode, t: passenger?.t ?? 0, groundY: passenger?.y, handoff });
     shown = mode && claimed ? { body: files.indexOf(claimed.file), mode: BOARDING_MODES.indexOf(mode) + 1, t: Math.max(0, passenger.t ?? 0) } : null;
-    // (a boarding begun took the walker's pose, if it had one: it is not taken again)
+    // (a boarding begun took the walker's pose, if it had one: it is not taken again.
+    // boarding/index.js: `if (mode === 'board' || mode === 'door-in') { const last = handoff?.lastWalker(id);`)
     if (shown && !was) {
-      handed = (mode === 'board' || mode === 'vault') && handoff.lastWalker(passenger.id) ? passenger.id : -1;
+      handed = (mode === 'board' || mode === 'door-in') && handoff.lastWalker(passenger.id) ? passenger.id : -1;
       last = null;
     }
     if (!shown) handed = -1;
@@ -231,6 +246,8 @@ export function createSliceBoarding(record, { fileFor }) {
     info: () => boarding.info(),
     /** For tests: the body being posed ({root, joints, file}) or null. */
     claimed: () => claimed,
+    /** The move through the cab's own door the boarding was made with (door-move.mjs), or null. */
+    move,
     bodies: files.length,
   };
 }

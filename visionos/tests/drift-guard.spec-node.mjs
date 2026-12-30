@@ -443,7 +443,7 @@ test('what the cab strikes is still heard as street-audio.js and voices.js play 
   // same recordings, which the capture takes from public/audio/<clip>.mp3)
   assert.ok(street.includes('const { clips: sounds, ready } = soundBank(ctx);') && street.includes("for (const id of ['door-close', 'horn','step-1','step-2','step-3','step-4', ...KERB_CLIPS, ...CRASH_CLIPS]) {"), 'the clips the game loads');
   assert.ok(street.includes("fetch(CITY_ASSET_ROOT + 'audio/' + id + '.mp3')"), 'from audio/<clip>.mp3');
-  assert.equal(CONTACT_CLIPS.length, 12);
+  assert.equal(CONTACT_CLIPS.length, 15, 'the twelve kerb, crash and scrape recordings and the bank\'s landing, cone and splash');
   // (voices.js: a voice's level, its pan, the plan it plays and each clip's gain over that level)
   const voices = read('waterfront/contact-effects/voices.js');
   const gains = Object.entries(CONTACT_VOICE.kindGain).map(([kind, gain]) => `${kind}: ${gain}`).join(', ');
@@ -460,14 +460,29 @@ test('what the cab strikes is still heard as street-audio.js and voices.js play 
   // (and the core calls them the same way)
   const core = read('visionos/core/drive-core.mjs');
   assert.ok(core.includes('impacts.update({ before, car, prevSusp: previousSuspension, susp: suspension, contacts, obstacles, viewer: null, inCar: true });'));
-  assert.ok(core.includes('const plan = kerbPlan(event, strikes) ?? crashPlan(event, strikes);'));
+  assert.ok(core.includes('const plan = directPlan(event) ?? kerbPlan(event, strikes) ?? crashPlan(event, strikes);'));
+  // (since the sound bank, a light thing going over, the splash and a hard landing play the bank's own
+  // recordings, a real jump's thud under a landing: the core's directPlan mirrors these lines)
+  const { DIRECT_SOUND, DIRECT_CLIPS, directPlan } = await import('../core/drive-core.mjs');
+  assert.ok(voices.includes(`const direct = event.kind === 'cone' || event.kind === 'splash' ||\n      (event.kind === 'landing' && event.level >= .6);`), 'voices.js: which strikes play the bank\'s own recording');
+  assert.ok(voices.includes('const plan = direct && samples?.has(event.kind)\n      ? { layers: [{ clip: event.kind, gain: event.gain ?? event.level, rate: 1.06 - .12 * event.level, delay: 0 }, ...jumpThud(event)], synth: .12 }\n      : samples ? kerbPlan(event, strikes) ?? crashPlan(event, strikes) : null;'), 'voices.js: the recording at the strike\'s gain, a harder one lower, the jump\'s thud under it');
+  assert.ok(voices.includes('if (plan) strikes++;'));
+  assert.deepEqual({ ...DIRECT_SOUND, kinds: [...DIRECT_SOUND.kinds] }, { kinds: ['cone', 'splash'], landing: 0.6, rate: 1.06, fall: 0.12, synth: 0.12 });
+  assert.deepEqual([...DIRECT_CLIPS], ['landing', ...DIRECT_SOUND.kinds]);
+  assert.deepEqual(directPlan({ kind: 'landing', level: 0.5 }), null, 'a soft landing is a tyre\'s drop (kerbPlan)');
+  // (and the game's bank has each of them: street-audio.js hands the bank's clips to the voices as `samples`)
+  const bank = JSON.parse(read('waterfront/sound-bank.json'));
+  for (const clip of DIRECT_CLIPS) assert.ok(Array.isArray(bank.clips[clip]), `the sound bank has its ${clip}`);
+  const streetAudio = read('waterfront/street-audio.js');
+  assert.ok(streetAudio.includes('const { clips: sounds, ready } = soundBank(ctx);') && streetAudio.includes('voices = createImpactVoices(ctx, bus, { samples: sounds });'));
+  assert.ok(streetAudio.includes("waterBurst() { if(audible()) voices.hit({kind:'splash',level:.76,speed:12},ctx.currentTime,{inCar}); },"), 'the splash the core hears is the water burst\'s');
   assert.ok(core.includes('scrapeLoop = underbodyLoop(heard.scrape);'));
-  // (the one kind with no recording: voices.js synthesises a light thing going over, and its sound
-  // steps with the strike's speed as the core's CONTACT_SYNTH says)
+  // (the recipe voices.js plays for a light thing going over before the bank has loaded, and under
+  // its recording after: its sound steps with the strike's speed as the core's CONTACT_SYNTH says)
   const { CONTACT_SYNTH, SYNTH_CLIPS } = await import('../core/drive-core.mjs');
   const { CRASH_SOUND } = await import('../../waterfront/contact-effects/crash-sounds.mjs');
   const { IMPACT_KINDS, bodyKind } = await import('../../waterfront/contact-effects/impacts.mjs');
-  assert.deepEqual(IMPACT_KINDS.filter((kind) => !(kind in CRASH_SOUND.kinds) && kind !== 'curb' && kind !== 'landing'), [CONTACT_SYNTH.kind], 'only a cone has no recording');
+  assert.deepEqual(IMPACT_KINDS.filter((kind) => !(kind in CRASH_SOUND.kinds) && kind !== 'curb' && kind !== 'landing'), [CONTACT_SYNTH.kind], 'only a cone has no crash or kerb plan');
   assert.equal(bodyKind(25), CONTACT_SYNTH.kind, 'a 25 kg street sign is one');
   const cone = voices.slice(voices.indexOf('  cone(k, t, e) {'), voices.indexOf('  curb(k, t, e, inCar) {'));
   assert.ok(cone.includes(`const s = clamp01(e.speed / ${CONTACT_SYNTH.speed});`), 'the recipe hears the speed up to 12 m/s');
@@ -476,7 +491,6 @@ test('what the cab strikes is still heard as street-audio.js and voices.js play 
   assert.equal(SYNTH_CLIPS.length, CONTACT_SYNTH.steps + 1);
   assert.deepEqual([0, 1.4, 1.6, 4.4, 4.6, 7.4, 7.6, 10.4, 10.6, 12, 30].map(CONTACT_SYNTH.step), [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4]);
   assert.ok(voices.includes('export function createImpactVoices(ctx, bus, { maxVoices = 10, makeup = 2.2, samples = null } = {}) {'), 'the capture renders it with the master at 1');
-  assert.ok(core.includes('? [{ clip: CONTACT_SYNTH.clip(CONTACT_SYNTH.step(event.speed)), gain: heard * kindGain, rate: 1, delay: 0 }]'));
 });
 
 test('the credits are still laid out and wired as the game\'s menu does it (waterfront/credits)', async () => {
@@ -3556,6 +3570,10 @@ test('the nearest people are still chosen, played, lifted and turned as view.js,
     'bodies.add(String(id), x, y, z, heading, speed, dt, undefined, dodge, play);'], 'crowd-humans.ts (add)');
   // -- PlayerBodies: the root where the person stands, turned by the eased heading; the shoes kept up, never the toe correction for a crowd body
   inOrder(player, ["file === PLAYER_BODY_FILE ? mixamoMotions(bytes) : Promise.resolve([] as THREE.AnimationClip[])"], 'player-body.ts (load: no jog for a crowd body)');
+  // (made from the crowd's shared prototype, { gltf, release }: core/near-bodies.mjs and tools/game-near-bodies.mjs hand it one)
+  inOrder(player, ['private constructor(prototype: CrowdPrototype, shadows: boolean, dodge: GLTF | null, mixamoDodge: THREE.AnimationClip[], driverGait: boolean) {',
+    'const gltf = prototype.gltf;', 'this.clips = [...gltf.animations, ...(dodge?.animations ?? []), ...mixamoDodge];'], 'player-body.ts (constructor)');
+  assert.ok(mirror.includes('return oneDraw(new PlayerBodies({ gltf, release: () => true }, false, { scene: dodge, animations: [] }, [], false));'), 'core/near-bodies.mjs hands it a prototype');
   inOrder(player, ['body.root.position.set(x, y, z);', 'body.yaw = easeYaw(body.yaw, heading, dt);', 'body.root.rotation.set(0, -body.yaw, 0);',
     'body.mixer.update(Math.max(0, dt));', 'body.feet.update(false, this.supportHeight);', 'body.mixer.update(pose?.freeze ? 0 : Math.max(0, dt));',
     'const running = Boolean(body.actions.jog) && (wanted === "jog" || wanted === "run")', '|| this.driverGait && (wanted === "run" || wanted === "sprint");',
@@ -3620,8 +3638,18 @@ test('the fare\'s rider still gets in and out as main.js, vehicle.js, boarding/i
     'const crossingDrop=.172*crossingBlend(c.x,c.z);', 'const pose = placeVehicle(chassis, body, c, susp, landingPlane ? null : vehicleSurface, .205 - crossingDrop);',
     'if (door) door.rotation.y = door.userData.openAngle * doorFraction;'], 'vehicle.js');
   // -- the boarding: what it reads of the occupants and the door, and where it takes the walker's last pose
-  // (the model's own angle, which core/boarding.mjs's door carries in its userData; `move`, an open car's own door move,
-  // is null for the cab: readDoorMove answers only a convertible's cabin, `cabin?.bodyStyle !== 'convertible'`)
+  // (the model's own angle, which core/boarding.mjs's door carries in its userData; `move`, an open car's own door move:
+  // the taxi is open, so readDoorMove gives the game's doorMove of its rear right door and that seat's hip, which the
+  // boarding record carries as measures (tools/cab-model.mjs cabDoorMeasures) and core/boarding.mjs makes again)
+  inOrder(boarding, ['export function readDoorMove(model, cabin) {', "if (cabin?.bodyStyle !== 'convertible') return null;", 'const seat = cabin.frontRight ?? cabin.rearRight;',
+    "return doorMove(readDoors(model, { R: cabin.frontRight ? 'door_FR' : 'door_RR' }).R, seat?.hip);",
+    'export function createBoarding({ occupants, door = null, move = null } = {}) {'], 'boarding/index.js (the door move)');
+  inOrder(boarding, ["if (mode === 'board' || mode === 'door-in') {", 'const last = handoff?.lastWalker(id);', "if (mode === 'door-in') moveKeys = doorInKeys(move.layout, walkerStance(last));"], 'boarding/index.js (getting in from the walker)');
+  inOrder(read('waterfront/promenade/index.js'), ["entryMode:state.doorMove?'door-in':'board',exitMode:state.doorMove?'door-out':'alight',"], 'promenade/index.js (the ways in and out)');
+  inOrder(mirror, ["import { doorMove } from '../../waterfront/boarding/door-move.mjs';", 'const measured = data.doorMove ?? null;',
+    'const move = measured ? doorMove(measured.door ?? undefined, measured.hip ?? undefined) : null;', 'const boarding = createBoarding({ occupants, door, move });',
+    "handed = (mode === 'board' || mode === 'door-in') && handoff.lastWalker(passenger.id) ? passenger.id : -1;"], 'core/boarding.mjs (the door move)');
+  inOrder(read('visionos/core/fare-session.mjs'), ["entryMode: state.doorMove ? 'door-in' : 'board', exitMode: state.doorMove ? 'door-out' : 'alight',"], 'core/fare-session.mjs (the ways in and out)');
   inOrder(boarding, ['if (door && Number.isFinite(door.rotation.y)) return door.rotation.y / (door.userData.openAngle || DOOR.openAngle);', 'return doorFor(mode, t) ?? 0;'], 'boarding/index.js (the door)');
   inOrder(boarding, ['update(dt, { id = null, mode = null, t = 0, groundY, handoff = null } = {}) {', 'if (!mode || id == null) { release(); return; }',
     'if (claimed && (claimedId !== id || claimedMode !== mode)) release();', 'const parent = occupants.group;', 'groundFrame(parent, groundY, G);',
@@ -4094,6 +4122,17 @@ test('Bay FM\'s host is still made, updated, held and cut short as grid.js, main
   const radio = read('waterfront/radio.js');
   assert.ok(radio.includes('gain.gain.value = MUSIC_LEVEL;') && radio.includes("import { MUSIC_LEVEL, LINE_DUCK } from './mix.mjs';"), 'the music\'s level (core/bay-fm.mjs BAY_FM.musicLevel)');
   assert.ok(readFileSync(new URL('../core/bay-fm.mjs', import.meta.url), 'utf8').includes("import { MUSIC_LEVEL } from '../../waterfront/mix.mjs';"), 'the core takes the same level');
+  // (each song at its trim, the list's third element: export-slice.mjs audioIds reads it into the playlist's level, DriveAudio songTrim plays it)
+  assert.equal(radio.split('trim.gain.value = broadcasts[index][2] ?? 1;').length - 1, 2, 'a song\'s trim, set as it starts and at each change of song');
+  assert.ok(radio.includes('gain.connect(step).connect(trim).connect(bus);'), 'the trim after the music\'s gain and its step back');
+  // (the host reads the music's player through a function, as radio.js hands it over: the core's stand-in player)
+  assert.ok(radio.includes('const host = createRadioHost(context, bus, gain, () => player, guide,'), 'radio.js hands the host its player as a function');
+  assert.ok(readFileSync(new URL('../core/bay-fm.mjs', import.meta.url), 'utf8').includes('const host = createRadioHost(context, {}, gain, () => player, guide,'), 'and so does the core');
+  // (a new game's first song: the game's own pick, bridge.mjs firstSong, kept under its key by the app)
+  assert.ok(radio.includes("let index = firstSong(broadcasts.map(([title]) => title)), hostOn = remembered('bayFmVoice', true), blocked = false;"), 'the first song is firstSong over the list\'s titles');
+  const first = read('waterfront/bay-fm/first-song.mjs');
+  assert.ok(first.includes("const KEY = 'bayFmFirstSong';") && first.includes('export function firstSong(titles, { random = Math.random, storage } = {}) {'), 'first-song.mjs: its key and its random number and store');
+  assert.ok(readFileSync(new URL('../FogCityVision/Sources/AppModel.swift', import.meta.url), 'utf8').includes('static let firstSong = "bayFmFirstSong"'), 'the app keeps it under the same key');
   assert.ok(radio.includes("try { generalCursor = Number(globalThis.localStorage.getItem('bayFmGuideCursor')) || 0; } catch { /* Storage is optional. */ }"), 'the general rotation read from the device');
   assert.ok(radio.includes('    () => hostOn && !blocked && !isMuted() && !document.hidden && !budget?.onFoot,'), 'when the host may speak');
   assert.ok(radio.includes("if (document.hidden) { host.cancel(); player.pause(); } else play();"), 'the page hidden cuts the line');
@@ -4917,6 +4956,13 @@ test("the game still grows its ground cover as ground-cover.mjs runs it, and dra
   assert.ok(layout.includes('const cover = createGroundCover({ roads: loaded.roads, cells: loaded.world.cells });'), 'ground-cover.mjs: the game\'s roads and cells');
   // the capture's edits read out of the game's own shader text, each once
   for (const [name, [from]] of Object.entries(COVER_EDITS)) assert.equal(cover.split(from).length - 1, 1, `ground-cover.js: ${name}: ${from}`);
+  // (the cover from the ground's colour, and its frayed line on the ramp, as ground-cover.spec-node.mjs measures the amount picture by)
+  for (const line of [
+    'float cover = smoothstep( 0.22, 0.42, chroma ) * smoothstep( 0.0, 0.02, albedo.g - max( albedo.r, albedo.b ) );',
+    'float mixed = cover * ( 1.0 - cover ) * 4.0;',
+    'float edge = smoothstep( 0.5 - soft, 0.5 + soft, cover + fray );',
+    'cover = mix( cover, edge, min( 1.0, mixed * 3.0 ) );',
+  ]) assert.equal(cover.split(line).length - 1, 1, `ground-cover.js: ${line}`);
   assert.ok(exporter.includes('clipUnderPaint(coverPart(t.ground, cover, coverPlan), groundPaint);'), 'export-scene.mjs: the cover over each tile\'s ground, but under the game\'s paints');
 });
 
@@ -5943,7 +5989,7 @@ test('the Marina trail\'s kite fliers still stand, and their kites still swing a
   const flatView = squash(view), flatCore = squash(core);
   // (where they stand, who they are, and the kite's swing, place, turn and line: each line the game's and the core's)
   for (const line of [
-    'const y = ground(x, z) + 0.05,', 'heading: -0.25,', 'v: 0,', 'visible: true,', "activity: 'watching',", "role: 'kite flier',",
+    'const y = ground(x, z) + 0.05,', 'heading: -0.25,', 'v: 0,', 'visible: true,', "activity: 'watching',", "role: 'kite flier',", 'knockable: true,',
     'const a = t * 0.49 + i * 3;',
     'x + 3 + 1.7 * Math.sin(a),', 'y + 6.4 + 0.65 * Math.sin(a + 0.7),', 'z - 6 - 0.8 * Math.cos(a * 0.7),',
   ]) {

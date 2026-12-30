@@ -948,7 +948,11 @@ function audioIds() {
   const radio = readFileSync(new URL('waterfront/radio.js', root), 'utf8');
   const urls = new Map([...radio.matchAll(/^import (\w+) from '\.\/(assets\/radio\/[^']+\.mp3)\?url';$/gm)].map((m) => [m[1], 'waterfront/' + m[2]]));
   const list = radio.slice(radio.indexOf('const broadcasts = ['), radio.indexOf('];', radio.indexOf('const broadcasts = [')));
-  const playlist = [...list.matchAll(/\['([^']+)', (\w+)\]/g)].map(([, title, name]) => ({ title, file: urls.get(name) }));
+  // (an entry's third element is the song's trim, `trim.gain.value = broadcasts[index][2] ?? 1`: the
+  // level that brings it to the others')
+  const playlist = [...list.matchAll(/\['([^']+)', (\w+)(?:, (\.?\d[\d.]*))?\]/g)].map(([, title, name, trim]) => ({ title, file: urls.get(name), level: trim === undefined ? 1 : Number(trim) }));
+  const entries = list.split('\n').filter((line) => /^\s*\['/.test(line)).length;
+  if (playlist.length !== entries || playlist.some((t) => !t.file || !(t.level > 0))) throw Error(`waterfront/radio.js lists ${entries} songs, the slice read ${playlist.length}: read its broadcasts again`);
   const prefs = [...new Set([...radio.matchAll(/remembered\('(\w+)'/g)].map((m) => m[1]))];
   const hostKey = /localStorage\.getItem\('(bayFmHost)'\)/.exec(radio)?.[1];
   const guide = JSON.parse(readFileSync(new URL('waterfront/bay-fm/guide-lines.json', root), 'utf8'));

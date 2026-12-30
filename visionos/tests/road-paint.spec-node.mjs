@@ -200,8 +200,10 @@ test("the city's stripes, bars and bike lines wear the film: each piece within o
       };
       const k = near(mid[0]).flatMap((cx) => near(mid[1]).map((cz) => fits(cx, cz))).find((got) => got >= 0) ?? -1;
       assert.ok(k >= 0, `${node.name}: the piece at (${mid.map((c) => c.toFixed(4))}) lies in one square and reads its level's tile where it lies (uv ${[...U.subarray(v[0] * 2, v[0] * 2 + 2)]})`);
-      // (the stripes and the street repairs' lines straight up, as the game's own are; the bars on the ground's own normals, as street-markings.ts gives them)
-      for (const j of v) assert.ok(kind !== 'junctions' ? N[j * 3 + 1] === 1 : N[j * 3 + 1] > 0.8, 'faces up');
+      // (the stripes and the street repairs' lines straight up, as the game's own are; the bars on the ground's own normals, as
+      // street-markings.ts gives them: up to 50 degrees off where a bar's corner sits on today's levelled street's step, by the
+      // Fort Point ride at -5853, -672)
+      for (const j of v) assert.ok(kind !== 'junctions' ? N[j * 3 + 1] === 1 : N[j * 3 + 1] > 0.6, `${node.name}: faces up (${N[j * 3 + 1]})`);
       const a = Math.abs((P[v[1] * 3] - P[v[0] * 3]) * (P[v[2] * 3 + 2] - P[v[0] * 3 + 2]) - (P[v[1] * 3 + 2] - P[v[0] * 3 + 2]) * (P[v[2] * 3] - P[v[0] * 3])) / 2;
       area[kind] += a; byLevel[kind][k] += a; byName[city.header.materials[p.material].name] = (byName[city.header.materials[p.material].name] ?? 0) + a;
     }

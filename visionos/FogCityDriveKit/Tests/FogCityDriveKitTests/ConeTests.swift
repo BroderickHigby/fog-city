@@ -129,7 +129,7 @@ final class ConeTests: XCTestCase {
         XCTAssertEqual(third.x, 53.507, accuracy: 0.5)
         XCTAssertEqual(third.z, 105.332, accuracy: 0.5)
         XCTAssertFalse(knocks.isEmpty, "a cone going over is heard")
-        XCTAssertTrue(knocks.allSatisfy { $0.hasPrefix("sign-knock-") }, "as the game's synthesised knock: \(knocks)")
+        XCTAssertTrue(knocks.allSatisfy { $0 == "cone" }, "as the sound bank's own recording, as the game plays it: \(knocks)")
         XCTAssertEqual(frame[.routeD], 6.7, accuracy: 0.2, "the cab along the kerb")
         core.reset()
         Self.assertStanding(core.takeEvents(), "a new drive stands them up")

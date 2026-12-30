@@ -174,7 +174,9 @@ test('the paint is cut by shade: the white level under the car\'s colour, each d
       if (Number(level) < steps) assert.ok(shade[0] < (Number(level) + 0.5) / steps && shade[0] >= (Number(level) - 0.5) / steps, `${name}: level ${level} is its band's shade`);
     }
   }
-  assert.ok(shaded >= 30, `${shaded} darker levels checked`);
+  // (28 today: the traffic's, the kerb cars' and the race's fleet models; the game parks no cars now, PARKED_LEVEL 0,
+  // so the scene carries none of the parked models' 29 files)
+  assert.ok(shaded >= 25, `${shaded} darker levels checked`);
   // (the moving traffic names each darker level's own colour, which the app puts the car's colour over)
   for (const [id, model] of Object.entries(scene.traffic.models)) for (const tier of ['near', 'mid', 'far']) {
     if (!model[tier]) continue;

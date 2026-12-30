@@ -288,19 +288,24 @@ test("the route's and the side streets' sidewalks are drawn in the pour, along e
   // (concrete.js CONCRETE_SRGB.deck, linear, doubled for the pictures' half; the faces at .9 of it)
   const deckLin = [0xb8, 0xac, 0x9a].map((b) => { const c = b / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
   assert.equal(scene.city.sidewalks.deckSrgb, '#b8ac9a');
-  // (makeCurbs cuts the route's kerbs where the slice's roads cross them: the park ride's streets cut a few more, as the game's whole city does)
-  assert.deepEqual(scene.city.sidewalks.finishes, { 0: 4029, '-3': 537 }, "the route's strips: the ordinary walk and Marina Blvd's");
+  // (makeCurbs cuts the route's kerbs where the slice's roads cross them, as the game's whole city does; since Dec 24 the ride
+  // after the race goes to Fort Point, not into Golden Gate Park)
+  assert.deepEqual(scene.city.sidewalks.finishes, { 0: 3898, '-3': 536 }, "the route's strips: the ordinary walk and Marina Blvd's");
   assert.equal(scene.city.sidewalks.forecourtStrips, 82, "the Ferry Building forecourt's strips (the game's ferry paving)");
-  // (the side streets' ordinary walk along both ways: 14,855 strips along the course alone, 1,012 more
-  // since Dec 24 along the Fisherman's Wharf course's streets; the 6,104 inside Golden Gate Park are
-  // drawn as the game dresses them, park-edges.mjs, and are not among these)
-  assert.deepEqual(scene.sideCurbs.sidewalk.finishes, { 0: 42179, '-1': 44, '-4': 9 }, "the side streets': Market St's brick (the game's paver), Howard St's setts (drawn as the deck here)");
-  assert.equal(scene.sideCurbs.strips, 42179 + 44 + 9 + scene.sideCurbs.parkDressing.segments, 'every strip in a finish or dressed by the park');
+  // (the side streets' strips along the course, the Fisherman's Wharf course and the ride to Fort Point, each drawn with a
+  // ramp at each open end as today's roadside.js does, withEndRamps: so more pieces than strips; no ride reaches Golden
+  // Gate Park, so none is dressed as its park edges)
+  const sideFinishes = scene.sideCurbs.sidewalk.finishes;
+  assert.deepEqual(sideFinishes, { 0: 28593, '-3': 217, '-1': 87, '-4': 11 }, "the side streets': Marina Blvd's, Market St's brick (the game's paver), Howard St's setts (drawn as the deck here)");
+  assert.equal(scene.sideCurbs.parkDressing.segments, 0);
+  const pieces = Object.values(sideFinishes).reduce((a, b) => a + b, 0);
+  assert.ok(pieces > scene.sideCurbs.strips && pieces < 1.25 * scene.sideCurbs.strips, `${scene.sideCurbs.strips} strips and their end ramps (${pieces} pieces), each in a finish`);
   // (Market St's brick: the game's own paver picture as its record names it, the relief at half its size)
   const brick = sidewalk.brick;
   assert.deepEqual([brick.file, brick.part, brick.sizeM, brick.tint, brick.roughness, brick.kerbBandM, brick.width, brick.normalEvery], ['waterfront/pier39/plaza-pavers.webp', -1, 3.2, [0.62, 0.42, 0.36], 0.93, 0.22, 2048, 2]);
   assert.equal(scene.sideCurbs.sidewalk.brick, brick.file);
-  for (const [file, ids, record_] of [[readFCMesh(cityBytes), ['deck', 'face', 'ferry', 'marina'], scene.city.sidewalks], [readFCMesh(sideBytes), ['brick', 'deck', 'face'], scene.sideCurbs.sidewalk]]) {
+  for (const [file, ids, record_] of [[readFCMesh(cityBytes), ['deck', 'face', 'ferry', 'marina'], scene.city.sidewalks], [readFCMesh(sideBytes), ['brick', 'deck', 'face', 'marina'], scene.sideCurbs.sidewalk]]) {
+    // (the side streets have Marina Blvd's own finish now that the Fort Point ride runs along it)
     const hasBrick = ids.includes('brick');
     const mats = file.header.materials.map((m, i) => ({ m, i })).filter(({ m }) => m.sidewalk);
     assert.deepEqual(mats.map(({ m }) => m.sidewalk).sort(), ids);

@@ -78,8 +78,11 @@ final class BoardingTests: XCTestCase {
         let (manifest, boarding, rider) = try scene()
         XCTAssertEqual(boarding.row, ["body", "mode", "t", "joints"])
         XCTAssertEqual(boarding.joint, BoardingPose.jointWidth)
-        XCTAssertEqual(boarding.modes, ["board", "alight", "vault", "vault-out"])
-        XCTAssertEqual(BoardingPose.Mode.vaultOut.rawValue, boarding.modes.firstIndex(of: "vault-out")! + 1)
+        XCTAssertEqual(boarding.modes, ["board", "alight", "door-in", "door-out"])
+        let doorOutCode: Int = try XCTUnwrap(boarding.modes.firstIndex(of: "door-out")) + 1
+        XCTAssertEqual(BoardingPose.Mode.doorOut.rawValue, doorOutCode)
+        let doorInCode: Int = try XCTUnwrap(boarding.modes.firstIndex(of: "door-in")) + 1
+        XCTAssertEqual(BoardingPose.Mode.doorIn.rawValue, doorInCode)
         XCTAssertEqual(boarding.bodies, rider.bodies.count)
         let record = try JSONDecoder().decode(Record.self, from: Data(try recordText().utf8))
         XCTAssertEqual(record.format, "fog-city-boarding")
@@ -95,13 +98,14 @@ final class BoardingTests: XCTestCase {
     }
 
     func testAPoseReadsAsTheCoreWroteItAndMixesOnItsWayBetweenTwoTicks() throws {
-        // body 2 vaulting out, 1.5 s in, two joints: the first a top joint, the second under it
+        // body 2 stepping out through the door, 1.5 s in, two joints: the first a top joint, the second under it
         let packed: [Double] = [2, 4, 1.5, 2, 1, 2, 3, 0, 0, 0, 1, 1, 1, 1, 0, 0.5, 0, 0, 0, sin(0.25), cos(0.25), 1, 1, 1]
         let pose = try XCTUnwrap(BoardingPose.pose(packed: packed))
         XCTAssertEqual(pose.body, 2)
-        XCTAssertEqual(pose.mode, .vaultOut)
+        XCTAssertEqual(pose.mode, .doorOut)
         XCTAssertFalse(pose.mode.entering)
         XCTAssertTrue(BoardingPose.Mode.board.entering)
+        XCTAssertTrue(BoardingPose.Mode.doorIn.entering)
         XCTAssertEqual(pose.t, 1.5)
         XCTAssertEqual(pose.joints.count, 2)
         XCTAssertEqual(pose.joints[1].position, SIMD3(0, 0.5, 0))

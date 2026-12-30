@@ -11,7 +11,7 @@ import { SCENE_DIR } from '../tools/export-scene.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
 import { createDriveCore } from '../core/drive-core.mjs';
 import { addStreetRepairs } from '../../waterfront/street-repairs/index.js';
-import { northboundBikeLane, donCheePocket, pier35Crosswalk, pier35StopLine } from '../../waterfront/street-repairs/paint.mjs';
+import { northboundBikeLane, plazaBikeLane, donCheePocket, pier35Crosswalk, pier35StopLine } from '../../waterfront/street-repairs/paint.mjs';
 import { LANE_GREEN } from '../../waterfront/street-repairs/wear.mjs';
 import { bakeGreenLane, greenTexel, GREEN_MESH, GREEN_MATERIAL, GREEN_LOOK } from '../tools/green-lane.mjs';
 import { Color } from 'three';
@@ -30,12 +30,14 @@ const game = () => {
 
 test("the green lanes are the game's own mesh: every green stripe paint.mjs lays, at index.js's corners, in LANE_GREEN, wound to face up", () => {
   const { core, green } = game();
-  // (index.js addStreetRepairs: the bike lane, the Don Chee pocket, the Pier 35 crosswalk and stop line; the green of them)
+  // (index.js addStreetRepairs: the bike lane, since Dec 24 the plaza's bike lane, the Don Chee pocket, the Pier 35 crosswalk
+  // and stop line; the green of them)
   const crosswalk = pier35Crosswalk(slice.roads);
-  const laid = [...northboundBikeLane(core.curbs?.segments ?? [], { skip: crosswalk.band }).stripes, ...donCheePocket(slice.roads).stripes, ...crosswalk.stripes, ...pier35StopLine(slice.roads)]
+  const laid = [...northboundBikeLane(core.curbs?.segments ?? [], { skip: crosswalk.band }).stripes, ...plazaBikeLane(slice.roads).stripes, ...donCheePocket(slice.roads).stripes, ...crosswalk.stripes, ...pier35StopLine(slice.roads)]
     .filter((q) => q.color === 'green' && Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]) >= 1e-3);
   assert.equal(green.stripes, laid.length);
-  assert.equal(green.stripes, 794);
+  // (794 along the northbound lane and the pocket, 140 more along the plaza's lane)
+  assert.equal(green.stripes, 934);
   const want = new Color(LANE_GREEN);
   for (const q of green.quads) {
     const s = q.stripe, l = laid.find((p) => Math.hypot((p.a[0] + p.b[0]) / 2 - s.centre[0], (p.a[1] + p.b[1]) / 2 - s.centre[1]) < 1e-3);
@@ -127,7 +129,7 @@ test('the city draws the green see-through over one colour and one opacity pictu
   const bytes = readFileSync(cityFile);
   if (scene.files?.['city.fcm'] && scene.files['city.fcm'] !== sha(bytes)) return t.skip('city.fcm on disk is not the one scene.json records');
   const city = readFCMesh(bytes), record = scene.city.bikeLane;
-  assert.equal(record.stripes, 794);
+  assert.equal(record.stripes, 934);
   assert.deepEqual(record.look, GREEN_LOOK);
   const i = city.header.materials.findIndex((m) => m.name === 'bike-lane-green'), m = city.header.materials[i];
   assert.deepEqual([m.alpha, m.wrap, m.roughness, m.metallic, m.base], ['blend', 'clamp', 0.78, 0, [1, 1, 1, 1]]);
@@ -145,6 +147,6 @@ test('the city draws the green see-through over one colour and one opacity pictu
     const { normals } = city.part(p);
     for (let k = 1; k < normals.length; k += 3) assert.equal(normals[k], 1);
   }
-  assert.equal(triangles, 2 * 794);
+  assert.equal(triangles, 2 * record.stripes);
   assert.ok(lineTriangles > record.lineTriangles.white + record.lineTriangles.red, 'the lines cut into the film\'s metres');
 });

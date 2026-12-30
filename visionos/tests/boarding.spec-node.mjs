@@ -1,6 +1,6 @@
 // The fare getting into and out of the cab as the web game draws it (waterfront/boarding): the
-// rider walks to the curbside rear door, pulls it open, ducks in and sits, and at the drop vaults
-// out over the side. The drive core runs the game's own createBoarding (core/boarding.mjs) on
+// rider walks to the curbside rear door, swings it open, steps in through it and sits, and at the
+// drop steps out through it (the open taxi's own door move, door-move.mjs). The drive core runs the game's own createBoarding (core/boarding.mjs) on
 // stand-in bodies: each the game's body as its occupants seat it, its skins cut to the vertices the
 // boarding's rig measures (tools/game-boarding.mjs). Here: the scene's record is the game's bodies;
 // the stand-ins get in and out as the game's own bodies do, every bone, for every body the game
@@ -26,6 +26,7 @@ import { BUNDLE_FILE } from '../tools/build-core.mjs';
 import { RIDER_FILES, riderFileFor } from '../../waterfront/occupants/index.js';
 import { keysFor } from '../../waterfront/boarding/choreography.mjs';
 import { doorFor } from '../../waterfront/boarding/script.mjs';
+import { DOOR_IN, DOOR_OUT } from '../../waterfront/boarding/door-times.mjs';
 import { placeVehicle } from '../../waterfront/vehicle-ground.mjs';
 import { createPassengerHandoff } from '../../waterfront/boarding/handoff.mjs';
 import { BLEND_IN_S } from '../../waterfront/boarding/index.js';
@@ -141,10 +142,11 @@ test('the stand-ins get in and out as the game\'s own bodies do, every bone, eve
       const id = idFor(file);
       assert.ok(await game.occupants.prepare(id), file);
       for (const [m, mode] of BOARDING_MODES.entries()) {
-        const entry = mode === 'board' || mode === 'vault';
-        const end = keysFor(mode).at(-1).t;
+        const entry = mode === 'board' || mode === 'door-in';
+        // (the door move's own times, door-times.mjs; the sedan's keys)
+        const end = mode === 'door-in' ? DOOR_IN.duration : mode === 'door-out' ? DOOR_OUT.duration : keysFor(mode).at(-1).t;
         for (let t = 0; t <= end + 1e-9; t += 1 / 20) {
-          const passenger = { id, state: entry ? 'boarding' : 'exiting', entryMode: entry ? mode : 'board', exitMode: entry ? 'alight' : mode, t, y: 1.12 };
+          const passenger = { id, state: entry ? 'boarding' : 'exiting', entryMode: mode, exitMode: mode, t, y: 1.12 };
           // (the door as passenger-door.mjs swings it for the way in or out)
           const fraction = doorFor(mode, t) ?? 0;
           placeVehicle(game.chassis, game.body, car, springs, null, lift(car));
@@ -177,10 +179,14 @@ test('in a taxi shift the core poses its rider as the game\'s boarding poses the
   core.startShift({});
   assert.equal(core.boardingRecord(recordText), RIDER_FILES.length);
   const game = await gameBoardingRun(), handoff = createPassengerHandoff();
+  // (one move through the open taxi's door: the boarding's, as vehicle.js makes it, and the crowd's, as main.js hands it over)
+  assert.ok(game.move?.layout, 'the taxi is open: its rider takes its door');
+  assert.deepEqual(JSON.parse(JSON.stringify(core.boarding.move)), JSON.parse(JSON.stringify(game.move)));
+  assert.deepEqual(JSON.parse(JSON.stringify(core.crowd.doorMove)), JSON.parse(JSON.stringify(game.move)));
   let posed = 0, prepared = null, worst = 0, vertex = 0, vertices = 0;
   const seen = new Map(), skins = [];
   try {
-    for (let tick = 0; tick < 60 * 150 && !(seen.get('board') > 60 && seen.get('vault-out') > 60); tick++) {
+    for (let tick = 0; tick < 60 * 150 && !(seen.get('door-in') > 60 && seen.get('door-out') > 60); tick++) {
       core.stepAssist(shiftPace); core.takeEvents();
       const rider = core.shift.rider();
       if (rider && rider.id !== prepared) { assert.ok(await game.occupants.prepare(rider.id)); prepared = rider.id; }
@@ -216,7 +222,7 @@ test('in a taxi shift the core poses its rider as the game\'s boarding poses the
     game.dispose();
   }
   process.stdout.write(`boarding in a shift: ${posed} ticks posed (${JSON.stringify([...seen])}), worst bone number off by ${worst}; the skin as drawn ${vertex.toExponential(1)} m off over ${vertices} vertices\n`);
-  assert.ok(seen.get('board') > 60 && seen.get('vault-out') > 60, 'a rider got in and another got out');
+  assert.ok(seen.get('door-in') > 60 && seen.get('door-out') > 60, 'a rider got in through the door and another got out through it');
   assert.equal(worst, 0);
   if (onDisk) assert.ok(vertices > 1000 && vertex < 1e-6, 'the skin drawn where the game draws the body');
 });
@@ -264,7 +270,8 @@ test('getting in starts from the walker the app hands over, as the game\'s hando
       if (mode) placeVehicle(game.chassis, game.body, core.car, core.suspension, null, lift(core.car));
       game.swing(core.shift.door);
       game.boarding.update(0, { id: rider?.id, mode, t: rider?.t ?? 0, groundY: rider?.y, handoff });
-      if (mode === 'board') {
+      // (the open taxi's way in, boarding/index.js: `if (mode === 'board' || mode === 'door-in') { const last = handoff?.lastWalker(id);`)
+      if (mode === 'door-in') {
         const packed = Array.from(core.boardingPacked()), joints = record.bodies[packed[0]].joints;
         const theirs = posedOf(game.occupants.claimRider(rider.id).root, game.occupants.group, joints);
         for (let k = 0; k < theirs.length; k++) worst = Math.max(worst, Math.abs(packed[4 + k] - theirs[k]));

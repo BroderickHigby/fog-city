@@ -303,6 +303,8 @@ final class AppModel {
     enum Keys {
         // (the web game's localStorage keys, waterfront/radio.js, as exported in the slice's audio.bayFm.preferences)
         static let music = "bayFmOn", voice = "bayFmVoice", host = "bayFmHost"
+        /// The song the last drive started Bay FM on (bay-fm/first-song.mjs's key): the next starts on another.
+        static let firstSong = "bayFmFirstSong"
         static let controls = "visionControls", comfort = "visionComfort", race = "visionRace", rivals = "visionRivals", shift = "visionShift"
         /// What the race and the taxi shift ask the device to keep between drives, by the web game's own
         /// localStorage keys: the NOS hint's record ("fogcity.race.nosHint": shown once, gone for good

@@ -342,7 +342,11 @@ Only rendering, head tracking, comfort and native input live in Swift.
 - **Pause and exit.** Pause card with Resume, Drive again (New shift in a shift), Recenter and
   End drive; the Digital Crown also leaves the immersive space.
 - **Sound.** The electric taxi's soft hum and tyre noise from the game's own powertrain mix,
-  Bay FM's playlist at the game's level (no filter: the game's music plays straight), and its
+  Bay FM's playlist at the game's level (no filter: the game's music plays straight): all twenty
+  of the game's songs, each at its own trim (`radio.js` lists a third number for a song that is
+  louder or quieter than the rest: All I Want Is Tonight .76, Love is the Funk 1.15, Foolish Game
+  .88), starting on a random song and never the one the last drive started on, picked by the
+  game's own `bay-fm/first-song.mjs` and kept under its `bayFmFirstSong` key; and its
   host's landmark lines through the game's car-radio tone, as the game's own radio host times
   them (below).
 - **What the cab strikes.** The web game's own recordings (`public/audio`: a tyre tapping,
@@ -361,12 +365,17 @@ Only rendering, head tracking, comfort and native input live in Swift.
   Chromium's Web Audio (checked sample by sample against the specification's lowpass), and
   the clips are committed in `FogCityVision/Resources/CabinContact/`. The game filters after a
   layer's playback rate and the app before it, so where a plan plays a recording at 0.8 to
-  1.3 times its speed the corner moves with it (2.4 to 3.9 kHz).
-  A street sign going over is the one strike the game has no recording for: it synthesises
-  that knock in Web Audio, which JavaScriptCore does not have. `tools/capture-contact-synth.mjs`
-  plays the game's own recipe (`voices.js`) into an offline audio context in headless Chromium,
-  once for each of the five steps of the strike's speed the recipe hears, inside the cab, and the clips are
-  committed in `FogCityVision/Resources/ContactSynth/`; the core names the one for the speed.
+  1.3 times its speed the corner moves with it (2.4 to 3.9 kHz; a real jump's thud, the drop and
+  the clunk at about half speed under a landing, a shade duller than the game's).
+  Since the game's one sound bank came in (Dec 24), a street sign or a cone going over, the
+  bay's splash and a hard landing (from level 0.6) play the bank's own recordings, the clip
+  named as the strike, a harder strike a little lower, a real jump's thud under the landing
+  (`voices.js` `direct`, mirrored as `DIRECT_SOUND` under a drift guard); the three are muffled
+  like the rest. The game's voice still plays its synthesised recipe quietly under each (and
+  alone until the bank has loaded): the headset leaves that out, as it leaves out the quiet thump
+  under the kerb and crash recordings. `tools/capture-contact-synth.mjs` still renders the
+  sign's recipe (five steps of the strike's speed) and the splash's from the game's own code
+  in headless Chromium (`FogCityVision/Resources/ContactSynth/`); no event names those now.
   The taxi's rear door is heard the same way: the game's `street-audio.js` plays its
   door-close recording quick, soft and dulled as the latch gives and slower and fuller as the
   door shuts, each through a lowpass of its own, which a RealityKit playback controller does
@@ -407,15 +416,16 @@ Only rendering, head tracking, comfort and native input live in Swift.
   (`street-furniture-kit/index.js`), which `main.js` stands by the Ferry Building, on the aprons
   of Piers 14, 17 and 19 and along Marina Boulevard: promenade and city benches, litter bins, U
   and ring bike racks, a row of news racks, cabinets, a concrete planter and a bus shelter. The
-  slice carries the 20 of its pieces within 160 m of the drive's ways as the game places them on
+  slice carries the 23 of its pieces within 160 m of the drive's ways as the game places them on
   the whole city, each with the height the kit stands it at (`kit`, `tools/game-kit.mjs`), and
-  `core/street-kit.mjs` meets them as the kit's own `nearby` and knockables do: the cabinets,
-  planter and shelter are solid, so the cab stops at them and the race's rivals steer round
-  them; the 14 benches, bins and racks are thrown by the game's knocks (the cab loses 1 to 8% of
-  its speed to each) and told to the app as the kit draws them lying (`knockedMatrix` with its
-  0.32 m half width). The export fails unless the core's circles and knockables equal the kit
+  `core/street-kit.mjs` meets them as the kit's own `nearby` and knockables do. Since Dec 24 the
+  game knocks over all of them (`knocks.mjs` `KNOCKABLE_KINDS`), each a rigid body of its own
+  weight: a ring rack of 15 kg takes almost none of the cab's speed, a bench or bin a few per
+  cent, a cabinet or the concrete planter a tenth to a fifth and the 420 kg bus shelter about a
+  quarter. Each is told to the app as the kit draws it lying (`knockedMatrix` with its 0.32 m
+  half width). The export fails unless the core's circles and knockables equal the kit
   module's at every point 2 m along the ways and 1 m across out to 114 m, standing and knocked
-  (2 million points). The pack holds the 9 of them it draws under their knock keys
+  (2 million points). The pack holds the 20 of them it draws under their knock keys
   (`furnishings.kit`), so the app lifts a knocked one out of its chunk as it does a bin.
 - **The Marina harbour's walkway and railing.** By the course's end and the park ride's first
   metres the game builds the Marina harbour's edge as one cast-concrete grade
@@ -619,9 +629,10 @@ Only rendering, head tracking, comfort and native input live in Swift.
   and hot centre the game's shader draws on a lit lens (`taxi-lighting/lens.js`; a lens here
   glows evenly) and the headlamps' own lenses (a tenth lit on a clear day in the game).
   `-lampGlow NO` leaves the lenses alone glowing.
-- **People on the pavements.** The web game's promenade crowd (`waterfront/promenade/`): 606
-  people on 17 pavements and plazas from the Ferry Building to the Marina, strolling, running
-  (86 of them), walking dogs, talking, keeping the market's stalls. The game makes that crowd
+- **People on the pavements.** The web game's promenade crowd (`waterfront/promenade/`): 1,656
+  people (today's busier streets) on 17 pavements and plazas from the Ferry Building to the
+  Marina, strolling, running (160 of them), walking dogs (107), talking, keeping the market's
+  stalls. The game makes that crowd
   once, when it loads, from the whole city and from parts of its page (its kerbs with the
   harbour's decks and the Presidio, the roadside's stones and railings), which takes the far
   two kilometres of the route and, without a JIT, seconds. So `tools/export-people.mjs` makes
@@ -638,7 +649,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
   (`core.populate(record)`, `DriveCore.populate(people:)` in Swift), so a core without it
   drives the streets it drove before.
   The tests hold it to the game: put back, the state is the game's person for person, and
-  along the whole assisted course (28,997 ticks) all 606 people are where the game's own
+  along the whole assisted course (31,370 ticks) all 1,656 people are where the game's own
   crowd, stepped on the whole city over the page's kerbs, has them on every tick, with the
   cab, its events and the traffic equal too.
   What they change for the drive is what they change in the game. The guided cab and the
@@ -920,9 +931,10 @@ Only rendering, head tracking, comfort and native input live in Swift.
   that varies blade by blade. Generating the chunks costs 1.5 to 8.5 ms each even with a JIT, so
   the app does not grow them: `tools/capture-turf-tufts.mjs` runs the game's page and records
   every tuft its own field ever keeps with the cab anywhere on the drive's streets (each way's
-  line from its start to its end, out to half the street's width; 59,156 tufts from Marina Green,
-  the Great Meadow, Upper Fort Mason and Pier 39's west park), and the game's own field built for
-  Node (`tools/game-blades.mjs`) keeps from them exactly what the page's kept at all 241 points
+  line from its start to its end, out to half the street's width; 155,692 tufts from Crissy
+  Field's lawn beside the Fort Point ride, Marina Green, the Great Meadow, Upper Fort Mason and
+  Pier 39's west park), and the game's own field built for Node (`tools/game-blades.mjs`) keeps
+  from them exactly what the page's kept at all 606 points
   along the ways (the same tufts in the same order). The scene carries them (`grass-tufts.bin`,
   28 bytes a tuft) with one picture of the fragment shader's colours by leaf (the tufts' 256
   leaf colours, k-means in sRGB, worst 7.4 steps), blade and height up the blade (`grass.fcm`:
@@ -1083,9 +1095,13 @@ Only rendering, head tracking, comfort and native input live in Swift.
   the game's are (turns to 4e-8 rad, vertices to 2e-13 m).
 - **The fare getting into and out of the cab.** In the game a rider at the kerb does not vanish
   into the seat: `waterfront/boarding` takes the body the occupants seat (the rider's own of
-  the thirteen `RIDER_FILES` bodies) and, on the crossover cab, walks it to the curbside rear
-  door, reaches for the handle and pulls the door open with it, ducks under the roof and sits;
-  at the drop the rider vaults out over the side. Each frame main.js asks it for the rider's
+  the thirteen `RIDER_FILES` bodies) and, on the open crossover taxi, walks it to the curbside
+  rear door, takes the handle and swings the door open, steps into the opening, sits, brings one
+  leg in and then the other and pulls the door shut; at the drop the rider steps out through the
+  same door the same way back (`boarding/door-move.mjs`: `vehicle.js` hands the boarding the move
+  through the car's own door, `readDoorMove`, and `main.js` hands the crowd the same move, whose
+  rider then gets in by `door-in` and out by `door-out`; the boarding record carries the door's
+  measures and its seat's hip, and the core runs the game's `doorMove` on them). Each frame main.js asks it for the rider's
   state and time (`cab.boarding.update(dt, {id, mode, t, groundY, handoff})`), and it poses
   every bone by keyed poses, two-bone IK for the legs and arms, a reach assist that bends the
   knees or the back for a handle a little out of reach, and a duck under the roof's edge. Here
@@ -1102,7 +1118,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
   in the cab body's frame (`boardingPose`); the app's `CabRider` shows that body's skinned mesh
   with those `jointTransforms` while the rider gets in or out, mixed between two ticks as the
   near bodies are, and puts the seated pose back once they sit. In Node, for all 13 bodies and
-  all four ways in and out (board, alight, vault, vault-out), every bone of the stand-ins is
+  all four ways in and out (board, alight, door-in, door-out), every bone of the stand-ins is
   the game's own body's to the last bit, and on the reference shift the core's rider is the
   game's boarding on the game's body, tick for tick; the rider's skin posed by those joints lies
   where three.js draws the game's body to 2e-8 m. It costs about 1.7 ms a tick in Node
@@ -1402,7 +1418,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
   stop until a new drive. Those lines are in the game's scene code, so the core mirrors them
   number for number under a drift guard (`CONES` in `drive-core.mjs`): the cab and the race's
   rivals meet them as the roadside's `nearby` gives them, only the player's car moves them,
-  and a strike is heard as the game's synthesised knock. A "cone" event says where each one
+  and a strike is heard as the sound bank's recorded cone, as the game plays it. A "cone" event says where each one
   is (a new drive and the race's grid tell all three; a struck one every tick until it lies
   still), and the app draws the game's cone model (`public/models/traffic-cone.glb`, 346
   triangles, exported as `traffic-cone.fcm`) turned and tipped as the game turns it
@@ -1419,9 +1435,9 @@ Only rendering, head tracking, comfort and native input live in Swift.
   (the south waterfront's, the wharves', Pier 39's, the piers' floors) the cab stands on it, as
   `main.js`'s `deckAt` has it. The frame says where the crash is (`water`, `cabHidden`,
   `waterAge`), a "water" event where the cab met the water, a "sound" of kind splash comes with
-  it and a "recover" with `water` once it is ashore. The splash's sound is the game's
-  synthesised one (`voices.js` RECIPES.splash at `street-audio.js` `waterBurst`'s speed),
-  rendered from the game's code like the sign's knock (`water-splash.wav`, 1.9 s). The splash's
+  it and a "recover" with `water` once it is ashore. The splash's sound is the sound bank's
+  recorded splash, as the game's voice plays it for `street-audio.js` `waterBurst` (its
+  synthesised splash, which the game plays under it, stays rendered as `water-splash.wav`). The splash's
   drawing is the game's `water-crash-view.js`: its two shapes are exported from the view itself
   (`water-splash.fcm`: three's icosphere for the core, the column and the ten lobes, and the
   ring of spray), and how each part is placed, sized, coloured and faded at each moment is
@@ -1726,7 +1742,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
   unlatches, swings open and shuts behind them as `vehicle.js` swings it (the frame's `door`
   times the door's open angle about its hinge, `SceneManifest.Cab.Door`) and as the game's
   street audio sounds it (heard from the door), sits behind the
-  empty front passenger seat, and vaults out over the side at the drop with the door shut.
+  empty front passenger seat, and steps out through the same door at the drop, pulling it shut behind them.
   While the rider is aboard they sit in the cab's rear curbside seat,
   in the body the game seats for their id (`waterfront/occupants`: one of its 13 Microsoft
   Rocketbox crowd bodies, by `riderFileFor`): `tools/game-occupants.mjs` runs the game's own
@@ -2002,19 +2018,20 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   - the mirrored input mapping and contact wiring still match `waterfront/main.js`, and the
     ground conform and road drape still match `waterfront/city.js` and
     `src/render/tile-streamer.ts`;
-  - what the cab strikes: every impact of the representative drive (56 kerb strikes, two
-    walls, a palm) is played through the game's own Web Audio voice (`voices.js`, on a context
-    that records what it starts) and the core's "sound" event names the same clips at the same
-    gain, rate, delay and pan; the kerb is heard under the tyre that struck it, the wall at
-    15 m/s is the full crash with its crunch a moment later, a clean road is silent; a rival's
+  - what the cab strikes: every impact of the representative drive (75 kerb strikes, three
+    walls, a jump's landing and a softer one, the tree it topples) is played through the game's
+    own Web Audio voice (`voices.js`, on a context that records what it starts, with the
+    clips the game's sound bank holds) and the core's "sound" event names the same clips at the
+    same gain, rate, delay and pan; the kerb is heard under the tyre that struck it, the wall at
+    18 m/s is the full crash with its crunch a moment later, the jump lands as the bank's own
+    landing with the car's weight an octave and more under it, a clean road is silent; a rival's
     panel is a car hit with glass when it is hard and fast; a palm struck too slowly to fall is
     a pole's knock; a race repeats note for note after a reset; a street sign going over (three
-    signs at four speeds) names the clip rendered for its speed at the level of the game's own
-    voice, which starts no recording for it and exactly that clip's number of skitter grains;
-    the rendered clips are from the game's voices as they are now and measure as a hollow
-    knock and a skitter that grows with the strike; each of a drive's strikes is muffled by
+    signs at four speeds) is the bank's recorded cone at the gain and rate the game's voice
+    plays it; the rendered recipes are from the game's voices as they are now and measure as a
+    hollow knock and a skitter that grows with the strike; each of a drive's strikes is muffled by
     the game's voice with the filter the app's clips were rendered through; those clips are
-    the twelve recordings as long as they are, duller, glass and the floor's scrape most; the
+    the fifteen recordings as long as they are, duller, glass and the floor's scrape most; the
     scene carries them and the rendered knocks, splash and grind loops byte for byte; and the few lines mirrored from `voices.js` and
     `street-audio.js` are still theirs;
   - the credits: the slice's are the game's as they stand now; every entry of the game's list
@@ -2181,8 +2198,8 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   - taxi shifts (`fares.spec-node.mjs`): smoothstep is three's; the cab drawn is the game's
     taxi (the source and the copy the browser loads one model), seats its rider and names
     its door as `vehicle.js` does, and the people are made for it; each rider in by the rear
-    door, unlatched and shut once each, open only while they get in, the board and the vault
-    out each the game's length (and on empty pavements the door heard shut as the ride is
+    door, unlatched and shut once each, open only while they get in, the steps in and out
+    through it each the game's length (and on empty pavements the door heard shut as the ride is
     taken on and as it ends, as the game's is without its crowd); the door's sounds
     (`door-sounds.spec-node.mjs`) the game's street audio's, rendered with the gain, rate,
     lowpass and pan its passenger lines give its player, heard from the middle of the door's
@@ -2201,7 +2218,7 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     poses it, to the bit, every seventh tick of the guided shift and every fifth on empty
     pavements with its stand-in rider, and its shapes the scene's; the frame's rider look on
     every tick of the shift; the seated rider the game's own (every body it seats, in the
-    curbside seat's reach, the one each look wears by the game's `riderFileFor`); the vault's timing; the
+    curbside seat's reach, the one each look wears by the game's `riderFileFor`); the door move's timing; the
     same shift on the game's whole city tick for tick; by hand (asked, struck, late, given
     up; pulling over beside someone hailing); a slow cruise late at the game's price and a
     second shift taking up the wallet; empty pavements; the bundle through the bridge. A drift
@@ -2278,8 +2295,9 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     ashore 63 ticks on; a new drive forgets the crash. `sounds.spec-node.mjs` checks the
     rendered splash; the drift guard pins `main.js`'s step and deck lines, `waterBurst`, the
     view's draw and the kit's copy of it; `reference-splash.json` is the view's own draw.
-  - the grind (`grind.spec-node.mjs`): five drives steered into the seawall, kerb cars,
-    streetcars and posts along the course (838 ticks of grinding, every material, 100 knocks),
+  - the grind (`grind.spec-node.mjs`): nine drives steered into the seawall, other cars,
+    streetcars and posts along the course (545 ticks of grinding, every material, 39 knocks:
+    today's cab glances off a wall more than it slides along it),
     each tick's scrape fed to `voices.js` itself on a context that remembers what the voice is
     told: the loop's level and rate are the voice's to 1e-12, its band within 7.4 %, the place
     on the body the scrape's own, and every knock the voice plays is a knock event at its level
@@ -2312,12 +2330,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     `fans-view.js`'s card recipe, `holdCard`, `member`, budget, reach and frame, `race/index.js`'s
     cheering, `figures.js`'s finish, and `person` with the pieces it puts (by a hash of their lines).
   - the walkers of the side streets and the market (`walkers.spec-node.mjs`): every square the
-    record keeps lays out the game's own walks on the slice, every square with walks within
-    100 m of the course or the park ride is kept (or passes a station left out, or its kerbs
+    record keeps lays out the game's own walks on the slice (with `main.js`'s extra walkers on a
+    main street), every square with walks within 100 m of the course or the Fort Point ride is kept (or passes a station left out, or its kerbs
     differ from the game's only past the slice's 160 m), every patio within 300 m of the course
     and 200 m of the ride and every station within 110 m of the course is kept (along the ride
-    one dock 30 m off Arguello Blvd is left out: it snaps to a cross street whose kerbs run on
-    past the slice), the stations and dock lengths are the game's; three drives at
+    one dock 86 m off it, at Lincoln Blvd and Hoffman St, is left out: it snaps to a cross street
+    whose kerbs run on past the slice), the stations and dock lengths are the game's; three drives at
     14 m/s (on the course's line and 24 m either side), beside the game's module with the page's
     own patio and bike-share layers built in Node on the whole city, hand on the same walkers
     with the same steps, headings and heights on every tick, the same `nearby`, the same
@@ -2368,8 +2386,8 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     the whole city as main.js makes it) gives the cab the same circles as the core's, deep equal,
     round every piece and along the assisted drive; a cab driven at Coralee is held in front of
     her, and drives through where a slice without the art has nothing; the core's level of every
-    piece is the game's art's on each of 26,979 calls of a guided minute, a new drive and the
-    assisted drive to the finish; `public-art.fcm` is what `exportPublicArt` writes, every corner
+    piece is the game's art's on each of 27,773 calls of a guided minute, a new drive, the
+    assisted drive to the finish and the ride's way to Fort Point; `public-art.fcm` is what `exportPublicArt` writes, every corner
     the game's with its colour and its material's finish, each piece placed where the game's group
     is; the bundle hands the app the module's levels. `reference-public-art.json` has the levels
     (and the game's) every second of an assisted minute and the game's matrix of each piece for the
@@ -2391,15 +2409,18 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     within reach, in its order, at its places, turns, heights and knock keys; the core's circles
     and knockables equal the module's every 6 m along the ways and 3 m across out to 114 m; the
     pack holds each of its drawn knockables by its key where the slice stands it; the cab driven
-    into Pier 19's middle bike rack is unchanged until it strikes it, loses the game's share of
-    its speed, and the app is told the rack's pose tick by tick as the game's knocks have it and
-    the kit draws it (`knockedMatrix`, 0.32 m) until it rests; a cabinet, planter or shelter in
-    the lane stops the cab and a bin, seat, ring or news-rack row is knocked out of its way. The
+    into Pier 19's middle bike rack is unchanged until it strikes it, loses the game's own speed
+    (no more than a point mass of the rack's weight would take), and the app is told the rack's
+    pose tick by tick as the game's knocks have it and the kit draws it (`knockedMatrix`, 0.32 m)
+    until it rests; each of eight kinds in the lane (cabinets, planter, shelter, bin, seat, ring,
+    news-rack row) is knocked out of its way, the 160 to 420 kg ones taking over a tenth of its
+    speed and a bin, seat or ring under a twentieth. The
     drift guard pins `index.js`'s circles, key, source and nearby, and `main.js`'s order.
   - the Marina harbour's walkway and railing (`harbor.spec-node.mjs`): the slice's samples are
     the game's grade's own copies of the ground it changed; the core's railing is the game's post
-    for post and its walkways' levels are the game's station for station (on the graded ground
-    they would not be); round Gashouse Cove, along the course's end and the park ride, the tyre
+    for post and both walkways' levels are the game's station for station, the West Harbor
+    promenade's too now that the Fort Point ride passes it (on the graded ground they would not
+    be); round Gashouse Cove, along the course's end and the park ride, the tyre
     height, the kerb contact and the water's edge equal `main.js`'s at every point 2 m along and
     0.5 m across out to 112 m; a cab driven at the railing from the walkway moves frame for
     frame as the game's on the whole city and stops at the posts, where a core without the
@@ -2425,7 +2446,8 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
   - the garage and shop (`progress.spec-node.mjs`, 6 tests): a stand-in page runs the game's own
     `progress/index.js` `startProgress` beside the core, tick for tick, and the marker opens the
     garage on the same tick on both, re-arms only past 9 m, and holds the drive while it is open; a
-    race keeps it shut; the race's tune, the five bottles and 125 nitro, the stories and the cards'
+    race keeps it shut; the race's tune, the larger tank's nine bottles (one more than the meter's
+    eight) and their nitro, the stories and the cards'
     rows are the page's hooks' after the same races, with the rematch row after three beats; a
     purchase during a shift pays from the shift's wallet ($500 to $320 for a paint), books, is
     chosen, shows its toast and keeps it through a fare's tip; the keys and focus order, the tabs,
@@ -2517,12 +2539,14 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     first 45 s under JavaScriptCore against Node's readings, timing the writes. The drift guard
     pins the view's meshes, its update's order, three's instanced normal and two-sided lighting,
     the core's reading and the Swift.
-  - the reset prompt (`reset-hint.spec-node.mjs`, 3 tests): along the whole test drive (two
-    put-backs off the course, a flip) and in a race left standing after Go (stuck, put back twice),
+  - the reset prompt (`reset-hint.spec-node.mjs`, 4 tests): along the whole test drive (two
+    put-backs off the course: the second's count runs out unseen once Ride Along's driver has
+    the wheel, as main.js hides the prompt then), a cab rolled onto its side by a hard drift
+    ("Flipped", put back) and a race left standing after Go (stuck, put back twice),
     untouched copies of the game's own view, one for a keyboard, one for a touch screen and one
     for a controller, fed on each tick what the core asked, show what the core shows: why, the
-    tip, the same words for each control and the same record kept; each put-back comes on the tick
-    the prompt's count runs out; a device that has had three tips gets none; the bundle gives the
+    tip, the same words for each control and the same record kept; each put-back the prompt
+    counts down to comes on the tick its count runs out; a device that has had three tips gets none; the bundle gives the
     module's prompt through the bridge. The kit's `ResetPromptTests` check the bundle in
     JavaScriptCore (the prompt from the tick Node shows it, its words, the put-back, the record),
     the words picked for each control, and the loop's dashboard. The drift guard pins main.js's
@@ -2554,14 +2578,15 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     sparks' streaks and the flames' parts; and the pictures, the ring, and the loop handing a
     reading a tick. The drift guard pins fx.js's lines the core mirrors, race/index.js's calls and
     main.js's surface rule.
-  - Bay FM's host (`bay-fm.spec-node.mjs`, 6 tests): the game's own `radio.js`
+  - Bay FM's host (`bay-fm.spec-node.mjs`, 7 tests): the game's own `radio.js`
     (`createCabRadio`, loaded through vite as the game's build loads it, with `grid.js`'s voice
     budget) on the same stand-in audio as the core, fed the core's car every frame of the
     representative drive and the same choices (the host's voice off mid-line, a 5 s pause, the
     other host, music under the host, the sound muted mid-line, the music off for 25 s and back
     on, joining the song 65 s in): what each asks of the audio and of its music player,
     frame by frame, the lines put on air and taken off and the general lines' place kept on the
-    device are the same (3 lines: the Ferry Building, Coit Tower, a station ident). A race holds
+    device are the same (3 lines: the Ferry Building's, cut by the voice off; the other host's
+    Alcatraz line, cut by the mute; Fort Mason's to its end). A race holds
     the host until 7 s after Go, then the start's own place is told; with the music on a line waits
     for the song's first 0.65 s and never runs into its last 3 s; a line with no recording is a
     caption for its spoken length; voice off fades a line, mute and the app away cut it, and
@@ -2626,7 +2651,8 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     repairs' wear (and that the game paints `fc:lane-paint` in those four places and no fifth), the
     exporter's calls of those modules and the tool's GLSL as JavaScript.
   - the green bike lanes (`green-lane.spec-node.mjs`, 4 tests): the city's green is every green
-    stripe `paint.mjs` lays (794), at the corners of the game's own mesh, in `LANE_GREEN`, facing
+    stripe `paint.mjs` lays (934: the northbound lane, the plaza's lane and the pocket), at the
+    corners of the game's own mesh, in `LANE_GREEN`, facing
     up; each stripe's patch holds `greenTexel` at its texels in its own world place and its gutter
     is clear, no two patches overlap; across the stripes the lane reads as the game's (the middle
     whole and green, the asphalt through in spots along both wheel lines and the film paler there,
@@ -2722,7 +2748,7 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     finish and glow, the lines' colour) and the kit's reference (`reference-kites.json`) fresh.
   - The grass blades (`turf.spec-node.mjs`, 5 tests): the capture fresh, the page quiet while it
     ran, every tuft within the field's reach of a street and each chunk in rank order; the game's
-    own blade field built for Node, run on the captured tufts at all 241 points along the ways,
+    own blade field built for Node, run on the captured tufts at all 606 points along the ways,
     keeping what the page's own field kept (the same count, a SHA-256 of the ranks in order, the
     sums of their places to the bit) and the clump it draws the one the capture recorded; the
     scene's tufts the capture's (place and rank to the bit, turn, height, width and lean within
@@ -3801,7 +3827,7 @@ The cloud cannot measure or judge these:
     stands at the stop, the door swings open and shut, and they are then seated behind the
     empty front passenger seat, in the game's own body for them (the game walks that body in
     through the door; here the walker goes as the door opens and the seated body comes when
-    it has shut), and vault out at the drop; say whether the seated rider sits right in the
+    it has shut), and step out through it at the drop; say whether the seated rider sits right in the
     seat when you look over your shoulder (scale, nothing through the seat, door or
     backrest), whether the door swings about its hinge without a gap and is heard from the
     door as it unlatches and shuts (and not too loud or soft beside the kerb strikes), whether loading their body (1 to 1.6 MB, when the ride
@@ -3928,7 +3954,7 @@ The cloud cannot measure or judge these:
     to the rear door, pull it open with their hand on the handle, duck in and sit, with no jump
     from the walker to the body (blended out of the walker's last pose, as the game does) or
     from the body to the seat. Stepping off at the drop the game blends the walker out of the
-    boarding's last pose over 0.35 s; here it cuts, about a centimetre on the reference shift. At the drop the rider vaults out over the side. Say whether the feet
+    boarding's last pose over 0.35 s; here it cuts, about a centimetre on the reference shift. At the drop the rider steps out through the door, swinging it open and pulling it shut. Say whether the feet
     stay on the pavement and the head clears the roof, and what a frame costs while it happens;
     `-boarding NO` to compare.
 30. **The tyres' marks and a controller's pulses** have never been seen or felt: the marks are
@@ -4414,8 +4440,8 @@ The cloud cannot measure or judge these:
     the course drive at the three bike racks on Pier 19's apron (about 1.1 km from the start, on
     the right, 15 m off the line) or the two seats on Pier 17's, and on the park ride at Marina
     Boulevard's bus shelter and cabinets. A rack or seat should lift out of the street whole,
-    tumble and lie on its side the way the game draws it; the shelter and cabinets should stop
-    the cab. Say whether a knocked piece leaves a hole or a double in the chunk it came from.
+    tumble and lie on its side the way the game draws it; the shelter and cabinets go over too
+    but should check the cab hard (a quarter of its speed for the shelter). Say whether a knocked piece leaves a hole or a double in the chunk it came from.
 87. **The railing at Gashouse Cove** (Dec 23: the slice's `harbor`): past the course's finish,
     leave Marina Boulevard to the right across the harbour lot toward the cove (about 50 m off
     the line) and drive slowly at the railing along the sea wall. The cab should ride up onto the
@@ -4747,6 +4773,18 @@ when it changes), the materials it recoloured and the pictures it made.
 
 ## Known gaps in this first slice
 
+Brought up to the web game of Dec 29 (main 17c6ffdd), the headset does not carry yet: the race's
+roof rockets (X and Y fire, the hit lines, health and the missile warning), the Foschia Spider as
+the player's default car (the taxi is kept, as the drive is a cab's), the after-race field and
+rematch, the daily shift's stake with Dax, the wharf's west street stalls, a knocked bin's spill and
+a stall's loose parts, a car's rollover drawn, the camera-led traffic viewer, the newer tile
+corrections in `city.js`, the voices' direct plan for a cone, a splash or a landing, the cable car
+track's painted band at high quality (`track.mjs` `trackBand`: drawn as the game's plain strips of
+its low quality), the cable car's riders on the nearest car and the crowds standing in its queues,
+and a trail cyclist thrown off as their bicycle tips over (`bikes.js` `fallen`). The drive's own
+sound is still the game's quiet synth hum and tyre bed: today's game plays its recorded motor and
+asphalt loops from the sound bank over them and mutes the synth while they play.
+
 The bottle's label and the banner's word were captured on Linux, so their typeface is that
 machine's stand-in for the "Arial Black" the game names, and the name tags' is Inter where the
 game names `system-ui` (re-run `capture-race-art.mjs` on a Mac for the Mac's own). A tag turns to
@@ -4852,7 +4890,7 @@ the driver seated in one of the Marina's two show cars, night
 lighting, and the city beyond about 1.1 km of the route (only the landmarks stand out there).
 Taxi shifts, as far as they go: the stop's column of light is blended where the game adds its
 glow; the seated rider looks about as the game's does but is otherwise still, as the game's is;
-the rider is seen getting in through the door and vaulting out over the side as the game's
+the rider is seen getting in and out through the open taxi's rear door as the game's
 boarding poses them, getting in blended out of their walk as in the game, but steps off into the
 walk without the game's 0.35 s blend (`boarding/handoff.mjs` seedWalker); a rider hailing within
 the near bodies' reach waves as the game's do, one farther off is a figure; the game's seated driver is not drawn (the headset's wearer is the driver); a
@@ -5006,8 +5044,9 @@ colour, and the scenery capture leaves every `fc:lane-paint` out (it had kept 1,
 The layer holds 1,860 m² of paint in 77,000 triangles (the route's own stripes alone had made
 39,000).
 
-The Embarcadero's green bike lanes are the game's own (`waterfront/street-repairs`): the 794
-green stripes `paint.mjs` lays for the northbound lane and the Don Chee pocket, 3,160 m² beside
+The Embarcadero's green bike lanes are the game's own (`waterfront/street-repairs`): the 934
+green stripes `paint.mjs` lays for the northbound lane, the plaza's lane (since Dec 24) and the
+Don Chee pocket, beside
 the first 2 km of the course, as the very quads main.js's `addStreetRepairs` makes (index.js
 `greenMesh` over `paintGeometry`: uv in the stripe's own metres, across from its centre line, +
 toward the kerb, and along). `wear.mjs` `greenLaneMaterial` wears them in its shader from noise in
@@ -5451,20 +5490,25 @@ by leaf.
 
 The light beside the sun is the game's own (Dec 23). The web game lights its world with the sun, a
 hemisphere light (the preset's pale sky colour from above, its warm ground colour from below) and a
-street reflection map (`vehicle.js` `addReflection`, `urban_street_01_512.hdr`) as
+street reflection map (`vehicle.js` `addReflection`: since Dec 2026 `phone-race/looks/reflection.webp`,
+`urban_street_01_512.hdr` in one byte a colour, steps of light equal for the eye, read back as half
+floats by `load-time/street-mirror.mjs`) as
 `scene.environment` at main.js's 0.34, with the look's multipliers (`look/settings.js`
 `weatherLook`); its sky shader only draws the sky. Until Dec 23 the app lit its world from the sky's
 own picture: from above it was the drawn sky's deep blue (4.4 times as blue as red, where the game's
-light is 1.5), and from below it was the horizon's blue haze, brighter than the light from above
+light is 1.9 since its sky light went bluer, `#90bff8` at 1.75), and from below it was the horizon's blue haze, brighter than the light from above
 where the game's is a warm quarter of it. So walls, streets and the undersides of things in shade
 took a blue light the game never gives them; a grey Bay St block read blue (picture
 `bay-st-light-game-vs-vision.png`). `tools/sky-light.mjs` now paints the game's light round the
 sphere: at each direction the hemisphere light's colour (sky above the horizon, ground below)
 times its intensity over pi, plus the reflection map's radiance times the environment intensity,
-read in the app's mapping as three's equirectangular lookup reads the map. It is scaled so that its
+read in the app's mapping as three's equirectangular lookup reads the map (the map's light as the
+game reads it: the .hdr put into `scripts/assets/phone-reflection.py`'s steps, each step's light as
+`reflection.mjs` `lightOf` in a half float; the full run holds those steps to the WebP's every byte
+as a browser decodes it for the game). It is scaled so that its
 light from above has the sky picture's luminance, the level the app lit at before, with the map's
-sun clipped at white (0.3% of the values). The result is `Resources/Sky/VisionLight.jpg`, 1024 x
-512 and 0.07 MB, with a record `light.json` that `--check` holds to the game's files, the map and
+sun clipped at white (0.5% of the values). The result is `Resources/Sky/VisionLight.jpg`, 1024 x
+512 and 0.08 MB, with a record `light.json` that `--check` holds to the game's files, the map and
 the sky's picture. The scene names it (`atmosphere.light`, with its `scale`, the picture's light for
 one unit of the game's). The app lights its world, the cab and every later model from it, and the
 bay alone from the sky's picture, as the game's water reflects its own sky (`bay-light`). The light

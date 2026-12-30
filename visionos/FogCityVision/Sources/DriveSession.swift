@@ -1021,8 +1021,18 @@ final class DriveSession {
                 }
                 await Task.yield()
             }
-            let tracks = manifest.audio.radio.map { dir.appendingPathComponent($0.file) }
-            let sound = DriveAudio(chord: runner.sync { $0.core.humChord } ?? [], tracks: tracks)
+            // Bay FM's songs at their trims, starting on a random one and never the one the last visit
+            // started on (radio.js firstSong; the device keeps that title under the game's own key)
+            var tracks: [DriveAudio.Song] = []
+            for track in manifest.audio.radio {
+                tracks.append(DriveAudio.Song(url: dir.appendingPathComponent(track.file), level: track.level ?? 1))
+            }
+            let titles: [String] = manifest.audio.radio.map(\.title)
+            let lastFirst: String? = UserDefaults.standard.string(forKey: AppModel.Keys.firstSong)
+            let pick = Double.random(in: 0..<1)
+            let first: Int = runner.sync { loop in loop.core.firstSong(titles: titles, last: lastFirst, random: pick) } ?? 0
+            if titles.indices.contains(first) { UserDefaults.standard.set(titles[first], forKey: AppModel.Keys.firstSong) }
+            let sound = DriveAudio(chord: runner.sync { $0.core.humChord } ?? [], tracks: tracks, first: first)
             // the race's start chimes: the count's three notes and Go, rendered by the game's own code
             let rate = sound.sampleRate
             let chimes = runner.sync { loop in (0...3).map { loop.core.chime(count: $0, rate: rate) } } ?? []

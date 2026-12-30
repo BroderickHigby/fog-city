@@ -60,15 +60,21 @@ function standInPage() {
     pause() { this.paused = true; for (const fn of this.listeners.pause ?? []) fn(); }
   }
   const clock = { ms: 0 };
+  // (since Dec 24 radio.js looks at its player once a second, phone-race/radio-watch.mjs, and wakes one that stands still in a
+  // song: the page's interval runs here on the page's clock, and goes with the page, so no timer outlives the test)
+  const intervals = [];
+  const every = (fn, ms) => { intervals.push({ fn, ms, due: clock.ms + ms }); return intervals.length; };
   const globals = {
-    Audio: Player, document: page, location: { search: '' }, performance: { now: () => clock.ms },
+    Audio: Player, document: page, location: { search: '' }, performance: { now: () => clock.ms }, setInterval: every,
     localStorage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, String(v)); writes.push({ key: k, text: String(v) }); } },
   };
   const before = Object.fromEntries(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
   for (const [k, v] of Object.entries(globals)) Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
   return {
     page, writes, players, clock, asking: (fn) => { asked = fn; },
-    restore() { for (const [k, d] of Object.entries(before)) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } },
+    /** Each interval runs at every whole step the page's clock has passed, as a browser runs it. */
+    due() { for (const t of intervals) while (t.due <= clock.ms + 1e-9) { t.due += t.ms; t.fn(); } },
+    restore() { intervals.length = 0; for (const [k, d] of Object.entries(before)) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } },
   };
 }
 
@@ -88,7 +94,9 @@ test('Bay FM\'s host along the drive is the game\'s radio.js, call for call', as
   const page = standInPage();
   try {
     // (grid.js openRadio: the budget on the audio clock, the radio on the context, captions from onLine)
-    const audio = createStandInAudio(clips);
+    // (today's radio.js makes the music's gain, then its step back under a street or Dax line (and a NOS
+    // bang's dip) and its song's trim, then the host makes the voice's)
+    const audio = createStandInAudio(clips, { gains: ['music', 'step', 'trim', 'voice'] });
     let muted = false, frame = 0, draining = false;
     const budget = createVoiceBudget({ clock: () => audio.context.currentTime });
     // (a line put on air by the load's promises comes with the next frame's answer from the core)
@@ -97,7 +105,10 @@ test('Bay FM\'s host along the drive is the game\'s radio.js, call for call', as
     const [player] = page.players;
     page.asking((call) => audio.record(call));
     // (the core's first answer carries what it made at the start: held to what radio.js made)
-    let gameCalls = audio.take();
+    // (what the host asks of the audio: the song's trim is the app's player's, each song at its playlist level
+    // (scene radio `level`, DriveAudio songTrim); the music's step back under a street or Dax line is not the host's)
+    const hostCalls = () => audio.take().filter((c) => c.node !== 'step' && c.node !== 'trim');
+    let gameCalls = hostCalls();
     const coreChanges = [], coreStores = [], joins = [];
     let tick = 0, was = { voice: true, music: false, muted: false, host: 'a' }, lastLine = 'null';
     for (frame = 0; frame < frames.length; frame++) {
@@ -122,24 +133,30 @@ test('Bay FM\'s host along the drive is the game\'s radio.js, call for call', as
       if (!now.muted) muted = false;
       was = now;
       if (now.music) { player.at = s.at; player.duration = s.song; }
+      // (the page's intervals once the player's song has gone on: radio.js's stall watcher sees a song that moves)
+      page.due();
       audio.endSources();
       const car = bridge.core.frame();
       audio.fetching(() => radio.update({ x: car.x, z: car.z, driving: true, weather: 'clear' }));
-      gameCalls = gameCalls.concat(audio.take());
+      gameCalls = gameCalls.concat(hostCalls());
       assert.deepEqual(out.calls, gameCalls, `frame ${frame}: what the host asked of the audio`);
       draining = true;
       await drain();
       draining = false;
-      gameCalls = audio.take();
+      gameCalls = hostCalls();
     }
     assert.equal(tick, calls.length);
     assert.deepEqual(coreChanges, gameChanges, 'the lines put on air and taken off, frame by frame');
-    // (the music off at 275 s with the song 40 s in, on again 25 s later: the station's song 65 s in)
+    // (the music off at 166 s with the song 40 s in, on again 25 s later: the station's song 65 s in)
     assert.deepEqual(joins.map((j) => [j.call, Math.round(j.value)]), [['join', 65]], 'the music back on joins the song in progress');
     assert.deepEqual(coreStores, page.writes.filter((w) => w.key === BAY_FM.cursorKey).map((w) => w.text), 'the general rotation kept as the game keeps it');
-    assert.deepEqual(coreChanges.filter((c) => c.line).map((c) => `${c.line.host}/${c.line.id}`), ['a/ferry-building', 'a/coit-tower-view', 'b/ident-1'], 'the lines this drive puts on air');
+    // (the script timed for today's quicker cab: the Ferry Building's line cut by the voice off, the other host's Alcatraz line cut by
+    // the sound muted, Fort Mason's to its end)
+    assert.deepEqual(coreChanges.filter((c) => c.line).map((c) => `${c.line.host}/${c.line.id}`), ['a/ferry-building', 'b/alcatraz-view', 'b/fort-mason'], 'the lines this drive puts on air');
     const reference = JSON.parse(readFileSync(BAY_FM_REFERENCE_FILE, 'utf8'));
-    assert.deepEqual(reference.outputs.filter((o) => o.line).map((o) => o.line.id), ['ferry-building', 'coit-tower-view', 'ident-1'], 'the Swift replay\'s reference has the same lines');
+    assert.deepEqual(reference.outputs.filter((o) => o.line).map((o) => o.line.id), ['ferry-building', 'alcatraz-view', 'fort-mason'], 'the Swift replay\'s reference has the same lines');
+    const cut = reference.outputs.flatMap((o) => o.calls.map((c) => `${c.node} ${c.call}`));
+    assert.ok(cut.includes('voice cancel') && cut.includes('source stop'), 'the reference cuts a line by the voice off (a fade) and one by the sound muted (at once)');
   } finally { page.restore(); }
 });
 
@@ -256,4 +273,32 @@ test('the music back on after its song would have ended moves to the next song, 
   for (let f = 0; f < 60; f++) frame(true, 111 + f / 60);
   for (let f = 0; f < 420; f++) frame(false, 0);
   assert.deepEqual(asked(frame(true, 0)), [['next', undefined]]);
+});
+
+test('a drive starts Bay FM on the game\'s own pick of a first song, each song at its trim', async () => {
+  // (the app asks the bridge, which runs the game's first-song.mjs; the device keeps the title under the game's key)
+  const { firstSong } = await import('../../waterfront/bay-fm/first-song.mjs');
+  const slice = JSON.parse(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
+  const titles = slice.audio.bayFm.playlist.map((t) => t.title);
+  const bridge = createBridge(JSON.stringify(slice));
+  let seed = 20261229;
+  const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (let i = 0; i < 400; i++) {
+    const last = i % 5 === 0 ? null : titles[Math.floor(random() * titles.length)], r = random();
+    const kept = new Map(last === null ? [] : [['bayFmFirstSong', last]]);
+    const game = firstSong(titles, { random: () => r, storage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) } });
+    assert.equal(bridge.firstSong(titles, last ?? '', r), game, `last ${last}, random ${r}`);
+    if (last !== null) assert.notEqual(titles[game], last, 'never the last visit\'s first song');
+  }
+  // the reference the kit replays holds the same picks
+  const ref = JSON.parse(readFileSync(BAY_FM_REFERENCE_FILE, 'utf8'));
+  assert.deepEqual(ref.titles, titles);
+  for (const { last, r, index } of ref.firstSongs) assert.equal(bridge.firstSong(titles, last ?? '', r), index);
+  // each song at its trim (radio.js `trim.gain.value = broadcasts[index][2] ?? 1`), in the slice and the scene
+  const levels = Object.fromEntries(slice.audio.bayFm.playlist.map((t) => [t.title, t.level]));
+  assert.equal(levels['All I Want Is Tonight · Broderick Higby'], 0.76);
+  assert.equal(levels['Love is the Funk · reiswerk feat. Duco'], 1.15);
+  assert.equal(levels['Foolish Game · Attic Ella feat. snowflake'], 0.88);
+  assert.equal(Object.values(levels).filter((l) => l === 1).length, titles.length - 3);
+  assert.deepEqual(scene.audio.radio.map((t) => [t.title, t.level]), slice.audio.bayFm.playlist.map((t) => [t.title, t.level]));
 });

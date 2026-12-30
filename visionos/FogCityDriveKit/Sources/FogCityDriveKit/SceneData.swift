@@ -194,7 +194,9 @@ public struct SceneManifest: Decodable {
         public var height: Double?
     }
     public struct Audio: Decodable {
-        public struct Track: Decodable { public var title: String; public var file: String }
+        /// A Bay FM song: its title, its file, and its trim (radio.js `trim.gain.value =
+        /// broadcasts[index][2] ?? 1`, the level that brings it to the others'; nil for 1).
+        public struct Track: Decodable { public var title: String; public var file: String; public var level: Double? }
         public var radio: [Track]
         /// Bay FM's host lines as heard in the cab (the game's recordings through its radio tone,
         /// tools/capture-bay-fm-host.mjs): host id -> line id (a place's or a general line's) -> file.

@@ -278,6 +278,15 @@ test('the groves keep the game\'s own rule and models: each level as groves.js r
   }
 });
 
+test('with no grove trees in the pack, the Swift kit\'s groves reference says why, keeps the game\'s rule and is fresh', { skip: !!groves && 'the pack holds grove trees' }, async () => {
+  const fresh = await exportGrovesReference();
+  assert.equal(readFileSync(GROVES_REFERENCE_FILE, 'utf8'), JSON.stringify(fresh) + '\n', 'stale: run node visionos/tools/export-reference.mjs');
+  assert.match(fresh.skipped, /Golden Gate Park/);
+  assert.deepEqual([fresh.trees, fresh.species, fresh.steps], [[], [], []]);
+  const { heroM, nearM, fillM, fillNear, moveM, seconds, centre, foot, fill: { drop, turn, scale } } = groveRule();
+  assert.deepEqual(fresh.rule, { heroM, nearM, fillM, fillNear, moveM, seconds, centre, foot, fill: { drop, turn, scale } });
+});
+
 test('the near groves are the game\'s own, tree for tree, along the park ride: levels, fills, places and tints, and the Swift kit\'s reference is fresh', { skip: !groves && 'the pack holds no grove trees' }, async () => {
   const fresh = await exportGrovesReference();
   assert.equal(readFileSync(GROVES_REFERENCE_FILE, 'utf8'), JSON.stringify(fresh) + '\n', 'stale: run node visionos/tools/export-reference.mjs');

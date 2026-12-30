@@ -16,6 +16,7 @@ import { exportSlice, SLICE_FILE, gameParked } from '../tools/export-slice.mjs';
 import { SKYLINE_LANDMARKS } from '../../waterfront/city/landmarks.js';
 import { runDrive } from './representative-drive.mjs';
 import { namedParked, parkedIds } from './parked-events.mjs';
+import { PARKED_LEVEL } from '../../waterfront/parked-share.mjs';
 import { gameSideCurbs } from './game-side-curbs.mjs';
 import { gameSouthDeck } from './game-tyre.mjs';
 
@@ -62,11 +63,17 @@ test('the slice is the whole opening course: from its grid at the Ferry Building
   assert.ok(slice.landmarks.some((l) => l.id === 'golden-gate-bridge') && slice.landmarks.some((l) => l.id === 'sutro-tower'));
 });
 
-test('the surveyed shores in the slice (Pier 41, the Hyde St clubs, and the Scott St pier out where only traffic drives) are the game\'s own, over their whole tiles', async () => {
+test('the surveyed shores in the slice (Pier 41, the Hyde St clubs, the Scott St pier out where only traffic drives, and the levelled streets\' water toward Fort Point) are the game\'s own, over their whole tiles', async () => {
   const { world } = await full;
   const local = restoreWorld(slice);
   const surveyed = slice.tiles.filter((t) => t.waterSurveys.length);
-  assert.deepEqual(surveyed.map((t) => [t.tileId, t.waterSurveys]), [['t-4_-4', ['pier41']], ['t-5_-3', ['hydeClubs']], ['t-9_-3', ['scottPier']]]);
+  // (and since Dec 24, the 17 tiles west of the Marina whose streets the game levels: their water the level streets'
+  // record keeps, world.mjs, which the Fort Point ride reaches)
+  const named = surveyed.filter((t) => !(t.waterSurveys.length === 1 && t.waterSurveys[0] === 'level'));
+  assert.deepEqual(named.map((t) => [t.tileId, t.waterSurveys]), [['t-4_-4', ['pier41']], ['t-5_-3', ['hydeClubs']], ['t-9_-3', ['scottPier']]]);
+  const levelled = surveyed.filter((t) => !named.includes(t));
+  assert.equal(levelled.length, 17);
+  assert.ok(levelled.every((t) => t.ix <= -10), 'the levelled tiles lie west of the Marina');
   // (every tile of the game's city that carries a survey and is in the slice is named)
   for (const tile of world.tiles) {
     const mine = slice.tiles.find((t) => t.tileId === tile.tileId);
@@ -83,7 +90,7 @@ test('the surveyed shores in the slice (Pier 41, the Hyde St clubs, and the Scot
       checked++;
     }
   }
-  assert.equal(checked, 750000);
+  assert.equal(checked, 250000 * surveyed.length);
   assert.ok(wet > 1000 && dry > 1000, `${wet} surveyed wet, ${dry} surveyed dry`);
 });
 
@@ -144,7 +151,10 @@ test('a representative drive on the slice matches the game\'s whole city tick fo
   const source = createDriveCore(slice, { context });
   const vision = createDriveCore(json);
   const mine = parkedIds(vision), named = { source: namedParked(source, mine), vision: namedParked(vision, mine) };
-  assert.ok(mine.size >= 200 && parkedIds(source).size > mine.size);
+  // (parked-share.mjs PARKED_LEVEL: the game parks no cars today (owner, 2026-12-25), so neither the whole city nor the slice has any)
+  const parking = PARKED_LEVEL > 0;
+  if (parking) assert.ok(mine.size >= 200 && parkedIds(source).size > mine.size);
+  else assert.equal(mine.size, 0, 'the game parks no cars today, nor does the slice');
   const expected = [], expectedEvents = [];
   runDrive(source, (f, e) => { expected.push(FRAME_FIELDS.map((k) => f[k])); expectedEvents.push(named.source(e)); });
   let kerb = 0, toppled = 0, hardest = 0, recoveries = 0, airborne = 0, climbed = -Infinity, reversed = false, last, views = 0;
@@ -171,7 +181,7 @@ test('a representative drive on the slice matches the game\'s whole city tick fo
   assert.ok(hardest >= 5, `a hard hit (${hardest.toFixed(1)} m/s)`);
   assert.ok(reversed, 'reversed');
   assert.ok(recoveries >= 1, 'put back on the course');
-  assert.ok(views > 150, `parked cars came into view and left it (${views} changes)`);
+  assert.ok(parking ? views > 150 : views <= 1, `parked cars came into view and left it (${views} changes)`);
   assert.equal(last.finished, 1, 'finished on Marina Boulevard');
   assert.ok(Math.abs(last.speed) < 0.5, 'pulled up');
   assert.ok(last.routeS > slice.drive.finish && last.routeS < slice.drive.finish + 30, `pulled up ${(last.routeS - slice.drive.finish).toFixed(1)} m past the line`);

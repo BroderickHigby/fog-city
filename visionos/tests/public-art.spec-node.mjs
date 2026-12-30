@@ -38,9 +38,9 @@ function gameLevels(art, ids) {
 test('what the cab and the race\'s cars meet of the public art is what the game\'s art gives them', async () => {
   const { art } = await game;
   const core = createDriveCore(sliceText);
-  // (the course's eight, and six by the park ride's way: Golden Gate Park's and the Western Addition's)
-  assert.deepEqual(core.publicArt.ids, ['promenade-ribbon', 'coralee', 'got-framed', 'tires-to-totems', 'the-jax', 'smile', 'kind', 'naga', 'seed-of-self',
-    'launch-intention', 'desert-shark', 'pulse-portal', 'echoes', 'corpus']);
+  // (the course's eight; since Dec 24 the ride after the race goes to Fort Point, past none of the others:
+  // Golden Gate Park's and the Western Addition's are out of the slice's reach)
+  assert.deepEqual(core.publicArt.ids, ['promenade-ribbon', 'coralee', 'got-framed', 'launch-intention', 'desert-shark', 'pulse-portal', 'echoes', 'corpus']);
   assert.equal(ART_REACH_M, 12);
   // (the sculptures' circles where index.js puts them: catalog.mjs anchorOf, geometry.mjs solidCircles)
   const solids = [...solidCircles('coralee', anchorOf(byId('coralee'))), ...solidCircles('frame', anchorOf(byId('got-framed')))];
@@ -116,7 +116,7 @@ test('which model of each piece shows is the game\'s art\'s choice, call for cal
     check(car);
     if (last.finished && Math.abs(last.speed) < 0.05) break;
   }
-  // and along the park ride's way, the cab put down every 4 m on its line (a call a tick)
+  // and along the ride's way to Fort Point (the way still called 'park'), the cab put down every 4 m on its line (a call a tick)
   const park = core.ways.find((way) => way.id === 'park');
   for (let s = park.from; s <= park.to; s += 4) {
     const p = park.route.at(s, park.route.lane(s));
@@ -126,11 +126,9 @@ test('which model of each piece shows is the game\'s art\'s choice, call for cal
     check(car);
   }
   console.log(`public art: ${calls} calls; levels seen ${[...changes].map(([id, s]) => `${id} ${[...s].sort().join('')}`).join(', ')}`);
-  // (along the course and the park ride every piece comes near and leaves again, but those that stand
-  // well off both: Desert Shark at Pier 45's plaza, 188 m off the course, and off the park ride's way
-  // Naga 105 m, The Jax 301 m and Tires to Totems 389 m, which show their far models, and Seed of
-  // Self 556 m, never shown from the ride; the ribbon has one model)
-  const offTheWay = { 'desert-shark': [0, 1], naga: [0, 1], 'the-jax': [0, 1], 'tires-to-totems': [0, 1], 'seed-of-self': [0] };
+  // (along the course and the ride every piece comes near and leaves again, but Desert Shark at Pier 45's
+  // plaza, 188 m off the course, which shows its far model; the ribbon has one model)
+  const offTheWay = { 'desert-shark': [0, 1] };
   for (const id of ids) if (!offTheWay[id]) assert.ok(changes.get(id).has(2), `${id} near at some call`);
   for (const [id, levels] of Object.entries(offTheWay)) assert.deepEqual([...changes.get(id)].sort(), levels, id);
   assert.deepEqual([...changes.get('promenade-ribbon')].sort(), [0, 2]);

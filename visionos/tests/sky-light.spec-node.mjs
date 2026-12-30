@@ -51,7 +51,10 @@ test("its numbers are the game's: the look's hemisphere light and main.js's stre
   // (the route's environment intensity in main.js, and the map vehicle.js lights the scene with)
   assert.ok(read('waterfront/main.js').includes(`reflectionIntensity = weather === 'night' ? PRESETS.night.envIntensity : ${record.environment.intensity};`));
   assert.ok(read('waterfront/vehicle.js').includes(`import reflectionUrl from './${record.environment.file.replace(/^waterfront\//, '')}?url';`));
-  assert.equal(record.environment.file, 'waterfront/assets/urban_street_01_512.hdr');
+  assert.equal(record.environment.file, 'waterfront/phone-race/looks/reflection.webp');
+  assert.equal(record.environment.from, 'waterfront/assets/urban_street_01_512.hdr');
+  // (the picture's every byte as the game decodes it was held to the steps the light is made from)
+  assert.equal(record.environment.stepsChecked, 512 * 256 * 3);
 });
 
 test("it lights as the game does: its light from above and below in the game's own proportions, at the sky's level", async () => {
@@ -70,9 +73,10 @@ test("it lights as the game does: its light from above and below in the game's o
   close(picture.up.map((v) => v / picture.scale), game.up, 0.02, 'from above, in the game\'s units');
   close(picture.down.map((v) => v / picture.scale), game.down, 0.002, 'from below, in the game\'s units');
   // what it changes: the sky picture's light was four times as blue as red from above and a bright
-  // blue haze from below; the game's is pale from above and warm, and a quarter as bright, from below
+  // blue haze from below; the game's is a paler blue from above and warm, and a quarter as bright, from below
   assert.ok(sky.up[2] / sky.up[0] > 4 && sky.down[2] > sky.down[0] && luminance(sky.down) > luminance(sky.up), `the sky picture's ${sky.up} / ${sky.down}`);
-  assert.ok(picture.up[2] / picture.up[0] < 1.7 && picture.up[2] / picture.up[0] > 1.3, `${picture.up}`);
+  // (since the game's sky light went bluer, #b4c8e6 to #90bff8 at 1.75, about 1.9 times as blue as red: still half the sky picture's)
+  assert.ok(picture.up[2] / picture.up[0] < 2 && picture.up[2] / picture.up[0] > 1.3, `${picture.up}`);
   assert.ok(picture.down[0] > picture.down[1] && picture.down[1] > picture.down[2], `warm from below: ${picture.down}`);
   const ratio = luminance(picture.down) / luminance(picture.up);
   assert.ok(ratio > 0.12 && ratio < 0.25, `below / above ${ratio}`);

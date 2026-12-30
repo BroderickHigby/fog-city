@@ -93,7 +93,8 @@ test('the stand-ins choose the clips, times, weights and turns the game\'s own b
       for (let p = 0; p < row[8]; p++) clips.add(row[9 + 3 * p]);
     }
   }
-  assert.ok(bodies > 900 * 10, `near bodies drawn (${bodies})`);
+  // (about 8 a tick along today's opening: 7,188 in the 900 ticks on Dec 30, 10 or more before today's crowd)
+  assert.ok(bodies > 900 * 6, `near bodies drawn (${bodies})`);
   assert.ok(blends > 50 && glances > 0, `clips blended (${blends}) and heads turned (${glances})`);
   assert.ok(clips.size >= 5, `several clips played (${[...clips]})`);
 });
@@ -208,15 +209,15 @@ test('the bundle runs the near bodies as the core module does', () => {
   const bundled = vm.runInContext('const c = FogCityDriveCore.createDriveCore(sliceText, { traffic: true }); c.populate(peopleText); c.nearPeople(nearText); c', context);
   const module = createDriveCore(slice, { traffic: true, nearBodies: record });
   module.populate(people);
-  let floats = 0;
+  let bodies = 0;
   for (let tick = 0; tick < 600; tick++) {
     bundled.stepAssist(cruise); module.stepAssist(cruise); bundled.takeEvents(); module.takeEvents();
     const a = Array.from(bundled.nearPacked()), b = Array.from(module.nearPacked());
     assert.deepEqual(a, b, `tick ${tick}`);
     assert.deepEqual(Array.from(bundled.peoplePacked()), Array.from(module.peoplePacked()), `tick ${tick}: the figures`);
-    floats += a.length;
+    bodies += rowsOf(a).length;
   }
-  assert.ok(floats > 600 * 100);
+  assert.ok(bodies > 600 * 6, `near bodies drawn (${bodies})`);
 });
 
 test('someone drawn as a body is not drawn as a figure too, and the figures fill the rest', () => {

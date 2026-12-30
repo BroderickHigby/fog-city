@@ -212,8 +212,9 @@ export function createRaceSession(env, options = {}) {
   // line pays goes into it as race/index.js books it, `meter.adjust(award.id, award.cents)`.
   const meter = createTaximeter(storage);
   // (race/index.js: the player's best time and place per course, records.mjs; the opening race's $1,000 once per player,
-  // opening-prize.mjs; who Dax is, under his name the first times and at Go of the first opening race, dax-intro.mjs)
-  const records = createRaceRecords(storage), openingPrize = createOpeningPrize(storage), daxIntro = createDaxIntro(storage);
+  // opening-prize.mjs; who Dax is, under his name the first times and at Go of the first opening race, dax-intro.mjs: the
+  // game's headless race, race/field-race.mjs, has no captions and keeps nothing of meeting him)
+  const records = createRaceRecords(storage), openingPrize = createOpeningPrize(storage), daxIntro = createDaxIntro(harness ? null : storage);
   // (race/index.js openingPays: false for an opening race started again without its finish reward, restartOpening)
   const openingPays = options.openingPays ?? true;
   // (race/index.js levelNow: the ladder level this race is run for, or 0; the headset runs no shift race for Dax's stake)

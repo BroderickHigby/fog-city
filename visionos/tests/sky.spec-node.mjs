@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readSky, skyStale, skyDay, SKY_SIZE, SKY_PICTURE, SKY_FORMAT, SKY_FORMAT_VERSION, FOG_VIEW, SHADER_EDITS, LOOK_LEVEL } from '../tools/capture-sky.mjs';
 import { PRESETS } from '../../waterfront/art/presets.js';
+import { lookSettings, weatherLook } from '../../waterfront/look/settings.js';
 
 /** A JPEG's width, height and channels, from its frame header. */
 function jpegSize(bytes) {
@@ -34,7 +35,10 @@ test("the sky's picture is the game's sky shader as it stands now, in the look's
   assert.deepEqual(record.sun, { azimuth: sun.azimuth, elevation: sun.elevation, color: sun.color, intensity: sun.intensity });
   assert.equal(record.day.time, '16:30');
   assert.notEqual(sun.azimuth, PRESETS.clear.sun.azimuth);
-  assert.ok(Math.abs(record.fogDensity - PRESETS.clear.fog.density * 1.2) < 1e-12, "the fog's density with the clear weather's haze");
+  // (look/index.js `fog.density = fogWritten = fogBase * w.haze`, the look level's clear weather: its haze 2.6 since Dec 24)
+  const haze = weatherLook(lookSettings(LOOK_LEVEL), 'clear').haze;
+  assert.ok(haze > 1, `the clear weather's haze (${haze})`);
+  assert.ok(Math.abs(record.fogDensity - PRESETS.clear.fog.density * haze) < 1e-12, `the fog's density with the clear weather's haze (${record.fogDensity})`);
   assert.deepEqual(record.fogView, { ...FOG_VIEW });
   assert.deepEqual(record.shaderEdits, JSON.parse(JSON.stringify(SHADER_EDITS)));
   // what the drawing buffer held: a deep blue zenith, a white sun, a pale horizon
@@ -54,7 +58,8 @@ test("the game's sky shader still holds the two lines the capture changes, and t
   for (const line of [
     'const az = Math.atan2(tmp.x, -tmp.z);',
     'const lin = horizonRadiance(current, az + t * hfov * 0.5);',
-    'fog.color.setRGB(r / wsum, g / wsum, b / wsum, T.SRGBColorSpace);',
+    'r /= wsum; g /= wsum; b /= wsum;',
+    'fog.color.setRGB(r, g, b, T.SRGBColorSpace);',
     'updateFogColour(camera);',
   ]) assert.ok(atmosphere.includes(line), `atmosphere.js: ${line}`);
   assert.ok(main.includes(`camera = new T.PerspectiveCamera(${FOG_VIEW.fov}, 1, 0.15, 14000);`), "main.js: the drive camera's field");

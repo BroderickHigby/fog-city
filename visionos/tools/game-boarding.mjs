@@ -11,12 +11,12 @@ import { RIDER_FILES } from '../../waterfront/occupants/index.js';
 import { createRiderRig, rocketboxBones, boneList, readPose, applyPose } from '../../waterfront/boarding/pose.mjs';
 import { createBoarding } from '../../waterfront/boarding/index.js';
 import { gameOccupants, idFor } from './game-occupants.mjs';
-import { cabCabin, cabJSON, cabDoorNode, CAB_MODEL } from './cab-model.mjs';
+import { cabCabin, cabJSON, cabDoorNode, cabDoorMeasures, cabDoorMove, CAB_MODEL } from './cab-model.mjs';
 import { standInBody, BOARDING_VERTEX } from '../core/boarding.mjs';
 
 /** The scene file the core's record is written to. */
 export const BOARDING_FILE = 'boarding.json';
-export const BOARDING_SOURCE = 'waterfront/boarding (index.js, choreography.mjs, pose.mjs, script.mjs), waterfront/occupants';
+export const BOARDING_SOURCE = 'waterfront/boarding (index.js, choreography.mjs, door-move.mjs, door-times.mjs, pose.mjs, script.mjs), waterfront/occupants';
 
 const _v = new T.Vector3();
 const posOf = (o, v) => v.setFromMatrixPosition(o.matrixWorld);
@@ -148,7 +148,10 @@ export function cabBoardingDoor(cabin = cabCabin(), model = CAB_MODEL) {
 
 /**
  * The core's record: every body the game seats (RIDER_FILES' order), each checked against the
- * game's own rig, and the door their hands follow (cabBoardingDoor).
+ * game's own rig, the door their hands follow (cabBoardingDoor), and what the game's doorMove makes
+ * the move through an open car's own door of (cab-model.mjs cabDoorMeasures; null for a car with a
+ * roof): vehicle.js hands that move to its boarding (`createBoarding({ occupants, door, move: doorMove })`)
+ * and main.js to the crowd, whose rider then gets in by 'door-in' and out by 'door-out'.
  */
 export async function gameBoarding(cabin = cabCabin(), model = CAB_MODEL) {
   const bodies = [];
@@ -163,12 +166,12 @@ export async function gameBoarding(cabin = cabCabin(), model = CAB_MODEL) {
     if (!sameNumbers(whole, cut)) throw Error(`${file}: the cut body's rig is not the game's (${whole.slice(0, 5)} against ${cut.slice(0, 5)})`);
     bodies.push(record);
   }, cabin);
-  return { format: 'fog-city-boarding', version: 1, source: BOARDING_SOURCE, door: cabBoardingDoor(cabin, model), bodies };
+  return { format: 'fog-city-boarding', version: 2, source: BOARDING_SOURCE, door: cabBoardingDoor(cabin, model), doorMove: cabDoorMeasures(model, cabin), bodies };
 }
 
 /**
  * The game's own boarding on the game's own bodies, as main.js runs it: { boarding (createBoarding
- * with the occupants and the cab's door), occupants, chassis and body (vehicle.js's), door (swing
+ * with the occupants, the cab's door and its door move, as vehicle.js makes it), move, occupants, chassis and body (vehicle.js's), door (swing
  * it with swing(fraction), as vehicle.js update does), dispose }. For the tests.
  */
 export async function gameBoardingRun(cabin = cabCabin(), model = CAB_MODEL) {
@@ -178,8 +181,10 @@ export async function gameBoardingRun(cabin = cabCabin(), model = CAB_MODEL) {
   door.name = node; door.userData.openAngle = openAngle;
   chassis.add(body); body.add(occupants.group, door);
   await occupants.ready;
-  const boarding = createBoarding({ occupants, door });
+  // (vehicle.js: `const doorMove = readDoorMove(model, cabin);` `createBoarding({ occupants, door, move: doorMove })`)
+  const move = await cabDoorMove(model, cabin);
+  const boarding = createBoarding({ occupants, door, move });
   // (vehicle.js update: `if (door) door.rotation.y = door.userData.openAngle * doorFraction;`)
   const swing = (fraction) => { door.rotation.y = door.userData.openAngle * fraction; };
-  return { boarding, occupants, chassis, body, door, swing, dispose: () => { boarding.dispose(); occupants.dispose(); } };
+  return { boarding, move, occupants, chassis, body, door, swing, dispose: () => { boarding.dispose(); occupants.dispose(); } };
 }

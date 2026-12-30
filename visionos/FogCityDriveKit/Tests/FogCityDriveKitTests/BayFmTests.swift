@@ -25,6 +25,10 @@ final class BayFmTests: XCTestCase {
         var frames: Int
         var ticks: Int
         var outputs: [Output]
+        /// The song a drive starts on, as the game's first-song.mjs picked it for a last visit's song and a random number.
+        struct FirstSong: Decodable { var last: String?; var r: Double; var index: Int }
+        var titles: [String]?
+        var firstSongs: [FirstSong]?
     }
 
     static func radio(_ flags: BayFm.Flags, host: String) -> BayFm.Radio {
@@ -41,6 +45,20 @@ final class BayFmTests: XCTestCase {
     func close(_ a: Double?, _ b: Double?, _ label: String) {
         guard let a, let b else { return XCTAssertEqual(a == nil, b == nil, label) }
         XCTAssertEqual(a, b, accuracy: 1e-9 * max(1, abs(b)), label)
+    }
+
+    func testTheFirstSongIsTheOneTheGamesRadioPicks() throws {
+        let ref = try JSONDecoder().decode(Reference.self, from: Data(contentsOf: Paths.fixtures.appendingPathComponent("reference-bay-fm.json")))
+        let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice)
+        let titles = try XCTUnwrap(ref.titles)
+        let cases = try XCTUnwrap(ref.firstSongs)
+        XCTAssertGreaterThan(titles.count, 1)
+        XCTAssertFalse(cases.isEmpty)
+        for item in cases {
+            let index = core.firstSong(titles: titles, last: item.last, random: item.r)
+            XCTAssertEqual(index, item.index, "last visit \(item.last ?? "none"), random \(item.r)")
+            if let last = item.last, titles.contains(last) { XCTAssertNotEqual(titles[index], last, "never the last visit's first song") }
+        }
     }
 
     func testTheReferenceRadioReplaysInJavaScriptCore() throws {
@@ -83,9 +101,12 @@ final class BayFmTests: XCTestCase {
                 close(c.seconds, w.seconds, "\(at): \(w.node) \(w.call) seconds")
             }
         }
-        // (what the drive puts on air: the Ferry Building's line at once, Coit Tower's cut by the voice
-        // turned off, and the other host's station ident cut by the sound muted)
-        XCTAssertEqual(got.compactMap { $0.out.line.map { "\($0.host)/\($0.id)" } }, ["a/ferry-building", "a/coit-tower-view", "b/ident-1"])
+        // (what the drive puts on air: the Ferry Building's line at once, cut by the voice turned off; the
+        // other host's Alcatraz line, cut by the sound muted; and Fort Mason's to its end)
+        XCTAssertEqual(got.compactMap { $0.out.line.map { "\($0.host)/\($0.id)" } }, ["a/ferry-building", "b/alcatraz-view", "b/fort-mason"])
+        let calls = got.flatMap { $0.out.calls.map { "\($0.node) \($0.call)" } }
+        XCTAssertTrue(calls.contains("voice cancel") && calls.contains("source stop"), "a line cut by the voice off, and one by the sound muted")
+        XCTAssertEqual(calls.filter { $0 == "music join" }.count, 1, "the music back on joins the song in progress")
     }
 
     /// The music's level as the host moves it: a line ducks it, a fade-out of the voice, and what a

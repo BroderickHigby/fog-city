@@ -27,6 +27,7 @@ import { dogWeights } from '../core/animals.mjs';
 import { gameAnimals } from './game-animals.mjs';
 import { readFCMesh } from './fcmesh.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
+import { firstSong } from '../../waterfront/bay-fm/first-song.mjs';
 import { PEOPLE_FILE } from './export-people.mjs';
 import { bakeFigures, readFigures, figureMeta, figureLevels, blendFigureFrames, shaderPose, FIGURE_CLIPS } from './game-figures.mjs';
 import { stepStride } from '../../waterfront/promenade/gait.mjs';
@@ -45,7 +46,7 @@ import { Figures } from '../../waterfront/park-life/figures.js';
 import { createParkLife, PARK_SHAPES, PARK_PART, PARK_HAIR, PARK_PROPS, PARK_PROP } from '../core/park-life.mjs';
 import { gameParkLife, coreFigureParts, PARK_LIFE_FILE } from './game-park-life.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
-import { groveVariant } from './near-trees.mjs';
+import { groveVariant, groveRule } from './near-trees.mjs';
 
 export const REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-drive.json', import.meta.url);
 export const RACE_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-race.json', import.meta.url);
@@ -848,8 +849,8 @@ export async function exportBoardingReference() {
   const skinOf = (file) => readSkin(readFileSync(new URL(`../FogCityVision/Resources/Scene/embarcadero/rider-${file.split('/').pop().replace(/\.glb$/, '')}.skin`, import.meta.url)));
   const weight = (part, v, j) => [0, 1, 2, 3].reduce((w, k) => w + (part.joints[v * 4 + k] === j ? part.weights[v * 4 + k] : 0), 0);
   const round = (v) => +v.toFixed(12);
-  // (the ways out: alight and vault-out)
-  const exits = ['alight', 'vault-out'].map((m) => BOARDING_MODES.indexOf(m) + 1);
+  // (the ways out: alight and, through the open taxi's door, door-out)
+  const exits = ['alight', 'door-out'].map((m) => BOARDING_MODES.indexOf(m) + 1);
   const heads = [], rows = [];
   let posed = 0, prepared = null, out = false, tick = 0;
   try {
@@ -1161,23 +1162,25 @@ const BAY_FM_ON = BAY_FM_FLAGS.running | BAY_FM_FLAGS.voice;
  * The radio along the representative drive, a display frame a tick (1/60 s): what the app tells the
  * core of its audio in each stretch. `held`: the app paused, no ticks and the radio's clock held.
  * `song`: Bay FM's music playing a song that long, `songAt` seconds into it at the stretch's start.
- * The last stretch runs to the drive's end. Along it: the guide's first lines; the host's voice
- * turned off while the Coit Tower line is on air (it fades); a pause; the other host; music under the
- * host (it ducks) and the sound muted while a line is on air (it stops); the music off for 25 s and
- * back on, joining the song where the station would be (bay-fm/live.mjs).
+ * The last stretch runs to the drive's end. Along it (timed for today's quicker cab, Dec 30): the
+ * host's voice turned off while the Ferry Building's line is on air (it fades); a pause; the other
+ * host; music under the host (it ducks) and the sound muted while the Alcatraz line is on air (it
+ * stops); the music off for 25 s and back on, joining the song where the station would be
+ * (bay-fm/live.mjs), then off again for the rest, under Fort Mason's line.
  */
 export const BAY_FM_SCRIPT = Object.freeze([
-  { frames: 95 * 60, flags: BAY_FM_ON, host: 'a' },
+  { frames: 8 * 60, flags: BAY_FM_ON, host: 'a' },
   { frames: 2 * 60, flags: BAY_FM_FLAGS.running, host: 'a' },
   { frames: 23 * 60, flags: BAY_FM_ON, host: 'a' },
   { frames: 300, flags: BAY_FM_FLAGS.voice, host: 'a', held: true },
-  { frames: 80 * 60, flags: BAY_FM_ON, host: 'a' },
-  { frames: 35 * 60, flags: BAY_FM_ON, host: 'b' },
+  { frames: 60 * 60, flags: BAY_FM_ON, host: 'a' },
+  { frames: 1665, flags: BAY_FM_ON, host: 'b' },
   { frames: 12 * 60, flags: BAY_FM_ON | BAY_FM_FLAGS.music | BAY_FM_FLAGS.playing, host: 'b', song: 120 },
   { frames: 2 * 60, flags: BAY_FM_ON | BAY_FM_FLAGS.music | BAY_FM_FLAGS.playing | BAY_FM_FLAGS.muted, host: 'b', song: 120, songAt: 12 },
   { frames: 26 * 60, flags: BAY_FM_ON | BAY_FM_FLAGS.music | BAY_FM_FLAGS.playing, host: 'b', song: 120, songAt: 14 },
   { frames: 25 * 60, flags: BAY_FM_ON, host: 'b' },
-  { frames: null, flags: BAY_FM_ON | BAY_FM_FLAGS.music | BAY_FM_FLAGS.playing, host: 'b', song: 120, songAt: 65 },
+  { frames: 50 * 60, flags: BAY_FM_ON | BAY_FM_FLAGS.music | BAY_FM_FLAGS.playing, host: 'b', song: 120, songAt: 65 },
+  { frames: null, flags: BAY_FM_ON, host: 'b' },
 ]);
 
 /**
@@ -1206,8 +1209,22 @@ export async function exportBayFmReference() {
   }
   if (tick !== calls.length) throw new Error(`the Bay FM script ran ${tick} of the drive's ${calls.length} ticks`);
   const drive = DRIVE.map(([seconds, method, input]) => ({ ticks: Math.round(seconds * 60), call: bridgeCall(method, input) }));
-  return { flags: BAY_FM_FLAGS, clips, drive, script, frames: frame, ticks: tick, outputs, stores, final: bridge.core.bayFmInfo() };
+  // The song a drive starts on, picked by the game's own first-song.mjs as radio.js calls it (on a
+  // device store holding the last visit's first song, which it then rewrites): a new visit, the last
+  // visit on the first song, on another, on a title the list no longer has, and both ends of random.
+  const titles = JSON.parse(readFileSync(SLICE_FILE('embarcadero'), 'utf8')).audio.bayFm.playlist.map((t) => t.title);
+  const firstSongs = FIRST_SONG_CASES(titles).map(([last, r]) => {
+    const kept = new Map(last === null ? [] : [['bayFmFirstSong', last]]);
+    const index = firstSong(titles, { random: () => r, storage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) } });
+    if (kept.get('bayFmFirstSong') !== titles[index]) throw Error('first-song.mjs keeps another title than it picks now');
+    return { last, r, index };
+  });
+  return { flags: BAY_FM_FLAGS, clips, drive, script, frames: frame, ticks: tick, outputs, stores, final: bridge.core.bayFmInfo(), titles, firstSongs };
 }
+/** [last visit's first song or null, random number] for the first-song references. */
+export const FIRST_SONG_CASES = (titles) => [
+  [null, 0], [null, 0.5], [null, 0.999999], [titles[0], 0], [titles[0], 0.999999], [titles[3], 0.16], [titles.at(-1), 0.97], ['A song no longer on air', 0.42],
+];
 
 export const RACE_CELLS_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-race-cells.json', import.meta.url);
 /**
@@ -1488,10 +1505,20 @@ export async function exportGrovesReference() {
   const { gameGroves } = await import('./game-groves.mjs');
   const record = JSON.parse(readFileSync(NEAR_TREES_SCENERY, 'utf8')).nearTrees;
   const groves = record?.groves;
-  if (!groves) throw new Error('the scenery pack holds no grove trees: run node visionos/tools/capture-scenery.mjs');
   const slice = JSON.parse(readFileSync(SLICE_FILE('embarcadero'), 'utf8'));
   const core = createDriveCore(slice);
   const W = GROVES_WALK, way = core.ways.find((w) => w.id === W.way);
+  if (!groves) {
+    // (since 24 December the ride after the race goes to Fort Point, waterfront/marina-fare.mjs: the drive reaches no part of
+    // Golden Gate Park, so the pack holds none of its trees and there is no walk through them. The rule stays the game's,
+    // groves.js's own, for the day a ride goes there again; the kit's replay waits, as the pack's own test does.)
+    if (record?.variants && Object.keys(record.variants).some((v) => v.startsWith('park:'))) throw new Error('the pack has the park\'s tree variants but no grove trees: run node visionos/tools/capture-scenery.mjs');
+    if (way && way.route.length > W.from) throw new Error(`the ${W.way} way reaches metre ${W.from} of the groves walk, but the pack holds no grove trees: run node visionos/tools/capture-scenery.mjs`);
+    const { heroM, nearM, fillM, fillNear, moveM, seconds, centre, foot, fill: { drop, turn, scale } } = groveRule();
+    return { rule: { heroM, nearM, fillM, fillNear, moveM, seconds, centre, foot, fill: { drop, turn, scale } }, walk: W,
+      skipped: 'the drive reaches no part of Golden Gate Park (since Dec 24 the ride after the race goes to Fort Point: waterfront/marina-fare.mjs)',
+      trees: [], species: [], steps: [] };
+  }
   const walk = [];
   let seconds = 0;
   for (let s = W.from; s <= W.to; s += W.stepM) {
@@ -1887,7 +1914,8 @@ export async function exportTrailLifeReference() {
   const poses = [];
   for (let n = 0; n < 2; n++) {
     const bike = bikes[n], meshes = [];
-    if (bike.group.children[7].children[0] === undefined) throw new Error('the bike has no body');
+    // (bikes.js createBicycle: the frame, wheels, cranks and pedals in a `machine` group, then the contact shadow, the rider's body and the helmet)
+    if (!bike.group.children.some((c) => c.getObjectByName?.('Bip01_Pelvis') && c.children[0] !== undefined)) throw new Error('the bike has no body');
     bike.group.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o); });
     const bones = meshes[0].skeleton.bones;
     for (let k = 0; k < 12; k++) {
@@ -1907,7 +1935,9 @@ export async function exportTrailLifeReference() {
           vertices.push([part, v, r9(p.x), r9(p.y), r9(p.z)]);
         }
       });
-      const [, , front, back, cranks, left, right, , helmet] = bike.group.children;
+      const [machine, , , helmet] = bike.group.children;
+      const [, front, back, cranks, left, right] = machine.children;
+      if (machine.position.lengthSq() !== 0 || machine.rotation.x || machine.rotation.y || machine.rotation.z) throw new Error('the bike\'s machine no longer stands at the bike\'s own place');
       poses.push({
         body: n, phase, roll, joints, vertices,
         helmet: helmet.position.toArray().map(r9), pedals: [left, right].map((p) => p.position.toArray().map(r9)),

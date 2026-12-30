@@ -22,6 +22,7 @@ import { PEOPLE_FILE } from '../tools/export-people.mjs';
 import { SCENERY_DIR } from '../tools/capture-scenery.mjs';
 import { fareClearway, clearwayBox, inClearway, kerbFree, boxDistance, CLEARWAY_VIEW_M, CLEARWAY_RELEASE_M, KERB_SIDE_M, UNPLANNED_STOP_M } from '../../waterfront/fare-kerb.mjs';
 import { distanceToBounds } from '../../src/render/tile-select.ts';
+import { PARKED_LEVEL } from '../../waterfront/parked-share.mjs';
 
 const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
 const slice = JSON.parse(sliceText);
@@ -29,8 +30,13 @@ const manifest = JSON.parse(readFileSync(new URL('scenery.json', SCENERY_DIR('em
 const homes = manifest.kerbCars.cars;
 const peopleText = readFileSync(PEOPLE_FILE('embarcadero'), 'utf8');
 const bounds = slice.tiles.map((t) => ({ id: `t${t.ix}_${t.iz}`, minX: t.ix * 500, minZ: t.iz * 500, maxX: t.ix * 500 + 500, maxZ: t.iz * 500 + 500 }));
+// (parked-share.mjs PARKED_LEVEL: the game parks no cars today, its street life's kerb rows included (owner,
+// 2026-12-25), so the scenery capture has no kerb cars and there is no kerb to hold clear of them: the tests of
+// how a clearway leaves cars out wait for them, as kerb-cars.spec-node.mjs's do. A core without kerb cars has
+// every kerb settled, which the last test still holds.)
+const NONE_PARKED = PARKED_LEVEL === 0 && homes.length === 0 ? `the game parks no cars today (parked-share.mjs PARKED_LEVEL ${PARKED_LEVEL})` : false;
 
-test('the streets planned round the cab are those the game\'s streamer wants, and a held clearway leaves out of each plan exactly the cars the game\'s does', { timeout: 120_000 }, () => {
+test('the streets planned round the cab are those the game\'s streamer wants, and a held clearway leaves out of each plan exactly the cars the game\'s does', { timeout: 120_000, skip: NONE_PARKED }, () => {
   const core = createDriveCore(sliceText);
   const park = core.ways.find((w) => w.id === 'park').route, course = core.route;
   // (two stops held, a park ride's: at the kerb of its way, 160 m on and on Marine Dr short of its end)
@@ -110,7 +116,7 @@ test('plannedOver is street-life\'s: every 500 m tile under the box, with its pa
   assert.equal(tiles.plannedOver(null), false);
 });
 
-test('the park ride holds its kerbs from the race\'s start: its stops are the bare street\'s, the cars in their way leave the street out of sight, and the cab pulls in to a clear kerb', { timeout: 600_000 }, () => {
+test('the park ride holds its kerbs from the race\'s start: its stops are the bare street\'s, the cars in their way leave the street out of sight, and the cab pulls in to a clear kerb', { timeout: 600_000, skip: NONE_PARKED }, () => {
   // (the ride to Fort Point is the game's only with ?loopFare=1 since 2026-12-24: sticky/index.js)
   const bare = createDriveCore(sliceText, { traffic: true, loopFare: true });
   bare.startRace({ rivals: 3, seed: 1 });
@@ -189,6 +195,10 @@ test('the park ride holds its kerbs from the race\'s start: its stops are the ba
 });
 
 test('a kerb is settled for a stop where it is planned, or else only far from the cab (main.js settledKerb), and a core without kerb cars has every kerb settled', () => {
+  const bareCore = createDriveCore(sliceText), nowhere = [-5000, 0, -4990, 10];
+  assert.equal(bareCore.settledKerb(nowhere, { x: nowhere[0], z: nowhere[1] }), true, 'no kerb cars: every kerb is settled');
+  assert.deepEqual(bareCore.standingKerb(nowhere), []);
+  if (NONE_PARKED) return;
   const core = createDriveCore(sliceText);
   core.furnish(manifest);
   // (the cab at the park way's end, in Golden Gate Park, near the edge of the streets the slice has)
@@ -213,7 +223,6 @@ test('a kerb is settled for a stop where it is planned, or else only far from th
   // (none near and not planned: the streamer wants every street within 700 m of its focus, and the
   // core plans a street as it is wanted, where the game waits for it to load first)
   assert.ok(seen.planned > 0 && seen.far > 0 && seen.near === 0, `kerbs planned, far and not planned, near and not planned: ${JSON.stringify(seen)}`);
-  const bareCore = createDriveCore(sliceText);
   assert.equal(bareCore.settledKerb(away, { x: away[0], z: away[1] }), true, 'no kerb cars: every kerb is settled');
   assert.deepEqual(bareCore.standingKerb(away), []);
 });

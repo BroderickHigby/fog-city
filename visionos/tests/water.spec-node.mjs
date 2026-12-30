@@ -8,7 +8,7 @@
 // dry place for it, and drives into the water beside the game's whole city.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDriveCore, FRAME_FIELDS, SPLASH } from '../core/drive-core.mjs';
+import { createDriveCore, FRAME_FIELDS, SPLASH, CONTACT_VOICE, DIRECT_SOUND } from '../core/drive-core.mjs';
 import { waterfrontCurbs } from '../../waterfront/world.mjs';
 import { createWaterCrash, waterLevel } from '../../waterfront/water-crash.mjs';
 import { sliceText, slice, city } from './traffic-city.mjs';
@@ -104,7 +104,9 @@ test('a cab driven off the promenade into the bay bursts into the water, holds t
         splashes++;
         clock.begin({ x: water.x, y: water.y, z: water.z, heading: water.heading }, { x: 0, z: 0, heading: 0 });
         const sound = eg.find((e) => e.type === 'sound');
-        assert.deepEqual(sound.layers, [{ clip: SPLASH.clip, gain: SPLASH.level, rate: 1, delay: 0 }]);
+        // (the water burst as the game's voice plays it since the sound bank: the bank's own splash, at the
+        // burst's level and the voice's gain for a kind with none of its own, a little lower for its level)
+        assert.deepEqual(sound.layers, [{ clip: 'splash', gain: SPLASH.level * CONTACT_VOICE.otherGain, rate: DIRECT_SOUND.rate - DIRECT_SOUND.fall * SPLASH.level, delay: 0 }]);
         assert.equal(water.y, 0, 'the bay\'s water is at 0');
       } else if (entered !== null) clock.advance(1 / 60);
       if (entered !== null) {

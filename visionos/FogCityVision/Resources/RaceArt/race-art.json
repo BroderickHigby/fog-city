@@ -2,12 +2,12 @@
  "format": "fog-city-vision-race-art",
  "formatVersion": 1,
  "inputs": {
-  "waterfront/race/pickups-view.js": "a940ada9a153a2c165909facecf86bbf2402fce0ec81d8433da3ca9b3547aa29",
-  "waterfront/race/waypoints-view.js": "9a27d01adf54451e8fe8d778bd4059cb465ca12ce0cffdc9a6aaa6a81fd5028b",
+  "waterfront/race/pickups-view.js": "39864f0dad8f9a46ef9481b701618c3155d6e10d7c5f4cef6e5e1efe0c3b096b",
+  "waterfront/race/waypoints-view.js": "1f538c3da4402adc146fa3b7afdd86e1e2e6f14e6d30698a5762c71b47646f68",
   "waterfront/race/index.js finishGate": "fd0dcd30150a26705f0b0ee216102425351a87b8391753c0bf2dd14a83287636",
   "waterfront/race/field-game.js nameTag": "3fcb71fecb1af7f239e99cbc1fa5d6dcff53cf3d67b4898b5db7a4f7719e9a2e",
   "waterfront/race/index.js nameTag": "08d5bae80bfd139ca1c15322d7581991354513debd17fcccc532a1e0c5701abd",
-  "visionos/tools/capture-race-art.mjs": "1d3e4f2e8d001061c64412f5e33caf93381b17242cdd13b6d8c2accc51f1862e",
+  "visionos/tools/capture-race-art.mjs": "acb4ea519238f0e871b58b73ed66b7fe1bbb7b00e488a5f1d063bd7f5e5e73b3",
   "visionos/tools/race-art-entry.mjs": "e10c825e886cc9e95eeba28aa7b368536864a0e8c9a3ce976253502a58c754f2"
  },
  "images": {

@@ -140,9 +140,14 @@ test('with the loop fare asked for, the note books the game\'s ride and the guid
   assert.ok(paidAt > parkAt, 'the ride was paid');
   assert.equal(frame.shiftCents - wallet, booked.quoteCents, 'the wallet took the fare on top of the race\'s $1,000');
   assert.equal(frame.finished, 1, 'the drive is over once the ride is paid');
-  assert.ok(notes.has(FARE_WORDS.marinaPickup) && notes.has(FARE_WORDS.parkDrop), `the dashboard's words are the game's (${[...notes].join(' / ')})`);
+  // (instruments.js: `fare.parkRide ? parkDrop + ' · ' + Math.ceil(fare.left) + ' s'`, the seconds left on the ride's clock)
+  const dropNotes = [...notes].filter((n) => n.startsWith(FARE_WORDS.parkDrop + ' · '));
+  assert.ok(notes.has(FARE_WORDS.marinaPickup) && dropNotes.length > 10, `the dashboard's words are the game's (${[...notes].slice(0, 6).join(' / ')} ...)`);
+  assert.ok(dropNotes.some((n) => /^Drop off at Fort Point · \d+ s$/.test(n)), 'the drop counts the seconds down as the game does');
   const words = arrows.map((a) => a.words.replace(/ · .*/, ''));
-  assert.ok(words.includes('Marina Blvd pickup') && words.includes('Fort Point'), `the arrow's words are the game's (${[...new Set(words)].join(' / ')})`);
+  // (sticky/index.js: the arrow is up only with the player's own hands on the wheel, `g.mode === 'driver'`, for a ride's
+  // drop or the park ride: the way to the Marina pickup has it; with the rider aboard the guided cab drives, and shows none)
+  assert.ok(words.includes('Marina Blvd pickup') && words.every((w) => w === 'Marina Blvd pickup' || w === 'Fort Point'), `the arrow's words are the game's (${[...new Set(words)].join(' / ')})`);
   for (const a of arrows) {
     assert.match(a.words, /· (\d+ ft|\d+\.\d mi)$/);
     assert.equal(a.hidden, a.metres < 8);
