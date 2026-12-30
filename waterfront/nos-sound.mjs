@@ -6,15 +6,15 @@
 //   burning    a jet: two noises, one in each ear, that flutter, under a rising turbine
 //   the end    the purge (pssh) and three pops of the exhaust
 // A queued second burst has no new push (race/boost.mjs), so it gets a smaller surge, not a second bang.
-// A press with no full bottle gives a dry click.
+// A press with no full bottle is silent (issue 476: an empty bottle does nothing); the bottles on the screen flash red.
 //
-// frame(state) once a drawn frame: { firing, t (s into the burst), fresh, bursts, empties } as race.nos()
-// gives it, or null for silence. Everything is scheduled on the audio clock and stops by itself.
+// frame(state) once a drawn frame: { firing, t (s into the burst), fresh, bursts } as race.nos() gives it,
+// or null for silence. Everything is scheduled on the audio clock and stops by itself.
 
 /** Levels before the game's bus. */
 /** All of it against the music (mix.mjs); the recorded push and pressure of sound-bank.mjs play with it. */
 const OUT_LEVEL = 0.42;
-export const NOS_LEVEL = Object.freeze({ bang: 1.25, surge: 0.5, jet: 0.62, purge: 0.5, click: 0.35 });
+export const NOS_LEVEL = Object.freeze({ bang: 1.25, surge: 0.5, jet: 0.62, purge: 0.5 });
 const BURST_S = 1;
 
 function noiseBuffer(ctx, seconds, seed) {
@@ -39,7 +39,7 @@ export function createNosSound({ ctx, bus, audible = () => true, onBang = () => 
   echoLevel.gain.value = 0.3;
   punch.connect(echo).connect(echoTone).connect(echoLevel).connect(out);
   echoLevel.connect(echo);
-  let jet = null, heard = null, bursts = null, empties = null, bangs = 0, surges = 0, clicks = 0, purges = 0;
+  let jet = null, heard = null, bursts = null, bangs = 0, surges = 0, purges = 0;
 
   /** Noise through a filter that glides `from` to `to` Hz: up in `attack`, down in `release`. */
   function puff(at, { gain, type = 'bandpass', from, to, q = 0.8, attack = 0.004, hold = 0, release, pan = null, into = out, buffer = left }) {
@@ -130,26 +130,21 @@ export function createNosSound({ ctx, bus, audible = () => true, onBang = () => 
       drop(t + after, { gain: 0.5 * loud * L, from: 210, to: 90, glide: 0.04, release: 0.08 });
     }
   }
-  function click(t) {
-    clicks++;
-    for (const [after, hz] of [[0, 2600], [0.055, 1700]]) puff(t + after, { gain: NOS_LEVEL.click, from: hz, to: hz * 0.7, q: 3, attack: 0.001, release: 0.022 });
-  }
 
   function frame(state) {
     const t = ctx.currentTime, on = ctx.state === 'running' || typeof ctx.startRendering === 'function';
     if (!state) { stopJet(t, false); return; }
-    const first = bursts === null, newBurst = !first && state.bursts > bursts, dry = empties !== null && state.empties > empties;
-    bursts = state.bursts; empties = state.empties;
+    const first = bursts === null, newBurst = !first && state.bursts > bursts;
+    bursts = state.bursts;
     // (a burst that fell into a silent moment is not made up for later)
     if (!on || !audible()) { stopJet(t, false); return; }
     if (newBurst && state.firing && state.t < BURST_S * 0.5) {
       if (state.fresh) bang(t); else surge(t);
       heard = state.bursts;
       if (!jet) startJet(t + (state.fresh ? 0.05 : 0));
-    } else if (dry) click(t);
     // (the race went on after a pause: the jet of a burst that was heard burns on, without a second bang)
-    else if (state.firing && !jet && heard === state.bursts) startJet(t);
+    } else if (state.firing && !jet && heard === state.bursts) startJet(t);
     if (!state.firing) stopJet(t);
   }
-  return { frame, info: () => ({ bangs, surges, clicks, purges, burning: Boolean(jet) }), dispose() { stopJet(ctx.currentTime, false); out.disconnect(); } };
+  return { frame, info: () => ({ bangs, surges, purges, burning: Boolean(jet) }), dispose() { stopJet(ctx.currentTime, false); out.disconnect(); } };
 }

@@ -143,7 +143,8 @@ The city runtime has its own suites:
   answers cell for cell, and in the same order, what the index of plain tiles answers.
   `waterfront/load-time/start-area.spec-node.mjs` compares the whole prepared city, packed and
   plain, and holds the number of houses that a load makes (under 12,000 of 181,000). What makes
-  houses later, in play, is not held by a test: a new pass over all tiles asks by id
+  houses later, in play, is not held by a test, but for the build of Haight Street
+  (`waterfront/haight-street/haight-street.spec-node.mjs`): a new pass over all tiles asks by id
   (`housesIn`, `eachHouseIn`) or for boxes and counts, and never reads `tile.buildings` of the
   whole city.
 - `tests/sim/boundary.test.ts`: `boundary.json` walls (`src/sim/boundary.ts`), two-sided. A

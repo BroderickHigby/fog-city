@@ -196,6 +196,8 @@ export async function fareAfter(s) {
   });
   if (!booked.ok) return;
   await s.step('Drive the fare for 200 m', async () => {
+    // (it drives on past the rider, and the game calls such a pickup off: waterfront/pickup-left.mjs)
+    await s.quiet('fare-ended-unpaid', 150);
     const from = s.last.route.s;
     const v = await s.drive('200 m of the fare route', { kind: 'route' }, (v) => v.route.s > from + 200 || v.fare.phase === 'drop', { sim: 150, progress: (v) => v.route.s, stall: 60 });
     await s.goal({ kind: 'brake' });

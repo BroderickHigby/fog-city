@@ -135,6 +135,7 @@ export const scenario = {
       await X();
       const b = await wait(s, look, (v) => ['pickup', 'drop'].includes(v.fare), 3);
       const detail = { talks: (await look(s)).talks - a.talks, fare: b?.fare ?? null };
+      await s.quiet('fare-ended-unpaid', 10); // (the player calls the ride off: no pay is right)
       await dropFare(s, INPUTS.pad);
       if (!b || detail.talks) throw new StepFailed(b ? 'X in the car also talked to somebody' : 'X in the car called no rider', detail);
       return detail;

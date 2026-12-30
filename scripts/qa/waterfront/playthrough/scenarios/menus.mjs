@@ -280,19 +280,17 @@ function pauseScenario(kind) {
         return { tracks: [a.radio.title, b.radio.title], hostOn: [b.radio.hostOn, c.radio.hostOn] };
       });
 
-      await s.step('The weather list and "Sound"', async () => {
+      await s.step('The weather and "Sound"', async () => {
         const a = await look(s);
         const b = await choose(s, input, 'mute', .3);
         const c = await choose(s, input, 'mute', .3);
         if (a.mute === b.mute || b.mute === c.mute) throw new StepFailed(`"Sound" went ${a.mute} > ${b.mute} > ${c.mute}`);
-        // (a turn of the weather list: right on the d-pad, or the right arrow by keys. In the menu the up and
-        // down arrows move the focus on past a list, main.js arrowMovesMenuFocus; left and right turn it.)
-        await focusOn(s, input, 'weather');
-        if (kind === 'pad') { await s.tap(15, 6); } else { await tapKey(s, 'ArrowRight'); }
-        await s.pass(1);
-        const d = await look(s);
-        if (!d.alive) throw new StepFailed('A turn of the weather list took the page off the game');
-        if (d.weather === a.weather) throw new StepFailed(`${kind === 'pad' ? 'Right on the d-pad' : 'The right arrow'} on the weather list left the weather at "${d.weather}"`, { a, d });
+        // (the weather is a row of buttons, one for each choice: the list itself no longer shows, #798)
+        const other = await s.eval((now) => [...document.querySelectorAll('#options .mc-time-row button')].find((x) => x.dataset.weather !== now && !x.disabled)?.textContent.trim() ?? null, a.weather);
+        if (!other) throw new StepFailed('The menu has no other weather to choose', { a });
+        const d = await choose(s, input, `BUTTON:${other}`, 1);
+        if (!d.alive) throw new StepFailed('Another weather took the page off the game');
+        if (d.weather === a.weather) throw new StepFailed(`"${other}" left the weather at "${d.weather}"`, { a, d });
         return { mute: [a.mute, b.mute, c.mute], weather: [a.weather, d.weather], weatherChanged: a.weather !== d.weather };
       });
 
