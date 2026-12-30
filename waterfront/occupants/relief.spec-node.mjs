@@ -7,7 +7,7 @@ import { DataTexture, TextureLoader, Vector3 } from 'three';
 import { compactCrowdAvatar } from '../../src/render/crowd-avatar-compact.ts';
 import { CROWD_FILES } from '../../src/render/crowd-humans.ts';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
-import { PlayerBodies } from '../../src/render/player-body.ts';
+import { PLAYER_BODY_FILE, PlayerBodies } from '../../src/render/player-body.ts';
 import { DAX_FILE, DRIVER_FILE } from './roster.mjs';
 
 const root = new URL('../../public/', import.meta.url);
@@ -62,10 +62,19 @@ test('the folds and faces of everybody are lit from the side of the light', asyn
   }
 });
 
-test('and so is the player on foot, whose body keeps its three parts (on-foot.js)', async t => {
+test('and a body that cannot be joined, which is drawn in its own parts', async t => {
   pictures(t);
-  for (const file of [DRIVER_FILE, webDriver]) {
-    const bodies = await PlayerBodies.load(bytes, false, file, { driverGait: true }), parts = [];
+  const { scene } = await createGltfLoader().parseAsync((await bytes(CROWD_FILES[0])).buffer, ''), parts = [];
+  scene.traverse(o => { if (o.isMesh && o.material.normalMap) parts.push(o); });
+  await assert.rejects(compactCrowdAvatar(scene, { readPixels: async () => { throw new Error('no picture'); } }));
+  assert.equal(parts.length, 2, 'clothes and face');
+  for (const part of parts) { const is = directions(part); assert.ok(right(is), `${part.material.name}: ${JSON.stringify(is)}`); }
+});
+
+test('and the player on foot, whose body keeps its three parts (on-foot.js)', async t => {
+  pictures(t);
+  for (const file of [DRIVER_FILE, webDriver, PLAYER_BODY_FILE]) {
+    const bodies = await PlayerBodies.load(bytes, false, file, { driverGait: file !== PLAYER_BODY_FILE }), parts = [];
     t.after(() => bodies.dispose());
     bodies.gltf.scene.traverse(o => { if (o.isMesh && o.material.normalMap) parts.push(o); });
     assert.equal(parts.length, 2, 'clothes and face');

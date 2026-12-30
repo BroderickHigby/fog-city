@@ -198,10 +198,12 @@ export function straightenTangents(geometry: THREE.BufferGeometry): void {
   if (turned < asItIs) for (let i = 0; i < tangent.count; i++) tangent.setXYZ(i, tangent.getZ(i), tangent.getY(i), -tangent.getX(i));
 }
 
-/** Mutates only this owned prototype, atomically after every image and new resource is ready. */
+/** Mutates only this owned prototype, atomically after every image and new resource is ready (its tangents at once: a body
+ *  that cannot be joined is drawn in its own parts). */
 export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly<CompactAvatarOptions> = {}): Promise<THREE.SkinnedMesh> {
   const meshes: THREE.SkinnedMesh[] = [];
   root.traverse(object => { if ((object as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(object as THREE.SkinnedMesh); });
+  for (const mesh of meshes) straightenTangents(mesh.geometry);
   const first = meshes[0];
   if (!first || meshes.length > 3) throw new Error("Crowd compaction requires the authored body/face/hair skin");
   const materials = meshes.map(mesh => {
@@ -242,7 +244,6 @@ export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly
     for (let i = 0; i < meshes.length; i++) {
       const geometry = meshes[i]!.geometry.clone(), oldUV = geometry.getAttribute("uv");
       copies.push(geometry);
-      straightenTangents(geometry);
       geometry.setAttribute("uv", uv(oldUV, colorAtlas.rects[i]!, colorAtlas.texture.image.width, colorAtlas.texture.image.height));
       geometry.setAttribute("uv1", uv(oldUV, normalAtlas.rects[i]!, normalAtlas.texture.image.width, normalAtlas.texture.image.height, !materials[i]!.normalMap));
       const roughUV = new Float32Array(oldUV.count * 2);
