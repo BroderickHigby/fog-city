@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { JunctionRow, eachLegStreet, packJunctions, ringOf } from "../../src/render/junction-rows.ts";
+import { JunctionRow, eachLegStreet, packJunctions, packJunctionsSteps, ringOf } from "../../src/render/junction-rows.ts";
 import { decodeJunction, isJunction, type RawJunction } from "../../src/render/street-markings.ts";
 
 const read = (name: string) => JSON.parse(readFileSync(new URL(`../../public/tiles/sf/${name}`, import.meta.url), "utf8"));
@@ -19,6 +19,22 @@ describe("the street corners as packed rows", () => {
       if (JSON.stringify(packed) !== JSON.stringify({ id: plain.id, x: plain.x, z: plain.z, k: plain.k, ring: plain.ring, legs: plain.legs })) throw new Error(plain.id);
       if (!isJunction(packed) || JSON.stringify(decodeJunction(packed)) !== JSON.stringify(decodeJunction(plain))) throw new Error(`decoded ${plain.id}`);
     });
+  });
+
+  it("works through the city's corners some at a time, with the same rows at the end", () => {
+    let asked = 0, most = 0;
+    const counted = table.map((row) => ({ ...row, legs: (row.legs as unknown[][]).map((leg) => {
+      const ux = leg[1];
+      return Object.defineProperty([...leg], 1, { enumerable: true, get: () => { asked++; return ux; } });
+    }) }));
+    const steps = packJunctionsSteps(counted, edges);
+    let step = steps.next(), all = 0;
+    const count = (): void => { most = Math.max(most, asked); all += asked; asked = 0; };
+    for (; !step.done; step = steps.next()) count();
+    count();
+    expect(all).toBeGreaterThan(50000);
+    expect(most, "legs in one step").toBeLessThan(6000);
+    expect(JSON.stringify(step.value)).toBe(JSON.stringify(packJunctions(table, edges)));
   });
 
   it("lets a reader look at the outline and the streets without lists of its own", () => {

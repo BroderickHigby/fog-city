@@ -14,7 +14,7 @@ import { makeCurbs, CURB_BASE_LIFT, CURB_HEIGHT, CURB_WIDTH } from '../curbs.mjs
 import { planHarbor } from '../harbor/plan.mjs';
 import surfacesJson from '../landscape/surfaces.json' with { type: 'json' };
 import {
-  buildGradeModel, gradeHarborWorld, ungradeHarborWorld, originalGround, harborSurfaces, railingCircles, circleIndex, streetTest, entranceTest, stationAt,
+  buildGradeModel, gradeModelSteps, gradeHarborWorld, harborGradeSteps, ungradeHarborWorld, originalGround, harborSurfaces, railingCircles, circleIndex, streetTest, entranceTest, stationAt,
   DECK_LIFT, LOT_LIFT, WATER_FLOOR, WALL_FOOT, BANK_BAND, RAIL, STATION_M,
 } from './grade.mjs';
 import { siteGeometry, siteChunks, lotGeometry, railingGeometry, triangulate } from './geometry.mjs';
@@ -258,6 +258,25 @@ test('the model is deterministic and independent of grading order', () => {
   ungradeHarborWorld(w);
   assert.deepEqual(probe.map(([x, z]) => meshGroundHeight(w, x, z)), orig);
   assert.notDeepEqual(graded1, orig);
+});
+
+test('the ground is graded some rows at a time, with the same heights as in one go', () => {
+  // (the rest of the city comes while one drives: air-perf/steps.mjs)
+  let asked = 0, most = 0, all = 0;
+  const count = () => { most = Math.max(most, asked); all += asked; asked = 0; };
+  const steps = harborGradeSteps(base.world, base.roads, { model: { ...model, project: (x, z) => { asked++; return model.project(x, z); } } });
+  let step = steps.next();
+  for (; !step.done; step = steps.next()) count();
+  count();
+  const heights = (w) => w.harborGrade.undo.map(([g, k, before]) => [g.x0, g.z0, k, before, g.heights[k]]);
+  try {
+    assert.equal(step.value.changed, graded.changed);
+    assert.deepEqual(heights(base.world), heights(world));
+  } finally { ungradeHarborWorld(base.world); }
+  assert.ok(all > 900 && most < all / 3, `${most} of ${all} samples in one step`);
+  // the walls and lots too: a pause after each
+  const ground0 = (x, z) => meshGroundHeight(base.world, x, z);
+  assert.equal([...gradeModelSteps({ roads: base.roads, ground: ground0 })].length, SITES.length + LOTS.length);
 });
 
 test('createHarborGrade builds in a scene, wires contact and collision, and sinks the city bank', () => {

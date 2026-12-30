@@ -108,13 +108,17 @@ function packable(r: unknown, unit: number): r is PlainRow {
     && Array.isArray(o.legs) && o.legs.every((l) => Array.isArray(l) && l.length === 13 && typeof l[0] === "string" && STYLES.includes(l[7]) && LEG_NUMBERS.every((i) => fits(l[i], i < 3 ? FINE : unit)));
 }
 
+/** Rows between two pauses: the city's other corners come while one drives, and all at once they took a tenth of a second. */
+const ROWS_A_STEP = 1000;
+
 /** One table with all these rows. `number`: the streets that have a number already, by their ids; new ones are added. */
-function columns(own: readonly PlainRow[], unit: number, number: Map<string, number>): Columns {
+function* columns(own: readonly PlainRow[], unit: number, number: Map<string, number>): Generator<void, Columns, void> {
   const kindOf = new Map<string, number>(), legs = own.reduce((n, r) => n + r.legs.length, 0);
   for (const r of own) {
     for (const [id] of r.legs) if (!number.has(id)) number.set(id, number.size);
     if (!kindOf.has(r.k)) kindOf.set(r.k, kindOf.size);
   }
+  yield;
   const table: Columns = {
     unit, ids: own.map((r) => r.id), kinds: [...kindOf.keys()], at: new Float64Array(own.length * 2), kind: new Uint16Array(own.length),
     ring: new Uint32Array(own.length + 1), points: new Int16Array(own.reduce((n, r) => n + r.ring.length, 0)),
@@ -122,7 +126,7 @@ function columns(own: readonly PlainRow[], unit: number, number: Map<string, num
     style: new Uint8Array(legs), numbers: new Int16Array(legs * N), streets: legs ? [...number.keys()] : [],
   };
   let p = 0, l = 0;
-  own.forEach((r, n) => {
+  const write = (r: PlainRow, n: number): void => {
     table.at[n * 2] = r.x; table.at[n * 2 + 1] = r.z; table.kind[n] = kindOf.get(r.k)!;
     for (const v of r.ring) table.points[p++] = Math.round(v * unit);
     for (const leg of r.legs) {
@@ -131,7 +135,11 @@ function columns(own: readonly PlainRow[], unit: number, number: Map<string, num
       l++;
     }
     table.ring[n + 1] = p; table.leg[n + 1] = l;
-  });
+  };
+  for (let n = 0; n < own.length; n++) {
+    if (n % ROWS_A_STEP === 0) yield;
+    write(own[n]!, n);
+  }
   return table;
 }
 
@@ -140,13 +148,24 @@ function columns(own: readonly PlainRow[], unit: number, number: Map<string, num
  * instead of keeping their own copies. Rows that are packed already stay as they are.
  */
 export function packJunctions(rows: readonly unknown[], streets: ReadonlyArray<{ readonly id: string }> = []): unknown[] {
+  const steps = packJunctionsSteps(rows, streets);
+  for (;;) { const r = steps.next(); if (r.done) return r.value; }
+}
+/** The same in small steps. */
+export function* packJunctionsSteps(rows: readonly unknown[], streets: ReadonlyArray<{ readonly id: string }> = []): Generator<void, unknown[], void> {
   const out = [...rows], number = new Map<string, number>();
   for (const s of streets) if (!number.has(s.id)) number.set(s.id, number.size);
   for (const unit of UNITS) {
     const places: number[] = [], own: PlainRow[] = [];
-    out.forEach((r, i) => { if (packable(r, unit)) { places.push(i); own.push(r); } });
+    const look = (from: number): void => {
+      for (let i = from, to = Math.min(out.length, from + ROWS_A_STEP); i < to; i++) {
+        const r = out[i];
+        if (packable(r, unit)) { places.push(i); own.push(r); }
+      }
+    };
+    for (let from = 0; from < out.length; from += ROWS_A_STEP) { yield; look(from); }
     if (!own.length) continue;
-    const table = columns(own, unit, number);
+    const table = yield* columns(own, unit, number);
     places.forEach((i, n) => { out[i] = new JunctionRow(table, n); });
   }
   return out;

@@ -3,7 +3,8 @@
 // span near x=241; continue the upper street's grade between its two abutments.
 // Each station is [x, z, Bryant pavement, lower-side ground], in local metres.
 import { arcLengths, pointAt, project, smoothstep } from '../marine-drive/corridor.mjs';
-import { refineStreetField } from '../marine-drive/field.mjs';
+import { refineStreetFieldSteps } from '../marine-drive/field.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
 
 export const bryantSections = [
   [344.98,1034.62,3.51,3.51], [318.9,1060.9,4.67,4.09],
@@ -104,11 +105,13 @@ const barriers = wall.slice(1).map((b,i) => {
     baseY:Math.min(a.low,b.low)-0.35,topY:Math.max(a.high,b.high)+1.04};
 });
 
-export function correctBryantCollider(tile) {
-  if (tile?.tileId !== 't0_2' || tile.ground?.cellSizeM !== 10) return tile;
+export function correctBryantCollider(tile) { return runSteps(bryantTile(tile)); }
+/** The steps in which the tile gets its two streets (air-perf/steps.mjs); any other tile as it is. */
+export const bryantTile = (tile) => (tile?.tileId !== 't0_2' || tile.ground?.cellSizeM !== 10 ? tile : tileSteps(tile));
+function* tileSteps(tile) {
   // A 2.5 m sample can place interpolated Bryant asphalt on the exposed Delancey wall.
   // A metre resolves two driveable benches; the steep interpolation stays behind the concrete.
-  const result = refineStreetField(tile.ground, terrace, 1);
+  const result = yield* refineStreetFieldSteps(tile.ground, terrace, 1);
   source.set(result.field, { original:tile.ground, changed:result.changed });
   return {...tile, ground:result.field, buildings:[...tile.buildings,...barriers]};
 }

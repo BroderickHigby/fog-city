@@ -10,7 +10,8 @@
 import table from './road-bench.json' with { type: 'json' };
 import { heightOnField } from '../../src/sim/world.ts';
 import { tileWith } from '../../src/sim/pack.ts';
-import { refineStreetField } from '../marine-drive/field.mjs';
+import { refineStreetFieldSteps } from '../marine-drive/field.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
 import { flatten } from '../road-level/surface.mjs';
 
 export const BENCH_M = 2.5;
@@ -36,21 +37,30 @@ export function benchDelta(x, z) {
   return field ? heightOnField(field, x, z) : 0;
 }
 
+/** The surveyed height under each node of the correction's lattice. */
+function surveyed(ground, field) {
+  const base = new Float32Array(field.heights.length);
+  for (let j = 0; j < base.length; j++) base[j] = heightOnField(ground, field.x0 + j % NODES * BENCH_M, field.z0 + Math.floor(j / NODES) * BENCH_M);
+  return base;
+}
+
 /** One tile with its corrected ground; the same object where there is nothing to correct. */
-export function gradeBenchTile(tile) {
-  const ground = tile?.ground;
-  if (!ground || !table[tile.tileId] || sources.has(ground)) return tile;
-  const delta = correction(tile.tileId);
+export function gradeBenchTile(tile) { return runSteps(benchTile(tile)); }
+/** The steps in which a tile is corrected (air-perf/steps.mjs), or the tile itself. */
+export const benchTile = (tile) => (!tile?.ground || !table[tile.tileId] || sources.has(tile.ground) ? tile : tileSteps(tile));
+function* tileSteps(tile) {
+  const ground = tile.ground, delta = correction(tile.tileId);
   // (a tile that already has a finer lattice keeps it, when the correction fits on it)
   const spacing = Math.min(BENCH_M, ground.cellSizeM);
   // (on the correction's own lattice each node has its number in the table)
-  const { field, changed } = refineStreetField(ground, spacing === BENCH_M ? (x, z, base, i, k) => ({ y: base + delta.heights[k * NODES + i] })
+  const { field, changed } = yield* refineStreetFieldSteps(ground, spacing === BENCH_M ? (x, z, base, i, k) => ({ y: base + delta.heights[k * NODES + i] })
     : (x, z, base) => ({ y: base + heightOnField(delta, x, z) }), spacing);
   // (as the level streets do, road-level/surface.mjs: what is flat enough lies on larger triangles, and what hardly
   // moved goes back to the survey, so the drawn ground has a third of the triangles)
   if (field.cellSizeM === BENCH_M && field.nx === NODES) {
-    const base = new Float32Array(field.heights.length);
-    for (let j = 0; j < base.length; j++) base[j] = heightOnField(ground, field.x0 + j % NODES * BENCH_M, field.z0 + Math.floor(j / NODES) * BENCH_M);
+    yield;
+    const base = surveyed(ground, field);
+    yield;
     field.sizes = flatten(field.heights, base);
   }
   sources.set(field, { original: ground, changed });

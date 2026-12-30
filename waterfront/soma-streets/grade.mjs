@@ -3,7 +3,8 @@
 // The table retains Folsom's uphill run toward Hawthorne. Its adjacent raised
 // residential podium and the sunken Moscone service ramp are separate levels.
 import { museumId, museumVolumes } from './museum-site.mjs';
-import { refineStreetField } from '../marine-drive/field.mjs';
+import { refineStreetFieldSteps } from '../marine-drive/field.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
 import { smoothstep } from '../marine-drive/corridor.mjs';
 
 const x0 = -460.67, z0 = 1300.29;
@@ -82,9 +83,11 @@ export function podiumTile({rect:[a,b,c,d]}) {
   const [x]=streetXZ((a+c)/2,(b+d)/2);
   return x< -500?'t-2_2':'t-1_2';
 }
-export function correctSomaCollider(tile) {
-  if(!zones.has(tile?.tileId) || tile.ground?.cellSizeM!==10) return tile;
-  const { field, changed }=refineStreetField(tile.ground,grade,2.5);
+export function correctSomaCollider(tile) { return runSteps(somaTile(tile)); }
+/** The steps in which one of the tiles gets its streets (air-perf/steps.mjs); any other tile as it is. */
+export const somaTile = tile => !zones.has(tile?.tileId) || tile.ground?.cellSizeM!==10 ? tile : tileSteps(tile);
+function* tileSteps(tile) {
+  const { field, changed }=yield* refineStreetFieldSteps(tile.ground,grade,2.5);
   sources.set(field,{original:tile.ground,changed});
   const museum=tile.buildings.find(b=>b.id===museumId);
   const surveyed=museum ? tile.buildings.flatMap(b=>b===museum ? museumVolumes(b) : [b]) : tile.buildings;

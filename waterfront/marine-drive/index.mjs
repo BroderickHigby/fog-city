@@ -3,7 +3,8 @@
 // in render.js. API.md (QA folder) and README.md give the exact staging hooks.
 import { heightOnField } from '../../src/sim/world.ts';
 import { tileWith } from '../../src/sim/pack.ts';
-import { gradeField, TILES } from './field.mjs';
+import { gradeFieldSteps, TILES } from './field.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
 import treeFile from './trees.json' with { type: 'json' };
 
 /**
@@ -23,9 +24,9 @@ export function gradedSource(field) {
   return (field && sources.get(field)) ?? null;
 }
 
-function grade(tileId, field) {
+function* gradeSteps(tileId, field) {
   if (!field || sources.has(field)) return null; // already graded: run once per field
-  const out = gradeField(tileId, field);
+  const out = yield* gradeFieldSteps(tileId, field);
   if (!out) return null;
   sources.set(out.field, { original: field, changed: out.changed });
   byTile.set(tileId, { original: field, graded: out.field });
@@ -39,19 +40,17 @@ function grade(tileId, field) {
  * record replacements). Returns a new array; tiles the correction does not reach are the same
  * objects. Run it once.
  */
-export function correctMarineDriveTiles(tiles) {
-  return tiles.map((t) => {
-    if (!TILES.includes(t.tileId)) return t;
-    const ground = grade(t.tileId, t.ground);
-    return ground ? tileWith(t, { ground }) : t;
-  });
+export function correctMarineDriveTiles(tiles) { return tiles.map((t) => runSteps(marineDriveTile(t))); }
+/** One of these tiles: the steps in which it gets its grade (air-perf/steps.mjs), or the tile itself where the correction does not reach. */
+export const marineDriveTile = (t) => (TILES.includes(t.tileId) ? tileSteps(t) : t);
+function* tileSteps(t) {
+  const ground = yield* gradeSteps(t.tileId, t.ground);
+  return ground ? tileWith(t, { ground }) : t;
 }
 
 /** One streamed collider with the same grade (city.js TerrainCache transform). Same object if untouched. */
 export function correctMarineDriveCollider(collider) {
-  if (!collider || !TILES.includes(collider.tileId)) return collider;
-  const ground = grade(collider.tileId, collider.ground);
-  return ground ? tileWith(collider, { ground }) : collider;
+  return collider ? runSteps(marineDriveTile(collider)) : collider;
 }
 
 const inField = (f, x, z) => x >= f.x0 && z >= f.z0 && x <= f.x0 + (f.nx - 1) * f.cellSizeM && z <= f.z0 + (f.nz - 1) * f.cellSizeM;
