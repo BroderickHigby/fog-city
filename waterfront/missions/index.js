@@ -360,13 +360,13 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     spots: () => open,
     /** For the city map and the small map (playground/index.js). */
     places, marks, startAt(key) { const p = all.find((o) => keyOf(o) === key); return p ? begin(p, { from: 'map' }) : false; },
-    /** main.js's menu pad: new presses of A, B and X. True when a mission took them: X takes the offer (as it takes a rider), and
-     *  held down it ends whatever is on; on the result, and at the end of the story, A is the big button and B closes it. Y is the
+    /** main.js's menu pad: new presses of A, B and X. True when a mission took them: X takes the offer (as it takes a rider), once it
+     *  has stood long enough to be read (starts.mjs ripe), and held down it ends whatever is on; on the result, and at the end of the story, A is the big button and B closes it. Y is the
      *  result's other button ("Again" beside "Next: ..."), from a slow car as A: from one that still drives the press does nothing, and
      *  nobody gets out under the card. Where there is no other button Y stays the door. */
     padCard({ a = false, b = false, x = false, y = false, driving = false } = {}) {
       const end = ending.up();
-      if (x) return end ? ending.press('close') : takeOffer() || padLeave();
+      if (x) return end ? ending.press('close') : (starts.ripe() && takeOffer()) || padLeave();
       const other = cardY({ a, b, y, driving, second: !end && hud.has('second') });
       if (other) return other === 'wait' || hud.press('second');
       const press = cardPad({ a, b, driving }), to = end ? ending : hud; // (A starts from a slow car only, B always closes: the same on every card)
