@@ -63,11 +63,23 @@ const pad = {
       if (m.boat || m.onFoot) throw new StepFailed('The card is gone, and the player is not back in the car', m);
       return { first: first.big, second: second.big, at: m.car };
     });
+    // (issue 518: the controller had only the big button)
+    await s.step('Caught again, and "Next" is the big button now: Y on "Retry" beside it plays that part again', async () => {
+      await begin(s, HUNTED);
+      const card = await caught(), buttons = await s.eval(() => [...document.querySelectorAll('#mission-result .row button')].map((b) => b.textContent));
+      if (!/^Next: .+ A$/.test(card.big ?? '') || !buttons.includes('Retry Y')) throw new StepFailed(`The card's buttons do not say which is which: ${buttons.join(', ')}`, card);
+      await s.picture('two-buttons');
+      await s.tap(HAND.other, 8);
+      // (the part begins under its start card, and the boat is there only once that part is loaded: on a slow machine a look before that found the car on the pier)
+      const m = await until(s, 'Y on the card to play that part again', (m) => m.onFoot || (m.id === 'heist' && m.phase === 'live' && m.stage === HUNTED && m.boat), 12);
+      if (m.onFoot) throw new StepFailed('The same press opened the door', m);
+      return { buttons };
+    });
     // (this press ended the outing inside the boat's own step, and the game stopped)
     await s.step('Caught again: A on "Next" goes on with the story, Robot night on the street', async () => {
       await begin(s, HUNTED);
       const card = await caught();
-      if (!/^Next/.test(card.big ?? '')) throw new StepFailed(`After the third loss the big button says "${card.big}"`, card);
+      if (!/^Next/.test(card.big ?? '')) throw new StepFailed(`After this loss the big button says "${card.big}"`, card);
       await s.quiet('moved', 60);
       await s.tap(HAND.choose, 8);
       // (Robot night is no mission of its own: it gets dark where the player stands)
