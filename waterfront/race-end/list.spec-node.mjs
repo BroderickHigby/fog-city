@@ -12,15 +12,24 @@ const races = [
   { id: 'park', name: 'Park', level: 3, prize: '$1,200', miles: '5.2', laps: 1, meters: 400, best: '' },
 ];
 
-test('next race first, race again second, every other race once by distance, then the city', () => {
+test('next race first, race again second, the nearest races, the city, then every other race once', () => {
   const rows = endList({ races, next: 'hills', now: 'wharf', missions: [{ id: 'bomb', name: 'Bomb on board', goal: 'Stay above 50!', meters: 800 }],
     challenges: [{ id: 't1', kind: 'trial', name: 'Trial one', meters: 100 }, { id: 't2', kind: 'trial', name: 'Trial two', meters: 200 }, { id: 'p1', kind: 'photo', name: 'Postcards', meters: 300 }] });
   assert.deepEqual(rows.map((r) => r.id), ['next', 'again', 'race:north', 'race:park', 'do:bomb', 'try:t1', 'try:p1']);
   assert.deepEqual(rows.map((r) => r.group), ['next', 'next', 'races', 'races', 'city', 'city', 'city']);
   assert.equal(rows[0].label, 'Next race · Hills');
-  assert.match(rows[0].note, /^Level 2 · 1st pays \$900 · 4\.0 mi · .* away$/);
+  assert.equal(rows[0].note, 'Level 2 · $900 to win · 4.0 mi');
   assert.equal(rows[1].note, 'Wharf · Your best 2:10.0 · 3rd');
   assert.match(rows[5].note, /^Time trial · /);
+});
+
+test('the nearest races and the city show before the long rest of the races', () => {
+  const all = Array.from({ length: 14 }, (_, i) => ({ id: 'r' + i, name: 'R' + i, level: i, prize: '$1', miles: '1.0', laps: 1, meters: 100 * (14 - i), best: '' }));
+  const rows = endList({ races: all, next: 'r0', now: 'r1', missions: [{ id: 'm', name: 'M', goal: '', meters: 9 }] });
+  assert.deepEqual([...new Set(rows.map((r) => r.group))], ['next', 'races', 'city', 'rest']);
+  assert.equal(rows.filter((r) => r.group === 'races').length, END.racesFirst);
+  assert.deepEqual(rows.filter((r) => r.id.startsWith('race:')).map((r) => r.id).sort(), all.slice(2).map((r) => 'race:' + r.id).sort(), 'every other race, once');
+  assert.equal(rows.find((r) => r.group === 'races').id, 'race:r13', 'nearest first');
 });
 
 test('the caller\'s own row stands first; no next race and no rematch leave no empty rows', () => {

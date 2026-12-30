@@ -34,7 +34,7 @@ export function attachRaceEnd({ parent, riding = () => false, hold = () => false
     box.id = 'race-end-choice';
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-label', 'What to do next');
-    const head = doc.createElement('header'), shut = Object.assign(doc.createElement('button'), { type: 'button', textContent: '×' });
+    const head = Object.assign(doc.createElement('div'), { className: 'head' }), shut = Object.assign(doc.createElement('button'), { type: 'button', textContent: '×' });
     shut.setAttribute('aria-label', 'Close and drive on');
     shut.onclick = () => { choice.take('drive'); run('drive'); };
     head.append(Object.assign(doc.createElement('b'), { textContent: 'What next?' }), shut);
@@ -49,7 +49,7 @@ export function attachRaceEnd({ parent, riding = () => false, hold = () => false
       b.onclick = () => { choice.take(c.id); run(c.id); };
       rows.append(b);
     }
-    box.append(head, rows, doc.createElement('footer'));
+    box.append(head, rows, Object.assign(doc.createElement('div'), { className: 'foot' }));
     parent?.append(box);
   }
   function draw() {
@@ -69,7 +69,7 @@ export function attachRaceEnd({ parent, riding = () => false, hold = () => false
       b.querySelector('i').textContent = is && left !== null ? Math.max(0, Math.ceil(left)) + ' s' : '';
       if (is && moved) b.scrollIntoView?.({ block: 'nearest' });
     }
-    const foot = box.querySelector('footer'), k = (t) => Object.assign(doc.createElement('kbd'), { textContent: t });
+    const foot = box.querySelector('.foot'), k = (t) => Object.assign(doc.createElement('kbd'), { textContent: t });
     if (hand === 'pad') foot.replaceChildren(k('D-pad'), ' choose ', k('A'), ' go ', k('B'), ' close', doc.createElement('br'), k('View ⧉'), ' opens the races any time');
     else if (hand === 'keys') foot.replaceChildren(k('Enter'), ' go ', k('1–9'), ' pick ', k('Esc'), ' close', doc.createElement('br'), k('T'), ' opens the races any time');
     else foot.replaceChildren();

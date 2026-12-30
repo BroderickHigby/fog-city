@@ -15,12 +15,12 @@ export const END = Object.freeze({
   /** The whole list (endList, issue 848) stays until something is picked, it is closed, or the player has driven on so far (m) with
    *  the gas down for so long (s): then he wants the road. A trainer rider rolls on by himself: for him the count decides. */
   awayM: 150, awayS: 4,
-  /** The list's missions and challenges, at most. */
-  missions: 4, challenges: 4,
+  /** The list's missions and challenges, at most; and so many races, the nearest, stand before them (so that both show without scrolling). */
+  missions: 4, challenges: 4, racesFirst: 3,
 });
 
 /** The list's headings, in order. */
-export const GROUPS = Object.freeze({ next: 'Up next', races: 'More races', city: 'Around the city' });
+export const GROUPS = Object.freeze({ next: 'Up next', races: 'More races', city: 'Around the city', rest: 'All other races' });
 
 /**
  * The things to do near `at` ({ x, z }): the missions' open starts (missions/index.js spots(): { id, x, z, row }), the nearest
@@ -55,20 +55,20 @@ export function endChoices({ next = null, again = true, here = [] } = {}) {
 /**
  * The whole list after a race (owner, 2026-12-29: "open the menu on the left side that has more races ... to do another race or
  * another activity around the city, so they're not just free roaming"): rows [{ id, group, label, note }]. First what is next (`first`:
- * rows of the caller's own, the getaway; then the next race and this race again), then every other race, nearest first, then
- * what there is to do in the city: missions, then challenges, the nearest of each kind first.
+ * rows of the caller's own, the getaway; then the next race and this race again), then the nearest races, then what there is to do
+ * in the city: missions, then challenges, the nearest of each kind first; then all the other races, nearest first.
  *   races       [{ id, name, level, prize, miles, laps, meters, best }], every race of the list (race/index.js raceRows)
  *   next, now   the id of the next race, and of the one just raced
  *   missions    [{ id, name, goal, meters }] (nearbyThings), challenges [{ id, kind, name, meters }] (playground nearest())
  */
 export function endList({ first = [], races = [], next = null, now = null, again = true, missions = [], challenges = [] } = {}) {
-  const facts = (r, where = true) => [r.level ? 'Level ' + r.level : '', r.prize ? '1st pays ' + r.prize : '', r.miles ? r.miles + ' mi' + (r.laps > 1 ? ' · ' + r.laps + ' laps' : '') : '',
-    where ? distanceText(r.meters) + ' away' : ''].filter(Boolean).join(' · ');
+  const facts = (r) => [r.level ? 'Level ' + r.level : '', r.prize ? r.prize + ' to win' : '', r.miles ? r.miles + ' mi' + (r.laps > 1 ? ', ' + r.laps + ' laps' : '') : ''].filter(Boolean).join(' · ');
   const out = first.map((c) => ({ note: '', ...c, group: 'next' }));
   const onward = races.find((r) => r.id === next), same = races.find((r) => r.id === now);
   if (onward) out.push({ id: 'next', group: 'next', label: 'Next race · ' + onward.name, note: facts(onward) });
   if (again) out.push({ id: 'again', group: 'next', label: 'Race again', note: same ? same.name + (same.best ? ' · ' + same.best : '') : '' });
-  for (const r of races.filter((it) => it.id !== next && it.id !== now).sort((a, b) => a.meters - b.meters)) out.push({ id: 'race:' + r.id, group: 'races', label: r.name, note: facts(r) });
+  const others = races.filter((it) => it.id !== next && it.id !== now).sort((a, b) => a.meters - b.meters), more = (group) => (r) => out.push({ id: 'race:' + r.id, group, label: r.name, note: facts(r) });
+  others.slice(0, END.racesFirst).forEach(more('races'));
   for (const m of missions.slice(0, END.missions)) out.push({ id: 'do:' + m.id, group: 'city', label: m.name, note: [m.goal, distanceText(m.meters) + ' away'].filter(Boolean).join(' · ') });
   const kinds = new Set();
   for (const c of challenges) {
@@ -77,6 +77,7 @@ export function endList({ first = [], races = [], next = null, now = null, again
     kinds.add(c.kind);
     out.push({ id: 'try:' + c.id, group: 'city', label: c.name, note: [KIND_WORDS[c.kind], distanceText(c.meters) + ' away'].filter(Boolean).join(' · ') });
   }
+  others.slice(END.racesFirst).forEach(more('rest'));
   return out;
 }
 const KIND_WORDS = Object.freeze({ trial: 'Time trial', trap: 'Speed trap', photo: 'Photo hunt', delivery: 'Delivery', drift: 'Drift', jump: 'Jump' });
