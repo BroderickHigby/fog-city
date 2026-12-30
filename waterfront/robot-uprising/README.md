@@ -5,7 +5,8 @@ gun, then have everyone turn into a zombie robot, and then attack them, kind of 
 
 **Play.** Website only, outside a race. `1` pistol, `2` shotgun, `3` ray gun; the same number again puts it away. On a
 controller D-pad left and right pull and change it, down puts it away (Y is for the car: `pad-buttons.mjs`). Mouse or right stick aims. Click or X
-shoots; RT on foot, LB in the car. On foot A jumps (Y did). A driver with both hands on the keys shoots at the nearest
+shoots; RT on foot, LB in the car. On foot an unused gun hangs in his hand: a short click raises it (a longer press turns the
+camera); while robots are after him, the press itself does, and fires for as long as it is held. A gun that he put away on foot comes up only by a click or its key. On foot A jumps (Y did). A driver with both hands on the keys shoots at the nearest
 robot in front. `R` (X on a controller) changes the drum; an empty gun does it by itself. With no health left he is beaten (below).
 `?guns=0` turns it all off. Not offered in the Apple apps (`inApp()`; age rating) or on a touch screen.
 
