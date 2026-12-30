@@ -178,7 +178,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   let nightDue = 0; // (so long Robot night still tries to begin, s)
   let gone = false; // (switched off for the session: off())
   let shown = 0; // (how long the result has been up, s)
-  let wasLive = false; // (was a mission on in the frame before?)
+  let wasLive = false, wasRace = false; // (was a mission on in the frame before? a race, or the last card of the story?)
   /** Does the player see the offer now? (loops/hud.js: one thing at a time) */
   const offerSeen = () => hud.offered() && ctx.hud?.onScreen?.(hud.nodes.offer) !== false;
   /** The ring that the player's own point on the map stands at, or stood at until they came near it (playground/ takes it away there). */
@@ -206,6 +206,10 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     // (it is over, however it ended: the ring that the player stands in now, its own or another one, waits until they have left it)
     if (wasLive && !live) starts.used(null);
     wasLive = Boolean(live);
+    // (and so does one that a race, or the last card of the story, leaves them beside: the last race ends at its own ring)
+    const race = s.racing || ending.on();
+    if (wasRace && !race) starts.stands();
+    wasRace = race;
     shown = run.phase() === 'result' ? shown + f.dt : 0;
     ask.dt = f.ticks / 60; ask.foot = Boolean(g.walking); ask.x = at.x; ask.z = at.z; ask.speed = g.walking ? 0 : now.speed; ask.spots = open;
     ask.night = ctx.night?.on() === true || nightDue > 0; ask.rest = Boolean(s.rest) || ask.night; ask.seen = !hud.offered() || offerSeen();

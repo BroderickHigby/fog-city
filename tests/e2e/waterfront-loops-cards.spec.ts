@@ -31,7 +31,7 @@ const standIn = `
   attachLoops({
     ...street,
     $, scene: { add() {}, remove() {}, children: [] }, camera: { position: { x: car.x, y: 8, z: car.z + 12 }, matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] } }, renderer: null,
-    roads, world: null, ground: () => 0, race: { locked: () => raceOn, racing: () => raceOn, paused: () => false }, meter,
+    roads, world: null, ground: () => 0, race: { locked: () => raceOn, racing: () => raceOn, paused: () => false, ...(street.night && { startRematch: () => true }) }, meter,
     params, storage: localStorage, menu(open) { $('options').hidden = !open; },
     touchScreen: matchMedia('(pointer: coarse)'), geography: { world: null, roads, districts, boundary }, audio: () => null,
     get: () => ({ ...game, menuOpen: !$('options').hidden }), act: { place: () => true, travel: () => true }, peopleNear: () => [],
@@ -518,6 +518,39 @@ test("missions that are switched off after errors of their own hold nothing back
     await page.evaluate(() => { document.body.classList.remove("finish-show"); });
     expect(await held(), "no card comes any more").toEqual(free);
     expect(await page.evaluate(() => (window as any).__stand.granted), "the car that the player won is given all the same").toContain("car dax-spider story");
+  }
+  expect(errors).toEqual([]);
+});
+
+// (The last race of the story ends at its own ring, and that ring began it again by itself: once the last card had gone, or once the player
+// sat in the car that they had won, for it is put down beside theirs.)
+test("after the last card of the story the last race does not begin again by itself", async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem("fogcity.story.v1", JSON.stringify({ tries: {}, won: { getaway: true, robotaxi: true, bomb: true, heist: true, "robot-night": true } })); });
+  const errors: string[] = [];
+  for (const button of ["Drive his car", "Drive on"]) {
+    errors.push(...await openLoops(page, "?with=missions"));
+    const began = await page.evaluate(async (button) => {
+      const w = window as any, { car } = w.__stand.game, began: string[] = [];
+      const ring = w.__fogMissions.list().find((m: { id: string }) => m.id === "last-race").spots[0];
+      w.__fogPlayground = { travel: (_: unknown, name: string) => { began.push(name); return true; } };
+      /** So far from the ring, 8 m a step: no jump, for a ring that the player is put down in begins nothing anyway. */
+      const to = async (metres: number) => { for (let left; Math.abs(left = ring.x + metres - car.x) > 0.01;) { car.x += Math.sign(left) * Math.min(8, Math.abs(left)); await w.__frames(2); } await w.__frames(4); };
+      // (the race has the car, and is won some metres from its ring, or in it)
+      Object.assign(car, { x: ring.x + 60, z: ring.z, speed: 0 }); await w.__frames(5);
+      w.__stand.race(true); await to(button === "Drive on" ? 3 : 11);
+      w.__stand.race(false); w.__stand.emit("race", { won: true, place: 1, of: 2, course: "hills", metres: 2800, rematch: "dax" });
+      const card = () => document.querySelector<HTMLElement>("div#story-end");
+      for (let i = 0; i < 200 && !card(); i++) { w.__stand.tick(10); await w.__frames(1); }
+      // (his car stands beside the player's, in the ring, and a moment after the press they sit in it)
+      w.fogCityProgress.drive = async () => { await w.__frames(20); await to(4); return true; };
+      [...card()!.querySelectorAll("button")].find((b) => b.textContent!.startsWith(button))!.click();
+      for (let i = 0; i < 90; i++) { w.__stand.tick(5); await w.__frames(1); }
+      const itself = began.length;
+      // (who leaves the ring and comes back to it wants the race)
+      await to(30); await to(3); w.__stand.tick(30); await w.__frames(10);
+      return { itself, back: began.slice(itself) };
+    }, button);
+    expect.soft(began, button).toEqual({ itself: 0, back: ["The last race"] });
   }
   expect(errors).toEqual([]);
 });
