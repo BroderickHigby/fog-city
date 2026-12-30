@@ -196,6 +196,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
       if ((sinceSave += dt) > 10) { sinceSave = 0; persist(); }
     }
     // the controller's brake and reverse still win; the gas adds to the legs
+    zeroFor = w > 0 ? 0 : zeroFor + dt; // (counted under the rider's brake too, so letting go of it after a stop brings no gas)
     if (braking) return manual;
     // NOS on top of the legs: while a burst fires the car runs flat out and nothing brakes it back to the legs' speed;
     // afterwards the speed it gained fades at the legs' coast (effortTarget), so a burst is a clear, lasting push.
@@ -207,7 +208,6 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     // speed asked for falls from the car's own by EFFORT.stop, so the car brakes smoothly to a stop; pedalling again picks
     // up from the speed it still has (NOS is the player's own button). Watts decide, not cadence (176 W at 0 rpm was seen).
     // (a missed pedal stroke or a dropped reading is not stopping: only 0 W held for LEGS_STOP_S is)
-    zeroFor = w > 0 ? 0 : zeroFor + dt;
     const stopped = zeroFor >= LEGS_STOP_S && !nos;
     if (stopped) { stopAt = stopTarget(stopAt, carSpeed, dt); target = Math.min(target, stopAt); chaseHeld = 0; } else stopAt = Infinity;
     ownSteerFor = Math.abs(manual.steer ?? 0) > 0.12 ? 0 : ownSteerFor + dt;
@@ -223,7 +223,9 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     const c = legsDrive(carSpeed, target, stopped ? 0 : Math.max(w, 1), dt, chaseHeld);
     chaseHeld = c.held;
     const throttle = c.brake > 0 && carSpeed > 1 ? -c.brake : Math.max(c.throttle, src && !bike ? Math.max(0, manual.throttle ?? 0) : 0);
-    return { ...manual, throttle, boost: bike ? false : manual.boost };
+    // (at a crawl the legs' stop brake goes on the brake itself, never as a reverse: it holds the car on a descent)
+    const brake = c.brake > 0 && carSpeed <= 1 ? Math.max(manual.brake ?? 0, c.brake) : manual.brake;
+    return { ...manual, throttle, brake, boost: bike ? false : manual.boost };
   }
 
   // ------------------------------------------------------------ resistance (resistance.mjs): the hill, gears or ERG
