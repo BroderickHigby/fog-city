@@ -35,9 +35,27 @@ test('the mouse brings the game\'s own sight onto the robot, in moves that the g
     for (const p of mouseMoves(at, [1280, 720], want)) { s.send('pointermove', { movementX: p[0] - at[0], movementY: p[1] - at[1] }); at = p; }
     near(s.aim.yaw, want.turn, .003); near(s.aim.pitch, want.tilt, .003);
   }
-  // (at the edge of the window the hand starts again from the middle)
-  assert.deepEqual(mouseMoves([1250, 360], [1280, 720], { turn: .5, tilt: 0 }), [[640, 360]]);
   assert.deepEqual(mouseMoves([640, 360], [1280, 720], { turn: 0, tilt: 0 }), []);
+});
+
+// (issue 417, seen 2026-12-30: GitHub's machines play in a window of 480 x 300. At its edge the hand went back to the middle, and the game
+// took that for a turn the other way: a robot more than 28 degrees to the side was never reached, and wave 4 took 238 s there, 26 s here)
+test('in a small window, too, the hand turns the sight right round, and up and down', () => {
+  for (const size of [[1280, 720], [480, 300]]) for (const want of [{ turn: 3.1, tilt: 0 }, { turn: -3.1, tilt: .3 }, { turn: 1.2, tilt: -.6 }, { turn: -.5, tilt: .7 }]) {
+    const s = sight();
+    let at = [size[0] / 2, size[1] / 2], looks = 0;
+    const left = () => ({ turn: want.turn - s.aim.yaw, tilt: want.tilt - s.aim.pitch });
+    for (; looks < 9 && Math.hypot(left().turn, left().tilt) > .004; looks++) {
+      const was = Math.hypot(left().turn, left().tilt);
+      for (const p of mouseMoves(at, size, left())) {
+        assert.ok(p[0] >= 10 && p[0] <= size[0] - 10 && p[1] >= 10 && p[1] <= size[1] - 10, `${p} is not in a window of ${size}`);
+        s.send('pointermove', { movementX: p[0] - at[0], movementY: p[1] - at[1] }); at = p;
+      }
+      assert.ok(Math.hypot(left().turn, left().tilt) < was, `a look at ${JSON.stringify(want)} in ${size} brought nothing: ${JSON.stringify(left())} left`);
+    }
+    // (a look is a picture, a tenth of a second: half a turn in half a second)
+    assert.ok(looks <= 5, `${looks} looks for ${JSON.stringify(want)} in a window of ${size}`);
+  }
 });
 
 test('the right stick brings the game\'s own sight onto the robot in the time that it is held', () => {

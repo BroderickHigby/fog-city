@@ -29,15 +29,20 @@ export function stickFor(turn, seconds, rate = 3.1) {
   const part = Math.min(1, Math.abs(turn) / seconds / rate);
   return part < .02 ? 0 : +(Math.sign(turn) * (.14 + .86 * part ** (1 / 1.6))).toFixed(3);
 }
-/** The moves of a mouse that starts at `at` in a window of `size`: [[x, y], ...]. At the window's edge the hand goes back to the middle first. */
+/**
+ * The moves of a mouse that starts at `at` in a window of `size`: [[x, y], ...], at most 600 pixels of turn in one look. At the window's
+ * edge the hand goes across to the other edge: the game counts MOST pixels of that one move, the other way, and it is made good after it.
+ */
 export function mouseMoves(at, size, { turn, tilt }) {
-  let [x, y] = at, dx = turn / PIXEL, dy = -tilt / PIXEL;
-  const out = [];
-  for (let n = 0; n < 6 && Math.hypot(dx, dy) > 1; n++) {
-    const sx = Math.max(-MOST + 5, Math.min(MOST - 5, dx)), sy = Math.max(-MOST + 5, Math.min(MOST - 5, dy));
-    if (x + sx < 20 || x + sx > size[0] - 20 || y + sy < 20 || y + sy > size[1] - 20) { out.push([size[0] / 2, size[1] / 2]); return out; }
-    x += sx; y += sy; dx -= sx; dy -= sy;
-    out.push([+x.toFixed(1), +y.toFixed(1)]);
+  const EDGE = 20, STEP = MOST - 5, to = [turn / PIXEL, -tilt / PIXEL], out = [];
+  let p = at, way = 600;
+  while (way > 0 && Math.hypot(...to) > 1 && out.length < 16) {
+    const step = to.map((d) => Math.max(-STEP, Math.min(STEP, d))), room = p.map((v, k) => (step[k] < 0 ? v - EDGE : size[k] - EDGE - v));
+    const across = step.map((d, k) => Math.abs(d) > room[k]);
+    const next = across.some(Boolean) ? p.map((v, k) => (across[k] ? (step[k] < 0 ? size[k] - EDGE : EDGE) : v)) : p.map((v, k) => +(v + step[k]).toFixed(1));
+    if (!across.some(Boolean)) way -= Math.hypot(...step);
+    for (const k of [0, 1]) to[k] -= Math.max(-MOST, Math.min(MOST, next[k] - p[k]));
+    out.push(p = next);
   }
   return out;
 }
