@@ -104,6 +104,28 @@ test("a mission's cards on a computer: nothing cut off, nothing on a button, eig
   expect(errors).toEqual([]);
 });
 
+// (seen by the robots, 2026-12-30: "Level 9 · 1st $3,000 · 2nd $500 · 3rd $200 · 4th or worse you pay" lay under the rocket box for its last third)
+test("in a race on a computer the line with the prizes and the rocket box stand beside each other", async ({ page }) => {
+  const errors = await open(page);
+  const line = "Level 9 · 1st $3,000 · 2nd $500 · 3rd $200 · 4th or worse you pay";
+  await page.evaluate(async (line) => {
+    const { createRocketHud } = await import("/waterfront/race/rockets/hud.js" as string), rockets = createRocketHud({ parent: document.getElementById("hud") });
+    rockets.show(true); rockets.update({ rounds: 8, most: 8, reload: 0 }, true); rockets.health(100);
+    const notice = document.getElementById("notice")!;
+    notice.hidden = false; notice.textContent = line;
+  }, line);
+  for (const [width, height] of [[1280, 720], [1000, 620], [1920, 1080]] as const) {
+    await page.setViewportSize({ width, height });
+    const box = async (id: string) => (await page.locator(id).boundingBox())!, at = `${width} x ${height}`;
+    const notice = await box("#notice"), rockets = await box("#race-rockets"), map = await box("#map");
+    expect(rockets.width, at).toBeGreaterThan(200);
+    expect(notice.x + notice.width, at).toBeLessThanOrEqual(rockets.x);
+    expect(notice.x, at).toBeGreaterThanOrEqual(map.x + map.width);
+    expect(notice.height, at).toBeLessThan(90);
+  }
+  expect(errors).toEqual([]);
+});
+
 test.describe("phones", () => {
   test.use({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
   test("a mission's cards on seven phones: in the safe part of the screen, nothing cut off, on none of the controls", async ({ page }) => {
