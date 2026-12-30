@@ -778,12 +778,13 @@ body:has(#race-card:not([hidden])) #race-start-hint { display: none; }
 #race-end-choice .foot:empty { display: none; }
 #race-end-tip { position: absolute; left: 24px; top: 72px; padding: 8px 12px; border-radius: 6px; background: var(--panel); border-left: 3px solid #d4127a; color: #fff4d7; font: 600 13px/1.4 system-ui, sans-serif; z-index: 6; }
 /* (the list has the next race and the rematch: the card's own buttons for them step back; "Back to the shift" and a rival's rematch stay.
-   The offer of a mission stands where the list is, and the hint for the Race button says what the list says) */
-body:has(#race-end-choice) :is(#race-next, #race-rematch, #mission-offer, #race-start-hint, #race-end-tip) { display: none !important; }
+   The offer of a mission stands where the list is, the story's next line on the list's last rows, and the hint for the Race button says
+   what the list says) */
+body:has(#race-end-choice) :is(#race-next, #race-rematch, #mission-offer, #sticky-next, #race-start-hint, #race-end-tip) { display: none !important; }
 /* (a low window: over the small map, or no row would fit) */
-@media (max-height: 560px) { #race-end-choice { bottom: 16px; z-index: 40; } }
+@media (max-height: 560px) { #race-end-choice { bottom: 16px; z-index: 34; } } /* (under the Menu, 35) */
 @media (pointer: coarse) {
-  #race-end-choice { top: max(10px, env(safe-area-inset-top)); bottom: max(10px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); width: min(330px, calc(100vw - 24px)); max-height: none; z-index: 40; background: #14201ff2; }
+  #race-end-choice { top: max(10px, env(safe-area-inset-top)); bottom: max(10px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); width: min(330px, calc(100vw - 24px)); max-height: none; z-index: 34; background: #14201ff2; }
   #race-end-choice .rows button { min-height: 44px; }
   #race-end-choice .head button { width: 44px; height: 44px; }
   body:has(#race-end-choice) :is(#touch, #touch-interact, #caption-toggle, #navcard) { visibility: hidden; }
@@ -882,6 +883,8 @@ body:has(#race-status:not([hidden])) #sticky-toast small { font-size: 10px; }
 /* The opening menu stays anchored over the city and scrolls within short viewports. */
 #loading-view { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 html:not(.loading-photo-again) body:not(.city-shown) #world canvas { visibility: hidden; }
+/* What the game's parts add to the first page while somebody still looks at it (load-time/early-game.mjs hideAdded). */
+[data-behind] { display: none !important; }
 /* The loading photo (menu-starts/loading-photo.mjs): the start's picture alone with a thin bar at the bottom, in front of
    everything, until the game behind it is ready to be seen. Then it fades (.loading-photo-out, FADE_MS there). It comes back
    (.loading-photo-again) while the game puts the player in another part of the city, and at a start before the city is complete. */
@@ -894,6 +897,8 @@ html.loading-photo :is(#intro, #vignette) { opacity: 0; visibility: hidden; }
 html.loading-photo #vignette { transition: opacity .3s ease-out, visibility 0s .3s; }
 html.loading-photo-out :is(#intro, #vignette) { transition: opacity .45s ease-out; }
 html.loading-photo-out #loading-view { opacity: 0; transition: opacity .45s ease-in-out; }
+/* (the city is complete while the start menu still stands: it comes in over the photo there) */
+html.photo-behind-out #world canvas { animation: photo-in .45s ease-in-out; }
 #load-dock { position: fixed; z-index: 71; inset: auto 0 max(env(safe-area-inset-bottom), clamp(18px, 6vh, 56px)); width: min(300px, 44vw); margin: 0 auto; pointer-events: none; }
 #load-dock::before { content: ''; position: fixed; inset: auto 0 0; height: 24vh; background: linear-gradient(0deg, #04101899, transparent); }
 #load-dock #load-bar { position: relative; height: 4px; margin: 0; background: #ffffff47; box-shadow: none; }

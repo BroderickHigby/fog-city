@@ -1,3 +1,16 @@
+/** The texts of the program below. The page has made it before it reads the list of its start's programs, so that list is without it
+ *  (scripts/qa/waterfront/program-list.mjs). */
+export const COMPARE_TEXTS = [`
+      void main() {
+        gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
+      }`, `
+      precision highp float;
+      uniform highp sampler2DShadow depths;
+      out vec4 color;
+      void main() {
+        color = vec4(texture(depths, vec3(0.25, 0.5, 0.5)), texture(depths, vec3(0.75, 0.5, 0.5)), 0.5, 1.0);
+      }`].map((text) => '#version 300 es\n' + text);
+
 // Some WebGL 2 implementations return zero for every sampler2DShadow lookup,
 // including fully lit texels. Test the same depth format, comparison and
 // filtering as the sun map. Only use this on the disposable startup context.
@@ -13,21 +26,12 @@ export function shadowCompareFails(gl) {
     const program = gl.createProgram();
     function attach(type, source) {
       const shader = gl.createShader(type);
-      gl.shaderSource(shader, '#version 300 es\n' + source);
+      gl.shaderSource(shader, source);
       gl.compileShader(shader);
       gl.attachShader(program, shader);
     }
-    attach(gl.VERTEX_SHADER, `
-      void main() {
-        gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
-      }`);
-    attach(gl.FRAGMENT_SHADER, `
-      precision highp float;
-      uniform highp sampler2DShadow depths;
-      out vec4 color;
-      void main() {
-        color = vec4(texture(depths, vec3(0.25, 0.5, 0.5)), texture(depths, vec3(0.75, 0.5, 0.5)), 0.5, 1.0);
-      }`);
+    attach(gl.VERTEX_SHADER, COMPARE_TEXTS[0]);
+    attach(gl.FRAGMENT_SHADER, COMPARE_TEXTS[1]);
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false;
     gl.useProgram(program);

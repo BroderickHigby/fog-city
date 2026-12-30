@@ -1,6 +1,7 @@
 import { garageEntry } from './progress/entry.js';
 import { startAnalytics } from './analytics.mjs';
 import { DEFAULT_START, WATERFRONT_STARTS } from './menu-starts/pick.mjs';
+import { isAsked } from './menu-starts/asked.mjs';
 import { startPick } from './menu-starts/index.js';
 import { FERRY_START, OPENING_STARTS } from './sticky/opening-starts.mjs';
 import { onTouch, padPlugged } from './key-names.mjs';
@@ -48,7 +49,7 @@ export function bindStartMenu({ cityStarts, params, sights }) {
   return {
     ready: false,
     enter,
-    status(message) { status.textContent = message; },
+    status(message) { if (isAsked()) status.textContent = message; },
     firstFrame(start) {
       this.ready = true;
       // (the loading picture watches for this class: it fades into the game, menu-starts/loading-photo.mjs)

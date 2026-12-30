@@ -88,8 +88,10 @@ test('?upperMarket=0 builds nothing, and in steps no step takes long', () => {
   const off = createUpperMarket({ add() {} }, { ground, roads, world, params: new URLSearchParams('upperMarket=0') });
   assert.equal(off.info().on, false);
   const steps = createUpperMarketSteps({ add() {} }, { ground, roads, world, params: new URLSearchParams('') });
+  // (this thread's own time: on a machine that ran other tests beside this one, a step of 28 ms took 124 ms by the clock)
+  const spent = () => { const { user, system } = process.threadCpuUsage?.() ?? process.cpuUsage(); return (user + system) / 1000; };
   let worst = 0, n = 0;
-  for (;;) { const t = performance.now(), r = steps.next(); worst = Math.max(worst, performance.now() - t); n++; if (r.done) { assert.ok(r.value.info().on); break; } }
+  for (;;) { const t = spent(), r = steps.next(); worst = Math.max(worst, spent() - t); n++; if (r.done) { assert.ok(r.value.info().on); break; } }
   assert.ok(n > 20 && worst < 60, `${n} steps, the longest ${worst.toFixed(1)} ms`);
 });
 

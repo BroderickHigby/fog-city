@@ -2,15 +2,16 @@
 // "missing" and "late"). installStartView runs in the page. It reads the scene, so it needs no comparison of pictures: moving
 // things never match.
 //
-// A thing is missing when it stands in the view, and the game did not draw it in the last frames: its graphics program or its
+// A thing is missing when it stands in the view, and the game did not draw it in its last pictures: its graphics program or its
 // picture is not ready (air-perf/shader-gate.js and texture-gate.js leave it out until then). A landmark is missing too while
 // its plain stand-in is drawn (src/render/landmark-fallback.ts); a parked car, a tree or a walker is not, while its simpler
 // version is. What was missing is only noted while the game starts, and measured at the end: a picture that is read back waits
 // for every program that is being made.
-// A thing comes late when it was not there as the picture began to go, stands still in two later looks, and is seen: it covers
-// MIN_SHARE of the view, behind whatever stands in front of it. Not late are another version of the same thing at the same
-// place, and the detailed streets more than NEAR_M away (the far city shows the same buildings until they come). Of one mesh that
-// is built anew (the details of the nearest buildings), only what its former shape did not cover counts.
+// A thing comes late when it was not there as the picture began to go, stands still in two later looks (with pictures of the game
+// in between: reveal.mjs), and is seen: it covers MIN_SHARE of the view, behind whatever stands in front of it. Not late are
+// another version of the same thing at the same place, a sharper picture that is laid over the same ground (it says so:
+// userData.sharper), and the detailed streets more than NEAR_M away (the far city shows the same buildings until they come). Of
+// one mesh that is built anew (the details of the nearest buildings), only what its former shape did not cover counts.
 
 export function installStartView() {
   const NEAR_M = 450, SAME_M = 1, MIN_SHARE = 2e-4, PUSHED_M = 12;
@@ -18,9 +19,10 @@ export function installStartView() {
   const MOVES = /\brace\b|traffic|park.life|crowd|walker|people|visitor|figure|pigeon|gull|bird|\bdog|boat|\bship\b|sail|streetcar|cable.?car|\btrain|air taxi|occupant|pickup|glow|smoke|spark|spray|wake|\bwater\b|atmosphere|\bsky|cloud|\bfog\b|\bcab\b|driver|\bfans\b|promenade:vat|car:bits/i;
   const STAND_IN = /\/landmark-fallback:/;
   const round = (v) => Math.round(v * 10) / 10;
-  // Which things the game draws, each frame (frame() is called once a frame, drew() at every draw).
-  const drawnAt = new WeakMap(), FRAMES = 3;
-  let frames = 0, now = null, drawing = null; // (drawing: [object, material, scene] of the draw that is going on, in any pass)
+  // Which things the game draws, each frame (frame() is called once a frame, drew() at every draw). There are frames that build and draw nothing: they
+  // take nothing out of the picture that is on the screen, so only the frames with a draw count. (One that stands for a second breaks a rule of its own.)
+  const drawnAt = new WeakMap(), LAST = 2; // (a thing is drawn when one of the last two pictures had it)
+  let frames = 0, drew = false, now = null, drawing = null; // (frames: those in which the game drew. drawing: [object, material, scene] of the draw that is going on, in any pass)
   function watch() {
     const r = window.__fcFrameTest?.renderer, view = globalThis.__fcAirPhase?.view;
     if (!r || !view || r.__startViewWatch) return;
@@ -44,7 +46,7 @@ export function installStartView() {
     };
   }
 
-  /** Every still thing in the camera's view: Map of its name and place to { o, i (its number, of many alike) and matrix, piece (its shape in a batch), at, r (its middle and size), d (meters away) }. */
+  /** Every still thing in the camera's view: Map of its name and place to { o, i (its number, of many alike) and matrix, piece (its shape in a batch), at, r (its middle and size), d (meters away), twin (another one of that name at that place) }. */
   function look(camera) {
     const out = new Map(), inView = viewOf(camera);
     const move = (m, [x, y, z]) => [0, 1, 2].map((k) => x * m[k] + y * m[k + 4] + z * m[k + 8] + m[k + 12]);
@@ -58,7 +60,11 @@ export function installStartView() {
       if (o.isMesh && solid(o) && g.attributes.position && g.drawRange.count > 0) {
         if (!g.boundingSphere) g.computeBoundingSphere();
         const ball = g.boundingSphere, middle = ball.center.toArray(), m = o.matrixWorld.elements;
-        const add = (at, r, i = null, matrix = null, piece = null) => { const d = Number.isFinite(r) && r > .05 ? inView(at, r) : null; if (d !== null) out.set(`${name} ${at.map(round)}`, { o, i, matrix, piece, at, r, d, name, shape: i === null ? g : null }); };
+        const add = (at, r, i = null, matrix = null, piece = null) => {
+          const d = Number.isFinite(r) && r > .05 ? inView(at, r) : null, key = `${name} ${at.map(round)}`;
+          // (twin: another one with this name at this place, the old version of a model that waits for its program)
+          if (d !== null) out.set(key, { o, i, matrix, piece, at, r, d, name, shape: i === null ? g : null, twin: out.get(key) });
+        };
         if (o.isInstancedMesh) {
           const a = o.instanceMatrix.array;
           for (let i = 0; i < o.count; i++) {
@@ -181,15 +187,15 @@ export function installStartView() {
   /** Two cameras that see the same picture, nearly. */
   const alike = (a, b) => { const p = a.matrixWorld.elements, q = b.matrixWorld.elements; return Math.hypot(p[12] - q[12], p[13] - q[13], p[14] - q[14]) < .3 && p[8] * q[8] + p[9] * q[9] + p[10] * q[10] > .9999; };
   return {
-    frame() { frames++; watch(); },
-    drew() { if (now) drawnAt.set(now, frames); },
+    frame() { if (drew) frames++; drew = false; watch(); },
+    drew() { if (now) { drawnAt.set(now, frames); drew = true; } },
     /** Keep the view of this moment. */
     keep() { camera = eye(); first = look(camera); return first.size; },
     /** Note what stands in the view of this moment and is not drawn. (`fresh`: the first look. Later, what was not there at the look before has had no frame yet.) */
     note(t, fresh) {
       if (fresh) { looks = []; known = null; }
-      const from = eye(), all = look(from), things = new Map(), drawn = (thing) => frames - drawnAt.get(thing.o) < FRAMES;
-      const beside = places([...all.values()].filter(drawn));
+      const from = eye(), all = look(from), things = new Map(), drawn = (thing) => frames - drawnAt.get(thing.o) <= LAST;
+      const each = (thing) => (thing ? [thing, ...each(thing.twin)] : []), beside = places([...all.values()].flatMap(each).filter((thing) => drawn(thing) && !coming(thing.o)));
       for (const [key, thing] of all) if ((!drawn(thing) || STAND_IN.test(thing.name)) && (!known || known.has(key)) && !(coming(thing.o) && beside(thing))) things.set(key, { ...thing, stood: thing.i === null ? [...thing.o.matrixWorld.elements] : null });
       known = all;
       looks.push({ t, from, things });
@@ -209,6 +215,8 @@ export function installStartView() {
     /** What is being drawn right now: "parent/object: material (pass)". */
     get drawing() { return drawing && `${called(drawing[0])}: ${drawing[1]?.name || drawing[1]?.type}${drawing[2]?.isScene ? '' : ' (shadow or screen)'}${drawing[0].frustumCulled === false ? ' (no view test)' : ''}`; },
     get looks() { return looks.length; },
+    /** How many pictures of the game there were. */
+    get frames() { return frames; },
     /** What each look found, by name: [[ms, the names]]. */
     notes: () => looks.map((l) => [Math.round(l.t), [...l.things.values()].map((thing) => thing.name.slice(-120))]),
     /** As if these things had not been there (a check of the test itself). */
@@ -219,7 +227,7 @@ export function installStartView() {
       /** Meters from the camera to the 500 m square of a detailed street ("tile:t-2_0"). */
       const square = (t) => { const id = /\/tile:t(-?\d+)_(-?\d+)/.exec(t.name), p = camera.matrixWorld.elements; return id ? Math.hypot(...[p[12] / 500 - id[1], p[14] / 500 - id[2]].map((v) => Math.max(-v, v - 1, 0) * 500)) : 0; };
       const shapes = new Map([...first.values()].map((t) => [t.o, t.shape]));
-      const now = new Map([...look(camera)].filter(([key, t]) => !first.has(key) && !there(t) && square(t) <= NEAR_M));
+      const now = new Map([...look(camera)].filter(([key, t]) => !first.has(key) && !t.o.userData.sharper && !there(t) && square(t) <= NEAR_M));
       // The details of the houses near the player are built anew when the car has gone 20 m: a rival may push it that far while nobody drives.
       const from = camera.matrixWorld.elements, to = globalThis.__fcAirPhase.view.camera.matrixWorld.elements, pushed = Math.hypot(from[12] - to[12], from[14] - to[14]) > PUSHED_M;
       for (const [key, t] of now) if (t.shape && shapes.get(t.o)?.attributes.position?.array.length) { if (pushed) now.delete(key); else t.former = shapes.get(t.o); }

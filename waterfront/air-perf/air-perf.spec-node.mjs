@@ -1,6 +1,7 @@
 // air-perf: the GPU class and the frame-rate watch.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mayJudge, nextStep, median, shadowEveryFor, fastInARow, fastWindow, shouldRaise } from './governor.js';
 import { gpuClassLevel, qualityLevel } from '../load-time/quality.js';
 
@@ -95,6 +96,25 @@ test('start queue: near parts are built at once, far ones later, nearest first, 
   assert.equal(deferStartAllowed(new URLSearchParams('sight=ferry&perf=1')), false);
   assert.equal(deferStartAllowed(new URLSearchParams('sight=ferry&deferStart=1')), true);
   assert.equal(deferStartAllowed(new URLSearchParams('deferStart=0')), false);
+});
+
+test('start queue: the parts round the start in pieces, in their order, for whoever waits for them; what fails does not stop the others', async (t) => {
+  const { createStartQueue } = await import('./start-queue.js'), { inPieces } = await import('../load-time/early-game.mjs');
+  const log = [], told = [];
+  const q = createStartQueue({ at: { x: 0, z: 0 }, pieces: (steps) => inPieces(steps, async () => { log.push('rest'); }), failed: (name, error) => told.push([name, error.message]) });
+  await q.code({ first: [[100, 0], () => Promise.resolve({ steps: function* () { log.push('first:1'); yield; log.push('first:2'); return 'one'; } })] });
+  let one = null, two = null, inner = null;
+  q.later('first', [100, 0], (m) => m.steps(), (r) => { one = r; q.later('inner', [200, 0], () => 'three', (r) => { inner = r; }); }, () => log.push('late'));
+  q.later('bad', [100, 0], () => { throw Error('no such part'); });
+  q.later('second', [100, 0], () => { log.push('second'); return 'two'; }, (r) => { two = r; });
+  q.later('far', [-4000, 0], () => { log.push('far'); });
+  assert.deepEqual([log, one, two], [[], null, null], 'nothing is built before somebody waits for it');
+  await q.here();
+  assert.deepEqual(log, ['first:1', 'rest', 'first:2', 'second']);
+  assert.deepEqual([one, two, inner, q.info().atStart, q.info().failed, told], ['one', 'two', 'three', 4, 1, [['bad', 'no such part']]]);
+  await q.here();
+  q.started();
+  assert.equal(q.pending(), 1, 'the far one waits for its turn as before');
 });
 
 test('start queue (load-time T2): a part near the start loads its code at once, a queued part after the first frame', async () => {
@@ -298,6 +318,27 @@ test('slow frames: the play budgets keep their share of a slow frame, and only a
   assert.equal(s, 16);
 });
 
+test('slow frames: a picture takes its time by the clock, not by the time that the browser gives a frame', async (t) => {
+  // A frame can have been given its time before the last one's loading work began. By these times such a picture took no time of its own, and one of
+  // them in eight made a quick computer of one that needs two seconds a picture: its budgets fell to a few milliseconds (GitHub's release check, 2026-12-30).
+  const names = ['__fcAirPhase', 'location', 'requestAnimationFrame'], was = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+  let time = 0, tick = null;
+  t.mock.method(performance, 'now', () => time);
+  const own = [undefined, { search: '?share=0' }, (run) => { tick = run; }];
+  names.forEach((name, i) => Object.defineProperty(globalThis, name, { value: own[i], configurable: true, writable: true }));
+  try {
+    const { phase, STRETCH_FRAMES, STRETCH_MAX } = await import('./ready.js?by-the-clock');
+    for (let i = 0; i < 3 * STRETCH_FRAMES; i++) {
+      time += i % 2 ? 700 : 2400; // (the pictures of a busy computer differ)
+      const given = time;
+      if (i % 2) { time += 1200; phase.spend(1200); } // the work that waited comes only then
+      tick(given);
+    }
+    assert.equal(phase.stretch, STRETCH_MAX);
+    assert.ok(phase.drawMs >= 700 && phase.drawMs <= 2400, `${phase.drawMs} ms`);
+  } finally { names.forEach((name, i) => { if (was[i]) Object.defineProperty(globalThis, name, was[i]); else delete globalThis[name]; }); }
+});
+
 test('the view warm-up hands the compile only what the camera can see', async () => {
   const T = await import('three');
   const { inView } = await import('./start-queue.js');
@@ -353,13 +394,15 @@ test('a queued part in steps runs a little after each frame, and all at once at 
 
 test('a part that fails in the middle of its steps is dropped and the next one is built', async (t) => {
   const { createStartQueue } = await import('./start-queue.js');
-  t.mock.method(console, 'warn', () => {});
-  const q = createStartQueue({ at: { x: 0, z: 0 } }), got = [];
+  const told = [], q = createStartQueue({ at: { x: 0, z: 0 }, failed: (name, error) => told.push([name, error.message]) }), got = [];
   q.later('broken', [-1600, 0], function* () { yield; throw Error('no'); }, () => got.push('broken'));
+  q.later('at once', [-1650, 0], () => { throw Error('nor this'); }, () => got.push('at once'));
   q.later('fine', [-1700, 0], function* () { yield; return 1; }, () => got.push('fine'));
   q.started();
   for (let i = 0; i < 20 && q.pending(); i++) { q.pump({ x: 0, z: 0 }, false); await new Promise((ok) => setTimeout(ok, 2)); }
-  assert.deepEqual([got, q.info().failed, q.pending()], [['fine'], 1, 0]);
+  assert.deepEqual([got, q.info().failed, q.pending(), told], [['fine'], 2, 0, [['broken', 'no'], ['at once', 'nor this']]]);
+  // (the game reports it, as each other fault it carries on through: main.js)
+  assert.match(readFileSync(new URL('../main.js', import.meta.url), 'utf8'), /createStartQueue\(\{[^}]*failed: \(name, error\) => reportError\(/);
 });
 
 test('the rest of the city comes in a minute too on a computer that draws a picture in three seconds', async () => {
@@ -389,6 +432,96 @@ test('the rest of the city comes in a minute too on a computer that draws a pict
   // One long picture between quick ones changes nothing.
   const meter = createStretch();
   for (const ms of [16, 16, 16, 900, 16, 16]) { meter.frame(ms); assert.equal(jobBudget(STEP_MS, meter.drawMs()), STEP_MS); }
+});
+
+test('start queue: a computer that draws a picture in seconds builds the far places in few pictures, a quick one as before', async () => {
+  const { createStartQueue, HERE_M, MENU_STEP_MS, SETTLE_STEP_MS, SLOW_SHARE, STEP_MS } = await import('./start-queue.js');
+  const { MENU_SHARE, phase, STRETCH_MAX } = await import('./ready.js');
+  const was = { drawMs: phase.drawMs, stretch: phase.stretch, settling: phase.settling, share: phase.share };
+  // (the far places of the Ferry Building's start and what each took on GitHub's slowest machine on 2026-12-30, ms: 6.2 s together)
+  const FAR = [574, 291, 1423, 140, 17, 211, 128, 592, 1156, 784, 311, 119, 194, 177, 73, 17, 7], PIECE = 5;
+  const picture = () => new Promise((ok) => setTimeout(ok));
+  /** Pictures until all of them stand, the most time that one gave (ms), and the most parts that ended in one. `wide`: the car is
+   *  parked, as in the release check. */
+  const build = async ({ drawMs, stretch, wide = true, parts = FAR }) => {
+    Object.assign(phase, { drawMs, stretch });
+    let time = 0, n = 0, most = 0, stand = 0, together = 0;
+    const q = createStartQueue({ at: { x: 20000, z: 0 }, now: () => time });
+    parts.forEach((ms, i) => q.later(`far ${i}`, [i, 0], function* () { for (let left = ms; left > 0; left -= PIECE) { time += Math.min(PIECE, left); yield; } }, () => { stand++; }));
+    q.started();
+    for (; q.pending() && n < 3000; n++) {
+      const t0 = time, before = stand;
+      q.pump({ x: 0, z: 0 }, wide); await picture();
+      most = Math.max(most, time - t0); together = Math.max(together, stand - before);
+    }
+    return { n, most, together };
+  };
+  try {
+    // One picture in 2.4 s: with a picture of its own for every small part the far places alone took two of the check's five minutes.
+    const slow = await build({ drawMs: 2400, stretch: STRETCH_MAX });
+    assert.ok(slow.n <= 7, `${slow.n} pictures`);
+    assert.ok(slow.most <= 2400 * SLOW_SHARE + PIECE, `${slow.most} ms of one picture`);
+    // A computer that draws in time gives a far place no more than before, also after two long pictures (their middle one is long too).
+    for (const drawMs of [16, 600]) {
+      assert.ok((await build({ drawMs, stretch: 1, wide: false, parts: [200] })).most < STEP_MS + PIECE, `in play, ${drawMs} ms`);
+      const menu = await build({ drawMs, stretch: 1, parts: [100, 1, 1, 1] });
+      assert.ok(menu.most < MENU_STEP_MS + PIECE, `on the menu, ${drawMs} ms: ${menu.most} ms`);
+      assert.equal(menu.together, 1, `on the menu, ${drawMs} ms: one part a picture`);
+    }
+    // While the start menu waits for its visitor the turns of a far place stay short, behind the photo and after it: a press is answered between two of them.
+    const waiting = { drawMs: 2400, stretch: STRETCH_MAX, parts: [500] };
+    Object.assign(phase, { settling: true, share: MENU_SHARE });
+    assert.ok((await build(waiting)).most < SETTLE_STEP_MS * MENU_SHARE + PIECE, 'behind the photo');
+    phase.settling = false;
+    assert.ok((await build(waiting)).most < MENU_STEP_MS * STRETCH_MAX + PIECE, 'the city stands, and the menu still waits');
+    Object.assign(phase, { settling: was.settling, share: was.share });
+    // What is left of a picture goes only to a part that may have its turn now, and never in front of who waits for a job's result.
+    Object.assign(phase, { drawMs: 2400, stretch: STRETCH_MAX });
+    const did = [], car = { x: 0, z: 0 }, q = createStartQueue({ at: { x: 20000, z: 0 }, now: () => 0 });
+    for (const [name, x] of [['a', 100], ['b', 200], ['next', HERE_M + 1], ['far', -6000], ['farther', -7000]]) q.later(name, [x, 0], () => did.push(name));
+    q.started();
+    for (let i = 0; i < 3; i++) { q.pump(car, true, HERE_M); await picture(); }
+    assert.deepEqual(did, ['a', 'b'], 'behind the loading photo: what it waits for');
+    for (let i = 0; i < 3; i++) { q.pump(car, false); await picture(); }
+    assert.deepEqual(did, ['a', 'b', 'next'], 'in play: what is near');
+    void q.job('the city', (function* () { yield; did.push('job'); })()).then(() => did.push('its result'));
+    q.pump(car, true); await picture();
+    assert.deepEqual(did.slice(3), ['job', 'its result']);
+    q.pump(car, true); await picture();
+    assert.deepEqual(did.slice(5), ['far', 'farther'], 'parked: all that is left, in one picture');
+    // The same when the job, or the part, took more than one picture: `long` takes two seconds.
+    let time = 0;
+    const long = function* () { for (let ms = 0; ms < 2000; ms += PIECE) { time += PIECE; yield; } }, told = [], stood = [];
+    const second = createStartQueue({ at: { x: 20000, z: 0 }, now: () => time });
+    second.later('a place', [6, 0], () => told.push('a place'));
+    second.started();
+    void second.job('the city', long()).then(() => told.push('its result'));
+    for (let i = 0; i < 3; i++) { second.pump(car, true); await picture(); }
+    assert.deepEqual(told, ['its result', 'a place']);
+    // The car drives off while a part is half built: what the part leaves of a picture goes to what is near the car now.
+    const third = createStartQueue({ at: { x: 20000, z: 0 }, now: () => time });
+    for (const [name, x, build] of [['half', 100, long], ['behind', 300], ['ahead', 8200]]) third.later(name, [x, 0], build ?? (() => {}), () => stood.push(name));
+    third.started();
+    third.pump(car, true); await picture();
+    third.pump({ x: 8000, z: 0 }, false); await picture();
+    assert.deepEqual(stood, ['half', 'ahead']);
+  } finally { Object.assign(phase, was); }
+});
+
+test('start queue: behind the loading photo only the parts that it waits for have a turn', async () => {
+  const { createStartQueue, HERE_M } = await import('./start-queue.js');
+  const built = [], asked = [], car = { x: 0, z: 0 }, site = { here: [0, HERE_M - 1], next: [0, HERE_M + 1], far: [-6000, 0] };
+  const q = createStartQueue({ at: { x: 20000, z: 0 } }); // (all of them wait)
+  void q.code({ here: [site.here, async () => (asked.push('here'), {})], far: [site.far, async () => (asked.push('far'), {})] });
+  for (const name of ['here', 'next', 'far']) q.later(name, site[name], () => built.push(name));
+  q.started();
+  const frames = async (n, parts) => { for (let i = 0; i < n; i++) { q.pump(car, true, parts); await new Promise((r) => setTimeout(r, 1)); } };
+  assert.equal(q.pendingHere(car), true);
+  await frames(30, HERE_M);
+  assert.deepEqual([built, asked], [['here'], ['here']], 'the others take no time from it, their code neither');
+  assert.deepEqual([q.pendingHere(car), q.pending()], [false, 2]);
+  await frames(30, true);
+  assert.deepEqual([built, asked], [['here', 'next', 'far'], ['here', 'far']]);
 });
 
 test('the game\'s own long work goes first, a little after each frame, and hands over its result or its error', async (t) => {

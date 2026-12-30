@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { readFileSync } from 'node:fs';
-import { FIRST_M, FULL_LOOK_MS, FULL_MS, NEAR_ALONE_MS, NEAR_STUCK_MS, REST_AT_ONCE, createNearFirst, inPicture } from './near-first.mjs';
+import { FIRST_M, FULL_LOOK_MS, FULL_MS, NEAR_ALONE_MS, NEAR_STUCK_MOST_MS, NEAR_STUCK_MS, REST_AT_ONCE, createNearFirst, inPicture, startView } from './near-first.mjs';
 import { distanceTo, makeClassifier } from './policy.mjs';
 import { usedAt } from './used-at.mjs';
 import { OPENING } from './opening-plan.mjs';
@@ -11,9 +11,9 @@ const policy = JSON.parse(fs.readFileSync(new URL('./policy.json', import.meta.u
 const rules = makeClassifier(policy, { base: 'http://127.0.0.1:4173/' });
 const FERRY = { x: -30, y: 4, z: -60 }, MARINA = { x: -4078, y: 4, z: -999 };
 function bench(at = FERRY) {
-  const alarms = [], clock = { ms: 0 };
-  const street = createNearFirst({ policy, rules, viewer: () => at, after: (fn, ms) => alarms.push([fn, ms]), now: () => clock.ms });
-  return { street, alarms, clock };
+  const alarms = [], clock = { ms: 0 }, line = { rate: 0 };
+  const street = createNearFirst({ policy, rules, viewer: () => at, rate: () => line.rate, after: (fn, ms) => alarms.push([fn, ms]), now: () => clock.ms });
+  return { street, alarms, clock, line };
 }
 const turn = () => new Promise((r) => setImmediate(r));
 
@@ -96,6 +96,44 @@ test('everything else goes when the near city is in, or after a while on a line 
   assert.equal(early.alarms.length, 0);
 });
 
+test('who asks for a model of the street or of a tree says where it stands: a bench a mile away is none of the near street', () => {
+  // (Nobody told the place of the Panhandle's benches: on California Street, a mile from there, the loading picture waited for the full model. 2026-12-30)
+  const WATERFRONT = new URL('../', import.meta.url);
+  const known = {
+    'alamo-square/park.js models/vegetation/*': 'no such file is asked for: conifers.js draws the trees',
+    'lombard/props.js models/street/lamp-cobra_lod1.glb': 'the light mast lamp stands on every street',
+    'pier39-night/plan.mjs models/street/lamp-promenade_lod1.glb': 'index.js beside it tells the place',
+    'street-canopy/bake-page.js models/vegetation/*': 'a page of the bake, not of the game',
+  };
+  /** The models that a text names. One whose name is put together there: its folder and a star (so two calls for one folder count as one here). */
+  const modelsIn = (text) => [...text.matchAll(/models\/(?:street|vegetation)\/[^'"`]*/g)].map(([name]) => name.replace(/\$\{[^]*|(?<=\/)$/, '*'));
+  const untold = [];
+  for (const file of fs.readdirSync(WATERFRONT, { recursive: true })) {
+    if (!/\.m?js$/.test(file) || /spec-node|^load-time/.test(file)) continue;
+    let code = readFileSync(new URL(file, WATERFRONT), 'utf8').replace(/\/\*[^]*?\*\/|(?<=^|\s)\/\/.*$/gm, '');
+    if (!modelsIn(code).length) continue;
+    // what the calls of usedAt name, themselves or through a constant of this file
+    const calls = [...code.matchAll(/\busedAt\(/g)].map(({ index }) => { let open = 0, end = index + 6; do open += { '(': 1, ')': -1 }[code[end++]] ?? 0; while (open); return code.slice(index, end); });
+    const constants = new Map([...code.matchAll(/\bconst (\w+) = (.*)/g)].map(([, name, value]) => [name, value]));
+    const told = (text, deep = 3) => [...modelsIn(text), ...(deep ? [...new Set(text.match(/\w+/g))].flatMap((word) => (constants.has(word) ? told(constants.get(word), deep - 1) : [])) : [])];
+    const its = new Set(calls.flatMap((call) => told(call)));
+    for (const call of calls) code = code.replace(call, '');
+    for (const model of new Set(modelsIn(code))) if (!its.has(model) && !its.has(model.replace(/[^/]*$/, '*'))) untold.push(`${file} ${model}`);
+  }
+  assert.deepEqual(untold.sort(), Object.keys(known));
+});
+
+test('a file that one part needs a mile away and another one right here is one of the near street', () => {
+  const file = 'models/street/a-bench-of-two-parts.glb', { street } = bench();
+  usedAt([file], [[-4700, 2500]], { reach: 300 });
+  assert.equal(street.is(file), false);
+  usedAt([file], 0);
+  assert.equal(street.is(file), true);
+  // so the part that places its things round the camera everywhere has to tell it as well
+  const layer = readFileSync(new URL('../street-furniture-layer.js', import.meta.url), 'utf8');
+  assert.match(layer, /usedAt\(\['models\/street\/' \+ light\], 0\);/);
+});
+
 test('at the first race the dog and the detailed far body wait for the near street: nobody walks a dog there, and few people are near', async () => {
   const { street } = bench();
   let in_ = false;
@@ -140,6 +178,45 @@ test('the rest of the city goes a few files at a time, and not beside a file of 
   assert.equal(street.room, true);
 });
 
+test('a large file of the near street that is still on its way does not hang: nothing goes in front of it', async () => {
+  const { street, clock, line } = bench();
+  line.rate = 1.5e6; // (12 Mbit/s. The start in Golden Gate Park sees the Academy of Sciences, 3.7 MB, and waited for it behind 9 MB of car bodies.)
+  street.finish();
+  let mask, academy;
+  street.track(new Promise((r) => { mask = r; })); street.track(new Promise((r) => { academy = r; }));
+  clock.ms += NEAR_STUCK_MS - 500;
+  mask(); await turn(); // (the line brings something: it works)
+  clock.ms += NEAR_STUCK_MS - 500;
+  assert.equal(street.room, false, 'the last file came less than six seconds ago');
+  academy(); await turn();
+  assert.equal(street.room, true);
+
+  // On a phone line of 3.4 Mbit/s that file alone takes nine seconds.
+  line.rate = 0.425e6;
+  street.track(new Promise(() => {}));
+  clock.ms += 10_000;
+  assert.equal(street.room, false, 'it may still be on its way');
+  clock.ms += 10_001;
+  assert.equal(street.room, true, 'one that never comes holds nothing up for ever');
+  line.rate = 0.01e6;
+  street.track(new Promise(() => {}));
+  clock.ms += NEAR_STUCK_MOST_MS + 1;
+  assert.equal(street.room, true, 'however slow the line is');
+});
+
+test('before the camera stands at the start, its street is the near one, not the Ferry Building\'s', () => {
+  const pier = 'waterfront/deck-surfaces/marine-concrete_albedo.webp', way = [{ x: -4361, z: 4185, heading: Math.PI / 2 }, { x: -4336, z: 4185, heading: Math.PI / 2 }];
+  const is = (viewer) => createNearFirst({ policy, rules, viewer: () => viewer }).is(pier);
+  assert.equal(is({ x: 0, y: 0, z: 0, dx: 0, dz: -1, side: 1 }), true, 'the piers stand beside the place where a camera begins');
+  assert.equal(is(startView(way)), false, 'Market Street is three miles away');
+  const { x, z, dx, dz } = startView(way);
+  assert.deepEqual([x, z, Math.round(dx), Math.round(dz) + 0], [-4361, 4185, 1, 0], 'it looks along its street');
+  assert.deepEqual([startView(null), startView([])], [null, null], 'a visit without a race of its own has no such place');
+  const gate = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(gate, /const eye = \(\) => \(ahead \? null : startView\(globalThis\.__fcAirPhase\?\.way\)\) \?\? viewer\?\.\(\);/);
+  assert.equal(gate.match(/viewer\?\.\(\)/g).length, 1, 'every part of the gate asks the same');
+});
+
 test('what stands behind the player goes first too, but the picture does not wait for it', () => {
   // (he looks north, -z; the picture is as wide as it is far away: 45 degrees to each side)
   const v = { x: 0, y: 4, z: 0, dx: 0, dz: -1, side: 1 };
@@ -178,9 +255,9 @@ test('the picture waits for the files that are still on the line', async () => {
 
 /** A start whose first half minute goes north; the camera behind the car looks that way. */
 function wayBench() {
-  const way = Array.from({ length: 37 }, (_, i) => ({ x: FERRY.x, z: FERRY.z - 25 * i, heading: 0 })), clock = { ms: 0 }, now = { way };
+  const way = Array.from({ length: 37 }, (_, i) => ({ x: FERRY.x, z: FERRY.z - 25 * i, heading: 0 })), clock = { ms: 0 }, now = { way }, line = { rate: 0 };
   const eye = { x: FERRY.x, y: 6, z: FERRY.z + 7, dx: 0, dz: -1, side: 1 };
-  return { way, clock, now, eye, street: createNearFirst({ policy, rules, viewer: () => eye, way: () => now.way, now: () => clock.ms }) };
+  return { way, clock, now, eye, line, street: createNearFirst({ policy, rules, viewer: () => eye, way: () => now.way, rate: () => line.rate, now: () => clock.ms }) };
 }
 const SEDAN = 'models/waterfront-fleet/sedan.lod0.glb', WALKER = 'models/crowd/Male_Adult_04.glb';
 
@@ -200,6 +277,28 @@ test('the full models of the start come before what stands along the way of the 
   assert.deepEqual(turns(), [3, 3, 2, 2, 2, 1, 0, 0]);
   now.way = null;
   assert.deepEqual(turns(), [0, 0, 0, 0, 0, 0, 0, 0], 'where nobody knows the way, nothing has a turn');
+});
+
+test('on a slow line only the near street\'s own files go while the loading picture stands, and it waits for no full model', () => {
+  const { street, line } = wayBench();
+  street.finish();
+  const tile = { first: true, next: 0 }, car = { first: false, next: 3 }, bench = { first: false, next: 2 }, far = { first: false, next: 0 };
+  // Behind the picture; behind it while the way of the first half minute is made; in that half minute; later.
+  const go = () => [{ behind: true }, { behind: true, ahead: true }, { ahead: true }, {}].map((when) => [tile, car, bench, far].filter((turn) => street.lets(turn, when)).length);
+  for (const mbps of [0, 50, 100, Infinity]) { // (0: nobody knows)
+    line.rate = mbps * 1e6 / 8;
+    assert.deepEqual(go(), [2, 3, 3, 4], mbps + ' Mbit/s');
+    assert.equal(street.waitsFull([SEDAN]), 1, mbps + ' Mbit/s: the full models come');
+  }
+  for (const mbps of [3.4, 12, 25]) {
+    line.rate = mbps * 1e6 / 8;
+    assert.deepEqual(go(), [1, 1, 3, 4], mbps + ' Mbit/s');
+    assert.equal(street.waitsFull([SEDAN]), 0, 'it would wait for a file that does not come');
+  }
+  const gate = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(gate, /if \(!street\.lets\(turn, when\)\) break;\n\s+letGo\(turn\);/, 'the gate asks');
+  assert.match(gate, /left: \(\) => street\.left \+ \(street\.slow \? 0 : street\.leftAhead\(/, 'and the loading bar counts no file that does not come');
+  assert.match(gate, /const line = ON \? watchLine\(\) : null;/, 'on a phone and in Safari too, where no file comes before its turn');
 });
 
 test('the picture waits for the full models of the start while they come quickly', async () => {

@@ -28,6 +28,11 @@ export const TREE_MODELS = Object.freeze({
   3: ['broadleaf-upright', 'broadleaf-young'],
   4: ['broadleaf-spreading', 'broadleaf-round'],
 });
+/** The pictures that the trees of a class wear, in color; the relief of each is in <name>-normal.webp. */
+const WORN = Object.freeze({
+  broadleaf: ['leaf-atlas-broadleaf', 'bark-smooth', 'bark-plane', 'bark-furrow', 'bark-lenticel'],
+  conifer: ['leaf-atlas-conifer', 'bark-fibrous', 'bark-plated'],
+});
 /** Tree heights (m) each form suits. A row outside every band of its species uses any form of the species. */
 export const TREE_HEIGHTS = Object.freeze({
   'broadleaf-young': [0, 7], 'broadleaf-upright': [5, 12], 'broadleaf-round': [6, 99], 'broadleaf-spreading': [6, 99], magnolia: [6, 99],
@@ -157,6 +162,12 @@ export function installStreetCrowns(foliage, root, options = {}) {
       const at = metres[name.startsWith('conifer') ? 'conifer' : 'broadleaf'] ?? Infinity, file = MODELS + name;
       usedAt([file + '_lod1.glb', file + '_lod2.glb'], at);
       usedAt([file + '.glb'], at, ownWood(name) ? {} : { reach: FOLIAGE_HERO_M + 2 * FOLIAGE_LEVEL_HOLD_M, light: true });
+    }
+    // A phone has no pictures of whole trees: its trees stand bare until these are in, so they come with the near street. (The photo waits
+    // for the small copies of them, load-time/small-pictures.mjs, and for these only where the copies did not come.) The relief follows.
+    if (metres && !pictures) for (const [kind, names] of Object.entries(WORN)) {
+      usedAt(names.map((name) => `${TEXTURES}${name}.webp`), metres[kind] ?? Infinity);
+      usedAt(names.map((name) => `${TEXTURES}${name}-normal.webp`), metres[kind] ?? Infinity, { light: true });
     }
   });
   const jobs = Object.entries(TREE_MODELS).map(async ([species, names]) => {

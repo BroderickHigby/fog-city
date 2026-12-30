@@ -1,8 +1,10 @@
 // Placement rules of the Panhandle: node --test waterfront/panhandle/panhandle.spec-node.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as T from 'three';
 import { DATA, plantTrees, inPark, curbClearance, pathClearance, stripUV, benches, lamps, bins, COURTS, PLAYGROUND, MONUMENT, TOILETS, SPECIES, pathRibbons, bounds } from './site.mjs';
 import { eucalyptus } from './eucalyptus.mjs';
+import { createPanhandle } from './index.js';
 
 const toLocal = (lat, lon) => [(lon + 122.3937) * 88075.7734, -(lat - 37.7955) * 110992.5853];
 const trees = plantTrees();
@@ -89,4 +91,20 @@ test('the eucalyptus: tall, a clear trunk, foliage high up, and cheap at distanc
     assert.ok(tris(hero) < 9000 && tris(near) < 3500, `${tris(hero)} / ${tris(near)} triangles`);
     assert.deepEqual(eucalyptus(v, 'near', 36).leaves.position, near.leaves.position, 'deterministic');
   }
+});
+
+test('the lanterns stand as soon as they are here: nobody waits for a bin that still comes', async (t) => {
+  const any = new Proxy(function () {}, { get: (_, name) => (name === Symbol.toPrimitive ? () => 0 : any), apply: () => any, set: () => true });
+  globalThis.document = { createElement: () => ({ getContext: () => any }) };
+  t.after(() => { delete globalThis.document; });
+  const asked = [], model = () => { const scene = new T.Group(); scene.add(new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial({ name: 'light' }))); return { scene }; };
+  t.mock.method(globalThis, 'fetch', () => new Promise(() => {}));
+  t.mock.method(T.TextureLoader.prototype, 'load', () => new T.Texture());
+  t.mock.method(T.Loader.prototype, 'loadAsync', (url) => { asked.push(url.split('/').pop()); return /bin|bench-city_lod1/.test(url) ? new Promise(() => {}) : Promise.resolve(model()); });
+  const scene = new T.Scene(), its = createPanhandle(scene, () => 60), eye = new T.Vector3(-5425, 62, 2727); // (the start in Golden Gate Park)
+  for (let i = 0; i < 7; i++) its.update(eye);
+  await new Promise((done) => setTimeout(done));
+  for (const file of ['bench-city', 'litter-bin', 'lamp-marina-lantern']) assert.ok(asked.includes(file + '.glb') && asked.includes(file + '_lod1.glb'), file + ' is asked for at once');
+  const stands = (kind) => its.group.children.filter((m) => m.name === 'Panhandle ' + kind).length;
+  assert.deepEqual([stands('lamp'), stands('bin'), stands('bench')], [2, 0, 0]);
 });

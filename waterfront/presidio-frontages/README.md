@@ -49,7 +49,7 @@ DataSF north wall of `201006.0000173`. `toUV` and `fromUV` convert.
 | File | Role |
 |---|---|
 | `site.mjs` | Data, sources and physics. No three.js. `createPresidioSite`, `curbRoads`, `correctEastBeachStreetDetail`, `correctFrontageStorefronts`. |
-| `view.js` | `createPresidioFrontagesView`: material-batched architecture and canvas-painted textures. Building shells appear within 3 km of East Beach and street details within 1.1 km. |
+| `view.js` | `presidioFrontagesSteps`: material-batched architecture and canvas-painted textures. Building shells appear within 3 km of East Beach and street details within 1.1 km. |
 | `surfaces.json` | Driving surfaces in the coastal `surfaces.json` format, made by `make-surfaces.mjs`. |
 | `presidio-frontages.spec-node.mjs` | Checks on the shipped files and the waterfront's own world. |
 

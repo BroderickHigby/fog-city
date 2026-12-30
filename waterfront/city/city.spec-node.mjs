@@ -94,3 +94,28 @@ test('a record-only tile waits to conform until its height is sampled, once per 
   assert.equal(cache.height(4,5), 2.5);
   assert.equal(samples, 8);
 });
+
+test('the grades of the tiles that houses stand in come in short steps before the first height is asked; asked meanwhile, they come at once', async () => {
+  const side = 51, field = (x0) => ({ x0, z0: 0, nx: side, nz: side, cellSizeM: 10, heights: Array.from({ length: side * side }, (_, k) => ((k + x0) * 7919 % 13) / 10) });
+  const manifest = { tileSizeM: 500, tiles: [0, 1, 2].map((i) => ({ id: `t${i}_0`, collider: `${i}.json` })) }, routeHeight = (x, z) => 1 + Math.sin(x / 40) * Math.cos(z / 60) / 2;
+  const cacheOf = async () => {
+    const cache = new TerrainCache({ manifest, load: async (file) => ({ ground: field(500 * parseInt(file)) }), routeHeight });
+    for (const { id } of manifest.tiles) await cache.ensure(id);
+    return cache;
+  };
+  // (a row of houses in the first tile that reaches over its edge)
+  const houses = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 20, 0, 0, 12, 0, 20], 3)), place = new THREE.Matrix4().makeTranslation(485, 0, 250);
+  const spots = Array.from({ length: 400 }, (_, i) => [(i * 37) % 999, (i * 91) % 499]);
+  const heights = (cache) => spots.map(([x, z]) => cache.height(x, z)), want = heights(await cacheOf());
+  const cache = await cacheOf(), steps = [...cache.fitSteps(houses, place)].length;
+  assert.ok(steps >= 20, `${steps} steps`);
+  assert.deepEqual([...cache.deltas.keys()], ['t0_0', 't1_0'], 'both tiles, and not the third one');
+  assert.deepEqual(heights(cache), want);
+  assert.equal(cache.stats.conformedTiles, 2);
+  assert.deepEqual([...cache.fitSteps(houses, place)], [], 'once is enough');
+  const hasty = await cacheOf(), half = hasty.fitSteps(houses, place);
+  half.next();
+  assert.deepEqual(heights(hasty), want);
+  for (const step of half) assert.equal(step, undefined);
+  assert.deepEqual([heights(hasty), hasty.stats.conformedTiles], [want, 2]);
+});

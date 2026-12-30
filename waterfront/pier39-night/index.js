@@ -5,7 +5,7 @@
 // (src/render/materials.ts), so it is off by day, partly on in fog and at dusk, and full at night.
 //
 //   import { attachPier39Night } from './pier39-night/index.js';
-//   attachPier39Night(scene, { ground, assetRoot: CITY_ASSET_ROOT });   // after createPier39
+//   attachPier39Night(scene, { ground, assetRoot: CITY_ASSET_ROOT });   // after pier39Steps
 //
 // Returns { group, ready, info(), dispose() }.
 import * as T from 'three';
