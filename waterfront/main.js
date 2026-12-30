@@ -1265,6 +1265,8 @@ async function start() {
   /** A page stands over the game (the Menu, the city map, the Career page): a gun gives the mouse back there, and its keys do nothing. */
   const pageUp = () => !$('options').hidden || document.body.classList.contains('career-panel-open') || globalThis.__fogPlayground?.mapOpen?.() === true;
   const keepPeopleApart = params.get('apart') !== '0';
+  /** The groups of people the last tick kept apart (besides the crowd), for the ?perf hook. */
+  let partGroups = [];
   /** The people drawn round `at` that personal-space.mjs keeps apart: the crowd, the residents, the visitors
    * of the parks and the shops, the run club. Riders of buses and trams, people getting out of cars and
    * mission people keep their own places, and so does the fare's passenger (onFare). */
@@ -3364,7 +3366,8 @@ async function start() {
     // (while the empty car rolls it is the car that people get out of the way of, not the driver behind it)
     promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,parkLifeCode ? guests.concat(parkLifeCode.eventVisitors()) : guests,empty && Math.abs(car.speed) > 1 ? null : walking.player);
     // Nobody walks through anybody, nor through a car (promenade/personal-space.mjs; ?apart=0 for a comparison).
-    if (keepPeopleApart) keepApart(peopleToPart(walking.player ?? car, [crossings?.people, lagoonVisitors, shopVisitors, residents, promenade?.state.others]), { cars: carsToPart(walking.player ?? car), blocked: (x, z) => circleBlocked(world, x, z, .2), floor: promenade ? (x, z, p) => promenade.state.surface(x, z, p.base) : null });
+    partGroups = [crossings?.people, lagoonVisitors, shopVisitors, residents, promenade?.state.others];
+    if (keepPeopleApart) keepApart(peopleToPart(walking.player ?? car, partGroups), { cars: carsToPart(walking.player ?? car), blocked: (x, z) => circleBlocked(world, x, z, .2), floor: promenade ? (x, z, p) => promenade.state.surface(x, z, p.base) : null });
     // (a stop the guided driver makes for traffic is given a stop sign's time, taximeter.mjs creditTrafficStop)
     if (!riding && mode === 'tour') fare = creditTrafficStop(fare, waitingFor, car.speed);
     if (!riding) fare = updateFare(
@@ -4084,7 +4087,7 @@ async function start() {
       // (people, waterfront/promenade/personal-space.mjs) everyone the last pass keeps apart near (x, z), and the car
       // outlines they are kept out of: pairs closer than `gap` and people inside a car, for the in-game check.
       peopleApart(x, z, r = 40, gap = .4) {
-        const at = { x, z }, list = peopleToPart(at, [crossings?.people, lagoonVisitors, shopVisitors, (neighborhoodWalkers?.nearby({ x, z }) ?? []).filter(p => p.person), promenade?.state.others]).filter(p => !p.fall && !p.seated && !p.aboard && p.visible !== false && Math.hypot(p.x - x, p.z - z) < r);
+        const at = { x, z }, list = peopleToPart(at, partGroups).filter(p => !p.fall && !p.seated && !p.aboard && p.visible !== false && Math.hypot(p.x - x, p.z - z) < r);
         const cars = carsToPart(at), pairs = [], inside = [];
         for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) { const a = list[i], b = list[j]; if ((a.y === undefined || b.y === undefined || Math.abs(a.y - b.y) < 1.5) && Math.hypot(a.x - b.x, a.z - b.z) < gap) pairs.push([a.id, b.id, +Math.hypot(a.x - b.x, a.z - b.z).toFixed(2)]); }
         for (const p of list) for (const c of cars(p.x, p.z)) { const dx = p.x - c.x, dz = p.z - c.z; const inBox = c.r !== undefined ? Math.hypot(dx, dz) < c.r : Math.abs(dx * Math.sin(c.heading) - dz * Math.cos(c.heading)) < c.hl && Math.abs(dx * Math.cos(c.heading) + dz * Math.sin(c.heading)) < c.hw; if (inBox) inside.push(p.id); }
