@@ -3,7 +3,6 @@
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { center, floor, door, far, near, backDoor, rampEnd } from '../south-waterfront/ferry-hall-plan.mjs';
 import { ferryTransform } from '../south-waterfront/plan.mjs';
-import { isHeld, standHeld } from '../small-talk/hold.mjs';
 
 const ferry = ferryTransform();
 const firstPair = 760565;
@@ -145,7 +144,7 @@ export function createFerryShoppers(world, apronHeight) {
   const grade = meshGroundHeight(world, ferry.x, ferry.z);
   let shoppers, elapsed = 0;
   function reset() { shoppers = null; elapsed = 0; }
-  function step(focus, player, occupied, dt, visible, talk = null) {
+  function step(focus, player, occupied, dt, visible) {
     if (Math.hypot(focus.x - ferry.x, focus.z - ferry.z) > 160 || !(dt > 0)) return;
     shoppers ??= visitors();
     elapsed += dt;
@@ -154,8 +153,7 @@ export function createFerryShoppers(world, apronHeight) {
       : null;
     const depth = (focus.x-ferry.x)*sin + (focus.z-ferry.z)*cos;
     for (const shopper of shoppers) {
-      const held = isHeld(talk, shopper.person.id); // (they talk with the player on foot: small-talk/)
-      if (!held) advance(shopper, shoppers, walker, occupied, dt);
+      advance(shopper, shoppers, walker, occupied, dt);
       // The walls of the cross aisle occlude the wings from the plaza.
       // Leave the near-body and shadow budgets for pedestrians in view.
       if (depth < door && shopper.z >= near && Math.abs(shopper.x) > 7) continue;
@@ -174,7 +172,6 @@ export function createFerryShoppers(world, apronHeight) {
         p.chat = Math.floor((elapsed + pair * 1.7) / half) % 2 === p.id % 2;
       }
       [p.x,p.z] = ferry.toWorld(shopper.x,shopper.z);
-      if (held) standHeld(talk, p, dt);
       if (shopper.z < -7) p.y = apronHeight?.(p.x, p.z) ?? meshGroundHeight(world, p.x, p.z);
       else if (shopper.z > backDoor) {
         const rise = Math.max(0, (rampEnd - shopper.z) / (rampEnd - backDoor));

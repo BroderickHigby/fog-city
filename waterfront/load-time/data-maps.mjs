@@ -45,10 +45,3 @@ export function smallDataMaps(parser) {
     },
   };
 }
-
-/** The plugin that names a model's pictures: `loader.register(modelMaps)`. A computer at Low makes its large ones at half their size, and away
- * from the main thread (air-perf/texture-gate.js reads `fcModel`; the browser ignores it). */
-export const modelMaps = (parser) => ({
-  name: 'FC_model_maps',
-  beforeRoot() { const l = parser.textureLoader; if (l?.isImageBitmapLoader) l.setOptions({ ...l.options, fcModel: true }); },
-});

@@ -25,7 +25,6 @@ the start screen's and the hints at the bottom of the screen read the same list.
 | Career, gigs and relics | I | — |
 | Next chapter | — | D-pad ↓ |
 | Get out | F / tap S | Y |
-| The other button of a mission's result | — | Y |
 | Look back | Hold Q | Hold L3 |
 
 ## In a race
@@ -74,7 +73,6 @@ the start screen's and the hints at the bottom of the screen read the same list.
 | Grab or release | G | LB |
 | Get in a car | F | — |
 | Drive a nearby car | E | — |
-| Talk to somebody near | E | X |
 | Back to the wheel | R | D-pad ↑ |
 
 ## On a smart trainer

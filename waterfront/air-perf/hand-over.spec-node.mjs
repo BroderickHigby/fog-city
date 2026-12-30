@@ -72,29 +72,3 @@ test('trees that change to a better model keep the simpler one until bark and le
   assert.equal(createStandIns(() => sorted++)(model()), false);
   assert.equal(sorted, 1); // (it was there at once: nothing to sort again)
 });
-
-test('with { unseen }: the better body leaves no mark in the pictures that still have the simpler one, then it is seen', (t) => {
-  const before = phase.leftOut; phase.leftOut = createLeftOut(); t.after(() => { phase.leftOut = before; });
-  const standsIn = createStandIns(undefined, { unseen: true }), body = model(), other = body.clone(), part = body.children[0]; // (two bodies of one file share their material)
-  new T.Scene().add(body, other);
-  const marks = (mesh) => { mesh.onBeforeRender(null, null, null, mesh.geometry, mesh.material, null); const m = mesh.material, seen = m.depthFunc !== T.NeverDepth; assert.ok(m.colorWrite && m.depthWrite); /* (with another color mask a Mac builds the program twice) */ mesh.onAfterRender(null, null, null, mesh.geometry, m, null); return seen; };
-  const frame = () => { const both = standsIn(body), seen = marks(part); phase.leftOut.asked(part); phase.leftOut.picture(); return [both, seen, marks(other.children[0])]; };
-  assert.deepEqual([frame(), frame()], [[true, false, true], [true, false, true]]);
-  assert.equal(marks(part), false); // (one more picture of the same step still has the simpler one in it)
-  assert.deepEqual([frame(), frame()], [[false, true, true], [false, true, true]]);
-  assert.equal(Object.hasOwn(part, 'onBeforeRender'), false); // (nothing is left behind)
-  // Somebody farther away is only asked about in every fourth picture: the body waits for that too.
-  const waiting = [], raf = globalThis.requestAnimationFrame; globalThis.requestAnimationFrame = (f) => waiting.push(f); t.after(() => { globalThis.requestAnimationFrame = raf; });
-  const far = model(), leg = far.children[0]; body.parent.add(far);
-  for (let k = 0, both = true; k < 12; k++) {
-    for (const f of waiting.splice(0)) f();
-    if (k % 4 === 0) both = standsIn(far);
-    assert.equal(marks(leg), !both, 'picture ' + k); phase.leftOut.asked(leg); phase.leftOut.picture();
-  }
-  // Nobody asks any more: it is not left without a mark for good.
-  const last = model(), arm = last.children[0]; body.parent.add(last); standsIn(last);
-  for (let k = 0; k < 30; k++) { for (const f of waiting.splice(0)) f(); phase.leftOut.asked(arm); phase.leftOut.picture(); }
-  assert.equal(marks(arm), true);
-  phase.leftOut = undefined;
-  const alone = model(); assert.equal(createStandIns(undefined, { unseen: true })(alone), false); assert.equal(marks(alone.children[0]), true);
-});

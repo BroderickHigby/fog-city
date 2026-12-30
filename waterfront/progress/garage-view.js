@@ -8,7 +8,6 @@ import * as T from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { PAINTS, HORNS, UPGRADES, CARS, TAXI, FOSCHIA, itemOf, priceText, earnText } from './catalog.mjs';
 import { applyPaint } from './apply-loadout.js';
-import { createTurntableCar, forTurntable, ownCar } from './turntable-car.mjs';
 import { fitHeadlight } from '../taxi-lighting/lens.js';
 import { hornPicture, hornSamples } from './horns.mjs';
 import { renderClosed, actionFor, nextLine, shopClosed } from './shop-view.js';
@@ -212,7 +211,7 @@ function createTurntable(canvas) {
   return {
     renderer,
     setModel(root) {
-      if (model) table.remove(model);
+      if (model) { table.remove(model); model.traverse((o) => { if (o.isMesh && o.userData.pgOwn) { o.geometry.dispose?.(); } }); }
       model = root;
       if (!root) return;
       const box = new T.Box3().setFromObject(root), c = box.getCenter(new T.Vector3());
@@ -237,18 +236,18 @@ function createTurntable(canvas) {
 }
 
 // ------------------------------------------------------------------------------- model loading
-let ownLoader = null;
-/** A car for the turntable: a copy of its own (turntable-car.mjs), whatever drives in the streets. */
-export async function loadCarModel(id, renderer) {
-  const { createGltfLoader } = await import('../../src/render/gltf-loader.ts');
-  const loader = (ownLoader ??= createGltfLoader(renderer).register(forTurntable));
+let loaderPromise = null;
+async function loadCarModel(id, renderer) {
   if (['taxi', 'taxi-sedan', 'foschia-spider', 'riptide-spider', 'longshore-roadster'].includes(id)) {
-    const [vehicle, open, closed] = await Promise.all([
-      import('../vehicle.js'), import('../assets/cab/cab-cross-open-web.glb?url'), import('../assets/cab/cab.glb?url')]);
+    const [{ createGltfLoader }, vehicle, open, closed] = await Promise.all([
+      import('../../src/render/gltf-loader.ts'), import('../vehicle.js'),
+      import('../assets/cab/cab-cross-open-web.glb?url'), import('../assets/cab/cab.glb?url')]);
+    loaderPromise ??= Promise.resolve(createGltfLoader(renderer));
+    const loader = await loaderPromise;
     const openTop = new URLSearchParams(globalThis.location?.search ?? '').get('cab') !== 'sedan';
     const url = id === 'taxi' ? (openTop ? open.default : closed.default) : id === 'taxi-sedan' ? closed.default : vehicle.SPORTS_RIDES[id].url;
     const gltf = await loader.loadAsync(url);
-    const root = gltf.scene, car = ownCar(root);
+    const root = gltf.scene;
     const bulbs = root.getObjectByName('cab')?.userData.lampPoints?.headBulbs;
     root.traverse((o) => {
       if (!o.isMesh) return;
@@ -256,13 +255,15 @@ export async function loadCarModel(id, renderer) {
       if (o.material?.name === 'glass') { o.material.transparent = true; o.material.opacity = .3; o.material.depthWrite = false; }
       if (o.material?.name === 'paint' && 'clearcoat' in o.material) { o.material.clearcoat = .87; o.material.clearcoatRoughness = .12; o.material.roughness = .29; o.material.metalness = .16; Object.assign(o.material, vehicle.SPORTS_RIDES[id]?.paint?.finish); }
     });
-    return car;
+    return root;
   }
-  const { ownVehicleFamily } = await import('../family-models.js');
-  const car = ownCar(await ownVehicleFamily(id, loader)), { root } = car;
+  const { vehicleFamilyTiers } = await import('../family-models.js');
+  const { near } = await vehicleFamilyTiers(id);
+  const root = near.clone(true);
   root.position.set(0, 0, 0); root.rotation.set(0, 0, 0);
-  root.traverse((o) => { if (o.isMesh && o.material.name === 'paint') o.material.roughness = .36; });
-  return car;
+  // (its own materials: the street's fleet shares the originals)
+  root.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); if (o.material.name === 'paint') o.material.roughness = .36; } });
+  return root;
 }
 
 // ------------------------------------------------------------------------------- the garage
@@ -305,7 +306,7 @@ export function createGarage(ctx0) {
   document.body.append(root);
 
   let tab = 'paint', selected = null, viewCar = playerCar(), preview = null, table = null, raf = 0, last = 0, toast = null, toastUntil = 0;
-  let openSince = 0;
+  let loadToken = 0, shownKey = null, loadedModel = null, openSince = 0;
   const state = { buys: 0, previews: 0, opened: 0 };
   const inUse = playerCar(), own = (id) => PLAYER_CARS.includes(id); // (a new choice starts the page again)
   const data = () => ctx.store.get();
@@ -504,14 +505,29 @@ export function createGarage(ctx0) {
   }
 
   // ---- the turntable: the car on view in the paint on view
-  const standing = createTurntableCar({
-    load: (id) => loadCarModel(id === 'taxi' ? 'taxi' : itemOf('car', id).model, table.renderer),
-    put: (model) => table.setModel(model),
-    coatOf: (id) => (own(id) ? (preview ?? chosenOf('paint')) : null),
-    paint: (model, id, coat) => { if (own(id)) applyPaint(model, coat); else applyPaint(model, null, itemOf('car', id).paint); },
-    say: (what) => { loading.hidden = !what; loading.textContent = what === 'failed' ? 'This car did not load. Choose it again.' : 'Loading car…'; },
-  });
-  function showCar() { if (table) standing.show(viewCar); }
+  async function showCar() {
+    if (!table) return;
+    const paint = own(viewCar) ? (preview ?? chosenOf('paint')) : null;
+    const key = viewCar + '|' + paint;
+    if (key === shownKey) return;
+    if (loadedModel?.id === viewCar) { paintModel(loadedModel.root, viewCar, paint); shownKey = key; return; }
+    const token = ++loadToken;
+    loading.hidden = false;
+    try {
+      const model = viewCar === 'taxi' ? 'taxi' : itemOf('car', viewCar).model;
+      const rootModel = await loadCarModel(model, table.renderer);
+      if (token !== loadToken || !table) return;
+      loadedModel = { id: viewCar, root: rootModel };
+      paintModel(rootModel, viewCar, paint);
+      table.setModel(rootModel);
+      shownKey = key;
+    } catch (error) { console.warn('[garage] car model', error); }
+    finally { if (token === loadToken) loading.hidden = true; }
+  }
+  function paintModel(rootModel, carId, paint) {
+    if (own(carId)) applyPaint(rootModel, paint);
+    else applyPaint(rootModel, null, itemOf('car', carId).paint);
+  }
 
   function loop(now) {
     raf = requestAnimationFrame(loop);
@@ -580,8 +596,7 @@ export function createGarage(ctx0) {
     removeEventListener('keyup', onKeyUp, true);
     padHold.release();
     // (the turntable's renderer goes: one draw of it at a time, none while closed)
-    standing.empty();
-    table?.dispose(); table = null;
+    table?.dispose(); table = null; loadedModel = null; shownKey = null; loadToken++;
     preview = null;
     ctx.changed?.();
     document.getElementById('world')?.focus?.({ preventScroll: true });
@@ -591,7 +606,7 @@ export function createGarage(ctx0) {
     open: openAt, close,
     isOpen: () => !root.hidden,
     setContext(next) { ctx = next; },
-    info: () => ({ open: !root.hidden, tab, selected, preview, viewCar, loaded: Boolean(standing.shown()), shown: standing.shown(), items: menuItems(root).length,
+    info: () => ({ open: !root.hidden, tab, selected, preview, viewCar, loaded: Boolean(loadedModel), shown: shownKey, items: menuItems(root).length,
       turntable: table?.info() ?? null, closed: shopClosed(balance(), data().settings), ...state }),
   };
 }

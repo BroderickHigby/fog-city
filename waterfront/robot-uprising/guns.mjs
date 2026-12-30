@@ -38,7 +38,7 @@ export const shotOf = (gun, k = 0) => gun.shots?.[k % gun.shots.length] ?? gun;
  * itself from the spare (at: 0..1 through the change, or null). Nothing comes back by itself: fill() is a pack (or a new start). */
 export function createCell(gun) {
   const all = gun.cell ? gun.cell * gun.cells : Infinity;
-  let left = gun.cell ?? Infinity, store = all - left, t = null, out = 0, changes = 0;
+  let left = gun.cell ?? Infinity, store = all - left, t = null, out = 0;
   return {
     get left() { return left; }, get share() { return gun.cell ? left / gun.cell : 1; }, get at() { return t === null ? null : t / gun.reload; },
     /** Whole shots in the spare magazines. */
@@ -47,8 +47,6 @@ export function createCell(gun) {
     get charge() { return gun.cell ? Math.min(1, (left + store) / all) : 1; },
     /** Nothing in the magazine and nothing spare. */
     get dry() { return Boolean(gun.cell) && left < 1 && store < 1; },
-    /** How many magazines went in, to the end. */
-    get changes() { return changes; },
     ready: () => t === null && left >= 1,
     /** (a shot that takes more than is left takes that) */
     spend(n = 1) { if (gun.cell && (left = Math.max(0, left - n)) < 1) { store += left; left = 0; out = 0; } },
@@ -57,21 +55,8 @@ export function createCell(gun) {
     step(dt) {
       if (!gun.cell) return;
       if (t === null) { if (left < 1 && (out += dt) >= gun.empty && store >= 1) t = 0; return; }
-      if ((t += dt) >= gun.reload) { t = null; changes++; const n = Math.min(gun.cell - left, Math.floor(store)); left += n; store -= n; }
+      if ((t += dt) >= gun.reload) { t = null; const n = Math.min(gun.cell - left, Math.floor(store)); left += n; store -= n; }
     },
-  };
-}
-
-/** Watches the gun in his hand: look(gun, its cell) says 'starts' when a magazine goes in now and 'done' when it is in. Neither when he takes another gun in the
- * middle of it, or when a pack fills the gun. */
-export function createDrumWatch() {
-  let of = null, before = 0;
-  return (gun, cell) => {
-    if (of !== gun) of = null;
-    if (!gun?.cell) return null;
-    if (cell.at !== null) { if (of) return null; of = gun; before = cell.changes; return 'starts'; }
-    if (!of) return null;
-    of = null; return cell.changes > before ? 'done' : null;
   };
 }
 

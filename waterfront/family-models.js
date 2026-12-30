@@ -64,15 +64,6 @@ function optionalFamily(id, file) {
   return optional.get(url);
 }
 /**
- * The near body of a family (a phone's: the middle one) read anew by the loader of a view with a renderer of its own, the garage. The bodies
- * above share their pictures with every such car in the streets, and the page closes a picture once the city's renderer has it.
- */
-export async function ownVehicleFamily(id, own) {
-  const [near, mid] = FLEET_TIER_FILES, load = (file) => own.loadAsync(CITY_ASSET_ROOT + 'models/waterfront-fleet/' + id + file);
-  const gltf = pageQuality.handheld || !familiesWithTierFiles.has(id) ? await load(mid) : await load(near).catch(() => load(mid));
-  return gltf.scene.getObjectByName(id) ?? gltf.scene;
-}
-/**
  * The distant mesh of a family (an electric car's is its donor's). A missing grid
  * file or family uses the usual distant mesh, then the middle.
  */

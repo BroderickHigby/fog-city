@@ -55,19 +55,6 @@ export const cardPad = ({ a = false, b = false, driving = false }) => ({ start: 
  */
 export const padUp = ({ kinds = false, asked = false, gears = false } = {}) => asked ? 'reset' : kinds ? 'shot' : gears ? 'gear' : 'reset';
 
-/**
- * X calls a rider only when nothing else takes it first: the gun (one is out, or X pulls one on Robot night) or an offer on the
- * street. The button on the screen names X by the same rule: "Find a fare · X" would lie while X pulls the gun.
- */
-export const padXCallsRider = ({ gun = false, offer = false } = {}) => !gun && !offer;
-
-/**
- * Y under a mission's result: 'second' presses its other button ("Again" beside "Next: ..."), from a slow car only, as A its big one;
- * 'wait' is the same press from a car that still drives: it does nothing, and nobody gets out under the card. null: there is no other
- * button (`second`), or A or B came with it, and Y is not the card's.
- */
-export const cardY = ({ a = false, b = false, y = false, driving = false, second = false } = {}) => !y || a || b || !second ? null : driving ? 'wait' : 'second';
-
 /** Under this speed (m/s, 3 mph) a race lets the player out beside a car that can be taken; faster than that Y is the rocket. */
 export const RACE_DOOR = 1.35;
 /**

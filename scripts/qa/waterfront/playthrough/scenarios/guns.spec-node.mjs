@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAim } from '../../../../../waterfront/robot-uprising/aim.js';
-import { betterGun, finger, fromSeat, harmed, mark, mouseMoves, needsPack, only, scenarios, stickFor, taps, toRobot } from './guns.mjs';
+import { finger, fromSeat, harmed, mark, mouseMoves, only, scenarios, stickFor, taps, toRobot } from './guns.mjs';
 
 const near = (a, b, by = 1e-6) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
 /** The game's own sight, on a page of nothing: `send(type, event)` is what the browser would tell it. */
@@ -35,27 +35,9 @@ test('the mouse brings the game\'s own sight onto the robot, in moves that the g
     for (const p of mouseMoves(at, [1280, 720], want)) { s.send('pointermove', { movementX: p[0] - at[0], movementY: p[1] - at[1] }); at = p; }
     near(s.aim.yaw, want.turn, .003); near(s.aim.pitch, want.tilt, .003);
   }
+  // (at the edge of the window the hand starts again from the middle)
+  assert.deepEqual(mouseMoves([1250, 360], [1280, 720], { turn: .5, tilt: 0 }), [[640, 360]]);
   assert.deepEqual(mouseMoves([640, 360], [1280, 720], { turn: 0, tilt: 0 }), []);
-});
-
-// (issue 417, seen 2026-12-30: GitHub's machines play in a window of 480 x 300. At its edge the hand went back to the middle, and the game
-// took that for a turn the other way: a robot more than 28 degrees to the side was never reached, and wave 4 took 238 s there, 26 s here)
-test('in a small window, too, the hand turns the sight right round, and up and down', () => {
-  for (const size of [[1280, 720], [480, 300], [480, 260], [320, 200]]) for (const want of [{ turn: 3.1, tilt: 0 }, { turn: -3.1, tilt: .3 }, { turn: 1.2, tilt: -.6 }, { turn: -.5, tilt: .7 }]) {
-    const s = sight();
-    let at = [size[0] / 2, size[1] / 2], looks = 0;
-    const left = () => ({ turn: want.turn - s.aim.yaw, tilt: want.tilt - s.aim.pitch });
-    for (; looks < 12 && Math.hypot(left().turn, left().tilt) > .004; looks++) {
-      const was = Math.hypot(left().turn, left().tilt);
-      for (const p of mouseMoves(at, size, left())) {
-        assert.ok(p[0] >= 10 && p[0] <= size[0] - 10 && p[1] >= 10 && p[1] <= size[1] - 10, `${p} is not in a window of ${size}`);
-        s.send('pointermove', { movementX: p[0] - at[0], movementY: p[1] - at[1] }); at = p;
-      }
-      assert.ok(Math.hypot(left().turn, left().tilt) < was, `a look at ${JSON.stringify(want)} in ${size} brought nothing: ${JSON.stringify(left())} left`);
-    }
-    // (a look is a picture, a tenth of a second: half a turn in half a second)
-    assert.ok(looks <= 5, `${looks} looks for ${JSON.stringify(want)} in a window of ${size}`);
-  }
 });
 
 test('the right stick brings the game\'s own sight onto the robot in the time that it is held', () => {
@@ -105,32 +87,4 @@ test('a careful hand stays with its robot while it stands, also when another one
   assert.equal(only(near, 1).id, 1); assert.equal(mark(near, 1).id, 2); assert.equal(only(near, 9).id, 2); assert.equal(only([], 1), null);
   // (it shoots at that robot alone, and sees one shot land before the next)
   assert.ok(taps({ target: 1, t: 8 }, 1, -9)); assert.ok(!taps({ target: 2, t: 8 }, 1, -9)); assert.ok(!taps({ target: 1, t: 8 }, 1, 7.9)); assert.ok(taps({ target: 1, t: 8 }, 1, 7.8)); assert.ok(!taps({ target: undefined, t: 8 }, undefined, -9));
-});
-
-test('with an empty battery he takes the shotgun, and the ray gun again when it is half full', () => {
-  const v = (gun, charge, o) => ({ gun, charge, reloading: false, ...o });
-  assert.equal(betterGun(v('ray', 1)), null);
-  assert.equal(betterGun(v('ray', .2)), null);
-  assert.equal(betterGun(v('ray', .02))?.id, 'shotgun');
-  assert.equal(betterGun(v('shotgun', .02)), null); // (a second later: he does not change to and fro)
-  assert.equal(betterGun(v('shotgun', .3)), null);
-  assert.equal(betterGun(v('shotgun', .55))?.id, 'ray');
-  assert.equal(betterGun(v('pistol', .02)), null); // (a gun that somebody chose stays)
-  assert.equal(betterGun(v(null, .02)), null);
-});
-
-test('with limited ammo he takes the next gun that has a shot left, goes for a blue pack when none has, and takes the ray gun again after it', () => {
-  const v = (gun, charge, left, spare, pause = false) => ({ gun, charge, pause, ammo: { left, spare } });
-  assert.equal(betterGun(v('ray', .05, 4, 0))?.id, 'shotgun');
-  assert.equal(betterGun(v('shotgun', .05, 2, 0)), null);
-  assert.equal(betterGun(v('shotgun', .05, 0, 6)), null); // (a magazine goes in)
-  assert.equal(betterGun(v('shotgun', .05, 0, 0))?.id, 'pistol');
-  assert.equal(betterGun(v('pistol', .05, 0, 0)), null);
-  assert.equal(betterGun(v('pistol', 1, 12, 36))?.id, 'ray');
-  assert.equal(needsPack(v('pistol', .05, 0, 0)), true);
-  assert.equal(needsPack(v('shotgun', .05, 0, 0)), false); // (the pistol first)
-  assert.equal(needsPack(v('ray', .3, 9, 18)), false);
-  assert.equal(needsPack(v('ray', .3, 9, 18, true)), true); // (in the pause he fills up)
-  assert.equal(needsPack(v('ray', .9, 9, 72, true)), false);
-  assert.equal(needsPack({ gun: 'shotgun', charge: .02, pause: true }), false); // (a game without limited ammo)
 });

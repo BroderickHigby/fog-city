@@ -147,7 +147,7 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   gain.gain.value = MUSIC_LEVEL;
   context.createMediaElementSource(native).connect(gain);
   // (a line from Dax or the street: the music steps back, on a gain of its own; `trim` brings the song on air to the others' level)
-  const step = context.createGain(), trim = context.createGain(), street = context.createGain();
+  const step = context.createGain(), trim = context.createGain();
   let stepped = false;
   function duck(on) {
     if (stepped === Boolean(on)) return;
@@ -163,15 +163,13 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     step.gain.setTargetAtTime(1 - depth, at, .015);
     step.gain.setTargetAtTime(1, at + seconds, .22);
   }
-  /** Live music in the street (street-music/): Bay FM keeps `share` (0..1) of its level, on a gain of its own. */
-  const giveWay = share => street.gain.setTargetAtTime(share, context.currentTime, .05);
   native.preload = 'none';
   // (In the apps the song's file is on the device already. ?memorySong=0: Safari's own player loads all of it at the press.)
   const memorySong = /^http/.test(location.protocol) && new URLSearchParams(location.search).get('memorySong') !== '0';
   // A muted link overrides the saved station for this launch only.
   let enabled = !startMuted && remembered('bayFmOn', musicByDefault);
   let index = firstSong(broadcasts.map(([title]) => title)), hostOn = remembered('bayFmVoice', true), blocked = false;
-  gain.connect(step).connect(street).connect(trim).connect(bus);
+  gain.connect(step).connect(trim).connect(bus);
   trim.gain.value = broadcasts[index][2] ?? 1;
   // Every new game starts with another song (owner, 2026-12-24). Next and ended still advance the live session.
   // The built-in voice only for testing (?robotVoice=1); Chrome loads its voice list on the first request.
@@ -306,5 +304,5 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   // Use playback, not the saved station switch. A blocked song leaves the car alone, and so does one that
   // stalls; the short silence before a song and between two songs still counts as music.
   const audible = () => songGap.heard({ on: enabled && !held, playing: playing && !player.paused, blocked }) || host.audible();
-  return { duck, dip, giveWay, onAir: host.onAir, hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel, audible };
+  return { duck, dip, onAir: host.onAir, hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel, audible };
 }

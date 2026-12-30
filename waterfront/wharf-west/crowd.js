@@ -50,35 +50,45 @@ export function addCrowd(parent, ground) {
   const crowd = createNearCrowd(parent, figures), phones = bodiesHere() ? createPhones(parent, 8) : null;
   if (phones) for (const p of plan) if (p.photo) p.entry.after = (e, joints) => phones.put(e, joints);
   const span = STREET.east - STREET.west;
-  let t0 = null, drawn = 0, last = null, api = null;
+  let lastFrame = -1, t0 = null, drawn = 0, last = null, api = null;
   function draw(eye, seconds, camera = null, dt = 0) {
     const here = [];
     for (const p of plan) {
-      const off = p.off, x = p.kind === 'walk' ? STREET.west + ((p.x0 - STREET.west + p.dir * p.speed * seconds) % span + span) % span : p.x;
-      const [wx, wz, east] = streetPoint(x, off);
-      if (Math.hypot(wx - eye.x, wz - eye.z) > LIVE_M) continue;
-      let heading, pose;
+      let x, off, heading, pose;
       if (p.kind === 'walk') {
+        const run = ((p.x0 - STREET.west + p.dir * p.speed * seconds) % span + span) % span;
+        x = STREET.west + run; off = p.off;
+        const [, , east] = streetPoint(x, off);
         heading = p.dir > 0 ? east : east + Math.PI;
         pose = walk(p.d, seconds * p.speed / (.58 * p.d.H / 1.72) / 2 + rand(p.seed, 9));
       } else {
-        heading = p.sign ? Math.atan2(SIGN.x - wx, -(SIGN.z - wz)) : east - Math.PI / 2 + p.face;
+        x = p.x; off = p.off;
+        const [, , east] = streetPoint(x, off);
+        if (p.sign) {
+          const [sx, sz] = streetPoint(x, off);
+          heading = Math.atan2(SIGN.x - sx, -(SIGN.z - sz));
+        } else heading = east - Math.PI / 2 + p.face;
         pose = alive(stand(p.d), seconds, p.seed);
         if (p.photo && phones) Object.assign(pose, photoArms(p.d, seconds, p.seed));
         else if (p.photo) pose.handR = side(1, .05 * p.d.H, .18 * p.d.H, -.32 * p.d.H), pose.handL = side(-1, .05 * p.d.H, .18 * p.d.H, -.32 * p.d.H);
       }
+      const [wx, wz] = streetPoint(x, off);
+      if (Math.hypot(wx - eye.x, wz - eye.z) > LIVE_M) continue;
       here.push(Object.assign(p.entry, {wx, wy: (api?.floor?.(wx, wz) ?? ground(wx, wz)) + LIFT, wz, wh: heading, pose}));
     }
     drawn = here.length;
     phones?.begin();
     crowd.draw(here, camera, dt);
     phones?.end();
+    figures.m.head.mesh.visible = true;
   }
-  // One step for each picture, before it is drawn (main.js). It used to run while the heads were drawn: the other parts were
-  // on the graphics card already, and for a picture somebody had no hair or stood there twice.
-  const v = new Vector3(), onFrame = [];
-  function update(camera) {
-    if (!camera?.isPerspectiveCamera) return;
+  // One update per rendered frame from the head mesh, which Figures never culls. It stays visible
+  // (an empty instance count draws nothing) so the hook keeps running when nobody is near.
+  const hook = figures.m.head.mesh, v = new Vector3(), onFrame = [];
+  hook.onBeforeRender = (renderer, scene, camera) => {
+    const frame = renderer.info.render.frame;
+    if (frame === lastFrame || !camera?.isPerspectiveCamera) return;
+    lastFrame = frame;
     camera.getWorldPosition(v);
     // The game's own clock when it hands one over (api.clock): the walkers then stand still under a
     // held or paused game clock, and two loads place them alike. Before that, page time from the first frame.
@@ -92,10 +102,11 @@ export function addCrowd(parent, ground) {
     draw(v, seconds, camera, last === null ? 0 : Math.max(0, Math.min(.5, seconds - last)));
     last = seconds;
     for (const fn of onFrame) fn();
-  }
+    hook.visible = true;
+  };
   // (api.floor(x, z): the paving's height where it stands above the ground, from main.js.)
   // Draw once at the origin of the street so a first frame has bodies in place.
   draw({x: -1960, y: 0, z: -1410}, 0);
-  api = {figures, crowd, plan, count: () => drawn, draw, update, onFrame, clock: null, floor: null};
+  api = {figures, crowd, plan, count: () => drawn, draw, onFrame, clock: null, floor: null};
   return api;
 }

@@ -2,8 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { StepFailed } from '../session.mjs';
-import { HAND } from '../bot-core.mjs';
-import { answerCard, askOnce, askRider, shiftCard, shiftEnd, shiftEnded } from './fares.mjs';
+import { answerCard, shiftCard, shiftEnd, shiftEnded } from './fares.mjs';
 
 const view = ({ card = null, total = null, shift = {}, fare = null, speed = 0, mode = 'driver', cents = 0, rides = 0 } = {}) => ({
   mode, car: { speed }, fare: { target: fare }, earnings: { cents, rides },
@@ -65,38 +64,4 @@ test('a card that makes way for a booked rider is no fault; one with no button, 
   const covered = async () => { throw new StepFailed('The tap lands on #radio'); };
   await assert.rejects(answerCard(session([view({ card: CARD })]), covered), /lands on #radio/);
   await answerCard(session([view({ fare: { x: 1, z: 2 } }), view()]), covered);
-});
-
-/** A page with the two lines that offer something (null: not there; `seen` false: the caption of somebody who talks hides their column), and a pad. */
-function pad(lines) {
-  const s = { taps: [], seconds: 0, eval: async (fn) => fn(), tap: async (button) => { s.taps.push(button); }, pass: async (n) => { s.seconds += n; } };
-  const node = (o) => o && { getClientRects: () => [{}], checkVisibility: () => o.seen };
-  globalThis.document = { getElementById: (id) => node(lines(s.seconds)[id] ?? null) };
-  return s;
-}
-const MISSION = 'mission-offer', CHALLENGE = 'pg-offer';
-
-test('X calls a rider while a mission waits unseen behind a caption, and is the mission\'s while the player can read it', async (t) => {
-  t.after(() => { delete globalThis.document; });
-  for (const [what, lines, presses] of [
-    ['nothing is on offer', {}, true],
-    ['a mission stands there', { [MISSION]: { seen: true } }, false],
-    // (a narrow window, 480 x 300 on the robots' machines: its seconds stand still, and no press came in 20 s of waiting)
-    ['a mission waits behind a caption', { [MISSION]: { seen: false } }, true],
-    ['a challenge has X from its first moment on, seen or not', { [CHALLENGE]: { seen: false } }, false],
-  ]) {
-    const s = pad(() => lines);
-    assert.equal(await askRider(s), presses, what);
-    assert.deepEqual(s.taps, presses ? [HAND.fare] : [], what);
-  }
-});
-
-test('one press for a rider: it waits until the offer has gone, also when that takes longer than a mission\'s 14 seconds, and says when it gave up', async (t) => {
-  t.after(() => { delete globalThis.document; });
-  const late = pad((now) => (now < 27 ? { [MISSION]: { seen: true } } : {}));
-  assert.equal(await askOnce(late), true);
-  assert.deepEqual([late.taps, late.seconds], [[HAND.fare], 27]);
-  const never = pad(() => ({ [CHALLENGE]: { seen: true } }));
-  assert.equal(await askOnce(never), false, 'no press');
-  assert.deepEqual(never.taps, []);
 });

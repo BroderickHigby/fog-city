@@ -2,8 +2,7 @@
 // The controller's buttons as the owner asked for them on 2026-12-25 (GitHub issue 518).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { PAD, RACE_DOOR, cardPad, cardTakes, cardY, drivesOn, padBoost, padDrift, padHorn, padPedals, padUp, padXCallsRider, padY } from './pad-buttons.mjs';
+import { PAD, RACE_DOOR, cardPad, cardTakes, drivesOn, padBoost, padDrift, padHorn, padPedals, padUp, padY } from './pad-buttons.mjs';
 
 const pad = (...held) => ({ axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: held.includes(i), value: Number(held.includes(i)) })) });
 
@@ -72,36 +71,6 @@ test('in a race Y is the rocket, and the door only for a car at rest beside one 
   assert.equal(padY({ locked: true, rockets: true, canLeave: true, speed: RACE_DOOR + 1 }), 'rocket');
   assert.equal(padY({ locked: true, rockets: true, canLeave: true, speed: 0 }), 'door');
   assert.equal(padY({ locked: true, speed: 0 }), 'locked', 'no rockets in this race: the notice says why nobody gets out');
-});
-
-test('X calls a rider only when nothing else takes it first: a gun, one that X pulls on Robot night, or an offer on the screen', async () => {
-  assert.equal(padXCallsRider(), true);
-  assert.equal(padXCallsRider({ gun: true }), false, 'X changes the drum of a gun that is out, and pulls one on Robot night');
-  assert.equal(padXCallsRider({ offer: true }), false, 'X takes the offer');
-  // The press and the name on the screen's button follow the same rule: "Find a fare · X" stands there only while X finds one.
-  const src = await readFile(new URL('./main.js', import.meta.url), 'utf8');
-  assert.equal(src.match(/padXCallsRider\(\{ gun: [^}]*gunplay\?\.wantsX/g)?.length, 2);
-  // The words on the rider's button, as main.js decides them: also with a rider aboard ("Let rider out"), who frees no X for a gun that is out.
-  const rule = src.match(/const xForRider = (\(\) => \{[^\n]*\});/)[1];
-  const names = ({ armed = false, wantsX = false, offering = false, here = false, free = true } = {}) => new Function('gunplay', 'canRequestRider', 'padXCallsRider', 'globalThis', `return Boolean((${rule})())`)(
-    { armed, wantsX }, () => free, padXCallsRider, { __fogLoops: { offering: () => offering, here: () => here } });
-  assert.equal(names(), true);
-  assert.equal(names({ armed: true, wantsX: true, free: false }), false, 'a gun is out: X is its drum, also with a rider aboard');
-  assert.equal(names({ wantsX: true }), false, 'Robot night: X pulls the gun');
-  assert.equal(names({ offering: true }), false, 'an offer on the screen takes X');
-  assert.equal(names({ here: true }), false, 'at an offer that waits for somebody who talks X calls nobody');
-  assert.equal(names({ here: true, free: false }), true, 'with a rider aboard no offer waits: X lets them out');
-  assert.match(src, /hailButton\.textContent = [^\n]*!xForRider\(\) \? does : withKey\(does, 'E'\);/);
-});
-
-test('Y under a mission\'s result is its other button from a slow car, nothing from one that drives, and the door where there is none', () => {
-  assert.equal(cardY({ y: true, second: true }), 'second');
-  assert.equal(cardY({ y: true, second: true, driving: true }), 'wait', 'nobody gets out of a rolling car under the card');
-  assert.equal(cardY({ y: true }), null, 'one button only, or no card: Y stays the door');
-  assert.equal(cardY({ y: true, driving: true }), null);
-  assert.equal(cardY({ second: true }), null, 'no press');
-  assert.equal(cardY({ y: true, a: true, second: true }), null, 'A is the big button and counts');
-  assert.equal(cardY({ y: true, b: true, second: true }), null, 'B closes');
 });
 
 test('up on the D-pad puts the car back; with the ray gun out it changes the shot, until the screen asks for the reset', () => {

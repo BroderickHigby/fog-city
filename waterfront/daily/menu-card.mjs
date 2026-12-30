@@ -13,12 +13,3 @@ export function menuCardKey(d) {
 export function focusIndexAfter(oldIndex, newCount) {
   return Number.isInteger(oldIndex) && oldIndex >= 0 && newCount > 0 ? Math.min(oldIndex, newCount - 1) : -1;
 }
-
-/**
- * Where an arrow key moves the focus inside the card: right and left go between its two buttons, which stand side by side. Up and down
- * are the start menu's own: they go through all its items (menu-clean/index.js). Until 2026-12-29 the card kept them too, and neither
- * the keys nor a controller got past it in the menu's More view (issue 772).
- */
-export function cardStep(key) {
-  return key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : 0;
-}

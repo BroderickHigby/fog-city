@@ -3,7 +3,7 @@
 // through the game's sound bus, so the mute key silences it; each sound has an earshot and is
 // silent beyond it, on foot or in a car.
 import { playEffect, rollingEffect } from '../sound-bank.mjs';
-import { bellDistance, earshotGain } from './audio-rules.mjs';
+import { earshotGain } from './audio-rules.mjs';
 
 export function createCableAudio(ctx, bus) {
   // The cable hum: low partials and filtered noise, one looped voice for the whole line.
@@ -77,7 +77,7 @@ export function createCableAudio(ctx, bus) {
       for (const ev of events) {
         const d = Math.hypot(ev.x - listener.x, (ev.y ?? 0) - (listener.y ?? 0), ev.z - listener.z);
         if (ev.kind === 'bell') {
-          const g = earshotGain('bell', bellDistance(ev, d, aboard));
+          const g = earshotGain('bell', ev.player || aboard ? Math.min(d, 6) : d);
           if (g <= 0) continue;
           for (let k = 0; k < Math.min(4, ev.count ?? 2); k++) strike(k * 0.32, 0.3 * g);
           bells++;

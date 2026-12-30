@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
-import { compactCrowdAvatar, onlyRead } from '../../src/render/crowd-avatar-compact.ts';
+import { compactCrowdAvatar } from '../../src/render/crowd-avatar-compact.ts';
 import { HAIR_ALPHA_CUT } from '../../src/render/player-body.ts';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -103,7 +103,7 @@ export const runClip=clips=>clips.find(c=>c.name==='run')??clips[0];
 export function createRunClub(scene,ground,socialSeed,knocks=null) {
   const social=createGreenVisitors(scene,ground,socialSeed);
   const group=new T.Group();group.name='Marina Run Club';scene.add(group);
-  const actors=[], models=new Map(), loader=createGltfLoader().register(onlyRead);
+  const actors=[], models=new Map(), loader=createGltfLoader();
   // What the player's car does to them is promenade/tumble.mjs: a fall, or a step aside.
   const people=positions.map((p,i)=>({id:761000+i,x:p.x,z:p.z,v:0,type:'walker',knockable:true,
     y:ground(p.x,p.z)+.05,heading:p.leading?Math.PI/2:-Math.atan2(p.x-bench[0],p.z-bench[1])}));

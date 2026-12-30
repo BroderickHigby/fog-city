@@ -10,20 +10,13 @@ function solidShadow(side) {
   return material;
 }
 
-const shadows = new Map();
 /**
  * Give everything solid its own shadow shader. three has one for all of them, which takes the picture of the mesh it
- * draws: so with other things in view it needs new shaders, in the middle of a race. One for each side and for each kind of
- * mesh (one car or many in a draw, a shape with normals or without): a material that is drawn with both kinds in turn gets
- * the program of the one before it or a new one, as the order comes. The parked sedan's was new 13 seconds after Go.
+ * draws: so with other things in view it needs new shaders, in the middle of a race.
  */
 export function steadyShadows(scene) {
-  scene.traverse((it) => {
-    if (!it.isMesh || !it.castShadow || it.customDepthMaterial || it.material.alphaTest > 0 || it.material.alphaToCoverage) return;
-    const side = it.material.side === DoubleSide ? DoubleSide : BackSide, key = [side, Boolean(it.isInstancedMesh), Boolean(it.geometry.attributes.normal)].join();
-    if (!shadows.has(key)) shadows.set(key, solidShadow(side));
-    it.customDepthMaterial = shadows.get(key);
-  });
+  const one = solidShadow(BackSide), both = solidShadow(DoubleSide);
+  scene.traverse((it) => { if (it.isMesh && it.castShadow && !it.customDepthMaterial && !(it.material.alphaTest > 0) && !it.material.alphaToCoverage) it.customDepthMaterial = it.material.side === DoubleSide ? both : one; });
 }
 
 /**
@@ -32,7 +25,7 @@ export function steadyShadows(scene) {
  */
 export function onePass(scene) { scene.traverse((it) => { for (const material of [it.material].flat()) if (material) material.forceSinglePass = true; }); }
 
-/** One frame with one mesh of every kind (the same material and the same corners, one car or many in one draw), wherever it stands. Changes nothing else. `only`: a Set of the meshes to draw. */
+/** One frame with one mesh of every kind (the same material and the same corners), wherever it stands. Changes nothing else. `only`: a Set of the meshes to draw. */
 export function drawEveryKind(renderer, scene, camera, only = null) {
   const seen = new Map(), before = [];
   scene.traverse((it) => {
@@ -40,7 +33,7 @@ export function drawEveryKind(renderer, scene, camera, only = null) {
     it.visible = true;
     if (!it.isMesh) return;
     if (only && !only.has(it)) { it.visible = false; return; }
-    const kinds = seen.get(it.material) ?? new Map(), corners = it.geometry.attributes.position, had = kinds.get(corners) ?? 0, kind = (it.castShadow ? 2 : 1) << (it.isInstancedMesh ? 2 : 0);
+    const kinds = seen.get(it.material) ?? new Map(), corners = it.geometry.attributes.position, had = kinds.get(corners) ?? 0, kind = it.castShadow ? 2 : 1;
     it.visible = !(had & kind);
     kinds.set(corners, had | kind); seen.set(it.material, kinds);
     it.frustumCulled = false;

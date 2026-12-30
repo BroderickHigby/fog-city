@@ -363,22 +363,6 @@ test('an offer that stands behind something does not run out unseen', () => {
   let stood = 0; while (s.step(at()).offer) stood++; assert.ok(stood >= STARTS.offerS - 2, stood + ' s');
 });
 
-test('a mission that is called out takes the controller\'s X only once it can have been read (issue 810): a press for a rider in the moment of the call is one for a rider', () => {
-  const at = (o) => there({ x: 500, dt: DT, pick: () => ({ ...spot, meters: 500 }), ...o }), called = () => { const s = createStarts({ rules: { firstS: 1 } }); assert.equal(s.ripe(), false, 'nothing to take'); while (!s.step(at()).offer); return s; };
-  const until = (s, o) => { let t = 0; while (!s.ripe() && t < 5) { s.step(at(o)); t += DT; } return t; };
-  assert.equal(called().ripe(), false, 'in the moment of the call'); const s = called(), t = until(s);
-  assert.ok(t >= STARTS.ripeS - 0.01 && t < 1, t + ' s'); assert.equal(s.step(at()).offer?.id, 'a', 'and the offer stands'); assert.ok(s.ripe(), 'from then on'); s.away(); assert.equal(s.ripe(), false, 'nor is there anything left once it is taken');
-  // (its time runs only while the player sees it: behind a note, under the city map it is as new as in its first moment)
-  for (const hidden of [{ seen: false }, { free: false }]) { const h = called(); for (let i = 0; i < 120; i++) h.step(at(hidden)); assert.equal(h.ripe(), false, JSON.stringify(hidden)); assert.ok(until(h) >= STARTS.ripeS - 0.05); }
-  // (the next one is new again)
-  const twice = createStarts({ rules: { firstS: 1, nextS: 20 } }); let ready = [], was = null; for (let i = 0; i < 40 / DT; i++) { const o = twice.step(at()); if (o.call) ready.push(twice.ripe()); was = o.offer ?? was; } assert.deepEqual(ready, [false, false]);
-  // (whoever drives by a mission's own ring sees its light from afar: that offer takes the press at once)
-  const by = createStarts(); let first = null; for (let x = 60; x > -20 && first === null; x -= 0.4) if (by.step(there({ x, speed: 22 })).offer) first = by.ripe(); assert.equal(first, true);
-  // (key Y and a tap mean the offer and nothing else: they wait for nothing)
-  const code = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
-  assert.match(code, /if \(x\) return end \? ending\.press\('close'\) : \(starts\.ripe\(\) && takeOffer\(\)\) \|\| padLeave\(\);/); assert.equal(code.match(/starts\.ripe\(\)/g).length, 1);
-});
-
 // ---------------------------------------------------------------- which one
 const rows = ['a', 'b', 'c'].map((id, i) => ({ id, spots: [{ x: i * 1000, z: 0, heading: 0, place: id }, { x: i * 1000, z: 5000, heading: 0, place: id }] }));
 test('nothing stays in front of a mission that begins: the open list of races closes (it took keys 1 to 9, and the controller\'s A)', () => {

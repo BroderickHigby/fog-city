@@ -104,28 +104,6 @@ test("a mission's cards on a computer: nothing cut off, nothing on a button, eig
   expect(errors).toEqual([]);
 });
 
-// (seen by the robots, 2026-12-30: "Level 9 · 1st $3,000 · 2nd $500 · 3rd $200 · 4th or worse you pay" lay under the rocket box for its last third)
-test("in a race on a computer the line with the prizes and the rocket box stand beside each other", async ({ page }) => {
-  const errors = await open(page);
-  const line = "Level 9 · 1st $3,000 · 2nd $500 · 3rd $200 · 4th or worse you pay";
-  await page.evaluate(async (line) => {
-    const { createRocketHud } = await import("/waterfront/race/rockets/hud.js" as string), rockets = createRocketHud({ parent: document.getElementById("hud") });
-    rockets.show(true); rockets.update({ rounds: 8, most: 8, reload: 0 }, true); rockets.health(100);
-    const notice = document.getElementById("notice")!;
-    notice.hidden = false; notice.textContent = line;
-  }, line);
-  for (const [width, height] of [[1280, 720], [1000, 620], [1920, 1080]] as const) {
-    await page.setViewportSize({ width, height });
-    const box = async (id: string) => (await page.locator(id).boundingBox())!, at = `${width} x ${height}`;
-    const notice = await box("#notice"), rockets = await box("#race-rockets"), map = await box("#map");
-    expect(rockets.width, at).toBeGreaterThan(200);
-    expect(notice.x + notice.width, at).toBeLessThanOrEqual(rockets.x);
-    expect(notice.x, at).toBeGreaterThanOrEqual(map.x + map.width);
-    expect(notice.height, at).toBeLessThan(90);
-  }
-  expect(errors).toEqual([]);
-});
-
 test.describe("phones", () => {
   test.use({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
   test("a mission's cards on seven phones: in the safe part of the screen, nothing cut off, on none of the controls", async ({ page }) => {
@@ -190,39 +168,4 @@ test("the buttons of a mission do what they say", async ({ page }) => {
   await page.getByRole("button", { name: /^Next: / }).click();
   await page.getByRole("button", { name: "Drive on" }).click();
   expect(await page.evaluate(() => (window as any).__screen.pressed)).toEqual(["stop", "retry", "next", "close"]);
-});
-
-// (Issue 518: a card with two buttons gave the controller only the big one, so "Again" beside "Next: ..." needed the mouse.)
-test("with a controller in hand each button of the result wears its own: A the big one, Y the other", async ({ page }) => {
-  const errors = await open(page);
-  const texts = () => page.locator("#mission-result .row button").allTextContents(), caps = page.locator("#mission-result .btn-cap");
-  const press = (what: string) => page.evaluate((w) => (window as any).__screen.hud.press(w), what);
-  const has = (what: string) => page.evaluate((w) => (window as any).__screen.hud.has(w), what);
-  await show(page, "getaway", "won");
-  await expect(caps).toHaveCount(0); // (the keys: as it was)
-  const hold = (down: boolean) => page.evaluate((pressed) => {
-    navigator.getGamepads = () => [{ connected: true, axes: [0, 0, 0, 0], buttons: [{ pressed, value: Number(pressed) }] } as unknown as Gamepad];
-  }, down);
-  await hold(true); // (the player takes it up while the card stands there)
-  await expect(caps).toHaveText(["Y", "A"]);
-  await hold(false);
-  expect(await texts()).toEqual(["Again Y", expect.stringMatching(/^Next: .+ A$/)]);
-  await expect(page.locator("#mission-result button.main")).toHaveText(/^Next: .+ A$/);
-  expect(await has("second")).toBe(true); // (a press of Y from a car that still drives is the card's: pad-buttons.mjs cardY)
-  expect([await press("second"), await press("main")]).toEqual([true, true]);
-  // Lost: "Retry" is the big one, and the next mission stands beside it.
-  await show(page, "getaway", "lost");
-  await expect(caps).toHaveText(["A", "Y"]);
-  expect([await press("main"), await press("second")]).toEqual([true, true]);
-  // One button only: Y has nothing to press, and stays the door of the car.
-  await page.evaluate(() => { const { hud, rows } = (window as any).__screen; hud.clear(); hud.card(rows[0]); hud.result(rows[0], { won: false, title: "Caught!", stars: 0, cents: 0, lines: [] }); });
-  await expect(caps).toHaveText(["A"]);
-  expect([await has("main"), await has("second")]).toEqual([true, false]);
-  expect(await press("second")).toBe(false);
-  expect(await page.evaluate(() => (window as any).__screen.pressed)).toEqual(["retry", "next", "retry", "next"]);
-  // The keys again: the buttons say their words alone.
-  await page.keyboard.press("Shift");
-  await expect(caps).toHaveCount(0);
-  expect(await texts()).toEqual(["Retry"]);
-  expect(errors).toEqual([]);
 });

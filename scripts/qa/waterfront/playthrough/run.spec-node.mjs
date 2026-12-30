@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
-import { cpSync, mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { freshRuns, loadScenarios, main, merge, parseOptions, planRuns, runName, skillFor } from './run.mjs';
 import { addonScript } from './session.mjs';
 
@@ -94,26 +94,6 @@ test('a merge counts each run once: a run file or picture in two inputs is refus
     assert.throws(() => merge({ out: mkdtempSync(path.join(os.tmpdir(), 'pt-out-')), merge: [a, a] }), /runs\/golden-path-s1-average\.json is in both/);
     const c = reportDir(['ride-ferry-s1-average'], ['golden-path-s1-average-1-x.jpg']);
     assert.throws(() => merge({ out: mkdtempSync(path.join(os.tmpdir(), 'pt-out-')), merge: [a, c] }), /pictures\/golden-path-s1-average-1-x\.jpg is in both/);
-  } finally { console.log = log; }
-});
-
-test('a merge takes the folder that the machines\' files were downloaded to, also when one machine was alone', () => {
-  const log = console.log;
-  console.log = () => {};
-  try {
-    const empty = () => mkdtempSync(path.join(os.tmpdir(), 'pt-out-'));
-    const count = (dir) => { const out = empty(); assert.equal(merge({ out, merge: [dir] }), 0); return JSON.parse(readFileSync(path.join(out, 'report.json'), 'utf8')).runs.length; };
-    // (GitHub's download gives each machine a folder of its own name)
-    const parts = empty();
-    cpSync(reportDir(['golden-path-s1-average']), path.join(parts, 'playthrough-1'), { recursive: true });
-    cpSync(reportDir(['fares-marina-s1-average', 'ride-ferry-s1-average']), path.join(parts, 'playthrough-2'), { recursive: true });
-    assert.equal(count(parts), 3);
-    // (the files of a machine that was alone lie in the folder itself: Safari's one machine of a pull request, whose three plays the summary
-    // counted as "0 of 0" on 2026-12-29)
-    assert.equal(count(reportDir(['menu-start-keys-s1-average', 'sound-s1-average'], ['sound-s1-average-1-x.jpg'])), 2);
-    // (a folder that holds no play is no good result)
-    assert.throws(() => merge({ out: empty(), merge: [empty()] }), /no runs and no plan/);
-    assert.throws(() => merge({ out: empty(), merge: [path.join(empty(), 'not-there')] }), /no runs and no plan/);
   } finally { console.log = log; }
 });
 

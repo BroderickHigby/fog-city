@@ -2,7 +2,7 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {ContactShadows} from '../../src/render/contact-shadows.ts';
 import {CROWD_FILES} from '../../src/render/crowd-humans.ts';
-import {compactCrowdAvatar,onlyRead} from '../../src/render/crowd-avatar-compact.ts';
+import {compactCrowdAvatar} from '../../src/render/crowd-avatar-compact.ts';
 import {HAIR_ALPHA_CUT} from '../../src/render/player-body.ts';
 import {CITY_ASSET_ROOT} from '../asset-root.mjs';
 import {RUNNERS} from '../promenade/runners/index.js';
@@ -20,7 +20,7 @@ export function createGreenVisitors(scene,ground,seed){
   const session=Number.isInteger(seed)?seed>>>0:crypto.getRandomValues(new Uint32Array(1))[0];
   const group=new T.Group();group.name='Visitors on Marina Green';scene.add(group);
   const shadows=new ContactShadows(6);group.add(shadows.mesh);
-  const loader=new GLTFLoader().register(onlyRead),templates=new Map();
+  const loader=new GLTFLoader(),templates=new Map();
   let visit=0,time=0,started=false,ready=[],sites=[];
   const point=new T.Vector3();
 

@@ -12,7 +12,7 @@ const dt = 1 / 60;
 const weapon = shotOf(GUNS.find((g) => g.id === 'ray'), 0);
 
 // Use the actual gun and 60 Hz simulation without opening a WebGL renderer.
-function street(t, more = {}) {
+function street(t) {
   const el = {
     querySelector: () => el, querySelectorAll: () => [], append() {}, setAttribute() {},
     remove() {}, classList: { toggle() {} }, style: {},
@@ -27,7 +27,7 @@ function street(t, more = {}) {
     crowd: { attach() {}, dispose() {} }, busy: () => false, playing: () => true,
     walker: () => null, car: () => ({ x: 0, y: 0, z: 0, heading: 0, speed: 0 }),
     allowed: () => true, carHalf: { hw: 1, hl: 2 }, people: () => people, strollers: () => [],
-    ground: () => 0, solid: () => false, sees: () => true, wallAt: () => false, spot: () => null, ...more,
+    ground: () => 0, solid: () => false, sees: () => true, wallAt: () => false, spot: () => null,
   });
   t.after(() => game.dispose());
   const run = (n, held = true) => { for (let i = 0; i < n; ++i) { if (robots) hold(); game.tick(dt, {held}); } };
@@ -126,25 +126,4 @@ test('a gun put away in the pause between two waves ends the count: the next att
   assert.equal(game.info().wave, 1);
   game.stow(true); game.test.state.robots.clear(); run(3, false);
   assert.deepEqual([game.info().wave, game.info().phase], [0, 'off']);
-});
-
-test('the key for a new drum shows once: from when it is needed until the first new drum is in, also when the gun changes it by itself (issue 554, test 3)', t => {
-  const kept = new Map(), storage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); } }, KEY = 'fogcity-gun-reloaded';
-  const { game, robots, run } = street(t, { storage }), { cell } = GUNS.find((g) => g.id === 'ray'), tip = () => game.info().tip === 'reload';
-  for (const r of robots) r.at = { x: 60, z: 60 }; // (nobody in the way: he empties the drum into the air)
-  /** Until the drum is changed: how long (s) the line showed, and if it did in between. */
-  const drum = () => { let shown = 0, n = 0; while (n++ < 60 * 9 && game.info().reload === null) { run(1); shown += tip() ? dt : 0; } while (n++ < 60 * 9 && game.info().reload !== null) { run(1); shown += tip() ? dt : 0; } assert.ok(n < 60 * 9, 'the drum was changed'); return shown; };
-  run(Math.round(cell / 2 * weapon.every / dt)); assert.equal(tip(), false, 'half the drum is left: no line yet'); assert.equal(kept.has(KEY), false);
-  const first = drum(); assert.ok(first > 1.5, `long enough to read it: ${first.toFixed(1)} s`); assert.ok(first < 4, `${first.toFixed(1)} s`);
-  assert.equal(kept.has(KEY), true); assert.equal(tip(), false, 'the new drum is in: it goes away');
-  for (let i = 0; i < 3; i++) assert.equal(drum(), 0, 'and never comes again');
-});
-
-test('whoever changes the drum with the key has learned it: the line is gone at the press', t => {
-  const kept = new Map(), storage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); } };
-  const { game, robots, run } = street(t, { storage }), { cell } = GUNS.find((g) => g.id === 'ray');
-  for (const r of robots) r.at = { x: 60, z: 60 };
-  run(Math.round((cell - 3) * weapon.every / dt)); assert.equal(game.info().tip, 'reload');
-  game.reload(); run(1, false); assert.notEqual(game.info().reload, null); assert.notEqual(game.info().tip, 'reload');
-  assert.equal(kept.has('fogcity-gun-reloaded'), true);
 });

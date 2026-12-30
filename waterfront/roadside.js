@@ -31,7 +31,7 @@ import { dressParkWalks, inGoldenGatePark, inPanhandle } from './ggp-ground/kerb
 
 export function createCurbView(...given) { return runSteps(curbViewSteps(...given)); }
 /** The same in steps (air-perf/steps.mjs). */
-export function* curbViewSteps(scene, route, routeCurbs, world, roads, markings, forecourtStrips = [], { aged = false, path } = {}) {
+export function* curbViewSteps(scene, route, routeCurbs, world, roads, markings, forecourtStrips = [], { aged = false } = {}) {
   const ferry = new Set(forecourtStrips);
   const names=new Map(roads.edges.filter(e=>e.name==='Market St'||e.name==='Van Ness Ave').map(e=>[e.id,e.name]));
   const brick=new T.TextureLoader().load(new URL('./pier39/plaza-pavers.webp',import.meta.url).href);
@@ -44,7 +44,7 @@ export function* curbViewSteps(scene, route, routeCurbs, world, roads, markings,
   stone.side = T.DoubleSide;
   const curbZone = aged ? createCurbPaint(roads, markings) : null;
   if (aged) installSidewalkAge(stone);
-  const backs = createSidewalkBacks(world, openGround(roads, (x, z) => inGoldenGatePark(x, z) || inPanhandle(x, z)), path);
+  const backs = createSidewalkBacks(world, openGround(roads, (x, z) => inGoldenGatePark(x, z) || inPanhandle(x, z)));
   yield;
   function add(geometry, segments) {
     const back = backs.add(segments);

@@ -6,8 +6,7 @@ import {LIVELY,eagerPace,pathLeft} from '../lively-fares/pace.mjs';
 import {cabThreat} from './reaction.mjs';
 import {MARINA_WALK_WIDTH} from '../curbs.mjs';
 import {jogSteer,jogCarry} from './runners/gait.mjs';
-import {BODIES,aroundPlayer,wayAround,clearance} from './walk-around.mjs';
-import {standHeld} from '../small-talk/hold.mjs';
+import {wayAround,clearance} from './walk-around.mjs';
 import {TUMBLE,bodyGround,clearOfCar,knockOver,leapAway,stepAside,stepTumble} from './tumble.mjs';
 import {noticeFastCar,noticeLoud,stepThrill} from './thrills.mjs';
 // The promenade's people, as a deterministic simulation stepped at the game's DT. No three.js,
@@ -166,8 +165,6 @@ export function* crowdSteps(route,world,curbs,options={}){
   const extra=options.obstacles??[];
   const areas=options.areas ?? AREAS;
   const {tracks,tents,pigeons}=yield* buildTracks(route,world,curbs,extra,areas);
-  // More stalls of the farmers market, whose people the street acts bring (park-life 'market-stand'): last, so the others keep theirs.
-  for(const {x,z,heading} of options.stalls??[])tents.push({x,z,heading});
   const people=[],density=options.density??1;
   let id=0;
   const spawn=(track,props,s,u,dir)=>{const w=person(id++,track,s,u,dir,props);people.push(w);return w;};
@@ -277,17 +274,15 @@ export function* crowdSteps(route,world,curbs,options={}){
 
 // ------------------------------------------------------------------ geometry helpers
 const tmp={},tmp2={};
-function place(state,w,initial=false,player=null){
+function place(state,w,initial=false){
   const track=state.tracks[w.track],px=w.x,pz=w.z;
   if(w.mode==='cross'&&w.crossing){
     const c=w.crossing,k=c.len>1e-6?Math.min(1,c.t/c.len):1;
     // Keep right on the crossing: people coming the other way pass, not meet.
     const keep=c.len>2?.38*Math.sin(Math.PI*k):0,ux=c.len>1e-6?(c.bx-c.ax)/c.len:0,uz=c.len>1e-6?(c.bz-c.az)/c.len:0;
     w.x=c.ax+(c.bx-c.ax)*k-uz*keep;w.z=c.az+(c.bz-c.az)*k+ux*keep;w.base=JUNCTION_TOP;
-    if(player||w.aside)aroundPlayer(w,player,ux*w.dir,uz*w.dir,state.surface(w.x,w.z,w.base),stepS);
   }else if(!w.dodge){
     framePoint(track.frame,w.s,w.u,tmp);w.x=tmp.x;w.z=tmp.z;w.base=track.base===PLAZA_TOP?PLAZA_TOP:(w.u<0?ROAD_TOP:JUNCTION_TOP);
-    if(w.aside)aroundPlayer(w,null,tmp.tx,tmp.tz,0,stepS); // (on a sidewalk giveRoom does it; this only ends the side step of a crossing)
   }
   // The opening frame has no previous position to derive a heading from.
   // Face the stall, the view, or the tangent of the actual walking lane.
@@ -604,18 +599,6 @@ function steer(state,w,track,cells,car,player){
   if(w.stuck>3){w.stuck=0;w.mode='turn';w.timer=range(w,.6,1.4);w.v=0;}
 }
 
-/** No step of a walker brings them closer than BODIES to a player who stands or strolls: they slide past to their own side. */
-const roomA={},roomB={};
-function giveRoom(state,w,track,player,s0,u0){
-  if(Math.abs(player.x-w.x)>2||Math.abs(player.z-w.z)>2||Math.abs(player.speed??0)>=2||Math.abs(player.y-state.surface(w.x,w.z,w.base))>1.8)return;
-  framePoint(track.frame,s0,u0,roomA);framePoint(track.frame,w.s,w.u,roomB);
-  const after=Math.hypot(player.x-roomB.x,player.z-roomB.z);
-  if(after>=BODIES||after>=Math.hypot(player.x-roomA.x,player.z-roomA.z))return;
-  const across=(player.x-roomA.x)*roomA.nx+(player.z-roomA.z)*roomA.nz,[a,b]=track.band(s0);
-  w.s=s0;w.u=u0+(across>0?-1:1)*LATERAL_MPS*stepS;
-  if(w.u<Math.min(a,u0)||w.u>Math.max(b,u0)){w.u=u0;w.v=0;} // (no room there: steer turns them back after a few seconds)
-}
-
 function endOfRun(state,w,track){
   const r=track.runs[w.run];if(!r)return;
   const edge=w.dir>0?r[1]-.3:r[0]+.3;
@@ -666,20 +649,8 @@ function rejoin(w,track){
 /** The height of the ground a person stands on, and what stops a body there. */
 function groundOf(state,w){
   const own=w.y!==undefined?w.y-state.surface(w.x,w.z,w.base??0):0,lift=Math.abs(own)<.6?own:0,at=w.fall??{};
-  if(at.y0===undefined){at.y0=w.y??state.surface(w.x,w.z,w.base??0);at.lift=lift;at.deck=own!==lift;}
+  if(at.y0===undefined){at.y0=w.y??state.surface(w.x,w.z,w.base??0);at.lift=lift;}
   return bodyGround(at,at.y0,(x,z)=>state.surface(x,z,w.base??0)+at.lift,(x,z)=>solidAt(state.world,x,z,.12));
-}
-/**
- * A walker of another street who has a height of their own is on their feet again, on a hill perhaps some feet higher or
- * lower than before: they stand and walk back on the street. (On a pier's deck, which `surface` does not know, they keep theirs.)
- */
-function keepToGround(state,g,fall,wasDown){
-  if(g.y===undefined||fall.deck)return;
-  fall.home.y??=fall.y0;
-  if(!g.fall){g.y=fall.home.y;return;}
-  if(fall.points)return;
-  const to=state.surface(g.x,g.z,g.base??0)+fall.lift,most=2*DT;
-  g.y=wasDown?to:g.y+Math.max(-most,Math.min(most,to-g.y));
 }
 /**
  * The player is on them, or nearly (tumble.mjs): knocked over, a leap, or a step aside. `v`: the car as its threat
@@ -746,8 +717,7 @@ function stepPerson(state,w,v,car,cells,others,player){
     turnToward(w,Math.atan2(car.x-w.x,w.z-car.z),2.5);
     return;
   }
-  if(standHeld(state.talk,w,DT)){w.groundSpeed=0;return;} // (they talk with the player on foot: small-talk/)
-  if(w.thrill&&stepThrill(state,w,car,track,turnToward,ACCEL)){place(state,w,false,player);return;}
+  if(w.thrill&&stepThrill(state,w,car,track,turnToward,ACCEL)){place(state,w);return;}
   switch(w.mode){
     case 'talk':{
       const friend=state.people[w.friend];
@@ -815,9 +785,7 @@ function stepPerson(state,w,v,car,cells,others,player){
       break;
     }
     default:{
-      const s0=w.s,u0=w.u;
       steer(state,w,track,cells,car,player);
-      if(player)giveRoom(state,w,track,player,s0,u0);
       if(w.leader<0&&!w.jog){
         w.nextPause-=w.v*stepS;
         if(w.nextPause<=0){w.nextPause=range(w,70,260);w.mode='pause';w.timer=range(w,2,8);w.v=0;
@@ -832,7 +800,7 @@ function stepPerson(state,w,v,car,cells,others,player){
       endOfRun(state,w,track);
     }
   }
-  place(state,w,false,player);
+  place(state,w);
 }
 function nearestRun(track,s){
   let best=0,d=Infinity;
@@ -1204,10 +1172,7 @@ export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[
     // The walkers of other streets and parks, the run club and the cyclists keep their own path; what the player does to them happens here.
     if(!g.knockable||g.visible===false||state.taken?.(g.id)||!g.fall&&!(Math.abs(g.x-car.x)<60&&Math.abs(g.z-car.z)<60||player&&Math.hypot(g.x-player.x,g.z-player.z)<7))continue;
     const hit=!player&&Math.abs(car.speed)>=TUMBLE.leapFrom&&(!g.fall||g.fall.phase==='back'||g.fall.phase==='wait')?threatened(v,g):null;
-    if(!meetPlayer(state,g,car,v,player,hit))continue;
-    const fall=g.fall,down=!!fall.points;
-    stepTumble(g,{...groundOf(state,g),car,player,back:true,tick:state.tick});
-    keepToGround(state,g,fall,down);
+    if(meetPlayer(state,g,car,v,player,hit))stepTumble(g,{...groundOf(state,g),car,player,back:true,tick:state.tick});
   }
   state.crossing=active.filter(w=>w.mode==='cross'&&w.crossing?.len>2);
   updatePassenger(state,car,fare,v,doorFraction,boardPoint);

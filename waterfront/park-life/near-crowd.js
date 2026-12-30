@@ -32,10 +32,9 @@ let nextId = 8e6, floorAt = null;
  */
 export const crowdFolks = () => [...crowds].flatMap((c) => c.folks());
 
-const touchScreen = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 /** Real bodies on this device? Not on a phone or a tablet; a computer keeps them at every quality setting. */
 export function bodiesHere() {
-  return typeof document !== 'undefined' && typeof matchMedia === 'function' && !touchScreen();
+  return typeof document !== 'undefined' && typeof matchMedia === 'function' && !matchMedia('(pointer: coarse)').matches;
 }
 
 /**
@@ -46,7 +45,7 @@ export function crowdMember(seed, { slot, height, build, look = {} }) {
   const n = CROWD_FILES.length;
   if (slot !== undefined) seed += 8 * (n + characterFor(slot) - (seed >>> 3) % n); // (near-bodies.js picks the file from seed >>> 3)
   const m = { kind: 'adult', role: 'visitor', seed, d: bodyDims({ height, build }) };
-  m.look = Object.assign(lookLike(m, touchScreen()), look);
+  m.look = Object.assign(lookLike(m), look);
   return m;
 }
 

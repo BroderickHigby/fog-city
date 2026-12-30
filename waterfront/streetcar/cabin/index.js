@@ -13,7 +13,7 @@ import * as T from 'three';
 import {createGltfLoader} from '../../../src/render/gltf-loader.ts';
 import {RIDER_FILES} from '../../occupants/roster.mjs';
 import {characterFor} from '../../../src/render/crowd-humans.ts';
-import {compactCrowdAvatar,onlyRead} from '../../../src/render/crowd-avatar-compact.ts';
+import {compactCrowdAvatar} from '../../../src/render/crowd-avatar-compact.ts';
 import {HAIR_ALPHA_CUT} from '../../../src/render/player-body.ts';
 import {buildCabin} from './furnish.js';
 import {createAboard} from './aboard.mjs';
@@ -74,7 +74,7 @@ export function createCabin(group,{cars,high=true,assetRoot='/',bytes=null,rende
       try{
         const data=await load(RIDER_FILES[k]);
         await idle();
-        const gltf=await createGltfLoader().register(onlyRead).parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
+        const gltf=await createGltfLoader().parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
         await idle();
         const root=gltf.scene,skinned=await compactCrowdAvatar(root,{alphaTest:HAIR_ALPHA_CUT});
         const clip=gltf.animations.find(a=>a.name==='idle');

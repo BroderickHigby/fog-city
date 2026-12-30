@@ -1,8 +1,8 @@
 // Does the game sound as it should? Every other scenario plays with the sound off. This one opens the game with the sound
 // on, starts the race with a real click (a browser lets a page make sound only after one) and listens to everything that
 // goes to the loudspeaker (../sound.page.js): the song starts and goes on without a hole, "Next track" plays another song,
-// the car has a sound of its own when the radio is off, the Menu's sound button makes the game silent and brings the
-// sound back, and so does another tab over the game. It plays on the real clock, because sound does. It plays in Chrome and in Safari (../webdriver.mjs).
+// the car has a sound of its own when the radio is off, and the Menu's sound button makes the game silent and brings the
+// sound back. It plays on the real clock, because sound does. It plays in Chrome and in Safari (../webdriver.mjs).
 // It does not judge the sound: whether a song is too loud beside the engine is for scripts/qa/waterfront/sound-mix.mjs.
 import { START_RACE, StepFailed } from '../session.mjs';
 import { keysOn } from './keys.mjs';
@@ -93,7 +93,7 @@ async function inMenu(s, work) {
 
 export const scenario = {
   id: 'sound',
-  title: 'With the sound on: a click brings the song, it plays without a hole, next track, the car\'s own sound, sound off and on, silent behind another tab',
+  title: 'With the sound on: a click brings the song, it plays without a hole, next track, the car\'s own sound, sound off and on',
   // (the song of the first visit, and the start menu of the first visit)
   query: { opening: '1', mute: null },
   page: PAGES,
@@ -158,18 +158,6 @@ export const scenario = {
       const on = await listen(s, 'the sound', plays, 20);
       if (!/on/i.test(on.look.button)) throw new StepFailed(`The game sounds and its button says "${on.look.button}"`, { look: on.look });
       return { silentAfter: off.after, backAfter: on.after };
-    });
-
-    // (Safari's window is really hidden, webdriver.mjs; a page in Playwright's Chrome is only told so, and its frames go on)
-    await s.step('Behind another tab the game is silent, and the sound comes back with it', async () => {
-      const hide = (on) => (s.page.setHidden ? s.page.setHidden(on) : s.eval((v) => window.__pt.tellHidden(v), on));
-      let notes;
-      await hide(true);
-      try { await sleep(1500); await take(s); await sleep(4000); notes = await take(s); } finally { await hide(false); }
-      const loud = notes.filter(([, db]) => db >= QUIET);
-      if (loud.length) throw new StepFailed(`Behind another tab the game still sounds: ${loud.length} of ${notes.length} tenths of a second`, { sound: hear(notes) });
-      const back = await listen(s, 'the sound', plays, 20);
-      return { behind: hear(notes), backAfter: back.after };
     });
   },
 };

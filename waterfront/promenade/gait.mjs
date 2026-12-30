@@ -26,9 +26,3 @@ export function stepStride(look, speed, dt, walkMps, duration) {
   look.stride = ((look.stride ?? look.phase) + dt * rate) % duration;
   return look.stride;
 }
-
-// The distant figure and the real body that takes over near the camera go on in one walk. A step here is 0 when the left
-// foot is furthest forward (as in crowd-humans.ts stepOf); the figure's baked walk has that moment at 96% of its cycle.
-export const FIGURE_LEFT_FORWARD = .96;
-export const figureStep = (look, duration) => (((look.stride ?? look.phase) / duration - FIGURE_LEFT_FORWARD) % 1 + 1) % 1;
-export function followStep(look, step, duration) { look.stride = (step + FIGURE_LEFT_FORWARD) % 1 * duration; }

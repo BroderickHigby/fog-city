@@ -4,8 +4,6 @@ import {propsNear} from '../../src/sim/props.ts';
 import {decodeJunction} from '../../src/render/street-markings.ts';
 import {solidAt,JUNCTION_TOP} from './places.mjs';
 import {crosswalkThreat} from './reaction.mjs';
-import {slidePast} from './walk-around.mjs';
-import {standHeld} from '../small-talk/hold.mjs';
 
 const FIRST_ID=700000;
 const SPEEDS=[1.23,1.44,1.33];
@@ -49,7 +47,7 @@ function walkingPath(j,l,i,world,curbs,roadside){
   return endpoints;
 }
 
-function move(w,target,speed,player){
+function move(w,target,speed){
   const dx=target.x-w.x,dz=target.z-w.z,d=Math.hypot(dx,dz);
   if(d<1e-5){w.v=0;return true;}
   const bearing=Math.atan2(dx,-dz);
@@ -60,9 +58,7 @@ function move(w,target,speed,player){
   // turn first so a forward stride never plays backwards across the street.
   if(Math.abs(turn)>Math.PI/6){w.v=0;return false;}
   w.v=Math.min(speed,w.v+2.05*DT,d/DT);
-  const x0=w.x,z0=w.z;
   w.x+=dx*w.v*DT/d;w.z+=dz*w.v*DT/d;
-  if(slidePast(w,player,x0,z0,target,DT))return false;
   return d<=w.v*DT+1e-5;
 }
 
@@ -122,20 +118,16 @@ export function createCrosswalks({world,route,curbs,markings,intersections,roads
     if(people.at(-1)?.site===site)sites.push(site);
   }
 
-  /** One tick. `closed`: a race has the street, so nobody steps off the curb (a person already on it walks on).
-   *  `player` on foot: nobody walks through them. `talk`: who stands and talks with them (small-talk/hold.mjs), never out in the street. */
-  function step(car,vehicles,tick,closed=false,player=null,talk=null){
+  /** One tick. `closed`: a race has the street, so nobody steps off the curb (a person already on it walks on). */
+  function step(car,vehicles,tick,closed=false){
     crossing.length=0;
     for(const w of people){
       const from=w.path[w.direction],to=w.path[1-w.direction];
-      // (near the car, or near the player who has left it)
-      const far=at=>Math.abs(at.x-from.lip.x)>250||Math.abs(at.z-from.lip.z)>250;
-      if(far(car)&&(!player||far(player)))continue;
+      if(Math.abs(car.x-from.lip.x)>250||Math.abs(car.z-from.lip.z)>250)continue;
       if(w.fall){if(w.phase==='crossing')crossing.push(w);continue;} // (tumble.mjs)
-      if(w.phase!=='crossing'&&standHeld(talk,w,DT))continue;
       switch(w.phase){
         case 'approach':
-          if(move(w,from.lip,w.pace,player)){w.phase='wait';w.v=0;w.timer=.8+(w.id%9)*.12;}
+          if(move(w,from.lip,w.pace)){w.phase='wait';w.v=0;w.timer=.8+(w.id%9)*.12;}
           break;
         case 'wait':{
           w.waitTicks++;w.timer-=DT;
@@ -157,7 +149,7 @@ export function createCrosswalks({world,route,curbs,markings,intersections,roads
             w.evasion=near<far&&!willReachWalker(w,from.lip,car,2.85,1.4)?'retreat':'hurry';
           }
           const returning=w.evasion==='retreat',end=returning?from.lip:to.lip;
-          if(move(w,end,w.evasion?2.85:w.pace,player)){
+          if(move(w,end,w.evasion?2.85:w.pace)){
             w.evasion=null;
             if(returning){w.phase='wait';w.timer=1.8;w.v=0;}
             else {w.phase='leave';w.completed++;}
@@ -165,7 +157,7 @@ export function createCrosswalks({world,route,curbs,markings,intersections,roads
           break;
         }
         case 'leave':
-          if(move(w,to.away,w.pace,player)){w.phase='rest';w.timer=29+(w.id*7+w.completed*11)%53;w.v=0;}
+          if(move(w,to.away,w.pace)){w.phase='rest';w.timer=29+(w.id*7+w.completed*11)%53;w.v=0;}
           break;
         case 'rest':
           w.timer-=DT;

@@ -3,7 +3,7 @@ import { upright } from '../promenade/tumble.mjs';
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
-import { compactCrowdAvatar, onlyRead } from '../../src/render/crowd-avatar-compact.ts';
+import { compactCrowdAvatar } from '../../src/render/crowd-avatar-compact.ts';
 import { HAIR_ALPHA_CUT } from '../../src/render/player-body.ts';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import teal from '../promenade/runners/models/tee-teal.glb?url';
@@ -145,7 +145,7 @@ let prototypes;
 export function loadCyclists() {
   return (prototypes ??= Promise.all(
     [teal, orange].map(async (url) => {
-      const { scene: root, animations } = await createGltfLoader().register(onlyRead).loadAsync(url);
+      const { scene: root, animations } = await createGltfLoader().loadAsync(url);
       const idle = animations.find((a) => a.name === 'idle');
       if (idle) {
         const m = new T.AnimationMixer(root);

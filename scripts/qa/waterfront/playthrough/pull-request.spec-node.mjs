@@ -77,16 +77,3 @@ test('the night in Safari\'s engine: real scenarios, each once, every race, no t
   assert.match(workflow, /node scripts\/qa\/waterfront\/playthrough\/safari\.mjs \$\{\{ github\.event_name == 'pull_request' && 'pr'/);
   assert.match(workflow, /needs: \[play, safari\]/);
 });
-
-test('a job that runs a second time replaces its files, and the report is made of the machines\' files, not of an older report', () => {
-  const workflow = readFileSync(new URL('../../../../.github/workflows/waterfront-playthrough.yml', import.meta.url), 'utf8');
-  const uploads = workflow.split(/\n(?= +- )/).filter((step) => step.includes('actions/upload-artifact@'));
-  assert.equal(uploads.length, 4);
-  for (const step of uploads) assert.match(step, /\n +overwrite: true/, step);
-  const names = uploads.map((step) => /name: (\S+-(?:\$\{\{ matrix\.shard \}\}|\S+))/.exec(step)[1].replace('${{ matrix.shard }}', '3'));
-  assert.deepEqual(names, ['playthrough-3', 'safari-3', 'keep-list', 'playthrough-report']);
-  const taken = [...workflow.matchAll(/\n +pattern: (\S+)/g)].map(([, glob]) => names.filter((name) => new RegExp(`^${glob.replaceAll('*', '.*')}$`).test(name)));
-  assert.deepEqual(taken, [['playthrough-3'], ['safari-3']]);
-  // (run.mjs finds the machines' folders in the download's folder, also when one machine was alone: run.spec-node.mjs)
-  for (const parts of ['parts', 'safari-parts']) assert.ok(workflow.includes(`--merge "$RUNNER_TEMP/${parts}"`) && workflow.includes(`path: \${{ runner.temp }}/${parts}\n`), parts);
-});

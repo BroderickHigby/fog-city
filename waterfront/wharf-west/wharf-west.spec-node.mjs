@@ -82,22 +82,22 @@ test('the hook joins the street props to the pier contact list without a second 
   assert.ok(found.some((o) => Math.hypot(o.x - x, o.z - z) < .5 && o.r > .4));
   assert.ok(site.street.crowd.count() > 20);
   // The per-frame hook (camera, crowd, night lights) runs without error and lights the signs at night.
-  const cam = new T.PerspectiveCamera();
+  const hook = site.street.crowd.figures.m.head.mesh, cam = new T.PerspectiveCamera();
   cam.position.set(x, 5, z + 10); cam.updateMatrixWorld(true);
   const {fcUniforms} = await import('../../src/render/materials.ts');
   fcUniforms.fcNight.value = 1;
-  site.update(cam);
+  hook.onBeforeRender({info: {render: {frame: 7}}}, null, cam);
   fcUniforms.fcNight.value = 0;
   assert.ok(site.street.crowd.count() > 10);
 });
 
 test('the Jefferson walkers follow the game clock, not page time, once main.js hands it over', () => {
   const site = addWharfWest(new T.Scene(), world, null), crowd = site.street.crowd;
-  const cam = new T.PerspectiveCamera();
+  const hook = crowd.figures.m.head.mesh, cam = new T.PerspectiveCamera();
   const [x, z] = streetPoint((STREET.west + STREET.east) / 2, 0);
   cam.position.set(x, 5, z); cam.updateMatrixWorld(true);
-  const shot = () => {
-    site.update(cam);
+  const shot = (frame) => {
+    hook.onBeforeRender({info: {render: {frame}}}, null, cam);
     return Array.from(crowd.figures.m.head.mesh.instanceMatrix.array.slice(0, 16 * crowd.count()));
   };
   let game = 12.5;
@@ -105,28 +105,12 @@ test('the Jefferson walkers follow the game clock, not page time, once main.js h
   const realNow = performance.now;
   try {
     performance.now = () => 1000;
-    const first = shot();
+    const first = shot(1);
     performance.now = () => 987654;  // a later page time: the walkers must not move
-    assert.deepEqual(shot(), first);
+    assert.deepEqual(shot(2), first);
     game = 13.5;                     // a second of game time: they walk on
-    assert.notDeepEqual(shot(), first);
+    assert.notDeepEqual(shot(3), first);
   } finally { performance.now = realNow; }
-});
-
-test('drawing a picture does not change the crowd: heads, hair and bodies come from the same step', () => {
-  const site = addWharfWest(new T.Scene(), world, null), {crowd} = site.street, meshes = [];
-  crowd.figures.group.traverse((o) => { if (o.isInstancedMesh) meshes.push(o); });
-  const cam = new T.PerspectiveCamera(), [x, z] = streetPoint((STREET.west + STREET.east) / 2, 0);
-  let game = 3; crowd.clock = () => game;
-  cam.position.set(x, 5, z); cam.updateMatrixWorld(true);
-  site.update(cam);
-  const parts = () => meshes.map((o) => [o.name, o.count, o.instanceMatrix.version]), before = parts();
-  assert.ok(crowd.count() > 20 && before.length > 5);
-  game = 4; cam.position.x += 60; cam.updateMatrixWorld(true);
-  meshes.forEach((o, i) => o.onBeforeRender({info: {render: {frame: 50 + i}}}, null, cam, o.geometry, o.material, null));
-  assert.deepEqual(parts(), before);
-  site.update(cam);
-  assert.notDeepEqual(parts(), before, 'the next step moves them');
 });
 
 test('a crab stand moves when a car hits it: it leaves the street mesh and is drawn where it lies', () => {

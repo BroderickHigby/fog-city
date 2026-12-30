@@ -8,7 +8,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { CROWD_FILES } from '../../src/render/crowd-humans.ts';
 import { crowdPrototype } from '../../src/render/crowd-prototypes.ts';
-import { compactCrowdAvatar, onlyRead } from '../../src/render/crowd-avatar-compact.ts';
+import { compactCrowdAvatar } from '../../src/render/crowd-avatar-compact.ts';
 import { HumanFeet } from '../../src/render/human-feet.ts';
 import { HAIR_ALPHA_CUT } from '../../src/render/player-body.ts';
 import { discoLook, discoWardrobe } from '../promenade/disco.mjs';
@@ -61,7 +61,7 @@ function load(url) {
     return new Uint8Array(await r.arrayBuffer());
   };
   crowdPrototype(url, read, async (bytes) => {
-    loader ??= createGltfLoader().register(onlyRead);
+    loader ??= createGltfLoader();
     const gltf = await loader.parseAsync(bytes.buffer, '');
     try { await compactCrowdAvatar(gltf.scene, { alphaTest: HAIR_ALPHA_CUT, side: T.FrontSide }); } catch { /* keep the authored primitives */ }
     return gltf;
@@ -81,21 +81,18 @@ export function standIn(url, seed, ready) {
   return from.length ? from[(seed >>> 3) % from.length] : null;
 }
 
-/**
- * The figure's look of somebody whose real body is outfitOf(m): the same clothes, hair and skin from far away.
- * `bright`: a phone or Low, where nearly everybody stays a figure. The real clothes are mostly dark, so only the skin is the body's.
- */
-export function lookLike(m, bright = false) {
+/** The figure's look of somebody whose real body is outfitOf(m): the same clothes, hair and skin from far away. */
+export function lookLike(m) {
   const plain = m.kind === 'adult' && !(m.sport || m.vest || m.skates || m.role === 'runner' || m.role === 'skater');
   const body = plain ? outfitLook(outfitOf(m)) : null, print = plain ? parkPrint(m) : null;
   if (!body) return lookFor(m, print);
-  return print || bright ? { ...lookFor(m, print), skin: body.skin } : body;
+  return print ? { ...lookFor(m, print), skin: body.skin } : body;
 }
 
 export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false } = {}) {
   wardrobe ??= discoWardrobe(); dancers ??= discoWardrobe();
   const borrowed = new Map(); // member -> { url, seen }: the outfit worn while the own file loads
-  const standsIn = createStandIns(undefined, { unseen: true });
+  const standsIn = createStandIns();
   const pool = [];
   const group = new T.Group(); group.name = 'park-life near bodies'; parent.add(group);
   const q = new T.Quaternion(), q2 = new T.Quaternion(), pq = new T.Quaternion(), aq = new T.Quaternion(), aqi = new T.Quaternion();

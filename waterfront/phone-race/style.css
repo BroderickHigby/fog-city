@@ -37,28 +37,23 @@ section, #loading, #hands, #steer, #top, #count { visibility: hidden; } #turn { 
 #steer b::before, #steer b::after { content: ''; position: absolute; top: 50%; width: 11px; height: 11px; margin-top: -6px; border: solid #fff; border-width: 0 0 3px 3px; transform: rotate(45deg); left: 14px; opacity: .8; }
 #steer b::after { left: auto; right: 14px; transform: rotate(225deg); }
 #steer i { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 12px #0006; }
-/* One control for the right thumb (controls.js): Gas in the middle, Brake on its left side, Boost on top, and beside it Rocket while one is loaded. This whole side feels the finger. */
+/* One control for the right thumb (controls.js): Gas in the middle, Brake on its left side, Boost on top. This whole side feels the finger. */
 #hands { position: absolute; right: 0; top: 22%; bottom: 0; width: 50%; touch-action: none; }
 #hands svg { position: absolute; right: var(--right); bottom: var(--low); width: calc(var(--gas) * 3.08); height: calc(var(--gas) * 3.08); overflow: visible; }
 #hands :is(circle, path) { fill: #0b141861; stroke: #ffffff8c; stroke-width: 3.5; } #hands .gas circle { fill: #ffffff2b; stroke: #ffffffb3; }
-#hands text { fill: #fff; font-size: 30px; font-weight: 900; font-style: italic; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: #0006; stroke-width: 3px; } #hands .gas .word { font-size: 46px; } #hands .brake .word { font-size: 27px; } #hands :is(.key, .cap) { display: none; font-size: 21px; font-weight: 600; font-style: normal; }
+#hands text { fill: #fff; font-size: 30px; font-weight: 900; font-style: italic; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: #0006; stroke-width: 3px; } #hands .gas .word { font-size: 46px; } #hands .brake .word { font-size: 27px; } #hands .key { display: none; font-size: 21px; font-weight: 600; font-style: normal; }
 #hands .label { transform: translate(var(--x), var(--y)); } #hands .shift .word { transform: translateY(-7px); }
 #hands .held :is(circle, path) { fill: #ffffff80; }
 #hands .brake.now path { fill: #ff5a1fbf; stroke: #fff; }
 #hands .shift { opacity: .6; } #hands .shift.ready { opacity: 1; } #hands .shift.ready :is(circle, path) { fill: url(#hot); stroke: #fff; } #hands .shift.firing :is(circle, path) { stroke: #fff; stroke-width: 9; }
-#hands .rocket { visibility: hidden; opacity: 0; transform: scale(.5); transition: transform .28s cubic-bezier(.3, 1.9, .5, 1), opacity .15s, visibility 0s .28s; } #hands .rocket.there { visibility: inherit; opacity: 1; transform: none; transition-delay: 0s; }
-#hands .rocket.aim > path { fill: #e02d1bd9; stroke: #fff; } #hands .icon { fill: #fff; stroke: none; transform: rotate(32deg); }
 #pips rect { fill: #ffffff4d; } #pips .on { fill: #fff; }
 #hands.calls .gas circle { animation: calls .9s ease-in-out infinite alternate; } @keyframes calls { to { fill: #ffffff9e; stroke: #fff; } }
 /* Automatic gas: Boost has the middle. */
 body[data-gas="auto"] #hands .gas, body[data-gas="auto"] #hands .shift path, body[data-gas="own"] #hands .shift circle { display: none; }
 body[data-gas="auto"] #hands .shift .label { transform: scale(1.35); }
 body[data-hand="pad"] :is(#hands, #steer), body[data-hand="keys"] :is(#hands, #steer) { visibility: hidden; }
-/* Who plays with keys or a controller sees Rocket's part alone, and only while one is loaded: it is new on the way, and nothing else says what fires it. */
-body:is([data-hand="keys"], [data-hand="pad"]):not(.held) #hands .rocket.there { visibility: visible; } body:is([data-hand="keys"], [data-hand="pad"]) #hands .cap { display: inline; } body[data-hand="keys"] .cap .pad, body[data-hand="pad"] .cap .keys { display: none; }
-#hands .cap rect { fill: #fff; } #hands .cap text { fill: #14191c; stroke: none; font-size: 38px; font-weight: 800; font-style: normal; }
 /* A computer: each pedal names its key, until the first key is pressed. (The bar on the left has the two arrows.) */
-@media (hover: hover) and (pointer: fine) { body:not([data-hand="keys"], [data-hand="pad"]) #hands .key { display: inline; } #hands .brake .word { transform: translateY(-9px); } #hands .shift .word { transform: translateY(-14px); } #hands .shift :is(#pips, .key) { transform: translateY(-6px); } body:not([data-hand="keys"], [data-hand="pad"]) #hands .icon { transform: translateY(-10px) rotate(32deg) scale(.8); } }
+@media (hover: hover) and (pointer: fine) { #hands .key { display: inline; } #hands .brake .word { transform: translateY(-9px); } }
 
 /* --- the screens --- */
 #title, #end, #fail { position: absolute; inset: 0; padding: 0 var(--right) var(--low) var(--left); }

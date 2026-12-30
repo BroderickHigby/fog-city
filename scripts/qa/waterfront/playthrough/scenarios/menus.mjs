@@ -280,17 +280,19 @@ function pauseScenario(kind) {
         return { tracks: [a.radio.title, b.radio.title], hostOn: [b.radio.hostOn, c.radio.hostOn] };
       });
 
-      await s.step('The weather and "Sound"', async () => {
+      await s.step('The weather list and "Sound"', async () => {
         const a = await look(s);
         const b = await choose(s, input, 'mute', .3);
         const c = await choose(s, input, 'mute', .3);
         if (a.mute === b.mute || b.mute === c.mute) throw new StepFailed(`"Sound" went ${a.mute} > ${b.mute} > ${c.mute}`);
-        // (the weather is a row of buttons, one for each choice: the list itself no longer shows, #798)
-        const other = await s.eval((now) => [...document.querySelectorAll('#options .mc-time-row button')].find((x) => x.dataset.weather !== now && !x.disabled)?.textContent.trim() ?? null, a.weather);
-        if (!other) throw new StepFailed('The menu has no other weather to choose', { a });
-        const d = await choose(s, input, `BUTTON:${other}`, 1);
-        if (!d.alive) throw new StepFailed('Another weather took the page off the game');
-        if (d.weather === a.weather) throw new StepFailed(`"${other}" left the weather at "${d.weather}"`, { a, d });
+        // (a turn of the weather list: right on the d-pad, or the right arrow by keys. In the menu the up and
+        // down arrows move the focus on past a list, main.js arrowMovesMenuFocus; left and right turn it.)
+        await focusOn(s, input, 'weather');
+        if (kind === 'pad') { await s.tap(15, 6); } else { await tapKey(s, 'ArrowRight'); }
+        await s.pass(1);
+        const d = await look(s);
+        if (!d.alive) throw new StepFailed('A turn of the weather list took the page off the game');
+        if (d.weather === a.weather) throw new StepFailed(`${kind === 'pad' ? 'Right on the d-pad' : 'The right arrow'} on the weather list left the weather at "${d.weather}"`, { a, d });
         return { mute: [a.mute, b.mute, c.mute], weather: [a.weather, d.weather], weatherChanged: a.weather !== d.weather };
       });
 
@@ -332,7 +334,6 @@ function pauseScenario(kind) {
         const v0 = await look(s);
         if (v0.menuOpen) { await input.close(s); await s.pass(.3); }
         // (money: a fare paid would take minutes; the race purse is the quick way, so the check is of what the code does)
-        await s.quiet('moved', 15); // (the drive starts again at its first place)
         const a = await choose(s, input, 'restart', 2);
         const b = await look(s);
         // (the game's reset() closes the menu: one still open is a failure of the step, noted before the menu is
@@ -368,7 +369,6 @@ function pauseScenario(kind) {
         // too: so what a press must do comes from the fare at the press. One press that a booking met in the same
         // moment is let pass.)
         const booked = (v) => ['pickup', 'drop'].includes(v.fare), did = [];
-        await s.quiet('fare-ended-unpaid', 200); // (the robot cancels its rides here on purpose)
         let closedBy = null, wrong = null, gotOut = 0;
         for (let n = 0; n < 7 && !(did.includes('booked') && did.includes('cancelled')); n++) {
           if (await riderOut(s, input)) gotOut++;
@@ -464,35 +464,16 @@ function startScenario(kind) {
         if (end.value !== 'wad s' || end.focus !== 'start-name' || end.mode !== 'intro') throw new StepFailed(`The field holds "${end.value}", not "wad s", with the focus on ${end.focus} in ${end.mode}`, { seen });
         return { ...end, seen };
       });
-      // (leaving the field keeps the name: until 2026-12-29 its button could take no focus just then, and the arrow led nowhere)
-      if (kind === 'keys') await s.step('After a typed name the down arrow goes on to the next choice, and the name is kept', async () => {
-        if (!await s.eval(() => Boolean(document.getElementById('start-name')?.getClientRects().length))) return { field: 'not on this front' };
-        await focusOn('start-name');
-        for (const key of ['R', 'o', 'b', 'o']) { await tapKey(s, key); await wait(60); }
-        await input.down(s); await wait(600);
-        const end = await s.eval(() => ({ focus: document.activeElement === document.body ? null : document.activeElement.id || document.activeElement.textContent.trim(), value: document.getElementById('start-name').value, note: document.querySelector('.mc-start-name .note').textContent, mode: window.__waterfront.info().mode }));
-        if (!end.focus || end.focus === 'start-name' || !end.value.endsWith('Robo') || !/^\S.* · /.test(end.note) || end.mode !== 'intro') throw new StepFailed(`After the name the focus is on ${end.focus ?? 'nothing'} and the note says "${end.note}"`, end);
-        return end;
-      });
-      await s.step('More opens its view, every item of it answers the arrows and round, Back closes it', async () => {
+      await s.step('More opens its view, Back closes it', async () => {
         const moreId = await s.eval(() => { const b = document.querySelector('.mc-more-btn'); b.id ||= 'mc-more-btn'; return b.id; });
         await focusOn(moreId);
         await input.choose(s); await wait(500);
-        const a = await s.eval(() => ({ more: !document.querySelector('.mc-more').hidden, items: [...document.querySelectorAll('.mc-more button, .mc-more select')].filter((e) => e.getClientRects().length && !e.disabled).map((e) => e.id || e.textContent.trim().slice(0, 24)) }));
-        // (More opens with Back in focus. The name and the trainer's row stand under it too. The leaderboard's row and the card of today's
-        // shift kept the arrows for themselves until 2026-12-29)
-        const at = () => s.eval(() => { const n = document.activeElement; const all = [...document.querySelectorAll('#intro button, #intro select, #intro input, #intro summary, #intro a[href]')]; return { n: all.indexOf(n), name: n === document.body ? 'nothing' : n.id || n.textContent.trim().slice(0, 24) }; });
-        const walk = [await at()];
-        for (let n = 0; n < 60; n++) { await input.down(s); await wait(kind === 'pad' ? undefined : 120); const v = await at(); if (v.n === walk[0].n) break; walk.push(v); }
-        const names = walk.map((v) => v.name), stuck = walk.findIndex((v, i) => v.n < 0 || i && v.n === walk[i - 1].n);
-        if (a.more && (stuck >= 0 || walk.length > 60)) throw new StepFailed(`In More the arrows stop at ${names[Math.max(0, stuck)]}`, { names: names.slice(0, 40) });
-        const missed = a.items.filter((name) => !names.includes(name));
-        if (missed.length) throw new StepFailed(`In More the focus never reached: ${missed.join(', ')}`, { names });
+        const a = await s.eval(() => ({ more: !document.querySelector('.mc-more').hidden, items: [...document.querySelectorAll('.mc-more button, .mc-more select')].filter((e) => e.getClientRects().length && !e.disabled).map((e) => e.id || e.textContent.trim().slice(0, 20)) }));
         await input.back(s); await wait(500);
         const b = await s.eval(() => ({ more: !document.querySelector('.mc-more').hidden, focus: document.activeElement?.className || document.activeElement?.id }));
         if (!a.more) throw new StepFailed('More did not open');
         if (b.more) throw new StepFailed(`${kind === 'keys' ? 'Esc' : 'B'} did not close More`);
-        return { moreItems: a.items, walked: names, focusAfter: b.focus };
+        return { moreItems: a.items, focusAfter: b.focus };
       });
       await s.step('Options opens the fields, and goes back', async () => {
         const has = await s.eval(() => Boolean(document.getElementById('start-options')?.getClientRects().length));

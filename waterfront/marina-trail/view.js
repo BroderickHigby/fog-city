@@ -1,9 +1,9 @@
 import * as T from 'three';
 import { AIR_LITE } from '../air-perf/lite.js';
 import { TRAIL_WIDTH } from './alignment.mjs';
-import { pavingPiece } from './paving.mjs';
 import { onTrailCrossing } from './crossings.mjs';
 import { advanceRider, createRiderStates, riderSpeed } from './motion.mjs';
+import { makeSections } from './sections.mjs';
 import { createLaneRiders, stepLaneRider } from './lane.mjs';
 import { createBicycle, loadCyclists } from './bikes.js';
 import { warm } from '../load-time/warm.js';
@@ -125,7 +125,29 @@ function makePaving(scene, trail, sections) {
   // (air-perf 2: four times longer pieces off the trailer paths: some 30 small draws became 8)
   const piece = AIR_LITE ? 192 : 48;
   for (let start = 0; start < sections.count; start += piece) {
-    const { vertices, uv, indices } = pavingPiece(trail, sections, start, Math.min(start + piece, sections.count));
+    const end = Math.min(start + piece, sections.count),
+      vertices = [],
+      uv = [],
+      indices = [];
+    for (let i = start; i <= end; i++) {
+      const s = i * sections.step;
+      for (const [offset, base] of [
+        [-TRAIL_WIDTH / 2, true],
+        [-TRAIL_WIDTH / 2, false],
+        [TRAIL_WIDTH / 2, false],
+        [TRAIL_WIDTH / 2, true],
+      ]) {
+        const p = trail.at(s, offset),
+          top = sections.height(s, offset);
+        vertices.push(p.x, base ? Math.min(top - 0.025, sections.groundTop(p) - 0.1) : top, p.z);
+        uv.push(offset / TRAIL_WIDTH + 0.5, s / 7.5);
+      }
+      if (i > start)
+        for (let j = 0; j < 3; j++) {
+          const a = (i - start - 1) * 4 + j;
+          indices.push(a, a + 1, a + 4, a + 1, a + 5, a + 4);
+        }
+    }
     const geo = new T.BufferGeometry();
     geo.setAttribute('position', new T.Float32BufferAttribute(vertices, 3));
     geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
@@ -234,7 +256,8 @@ function createKites(scene, ground) {
     };
   });
 }
-export function createTrailLife(scene, { trail, sections, ground, low, lane = null, laneTop = null }) {
+export function createTrailLife(scene, { trail, ground, curbTop, harborGrade, low, lane = null, laneTop = null }) {
+  const sections = makeSections(trail, ground, curbTop, harborGrade);
   const paving = makePaving(scene, trail, sections),
     riders = createRiderStates(trail),
     laneRiders = lane && !low ? createLaneRiders(lane) : [], onLane = [], cab = {};

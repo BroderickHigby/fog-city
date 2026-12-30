@@ -293,12 +293,11 @@ export function stepTumble(w, env) {
       if (f.t < .5 && f.body) { settle(f.body); stepFall(f.body, { wall: (x, z) => env.wall(x, z), height: (x, z) => env.height(x, z), things: [] }); f.points = f.body.p; lie(f.points); }
       // (a car that stands on top of them: they crawl out to the side, one arm and leg and then the other)
       if (car && f.t > .6 && Math.abs(car.speed) < .5 && f.points && (f.out || near(.35))) crawlOut(f, w, car, env, lie);
-      if (f.t > (f.kind === 'hit' ? TUMBLE.lie + TUMBLE.dazed * f.dazed : TUMBLE.roll + .3 * f.dazed) && !near(f.out ? .3 : f.t < 3.5 ? .9 : .15) || f.t > 8) { f.rise = gettingUp(f.points.map((p) => [...p]), env.height); f.room = clearOfWall(f.rise.x, f.rise.z, env.wall); f.heading0 = w.heading; next('up'); }
+      if (f.t > (f.kind === 'hit' ? TUMBLE.lie + TUMBLE.dazed * f.dazed : TUMBLE.roll + .3 * f.dazed) && !near(f.out ? .3 : f.t < 3.5 ? .9 : .15) || f.t > 8) { f.rise = gettingUp(f.points.map((p) => [...p]), env.height); f.heading0 = w.heading; next('up'); }
       break;
     case 'up': {
       const time = f.kind === 'hit' ? TUMBLE.up : TUMBLE.up * .85, u = Math.min(1, f.t / time);
-      const rise = f.rise.at(u), k = smooth(u / .8);
-      f.points = follow(f.points, f.room ? rise.map(([x, y, z]) => [x + f.room[0] * k, y, z + f.room[1] * k]) : rise, .048, 1); lie(f.points); w.heading = f.rise.heading;
+      f.points = follow(f.points, f.rise.at(u), .048, 1); lie(f.points); w.heading = f.rise.heading;
       f.shoes = smooth((u - .55) / .3);
       if (f.t >= time) { f.points = null; f.body = f.rise = null; cheer(); }
       break;
@@ -310,16 +309,6 @@ export function stepTumble(w, env) {
       break;
   }
   return w.fall;
-}
-
-/** The shortest way [dx, dz] from a place in a wall, or right at one, to where a person can stand; null: they can stand there. */
-function clearOfWall(x, z, wall) {
-  if (!wall(x, z)) return null;
-  for (let r = .15; r < 1.3; r += .15) for (let i = 0; i < 12; i++) {
-    const dx = Math.sin(i * Math.PI / 6) * r, dz = Math.cos(i * Math.PI / 6) * r;
-    if (!wall(x + dx, z + dz)) return [dx, dz];
-  }
-  return null;
 }
 
 /** Elbow and hand of one side go with the knee and foot of the other; the trunk goes on evenly. */

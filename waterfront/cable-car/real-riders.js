@@ -43,20 +43,16 @@ export function closeOn(near, m, holds, at, place) {
   return m.nudge;
 }
 const gripHands = (d, t) => ({ ...stand(d), handR: { c: [-0.14, -0.3 + 0.03 * Math.sin(t * 0.9), -0.32] }, handL: { c: [0.14, -0.3 + 0.03 * Math.sin(t * 0.9), -0.32] }, cBend: 0.08 });
-/** Where the two stand who turn the car on its table, in the car's frame [x, z]: outside the running board, between the last
- *  grab pole and the post of the corner, on the side from which the end has to go when the car turns clockwise. */
-export const PUSHERS = [[-1.86, -3.91], [1.86, 3.83]];
-/** The right hand round the pole at `at` (own frame), the left one on the corner post as far to the other side. */
-const pushing = (d, t, m, at = null, nudge = [0, 0]) => {
-  const step = Math.sin(t * 3.2 + m) * 0.2, hold = at && poleHand(d, at, nudge).handR;
+const pushing = (d, t, m) => {
+  const step = Math.sin(t * 3.2 + m) * 0.3;
   return { ...stand(d), hipY: d.hipY * 0.93, pBend: 0.3, cBend: 0.12, hNod: -0.3,
-    handL: hold ? [-at[0], at[1] + 0.12, at[2] + 0.05] : { c: [0, 0.05, -0.5] }, handR: hold ?? { c: [0, 0.05, -0.5] },
-    footL: [-0.1, d.ankleY + Math.max(0, Math.cos(t * 3.2 + m)) * 0.08, 0.2 - step], footR: [0.1, d.ankleY + Math.max(0, -Math.cos(t * 3.2 + m)) * 0.08, 0.2 + step] };
+    handL: { c: [0, 0.05, -0.5] }, handR: { c: [0, 0.05, -0.5] },
+    footL: [-0.1, d.ankleY + Math.max(0, Math.cos(t * 3.2 + m)) * 0.08, 0.18 - step], footR: [0.1, d.ankleY + Math.max(0, -Math.cos(t * 3.2 + m)) * 0.08, 0.18 + step] };
 };
 
 /** The pose of one place on the car: `kind` and `role` as in riderLayout(), t the clock, `at` the pole in their own frame. */
 export function riderPose(d, kind, role, t, seed, at = null, nudge) {
-  if (role === 'pusher') return pushing(d, t, seed, at, nudge);
+  if (role === 'pusher') return pushing(d, t, seed);
   if (kind === 'sit') return alive(sitBench(d, { seat: SEAT_DROP }), t, seed);
   if (role === 'gripman') return alive(gripHands(d, t), t, seed);
   if (at) return alive(poleHand(d, at, nudge), t, seed);
