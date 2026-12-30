@@ -152,6 +152,21 @@ test('a guided fare\'s deadline has time for the stop signs and signals between 
   assert.ok(STOP_SIGN_S > SIGNAL_S && SIGNAL_S > 0);
 });
 
+test('a guided fare booked before the far stop signs are known gets their time when they come', async () => {
+  const { creditNewStops, controlSeconds } = await import('./taximeter.mjs');
+  const rule = (s, kind) => ({ s, kind }), known = [rule(300, 'signal')], rules = [rule(200, 'stop'), rule(295, 'signal'), rule(400, 'stop'), rule(800, 'stop')];
+  const booked = { quoteCents: 2500, allowance: 60, tripId: 'trip', phase: 'pickup', left: 90, pickup: at(100), drop: at(700) };
+  const waiting = creditNewStops(booked, known, rules, 20);
+  assert.equal(waiting.allowance, 60 + controlSeconds(rules, booked.pickup, booked.drop) - controlSeconds(known, booked.pickup, booked.drop), 'what a booking with all signs gives');
+  assert.deepEqual([waiting.allowance, waiting.left], [69, 90]);
+  // Aboard, only the signs that are still ahead count, and what the ride has gone over is paid back first.
+  const aboard = { ...booked, phase: 'drop', left: 30 };
+  assert.deepEqual([creditNewStops(aboard, known, rules, 250).left, creditNewStops(aboard, known, rules, 250).allowance], [34, 64]);
+  assert.deepEqual([creditNewStops({ ...aboard, left: 0, overdue: 1.5 }, known, rules, 250)].map((f) => [f.left, f.overdue])[0], [2.5, 0]);
+  // Nothing new, a fare that the player drives, a ride that is over, or none: all stays.
+  for (const [fare, now] of [[aboard, known], [aboard, []], [{ ...aboard, manual: true }, rules], [{ ...aboard, tripId: undefined }, rules], [{ ...aboard, phase: 'complete' }, rules], [null, rules]]) assert.equal(creditNewStops(fare, known, now, 250), fare);
+});
+
 test('the guided driver, stopping at every sign, brings a fare in on its deadline once the signs are counted', async () => {
   // (2026-12-04, the first Ride Along fare from the Marina start: 587 m with four stop signs, nothing hit
   // and no time lost, took 64 s of running clock against 50 s and paid $12.91 of $19.86.)

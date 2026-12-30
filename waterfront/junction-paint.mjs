@@ -3,6 +3,8 @@
 // through a junction too wide to see across. Pure: street records in, quads out. markings.js adds the
 // quads to its lane stripe batches, so there is no extra draw.
 import { decodeJunction } from '../src/render/street-markings.ts';
+import { junctionLegs } from './junction-legs.mjs';
+import { streetsById } from './street-pieces.mjs';
 
 const LIMIT_M = 0.45, LIMIT_GAP_M = 1.2, GUTTER_M = 0.4;
 /** Arrow length and how far its tail lies behind the limit line, meters. The second set is for long blocks. */
@@ -90,14 +92,10 @@ function arrow(quads, frame, v, kinds) {
  * end at (x, z) the lane stripes start, so that none lies in a junction box or over a crosswalk.
  */
 export function createJunctionPaint(roads, markings) {
-  const edges = new Map(roads.edges.map(e => [e.id, e])), byEdge = new Map();
-  for (const raw of markings?.junctions ?? []) for (const leg of raw.legs ?? []) {
-    if (!byEdge.has(leg[0])) byEdge.set(leg[0], []);
-    byEdge.get(leg[0]).push(raw);
-  }
+  const edges = streetsById(roads.edges), records = junctionLegs(markings, edges);
   function paint(edge) {
     const quads = [];
-    for (const raw of byEdge.get(edge.id) ?? []) {
+    for (const raw of records.of(edge.id)) {
       const j = decodeJunction(raw), leg = j?.legs.find(l => l.edge === edge.id);
       if (!leg || !(leg.to > leg.from)) continue;
       const own = outward(edge, j);
@@ -156,7 +154,7 @@ export function createJunctionPaint(roads, markings) {
   }
   paint.mouth = (edge, x, z) => {
     let mouth = 0;
-    for (const raw of byEdge.get(edge.id) ?? []) {
+    for (const raw of records.of(edge.id)) {
       const j = decodeJunction(raw), leg = j?.legs.find(l => l.edge === edge.id);
       if (!leg || Math.hypot(j.x - x, j.z - z) > END_M) continue;
       // Measured from the edge's own end, which a corrected street has beside the node.

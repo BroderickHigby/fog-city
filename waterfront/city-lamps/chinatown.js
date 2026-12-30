@@ -13,8 +13,8 @@ const EVERY_M = 15, HANG_M = 7.4, SAG_M = 0.55, HALF_MAX = 13, PER_STRING = 7, S
 
 const onGrant = (roads, edge) => /^grant ave$/i.test(roads.edges[edge].name ?? '');
 /** Marks the lamps of the street: `dragon`, and the night light's place (`lens`, `reach`). Before the night lights are made. */
-export function markDragonLamps(roads, lamps) {
-  for (const l of lamps) if (l.z > GRANT.z0 && l.z < GRANT.z1 && onGrant(roads, l.edge)) { l.dragon = true; l.lens = GRANT.lens; l.reach = 0; }
+export function markDragonLamps(roads, list) {
+  for (let n = 0; n < list.count; n++) if (list.z(n) > GRANT.z0 && list.z(n) < GRANT.z1 && onGrant(roads, list.edge(n))) { const l = list.at(n); l.dragon = true; l.lens = GRANT.lens; l.reach = 0; }
 }
 
 function painted() {

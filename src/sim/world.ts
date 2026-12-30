@@ -46,6 +46,17 @@ export interface Heightfield {
   surveyedWater?: (x: number, z: number) => boolean | null;
   /** surveyedWater never says true: the height of the ground need not ask it. */
   neverSea?: boolean;
+  /** Gives this ground a list of heights of its own, when another ground reads the same one (setHeight asks). */
+  ownHeights?: () => void;
+}
+
+/**
+ * Write one sample of a ground in place. The one way to do so: a ground may share its list of heights with another
+ * world's (waterfront/road-level/index.mjs), which must not see the change.
+ */
+export function setHeight(ground: Heightfield, index: number, height: number): void {
+  ground.ownHeights?.();
+  ground.heights[index] = height;
 }
 
 export interface TileCollider {

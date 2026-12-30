@@ -7,7 +7,7 @@ import { loadRaceCity } from '../race/field-table.mjs';
 import { createRoadDepth } from '../street-fixes/road-depth.mjs';
 import { createPoleCheck } from '../street-fixes/poles-off-road.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
-import { RAIL_LIFT, buildOverhead, buildTracks, createUpperMarket, createUpperMarketSteps, flagGeometry } from './index.js';
+import { RAIL_LIFT, buildOverhead, buildTracks, createUpperMarket, createUpperMarketSteps, flagGeometry, geometrySteps } from './index.js';
 import { FLAG, TRACK, WIRE, upperMarketSite } from './site.mjs';
 import { rgb } from '../marina-landmarks/geometry.js';
 
@@ -91,6 +91,15 @@ test('?upperMarket=0 builds nothing, and in steps no step takes long', () => {
   let worst = 0, n = 0;
   for (;;) { const t = performance.now(), r = steps.next(); worst = Math.max(worst, performance.now() - t); n++; if (r.done) { assert.ok(r.value.info().on); break; } }
   assert.ok(n > 20 && worst < 60, `${n} steps, the longest ${worst.toFixed(1)} ms`);
+});
+
+test('the line made in steps is the same line, to the last number', () => {
+  const lists = () => { const b = new Builder(); buildTracks(b, site, ground); buildOverhead(b, site, ground); return b; };
+  const whole = lists().geometry(), steps = geometrySteps(lists());
+  let r; while (!(r = steps.next()).done);
+  assert.deepEqual(Object.keys(r.value.attributes), Object.keys(whole.attributes));
+  for (const name of Object.keys(whole.attributes)) assert.deepEqual(r.value.attributes[name].array, whole.attributes[name].array, name);
+  assert.deepEqual(r.value.boundingSphere, whole.boundingSphere);
 });
 
 test('a small cost: one mesh for the line, two for the flag and its pole, under 18,000 triangles in all', () => {
