@@ -46,6 +46,11 @@ const CSS = `
 @media not all and (pointer: coarse) {
   body:has(#race-rockets:not([hidden])) #notice { left: calc((100vw - 371px) / 2); max-width: calc(100vw - 821px); }
   body.control-bar-on:has(#race-rockets:not([hidden])) #notice { left: calc((100vw - 394px) / 2); max-width: calc(100vw - 842px); } /* (over the row of controls the box stands farther to the left: control-hints/bar.js) */
+  /* (a narrower window has too little room there, the line became a column of single words: it stands over the box, between the small map and the speed) */
+  @media (max-width: 1270px) {
+    body:has(#race-rockets:not([hidden])) #notice { left: calc((100vw + 63px) / 2); max-width: max(220px, calc(100vw - 387px)); bottom: 66px; }
+    body.control-bar-on:has(#race-rockets:not([hidden])) #notice { left: calc((100vw + 63px) / 2); max-width: max(220px, calc(100vw - 387px)); bottom: 152px; }
+  }
 }
 /* (phones: the count is on the Rocket button itself, which stands over the gas stick, out of the touch row's grid:
    in the grid it took the middle cell over the speed, and a box at the top lay over the place and time) */
