@@ -8,7 +8,8 @@ import { buildGradeModel, railingCircles, harborSurfaces } from '../harbor-grade
 import { railingGeometry } from '../harbor-grade/geometry.mjs';
 import { makeMarinaTrail, TRAIL_WIDTH } from './alignment.mjs';
 import { crossingCircles, onTrailCrossing, trailCurbCut, TRAIL_CROSSINGS } from './crossings.mjs';
-import { TRIANGLES, makeSections } from './sections.mjs';
+import { makeSections } from './sections.mjs';
+import { pavingPiece } from './paving.mjs';
 import { trailEdge } from './edge.mjs';
 import { patchTop } from '../landscape/patch.mjs';
 import { roadGround } from '../crossings/streets.mjs';
@@ -126,17 +127,35 @@ test('no ground and no grass comes through the paving, anywhere on the path (iss
 });
 
 test('the height that is asked for is the one that is drawn: two flat triangles between two cross sections', () => {
-  const { sections } = real, { step } = sections;
+  const { sections } = real, { vertices, indices } = pavingPiece(trail, sections, 0, sections.count), W = [[0.1, 0.3, 0.6], [0.8, 0.1, 0.1], [0.34, 0.33, 0.33]];
+  assert.equal(indices.length, sections.count * 18);
   let bent = 0;
   for (let i = 0; i < sections.count; i++) {
-    const corners = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([u, t]) => [u, t, sections.height((i + t) * step - (t ? 1e-9 : 0), -HALF + u * TRAIL_WIDTH)]);
-    for (const triangle of TRIANGLES) for (const w of [[0.1, 0.3, 0.6], [0.8, 0.1, 0.1], [0.34, 0.33, 0.33]]) {
-      const [u, t, y] = [0, 1, 2].map((k) => triangle.reduce((sum, c, n) => sum + corners[c][k] * w[n], 0));
-      assert.ok(Math.abs(sections.height((i + t) * step, -HALF + u * TRAIL_WIDTH) - y) < 1e-6, `station ${((i + t) * step).toFixed(1)}`);
+    // (of the six triangles of a piece the third and fourth are the top; the others are its two sides)
+    const top = indices.slice(i * 18 + 6, i * 18 + 12);
+    for (const triangle of [top.slice(0, 3), top.slice(3)]) for (const w of W) {
+      // (a corner's station and side: each cross section has four points, the second and third are at the top)
+      const [s, offset, y] = [0, 1, 2].map((k) => triangle.reduce((sum, n, c) => sum + w[c] * [Math.floor(n / 4) * sections.step, n % 4 === 1 ? -HALF : HALF, vertices[n * 3 + 1]][k], 0));
+      assert.ok(Math.abs(sections.height(s, offset) - y) < 1e-6, `station ${s.toFixed(1)}`);
     }
-    if (Math.abs(corners[0][2] + corners[3][2] - corners[1][2] - corners[2][2]) > 0.08) bent++;
+    const [a, b, c, d] = [1, 2, 5, 6].map((k) => vertices[(i * 4 + k) * 3 + 1]);
+    if (Math.abs(a + d - b - c) > 0.08) bent++;
   }
   assert.ok(bent > 5, `${bent} pieces in which a height between four corners is not the drawn one`);
+});
+
+test('the asphalt goes on down the two sides of the path: no stone is drawn out to a stripe there', () => {
+  const { sections } = real, { vertices, uv } = pavingPiece(trail, sections, 0, sections.count);
+  let high = 0;
+  for (let i = 0; i <= sections.count; i++) for (const [top, base] of [[1, 0], [2, 3]]) {
+    const at = (k) => ({ y: vertices[(i * 4 + k) * 3 + 1], across: uv[(i * 4 + k) * 2] * TRAIL_WIDTH, along: uv[(i * 4 + k) * 2 + 1] }), a = at(top), b = at(base), tall = a.y - b.y;
+    assert.ok(tall > 0.02, `side of ${tall.toFixed(3)} m at ${i}`);
+    assert.ok(Math.abs(Math.abs(b.across - a.across) - tall) < 1e-6 && a.along === b.along, `${tall.toFixed(2)} m of side show ${Math.abs(b.across - a.across).toFixed(2)} m of asphalt at station ${i}`);
+    // (outward: the yellow line in the middle never comes on a side)
+    assert.ok(Math.abs(b.across - TRAIL_WIDTH / 2) > HALF);
+    if (tall > 0.1) high++;
+  }
+  assert.ok(high > 500, `${high} sides of more than 10 cm`);
 });
 
 test('the paving stays flat for a rider: at most 8 percent, along it and from side to side', () => {
