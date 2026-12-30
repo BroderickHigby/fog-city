@@ -27,24 +27,6 @@ export function stepStride(look, speed, dt, walkMps, duration) {
   return look.stride;
 }
 
-// How fast a person really goes over the ground (m/s), from where they are drawn frame to frame: the speed
-// their walk should play at. A path's own speed (`fallback`) can differ from it: far walkers move only in some
-// ticks, a nudge or a lane change moves them without a speed, and a jogger runs faster than his walk says.
-// Feet that play a slower walk than the body moves slide over the street ("roller skating").
-// Smoothed over about a third of a second so ticks without a move do not stop the legs; a jump (a respawn,
-// a teleport home) restarts it from the fallback.
-export function groundSpeed(look, x, z, time, fallback) {
-  const at = look.at;
-  look.at = { x, z, time };
-  const elapsed = at ? time - at.time : 0;
-  // First seen, or not drawn this way for a while (a detailed body in between): start from the path's speed.
-  if (!at || !(elapsed > 0) || elapsed > .25) return look.ground = fallback;
-  const moved = Math.hypot(x - at.x, z - at.z);
-  if (moved > 3) return look.ground = fallback;
-  const now = moved / elapsed, k = 1 - Math.exp(-elapsed / .3);
-  return look.ground = (look.ground ?? fallback) + (now - (look.ground ?? fallback)) * k;
-}
-
 // The height a standing walker is drawn at. A person who carries their own height (`y`) and is found a little
 // under the walking surface there is put back on it: feet never in the asphalt. Far under it (a lower level,
 // a tunnel) is left as it is; so is anyone above it (a deck, a stair).

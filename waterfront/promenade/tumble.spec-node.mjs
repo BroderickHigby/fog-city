@@ -211,3 +211,24 @@ test('a body lies on the curb, not in it: the ground under a joint is the high s
   // The road beyond the cell stays the road: no lift far from the step.
   assert.equal(g.height(-.6, 0), 0);
 });
+
+test('on a carriageway a knocked-over person with no base height lies on the asphalt, not the bare ground under it (#835)', async () => {
+  const { fallFloor } = await import('./crowd.mjs');
+  const { ROAD_TOP } = await import('./places.mjs');
+  const state = { surface: (x, z, base) => 10 + base, onRoad: (x) => x > 0 };
+  assert.equal(fallFloor(state, 5, 0), 10 + ROAD_TOP, 'on the road: the asphalt');
+  assert.equal(fallFloor(state, -5, 0), 10, 'off the road (a plaza): its own ground');
+  assert.equal(fallFloor({ surface: state.surface }, 5, 0), 10, 'without the road graph: as before');
+});
+
+test('getting up, every joint stays its body thickness over the street: no hip or knee in the asphalt (#835)', async () => {
+  const { gettingUp } = await import('./fall-moves.mjs');
+  const { THICK } = await import('../skateboard/ragdoll.mjs');
+  const ground = (x, z) => .3 * z;
+  // Lying face up across a slope, every joint at its thickness over the ground.
+  for (const lying of [[0, 1, 0], [0, -1, 0]]) {
+    const P = THICK.map((t, i) => { const x = (i % 3) * .15 - .15, z = Math.floor(i / 3) * .35 - .7; return [x, ground(x, z) + t + (lying[1] < 0 ? .01 : 0), z]; });
+    const rise = gettingUp(P, ground);
+    for (let u = .05; u <= 1; u += .05) rise.at(u).forEach((p, j) => assert.ok(p[1] - THICK[j] >= ground(p[0], p[2]) - 1e-9, `u ${u.toFixed(2)} joint ${j}: ${(p[1] - THICK[j] - ground(p[0], p[2])).toFixed(3)} m`));
+  }
+});
