@@ -23,6 +23,7 @@ export const CARDS = Object.freeze([
   // what a rider says now
   { id: 'regular-card' },
   { id: 'request-card' },
+  { id: 'bigtip-card', hands: true }, // a rider tips big at the drop-off: a few seconds, and no note over it
   // a delivery on its way: the temperature and the clock (a note waits while the driver has to act: too hot, a jolt), then
   // how it went
   { id: 'cold-card', with: 'urgent', hands: true, on: true },
