@@ -99,7 +99,7 @@ try {
     game.searchParams.set('perf', '1');
     game.searchParams.set('view', 'ferry');
     // Alone: the lobby puts a free player beside another driver, streets away, and the wait for the city began there anew at one
-    // frame a second (2026-12-30: a good release was red after 300 s). The hourly check's visitors press Play Online.
+    // frame a second (2026-12-30: a good release was red after 300 s). lobby.mjs joins the lobby, in the same release job.
     game.searchParams.set('mp', '0');
     if (software) game.searchParams.set('quality', 'low');
     async function stage(name) {
