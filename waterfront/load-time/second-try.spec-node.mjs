@@ -69,6 +69,20 @@ test('a file that nobody answers is asked for once more when nothing comes any m
   assert.equal(request.asked[1], 'https://game.test/play/b.bin?again=1');
 });
 
+test('the answer that comes later is let go: a file does not come over the line twice', async () => {
+  let gone = 0;
+  const long = () => new Response(new ReadableStream({ cancel() { gone++; } }));
+  const s = quiet(), file = s.fetch('./assets/a.bin');
+  askAgain();
+  s.ends[1](long());
+  const first = await file;
+  assert.equal(gone, 0);
+  s.ends[0](long());
+  await turn();
+  assert.equal(gone, 1);
+  assert.equal(first.bodyUsed, false, 'the one that counts stays whole');
+});
+
 test('a file that has its answer is not asked for again, nor a call to another server', async () => {
   const s = quiet(), file = s.fetch('./a.bin'), board = s.fetch('https://board.test/top');
   s.ends[0](new Response('file'));

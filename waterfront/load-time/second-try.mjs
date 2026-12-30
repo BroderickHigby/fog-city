@@ -56,10 +56,15 @@ export function askAgain() {
  *  to another address: a browser may let a second request for the same one wait for the first. */
 function answered(fetchImpl, input, init, base) {
   return new Promise((resolve, reject) => {
-    let going = 0;
+    let going = 0, over = false;
     const ask = (what) => {
       going++;
-      fetchImpl(what, init).then((response) => { open.delete(second); resolve(response); }, (error) => { if (--going) return; open.delete(second); reject(error); });
+      fetchImpl(what, init).then((response) => {
+        if (over) { response.body?.cancel().catch(() => {}); return; } // (the other request was sooner: the file does not come over the line twice)
+        over = true;
+        open.delete(second);
+        resolve(response);
+      }, (error) => { if (--going) return; open.delete(second); reject(error); });
     };
     const second = () => {
       const request = typeof input === 'object' && 'method' in input ? input : null, url = new URL(request?.url ?? input, base);
