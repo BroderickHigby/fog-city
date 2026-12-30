@@ -27,6 +27,7 @@ function behindPhoto(ms, asks, { stops = [], programs = 0, first = 0 } = {}) {
 
 test('a quick chip gets every picture, also while it makes the programs of the list', () => {
   assert.ok(LATE_MS > PHOTO_COST_MS);
+  // (behind the programs of the list each marker comes back late, but one after the other: that is no slow chip)
   for (const programs of [0, BESIDE.ahead]) for (const ms of [8, 60, 90]) assert.deepEqual(behindPhoto(ms, true, { programs }), behindPhoto(ms, false, { programs }), `${ms} ms a picture`);
 });
 

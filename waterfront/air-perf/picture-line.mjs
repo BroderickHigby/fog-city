@@ -17,14 +17,17 @@ export const LATE_MS = 600;
 /** The rule without a graphics context. fence() returns a marker, passed(marker) says whether it is behind us. */
 export function createPictureLine({ fence, passed, drop = () => {}, now = () => performance.now() }) {
   const way = []; // { mark, at }, the oldest first
-  let each = 0, passedAt = -Infinity; // (each: ms that one of the last ones took the chip, at most)
+  let each = 0, passedAt = -Infinity; // (each: ms that a picture takes the chip, 0 while nobody knows. passedAt: the last one was done)
   function look() {
-    const from = way[0]?.at;
+    const from = way[0]?.at, t = now();
     let done = 0;
     while (way.length && passed(way[0].mark)) { drop(way.shift().mark); done++; }
     if (!done) return;
-    each = (now() - Math.max(from, passedAt)) / done;
-    passedAt = now();
+    // (one that went out behind another one took the time since that was done. One that found none on the way stood behind the programs of the
+    // list, maybe: it took this long at most, and that alone makes no chip a slow one)
+    const took = (t - Math.max(from, passedAt)) / done;
+    each = from < passedAt ? took : Math.min(each, took);
+    passedAt = t;
   }
   return {
     /** A picture went out. */
