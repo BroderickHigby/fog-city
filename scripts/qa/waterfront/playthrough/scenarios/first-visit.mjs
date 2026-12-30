@@ -182,6 +182,8 @@ export function pictureFaults(apart, visit = '') {
 const look = (s) => s.call(() => ({
   menu: Boolean(document.querySelector('#intro.choosing')), shown: document.body.classList.contains('city-shown'), complete: window.__complete?.() ?? null,
   failed: document.getElementById('game-recovery')?.open ? document.getElementById('recovery-message')?.textContent ?? 'open' : null, start: window.__start ?? null, programs: window.__programs ?? null,
+  // (what the photo waited for and since when, ms: a visit that never ends says what was missing)
+  waits: (() => { const i = window.__fcCurtain?.info?.(); return i ? { now: i.waits, log: i.log?.slice(-12) } : null; })(),
 }));
 async function waitFor(s, what, done, seconds) {
   for (const end = Date.now() + seconds * 1000; ;) {

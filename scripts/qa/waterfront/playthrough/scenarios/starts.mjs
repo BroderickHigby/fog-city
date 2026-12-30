@@ -22,18 +22,11 @@ export async function rearm(s, { wall = 300 } = {}) {
   await s.warp(true);
 }
 
-/** The start menu again (a reload of the page without a start, as a player who wants another start does). */
-async function backToMenu(s, base) {
-  await s.page.goto(base, { waitUntil: 'domcontentloaded', timeout: 120000 });
-  const t0 = Date.now();
-  for (;;) {
-    const ready = await s.page.evaluate(() => { const d = document.getElementById('drive'); return Boolean(window.__waterfront && d && !d.disabled); }).catch(() => false);
-    if (ready) break;
-    if (Date.now() - t0 > 300000) throw new StepFailed('The start menu did not come back within 300 s');
-    await sleep(500);
-  }
-  await rearm(s);
-}
+/**
+ * The start menu again (a reload of the page without a start, as a player who wants another start does), once the loading photo has gone:
+ * it hides the menu until the city behind it is complete, and the arrows move nothing before.
+ */
+const backToMenu = (s) => s.reload({});
 
 /** Put the focus on `id` with the down arrow (at most 30 presses). */
 async function arrowTo(s, id) {
@@ -93,10 +86,10 @@ const startsPart = (k) => ({
       return { entries: list.length, part: partOfList(list, k).map((o) => o.label), list };
     });
     if (!open.ok) return;
-    const base = s.address, all = open.result.list;
+    const all = open.result.list;
     for (const { value, label } of partOfList(all, k)) {
       await s.step(`Start: ${label}`, async () => {
-        if (s.last?.mode !== 'intro') await backToMenu(s, base);
+        if (s.last?.mode !== 'intro') await backToMenu(s);
         await arrowTo(s, 'intro-location');
         // (the list opens on the game's own start, which is not its first entry: the right arrow goes down the
         // list and the left arrow goes up it, one entry for each press, and neither goes round the end)
@@ -139,7 +132,7 @@ const startsPart = (k) => ({
         return result;
       });
       // (back to a fresh menu for the next start)
-      try { await backToMenu(s, base); } catch (e) { await s.step('The start menu comes back', async () => { throw e; }); return; }
+      try { await backToMenu(s); } catch (e) { await s.step('The start menu comes back', async () => { throw e; }); return; }
     }
   },
 });
