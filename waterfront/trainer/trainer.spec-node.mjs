@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseIndoorBikeData, parsePowerMeasurement, parseCscMeasurement, parseHeartRate, simulation, targetPower,
   parseControlResponse, revsPerMinute } from './ftms.mjs';
-import { steadySpeed, stepSpeed, chase, holdBack, emptyLog, logRide, kcal, miles, zone, averageWatts } from './ride.mjs';
+import { steadySpeed, stepSpeed, chase, legsDrive, stopTarget, holdBack, emptyLog, logRide, kcal, miles, zone, averageWatts } from './ride.mjs';
 import { createTrainerLink, bluetoothMissing } from './bluetooth.mjs';
 import { createSimTrainer } from './sim-trainer.mjs';
 
@@ -80,6 +80,24 @@ test('the car chases the speed it is given: gas below it, a soft brake above it'
   assert.equal(r.brake, 0); // (a little over: it coasts)
   r = chase(0.2, 0, 1 / 60, 0);
   assert.equal(r.throttle, 0);
+});
+test('at 0 W the legs give the car no gas at all, and it slows clearly to a stop and stays there', () => {
+  // (owner, 2026-12-30, at 0 W on the trainer: "the car should just like not have any gas at all ... it shouldn't just go forward")
+  for (const [speed, target] of [[40, 38], [40, 45], [20, 20], [5, 30], [40, 10]]) {
+    const r = legsDrive(speed, target, 0, 1 / 60, 0.4);
+    assert.equal(r.throttle, 0, `${speed} m/s toward ${target}: gas ${r.throttle}`);
+  }
+  assert.equal(legsDrive(20, 20, 0, 1 / 60).brake, 0); // (at the speed asked for: no brake)
+  assert.ok(legsDrive(40, 10, 0, 1 / 60).brake > 0); // (far over the speed asked for: the soft brake)
+  assert.ok(legsDrive(0.2, 0, 0, 1 / 60).brake > 0); // (standing still, held still)
+  // the speed asked for falls from the car's own, never above it, to 0 in about 6.5 s from 100 mph
+  let t = Infinity, s = 44.7, secs = 0;
+  while (t > 0 && secs < 30) { t = stopTarget(t, s, 1 / 60); s = Math.min(s, t + 0.5); secs += 1 / 60; }
+  assert.ok(secs > 5 && secs < 8, `100 mph to a stop in ${secs.toFixed(1)} s`);
+  assert.equal(stopTarget(50, 20, 1 / 60) < 20, true);
+  // pedalling, the legs still chase the speed asked for
+  assert.ok(legsDrive(20, 30, 200, 1 / 60).throttle > 0);
+  assert.deepEqual(legsDrive(20, 30, 200, 1 / 60, 0.1), chase(20, 30, 1 / 60, 0.1));
 });
 test('a bike pinned against a wall stops, and rides no miles there; a standing start is not held back', () => {
   // (2026-12-28: ridden into a building at 220 W, the ride card kept 9 mph and the miles kept counting)

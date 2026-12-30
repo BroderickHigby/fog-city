@@ -33,7 +33,9 @@ export const DEFAULT_GEAR = 'effort';
  */
 export const EFFORT = Object.freeze({
   atRef: 44.7,     // m/s at the hard watts on the flat (100 mph)
-  power: 0.585,    // twice the watts is 1.5 × the speed (100 to 150 mph)
+  power: 0.585,    // over the hard watts: twice the watts is 1.5 × the speed (100 to 150 mph)
+  lowPower: 1.1,   // under them, steeper, so easy pedalling is slow (owner, 2026-12-30: 25 W gave about 60 mph, "way too fast
+                   // ... it should be a little bit more exponential"): at 175 W hard, 25 W ≈ 12 mph, 100 W ≈ 54, 150 W ≈ 84
   most: 89,        // m/s (200 mph): the ceiling the curve bends toward and never reaches (owner, 2026-12-29: "a nice log or
                    // exponential ... when they're going 600, 700 watts, they're going like 150 or 180 or 200")
   knee: 55,        // m/s (123 mph): below it speed follows the power law; above it, it bends toward `most`
@@ -41,6 +43,8 @@ export const EFFORT = Object.freeze({
   ftpShare: 0.8,   // the hard watts as a share of the FTP
   smooth: 1.5,     // s: the watts are smoothed over about this (a pedal stroke's wobble must not shake the car)
   coast: 2.5,      // m/s²: with the legs stopped, the speed asked for falls this fast (the car coasts down, not brakes)
+  stop: 7,         // m/s²: stopped pedalling, the speed asked for falls this fast, with no gas: a firm, smooth brake (100 mph
+                   // to a stop in about 6.5 s; owner 2026-12-30: "when I stop pedaling, it should brake ... pretty quickly")
   hill: Object.freeze({ min: -0.04, max: 0.06, power: 0.3 }), // the grade the game's speed feels (of what the hills setting passes on)
 });
 /** The hard watts the game's speed is reckoned against, for an FTP the rider set (or none). */
@@ -59,7 +63,8 @@ export function hillShare(grade, watts = 250, rider = RIDER) {
 /** The game's speed (m/s) for steady `watts` against the rider's hard watts `ref` on `grade` (fraction, after the hills setting). */
 export function effortSpeed(watts, ref = EFFORT.defaultRef, grade = 0, rider = RIDER) {
   if (!(watts > 0)) return 0;
-  const v = EFFORT.atRef * (watts / Math.max(50, ref)) ** EFFORT.power * hillShare(grade, watts, rider);
+  const share = watts / Math.max(50, ref);
+  const v = EFFORT.atRef * share ** (share < 1 ? EFFORT.lowPower : EFFORT.power) * hillShare(grade, watts, rider);
   if (v <= EFFORT.knee) return v;
   // (past the knee each extra watt buys a little less: 400 W ≈ 153 mph, 600 W ≈ 174, 700 W ≈ 179, 1000 W ≈ 189, at 175 W hard watts)
   const span = EFFORT.most - EFFORT.knee;
@@ -121,6 +126,20 @@ export function chase(speed, target, dt, held = 0) {
   const over = -gap;
   return { throttle: Math.max(0, nextHeld - over * 0.1), brake: over > 1.5 ? Math.min(0.55, (over - 1.5) * 0.07) : 0, held: nextHeld * (1 - Math.min(1, dt * 0.6)) };
 }
+
+/**
+ * The car's gas and brake from the legs: `chase` while they push, and no gas at all once they stop (owner, 2026-12-30:
+ * "I'm at 0 watts, then the car should just like not have any gas at all", "when I stop pedaling, it should brake ...
+ * pretty quickly"). Then the brake holds the car to the falling speed asked for (EFFORT.stop), and a standing car stays put.
+ */
+export function legsDrive(speed, target, watts, dt, held = 0) {
+  if (watts > 0) return chase(speed, target, dt, held);
+  if (speed < 0.6) return { throttle: 0, brake: 0.6, held: 0 };
+  const over = speed - target;
+  return { throttle: 0, brake: over > 0.3 ? Math.min(0.9, 0.25 + over * 0.12) : 0, held: 0 };
+}
+/** At 0 W: the speed asked for, falling from what the car has by EFFORT.stop (never above the car's own speed). */
+export const stopTarget = (prev, carSpeed, dt) => Math.max(0, Math.min(prev, carSpeed) - EFFORT.stop * dt);
 
 /** Riding totals. `log` is plain data (it goes to local storage between visits). */
 export const emptyLog = () => ({ seconds: 0, movingSeconds: 0, meters: 0, kj: 0, maxWatts: 0, climbM: 0, best: { s5: 0, s60: 0, s300: 0 }, window: [] });
