@@ -38,7 +38,7 @@ const kitTextures = (building: THREE.MeshStandardMaterial) => {
   const shader = { uniforms: {} as Record<string, THREE.IUniform>, defines: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
   building.onBeforeCompile(shader as never, null as never);
   const at = (name: string) => (shader.uniforms[name]!.value as THREE.Texture).image as { width: number; height: number; depth: number };
-  return { walls: [at("fcKitAlbedo"), at("fcKitDetail")], rooms: [at("fcRoomDay"), at("fcRoomNight")] };
+  return { walls: [at("fcKitAlbedo"), at("fcKitDetail")], rooms: [at("fcRoomDay"), at("fcRoomNight")], mostPx: ["fcRoomDay", "fcRoomNight"].map((name) => (shader.uniforms[name]!.value as THREE.Texture).userData.mostPx as number | undefined) };
 };
 
 afterEach(() => vi.unstubAllGlobals());
@@ -65,10 +65,37 @@ describe("facade kit", () => {
     const asked: string[] = [];
     const kit = loadFacadeTextures(materials, async (path) => { asked.push(path); return read(path); }, { tier: "low" });
     expect(await kit.ready).toEqual({ loaded: true, error: null, disposed: false });
-    const { walls, rooms } = kitTextures(materials.building);
+    const { walls, rooms, mostPx } = kitTextures(materials.building);
     for (const { width, height, depth } of walls) expect([width, height, depth]).toEqual([256, 256, FACADE_KIT_LAYER_COUNT]);
     for (const { width, height } of rooms) expect([width, height]).toEqual([256, 256]);
+    expect(mostPx, "the texture gate opens a room sheet again later: at this size, not at a phone's 512").toEqual([256, 256]);
     expect(asked).not.toContain(`textures/facades/${manifest.albedo}`);
+    kit.dispose();
+  });
+
+  // (waterfront/load-time/small-pictures.mjs: a copy is a Blob that can ask for its file)
+  it("a phone's walls begin with small copies and wear their own files as soon as they come, without a new program", async () => {
+    fakeDecoder(512);
+    const materials = createSharedMaterials(), whole: string[] = [];
+    let come = () => {};
+    const line = new Promise<void>((resolve) => { come = resolve; });
+    const kit = loadFacadeTextures(materials, async (path) => {
+      const copy = new Blob([read(path)]) as Blob & { full?: () => Promise<Blob> };
+      if (path.endsWith("-low.webp")) copy.full = async () => { whole.push(path.split("/").pop()!); await line; return new Blob([read(path)]); };
+      return copy;
+    }, { tier: "low" });
+    expect((await kit.ready).loaded).toBe(true);
+    const shader = { uniforms: {} as Record<string, THREE.IUniform>, defines: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+    materials.building.onBeforeCompile(shader as never, null as never);
+    const worn = () => ["fcKitAlbedo", "fcKitDetail"].map((name) => shader.uniforms[name]!.value as THREE.DataArrayTexture), copies = worn(), programs = materials.building.version;
+    const gone: THREE.Texture[] = [];
+    for (const copy of copies) copy.addEventListener("dispose", () => gone.push(copy));
+    expect(whole).toEqual([manifest.low!.albedo, manifest.low!.detail]);
+    expect(worn(), "not before they are here").toEqual(copies);
+    come();
+    await vi.waitFor(() => expect(gone).toEqual(copies));
+    for (const texture of worn()) expect([copies.includes(texture), texture.image.width, texture.image.depth]).toEqual([false, 256, FACADE_KIT_LAYER_COUNT]);
+    expect(materials.building.version).toBe(programs);
     kit.dispose();
   });
 

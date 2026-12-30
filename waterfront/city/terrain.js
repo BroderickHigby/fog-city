@@ -28,7 +28,9 @@ export function conformWeight(d) {
  * The route delta on one heightfield's lattice, or null when nothing moves.
  * routeHeight(x, z) is the caller's corridor height; a non-finite result leaves that point.
  */
-export function conformField(field, routeHeight, authoredHeight) {
+export const conformField = (field, routeHeight, authoredHeight) => runSteps(conformFieldSteps(field, routeHeight, authoredHeight));
+/** The same in steps of 200 points. */
+export function* conformFieldSteps(field, routeHeight, authoredHeight) {
   if (!field || (typeof routeHeight !== 'function' && typeof authoredHeight !== 'function')) return null;
   const { x0, z0, nx, nz, cellSizeM } = field;
   // (the level streets asked for the same grades already: road-level/index.mjs keepSmallWhere. They are 320 KB, and nobody needs them after this)
@@ -36,7 +38,10 @@ export function conformField(field, routeHeight, authoredHeight) {
   if (known) field.authored = null;
   const heights = new Float32Array(nx * nz), was = field.heights;
   let moved = false;
+  let points = 0;
   for (let iz = 0; iz < nz; iz++) {
+    if (points >= 200) { points = 0; yield; }
+    points += nx;
     for (let ix = 0; ix < nx; ix++) {
       const k = iz * nx + ix;
       const x = x0 + ix * cellSizeM, z = z0 + iz * cellSizeM;
@@ -193,14 +198,34 @@ export class TerrainCache {
       // Neighbour tiles also supply building records. Their full ground lattice
       // only needs conforming when a drawn surface actually samples this tile.
       if (!field) return 0;
-      d = conformField(field, this.routeHeight, this.authoredHeight);
-      this.deltas.set(id, d);
-      if (d) {
-        this.stats.conformedTiles++;
-        for (const h of d.heights) this.stats.maxDeltaM = Math.max(this.stats.maxDeltaM, Math.abs(h));
-      }
+      d = this.keepDelta(id, conformField(field, this.routeHeight, this.authoredHeight));
     }
     return d && inField(d, x, z) ? heightOnField(d, x, z) : 0;
+  }
+
+  keepDelta(id, d) {
+    this.deltas.set(id, d);
+    if (d) {
+      this.stats.conformedTiles++;
+      for (const h of d.heights) this.stats.maxDeltaM = Math.max(this.stats.maxDeltaM, Math.abs(h));
+    }
+    return d;
+  }
+
+  /**
+   * The grades of the tiles that a geometry's corners stand in, in steps, before somebody asks for a height there: with the first height they
+   * come in one go, 50 ms a tile on an M5 Max, in one frame of a drive. (Houses reach over the edge of their tile.)
+   */
+  *fitSteps(geometry, matrixWorld) {
+    const pos = geometry.getAttribute('position'), ids = new Set();
+    if (!pos) return;
+    for (let i = 0; i < pos.count; i++) { _v.fromBufferAttribute(pos, i).applyMatrix4(matrixWorld); ids.add(this.tileAt(_v.x, _v.z).id); }
+    for (const id of ids) {
+      const field = this.map.get(id)?.ground;
+      if (!field || this.deltas.has(id)) continue;
+      const d = yield* conformFieldSteps(field, this.routeHeight, this.authoredHeight);
+      if (this.map.get(id)?.ground === field && !this.deltas.has(id)) this.keepDelta(id, d);
+    }
   }
 
   /** Drop colliders far from (x, z), then the least recently used, down to the cap. */

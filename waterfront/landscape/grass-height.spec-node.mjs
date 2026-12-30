@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { makeCar } from '../../src/sim/car.ts';
 import { restingSuspension, wheelSupports } from '../suspension.mjs';
 import { createDrivingSurface, rollingResistance, surfaceHeight, GRASS_RIPPLE } from './driving-surface.mjs';
+import { roadDistance } from '../wet-pavement/road-distance.js';
 
 // The lifts of the drawn lawns over the ground, read from the game (raycasts, drive-fixes grass probe):
 // street lawns (src/render/grass.ts) +0.02, the coastal turf (landscape/ground.js) +0.045, the Alamo
@@ -33,4 +34,11 @@ test('the car on grass rides the turf: the springs carry it up to the lawn, the 
   const turf = lawn.sample(car, restingSuspension(supports), () => 0);
   assert.ok(turf.grip > 0.6 && turf.grip < 0.75 && turf.soft === 1 && turf.drag > 0.4);
   assert.ok(rollingResistance(car, turf, 1 / 60).speed < car.speed, 'grass still slows the car');
+});
+
+test("the tires' list of the streets tells the people where a carriageway is, as the road graph does", () => {
+  const roads = { edges: [{ points: [[0, 0], [100, 0]], widthM: 10 }, { points: [[50, 0], [50, 80]], widthM: 7 }] };
+  const { onRoad } = createDrivingSurface(roads, { grass: [] }), distance = roadDistance(roads, 1);
+  for (let x = -20; x <= 120; x += 1.7) for (let z = -20; z <= 100; z += 1.3) assert.equal(onRoad(x, z), distance(x, z) === 0, `at ${x}, ${z}`);
+  assert.ok(onRoad(20, 4.9) && !onRoad(20, 5.1) && onRoad(53.4, 60) && !onRoad(53.6, 60));
 });

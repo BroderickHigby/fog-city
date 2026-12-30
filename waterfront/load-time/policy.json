@@ -3,7 +3,7 @@
   "^tiles/",
   "^(asset:|waterfront/south-waterfront/)ferry-preview\\.glb$",
   "^(waterfront/assets/cab/|asset:cab-|asset:foschia-(spider|driver)\\.glb$)",
-  "^asset:(grid-fleet\\.glb|small-pictures\\.bin)$",
+  "^asset:(grid-fleet\\.glb|small-pictures\\.bin|small-[\\w-]+\\.webp)$",
   "^(waterfront/phone-race/looks/|asset:)reflection\\.webp$",
   "^models/waterfront-fleet/(?!.*\\.lod0\\.glb$)(?!(distance-bodies|bay-crossover|bay-fastback|cargo-van|cargo-van-rack|compact-hatch|longshore-roadster|riptide-spider|sedan|service-van|short-pickup|surf-wagon|utility-suv)\\.glb$)",
   "^models/humanoid-",

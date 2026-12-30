@@ -22,6 +22,7 @@ import { createWonCarParking, planWonCar } from './won-car.mjs';
 import { createTaximeter, signedDollars } from '../taximeter.mjs';
 import { BOOST } from '../race/boost.mjs';
 import { PLAYER_CARS } from '../player-car.mjs';
+import { whenThrough } from '../menu-starts/asked.mjs';
 
 /** The Pier 39 garage entrance on Beach Street (between Powell and Stockton), the garage marker. */
 export const GARAGE_MARKER = Object.freeze({ x: -1568.9, z: -1367.2, r: 5, leave: 9, still: .8, wait: .6 });
@@ -239,7 +240,7 @@ export function startProgress(ctx) {
     requestAnimationFrame(frame);
   }
   apply(true);
-  requestAnimationFrame(frame);
+  whenThrough(() => requestAnimationFrame(frame)); // (menu-starts/asked.mjs)
   return api;
 }
 

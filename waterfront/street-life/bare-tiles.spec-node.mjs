@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { phase } from '../air-perf/ready.js';
 import { createStreetLife } from './index.js';
 
 const named = (id) => { const g = new THREE.Group(); g.name = 'tile:' + id; return g; };
@@ -30,4 +31,17 @@ test('a tile with buildings is planned by its plan, not by ready()', () => {
   life.prepare('t0_-1', geometry, null, group, new Map());
   life.ready(group);
   assert.equal(life.plannedOver([0, -400, 10, -300]), false, 'its plan has not run yet');
+});
+
+test('behind the start menu a frame that draws a picture plans no tile: the next one does (air-perf/ready.js)', async (t) => {
+  const life = createStreetLife(new THREE.Group(), { roads: { nodes: [], edges: [] }, streetJson: () => ({}) });
+  t.after(() => { delete phase.draws; });
+  await life.loaded;
+  const geometry = new THREE.BufferGeometry(), camera = { position: new THREE.Vector3(250, 10, -250) }, box = [200, -400, 210, -300]; // (well inside the tile)
+  geometry.userData.fcBuildings = [];
+  life.prepare('t0_-1', geometry, null, named('t0_-1'), new Map());
+  phase.draws = true; life.update(camera);
+  assert.equal(life.plannedOver(box), false);
+  phase.draws = false; life.update(camera);
+  assert.equal(life.plannedOver(box), true);
 });

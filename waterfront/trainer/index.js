@@ -22,6 +22,7 @@ import { legsStart, legsGoing, startHint, focusAfterConnect } from './start.mjs'
 import { createResistance, keptResistance } from './resistance.mjs';
 import { createZwiftPad } from './zwift-pad.mjs';
 import { createStrava, AUTH_KEY } from './strava.mjs';
+import { whenAsked } from '../menu-starts/asked.mjs';
 
 const STORE_KEY = 'fogcity.trainer.v1';
 // (2: the game's speed by effort became the default, 2026-12-29: a stored 'quick', the old default, moves to it once)
@@ -158,6 +159,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
    * (race.nos().firing): the legs then never brake the car back during the burst.
    */
   function drive(manual, car, dt, { allowed = true, race = null, nos = false, drift = false } = {}) {
+    // (after the finish the race's easy run-out is for a rider who lets the race steer; anyone else is in free drive, own gear)
+    if (race?.after && !(settings.autoSteer && !bike)) race = null;
     // (drift: the drift button is held; the race's drift for a trainer rider is the street drift, race/index.js streetNos)
     const w = pedalWatts(manual);
     const src = powerSource(), sensor = source();
@@ -407,11 +410,14 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     //  it comes back here)
     globalThis.addEventListener?.('storage', (e) => { if (e.key === AUTH_KEY && e.newValue) strava.completeAuth(); });
     globalThis.addEventListener?.('message', (e) => { if (e.origin === location.origin && e.data?.fogcityStrava) strava.completeAuth(); });
+    // (nothing goes to Strava while somebody only looks at the first page, which may have begun the game. The lines inside are not set in: that keeps the change small)
+    whenAsked(() => {
     // (what the totals held before rides were recorded one by one can go to Strava as one entry, Menu → Trainer; noted
     //  once the trainer is built, since noting it refreshes the menu)
     queueMicrotask(() => { strava.noteEarlier(lifetime); strava.checkIdle(); strava.askApp(); strava.completeAuth().then((done) => { if (!done) strava.sendWaiting(); }); });
     // (a ride ends five minutes after the legs stop, driving or not)
     setInterval(() => strava.checkIdle(), 15_000);
+    });
   }
 
   async function connectTrainer() {

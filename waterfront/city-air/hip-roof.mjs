@@ -124,7 +124,7 @@ export function addHipRoof(B, box, y, r, small = false) {
     const n = 1 / Math.hypot(1, pitch), normal = [(ux * s + vx * t) * pitch * n, n, (uz * s + vz * t) * pitch * n];
     const c = tile.map((v) => v * k);
     const at = points.map((p) => B.v(...p, ...normal, c));
-    for (let i = 1; i < at.length - 1; i++) B.idx.push(at[0], at[i], at[i + 1]);
+    for (let i = 1; i < at.length - 1; i++) B.triangle(at[0], at[i], at[i + 1]);
   };
   const top = FASCIA_M;
   face([P(-L, W, top), P(L, W, top), P(ridge, deck, top + rise), P(-ridge, deck, top + rise)], 0, 1);

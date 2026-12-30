@@ -253,9 +253,10 @@ async function play(report, read, drive, online) {
   }, menu.online ? MENU_MS : DRIVE_MS, 'Taking the wheel');
   report.driverSeconds = driving.elapsedMs / 1000;
   if (menu.online && menu.photo) {
-    assert.ok(photo, 'The loading photo did not show while the game loaded');
-    report.photoSeconds = photo.map((ms) => ms / 1000);
-    log(report.player, `the loading photo stood from ${report.photoSeconds[0]} to at least ${report.photoSeconds[1]} s, driving at ${report.driverSeconds} s`);
+    // (a city that was complete behind the menu before the press needs no photo)
+    assert.ok(photo || menu.photo.shown, 'The loading photo did not show while the game loaded');
+    report.photoSeconds = photo?.map((ms) => ms / 1000) ?? null;
+    log(report.player, `${photo ? `the loading photo stood from ${report.photoSeconds[0]} to at least ${report.photoSeconds[1]} s` : 'the city was complete before the press'}, driving at ${report.driverSeconds} s`);
   }
   const watchEnd = Date.now() + WATCH_MS;
   await until(report, read, () => Date.now() >= watchEnd, WATCH_MS + 30000, 'Driving for a few seconds');

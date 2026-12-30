@@ -3,6 +3,8 @@
 // then per station x and z (dm), height (cm) and fall across (1/1000). Each of these four is written as
 // its difference from what the two stations before it lead to expect, zigzag, 5 bits a digit, digit
 // columns together, which is what makes the file small once it is zipped.
+import { runSteps } from '../air-perf/steps.mjs';
+
 const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 /** How many of each column's whole numbers make one meter (the fall: meters a meter). */
 export const SCALE = [10, 10, 100, 1000];
@@ -35,7 +37,9 @@ export function packStreets(streets) {
  * The streets as numbers, as they lie in the string: street e has the stations starts[e] to starts[e + 1], half[e] is half its width (m),
  * kind[e] says how it is laid (above), and `columns` are the x and z (dm), height (cm) and fall (1/1000) of all stations.
  */
-export function unpackStations(text) {
+export const unpackStations = text => runSteps(unpackStationsSteps(text));
+/** The same in steps (air-perf/steps.mjs): one of the four numbers of all stations each. */
+export function* unpackStationsSteps(text) {
   const value = new Int8Array(128); for (let i = 0; i < 64; i++) value[DIGITS.charCodeAt(i)] = i;
   const [head, ...rows] = (text.trim() || 'A\n\n\n\n').split('\n').map(line => {
     let at = 0;
@@ -47,11 +51,13 @@ export function unpackStations(text) {
   });
   const half = [], kind = [], starts = [0];
   for (let wide; (wide = head()); ) { half.push(wide / 100); kind.push(head()); starts.push(starts.at(-1) + head()); }
-  const columns = rows.map(row => {
+  const columns = [];
+  for (const row of rows) {
+    yield;
     const all = new Int32Array(starts.at(-1));
     for (let e = 0; e < half.length; e++) for (let i = starts[e], a = 0, b = 0; i < starts[e + 1]; i++) { const v = all[i] = row() + (i > starts[e] + 1 ? 2 * b - a : b); a = b; b = v; }
-    return all;
-  });
+    columns.push(all);
+  }
   return { starts: Uint32Array.from(starts), half: Float64Array.from(half), kind: Uint8Array.from(kind), columns };
 }
 

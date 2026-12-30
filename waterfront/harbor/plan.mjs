@@ -15,6 +15,7 @@ import { TRACED } from './traced.mjs';
 import { GANGWAYS, BREAKWATERS, PHOTO } from './layout.mjs';
 import { harborSurfaces } from '../harbor-grade/grade.mjs';
 import { meshGroundHeight, groundWater } from '../../src/sim/world.ts';
+import { runSteps } from '../air-perf/steps.mjs';
 
 /** Floating deck top above the water, metres (concrete marina floats ride about 0.4 m high). */
 export const DECK_TOP = 0.42;
@@ -211,7 +212,9 @@ function hullPose(d, path, hw, side, b, i) {
  *   waterY - the drawn water plane (0)
  *   traced - the traced layout (default: traced.mjs)
  */
-export function planHarbor({ world, ground = null, roads = null, waterY = 0, traced = TRACED, surveyedFuelDock = false } = {}) {
+export const planHarbor = (options) => runSteps(planHarborSteps(options));
+/** The same in steps (air-perf/steps.mjs): a row of berths, or a side of one, each. */
+export function* planHarborSteps({ world, ground = null, roads = null, waterY = 0, traced = TRACED, surveyedFuelDock = false } = {}) {
   if (!world && !ground) throw TypeError('planHarbor needs a world or a ground function');
   const groundAt = ground ?? (world.harborGrade ? harborSurfaces(world.harborGrade.model, world).drawnGround : (x, z) => meshGroundHeight(world, x, z));
   const maskWet = world ? (x, z) => groundWater(world, x, z) : () => true;
@@ -230,12 +233,14 @@ export function planHarbor({ world, ground = null, roads = null, waterY = 0, tra
   // 0. Rows along a sea wall: the smallest move off the wall that keeps their hulls afloat.
   const lines = new Map();
   for (const d of rows) {
+    yield;
     let line = d.line;
     if (d.nudge && d.sides.length) {
       const [ax, az] = d.line[0], [bx, bz] = d.line.at(-1), len = Math.hypot(bx - ax, bz - az);
       const s = d.nudge === 'left' ? 1 : -1, nx = (s * (bz - az)) / len, nz = (s * -(bx - ax)) / len;
       let best = -1, bestShift = 0;
       for (let k = 0; k * 0.25 <= MAX_NUDGE + 1e-9; k++) {
+        yield;
         const shift = k * 0.25, moved = d.line.map(([x, z]) => [x + nx * shift, z + nz * shift]);
         const path = pathFrame(moved), hw = d.width / 2;
         let afloat = 0;
@@ -253,6 +258,7 @@ export function planHarbor({ world, ground = null, roads = null, waterY = 0, tra
   // 1. Walkways, trimmed to where they float.
   const paths = new Map();
   for (const d of rows) {
+    yield;
     stats.traced.docks++;
     const path = pathFrame(lines.get(d.id)), hw = d.width / 2;
     paths.set(d.id, { path, hw, dock: d });
@@ -299,6 +305,7 @@ export function planHarbor({ world, ground = null, roads = null, waterY = 0, tra
   for (const d of rows) {
     const { path, hw } = paths.get(d.id);
     for (const side of d.sides) {
+      yield;
       const sign = side.side === 'left' ? 1 : -1;
       side.boats.forEach((b, i) => {
         stats.traced.boats++;
@@ -319,6 +326,7 @@ export function planHarbor({ world, ground = null, roads = null, waterY = 0, tra
   for (const d of rows) {
     const { path, hw } = paths.get(d.id);
     for (const side of d.sides) {
+      yield;
       if (side.mode === 'tie') continue;
       const sign = side.side === 'left' ? 1 : -1, fw = side.fingerWidth ?? 1;
       side.fingers.forEach((t, i) => {
@@ -350,6 +358,7 @@ export function planHarbor({ world, ground = null, roads = null, waterY = 0, tra
 
   // A trimmed finger may no longer reach its berth. Keep boats with a nearby tie-up.
   for (let i = boats.length - 1; i >= 0; i--) {
+    if (i % 40 === 0) yield;
     const b = boats[i];
     const tieUp = rectCorners(b.x, b.z, b.heading, b.length + 3.2, b.beam + 3.2);
     if (decks.some(d => d.dock === b.dock && Math.hypot(b.x - d.x, b.z - d.z) < b.length + d.length / 2 && quadsOverlap(tieUp, d.corners))) continue;
@@ -359,6 +368,7 @@ export function planHarbor({ world, ground = null, roads = null, waterY = 0, tra
 
   // 4. Guide piles along each kept walkway, alternating sides, every 13 m.
   for (const d of rows) {
+    yield;
     const { path, hw, runs = [] } = paths.get(d.id);
     for (const [t0, t1] of runs) {
       let k = 0;
@@ -374,6 +384,7 @@ export function planHarbor({ world, ground = null, roads = null, waterY = 0, tra
 
   // 5. Gangways: from a kept walkway up to drawn land.
   for (const g of GANGWAYS) {
+    yield;
     const p = paths.get(g.dock);
     if (!p) continue;
     // The foot sits on the walkway's edge nearest the photographed foot (after any nudge).

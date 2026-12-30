@@ -9,7 +9,7 @@ import venues from './venues.json' with { type: 'json' };
 import { ACTIVITIES } from './activities.mjs';
 import { hash32 } from './rig.mjs';
 import coast from '../landscape/surfaces.json' with { type: 'json' };
-import { DATA as PANHANDLE, COURTS, inPark as inPanhandle, plantTrees, stripXZ, insidePolygon, polylineDistance, pathClearance } from '../panhandle/site.mjs';
+import { DATA as PANHANDLE, COURTS, inPark as inPanhandle, standingTrees, stripXZ, insidePolygon, polylineDistance, pathClearance } from '../panhandle/site.mjs';
 // Read-only layouts of the neighbours: the Music Concourse (ggp-concourse) and Alamo Square (alamo-square).
 import { toWorld, toConcourse, benchRows, concourseTrees, lamps as concourseLamps, FOUNTAINS, AXIS_ROTATION } from '../ggp-concourse/layout.mjs';
 import { plantTrees as alamoTrees } from '../alamo-square/park.js';
@@ -180,8 +180,6 @@ function curbClearance(x, z) {
   for (const r of venues.roads) best = Math.min(best, polylineDistance(x, z, r.points) - r.half - r.walk);
   return best;
 }
-let trees = null;
-const panhandleTrees = () => (trees ??= plantTrees());
 
 // Obstacles as circles [x, z, r]: tree trunks and crowns that reach the ground, benches, fountain basins, lamp posts.
 let concourse = null, alamo = null;
@@ -212,7 +210,7 @@ export function obstacleProblem(venue, x, z, r = 0.35, { benches = true } = {}) 
     if (polylineDistance(x, z, [...o.ring, o.ring[0]]) < r + 4.5) return 'edge wall or stair';
     if (Math.hypot(x - o.ring[0][0], z - o.ring[0][1]) < r + 19) return 'the grand stair';
   } else if (venue === 'panhandle') {
-    for (const t of panhandleTrees()) if (Math.hypot(t[0] - x, t[1] - z) < r + 0.9) return 'tree';
+    for (const t of standingTrees()) if (Math.hypot(t[0] - x, t[1] - z) < r + 0.9) return 'tree';
   }
   return '';
 }
@@ -237,7 +235,7 @@ export const POSTCARD_VIEW = Object.freeze({ eye: [-3575, 81.5, 2185], target: [
 export function spotProblem(venue, x, z, r, spec = {}) {
   if (venue === 'panhandle') {
     if (!inPanhandle(x, z, r * 0.8)) return 'outside the Panhandle lawn';
-    if (panhandleTrees().some((t) => Math.hypot(t[0] - x, t[1] - z) < r * 0.85 + 0.6)) return 'tree trunk';
+    if (standingTrees().some((t) => Math.hypot(t[0] - x, t[1] - z) < r * 0.85 + 0.6)) return 'tree trunk';
     if (pathClearance(x, z) < r * 0.4) return 'on a path';
     if (ringDistance(x, z, PANHANDLE.playgrounds[0].ring) < r + 1) return 'playground';
     for (const c of COURTS) if (ringDistance(x, z, c.ring) < r + 1) return 'court';
