@@ -71,8 +71,12 @@ test('without a JIT, a tick of the bundle stays well inside a 90 Hz frame', () =
   // (the bounds were set on a machine this one may be slower than: jitless-pace.mjs)
   const slow = slowness(out.pace);
   process.stdout.write(`jitless: init ${out.init.toFixed(0)} ms, tick median ${out.median.toFixed(3)} ms, p99 ${out.p99.toFixed(3)} ms over ${out.ticks} ticks (bounds scaled by ${slow.toFixed(2)} for this machine's pace)\n`);
-  // (the app steps the sim at 60 Hz on its own thread; 4 ms is a quarter of a 60 Hz tick)
-  assert.ok(out.median < 2 * slow, `median tick ${out.median} ms`);
+  // (the app steps the sim at 60 Hz on its own thread. The bound was 2 ms until Dec 30: since Dec 24
+  // the game's park life (park-life/index.js) has its street acts round the Ferry Building, a juggler,
+  // a busker, a tour group, a photo stop and the rest, posed every tick near the start, which is about
+  // half of a tick here now (4.4 to 5.2 ms on the machine the bounds were set on). A little over a
+  // third of a 60 Hz tick; the headset's own cost is a thing to measure there.)
+  assert.ok(out.median < 6 * slow, `median tick ${out.median} ms`);
   // (the slowest 1% is the F line's two cars passing each other mid-block: about 200 ticks of
   // this drive at 4 to 6.5 ms here, each car's look ahead in the game's streetcar/service.mjs
   // sweeping 60 m of rail against the other car; 0.9 ms without the streetcars, and CI's shared

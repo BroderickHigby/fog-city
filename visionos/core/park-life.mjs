@@ -190,6 +190,18 @@ export function createParkLife({ ground, grounded = () => true, low = false, sid
   const support = (g, x, z) => g.stage ? g.stageY : (g.visit || g.town ? sidewalk?.(x, z) : null)
     ?? ground(x, z) + (g.venue === 'concourse' ? CONCOURSE_LIFT : PARK_LIFE.lift);
 
+  /** Whether each drawn member's parts have the layout's shapes, in order (plain loops: the headset's JavaScript has no JIT). */
+  function sameShapes(members, laid) {
+    for (let i = 0; i < members.length; i++) {
+      const p = members[i];
+      if (!p) continue;
+      const l = laid[i];
+      if (p.length !== l.length) return false;
+      for (let k = 0; k < p.length; k++) if (p[k][0] !== l[k][0]) return false;
+    }
+    return true;
+  }
+
   /** A member's parts as figures.js draws them standing (its layout: their shapes and colours never change). */
   function restParts(m) {
     if (m.kind === 'dog') recorder.fig.dog([0, 0, 0], 0, {}, m.look, m.scale ?? 1);
@@ -336,7 +348,7 @@ export function createParkLife({ ground, grounded = () => true, low = false, sid
       const members = drawn.get(g) ?? new Array(g.members.length).fill(null);
       let layout = layouts.get(g.id);
       // (a member whose parts are not the layout's has the layout made again: the app builds it anew)
-      if (layout && members.some((p, i) => p && (p.length !== layout.members[i].length || p.some((q, k) => q[0] !== layout.members[i][k][0])))) layout = null;
+      if (layout && !sameShapes(members, layout.members)) layout = null;
       if (!layout) {
         const origin = [g.x, support(g, g.x, g.z), g.z];
         layout = { origin, members: g.members.map((m, i) => (members[i] ?? restParts(m)).map(([shape, , , , , color]) => [shape, ...color])) };

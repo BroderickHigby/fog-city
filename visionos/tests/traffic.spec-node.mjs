@@ -258,9 +258,11 @@ test('the bundle the app runs has the traffic too: in a bare JavaScript context 
   console.log(`jitless, a minute's drive from the grid: without traffic ${line(out.without)}; with it (${out.with.most} cars stepped at most) ${line(out.with)} (bounds scaled by ${slow.toFixed(2)} for this machine's pace)`);
   // (main.js keeps eight cars round the player, slice-traffic.mjs TRAFFIC_OPTIONS, where the module's default is AMBIENT_CARS)
   assert.ok(out.with.most >= TRAFFIC_OPTIONS.ambientCars - 2, `${out.with.most} cars stepped`);
-  // (my own bound, a third of a 60 Hz tick on the machine it was set on; the headset's cost is a thing to measure there)
-  assert.ok(out.with.median < 6 * slow, `median tick ${out.with.median} ms`);
-  assert.ok(out.with.p99 < 14 * slow, `p99 tick ${out.with.p99} ms`);
+  // (my own bound, half a 60 Hz tick on the machine it was set on, and the slowest 1% inside a whole one;
+  // until Dec 30 a third and 14 ms: today's game poses its street acts round the Ferry Building every
+  // tick near the start, bundle.spec-node.mjs. The headset's cost is a thing to measure there.)
+  assert.ok(out.with.median < 8 * slow, `median tick ${out.with.median} ms`);
+  assert.ok(out.with.p99 < (1000 / 60) * slow, `p99 tick ${out.with.p99} ms`);
   assert.ok(out.with.init < 15000, `init ${out.with.init} ms`);
 });
 

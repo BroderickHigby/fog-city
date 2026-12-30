@@ -213,6 +213,13 @@ export function createCableCars(line, { ground }) {
     for (let i = 0; i < P.count; i += 6) { const d = (P.xs[i] - x) ** 2 + (P.zs[i] - z) ** 2; if (d < best) best = d; }
     return Math.sqrt(best);
   }
+  // (index.js view's `api.trackDistance(o.x, o.z) < VIEW_M`, answered at the first slot within reach:
+  // the same answer, without the rest of the path's slots on a tick that has one near)
+  function trackWithin(x, z, m) {
+    const m2 = m * m;
+    for (let i = 0; i < P.count; i += 6) if ((P.xs[i] - x) ** 2 + (P.zs[i] - z) ** 2 < m2) return true;
+    return false;
+  }
   return {
     route,
     get state() { return state; },
@@ -270,7 +277,7 @@ export function createCableCars(line, { ground }) {
     view(observer, dt = 0) {
       // (index.js view: `time += dt`, the crews' bob, whether or not the line is drawn)
       time += dt;
-      if (trackDistance(observer.x, observer.z) >= CABLE_CARS.viewM) return false;
+      if (!trackWithin(observer.x, observer.z, CABLE_CARS.viewM)) return false;
       turnTables();
       return true;
     },

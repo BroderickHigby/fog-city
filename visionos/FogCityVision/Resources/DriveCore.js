@@ -145828,6 +145828,17 @@ var FogCityDriveCore = (function(exports) {
 		};
 		const layouts = /* @__PURE__ */ new Map();
 		const support = (g, x, z) => g.stage ? g.stageY : (g.visit || g.town ? sidewalk?.(x, z) : null) ?? ground(x, z) + (g.venue === "concourse" ? .12 : PARK_LIFE.lift);
+		/** Whether each drawn member's parts have the layout's shapes, in order (plain loops: the headset's JavaScript has no JIT). */
+		function sameShapes(members, laid) {
+			for (let i = 0; i < members.length; i++) {
+				const p = members[i];
+				if (!p) continue;
+				const l = laid[i];
+				if (p.length !== l.length) return false;
+				for (let k = 0; k < p.length; k++) if (p[k][0] !== l[k][0]) return false;
+			}
+			return true;
+		}
 		/** A member's parts as figures.js draws them standing (its layout: their shapes and colours never change). */
 		function restParts(m) {
 			if (m.kind === "dog") recorder.fig.dog([
@@ -146103,7 +146114,7 @@ var FogCityDriveCore = (function(exports) {
 			for (const g of live) {
 				const members = drawn.get(g) ?? new Array(g.members.length).fill(null);
 				let layout = layouts.get(g.id);
-				if (layout && members.some((p, i) => p && (p.length !== layout.members[i].length || p.some((q, k) => q[0] !== layout.members[i][k][0])))) layout = null;
+				if (layout && !sameShapes(members, layout.members)) layout = null;
 				if (!layout) {
 					layout = {
 						origin: [
@@ -150018,6 +150029,11 @@ var FogCityDriveCore = (function(exports) {
 			}
 			return Math.sqrt(best);
 		}
+		function trackWithin(x, z, m) {
+			const m2 = m * m;
+			for (let i = 0; i < P.count; i += 6) if ((P.xs[i] - x) ** 2 + (P.zs[i] - z) ** 2 < m2) return true;
+			return false;
+		}
 		return {
 			route,
 			get state() {
@@ -150123,7 +150139,7 @@ var FogCityDriveCore = (function(exports) {
 			*/
 			view(observer, dt = 0) {
 				time += dt;
-				if (trackDistance(observer.x, observer.z) >= CABLE_CARS.viewM) return false;
+				if (!trackWithin(observer.x, observer.z, CABLE_CARS.viewM)) return false;
 				turnTables();
 				return true;
 			},

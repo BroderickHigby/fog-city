@@ -2057,7 +2057,10 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     wheel contact, collisions and events tick for tick on the full city and on the slice;
   - the bundle, in a bare script context like JavaScriptCore's, drives identically to the
     source modules, through the same bridge calls the Swift code makes; interpreter-only
-    (no JIT) timing stays within budget;
+    (no JIT) timing stays within budget (a median tick under 6 ms on the machine the bounds
+    were set on, 8 ms with the traffic, and the slowest 1% inside a 60 Hz tick; until Dec 30
+    2 ms and 6 ms: today's game poses its street acts round the Ferry Building, a juggler, a
+    busker, a tour group and the rest, every tick near the start, about half of a tick there);
   - every exported mesh reads back whole, the cab is rigged, the sky is the game's in the look's day
     (`sky.spec-node.mjs`, `capture-sky.mjs --check` in the Node CI job);
   - the taxi's rendered tyre contact sits on the roads the app draws all the way to Marina
