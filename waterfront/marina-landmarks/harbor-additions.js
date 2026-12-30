@@ -137,7 +137,7 @@ function wall(kit, near, run, waterY) {
   }
 }
 
-/** Builds the harbor additions. `plan` is the harbor module's plan (harbor.plan or planHarbor()). */
+/** Builds the harbor additions. `plan` is the harbor module's plan (harbor.plan, or placedPlan()). */
 export function buildHarborAdditions(kit, near, { ground, plan, waterY = 0 }) {
   const runs = wallRuns(ground, plan.decks);
   for (const run of runs) wall(kit, near, run, waterY);

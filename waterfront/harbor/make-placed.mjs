@@ -8,8 +8,8 @@ import { planHarbor } from './plan.mjs';
 import { packPlan } from './placed-plan.mjs';
 
 const read = (file) => readFileSync(new URL('../../public/tiles/sf/' + file, import.meta.url));
-const roads = JSON.parse(read('roads.json'));
-const { world } = prepareWorld(read('world.colliders.bin'), roads, JSON.parse(read('boundary.json')));
+// (the streets as they are driven, with every correction)
+const { world, roads } = prepareWorld(read('world.colliders.bin'), JSON.parse(read('roads.json')), JSON.parse(read('boundary.json')));
 // (as main.js draws it: the surveyed fuel dock stands in place of the photo's E-8 walkway)
 const packed = packPlan(planHarbor({ world, roads, surveyedFuelDock: true }));
 const rows = (list) => `[\n${list.map((row) => '  ' + JSON.stringify(row)).join(',\n')},\n]`;

@@ -20,7 +20,7 @@ import { harborSurfaces } from '../harbor-grade/grade.mjs';
 import { meshGroundHeight, groundWater } from '../../src/sim/world.ts';
 import { DECK_TOP, FINGER_TOP, DECK_CLEARANCE, HULL_MARGIN, STREET_MARGIN, PILE_TOP, CANVAS_COLORS, rectCorners } from './parts.mjs';
 
-export { DECK_TOP, FINGER_TOP, DECK_CLEARANCE, HULL_MARGIN, STREET_MARGIN, PILE_TOP, HULL_COLORS, CANVAS_COLORS, rectCorners } from './parts.mjs';
+export { DECK_TOP, FINGER_TOP, DECK_CLEARANCE, HULL_MARGIN, STREET_MARGIN, rectCorners } from './parts.mjs';
 
 /**
  * The game's bank is traced from a coarser shore than the photo, and along a sea wall its toe can

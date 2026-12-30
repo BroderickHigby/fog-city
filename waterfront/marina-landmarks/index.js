@@ -294,7 +294,7 @@ export function* marinaLandmarksSteps(scene, options = {}) {
     sites,
     replacedBuildings,
     replacedRecords,
-    /** Resolves once the harbor additions (when the plan was computed here) and the cars are in. */
+    /** Resolves once the harbor additions (when no plan was given) and the cars are in. */
     ready,
     /** The lot's trees as city tree records [id, x, z, class, height] (see options.lotTrees). */
     lotTrees,

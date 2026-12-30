@@ -25,7 +25,6 @@ harbor.update(car,seconds);   // car {x,z}; seconds: the drive's clock (main.js 
 
 | Option | Meaning |
 | --- | --- |
-| `plan` | Decks, boats, piles and gangways (default: the ready-made plan, `placed-plan.mjs`) |
 | `waterY` | The drawn water plane (0) |
 | `shadows` | Near boats cast shadows (default `true`) |
 | `quality` | `'low'` shortens the near radius and drops boat shadows |

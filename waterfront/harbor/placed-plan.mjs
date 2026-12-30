@@ -1,5 +1,6 @@
 // The harbor plan that the game draws: planHarbor() of the shipped world, made ahead of time (placed.mjs).
-// placedPlan() gives it back in the planner's own form: decks, boats, piles and gangways, as in plan.mjs.
+// placedPlan() gives it back in the planner's own form: decks, boats, piles and gangways, as in plan.mjs. (What the planner
+// rejected stays with the planner, and so do breakwaters: nothing draws one.)
 import { PLACED } from './placed.mjs';
 import { PILE_TOP, rectCorners } from './parts.mjs';
 
@@ -18,22 +19,22 @@ export function packPlan(plan) {
   return { docks, decks, boats, piles, gangways, stats: plan.stats };
 }
 
-/** The packed plan as planHarbor() returns it. `waterY` is the drawn water plane. */
-export function placedPlan(waterY = 0, placed = PLACED) {
-  const { docks } = placed;
+/** The plan as planHarbor() returns it. `waterY` is the drawn water plane: what floats goes with it, the shore end of a gangway does not. */
+export function placedPlan(waterY = 0) {
+  const { docks } = PLACED;
   return {
     waterY,
-    decks: placed.decks.map(([kind, d, x, z, heading, length, width, top]) => ({
+    decks: PLACED.decks.map(([kind, d, x, z, heading, length, width, top]) => ({
       kind: KINDS[kind], dock: docks[d][0], harbor: docks[d][1], x, z, heading, length, width, top: waterY + top, corners: rectCorners(x, z, heading, length, width),
     })),
-    boats: placed.boats.map(([d, side, i, kind, x, z, heading, length, beam, hull, canvas, phase, flybridge]) => ({
+    boats: PLACED.boats.map(([d, side, i, kind, x, z, heading, length, beam, hull, canvas, phase, flybridge]) => ({
       id: `${docks[d][0]}:${SIDES[side]}:${i}`, dock: docks[d][0], harbor: docks[d][1], side: SIDES[side], kind: CRAFT[kind], x, z, heading, length, beam,
       corners: rectCorners(x, z, heading, length, beam), hull, canvas, phase, flybridge: Boolean(flybridge),
     })),
-    piles: placed.piles.map(([d, x, z]) => ({ x, z, top: waterY + PILE_TOP, dock: docks[d][0] })),
-    gangways: placed.gangways.map(([id, d, ax, ay, az, bx, by, bz, width, heading, length, slope]) => ({
-      id, dock: docks[d][0], harbor: docks[d][1], a: [ax, waterY + ay, az], b: [bx, waterY + by, bz], width, heading, length, slope,
+    piles: PLACED.piles.map(([d, x, z]) => ({ x, z, top: waterY + PILE_TOP, dock: docks[d][0] })),
+    gangways: PLACED.gangways.map(([id, d, ax, ay, az, bx, by, bz, width, heading, length, slope]) => ({
+      id, dock: docks[d][0], harbor: docks[d][1], a: [ax, waterY + ay, az], b: [bx, by, bz], width, heading, length, slope,
     })),
-    breakwaters: [], rejected: [], stats: placed.stats,
+    stats: PLACED.stats,
   };
 }

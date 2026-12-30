@@ -8,10 +8,10 @@
 //   optional:    harbor.setWeather('dusk'|'fog'|'clear');    // swell strength follows the weather
 //   teardown:    harbor.dispose();
 //
-// Options: plan (decks, boats, piles and gangways; default the ready-made plan of the shipped city,
-// placed-plan.mjs), waterY (0), shadows (near boats cast shadows; default true), quality ('low'
-// shortens the near radius and drops boat shadows). plan.mjs keeps every hull and deck on the drawn
-// water and clear of streets; it runs ahead of time (make-placed.mjs), not in the game.
+// Options: waterY (0), shadows (near boats cast shadows; default true), quality ('low' shortens the
+// near radius and drops boat shadows). What stands where comes ready-made (placed-plan.mjs): plan.mjs
+// keeps every hull and deck on the drawn water and clear of streets, and it runs ahead of time
+// (make-placed.mjs), not in the game.
 //
 // Budget: 7 draw calls at most (4 instanced boat meshes, 2 dock meshes, 1 instanced pile mesh) plus
 // 2 shadow draws; no textures, no lights, no render targets, no per-boat CPU work per frame. Boats
@@ -111,8 +111,9 @@ function pedestalsFor(decks) {
  */
 export const createHarbor = (scene, options) => runSteps(harborSteps(scene, options));
 /** The same in steps (air-perf/steps.mjs). */
-export function* harborSteps(scene, { waterY = 0, plan = placedPlan(waterY), shadows = true, quality = 'high', craft = null } = {}) {
+export function* harborSteps(scene, { waterY = 0, shadows = true, quality = 'high', craft = null } = {}) {
   if (!scene || typeof scene.add !== 'function') throw TypeError('createHarbor needs a scene');
+  const plan = placedPlan(waterY);
   yield;
   const budget = quality === 'low' ? LOW : BUDGET;
   const castShadows = shadows && quality !== 'low';
