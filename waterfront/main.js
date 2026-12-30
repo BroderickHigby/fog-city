@@ -690,6 +690,7 @@ async function start() {
     'chestnut-steps': [LATE_SITES.chestnutSteps, () => import('./chestnut-steps/index.js')],
     'great-highway': [LATE_SITES.greatHighway, () => import('./street-fixes/great-highway-view.js')],
     'haight-street': [LATE_SITES.haight, () => import('./haight-street/index.js')],
+    'chinatown-street': [LATE_SITES.chinatown, () => import('./chinatown-street/index.js')],
     highway: [LATE_SITES.highway, () => import('./highway/view.js')],
     ballpark: [LATE_SITES.ballpark, () => import('./ballpark/index.js')],
     harbor: [LATE_SITES.harbor, () => import('./harbor/index.js')],
@@ -930,6 +931,7 @@ async function start() {
   const updateNeighborhoodPaint = createNeighborhoodMarkings(scene,route,roads,ground,junctionPaint);
   // (far from the start: built after the first frame, air-perf/start-queue.js; `null` until then)
   let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null, chestnutSteps = null, greatHighway = null, highway = null, crissyBuildings = null, pier70 = null, japanCenter = null, presidioTerrace = null, arguello = null, haightStreet = null;
+  let chinatownStreet = null; // (its own line, like upperMarket below)
   let upperMarket = null; // (its own line, so other late sites added above don't collide with it)
   const hideLate = (r) => { const ids = new Set(r.replacedIds ?? []); city.hideBuildings(ids, buildingRecords(world.tiles, ids)); };
   await lateCode;
@@ -942,6 +944,7 @@ async function start() {
   startQueue.later('alamo-square', LATE_SITES.alamo, (m) => m.alamoSquareSteps(scene, world, { quality, ground, terrain: terrainGround, clearTreeSite, knocks }), r => { alamoSquare = r; }, hideLate);
   startQueue.later('lombard', LATE_SITES.lombard, (m) => m.lombardSteps(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
   startQueue.later('haight-street', LATE_SITES.haight, (m) => m.haightStreetSteps(scene, world, { quality, ground, roads }), r => { haightStreet = r; r.update(startupFocus); }, r => r.setWeather(weather)); // Haight-Ashbury's shops, murals and flags (waterfront/haight-street)
+  startQueue.later('chinatown-street', LATE_SITES.chinatown, (m) => m.chinatownStreetSteps(scene, world, { quality, ground, roads }), r => { chinatownStreet = r; r.update(startupFocus); }, r => r.setWeather(weather)); // Chinatown's bilingual signs, balconies, eaves and Tin How Temple (waterfront/chinatown-street)
   startQueue.later('presidio-terrace', LATE_SITES.presidioTerrace, (m) => m.presidioTerraceSteps(scene, { quality, ground }), r => { presidioTerrace = r; }); // the Presidio Terrace gate and its guard (presidio-heights/)
   startQueue.later('chestnut-steps', LATE_SITES.chestnutSteps, (m) => m.chestnutStepsSteps(scene, world, { quality, ground }), r => { chestnutSteps = r; }, hideLate); // the Chestnut Street stairway, Culebra Terrace's steps and cottages (waterfront/chestnut-steps)
   startQueue.later('arguello', LATE_SITES.arguello, (m) => m.createArguello(scene, ground), r => { arguello = r; }, hideLate); // the Presidio gate on Arguello and Temple Emanu-El's dome
@@ -2000,6 +2003,7 @@ async function start() {
     marinaHouses?.setWeather(weather);
     marinaRestaurants?.setWeather(weather);
     haightStreet?.setWeather(weather);
+    chinatownStreet?.setWeather(weather);
     pradoFrontages?.setWeather(weather);
     for (const halls of [crissyBuildings, pier70, japanCenter]) halls?.setWeather(weather);
     street.setWeather(lamps);
@@ -3755,6 +3759,7 @@ async function start() {
     highway?.update(camera.position);
     marinaRestaurants?.update(camera.position);
     haightStreet?.update(camera.position);
+    chinatownStreet?.update(camera.position);
     pradoFrontages?.update(camera.position);
     for (const halls of [crissyBuildings, pier70, japanCenter]) halls?.update(camera.position);
     frontages.update(camera.position);
@@ -4195,6 +4200,7 @@ async function start() {
         marinaHouses: marinaHouses?.info() ?? null,
         restaurants: marinaRestaurants?.info() ?? null,
         haight: haightStreet?.info() ?? null,
+        chinatown: chinatownStreet?.info() ?? null,
         pradoFrontages: pradoFrontages?.info() ?? null,
         crissyBuildings: crissyBuildings?.info() ?? null, presidioTerrace: presidioTerrace?.info() ?? null, realHalls: [pier70?.info() ?? null, japanCenter?.info() ?? null],
         presidio: frontages.info(),
