@@ -236,7 +236,7 @@ export function createCrowd(route,world,curbs,options={}){
     }
   }
   const surface=makeSurface(world,curbs,options.curbTop,options.apronHeight,options.deckHeight);
-  const state={tick:0,busy:!!options.busy,lively:!!options.lively,tumble:!!options.tumble,others:[],riderReady:options.riderReady,doorMove:options.doorMove??null,people,tracks,tents,pigeons,passenger:null,fareKey:null,prevCar:null,stats:{dodges:0,overrides:0,waits:0,minClear:Infinity,knocked:0,leaps:0},surface,route,world,curbs,traffic:options.traffic??[],standing:options.standing??(()=>[]),crossing:[]};
+  const state={tick:0,busy:!!options.busy,lively:!!options.lively,tumble:!!options.tumble,others:[],riderReady:options.riderReady,doorMove:options.doorMove??null,people,tracks,tents,pigeons,passenger:null,fareKey:null,prevCar:null,stats:{dodges:0,overrides:0,waits:0,minClear:Infinity,knocked:0,leaps:0},surface,onRoad:options.onRoad??null,route,world,curbs,traffic:options.traffic??[],standing:options.standing??(()=>[]),crossing:[]};
   for(const w of people){
     // Nobody starts inside a prop or a stall: walkers step along their run until clear.
     const track=tracks[w.track];
@@ -656,10 +656,15 @@ function rejoin(w,track){
 }
 
 /** The height of the ground a person stands on, and what stops a body there. */
+/** The floor a knocked-over body of base height `base` lies on at (x, z): on a carriageway, the asphalt. */
+export function fallFloor(state,x,z,base=0){return state.surface(x,z,base<ROAD_TOP&&state.onRoad?.(x,z)?ROAD_TOP:base);}
 function groundOf(state,w){
   const own=w.y!==undefined?w.y-state.surface(w.x,w.z,w.base??0):0,lift=Math.abs(own)<.6?own:0,at=w.fall??{};
   if(at.y0===undefined){at.y0=w.y??state.surface(w.x,w.z,w.base??0);at.lift=lift;at.deck=own!==lift;}
-  return bodyGround(at,at.y0,(x,z)=>state.surface(x,z,w.base??0)+at.lift,(x,z)=>solidAt(state.world,x,z,.12));
+  // (on a street the body lies on the drawn asphalt, which stands about ROAD_TOP over the bare ground: someone who
+  // walked a park or a plaza at its own ground, or a curb with no base at all, is not dropped under it)
+  const base=w.base??0;
+  return bodyGround(at,at.y0,(x,z)=>fallFloor(state,x,z,base)+at.lift,(x,z)=>solidAt(state.world,x,z,.12));
 }
 /**
  * A walker of another street who has a height of their own is on their feet again, on a hill perhaps some feet higher or

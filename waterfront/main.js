@@ -255,6 +255,8 @@ import {
   rollingResistance,
   tireContactLimits,
 } from './landscape/driving-surface.mjs';
+import { roadDistance } from './wet-pavement/road-distance.js';
+import { fallFloor } from './promenade/crowd.mjs';
 import { createChase } from './chase.js';
 import { carsAmong } from './chase-room.mjs';
 import { createBusinessFronts } from './businesses/index.js';
@@ -302,6 +304,7 @@ import { company as bathsCompany } from './sutro-baths/company.mjs';
 import { ferryStallContacts } from './promenade/ferry-stalls.js';
 import { MAIN_STREETS } from './promenade/main-streets.mjs';
 import { createNeighborhoodWalkers } from './promenade/neighborhood-walks.mjs';
+import { keepApart } from './promenade/personal-space.mjs';
 import { createCrosswalks, pedestrianSpeedLimit } from './promenade/crosswalks.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
@@ -914,6 +917,8 @@ async function start() {
       assetRoot: CITY_ASSET_ROOT,
       roadside: street,
       traffic: traffic.vehicles,
+      // (on a carriageway of the road graph: a body knocked over there lies on the asphalt, promenade/crowd.mjs groundOf)
+      onRoad: ((distance) => (x, z) => distance(x, z) === 0)(roadDistance(roads, 1)),
       // (the parked cars and the street's curb cars, which a rider walks around)
       standing: (at) => [...parked.nearby(at), ...(city?.streetLife?.nearby?.(at) ?? []), ...strays.filter(({ record: v }) => Math.hypot(v.state.x - at.x, v.state.z - at.z) < 11).map(({ record }) => ({ body: vehicleBody(record) }))],
       curbTop,
@@ -1284,6 +1289,46 @@ async function start() {
   const notRobot = (p) => !gunplay?.taken(p.id);
   /** A page stands over the game (the Menu, the city map, the Career page): a gun gives the mouse back there, and its keys do nothing. */
   const pageUp = () => !$('options').hidden || document.body.classList.contains('career-panel-open') || globalThis.__fogPlayground?.mapOpen?.() === true;
+  const keepPeopleApart = params.get('apart') !== '0';
+  /** The groups of people the last tick kept apart (besides the crowd), for the ?perf hook. */
+  let partGroups = [];
+  /** The people drawn round `at` that personal-space.mjs keeps apart: the crowd, the residents, the visitors
+   * of the parks and the shops, the run club. Riders of buses and trams, people getting out of cars and
+   * mission people keep their own places, and so does the fare's passenger (onFare). */
+  function peopleToPart(at, groups) {
+    const near = (p) => Math.abs(p.x - at.x) < 80 && Math.abs(p.z - at.z) < 80 && notRobot(p);
+    const out = (promenade?.state.people ?? []).filter(near);
+    for (const group of groups) if (group) for (const p of group) if (near(p)) out.push(p);
+    return out;
+  }
+  /** The cars people step out of near `at`: traffic, the parked rows and kerb cars, streetcars, cable cars, a race's
+   * other cars, and the cab only while it
+   * stands parked with its driver on foot. The cab being driven is never one: people get out of its way
+   * or go over its hood (promenade/tumble.mjs), and never hold it up. */
+  function carsToPart(at) {
+    const boxes = [];
+    const add = (v) => {
+      const c = v.state, d = v.model?.dimensions;
+      if (!c || !d || Math.abs(c.x - at.x) > 90 || Math.abs(c.z - at.z) > 90) return;
+      boxes.push({ x: c.x, z: c.z, heading: c.heading, hl: d.halfLength, hw: d.halfWidth, y: c.y });
+    };
+    for (const v of traffic.vehicles) if (!v.taken && !v.gone && v.active !== false) add(v);
+    for (const v of parked.cars) if (!v.taken) add(v);
+    const cab = taxiPark?.car ?? (walking.player && Math.abs(car.speed) < .3 ? car : null);
+    if (cab) boxes.push({ x: cab.x, z: cab.z, heading: cab.heading, hl: CAR.halfLength, hw: CAR.halfWidth, y: cab.y });
+    // (the streetcars and a race's other cars: a player reads them as cars too)
+    for (const c of streetcars.state.cars) { const p = streetcars.pose(c.id); if (p && Math.abs(p.x - at.x) < 90 && Math.abs(p.z - at.z) < 90) boxes.push({ x: p.x, z: p.z, heading: p.heading, hl: streetcars.halfLength, hw: streetcars.halfWidth, y: p.y }); }
+    for (const { body: b } of race?.bodies?.(at) ?? []) if (b?.box) boxes.push({ x: b.x, z: b.z, heading: b.box.heading, hl: b.box.hl, hw: b.box.hw, y: b.y });
+    const reach = Math.max(4, streetcars.halfLength + 1);
+    return (x, z) => {
+      const out = boxes.filter((b) => Math.abs(b.x - x) < reach && Math.abs(b.z - z) < reach);
+      for (const c of city.streetLife.nearby?.({ x, z }, { fixed: true }) ?? []) if (Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push(c);
+      // (the cable cars and the Wharf's streetcars as their bodies' circles; not the poles and bumpers beside them)
+      for (const c of cablecars.nearby({ x, z })) if (Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push(c);
+      for (const c of wharfCars.nearby({ x, z })) if (c.body && Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push({ x: c.x, z: c.z, r: c.r, y: c.body.y });
+      return out;
+    };
+  }
   /** Everyone on foot within 20 m of a point: nothing thrown or shoved may reach them. */
   function peopleBy(point) {
     const near = (p) => Math.abs(p.x - point.x) < 20 && Math.abs(p.z - point.z) < 20;
@@ -3384,6 +3429,9 @@ async function start() {
     try { gunplay?.tick(DT, { held: foot('x') }); } catch (error) { reportError('gunplay', error); }
     // (while the empty car rolls it is the car that people get out of the way of, not the driver behind it)
     promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,parkLifeCode ? guests.concat(parkLifeCode.eventVisitors()) : guests,empty && Math.abs(car.speed) > 1 ? null : walking.player);
+    // Nobody walks through anybody, nor through a car (promenade/personal-space.mjs; ?apart=0 for a comparison).
+    partGroups = [crossings?.people, lagoonVisitors, shopVisitors, residents, promenade?.state.others];
+    if (keepPeopleApart) keepApart(peopleToPart(walking.player ?? car, partGroups), { cars: carsToPart(walking.player ?? car), blocked: (x, z) => circleBlocked(world, x, z, .2), floor: promenade ? (x, z, p) => promenade.state.surface(x, z, p.base) : null });
     // (a stop the guided driver makes for traffic is given a stop sign's time, taximeter.mjs creditTrafficStop)
     if (!riding && mode === 'tour') fare = creditTrafficStop(fare, waitingFor, car.speed);
     if (!riding) fare = updateFare(
@@ -4103,6 +4151,18 @@ async function start() {
           cablecars: cablecars.state.cars.map(c => ({ id: c.id, ...(({ x, z, y, heading, tx, tz, v, mode, s }) => ({ x, z, y, heading, tx, tz, v, mode, s }))(cablecars.pose(c.id)) })),
         };
       },
+      // (people, waterfront/promenade/personal-space.mjs) everyone the last pass keeps apart near (x, z), and the car
+      // outlines they are kept out of: pairs closer than `gap`, people inside a car, and how many cars were near
+      // (0 cars: the check measured nothing; traffic comes once the city has settled). `places`: each person's
+      // [id, x, z, speed, kind].
+      peopleApart(x, z, r = 40, gap = .4, places = false) {
+        const at = { x, z }, list = peopleToPart(at, partGroups).filter(p => !p.fall && !p.seated && !p.aboard && p.visible !== false && Math.hypot(p.x - x, p.z - z) < r);
+        const cars = carsToPart(at), pairs = [], inside = [];
+        for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) { const a = list[i], b = list[j]; if ((a.y === undefined || b.y === undefined || Math.abs(a.y - b.y) < 1.5) && Math.hypot(a.x - b.x, a.z - b.z) < gap) pairs.push([a.id, b.id, +Math.hypot(a.x - b.x, a.z - b.z).toFixed(2)]); }
+        for (const p of list) for (const c of cars(p.x, p.z)) { const dx = p.x - c.x, dz = p.z - c.z; const inBox = c.r !== undefined ? Math.hypot(dx, dz) < c.r : Math.abs(dx * Math.sin(c.heading) - dz * Math.cos(c.heading)) < c.hl && Math.abs(dx * Math.cos(c.heading) + dz * Math.sin(c.heading)) < c.hw; if (inBox) inside.push(p.id); }
+        const carsNear = new Set(); for (let gx = -r; gx <= r; gx += 6) for (let gz = -r; gz <= r; gz += 6) for (const c of cars(x + gx, z + gz)) carsNear.add(c);
+        return { people: list.length, pairs, inside, cars: carsNear.size, on: keepPeopleApart, ...(places ? { places: list.map(p => [p.id, +p.x.toFixed(2), +p.z.toFixed(2), +(p.groundSpeed ?? p.v ?? 0).toFixed(2), promenade?.state.people.includes(p) ? 'crowd' : ['crosswalk', 'lagoon', 'shop', 'resident', 'other'][partGroups.findIndex(g => g?.includes(p))] ?? '?']) } : {}) };
+      },
       // The streets as the game has them (world.mjs moves some of roads.json's): [{ a, b, name, kind, widthM, points }].
       objectsAt: (x, z, y) => nearbyObjects({ x, z, y }),
       roadEdges: () => roads.edges.map(({ a, b, name, kind, widthM, points }) => ({ a, b, name, kind, widthM, points })),
@@ -4134,6 +4194,11 @@ async function start() {
         });
       },
       // Put the player's car at (x, z) facing `heading`, rolling at `speed` (driving tests).
+      // (people knocked over, tumble.mjs) each fallen person's joints [x, y, z] and phase, for the check that nobody lies
+      // in the asphalt (compare with drawnHeight under each joint).
+      // (the floor a knocked-over person of base height `base` lies on, promenade/crowd.mjs fallFloor; null without people)
+      fallFloor: (points, base = 0) => promenade ? points.map(([x, z]) => fallFloor(promenade.state, x, z, base)) : null,
+      fallen: () => [...(promenade?.state.people ?? []), ...(promenade?.state.others ?? []), ...guests].filter(w => w.fall?.points).map(w => ({ id: w.id, phase: w.fall.phase, kind: w.fall.kind, points: w.fall.points.map(p => [+p[0].toFixed(3), +p[1].toFixed(3), +p[2].toFixed(3)]) })),
       placeCar(x, z, heading, speed = 0, feet = ground(x, z)) { if (!recoverCab({ x, z, heading, y: highwayLevel(x, z, feet, ground(x, z)) })) return false; car = { ...car, speed }; previousCar = car; return true; },
       // The route the cab follows now (a booked fare's, a waypoint's, or the start's own): its pose `s` metres along,
       // in its lane or `offset` m right of its middle, with the street's numbers there. For a test driver that

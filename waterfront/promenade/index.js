@@ -40,13 +40,13 @@ function roadsideCircles(route,roadside,areas){
   return out;
 }
 
-export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roadside=null,doorMove=null,riderReady,density=1,low=false,traffic=[],standing,curbTop,apronHeight,deckHeight,initialFocus,assets,areas=AREAS,lively=true,knocks=null,robots=null,tumble=!/[?&]tumble=0/.test(globalThis.location?.search??'')}={}){
+export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roadside=null,doorMove=null,riderReady,density=1,low=false,traffic=[],onRoad=null,standing,curbTop,apronHeight,deckHeight,initialFocus,assets,areas=AREAS,lively=true,knocks=null,robots=null,tumble=!/[?&]tumble=0/.test(globalThis.location?.search??'')}={}){
   if(!scene||!route||!world||!curbs)throw TypeError('createPromenade needs scene, route, world and curbs');
   const busy=!low&&!/[?&]busy=0/.test(globalThis.location?.search??'');
   // (people walk round the street acts of park-life, which a phone does not have)
   const acts=busy?streetActs.map(({x,z,radius})=>({x,z,r:radius*.92,kind:'act'})):[];
   const stalls=busy?streetActs.filter(a=>a.activity==='market-stand'):[];
-  const state=createCrowd(route,world,curbs,{stalls,obstacles:[...roadsideCircles(route,roadside,areas),...acts],areas,doorMove,riderReady,density,traffic,standing,curbTop,apronHeight,deckHeight,lively,busy,tumble});
+  const state=createCrowd(route,world,curbs,{stalls,obstacles:[...roadsideCircles(route,roadside,areas),...acts],areas,doorMove,riderReady,density,traffic,onRoad,standing,curbTop,apronHeight,deckHeight,lively,busy,tumble});
   const view=await createPromenadeView(scene,state,{assetRoot,low,initialFocus,assets,knocks,robots});
   let carry=0,disposed=false,walker=null;
   return {

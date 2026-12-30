@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { crowdPhase, walkingGait, stepStride, figureStep, followStep } from './gait.mjs';
+import { crowdPhase, walkingGait, stepStride, figureStep, followStep, standingY } from './gait.mjs';
 import { VatData } from '../../assets/blender/runtime/humanoid-vat.ts';
 import { characterFor } from '../../src/render/crowd-humans.ts';
 
@@ -69,4 +69,12 @@ test('the distant figure stands on the ground within 1 inch, walking and standin
       }
     }
   }
+});
+
+test('a standing walker is drawn on the ground: lifted out of the asphalt, never pulled off a deck or out of a tunnel', () => {
+  assert.equal(standingY(9.7, 10), 10, 'thirty centimetres under the street: back on it');
+  assert.equal(standingY(10.01, 10), 10.01, 'on it: unchanged');
+  assert.equal(standingY(14, 10), 14, 'on a deck above: unchanged');
+  assert.equal(standingY(4, 10), 4, 'six metres down (a lower level): unchanged');
+  assert.equal(standingY(undefined, 10), 10, 'no height of their own: the ground');
 });

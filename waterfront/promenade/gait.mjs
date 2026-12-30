@@ -32,3 +32,10 @@ export function stepStride(look, speed, dt, walkMps, duration) {
 export const FIGURE_LEFT_FORWARD = .96;
 export const figureStep = (look, duration) => (((look.stride ?? look.phase) / duration - FIGURE_LEFT_FORWARD) % 1 + 1) % 1;
 export function followStep(look, step, duration) { look.stride = (step + FIGURE_LEFT_FORWARD) % 1 * duration; }
+// The height a standing walker is drawn at. A person who carries their own height (`y`) and is found a little
+// under the walking surface there is put back on it: feet never in the asphalt. Far under it (a lower level,
+// a tunnel) is left as it is; so is anyone above it (a deck, a stair).
+export function standingY(y, ground) {
+  if (!Number.isFinite(y) || !Number.isFinite(ground)) return Number.isFinite(y) ? y : ground;
+  return y < ground - .02 && y > ground - 1.2 ? ground : y;
+}

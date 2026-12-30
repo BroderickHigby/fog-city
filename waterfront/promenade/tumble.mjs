@@ -345,7 +345,9 @@ export function bodyGround(fall, y0, height, wall) {
   const at = (x, z) => {
     const cx = Math.round(x * 4), cz = Math.round(z * 4), key = cx * 1000003 + cz;
     let c = cells.get(key);
-    if (!c) { const y = height(cx / 4, cz / 4); cells.set(key, c = { y, solid: wall(cx / 4, cz / 4) || !Number.isFinite(y) || y < y0 - .9 || y > y0 + .9 }); }
+    // (the highest of the cell's middle and its four corners: a joint over the curb side of a cell that straddles the
+    // curb's edge lies on the curb, not 15 cm down in it at the road's height)
+    if (!c) { const x0 = cx / 4, z0 = cz / 4, y = Math.max(height(x0, z0), height(x0 - .125, z0 - .125), height(x0 + .125, z0 - .125), height(x0 - .125, z0 + .125), height(x0 + .125, z0 + .125)); cells.set(key, c = { y, solid: wall(x0, z0) || !Number.isFinite(y) || y < y0 - .9 || y > y0 + .9 }); }
     return c;
   };
   return { height: (x, z) => { const c = at(x, z); return c.solid ? y0 : c.y; }, wall: (x, z) => at(x, z).solid };
