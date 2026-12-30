@@ -120,7 +120,8 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
   }
   /** Steps of the running part (or job) until this frame's time is up (one at least). `before`: what other parts had of it (ms). */
   let running = null, menu = true, before = 0;
-  const slow = () => (phase.stretch ?? 1) >= SLOW_STRETCH;
+  // (not while the start menu waits for its visitor: it answers between two turns)
+  const slow = () => (phase.stretch ?? 1) >= SLOW_STRETCH && !(phase.settling && phase.share < 1);
   const smallMs = () => (phase.settling ? SETTLE_STEP_MS * settleShare() : (menu ? MENU_STEP_MS : STEP_MS) * (phase.stretch ?? 1));
   function work() {
     const { job, steps } = running, t0 = now();

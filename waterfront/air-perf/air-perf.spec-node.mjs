@@ -435,9 +435,9 @@ test('the rest of the city comes in a minute too on a computer that draws a pict
 });
 
 test('start queue: a computer that draws a picture in seconds builds the far places in few pictures, a quick one as before', async () => {
-  const { createStartQueue, HERE_M, MENU_STEP_MS, SLOW_SHARE, STEP_MS } = await import('./start-queue.js');
-  const { phase, STRETCH_MAX } = await import('./ready.js');
-  const was = { drawMs: phase.drawMs, stretch: phase.stretch };
+  const { createStartQueue, HERE_M, MENU_STEP_MS, SETTLE_STEP_MS, SLOW_SHARE, STEP_MS } = await import('./start-queue.js');
+  const { MENU_SHARE, phase, STRETCH_MAX } = await import('./ready.js');
+  const was = { drawMs: phase.drawMs, stretch: phase.stretch, settling: phase.settling, share: phase.share };
   // (the far places of the Ferry Building's start and what each took on GitHub's slowest machine on 2026-12-30, ms: 6.2 s together)
   const FAR = [574, 291, 1423, 140, 17, 211, 128, 592, 1156, 784, 311, 119, 194, 177, 73, 17, 7], PIECE = 5;
   const picture = () => new Promise((ok) => setTimeout(ok));
@@ -462,6 +462,10 @@ test('start queue: a computer that draws a picture in seconds builds the far pla
       const menu = await build({ drawMs, stretch: 1, parts: [100, 5, 5] });
       assert.ok(menu.most < MENU_STEP_MS + PIECE && menu.n >= 100 / (MENU_STEP_MS + PIECE) + 2, `on the menu, ${drawMs} ms: ${menu.most} ms, ${menu.n} pictures`);
     }
+    // While the start menu waits for its visitor it answers between two turns: they stay short there.
+    Object.assign(phase, { settling: true, share: MENU_SHARE });
+    assert.ok((await build({ drawMs: 2400, stretch: STRETCH_MAX, parts: [500] })).most < SETTLE_STEP_MS * MENU_SHARE + PIECE);
+    Object.assign(phase, { settling: was.settling, share: was.share });
     // What is left of a picture goes only to a part that may have its turn now, and never in front of who waits for a job's result.
     Object.assign(phase, { drawMs: 2400, stretch: STRETCH_MAX });
     const did = [], car = { x: 0, z: 0 }, q = createStartQueue({ at: { x: 20000, z: 0 }, now: () => 0 });
