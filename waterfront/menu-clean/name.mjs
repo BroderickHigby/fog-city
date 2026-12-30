@@ -3,7 +3,7 @@
 // the shared leaderboard client (waterfront/profile). The name is kept on this device; the card asks
 // once, after the first race, prefilled with the automatic name (one tap keeps it).
 // No DOM here: storage, the sticky store and the profile client are passed in, so the specs run in node.
-import { BOARD_KEY, cleanName } from '../sticky/board.mjs';
+import { BOARD_KEY, cleanName, onlineName } from '../sticky/board.mjs';
 import { STORE_KEY } from '../sticky/store.mjs';
 
 export const NAME_KEY = 'fog-city-name.v1';
@@ -53,11 +53,12 @@ export function createNameKeeper({ storage = null, profile = null, setLocal = nu
       if (before && before !== name) renameLocalRows(storage, before, name);
       let note = 'Saved on this device.';
       const client = board ?? profile?.client;
-      if (client && !client.off && client.name !== name) {
+      const online = onlineName(name) ?? name; // (the board's letters: no spaces)
+      if (client && !client.off && client.name !== online) {
         try {
           // (a name the player saves is their name on the board: the board's player is made for it, issue 724)
           if (!client.name && client.ensurePlayer) { const made = await client.ensurePlayer(); if (made?.offline || made?.off) throw Error('offline'); }
-          const r = client.name === name ? { ok: true } : await client.rename(name);
+          const r = client.name === online ? { ok: true } : await client.rename(online);
           note = r?.ok ? 'Saved on the leaderboard.' : r?.offline ? 'Board offline. Saved on this device.' : (r?.message ?? note);
         } catch { note = 'Board offline. Saved on this device.'; }
       } else if (client && !client.off) note = 'Saved on the leaderboard.';

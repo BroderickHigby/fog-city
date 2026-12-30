@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { arrangeMenu, cardPress, CHOICE_CARDS, stepIndex, padEdges } from './model.mjs';
 import { createNameKeeper, renameLocalRows, NAME_KEY } from './name.mjs';
-import { BOARD_KEY } from '../sticky/board.mjs';
+import { BOARD_KEY, autoName, onlineName } from '../sticky/board.mjs';
+import { nameProblem } from '../../server/leaderboard/names.mjs';
 import { STORE_KEY } from '../sticky/store.mjs';
 
 const memory = (init = {}) => { const m = new Map(Object.entries(init)); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), map: m }; };
@@ -90,8 +91,24 @@ test('name: with the leaderboard on, the shared board is renamed', async () => {
   const k = createNameKeeper({ storage: memory(), profile: { name: () => client.name, client } });
   assert.equal(k.get(), 'FogRunner-0878');
   const r = await k.set('Sea Lion Sam');
-  assert.deepEqual(calls, ['Sea Lion Sam']);
+  assert.deepEqual(calls, ['Sea-Lion-Sam']); // (the board takes no spaces: issue 883)
+  assert.equal(k.get(), 'Sea Lion Sam');     // (as typed on this device)
+  await k.set('Sea Lion Sam');
+  assert.equal(calls.length, 1);             // (the board has it already)
   assert.equal(r.note, 'Saved on the leaderboard.');
+});
+test('name: every made-up name, and a typed one with spaces, reaches the servers in letters they take (issue 883)', () => {
+  const seen = new Set();
+  for (let seed = 0; seed < 12 * 12 * 89; seed++) {
+    const name = autoName(seed), online = onlineName(name);
+    assert.ok(nameProblem(name), name + ' is taken as it is: is this still needed?');
+    assert.equal(nameProblem(online), null, name + ' as ' + online);
+    seen.add(online);
+  }
+  assert.equal(seen.size, 12 * 12 * 89); // (no two names become one, none is cut)
+  for (const [name, online] of [['Foggy Otter 42', 'Foggy-Otter-42'], ['J. Doe', 'J-Doe'], ["Ann O'Hara", 'Ann-OHara'], ['Zo\u00eb', 'Zoe'], ['- Bay -', 'Bay'],
+    ['MarinaDash-2982', 'MarinaDash-2982'], ['a_b', 'a_b'], ['\u674e\u5c0f\u9f99', null], ['..', null], [null, null]]) assert.equal(onlineName(name), online, String(name));
+  assert.equal(nameProblem(onlineName('Nineteen letters ok and more')), null); // (20 at most)
 });
 test('name: the board offline keeps the name on this device', async () => {
   const client = { name: 'FogRunner-1', off: false, async rename() { return { ok: false, offline: true }; } };
