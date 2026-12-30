@@ -6,7 +6,7 @@
 // Needs the ?perf=1 hooks placeCar, fallen, surfaceProbe and drawnHeight; uses the installed Google Chrome.
 import { chromium } from '@playwright/test';
 const [origin, label = ''] = process.argv.slice(2);
-const spots = [['Filbert (steep)', -2384, -485], ['Pacific (steep)', -2301, 18], ['Jefferson (flat)', -1290, -1360], ['Ferry Building (flat)', 60, 120]];
+const spots = (process.env.SPOTS ? JSON.parse(process.env.SPOTS) : [['Hyde (steep)', -2282, -760], ['Taylor (steep)', -1881, -960], ['Union (steep)', -2100, -560], ['Jefferson (flat)', -1290, -1360], ['Ferry Building (flat)', 60, 120]]);
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const page = await browser.newPage({ viewport: { width: 800, height: 500 } });
 page.on('pageerror', e => console.log('ERR', e.message));

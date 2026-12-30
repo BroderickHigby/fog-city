@@ -253,6 +253,7 @@ import {
   tireContactLimits,
 } from './landscape/driving-surface.mjs';
 import { roadDistance } from './wet-pavement/road-distance.js';
+import { fallFloor } from './promenade/crowd.mjs';
 import { createChase } from './chase.js';
 import { carsAmong } from './chase-room.mjs';
 import { createBusinessFronts } from './businesses/index.js';
@@ -4084,6 +4085,8 @@ async function start() {
       // Put the player's car at (x, z) facing `heading`, rolling at `speed` (driving tests).
       // (people knocked over, tumble.mjs) each fallen person's joints [x, y, z] and phase, for the check that nobody lies
       // in the asphalt (compare with drawnHeight under each joint).
+      // (the floor a knocked-over person of base height `base` lies on, promenade/crowd.mjs fallFloor; null without people)
+      fallFloor: (points, base = 0) => promenade ? points.map(([x, z]) => fallFloor(promenade.state, x, z, base)) : null,
       fallen: () => [...(promenade?.state.people ?? []), ...(promenade?.state.others ?? []), ...guests].filter(w => w.fall?.points).map(w => ({ id: w.id, phase: w.fall.phase, kind: w.fall.kind, points: w.fall.points.map(p => [+p[0].toFixed(3), +p[1].toFixed(3), +p[2].toFixed(3)]) })),
       placeCar(x, z, heading, speed = 0, feet = ground(x, z)) { if (!recoverCab({ x, z, heading, y: highwayLevel(x, z, feet, ground(x, z)) })) return false; car = { ...car, speed }; previousCar = car; return true; },
       // The route the cab follows now (a booked fare's, a waypoint's, or the start's own): its pose `s` metres along,

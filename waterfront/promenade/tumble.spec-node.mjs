@@ -211,3 +211,12 @@ test('a body lies on the curb, not in it: the ground under a joint is the high s
   // The road beyond the cell stays the road: no lift far from the step.
   assert.equal(g.height(-.6, 0), 0);
 });
+
+test('on a carriageway a knocked-over person with no base height lies on the asphalt, not the bare ground under it (#835)', async () => {
+  const { fallFloor } = await import('./crowd.mjs');
+  const { ROAD_TOP } = await import('./places.mjs');
+  const state = { surface: (x, z, base) => 10 + base, onRoad: (x) => x > 0 };
+  assert.equal(fallFloor(state, 5, 0), 10 + ROAD_TOP, 'on the road: the asphalt');
+  assert.equal(fallFloor(state, -5, 0), 10, 'off the road (a plaza): its own ground');
+  assert.equal(fallFloor({ surface: state.surface }, 5, 0), 10, 'without the road graph: as before');
+});
