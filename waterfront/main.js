@@ -240,6 +240,7 @@ import { createCityLamps } from './city-lamps/index.js';
 import { createLowSky } from './low-sky.js';
 import { createLook } from './look/index.js';
 import { installAirPerf, airWetPavement } from './air-perf/governor.js';
+import { installPictureLine } from './air-perf/picture-line.mjs';
 import { createFrameOnce } from './air-perf/frame-once.mjs';
 import { warmTreePictures } from './landscape/tree-cards.js';
 import { openReadyMade } from './air-perf/open-ready-made.mjs';
@@ -468,6 +469,7 @@ async function start() {
   renderer.toneMapping = T.ACESFilmicToneMapping;
   const sceneLook = createLook(renderer, { level: lookLevelFromParams(params), manualShadows: graphics.manualShadows });
   const airPerf = installAirPerf({ renderer, look: sceneLook });
+  const unseenLine = installPictureLine(renderer.getContext()); // (the pictures behind the loading photo: air-perf/picture-line.mjs)
   // (what every picture ends with, and what photographs the far trees: asked for before the city's 200 programs)
   if (renderer.extensions.has('KHR_parallel_shader_compile')) { sceneLook.warm(); warmTreePictures(renderer); }
   await pause();
@@ -3671,8 +3673,8 @@ async function start() {
   let filmClock = null, filmCam = null;
   /** While the city settles: is it time for a picture? */
   function pictureDue() {
-    // (behind the photo the browser waits for no picture. On a slow graphics chip they would pile up there: air-perf/first-draw-pace.mjs)
-    if (airPhase.late?.()) return false;
+    // (behind the photo the browser waits for no picture: on a slow graphics chip they would pile up)
+    if (photoHides() && unseenLine?.late()) return false;
     // (not while the poster only waits for what the pictures themselves bring: a full model that takes the place of its light one,
     // smooth frames, the first draw of each new program. Behind the photo of a first visit the graphics process makes those by itself:
     // a picture comes soon when some are ready (air-perf/behind-photo.mjs), or for the things along the way (look-around.js))
@@ -4042,6 +4044,7 @@ async function start() {
       lastSettleDraw = performance.now();
       photoFades = false;
       if (frameOnce) frameOnce.onceAFrame(() => sceneLook.render(scene, camera)); else sceneLook.render(scene, camera);
+      if (photoHides()) unseenLine?.sent();
       airPhase.sends = (airPhase.sends ?? 0) + 1; // (a question to the graphics process waits for a picture: air-perf/ready-made.mjs)
       // (what the player's car mirrors, from this frame's place: the paint shows it in the next picture)
       // (only a car with the paint that shows it: not a bike, a streetcar or a family car)
