@@ -4,7 +4,8 @@
 //   node scripts/qa/waterfront/frame-pair.mjs --main BUILT_MAIN --change BUILT_CHANGE [--out DIR] [--rounds 2] [--rides first,wharf,bay,marina,sunset,race]
 //        [--seconds 60] [--quality high] [--window 1440x900] [--software]
 //
-// The two folders come from `pnpm build:waterfront FOLDER`, one in a clone of main and one in a clone of the change. Start the tool from
+// The two folders come from `pnpm build:waterfront FOLDER`, one in a clone of main and one in a clone of the change. Then
+// `node scripts/qa/waterfront/stamp-pages.mjs FOLDER COMMIT` writes the full commit into each, and the table names both. Start the tool from
 // the change's clone: the same robot (playthrough/scenarios/frame-rate.mjs) then plays both. It opens Chrome windows: do not touch the
 // computer while it runs, about 9 minutes a play, four plays. Nothing else may run beside it.
 // The plays go main, change, change, main, so a computer that gets warm favors neither.

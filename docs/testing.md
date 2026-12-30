@@ -569,6 +569,7 @@ One command makes them, on a computer with a graphics chip and Google Chrome:
 node scripts/qa/waterfront/frame-pair.mjs --main BUILT_MAIN --change BUILT_CHANGE --out FOLDER
 ```
 
+Write each build's commit into it first (`node scripts/qa/waterfront/stamp-pages.mjs FOLDER COMMIT`): the table then names both.
 A robot (`frame-rate`) plays six rides in both built games in turn, about 40 minutes: main, change, change, main. Nothing else
 runs meanwhile, and nobody uses the computer. The table for the pull request is in `FOLDER/frame-pair.md`. A ride is a loss when
 the change is slower in both rounds by more than two rides of one build differ, when it has a stop of over 0.1 s in both rounds
