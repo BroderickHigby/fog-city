@@ -1,6 +1,6 @@
 import { CAR } from '../../src/sim/car.ts';
 import { pointInPolygon } from '../../src/sim/world.ts';
-import { grassShapes } from '../../src/render/grass.ts';
+import { lawnList } from '../../src/render/lawns.ts';
 import { roadDistance } from '../wet-pavement/road-distance.js';
 import { REFERENCE_DRIVE } from '../../src/sim/reference-driving.ts';
 import { wheelOffsets } from '../suspension.mjs';
@@ -12,6 +12,7 @@ import eastBeach from '../presidio-frontages/surfaces.json' with { type: 'json' 
 import { terminalLawn, terminalPlanting } from '../embarcadero/terminal-plaza.mjs';
 import { EAST_LAWN, WEST_LAWN, shoreSurface } from '../aquatic-park/site.mjs';
 import { LOWER_MEADOW, onLowerMeadowPath } from './fort-mason/lower-grade.mjs';
+import { numberGrid, squareAt } from '../../src/sim/number-grid.ts';
 const coastal = [...eastBeach, ...coastSites, ...upperFort, ...fortMason, campus];
 
 // Grass (drive notes 2026-11-29, item 2, "my car goes underneath the grass"): the tyres read the
@@ -27,43 +28,31 @@ const materials = {
   sand: { grip: 0.53, drag: 1.45, height: -0.17 },
   wetland: { grip: 0.43, drag: 1.85, height: -0.17 },
 };
-const key = (x, z) => Math.floor(x / 100) + ',' + Math.floor(z / 100);
+const CELL_M = 100;
 
-export function createDrivingSurface(roads, lawns) {
-  const cells = new Map(),
-    distanceToRoad = roadDistance(roads, 6);
-  function add(kind, bbox, rings) {
-    const [x0, z0, x1, z1] = bbox;
-    for (let cx = Math.floor(x0 / 100); cx <= Math.floor(x1 / 100); cx++)
-      for (let cz = Math.floor(z0 / 100); cz <= Math.floor(z1 / 100); cz++) {
-        const k = cx + ',' + cz;
-        if (!cells.has(k)) cells.set(k, []);
-        cells.get(k).push({ kind, bbox, rings });
-      }
-  }
+/** What the wheels stand on. `lawnTable` is the street table street-grass.json, which is whole from the start on. */
+export function createDrivingSurface(roads, lawnTable) {
+  const distanceToRoad = roadDistance(roads, 6), patches = [];
   for (const site of [...coastal, {areas: [LOWER_MEADOW,EAST_LAWN,WEST_LAWN,terminalLawn,...terminalPlanting].map(ring=>({kind:'meadow',ring}))}])
     for (const area of site.areas) {
       const x = area.ring.map((p) => p[0]),
         z = area.ring.map((p) => p[1]);
-      add(area.kind, [Math.min(...x), Math.min(...z), Math.max(...x), Math.max(...z)], [area.ring,...(area.holes??[])]);
+      patches.push({ kind: area.kind, bbox: [Math.min(...x), Math.min(...z), Math.max(...x), Math.max(...z)], rings: [area.ring,...(area.holes??[])] });
     }
-  for (const lawn of grassShapes(lawns)) add('meadow', lawn.bbox, lawn.rings);
+  // (number n of the grid is a patch, or the street table's lawn n - patches.length)
+  const lawns = lawnList(lawnTable);
+  const grid = numberGrid(patches.length + lawns.count, CELL_M, (n, box) => box.set(n < patches.length ? patches[n].bbox : lawns.box(n - patches.length)));
   function kind(x, z) {
     const authoredShore = shoreSurface(x, z);
     if (authoredShore && distanceToRoad(x, z) >= 0.35) return authoredShore.kind;
     if (x > -3231 && x < -3185 && z > -1220 && z < -1190 && onLowerMeadowPath(x,z)) return 'pavement';
-    for (const patch of cells.get(key(x, z)) ?? []) {
-      const [x0, z0, x1, z1] = patch.bbox;
-      if (x < x0 || z < z0 || x > x1 || z > z1) continue;
-      if (
-        !pointInPolygon(x, z, patch.rings[0]) ||
-        patch.rings.some((r, i) => i > 0 && pointInPolygon(x, z, r))
-      )
-        continue;
+    for (let s = squareAt(grid, x, z), n = grid.starts[s]; n < grid.starts[s + 1]; n++) {
+      const item = grid.items[n];
+      if (item < patches.length ? !onPatch(patches[item], x, z) : !lawns.holds(item - patches.length, x, z)) continue;
       // The municipal grass survey can include small pieces behind curbs and
       // over intersections. Give the travelled, painted street precedence.
       if (distanceToRoad(x, z) < 0.35) return 'pavement';
-      return patch.kind;
+      return item < patches.length ? patches[item].kind : 'meadow';
     }
     return 'pavement';
   }
@@ -98,6 +87,10 @@ export function createDrivingSurface(roads, lawns) {
     return { wheels, wheelDrag, drag, grip: loadSum ? grip / loadSum : 1, soft: loadSum ? soft / loadSum : 0 };
   }
   return { kind, sample, height: (x, z) => surfaceHeight(kind(x, z), x, z) };
+}
+function onPatch({ bbox: [x0, z0, x1, z1], rings }, x, z) {
+  if (x < x0 || z < z0 || x > x1 || z > z1) return false;
+  return pointInPolygon(x, z, rings[0]) && !rings.some((r, i) => i > 0 && pointInPolygon(x, z, r));
 }
 
 /** The tyre's height over the ground on a surface kind at (x, z): grass adds its ripple. */

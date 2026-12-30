@@ -3,6 +3,7 @@
 import { buildItinerary, makeRoute } from '../route.mjs';
 import { OPENING_COURSE } from './opening-course.mjs';
 import { gradeCourse, GRADE } from '../city-surfaces/course-grade.mjs';
+import { setHeight } from '../../src/sim/world.ts';
 
 /**
  * Metres past the north carriageway's edge that stay the north course's ground: the kerb, the fill and
@@ -26,7 +27,7 @@ export function gradeOpeningReturn(world, roads, north) {
     const [g, k, before] = entry, c = g.cellSizeM;
     const x = g.x0 + (k % g.nx) * c, z = g.z0 + Math.floor(k / g.nx) * c;
     const n = north.nearest(x, z);
-    if (n.s <= NORTH_START || n.dist <= north.street(n.s).width / 2 + NORTH_REACH) { g.heights[k] = before; restored++; }
+    if (n.s <= NORTH_START || n.dist <= north.street(n.s).width / 2 + NORTH_REACH) { setHeight(g, k, before); restored++; }
     else undo.push(entry);
   }
   return { ...r, changed: undo.length, undo, restored };
