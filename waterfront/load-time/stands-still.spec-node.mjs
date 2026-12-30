@@ -1,15 +1,22 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { createWatch, createWords, LOOKS, ofTheStart, onceMore, packsIn, patience } from './stands-still.mjs';
+import { createWatch, createWords, LOOK_MS, LOOKS, ofTheStart, onceMore, packsIn, patience } from './stands-still.mjs';
 
 // Issue 897: a visit stood at the loading photo for five minutes. No file was refused, no error came, and the player was told nothing.
 
-/** A page that knows only what these parts ask of it. */
+/** A page that knows only what these parts ask of it: the start menu and the photo, and the bar, which stands in one of them. */
 function aPage() {
-  const element = (tag) => ({ tag, hidden: false, textContent: '', attributes: {}, setAttribute(name, value) { this.attributes[name] = value; }, remove() { box.children = box.children.filter((c) => c !== this); } });
-  const box = { children: [], append(...parts) { this.children.push(...parts); } };
-  return { doc: { createElement: element }, box, seen: () => box.children.filter((c) => !c.hidden) };
+  const element = (tag) => ({
+    tag, place: null, textContent: '', attributes: {},
+    setAttribute(name, value) { this.attributes[name] = value; },
+    remove() { this.place?.splice(this.place.indexOf(this), 1); this.place = null; },
+    goTo(place) { this.remove(); this.place = place; place.push(this); },
+    after(...parts) { for (const part of parts) part.place = this.place; this.place.splice(this.place.indexOf(this) + 1, 0, ...parts); },
+  });
+  const menu = [], photo = [], bar = element('bar');
+  bar.goTo(menu);
+  return { doc: { createElement: element }, menu, photo, bar };
 }
 
 test('a start in which nothing new comes stands still after so many looks, not one look sooner, and again after as many', () => {
@@ -40,6 +47,7 @@ test('a slow line gets more time: nobody hears of the scripts, 3 MB side by side
   const at = (mbit) => patience(mbit * 125_000);
   assert.deepEqual([at(100), at(12), at(3)], [LOOKS, LOOKS, LOOKS], 'most lines');
   assert.deepEqual([at(1.2), at(0.8), at(0.1)], [40, 60, 120], 'twice what the scripts need, two minutes at most');
+  assert.ok(at(0.8) * LOOK_MS <= 60_000, 'within the minute that the issue asks for, on every line but the very slowest');
   for (const unknown of [0, Infinity, NaN, undefined]) assert.equal(patience(unknown), 40, 'a line that nobody knows yet: a visitor whose files lie in the browser\'s store');
   // The line can show itself slow, or quick, while the watch looks on.
   let looks = 3;
@@ -67,16 +75,20 @@ test('what cannot be read is no news, and never stops the start', () => {
 test('the photo says it in one line, with one button that loads the page anew', () => {
   const page = aPage();
   let loaded = 0;
-  const words = createWords({ box: page.box, doc: page.doc, again: () => { loaded++; } });
-  assert.equal(page.box.children.length, 0, 'nothing is on the photo before it is needed');
+  const words = createWords({ bar: page.bar, doc: page.doc, again: () => { loaded++; } });
+  page.bar.goTo(page.photo);
+  assert.deepEqual(page.photo, [page.bar], 'nothing is on the photo before it is needed');
   words.show(); words.show();
-  assert.deepEqual(page.seen().map((c) => [c.tag, c.textContent]), [['p', 'This takes longer than usual.'], ['button', 'Try again']]);
-  assert.equal(page.seen()[0].attributes.role, 'status', 'read out by a screen reader');
-  page.seen()[1].onclick();
+  const [, line, button] = page.photo;
+  assert.deepEqual(page.photo.map((c) => [c.tag, c.textContent]), [['bar', ''], ['p', 'This takes longer than usual.'], ['button', 'Try again']]);
+  assert.deepEqual([line.id, line.attributes.role, button.id], ['load-slow', 'status', 'load-retry'], 'read out by a screen reader');
+  // (The bar begins in the start menu: a visitor who has looked into Options before Start race never saw the words, 2026-12-30.)
+  assert.deepEqual(page.menu, [], 'where the bar stands now, not where it stood when the start began');
+  button.onclick();
   assert.equal(loaded, 1);
   // (They stay when something comes after all: a button that goes away under the pointer cannot be pressed.)
   words.remove();
-  assert.equal(page.box.children.length, 0, 'the photo goes, or the start has failed');
+  assert.deepEqual(page.photo, [page.bar], 'the photo goes, or the start has failed');
 });
 
 test('the song that plays beside a start that stands is no news, nor is a word with another server', () => {
@@ -100,32 +112,73 @@ test('the bar looks once a second while somebody waits, not on a hidden page, an
   assert.match(readFileSync(new URL('../main.js', import.meta.url), 'utf8'), /here: arrived\(\)/);
 });
 
-test('a file of the first page that has not come is asked for once more, at another address, and the first that comes counts', async () => {
-  const page = new EventTarget(), ends = {}, asked = [];
-  const job = (name) => (again) => { asked.push(name + again); return new Promise((done) => { ends[name + again] = done; }); };
-  const listen = globalThis.addEventListener;
-  globalThis.addEventListener = page.addEventListener.bind(page);
-  try {
-    const pack = onceMore(job('pack')), tables = onceMore(job('tables')), grades = onceMore(job('grades'));
-    ends.grades('grades');
-    assert.equal(await grades, 'grades');
-    page.dispatchEvent(new Event('fc-again')); page.dispatchEvent(new Event('fc-again'));
-    assert.deepEqual(asked, ['pack', 'tables', 'grades', 'pack?again=1', 'tables?again=1'], 'once, and not what is in');
-    ends['pack?again=1']('second'); ends.pack('first');
-    assert.equal(await pack, 'second');
-    ends.tables('first');
-    assert.equal(await tables, 'first');
-  } finally { if (listen) globalThis.addEventListener = listen; else delete globalThis.addEventListener; }
-});
+/** The files that the first script asks for, with a page that says when nothing comes any more. ends[name + again](what came, or null). */
+async function firstFiles(run) {
+  const page = new EventTarget(), ends = {}, asked = [], signals = {}, was = { on: globalThis.addEventListener, off: globalThis.removeEventListener };
+  let listeners = 0;
+  const file = (name) => onceMore((again, signal) => { asked.push(name + again); signals[name + again] = signal; return new Promise((done) => { ends[name + again] = done; }); });
+  globalThis.addEventListener = (...a) => { listeners++; page.addEventListener(...a); };
+  globalThis.removeEventListener = (...a) => { listeners--; page.removeEventListener(...a); };
+  try { await run({ file, ends, asked, signals, quiet: () => page.dispatchEvent(new Event('fc-again')), listeners: () => listeners }); } finally {
+    for (const [name, value] of [['addEventListener', was.on], ['removeEventListener', was.off]]) if (value) globalThis[name] = value; else delete globalThis[name];
+  }
+}
+/** What a promise has come to by now. */
+const now = (promise) => Promise.race([promise, new Promise((done) => setTimeout(done, 5, 'on its way'))]);
+
+test('a file of the first page that has not come is asked for once more, at another address, each time that nothing comes', () => firstFiles(async ({ file, ends, asked, quiet }) => {
+  const pack = file('pack'), tables = file('tables'), grades = file('grades');
+  ends.grades('grades');
+  assert.equal(await grades, 'grades');
+  quiet();
+  assert.deepEqual(asked, ['pack', 'tables', 'grades', 'pack?again=1', 'tables?again=1'], 'not what is in');
+  ends.tables('first');
+  assert.equal(await tables, 'first');
+  quiet();
+  assert.deepEqual(asked.slice(5), ['pack?again=2']);
+  ends['pack?again=2']('third'); ends['pack?again=1']('second'); ends.pack('first');
+  assert.equal(await pack, 'third', 'the first that comes counts');
+}));
+
+test('a request that fails takes nothing from the other one that is still on its way', () => firstFiles(async ({ file, ends, quiet }) => {
+  // (null: refused, cut off or broken. The game then loads the whole city's shapes, 9 MB, in place of a pack of 2 MB)
+  const cut = file('cut'), refused = file('refused'), lost = file('lost');
+  quiet();
+  ends.cut(null);
+  assert.equal(await now(cut), 'on its way');
+  ends['cut?again=1']('second');
+  assert.equal(await cut, 'second', 'the first connection is cut while the second request brings the file');
+  ends['refused?again=1'](null);
+  assert.equal(await now(refused), 'on its way');
+  ends.refused('first');
+  assert.equal(await refused, 'first', 'the second is refused, and the first comes after all');
+  ends.lost(null); ends['lost?again=1'](null);
+  assert.equal(await lost, null, 'none is left');
+}));
+
+test('the slower request of the two is let go, and the page keeps nothing of a file that is in', () => firstFiles(async ({ file, ends, signals, quiet, listeners }) => {
+  const pack = file('pack'), tables = file('tables');
+  ends.tables('tables');
+  await tables;
+  assert.equal(listeners(), 1, 'a listener that stays keeps the bytes for the whole drive, 40 MB of unpacked streets');
+  quiet();
+  ends['pack?again=1']('second');
+  await pack;
+  assert.deepEqual([signals.pack.aborted, signals['pack?again=1'].aborted, signals.tables.aborted], [true, false, false]);
+  assert.equal(listeners(), 0);
+}));
 
 test('who asks for a file listens: the page\'s first script, its workers and the game\'s own requests', () => {
   const build = readFileSync(new URL('../build.mjs', import.meta.url), 'utf8'), loader = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
   // (the text of the function goes into the page. And the page's own fetch, not the one that the game puts in its place: that one held the second request)
   assert.match(build, /const get = window\.fetch\.bind\(window\), onceMore = \$\{onceMore\};/);
   assert.doesNotMatch(String(onceMore), /\b(import|LOOKS|createWatch)\b/);
-  // Every file that the first script opens itself goes through it.
-  const script = build.slice(build.indexOf('window.__fcAskPacks = () => {'), build.indexOf('// \'detailed\' (the first race'));
-  assert.equal(script.match(/inflate\(get\(/g)?.length, script.match(/again => inflate\(get\(|resolve\(inflate\(get\(url \+ again/g)?.length);
-  assert.doesNotMatch(script, /inflate\(fetch\(/);
-  assert.match(loader, /addEventListener\('fc-again', askAgain\)/);
+  // Every file that the first script opens itself goes through it, with the address and the signal of this request.
+  const script = build.slice(build.indexOf('window.__fcProgramList = '), build.indexOf("name: 'local-photo-gallery-links'"));
+  const count = (what) => script.match(what)?.length;
+  assert.equal(count(/\bonceMore\(\(again, signal\) => /g), 6, 'the graphics programs, the first streets, what a worker reads, the tables, the grades, the walkers');
+  assert.deepEqual([count(/\bget\(/g), count(/\+ again\b/g), count(/\bsignal\s*\}/g)], [6, 6, 6]);
+  assert.equal(count(/\bfetch\(/g), 1, 'a worker opens its file itself');
+  assert.match(script, /signal\.onabort = \(\) => worker\.terminate\(\);/, 'and ends when the page has the file from elsewhere');
+  assert.match(loader, /addEventListener\('fc-again', \(\) => \{ hand\?\.close\(\); askAgain\(\); \}\);/);
 });

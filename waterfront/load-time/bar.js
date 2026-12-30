@@ -254,7 +254,7 @@ function begin() {
     news: () => [received(), packsIn(plan), files, loadSignals.marks().length, globalThis.__fcRests, JSON.stringify(loadSignals.left())].join(),
     looks: () => patience(lineSeen(came.values())),
   });
-  const words = createWords({ box: bar.parentElement });
+  const words = createWords({ bar });
   const looker = setInterval(() => {
     if (document.hidden || recovery?.open || !watchStart.look()) return;
     words.show();

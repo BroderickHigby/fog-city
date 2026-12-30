@@ -8,7 +8,7 @@
 // build.mjs adds `globalThis.__fcAgain` to the address of every import().
 // What stays: when the file that failed is one that the module itself imports, those browsers keep that failure too,
 // and the game goes on without the part, as before.
-// A request that gets no answer at all, neither good nor bad (issue 897), is asked for once more when nothing comes any more (askAgain).
+// A request that gets no answer at all, neither good nor bad (issue 897), is asked for once more each time that nothing comes any more (askAgain).
 // Not covered: a file whose body breaks off halfway, and an <img> that does not go through fetch.
 
 /** The waits before the second, third and fourth try (ms). */
@@ -43,35 +43,33 @@ export async function importAgain(load, waits = WAITS) {
   }
 }
 
-/** Requests without an answer: what asks for each of them a second time. */
+/** Requests without an answer: what asks for each of them once more. */
 const open = new Set();
 /** Nothing comes any more (./stands-still.mjs): each file that has no answer yet is asked for once more, beside its first request. -> how many */
 export function askAgain() {
-  const waiting = [...open];
-  open.clear();
-  for (const ask of waiting) ask();
-  return waiting.length;
+  for (const ask of open) ask();
+  return open.size;
 }
-/** One request, and perhaps a second one beside it (askAgain): the first answer counts, an error only when no other request is on its way. The second goes
- *  to another address: a browser may let a second request for the same one wait for the first. */
+/** One request, and perhaps more beside it (askAgain): the first answer counts, an error only when no other request is on its way. The others go to
+ *  other addresses: a browser may let a second request for the same one wait for the first. */
 function answered(fetchImpl, input, init, base) {
   return new Promise((resolve, reject) => {
-    let going = 0, over = false;
+    let going = 0, more = 0, over = false;
     const ask = (what) => {
       going++;
       fetchImpl(what, init).then((response) => {
-        if (over) { response.body?.cancel().catch(() => {}); return; } // (the other request was sooner: the file does not come over the line twice)
+        if (over) { response.body?.cancel().catch(() => {}); return; } // (another request was sooner: the file does not come over the line twice)
         over = true;
-        open.delete(second);
+        open.delete(next);
         resolve(response);
-      }, (error) => { if (--going) return; open.delete(second); reject(error); });
+      }, (error) => { if (--going) return; open.delete(next); reject(error); });
     };
-    const second = () => {
+    const next = () => {
       const request = typeof input === 'object' && 'method' in input ? input : null, url = new URL(request?.url ?? input, base);
-      url.searchParams.set('again', '1');
+      url.searchParams.set('again', ++more);
       ask(request ? new Request(url, request) : url.href);
     };
-    open.add(second);
+    open.add(next);
     ask(input);
   });
 }

@@ -4,8 +4,8 @@
 // So while somebody waits, the page looks once a second at all that can come: bytes, files, the steps of the start, and what the photo still
 // waits for (./bar.js). When nothing of it has changed for 20 looks, the photo says so and offers to load the page anew, and every file that has
 // not come is asked for once more, beside its first request (the event 'fc-again': onceMore below, askAgain in ./second-try.mjs). Looks are counted,
-// not seconds: a long task or a page in the background is one look, not a stopped start. A slow line that still moves gets no words, and more looks
-// (patience).
+// not seconds: a long task is one look, not a stopped start, and nobody looks at a page in the background. A slow line that still moves gets no words,
+// and more looks (patience).
 
 /** Looks in a row that saw nothing new, at least. */
 export const LOOKS = 20;
@@ -45,8 +45,8 @@ export function ofTheStart(address, page) {
   } catch { return false; }
 }
 
-/** One line and one button under the bar, made when they are needed; they stay until the photo goes. box: where they stand. again(): the button. */
-export function createWords({ box, doc = document, again = () => location.reload() }) {
+/** One line and one button under the bar, wherever it stands then (it begins in the start menu); they stay until the photo goes. again(): the button. */
+export function createWords({ bar, doc = document, again = () => location.reload() }) {
   let parts = null;
   return {
     show() {
@@ -55,20 +55,34 @@ export function createWords({ box, doc = document, again = () => location.reload
       line.id = 'load-slow'; line.setAttribute('role', 'status'); line.textContent = 'This takes longer than usual.';
       button.id = 'load-retry'; button.type = 'button'; button.textContent = 'Try again'; button.onclick = () => again();
       parts = [line, button];
-      box.append(...parts);
+      bar.after(...parts);
     },
     remove() { for (const part of parts ?? []) part.remove(); parts = null; },
   };
 }
 
-/** job(again) -> a promise: a file of the page's first script. When nothing comes any more and it is not in, the job is done once more, with '?again=1' for
- *  its address (a browser may let a second request for the same one wait for the first). The first that ends counts. This function's text goes into the
- *  page (../build.mjs), so it uses nothing from this file. */
+/** A file of the page's first script. job(again, signal) -> a promise of it, or of null when it did not come. When nothing comes any more and the file is not in,
+ *  the job is done once more beside the first, with '?again=1' for its address (a browser may let a second request for the same one wait for the first), the next
+ *  time with '?again=2'. The first file that comes counts, null only when no other request is on its way, and the slower ones are let go (signal). The listener
+ *  goes too: with it the page would keep 40 MB of unpacked streets for the whole drive. This function's text goes into the page (../build.mjs), so it uses
+ *  nothing from this file. */
 export function onceMore(job) {
   return new Promise((done) => {
-    let over = false;
-    const end = (its) => { over = true; done(its); };
-    addEventListener('fc-again', () => { if (!over) job('?again=1').then(end); }, { once: true });
-    job('').then(end);
+    const going = new Set();
+    let asks = 0;
+    const ask = () => {
+      const own = new AbortController(), again = asks ? '?again=' + asks : '';
+      asks++;
+      going.add(own);
+      job(again, own.signal).then((its) => {
+        if (!going.delete(own) || (its == null && going.size)) return;
+        removeEventListener('fc-again', ask);
+        for (const slower of going) slower.abort();
+        going.clear();
+        done(its);
+      });
+    };
+    addEventListener('fc-again', ask);
+    ask();
   });
 }

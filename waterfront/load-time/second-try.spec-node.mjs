@@ -58,15 +58,27 @@ test('a file that nobody answers is asked for once more when nothing comes any m
   const s = quiet(), file = s.fetch('./assets/a.bin?v=2', { priority: 'high' });
   assert.equal(askAgain(), 1);
   assert.deepEqual(s.asked, ['./assets/a.bin?v=2', 'https://game.test/play/assets/a.bin?v=2&again=1'], 'another address: a browser may let a second request for the same one wait for the first');
-  assert.equal(askAgain(), 0, 'once');
   s.ends[1](new Response('second'));
   assert.equal(await (await file).text(), 'second');
   s.ends[0](new Response('first')); // (nobody waits for it any more)
+  assert.equal(askAgain(), 0);
   const request = quiet(), asked = request.fetch(new Request('https://game.test/play/b.bin', { headers: { range: 'bytes=0-9' } }));
   askAgain();
   request.ends[0](new Response('first'));
   assert.equal(await (await asked).text(), 'first');
   assert.equal(request.asked[1], 'https://game.test/play/b.bin?again=1');
+});
+
+test('a file that still has no answer is asked for again each time that nothing comes, also when one of its requests has failed', async () => {
+  const s = quiet(), file = s.fetch('./assets/a.bin');
+  askAgain();
+  s.ends[0](new TypeError('Failed to fetch')); // (the first line is cut in the end, and the second request gets no answer either)
+  await turn();
+  assert.equal(askAgain(), 1);
+  assert.deepEqual(s.asked.slice(1), ['https://game.test/play/assets/a.bin?again=1', 'https://game.test/play/assets/a.bin?again=2']);
+  s.ends[2](new Response('third'));
+  assert.equal(await (await file).text(), 'third');
+  assert.equal(askAgain(), 0);
 });
 
 test('the answer that comes later is let go: a file does not come over the line twice', async () => {

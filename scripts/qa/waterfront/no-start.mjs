@@ -2,11 +2,12 @@
 // LIMIT_S after the press the page says in plain words that the game cannot load, and offers one button to try again, which
 // loads the page anew. (Or the game starts without that file.) The same when the 3D graphics go away during play.
 // And when a file gets no answer at all, neither good nor bad (issue 897: a visit stood at the loading photo for 300 s): within
-// SILENT_S the game starts, because the page asked once more or goes on without the file, or the photo says that nothing comes.
-// (A game that starts without its file has SILENT_S too, a refused one as well: the start itself takes long without a graphics chip.)
+// SILENT_S the photo says that nothing comes, with the button, or the game starts without that file. (So long has a game too that
+// starts without a refused file: a start takes a while without a graphics chip.) Where the second request for each file gets its
+// answer, the game starts by itself within ONCE_S: the page asks once more only after 20 to 40 s without news, sometimes twice.
 //
 //   node scripts/qa/waterfront/no-start.mjs <built site, or the address of a running game>
-//   ONLY=three-script,no-3d  some of the faults       SHOTS=<folder>  a picture of each message
+//   ONLY=three-script,no-3d  some of the faults       SHOTS=<folder>  a picture of each message       JOBS=1  browsers side by side (2)
 import { chromium, devices } from '@playwright/test';
 import { serveDir } from '../../serve-waterfront.mjs';
 
@@ -35,6 +36,11 @@ const FAULTS = {
   // (and once 45 s late, after the second ask has its answer)
   'silent-late': { silent: /\/assets\/((streets|street-tables)-(start|rest)|course-grades|programs)-|\/city-assets\/tiles\/sf\/[a-z-]+\.json/, times: 1, late: 45, starts: true },
   'silent-car-once': { silent: /\/foschia-[^/]*\.glb/, times: 1, starts: true },
+  // (a model, too, that the page's helper has on the line before its turn: load-time/beforehand.mjs)
+  'silent-models-once': { silent: /\.glb(\?|$)/, times: 1, starts: true },
+  // (the load began with Options, without the photo, so many seconds before Start race: the words stand on the photo all the same)
+  'silent-after-options': { silent: /\/assets\/streets-start-/, options: 0 },
+  'silent-in-options': { silent: /\/assets\/streets-start-/, options: 45 },
   'silent-everything': { silent: /\/(assets|city-assets)\//, afterPress: true },
   'lost-3d': { lost: true, says: /graphics (paused|stopped)/i },
 };
@@ -52,7 +58,7 @@ const server = /^https?:/.test(dist) ? null : await serveDir(dist, 0, { compress
 const origin = server ? `http://127.0.0.1:${server.address().port}/` : dist;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--mute-audio', '--ignore-gpu-blocklist', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 
-async function tryStart(name, { no3d, phone, refused, silent, times = Infinity, late, starts, afterPress, lost, says = silent ? /takes longer/i : /can't load|could not load/i }) {
+async function tryStart(name, { no3d, phone, refused, silent, times = Infinity, late, starts, options, afterPress, lost, says = silent ? /takes longer/i : /can't load|could not load/i }) {
   const context = await browser.newContext(phone ? { ...devices['Pixel 7 landscape'] } : { viewport: { width: 1280, height: 720 } });
   try {
     const page = await context.newPage(), broken = [];
@@ -72,11 +78,17 @@ async function tryStart(name, { no3d, phone, refused, silent, times = Infinity, 
     await page.goto(origin, { waitUntil: 'domcontentloaded' });
     const button = page.locator('#early-race'), dialog = page.locator('#game-recovery');
     await Promise.race([button.waitFor({ timeout: 30000 }), dialog.waitFor({ timeout: 30000 })]);
+    if (options !== undefined) {
+      const open = page.locator('#start-options');
+      await open.click();
+      await page.waitForTimeout(options * 1000);
+      await open.click(); // (Back to grid)
+    }
     const pressedAt = Date.now();
     pressed = true;
     if (!(await dialog.isVisible())) await button.click();
     const limit = starts ? ONCE_S : silent ? SILENT_S : LIMIT_S;
-    const shows = () => page.waitForFunction((starts) => (document.getElementById('game-recovery').open || (!starts && document.getElementById('load-retry')?.checkVisibility()) ? 'told' : document.body.classList.contains('city-shown') ? 'started' : null), starts, { timeout: silent ? 1000 * limit + 5000 : LIMIT_S * 4000 })
+    const shows = () => page.waitForFunction((starts) => (document.getElementById('game-recovery').open || (!starts && document.getElementById('load-retry')?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) ? 'told' : document.body.classList.contains('city-shown') ? 'started' : null), starts, { timeout: silent ? 1000 * limit + 5000 : LIMIT_S * 4000 })
       .then((h) => h.jsonValue(), () => null);
     let end = await shows(), from = pressedAt;
     if (lost && end === 'started') {
@@ -85,7 +97,7 @@ async function tryStart(name, { no3d, phone, refused, silent, times = Infinity, 
       end = await shows();
     }
     const seconds = (Date.now() - from) / 1000;
-    if (end === 'started') return { seconds, text: starts ? 'The game asked once more, and started.' : 'The game started without it.', broken: seconds > Math.max(limit, SILENT_S) ? [`it took ${seconds.toFixed(0)} s`] : [] };
+    if (end === 'started') return { seconds, text: starts ? `The game asked once more for ${[...asked.values()].filter((n) => n > 1).length} files, and started.` : 'The game started without it.', broken: seconds > Math.max(limit, SILENT_S) ? [`it took ${seconds.toFixed(0)} s`] : [] };
     if (!end) return { seconds, broken: ['no message, last stage: ' + await page.evaluate(() => window.__fcLoad?.info?.().detail?.marks?.at(-1)?.[0])] };
     if (seconds > limit) broken.push(`the message took ${seconds.toFixed(0)} s`);
     await page.waitForTimeout(300);
@@ -97,7 +109,8 @@ async function tryStart(name, { no3d, phone, refused, silent, times = Infinity, 
     const again = page.getByRole('button', { name: 'Try again' }), many = await again.count();
     if (many !== 1) broken.push(`${many} buttons to try again`);
     else {
-      const loaded = page.waitForRequest((request) => request.isNavigationRequest(), { timeout: 10000 }).then(() => true, () => false); // (where nothing answers, the new page is not in either)
+      // (the new page comes in. Where nothing gets an answer that is asked too much: it is asked for)
+      const loaded = (silent ? page.waitForRequest((request) => request.isNavigationRequest(), { timeout: 10000 }) : page.waitForEvent('domcontentloaded', { timeout: 10000 })).then(() => true, () => false);
       await again.click({ timeout: 3000 }).catch(() => broken.push('the button cannot be pressed'));
       if (!(await loaded)) broken.push('the button does not load the page anew');
     }
