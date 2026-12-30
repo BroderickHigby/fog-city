@@ -55,7 +55,23 @@ async function visit(dir, out, name) {
   // (.glb and .bin go compressed too, as on the public host)
   const server = await serveDir(dir, 5200, { compress: /\.(html|js|mjs|css|json|map|svg|txt|glb|bin)$/ });
   let peakMB = 0, ended = false;
-  const look = () => { peakMB = Math.max(peakMB, largestPage(execFileSync('ps', ['-eo', 'rss=,comm='], { encoding: 'utf8' }))); };
+  // MEASUREMENT ONLY: which kind of memory grows, every 10 s (from /proc/<page>/smaps)
+  const began = Date.now(); let looks = 0;
+  const kinds = () => {
+    const line = execFileSync('ps', ['-eo', 'pid=,rss=,comm='], { encoding: 'utf8' }).split('\n').map(l => /^\s*(\d+)\s+(\d+)\s+(?:WebKit|WPE)WebProces/.exec(l)).filter(Boolean).sort((a, b) => b[2] - a[2])[0];
+    if (!line) return;
+    const sum = {}; let kind = '', size = 0, name = '', perms = '', at = 0n;
+    for (const l of readFileSync('/proc/' + line[1] + '/smaps', 'utf8').split('\n')) {
+      const h = /^([0-9a-f]+)-([0-9a-f]+) (\S+) \S+ \S+ \S+\s*(.*)$/.exec(l);
+      if (h) { at = BigInt('0x' + h[1]); size = Number(BigInt('0x' + h[2]) - at) / 1048576; perms = h[3]; name = h[4]; continue; }
+      const r = /^Rss:\s+(\d+)/.exec(l); if (!r || +r[1] === 0) continue;
+      kind = name.startsWith('[heap') ? 'heap' : name.startsWith('[anon:') ? name : name && !name.startsWith('[') ? (/llvm|gallium|dri|GL/i.test(name) ? 'file-gl' : /memfd|shm|dev/.test(name) ? 'shared' : 'file')
+        : perms.includes('x') ? 'anon-code' : size > 4096 ? 'anon-huge-region' : at % 67108864n === 0n && size <= 64 ? 'anon-arena' : size >= 32 ? 'anon-32M+' : size >= 1 ? 'anon-1-32M' : 'anon-small';
+      sum[kind] = (sum[kind] ?? 0) + +r[1];
+    }
+    console.log('KINDS ' + Math.round((Date.now() - began) / 1000) + ' ' + Math.round(line[2] / 1024) + ' ' + JSON.stringify(Object.fromEntries(Object.entries(sum).map(([k, v]) => [k, Math.round(v / 1024)]).filter(e => e[1] > 4).sort((a, b) => b[1] - a[1]))));
+  };
+  const look = () => { peakMB = Math.max(peakMB, largestPage(execFileSync('ps', ['-eo', 'rss=,comm='], { encoding: 'utf8' }))); if (looks++ % 2 === 0) try { kinds(); } catch (error) { console.log('KINDS failed ' + error.message); } };
   const timer = setInterval(look, 5000);
   const smoke = fileURLToPath(new URL('smoke.mjs', import.meta.url));
   // DEBUG: Playwright passes on WebKit's own messages only then. Else a page ended for its memory looks like a page
