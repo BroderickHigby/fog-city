@@ -42,6 +42,21 @@ const CSS = `
   animation: race-rockets-blink .5s steps(2) infinite; }
 #race-rockets-incoming .way { display: inline-block; margin-right: 8px; transition: transform .1s; }
 @keyframes race-rockets-blink { 50% { background: rgba(110, 10, 6, .92); } }
+/* (a computer: the line with the prizes stands in the room between the small map and this box, so that neither covers the other) */
+@media not all and (pointer: coarse) {
+  body:has(#race-rockets:not([hidden])) #notice { left: calc((100vw - 371px) / 2); max-width: calc(100vw - 821px); }
+  body.control-bar-on:has(#race-rockets:not([hidden])) #notice { left: calc((100vw - 394px) / 2); max-width: calc(100vw - 842px); } /* (over the row of controls the box stands farther to the left: control-hints/bar.js) */
+  /* (a narrower window has too little room there, the line became a column of single words: it stands over the box, between the small map and the speed) */
+  @media (max-width: 1270px) {
+    body:has(#race-rockets:not([hidden])) #notice { left: calc((100vw + 63px) / 2); max-width: max(220px, calc(100vw - 387px)); bottom: 66px; }
+    body.control-bar-on:has(#race-rockets:not([hidden])) #notice { left: calc((100vw + 63px) / 2); max-width: max(220px, calc(100vw - 387px)); bottom: 152px; }
+  }
+  /* ("Hold RB to drift", control-hints/view.js, stands in the middle of the window, over the row of controls. The line with the prizes reaches up to it, and in
+     a window of up to 1440 px this box reaches under it: it stands over both. The line of the radio, #bayfm-line, keeps its own place for it) */
+  body.control-bar-on:has(#race-rockets:not([hidden])):has(#notice:not([hidden])):not(:has(#bayfm-line:not([hidden]))) #control-hint { bottom: 152px; }
+  @media (max-width: 1440px) { body.control-bar-on:has(#race-rockets:not([hidden])):not(:has(#bayfm-line:not([hidden]))) #control-hint { bottom: 152px; } }
+  @media (max-width: 1270px) { body.control-bar-on:has(#race-rockets:not([hidden])):has(#notice:not([hidden])):not(:has(#bayfm-line:not([hidden]))) #control-hint { bottom: 228px; } }
+}
 /* (phones: the count is on the Rocket button itself, which stands over the gas stick, out of the touch row's grid:
    in the grid it took the middle cell over the speed, and a box at the top lay over the place and time) */
 @media (pointer: coarse) { #race-rockets, #race-rockets-tip { display: none !important; } #race-rockets-line { top: 64px; font-size: 18px; } #race-rockets-incoming { top: 100px; font-size: 14px; } }

@@ -1,7 +1,7 @@
 // Limited ammo (owner, 2026-12-29: "I should have a limited amount of ammo as well"; issue 821).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AMMO, GUNS, ammoLine, createCell, shotOf } from './guns.mjs';
+import { AMMO, GUNS, ammoLine, createCell, createDrumWatch, shotOf } from './guns.mjs';
 
 const DT = 1 / 60, byId = (id) => GUNS.find((g) => g.id === id);
 /** Fires the first kind of shot with `gap` s between tries until nothing comes for 30 s: how many shots went. */
@@ -50,4 +50,15 @@ test('the count by the sight: magazine and spare, amber when low or reloading, E
   while (!c.dry) { c.step(DT); if (c.ready()) c.spend(); }
   assert.deepEqual(ammoLine(g, c), { big: 'EMPTY', small: 'find a blue pack', look: 'empty' });
   assert.equal(ammoLine(null, c), null);
+});
+
+test('he has learned to reload once a magazine went in before his eyes: not when he takes another gun in the middle of it, nor when a pack fills the gun', () => {
+  const guns = GUNS.map((g) => [g, createCell(g)]), at = (id) => guns.find(([g]) => g.id === id), step = (watch, id, seconds) => { const said = []; for (let t = 0; t < seconds; t += DT) { for (const [, c] of guns) c.step(DT); const w = watch(...at(id)); if (w) said.push(w); } return said; };
+  const [ray, cell] = at('ray'); let watch = createDrumWatch();
+  cell.spend(5); cell.change(); assert.deepEqual(step(watch, 'ray', .5), ['starts']); assert.deepEqual(step(watch, 'ray', ray.reload), ['done']);
+  cell.spend(5); cell.change(); assert.deepEqual(step(watch, 'ray', .5), ['starts']); assert.deepEqual(step(watch, 'pistol', ray.reload), [], 'he holds the pistol: the magazine of the other gun goes in unseen'); assert.deepEqual(step(watch, 'ray', .2), []);
+  cell.spend(5); cell.change(); assert.deepEqual(step(watch, 'ray', .5), ['starts']); cell.fill(); assert.deepEqual(step(watch, 'ray', .2), [], 'a blue pack filled it');
+  // (two guns one after the other, each in the middle of its own change: each is heard)
+  const [, second] = at('pistol'); cell.spend(5); cell.change(); second.spend(5); second.change(); watch = createDrumWatch();
+  assert.deepEqual(step(watch, 'ray', .1), ['starts']); assert.deepEqual(step(watch, 'pistol', .1), ['starts']); assert.equal(watch(null, null), null);
 });

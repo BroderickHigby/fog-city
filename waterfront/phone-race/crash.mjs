@@ -27,8 +27,8 @@ export const CRASH = Object.freeze({
   sparks: Object.freeze({ count: Object.freeze([[2.5, 0], [4, 14], [12, 40], [27, 70]]), slide: 11.2, roof: 3, each: 95 }),
   /** Dust of a hit against something of stone: [m/s, puffs]. */
   dust: Object.freeze([[8, 0], [9.8, 4], [27, 12]]),
-  /** A rival who rolls over counts as such a hit (m/s): one hears it, and sees it. */
-  others: 17,
+  /** A rival who rolls over counts as such a hit (m/s): one hears it, and sees it. A rocket is the hardest: it comes from behind, and the parts fly `burst` times as far. */
+  others: 17, rocket: 27, burst: 1.7,
 });
 
 /** A car without a dent. */
@@ -101,15 +101,15 @@ export function createCrash({ ground, side = null, seed = 7 } = {}) {
       sparks.push({ x: x + around(.12), y: y + around(.1), z: z + around(.12), vx: v[0] * keep + away[0] * out + around(spread), vy: .6 + rand() * 4.2, vz: v[1] * keep + away[1] * out + around(spread) });
     }
   }
-  /** Parts that fly off at (x, z). `v`: the car's way, m/s; `away`: from the thing that was hit; `whose`: the cars whose color they have. */
-  function shed(speed, x, z, v, away, whose) {
+  /** Parts that fly off at (x, z). `v`: the car's way, m/s; `away`: from the thing that was hit; `whose`: the cars whose color they have; `far`: how much farther they fly than after a hit. */
+  function shed(speed, x, z, v, away, whose, far = 1) {
     const P = C.parts, n = Math.round(curve(P.count, speed)), order = speed >= P.hard ? HARD : LIGHT, y = ground(x, z);
     for (let i = 0; i < n; i++) {
       const kind = i === 0 && speed >= P.bumper ? 'bumper' : order[i % order.length], { size, color, drag } = KINDS[kind], big = kind === 'bumper' || kind === 'panel', k = big ? .8 + rand() * .4 : .7 + rand() * .8;
       const keep = .2 + rand() * .5, out = (big ? .5 + rand() * 1.8 : rand() * 3) + speed * .06;
       if (parts.length >= P.most) parts.shift();
       parts.push({ kind, color, whose: whose[i % whose.length], size: size.map((s) => s * k), drag, x: x + around(.25), y: y + .3 + rand() * .4, z: z + around(.25),
-        vx: v[0] * keep + away[0] * out + around(1.5), vy: 1.4 + rand() * Math.min(4.2, 1 + speed * .16), vz: v[1] * keep + away[1] * out + around(1.5),
+        vx: v[0] * keep + away[0] * out + around(1.5) * far, vy: (1.4 + rand() * Math.min(4.2, 1 + speed * .16)) * far, vz: v[1] * keep + away[1] * out + around(1.5) * far,
         turn: rand() * 6.28, tip: around(1.5), roll: around(1.5), vt: around(5), vp: around(14), vr: around(14), age: 0, rests: false });
     }
   }
@@ -122,10 +122,10 @@ export function createCrash({ ground, side = null, seed = 7 } = {}) {
     for (let i = 0; i < n; i++) dust.push({ x: e.x + around(wide), y: rand() * wide, z: e.z + around(wide), vx: v[0] * keep + e.nx * rand() * 2.4 + around(spread), vz: v[1] * keep + e.nz * rand() * 2.4 + around(spread), r: rand() });
   }
   /** All that one sees of a hit at the place of event `e`. */
-  function show(e, v, whose, stone) {
+  function show(e, v, whose, stone, far = 1) {
     const y = ground(e.x, e.z), away = [e.nx, e.nz];
     spark(Math.round(curve(C.sparks.count, e.speed)), e.x, y + .45, e.z, v, away);
-    shed(e.speed, e.x, e.z, v, away, whose);
+    shed(e.speed, e.x, e.z, v, away, whose, far);
     if (stone) puff(Math.round(curve(C.dust, e.speed)), e, .12, v, .6, .8);
   }
   const velocity = (c) => { const s = Math.sin(c.heading), k = Math.cos(c.heading), w = c.lateral ?? 0; return [s * c.speed + k * w, -k * c.speed + s * w]; };
@@ -176,9 +176,9 @@ export function createCrash({ ground, side = null, seed = 7 } = {}) {
       for (const it of rivals) {
         const { car: c, susp } = it.d, was = rolling.get(it.key), now = Boolean(susp.tumble); rolling.set(it.key, now);
         if (!now || was !== false || events.some((e) => e.key === it.key)) continue;
-        const w = velocity(c), len = Math.hypot(...w) || 1, n = [-w[0] / len, -w[1] / len], front = { x: c.x + Math.sin(c.heading) * C.body.long, z: c.z - Math.cos(c.heading) * C.body.long };
-        const e = heard({ kind: 'wall', key: `${it.key}:wall`, speed: C.others, level: .85, x: front.x, z: front.z, nx: n[0], nz: n[1] });
-        mark(it.key, c, e, null, ...n); show(e, w, [it.key], true);
+        const rocket = race.events.some((e) => e.type === 'blast' && e.key === it.key), to = rocket ? 1 : -1, w = velocity(c), len = Math.hypot(...w) || 1, n = [to * w[0] / len, to * w[1] / len], end = -to * C.body.long, at = { x: c.x + Math.sin(c.heading) * end, z: c.z - Math.cos(c.heading) * end };
+        const e = heard({ kind: 'wall', key: `${it.key}:wall`, speed: rocket ? C.rocket : C.others, level: .85, x: at.x, z: at.z, nx: n[0], nz: n[1] });
+        mark(it.key, c, e, null, ...n); show(e, w, [it.key], true, rocket ? C.burst : 1);
       }
       return { events, scrape };
     },

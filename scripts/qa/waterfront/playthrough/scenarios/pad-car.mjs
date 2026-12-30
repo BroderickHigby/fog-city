@@ -143,7 +143,23 @@ export const scenario = {
       return detail;
     });
 
+    // (up on the D-pad goes one line up in the list. It also put the car back, seen by a reader of the code on 2026-12-29)
+    await s.step('The list "Where to?" on the city map: the D-pad moves in the list and does not put the car back', async () => {
+      if (!await s.eval(() => Boolean(globalThis.__fogPlayground?.whereTo?.()))) return { list: 'this game has none' };
+      await s.pass(.5);
+      const row = () => s.eval(() => ({ at: document.querySelector('#pg-map .item.place.at')?.dataset.place ?? null, open: Boolean(globalThis.__fogPlayground.mapOpen()), resets: window.__waterfront.info().resetHint?.padResets ?? 0 }));
+      const rows = [await row()];
+      for (const button of [HAND.gunAway, HAND.gunAway, HAND.route, HAND.route]) { await s.tap(button, 8); await s.pass(.4); rows.push(await row()); }
+      await s.tap(HAND.close, 8); await s.pass(.5);
+      const [first, , low, , back] = rows, detail = { rows: rows.map((r) => r.at), resets: back.resets - first.resets, closed: !(await row()).open };
+      if (!first.at || low.at === first.at || back.at !== first.at) throw new StepFailed('Two presses down and two up on the D-pad did not go through the list', detail);
+      if (detail.resets) throw new StepFailed(`Up on the D-pad in the list put the car back ${detail.resets} times`, detail);
+      if (!detail.closed) throw new StepFailed('B did not close the list', detail);
+      return detail;
+    });
+
     await s.step('The card at the end of a shift: the gas drives off and it goes, up on the D-pad puts no car back, B closes it, A starts the next shift, and nobody gets out', async () => {
+      await s.quiet('fare-ended-unpaid', 30); // (a rider aboard goes with the shift: the robot ends it)
       const show = () => s.eval(() => (globalThis.__sticky?.endShiftForTest ? globalThis.__sticky.endShiftForTest() ?? 'does not fit here' : null));
       const card = () => s.eval(() => document.querySelector('.sticky-card')?.dataset.kind ?? null), foot = async () => Boolean((await s.view()).onFoot);
       const first = await show();
@@ -197,8 +213,41 @@ export const scenario = {
       return detail;
     });
 
+    // (issue 518: with a gun out "Cancel pickup · X" stood there, and X was the gun's. While robots are about X pulls the gun, also when
+    // none is out. Somebody who stood by in the step before may be one now, seen on 2026-12-29: so the car goes on down the road first)
+    const robotsOut = () => s.eval(() => Boolean(window.__waterfront.guns?.info?.()?.on));
+    if ((await gunLook(s)).there) await s.step('A rider is called, and a gun comes out: the button on the screen no longer names X, and X leaves the rider alone', async () => {
+      await s.quiet('fare-ended-unpaid', 30); // (the robot sends off the rider of the step before)
+      await dropFare(s, INPUTS.pad);
+      if ((await look(s)).menuOpen) await INPUTS.pad.close(s);
+      await still();
+      for (const along of [1400, 700, 2000]) { if (!await robotsOut()) break; await place(s, along); await s.eval(() => window.__pt.straight.end()); await still(); await s.pass(1.5); }
+      const button = async () => {
+        await s.pass(.6);
+        return s.eval(() => { const b = document.getElementById('hail'); return { says: b && !b.hidden && b.getClientRects().length ? b.textContent.trim() : null, robots: Boolean(window.__waterfront.guns?.info?.()?.on) }; });
+      };
+      await s.tap(HAND.fare, 8);
+      if (!await wait(s, look, (v) => v.fare === 'pickup', 3)) throw new StepFailed(`X called no rider: the fare is "${(await look(s)).fare}"`, { robots: await robotsOut() });
+      const before = await button();
+      await s.tap(HAND.gun, 8); const armed = await button(), gun = (await gunLook(s)).gun;
+      await s.tap(HAND.fare, 8); await s.pass(.6);
+      const fare = (await look(s)).fare;
+      await s.tap(HAND.gunAway, 8); const after = await button(), detail = { before, armed, after, gun, fare }, named = (b) => / · X$/.test(b.says ?? '');
+      await dropFare(s, INPUTS.pad);
+      if ((await look(s)).menuOpen) await INPUTS.pad.close(s);
+      if (!gun || fare !== 'pickup') throw new StepFailed(`With the gun "${gun}" out X left the fare at "${fare}"`, detail);
+      if (!named(before) || !armed.says || / · /.test(armed.says) || (after.robots ? named(after) : after.says !== before.says)) {
+        throw new StepFailed(`The button said "${before.says}", with a gun out "${armed.says}", and then "${after.says}"${after.robots ? ' with robots about' : ''}`, detail);
+      }
+      return detail;
+    });
+
     // (the gas and the trigger are one button: who gets out with the gas still down has not pulled a trigger)
     if ((await gunLook(s)).there) await s.step('Out of the moving car with a gun out and the gas held: no shot before the button was let go once', async () => {
+      // (the robots of the step before may have knocked him down while the rider got out: no gun comes out for 6 s after that, by the game's own
+      // rule, seen on 2026-12-30. So they are left behind first, and the gun may rest)
+      await place(s, 250); await s.eval(() => window.__pt.straight.end());
+      if (!await wait(s, gunLook, (v) => v.beaten === null && v.rest === 0, 15)) throw new StepFailed('No gun can come out, 15 s after the robots were left behind', await gunLook(s));
       await place(s, 250, 20 / MPH); await s.eval(() => window.__pt.straight.end());
       await s.tap(HAND.gun, 8); await s.pass(.5);
       const before = await gunLook(s), gas = { kind: 'pad', axes: [0, 0, 0, 0], buttons: { [HAND.gas]: 1 } };
@@ -249,6 +298,8 @@ export const scenario = {
         }
         await s.tap(HAND.fare, 8);
         const taken = await wait(s, activity, (p) => ['count', 'run'].includes(p), 3), fare = (await s.view()).fare?.phase ?? null;
+        // (let go first: the tap lasts for some reads of the pad, and a hold that begins before it is over is no new press. A slow machine is still in the tap here)
+        await s.pass(.5);
         await s.goal({ kind: 'pad', buttons: { [HAND.fare]: 1 } }); await s.pass(1.2); await s.goal({ kind: 'idle' });
         const over = await wait(s, activity, (p) => p === 'free' || p === 'intro', 4);
         if (!taken) throw new StepFailed('X did not take the line of the activity', { phase: await activity(s) });

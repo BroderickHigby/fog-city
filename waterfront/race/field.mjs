@@ -228,7 +228,8 @@ export function parkingPlace(route, finish, n) {
  * tireHeight, ground, boostSpots), people (a list, or people(point): the people round a rival) and
  * obstacles(point) (the street's), done(item) (in at the line), viewer ({ x, z }: the player, whom a reset is never shown to), pace(item)
  * finished (a carView of the player's car once he is in: he races no more, and they still stop behind it),
- * and leadS(item) (the band), cells(item) (readyCells), chase(item) (fieldChase, a big field only). Returns { list, events: [{ key, ...event }], hits: [{ by, on, speed }] }.
+ * and leadS(item) (the band), cells(item) (readyCells), chase(item) (fieldChase, a big field only), apart(a, b) (the small phone race only: one of
+ * these two cars flies over the other, so they do not touch). Returns { list, events: [{ key, ...event }], hits: [{ by, on, speed }] }.
  */
 export function stepRivals(list0, ctx) {
   const list = list0.map((it) => ({ ...it }));
@@ -254,7 +255,7 @@ export function stepRivals(list0, ctx) {
       cars.push(views[j]);
       const o = list[j].d.car;
       // (a wreck and a car that runs into it trade momentum in the wreck physics: rockets/index.js)
-      if (!list[j].loose && Math.abs(o.x - it.d.car.x) < 14 && Math.abs(o.z - it.d.car.z) < 14) obstacles.push(...daxCircles(list[j].d, list[j].key));
+      if (!list[j].loose && !ctx.apart?.(o, it.d.car) && Math.abs(o.x - it.d.car.x) < 14 && Math.abs(o.z - it.d.car.z) < 14) obstacles.push(...daxCircles(list[j].d, list[j].key));
     }
     const people = typeof ctx.people === 'function' ? ctx.people(here, old) : ctx.people ?? [];
     // (a car in at the line races no more: it rolls on to its own place past it, the first one furthest; in the small phone race, `lanes`, it stops round the player)

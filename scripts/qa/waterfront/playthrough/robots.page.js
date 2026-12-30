@@ -21,9 +21,10 @@
       const metres = to(r);
       if (!known.has(r.id)) { known.add(r.id); seen.push([r.id, t, g.wave, +metres.toFixed(1), Number(scrap(r.id) && r.phase === 'down'), r.phase, i.onFoot ? 'foot' : 'car', Number((g.beaten ?? null) !== null)]); }
       if (IDLE.includes(r.phase)) { if (r.phase === 'down' && scrap(r.id)) continue; known.delete(r.id); continue; }
-      now.set(r.id, metres);
+      now.set(r.id, { x: r.x, z: r.z });
       if (metres < REACH) near++;
-      if (before?.robots.has(r.id) && t > before.t && r.phase === 'hunt') rush = Math.max(rush, (before.robots.get(r.id) - metres) / (t - before.t));
+      // (how much nearer it came by its own legs: from its last place to its new one, both as far as he stands now. His own run is not the robot's)
+      if (before?.robots.has(r.id) && t > before.t && r.phase === 'hunt') rush = Math.max(rush, (to(before.robots.get(r.id)) - metres) / (t - before.t));
     }
     before = { t, robots: now };
     const big = document.getElementById('gun-wave');
@@ -38,7 +39,9 @@
       w.guns.hurt(w.guns.info().health - 100);
       for (const r of w.guns.robots()) {
         const dx = r.x - me.x, dz = r.z - me.z, d = Math.hypot(dx, dz) || 1;
-        if (d < metres && r.phase !== 'down') { w.guns.move(r.id, me.x + dx / d * 30, me.z + dz / d * 30); n++; }
+        // (one who turns back into a person is of no wave any more: moved, it hunted again, beside the one that had come for it.
+        // On a slow machine, with 20 rescues, 58 were beaten in a wave of 15)
+        if (d < metres && !IDLE.includes(r.phase)) { w.guns.move(r.id, me.x + dx / d * 30, me.z + dz / d * 30); n++; }
       }
       return n;
     },

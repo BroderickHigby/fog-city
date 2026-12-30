@@ -28,6 +28,7 @@ export const TASKS = Object.freeze({
   '#502': { task: 'Sharp turning, strong brakes, real drift', thread: 'Make races and driving more fun' },
   '#518': { task: 'Controller: the right stick, the guide and the layout', thread: 'Automate full playthroughs of the game' },
   '#520': { task: 'Real players see each other drive, with names', thread: 'Automate full playthroughs of the game' },
+  '#545': { task: 'People face the player and talk to them', thread: 'Add dinosaurs and wild surprises citywide' },
   '#573': { task: 'One story from the first race to the last', thread: 'Polish the full game experience' },
   '#617': { task: 'A rider gets in, also when the car rolled on a little', thread: 'Automate full playthroughs of the game' },
   // (a finished task has no open issue of its own: a robot that sees it broken names the keep list, issue 529)

@@ -13,7 +13,7 @@ import { trimJunctionCurbs } from '../embarcadero/curbs.mjs';
 import { advanceCab, tourInput } from '../journey.mjs';
 import { createCrowd, stepCrowd } from './crowd.mjs';
 import { framePoint } from './places.mjs';
-import { clearOfCar, createStandIns, standing } from './tumble.mjs';
+import { clearOfCar, createStandIns, knockOver, standing, stepTumble } from './tumble.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url)), json = (f) => JSON.parse(read(f));
 const { world, route, roads } = prepareWorld(read('world.colliders.bin'), json('roads.json'), json('boundary.json'));
@@ -200,6 +200,36 @@ test('the crowd: whoever is far away moves in some ticks only, at the same pace 
   }
   const gone = was.reduce((n, a) => n + a.gone, 0), pace = was.reduce((n, a) => n + a.v, 0);
   assert.ok(Math.abs(gone / pace - 1) < 0.08, `${gone.toFixed(0)} m walked, ${pace.toFixed(0)} m at their pace`);
+});
+
+test('on a hill: whoever got up again stands and walks on the street, not above it or in it', () => {
+  for (const speed of [4, 9, 16, 30]) {
+    const { state, w, run, f } = scene(speed, 6), from = { ...w }, flat = state.surface(w.x, w.z, 0);
+    // A street as steep as the ones on Nob Hill, and a sidewalk a curb higher than it.
+    const hill = (x, z) => flat + .22 * ((x - from.x) * f[0] + (z - from.z) * f[1]);
+    state.surface = hill; w.y = hill(w.x, w.z) + .15; const home = w.y;
+    let seen = 0;
+    run(14, (t) => (t < 1.6 ? speed : 60), () => {
+      if (!w.fall || w.fall.points || !/mood|back/.test(w.fall.phase) || w.fall.t < .5) return;
+      seen++; assert.ok(Math.abs(w.y - hill(w.x, w.z) - .15) < .06, `${speed} m/s, ${w.fall.phase}: ${(w.y - hill(w.x, w.z) - .15).toFixed(2)} m off the ground`);
+    });
+    assert.ok(seen > 30, `${speed} m/s: on their feet again`); assert.equal(w.fall, null); assert.equal(w.y, home);
+  }
+});
+
+test('beside a wall: nobody lies in it, gets up into it or stands in it', () => {
+  let down = 0;
+  for (let id = 1; id <= 60; id++) for (const gap of [.6, 1.2, 2.5]) {
+    const w = { id, x: 0, z: 0, heading: id, v: 0 }, car = { ...makeCar(-3, 0, Math.PI / 2, 0), speed: 9 };
+    const env = { height: () => 0, wall: (x) => x > gap, car, player: null, back: true, tick: 0 };
+    knockOver(w, car, 0); car.x = -40; car.speed = 0;
+    for (let i = 0; i < 60 * 12 && w.fall; i++) {
+      env.tick = i; stepTumble(w, env);
+      if (w.fall && /lie|up|mood|back/.test(w.fall.phase)) assert.ok(w.x < gap + .05, `person ${id}, wall at ${gap} m, ${w.fall.phase}: ${(w.x - gap).toFixed(2)} m in the wall`);
+    }
+    assert.equal(w.fall, null); down++;
+  }
+  assert.equal(down, 180);
 });
 
 test('a body lies on the curb, not in it: the ground under a joint is the high side of a cell that straddles a step (#835)', async () => {

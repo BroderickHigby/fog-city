@@ -113,16 +113,20 @@ test('the game queues the Haight build at its site and passes it the roads and t
   assert.match(main, /haightStreet\?\.setWeather\(weather\)/);
 });
 
+/** The city's tiles as the game has them, every house still packed, and how many of its houses somebody has asked for so far. */
+const packedCity = () => openColliderPack(new Uint8Array(fs.readFileSync(new URL('world.colliders.bin', tiles)))).tiles;
+const allMade = (city) => city.reduce((n, tile) => n + housesMade(tile), 0);
+
 test('the build asks the city only for the houses near it', () => {
   // (the game's houses stay packed until somebody asks for one: all 181,492 at once take 163 MB)
-  const packed = openColliderPack(new Uint8Array(fs.readFileSync(new URL('world.colliders.bin', tiles)))).tiles;
-  const near = housesNear(packed), made = packed.reduce((n, tile) => n + housesMade(tile), 0);
+  const packed = packedCity();
+  const near = housesNear(packed);
   assert.ok(near.length > 400 && near.length < 700, `${near.length} houses`);
-  assert.ok(made < 800, `${made} houses made`);
+  assert.ok(allMade(packed) < 800, `${allMade(packed)} houses made`);
   const inBlock = ({ footprint: [[x, z]] }) => x >= -5330 && x <= -4480 && z >= 2700 && z <= 3000;
   assert.deepEqual(near.map((b) => b.id), packed.flatMap((tile) => tile.buildings.filter(inBlock)).map((b) => b.id));
   // a plain tile, and one without houses
-  assert.equal(housesNear([{ buildings }, {}]).length, buildings.filter(inBlock).length);
+  assert.deepEqual(housesNear([{ buildings }, {}]), buildings.filter(inBlock));
 });
 
 test('the build is deterministic and render-only', () => {
@@ -150,15 +154,24 @@ test('the whole street builds from the real tiles without an error, every hero a
       const file = new URL(`t${tx}_${tz}.collider.json`, new URL('../../public/tiles/sf/', import.meta.url));
       if (fs.existsSync(file)) tiles.push(JSON.parse(fs.readFileSync(file)));
     }
-    const steps = haightStreetSteps(new T.Scene(), { tiles }, { quality: 'high', roads: read('roads.json') });
-    let r = steps.next();
-    while (!r.done) r = steps.next();
-    const info = r.value.info();
+    const build = (world) => {
+      const steps = haightStreetSteps(new T.Scene(), world, { quality: 'high', roads: read('roads.json') });
+      let r = steps.next();
+      while (!r.done) r = steps.next();
+      return r;
+    };
+    const r = build({ tiles }), info = r.value.info();
     for (const id of [...HERO_SHOPS.map((s) => s.id), ...MURALS.map((m) => m.id)]) assert.ok(info.built.includes(id), `${id} not built`);
     assert.ok(info.dressed >= 50, `dressed ${info.dressed}`);
     assert.ok(info.triangles < 30000, `triangles ${info.triangles}`); // issue 735: under 30,000 extra triangles
     assert.ok(info.meshes <= 8, `meshes ${info.meshes}`);
     r.value.dispose();
+    // the same street from the city as the game has it, and the whole build leaves the houses elsewhere packed
+    const city = packedCity();
+    const again = build({ tiles: city });
+    assert.deepEqual([again.value.info().built, again.value.info().dressed], [info.built, info.dressed]);
+    assert.ok(allMade(city) < 800, `${allMade(city)} houses made`);
+    again.value.dispose();
   } finally {
     globalThis.document = had;
   }

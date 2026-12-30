@@ -8,6 +8,7 @@ import { GUNS } from '../../../../../waterfront/robot-uprising/guns.mjs';
 import { MPH } from './car-numbers.mjs';
 
 export const RAY = GUNS.find((g) => g.name === 'Ray gun');
+const SHOTGUN = GUNS.find((g) => g.id === 'shotgun'), PISTOL = GUNS.find((g) => g.id === 'pistol');
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 /** Radians that the sight turns for one pixel of the mouse, and the most pixels that the game takes from one move (robot-uprising/aim.js). */
@@ -28,15 +29,21 @@ export function stickFor(turn, seconds, rate = 3.1) {
   const part = Math.min(1, Math.abs(turn) / seconds / rate);
   return part < .02 ? 0 : +(Math.sign(turn) * (.14 + .86 * part ** (1 / 1.6))).toFixed(3);
 }
-/** The moves of a mouse that starts at `at` in a window of `size`: [[x, y], ...]. At the window's edge the hand goes back to the middle first. */
+/**
+ * The moves of a mouse that starts at `at` in a window of `size`: [[x, y], ...], no new one once a look has turned 600 pixels. At the window's
+ * edge the hand goes across to the other edge: the game counts MOST pixels of that one move, the other way, and it is made good after it.
+ */
 export function mouseMoves(at, size, { turn, tilt }) {
-  let [x, y] = at, dx = turn / PIXEL, dy = -tilt / PIXEL;
-  const out = [];
-  for (let n = 0; n < 6 && Math.hypot(dx, dy) > 1; n++) {
-    const sx = Math.max(-MOST + 5, Math.min(MOST - 5, dx)), sy = Math.max(-MOST + 5, Math.min(MOST - 5, dy));
-    if (x + sx < 20 || x + sx > size[0] - 20 || y + sy < 20 || y + sy > size[1] - 20) { out.push([size[0] / 2, size[1] / 2]); return out; }
-    x += sx; y += sy; dx -= sx; dy -= sy;
-    out.push([+x.toFixed(1), +y.toFixed(1)]);
+  const EDGE = 20, STEP = MOST - 5, to = [turn / PIXEL, -tilt / PIXEL], out = [];
+  let p = at, way = 600;
+  while (way > 0 && Math.hypot(...to) > 1 && out.length < 16) {
+    // (a step goes up to the edge, also a short one: in a window 260 pixels high the way across costs more than a single whole step brings)
+    const room = p.map((v, k) => (to[k] < 0 ? v - EDGE : size[k] - EDGE - v)), step = to.map((d, k) => Math.sign(d) * Math.min(Math.abs(d), STEP, room[k] < 30 ? STEP : room[k]));
+    const across = step.map((d, k) => Math.abs(d) > room[k]);
+    const next = across.some(Boolean) ? p.map((v, k) => (across[k] ? (step[k] < 0 ? size[k] - EDGE : EDGE) : v)) : p.map((v, k) => +(v + step[k]).toFixed(1));
+    if (!across.some(Boolean)) way -= Math.hypot(...step);
+    for (const k of [0, 1]) to[k] -= Math.max(-MOST, Math.min(MOST, next[k] - p[k]));
+    out.push(p = next);
   }
   return out;
 }
@@ -48,15 +55,15 @@ export const gunLook = (s) => s.eval(() => {
   return { t: +(i.simTick / 60).toFixed(2), eye: i.camera, onFoot: Boolean(i.onFoot), y: i.onFoot?.y ?? i.car.y, speed: +i.car.speed.toFixed(2), car: { x: i.car.x, z: i.car.z, heading: i.car.heading }, cents: i.earnings.cents, race: i.race.phase,
     gun: g?.gun ?? null, there: Boolean(g), offered: Boolean(g?.offered), low: Boolean(g?.low), aim: g ? { yaw: g.aim.yaw, pitch: g.aim.pitch } : null, robots: g?.robots ?? 0, broken: g?.broken ?? 0, health: g?.health ?? null, best: g?.best ?? 0,
     shots: g?.shots ?? 0, hits: g?.hits ?? 0, tracers: g?.effects?.tracers ?? 0, burning: all.filter((r) => r.fire > .05 && r.phase !== 'down').length || (g?.effects?.burning ?? 0), target: g?.target ?? null, nearest: live[0] ?? null, near: live.slice(0, 12), ready: live.length,
-    kind: g?.kind ?? null, drum: g?.cell ?? null, reloading: (g?.reload ?? null) !== null, raised: g?.zoom ?? null, resets: i.resetHint?.padResets ?? 0, wave: g?.wave ?? 0, pause: g?.phase === 'rest', beaten: g?.beaten ?? null, word: shown('gun-beaten'), paid: g?.pay?.cents ?? 0, owed: g?.pay?.owed ?? 0, fromCar: i.onFoot ? +Math.hypot(i.onFoot.x - i.car.x, i.onFoot.z - i.car.z).toFixed(1) : 0, count: shown('gun-count'),
+    kind: g?.kind ?? null, drum: g?.cell ?? null, charge: g?.charge ?? null, ammo: g?.ammo ? { left: g.ammo.left, spare: g.ammo.spare } : null, reloading: (g?.reload ?? null) !== null, raised: g?.zoom ?? null, resets: i.resetHint?.padResets ?? 0, wave: g?.wave ?? 0, pause: g?.phase === 'rest', beaten: g?.beaten ?? null, rest: g?.rest ?? 0, word: shown('gun-beaten'), paid: g?.pay?.cents ?? 0, owed: g?.pay?.owed ?? 0, fromCar: i.onFoot ? +Math.hypot(i.onFoot.x - i.car.x, i.onFoot.z - i.car.z).toFixed(1) : 0, count: shown('gun-count'),
     hint: shown('gun-hint'), box: document.querySelector('#gun-box:not([hidden]) kbd.on')?.dataset.gun ?? null, over: shown('gun-over') };
 });
-/** The game goes on by one picture (a tenth of a second) and stands still again. */
+/** The game goes on by one picture (a tenth of a second) and stands still again. (Holds count: a hand that changes the gun in the middle of a fight holds the game a second time, and every hold has to let go for that picture.) */
 const onePicture = (s) => s.eval(async () => {
-  const pt = window.__pt, before = pt.clock().frames;
-  pt.hold(false);
+  const pt = window.__pt, { frames: before, hold: holds } = pt.clock();
+  while (pt.clock().hold) pt.hold(false);
   while (pt.clock().frames === before) await pt.frames(1);
-  pt.hold(true);
+  for (let n = 0; n < Math.max(1, holds); n++) pt.hold(true);
 });
 /** What a hand does while the game waits for it: a wave of robots does not wait, and a look takes this machine longer than a picture. In `work` the game only goes on by pictures. */
 const still = async (s, work) => {
@@ -148,6 +155,41 @@ export function mark(near, before) {
 export function harmed(before, now, full) {
   const was = new Map(before.map((r) => [r.id, r]));
   return now.filter((r) => { const b = was.get(r.id); return r.hp < (b?.hp ?? full) || (r.phase === 'down' && b?.phase !== 'down'); }).map((r) => r.id);
+}
+/** The shots that he has for the gun in his hand. Endless in a game without limited ammo, where the shotgun and the pistol never run dry. */
+export const shotsLeft = (v) => (v.ammo ? v.ammo.left + v.ammo.spare : Infinity);
+/**
+ * The gun that a player changes to now, or null: he keeps the one in his hand. `charge` is what the ray gun has, 0 to 1. With an empty ray gun he takes the
+ * shotgun, and with limited ammo (robot-uprising/guns.mjs AMMO) the pistol after that one; the ray gun again when it is half full. Without limited ammo it
+ * charges while it is away; else a blue pack fills all three.
+ */
+export function betterGun(v) {
+  if (v.gun === RAY.id) return v.charge < .06 ? SHOTGUN : null;
+  if (v.gun === SHOTGUN.id) return v.charge > .5 ? RAY : shotsLeft(v) < 1 ? PISTOL : null;
+  return v.gun === PISTOL.id && v.ammo && v.charge > .5 ? RAY : null;
+}
+/** Does he go for a blue pack now? In the pause between two waves when a quarter of the ray gun's shots is gone, in a fight when the gun in his hand is empty and no other is worth taking (up to five shots of the ray gun can be left then). */
+export const needsPack = (v) => Boolean(v.ammo) && (v.pause ? v.charge < .75 : shotsLeft(v) < 1 && !betterGun(v));
+/**
+ * Runs to the nearest blue pack and through it, as a player does: the sight on it, W and Shift down (robot-uprising/packs.mjs). { metres, seconds, carried }: how
+ * far it was, and whether he had to be set down before it because a car or a wall stood in his way for `seconds`. Null when no pack floats there, or he has none after all.
+ * `each`: what else his friends do meanwhile (a wave may come while he runs).
+ */
+export async function fetchPack(s, hands, { seconds = 9, each = async () => {} } = {}) {
+  const from = await gunLook(s), full = (v) => v.charge > .98 || !v.gun;
+  const pack = await s.eval(() => { const w = window.__waterfront, me = w.info().onFoot; return me && w.guns.info().packs.map((p) => ({ x: p.x, y: p.y, z: p.z, metres: Math.hypot(p.x - me.x, p.z - me.z) })).sort((a, b) => a.metres - b.metres)[0]; });
+  if (!pack) return null;
+  const run = async (limit) => {
+    await s.page.keyboard.down('Shift'); await hands.gas(true);
+    try { return await wait(s, full, limit, async (v) => { await each(v); await hands.aim(toRobot(v.eye, v.aim, { ...pack, y: pack.y - 1.1 })); }); } finally { await hands.gas(false); await s.page.keyboard.up('Shift'); }
+  };
+  let v = await run(seconds), carried = false;
+  if (!v) {
+    carried = true;
+    await s.eval((p) => { const w = window.__waterfront, me = w.info().onFoot, h = Math.atan2(p.x - me.x, -(p.z - me.z)); w.guns.aim(h, 0); return w.placeWalker(p.x - Math.sin(h) * 2.5, p.z + Math.cos(h) * 2.5, h, true); }, pack);
+    v = await run(4);
+  }
+  return v?.gun ? { metres: Math.round(pack.metres), seconds: +(v.t - from.t).toFixed(1), carried } : null;
 }
 /** The robot that a careful hand stays with for as long as it stands, however near another one comes. */
 export const only = (near, before) => near.find((r) => r.id === before) ?? near[0] ?? null;

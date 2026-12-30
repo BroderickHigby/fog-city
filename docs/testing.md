@@ -143,7 +143,8 @@ The city runtime has its own suites:
   answers cell for cell, and in the same order, what the index of plain tiles answers.
   `waterfront/load-time/start-area.spec-node.mjs` compares the whole prepared city, packed and
   plain, and holds the number of houses that a load makes (under 12,000 of 181,000). What makes
-  houses later, in play, is not held by a test: a new pass over all tiles asks by id
+  houses later, in play, is not held by a test, but for the build of Haight Street
+  (`waterfront/haight-street/haight-street.spec-node.mjs`): a new pass over all tiles asks by id
   (`housesIn`, `eachHouseIn`) or for boxes and counts, and never reads `tile.buildings` of the
   whole city.
 - `tests/sim/boundary.test.ts`: `boundary.json` walls (`src/sim/boundary.ts`), two-sided. A
@@ -230,7 +231,7 @@ sets its own (`it(name, fn, 60_000)`).
 | `waterfront-playground.spec.ts` | Opens the shipped Waterfront page with the real Playground (`waterfront/playground`) on the real city's streets and a stand-in for the 3D game (`waterfront-playground.scene.js`), on a computer, a phone held sideways and a phone held upright. Checks that a challenge's cards and its run box are short and, on a phone, big enough for a finger; that a press on Stop ends the run; that the city map opens with few words and still lists every challenge; that a place picked on the map or in its list shows its buttons at once, one big one and two equal smaller ones; that each of the three works from a booked pickup, a ride, a race, a walk and a challenge; that M, L and a press on the small map open it, and that a point set there becomes the player's goal and ends a booked pickup; and that on seven phone sizes, with the notch and the home line of an iPhone, no part of a challenge leaves the safe part of the screen or stands on the game's own buttons. | Chromium |
 | `waterfront-trial-countdown.spec.ts` | Holds keyboard, touch and controller inputs in the running game. Checks that the car, clock and boost wait for GO, cancelling restores control, and held acceleration and boost work at the next start. | Chromium |
 | `waterfront-trial-par.spec.ts` | Finishes the Ferry Building to Pier 39 Time trial at par on the real street graph using controlled 30 and 60 fps frames and a stand-in car. Checks gold, 1,000 points and the clock on the result card, then reloads to verify the saved result and one attempt. |
-| `waterfront-missions-screen.spec.ts` | Opens the shipped Waterfront page with the missions' own screen (`waterfront/missions/hud.js`) and a stand-in for the 3D game, on a computer and on seven phone sizes with the notch and the home line of an iPhone. Checks that the start card, the goal box with its arrow and the result stay in the safe part of the screen, are not cut off and stand on none of the game's controls; that a goal has eight words at most and a button is big enough for a finger; that on a computer the result stands beside the car; that Bomb on board turns the speed red and shows it largest when the car is too slow; and that the buttons do what they say. | Chromium |
+| `waterfront-missions-screen.spec.ts` | Opens the shipped Waterfront page with the missions' own screen (`waterfront/missions/hud.js`) and a stand-in for the 3D game, on a computer and on seven phone sizes with the notch and the home line of an iPhone. Checks that the start card, the goal box with its arrow and the result stay in the safe part of the screen, are not cut off and stand on none of the game's controls; that a goal has eight words at most and a button is big enough for a finger; that on a computer the result stands beside the car; that Bomb on board turns the speed red and shows it largest when the car is too slow; that in a race on a computer the line with the prizes and the rocket box stand beside each other; and that the buttons do what they say. | Chromium |
 | `waterfront-bump-meter.spec.ts` | Opens the shipped Waterfront page with the real bump meter (`waterfront/bumps`) and a stand-in for the ride. Checks that each bump changes the number, the passenger's face and the tip, that the meter leaves the page alone on foot, in Ride along and while nothing happens, and that on two computer sizes, seven phone sizes and a tablet it stands beside the money, says at most three words and covers nothing. | Chromium |
 | `waterfront-few-words.spec.ts` | Drives the Waterfront game through the Marina, on a computer and on a phone held sideways, and counts the words that can be read on the road. The middle one of five looks has at most twelve. The names of the street and the district, the money and the key of the gun do not count. | Chromium |
 | `waterfront-turn-sideways.spec.ts` | Opens Waterfront as an iPhone held upright and checks that the “Turn your phone sideways” screen covers the game, goes away when the phone turns, and comes back when it turns upright again. “Play upright” closes it, also after a reload of the same tab. With `?portrait=1` (the upright touch tests), on an iPad and on a computer the screen never shows. | Chromium |
@@ -561,6 +562,25 @@ A grown count passes with a reason in the pull request's text, one line for each
 ```
 
 The frame rate itself comes from a Mac: write the numbers before and after under `## Frame rate on the Mac`.
+
+One command makes them, on a computer with a graphics chip and Google Chrome:
+
+```
+node scripts/qa/waterfront/frame-pair.mjs --main BUILT_MAIN --change BUILT_CHANGE --out NEW_FOLDER
+```
+
+Write each build's commit into it first (`node scripts/qa/waterfront/stamp-pages.mjs FOLDER COMMIT`): the table then names both.
+A robot (`frame-rate`) plays six rides in both built games in turn: first both once with short rides that nobody counts (the
+computer keeps the graphics programs that the first one had to make), then main, change, change, main. That takes about an hour.
+Nothing else runs meanwhile, and nobody uses the computer. Rides that are not certain, or that main did not finish, are ridden
+again by themselves, up to four rounds. The table for the pull request is in `NEW_FOLDER/frame-pair.md`. It compares frames a
+second (in percent), the time that jerks take, stops, and errors of the page, for each ride and for all together:
+
+- a loss is there in three rounds or more. Two equal builds were called a loss in 0 to 4 of 100 made-up pairs, the more the wilder the rides were;
+- "no loss" says how much it can be at most;
+- a new stop is never called a loss: the browser cleans its memory at another moment each time. The row says how long it was and where,
+  and the ride is not certain. Ride that one again with `--rides NAME --rounds 4 --out ANOTHER_FOLDER`: there again is a loss;
+- "not certain" and "not measured" are not "no loss": find out why, then ride again with `--rounds 4 --most 8`.
 
 ## Merging: the tests-passed status
 

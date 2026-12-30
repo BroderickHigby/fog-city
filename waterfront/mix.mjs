@@ -4,6 +4,8 @@
 
 /** The bus all sounds of the game share (the mute key turns it to 0). */
 export const BUS_LEVEL = 0.48;
+/** Its level now: nothing with the sound off, in the view from the air, and in a hidden tab, where no frame runs that could end a band's tune or the engine. */
+export const busLevel = ({ muted = false, air = false, hidden = false } = {}) => (muted || air || hidden ? 0 : BUS_LEVEL);
 /** Bay FM: its level, and its level under the host's voice. */
 export const MUSIC_LEVEL = 0.55;
 export const MUSIC_DUCKED = 0.16;
@@ -16,6 +18,8 @@ export const ELECTRIC_LEVEL = 0.78;
 export const ENGINE_DUCKED = 0.6;
 /** How far a line from Dax or the street pushes the music back (Bay FM's own host has MUSIC_DUCKED). */
 export const LINE_DUCK = 0.34;
+/** The live music of the street acts (street-music/) at its closest: about as loud as Bay FM is alone (its share then: MIX.radioLeft in bands.mjs). */
+export const STREET_MUSIC_LEVEL = 1.15;
 
 /**
  * A limiter for the end of a chain: { input, output }. Web Audio's compressor adds a gain of its own

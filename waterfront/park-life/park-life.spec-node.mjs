@@ -537,3 +537,19 @@ test('the car-free park road: everybody keeps to the asphalt, moves smoothly, an
     }
   }
 });
+
+test('nobody stands or sits like a statue: in eight seconds everybody moves a little', () => {
+  const count = {}, still = [];
+  for (const g of placeGroups()) {
+    if ((count[g.activity] = (count[g.activity] ?? 0) + 1) > 2) continue;
+    const members = castGroup(g), first = [], most = members.map(() => 0);
+    for (let k = 0; k <= 12; k++) ACTIVITIES[g.activity].frame(g, 5 + k * 2 / 3, members).members.forEach((st, i) => {
+      if (!st || st.creature) return;
+      const j = solvePose(members[i].d, st.pose), now = [st.x, st.z, ...j.wrL, ...j.wrR, ...j.neck, ...[...j.Rh].map((v) => v * .15)];
+      first[i] ??= now;
+      most[i] = Math.max(most[i], ...now.map((v, a) => Math.abs(v - first[i][a])));
+    });
+    members.forEach((m, i) => { if (first[i] && most[i] < .004) still.push(`${g.activity} ${m.role} ${i}`); });
+  }
+  assert.deepEqual(still, []);
+});

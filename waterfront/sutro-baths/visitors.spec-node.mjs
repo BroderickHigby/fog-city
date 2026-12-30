@@ -4,7 +4,7 @@ import { Group } from 'three';
 import { bathers } from './life.js';
 import { buildWorld, circleBlocked } from '../../src/sim/world.ts';
 import { X, Z, sutroWorld, cliffPoint } from './site.mjs';
-import { stroll, visitorPaths } from './visitors.js';
+import { roomAhead, stroll, visitorPaths } from './visitors.js';
 
 test('walks coast to a stop, turn while planted, and resume without resetting the stride',()=>{
   const length=17.4, speed=1.16, pause=3, travel=length/speed+1;
@@ -82,4 +82,21 @@ test('veranda visitors keep moving past the water cutoff and leave no frozen bod
   assert.ok(moving.visible && heads.instanceMatrix.version>version);
   assert.equal(shadows.count,0);
   assert.equal(heads.count,30);
+});
+
+test('a visitor stops in front of a player who stands in their way, and goes on when the way is free', () => {
+  for (const speed of [.91, 1.34]) for (const across of [0, .3, -.6]) {
+    const length = 16, dt = 1 / 60; let late = 0, player = { x: across, z: -8 }, nearest = 9, before = 0, farthest = 0;
+    for (let i = 0; i < 60 * 40; i++) {
+      if (i === 60 * 25) player = null;
+      const { distance, k, turn } = stroll(i * dt - late, length, speed, 3), go = roomAhead(player, 0, -distance, turn);
+      if (go < 1 && k > 0) late += dt * (1 - go);
+      assert.ok(distance >= before - 1e-9 || !player, 'nobody slides backwards'); before = distance;
+      if (player) nearest = Math.min(nearest, Math.hypot(across, distance - 8)); farthest = Math.max(farthest, distance);
+    }
+    assert.ok(nearest > .7, 'closest ' + nearest); assert.ok(farthest > 12, 'went on: ' + farthest);
+  }
+  assert.equal(roomAhead({ x: 1, z: -2 }, 0, 0, 0), 1, 'somebody beside the way stops nobody');
+  assert.equal(roomAhead({ x: 0, z: 2 }, 0, 0, 0), 1, 'nor somebody behind');
+  assert.equal(roomAhead(null, 0, 0, 0), 1);
 });

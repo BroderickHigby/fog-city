@@ -61,6 +61,9 @@ export function vehicleBox(key,state,dimensions={halfLength:CAR.halfLength,halfW
     vx:s*state.speed+c*lateral,vz:-c*state.speed+s*lateral};
 }
 
+/** Someone on foot at {x, z}, as a box a streetcar brakes for. */
+export function personBox(key,p,vx=0,vz=0){return {key,x:p.x,z:p.z,heading:0,hl:.35,hw:.35,vx,vz};}
+
 function rearA(alignment,car){return pathAt(alignment.legs[car.leg].path,car.s-HALF).a;}
 /** True while another car holds the terminal this leg runs into. */
 export function blockOccupied(alignment,cars,self){
@@ -154,11 +157,8 @@ export function stepStreetcars(alignment,state,input={}){
     const curve=(d,vEnd=0)=>Math.sqrt(Math.max(0,vEnd*vEnd+2*SERVICE.brake*Math.max(0,d)));
     let allow=SERVICE.lineSpeed,hold=null;
     const player=driven&&driven.id===car.id?clamp(driven.setting,0,SERVICE.lineSpeed):null;
-    // The player's car leaves the platform as soon as it is given a speed: its doors shut.
-    if(player!==null&&car.mode==='dwell'&&player>.05){
-      const ahead=obstruction(alignment,{...car,v:SERVICE.lineSpeed*.5},others);
-      if(ahead.gap>SERVICE.standoff+1){car.mode='run';car.phase=null;car.door=0;}
-    }
+    // The player's car ends its stop when it is given a speed. Its doors shut first, as on any trip.
+    if(player!==null&&car.mode==='dwell'&&player>.05&&(car.phase==='open'||car.phase==='board'))car.phase='close';
     if(car.mode==='dwell'){
       allow=0;
       if(car.phase==='open'){car.door=Math.min(1,car.door+DT/SERVICE.doorTime);if(car.door>=1){car.phase='board';car.timer=ticks(SERVICE.dwell);}}
