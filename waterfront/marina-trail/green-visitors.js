@@ -79,7 +79,8 @@ export function createGreenVisitors(scene,ground,seed){
     ready=[];sites=[];
   }
 
-  function update(dt,camera){
+  /** taken(id): that visitor is a robot now (robot-uprising/), and the robot is drawn in their place. */
+  function update(dt,camera,taken=()=>false){
     const distance=Math.hypot(camera.x-CENTRE[0],camera.z-CENTRE[1]);
     if(started&&distance>LEAVE)end();
     if(!started&&distance<ENTER)start();
@@ -105,7 +106,8 @@ export function createGreenVisitors(scene,ground,seed){
         const {activity,intensity}=state;
         member.body.restore();
         member.performed=member.actor.update({...state,dt,partnerHeightDelta});
-        if(member.body.pose(member.actor.root,member.person))continue;
+        anchor.visible=!taken(member.person.id);
+        if(member.body.pose(member.actor.root,member.person)||!anchor.visible)continue;
         shadows.add(state.x,anchor.position.y,state.z,state.heading,.56,activity==='pushup' ? .55+intensity*.95 : .50);
       }
     }
@@ -116,7 +118,7 @@ export function createGreenVisitors(scene,ground,seed){
     if(!started||Math.hypot(p.x-CENTRE[0],p.z-CENTRE[1])>64)return [];
     const hit=[];
     for(const {pair} of ready)for(const m of pair){
-      if(!m.state||Math.hypot(m.state.x-p.x,m.state.z-p.z)>=8)continue;
+      if(!m.state||!m.anchor.visible||Math.hypot(m.state.x-p.x,m.state.z-p.z)>=8)continue;
       hit.push({x:m.state.x,z:m.state.z,r:.29,person:true});
       if(m.performed==='pushup'&&m.bones.Head&&m.bones.L_Foot){
         // A horizontal body occupies more ground than the standing root.
