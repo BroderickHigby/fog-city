@@ -94,6 +94,22 @@ The hosted game can count unique visitors, sessions and a few game events in [Po
 | `race_finish` | `course`, `rematch`, `won`, `how`, `position`, `field`, `seconds` |
 | `race_frames` | Sent once at the line beside `race_finish`, from the green light on ([race/frame-summary.mjs](./race/frame-summary.mjs)): `avg_fps`, `worst_fps` (the slowest 1% of frames), `graphics` (`low`, `medium`, `high`, `cinema`), `rivals_in_view_avg`, `rivals_in_view_most` (rivals inside the camera's picture within 420 m). Gaps over a second (a hidden tab) are left out; a race under 60 frames, or a race left before the line, sends nothing |
 
+## How the game starts
+
+The menu paints first. Then the whole game loads behind it, and the photo of the start stands there until the city is complete ([curtain.mjs](./menu-starts/curtain.mjs)). **Start race** before that brings the same photo with its bar to the front, and the race begins by itself. So the menu must answer while the city is built behind it. For a new part of the game:
+
+- **Long work goes in steps.** A part that takes more than 8 ms is a generator, `export function* thingSteps(...)` ([steps.mjs](./air-perf/steps.mjs)), and `main.js` runs it with `await pieces(thingSteps(...))`. After a `yield`, take a new shape builder: the lists of the old one are gone.
+- **A place far from the ten starts comes after the photo.** Give it a site in `LATE_SITES` and hand it to `startQueue.later(...)` ([start-queue.js](./air-perf/start-queue.js)).
+- **A picture that only a shader names** (its own uniform, no `map`) is missed by nobody while it is on its way: no draw asks for it. Tell the loader where it is seen, and let the photo wait for it, as the ground of Golden Gate Park does ([dressed.mjs](./ggp-ground/dressed.mjs)). A phone opens it 256 pixels long, or 512 when it says that it has colors: a map of thin lines says in `userData.mostPx` how long it has to stay. Or give it a small copy ([scripts/assets/small-pictures.mjs](../scripts/assets/small-pictures.mjs)), as the grass and the sand have: that is there from the first frame on.
+- **Before the press the game is silent.** It plays no sound, answers no key and asks no server. (What goes out all the same: the count of visitors with the first picture, a start that failed, faults of the parts that are built, five at most, and, where the browser knows Bluetooth, one question of the button "Connect your Strava": which app it signs in with. A browser lets a press open a window only when that is known by then.) `whenAsked`, `whenThrough` and `whenStands` ([asked.mjs](./menu-starts/asked.mjs)) say when a part may begin.
+- **The press is answered first.** What goes at full speed after the press (building, pictures and graphics programs for the graphics chip) asks `isAnswered`, not `isAsked`: then the photo with its bar is on the screen.
+- **A model of the street or of a tree says where it stands.** Before a part asks for a file of `models/street/` or `models/vegetation/` it tells its places, `usedAt([files], [[x, z], ...])` ([used-at.mjs](./load-time/used-at.mjs)). Else the file counts as one of the near street everywhere, and the photo waits for it a mile away. A part that draws the same file round the camera tells 0 metres for it.
+- **What the photo waits for must come while it stands.** Below 40 megabits a second only the files near the start go until the photo has gone (`lets` in [near-first.mjs](./load-time/near-first.mjs)). A photo that waits for anything else there stands until its time limit, for nothing.
+- **The menu does not move.** What a part adds to the menu stays hidden until the press. Its styles for `#intro` leave the first page (`.choosing`) alone.
+- **Many new shaders?** Record the lists of graphics programs again with `node scripts/qa/waterfront/program-list.mjs <built site>`, then compare the joined ones with `node scripts/qa/waterfront/joined-programs.mjs`. An old list makes the start slower, not wrong. (The joined programs are in the lists, but no player gets them yet: `ON_APPLE` in [early-programs.mjs](./load-time/early-programs.mjs) waits for a pair of first visits on a Mac, with and without `?joinedPrograms=1`.)
+
+Check it on a built site with `scripts/qa/waterfront/first-page.mjs` (the menu), `scripts/qa/waterfront/reveal.mjs` (nothing unfinished shows) and `scripts/qa/waterfront/first-look.mjs` (nothing near is without its pictures, also on a phone).
+
 ## Check the drive
 
 ```sh

@@ -100,7 +100,7 @@ test('sidewalks drawn too early are laid again, with their red curbs, and none i
   const { route, world: all, roads } = cityOf(pack), { world } = cityOf(cutColliderPack(pack, inStartPack)[0]);
   const routeCurbs = makeCurbs(route, roads, all);
   const drive = (world, table, at) => {
-    const meshes = new Set(), view = createCurbView(sceneOf(meshes), route, routeCurbs, world, roads, table, [], { aged: true });
+    const meshes = new Set(), view = runSteps(createCurbView(sceneOf(meshes), route, routeCurbs, world, roads, table, [], { aged: true }));
     view.stream.prime({ heading: 0, speed: 0, ...at });
     return { view, meshes };
   };

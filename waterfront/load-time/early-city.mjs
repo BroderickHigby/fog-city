@@ -1,13 +1,12 @@
 // The first page makes the map of the city ready while the visitor still looks at it (2026-12-29).
 //
-// After "Play Online" the page waited for the game's code and the street packs, and then made the map out of them (../world.mjs loadWorld): 2 of
-// the 10 s until the loading photo goes on an M5 Max, and nothing of the city can be built before. But most visitors look at the first page for
-// some seconds. So on a computer, from the first move of the pointer, key or controller on, the page asks for that code and those packs (7 to
-// 13 MB) and makes the map a few milliseconds at a time, in the pauses that the browser has: a press still answers at once. The game goes on
-// with it (main.js: takeEarlyCity()).
-// Somebody who only looks loads nothing of it, and neither does a phone, a browser that saves data or one on a slow line.
+// Nothing of the city can be built before its map is there (../world.mjs loadWorld): 2 s of work in one go on an M5 Max. So on a computer the
+// first page asks for the game's code and the street packs as soon as it stands (menu-starts/grid.js) and makes the map a few milliseconds at a
+// time, in the pauses that the browser has: a press still answers at once. Then the game's code runs (./early-game.mjs) and goes on with it
+// (main.js: takeEarlyCity()). On a phone and on a slow line the game makes it itself, in pieces too while nobody has pressed (ownMap).
 import { gameParams, pageQuality } from './quality.js';
 import { isSteps, runSteps } from '../air-perf/steps.mjs';
+import { isAnswered } from '../menu-starts/asked.mjs';
 
 /** One piece of the work at the most (ms): while somebody looks at the page, and from the press on, beside the game's code. */
 export const LOOKING_MS = 20, PRESSED_MS = 40;
@@ -18,11 +17,12 @@ const PAUSE_MS = 100;
 export const mayAhead = ({ quality = pageQuality, line = navigator.connection, coarse = matchMedia('(pointer: coarse)').matches } = {}) =>
   !quality.handheld && !coarse && !line?.saveData && !/2g|3g/.test(line?.effectiveType ?? '');
 
-const pause = globalThis.requestIdleCallback
+/** turn(ms that are free), when the page has nothing to do. */
+export const idlePause = globalThis.requestIdleCallback
   ? (turn) => requestIdleCallback((idle) => turn(idle.timeRemaining()), { timeout: PAUSE_MS })
   : (turn) => setTimeout(turn, 4, LOOKING_MS / 2); // (Safari)
 /** How the steps of a long build run beside the page (air-perf/steps.mjs): steps -> the promise of what they return. spent(ms): each piece. */
-export function createPace({ pressed, hidden = () => Boolean(globalThis.document?.hidden), spent = () => {}, now = () => performance.now(), idle = pause, soon = (turn) => setTimeout(turn, 0) }) {
+export function createPace({ pressed, hidden = () => Boolean(globalThis.document?.hidden), spent = () => {}, now = () => performance.now(), idle = idlePause, soon = (turn) => setTimeout(turn, 0) }) {
   return (steps) => (!isSteps(steps) ? steps : new Promise((resolve, reject) => {
     const next = () => (pressed() ? soon : idle)(turn);
     function turn(free = LOOKING_MS) {
@@ -47,6 +47,17 @@ function askForCode(doc) {
 /** The loading bar asks how far it is (./bar.js). (Made here, so that it holds nothing else of what the first page had: it stays for the whole drive.) */
 const tells = (mine) => () => ({ seconds: mine.seconds, ready: mine.ready, near: mine.near });
 
+/**
+ * main.js, where the first page has not begun with the map: { pace: how its steps run, done(): it is made }. While nobody has pressed it comes in
+ * pieces too, and the loading bar can ask how far it is: in one go it held the menu of a phone for seconds. In one go once a press has its answer.
+ */
+export function ownMap({ near = false, pressed = isAnswered, ...how } = {}) {
+  if (pressed()) return { pace: undefined, done() {} };
+  const mine = { seconds: 0, ready: false, near };
+  globalThis.__fcMap = tells(mine);
+  return { pace: createPace({ pressed, spent: (ms) => { mine.seconds += ms / 1000; }, ...how }), done() { mine.ready = true; } };
+}
+
 /** One for the page (below); the tests make their own. */
 export function createEarlyCity() {
   let its = null, over = false;
@@ -60,8 +71,9 @@ export function createEarlyCity() {
   /** The visitor goes on to another page. The browser may keep this one for its Back button. */
   const leaves = () => { if (its) letGo(); };
   return {
-    /** The first page, at the first sign of life (menu-starts/grid.js). True when it has begun. pressed(): the visitor wants the game (menu-starts/online.js). */
-    begin({ doc = document, page = window, params = gameParams(), quality = pageQuality, pressed = () => !doc.getElementById('play-assets'), may = mayAhead,
+    /** The first page, once it stands (menu-starts/grid.js). True when it has begun. pressed(): the visitor wants the game (menu-starts/online.js).
+     *  next(): the map is ready, or it could not be made, and nobody has pressed yet. */
+    begin({ next = () => {}, doc = document, page = window, params = gameParams(), quality = pageQuality, pressed = () => !doc.getElementById('play-assets'), may = mayAhead,
       code = askForCode, load = () => import('./start-world.mjs'), pace = createPace } = {}) {
       if (its || over || pressed() || !may()) return false;
       page.__fcAskPacks?.();
@@ -77,7 +89,8 @@ export function createEarlyCity() {
         mine.near = Boolean(nearFirst?.(extras, params));
         return openWorld({ openingPack, extras, params, run: (steps) => mine.run(steps), pace: pace({ pressed, spent }) });
       });
-      mine.world.then(() => { mine.ready = true; }, () => { delete globalThis.__fcMap; }); // (the game makes its own: main.js)
+      const goOn = () => { if (!over && !pressed()) next(); }; // (also in a page that was left and is back, which let this map go: the game makes its own)
+      mine.world.then(() => { mine.ready = true; goOn(); }, () => { delete globalThis.__fcMap; goOn(); }); // (the game makes its own then: main.js)
       globalThis.__fcMap = tells(mine);
       return true;
     },

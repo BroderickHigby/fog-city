@@ -715,6 +715,10 @@ export function lineDistance(pts, x, z) {
   return best;
 }
 
+/** The tables of the whole road graph that the first plan of a kerb makes and all others use, one after the other: for a start that rests between them. */
+export function* kerbTableSteps(roads) {
+  for (const table of [sharedRoadIndex, junctionNodes, medianEdges, throughLanes, narrowingEnds]) { yield; table(roads); }
+}
 export function planKerb(box, ctx) {
   const [bx0, bz0, bx1, bz1] = box, cars = [], trees = [], level = ctx.level ?? 1;
   const inBox = (x, z) => x >= bx0 && x < bx1 && z >= bz0 && z < bz1;

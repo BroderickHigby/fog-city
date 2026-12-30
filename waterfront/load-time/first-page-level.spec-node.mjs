@@ -1,12 +1,12 @@
-// The first page reads the picture level, for what it makes ahead (early-programs.mjs, early-city.mjs). Until "Play Online" it leaves no trace of
-// that: not in the address, which somebody may copy for a friend, and not in the tries of the way back up from Low (quality-tries.mjs).
+// The first page reads the picture level. Until the game begins to load (behind the menu, or with Start race: menu-starts/online.js) it leaves no
+// trace of that: not in the address, which somebody may copy for a friend, and not in the tries of the way back up from Low (quality-tries.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
 import { TRIES_KEY } from './quality-tries.mjs';
 
 const LEVEL = 'fogcity.quality.auto', M3 = 'Apple M3', MAX = 'Apple M5 Max', INTEL = 'Intel(R) Iris(R) Xe Graphics';
-/** Somebody opens the first page, looks at it, and presses "Play Online" (the real quality.js, with a made-up browser). */
+/** Somebody opens the first page, and the game begins to load (the real quality.js, with a made-up browser). */
 function visit(options) {
   const worker = new Worker(new URL('../air-perf/way-back-visit.mjs', import.meta.url), { workerData: { gpu: M3, stored: [], visit: [], firstPage: true, ...options } });
   return new Promise((done, stop) => worker.once('message', done).once('error', stop)).finally(() => worker.terminate());
@@ -14,7 +14,7 @@ function visit(options) {
 const flag = (search) => new URLSearchParams(search).get('quality');
 const tries = (stored) => JSON.parse(new Map(stored).get(TRIES_KEY) ?? 'null');
 
-test('the address stays as it came until the press, and the first page knows the level that the game will have', async () => {
+test('the address stays as it came until the game loads, and the first page knows the level that the game will have', async () => {
   for (const [gpu, level] of [[INTEL, 'low'], [M3, 'medium'], [MAX, 'high']]) {
     const { page, ...game } = await visit({ gpu });
     assert.deepEqual([flag(page.search), page.state, page.level, page.game], [null, null, level, level === 'high' ? null : level], gpu);
@@ -43,7 +43,7 @@ test('to look at the first page uses up no try of the way back up from Low', asy
   assert.deepEqual([game.level, tries(game.stored)], ['medium', { failed: 1, smooth: 0, try: 'open' }]);
 });
 
-test('what the press will make of the tries, the first page knows before', async () => {
+test('what the start of the game will make of the tries, the first page knows before', async () => {
   // (a Low from before there were tries gets one at once; a try without a normal end has failed)
   const old = await visit({ gpu: MAX, stored: [[LEVEL, 'low']] });
   assert.deepEqual([old.page.level, old.page.stored, old.level], ['medium', [[LEVEL, 'low']], 'medium']);
@@ -56,4 +56,15 @@ test('another tab changed the level while somebody looked at the first page: the
   const { page, ...game } = await visit({ firstPage: { writes: [[LEVEL, 'low'], [TRIES_KEY, JSON.stringify({ failed: 1, smooth: 0 })]] } });
   assert.equal(page.level, 'medium');
   assert.deepEqual([game.level, flag(game.search), game.state.fcAutoQuality], ['low', 'low', 'low']);
+});
+
+test('the game began to load before this part of the page came, and the offer still stands: the level is fixed at once', async () => {
+  // (a phone had the sky and the sun shadows of the best computer: nothing said its level to the game, because the word that the game loads was over)
+  for (const [gpu, level] of [[INTEL, 'low'], [M3, 'medium'], [MAX, 'high']]) {
+    const { page, ...game } = await visit({ gpu, firstPage: { begun: true } });
+    const said = level === 'high' ? null : level;
+    assert.deepEqual([flag(page.search), page.level, flag(game.search), game.state?.fcAutoQuality ?? null], [said, level, said, said], gpu);
+  }
+  const { page } = await visit({ gpu: MAX, stored: [[LEVEL, 'medium'], [TRIES_KEY, JSON.stringify({ failed: 1, smooth: 0, try: 'next' })]], firstPage: { begun: true } });
+  assert.deepEqual(tries(page.stored), { failed: 1, smooth: 0, try: 'open' }, 'the visit counts for the way back up');
 });

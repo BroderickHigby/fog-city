@@ -16,6 +16,7 @@ import { MOODS } from '../sticky/fare-run.mjs';
 import { createDailyView, money, moneyCents } from './daily-view.js';
 import { settledStake } from './stake.mjs';
 import { emitGameEvent } from '../game-events.mjs';
+import { whenAsked, whenThrough } from '../menu-starts/asked.mjs';
 
 const REACH = 13; // a stop this close to the spot boards or drops the passenger (m)
 const STOPPED = 2.5; // and this slow (m/s)
@@ -207,7 +208,7 @@ export function attachDaily(ctx) {
   refreshMenu();
   // the board's day and history (online only)
   // (a board busy or slow while the city loads is asked again: 5 tries, 6 s apart)
-  if (client) (async () => {
+  if (client) whenAsked(() => (async () => {
     let r = await client.daily();
     for (let i = 0; i < 4 && r.offline; i++) { await new Promise((ok) => setTimeout(ok, 6000)); r = await client.daily(); }
     if (r.ok) {
@@ -218,7 +219,7 @@ export function attachDaily(ctx) {
       if (h.ok) { record = mergeServerHistory(record, h.data.days); save(); }
     }
     refreshMenu();
-  })().catch(() => {});
+  })().catch(() => {}));
 
   // ------------------------------------------------------------ the frame
   let last = performance.now(), menuAt = 0;
@@ -294,7 +295,7 @@ export function attachDaily(ctx) {
       target: tg && { label: tg.label, metres: Math.hypot(tg.x - car.x, tg.z - car.z), bearing: wrap(Math.atan2(tg.x - car.x, car.z - tg.z) - car.heading) },
     });
   }
-  setTimeout(() => requestAnimationFrame(frame), 0);
+  whenThrough(() => setTimeout(() => requestAnimationFrame(frame), 0)); // (menu-starts/asked.mjs)
   document.addEventListener('visibilitychange', () => { if (!document.hidden && view.sheet && client && !pollTimer) startPoll(); });
 
   const api = {
