@@ -2,7 +2,7 @@
 // Small copies of the pictures that the start view wears, for the website.
 //
 // Roads, walls, windows, leaves and far hills wear some 40 pictures, 12 MB in all: eight seconds on a 12 Mbit/s line. They
-// came after the loading picture had gone, and the street changed under the player. These copies are 0.6 MB. The build puts
+// came after the loading picture had gone, and the street changed under the player. These copies are 0.7 MB. The build puts
 // them into one file (waterfront/build.mjs), the city is built with them, and each full picture takes its copy's place when
 // it comes (waterfront/load-time/small-pictures.mjs, waterfront/air-perf/texture-gate.js).
 //

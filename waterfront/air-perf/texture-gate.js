@@ -149,6 +149,8 @@ export const PHONE_MIN_PIXELS = 192 * 192;
 export const PHONE_WAIT_MS = 60000;
 /** How long the page waits for a picture that its worker makes. Then it makes the picture itself: a model would never come without it. */
 export const WORKER_WAIT_MS = 20000;
+/** A closed picture that will not open again (the browser has no memory for it) is tried so often, this long apart. Then its textures go on without it. */
+const OPEN_TRIES = 3, OPEN_AGAIN_MS = 1000;
 /** On a phone: how long after its last upload a picture is kept (a copy with other settings that comes later decodes it again). */
 export const PHONE_EVICT_AFTER_MS = 500;
 /** On a phone: what the open pictures and those being decoded may weigh together. This many decodes run whatever they
@@ -448,9 +450,13 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     rec.restoring ??= decode({ urgent: true, full: rec.origin.full }, rec.origin.blob, rec.origin.opts).then((bitmap) => {
       origin.set(bitmap, rec.origin);
       source.data = bitmap; source.dataReady = true;
-      rec.gone = false; rec.at = performance.now(); stats.restored++;
-    }, () => { /* the texture keeps what the GPU has */ }).then(() => { rec.restoring = null; });
-    rec.restoring.then(() => { if (waiting.has(texture)) ready.push({ texture, pixels: rec.w * rec.h, at: performance.now() }); });
+      rec.gone = false; rec.at = performance.now(); rec.failed = 0; stats.restored++;
+    }, () => { rec.failed = (rec.failed ?? 0) + 1; return rec.failed < OPEN_TRIES ? new Promise((go) => { setTimeout(go, OPEN_AGAIN_MS); }) : null; }).then(() => { rec.restoring = null; });
+    rec.restoring.then(() => {
+      if (!waiting.has(texture)) return;
+      if (rec.failed >= OPEN_TRIES) release(texture); // (it keeps what the graphics chip has, and nobody waits for it)
+      else ready.push({ texture, pixels: rec.w * rec.h, at: performance.now() });
+    });
   }
 
   // --- far pictures are small (see the head of this file) ---
@@ -651,14 +657,13 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     if (!rec.keys.size && !owes(rec, from)) closePicture(from, rec); // (a texture that still wears it decodes it again when it next uploads)
   }
   // --- small copies that came with the start (see the head of this file) ---
-  const copies = new Map(); // a small copy's Blob -> { textures: Set(WeakRef(texture)) that wear it, file: the whole file's Blob, once it is in, half }
+  const copies = new Map(); // a small copy's Blob -> { textures: Set(WeakRef(texture)) that wear it, file: the whole file's Blob, once it is in, size: its pixels, where the size it is opened at depends on them }
   function awaitFull(texture, blob) {
     let copy = copies.get(blob);
     if (!copy) {
-      copies.set(blob, (copy = { textures: new Set(), file: null, half: null }));
+      copies.set(blob, (copy = { textures: new Set(), file: null, size: null }));
       blob.full().then(async (file) => {
-        const size = halve ? imageSizeFromBytes(new Uint8Array(await file.slice(0, HEAD_BYTES).arrayBuffer())) : null;
-        copy.half = size && halvedSize(...size); // (Low: as bitmapSource does)
+        if (halve || capPx > 0) copy.size = imageSizeFromBytes(new Uint8Array(await file.slice(0, HEAD_BYTES).arrayBuffer()));
         copy.file = file;
       }).catch(() => {}); // (it does not come: the copy stays)
     }
@@ -680,8 +685,8 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
         if (moving >= MAX_MOVING) return;
         const rec = records.get(source);
         if (rec.moving || rec.restoring || !rec.keys.size || textures.some((t) => waiting.has(t))) continue; // (not on the graphics chip yet)
-        const half = copy.half && { resizeWidth: copy.half[0], resizeHeight: copy.half[1], resizeQuality: 'medium' };
-        rec.base = { ...rec.base, blob: copy.file, opts: { ...rec.base.opts, ...half } };
+        const [w, h] = copy.size ?? [0, 0], to = openedSize(w, h, textures[0], halve);
+        rec.base = { ...rec.base, blob: copy.file, opts: { ...rec.base.opts, ...(to && resizedTo(to)) }, full: w * h * 4 };
         rec.small = true;
         if (!(placed.get(source)?.d >= nearM)) resize(source, rec, textures, false); // (else resizePlaced does it when its wearer is near)
       }
@@ -724,13 +729,17 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     try { return T.ColorManagement.getPrimaries(T.ColorManagement.workingColorSpace) === T.ColorManagement.getPrimaries(texture.colorSpace); } catch { return true; }
   };
 
+  /** The size at which this texture's file of w x h pixels is opened, or null: its own. (A very large one at half its size at Low; on a phone none over capPx, and one without colors at dataPx) */
+  const openedSize = (w, h, texture, low) => {
+    const half = low ? halvedSize(w, h) : null;
+    return cappedSize(half?.[0] ?? w, half?.[1] ?? h, texture.colorSpace === T.SRGBColorSpace ? capPx : dataPx) ?? half;
+  };
+  const resizedTo = ([w, h]) => ({ resizeWidth: w, resizeHeight: h, resizeQuality: 'medium' });
+
   function bitmapSource(texture, urgent = false) {
     const img = texture.image;
-    const opts = bitmapOptions(texture, sameColor(texture));
-    const half = halve && playable ? halvedSize(img.naturalWidth, img.naturalHeight) : null;
-    const cap = cappedSize(half?.[0] ?? img.naturalWidth, half?.[1] ?? img.naturalHeight, texture.colorSpace === T.SRGBColorSpace ? capPx : dataPx); // (a phone: never over capPx)
-    const size = cap ?? half;
-    if (size) Object.assign(opts, { resizeWidth: size[0], resizeHeight: size[1], resizeQuality: 'medium' });
+    const opts = bitmapOptions(texture, sameColor(texture)), size = openedSize(img.naturalWidth, img.naturalHeight, texture, halve && playable);
+    if (size) Object.assign(opts, resizedTo(size));
     const key = `${opts.imageOrientation}|${opts.premultiplyAlpha}|${opts.colorSpaceConversion}|${size ?? ''}`;
     let byFlags = sources.get(img);
     if (!byFlags) sources.set(img, (byFlags = new Map()));
@@ -745,8 +754,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     const p = fromBytes.catch(() => null).then((bmp) => {
       if (!bmp) return null;
       const s = new T.TextureSource(bmp);
-      if (half) stats.halved++;
-      if (cap) stats.capped++;
+      if (size) stats[capPx > 0 ? 'capped' : 'halved']++;
       return s;
     });
     byFlags.set(key, p);

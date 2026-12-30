@@ -149,7 +149,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
     stats.built++; stats.buildMs += ms; stats.longestMs = Math.max(stats.longestMs, ms);
     if (late) stats.order.push([job.name, Math.round(ms)]);
     job.assign?.(result);
-    if (late) try { job.afterLate?.(result); } catch (error) { failed(`${job.name} (after)`, error); }
+    if (late) try { job.afterLate?.(result); } catch (error) { failed(`${job.name} after`, error); }
   }
   // A queued part runs in its own task after the frame (a MessageChannel message), not inside it.
   const channel = typeof MessageChannel === 'function' ? new MessageChannel() : null;
@@ -170,7 +170,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
       if (code?.failed) {
         const [job] = queue.splice(i, 1);
         if (best > i) best--;
-        drop(job, code.failed, ' (code)');
+        drop(job, code.failed, ' code');
         continue;
       }
       const s = queue[i].site, d = s && focus ? Math.hypot(s[0] - focus.x, s[1] - focus.z) : 0;

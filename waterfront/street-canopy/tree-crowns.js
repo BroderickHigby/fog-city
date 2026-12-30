@@ -163,8 +163,8 @@ export function installStreetCrowns(foliage, root, options = {}) {
       usedAt([file + '_lod1.glb', file + '_lod2.glb'], at);
       usedAt([file + '.glb'], at, ownWood(name) ? {} : { reach: FOLIAGE_HERO_M + 2 * FOLIAGE_LEVEL_HOLD_M, light: true });
     }
-    // A phone has no pictures of whole trees, nor the small copies that come with the start (load-time/small-pictures.mjs): its
-    // trees stand bare until these are in, so they come with the near street. The relief follows, nobody waits for it.
+    // A phone has no pictures of whole trees: its trees stand bare until these are in, so they come with the near street. (The photo waits
+    // for the small copies of them, load-time/small-pictures.mjs, and for these only where the copies did not come.) The relief follows.
     if (metres && !pictures) for (const [kind, names] of Object.entries(WORN)) {
       usedAt(names.map((name) => `${TEXTURES}${name}.webp`), metres[kind] ?? Infinity);
       usedAt(names.map((name) => `${TEXTURES}${name}-normal.webp`), metres[kind] ?? Infinity, { light: true });

@@ -174,7 +174,6 @@ async function visit(name, press, extra = null, { search = '', init = null } = {
     await page.waitForTimeout(LOOK_S * 1000);
     if (extra) await extra(page, broken, said, context);
     const before = await page.evaluate(() => ({ start: window.__fcStart, complete: document.body.classList.contains('city-shown'), begun: window.__firstPage.linked.length }));
-    if (!before.begun && extra !== nothingYet) broken.push('the first page made no program');
     if (press) await page.locator(press).click();
     else { await pressA(page); await page.waitForTimeout(1000); await pressA(page); }
     // (as a player's page has it, without ?perf: the driver sits in the car, and the count or the place in the race stands on the screen)
@@ -189,7 +188,7 @@ async function visit(name, press, extra = null, { search = '', init = null } = {
       return { answer: answered - pressed, photo: Boolean(photo), dock: Boolean(document.getElementById('load-dock')), lost, start: window.__fcStart, twice: [...times.values()].filter((n) => n > 1).length, linked: linked.length,
         made: window.__airPerf?.info().shaderGate.made ?? null, failed: document.getElementById('game-recovery').open, heard: window.__firstPage.heard(), waits: window.__fcCurtain?.info().log ?? [] };
     });
-    said.push(`${before.complete ? 'the city was complete' : 'not complete yet'} at the press, answer after ${answer.toFixed(0)} ms${photo ? ' with the photo' : ''}, ${before.begun} programs begun before it, ${made?.met ?? 0} of ${made?.listed ?? 0} listed programs taken, ${linked} made in all, ${twice} of them twice`);
+    said.push(`${before.complete ? 'the city was complete' : 'not complete yet'} at the press, answer after ${answer.toFixed(0)} ms${photo ? ' with the photo' : ''}, ${before.begun} programs begun before it (${made?.before?.[0] ?? 0} by the first page), ${made?.met ?? 0} of ${made?.listed ?? 0} listed programs taken, ${linked} made in all, ${twice} of them twice`);
     if (why || failed) broken.push('the game did not start' + (why ? ': ' + why : ''));
     if (!(answer <= ANSWER_MS)) broken.push(`the press was answered after ${answer.toFixed(0)} ms`);
     if (photo === before.complete) broken.push(before.complete ? `the photo came back in a complete city: ${waits.map(([what, ms]) => `${what} ${ms} ms`).join(', ')}` : 'no photo stood in front of a city that was not complete');
@@ -197,6 +196,7 @@ async function visit(name, press, extra = null, { search = '', init = null } = {
     if (start !== before.start) broken.push(`the photo shows ${before.start}, the game starts at ${start}`);
     if (lost) broken.push('the graphics were lost');
     if (!heard) broken.push('the game is silent after the press');
+    if (extra !== nothingYet && !(made?.before?.[0] > 0)) broken.push('the first page made no program before the game took over');
     if (!made || made.met < made.listed / 2) broken.push('the game does not use what the first page made: are the lists still those of this game (program-list.mjs)?');
     if (twice > PAIRS) broken.push(`${twice} programs were made twice`);
   } catch (error) { broken.push(String(error.message).split('\n')[0]); } finally { await context.close(); }

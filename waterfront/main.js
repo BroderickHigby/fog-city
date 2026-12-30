@@ -433,7 +433,7 @@ async function start() {
   const rendererName = String(glContext.getParameter(glDebug ? glDebug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER) ?? '');
   // The graphics programs of the start are made while the street is built (air-perf/ready-made.mjs): from the first pause() on.
   const readyMade = airPhase.readyMade = madeAhead(pageQuality)
-    ? openReadyMade({ renderer, early, list: photoHides() ? window.__fcProgramList?.() : null, msaa: lookSettings(lookLevelFromParams(params)).msaa, refused: (why) => reportError('joined graphics program refused', Error(why)) }) : null;
+    ? openReadyMade({ renderer, early, list: photoHides() ? window.__fcProgramList?.() : null, msaa: lookSettings(lookLevelFromParams(params)).msaa, refused: (why) => reportError('joined program refused', Error(why)) }) : null;
   await readyMade?.here;
   // (nobody has pressed yet: the menu answers between two frames, so each of them builds half as much: air-perf/ready.js)
   if (!isAsked()) { airPhase.share = MENU_SHARE; whenAsked(() => { airPhase.share = 1; }); }
@@ -674,7 +674,7 @@ async function start() {
     const bx = car.x - Math.sin(car.heading) * 8, bz = car.z + Math.cos(car.heading) * 8;
     car = makeCar(bx, bz, car.heading, ground(bx, bz));
   }
-  const startQueue = createStartQueue({ at: car, enabled: deferStartAllowed(params), pieces, failed: (name, error) => reportError(`city part ${name}`, error) }); // (air-perf/start-queue.js; `await startQueue.here()`: the parts round the start, a piece at a time)
+  const startQueue = createStartQueue({ at: car, enabled: deferStartAllowed(params), pieces, failed: (name, error) => reportError(`part ${name}`, error) }); // (air-perf/start-queue.js; `await startQueue.here()`: the parts round the start, a piece at a time)
   // (load-time T2: the far districts' code is not in the start's script; a district built at the start loads it now)
   const lateCode = startQueue.code({
     'marina-restaurants': [LATE_SITES.chestnut, () => import('./marina-restaurants/index.js')],

@@ -86,7 +86,7 @@ The menu paints first. Then the whole game loads behind it, and the photo of the
 
 - **Long work goes in steps.** A part that takes more than 8 ms is a generator, `export function* thingSteps(...)` ([steps.mjs](./air-perf/steps.mjs)), and `main.js` runs it with `await pieces(thingSteps(...))`. After a `yield`, take a new shape builder: the lists of the old one are gone.
 - **A place far from the ten starts comes after the photo.** Give it a site in `LATE_SITES` and hand it to `startQueue.later(...)` ([start-queue.js](./air-perf/start-queue.js)).
-- **Before the press the game is silent.** It plays no sound, answers no key and asks no server. (Two reports go out all the same: the count of visitors, and a start that failed.) `whenAsked`, `whenThrough` and `whenStands` ([asked.mjs](./menu-starts/asked.mjs)) say when a part may begin.
+- **Before the press the game is silent.** It plays no sound, answers no key and asks no server. (What goes out all the same: the count of visitors with the first picture, a start that failed, and faults of the parts that are built, five at most.) `whenAsked`, `whenThrough` and `whenStands` ([asked.mjs](./menu-starts/asked.mjs)) say when a part may begin.
 - **The menu does not move.** What a part adds to the menu stays hidden until the press. Its styles for `#intro` leave the first page (`.choosing`) alone.
 - **Many new shaders?** Record the lists of graphics programs again with `node scripts/qa/waterfront/program-list.mjs <built site>`, then compare the joined ones with `node scripts/qa/waterfront/joined-programs.mjs`. An old list makes the start slower, not wrong.
 

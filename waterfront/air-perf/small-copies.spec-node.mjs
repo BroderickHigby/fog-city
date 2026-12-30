@@ -2,14 +2,15 @@
 // once for its whole file, and changes for it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BoxGeometry, Mesh, MeshStandardMaterial, PerspectiveCamera, Scene, Texture } from 'three';
+import { BoxGeometry, Mesh, MeshStandardMaterial, PerspectiveCamera, Scene, SRGBColorSpace, Texture } from 'three';
 import { phase } from './ready.js';
-import { imageSizeFromBytes, installTextureGate, uploadKey } from './texture-gate.js';
+import { imageSizeFromBytes, installTextureGate, PHONE_OPEN_MB, uploadKey } from './texture-gate.js';
 
 /** The first bytes of a PNG of this size: the stand-in decoder reads its size from them. */
 const png = (side) => { const b = new Uint8Array(32); b.set([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]); new DataView(b.buffer).setUint32(16, side); new DataView(b.buffer).setUint32(20, side); return new Blob([b], { type: 'image/png' }); };
 
-function openStreet(t, { playable = true, halve = false } = {}) {
+/** settings: the gate's. */
+function openStreet(t, { playable = true, ...settings } = {}) {
   for (const [obj, names] of [
     [globalThis, ['window', 'document', 'HTMLImageElement', 'ImageBitmap', 'createImageBitmap', 'requestAnimationFrame', '__fcBlobImages', '__fcTexSmall', '__fcFullLater']],
     [Texture.prototype, ['needsUpdate', '__fcTextureGate']],
@@ -18,7 +19,7 @@ function openStreet(t, { playable = true, halve = false } = {}) {
     t.after(() => { if (old) Object.defineProperty(obj, key, old); else delete obj[key]; });
   }
   const frames = [], asked = [], broken = new Set(), known = new WeakMap(), sizes = new Map(); // (sizes: texture -> every size that went up)
-  let clock = 0;
+  let clock = 0, decoding = 0, most = 0; // (MB of the files that are decoded at the same time, at their full size)
   t.mock.method(performance, 'now', () => clock);
   const Bitmap = class { constructor(w, h) { this.width = w; this.height = h; } close() { this.width = this.height = 0; } };
   Object.assign(globalThis, {
@@ -28,7 +29,10 @@ function openStreet(t, { playable = true, halve = false } = {}) {
     ImageBitmap: Bitmap,
     createImageBitmap: async (blob, o = {}) => {
       if (broken.has(blob)) throw new Error('the browser cannot decode it');
-      const [w, h] = imageSizeFromBytes(new Uint8Array(await blob.arrayBuffer()));
+      const [w, h] = imageSizeFromBytes(new Uint8Array(await blob.arrayBuffer())), MB = w * h * 4 / 1e6;
+      most = Math.max(most, decoding += MB);
+      for (let i = 0; i < 3; i++) await new Promise((done) => setImmediate(done));
+      decoding -= MB;
       return new Bitmap(o.resizeWidth ?? w, o.resizeHeight ?? h);
     },
     requestAnimationFrame: (callback) => frames.push(callback),
@@ -43,10 +47,11 @@ function openStreet(t, { playable = true, halve = false } = {}) {
   const scene = new Scene(), camera = new PerspectiveCamera(60, 2, 0.1, 9000);
   phase.view = { scene, camera };
   t.after(() => { delete phase.view; });
-  const stats = installTextureGate({ renderer: { renderBufferDirect() {}, initTexture }, evict: true, far: true, halve });
+  const stats = installTextureGate({ renderer: { renderBufferDirect() {}, initTexture }, evict: true, far: true, ...settings });
   for (const callback of frames.splice(0)) callback(clock);
   return {
     scene, camera, stats, asked, broken,
+    most: () => most,
     /** Every size of this texture that went to the graphics chip. */
     sizes: (texture) => sizes.get(texture) ?? [],
     /** A small copy. Its whole file comes `ms` after it was asked for. */
@@ -57,7 +62,7 @@ function openStreet(t, { playable = true, halve = false } = {}) {
       return blob;
     },
     /** As TextureLoader makes it: an <img> that keeps its file's bytes. */
-    picture(blob, side) { const texture = new Texture(new HTMLImageElement(side, blob)); texture.needsUpdate = true; return texture; },
+    picture(blob, side, colorSpace = '') { const texture = new Texture(new HTMLImageElement(side, blob)); texture.colorSpace = colorSpace; texture.needsUpdate = true; return texture; },
     /** The first draw of a texture that a shader reads through its own uniform. */
     draw: initTexture,
     async run(seconds) {
@@ -127,6 +132,17 @@ test('at Low the whole picture comes at half its size when it is a very large on
   scene.add(boxAt(wall, 30), boxAt(floor, 40));
   await run(12);
   assert.deepEqual([sizes(wall), sizes(floor)], [[512, 1024], [512, 1024]]);
+});
+
+test('a phone opens the whole picture at the size of its other pictures, and a few at the same time', async (t) => {
+  const { scene, copy, picture, sizes, run, most } = openStreet(t, { farM: 120, capPx: 512, dataPx: 256 });
+  const leaves = picture(copy('leaves', 512, 2048), 512, SRGBColorSpace), relief = picture(copy('relief', 512, 2048), 512), bark = picture(copy('bark', 256, 1024), 256, SRGBColorSpace);
+  const more = Array.from({ length: 12 }, (_, i) => picture(copy('more ' + i, 512, 2048), 512, SRGBColorSpace));
+  scene.add(...[leaves, relief, bark, ...more].map((map, i) => boxAt(map, 20 + i)));
+  await run(12);
+  assert.deepEqual([leaves, relief, bark].map(sizes), [[512, 512], [256, 256], [256, 512]]);
+  assert.deepEqual(new Set(more.map((map) => map.source.data.width)), new Set([512]));
+  assert.ok(most() <= PHONE_OPEN_MB, `${most().toFixed(0)} MB at the same time`);
 });
 
 test('a file that never comes leaves the copy on the wall', async (t) => {

@@ -23,7 +23,7 @@ export function chip() {
     TEXTURE0: 0x84c0, COLOR_ATTACHMENT0: 0x8ce0,
     createProgram: () => ({ ...thing('program'), shaders: [], first: null }), createShader: (kind) => ({ ...thing('shader'), type: kind, text: null }),
     shaderSource: (s, text) => { s.text = text; }, compileShader() {}, attachShader: (p, s) => { p.shaders.push(s); }, detachShader: (p, s) => { assert.ok(p.shaders.includes(s)); p.shaders = p.shaders.filter((one) => one !== s); },
-    bindAttribLocation: (p, place, name) => { p.first = name; }, linkProgram: (p) => { p.known = false; log.push(['link', p.shaders[1].text]); }, getProgramInfoLog: (p) => { question('a log'); return refused.has(p.shaders[1].text) ? 'too many words' : ''; }, getShaderInfoLog: () => '',
+    bindAttribLocation: (p, place, name) => { p.first = name; }, linkProgram: (p) => { p.known = false; log.push(['link', p.shaders[1].text]); }, getProgramInfoLog: (p) => { question('a log'); return refused.has(p.shaders[1].text) ? 'Fragment shader is not compiled.' : ''; }, getShaderInfoLog: (s) => (refused.has(s.text) ? 'too many words' : ''),
     getProgramParameter(p, what) { if (what === DONE) return linked.has(p.shaders[1].text); if (what === 'DELETE_STATUS') return Boolean(p.gone); assert.ok(!p.gone, 'this program is gone'); if (!p.known) question('a program'); p.known = true; return what === 'LINK_STATUS' ? !refused.has(p.shaders[1].text) : what === 'ACTIVE_UNIFORMS' ? uniforms(p).length : 0; },
     getActiveUniform: (p, i) => uniforms(p)[i],
     getUniformLocation: (p, name) => name, useProgram: (p) => { assert.ok(!p?.gone, 'this program is gone'); state.program = p; }, uniform1iv: (place, units) => { state.program[place] = units; },

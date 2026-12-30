@@ -49,7 +49,7 @@ const READS = 100;
 const SIZE = 4, NUMBERS = 4096, TRIANGLES = 4, DONE = 0x91b1, DEPTH = 0x8d00, STENCIL = 0x8d20, DEPTH_STENCIL = 0x821a;
 /** While the page builds the street, somebody comes by this often (ms), and between two long pieces of it (turn()). */
 export const EVERY_MS = 8;
-/** What the graphics process needs (ms): for the first draw of a program with a cost of 1 (load-time/program-list.mjs costOf), as a guess (it learns from
+/** What the graphics process needs (ms): for the first draw of a program with a cost of 1 (load-time/program-list.mjs COST), as a guess (it learns from
  *  them), and to take in the texts of one. */
 const DRAW_MS = 34, SEND_MS = 1;
 /** It may grow to this. */
@@ -103,7 +103,7 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
   }
   /** Its joined text is refused here. It goes to the browser again with its own two, the same program for whoever has it already. */
   function apart(row) {
-    if (stats.apart++ === 0) refused(stats.why = String(gl.getProgramInfoLog(row.program) || gl.getShaderInfoLog(row.shaders[1]) || 'no reason given').slice(0, 300));
+    if (stats.apart++ === 0) refused(stats.why = String(row.shaders.map((shader) => gl.getShaderInfoLog(shader)).filter(Boolean).join(' ') || gl.getProgramInfoLog(row.program) || 'no reason given').slice(0, 300));
     for (const shader of row.shaders.splice(0)) { gl.detachShader(row.program, shader); gl.deleteShader(shader); }
     [sent, linked, ready] = [sent, linked, ready].map((list) => list.filter((r) => r !== row));
     row.made = row.reads = null; row.cost = 1;
