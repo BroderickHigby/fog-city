@@ -27,6 +27,15 @@ test('a trainer: "Pedal to go" in place of the gas, and the D-pad gears while th
     'Pedal to go · LT Brake · RB Drift · A Boost · D-pad ↑ Harder · D-pad ↓ Easier · Y Get out');
 });
 
+test('the reset prompt: D-pad ↑ resets then, so the gears leave the row', () => {
+  assert.equal(text(barChips({ ...drive, trainer: true, gears: true, resetShown: true }, 'pad')), 'Pedal to go · LT Brake · RB Drift · A Boost · Y Get out');
+});
+
+test('jumped out of a rolling car: no Get in until it is slow enough to hop back in', () => {
+  assert.equal(text(barChips({ ...drive, onFoot: true, rolling: true }, 'pad')), 'Left stick Walk · A Jump · R3 Run');
+  assert.equal(text(barChips({ ...drive, onFoot: true, rolling: true }, 'keys')), 'WASD Walk · Space Jump · Shift Run');
+});
+
 test('a race: the rocket when armed, and no Get out', () => {
   assert.equal(text(barChips({ ...drive, race: true, rockets: true }, 'pad')), 'RT Gas · LT Brake · RB Drift · A Boost · X Rocket');
   assert.equal(text(barChips({ ...drive, race: true }, 'keys')), 'W Gas · S Brake · Space Drift · Shift Boost');
