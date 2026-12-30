@@ -100,9 +100,9 @@ export const scenario = {
       const booked = (v) => v.fare.phase === 'pickup' && v.fare.tripId !== trip, asked = [];
       const ask = async () => {
         const from = (await s.view()).car, before = await onScreen(s);
-        await askOnce(s); await s.pass(.4);
+        const pressed = await askOnce(s); await s.pass(.4);
         const after = await onScreen(s);
-        asked.push({ x: Math.round(from.x), z: Math.round(from.z), heading: +from.heading.toFixed(2), speed: +from.speed.toFixed(1), said: after.notice, before, after });
+        asked.push({ pressed, x: Math.round(from.x), z: Math.round(from.z), heading: +from.heading.toFixed(2), speed: +from.speed.toFixed(1), said: after.notice, before, after });
       };
       if (s.last.fare.phase !== 'pickup') await ask();
       const v = await s.until('a new booking', booked, { sim: 30 }).catch(async (e) => {
