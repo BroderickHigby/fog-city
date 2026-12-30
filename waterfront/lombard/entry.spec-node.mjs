@@ -6,6 +6,7 @@ import test from 'node:test';
 import { carBox, makeCar } from '../../src/sim/car.ts';
 import { boxBlocked } from '../../src/sim/collide.ts';
 import { circleHitsWall } from '../../src/sim/boundary.ts';
+import { makeFoot, stepFoot } from '../../src/sim/foot.ts';
 import { circleBlocked } from '../../src/sim/world.ts';
 import { advanceCab, DT } from '../journey.mjs';
 import { loadRaceCity } from '../race/field-table.mjs';
@@ -81,6 +82,24 @@ test('the entry from Hyde is as wide as the drawn mouth, and a person can walk t
       if (ok) ways++;
     }
     assert.ok(ways > 2, `no way on foot to the stairs at ${a}, from ${from}`);
+  }
+});
+
+// (Seen in the running game on 2026-12-30: whoever walked to the stairs stood still at the posts. A post was a cross, and its arms push a person straight back.)
+test('a person who walks toward a stairway gets past the posts, from anywhere on the walk in front of them', () => {
+  for (const [name, stair, out, from, to] of [['Hyde, north', STAIR_NORTH, 4.9, 3.5, BLOCK_U0 + 1], ['Hyde, south', STAIR_SOUTH, -4.9, 3.5, BLOCK_U0 + 1], ['Leavenworth, north', STAIR_NORTH, 3.4, LENGTH - 3, BLOCK_U1 - 1], ['Leavenworth, south', STAIR_SOUTH, -3.4, LENGTH - 3, BLOCK_U1 - 1]]) {
+    const goal = W(to, (stair[0] + stair[1]) / 2), far = out > 0 ? stair[1] : stair[0], stuck = []; let tries = 0;
+    for (let v = Math.min(out, far); v <= Math.max(out, far); v += .1) {
+      const [x, z] = W(from, v); let f = makeFoot(x, ground(x, z), z, site.headingOf(Math.sign(to - from), 0)), there = false;
+      // W held, and the look turned to the foot of the stairs, as a player does.
+      for (let t = 0; t < 6 / DT && !there; t++) {
+        const want = Math.atan2(goal[0] - f.x, f.z - goal[1]) - f.heading;
+        f = stepFoot(world, f, { throttle: 1, steer: Math.max(-1, Math.min(1, 4 * Math.atan2(Math.sin(want), Math.cos(want)))), brake: 0, actions: 0 }, [], []);
+        there = Math.hypot(goal[0] - f.x, goal[1] - f.z) < .4;
+      }
+      tries++; if (!there) stuck.push(`${v.toFixed(1)} at ${site.toUV(f.x, f.z).map((n) => n.toFixed(1))}`);
+    }
+    assert.ok(tries > 20 && !stuck.length, `${name}: ${stuck.length} of ${tries} ways end at a post, from ${stuck.slice(0, 5).join(' · ')}`);
   }
 });
 
