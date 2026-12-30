@@ -153,15 +153,20 @@ export function createTrainerMenu(options, api) {
     $('clips-note').textContent = state && !state.supported ? 'This browser cannot record MP4 clips. Chrome and Safari can.'
       : state?.slowed ? 'No more clips this time: recording slowed the game down.'
         : 'Clips of 30 seconds: race starts, finishes and the ride. Strava takes no video from other apps, so save or share them and add them to the ride in the Strava app.';
-    $('clips-list').replaceChildren(...(clips?.list() ?? []).map((c) => {
+    const list = clips?.list() ?? [], share = list.length > 0 && clips.canShare();
+    const rows = list.map((c) => [`${c.label} · ${c.mb} MB`, ['Save', () => clips.save(c.id)], share && ['Share', () => clips.share(c.id)], ['Delete', () => clips.remove(c.id)]]);
+    if (rows.length > 1) rows.unshift([`${rows.length} clips`, ['Save all', () => clips.save()], share && ['Share all', () => clips.share()]]);
+    $('clips-list').replaceChildren(...rows.map(([name, ...buttons]) => {
       const li = document.createElement('li');
-      li.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:3px 0';
+      li.style.cssText = 'display:flex;gap:8px;align-items:center;margin:4px 0';
       const text = document.createElement('span');
-      text.textContent = `${c.label} · ${c.mb} MB`;
+      text.style.cssText = 'flex:1;min-width:0';
+      text.textContent = name;
       li.append(text);
-      for (const [label, fn] of [['Save', () => clips.save(c.id)], ...(clips.canShare() ? [['Share', () => clips.share(c.id)]] : []), ['Delete', () => clips.remove(c.id)]]) {
+      for (const [label, fn] of buttons.filter(Boolean)) {
         const b = document.createElement('button');
-        b.type = 'button'; b.className = 'quiet'; b.textContent = label;
+        b.type = 'button'; b.textContent = label;
+        b.style.cssText = 'width:auto;flex:none';
         b.addEventListener('click', fn);
         li.append(b);
       }

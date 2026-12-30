@@ -1,4 +1,4 @@
-// Short clips of a trainer ride, for the rider's Strava (issue: plan.mjs says when). The picture on the screen is copied into a
+// Short clips of a trainer ride, for the rider's Strava (issue 906; plan.mjs says when). The picture on the screen is copied into a
 // small canvas right after it is drawn, 30 times a second, and the browser's own video encoder makes an MP4 of it.
 // Strava takes no video from other apps, so the clips stay in this browser (IndexedDB) until the rider saves or shares them.
 import { CLIP, clipFile, clipLabel, createPace, createPlan, crop } from './plan.mjs';
@@ -92,17 +92,20 @@ export function createClips({ force = false, onChange = () => {}, notice = () =>
     stop: end,
     list: () => list.map((c) => ({ id: c.id, label: clipLabel(c), mb: Math.max(1, Math.round(c.blob.size / 1e6)), url: () => URL.createObjectURL(c.blob) })),
     state: () => ({ supported: Boolean(type), recording: take?.why ?? null, slowed: pace.off() }),
-    save(id) {
-      const c = list.find((it) => it.id === id);
-      if (!c) return;
-      const a = document.createElement('a'), url = URL.createObjectURL(c.blob);
-      a.href = url; a.download = clipFile(c); a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    /** Save one clip as a file, or all of them (no id). */
+    async save(id) {
+      for (const c of list.filter((it) => !id || it.id === id)) {
+        const a = document.createElement('a'), url = URL.createObjectURL(c.blob);
+        a.href = url; a.download = clipFile(c); a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        await new Promise((r) => setTimeout(r, 400)); // (a browser drops downloads that start together)
+      }
     },
     canShare: () => { try { return navigator.canShare?.({ files: [new File([''], 'a.mp4', { type: 'video/mp4' })] }) === true; } catch { return false; } },
+    /** Hand one clip, or all of them (no id), to the phone's or the Mac's share sheet. */
     share(id) {
-      const c = list.find((it) => it.id === id);
-      return c && navigator.share({ files: [new File([c.blob], clipFile(c), { type: 'video/mp4' })] }).catch(() => {}); // (closed without sharing)
+      const files = list.filter((it) => !id || it.id === id).map((c) => new File([c.blob], clipFile(c), { type: 'video/mp4' }));
+      return files.length ? navigator.share({ files }).catch(() => {}) : null; // (closed without sharing)
     },
     async remove(id) { await store.remove(id); await load(); },
   };
