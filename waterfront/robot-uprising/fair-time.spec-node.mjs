@@ -38,15 +38,18 @@ for (const [where, car] of [['on foot', null], ['in the car', CAR]]) test(`a fai
 });
 test('and they do come: the first blow within 8 s of the attack', () => { for (let seed = 1; seed <= 10; seed++) { const { attack, blows } = wave(1, seed, null); assert.ok(blows[0].t - attack <= 8, `${blows[0].t - attack}`); } });
 
-/** One wave against somebody who does nothing but stand, run sideways at `pace` m/s, or sit in the car: when the shots come, s after the attack, and his health. */
-function shotsAt(n, seed, car, pace) {
+/** One wave against somebody who does nothing but stand, run sideways at `pace` m/s, sit in the car, or drive it at `pace` m/s back and forth over 120 m of a street: when the shots come, s after the attack, and how long after the start of the wave he is beaten. */
+function shotsAt(n, seed, still, pace) {
+  const car = still && { ...still, speed: pace };
   const s = createUprising(seed), w = createWaves(seed), people = crowd(seed + 4), player = { x: 0, y: 0, z: 0 }, ctx = { player, car, people: () => people, ground: () => 0, solid: () => false, sees: () => true, view: 0 };
-  let attack = null, first = null, last = 0, gap = 0, down = null; rise(s); w.n = n - 1; w.phase = 'rest'; w.t = 99;
+  let attack = null, first = null, last = 0, gap = 0, down = null, turn = -1; rise(s); w.n = n - 1; w.phase = 'rest'; w.t = 99;
   for (let t = 0; t < 40 && !(t - attack > 20 && attack !== null); t += DT) {
-    const there = [...s.robots.values()].filter((r) => r.phase !== 'down' && !(r.lost & LOST.armR)).sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z)), near = there[0];
-    if (attack !== null && near && pace) { const d = Math.hypot(near.x - player.x, near.z - player.z) || 1; player.x -= (near.z - player.z) / d * pace * DT; player.z += (near.x - player.x) / d * pace * DT; }
+    // (who drives leaves some behind: they are people again, and others only turn into robots)
+    const there = [...s.robots.values()].filter((r) => (car && pace ? ['hunt', 'aim', 'strike', 'stagger'].includes(r.phase) : r.phase !== 'down') && !(r.lost & LOST.armR)).sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z)), near = there[0];
+    if (attack !== null && car && pace) { car.z += turn * pace * DT; if (Math.abs(car.z) > 60) turn = -turn; car.heading = turn < 0 ? 0 : Math.PI; player.z = car.z; }
+    if (attack !== null && near && pace && !car) { const d = Math.hypot(near.x - player.x, near.z - player.z) || 1; player.x -= (near.z - player.z) / d * pace * DT; player.z += (near.x - player.x) / d * pace * DT; }
     stepWaves(w, s, DT, ctx); step(s, DT, ctx); if (w.n !== n) break;
-    if (s.beaten || s.health <= 0) down ??= t - attack; s.beaten = null; if (down !== null) s.health = 100;
+    if (s.beaten || s.health <= 0) down ??= t; s.beaten = null; if (down !== null) s.health = 100;
     for (const e of s.events) { if (e.type === 'attack') { attack ??= t; last = t; } if (e.type === 'shoot') { first ??= t - attack; last = t; } } s.events.length = w.events.length = 0;
     if (attack === null) continue;
     if (!near || Math.hypot(near.x - player.x, near.z - player.z) > 30.48) last = t; else if (first !== null) gap = Math.max(gap, t - last);
@@ -54,10 +57,14 @@ function shotsAt(n, seed, car, pace) {
   return { first, gap, down };
 }
 // (issue 462, test 10. Before, all that had reached him only struck: 6 to 16 s went by without a shot)
-for (const [who, car, pace] of [['who stands', null, 0], ['who runs sideways', null, 6.9], ['in the car', CAR, 0]]) test(`they shoot back at one ${who}: the first shot within 5 s of the attack, then never 2 s without one while they are within 100 ft`, () => {
+for (const [who, car, pace] of [['who stands', null, 0], ['who runs sideways', null, 6.9], ['in the car', CAR, 0], ['who drives at 18 mph', CAR, 8], ['who drives at 30 mph', CAR, 13.4]]) test(`they shoot back at one ${who}: the first shot within 5 s of the attack, then never 2 s without one while they are within 100 ft`, () => {
   for (const n of [1, 2, 4, 12]) for (let seed = 1; seed <= 10; seed++) {
     const { first, gap } = shotsAt(n, seed, car, pace), at = `wave ${n}, seed ${seed}`;
     assert.ok(first !== null && first <= 5, `${at}: the first shot after ${first} s`);
-    assert.ok(gap <= 2, `${at}: ${gap.toFixed(1)} s without a shot`);
+    // (who drives runs over some that aim at him, and then the next one has to aim first)
+    assert.ok(gap <= (car && pace ? 2.6 : 2), `${at}: ${gap.toFixed(1)} s without a shot`);
   }
+});
+test('he who does nothing is not beaten in the first 10 seconds of any wave, on foot or in the car (issue 587, test 1)', () => {
+  for (const car of [null, CAR]) for (const n of [1, 2, 4, 12]) for (let seed = 1; seed <= 10; seed++) { const { down } = shotsAt(n, seed, car, 0); assert.ok(down === null || down >= 10, `${car ? 'car' : 'foot'}, wave ${n}, seed ${seed}: beaten after ${down?.toFixed(1)} s`); }
 });

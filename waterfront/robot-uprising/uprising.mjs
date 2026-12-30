@@ -248,7 +248,7 @@ function queue(s, all, player) {
 /** Whether a robot still waits for its turn to run. Its turn is worked out once, from how long its way takes. */
 function held(s, r, gap, car) {
   if (!s.paced) return false;
-  if (car && Math.abs(car.speed) > 6) { r.go = s.t; return false; } // (a car that drives off is run after at once)
+  if (car && Math.abs(car.speed) > 6) { r.go = Math.min(r.go ?? s.t, s.t); return false; } // (a car that drives off is run after at once; `go` stays the moment it set off)
   if (r.go === undefined) {
     const slow = car ? TUNE.carSlow : TUNE.slow, fast = car ? TUNE.carFast : TUNE.fast, way = gap / (slow + (fast - slow) * r.pace) + .35, each = Math.max(TUNE.least, TUNE.turnOf - .03 * s.robots.size / 3);
     const there = Math.max(s.t + Math.max(TUNE.fair, way), s.lastIn + each); s.lastIn = there; r.go = there - way;
@@ -292,13 +292,13 @@ export function step(s, dt, ctx) {
   let striking = 0, aiming = 0;
   for (const r of all) { if (r.phase === 'strike') striking++; if (r.phase === 'aim') aiming++; }
   // (nobody has shot for a moment: one does. Not one that still runs to him: one that waits for its turn, or one that has struck him (they only struck
-  // then, before), or one that he outruns; the farthest off of them, so the blows go on. It aims as long as ever)
+  // then, before), or one that he outruns, and of those that run after a moving car any; the farthest off of them, so the blows go on. It aims as long as ever)
   if (s.on && !quiet && !aiming && s.t - s.shotAt > TUNE.lull && (!car || Math.abs(car.speed) < 22)) {
-    let gunner = null, far = 0;
+    let gunner = null, far = 0; const chase = car && Math.abs(car.speed) > 6;
     for (const r of all) {
       if (r.phase !== 'hunt' || r.lost & LOST.armR || (r.raid && r.gone) || r.blind > s.t) continue;
       const d = Math.hypot(player.x - r.x, player.z - r.z); if (d <= far || d > TUNE.shootTo) continue;
-      if ((s.paced && s.t < r.go) || ((r.struck || s.t - r.go > TUNE.late) && d < TUNE.shootFrom)) { gunner = r; far = d; }
+      if (chase || (s.paced && s.t < r.go) || ((r.struck || s.t - r.go > TUNE.late) && d < TUNE.shootFrom)) { gunner = r; far = d; }
     }
     if (gunner && ctx.sees?.({ x: gunner.x, y: gunner.y + 1.3, z: gunner.z }, { x: player.x, y: player.y + 1, z: player.z }) === false) gunner.blind = s.t + .5;
     else if (gunner) { gunner.phase = 'aim'; gunner.t = 0; gunner.fired = 0; gunner.salvo = far > TUNE.shootFrom ? TUNE.shots : 1; aiming++; s.events.push({ type: 'aim', robot: gunner }); }
