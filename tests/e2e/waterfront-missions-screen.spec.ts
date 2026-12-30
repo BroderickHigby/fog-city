@@ -126,6 +126,32 @@ test("in a race on a computer the line with the prizes and the rocket box stand 
   expect(errors).toEqual([]);
 });
 
+// (the row of controls at the bottom and the line with the prizes come from two changes: together they must leave each other room)
+test("in a race on a computer the row of controls, the line with the prizes, the rocket box and the speed cover nothing of each other", async ({ page }) => {
+  const errors = await open(page);
+  await page.evaluate(async () => {
+    const { createRocketHud } = await import("/waterfront/race/rockets/hud.js" as string), { createControlBar } = await import("/waterfront/control-hints/bar.js" as string), w = window as any;
+    w.__rockets = createRocketHud(); w.__rockets.show(true); w.__rockets.update({ rounds: 8, most: 8, reload: 0 }, true); w.__rockets.health(100);
+    w.__bar = createControlBar({ parent: document.getElementById("race-count")?.parentElement ?? document.body });
+    const notice = document.getElementById("notice")!;
+    notice.hidden = false; notice.textContent = "Level 9 · 1st $3,000 · 2nd $500 · 3rd $200 · 4th or worse you pay";
+  });
+  for (const [width, height] of [[1280, 720], [1000, 620], [1440, 900], [1512, 982], [1728, 1117], [1920, 1080]] as const) {
+    await page.setViewportSize({ width, height });
+    for (const device of ["pad", "keys"]) {
+      const wrong = await page.evaluate((device) => {
+        (window as any).__bar.update({ show: true, race: true, rockets: true }, device);
+        const boxes = ["#control-bar", "#notice", "#race-rockets", "#meter", "#map"].map((q) => ({ q, node: document.querySelector(q)! })).filter(({ node }) => node?.checkVisibility()).map(({ q, node }) => ({ q, b: node.getBoundingClientRect() }));
+        const wrong = boxes.flatMap(({ q, b }, i) => boxes.slice(i + 1).filter(({ b: c }) => b.left < c.right - 1 && c.left < b.right - 1 && b.top < c.bottom - 1 && c.top < b.bottom - 1).map((other) => `${other.q} on ${q}`));
+        for (const { q, b } of boxes) if (b.left < 0 || b.right > innerWidth || b.bottom > innerHeight) wrong.push(`${q} at ${[b.left, b.top, b.right, b.bottom].map(Math.round).join(" ")}`);
+        return boxes.length === 5 ? wrong : ["only " + boxes.map((k) => k.q).join(" ")];
+      }, device);
+      expect(wrong, `${width} x ${height}, ${device}`).toEqual([]);
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
 test.describe("phones", () => {
   test.use({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
   test("a mission's cards on seven phones: in the safe part of the screen, nothing cut off, on none of the controls", async ({ page }) => {
