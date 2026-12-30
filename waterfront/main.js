@@ -1051,14 +1051,7 @@ async function start() {
   const publicArt = createPublicArt(scene,{world,quality,shadows:!low,include:[],loopGround:sculptureGround});
   await pause();
   let harbor = null, marinaLandmarks = null;
-  startQueue.later('harbor', LATE_SITES.harbor, (m) => m.harborSteps(scene, {
-    world,
-    surveyedFuelDock:true,
-    ground: harborGrade.drawnGround,
-    roads,
-    waterY: sky.waterY,
-    quality: low ? 'low' : 'high',
-  }), r => {
+  startQueue.later('harbor', LATE_SITES.harbor, (m) => m.harborSteps(scene, { waterY: sky.waterY, quality: low ? 'low' : 'high' }), r => {
     harbor = r;
     startQueue.later('marina-landmarks', LATE_SITES.fortMason, (m) => m.marinaLandmarksSteps(scene, { cars: parkedLevel() > 0,
       groceryName: 'Safeway',

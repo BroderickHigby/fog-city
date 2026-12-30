@@ -11,24 +11,17 @@
 //  - a gangway only from a kept walkway up to drawn land.
 // Coordinates: metres, +x east, +z south (north is -z), y up; headings are compass bearings
 // (radians clockwise from north). The water plane is y = waterY (0 in Fog City).
+//
+// The game does not run this: it is 0.85 s of work and some 450 MB of short-lived data, in the middle of a drive.
+// make-placed.mjs runs it once and writes the result to placed.mjs, which the game reads (placed-plan.mjs).
 import { TRACED } from './traced.mjs';
 import { GANGWAYS, BREAKWATERS, PHOTO } from './layout.mjs';
 import { harborSurfaces } from '../harbor-grade/grade.mjs';
 import { meshGroundHeight, groundWater } from '../../src/sim/world.ts';
-import { runSteps } from '../air-perf/steps.mjs';
+import { DECK_TOP, FINGER_TOP, DECK_CLEARANCE, HULL_MARGIN, STREET_MARGIN, PILE_TOP, CANVAS_COLORS, rectCorners } from './parts.mjs';
 
-/** Floating deck top above the water, metres (concrete marina floats ride about 0.4 m high). */
-export const DECK_TOP = 0.42;
-/** Arms (fingers) sit a little lower than the walkways they hang from. */
-export const FINGER_TOP = 0.38;
-/** A deck must float at least this far above the drawn ground under it. */
-export const DECK_CLEARANCE = 0.14;
-/** Hull clearance to drawn land, metres. */
-export const HULL_MARGIN = 0.6;
-/** Hull clearance to a street's edge, metres. */
-export const STREET_MARGIN = 6;
-/** Guide piles stand this high above the water. */
-export const PILE_TOP = 3.4;
+export { DECK_TOP, FINGER_TOP, DECK_CLEARANCE, HULL_MARGIN, STREET_MARGIN, PILE_TOP, HULL_COLORS, CANVAS_COLORS, rectCorners } from './parts.mjs';
+
 /**
  * The game's bank is traced from a coarser shore than the photo, and along a sea wall its toe can
  * reach under a photographed row. Such a row (walkway, arms and hulls together) may move up to
@@ -45,18 +38,6 @@ export function hash01(s) {
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995); h ^= h >>> 15;
   return (h >>> 0) / 4294967296;
-}
-
-/** Corners [[x, z] x4] of a rectangle centred at (x, z), long axis along `heading`. */
-export function rectCorners(x, z, heading, length, width) {
-  const fx = Math.sin(heading), fz = -Math.cos(heading), rx = -fz, rz = fx;
-  const l = length / 2, w = width / 2;
-  return [
-    [x + fx * l + rx * w, z + fz * l + rz * w],
-    [x + fx * l - rx * w, z + fz * l - rz * w],
-    [x - fx * l - rx * w, z - fz * l - rz * w],
-    [x - fx * l + rx * w, z - fz * l + rz * w],
-  ];
 }
 
 /** Separating-axis overlap of two convex quads, with an extra gap. */
@@ -163,10 +144,8 @@ export function streetClearance(streets, x, z) {
   return Math.min(best, Infinity) === Infinity ? STREET_CELL - streets.reach : best;
 }
 
-// Hull colours (paint) and canvas (sail covers, dodgers, bimini tops): plain marine colours, no marks.
-export const HULL_COLORS = [0xf2f1ec, 0xf4f3ef, 0xeeede6, 0xf0efe9, 0xe9e6db, 0x1d2b45, 0x22392f, 0x7a1f22, 0xd8cfb4, 0x2b2d31, 0x3b5b7a];
+/** How often each hull colour comes (HULL_COLORS). */
 const HULL_WEIGHTS = [26, 22, 18, 14, 6, 4, 3, 2, 2, 2, 1];
-export const CANVAS_COLORS = [0x1e3554, 0x24496b, 0x2d3b4c, 0x6b5a3e, 0x6b2a2e, 0x2c4a3a, 0x8a8f94, 0x14202e];
 function pickWeighted(u, weights) {
   const total = weights.reduce((a, b) => a + b, 0);
   let acc = 0;
@@ -212,9 +191,7 @@ function hullPose(d, path, hw, side, b, i) {
  *   waterY - the drawn water plane (0)
  *   traced - the traced layout (default: traced.mjs)
  */
-export const planHarbor = (options) => runSteps(planHarborSteps(options));
-/** The same in steps (air-perf/steps.mjs): a row of berths, or a side of one, each. */
-export function* planHarborSteps({ world, ground = null, roads = null, waterY = 0, traced = TRACED, surveyedFuelDock = false } = {}) {
+export function planHarbor({ world, ground = null, roads = null, waterY = 0, traced = TRACED, surveyedFuelDock = false } = {}) {
   if (!world && !ground) throw TypeError('planHarbor needs a world or a ground function');
   const groundAt = ground ?? (world.harborGrade ? harborSurfaces(world.harborGrade.model, world).drawnGround : (x, z) => meshGroundHeight(world, x, z));
   const maskWet = world ? (x, z) => groundWater(world, x, z) : () => true;
@@ -233,14 +210,12 @@ export function* planHarborSteps({ world, ground = null, roads = null, waterY = 
   // 0. Rows along a sea wall: the smallest move off the wall that keeps their hulls afloat.
   const lines = new Map();
   for (const d of rows) {
-    yield;
     let line = d.line;
     if (d.nudge && d.sides.length) {
       const [ax, az] = d.line[0], [bx, bz] = d.line.at(-1), len = Math.hypot(bx - ax, bz - az);
       const s = d.nudge === 'left' ? 1 : -1, nx = (s * (bz - az)) / len, nz = (s * -(bx - ax)) / len;
       let best = -1, bestShift = 0;
       for (let k = 0; k * 0.25 <= MAX_NUDGE + 1e-9; k++) {
-        yield;
         const shift = k * 0.25, moved = d.line.map(([x, z]) => [x + nx * shift, z + nz * shift]);
         const path = pathFrame(moved), hw = d.width / 2;
         let afloat = 0;
@@ -258,7 +233,6 @@ export function* planHarborSteps({ world, ground = null, roads = null, waterY = 
   // 1. Walkways, trimmed to where they float.
   const paths = new Map();
   for (const d of rows) {
-    yield;
     stats.traced.docks++;
     const path = pathFrame(lines.get(d.id)), hw = d.width / 2;
     paths.set(d.id, { path, hw, dock: d });
@@ -305,7 +279,6 @@ export function* planHarborSteps({ world, ground = null, roads = null, waterY = 
   for (const d of rows) {
     const { path, hw } = paths.get(d.id);
     for (const side of d.sides) {
-      yield;
       const sign = side.side === 'left' ? 1 : -1;
       side.boats.forEach((b, i) => {
         stats.traced.boats++;
@@ -326,7 +299,6 @@ export function* planHarborSteps({ world, ground = null, roads = null, waterY = 
   for (const d of rows) {
     const { path, hw } = paths.get(d.id);
     for (const side of d.sides) {
-      yield;
       if (side.mode === 'tie') continue;
       const sign = side.side === 'left' ? 1 : -1, fw = side.fingerWidth ?? 1;
       side.fingers.forEach((t, i) => {
@@ -358,7 +330,6 @@ export function* planHarborSteps({ world, ground = null, roads = null, waterY = 
 
   // A trimmed finger may no longer reach its berth. Keep boats with a nearby tie-up.
   for (let i = boats.length - 1; i >= 0; i--) {
-    if (i % 40 === 0) yield;
     const b = boats[i];
     const tieUp = rectCorners(b.x, b.z, b.heading, b.length + 3.2, b.beam + 3.2);
     if (decks.some(d => d.dock === b.dock && Math.hypot(b.x - d.x, b.z - d.z) < b.length + d.length / 2 && quadsOverlap(tieUp, d.corners))) continue;
@@ -368,7 +339,6 @@ export function* planHarborSteps({ world, ground = null, roads = null, waterY = 
 
   // 4. Guide piles along each kept walkway, alternating sides, every 13 m.
   for (const d of rows) {
-    yield;
     const { path, hw, runs = [] } = paths.get(d.id);
     for (const [t0, t1] of runs) {
       let k = 0;
@@ -384,7 +354,6 @@ export function* planHarborSteps({ world, ground = null, roads = null, waterY = 
 
   // 5. Gangways: from a kept walkway up to drawn land.
   for (const g of GANGWAYS) {
-    yield;
     const p = paths.get(g.dock);
     if (!p) continue;
     // The foot sits on the walkway's edge nearest the photographed foot (after any nudge).
