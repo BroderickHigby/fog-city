@@ -117,7 +117,8 @@ const slots = {
 
 const written = new Set(); // fields with a list of their own that restLevels may let go
 function ownHeights() {
-  if (!sources.has(this)) { this.ownHeights = undefined; this.heights = this.heights.slice(); return; } // (a copy, { ...field })
+  // (a copy, { ...field }, reads the shared list as a plain one, also when stillLevel has marked it)
+  if (!Object.getOwnPropertyDescriptor(this, 'heights').get) { this.ownHeights = undefined; this.heights = this.heights.slice(); return; }
   if (this.own !== null) return;
   if (this.changes === null) { this.own = levelOf(this).heights.slice(); written.add(this); } else writeAgain(this);
   this.asked = true;
