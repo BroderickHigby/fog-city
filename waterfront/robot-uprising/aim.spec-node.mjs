@@ -48,3 +48,20 @@ test('a small push is fine, a full push turns round in a second and a half at mo
   const turned = (push, seconds) => { const a = make(), pad = { axes: [0, 0, push, 0], buttons: [] }; let sum = 0, last = 0; for (let i = 0; i < seconds * 60; i++) { a.step(DT, pad); sum += wrap(a.aim.yaw - last); last = a.aim.yaw; } return sum; };
   assert.ok(turned(1, 1.5) >= Math.PI, `${turned(1, 1.5)}`); assert.ok(turned(.3, 1) < .3 && turned(.3, 1) > .02, `${turned(.3, 1)}`);
 });
+/** The page's own button of the mouse, and a gun that hangs in the hand. */
+function mouse(about) {
+  const on = {}, doc = { addEventListener: (k, f) => { on[k] = f; }, removeEventListener() {}, pointerLockElement: null }, canvas = { ownerDocument: doc }, it = { armed: false, about };
+  const a = createAim(canvas, { armed: () => it.armed, ready: () => !it.armed, now: () => it.about, playing: () => true });
+  return Object.assign(it, { a, down: (at) => on.pointerdown({ button: 0, target: canvas, clientX: 5, clientY: 5, timeStamp: at }), up: (at) => on.pointerup({ button: 0, clientX: 5, clientY: 5, timeStamp: at }) });
+}
+test('among robots the press itself raises the hanging gun and fires until the button is let go; in peace only a short click raises it (issue 469)', () => {
+  const m = mouse(true); m.down(0); assert.equal(m.a.click(), true, 'raised at the press');
+  m.armed = true; m.a.set(1); m.a.raised(); assert.equal(m.a.aim.button, true, 'and the held button is the trigger'); assert.equal(m.a.click(), false, 'once');
+  m.up(3000); assert.equal(m.a.aim.button, false, 'let go: it stops'); assert.equal(m.a.click(), false);
+  // (he holds the button to look round, and then robots come: his next press raises the gun, not this one)
+  const later = mouse(false); later.down(0); assert.equal(later.a.click(), false, 'in peace a held button turns the camera'); later.about = true; assert.equal(later.a.click(), false);
+  const peace = mouse(false); peace.down(0); peace.up(900); assert.equal(peace.a.click(), false, 'long: the camera'); peace.down(1000); peace.up(1100); assert.equal(peace.a.click(), true, 'short: the gun');
+  peace.armed = true; peace.a.set(1); peace.a.raised(); assert.equal(peace.a.aim.button, false, 'that click fires nothing');
+  // (a press that began with the gun up, and the gun is put away under it: it raises nothing)
+  const away = mouse(true); away.armed = true; away.down(0); away.armed = false; assert.equal(away.a.click(), false);
+});
