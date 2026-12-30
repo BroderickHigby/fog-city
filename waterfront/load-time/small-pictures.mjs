@@ -32,12 +32,6 @@ export function readPictures(buffer) {
 }
 
 /**
- * May this page wear the copy of this picture? A phone asks for the pictures of its walls and windows themselves (smaller ones), and the photo
- * waits for them. The others came last of all files there: until then the street trees stood bare, and every lawn and hill was pale.
- */
-export const wearsCopy = (key, { handheld = false } = {}) => !handheld || !key.startsWith('textures/facades/');
-
-/**
  * `keys`: what the file holds (policy.mjs assetKey). `load()`: the file's bytes, asked for with the first picture.
  * `on(key)`: may its copy be used now?
  */
