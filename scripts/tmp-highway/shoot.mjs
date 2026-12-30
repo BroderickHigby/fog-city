@@ -12,6 +12,7 @@ p.setDefaultTimeout(1500000);
 p.on('pageerror', e => console.log('ERR', e.message.slice(0, 300)));
 p.on('console', m => { if (m.type() === 'error') console.log('con', m.text().slice(0, 300)); });
 await p.addInitScript(() => { let s = 12345; Math.random = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); });
+await p.route('**/mp/quick*', (r) => r.abort()); // (alone: no lobby)
 const t0 = Date.now(), T = () => ((Date.now() - t0) / 1000).toFixed(0) + 's';
 await p.goto(`${opt.url ?? 'http://127.0.0.1:5199/waterfront/'}?perf=1&view=${opt.view ?? 'ferry'}&weather=clear&quality=${opt.q ?? 'high'}${opt.extra ? '&' + opt.extra : ''}`);
 p.on("console", m => { if (m.text().includes("ReferenceError")) { console.log("STOP", m.text().slice(0, 300)); process.exit(4); } });
