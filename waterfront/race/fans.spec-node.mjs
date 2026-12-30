@@ -101,3 +101,16 @@ test('at the start line no two fans within 10 m wear the same body, and nobody s
     assert.ok(d > 10 || a.body !== b.body, 'the same person twice, ' + d.toFixed(1) + ' m apart at ' + a.s);
   }
 });
+
+test('no fan holds both arms straight out in front, hands apart (they read as zombies, #834)', () => {
+  // A hand is "out in front" 30 cm or more ahead of its shoulder at chest height, and on its own side of the body
+  // (a clap brings the hands in to each other). Both at once for most of a few seconds is the zombie walk's arms.
+  const d = bodyDims(characterFor(0)), ahead = (h, s) => h && h.c[2] <= -.3 && h.c[1] > -.4 && h.c[1] < .15 && s * h.c[0] >= 0;
+  const zombies = new Map();
+  for (const f of fans) {
+    let n = 0, all = 0;
+    for (let t = 0; t < 4; t += .25, all++) { const p = fanPose(f, d, t, { x: f.x + 20, z: f.z }); if (ahead(p.handL, -1) && ahead(p.handR, 1)) n++; }
+    if (n > all / 2) zombies.set(f.action, (zombies.get(f.action) ?? 0) + 1);
+  }
+  assert.deepEqual(Object.fromEntries(zombies), {});
+});

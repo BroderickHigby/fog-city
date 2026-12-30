@@ -72,7 +72,8 @@ export function planFans(course, segments, blocked) {
         const heading = route.at(s).heading - side * (Math.PI / 2 + .32 + rand(seed, 5) * .51);
         const u = rand(seed, 6);
         const action = u < .31 ? 'wave' : u < .53 ? 'cheer' : u < .74 ? 'clap'
-          : u < .86 ? 'airGuitar' : u < .94 ? 'robot' : 'raiseRoof';
+          // (no robot dance: its arms held out in front, hands hanging, read as zombies along the course)
+          : u < .86 ? 'airGuitar' : u < .94 ? 'point' : 'raiseRoof';
         fans.push({ x, y, z, s, heading, side, seed, action, sign: null });
       }
       cursor += len;
