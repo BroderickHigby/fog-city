@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BOOST, createBoost, stepBoost, gainBoost, firing, pipsReady, createLaunch, stepLaunch, LAUNCH, inSlipstream, nearMisses, boxGap } from './boost.mjs';
+import { catchUpUnits, cellLine, CATCH_UP } from './boost.mjs';
 
 const dt = 1 / 60;
 /** Steps the meter with a press pattern; returns the thrust per tick and the final meter. */
@@ -129,4 +130,18 @@ test('near misses: a vehicle passed under 0.9 m at speed counts once in 4 s; a t
   assert.deepEqual(nearMisses(car, [{ ...parked, x: 3.5 }], new Map(), 100).keys, [], 'more than 0.9 m');
   assert.deepEqual(nearMisses({ ...car, sinceContact: 10 }, [parked], new Map(), 100).keys, [], 'right after a contact');
   assert.deepEqual(nearMisses(car, [{ ...parked, z: -8 }], new Map(), 100).keys, [], 'still ahead of the nose');
+});
+
+test('the comeback (issue 853): a blue cell is worth more the further the player trails the leader, one more bottle at most', () => {
+  assert.equal(catchUpUnits(0), 25);
+  assert.equal(catchUpUnits(-50), 25); // ahead of the field
+  assert.equal(catchUpUnits(CATCH_UP.from), 25);
+  assert.equal(catchUpUnits(180), 40); // half way, to a step of 5
+  assert.equal(catchUpUnits(CATCH_UP.full), 50);
+  assert.equal(catchUpUnits(2000), 50);
+  assert.equal(catchUpUnits(NaN), 25);
+  let last = 0;
+  for (let m = 0; m <= 1000; m += 5) { const u = catchUpUnits(m); assert.ok(u >= last && u % 5 === 0 && u <= 2 * BOOST.pip, String(m)); last = u; }
+  assert.equal(cellLine(25), 'NOS +25');
+  assert.equal(cellLine(40), 'NOS +40 · catch-up');
 });
