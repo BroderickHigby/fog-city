@@ -17,6 +17,7 @@ import { createScrub } from './scrub.js';
 import { buildWelcome } from './welcome.js';
 import { createFinishClock, createFinishCard } from './finish.mjs';
 import { createDeckCars } from './deck-cars.js';
+import { cityReturn } from './city-return.mjs';
 
 /** The scanned grass the Marin landforms use (CC0), for the ground up close. */
 const SCRUB = new URL('../art/land-scrub.webp', import.meta.url).href, ROCK = new URL('../art/land-rock.webp', import.meta.url).href;
@@ -148,8 +149,12 @@ export function attachHawkHill(ctx) {
   /** Off the bike and into the car, on the city's road by the Welcome Center where the ride began. */
   function backToCity() {
     ctx.trainer?.setBike?.(false);
-    const p = kit.route.points[0];
-    act.travel?.(p[0], p[1]);
+    // (a straight, clear lane near the Welcome Center, facing along it: city-return.mjs; the nearest lane otherwise)
+    const p = kit.route.points[0], g = ctx.geography;
+    const pose = g?.roads && g.world && ctx.ground ? cityReturn({ x: p[0], z: p[1] }, g.roads, g.world, ctx.ground, ctx.standing ?? (() => [])) : null;
+    hook.cityReturn = pose;
+    if (pose) act.place({ x: pose.x, z: pose.z, heading: pose.heading });
+    else act.travel?.(p[0], p[1]);
   }
   // the people at the top: made once a rider comes within PEOPLE_M of the finish, drawn only while that near
   let making = null;
