@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { createFrameSummary, seeRaceFrame, frameSummary, FEWEST_FRAMES, LONGEST_FRAME_S } from './frame-summary.mjs';
+import * as T from 'three';
+import { createFrameSummary, seeRaceFrame, frameSummary, finishSummary, rivalsInView, RIVAL_REACH, FEWEST_FRAMES, LONGEST_FRAME_S } from './frame-summary.mjs';
+import { mayBeSeen } from './after-race.mjs';
+import { GRID } from './field.mjs';
+import { FIELD_VIEW } from './field-game.js';
 
 const run = (dts, rivals = () => 0) => dts.reduce((s, dt, i) => seeRaceFrame(s, dt, rivals(i)), createFrameSummary());
 
@@ -47,8 +51,55 @@ test('the race sends race_frames once at the line, beside race_finish, and count
   const source = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
   const finish = source.slice(source.indexOf("case 'finish': {"), source.indexOf("emitGameEvent('race'"));
   assert.match(finish, /track\('race_frames'/);
+  assert.match(finish, /finishSummary\(raceFrames, e\.how,/, 'the finish passes how the race ended, so a race left sends none');
   assert.equal(source.match(/track\('race_frames'/g).length, 1);
-  assert.match(source, /state\.phase === 'racing'[^\n]*seeRaceFrame\(/);
+  assert.match(source, /state\.phase === 'racing'[^\n]*seeRaceFrame\([^\n]*rivalsInView\(fieldPoses, camera\)/);
   const go = source.slice(source.indexOf("track('race_start'") - 400, source.indexOf("track('race_start'"));
   assert.match(go, /raceFrames = createFrameSummary\(\)|createFrameSummary\(\)/);
+});
+
+test('a race left before the line sends no summary; one ended at the line or on the clock does', () => {
+  const s = run(Array(600).fill(1 / 60));
+  assert.equal(finishSummary(s, 'forfeit', 'high'), null, 'left (stopRace)');
+  assert.equal(finishSummary(s, 'line', 'high').avg_fps, 60, 'at the line');
+  assert.equal(finishSummary(s, 'time', 'high').avg_fps, 60, "on the field's clock");
+  assert.equal(finishSummary(run(Array(10).fill(1 / 60)), 'line', 'high'), null, 'too short still sends none');
+});
+
+// A 24-car grid as field.mjs lays it (three across, rows GRID.apart m), the player in the third row, the chase camera
+// behind and above the car, looking up the street (north, -Z), at the game's 56 degree field of view.
+function gridScene() {
+  const cars = [];
+  for (let slot = 0; slot < 24; slot++) {
+    const row = Math.floor(slot / 3), col = slot % 3;
+    cars.push({ key: 'car' + slot, placed: false, pose: { x: (col - 1) * GRID.across, y: 0, z: row * GRID.apart } });
+  }
+  const player = cars.splice(6, 1)[0].pose;
+  const camera = new T.PerspectiveCamera(56, 16 / 9, 0.15, 14000);
+  camera.position.set(player.x, 2.6, player.z + 6.5);
+  camera.lookAt(player.x, 1, player.z - 20);
+  camera.updateMatrixWorld();
+  return { cars, camera };
+}
+
+test('the rivals in view are the ones in the picture, not the grid behind the camera', () => {
+  const { cars, camera } = gridScene();
+  const inView = rivalsInView(cars, camera);
+  const behindCamera = cars.filter((c) => c.pose.z > camera.position.z).length;
+  const d = new T.Vector3(); camera.getWorldDirection(d);
+  const l = Math.hypot(d.x, d.z);
+  const loose = cars.filter((c) => mayBeSeen({ x: camera.position.x, z: camera.position.z, dx: d.x / l, dz: d.z / l }, c.pose)).length;
+  assert.ok(behindCamera >= 9, 'the rows behind the camera');
+  assert.ok(loose >= 16, `the old count took the cars round the camera too: ${loose} of 23`);
+  assert.ok(inView <= 23 - behindCamera, `no car behind the camera is counted: ${inView}`);
+  assert.ok(inView >= 6, `the two rows ahead and the cars beside are counted: ${inView}`);
+});
+
+test('a rival beyond the distance where rivals are drawn, or one already placed, is not counted', () => {
+  assert.equal(RIVAL_REACH, FIELD_VIEW.hide);
+  const { camera } = gridScene();
+  const ahead = (z, placed = false) => ({ placed, pose: { x: camera.position.x, y: 0, z: camera.position.z - z } });
+  assert.equal(rivalsInView([ahead(RIVAL_REACH - 20)], camera), 1);
+  assert.equal(rivalsInView([ahead(RIVAL_REACH + 20)], camera), 0);
+  assert.equal(rivalsInView([ahead(50, true)], camera), 0);
 });

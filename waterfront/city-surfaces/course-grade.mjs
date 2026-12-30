@@ -349,6 +349,9 @@ function between(g, share, per, nx, moves, writes) {
 // values (city.js authoredHeight), so a sample moved further than the drawn-ground conform follows
 // (city/terrain.js CONFORM_FULL_M) is still drawn where the car drives.
 const graded = new Map();
+/** All of them, for the file that the build writes, and as that file has them (grade-pack.mjs): z -> x -> height. */
+export const gradedPlaces = () => graded;
+export function setGraded(rows) { graded.clear(); for (const [z, row] of rows) graded.set(z, row); }
 /** The course grade at a lattice sample (x, z) of the drawn ground, or `height` where it grades nothing. */
 export function courseGradeAt(x, z, height) {
   return graded.get(z)?.get(x) ?? height;

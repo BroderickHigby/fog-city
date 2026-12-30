@@ -3,8 +3,11 @@ import {Builder,rgb,triangulate} from '../marina-landmarks/geometry.js';
 import {decks} from './sites.mjs';
 import {addPier35Deck} from './pier35.js';
 import {createDeckTop,deckMaterial,tintOf} from '../deck-surfaces/index.js';
+import {runSteps} from '../air-perf/steps.mjs';
 
-export function addFishermansWharf(scene){
+export const addFishermansWharf=(...given)=>runSteps(fishermansWharfSteps(...given));
+/** The same in steps (air-perf/steps.mjs), a deck each: the wharf is built after the loading photo (wharf/index.js). */
+export function* fishermansWharfSteps(scene){
   const kit=new Builder(),planks=new Builder();
   // Deck tops carry tiling timber and concrete maps with world-scale UVs (../deck-surfaces).
   // Each deck keeps its old flat colour as a tint, so the average colour does not change.
@@ -13,6 +16,7 @@ export function addFishermansWharf(scene){
   for(const {name,kind,top,ring,holes} of decks){
     if(kind==='cruise-pier'){
       addPier35Deck(kit,{ring,top},concreteTop);
+      yield;
       continue;
     }
     // The two fixed Hyde landings are part of the timber pier.
@@ -35,11 +39,16 @@ export function addFishermansWharf(scene){
         kit.cylinder(x+t*dx,-1.15,z+t*dz,.22,top+1.02,timber,6);
       }
     }
+    yield;
   }
   const mesh=new T.Mesh(kit.geometry(),new T.MeshStandardMaterial({vertexColors:true,roughness:.95}));
   mesh.name='Fisherman’s Wharf quays and pier decks';mesh.receiveShadow=true;scene.add(mesh);
-  for(const deck of [concreteTop.mesh('Fisherman’s Wharf concrete deck tops'),timberTop.mesh('Fisherman’s Wharf timber deck tops')])
+  yield;
+  for(const [tops,name] of [[concreteTop,'Fisherman’s Wharf concrete deck tops'],[timberTop,'Fisherman’s Wharf timber deck tops']]){
+    const deck=tops.mesh(name);
     if(deck)scene.add(deck);
+    yield;
+  }
   const wood=planks.geometry(),pos=wood.attributes.position,uv=[];
   // Run the grain lengthwise along the surveyed central boardwalk.
   for(let i=0;i<pos.count;i++){

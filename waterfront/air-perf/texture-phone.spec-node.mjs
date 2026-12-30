@@ -8,6 +8,8 @@ import { smallDataMaps } from '../load-time/data-maps.mjs';
 import { forTurntable, texturesOf } from '../progress/turntable-car.mjs';
 import { phase } from './ready.js';
 import { afterAwake, installTextureGate, uploadKey, PHONE_BUSY_LANES, PHONE_EVICT_AFTER_MS, PHONE_OPEN_MB, PHONE_WAIT_MS } from './texture-gate.js';
+// (what a picture that repeats needs. On a line of its own a change of the other import from three joins without a clash)
+import { RepeatWrapping } from 'three';
 
 /** The first bytes of a PNG of this size: all the gate reads before it asks for a decode. */
 const png = (w, h) => { const b = new Uint8Array(32); b.set([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]); new DataView(b.buffer).setUint32(16, w); new DataView(b.buffer).setUint32(20, h); return new Blob([b], { type: 'image/png' }); };
@@ -26,13 +28,13 @@ function openPhone(t, { hold = false, settings = PHONE } = {}) {
   const frames = [], uploads = [], onChip = new Map(); // (onChip: texture -> the size the chip has)
   const held = [], Bitmap = class { constructor(w, h) { this.width = w; this.height = h; } close() { this.width = this.height = 0; } };
   t.after(() => { hold = false; for (const end of held.splice(0)) end(); }); // (a decode that never ends keeps its timer, and the test's process, for a minute)
-  let clock = 0;
+  let clock = 0, refused = null;
   t.mock.method(performance, 'now', () => clock);
   Object.assign(globalThis, {
     window: globalThis,
     document: { body: { classList: { contains: (key) => key === 'city-ready' } }, createElementNS() {}, createElement() {} },
     ImageBitmap: Bitmap,
-    createImageBitmap: (source, o = {}) => new Promise((done) => { const end = () => done(new Bitmap(o.resizeWidth ?? 512, o.resizeHeight ?? 512)); if (hold) held.push(end); else end(); }),
+    createImageBitmap: (source, o = {}) => new Promise((done, fail) => { if (refused) { refused.push(clock); fail(new Error('no memory for it')); return; } const end = () => done(new Bitmap(o.resizeWidth ?? 512, o.resizeHeight ?? 512)); if (hold) held.push(end); else end(); }),
     requestAnimationFrame: (callback) => frames.push(callback),
   });
   const known = new WeakMap();
@@ -56,6 +58,8 @@ function openPhone(t, { hold = false, settings = PHONE } = {}) {
   return {
     scene, camera, uploads, stats, held,
     size: (texture) => onChip.get(texture) ?? 0,
+    /** From now on no picture can be opened. -> the times at which one was asked for. */
+    refuse: () => (refused = []),
     /** Ends the n oldest decodes. */
     async release(n) { for (const end of held.splice(0, n)) end(); await soon(); },
     /** A glTF map: decoded from its file, then marked for upload by the loader. */
@@ -251,6 +255,29 @@ test('a picture is closed soon after its upload, and what it weighed is free aga
   assert.equal(stats.open, 0);
   assert.equal(stats.openMB, 0);
   assert.equal(stats.keepMs, PHONE_EVICT_AFTER_MS);
+});
+
+test('a picture that will not open a second time is asked for three times, a second apart, then nobody waits for it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { scene, map, run, stats, refuse } = openPhone(t);
+  const wall = await map('wall', 512);
+  scene.add(boxAt(wall, 5));
+  await run(4);
+  assert.equal(stats.evicted, 1, 'the chip has it, and it is closed');
+  const told = [];
+  t.mock.method(console, 'warn', (...words) => { told.push(words.join(' ')); });
+  const asked = refuse(), other = wall.clone(); // (the same picture with other settings has to be sent again)
+  other.wrapS = RepeatWrapping;
+  other.needsUpdate = true;
+  scene.add(boxAt(other, 8));
+  phase.settling = true; // (the loading photo waits for every picture)
+  t.after(() => { phase.settling = false; });
+  for (let s = 0; s < 6; s++) { await run(1); t.mock.timers.tick(1000); }
+  assert.equal(asked.length, 3, `asked at ${asked.slice(0, 9)}`);
+  assert.ok(asked[2] - asked[0] >= 2000);
+  assert.equal(stats.waiting, 0, 'the photo goes');
+  assert.equal(stats.failed, 1);
+  assert.deepEqual([told.length, /wall/.test(told[0])], [1, true], 'and somebody hears of it');
 });
 
 test('a decode that hangs gives its place to the next one; time while the phone slept does not count', async (t) => {

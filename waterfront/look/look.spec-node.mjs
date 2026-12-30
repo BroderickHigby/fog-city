@@ -144,6 +144,27 @@ test('createLook scales the sun, sky light and haze on top of the atmosphere', a
   assert.equal(T.Texture.DEFAULT_ANISOTROPY, Math.min(16, look.settings.anisotropy));
 });
 
+test('where the sky has no mesh of its own, no picture searches the whole scene for it again', async () => {
+  // (the light sky of phones and of computers without a graphics chip: the search took 6 percent of each frame's script time there)
+  globalThis.window ??= undefined;
+  const { createLook } = await import('./index.js');
+  const look = createLook({
+    capabilities: {}, info: { render: {} }, getRenderTarget: () => null, setRenderTarget() {}, getDrawingBufferSize: (v) => v.set(4, 4), render() {},
+  }, { level: 'low' });
+  const scene = new T.Scene(), cam = camera([0, 2, 0], [10, 2, 0]), search = scene.getObjectByName;
+  let searches = 0;
+  scene.getObjectByName = function (name) { if (name === 'atmosphere-sky') searches++; return search.call(this, name); };
+  look.attach(scene, { weather: 'clear', sunDirection: new T.Vector3(0, 1, 0) });
+  const pictures = (n) => { for (let i = 0; i < n; i++) look.render(scene, cam); return searches; };
+  assert.equal(pictures(5), 1);
+  const sky = new T.Mesh(new T.BufferGeometry(), new T.ShaderMaterial());
+  sky.name = 'atmosphere-sky';
+  scene.add(sky);
+  assert.equal(pictures(5), 2, 'one that comes later is found, and kept');
+  scene.remove(sky);
+  assert.equal(pictures(5), 3, 'and looked for once more when it has gone');
+});
+
 test('daylight keeps street shade readable without flattening the sunlit side', () => {
   for (const level of LOOK_LEVELS) {
     for (const weather of ['clear', 'morning']) {

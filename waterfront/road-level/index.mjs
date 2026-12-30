@@ -6,13 +6,19 @@ import { benchSource } from '../city-surfaces/road-bench.mjs';
 import { gradedSource } from '../marine-drive/index.mjs';
 import { somaSource } from '../soma-streets/grade.mjs';
 import { bryantShare, bryantSource } from '../bay-bridge/bryant-grade.mjs';
-import { unpackStations } from './pack.mjs';
-import { LEVEL_M, indexStations, levelHeights, onLattice, shares } from './surface.mjs';
+import { unpackStations, unpackStationsSteps } from './pack.mjs';
+import { LEVEL_M, indexStations, indexStationsSteps, levelHeights, onLattice, shares } from './surface.mjs';
 import { STATIONS } from './stations.mjs';
 import { gradeHighway, gradesTile } from '../highway/index.mjs';
 
 let index = null;
 const tiles = () => index ??= indexStations(unpackStations(STATIONS));
+/** The streets by tile, in steps (air-perf/steps.mjs), before the first tile asks for them: the start menu is never held for long. */
+export function* readStreetsSteps() {
+  if (index) return;
+  const read = yield* indexStationsSteps(yield* unpackStationsSteps(STATIONS));
+  index ??= read;
+}
 /** For the bake: the world as it is without them (''), or with others. */
 export const useStations = text => { index = indexStations(unpackStations(text)); };
 const sources = new WeakMap();
@@ -87,7 +93,7 @@ export function levelShare(field) {
 const shared = new Map(); // (field -> its share, asked before it was laid; restLevels lets go all of them)
 
 function lay({ x0, z0, nx: n, cellSizeM: M }, { id, streets, from: ground }) {
-  const { heights, sizes, share } = levelHeights(streets.of(id) ?? [], x0 / 500, z0 / 500, (x, z) => heightOnField(ground, x, z), ground);
+  const { heights, sizes, share } = levelHeights(streets.of(id) ?? [], x0 / 500, z0 / 500, ground);
   if (M < LEVEL_M) {
     // (bay-bridge/bryant-grade.mjs has two streets and the wall between them on a finer lattice: it keeps them, and
     // the change is laid over the rest)

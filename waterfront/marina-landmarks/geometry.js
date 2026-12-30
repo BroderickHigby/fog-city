@@ -56,6 +56,43 @@ export function offset(x, z, heading, along, across = 0) {
   return [x + fx * along - fz * across, z + fz * along + fx * across];
 }
 
+// The same corners again and again (load time, 2026-12-29): a district has thousands of posts, rails and shrubs. The
+// directions of a round bar's sides and the corners of a ball are worked out once, and no list is made for each corner.
+const rounds = new Map(), balls = new Map(), HALF = new Float64Array(2 * 3 * 64);
+/** The cosines and sines of `sides` directions round a circle: [cos, sin, cos, sin, ...]. */
+function round(sides) {
+  let at = rounds.get(sides);
+  if (at) return at;
+  rounds.set(sides, at = new Float64Array(2 * sides));
+  for (let i = 0; i < sides; i++) {
+    const t = (i / sides) * Math.PI * 2;
+    at[2 * i] = Math.cos(t); at[2 * i + 1] = Math.sin(t);
+  }
+  return at;
+}
+/** The corners of T.IcosahedronGeometry(r, detail) are Math.fround(r * these): its own sums, before they are rounded. */
+function ballCorners(detail) {
+  let list = balls.get(detail);
+  if (list) return list;
+  const t = (1 + Math.sqrt(5)) / 2, cols = detail + 1, v = new T.Vector3();
+  const at = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]].map((p) => new T.Vector3(...p));
+  const faces = [0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8, 3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1];
+  const out = [], put = (p) => { v.copy(p).normalize(); out.push(v.x, v.y, v.z); };
+  for (let f = 0; f < faces.length; f += 3) {
+    const [a, b, c] = [at[faces[f]], at[faces[f + 1]], at[faces[f + 2]]], rows = [];
+    for (let i = 0; i <= cols; i++) {
+      const from = a.clone().lerp(c, i / cols), to = b.clone().lerp(c, i / cols), n = cols - i;
+      rows.push(Array.from({ length: n + 1 }, (_, j) => (j === 0 && i === cols ? from : from.clone().lerp(to, j / n))));
+    }
+    for (let i = 0; i < cols; i++) for (let j = 0; j < 2 * (cols - i) - 1; j++) {
+      const k = Math.floor(j / 2);
+      if (j % 2 === 0) { put(rows[i][k + 1]); put(rows[i + 1][k]); put(rows[i][k]); } else { put(rows[i][k + 1]); put(rows[i + 1][k + 1]); put(rows[i + 1][k]); }
+    }
+  }
+  balls.set(detail, list = Float64Array.from(out));
+  return list;
+}
+
 /** Collects triangles for one material. */
 export class Builder {
   constructor() {
@@ -96,12 +133,17 @@ export class Builder {
 
   /** A low-poly ball (a tree crown, a shrub), squashed by `sy` vertically. */
   ball(x, y, z, r, col, sy = 1, detail = 1) {
-    const g = new T.IcosahedronGeometry(r, detail), p = g.attributes.position;
-    for (let i = 0; i < p.count; i += 3) {
-      const v = (k) => [x + p.getX(k), y + p.getY(k) * sy, z + p.getZ(k)];
-      this.tri(v(i), v(i + 1), v(i + 2), col);
+    const at = ballCorners(detail), { p, c } = this, f = Math.fround, [red, green, blue] = col;
+    if (this.tri !== PLAIN) {
+      const v = (i) => [x + f(at[i] * r), y + f(at[i + 1] * r) * sy, z + f(at[i + 2] * r)];
+      for (let i = 0; i < at.length; i += 9) this.tri(v(i), v(i + 3), v(i + 6), col);
+      return;
     }
-    g.dispose();
+    for (let i = 0; i < at.length; i += 9) {
+      p.push(x + f(at[i] * r), y + f(at[i + 1] * r) * sy, z + f(at[i + 2] * r), x + f(at[i + 3] * r), y + f(at[i + 4] * r) * sy, z + f(at[i + 5] * r),
+        x + f(at[i + 6] * r), y + f(at[i + 7] * r) * sy, z + f(at[i + 8] * r));
+      c.push(red, green, blue, red, green, blue, red, green, blue);
+    }
   }
 
   /**
@@ -168,25 +210,32 @@ export class Builder {
 
   /** A round bar or post from a to b (3D points), `sides` facets, no caps. */
   rod(a, b, r, col, sides = 6) {
-    const d = new T.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-    const len = d.length();
+    const [ax, ay, az] = a, [bx, by, bz] = b;
+    let dx = bx - ax, dy = by - ay, dz = bz - az;
+    const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (len < 1e-6) return;
-    d.divideScalar(len);
-    const helper = Math.abs(d.y) < 0.9 ? new T.Vector3(0, 1, 0) : new T.Vector3(1, 0, 0);
-    const u = new T.Vector3().crossVectors(d, helper).normalize();
-    const v = new T.Vector3().crossVectors(d, u);
-    const ring = (p) => {
-      const out = [];
-      for (let i = 0; i < sides; i++) {
-        const t = (i / sides) * Math.PI * 2, cu = Math.cos(t) * r, sv = Math.sin(t) * r;
-        out.push([p[0] + u.x * cu + v.x * sv, p[1] + u.y * cu + v.y * sv, p[2] + u.z * cu + v.z * sv]);
-      }
-      return out;
-    };
-    const ra = ring(a), rb = ring(b);
+    const one = 1 / len; dx *= one; dy *= one; dz *= one;
+    // u: across the bar and level (across x where the bar stands upright); v: across both
+    let ux, uy, uz;
+    if (Math.abs(dy) < 0.9) { ux = dy * 0 - dz * 1; uy = dz * 0 - dx * 0; uz = dx * 1 - dy * 0; } else { ux = dy * 0 - dz * 0; uy = dz * 1 - dx * 0; uz = dx * 0 - dy * 1; }
+    const flat = 1 / (Math.sqrt(ux * ux + uy * uy + uz * uz) || 1); ux *= flat; uy *= flat; uz *= flat;
+    const vx = dy * uz - dz * uy, vy = dz * ux - dx * uz, vz = dx * uy - dy * ux;
+    const turn = round(sides), at = sides <= 64 ? HALF : new Float64Array(6 * sides), { p, c } = this, [red, green, blue] = col;
+    for (let i = 0, k = 0; i < sides; i++, k += 6) {
+      const cu = turn[2 * i] * r, sv = turn[2 * i + 1] * r;
+      at[k] = ax + ux * cu + vx * sv; at[k + 1] = ay + uy * cu + vy * sv; at[k + 2] = az + uz * cu + vz * sv;
+      at[k + 3] = bx + ux * cu + vx * sv; at[k + 4] = by + uy * cu + vy * sv; at[k + 5] = bz + uz * cu + vz * sv;
+    }
+    if (this.tri !== PLAIN) {
+      const v = (k) => [at[k], at[k + 1], at[k + 2]], ring = Array.from({ length: sides }, (_, i) => [v(6 * i), v(6 * i + 3)]);
+      for (let i = 0; i < sides; i++) { const j = (i + 1) % sides; this.quad(ring[i][0], ring[j][0], ring[j][1], ring[i][1], col); }
+      return;
+    }
     for (let i = 0; i < sides; i++) {
-      const j = (i + 1) % sides;
-      this.quad(ra[i], ra[j], rb[j], rb[i], col);
+      const k = 6 * i, j = 6 * ((i + 1) % sides);
+      p.push(at[k], at[k + 1], at[k + 2], at[j], at[j + 1], at[j + 2], at[j + 3], at[j + 4], at[j + 5],
+        at[k], at[k + 1], at[k + 2], at[j + 3], at[j + 4], at[j + 5], at[k + 3], at[k + 4], at[k + 5]);
+      c.push(red, green, blue, red, green, blue, red, green, blue, red, green, blue, red, green, blue, red, green, blue);
     }
   }
 
@@ -194,12 +243,16 @@ export class Builder {
   cylinder(x, y0, z, r, h, col, sides = 8, cap = true) {
     this.rod([x, y0, z], [x, y0 + h, z], r, col, sides);
     if (!cap) return;
-    const top = [];
-    for (let i = 0; i < sides; i++) {
-      const t = (i / sides) * Math.PI * 2;
-      top.push([x + Math.cos(t) * r, y0 + h, z + Math.sin(t) * r]);
+    const at = round(sides), y = y0 + h, { p, c } = this, [red, green, blue] = col;
+    if (this.tri !== PLAIN) {
+      const v = (i) => [x + at[2 * i] * r, y, z + at[2 * i + 1] * r];
+      for (let i = 1; i < sides - 1; i++) this.tri(v(0), v(i + 1), v(i), col);
+      return;
     }
-    for (let i = 1; i < sides - 1; i++) this.tri(top[0], top[i + 1], top[i], col);
+    for (let i = 1; i < sides - 1; i++) {
+      p.push(x + at[0] * r, y, z + at[1] * r, x + at[2 * i + 2] * r, y, z + at[2 * i + 3] * r, x + at[2 * i] * r, y, z + at[2 * i + 1] * r);
+      c.push(red, green, blue, red, green, blue, red, green, blue);
+    }
   }
 
   /**
@@ -228,24 +281,31 @@ export class Builder {
   drape(ring, ground, lift, col, step = 3, holes = []) {
     const r = ringArea(ring) > 0 ? ring : [...ring].reverse();
     const hs = holes.map((h) => (ringArea(h) > 0 ? [...h].reverse() : h));
-    const out = [];
-    const split = (a, b, c, depth) => {
-      const ab = Math.hypot(a[0] - b[0], a[1] - b[1]), bc = Math.hypot(b[0] - c[0], b[1] - c[1]), ca = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    const out = [], far = Math.hypot;
+    // (a triangle and the lengths of its edges ab, bc and ca: a half keeps one of them)
+    const split = (ax, az, bx, bz, cx, cz, ab, bc, ca, depth) => {
       const m = Math.max(ab, bc, ca);
-      if (m <= step || depth > 14) { out.push([a, b, c]); return; }
-      if (m === ab) { const p = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; split(a, p, c, depth + 1); split(p, b, c, depth + 1); }
-      else if (m === bc) { const p = [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2]; split(a, b, p, depth + 1); split(a, p, c, depth + 1); }
-      else { const p = [(c[0] + a[0]) / 2, (c[1] + a[1]) / 2]; split(a, b, p, depth + 1); split(p, b, c, depth + 1); }
+      if (m <= step || depth > 14) { out.push(ax, az, bx, bz, cx, cz); return; }
+      if (m === ab) {
+        const x = (ax + bx) / 2, z = (az + bz) / 2, over = far(x - cx, z - cz);
+        split(ax, az, x, z, cx, cz, far(ax - x, az - z), over, ca, depth + 1); split(x, z, bx, bz, cx, cz, far(x - bx, z - bz), bc, over, depth + 1);
+      } else if (m === bc) {
+        const x = (bx + cx) / 2, z = (bz + cz) / 2, over = far(x - ax, z - az);
+        split(ax, az, bx, bz, x, z, ab, far(bx - x, bz - z), over, depth + 1); split(ax, az, x, z, cx, cz, over, far(x - cx, z - cz), ca, depth + 1);
+      } else {
+        const x = (cx + ax) / 2, z = (cz + az) / 2, over = far(bx - x, bz - z);
+        split(ax, az, bx, bz, x, z, ab, over, far(x - ax, z - az), depth + 1); split(x, z, bx, bz, cx, cz, over, bc, far(cx - x, cz - z), depth + 1);
+      }
     };
-    for (const [a, b, c] of triangulate(r, hs)) split(a, b, c, 0);
-    const y = new Map();
-    const h = (p) => {
-      const k = pointKey(p[0], p[1]);
+    for (const [[ax, az], [bx, bz], [cx, cz]] of triangulate(r, hs)) split(ax, az, bx, bz, cx, cz, far(ax - bx, az - bz), far(bx - cx, bz - cz), far(cx - ax, cz - az), 0);
+    const y = new Map(), { p, c } = this, [red, green, blue] = col, own = this.tri !== PLAIN, corners = [];
+    for (let i = 0; i < out.length; i += 2) {
+      const x = out[i], z = out[i + 1], k = pointKey(x, z);
       let at = y.get(k);
-      if (at === undefined) y.set(k, at = ground(p[0], p[1]) + lift);
-      return at;
-    };
-    for (const [a, b, c] of out) this.tri([a[0], h(a), a[1]], [b[0], h(b), b[1]], [c[0], h(c), c[1]], col);
+      if (at === undefined) y.set(k, at = ground(x, z) + lift);
+      if (own) corners.push([x, at, z]); else { p.push(x, at, z); c.push(red, green, blue); }
+    }
+    for (let i = 0; i < corners.length; i += 3) this.tri(corners[i], corners[i + 1], corners[i + 2], col);
   }
 
   /** A painted line on the ground from a to b ([x, z]), `width` wide, split every `step` metres. */
@@ -289,6 +349,9 @@ export class Builder {
     return g;
   }
 }
+
+/** The plain triangle function. A builder with one of its own (texture places, a second list) gets every triangle through it. */
+const PLAIN = Builder.prototype.tri;
 
 /** Shared materials. One set per createMarinaLandmarks call. */
 export function createMaterials() {
