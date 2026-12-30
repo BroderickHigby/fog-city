@@ -154,7 +154,7 @@ jobs:
           sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
           for f in $(find "$RUNNER_TEMP/out" -name '*.jpg' -o -name '*.png' | sort | head -40); do convert "$f" -resize 800x -quality 60 /tmp/p.jpg && echo "PICTURE $(basename "$f") $(base64 -w0 /tmp/p.jpg)"; done
   highway:
-    name: Online lobby
+    name: Garage, people, result card
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: { WATERFRONT_PROFILE: ci-swiftshader }
@@ -164,12 +164,12 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: bash .github/scripts/playwright-install.sh install --with-deps chromium
+      - run: bash .github/scripts/playwright-install.sh install --with-deps chromium webkit
         env: { PLAYWRIGHT_TRY_SECONDS: "300" }
       - run: curl -s https://fogcity.fun/release.json | head -c 400
       - run: |
           mkdir -p "$RUNNER_TEMP/out"
-          node scripts/qa/waterfront/lobby.mjs https://fogcity.fun/ "$RUNNER_TEMP/out" 2>&1 | cut -c1-1500
+          (xvfb-run -a -s "-screen 0 1280x1024x24" node scripts/tmp-878/run.mjs https://fogcity.fun/ "$RUNNER_TEMP/out" webkit; node scripts/tmp-878/run.mjs https://fogcity.fun/ "$RUNNER_TEMP/out" chromium) 2>&1 | cut -c1-1500
       - if: always()
         run: |
           sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
