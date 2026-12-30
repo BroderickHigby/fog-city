@@ -6,6 +6,7 @@ import { StepFailed } from '../session.mjs';
 import { INPUTS, dropFare, look, mark } from './menus.mjs';
 import { MPH, measure, place } from './car-numbers.mjs';
 import { drift, slip } from './car-turns.mjs';
+import { closeChoice } from './fares.mjs';
 import { gunButtons, gunLook } from './guns.mjs';
 import { nearestStreet } from './on-foot.mjs';
 import { facing, push, turn } from './right-stick.mjs';
@@ -113,7 +114,8 @@ export async function raceButtons(s, { boost, rocket, drift }) {
     if (!a) throw new StepFailed('The car has no rocket in this race', { v: await raceLook(s) });
     // (the line of the rockets names the key as well; a touch screen has a button instead)
     const line = await s.eval(() => { const e = document.querySelector('#race-rockets'); return e && getComputedStyle(e).display !== 'none' ? e.querySelector('kbd').textContent : null; });
-    if (line !== null && line !== rocket.name) throw new StepFailed(`The line of the rockets says "${line}", the help screen "${rocket.name}"`);
+    // (two buttons fire on a controller, "X / Y": the line names one of them)
+    if (line !== null && !rocket.name.split(' / ').includes(line)) throw new StepFailed(`The line of the rockets says "${line}", the help screen "${rocket.name}"`);
     await rocket.press();
     const b = await wait(s, raceLook, (v) => v.rounds < a.rounds, 1.5);
     if (!b) throw new StepFailed(`${rocket.name} fired no rocket: ${a.rounds} rounds before and after`, { a, v: await raceLook(s) });
@@ -243,6 +245,26 @@ export const scenario = {
       return { right: right.right, left: left.right, back: off(back), again: off(again) };
     });
 
+    // (before the race, which ends the night: that is three minutes long, X is the gun's until it is over, no rider is called and no chapter offered)
+    if (street.has('Robot night: pull the ray gun')) await s.step(`Robot night: pull (${street.get('Robot night: pull the ray gun')}), fire (${street.get('Robot night: fire')}), put away (${street.get('Put it away')})`, async () => {
+      // (night comes by the game's own hook, as the map's "Robot night now" brings it; in the car the gun fires from the seat)
+      await s.goal({ kind: 'idle' });
+      if (!await s.eval(() => window.__waterfront.guns?.night?.() ?? false)) throw new StepFailed('Robot night did not begin');
+      await s.pass(1);
+      await s.tap(one(street, 'Robot night: pull the ray gun'), 8); await s.pass(.3);
+      const a = await gunLook(s);
+      if (!a.gun) throw new StepFailed(`${street.get('Robot night: pull the ray gun')} by Robot night pulled no gun`, a);
+      const fire = handOf(street.get('Robot night: fire').split('/')[0].trim())[0];
+      await s.goal({ kind: 'pad', buttons: { [fire]: 1 } });
+      const b = await wait(s, gunLook, (v) => v.shots > a.shots, 2);
+      await s.goal({ kind: 'idle' });
+      if (!b) throw new StepFailed(`${street.get('Robot night: fire')} fired no shot in 2 s from the car`, { a, b: await gunLook(s) });
+      await s.tap(one(street, 'Put it away'), 8); await s.pass(.3);
+      const c = await gunLook(s);
+      if (c.gun) throw new StepFailed(`${street.get('Put it away')} left "${c.gun}" in hand`, c);
+      return { gun: a.gun, shots: b.shots - a.shots };
+    });
+
     const raced = await s.step(`Start a race (${street.get('Start a race')}): the list of races, then the race`, async () => {
       await dropFare(s, INPUTS.pad);
       if ((await look(s)).menuOpen) await press(s, close);
@@ -308,39 +330,8 @@ export const scenario = {
         for (let k = 0; k < 10; k++) { const w = await wayOut(s); if (w.card || w.banner) cards.push(w); await s.pass(.3); }
         if (cards.length) throw new StepFailed('A race that was left shows a card', { cards: cards.slice(0, 2) });
         const v = await s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 20 });
-        return { rounds: [before.rounds, fired.rounds], phase: v.race.phase };
+        return { rounds: [before.rounds, fired.rounds], phase: v.race.phase, list: await closeChoice(s) };
       });
-    }
-
-    if (street.has('Robot night: pull the ray gun')) await s.step(`Robot night: pull (${street.get('Robot night: pull the ray gun')}), fire (${street.get('Robot night: fire')}), put away (${street.get('Put it away')})`, async () => {
-      // (night comes by the game's own hook, as the map's "Robot night now" brings it; in the car the gun fires from the seat)
-      await s.goal({ kind: 'idle' });
-      if (!await s.eval(() => window.__waterfront.guns?.night?.() ?? false)) throw new StepFailed('Robot night did not begin');
-      await s.pass(1);
-      await s.tap(one(street, 'Robot night: pull the ray gun'), 8); await s.pass(.3);
-      const a = await gunLook(s);
-      if (!a.gun) throw new StepFailed(`${street.get('Robot night: pull the ray gun')} by Robot night pulled no gun`, a);
-      const fire = handOf(street.get('Robot night: fire').split('/')[0].trim())[0];
-      await s.goal({ kind: 'pad', buttons: { [fire]: 1 } });
-      const b = await wait(s, gunLook, (v) => v.shots > a.shots, 2);
-      await s.goal({ kind: 'idle' });
-      if (!b) throw new StepFailed(`${street.get('Robot night: fire')} fired no shot in 2 s from the car`, { a, b: await gunLook(s) });
-      await s.tap(one(street, 'Put it away'), 8); await s.pass(.3);
-      const c = await gunLook(s);
-      if (c.gun) throw new StepFailed(`${street.get('Put it away')} left "${c.gun}" in hand`, c);
-      return { gun: a.gun, shots: b.shots - a.shots };
-    });
-
-    if (street.has('Pull or change a gun')) {
-      const hold = (b) => (on) => s.goal(on ? { kind: 'pad', buttons: { [b]: 1 } } : { kind: 'idle' }), away = one(street, 'Put it away');
-      const sides = hand(street, 'Pull or change a gun').map((b) => ({ name: b === BUTTON['D-pad →'] ? 'D-pad →' : 'D-pad ←', press: () => s.press(b, 8), by: b === BUTTON['D-pad →'] ? 1 : -1 }));
-      await gunButtons(s, {
-        pull: sides.slice(-1), change: sides, kinds: hand(street, 'Change the shot').map((b) => ({ name: street.get('Change the shot'), press: () => s.press(b, 8) })),
-        shoot: street.get('Shoot').split('/').map((words) => ({ name: words.trim(), hold: hold(handOf(words.trim())[0]), foot: /on foot/.test(words) })),
-        raise: { name: street.get('Aim'), hold: (on) => s.goal(on ? { kind: 'pad', buttons: { [one(street, 'Aim')]: .5 } } : { kind: 'idle' }) },
-        reload: { name: street.get('Reload'), press: () => s.press(one(street, 'Reload'), 8) },
-        away: { name: street.get('Put it away'), press: () => s.press(away, 8) },
-      }, () => s.press(one(street, 'Get out, or in'), 8));
     }
 
     await s.step(`Return to route (${street.get('Return to route')})`, async () => {
@@ -350,7 +341,7 @@ export const scenario = {
       await s.pass(1);
       const a = await look(s);
       await s.tap(one(street, 'Return to route'), 8); await s.pass(2);
-      // (without a fare the game takes the nearest lane, and after a race and a fight on foot the route can lie streets away: main.js wayBack)
+      // (without a fare the game takes the nearest lane, and after a race the route can lie streets away: main.js wayBack)
       const b = await look(s), near = await nearestStreet(s, b.car), moved = Math.hypot(b.car.x - a.car.x, b.car.z - a.car.z);
       if (near.metres > 0 || moved < .5) throw new StepFailed(`The car stands ${near.metres} m beside ${near.name ?? 'the nearest street'} after the press, ${moved.toFixed(1)} m from where it was`, { a, b });
       return { street: near.name, moved: +moved.toFixed(1), metresOffTheRoute: [a.cross, b.cross] };
@@ -366,6 +357,18 @@ export const scenario = {
       if ((await look(s)).menuOpen) await press(s, close);
       return { fare: v.fare, dropped };
     });
+
+    if (street.has('Pull or change a gun')) {
+      const hold = (b) => (on) => s.goal(on ? { kind: 'pad', buttons: { [b]: 1 } } : { kind: 'idle' }), away = one(street, 'Put it away');
+      const sides = hand(street, 'Pull or change a gun').map((b) => ({ name: b === BUTTON['D-pad →'] ? 'D-pad →' : 'D-pad ←', press: () => s.press(b, 8), by: b === BUTTON['D-pad →'] ? 1 : -1 }));
+      await gunButtons(s, {
+        pull: sides.slice(-1), change: sides, kinds: hand(street, 'Change the shot').map((b) => ({ name: street.get('Change the shot'), press: () => s.press(b, 8) })),
+        shoot: street.get('Shoot').split('/').map((words) => ({ name: words.trim(), hold: hold(handOf(words.trim())[0]), foot: /on foot/.test(words) })),
+        raise: { name: street.get('Aim'), hold: (on) => s.goal(on ? { kind: 'pad', buttons: { [one(street, 'Aim')]: .5 } } : { kind: 'idle' }) },
+        reload: { name: street.get('Reload'), press: () => s.press(one(street, 'Reload'), 8) },
+        away: { name: street.get('Put it away'), press: () => s.press(away, 8) },
+      }, () => s.press(one(street, 'Get out, or in'), 8));
+    }
 
     // (the pedals, on the straight road that the car's numbers are measured on)
     const at = (q) => q.at(-1)[1], round = (v) => +(v * MPH).toFixed(1);

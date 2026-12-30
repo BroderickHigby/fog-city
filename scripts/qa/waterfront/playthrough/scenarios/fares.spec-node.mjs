@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { StepFailed } from '../session.mjs';
 import { HAND } from '../bot-core.mjs';
-import { answerCard, askOnce, askRider, dropOff, receiptOf, shiftCard, shiftEnd, shiftEnded } from './fares.mjs';
+import { answerCard, askOnce, askRider, closeChoice, dropOff, raceOver, receiptOf, shiftCard, shiftEnd, shiftEnded } from './fares.mjs';
 
 const view = ({ card = null, total = null, shift = {}, fare = null, speed = 0, mode = 'driver', cents = 0, rides = 0 } = {}) => ({
   mode, car: { speed }, fare: { target: fare }, earnings: { cents, rides },
@@ -111,4 +111,40 @@ test('a ride counts as paid also when somebody else at the stop is booked at onc
   s.drive = async () => s.view();
   const r = await dropOff(s, 1);
   assert.deepEqual([r.ok, r.result?.amount, r.result?.quote], [true, 1290, 1300], r.error);
+});
+
+/** A page with the list after a race, which comes `late` seconds later and goes with the `n`-th press of B. */
+function withList(late, n) {
+  const s = { taps: [], seconds: 0, eval: async (fn) => fn(), pass: async (d) => { s.seconds += d; }, tap: async (button) => { s.taps.push(button); },
+    until: async () => ({ race: { phase: 'idle' } }), view: async () => ({ race: { phase: 'idle' }, after: true }) };
+  globalThis.document = { getElementById: () => null };
+  globalThis.__fogRaceEnd = { up: () => s.seconds >= late && s.taps.length < n };
+  return s;
+}
+
+test('the list after a race is closed with B before the street has its buttons back', async (t) => {
+  t.after(() => { delete globalThis.__fogRaceEnd; delete globalThis.document; });
+  const soon = withList(1.5, 1);
+  assert.equal(await closeChoice(soon), true);
+  assert.deepEqual(soon.taps, [HAND.close]);
+  // (with the menu open the first B closes the menu)
+  const menu = withList(0, 2);
+  assert.equal(await closeChoice(menu), true);
+  assert.deepEqual(menu.taps, [HAND.close, HAND.close]);
+  const none = withList(99, 1);
+  assert.equal(await closeChoice(none), false);
+  assert.deepEqual(none.taps, [], 'no press when there is no list: B is the drift');
+  await assert.rejects(closeChoice(withList(0, 99)), /B does not close the list after the race/);
+  // (on a phone it lies over the thumbs' controls: a tap on its × closes it, and no button of a controller)
+  const thumbs = withList(1, 1);
+  thumbs.hands = { tap: async (what) => { thumbs.taps.push(what); } };
+  assert.equal(await closeChoice(thumbs), true);
+  assert.deepEqual(thumbs.taps, ['#race-end-choice .head button']);
+  // (a race that was left brings the list too)
+  const left = withList(1, 1);
+  assert.equal((await raceOver(left)).after, true);
+  assert.deepEqual(left.taps, [HAND.close]);
+  // (a version of the game without that list)
+  delete globalThis.__fogRaceEnd;
+  assert.equal(await closeChoice({ ...left, eval: async (fn) => fn() }), false);
 });

@@ -478,7 +478,7 @@ scenarios.push({
 
 scenarios.push({
   id: 'race-pad', task: '#475',
-  title: 'A race with the pad only, from Fisherman\'s Wharf: View opens the course list and starts a course; on the result card a boost starts nothing and B closes it',
+  title: 'A race with the pad only, from Fisherman\'s Wharf: View opens the course list and starts a course; after the race B closes the list and opens no door, and then a boost starts nothing',
   query: { view: 'wharf' },
   page: [page, new URL('../pad.page.js', import.meta.url)],
   minutes: 30,
@@ -504,24 +504,28 @@ scenarios.push({
     if (!list.ok) return;
     const r = await raceOnce(s, 'Race');
     if (!r.ok) return;
-    await s.step('A on the result card with the gas down: the player drives on, no race starts', async () => {
-      await s.goal({ kind: 'pad', buttons: { [HAND.gas]: 1 } }); await s.pass(.4);
-      await s.tap(HAND.boost, 10); await s.pass(.6);
-      const v = await s.view();
-      if (v.race.phase !== 'result') throw new StepFailed(`A on the gas took the race from its result to "${v.race.phase}"`, { race: v.race });
-      return { mph: Math.round(v.car.speed * 2.237) };
-    });
-    await s.step('B on the result card', async () => {
+    // (Since PR 860 a list stands there after a race and says "A go, B close": A takes its lit row at any speed. What a boost may
+    //  not do is start a race once that list is closed.)
+    await s.step('B closes the list after the race, and opens no door', async () => {
       // (from a car at rest: at 90 mph without a driver the next wall throws the player out of it, and that is no door that B opened)
       await rest(s);
       const { race: { phase } } = await s.view();
-      if (phase !== 'result') throw new StepFailed(`The result card was gone before B (the race is "${phase}")`);
+      if (phase !== 'result') throw new StepFailed(`The result was gone before B (the race is "${phase}")`);
+      const up = () => s.eval(() => globalThis.__fogRaceEnd?.up?.() ?? null);
+      const list = await up();
       await s.tap(1, 40);
       const v = await s.pass(1.5);
-      const out = { phase: v.race.phase, card: Boolean(v.extra.raceUi?.card), onFoot: Boolean(v.onFoot), mode: v.mode };
-      if (out.phase === 'result' || out.card) throw new StepFailed('B did not close the result card', out);
-      if (out.onFoot) throw new StepFailed('B on the result card also opened the door', out);
+      const out = { phase: v.race.phase, list, listAfter: await up(), card: Boolean(v.extra.raceUi?.card), onFoot: Boolean(v.onFoot), mode: v.mode };
+      if (out.phase === 'result' || out.card || out.listAfter) throw new StepFailed('B did not close the list after the race', out);
+      if (out.onFoot) throw new StepFailed('B on the list after the race also opened the door', out);
       return out;
+    });
+    await s.step('Then A with the gas down starts no race', async () => {
+      await s.goal({ kind: 'pad', buttons: { [HAND.gas]: 1 } }); await s.pass(.4);
+      await s.tap(HAND.boost, 10); await s.pass(.6);
+      const v = await s.view();
+      if (v.race.phase !== 'idle') throw new StepFailed(`A on the gas took the race from "idle" to "${v.race.phase}"`, { race: v.race });
+      return { mph: Math.round(v.car.speed * 2.237) };
     });
   },
 });

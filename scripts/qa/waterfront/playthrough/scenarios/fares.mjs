@@ -45,11 +45,28 @@ export async function keepDriving(s, seconds = 8) {
   await s.until('B to close the results card', (v) => !v.sticky?.card, { sim: 8 });
   return true;
 }
-/** The end of a race: its result card is closed when one is up (a race that was left shows none), and the car is free again. */
+/**
+ * What comes after a race, a finished one or one that was left: a list of races and missions at the left edge (race-end/, since #860).
+ * While it is up the D-pad, A and B are its own, and A starts a race. B closes it (with the menu open the first B closes the menu); on a
+ * phone it lies over the thumbs' controls, and a tap on its × closes it. True when there was one.
+ */
+export async function closeChoice(s, seconds = 3) {
+  const up = () => s.eval(() => globalThis.__fogRaceEnd?.up?.() ?? false);
+  for (let t = 0; t < seconds && !(await up()); t += .5) await s.pass(.5);
+  if (!(await up())) return false;
+  for (let k = 0; k < 4 && await up(); k++) {
+    if (s.hands) await s.hands.tap('#race-end-choice .head button'); else await s.tap(HAND.close, 8);
+    await s.pass(.7);
+  }
+  if (await up()) throw new StepFailed(`${s.hands ? 'The ×' : 'B'} does not close the list after the race`);
+  return true;
+}
+/** The end of a race: its result card is closed when one is up (a race that was left shows none), then the list, and the car is free again. */
 export async function raceOver(s) {
   await s.until('the race to end', (v) => ['idle', 'result'].includes(v.race.phase), { sim: 20 });
   if (await s.eval(() => Boolean(document.getElementById('race-back')?.getClientRects().length))) await s.click('#race-back');
-  return s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 20 });
+  const v = await s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 20 });
+  return await closeChoice(s) ? s.view() : v;
 }
 /**
  * A challenge's line stands as long as the car stands at its marker, and X takes that before a rider. Two starts of the menu are beside
