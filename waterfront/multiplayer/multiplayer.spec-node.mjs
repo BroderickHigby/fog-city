@@ -426,3 +426,10 @@ test('a track without a floor keeps its fixed delay', () => {
   track.sample(2000);
   assert.equal(track.delayMs, SMOOTH.delayMs);
 });
+
+test('a near driver sending 30 a second is drawn about 107 ms in the past, not 140 or 380', () => {
+  const track = createTrack({ delayMs: 380, minDelayMs: SMOOTH.nearDelayMs });
+  const pose = (t) => ({ x: 0.076 * t, y: 0, z: 0, heading: 0, speed: 76, lateral: 0, pitch: 0, roll: 0, steer: 0 });
+  for (let t = 1000; t < 6000; t += 1000 / 30) { track.push(t, pose(t), 0, t + 40); track.sample(t + 40); }
+  assert.ok(Math.abs(track.delayMs - (2 * 1000 / 30 + SMOOTH.marginMs)) < 2, `delay ${track.delayMs} ms`);
+});

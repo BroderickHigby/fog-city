@@ -20,6 +20,8 @@ export const SMOOTH = Object.freeze({
   marginMs: 40,
   /** …and moves its delay toward that by at most this much a second (ms), so the car slows or hurries a little, never jumps. */
   slewMs: 150,
+  /** The nearest the present a track with a floor is drawn (ms): two of the near rate's gaps and the margin. */
+  nearDelayMs: 90,
 });
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
