@@ -4081,6 +4081,15 @@ async function start() {
           cablecars: cablecars.state.cars.map(c => ({ id: c.id, ...(({ x, z, y, heading, tx, tz, v, mode, s }) => ({ x, z, y, heading, tx, tz, v, mode, s }))(cablecars.pose(c.id)) })),
         };
       },
+      // (people, waterfront/promenade/personal-space.mjs) everyone the last pass keeps apart near (x, z), and the car
+      // outlines they are kept out of: pairs closer than `gap` and people inside a car, for the in-game check.
+      peopleApart(x, z, r = 40, gap = .4) {
+        const at = { x, z }, list = peopleToPart(at, [crossings?.people, lagoonVisitors, shopVisitors, (neighborhoodWalkers?.nearby({ x, z }) ?? []).filter(p => p.person), promenade?.state.others]).filter(p => !p.fall && !p.seated && !p.aboard && p.visible !== false && Math.hypot(p.x - x, p.z - z) < r);
+        const cars = carsToPart(at), pairs = [], inside = [];
+        for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) { const a = list[i], b = list[j]; if ((a.y === undefined || b.y === undefined || Math.abs(a.y - b.y) < 1.5) && Math.hypot(a.x - b.x, a.z - b.z) < gap) pairs.push([a.id, b.id, +Math.hypot(a.x - b.x, a.z - b.z).toFixed(2)]); }
+        for (const p of list) for (const c of cars(p.x, p.z)) { const dx = p.x - c.x, dz = p.z - c.z; const inBox = c.r !== undefined ? Math.hypot(dx, dz) < c.r : Math.abs(dx * Math.sin(c.heading) - dz * Math.cos(c.heading)) < c.hl && Math.abs(dx * Math.cos(c.heading) + dz * Math.sin(c.heading)) < c.hw; if (inBox) inside.push(p.id); }
+        return { people: list.length, pairs, inside, on: keepPeopleApart };
+      },
       // The streets as the game has them (world.mjs moves some of roads.json's): [{ a, b, name, kind, widthM, points }].
       objectsAt: (x, z, y) => nearbyObjects({ x, z, y }),
       roadEdges: () => roads.edges.map(({ a, b, name, kind, widthM, points }) => ({ a, b, name, kind, widthM, points })),
