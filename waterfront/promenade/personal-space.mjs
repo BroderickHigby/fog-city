@@ -26,12 +26,24 @@ export function skip(p) {
 }
 const levelApart = (a, b) => Number.isFinite(a.y) && Number.isFinite(b.y) && Math.abs(a.y - b.y) > 1.5;
 
+/** Highest step (m) a nudge may carry someone up or down: a curb, not a wall or a ledge. */
+const STEP = .45;
+let floorAt = null;
 function move(p, dx, dz, blocked, most = MOST) {
   const d = Math.hypot(dx, dz);
   if (d < 1e-6) return false;
   if (d > most) { dx *= most / d; dz *= most / d; }
   const x = p.x + dx, z = p.z + dz;
   if (blocked(x, z)) return false;
+  // Someone who carries their own height (y) keeps their feet on the ground they are moved onto:
+  // off a curb onto the road, or up onto it, never sunk into the pavement or floating above it.
+  if (floorAt && Number.isFinite(p.y)) {
+    const from = floorAt(p.x, p.z, p), to = floorAt(x, z, p);
+    if (Number.isFinite(from) && Number.isFinite(to)) {
+      if (Math.abs(to - from) > STEP) return false;
+      p.y += to - from;
+    }
+  }
   p.x = x; p.z = z;
   return true;
 }
@@ -67,11 +79,14 @@ export function outOfCar(body, x, z, room = CAR_ROOM) {
 /**
  * One tick's pass. `people`: the person objects as drawn (x, z, and v or groundSpeed; optional y,
  * heading). `cars(x, z)`: the cars near a spot, boxes {x,z,heading,hl,hw,y?} or circles {x,z,r,y?}.
- * `blocked(x, z)`: true where nobody can stand (a building, the bay). Moves people in place.
+ * `blocked(x, z)`: true where nobody can stand (a building, the bay). `floor(x, z, person)`: the
+ * walking surface's height there (curbs included), so that someone with a y keeps their feet on it.
+ * Moves people in place.
  * Returns how many were moved.
  */
-export function keepApart(people, { cars = () => [], blocked = () => false, gap = PERSON_GAP } = {}) {
+export function keepApart(people, { cars = () => [], blocked = () => false, floor = null, gap = PERSON_GAP } = {}) {
   let moved = 0;
+  floorAt = floor;
   const live = people.filter((p) => !skip(p) && Number.isFinite(p.x) && Number.isFinite(p.z));
   // People apart: a grid of 1 m cells, each pair once.
   const cells = new Map(), key = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
@@ -129,5 +144,6 @@ export function keepApart(people, { cars = () => [], blocked = () => false, gap 
       if (out && move(p, out.dx, out.dz, blocked, CAR_MOST)) moved++;
     }
   }
+  floorAt = null;
   return moved;
 }

@@ -3364,7 +3364,7 @@ async function start() {
     // (while the empty car rolls it is the car that people get out of the way of, not the driver behind it)
     promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,parkLifeCode ? guests.concat(parkLifeCode.eventVisitors()) : guests,empty && Math.abs(car.speed) > 1 ? null : walking.player);
     // Nobody walks through anybody, nor through a car (promenade/personal-space.mjs; ?apart=0 for a comparison).
-    if (keepPeopleApart) keepApart(peopleToPart(walking.player ?? car, [crossings?.people, lagoonVisitors, shopVisitors, residents, promenade?.state.others]), { cars: carsToPart(walking.player ?? car), blocked: (x, z) => circleBlocked(world, x, z, .2) });
+    if (keepPeopleApart) keepApart(peopleToPart(walking.player ?? car, [crossings?.people, lagoonVisitors, shopVisitors, residents, promenade?.state.others]), { cars: carsToPart(walking.player ?? car), blocked: (x, z) => circleBlocked(world, x, z, .2), floor: promenade ? (x, z, p) => promenade.state.surface(x, z, p.base) : null });
     // (a stop the guided driver makes for traffic is given a stop sign's time, taximeter.mjs creditTrafficStop)
     if (!riding && mode === 'tour') fare = creditTrafficStop(fare, waitingFor, car.speed);
     if (!riding) fare = updateFare(

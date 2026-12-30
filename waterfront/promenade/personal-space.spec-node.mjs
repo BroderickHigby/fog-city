@@ -69,3 +69,16 @@ test('a crowded pavement settles: nobody within the gap of anybody after a few t
   for (let i = 0; i < people.length; i++) for (let j = i + 1; j < people.length; j++) worst = Math.min(worst, dist(people[i], people[j]));
   assert.ok(worst >= PERSON_GAP - .02, `closest pair ${worst.toFixed(3)} m`);
 });
+
+test('someone nudged off a curb keeps their feet on the road, and nobody is nudged up a wall', () => {
+  // A 0.15 m curb for x > 1, a 2 m ledge for z > 5.
+  const floor = (x, z) => (z > 5 ? 2 : 0) + (x > 1 ? .15 : 0);
+  const car = { x: 2.2, z: 0, heading: 0, hl: 2.3, hw: .95 };
+  const p = { x: 1.4, z: 0, y: .15, v: 1 };
+  keepApart([p], { cars: () => [car], floor });
+  assert.ok(p.x < 1, `stepped off the curb, out of the car: ${p.x}`);
+  assert.ok(Math.abs(p.y - floor(p.x, p.z)) < 1e-9, `feet on the road: y ${p.y}`);
+  const below = { x: 0, z: 4.9, y: 0, v: 0 }, walker = { x: 0, z: 4.75, y: 0, v: 1.2, heading: Math.PI / 2 };
+  keepApart([below, walker], { floor });
+  assert.ok(Math.abs(walker.y - floor(walker.x, walker.z)) < 1e-9 && walker.z <= 5, 'not carried up the ledge');
+});
