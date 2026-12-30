@@ -90,7 +90,7 @@ The menu paints first. Then the whole game loads behind it, and the photo of the
 - **The menu does not move.** What a part adds to the menu stays hidden until the press. Its styles for `#intro` leave the first page (`.choosing`) alone.
 - **Many new shaders?** Record the lists of graphics programs again with `node scripts/qa/waterfront/program-list.mjs <built site>`, then compare the joined ones with `node scripts/qa/waterfront/joined-programs.mjs`. An old list makes the start slower, not wrong.
 
-Check it on a built site with `scripts/qa/waterfront/first-page.mjs` (the menu) and `scripts/qa/waterfront/reveal.mjs` (nothing unfinished shows).
+Check it on a built site with `scripts/qa/waterfront/first-page.mjs` (the menu), `scripts/qa/waterfront/reveal.mjs` (nothing unfinished shows) and `scripts/qa/waterfront/first-look.mjs` (nothing near is without its pictures, also on a phone).
 
 ## Usage analytics
 

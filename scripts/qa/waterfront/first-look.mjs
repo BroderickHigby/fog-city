@@ -1,0 +1,133 @@
+// Does the first look at the street show anything without its pictures? A lawn, a hill or a sign whose picture is still to come is drawn all the same,
+// pale, gray or black, and changes its color some seconds later. (reveal.mjs finds whole things that come late, not these.) Pass or fail, on a built
+// site (issue 421, test 30).
+//
+// The page opens as a player's does, and nobody presses anything: the game loads behind the start menu. In the moment the photo goes
+// (body.city-shown) the scene is read: all that the camera sees, and each picture that its graphics program reads. Missing is a picture that is not on
+// the graphics chip.
+//
+//   node scripts/qa/waterfront/first-look.mjs <built site> [start ...]     (waterfront/sticky/opening-starts.mjs; without one: the ten of a first visit)
+//   DEVICE='Pixel 7 landscape'   on this phone or tablet (a name of Playwright's), not on a computer
+//   OUT=<folder>                 a picture of each first look: LOOK AT THEM, a list does not see everything
+//   JOBS=2                       so many at once (each takes 5 GB of memory; one start takes one to two minutes)
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chromium, devices } from '@playwright/test';
+import { toLocal } from '../../../src/geo/project.ts';
+import { MASK as PARK } from '../../../waterfront/ggp-ground/mask-codec.mjs';
+import { REGION as SUTRO } from '../../../waterfront/golden-gate-set/region.mjs';
+import { inPicture } from '../../../waterfront/load-time/near-first.mjs';
+import { DRAWN_STARTS, FERRY_START, STARTS_KEY } from '../../../waterfront/sticky/opening-starts.mjs';
+import { serveDir } from '../../serve-waterfront.mjs';
+
+/** Meters. What is farther away is small, and most of it stands behind the houses. */
+const NEAR_M = 450, LIMIT_S = 240;
+/** Points every 100 m of a rectangle, and where the policy of the loader has seen a file (waterfront/load-time/policy.json). */
+const within = (x0, z0, x1, z1) => { const at = []; for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x += 100) for (let z = Math.min(z0, z1); z <= Math.max(z0, z1); z += 100) at.push([x, z]); return at; };
+const SEEN = JSON.parse(readFileSync(new URL('../../../waterfront/load-time/policy.json', import.meta.url), 'utf8')).seen;
+/** One shader draws all ground, or all sidewalks, and some of its pictures are for one place of the city: missing anywhere else, nobody sees it. */
+const [fortWest, fortEast] = [toLocal(37.804, -122.481), toLocal(37.813, -122.467)]; // (landscape/fort-point-cover.js)
+const ONLY_AT = {
+  fcFortCover: within(fortWest.x, fortWest.z, fortEast.x, fortEast.z),
+  wharfDryMask: [[-2580, -1840, -1177, -1300], [-352, -563, 122, -95]].flatMap((box) => within(...box)), // (fishermans-wharf/shore.js)
+  fcSutroMask: within(...SUTRO),
+  parkOverview: within(PARK.x0, PARK.z0, PARK.x1, PARK.z1),
+  uMarinaConcrete: SEEN['waterfront/deck-surfaces/marine-concrete_albedo.webp'],
+  uSidewalkBrick: SEEN['waterfront/ballpark/textures/brick-color.webp'],
+};
+
+const [site, ...asked] = process.argv.slice(2), { DEVICE, OUT, JOBS = 1 } = process.env;
+if (!site) throw Error('Name a built site');
+const starts = asked.length ? asked : [...DRAWN_STARTS];
+const { defaultBrowserType, ...options } = DEVICE ? devices[DEVICE] ?? (() => { throw Error('No such device: ' + DEVICE); })() : { viewport: { width: 1280, height: 800 } };
+if (OUT) mkdirSync(OUT, { recursive: true });
+
+/** In the page, before its scripts: window.__firstLook = [[what misses it, the picture's name in the shader, meters, how many]], read as the photo goes. */
+function install({ start, key, ferry }) {
+  if (start !== ferry) {
+    localStorage.setItem(key, JSON.stringify({ last: 'none', left: [start] }));
+    Object.defineProperty(navigator, 'webdriver', { get: () => false }); // (a test browser starts at the Ferry Building)
+  }
+  let renderer = null, scene = null, camera = null;
+  const tools = window.__THREE_DEVTOOLS__ = new EventTarget(); // (three.js tells it of every renderer and scene)
+  tools.addEventListener('observe', ({ detail }) => {
+    if (!detail.properties?.get || !detail.render) return;
+    const render = detail.render;
+    detail.render = function (what, from) {
+      if (what.isScene && from.isPerspectiveCamera && !this.getRenderTarget() && (!scene || what.children.length >= scene.children.length)) { renderer = this; scene = what; camera = from; }
+      return render.call(this, what, from);
+    };
+  });
+  /** The six sides of what the camera sees, each a plane [x, y, z, w] of length 1. */
+  function sidesOf() {
+    const m = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse).elements, row = (k) => [m[k], m[k + 4], m[k + 8], m[k + 12]], w = row(3);
+    return [0, 1, 2].flatMap((k) => [1, -1].map((s) => row(k).map((v, n) => w[n] + s * v))).map((p) => { const l = Math.hypot(p[0], p[1], p[2]); return p.map((v) => v / l); });
+  }
+  /** Meters to a thing, or null when the camera does not see it. */
+  function metresTo(o, sides) {
+    const many = o.isInstancedMesh || o.isBatchedMesh, own = many ? o : o.geometry;
+    if (!own.boundingSphere) own.computeBoundingSphere();
+    if (!(own.boundingSphere?.radius >= 0)) return 0; // (it does not say how large it is)
+    const c = own.boundingSphere.center.clone().applyMatrix4(o.matrixWorld), r = own.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis(), e = camera.matrixWorld.elements;
+    if (o.frustumCulled && sides.some((p) => p[0] * c.x + p[1] * c.y + p[2] * c.z + p[3] < -r)) return null;
+    return Math.max(0, Math.hypot(c.x - e[12], c.y - e[13], c.z - e[14]) - r);
+  }
+  function read() {
+    const sides = sidesOf(), rows = new Map();
+    scene.traverseVisible((o) => {
+      if (!o.geometry || !o.material || (o.isInstancedMesh && !o.count) || !o.layers.test(camera.layers)) return;
+      const metres = metresTo(o, sides);
+      if (metres === null) return;
+      const names = [];
+      for (let q = o; q && names.length < 2; q = q.parent) if (q.name) names.push(q.name);
+      for (const material of [o.material].flat()) {
+        const { currentProgram, uniforms = {} } = material?.visible ? renderer.properties.get(material) : {};
+        if (!currentProgram) continue; // (nobody has drawn it yet: it is not seen at all)
+        for (const [name, uniform] of Object.entries(uniforms)) for (const picture of [uniform?.value].flat()) {
+          if (!picture?.isTexture || picture.isRenderTargetTexture || renderer.properties.get(picture).__webglTexture) continue;
+          const id = `${names.join(' of ')} ${name}`, row = rows.get(id) ?? [names.join(' of '), name, metres, 0];
+          row[2] = Math.min(row[2], metres); row[3]++;
+          rows.set(id, row);
+        }
+      }
+    });
+    const e = camera.matrixWorld.elements, l = Math.hypot(e[8], e[10]); // (near-first.mjs inPicture: the camera, its way over the ground, how far it sees to each side)
+    return { eye: { x: e[12], z: e[14], dx: -e[8] / l, dz: -e[10] / l, side: 1 / camera.projectionMatrix.elements[0] }, rows: [...rows.values()].sort((a, b) => a[2] - b[2]) };
+  }
+  new MutationObserver((_, me) => {
+    if (!document.body?.classList.contains('city-shown')) return;
+    me.disconnect();
+    try { window.__firstLook = read(); } catch (error) { window.__firstLook = { error: String(error?.stack ?? error) }; }
+  }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+}
+
+const server = await serveDir(site, 0, { compress: /\.(html|js|mjs|css|json|svg|bin)$/ }), failed = [];
+async function look(start) {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--mute-audio', '--ignore-gpu-blocklist', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), began = Date.now();
+  try {
+    const page = await (await browser.newContext(options)).newPage(), errors = [];
+    page.on('pageerror', (error) => errors.push(error.message.split('\n')[0]));
+    await page.addInitScript(install, { start, key: STARTS_KEY, ferry: FERRY_START });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.__firstLook, null, { timeout: LIMIT_S * 1000, polling: 250 });
+    const { eye, rows, error } = await page.evaluate(() => window.__firstLook);
+    if (error) throw Error(error);
+    if (OUT) {
+      await page.addStyleTag({ content: '#intro, #intro * { visibility: hidden !important } #intro { background: none !important }' });
+      writeFileSync(`${OUT}/${start}.png`, await page.screenshot({ timeout: 120_000 }));
+    }
+    const elsewhere = ([, name]) => ONLY_AT[name] && !ONLY_AT[name].some((at) => Math.hypot(at[0] - eye.x, at[1] - eye.z) <= NEAR_M && inPicture(at, eye));
+    const near = rows.filter((row) => row[2] <= NEAR_M && !elsewhere(row)), rest = rows.length - near.length;
+    if (near.length || errors.length) failed.push(start);
+    console.log(`${near.length || errors.length ? 'FAIL' : 'pass'} ${start}: ${near.length} pictures are missing within ${NEAR_M} m, ${rest} farther away or for another place; the photo went after ${Math.round((Date.now() - began) / 1000)} s`);
+    for (const [what, name, metres, many] of near) console.log(`     ${Math.round(metres)} m: ${name} of ${what || 'something without a name'}${many > 1 ? ` (${many} times)` : ''}`);
+    for (const message of new Set(errors)) console.log('     page error: ' + message);
+  } catch (error) {
+    failed.push(start);
+    console.log(`FAIL ${start}: ${String(error.message).split('\n')[0]}`);
+  } finally { await browser.close(); }
+}
+const left = [...starts];
+await Promise.all(Array.from({ length: Number(JOBS) }, async () => { while (left.length) await look(left.shift()); }));
+server.close?.();
+console.log(failed.length ? `FAIL: ${failed.join(', ')}` : `pass: ${starts.length} first looks${DEVICE ? ' on a ' + DEVICE : ''} show nothing without its pictures`);
+process.exit(failed.length ? 1 : 0);

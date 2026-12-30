@@ -18,6 +18,8 @@ import { MASK, DIST_SCALE, KEEP_BELOW, SHADE_BASE, SHADE_SPAN } from './mask-cod
 const turfDetail = new URL('../landscape/turf-detail.webp', import.meta.url).href;
 const overviewUrl = new URL('../golden-gate-park/overview.webp', import.meta.url).href;
 const maskUrl = new URL('./mask.png', import.meta.url).href;
+/** The files that only the park's ground needs (golden-gate-park/index.js tells the loader where). */
+export const GROUND_FILES = Object.freeze([maskUrl, overviewUrl]);
 
 /** Distance (m) over which the aerial gives way to the drawn lawn: [all lawn, all aerial]. */
 export const NEAR_LAWN = Object.freeze([170, 520]);
@@ -27,14 +29,16 @@ let shared = null;
 export function groundTextures(renderer) {
   if (shared) return shared;
   const loader = new T.TextureLoader(), aniso = Math.min(8, renderer?.capabilities?.getMaxAnisotropy?.() ?? 4);
-  const mask = loader.load(maskUrl);
+  // (lost: it cannot be had, and nobody waits for it: dressed.mjs)
+  const load = (url) => { const texture = loader.load(url, undefined, undefined, () => { texture.userData.lost = true; }); return texture; };
+  const mask = load(maskUrl);
   mask.flipY = false; mask.colorSpace = T.NoColorSpace; mask.anisotropy = aniso;
   mask.minFilter = T.LinearMipmapLinearFilter; mask.magFilter = T.LinearFilter;
-  const overview = loader.load(overviewUrl);
+  const overview = load(overviewUrl);
   overview.colorSpace = T.SRGBColorSpace; overview.anisotropy = aniso;
-  const turf = loader.load(turfDetail);
+  const turf = load(turfDetail);
   turf.wrapS = turf.wrapT = T.RepeatWrapping; turf.anisotropy = aniso;
-  const asphalt = loader.load(CITY_ASSET_ROOT + 'textures/surfaces/asphalt_albedo.webp');
+  const asphalt = load(CITY_ASSET_ROOT + 'textures/surfaces/asphalt_albedo.webp');
   asphalt.wrapS = asphalt.wrapT = T.RepeatWrapping; asphalt.colorSpace = T.SRGBColorSpace; asphalt.anisotropy = aniso;
   shared = { mask, overview, turf, asphalt };
   return shared;

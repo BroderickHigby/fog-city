@@ -40,16 +40,25 @@ test('without the file the whole pictures are used, as before', async () => {
   assert.equal(createSmallPictures({ load: pack }).has('road.webp'), false, 'a build without the file');
 });
 
-// (its pictures are small as they are. But its street trees wear leaves and bark of 3 MB: they stood bare when the photo went, 2026-12-29)
-test('a phone wears the copies of leaves and bark, all of them, and no others', () => {
+// (its street trees stood bare and its lawns were pale when the photo went: their pictures, 5 MB, came last of all. 2026-12-29)
+test('a phone wears the copies of leaves, bark and ground at once; for the pictures of its walls and windows the photo waits', () => {
   const keys = Object.keys(SMALL_PICTURES).map(pictureKey), of = (handheld) => keys.filter((key) => createSmallPictures({ keys, load: pack, on: (its) => wearsCopy(its, { handheld }) }).has(key));
   assert.deepEqual(of(false), keys);
-  const crowns = readFileSync(new URL('../street-canopy/tree-crowns.js', import.meta.url), 'utf8');
-  const worn = [...crowns.match(/const WORN = Object\.freeze\(\{([^}]*)\}/)[1].matchAll(/'([\w-]+)'/g)].flatMap(([, name]) => [name, name + '-normal']);
+  const walls = keys.filter((key) => key.startsWith('textures/facades/')), phone = of(true);
+  assert.ok(walls.length >= 7);
+  assert.deepEqual(phone, keys.filter((key) => !walls.includes(key)));
+  const text = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
+  // every kind of leaf and bark along the streets
+  const worn = [...text('../street-canopy/tree-crowns.js').match(/const WORN = Object\.freeze\(\{([^}]*)\}/)[1].matchAll(/'([\w-]+)'/g)].flatMap(([, name]) => [name, name + '-normal']);
   assert.ok(worn.length >= 14);
-  assert.deepEqual(of(true).sort(), worn.map((name) => `textures/vegetation/${name}.webp`).sort());
+  for (const name of worn) assert.ok(phone.includes(`textures/vegetation/${name}.webp`), name);
+  // all that the ground of every street tile is drawn with, also where nobody sees the difference
+  const ground = ['../city/cover-scans.js', '../landscape/fort-point-cover.js', '../fishermans-wharf/shore.js', '../golden-gate-set/ground.js']
+    .flatMap((file) => [...text(file).matchAll(/new URL\('[^']*?([\w-]+\.(?:webp|png))',\s*import\.meta\.url\)/g)].map(([, name]) => 'asset:' + name));
+  assert.ok(ground.length >= 5, ground.join());
+  for (const key of ground) assert.ok(phone.includes(key), key);
   // (the photo waits for the file that has them)
-  const gate = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  const gate = text('./index.js');
   assert.match(gate, /on: \(key\) => ON && wearsCopy\(key, pageQuality\)/);
   assert.match(gate, /load: \(\) => street\.track\(/);
 });

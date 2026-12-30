@@ -2217,7 +2217,7 @@ async function start() {
   const streetBehind = () => [patio, bikeShare, furniture].filter((layer) => layer?.catchUp(camera.position)).length > 0;
   let streetLooked = false;
   const worldReady = createReadiness({ busy: () => {
-    const building = !(readyAll ? city.settled() : city.settledNear?.() ?? city.settled()) ? 'city' : (params.get('readyHold') === '1' ? startQueue.pendingNear(car) : startQueue.pendingHere(car)) ? 'districts' : null;
+    const building = !(readyAll ? city.settled() : (city.settledNear?.() ?? city.settled()) && goldenGatePark.stands(camera.position)) ? 'city' : (params.get('readyHold') === '1' ? startQueue.pendingNear(car) : startQueue.pendingHere(car)) ? 'districts' : null;
     nearCityBuilt(building === null);
     const why = building ?? (readyAll ? airPerf?.busy?.() : (airPerf?.busyNear ?? airPerf?.busy)?.()) ?? null;
     if (why || !curtain.closed) streetLooked = false;
