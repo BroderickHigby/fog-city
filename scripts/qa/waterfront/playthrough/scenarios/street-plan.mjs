@@ -141,6 +141,28 @@ export function planRoute(graph, from, to, { sharpest = 2.2, gap = 18, limit = 2
   return { points, metres: Math.round(found.metres), dirs: chain.map((d) => d.id) };
 }
 
+/**
+ * The way on from a pose { x, z, heading }, `metres` long: along its street, and at each crossing into the street that turns least (as
+ * somebody drives who only drives on). { points, metres } (shorter where the streets end), or null off the streets.
+ */
+export function wayOn(graph, pose, metres = 300, { sharpest = 1.2, gap = 18, within = 40 } = {}) {
+  const a = dirAt(graph, pose, { within });
+  if (!a) return null;
+  const points = [], seen = new Set();
+  let d = a.dir, from = a.metres, left = metres;
+  while (d) {
+    const to = Math.min(d.length, from + left);
+    for (const p of slice(d.line, from, to)) if (!points.length || Math.hypot(p[0] - points.at(-1)[0], p[1] - points.at(-1)[1]) > .5) points.push([+p[0].toFixed(2), +p[1].toFixed(2)]);
+    left -= to - from;
+    if (left <= .5) break;
+    seen.add(d.edge);
+    const at = d.line.at(-1), turn = (n) => angle(d.leave, n.enter);
+    d = (graph.exits.get(d.end) ?? []).filter((n) => !seen.has(n.edge) && turn(n) <= sharpest && Math.hypot(at[0] - n.line[0][0], at[1] - n.line[0][1]) <= gap).sort((x, y) => turn(x) - turn(y))[0] ?? null;
+    from = 0;
+  }
+  return points.length > 1 ? { points, metres: Math.round(metres - left) } : null;
+}
+
 /** Points every `step` m or closer: the bot's `points` goal measures from the nearest point, so a long gap misleads it. */
 export function densify(points, step = 4) {
   const out = [];

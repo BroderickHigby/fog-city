@@ -8,6 +8,8 @@
 // point past the junction node n27575000), t metres to its north side. Arguello itself (its curb, sidewalks and
 // the buildings facing it) is the Arguello task's: nothing here reaches east of u = 6.
 
+import { housesIn, tileWithMore } from '../../src/sim/pack.ts';
+
 /** The entrance road's mouth (DataSF c10771000's second point) and its direction (to the oval, about west). */
 export const MOUTH = Object.freeze({ x: -5793.06, z: 801.13 });
 const DX = -5867.21 - MOUTH.x, DZ = 803.95 - MOUTH.z, LEN = Math.hypot(DX, DZ);
@@ -67,10 +69,12 @@ export function gateRecords(ground) {
   });
 }
 
-/** world.mjs: the gate's solid parts join their tile (once). `height(field, x, z)` reads the tile's ground. */
+const BOOTH_ID = new Set(['presidio-terrace:booth']);
+
+/** world.mjs: the gate's solid parts join their tile (once; the packed houses of the tile stay packed, src/sim/pack.ts). `height(field, x, z)` reads the tile's ground. */
 export function addPresidioTerraceGate(tile, height) {
-  if (tile.tileId !== GATE_TILE || !tile.ground || tile.buildings.some((b) => b.id === 'presidio-terrace:booth')) return tile;
-  return { ...tile, buildings: [...tile.buildings, ...gateRecords((x, z) => height(tile.ground, x, z))] };
+  if (tile.tileId !== GATE_TILE || !tile.ground || housesIn(tile, BOOTH_ID).length) return tile;
+  return tileWithMore(tile, gateRecords((x, z) => height(tile.ground, x, z)));
 }
 
 // ------------------------------------------------------------------ the neighborhood

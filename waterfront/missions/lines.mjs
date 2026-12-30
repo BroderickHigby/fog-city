@@ -46,9 +46,17 @@ export const LINES = Object.freeze({
     won: ['Passenger', 'It was cake! It was always cake!', 'Happy birthday to me! Who wants cake?'],
     lost: ['Passenger', 'Frosting. Frosting everywhere.', 'Well. At least it was vanilla.'],
   },
+  heist: {
+    call: ['Bay FM', 'Somebody left a barge full of gold at Alcatraz. Just saying!'],
+    boat: ['Announcer', 'Take the speedboat! The gold is at Alcatraz.'],
+    gold: ['Announcer', 'You have the gold! Here come the patrol boats!'],
+    hunted: ['Announcer', 'Back in your car! Over the bridge!'],
+    won: ['Announcer', 'Over the bridge with the gold! Nicely done!'],
+    lost: ['Announcer', 'They took the gold back.'],
+  },
 });
 /** These cut in on whoever speaks: they come once in a play, and say that it begins, what is new, or how it ended. */
-const FIRST = new Set(['call', 'in', 'sixty', 'seventy', 'won', 'lost']);
+const FIRST = new Set(['call', 'in', 'sixty', 'seventy', 'boat', 'gold', 'hunted', 'won', 'lost']);
 /** Small talk: said only while nobody speaks, and any other line of the mission cuts it off. What is left (a car is out, "Faster!") waits for
  *  nobody either: said while another such line is on the air, it is not said. */
 const SMALL = new Set(['beside', 'hit', 'gate']);

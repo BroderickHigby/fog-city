@@ -1,0 +1,18 @@
+import { chromium } from '@playwright/test'; import fs from 'node:fs';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const page = await b.newPage({ viewport: { width: 480, height: 300 } });
+await page.addInitScript(() => { const P = WebGL2RenderingContext.prototype, src = new WeakMap(), sh = new WeakMap(), at = new WeakMap(); window.__pr = [];
+  const ge = P.getExtension, gp = P.getProgramParameter, ss = P.shaderSource, as = P.attachShader, lp = P.linkProgram;
+  P.getExtension = function (n) { return n === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 0x91B1 } : ge.call(this, n); };
+  P.getProgramParameter = function (p, k) { return k === 0x91B1 ? performance.now() - (at.get(p) ?? 0) > 120 : gp.call(this, p, k); };
+  P.shaderSource = function (s, t) { src.set(s, t); return ss.call(this, s, t); };
+  P.attachShader = function (p, s) { (sh.get(p) ?? sh.set(p, []).get(p)).push(src.get(s)); return as.call(this, p, s); };
+  P.linkProgram = function (p) { at.set(p, performance.now()); window.__pr.push(sh.get(p)); return lp.call(this, p); };
+  for (const k of ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced','drawRangeElements']) P[k] = function () {}; const qp = P.getQueryParameter; P.getQueryParameter = (q, k) => k === 0x8866 ? 1 : true; });
+await page.goto('http://127.0.0.1:4191/?view=ferry&perf=1&weather=clear&quality=high');
+await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, { timeout: 300000 });
+await page.waitForFunction(() => !document.getElementById('tour')?.disabled, null, { timeout: 120000 });
+await page.waitForTimeout(5000); await page.evaluate(() => document.getElementById('tour').click());
+await page.waitForTimeout(150000);
+fs.writeFileSync('/tmp/w/dup.json', JSON.stringify({ pr: await page.evaluate(() => window.__pr), keys: await page.evaluate(() => window.__fcFrameTest.renderer.info.programs.map((p) => [p.name, p.cacheKey, p.usedTimes])) }));
+await b.close();

@@ -1,6 +1,6 @@
 // Streets whose carriageway is wider in the road graph than in the city: Bay Street and Marine Drive at its
 // bend, where it met the walls beside it, and the Great Highway, whose two halves overlapped (great-highway.mjs),
-// and the streets on two levels (two-level.mjs).
+// the streets on two levels (two-level.mjs), and Arguello Boulevard, which is wider (arguello/width.mjs).
 //
 // BAY STREET, Kearny St to Van Ness Ave. The fault. The road graph gives this street 18 m of carriageway (a class default: 4 lanes). The
 // surveyed footprints stand 19.6 to 21 m apart, and the graph's centre line runs about 1.5 m south
@@ -27,6 +27,7 @@
 import detail from './street-widths.json' with { type: 'json' };
 import { HIGHWAY_FIXES } from './great-highway.mjs';
 import { TWO_LEVEL_FIXES } from './two-level.mjs';
+import { ARGUELLO_FIXES } from '../arguello/width.mjs';
 
 // (BAY_WAITS: Bay Street keeps the graph's line and width until the ground there is level too, issue 509. On the surveyed
 // ground the narrower street has fewer samples under it, and the race car flies in two more places.)
@@ -92,6 +93,7 @@ export const WIDTH_FIXES = Object.freeze([
   Object.freeze({ id: MARINE_BEND.edge, lanes: 2, was: MARINE_BEND.was, before: MARINE_BEND.points, widthM: MARINE_BEND.widthM, after: MARINE_BEND.points }),
   ...HIGHWAY_FIXES,
   ...TWO_LEVEL_FIXES,
+  ...ARGUELLO_FIXES,
 ]);
 
 const same = (p, q) => p.length === q.length && p.every((v, i) => Math.abs(v[0] - q[i][0]) <= 0.01 && Math.abs(v[1] - q[i][1]) <= 0.01);

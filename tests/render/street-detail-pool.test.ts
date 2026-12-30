@@ -170,6 +170,23 @@ describe("street detail shared draws", () => {
     l.dispose();
   });
 
+  it("draws the crossings of the cells near the viewer from their records, which stay as they came", async () => {
+    const crossing = (id: string, x: number) => ({ id, x, z: 100, k: "residential", ring: [-9, -9, 9, -9, 9, 9, -9, 9], legs: [["c1", 0, -1, 0, 0, 5.5, 9.1, "c", 6.1, 9.1, 0, 0, 0]] });
+    const records = [crossing("n1", 100), { id: "n3", x: 100, z: 100, k: "residential", legs: [] }, crossing("n2", 2100)], before = structuredClone(records);
+    const files: Record<string, unknown> = { "w/street-detail.json": { layers: { markings: "m.json" } }, "w/m.json": { junctions: records } };
+    const l = new StreetDetailLayer({ base: "w/", json: async <T>(path: string) => files[path] as T, ground: () => 2, materials: createSharedMaterials() });
+    await l.load();
+    expect(l.info()).toMatchObject({ junctions: 2, patches: 0 }); // (one record has no outline)
+    for (const x of [100, 2100, 100]) {
+      settle(l, x);
+      expect(l.info()).toMatchObject({ cellsBuilt: 1, patches: 1, crosswalks: 1 });
+      const patch = l.group.children.find(o => o.name.startsWith("junctions ")) as THREE.Mesh, box = new THREE.Box3().setFromObject(patch);
+      expect([box.min.x, box.max.x, box.min.z, box.max.z]).toEqual([x - 9, x + 9, 91, 109]);
+    }
+    expect(records).toEqual(before);
+    l.dispose();
+  });
+
   it("keeps the palms that stand there until their better version is drawn, and never a palm that was knocked down", async () => {
     const files = docs(), waits: { roots: THREE.Object3D[]; leave: () => void }[] = [];
     const l = new StreetDetailLayer({ base: "w/", json: async <T>(path: string) => files[path] as T, ground: () => 2, materials: createSharedMaterials(),

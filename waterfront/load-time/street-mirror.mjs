@@ -34,13 +34,15 @@ void main() {
 }
 
 /** What the car mirrors, blurred for every roughness (three's PMREM): a render target, its texture is the environment. */
-export async function streetReflection(renderer, url) {
+export async function streetReflection(renderer, url, skyMirror = false) {
   const answer = await fetch(url);
   if (!answer.ok) throw new Error(`${answer.status} ${url}`);
   const picture = await createImageBitmap(await answer.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   const light = lightOfPicture(renderer, picture), generator = new T.PMREMGenerator(renderer);
   picture.close();
   const env = generator.fromEquirectangular(light.texture);
-  light.dispose(); generator.dispose();
+  // The live sky updates the existing PMREM. Keep its source target and filter only on that path.
+  if (skyMirror) Object.assign(env, { street: light, filter: generator });
+  else { light.dispose(); generator.dispose(); }
   return env;
 }

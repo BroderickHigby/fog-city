@@ -425,10 +425,29 @@ export function offsetAdvance(p: Path, s0: number, lat: number, dist: number): n
   return s0 + guess;
 }
 
-/** Closest point of a path to (x, z): arc length s, signed lateral d (+ = right of travel), distance. */
+/** On a path with more vertices than this, projectOnPath first looks at every PROJECT_STEP-th of them. */
+const PROJECT_LONG = 24, PROJECT_STEP = 12;
+
+/**
+ * Closest point of a path to (x, z): arc length s, signed lateral d (+ = right of travel), distance.
+ *
+ * A path comes nearer to a point by at most its own length. So from a piece that is `dist` away the
+ * next `dist - near` metres of the path are passed over: nothing there can be nearer than `near`,
+ * which some vertex already is. The answer is the one that a look at every piece gives, to the bit.
+ */
 export function projectOnPath(p: Path, x: number, z: number): { s: number; d: number; dist: number } {
   let best = { s: 0, d: 0, dist: Infinity };
-  for (let i = 0; i + 1 < p.xs.length; i++) {
+  const n = p.xs.length;
+  let near = Infinity;
+  if (n > PROJECT_LONG) {
+    for (let i = 0; i < n; i += PROJECT_STEP) {
+      const dx = x - p.xs[i]!;
+      const dz = z - p.zs[i]!;
+      near = Math.min(near, dx * dx + dz * dz);
+    }
+    near = Math.sqrt(near);
+  }
+  for (let i = 0; i + 1 < n; i++) {
     const ax = p.xs[i]!;
     const az = p.zs[i]!;
     const ex = p.xs[i + 1]! - ax;
@@ -444,9 +463,13 @@ export function projectOnPath(p: Path, x: number, z: number): { s: number; d: nu
       // right of (ex, ez) is (-ez, ex)
       const side = l > 0 ? ((x - px) * -ez + (z - pz) * ex) / l : 0;
       best = { s: p.cum[i]! + t * l, d: side, dist };
+      near = Math.min(near, dist);
     }
+    // (a tenth of a millimetre for the rounding of the lengths)
+    const until = p.cum[i]! + dist - near - 1e-4;
+    while (i + 2 < n && p.cum[i + 2]! <= until) i++;
   }
-  if (p.xs.length === 1) {
+  if (n === 1) {
     const dist = Math.sqrt((x - p.xs[0]!) * (x - p.xs[0]!) + (z - p.zs[0]!) * (z - p.zs[0]!));
     best = { s: 0, d: 0, dist };
   }

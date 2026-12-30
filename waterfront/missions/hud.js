@@ -218,7 +218,8 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
       const dx = to.x - me.x, dz = to.z - me.z, d = Math.hypot(dx, dz), deg = Math.round(((Math.atan2(dx, -dz) - look) * 180) / Math.PI);
       if (arrow.hidden) arrow.hidden = false;
       if (deg !== turned) { turned = deg; needle.style.transform = 'rotate(' + deg + 'deg)'; }
-      const text = to.label ? to.label + ' · ' + countdownText(d) : countdownText(d);
+      // (while the start card says where to go, the arrow only points: twelve words on the screen at most, issue 573)
+      const text = !card.hidden ? '' : to.label ? to.label + ' · ' + countdownText(d) : countdownText(d);
       if (text !== told) write(far, told = text);
     },
     /** The key or the pad on the result: 'main' (what the big button does), 'retry', 'next' or 'close'. True when it was one. */

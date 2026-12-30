@@ -158,14 +158,28 @@ test('the view: one element, the pad edge resets once, nothing when not driving 
   assert.equal(resets, 1, 'one press, one reset');
   pressed.v = true; tick({ menuOpen: true }); pressed.v = false; tick({});
   pressed.v = true; tick({ driving: false }); pressed.v = false; tick({});
-  assert.equal(resets, 1, 'not with the menu open or on foot');
+  assert.equal(resets, 1, 'not with the menu open, and not while nobody drives (the first screen, a ride along)');
   pressed.v = true; tick({ kinds: true }); pressed.v = false; tick({});
   assert.equal(resets, 1, 'with the ray gun out the press changes the shot');
+  pressed.v = true; tick({ driving: false, onFoot: true }); pressed.v = false; tick({ driving: false, onFoot: true });
+  assert.equal(resets, 2, 'on foot it puts the player back at the wheel, as key R does (issue 518)');
+  pressed.v = true; tick({ driving: false, onFoot: true, menuOpen: true }); pressed.v = false; tick({ driving: false, onFoot: true });
+  assert.equal(resets, 2, 'on foot, but not with the menu open');
+  pressed.v = true; tick({ gears: true }); pressed.v = false; tick({});
+  assert.equal(resets, 2, 'a riding trainer has the button for its gears');
+  // (nobody pedals on foot, and the trainer reads no D-pad there: main.js says so, and the press brings the car back)
+  const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+  assert.match(main, /resetHint\.update\(\{.*gears: trainer\.dpad\(\) && !walking\.player && /);
+  // (under the city map, too: its "Where to?" list moves with the same press. pageUp: the Menu, the map and the Career page)
+  // (and so does the mark on the shift's total, a run's results and the day's sheet. padInMenu: a card has the controller. While the reset
+  // prompt shows, the press is the reset, as it says)
+  assert.match(main, /resetHint\.update\(\{.*menuOpen: pageUp\(\) \|\| race\.listOpen\(\) \|\| \(padInMenu && !resetHint\.shown\), /);
+  assert.match(main, /const pageUp = \(\) => !\$\('options'\)\.hidden \|\| .*career-panel-open.* \|\| .*mapOpen/);
   assert.equal(view.info().device, 'pad');
   tick({ tumble: { flipped: true, settled: true, t: 1, still: 1 }, resetIn: 1 });
   assert.equal(view.info().shown, true);
   assert.equal(view.info().text.title, 'Press D-pad ↑ to reset');
   assert.equal(view.shown, true);
   pressed.v = true; tick({ kinds: true, tumble: { flipped: true, settled: true, t: 1, still: 1 }, resetIn: 1 }); pressed.v = false;
-  assert.equal(resets, 2, 'the screen asks for the button: it puts the car back, with a gun out too');
+  assert.equal(resets, 3, 'the screen asks for the button: it puts the car back, with a gun out too');
 });

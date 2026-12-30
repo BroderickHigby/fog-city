@@ -10,6 +10,7 @@ test('a normal browser or shared campaign link gets a choice, a deep link or app
   assert.ok(here('analytics=off&mp=0&board=0&mute=1&quality=high', '', 'http:'));
   assert.ok(here('utm_source=friend&fbclid=1', 'iPhone AppleWebKit Mobile Safari'));
   assert.ok(here('ref=launch', 'Macintosh AppleWebKit Chrome Safari'));
+  assert.ok(here('bgLoad=0'), 'the menu waits for a press there, as for somebody who saves data');
   for (const q of ['sight=sutro-baths', 'view=marina', 'photo=1', 'room=1', 'opening=1',
     'enter=car', 'perf=1', 'reviewCamera=1', 'trailer=1', 'fly=1']) assert.equal(here(q), false, q);
   assert.equal(here('analytics=off', '', 'fogcity-game:'), false);
@@ -56,6 +57,7 @@ test('with the background load off (?bgLoad=0), Play and Options start one downl
     head: { append() { events.push('modules'); } },
   };
   globalThis.window = {
+    dispatchEvent(e) { events.push(e.type); },
     __fcStartPacks() { events.push('streets'); },
     __fcShowFailure() { events.push('reload'); },
   };
@@ -75,7 +77,7 @@ test('with the background load off (?bgLoad=0), Play and Options start one downl
   online.choose(false);
   assert.equal(cityLoadMs(), 2000, 'a second gesture cannot reset the warm-up budget');
   script.dispatchEvent(new Event('error'));
-  assert.deepEqual(events, ['streets', 'modules', 'cancel', 'reload']);
+  assert.deepEqual(events, ['fc-play', 'streets', 'modules', 'cancel', 'reload'], 'the visit begins with the press, and only once');
 });
 
 // Issue 744 (owner, 2026-12-29): the city loads behind the menu, with no picture over it, and a later Start race only shows
@@ -86,18 +88,18 @@ test('the city loads behind the menu without covering it, and Start race then st
   const events = [];
   const elements = { 'start-options': options, 'play-assets': assets, platforms: {}, intro: { classList: { toggle() {}, remove() {} } } };
   globalThis.document = { importNode: () => ({ querySelector: () => script }), head: { append() { events.push('modules'); } } };
-  globalThis.window = { __fcStartPacks() { events.push('streets'); }, __fcShowFailure() {} };
+  globalThis.window = { dispatchEvent(e) { events.push(e.type); }, __fcStartPacks() { events.push('streets'); }, __fcShowFailure() {} };
   t.after(() => { delete globalThis.document; delete globalThis.window; });
   t.mock.method(performance, 'now', () => 1_500);
   let scheduled = null;
   const online = prepareOnline(id => elements[id], true, () => {}, { behind: true, later: fn => { scheduled = fn; } });
   assert.deepEqual(events, [], 'nothing before the menu has painted');
   scheduled();
-  assert.deepEqual(events, ['streets', 'modules']);
+  assert.deepEqual(events, ['fc-play', 'streets', 'modules'], 'the visit begins with the load (load-time/quality.js)');
   assert.equal(cityLoadMs(2_500), 1_000, 'the load clock starts with the background load');
   online.choose(false);
   options.dispatchEvent(new Event('click'));
-  assert.deepEqual(events, ['streets', 'modules'], 'Start race and Options add no download');
+  assert.deepEqual(events, ['fc-play', 'streets', 'modules'], 'Start race and Options add no download');
 });
 
 test('the background load is on unless the address or the browser asks to save it', () => {

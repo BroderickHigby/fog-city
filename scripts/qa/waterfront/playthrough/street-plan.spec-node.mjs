@@ -1,7 +1,7 @@
 // The street route planner and the San Francisco calendar of the daily and album scenarios.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { streetGraph, planRoute, densify, sfTime, nearestOn } from './scenarios/street-plan.mjs';
+import { streetGraph, planRoute, wayOn, densify, sfTime, nearestOn } from './scenarios/street-plan.mjs';
 
 // A small grid: two-way A-B-C east along z = 0, one-way C-D south, two-way B-E south, E-D east.
 //   A ---- B ---- C
@@ -38,6 +38,15 @@ test('the route points start at the car and end at the spot', () => {
   assert.deepEqual(r.points[0], [20, 0]);
   assert.deepEqual(r.points.at(-1), [130, 0]);
   assert.equal(r.metres, 110);
+});
+
+test('the way on keeps to the street, takes the crossing exit that turns least, and ends where the streets end', () => {
+  const g = streetGraph(roads);
+  // (east on A-B, straight over B into B-C; at C only the one-way street south goes on, a turn of 90 degrees)
+  assert.deepEqual(wayOn(g, { x: 20, z: 2, heading: Math.PI / 2 }, 150), { points: [[20, 0], [100, 0], [170, 0]], metres: 150 });
+  assert.deepEqual(wayOn(g, { x: 20, z: 2, heading: Math.PI / 2 }, 400), { points: [[20, 0], [100, 0], [200, 0]], metres: 180 });
+  assert.equal(wayOn(g, { x: 20, z: 2, heading: Math.PI / 2 }, 400, { sharpest: 1.6 }).metres, 400, 'round the corner at C, along D-E, and north to B');
+  assert.equal(wayOn(g, { x: 20, z: 300, heading: 0 }, 150), null, 'no street within 40 m');
 });
 
 test('densify puts a point every few metres and keeps the corners', () => {

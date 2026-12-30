@@ -111,11 +111,19 @@ export function readCables(position) {
   return { ropes, cables };
 }
 
-const LINE_VERTEX = `
+/** The lines are cut off this far in front of the eye (m): the model's own cables and ropes are many pixels wide there. Without the
+ *  cut a piece with one end behind the eye grew into a sheet as high as the screen for whoever is on the bridge. */
+export const LINE_FROM_M = 30;
+export const LINE_VERTEX = `
       vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.0);
+      vec4 ggOther = modelViewMatrix * vec4(aOther, 1.0);
+      float ggHere = -mvPosition.z - ${LINE_FROM_M.toFixed(1)}, ggThere = -ggOther.z - ${LINE_FROM_M.toFixed(1)};
+      if (ggHere < 0.0 && ggThere > 0.0) mvPosition = mix(mvPosition, ggOther, ggHere / (ggHere - ggThere));
+      else if (ggThere < 0.0 && ggHere > 0.0) ggOther = mix(ggOther, mvPosition, ggThere / (ggThere - ggHere));
       gl_Position = projectionMatrix * mvPosition;
-      {
-        vec4 ggFar = projectionMatrix * modelViewMatrix * vec4(aOther, 1.0);
+      if (ggHere <= 0.0 && ggThere <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vGgCover = 0.0; }
+      else {
+        vec4 ggFar = projectionMatrix * ggOther;
         vec2 ggA = gl_Position.xy / max(gl_Position.w, 1e-3), ggB = ggFar.xy / max(ggFar.w, 1e-3);
         vec2 ggDir = (ggB - ggA) * ggView;
         ggDir = normalize(ggDir + vec2(1e-5, 0.0));
@@ -166,7 +174,7 @@ function lineMesh(cabling, color, air) {
       .replace('#include <opaque_fragment>', air.mix + '\n      if (vGgCover < .15) discard;\n      gl_FragColor.a = vGgCover;');
     shader.fragmentShader = 'varying float vGgCover;\n' + air.pars + (air.fog ? air.fog(lit) : lit);
   };
-  m.customProgramCacheKey = () => 'gg-line-v2';
+  m.customProgramCacheKey = () => 'gg-line-v3';
   m.forceSinglePass = true; // (a line has no back: two passes were two programs for one picture)
   const mesh = new THREE.Mesh(g, m);
   mesh.name = 'gg-detail-lines';

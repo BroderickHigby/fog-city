@@ -1,0 +1,15 @@
+import { chromium } from '@playwright/test';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const page = await b.newPage({ viewport: { width: 800, height: 500 } }); const bad = [];
+page.on('pageerror', e => bad.push(e.message)); page.on('console', m => m.type() === 'error' && bad.push(m.text()));
+await page.addInitScript(() => { const P = WebGL2RenderingContext.prototype, at = new WeakMap(), ge = P.getExtension, gp = P.getProgramParameter, lp = P.linkProgram;
+  P.getExtension = function (n) { return n === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 0x91B1 } : ge.call(this, n); };
+  P.getProgramParameter = function (p, k) { return k === 0x91B1 ? performance.now() - (at.get(p) ?? 0) > 120 : gp.call(this, p, k); };
+  P.linkProgram = function (p) { at.set(p, performance.now()); return lp.call(this, p); }; });
+await page.goto('http://127.0.0.1:4191/?view=ferry&perf=1&weather=clear&quality=medium' + (process.argv[2] ?? '') + '');
+await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, { timeout: 300000 });
+await page.waitForTimeout(25000); await page.screenshot({ path: '/tmp/w/menu.png', timeout: 200000 });
+console.log(JSON.stringify(await page.evaluate(() => { const g = window.__airPerf.info(); return [g.shaderGate, g.ready, g.busyNear, document.getElementById('tour').disabled]; }))); await page.evaluate(() => document.getElementById('tour').click());
+await page.waitForFunction(() => window.__waterfront.info().mode !== 'intro', null, { timeout: 200000 });
+await page.waitForTimeout(20000); await page.screenshot({ path: '/tmp/w/tour.png', timeout: 200000 });
+console.log(JSON.stringify(await page.evaluate(() => { const g = window.__airPerf.info().shaderGate; return [g.menuDraws, g.menuLeft, g.pace, g.timedOut]; }))); console.log(JSON.stringify(bad.slice(0, 6))); await b.close();

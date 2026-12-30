@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import { createLeftOut, createLookAround, isMissed, mayPrepare, GIVE_UP_FRAMES, HAND_OVER_MS, UNASKED_FRAMES, MAX_OPEN, NEW_PER_FRAME, RADIUS_M, AHEAD_S } from './look-around.js';
+import { createLeftOut, createLookAround, isMissed, mayPrepare, BEHIND, COUNT, GIVE_UP_FRAMES, HAND_OVER_MS, UNASKED_FRAMES, MAX_OPEN, NEW_PER_FRAME, RADIUS_M, AHEAD_S } from './look-around.js';
 import { installLookAround, lookAround } from '../../src/render/look-around.ts';
 
 const box = (x, z) => {
@@ -27,6 +27,21 @@ test('prepares what is near and not yet drawn, nearest first, a few at a time', 
   for (let i = 0; i < 20; i++) { for (const o of s.open) s.picker.asked(o); s.frame(); }
   assert.equal(s.open.size, MAX_OPEN);
   assert.ok(!s.open.has(shown) && !s.open.has(far));
+});
+
+test('behind the loading photo a frame brings many of them, and few again as soon as the photo goes', () => {
+  const root = new T.Group(), open = new Set(), things = Array.from({ length: 90 }, (_, i) => box(0, 20 + i));
+  let limits = BEHIND, t = 1000;
+  root.add(...things);
+  const picker = createLookAround({ open, now: () => t, limitsNow: () => limits }), frame = () => { t += 100; for (const o of [...open]) { picker.asked(o); picker.reached(o); } picker.frame(root, { x: 0, z: 0 }); };
+  frame();
+  assert.equal(open.size, BEHIND.each);
+  frame();
+  assert.deepEqual([picker.stats.prepared, open.size], [BEHIND.each, BEHIND.each]);
+  limits = COUNT;
+  frame();
+  assert.deepEqual([picker.stats.prepared, open.size], [2 * BEHIND.each, COUNT.each]);
+  assert.ok(BEHIND.each >= 5 * COUNT.each);
 });
 
 test('an object leaves once every part of it got through the gates, and is not picked again', () => {

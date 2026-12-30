@@ -90,6 +90,44 @@ def('drum-circle', {
   },
 });
 
+// Haight-Ashbury (waterfront/haight-street): hand drummers sit on the sidewalk against a shopfront and a
+// dancer in tie-dye sways in front of them. Small enough for a city sidewalk (2.4 m out from the wall).
+def('sidewalk-drummers', {
+  label: 'Hand drummers and a dancer on the Haight Street sidewalk', radius: 1.8, stare: 'look', fixed: true,
+  cast: () => [adult('drummer', { seat: 0, hippie: true }), adult('drummer', { seat: 1, hippie: true }), adult('drummer', { seat: 2, hippie: true }), adult('dancer', { style: 'sway', hippie: true })],
+  frame(g, t, ms) {
+    const out = [], props = [], beat = t * 1.9;
+    for (const m of ms) {
+      const d = m.d;
+      if (m.role === 'drummer') {
+        const x = (m.seat - 1) * 1.05, z = 0.55 + (m.seat === 1 ? 0.15 : 0);
+        const pattern = [[0, 1], [0, 0.5, 1, 1.5], [0.5, 1.5]][m.seat];
+        const bar = cyc(beat + m.seat * 0.17, 2);
+        const lift = (s) => {
+          const mine = pattern.filter((_, k) => (k % 2 === 0) === (s < 0));
+          if (!mine.length) return 0.05;
+          let since = 9, gap = 2;
+          mine.forEach((p, k) => { const dt = cyc(bar - p, 2); if (dt < since) { since = dt; gap = cyc((mine[(k + 1) % mine.length] - p), 2) || 2; } });
+          return 0.15 * Math.sin(clamp(since / gap, 0, 1) * Math.PI);
+        };
+        const top = 0.56;
+        const pose = { ...sit(d, 'knees', { bend: 0.28 }), footL: [-0.3, d.ankleY, -0.5], footR: [0.3, d.ankleY, -0.5], kneeL: [-1, 0.6, -0.2], kneeR: [1, 0.6, -0.2],
+          handL: [-0.09, top + 0.02 + lift(-1), -0.43], handR: [0.09, top + 0.02 + lift(1), -0.43], elbowL: [-1, -0.3, 0.3], elbowR: [1, -0.3, 0.3],
+          hNod: 0.25 + 0.12 * Math.abs(Math.sin(beat * Math.PI)), hTilt: 0.08 * Math.sin(beat * 0.5 + m.seat) };
+        const heading = (m.seat - 1) * -0.25;
+        out.push({ x, z, heading, pose });
+        const c = Math.cos(heading), s = Math.sin(heading);
+        props.push({ type: 'djembe', x: x + 0.44 * s, y: 0, z: z - 0.44 * c, yaw: heading, pitch: 0.18 });
+      } else {
+        const x = 0.35 * Math.sin(t * 0.23), z = -0.95;
+        const pose = dance(d, m.style, beat * 0.5);
+        out.push({ x, z, heading: Math.PI + 0.5 * Math.sin(t * 0.17) + (pose.turn ?? 0), pose });
+      }
+    }
+    return { members: out, props };
+  },
+});
+
 def('skate-ring', {
   label: 'Roller skaters dancing in a ring', radius: 8.5, stare: 'look', onRoad: true,
   cast: () => Array.from({ length: 7 }, (_, i) => adult('skater', { skates: true, slot: i })),
@@ -654,7 +692,8 @@ function touristPose(d, kind, p, s) {
   }
 }
 // Five friends as friends stand for a picture: three behind, two low in front, nobody level with the next. [x, z]
-const TOURIST_SPOTS = [[-0.88, -0.12], [-0.42, 0.62], [-0.06, -0.3], [0.4, 0.5], [0.86, 0.02]];
+// (the outer two walk past the low ones on the way to the picture and back: half a meter apart, whatever their seed)
+const TOURIST_SPOTS = [[-0.98, -0.12], [-0.5, 0.62], [-0.02, -0.3], [0.5, 0.5], [0.98, 0.02]];
 def('tourist-photo', {
   label: 'Friends who have their photograph taken, each with a pose of their own', radius: 6, stare: 'stop',
   cast: () => [...Array.from({ length: 5 }, (_, i) => adult('tourist', { slot: i })), adult('photographer')],
@@ -672,7 +711,7 @@ def('tourist-photo', {
       }
       const i = m.slot, r = rand(m.seed, 'late'), s = i < 2 ? -1 : i > 2 ? 1 : n % 2 ? 1 : -1;
       const jig = (k) => 0.12 * (rand(m.seed, k) - 0.5), [sx, sz] = TOURIST_SPOTS[i], home = [sx + jig('x'), sz + jig('z')];
-      const huddle = [phX + [-0.75, -0.42, 0.02, 0.44, 0.78][i], phZ - [0.35, 0.8, 0.95, 0.78, 0.3][i]];
+      const huddle = [phX + [-1, -0.5, 0, 0.5, 1][i], phZ - [0.35, 0.8, 0.95, 0.78, 0.3][i]];
       // everybody picks a pose; no two next to each other take the same
       const kind = leap && i !== 3 ? 'jump' : TOURIST_POSES[(n * 4 + i * 2 + (g.seed % 9)) % TOURIST_POSES.length], low = i === 1 || i === 3;
       const settle = 0.5 + 1.1 * r, away = shot + 0.5 + 0.9 * rand(m.seed, 'away');
