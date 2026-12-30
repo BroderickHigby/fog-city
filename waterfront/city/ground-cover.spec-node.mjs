@@ -119,3 +119,22 @@ test('a steep bank beside a level street stays green up to its sidewalk, and fla
   assert.equal(greenAt(g, 40, 25), false, 'the yard as near on the other side');
   assert.equal(greenAt(g, 40, 45), false, 'the sidewalk');
 });
+
+test('the edge of a quay is no bank: the promenade stays paved to the water', async () => {
+  const { roads, world, ground } = await (await import('../race/field-table.mjs')).loadRaceCity(), cover = createGroundCover({ roads, cells: world.cells });
+  const near = (step, X, Z) => { // (the drawn ground 200 m round Pier 9, with its real heights)
+    const g = grid(200 / step, step).translate(X, 0, Z), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setY(i, ground(p.getX(i), p.getZ(i)));
+    cover.tintNear(g, new THREE.Matrix4());
+    return g;
+  };
+  const wide = near(10, -400, -500), fine = near(2.5, -400, -500), c = fine.attributes.color, p = fine.attributes.position, green = new Set();
+  const q = wide.attributes.position, d = wide.attributes.color;
+  for (let i = 0; i < q.count; i++) if (d.getY(i) > d.getX(i) * 1.05) green.add(Math.round(q.getX(i) / 10) + ',' + Math.round(q.getZ(i) / 10));
+  const faults = [];
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) / 10, z = p.getZ(i) / 10;
+    if (c.getY(i) > c.getX(i) * 1.05 && ![0, 1].some((a) => [0, 1].some((b) => green.has((Math.floor(x) + a) + ',' + (Math.floor(z) + b))))) faults.push([p.getX(i), p.getZ(i)]);
+  }
+  assert.deepEqual(faults, []);
+});
