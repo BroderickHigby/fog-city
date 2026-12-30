@@ -80,7 +80,7 @@ export function createRealRiders(parent, places, centre) {
     if (!m) {
       const seed = 71000 + p.id * 1009, crew = p.role === 'gripman' || p.role === 'conductor' || p.role === 'pusher';
       m = crowdMember(crew ? 8 * (CROWD_FILES.length * (90 + p.id % 7) + CREW[p.role === 'conductor' || p.role === 'pusher' && p.id % 2 ? 1 : 0]) : seed,
-        { slot: crew ? undefined : p.id, height: 1.6 + 0.24 * rand(seed, 1), build: 1.2 * rand(seed, 2) - 0.6 });
+        { slot: crew ? undefined : p.id, own: false, height: 1.6 + 0.24 * rand(seed, 1), build: 1.2 * rand(seed, 2) - 0.6 });
       cast.set(p.id, m);
     }
     return m;

@@ -2,7 +2,7 @@
 // a cart with a line, tourists with a guide, people who film the view. Same rules as activities.mjs, which adds them to
 // its catalog: pure, the same group and t give the same frame. The group faces -z; `places.mjs` turns that to the street.
 import { clamp, rand } from './rig.mjs';
-import { stand, dance, laugh, side, blendPose, sit } from './moves.mjs';
+import { stand, dance, laugh, side, blendPose, sit, wayOf } from './moves.mjs';
 
 /** Adds the acts to the catalog. `kit`: activities.mjs def, ACTIVITIES, adult, child, cyc, pulse, face. */
 export function addStreetActs({ def, ACTIVITIES, adult, child, cyc, pulse, face }) {
@@ -24,7 +24,7 @@ export function addStreetActs({ def, ACTIVITIES, adult, child, cyc, pulse, face 
   /** The people round an act: what they do to the beat, and a cheer (0 to 1). */
   function listen(g, t, beat, cheer, list, first, out, props) {
     list.forEach((m, i) => {
-      const d = m.d, [x, z, toAct] = halfRing(g, i, list.length), k = m.kind2, sw = Math.sin(beat * Math.PI * 0.5 + i * 1.3);
+      const d = m.d, w = wayOf(d), [x, z, toAct] = halfRing(g, i, list.length), k = m.kind2, sw = Math.sin(beat * Math.PI * 0.5 + i * 1.3);
       let heading = toAct + 0.05 * sw, lift = 0, pose;
       if (k === 'dance') { pose = dance(d, i % 2 ? 'twist' : 'sway', beat * 0.5 + i * 0.3); heading += (pose.turn ?? 0) * 0.5; } else if (k === 'jump') {
         const hop = Math.max(0, Math.sin(beat * Math.PI));
@@ -34,15 +34,16 @@ export function addStreetActs({ def, ACTIVITIES, adult, child, cyc, pulse, face 
         pose = { ...stand(d), handL: side(-1, -0.12, 0.28, -0.34), handR: side(1, -0.12, 0.3, -0.34), hNod: -0.08 };
         props.push({ type: 'phone', attach: { m: first + i, joint: 'wrR', offset: [-0.05, 0.05, 0] } });
       } else if (k === 'clap') {
-        const c = Math.abs(Math.sin(beat * Math.PI));
-        pose = { ...stand(d), handL: side(-1, -0.06 + 0.08 * c, -0.12, -0.32), handR: side(1, -0.06 + 0.08 * c, -0.12, -0.32), hNod: 0.06 * c };
+        // (one claps before the chest, one higher, and nobody on the beat to the hundredth of a second)
+        const c = Math.abs(Math.sin((beat + 0.1 * w.lean) * Math.PI)), y = -0.1 + 0.1 * w.ahead, ahead = -0.31 - 0.05 * w.aside;
+        pose = { ...stand(d), handL: side(-1, -0.06 + 0.08 * c, y, ahead), handR: side(1, -0.06 + 0.08 * c, y, ahead), hNod: 0.06 * c };
       } else if (k === 'nod') pose = { ...stand(d), hNod: 0.08 + 0.12 * Math.abs(Math.sin(beat * Math.PI)), pLean: 0.03 * sw };
       else pose = dance(d, 'sway', beat * 0.5 + i * 0.7);
       if (cheer > 0.01 && k !== 'film') {
         const c = Math.abs(Math.sin(t * 9 + i));
         pose = blendPose({ ...stand(d), ...pose }, i % 3 === 0
-          ? { ...stand(d), handL: side(-1, 0.18, 0.55, -0.08), handR: side(1, 0.18 + 0.05 * c, 0.55, -0.08), mouth: 0.9, hNod: -0.2 }
-          : { ...stand(d), handL: side(-1, -0.08 + 0.09 * c, -0.16, -0.3), handR: side(1, -0.08 + 0.09 * c, -0.16, -0.3), mouth: 0.6 }, cheer, d);
+          ? { ...stand(d), handL: side(-1, 0.18 + 0.08 * w.turn, 0.52 + 0.06 * w.ahead, -0.08), handR: side(1, 0.18 + 0.05 * c, 0.52 - 0.06 * w.ahead, -0.08), mouth: 0.9, hNod: -0.2 }
+          : { ...stand(d), handL: side(-1, -0.08 + 0.09 * c, -0.14 + 0.1 * w.ahead, -0.3), handR: side(1, -0.08 + 0.09 * c, -0.14 + 0.1 * w.ahead, -0.3), mouth: 0.6 }, cheer, d);
         lift = 0;
       }
       if (pose.turn !== undefined) { pose = { ...pose }; delete pose.turn; }

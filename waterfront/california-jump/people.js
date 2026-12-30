@@ -7,6 +7,7 @@
 // Until every rider's outfit has loaded the peg figures stay. Only made under ?trailer=california-jump with detail on.
 import * as T from 'three';
 import { createNearBodies } from '../park-life/near-bodies.js';
+import { ownWay, stand } from '../park-life/moves.mjs';
 import { bodyDims, solvePose } from '../park-life/rig.mjs';
 import { sitBench } from '../park-life/moves.mjs';
 import { filmPose, stepCrowd } from '../cablecar-jump/react.mjs';
@@ -24,6 +25,7 @@ export function createCaliforniaPeople(scene, { car, route, ground, lip, bystand
   const member = (i, h, phoneOk) => ({ seed: 104729 * (i + 11) + 7919, kind: 'adult', d: bodyDims({ height: h, build: ((i * 53) % 7) / 3 - 1 }), tone: (i * 0.618) % 1, phone: phoneOk && ((i * 0.618 + 0.31) % 1) < PHONE_SHARE });
   const riders = rows.map((r, i) => ({ row: r, m: member(i, 1.6 + ((i * 37) % 9) * 0.03, r[5] !== 'gripman') }));
   const people = spots.map((s, i) => ({ spot: s, m: member(i + 40, 1.58 + ((i * 29) % 11) * 0.03, true) }));
+  people.forEach((e, i) => { e.m.d.own = ownWay(i); });
   // phones: a dark slab with a lit screen facing the holder
   const body = new T.BoxGeometry(0.155, 0.075, 0.009), screen = new T.PlaneGeometry(0.142, 0.064);
   const dark = new T.MeshStandardMaterial({ color: '#16171a', roughness: 0.35, metalness: 0.4 });
@@ -63,7 +65,7 @@ export function createCaliforniaPeople(scene, { car, route, ground, lip, bystand
       const grip = toLocal(car.spot([s * POLE_X, GRIP_Y + (m.d.H - 1.72) * 0.6, row[3] + 0.12 * Math.sign(row[3] || 1)], v2));
       base = { hipY: m.d.hipY * 0.99, cLean: -s * 0.05, ['hand' + hold]: grip, ['elbow' + hold]: { c: [s > 0 ? -1 : 1, -0.6, 0.2] } };
       e.hold = hold;
-    } else base = { hipY: m.d.hipY * 0.995, hTurn: (m.tone - 0.5) * 0.3 };
+    } else base = { ...stand(m.d), hTurn: (m.tone - 0.5) * 0.3 };
     const hold = e.hold ?? 'L';
     const out = film > 0.01 ? filmPose(base, hold, at, film, m.phone, m.d) : base;
     return { pose: out, hold };

@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import { Figures } from './figures.js';
 import { CLOSE_M, outfitOf, standIn } from './near-bodies.js';
-import { CROWD_NEAR_MAX, FAR_BODIES, alive, createNearCrowd, crowdFolks, crowdMember, livingCrowd, nearestInView, standingCrowd, stepCrowds, thereAndBack } from './near-crowd.js';
+import { CROWD_NEAR_MAX, FAR_BODIES, alive, createNearCrowd, crowdFolks, crowdMember, livingCrowd, nearestInView, photoArms, standingCrowd, stepCrowds, thereAndBack } from './near-crowd.js';
 import { outfitLook } from './outfit-looks.mjs';
 import { CROWD_FILES } from '../../src/render/crowd-humans.ts';
 import { stand } from './moves.mjs';
 import { solvePose } from './rig.mjs';
+import { cmApart, ownJoints } from './poses-apart.mjs';
 import { knockOver, stepTumble } from '../promenade/tumble.mjs';
 import { J } from '../skateboard/points.mjs';
 
@@ -78,6 +79,15 @@ test('people who stand still move a little, and their feet stay where they are',
   const a = solvePose(m.d, alive(base, 1, m.seed)), b = solvePose(m.d, alive(base, 3, m.seed));
   assert.notDeepEqual(a.head, b.head);
   assert.deepEqual(a.anL, b.anL); assert.deepEqual(a.anR, b.anR);
+});
+
+test('people who stand side by side in a crowd each stand in a way of their own (issue 441)', () => {
+  const people = Array.from({ length: 60 }, (_, slot) => crowdMember(8300 + slot, { slot, height: 1.5 + 0.4 * (slot * 0.618 % 1), build: slot * 0.37 % 1.4 - 0.6 })), alike = [];
+  for (const t of [0, 3.7, 9.1]) for (const photo of [false, true]) {
+    const joints = people.map((m) => ownJoints(m.d, { ...alive(stand(m.d), t, m.seed), ...(photo && photoArms(m.d, t, m.seed)) }));
+    joints.forEach((a, i) => { for (const [k, b] of joints.slice(i + 1, i + 5).entries()) if (cmApart(a, b) < 2.5) alike.push(`${i} and ${i + 1 + k} at ${t} s${photo ? ' with phones' : ''}`); });
+  }
+  assert.deepEqual(alike, []);
 });
 
 test('a figure wears the clothes of its real body', () => {

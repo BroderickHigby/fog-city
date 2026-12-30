@@ -3,7 +3,7 @@ import { usedAt } from '../load-time/used-at.mjs';
 import { createNearBodies, outfitOf, parkPrint } from '../park-life/near-bodies.js';
 import { lookFor } from '../park-life/figures.js';
 import { bodyDims, solvePose } from '../park-life/rig.mjs';
-import { walk, stand, side } from '../park-life/moves.mjs';
+import { ownWay, walk, stand, side } from '../park-life/moves.mjs';
 import { X,Y,Z,CLIFF,cliffPoint,cliffFloor,sutroFloor } from './site.mjs';
 import { painted } from './craft.js';
 
@@ -59,6 +59,7 @@ export function visitors(root,ground,low, startEye) {
   const rangeSquared=sightRange(low)**2;
   const cast=visitorPaths.map(([a,b],i)=>{
     const d=bodyDims({height:1.56+((i*11)%14)*.023,build:Math.sin(i*4.15)});
+    d.own=ownWay(i);
     const m={kind:'adult',role:'visitor',seed:2388+i*1379};
     const look=lookFor(m,parkPrint(m));
     look.shortSleeve=look.shorts=false;

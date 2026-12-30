@@ -171,7 +171,7 @@ function visitors(root, ground) {
   const PACE = 7, shadow = [], phones = bodiesHere() ? createPhones(root, plan.length) : null;
   const cast = plan.map((p, i) => {
     const m = crowdMember(p.seed, { slot: i, height: 1.56 + 0.28 * hash(p.seed, 1), build: hash(p.seed, 2) * 1.4 - 0.7 }), d = m.d;
-    const heading = headingOf(p.face[0], p.face[1]), pose = { hTurn: (hash(p.seed, 3) - 0.5) * 0.5 };
+    const heading = headingOf(p.face[0], p.face[1]), pose = { ...stand(d), hTurn: (hash(p.seed, 3) - 0.5) * 0.5 };
     if (p.pose === 'photo' && phones) Object.assign(pose, photoArms(d, 0, p.seed), { cBend: -0.04 });
     else if (p.pose === 'photo') { pose.handR = { c: [-0.14, 0.02, -0.36] }; pose.handL = { c: [0.14, 0.0, -0.36] }; pose.hNod = -0.08; pose.cBend = -0.04; }
     else if (p.pose === 'point') { pose.handR = { c: [0.12, 0.12, -0.56] }; pose.hNod = -0.1; }

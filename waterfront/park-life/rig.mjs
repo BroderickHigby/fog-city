@@ -111,8 +111,10 @@ export function solvePose(dims, pose = {}) {
     const p = pole ? (Array.isArray(pole) ? pole : apply(Rc, pole.c[0], pole.c[1], pole.c[2])) : apply(Rc, side * 0.35, -0.1, 0.9);
     return twoBone(sh, t, d.upperArm, d.forearm, p);
   };
-  const [elL, wrL] = hand(-1, shL, pose.handL, pose.elbowL);
-  const [elR, wrR] = hand(1, shR, pose.handR, pose.elbowR);
+  // (a hand that is somebody's own habit brings its elbow along, moves.mjs ownWay: so an act that takes the hand takes the elbow too)
+  const elbow = (own, spec) => own ?? (spec?.e ? { c: spec.e } : undefined);
+  const [elL, wrL] = hand(-1, shL, pose.handL, elbow(pose.elbowL, pose.handL));
+  const [elR, wrR] = hand(1, shR, pose.handR, elbow(pose.elbowR, pose.handR));
   const foot = (side, hip, spec, pole) => {
     const t = spec ?? [hip[0], d.ankleY, hip[2]];
     const p = pole ?? apply(Rp, side * 0.08, 0, -1);
