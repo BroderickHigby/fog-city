@@ -565,11 +565,13 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   const charge = (texture, pixels) => { noteSent(); if (strip && !(phase.settling && isAsked())) sentMs += uploadCostMs(pixels, texture.colorSpace === T.SRGBColorSpace) * (phase.settling ? 2 : 1); };
   // (so many pieces of pictures have gone to the graphics process: who asks that one something waits for them, ready-made.mjs)
   const noteSent = () => { phase.sends = (phase.sends ?? 0) + 1; };
+  /** On a phone three makes every picture as small as main.js says, in any draw. This one says itself that it needs more: only init() may send it. */
+  const staysLarge = (texture) => capPx > 0 && texture.userData.mostPx > renderer?.capabilities?.maxTextureSize;
   const init = (texture) => {
     noteSent();
-    const its = renderer.capabilities, most = its?.maxTextureSize, own = capPx > 0 ? texture.userData.mostPx : 0;
-    if (own > most) its.maxTextureSize = own; // (on a phone three makes every picture as small as main.js says: not this one)
-    try { renderer.initTexture(texture); } finally { if (own > most) its.maxTextureSize = most; }
+    const its = renderer.capabilities, most = its?.maxTextureSize, large = staysLarge(texture);
+    if (large) its.maxTextureSize = texture.userData.mostPx;
+    try { renderer.initTexture(texture); } finally { if (large) its.maxTextureSize = most; }
   };
   const elapsed = (t0) => Math.max(performance.now() - t0, sentMs);
   /** Strips of the running picture until the time is up (one at least). */
@@ -737,9 +739,9 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   };
 
   /** The size at which this texture's file of w x h pixels is opened, or null: its own. (A very large one at half its size at Low; on a phone none over capPx,
-   *  and one without colors at dataPx. A map of thin lines says itself how small it may be there: userData.mostPx) */
+   *  and one without colors at dataPx. A picture that needs more there, a map of thin lines, or less, says so itself: userData.mostPx) */
   const openedSize = (w, h, texture, low) => {
-    if (capPx > 0 && texture.userData.mostPx) return cappedSize(w, h, texture.userData.mostPx);
+    if ((capPx > 0 || low) && texture.userData.mostPx) return cappedSize(w, h, texture.userData.mostPx);
     const half = low ? halvedSize(w, h) : null;
     return cappedSize(half?.[0] ?? w, half?.[1] ?? h, texture.colorSpace === T.SRGBColorSpace ? capPx : dataPx) ?? half;
   };
@@ -905,7 +907,12 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     const t0 = performance.now();
     const interval = t0 - lastFrameAt;
     if (!playable) {
-      while (ready.length) { const { texture } = ready.shift(); if (usable(texture)) release(texture); }
+      while (ready.length) {
+        const { texture } = ready.shift();
+        if (!usable(texture)) continue;
+        release(texture);
+        if (staysLarge(texture)) try { init(texture); } catch { /* uploaded by its next draw */ }
+      }
     } else {
       // asked-for maps: uploaded here, not in the middle of a draw
       // (in play: as far as the frame has time left for pictures, ready.js createPurse; none: they wait for one of the next frames)

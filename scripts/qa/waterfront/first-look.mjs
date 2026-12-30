@@ -8,7 +8,9 @@
 //
 //   node scripts/qa/waterfront/first-look.mjs <built site> [start ...]     (waterfront/sticky/opening-starts.mjs; without one: the ten of a first visit)
 //   DEVICE='Pixel 7 landscape'   on this phone or tablet (a name of Playwright's), not on a computer
-//   OUT=<folder>                 a picture of each first look: LOOK AT THEM, a list does not see everything
+//   MBPS=3                       a slow line. This finds what the photo does not wait for: on a quick one such a picture is there by luck, when the city
+//                                takes long to build (a computer without a graphics chip)
+//   OUT=<folder>                 a picture of each first look: LOOK AT THEM, a list does not see everything (nor that a picture is a small copy)
 //   JOBS=2                       so many at once (each takes 5 GB of memory; one start takes one to two minutes)
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { chromium, devices } from '@playwright/test';
@@ -21,7 +23,7 @@ import { DRAWN_STARTS, FERRY_START, STARTS_KEY } from '../../../waterfront/stick
 import { serveDir } from '../../serve-waterfront.mjs';
 
 /** Meters. What is farther away is small, and most of it stands behind the houses. */
-const NEAR_M = 450, LIMIT_S = 240;
+const NEAR_M = 450, MBPS = Number(process.env.MBPS) || 0, LIMIT_S = MBPS ? 480 : 240;
 /** The smallest first look (Twin Peaks on a tablet) has 94 pictures. Far fewer: they were not read (a new version of three.js?), and that is no pass. */
 const LEAST = 50;
 /** Points every 100 m of a rectangle. */
@@ -121,6 +123,11 @@ async function look(start) {
   try {
     const page = await (await browser.newContext(options)).newPage(), errors = [];
     page.on('pageerror', (error) => errors.push(error.message.split('\n')[0]));
+    if (MBPS) {
+      const line = await page.context().newCDPSession(page);
+      await line.send('Network.enable');
+      await line.send('Network.emulateNetworkConditions', { offline: false, latency: 40, downloadThroughput: MBPS * 125_000, uploadThroughput: MBPS * 125_000 });
+    }
     await page.addInitScript(install, { start, key: STARTS_KEY, ferry: FERRY_START, house: HOUSE });
     await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: 'load' });
     const opened = await page.evaluate(() => window.__fcStart);
@@ -129,6 +136,7 @@ async function look(start) {
     const { eye, there, houses, rows, error } = await page.evaluate(() => window.__firstLook);
     if (error) throw Error(error);
     if (!(there >= LEAST)) throw Error(`only ${there} pictures were read`);
+    if (!houses) throw Error(`no house was seen, and each of the ten starts has some: does its program still call itself ${HOUSE.name}?`);
     if (OUT) {
       await page.addStyleTag({ content: '#intro, #intro * { visibility: hidden !important } #intro { background: none !important }' });
       writeFileSync(`${OUT}/${start}.png`, await page.screenshot({ timeout: 120_000 }));

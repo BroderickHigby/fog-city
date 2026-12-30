@@ -1,4 +1,4 @@
-// A start in Golden Gate Park waits for all that the park's ground is drawn with (../main.js worldReady).
+// A start in Golden Gate Park waits until the park's ground lies there with its map of paths and its picture from above (../main.js worldReady).
 //
 // The shader of the ground (ground-material.js) reads the map of the park's paths and the park seen from above. No material slot names these two
 // pictures, so no draw could ask the texture gate for them, and the loader did not know that a start looks at them: they came with the rest of the
@@ -39,7 +39,7 @@ export function tellGround(pieces, shared, fileOf) {
 /** Meters from the eye to a piece of the ground. Up to 150 m above it the eye still sees all of it. */
 export const metresTo = ([x0, z0, x1, z1], eye) => Math.hypot(Math.max(x0 - eye.x, eye.x - x1, 0), Math.max(z0 - eye.z, eye.z - z1, 0), Math.max(0, eye.y - 150));
 
-/** A picture of a piece cannot be had. Without the plain one (kind 'far') no ground comes, and nobody waits for it. Without the sharp one the plain one stays. */
+/** A picture of a piece cannot be had. Without the plain one (kind 'far') the ground comes with the sharp one, later, and nobody waits for it. Without the sharp one the plain one stays. */
 export function lose(piece, kind) { if (kind === 'far') piece.lost = true; }
 
 /** Is this picture here? (The texture gate counts it up when it lets it go to the graphics chip.) Nobody waits for one that cannot be had. */

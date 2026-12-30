@@ -175,6 +175,7 @@ async function atlasTexture(bytes: Uint8Array | Blob, anisotropy: number, px = 0
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
   texture.anisotropy = anisotropy;
+  if (px > 0) texture.userData.mostPx = px; // (this may be a small copy: the texture gate opens the whole file at this size too, waterfront/air-perf/texture-gate.js)
   texture.needsUpdate = true;
   return texture;
 }

@@ -1,7 +1,7 @@
 // The pictures of the start view come as small copies first: the poster stands in front of the game until the street behind it
 // is ready to be seen (../menu-starts/curtain.mjs).
 //
-// Roads, walls, windows, leaves and far hills wear some 40 pictures, 12 MB in all. They came after the first frame, many
+// Roads, walls, windows, leaves and far hills wear some 50 pictures, 16 MB in all. They came after the first frame, many
 // after the loading picture had gone, and the street changed under the player. scripts/assets/small-pictures.mjs makes
 // copies of them, the build puts all copies into one file (packPictures), and the start loads it with its own files. The
 // city is built with the copies. A copy is a Blob with one more thing on it, full(): it asks for the whole file, which then
@@ -33,14 +33,14 @@ export function readPictures(buffer) {
 
 /**
  * `keys`: what the file holds (policy.mjs assetKey). `load()`: the file's bytes, asked for with the first picture.
- * `on(key)`: may its copy be used now?
+ * `on()`: may the copies be used now?
  */
 export function createSmallPictures({ keys = [], load, on = () => true }) {
   const known = new Set(keys);
   let pack = null, failed = false;
   return {
     /** Is there a copy, and is its full picture still to come? */
-    has: (key) => known.has(key) && !failed && on(key),
+    has: (key) => known.has(key) && !failed && on(),
     /** The copy. `full()` gets the whole file's Blob; it is called once at most, when something wears the copy. */
     async get(key, full) {
       pack ??= load().then(readPictures).catch((error) => { failed = true; throw error; });
