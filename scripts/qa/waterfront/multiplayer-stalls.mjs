@@ -6,6 +6,7 @@
 // (a frame of 120-400 ms every second or two); the watching page slowed four times (CPU throttle).
 // Each frame of the page: the wall time, the frame's time, where it draws the sender and how far in the past.
 // Behind (m) = the sender's own place at that wall time less the drawn one. Steps back: the drawn car moving backward.
+import fs from 'node:fs';
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 import { startServer } from '../../../server/multiplayer/main.mjs';
@@ -62,10 +63,17 @@ try {
 
 
   /** The other page's loop: frames at 60 Hz, with stalls when asked. Returns its own place at each wall time. */
-  async function sender(ms, stalls) {
+  async function sender(ms, stalls, frameMs = 1000 / 60, jitter = false) {
     const DT = 1000 / 60, every = 60 / MP.nearPoseHz, hist = [];
     let x = home.x + 6, acc = 0, ticks = 0, simClock = performance.now(), lastFrame = performance.now(), nextStall = performance.now() + 1500;
     const end = performance.now() + ms;
+    // (home Wi-Fi: most messages a few ms late, some 30-60, a few 120; in order, as one connection keeps them)
+    let due = 0;
+    const out = (m) => {
+      if (!jitter) return send(m);
+      const r = Math.random(), late = r < 0.03 ? 120 : r < 0.2 ? 30 + Math.random() * 30 : Math.random() * 8;
+      due = Math.max(due, performance.now() + late); setTimeout(() => send(m), due - performance.now());
+    };
     while (performance.now() < end) {
       let now = performance.now();
       if (stalls && now >= nextStall) {
@@ -79,17 +87,20 @@ try {
         if (ticks % every === 0) {
           const w = performance.now();
           if (Math.abs(w - simClock) > 250) simClock = w;
-          send({ t: 'p', c: Math.round(simClock), s: packPose({ x, y: 0, z: home.z + 6, heading: Math.PI / 2, speed: SPEED, lateral: 0, pitch: 0, roll: 0, grounded: true }, 0), f: 0 });
+          out({ t: 'p', c: Math.round(simClock), s: packPose({ x, y: 0, z: home.z + 6, heading: Math.PI / 2, speed: SPEED, lateral: 0, pitch: 0, roll: 0, grounded: true }, 0), f: 0 });
         }
       }
       hist.push({ T: wall(), x });
-      await wait(Math.max(0, DT - (performance.now() - now)));
+      await wait(Math.max(0, frameMs - (performance.now() - now)));
     }
     return hist;
   }
 
   const runs = [
     { name: 'clean', stalls: false, throttle: 1 },
+    // (the MacBook test: the iMac's page drew 13-17 frames a second, so its places went out in batches of four or five)
+    { name: 'sender at 14 fps', stalls: false, throttle: 1, frameMs: 70 },
+    { name: 'wifi jitter', stalls: false, throttle: 1, jitter: true },
     { name: 'sender stalls', stalls: true, throttle: 1 },
     { name: 'watcher slowed 2x', stalls: false, throttle: 2 },
     { name: 'watcher slowed 3x', stalls: false, throttle: 3 },
@@ -101,7 +112,7 @@ try {
     // (back to the start: a jump the page puts the car at, not slides it to; the first 3 s are left out)
     await sender(3000, false);
     await page.evaluate(() => { globalThis.__fcLog = []; });
-    const hist = await sender(RUN_MS, run.stalls);
+    const hist = await sender(RUN_MS, run.stalls, run.frameMs, run.jitter);
     const frames = await page.evaluate(() => globalThis.__fcLog);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     const at = (T) => { let lo = 0, hi = hist.length - 1; if (T < hist[0].T) return null; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (hist[m].T <= T) lo = m; else hi = m - 1; } return hist[lo].x; };
@@ -130,11 +141,14 @@ try {
   }
   clearInterval(pinger);
   console.log(JSON.stringify(results));
+  if (process.env.OUT) fs.writeFileSync(process.env.OUT, JSON.stringify(results, null, 1));
 } catch (e) { failed = e; } finally {
   ws?.close();
   await browser.close();
   await vite.close();
   await rooms.close();
 }
+// (a pipe on macOS is written later: wait for it before exiting, or the results are cut off)
+await new Promise((r) => process.stdout.write('', r));
 if (failed) { console.error('FAIL', failed.stack); process.exit(1); }
 process.exit(0);

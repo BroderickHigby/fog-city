@@ -86,5 +86,7 @@ try {
   await vite.close();
   await rooms.close();
 }
+// (a pipe on macOS is written later: wait for it before exiting, or the results are cut off)
+await new Promise((r) => process.stdout.write('', r));
 if (failed) { console.error('FAIL', failed.message); process.exit(1); }
 process.exit(0);

@@ -157,5 +157,7 @@ try {
   relay?.close();
   out?.end();
 }
+// (a pipe on macOS is written later: wait for it before exiting, or the results are cut off)
+await new Promise((r) => process.stdout.write('', r));
 if (failed) { console.error('FAIL', failed.stack); process.exit(1); }
 process.exit(0);
