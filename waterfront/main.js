@@ -416,9 +416,9 @@ addEventListener('unhandledrejection', (event) => {
 const gunControls = gunControlsAvailable(params);
 keepControlGuide(() => fillControlGuide($('intro-keys'), Boolean(activeTune(tuneParam(params), false, params.get('cab') ?? ownCar)), gunControls));
 async function start() {
-  const low = params.get('quality') === 'low';
   startBegins(); // (menu-starts/asked.mjs)
-  const budget = browserFrame(onlineStartMs > 0, pageQuality, navigator);
+  const low = params.get('quality') === 'low';
+  const budget = browserFrame(onlineStartMs, pageQuality, navigator);
   // (a stencil buffer: the race's tyre smoke is kept off the player's own car with it, race/tyre-smoke-view.js)
   // (no WebGL 2 at all, e.g. graphics acceleration turned off: say so plainly, before anything loads)
   // (graphics-check/: the usual settings first, then easier ones a reluctant GPU accepts; none at all -> the help screen)
@@ -441,7 +441,7 @@ async function start() {
   // (nobody has pressed yet: the menu answers between two frames, so each of them builds half as much: air-perf/ready.js)
   if (!isAnswered()) { airPhase.share = MENU_SHARE; whenAnswered(() => { airPhase.share = 1; }); }
   // Between two parts of the start: the programs have their turn, and behind the start menu, before anybody has pressed, the browser a pause (load-time/early-game.mjs).
-  const rest = createRest(), pause = () => { readyMade?.turn(); return rest(); }, pieces = (steps) => inPieces(steps, pause);
+  const programsTurn = () => { readyMade?.turn(); }, rest = createRest(), pause = () => { programsTurn(); return rest(); }, pieces = (steps) => inPieces(steps, pause);
   // (a phone or tablet at Low: three scales any larger picture down to this on upload; the texture gate already decodes
   // picture files smaller: device-profile.mjs)
   if (pageQuality.handheld) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, Math.max(HANDHELD_CANVAS_PX, handheldTexturePx(params)));
@@ -950,8 +950,9 @@ async function start() {
   await pause();
   const updateNeighborhoodPaint = createNeighborhoodMarkings(scene,route,roads,ground,junctionPaint);
   // (far from the start: built after the first frame, air-perf/start-queue.js; `null` until then)
-  let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null, chestnutSteps = null, greatHighway = null, highway = null, crissyBuildings = null, pier70 = null, japanCenter = null, presidioTerrace = null, arguello = null, wharf = null, museumParc = null, frontages = null, herbCaenArt = null, haightStreet = null;
+  let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null, chestnutSteps = null, greatHighway = null, highway = null, crissyBuildings = null, pier70 = null, japanCenter = null, presidioTerrace = null, arguello = null, haightStreet = null;
   let upperMarket = null; // (its own line, so other late sites added above don't collide with it)
+  let wharf = null, museumParc = null, frontages = null, herbCaenArt = null;
   const hideRecords = (records) => city.hideBuildings(new Set(records.map((b) => b.id)), records);
   const hideLate = (r) => { const ids = new Set(r.replacedIds ?? []); city.hideBuildings(ids, buildingRecords(world.tiles, ids)); };
   await lateCode;
@@ -1281,7 +1282,7 @@ async function start() {
   let bumps = null; // The bump meter of a taxi ride (waterfront/bumps)
   let rockets = null; // Rockets in races and the wreck physics (waterfront/race/rockets), made with the race; ?rockets=0 turns them off
   // (each set by a function of its own: a value that the start sets after a pause can stay old in Safari's engine, scripts/qa/waterfront/late-values.mjs)
-  const made = { race(it) { race = it; }, ghosts(it) { ghosts = it; }, gunplay(it) { gunplay = it; }, bumps(it) { bumps = it; }, rockets(it) { rockets = it; } };
+  const made = { ghosts(it) { ghosts = it; }, gunplay(it) { gunplay = it; }, bumps(it) { bumps = it; }, rockets(it) { rockets = it; } };
   let rocketHeld = false, rocketButtonShown = false;
   let multiplayer = null; // Live multiplayer (waterfront/multiplayer): null unless the page has a room server
   // A stage of a mission that takes the player off the city's streets (waterfront/heist), set with setOuting, or null:
@@ -2475,9 +2476,11 @@ async function start() {
   try { store=localStorage; } catch { store=null; }
   await pause();
   const meter=createTaximeter(store);
-  // Race Dax (waterfront/race): honk for an offer, honk again to race him to Marina Green.
   await pause();
-  made.race(createRace({ openingAt, seen: gameSeen, courseReady: c => !world.startArea || routeInStartArea(c.route, c.start, c.closed ? c.start + c.lapLength : c.finish), scene, vehicleSurface, route: northRoute, ground, puddleAt: tirePuddleAt, $, meter, traffic, takeover, audio: () => streetAudio, world, crosswalks: markings.junctions, chase, camera,
+  (() => { // (`race` is set in a function of its own, as in `made`. Its lines are not set in: other branches change them)
+  // Race Dax (waterfront/race): honk for an offer, honk again to race him to Marina Green.
+  programsTurn();
+  race = createRace({ openingAt, seen: gameSeen, courseReady: c => !world.startArea || routeInStartArea(c.route, c.start, c.closed ? c.start + c.lapLength : c.finish), scene, vehicleSurface, route: northRoute, ground, puddleAt: tirePuddleAt, $, meter, traffic, takeover, audio: () => streetAudio, world, crosswalks: markings.junctions, chase, camera,
     spectators: { segments: awayStart ? routeCurbsOf(openingStart.route, roads, world).segments : northSegments, floor: footSupportHeight, low },
     body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)], feel: (c, s) => surface.sample(c, s, curbs.contact), tireHeight, surface: (x, z) => surface.kind(x, z),
       // (Dax calls the player's car a cab only when it is one: race/voice.mjs lineFits)
@@ -2500,7 +2503,8 @@ async function start() {
     onGrid(p, course = northRoute) {
       if (navigation !== course) changeLeg(course);
       recoverCab(p);
-    } }));
+    } });
+  })();
   await pause();
   startProgress({ race, meter, cab, scene, audio: () => streetAudio, car: () => car, vehicle: () => riding?.record.model.id ?? ownCar, ground, params,
     // (a won car by the taxi: set down as a stray; the taxi is where the player left it while the player drives another car)

@@ -722,6 +722,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   function bitmapSource(texture, urgent = false) {
     const img = texture.image;
     const opts = bitmapOptions(texture, sameColor(texture)), size = openedSize(img.naturalWidth, img.naturalHeight, texture, halve && playable);
+    const cap = capPx > 0 ? size : null, half = cap ? null : size;
     if (size) Object.assign(opts, resizedTo(size));
     const key = `${opts.imageOrientation}|${opts.premultiplyAlpha}|${opts.colorSpaceConversion}|${size ?? ''}`;
     let byFlags = sources.get(img);
@@ -737,7 +738,8 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     const p = fromBytes.catch(() => null).then((bmp) => {
       if (!bmp) return null;
       const s = new T.TextureSource(bmp);
-      if (size) stats[capPx > 0 ? 'capped' : 'halved']++;
+      if (half) stats.halved++;
+      if (cap) stats.capped++;
       return s;
     });
     byFlags.set(key, p);

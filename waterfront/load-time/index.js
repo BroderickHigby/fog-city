@@ -38,12 +38,14 @@ import './quick-three.mjs'; // (the sums over whole shapes, sooner)
 import { setWarmTarget } from './warm.js';
 import { paceDelivery } from '../air-perf/deliveries.js';
 import { countBody } from './signals.mjs';
-import { NEAR_ALONE_MS, createNearFirst, startView } from './near-first.mjs';
-import { plainGet, shareFetch, shareLoad } from './shared-fetch.mjs';
+import { NEAR_ALONE_MS, createNearFirst } from './near-first.mjs';
+import { shareFetch, shareLoad } from './shared-fetch.mjs';
 import { createSmallPictures } from './small-pictures.mjs';
 import { fetchAgain } from './second-try.mjs';
 import { beforeTurn, createBeforehand, roomFor } from './beforehand.mjs';
 import { watchLine } from './line-seen.mjs';
+import { startView } from './near-first.mjs';
+import { plainGet } from './shared-fetch.mjs';
 import { releaseParser } from './release-parser.mjs';
 import { smallDataMaps } from './data-maps.mjs';
 

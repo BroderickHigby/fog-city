@@ -44,15 +44,15 @@ export const LATE_SITES = {
   harbor: [-3990, -1221], fortMason: [-3329, -1165], chestnut: [-3902, -533], marina: [-4078, -999],
   alamo: [-3602, 2120], lombard: [-2202, -733], chestnutSteps: [-2490, -775], ballpark: [388, 1876],
   greatHighway: [-10180, 4600], highway: [-6000, -700],
-  crissy: [-6330, -900], pier70: [800, 3930], japantown: [-3180, 1140],
-  haight: [-4880, 2860],
-  presidioTerrace: [-5808, 800],
-  arguello: [-5790, 900], // the Presidio's Arguello Gate and Temple Emanu-El's dome (waterfront/arguello)
   wharf: [-1800, -1480], // Pier 35 to the Hyde Street Pier (waterfront/wharf)
   bluff: [-6900, -1500], // the Warming Hut, Torpedo Wharf and Fort Point's shore (waterfront/marine-drive/west-bluff.js)
   parc: [-476, 1361], // Museum Parc at Third and Folsom (waterfront/soma-streets/museum-parc.js)
   mason: [-5000, -1080], // the warehouses on Old Mason Street and the East Beach lot (waterfront/presidio-frontages)
   herbCaen: [-140, -170], // the ribbon and the two sculptures on Herb Caen Way (waterfront/public-art)
+  crissy: [-6330, -900], pier70: [800, 3930], japantown: [-3180, 1140],
+  haight: [-4880, 2860],
+  presidioTerrace: [-5808, 800],
+  arguello: [-5790, 900], // the Presidio's Arguello Gate and Temple Emanu-El's dome (waterfront/arguello)
   upperMarket: [-3130, 3130], // Market Street's F-line from Octavia to Castro and the Castro flag (waterfront/upper-market)
 };
 /** The queue is on for a played start; off for trailers, the cinematic level, review cameras and fly starts. */
