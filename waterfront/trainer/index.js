@@ -14,7 +14,7 @@
 // ?trainer=sim connects the simulated trainer at the start (tests and trying it out).
 import { createTrainerLink, bluetoothMissing } from './bluetooth.mjs';
 import { createSimTrainer } from './sim-trainer.mjs';
-import { RIDER, GRADE, CAR_GEARS, DEFAULT_GEAR, DEFAULT_HILLS, EFFORT, refWatts, stepSpeed, chase, holdBack, effortSpeed, effortTarget, emptyLog, logRide, kcal, miles, averageWatts, zone, ZONE_COLORS } from './ride.mjs';
+import { RIDER, GRADE, CAR_GEARS, DEFAULT_GEAR, DEFAULT_HILLS, EFFORT, refWatts, stepSpeed, chase, legsThrottle, riderBrakes, holdBack, effortSpeed, effortTarget, emptyLog, logRide, kcal, miles, averageWatts, zone, ZONE_COLORS } from './ride.mjs';
 import { raceTop, RACE_PACE } from './race-pace.mjs';
 import { PAINTS, DEFAULT_PAINT } from './bike-model.js';
 import { createTrainerHud } from './hud.js';
@@ -169,7 +169,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     // the bike's own speed (the ride card, the log); a car held back (braking, a wall, the kerb) holds the bike back too
     bikeSpeed = stepSpeed(bikeSpeed, w, grade, dt, rider());
     const carSpeed = Math.max(0, car.speed ?? 0);
-    const braking = (manual.throttle ?? 0) < -0.05;
+    const braking = riderBrakes(manual); // (in a race the brake is its own channel: LT, S, B; the legs' gas must not drown it)
     smoothWatts += (w - smoothWatts) * Math.min(1, dt / EFFORT.smooth);
     let want;
     if (effort) {
@@ -194,27 +194,29 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
       unsaved = { meters: unsaved.meters + add.meters, seconds: unsaved.seconds + add.seconds, kj: unsaved.kj + add.kj };
       if ((sinceSave += dt) > 10) { sinceSave = 0; persist(); }
     }
-    // the controller's brake and reverse still win; the gas adds to the legs
-    if (braking) return manual;
+    ownSteerFor = Math.abs(manual.steer ?? 0) > 0.12 ? 0 : ownSteerFor + dt;
+    // the controller's brake and reverse still win; the gas adds to the legs. In a race the brake is the rider's alone:
+    // no pedal gas under it, and the race driver keeps steering a hands-off rider who only holds the brake (slow in, turn).
+    if (braking && !(race?.steer && settings.autoSteer && !bike && ownSteerFor > AUTO_STEER_AFTER && Math.abs(manual.steer ?? 0) <= 0.12)) return manual;
     // NOS on top of the legs: while a burst fires the car runs flat out and nothing brakes it back to the legs' speed;
     // afterwards the speed it gained fades at the legs' coast (effortTarget), so a burst is a clear, lasting push.
     if (nos && !bike) { target = Math.max(target, carSpeed); nosFloor = carSpeed; }
     else nosFloor = Math.max(0, nosFloor - EFFORT.coast * dt); // (the legacy gears' target is set anew each tick: this floor fades the burst there too)
     // In a race with nobody steering (no controller, or hands off it for a moment), the race driver steers and plans the
     // bends; the legs' top speed is its cruise. The player's own steering takes the wheel back at once.
-    ownSteerFor = Math.abs(manual.steer ?? 0) > 0.12 ? 0 : ownSteerFor + dt;
     if (race?.steer && settings.autoSteer && !bike && ownSteerFor > AUTO_STEER_AFTER) {
       const auto = race.steer(target, { boost: smoothWatts >= refNow() * RACE_PACE.push });
       if (auto) {
         steering = 'auto';
-        const brake = auto.brake ?? 0;
-        return { ...manual, throttle: brake > 0 ? 0 : auto.throttle, brake, steer: auto.steer, drift: Boolean(auto.drift), boost: Boolean(auto.boost || manual.boost) };
+        const brake = braking ? Math.max(auto.brake ?? 0, manual.brake ?? 0, -(manual.throttle ?? 0)) : auto.brake ?? 0;
+        return { ...manual, throttle: brake > 0 ? 0 : auto.throttle, brake, steer: auto.steer, drift: Boolean(auto.drift), boost: Boolean(!braking && (auto.boost || manual.boost)) };
       }
     }
+    if (braking) return manual;
     if (nos && !bike && !((manual.brake ?? 0) > 0)) return { ...manual, throttle: 1, brake: 0, boost: manual.boost }; // (the rider's brake still wins and ends the burst)
     const c = chase(carSpeed, target, dt, chaseHeld);
     chaseHeld = c.held;
-    const throttle = c.brake > 0 && carSpeed > 1 ? -c.brake : Math.max(c.throttle, src && !bike ? Math.max(0, manual.throttle ?? 0) : 0);
+    const throttle = legsThrottle(c, { carSpeed, race: Boolean(race), drifting: Boolean(manual.drift), gas: src && !bike ? manual.throttle ?? 0 : 0 });
     return { ...manual, throttle, boost: bike ? false : manual.boost };
   }
 

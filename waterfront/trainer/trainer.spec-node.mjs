@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseIndoorBikeData, parsePowerMeasurement, parseCscMeasurement, parseHeartRate, simulation, targetPower,
   parseControlResponse, revsPerMinute } from './ftms.mjs';
-import { steadySpeed, stepSpeed, chase, holdBack, emptyLog, logRide, kcal, miles, zone, averageWatts } from './ride.mjs';
+import { steadySpeed, stepSpeed, chase, legsThrottle, riderBrakes, holdBack, emptyLog, logRide, kcal, miles, zone, averageWatts } from './ride.mjs';
 import { createTrainerLink, bluetoothMissing } from './bluetooth.mjs';
 import { createSimTrainer } from './sim-trainer.mjs';
 
@@ -80,6 +80,22 @@ test('the car chases the speed it is given: gas below it, a soft brake above it'
   assert.equal(r.brake, 0); // (a little over: it coasts)
   r = chase(0.2, 0, 1 / 60, 0);
   assert.equal(r.throttle, 0);
+});
+test('in a race or a drift the legs never brake the car, and the rider\'s own brake is heard in a race', () => {
+  // (owner, 2026-12-30: "when I turn in a race, it should be a lot easier to turn. When I drift in a race, I should just be
+  //  able to drift and go": a drift's push put the car over the legs' speed and the legs braked it away)
+  const over = chase(40, 30, 1 / 60, 0); // (10 m/s over the legs' speed: the chase brakes)
+  assert.ok(over.brake > 0);
+  assert.ok(legsThrottle(over, { carSpeed: 40 }) < 0, 'free driving: the legs still ease the car down');
+  assert.equal(legsThrottle(over, { carSpeed: 40, race: true }), 0, 'a race: no brake from the legs');
+  assert.equal(legsThrottle(over, { carSpeed: 40, drifting: true }), 0, 'a drift: no brake from the legs');
+  assert.equal(legsThrottle(over, { carSpeed: 40, race: true, gas: 0.7 }), 0.7, 'the controller\'s gas still adds');
+  const under = chase(20, 30, 1 / 60, 0);
+  assert.equal(legsThrottle(under, { carSpeed: 20, race: true }), under.throttle);
+  // the race's brake is its own channel (LT, S, B with throttle 0): it counts as the rider braking
+  assert.equal(riderBrakes({ throttle: 0, brake: 1 }), true);
+  assert.equal(riderBrakes({ throttle: -0.5 }), true);
+  assert.equal(riderBrakes({ throttle: 0.4, brake: 0 }), false);
 });
 test('a bike pinned against a wall stops, and rides no miles there; a standing start is not held back', () => {
   // (2026-12-28: ridden into a building at 220 W, the ride card kept 9 mph and the miles kept counting)
