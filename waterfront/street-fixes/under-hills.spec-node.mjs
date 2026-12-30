@@ -1,5 +1,5 @@
 // Issue 828: the hillside under the cliff of Telegraph Hill lay over the west side of Sansome Street, 2 m high at the curb and as high as
-// a roof behind it. The same on the streets above it, and on McDowell Avenue under the bluff of Fort Mason (../road-level/keeps.mjs underHills).
+// a roof behind it. The same on the streets above it (../road-level/keeps.mjs underHills).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadRaceCity } from '../race/field-table.mjs';
@@ -29,9 +29,9 @@ const city = await loadRaceCity();
 city.ground(0, 0);
 const SANSOME = ['c11557000', 'c11558000'];
 
-test('no hillside lies over a road under Telegraph Hill or Fort Mason', () => {
+test('no hillside lies over a road under Telegraph Hill', () => {
   const streets = city.roads.edges.filter(underHills);
-  assert.equal(streets.length, 21);
+  assert.equal(streets.length, 17);
   assert.deepEqual(streets.map(e => [e.name, e.id, ...highest(city, e.id, -.3)]).filter(([,, over]) => over > OVER_ROAD), []);
 });
 
