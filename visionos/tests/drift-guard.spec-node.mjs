@@ -5386,27 +5386,26 @@ test('the opening run\'s finish is still left, noted and, with the loop fare, bo
   ]) assert.ok(loop.includes(line), `DriveLoop.swift: ${line}`);
 });
 
-test('the game\'s logo still splits into the sun and the words as the app icon\'s tool cuts it', () => {
-  // visionos/tools/make-vision-icon.swift draws the visionOS icon's middle layer from the logo without
-  // its words (the group from `<g font-family=` to the file's end) and the front layer without its sun
-  // (the sun's group, which holds no group of its own); it stops a build when a cut is not there once
-  const logo = read('src/ui/loading/logo.svg'), tool = read('visionos/tools/make-vision-icon.swift');
-  const once = (text, piece) => text.split(piece).length - 1 === 1;
-  for (const line of [
-    'let sunOnly = cut(svg, from: "<g font-family=", to: "\\n  </g>\\n</svg>") + "\\n</svg>\\n"',
-    'let wordsOnly = cut(svg, from: "<g clip-path=\\"url(#sunClip)\\"", to: "</g>")',
-  ]) assert.ok(tool.includes(line), `make-vision-icon.swift: ${line}`);
-  assert.ok(once(logo, '<g font-family='), 'logo.svg: one group of words');
-  assert.ok(logo.endsWith('\n  </g>\n</svg>\n') || logo.endsWith('\n  </g>\n</svg>'), 'logo.svg: the words\' group runs to the end');
-  assert.ok(once(logo, '<g clip-path="url(#sunClip)"'), 'logo.svg: one sun');
-  const sunAt = logo.indexOf('<g clip-path="url(#sunClip)"'), sunEnd = logo.indexOf('</g>', sunAt);
-  assert.ok(!logo.slice(sunAt + 2, sunEnd).includes('<g'), 'logo.svg: the sun\'s group holds no group');
-  assert.ok(logo.indexOf('<g font-family=') > sunEnd, 'logo.svg: the sun before the words');
-  assert.ok(/viewBox="250 70 700 640" width="700" height="640"/.test(logo), 'logo.svg: 700 x 640, as the tool places it');
-  assert.ok(tool.includes('let logoRect = NSRect(x: (side - 700) / 2, y: (side - 640) / 2, width: 700, height: 640)'), 'make-vision-icon.swift: the logo in the middle at its own size');
-  // the app builds it: the pre-build script and the catalog's icon name
+test('the app icon is the approved Fog City icon as visionOS\'s three layers, committed and compiled by the build', () => {
+  // Assets.xcassets/AppIcon.solidimagestack: the icon the owner approved on Dec 30 2026 for every app, as visionOS
+  // draws one: up to three 1024 px layers a little apart in depth, front first, the back one opaque
+  const STACK = 'visionos/FogCityVision/Assets.xcassets/AppIcon.solidimagestack';
+  const stack = JSON.parse(read(`${STACK}/Contents.json`));
+  assert.deepEqual(stack.layers.map((l) => l.filename), ['Front.solidimagestacklayer', 'Middle.solidimagestacklayer', 'Back.solidimagestacklayer']);
+  for (const [layer, file, alpha] of [['Front', 'front.png', true], ['Middle', 'middle.png', true], ['Back', 'back.png', false]]) {
+    const set = JSON.parse(read(`${STACK}/${layer}.solidimagestacklayer/Content.imageset/Contents.json`));
+    assert.deepEqual(set.images, [{ filename: file, idiom: 'vision', scale: '2x' }], `${layer}: one picture for the headset`);
+    const png = readFileSync(new URL(`../../${STACK}/${layer}.solidimagestacklayer/Content.imageset/${file}`, import.meta.url));
+    assert.equal(png.toString('latin1', 1, 4), 'PNG', `${layer}: a PNG`);
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1024, 1024], `${layer}: 1024 px square`);
+    // (the colour type: 6 with alpha, 2 without: the back layer must be opaque)
+    assert.equal(png[25], alpha ? 6 : 2, `${layer}: ${alpha ? 'see-through where the layers behind show' : 'opaque'}`);
+  }
+  // the app compiles it as its icon, and nothing at build time draws over it any more
   const project = read('visionos/FogCityVision/project.yml');
-  assert.ok(project.includes('"$SRCROOT/../tools/draw-vision-icon.sh"') && project.includes('ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon') && project.includes('- path: Assets.xcassets'), 'project.yml: the icon drawn and compiled');
+  assert.ok(project.includes('ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon') && project.includes('- path: Assets.xcassets'), 'project.yml: the catalog and its icon');
+  assert.ok(!project.includes('draw-vision-icon'), 'project.yml: no pre-build step redraws the icon');
+  assert.ok(!read('.gitignore').includes('AppIcon.solidimagestack'), '.gitignore: the layers are committed');
 });
 
 test("the soft flare round a moving car's lit lamps is still glow.js's, placed by fleet.js as lamp-glow.mjs reads it", async () => {

@@ -224,10 +224,10 @@ jobs:
           xcrun --sdk xros swiftc -typecheck -parse-as-library -module-name FogCityVision -target arm64-apple-xros2.0 -sdk "$SDK" -swift-version 5 \
             -I "$MODS" visionos/FogCityVision/Sources/*.swift
           echo "visionOS type-check passed"
-      - name: The app icon from the game's logo, drawn and compiled for visionOS as Xcode does
-        # visionos/tools/draw-vision-icon.sh draws the three layers on a Mac as the app's pre-build
-        # script does (the logo's fonts are the Mac's); actool then compiles the app's asset catalog
-        # for visionOS, which an App Store or TestFlight upload needs. The hosted Intel images have
+      - name: The app icon's three layers, compiled for visionOS as Xcode does
+        # The committed icon (Assets.xcassets/AppIcon.solidimagestack: the sky and sun, the bridge,
+        # the fog); actool compiles the app's asset catalog for visionOS, which an App Store or
+        # TestFlight upload needs. The hosted Intel images have
         # no visionOS device type for actool ("Failed to find device type ... IBVisionIdiom", Dec 18
         # on macos-15-intel and macos-26-intel): there it is a warning, and the simulator job's
         # build compiles the catalog with the app.
@@ -235,7 +235,6 @@ jobs:
         continue-on-error: true
         run: |
           set -e
-          visionos/tools/draw-vision-icon.sh --force
           STACK=visionos/FogCityVision/Assets.xcassets/AppIcon.solidimagestack
           for f in Front/front Middle/middle Back/back; do
             png="$STACK/${f%/*}.solidimagestacklayer/Content.imageset/${f#*/}.png"
@@ -249,7 +248,7 @@ jobs:
             --output-format human-readable-text 2>&1 | tee "$RUNNER_TEMP/vision-icon-actool.log" || true
           # (actool exits non-zero on the error below, and the step runs with -e and pipefail: its log decides)
           if grep -q "Failed to find device type" "$RUNNER_TEMP/vision-icon-actool.log"; then
-            echo "::warning::this Mac's Xcode has no visionOS device type for actool: the icon was drawn but not compiled here (the simulator build compiles it)"
+            echo "::warning::this Mac's Xcode has no visionOS device type for actool: the icon was not compiled here (the simulator build compiles it)"
             exit 0
           fi
           if grep -q -i "error" "$RUNNER_TEMP/vision-icon-actool.log"; then echo "::error::actool reported an error for the icon"; exit 1; fi

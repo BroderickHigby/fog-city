@@ -3916,13 +3916,14 @@ in to the team:
    TestFlight app on the headset, without a review.
 
 The app declares no non-exempt encryption (`ITSAppUsesNonExemptEncryption`: it only hashes
-textures), so the upload asks no export question. Its icon is drawn from the game's logo at
-build time: the third pre-build step runs `tools/draw-vision-icon.sh`, which draws the three
-layers with `tools/make-vision-icon.swift` (the sun in the middle layer, the words in front, the
-night gradient behind) into `FogCityVision/Assets.xcassets` when they are missing or older than
-the logo, and the build compiles them (the layers are not committed; the logo is their one
-source). The hosted Intel Macs draw it but cannot compile it for visionOS (their Xcode has no
-visionOS device type for `actool`), so the first archive is the first full check. An Xbox or PlayStation controller pairs in the headset's
+textures), so the upload asks no export question. Its icon is the Fog City icon the owner
+approved on Dec 30 for every app (the Golden Gate's tower and cables before a striped setting sun,
+in the fog), as visionOS's three layers of 1024 px, committed in
+`FogCityVision/Assets.xcassets/AppIcon.solidimagestack`: the sky and sun behind (opaque), the
+bridge in the middle, the fog in front, so the fog stands a little before the tower as the head
+moves. The build compiles them as they are (until then the icon was drawn from the game's logo at
+build time). The hosted Intel Macs check the layers but cannot compile them for visionOS (their
+Xcode has no visionOS device type for `actool`), so the first archive is the first full check. An Xbox or PlayStation controller pairs in the headset's
 Settings, Bluetooth; the app reads it as an extended gamepad. Uploading from GitHub Actions
 instead needs an App Store Connect API key with the Admin role (Apple's cloud signing asks for
 it), its key ID and issuer ID, and the team ID as repository secrets.
