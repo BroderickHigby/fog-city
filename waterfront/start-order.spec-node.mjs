@@ -28,24 +28,28 @@ function read(path, text = ts.sys.readFile(path)) {
   };
 }
 
-/** Does this function run at once or in the start's next rest? One that is called where it stands, a list's own (forEach, map), a promise's answer (then). */
+/** Does this function run at once or in the start's next rest? One that is called where it stands, a list's own (forEach, map, sort), a promise's
+ *  own and its answer (new Promise, then, queueMicrotask). */
 function soon(node) {
   while (ts.isParenthesizedExpression(node.parent)) node = node.parent;
   const call = node.parent;
-  return ts.isCallExpression(call) && (call.expression === node || /(^|\.)(then|catch|finally|queueMicrotask|forEach|map|filter|some|every|find|flatMap|reduce)$/.test(call.expression.getText()));
+  if (ts.isNewExpression(call)) return call.expression.getText() === 'Promise';
+  return ts.isCallExpression(call) && (call.expression === node || /(^|\.)(then|catch|finally|queueMicrotask|forEach|map|filter|some|every|find|flatMap|reduce|sort|from)$/.test(call.expression.getText()));
 }
 
-/** "name (line)" of all that build() and assign() of a startQueue.later(...) use at once or in a function that runs soon, and that the code declares only after it. */
+/** "name (line)" of all that build() and assign() of a startQueue.later(...) use at once, in a function that runs soon or in one that they call, and that
+ *  the code declares only after it. */
 function tooEarly(path, text) {
   const { file, line, made } = read(path, text), found = [];
   let calls = 0;
   (function look(node) {
     if (ts.isCallExpression(node) && node.expression.getText(file) === 'startQueue.later') {
       calls++;
-      for (const part of node.arguments.slice(2, 4)) (function uses(inner) {
+      const parts = node.arguments.slice(2, 4); // (and the functions that they call)
+      for (const part of parts) (function uses(inner) {
         if (ts.isFunctionLike(inner) && inner !== part && !soon(inner)) return; // (any other function of its own runs later)
         const at = made(inner);
-        if (at?.pos > node.end && !ts.isFunctionDeclaration(at)) found.push(`${inner.text} (${line(inner.getStart(file))})`);
+        if (at && ts.isFunctionDeclaration(at)) { if (inner.parent.expression === inner && !parts.includes(at)) parts.push(at); } else if (at?.pos > node.end) found.push(`${inner.text} (${line(inner.getStart(file))})`);
         ts.forEachChild(inner, uses);
       })(part);
     }
@@ -57,7 +61,8 @@ function tooEarly(path, text) {
 /**
  * The pauses (`await pause()` between the statements of function `name`) and the names that are open at one of them: made only after it, and
  * used by a function that is there already, or by a function of `name`'s own that one of those calls. `early` are those of them that a
- * function uses which runs soon: nothing keeps it waiting until the start is through.
+ * function uses which runs soon, or an async function that `name` calls itself: nothing keeps it waiting until the start is through.
+ * (Not seen: a function that is only handed on by its name, and what stands after an `await` of the start that is no pause.)
  */
 function openAtPauses(path, name, pause, text) {
   const { file, made } = read(path, text);
@@ -70,8 +75,9 @@ function openAtPauses(path, name, pause, text) {
     const found = [];
     (function look(node, inside, now) {
       if (ts.isFunctionLike(node)) { now = inside ? now && soon(node) : node === line || soon(node); inside = true; }
-      const at = inside && made(node);
-      if (at && ts.isFunctionDeclaration(at)) { if (lines.includes(at)) found.push([at, 0, now]); } else if (at && at.pos >= build.body.pos && at.end <= build.body.end && own(at)) found.push([node.text, at.pos, now]);
+      const at = made(node), goesOn = !inside && at && ts.isFunctionDeclaration(at) && node.parent.expression === node && at.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword);
+      if (!inside && !goesOn) { node.forEachChild((child) => look(child, inside, now)); return; }
+      if (at && ts.isFunctionDeclaration(at)) { if (lines.includes(at)) found.push([at, 0, now || goesOn]); } else if (at && at.pos >= build.body.pos && at.end <= build.body.end && own(at)) found.push([node.text, at.pos, now]);
       node.forEachChild((child) => look(child, inside, now));
     })(line, false, false);
     return found;
@@ -80,8 +86,8 @@ function openAtPauses(path, name, pause, text) {
   for (const at of pauses) {
     const seen = new Set(), soonSeen = new Set(), todo = lines.filter((line) => line.pos < at.pos && !ts.isFunctionDeclaration(line)).map((line) => [line, true]);
     for (const [line, called] of todo) for (const [what, from, now] of uses(line)) {
-      const first = called && now, known = first ? soonSeen : seen; // (a function runs when the one that calls it does)
-      if (typeof what !== 'string') { if (!known.has(what)) { known.add(what); todo.push([what, first]); } } else if (from >= at.pos) { open.add(what); if (first) early.add(what); }
+      const first = called && now, did = first ? soonSeen : seen; // (a function runs when the one that calls it does)
+      if (typeof what !== 'string') { if (!did.has(what)) { did.add(what); todo.push([what, first]); } } else if (from >= at.pos) { open.add(what); if (first) early.add(what); }
     }
   }
   return { pauses: pauses.length, open: [...open].sort(), early: [...early].sort() };
@@ -102,6 +108,11 @@ test('the rule sees the fault that it was made for', () => {
   assert.deepEqual(tooEarly(MAIN, start('r => { r.warm().then(() => { highway = r; r.setWeather(weather); }); }')).found, ['weather (3)']);
   assert.deepEqual(tooEarly(MAIN, start('r => { r.warm().then(() => { highway = r; }); }')).found, []);
   assert.deepEqual(tooEarly(MAIN, start('r => { highway = r; r.signs.forEach((sign) => sign.setWeather(weather)); }')).found, ['weather (3)']);
+  assert.deepEqual(tooEarly(MAIN, start('r => { highway = r; r.signs.sort((a, b) => a.wet(weather) - b.wet(weather)); }')).found, ['weather (3)', 'weather (3)']);
+  // (through a function that it calls, and not through one that it only hands on)
+  const dress = (text) => text.replace('  return [', '  function dress(r) { r.setWeather(weather); }\n  return [');
+  assert.deepEqual(tooEarly(MAIN, dress(start('r => { highway = r; dress(r); }'))).found, ['weather (5)']);
+  assert.deepEqual(tooEarly(MAIN, dress(start('r => { highway = r; r.later = dress; }'))).found, []);
 });
 
 // What only a frame of the game, a key, or a part that is built after the first frame can ask for. All of them wait until the start is
@@ -128,6 +139,7 @@ test('that rule sees a name that a function reaches through another one, and not
   assert.deepEqual(open('button.onclick = () => car;'), { pauses: 2, open: [], early: [] });
   assert.deepEqual(open('car = { rain: 2, wet: 3 }; button.onclick = () => car.wet + car.rain;'), { pauses: 2, open: [], early: [] });
   // (a function that runs by itself in the next rest)
-  for (const line of ['load().then(() => rain);', 'load().then(() => { wet(); });', '(async () => { await load(); wet(); })();']) assert.deepEqual(open(line), { pauses: 2, open: ['rain'], early: ['rain'] }, line);
+  for (const line of ['load().then(() => rain);', 'load().then(() => { wet(); });', '(async () => { await load(); wet(); })();', 'async function go() { await load(); wet(); } go();',
+    'queueMicrotask(() => wet());', 'new Promise((done) => done(rain));']) assert.deepEqual(open(line), { pauses: 2, open: ['rain'], early: ['rain'] }, line);
   assert.deepEqual(open('load().then(() => { button.onclick = () => rain; });'), { pauses: 2, open: ['rain'], early: [] });
 });

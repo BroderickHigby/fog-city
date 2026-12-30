@@ -19,9 +19,9 @@ export function installStartView() {
   const MOVES = /\brace\b|traffic|park.life|crowd|walker|people|visitor|figure|pigeon|gull|bird|\bdog|boat|\bship\b|sail|streetcar|cable.?car|\btrain|air taxi|occupant|pickup|glow|smoke|spark|spray|wake|\bwater\b|atmosphere|\bsky|cloud|\bfog\b|\bcab\b|driver|\bfans\b|promenade:vat|car:bits/i;
   const STAND_IN = /\/landmark-fallback:/;
   const round = (v) => Math.round(v * 10) / 10;
-  // Which things the game draws, each frame (frame() is called once a frame, drew() at every draw). Behind the photo the game draws or builds, never
-  // both: a frame without a draw takes nothing out of the picture that is on the screen, so only the frames with one count.
-  const drawnAt = new WeakMap(), FRAMES = 3;
+  // Which things the game draws, each frame (frame() is called once a frame, drew() at every draw). There are frames that build and draw nothing: they
+  // take nothing out of the picture that is on the screen, so only the frames with a draw count. (One that stands for a second breaks a rule of its own.)
+  const drawnAt = new WeakMap(), LAST = 2; // (a thing is drawn when one of the last two pictures had it)
   let frames = 0, drew = false, now = null, drawing = null; // (frames: those in which the game drew. drawing: [object, material, scene] of the draw that is going on, in any pass)
   function watch() {
     const r = window.__fcFrameTest?.renderer, view = globalThis.__fcAirPhase?.view;
@@ -46,7 +46,7 @@ export function installStartView() {
     };
   }
 
-  /** Every still thing in the camera's view: Map of its name and place to { o, i (its number, of many alike) and matrix, piece (its shape in a batch), at, r (its middle and size), d (meters away) }. */
+  /** Every still thing in the camera's view: Map of its name and place to { o, i (its number, of many alike) and matrix, piece (its shape in a batch), at, r (its middle and size), d (meters away), twin (another one of that name at that place) }. */
   function look(camera) {
     const out = new Map(), inView = viewOf(camera);
     const move = (m, [x, y, z]) => [0, 1, 2].map((k) => x * m[k] + y * m[k + 4] + z * m[k + 8] + m[k + 12]);
@@ -194,8 +194,8 @@ export function installStartView() {
     /** Note what stands in the view of this moment and is not drawn. (`fresh`: the first look. Later, what was not there at the look before has had no frame yet.) */
     note(t, fresh) {
       if (fresh) { looks = []; known = null; }
-      const from = eye(), all = look(from), things = new Map(), drawn = (thing) => frames - drawnAt.get(thing.o) < FRAMES;
-      const each = (thing) => (thing ? [thing, ...each(thing.twin)] : []), beside = places([...all.values()].flatMap(each).filter(drawn));
+      const from = eye(), all = look(from), things = new Map(), drawn = (thing) => frames - drawnAt.get(thing.o) <= LAST;
+      const each = (thing) => (thing ? [thing, ...each(thing.twin)] : []), beside = places([...all.values()].flatMap(each).filter((thing) => drawn(thing) && !coming(thing.o)));
       for (const [key, thing] of all) if ((!drawn(thing) || STAND_IN.test(thing.name)) && (!known || known.has(key)) && !(coming(thing.o) && beside(thing))) things.set(key, { ...thing, stood: thing.i === null ? [...thing.o.matrixWorld.elements] : null });
       known = all;
       looks.push({ t, from, things });
