@@ -37,6 +37,8 @@ const COVER_B = new THREE.Color(0x6a7b40);
 const TINT = 0.92;
 /** Squares on which near land is paved or green (m): the survey's own. */
 const COVER_M = 10;
+/** Ground that climbs faster than this is a bank, not a yard. */
+const STEEP = 0.25;
 /** Building-index cell size of src/sim/world.ts (world.cells). */
 const CELL_M = 50;
 /** Linear mean of art/land-scrub.webp (measured with magick, 1 x 1 resize in linear RGB). */
@@ -134,6 +136,23 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
       const [x, z] = at(j);
       if (feet.contains(x, z) || feet.contains(x + 2.5, z) || feet.contains(x - 2.5, z) || feet.contains(x, z + 2.5) || feet.contains(x, z - 2.5)) paved[j] = PAVED;
     }
+    // A steep bank is no paving: it is green up to the pavement, by the triangles that are drawn.
+    const index = geo.index, count = index?.count ?? pos.count, bank = new Uint8Array(pos.count), STEEP_BANK = 1, NO_BANK = 2;
+    const corner = (i) => index ? index.getX(i) : i, load = (i) => {
+      _a.fromBufferAttribute(pos, corner(i)).applyMatrix4(matrixWorld); _b.fromBufferAttribute(pos, corner(i + 1)).applyMatrix4(matrixWorld); _d.fromBufferAttribute(pos, corner(i + 2)).applyMatrix4(matrixWorld);
+    };
+    for (let i = 0; i + 2 < count; i += 3) {
+      if (i % 6000 === 5997) yield;
+      load(i);
+      const ux = _b.x - _a.x, uy = _b.y - _a.y, uz = _b.z - _a.z, vx = _d.x - _a.x, vy = _d.y - _a.y, vz = _d.z - _a.z;
+      if (Math.hypot(uy * vz - uz * vy, ux * vy - uy * vx) > STEEP * Math.abs(uz * vx - ux * vz)) for (let k = 0; k < 3; k++) bank[corner(i + k)] = STEEP_BANK;
+    }
+    for (let i = 0; i + 2 < count; i += 3) {
+      if (i % 3000 === 2997) yield;
+      if (![0, 1, 2].some((k) => bank[corner(i + k)] === STEEP_BANK)) continue;
+      load(i);
+      if (roadMask.intersectsTriangle([_a.x, _a.z], [_b.x, _b.z], [_d.x, _d.z])) for (let k = 0; k < 3; k++) bank[corner(i + k)] = NO_BANK;
+    }
     let n = 0;
     for (let i = 0; i < pos.count; i++) {
       if (i % 1000 === 999) yield;
@@ -149,6 +168,10 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
         if (paved[q] || w < 1e-3) continue;
         const [x, z] = at(q), of = hash(x, z) < 0.5 ? COVER_A : COVER_B;
         green += w; _sum.r += of.r * w; _sum.g += of.g * w; _sum.b += of.b * w;
+      }
+      if (green < 1 && bank[i] === STEEP_BANK && !feet?.contains(_v.x, _v.z) && ![[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].some(([x, z]) => feet?.contains(_v.x + x, _v.z + z))) {
+        const of = hash(_v.x, _v.z) < 0.5 ? COVER_A : COVER_B;
+        green = 1; _sum.setRGB(of.r, of.g, of.b);
       }
       if (!green) continue;
       const rest = 1 - TINT * green;

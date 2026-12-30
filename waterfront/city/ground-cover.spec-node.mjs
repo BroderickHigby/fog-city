@@ -109,3 +109,13 @@ test('a finer ground grows no grass where the survey\'s squares were paved, on r
     for (const [x, z] of paved) if (x >= x0 && x < x0 + 500 && z >= z0 && z < z0 + 500) assert.ok(fine(x, z) < .01, 'grass at ' + x + ', ' + z);
   }
 });
+
+test('a steep bank beside a level street stays green up to its sidewalk, and flat ground there stays paved', () => {
+  const roads = { nodes: [], edges: [{ id: 'e', a: 'a', b: 'b', kind: 'residential', lanes: 2, widthM: 11, points: [[0, 38], [80, 38]] }] };
+  const cover = createGroundCover({ roads }), g = grid(32, 2.5), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setY(i, 10 + Math.max(0, p.getZ(i) - 48) * .5); // (level to the north of the street, a bank to the south; the sidewalks end 9.25 m from its middle)
+  cover.tintNear(g, new THREE.Matrix4());
+  assert.equal(greenAt(g, 40, 52.5), true, 'the bank');
+  assert.equal(greenAt(g, 40, 25), false, 'the yard as near on the other side');
+  assert.equal(greenAt(g, 40, 45), false, 'the sidewalk');
+});
