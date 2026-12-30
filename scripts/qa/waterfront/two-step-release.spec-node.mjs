@@ -6,7 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { addressOf, ask, first, isPage, wait } from './two-step-release.mjs';
+import { addressOf, CONNECT_MS, ask, first, isPage, wait } from './two-step-release.mjs';
 
 const folder = () => fs.mkdtemp(path.join(os.tmpdir(), 'two-steps-'));
 async function site(files) {
@@ -49,7 +49,18 @@ test('waits through a mix of old and new answers, and never ends while there are
   const r = await wait({ ...quick, site: dir, asking: mixed(12) });
   assert.ok(r.old > 0 && n > 12);
   n = 0;
-  await assert.rejects(wait({ ...quick, site: dir, limitMs: 1200, asking: mixed(Infinity) }), /still gave old answers/);
+  await assert.rejects(wait({ ...quick, site: dir, limitMs: 1200, asking: mixed(Infinity) }), /not seen as the new site after 1\.2 s: \d+ old answers, the last one after [\d.]+ s, and 0 questions without an answer$/);
+});
+
+test('a question without an answer is not called an old answer, and the wait does not end on it', async () => {
+  const dir = await site(NEW), lines = [];
+  // (what Node says when no address connected in time: an error with a code and no words, as in the release of 005b0f0b)
+  const mute = async () => { throw Object.assign(new AggregateError([]), { code: 'ETIMEDOUT' }); };
+  await assert.rejects(wait({ ...quick, site: dir, limitMs: 700, asking: mute, log: (l) => lines.push(l) }), /: 0 old answers, and [1-9]\d* questions without an answer \(ETIMEDOUT\)$/);
+  assert.match(lines[0], /^[\d.]+ s: \d+ questions without an answer, for example \S+ \(ETIMEDOUT\)$/);
+  let n = 0;
+  const r = await wait({ ...quick, site: dir, asking: (...q) => (n++ < 4 ? mute() : answers(NEW)(...q)) });
+  assert.deepEqual([r.old, r.lastOldAt, r.silent], [0, null, 4]);
 });
 
 test('pages are asked at the addresses visitors use, each time on a new connection', async () => {
@@ -61,6 +72,7 @@ test('pages are asked at the addresses visitors use, each time on a new connecti
   const address = `http://127.0.0.1:${server.address().port}/`;
   for (let i = 0; i < 3; i++) assert.equal((await ask(address, 'race/index.html')).bytes.toString(), '/race/');
   assert.equal(connections, 3);
+  assert.ok(CONNECT_MS >= 3000, 'a lost first packet is sent again after 1 s, and once more after 3 s');
   server.close();
 });
 

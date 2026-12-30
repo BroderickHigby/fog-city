@@ -106,11 +106,12 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
     // squares of 2.5 m, and with those the grass came through the paving between a sidewalk and the houses. Finer vertices lie between.
     const i0 = Math.floor(box.min.x / COVER_M + 1e-3), k0 = Math.floor(box.min.z / COVER_M + 1e-3);
     const nx = Math.max(2, Math.ceil(box.max.x / COVER_M - 1e-3) - i0 + 1), nz = Math.max(2, Math.ceil(box.max.z / COVER_M - 1e-3) - k0 + 1);
-    const PAVED = 1, kept = new Uint8Array(nx * nz), looked = new Uint8Array(nx * nz);
+    const PAVED = 1, kept = new Uint8Array(nx * nz), looked = new Uint8Array(nx * nz), shore = new Uint8Array(nx * nz);
     for (let i = 0; i < pos.count; i++) {
       if (i % 2000 === 1999) yield;
       _v.fromBufferAttribute(pos, i).applyMatrix4(matrixWorld);
       const u = _v.x / COVER_M - i0, v = _v.z / COVER_M - k0, a = Math.round(u), b = Math.round(v);
+      if (_v.y < SHORE_Y) for (let k = Math.max(0, b - 1); k <= Math.min(nz - 1, b + 1); k++) for (let i = Math.max(0, a - 1); i <= Math.min(nx - 1, a + 1); i++) shore[k * nx + i] = 1;
       if (Math.abs(u - a) > 1e-3 || Math.abs(v - b) > 1e-3 || a < 0 || b < 0 || a >= nx || b >= nz) continue;
       _c.fromBufferAttribute(col, i);
       if (_v.y < SHORE_Y || chroma(_c.r, _c.g, _c.b) > 0.3) kept[b * nx + a] = PAVED; // shore, or already a park green or a painted surface
@@ -136,7 +137,8 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
       const [x, z] = at(j);
       if (feet.contains(x, z) || feet.contains(x + 2.5, z) || feet.contains(x - 2.5, z) || feet.contains(x, z + 2.5) || feet.contains(x, z - 2.5)) paved[j] = PAVED;
     }
-    // A steep bank is no paving: it is green up to the pavement, by the triangles that are drawn.
+    // A steep bank is no paving: it is green up to the pavement, by the triangles that are drawn. The edge of a quay is none: ground
+    // within a square of the shore stays as the squares say.
     const index = geo.index, count = index?.count ?? pos.count, bank = new Uint8Array(pos.count), STEEP_BANK = 1, NO_BANK = 2;
     const corner = (i) => index ? index.getX(i) : i, load = (i) => {
       _a.fromBufferAttribute(pos, corner(i)).applyMatrix4(matrixWorld); _b.fromBufferAttribute(pos, corner(i + 1)).applyMatrix4(matrixWorld); _d.fromBufferAttribute(pos, corner(i + 2)).applyMatrix4(matrixWorld);
@@ -169,7 +171,7 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
         const [x, z] = at(q), of = hash(x, z) < 0.5 ? COVER_A : COVER_B;
         green += w; _sum.r += of.r * w; _sum.g += of.g * w; _sum.b += of.b * w;
       }
-      if (green < 1 && bank[i] === STEEP_BANK && !feet?.contains(_v.x, _v.z) && ![[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].some(([x, z]) => feet?.contains(_v.x + x, _v.z + z))) {
+      if (green < 1 && bank[i] === STEEP_BANK && !shore[Math.round(v) * nx + Math.round(u)] && !feet?.contains(_v.x, _v.z) && ![[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].some(([x, z]) => feet?.contains(_v.x + x, _v.z + z))) {
         const of = hash(_v.x, _v.z) < 0.5 ? COVER_A : COVER_B;
         green = 1; _sum.setRGB(of.r, of.g, of.b);
       }

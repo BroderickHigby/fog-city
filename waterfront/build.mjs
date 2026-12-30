@@ -14,6 +14,7 @@ import { writeWalkingDog } from './load-time/dog-pack.mjs';
 import { packPictures } from './load-time/small-pictures.mjs';
 import { smallPictures } from '../scripts/assets/small-pictures.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
+import { factsForPack, withFacts } from './load-time/house-facts.mjs';
 import { sizeOpeningPlan, wireSize } from './load-time/opening-plan.mjs';
 import { firstStartText } from './menu-starts/first-start.mjs';
 import { DRAWN_STARTS, FERRY_START } from './sticky/opening-starts.mjs';
@@ -113,9 +114,11 @@ async function writePack(name, bytes) {
 const colliders = await fs.readFile(path.join(source, 'tiles/sf/world.colliders.bin'));
 // The start-area tiles come first; the page fetches the rest after the first
 // frame (load-time/start-area.mjs). Both are plain FCWC v1 packs.
-const [startColliders, restColliders] = cutColliderPack(colliders, inStartPack);
-const packName = await writePack('streets-start', encodeStreetPack(startColliders));
-const restName = await writePack('streets-rest', encodeStreetPack(restColliders));
+// Behind each stands what the survey says of its houses, from the tiles' own files, for the drawn city (load-time/house-facts.mjs).
+const [startStreets, restStreets] = await Promise.all(cutColliderPack(colliders, inStartPack).map(async pack =>
+  withFacts(encodeStreetPack(pack), await factsForPack(pack, async id => JSON.parse(await fs.readFile(path.join(source, 'tiles/sf', id + '.collider.json'), 'utf8'))))));
+const packName = await writePack('streets-start', startStreets);
+const restName = await writePack('streets-rest', restStreets);
 const tables = await Promise.all(STREET_TABLES.map(file =>
   fs.readFile(path.join(source, 'tiles/sf', file), 'utf8')));
 // The records near the start first, the others after the first frame (load-time/start-area.mjs).
@@ -305,7 +308,7 @@ await build({
               } }));
               return new Response(body.pipeThrough(new DecompressionStream(codec))).arrayBuffer();
             }).then(bytes => bytes?.byteLength === size ? bytes : null).catch(() => null);
-            window.__fcOpeningPack = inflate(fetch(pick('./assets/${packName}')), ${startColliders.length}, pick('assets/${packName}'));
+            window.__fcOpeningPack = inflate(fetch(pick('./assets/${packName}')), ${startStreets.length}, pick('assets/${packName}'));
             // The other street tiles and records, in a worker: a main thread busy with the first frame must not
             // hold the stream and the line (a page without workers reads them here). Each worker starts now,
             // while the page waits for its files: a worker made at the busy end of the start runs only when
@@ -348,7 +351,7 @@ await build({
               tables,
               // The other street tiles and records: asked for once the near street is in (main.js upgradeWorld), or at once by
               // starts away from the Ferry Building.
-              rest: late('${restName}', ${restColliders.length}),
+              rest: late('${restName}', ${restStreets.length}),
               restTables: late('${restTableName}', ${restTables.length}),
               // The walkers' animation, asked for once 'after' resolves (the taxi and the sky picture are in). With
               // 'detailed' (the first race: its first picture stands), the detailed one, the first, comes then, in a worker.

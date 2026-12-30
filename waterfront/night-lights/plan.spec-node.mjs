@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { lampProps } from '../../src/sim/props.ts';
 import { nodeClearance } from '../../src/render/roads.ts';
-import { FLOODLIT, LAMP_CELL, SPACING, cellKey, lampPlan, nightLevel } from './plan.mjs';
+import { FLOODLIT, LAMP_CELL, SPACING, cellKey, lampList, lampPlan, nightLevel } from './plan.mjs';
 
 const roads = {
   nodes: [{ id: 'a', x: 0, z: 0, y: 10 }, { id: 'b', x: 0, z: -360, y: 46 }, { id: 'c', x: 100, z: 0, y: 0 }],
@@ -47,6 +47,33 @@ test('the whole city plan stays within budget and every lamp has a finite height
     assert.ok(l.x >= cx * LAMP_CELL - 0.01 && l.x <= (cx + 1) * LAMP_CELL + 0.01 && l.z >= cz * LAMP_CELL - 0.01 && l.z <= (cz + 1) * LAMP_CELL + 0.01, `${l.x},${l.z} in ${l.cell}`);
   }
   assert.equal(cellKey(LAMP_CELL - 1, -1), '0,-1');
+});
+
+test('a lamp becomes an object when somebody asks for it, and stays that object', () => {
+  const list = lampList(structuredClone(roads)), l = list.at(3);
+  assert.equal(list.at(3), l);
+  assert.equal(list.known(3), l);
+  assert.equal(list.known(4), undefined, 'nobody asked for this one');
+  assert.deepEqual([...list.made()], [l]);
+  assert.deepEqual([list.x(3), list.y(3), list.z(3), list.edge(3)], [l.x, l.y, l.z, l.edge]);
+  l.post = false;
+  assert.equal(list.all()[3], l);
+  assert.equal(list.get(l.cell).find((o) => o.n === 3).post, false);
+  assert.equal(list.get('99,99'), undefined);
+  assert.deepEqual({ ...list.read(4, {}) }, { ...list.at(4) });
+});
+
+test('every lamp of the city is found from a point beside it, in the order of the list', () => {
+  const sf = JSON.parse(readFileSync(new URL('../../public/tiles/sf/roads.json', import.meta.url))), list = lampList(sf);
+  let cells = 0;
+  for (let c = 0; c < list.cells.length; c++) cells += list.inCell(c).length;
+  assert.equal(cells, list.count);
+  for (let n = 0; n < list.count; n += 7) {
+    const x = list.x(n) + (n % 60) - 30, z = list.z(n) - (n % 50) + 25, near = [...list.around(x, z, 40)];
+    assert.ok(near.includes(n), 'lamp ' + n);
+    assert.ok(near.every((m) => Math.abs(list.x(m) - x) <= 104 && Math.abs(list.z(m) - z) <= 104));
+  }
+  assert.deepEqual([...list.around(90000, 90000, 200)], []);
 });
 
 test('night level: off by day and in clear morning, low in fog, most of the way at dusk, full at night', () => {

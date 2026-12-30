@@ -26,3 +26,11 @@ export function stepStride(look, speed, dt, walkMps, duration) {
   look.stride = ((look.stride ?? look.phase) + dt * rate) % duration;
   return look.stride;
 }
+
+// The height a standing walker is drawn at. A person who carries their own height (`y`) and is found a little
+// under the walking surface there is put back on it: feet never in the asphalt. Far under it (a lower level,
+// a tunnel) is left as it is; so is anyone above it (a deck, a stair).
+export function standingY(y, ground) {
+  if (!Number.isFinite(y) || !Number.isFinite(ground)) return Number.isFinite(y) ? y : ground;
+  return y < ground - .02 && y > ground - 1.2 ? ground : y;
+}

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Builder, rgb } from '../marina-landmarks/geometry.js';
+import { createCaltrainTrains } from './trains.js';
 import { GAUGE, PLATFORM_RISE, caltrainBuffers, caltrainPlatforms, caltrainTracks, trackPieces } from './yard.mjs';
 
 // The Caltrain terminal at 4th and King (yard.mjs): ballast beds with concrete sleepers, the
@@ -127,15 +128,21 @@ const CENTRE = [-330, 2420], NEAR_M = 1500, PROBE = [-160, 2190];
  * where no tile is cached); `ground` the colliders' road ground.
  */
 export function createCaltrainYard(scene, { ground, drawnHeight = () => 0, roads, shadows = false }) {
-  let yard = null;
+  let yard = null, trains = null;
   const surface = (x, z) => Math.max(ground(x, z), drawnHeight(x, z) || -Infinity);
   return {
-    update(position) {
-      if (yard || !position || Math.hypot(position.x - CENTRE[0], position.z - CENTRE[1]) > NEAR_M) return false;
+    update(position, seconds = 0) {
+      const near = position && Math.hypot(position.x - CENTRE[0], position.z - CENTRE[1]) <= NEAR_M;
+      // (the trains run only while someone is near enough to see them: trains.js)
+      if (trains) { trains.group.visible = Boolean(near); if (near) trains.update(seconds); }
+      if (yard || !near) return false;
       if (!(drawnHeight(...PROBE) > 0)) return false;
       yard = buildCaltrainYard(scene, { ground: surface, roads, shadows });
+      trains = createCaltrainTrains(scene, { ground: surface, shadows });
+      trains.update(seconds);
       return true;
     },
     yard: () => yard,
+    trains: () => trains,
   };
 }

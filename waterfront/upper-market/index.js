@@ -8,6 +8,7 @@
 // ?upperMarket=0 leaves it out. Nothing here is solid: the rails lie flush and the poles stand on the sidewalk.
 import * as T from 'three';
 import { Builder, rgb } from '../marina-landmarks/geometry.js';
+import { spendLists } from '../spent-lists.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { FLAG, TRACK, WIRE, upperMarketSiteSteps } from './site.mjs';
@@ -110,6 +111,28 @@ function flagMaterial() {
   return m;
 }
 
+/** b.geometry() in steps: for the whole line at once it takes 18 ms and more the first time, longer than one picture. */
+export function* geometrySteps(b) {
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(b.p, 3));
+  yield;
+  g.setAttribute('color', new T.Float32BufferAttribute(b.c, 3));
+  yield;
+  // (no corner is shared, so a triangle's normal is that of its three corners: any stretch can be done by itself)
+  const at = g.attributes.position.array, normal = new Float32Array(at.length), part = 9 * 4000;
+  for (let from = 0; from < at.length; from += part) {
+    const piece = new T.BufferGeometry();
+    piece.setAttribute('position', new T.BufferAttribute(at.subarray(from, from + part), 3));
+    piece.computeVertexNormals();
+    normal.set(piece.attributes.normal.array, from);
+    yield;
+  }
+  g.setAttribute('normal', new T.BufferAttribute(normal, 3));
+  g.computeBoundingSphere();
+  spendLists(b, 'p', 'c');
+  return g;
+}
+
 /** All at once (tests, tools). The game builds it in steps: createUpperMarketSteps. */
 export function createUpperMarket(scene, options) {
   const steps = createUpperMarketSteps(scene, options);
@@ -133,10 +156,13 @@ export function* createUpperMarketSteps(scene, { ground, roads, world, params = 
     buildOverhead(b, site, ground);
     yield;
     triangles = b.triangles;
-    const line = new T.Mesh(b.geometry(), new T.MeshStandardMaterial({ name: 'upper-market:line', vertexColors: true, roughness: 0.75, metalness: 0.15,
+    const shape = yield* geometrySteps(b);
+    yield;
+    const line = new T.Mesh(shape, new T.MeshStandardMaterial({ name: 'upper-market:line', vertexColors: true, roughness: 0.75, metalness: 0.15,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
     line.name = 'Upper Market streetcar line'; line.receiveShadow = true;
     root.add(line);
+    yield;
     if (site.flag) {
       const { x, z } = site.flag, y = ground(x, z), pole = new Builder();
       pole.cylinder(x, y - 0.3, z, 0.22, FLAG.pole + 0.3, COL.flagPole, 10);
