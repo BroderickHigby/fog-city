@@ -22,7 +22,7 @@ import { serveDir } from '../../serve-waterfront.mjs';
 
 /** Meters. What is farther away is small, and most of it stands behind the houses. */
 const NEAR_M = 450, LIMIT_S = 240;
-/** The smallest first look (Golden Gate Park on a phone) has 128 pictures. Far fewer: they were not read (a new version of three.js?), and that is no pass. */
+/** The smallest first looks, on a phone, have some 125 pictures. Far fewer: they were not read (a new version of three.js?), and that is no pass. */
 const LEAST = 60;
 /** Points every 100 m of a rectangle. */
 const within = (x0, z0, x1, z1) => { const at = []; for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x += 100) for (let z = Math.min(z0, z1); z <= Math.max(z0, z1); z += 100) at.push([x, z]); return at; };
