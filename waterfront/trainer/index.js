@@ -24,7 +24,7 @@ import { createStrava, AUTH_KEY } from './strava.mjs';
 
 const STORE_KEY = 'fogcity.trainer.v1';
 // (2: the game's speed by effort became the default, 2026-12-29: a stored 'quick', the old default, moves to it once)
-const SPEED_VERSION = 3; // 3: a kept Quick (2×) or Rocket (3×) gear goes back to Effort (owner, 2026-12-30: "I'm going 3x the speed")
+const SPEED_VERSION = 2;
 const LEGS_STOP_S = 0.6;      // s of 0 W before the legs count as stopped (a missed stroke or a dropped reading does not brake)
 const AUTO_STEER_AFTER = 1.5; // s after the player's own steering lets go, the race steering takes the wheel again
 const STALE_MS = 3000;          // no reading for this long: the legs have stopped (or the trainer went to sleep)
@@ -41,7 +41,7 @@ function save(state) {
 export function createTrainer({ scene, onBikeChange = () => {}, params = new URLSearchParams(location.search), menu = null, now = () => performance.now() } = {}) {
   const kept = load();
   const settings = {
-    gear: CAR_GEARS[kept.gear] !== undefined && !(['quick', 'rocket'].includes(kept.gear) && (kept.speedVersion ?? 1) < SPEED_VERSION) ? kept.gear : DEFAULT_GEAR,
+    gear: CAR_GEARS[kept.gear] !== undefined && !(kept.gear === 'quick' && (kept.speedVersion ?? 1) < SPEED_VERSION) ? kept.gear : DEFAULT_GEAR,
     speedVersion: SPEED_VERSION,
     hills: Number.isFinite(kept.hills) ? kept.hills : DEFAULT_HILLS,
     massKg: Number.isFinite(kept.massKg) ? kept.massKg : RIDER.massKg,

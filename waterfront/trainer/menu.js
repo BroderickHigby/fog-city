@@ -55,8 +55,7 @@ export function createTrainerMenu(options, api) {
   const $ = (id) => section.querySelector('#' + id);
   const gear = $('trainer-gear');
   // (Effort: the game's speed by how hard you push for you, ride.mjs effortSpeed; the others: the bike's own speed times the number)
-  // (Quick 2× and Rocket 3× are gone from the list: the effort curve took their place, owner 2026-12-29 and 2026-12-30)
-  for (const [key, x] of Object.entries(api.gears).filter(([k]) => k === 'effort' || k === 'real')) gear.add(new Option(x ? `${key[0].toUpperCase() + key.slice(1)} (${x}× the bike)` : 'Effort (100 mph at your hard watts)', key));
+  for (const [key, x] of Object.entries(api.gears)) gear.add(new Option(x ? `${key[0].toUpperCase() + key.slice(1)} (${x}× the bike)` : 'Effort (100 mph at your hard watts)', key));
   // (lists, not typed fields: the controller's d-pad reaches them and left and right change them, menu-nav.mjs)
   const range = (el, from, to, step, label) => { for (let v = from; v <= to; v += step) el.add(new Option(label(v), String(v))); };
   range($('trainer-sim-watts'), 0, 900, 10, (v) => v + ' W');
