@@ -34,7 +34,7 @@ import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispat
 import { createFareClearways, kerbFree, boxDistance, UNPLANNED_STOP_M } from './fare-kerb.mjs';
 import { hailDwell, HAIL_DWELL } from './hail-dwell.mjs';
 import { makeBallparkRoute, makeRoute } from './route.mjs';
-import { drivingRule } from './intersections.mjs';
+import { drivingRule, renewRules } from './intersections.mjs';
 import { secondsToGreen, signalAspect } from '../src/sim/traffic-signals.ts';
 import radioCredits from './assets/radio/credits.html?url&no-inline';
 import {BAY_FM_HOSTS, savedBayFmHost} from './radio.js';
@@ -66,7 +66,7 @@ import { createCab, addReflection, REFLECTION_URL, SPORTS_RIDES } from './vehicl
 import { setGltfRenderer } from '../src/render/gltf-loader.ts';
 import { impactFeedback } from './gamepad-feedback.mjs';
 import { trackRoute } from './route-progress.mjs';
-import { createTaximeter, priceFare, scoreRide, chargeWaterCrash, controlSeconds, creditTrafficStop, dollars, signedDollars, LATE_CENTS_PER_S } from './taximeter.mjs';
+import { createTaximeter, priceFare, scoreRide, chargeWaterCrash, controlSeconds, creditTrafficStop, creditNewStops, dollars, signedDollars, LATE_CENTS_PER_S } from './taximeter.mjs';
 import { createRockets } from './race/rockets/index.js';
 import { createRace, carLimits, stepCarBody, standStill as restingCar, wholeCar, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState, RACE_KEYS } from './race/index.js';
 import { attachProfile } from './profile/index.js';
@@ -252,6 +252,8 @@ import {
   rollingResistance,
   tireContactLimits,
 } from './landscape/driving-surface.mjs';
+import { roadDistance } from './wet-pavement/road-distance.js';
+import { fallFloor } from './promenade/crowd.mjs';
 import { createChase } from './chase.js';
 import { carsAmong } from './chase-room.mjs';
 import { createBusinessFronts } from './businesses/index.js';
@@ -278,6 +280,7 @@ import { createCurtain, CURTAIN, photoForStart, QUIET, saysLoading } from './men
 import { coverGame, inLoadingPhoto, photoGone } from './menu-starts/loading-photo.mjs';
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { createStartQueue, inView, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
+import { createHeightRest } from './air-perf/rest-heights.mjs'; // (ground heights that nobody asks for leave the page)
 import { onlineStartMs } from './menu-starts/online.js';
 import { pageQuality } from './load-time/quality.js';
 import { HANDHELD_CANVAS_PX, handheldTexturePx } from './device-profile.mjs';
@@ -296,6 +299,7 @@ import { createStreetSpots } from './robot-uprising/street-spots.mjs';
 import { ferryStallContacts } from './promenade/ferry-stalls.js';
 import { MAIN_STREETS } from './promenade/main-streets.mjs';
 import { createNeighborhoodWalkers } from './promenade/neighborhood-walks.mjs';
+import { keepApart } from './promenade/personal-space.mjs';
 import { createCrosswalks, pedestrianSpeedLimit } from './promenade/crosswalks.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
@@ -305,6 +309,7 @@ import { holdToStop } from './loops/hold-stop.js';
 import { autopilotArrived, takesWheel } from './autopilot.mjs';
 import { addRoadMarkings, createNeighborhoodMarkings } from './markings.js';
 import { createJunctionPaint } from './junction-paint.mjs';
+import { junctionLegs } from './junction-legs.mjs';
 import { createTraffic, curbMergeBlocked, followingSpeed } from './traffic.mjs';
 import { createTourPassing } from './tour-traffic.mjs';
 import { createParked } from './parked.mjs';
@@ -349,6 +354,7 @@ import { createCashCounter } from './cash-counter.mjs';
 import { viewHeading } from './goal-arrow.mjs';
 import { playerCar } from './player-car.mjs';
 import { createTrainer, BIKE_RIG } from './trainer/index.js';
+import { feedbackSettings, mountFeedbackButton } from './feedback/button.mjs';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -503,7 +509,7 @@ async function start() {
   airPerf.fit = resizeView; // (the frame-rate watch takes its step down back: air-perf/governor.js)
   new ResizeObserver(resizeView).observe(viewport);
   const lightBalance = installLightBalance({ renderer, scene, enabled: lightBalanceAllowed(params) });
-  if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), startQueue: startQueue.info(), lightBalance: { ...lightBalance }, ready: (() => { try { const ci = city.info(); return { cityReady, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info(), near: ci.near, landmarksLate: ci.landmarksLate, tiles: ci.tiles, far: ci.far && { loaded: ci.far.loaded, queued: ci.far.queued, loading: ci.far.loading } }; } catch { return null; } })() }); }
+  if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), startQueue: startQueue.info(), heights: airPhase.heights?.info() ?? null, lightBalance: { ...lightBalance }, ready: (() => { try { const ci = city.info(); return { cityReady, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info(), near: ci.near, landmarksLate: ci.landmarksLate, tiles: ci.tiles, far: ci.far && { loaded: ci.far.loaded, queued: ci.far.queued, loading: ci.far.loading } }; } catch { return null; } })() }); }
   trackLoads({ scene, camera, renderer });
   airPhase.view = { scene, camera }; // (air-perf/texture-gate.js: far textures are small)
   // Cab models load alongside the city. They only sample its decks at render time.
@@ -546,7 +552,7 @@ async function start() {
   const walks = extras?.walks?.(cityFiles, afterStreet);
   const appearance = loadCityAppearance({ ferryStart, handheld: pageQuality.handheld, after: cityFiles,
     sendLayer: (texture) => { renderer.initTexture(texture); return new Promise(requestAnimationFrame); } });
-  const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, clearTreeSite, parking, lawns, districts, boundary, full: fullWorld }, cab, env] =
+  const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, packTile, clearTreeSite, parking, lawns, districts, boundary, full: fullWorld }, cab, env] =
     await Promise.all([skyLoad, worldLoad, cabLoad, reflectionLoad]);
   const walkingModels = loadPromenadeAssets(CITY_ASSET_ROOT, walks, { after: afterStreet });
   // A deep link can await its own interior first. Observe early rejection now;
@@ -905,6 +911,8 @@ async function start() {
       assetRoot: CITY_ASSET_ROOT,
       roadside: street,
       traffic: traffic.vehicles,
+      // (on a carriageway of the road graph: a body knocked over there lies on the asphalt, promenade/crowd.mjs groundOf)
+      onRoad: ((distance) => (x, z) => distance(x, z) === 0)(roadDistance(roads, 1)),
       // (the parked cars and the street's curb cars, which a rider walks around)
       standing: (at) => [...parked.nearby(at), ...(city?.streetLife?.nearby?.(at) ?? []), ...strays.filter(({ record: v }) => Math.hypot(v.state.x - at.x, v.state.z - at.z) < 11).map(({ record }) => ({ body: vehicleBody(record) }))],
       curbTop,
@@ -967,7 +975,7 @@ async function start() {
     footSurfaces:footPavement.surfaces,
     lagoonMaterial:sky.lagoonMaterial, lagoonReflection:sky.lagoonReflection,
     surveyedMarin: !!scene.getObjectByName('atmosphere-landforms'),
-    streetJson, roads, clearTreeSite, buildingCells: world.cells, intersections, breakables:street.breakables,
+    streetJson, packTile, roads, clearTreeSite, buildingCells: world.cells, intersections, breakables:street.breakables,
     landmarksInView: (view, sites) => landmarksInView(world, view, sites),
     parkedTaken: (x,z) => !parked.open(x,z,5) || coitPlaza.occupied(x,z), parkedLooks: parked.looks,
     replacedBuildings: replacedBuildings.concat(PLAZA_HOUSES, museumParc, replacedPortBuildings, pier39.replacedBuildings, pier35.replacedBuildings, ferryArch.replacedBuildings, pier41Buildings.replacedBuildings, franciscan.replacedBuildings, sheds.replacedBuildings, hydePier.replacedBuildings, turnaround.replacedBuildings, warehouse.replacedBuildings, rowingClubs.replacedBuildings, bakery.replacedBuildings),
@@ -1264,6 +1272,46 @@ async function start() {
   const notRobot = (p) => !gunplay?.taken(p.id);
   /** A page stands over the game (the Menu, the city map, the Career page): a gun gives the mouse back there, and its keys do nothing. */
   const pageUp = () => !$('options').hidden || document.body.classList.contains('career-panel-open') || globalThis.__fogPlayground?.mapOpen?.() === true;
+  const keepPeopleApart = params.get('apart') !== '0';
+  /** The groups of people the last tick kept apart (besides the crowd), for the ?perf hook. */
+  let partGroups = [];
+  /** The people drawn round `at` that personal-space.mjs keeps apart: the crowd, the residents, the visitors
+   * of the parks and the shops, the run club. Riders of buses and trams, people getting out of cars and
+   * mission people keep their own places, and so does the fare's passenger (onFare). */
+  function peopleToPart(at, groups) {
+    const near = (p) => Math.abs(p.x - at.x) < 80 && Math.abs(p.z - at.z) < 80 && notRobot(p);
+    const out = (promenade?.state.people ?? []).filter(near);
+    for (const group of groups) if (group) for (const p of group) if (near(p)) out.push(p);
+    return out;
+  }
+  /** The cars people step out of near `at`: traffic, the parked rows and kerb cars, streetcars, cable cars, a race's
+   * other cars, and the cab only while it
+   * stands parked with its driver on foot. The cab being driven is never one: people get out of its way
+   * or go over its hood (promenade/tumble.mjs), and never hold it up. */
+  function carsToPart(at) {
+    const boxes = [];
+    const add = (v) => {
+      const c = v.state, d = v.model?.dimensions;
+      if (!c || !d || Math.abs(c.x - at.x) > 90 || Math.abs(c.z - at.z) > 90) return;
+      boxes.push({ x: c.x, z: c.z, heading: c.heading, hl: d.halfLength, hw: d.halfWidth, y: c.y });
+    };
+    for (const v of traffic.vehicles) if (!v.taken && !v.gone && v.active !== false) add(v);
+    for (const v of parked.cars) if (!v.taken) add(v);
+    const cab = taxiPark?.car ?? (walking.player && Math.abs(car.speed) < .3 ? car : null);
+    if (cab) boxes.push({ x: cab.x, z: cab.z, heading: cab.heading, hl: CAR.halfLength, hw: CAR.halfWidth, y: cab.y });
+    // (the streetcars and a race's other cars: a player reads them as cars too)
+    for (const c of streetcars.state.cars) { const p = streetcars.pose(c.id); if (p && Math.abs(p.x - at.x) < 90 && Math.abs(p.z - at.z) < 90) boxes.push({ x: p.x, z: p.z, heading: p.heading, hl: streetcars.halfLength, hw: streetcars.halfWidth, y: p.y }); }
+    for (const { body: b } of race?.bodies?.(at) ?? []) if (b?.box) boxes.push({ x: b.x, z: b.z, heading: b.box.heading, hl: b.box.hl, hw: b.box.hw, y: b.y });
+    const reach = Math.max(4, streetcars.halfLength + 1);
+    return (x, z) => {
+      const out = boxes.filter((b) => Math.abs(b.x - x) < reach && Math.abs(b.z - z) < reach);
+      for (const c of city.streetLife.nearby?.({ x, z }, { fixed: true }) ?? []) if (Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push(c);
+      // (the cable cars and the Wharf's streetcars as their bodies' circles; not the poles and bumpers beside them)
+      for (const c of cablecars.nearby({ x, z })) if (Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push(c);
+      for (const c of wharfCars.nearby({ x, z })) if (c.body && Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push({ x: c.x, z: c.z, r: c.r, y: c.body.y });
+      return out;
+    };
+  }
   /** Everyone on foot within 20 m of a point: nothing thrown or shoved may reach them. */
   function peopleBy(point) {
     const near = (p) => Math.abs(p.x - point.x) < 20 && Math.abs(p.z - point.z) < 20;
@@ -2266,6 +2314,13 @@ async function start() {
     pos=next.nearest(car.x, car.z);
     instruments.setRoute(next);
   }
+  /** The rest of the city is in. A trip chosen before had no painted line at a far crossing (it stopped 9 m before the middle)
+   * and knew no far stop sign: beyond the cab's sight it gets them, and a guided fare gets the time of the new signs. */
+  function renewStops() {
+    const known = rules;
+    rules = renewRules(known, intersections.forRoute(navigation), pos.s);
+    fare = creditNewStops(fare, known, rules, pos.s);
+  }
   /** cover false: the place shows at once (an online race's grid: its room gives the signal, it cannot wait for one page).
    * `rescue`: the game moves on its own driver's cab, which stood still behind something: "Drive me there" goes on, and a menu that is open stays open.
    */
@@ -2756,6 +2811,12 @@ async function start() {
   $('voices').onclick = () => markVoices(setVoicesOn(!voicesOn()));
   markVoices();
   $('menu').onclick = () => menu($('options').hidden);
+  // Players' requests (issue 721): the mic button beside Menu (?feedback=0 hides it).
+  const feedback = mountFeedbackButton($('menu').parentElement, feedbackSettings(params), {
+    opened: () => menu(false),
+    closed: () => { if (mode !== 'intro' && $('options').hidden) $('world').focus({ preventScroll: true }); },
+  });
+  if (feedback) $('menu').addEventListener('click', () => { if (!$('options').hidden) feedback.close(); });
   $('restart').onclick = () => {
     race.stop(car);
     knocks.reset();
@@ -2872,7 +2933,7 @@ async function start() {
     if (k === 'x' && rockets && race.racing() && !walking.player && rockets.armed()) { event.preventDefault(); rockets.trigger(); }
     if (k === 'g') { event.preventDefault(); requestGrab(); }
     if (k === 'e') { event.preventDefault(); riderKeyDown = true; if (race.locked() && !walking.player || !driveKey()) requestRider(true); }
-    if (k === 'r' && gunplay?.reload()) return; // (with the ray gun out R changes its drum)
+    if (k === 'r' && gunplay?.reload()) return; // (with a gun out R puts in a new magazine)
     if (k === 'r') recover();
     if (k === 't' && !walking.player) race.start(car, raceStartBlocked());
     if (k === 'v') cycleWeather();
@@ -3255,7 +3316,7 @@ async function start() {
     flown = car.grounded || walking.player ? 0 : flown + DT;
     if (!walking.player && !aboard && !someone && thrownOut(before, advanced, contacts)) throwOut(before);
     if (empty) { if (stepEmpty()) return; }
-    else if (crashReset(suspension) || race.autoRejoin?.() || wrecks.due()) { recover(); wrecks.repair((riding ? riding.view : cab).body); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
+    else if (crashReset(suspension) || (race.autoRejoin?.() && !(race.resetHelp?.() === 'stuck' && trainer.info().holding)) || wrecks.due()) { recover(); wrecks.repair((riding ? riding.view : cab).body); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
     const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle, puddleAt: tirePuddleAt });
     if (!deck) trails.tick(tires, DT);
     race.setTires(tires);
@@ -3333,6 +3394,9 @@ async function start() {
     try { gunplay?.tick(DT, { held: foot('x') }); } catch (error) { reportError('gunplay', error); }
     // (while the empty car rolls it is the car that people get out of the way of, not the driver behind it)
     promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,parkLifeCode ? guests.concat(parkLifeCode.eventVisitors()) : guests,empty && Math.abs(car.speed) > 1 ? null : walking.player);
+    // Nobody walks through anybody, nor through a car (promenade/personal-space.mjs; ?apart=0 for a comparison).
+    partGroups = [crossings?.people, lagoonVisitors, shopVisitors, residents, promenade?.state.others];
+    if (keepPeopleApart) keepApart(peopleToPart(walking.player ?? car, partGroups), { cars: carsToPart(walking.player ?? car), blocked: (x, z) => circleBlocked(world, x, z, .2), floor: promenade ? (x, z, p) => promenade.state.surface(x, z, p.base) : null });
     // (a stop the guided driver makes for traffic is given a stop sign's time, taximeter.mjs creditTrafficStop)
     if (!riding && mode === 'tour') fare = creditTrafficStop(fare, waitingFor, car.speed);
     if (!riding) fare = updateFare(
@@ -3624,7 +3688,7 @@ async function start() {
     trainer.frame(dt, rendered.car, cab.reflectionExclusions[0], { visible: crash.visible && !outing?.drive, hud: mode !== 'intro' && mode !== 'flight' });
     trainerRaceHints(dt);
     // (pedalling on the start screen starts the free drive, as the Free drive button does)
-    if (mode === 'intro' && trainer.pedalling() && !$('drive').disabled && !$('drive').hidden && $('options').hidden) $('drive').click();
+    if (mode === 'intro' && trainer.startPedalling() && !$('drive').disabled && !$('drive').hidden && $('options').hidden) $('drive').click();
     wrecks.blink((riding ? riding.view : cab).body, riding ? null : cab.reflectionExclusions[1]);
     drawWaterCrash(crash);
     gunplay?.begin();
@@ -3764,7 +3828,7 @@ async function start() {
     ferries.update(sceneryViewer, seconds);
     chinaBasin.update(camera.position,seconds);
     missionBay.update(camera.position);
-    caltrain.update(camera.position);
+    caltrain.update(camera.position, seconds);
     rincon.update(camera.position);
     publicArt.update(camera.position,seconds);
     metro.view(camera.position);
@@ -4049,6 +4113,18 @@ async function start() {
           cablecars: cablecars.state.cars.map(c => ({ id: c.id, ...(({ x, z, y, heading, tx, tz, v, mode, s }) => ({ x, z, y, heading, tx, tz, v, mode, s }))(cablecars.pose(c.id)) })),
         };
       },
+      // (people, waterfront/promenade/personal-space.mjs) everyone the last pass keeps apart near (x, z), and the car
+      // outlines they are kept out of: pairs closer than `gap`, people inside a car, and how many cars were near
+      // (0 cars: the check measured nothing; traffic comes once the city has settled). `places`: each person's
+      // [id, x, z, speed, kind].
+      peopleApart(x, z, r = 40, gap = .4, places = false) {
+        const at = { x, z }, list = peopleToPart(at, partGroups).filter(p => !p.fall && !p.seated && !p.aboard && p.visible !== false && Math.hypot(p.x - x, p.z - z) < r);
+        const cars = carsToPart(at), pairs = [], inside = [];
+        for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) { const a = list[i], b = list[j]; if ((a.y === undefined || b.y === undefined || Math.abs(a.y - b.y) < 1.5) && Math.hypot(a.x - b.x, a.z - b.z) < gap) pairs.push([a.id, b.id, +Math.hypot(a.x - b.x, a.z - b.z).toFixed(2)]); }
+        for (const p of list) for (const c of cars(p.x, p.z)) { const dx = p.x - c.x, dz = p.z - c.z; const inBox = c.r !== undefined ? Math.hypot(dx, dz) < c.r : Math.abs(dx * Math.sin(c.heading) - dz * Math.cos(c.heading)) < c.hl && Math.abs(dx * Math.cos(c.heading) + dz * Math.sin(c.heading)) < c.hw; if (inBox) inside.push(p.id); }
+        const carsNear = new Set(); for (let gx = -r; gx <= r; gx += 6) for (let gz = -r; gz <= r; gz += 6) for (const c of cars(x + gx, z + gz)) carsNear.add(c);
+        return { people: list.length, pairs, inside, cars: carsNear.size, on: keepPeopleApart, ...(places ? { places: list.map(p => [p.id, +p.x.toFixed(2), +p.z.toFixed(2), +(p.groundSpeed ?? p.v ?? 0).toFixed(2), promenade?.state.people.includes(p) ? 'crowd' : ['crosswalk', 'lagoon', 'shop', 'resident', 'other'][partGroups.findIndex(g => g?.includes(p))] ?? '?']) } : {}) };
+      },
       // The streets as the game has them (world.mjs moves some of roads.json's): [{ a, b, name, kind, widthM, points }].
       objectsAt: (x, z, y) => nearbyObjects({ x, z, y }),
       roadEdges: () => roads.edges.map(({ a, b, name, kind, widthM, points }) => ({ a, b, name, kind, widthM, points })),
@@ -4079,6 +4155,11 @@ async function start() {
         });
       },
       // Put the player's car at (x, z) facing `heading`, rolling at `speed` (driving tests).
+      // (people knocked over, tumble.mjs) each fallen person's joints [x, y, z] and phase, for the check that nobody lies
+      // in the asphalt (compare with drawnHeight under each joint).
+      // (the floor a knocked-over person of base height `base` lies on, promenade/crowd.mjs fallFloor; null without people)
+      fallFloor: (points, base = 0) => promenade ? points.map(([x, z]) => fallFloor(promenade.state, x, z, base)) : null,
+      fallen: () => [...(promenade?.state.people ?? []), ...(promenade?.state.others ?? []), ...guests].filter(w => w.fall?.points).map(w => ({ id: w.id, phase: w.fall.phase, kind: w.fall.kind, points: w.fall.points.map(p => [+p[0].toFixed(3), +p[1].toFixed(3), +p[2].toFixed(3)]) })),
       placeCar(x, z, heading, speed = 0, feet = ground(x, z)) { if (!recoverCab({ x, z, heading, y: highwayLevel(x, z, feet, ground(x, z)) })) return false; car = { ...car, speed }; previousCar = car; return true; },
       // The route the cab follows now (a booked fare's, a waypoint's, or the start's own): its pose `s` metres along,
       // in its lane or `offset` m right of its middle, with the street's numbers there. For a test driver that
@@ -4310,6 +4391,7 @@ async function start() {
     const whenWhole = () => (!world.startArea || performance.now() > until) ? loopsWhenIdle() : setTimeout(whenWhole, 500);
     whenWhole();
   } else loopsWhenIdle();
+  airPhase.heights = createHeightRest({ tiles: world.tiles, at: () => camera.position, ready: () => !world.startArea, off: params.get('heightRest') === '0' });
   // The rest of the street tiles after the first frame (load-time/start-area.mjs). The full world moves into
   // the same world object, Maps and tile list; the far districts wait for it (startQueue.pump above).
   let worldUpgrade = null, upgradeTries = 0, worldRefreshing = false;
@@ -4348,9 +4430,18 @@ async function start() {
     race?.worldChanged();
     yield;
     // The citywide street tables (when they came after the start-area ones): the layers that read them read again.
-    curbs.stream.refreshMarkings?.();
+    const repainted = yield* junctionLegs(markings).refresh();
+    yield;
+    yield* curbs.stream.refreshSteps();
+    yield;
+    yield* updateNeighborhoodPaint.refresh(repainted);
+    yield* junctionTop.refresh();
+    paving.refresh();
+    yield;
     furniture?.refresh();
+    bikeShare?.refresh();
     street.hydrants.refresh();
+    renewStops();
   }
   window.__fcStartArea = { info: () => ({ staged: stagedStart, pending: Boolean(world.startArea) || worldRefreshing, tries: upgradeTries, misses: startAreaMisses?.() ?? null }), upgrade: upgradeWorld };
   markLoad('built');

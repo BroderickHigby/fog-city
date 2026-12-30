@@ -25,3 +25,15 @@ export function onlyLate({ browser, late, waitedMs, state, errors = [], missing 
   return `ONLY THE TIME: in Safari's engine the rest of the city was not in after ${Math.round(waitedMs / 1000)} s. The page answered, the car could be driven, ` +
     `no error, no missing file; ${memory}. A slow machine without a graphics chip can cause this. A slower game looks the same: compare with the other browsers and the run before.`;
 }
+
+/** A page did not answer a question for `asked` ms and the visit has failed. Waits up to `more` ms longer, only to say if it was slow or is stuck. */
+export async function slowOrStuck(answer, asked, more = 90_000) {
+  const from = Date.now();
+  let timer;
+  const end = new Promise((done) => { timer = setTimeout(() => done('stuck'), more); });
+  const how = await Promise.race([answer.then(() => 'slow', () => 'gone'), end]).finally(() => clearTimeout(timer));
+  const seconds = Math.round((asked + Date.now() - from) / 1000);
+  if (how === 'slow') return `SLOW, NOT STUCK: the page answered again after ${seconds} s. The visit still fails.`;
+  if (how === 'gone') return `THE PAGE IS GONE: it closed after ${seconds} s without an answer. This is a real fault, or the machine has no memory left.`;
+  return `STUCK: no answer for ${seconds} s. This is most likely a real fault, not a slow machine.`;
+}
