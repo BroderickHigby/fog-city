@@ -51,6 +51,10 @@ export const COURSES = {
   lombard: { start: 'filbert-crest', name: 'Lombard Street' },
   california: { start: 'pacific-heights', name: 'California Street' },
   market: { start: 'castro', name: 'Market Street' },
+  // (the long flat races for a smart trainer, issue 840: off the ladder, 10 to 22 km)
+  'park-beach': { start: 'inner-sunset', name: 'Golden Gate Park to Lake Merced' },
+  'ocean-loop': { start: 'inner-sunset', name: 'Great Highway loop' },
+  'geary-beach': { start: 'inner-richmond', name: 'Geary Boulevard to the beach' },
 };
 
 /**
@@ -227,11 +231,12 @@ function courseScenario(id) {
       if (!pick.ok) return;
       const first = await raceOnce(s, 'Race 1', { north: id === 'north' });
       if (!first.ok) return;
-      // (every other course with the controller: A, from a car at rest; the rest with a click on the button)
+      // (every other course with the controller: D-pad → lights "Race again" in the choice after the race, race-end/, and A takes
+      // it; the rest with a click on that button)
       const byPad = Object.keys(COURSES).indexOf(id) % 2 === 0;
-      const re = await s.step(byPad ? 'The rematch with A' : 'Press Rematch', async () => {
+      const re = await s.step(byPad ? 'Race again with D-pad → and A' : 'Press Race again', async () => {
         await s.quiet('moved', 15);
-        if (byPad) await rest(s).then(() => s.tap(HAND.choose, 10)); else await s.click('#race-rematch');
+        if (byPad) await rest(s).then(() => s.tap(HAND.gun, 10)).then(() => s.tap(HAND.choose, 10)); else await s.click('#race-end-choice [data-id="again"]');
         const v = await s.until('the rematch grid', (v) => RACING.includes(v.race.phase), { sim: 15 });
         if (v.race.course !== id) throw new StepFailed(`The rematch is on "${v.race.course}", not "${id}"`);
         return { phase: v.race.phase, at: { x: Math.round(v.car.x), z: Math.round(v.car.z) } };

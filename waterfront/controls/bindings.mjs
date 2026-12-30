@@ -40,7 +40,7 @@ export const ROWS = Object.freeze([
   { id: 'drift', modes: ['drive', 'race'], action: 'Drift', keys: 'Space + steer', pad: 'B / RB + steer', section: 'Driving', note: 'B off the gas also brakes',
     hint: Object.freeze({ pad: 'RB', keys: 'Space' }) },
   { id: 'horn', modes: ['drive', 'race'], action: 'Sound horn', keys: 'H', pad: 'R3', section: 'Driving' },
-  { id: 'reset', modes: ['drive', 'race'], action: 'Return to route', keys: 'R', pad: 'D-pad ↑', section: 'Driving', note: 'D-pad ↑ is a gear while a trainer rides' },
+  { id: 'reset', modes: ['drive', 'race'], action: 'Return to route', keys: 'R', pad: 'D-pad ↑', section: 'Driving', note: 'D-pad ↑ is a gear while a trainer rides, unless the reset prompt shows' },
   // fares and races
   { id: 'race-start', modes: ['drive'], action: 'Start a race', keys: 'T', pad: 'View', section: 'Fares & races' },
   { id: 'fare', modes: ['drive'], action: 'Find a fare, or let the rider out', keys: 'E', pad: 'X', padAction: 'Find a fare', section: 'Fares & races' },

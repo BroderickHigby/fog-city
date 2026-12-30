@@ -18,7 +18,7 @@ the start screen's and the hints at the bottom of the screen read the same list.
 | Boost | Shift | A |
 | Drift (B off the gas also brakes) | Space + steer | B / RB + steer |
 | Sound horn | H | R3 |
-| Return to route (D-pad ↑ is a gear while a trainer rides) | R | D-pad ↑ |
+| Return to route (D-pad ↑ is a gear while a trainer rides, unless the reset prompt shows) | R | D-pad ↑ |
 | Start a race | T | View |
 | Find a fare, or let the rider out | E | X |
 | Challenge Dax | H twice when Dax calls | R3 twice when Dax calls |
@@ -40,7 +40,7 @@ the start screen's and the hints at the bottom of the screen read the same list.
 | Boost | Shift | A / LB |
 | Drift (B off the gas also brakes) | Space + steer | B / RB + steer |
 | Sound horn | H | R3 |
-| Return to route (D-pad ↑ is a gear while a trainer rides) | R | D-pad ↑ |
+| Return to route (D-pad ↑ is a gear while a trainer rides, unless the reset prompt shows) | R | D-pad ↑ |
 | Fire a rocket in a race | X | X / Y |
 | Leave the race (on a controller: from the menu) | Hold E | — |
 | Look back | Hold Q | Hold L3 |
