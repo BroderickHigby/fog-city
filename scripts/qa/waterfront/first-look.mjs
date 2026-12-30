@@ -80,7 +80,7 @@ function install({ start, key, ferry, house, gpu }) {
       try { return render.call(this, what, from); } finally { view.pictures++; view.drew = now; now = before; }
     };
     // (the game's own gates stand in front of this one: what they leave out does not come here. Without a scene it is a shadow)
-    detail.renderBufferDirect = function (from, what, shape, material, thing, group) { if (what) now?.add(thing); return renderBufferDirect.call(this, from, what, shape, material, thing, group); };
+    detail.renderBufferDirect = function (from, what, shape, material, thing, group) { const out = renderBufferDirect.call(this, from, what, shape, material, thing, group); if (what) now?.add(thing); return out; }; // (a program that is not ready ends the draw with an error: air-perf/behind-photo.mjs)
   });
   /** The six sides of what the camera sees, each a plane [x, y, z, w] of length 1. */
   function sidesOf() {
@@ -96,6 +96,33 @@ function install({ start, key, ferry, house, gpu }) {
     if (o.frustumCulled && sides.some((p) => p[0] * c.x + p[1] * c.y + p[2] * c.z + p[3] < -r)) return null;
     return Math.max(0, Math.hypot(c.x - e[12], c.y - e[13], c.z - e[14]) - r);
   }
+  /** Meters to the nearest part of a thing that the camera really sees, a triangle or one of its copies, or null. (A thing may be as large as a block of
+   *  streets, and none of its parts in the picture: src/render/pass-cull.ts leaves it out then.) */
+  function partSeen(o, sides) {
+    const at = o.isInstancedMesh ? o.instanceMatrix?.array : o.geometry.getAttribute('position'), e = camera.matrixWorld.elements, v = camera.position.clone(), one = o.matrixWorld.clone();
+    if (!at || o.isBatchedMesh || o.isSkinnedMesh) return 0; // (nobody can tell)
+    let nearest = null;
+    const near = (x, y, z, r) => { const m = Math.max(0, Math.hypot(x - e[12], y - e[13], z - e[14]) - r); if (nearest === null || m < nearest) nearest = m; };
+    if (o.isInstancedMesh) {
+      const own = o.geometry.boundingSphere ?? (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere);
+      for (let i = 0; i < o.count; i++) {
+        one.fromArray(at, i * 16).premultiply(o.matrixWorld);
+        v.copy(own.center).applyMatrix4(one);
+        const r = own.radius * one.getMaxScaleOnAxis();
+        if (r > 0 && !sides.some((p) => p[0] * v.x + p[1] * v.y + p[2] * v.z + p[3] < -r)) near(v.x, v.y, v.z, r);
+      }
+      return nearest;
+    }
+    const index = o.geometry.getIndex(), { start, count } = o.geometry.drawRange, end = Math.min(start + count, index ? index.count : at.count);
+    for (let t = start; t + 2 < end; t += 3) {
+      const corners = [0, 1, 2].map((k) => v.fromBufferAttribute(at, index ? index.getX(t + k) : t + k).applyMatrix4(o.matrixWorld).toArray());
+      if (sides.some((p) => corners.every((c) => p[0] * c[0] + p[1] * c[1] + p[2] * c[2] + p[3] < 0))) continue;
+      // (its corners may lie outside of different sides: so one of these points has to be in the picture, the corners, the middle of each side and its own)
+      const [a, b, c] = corners, mid = (...of) => [0, 1, 2].map((k) => of.reduce((sum, q) => sum + q[k], 0) / of.length);
+      for (const q of [a, b, c, mid(a, b), mid(b, c), mid(c, a), mid(a, b, c)]) if (!sides.some((p) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] < 0)) near(...q, 0);
+    }
+    return nearest;
+  }
   function read() {
     const [[most, { drew }]] = [...views].sort((a, b) => b[1].pictures - a[1].pictures);
     camera = most;
@@ -107,13 +134,17 @@ function install({ start, key, ferry, house, gpu }) {
       if (metres === null) return;
       const names = [];
       for (let q = o; q && names.length < 2; q = q.parent) if (q.name) names.push(q.name);
-      const miss = (name, list = rows) => {
-        const id = `${names.join(' of ')} ${name}`, row = list.get(id) ?? [names.join(' of '), name, metres, 0];
-        row[2] = Math.min(row[2], metres); row[3]++;
+      const miss = (name, list = rows, far = metres) => {
+        const id = `${names.join(' of ')} ${name}`, row = list.get(id) ?? [names.join(' of '), name, far, 0];
+        row[2] = Math.min(row[2], far); row[3]++;
         list.set(id, row);
       };
       const size = (o.boundingSphere ?? o.geometry.boundingSphere)?.radius * o.matrixWorld.getMaxScaleOnAxis() || 0;
-      if (!drew.has(o) && [o.material].flat().some((m) => m.visible) && size * tall / Math.max(1, metres) > 8) miss('', out); // (larger than 16 points of the screen)
+      // (larger than 16 points of the screen. What only throws a shadow is in no picture: air-perf/shadow-proxy.js)
+      if (!drew.has(o) && !o.userData.airShadowProxy && [o.material].flat().some((m) => m.visible) && size * tall / Math.max(1, metres) > 8) {
+        const far = partSeen(o, sides);
+        if (far !== null) miss('', out, far);
+      }
       for (const material of [o.material].flat()) {
         const { currentProgram, uniforms = {} } = material?.visible ? renderer.properties.get(material) : {};
         if (!currentProgram) continue; // (nobody has drawn it yet: it is not seen at all)
