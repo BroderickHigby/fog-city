@@ -52,6 +52,9 @@ import { curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
 import { sideCurbStreets, sideCurbMarkings } from '../core/side-curbs.mjs';
 import { deckSurfaces, southDeckHeight, makeSouthDeck } from '../core/decks.mjs';
 import { createSouthContacts } from '../core/south-contacts.mjs';
+import { createPlaceContacts, PLACE_ORDER } from '../core/place-contacts.mjs';
+import { gamePlaces, PLACE_NAMES, PLACE_HOOKS } from './game-places.mjs';
+const GAME_PLACE_FILES = Object.fromEntries(Object.entries(PLACE_HOOKS).map(([k, v]) => [k, v.file]));
 import { withoutPage } from './game-crowd.mjs';
 import { gameKit, knockAt } from './game-kit.mjs';
 import { createKnocks } from '../../waterfront/knockables/knocks.mjs';
@@ -293,6 +296,73 @@ function southContactsRecord({ sw, plan, points, reach, cell }) {
   record.checked = { outM: out, points: checked, met };
   return record;
 }
+
+/**
+ * The solid pieces of the city's own places the drive can meet (main.js nearbyObjects: West Bluff,
+ * the inner lagoon's guardrails, the Hyde and Beach turnaround and its park sign, Hyde Street Pier,
+ * the bakery court, the wharf's sign post, the SkyStar wheel's boarding queue, Pier 41's plaza,
+ * Little Embarcadero), each place made on the whole city as main.js makes it (tools/game-places.mjs)
+ * and its circles carried as it keeps them: every one of each place's lists, and of West Bluff's grid
+ * the cells within reach of the drive's ways. core/place-contacts.mjs mirrors each nearby; this fails
+ * unless what it makes of the record equals the game's own at every point 2 m along the drive's ways
+ * and 1 m across, out to where the drive turns the cab back (West Bluff's shop door and its visitor as
+ * the game has them before their first step: the core runs the game's own shop-visitor.js; the lagoon
+ * walk's walkers are people, whom the car steps round: left out of both).
+ */
+async function placeContactsRecord({ loaded, points, reach }) {
+  if (PLACE_ORDER.join() !== PLACE_NAMES.join()) throw Error('places: core/place-contacts.mjs and tools/game-places.mjs list them in different orders');
+  const { places } = await gamePlaces(loaded);
+  const plain = (v) => JSON.parse(JSON.stringify(v));
+  const C = (name) => places[name].__contacts;
+  // (West Bluff's grid: the cells of its obstacles within reach, each as the grid keeps it, `Math.floor(x/8)*4096+Math.floor(z/8)`)
+  const grid = C('westBluff').obstacles, cells = [];
+  const near = (x, z, m) => points.some(([px, pz]) => Math.abs(px - x) <= m && Math.abs(pz - z) <= m);
+  for (let i = Math.floor((-7415 - 5) / 8); i <= Math.floor((-6660 + 5) / 8); i++) for (let j = Math.floor((-1741 - 5) / 8); j <= Math.floor((-1382 + 5) / 8); j++) {
+    const list = grid.get(i * 8, j * 8);
+    if (list.length && near(i * 8 + 4, j * 8 + 4, reach + 12)) cells.push([i * 4096 + j, plain(list)]);
+  }
+  // (the park sign's place inside its bed: the last circle its nearby gives anywhere in its box)
+  const entrance = C('turnaround').entrance, ring = plain(entrance.ring);
+  const inside = entrance.nearby({ x: (ring[0][0] + ring[2][0]) / 2, z: (ring[0][1] + ring[2][1]) / 2 }).at(-1);
+  const record = {
+    source: 'waterfront/main.js nearbyObjects',
+    places: {
+      westBluff: { source: PLACE_HOOKS_FILE('westBluff'), cells },
+      lagoonWalk: { source: PLACE_HOOKS_FILE('lagoonWalk'), envelope: plain(C('lagoonWalk').envelope) },
+      turnaround: { source: PLACE_HOOKS_FILE('turnaround'), fixed: plain(C('turnaround').fixed), fence: plain(C('turnaround').fence), entrance: { ring, sign: [inside.x, inside.z] } },
+      hydePier: { source: PLACE_HOOKS_FILE('hydePier'), obstacles: plain(C('hydePier').obstacles), barriers: plain(C('hydePier').barriers) },
+      bakeryCourt: { source: PLACE_HOOKS_FILE('bakeryCourt'), fixed: plain(C('bakeryCourt').fixed) },
+      wharfWheels: { source: PLACE_HOOKS_FILE('wharfWheels'), sign: { x: C('wharfWheels').SIGN.x, z: C('wharfWheels').SIGN.z }, signPost: plain(C('wharfWheels').signPost) },
+      skyStarBoarding: { source: PLACE_HOOKS_FILE('skyStarBoarding'), wheel: { x: C('skyStarBoarding').WHEEL.x, z: C('skyStarBoarding').WHEEL.z }, circles: plain(C('skyStarBoarding').circles) },
+      pier41Plaza: { source: PLACE_HOOKS_FILE('pier41Plaza'), obstacles: plain(C('pier41Plaza').obstacles) },
+      littleEmbarcadero: { source: PLACE_HOOKS_FILE('littleEmbarcadero'), obstacles: plain(C('littleEmbarcadero').obstacles) },
+    },
+  };
+  // (what the core makes of the record, against the game's own: the lagoon's walkers left out of both)
+  const core = createPlaceContacts(JSON.parse(JSON.stringify(record)));
+  const theirs = (name, p) => { const got = places[name].nearby(p); return name === 'lagoonWalk' ? got.filter((o) => !o.person) : got; };
+  const out = reach * 0.7 + 2;
+  let checked = 0, met = 0;
+  const each = Object.fromEntries(PLACE_NAMES.map((n) => [n, 0]));
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [ax, az] = points[i], [bx, bz] = points[i + 1];
+    const L = Math.hypot(bx - ax, bz - az) || 1, tx = (bx - ax) / L, tz = (bz - az) / L;
+    for (let t = 0; t < L; t += 2) for (let u = -out; u <= out; u += 1) {
+      const x = ax + tx * t - tz * u, z = az + tz * t + tx * u, p = { x, z };
+      checked++;
+      let any = false;
+      for (const name of PLACE_NAMES) {
+        const want = JSON.stringify(theirs(name, p)), got = JSON.stringify(core.each[name](p));
+        if (got !== want) throw Error(`places: ${name} at ${x.toFixed(2)}, ${z.toFixed(2)} gives ${got} where the game's gives ${want}`);
+        if (want !== '[]') { each[name]++; any = true; }
+      }
+      if (any) met++;
+    }
+  }
+  record.checked = { outM: out, points: checked, met, each };
+  return record;
+}
+const PLACE_HOOKS_FILE = (name) => GAME_PLACE_FILES[name];
 
 /**
  * The public art the drive can see or meet (main.js createPublicArt, run on the whole city by
@@ -1069,6 +1139,7 @@ export async function exportSlice(id = 'embarcadero') {
 
   const { decks, contacts: southContacts } = await southDeckRecord({ loaded, points, reach: def.buffer });
   const publicArt = await publicArtRecord({ loaded, points, reach: def.buffer });
+  const placeContacts = await placeContactsRecord({ loaded, points, reach: def.buffer });
   const kit = await kitRecord({ loaded, points, reach: def.buffer });
   const parked = sliceParked(def, await gameParked(loaded), { tiles, walls: { segments, cells }, props, roads: sliceRoads, itinerary: { edges: itinerary.edges, districts: itinerary.districts } }, loaded.parking, distance, decks);
 
@@ -1161,6 +1232,8 @@ export async function exportSlice(id = 'embarcadero') {
     southContacts,
     // (the public art the drive can see or meet: what the cab meets of it, and where the game shows which model)
     publicArt,
+    // (the solid pieces of the city's own places along the drive's ways, as each place keeps them: what the cab meets there)
+    placeContacts,
     // (the game's street furniture kit within reach of the drive's ways: the benches, bins, racks, cabinets and shelter the cab meets and knocks about)
     kit,
     // (the Powell–Hyde cable car line, which the race crosses at Hyde & Bay: built on the whole city as main.js builds it)

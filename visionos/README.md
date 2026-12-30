@@ -1463,6 +1463,31 @@ Only rendering, head tracking, comfort and native input live in Swift.
   the cab can drive onto, and the cab driven at one stops with its nose at the table. Both come
   in `main.js nearbyObjects`'s order, after the roadside and before the public art, for the cab
   and for the race's cars (which meet a post standing, as they meet the roadside's).
+- **The city's own places along the drive** (Dec 30, CORE_VERSION 62). Today's web game asks nine places of its
+  own for what a car meets, after the street furniture kit (`main.js nearbyObjects`,
+  `...westBluff.nearby(point), ... ...littleEmbarcadero.nearby(point)`): West Bluff's riprap,
+  seawall rail and Warming Hut (`marine-drive/west-bluff.js`), the lagoon walk's edge
+  (`fishermans-wharf/lagoon-walk.js`), the Hyde and Beach turnaround's planters, fence and park
+  sign (`hyde-pier/turnaround.js`, `park-sign.js`), the Hyde Street pier's bollards and barriers
+  (`hyde-pier/pier.js`), Pier 45's bakery court, crab wheel sign, SkyStar boarding and Little
+  Embarcadero (`pier45/`), and Pier 41's plaza (`pier41/plaza.js`). The headset's cab drove
+  through all of them. Their lists are private to each module, so `tools/game-places.mjs` makes
+  each place in Node on the whole city as `main.js` makes it, with a load hook that adds the
+  module's own lists to what it returns (the files are not touched; the hook fails if a return
+  line moves), and the slice carries them (`placeContacts`: West Bluff's grid cells within
+  reach, 2,967 circles; 585 circles round the SkyStar's boarding; 280 at the Little
+  Embarcadero; 110 on Pier 41's plaza). `core/place-contacts.mjs` mirrors each module's
+  `nearby` word for word under the drift guard, and `export-slice.mjs` fails unless its lists
+  equal the game's own at every point 2 m along the drive's ways and 1 m across, out to where
+  the drive turns the cab back (2.47 million points, 24,105 of them by a place's circles).
+  West Bluff's shop door is the game's own `marine-drive/shop-visitor.js`, stepped once a tick
+  after the transit's riders as `main.js` steps it: its visitor walks out and back and the leaf
+  swings open for them, so the leaf's circles stand where its angle puts them, and the visitor
+  is among the circles a rival meets but not the cab's (`nearbyObjects(car).filter(o =>
+  !o.person)`). The cab and the race's cars meet them all in `main.js`'s order; the opening
+  drive meets none of them, the Fisherman's Wharf stake race does (its reference was written
+  again: a rival brushes the turnaround's sign bed by Hyde Street, and the order at the line
+  changes as the game's would).
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`): 3.6 kg
   each, sent skidding by the car through the game's own collision (`src/sim/car.ts`
@@ -2143,7 +2168,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     reach of its foot, and is the game's own thing (a signal's pole and heads, a tree's bark
     and leaves, a sign's face); every lamp post, bin, bench and rack of the street's record is
     held the same way, at the place the core is told; a small part takes a near tint's material
-    while a far tint and a large part keep their own; nothing that moves is in the pack; what is
+    while a far tint and a large part keep their own; nothing that moves is in the pack (since
+    the game of Dec 29 that includes its moving traffic, which the first capture of it froze in
+    the road wherever each car was at each station, 1.2 M triangles and a different set each
+    time: CI's capture came to 2.24 M at once by the Marina where this machine's had 2.05 M; and
+    the run club's loose things, the wild plane and whale's wave, the uprising's effects and the
+    relics' beams); what is
     drawn at once along the course and the park ride stays under 2.2 M triangles and 1,300 parts;
     the chunks past the near ones hold only trees, and scenery.json `farTreeChunks` names them; and the game's street layer still
     builds, keeps and tips a knocked prop on the lines the capture and the app lean on;
@@ -2459,6 +2489,15 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     the module's drive into a table tick for tick. The drift guard pins the lines of `index.js`,
     `falling-lamps.js`, `ferry-stalls.js` and `main.js` the core follows, and the capture's
     `south` lamps and its leaving out of the public art.
+  - the city's own places (`place-contacts.spec-node.mjs`): the game's nine places, made on the
+    whole city by `tools/game-places.mjs`, give the core's lists round 40 of each place's
+    circles within the drive's reach, each place alone and all nine in `main.js`'s order; West
+    Bluff's shop, stepped in the game and in the core with a cab standing by for 90 seconds,
+    has the same visitor, door angle and circles every quarter second through a whole visit;
+    the cab driven at a bollard of Pier 41's plaza and a post of the SkyStar's queue stops with
+    its nose at the post's circle, and drives on through with no places record; the bundle's
+    shop and circles equal the module's. The drift guard pins each module's `nearby` and return
+    line, `main.js`'s order, the shop's step and the core's lines.
   - the street furniture kit (`street-kit.spec-node.mjs`): the slice's rows are the things the
     game's own `createStreetFurniture`, made on the whole city as `main.js` makes it, places
     within reach, in its order, at its places, turns, heights and knock keys; the core's circles
@@ -4867,7 +4906,12 @@ a stall's loose parts, a car's rollover drawn, the camera-led traffic viewer, th
 corrections in `city.js`, the voices' direct plan for a cone, a splash or a landing, the cable car
 track's painted band at high quality (`track.mjs` `trackBand`: drawn as the game's plain strips of
 its low quality), the cable car's riders on the nearest car and the crowds standing in its queues,
-and a trail cyclist thrown off as their bicycle tips over (`bikes.js` `fallen`). The cab's own
+a trail cyclist thrown off as their bicycle tips over (`bikes.js` `fallen`), the lagoon walk's
+walkers (people the game's cars step round), West Bluff's shop visitor and door drawn (the
+scenery shows the door shut; the leaf's circles do swing), the Marina run club (its runners, and
+the loose things a car knocks about, `marina-trail/run-club.js`, are left out of the scenery and
+not met), the stunt ramp trucks' decks ridden (`stunts/`: the trucks are drawn), the relics' beams,
+the wild plane and whale, and the robot uprising's effects. The cab's own
 sound now plays the bank's loops and the NOS's bang, jet and purge as the game does, but not a gear
 change's click (the taxi has none).
 
