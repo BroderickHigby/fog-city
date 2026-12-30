@@ -83,7 +83,6 @@ export function createCoastalGround(scene, ground, renderer, bikeClearance=[]) {
       grassTexture = loader.load(detailUrl);
       grassTexture.wrapS = grassTexture.wrapT = T.RepeatWrapping;
       grassTexture.anisotropy = anisotropy;
-      beachSandTexture(); // (its turn begins here too, not when the program that wears it is made: that can be the last picture before the photo goes)
     }
     mat.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, field.uniforms, { blades: { value: grassTexture }, beachGrain:{value:beachSandTexture()}, turfMap: { value: turfTexture } });

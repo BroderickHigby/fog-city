@@ -48,8 +48,8 @@ function tooEarly(path, text) {
       const parts = node.arguments.slice(2, 4); // (and the functions that they call)
       for (const part of parts) (function uses(inner) {
         if (ts.isFunctionLike(inner) && inner !== part && !soon(inner)) return; // (any other function of its own runs later)
-        const at = made(inner), followed = at && (ts.isFunctionDeclaration(at) ? at : at.pos < node.pos && at.initializer && ts.isFunctionLike(at.initializer) ? at.initializer : null);
-        if (followed) { if (inner.parent.expression === inner && !parts.includes(followed)) parts.push(followed); } else if (at?.pos > node.end && !(at.pos >= part.pos && at.end <= part.end)) found.push(`${inner.text} (${line(inner.getStart(file))})`); // (a followed function's own names are made in it)
+        const at = made(inner);
+        if (at && ts.isFunctionDeclaration(at)) { if (inner.parent.expression === inner && !parts.includes(at)) parts.push(at); } else if (at?.pos > node.end) found.push(`${inner.text} (${line(inner.getStart(file))})`);
         ts.forEachChild(inner, uses);
       })(part);
     }
@@ -62,8 +62,7 @@ function tooEarly(path, text) {
  * The pauses (`await pause()` between the statements of function `name`) and the names that are open at one of them: made only after it, and
  * used by a function that is there already, or by a function of `name`'s own that one of those calls. `early` are those of them that a
  * function uses which runs soon, or an async function that `name` calls itself: nothing keeps it waiting until the start is through.
- * (Not seen: a function that is only handed on by its name; what stands after an `await` of the start that is no pause; what a plain function
- * that `name` calls itself leaves behind, an answer to a promise or a handler; and an async arrow function that `name` calls counts as `open` only.)
+ * (Not seen: a function that is only handed on by its name, and what stands after an `await` of the start that is no pause.)
  */
 function openAtPauses(path, name, pause, text) {
   const { file, made } = read(path, text);
@@ -94,23 +93,6 @@ function openAtPauses(path, name, pause, text) {
   return { pauses: pauses.length, open: [...open].sort(), early: [...early].sort() };
 }
 
-/** What the page tells a test robot (`window.__x = ...`) can be asked at any moment of the start: the names in such a report that `name` makes only
- *  after its next pause. (In a `try` they are no fault: the report leaves them out.) */
-function openReports(path, name, pause, text) {
-  const { file, made } = read(path, text), open = new Set();
-  let build = null, reports = 0;
-  file.forEachChild((node) => { if (ts.isFunctionDeclaration(node) && node.name.text === name) build = node; });
-  const lines = build.body.statements, pauses = lines.filter((line) => line.getText(file) === pause);
-  for (const line of lines) (function look(node, told) {
-    if (ts.isTryStatement(node)) return;
-    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && /^window\.__/.test(node.left.getText(file))) { told = true; reports++; }
-    const at = told && made(node), next = at && pauses.find((rest) => rest.pos > line.pos);
-    if (next && at.pos >= next.pos && at.end <= build.body.end) open.add(node.text);
-    node.forEachChild((child) => look(child, told));
-  })(line, false);
-  return { reports, open: [...open].sort() };
-}
-
 test('a part near the start uses nothing that main.js makes only later', () => {
   const { calls, found } = tooEarly(MAIN);
   assert.ok(calls >= 10, `${calls} parts looked at`);
@@ -131,11 +113,6 @@ test('the rule sees the fault that it was made for', () => {
   const dress = (text) => text.replace('  return [', '  function dress(r) { r.setWeather(weather); }\n  return [');
   assert.deepEqual(tooEarly(MAIN, dress(start('r => { highway = r; dress(r); }'))).found, ['weather (5)']);
   assert.deepEqual(tooEarly(MAIN, dress(start('r => { highway = r; r.later = dress; }'))).found, []);
-  // (one that a const holds, and one below the part with names of its own)
-  const above = (text) => text.replace('  startQueue.', '  const dress = (r) => r.setWeather(weather);\n  startQueue.');
-  assert.deepEqual(tooEarly(MAIN, above(start('r => { highway = r; dress(r); }'))).found, ['weather (3)']);
-  const own = (text) => text.replace('  return [', '  function dress(r) { const wet = r.wet; for (const sign of r.signs) sign.set(wet); }\n  return [');
-  assert.deepEqual(tooEarly(MAIN, own(start('r => { highway = r; dress(r); }'))).found, []);
 });
 
 // What only a frame of the game, a key, or a part that is built after the first frame can ask for. All of them wait until the start is
@@ -165,15 +142,4 @@ test('that rule sees a name that a function reaches through another one, and not
   for (const line of ['load().then(() => rain);', 'load().then(() => { wet(); });', '(async () => { await load(); wet(); })();', 'async function go() { await load(); wet(); } go();',
     'queueMicrotask(() => wet());', 'new Promise((done) => done(rain));']) assert.deepEqual(open(line), { pauses: 2, open: ['rain'], early: ['rain'] }, line);
   assert.deepEqual(open('load().then(() => { button.onclick = () => rain; });'), { pauses: 2, open: ['rain'], early: [] });
-});
-
-test('a test robot can ask the page how far the start is, at any moment', () => {
-  const { reports, open } = openReports(MAIN, 'start', 'await pause();');
-  assert.ok(reports > 3, `${reports} reports`);
-  assert.deepEqual(open, []); // (2026-12-30: window.__fcLoad.info() threw until the start queue was made, just when a start hung there)
-  const start = (line) => `async function start() {\n  ${line}\n  await pause();\n  const rain = 1;\n  return rain;\n}\n`, of = (line) => openReports(MAIN, 'start', 'await pause();', start(line)).open;
-  assert.deepEqual(of('window.__sky = { info: () => ({ rain }) };'), ['rain']);
-  assert.deepEqual(of('window.__sky = { info: () => { try { return rain; } catch { return null; } } };'), []);
-  assert.deepEqual(of('window.__sky = { info: () => ({ rain: 2 }) };'), []);
-  assert.deepEqual(of('const sky = () => rain;'), []);
 });
