@@ -20,13 +20,24 @@ const ANIMALS = ['Otter', 'Sea Lion', 'Pelican', 'Parrot', 'Gull', 'Crab', 'Hero
 
 /** An invented two-word name with a number, "Foggy Otter 42", from a 32-bit seed. */
 export function autoName(seed) {
-  const n = seed >>> 0;
-  return ADJECTIVES[n % ADJECTIVES.length] + ' ' + ANIMALS[Math.floor(n / 12) % ANIMALS.length] + ' ' + (10 + Math.floor(n / 144) % 90);
+  const n = seed >>> 0, number = 10 + Math.floor(n / 144) % 89;
+  // (never 19: after "Lion", "Heron" or "Pelican" the servers' filter reads its digits as letters and refuses the name)
+  return ADJECTIVES[n % ADJECTIVES.length] + ' ' + ANIMALS[Math.floor(n / 12) % ANIMALS.length] + ' ' + (number < 19 ? number : number + 1);
 }
 /** A name the player typed: 3 to 20 letters, digits, spaces, dots, dashes; else null. */
 export function cleanName(text) {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim();
   return /^[\p{L}\p{N} .'-]{3,20}$/u.test(t) ? t : null;
+}
+
+/**
+ * The same name in the letters that the game's servers take (server/leaderboard/names.mjs NAME_RULE: letters, digits, - and _):
+ * "Foggy Otter 42" is "Foggy-Otter-42" online (issue 883). Null when too little is left, as for a name in other letters.
+ */
+export function onlineName(name) {
+  const t = String(name ?? '').normalize('NFKD').replace(/[\u0300-\u036f'’.]/g, '').replace(/[^A-Za-z0-9_-]+/g, '-')
+    .replace(/-{2,}/g, '-').replace(/^[-_]+/, '').slice(0, 20).replace(/-+$/, '');
+  return t.length >= 3 ? t : null;
 }
 
 export const BOARD_KEY = 'fog-city-board.v1';

@@ -19,6 +19,7 @@ set('requestAnimationFrame', (run) => { frames.push(run); });
 set('document', { get hidden() { return hidden; }, hasFocus: () => focus, addEventListener(type, run) { (seen[type] ??= []).push(run); }, getElementById: (id) => (id === 'play-assets' && looks ? {} : null), createElement: () => new HTMLCanvasElement(), body: { classList: { contains: (c) => classes.has(c), add: (c) => classes.add(c) } } });
 if (visit[0]?.hidden) hidden = true; // (a tab that opens behind another one)
 
+if (firstPage?.begun) globalThis.__fcVisit = true; // (the game loads behind the menu already when this part of the page comes: menu-starts/online.js)
 const { pageQuality, gameParams } = await import('../load-time/quality.js');
 const page = firstPage && { search: url.search, state: history.state, stored: [...storage], level: pageQuality.level, game: gameParams().get('quality') };
 if (firstPage) {

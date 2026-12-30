@@ -97,10 +97,14 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   let noise = null;
   const stats = { level: s.level, post: false, reach: 0, texel: 0, ms: 0, height: 0 };
 
-  // The sky's own uniforms. A search by name reads thousands of objects, so the found mesh is kept while it is in the scene.
-  let skyMesh = null;
+  // The sky's own uniforms. A search by name reads thousands of objects: the found mesh is kept while it is in the scene, and where there
+  // is none (the light sky of phones and of weak computers) nobody searches again before the scene has got or lost a part.
+  let skyMesh = null, withoutSky = -1; // (withoutSky: so many parts had the scene when the search found none)
   function skyUniforms() {
-    if (!skyMesh?.parent) skyMesh = scene?.getObjectByName('atmosphere-sky') ?? null;
+    if (!skyMesh?.parent && scene?.children.length !== withoutSky) {
+      skyMesh = scene?.getObjectByName('atmosphere-sky') ?? null;
+      withoutSky = skyMesh ? -1 : scene?.children.length;
+    }
     return skyMesh?.material.uniforms;
   }
 

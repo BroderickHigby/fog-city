@@ -33,8 +33,8 @@ export function numberGrid(count: number, cell: number, box: (n: number, out: Fl
   for (;;) { const step = steps.next(); if (step.done) return step.value; }
 }
 
-/** The things that one step of numberGridSteps looks at. */
-const STEP = 32768;
+/** The things that one step of numberGridSteps looks at: some two milliseconds, because the start menu answers between two steps. */
+const STEP = 16384;
 
 /** The same table made in steps of a few milliseconds: for a list over the whole city that is read again while one drives. */
 export function* numberGridSteps(count: number, cell: number, box: (n: number, out: Float64Array) => void): Generator<undefined, NumberGrid> {

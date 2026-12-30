@@ -4,7 +4,7 @@
 // keys and Enter), gamepad (index.js polls it, menu-nav.mjs moves the focus) and one thumb at 390 px.
 import { stepMenuFocus } from '../menu-nav.mjs';
 import { shownName } from '../online-safety/hidden.mjs';
-import { menuCardKey, focusIndexAfter } from './menu-card.mjs';
+import { cardStep, menuCardKey, focusIndexAfter } from './menu-card.mjs';
 import { STAKE_WARNING, stakeText } from './stake.mjs';
 
 import { distanceText } from '../units.mjs';
@@ -153,7 +153,7 @@ function boardList(entries, you, limit) {
     el('span', { className: 'n', textContent: String(e.rank) }), el('span', { textContent: e.name === you ? e.name + ' (you)' : shownName({ name: e.name }) }), el('span', { className: 't', textContent: money(e.total) }))));
 }
 
-/** Keyboard and gamepad focus inside a root: arrows move, Escape or B closes. Returns a gamepad poll. */
+/** Keyboard focus inside an open sheet: the arrows move it, Escape closes the sheet. */
 function navigable(root, close) {
   root.addEventListener('keydown', (e) => {
     if (['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft'].includes(e.key)) { e.preventDefault(); e.stopPropagation(); stepMenuFocus(root, e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1); }
@@ -170,7 +170,7 @@ export function createDailyView({ $ = (id) => document.getElementById(id) } = {}
   arrow.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 L54 46 L32 36 L10 46 Z" fill="#f7c774" stroke="#16272b" stroke-width="3" stroke-linejoin="round"/></svg><span></span>';
   const toastBox = el('div', { id: 'daily-toast', role: 'status' });
   layer.append(hudBox, arrow, toastBox);
-  let sheet = null, toastUntil = 0;
+  let sheet = null, openedFrom = null, toastUntil = 0;
   const pad = new Map();
 
   // ------------------------------------------------------------ the start-menu card
@@ -191,7 +191,10 @@ export function createDailyView({ $ = (id) => document.getElementById(id) } = {}
       el('div', { className: 'row' }, start, board),
       el('div', { className: 'until' }, el('span', { textContent: 'New shift in ' }, until), el('span', { textContent: d.online ? 'Board online' : d.boardOn ? 'Board offline · saved on this device' : 'Saved on this device' })));
     card.dataset.until = '1';
-    navigable(card);
+    card.addEventListener('keydown', (e) => {
+      const step = cardStep(e.key);
+      if (step) { e.preventDefault(); e.stopPropagation(); stepMenuFocus(card, step); }
+    });
     return { card, until, start };
   }
   function showMenuCard(d, handlers) {
@@ -243,7 +246,10 @@ export function createDailyView({ $ = (id) => document.getElementById(id) } = {}
 
   // ------------------------------------------------------------ sheets: the end card and the board
   function openSheet(kind, kids, close) {
-    closeSheet();
+    const from = sheet ? openedFrom : document.activeElement; // (a sheet is drawn again while it is open: a new tab, new times)
+    sheet?.remove();
+    openedFrom = from;
+    for (const button of [0, 1]) pad.set(button, true); // (the A that opened it is no press in it)
     sheet = el('section', { className: 'daily-sheet', role: 'dialog', ariaModal: 'true' }, ...kids);
     sheet.dataset.kind = kind;
     layer.append(sheet);
@@ -251,7 +257,12 @@ export function createDailyView({ $ = (id) => document.getElementById(id) } = {}
     sheet.querySelector('button.go, .choices button')?.focus({ preventScroll: true });
     return sheet;
   }
-  function closeSheet() { sheet?.remove(); sheet = null; }
+  function closeSheet() {
+    if (!sheet) return;
+    sheet.remove(); sheet = null;
+    openedFrom?.focus?.({ preventScroll: true }); // (back to the button that opened it)
+    openedFrom = null;
+  }
 
   /** d: { day, total, best, isBest, fares: [cents x3], purse, position, streak, rank, players, top, you, online, boardOn, history, rule } */
   function endCard(d, handlers) {
@@ -307,16 +318,23 @@ export function createDailyView({ $ = (id) => document.getElementById(id) } = {}
     (s.querySelector('[aria-selected=true]') ?? close).focus({ preventScroll: true });
   }
 
-  /** The gamepad in an open sheet: d-pad moves the focus, A presses, B closes. Called each frame. */
+  /**
+   * The gamepad in an open sheet: d-pad moves the focus, A presses, B closes. Called each frame. In the start menu's card only left and
+   * right are read here, as with the keys (cardStep): the start menu itself moves up and down and presses (menu-clean/index.js).
+   */
   function gamepad(closeFn) {
-    const root = sheet ?? (menuCard && !$('intro')?.hidden ? menuCard.card : null);
     const p = navigator.getGamepads?.()?.find?.((g) => g);
-    if (!p || !root) return;
+    if (!p) return;
     const edge = (i) => { const on = Boolean(p.buttons[i]?.pressed), was = pad.get(i); pad.set(i, on); return on && !was; };
-    if (edge(12) || edge(14)) stepMenuFocus(root, -1);
-    if (edge(13) || edge(15)) stepMenuFocus(root, 1);
-    if (edge(0) && root.contains(document.activeElement)) document.activeElement.click();
-    if (edge(1) && sheet) closeFn?.();
+    const up = edge(12), down = edge(13), left = edge(14), right = edge(15), a = edge(0), b = edge(1);
+    if (!sheet) {
+      if ((left || right) && menuCard?.card.contains(document.activeElement)) stepMenuFocus(menuCard.card, right ? 1 : -1);
+      return;
+    }
+    if (up || left) stepMenuFocus(sheet, -1);
+    if (down || right) stepMenuFocus(sheet, 1);
+    if (a && sheet.contains(document.activeElement)) document.activeElement.click();
+    if (b) closeFn?.();
   }
 
   return {

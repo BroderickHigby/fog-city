@@ -9,6 +9,7 @@ import { createSettingsSync } from './sync.mjs';
 import { holding } from '../key-names.mjs';
 import { buttonCap } from '../control-hints/button-cap.js';
 import { nameKeeper } from '../menu-clean/name.mjs';
+import { whenAsked } from '../menu-starts/asked.mjs';
 
 const CSS = `
 #options.ml { top: 64px; left: 50%; right: auto; transform: translateX(-50%); width: min(760px, calc(100vw - 24px));
@@ -296,7 +297,11 @@ export function attachMenuLayers({ $ = (id) => document.getElementById(id), trai
   }
   rideConnect.onclick = async () => {
     // (no Strava app known yet: the Trainer tab's Strava setup takes over, strava-setup.mjs)
-    if ((await trainer.connectStrava()) !== false) { note.textContent = 'Sign in to Strava in the new window. The ride goes there once it connects.'; return; }
+    const r = await trainer.connectStrava();
+    if (r === 'ready') { rideConnect.textContent = 'Sign in to Strava now'; note.textContent = 'Strava is ready. Press “Sign in to Strava now”.'; rideConnect.focus(); return; }
+    if (r === 'blocked') { note.textContent = 'The browser blocked Strava’s window. Allow pop-ups for this site, then press again.'; return; }
+    rideConnect.textContent = 'Connect Strava now';
+    if (r !== false) { note.textContent = 'Sign in to Strava in the new window. The ride goes there once it connects.'; return; }
     openQuit(false);
     show('trainer');
     const own = document.getElementById('strava-own');
@@ -364,8 +369,10 @@ export function attachMenuLayers({ $ = (id) => document.getElementById(id), trai
 
   // ------------------------------------------------------------ the settings, online
   const sync = createSettingsSync({ client: board, storage: (() => { try { return localStorage; } catch { return null; } })() });
-  board?.signIn?.().then(() => sync.start()).catch(() => {});
-  setInterval(() => { if (!document.hidden) sync.poll().catch(() => {}); }, 5000);
+  whenAsked(() => { // (the first page may have begun the game: no server hears of somebody who only looks)
+    board?.signIn?.().then(() => sync.start()).catch(() => {});
+    setInterval(() => { if (!document.hidden) sync.poll().catch(() => {}); }, 5000);
+  });
   try {
     const keeper = nameKeeper();
     keeper.useClient?.(board);

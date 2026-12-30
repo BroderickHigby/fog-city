@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createCurtain, CURTAIN, photoForStart, QUIET, saysLoading } from './curtain.mjs';
 
 /** A curtain with a clock of its own: run(ms, missing) steps 60 frames a second and returns the ms at which it opened, or null. */
@@ -143,12 +144,80 @@ test('while a slow line still brings something the picture stays, also past its 
   assert.ok(t - stopped >= CURTAIN.stillMs - 2100);
 });
 
+test('on a slow graphics chip, where few frames draw a picture, it goes only after one that was drawn with everything there', () => {
+  let t = 0;
+  const curtain = createCurtain({ now: () => t }), step = (missing, drawn, lacks = null) => { t += 16; return curtain.step(missing, 16, lacks, null, drawn); };
+  const steps = (many, ...what) => { for (let i = 0; i < many; i++) if (step(...what)) return i + 1; return null; };
+  curtain.close();
+  steps(20, 'cars', true);
+  // (the cars of the race came after the last picture: whoever saw the game now would see the street without them)
+  assert.equal(steps(200, null, false), null, 'the photo went, and no picture had the cars yet');
+  assert.ok(steps(1, null, true) !== null, 'one picture had everything, and the frames since then were smooth');
+  // (that picture leaves something out: the next ones bring it, and the one that has all of it is enough)
+  curtain.close();
+  steps(20, 'cars', true); steps(20, null, false);
+  assert.equal(steps(1, null, true, 'view'), null);
+  assert.equal(steps(60, null, false, 'view'), null);
+  assert.equal(steps(1, null, true), null, 'the smooth frames begin now');
+  assert.ok(steps(CURTAIN.frames + 1, null, false) !== null, 'it had everything: nobody waits for another one');
+  // (a picture of the quiet moment has everything too, but not one from before something else came)
+  curtain.close();
+  steps(20, 'city', true); steps(5, QUIET, false); steps(1, QUIET, true); steps(10, QUIET, false);
+  assert.equal(steps(1, null, false), 1);
+  curtain.close();
+  steps(20, 'city', true); steps(3, QUIET, true); steps(3, 'files', false); steps(10, QUIET, false);
+  assert.equal(steps(200, null, false), null);
+  // (and nobody waits for ever for a chip that draws nothing any more)
+  curtain.close();
+  const at = steps((CURTAIN.mostMs + 1000) / 16, null, false);
+  assert.ok(at !== null && at * 16 >= CURTAIN.mostMs, `it went after ${at * 16} ms`);
+});
+
+test('a phone that is turned behind the photo: its canvas is empty, and the photo waits for one more picture', () => {
+  let t = 0;
+  const curtain = createCurtain({ now: () => t }), steps = (many, missing, drawn) => { for (let i = 0; i < many; i++) { t += 16; if (curtain.step(missing, 16, null, null, drawn)) return i + 1; } return null; };
+  curtain.close();
+  steps(20, 'cars', true);
+  assert.equal(steps(3, null, true), null); // (drawn with everything there, and the smooth frames have begun)
+  curtain.emptied();
+  assert.equal(steps(60, null, false), null, 'the photo went, and there was nothing behind it');
+  assert.ok(steps(1, null, true) !== null);
+  // (main.js says so wherever the canvas gets its size)
+  const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+  assert.match(main, /function resizeView\(\) \{[\s\S]{0,1200}?\n    airPhase\.emptied\?\.\(\);[^\n]*\n  \}\n  resizeView\(\);/);
+  assert.match(main, /\n  airPhase\.emptied = curtain\.emptied;/);
+});
+
 test('nobody waits longer than lastMs, whatever comes', () => {
   let t = 0, here = 0;
   const curtain = createCurtain({ now: () => t });
   curtain.close();
   do { t += 100; here++; } while (!curtain.step('files', 16, null, here));
   assert.ok(t >= CURTAIN.lastMs && t < CURTAIN.lastMs + 1000, `gone at ${t} ms`);
+});
+
+test('behind the start menu nobody waits: the picture stays until the city is complete, however long that takes', () => {
+  let t = 0, asked = false;
+  const curtain = createCurtain({ now: () => t, waited: () => asked }), step = (missing, ms = 100) => { t += ms; return curtain.step(missing, 16, null, 0); };
+  curtain.close();
+  while (t < 3 * CURTAIN.lastMs) assert.equal(step('city'), false, `an unfinished street at ${t} ms`);
+  let frames = 0;
+  while (!step(null, 16)) assert.ok(++frames < 20, 'complete: it goes at once');
+  // (pressed after that time: a line that has stopped keeps nobody waiting, and one that brings something has lastMs from the press on)
+  curtain.close();
+  for (const until = t + 2 * CURTAIN.lastMs; t < until;) step('files');
+  asked = true;
+  const at = t;
+  while (!step('files')) assert.ok(t - at < 1500, 'nothing new came for a long time');
+  asked = false;
+  curtain.close();
+  let here = 0;
+  const comes = () => { t += 100; here++; return curtain.step('files', 16, null, here); };
+  for (const until = t + 2 * CURTAIN.lastMs; t < until;) assert.equal(comes(), false);
+  asked = true;
+  const press = t;
+  while (!comes()) { /* a file every 0.1 s */ }
+  assert.ok(t - press >= CURTAIN.lastMs && t - press < CURTAIN.lastMs + 1000, `${t - press} ms after the press`);
 });
 
 test('the time that the tab was behind another one does not count', () => {
@@ -169,7 +238,7 @@ test('the menu says that streets are loading behind the photo only, or when a st
   for (const shown of [false, true]) assert.equal(saysLoading({ choice: 'driver', ready: false, shown }), true);
 });
 
-test('Start race between the first picture of the menu and a complete city: the loading photo comes back', () => {
+test('Start race over a city that is not complete: the loading photo comes back', () => {
   for (const waits of ['start', 'city', 'files', 'textures', 'shaders']) assert.equal(photoForStart({ ready: false, waits }), true, waits);
   assert.equal(photoForStart({ ready: false, waits: null }), false, 'complete: the photo would only flash up');
   assert.equal(photoForStart({ ready: true, waits: null }), false);

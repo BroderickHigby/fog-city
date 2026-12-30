@@ -186,6 +186,8 @@ export function createBikeShareLayer(scene, { routeSegments = [], stream, assetR
       drawLoose();
       if ((position.x - last.x) ** 2 + (position.z - last.z) ** 2 > 4) write(position);
     },
+    /** Looks now for sidewalks that came since the last turn (the loading photo asks before it goes: main.js). True: there is a new plan. */
+    catchUp(position) { const was = planKey; if (!disposed) replan(position); return planKey !== was; },
     /** The sidewalks were laid again (main.js afterFullWorld): the rows are planned again at the next look. */
     refresh() { planKey = ''; laying++; },
     setWeather(weather) {

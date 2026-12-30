@@ -9,6 +9,7 @@
 // (globalThis.__fcTrainer). The game tells this row how the trainer is doing with 'fc-trainer-status' events.
 // The heart rate, Zwift and pedal feel buttons (index.js .trainer-start row) stay in the Options view.
 // Only where the browser has Bluetooth (Chrome, Edge): Safari's menu stays Start race alone.
+import { menuKey } from '../menu-clean/model.mjs';
 import { bluetoothMissing, TRAINER_REQUEST } from './bluetooth.mjs';
 import { focusAfterConnect } from './start.mjs';
 import { FTP, readFtp, withFtp, asksFtp, startingFtp } from './ftp.mjs';
@@ -69,8 +70,8 @@ export function attachTrainerFront({ after, doc = globalThis.document, nav = glo
   const button = row.querySelector('.tf-connect'), label = button.querySelector('span');
   const status = row.querySelector('.tf-status'), form = row.querySelector('form');
   const input = form.querySelector('input'), note = form.querySelector('.tf-note');
-  // (typing a number never reaches the game's keys or the menu's Enter-to-start; Escape still does)
-  for (const type of ['keydown', 'keyup', 'keypress']) input.addEventListener(type, (e) => { if (e.key !== 'Escape') e.stopPropagation(); });
+  // (typing a number never reaches the game's keys or the menu's Enter-to-start; Escape and the arrows up and down still do: menu-clean)
+  for (const type of ['keydown', 'keyup', 'keypress']) input.addEventListener(type, (e) => { if (!menuKey(e)) e.stopPropagation(); });
 
   let chosenName = '', skipped = false, connectedNow = false;
   function askFtp() {

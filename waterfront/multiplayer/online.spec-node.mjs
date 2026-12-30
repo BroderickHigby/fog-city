@@ -92,6 +92,10 @@ test('the page says hello, then where it is every few seconds, and says nothing 
   assert.equal(timers[0].ms, ONLINE.everyMs);
   doc.hidden = true; run();
   assert.equal(ws.sent.length, 2, 'a hidden tab says nothing');
+  doc.hidden = false; ws.readyState = 2; run();
+  assert.equal(ws.sent.length, 2, 'nothing is sent on a connection that is closing (a new name: renew)');
+  ws.readyState = 1; run();
+  assert.equal(ws.sent.length, 3);
   ws.on.message({ data: JSON.stringify({ t: 'online', you: 1, list: [[2, 'Ben', 1, 2, 0]], count: 2, now: 1 }) });
   assert.equal(onlineDrivers(500)[0].name, 'Ben');
   ws.on.close();

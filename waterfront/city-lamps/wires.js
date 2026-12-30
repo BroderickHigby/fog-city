@@ -46,7 +46,15 @@ export function createWires(range) {
   for (let i = 0; i < STEPS; i++) index.push(2 * i, 2 * i + 2, 2 * i + 1, 2 * i + 1, 2 * i + 2, 2 * i + 3);
   const material = new T.ShaderMaterial({ name: 'city-wires', vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, side: T.DoubleSide, fog: true,
     uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), wireView: { value: new T.Vector2(range, 900) } } });
-  const mesh = new T.Mesh(new T.InstancedBufferGeometry(), material);
+  const shape = (count) => {
+    const g = new T.InstancedBufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(strip, 3));
+    g.setIndex(index);
+    for (const [name, n] of [['wireA', 3], ['wireB', 3], ['wireSag', 2]]) g.setAttribute(name, new T.InstancedBufferAttribute(new Float32Array(count * n), n).setUsage(T.DynamicDrawUsage));
+    return g;
+  };
+  // (with its corners from the start: for a shape without them three.js makes a graphics program of another kind, and nothing is ever drawn with that)
+  const mesh = new T.Mesh(shape(0), material);
   mesh.name = 'city-lamps-wires';
   mesh.frustumCulled = false;
   mesh.visible = false;
@@ -55,10 +63,7 @@ export function createWires(range) {
   let room = 0;
   const make = (count) => {
     mesh.geometry.dispose();
-    const g = mesh.geometry = new T.InstancedBufferGeometry();
-    g.setAttribute('position', new T.Float32BufferAttribute(strip, 3));
-    g.setIndex(index);
-    for (const [name, n] of [['wireA', 3], ['wireB', 3], ['wireSag', 2]]) g.setAttribute(name, new T.InstancedBufferAttribute(new Float32Array(count * n), n).setUsage(T.DynamicDrawUsage));
+    mesh.geometry = shape(count);
     room = count;
   };
   return {

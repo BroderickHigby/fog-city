@@ -1,8 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { posix } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
-import { addPalms, buildPalms, palmTier, palmTierKey, setPalmModels, PALM_TIER_M, type PalmModel, type PalmModelSet } from "../../src/render/street-trees.ts";
+import { addPalms, buildPalms, currentPalmModels, palmModelsAreDue, palmTier, palmTierKey, setPalmModels, PALM_TIER_M, type PalmModel, type PalmModelSet } from "../../src/render/street-trees.ts";
 import { LocalInstances } from "../../src/render/instance-pool.ts";
-import { addLeafShading, PALM_LEAF_U_MAX } from "../../src/render/palm-models.ts";
+import { addLeafShading, loadPalmModels, palmFiles, palmNearTierReady, palmTiersSeen, PALM_LEAF_U_MAX } from "../../src/render/palm-models.ts";
 
 /** A stand-in for the GLB palms: a crown box from y -1.8 to 2.4, 7 m across; 1 m flare; 1.5 m segments. */
 function fakeSet(): PalmModelSet {
@@ -70,6 +72,98 @@ describe("GLB palms in the pooled instancing", () => {
     const bases = group.children.filter(o => o.name.startsWith("palm trunk base")) as THREE.InstancedMesh[];
     expect(bases.reduce((n, m) => n + m.count, 0)).toBe(3);
     expect(palmTierKey(trees, classes, { x: 0, z: 0 })).toBe("002");
+  });
+});
+
+describe("the palm files", () => {
+  afterEach(() => { setPalmModels(null); vi.restoreAllMocks(); });
+  /** A palm file as the loader gives it, with the tier in the name of its crown's material. */
+  const file = (url: string): { scene: THREE.Object3D } => {
+    const scene = new THREE.Group();
+    for (const name of ["crown", "trunk_base", "trunk_seg"]) scene.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(1, 1.5, 1), new THREE.MeshStandardMaterial({ name: `${name} ${/_lod./.exec(url)?.[0] ?? "near"}` })), { name }));
+    scene.userData.fcPalm = { segHeight: 1.5, baseHeight: 1, taper: .98, crownMaxY: 2.4, crownSpan: 7 };
+    return { scene };
+  };
+  /** A loader whose files come when the test says so. */
+  const line = () => {
+    const asked = new Map<string, { come: () => void; fail: () => void }>();
+    const load = (url: string): Promise<{ scene: THREE.Object3D }> => new Promise((go, no) => { asked.set(url, { come: () => go(file(url)), fail: () => no(new Error("404 " + url)) }); });
+    /** Everything that was asked for comes, or fails; -> the kinds of file that these were. */
+    const all = async (how: "come" | "fail" = "come"): Promise<string[]> => {
+      const kinds = new Set<string>();
+      for (const [url, its] of asked) { kinds.add(url.replace(/^.*palm-|\.glb$/g, "").replace(/-[abc]/, " ").trim()); its[how](); }
+      asked.clear();
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      return [...kinds].sort();
+    };
+    return { load, all };
+  };
+  const drawn = (trees: [number, number, number, number, number][]): string[] => {
+    const group = new THREE.Group();
+    addPalms(trees, classes, () => 0, new LocalInstances(group), { x: 0, z: 0 });
+    return group.children.filter((o) => /crown/.test(o.name)).map((o) => ((o as THREE.InstancedMesh).material as THREE.Material).name.replace("crown ", "") + " " + o.name.replace(/^palm crown |-[abc] .$/g, "")).sort();
+  };
+  const near: [number, number, number, number, number] = [1, 100, 0, 2, 12], fan: [number, number, number, number, number] = [2, 120, 0, 3, 12];
+
+  it("names every picture of its models", () => {
+    const root = new URL("../../public/", import.meta.url);
+    for (const species of ["feather", "fan"] as const) for (const tier of [0, 1, 2]) {
+      const files = palmFiles(species, tier), models = files.filter((name) => name.endsWith(".glb")), pictures = new Set<string>();
+      expect(models).toHaveLength(3);
+      for (const name of models) {
+        const bytes = readFileSync(new URL(name, root)), json = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString()) as { images: { uri: string }[] };
+        for (const { uri } of json.images) pictures.add(posix.normalize(posix.join(posix.dirname(name), uri)));
+      }
+      expect(files.filter((name) => !models.includes(name)).sort()).toEqual([...pictures].sort());
+    }
+  });
+
+  it("says which tiers the first picture draws", () => {
+    expect([50, 260, 300, 400, 1300, 1301, Infinity].map(palmTiersSeen)).toEqual([[1, 2], [1, 2], [1, 2], [2], [2], [], []]);
+  });
+
+  it("loads first what the start shows, and then the rest; a kind on its way has no palm in the street", async () => {
+    const { load, all } = line();
+    let set: PalmModelSet | null | undefined;
+    void loadPalmModels(load, "/", { feather: 50, fan: 1700 }).then((its) => { set = its; });
+    expect(palmModelsAreDue()).toBe(true);
+    expect(await all()).toEqual(["feather _lod1", "feather _lod2"]);
+    expect([palmModelsAreDue(), Object.keys(set!)]).toEqual([false, ["feather"]]);
+    expect(drawn([near, fan])).toEqual(["_lod1 feather"]);
+    expect(await all()).toEqual(["fan _lod1", "fan _lod2"]);
+    expect(drawn([near, fan])).toEqual(["_lod1 fan", "_lod1 feather"]);
+    const closer: typeof near = [1, 20, 0, 2, 12];
+    expect(drawn([closer])).toEqual(["_lod1 feather"]); // (until its near tier is here)
+    expect(await all()).toEqual(["feather"]);
+    expect(drawn([closer])).toEqual(["near feather"]);
+    expect(await all()).toEqual(["fan"]);
+    expect(await palmNearTierReady()).toBe(currentPalmModels());
+  });
+
+  it("draws a far palm from the far files alone, and a nearer one from them until the others are here", async () => {
+    const { load, all } = line();
+    void loadPalmModels(load, "/", { feather: 549, fan: Infinity });
+    expect(await all()).toEqual(["feather _lod2"]);
+    expect(drawn([near])).toEqual(["_lod2 feather"]);
+    expect(await all()).toEqual(["feather _lod1"]);
+    expect(drawn([near])).toEqual(["_lod1 feather"]);
+  });
+
+  it("gives the plain palms where files fail: all when the start's do, else that kind alone", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { load, all } = line();
+    let set: PalmModelSet | null | undefined;
+    void loadPalmModels(load, "/", { feather: 50, fan: 60 }).then((its) => { set = its; });
+    await all("fail");
+    expect([set, palmModelsAreDue(), currentPalmModels()]).toEqual([null, false, null]);
+    const second = line();
+    void loadPalmModels(second.load, "/", { feather: 50, fan: 1700 });
+    await second.all();
+    expect(await second.all("fail")).toEqual(["fan _lod1", "fan _lod2"]);
+    expect(currentPalmModels()!.fan).toBe(null);
+    expect(drawn([near, fan])).toHaveLength(2);
+    expect(drawn([near])).toEqual(["_lod1 feather"]);
+    expect(await second.all()).toEqual(["feather"]); // (its near tier comes all the same)
   });
 });
 

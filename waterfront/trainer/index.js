@@ -22,6 +22,7 @@ import { legsStart, legsGoing, startHint, focusAfterConnect } from './start.mjs'
 import { createResistance, keptResistance } from './resistance.mjs';
 import { createZwiftPad } from './zwift-pad.mjs';
 import { createStrava, AUTH_KEY } from './strava.mjs';
+import { whenAsked } from '../menu-starts/asked.mjs';
 
 const STORE_KEY = 'fogcity.trainer.v1';
 // (2: the game's speed by effort became the default, 2026-12-29: a stored 'quick', the old default, moves to it once)
@@ -159,6 +160,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
    * (hawk-hill/index.js): { real (the bike's own speed, not the game's), steer(car) (its line, for a rider hands off) }.
    */
   function drive(manual, car, dt, { allowed = true, race = null, nos = false, drift = false, ride = null } = {}) {
+    // (after the finish the race's easy run-out is for a rider who lets the race steer; anyone else is in free drive, own gear)
+    if (race?.after && !(settings.autoSteer && !bike)) race = null;
     // (drift: the drift button is held; the race's drift for a trainer rider is the street drift, race/index.js streetNos)
     const w = pedalWatts(manual);
     const src = powerSource(), sensor = source();
@@ -370,6 +373,12 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   }
   async function connectStrava() {
     // (no Strava app known: no window at all, the setup takes over)
+    // (rare: the Worker asked at start has not answered yet. Once it has, the press is too old for a window, and the
+    // game's own tab must never leave a drive, race or ride: the caller offers a second press instead)
+    if (strava.knownApp() === null) {
+      await strava.askApp();
+      if (strava.knownApp()) { hud.notice('Strava is ready: press “Sign in to Strava now”.'); return 'ready'; }
+    }
     if (strava.knownApp() === false) {
       hud.notice('Strava needs a one-time setup: Menu → Trainer → Strava shows the two-minute steps.');
       return false;
@@ -383,8 +392,12 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
       hud.notice('Strava needs a one-time setup: Menu → Trainer → Strava shows the two-minute steps.');
       return false;
     }
-    if (win) win.location.href = url;
-    else { strava.saveCurrent(); persist(); location.assign(url); }
+    if (!win) {
+      // (a blocked window: the game stays where it is, nothing is lost)
+      hud.notice('The browser blocked Strava’s window. Allow pop-ups for this site, then press again.');
+      return 'blocked';
+    }
+    win.location.href = url;
     return true;
   }
   function downloadRide(id) {
@@ -401,11 +414,14 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     //  it comes back here)
     globalThis.addEventListener?.('storage', (e) => { if (e.key === AUTH_KEY && e.newValue) strava.completeAuth(); });
     globalThis.addEventListener?.('message', (e) => { if (e.origin === location.origin && e.data?.fogcityStrava) strava.completeAuth(); });
+    // (nothing goes to Strava while somebody only looks at the first page, which may have begun the game. The lines inside are not set in: that keeps the change small)
+    whenAsked(() => {
     // (what the totals held before rides were recorded one by one can go to Strava as one entry, Menu → Trainer; noted
     //  once the trainer is built, since noting it refreshes the menu)
     queueMicrotask(() => { strava.noteEarlier(lifetime); strava.checkIdle(); strava.askApp(); strava.completeAuth().then((done) => { if (!done) strava.sendWaiting(); }); });
     // (a ride ends five minutes after the legs stop, driving or not)
     setInterval(() => strava.checkIdle(), 15_000);
+    });
   }
 
   async function connectTrainer() {

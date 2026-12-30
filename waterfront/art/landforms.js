@@ -11,6 +11,7 @@
 // the water plane, so the coastline is organic.
 import * as T from 'three';
 import { toLocal } from '../../src/geo/project.ts';
+import { runSteps } from '../air-perf/steps.mjs';
 import { fbm2 } from './noise.js';
 import { SKY_PARS, SKY_FUNCS, fogUniforms } from './sky.js';
 import { hexToLinear } from './tonemap.js';
@@ -340,15 +341,16 @@ function buildMass(mass) {
   return { positions, normals, albedo, shade, index: index.subarray(0, corners) };
 }
 
-/** All landmasses merged into one indexed geometry: position, normal, aAlbedo. */
-export function buildLandGeometry(masses = LANDMASSES) {
+/** All landmasses merged into one indexed geometry: position, normal, aAlbedo. In steps, a landmass each (air-perf/steps.mjs). */
+export function* landGeometrySteps(masses = LANDMASSES) {
   const parts = [];
   for (const mass of masses) {
     const own = { positions: [], normals: [], albedo: [], shade: [], index: [] };
-    if (mass.island) { mass.island.push(own); parts.push(own); continue; }
+    if (mass.island) { mass.island.push(own); parts.push(own); yield; continue; }
     parts.push(buildMass(mass));
     for (const box of mass.boxes ?? []) pushBox(own, box, mass);
     if (own.shade.length) parts.push(own);
+    yield;
   }
   const merge = (name) => {
     const all = new Float32Array(parts.reduce((n, part) => n + part[name].length, 0));
@@ -367,6 +369,8 @@ export function buildLandGeometry(masses = LANDMASSES) {
   g.setIndex(new T.BufferAttribute(index, 1));
   return g;
 }
+
+export const buildLandGeometry = (masses) => runSteps(landGeometrySteps(masses));
 
 /** Distance compression used by the vertex shader, exposed for tests. */
 export function compressDistance(d, knee, maxR) {
@@ -534,7 +538,7 @@ void main() {
 }
 `;
 
-export function createLandforms(shared, surveyedIsland = false) {
+export function* landformsSteps(shared, surveyedIsland = false) {
   const sw=local(37.803,-122.63), ne=local(37.958,-122.448);
   const cover=new T.TextureLoader().load(marinCoverUrl);
   cover.colorSpace=T.SRGBColorSpace;
@@ -574,7 +578,7 @@ export function createLandforms(shared, surveyedIsland = false) {
   });
   // The waterfront streams surveyed terrain at Yerba Buena, including the tunnel portals.
   const masses = surveyedIsland ? LANDMASSES.filter(mass => mass.id !== 'yerba-buena') : LANDMASSES;
-  const mesh = new T.Mesh(buildLandGeometry(masses), material);
+  const mesh = new T.Mesh(yield* landGeometrySteps(masses), material);
   mesh.name = 'atmosphere-landforms';
   mesh.frustumCulled = false;
   mesh.renderOrder = 1000;

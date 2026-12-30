@@ -2,8 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { atFirstSign } from '../menu-starts/online.js';
-import { createEarlyCity, createPace, LOOKING_MS, mayAhead, PRESSED_MS } from './early-city.mjs';
+import { createEarlyCity, createPace, LOOKING_MS, mayAhead, ownMap, PRESSED_MS } from './early-city.mjs';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -72,7 +71,7 @@ test('the first page asks for the packs and the code once, and the game goes on 
   const early = createEarlyCity(), page = packs(), asked = [];
   const load = async () => ({ openWorld: (with_) => { asked.push(with_); return Promise.resolve('the map'); }, nearFirst: (extras) => Boolean(extras.rest) });
   assert.equal(early.begin(parts(page, { load })), true);
-  assert.equal(early.begin(parts(page, { load })), false, 'a second sign begins nothing');
+  assert.equal(early.begin(parts(page, { load })), false, 'a second time begins nothing');
   assert.equal(globalThis.__fcMap().ready, false);
   await settle();
   assert.deepEqual([page.asked, page.code, asked.length], [1, 1, 1]);
@@ -91,6 +90,21 @@ test('the first page asks for the packs and the code once, and the game goes on 
   delete globalThis.__fcMap;
 });
 
+test('the game\'s own code runs when the map is ready, or could not be made, and not after a press', async () => {
+  const fails = () => Promise.reject(Error('a bad pack')), stands = () => Promise.resolve('the map');
+  for (const [world, press, runs] of [[stands, false, 1], [fails, false, 1], [stands, true, 0], [fails, true, 0]]) {
+    const early = createEarlyCity();
+    let pressed = false, ran = 0;
+    assert.ok(early.begin(parts(packs(), { pressed: () => pressed, next: () => { ran++; }, load: async () => ({ openWorld: world }) })));
+    assert.equal(ran, 0);
+    pressed = press;
+    await settle();
+    assert.equal(ran, runs, `${world === fails ? 'no map' : 'a map'}, ${press ? 'pressed: the press runs it' : 'nobody has pressed'}`);
+    early.take()?.world.catch(() => {});
+  }
+  delete globalThis.__fcMap;
+});
+
 test('who goes on to another page leaves no map behind in this one, and back on it the game makes its own from the same packs', async () => {
   const early = createEarlyCity(), page = packs();
   early.begin(parts(page, { load: async () => ({ openWorld: () => Promise.resolve('the map') }) }));
@@ -99,6 +113,15 @@ test('who goes on to another page leaves no map behind in this one, and back on 
   assert.equal(globalThis.__fcMap, undefined, 'the loading bar counts no map');
   assert.equal(early.take(), null);
   assert.deepEqual([page.__fcOpeningPack, page.__fcOpeningExtras().tables], ['pack', 'tables']);
+  // (left while the map was made, and back: the game still loads behind the start menu, once)
+  const back = createEarlyCity(), same = packs();
+  let made, ran = 0;
+  back.begin(parts(same, { next: () => { ran++; }, load: async () => ({ openWorld: () => new Promise((resolve) => { made = resolve; }) }) }));
+  await settle();
+  same.dispatchEvent(new Event('pagehide'));
+  made('the map');
+  await settle();
+  assert.deepEqual([ran, back.take()], [1, null]);
   // (in the game the map is the game's)
   const played = createEarlyCity(), its = packs();
   played.begin(parts(its, { load: async () => ({ openWorld: () => Promise.resolve('the map') }) }));
@@ -150,14 +173,19 @@ test('a map that cannot be made leaves the game to make its own', async () => {
   assert.match(readFileSync(new URL('../main.js', import.meta.url), 'utf8'), /ahead\?\.world\.catch\(\(\) => openWorld\(\{ params \}\)\)/);
 });
 
-test('the first sign of life counts once: a move, a press, the wheel, a key or a controller, and not a pointer that only lies there', () => {
-  for (const [type, more] of [['pointermove', { movementX: 3, movementY: 0 }], ['pointerdown'], ['wheel'], ['keydown'], ['gamepadconnected']]) {
-    const page = new EventTarget(), tell = (name, values) => page.dispatchEvent(Object.assign(new Event(name), values));
-    let signs = 0;
-    atFirstSign(() => signs++, page);
-    tell('pointermove', { movementX: 0, movementY: 0 });
-    assert.equal(signs, 0);
-    tell(type, more); tell(type, more); tell('keydown');
-    assert.equal(signs, 1, type);
-  }
+test('a map that the game makes itself, on a phone, comes in pieces too while nobody has pressed, and the loading bar can ask for it', async () => {
+  const page = aPage(), own = ownMap({ near: false, pressed: () => page.pressed, now: page.now, idle: page.idle, soon: page.soon }), result = own.pace(steps(page, 100, 3));
+  while (page.turns.length > 0 && page.now() < 150) assert.ok(page.run()[1] <= LOOKING_MS + 3, 'the menu answers between two pieces');
+  const half = globalThis.__fcMap();
+  assert.ok(half.seconds > 0.14 && half.seconds < 0.18 && !half.ready && !half.near, JSON.stringify(half));
+  page.pressed = true; page.run();
+  while (page.turns.length) { const [kind, ms] = page.run(); assert.equal(kind, 'soon'); assert.ok(ms <= PRESSED_MS + 3, 'after the press the photo still comes in between'); }
+  assert.equal(await result, 100);
+  own.done();
+  assert.equal(globalThis.__fcMap().ready, true);
+  delete globalThis.__fcMap;
+  // (a page that asks for the game as it opens: in one go, and nothing is told)
+  assert.equal(ownMap({ pressed: () => true }).pace, undefined);
+  assert.equal(globalThis.__fcMap, undefined);
+  assert.match(readFileSync(new URL('../main.js', import.meta.url), 'utf8'), /ahead \? null : ownMap\(\{ near: stagedStart \}\)[^]{0,400}run: wholeCity, pace: own\.pace \}\)\.finally\(own\.done\)/);
 });
