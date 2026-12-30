@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { afterBrake, brief, kept, lostToBrake, press, spoilt, stopWrong, weak } from './boost-bottles.mjs';
+import { afterBrake, brief, emptyPress, kept, lostToBrake, press, spoilt, stopWrong, weak } from './boost-bottles.mjs';
 
 const MPH = 2.236936;
 /** Notes of straight.page.js, one a step: 40 steps at `v` m/s, the button down for 5, and `add(k)` m/s on top in the k-th step after the
@@ -60,4 +60,21 @@ test('a press is kept with what the car hit, so that a crash under a burning bot
   assert.deepEqual(brief([crashed, touched, slow]), []); assert.deepEqual(weak([crashed, touched, slow]), []);
   assert.deepEqual(brief([free]), ['1 s'], 'on a free road it is the bottle'); assert.deepEqual(weak([free]), ['4 mph from 148.2']);
   assert.deepEqual(kept({ before: 3, p: full }), { before: 3, ...full }, 'nothing more to say of a good press');
+});
+
+test('a press with an empty meter has three tries, and a fourth only when the race paid into the meter during the third', async () => {
+  const slow = { disturbed: true, flame: false }, paid = { flame: true, gain: 20, paid: 3 }, dark = { flame: false, gain: 0 }, fault = { flame: true, gain: 20 };
+  for (const [what, tries, counted] of [
+    ['a clean press', [dark], 1],
+    ['too slow each time', [slow, slow, slow, dark], 3],
+    ['the race paid each time', [paid, paid, paid, paid, dark], 4],
+    ['the race paid during the third', [slow, slow, paid, dark], 4],
+    ['the race paid at first, and then the car was too slow', [paid, paid, slow, dark], 3],
+    ['an empty meter that boosts', [fault], 1],
+    ['the same after a try that the race paid', [paid, fault], 2],
+  ]) {
+    let n = 0;
+    assert.equal(await emptyPress(null, null, async () => tries[n++]), tries[counted - 1], what);
+    assert.equal(n, counted, what);
+  }
 });

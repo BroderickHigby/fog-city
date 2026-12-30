@@ -135,9 +135,9 @@ const MEASURED = 6;
 /** A press with an empty meter that says nothing: the car was too slow, or the race paid into the meter after the look at it (a near miss, the slipstream)
  *  and the press had a bottle after all. */
 export const notEmpty = (t) => Boolean(t.disturbed || (t.flame && t.paid > 0));
-/** One press with an empty meter, at the top speed on gas. */
-async function emptyPress(s, course) {
-  for (let n = 1; ; n++) { const t = await boost(s, course); if (!notEmpty(t) || n === 4) return t; }
+/** One press with an empty meter, at the top speed on gas: three tries, and a fourth only when the race paid into the meter during the third. */
+export async function emptyPress(s, course, press = boost) {
+  for (let n = 1; ; n++) { const t = await press(s, course); if (!notEmpty(t) || n >= (t.flame && t.paid > 0 ? 4 : 3)) return t; }
 }
 
 const end = (s) => s.eval(() => window.__pt.straight.end());
