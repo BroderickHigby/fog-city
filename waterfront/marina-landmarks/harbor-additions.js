@@ -7,7 +7,7 @@ import { rgb } from './geometry.js';
 import { polyFrame } from './moscone.js';
 import { SURVEY } from './survey.mjs';
 import { EAST_WALL, GANGWAY_MATCH_M } from './sites.mjs';
-import { DECK_TOP } from '../harbor/plan.mjs';
+import { DECK_TOP } from '../harbor/parts.mjs';
 
 const C = {
   concrete: rgb(0xa9a49a),
@@ -137,7 +137,7 @@ function wall(kit, near, run, waterY) {
   }
 }
 
-/** Builds the harbor additions. `plan` is the harbor module's plan (harbor.plan or planHarbor()). */
+/** Builds the harbor additions. `plan` is the harbor module's plan (harbor.plan, or placedPlan()). */
 export function buildHarborAdditions(kit, near, { ground, plan, waterY = 0 }) {
   const runs = wallRuns(ground, plan.decks);
   for (const run of runs) wall(kit, near, run, waterY);

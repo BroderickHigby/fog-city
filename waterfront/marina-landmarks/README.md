@@ -72,7 +72,7 @@ report and the cars. `marina.dispose()` removes everything and frees its GPU mem
 | `world` | The sim world from `loadWorld()` (ground heights; required unless `ground` is given) |
 | `ground` | `(x, z) => height` of the drawn ground (default `meshGroundHeight(world, x, z)`) |
 | `roads` | The prepared `roads.json` from `loadWorld()`; keeps the old fitness pad off Marina Green Dr |
-| `harborPlan` | `harbor.plan`; computed with `planHarbor()` when absent (then `ready` resolves after it) |
+| `harborPlan` | `harbor.plan`; the ready-made plan (`../harbor/placed-plan.mjs`) when absent (then `ready` resolves after it) |
 | `hideBuildings` | `(ids, records) => void`: hides the replaced buildings; `records` are their colliders for the far skyline's mask |
 | `waterY` | The drawn water plane (0) |
 | `quality` | `'low'` shortens the draw distances and drops shadows |

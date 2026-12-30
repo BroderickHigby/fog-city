@@ -8,7 +8,6 @@
 //   const harborGrade = createHarborGrade(scene, { world, roads, routeCurbs });
 //   const curbs = harborGrade.wrapCurbs(await pieces(createCurbView(...))); // deck contact for tires and walkers
 //   const street = harborGrade.wrapRoadside(createRoadside(...)); // railing collision circles
-//   createHarbor(scene, { world, ground: harborGrade.drawnGround, ... });
 //   frame(): harborGrade.update(car, dt);  applyWeather(): harborGrade.setWeather(weather);
 import * as T from 'three';
 import {pierCut} from './scott-pier.mjs';

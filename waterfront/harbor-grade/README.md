@@ -40,7 +40,6 @@ const harborGrade = createHarborGrade(scene, { world, roads, routeCurbs, shadows
 const curbs = harborGrade.wrapCurbs(await pieces(createCurbView(...))); // contact for tires and walkers
 const street = harborGrade.wrapRoadside(createRoadside(...));      // railing collision
 createCity(scene, car, ground, { ..., onTilePrepared: harborGrade.trimCityGround });
-createHarbor(scene, { world, ground: harborGrade.drawnGround, ... });
 // applyWeather(): harborGrade.setWeather(weather);   frame(): harborGrade.update(car, dt);
 ```
 
