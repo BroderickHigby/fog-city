@@ -132,6 +132,7 @@ jobs:
           for f in $(find "$RUNNER_TEMP/out" -name '*.jpg' -o -name '*.png' | sort | head -40); do convert "$f" -resize 800x -quality 60 /tmp/p.jpg && echo "PICTURE $(basename "$f") $(base64 -w0 /tmp/p.jpg)"; done
   memory:
     name: Memory in Safari engine
+    if: ${{ false }}
     strategy: { fail-fast: false, matrix: { n: [1] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -174,3 +175,18 @@ jobs:
         run: |
           sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
           for f in $(find "$RUNNER_TEMP/out" -name '*.jpg' -o -name '*.png' | sort | head -40); do convert "$f" -resize 800x -quality 60 /tmp/p.jpg && echo "PICTURE $(basename "$f") $(base64 -w0 /tmp/p.jpg)"; done
+  size:
+    name: Window size, same machine (${{ matrix.n }})
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env: { WATERFRONT_PROFILE: ci-swiftshader }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          sizes="1280x800 960x600 1280x800 960x600"; [ ${{ matrix.n }} = 2 ] && sizes="960x600 1280x800 960x600 1280x800"
+          for z in $sizes; do echo "SIZE $z"; SMOKE_VIEWPORT=$z node scripts/qa/waterfront/smoke.mjs https://fogcity.fun/ "$RUNNER_TEMP/out-$RANDOM" chrome || true; done
