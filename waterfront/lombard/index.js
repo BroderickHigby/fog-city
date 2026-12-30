@@ -9,9 +9,9 @@ import { buildingRecordMap } from '../city/building-records.mjs';
 import { Mesher } from './mesher.js';
 import { createMaterials } from './materials.js';
 import { streetSteps, buildStreetFar } from './street.js';
-import { createHydrangeas } from './gardens.js';
+import { hydrangeaSteps } from './gardens.js';
 import { HOUSES, buildHouse, buildHouseFar } from './houses.js';
-import { createProps } from './props.js';
+import { propsSteps } from './props.js';
 import { fromUV, toUV, LENGTH } from './site.mjs';
 import { runSteps } from '../air-perf/steps.mjs';
 
@@ -68,7 +68,7 @@ export function* lombardSteps(scene, world, { quality = 'high', ground } = {}) {
     near.add(mesh);
     yield;
   }
-  const hydrangeas = createHydrangeas(materials, ground, { shadows, leaves: quality !== 'low' });
+  const hydrangeas = yield* hydrangeaSteps(materials, ground, { shadows, leaves: quality !== 'low' });
   near.add(hydrangeas.group);
   // round masses of blossom and leaf: the bougainvillea on 1040, the shrubs of the gardens
   yield;
@@ -89,7 +89,7 @@ export function* lombardSteps(scene, world, { quality = 'high', ground } = {}) {
   }
 
   yield;
-  const props = createProps(near, ground, { shadows, trigger: near.children.find((o) => o.name === 'lombard:paving') });
+  const props = yield* propsSteps(near, ground, { shadows, trigger: near.children.find((o) => o.name === 'lombard:paving') });
 
   yield;
   // far tier
