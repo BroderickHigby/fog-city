@@ -10,7 +10,9 @@ export const VIEWS = [
   // [id, eye x, y, z, target x, y, z, fov]
   ['grant-at-clay-north', -1106, 27.2, 168, -1119, 28.6, 96, 62],
   ['grant-at-sacramento-north', -1098, 27.0, 236, -1111, 28.4, 165, 62],
-  ['waverly-at-clay-north', -1153, 28.0, 160, -1166, 30.0, 92, 62],
+  // (eyes 1.6 to 1.8 m over the game's ground there: Waverly is 30 m up, the first spot here was under it and saw water)
+  ['waverly-at-clay-north', -1153, 31.9, 160, -1166, 34.0, 92, 62],
+  ['eastern-bakery-sign', -1106, 26.7, 197, -1094.8, 28.4, 190.4, 50],
   ['dragon-gate-north', -1043, 25.5, 600, -1058, 28.0, 500, 58],
 ];
 

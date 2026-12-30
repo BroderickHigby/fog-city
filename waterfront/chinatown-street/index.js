@@ -8,10 +8,10 @@
 // Render only: no collision, and no city building is hidden or replaced. Everything stands on the game's own ground
 // (`ground(x, z)`, read at build time) or hangs off the building's own walls, so a change to the street's height
 // moves it with the street. It keeps clear of the street: nothing reaches more than 1.25 m out from a wall above the
-// awnings (3.4 m), and the stalls stand within 1.4 m of the shop.
+// awnings (3.4 m), boards over the city's own name signs lie flat on the wall, and the stalls stand within 1.4 m of the shop.
 //
-// Draw calls: one textured mesh for the signs (lit at night) and the vertex-coloured batches (matte, metal, lit), so
-// four. One 2048 x 1024 canvas atlas (1024 x 512 on Low). Hidden beyond VISIBLE_M of Grant and Clay.
+// Draw calls: per part, one textured mesh for the signs (lit at night) and the vertex-coloured batches (matte, metal, lit),
+// so four. One 2048 x 1024 canvas atlas (1024 x 512 on Low). In three PARTS along Grant, each drawn only within PART_M.
 import * as T from 'three';
 import { Kit, rgb } from '../marina-landmarks/geometry.js';
 import { runSteps } from '../air-perf/steps.mjs';
@@ -21,7 +21,10 @@ import {
 } from './sites.mjs';
 import SHOPS from './shops.json' with { type: 'json' };
 
-export const VISIBLE_M = 900;
+export const VISIBLE_M = 700;
+/** The parts along Grant (from the gate north) and how near the camera must be to one for it to be drawn. */
+export const PARTS = [{ name: 'gate to California', z0: 300 }, { name: 'California to Washington', z0: 60 }, { name: 'Washington to Broadway', z0: -Infinity }];
+export const PART_M = 380;
 
 const hex = (s) => rgb(parseInt(s.slice(1), 16));
 const C = {
@@ -132,10 +135,14 @@ export function paintBlade(g, w, h, zh, colors) {
 
 // ---- pieces ------------------------------------------------------------------------------------
 const SIGN_Y = [3.62, 4.34]; // above the city's own shop signs and awnings (they stop at 3.45 m)
-function board(kit, quads, f, l, r, slot, color) {
-  block(kit.matte, f, l - 0.05, r + 0.05, SIGN_Y[0] - 0.05, SIGN_Y[1] + 0.05, 0.02, 0.16, color);
-  quads.rect(f, l, r, SIGN_Y[0], SIGN_Y[1], 0.17, slot);
+function board(kit, quads, f, l, r, slot, color, y0 = SIGN_Y[0], y1 = SIGN_Y[1], d = 0.17) {
+  block(kit.matte, f, l - 0.05, r + 0.05, y0 - 0.05, y1 + 0.05, d - 0.15, d - 0.01, color);
+  quads.rect(f, l, r, y0, y1, d, slot);
 }
+// The city letters a mapped shop's name on a 4.16 x 0.78 m sign 3.58 m over the ground at its door, 0.07 m out
+// (src/render/storefront-lettering.ts). Our bilingual board for that shop goes over it, a little bigger, so the
+// shop has one sign, not two.
+const COVER = { half: 2.2, mid: 3.58, half_h: 0.46, ahead: 0.13 };
 /** An upright sign across the wall's line at u, from y0 to y1, 0.3 to 1.05 m out, readable from both ways along the street. */
 function blade(kit, quads, f, u, y0, y1, slot) {
   for (const y of [y0 + 0.25, y1 - 0.25]) block(kit.metal, f, u - 0.025, u + 0.025, y - 0.025, y + 0.025, 0, 0.32, C.metal);
@@ -147,7 +154,7 @@ function blade(kit, quads, f, u, y0, y1, slot) {
   }
 }
 function lanternRow(kit, f, l, r, y, d) {
-  const n = Math.max(1, Math.floor((r - l) / 1.4));
+  const n = Math.max(1, Math.floor((r - l) / 1.8));
   for (let i = 0; i < n; i++) {
     const p = f.point(l + (r - l) * (i + 0.5) / n, y, d);
     kit.b.lit.ball(p[0], p[1], p[2], 0.2, C.lantern, 0.82, 0); // 20 triangles
@@ -159,7 +166,7 @@ function balcony(kit, f, l, r, y, color, lanterns) {
   block(kit.matte, f, l, r, y - 0.12, y, 0, 0.85, hex('#d8d0c0'));
   block(kit.matte, f, l, r, y + 0.95, y + 1.03, 0.76, 0.86, color);
     for (const u of [l, r]) block(kit.matte, f, u - 0.04, u + 0.04, y + 0.95, y + 1.03, 0, 0.86, color);
-  const n = Math.max(2, Math.round((r - l) / 0.9));
+  const n = Math.max(2, Math.round((r - l) / 2.2));
   for (let i = 0; i <= n; i++) { const u = l + (r - l) * i / n; block(kit.matte, f, u - 0.025, u + 0.025, y, y + 0.95, 0.78, 0.83, color); }
   if (lanterns) lanternRow(kit, f, l + 0.3, r - 0.3, y - 0.55, 0.62);
 }
@@ -167,7 +174,7 @@ function balcony(kit, f, l, r, y, color, lanterns) {
 function eave(kit, f, w, top) {
   const tile = hex(EAVE.tile), ridge = hex(EAVE.ridge), frieze = hex(EAVE.frieze);
   block(kit.matte, f, 0, w, top - 1.15, top - 0.8, 0, 0.12, frieze);
-  for (let u = 0.6; u < w - 0.3; u += 1.5) block(kit.matte, f, u - 0.07, u + 0.07, top - 0.95, top - 0.55, 0, 0.5, hex(EAVE.bracket));
+  for (let u = 0.6; u < w - 0.3; u += 2.4) block(kit.matte, f, u - 0.07, u + 0.07, top - 0.95, top - 0.55, 0, 0.5, hex(EAVE.bracket));
   slope(kit.matte, f, -0.25, w + 0.25, top - 0.3, 0.05, top - 0.75, 1.0, tile);
   block(kit.matte, f, -0.25, w + 0.25, top - 0.82, top - 0.72, 0.95, 1.05, ridge);
   block(kit.matte, f, -0.1, w + 0.1, top - 0.36, top - 0.22, -0.05, 0.16, ridge);
@@ -212,7 +219,9 @@ export function* chinatownStreetSteps(scene, world, { quality = 'high', ground =
     shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= vColor.rgb;');
   };
   mats.kit.lit.customProgramCacheKey = () => 'chinatown-lanterns-v1';
-  const kit = new Kit(mats.kit), quads = new Quads();
+  // Three parts along Grant, each its own meshes, so what is behind the camera or far up the street is not drawn.
+  const parts = PARTS.map((p) => ({ ...p, kit: new Kit(mats.kit), quads: new Quads(), box: [Infinity, Infinity, -Infinity, -Infinity], group: null }));
+  const partAt = (z) => parts.find((p) => z >= p.z0);
   const root = new T.Group(); root.name = 'Chinatown'; root.visible = false; scene.add(root);
   const scheme = (key) => SIGN_COLORS[Math.floor(hashString(key) * SIGN_COLORS.length)];
   const boardSlot = (words) => {
@@ -232,22 +241,30 @@ export function* chinatownStreetSteps(scene, world, { quality = 'high', ground =
   for (const b of fronts) {
     const seed = hashString(b.id + b.street), base = floor(b.front, b.baseY);
     const f = makeFace(b.front.origin, b.front.along, b.front.out, b.front.width, base);
+    const [mx, mz] = b.front.point(b.front.width / 2), part = partAt(mz), { kit, quads } = part;
+    part.box = [Math.min(part.box[0], mx), Math.min(part.box[1], mz), Math.max(part.box[2], mx), Math.max(part.box[3], mz)];
     const w = f.width, h = b.topY - base, waverly = b.street === 'Waverly Pl';
     counts.fronts++;
-    // Boards: one over each named shop (its own name), or one with the trade's words over an unnamed front.
-    const named = b.shops.filter((s) => s.name).map((s) => ({ ...s, u: (s.x - b.front.origin[0]) * b.front.along[0] + (s.z - b.front.origin[1]) * b.front.along[1] }))
-      .sort((p, q) => p.u - q.u).filter((s, i, all) => i === 0 || s.u - all[i - 1].u > 3.2 || s.name !== all[i - 1].name).slice(0, 3);
-    if (b.id === TIN_HOW.building && waverly) named.length = 0;
-    if (named.length) {
-      for (let i = 0; i < named.length; i++) {
-        const s = named[i], room = Math.min(4.4, w - 0.6, named.length > 1 ? Math.max(2.2, (i ? s.u - named[i - 1].u : 99) - 0.3, (i < named.length - 1 ? named[i + 1].u - s.u : 99) - 0.3) : 4.4);
+    // Boards: one over every shop of the front, its own name over the city's sign for a mapped shop, the words for
+    // its trade for the others; a front with no shop mapped gets one board of a trade.
+    const [ox, oz] = b.front.origin, [ax, az] = b.front.along, [nx, nz] = b.front.out;
+    const shops = b.id === TIN_HOW.building && waverly ? [] : b.shops.map((s) => ({ ...s, u: (s.x - ox) * ax + (s.z - oz) * az, d: (s.x - ox) * nx + (s.z - oz) * nz }))
+      .sort((p, q) => p.u - q.u).filter((s, i, all) => i === 0 || s.u - all[i - 1].u > 2.4).slice(0, 4);
+    for (let i = 0; i < shops.length; i++) {
+      const s = shops[i], [slot, color] = boardSlot(s.name ? boardWords(s) : { zh: tradeWord(null, s.category), en: null });
+      if (s.name && !s.moved) {
+        const y = (ground ? ground(s.x, s.z) : base) - base;
+        board(kit, quads, f, s.u - COVER.half, s.u + COVER.half, slot, color, y + COVER.mid - COVER.half_h, y + COVER.mid + COVER.half_h, Math.max(0.17, s.d + COVER.ahead));
+      } else {
+        const room = Math.min(3.6, w - 0.6, i ? s.u - shops[i - 1].u - 0.3 : 99, i < shops.length - 1 ? shops[i + 1].u - s.u - 0.3 : 99);
+        if (room < 1.6) continue;
         const c = Math.max(0.3 + room / 2, Math.min(w - 0.3 - room / 2, s.u));
-        const [slot, color] = boardSlot(boardWords(s));
         board(kit, quads, f, c - room / 2, c + room / 2, slot, color);
-        counts.boards++; counts.named++;
       }
-    } else if (h > 5 && (seed * 3) % 1 < 0.75) {
-      const room = Math.min(4.2, w - 0.6), [slot, color] = boardSlot({ zh: tradeWord(null, b.shops[0]?.category ?? (seed < 0.5 ? 'restaurant' : 'retail')), en: null });
+      counts.boards++; if (s.name) counts.named++;
+    }
+    if (!shops.length && h > 5 && w > 3 && !(b.id === TIN_HOW.building && waverly)) {
+      const room = Math.min(4.2, w - 0.6), [slot, color] = boardSlot({ zh: tradeWord(null, seed < 0.5 ? 'restaurant' : 'retail'), en: null });
       board(kit, quads, f, w / 2 - room / 2, w / 2 + room / 2, slot, color);
       counts.boards++;
     }
@@ -261,11 +278,11 @@ export function* chinatownStreetSteps(scene, world, { quality = 'high', ground =
     // Balconies on the upper floors, clear of the upright sign.
     const rails = waverly ? RAILINGS.waverly : RAILINGS.grant;
     if (b.stories >= 3 && w >= 4.5 && b.id !== TIN_HOW.building && (seed * 13) % 1 < (waverly ? 0.85 : 0.5)) {
-      const color = hex(rails[Math.floor(seed * 89) % rails.length]), floors = waverly ? 3 : 1 + ((seed * 17) % 1 < 0.4 ? 1 : 0);
+      const color = hex(rails[Math.floor(seed * 89) % rails.length]), floors = waverly ? 2 : 1 + ((seed * 17) % 1 < 0.25 ? 1 : 0);
       for (let k = 0; k < floors; k++) {
         const y = 4.75 + 3.2 * k;
         if (y + 1.3 > h - 0.9) break;
-        balcony(kit, f, 1.3, w - 1.3, y, color, k === 0 || waverly);
+        balcony(kit, f, 1.3, w - 1.3, y, color, k === 0);
         counts.balconies++;
       }
     }
@@ -290,22 +307,36 @@ export function* chinatownStreetSteps(scene, world, { quality = 'high', ground =
   }
   yield;
   texture.needsUpdate = true;
-  const tris = (yield* kit.buildSteps(root, 'Chinatown', { shadows: !low })) + quads.triangles;
-  if (quads.triangles) {
-    const mesh = new T.Mesh(quads.geometry(), mats.signs);
-    mesh.name = 'Chinatown:signs'; mesh.receiveShadow = true;
-    root.add(mesh);
+  // No shadows cast: the city's walls already shade the street, and the shadow pass would draw all of this again.
+  let tris = 0;
+  for (const p of parts) {
+    if (!Number.isFinite(p.box[0])) continue;
+    p.group = new T.Group(); p.group.name = 'Chinatown ' + p.name; root.add(p.group);
+    tris += (yield* p.kit.buildSteps(p.group, 'Chinatown ' + p.name, { shadows: false })) + p.quads.triangles;
+    if (p.quads.triangles) {
+      const mesh = new T.Mesh(p.quads.geometry(), mats.signs);
+      mesh.name = 'Chinatown signs ' + p.name; mesh.receiveShadow = true;
+      p.group.add(mesh);
+    }
   }
   root.visible = true;
+  const meshes = () => { let k = 0; root.traverse((o) => { if (o.isMesh) k++; }); return k; };
   return {
     replacedIds: [],
-    update(p) { root.visible = Math.hypot(p.x - CHINATOWN_SITE[0], p.z - CHINATOWN_SITE[1]) < VISIBLE_M; },
+    update(p) {
+      root.visible = Math.hypot(p.x - CHINATOWN_SITE[0], p.z - CHINATOWN_SITE[1]) < VISIBLE_M;
+      if (!root.visible) return;
+      for (const q of parts) if (q.group) {
+        const dx = Math.max(q.box[0] - p.x, 0, p.x - q.box[2]), dz = Math.max(q.box[1] - p.z, 0, p.z - q.box[3]);
+        q.group.visible = Math.hypot(dx, dz) < PART_M;
+      }
+    },
     setWeather(id) {
       const night = id === 'night' || id === 'blue-hour';
       mats.signs.emissiveIntensity = night ? 0.7 : 0.08;
       mats.kit.lit.emissiveIntensity = night ? 1.2 : 0.2;
     },
-    info() { return { ...counts, triangles: tris, meshes: root.children.length, atlas: [atlas.canvas.width, atlas.canvas.height], atlasFull: atlas.full, slots: atlas.slots.size }; },
+    info() { return { ...counts, triangles: tris, meshes: meshes(), parts: parts.filter((q) => q.group).length, atlas: [atlas.canvas.width, atlas.canvas.height], atlasFull: atlas.full, slots: atlas.slots.size }; },
     dispose() {
       root.traverse((o) => o.geometry?.dispose()); root.removeFromParent();
       for (const m of Object.values(mats.kit)) m.dispose();

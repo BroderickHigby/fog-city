@@ -98,13 +98,10 @@ async function build(quality, ground) {
   try {
     const T = await import('three');
     const { chinatownStreetSteps } = await import('./index.js');
-    const tiles6 = [];
-    for (const tx of [-3, -2]) for (const tz of [-1, 0, 1]) {
-      const file = new URL(`t${tx}_${tz}.collider.json`, tiles);
-      if (fs.existsSync(file)) tiles6.push(JSON.parse(fs.readFileSync(file)));
-    }
+    // The city's packed tiles, as the game has them (the loose tile files hold fewer houses: the browser drew more).
+    const packed = openColliderPack(new Uint8Array(fs.readFileSync(new URL('world.colliders.bin', tiles)))).tiles;
     const scene = new T.Scene();
-    const steps = chinatownStreetSteps(scene, { tiles: tiles6 }, { quality, ground, roads });
+    const steps = chinatownStreetSteps(scene, { tiles: packed }, { quality, ground, roads });
     let r = steps.next(), n = 0;
     while (!r.done) { r = steps.next(); n++; }
     return { result: r.value, scene, steps: n, T };
@@ -121,11 +118,22 @@ test('the whole of Chinatown builds from the real tiles, cheap to draw, and move
   assert.ok(info.blades >= 30 && info.balconies >= 30 && info.eaves >= 30, JSON.stringify(info));
   assert.ok(info.stalls >= 4 && info.temple, JSON.stringify(info));
   assert.equal(info.atlasFull, 0, 'every sign has its own place in the atlas');
-  assert.ok(info.triangles < 45000, `triangles ${info.triangles}`);
-  assert.ok(info.meshes <= 4, `meshes ${info.meshes}`);
+  // The MacBook test counted the first build at 56,966 (budget 45,000) and the frame twice as long: now about half that.
+  assert.ok(info.triangles < 28000, `triangles ${info.triangles}`);
+  assert.ok(info.meshes <= 12 && info.parts === 3, `meshes ${info.meshes}`);
   assert.ok(steps >= 8, 'built in steps: ' + steps);
   const box = new T.Box3().setFromObject(scene.getObjectByName('Chinatown'));
   assert.ok(box.min.y >= 30 - 0.01, 'nothing under the ground: ' + box.min.y);
+  // At the Dragon Gate the far end of Grant (past Washington) is not drawn; at Grant and Clay the whole street is.
+  const parts = scene.getObjectByName('Chinatown').children;
+  result.update({ x: -1043, z: 600 });
+  assert.deepEqual(parts.map((g) => g.visible), [true, true, false]);
+  result.update({ x: -1106, z: 168 });
+  assert.deepEqual(parts.map((g) => g.visible), [true, true, true]);
+  result.update({ x: -2000, z: 140 });
+  assert.equal(scene.getObjectByName('Chinatown').visible, false);
+  // No shadow pass for any of it.
+  scene.traverse((o) => { if (o.isMesh) assert.equal(o.castShadow, false, o.name); });
   result.dispose();
   // The same street 0.42 m higher (as a change to the ground might make it): the stalls rise with it.
   const lifted = await build('low', (x, z) => flat(x, z) + 0.42);
