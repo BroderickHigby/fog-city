@@ -781,9 +781,9 @@ body:has(#race-card:not([hidden])) #race-start-hint { display: none; }
    The offer of a mission stands where the list is, and the hint for the Race button says what the list says) */
 body:has(#race-end-choice) :is(#race-next, #race-rematch, #mission-offer, #race-start-hint, #race-end-tip) { display: none !important; }
 /* (a low window: over the small map, or no row would fit) */
-@media (max-height: 560px) { #race-end-choice { bottom: 16px; z-index: 40; } }
+@media (max-height: 560px) { #race-end-choice { bottom: 16px; z-index: 34; } } /* (under the Menu, 35) */
 @media (pointer: coarse) {
-  #race-end-choice { top: max(10px, env(safe-area-inset-top)); bottom: max(10px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); width: min(330px, calc(100vw - 24px)); max-height: none; z-index: 40; background: #14201ff2; }
+  #race-end-choice { top: max(10px, env(safe-area-inset-top)); bottom: max(10px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); width: min(330px, calc(100vw - 24px)); max-height: none; z-index: 34; background: #14201ff2; }
   #race-end-choice .rows button { min-height: 44px; }
   #race-end-choice .head button { width: 44px; height: 44px; }
   body:has(#race-end-choice) :is(#touch, #touch-interact, #caption-toggle, #navcard) { visibility: hidden; }

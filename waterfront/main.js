@@ -2604,6 +2604,7 @@ async function start() {
   const raceEnd = attachRaceEnd({
     parent: $('hud'),
     riding: () => trainer.connected() && mode === 'driver' && !walking.player,
+    away: () => mode !== 'driver' || Boolean(walking.player) || Boolean(fareTarget(fare)) || lettingRiderOut() || globalThis.__fogPlayground?.mapOpen?.() === true,
     hold: () => !$('options').hidden || (trainer.connected() && !trainer.pedalling()),
     blocked: () => pageUp(),
     device: () => holding(),
@@ -2615,15 +2616,16 @@ async function start() {
     const after = mode === 'driver' && !walking.player && !missions()?.story.ending() ? race.afterRace?.({ long: trainer.connected() }) : null; // (a trainer rider goes on to the long courses: race/next-course.mjs longOnId)
     if (after && after.key !== raceEndOf) {
       raceEndOf = after.key;
-      const again = () => (race.resultUp() ? race.rematch() : race.goRace(after.now, car));
+      // (an opening race that was left is the opening race again: its reward, and no stake)
+      const again = () => (race.resultUp() ? race.rematch() : after.opening ? (globalThis.__sticky?.startOpening ?? (() => race.restartOpening(car)))() : race.goRace(after.now, car));
       raceEnd.offer({ key: after.key, stays: true, drive: () => { if (race.resultUp()) race.stop(car); }, stale: raceEndStale,
         choices: endOffer({ race, missions: missions(), playground: globalThis.__fogPlayground, car, now: after.now, next: after.next?.id ?? null, again }) });
     }
     raceEnd.frame(dt);
   }
-  /** Something else began some other way (a race, a mission, a challenge, a rider, the map, on foot, the last card of the story): the list goes. */
-  const raceEndStale = () => mode !== 'driver' || Boolean(walking.player) || !['idle', 'result'].includes(race.phase?.() ?? 'idle') || race.listOpen() || multiplayer?.racing()
-    || missions()?.live?.() || missions()?.story.ending() || ['count', 'run'].includes(globalThis.__fogPlayground?.phase?.()) || globalThis.__fogPlayground?.mapOpen?.() === true;
+  /** Something else began some other way (a race, a mission, a challenge, the last card of the story): the list goes. (On foot, a rider, the map: `away` above.) */
+  const raceEndStale = () => !['idle', 'result'].includes(race.phase?.() ?? 'idle') || race.listOpen() || multiplayer?.racing()
+    || missions()?.live?.() || missions()?.story.ending() || ['count', 'run'].includes(globalThis.__fogPlayground?.phase?.());
   function trainerRaceHints() {
     if (!trainer.connected() || mode !== 'driver' || walking.player) { trainer.hint(''); return; }
     const phase = race.phase?.() ?? 'idle';
@@ -3166,7 +3168,7 @@ async function start() {
       const close = stop && Math.hypot(car.x-stop.x, car.z-stop.z) < 5.4;
       // (hail-dwell.mjs: not while the pause menu is open, a booking then closed it under the player)
       curbDwell = hailDwell(curbDwell, { armed: pullOverArmed, close, speed: car.speed, waitingFor, menuOpen: !$('options').hidden }, DT);
-      if (curbDwell > HAIL_DWELL) acceptHail(nearbyHail);
+      if (curbDwell > HAIL_DWELL && !raceEnd.up()) acceptHail(nearbyHail); // (not while the player reads the list after a race)
     }
     // Rockets: X, the touch Rocket button, gamepad Y (elsewhere it is the door) or gamepad X (elsewhere it calls a rider), in a race
     const rocketNow = Boolean(rockets && race.racing() && !walking.player && rockets.armed() && (touch.has('rocket') || (!padInMenu && ((doorPad && yDoes === 'rocket') || farePad))));

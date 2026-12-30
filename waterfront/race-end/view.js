@@ -9,11 +9,12 @@ const TIP_MS = 7000;
 
 /**
  * parent: the page's layer. riding(): a trainer rider is on (the lit row starts by itself while the legs keep going: END.rideS).
+ * away(): the player is at something else (on foot, a rider, the map, a ride along): any list goes.
  * hold(): the count waits (a menu is open, the rider stopped pedalling). blocked(): a page stands over the game and has the keys. device(): 'keys' | 'pad' | 'touch'. me(): { x, z, gas }, the car.
  */
-export function attachRaceEnd({ parent, riding = () => false, hold = () => false, blocked = () => false, device = () => 'keys', me = () => null, doc = document } = {}) {
+export function attachRaceEnd({ parent, riding = () => false, away = () => false, hold = () => false, blocked = () => false, device = () => 'keys', me = () => null, doc = document } = {}) {
   const choice = createEndChoice();
-  let spec = null, box = null, tip = null, tipTimer = 0, drawn = '', from = null, on = null;
+  let spec = null, box = null, tip = null, tipTimer = 0, drawn = '', from = null, on = null, rode = false;
   /** T, or the controller's button with the two squares on it: what opens the races at any other time. '' on a touch screen. */
   const key = () => ({ keys: 'T', pad: 'View ⧉' })[device()] ?? '';
   // (the list went with nothing taken: closed, driven on from, or something else began)
@@ -81,7 +82,7 @@ export function attachRaceEnd({ parent, riding = () => false, hold = () => false
       const autoS = ride ? END.rideS : s.autoS ?? null;
       if (!choice.open(s.key, s.choices.map((c) => c.id), { pick: (ride ? s.ridePick : null) ?? s.pick ?? null, autoS, stays: Boolean(s.stays) })) return false;
       tip?.remove(); tip = null;
-      spec = s; from = me(); on = null; draw();
+      spec = s; from = me(); on = null; rode = ride; draw();
       return true;
     },
     close(prefix = '') { choice.close(prefix); if (!choice.up() && spec) dropped(); draw(); },
@@ -111,7 +112,9 @@ export function attachRaceEnd({ parent, riding = () => false, hold = () => false
     },
     frame(dt) {
       if (!choice.up()) { if (spec) { dropped(); draw(); } return; }
-      if (spec?.stale?.()) { api.close(); return; }
+      if (away() || spec?.stale?.()) { api.close(); return; }
+      // (the trainer is gone: its count goes with it, the caller's own stays. One that comes now starts no count)
+      if (rode && !riding()) { rode = false; choice.count(spec?.autoS ?? null); }
       // (the gas down and well on his way: he wants the road, not the list. A trainer rider rolls on by himself: the count is his)
       const at = me();
       if (spec?.stays && !riding() && at && from) {
@@ -125,6 +128,7 @@ export function attachRaceEnd({ parent, riding = () => false, hold = () => false
   doc.addEventListener?.('keydown', (e) => {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || !choice.up() || blocked()) return;
     if (/^(input|textarea|select)$/i.test(e.target?.tagName ?? '')) return;
+    if (e.key === 'Enter' && e.target?.closest?.('#race-end-choice button')) return; // (a button that has the focus is pressed by the browser: the ×, another row)
     if (api.press(e.key)) { e.preventDefault(); e.stopPropagation(); }
   }, true);
   globalThis.__fogRaceEnd = api;
