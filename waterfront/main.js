@@ -2541,12 +2541,13 @@ async function start() {
   });
   /** Once a frame: the result card's choice (the opening race's own comes from sticky/index.js), and its count. */
   function raceEndFrame(dt) {
-    const after = mode === 'driver' ? race.afterRace?.() : null;
+    const long = { long: trainer.connected() }; // (a trainer rider goes on to the long courses: race/next-course.mjs longOnId)
+    const after = mode === 'driver' ? race.afterRace?.(long) : null;
     if (!after) raceEnd.close('race:');
     else if (!raceEnd.up()) {
       const near = nearbyThings(missions()?.spots?.() ?? [], car);
       raceEnd.offer({ key: after.key, into: $('race-card'), drive: () => race.stop(car),
-        choices: endChoices({ next: after.next, here: near }).map((c) => ({ ...c, run: c.id === 'next' ? () => race.followOn(car)
+        choices: endChoices({ next: after.next, here: near }).map((c) => ({ ...c, run: c.id === 'next' ? () => race.followOn(car, null, long)
           : c.id === 'again' ? () => race.rematch() : () => { race.stop(car); missions()?.play?.(c.id.slice(3)); } })) });
     }
     raceEnd.frame(dt);

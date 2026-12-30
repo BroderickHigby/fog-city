@@ -24,7 +24,9 @@ export function attachRaceEnd({ parent, riding = () => false, hold = () => false
       box.setAttribute('aria-label', 'After the race');
     }
     const home = spec.into && !spec.into.hidden ? spec.into : parent;
-    if (box.parentElement !== home) home?.append(box);
+    // (in the result card: above its own buttons, "Back to the shift" and a rival's rematch, which stay below)
+    const below = home?.querySelector?.('#race-actions');
+    if (below ? box.nextElementSibling !== below : box.parentElement !== home) { if (below) below.before(box); else home?.append(box); }
     box.classList.toggle('alone', home === parent);
     const lit = choice.lit(), left = choice.left(), pad = padOn();
     const text = spec.key + '|' + lit + '|' + (left === null ? '' : Math.ceil(left)) + '|' + pad;
@@ -53,6 +55,8 @@ export function attachRaceEnd({ parent, riding = () => false, hold = () => false
     },
     close(prefix = '') { choice.close(prefix); if (!choice.up()) dropped(); draw(); },
     up: () => choice.up(),
+    /** A trainer rider is on (sticky/index.js: the next race after the opening one is then a long one). */
+    riding: () => riding(),
     /** { key, lit, label (the lit one's), left (s, or null) } or null. */
     view: () => (choice.up() && spec ? { key: spec.key, lit: choice.lit(), label: spec.choices.find((c) => c.id === choice.lit())?.label ?? '', left: choice.left() } : null),
     /** New presses of the controller. True when the choice took them (it is up). */

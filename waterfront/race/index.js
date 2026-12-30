@@ -31,7 +31,7 @@ import { prizeLine, prizeResult, prizeFor, dollars, raceLevel, ladderOf } from '
 import { createRaceRecords, bestRows, nextUp } from './records.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
 import { FIELD, PACK, FIELD_SIZE, askedSize, fieldOf, fieldSizeFor, rivalDrive, spreadOn, leaderGone, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE, CHASE } from './field.mjs';
-import { nextCourseId, followOnId } from './next-course.mjs';
+import { nextCourseId, followOnId, longOnId } from './next-course.mjs';
 import { padBackCloses } from './menu-pad.mjs';
 import { whenDrawn } from '../air-perf/hand-over.js';
 import { cardPad, drivesOn } from '../pad-buttons.mjs';
@@ -1343,22 +1343,25 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     /**
      * Race to race: this race ends and the next one's grid is set (followOn). True when it is.
      */
-    continueRace(car = null) {
+    continueRace(car = null, options = {}) {
       if (state.phase !== 'result' || wasLeft(state)) return false;
-      return this.followOn(car);
+      return this.followOn(car, null, options);
     },
     /**
      * The "Next race" after this one (next-course.mjs followOnId: never this one again): { id, name, level } or null. `from`: the
      * course to go on from (after the opening race, whose race has already ended: its id), else the one of this race.
      */
-    followOnCourse(from = null) {
-      const id = followOnId({ next: state.phase === 'result' ? fieldResult?.next?.id ?? null : null, current: from ?? course?.id ?? null, ladder: ladderOf(listed) });
+    followOnCourse(from = null, { long = false } = {}) {
+      // (`long`: a trainer rider: the long courses with few curves come first, longOnId; without any, the ladder)
+      const current = from ?? course?.id ?? null;
+      const id = (long ? longOnId({ current, longs: listed.filter((c) => c.long) }) : null)
+        ?? followOnId({ next: state.phase === 'result' ? fieldResult?.next?.id ?? null : null, current, ladder: ladderOf(listed) });
       const c = id && (listed.find((it) => it.id === id) ?? courses.find((it) => it.id === id));
       return c ? { id: c.id, name: c.name, level: c.level ?? 0 } : null;
     },
     /** Starts the "Next race" (followOnCourse): a race that is over ends first. True when its grid is set. */
-    followOn(car = null, from = null) {
-      const next = this.followOnCourse(from);
+    followOn(car = null, from = null, options = {}) {
+      const next = this.followOnCourse(from, options);
       if (!next) return false;
       if (state.phase !== 'idle') this.stop(car);
       if (car) lastCar = car;
@@ -1368,9 +1371,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
      * The choice under the result card (race-end/: next race, race again, things near): { key (this race's), next ({ id, name,
      * level } or null) } while the card is up, else null. The opening race has no card: sticky/index.js offers its own choice.
      */
-    afterRace() {
+    afterRace(options = {}) {
       if (state.phase !== 'result' || state.openingRun || wasLeft(state)) return null;
-      return { key: 'race:' + state.raceId, next: this.followOnCourse() };
+      return { key: 'race:' + state.raceId, next: this.followOnCourse(null, options) };
     },
     /**
      * The gamepad's A and B (press edges). In the list of races, which a press of View opened: the marked race, the list goes.

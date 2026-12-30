@@ -293,11 +293,12 @@ export function attachSticky(ctx) {
   let afterOpening = 0;
   function offerAfterOpening(chooser, { raced, wantSecond }) {
     const missions = globalThis.__fogMissions, car = get().car;
-    const next = race.followOnCourse?.(openingRace.id) ?? null;
+    const long = { long: Boolean(chooser.riding?.()) }; // (a trainer rider: a long course next, race/next-course.mjs longOnId)
+    const next = race.followOnCourse?.(openingRace.id, long) ?? null;
     const here = nearbyThings(missions?.spots?.() ?? [], car, { not: [SECOND.id], max: wantSecond ? 1 : 2 });
     const choices = [
       ...(wantSecond ? [{ id: 'getaway', label: 'Getaway · right here', run: () => { run = startSecond() ? raceDone(run, raced, runT, 'mission') : runOff(run); } }] : []),
-      ...endChoices({ next, here }).map((c) => ({ ...c, run: c.id === 'next' ? () => { run = runOff(run); race.followOn?.(get().car, openingRace.id); }
+      ...endChoices({ next, here }).map((c) => ({ ...c, run: c.id === 'next' ? () => { run = runOff(run); race.followOn?.(get().car, openingRace.id, long); }
         : c.id === 'again' ? () => { run = createRun(); startOpening(false, true); act.closeMenu?.(); }
         : () => { run = runOff(run); takeMission(globalThis.__fogMissions, c.id.slice(3)); } })),
     ];
