@@ -168,7 +168,7 @@ export function createParkLife(scene, ground) {
       g.live = true;
       // the stage floor of the bandshell model stands STAGE.top over the ground at the model's origin
       if (g.stage && g.stageY == null) g.stageY = ground(BANDSHELL.x, BANDSHELL.z) + STAGE.top;
-      if (!g.members) g.members = castGroup(g).map((m) => ({ ...m, look: lookLike(m), react: 0, wave: 0 }));
+      if (!g.members) g.members = castGroup(g).map((m) => ({ ...m, look: lookLike(m, low), react: 0, wave: 0 }));
       // (far away: this frame shows them as the last one did)
       if (!low && g.kept && g.d > LAZY_M && g.wasLive && !g.stage && (frame + g.id) % (g.d > FARTHER_M ? FARTHER_EVERY : LAZY_EVERY) && !g.members.some((m) => m.person?.fall)) {
         g.late = (g.late ?? 0) + dt;
