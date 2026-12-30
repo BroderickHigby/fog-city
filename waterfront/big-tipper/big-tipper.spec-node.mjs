@@ -1,7 +1,7 @@
 // node --test waterfront/big-tipper/big-tipper.spec-node.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BIG_TIP, bigTipCents, eligible, revealWords, rollBigTip } from './rules.mjs';
+import { BIG_TIP, REVEAL, bigTipCents, eligible, revealStep, revealWords, rollBigTip } from './rules.mjs';
 import { createBigTipRecord, KEY } from './record.mjs';
 import { attachBigTipper } from './index.js';
 
@@ -92,4 +92,65 @@ test('?bigtip=1 makes the next paid fare a big tipper, then the dice decide agai
   attachBigTipper(ctx, { random: () => 0.99 });
   for (const id of ['x', 'y']) for (const fn of listeners) fn({ type: 'fare', cents: 2000, mode: 'drive', tripId: id });
   assert.deepEqual(lines, ['bigtip:x']);
+});
+
+test('the reveal: "Big tipper!" for 1.6 s on the screen, then the amount for 4.2 s; a late one shows the amount alone', () => {
+  assert.equal(revealStep(0), 'first');
+  assert.equal(revealStep(1.5), 'first');
+  assert.equal(revealStep(1.7), 'then');
+  assert.equal(revealStep(REVEAL.first + REVEAL.then - 0.01), 'then');
+  assert.equal(revealStep(REVEAL.first + REVEAL.then), null);
+  assert.equal(revealStep(0, { late: true }), 'then');
+  assert.equal(revealStep(REVEAL.then, { late: true }), null);
+});
+
+// (the HUD's card, as a stand-in: what it was told to show)
+function fakeCard() {
+  const node = { hidden: true }, seen = [];
+  return { node, seen, show(step, words) { node.hidden = !step; const last = seen[seen.length - 1]; if (step && last !== words[step].title) seen.push(words[step].title); }, info: () => ({}) };
+}
+
+test('on a fare\'s calm screen the reveal is a card, not a note: its time runs only while the card is on the screen', () => {
+  const listeners = [], notes = [], slots = [];
+  let onScreen = false, clock = 100;
+  const card = fakeCard();
+  const ctx = { storage: memory(), params: new URLSearchParams('bigtip=1'), on: (fn) => listeners.push(fn), notes: { note: (n) => notes.push(n) },
+    meter: { adjust() {} }, hud: { slot: (where, node, o) => slots.push([where, node, o.order]), onScreen: () => onScreen } };
+  const m = attachBigTipper(ctx, { card, now: () => clock });
+  assert.deepEqual(slots.map((s) => s[0]), ['left'], 'the card stands in the left column');
+  for (const fn of listeners) fn({ type: 'fare', cents: 1839, mode: 'drive', tripId: 'z' });
+  const frames = (n) => { for (let i = 0; i < n; i++) { clock += 1 / 60; m.frame({ ticks: 1, dt: 1 / 60 }); } };
+  // behind another card (a regular says goodbye): it waits, and keeps its time
+  frames(120);
+  assert.equal(m.info().showing.seen, 0);
+  onScreen = true;
+  frames(60);
+  assert.deepEqual(card.seen, ['Big tipper!']);
+  frames(60);
+  assert.deepEqual(card.seen, ['Big tipper!', '+$35 tip']);
+  frames(60 * 5);
+  assert.equal(card.node.hidden, true, 'then it goes');
+  assert.equal(m.info().showing, null);
+  assert.equal(notes.length, 0, 'no note says it again (the notes wait out a shift: loops/quiet.mjs)');
+});
+
+test('a card that comes on the screen long after the drop says the amount alone; one never seen for 90 s becomes a note', () => {
+  const run = (wait) => {
+    const listeners = [], notes = [];
+    let onScreen = false, clock = 0;
+    const card = fakeCard();
+    const ctx = { storage: memory(), params: new URLSearchParams('bigtip=1'), on: (fn) => listeners.push(fn), notes: { note: (n) => notes.push(n) },
+      meter: { adjust() {} }, hud: { slot() {}, onScreen: () => onScreen } };
+    const m = attachBigTipper(ctx, { card, now: () => clock });
+    for (const fn of listeners) fn({ type: 'fare', cents: 2000, mode: 'drive', tripId: 'w' });
+    clock = wait; m.frame({ ticks: 0 });
+    onScreen = true;
+    for (let i = 0; i < 30; i++) { clock += 1 / 60; m.frame({ ticks: 1 }); }
+    return { card, notes };
+  };
+  assert.deepEqual(run(20).card.seen, ['+$40 tip']);
+  assert.deepEqual(run(5).card.seen, ['Big tipper!'], 'soon after the drop: the suspense first');
+  const gone = run(95);
+  assert.equal(gone.notes.length, 1);
+  assert.equal(gone.notes[0].title, '+$40 tip');
 });

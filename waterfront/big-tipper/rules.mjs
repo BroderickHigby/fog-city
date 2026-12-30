@@ -29,3 +29,18 @@ export function revealWords(cents) {
   const dollars = '$' + Math.round(cents / 100);
   return { first: { title: 'Big tipper!', line: 'Your rider is digging deep…' }, then: { title: '+' + dollars + ' tip', line: 'A big tipper: ' + dollars + ' on top of the fare' } };
 }
+
+/** The reveal on its card (card.js): "Big tipper!" this long (s), then what it paid this long (s). Counted only while the card is
+ *  on the screen (loops/hud.js onScreen): a card that waits behind another, or for a menu, keeps its time. */
+export const REVEAL = Object.freeze({ first: 1.6, then: 4.2, late: 12, giveUp: 90 });
+
+/**
+ * Which words the card shows: 'first' ("Big tipper!"), 'then' (the amount), or null (done). `seen`: seconds the card has been on
+ * the screen; `late`: it came on the screen more than REVEAL.late s after the drop, so there is no suspense left to build: the
+ * amount alone.
+ */
+export function revealStep(seen, { late = false } = {}) {
+  const s = Math.max(0, Number(seen) || 0);
+  if (late) return s < REVEAL.then ? 'then' : null;
+  return s < REVEAL.first ? 'first' : s < REVEAL.first + REVEAL.then ? 'then' : null;
+}
