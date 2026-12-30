@@ -218,6 +218,9 @@ function race(course, name = 'android-landscape') {
   return {
     id: 'touch-race-' + course, task: '#475', title: `Race ${c.name} by touch (${DEVICES[name].label}): the race button, the list, the race, the result card, back to the fares`,
     query: { view: c.start }, minutes: 45, ...device(name), page: [PAGE, new URL('./races.page.js', import.meta.url)],
+    // (the long races are for a rider on a trainer, not a phone, and a usual run has room for 220 scenarios:
+    // starts.spec-node.mjs. Their touch runs play when --scenario names them)
+    ...(c.long ? { onRequest: true } : {}),
     run: withHands(async (s) => {
       const RACING = ['grid', 'countdown', 'racing'];
       const opened = await s.step('Open the game and tap Drive', async () => {
