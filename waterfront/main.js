@@ -283,7 +283,7 @@ import { onlineStartMs } from './menu-starts/online.js';
 import { pageQuality } from './load-time/quality.js';
 import { HANDHELD_CANVAS_PX, handheldTexturePx } from './device-profile.mjs';
 import { sizeHandheld } from './air-perf/handheld-frame.js';
-import { browserFrame, frameRatio } from './air-perf/browser-frame.js';
+import { browserFrame, frameRatio, websiteVisit } from './air-perf/browser-frame.js';
 import { lookLevelFromParams, lookSettings } from './look/settings.js';
 import { PRESETS, WEATHER_CHOICES, startingWeatherFor } from './art/presets.js';
 
@@ -430,7 +430,7 @@ const gunControls = gunControlsAvailable(params);
 keepControlGuide(() => fillControlGuide($('intro-keys'), Boolean(activeTune(tuneParam(params), false, params.get('cab') ?? ownCar)), gunControls));
 async function start() {
   const low = params.get('quality') === 'low';
-  const budget = browserFrame(onlineStartMs, pageQuality, navigator);
+  const budget = browserFrame(websiteVisit(location.protocol, params, navigator.userAgent), pageQuality, navigator);
   // (a stencil buffer: the race's tyre smoke is kept off the player's own car with it, race/tyre-smoke-view.js)
   // (no WebGL 2 at all, e.g. graphics acceleration turned off: say so plainly, before anything loads)
   // (graphics-check/: the usual settings first, then easier ones a reluctant GPU accepts; none at all -> the help screen)

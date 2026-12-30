@@ -4,7 +4,7 @@ import { miles, kcal, averageWatts, zone, ZONE_COLORS } from './ride.mjs';
 
 const CSS = `
 #trainer-hud{position:absolute;right:24px;bottom:142px;z-index:6;min-width:208px;padding:10px 12px 9px;border-radius:10px;
-  background:rgba(12,16,20,.78);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#eef2f5;
+  background:rgba(12,16,20,.86);color:#eef2f5;
   font:500 12px/1.25 system-ui,-apple-system,"Segoe UI",sans-serif;pointer-events:none;box-shadow:0 6px 22px rgba(0,0,0,.28)}
 #trainer-hud[hidden]{display:none}
 #trainer-hud .th-top{display:flex;align-items:baseline;gap:8px}
