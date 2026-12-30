@@ -134,7 +134,8 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
   // loading picture waited for: ten turns on a line that was full of the rest of the city by then.)
   async function show(kind, file, light) {
     const parts = (name) => modelParts(new URL(name, new URL(assetRoot + 'models/street/', location.href)).href);
-    if (light) usedAt(['models/street/' + file], 0, { light: true });
+    // (Round the camera, wherever it is: other parts tell far places for the same files. The hydrant's are told in roadside.js.)
+    if (light) { usedAt(['models/street/' + light], 0); usedAt(['models/street/' + file], 0, { light: true }); }
     const full = parts(file);
     full.catch(() => {}); // (told below)
     try {

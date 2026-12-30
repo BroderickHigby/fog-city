@@ -428,6 +428,8 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
     }).catch((e) => console.warn('[panhandle] bike', e));
     sites.bin = binSites(sites.bench);
     furniture = { kinds: {}, sites };
+    // (a kind is drawn when both of its models are here: both are needed from where it can be seen at all)
+    for (const [kind, file] of kinds) usedAt([`models/street/${file}.glb`, `models/street/${file}_lod1.glb`], sites[kind].map((s) => [s.x, s.z]), { reach: FURNITURE_RANGE[kind] });
     for (const [kind, file] of kinds) {
       const [near, far] = await Promise.all([load(file), load(file + '_lod1')]);
       const levels = [near, far].map((gltf) => {

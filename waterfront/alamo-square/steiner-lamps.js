@@ -5,6 +5,7 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { usedAt } from '../load-time/used-at.mjs';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { STEINER_LAMPS, LAMP_SCALE, LAMP_REACH, lampYaw, lampPoints } from './steiner-plan.mjs';
 import { streetPoint } from './site.mjs';
@@ -96,6 +97,7 @@ export function createSteinerLamps(ground) {
   placeGlare();
   // The mast model (loads in the browser only).
   if (typeof document !== 'undefined') {
+    usedAt(['models/street/lamp-cobra.glb'], sites.map((s) => s.foot));
     new GLTFLoader().load(CITY_ASSET_ROOT + 'models/street/lamp-cobra.glb', (gltf) => {
       gltf.scene.updateMatrixWorld(true);
       gltf.scene.traverse((m) => {

@@ -96,6 +96,38 @@ test('everything else goes when the near city is in, or after a while on a line 
   assert.equal(early.alarms.length, 0);
 });
 
+test('who asks for a model of the street or of a tree says where it stands: a bench a mile away is none of the near street', () => {
+  // (Nobody told the place of the Panhandle's benches: on California Street, a mile from there, the loading picture waited for the full model. 2026-12-30)
+  const WATERFRONT = new URL('../', import.meta.url);
+  const known = {
+    'alamo-square/park.js models/vegetation/': 'no such file is asked for: conifers.js draws the trees',
+    'lombard/props.js models/street/': 'the light mast lamp stands on every street',
+    'pier39-night/plan.mjs models/street/': 'index.js beside it tells the place',
+    'street-canopy/bake-page.js models/vegetation/': 'a page of the bake, not of the game',
+  };
+  const untold = [], seen = new Set();
+  for (const file of fs.readdirSync(WATERFRONT, { recursive: true })) {
+    if (!/\.m?js$/.test(file) || /spec-node|^load-time/.test(file)) continue;
+    const code = readFileSync(new URL(file, WATERFRONT), 'utf8').replace(/\/\*[^]*?\*\/|(?<=^|\s)\/\/.*$/gm, '');
+    const named = [...new Set(code.match(/models\/(?:street|vegetation)\//g))].map((folder) => `${file} ${folder}`);
+    for (const name of named) seen.add(name);
+    if ((code.match(/\busedAt\(/g) ?? []).length < named.filter((name) => !known[name]).length) untold.push(file);
+  }
+  assert.deepEqual(untold, []);
+  for (const name of Object.keys(known)) assert.ok(seen.has(name), name + ': no longer there');
+});
+
+test('a file that one part needs a mile away and another one right here is one of the near street', () => {
+  const file = 'models/street/a-bench-of-two-parts.glb', { street } = bench();
+  usedAt([file], [[-4700, 2500]], { reach: 300 });
+  assert.equal(street.is(file), false);
+  usedAt([file], 0);
+  assert.equal(street.is(file), true);
+  // so the part that places its things round the camera everywhere has to tell it as well
+  const layer = readFileSync(new URL('../street-furniture-layer.js', import.meta.url), 'utf8');
+  assert.match(layer, /usedAt\(\['models\/street\/' \+ light\], 0\);/);
+});
+
 test('at the first race the dog and the detailed far body wait for the near street: nobody walks a dog there, and few people are near', async () => {
   const { street } = bench();
   let in_ = false;

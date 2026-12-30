@@ -8,6 +8,7 @@ import * as T from 'three';
 import { lawnBlades, LAWN_BLADES_GLSL } from '../landscape/lawn-blades.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { usedAt } from '../load-time/used-at.mjs';
 import survey from './park-survey.json' with { type: 'json' };
 import { parkRing, streetPoint, ALONG, TOWARD } from './site.mjs';
 import { PLAYGROUND, RESTROOM, TENNIS, BEDS, gridPoint, parkSides, pathEdgeSites, keptCrowns } from './park-plan.mjs';
@@ -498,8 +499,10 @@ function furniture(group, m, terrain, survey, classes, shadows, passCull = null,
   if (typeof document !== 'undefined') {
     // The bench model's seat faces +z: turn it to face the path.
     const toPath = (s) => Math.atan2(s.toPath[0], s.toPath[1]);
+    usedAt(['models/street/bench-city.glb'], benches.map((s) => [s.x, s.z]));
     place('models/street/bench-city.glb', benches, toPath, stand('bench-city', benches, toPath));
     const bins = benches.filter((_, i) => i % 3 === 0).map((s) => ({ ...s, x: s.x + s.toPath[1] * 1.4, z: s.z - s.toPath[0] * 1.4 })), upright = () => 0;
+    usedAt(['models/street/litter-bin_lod1.glb'], bins.map((s) => [s.x, s.z]));
     place('models/street/litter-bin_lod1.glb', bins, upright, stand('litter-bin', bins, upright));
   }
   return { lamps: lamps.length, benches: benches.length };
