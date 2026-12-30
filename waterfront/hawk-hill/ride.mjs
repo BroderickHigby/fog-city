@@ -14,6 +14,8 @@ const EDGE = 0.5;
 const OVER = 2.5, UNDER = 1.2;
 
 const mix = (a, b, t) => a + (b - a) * t;
+/** On the road a rider nobody steers keeps this far in from the right edge (m): the bike lane's middle, or near it. */
+const RIGHT_OF_EDGE = 1.2;
 
 /**
  * route: { points: [[x, z, y, width, kind]], enter, summit }. Returns
@@ -80,10 +82,24 @@ export function createRide(route) {
     }
     return out;
   };
+  /** A line with the points dropped that lie within `tol` metres of the straight line between their neighbours kept. */
+  function simplify(pts, tol = 0.03) {
+    const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+    const stack = [[0, pts.length - 1]];
+    while (stack.length) {
+      const [a, b] = stack.pop(); let far = -1, worst = tol;
+      const [ax, az] = pts[a], [bx, bz] = pts[b], dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz) || 1;
+      for (let k = a + 1; k < b; k++) { const d = Math.abs((pts[k][0] - ax) * dz - (pts[k][1] - az) * dx) / len; if (d > worst) { worst = d; far = k; } }
+      if (far > 0) { keep[far] = 1; stack.push([a, far], [far, b]); }
+    }
+    return pts.filter((_, k) => keep[k]);
+  }
   let walls = null;
   function world(base) {
     // (open at the deck's start, where the riders come on from the city's streets; closed across the summit)
-    const left = edge(-1), right = edge(1);
+    // (joints only where the edge bends: a bike ground along a straight wall caught on the joints of one drawn every
+    //  2 m and stayed there, ride.spec-node.mjs at 2640 m by the north tower)
+    const left = simplify(edge(-1)), right = simplify(edge(1));
     walls ??= buildWalls({ version: 1, shore: [], edges: [{ kind: 'kerb', closed: false, points: left }, { kind: 'kerb', closed: false, points: right }, { kind: 'kerb', closed: false, points: [left.at(-1), right.at(-1)] }] }, null);
     return { ...base, walls, cells: new Map(), cellBoxes: new Map() };
   }
@@ -97,5 +113,28 @@ export function createRide(route) {
     const s = Math.max((enter + 2) * STEP, Math.min(summit * STEP, p ? p.s : enter * STEP));
     return { ...point(s), speed: 4 };
   }
-  return { length: summit * STEP, enter, summit, points: P, at, height, on, rideSurface, world, back, point, isDeck: (i) => P[i]?.[4] === KIND.sidewalk };
+  /**
+   * The steering for a rider nobody steers (a trainer rider hands off, trainer/index.js): toward a point ahead on the
+   * ride's line, kept right of the middle on the road (in the bike lane where there is one) and in the middle of a path
+   * or the sidewalk. Same law as the guided cab's (journey.mjs tourInput). -1 left … 1 right.
+   */
+  let lastDeck = 0;
+  for (let i = 0; i < n; i++) if (P[i][4] === KIND.sidewalk) lastDeck = i;
+  function steer(car) {
+    const p = at(car.x, car.z, car.y);
+    if (!p) return 0;
+    const v = Math.max(0, car.speed ?? 0), look = Math.max(5, Math.min(14, 3 + v * 0.7));
+    const s = Math.min(summit * STEP, p.s + look), q = point(s), k = Math.min(n - 1, Math.round(s / STEP));
+    // (the bend between here and there: a point that far ahead lies inside the curve by about look·bend/4 more than the
+    //  rider will, so the right-hand offset gives that back on a right-hand bend and the bike keeps off the inside wall;
+    //  MacBook-style test at 320 W, pinned on the inside of the 37 m bend at 4650 m)
+    let bend = q.heading - heading(p.i); bend = Math.atan2(Math.sin(bend), Math.cos(bend));
+    const keep = P[k][4] === KIND.road && k > lastDeck ? Math.max(0, P[k][3] / 2 - RIGHT_OF_EDGE) : 0;
+    const off = Math.max(-keep, keep - Math.max(0, bend) * look / 4) - (p.d > p.half - 0.2 ? 0.8 : p.d < -p.half + 0.2 ? -0.8 : 0);
+    const tx = q.x + Math.cos(q.heading) * off, tz = q.z + Math.sin(q.heading) * off;
+    let error = Math.atan2(tx - car.x, -(tz - car.z)) - car.heading;
+    error = Math.atan2(Math.sin(error), Math.cos(error));
+    return Math.max(-1, Math.min(1, error * (2.1 + v * 0.18) - (car.yawRate ?? 0) * 0.36));
+  }
+  return { length: summit * STEP, enter, steer, summit, points: P, at, height, on, rideSurface, world, back, point, isDeck: (i) => P[i]?.[4] === KIND.sidewalk };
 }

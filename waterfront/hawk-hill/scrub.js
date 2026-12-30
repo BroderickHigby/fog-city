@@ -1,0 +1,130 @@
+// The Headlands' coastal scrub along the ride (issue 877): coyote brush and sage in dark clumps, and tufts of dry
+// grass, beside Conzelman Road from where it leaves the bridge to the top, and thick round the top of the hill, where
+// the photo under them is bare grey. Two instanced meshes (two draw calls); placed by a fixed seed, never on the road,
+// the paths or the parking lane at the top.
+import * as T from 'three';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { KIND } from './grid.mjs';
+
+/** Places for the scrub: [x, z, scale, kind (0 bush, 1 grass)]. Pure, for the spec. */
+export function scrubSpots(route, groundAt, keepOut = []) {
+  const P = route.points, n = P.length, top = route.summit ?? n - 1, out = [];
+  let seed = 20261230;
+  const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  // the road's points near a place, for the test that keeps the scrub off it
+  const cell = new Map(), key = (x, z) => `${Math.floor(x / 20)},${Math.floor(z / 20)}`;
+  P.forEach((p, i) => { const k = key(p[0], p[1]); if (!cell.has(k)) cell.set(k, []); cell.get(k).push(i); });
+  const clear = (x, z, spare) => {
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      for (const i of cell.get(`${Math.floor(x / 20) + a},${Math.floor(z / 20) + b}`) ?? []) if (Math.hypot(P[i][0] - x, P[i][1] - z) < P[i][3] / 2 + spare) return false;
+    }
+    return !keepOut.some(([kx, kz, r]) => Math.hypot(kx - x, kz - z) < r);
+  };
+  const put = (x, z, kind, spare) => {
+    const g = groundAt(x, z);
+    if (g === null || g < 2 || !clear(x, z, spare)) return;
+    out.push([x, z, kind ? .7 + rand() * .7 : .45 + rand() ** 2 * 1.1, kind]);
+  };
+  // beside the road: from the first road point after the bridge, a clump every 2 m on each side, 1.5 to 16 m out
+  const first = P.findIndex((p, i) => i > (route.enter ?? 0) && p[4] === KIND.road);
+  for (let i = Math.max(first, 0); i < top; i++) {
+    const h = Math.atan2(P[i + 1][0] - P[i][0], -(P[i + 1][1] - P[i][1]));
+    for (const s of [-1, 1]) for (let k = 0; k < 2; k++) {
+      const d = s * (P[i][3] / 2 + 1.6 + rand() ** 1.6 * 15), along = (rand() - .5) * 2;
+      put(P[i][0] + Math.cos(h) * d + Math.sin(h) * along, P[i][1] + Math.sin(h) * d - Math.cos(h) * along, rand() < .55 ? 1 : 0, 1.4);
+    }
+  }
+  // round the top: thick, out to 230 m
+  const [cx, cz] = [P[top][0], P[top][1]];
+  for (let k = 0; k < 2600; k++) {
+    const r = Math.sqrt(rand()) * 230, a = rand() * Math.PI * 2;
+    put(cx + Math.cos(a) * r, cz + Math.sin(a) * r, rand() < .5 ? 1 : 0, 2);
+  }
+  return out;
+}
+
+const tris = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
+/** Only the scrub this near the rider is drawn (m), written again when the rider has moved this far (m). */
+const DRAW_M = { bush: 220, grass: 110 }, MOVE_M = 25;
+
+/** A tuft of grass: blades, light at the tips, on a clear ground (canvas; outside a page, null). */
+function grassTexture() {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  let seed = 7;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let k = 0; k < 70; k++) {
+    const x = 10 + rand() * 108, lean = (rand() - .5) * 46, h = 50 + rand() * 72, w = 2 + rand() * 3;
+    const grd = g.createLinearGradient(0, 128, 0, 128 - h);
+    const v = 150 + rand() * 80;
+    grd.addColorStop(0, `rgb(${v * .55},${v * .5},${v * .3})`); grd.addColorStop(1, `rgb(${v},${v * .9},${v * .62})`);
+    g.fillStyle = grd;
+    g.beginPath(); g.moveTo(x - w, 128); g.quadraticCurveTo(x + lean * .4, 128 - h * .6, x + lean, 128 - h); g.quadraticCurveTo(x + lean * .4 + w * .4, 128 - h * .6, x + w, 128); g.fill();
+  }
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+
+export function createScrub({ route, groundAt, keepOut }) {
+  const spots = scrubSpots(route, groundAt, keepOut);
+  // a bush: three soft lumps together, as coyote brush grows
+  const lump = (x, z, r) => { const g = new T.IcosahedronGeometry(r, 0); g.scale(1, .62, 1); g.translate(x, r * .42, z); return g; };
+  const parts = [lump(0, 0, .55), lump(.42, .18, .4), lump(-.3, .34, .36)];
+  // (corners joined, so the lumps shade smooth rather than as facets)
+  const bushGeo = mergeVertices(mergeGeometries(parts.map((g) => { g.deleteAttribute('normal'); g.deleteAttribute('uv'); return g; })), 1e-4);
+  parts.forEach((g) => g.dispose());
+  const p = bushGeo.attributes.position;
+  for (let k = 0; k < p.count; k++) { const w = 1 + .14 * Math.sin(p.getX(k) * 9.1 + p.getZ(k) * 6.3) * Math.cos(p.getY(k) * 11.7); p.setXYZ(k, p.getX(k) * w, p.getY(k) * w, p.getZ(k) * w); }
+  bushGeo.computeVertexNormals();
+  // a tuft: two crossed upright cards
+  const card = (turn) => { const g = new T.PlaneGeometry(1, .8); g.translate(0, .38, 0); g.rotateY(turn); return g; };
+  const grassGeo = mergeGeometries([card(0), card(Math.PI / 2)]);
+  const bushMat = new T.MeshStandardMaterial({ color: '#ffffff', roughness: 1 });
+  const grassTex = grassTexture();
+  const grassMat = new T.MeshStandardMaterial({ color: '#ffffff', roughness: 1, side: T.DoubleSide, map: grassTex, alphaTest: .45 });
+  const kinds = [
+    { list: spots.filter((s) => s[3] === 0), geo: bushGeo, mat: bushMat, far: DRAW_M.bush, colours: ['#3f4f2c', '#4a5a32', '#56603e', '#646c4c', '#384426'], name: 'hawk-hill-bushes' },
+    { list: spots.filter((s) => s[3] === 1), geo: grassGeo, mat: grassMat, far: DRAW_M.grass, colours: ['#d9c48a', '#e3d29b', '#c4b277', '#b3b07a', '#cfc08d'], name: 'hawk-hill-grass' },
+  ];
+  const group = new T.Group();
+  group.name = 'hawk-hill-scrub';
+  const q = new T.Matrix4(), c = new T.Color(), rot = new T.Quaternion(), up = new T.Vector3(0, 1, 0), at = new T.Vector3(), size = new T.Vector3();
+  for (const k of kinds) {
+    // (the most that can be near at once: counted from the densest place, the top)
+    k.mesh = new T.InstancedMesh(k.geo, k.mat, Math.min(k.list.length, 6000) || 1);
+    k.mesh.name = k.name; k.mesh.count = 0; k.mesh.frustumCulled = false; k.mesh.receiveShadow = true;
+    k.y = k.list.map(([x, z]) => groundAt(x, z) - .12);
+    group.add(k.mesh);
+  }
+  let last = null, drawn = 0;
+  /** Each frame with the rider's place: the instances near them, written again only after they have moved MOVE_M. */
+  function update(rider) {
+    if (last && Math.hypot(rider.x - last.x, rider.z - last.z) < MOVE_M) return;
+    last = { x: rider.x, z: rider.z };
+    drawn = 0;
+    for (const k of kinds) {
+      let n = 0;
+      const cap = k.mesh.instanceMatrix.count;
+      for (let j = 0; j < k.list.length && n < cap; j++) {
+        const [x, z, sc] = k.list[j];
+        if (Math.abs(x - rider.x) > k.far || Math.abs(z - rider.z) > k.far || Math.hypot(x - rider.x, z - rider.z) > k.far) continue;
+        rot.setFromAxisAngle(up, (j * 2.399) % (Math.PI * 2));
+        size.set(sc * (.8 + (j % 5) * .1), sc * (.75 + (j % 3) * .15), sc);
+        q.compose(at.set(x, k.y[j], z), rot, size);
+        k.mesh.setMatrixAt(n, q);
+        k.mesh.setColorAt(n, c.set(k.colours[j % k.colours.length]).multiplyScalar(.85 + ((j * 37) % 11) * .03));
+        n++;
+      }
+      k.mesh.count = n;
+      k.mesh.instanceMatrix.needsUpdate = true;
+      if (k.mesh.instanceColor) k.mesh.instanceColor.needsUpdate = true;
+      drawn += n * tris(k.geo);
+    }
+  }
+  return {
+    group, update, count: spots.length,
+    triangles: () => drawn,
+    dispose() { bushGeo.dispose(); grassGeo.dispose(); bushMat.dispose(); grassMat.dispose(); grassTex?.dispose(); group.removeFromParent(); },
+  };
+}

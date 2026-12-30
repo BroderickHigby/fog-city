@@ -155,9 +155,10 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
    * `race` (main.js, while a race runs past Go): { pace (the course's), steer(cruise, { boost }) (the race driver's input
    * toward that top speed, race/autopilot.mjs, or null) }. In a race the legs set the car's top speed against the field
    * (race-pace.mjs), and with nobody steering, the race driver steers. `nos`: the player's NOS burst is firing now
-   * (race.nos().firing): the legs then never brake the car back during the burst.
+   * (race.nos().firing): the legs then never brake the car back during the burst. `ride`: an outing's own ride
+   * (hawk-hill/index.js): { real (the bike's own speed, not the game's), steer(car) (its line, for a rider hands off) }.
    */
-  function drive(manual, car, dt, { allowed = true, race = null, nos = false, drift = false } = {}) {
+  function drive(manual, car, dt, { allowed = true, race = null, nos = false, drift = false, ride = null } = {}) {
     // (drift: the drift button is held; the race's drift for a trainer rider is the street drift, race/index.js streetNos)
     const w = pedalWatts(manual);
     const src = powerSource(), sensor = source();
@@ -168,7 +169,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     grade = Math.max(GRADE.min, Math.min(GRADE.max, street * settings.hills));
     racePace = null; steering = 'you';
     if (w === null || (!bike && (!settings.pedalToDrive || !src))) { smoothWatts = 0; target = 0; return manual; }
-    const effort = settings.gear === 'effort' || Boolean(race);
+    // (an outing that asks for it, the Hawk Hill ride: the bike's own speed, as a road bike holds it for the watts and the grade)
+    const effort = !ride?.real && (settings.gear === 'effort' || Boolean(race));
     const gear = effort ? 1 : bike ? 1 : CAR_GEARS[settings.gear];
     // the bike's own speed (the ride card, the log); a car held back (braking, a wall, the kerb) holds the bike back too
     bikeSpeed = stepSpeed(bikeSpeed, w, grade, dt, rider());
@@ -266,7 +268,9 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     if (zeroNow && nos) brake = Math.max(brake ?? 0, 0.55); // (ends a burst still burning: no gas at 0 W)
     // (a held drift in a race: the extra lock past its start is mostly taken out, so the drift keeps its speed: ride.mjs driftSteer)
     let steer = manual.steer;
-    if (race && drift && !bike && (driftSide || carSpeed > 14) && carSpeed > 10) ({ steer, side: driftSide } = driftSteer(manual.steer ?? 0, driftSide));
+    // (an outing with its own line, the Hawk Hill ride: hands off, the line steers, as the race driver does in a race)
+    if (ride?.steer && settings.autoSteer && handsOff) { steer = ride.steer(car); steering = 'auto'; }
+    else if (race && drift && !bike && (driftSide || carSpeed > 14) && carSpeed > 10) ({ steer, side: driftSide } = driftSteer(manual.steer ?? 0, driftSide));
     else driftSide = 0;
     return { ...manual, steer, throttle, brake, boost: bike || zeroNow ? false : manual.boost };
   }

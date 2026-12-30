@@ -6,7 +6,7 @@ import { gameOn, loopState } from './state.mjs';
 const classes = (...on) => ({ contains: (c) => on.includes(c) });
 
 test('the ten-minute loop\'s clean screen, its results card and the note of one that ended early are quiet; other classes are not', () => {
-  assert.deepEqual([...QUIET_CLASSES], ['loop-hud', 'sticky-run-card', 'loop-again']);
+  assert.deepEqual([...QUIET_CLASSES], ['loop-hud', 'sticky-run-card', 'loop-again', 'hawk-ride']);
   assert.equal(isQuiet(classes('loop-again', 'sticky-shift')), true);
   assert.equal(isQuiet(classes('loop-hud')), true);
   assert.equal(isQuiet(classes('sticky-run-card')), true);

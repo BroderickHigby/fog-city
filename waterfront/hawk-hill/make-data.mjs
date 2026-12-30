@@ -23,6 +23,8 @@ const BOX = Object.freeze({ west: -122.545, east: -122.470, south: 37.808, north
 
 /** Where OpenStreetMap's west sidewalk has crossed the approach onto the west side (t, metres from the south tower). */
 const MERGE_T = -519;
+/** The footbridge over the plaza's lanes: its walk over the deck (m), and its ramps' steepest grade. */
+const FOOTBRIDGE = Object.freeze({ lift: 5.4, grade: 0.085 });
 /** The steepest the way comes off a deck. */
 const RAMP_GRADE = 0.07;
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -114,6 +116,19 @@ export function makeRoute(ways, dem) {
   for (let i = 1; i < line.length; i++) {
     if (onDeck[i] && !onDeck[i - 1]) for (let k = i - 1; k >= 0 && !onDeck[k]; k--) y[k] = Math.max(y[k], y[i] - RAMP_GRADE * (i - k) * 2);
     if (!onDeck[i] && onDeck[i - 1]) for (let k = i; k < line.length && !onDeck[k]; k++) y[k] = Math.max(y[k], y[i - 1] - RAMP_GRADE * (k - i + 1) * 2);
+  }
+  // the way onto the west sidewalk crosses the plaza's lanes on a footbridge (OpenStreetMap way 368049578: bridge, layer
+  // 1): over the lanes it stands FOOTBRIDGE.lift over the deck, with ramps at FOOTBRIDGE.grade down to the plaza and the
+  // sidewalk; the game's deck is solid there, and a way drawn on it ran through the traffic lanes (MacBook test, 420 m)
+  const over = line.map((p) => { const { t, c } = toBridge(p.x, p.z); return p.kind === KIND.sidewalk && t < MERGE_T && t >= DECK.south && c > SIDEWALK_C + 2.6 && c <= DECK.half + 1.5; });
+  const deckAt = (p) => modelHeight(toBridge(p.x, p.z).t) - DRAWN;
+  const tops = line.map((p, i) => over[i] ? deckAt(p) + FOOTBRIDGE.lift : -Infinity);
+  for (let i = 0; i < line.length; i++) if (over[i]) { y[i] = tops[i]; onDeck[i] = false; line[i].held = true; line[i].span = true; }
+  for (let i = 0; i < line.length; i++) {
+    if (over[i]) continue;
+    let top = -Infinity;
+    for (let k = 0; k < line.length; k++) if (over[k]) top = Math.max(top, tops[k] - FOOTBRIDGE.grade * Math.abs(i - k) * 2);
+    if (top > y[i]) { y[i] = top; onDeck[i] = false; line[i].held = true; line[i].span = true; }
   }
   const fixed = line.map((p, i) => onDeck[i] || p.held);
   for (let pass = 0; pass < 40; pass++) {

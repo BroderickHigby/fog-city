@@ -10,14 +10,17 @@ import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { createRide } from './ride.mjs';
 import { createHawkView, holeBox } from './view.js';
 import { GRID, WATER } from './grid.mjs';
-import { buildSummit, createSummitCrowd, PEOPLE_M } from './summit.js';
+import { buildSummit, createSummitCrowd, tunnelCut, PEOPLE_M, TOP } from './summit.js';
+import { createScrub } from './scrub.js';
 
 /** The scanned grass the Marin landforms use (CC0), for the ground up close. */
-const SCRUB = new URL('../art/land-scrub.webp', import.meta.url).href;
+const SCRUB = new URL('../art/land-scrub.webp', import.meta.url).href, ROCK = new URL('../art/land-rock.webp', import.meta.url).href;
 /** The data comes this near the bridge's south end (m)... */
 const LOAD_M = 1400;
 /** ...and the ride takes the bike over this near it, or this near its road (m). */
 const TAKE_M = 260, ON_M = 45;
+/** Where the ride starts (m along its line), and over how many of its 2 m points its height meets the city's ground. */
+const START_S = 104, HANDOFF_I = 40;
 
 export function attachHawkHill(ctx) {
   const { scene, params, act } = ctx;
@@ -36,24 +39,51 @@ export function attachHawkHill(ctx) {
     };
   }
 
+  /**
+   * The ride is its own road from START_S on: OpenStreetMap's line out of the Welcome Center runs into the city's
+   * concrete parapet at 97 m (MacBook test: stuck on the first curve), so the rider starts just past it, on the plaza
+   * road, and the ride's road, its walls and its height carry them from there. For its first HANDOFF_I points the road's
+   * height is the city's own ground, eased back into the survey's, so the two meet without a step (they disagreed by
+   * 0.7 to 1.3 m there).
+   */
+  function startOnOwnRoad(route, cityGround) {
+    const i0 = Math.round(START_S / 2), points = route.points.map((p) => p.slice());
+    for (let k = 0; k < HANDOFF_I; k++) {
+      const p = points[i0 + k], g = cityGround?.(p[0], p[1]);
+      if (!Number.isFinite(g) || Math.abs(g - p[2]) > 3) continue;
+      const w = k / HANDOFF_I, ease = w * w * (3 - 2 * w);
+      p[2] = g + (p[2] - g) * ease;
+    }
+    return { ...route, points, enter: Math.min(route.enter, i0), start: i0 };
+  }
+
   function load() {
     loading ??= Promise.all([
       import('./route.json').then((m) => m.default),
       fetch(CITY_ASSET_ROOT + 'hawk-hill/ground.bin').then((r) => { if (!r.ok) throw new Error(`ground.bin ${r.status}`); return r.arrayBuffer(); }),
       new T.TextureLoader().loadAsync(CITY_ASSET_ROOT + 'hawk-hill/cover.webp'),
       new T.TextureLoader().loadAsync(SCRUB).catch(() => null),
-    ]).then(([route, buffer, cover, detail]) => {
+      new T.TextureLoader().loadAsync(CITY_ASSET_ROOT + 'textures/surfaces/asphalt_albedo.webp').catch(() => null),
+      new T.TextureLoader().loadAsync(ROCK).catch(() => null),
+    ]).then(([route, buffer, cover, detail, asphalt, rock]) => {
+      if (asphalt) { asphalt.colorSpace = T.SRGBColorSpace; asphalt.wrapS = asphalt.wrapT = T.RepeatWrapping; asphalt.anisotropy = 8; }
+      if (rock) { rock.colorSpace = T.SRGBColorSpace; rock.wrapS = rock.wrapT = T.RepeatWrapping; rock.anisotropy = 8; }
       if (detail) { detail.colorSpace = T.SRGBColorSpace; detail.wrapS = detail.wrapT = T.RepeatWrapping; detail.anisotropy = 8; }
       cover.colorSpace = T.SRGBColorSpace;
       cover.anisotropy = 8;
       const heights = new Int16Array(buffer), groundAt = groundOf(heights);
+      route = startOnOwnRoad(route, ctx.ground);
       const ride = createRide(route);
-      const view = createHawkView({ heights, route, cover, groundAt, detail });
+      const view = createHawkView({ heights, route, cover, groundAt, detail, rock, asphalt, shape: tunnelCut(groundAt) });
       const summit = buildSummit({ route, groundAt });
       view.group.add(summit.mesh);
+      // (no scrub on the paths, the toilets, the rack or the parking lane at the top)
+      const keepOut = [...TOP.toilets.map(([x, z]) => [x, z, 6]), ...TOP.crossing.map(([x, z]) => [x, z, 4]), [...TOP.tunnel[0], 9], [...TOP.rack, 6], ...TOP.parking.map(([x, z]) => [x, z, 9])];
+      const scrub = createScrub({ route, groundAt, keepOut });
+      view.group.add(scrub.group);
       view.group.visible = false;
       scene.add(view.group);
-      kit = { route, ride, view, groundAt, summit, crowd: null, world: ride.world(ctx.world) };
+      kit = { route, ride, view, groundAt, summit, scrub, crowd: null, world: ride.world(ctx.world) };
       globalThis.__hawkHill = hook;
       return kit;
     }).catch((error) => { console.warn('[hawk hill]', error); loading = null; throw error; });
@@ -71,8 +101,11 @@ export function attachHawkHill(ctx) {
       const rideSurface = kit.ride.rideSurface(car);
       return rideSurface ? { world: kit.world, rideSurface } : null;
     },
-    draw(car, dt) { kit.view.update(car, 1); people(car, dt ?? 1 / 60); },
+    draw(car, dt) { kit.view.update(car, 1); kit.scrub.update(car); people(car, dt ?? 1 / 60); },
     back(car) { const p = kit.ride.at(car.x, car.z, car.y); return p && Math.abs(p.d) < ON_M ? kit.ride.back(car) : null; },
+    // a trainer rider on the ride (trainer/index.js drive): a road bike's own speed for the watts and the grade, and the
+    // ride's line steered for a rider hands off, from the Welcome Center to the top (MacBook test 2026-12-30)
+    trainer: { real: true, steer: (car) => kit.ride.steer(car) },
   };
   // the people at the top: made once a rider comes within PEOPLE_M of the finish, drawn only while that near
   let making = null;
@@ -89,6 +122,7 @@ export function attachHawkHill(ctx) {
     if (active === on) return;
     active = on;
     kit.view.group.visible = on;
+    document.body.classList.toggle('hawk-ride', on); // (loops/quiet.mjs: no missions or offers on the ride)
     hole(on);
     act.outing(on ? outing : null);
   }
@@ -117,7 +151,7 @@ export function attachHawkHill(ctx) {
   function go() {
     return load().then(() => {
       ctx.trainer?.setBike?.(true);
-      const p = kit.ride.point(0);
+      const p = kit.ride.point(START_S + 2);
       act.place({ x: p.x, z: p.z, heading: p.heading });
       return true;
     }).catch(() => false);
@@ -129,7 +163,7 @@ export function attachHawkHill(ctx) {
     info: () => {
       const land = scene.getObjectByName('atmosphere-landforms');
       return { loaded: Boolean(kit), active, hole: land?.material?.uniforms?.uLandHole?.value.toArray() ?? null, landMaterial: land?.material?.type ?? null,
-        ...(kit ? { length: kit.ride.length, enter: kit.ride.enter, view: kit.view.stats(), summit: kit.summit.triangles, crowd: kit.crowd?.info() ?? null } : {}) };
+        ...(kit ? { length: kit.ride.length, enter: kit.ride.enter, view: kit.view.stats(), summit: kit.summit.triangles, scrub: kit.scrub.count, scrubTriangles: kit.scrub.triangles(), crowd: kit.crowd?.info() ?? null } : {}) };
     },
     /** (QA) the Marin landforms shown or not, to see what each ground draws */
     landforms: (on) => { const land = scene.getObjectByName('atmosphere-landforms'); if (land) land.visible = on; return Boolean(land); },
@@ -145,6 +179,8 @@ export function attachHawkHill(ctx) {
       return true;
     },
     ride: () => kit?.ride ?? null,
+    /** (QA) show or hide one part of the drawn ride by its name (hawk-hill-scrub, hawk-hill summit people, ...) */
+    part(name, on) { const o = kit?.view.group.getObjectByName(name); if (o) o.visible = on; return Boolean(o); },
   };
   globalThis.__hawkHill = hook;
   return { stop() { clearInterval(timer); if (kit) { show(false); kit.view.dispose(); } } };

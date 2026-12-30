@@ -19,8 +19,15 @@ const DRAWN_T = [-840, 1730], DRAWN_C = 13.4;
 const LIFT = 0.1;
 const ORANGE = '#c0362c';
 /** The guardrail's weathered wood. */
+const PAINT = '#d9d6cc', YELLOW = '#d8a42b', DIRT = '#7a6c55';
+/** The bike lane's width, from the edge line to its stripe (m; photos of lower Conzelman). */
+const BIKE_LANE = 1.5;
+/** Where lower Conzelman's uphill bike lane runs: route points from the road's start to the McCullough junction. */
+const LANE_TO = [-8861.0, -4203.1];
 const TIMBER = '#5e4a36', TIMBER_TOP = '#6e5843', POST = '#4f3e2e';
 /** The photo's brightness on the ground, and the scan's mean (land-scrub.webp). */
+// (the survey's summer photo, dry and pale, toward the winter-and-spring green of the coastal scrub in photos from the
+//  top: Commons, 'Golden Gate Bridge seen from Hawk Hill', 2013, and 'View from Hawk Hill', 2015)
 const GROUND_TINT = .6, DETAIL_MEAN = .1075; // (linear)
 
 /** In a row of 0/1 flags: close gaps of up to `gap` and drop runs shorter than `least`. */
@@ -39,35 +46,78 @@ export function fillRuns(flags, gap, least) {
   return flags;
 }
 
+/** The road's symbols, white on clear, three cells: a rider on a bike, an arrow up the road, a bike with two chevrons
+ *  (the lane's symbol). Drawn once on a canvas; outside a page, nothing. */
+let markTex = null;
+function markTexture() {
+  if (markTex || typeof document === 'undefined') return markTex;
+  const c = document.createElement('canvas'); c.width = 384; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ecebe4'; g.strokeStyle = '#ecebe4'; g.lineCap = 'round'; g.lineJoin = 'round';
+  // (the texture's v runs up the road: the top of the canvas is the far end)
+  const bike = (cx, cy, s) => {
+    g.lineWidth = 7 * s;
+    for (const y of [cy + 34 * s, cy - 34 * s]) { g.beginPath(); g.ellipse(cx, y, 14 * s, 22 * s, 0, 0, Math.PI * 2); g.stroke(); }
+    g.beginPath(); g.moveTo(cx, cy + 34 * s); g.lineTo(cx, cy - 34 * s); g.stroke();
+    g.beginPath(); g.moveTo(cx - 14 * s, cy - 30 * s); g.lineTo(cx + 14 * s, cy - 30 * s); g.stroke();
+    g.beginPath(); g.arc(cx + 2 * s, cy + 2 * s, 9 * s, 0, Math.PI * 2); g.fill(); // the rider
+  };
+  bike(64, 140, 1.25);
+  // the arrow
+  g.beginPath(); g.moveTo(192, 30); g.lineTo(232, 100); g.lineTo(206, 100); g.lineTo(206, 230); g.lineTo(178, 230); g.lineTo(178, 100); g.lineTo(152, 100); g.closePath(); g.fill();
+  bike(320, 170, 1);
+  g.lineWidth = 9;
+  for (const y of [40, 78]) { g.beginPath(); g.moveTo(290, y + 22); g.lineTo(320, y); g.lineTo(350, y + 22); g.stroke(); }
+  markTex = new T.CanvasTexture(c); markTex.colorSpace = T.SRGBColorSpace; markTex.anisotropy = 8;
+  return markTex;
+}
+
 export const holeBox = () => [GRID.x0, GRID.z0, GRID.x0 + (GRID.nx - 1) * GRID.step, SOUTH];
 
 /**
  * heights: the Int16 grid of ground.bin (decimetres, WATER for the sea); route: route.json; cover: the photo's texture;
  * groundAt(x, z): the ground's height (m) or null over the sea. Returns { group, update(at), dispose(), stats() }.
  */
-export function createHawkView({ heights, route, cover, groundAt, detail = null }) {
+export function createHawkView({ heights, route, cover, groundAt, detail = null, rock = null, shape = null, asphalt = null }) {
   const { nx, nz, step: cell, x0, z0 } = GRID;
   const group = new T.Group();
   group.name = 'hawk-hill';
   // The photo is 3 m a pixel: up close the scanned grass and rock the Marin landforms use (art/land-scrub.webp, CC0)
   // breaks it up, at 9 m and 31 m, and the photo is taken down to the brightness of the city's own grass.
-  const groundMat = new T.MeshStandardMaterial({ map: cover, roughness: 1, metalness: 0, name: 'hawk-hill-ground', color: new T.Color(GROUND_TINT, GROUND_TINT, GROUND_TINT * .92) });
+  const groundMat = new T.MeshStandardMaterial({ map: cover, roughness: 1, metalness: 0, name: 'hawk-hill-ground', color: new T.Color(GROUND_TINT * .9, GROUND_TINT * 1.02, GROUND_TINT * .74) });
   if (detail) {
+    // Up close, the scans add the grass, scrub and stones (land-scrub), and on steep faces and road cuts sandstone
+    // (land-rock, sideways): each divided by its own mean (art/land-scans.md), so the photo keeps its colours.
     groundMat.onBeforeCompile = (shader) => {
       shader.uniforms.tHawkDetail = { value: detail };
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vHawkXZ;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHawkXZ = (modelMatrix * vec4(position, 1.0)).xz;');
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vHawkXZ;\nuniform sampler2D tHawkDetail;')
+      shader.uniforms.tHawkRock = { value: rock ?? detail };
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHawkW;\nvarying float vHawkUp;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHawkW = (modelMatrix * vec4(position, 1.0)).xyz;\nvHawkUp = normalize(mat3(modelMatrix) * normal).y;');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHawkW;\nvarying float vHawkUp;\nuniform sampler2D tHawkDetail;\nuniform sampler2D tHawkRock;')
         .replace('#include <map_fragment>', `#include <map_fragment>
         {
-          float near = 1.0 - smoothstep(60.0, 420.0, length(vHawkXZ - cameraPosition.xz));
-          vec3 d = (texture2D(tHawkDetail, vHawkXZ / 9.0).rgb + texture2D(tHawkDetail, vHawkXZ / 31.0).rgb) * ${(0.5 / DETAIL_MEAN).toFixed(3)};
-          diffuseColor.rgb *= mix(1.0, clamp(dot(d, vec3(.3, .59, .11)), 0.4, 1.7), 0.7 * near);
+          vec2 xz = vHawkW.xz;
+          float near = 1.0 - smoothstep(60.0, 420.0, length(xz - cameraPosition.xz));
+          vec3 d = (texture2D(tHawkDetail, xz / 9.0).rgb + texture2D(tHawkDetail, xz / 31.0).rgb) * ${(0.5 / DETAIL_MEAN).toFixed(3)};
+          float lum = clamp(dot(d, vec3(.3, .59, .11)), 0.4, 1.7);
+          vec3 tone = clamp(d / max(lum, .2), vec3(.6), vec3(1.5));       // the scan's own green and brown
+          diffuseColor.rgb *= mix(vec3(1.0), lum * mix(vec3(1.0), tone, .45), 0.75 * near);
+          // close by, the grain of the ground itself: stones, tufts and dirt at a 2.5 m tile, strongest within 40 m
+          float close = 1.0 - smoothstep(8.0, 45.0, length(vHawkW - cameraPosition));
+          vec3 f = texture2D(tHawkDetail, xz / 2.5).rgb * ${(1 / DETAIL_MEAN).toFixed(3)};
+          float fl = clamp(dot(f, vec3(.3, .59, .11)), 0.35, 1.9);
+          diffuseColor.rgb *= mix(1.0, fl, 0.6 * close);
+          ${rock ? `float steep = smoothstep(0.86, 0.66, vHawkUp);
+          vec2 side = vec2(xz.x + xz.y, vHawkW.y) / 7.0;
+          vec3 r = texture2D(tHawkRock, side).rgb / vec3(0.644, 0.362, 0.179);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * clamp(dot(r, vec3(.33)), .5, 1.6) * vec3(1.08, 1.0, .9), steep * (0.35 + 0.5 * near));` : ''}
         }`);
     };
-    groundMat.customProgramCacheKey = () => 'hawk-hill-ground';
+    groundMat.customProgramCacheKey = () => 'hawk-hill-ground' + (rock ? '-rock' : '');
   }
-  const h = (i, j) => { const v = heights[Math.min(nz - 1, j) * nx + Math.min(nx - 1, i)]; return v === WATER ? -3 : v / 10; };
+  const h0 = (i, j) => { const v = heights[Math.min(nz - 1, j) * nx + Math.min(nx - 1, i)]; return v === WATER ? -3 : v / 10; };
+  // (shape: the ground as drawn, moved where something stands in it, such as the tunnel's portal at the top)
+  const h = shape ? (i, j) => shape(x0 + Math.min(nx - 1, i) * cell, z0 + Math.min(nz - 1, j) * cell, h0(i, j)) : h0;
   const wet = (i, j) => heights[Math.min(nz - 1, j) * nx + Math.min(nx - 1, i)] === WATER;
   const W = (nx - 1) * cell, H = (nz - 1) * cell;
 
@@ -160,6 +210,10 @@ export function createHawkView({ heights, route, cover, groundAt, detail = null 
       quad(side(i, from, dy, hex), side(i, to, dy, hex), side(i + 1, from, dy, hex), side(i + 1, to, dy, hex));
     }
   };
+  const firstRoad = P.findIndex((p, i) => i > enter && p[4] === KIND.road);
+  let laneTo = summit, best = Infinity;
+  for (let i = enter; i < summit; i++) { const d = Math.hypot(P[i][0] - LANE_TO[0], P[i][1] - LANE_TO[1]); if (d < best) { best = d; laneTo = i; } }
+  const laneFrom = firstRoad, marks = [];
   const paint = { [KIND.road]: '#3b3d40', [KIND.path]: '#55524d', [KIND.sidewalk]: '#7d7a73' };
   for (let i = enter; i < summit; i++) {
     if (drawnByBridge(i) && drawnByBridge(i + 1)) continue;
@@ -168,10 +222,22 @@ export function createHawkView({ heights, route, cover, groundAt, detail = null 
     const a = vert(P[i][0] - Math.cos(hh) * hw, P[i][2] + LIFT, P[i][1] - Math.sin(hh) * hw, hex), b = vert(P[i][0] + Math.cos(hh) * hw, P[i][2] + LIFT, P[i][1] + Math.sin(hh) * hw, hex);
     const c = vert(P[i + 1][0] - Math.cos(hh2) * hw2, P[i + 1][2] + LIFT, P[i + 1][1] - Math.sin(hh2) * hw2, hex), d = vert(P[i + 1][0] + Math.cos(hh2) * hw2, P[i + 1][2] + LIFT, P[i + 1][1] + Math.sin(hh2) * hw2, hex);
     quad(a, b, c, d);
-    // the road's paint: a white line at each edge, a broken yellow one down the middle
+    // the road's paint, as on Conzelman Road (OpenStreetMap ways 1302287450, 1486414622-26 and 52721856): below the
+    // McCullough Road junction the road is one way down for cars, with a bike lane up on the rider's right; above it,
+    // two ways with a double yellow line and bike symbols in the lanes (sharrows)
     if (P[i][4] === KIND.road) {
-      for (const s of [-1, 1]) quad(side(i, s * (hw - .35), LIFT + .01, '#d9d6cc'), side(i, s * (hw - .2), LIFT + .01, '#d9d6cc'), side(i + 1, s * (hw2 - .35), LIFT + .01, '#d9d6cc'), side(i + 1, s * (hw2 - .2), LIFT + .01, '#d9d6cc'));
-      if (i % 6 < 3) quad(side(i, -.08, LIFT + .01, '#d8a42b'), side(i, .08, LIFT + .01, '#d8a42b'), side(i + 1, -.08, LIFT + .01, '#d8a42b'), side(i + 1, .08, LIFT + .01, '#d8a42b'));
+      const lane = i >= laneFrom && i < laneTo;
+      for (const s of [-1, 1]) quad(side(i, s * (hw - .35), LIFT + .01, PAINT), side(i, s * (hw - .2), LIFT + .01, PAINT), side(i + 1, s * (hw2 - .35), LIFT + .01, PAINT), side(i + 1, s * (hw2 - .2), LIFT + .01, PAINT));
+      if (lane) quad(side(i, hw - BIKE_LANE - .15, LIFT + .01, PAINT), side(i, hw - BIKE_LANE, LIFT + .01, PAINT), side(i + 1, hw2 - BIKE_LANE - .15, LIFT + .01, PAINT), side(i + 1, hw2 - BIKE_LANE, LIFT + .01, PAINT));
+      else for (const c of [-.17, .07]) quad(side(i, c, LIFT + .01, YELLOW), side(i, c + .1, LIFT + .01, YELLOW), side(i + 1, c, LIFT + .01, YELLOW), side(i + 1, c + .1, LIFT + .01, YELLOW));
+      // the dirt and gravel edge, down to the ground
+      for (const s of [-1, 1]) {
+        const edge = (k, d) => { const hh = heading(k), x = P[k][0] + Math.cos(hh) * d, z = P[k][1] + Math.sin(hh) * d, g = groundAt(x, z) ?? P[k][2] - 1; return vert(x, Math.max(P[k][2] - .8, Math.min(P[k][2] + LIFT - .04, g + .05)), z, DIRT); };
+        const k0 = s * (P[i][3] / 2), k1 = s * (P[i + 1][3] / 2);
+        quad(side(i, k0, LIFT - .01, DIRT), edge(i, k0 + s * 1.1), side(i + 1, k1, LIFT - .01, DIRT), edge(i + 1, k1 + s * 1.1));
+      }
+      if (lane && i % 30 === 0) marks.push({ i, d: hw - BIKE_LANE / 2 - .05, cell: 0 }, { i: i + 3, d: hw - BIKE_LANE / 2 - .05, cell: 1 });
+      if (!lane && i % 40 === 0) marks.push({ i, d: hw / 2 + .1, cell: 2 });
     }
   }
   // The viaduct north of the bridge (US 101 over the Fort Baker road): the sidewalk on its west edge, the highway's
@@ -255,15 +321,59 @@ export function createHawkView({ heights, route, cover, groundAt, detail = null 
   roadGeo.setAttribute('color', new T.Float32BufferAttribute(color, 3));
   roadGeo.setIndex(index);
   roadGeo.computeVertexNormals();
-  const road = new T.Mesh(roadGeo, new T.MeshStandardMaterial({ vertexColors: true, roughness: .92, metalness: 0, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
+  const roadMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: .92, metalness: 0, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  if (asphalt) {
+    // The city's asphalt scan (public/textures/surfaces, CC0) on the level faces, in metres, around its mean, so the
+    // paint and the dirt keep their colours and take its grain, cracks and wear; rougher where it is darker.
+    roadMat.onBeforeCompile = (shader) => {
+      shader.uniforms.tHawkAsphalt = { value: asphalt };
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHawkW;\nvarying float vHawkUp;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHawkW = (modelMatrix * vec4(position, 1.0)).xyz;\nvHawkUp = abs(normalize(mat3(modelMatrix) * normal).y);');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHawkW;\nvarying float vHawkUp;\nuniform sampler2D tHawkAsphalt;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+        float hawkGrain = 1.0;
+        if (vHawkUp > 0.8) {
+          vec3 a = texture2D(tHawkAsphalt, vHawkW.xz / 3.0).rgb / vec3(0.11198, 0.11036, 0.09824);
+          vec3 b = texture2D(tHawkAsphalt, vHawkW.xz / 23.0 + 0.37).rgb / vec3(0.11198, 0.11036, 0.09824);
+          vec3 g = mix(vec3(1.0), a * mix(vec3(1.0), b, 0.35), 0.85);
+          diffuseColor.rgb *= clamp(g, 0.35, 2.2);
+          hawkGrain = dot(g, vec3(.33));
+        }`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * mix(1.08, 0.86, clamp(hawkGrain - 0.6, 0.0, 1.0)), 0.5, 1.0);');
+    };
+    roadMat.customProgramCacheKey = () => 'hawk-hill-road';
+  }
+  const road = new T.Mesh(roadGeo, roadMat);
   road.name = 'hawk-hill-road';
   road.receiveShadow = true;
   road.matrixAutoUpdate = false;
   group.add(road);
+  const decals = marks.length ? roadMarks(marks) : null;
+  if (decals) group.add(decals);
+
+  /** The bike symbols and arrows painted on the road: quads of a small white-on-clear texture, flat on the asphalt. */
+  function roadMarks(list) {
+    const pos = [], uv = [], index = [];
+    for (const { i, d, cell } of list) {
+      const len = cell === 1 ? 1.4 : 1.8, wid = cell === 1 ? .55 : .9, k = pos.length / 3, u0 = cell / 3;
+      for (const [a, b, ua, va] of [[-wid / 2, 0, 0, 0], [wid / 2, 0, 1, 0], [-wid / 2, len, 0, 1], [wid / 2, len, 1, 1]]) {
+        pos.push(...offset(i, d + a, b, LIFT + .015)); uv.push(u0 + ua / 3, va);
+      }
+      index.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    const m = new T.Mesh(g, new T.MeshStandardMaterial({ map: markTexture(), alphaTest: .5, transparent: false, roughness: .8, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+    m.name = 'hawk-hill-road-marks'; m.matrixAutoUpdate = false;
+    return m;
+  }
 
   function dispose() {
     for (const c of chunks) c.mesh?.geometry.dispose();
-    roadGeo.dispose(); road.material.dispose(); groundMat.dispose();
+    roadGeo.dispose(); road.material.dispose(); groundMat.dispose(); decals?.geometry.dispose();
     group.removeFromParent();
   }
   const stats = () => ({ pieces: chunks.length, byStep: chunks.reduce((o, c) => ({ ...o, [c.step]: (o[c.step] ?? 0) + 1 }), {}),

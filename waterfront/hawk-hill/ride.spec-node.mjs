@@ -30,10 +30,18 @@ test('the line runs unbroken from the Welcome Center over the west sidewalk to t
 });
 
 test('on the deck the road is the bridge model\'s, and the climb is the real one', () => {
+  let lanes = 0;
   for (const p of P) {
     const b = toBridge(p[0], p[1]);
-    if (p[4] === KIND.sidewalk && b.t > DECK.south && b.t < DECK.north && Math.abs(b.c) < 13.4) assert.ok(Math.abs(p[2] - (modelHeight(b.t) - DRAWN)) < .2, `deck at ${b.t.toFixed(0)} m`);
+    if (!(p[4] === KIND.sidewalk && b.t > DECK.south && b.t < DECK.north && Math.abs(b.c) < 13.4)) continue;
+    const deck = modelHeight(b.t) - DRAWN;
+    // (over the plaza's lanes, east of the west sidewalk, the way is a footbridge: OpenStreetMap way 368049578, bridge,
+    //  layer 1; MacBook test 2026-12-30, the bike was in the traffic lanes at 420 m)
+    if (b.c > -8.6 && b.t < -519) { lanes++; assert.ok(p[2] - deck > 5, `over the lanes at ${b.t.toFixed(0)} m the way is a footbridge (${(p[2] - deck).toFixed(1)} m up)`); continue; }
+    if (p[2] - deck > .2) continue; // (the footbridge's ramp down onto the sidewalk)
+    assert.ok(Math.abs(p[2] - deck) < .2, `deck at ${b.t.toFixed(0)} m`);
   }
+  assert.ok(lanes > 10, `the footbridge crosses the lanes (${lanes} points)`);
   const top = P.at(-1)[2];
   // (USGS: the hill itself is about 281 m; the road ends below its top, by the old battery)
   assert.ok(top > 230 && top < 265, `the summit road is at ${top.toFixed(0)} m`);
@@ -67,6 +75,27 @@ test('a bike rides from the deck to the summit between the walls, and is put bac
   for (const s of [500, 2000, 3300, 5000, ride.length - 20]) {
     const p = ride.point(s), back = ride.back({ x: p.x + 1, z: p.z, y: p.y });
     assert.ok(ride.on(back), `put back on the road at ${s} m`);
+  }
+});
+
+test('a rider nobody steers rides the whole way on the ride\'s own line, slow and fast (a trainer hands off)', () => {
+  // (MacBook test 2026-12-30: with nobody steering, the bike hit the kerb on the first curve and stayed there)
+  const walls = ride.world(world), road = { wheels: Array(4).fill('pavement'), wheelDrag: null, drag: 0, grip: 1, soft: 0 }, level = () => 0;
+  for (const top of [4, 8, 12]) { // m/s: about 9, 18 and 27 mph, past the speeds a rider holds on the climb
+    const p0 = ride.point((route.enter + 3) * 2);
+    let car = { ...makeCar(p0.x, p0.z, p0.heading, p0.y), speed: top }, springs = restingSuspension(wheelSupports(car, level)), t = 0, far = 0, stuck = 0, worst = 0;
+    for (; t < 2400 && far < ride.length - 6; t += 1 / 60) {
+      const here = ride.at(car.x, car.z, car.y);
+      far = Math.max(far, here.s);
+      worst = Math.max(worst, Math.abs(here.d) - here.half);
+      stuck = car.speed < 0.5 ? stuck + 1 / 60 : 0;
+      assert.ok(stuck < 3, `it never stops (stopped at ${here.s.toFixed(0)} m at ${top} m/s)`);
+      const input = { throttle: car.speed > top ? 0 : 1, steer: ride.steer(car), brake: car.speed > top + 2 ? .5 : 0, actions: 0 };
+      const limits = carLimits(car, springs, road.wheels, 0, { manual: true });
+      ({ car, suspension: springs } = stepCarBody({ world: walls, car, input, contacts: [], suspension: springs, dimensions: BIKE_BODY, limits, roadFeel: road, tireHeight: level, dt: 1 / 60, player: true, rideSurface: ride.rideSurface(car) }));
+    }
+    assert.ok(far >= ride.length - 6, `at ${top} m/s it reached the summit (${far.toFixed(0)} of ${ride.length.toFixed(0)} m)`);
+    assert.ok(worst < 0.1, `at ${top} m/s it kept on the road (${worst.toFixed(2)} m past an edge at most)`);
   }
 });
 

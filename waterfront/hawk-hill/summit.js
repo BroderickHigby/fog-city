@@ -20,6 +20,8 @@ export const TOP = Object.freeze({
   rack: [-9301.6, -3479.2],
   bin: [-9307.8, -3496.5],
   benches: [[-9223.8, -3598.9], [-9163, -3622.3], [-9170, -3614.9]],
+  // the parking lane beside the last of the climb (way 135624924), along its middle
+  parking: [[-9285.5, -3517], [-9275.5, -3540], [-9265.5, -3559.5], [-9255, -3575.5], [-9243.5, -3588], [-9229, -3597.5]],
 });
 /** The people are drawn this near the finish (m), and cheer a rider this near it. */
 export const PEOPLE_M = 260, CHEER_M = 90;
@@ -41,17 +43,36 @@ function faces() {
   }
   /** A flat face upright across (u0..u1, y0..y1) at v along the facing. */
   function wall(cx, cz, yaw, u0, u1, y0, y1, v, hex) { const f = frame(cx, cz, yaw), at = (u, y) => vert(...f(u, y, v), hex); quad(at(u0, y0), at(u1, y0), at(u0, y1), at(u1, y1)); }
-  function mesh(name) {
+  function mesh(name, map = null, scale = 2) {
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new T.Float32BufferAttribute(color, 3));
     g.setIndex(index);
     g.computeVertexNormals();
-    const m = new T.Mesh(g, new T.MeshStandardMaterial({ vertexColors: true, roughness: .9, metalness: 0, side: T.DoubleSide }));
+    if (map) {
+      // (every quad has its own four corners, so a corner's normal is its face's: project the texture along it)
+      const n = g.attributes.normal, uv = new Float32Array(n.count * 2);
+      for (let k = 0; k < n.count; k++) {
+        const ax = Math.abs(n.getX(k)), ay = Math.abs(n.getY(k)), az = Math.abs(n.getZ(k)), x = pos[k * 3], y = pos[k * 3 + 1], z = pos[k * 3 + 2];
+        const [a, b] = ay > .7 ? [x, z] : ax > az ? [z, y] : [x, y];
+        uv[k * 2] = a / scale; uv[k * 2 + 1] = b / scale;
+      }
+      g.setAttribute('uv', new T.BufferAttribute(uv, 2));
+    }
+    const m = new T.Mesh(g, new T.MeshStandardMaterial({ vertexColors: true, map, roughness: .9, metalness: 0, side: T.DoubleSide }));
     m.name = name; m.matrixAutoUpdate = false; m.receiveShadow = true; m.castShadow = true;
     return m;
   }
   return { box, wall, quad, vert, mesh, count: () => index.length / 3 };
+}
+
+/** The ground cut back behind the tunnel's portal, so the hill does not fill its mouth: (x, z, y) → y. */
+export function tunnelCut(groundAt) {
+  const [a, b] = TOP.tunnel, yaw = Math.atan2(a[0] - b[0], -(a[1] - b[1])), floor = (groundAt(...a) ?? 248) - .5;
+  return (x, z, y) => {
+    const dx = x - a[0], dz = z - a[1], u = dx * Math.cos(yaw) + dz * Math.sin(yaw), v = dx * Math.sin(yaw) - dz * Math.cos(yaw);
+    return Math.abs(u) < 6.5 && v > -11 && v < 3 ? Math.min(y, floor) : y;
+  };
 }
 
 /** The still things at the top. route: route.json; groundAt(x, z) the ground's height or null. */
@@ -61,14 +82,22 @@ export function buildSummit({ route, groundAt }) {
   const yawTo = ([ax, az], [bx, bz]) => Math.atan2(bx - ax, -(bz - az));
   const [path0, , path2] = TOP.crossing, along = yawTo(path0, path2);
   // the two vault toilets either side of the path, doors on the path; walls sunk a metre for the slope
+  const B = faces(), signs = [];
   TOP.toilets.forEach(([x, z], k) => {
     const out = k === 0 ? 1 : -1, yaw = along + Math.PI / 2 * out; // facing away from the path
     const cx = x + Math.sin(yaw) * 1.5, cz = z - Math.cos(yaw) * 1.5, y0 = Math.min(gy(cx, cz), gy(x, z)) - 1;
-    F.box(cx, y0, cz, 2.6, 3.7, 2.6, yaw, TOILET, ROOF);
-    F.box(cx, y0 + 3.7, cz, 3.1, .12, 3.1, yaw, ROOF);                          // the roof, overhanging
-    F.box(cx, y0 + 3.6, cz, 3.0, .1, 3.0, yaw, ROOF);
-    F.wall(cx, cz, yaw, -.45, .45, y0 + 1, y0 + 3.05, -1.31, DOOR);             // the door, on the path
-    F.wall(cx, cz, yaw, -.18, .18, y0 + 3.2, y0 + 3.45, -1.32, '#e9e5d8');      // the sign over it
+    B.box(cx, y0, cz, 2.6, 3.7, 2.6, yaw, TOILET, ROOF);                       // split-face block walls
+    F.box(cx, y0, cz, 2.72, 1.18, 2.72, yaw, '#8d877b');                        // a concrete plinth round the foot
+    F.box(cx, y0 + 3.55, cz, 2.66, .14, 2.66, yaw, '#7c6f5f');                  // a band under the roof
+    F.box(cx, y0 + 3.69, cz, 3.2, .1, 3.2, yaw, '#3d3631');                     // the roof slab, overhanging, with a fascia
+    F.box(cx, y0 + 3.79, cz, 3.0, .16, 3.0, yaw, ROOF, '#55493f');
+    const back = (u, v) => [cx + Math.cos(yaw) * u + Math.sin(yaw) * v, cz + Math.sin(yaw) * u - Math.cos(yaw) * v];
+    F.box(...[back(.7, .8)[0], y0 + 3.9, back(.7, .8)[1]], .2, .9, .2, yaw, '#2d2d2d');   // the vault's vent stack
+    F.box(...[back(.7, .8)[0], y0 + 4.8, back(.7, .8)[1]], .3, .12, .3, yaw, '#2d2d2d');
+    F.wall(cx, cz, yaw, -.56, .56, y0 + 1, y0 + 3.17, -1.312, '#4c3a29');          // the door frame
+    F.wall(cx, cz, yaw, -.45, .45, y0 + 1.02, y0 + 3.05, -1.318, DOOR);           // the door, on the path
+    F.wall(cx, cz, yaw, .28, .36, y0 + 2.0, y0 + 2.08, -1.324, '#b9b4a6');        // its handle
+    signs.push({ cx, cz, yaw, y: y0 + 3.22, w: .5, h: .3, v: -1.33, cell: 0 });     // the restroom sign over it
   });
   F.box(...[TOP.bin[0], gy(...TOP.bin), TOP.bin[1]], .55, .95, .55, 0, '#3f4a3c');
   // the tunnel through the hill: a concrete portal facing the road, its dark mouth, and the bore going in
@@ -82,15 +111,17 @@ export function buildSummit({ route, groundAt }) {
     }
     F.box(...[f(0, 0, -.25)[0], y0 + 4.6, f(0, 0, -.25)[2]], 8.4, .35, .9, yaw, '#b5b0a4');
     for (const s of [-1, 1]) F.quad(F.vert(...f(s * 4, y0, 0), CONCRETE), F.vert(...f(s * 6.5, y0, 3.5), CONCRETE), F.vert(...f(s * 4, y0 + 4.6, 0), CONCRETE), F.vert(...f(s * 6.5, y0 + 1.4, 3.5), CONCRETE));
-    // the bore: dark walls going in, so the mouth reads as a way through and not a painted door
-    const deep = -14;
-    F.quad(F.vert(...f(-w, y0, 0), DARK), F.vert(...f(-w, y0, deep), DARK), F.vert(...f(-w, y0 + hgt, 0), DARK), F.vert(...f(-w, y0 + hgt, deep), DARK));
-    F.quad(F.vert(...f(w, y0, deep), DARK), F.vert(...f(w, y0, 0), DARK), F.vert(...f(w, y0 + hgt, deep), DARK), F.vert(...f(w, y0 + hgt, 0), DARK));
-    F.quad(F.vert(...f(-w, y0 + hgt, 0), '#141414'), F.vert(...f(-w, y0 + hgt, deep), '#141414'), F.vert(...f(w, y0 + hgt, 0), '#141414'), F.vert(...f(w, y0 + hgt, deep), '#141414'));
-    F.quad(F.vert(...f(-w, y0 + .02, 0), '#2a2925'), F.vert(...f(w, y0 + .02, 0), '#2a2925'), F.vert(...f(-w, y0 + .02, deep), '#2a2925'), F.vert(...f(w, y0 + .02, deep), '#2a2925'));
-    F.quad(F.vert(...f(-w, y0, deep), DARK), F.vert(...f(w, y0, deep), DARK), F.vert(...f(-w, y0 + hgt, deep), DARK), F.vert(...f(w, y0 + hgt, deep), DARK));
-    // (the hill's ground climbs through the bore a few metres in: a dark face just inside the mouth hides it)
-    F.quad(F.vert(...f(-w, y0, -.6), '#141311'), F.vert(...f(w, y0, -.6), '#141311'), F.vert(...f(-w, y0 + hgt, -.6), '#050505'), F.vert(...f(w, y0 + hgt, -.6), '#050505'));
+    signs.push({ cx: f(-3.3, 0, 3.2)[0], cz: f(-3.3, 0, 3.2)[2], yaw, y: gy(f(-3.3, 0, 3.2)[0], f(-3.3, 0, 3.2)[2]) + .9, w: 1.1, h: .7, v: 0, cell: 1, post: true });
+    for (const [u0, u1] of [[-4, -w], [w, 4]]) F.quad(F.vert(...f(u0, y0, .02), '#6f6a5f'), F.vert(...f(u1, y0, .02), '#6f6a5f'), F.vert(...f(u0, y0 + .9, .02), '#9a958a'), F.vert(...f(u1, y0 + .9, .02), '#9a958a'));
+    // the bore: concrete walls going in, lit at the mouth and black some metres in, so the mouth reads as a way
+    // through (the ground is cut back behind the portal: tunnelCut)
+    const deep = -6, LIT = '#5a564e', IN = '#070707';
+    const strip = (u0, y0a, u1, y1a, c0, c1) => F.quad(F.vert(...f(u0, y0a, 0), c0), F.vert(...f(u1, y1a, 0), c0), F.vert(...f(u0, y0a, deep), c1), F.vert(...f(u1, y1a, deep), c1));
+    strip(-w, y0, -w, y0 + hgt, LIT, IN);
+    strip(w, y0 + hgt, w, y0, LIT, IN);
+    strip(-w, y0 + hgt, w, y0 + hgt, '#3e3b35', IN);
+    strip(w, y0 + .03, -w, y0 + .03, '#4b4840', IN);
+    F.quad(F.vert(...f(-w, y0, deep), IN), F.vert(...f(w, y0, deep), IN), F.vert(...f(-w, y0 + hgt, deep), IN), F.vert(...f(w, y0 + hgt, deep), IN));
   }
   // the path from the crossing to the tunnel, and the zebra stripes on the road
   for (let k = 0; k < TOP.crossing.length - 1; k++) {
@@ -127,8 +158,73 @@ export function buildSummit({ route, groundAt }) {
     const [px, pz] = fence[k - 1], py = gy(px, pz);
     for (const hgt of [.45, .8]) F.quad(F.vert(px, py + hgt, pz, CABLE), F.vert(x, y0 + hgt, z, CABLE), F.vert(px, py + hgt + .025, pz, CABLE), F.vert(x, y0 + hgt + .025, z, CABLE));
   });
-  const mesh = F.mesh('hawk-hill-summit');
-  return { mesh, benches: benchSpots, triangles: F.count() };
+  for (const g of signs) if (g.post) for (const s of [-1, 1]) F.box(g.cx + Math.cos(g.yaw) * s * g.w * .4, gy(g.cx, g.cz), g.cz + Math.sin(g.yaw) * s * g.w * .4, .09, g.y - gy(g.cx, g.cz) + g.h, .09, g.yaw, '#4a3a2a');
+  const tex = textures();
+  const group = new T.Group();
+  group.name = 'hawk-hill-summit';
+  group.add(F.mesh('hawk-hill-summit', tex?.concrete, 1.6), B.mesh('hawk-hill-summit-block', tex?.block, 1.6));
+  if (tex) group.add(signMesh(signs, tex.signs, gy));
+  return { mesh: group, benches: benchSpots, triangles: F.count() + B.count() + signs.length * 2 };
+}
+
+/** The surfaces, drawn once (canvas): board-formed concrete, split-face block, and the signs (null outside a page). */
+let made = null;
+function textures() {
+  if (typeof document === 'undefined') return null;
+  if (made) return made;
+  const canvas = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); return c; };
+  const rand = (() => { let a = 1234567; return () => ((a = (a * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff); })();
+  const grain = (g, w, h, n, lo, hi) => { for (let k = 0; k < n; k++) { const v = lo + rand() * (hi - lo); g.fillStyle = `rgba(${v},${v},${v},.10)`; g.fillRect(rand() * w, rand() * h, 1 + rand() * 3, 1 + rand() * 3); } };
+  const wrap = (c, srgb = true) => { const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = T.SRGBColorSpace; return t; };
+  // (light greys round 0.9, so the faces keep their own colours and take the texture's grain)
+  const concrete = canvas(256, 256, (g, w, h) => {
+    g.fillStyle = '#e6e6e6'; g.fillRect(0, 0, w, h);
+    grain(g, w, h, 5000, 150, 255);
+    for (let y = 0; y < h; y += 32) { g.fillStyle = 'rgba(70,70,70,.22)'; g.fillRect(0, y, w, 2); g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, y + 2, w, 1); }
+    for (let k = 0; k < 14; k++) { const x = rand() * w, top = rand() * h; const grd = g.createLinearGradient(0, top, 0, top + 90); grd.addColorStop(0, 'rgba(60,55,45,.18)'); grd.addColorStop(1, 'rgba(60,55,45,0)'); g.fillStyle = grd; g.fillRect(x, top, 3 + rand() * 6, 90); }
+  });
+  const block = canvas(256, 256, (g, w, h) => {
+    g.fillStyle = '#9a9892'; g.fillRect(0, 0, w, h); // the mortar
+    for (let r = 0; r < 8; r++) for (let c = -1; c < 4; c++) {
+      const x = c * 64 + (r % 2) * 32, y = r * 32, v = 205 + rand() * 45;
+      g.fillStyle = `rgb(${v},${v - 4},${v - 10})`; g.fillRect(x + 2, y + 2, 60, 28);
+    }
+    grain(g, w, h, 7000, 120, 255);
+  });
+  const signs = canvas(512, 256, (g) => {
+    // cell 0: the restroom sign, brown with the two figures; cell 1: the park's brown sign at the tunnel
+    g.fillStyle = '#5b3a24'; g.fillRect(0, 0, 256, 256); g.strokeStyle = '#efe7d2'; g.lineWidth = 8; g.strokeRect(14, 14, 228, 228);
+    g.fillStyle = '#efe7d2';
+    const figure = (x, skirt) => { g.beginPath(); g.arc(x, 72, 18, 0, Math.PI * 2); g.fill(); if (skirt) { g.beginPath(); g.moveTo(x, 96); g.lineTo(x - 30, 170); g.lineTo(x + 30, 170); g.fill(); g.fillRect(x - 16, 170, 10, 42); g.fillRect(x + 6, 170, 10, 42); } else { g.fillRect(x - 20, 96, 40, 76); g.fillRect(x - 18, 170, 14, 44); g.fillRect(x + 4, 170, 14, 44); } };
+    figure(84, false); figure(172, true); g.fillRect(126, 60, 4, 150);
+    g.fillStyle = '#5b3a24'; g.fillRect(256, 0, 256, 256); g.strokeStyle = '#efe7d2'; g.lineWidth = 6; g.strokeRect(268, 12, 232, 232);
+    g.fillStyle = '#efe7d2'; g.textAlign = 'center'; g.font = 'bold 44px Georgia, serif'; g.fillText('HAWK HILL', 384, 92);
+    g.font = '26px Georgia, serif'; g.fillText('Battery 129', 384, 146); g.fillText('tunnel to the overlook', 384, 184);
+    g.fillRect(310, 112, 148, 3);
+  });
+  made = { concrete: wrap(concrete), block: wrap(block), signs: wrap(signs) };
+  return made;
+}
+
+/** The signs: each a board facing out from its wall (or on two posts), with its cell of the sign texture. */
+function signMesh(list, map, gy) {
+  const pos = [], uv = [], index = [];
+  for (const s of list) {
+    const f = (u, y) => [s.cx + Math.cos(s.yaw) * u + Math.sin(s.yaw) * s.v, y, s.cz + Math.sin(s.yaw) * u - Math.cos(s.yaw) * s.v];
+    const k = pos.length / 3, u0 = s.cell * .5;
+    for (const [u, y, a, b] of [[-s.w / 2, s.y, 0, 0], [s.w / 2, s.y, 1, 0], [-s.w / 2, s.y + s.h, 0, 1], [s.w / 2, s.y + s.h, 1, 1]]) {
+      pos.push(...f(u, y)); uv.push(u0 + (1 - a) * .5, b); // (seen from the front, the u runs the other way)
+    }
+    index.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  const m = new T.Mesh(g, new T.MeshStandardMaterial({ map, roughness: .7, side: T.DoubleSide }));
+  m.name = 'hawk-hill-signs'; m.matrixAutoUpdate = false;
+  return m;
 }
 
 function nearest(P, x, z) {
