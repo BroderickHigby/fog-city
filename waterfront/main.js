@@ -30,6 +30,9 @@ import { PAD, cardTakes, drivesOn, padBoost, padDrift, padDriftBrake, padHorn, p
 import { stepPickup } from './pickup-left.mjs';
 import { createDistrictName } from './district-name/index.js';
 import { makeMarinaFare } from './marina-fare.mjs';
+import { CALM, calmCruise } from './calm-ride.mjs';
+import { raceAutopilot } from './race/autopilot.mjs';
+import { PLAYER_DRIVE } from './race/tune.mjs';
 import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispatch.mjs';
 import { createFareClearways, kerbFree, boxDistance, UNPLANNED_STOP_M } from './fare-kerb.mjs';
 import { hailDwell, HAIL_DWELL } from './hail-dwell.mjs';
@@ -2653,11 +2656,12 @@ async function start() {
     parkTrip = makeMarinaFare({ dispatch, car: origin, viewer: car, sequence: meter.read().rides + 1, canLoad: canPlanLoad });
     if (parkTrip) holdStops(parkTrip.route, parkTrip.fare);
   }
-  function startParkRide() {
-    const trip = parkTrip;
+  /** `at`: 'marina' (the old loop's rider, reserved at the start by reserveParkRide) or 'crissy' (the calm ride, issue 911). */
+  function startParkRide({ at = 'marina' } = {}) {
+    const trip = at === 'marina' ? parkTrip : null;
     parkTrip = null;
     if (mode !== 'driver' || !canRequestRider() || race.locked() || multiplayer?.racing()) return false;
-    return bookTrip(trip ?? makeMarinaFare({ dispatch, car, sequence: meter.read().rides + 1, canLoad: canPlanLoad }), true);
+    return bookTrip(trip ?? makeMarinaFare({ dispatch, car, sequence: meter.read().rides + 1, canLoad: canPlanLoad, at }), true);
   }
   function holdStops(path, job) {
     fareKerb.book(path, job);
@@ -3373,6 +3377,14 @@ async function start() {
     const raceAuto = race.autopilot();
     // (a trainer rider's race: the legs set the top speed against the field and, with nobody steering, the race steers: waterfront/trainer)
     const trainerRace = (at) => { if (!trainer.connected()) return null; const r = race.trainerRace?.(at); return r && { pace: r.pace, after: Boolean(r.after), steer: (cruise, o) => r.steer(at, cruise, o) }; };
+    // (the calm ride, calm-ride.mjs: with nobody steering, the game steers along the ride's route at an easy pace and stops at the passenger and the drop)
+    const trainerFare = (at) => {
+      const stop = trainer.connected() && fare?.calm ? fareTarget(fare) : null;
+      if (!stop) return null;
+      const near = navigation.nearest(at.x, at.z, pos.s);
+      if (near.dist > CALM.offRoute) return null;
+      return { pace: 1, after: true, steer: (cruise) => raceAutopilot(navigation, at, near, { ...PLAYER_DRIVE, cruise: calmCruise(cruise, stop.s - near.s), drift: false, boost: false, pips: 0, firing: false, drifting: false }) };
+    };
     // Playground counts after the driving frame. Keep sampling every input, but
     // park the car and leave boost and drift alone until the trial clock starts.
     const trialHeld = mode === 'driver' && globalThis.__fogPlayground?.holdsTrialStart?.();
@@ -3383,7 +3395,7 @@ async function start() {
         : raceAuto ? (pos.s > raceAuto.stopAt ? {throttle:0,steer:0,brake:1,actions:0} : raceAuto.drive?.(car, pos)
           ?? tourInput(navigation, car, pos, null, raceAuto.cruise, navigation.lane(pos.s) + (navigation.street(pos.s).oneway ? 1.8 : 0)))
           : mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane)
-            : riding?.tram ? manual : trainer.drive(manual, car, DT, { allowed: !$('options').hidden ? false : true, race: trainerRace(car), nos: race.nos().firing,
+            : riding?.tram ? manual : trainer.drive(manual, car, DT, { allowed: !$('options').hidden ? false : true, race: trainerFare(car) ?? trainerRace(car), nos: race.nos().firing,
               drift: !trialHeld && (touchDriving ? touch.has('drift') : foot(' ') || padDrift(pad, { quiet: padInMenu }) > .5) });
     const tryingToDrive = mode === 'tour' && !walking.player && !handlingDoor && !standStill
       && !waitingFor && cruise > 1.5 && Math.abs(input.throttle) > .3 && input.brake < .05;

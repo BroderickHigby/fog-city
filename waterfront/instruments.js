@@ -127,7 +127,7 @@ export function createInstruments(outbound, geography) {
       const boarding = pickup && ['approaching','boarding'].includes(riderState);
       const close = distance < (fare.manual ? 8 : 5);
       note = pickup ? (boarding ? 'Passenger boarding · stay stopped'
-        : close ? 'Stop beside the rider' : fare.parkRide ? marinaPickup : '')
+        : close ? 'Stop beside the rider' : fare.calm ? 'Pick up at ' + fare.pickup.label : fare.parkRide ? marinaPickup : '')
         : 'Drop off passenger · '+Math.ceil(fare.left)+' s';
       dir = boarding ? 'Passenger boarding' : close ? 'Hold the brake' : (pickup ? 'Pickup' : 'Drop-off') + ' · ' + formatDistance(distance);
       arrow = close ? '●' : mapArrow(turn);

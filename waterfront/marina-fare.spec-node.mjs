@@ -9,7 +9,7 @@ import { createNeighborhoodCurbs } from './neighborhood-curbs.mjs';
 import { createParked } from './parked.mjs';
 import { districtLookup, planKerb } from './street-life/plan.mjs';
 import { createCityDispatch } from './city-dispatch.mjs';
-import { makeMarinaFare, PRESIDIO_DROP, PRESIDIO_PACE } from './marina-fare.mjs';
+import { makeMarinaFare, CRISSY_PICKUP, PRESIDIO_DROP, PRESIDIO_PACE } from './marina-fare.mjs';
 import { clearFareStop, spawnCab, advanceCab, DT, fareTarget, tourInput, updateFare } from './journey.mjs';
 import { stepCurb, wheelSupports, restingSuspension } from './suspension.mjs';
 import { quoteRide } from './taximeter.mjs';
@@ -62,6 +62,28 @@ test('the pickup stays ahead on Marina Blvd and the ride follows joined streets 
     }
     previous = dir;
   }
+});
+
+test('the calm ride (issue 911): the passenger waits on Mason St at Crissy Field and rides to Fort Point in the Presidio', () => {
+  const { route, fare } = makeMarinaFare({ ...request, at: 'crissy' });
+  const { pickup, drop } = fare;
+  assert.equal(route.street(pickup.s).name, 'Mason St');
+  assert.ok(Math.hypot(pickup.x - CRISSY_PICKUP.x, pickup.z - CRISSY_PICKUP.z) < CRISSY_PICKUP.within + 60, `${pickup.x}, ${pickup.z}`);
+  assert.equal(pickup.label, 'Crissy Field');
+  assert.equal(fare.calm, true);
+  const from = route.nearest(car.x, car.z).s;
+  // (from the opening race's line: a short drive to the passenger, then a calm few minutes to Fort Point)
+  assert.ok(pickup.s - from > 1500 && pickup.s - from < 2100, String(pickup.s - from));
+  assert.ok(drop.s - pickup.s > 2000 && drop.s - pickup.s < 3000, String(drop.s - pickup.s));
+  assert.equal(route.street(drop.s).name, 'Marine Dr');
+  assert.equal(districtLookup(file('districts'))(drop.x, drop.z), 'Presidio');
+  assert.equal(drop.label, PRESIDIO_DROP.label);
+  assert(canLoad(pickup) && pickup.side === 1);
+  assert.deepEqual(makeMarinaFare({ ...request, at: 'crissy' }).fare, fare);
+  // (the old loop's ride, without the option, is as it was)
+  const old = makeMarinaFare(request).fare;
+  assert.equal(old.pickup.label, 'Marina Boulevard');
+  assert.equal(old.calm, undefined);
 });
 
 test('a late finish or a parked row still gets a forward stop, never a blocked or wrong-way booking', () => {
