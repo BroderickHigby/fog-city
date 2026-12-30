@@ -9,6 +9,17 @@ import { END, createEndChoice } from './choice.mjs';
  * parent: where the choice stands on its own. riding(): a trainer rider is on (the lit one starts by itself while the legs keep
  * going: END.rideS). hold(): the count waits (a menu is open, the rider stopped pedalling). padOn(): a controller is in hand.
  */
+/**
+ * Where the choice's box stands: in the result card (`inCard`), above the card's own buttons ("Back to the shift" and a rival's
+ * rematch stay below it); else on its own in `home`, class "alone". Only the card is searched for those buttons: on its own the
+ * box stays out of the hidden card, which `home` also holds (after the opening race it went in there and never showed, 833).
+ */
+export function placeChoice(box, home, { inCard = false } = {}) {
+  const below = inCard ? home?.querySelector?.('#race-actions') ?? null : null;
+  if (below ? box.nextElementSibling !== below : box.parentElement !== home) { if (below) below.before(box); else home?.append(box); }
+  box.classList.toggle('alone', !inCard);
+}
+
 export function attachRaceEnd({ parent, riding = () => false, hold = () => false, padOn = () => false, doc = document } = {}) {
   const choice = createEndChoice();
   let spec = null, box = null, drawn = '';
@@ -23,11 +34,8 @@ export function attachRaceEnd({ parent, riding = () => false, hold = () => false
       box.setAttribute('role', 'group');
       box.setAttribute('aria-label', 'After the race');
     }
-    const home = spec.into && !spec.into.hidden ? spec.into : parent;
-    // (in the result card: above its own buttons, "Back to the shift" and a rival's rematch, which stay below)
-    const below = home?.querySelector?.('#race-actions');
-    if (below ? box.nextElementSibling !== below : box.parentElement !== home) { if (below) below.before(box); else home?.append(box); }
-    box.classList.toggle('alone', home === parent);
+    const inCard = Boolean(spec.into && !spec.into.hidden);
+    placeChoice(box, inCard ? spec.into : parent, { inCard });
     const lit = choice.lit(), left = choice.left(), pad = padOn();
     const text = spec.key + '|' + lit + '|' + (left === null ? '' : Math.ceil(left)) + '|' + pad;
     if (text === drawn) return;
