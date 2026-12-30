@@ -3,7 +3,7 @@
 // - FLOODLIT: the landmarks lit at night in the real city, by the mesh names their models carry
 //   (public/models/*.glb). A floodlight is a second, additive draw of the landmark's own mesh: a
 //   warm wash strongest at the foot (lights stand on the ground and aim up), no real-time light.
-// - lampPlan(roads): the city's street lamps (roads.json), with the street's height from its end nodes.
+// - lampList(roads): the city's street lamps (roads.json), with the street's height from its end nodes.
 //   They stand where the sim puts lamp props (src/sim/props.ts lampProps: the same spots, in the same order), and
 //   the posts a player sees and hits (waterfront/city-lamps/) stand under these lights.
 // - cellKey / LAMP_CELL: lamps are grouped in square cells so far cells cost no draw.
@@ -11,6 +11,7 @@
 
 import { nodeClearance, pointAt, polylineLength, roadHalfWidth } from '../../src/render/roads.ts';
 import { rand01 } from '../../src/render/hash.ts';
+import { numberGrid, squareOf } from '../../src/sim/number-grid.ts';
 import { fixed } from '../fixed.mjs';
 
 /** Floodlit landmarks: model root node, meshes to light, colour (display hex), strength, falloff. */
@@ -58,6 +59,8 @@ export const FLOODLIT = Object.freeze([
 export const UNLIT_KINDS = Object.freeze(['freeway', 'ramp', 'alley']);
 export const SPACING = 34;
 export const LAMP_CELL = 400;
+/** The squares in which a lamp near a point is looked for. */
+const SQUARE_M = 64;
 /** The lens over the road at the post, and how far it reaches over the road from the post (the cobra-head model), metres. */
 export const LAMP_HEIGHT = 7.25;
 export const LAMP_REACH = 1.76;
@@ -65,45 +68,119 @@ export const LAMP_REACH = 1.76;
 export const cellKey = (x, z) => `${Math.floor(x / LAMP_CELL)},${Math.floor(z / LAMP_CELL)}`;
 
 const plans = new WeakMap();
-/**
- * Every street lamp: [{ x, y, z, cell, edge, i, ... }] with (x, z) the post at the curb, y the street height there
- * (linear between the edge's end nodes along its length), (nx, nz) from the road to the post and (gx, gz) the grade.
- * `edge` (its place in roads.edges) and `i` name the lamp, `n` is its place in the list. One list per road graph, shared by every reader: a lamp with
- * no post (`post` false) or knocked over (`out`) is marked on it by city-lamps/.
- */
-export function lampPlan(roads) {
-  let lamps = plans.get(roads);
-  if (!lamps) plans.set(roads, (lamps = planLamps(roads)));
-  return lamps;
+/** The city's street lamps (LampList below): one list per road graph, shared by every reader. */
+export function lampList(roads) {
+  let list = plans.get(roads);
+  if (!list) plans.set(roads, (list = new LampList(roads)));
+  return list;
+}
+/** All of them as objects: for tests and tools. (The city's 51,600 take 8 MB, and the game needs the few that are near.) */
+export const lampPlan = (roads) => lampList(roads).all();
+
+// (lengths rounded to hundredths and slopes rounded to four digits: whole numbers hold them without loss, and -0 has one of its own)
+const MINUS_ZERO = -(2 ** 31);
+const whole = (v, unit) => (Object.is(v, -0) ? MINUS_ZERO : Math.round(v * unit));
+const given = (n, unit) => (n === MINUS_ZERO ? -0 : n / unit);
+
+/** How many lamps stand on each street. */
+function lampCounts(edges, nodes, clearance) {
+  const counts = new Uint16Array(edges.length);
+  for (let ei = 0; ei < edges.length; ei++) {
+    const e = edges[ei];
+    if (UNLIT_KINDS.includes(e.kind) || !e.points || e.points.length < 2) continue;
+    if (!Number.isFinite(nodes.get(e.a)?.y) || !Number.isFinite(nodes.get(e.b)?.y)) continue;
+    const s0 = (clearance.get(e.a) ?? 0) + 3, s1 = polylineLength(e.points) - (clearance.get(e.b) ?? 0) - 3;
+    if (s1 > s0) counts[ei] = Math.max(1, Math.floor((s1 - s0) / SPACING) + 1);
+  }
+  return counts;
 }
 
-function planLamps(roads) {
+/** The lamps as columns, street by street, and which of them stand in each square cell. */
+function lampRows({ nodes: list, edges }) {
   const nodes = new Map();
-  for (const n of Array.isArray(roads.nodes) ? roads.nodes : Object.values(roads.nodes)) nodes.set(n.id, n);
-  const lamps = [], clearance = nodeClearance(roads);
-  const keys = new Map(), keyOf = (x, z) => { const k = cellKey(x, z); return keys.get(k) ?? (keys.set(k, k), k); }; // (one string a cell, not one a lamp)
-  for (let ei = 0; ei < roads.edges.length; ei++) {
-    const e = roads.edges[ei];
-    if (UNLIT_KINDS.includes(e.kind) || !e.points || e.points.length < 2) continue;
-    const a = nodes.get(e.a), b = nodes.get(e.b);
-    if (!a || !b || !Number.isFinite(a.y) || !Number.isFinite(b.y)) continue;
-    const total = polylineLength(e.points);
+  for (const n of Array.isArray(list) ? list : Object.values(list)) nodes.set(n.id, n);
+  const clearance = nodeClearance({ nodes: list, edges }), counts = lampCounts(edges, nodes, clearance), count = counts.reduce((a, n) => a + n, 0);
+  const rows = { count, xs: new Int32Array(count), ys: new Int32Array(count), zs: new Int32Array(count), gxs: new Int32Array(count), gzs: new Int32Array(count),
+    nxs: new Float64Array(count), nzs: new Float64Array(count), edges: edges.length > 65536 ? new Uint32Array(count) : new Uint16Array(count), places: new Uint16Array(count),
+    cellOf: new Uint16Array(count), keys: [], starts: null, items: new Uint32Array(count) };
+  const cells = new Map(); // (a cell's two numbers in one -> its place in `keys`: one string a cell, not one a lamp)
+  for (let ei = 0, at = 0; ei < edges.length; ei++) {
+    const n = counts[ei];
+    if (!n) continue;
+    const e = edges[ei], a = nodes.get(e.a), b = nodes.get(e.b), total = polylineLength(e.points);
     const s0 = (clearance.get(e.a) ?? 0) + 3, s1 = total - (clearance.get(e.b) ?? 0) - 3;
-    if (s1 <= s0) continue;
-    const off = roadHalfWidth(e) + 0.7;
-    const n = Math.max(1, Math.floor((s1 - s0) / SPACING) + 1), step = n > 1 ? (s1 - s0) / (n - 1) : 0;
+    const off = roadHalfWidth(e) + 0.7, step = n > 1 ? (s1 - s0) / (n - 1) : 0;
     const first = rand01(e.id) < 0.5 ? 0 : 1;
     // grade along the street (dy per metre), so a pool lies on a hill street, not through it
     const grade = (b.y - a.y) / total;
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < n; i++, at++) {
       const s = n > 1 ? s0 + i * step : (s0 + s1) / 2, p = pointAt(e.points, s);
       const side = (i + first) % 2 === 0 ? 1 : -1, nx = -p.dz * side, nz = p.dx * side;
-      const x = p.x + nx * off, z = p.z + nz * off;
-      lamps.push({ x: fixed(x, 2), y: fixed(a.y + grade * s, 2), z: fixed(z, 2), cell: keyOf(x, z),
-        gx: fixed(p.dx * grade, 4), gz: fixed(p.dz * grade, 4), nx, nz, edge: ei, i, n: lamps.length, post: undefined, out: false });
+      const x = p.x + nx * off, z = p.z + nz * off, square = Math.floor(x / LAMP_CELL) * 65536 + Math.floor(z / LAMP_CELL);
+      let cell = cells.get(square);
+      if (cell === undefined) { cells.set(square, (cell = rows.keys.length)); rows.keys.push(cellKey(x, z)); }
+      rows.xs[at] = whole(fixed(x, 2), 100); rows.ys[at] = whole(fixed(a.y + grade * s, 2), 100); rows.zs[at] = whole(fixed(z, 2), 100);
+      rows.gxs[at] = whole(fixed(p.dx * grade, 4), 1e4); rows.gzs[at] = whole(fixed(p.dz * grade, 4), 1e4);
+      rows.nxs[at] = nx; rows.nzs[at] = nz; rows.edges[at] = ei; rows.places[at] = i; rows.cellOf[at] = cell;
     }
   }
-  return lamps;
+  rows.starts = new Uint32Array(rows.keys.length + 1);
+  for (let n = 0; n < count; n++) rows.starts[rows.cellOf[n] + 1]++;
+  for (let c = 0; c < rows.keys.length; c++) rows.starts[c + 1] += rows.starts[c];
+  for (let n = 0, next = rows.starts.slice(); n < count; n++) rows.items[next[rows.cellOf[n]]++] = n;
+  return rows;
+}
+
+/**
+ * The street lamps of a road graph. Lamp n (0 to count - 1) is { x, y, z, cell, edge, i, ... } with (x, z) the post at the curb, y the
+ * street height there (linear between the edge's end nodes along its length), (nx, nz) from the road to the post and (gx, gz) the grade.
+ * `edge` (its place in roads.edges) and `i` name the lamp, `n` is its place in the list.
+ * They are columns of numbers here, and `at(n)` makes a lamp an object the first time somebody asks for it. It stays that object: a lamp
+ * with no post (`post` false) or knocked over (`out`) is marked on it by city-lamps/. Who only looks where it stands takes x(n), y(n) and z(n).
+ */
+export class LampList {
+  #rows; #made = new Map(); #cells; #squares = null; #all = null;
+  constructor(roads) {
+    this.#rows = lampRows(roads);
+    this.#cells = new Map(this.#rows.keys.map((key, c) => [key, c]));
+    this.count = this.#rows.count;
+    /** The names of the cells (cellKey), in the order in which the list comes to them. */
+    this.cells = this.#rows.keys;
+  }
+  x(n) { return given(this.#rows.xs[n], 100); }
+  y(n) { return given(this.#rows.ys[n], 100); }
+  z(n) { return given(this.#rows.zs[n], 100); }
+  edge(n) { return this.#rows.edges[n]; }
+  at(n) {
+    let l = this.#made.get(n);
+    if (!l) this.#made.set(n, (l = this.read(n, {})));
+    return l;
+  }
+  /** Lamp n if somebody has asked for it before: nothing has happened to any other. */
+  known(n) { return this.#made.get(n); }
+  /** Lamp n written into an object of the caller's, which is no lamp of the list. */
+  read(n, l) {
+    const r = this.#rows;
+    l.x = given(r.xs[n], 100); l.y = given(r.ys[n], 100); l.z = given(r.zs[n], 100); l.cell = r.keys[r.cellOf[n]];
+    l.gx = given(r.gxs[n], 1e4); l.gz = given(r.gzs[n], 1e4); l.nx = r.nxs[n]; l.nz = r.nzs[n]; l.edge = r.edges[n]; l.i = r.places[n]; l.n = n;
+    l.post = undefined; l.out = false;
+    return l;
+  }
+  /** The lamps that somebody has asked for. */
+  made() { return this.#made.values(); }
+  /** The numbers of the lamps in cell c, in the order of the list. */
+  inCell(c) { const { items, starts } = this.#rows; return items.subarray(starts[c], starts[c + 1]); }
+  /** The lamps of a cell by its name, as a Map of the cells would give them. */
+  get(key) { const c = this.#cells.get(key); return c === undefined ? undefined : Array.from(this.inCell(c), (n) => this.at(n)); }
+  /** Which lamps stand in which square of SQUARE_M (number-grid.ts). */
+  get squares() { return (this.#squares ??= numberGrid(this.count, SQUARE_M, (n, out) => { out[0] = out[2] = this.x(n); out[1] = out[3] = this.z(n); })); }
+  /** The numbers of the lamps in the squares that reach a box of r m round a point: west to east, north to south, in the order of the list. */
+  *around(x, z, r) {
+    const grid = this.squares, { starts, items } = grid;
+    for (let i = Math.floor((x - r) / SQUARE_M); i <= Math.floor((x + r) / SQUARE_M); i++) for (let j = Math.floor((z - r) / SQUARE_M); j <= Math.floor((z + r) / SQUARE_M); j++)
+      for (let s = squareOf(grid, i, j), k = starts[s]; k < starts[s + 1]; k++) yield items[k];
+  }
+  all() { return (this.#all ??= Array.from({ length: this.count }, (_, n) => this.at(n))); }
 }
 
 /** Light level from the shared night uniform: off by day, partly on in fog, near full at dusk, full at night. */

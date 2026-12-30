@@ -14,7 +14,7 @@
 // real trees are given, they replace the road-graph trees (the renderer draws them instead).
 
 import type { World } from "./world.ts";
-import { cellKey } from "./world.ts";
+import { numberGrid, squareOf, type NumberGrid } from "./number-grid.ts";
 
 export type PropKind = "tree" | "lamp" | "hydrant" | "sign" | "signal" | "bin" | "fence" | "newsbox";
 
@@ -77,15 +77,33 @@ export interface StreetDetailFiles {
   signs?: { corners?: ReadonlyArray<{ id: string; x: number; z: number }>; curb?: ReadonlyArray<{ id: string; x: number; z: number }> } | null;
 }
 
+/** Calls `add` for every tree, signal pole, stop sign and sign post of World detail, in the order of the files. A tree has its number, everything else its id. */
+function* eachDetail(files: StreetDetailFiles, add: (name: string | number, kind: PropKind, x: number, z: number, height?: number) => void): Generator<void, void, void> {
+  let n = 0;
+  for (const t of files.trees?.trees ?? []) {
+    add(t[0], "tree", t[1], t[2], t[4]);
+    if (++n % STEP_PROPS === 0) yield;
+  }
+  for (const [places, kind] of [[files.furniture?.signals, "signal"], [files.furniture?.stopSigns, "sign"], [files.signs?.corners, "sign"], [files.signs?.curb, "sign"]] as const) {
+    for (const p of places ?? []) {
+      add(p.id, kind, p.x, p.z);
+      if (++n % STEP_PROPS === 0) yield;
+    }
+  }
+}
+
 /** World detail's trees, signal poles, stop signs and sign posts as props, with their own ids (set them as `world.props`). */
 export function propsFromStreetDetail(files: StreetDetailFiles): PropPlacement[] {
   const out: PropPlacement[] = [];
-  for (const [id, x, z, , h] of files.trees?.trees ?? []) out.push({ id: `tree:${id}`, kind: "tree", x, z, height: h });
-  for (const p of files.furniture?.signals ?? []) out.push({ id: p.id, kind: "signal", x: p.x, z: p.z });
-  for (const p of files.furniture?.stopSigns ?? []) out.push({ id: p.id, kind: "sign", x: p.x, z: p.z });
-  for (const p of files.signs?.corners ?? []) out.push({ id: p.id, kind: "sign", x: p.x, z: p.z });
-  for (const p of files.signs?.curb ?? []) out.push({ id: p.id, kind: "sign", x: p.x, z: p.z });
+  whole(eachDetail(files, (name, kind, x, z, height) => out.push(kind === "tree" ? { id: idOf(name), kind, x, z, height: height! } : { id: idOf(name), kind, x, z })));
   return out;
+}
+
+/** The same props for a whole city: packed and in order, so that the index takes them as they are. In steps, for a page whose game runs meanwhile. */
+export function* packedPropsSteps(files: StreetDetailFiles): Generator<void, PropRows, void> {
+  const found = new Found();
+  yield* eachDetail(files, (name, kind, x, z, height) => found.place(name, kind, x, z, height));
+  return yield* found.inOrder();
 }
 
 /** A street tree's size class from its 0..1 variation (the renderer draws it at scale 0.75 + 0.55 v). */
@@ -248,15 +266,187 @@ export function treeProps(edges: readonly RawEdge[], clearance: ReadonlyMap<stri
 
 // ---------------------------------------------------------------- the index
 
-export interface PropIndex {
-  /** Every prop, in a fixed order (by id). */
-  list: readonly Prop[];
-  byId: ReadonlyMap<string, Prop>;
-  /** Prop indices by cell (PROP_CELL_M). */
-  cells: ReadonlyMap<number, readonly number[]>;
+/** What a prop is without its id and its place. The city's 118,000 props are of some 300 sorts: one for each height of a tree, a few for signs and poles. */
+type PropSort = Readonly<Omit<Prop, "id" | "x" | "z">>;
+
+/**
+ * Props as columns, in the order of their ids (which of two with one id comes first is the order in which they were given).
+ * As objects, once as placements and once as props, with a Map over the ids and one over the squares, the city's held 31 MB.
+ */
+export interface PropRows {
+  /** A tree of the inventory stands here as its number ("tree:<number>"), everything else with its whole id. */
+  readonly names: ReadonlyArray<string | number>;
+  readonly xs: Float64Array;
+  readonly zs: Float64Array;
+  /** Which of `sorts` each one is. */
+  readonly sort: Uint16Array | Uint32Array;
+  readonly sorts: readonly PropSort[];
 }
 
-export const PROP_CELL_M = 16;
+const idOf = (name: string | number): string => (typeof name === "number" ? `tree:${name}` : name);
+
+const isRows = (props: readonly PropPlacement[] | PropRows): props is PropRows => !Array.isArray(props);
+
+/** Props read, put in order or packed between two pauses. */
+const STEP_PROPS = 4000;
+
+function whole<T>(steps: Generator<void, T, void>): T {
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** Collects props, and packs them in the order of their ids. */
+class Found {
+  private readonly names: Array<string | number> = [];
+  private readonly xs: number[] = [];
+  private readonly zs: number[] = [];
+  private readonly sort: number[] = [];
+  private readonly sorts: PropSort[] = [];
+  /** The place in `sorts` of a real tree by its height, and of every other prop from data by its kind. */
+  private readonly known = new Map<number | PropKind, number>();
+
+  /** A prop from data: the rest of it from its kind, a tree's from its height. */
+  place(name: string | number, kind: PropKind, x: number, z: number, height?: number | null): void {
+    const tall = height ?? 6, key = kind === "tree" ? tall : kind;
+    let sort = this.known.get(key);
+    if (sort === undefined) {
+      this.known.set(key, (sort = this.sorts.length));
+      this.sorts.push(kind === "tree" ? realTreeProp("", 0, 0, tall) : { kind, ...PROP_SPECS[kind] });
+    }
+    this.row(name, x, z, sort);
+  }
+
+  /** A prop that is made already. */
+  prop(prop: Prop): void {
+    this.sorts.push(prop);
+    this.row(prop.id, prop.x, prop.z, this.sorts.length - 1);
+  }
+
+  /** Props that are packed already. */
+  rows(of: PropRows): void {
+    const first = this.sorts.length;
+    for (const sort of of.sorts) this.sorts.push(sort);
+    for (let n = 0; n < of.names.length; n++) this.row(of.names[n]!, of.xs[n]!, of.zs[n]!, first + of.sort[n]!);
+  }
+
+  private row(name: string | number, x: number, z: number, sort: number): void {
+    this.names.push(name);
+    this.xs.push(x);
+    this.zs.push(z);
+    this.sort.push(sort);
+  }
+
+  *inOrder(): Generator<void, PropRows, void> {
+    const { sorts } = this, count = this.names.length, ids = this.names.map(idOf), order = this.names.map((_, n) => n);
+    yield;
+    order.sort((a, b) => (ids[a]! < ids[b]! ? -1 : ids[a]! > ids[b]! ? 1 : 0));
+    yield;
+    const names: Array<string | number> = new Array(count), xs = new Float64Array(count), zs = new Float64Array(count);
+    const sort = sorts.length > 65536 ? new Uint32Array(count) : new Uint16Array(count);
+    for (let i = 0; i < count; i++) {
+      if (i && i % (STEP_PROPS * 4) === 0) yield;
+      const n = order[i]!;
+      names[i] = this.names[n]!;
+      xs[i] = this.xs[n]!;
+      zs[i] = this.zs[n]!;
+      sort[i] = this.sort[n]!;
+    }
+    return { names, xs, zs, sort, sorts };
+  }
+}
+
+/** Side of a square of the index, metres. */
+export const PROP_CELL_M = 40;
+/** Props that stay made after somebody asked for them. A drive through the whole city would end with all of them. */
+const KEEP_MADE = 8192;
+
+/** Every prop of a world, by its place on the street and by its id. A prop becomes an object when somebody asks for it. */
+export class PropIndex {
+  rows: PropRows;
+  grid: NumberGrid;
+  #made = new Map<number, Prop>();
+  #byId = new Map<string, Prop>();
+
+  constructor(rows: PropRows) {
+    const { names, xs, zs } = rows;
+    this.rows = rows;
+    // (of two props with one id the first counts, the other one stands in no square)
+    this.grid = numberGrid(names.length, PROP_CELL_M, (n, out) => {
+      if (n && idOf(names[n]!) === idOf(names[n - 1]!)) return;
+      out[0] = out[2] = xs[n]!;
+      out[1] = out[3] = zs[n]!;
+    });
+  }
+
+  /** Every prop, in a fixed order (by id). They are all made for this: for tests and tools. */
+  get list(): readonly Prop[] {
+    return this.rows.names.map((_, n) => this.#make(n));
+  }
+
+  get byId(): { get(id: string): Prop | undefined; has(id: string): boolean } {
+    return { get: (id) => this.#of(id), has: (id) => this.#of(id) !== undefined };
+  }
+
+  /** The props whose centres are within `r` of (x, z), in id order. */
+  near(x: number, z: number, r: number): Prop[] {
+    const { grid } = this, { xs, zs } = this.rows, out: number[] = [];
+    const i1 = Math.floor((x + r) / PROP_CELL_M), j1 = Math.floor((z + r) / PROP_CELL_M);
+    for (let i = Math.floor((x - r) / PROP_CELL_M); i <= i1; i++) {
+      for (let j = Math.floor((z - r) / PROP_CELL_M); j <= j1; j++) {
+        const s = squareOf(grid, i, j);
+        for (let k = grid.starts[s]!; k < grid.starts[s + 1]!; k++) {
+          const n = grid.items[k]!, dx = xs[n]! - x, dz = zs[n]! - z;
+          if (dx * dx + dz * dz <= r * r) out.push(n);
+        }
+      }
+    }
+    if (out.length > 1) out.sort((a, b) => a - b);
+    return out.map((n) => this.#at(n));
+  }
+
+  /** Takes over the props of another index: whoever holds this one then sees them (the whole city after its start area). */
+  become(other: PropIndex): void {
+    this.rows = other.rows;
+    this.grid = other.grid;
+    this.#made.clear();
+    this.#byId.clear();
+  }
+
+  #at(n: number): Prop {
+    let prop = this.#made.get(n);
+    if (!prop) {
+      if (this.#made.size >= KEEP_MADE) {
+        this.#made.clear();
+        this.#byId.clear();
+      }
+      this.#made.set(n, (prop = this.#make(n)));
+      this.#byId.set(prop.id, prop);
+    }
+    return prop;
+  }
+
+  #make(n: number): Prop {
+    const { names, xs, zs, sort, sorts } = this.rows, s = sorts[sort[n]!]!;
+    const prop: Prop = { id: idOf(names[n]!), kind: s.kind, x: xs[n]!, z: zs[n]!, r: s.r, height: s.height, mass: s.mass, breakSpeed: s.breakSpeed };
+    if (s.size) prop.size = s.size;
+    return prop;
+  }
+
+  #of(id: string): Prop | undefined {
+    const made = this.#byId.get(id);
+    if (made) return made;
+    const { names } = this.rows;
+    let from = 0, to = names.length;
+    while (from < to) {
+      const mid = (from + to) >> 1;
+      if (idOf(names[mid]!) < id) from = mid + 1;
+      else to = mid;
+    }
+    return from < names.length && idOf(names[from]!) === id ? this.#at(from) : undefined;
+  }
+}
 
 const indexes = new WeakMap<World, PropIndex>();
 
@@ -275,7 +465,7 @@ function rawEdges(world: World): RawEdge[] {
   }));
 }
 
-const EMPTY: PropIndex = { list: [], byId: new Map(), cells: new Map() };
+const EMPTY = new PropIndex({ names: [], xs: new Float64Array(0), zs: new Float64Array(0), sort: new Uint16Array(0), sorts: [] });
 
 /**
  * The same world with no street props at all (a flag on a shallow copy): for tests whose subject
@@ -287,15 +477,8 @@ export function withoutStreetProps(world: World): World {
 
 /** Every prop in the world (built on first use). */
 export function propIndex(world: World): PropIndex {
-  const steps = propIndexSteps(world);
-  for (;;) {
-    const step = steps.next();
-    if (step.done) return step.value;
-  }
+  return indexes.get(world) ?? whole(propIndexSteps(world));
 }
-
-/** Props read or indexed between two pauses of propIndexSteps. */
-const STEP_PROPS = 4000;
 
 /** propIndex in steps, for a page that indexes the citywide props while the game runs. */
 export function* propIndexSteps(world: World): Generator<void, PropIndex, void> {
@@ -303,49 +486,34 @@ export function* propIndexSteps(world: World): Generator<void, PropIndex, void> 
   const known = indexes.get(world);
   if (known) return known;
   const edges = rawEdges(world);
-  const clearance = nodeClearance(edges);
-  const extra = (world as World & { props?: readonly PropPlacement[] }).props ?? [];
-  const realTrees = extra.some((p) => p.kind === "tree");
-  const list: Prop[] = [...(realTrees ? [] : treeProps(edges, clearance)), ...lampProps(edges, clearance)];
-  for (const r of world.gameplay?.refills ?? []) if (r.kind === "hydrant") list.push({ id: `hydrant:${r.id}`, kind: "hydrant", x: r.x, z: r.z, ...PROP_SPECS.hydrant });
-  let n = 0;
-  for (const p of extra) {
-    if (p.kind === "tree") list.push(realTreeProp(p.id, p.x, p.z, p.height ?? 6));
-    else list.push({ id: p.id, kind: p.kind, x: p.x, z: p.z, ...PROP_SPECS[p.kind] });
-    if (++n % STEP_PROPS === 0) yield;
+  const extra = (world as World & { props?: readonly PropPlacement[] | PropRows }).props ?? [];
+  const hydrants = (world.gameplay?.refills ?? []).filter((r) => r.kind === "hydrant");
+  let rows: PropRows;
+  if (isRows(extra) && !edges.length && !hydrants.length) rows = extra; // (packed and in order, and nothing else joins them)
+  else {
+    const found = new Found(), clearance = nodeClearance(edges);
+    const realTrees = isRows(extra) ? extra.sorts.some((s) => s.kind === "tree") : extra.some((p) => p.kind === "tree");
+    for (const p of realTrees ? [] : treeProps(edges, clearance)) found.prop(p);
+    for (const p of lampProps(edges, clearance)) found.place(p.id, "lamp", p.x, p.z);
+    for (const r of hydrants) found.place(`hydrant:${r.id}`, "hydrant", r.x, r.z);
+    if (isRows(extra)) found.rows(extra);
+    else {
+      let n = 0;
+      for (const p of extra) {
+        found.place(p.id, p.kind, p.x, p.z, p.height);
+        if (++n % STEP_PROPS === 0) yield;
+      }
+    }
+    yield;
+    rows = yield* found.inOrder();
   }
   yield;
-  list.sort((p, q) => (p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
-  yield;
-  const byId = new Map<string, Prop>();
-  const cells = new Map<number, number[]>();
-  for (let i = 0; i < list.length; i++) {
-    if (i && i % STEP_PROPS === 0) yield;
-    const p = list[i]!;
-    if (byId.has(p.id)) continue;
-    byId.set(p.id, p);
-    const k = cellKey(Math.floor(p.x / PROP_CELL_M), Math.floor(p.z / PROP_CELL_M));
-    let l = cells.get(k);
-    if (!l) cells.set(k, (l = []));
-    l.push(i);
-  }
-  const idx: PropIndex = { list, byId, cells };
-  indexes.set(world, idx);
-  return idx;
+  const index = new PropIndex(rows);
+  indexes.set(world, index);
+  return index;
 }
 
 /** Props within `r` of (x, z) (their centres), in id order. */
 export function propsNear(world: World, x: number, z: number, r: number): Prop[] {
-  const idx = propIndex(world);
-  const out: number[] = [];
-  for (let cx = Math.floor((x - r) / PROP_CELL_M); cx <= Math.floor((x + r) / PROP_CELL_M); cx++) {
-    for (let cz = Math.floor((z - r) / PROP_CELL_M); cz <= Math.floor((z + r) / PROP_CELL_M); cz++) {
-      for (const i of idx.cells.get(cellKey(cx, cz)) ?? []) {
-        const p = idx.list[i]!;
-        if ((p.x - x) * (p.x - x) + (p.z - z) * (p.z - z) <= r * r) out.push(i);
-      }
-    }
-  }
-  out.sort((a, b) => a - b);
-  return out.map((i) => idx.list[i]!);
+  return propIndex(world).near(x, z, r);
 }

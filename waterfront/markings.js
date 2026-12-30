@@ -119,28 +119,40 @@ export function createNeighborhoodMarkings(scene,route,roads,ground,junctions = 
       cells.get(key).push({edge,run});
     }
   }
+  function draw(id) {
+    const buffer=batch();
+    for(const {edge,run} of cells.get(id)){
+      const local=makeRoute({edges:[{...edge,width:edge.widthM}],districts:[]});
+      paintStreet(buffer,local,local.street(0),local.length,ground,mouthsOf(junctions,edge,local.at(0,0),local.at(local.length,0)),run);
+      if (junctions) paintJunctions(buffer,run.from===-Infinity&&run.to===Infinity ? junctions(edge) : junctions(edge).filter(q=>nearRun(q,edge.points,run)),ground);
+    }
+    const mesh=new T.Mesh(geometry(buffer),material);
+    mesh.name='Neighborhood lane markings';scene.add(mesh);active.set(id,mesh);
+  }
+  function drop(id) {
+    const mesh=active.get(id);
+    mesh.removeFromParent();mesh.geometry.dispose();active.delete(id);
+  }
   let previous;
-  return function update(car) {
+  function update(car) {
     const x=Math.floor(car.x/size),z=Math.floor(car.z/size),key=x+','+z;
     if (key===previous) return;
     previous=key;
     const keep=new Set();
     for(let iz=z-1;iz<=z+1;iz++) for(let ix=x-1;ix<=x+1;ix++){
-      const id=ix+','+iz, runs=cells.get(id);
-      if(!runs)continue;
+      const id=ix+','+iz;
+      if(!cells.has(id))continue;
       keep.add(id);
-      if(active.has(id)) continue;
-      const buffer=batch();
-      for(const {edge,run} of runs){
-        const local=makeRoute({edges:[{...edge,width:edge.widthM}],districts:[]});
-        paintStreet(buffer,local,local.street(0),local.length,ground,mouthsOf(junctions,edge,local.at(0,0),local.at(local.length,0)),run);
-        if (junctions) paintJunctions(buffer,run.from===-Infinity&&run.to===Infinity ? junctions(edge) : junctions(edge).filter(q=>nearRun(q,edge.points,run)),ground);
-      }
-      const mesh=new T.Mesh(geometry(buffer),material);
-      mesh.name='Neighborhood lane markings';scene.add(mesh);active.set(id,mesh);
+      if(!active.has(id)) draw(id);
     }
-    for(const [id,mesh] of active) if(!keep.has(id)){
-      mesh.removeFromParent();mesh.geometry.dispose();active.delete(id);
+    for(const id of active.keys()) if(!keep.has(id)) drop(id);
+  }
+  /** These streets (a set of ids) have other junction paint now. Steps (air-perf/steps.mjs): a drawn piece with one of them is made again, a piece a step. */
+  update.refresh=function*(streets) {
+    for(const id of [...active.keys()]) if(active.has(id) && cells.get(id).some(({edge})=>streets.has(edge.id))) {
+      drop(id);draw(id);
+      yield;
     }
   };
+  return update;
 }

@@ -16,7 +16,7 @@ import { createGltfLoader } from '../src/render/gltf-loader.ts';
 import { createStandIns } from './air-perf/hand-over.js';
 import { knockedMatrix } from './knockables/pose.js';
 import { usedAt } from './load-time/used-at.mjs';
-import { planBikeStations, stationSize, STATION_FILES, STATION_LENGTH_M } from './bike-share-placements.mjs';
+import { planBikeStations, planReach, stationSize, STATION_FILES, STATION_LENGTH_M } from './bike-share-placements.mjs';
 
 export const BIKE_SHARE_LOD1_M = 45;
 export const BIKE_SHARE_DRAW_M = 180;
@@ -30,8 +30,8 @@ export function createBikeShareLayer(scene, { routeSegments = [], stream, assetR
   const base = new URL(assetRoot + 'models/bike-share/', location.href);
   const templates = new Map();   // file name -> Promise<Object3D | null>
   const lamps = new Set();
-  let night = false, stations = [], lengths = STATION_LENGTH_M, planKey = '', frame = 0, disposed = false, skipped = {};
-  const placed = new Map();      // station id -> {plan, root, lod0, lod1}
+  let night = false, stations = [], lengths = STATION_LENGTH_M, planKey = '', laying = 0, frame = 0, disposed = false, skipped = {};
+  const placed = new Map();      // station id -> {plan, laying, root, lod0, lod1} (laying: which laying of the sidewalks it was last planned on)
   const last = new T.Vector3(Infinity, 0, Infinity);
   // (the far model stays beside the near one until that is drawn whole)
   const standsIn = createStandIns(() => last.set(Infinity, 0, Infinity));
@@ -99,7 +99,7 @@ export function createBikeShareLayer(scene, { routeSegments = [], stream, assetR
     for (const st of plan.stations) {
       keep.add(st.id);
       const old = placed.get(st.id);
-      if (old && old.plan.file === st.file && Math.hypot(old.plan.x - st.x, old.plan.z - st.z) < 0.05) continue;
+      if (old && old.plan.file === st.file && Math.hypot(old.plan.x - st.x, old.plan.z - st.z) < 0.05) { old.laying = laying; continue; }
       if (old) group.remove(old.root);
       const root = new T.Group();
       root.name = 'bike-share-' + st.id;
@@ -107,10 +107,18 @@ export function createBikeShareLayer(scene, { routeSegments = [], stream, assetR
       root.rotation.order = 'YZX';
       root.rotation.set(0, st.yaw, st.tilt);
       group.add(root);
-      placed.set(st.id, { plan: st, root, lod0: undefined, lod1: undefined });
+      placed.set(st.id, { plan: st, laying, root, lod0: undefined, lod1: undefined });
     }
-    // A station whose kerb left the live chunks keeps its spot while it is still near.
-    for (const [id, entry] of placed) if (!keep.has(id) && !near(entry.plan)) { group.remove(entry.root); placed.delete(id); }
+    // A station whose curb left the live chunks keeps its spot while it is still near. One that the sidewalks laid again have no room for goes,
+    // as soon as all the squares of street that its plan depends on are drawn: behind the cab that can be long after they were laid.
+    const drawn = new Set(chunks.map((c) => c.key));
+    const lost = ({ laying: then, plan: { station: { x, z }, len } }) => {
+      if (then === laying) return false;
+      const reach = planReach(len), square = (at) => Math.floor(at / 64);
+      for (let cx = square(x - reach); cx <= square(x + reach); cx++) for (let cz = square(z - reach); cz <= square(z + reach); cz++) if (!drawn.has(cx + ',' + cz)) return false;
+      return true;
+    };
+    for (const [id, entry] of placed) if (!keep.has(id) && (!near(entry.plan) || lost(entry))) { group.remove(entry.root); placed.delete(id); }
     last.set(Infinity, 0, Infinity);
   }
 
@@ -178,6 +186,8 @@ export function createBikeShareLayer(scene, { routeSegments = [], stream, assetR
       drawLoose();
       if ((position.x - last.x) ** 2 + (position.z - last.z) ** 2 > 4) write(position);
     },
+    /** The sidewalks were laid again (main.js afterFullWorld): the rows are planned again at the next look. */
+    refresh() { planKey = ''; laying++; },
     setWeather(weather) {
       night = weather === 'night';
       for (const m of lamps) applyLamp(m);

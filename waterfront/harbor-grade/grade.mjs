@@ -13,7 +13,7 @@
 //  - in front of a wall the drawn bank is pushed down to WATER_FLOOR, so the water meets the wall.
 import {pierCut,pierFloor} from './scott-pier.mjs';
 import { makePath, pathPoint } from '../../src/sim/roads.ts';
-import { meshGroundHeight, meshGroundReader, pointInPolygon, heightOnField, groundWater, cellKey as worldCellKey } from '../../src/sim/world.ts';
+import { meshGroundHeight, meshGroundReader, pointInPolygon, heightOnField, groundWater, setHeight, cellKey as worldCellKey } from '../../src/sim/world.ts';
 import { TILE_SIZE_M } from '../../src/geo/project.ts';
 import { CURB_HEIGHT, CURB_BASE_LIFT, CURB_WIDTH } from '../curbs.mjs';
 import { GANGWAYS } from '../harbor/layout.mjs';
@@ -450,7 +450,7 @@ export function gradeHarborWorld(world, roads, options = {}) {
     const before = g.heights[k];
     if (before === value) continue;
     if (!copies.has(g)) copies.set(g, { ...g, heights: g.heights.slice() });
-    edits.push(value - before); undo.push([g, k, before]); g.heights[k] = value;
+    edits.push(value - before); undo.push([g, k, before]); setHeight(g, k, value);
   }
   const result = { model, changed: edits.length, maxRaise: Math.max(0, ...edits), maxDrop: Math.min(0, ...edits), undo, original: copies };
   // createHarborGrade reuses this model: its levels were measured on the ground before grading.
@@ -476,7 +476,7 @@ export function originalGround(world) {
 export function ungradeHarborWorld(world) {
   const r = world.harborGrade;
   if (!r) return 0;
-  for (let i = r.undo.length - 1; i >= 0; i--) { const [g, k, before] = r.undo[i]; g.heights[k] = before; }
+  for (let i = r.undo.length - 1; i >= 0; i--) { const [g, k, before] = r.undo[i]; setHeight(g, k, before); }
   delete world.harborGrade;
   return r.undo.length;
 }
