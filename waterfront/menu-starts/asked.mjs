@@ -2,8 +2,8 @@
 //
 // A page that asks for the city as it opens (an app, an invitation, a link with a start of its own) wants it from the first moment. A web visit
 // that stops at the start menu (./online.js) wants it from the press on. Until then the game loads behind the menu (../load-time/early-game.mjs):
-// nobody hears it, it answers no key and asks no server, and what went wrong is said at the press. (The count of visitors and the reports of
-// faults go out before it too.)
+// nobody hears it, it answers no key and asks no server, and what went wrong is said at the press. (The count of visitors, the reports of
+// faults and the question which app "Connect your Strava" signs in with go out before it too.)
 // While the game begins like that it pauses between its parts. What runs by itself (a part's own loop of frames) begins when the start is
 // through: before that a part may ask for one that is not made yet.
 

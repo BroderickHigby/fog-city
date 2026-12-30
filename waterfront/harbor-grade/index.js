@@ -6,7 +6,7 @@
 //   gradeHarborWorld(world, roads);
 //   // main.js, after createCurbView / createRoadside:
 //   const harborGrade = createHarborGrade(scene, { world, roads, routeCurbs });
-//   const curbs = harborGrade.wrapCurbs(await pieces(createCurbView(...))); // deck contact for tyres and walkers
+//   const curbs = harborGrade.wrapCurbs(await pieces(createCurbView(...))); // deck contact for tires and walkers
 //   const street = harborGrade.wrapRoadside(createRoadside(...)); // railing collision circles
 //   createHarbor(scene, { world, ground: harborGrade.drawnGround, ... });
 //   frame(): harborGrade.update(car, dt);  applyWeather(): harborGrade.setWeather(weather);
