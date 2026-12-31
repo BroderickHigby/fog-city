@@ -64,22 +64,41 @@ function safari(t, { each }) {
   const make = (name) => { const program = {}; let ready = false; gl.linkProgram(program); const p = { name, program, isReady() { if (!ready) wait(); return ready ||= page.t >= program.done; } }; queue.adopt(p); return p; };
   queue.begin();
   const all = (n) => queue.making(() => Array.from({ length: n }, (_, i) => make(i)));
-  return { page, sent, queue, all, open: () => sent.filter((p) => p.done > page.t).length };
+  return { page, sent, queue, all, make, open: () => sent.filter((p) => p.done > page.t).length };
 }
 
-test("Safari's engine: what the photo waits for only goes before the others, 12 at once, and nobody else asks about one that is not read yet", (t) => {
+test("Safari's engine: what the photo waits for only goes before the others, and one question a turn is all", (t) => {
   const { page, sent, queue, all } = safari(t, { each: 95 }), list = all(20);
-  queue.want(list[19], 0); queue.want(list[15], 1); queue.want(list[17], 0);
+  queue.want(list[19], 0); queue.want(list[2], 1); queue.want(list[17], 0);
   assert.equal(sent.length, 0);
   queue.turn({ restMs: 30 });
-  assert.equal(sent.length, MOST);
-  assert.deepEqual([19, 17, 15, 0, 1].map((i) => sent.indexOf(list[i].program)), [0, 1, 2, 3, 4]);
+  assert.deepEqual([19, 17, 2, 0].map((i) => sent.indexOf(list[i].program)), [0, 1, 2, 3]);
+  assert.equal(sent.length, 4, 'a few find out how quick the browser is');
   assert.ok(list.every(queue.waits));
   page.t += 40; queue.turn({ restMs: 30 });
-  assert.deepEqual(page.reads.slice(0, 3), [19, 17, 15]);
+  assert.deepEqual(page.reads, [19, 17, 2, 0]);
   assert.equal(page.stops.length, 1, 'one question for all, and the reading waits for nothing');
-  assert.equal(list.filter(queue.waits).length, 8, 'the eight others are with the browser now');
-  assert.equal(sent.length, 20);
+  assert.equal(list.filter(queue.waits).length, 16);
+  assert.equal(sent.length, 10, 'as many as it makes in half a second');
+});
+
+test('nobody else asks there about a program that the browser still has: three does it every 10 ms for what it compiles', (t) => {
+  const { page, queue, all, make } = safari(t, { each: 95 }), list = [...all(30), make('of a draw')], from = page.t;
+  while (page.reads.length < 31 && page.t < from + 20000) { page.t += 10; queue.turn({ restMs: 30 }); page.t += 5; for (const p of list) if (p.isReady()) assert.ok(page.reads.includes(p.name)); }
+  const stood = page.stops.reduce((ms, s) => ms + s, 0);
+  assert.ok(stood < (page.t - from) * .6, `${stood} of ${page.t - from} ms`);
+  assert.ok(list.every((p) => p.isReady()));
+});
+
+test('a slow browser gets as many as it makes in half a second, a quick one twelve', (t) => {
+  for (const [each, longest, most] of [[3, 50, MOST], [95, 600, 6], [400, 1600, 1]]) {
+    const { page, sent, queue, all } = safari(t, { each }), lots = [];
+    all(60);
+    while (sent.length < 60) { page.t += 16; const had = sent.length; queue.turn({ restMs: 30 }); if (sent.length > had) lots.push(sent.length - had); }
+    assert.ok(Math.max(0, ...page.stops) <= longest, `${each}: ${page.stops}`);
+    assert.equal(lots.at(-2), most, `${each}: ${lots}`);
+    t.mock.restoreAll();
+  }
 });
 
 test('there the page has as long for its own work as the last question took', (t) => {
@@ -88,7 +107,7 @@ test('there the page has as long for its own work as the last question took', (t
   const from = page.t;
   while (sent.length < 120) { page.t += 16; queue.turn({ restMs: 30 }); }
   const stood = page.stops.reduce((ms, s) => ms + s, 0);
-  assert.ok(Math.max(...page.stops) <= MOST * 95);
+  assert.ok(Math.max(...page.stops) <= 600);
   assert.ok(stood < (page.t - from) * .55, `${stood} of ${page.t - from} ms`);
   assert.ok(page.t - from < 108 * (95 + 5) * 1.1, `the browser hardly ever has nothing to do: ${page.t - from} ms`);
 });
