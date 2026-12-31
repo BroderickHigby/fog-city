@@ -63,6 +63,8 @@ export function createLinkQueue({ gl, read = null, rush = () => read === null })
     stats,
     /** From now on programs wait for their turn. (Until then each goes to the browser at once: what every picture ends with.) */
     begin() { on = true; },
+    /** The browser took the graphics away and gave them back: what waits here belongs to the old ones, and three starts a list of its own. */
+    end() { on = false; for (const row of rows) row.clear(); at.clear(); shaders.clear(); made = []; sent = []; unread = []; },
     /** Programs that three makes while run() runs wait here. */
     making(run) {
       making++;

@@ -358,21 +358,24 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   function mayBehind(needed) { const may = (needed || !rests) && pace.may(!needed ? 0 : isAnswered() ? PHOTO_AT_LEAST : MENU_AT_LEAST); awaited ||= may && needed; return may; }
   /** Would somebody miss it? (And the photo waits for every part of a landmark that takes the place of its light version.) */
   const misses = (object, material) => phase.leftOut?.better(object) || rank(object, material) < 2;
+  // Safari's engine has no pace, but it needs the row of programs (below) most: `alone`, every program waits for its turn there. ?linkRow=0: off.
+  const alone = !pace && photoUp() && Boolean(renderer.info?.programs) && new URLSearchParams(globalThis.location?.search ?? '').get('linkRow') !== '0';
   // The same for the shadows of the drive after it: one whose program is still being linked is left out for a few pictures. The page
   // would wait for all that the browser links before it: 0.9 s, one second after the photo.
-  const later = photo ? createPhotoPrograms({ may: () => true }) : null;
+  // (`alone`: also what the picture itself needs, while the photo is up. Its first draw makes the chip's version there, and the next question waits for all of
+  // those: so many new ones with a picture as a slow chip gets.)
+  let begun = 0;
+  const later = photo || alone ? createPhotoPrograms({ may: () => !alone || !photoUp() || begun++ < PHOTO_AT_LEAST }) : null;
   let drawing = null; // the scene that is being drawn, also while its shadow map is
   const drawn = new Counted(); // programs a scene draw has used
   const read = new WeakSet(); // programs whose uniforms three has read (a question to the graphics process)
   const linked = new WeakSet(); // programs known to be linked: no question is needed
   // The row in which they go to the chip (link-queue.mjs), from phase.inTurn() on. It stays after the photo: the rest of the row goes beside the drive.
-  // Safari's engine has no pace, but it needs the row most: `alone`, every program waits for its turn there. ?linkRow=0: off.
-  const alone = !pace && photoUp() && Boolean(renderer.info?.programs) && new URLSearchParams(globalThis.location?.search ?? '').get('linkRow') !== '0';
   // (While the start menu stands in front of a slow computer's start without a list, few go at once: sixty in one go stopped the page there for 4 to 7 s, and a
   // press had no answer for so long. Once somebody waits, they go: the photo is in front then.)
   const rush = () => !alone && (!slow || listed() || isAnswered());
   const atOnce = () => rush() ? MOST : MOST_BEHIND_MENU;
-  const links = photo || alone ? createLinkQueue({ gl, rush, read: alone ? (p) => { readProgram(p); read.add(p); linked.add(p); } : null }) : null;
+  const links = photo || alone ? createLinkQueue({ gl, rush, read: alone ? (p) => { later.readAhead(Infinity, (q) => q !== p, [p]); read.add(p); linked.add(p); } : null }) : null;
   // Programs of the start that were made while the page built the street (ready-made.mjs), and those that still come.
   const made = photo ? phase.readyMade ?? null : null;
   if (!photo) endUnfollowed(phase.readyMade, renderer.info.programs);
@@ -405,10 +408,12 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     stats.links = links.stats;
     if (photo) { stats.photo = photo.stats; pace.guess(PHOTO_PRICE); }
     // (one that the page made ahead of time and drew is ready for every draw: ready-made.mjs)
-    const adopt = (p, isNew) => { const ready = made?.adopt(p); if (ready) return isMade(p); if (isNew && ready === undefined) links.adopt(p); (photo ?? later)?.watch(p); };
+    const adopt = (p, isNew) => { const ready = made?.adopt(p); if (ready) return isMade(p); if (isNew && ready === undefined) links.adopt(p); if (!alone || links.waits(p)) (photo ?? later)?.watch(p); };
     for (const p of renderer.info.programs) adopt(p, false);
     renderer.info.programs.push = function (...programs) { for (const p of programs) adopt(p, true); return Array.prototype.push.apply(this, programs); };
     if (made) { made.onDrawn = isMade; stats.made = made.stats; }
+    // (held back in the middle of a draw, a program of the new list would be used before the browser has it)
+    renderer.domElement?.addEventListener('webglcontextrestored', () => links.end());
     const compile = renderer.compile;
     const wantAll = (what, level) => what.traverse((o) => { for (const m of [o.material].flat()) { const p = m && props.get(m).currentProgram; if (p && waits(p)) want(p, level(o, m)); } });
     const missedNow = (o, m, cam) => rankOf(o, m, cam, { ...phase, settling: true }, isMissed) < 2;
@@ -451,7 +456,17 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     if (props.get(material).currentProgram === undefined) queue.add(object);
   };
   let live = false, scene = null, camera = null; // the last scene pass's scene and camera (the compile target)
-  const direct = renderer.renderBufferDirect;
+  const drawNow = renderer.renderBufferDirect;
+  /** Safari's engine: three asks for a program's uniforms in the middle of a draw, and that waits for all that the browser has (3.7 s in the first picture of a first
+   *  visit, for 40 things that are never culled or throw a shadow). So behind the photo, and for a shadow in a drive, the thing is left out until the row has read its program. */
+  const direct = !alone ? drawNow : function (cam, sc, geometry, material, object, group) {
+    const draw = () => drawNow.call(this, cam, sc, geometry, material, object, group);
+    if (!live || !material || drawing === null || drawing !== phase.view?.scene || !(sc === null || (sc.isScene && photoUp())) || renderer.debug.checkShaderErrors) return draw();
+    if (later.draw(sc === null ? 'shadow' : 'view', () => links.making(draw))) return;
+    stats.skipped++;
+    const program = props.get(material).currentProgram;
+    if (program && links.waits(program)) want(program, sc === null || misses(object, material) ? 0 : 1);
+  };
   // First draws in the menu (menu-draws.mjs): these objects are drawn once for their program's sake, in view or not.
   const sent = new Map(); // object -> the program it is drawn for
   const rank = (object, material = object.material) => rankOf(object, material, camera, phase, isMissed);
@@ -749,7 +764,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
         stats.timedOut++;
       }
       // (no pace: its turn has not come yet. Now it goes before those that nobody misses)
-      else if (alone && links.waits(program)) { want(program, rank(object, material)); pending.set(program, performance.now()); fresh.add(program); stats.skipped++; return; }
+      else if (alone && links.waits(program)) { want(program, rank(object, material)); pending.set(program, performance.now()); if (!photoUp()) fresh.add(program); stats.skipped++; return; }
       // (early first frame) a program something else began to compile, the start's warm-up above all
       if (program !== undefined && !met.has(program)) {
         met.add(program); stats.met++;
@@ -868,7 +883,8 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     shadows.picture();
     asker.frame();
     if (live && pace) { const n = renderer.info.programs?.length ?? 0; pace.frame(n > programsBefore); programsBefore = n; readAhead.frame(!photo && phase.settling && pace.clear()); }
-    if (live && !photo && later) { later.picture(); if (pace.clear()) later.readAhead(SHADOW_READ_MS, undefined, []); }
+    if (live && !photo && pace && later) { later.picture(); if (pace.clear()) later.readAhead(SHADOW_READ_MS, undefined, []); }
+    if (live && alone && pictures !== photoPictures) { photoPictures = pictures; begun = 0; later.picture(); }
     const playing = document.body?.classList.contains('playing') === true;
     if (live && photo) photoFrame();
     else if (live && alone) links.turn(playing && !phase.settling ? { restMs: DRIVE_REST_MS, readMs: FIRST_USE_MS, drive: true } : { restMs: ROW_REST_MS });
@@ -927,7 +943,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   };
   /** Of those, what a start waits for although it is not in view: what a drive cannot begin without. (What the view lacks: look-around.js createLeftOut.)
    *  And until the chip has made what the last picture needed: it counts as drawn once it is sent, and the game would stand still for it in front of the player. */
-  stats.busyNear = () => (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length) + (photo?.lacksShadows() ? 1 : 0) + (awaited && phase.chipMakes() ? 1 : 0);
+  stats.busyNear = () => (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length) + ((alone ? later : photo)?.lacksShadows() ? 1 : 0) + (awaited && phase.chipMakes() ? 1 : 0);
   /** Behind the photo of a first visit: are programs still made, and not only fetched from the browser's store? */
   stats.makes = () => live && photo !== null && !stored();
   let rests = false, allMade = false; // (nothing of the list is drawn now. All of it was made once)
