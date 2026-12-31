@@ -1,0 +1,74 @@
+// The first script of the page in the study safari-waits.mjs (issue 909). How long does the page wait in each call for the graphics, what had
+// it sent since the last answer, and when does it answer nobody? `__study` is read from outside. (Safari gives up after 15 s.)
+(() => {
+  const now = performance.now.bind(performance), LONG_MS = 1000;
+  const study = (globalThis.__study = { long: [], by: {}, gaps: [], told: [], bitmaps: [0, 0, 0], sent: null, open: 0 });
+  const NAMES = { 0x8B80: 'DELETE_STATUS', 0x8B81: 'COMPILE_STATUS', 0x8B82: 'LINK_STATUS', 0x8B83: 'VALIDATE_STATUS', 0x8B86: 'ACTIVE_UNIFORMS', 0x8B89: 'ACTIVE_ATTRIBUTES', 0x8A36: 'ACTIVE_UNIFORM_BLOCKS', 0x91B1: 'COMPLETION_STATUS', 0x9114: 'SYNC_STATUS' };
+  // What the page has sent since the graphics last answered a question, and the programs that nobody has been told to be ready.
+  const none = () => ({ links: 0, draws: 0, fresh: 0, pics: 0, MB: 0, mips: 0, bufMB: 0, since: Math.round(now()) });
+  const open = new Set(), drawn = new WeakSet();
+  let sent = none(), program = null;
+  const ASKS = /^(getProgram(Parameter|InfoLog)|getShader(Parameter|InfoLog)|getActive|getError|getSyncParameter|getBufferSub|getQueryParameter|check|read|clientWait|finish)/;
+  const pixels = (name, a) => {
+    if (name === 'texImage2D') return a.length >= 9 ? (a[8] ? a[3] * a[4] : 0) : (a[5]?.width || 0) * (a[5]?.height || 0);
+    if (name === 'texSubImage2D') return a.length >= 9 ? a[4] * a[5] : (a[6]?.width || 0) * (a[6]?.height || 0);
+    return name === 'texImage3D' ? (a[9] ? a[3] * a[4] * a[5] : 0) : a[5] * a[6] * a[7];
+  };
+  const where = () => {
+    let photo = null, mark = null;
+    try { photo = JSON.stringify(globalThis.__fcCurtain.info()).slice(0, 260); } catch { /* (no photo now) */ }
+    try { mark = globalThis.__fcLoad.info().detail.marks.at(-1)?.[0]; } catch { /* (not begun) */ }
+    return { mark, photo };
+  };
+  const note = (name, from, ms, before) => {
+    const row = (study.by[name] ??= { n: 0, ms: 0, most: 0 });
+    row.n++; row.ms += ms; row.most = Math.max(row.most, ms);
+    if (ms >= LONG_MS && study.long.length < 120) study.long.push([name, Math.round(from), Math.round(ms), before, where()]);
+  };
+  const gl = globalThis.WebGL2RenderingContext?.prototype;
+  for (const name of gl ? Object.getOwnPropertyNames(gl) : []) {
+    const call = Object.getOwnPropertyDescriptor(gl, name)?.value;
+    if (typeof call !== 'function' || name === 'constructor') continue;
+    const asks = ASKS.test(name), draws = /^draw(Arrays|Elements|Range)/.test(name), tex = /^tex(Sub)?Image/.test(name), about = /^get(Program|Shader|Sync|Query)Parameter$/.test(name);
+    const link = name === 'linkProgram', use = name === 'useProgram', mips = name === 'generateMipmap', buffer = /^buffer(Sub)?Data$/.test(name);
+    gl[name] = function () {
+      const from = now(), answer = call.apply(this, arguments), ms = now() - from;
+      let fresh = false;
+      if (draws) { sent.draws++; if (program && !drawn.has(program)) { drawn.add(program); sent.fresh++; fresh = true; } }
+      else if (use) program = arguments[0];
+      else if (tex) { const px = pixels(name, arguments); if (px) { sent.pics++; sent.MB += px * 4 / 1e6; } }
+      else if (buffer) sent.bufMB += (arguments[name === 'bufferData' ? 1 : 2]?.byteLength || 0) / 1e6;
+      else if (mips) sent.mips++;
+      else if (link) { sent.links++; open.add(arguments[0]); }
+      if (ms >= 8) note(about ? `${name} ${NAMES[arguments[1]] ?? arguments[1]}` : fresh ? `${name}, the program's first draw` : tex ? `${name} ${(pixels(name, arguments) * 4 / 1e6).toFixed(1)} MB` : name, from, ms,
+        ms >= LONG_MS ? { ...sent, MB: Math.round(sent.MB), bufMB: Math.round(sent.bufMB), open: open.size } : null);
+      if (asks) {
+        if (about && open.size && (arguments[1] === 0x8B82 || (arguments[1] === 0x91B1 && answer))) open.delete(arguments[0]);
+        sent = none();
+      }
+      return answer;
+    };
+  }
+  const time = (kind, tag, which) => {
+    const own = globalThis[kind]?.prototype;
+    for (const name of own ? Object.getOwnPropertyNames(own) : []) {
+      const call = Object.getOwnPropertyDescriptor(own, name)?.value;
+      if (typeof call !== 'function' || !which.test(name)) continue;
+      own[name] = function () { const from = now(), answer = call.apply(this, arguments), ms = now() - from; if (ms >= 8) note(tag + name, from, ms, ms >= LONG_MS ? { ...sent, open: open.size } : null); return answer; };
+    }
+  };
+  for (const kind of ['CanvasRenderingContext2D', 'OffscreenCanvasRenderingContext2D']) time(kind, '2d.', /^(getImageData|putImageData|drawImage)$/);
+  time('HTMLCanvasElement', 'canvas.', /^(getContext|toDataURL)$/);
+  // (pictures opened by the page itself; its workers have a line of their own to the graphics, which nobody can time from here)
+  const openPicture = globalThis.createImageBitmap;
+  if (openPicture) globalThis.createImageBitmap = function (...all) {
+    const from = now(), answer = openPicture.apply(this, all);
+    study.bitmaps[0]++;
+    answer.then(() => { const ms = now() - from; study.bitmaps[1]++; study.bitmaps[2] = Math.max(study.bitmaps[2], Math.round(ms)); if (ms >= 3000) note('createImageBitmap, until its answer', from, ms, null); }, () => { study.bitmaps[1]++; });
+    return answer;
+  };
+  let last = now();
+  setInterval(() => { const t = now(); if (t - last >= LONG_MS && study.gaps.length < 200) study.gaps.push([Math.round(last), Math.round(t - last)]); last = t; study.sent = sent; study.open = open.size; }, 50);
+  for (const kind of ['webglcontextlost', 'webglcontextrestored', 'contextlost']) addEventListener(kind, (event) => study.told.push([kind, Math.round(now()), event.target?.parentElement?.id || event.target?.id || '', event.statusMessage || '', where().mark]), true);
+  addEventListener('error', (event) => { if (study.told.length < 40) study.told.push(['error', Math.round(now()), String(event.message).slice(0, 120)]); });
+})();

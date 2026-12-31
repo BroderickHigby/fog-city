@@ -1,29 +1,32 @@
 name: Waterfront Safari load
-# One measured load of the built game in real Safari on a hosted Mac: how long the start menu takes,
-# how much of that is shader compiling and main-thread work, and Safari's memory. Read-only: it
-# publishes nothing. The numbers are in the job log and the uploaded artifact.
+# (a study for issue 909, on a branch only: how long does real Safari on a hosted Mac wait for its graphics, in two or three states of the game?
+# Read-only: it publishes nothing. The numbers are in the job's log. The Macs read safari-waits.json from the branch when they begin.)
 on:
   workflow_dispatch:
-
-concurrency:
-  group: waterfront-safari-load-${{ github.ref }}
-  cancel-in-progress: true
+    inputs:
+      first:
+        description: The commit of the site "main", built before the Macs begin
+        required: true
+      second:
+        description: The commit of the second site, built before the Macs begin
+        required: true
 
 permissions:
   contents: read
 
 jobs:
-  safari:
-    name: Load the game in Safari (${{ matrix.mac }})
-    # (hosted Apple-silicon Macs are sometimes out of capacity: the Intel one is a second chance at a result)
+  build:
+    name: Build (${{ matrix.commit }})
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-latest]
-    runs-on: ${{ matrix.mac }}
-    timeout-minutes: 40
+        commit: ["${{ inputs.first }}", "${{ inputs.second }}"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ matrix.commit }}
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
         with:
@@ -31,24 +34,40 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:waterfront "$RUNNER_TEMP/site"
-      - name: Let safaridriver drive Safari
-        run: |
-          sw_vers
-          system_profiler SPDisplaysDataType | head -20 || true
-          sudo safaridriver --enable
-      - name: Load the game in Safari
-        env:
-          SETTLE_MS: 40000
-        # (the first load also warms the machine's own shader cache, so it is repeated before the comparisons)
-        run: >
-          node scripts/qa/waterfront/safari-load.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/safari-load"
-          "quality=medium&weather=clear"
-          "quality=medium&weather=clear"
-          "quality=medium&weather=clear&readyAll=1"
-          "quality=medium&weather=clear&texFar=1"
-      - if: always()
-        uses: actions/upload-artifact@v6
+      - run: node scripts/qa/waterfront/stamp-pages.mjs "$RUNNER_TEMP/site" "${{ matrix.commit }}"
+      - run: tar -C "$RUNNER_TEMP" -chf "$RUNNER_TEMP/site-${{ matrix.commit }}.tar" site
+      - uses: actions/upload-artifact@v6
         with:
-          name: safari-load-${{ matrix.mac }}
-          path: ${{ runner.temp }}/safari-load
-          if-no-files-found: ignore
+          name: site-${{ matrix.commit }}
+          path: ${{ runner.temp }}/site-${{ matrix.commit }}.tar
+          compression-level: 0
+          retention-days: 2
+
+  # Hosted Macs with an Apple chip are often sold out, so two kinds get their try. The Intel one has no working graphics in Safari: it only tries
+  # the steps of the study, in a few minutes.
+  safari:
+    name: Waits of real Safari (${{ matrix.mac }})
+    needs: build
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-latest, macos-15, macos-26-intel]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }} # (the newest state of the branch, not the one of the hour in which the run was asked for)
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v6
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/sites
+          merge-multiple: true
+      - run: bash scripts/qa/waterfront/safari-waits.sh "$RUNNER_TEMP"
