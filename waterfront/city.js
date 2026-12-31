@@ -17,6 +17,7 @@ import { smoothStreetTile } from './city-surfaces/street-grade.mjs';
 import { gradesTile } from './highway/index.mjs';
 import { isLevelled, keepSmallWhere, levelTile, tileIdAt } from './road-level/index.mjs';
 import { lowerFootings } from './road-level/footings.mjs';
+import { raiseWalls } from './road-level/raised-houses.mjs';
 import { prepareTelegraphMesh } from './city-surfaces/telegraph-render.js';
 import { gradePotreroTile, potreroRoadGrade } from './city-surfaces/potrero.mjs';
 import { openWharfWater } from './marine-drive/wharf-water.js';
@@ -510,6 +511,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     *prepareBuildingGeometry(id, geometry, matrix, group, detailSources) {
       yield* terrain.fitSteps(geometry, matrix);
       yield* lowerFootings(geometry, matrix, terrain.map.get(id)?.ground, terrain.height);
+      raiseWalls(id, geometry, matrix);
       cutPierHalfConnector(id, geometry, matrix);
       agriculture.prepare(id, geometry, matrix, group, detailSources);
       hotelCorner.prepare(id, geometry, matrix, group);

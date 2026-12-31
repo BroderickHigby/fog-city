@@ -13,6 +13,7 @@ import { surveyedThirdCrossing } from './soma-streets/crossing.mjs';
 import { gradeTelegraphTile } from './city-surfaces/telegraph.mjs';
 import { gradeBenchTile } from './city-surfaces/road-bench.mjs';
 import { levelTile, stillLevel } from './road-level/index.mjs';
+import { raiseHouses } from './road-level/raised-houses.mjs';
 import { addHighwayWalls, highwayLevel } from './highway/index.mjs';
 import { gradePotreroTile } from './city-surfaces/potrero.mjs';
 import { addPlazaLawns } from './city-surfaces/neighborhoods.mjs';
@@ -109,7 +110,7 @@ const retiredIds = new Set([...retiredPortFootprints.map(record => record.id), .
 /** Every record that removeStalePierBuildings takes away or changes. */
 const staleIds = new Set([...retiredIds, SCOTT_SHED, ...CENTRAL_BULKHEADS, PIER_SEVEN.id, PIER_ONE.building]);
 export function removeStalePierBuildings(tile, sources) {
-  tile = correctHillstoneTile(tile);
+  tile = raiseHouses(correctHillstoneTile(tile));
   const removed = housesIn(tile, staleIds);
   if (!removed.length) return tile;
   sources?.push(...removed);

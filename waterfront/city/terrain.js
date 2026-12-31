@@ -54,6 +54,7 @@ export function* conformFieldSteps(field, routeHeight, authoredHeight) {
       if (Math.abs(d) > 0.004) moved = true;
     }
   }
+  if (known) field.authored = null; // (used once; a tile that comes back works them out again)
   return moved ? { x0, z0, nx, nz, cellSizeM, heights } : null;
 }
 

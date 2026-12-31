@@ -190,8 +190,12 @@ test('the sidewalk beside the path ends in a straight line: its paving runs up t
     const end = beside(x + nx * back.m, z + nz * back.m), under = (real.sections.top(x + nx * back.m, z + nz * back.m) ?? real.sections.height(end.s, -HALF)) - back.y;
     if (back.wall || end.m >= 0.08) { short.push([Math.round(x), Math.round(z), back.wall ? 'wall' : +end.m.toFixed(2)]); continue; }
     met++; if (x < -5000) mason++;
-    // (one corner alone, where a sidewalk turns into the path: its paving goes on under it for 1.6 m. The line that is seen is the edge of the path)
-    if (end.m < -0.16 && Math.hypot(x + 3391, z + 1115) < 1.5) { corner++; assert.ok(under > 0 && under < 0.2 && end.m < 0, `the corner: ${under.toFixed(3)} m under the path`); continue; }
+    // (one corner alone, where the path begins: `beside` measures round its first point, and the paving runs on to the line where the path is drawn from)
+    if (end.m < -0.16 && Math.hypot(x + 3391, z + 1115) < 1.5) {
+      const first = [-HALF, HALF].map((o) => trail.at(0, o)), ex = first[1].x - first[0].x, ez = first[1].z - first[0].z, px = x + nx * back.m, pz = z + nz * back.m;
+      const past = Math.abs((px - first[0].x) * ez - (pz - first[0].z) * ex) / Math.hypot(ex, ez);
+      corner++; assert.ok(past < 0.08 && under > 0 && under < 0.04, `the corner: ${past.toFixed(2)} m from the path's first line, ${under.toFixed(3)} m under it`); continue;
+    }
     assert.ok(end.m > -0.16, `it goes on ${(-end.m).toFixed(2)} m under the path at ${x.toFixed(0)}, ${z.toFixed(0)}`);
     assert.ok(under > 0 && under < 0.04, `${under.toFixed(3)} m under the path at ${x.toFixed(0)}, ${z.toFixed(0)}`);
   }
