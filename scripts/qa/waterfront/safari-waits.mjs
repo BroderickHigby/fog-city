@@ -254,14 +254,14 @@ async function visit(n, { name, dir, query, page, browser }, calm = false) { // 
 const followed = new Set();
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   if (!process.env.GITHUB_ACTIONS) { console.error('Only on a hosted machine: this ends Safari.'); process.exit(1); }
-  const sites = process.argv.slice(2).map((text) => { const [, name, dir, query] = /^([^=]+)=([^?]+)(\?.*)?$/.exec(text), [folder, its = 'whole'] = dir.split('#'), [part, browser = 'safari'] = its.split('@'); return { name, dir: folder, part, browser, query: query ?? '' }; });
+  const sites = process.argv.slice(2).map((text) => { const [, name, dir, query] = /^([^=]+)=([^?]+)(\?.*)?$/.exec(text), [folder, its = 'whole'] = dir.split('#'), [part, browser = 'safari'] = its.split('@'); const level = /^\?auto=(\w+)$/.exec(query ?? '')?.[1] ?? ''; return { name, dir: folder, part, browser, level, query: level ? '' : query ?? '' }; });
   // The page's own part goes in front of all scripts of each site.
   const part = readFileSync(new URL('./safari-waits-page.js', import.meta.url), 'utf8');
   for (const site of sites) {
     const text = readFileSync(path.join(site.dir, 'index.html'), 'utf8'), head = text.indexOf('<head>');
     if (head < 0) throw Error(`${site.name}: no <head> in its page`);
-    site.page = `${text.slice(0, head + 6)}<script>${part.replace(/<\/script/g, '<\\/script').replace("const PART = 'whole';", `const PART = '${site.part}';`)}</script>${text.slice(head + 6)}`;
-    for (const place of ['const NUMBER = 0;', 'const HANDS = false;', `const PART = '${site.part}';`]) if (!site.page.includes(place)) throw Error(`the page part has no place for ${place}`);
+    site.page = `${text.slice(0, head + 6)}<script>${part.replace(/<\/script/g, '<\\/script').replace("const PART = 'whole';", `const PART = '${site.part}';`).replace("const LEVEL = '';", `const LEVEL = '${site.level}';`)}</script>${text.slice(head + 6)}`;
+    for (const place of ['const NUMBER = 0;', 'const HANDS = false;', `const PART = '${site.part}';`, `const LEVEL = '${site.level}';`]) if (!site.page.includes(place)) throw Error(`the page part has no place for ${place}`);
   }
   spawn('caffeinate', ['-dimsu', '-t', String(MINUTES * 60 + 1200)], { stdio: 'ignore' }).on('error', () => {}).unref(); // (a screen that sleeps shows no pictures)
   const first = Date.now(), session = hands ? null : await openSafari(4).catch(byHand);

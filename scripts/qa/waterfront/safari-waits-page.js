@@ -17,6 +17,16 @@
   // smoothing of edges and the shade in corners. When exactly, and what comes after it? PART says which part of that change is made: whole (as the game does
   // it), noedges (all but the smoothing), onlyedges (the smoothing alone), none (neither), up (what a quick computer gets, at the same moment), upnoedges.
   const PART = 'whole'; // (the driver writes it here)
+  // LEVEL: the quality that the game's own watch has kept from an earlier visit (Chrome names the chip, so a Mac with a Pro chip starts at High there: Medium makes it the same game as Safari's).
+  const LEVEL = ''; // (the driver writes it here)
+  if (LEVEL) try { localStorage.setItem('fogcity.quality.auto', LEVEL); } catch { /* (nothing is kept) */ }
+  // fog: 20 s after the photo the player picks fog. The street gets wet, and its mirror draws the city into a picture with another kind of depth (wet-pavement/).
+  if (PART === 'fog') { const picks = setInterval(() => {
+    const list = document.getElementById('weather');
+    if (!study.shown || now() - study.shown < 20000 || !list || list.disabled) return;
+    clearInterval(picks); study.told.push(['look', Math.round(now()), `the player picks fog in place of ${list.value}`]);
+    list.value = 'fog'; list.dispatchEvent(new Event('change'));
+  }, 500); }
   let look;
   Object.defineProperty(globalThis, '__look', { configurable: true, enumerable: true, get: () => look, set(api) {
     look = api; const own = api?.setLevel;

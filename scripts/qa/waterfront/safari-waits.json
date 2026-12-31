@@ -1,16 +1,93 @@
 {
   "minutes": 140,
   "sites": [
-    {"name": "whole", "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66", "part": "whole"},
-    {"name": "fixed", "commit": "0db068f1fa6326adcd6b0cf04dce57f7f2d939c7", "part": "whole"},
-    {"name": "noedges", "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66", "part": "noedges"},
-    {"name": "up", "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66", "part": "up"},
-    {"name": "upnoedges", "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66", "part": "upnoedges"},
-    {"name": "chrome-whole", "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66", "part": "whole", "browser": "chrome", "query": "?gpu=Apple+M2"},
-    {"name": "chrome-fixed", "commit": "0db068f1fa6326adcd6b0cf04dce57f7f2d939c7", "part": "whole", "browser": "chrome", "query": "?gpu=Apple+M2"},
-    {"name": "chrome-up", "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66", "part": "up", "browser": "chrome", "query": "?gpu=Apple+M2"},
-    {"name": "fixed", "commit": "0db068f1fa6326adcd6b0cf04dce57f7f2d939c7", "part": "whole"},
-    {"name": "onlyedges", "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66", "part": "onlyedges"},
-    {"name": "none", "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66", "part": "none"}
+    {
+      "name": "whole",
+      "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66",
+      "part": "whole",
+      "browser": "safari"
+    },
+    {
+      "name": "fixed",
+      "commit": "0db068f1fa6326adcd6b0cf04dce57f7f2d939c7",
+      "part": "whole",
+      "browser": "safari"
+    },
+    {
+      "name": "noedges",
+      "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66",
+      "part": "noedges",
+      "browser": "safari"
+    },
+    {
+      "name": "fog",
+      "commit": "0db068f1fa6326adcd6b0cf04dce57f7f2d939c7",
+      "part": "fog",
+      "browser": "safari"
+    },
+    {
+      "name": "fogfixed",
+      "commit": "3f4c5ef0918f0feb53503a6ca0e5783cf61d868c",
+      "part": "fog",
+      "browser": "safari"
+    },
+    {
+      "name": "up",
+      "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66",
+      "part": "up",
+      "browser": "safari"
+    },
+    {
+      "name": "upnoedges",
+      "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66",
+      "part": "upnoedges",
+      "browser": "safari"
+    },
+    {
+      "name": "chrome-whole",
+      "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66",
+      "part": "whole",
+      "browser": "chrome",
+      "query": "?auto=medium"
+    },
+    {
+      "name": "chrome-fixed",
+      "commit": "0db068f1fa6326adcd6b0cf04dce57f7f2d939c7",
+      "part": "whole",
+      "browser": "chrome",
+      "query": "?auto=medium"
+    },
+    {
+      "name": "chrome-up",
+      "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66",
+      "part": "up",
+      "browser": "chrome",
+      "query": "?auto=medium"
+    },
+    {
+      "name": "chrome-fog",
+      "commit": "0db068f1fa6326adcd6b0cf04dce57f7f2d939c7",
+      "part": "fog",
+      "browser": "chrome",
+      "query": "?auto=medium"
+    },
+    {
+      "name": "fixed",
+      "commit": "0db068f1fa6326adcd6b0cf04dce57f7f2d939c7",
+      "part": "whole",
+      "browser": "safari"
+    },
+    {
+      "name": "onlyedges",
+      "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66",
+      "part": "onlyedges",
+      "browser": "safari"
+    },
+    {
+      "name": "none",
+      "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66",
+      "part": "none",
+      "browser": "safari"
+    }
   ]
 }
