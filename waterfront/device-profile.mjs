@@ -54,7 +54,7 @@ export const HANDHELD_RATIO_SLOW = 1.4;
 export function handheldRatio(width, height, deviceRatio, most = HANDHELD_RATIO) {
   return Math.min(deviceRatio, most, Math.max(1, Math.sqrt(HANDHELD_PIXELS / (width * height))));
 }
-/** ?texMax=<px> (256 to 4096) sets the picture side for measurements; maps without colour keep half of it. */
+/** ?texMax=<px> (256 to 4096) sets the longest side of a picture for measurements, with a phone's thrift; maps without colour keep half of it. (0 on a computer: every file as it is) */
 export function handheldTexturePx(params = new URLSearchParams()) {
   const v = Number(params.get('texMax'));
   return v >= 256 && v <= 4096 ? v : HANDHELD_TEXTURE_PX;
@@ -62,15 +62,20 @@ export function handheldTexturePx(params = new URLSearchParams()) {
 export function handheldDataPx(params = new URLSearchParams()) {
   return Math.max(HANDHELD_DATA_PX, handheldTexturePx(params) / 2);
 }
-/** The picture side of a computer whose graphics stopped before (load-time/quality.js, `lighter`). */
-export const LIGHTER_TEXTURE_PX = 1024;
+/** The side of a picture on a computer's small graphics chip, which shares its memory with the page (issues 909, 939). At Medium, and at a High that came by itself there
+ * (load-time/quality.js: `raised`), a file that takes clearly more room than this squared is opened at that room. After the graphics stopped (`lighter`) it is the longest side. */
+export const SMALL_CHIP_TEXTURE_PX = 1024;
 /**
- * The sides over which the texture gate opens no picture file larger: `capPx`, and `dataPx` for maps without colour (0: as the files are).
- * A phone or tablet at Low has them, and a lighter start. Any other page only when its address has ?texMax, for measurements.
+ * How large the texture gate opens a picture file: none over `capPx`, maps without colour none over `dataPx` (0: as the files are). byRoom: the room counts, not
+ * the longest side (roomSize), and a file is such a map by its name (load-time/data-maps.mjs). wholeNumbers: what a shader reads as numbers (the distance to the shore) is whole.
+ * thrifty (where a size is given, it is on unless this says no): a phone's way, which also keeps few pictures open and opens few at once.
  */
 export function pictureSides(quality, params = new URLSearchParams()) {
-  if (quality.handheld || params.has('texMax')) return { capPx: handheldTexturePx(params), dataPx: handheldDataPx(params) };
-  return quality.lighter ? { capPx: LIGHTER_TEXTURE_PX, dataPx: LIGHTER_TEXTURE_PX / 2 } : { capPx: 0, dataPx: 0 };
+  const asked = { capPx: handheldTexturePx(params), dataPx: handheldDataPx(params) }, px = SMALL_CHIP_TEXTURE_PX;
+  if (quality.handheld) return asked;
+  if (params.has('texMax')) return Number(params.get('texMax')) ? { ...asked, wholeNumbers: true } : { capPx: 0, dataPx: 0 };
+  if (quality.lighter) return { capPx: px, dataPx: px / 2, wholeNumbers: true };
+  return quality.level === 'medium' || quality.raised ? { capPx: px, dataPx: px / 2, byRoom: true, wholeNumbers: true, thrifty: false } : { capPx: 0, dataPx: 0 };
 }
 /**
  * Which pictures of the asphalt and concrete a phone or tablet at Low reads: none, until a real device shows that the

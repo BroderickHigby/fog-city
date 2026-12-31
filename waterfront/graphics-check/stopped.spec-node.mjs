@@ -102,12 +102,15 @@ test('the ten minutes begin when the page goes: somebody may press Try again an 
   } finally { for (const [name, own] of its) if (own) Object.defineProperty(globalThis, name, own); else delete globalThis[name]; }
 });
 
-test('a lighter start opens no picture over 1,024 pixels a side, any other computer opens them as they are', () => {
-  const at = (quality, search = '') => { const { capPx, dataPx } = pictureSides(quality, new URLSearchParams(search)); return [capPx, dataPx]; };
-  assert.deepEqual(at({ level: 'low', lighter: true }), [1024, 512]);
-  for (const level of ['low', 'medium', 'high']) assert.deepEqual(at({ level, handheld: false, lighter: false }), [0, 0], level);
-  assert.deepEqual(at({ level: 'low', handheld: true, lighter: false }), [HANDHELD_TEXTURE_PX, HANDHELD_DATA_PX]);
-  assert.deepEqual(at({ level: 'medium' }, 'texMax=1024'), [1024, 512], 'for measurements');
+test('a small graphics chip gets no picture over the room of 1,024 x 1,024 pixels: at Medium and at a High that came by itself; a lighter start none over 1,024 a side (issue 939)', () => {
+  const at = (quality, search = '') => pictureSides({ handheld: false, lighter: false, raised: false, ...quality }, new URLSearchParams(search));
+  const whole = { capPx: 0, dataPx: 0 }, small = { capPx: 1024, dataPx: 512, byRoom: true, wholeNumbers: true, thrifty: false }, phone = { capPx: HANDHELD_TEXTURE_PX, dataPx: HANDHELD_DATA_PX };
+  assert.deepEqual([at({ level: 'medium' }), at({ level: 'high', raised: true })], [small, small]);
+  assert.deepEqual(at({ level: 'low', lighter: true }), { capPx: 1024, dataPx: 512, wholeNumbers: true }, 'after a stop: as light as before, but a map that a shader reads as numbers is whole');
+  assert.deepEqual([at({ level: 'low' }), at({ level: 'high' })], [whole, whole], 'as the files are');
+  assert.deepEqual(at({ level: 'low', handheld: true }), phone, 'a phone as before');
+  assert.deepEqual([at({ level: 'high' }, 'texMax=1024'), at({ level: 'medium' }, 'texMax=2048')], [{ capPx: 1024, dataPx: 512, wholeNumbers: true }, { capPx: 2048, dataPx: 1024, wholeNumbers: true }], 'for measurements');
+  assert.deepEqual([at({ level: 'medium' }, 'texMax=0'), at({ level: 'low', handheld: true }, 'texMax=0')], [whole, phone], 'texMax=0: as the files are, but never on a phone');
   const governor = readFileSync(new URL('../air-perf/governor.js', import.meta.url), 'utf8'), gate = governor.slice(governor.indexOf('= installTextureGate({'));
   assert.ok(gate.slice(0, gate.indexOf('});')).includes('...pictureSides(pageQuality, params)'), 'the texture gate gets these sides');
 });

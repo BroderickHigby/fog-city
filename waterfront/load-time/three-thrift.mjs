@@ -63,6 +63,8 @@ export const THRIFT = [
   ['	const program = gl.createProgram();\n', 1, ''], // (further down, where its texts are known)
   [MAKES, 1, TAKES],
   ['	function onFirstUse( self ) {\n\n		// check', 1, '	function onFirstUse( self ) {\n\n		fcMade?.begin?.();\n		// check'],
+  // (a shadow is a picture of depths and one of colors, and nobody reads the colors: one byte for each pixel in place of four, 28 MB less on the graphics chip at Medium and High)
+  ['shadow.map = new WebGLRenderTarget( _shadowMapSize.x, _shadowMapSize.y );', 1, 'shadow.map = new WebGLRenderTarget( _shadowMapSize.x, _shadowMapSize.y, { format: RedFormat } );'],
 ];
 
 /** three.module.js with these lines changed. Throws when one of them is not there as often as it was. */

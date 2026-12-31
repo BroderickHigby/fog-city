@@ -10,16 +10,18 @@ import { phase } from './ready.js';
 import { afterAwake, installTextureGate, uploadKey, PHONE_BUSY_LANES, PHONE_EVICT_AFTER_MS, PHONE_OPEN_MB, PHONE_WAIT_MS } from './texture-gate.js';
 // (what a picture that repeats needs. On a line of its own a change of the other import from three joins without a clash)
 import { RepeatWrapping } from 'three';
+import { pictureSides } from '../device-profile.mjs';
+import { DECODE_LANES } from './texture-gate.js';
 
 /** The first bytes of a PNG of this size: all the gate reads before it asks for a decode. */
 const png = (w, h) => { const b = new Uint8Array(32); b.set([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]); new DataView(b.buffer).setUint32(16, w); new DataView(b.buffer).setUint32(20, h); return new Blob([b], { type: 'image/png' }); };
 
 const PHONE = { evict: true, far: true, farM: 120, capPx: 512, dataPx: 256 };
 
-/** hold: a decode waits until release() lets it end. settings: the gate's, a phone's unless the test says otherwise. */
-function openPhone(t, { hold = false, settings = PHONE } = {}) {
+/** hold: a decode waits until release() lets it end. worker: the browser has one. settings: the gate's, a phone's unless the test says otherwise. */
+function openPhone(t, { hold = false, worker = false, settings = PHONE } = {}) {
   for (const [obj, names] of [
-    [globalThis, ['window', 'document', 'ImageBitmap', 'createImageBitmap', 'requestAnimationFrame', '__fcBlobImages', '__fcTexSmall']],
+    [globalThis, ['window', 'document', 'ImageBitmap', 'createImageBitmap', 'requestAnimationFrame', 'Worker', '__fcBlobImages', '__fcTexSmall']],
     [Texture.prototype, ['needsUpdate', '__fcTextureGate']],
   ]) for (const key of names) {
     const old = Object.getOwnPropertyDescriptor(obj, key);
@@ -35,8 +37,10 @@ function openPhone(t, { hold = false, settings = PHONE } = {}) {
     document: { body: { classList: { contains: (key) => key === 'city-ready' } }, createElementNS() {}, createElement() {} },
     ImageBitmap: Bitmap,
     createImageBitmap: (source, o = {}) => new Promise((done, fail) => { if (refused) { refused.push(clock); fail(new Error('no memory for it')); return; } const end = () => done(new Bitmap(o.resizeWidth ?? 512, o.resizeHeight ?? 512)); if (hold) held.push(end); else end(); }),
+    Worker: worker ? class { postMessage({ id, source, opts }) { made.push(opts.resizeWidth); page(source, opts).then((out) => this.onmessage({ data: { id, out } })); } } : undefined,
     requestAnimationFrame: (callback) => frames.push(callback),
   });
+  const page = globalThis.createImageBitmap, made = []; // (made: the size of each picture that the worker was asked for)
   const known = new WeakMap();
   const renderer = {
     renderBufferDirect() {},
@@ -56,15 +60,15 @@ function openPhone(t, { hold = false, settings = PHONE } = {}) {
   const stats = installTextureGate({ renderer, ...settings });
   for (const callback of frames.splice(0)) callback(clock); // (the menu is playable: from here every picture waits for its turn)
   return {
-    scene, camera, uploads, stats, held,
+    scene, camera, uploads, stats, held, made,
     size: (texture) => onChip.get(texture) ?? 0,
     /** From now on no picture can be opened. -> the times at which one was asked for. */
     refuse: () => (refused = []),
     /** Ends the n oldest decodes. */
     async release(n) { for (const end of held.splice(0, n)) end(); await soon(); },
     /** A glTF map: decoded from its file, then marked for upload by the loader. */
-    async map(name, side = 1024) {
-      const texture = new Texture(await window.createImageBitmap(png(side, side)));
+    async map(name, side = 1024, options) {
+      const texture = new Texture(await window.createImageBitmap(png(side, side), options));
       texture.name = name;
       texture.needsUpdate = true;
       return texture;
@@ -300,4 +304,41 @@ test('a decode that hangs gives its place to the next one; time while the phone 
   assert.equal(held.length, 3);
   for (let i = 0; i < 12; i++) { t.mock.timers.tick(5000); await soon(); }
   assert.equal(held.length, 6, 'the three behind the stuck ones run');
+});
+
+// A computer with a small graphics chip has a limit too (issue 939), for the size of a picture only: its page is not short of memory. With a phone's
+// thrift the rest of the city came in more slowly there: one minute into a ride 280 pictures were on the chip in place of 770, and places were missing.
+const COMPUTER = { evict: true, far: true }, SMALL_CHIP = { ...COMPUTER, ...pictureSides({ level: 'medium' }) }, MODEL = { fcModel: true }; // (load-time/data-maps.mjs)
+
+test("a computer's small graphics chip limits the size of the city's pictures, not how many are opened at once", async (t) => {
+  const seen = {};
+  for (const [name, settings, worker] of [['COMPUTER', COMPUTER], ['SMALL_CHIP', SMALL_CHIP], ['IN_WORKER', SMALL_CHIP, true]]) await t.test(name, async (t) => {
+    const { map, held, release, stats, made } = openPhone(t, { hold: true, worker, settings });
+    const walls = Array.from({ length: 80 }, (_, i) => map(`wall ${i}`, 2048, MODEL)), at = seen[name] = [];
+    await soon();
+    while (held.length) { at.push(held.length); await release(20); } // (none is drawn yet: all of them stay open)
+    at.push(stats.open, stats.keepMs, (await Promise.all(walls)).length);
+    assert.deepEqual(made, worker ? walls.map(() => 1024) : [], 'a browser makes a smaller picture of a model in the worker');
+  });
+  assert.equal(seen.COMPUTER[0], DECODE_LANES);
+  assert.deepEqual([seen.SMALL_CHIP, seen.IN_WORKER], [seen.COMPUTER, seen.COMPUTER]);
+});
+
+test("on a computer's small graphics chip the same pictures go up as on a large one, in the same order", async (t) => {
+  const seen = {};
+  for (const [name, settings] of Object.entries({ COMPUTER, SMALL_CHIP })) await t.test(name, async (t) => {
+    const { scene, camera, map, run, uploads } = openPhone(t, { settings: { ...settings, farM: 120 } });
+    const at = async (key, x) => { const mesh = boxAt(await map(key, 2048, MODEL), x); mesh.geometry.computeBoundingSphere(); scene.add(mesh); }; // (three asks for the bounds with the first picture)
+    await at('near', 20); await at('far', 600);
+    const set = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial({ map: await map('hydrant', 2048, MODEL) }), 4);
+    set.count = 0;
+    scene.add(set);
+    await map('own', 2048, MODEL);
+    await run(12);
+    camera.position.x = 590;
+    await run(6);
+    seen[name] = uploads;
+  });
+  assert.deepEqual(seen.COMPUTER, [['near', 512], ['far', 128], ['hydrant', 512], ['own', 512], ['far', 512], ['near', 128]]); // (a decode at the file's own size gives 512 px here)
+  assert.deepEqual(seen.SMALL_CHIP, seen.COMPUTER.map(([key, side]) => [key, side * 2]));
 });
