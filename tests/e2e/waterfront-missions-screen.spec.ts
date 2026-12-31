@@ -199,6 +199,49 @@ test("in a race on a computer the row of controls, the hint of a button, the lin
   expect(errors).toEqual([]);
 });
 
+// (a robot rode the game with the simulated trainer, issue 488: half of the race's result and its button lay under the ride card, and the word for a move that paid did for a whole race)
+test("on a computer, with a smart trainer, the race's result, its button and its own words stand clear of the ride card", async ({ page }) => {
+  const errors = await open(page);
+  await page.evaluate(async () => {
+    const { createTrainerHud } = await import("/waterfront/trainer/hud.js" as string), { createBoostHud } = await import("/waterfront/race/hud-boost.js" as string);
+    createBoostHud((id: string) => document.getElementById(id));
+    (window as any).__ride = createTrainerHud();
+  });
+  for (const [width, height] of WINDOWS.filter(([w, h]) => w >= 1000 && h >= 700)) {
+    await page.setViewportSize({ width, height });
+    const wrong = await page.evaluate(() => {
+      const wrong: string[] = [], $ = (id: string) => document.getElementById(id)!, card = $("race-card");
+      const box = (q: string) => { const n = document.querySelector(q)!; return n.checkVisibility() ? n.getBoundingClientRect() : null; };
+      const cardWidth: number[] = [];
+      // (its hints as long as main.js writes them: the longest name of a race, and the race that steers for the rider)
+      for (const [now, steering, hint] of [["race", "auto", "Auto steering \u00b7 steer any time to take over"], ["race", "you", ""], ["result", "auto", "Next race \u00b7 Golden Gate Park to Lake Merced in 10 s \u00b7 stop pedalling to stay here"], ["result", "you", "Keep pedalling: Next race \u00b7 Golden Gate Park to Lake Merced"]]) {
+        const at = `${now}, ${steering} at the wheel`, race = now === "race";
+        (window as any).__ride.hint(hint);
+        (window as any).__ride.update({ watts: 221, cadence: 88, heartRate: 131, speed: 8, grade: 0.001, log: { seconds: 174, meters: 1580, kj: 38 }, ftp: 220, units: "mi", active: true, carSpeed: 73, gear: 0, resist: "GEAR 0", steering });
+        $("race-pay").hidden = $("race-nos-hint").hidden = !race; $("race-pay").textContent = "Passed Ana \u00b7 7th";
+        $("race-nos-hint").innerHTML = "<span class=\"can\"></span><span>Grab the NOS</span><span>\u00b7</span><kbd>Shift</kbd><em>to use it</em>";
+        card.hidden = race; card.classList.toggle("result", !race); $("race-actions").hidden = race;
+        $("race-card-title").textContent = "1st OF 8"; $("race-card-text").textContent = "Ferry Building to the Marina. You beat Dax: he pays $1,000.";
+        $("race-card-lines").innerHTML = Array.from({ length: 14 }, (_, i) => `<div><span>Line ${i + 1}</span><b>+8.6 s</b></div>`).join("");
+        for (const a of document.getAnimations()) a.finish();
+        const ride = box("#trainer-hud")!, seen = (race ? ["#race-pay", "#race-nos-hint", "#meter"] : ["#race-card", "#race-back", "#meter"]).map((q) => ({ q, b: box(q) }));
+        if (race) cardWidth.push(ride.width);
+        for (const { q, b } of seen) {
+          if (!b) wrong.push(`${at}: ${q} is not there`);
+          else if (b.left < ride.right - 1 && ride.left < b.right - 1 && b.top < ride.bottom - 1 && ride.top < b.bottom - 1) wrong.push(`${at}: ${q} under the ride card`);
+          else if (b.top < 0 || b.bottom > innerHeight || b.right > innerWidth) wrong.push(`${at}: ${q} off the screen`);
+        }
+        // (the button is inside the result, and at least the money and the first times can be read)
+        if (!race && ($("race-back").getBoundingClientRect().bottom > card.getBoundingClientRect().bottom || $("race-card-lines").clientHeight < 180)) wrong.push(`${at}: the result has too little room`);
+      }
+      if (Math.max(...cardWidth) > 264) wrong.push(`the ride card is ${cardWidth.map(Math.round).join(" and ")} wide`);
+      return wrong;
+    });
+    expect(wrong, `${width} x ${height}`).toEqual([]);
+  }
+  expect(errors).toEqual([]);
+});
+
 test.describe("phones", () => {
   test.use({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
   test("a mission's cards on seven phones: in the safe part of the screen, nothing cut off, on none of the controls", async ({ page }) => {
@@ -470,5 +513,37 @@ test("on a computer the box of Dax's chase, the row of controls, a message, the 
     await page.locator("#race-chase-out").click();
   }
   expect(await page.evaluate(() => (window as any).__out), "the button of the box answers in each window").toBe(WINDOWS.filter(([w]) => w >= 900).length);
+  expect(errors).toEqual([]);
+});
+
+// (while a passenger speaks the messages stand in a stack of their own near the bottom: since the row of controls came, on 2026-12-30, that stack lay under it, seen by a robot at the end of a boarding, issue 488)
+test("on a computer, while a passenger speaks, a message and the radio's line stand over the row of controls and the passenger's words over both", async ({ page }) => {
+  const errors = await open(page);
+  await page.evaluate(async () => {
+    const { createControlBar } = await import("/waterfront/control-hints/bar.js" as string);
+    (window as any).__bar = createControlBar({ parent: document.getElementById("ride-stack")!.parentElement });
+  });
+  // (in a window narrower than 760 the row itself breaks into three lines and stands taller than the place that every message leaves for it, also without a passenger)
+  for (const [width, height] of WINDOWS.filter(([w]) => w >= 760)) {
+    await page.setViewportSize({ width, height });
+    const wrong = await page.evaluate(() => {
+      const wrong: string[] = [], $ = (id: string) => document.getElementById(id)!, all = ["#lively-caption", "#bayfm-line", "#notice", "#control-bar", "#map", "#meter"];
+      $("lively-caption").innerHTML = "<b>Tourist</b><span>\u201cFirst time in San Francisco! The scenic way, please. Slowly.\u201d</span>";
+      for (const device of ["pad", "keys"]) for (const now of [0, 1, 2, 3]) {
+        const line = Boolean(now & 1), radio = Boolean(now & 2), at = `${device}${line ? ", a message" : ""}${radio ? ", the radio" : ""}`;
+        (window as any).__bar.update({ show: true, driving: true, canGun: true, canDrift: true, boost: true }, device);
+        $("notice").hidden = !line; $("notice").textContent = line ? "Passenger boarding \u00b7 stay stopped" : "";
+        $("bayfm-line").hidden = !radio; $("bayfm-line").textContent = radio ? "Bay FM traffic. A hot pink Spider wants a race. Honk if you dare." : "";
+        const boxes = all.map((q) => ({ q, node: document.querySelector(q)! })).filter(({ node }) => node?.checkVisibility()).map(({ q, node }) => ({ q, b: node.getBoundingClientRect() }));
+        if (boxes.length !== 4 + Number(line) + Number(radio)) wrong.push(`${at}: there are ${boxes.map((k) => k.q).join(" ")}`);
+        boxes.forEach(({ q, b }, i) => {
+          for (const { q: other, b: c } of boxes.slice(i + 1)) if (b.left < c.right - 1 && c.left < b.right - 1 && b.top < c.bottom - 1 && c.top < b.bottom - 1) wrong.push(`${at}: ${other} on ${q}`);
+          if (b.left < 0 || b.right > innerWidth || b.top < 0 || b.bottom > innerHeight) wrong.push(`${at}: ${q} at ${[b.left, b.top, b.right, b.bottom].map(Math.round).join(" ")}`);
+        });
+      }
+      return wrong;
+    });
+    expect(wrong, `${width} x ${height}`).toEqual([]);
+  }
   expect(errors).toEqual([]);
 });

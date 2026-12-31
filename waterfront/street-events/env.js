@@ -45,6 +45,7 @@ function makeHands(ctx) {
   const sound = createSound(ctx, { car: () => car });
   const pay = createPay(ctx, { sound });
   ctx.meter?.watch?.((line) => { if (!blind) pay.saw(line); });
+  ctx.on?.(pay.rideEnds, 'fare');
   // The people near a point. (The game goes through everything in the street for each such question, and ten robots that roll off ask it
   // all at once: who asks about the same 6 m square within 0.4 s gets the same answer. It reaches 11 m from the middle of the square.)
   const asked = new Map(); let askedAt = 0;
