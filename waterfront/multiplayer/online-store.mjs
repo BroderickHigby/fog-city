@@ -60,6 +60,9 @@ export function onOnlineChange(fn) { listeners.add(fn); return () => listeners.d
 /** How many people have the game open, this player included (0 when not connected). */
 export const onlineCount = () => total;
 
+/** Does a race with the other drivers of the room have this player's car, from its grid to its line? (index.js; false on a page without a room.) */
+export const onlineRace = () => Boolean(globalThis.__fogMultiplayer?.racing?.());
+
 /** The colour a driver is drawn in on the maps. */
 export const ONLINE_INK = '#58c7ff';
 

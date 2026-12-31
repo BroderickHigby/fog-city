@@ -1734,7 +1734,7 @@ async function start() {
     if (mode === 'intro' || mode === 'flight') return false;
     if (outing && !walking.player) return true;
     // (in a race only to take Dax's car: out of the taxi beside it, and on foot to it or back in)
-    if (race.locked() && !walking.player && !race.canLeave(car)) { if (doorBusy() || rideLoading || !jumpOut()) race.refuse(); return true; }
+    if (raceHolds() && !walking.player && !race.canLeave(car)) { if (doorBusy() || rideLoading || !jumpOut()) race.refuse(); return true; }
     if (putBack(empty) || empty?.thrown && wrecks.wrecked()) return true; // (the race, the bike's fall or the wreck puts him back in the seat)
     if (doorBusy() || staged || rideLoading || gunplay?.down || (!walking.player && wrecks.busy())) return true; // (a wreck comes back whole first)
     if (riding && !walking.player) { leaveRide(); return true; }
@@ -2037,7 +2037,7 @@ async function start() {
   }
   function toggleWalking() {
     if (mode === 'intro' || walking.riding) return;
-    if (race.locked() && !walking.player && !race.canLeave(car)) { race.refuse(); return; }
+    if (raceHolds() && !walking.player && !race.canLeave(car)) { race.refuse(); return; }
     // Mid-sequence the player has control again in under three seconds; a second press
     // during the walk to the door calls it off.
     if (doorBusy() || rideLoading) return;
@@ -2388,7 +2388,7 @@ async function start() {
     if (mode === 'intro') earlyGrid?.ask(); // (whatever begins from the start menu: the player wants the game now)
     if (mode === 'intro' && !startNow && !startHold.ask(next)) { showStartHold(next); return; }
     if (mode === 'intro') { startHold.cancel(); showStartHold(null); }
-    if (next === 'tour' && race.locked()) { race.refuse(); menu(false); return; }
+    if (next === 'tour' && raceHolds()) { race.refuse(); menu(false); return; }
     tourStall.reset();
     tourPlaced = false;
     const entering = mode === 'intro';
@@ -2619,6 +2619,8 @@ async function start() {
   await pause();
   const profile = attachProfile({ race, ghosts }); // (its board client also takes the Presidio run's loop time: sticky/presidio-run.mjs)
   made.layers(attachMenuLayers({ $, trainer, board: profile?.client ?? null }));
+  /** Does a race have the car: the game's own, or one with the other drivers of the room, up to its line? (Two drivers who meet are put into one by themselves: multiplayer/near-race.mjs) */
+  function raceHolds() { return race.locked() || Boolean(multiplayer?.racing()); }
   /** Why no race can start now, or null. */
   const streetBlocked = () => fareTarget(fare) || lettingRiderOut() ? 'fare'
     : walking.player || doorWalk || doorBusy() || staged || rideLoading ? 'foot'
@@ -2645,7 +2647,7 @@ async function start() {
       if (pose) keepDrivingKeys(keys, controls, () => { there = recoverCab(pose) !== false; });
       return there;
     },
-    blocked: () => (race.active() ? 'race' : streetBlocked()), engaged: () => Boolean(outing || missions()?.live?.() || gunplay?.night || document.body.classList.contains('pg-live')), cityReady: () => cityReady, vehicle: () => riding?.record?.model?.id ?? (openTop ? ownCar : 'taxi-sedan'),
+    blocked: () => (race.active() ? 'race' : streetBlocked()), engaged: () => Boolean(outing || missions()?.live?.() || gunplay?.night || dailyOn() || document.body.classList.contains('pg-live')), cityReady: () => cityReady, vehicle: () => riding?.record?.model?.id ?? (openTop ? ownCar : 'taxi-sedan'),
   }).then((m) => { multiplayer = m; }).catch((error) => console.warn('Multiplayer unavailable', error)));
   /** R outside a race: with a fare on, the nearest clear place on the way to its stop, facing that way; else the nearest clear lane (recoveryPose). */
   function wayBack() {
@@ -2758,7 +2760,7 @@ async function start() {
     }
     if (phase === 'grid' || phase === 'countdown') trainer.hint(!gamepadDriving && trainer.info().settings.autoSteer && !trainer.onBike() ? 'Pedal hard at GO · the race steers for you' : 'Pedal hard at GO · you steer');
     else if (phase === 'racing') trainer.hint(trainer.info().steering === 'auto' ? 'Auto steering · steer any time to take over' : '');
-    else if (phase === 'idle' && !race.locked()) trainer.hint(withName('Start a race', 'T', 'View ⧉ (two squares)', gamepadDriving ? 'pad' : 'keys'));
+    else if (phase === 'idle' && !raceHolds()) trainer.hint(withName('Start a race', 'T', 'View ⧉ (two squares)', gamepadDriving ? 'pad' : 'keys'));
     else trainer.hint('');
   }
   function startAutopilot(target) {
@@ -2855,13 +2857,13 @@ async function start() {
    *  the line up (loops/hold.mjs). The race ends as by the menu's "Leave race". The controller's X no longer does it (issue 709,
    *  owner 2026-12-28: "you shouldn't be able to just leave the race"): in a race it fires the rockets. */
   function holdToLeaveRace() {
-    holdToStop(() => { race.stop(car); lastHud = -1; }, () => race.locked() && !walking.player,
+    holdToStop(() => { race.stop(car); if (multiplayer?.racing()) multiplayer.quitRace(); lastHud = -1; }, () => raceHolds() && !walking.player,
       { words: 'Hold E to leave the race', down: () => riderKeyDown });
   }
   function requestRider(byKey = false) {
     // (issue 709, owner 2026-12-28: "you shouldn't be able to just leave the race" with X. On a controller X fires the rockets
     // in a race instead (below, with Y); the race is left from the pause menu, or with the key E held)
-    if (race.locked()) { if (walking.player) race.refuse(); else if (byKey) holdToLeaveRace(); return; }
+    if (raceHolds()) { if (walking.player) race.refuse(); else if (byKey) holdToLeaveRace(); return; }
     if (dailyOn() && !walking.player) { globalThis.__daily.leave(); lastHud = -1; return; }
     // (the same key again lets the rider out; not in the first moment, when it is the key's second press)
     if (mode === 'driver' && !walking.player && !riding && fareTarget(fare)) { if (simTick - bookedAt > 90) letRiderOut(); return; }
@@ -2870,6 +2872,7 @@ async function start() {
   }
   function toggleFare() {
     if (race.locked()) { race.stop(car); menu(false); lastHud = -1; return; }
+    if (multiplayer?.racing()) { multiplayer.quitRace(); menu(false); lastHud = -1; return; }
     if (dailyOn()) { globalThis.__daily.leave(); menu(false); lastHud = -1; return; }
     if (lettingRiderOut()) return;
     if (letRiderOut()) menu(false);
@@ -2981,6 +2984,7 @@ async function start() {
   });
   if (feedback) $('menu').addEventListener('click', () => { if (!$('options').hidden) feedback.close(); });
   $('restart').onclick = () => {
+    if (multiplayer?.racing()) multiplayer.quitRace();
     race.stop(car);
     knocks.reset();
     street.reset();
@@ -3095,7 +3099,7 @@ async function start() {
     if (k === 'x' && (gunplay?.armed || gunplay?.low)) { event.preventDefault(); keys.add('x'); }
     if (k === 'x' && rockets && race.racing() && !walking.player && rockets.armed()) { event.preventDefault(); rockets.trigger(); }
     if (k === 'g') { event.preventDefault(); requestGrab(); }
-    if (k === 'e') { event.preventDefault(); riderKeyDown = true; if (race.locked() && !walking.player || !driveKey()) requestRider(true); }
+    if (k === 'e') { event.preventDefault(); riderKeyDown = true; if (raceHolds() && !walking.player || !driveKey()) requestRider(true); }
     if (k === 'r' && gunplay?.reload()) return; // (with a gun out R puts in a new magazine)
     if (k === 'r') recover();
     if (k === 't' && !walking.player) race.start(car, raceStartBlocked());
@@ -3249,7 +3253,7 @@ async function start() {
     // Y (pad-buttons.mjs): out of the car, at a stop and while it moves, and in again. In a race it is the rocket.
     const doorPad = Boolean(pad?.buttons[PAD.y]?.pressed), jumpPad = Boolean(pad?.buttons[PAD.a]?.pressed);
     if (padInMenu) { doorPadHeld = doorPad; jumpPadHeld = jumpPad; farePadHeld = !!pad?.buttons[PAD.x]?.pressed; grabPadHeld = !!pad?.buttons[PAD.lb]?.pressed; }
-    const yDoes = padY({ onFoot: Boolean(walking.player), locked: race.locked(), rockets: Boolean(rockets && race.racing() && rockets.armed()), canLeave: race.locked() && race.canLeave(car), speed: Math.hypot(car.speed, car.lateral) });
+    const yDoes = padY({ onFoot: Boolean(walking.player), locked: raceHolds(), rockets: Boolean(rockets && race.racing() && rockets.armed()), canLeave: race.locked() && race.canLeave(car), speed: Math.hypot(car.speed, car.lateral) });
     if (doorPad && !doorPadHeld && yDoes !== 'rocket') { if (yDoes === 'locked') race.refuse(); else useKey(); } // (nobody leaves a race with Y)
     doorPadHeld = doorPad;
     // (the walking body loads during the first drive, so a dive out of the car has it at once; on a phone at the first exit)
@@ -3484,7 +3488,7 @@ async function start() {
     const barOff = !$('options').hidden ? 'menu' : scripted ? 'scripted' : walking.player ? (gunplay?.down ? 'knocked-down' : walking.riding ? 'tumble' : null)
       : mode !== 'driver' ? 'mode:' + mode : empty ? 'empty' : aboard ? 'aboard' : wrecks.busy() ? 'wreck' : handlingDoor ? 'door' : null;
     controlBar.update({ show: !barOff, hiddenBy: barOff,
-      onFoot: Boolean(walking.player), race: race.racing() || race.locked(), canLeave: race.locked() && padY({ locked: true, canLeave: race.canLeave(car), speed: Math.hypot(car.speed, car.lateral) }) === 'door', rockets: race.racing() && Boolean(rockets?.armed?.()), gun: gunOut, reloads: Boolean(gunplay?.reloads), trainer: trainer.connected(),
+      onFoot: Boolean(walking.player), race: race.racing() || raceHolds(), canLeave: race.locked() && padY({ locked: true, canLeave: race.canLeave(car), speed: Math.hypot(car.speed, car.lateral) }) === 'door', rockets: race.racing() && Boolean(rockets?.armed?.()), gun: gunOut, reloads: Boolean(gunplay?.reloads), trainer: trainer.connected(),
       gears: trainer.dpad() && !walking.player && !gunOut, resetShown: resetHint.shown, list: raceEnd.up(), rolling: Boolean(walking.player && empty && Math.hypot(car.speed, car.lateral) > ROLL.board) }, holding(), controlHints.info().kind);
     flown = car.grounded || walking.player ? 0 : flown + DT;
     if (!walking.player && !aboard && !someone && thrownOut(before, advanced, contacts)) throwOut(before);
@@ -3769,7 +3773,7 @@ async function start() {
     if (walking.riding) actPrompt = { label: '', action: null };
     if (!walking.player && !riding && !busy && (promenade?.holdCab() || door.fraction > 0)) actPrompt = { label: 'Wait for your rider', action: null };
     if (riding?.tram && performance.now() < tramRefused) actPrompt = { label: 'No room to step off here', action: null };
-    if (!walking.player && (outing || wrecks.busy() || (race.locked() && !race.canLeave(car)))) actPrompt = { label: '', action: null };
+    if (!walking.player && (outing || wrecks.busy() || (raceHolds() && !race.canLeave(car)))) actPrompt = { label: '', action: null };
     const navigating = fare?.parkRide && fareTarget(fare) && !walking.player && !riding;
     // (no words while driving: F gets out at any speed, the F prompt shows once stopped; the menu has "Jump out")
     const idleHint = !walking.player && actPrompt.action === 'jump';
@@ -4071,7 +4075,7 @@ async function start() {
     } else if (mode !== 'intro' && mode !== 'flight' && seconds - lastHud > 0.1) {
       if (!$('options').hidden) updateStreetView();
       document.body.classList.toggle('pad-in-hand', deviceInHand() === 'pad');
-      const canHail = mode === 'driver' && !race.locked() && !dailyOn() && canRequestRider();
+      const canHail = mode === 'driver' && !raceHolds() && !dailyOn() && canRequestRider();
       if (!canHail) promenade?.clearHail();
       nearbyHail = canHail ? promenade?.streetHail(car, canLoad) : null;
       const hailButton = $('hail');
@@ -4118,7 +4122,7 @@ async function start() {
         finished,
         rider?.state, lastReceipt, signalWait, race.openingActive(), ownGoal,
       );
-      const raceNote = walking.player || multiplayer?.racing() ? null : race.notice(touchDriving);
+      const raceNote = walking.player ? null : race.notice(touchDriving, Boolean(multiplayer?.racing()));
       if (raceNote) { $('notice').hidden = false; $('notice').textContent = raceNote; }
       else if (performance.now() < noRiderUntil && !walking.player && !fareTarget(fare)) { $('notice').hidden = false; $('notice').textContent = 'No rider here'; }
       cab.interior.update(car.speed, fare?.phase === 'drop' ? dollars(priceFare(fare)) : 'VACANT', engine?.dash.rpm);
@@ -4143,8 +4147,8 @@ async function start() {
       document.querySelector('.shift-label').textContent = walletLabel(shift.cents);
       $('ride-count').textContent=shift.rides+(shift.rides===1?' ride':' rides');$('ride-count').hidden=!shift.rides;
       updatePrompt();
-      $('fare').disabled = !race.locked() && !dailyOn() && (Boolean(walking.player) || Boolean(riding) || lettingRiderOut());
-      $('fare').textContent = race.locked()
+      $('fare').disabled = !raceHolds() && !dailyOn() && (Boolean(walking.player) || Boolean(riding) || lettingRiderOut());
+      $('fare').textContent = raceHolds()
         ? race.leaveLabel()
         : dailyOn()
         ? 'End shift'

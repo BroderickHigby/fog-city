@@ -55,7 +55,7 @@ import { holdToStop, stopKey } from '../loops/hold-stop.js';
 import { cardPad } from '../pad-buttons.mjs';
 import { whyEnded } from './brief.mjs';
 import { pointInPolygon } from '../../src/sim/world.ts';
-import { ONLINE_INK, onlineDrivers, edgeHold, farLabel } from '../multiplayer/online-store.mjs';
+import { ONLINE_INK, onlineDrivers, edgeHold, farLabel, onlineRace } from '../multiplayer/online-store.mjs';
 import { whenThrough } from '../menu-starts/asked.mjs';
 
 const MAP_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3zM9 4v13M15 7v13"/></svg>';
@@ -261,8 +261,8 @@ export function attachPlayground(ctx) {
   const dropPart = () => { try { part?.dispose(); } catch (error) { console.warn('playground view part', error); } part = null; };
   const viewDir = new T.Vector3();
 
-  // (a race on the grid, counting down or running owns the car; its offer and its result card do not)
-  const raceBusy = () => Boolean(race?.locked?.());
+  // (a race on the grid, counting down or running owns the car, also one with other online drivers; its offer and its result card do not)
+  const raceBusy = () => Boolean(race?.locked?.()) || onlineRace();
   const eligible = (g) => !missions()?.live?.() && cardAllowed({ car: g.car, menuOpen: g.menuOpen, mode: g.mode, raceBusy: raceBusy(), fare: g.fare });
   const playerPos = (g) => g.walking ?? g.car;
   const speedOf = (g) => (g.walking ? 0 : Math.abs(g.car?.speed ?? 0));

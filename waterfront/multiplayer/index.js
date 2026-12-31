@@ -54,7 +54,7 @@ const HINT_AFTER = 20 * HZ;
  * suspension), createView(model) (a drawn car), takeover (seated drivers), roads and northRoute (the
  * courses are built on them), courses ([{ id, name, km, laps }]), traffic, place(pose, route) (put the
  * player's car there, true when done), travel(point) (put it on the clear street nearest a point, true when done), release() (back to the street's own route), blocked() (why no
- * race can start now, or null), engaged() (a mission, a challenge or Robot night has the player: the room starts nothing by itself), cityReady() (the streets round the car are built), vehicle() (the
+ * race can start now, or null), engaged() (a mission, a challenge, Robot night or today's shift has the player: the room starts nothing by itself), cityReady() (the streets round the car are built), vehicle() (the
  * model id of the car the player drives).
  */
 export function attachMultiplayer({ setup, scene, $, ground, springs, createView, takeover = null, roads, northRoute, courses = [], traffic = null,
