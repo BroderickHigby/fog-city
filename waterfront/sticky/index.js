@@ -38,6 +38,7 @@ import { bindRaceStart } from '../touch-driving.mjs';
 import { withThumbHelp } from './thumb-help.mjs';
 import { createStall, stepStall } from './ride-stall.mjs';
 import { fareTip, riderNear, tipHidden } from './next-tip.mjs';
+import { afterOpening, pickupCard } from './pickup-card.mjs';
 import { distanceText } from '../units.mjs';
 import { buttonCap } from '../control-hints/button-cap.js';
 const BARE_KEY = /^(?:[A-Z0-9]|LB|RB|LT|RT|View|Start|Space|Esc|D-pad [↑↓←→])$/;
@@ -62,6 +63,11 @@ const REST_MS = 20_000; // a shift ends this long after a paid fare when the pla
 const CSS = `
 #sticky-finish-note{position:absolute;left:50%;top:94px;transform:translateX(-50%);text-align:center;width:max-content;max-width:calc(100% - 64px);background:rgba(15,26,29,.88);padding:10px 24px 12px;border-radius:14px;border-bottom:3px solid #f7c774;box-shadow:0 8px 30px rgba(0,0,0,.4);pointer-events:none;animation:sticky-note-in .3s ease-out}
 #sticky-finish-note small{display:block;color:#f7c774;font-size:11px;text-transform:uppercase;letter-spacing:.14em}#sticky-finish-note b{display:block;font:800 30px/1.15 system-ui}#sticky-finish-note span{display:block;color:#e9dcc0}#sticky-finish-note i{display:block;margin-top:4px;font-size:12px;color:#a9b6b3;font-style:normal}
+#sticky-pickup{position:absolute;left:50%;top:184px;transform:translateX(-50%);text-align:center;width:max-content;max-width:calc(100% - 64px);background:rgba(15,26,29,.9);padding:8px 22px 10px;border-radius:14px;border-bottom:3px solid #3ddc84;box-shadow:0 8px 30px rgba(0,0,0,.4);pointer-events:none;animation:sticky-note-in .3s ease-out}
+#sticky-pickup small{display:block;color:#3ddc84;font-size:11px;text-transform:uppercase;letter-spacing:.14em}#sticky-pickup b{display:block;font:800 24px/1.15 system-ui}#sticky-pickup span{display:block;color:#e9dcc0}#sticky-pickup i{display:block;margin-top:5px;font:700 14px/1.3 system-ui;font-style:normal;color:#fbf2d9}
+@media(max-height:550px),(max-width:600px){#sticky-pickup{top:132px;padding:5px 12px 7px}#sticky-pickup small{display:none}#sticky-pickup b{font-size:17px}#sticky-pickup i{font-size:13px}}
+body:has(#sticky-pickup:not([hidden])) #sticky-coach{visibility:hidden}
+body.loop-hud.calm-ride #sticky-arrow:not([hidden]){display:block !important}body.calm-pickup #trip-meter{display:none !important}body.calm-ride #sticky-arrow span{display:none}body.calm-ride #gun-hint,body.calm-ride .cb-chip[data-id="boost"],body.calm-ride .cb-chip[data-id="drift"]{display:none !important}
 @keyframes sticky-note-in{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translateX(-50%)}}
 #sticky-layer{position:fixed;inset:0;pointer-events:none;z-index:30;font:500 14px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;color:#f8f1df}
 #sticky-layer button{pointer-events:auto;font:inherit;cursor:pointer;border-radius:999px;border:1px solid #f7c774;background:rgba(15,26,29,.9);color:#f8f1df;padding:10px 18px}
@@ -265,7 +271,12 @@ export function attachSticky(ctx) {
     // very fun": the getaway starts right here, second-game.mjs. ?loopFare=1 books the loop's old fare to Fort Point. The $1,000 pays once per player, race/opening-prize.mjs, and a
     // later finish pays the purse by place)
     // (only from the Ferry Building: its line is on Marina Blvd, where that rider waits)
-    const booked = ferry && loopFare && act.startParkRide();
+    // (owner, 2026-12-30: "I have them pick someone up at Crissy field and drop them off in the presidio as a chill game", issue 911: a
+    // trainer rider gets that calm ride after the effort; without a trainer it is a row of the list, under the getaway)
+    const plan = afterOpening({ ferry, loopFare, rider: Boolean(globalThis.__fogRaceEnd?.riding?.()) });
+    const booked = Boolean(plan.book) && act.startParkRide({ at: plan.book });
+    const calm = booked && plan.book === 'crissy';
+    crissyRow = plan.row;
     const raced = { place, of, seconds, cents: (r.reward ?? 0) + (r.purse ?? 0) };
     // (owner, 2026-12-30: "once the race ends, have the option to do another race. Or if there's something in the area": the
     // getaway, the next race, this race again, a thing to do close by, race-end/. The lit one starts by itself as the getaway
@@ -278,7 +289,7 @@ export function attachSticky(ctx) {
     const line = r.reward ? placeText + ' · ' + runClock(seconds)
       : runClock(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
     const note = showFinishNote(r.reward ? 'You earned $1,000' : placeText, line,
-      booked ? 'Brake · Marina Blvd pickup' : second ? 'Next: a getaway' : '', '');
+      calm ? '' : booked ? 'Brake · Marina Blvd pickup' : second ? 'Next: a getaway' : '', '');
     let rows = [];
     try {
       rows = await send();
@@ -293,14 +304,19 @@ export function attachSticky(ctx) {
     }
   }
   /** The list after the opening race (race-end/): the getaway (when it is the next game), the next race, this race again, every other race, things to do. */
-  let afterOpening = 0;
+  let afterOpenings = 0, crissyRow = false;
   function offerAfterOpening(chooser, { raced, wantSecond }) {
     const next = race.followOnCourse?.(openingRace.id, { long: Boolean(chooser.riding?.()) }) ?? null; // (a trainer rider: a long course next, race/next-course.mjs longOnId);
     const choices = endOffer({ race, missions: globalThis.__fogMissions, playground: globalThis.__fogPlayground, car: get().car, next: next?.id ?? null,
       not: wantSecond ? [SECOND.id] : [], leave: (id) => { if (id !== 'again') run = runOff(run); },
-      first: wantSecond ? [{ id: 'getaway', label: 'Getaway', note: 'Right here', run: () => { run = startSecond() ? raceDone(run, raced, runT, 'mission') : runOff(run); } }] : [],
+      first: [
+        ...(wantSecond ? [{ id: 'getaway', label: 'Getaway', note: 'Right here', run: () => { run = startSecond() ? raceDone(run, raced, runT, 'mission') : runOff(run); } }] : []),
+        // (the calm ride, issue 911: only from the Ferry Building's line on Marina Blvd, where its way to Crissy Field starts)
+        ...(crissyRow ? [{ id: 'crissy', label: 'Passenger at Crissy Field', note: 'A calm ride to Fort Point · the Presidio',
+          run: () => { run = act.startParkRide?.({ at: 'crissy' }) ? raceDone(run, raced, runT, 'fare') : runOff(run); finishNote?.remove(); finishNote = null; } }] : []),
+      ],
       again: () => { run = createRun(); startOpening(false, true); act.closeMenu?.(); } });
-    const offered = chooser.offer({ key: 'opening:' + ++afterOpening, choices, pick: wantSecond ? 'getaway' : 'next', ridePick: next ? 'next' : null, stays: !wantSecond,
+    const offered = chooser.offer({ key: 'opening:' + ++afterOpenings, choices, pick: wantSecond ? 'getaway' : 'next', ridePick: next ? 'next' : null, stays: !wantSecond,
       autoS: wantSecond ? AFTER_OPENING_S : null, drive: () => { run = runOff(run); }, gone: () => { if (run.phase === 'race') run = runOff(run); },
       // (another race, a mission or a ride began some other way: the list goes)
       stale: () => race.info().phase !== 'idle' || missionLive(globalThis.__fogMissions) || ['count', 'run'].includes(globalThis.__fogPlayground?.phase?.()) });
@@ -712,6 +728,7 @@ export function attachSticky(ctx) {
     if (finishNote && g.fare?.parkRide && g.fare.phase === 'drop') { finishNote.remove(); finishNote = null; }
     if (info.phase === 'idle' && !g.fare?.parkRide) { fareFrame(g, dt, paused || mission); stallFrame(g, dt, paused || mission); }
     hud(g, now, mission);
+    calmCardFrame(g, mission);
     const thing = nextThing(g, info);
     drawMarker(g, thing);
     // The race is a pin on the map, on foot too, and never a tip.
@@ -731,6 +748,26 @@ export function attachSticky(ctx) {
     if (now > toastUntil) toast.style.opacity = '0';
     if (now > payUntil || card) payBox.style.opacity = '0';
   }
+  // The calm ride's card (pickup-card.mjs, issue 911): who waits, where, how far, where they go, and the stop control, from the finish on.
+  const calmCard = el('div', { id: 'sticky-pickup', role: 'status', hidden: true });
+  function calmCardFrame(g, mission) {
+    const target = g.target, car = g.walking ?? g.car;
+    const device = g.fare?.handsOff ? 'auto' : globalThis.__fogRaceEnd?.riding?.() ? 'trainer' : hintDevice();
+    // (one after the other: the race's "You earned" note first, then the passenger's card, MacBook test of 577ad66c)
+    const words = !mission && !card && !finishNote?.isConnected && g.mode === 'driver' && target ? pickupCard({ fare: g.fare, left: Math.hypot(target.x - car.x, target.z - car.z), device }) : null;
+    const said = words ? [words.kicker, words.title, words.line, words.how].join('|') : '';
+    if (calmCard.dataset.said === said) return;
+    calmCard.dataset.said = said;
+    calmCard.hidden = !words;
+    // (the card says where in words, the big arrow points the way: the clean loop screen keeps it for this ride, loop-hud.mjs)
+    document.body.classList.toggle('calm-ride', Boolean(words));
+    // (the clock is the drop's: on the way to the passenger a "Time to drop-off" that does not run only confuses)
+    document.body.classList.toggle('calm-pickup', Boolean(words) && g.fare.phase === 'pickup');
+    if (!words) return;
+    calmCard.replaceChildren(el('small', { textContent: words.kicker }), el('b', { textContent: words.title }), el('span', { textContent: words.line, hidden: !words.line }),
+      el('i', { textContent: words.how, hidden: !words.how }));
+    if (!calmCard.isConnected) messages.prepend(calmCard);
+  }
   let moveNote = null, moodTrip = null, moodUntil = 0;
   function hud(g, now, mission = false) {
     const on = shift.on && !card && !mission;
@@ -745,7 +782,7 @@ export function attachSticky(ctx) {
       turnArrow(arrowSvg, bearing);
       arrowSvg.style.visibility = d < 8 ? 'hidden' : '';
       const label = g.fare?.parkRide
-        ? (g.fare.phase === 'drop' ? (g.fare.drop?.label ?? 'Fort Point') : 'Marina Blvd pickup')
+        ? (g.fare.phase === 'drop' ? (g.fare.drop?.label ?? 'Fort Point') : g.fare.calm ? 'Passenger at ' + g.fare.pickup.label : 'Marina Blvd pickup')
         : (g.fare?.phase === 'drop' ? 'Drop-off' : 'Pick-up');
       const words = label + ' · ' + distanceText(d);
       if (arrowWords.textContent !== words) arrowWords.textContent = words;

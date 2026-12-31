@@ -96,3 +96,16 @@ test('every button the row names is a button of that row in the one list of butt
     assert.ok(flat(device === 'pad' ? r.pad : r.keys).includes(flat(c.cap)), `${c.id}: "${c.cap}" is in the list's "${device === 'pad' ? r.pad : r.keys}"`);
   }
 });
+
+test('a car held standing (Hawk Hill "Back to the city"): "Steer to start driving" in place of the gas or "Pedal to go", gone once released', () => {
+  assert.equal(text(barChips({ ...drive, trainer: true, held: true }, 'pad')), 'Left stick Steer to start driving · LT Brake · RB Drift · A Boost · Y Get out');
+  assert.equal(text(barChips({ ...drive, trainer: true, held: true }, 'keys')), 'A / D Steer to start driving · S Brake · Space Drift · Shift Boost · F Get out');
+  assert.equal(text(barChips({ ...drive, held: true }, 'keys')), 'A / D Steer to start driving · S Brake · Space Drift · Shift Boost · F Get out');
+  assert.equal(text(barChips({ ...drive, trainer: true, held: false }, 'pad')), 'Pedal to go · LT Brake · RB Drift · A Boost · Y Get out');
+  assert.equal(text(barChips({ ...drive, held: false }, 'keys')), 'W Gas · S Brake · Space Drift · Shift Boost · F Get out');
+});
+
+test('the calm ride (issue 911): its screen hides the Cancel pickup button, so the bar names the way out, E or X', () => {
+  assert.equal(text(barChips({ ...drive, cancel: true }, 'keys')), 'W Gas · S Brake · Space Drift · Shift Boost · F Get out · E Cancel');
+  assert.equal(text(barChips({ ...drive, trainer: true, cancel: true }, 'pad')), 'Pedal to go · LT Brake · RB Drift · A Boost · Y Get out · X Cancel');
+});

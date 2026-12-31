@@ -31,6 +31,9 @@ import { stepPickup } from './pickup-left.mjs';
 import { createDistrictName } from './district-name/index.js';
 import { NAME_WAITS_FOR } from './district-name/rules.mjs';
 import { makeMarinaFare } from './marina-fare.mjs';
+import { CALM, calmCruise } from './calm-ride.mjs';
+import { raceAutopilot } from './race/autopilot.mjs';
+import { PLAYER_DRIVE } from './race/tune.mjs';
 import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispatch.mjs';
 import { createFareClearways, kerbFree, boxDistance, UNPLANNED_STOP_M } from './fare-kerb.mjs';
 import { hailDwell, HAIL_DWELL } from './hail-dwell.mjs';
@@ -2686,11 +2689,12 @@ async function start() {
     parkTrip = makeMarinaFare({ dispatch, car: origin, viewer: car, sequence: meter.read().rides + 1, canLoad: canPlanLoad });
     if (parkTrip) holdStops(parkTrip.route, parkTrip.fare);
   }
-  function startParkRide() {
-    const trip = parkTrip;
+  /** `at`: 'marina' (the old loop's rider, reserved at the start by reserveParkRide) or 'crissy' (the calm ride, issue 911). */
+  function startParkRide({ at = 'marina' } = {}) {
+    const trip = at === 'marina' ? parkTrip : null;
     parkTrip = null;
     if (mode !== 'driver' || !canRequestRider() || race.locked() || multiplayer?.racing()) return false;
-    return bookTrip(trip ?? makeMarinaFare({ dispatch, car, sequence: meter.read().rides + 1, canLoad: canPlanLoad }), true);
+    return bookTrip(trip ?? makeMarinaFare({ dispatch, car, sequence: meter.read().rides + 1, canLoad: canPlanLoad, at }), true);
   }
   function holdStops(path, job) {
     fareKerb.book(path, job);
@@ -2758,7 +2762,7 @@ async function start() {
     }
     if (phase === 'grid' || phase === 'countdown') trainer.hint(!gamepadDriving && trainer.info().settings.autoSteer && !trainer.onBike() ? 'Pedal hard at GO · the race steers for you' : 'Pedal hard at GO · you steer');
     else if (phase === 'racing') trainer.hint(trainer.info().steering === 'auto' ? 'Auto steering · steer any time to take over' : '');
-    else if (phase === 'idle' && !race.locked()) trainer.hint(withName('Start a race', 'T', 'View ⧉ (two squares)', gamepadDriving ? 'pad' : 'keys'));
+    else if (phase === 'idle' && !race.locked() && !(fare?.calm && fareTarget(fare))) trainer.hint(withName('Start a race', 'T', 'View ⧉ (two squares)', gamepadDriving ? 'pad' : 'keys'));
     else trainer.hint('');
   }
   function startAutopilot(target) {
@@ -3149,6 +3153,17 @@ async function start() {
   const controlBar = createControlBar({ parent: $('race-count')?.parentElement ?? document.body }); // (all the controls in one row at the bottom middle: control-hints/bar.js)
   const tuneNow = () => activeTune(tuneSwitch, race.locked(), race.openingOn() ? 'taxi' : riding?.record?.model?.id ?? ownCar);
   /** After the line a car that nobody drives brakes by itself, along its street (finish/look.mjs). On a phone: while no thumb is down. */
+  // (a car handed over standing, act.hold: the Hawk Hill ride's "Back to the city", hawk-hill/index.js. It stays held, the
+  //  trainer's legs included, until the player steers, brakes or presses the gas; MacBook test of 534c1cf: at 250 W the car
+  //  nobody steered ran to 106 mph and off the road at the next bend)
+  let heldStill = false;
+  const stillFor = (manual) => {
+    if (!heldStill) return false;
+    // (a race, a mission or a fare picked from the card after the calm ride: that game drives the car, and holds it itself where it needs)
+    if (race.info().phase !== 'idle' || missions()?.live?.() || fareTarget(fare)) { heldStill = false; return false; }
+    if (Math.abs(manual.steer ?? 0) > 0.12 || (manual.brake ?? 0) > 0.05 || (manual.throttle ?? 0) > 0.05 || manual.boost) heldStill = false;
+    return heldStill;
+  };
   let easeUntil = 0;
   function afterFinish(input) {
     if (simTick >= easeUntil || (touchDriving && touch.active) || walking.player || riding) return input;
@@ -3321,6 +3336,9 @@ async function start() {
     if (mode === 'tour' && takesWheel(manual)) chooseMode('driver');
     simTick++;
     const rule = drivingRule(rules, ruleState, intersections.controls, pos.s, car.speed, simTick);
+    // (the calm ride's end, issue 911: the game stops steering at the drop, so a trainer rider's legs would run the car off on its
+    //  own; MacBook test of 577ad66c: 53 mph and a crash 4 s after the passenger got out. Held until the rider steers, act.hold)
+    if (fare?.calm && fare.phase === 'complete' && !fare.heldAfter) { fare.heldAfter = true; if (trainer.connected()) heldStill = true; }
     if (fare?.phase==='complete' && !fare.settled
         && (!promenade || ['alighting','walking-off','gone'].includes(promenade.passenger()?.state))) {
       fare.settled=true;
@@ -3406,18 +3424,28 @@ async function start() {
     const raceAuto = race.autopilot();
     // (a trainer rider's race: the legs set the top speed against the field and, with nobody steering, the race steers: waterfront/trainer)
     const trainerRace = (at) => { if (!trainer.connected()) return null; const r = race.trainerRace?.(at); return r && { pace: r.pace, after: Boolean(r.after), steer: (cruise, o) => r.steer(at, cruise, o) }; };
+    // (the calm ride, calm-ride.mjs: with nobody steering, the game steers along the ride's route at an easy pace and stops at the passenger and the drop)
+    const trainerFare = (at) => {
+      const stop = trainer.connected() && fare?.calm ? fareTarget(fare) : null;
+      if (!stop) return null;
+      const near = navigation.nearest(at.x, at.z, pos.s);
+      if (near.dist > CALM.offRoute) return null;
+      return { pace: 1, after: true, steer: (cruise) => raceAutopilot(navigation, at, near, { ...PLAYER_DRIVE, cruise: calmCruise(cruise, stop.s - near.s), drift: false, boost: false, pips: 0, firing: false, drifting: false }) };
+    };
     // Playground counts after the driving frame. Keep sampling every input, but
     // park the car and leave boost and drift alone until the trial clock starts.
     const trialHeld = mode === 'driver' && globalThis.__fogPlayground?.holdsTrialStart?.();
     const input = empty ? emptyInput(empty.t, empty.pull, empty.bike) : walking.player || handlingDoor ? {throttle:0,steer:0,brake:1,actions:0}
       : wrecks.wrecked() ? {throttle:0,steer:0,brake:.35,actions:0}
       : deck?.hold ? {throttle:0,steer:manual.steer,brake:.6,actions:0}
-      : trialHeld || race.brakesHeld() || multiplayer?.held() || hopHeld || curtain.closed || missions()?.holds?.() ? {throttle:0,steer:manual.steer,brake:1,actions:0}
+      : trialHeld || race.brakesHeld() || multiplayer?.held() || hopHeld || curtain.closed || missions()?.holds?.() || stillFor(manual) ? {throttle:0,steer:manual.steer,brake:1,actions:0}
         : raceAuto ? (pos.s > raceAuto.stopAt ? {throttle:0,steer:0,brake:1,actions:0} : raceAuto.drive?.(car, pos)
           ?? tourInput(navigation, car, pos, null, raceAuto.cruise, navigation.lane(pos.s) + (navigation.street(pos.s).oneway ? 1.8 : 0)))
           : mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane)
-            : riding?.tram ? manual : trainer.drive(manual, car, DT, { allowed: !$('options').hidden ? false : true, race: trainerRace(car), nos: race.nos().firing,
+            : riding?.tram ? manual : trainer.drive(manual, car, DT, { allowed: !$('options').hidden ? false : true, race: trainerFare(car) ?? trainerRace(car), nos: race.nos().firing,
               drift: !trialHeld && (touchDriving ? touch.has('drift') : foot(' ') || padDrift(pad, { quiet: padInMenu }) > .5) });
+    // (the calm ride, issue 911: whether the game steers it now, so the card says the car stops by itself, sticky/pickup-card.mjs)
+    if (fare?.calm) fare.handsOff = trainer.connected() && trainer.info().steering === 'auto';
     const tryingToDrive = mode === 'tour' && !walking.player && !handlingDoor && !standStill
       && !waitingFor && cruise > 1.5 && Math.abs(input.throttle) > .3 && input.brake < .05;
     // (a standoff with a traffic car that waits for the cab: neither moves again, so it is a stall too)
@@ -3485,7 +3513,9 @@ async function start() {
       : mode !== 'driver' ? 'mode:' + mode : empty ? 'empty' : aboard ? 'aboard' : wrecks.busy() ? 'wreck' : handlingDoor ? 'door' : null;
     controlBar.update({ show: !barOff, hiddenBy: barOff,
       onFoot: Boolean(walking.player), race: race.racing() || race.locked(), canLeave: race.locked() && padY({ locked: true, canLeave: race.canLeave(car), speed: Math.hypot(car.speed, car.lateral) }) === 'door', rockets: race.racing() && Boolean(rockets?.armed?.()), gun: gunOut, reloads: Boolean(gunplay?.reloads), trainer: trainer.connected(),
-      gears: trainer.dpad() && !walking.player && !gunOut, resetShown: resetHint.shown, list: raceEnd.up(), rolling: Boolean(walking.player && empty && Math.hypot(car.speed, car.lateral) > ROLL.board) }, holding(), controlHints.info().kind);
+      gears: trainer.dpad() && !walking.player && !gunOut, resetShown: resetHint.shown, list: raceEnd.up(),
+      // (one next step at a time: the card after a ride or race first, then "Steer to start driving", MacBook test of 2a104490)
+      held: heldStill && !raceEnd.up() && !document.querySelector('.sticky-card'), cancel: Boolean(fare?.calm && fareTarget(fare)), rolling: Boolean(walking.player && empty && Math.hypot(car.speed, car.lateral) > ROLL.board) }, holding(), controlHints.info().kind);
     flown = car.grounded || walking.player ? 0 : flown + DT;
     if (!walking.player && !aboard && !someone && thrownOut(before, advanced, contacts)) throwOut(before);
     if (empty) { if (stepEmpty()) return; }
@@ -4082,7 +4112,7 @@ async function start() {
       // (a computer has the key: there "Find a fare" goes while the car drives, so the road has few words. One question at a
       // time: while a mission or a challenge offers itself the button steps back, also beside a rider, until the car is slow)
       const asked = Boolean(globalThis.__fogLoops?.offering?.());
-      hailButton.hidden = !((canHail && (slow || !asked && (nearby || touchScreen.matches))) || (canLetOut && slow));
+      hailButton.hidden = Boolean(fare?.calm && fareTarget(fare)) || !((canHail && (slow || !asked && (nearby || touchScreen.matches))) || (canLetOut && slow));
       hailButton.classList.toggle('let-out', canLetOut);
       const does = canLetOut ? dailyOn() ? 'End shift' : fare.phase === 'drop' ? 'Let rider out' : 'Cancel pickup' : nearby ? 'Pick up rider' : 'Find a fare';
       hailButton.textContent = touchScreen.matches && !canLetOut || deviceInHand() === 'pad' && !xForRider() ? does : withKey(does, 'E');
@@ -4569,7 +4599,7 @@ async function start() {
     floor: streetFloor, knocks, traffic, people: point => nearbyObjects(point).filter(o => o.person), standing: point => nearbyObjects(point),
     // (the story's Robot night, missions/: is it in this game, is it on, begin it, and how one ended)
     night: gunplay && { here: () => gunplay !== null, on: () => gunplay.night, begin: () => gunplay.beginNight(), ended: (fn) => gunplay.onNight(fn) },
-    act: { letGo, easeOff: () => { easeUntil = simTick + EASE_S * 60; }, place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
+    act: { letGo, easeOff: () => { easeUntil = simTick + EASE_S * 60; }, hold: (on = true) => { heldStill = Boolean(on); }, place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
       // (missions/: the camera stands at { x, y, z } and looks `to` a point, until it is given back with null; where somebody gets in)
       shot(at) { const was = sceneShot; sceneShot = at; if (was?.to && !at?.to) { chase.high = at?.high ?? 0; chase.near = at?.near ?? 0; chase(car, 0, true); } }, door: () => curbsideDoorPoint(car, promenade?.state.doorMove?.stance ?? BOARD.stance), riderReady: id => cab.boarding.ready(id),
       // (missions/bomb: a gate that makes the car faster, up to `most` m/s, with a boost's fire: only for a car on its wheels, with the player at its wheel)
