@@ -1408,6 +1408,11 @@ async function start() {
     const near = (p) => Math.abs(p.x - point.x) < 20 && Math.abs(p.z - point.z) < 20;
     return [...(crossings?.people ?? []).filter((p) => near(p) && notRobot(p)), ...(promenade?.state.people ?? []).filter((p) => near(p) && notRobot(p)), ...(neighborhoodWalkers?.nearby(point) ?? []).filter((p) => p.person && notRobot(p)), ...(walking.player && near(walking.player) ? [walking.player] : [])];
   }
+  /** Everyone on foot within 14 m of a point: the crowd of the sidewalks and those who cross the street too, the parks' and the Wharf's, and the fare's rider at the curb. */
+  function everyoneBy(point) {
+    const near = (p) => Math.abs(p.x - point.x) < 14 && Math.abs(p.z - point.z) < 14 && notRobot(p), { people, others = runClub.people?.(), passenger } = promenade?.state ?? {};
+    return [...nearbyObjects(point).filter((o) => o.person), ...[people, guests, others, passenger?.visible ? [passenger] : null, window.__parkLife?.membersNear?.(point.x, point.z, 20)].flatMap((some) => (some ?? []).filter(near))];
+  }
   // Cars taken from traffic and left where the player got out (waterfront/any-car): each is drawn
   // by its own driven view and is a fixed obstacle until the player drives it again.
   let strays = [];
@@ -3508,7 +3513,7 @@ async function start() {
     southWaterfront.impact(DT,contacts);
     try { bumps?.step(contacts, before, simTick); } catch (error) { reportError('bumps', error); }
     // (a car the cab shoved stops short of anyone near it: street-vehicles.mjs keepClearOf)
-    const peopleNear = (p) => { const out = nearbyObjects(p).filter((o) => o.person); if (walking.player) out.push({ x: walking.player.x, z: walking.player.z, r: .4, person: true }); return out; };
+    const peopleNear = (p) => { const out = everyoneBy(p).map((w) => (w.person ? w : { x: w.x, z: w.z, r: .35, person: true })); if (walking.player) out.push({ x: walking.player.x, z: walking.player.z, r: .4, person: true }); return out; };
     if (wildPushes.length) for (const p of wildPushes.splice(0)) contacts.push(...pushContacts(p, nearbyObjects({ x: p.x, y: ground(p.x, p.z), z: p.z })));
     parked.update(contacts, peopleNear);
     city.streetLife.step?.(contacts, world, DT, peopleNear); // (the neighborhood kerb cars the cab shoved: street-life/kerb-cars.mjs)
