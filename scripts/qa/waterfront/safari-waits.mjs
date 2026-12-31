@@ -16,7 +16,7 @@ import { serveDir } from '../../serve-waterfront.mjs';
 const PORT = 4175, VISIT_S = Number(process.env.VISIT_S) || 300, STANDS_S = Number(process.env.STANDS_S) || 20, READ_MS = 2000, MINUTES = Number(process.env.MINUTES) || 80, LEAST_MIN = Number(process.env.LEAST_MIN) || 6, TRY = Boolean(process.env.TRY);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const run = (file, args, ms = 20000) => { try { return execFileSync(file, args, { stdio: ['ignore', 'pipe', 'ignore'], timeout: ms, maxBuffer: 5e7 }).toString(); } catch (error) { return error.stdout?.toString() ?? ''; } };
-const later = (file, args, ms = 15000) => new Promise((done) => execFile(file, args, { timeout: ms, maxBuffer: 5e7 }, (_, out) => done(String(out ?? ''))));
+const later = (file, args, ms = 15000) => new Promise((done) => execFile(file, args, { timeout: ms, maxBuffer: 5e7 }, (_, out, said) => done(String(out || said || ''))));
 const s = (ms) => (ms / 1000).toFixed(1);
 const ASIDE = 'until its answer'; // (safari-waits-page.js names a picture so that is opened while the page goes on)
 
@@ -133,6 +133,10 @@ const READ = `
     marks: ask(() => window.__fcLoad.info().detail.marks.map(([n, t]) => [n, Math.round(t)])), graphics: ask(() => window.__fcLoad.info().detail.gpu), long: study?.long.length ?? 0, gaps: study?.gaps ?? null, told: study?.told ?? null,
     air: ask(() => { const { level, pixelRatio, textureGate } = window.__airPerf.info(); return { level, pixelRatio, waiting: textureGate?.waiting, forced: textureGate?.forced }; }), revision: document.querySelector('meta[name="fogcity-revision"]')?.content ?? null });`;
 
+// (In a trial: a worker like the game's, which stands still for 1.5 s.)
+const TRIAL_WORKER = `const url = URL.createObjectURL(new Blob(['onmessage = async ({ data }) => { const out = await createImageBitmap(data, { resizeWidth: 2, resizeHeight: 2 }), until = performance.now() + 1500; while (performance.now() < until); postMessage({ out }, [out]); };'], { type: 'text/javascript' })), own = new Worker(url);
+  URL.revokeObjectURL(url); own.onmessage = ({ data }) => window.__study.told.push(['the trial worker sent a picture', data.out.width]); own.postMessage(new ImageData(4, 4)); return true;`;
+
 /** What the system wrote about it: Safari's own words when it gives the graphics process up, and what that process complained of. */
 function systemLog(since) {
   const words = ['GPUProcess', 'RemoteGraphicsContextGL', 'RemoteRenderingBackend', 'IOGPU', 'Insufficient Memory', 'memorystatus'].map((word) => `eventMessage CONTAINS "${word}"`).concat(['unresponsive', 'timed out', 'GPU Timeout', 'command buffer', 'context lost'].map((word) => `eventMessage CONTAINS[c] "${word}"`)).join(' OR ');
@@ -159,8 +163,8 @@ async function visit(n, { name, dir, query, page }) {
     looks++;
     const at = Date.now(), file = path.join(os.tmpdir(), `look-${n}-${looks}.txt`);
     const busy = (await later('ps', ['-Aro', 'pcpu=,comm='])).split('\n').filter((row) => row.trim()).slice(0, 7).map((row) => row.trim().replace(/^(\S+)\s+.*\//, '$1 ')).join(', '), chip = memory(false).chip?.pid;
-    if (chip) await later('sudo', ['-n', 'sample', String(chip), '1', '5', '-mayDie', '-file', file]);
-    let lines = []; try { lines = saidBySample(readFileSync(file, 'utf8')); } catch (error) { lines = [`no sample: ${String(error).slice(0, 80)}`]; }
+    const said = chip ? await later('sudo', ['-n', 'sample', String(chip), '1', '5', '-mayDie', '-file', file], 40000) : 'no graphics process';
+    let lines = []; try { lines = saidBySample(readFileSync(file, 'utf8')); } catch (error) { lines = [`no sample: ${error.code ?? error}, ${said.trim().replace(/\s+/g, ' ').slice(0, 160)}`]; }
     console.log(`  LOOK ${looks} (${new Date(at).toISOString().slice(11, 19)}): ${looked ? `the page is silent for ${s(at - looked)} s` : 'a trial'}; processor: ${busy}${lines.map((line) => `\n    ${line}`).join('')}`);
   };
   try {
@@ -180,7 +184,7 @@ async function visit(n, { name, dir, query, page }) {
       const line = `mode ${state.mode}${state.shown ? ' shown' : ''}${state.hidden ? ' HIDDEN' : ''}${state.pending ? ' rest pending' : ''} mark ${marks.at(-1)?.join(' ') ?? '-'}`;
       if (line !== last || JSON.stringify(state.told) !== told) console.log(`  ${((Date.now() - from) / 1000).toFixed(0).padStart(3)} s page ${its.page?.rss ?? '-'}/${its.page?.all ?? '-'} chip ${its.chip?.rss ?? '-'}/${its.chip?.all ?? '-'} (${its.chip?.pid ?? 'gone'}) | ${line} | waits ${state.long}, silences ${(state.gaps ?? []).filter(([, ms]) => ms >= 3000).map(([at, ms]) => `${s(ms)} at ${s(at)}`).join(', ') || 'none'}${state.told?.length ? ` | told ${JSON.stringify(state.told).slice(0, 300)}` : ''}`);
       last = line; told = JSON.stringify(state.told);
-      if (TRY && n === 1 && i === 1) { await look(); picture('visit 1'); }
+      if (TRY && n === 1 && i === 1) { await look(); picture('visit 1'); await js(TRIAL_WORKER); }
       if (state.says) { end = `it says "${state.says}" with ${JSON.stringify(state.buttons)}`; break; }
       if (marks.some(([mark]) => mark === 'full-world-done')) { whole ??= Date.now(); if (Date.now() - whole > STANDS_S * 1000) { end = 'the whole city stood'; break; } }
       await sleep(READ_MS);
@@ -209,6 +213,7 @@ async function visit(n, { name, dir, query, page }) {
   const long = study?.long ?? [], stands = long.filter(([call]) => !call.endsWith(ASIDE)), aside = long.filter(([call]) => call.endsWith(ASIDE)), most = (list, count) => [...list].sort((a, b) => b[2] - a[2]).slice(0, count);
   if (aside.length) console.log(`  pictures that were opened beside the page for over 1 s: ${aside.length}; ${most(aside, 3).map(([, from, ms]) => `${s(ms)} s at ${s(from)}`).join(', ')}`);
   for (const [call, from, ms, sent, where] of most(stands, 16).sort((a, b) => a[1] - b[1])) console.log(`  WAIT ${s(ms)} s at ${s(from)} in ${call}; sent since the last answer ${JSON.stringify(sent)}; after mark ${where?.mark}; photo ${where?.photo}`);
+  console.log(`  its workers: pictures opened ${study?.worker?.done} of ${study?.worker?.asked}, longest ${s(study?.worker?.most ?? 0)} s; stood still for over 1 s: ${(study?.worker?.still ?? []).map(([from, ms]) => `${s(ms)} at ${s(from)}`).join(', ') || 'never'}`);
   console.log(`  silences over 1 s: ${(study?.gaps ?? state?.gaps ?? []).map(([from, ms]) => `${s(ms)} at ${s(from)}`).join(', ') || 'none'}`);
   console.log(`  time in calls of 8 ms and more: ${Object.entries(study?.by ?? {}).sort((a, b) => b[1].ms - a[1].ms).slice(0, 12).map(([call, { n: times, ms, most }]) => `${call} ${times} times ${s(ms)} s, longest ${s(most)}`).join('; ')}; pictures opened by the page ${JSON.stringify(study?.bitmaps)}`);
   if (session) await wd('DELETE', session).catch(() => {});

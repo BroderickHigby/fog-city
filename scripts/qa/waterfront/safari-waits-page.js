@@ -2,7 +2,7 @@
 // it sent since the last answer, and when does it answer nobody? `__study` is read from outside. (Safari gives up after 15 s.)
 (() => {
   const now = performance.now.bind(performance), LONG_MS = 1000;
-  const study = (globalThis.__study = { long: [], by: {}, gaps: [], told: [], bitmaps: [0, 0, 0], numbered: [0, 0], refused: 0, sent: null, open: 0 });
+  const study = (globalThis.__study = { long: [], by: {}, gaps: [], told: [], bitmaps: [0, 0, 0], numbered: [0, 0], refused: 0, sent: null, open: 0, worker: { asked: 0, done: 0, most: 0, still: [] } });
   // Where Safari's driver finds no Safari (GitHub's Intel Macs) the page asks for each script itself, by a POST that stays open until there is one.
   const HANDS = false; // (the driver writes it here)
   if (HANDS) {
@@ -94,7 +94,7 @@
   };
   for (const kind of ['CanvasRenderingContext2D', 'OffscreenCanvasRenderingContext2D']) time(kind, '2d.', /^(getImageData|putImageData|drawImage)$/);
   time('HTMLCanvasElement', 'canvas.', /^(getContext|toDataURL)$/);
-  // (pictures opened by the page itself; its workers have a line of their own to the graphics, which nobody can time from here)
+  // (pictures opened by the page itself)
   const openPicture = globalThis.createImageBitmap;
   if (openPicture) globalThis.createImageBitmap = function (...all) {
     const from = now(), answer = openPicture.apply(this, all);
@@ -102,6 +102,26 @@
     answer.then(() => { const ms = now() - from; study.bitmaps[1]++; study.bitmaps[2] = Math.max(study.bitmaps[2], Math.round(ms)); if (ms >= 3000) note('createImageBitmap, until its answer', from, ms, null); }, () => { study.bitmaps[1]++; });
     return answer;
   };
+  // A worker has a line of its own to the graphics process, with the same 15 s. The game makes its workers from texts: a part of ours goes in front.
+  const inWorker = () => {
+    const now = performance.now.bind(performance), door = new BroadcastChannel('__study'), sum = { asked: 0, done: 0, most: 0 }, openPicture = self.createImageBitmap;
+    let last = now(), told = '';
+    if (openPicture) self.createImageBitmap = (...all) => {
+      const from = now(), answer = openPicture(...all), done = () => { sum.done++; sum.most = Math.max(sum.most, Math.round(now() - from)); };
+      sum.asked++; answer.then(done, done); return answer;
+    };
+    setInterval(() => {
+      const t = now(), still = t - last >= 1000 ? [Math.round(performance.timeOrigin + last), Math.round(t - last)] : null, text = JSON.stringify(sum); last = t;
+      if (still || (text !== told && sum.asked === sum.done)) { told = text; door.postMessage({ ...sum, still }); }
+    }, 50);
+  };
+  const texts = new Map(), toUrl = URL.createObjectURL.bind(URL), OwnWorker = globalThis.Worker;
+  if (OwnWorker && globalThis.BroadcastChannel) {
+    URL.createObjectURL = (thing) => { const url = toUrl(thing); if (/javascript/.test(thing?.type ?? '')) texts.set(url, thing); return url; };
+    globalThis.Worker = function (url, options) { const text = texts.get(String(url)); return new OwnWorker(text ? toUrl(new Blob([`(${inWorker})();\n`, text], { type: 'text/javascript' })) : url, options); };
+    globalThis.Worker.prototype = OwnWorker.prototype;
+    new BroadcastChannel('__study').onmessage = ({ data: { still, ...sum } }) => { Object.assign(study.worker, sum); if (still && study.worker.still.length < 40) study.worker.still.push([Math.round(still[0] - performance.timeOrigin), still[1]]); };
+  }
   let last = now();
   setInterval(() => { const t = now(); if (t - last >= LONG_MS && study.gaps.length < 200) study.gaps.push([Math.round(last), Math.round(t - last)]); last = t; study.sent = sent; study.open = open.size; }, 50);
   for (const kind of ['webglcontextlost', 'webglcontextrestored', 'contextlost']) addEventListener(kind, (event) => study.told.push([kind, Math.round(now()), event.target?.parentElement?.id || event.target?.id || '', event.statusMessage || '', where().mark]), true);
