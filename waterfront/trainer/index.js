@@ -524,9 +524,11 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     hud.status(statusLine());
   }
   function stopSim() { if (sim) clearReadings(); sim = null; hud.status(statusLine()); }
-  // (the totals since the last ten-second save are kept when the tab is hidden or closed)
-  globalThis.addEventListener?.('pagehide', () => { persist(); strava?.saveCurrent(); });
-  globalThis.document?.addEventListener?.('visibilitychange', () => { if (document.visibilityState === 'hidden') { persist(); strava?.saveCurrent(); } });
+  // (the totals since the last ten-second save are kept when the tab is hidden or closed. A tab in which nobody rode writes nothing: the
+  // settings may have been changed in another one meanwhile, and here they are written with each change)
+  const leaving = () => { if (unsaved.seconds > 0) persist(); strava?.saveCurrent(); };
+  globalThis.addEventListener?.('pagehide', leaving);
+  globalThis.document?.addEventListener?.('visibilitychange', () => { if (document.visibilityState === 'hidden') leaving(); });
   if (params.get('trainer') === 'sim') startSim();
   if (globalThis.__fcTrainerChosen) adopt(globalThis.__fcTrainerChosen); // (chosen on the start screen while the game loaded)
   if (params.get('bike') === '1') queueMicrotask(() => setBike(true));

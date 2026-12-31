@@ -3,6 +3,7 @@
 import { startPick } from './index.js';
 import { offerPlatforms, prepareOnline } from './online.js';
 import { earlyRace } from './early-race.mjs';
+import { followOtherTabs } from './other-tab.mjs';
 import { attachMenuClean } from '../menu-clean/index.js';
 import { createVoiceBudget } from '../voice-budget.mjs';
 import { startAudioContext } from '../audio-start.mjs';
@@ -32,6 +33,8 @@ export function gridAudio(opening, muted) {
 }
 
 const opening = startPick?.opening && !params.has('enter') && !params.has('trailer');
+// (the game open twice: a page that waits here loads again after somebody has played in the other tab. First of all, since it hears each press before the menu)
+followOtherTabs();
 const online = prepareOnline($, opening && offerPlatforms(location.protocol, params, navigator.userAgent),
   () => earlyGrid?.cancel(), { ahead: behindTheMenu, beside: programsEarly });
 // The menu has its first look, painted when this script ends: index.html's first script kept the page's raw words out of sight until now.
