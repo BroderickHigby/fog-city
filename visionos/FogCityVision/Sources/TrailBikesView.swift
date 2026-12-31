@@ -13,7 +13,10 @@ import FogCityDriveKit
 /// and its rider's body (`cyclist-<n>.fcm` skinned by its skin, one mesh a body shared by the bikes
 /// it rides), its bones posed from the scene's pedalling keys as the game's mixer poses them
 /// (CyclistPose) and given to RealityKit as `jointTransforms`. The frames and bodies ground
-/// themselves with the system's soft shadow, as the game's cast its sun's.
+/// themselves with the system's soft shadow, as the game's cast its sun's. A rider the cab threw
+/// off (TrailBike.fall: bikes.js `fallen`) has the machine (frame, wheels, cranks, pedals) tipped
+/// on its side and pushed, the body's joints where the game's tumble turned them and the helmet
+/// turned with the head, until they are back in the saddle.
 @MainActor
 final class TrailBikesView {
     private struct Body {
@@ -26,6 +29,8 @@ final class TrailBikesView {
     }
     private struct Bike {
         let root: Entity
+        /// bikes.js `machine`: the frame, wheels, cranks and pedals, which tip over with a thrown rider.
+        let machine: Entity
         let wheels: [Entity]
         let cranks: Entity
         let pedals: [Entity]
@@ -75,20 +80,24 @@ final class TrailBikesView {
             let bike = Entity()
             bike.name = "trail-bike:\(i)"
             bike.isEnabled = false
+            // (createBicycle: the machine first, then the shadow, the body and the helmet on the group)
+            let machine = Entity()
+            machine.name = "trail-bike-machine:\(i)"
+            bike.addChild(machine)
             bike.addChild(try part(scene.shadow))
             let frame = try part(scene.frames[i % scene.frames.count])
             frame.components.set(GroundingShadowComponent(castsShadow: true))
-            bike.addChild(frame)
+            machine.addChild(frame)
             let wheels = try scene.parts.wheels.map { centre -> Entity in
                 let wheel = try part(scene.wheel)
                 wheel.position = SIMD3<Float>(Float(centre[0]), Float(centre[1]), Float(centre[2]))
-                bike.addChild(wheel)
+                machine.addChild(wheel)
                 return wheel
             }
             let cranks = try part(scene.cranks)
             cranks.position = SIMD3<Float>(scene.parts.cranks.map { Float($0) })
-            bike.addChild(cranks)
-            let pedals = try (0..<2).map { _ -> Entity in let p = try part(scene.pedalNode); bike.addChild(p); return p }
+            machine.addChild(cranks)
+            let pedals = try (0..<2).map { _ -> Entity in let p = try part(scene.pedalNode); machine.addChild(p); return p }
             let n = i % bodies.count, body = bodies[n]
             let rider = ModelEntity(mesh: body.mesh, materials: body.materials)
             rider.name = "trail-rider:\(i)"
@@ -98,7 +107,7 @@ final class TrailBikesView {
             bike.addChild(helmet)
             light(bike)
             root.addChild(bike)
-            bikes.append(Bike(root: bike, wheels: wheels, cranks: cranks, pedals: pedals, helmet: helmet, rider: rider, body: n))
+            bikes.append(Bike(root: bike, machine: machine, wheels: wheels, cranks: cranks, pedals: pedals, helmet: helmet, rider: rider, body: n))
         }
     }
 
@@ -110,7 +119,9 @@ final class TrailBikesView {
             // (view.js: `bike.group.position.set(r.x, sections.height(r.station, r.offset), r.z)`, `rotation.y = -r.heading`)
             bike.root.transform = Transform(scale: SIMD3(repeating: 1), rotation: simd_quatf(angle: Float(-b.heading), axis: SIMD3(0, 1, 0)),
                                             translation: SIMD3<Float>(Float(b.position.x), Float(b.position.y), Float(b.position.z)))
-            let locals = CyclistPose.locals(pedal: body.keys, joints: body.skin.header.joints, phase: b.phase)
+            // (bikes.js: a thrown rider's body is the tumble's, over the clip's pose at the last phase it rode)
+            let riding = CyclistPose.locals(pedal: body.keys, joints: body.skin.header.joints, phase: b.phase)
+            let locals = b.fall.map { CyclistPose.fallen(riding, fall: $0) } ?? riding
             var joints = bike.rider.jointTransforms
             if joints.count >= body.joints.count {
                 for (j, local) in locals.enumerated() {
@@ -120,12 +131,25 @@ final class TrailBikesView {
                 }
                 bike.rider.jointTransforms = joints
             }
-            let places = CyclistPose.places(joints: body.skin.header.joints, locals: locals)
+            let places = CyclistPose.places(joints: body.skin.header.joints, locals: riding)
             let parts = CyclistPose.parts(scene.parts, phase: b.phase, roll: b.roll, head: places[body.keys.head.joint], point: body.keys.head.point)
             for (wheel, turn) in zip(bike.wheels, parts.wheels) { wheel.orientation = simd_quatf(angle: Float(turn.turn), axis: SIMD3(1, 0, 0)) }
             bike.cranks.orientation = simd_quatf(angle: Float(parts.cranks.turn), axis: SIMD3(1, 0, 0))
             for (pedal, at) in zip(bike.pedals, parts.pedals) { pedal.position = SIMD3<Float>(Float(at.x), Float(at.y), Float(at.z)) }
-            bike.helmet.position = SIMD3<Float>(Float(parts.helmet.x), Float(parts.helmet.y), Float(parts.helmet.z))
+            if let fall = b.fall {
+                // (bikes.js fallen: `machine.rotation.z = ±1.45 * flat`, `machine.position.set(...)`; the helmet where
+                // wearHelmet puts it on the tumbling head, turned with it)
+                bike.machine.transform = Transform(scale: SIMD3(repeating: 1), rotation: simd_quatf(angle: Float(fall.tilt), axis: SIMD3(0, 0, 1)),
+                                                   translation: SIMD3<Float>(Float(fall.machine.x), Float(fall.machine.y), Float(fall.machine.z)))
+                bike.helmet.position = SIMD3<Float>(Float(fall.helmet.x), Float(fall.helmet.y), Float(fall.helmet.z))
+                let t = fall.helmetTurn
+                bike.helmet.orientation = simd_normalize(simd_quatf(ix: Float(t.x), iy: Float(t.y), iz: Float(t.z), r: Float(t.w)))
+            } else {
+                // (pose: `machine.rotation.z = 0; machine.position.set(0, 0, 0); helmet.quaternion.identity()` once back on)
+                bike.machine.transform = .identity
+                bike.helmet.position = SIMD3<Float>(Float(parts.helmet.x), Float(parts.helmet.y), Float(parts.helmet.z))
+                bike.helmet.orientation = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+            }
             if !bike.root.isEnabled { bike.root.isEnabled = true }
             seen.insert(b.place)
         }

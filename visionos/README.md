@@ -1945,6 +1945,24 @@ Only rendering, head tracking, comfort and native input live in Swift.
   cab up the deck (its centre on the game's deck profile to the centimetre, off the lip at 27 m/s,
   6 m over the aisle at the top, down 61 m on) and into the chassis from the side (it stops beside
   the truck, as it drove through it before).
+- **A cyclist thrown off** (CORE_VERSION 83). Since Dec 29 the web game's cab throws a Marina trail
+  or bike lane cyclist off their bicycle when it touches the bike (`marina-trail/view.js` gives
+  each drawn rider a person among the crowd's others, `promenade/crowd.mjs` throws them from the
+  joints as drawn, `tumble.mjs` runs the fall). The bicycle tips over onto its side, is pushed a
+  little way on and stays where it fell while the rider tumbles, lies, gets up, shakes a fist or
+  laughs and walks back to it; then it stands up again and they ride on (`bikes.js` `fallen`). The
+  core gives the crowd the drawn cyclists as `main.js` does and mirrors `view.js`'s lines (a fallen
+  rider stops and keeps their bike while near); `bikes.js`'s own lines run on a skeleton for each
+  bike of the pool made from the scene's record (each rider body's joints, rests and pedalling
+  keys), with the game's `tumble-body.js` posing it (`core/trail-falls.mjs`), and the bridge hands
+  the app each fallen bike's machine tip and place, helmet and joints (`trailFalls`), which
+  `TrailBikesView` draws on the bike's machine, body and helmet. `trail-falls.spec-node.mjs` holds
+  the joints read and the fallen bike to the game's own bikes through whole falls (every bone
+  within 0.0003 mm), runs the trail life beside the game's with a rider thrown, tick for tick
+  (13 s off the bike, then riding on), and has the drive's cab throw a bike lane rider on the
+  Embarcadero (the bike on its side 12 s, back on at 13 s, the bundle telling it as the module
+  does); the kit's `TrailRidersTests` reads the packed falls and poses the body from them where the
+  game's fallen body stands.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -5189,6 +5207,12 @@ The cloud cannot measure or judge these:
     the aisle; then nose into the truck's side at a walking pace: it should stop against it. Say
     whether the lift and the landing are comfortable seated, and whether the put-back that follows
     (3 s off the drive's ways) comes too soon to enjoy the jump.
+105. **A cyclist thrown off** (Dec 31) has never been seen on the headset. At the start, pull into
+    the green bike lane behind the cyclist ahead and touch their back wheel at a jog: the rider
+    should fly off, the bicycle tip onto its side and slide a little, the helmet stay on the
+    tumbling head; stop well past them and look back: after about 12 s they should walk back, the
+    bicycle stand up and they ride on. Say whether the body and helmet look right on the ground at
+    arm's length, and whether the fall reads as slapstick, not hurt.
 
 ## Street scenery from the running game
 
@@ -5525,7 +5549,7 @@ a car's rollover drawn, the camera-led traffic viewer, the newer tile
 corrections in `city.js`, the voices' direct plan for a cone, a splash or a landing, the cable car
 track's painted band at high quality (`track.mjs` `trackBand`: drawn as the game's plain strips of
 its low quality), the cable car's riders on the nearest car,
-a trail cyclist thrown off as their bicycle tips over (`bikes.js` `fallen`), the lagoon walkers'
+the lagoon walkers'
 totes and a walker knocked over (`tumble.mjs`), West Bluff's shop door drawn swinging (the
 scenery shows it shut; the leaf's circles do swing, and its visitor walks), the Marina run club's
 green visitors and a runner's fall drawn, the playground's jumps from the ramp trucks (the Old Mason

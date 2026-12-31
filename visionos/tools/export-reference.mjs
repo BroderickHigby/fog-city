@@ -2003,9 +2003,42 @@ export async function exportTrailLifeReference() {
   for (let t = 0; t < 3600; t++) life.step(1 / 60, car, car, []);
   const packed = Array.from(life.packed());
   if (!packed.length) throw new Error('no bikes near the trail\'s start a minute on');
+  // (a rider thrown off: the second bike at the frame's origin, unturned, its rider knocked from behind at 9 m/s and the fall
+  // run to its end by tumble.mjs (the game's), drawn by bikes.js `fallen` beside the drive's fall on the record's skeleton,
+  // core/trail-falls.mjs: the first tick of each of the fall's phases and a few between)
+  const { createTrailFalls } = await import('../core/trail-falls.mjs');
+  const { knockOver, stepTumble } = await import('../../waterfront/promenade/tumble.mjs');
+  const falls = createTrailFalls(record.bodies), fallPhase = 1.7, place = 1, thrown = bikes[place], step = 1 / 60;
+  thrown.group.position.set(0, 0, 0); thrown.group.rotation.y = 0; thrown.pose(fallPhase, 0.4);
+  falls.riding(place, 0, 0, 0, 0, fallPhase);
+  const rider = { id: 907001, type: 'cyclist', knockable: true, rides: true, v: 0, x: 0, y: 0, z: 0, heading: 0, pointsNow: thrown.points };
+  knockOver(rider, { x: 0.9, z: 2.4, heading: 0, speed: 9 }, 0);
+  const env = { height: () => 0, wall: () => false, car: { x: -40, z: 2.4, heading: 0, speed: 0 }, player: null, back: true, tick: 0 };
+  const skinned = [];
+  thrown.group.traverse((o) => { if (o.isSkinnedMesh) skinned.push(o); });
+  const thrownBones = skinned[0].skeleton.bones, samples = [], seen = new Set();
+  for (let tick = 0; rider.fall && tick < 1800; tick++) {
+    thrown.fallen(rider, 0, step);
+    falls.fallen(place, rider, 0, 0, 0, 0, fallPhase, step);
+    const phase = rider.fall.phase;
+    if (!seen.has(phase) || tick === 30 || tick === 90 || tick === 200) {
+      seen.add(phase);
+      thrown.group.updateMatrixWorld(true);
+      const [machine, , , helmet] = thrown.group.children;
+      samples.push({
+        tick, phase, packed: falls.pack(place, []).map(r9), tilt: machine.rotation.z, machine: machine.position.toArray(),
+        helmet: helmet.position.toArray().map(r9), helmetTurn: helmet.quaternion.toArray().map(r9),
+        joints: TRAIL_JOINTS.map((name) => { const j = thrownBones.findIndex((b) => b.name === name); return [j, ...thrownBones[j].matrixWorld.elements.map(r9)]; }),
+      });
+    }
+    env.tick++;
+    stepTumble(rider, env);
+  }
+  if (rider.fall || !['air', 'lie', 'up', 'mood', 'back'].every((p) => seen.has(p))) throw new Error('the thrown rider\'s fall no longer runs from the throw to the walk back');
   return {
-    source: 'waterfront/marina-trail/bikes.js createBicycle pose, view.js createTrailLife update (core/trail-life.mjs)',
+    source: 'waterfront/marina-trail/bikes.js createBicycle pose and fallen, view.js createTrailLife update (core/trail-life.mjs, core/trail-falls.mjs)',
     poses, packed, row: TRAIL_ROW,
+    falls: { place, body: place % 2, phase: fallPhase, samples },
   };
 }
 

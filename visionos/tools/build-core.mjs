@@ -34,6 +34,9 @@ export const REAL_THREE = Object.freeze([
   'visionos/core/kites.mjs',
   // (the Marina trail's kites: view.js createKites turns each by three's Euler)
   'visionos/core/trail-life.mjs',
+  // (a cyclist thrown off: bikes.js poses the body to the fall on the game's own tumble-body.js and skateboard/body.js, by three's
+  // scene graph, Quaternion and Vector3, on each bike's skeleton of three's bones)
+  'visionos/core/trail-falls.mjs', 'waterfront/promenade/tumble-body.js', 'waterfront/skateboard/body.js',
   // (the Ferry Plaza market's stalls the knocks take apart: ferry-stalls.js makes its colours and the fruit's shell with three at
   // its module's load, though stallSource and ferryStallContacts, all the drive asks of it, are plain sums)
   'waterfront/promenade/ferry-stalls.js',

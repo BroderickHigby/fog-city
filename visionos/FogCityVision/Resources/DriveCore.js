@@ -6296,9 +6296,9 @@ var FogCityDriveCore = (function(exports) {
 		step: .25,
 		most: 2
 	});
-	var at$2 = (list, i) => list[Math.min(Math.max(0, Math.floor(i) || 0), list.length - 1)];
+	var at$3 = (list, i) => list[Math.min(Math.max(0, Math.floor(i) || 0), list.length - 1)];
 	/** The length (m) to book for a player with `row` rides in a row behind them. */
-	var rideMetres = (row = 0) => at$2(RIDE_METRES, row);
+	var rideMetres = (row = 0) => at$3(RIDE_METRES, row);
 	/** Whether a booked ride of `metres` is close enough to the length wanted; `loose`: no street nearby gives a better one. */
 	var rideFits = (metres, wanted, loose = false) => loose ? metres >= 240 && metres <= 900 : metres >= wanted * .88 && metres <= wanted * 1.2;
 	/** The seconds a player has for a ride: time for a slow corner and a stop, never over 90. */
@@ -16803,10 +16803,10 @@ var FogCityDriveCore = (function(exports) {
 	var x0 = -460.67;
 	var z0 = 1300.29;
 	var angle$3 = Math.atan2(47.59, 46.63);
-	var c = Math.cos(angle$3);
+	var c$1 = Math.cos(angle$3);
 	var s$5 = Math.sin(angle$3);
 	function streetXZ(u, v) {
-		return [x0 + c * u + s$5 * v, z0 + s$5 * u - c * v];
+		return [x0 + c$1 * u + s$5 * v, z0 + s$5 * u - c$1 * v];
 	}
 	//#endregion
 	//#region waterfront/soma-streets/crossing.mjs
@@ -37187,7 +37187,7 @@ var FogCityDriveCore = (function(exports) {
 		return w.fall;
 	}
 	/** Elbow and hand of one side go with the knee and foot of the other; the trunk goes on evenly. */
-	var LIMBS = {
+	var LIMBS$1 = {
 		[J.elL]: .5,
 		[J.haL]: .8,
 		[J.knR]: .5,
@@ -37206,7 +37206,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		if (!f.out || side * f.out >= way) return;
 		f.points = f.points.map(([x, y, z], i) => {
-			const step = f.out * 1.4 * DT$1 * (1 + (LIMBS[i] ?? 0) * Math.sin(f.t * 9)), nx = x + rx * step, nz = z + rz * step;
+			const step = f.out * 1.4 * DT$1 * (1 + (LIMBS$1[i] ?? 0) * Math.sin(f.t * 9)), nx = x + rx * step, nz = z + rz * step;
 			return [
 				nx,
 				y + env.height(nx, nz) - env.height(x, z),
@@ -71428,7 +71428,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 	].map((c) => Object.freeze(c)));
 	/** Place of (x, z) at a crossing: { along: meters from curb a, across, length } or null farther than `reach` away. */
-	function at$1(c, x, z, reach) {
+	function at$2(c, x, z, reach) {
 		const dx = c.b[0] - c.a[0], dz = c.b[1] - c.a[1], length = Math.hypot(dx, dz);
 		const along = ((x - c.a[0]) * dx + (z - c.a[1]) * dz) / length, across = ((z - c.a[1]) * dx - (x - c.a[0]) * dz) / length;
 		return along < -reach || along > length + reach ? null : {
@@ -71439,7 +71439,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** Does the path cross a street at (x, z), give or take `beyond` meters past the curbs? */
 	function onTrailCrossing(x, z, beyond = 0) {
-		return TRAIL_CROSSINGS.some((c) => Math.abs(at$1(c, x, z, beyond)?.across ?? Infinity) <= TRAIL_WIDTH / 2 + .3);
+		return TRAIL_CROSSINGS.some((c) => Math.abs(at$2(c, x, z, beyond)?.across ?? Infinity) <= TRAIL_WIDTH / 2 + .3);
 	}
 	/** Is (x, z) in the gap that the raised curb strips leave for the path? */
 	function trailCurbCut(x, z) {
@@ -116850,7 +116850,7 @@ var FogCityDriveCore = (function(exports) {
 	var _q$2 = new Quaternion();
 	var _qa$1 = new Quaternion();
 	var _qp = new Quaternion();
-	var UP$1 = new Vector3(0, 1, 0);
+	var UP$2 = new Vector3(0, 1, 0);
 	/** Turn a bone by a world-space rotation q (its children follow). */
 	function rotateWorld(bone, q) {
 		bone.getWorldQuaternion(_qa$1);
@@ -116922,7 +116922,7 @@ var FogCityDriveCore = (function(exports) {
 			turns: bones.map((b) => [b, b.quaternion.clone()])
 		};
 		_fwd.set(Math.sin(body.yaw), 0, -Math.cos(body.yaw));
-		_right.crossVectors(_fwd, UP$1).normalize();
+		_right.crossVectors(_fwd, UP$2).normalize();
 		body.root.updateMatrixWorld(true);
 		rotateWorld(rig.spine, _q$2.setFromAxisAngle(_right, -SPRINT.lean * k));
 		if (head) rotateWorld(head, _q$2.setFromAxisAngle(_right, SPRINT.lean * .7 * k));
@@ -116968,7 +116968,7 @@ var FogCityDriveCore = (function(exports) {
 			l.end
 		]).map((b) => [b, b.quaternion.clone()]));
 		_fwd.set(Math.sin(body.yaw), 0, -Math.cos(body.yaw));
-		_pole$1.copy(_fwd).addScaledVector(UP$1, .1);
+		_pole$1.copy(_fwd).addScaledVector(UP$2, .1);
 		body.content.position.y = body.feet.standY;
 		body.root.updateMatrixWorld(true);
 		const shift = (leg, by) => {
@@ -117017,7 +117017,7 @@ var FogCityDriveCore = (function(exports) {
 			turns: bones.map((b) => [b, b.quaternion.clone()])
 		};
 		_fwd.set(Math.sin(body.yaw), 0, -Math.cos(body.yaw));
-		_right.crossVectors(_fwd, UP$1).normalize();
+		_right.crossVectors(_fwd, UP$2).normalize();
 		if (pose.roll) {
 			const pivot = .55;
 			_q$2.setFromAxisAngle(_right, -pose.roll);
@@ -117046,9 +117046,9 @@ var FogCityDriveCore = (function(exports) {
 				leg.lower.getWorldPosition(_a$2);
 				leg.end.getWorldPosition(_b$3);
 				const length = _c$3.distanceTo(_a$2) + _a$2.distanceTo(_b$3);
-				target.copy(_c$3).addScaledVector(UP$1, -(length - .06 - pose.tuck * .42)).addScaledVector(_fwd, (i === 0 ? .06 : -.04) - .05 * pose.tuck);
+				target.copy(_c$3).addScaledVector(UP$2, -(length - .06 - pose.tuck * .42)).addScaledVector(_fwd, (i === 0 ? .06 : -.04) - .05 * pose.tuck);
 			}
-			_pole$1.copy(_fwd).addScaledVector(UP$1, .1);
+			_pole$1.copy(_fwd).addScaledVector(UP$2, .1);
 			reach$2(leg, target.clone(), _pole$1);
 			if (pose.roll === 0) {
 				leg.end.getWorldQuaternion(_qa$1);
@@ -117066,22 +117066,22 @@ var FogCityDriveCore = (function(exports) {
 			const want = _b$3.copy(_a$2);
 			switch (pose.arms) {
 				case "back":
-					want.addScaledVector(_fwd, -.32).addScaledVector(UP$1, -.42).addScaledVector(_right, side * .12);
+					want.addScaledVector(_fwd, -.32).addScaledVector(UP$2, -.42).addScaledVector(_right, side * .12);
 					break;
 				case "up":
-					want.addScaledVector(_fwd, .3).addScaledVector(UP$1, .42).addScaledVector(_right, side * .08);
+					want.addScaledVector(_fwd, .3).addScaledVector(UP$2, .42).addScaledVector(_right, side * .08);
 					break;
 				case "side":
-					want.addScaledVector(_fwd, .18).addScaledVector(UP$1, -.35).addScaledVector(_right, side * .32);
+					want.addScaledVector(_fwd, .18).addScaledVector(UP$2, -.35).addScaledVector(_right, side * .32);
 					break;
 				case "push":
-					want.addScaledVector(_fwd, .28).addScaledVector(UP$1, -.5).addScaledVector(_right, side * .1);
+					want.addScaledVector(_fwd, .28).addScaledVector(UP$2, -.5).addScaledVector(_right, side * .1);
 					break;
 				case "grip": if (pose.grip) want.set(pose.grip.x, pose.grip.y, pose.grip.z).addScaledVector(_right, side * .24);
-				else want.addScaledVector(UP$1, .6);
+				else want.addScaledVector(UP$2, .6);
 			}
 			_hand.lerp(want, k);
-			_pole$1.copy(_fwd).multiplyScalar(-1).addScaledVector(UP$1, -.4).addScaledVector(_right, side * .4);
+			_pole$1.copy(_fwd).multiplyScalar(-1).addScaledVector(UP$2, -.4).addScaledVector(_right, side * .4);
 			reach$2(arm, _hand.clone(), _pole$1);
 		});
 	}
@@ -141716,7 +141716,7 @@ var FogCityDriveCore = (function(exports) {
 			s + "_Finger" + f + "2"
 		])
 	];
-	var NAMES = [
+	var NAMES$1 = [
 		"Pelvis",
 		"Spine",
 		"Spine1",
@@ -141729,7 +141729,7 @@ var FogCityDriveCore = (function(exports) {
 	/** The Rocketbox bones under `root`, keyed without the Bip01_ prefix; throws on another rig. */
 	function rocketboxBones(root) {
 		const out = {};
-		for (const n of NAMES) {
+		for (const n of NAMES$1) {
 			const bone = root.getObjectByName("Bip01_" + n);
 			if (!bone) throw Error("Not a Rocketbox skeleton: missing Bip01_" + n);
 			out[n] = bone;
@@ -141862,7 +141862,7 @@ var FogCityDriveCore = (function(exports) {
 			}
 		});
 	}
-	var UP = new Vector3(0, 1, 0);
+	var UP$1 = new Vector3(0, 1, 0);
 	var hipCentre = (b, out) => pos(b.L_Thigh, out).add(pos(b.R_Thigh, _e)).multiplyScalar(.5);
 	/**
 	* Prepare the rider `root` (a compacted Rocketbox body, its parent the cab frame) for boarding.
@@ -142194,7 +142194,7 @@ var FogCityDriveCore = (function(exports) {
 				bone.position.z += (s.pos[i * 3 + 2] - bone.position.z) * seatW;
 			});
 		}
-		_yawQ.setFromAxisAngle(UP, -f.yaw);
+		_yawQ.setFromAxisAngle(UP$1, -f.yaw);
 		if (f.upright) _uprQ.copy(f.upright).multiply(_yawQ).slerp(_yawQ, seatW);
 		else _uprQ.copy(_yawQ);
 		root.quaternion.copy(_uprQ);
@@ -151875,7 +151875,7 @@ var FogCityDriveCore = (function(exports) {
 	/** A wreck is taken away once it is this far off and unseen, or this far off (m). */
 	var CLEAR_M = 70;
 	var FAR_M = 320;
-	var q = new Quaternion();
+	var q$1 = new Quaternion();
 	var e = new Euler();
 	var v3 = new Vector3();
 	var look = new Vector3();
@@ -152113,18 +152113,18 @@ var FogCityDriveCore = (function(exports) {
 		*  round its own upright, `tilt`: leaning in the plane one sees from behind (rad). */
 		function on(pool, i, h, v, x, y, z, size, color = null, spin = 0, tilt = 0) {
 			e.set(h.pitch + (v.rock?.pitch ?? 0), -h.heading, -h.roll + (v.rock?.roll ?? 0), "YXZ");
-			q.setFromEuler(e);
-			v3.set(x, heightOf(v) + y, z).applyQuaternion(q);
+			q$1.setFromEuler(e);
+			v3.set(x, heightOf(v) + y, z).applyQuaternion(q$1);
 			if (spin || tilt) {
 				e.set(0, spin, tilt);
 				turn.setFromEuler(e);
-				q.multiply(turn);
+				q$1.multiply(turn);
 			}
 			pool.put(i, h.x + v3.x, h.y + (h.lift ?? 0) + .155 + v3.y, h.z + v3.z, [
-				q.x,
-				q.y,
-				q.z,
-				q.w
+				q$1.x,
+				q$1.y,
+				q$1.z,
+				q$1.w
 			], size);
 			if (color) pool.tint(i, color);
 		}
@@ -169015,6 +169015,464 @@ var FogCityDriveCore = (function(exports) {
 		rider.up = ease;
 		return rider;
 	}
+	//#endregion
+	//#region waterfront/skateboard/body.js
+	var a = new Vector3();
+	var b = new Vector3();
+	var c = new Vector3();
+	var x = new Vector3();
+	var y = new Vector3();
+	var z = new Vector3();
+	var q = new Quaternion();
+	var qa = new Quaternion();
+	var qp = new Quaternion();
+	var m = new Matrix4();
+	var UP = new Vector3(0, 1, 0);
+	var LIMBS = [
+		[
+			"L_UpperArm",
+			"L_Forearm",
+			"elL",
+			"shL"
+		],
+		[
+			"L_Forearm",
+			"L_Hand",
+			"haL",
+			"elL"
+		],
+		[
+			"R_UpperArm",
+			"R_Forearm",
+			"elR",
+			"shR"
+		],
+		[
+			"R_Forearm",
+			"R_Hand",
+			"haR",
+			"elR"
+		],
+		[
+			"L_Thigh",
+			"L_Calf",
+			"knL",
+			"hipL"
+		],
+		[
+			"L_Calf",
+			"L_Foot",
+			"anL",
+			"knL"
+		],
+		[
+			"R_Thigh",
+			"R_Calf",
+			"knR",
+			"hipR"
+		],
+		[
+			"R_Calf",
+			"R_Foot",
+			"anR",
+			"knR"
+		]
+	];
+	/** Turn a bone by a turn in the world (its children follow). */
+	function turnWorld(bone, by) {
+		bone.getWorldQuaternion(qa);
+		bone.parent.getWorldQuaternion(qp);
+		bone.quaternion.copy(qp.invert().multiply(by).multiply(qa));
+		bone.updateMatrixWorld(true);
+	}
+	/** The turn of a trunk whose left side points along `left` and whose spine along `spine` (made square). */
+	function basis(out, left, spine) {
+		y.copy(spine).normalize();
+		z.crossVectors(left, y).normalize();
+		x.crossVectors(y, z);
+		return out.setFromRotationMatrix(m.makeBasis(x, y, z));
+	}
+	function createRiderBody() {
+		let root = null, bones = null, saved = null;
+		const from = new Quaternion(), to = new Quaternion(), left = new Vector3(), spine = new Vector3();
+		const at = (v, p) => v.set(p[0], p[1], p[2]);
+		function find(r) {
+			if (root === r) return bones;
+			root = r;
+			saved = null;
+			const get = (n) => r.getObjectByName("Bip01_" + n);
+			bones = {
+				pelvis: get("Pelvis"),
+				spine: get("Spine1") ?? get("Spine"),
+				neck: get("Neck"),
+				head: get("Head"),
+				feet: [[get("L_Foot"), get("L_Toe0")], [get("R_Foot"), get("R_Toe0")]]
+			};
+			for (const [p, n] of LIMBS) {
+				bones[p] = get(p);
+				bones[n] = get(n);
+			}
+			if (Object.values(bones).flat(2).some((v) => !v)) {
+				console.warn("[skateboard] the body has no such bones");
+				bones = null;
+			}
+			return bones;
+		}
+		/** Before the walking clip moves the bones: what a pose turned goes back. */
+		function restore() {
+			if (!saved) return;
+			bones.pelvis.position.copy(saved.at);
+			for (const [bone, was] of saved.turns) bone.quaternion.copy(was);
+			saved = null;
+		}
+		const trunk = (out, shL, shR, hipL, hipR) => {
+			left.subVectors(hipL, hipR).normalize().add(c.subVectors(shL, shR).normalize());
+			spine.copy(shL).add(shR).sub(hipL).sub(hipR);
+			return basis(out, left, spine);
+		};
+		const world = (name) => bones[name].getWorldPosition(new Vector3());
+		/**
+		* Pose the body root `r` to the joints `P`. `look`: the way the eyes go ([x, y, z], or null: with the trunk).
+		* `feet`: the ways the shoes point ([left, right], or null: with the shins).
+		*/
+		function pose(r, P, look = null, feet = null) {
+			if (!find(r)) return false;
+			restore();
+			const turned = [
+				bones.pelvis,
+				bones.spine,
+				bones.neck,
+				bones.head,
+				...LIMBS.map(([p]) => bones[p]),
+				...bones.feet.map(([f]) => f)
+			];
+			saved = {
+				at: bones.pelvis.position.clone(),
+				turns: turned.map((bone) => [bone, bone.quaternion.clone()])
+			};
+			r.updateMatrixWorld(true);
+			const face = new Vector3(0, 0, -1).applyQuaternion(r.getWorldQuaternion(q)), faced = bones.head.getWorldQuaternion(new Quaternion()).invert();
+			const ways = bones.feet.map(([f, t]) => new Vector3().subVectors(t.getWorldPosition(b), f.getWorldPosition(a)).applyQuaternion(f.getWorldQuaternion(q).invert()));
+			trunk(from, world("L_UpperArm"), world("R_UpperArm"), world("L_Thigh"), world("R_Thigh"));
+			trunk(to, at(new Vector3(), P[J.shL]), at(new Vector3(), P[J.shR]), at(new Vector3(), P[J.hipL]), at(new Vector3(), P[J.hipR]));
+			turnWorld(bones.pelvis, q.copy(to).multiply(from.invert()));
+			a.addVectors(world("L_Thigh"), world("R_Thigh")).multiplyScalar(.5);
+			at(b, P[J.hipL]).add(at(c, P[J.hipR])).multiplyScalar(.5).sub(a);
+			bones.pelvis.getWorldPosition(a).add(b);
+			bones.pelvis.position.copy(bones.pelvis.parent.worldToLocal(a));
+			bones.pelvis.updateMatrixWorld(true);
+			a.subVectors(world("L_UpperArm"), world("R_UpperArm")).normalize();
+			at(b, P[J.shL]).sub(at(c, P[J.shR])).normalize();
+			turnWorld(bones.spine, q.setFromUnitVectors(a, b));
+			for (const [p, n, end, start] of LIMBS) {
+				bones[p].getWorldPosition(a);
+				bones[n].getWorldPosition(b);
+				b.sub(a).normalize();
+				at(c, P[J[end]]).sub(end.startsWith("el") || end.startsWith("kn") ? at(x, P[J[start]]) : a).normalize();
+				turnWorld(bones[p], q.setFromUnitVectors(b, c));
+			}
+			if (look) {
+				for (const [bone, share] of [[bones.neck, .5], [bones.head, 1]]) {
+					a.copy(face).applyQuaternion(faced).applyQuaternion(bones.head.getWorldQuaternion(q));
+					at(b, look).normalize();
+					const angle = Math.min(1.5, a.angleTo(b)) * share;
+					if (angle > .001) turnWorld(bone, q.setFromAxisAngle(c.crossVectors(a, b).normalize(), angle));
+				}
+				const crown = a.set(0, 1, 0).applyQuaternion(r.getWorldQuaternion(q)).applyQuaternion(faced).applyQuaternion(bones.head.getWorldQuaternion(q));
+				at(b, look).normalize();
+				crown.addScaledVector(b, -crown.dot(b)).normalize();
+				c.copy(UP).addScaledVector(b, -b.y).normalize();
+				const tilt = Math.atan2(x.crossVectors(crown, c).dot(b), crown.dot(c));
+				turnWorld(bones.head, q.setFromAxisAngle(b, tilt * .75));
+			}
+			if (feet) bones.feet.forEach(([f], i) => {
+				a.copy(ways[i]).applyQuaternion(f.getWorldQuaternion(q)).normalize();
+				turnWorld(f, q.setFromUnitVectors(a, at(b, feet[i]).normalize()));
+			});
+			return true;
+		}
+		return {
+			pose,
+			restore
+		};
+	}
+	//#endregion
+	//#region waterfront/promenade/tumble-body.js
+	var NAMES = Object.entries({
+		shL: "L_UpperArm",
+		shR: "R_UpperArm",
+		hipL: "L_Thigh",
+		hipR: "R_Thigh",
+		elL: "L_Forearm",
+		haL: "L_Hand",
+		elR: "R_Forearm",
+		haR: "R_Hand",
+		knL: "L_Calf",
+		anL: "L_Foot",
+		knR: "R_Calf",
+		anR: "R_Foot"
+	});
+	var at = new Vector3();
+	/** The fourteen joints of a drawn body (public/models/crowd skeleton), or null. */
+	function readPoints(root) {
+		const joint = (name) => {
+			const b = root.getObjectByName("Bip01_" + name);
+			return b ? b.getWorldPosition(at).toArray() : null;
+		};
+		root.updateMatrixWorld(true);
+		const P = Array(14), head = joint("Head");
+		for (const [k, n] of NAMES) P[J[k]] = joint(n);
+		if (!head || P.slice(2).some((p) => !p)) return null;
+		const neck = mix$2(P[J.shL], P[J.shR], .5), up = unit$4(sub$1(head, neck));
+		P[J.neck] = add$1(neck, up, BODY$1.neck);
+		P[J.crown] = add$1(P[J.neck], up, BODY$1.head);
+		return P;
+	}
+	/** One for each body that may fall. Call restore() before the body's own clip moves it, pose(root, w) after. */
+	function createTumbleBody() {
+		const body = createRiderBody();
+		return {
+			restore: body.restore,
+			/** True while the skeleton is the tumble's. */
+			pose(root, w, points = w.fall?.points) {
+				const f = w.fall;
+				if (!f || !points || !root) return false;
+				root.updateMatrixWorld(true);
+				const ahead = [
+					Math.sin(w.heading),
+					0,
+					-Math.cos(w.heading)
+				];
+				const shoes = f.phase === "air" || f.phase === "lie" || f.phase === "up" && !(f.shoes > 0) ? null : [ahead, ahead];
+				return body.pose(root, points, f.look ?? null, shoes);
+			}
+		};
+	}
+	//#endregion
+	//#region visionos/tools/cyclist-pose.mjs
+	/** The Pedal clip's time for the pedals' phase (bikes.js pose: `mixer.setTime((((phase / (2 * Math.PI)) % 1) + 1) % 1)`). */
+	function pedalTime(phase) {
+		return (phase / (2 * Math.PI) % 1 + 1) % 1;
+	}
+	/** three.js Quaternion.slerpFlat (src/math/Quaternion.js), as it is. */
+	function slerpFlat(a, b, t) {
+		let [x0, y0, z0, w0] = a;
+		let [x1, y1, z1, w1] = b;
+		if (w0 !== w1 || x0 !== x1 || y0 !== y1 || z0 !== z1) {
+			let dot = x0 * x1 + y0 * y1 + z0 * z1 + w0 * w1;
+			if (dot < 0) {
+				x1 = -x1;
+				y1 = -y1;
+				z1 = -z1;
+				w1 = -w1;
+				dot = -dot;
+			}
+			let s = 1 - t;
+			if (dot < .9995) {
+				const theta = Math.acos(dot), sin = Math.sin(theta);
+				s = Math.sin(s * theta) / sin;
+				t = Math.sin(t * theta) / sin;
+				x0 = x0 * s + x1 * t;
+				y0 = y0 * s + y1 * t;
+				z0 = z0 * s + z1 * t;
+				w0 = w0 * s + w1 * t;
+			} else {
+				x0 = x0 * s + x1 * t;
+				y0 = y0 * s + y1 * t;
+				z0 = z0 * s + z1 * t;
+				w0 = w0 * s + w1 * t;
+				const f = 1 / Math.sqrt(x0 * x0 + y0 * y0 + z0 * z0 + w0 * w0);
+				x0 *= f;
+				y0 *= f;
+				z0 *= f;
+				w0 *= f;
+			}
+		}
+		return [
+			x0,
+			y0,
+			z0,
+			w0
+		];
+	}
+	/** The keys either side of `time` and how far between them (three's Interpolant over keys from 0 to the clip's end). */
+	function pedalKey(times, time) {
+		let k = 0;
+		while (k < times.length - 2 && time >= times[k + 1]) k++;
+		return {
+			k,
+			alpha: (time - times[k]) / (times[k + 1] - times[k])
+		};
+	}
+	/**
+	* Each joint's own transform at the pedals' `phase`: `joints` the skin's (their rests), `pedal`
+	* the keys. { t, r (x, y, z, w), s } a joint, the top's in the bike's frame, the others' in their
+	* parent's.
+	*/
+	function pedalLocals(pedal, joints, phase) {
+		const { k, alpha } = pedalKey(pedal.times, pedalTime(phase));
+		const locals = joints.map((j) => ({
+			t: j.rest.t.slice(),
+			r: j.rest.r.slice(),
+			s: j.rest.s.slice()
+		}));
+		const w1 = alpha, w0 = 1 - w1, p = pedal.top.positions, c = pedal.top.chain;
+		const at = [
+			0,
+			1,
+			2
+		].map((i) => p[k * 3 + i] * w0 + p[(k + 1) * 3 + i] * w1);
+		locals[pedal.top.joint] = {
+			t: at.map((v, i) => v + c.t[i]),
+			r: c.r.slice(),
+			s: c.s.slice()
+		};
+		for (const { joint, values } of pedal.turns) locals[joint].r = slerpFlat(values.slice(k * 4, k * 4 + 4), values.slice((k + 1) * 4, (k + 1) * 4 + 4), alpha);
+		return locals;
+	}
+	//#endregion
+	//#region visionos/core/trail-falls.mjs
+	/**
+	* The pool's bikes as fallen riders draw them, from the record's `bodies` ([{ joints, pedal }], a
+	* bike's body the place % 2'th, as bikes.js createBicycle `prototype` is `bodies[i % 2]`).
+	* `riding(place, x, y, z, heading, phase)` for a bike drawn with its rider on it, `fallen(place, w,
+	* x, y, z, heading, phase, dt)` for one whose rider `w` is in a fall (at the bike's place and turn,
+	* its pedals stopped at `phase`), `points(place)` the rider's joints as last drawn, `pack(place, out)`.
+	*/
+	function createTrailFalls(bodies) {
+		const bikes = /* @__PURE__ */ new Map();
+		function bikeOf(place) {
+			let b = bikes.get(place);
+			if (b) return b;
+			const body = bodies[place % bodies.length], group = new Group();
+			const bones = body.joints.map((j) => {
+				const bone = new Bone();
+				bone.name = j.name;
+				return bone;
+			});
+			body.joints.forEach((j, i) => (j.parent < 0 ? group : bones[j.parent]).add(bones[i]));
+			b = {
+				place,
+				body,
+				group,
+				bones,
+				bone: bones[body.pedal.head.joint],
+				head: new Vector3().fromArray(body.pedal.head.point),
+				tumble: createTumbleBody(),
+				rest: new Quaternion(),
+				turn: new Quaternion(),
+				headPoint: new Vector3(),
+				helmet: {
+					position: new Vector3(),
+					quaternion: new Quaternion()
+				},
+				machine: {
+					tilt: 0,
+					at: [
+						0,
+						0,
+						0
+					]
+				},
+				down: 0,
+				saddled: false,
+				drawn: null,
+				fallen: false
+			};
+			bikes.set(place, b);
+			return b;
+		}
+		/** The body on its bike as the mixer pedals it (bikes.js pose: `mixer.setTime(...)`), the bike where view.js stands it. */
+		function ride(b) {
+			const [x, y, z, heading, phase] = b.drawn;
+			b.group.position.set(x, y, z);
+			b.group.rotation.y = -heading;
+			pedalLocals(b.body.pedal, b.body.joints, phase).forEach((l, i) => {
+				const bone = b.bones[i];
+				bone.position.fromArray(l.t);
+				bone.quaternion.fromArray(l.r);
+				bone.scale.fromArray(l.s);
+			});
+		}
+		function wearHelmet(b) {
+			const { bone, group, headPoint, helmet } = b;
+			bone.localToWorld(headPoint.copy(b.head));
+			group.worldToLocal(headPoint);
+			helmet.position.copy(headPoint);
+		}
+		return {
+			riding(place, x, y, z, heading, phase) {
+				const b = bikeOf(place);
+				b.drawn = [
+					x,
+					y,
+					z,
+					heading,
+					phase
+				];
+				if (b.saddled) {
+					b.saddled = false;
+					b.down = 0;
+					b.tumble.restore();
+					b.machine.tilt = 0;
+					b.machine.at = [
+						0,
+						0,
+						0
+					];
+					b.helmet.quaternion.identity();
+				}
+				b.fallen = false;
+			},
+			fallen(place, w, x, y, z, heading, phase, dt) {
+				const b = bikeOf(place), { group, bone, rest, turn, helmet } = b;
+				b.drawn = [
+					x,
+					y,
+					z,
+					heading,
+					phase
+				];
+				b.tumble.restore();
+				ride(b);
+				if (!b.saddled) {
+					bone.getWorldQuaternion(rest).premultiply(group.getWorldQuaternion(turn).invert());
+					b.saddled = true;
+				}
+				const home = w.fall.phase === "back" && Math.hypot(w.x - group.position.x, w.z - group.position.z) < 1.2;
+				b.down = Math.max(0, Math.min(1, b.down + dt * (home ? -2.5 : 3)));
+				const down = b.down, flat = down * down * (3 - 2 * down), [px, pz] = w.fall.push ?? [0, 0], yaw = group.rotation.y;
+				b.machine.tilt = (place % 2 ? 1 : -1) * 1.45 * flat;
+				b.machine.at = [
+					(px * Math.cos(yaw) - pz * Math.sin(yaw)) * 1.3 * flat,
+					.05 * flat,
+					(px * Math.sin(yaw) + pz * Math.cos(yaw)) * 1.3 * flat
+				];
+				group.updateMatrixWorld(true);
+				b.tumble.pose(group, w, w.fall.points ?? upright(w, y));
+				wearHelmet(b);
+				bone.getWorldQuaternion(helmet.quaternion).premultiply(group.getWorldQuaternion(turn).invert()).multiply(turn.copy(rest).invert());
+				b.fallen = true;
+			},
+			/** bikes.js `points: () => readPoints(body)`: the rider's joints as the bike last drew them, or null. */
+			points(place) {
+				const b = bikes.get(place);
+				if (!b?.drawn) return null;
+				if (!b.fallen) ride(b);
+				return readPoints(b.group);
+			},
+			/** The fallen bike at `place` as TRAIL_FALL_HEAD + TRAIL_FALL_JOINT a joint numbers, pushed onto `out`. */
+			pack(place, out) {
+				const b = bikes.get(place);
+				if (!b?.fallen) return out;
+				out.push(place, b.machine.tilt, ...b.machine.at, ...b.helmet.position.toArray(), ...b.helmet.quaternion.toArray(), b.bones.length);
+				for (const bone of b.bones) out.push(...bone.position.toArray(), ...bone.quaternion.toArray());
+				return out;
+			},
+			/** The bike at `place` for the tests: its group (the bike's frame), bones, machine and helmet. */
+			bike: (place) => bikes.get(place) ?? null
+		};
+	}
 	/** view.js update: a rider within this of the camera is near (and may have a bike); within the second, it eases to a safe pace. */
 	var TRAIL_NEAR_M = 155;
 	var TRAIL_PACE_M = 160;
@@ -169149,7 +169607,9 @@ var FogCityDriveCore = (function(exports) {
 	* `riders` the game's own rider states. With `ground` (main.js `ground`) the kite fliers stand on
 	* it (`fliers`, the crowd's guests) and their kites fly on the trail's clock (`kitesPacked()`);
 	* without it there are none. With `lane` (lane.mjs makeBikeLane) and `ground`, the bike lane's riders
-	* ride too (`laneRiders`), up onto `laneTop` (main.js `curbTop`) as they make way.
+	* ride too (`laneRiders`), up onto `laneTop` (main.js `curbTop`) as they make way. `cyclists()` the
+	* drawn riders as people the crowd's tumble may throw off; with the record's `bodies`, a thrown one's
+	* joints as drawn (`pointsNow`) and their bike's fall (`fallsPacked()`, core/trail-falls.mjs).
 	*/
 	function createTrailLife(record, { ground = null, lane = null, laneTop = null } = {}) {
 		const trail = trailOf(record.points);
@@ -169166,7 +169626,9 @@ var FogCityDriveCore = (function(exports) {
 		const euler = new Euler(), matrix = new Matrix4();
 		let pool = [], loading = false;
 		const assigned = /* @__PURE__ */ new Map();
-		let drawn = [];
+		let drawn = [], fallen = [];
+		const falls = record.bodies?.length ? createTrailFalls(record.bodies) : null;
+		const pointsOf = Array.from({ length: 8 }, (_, place) => () => falls.points(place));
 		return {
 			trail,
 			sections,
@@ -169187,6 +169649,15 @@ var FogCityDriveCore = (function(exports) {
 				}));
 				const nearby = [];
 				for (const r of riders) {
+					if (r.person?.fall) {
+						r.speed = 0;
+						if (Math.hypot(r.x - eye.x, r.z - eye.z) < nearM) nearby.push({
+							r,
+							distance: 0
+						});
+						else r.person.fall = null;
+						continue;
+					}
 					const distance = Math.hypot(r.x - eye.x, r.z - eye.z);
 					if (distance < nearM) nearby.push({
 						r,
@@ -169209,6 +169680,15 @@ var FogCityDriveCore = (function(exports) {
 					const ahead = [cab, ...onLane];
 					for (const r of laneRiders) {
 						const distance = Math.hypot(r.x - eye.x, r.z - eye.z), seen = distance < LANE_SEEN_M;
+						if (r.person?.fall) {
+							r.speed = 0;
+							if (seen) nearby.push({
+								r,
+								distance: 0
+							});
+							else r.person.fall = null;
+							continue;
+						}
 						if (distance < nearM) nearby.push({
 							r,
 							distance
@@ -169251,8 +169731,31 @@ var FogCityDriveCore = (function(exports) {
 						r.phase,
 						r.roll
 					]);
+					const w = r.person ??= {
+						id: 907e3 + r.id,
+						type: "cyclist",
+						knockable: true,
+						rides: true,
+						v: 0
+					};
+					w.pointsNow = falls ? pointsOf[bike.place] : void 0;
+					if (w.fall) {
+						falls?.fallen(bike.place, w, r.x, y, r.z, r.heading, r.phase, dt);
+						continue;
+					}
+					w.x = r.x;
+					w.y = y;
+					w.z = r.z;
+					w.heading = r.heading;
+					falls?.riding(bike.place, r.x, y, r.z, r.heading, r.phase);
 				}
+				fallen = [];
+				if (falls) for (const row of drawn) falls.pack(row[0], fallen);
 			},
+			/** The cyclists as drawn, for promenade/tumble.mjs (view.js `cyclists`). */
+			cyclists: () => [...assigned.keys()].map((r) => r.person).filter(Boolean),
+			/** The fallen bikes drawn after the last step (core/trail-falls.mjs TRAIL_FALL_HEAD and TRAIL_FALL_JOINT a joint each), or none. */
+			fallsPacked: () => Float64Array.from(fallen),
 			packed() {
 				const out = new Float64Array(drawn.length * 8);
 				drawn.forEach((row, i) => out.set(row, i * 8));
@@ -169303,7 +169806,8 @@ var FogCityDriveCore = (function(exports) {
 					pool: pool.length,
 					drawn: drawn.length,
 					kiteFliers: fliers.length,
-					kites: kites.filter((k) => k.visible).length
+					kites: kites.filter((k) => k.visible).length,
+					fallen: [...assigned.keys()].filter((r) => r.person?.fall).length
 				};
 			}
 		};
@@ -171293,7 +171797,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 82;
+	var CORE_VERSION = 83;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -173162,6 +173666,10 @@ var FogCityDriveCore = (function(exports) {
 		/** The bikes drawn after the last tick (core/trail-life.mjs TRAIL_ROW each, the nearest rider's first), or none. */
 		function trailPacked() {
 			return trailLife ? Float64Array.from(trailLife.packed(), (n) => finite(n)) : /* @__PURE__ */ new Float64Array(0);
+		}
+		/** The fallen bikes drawn after the last tick, their riders thrown off (core/trail-life.mjs fallsPacked: core/trail-falls.mjs TRAIL_FALL_HEAD, then TRAIL_FALL_JOINT a joint), or none. */
+		function trailFallsPacked() {
+			return trailLife ? Float64Array.from(trailLife.fallsPacked(), (n) => finite(n)) : /* @__PURE__ */ new Float64Array(0);
 		}
 		/** The trail life's own counts (core/trail-life.mjs info: its riders, the bike lane's riders and the lane's metres, bikes drawn), or null without the record. */
 		function trailInfo() {
@@ -175172,7 +175680,7 @@ var FogCityDriveCore = (function(exports) {
 				people.before?.(before);
 				crowd.closed = streetClosed;
 				crowd.fans = streetClosed && Boolean(stand && race?.openingRun());
-				crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));
+				crowd.others = (runClub ? runClub.people() : NO_ONE).concat(trailLife ? trailLife.cyclists() : NO_ONE, parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));
 				stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, void 0, cableGuests, null);
 			}
 			runClub?.step(car, DT$1);
@@ -176145,7 +176653,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 82,
+				coreVersion: 83,
 				simVersion: 28,
 				dt: DT$1,
 				slice: slice.sliceId,
@@ -176276,6 +176784,7 @@ var FogCityDriveCore = (function(exports) {
 			kitesPacked,
 			trailRiders,
 			trailPacked,
+			trailFallsPacked,
 			trailInfo,
 			trailKitesPacked,
 			useStreetMap,
@@ -177283,6 +177792,14 @@ var FogCityDriveCore = (function(exports) {
 			* pedals' phase and the wheels' roll; the nearest rider's first, none while no rider is near.
 			*/
 			trailBikes: () => core.trailPacked(),
+			/**
+			* The bikes drawn after the last tick whose riders the cab threw off (drive-core.mjs
+			* trailFallsPacked, core/trail-falls.mjs): for each, 13 numbers (the bike's place in the pool,
+			* the machine's tip about the bike's z, its place, the helmet's place and turn, the body's joint
+			* count n) and 7 a joint (its place and turn in its parent's frame, the top's in the bike's);
+			* none while every drawn rider rides.
+			*/
+			trailFalls: () => core.trailFallsPacked(),
 			/**
 			* The trail's two kite fliers' kites and lines drawn after the last tick (drive-core.mjs
 			* trailKitesPacked, core/trail-life.mjs kitesPacked): 14 numbers a piece as the Green's kites

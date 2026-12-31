@@ -31,11 +31,20 @@
 // swing and lines are mirrored here under the drift guard and held to the game's own createKites
 // (tools/game-trail-life.mjs; tests/trail-life.spec-node.mjs); the kites' shapes and finishes are
 // the game's, exported (export-scene.mjs exportTrailLife, trail-kites.fcm).
+//
+// Since Dec 29 each drawn rider is a person the crowd's tumble may throw off the bicycle (view.js: `r.person ??= {
+// id: 907000 + r.id, type: 'cyclist', knockable: true, rides: true, v: 0 }`, main.js `promenade.state.others =
+// runClub.people().concat(trailLife.cyclists(), ...)`; promenade/crowd.mjs meetPlayer: the car that touches the bicycle
+// throws its rider, tumble.mjs knockOver). A fallen rider stops with their bike, keeps it while within sight, and the
+// bike draws the fall (bikes.js `fallen`) until they have walked back to it and ride on. Mirrored here (view.js update,
+// under the drift guard); the bike's own lines run on a skeleton made from the record's bodies (core/trail-falls.mjs).
+// The record's `bodies` (export-scene.mjs since Dec 31): each rider body's joints, their rests and its pedalling keys.
 import { Euler, Matrix4 } from 'three';
 import { makePath, pathPoint } from '../../src/sim/roads.ts';
 import { advanceRider, createRiderStates, riderSpeed } from '../../waterfront/marina-trail/motion.mjs';
 import { createLaneRiders, stepLaneRider } from '../../waterfront/marina-trail/lane.mjs';
 import { cordBasis } from './cords.mjs';
+import { createTrailFalls } from './trail-falls.mjs';
 
 /** A bike drawn: [its place in the pool, its rider's id, x, y, z, heading, the pedals' phase, the wheels' roll]. */
 export const TRAIL_ROW = 8;
@@ -158,7 +167,9 @@ const LANE_SEEN_M = 170;
  * `riders` the game's own rider states. With `ground` (main.js `ground`) the kite fliers stand on
  * it (`fliers`, the crowd's guests) and their kites fly on the trail's clock (`kitesPacked()`);
  * without it there are none. With `lane` (lane.mjs makeBikeLane) and `ground`, the bike lane's riders
- * ride too (`laneRiders`), up onto `laneTop` (main.js `curbTop`) as they make way.
+ * ride too (`laneRiders`), up onto `laneTop` (main.js `curbTop`) as they make way. `cyclists()` the
+ * drawn riders as people the crowd's tumble may throw off; with the record's `bodies`, a thrown one's
+ * joints as drawn (`pointsNow`) and their bike's fall (`fallsPacked()`, core/trail-falls.mjs).
  */
 export function createTrailLife(record, { ground = null, lane = null, laneTop = null } = {}) {
   const trail = trailOf(record.points);
@@ -177,7 +188,10 @@ export function createTrailLife(record, { ground = null, lane = null, laneTop = 
   // they arrive after that update at the soonest, as here: the app has them from the start)
   let pool = [], loading = false;
   const assigned = new Map();
-  let drawn = [];
+  let drawn = [], fallen = [];
+  // (bikes.js createBicycle: each bike's `points` and `fallen`, on its own skeleton; none without the record's bodies)
+  const falls = record.bodies?.length ? createTrailFalls(record.bodies) : null;
+  const pointsOf = Array.from({ length: TRAIL_POOL }, (_, place) => () => falls.points(place));
   return {
     trail,
     sections,
@@ -195,6 +209,7 @@ export function createTrailLife(record, { ground = null, lane = null, laneTop = 
       if (loading && !pool.length) pool = Array.from({ length: TRAIL_POOL }, (_, i) => ({ place: i, visible: false }));
       const nearby = [];
       for (const r of riders) {
+        if (r.person?.fall) { r.speed = 0; if (Math.hypot(r.x - eye.x, r.z - eye.z) < nearM) nearby.push({ r, distance: 0 }); else r.person.fall = null; continue; }
         const distance = Math.hypot(r.x - eye.x, r.z - eye.z);
         if (distance < nearM) nearby.push({ r, distance });
         const speed = distance < paceM ? riderSpeed(r, car, walkers, riders) : r.cruise;
@@ -210,6 +225,7 @@ export function createTrailLife(record, { ground = null, lane = null, laneTop = 
         const ahead = [cab, ...onLane];
         for (const r of laneRiders) {
           const distance = Math.hypot(r.x - eye.x, r.z - eye.z), seen = distance < LANE_SEEN_M;
+          if (r.person?.fall) { r.speed = 0; if (seen) nearby.push({ r, distance: 0 }); else r.person.fall = null; continue; }
           if (distance < nearM) nearby.push({ r, distance });
           stepLaneRider(lane, r, dt, { car: seen ? car : null, seen, safe: seen ? riderSpeed(r, null, walkers, ahead, 0.85) : r.cruise });
         }
@@ -237,8 +253,20 @@ export function createTrailLife(record, { ground = null, lane = null, laneTop = 
           y = road + ((r.up > 0.3 ? laneTop?.(r.x, r.z) ?? road : road) - road) * Math.min(1, Math.max(0, (r.up - 0.3) / 0.2));
         } else y = sections.height(r.station, r.offset);
         drawn.push([bike.place, r.id, r.x, y, r.z, r.heading, r.phase, r.roll]);
+        // The rider for promenade/tumble.mjs: thrown off when the car touches the bicycle.
+        const w = (r.person ??= { id: 907000 + r.id, type: 'cyclist', knockable: true, rides: true, v: 0 });
+        w.pointsNow = falls ? pointsOf[bike.place] : undefined;
+        if (w.fall) { falls?.fallen(bike.place, w, r.x, y, r.z, r.heading, r.phase, dt); continue; }
+        w.x = r.x; w.y = y; w.z = r.z; w.heading = r.heading;
+        falls?.riding(bike.place, r.x, y, r.z, r.heading, r.phase);
       }
+      fallen = [];
+      if (falls) for (const row of drawn) falls.pack(row[0], fallen);
     },
+    /** The cyclists as drawn, for promenade/tumble.mjs (view.js `cyclists`). */
+    cyclists: () => [...assigned.keys()].map((r) => r.person).filter(Boolean),
+    /** The fallen bikes drawn after the last step (core/trail-falls.mjs TRAIL_FALL_HEAD and TRAIL_FALL_JOINT a joint each), or none. */
+    fallsPacked: () => Float64Array.from(fallen),
     packed() {
       const out = new Float64Array(drawn.length * TRAIL_ROW);
       drawn.forEach((row, i) => out.set(row, i * TRAIL_ROW));
@@ -267,7 +295,7 @@ export function createTrailLife(record, { ground = null, lane = null, laneTop = 
     kitesFrame: () => kites.map((k) => ({ visible: k.visible, ...(k.visible ? k.pose : {}) })),
     info() {
       return { metres: trail.length, cyclists: riders.length, laneCyclists: laneRiders.length, laneMetres: lane && laneRiders.length ? lane.length : 0, pool: pool.length, drawn: drawn.length, kiteFliers: fliers.length,
-        kites: kites.filter((k) => k.visible).length };
+        kites: kites.filter((k) => k.visible).length, fallen: [...assigned.keys()].filter((r) => r.person?.fall).length };
     },
   };
 }

@@ -28,10 +28,31 @@ final class TrailRidersTests: XCTestCase {
             var pedals: [[Double]]
             var turns: Turns
         }
+        /// A rider thrown off (bikes.js `fallen` on the game's own bike, beside core/trail-falls.mjs):
+        /// the bike at the frame's origin, unturned, its pedals stopped at `phase`; some ticks of the
+        /// fall, each with the drive's packed fall and the game's machine, helmet and joints.
+        struct Falls: Decodable {
+            struct Sample: Decodable {
+                var tick: Int
+                var phase: String
+                var packed: [Double]
+                var tilt: Double
+                var machine: [Double]
+                var helmet: [Double]
+                var helmetTurn: [Double]
+                /// [joint, 16 numbers column-major]: its place in the bike's frame.
+                var joints: [[Double]]
+            }
+            var place: Int
+            var body: Int
+            var phase: Double
+            var samples: [Sample]
+        }
         var source: String
         var poses: [Pose]
         var packed: [Double]
         var row: Int
+        var falls: Falls?
     }
 
     func reference() throws -> Reference {
@@ -116,6 +137,53 @@ final class TrailRidersTests: XCTestCase {
         XCTAssertEqual(Set(bikes.map(\.place)).count, bikes.count, "a bike each")
         XCTAssertEqual(CyclistPose.time(phase: -.pi / 2), 0.75, accuracy: 1e-15)
         XCTAssertEqual(CyclistPose.time(phase: 9 * .pi), 0.5, accuracy: 1e-12)
+    }
+
+    /// A rider the cab throws off (bikes.js `fallen`, run by the drive core on the rider's skeleton:
+    /// core/trail-falls.mjs): the drive's packed fall read, the machine tipped and the helmet where
+    /// the game's own bike has them, and the body posed from the fall's joints over the pedalling
+    /// pose its pedals stopped at, every reference joint where the game's fallen body has it, through
+    /// the fall from the throw to the walk back to the bike.
+    func testAThrownRidersBikeIsDrawnAsTheGamesOwnFallenBike() throws {
+        let ref = try reference(), scene = try scene()
+        let falls = try XCTUnwrap(ref.falls, "no thrown rider in the reference: run node visionos/tools/export-reference.mjs")
+        let pedal = try TrailPedalFile(contentsOf: Paths.scene.appendingPathComponent(scene.pedal))
+        let skin = try SkinFile(contentsOf: Paths.scene.appendingPathComponent(scene.bodies[falls.body].skin))
+        let joints = skin.header.joints
+        let riding = CyclistPose.locals(pedal: pedal.bodies[falls.body], joints: joints, phase: falls.phase)
+        XCTAssertGreaterThan(falls.samples.count, 3)
+        var phases: Set<String> = []
+        for s in falls.samples {
+            phases.insert(s.phase)
+            let byPlace = TrailFall.falls(packed: s.packed)
+            XCTAssertEqual(Array(byPlace.keys), [falls.place], "tick \(s.tick): one fall, on its bike's place")
+            let fall = try XCTUnwrap(byPlace[falls.place])
+            XCTAssertEqual(fall.joints.count, joints.count)
+            XCTAssertEqual(fall.tilt, s.tilt, accuracy: 1e-8, "tick \(s.tick): the machine's tip")
+            for k in 0..<3 {
+                XCTAssertEqual(fall.machine[k], s.machine[k], accuracy: 1e-8, "tick \(s.tick): the machine's place")
+                XCTAssertEqual(fall.helmet[k], s.helmet[k], accuracy: 1e-6, "tick \(s.tick): the helmet's place")
+            }
+            for k in 0..<4 { XCTAssertEqual(fall.helmetTurn[k], s.helmetTurn[k], accuracy: 1e-6, "tick \(s.tick): the helmet's turn") }
+            let posed = CyclistPose.fallen(riding, fall: fall)
+            let places = CyclistPose.places(joints: joints, locals: posed)
+            for j in s.joints {
+                let place = places[Int(j[0])]
+                for c in 0..<4 { for r in 0..<4 { XCTAssertEqual(place[c][r], j[1 + c * 4 + r], accuracy: 1e-5, "tick \(s.tick) (\(s.phase)) joint \(Int(j[0]))") } }
+            }
+            XCTAssertEqual(posed.map(\.scale), riding.map(\.scale), "the joints keep their own scale")
+        }
+        for phase in ["air", "lie", "up", "back"] { XCTAssertTrue(phases.contains(phase), "the reference's fall goes through \(phase)") }
+        // (a list of two bikes with the one fall: it goes on the bike of its place, the other rides)
+        let packed: [Double] = [0, 5, 1, 2, 3, 0.1, 0.2, 0.3, Double(falls.place), 6, 4, 5, 6, 0.4, 0.5, 0.6]
+        let bikes = TrailBike.bikes(packed: packed, falls: falls.samples[0].packed)
+        XCTAssertEqual(bikes.map(\.place), [0, falls.place])
+        XCTAssertNil(bikes[0].fall)
+        XCTAssertEqual(bikes[1].fall, TrailFall.falls(packed: falls.samples[0].packed)[falls.place])
+        XCTAssertEqual(TrailBike.bikes(packed: packed, falls: []), TrailBike.bikes(packed: packed))
+        // (a fall of another skeleton leaves the pose as it is; a cut-off row is not read)
+        XCTAssertEqual(CyclistPose.fallen(Array(riding.prefix(3)), fall: try XCTUnwrap(bikes[1].fall)), Array(riding.prefix(3)))
+        XCTAssertTrue(TrailFall.falls(packed: Array(falls.samples[0].packed.dropLast())).isEmpty)
     }
 
     /// The trail's two kite fliers' kites (view.js createKites; trail-life.spec-node.mjs holds the

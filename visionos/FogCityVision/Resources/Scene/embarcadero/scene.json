@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "ad8277c8190c70f4"
  },
- "sceneVersion": "c4056e08b978cc73",
+ "sceneVersion": "affd7c6433d4e0b1",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -52018,12 +52018,12 @@
   "animals.fcm": "88047e398fcc7349a966a0d3152b229c3a8934a4c92d8f06df46da0072e1974f",
   "park-figures.fcm": "66a2c44bf722848406ffd2daf1da4feb23921770ab4bf1f596de619d54d8a533",
   "kites.fcm": "3640976446d18ea806488c5abe183d58e5878adac1e0ec3326629a22b3cd609f",
-  "trail-life.json": "ae5a3824156bb53fabb6759e528b2383fcca8d8bf45aaab43dcf22422c65b80b",
   "trail-bikes.fcm": "66402781192e15e57bf0d7b3d043a2cf6320585acf0458ec89377bd24bdebfbf",
   "cyclist-0.fcm": "806c0541fad7cb4298fd5bb161137c56672822d303ccfa2031ace271a11092e5",
   "cyclist-0.skin": "9b7ea3b566cf7cf68e798106e45ea68047c8e301cbd9333bb42eb33887eef04f",
   "cyclist-1.fcm": "b0de74beeba38922cb99a4d9fb663c431b4273cf35013827b2d400605d99ea25",
   "cyclist-1.skin": "381ddd7ef1158cb7c6548aa927691fcf907b4ee283c722effa8f0bede945bd10",
+  "trail-life.json": "eaf8e59db817deffcbf7cc9cf1ca3883d99e7cb2c095e66260fbecbe128b5189",
   "trail-pedal.json": "b55a09955a0042d408897877401ca53689111d1e4645329d9251722749b7f4e8",
   "trail-kites.fcm": "f1523c6cff91f115985134e3d081808f0d8d90639dc60d6c06de90f02563e722",
   "grass.fcm": "fbbfe98ae8103678067178d4ae08b9dfe46e4c1330678df4784cb7d16e374dea",

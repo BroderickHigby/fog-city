@@ -487,9 +487,11 @@ public final class DriveCore {
 
     /// The trail's bikes drawn after the last tick, the nearest rider's first (none without the
     /// record or while no rider is near): each bike's place in the view's pool, where it stands,
-    /// its heading, its pedals' phase and its wheels' roll.
+    /// its heading, its pedals' phase and its wheels' roll, and the fall of a rider the cab threw
+    /// off (TrailFall: the bike on its side, the body as the tumble posed it).
     public func trailBikes() -> [TrailBike] {
-        TrailBike.bikes(packed: numbers("trailBikes"))
+        let bikes = numbers("trailBikes")
+        return bikes.isEmpty ? [] : TrailBike.bikes(packed: bikes, falls: numbers("trailFalls"))
     }
 
     /// The trail's two kite fliers' kites and lines drawn after the last tick (drive-core.mjs

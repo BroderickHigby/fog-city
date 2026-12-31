@@ -14,14 +14,17 @@ public struct TrailBike: Equatable {
     public var heading: Double
     public var phase: Double
     public var roll: Double
+    /// The rider thrown off and the bike on its side (bikes.js `fallen`), or nil while they ride.
+    public var fall: TrailFall?
 
-    public init(place: Int, rider: Int, position: SIMD3<Double>, heading: Double, phase: Double, roll: Double) {
+    public init(place: Int, rider: Int, position: SIMD3<Double>, heading: Double, phase: Double, roll: Double, fall: TrailFall? = nil) {
         self.place = place
         self.rider = rider
         self.position = position
         self.heading = heading
         self.phase = phase
         self.roll = roll
+        self.fall = fall
     }
 
     /// The numbers a bike takes in the packed list (core/trail-life.mjs TRAIL_ROW).
@@ -39,6 +42,79 @@ public struct TrailBike: Equatable {
             let rider: Int = Int(values[i + 1].rounded())
             let position = SIMD3<Double>(values[i + 2], values[i + 3], values[i + 4])
             out.append(TrailBike(place: place, rider: rider, position: position, heading: values[i + 5], phase: values[i + 6], roll: values[i + 7]))
+        }
+        return out
+    }
+
+    /// The bikes in a packed list with the falls of those whose riders were thrown off
+    /// (drive-core.mjs trailFallsPacked, TrailFall.falls), each fall on the bike of its place.
+    public static func bikes(packed values: [Double], falls: [Double]) -> [TrailBike] {
+        var out = bikes(packed: values)
+        if falls.isEmpty { return out }
+        let byPlace = TrailFall.falls(packed: falls)
+        for k in out.indices { out[k].fall = byPlace[out[k].place] }
+        return out
+    }
+}
+
+/// A Marina trail rider thrown off the bike as the web game draws one (waterfront/marina-trail/
+/// bikes.js createBicycle `fallen`, run by the drive core: core/trail-life.mjs over the game's own
+/// promenade/tumble-body.js on the rider's skeleton): the bike's machine (its frame, wheels, cranks
+/// and pedals) tipped about the bike's z by `tilt` and pushed to `machine` (in the bike's frame),
+/// the helmet at its place on the head with its turn (x, y, z, w), and each of the skin's joints at
+/// its own place and turn as the tumble posed the body (the top joint's in the bike's frame, the
+/// others' in their parent's), in the skin's joint order.
+public struct TrailFall: Equatable {
+    public struct Joint: Equatable {
+        public var position: SIMD3<Double>
+        public var turn: SIMD4<Double>
+        public init(position: SIMD3<Double>, turn: SIMD4<Double>) {
+            self.position = position
+            self.turn = turn
+        }
+    }
+    public var tilt: Double
+    public var machine: SIMD3<Double>
+    public var helmet: SIMD3<Double>
+    public var helmetTurn: SIMD4<Double>
+    public var joints: [Joint]
+
+    public init(tilt: Double, machine: SIMD3<Double>, helmet: SIMD3<Double>, helmetTurn: SIMD4<Double>, joints: [Joint]) {
+        self.tilt = tilt
+        self.machine = machine
+        self.helmet = helmet
+        self.helmetTurn = helmetTurn
+        self.joints = joints
+    }
+
+    /// The numbers before a fall's joints in the packed list (core/trail-life.mjs TRAIL_FALL_HEAD):
+    /// place, tilt, the machine's place (3), the helmet's place (3) and turn (4), the joints' count.
+    public static let head = 13
+    /// The numbers a joint takes after them (TRAIL_FALL_JOINT): its place (3) and turn (4).
+    public static let joint = 7
+
+    /// The falls in a packed list, by their bike's place in the pool: whole rows only.
+    public static func falls(packed values: [Double]) -> [Int: TrailFall] {
+        var out: [Int: TrailFall] = [:]
+        var i = 0
+        while i + head <= values.count {
+            let count: Int = Int(values[i + 12].rounded())
+            let end: Int = i + head + count * joint
+            if count < 0 || end > values.count { break }
+            var joints: [Joint] = []
+            joints.reserveCapacity(count)
+            for k in 0..<count {
+                let o: Int = i + head + k * joint
+                let position = SIMD3<Double>(values[o], values[o + 1], values[o + 2])
+                let turn = SIMD4<Double>(values[o + 3], values[o + 4], values[o + 5], values[o + 6])
+                joints.append(Joint(position: position, turn: turn))
+            }
+            let place: Int = Int(values[i].rounded())
+            let machine = SIMD3<Double>(values[i + 2], values[i + 3], values[i + 4])
+            let helmet = SIMD3<Double>(values[i + 5], values[i + 6], values[i + 7])
+            let helmetTurn = SIMD4<Double>(values[i + 8], values[i + 9], values[i + 10], values[i + 11])
+            out[place] = TrailFall(tilt: values[i + 1], machine: machine, helmet: helmet, helmetTurn: helmetTurn, joints: joints)
+            i = end
         }
         return out
     }
@@ -142,6 +218,18 @@ public enum CyclistPose {
         for turn in pedal.turns {
             let o = k * 4
             out[turn.joint].turn = NearClipFile.slerpFlat(four(turn.values, o), four(turn.values, o + 4), alpha)
+        }
+        return out
+    }
+
+    /// The joints of a thrown rider (bikes.js `fallen`: the tumble turns the skeleton the clip left at
+    /// its last phase): each joint at the fall's place and turn, with its own scale.
+    public static func fallen(_ locals: [BonePose], fall: TrailFall) -> [BonePose] {
+        guard fall.joints.count == locals.count else { return locals }
+        var out = locals
+        for (j, joint) in fall.joints.enumerated() {
+            out[j].position = joint.position
+            out[j].turn = joint.turn
         }
         return out
     }

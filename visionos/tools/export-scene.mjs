@@ -3210,7 +3210,8 @@ const TRAIL_PALETTE = 8;
  * bikes.js createBicycle and loadCyclists, run in Node by tools/game-trail-life.mjs):
  *  - the core's record (TRAIL_LIFE_CORE, core/trail-life.mjs): the trail's own points, as the game
  *    fits them to its whole city, and the heights its paving was drawn at (the scenery capture
- *    reads them off the drawn paving: scenery.json `trail.sections`);
+ *    reads them off the drawn paving: scenery.json `trail.sections`); and each rider body's
+ *    skeleton and pedalling, which the core poses a thrown rider on (core/trail-falls.mjs);
  *  - the bikes (TRAIL_BIKES): each frame paint (`frame-<n>`, the pool's place n % 3), the wheel, the
  *    cranks, the pedal, each helmet (`helmet-<n>`, n % 2) in the game's own geometry and its one
  *    finish (vertex colours over a palette picture, roughness and metalness the game's), and the
@@ -3230,8 +3231,6 @@ export async function exportTrailLife(slice) {
   const sections = JSON.parse(readFileSync(new URL('scenery.json', SCENERY_DIR(slice.sliceId)), 'utf8')).trail?.sections;
   if (!sections) throw new Error('no heights for the Marina trail\'s paving: run node visionos/tools/capture-scenery.mjs');
   const files = new Map();
-  const core = trailRecord(await gameTrail(), sections.rows);
-  files.set(TRAIL_LIFE_CORE, Buffer.from(JSON.stringify(core) + '\n'));
   const { prototypes, bikes } = await gameCyclists(6);
   // (each bike's parts in the order createBicycle adds them: the machine, which tips over with a
   // thrown rider, holding the frame, two wheels, the cranks and two pedals; the shadow, the body
@@ -3296,7 +3295,7 @@ export async function exportTrailLife(slice) {
   }
   const parts = { wheels: first.wheels.map(at), cranks: at(first.cranks), pedals };
   // (the riders' bodies: their skins and pedalling)
-  const bodies = [], pedal = [];
+  const bodies = [], pedal = [], rigs = [];
   for (const [n, file] of TRAIL_BODY_FILES.entries()) {
     const rig = await cyclistRig(prototypes[n]);
     const model = await readModel(file);
@@ -3313,7 +3312,11 @@ export async function exportTrailLife(slice) {
     files.set(`${name}.skin`, writeSkin({ node: 'cyclist', joints: rig.joints, parts: drawn.map((p) => ({ positions: p.positions, normals: p.normals, tangents: p.tangents, joints: p.joints, weights: p.weights })), meta: { kind: name, source: file } }));
     bodies.push({ file: `${name}.fcm`, skin: `${name}.skin`, source: file, joints: rig.joints.length, triangles: drawn.reduce((t, p) => t + p.indices.length / 3, 0) });
     pedal.push(rig.pedal);
+    rigs.push(rig);
   }
+  // (the core's record, with the bodies' skeletons and pedalling a thrown rider is posed on: core/trail-falls.mjs)
+  const core = trailRecord(await gameTrail(), sections.rows, rigs);
+  files.set(TRAIL_LIFE_CORE, Buffer.from(JSON.stringify(core) + '\n'));
   files.set(TRAIL_PEDAL, Buffer.from(JSON.stringify({ format: 'fog-city-trail-pedal', version: 1, source: TRAIL_BIKES_SOURCE, bodies: pedal }) + '\n'));
   // (the pedals' share of a turn, as the record's times count it, checked once against the game's: pedalTime)
   if (pedalTime(-Math.PI / 2) !== 0.75) throw new Error('the pedals\' phase is read another way');

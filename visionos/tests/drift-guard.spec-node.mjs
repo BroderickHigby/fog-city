@@ -5924,7 +5924,7 @@ test('the park\'s groups are still stepped, placed and drawn as park-life/index.
   // (main.js step: the park's grown-ups among the people the crowd's tumble knocks over; the core hands its own)
   assert.ok(main.includes('promenade.state.others = runClub.people().concat(trailLife.cyclists(), parkLifeCode?.parkFolks() ?? [], crowdFolks(), race?.fans?.() ?? []);'), 'main.js: the crowd\'s others');
   const driveCore = readFileSync(new URL('../core/drive-core.mjs', import.meta.url), 'utf8');
-  assert.ok(driveCore.includes('const sidewalkTop = (x, z) => routeStoneTop(x, z) ?? sides?.stoneTop(x, z) ?? null;') && driveCore.includes('crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));'), 'drive-core: the sidewalk and the crowd\'s others');
+  assert.ok(driveCore.includes('const sidewalkTop = (x, z) => routeStoneTop(x, z) ?? sides?.stoneTop(x, z) ?? null;') && driveCore.includes('crowd.others = (runClub ? runClub.people() : NO_ONE).concat(trailLife ? trailLife.cyclists() : NO_ONE, parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));'), 'drive-core: the sidewalk and the crowd\'s others');
   const figures = readFileSync(new URL('../../waterfront/park-life/figures.js', import.meta.url), 'utf8');
   // (three's instanced normal: the app turns the figures' normals as this shader chunk does)
   const normal = readFileSync(new URL('../../node_modules/three/src/renderers/shaders/ShaderChunk/defaultnormal_vertex.glsl.js', import.meta.url), 'utf8');
@@ -6291,8 +6291,7 @@ test('the Marina trail\'s riders still ride and take their bikes as view.js and 
     ['if (distance < 155) nearby.push({ r, distance });\n          stepLaneRider', 'if (distance < nearM) nearby.push({ r, distance });\n          stepLaneRider'],
   ]) assert.ok(view.includes(game) && core.includes(mine), `view.js: ${game}`);
   assert.ok(core.includes('const LANE_SEEN_M = 170;'));
-  // (not carried: a rider the cab touches thrown off the bicycle, promenade/tumble.mjs `r.person.fall`; README gap list)
-  assert.ok(view.includes('if (r.person?.fall) { r.speed = 0;') && view.includes('if (w.fall) { bike.fallen(w, y, dt); continue; }'));
+  // (a rider the cab touches, thrown off the bicycle: 'a Marina trail or bike lane cyclist the cab touches ...' below)
   // (the trail's `at`: its side and heading from 1.6 m either way, the core's from the same points)
   for (const line of [
     'a = pathPoint(path, Math.max(0, s - 1.6)),',
@@ -7624,7 +7623,7 @@ test('the Marina run club on the drive is run-club.js\'s: its people, circles, l
     'const kit = ', 'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []),',
     'for (const item of [...light, ...docked, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...sets, ...stallItems, ...(jefferson ? jefferson.stands : [])]) {',
     'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []),',
-    'crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));', 'runClub?.step(car, DT);'], 'drive-core.mjs (the run club)');
+    'crowd.others = (runClub ? runClub.people() : NO_ONE).concat(trailLife ? trailLife.cyclists() : NO_ONE, parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));', 'runClub?.step(car, DT);'], 'drive-core.mjs (the run club)');
   // (the things the scene draws, tools/game-run-club.mjs and export-scene.mjs exportRunClub: the truck's file and its board
   // lifted out and centred on its base, the board and the truck as pieces about their bases, the towel hidden with the bench)
   inOrder(game, ["createGltfLoader().loadAsync(CITY_ASSET_ROOT+'models/props/coffee-truck.glb').then(({scene:van})=>{", "const sign=van.getObjectByName('chalkboard_sign');",
@@ -7776,7 +7775,7 @@ test('Jefferson Street\'s sidewalk crowd on the drive is crowd.js\'s: its plan, 
   inOrder(main, ['promenade.state.others = runClub.people().concat(trailLife.cyclists(), parkLifeCode?.parkFolks() ?? [], crowdFolks(), race?.fans?.() ?? []);',
     'stepCrowds(camera, seconds, (x, z) => sidewalk(x, z) ?? ground(x, z));', 'wharf?.update(camera, rideLight, seconds);'], 'main.js (the street crowd)');
   inOrder(core, ['const crowdNumbers = crowdIds();', '? createJeffersonCrowd({ ground: terrainGround, floor: sidewalkTop, road: ground, grounded: sliceGround, ids: crowdNumbers })',
-    "crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));",
+    "crowd.others = (runClub ? runClub.people() : NO_ONE).concat(trailLife ? trailLife.cyclists() : NO_ONE, parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));",
     'parkLife?.step(DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, { x: car.x, z: car.z, speed: car.speed });',
     'jeffersonCrowd?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });'], 'drive-core.mjs (the street crowd)');
   assert.ok(bridge.includes('parkLifeVersion: () => core.parkLifeVersion(),'));
@@ -7823,7 +7822,7 @@ test('Aquatic Park\'s people on the drive are life.js\'s: their spots, the walke
   inOrder(main, ['stepCrowds(camera, seconds, (x, z) => sidewalk(x, z) ?? ground(x, z));'], 'main.js');
   inOrder(core, ['const crowdNumbers = crowdIds();', '? createAquaticLife({ floorAt: (x, z) => sidewalkTop(x, z) ?? ground(x, z), ids: crowdNumbers })',
     'const placeCrowds = [...cableLineCrowds, turnaroundCrowd, jeffersonCrowd, aquaticLife].filter(Boolean);',
-    'crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));',
+    'crowd.others = (runClub ? runClub.people() : NO_ONE).concat(trailLife ? trailLife.cyclists() : NO_ONE, parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));',
     'aquaticLife?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, car);',
     'jeffersonCrowd?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });'], 'drive-core.mjs (the cove\'s people)');
 });
@@ -8445,4 +8444,78 @@ test('the Crissy Field ramp trucks still meet the car as stunts/course.mjs, stun
     'if (race) obstacles = [...race.filter(obstacles), ...race.obstacles(car)];',
     'const result = stepCarBody({ world, car, input, obstacles, contacts, suspension, limits, roadFeel, tireHeight: tyre, dt: DT, player: !harness,',
     'rideSurface: ramps?.rideSurface(car) });'], 'drive-core.mjs');
+});
+
+test('a Marina trail or bike lane cyclist the cab touches is still thrown off and drawn as view.js, bikes.js, crowd.mjs and main.js have it (core/trail-life.mjs and core/trail-falls.mjs mirror them)', () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const inOrder = (text, lines, what) => {
+    let from = 0;
+    for (const line of lines) { const at = text.indexOf(line, from); assert.ok(at >= 0, `${what}: ${line}`); from = at + 1; }
+  };
+  const view = read('waterfront/marina-trail/view.js'), bikes = read('waterfront/marina-trail/bikes.js'), main = read('waterfront/main.js');
+  const crowd = read('waterfront/promenade/crowd.mjs'), tumble = read('waterfront/promenade/tumble.mjs');
+  const life = read('visionos/core/trail-life.mjs'), falls = read('visionos/core/trail-falls.mjs'), core = read('visionos/core/drive-core.mjs');
+  // -- main.js: the drawn cyclists among the crowd's other people, before the trail's own update
+  inOrder(main, ['promenade.state.others = runClub.people().concat(trailLife.cyclists(), parkLifeCode?.parkFolks() ?? [], crowdFolks(), race?.fans?.() ?? []);',
+    'trailLife.update(dt,car,camera.position,promenade?.state.people ?? []);'], 'main.js');
+  inOrder(core, ['crowd.others = (runClub ? runClub.people() : NO_ONE).concat(trailLife ? trailLife.cyclists() : NO_ONE, parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));',
+    'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);',
+    'trailLife?.step(DT, car, { x: car.x, z: car.z }, crowd ? crowd.people : NO_ONE);'], 'drive-core.mjs');
+  // -- crowd.mjs and tumble.mjs (the game's own, run by the core's crowd): the car that touches the bicycle throws its rider,
+  // from the joints as drawn
+  inOrder(crowd, ['if(w.rides&&!w.fall){', 'if(player||Math.abs(car.speed)<.8||clearOfCar(w,car)>.4)return false;', 'knockOver(w,car,w.y);state.stats.knocked++;return true;'], 'crowd.mjs');
+  assert.ok(tumble.includes('const begin = w.fall?.points ?? w.pointsNow?.() ?? null,'), 'tumble.mjs: the throw starts from the joints as drawn');
+  // -- view.js update: a fallen rider stops and keeps the bike while near (trail) or seen (lane); each drawn rider a person;
+  // a fallen one's bike draws the fall
+  const update = (text) => text.slice(text.indexOf('for (const r of riders) {'));
+  inOrder(update(view), ['if (r.person?.fall) { r.speed = 0; if (Math.hypot(r.x - camera.x, r.z - camera.z) < 155) nearby.push({ r, distance: 0 }); else r.person.fall = null; continue; }',
+    'const distance = Math.hypot(r.x - camera.x, r.z - camera.z), seen = distance < 170;',
+    'if (r.person?.fall) { r.speed = 0; if (seen) nearby.push({ r, distance: 0 }); else r.person.fall = null; continue; }',
+    'nearby.sort((a, b) => a.distance - b.distance);', 'bike.group.position.set(r.x, y, r.z);',
+    '// The rider for promenade/tumble.mjs: thrown off when the car touches the bicycle.',
+    "const w = (r.person ??= { id: 907000 + r.id, type: 'cyclist', knockable: true, rides: true, v: 0 });",
+    'w.pointsNow = bike.points;', 'if (w.fall) { bike.fallen(w, y, dt); continue; }', 'w.x = r.x; w.y = y; w.z = r.z; w.heading = r.heading;',
+    'bike.pose(r.phase, r.roll);', 'cyclists: () => [...assigned.keys()].map((r) => r.person).filter(Boolean),'], 'view.js');
+  inOrder(update(life), ['if (r.person?.fall) { r.speed = 0; if (Math.hypot(r.x - eye.x, r.z - eye.z) < nearM) nearby.push({ r, distance: 0 }); else r.person.fall = null; continue; }',
+    'const distance = Math.hypot(r.x - eye.x, r.z - eye.z), seen = distance < LANE_SEEN_M;',
+    'if (r.person?.fall) { r.speed = 0; if (seen) nearby.push({ r, distance: 0 }); else r.person.fall = null; continue; }',
+    'nearby.sort((a, b) => a.distance - b.distance);', 'drawn.push([bike.place, r.id, r.x, y, r.z, r.heading, r.phase, r.roll]);',
+    '// The rider for promenade/tumble.mjs: thrown off when the car touches the bicycle.',
+    "const w = (r.person ??= { id: 907000 + r.id, type: 'cyclist', knockable: true, rides: true, v: 0 });",
+    'w.pointsNow = falls ? pointsOf[bike.place] : undefined;', 'if (w.fall) { falls?.fallen(bike.place, w, r.x, y, r.z, r.heading, r.phase, dt); continue; }',
+    'w.x = r.x; w.y = y; w.z = r.z; w.heading = r.heading;', 'falls?.riding(bike.place, r.x, y, r.z, r.heading, r.phase);',
+    'cyclists: () => [...assigned.keys()].map((r) => r.person).filter(Boolean),'], 'core/trail-life.mjs');
+  // -- bikes.js createBicycle: the body by the pool's place, the joints read as drawn, the fall drawn; mirrored on the core's skeleton
+  inOrder(bikes, ["import { createTumbleBody, readPoints } from '../promenade/tumble-body.js';", "import { upright } from '../promenade/tumble.mjs';",
+    'const group = new T.Group(), machine = new T.Group();', 'group.add(machine);',
+    'const bone = body.getObjectByName(\'Bip01_Head\'),', 'const tumble = createTumbleBody(), rest = new T.Quaternion(), turn = new T.Quaternion();',
+    'let down = 0, saddled = false;', 'bone.localToWorld(headPoint.copy(prototype.head));', 'group.worldToLocal(headPoint);', 'helmet.position.copy(headPoint);',
+    'points: () => readPoints(body),', 'fallen(w, y, dt) {'], 'bikes.js');
+  const fallenLines = [
+    'if (!saddled) { bone.getWorldQuaternion(rest).premultiply(group.getWorldQuaternion(turn).invert()); saddled = true; }',
+    "const home = w.fall.phase === 'back' && Math.hypot(w.x - group.position.x, w.z - group.position.z) < 1.2;",
+    'down = Math.max(0, Math.min(1, down + dt * (home ? -2.5 : 3)));',
+    'const flat = down * down * (3 - 2 * down), [px, pz] = w.fall.push ?? [0, 0], yaw = group.rotation.y;',
+    'machine.rotation.z = (i % 2 ? 1 : -1) * 1.45 * flat;',
+    'machine.position.set((px * Math.cos(yaw) - pz * Math.sin(yaw)) * 1.3 * flat, 0.05 * flat, (px * Math.sin(yaw) + pz * Math.cos(yaw)) * 1.3 * flat);',
+    'group.updateMatrixWorld(true);', 'tumble.pose(body, w, w.fall.points ?? upright(w, y));', 'wearHelmet();',
+    'bone.getWorldQuaternion(helmet.quaternion).premultiply(group.getWorldQuaternion(turn).invert()).multiply(turn.copy(rest).invert());',
+    'pose(phase, roll) {',
+    'if (saddled) { saddled = false; down = 0; tumble.restore(); machine.rotation.z = 0; machine.position.set(0, 0, 0); helmet.quaternion.identity(); }',
+  ];
+  inOrder(bikes.slice(bikes.indexOf('fallen(w, y, dt) {')), fallenLines, 'bikes.js fallen and pose');
+  inOrder(falls, ["import { createTumbleBody, readPoints } from '../../waterfront/promenade/tumble-body.js';", "import { upright } from '../../waterfront/promenade/tumble.mjs';",
+    'const body = bodies[place % bodies.length], group = new Group();',
+    'bone.localToWorld(headPoint.copy(b.head));', 'group.worldToLocal(headPoint);', 'helmet.position.copy(headPoint);',
+    'if (b.saddled) { b.saddled = false; b.down = 0; b.tumble.restore(); b.machine.tilt = 0; b.machine.at = [0, 0, 0]; b.helmet.quaternion.identity(); }',
+    'if (!b.saddled) { bone.getWorldQuaternion(rest).premultiply(group.getWorldQuaternion(turn).invert()); b.saddled = true; }',
+    "const home = w.fall.phase === 'back' && Math.hypot(w.x - group.position.x, w.z - group.position.z) < 1.2;",
+    'b.down = Math.max(0, Math.min(1, b.down + dt * (home ? -2.5 : 3)));',
+    'const down = b.down, flat = down * down * (3 - 2 * down), [px, pz] = w.fall.push ?? [0, 0], yaw = group.rotation.y;',
+    'b.machine.tilt = (place % 2 ? 1 : -1) * 1.45 * flat;',
+    'b.machine.at = [(px * Math.cos(yaw) - pz * Math.sin(yaw)) * 1.3 * flat, 0.05 * flat, (px * Math.sin(yaw) + pz * Math.cos(yaw)) * 1.3 * flat];',
+    'group.updateMatrixWorld(true);', 'b.tumble.pose(group, w, w.fall.points ?? upright(w, y));', 'wearHelmet(b);',
+    'bone.getWorldQuaternion(helmet.quaternion).premultiply(group.getWorldQuaternion(turn).invert()).multiply(turn.copy(rest).invert());',
+    'return readPoints(b.group);'], 'core/trail-falls.mjs');
+  assert.ok(view.includes('const made = Array.from({ length: low ? 4 : 8 }, (_, i) => createBicycle(i, bodies[i % 2]));'), 'view.js: the bodies by the pool\'s place');
 });

@@ -160,7 +160,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 82;
+export const CORE_VERSION = 83;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -1776,6 +1776,10 @@ export function createDriveCore(source, options = {}) {
   /** The bikes drawn after the last tick (core/trail-life.mjs TRAIL_ROW each, the nearest rider's first), or none. */
   function trailPacked() {
     return trailLife ? Float64Array.from(trailLife.packed(), (n) => finite(n)) : new Float64Array(0);
+  }
+  /** The fallen bikes drawn after the last tick, their riders thrown off (core/trail-life.mjs fallsPacked: core/trail-falls.mjs TRAIL_FALL_HEAD, then TRAIL_FALL_JOINT a joint), or none. */
+  function trailFallsPacked() {
+    return trailLife ? Float64Array.from(trailLife.fallsPacked(), (n) => finite(n)) : new Float64Array(0);
   }
   /** The trail life's own counts (core/trail-life.mjs info: its riders, the bike lane's riders and the lane's metres, bikes drawn), or null without the record. */
   function trailInfo() {
@@ -3414,12 +3418,13 @@ export function createDriveCore(source, options = {}) {
       // people away while a race starts. And `promenade.state.others = runClub.people().concat(trailLife.cyclists(),
       // parkLifeCode?.parkFolks() ?? [], crowdFolks(), race?.fans?.() ?? []);`, the people of other modules the crowd's
       // tumble knocks over: the run club's runners while it is drawn (core/run-club.mjs) and the park's grown-ups near the
-      // cab as its last frame drew them, and the places' crowds' persons near the cab (crowdFolks(): Jefferson Street's
-      // sidewalk crowd, Aquatic Park's people). The trail's cyclists, the other places' near crowds (the cable car
-      // lines, the turnaround's queue) and the race's fans keep their own paths: the README's gap list.)
+      // cab as its last frame drew them, the trail's and the bike lane's cyclists on their bikes as the last tick drew them
+      // (core/trail-life.mjs cyclists: the car that touches a bicycle throws its rider off), and the places' crowds' persons
+      // near the cab (crowdFolks(): Jefferson Street's sidewalk crowd, Aquatic Park's people). The other places' near
+      // crowds (the cable car lines, the turnaround's queue) and the race's fans keep their own paths: the README's gap list.)
       crowd.closed = streetClosed;
       crowd.fans = streetClosed && Boolean(stand && race?.openingRun());
-      crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));
+      crowd.others = (runClub ? runClub.people() : NO_ONE).concat(trailLife ? trailLife.cyclists() : NO_ONE, parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));
       stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);
     }
     // (main.js frame, after the steps: `runClub.update(dt,camera.position);`, the cab for the camera: whether the
@@ -4211,7 +4216,7 @@ export function createDriveCore(source, options = {}) {
     jefferson,
     /** The Marina harbour's grade (core/harbor.mjs createHarbor: model, contact, nearby), or null. */
     harbor,
-    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, trailRiders, trailPacked, trailInfo, trailKitesPacked, useStreetMap, mapView, mapSheet, mapSheetOps, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, trailRiders, trailPacked, trailFallsPacked, trailInfo, trailKitesPacked, useStreetMap, mapView, mapSheet, mapSheetOps, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /**
      * The tyres' marks (core/tyre-marks.mjs): the ring's size, the packed layout and the stripe's
      * edge as the game paints it (segments 0 with no marks: the headless harness, or `tyreMarks: false`).

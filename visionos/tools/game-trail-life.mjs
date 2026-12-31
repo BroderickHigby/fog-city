@@ -210,15 +210,18 @@ export const TRAIL_RECORD_FORMAT = 'fog-city-trail-life';
  * through (`points`, as gameTrail reads them; the core makes the path through them again as
  * alignment.mjs does, to the bit), its width, and the paving's height at each of its sections
  * (`rows`: [inner, outer] tops, as the scenery capture read them off the drawn paving:
- * capture-scenery.mjs trailSections).
+ * capture-scenery.mjs trailSections); and, given `bodies` (each rider body's cyclistRig `joints`
+ * without their inverse binds, and its `pedal`), the skeletons the core poses a thrown rider on
+ * (core/trail-falls.mjs).
  */
-export function trailRecord({ trail, points, width }, rows) {
+export function trailRecord({ trail, points, width }, rows, bodies = null) {
   const count = Math.ceil(trail.length / 2.5);
   if (rows.length !== count + 1) throw new Error(`the scenery's trail has ${rows.length} sections' heights, the game's trail ${count + 1}: recapture the scenery`);
   return {
-    format: TRAIL_RECORD_FORMAT, version: 1,
-    source: [TRAIL_ALIGNMENT_FILE, TRAIL_VIEW_FILE, TRAIL_MOTION_FILE],
+    format: TRAIL_RECORD_FORMAT, version: bodies ? 2 : 1,
+    source: bodies ? [TRAIL_ALIGNMENT_FILE, TRAIL_VIEW_FILE, TRAIL_MOTION_FILE, TRAIL_BIKES_FILE] : [TRAIL_ALIGNMENT_FILE, TRAIL_VIEW_FILE, TRAIL_MOTION_FILE],
     length: trail.length, width, points, rows,
+    ...(bodies ? { bodies: bodies.map(({ joints, pedal }) => ({ joints: joints.map(({ name, parent, rest }) => ({ name, parent, rest })), pedal })) } : {}),
   };
 }
 

@@ -294,6 +294,14 @@ export function createBridge(sliceText, options = {}) {
      */
     trailBikes: () => core.trailPacked(),
     /**
+     * The bikes drawn after the last tick whose riders the cab threw off (drive-core.mjs
+     * trailFallsPacked, core/trail-falls.mjs): for each, 13 numbers (the bike's place in the pool,
+     * the machine's tip about the bike's z, its place, the helmet's place and turn, the body's joint
+     * count n) and 7 a joint (its place and turn in its parent's frame, the top's in the bike's);
+     * none while every drawn rider rides.
+     */
+    trailFalls: () => core.trailFallsPacked(),
+    /**
      * The trail's two kite fliers' kites and lines drawn after the last tick (drive-core.mjs
      * trailKitesPacked, core/trail-life.mjs kitesPacked): 14 numbers a piece as the Green's kites
      * (the kind in the scene's trailLife.kites pieces, the tint, the basis columns, the place in the
