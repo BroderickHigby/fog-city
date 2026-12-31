@@ -91,35 +91,44 @@ export function slowPrograms(ms) {
   }
 }
 
-/** What is the same in every visit when the race counts: the sky, the towers, the palms and the Ferry Building, above the cars and the people. In cells of a picture
- *  of `columns` x `rows`, without the big number. */
-const SCENERY = { columns: 64, rows: 36, top: 4, bottom: 16, number: { left: 26, right: 37, top: 8 } };
-/** Two good visits are 0 to 1 percent apart. With the fault of 2026-12-29 (no walls, no palms) it was 28 to 41 percent. */
-const APART = 5;
+/** What is the same in every visit when the race counts, above the cars and the people, in cells of a picture of 64 x 36 (left, right, top, bottom; both ends
+ *  count). The palms move in the wind, so their edges are left out. */
+const GRID = { columns: 64, rows: 36 };
+const THINGS = {
+  'the towers on the left': [[0, 7, 4, 14]], 'the palms': [[10, 21, 5, 8]], 'the trees down the street': [[8, 24, 10, 14]],
+  'the clock tower': [[38, 39, 4, 10]], 'the market hall': [[45, 55, 9, 14], [56, 63, 8, 14]],
+};
+/** Here is nothing but the sky. Clouds drift, so only the light of all of it together counts. (2026-12-31: one visit stood 80 s longer behind the photo. The city was
+ *  whole both times, and its clouds alone made 9.7 percent of all cells different.) */
+const SKY = [[24, 36, 4, 7], [41, 43, 4, 7], [57, 63, 4, 6]];
+/** So much of one thing may look different, and so much of all of them together (percent). Two good visits: 2 and 0.3. A thing that is not drawn: 86 to 100. The sky
+ *  is as light as in the first visit, or half or twice that at most (percent; two good visits: 99, a sky that is not drawn: 0). */
+const APART = { thing: 25, all: 5, dark: 50, light: 200 };
 
-/** Two pictures of the countdown (JPEG files): so much of the scenery is not the same, in percent. */
+/** Two pictures of the countdown (JPEG files): { all, sky, and each of THINGS }, as APART measures them. */
 export async function sceneryApart(first, second, open = launchBrowser) {
   const browser = await open();
   try {
     const page = await browser.newPage();
-    return await page.evaluate(async ({ pictures, columns, rows, top, bottom, number }) => {
-      const cells = [];
+    return await page.evaluate(async ({ pictures, columns, rows, things, sky }) => {
+      const looks = [];
       for (const src of pictures) {
         const image = new Image(), c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
         image.src = src; await image.decode();
         c.width = image.width; c.height = image.height; g.drawImage(image, 0, 0);
-        const w = c.width / columns, h = c.height / rows, colors = [];
-        for (let y = top; y < bottom; y++) for (let x = 0; x < columns; x++) {
-          if (x >= number.left && x <= number.right && y >= number.top) continue;
+        const w = c.width / columns, h = c.height / rows;
+        const color = (x, y) => {
           const d = g.getImageData(Math.round(x * w), Math.round(y * h), Math.round(w), Math.round(h)).data, sum = [0, 0, 0];
           for (let k = 0; k < d.length; k += 4) for (let i = 0; i < 3; i++) sum[i] += d[k + i];
-          colors.push(sum.map((v) => v / (d.length / 4)));
-        }
-        cells.push(colors);
+          return sum.map((v) => v / (d.length / 4));
+        };
+        looks.push((boxes) => boxes.flatMap(([left, right, top, bottom]) => Array.from({ length: (right - left + 1) * (bottom - top + 1) }, (_, n) => color(left + n % (right - left + 1), top + Math.floor(n / (right - left + 1))))));
       }
-      const other = cells[0].filter((color, n) => color.some((v, i) => Math.abs(v - cells[1][n][i]) > 30));
-      return Math.round(1000 * other.length / cells[0].length) / 10;
-    }, { ...SCENERY, pictures: [first, second].map((file) => `data:image/jpeg;base64,${readFileSync(file).toString('base64')}`) });
+      const off = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i]))), percent = (cells) => Math.round(1000 * cells.filter((d) => d > 30).length / cells.length) / 10;
+      const each = Object.entries(things).map(([name, boxes]) => { const [a, b] = looks.map((look) => look(boxes)); return [name, a.map((color, n) => off(color, b[n]))]; });
+      const [day, now] = looks.map((look) => look(sky).flat().reduce((a, b) => a + b, 0));
+      return { all: percent(each.flatMap(([, cells]) => cells)), sky: Math.round(100 * now / day), ...Object.fromEntries(each.map(([name, cells]) => [name, percent(cells)])) };
+    }, { ...GRID, things: THINGS, sky: SKY, pictures: [first, second].map((file) => `data:image/jpeg;base64,${readFileSync(file).toString('base64')}`) });
   } finally { await browser.close(); }
 }
 
@@ -172,10 +181,12 @@ export function programFaults({ sent, readEarly, blindDraws }) {
   return bad;
 }
 
-/** What is wrong with the picture of the countdown, `apart` as sceneryApart compares it with the one of a good visit; not a number: there was nothing to compare. */
+/** What is wrong with the picture of the countdown, `apart` as sceneryApart compares it with the one of a good visit; nothing: there was nothing to compare. */
 export function pictureFaults(apart, visit = '') {
-  if (typeof apart !== 'number') return [`a picture of the countdown is missing${visit && ` (${visit})`}: nobody knows whether all of it was drawn`];
-  return apart > APART ? [`${apart} percent of the towers, trees and walls look different from the first visit when the race counts: something is not drawn`] : [];
+  if (typeof apart?.all !== 'number') return [`a picture of the countdown is missing${visit && ` (${visit})`}: nobody knows whether all of it was drawn`];
+  const missing = Object.keys(THINGS).filter((name) => !(apart[name] <= APART.thing));
+  return [...(missing.length || apart.all > APART.all ? [`when the race counts, ${apart.all} percent of the towers, trees and walls look different from the first visit${missing.length ? `, most of all ${missing.map((name) => `${name} (${apart[name]} percent)`).join(', ')}` : ''}: something is not drawn`] : []),
+    ...(!(apart.sky >= APART.dark && apart.sky <= APART.light) ? [`when the race counts, the sky has ${apart.sky} percent of the light that it had in the first visit: something is not drawn`] : [])];
 }
 
 /** The page now, for the waits of this file. */

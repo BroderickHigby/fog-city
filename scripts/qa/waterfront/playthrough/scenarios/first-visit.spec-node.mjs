@@ -53,9 +53,14 @@ test('graphics programs that are read or drawn before they were sent are faults,
 });
 
 test('a countdown that looks different is a fault, and so is one without a picture', () => {
-  assert.deepEqual([pictureFaults(0), pictureFaults(1.4)], [[], []]);
-  assert.match(pictureFaults(41.8).join(), /41\.8 percent.*not drawn/);
-  for (const none of [null, undefined, 'not compared']) assert.equal(pictureFaults(none).length, 1);
+  const good = { all: .3, sky: 101, 'the towers on the left': 0, 'the palms': 2.1, 'the trees down the street': 0, 'the clock tower': 0, 'the market hall': 0 };
+  assert.deepEqual([pictureFaults(good), pictureFaults({ ...good, all: 4.9, sky: 60 })], [[], []]);
+  assert.match(pictureFaults({ ...good, all: 41.8, 'the palms': 100, 'the market hall': 97.5 }).join(), /41\.8 percent.*the palms \(100 percent\), the market hall \(97\.5 percent\): something is not drawn/);
+  assert.match(pictureFaults({ ...good, all: 5.1 }).join(), /5\.1 percent.*not drawn/, 'a little of everything counts too');
+  assert.match(pictureFaults({ ...good, all: 3.6, 'the clock tower': 85.7 }).join(), /the clock tower \(85\.7 percent\)/, 'one small thing is enough');
+  for (const sky of [0, 230, undefined]) assert.match(pictureFaults({ ...good, sky }).join(), /the sky has .* of the light/);
+  assert.match(pictureFaults({ all: 0, sky: 100 }).join(), /the palms/, 'a thing that nobody looked at does not pass');
+  for (const none of [null, undefined, 'not compared', {}]) assert.equal(pictureFaults(none).length, 1);
   assert.match(pictureFaults(null, 'this visit').join(), /picture of the countdown is missing \(this visit\)/);
 });
 
@@ -147,7 +152,7 @@ test('its hand in a browser: a click in the first moment in which the city is co
   } finally { await browser.close(); }
 });
 
-test('two pictures of the countdown: other cars, people and numbers count for nothing, a wall that is not there does', async (t) => {
+test('two pictures of the countdown: other cars, people, numbers and clouds count for nothing, a wall or a palm that is not there does', async (t) => {
   const browser = await browserOr(t);
   if (!browser) return;
   const dir = mkdtempSync(path.join(tmpdir(), 'first-visit-'));
@@ -159,11 +164,17 @@ test('two pictures of the countdown: other cars, people and numbers count for no
       await page.screenshot({ path: file, type: 'jpeg', quality: 80 });
       return file;
     };
-    const wall = box('#cfc9bd', 800, 150, 480, 180), road = box('#3d3d42', 0, 330, 1280, 390);
-    const first = await picture('first', wall, road, box('#c33', 900, 420, 300, 200), box('#fc6', 600, 190, 60, 100));
+    const wall = box('#cfc9bd', 800, 150, 480, 180), palms = box('#57612f', 180, 0, 280, 330), tower = box('#8d8a94', 740, 40, 64, 290), left = box('#8f7a63', 0, 0, 180, 330), road = box('#3d3d42', 0, 330, 1280, 390);
+    const city = [wall, palms, tower, left, road], cloud = (x, y) => box('#f4d9cf', x, y, 180, 70);
+    const first = await picture('first', cloud(860, 60), ...city, box('#c33', 900, 420, 300, 200), box('#fc6', 600, 190, 60, 100));
     const apart = async (second) => sceneryApart(first, second, () => browserOr(t));
-    assert.equal(await apart(await picture('others', wall, road, box('#2a8', 100, 420, 300, 200), box('#fff', 610, 200, 40, 90))), 0);
-    const missing = await apart(await picture('no-wall', road, box('#c33', 900, 420, 300, 200)));
-    assert.ok(missing > 25 && missing < 40, `without the wall ${missing} percent`);
+    const others = await apart(await picture('others', cloud(1090, 80), cloud(520, 90), ...city, box('#2a8', 100, 420, 300, 200), box('#fff', 610, 200, 40, 90)));
+    assert.deepEqual([others.all, pictureFaults(others)], [0, []]);
+    for (const [name, thing] of [['the market hall', wall], ['the palms', palms], ['the clock tower', tower], ['the towers on the left', left]]) {
+      const missing = await apart(await picture('without', ...city.filter((one) => one !== thing), box('#c33', 900, 420, 300, 200)));
+      assert.ok(missing[name] > 95, `without ${name} ${missing[name]} percent`);
+      assert.match(pictureFaults(missing).join(), new RegExp(`${name} \\(`));
+    }
+    assert.match(pictureFaults(await apart(await picture('no-sky', box('#000', 0, 0, 1280, 330), ...city))).join(), /the sky has \d percent of the light/);
   } finally { await browser.close(); rmSync(dir, { recursive: true, force: true }); }
 });
