@@ -4045,13 +4045,13 @@ var FogCityDriveCore = (function(exports) {
 		}
 	}
 	/** The things that one step of numberGridSteps looks at: some two milliseconds, because the start menu answers between two steps. */
-	var STEP$5 = 16384;
+	var STEP$6 = 16384;
 	/** The same table made in steps of a few milliseconds: for a list over the whole city that is read again while one drives. */
 	function* numberGridSteps(count, cell, box) {
 		const at = /* @__PURE__ */ new Float64Array(4), squares = new Int32Array(count * 4);
 		let i0 = Infinity, j0 = Infinity, i1 = -Infinity, j1 = -Infinity;
 		for (let n = 0, s = 0; n < count; n++, s += 4) {
-			if (n % STEP$5 === 16383) yield;
+			if (n % STEP$6 === 16383) yield;
 			at.fill(NaN);
 			box(n, at);
 			const a = Math.floor(at[0] / cell), b = Math.floor(at[1] / cell), c = Math.floor(at[2] / cell), d = Math.floor(at[3] / cell);
@@ -8584,7 +8584,7 @@ var FogCityDriveCore = (function(exports) {
 	});
 	var MARINA_WALK_WIDTH = 6.25;
 	var sidewalkWidth = (street, nz) => street === "Marina Blvd" && nz < -.45 ? MARINA_WALK_WIDTH : CURB_WIDTH;
-	var STEP$4 = CURB_STEP;
+	var STEP$5 = CURB_STEP;
 	var WIDTH$1 = CURB_WIDTH;
 	var CELL$7 = 16;
 	var curbCellKey = (x, z) => Math.floor(x / CELL$7) + "," + Math.floor(z / CELL$7);
@@ -8623,7 +8623,7 @@ var FogCityDriveCore = (function(exports) {
 	/** A strip between two kerb samples, or null when it is degenerate (too short, or folded at a bend). */
 	function curbSegment(a, b) {
 		const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
-		if (len < .1 || len > STEP$4 * 2) return null;
+		if (len < .1 || len > STEP$5 * 2) return null;
 		return {
 			a,
 			b,
@@ -8846,8 +8846,8 @@ var FogCityDriveCore = (function(exports) {
 		for (const street of route.streets) {
 			const edge = edgeById.get(street.id), pts = edge.points;
 			const path = makePath$1(pts.map((p) => p[0]), pts.map((p) => p[1])), half = edge.widthM / 2;
-			for (const side of [-1, 1]) for (let s = 8; s < path.len - 8; s += STEP$4) {
-				const a = curbSample(path, s, side, half, h, street.name), b = curbSample(path, Math.min(s + STEP$4, path.len - 8), side, half, h, street.name);
+			for (const side of [-1, 1]) for (let s = 8; s < path.len - 8; s += STEP$5) {
+				const a = curbSample(path, s, side, half, h, street.name), b = curbSample(path, Math.min(s + STEP$5, path.len - 8), side, half, h, street.name);
 				const item = curbSegment(a, b);
 				if (!item) continue;
 				const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
@@ -22175,7 +22175,7 @@ var FogCityDriveCore = (function(exports) {
 	var PAINT_TOP = BIKE_LANE.liftGreen;
 	/** Lateral band a walker's centre keeps on the strip: body radius plus a margin from each edge. */
 	var STRIP_BAND = [.38, 1.97];
-	var STEP$2 = .5;
+	var STEP$3 = .5;
 	var SMOOTH$1 = 4;
 	var AREAS = Object.freeze([
 		{
@@ -22304,10 +22304,10 @@ var FogCityDriveCore = (function(exports) {
 	function makeFrame(route, s0, s1, side) {
 		s0 = Math.max(0, s0);
 		s1 = Math.min(route.length, s1);
-		const n = Math.max(2, Math.floor((s1 - s0) / STEP$2) + 1);
+		const n = Math.max(2, Math.floor((s1 - s0) / STEP$3) + 1);
 		const cx = new Float64Array(n), cz = new Float64Array(n), nx = new Float64Array(n), nz = new Float64Array(n), hw = new Float64Array(n);
 		for (let i = 0; i < n; i++) {
-			const s = s0 + i * STEP$2, p = pathPoint(route.path, s), a = pathPoint(route.path, Math.max(0, s - SMOOTH$1)), b = pathPoint(route.path, Math.min(route.length, s + SMOOTH$1));
+			const s = s0 + i * STEP$3, p = pathPoint(route.path, s), a = pathPoint(route.path, Math.max(0, s - SMOOTH$1)), b = pathPoint(route.path, Math.min(route.length, s + SMOOTH$1));
 			let dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz);
 			if (l < 1e-6) {
 				dx = p.tx;
@@ -22322,7 +22322,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return {
 			s0,
-			s1: s0 + (n - 1) * STEP$2,
+			s1: s0 + (n - 1) * STEP$3,
 			side,
 			n,
 			cx,
@@ -22334,7 +22334,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** World point of (s, u) on a frame, with the unit along-direction (+s) and outward normal. */
 	function framePoint$1(f, s, u, out = {}) {
-		const t = Math.min(f.n - 1 - 1e-9, Math.max(0, (s - f.s0) / STEP$2)), i = Math.floor(t), k = t - i, j = i + 1;
+		const t = Math.min(f.n - 1 - 1e-9, Math.max(0, (s - f.s0) / STEP$3)), i = Math.floor(t), k = t - i, j = i + 1;
 		const nx = f.nx[i] + (f.nx[j] - f.nx[i]) * k, nz = f.nz[i] + (f.nz[j] - f.nz[i]) * k, l = Math.hypot(nx, nz) || 1, off = f.hw[i] + (f.hw[j] - f.hw[i]) * k + u;
 		out.x = f.cx[i] + (f.cx[j] - f.cx[i]) * k + nx / l * off;
 		out.z = f.cz[i] + (f.cz[j] - f.cz[i]) * k + nz / l * off;
@@ -22348,7 +22348,7 @@ var FogCityDriveCore = (function(exports) {
 	function samplePoints(f) {
 		const out = new Float64Array(f.n * 4), p = {};
 		for (let i = 0; i < f.n; i++) {
-			framePoint$1(f, f.s0 + i * STEP$2, 0, p);
+			framePoint$1(f, f.s0 + i * STEP$3, 0, p);
 			out[i * 4] = p.x;
 			out[i * 4 + 1] = p.z;
 			out[i * 4 + 2] = p.nx;
@@ -22360,18 +22360,18 @@ var FogCityDriveCore = (function(exports) {
 	function frameProject(f, x, z, hint, window = 6) {
 		let lo = 0, hi = f.n - 1;
 		if (Number.isFinite(hint)) {
-			lo = Math.max(0, Math.floor((hint - window - f.s0) / STEP$2));
-			hi = Math.min(f.n - 1, Math.ceil((hint + window - f.s0) / STEP$2));
+			lo = Math.max(0, Math.floor((hint - window - f.s0) / STEP$3));
+			hi = Math.min(f.n - 1, Math.ceil((hint + window - f.s0) / STEP$3));
 		}
 		let best = Infinity, bs = f.s0;
 		const p = {}, at = f.samples ??= samplePoints(f);
 		for (let i = lo; i <= hi; i++) {
-			const s = f.s0 + i * STEP$2, k = i * 4;
+			const s = f.s0 + i * STEP$3, k = i * 4;
 			const dx = x - at[k], dz = z - at[k + 1], nx = at[k + 2], nz = at[k + 3], along = dx * (f.side > 0 ? nz : -nz) + dz * (f.side > 0 ? -nx : nx), u = dx * nx + dz * nz;
 			const score = along * along + .05 * u * u;
 			if (score < best) {
 				best = score;
-				bs = s + Math.max(-.5, Math.min(STEP$2, along));
+				bs = s + Math.max(-.5, Math.min(STEP$3, along));
 			}
 		}
 		bs = Math.max(f.s0, Math.min(f.s1, bs));
@@ -25590,7 +25590,7 @@ var FogCityDriveCore = (function(exports) {
 		if (!clearWalk(world, curbs, roadside, endpoints[0].lip, endpoints[1].lip, false)) return null;
 		return endpoints;
 	}
-	function move(w, target, speed) {
+	function move$1(w, target, speed) {
 		const dx = target.x - w.x, dz = target.z - w.z, d = Math.hypot(dx, dz);
 		if (d < 1e-5) {
 			w.v = 0;
@@ -25704,7 +25704,7 @@ var FogCityDriveCore = (function(exports) {
 				}
 				switch (w.phase) {
 					case "approach":
-						if (move(w, from.lip, w.pace)) {
+						if (move$1(w, from.lip, w.pace)) {
 							w.phase = "wait";
 							w.v = 0;
 							w.timer = .8 + w.id % 9 * .12;
@@ -25724,7 +25724,7 @@ var FogCityDriveCore = (function(exports) {
 					case "crossing": {
 						if (!w.evasion && crosswalkThreat(w, to.lip, car, w.pace, 1.6)) w.evasion = Math.hypot(from.lip.x - w.x, from.lip.z - w.z) < Math.hypot(to.lip.x - w.x, to.lip.z - w.z) && !willReachWalker(w, from.lip, car, 2.85, 1.4) ? "retreat" : "hurry";
 						const returning = w.evasion === "retreat";
-						if (move(w, returning ? from.lip : to.lip, w.evasion ? 2.85 : w.pace)) {
+						if (move$1(w, returning ? from.lip : to.lip, w.evasion ? 2.85 : w.pace)) {
 							w.evasion = null;
 							if (returning) {
 								w.phase = "wait";
@@ -25738,7 +25738,7 @@ var FogCityDriveCore = (function(exports) {
 						break;
 					}
 					case "leave":
-						if (move(w, to.away, w.pace)) {
+						if (move$1(w, to.away, w.pace)) {
 							w.phase = "rest";
 							w.timer = 29 + (w.id * 7 + w.completed * 11) % 53;
 							w.v = 0;
@@ -35443,7 +35443,7 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/promenade/walk-around.mjs
 	/** Room (m) a walker keeps from a body. */
 	var ROOM = .4;
-	var inBox = (box, p) => {
+	var inBox$1 = (box, p) => {
 		const dx = p.x - box.x, dz = p.z - box.z, s = Math.sin(box.heading), c = Math.cos(box.heading);
 		return {
 			across: dx * c + dz * s,
@@ -35452,17 +35452,17 @@ var FogCityDriveCore = (function(exports) {
 	};
 	/** Distance (m) from a point to a body's outline; negative inside it. */
 	function clearance(box, p) {
-		const { across, along } = inBox(box, p);
+		const { across, along } = inBox$1(box, p);
 		const a = Math.abs(across) - box.hw, b = Math.abs(along) - box.hl;
 		return a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b);
 	}
 	/** How far a body's outline can grow as a rectangle before it reaches a point (`crosses` grows it that way). */
 	var roomAt = (box, p) => {
-		const { across, along } = inBox(box, p);
+		const { across, along } = inBox$1(box, p);
 		return Math.max(Math.abs(across) - box.hw, Math.abs(along) - box.hl);
 	};
 	function crosses$1(box, room, from, to) {
-		const a = inBox(box, from), b = inBox(box, to);
+		const a = inBox$1(box, from), b = inBox$1(box, to);
 		let lo = 0, hi = 1;
 		for (const [start, end, half] of [[
 			a.across,
@@ -35878,12 +35878,12 @@ var FogCityDriveCore = (function(exports) {
 		}
 		for (let i = 0; i < 14; i++) fastest = Math.max(fastest, len$1(sub$1(p[i], was[i])) / dt);
 		fall.t += 1 / 60;
-		fall.rest = fastest < FALL$1.still * 3 && speedOf$1(fall) < FALL$1.still ? fall.rest + 1 / 60 : 0;
+		fall.rest = fastest < FALL$1.still * 3 && speedOf$2(fall) < FALL$1.still ? fall.rest + 1 / 60 : 0;
 		fall.done = fall.rest > FALL$1.restFor || fall.t > FALL$1.most;
 		return fall;
 	}
 	/** How fast the middle of the body moves (m/s). */
-	function speedOf$1(fall) {
+	function speedOf$2(fall) {
 		const a = fall.p[J.hipL], b = fall.was[J.hipL];
 		return len$1(sub$1(a, b)) * 120;
 	}
@@ -37422,7 +37422,7 @@ var FogCityDriveCore = (function(exports) {
 		return a + (b - a) * t;
 	}
 	var tmp$1 = {};
-	var tmp2$1 = {};
+	var tmp2$2 = {};
 	function place$1(state, w, initial = false) {
 		const track = state.tracks[w.track], px = w.x, pz = w.z;
 		if (w.mode === "cross" && w.crossing) {
@@ -37686,8 +37686,8 @@ var FogCityDriveCore = (function(exports) {
 		const key = across >= 0 && across < RAISED_ACROSS ? (i - memo.i0) * RAISED_ACROSS + across : -1;
 		let up = memo.at[key] === 2;
 		if (!memo.at[key]) {
-			framePoint$1(track.frame, i / RAISED_S, j / RAISED_U, tmp2$1);
-			up = state.curbs.contact(tmp2$1.x, tmp2$1.z) >= .1;
+			framePoint$1(track.frame, i / RAISED_S, j / RAISED_U, tmp2$2);
+			up = state.curbs.contact(tmp2$2.x, tmp2$2.z) >= .1;
 			if (key >= 0 && key < memo.at.length) memo.at[key] = up ? 2 : 1;
 		}
 		return up;
@@ -38732,6 +38732,178 @@ var FogCityDriveCore = (function(exports) {
 			mix(p.z);
 		}
 		return h >>> 0;
+	}
+	//#endregion
+	//#region waterfront/promenade/personal-space.mjs
+	/** Closest two people's centres come (m): shoulder to shoulder, not through each other. */
+	var PERSON_GAP = .5;
+	/** Room (m) from a person's centre to a car's outline. */
+	var CAR_ROOM = .3;
+	/** Most a person is moved apart from others in one tick (m), all their pairs together: an overlap is
+	* taken out over several ticks, at up to 1.8 m/s at 60 ticks a second, never in one jump. (#815: at
+	* 0.35 m in one tick, people twitched sideways by a third of a metre without a step.) */
+	var MOST = .03;
+	var MOST_INSIDE = .07;
+	/** Most a person who cannot be shifted (see keepApart's kept) is moved in a tick (m). */
+	var WHOLE = .35;
+	/** Most a person is moved out of a car in one tick (m): across a whole car's half width and some. */
+	var CAR_MOST = 1.5;
+	/** Below this speed (m/s) a person is standing (talking, queueing, at a stall): the walker goes round them. */
+	var STILL = .12;
+	var speedOf$1 = (p) => Math.abs(p.groundSpeed ?? p.v ?? p.speed ?? 0);
+	/** People this pass leaves alone: knocked over or leaping (tumble.mjs), aboard, or not drawn. */
+	function skip(p) {
+		return !p || p.visible === false || p.onFare || p.fall || p.dodge?.leap || p.seated || p.aboard || p.robot;
+	}
+	var levelApart = (a, b) => Number.isFinite(a.y) && Number.isFinite(b.y) && Math.abs(a.y - b.y) > 1.5;
+	/** Highest step (m) a nudge may carry someone up or down: a curb, not a wall or a ledge. */
+	var STEP$2 = .45;
+	var floorAt = null;
+	var used$1 = null;
+	var shiftBy = null;
+	var keptBy = null;
+	function move(p, dx, dz, blocked, most = MOST, cap = MOST) {
+		let d = Math.hypot(dx, dz);
+		if (d < 1e-6) return false;
+		const budget = used$1 && most === .03 && (!keptBy || keptBy(p));
+		if (used$1 && most === .03 && !budget) most = WHOLE;
+		if (budget) most = Math.max(0, cap - (used$1.get(p) ?? 0));
+		if (most < 1e-6) return false;
+		if (d > most) {
+			dx *= most / d;
+			dz *= most / d;
+			d = most;
+		}
+		const x = p.x + dx, z = p.z + dz;
+		if (blocked(x, z)) return false;
+		if (floorAt && Number.isFinite(p.y)) {
+			const from = floorAt(p.x, p.z, p), to = floorAt(x, z, p);
+			if (Number.isFinite(from) && Number.isFinite(to)) {
+				if (Math.abs(to - from) > STEP$2) return false;
+				p.y += to - from;
+			}
+		}
+		if (!shiftBy?.(p, dx, dz)) {
+			p.x = x;
+			p.z = z;
+		}
+		if (budget) used$1.set(p, (used$1.get(p) ?? 0) + d);
+		return true;
+	}
+	/** Where (dx, dz) from a car's centre is, across and along it (heading: forward is (sin, -cos)). */
+	var inBox = (box, dx, dz) => {
+		const s = Math.sin(box.heading), c = Math.cos(box.heading);
+		return {
+			across: dx * c + dz * s,
+			along: dx * s - dz * c,
+			s,
+			c
+		};
+	};
+	/** The step (dx, dz) that takes a person at (x, z) out of a car (a box {x,z,heading,hl,hw} or a circle {x,z,r}), or null. */
+	function outOfCar(body, x, z, room = CAR_ROOM) {
+		const dx = x - body.x, dz = z - body.z;
+		if (Number.isFinite(body.r) && !Number.isFinite(body.hl)) {
+			const d = Math.hypot(dx, dz), need = body.r + room;
+			if (d >= need) return null;
+			const nx = d > 1e-6 ? dx / d : 1, nz = d > 1e-6 ? dz / d : 0;
+			return {
+				dx: nx * (need - d),
+				dz: nz * (need - d)
+			};
+		}
+		const { across, along, s, c } = inBox(body, dx, dz);
+		const outA = body.hw + room - Math.abs(across), outL = body.hl + room - Math.abs(along);
+		if (outA <= 0 || outL <= 0) return null;
+		if (outA <= outL) {
+			const k = (across >= 0 ? 1 : -1) * outA;
+			return {
+				dx: k * c,
+				dz: k * s
+			};
+		}
+		const k = (along >= 0 ? 1 : -1) * outL;
+		return {
+			dx: k * s,
+			dz: -k * c
+		};
+	}
+	/**
+	* One tick's pass. `people`: the person objects as drawn (x, z, and v or groundSpeed; optional y,
+	* heading). `cars(x, z)`: the cars near a spot, boxes {x,z,heading,hl,hw,y?} or circles {x,z,r,y?}.
+	* `blocked(x, z)`: true where nobody can stand (a building, the bay). `floor(x, z, person)`: the
+	* walking surface's height there (curbs included), so that someone with a y keeps their feet on it.
+	* `shift(person, dx, dz)`: moves someone whose owner sets x and z from its own state every tick, and
+	* returns true; false leaves the move to x and z. `kept(person)`: true when a move written to that person
+	* stays to the next tick (shift takes them, or nobody resets x and z); only those are moved a little at a
+	* time, the others get the whole push again every tick, as before (default: everyone is kept).
+	* Moves people in place.
+	* Returns how many were moved.
+	*/
+	function keepApart(people, { cars = () => [], blocked = () => false, floor = null, shift = null, kept = null, gap = PERSON_GAP } = {}) {
+		let moved = 0;
+		floorAt = floor;
+		used$1 = /* @__PURE__ */ new Map();
+		shiftBy = shift;
+		keptBy = kept;
+		const live = people.filter((p) => !skip(p) && Number.isFinite(p.x) && Number.isFinite(p.z));
+		const cells = /* @__PURE__ */ new Map(), key = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
+		for (const p of live) {
+			const k = key(Math.floor(p.x), Math.floor(p.z));
+			let c = cells.get(k);
+			if (!c) cells.set(k, c = []);
+			c.push(p);
+		}
+		const done = /* @__PURE__ */ new Set();
+		for (const a of live) {
+			const cx = Math.floor(a.x), cz = Math.floor(a.z);
+			for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+				const c = cells.get(key(cx + i, cz + j));
+				if (c) for (const b of c) {
+					if (b === a || done.has(b) || levelApart(a, b)) continue;
+					let dx = b.x - a.x, dz = b.z - a.z;
+					const d = Math.hypot(dx, dz);
+					if (d >= gap) continue;
+					const va = speedOf$1(a), vb = speedOf$1(b);
+					let share = va < STILL && vb >= STILL ? 1 : vb < STILL && va >= STILL ? 0 : .5;
+					let nx = d > 1e-6 ? dx / d : 0, nz = d > 1e-6 ? dz / d : 0;
+					const ha = Number.isFinite(a.heading) ? a.heading : null;
+					let push = gap - d;
+					if (ha !== null && va >= STILL) {
+						const fx = Math.sin(ha), fz = -Math.cos(ha);
+						if (d < 1e-6 || nx * fx + nz * fz > .3) {
+							const rx = Math.cos(ha), rz = Math.sin(ha);
+							const bRight = d > 1e-6 && nx * rx + nz * rz > .05;
+							nx = bRight ? rx : -rx;
+							nz = bRight ? rz : -rz;
+							const ahead = dx * fx + dz * fz, aside = dx * nx + dz * nz;
+							push = Math.max(0, Math.sqrt(Math.max(0, gap * gap - ahead * ahead)) - aside);
+						}
+					}
+					if (d < 1e-6 && ha === null) {
+						nx = 1;
+						nz = 0;
+					}
+					const cap = d < .36 ? MOST_INSIDE : MOST;
+					const am = share < 1 ? move(a, -nx * push * (1 - share), -nz * push * (1 - share), blocked, MOST, cap) : false;
+					const bm = share > 0 ? move(b, nx * push * share, nz * push * share, blocked, MOST, cap) : false;
+					if (share < 1 && !am && share > 0) move(b, nx * push * (1 - share), nz * push * (1 - share), blocked, MOST, cap);
+					if (share > 0 && !bm && share < 1) move(a, -nx * push * share, -nz * push * share, blocked, MOST, cap);
+					if (am || bm) moved++;
+				}
+			}
+			done.add(a);
+		}
+		for (const p of live) for (const body of cars(p.x, p.z)) {
+			if (levelApart(p, body)) continue;
+			const out = outOfCar(body, p.x, p.z);
+			if (out && move(p, out.dx, out.dz, blocked, CAR_MOST)) moved++;
+		}
+		floorAt = null;
+		used$1 = null;
+		shiftBy = null;
+		keptBy = null;
+		return moved;
 	}
 	//#endregion
 	//#region waterfront/promenade/gait.mjs
@@ -90444,11 +90616,28 @@ var FogCityDriveCore = (function(exports) {
 	* Since Dec 30 the crowd's `stoneTop(x, z)`: the side streets' kerb stone and the paving behind each strip, on which a body
 	* knocked over lies (crowd.mjs fallFloor, #894), made of main.js's curbs (their stream, roadside.js `backTop`): the drive
 	* gives its own, drive-core.mjs crowdStoneTop. And its `nudge(walker, dx, dz)`, which moves a walker along its lane for
-	* main.js's crowd parting (keepApart's partShift, #874): the drive parts no crowd (README), and nothing here may call it.
+	* main.js's crowd parting (keepApart's partShift, #874), which the drive runs since CORE_VERSION 87 (drive-core.mjs
+	* partPeople): crowdNudge below.
 	*/
-	var NO_NUDGE = () => {
-		throw Error("the drive parts no crowd (main.js keepApart): crowd.mjs's nudge is not carried");
-	};
+	var tmp2$1 = {};
+	/**
+	* crowd.mjs createCrowd's `state.nudge=(w,dx,dz)=>{ ... }` over the state's `tracks`, its lines word for word (the drift
+	* guard holds them to crowd.mjs's): a walker's place is its spot along its lane (s) and across it (u), which every tick
+	* sets x and z from, so the push goes into those; on a crossing or in a dodge it does nothing (false).
+	*/
+	function crowdNudge(tracks, w, dx, dz) {
+		const track = w.track >= 0 ? tracks[w.track] : null;
+		if (!track || w.dodge || w.mode === "cross" || !Number.isFinite(w.s) || !Number.isFinite(w.u)) return false;
+		framePoint$1(track.frame, w.s, w.u, tmp2$1);
+		const du = dx * tmp2$1.nx + dz * tmp2$1.nz;
+		w.u += du;
+		w.s += dx * tmp2$1.tx + dz * tmp2$1.tz;
+		if (w.uLine !== void 0) w.uLine += du;
+		framePoint$1(track.frame, w.s, w.u, tmp2$1);
+		w.x = tmp2$1.x;
+		w.z = tmp2$1.z;
+		return true;
+	}
 	Object.freeze(["frame", "band"]);
 	var SPECIAL = Object.freeze({
 		undefined: void 0,
@@ -90705,6 +90894,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 		const bands = record.bands.map(bandOf);
 		function fresh(traffic = [], standing = () => []) {
+			const nudge = (w, dx, dz) => crowdNudge(state.tracks, w, dx, dz);
 			const held = {
 				surface,
 				route,
@@ -90714,7 +90904,7 @@ var FogCityDriveCore = (function(exports) {
 				standing,
 				onRoad,
 				stoneTop: stoneTopAt,
-				nudge: NO_NUDGE
+				nudge
 			};
 			const state = decodeGraph(record.state, (name, argument) => {
 				if (name === "$attach") return held[argument];
@@ -150163,6 +150353,14 @@ var FogCityDriveCore = (function(exports) {
 			},
 			/** The cars the street's traffic gives way to besides the player's (race/index.js yieldToRacers: the field, from the grid to the result). */
 			racers: () => RACE_ACTIVE.includes(state.phase) ? rivals.map((it) => it.d.car) : [],
+			/**
+			* race/index.js bodies: the field's cars within 14 m of a point each way as their bodies, `daxBody(it.d, it.key, 1.4)`
+			* (main.js carsToPart: the people near them step out of them). Dax is one of the field here, and none is thrown loose.
+			*/
+			bodies(point) {
+				const near = (d) => Math.abs(d.car.x - point.x) <= 14 && Math.abs(d.car.z - point.z) <= 14;
+				return rivals.filter((it) => near(it.d)).map((it) => ({ body: daxBody(it.d, it.key, 1.4) }));
+			},
 			/** The traffic cars the race keeps off its street now (their own states, kept for their return). */
 			get hidden() {
 				return hidden;
@@ -172026,7 +172224,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 86;
+	var CORE_VERSION = 87;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -173242,6 +173440,8 @@ var FogCityDriveCore = (function(exports) {
 			else navigation = next;
 		}
 		let people = context?.people ?? null, crowd = null;
+		const keepPeopleApart = options.apart === true;
+		let crowdWalkers = /* @__PURE__ */ new Set(), crowdOf = null;
 		tents = context?.people?.tents ?? [];
 		standMarket(context?.people?.surface);
 		let peopleRace = true;
@@ -174103,6 +174303,29 @@ var FogCityDriveCore = (function(exports) {
 			if (!box || !kerbIndex.size) return out;
 			const pad = KERB.standingPadM, i0 = Math.floor((box[0] - pad) / KERB.cellM), i1 = Math.floor((box[2] + pad) / KERB.cellM), j0 = Math.floor((box[1] - pad) / KERB.cellM), j1 = Math.floor((box[3] + pad) / KERB.cellM);
 			for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const c of kerbIndex.get(i + "," + j) ?? []) if (!kerbTiles || kerbTiles.planned(kerbOrder.get(c))) out.push(c);
+			return out;
+		}
+		/**
+		* The kerb cars near a point as plain circles with no body, three along each (street-life/index.js nearby with `fixed`,
+		* as main.js carsToPart asks it): no key is given out, as kerb.body would.
+		*/
+		function kerbCircles(point) {
+			if (life) return life.nearby(point, { fixed: true });
+			const out = [];
+			for (const c of kerbNear(point.x, point.z, KERB.meetM)) {
+				const fx = Math.sin(c.angle), fz = Math.cos(c.angle), along = c.half - c.r;
+				for (const a of [
+					-along,
+					0,
+					along
+				]) out.push({
+					x: c.x + fx * a,
+					z: c.z + fz * a,
+					r: c.r,
+					person: false,
+					body: void 0
+				});
+			}
 			return out;
 		}
 		/** Kerb cars near a point as circles, three along each, carrying the body the cab can shove (index.js nearby). */
@@ -175937,6 +176160,7 @@ var FogCityDriveCore = (function(exports) {
 				crowd.others = (runClub ? runClub.people() : NO_ONE).concat(trailLife ? trailLife.cyclists() : NO_ONE, parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));
 				stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, void 0, cableGuests, null);
 			}
+			partPeople();
 			runClub?.step(car, DT$1);
 			if (shift) shift.after(car, before, result.advanced, guide.waitingFor, guided, Boolean(bumps?.tipped(contacts)));
 			const heard = impacts.update({
@@ -176616,6 +176840,124 @@ var FogCityDriveCore = (function(exports) {
 			}
 		}
 		/**
+		* Nobody walks through anybody, nor through a car (main.js step, after the crowd's, since CORE_VERSION 87): the game's
+		* own last pass, promenade/personal-space.mjs keepApart, over the people and the cars main.js hands it round the cab
+		* (`walking.player ?? car`: no one is on foot here):
+		* `partGroups = [crossings?.people, lagoonVisitors, shopVisitors, residents, promenade?.state.others];`
+		* `keepApart(peopleToPart(walking.player ?? car, partGroups), { cars: carsToPart(walking.player ?? car), blocked: (x, z) =>
+		* circleBlocked(world, x, z, .2), floor: promenade ? (x, z, p) => promenade.state.surface(x, z, p.base) : null, shift:
+		* partShift, kept: partKept });`. The crowd's walkers are moved along their lanes by the crowd's nudge (the people
+		* record's state carries crowd.mjs's, core/people.mjs crowdNudge), the others where they stand. The lagoon walk's walkers
+		* and West Bluff's shop visitor come as the places hand them (`places.visitors()`: the walkers, then the visitor). No
+		* robot takes anyone here (main.js notRobot: the uprising is not carried).
+		*/
+		function partPeople() {
+			const groups = [
+				crossings ? crossings.people : null,
+				places?.visitors?.() ?? null,
+				residents,
+				crowd ? crowd.others : null
+			];
+			if (keepPeopleApart) keepApart(peopleToPart(car, groups), {
+				cars: carsToPart(car),
+				blocked: (x, z) => circleBlocked(world, x, z, .2),
+				floor: crowd ? (x, z, p) => crowd.surface(x, z, p.base) : null,
+				shift: partShift,
+				kept: partKept
+			});
+		}
+		const isCrowd = (p) => {
+			const walkers = crowd?.people;
+			if (!walkers) return false;
+			if (crowdOf !== walkers || crowdWalkers.size !== walkers.length) {
+				crowdWalkers = new Set(walkers);
+				crowdOf = walkers;
+			}
+			return crowdWalkers.has(p);
+		};
+		/** main.js partShift: a push to one of the crowd's walkers goes into its spot on its lane (crowd.mjs nudge). */
+		const partShift = (p, dx, dz) => Boolean(crowd?.nudge && isCrowd(p) && crowd.nudge(p, dx, dz));
+		/** main.js partKept: who keeps a move to the next tick, the crowd's walkers off a crossing and out of a dodge. */
+		const partKept = (p) => Boolean(isCrowd(p) && !p.dodge && p.mode !== "cross" && Number.isFinite(p.s) && Number.isFinite(p.u));
+		/** main.js peopleToPart: the crowd, then each group, within 80 m of `at` each way. */
+		function peopleToPart(at, groups) {
+			const near = (p) => Math.abs(p.x - at.x) < 80 && Math.abs(p.z - at.z) < 80;
+			const out = (crowd ? crowd.people : NO_ONE).filter(near);
+			for (const group of groups) if (group) {
+				for (const p of group) if (near(p)) out.push(p);
+			}
+			return out;
+		}
+		/**
+		* main.js carsToPart: the moving traffic and the parked fleet as boxes within 90 m of `at`, the streetcars as the boxes of
+		* their poses, the race's cars near the cab as their bodies' boxes; then at each person the kerb cars' plain circles
+		* (`city.streetLife.nearby({ x, z }, { fixed: true })`, the slice's own kerb cars where no whole city brings the game's
+		* street life), the cable cars' and the Wharf loop's cars' circles. The cab is one only while it stands parked with its
+		* driver on foot (`taxiPark?.car ?? (walking.player && ...)`), which a drive never is.
+		*/
+		function carsToPart(at) {
+			const boxes = [];
+			const add = (v) => {
+				const c = v.state, d = v.model?.dimensions;
+				if (!c || !d || Math.abs(c.x - at.x) > 90 || Math.abs(c.z - at.z) > 90) return;
+				boxes.push({
+					x: c.x,
+					z: c.z,
+					heading: c.heading,
+					hl: d.halfLength,
+					hw: d.halfWidth,
+					y: c.y
+				});
+			};
+			for (const v of traffic?.vehicles ?? NO_ONE) if (!v.taken && !v.gone && v.active !== false) add(v);
+			for (const v of fleet?.cars ?? NO_ONE) if (!v.taken) add(v);
+			for (const c of rail?.cars ?? NO_ONE) {
+				const p = carPose$1(rails, c);
+				if (p && Math.abs(p.x - at.x) < 90 && Math.abs(p.z - at.z) < 90) boxes.push({
+					x: p.x,
+					z: p.z,
+					heading: p.heading,
+					hl: SPEC.car.length / 2,
+					hw: SPEC.car.width / 2,
+					y: p.y
+				});
+			}
+			for (const { body: b } of race?.bodies?.(at) ?? NO_ONE) if (b?.box) boxes.push({
+				x: b.x,
+				z: b.z,
+				heading: b.box.heading,
+				hl: b.box.hl,
+				hw: b.box.hw,
+				y: b.y
+			});
+			const reach = Math.max(4, SPEC.car.length / 2 + 1);
+			return (x, z) => {
+				const out = boxes.filter((b) => Math.abs(b.x - x) < reach && Math.abs(b.z - z) < reach);
+				for (const c of kerbCircles({
+					x,
+					z
+				})) if (Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push(c);
+				if (cable) {
+					for (const c of cable.nearby({
+						x,
+						z
+					})) if (Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push(c);
+				}
+				if (wharfCars) {
+					for (const c of wharfCars.nearby({
+						x,
+						z
+					})) if (c.body && Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push({
+						x: c.x,
+						z: c.z,
+						r: c.r,
+						y: c.body.y
+					});
+				}
+				return out;
+			};
+		}
+		/**
 		* WHARF_CAR_FIELDS for each of the Wharf loop's two streetcars after the last tick
 		* (core/wharf-streetcars.mjs packed), or none without them.
 		*/
@@ -176907,7 +177249,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 86,
+				coreVersion: 87,
 				simVersion: 28,
 				dt: DT$1,
 				slice: slice.sliceId,

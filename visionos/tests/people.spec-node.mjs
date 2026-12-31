@@ -256,7 +256,17 @@ test('a body knocked over lies on the kerb stone and the paving behind it where 
   const mine = vision.crowd.stoneTop, theirs = game.state.stoneTop;
   assert.equal(typeof mine, 'function', 'the drive gives the crowd the side streets\' stone and the sidewalks\' backs');
   assert.equal(typeof theirs, 'function', 'main.js\'s curbs give the crowd their stream\'s stone and roadside.js\'s backTop');
-  assert.throws(() => vision.crowd.nudge(vision.crowd.people[0], 1, 0), /parts no crowd/, 'the drive runs no crowd parting');
+  // (since CORE_VERSION 87 the drive parts its crowd as main.js does, keepApart's partShift: the record's state carries
+  // crowd.mjs's nudge, core/people.mjs crowdNudge, which moves each walker as the game's own nudge moves the same one)
+  const fresh = game.make(), pushes = [[0.03, 0], [0, -0.02], [-0.07, 0.05]];
+  let nudged = 0;
+  vision.crowd.people.forEach((w, i) => {
+    const [dx, dz] = pushes[i % 3], moved = vision.crowd.nudge(w, dx, dz);
+    assert.equal(moved, fresh.nudge(fresh.people[i], dx, dz), `person ${w.id} nudged or left as the game's`);
+    if (moved) nudged++;
+  });
+  assert.deepStrictEqual(plain(vision.crowd.people), plain(fresh.people), 'everyone nudged as the game nudges them');
+  assert.ok(nudged > vision.crowd.people.length / 2, `walkers along their lanes (${nudged})`);
   // (each pavement's band and 3 m either side of it, every half metre, as above: the paving behind the route's strips
   // all along, and the side streets' stone and backs round the start, where the stream has its chunks on both)
   const p = {};

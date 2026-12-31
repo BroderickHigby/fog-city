@@ -2027,6 +2027,34 @@ Only rendering, head tracking, comfort and native input live in Swift.
   the people's own cruise (13.41 m/s) nobody's arms go up. The kit's `NearGesturesTests` raises
   the arms and holds the phone where the game's own did on the reference drive
   (`reference-near-bodies.json` `gestures`).
+- **Nobody walks through anybody, nor through a car** (CORE_VERSION 87). In the web game each
+  street's people keep their own paths and look out only for their own kind, so two of them could
+  share a spot on a pavement and someone stepping off the kerb could stand inside a passing car;
+  `main.js`'s last pass of each tick, after the crowd's step, takes the overlap out
+  (`promenade/personal-space.mjs` `keepApart`): two people too close step apart a little each tick
+  (a walker round someone standing, two walkers head on each to their own right), and one inside a
+  car's outline steps out of it, over the crowd, the people at the crosswalks, the lagoon walk's
+  walkers and West Bluff's visitor, the side streets' walkers and the crowd's others within 80 m,
+  and the traffic, the parked cars, the streetcars, the race's cars near the cab, the kerb cars,
+  the cable cars and the Wharf loop's cars round it. The crowd's walkers are moved along their
+  lanes, so the push stays (crowd.mjs `nudge`). The headset ran none of it. Now the core runs the
+  game's own pass over the same people and cars after its crowd's step (`drive-core.mjs`
+  `partPeople`, `main.js`'s lines mirrored), the crowd's walkers moved by crowd.mjs's nudge word for
+  word (`core/people.mjs` `crowdNudge`; `people.spec-node.mjs` holds it to the game's own nudge
+  walker for walker). It is built and checked but switched off for now (`createDriveCore(text,
+  { apart: true })` turns it on): along the assisted course it brings on a wait in the game's own
+  code. At Marina Blvd's crosswalk, 4.47 km in, the slow cab sends a woman who is crossing aside
+  (`tumble.mjs` `stepAside`); she waits in the tumble's 'wait' phase for the car to be 1.4 m clear
+  and off her place, while `crosswalks.mjs` still counts her as crossing, so the guided cab waits
+  for her, and neither moves again. The game, which has the pass on, can stop there the same way;
+  it is with the game's testing thread to mend, and the headset turns the pass on once that is on
+  `main`. `crowd-parting.spec-node.mjs` drives the course from the Ferry Building
+  with and without the pass: about 99 people round the cab, shoulders inside shoulders (under
+  0.36 m) on 133 of the samples without it and none with it, pairs closer than half a metre 459
+  and 298 (an overlap is taken out over a few ticks, as in the game), every pushed walker on its
+  lane's spot, nobody inside a moving car; one standing where a car is set down steps out to the
+  game's 0.3 m round it at once; and the bundle parts them as the module does. It costs about
+  0.2 ms a tick with a JIT.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -4397,7 +4425,11 @@ The cloud cannot measure or judge these:
    way out is not a lighter game: an app's own JavaScriptCore has no JIT, but a `WKWebView`'s
    JavaScript runs in WebKit's own process, which has one, and the game's thread already takes
    its ticks a margin behind, so it could take them from there (not built: it needs the headset
-   to tell whether a web view out of sight keeps its pace). In Node, profiled without a JIT on
+   to tell whether a web view out of sight keeps its pace). Since Dec 31 the Mac kit times it
+   (`WebEngineTimingTests`): the same tick among traffic and the crowd, driven through a hidden
+   16-point web view beside the test's own JavaScriptCore, each frame checked equal, both costs
+   printed ("JSC tick among traffic and people in a hidden web view"), with and without the
+   test process's JIT. In Node, profiled without a JIT on
    Dec 23: a race tick with three rivals and the people (16.7 ms median) goes a third on the
    rivals' race drivers (Dax's line choice most), a quarter on the people and a fifth on the
    cars' own bodies; a tick on Marina Blvd's walk half on the people, a tenth on the cab's tyres
@@ -5296,6 +5328,12 @@ The cloud cannot measure or judge these:
     shake a fist, throw up their hands or laugh. Say whether an arm passes through the head or
     body, a hand misses the phone, or the arms snap up instead of rising, and whether the phone's
     screen reads as lit in daylight.
+109. **People keeping apart** (Dec 31, off until the game's crosswalk wait is mended, see "Nobody walks
+    through anybody") has never been seen on the headset. Once it is on: at the start, stop by the
+    Ferry Building's plaza and watch the busy pavement for a minute: nobody should walk through
+    anybody; two who meet head on should each step to their own right, a walker should go round
+    someone standing, and nobody should jerk sideways. Say whether anyone visibly slides without
+    stepping or still passes through another.
 
 ## Street scenery from the running game
 
@@ -5629,16 +5667,14 @@ RealityKit lights them from the sky's image only), the body's soft shade where l
 that RealityKit's materials cannot take),
 the daily shift's stake with Dax, the wharf's west street stalls,
 a car's rollover drawn, the camera-led traffic viewer, the newer tile
-corrections in `city.js`, the voices' direct plan for a cone, a splash or a landing, the cable car
+corrections in `city.js`, the cable car
 track's painted band at high quality (`track.mjs` `trackBand`: drawn as the game's plain strips of
 its low quality), the cable car's riders on the nearest car,
 West Bluff's shop door drawn swinging (the
 scenery shows it shut; the leaf's circles do swing, and its visitor walks), the Marina run club's
 green visitors, the playground's jumps from the ramp trucks (the Old Mason
 truck's deck is ridden and its chassis met since Dec 31; the East Beach truck stands past the slice), the relics' beams,
-the wild plane and whale, the robot uprising's effects, the crowd kept apart round the player
-over a few frames (`main.js` `keepApart` with the crowd's `nudge`: the headset parts no crowd, as
-before), and the trainer's Strava clips (the page films its own canvas). The cab's own
+the wild plane and whale, the robot uprising's effects, and the trainer's Strava clips (the page films its own canvas). The cab's own
 sound now plays the bank's loops and the NOS's bang, jet and purge as the game does, but not a gear
 change's click (the taxi has none).
 

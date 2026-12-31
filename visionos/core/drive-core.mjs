@@ -71,6 +71,7 @@ import { drivingRule } from '../../waterfront/intersections.mjs';
 import { curbMergeBlocked, followingSpeed } from '../../waterfront/traffic.mjs';
 import { createTourPassing } from '../../waterfront/tour-traffic.mjs';
 import { stepCrowd, noticeHorn } from '../../waterfront/promenade/crowd.mjs';
+import { keepApart } from '../../waterfront/promenade/personal-space.mjs';
 import { cheerHop } from '../../waterfront/promenade/thrills.mjs';
 import { standingY } from '../../waterfront/promenade/gait.mjs';
 import { createStandIns } from '../../waterfront/promenade/tumble.mjs';
@@ -160,7 +161,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 86;
+export const CORE_VERSION = 87;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -1200,6 +1201,14 @@ export function createDriveCore(source, options = {}) {
   // called the pavements are empty, and a drive without it is as it was. A test's whole city may
   // bring the game's own crowd instead (context.people: { fresh(traffic), before(car) }).
   let people = context?.people ?? null, crowd = null;
+  // (main.js `const keepPeopleApart = params.get('apart') !== '0';`, its crowd parting, partPeople. Off here until the game
+  // mends a wait of its own that the parting brings on along the assisted course: at Marina Blvd's crosswalk (4.47 km in) the
+  // slow cab sends a walker who is crossing aside (tumble.mjs stepAside); she waits in the tumble's 'wait' for the car to be
+  // 1.4 m clear and off her place, while crosswalks.mjs still counts her as crossing, so the cab waits for her. `apart: true`
+  // turns it on, as the tests do.)
+  const keepPeopleApart = options.apart === true;
+  // (main.js: the crowd's walkers, as a set made again when the crowd's list changes, for the parting)
+  let crowdWalkers = new Set(), crowdOf = null;
   // (a test's whole city may bring the game's tents with its crowd: context.people.tents)
   tents = context?.people?.tents ?? [];
   standMarket(context?.people?.surface);
@@ -1996,6 +2005,19 @@ export function createDriveCore(source, options = {}) {
     const pad = KERB.standingPadM, i0 = Math.floor((box[0] - pad) / KERB.cellM), i1 = Math.floor((box[2] + pad) / KERB.cellM), j0 = Math.floor((box[1] - pad) / KERB.cellM), j1 = Math.floor((box[3] + pad) / KERB.cellM);
     // (a street not planned yet has none, kerb-tiles.mjs; those left out of a plan are out of the index)
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const c of kerbIndex.get(i + ',' + j) ?? []) if (!kerbTiles || kerbTiles.planned(kerbOrder.get(c))) out.push(c);
+    return out;
+  }
+  /**
+   * The kerb cars near a point as plain circles with no body, three along each (street-life/index.js nearby with `fixed`,
+   * as main.js carsToPart asks it): no key is given out, as kerb.body would.
+   */
+  function kerbCircles(point) {
+    if (life) return life.nearby(point, { fixed: true });
+    const out = [];
+    for (const c of kerbNear(point.x, point.z, KERB.meetM)) {
+      const fx = Math.sin(c.angle), fz = Math.cos(c.angle), along = c.half - c.r;
+      for (const a of [-along, 0, along]) out.push({ x: c.x + fx * a, z: c.z + fz * a, r: c.r, person: false, body: undefined });
+    }
     return out;
   }
   /** Kerb cars near a point as circles, three along each, carrying the body the cab can shove (index.js nearby). */
@@ -3452,6 +3474,8 @@ export function createDriveCore(source, options = {}) {
       crowd.others = (runClub ? runClub.people() : NO_ONE).concat(trailLife ? trailLife.cyclists() : NO_ONE, parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));
       stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);
     }
+    // (main.js step, after the crowd's: nobody walks through anybody, nor through a car, promenade/personal-space.mjs)
+    partPeople();
     // (main.js frame, after the steps: `runClub.update(dt,camera.position);`, the cab for the camera: whether the
     // club is drawn, which the next tick's crowd reads, and its runners' clips moved on)
     runClub?.step(car, DT);
@@ -3987,6 +4011,63 @@ export function createDriveCore(source, options = {}) {
       wharfCars.setHold(race ? railHeld : null);
       wharfCars.update({ dt: DT, vehicles, people });
     }
+  }
+  /**
+   * Nobody walks through anybody, nor through a car (main.js step, after the crowd's, since CORE_VERSION 87): the game's
+   * own last pass, promenade/personal-space.mjs keepApart, over the people and the cars main.js hands it round the cab
+   * (`walking.player ?? car`: no one is on foot here):
+   * `partGroups = [crossings?.people, lagoonVisitors, shopVisitors, residents, promenade?.state.others];`
+   * `keepApart(peopleToPart(walking.player ?? car, partGroups), { cars: carsToPart(walking.player ?? car), blocked: (x, z) =>
+   * circleBlocked(world, x, z, .2), floor: promenade ? (x, z, p) => promenade.state.surface(x, z, p.base) : null, shift:
+   * partShift, kept: partKept });`. The crowd's walkers are moved along their lanes by the crowd's nudge (the people
+   * record's state carries crowd.mjs's, core/people.mjs crowdNudge), the others where they stand. The lagoon walk's walkers
+   * and West Bluff's shop visitor come as the places hand them (`places.visitors()`: the walkers, then the visitor). No
+   * robot takes anyone here (main.js notRobot: the uprising is not carried).
+   */
+  function partPeople() {
+    const groups = [crossings ? crossings.people : null, places?.visitors?.() ?? null, residents, crowd ? crowd.others : null];
+    if (keepPeopleApart) keepApart(peopleToPart(car, groups), { cars: carsToPart(car), blocked: (x, z) => circleBlocked(world, x, z, .2), floor: crowd ? (x, z, p) => crowd.surface(x, z, p.base) : null, shift: partShift, kept: partKept });
+  }
+  const isCrowd = (p) => { const walkers = crowd?.people; if (!walkers) return false; if (crowdOf !== walkers || crowdWalkers.size !== walkers.length) { crowdWalkers = new Set(walkers); crowdOf = walkers; } return crowdWalkers.has(p); };
+  /** main.js partShift: a push to one of the crowd's walkers goes into its spot on its lane (crowd.mjs nudge). */
+  const partShift = (p, dx, dz) => Boolean(crowd?.nudge && isCrowd(p) && crowd.nudge(p, dx, dz));
+  /** main.js partKept: who keeps a move to the next tick, the crowd's walkers off a crossing and out of a dodge. */
+  const partKept = (p) => Boolean(isCrowd(p) && !p.dodge && p.mode !== 'cross' && Number.isFinite(p.s) && Number.isFinite(p.u));
+  /** main.js peopleToPart: the crowd, then each group, within 80 m of `at` each way. */
+  function peopleToPart(at, groups) {
+    const near = (p) => Math.abs(p.x - at.x) < 80 && Math.abs(p.z - at.z) < 80;
+    const out = (crowd ? crowd.people : NO_ONE).filter(near);
+    for (const group of groups) if (group) for (const p of group) if (near(p)) out.push(p);
+    return out;
+  }
+  /**
+   * main.js carsToPart: the moving traffic and the parked fleet as boxes within 90 m of `at`, the streetcars as the boxes of
+   * their poses, the race's cars near the cab as their bodies' boxes; then at each person the kerb cars' plain circles
+   * (`city.streetLife.nearby({ x, z }, { fixed: true })`, the slice's own kerb cars where no whole city brings the game's
+   * street life), the cable cars' and the Wharf loop's cars' circles. The cab is one only while it stands parked with its
+   * driver on foot (`taxiPark?.car ?? (walking.player && ...)`), which a drive never is.
+   */
+  function carsToPart(at) {
+    const boxes = [];
+    const add = (v) => {
+      const c = v.state, d = v.model?.dimensions;
+      if (!c || !d || Math.abs(c.x - at.x) > 90 || Math.abs(c.z - at.z) > 90) return;
+      boxes.push({ x: c.x, z: c.z, heading: c.heading, hl: d.halfLength, hw: d.halfWidth, y: c.y });
+    };
+    for (const v of traffic?.vehicles ?? NO_ONE) if (!v.taken && !v.gone && v.active !== false) add(v);
+    for (const v of fleet?.cars ?? NO_ONE) if (!v.taken) add(v);
+    // (index.js: `pose(id)` is `{ ...carPose(alignment, c), ... }`, `halfWidth: HW` (SPEC.car.width / 2), `halfLength: SPEC.car.length / 2`)
+    for (const c of rail?.cars ?? NO_ONE) { const p = railCarPose(rails, c); if (p && Math.abs(p.x - at.x) < 90 && Math.abs(p.z - at.z) < 90) boxes.push({ x: p.x, z: p.z, heading: p.heading, hl: RAIL_SPEC.car.length / 2, hw: RAIL_SPEC.car.width / 2, y: p.y }); }
+    for (const { body: b } of race?.bodies?.(at) ?? NO_ONE) if (b?.box) boxes.push({ x: b.x, z: b.z, heading: b.box.heading, hl: b.box.hl, hw: b.box.hw, y: b.y });
+    const reach = Math.max(4, RAIL_SPEC.car.length / 2 + 1);
+    return (x, z) => {
+      const out = boxes.filter((b) => Math.abs(b.x - x) < reach && Math.abs(b.z - z) < reach);
+      for (const c of kerbCircles({ x, z })) if (Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push(c);
+      // (the cable cars and the Wharf's streetcars as their bodies' circles; not the poles and bumpers beside them)
+      if (cable) for (const c of cable.nearby({ x, z })) if (Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push(c);
+      if (wharfCars) for (const c of wharfCars.nearby({ x, z })) if (c.body && Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push({ x: c.x, z: c.z, r: c.r, y: c.body.y });
+      return out;
+    };
   }
   /**
    * WHARF_CAR_FIELDS for each of the Wharf loop's two streetcars after the last tick

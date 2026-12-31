@@ -17,12 +17,13 @@
 //             (street-fixes/forecourt.mjs createForecourt)
 //   traffic   the drive's moving traffic (the list the game's own crowd reads)
 //   stoneTop  the side streets' kerb stone and the paving behind each strip (since Dec 30, a body knocked over)
-//   nudge     main.js's crowd parting's move along a lane, which the drive does not run
+//   nudge     main.js's crowd parting's move along a lane (since CORE_VERSION 87): crowd.mjs's own
+//             lines, word for word under the drift guard, over the restored state's tracks
 //   frame     places.mjs makeFrame for the track's stretch and side (crowd.mjs buildTracks)
 //   band      the walking band at a metre of the track (crowd.mjs buildTracks)
 // Pure: no three.js, no DOM.
 import { buildWorld, meshGroundHeight } from '../../src/sim/world.ts';
-import { AREAS, makeFrame, makeSurface } from '../../waterfront/promenade/places.mjs';
+import { AREAS, makeFrame, makeSurface, framePoint } from '../../waterfront/promenade/places.mjs';
 import { CURB_BASE_LIFT, CURB_CELL, CURB_BEVEL, CURB_ALONG_SLACK, CURB_HEIGHT, binHeight } from '../../waterfront/curbs.mjs';
 import { stoneTop } from '../../waterfront/streetcar/riders/platforms.mjs';
 import { createForecourt } from '../../waterfront/street-fixes/forecourt.mjs';
@@ -44,9 +45,27 @@ export const ATTACHED = Object.freeze(['surface', 'route', 'world', 'curbs', 'tr
  * Since Dec 30 the crowd's `stoneTop(x, z)`: the side streets' kerb stone and the paving behind each strip, on which a body
  * knocked over lies (crowd.mjs fallFloor, #894), made of main.js's curbs (their stream, roadside.js `backTop`): the drive
  * gives its own, drive-core.mjs crowdStoneTop. And its `nudge(walker, dx, dz)`, which moves a walker along its lane for
- * main.js's crowd parting (keepApart's partShift, #874): the drive parts no crowd (README), and nothing here may call it.
+ * main.js's crowd parting (keepApart's partShift, #874), which the drive runs since CORE_VERSION 87 (drive-core.mjs
+ * partPeople): crowdNudge below.
  */
-const NO_NUDGE = () => { throw Error("the drive parts no crowd (main.js keepApart): crowd.mjs's nudge is not carried"); };
+// (crowd.mjs's own scratch point for the nudge: `const tmp={},tmp2={};`)
+const tmp2 = {};
+/**
+ * crowd.mjs createCrowd's `state.nudge=(w,dx,dz)=>{ ... }` over the state's `tracks`, its lines word for word (the drift
+ * guard holds them to crowd.mjs's): a walker's place is its spot along its lane (s) and across it (u), which every tick
+ * sets x and z from, so the push goes into those; on a crossing or in a dodge it does nothing (false).
+ */
+export function crowdNudge(tracks, w, dx, dz) {
+    const track=w.track>=0?tracks[w.track]:null;
+    if(!track||w.dodge||w.mode==='cross'||!Number.isFinite(w.s)||!Number.isFinite(w.u))return false;
+    framePoint(track.frame,w.s,w.u,tmp2);
+    const du=dx*tmp2.nx+dz*tmp2.nz;
+    // (the line it steers to moves with it: else it steers straight back into whoever it was moved off,
+    // a tug of war seen as a wobble; the next pick of a line still sees everyone near)
+    w.u+=du;w.s+=dx*tmp2.tx+dz*tmp2.tz;if(w.uLine!==undefined)w.uLine+=du;
+    framePoint(track.frame,w.s,w.u,tmp2);w.x=tmp2.x;w.z=tmp2.z;
+    return true;
+}
 /** And what each of its tracks does (crowd.mjs buildTracks). */
 export const TRACK_ATTACHED = Object.freeze(['frame', 'band']);
 
@@ -343,8 +362,10 @@ export function restorePeople(source, { slice, world, route, curbs, onRoad = nul
   };
   const bands = record.bands.map(bandOf);
   function fresh(traffic = [], standing = () => []) {
-    // (`stoneTop` names the kerb stone's own function here, platforms.mjs's: what the drive gives is `stoneTopAt`)
-    const held = { surface, route, world: crowdWorld, curbs: composite, traffic, standing, onRoad, stoneTop: stoneTopAt, nudge: NO_NUDGE };
+    // (`stoneTop` names the kerb stone's own function here, platforms.mjs's: what the drive gives is `stoneTopAt`; the
+    // nudge moves a walker of this state along its own track, as crowd.mjs's moves one of the crowd it made)
+    const nudge = (w, dx, dz) => crowdNudge(state.tracks, w, dx, dz);
+    const held = { surface, route, world: crowdWorld, curbs: composite, traffic, standing, onRoad, stoneTop: stoneTopAt, nudge };
     const state = decodeGraph(record.state, (name, argument) => {
       if (name === '$attach') return held[argument];
       if (name === '$frame') return frameOf(argument);

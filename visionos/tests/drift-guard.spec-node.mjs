@@ -474,8 +474,8 @@ test('what the cab strikes is still heard as street-audio.js and voices.js play 
   assert.ok(voices.includes(`level.gain.value = clamp01(event.gain ?? event.level) * (KIND_GAIN[event.kind] ?? ${CONTACT_VOICE.otherGain});`), 'the voice\'s level');
   assert.ok(voices.includes(`panner.pan.value = (event.pan ?? 0) * (inCar ? ${CONTACT_VOICE.inCarPan} : 1);`), 'the pan inside the cab');
   assert.ok(voices.includes('if (!RECIPES[event.kind] || !(event.gain ?? event.level)) return null;'), 'a silent event starts nothing');
-  // (NOT CARRIED YET, visionos/README.md gap list: a cone, a splash or a hard landing plays its own recording from the sound
-  // bank with kerb-sounds.mjs jumpThud under it; the core plays the kerb or crash plan for those too)
+  // (a cone, a splash or a hard landing plays its own recording from the sound bank with kerb-sounds.mjs jumpThud under it,
+  // else the kerb or crash plan: the core's directPlan, below, carries it)
   assert.ok(voices.includes(': samples ? kerbPlan(event, strikes) ?? crashPlan(event, strikes) : null;') && voices.includes("const direct = event.kind === 'cone' || event.kind === 'splash' ||"), 'the kerb plan, else the crash plan');
   assert.ok(voices.includes('if (plan) strikes++;'), 'a strike counted for each plan');
   assert.ok(voices.includes(`tools.sample(when + l.delay, samples.get(l.clip), l.gain / Math.max(${CONTACT_VOICE.minLevel}, level.gain.value / (KIND_GAIN[event.kind] ?? ${CONTACT_VOICE.otherGain})), l.rate);`), 'a clip\'s gain over the voice\'s level');
@@ -1479,7 +1479,7 @@ test('the people on the pavements are still made, stepped, given way to and told
     'for (const chunk of live) if (chunk.segments.length && !backHandles.has(chunk)) backHandles.set(chunk, backs.add(withEndRamps(chunk.segments, (seg) => ferry.has(seg))).handle);',
     'for (const [chunk, handle] of backHandles) if (!live.has(chunk)) { backs.remove(handle); backHandles.delete(chunk); }',
     'stoneTop: crowdStoneTop,', 'if (people) sidewalkBacks();']) assert.ok(core.includes(line), line);
-  assert.ok(people.includes('const held = { surface, route, world: crowdWorld, curbs: composite, traffic, standing, onRoad, stoneTop: stoneTopAt, nudge: NO_NUDGE };'));
+  assert.ok(people.includes('const held = { surface, route, world: crowdWorld, curbs: composite, traffic, standing, onRoad, stoneTop: stoneTopAt, nudge };'));
   // -- the kerbs a walker asks about (crowd.mjs stripEnds), which people.mjs quickContact answers
   // from small cells: the game's own cells, how a strip is put in them and how far a strip reaches
   const kerbs = read('waterfront/embarcadero/curbs.mjs'), stone = read('waterfront/curbs.mjs');
@@ -8720,4 +8720,80 @@ test('the arms of one who cheers or films a fast cab, or shakes a fist at it onc
     'pose.phone = GesturePose.pose(rig, parents: body.parents, chain: chain, locals: &locals, root: pose.root, gesture: gesture, heading: near.yaw)',
     'if let fall = near.fall, let bones = tumbles[b] {', 'pose.joints = joints', 'let placed = places(body: b, locals: locals)', 'if near.tote {'], 'NearBodies.swift posed');
   inOrder(app, ['if let tote = pose.tote {', 'if let held = pose.phone {', 'shown.transform = Transform(matrix: GesturePose.single(held))'], 'NearPeople.swift');
+});
+
+test('nobody walks through anybody, nor through a car: the drive runs main.js\'s last pass over the people and cars main.js hands it, and the crowd\'s nudge word for word', () => {
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const inOrder = (text, lines, what) => {
+    let from = 0;
+    for (const line of lines) { const at = text.indexOf(line, from); assert.ok(at >= 0, `${what}: ${line}`); from = at + 1; }
+  };
+  const main = squash(read('waterfront/main.js')), core = read('visionos/core/drive-core.mjs'), people = read('visionos/core/people.mjs');
+  const crowd = read('waterfront/promenade/crowd.mjs'), space = read('waterfront/promenade/personal-space.mjs');
+  // -- main.js: after the crowd's step, the pass over the groups and the cars round the player or the car
+  inOrder(main, ['promenade?.step(car,riding && fare ?', 'partGroups = [crossings?.people, lagoonVisitors, shopVisitors, residents, promenade?.state.others];',
+    'if (keepPeopleApart) keepApart(peopleToPart(walking.player ?? car, partGroups), { cars: carsToPart(walking.player ?? car), blocked: (x, z) => circleBlocked(world, x, z, .2), floor: promenade ? (x, z, p) => promenade.state.surface(x, z, p.base) : null, shift: partShift, kept: partKept });',
+    'if (!riding && mode === \'tour\') fare = creditTrafficStop(fare, waitingFor, car.speed);'], 'main.js step');
+  assert.ok(main.includes("const keepPeopleApart = params.get('apart') !== '0';"), 'main.js: on unless ?apart=0');
+  assert.ok(main.includes('const notRobot = (p) => !gunplay?.taken(p.id);'), 'main.js notRobot (the uprising, not carried)');
+  inOrder(main, ["const isCrowd = (p) => { const people = promenade?.state.people; if (!people) return false; if (crowdOf !== people || crowdWalkers.size !== people.length) { crowdWalkers = new Set(people); crowdOf = people; } return crowdWalkers.has(p); };",
+    'const partShift = (p, dx, dz) => Boolean(promenade?.state.nudge && isCrowd(p) && promenade.state.nudge(p, dx, dz));',
+    "const partKept = (p) => Boolean(isCrowd(p) && !p.dodge && p.mode !== 'cross' && Number.isFinite(p.s) && Number.isFinite(p.u));",
+    'function peopleToPart(at, groups) {', 'const near = (p) => Math.abs(p.x - at.x) < 80 && Math.abs(p.z - at.z) < 80 && notRobot(p);',
+    'const out = (promenade?.state.people ?? []).filter(near);', 'for (const group of groups) if (group) for (const p of group) if (near(p)) out.push(p);',
+    'function carsToPart(at) {', 'const c = v.state, d = v.model?.dimensions;', 'if (!c || !d || Math.abs(c.x - at.x) > 90 || Math.abs(c.z - at.z) > 90) return;',
+    'boxes.push({ x: c.x, z: c.z, heading: c.heading, hl: d.halfLength, hw: d.halfWidth, y: c.y });',
+    'for (const v of traffic.vehicles) if (!v.taken && !v.gone && v.active !== false) add(v);', 'for (const v of parked.cars) if (!v.taken) add(v);',
+    'const cab = taxiPark?.car ?? (walking.player && Math.abs(car.speed) < .3 ? car : null);',
+    'for (const c of streetcars.state.cars) { const p = streetcars.pose(c.id); if (p && Math.abs(p.x - at.x) < 90 && Math.abs(p.z - at.z) < 90) boxes.push({ x: p.x, z: p.z, heading: p.heading, hl: streetcars.halfLength, hw: streetcars.halfWidth, y: p.y }); }',
+    'for (const { body: b } of race?.bodies?.(at) ?? []) if (b?.box) boxes.push({ x: b.x, z: b.z, heading: b.box.heading, hl: b.box.hl, hw: b.box.hw, y: b.y });',
+    'const reach = Math.max(4, streetcars.halfLength + 1);', 'const out = boxes.filter((b) => Math.abs(b.x - x) < reach && Math.abs(b.z - z) < reach);',
+    'for (const c of city.streetLife.nearby?.({ x, z }, { fixed: true }) ?? []) if (Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push(c);',
+    'for (const c of cablecars.nearby({ x, z })) if (Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push(c);',
+    'for (const c of wharfCars.nearby({ x, z })) if (c.body && Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push({ x: c.x, z: c.z, r: c.r, y: c.body.y });'], 'main.js peopleToPart, carsToPart');
+  // -- the drive: the same, after its crowd's step, before the run club's (main.js frame)
+  inOrder(core, ['stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);', 'partPeople();', 'runClub?.step(car, DT);'], 'drive-core.mjs tick');
+  inOrder(core, ['let people = context?.people ?? null, crowd = null;', 'const keepPeopleApart = options.apart === true;', 'let crowdWalkers = new Set(), crowdOf = null;'], 'drive-core.mjs: the parting\'s own');
+  inOrder(core, ['function partPeople() {', 'const groups = [crossings ? crossings.people : null, places?.visitors?.() ?? null, residents, crowd ? crowd.others : null];',
+    'if (keepPeopleApart) keepApart(peopleToPart(car, groups), { cars: carsToPart(car), blocked: (x, z) => circleBlocked(world, x, z, .2), floor: crowd ? (x, z, p) => crowd.surface(x, z, p.base) : null, shift: partShift, kept: partKept });',
+    "const isCrowd = (p) => { const walkers = crowd?.people; if (!walkers) return false; if (crowdOf !== walkers || crowdWalkers.size !== walkers.length) { crowdWalkers = new Set(walkers); crowdOf = walkers; } return crowdWalkers.has(p); };",
+    'const partShift = (p, dx, dz) => Boolean(crowd?.nudge && isCrowd(p) && crowd.nudge(p, dx, dz));',
+    "const partKept = (p) => Boolean(isCrowd(p) && !p.dodge && p.mode !== 'cross' && Number.isFinite(p.s) && Number.isFinite(p.u));",
+    'const near = (p) => Math.abs(p.x - at.x) < 80 && Math.abs(p.z - at.z) < 80;', 'const out = (crowd ? crowd.people : NO_ONE).filter(near);',
+    'for (const group of groups) if (group) for (const p of group) if (near(p)) out.push(p);',
+    'const c = v.state, d = v.model?.dimensions;', 'if (!c || !d || Math.abs(c.x - at.x) > 90 || Math.abs(c.z - at.z) > 90) return;',
+    'boxes.push({ x: c.x, z: c.z, heading: c.heading, hl: d.halfLength, hw: d.halfWidth, y: c.y });',
+    'for (const v of traffic?.vehicles ?? NO_ONE) if (!v.taken && !v.gone && v.active !== false) add(v);', 'for (const v of fleet?.cars ?? NO_ONE) if (!v.taken) add(v);',
+    'for (const c of rail?.cars ?? NO_ONE) { const p = railCarPose(rails, c); if (p && Math.abs(p.x - at.x) < 90 && Math.abs(p.z - at.z) < 90) boxes.push({ x: p.x, z: p.z, heading: p.heading, hl: RAIL_SPEC.car.length / 2, hw: RAIL_SPEC.car.width / 2, y: p.y }); }',
+    'for (const { body: b } of race?.bodies?.(at) ?? NO_ONE) if (b?.box) boxes.push({ x: b.x, z: b.z, heading: b.box.heading, hl: b.box.hl, hw: b.box.hw, y: b.y });',
+    'const reach = Math.max(4, RAIL_SPEC.car.length / 2 + 1);', 'const out = boxes.filter((b) => Math.abs(b.x - x) < reach && Math.abs(b.z - z) < reach);',
+    'for (const c of kerbCircles({ x, z })) if (Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push(c);',
+    'if (cable) for (const c of cable.nearby({ x, z })) if (Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push(c);',
+    'if (wharfCars) for (const c of wharfCars.nearby({ x, z })) if (c.body && Math.hypot(c.x - x, c.z - z) < c.r + 1) out.push({ x: c.x, z: c.z, r: c.r, y: c.body.y });'], 'drive-core.mjs partPeople');
+  inOrder(core, ['function kerbCircles(point) {', 'if (life) return life.nearby(point, { fixed: true });', 'for (const c of kerbNear(point.x, point.z, KERB.meetM)) {',
+    'for (const a of [-along, 0, along]) out.push({ x: c.x + fx * a, z: c.z + fz * a, r: c.r, person: false, body: undefined });'], 'drive-core.mjs kerbCircles');
+  // (where the drive's pieces stand in for main.js's: the streetcars' pose and size, the race's bodies, the kerb cars' fixed circles, the places' visitors)
+  const rails = read('waterfront/streetcar/index.js'), raceIndex = read('waterfront/race/index.js'), life = read('waterfront/street-life/index.js');
+  inOrder(rails, ['const HW = SPEC.car.width / 2;', 'pose(id) {', 'return c ? { ...carPose(alignment, c), v: c.v, mode: c.mode, hold: c.hold, s: c.s, leg: c.leg } : null;', 'halfWidth: HW,', 'halfLength: SPEC.car.length / 2,'], 'streetcar/index.js');
+  inOrder(raceIndex, ['bodies(point) {', 'const near = (d) => Math.abs(d.car.x - point.x) <= 14 && Math.abs(d.car.z - point.z) <= 14;',
+    'return [...(daxDriving() && near(dax) ? [daxBody(dax)] : []), ...others.filter((it) => near(it.d) && !loose.has(it.key)).map((it) => daxBody(it.d, it.key, 1.4))].map((body) => ({ body }));'], 'race/index.js bodies');
+  inOrder(read('visionos/core/race-session.mjs'), ['bodies(point) {', 'const near = (d) => Math.abs(d.car.x - point.x) <= 14 && Math.abs(d.car.z - point.z) <= 14;',
+    'return rivals.filter((it) => near(it.d)).map((it) => ({ body: daxBody(it.d, it.key, 1.4) }));'], 'race-session.mjs bodies');
+  inOrder(life, ['nearby(point, { fixed = false, onFoot = false } = {}) {', 'for (const c of carsNear(point.x, point.z, 11)) {', 'const fx = Math.sin(c.angle), fz = Math.cos(c.angle), along = c.half - c.r;',
+    'const body = onFoot ? kerbCar(c)?.body ?? kerb.body(c) : fixed ? undefined : kerb.body(c);', 'for (const a of [-along, 0, along]) out.push({ x: c.x + fx * a, z: c.z + fz * a, r: c.r, person: false, body });'], 'street-life/index.js nearby');
+  assert.ok(core.includes('meetM: 11,'), 'the kerb cars met within 11 m');
+  assert.ok(read('visionos/core/place-contacts.mjs').includes('visitors: () => (lagoonVisitors.length || shopVisitors.length ? lagoonVisitors.concat(shopVisitors) : NONE),'), 'the walkers, then the visitor');
+  // -- the pass itself is the game's own module, imported
+  assert.ok(core.includes("import { keepApart } from '../../waterfront/promenade/personal-space.mjs';"));
+  assert.ok(space.includes('export function keepApart(people, { cars = () => [], blocked = () => false, floor = null, shift = null, kept = null, gap = PERSON_GAP } = {}) {'));
+  // -- crowd.mjs's nudge, word for word in people.mjs over the restored state's tracks
+  const from = crowd.indexOf('state.nudge=(w,dx,dz)=>{'), to = crowd.indexOf('\n  };', from);
+  assert.ok(from >= 0 && to > from, 'crowd.mjs state.nudge');
+  const theirs = crowd.slice(from + 'state.nudge=(w,dx,dz)=>{'.length, to);
+  const at = people.indexOf('export function crowdNudge(tracks, w, dx, dz) {'), end = people.indexOf('\n}\n', at);
+  assert.ok(at >= 0 && end > at, 'people.mjs crowdNudge');
+  assert.equal(squash(people.slice(at + 'export function crowdNudge(tracks, w, dx, dz) {'.length, end)), squash(theirs), 'the nudge, word for word');
+  assert.ok(crowd.includes('const tracks=[],tents=[],pigeons=[];') && crowd.includes('doorMove:options.doorMove??null,people,tracks,tents,pigeons,'), 'crowd.mjs: the nudge\'s tracks are the state\'s');
+  assert.ok(crowd.includes('const tmp={},tmp2={};'), 'crowd.mjs: its scratch point, a module\'s own');
+  assert.ok(people.includes('const nudge = (w, dx, dz) => crowdNudge(state.tracks, w, dx, dz);'));
 });

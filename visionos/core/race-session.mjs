@@ -859,6 +859,14 @@ export function createRaceSession(env, options = {}) {
     },
     /** The cars the street's traffic gives way to besides the player's (race/index.js yieldToRacers: the field, from the grid to the result). */
     racers: () => (RACE_ACTIVE.includes(state.phase) ? rivals.map((it) => it.d.car) : []),
+    /**
+     * race/index.js bodies: the field's cars within 14 m of a point each way as their bodies, `daxBody(it.d, it.key, 1.4)`
+     * (main.js carsToPart: the people near them step out of them). Dax is one of the field here, and none is thrown loose.
+     */
+    bodies(point) {
+      const near = (d) => Math.abs(d.car.x - point.x) <= 14 && Math.abs(d.car.z - point.z) <= 14;
+      return rivals.filter((it) => near(it.d)).map((it) => ({ body: daxBody(it.d, it.key, 1.4) }));
+    },
     /** The traffic cars the race keeps off its street now (their own states, kept for their return). */
     get hidden() { return hidden; },
     restoreCourse,
