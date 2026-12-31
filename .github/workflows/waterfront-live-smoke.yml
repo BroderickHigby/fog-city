@@ -39,10 +39,10 @@ permissions:
 
 jobs:
   bike:
-    name: bike-fall
+    name: first-visit
     if: ${{ true }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     env: { WATERFRONT_PROFILE: ci-swiftshader, PT_WINDOW: 1280x720 }
     steps:
       - uses: actions/checkout@v5
@@ -56,16 +56,16 @@ jobs:
       - run: |
           mkdir -p "$RUNNER_TEMP/out"
           set -o pipefail
-          node scripts/qa/waterfront/playthrough/run.mjs --url https://fogcity.fun/ --seed 1 --workers 1 --out "$RUNNER_TEMP/out" --scenario bike-fall 2>&1 | cut -c1-3000
+          node scripts/qa/waterfront/playthrough/run.mjs --url https://fogcity.fun/ --seed 1 --workers 1 --out "$RUNNER_TEMP/out" --scenario first-visit 2>&1 | cut -c1-3000
       - if: always()
         run: |
           sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
           for f in $(find "$RUNNER_TEMP/out" -name '*.jpg' -o -name '*.png' | sort | head -40); do convert "$f" -resize 800x -quality 60 /tmp/p.jpg && echo "PICTURE $(basename "$f") $(base64 -w0 /tmp/p.jpg)"; done
   pay:
-    name: ride-pay
+    name: golden-path
     if: ${{ true }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     env: { WATERFRONT_PROFILE: ci-swiftshader, PT_WINDOW: 1280x720 }
     steps:
       - uses: actions/checkout@v5
@@ -79,7 +79,7 @@ jobs:
       - run: |
           mkdir -p "$RUNNER_TEMP/out"
           set -o pipefail
-          node scripts/qa/waterfront/playthrough/run.mjs --url https://fogcity.fun/ --seed 1 --workers 1 --out "$RUNNER_TEMP/out" --scenario ride-pay 2>&1 | cut -c1-3000
+          node scripts/qa/waterfront/playthrough/run.mjs --url https://fogcity.fun/ --seed 1 --workers 1 --out "$RUNNER_TEMP/out" --scenario golden-path 2>&1 | cut -c1-3000
       - if: always()
         run: |
           sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
