@@ -13,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serveDir } from '../../serve-waterfront.mjs';
 
-const PORT = 4175, VISIT_S = Number(process.env.VISIT_S) || 300, STANDS_S = Number(process.env.STANDS_S) || 20, READ_MS = 2000, MINUTES = Number(process.env.MINUTES) || 80, LEAST_MIN = Number(process.env.LEAST_MIN) || 6, TRY = Boolean(process.env.TRY);
+const PORT = 4175, VISIT_S = Number(process.env.VISIT_S) || 300, PLAYS_S = Number(process.env.PLAYS_S) || 125, READ_MS = 2000, MINUTES = Number(process.env.MINUTES) || 80, LEAST_MIN = Number(process.env.LEAST_MIN) || 6, TRY = Boolean(process.env.TRY);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const run = (file, args, ms = 20000) => { try { return execFileSync(file, args, { stdio: ['ignore', 'pipe', 'ignore'], timeout: ms, maxBuffer: 5e7 }).toString(); } catch (error) { return error.stdout?.toString() ?? ''; } };
 const later = (file, args, ms = 15000) => new Promise((done) => execFile(file, args, { timeout: ms, maxBuffer: 5e7 }, (_, out, said) => done(String(out || said || ''))));
@@ -130,8 +130,8 @@ const READ = `
   const dialog = document.getElementById('game-recovery'), body = document.body?.classList, study = window.__study;
   return JSON.stringify({ at: Math.round(performance.now()), hidden: document.hidden, mode: ask(() => window.__waterfrontStatus().mode), shown: Boolean(body?.contains('city-shown')), pending: ask(() => window.__fcStartArea.info().pending),
     says: dialog?.open ? document.getElementById('recovery-message').textContent : null, buttons: dialog?.open ? [...dialog.querySelectorAll('button, a')].filter((n) => n.offsetParent).map((n) => n.textContent.trim()) : null,
-    marks: ask(() => window.__fcLoad.info().detail.marks.map(([n, t]) => [n, Math.round(t)])), graphics: ask(() => window.__fcLoad.info().detail.gpu), long: study?.long.length ?? 0, gaps: study?.gaps ?? null, told: study?.told ?? null,
-    air: ask(() => { const { level, pixelRatio, textureGate } = window.__airPerf.info(); return { level, pixelRatio, waiting: textureGate?.waiting, forced: textureGate?.forced }; }), revision: document.querySelector('meta[name="fogcity-revision"]')?.content ?? null });`;
+    marks: ask(() => window.__fcLoad.info().detail.marks.map(([n, t]) => [n, Math.round(t)])), graphics: ask(() => window.__fcLoad.info().detail.gpu), long: study?.long.length ?? 0, gaps: study?.gaps ?? null, told: study?.told ?? null, photo: study?.shown ?? null,
+    air: ask(() => { const { level, pixelRatio, textureGate, steps, lastMedian } = window.__airPerf.info(); return { level, pixelRatio, steps, lastMedian, waiting: textureGate?.waiting, forced: textureGate?.forced }; }), revision: document.querySelector('meta[name="fogcity-revision"]')?.content ?? null });`;
 
 // (In a trial: a worker like the game's, which stands still for 1.5 s.)
 const TRIAL_WORKER = `const url = URL.createObjectURL(new Blob(['onmessage = async ({ data }) => { const out = await createImageBitmap(data, { resizeWidth: 2, resizeHeight: 2 }), until = performance.now() + 1500; while (performance.now() < until); postMessage({ out }, [out]); };'], { type: 'text/javascript' })), own = new Worker(url);
@@ -149,7 +149,7 @@ function systemLog(since) {
 }
 
 let plain = false;
-async function visit(n, { name, dir, query, page }) {
+async function visit(n, { name, dir, query, page }, calm = false) { // (calm: nobody looks into the graphics process or counts its memory during the visit)
   console.log(`\n==== visit ${n}: ${name}${query} (${new Date().toISOString().slice(11, 19)} UTC)`);
   const number = plain ? 0 : 1e6 + Math.floor(Math.random() * 7e6);
   if (ends) await endSafari();
@@ -158,7 +158,7 @@ async function visit(n, { name, dir, query, page }) {
   let session = null, server = null, post = null, end = 'time was up', state = null, study = null, whole = null, last = '', asked = 0, looked = 0, looks = 0, told = '';
   const js = async (script) => { asked = Date.now(); try { return await (post ? post(script) : wd('POST', `${session}/execute/sync`, { script, args: [] })); } finally { asked = 0; } };
   // Nobody answers for three seconds: who works on this machine, and what does the graphics process do?
-  const watch = setInterval(() => { if (asked && Date.now() - asked >= 3000 && looked !== asked && looks < 6) { looked = asked; void look(); } }, 500);
+  const watch = setInterval(() => { if (asked && Date.now() - asked >= 3000 && looked !== asked && looks < 6 && !calm) { looked = asked; void look(); } }, 500);
   const look = async () => {
     looks++;
     const at = Date.now(), file = path.join(os.tmpdir(), `look-${n}-${looks}.txt`);
@@ -178,7 +178,7 @@ async function visit(n, { name, dir, query, page }) {
     for (let i = 0; Date.now() - from < VISIT_S * 1000; i++) {
       if (!pressed) pressed = await js("const b = document.querySelector('#intro.choosing #early-race'); if (b) b.click(); return Boolean(b) || Boolean(document.querySelector('#world canvas'));");
       state = JSON.parse(await js(READ)) ?? state ?? {};
-      const its = memory(i % 4 === 0), marks = state.marks ?? [];
+      const its = memory(i % 4 === 0 && !calm), marks = state.marks ?? [];
       for (const [key, p] of Object.entries(its)) if (p?.all) peak[key] = Math.max(peak[key], p.all, p.peak ?? 0);
       if (its.chip) chips.add(its.chip.pid); if (its.page) pages.add(its.page.pid);
       const line = `mode ${state.mode}${state.shown ? ' shown' : ''}${state.hidden ? ' HIDDEN' : ''}${state.pending ? ' rest pending' : ''} mark ${marks.at(-1)?.join(' ') ?? '-'}`;
@@ -186,7 +186,7 @@ async function visit(n, { name, dir, query, page }) {
       last = line; told = JSON.stringify(state.told);
       if (TRY && n === 1 && i === 1) { await look(); picture('visit 1'); await js(TRIAL_WORKER); }
       if (state.says) { end = `it says "${state.says}" with ${JSON.stringify(state.buttons)}`; break; }
-      if (marks.some(([mark]) => mark === 'full-world-done')) { whole ??= Date.now(); if (Date.now() - whole > STANDS_S * 1000) { end = 'the whole city stood'; break; } }
+      if (marks.some(([mark]) => mark === 'full-world-done')) { whole ??= Date.now(); if (state.photo ? state.at - state.photo > PLAYS_S * 1000 : Date.now() - whole > 60000) { end = `the game stood for ${s(state.at - (state.photo ?? state.at))} s after the photo`; break; } }
       await sleep(READ_MS);
     }
     study = JSON.parse(await js('return JSON.stringify(window.__study?.check() ?? null);'));
@@ -223,7 +223,8 @@ async function visit(n, { name, dir, query, page }) {
     for (const file of readdirSync(folder)) if (statSync(path.join(folder, file)).mtimeMs > began.getTime()) { console.log(`  report ${file}`); if (/WebKit|Safari|Jetsam/i.test(file)) console.log('    ' + readFileSync(path.join(folder, file), 'utf8').replace(/\s+/g, ' ').slice(0, 1200)); }
   } catch { /* (no such folder) */ }
   const longest = stands.reduce((a, b) => (b[2] > a[2] ? b : a), ['no call', 0, 0]), silent = (study?.gaps ?? state?.gaps ?? []).reduce((a, b) => (b[1] > a[1] ? b : a), [0, 0]), lost = (state?.told ?? []).filter(([kind]) => kind === 'webglcontextlost').map(([, t]) => s(t));
-  const row = { n, name, wait: longest[2], silent: silent[1], text: `${n}. ${name}: ${end}; built ${at('built')}, playable ${at('playable')}, full world ${at('full-world-done')}; longest wait ${s(longest[2])} s in ${longest[0]}${longest[3] ? ` (links open ${longest[3].open})` : ''}; longest silence ${s(silent[1])} s at ${s(silent[0])}; graphics lost ${lost.join(', ') || 'never'}; most: page ${peak.page} MB, graphics ${peak.chip} MB; graphics processes ${chips.size}, pages ${pages.size}` };
+  const change = (state?.told ?? []).find(([kind]) => kind === 'look'), after = change ? (study?.gaps ?? state?.gaps ?? []).filter(([from]) => from >= change[1] - 1500 && from < change[1] + 25000).reduce((sum, [, ms]) => sum + ms, 0) : 0;
+  const row = { n, name, wait: longest[2], silent: silent[1], after, lost: lost.length, says: Boolean(state?.says), text: `${n}. ${name}${calm ? ' (nobody looks)' : ''}: ${end}; photo gone at ${s(state?.photo ?? 0)}; ${change ? `the look changed at ${s(change[1])} (${change[2]}), ${s(change[1] - (state?.photo ?? 0))} s after the photo, then silent for ${s(after)} s in the 25 s after it` : 'the look did not change'}; built ${at('built')}, playable ${at('playable')}, full world ${at('full-world-done')}; longest wait ${s(longest[2])} s in ${longest[0]}${longest[3] ? ` (links open ${longest[3].open})` : ''}; longest silence ${s(silent[1])} s at ${s(silent[0])}; graphics lost ${lost.join(', ') || 'never'}; most: page ${peak.page} MB, graphics ${peak.chip} MB; graphics processes ${chips.size}, pages ${pages.size}` };
   console.log('  ' + row.text);
   return row;
 }
@@ -231,14 +232,14 @@ async function visit(n, { name, dir, query, page }) {
 const followed = new Set();
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   if (!process.env.GITHUB_ACTIONS) { console.error('Only on a hosted machine: this ends Safari.'); process.exit(1); }
-  const sites = process.argv.slice(2).map((text) => { const [, name, dir, query] = /^([^=]+)=([^?]+)(\?.*)?$/.exec(text); return { name, dir, query: query ?? '' }; });
+  const sites = process.argv.slice(2).map((text) => { const [, name, dir, query] = /^([^=]+)=([^?]+)(\?.*)?$/.exec(text), [folder, part = 'whole'] = dir.split('#'); return { name, dir: folder, part, query: query ?? '' }; });
   // The page's own part goes in front of all scripts of each site.
   const part = readFileSync(new URL('./safari-waits-page.js', import.meta.url), 'utf8');
   for (const site of sites) {
     const text = readFileSync(path.join(site.dir, 'index.html'), 'utf8'), head = text.indexOf('<head>');
     if (head < 0) throw Error(`${site.name}: no <head> in its page`);
-    site.page = `${text.slice(0, head + 6)}<script>${part.replace(/<\/script/g, '<\\/script')}</script>${text.slice(head + 6)}`;
-    for (const place of ['const NUMBER = 0;', 'const HANDS = false;']) if (!site.page.includes(place)) throw Error(`the page part has no place for ${place}`);
+    site.page = `${text.slice(0, head + 6)}<script>${part.replace(/<\/script/g, '<\\/script').replace("const PART = 'whole';", `const PART = '${site.part}';`)}</script>${text.slice(head + 6)}`;
+    for (const place of ['const NUMBER = 0;', 'const HANDS = false;', `const PART = '${site.part}';`]) if (!site.page.includes(place)) throw Error(`the page part has no place for ${place}`);
   }
   spawn('caffeinate', ['-dimsu', '-t', String(MINUTES * 60 + 1200)], { stdio: 'ignore' }).on('error', () => {}).unref(); // (a screen that sleeps shows no pictures)
   const first = Date.now(), session = hands ? null : await openSafari(4).catch(byHand);
@@ -249,9 +250,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     console.log(`the first look into a process took ${s(Date.now() - began)} s: ${size ? 'there' : said.trim().replace(/\s+/g, ' ').slice(0, 160)}`);
   }
   const start = Date.now(), rows = [];
-  for (let n = 0; Date.now() - start < (MINUTES - LEAST_MIN) * 60000 || n < sites.length; n++) rows.push(await visit(n + 1, sites[n % sites.length]));
+  for (let n = 0; Date.now() - start < (MINUTES - LEAST_MIN) * 60000 || n < sites.length; n++) rows.push(await visit(n + 1, sites[n % sites.length], n >= sites.length)); // (the first round is looked at, the others are left alone)
   console.log('\n==== all visits\n' + rows.map(({ text }) => text).join('\n'));
   const middle = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] ?? 0;
-  for (const { name } of sites) { const its = rows.filter((row) => row.name === name); console.log(`${name}: ${its.length} visits; longest wait in one call: middle ${s(middle(its.map(({ wait }) => wait)))} s, most ${s(Math.max(0, ...its.map(({ wait }) => wait)))} s; longest silence: middle ${s(middle(its.map(({ silent }) => silent)))} s, most ${s(Math.max(0, ...its.map(({ silent }) => silent)))} s`); }
+  for (const { name } of sites) { const its = rows.filter((row) => row.name === name); console.log(`${name}: ${its.length} visits, graphics lost in ${its.filter(({ lost }) => lost).length}, the player saw words in ${its.filter(({ says }) => says).length}; silent after the change of the look: middle ${s(middle(its.map(({ after }) => after)))} s, most ${s(Math.max(0, ...its.map(({ after }) => after)))} s; longest wait in one call: middle ${s(middle(its.map(({ wait }) => wait)))} s, most ${s(Math.max(0, ...its.map(({ wait }) => wait)))} s; longest silence: middle ${s(middle(its.map(({ silent }) => silent)))} s, most ${s(Math.max(0, ...its.map(({ silent }) => silent)))} s`); }
   driver?.kill(); process.exit(0);
 }

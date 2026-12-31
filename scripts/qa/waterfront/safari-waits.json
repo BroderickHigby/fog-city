@@ -1,8 +1,11 @@
 {
   "minutes": 90,
   "sites": [
-    { "name": "main", "commit": "f554152ae747461139f484580c4427bd3733737f" },
-    { "name": "row", "commit": "f26793b6253595599e2fef7335d7b88964305840" },
-    { "name": "limit", "commit": "b6dd6d8817b9b76deaaf12d500abd51550b2d65a" }
+    {"name": "whole", "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66", "part": "whole"},
+    {"name": "noedges", "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66", "part": "noedges"},
+    {"name": "none", "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66", "part": "none"},
+    {"name": "onlyedges", "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66", "part": "onlyedges"},
+    {"name": "up", "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66", "part": "up"},
+    {"name": "upnoedges", "commit": "d6294c26aa747bc278269fd8bc2d601b16e91e66", "part": "upnoedges"}
   ]
 }

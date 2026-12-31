@@ -13,6 +13,26 @@
     }).catch(() => { box.said = null; return new Promise((done) => setTimeout(done, 500)); }).then(turn);
     turn();
   }
+  // The game changes its finishing picture by itself when the computer is slow or quick (air-perf/governor.js): 39 s after the photo a slow one loses the
+  // smoothing of edges and the shade in corners. When exactly, and what comes after it? PART says which part of that change is made: whole (as the game does
+  // it), noedges (all but the smoothing), onlyedges (the smoothing alone), none (neither), up (what a quick computer gets, at the same moment), upnoedges.
+  const PART = 'whole'; // (the driver writes it here)
+  let look;
+  Object.defineProperty(globalThis, '__look', { configurable: true, enumerable: true, get: () => look, set(api) {
+    look = api; const own = api?.setLevel;
+    if (typeof own !== 'function') return;
+    api.setLevel = (next) => {
+      const was = structuredClone(api.settings), to = typeof next === 'string' ? next : structuredClone(next), from = Math.round(now());
+      if (typeof to === 'object') {
+        if (PART === 'noedges' || PART === 'none') to.msaa = was.msaa;
+        if (PART === 'onlyedges' || PART === 'none') { to.ao = was.ao; to.anisotropy = was.anisotropy; }
+        if (PART.startsWith('up')) { to.msaa = PART === 'up' ? 4 : was.msaa; to.ao = { ...was.ao, on: true, samples: 12 }; to.anisotropy = 16; }
+      }
+      own(to);
+      const is = api.settings, shade = (it) => (it.ao.on ? it.ao.samples : 0);
+      study.told.push(['look', from, `smoothing ${was.msaa} to ${is.msaa}, shade ${shade(was)} to ${shade(is)}`]);
+    };
+  } });
   const NAMES = { 0x8B80: 'DELETE_STATUS', 0x8B81: 'COMPILE_STATUS', 0x8B82: 'LINK_STATUS', 0x8B83: 'VALIDATE_STATUS', 0x8B86: 'ACTIVE_UNIFORMS', 0x8B89: 'ACTIVE_ATTRIBUTES', 0x8A36: 'ACTIVE_UNIFORM_BLOCKS', 0x91B1: 'COMPLETION_STATUS', 0x9114: 'SYNC_STATUS' };
   // What the page has sent since the graphics last answered a question, and the programs that nobody has been told to be ready.
   const none = () => ({ links: 0, draws: 0, fresh: 0, pics: 0, MB: 0, mips: 0, bufMB: 0, since: Math.round(now()) });
@@ -123,7 +143,7 @@
     new BroadcastChannel('__study').onmessage = ({ data: { still, ...sum } }) => { Object.assign(study.worker, sum); if (still && study.worker.still.length < 40) study.worker.still.push([Math.round(still[0] - performance.timeOrigin), still[1]]); };
   }
   let last = now();
-  setInterval(() => { const t = now(); if (t - last >= LONG_MS && study.gaps.length < 200) study.gaps.push([Math.round(last), Math.round(t - last)]); last = t; study.sent = sent; study.open = open.size; }, 50);
+  setInterval(() => { const t = now(); if (!study.shown && document.body?.classList.contains('city-shown')) study.shown = Math.round(t); if (t - last >= LONG_MS && study.gaps.length < 200) study.gaps.push([Math.round(last), Math.round(t - last)]); last = t; study.sent = sent; study.open = open.size; }, 50);
   for (const kind of ['webglcontextlost', 'webglcontextrestored', 'contextlost']) addEventListener(kind, (event) => study.told.push([kind, Math.round(now()), event.target?.parentElement?.id || event.target?.id || '', event.statusMessage || '', where().mark]), true);
   addEventListener('error', (event) => { if (study.told.length < 40) study.told.push(['error', Math.round(now()), String(event.message).slice(0, 120)]); });
 })();
