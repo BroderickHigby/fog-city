@@ -46,9 +46,42 @@
   } });
   const NAMES = { 0x8B80: 'DELETE_STATUS', 0x8B81: 'COMPILE_STATUS', 0x8B82: 'LINK_STATUS', 0x8B83: 'VALIDATE_STATUS', 0x8B86: 'ACTIVE_UNIFORMS', 0x8B89: 'ACTIVE_ATTRIBUTES', 0x8A36: 'ACTIVE_UNIFORM_BLOCKS', 0x91B1: 'COMPLETION_STATUS', 0x9114: 'SYNC_STATUS' };
   // What the page has sent since the graphics last answered a question, and the programs that nobody has been told to be ready.
-  const none = () => ({ links: 0, draws: 0, fresh: 0, pics: 0, MB: 0, mips: 0, bufMB: 0, since: Math.round(now()) });
+  const none = () => ({ links: 0, draws: 0, fresh: 0, again: 0, pics: 0, MB: 0, mips: 0, bufMB: 0, since: Math.round(now()) });
   const open = new Set(), drawn = new WeakSet();
   let sent = none(), program = null;
+  // Metal makes a program once for each kind of picture that is drawn into: its samples, its colors, its depth. `again` counts the programs that had been
+  // drawn before and now meet another kind; study.kinds is the list of those moments: [from, to, how many programs, the kind].
+  const formats = new WeakMap(), parts = new WeakMap(), met = new WeakMap(), bound = new Map();
+  let into = null, unit = 0, kind = 'the screen', stale = false;
+  study.kinds = [];
+  const hex = (n) => (n ?? 0).toString(16), spot = (target) => unit * 65536 + (target >= 0x8515 && target <= 0x851A ? 0x8513 : target);
+  const is = (thing, format) => { if (thing) { formats.set(thing, format); stale = true; } };
+  const part = (slot, thing) => { if (!into) return; let its = parts.get(into); if (!its) parts.set(into, its = new Map()); if (thing) its.set(slot, thing); else its.delete(slot); stale = true; };
+  const FOLLOWS = {
+    bindFramebuffer: (a) => { if (a[0] !== 0x8CA8 && into !== a[1]) { into = a[1]; stale = true; } },
+    bindRenderbuffer: (a) => { bound.set('buffer', a[1]); },
+    renderbufferStorage: (a) => is(bound.get('buffer'), hex(a[1])),
+    renderbufferStorageMultisample: (a) => is(bound.get('buffer'), `${hex(a[2])} x${a[1]}`),
+    activeTexture: (a) => { unit = a[0]; },
+    bindTexture: (a) => { bound.set(spot(a[0]), a[1]); },
+    texStorage2D: (a) => is(bound.get(spot(a[0])), hex(a[2])),
+    texStorage3D: (a) => is(bound.get(spot(a[0])), hex(a[2])),
+    texImage2D: (a) => { if (!a[1]) is(bound.get(spot(a[0])), hex(a[2])); },
+    framebufferRenderbuffer: (a) => part(a[1], a[3]),
+    framebufferTexture2D: (a) => part(a[1], a[3]),
+    framebufferTextureLayer: (a) => part(a[1], a[2]),
+  };
+  const PARTS = { 0x8D00: 'depth', 0x821A: 'depth and stencil', 0x8D20: 'stencil' };
+  const meets = (at) => {
+    if (stale) { stale = false; kind = into ? [...(parts.get(into) ?? [])].map(([slot, thing]) => `${PARTS[slot] ?? 'color'} ${formats.get(thing) ?? '?'}`).sort().join(', ') || 'a picture without parts' : 'the screen'; }
+    let kinds = met.get(program); if (!kinds) met.set(program, kinds = new Set());
+    if (kinds.has(kind)) return;
+    kinds.add(kind);
+    if (kinds.size === 1) return;
+    sent.again++;
+    const last = study.kinds.findLast((row) => row[3] === kind);
+    if (last && at - last[1] < 500) { last[1] = Math.round(at); last[2]++; } else if (study.kinds.length < 300) study.kinds.push([Math.round(at), Math.round(at), 1, kind]);
+  };
   const ASKS = /^(getProgram(Parameter|InfoLog)|getShader(Parameter|InfoLog)|getActive|getError|getSyncParameter|getBufferSub|getQueryParameter|check|read|clientWait|finish)/;
   const pixels = (name, a) => {
     if (name === 'texImage2D') return a.length >= 9 ? (a[8] ? a[3] * a[4] : 0) : (a[5]?.width || 0) * (a[5]?.height || 0);
@@ -96,11 +129,12 @@
     const call = Object.getOwnPropertyDescriptor(gl, name)?.value;
     if (typeof call !== 'function' || name === 'constructor') continue;
     const asks = ASKS.test(name), draws = /^draw(Arrays|Elements|Range)/.test(name), tex = /^tex(Sub)?Image/.test(name), about = /^get(Program|Shader|Sync|Query)Parameter$/.test(name);
-    const link = name === 'linkProgram', use = name === 'useProgram', mips = name === 'generateMipmap', buffer = /^buffer(Sub)?Data$/.test(name);
+    const follows = FOLLOWS[name], link = name === 'linkProgram', use = name === 'useProgram', mips = name === 'generateMipmap', buffer = /^buffer(Sub)?Data$/.test(name);
     gl[name] = function () {
       const from = now(), answer = call.apply(this, arguments), ms = now() - from;
       let fresh = false;
-      if (draws) { sent.draws++; if (program && !drawn.has(program)) { drawn.add(program); sent.fresh++; fresh = true; } }
+      follows?.(arguments);
+      if (draws) { sent.draws++; if (program && !drawn.has(program)) { drawn.add(program); sent.fresh++; fresh = true; } if (program) meets(from); }
       else if (use) program = arguments[0];
       else if (tex) { const px = pixels(name, arguments); if (px) { sent.pics++; sent.MB += px * 4 / 1e6; } }
       else if (buffer) sent.bufMB += (arguments[name === 'bufferData' ? 1 : 2]?.byteLength || 0) / 1e6;
