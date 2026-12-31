@@ -36,7 +36,7 @@ function play(seconds, frameMs) {
   return { first, last: size.ratio, steps: watch.steps, most: watch.mostRatio };
 }
 
-test('this page is a phone at Low that nobody asked for', () => assert.deepEqual({ ...pageQuality }, { level: 'low', source: 'auto', cinema: false, handheld: true, lighter: false }));
+test('this page is a phone at Low that nobody asked for', () => assert.deepEqual({ ...pageQuality }, { level: 'low', source: 'auto', cinema: false, handheld: true, lighter: false, raised: false }));
 
 test('a fast phone keeps two pixels for one, with the objects of one', () => {
   assert.deepEqual(play(60, () => 16.7), { first: 2, last: 2, steps: [], most: undefined });

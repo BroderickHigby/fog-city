@@ -117,8 +117,18 @@ describe("facade kit", () => {
     const kit = loadFacadeTextures(materials, async (path) => read(path));
     expect((await kit.ready).loaded).toBe(true);
     for (const { width, depth } of kitTextures(materials.building).walls) expect([width, depth]).toEqual([1024, FACADE_KIT_LAYER_COUNT]);
-    expect(options.every((o) => o?.resizeWidth === undefined)).toBe(true);
+    expect(options.map((o) => o?.resizeWidth ?? 0).filter(Boolean), "both strips by their own size, nothing smaller").toEqual([1024, 1024]);
     kit.dispose();
+  });
+
+  it("the walls keep all their layers where the page opens large pictures smaller, a strip of 1024 x 6144 as 171 x 1024 (issue 939)", async () => {
+    for (const cap of [1024, 512]) {
+      fakeDecoder(cap);
+      const materials = createSharedMaterials(), kit = loadFacadeTextures(materials, async (path) => read(path));
+      expect(await kit.ready, `at most ${cap} px`).toEqual({ loaded: true, error: null, disposed: false });
+      await vi.waitFor(() => { for (const { width, depth } of kitTextures(materials.building).walls) expect([width, depth]).toEqual([1024, FACADE_KIT_LAYER_COUNT]); });
+      kit.dispose();
+    }
   });
 
   it("a computer starts with the small layers, and takes the full ones a layer at a time", async () => {

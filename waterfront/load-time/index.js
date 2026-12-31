@@ -48,7 +48,8 @@ import { watchLine } from './line-seen.mjs';
 import { startView } from './near-first.mjs';
 import { plainGet } from './shared-fetch.mjs';
 import { releaseParser } from './release-parser.mjs';
-import { modelMaps, smallDataMaps } from './data-maps.mjs';
+import { mapPlugins, named } from './data-maps.mjs';
+import { pictureSides } from '../device-profile.mjs';
 
 const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 const PROD = Boolean(import.meta.env?.PROD);
@@ -74,7 +75,7 @@ if (typeof Worker !== 'undefined' && typeof navigator !== 'undefined' && params.
 const parse = GLTFLoader.prototype.parse;
 GLTFLoader.prototype.parse = function (data, path, onLoad, onError) {
   if (!this.meshoptDecoder) this.setMeshoptDecoder(MeshoptDecoder);
-  if (!this.__fcMaps) { this.__fcMaps = true; this.register(pageQuality.handheld ? smallDataMaps : modelMaps); } // (a phone: smaller normal and roughness maps. A computer: large ones at half their size at Low)
+  if (!this.__fcMaps) { this.__fcMaps = true; for (const plugin of mapPlugins(pageQuality.handheld, pictureSides(pageQuality, params))) this.register(plugin); } // (a phone, and a computer with a small graphics chip: smaller normal and roughness maps. A computer: large ones at half their size at Low)
   // (air-perf 4: in play, one loaded model is handed to the game per frame: air-perf/deliveries.js; the file's bytes go then)
   return parse.call(this, data, path, onLoad && ((gltf) => paceDelivery(() => { onLoad(gltf); releaseParser(gltf); })), onError);
 };
@@ -111,7 +112,7 @@ const small = createSmallPictures({
 });
 /** A small copy of a picture (a Blob), or null when there is none or its full picture is in. `full()` gets the file's bytes. */
 export const smallPicture = (key, full) => (small.has(key)
-  ? small.get(key, async () => new Blob([await full()])).catch(full) : null);
+  ? small.get(key, async () => named(key, new Blob([await full()]))).catch(full) : null);
 /** Where the player looks from. Until the first frame's files are in, the camera stands nowhere yet: the start's own place tells it. */
 const eye = () => (ahead ? null : startView(globalThis.__fcAirPhase?.way)) ?? viewer?.();
 const street = createNearFirst({ policy: POLICY, rules, viewer: eye, way: () => globalThis.__fcAirPhase?.way ?? null, standIn: small.has, rate: () => line?.rate() ?? 0 });
@@ -274,7 +275,7 @@ if (ON || LEARN) {
   const file = async (url, init) => {
     const answer = await fetch0(url, init);
     if (!answer.ok) throw new Error(String(answer.status));
-    return answer.blob();
+    return named(url, await answer.blob());
   };
   const element = async (blob, manager) => {
     const u = URL.createObjectURL(blob);

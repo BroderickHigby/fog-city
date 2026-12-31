@@ -102,7 +102,7 @@ export function createExplosions(group, scene, random = Math.random) {
   function fetchSheets(renderer) {
     if (asked) return; asked = true;
     KINDS.forEach((id, k) => new T.TextureLoader().load(SHEETS[id].href, (t) => {
-      t.colorSpace = T.NoColorSpace; t.generateMipmaps = false; t.minFilter = t.magFilter = T.LinearFilter; layers[k].mesh.material.uniforms.sheet.value = sheets[k] = t;
+      t.colorSpace = T.NoColorSpace; t.userData.fcNumbers = true; t.generateMipmaps = false; t.minFilter = t.magFilter = T.LinearFilter; layers[k].mesh.material.uniforms.sheet.value = sheets[k] = t;
       renderer?.initTexture?.(t);
     }));
   }
