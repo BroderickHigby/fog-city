@@ -48,9 +48,9 @@ function saidBySample(text) {
 }
 
 /** The processes that matter: the page with the most memory, and Safari's graphics. MB held in memory (rss) and all that is theirs (footprint). */
-function memory(full) {
-  const rows = run('ps', ['-axo', 'pid=,rss=,comm=']).split('\n').map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter(Boolean).map(([, pid, rss, name]) => ({ pid: Number(pid), rss: Math.round(rss / 1024), name }));
-  const most = (what) => rows.filter(({ name }) => what.test(name)).sort((a, b) => b.rss - a.rss)[0] ?? null, its = { page: most(/WebKit\.WebContent/), chip: most(/WebKit\.GPU/) };
+function memory(full, chrome = false) {
+  const rows = run('ps', ['-axww', '-o', chrome ? 'pid=,rss=,command=' : 'pid=,rss=,comm=']).split('\n').map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter(Boolean).map(([, pid, rss, name]) => ({ pid: Number(pid), rss: Math.round(rss / 1024), name }));
+  const most = (what) => rows.filter(({ name }) => what.test(name)).sort((a, b) => b.rss - a.rss)[0] ?? null, its = chrome ? { page: most(/--type=renderer/), chip: most(/--type=gpu-process/) } : { page: most(/WebKit\.WebContent/), chip: most(/WebKit\.GPU/) };
   if (full) for (const p of Object.values(its)) if (p) {
     const text = run('sudo', ['-n', 'footprint', String(p.pid)]), mb = (name) => { const m = new RegExp(name + ':\\s*([\\d.]+) (\\w+)').exec(text); return m ? Math.round(m[1] * ({ KB: 1 / 1024, GB: 1024 }[m[2]] ?? 1)) : null; };
     p.all = mb('phys_footprint'); p.peak = mb('phys_footprint_peak');
@@ -73,7 +73,7 @@ async function endSafari() {
 }
 let driver = null, port = 0, ports = 0, ends = true, hands = Boolean(process.env.HANDS);
 const wd = async (method, route, body) => {
-  const r = await fetch(`http://127.0.0.1:${port}${route}`, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(90000) });
+  const r = await fetch(route.startsWith('http') ? route : `http://127.0.0.1:${port}${route}`, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(90000) });
   const answer = await r.json().catch(() => ({}));
   if (!r.ok) throw Error(`${method} ${route}: ${r.status} ${JSON.stringify(answer).slice(0, 420)}`);
   return answer.value;
@@ -100,6 +100,22 @@ async function openSafari(most) {
       await sleep(4000);
     }
   }
+}
+/** A session with Chrome on the same Mac: its pictures come from Metal, too. (A machine without it: its visits are left out.) */
+let chrome = null;
+async function openChrome() {
+  if (chrome?.missing) throw Error('no Chrome here');
+  try {
+    if (!chrome) {
+      const at = 4500 + Math.floor(Math.random() * 200), folder = process.env.CHROMEWEBDRIVER;
+      chrome = { door: `http://127.0.0.1:${at}`, driver: spawn(folder ? path.join(folder, 'chromedriver') : 'chromedriver', [`--port=${at}`], { stdio: 'inherit' }).on('error', (error) => console.log(`  ${error}`)) };
+      for (let i = 0; ; i++) { try { await wd('GET', `${chrome.door}/status`); break; } catch (error) { if (i > 40) throw error; await sleep(250); } }
+    }
+    const args = ['--window-size=1280,860', '--window-position=0,0', '--no-first-run', '--no-default-browser-check', '--ignore-gpu-blocklist', '--use-angle=metal', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'];
+    const session = `${chrome.door}/session/${(await wd('POST', `${chrome.door}/session`, { capabilities: { alwaysMatch: { browserName: 'chrome', 'goog:chromeOptions': { args } } } })).sessionId}`;
+    await wd('POST', `${session}/goog/cdp/execute`, { cmd: 'Emulation.setFocusEmulationEnabled', params: { enabled: true } }).catch((error) => console.log(`  its window may not be in front: ${String(error).slice(0, 160)}`));
+    return session;
+  } catch (error) { if (!chrome?.worked) { chrome?.driver?.kill(); chrome = { missing: true }; } throw error; }
 }
 const byHand = () => { hands = true; console.log('  Safari gives no session here: from now on it is opened by hand, and the page asks for its scripts itself'); return null; };
 /** The page's POSTs: each brings the answer to the last script and stays open until the next one is there. */
@@ -130,7 +146,7 @@ const READ = `
   const dialog = document.getElementById('game-recovery'), body = document.body?.classList, study = window.__study;
   return JSON.stringify({ at: Math.round(performance.now()), hidden: document.hidden, mode: ask(() => window.__waterfrontStatus().mode), shown: Boolean(body?.contains('city-shown')), pending: ask(() => window.__fcStartArea.info().pending),
     says: dialog?.open ? document.getElementById('recovery-message').textContent : null, buttons: dialog?.open ? [...dialog.querySelectorAll('button, a')].filter((n) => n.offsetParent).map((n) => n.textContent.trim()) : null,
-    marks: ask(() => window.__fcLoad.info().detail.marks.map(([n, t]) => [n, Math.round(t)])), graphics: ask(() => window.__fcLoad.info().detail.gpu), long: study?.long.length ?? 0, gaps: study?.gaps ?? null, told: study?.told ?? null, photo: study?.shown ?? null,
+    marks: ask(() => window.__fcLoad.info().detail.marks.map(([n, t]) => [n, Math.round(t)])), graphics: ask(() => window.__fcLoad.info().detail.gpu), long: study?.long.length ?? 0, gaps: study?.gaps ?? null, told: study?.told ?? null, photo: study?.shown ?? null, pace: study?.pace ?? null, still: study?.still ?? null,
     air: ask(() => { const { level, pixelRatio, textureGate, steps, lastMedian } = window.__airPerf.info(); return { level, pixelRatio, steps, lastMedian, waiting: textureGate?.waiting, forced: textureGate?.forced }; }), revision: document.querySelector('meta[name="fogcity-revision"]')?.content ?? null });`;
 
 // (In a trial: a worker like the game's, which stands still for 1.5 s.)
@@ -149,16 +165,16 @@ function systemLog(since) {
 }
 
 let plain = false;
-async function visit(n, { name, dir, query, page }, calm = false) { // (calm: nobody looks into the graphics process or counts its memory during the visit)
+async function visit(n, { name, dir, query, page, browser }, calm = false) { // (calm: nobody looks into the graphics process or counts its memory during the visit)
   console.log(`\n==== visit ${n}: ${name}${query} (${new Date().toISOString().slice(11, 19)} UTC)`);
-  const number = plain ? 0 : 1e6 + Math.floor(Math.random() * 7e6);
+  const inChrome = browser === 'chrome', byself = hands && !inChrome, number = plain ? 0 : 1e6 + Math.floor(Math.random() * 7e6);
   if (ends) await endSafari();
   console.log(`  the programs' number ${number}; Metal's store for Safari ${stored()}; machine ${machine()}`);
   const began = new Date(), since = new Date(began - began.getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', ' '), chips = new Set(), pages = new Set(), peak = { page: 0, chip: 0 };
   let session = null, server = null, post = null, end = 'time was up', state = null, study = null, whole = null, last = '', asked = 0, looked = 0, looks = 0, told = '';
   const js = async (script) => { asked = Date.now(); try { return await (post ? post(script) : wd('POST', `${session}/execute/sync`, { script, args: [] })); } finally { asked = 0; } };
   // Nobody answers for three seconds: who works on this machine, and what does the graphics process do?
-  const watch = setInterval(() => { if (asked && Date.now() - asked >= 3000 && looked !== asked && looks < 6 && !calm) { looked = asked; void look(); } }, 500);
+  const watch = setInterval(() => { if (asked && Date.now() - asked >= 3000 && looked !== asked && looks < 6 && !calm && !inChrome) { looked = asked; void look(); } }, 500);
   const look = async () => {
     looks++;
     const at = Date.now(), file = path.join(os.tmpdir(), `look-${n}-${looks}.txt`);
@@ -168,17 +184,17 @@ async function visit(n, { name, dir, query, page }, calm = false) { // (calm: no
     console.log(`  LOOK ${looks} (${new Date(at).toISOString().slice(11, 19)}): ${looked ? `the page is silent for ${s(at - looked)} s` : 'a trial'}; processor: ${busy}${lines.map((line) => `\n    ${line}`).join('')}`);
   };
   try {
-    if (!hands) session = await openSafari(5).catch(byHand);
+    if (inChrome) { session = await openChrome(); chrome.worked = true; } else if (!hands) session = await openSafari(5).catch(byHand);
     if (session) await wd('POST', `${session}/window/rect`, { x: 0, y: 0, width: 1280, height: 860 }).catch(() => {});
-    writeFileSync(path.join(dir, 'index.html'), page.replace('const NUMBER = 0;', `const NUMBER = ${number};`).replace('const HANDS = false;', `const HANDS = ${hands};`));
-    const door = PORT + (hands ? n : 0), address = `http://127.0.0.1:${door}/${query}`; // (by hand Safari keeps what a site stored: a door of its own for each visit)
-    server = await serveDir(dir, door); if (hands) post = byPost(server);
+    writeFileSync(path.join(dir, 'index.html'), page.replace('const NUMBER = 0;', `const NUMBER = ${number};`).replace('const HANDS = false;', `const HANDS = ${byself};`));
+    const door = PORT + (byself ? n : 0), address = `http://127.0.0.1:${door}/${query}`; // (by hand Safari keeps what a site stored: a door of its own for each visit)
+    server = await serveDir(dir, door); if (byself) post = byPost(server);
     const from = Date.now(); let pressed = false;
-    if (hands) run('open', ['-F', '-a', 'Safari', address]); else await wd('POST', `${session}/url`, { url: address });
+    if (byself) run('open', ['-F', '-a', 'Safari', address]); else await wd('POST', `${session}/url`, { url: address });
     for (let i = 0; Date.now() - from < VISIT_S * 1000; i++) {
       if (!pressed) pressed = await js("const b = document.querySelector('#intro.choosing #early-race'); if (b) b.click(); return Boolean(b) || Boolean(document.querySelector('#world canvas'));");
       state = JSON.parse(await js(READ)) ?? state ?? {};
-      const its = memory(i % 4 === 0 && !calm), marks = state.marks ?? [];
+      const its = memory(i % 4 === 0 && !calm, inChrome), marks = state.marks ?? [];
       for (const [key, p] of Object.entries(its)) if (p?.all) peak[key] = Math.max(peak[key], p.all, p.peak ?? 0);
       if (its.chip) chips.add(its.chip.pid); if (its.page) pages.add(its.page.pid);
       const line = `mode ${state.mode}${state.shown ? ' shown' : ''}${state.hidden ? ' HIDDEN' : ''}${state.pending ? ' rest pending' : ''} mark ${marks.at(-1)?.join(' ') ?? '-'}`;
@@ -190,7 +206,7 @@ async function visit(n, { name, dir, query, page }, calm = false) { // (calm: no
       await sleep(READ_MS);
     }
     study = JSON.parse(await js('return JSON.stringify(window.__study?.check() ?? null);'));
-    const its = memory(true);
+    const its = memory(true, inChrome);
     console.log(`  at the end: page ${its.page?.all ?? '-'} MB (at most ${its.page?.peak ?? '-'}), graphics ${its.chip?.all ?? '-'} MB (at most ${its.chip?.peak ?? '-'}); Metal's store for Safari ${stored()}; programs with the number ${study?.numbered?.[0]}, without ${study?.numbered?.[1]}; of ${study?.checked} programs refused ${study?.refused}${study?.why ? `: ${study.why}` : ''}`);
     if (study?.refused && !plain) { plain = true; console.log('  A PROGRAM WAS REFUSED: from now on the texts stay as they are, and only the first visit of each site is like a new player\'s.'); }
     if (state?.says && !followed.has(name)) {
@@ -218,13 +234,19 @@ async function visit(n, { name, dir, query, page }, calm = false) { // (calm: no
   console.log(`  time in calls of 8 ms and more: ${Object.entries(study?.by ?? {}).sort((a, b) => b[1].ms - a[1].ms).slice(0, 12).map(([call, { n: times, ms, most }]) => `${call} ${times} times ${s(ms)} s, longest ${s(most)}`).join('; ')}; pictures opened by the page ${JSON.stringify(study?.bitmaps)}`);
   if (session) await wd('DELETE', session).catch(() => {});
   server?.closeAllConnections?.(); server?.close?.();
-  systemLog(since);
+  if (!inChrome) systemLog(since);
   for (const folder of [path.join(os.homedir(), 'Library/Logs/DiagnosticReports'), '/Library/Logs/DiagnosticReports']) try {
     for (const file of readdirSync(folder)) if (statSync(path.join(folder, file)).mtimeMs > began.getTime()) { console.log(`  report ${file}`); if (/WebKit|Safari|Jetsam/i.test(file)) console.log('    ' + readFileSync(path.join(folder, file), 'utf8').replace(/\s+/g, ' ').slice(0, 1200)); }
   } catch { /* (no such folder) */ }
   const longest = stands.reduce((a, b) => (b[2] > a[2] ? b : a), ['no call', 0, 0]), silent = (study?.gaps ?? state?.gaps ?? []).reduce((a, b) => (b[1] > a[1] ? b : a), [0, 0]), lost = (state?.told ?? []).filter(([kind]) => kind === 'webglcontextlost').map(([, t]) => s(t));
+  const pace = study?.pace ?? state?.pace ?? [], half = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] ?? 0;
+  console.log(`  pictures a second: ${pace.map(([t, n]) => `${n} to ${t}`).join(', ')}`);
   const change = (state?.told ?? []).find(([kind]) => kind === 'look'), after = change ? (study?.gaps ?? state?.gaps ?? []).filter(([from]) => from >= change[1] - 1500 && from < change[1] + 25000).reduce((sum, [, ms]) => sum + ms, 0) : 0;
-  const row = { n, name, wait: longest[2], silent: silent[1], after, lost: lost.length, says: Boolean(state?.says), text: `${n}. ${name}${calm ? ' (nobody looks)' : ''}: ${end}; photo gone at ${s(state?.photo ?? 0)}; ${change ? `the look changed at ${s(change[1])} (${change[2]}), ${s(change[1] - (state?.photo ?? 0))} s after the photo, then silent for ${s(after)} s in the 25 s after it` : 'the look did not change'}; built ${at('built')}, playable ${at('playable')}, full world ${at('full-world-done')}; longest wait ${s(longest[2])} s in ${longest[0]}${longest[3] ? ` (links open ${longest[3].open})` : ''}; longest silence ${s(silent[1])} s at ${s(silent[0])}; graphics lost ${lost.join(', ') || 'never'}; most: page ${peak.page} MB, graphics ${peak.chip} MB; graphics processes ${chips.size}, pages ${pages.size}` };
+  const calmFrom = ((change?.[1] ?? 0) + 20000) / 1000, later5 = change ? pace.filter(([t]) => t >= calmFrom + 5).map(([, n]) => n) : [], before5 = change ? pace.filter(([t]) => t * 1000 <= change[1] && t * 1000 > (state?.photo ?? 0) + 10000).map(([, n]) => n) : [];
+  // (Chrome's page does not wait for its graphics process: there a stop is a time without a picture.)
+  const stills = study?.still ?? state?.still ?? [], noPicture = change ? stills.filter(([from, ms]) => from + ms >= change[1] && from < change[1] + 25000).reduce((most, [, ms]) => Math.max(most, ms), 0) : 0;
+  console.log(`  times without a picture, 1 s and more: ${stills.filter(([, ms]) => ms >= 1000).map(([from, ms]) => `${s(ms)} at ${s(from)}`).join(', ').slice(0, 900) || 'none'}`);
+  const row = { n, name, noPicture, before: half(before5), pace: later5.length > 4 ? half(later5) : 0, wait: longest[2], silent: silent[1], after, lost: lost.length, says: Boolean(state?.says), text: `${n}. ${name}${calm ? ' (nobody looks)' : ''}: ${end}; photo gone at ${s(state?.photo ?? 0)}; ${change ? `the look changed at ${s(change[1])} (${change[2]}), ${s(change[1] - (state?.photo ?? 0))} s after the photo, then silent for ${s(after)} s in the 25 s after it, longest time without a picture ${s(noPicture)} s` : 'the look did not change'}; built ${at('built')}, playable ${at('playable')}, full world ${at('full-world-done')}; longest wait ${s(longest[2])} s in ${longest[0]}${longest[3] ? ` (links open ${longest[3].open})` : ''}; longest silence ${s(silent[1])} s at ${s(silent[0])}; graphics lost ${lost.join(', ') || 'never'}; pictures a second before the change ${half(before5)}, from 20 s after it on ${later5.length > 4 ? half(later5) : '-'}; most: page ${peak.page} MB, graphics ${peak.chip} MB; graphics processes ${chips.size}, pages ${pages.size}` };
   console.log('  ' + row.text);
   return row;
 }
@@ -232,7 +254,7 @@ async function visit(n, { name, dir, query, page }, calm = false) { // (calm: no
 const followed = new Set();
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   if (!process.env.GITHUB_ACTIONS) { console.error('Only on a hosted machine: this ends Safari.'); process.exit(1); }
-  const sites = process.argv.slice(2).map((text) => { const [, name, dir, query] = /^([^=]+)=([^?]+)(\?.*)?$/.exec(text), [folder, part = 'whole'] = dir.split('#'); return { name, dir: folder, part, query: query ?? '' }; });
+  const sites = process.argv.slice(2).map((text) => { const [, name, dir, query] = /^([^=]+)=([^?]+)(\?.*)?$/.exec(text), [folder, its = 'whole'] = dir.split('#'), [part, browser = 'safari'] = its.split('@'); return { name, dir: folder, part, browser, query: query ?? '' }; });
   // The page's own part goes in front of all scripts of each site.
   const part = readFileSync(new URL('./safari-waits-page.js', import.meta.url), 'utf8');
   for (const site of sites) {
@@ -253,6 +275,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   for (let n = 0; Date.now() - start < (MINUTES - LEAST_MIN) * 60000 || n < sites.length; n++) rows.push(await visit(n + 1, sites[n % sites.length], n >= sites.length)); // (the first round is looked at, the others are left alone)
   console.log('\n==== all visits\n' + rows.map(({ text }) => text).join('\n'));
   const middle = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] ?? 0;
-  for (const { name } of sites) { const its = rows.filter((row) => row.name === name); console.log(`${name}: ${its.length} visits, graphics lost in ${its.filter(({ lost }) => lost).length}, the player saw words in ${its.filter(({ says }) => says).length}; silent after the change of the look: middle ${s(middle(its.map(({ after }) => after)))} s, most ${s(Math.max(0, ...its.map(({ after }) => after)))} s; longest wait in one call: middle ${s(middle(its.map(({ wait }) => wait)))} s, most ${s(Math.max(0, ...its.map(({ wait }) => wait)))} s; longest silence: middle ${s(middle(its.map(({ silent }) => silent)))} s, most ${s(Math.max(0, ...its.map(({ silent }) => silent)))} s`); }
-  driver?.kill(); process.exit(0);
+  for (const name of new Set(sites.map((site) => site.name))) { const its = rows.filter((row) => row.name === name); console.log(`${name}: ${its.length} visits, graphics lost in ${its.filter(({ lost }) => lost).length}, the player saw words in ${its.filter(({ says }) => says).length}; pictures a second before the change ${middle(its.map(({ before }) => before).filter(Boolean))}, after it ${middle(its.map(({ pace }) => pace).filter(Boolean))}; longest time without a picture in the 25 s after the change: middle ${s(middle(its.map(({ noPicture }) => noPicture)))} s, most ${s(Math.max(0, ...its.map(({ noPicture }) => noPicture)))} s; silent after the change of the look: middle ${s(middle(its.map(({ after }) => after)))} s, most ${s(Math.max(0, ...its.map(({ after }) => after)))} s; longest wait in one call: middle ${s(middle(its.map(({ wait }) => wait)))} s, most ${s(Math.max(0, ...its.map(({ wait }) => wait)))} s; longest silence: middle ${s(middle(its.map(({ silent }) => silent)))} s, most ${s(Math.max(0, ...its.map(({ silent }) => silent)))} s`); }
+  driver?.kill(); chrome?.driver?.kill(); process.exit(0);
 }

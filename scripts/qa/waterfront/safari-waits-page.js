@@ -143,6 +143,10 @@
     new BroadcastChannel('__study').onmessage = ({ data: { still, ...sum } }) => { Object.assign(study.worker, sum); if (still && study.worker.still.length < 40) study.worker.still.push([Math.round(still[0] - performance.timeOrigin), still[1]]); };
   }
   let last = now();
+  // How many pictures a second, in pieces of five seconds: [the second of the page, pictures a second].
+  const next = globalThis.requestAnimationFrame?.bind(globalThis); let beats = 0, from5 = now(), shownAt = from5; study.pace = []; study.still = [];
+  const beat = () => { beats++; const t = now(); if (t - shownAt >= 500 && study.still.length < 300) study.still.push([Math.round(shownAt), Math.round(t - shownAt)]); shownAt = t; if (t - from5 >= 5000) { study.pace.push([Math.round(t / 1000), Math.round(beats * 10000 / (t - from5)) / 10]); beats = 0; from5 = t; } next(beat); };
+  next?.(beat);
   setInterval(() => { const t = now(); if (!study.shown && document.body?.classList.contains('city-shown')) study.shown = Math.round(t); if (t - last >= LONG_MS && study.gaps.length < 200) study.gaps.push([Math.round(last), Math.round(t - last)]); last = t; study.sent = sent; study.open = open.size; }, 50);
   for (const kind of ['webglcontextlost', 'webglcontextrestored', 'contextlost']) addEventListener(kind, (event) => study.told.push([kind, Math.round(now()), event.target?.parentElement?.id || event.target?.id || '', event.statusMessage || '', where().mark]), true);
   addEventListener('error', (event) => { if (study.told.length < 40) study.told.push(['error', Math.round(now()), String(event.message).slice(0, 120)]); });
