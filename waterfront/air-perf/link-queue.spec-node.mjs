@@ -66,6 +66,19 @@ test('with `inTurn` what the photo waits for only goes before the others: no mor
   assert.deepEqual(links(calls), ['d', 'c', 'b']);
 });
 
+test('with `inTurn` only the row asks: one that the browser has waits until then, and what is linked is told before more is sent', () => {
+  const told = [], { calls, all, queue, linked } = stage({ inTurn: true, linked: (p) => told.push(`${p.program.name} after ${links(calls).length}`) });
+  queue.begin();
+  const [a, b, c] = all('a', 'b', 'c');
+  queue.frame(true, 2);
+  linked.add('a').add('b');
+  assert.deepEqual([a, b, c].map(queue.waits), [true, true, true]);
+  queue.frame(true, 2);
+  assert.deepEqual(told, ['a after 2', 'b after 2']);
+  assert.deepEqual([a, b, c].map(queue.waits), [false, false, true]);
+  assert.deepEqual(links(calls), ['a', 'b', 'c']);
+});
+
 test('a frame may leave out what nobody has asked for', () => {
   const { calls, all, queue } = stage();
   queue.begin();
