@@ -25,6 +25,8 @@ const CHIPS = Object.freeze({
   brake: { label: 'Brake', pad: () => row('brake').hint.pad, keys: () => row('brake').hint.keys },
   drift: { label: 'Drift', pad: () => row('drift').hint.pad, keys: () => row('drift').hint.keys },
   boost: { label: 'Boost' },
+  // (the calm ride, issue 911: its screen hides the Cancel pickup button, so the bar keeps the way out, main.js hailButton)
+  cancel: { label: 'Cancel', pad: () => 'X', keys: () => 'E' },
   rocket: { label: 'Rocket' },
   door: { label: 'Get out', keys: () => 'F' },
   'gear-up': { label: 'Harder' },
@@ -57,7 +59,7 @@ function chip(name) {
  * race (a race is on or about to start: no Get out), canLeave (the race lets him out now: to take Dax's car), rockets (this race's rockets are armed), gun (a gun is out), reloads (that gun reloads), trainer (a trainer's pedals are the gas), gears (the D-pad is the
  * trainer's gears now), resetShown (the reset prompt shows: D-pad ↑ resets then, so no gears), rolling (on foot while the car he jumped out of
  * still rolls faster than he can hop back in: no Get in), held (the car is held standing until the player steers: that line in
- * place of the gas), gunLine (what the gun's own line says, '' when none), list (the list after a race is up) }.
+ * place of the gas), cancel (a calm ride is on: E or X cancels it), gunLine (what the gun's own line says, '' when none), list (the list after a race is up) }.
  */
 export function barNames(s) {
   if (!s?.show) return [];
@@ -73,6 +75,7 @@ export function barNames(s) {
     if (s.gun) out.push('gun-shoot-car', ...(s.reloads ? ['gun-reload'] : []), 'gun-away');
     if (s.gears && !s.gun && !s.resetShown) out.push('gear-up', 'gear-down');
     if (!s.race || s.canLeave) out.push('door');
+    if (s.cancel) out.push('cancel');
   }
   return out.filter((n) => !(GUN_LINE[n] && GUN_LINE[n].test(s.gunLine ?? '')));
 }

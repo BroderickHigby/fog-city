@@ -104,3 +104,8 @@ test('a car held standing (Hawk Hill "Back to the city"): "Steer to start drivin
   assert.equal(text(barChips({ ...drive, trainer: true, held: false }, 'pad')), 'Pedal to go · LT Brake · RB Drift · A Boost · Y Get out');
   assert.equal(text(barChips({ ...drive, held: false }, 'keys')), 'W Gas · S Brake · Space Drift · Shift Boost · F Get out');
 });
+
+test('the calm ride (issue 911): its screen hides the Cancel pickup button, so the bar names the way out, E or X', () => {
+  assert.equal(text(barChips({ ...drive, cancel: true }, 'keys')), 'W Gas · S Brake · Space Drift · Shift Boost · F Get out · E Cancel');
+  assert.equal(text(barChips({ ...drive, trainer: true, cancel: true }, 'pad')), 'Pedal to go · LT Brake · RB Drift · A Boost · Y Get out · X Cancel');
+});
