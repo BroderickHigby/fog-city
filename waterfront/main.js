@@ -1408,10 +1408,10 @@ async function start() {
     const near = (p) => Math.abs(p.x - point.x) < 20 && Math.abs(p.z - point.z) < 20;
     return [...(crossings?.people ?? []).filter((p) => near(p) && notRobot(p)), ...(promenade?.state.people ?? []).filter((p) => near(p) && notRobot(p)), ...(neighborhoodWalkers?.nearby(point) ?? []).filter((p) => p.person && notRobot(p)), ...(walking.player && near(walking.player) ? [walking.player] : [])];
   }
-  /** Everyone on foot within 14 m of a point: the crowd of the sidewalks and those who cross the street too. */
+  /** Everyone on foot within 14 m of a point: the crowd of the sidewalks and those who cross the street too, the parks' and the Wharf's, and the fare's rider at the curb. */
   function everyoneBy(point) {
-    const near = (p) => Math.abs(p.x - point.x) < 14 && Math.abs(p.z - point.z) < 14 && notRobot(p);
-    return [...nearbyObjects(point).filter((o) => o.person), ...[promenade?.state.people, guests, runClub.people?.(), window.__parkLife?.membersNear?.(point.x, point.z, 20)].flatMap((some) => (some ?? []).filter(near))];
+    const near = (p) => Math.abs(p.x - point.x) < 14 && Math.abs(p.z - point.z) < 14 && notRobot(p), { people, others = runClub.people?.(), passenger } = promenade?.state ?? {};
+    return [...nearbyObjects(point).filter((o) => o.person), ...[people, guests, others, passenger?.visible ? [passenger] : null, window.__parkLife?.membersNear?.(point.x, point.z, 20)].flatMap((some) => (some ?? []).filter(near))];
   }
   // Cars taken from traffic and left where the player got out (waterfront/any-car): each is drawn
   // by its own driven view and is a fixed obstacle until the player drives it again.

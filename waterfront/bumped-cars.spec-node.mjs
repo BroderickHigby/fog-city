@@ -10,21 +10,23 @@ import { createTraffic } from './traffic.mjs';
 const read = (f) => fs.readFileSync(new URL('../public/tiles/sf/' + f, import.meta.url)), file = (n) => JSON.parse(read(n + '.json'));
 const main = fs.readFileSync(new URL('./main.js', import.meta.url), 'utf8');
 
-test('the game tells the traffic about everybody on foot: who crosses the street and the crowd of the sidewalks too', () => {
+test('the game tells the traffic about everybody on foot: who crosses the street, the crowds and the rider at the curb too', () => {
   const everyone = main.match(/ {2}function everyoneBy\(point\) \{\n[\s\S]*?\n {2}\}\n/)?.[0], near = main.match(/const peopleNear = [^\n]*/)?.[0];
   assert.ok(near && /traffic\.update\(contacts, car, simTick, movingPeople, \[\], peopleNear/.test(main), 'the list that the traffic gets');
   // (the game's own lines, with lists of this test)
-  const at = (id, x) => ({ id, x, z: 2 });
+  const at = (id, x) => ({ id, x, z: 2 }), rider = { ...at('the rider at the curb', 10), visible: true };
   const lists = {
     nearbyObjects: () => [{ id: 'a small group', x: 1, z: 1, r: .3, person: true }, { id: 'a post', x: 2, z: 2, r: .2 }],
-    promenade: { state: { people: [at('the crowd', 3), at('far away', 30), at('a robot now', 4)] } },
+    promenade: { state: { people: [at('the crowd', 3), at('far away', 30), at('a robot now', 4)], others: [at('a runner', 6), at('the Wharf', 9)], passenger: rider } },
     guests: [at('crosses the street', 5)], runClub: { people: () => [at('a runner', 6)] },
     window: { __parkLife: { membersNear: () => [at('a park', 7)] } },
     notRobot: (p) => p.id !== 'a robot now', walking: { player: { x: 8, z: 2 } },
   };
-  const list = new Function(...Object.keys(lists), `${everyone ?? ''}\n${near}\nreturn peopleNear;`)(...Object.values(lists))({ x: 0, z: 0 });
-  assert.deepEqual(list.map((p) => p.x).sort((a, b) => a - b), [1, 3, 5, 6, 7, 8]);
-  assert.ok(list.every((p) => p.person === true && p.r > .2), 'each one as a circle that a car stops for');
+  const here = () => new Function(...Object.keys(lists), `${everyone ?? ''}\n${near}\nreturn peopleNear;`)(...Object.values(lists))({ x: 0, z: 0 }), places = () => here().map((p) => p.x).sort((a, b) => a - b);
+  assert.deepEqual(places(), [1, 3, 5, 6, 7, 8, 9, 10]);
+  assert.ok(here().every((p) => p.person === true && p.r > .2), 'each one as a circle that a car stops for');
+  rider.visible = false; assert.deepEqual(places(), [1, 3, 5, 6, 7, 8, 9], 'a rider who sits in the car is not on the street');
+  lists.promenade = null; assert.deepEqual(places(), [1, 5, 6, 7, 8], 'without the crowd of the sidewalks the run club is still there');
 });
 
 test('a car that was hit rolls on, but not into whoever crosses before it', () => {
