@@ -27,7 +27,7 @@ const places = [
   ['marine-drive/west-bluff.js', 'westBluffSteps', (steps, scene) => steps(scene, ground)],
   ['street-fixes/great-highway-view.js', 'greatHighwaySteps', (steps, scene) => steps(scene, world, { quality })],
   ['highway/view.js', 'highwaySteps', (steps, scene) => steps(scene, world, { asphalt: new T.MeshStandardMaterial(), shadows, low: false })],
-  ['harbor/index.js', 'harborSteps', (steps, scene) => steps(scene, { world, ground, roads, waterY, quality })],
+  ['harbor/index.js', 'harborSteps', (steps, scene) => steps(scene, { waterY, quality })],
 ];
 
 /** What stands in the scene: every shape, where it stands, and its picture's name. */
