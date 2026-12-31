@@ -101,7 +101,8 @@ import { createAnimals, DOG_VIEW, PIGEON_VIEW, ANIMALS, ANIMAL_ROW } from './ani
 import { createBoats, BOAT_KINDS, BOAT_ROW, BOATS_VIEW, DOCKED_LANE } from './boats.mjs';
 import { createAirTaxis, AIR_TAXI_ROW, AIR_TAXIS_VIEW } from './air-taxis.mjs';
 import { createSliceArt, ART_LEVELS, ART_REACH_M, LOOP_REACH } from './public-art.mjs';
-import { createSouthContacts, stallContacts, STALLS } from './south-contacts.mjs';
+import { createSouthContacts } from './south-contacts.mjs';
+import { stallSource, ferryStallContacts } from '../../waterfront/promenade/ferry-stalls.js';
 import { createPlaceContacts } from './place-contacts.mjs';
 import { createPresidioSite, curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
 import { createRunClub } from './run-club.mjs';
@@ -147,7 +148,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 74;
+export const CORE_VERSION = 75;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -627,7 +628,7 @@ export const PEOPLE_ROW = Object.freeze(['index', 'tier', 'clip', 'speed', 'x', 
 export { DOG_VIEW, PIGEON_VIEW, ANIMALS, ANIMAL_ROW };
 export { NEAR_VIEW, NEAR_ROW, NEAR_PLAY };
 export { BOAT_KINDS, BOAT_ROW, BOATS_VIEW, DOCKED_LANE, AIR_TAXI_ROW, AIR_TAXIS_VIEW };
-export { ART_LEVELS, ART_REACH_M, LOOP_REACH, STALLS };
+export { ART_LEVELS, ART_REACH_M, LOOP_REACH };
 export { CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS };
 /**
  * The eye the bay's boats and the air taxis are posed for (boats.js grows a far sloop or launch by
@@ -982,6 +983,12 @@ export function createDriveCore(source, options = {}) {
   if (places) { const bluff = places.deckAt ?? places.westBluff?.deckAt; if (bluff) bluffDeck = (x, z) => bluff(x, z) ?? null; }
   // (roadside.js, created after the kit in main.js: its cones, the third source of the knockables)
   if (cones.length) knocks.add({ near: (point, reach) => cones.filter((c) => Math.abs(c.x - point.x) < reach + 1 && Math.abs(c.z - point.z) < reach + 1) });
+  // (the Ferry Plaza market's stalls, the next source: promenade/view.js `ferryStalls(tents,surface,knocks)` adds the game's
+  // stallSource as the promenade's crowd is made, after the roadside. A car takes a stall apart: its canopy, its table with the
+  // trays on it, and the crates beside it, each a thing of its own. `stalls` while the drive has the people's tents and the
+  // crowd's surface they stand on (standMarket), and `stallItems` every part of them, by key; else none.)
+  let stalls = null, stallItems = [];
+  if (!harness) knocks.add({ near: (point, reach) => (stalls ? stalls.near(point, reach) : []) });
   // (the wharf's Jefferson Street stands, the last source: wharf/index.js, a place main.js's start queue builds after its own)
   jefferson?.loosen(knocks);
   // The kerb-parked cars: the game's createParked on the slice's streets, less the few the slice
@@ -1004,9 +1011,17 @@ export function createDriveCore(source, options = {}) {
   };
   const south = harness ? null : context?.southContacts !== undefined ? context.southContacts : context?.roads ? null : slice.southContacts ? createSouthContacts(slice.southContacts, { topple: southFall }) : null;
   // The Ferry Plaza market's tents (promenade/crowd.mjs, as the people record has the crowd the game
-  // made): their tables' fronts are solid (south-contacts.mjs stallContacts). None without people.
+  // made): their stalls are the knocks' (standMarket), their tables' fronts the car's contacts until it
+  // strikes them (ferry-stalls.js ferryStallContacts). None without people.
   let tents = [];
   const tentsOf = (given) => (given ? given.fresh([]).tents ?? [] : []).map(({ x, z, heading }) => Object.freeze({ x, z, heading }));
+  /** The market's stalls over the tents, standing on the crowd's surface `surfaceAt(x, z, base)` (promenade/places.mjs makeSurface): view.js's. */
+  function standMarket(surfaceAt) {
+    stalls = !harness && tents.length && surfaceAt ? stallSource(tents, surfaceAt) : null;
+    const byKey = new Map();
+    if (stalls) for (const t of tents) for (const item of stalls.near(t, 0)) for (const it of [item, ...(item.parts ?? [])]) byKey.set(it.key, it);
+    stallItems = [...byKey.values()];
+  }
   function parkedFleet(record) {
     // (parked-share.mjs: the city's level of parked cars when the slice was made; none today)
     const level = record.level ?? 1;
@@ -1159,6 +1174,7 @@ export function createDriveCore(source, options = {}) {
   let people = context?.people ?? null, crowd = null;
   // (a test's whole city may bring the game's tents with its crowd: context.people.tents)
   tents = context?.people?.tents ?? [];
+  standMarket(context?.people?.surface);
   // (populate's `race`: whether the people are on the pavements beside a race too)
   let peopleRace = true;
   // The opening race's fans (cheer: core/fans.mjs over the fans record), or null.
@@ -1325,6 +1341,7 @@ export function createDriveCore(source, options = {}) {
     people = given == null ? null : restorePeople(given, { slice, world, route, curbs, onRoad: surface.onRoad, stoneTop: crowdStoneTop, whole: Boolean(context) });
     if (people) sidewalkBacks();
     tents = tentsOf(people);
+    standMarket(people?.surface);
     peopleRace = Boolean(beside);
     if (car) reset();
     return { people: crowd?.people.length ?? 0, tracks: crowd?.tracks.length ?? 0 };
@@ -2037,7 +2054,7 @@ export function createDriveCore(source, options = {}) {
     return out;
   }
   /** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the street furniture kit, the city's places, the roadside, the south waterfront, the market's tables, the public art, the parked cars, the traffic, the streetcars, the Wharf loop's streetcars and poles, the cable cars, the kerb cars). */
-  const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(wharfCars ? wharfCars.nearby(point) : []), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];
+  const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...ferryStallContacts(tents, point, stalls ? knocks : null), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(wharfCars ? wharfCars.nearby(point) : []), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];
   // (what a rival meets on the street: the fixtures and props still standing, each solid; only the player's car knocks one over)
   const STANDING = Object.freeze({ speed: 0, lateral: 0 });
   function streetNear(point) {
@@ -2161,13 +2178,13 @@ export function createDriveCore(source, options = {}) {
    * its drawn model), tick by tick until it lies still, and again if the car strikes it where it lies.
    */
   function knockLight(contacts) {
-    if (!light.length && !runClub && !jefferson && !kit?.knockable.size && !cones.length) return;
+    if (!light.length && !runClub && !jefferson && !kit?.knockable.size && !cones.length && !stallItems.length) return;
     // (for the tests: the car as its body step left it, which the knocks take)
     options.knockTap?.(car);
     // (main.js `car = knocks.step(car, DT, contacts)`: a heavy blow joins the car's own contacts, for the springs' jolt and the crash's sound)
     car = knocks.step(car, DT, contacts);
     // (a thing is thrown from where it stood, within the car's length of the car)
-    for (const item of [...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...(jefferson ? jefferson.stands : [])]) {
+    for (const item of [...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...stallItems, ...(jefferson ? jefferson.stands : [])]) {
       const key = item.key ?? item.knock;
       if (!key || Math.abs(item.x - car.x) > CAR.halfLength + 3 || Math.abs(item.z - car.z) > CAR.halfLength + 3) continue;
       // (the turn its drawing stands at: the source's `yaw`, for the kit's things `-it.heading`)
@@ -3071,7 +3088,9 @@ export function createDriveCore(source, options = {}) {
     let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...(presidio ? presidio.nearby(car) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);
     // (main.js nearbyObjects: after the roadside the south waterfront and the market's tables, then the public art, before the parked cars)
     if (south) obstacles.push(...south.nearby(car));
-    if (!harness) obstacles.push(...stallContacts(tents, car));
+    // (ferry-stalls.js ferryStallContacts: the table fronts, each marked with its stall's table's key while the stalls are knockables,
+    // which knocks.filter leaves to the knocks; solid as the game has them with no knockables when the drive has no surface for them)
+    if (!harness) obstacles.push(...knocks.filter(ferryStallContacts(tents, car, stalls ? knocks : null)));
     if (art) obstacles.push(...art.nearby(car));
     if (fleet) obstacles.push(...fleet.nearby(car));
     if (traffic) obstacles.push(...traffic.nearby(car));
@@ -3941,6 +3960,8 @@ export function createDriveCore(source, options = {}) {
     publicArt: art,
     /** The south waterfront's circles (core/south-contacts.mjs createSouthContacts), or null; the market's tents the tables stand at. */
     southContacts: south, placeContacts: places, presidio, stallTents: () => tents,
+    /** The market stalls' parts the knocks take, by key (ferry-stalls.js stallSource's items and the tables' trays): none without the people. */
+    stallItems: () => stallItems.map(({ key, kind, x, y, z, yaw }) => ({ key, kind, x, y, z, yaw })),
     /** The game's street furniture kit near the drive (core/street-kit.mjs createStreetKit: items, knockable, nearby, near), or null. */
     streetKit: kit,
     /** The Marina run club (core/run-club.mjs createRunClub: step, nearby, people, items, visible, packed), or null. */

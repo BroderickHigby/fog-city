@@ -48,6 +48,8 @@ import { SLICE_FILE } from './export-slice.mjs';
 import { KNOCKABLE_KINDS as KIT_KNOCKED } from '../../waterfront/knockables/knocks.mjs';
 import { weightOf } from '../../waterfront/knockables/weights.mjs';
 import { CRAB_STANDS, streetPoint } from '../../waterfront/wharf-west/jefferson-site.mjs';
+import { marketGeometry } from '../../waterfront/promenade/ferry-stalls.js';
+import { PEOPLE_FILE } from './export-people.mjs';
 import { createDriveCore, FURNISHINGS } from '../core/drive-core.mjs';
 import { heldChallenges, TRIAL_REACH_SHARE } from '../core/playground.mjs';
 import { buildKit } from '../../waterfront/street-life/kit.mjs';
@@ -893,6 +895,62 @@ export function holdJeffersonStands(objects, geo) {
   return stands.map(({ F }) => F);
 }
 
+/** The Ferry Plaza market's one mesh, as promenade/view.js names it (`stall.name='promenade:market'`). */
+export const MARKET_MESH = 'promenade/promenade:market';
+/**
+ * The Ferry Plaza market's stalls in its one mesh (promenade/ferry-stalls.js marketGeometry): a car takes a stall apart,
+ * its canopy, its table and the trays on it and the crates beside it each a thing of its own, and the game draws a struck
+ * part where it lies, its corners out of the market's mesh (`drawRuns`). The game's own `runs` say whose each corner is:
+ * marketGeometry lays the stalls' parts out run by run, in an order that does not hang on where the tents stand, so it is
+ * made here again over the same tents at the world's origin, and every triangle of the page's mesh is the part whose run
+ * holds its corners. Each part's place (`foot`) is the knocks' item's, as the drive core has it over the people record's
+ * tents and the crowd's surface (drive-core.mjs `stallItems`, stallSource): every corner of the page's mesh must stand
+ * where the tent's place, turn and that surface put marketGeometry's (to a millimetre). Throws otherwise, or if a part has
+ * no triangle, or a triangle's corners lie in two parts.
+ */
+export function holdMarketParts(objects, geo, core) {
+  const o = objects.find((x) => !x.instanced && x.path === MARKET_MESH);
+  if (!o || !core) return [];
+  const tents = core.stallTents(), items = new Map(core.stallItems().map((it) => [it.key, it]));
+  if (!tents.length || !items.size) throw new Error(`the page draws ${MARKET_MESH}, but the drive has no stalls: is the people record this slice's?`);
+  const runs = [];
+  const local = marketGeometry(tents.map(() => ({ x: 0, z: 0, heading: 0 })), () => 0, runs).attributes.position;
+  const g = geo(o.geometry), m = o.instances[0].m, p = g.position, ix = g.index;
+  if (g.count !== local.count) throw new Error(`${MARKET_MESH}: the page's mesh has ${g.count} corners, marketGeometry over its ${tents.length} tents ${local.count}`);
+  // (each run's tent: its key is stall:<tent>:<part>; the tent's table stands on the crowd's surface at the tent, its base)
+  const tentOf = (run) => Number(run.key.split(':')[1]);
+  let worst = 0;
+  for (const run of runs) {
+    const i = tentOf(run), t = tents[i], c = Math.cos(t.heading), s = Math.sin(t.heading);
+    if (!items.has(run.key)) throw new Error(`the drive's stalls have no ${run.key}`);
+    const base = items.get(`stall:${i}:table`).y;
+    for (let v = run.start; v < run.start + run.count; v++) {
+      const lx = local.getX(v), ly = local.getY(v), lz = local.getZ(v), k = v * 3;
+      const wx = m[0] * p[k] + m[4] * p[k + 1] + m[8] * p[k + 2] + m[12], wy = m[1] * p[k] + m[5] * p[k + 1] + m[9] * p[k + 2] + m[13], wz = m[2] * p[k] + m[6] * p[k + 1] + m[10] * p[k + 2] + m[14];
+      worst = Math.max(worst, Math.abs(wx - (t.x + lx * c - lz * s)), Math.abs(wy - (base + ly)), Math.abs(wz - (t.z + lx * s + lz * c)));
+    }
+  }
+  if (worst > 1e-3) throw new Error(`${MARKET_MESH}: a corner stands ${worst.toFixed(4)} m off where marketGeometry puts it over the drive's tents`);
+  const parts = new Map();
+  for (const run of runs) {
+    const it = items.get(run.key);
+    parts.set(run.key, { F: { id: run.key, foot: [it.x, it.y, it.z], furnishing: 'market', kind: it.kind, yaw: it.yaw, drawn: true, slot: 0, triangles: 0 }, run });
+  }
+  const starts = runs.map((r) => r.start);
+  const runAt = (v) => { let lo = 0, hi = runs.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= v) lo = mid; else hi = mid - 1; } const r = runs[lo]; return v >= r.start && v < r.start + r.count ? r : null; };
+  o.triangleProps = new Array(Math.floor(ix.length / 3)).fill(null);
+  const owned = new Set();
+  for (let t = 0; t + 2 < ix.length; t += 3) {
+    const r = runAt(ix[t]);
+    if (!r) continue;
+    if (runAt(ix[t + 1]) !== r || runAt(ix[t + 2]) !== r) throw new Error(`a triangle of ${MARKET_MESH} has corners in two stall parts`);
+    o.triangleProps[t / 3] = parts.get(r.key).F;
+    owned.add(r.key);
+  }
+  for (const key of parts.keys()) if (!owned.has(key)) throw new Error(`no triangle of ${MARKET_MESH} is ${key}'s`);
+  return [...parts.values()].map(({ F }) => F);
+}
+
 /** { key: [instances, triangles] }, the most triangles first. */
 const byTriangles = (map) => Object.fromEntries([...map.entries()].sort((a, b) => b[1].triangles - a[1].triangles || (a[0] < b[0] ? -1 : 1)).map(([k, c]) => [k, [c.instances, c.triangles]]));
 
@@ -948,7 +1006,7 @@ export function twinned(g, start = 0, count = g.index.length) {
   return out;
 }
 
-export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor = corridor, nearChunk = null, nearBand = null, ways = [], props = [], onCourse = null, kerbAway = null, trailSurface = null, looks = null, kit = null } = {}) {
+export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor = corridor, nearChunk = null, nearBand = null, ways = [], props = [], onCourse = null, kerbAway = null, trailSurface = null, looks = null, kit = null, market = null } = {}) {
   const geometries = new Map(), materials = new Map(), textures = new Map();
   const objects = [];
   for (const c of captures) {
@@ -1237,6 +1295,10 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
   // (Jefferson Street's crab stands: a car knocks them loose, core/jefferson.mjs, and the game draws a struck one where it lies,
   // its triangles out of the street's mesh, jefferson.js moveStands; each is a thing to lift out, named by its knock key)
   for (const F of holdJeffersonStands(objects, geo)) furnished.set('jefferson|' + F.id, F);
+  // (the Ferry Plaza market's stalls: a car takes one apart, ferry-stalls.js stallSource among the knocks, and the game draws each
+  // struck part where it lies, its corners out of the market's mesh; each part is a thing to lift out, named by its knock key.
+  // `market`: a drive core over the people record, whose stalls are the knocks' items)
+  for (const F of holdMarketParts(objects, geo, market)) furnished.set('market|' + F.id, F);
   const furnishings = [...furnished.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
   furnishings.forEach((F, i) => { if (i && furnishings[i - 1].id === F.id) throw new Error(`two furnishings named ${F.id}`); });
   // ---- The game's street life (KIT_MATERIAL): its kerb cars within reach of the road, each a
@@ -1730,6 +1792,8 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     kit: of('kit').map((F) => ({ ...at(F), kind: F.kind, yaw: round6(F.yaw) })),
     // (Jefferson Street's crab stands, named by their knock keys: the drive core has them from the game's own site module)
     jefferson: of('jefferson').map((F) => ({ ...at(F), kind: F.kind, yaw: round6(F.yaw), triangles: F.triangles })),
+    // (the Ferry Plaza market's stall parts, named by their knock keys: the drive core has them from the game's stallSource)
+    market: of('market').map((F) => ({ ...at(F), kind: F.kind, yaw: round6(F.yaw), triangles: F.triangles })),
     triangles: furnishings.reduce((n, F) => n + (F.furnishing === 'stones' ? 0 : F.triangles), 0),
   };
   // What the drive core is told of the kerbs (drive-core.mjs furnish): the game's record of each
@@ -2337,6 +2401,9 @@ export async function captureScenery(id = 'embarcadero', options = {}) {
   // (the kerb cars the game keeps off their kerbs on every drive, main.js clearKerbCars([]) as the page loads: the
   // drive's own answer on a new drive, from the slice's `kerbClear`)
   const free = createDriveCore(slice), kerbAway = (point) => free.keptOut(point);
+  // (the market's stalls the knocks take apart: the drive's own, over the people record's tents and the crowd's surface)
+  const market = createDriveCore(slice);
+  market.populate(readFileSync(PEOPLE_FILE(id), 'utf8'));
   // (which kerb cars the opening race keeps off its street: the game's own answer, from a race at its grid)
   let onCourse = null;
   if (slice.race) {
@@ -2349,7 +2416,7 @@ export async function captureScenery(id = 'embarcadero', options = {}) {
   const sections = trailSections(trailSurface.rows, await gameTrail());
   // (the game's shader looks: on the pictures of the materials with a colour fit, as tints on the rest)
   const looks = readLooks(id), pictured = await lookPictures(captures, lookFits(looks), { log: options.log ?? console.log });
-  return { sections, slice, pictures: pictured.pictures, baked: bake(pictured.captures, { looks: lookTints(looks), corridor: corridorOf(core, slice), treeCorridor: corridorOf(core, slice, FAR_TREES_M), nearChunk: corridorOf(core, slice, REACH_M + CHUNK_M), nearBand: corridorOf(core, slice, NEAR_TREE_BAND_M), ways: wayPoints(core, slice), props, onCourse, kerbAway, trailSurface, kit: slice.kit }), hiddenBuildings, seconds };
+  return { sections, slice, pictures: pictured.pictures, baked: bake(pictured.captures, { looks: lookTints(looks), corridor: corridorOf(core, slice), treeCorridor: corridorOf(core, slice, FAR_TREES_M), nearChunk: corridorOf(core, slice, REACH_M + CHUNK_M), nearBand: corridorOf(core, slice, NEAR_TREE_BAND_M), ways: wayPoints(core, slice), props, onCourse, kerbAway, trailSurface, kit: slice.kit, market }), hiddenBuildings, seconds };
 }
 
 /**

@@ -1,14 +1,14 @@
 // What the cab meets by the Ferry Building off the road: the south waterfront's lamp posts,
 // benches, pier bollards and railings (waterfront/south-waterfront/index.js nearby, impact,
-// resetLamps) and the Ferry Plaza market's tables (promenade/ferry-stalls.js ferryStallContacts).
-// The core's (core/south-contacts.mjs, over the slice's `southContacts` and the people record's
-// tents) is held to the game's own modules, run in Node on the whole city as main.js makes them.
+// resetLamps). The core's (core/south-contacts.mjs, over the slice's `southContacts`) is held to the
+// game's own modules, run in Node on the whole city as main.js makes them. The Ferry Plaza market's
+// stalls, which the core takes from the game's own ferry-stalls.js: market.spec-node.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { createDriveCore, STALLS } from '../core/drive-core.mjs';
-import { createSouthContacts, stallContacts } from '../core/south-contacts.mjs';
+import { createDriveCore } from '../core/drive-core.mjs';
+import { createSouthContacts } from '../core/south-contacts.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
 import { PEOPLE_FILE } from '../tools/export-people.mjs';
@@ -17,7 +17,6 @@ import { PROP_SPECS } from '../../src/sim/props.ts';
 import { CAR } from '../../src/sim/car.ts';
 import { loadWorld } from '../../waterfront/world.mjs';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
-import { ferryStallContacts } from '../../waterfront/promenade/ferry-stalls.js';
 
 const root = new URL('../../', import.meta.url);
 const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
@@ -68,45 +67,6 @@ test('what the cab and the race\'s cars meet of the south waterfront is what the
   }
   console.log(`south waterfront: ${asked} places asked, ${met} near its circles`);
   assert.ok(met > 10000);
-});
-
-test('the market\'s tables are where the game\'s crowd put its tents, and stop the cab as the game\'s do', () => {
-  const core = createDriveCore(sliceText);
-  assert.deepEqual(core.stallTents(), [], 'no tents without the people record');
-  core.populate(peopleText);
-  const tents = core.stallTents();
-  assert.equal(tents.length, 12);
-  assert.deepEqual(STALLS, { reach: 10, tableZ: -0.85, across: [-0.88, -0.44, 0, 0.44, 0.88], r: 0.39 });
-  let asked = 0, met = 0;
-  for (const t of tents) for (let dx = -12; dx <= 12; dx += 0.5) for (let dz = -12; dz <= 12; dz += 0.5) {
-    const p = { x: t.x + dx, z: t.z + dz };
-    const want = ferryStallContacts(tents, p);
-    assert.deepEqual(stallContacts(tents, p), want);
-    asked++;
-    if (want.length) met++;
-  }
-  assert.ok(met > 20000, `${met} of ${asked} places by a table`);
-  // The cab driven at a table's front from 9 m stops with its nose at the table's circle; with no
-  // people record (no tents) it drives on through.
-  const run = (people, tent) => {
-    const c = createDriveCore(sliceText);
-    c.populate(people);
-    const cs = Math.cos(tent.heading), sn = Math.sin(tent.heading);
-    const front = { x: tent.x - STALLS.tableZ * sn, z: tent.z + STALLS.tableZ * cs };
-    // (in front of the table: along the tent's own -z, the way its open side faces)
-    const start = { x: front.x + 9 * sn, z: front.z - 9 * cs, heading: Math.atan2(-sn, -cs) };
-    c.placeCar({ ...start, y: c.ground(start.x, start.z), speed: 0 });
-    const fx = Math.sin(start.heading), fz = -Math.cos(start.heading);
-    const events = [];
-    for (let i = 0; i < 300; i++) { c.step({ throttle: 0.25, steer: 0 }); events.push(...c.takeEvents()); }
-    return { along: (c.car.x - start.x) * fx + (c.car.z - start.z) * fz, hits: events.filter((e) => e.type === 'hit').length };
-  };
-  for (const i of [0, 6, 7, 11]) {
-    const held = run(peopleText, tents[i]), through = run(null, tents[i]);
-    assert.ok(Math.abs(held.along + CAR.halfLength - (9 - STALLS.r)) < 0.05, `tent ${i}: the nose at the table's circle (${(held.along + CAR.halfLength).toFixed(3)} m on)`);
-    assert.ok(held.hits >= 1, 'the cab struck it');
-    assert.ok(through.along > 12, `tent ${i}: without the market it drives on (${through.along.toFixed(2)} m)`);
-  }
 });
 
 test('a lamp post of the south waterfront stops a slow car and goes over under a fast one, named by the piece the scenery draws', () => {

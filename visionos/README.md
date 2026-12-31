@@ -1466,7 +1466,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
   to a race tick. `-publicArt NO` leaves the models out (the cab still meets them). The street
   scenery capture leaves the art out (`EXCLUDE_TOP` `public-art`): it had held each piece as its
   stations saw it, near and far forms both, drawn over these.
-- **The south waterfront's posts, benches and railings, and the market's tables.** Off the road
+- **The south waterfront's posts, benches and railings, and the market's table fronts.** Off the road
   by the Ferry Building the web game's south waterfront (`waterfront/south-waterfront`) stands
   lamp posts, benches, pier bollards and railings on its decks and promenade strips, each a
   circle the cab meets (`index.js nearby`, binned in 16 m cells under the module's own hash of a
@@ -1479,11 +1479,13 @@ Only rendering, head tracking, comfort and native input live in Swift.
   them stand on decks 1 to 3 m over the water the cab does not climb onto; the few at kerb
   height are on the promenade by the ferry plaza. The four posts the street scenery draws within
   its reach are lifted out and fall as the roadside's do (the capture names them `south`, and the
-  core names a fall by the drawn piece). The Ferry Plaza farmers' market's tables
-  (`promenade/ferry-stalls.js ferryStallContacts`: only the table fronts are solid, five 0.39 m
-  circles a table) stand at the twelve tents the game's promenade crowd sets out, which the core
-  reads from the people record; they are 14 m off the line just past the start, on the plaza
-  the cab can drive onto, and the cab driven at one stops with its nose at the table. Both come
+  core names a fall by the drawn piece). The Ferry Plaza farmers' market's table fronts
+  (`promenade/ferry-stalls.js ferryStallContacts`, five 0.39 m circles a table) stand at the
+  twelve tents the game's promenade crowd sets out, which the core reads from the people record;
+  they are 14 m off the line just past the start, on the plaza the cab can drive onto. The cab
+  takes a stall apart (next entry but one: each front is marked with its table's knock key, which
+  `knocks.filter` leaves to the knocks); the race's cars meet the fronts of a table still standing
+  as solid circles. Both come
   in `main.js nearbyObjects`'s order, after the roadside and before the public art, for the cab
   and for the race's cars (which meet a post standing, as they meet the roadside's).
 - **The city's own places along the drive** (Dec 30, CORE_VERSION 62). Today's web game asks nine places of its
@@ -1751,6 +1753,23 @@ Only rendering, head tracking, comfort and native input live in Swift.
   and that count, so for the first bin of a drive it draws 56 of each shape at the world's origin
   (under the Ferry Building) and none of the pieces until the knocks change again; and it keeps a
   piece that stops at the pose of the tick before. The headset draws each piece where its body lies.
+- **The market's stalls come apart** (CORE_VERSION 75). Since Dec 24 a car in the web game takes a
+  Ferry Plaza market stall apart: its canopy, its table, the five produce trays on the table and
+  the four or six crates beside it are each a thing of the knocks (`promenade/ferry-stalls.js`
+  `stallSource`, added by the promenade's view after the roadside's cones; a tray comes off when
+  its table is struck), and the game draws each struck part where its body lies, its corners
+  taken out of the market's one mesh (`ferryStalls`, `createPieceView`). The core takes the stalls
+  from the game's own module, over the people record's twelve tents and the crowd's surface they
+  stand on (144 parts), adds them to its knocks in that order, and tells each struck part as a
+  "knock" event, as it tells the street furniture's. The street capture holds each part's
+  triangles apart in the market's mesh under its knock key, by the game's own runs of
+  `marketGeometry`, checking every corner within a millimetre of where the core stands the part
+  (`holdMarketParts`), so the app lifts a struck part out and moves it as it does a knocked bench.
+  `market.spec-node.mjs` holds the core's parts and the pack's to `stallSource`, and drives the cab
+  at a stall beside the game's own knocks with that source: struck on tick 112, its eleven parts
+  are told 1,642 times on the way, each drawn as the game draws it, until all lie still on tick
+  365, the cab 21 m on through the stall rather than held at its table; a new drive stands it
+  again.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -2742,17 +2761,23 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     (and the game's) every second of an assisted minute and the game's matrix of each piece for the
     kit's `PublicArtTests` (and its JavaScriptCore replay). The drift guard pins the lines of
     `index.js`, `loop-gallery.js` and `main.js` the core follows and the kit's and app's lines.
-  - the south waterfront's circles and the market's tables (`south-contacts.spec-node.mjs`): the
+  - the south waterfront's circles and the market's table fronts (`south-contacts.spec-node.mjs`): the
     game's own `createSouthWaterfront` made on the whole city gives the same circles as the
     core's, for a car standing and at 14 m/s, round every lamp post and every 20th other circle
-    and along the assisted drive (26,866 places); a rival meets each post standing; the market's
-    tables equal `ferryStallContacts` round every tent, and the cab driven at four of them stops
-    with its nose at the table's circle, and drives on with no people record; a post stood on the
-    road stops a slow car, goes over under a fast one (named `south:<id>`, or by the piece the
-    scenery draws once the pack is furnished) and stands again on a new drive; the bundle drives
-    the module's drive into a table tick for tick. The drift guard pins the lines of `index.js`,
-    `falling-lamps.js`, `ferry-stalls.js` and `main.js` the core follows, and the capture's
-    `south` lamps and its leaving out of the public art.
+    and along the assisted drive (26,866 places); a rival meets each post standing; a post stood
+    on the road stops a slow car, goes over under a fast one (named `south:<id>`, or by the piece
+    the scenery draws once the pack is furnished) and stands again on a new drive; the bundle
+    drives the module's drive into a table tick for tick. The drift guard pins the lines of
+    `index.js`, `falling-lamps.js`, `ferry-stalls.js` and `main.js` the core follows, and the
+    capture's `south` lamps and its leaving out of the public art.
+  - the market's stalls (`market.spec-node.mjs`): the core's 144 parts are `stallSource`'s over
+    the people record's tents and the crowd's surface, and the pack holds each part's triangles
+    under its key at that place, every triangle of the market's mesh one part's; the cab driven at
+    a stall beside the game's own knocks with that source (the people about as they stood when the
+    knocks ran) leaves the car as the game's knocks leave it at the blow, and each struck part is
+    told on every tick it moves and once at rest, drawn as `knockedMatrix` draws it within 1e-9;
+    the cab goes on through, the struck table leaves the car's contacts, and a new drive stands
+    the stall again.
   - the city's own places (`place-contacts.spec-node.mjs`): the game's nine places, made on the
     whole city by `tools/game-places.mjs`, give the core's lists round 40 of each place's
     circles within the drive's reach, each place alone and all nine in `main.js`'s order; West
@@ -4322,9 +4347,11 @@ The cloud cannot measure or judge these:
     2 cm above it; the game draws it with a depth offset), whether the near and far models swap
     without a jump at 110 m, and what a frame costs with them (`-publicArt NO` to compare).
     Each piece should be drawn once: the street scenery no longer holds the art.
-26. **The market's tables** by the start have never been driven into on the headset. Turn left
-    off the grid onto the plaza south of the clock tower and drive slowly at a stall's table:
-    the cab should stop with its nose at the table front, with a knock, not inside the canopy.
+26. **The market's stalls** by the start have never been driven into on the headset. Turn left
+    off the grid onto the plaza south of the clock tower and drive at a stall: it should come
+    apart as in the web game, the canopy, table, trays and crates each flying and sliding on its
+    own and lying where it stops, with no gap or doubled piece left in the market, and stand
+    again at a new drive.
 27. **The rider looking about** has never been seen, and RealityKit's skinned mesh has never
     been made on a device (the hosted Macs only compile it). On a taxi shift, once a rider is
     aboard, look back over the right shoulder: the rider should sit as before and turn their
@@ -5221,7 +5248,7 @@ motion), the cab's paint, glass, brightwork, rims and trim reflecting the street
 RealityKit lights them from the sky's image only), the body's soft shade where less sky reaches it
 (`car-finish/body-shade.js`: a shade per vertex worked out in the page, read by a shader patch
 that RealityKit's materials cannot take),
-the daily shift's stake with Dax, the wharf's west street stalls, a stall's loose parts,
+the daily shift's stake with Dax, the wharf's west street stalls,
 a car's rollover drawn, the camera-led traffic viewer, the newer tile
 corrections in `city.js`, the voices' direct plan for a cone, a splash or a landing, the cable car
 track's painted band at high quality (`track.mjs` `trackBand`: drawn as the game's plain strips of

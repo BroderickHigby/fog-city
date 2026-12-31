@@ -13,7 +13,7 @@
   "public/models": "a0cc33428954eb131362b880d863715b8c33e781",
   "public/tiles/sf": "093b7629cbcc37eb133310dd4bad5f62220d9884",
   "public/textures": "73717a641e514dca5e597b9e648f400d6c23e541",
-  "visionos/tools/capture-scenery.mjs": "2cfd5da8a373db51cf2de14715106dc2fd342349",
+  "visionos/tools/capture-scenery.mjs": "300e517c63f9a32678445f5c2739e767672e76f8",
   "visionos/tools/fcmesh.mjs": "2238efc6cfd6d17f5599712d41dcb1f1687cc4fe",
   "visionos/tools/near-trees.mjs": "1f9d56e430802180dc3b66e5112e38ebb7ddc8fb"
  },
@@ -29,7 +29,7 @@
  "file": "scenery.fcm",
  "drawM": 450,
  "chunks": 292,
- "materials": 1168,
+ "materials": 1173,
  "images": 367,
  "farTreeChunks": [
   "scenery:-10_-6",
@@ -143,8 +143,8 @@
   "scenery:1_4",
   "scenery:2_3"
  ],
- "triangles": 8086260,
- "instances": 27354,
+ "triangles": 8086028,
+ "instances": 27353,
  "kinds": {
   "waterfront-city/sf:foliage": [
    17822,
@@ -206,13 +206,13 @@
    10,
    43786
   ],
-  "street-hydrants/street-hydrants:far:paint_white": [
+  "street-furniture/street-furniture-hydrant-1": [
    60,
    38760
   ],
-  "street-furniture/street-furniture-hydrant-1": [
-   59,
-   38114
+  "street-hydrants/street-hydrants:far:paint_white": [
+   60,
+   38760
   ],
   "street-furniture/street-furniture-news-rack-lod1-1": [
    90,
@@ -286,13 +286,13 @@
    1,
    18505
   ],
-  "street-hydrants/street-hydrants:far:paint_bonnet_blue": [
+  "street-furniture/street-furniture-hydrant-2": [
    60,
    17880
   ],
-  "street-furniture/street-furniture-hydrant-2": [
-   59,
-   17582
+  "street-hydrants/street-hydrants:far:paint_bonnet_blue": [
+   60,
+   17880
   ],
   "waterfront-city/Fort Point seawall armour": [
    1,
@@ -314,6 +314,10 @@
    369,
    14022
   ],
+  "street-furniture/street-furniture-hydrant-0": [
+   60,
+   13920
+  ],
   "street-hydrants/street-hydrants:far:cast_iron": [
    60,
    13920
@@ -321,10 +325,6 @@
   "Pier 39 Embarcadero plaza/Pier 39 entrance sculpture LOD": [
    1,
    13886
-  ],
-  "street-furniture/street-furniture-hydrant-0": [
-   59,
-   13688
   ],
   "street-furniture/street-furniture-news-rack-lod1-0": [
    90,
@@ -546,10 +546,6 @@
    16,
    2880
   ],
-  "promenade/market canvas totes": [
-   8,
-   2816
-  ],
   "waterfront-city/tile:t-8_-3": [
    1,
    2756
@@ -705,6 +701,10 @@
   "waterfront-city/tile:t-5_-2": [
    1,
    1449
+  ],
+  "promenade/market canvas totes": [
+   4,
+   1408
   ],
   "Pier 41 weathered timber gate portals and quay rails": [
    1,
@@ -1124,7 +1124,7 @@
   ]
  },
  "props": {
-  "nodes": 98,
+  "nodes": 99,
   "liftable": 2619,
   "triangles": 2060186,
   "drawn": [
@@ -7751,6 +7751,14 @@
     "yaw": 3.041886
    },
    {
+    "id": "hydrant@-7058.4,-1501.2",
+    "x": -7058.371094,
+    "y": 6.099219,
+    "z": -1501.248779,
+    "kind": "hydrant",
+    "yaw": -3.133869
+   },
+   {
     "id": "hydrant@-7203.2,-1526.6",
     "x": -7203.175293,
     "y": 6.049743,
@@ -12009,7 +12017,1305 @@
     "triangles": 595
    }
   ],
-  "triangles": 1168230
+  "market": [
+   {
+    "id": "stall:0:canopy",
+    "x": 41.549921,
+    "y": 3.0074,
+    "z": 80.834656,
+    "kind": "stall-canopy",
+    "yaw": 2.208845,
+    "triangles": 290
+   },
+   {
+    "id": "stall:0:crate-left-0",
+    "x": 42.90269,
+    "y": 3.0824,
+    "z": 81.064035,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:0:crate-left-1",
+    "x": 42.90269,
+    "y": 3.3624,
+    "z": 81.064035,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:0:crate-right-0",
+    "x": 41.723344,
+    "y": 3.0824,
+    "z": 79.473581,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:0:crate-right-1",
+    "x": 41.723344,
+    "y": 3.3624,
+    "z": 79.473581,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:0:table",
+    "x": 40.86715,
+    "y": 3.0624,
+    "z": 81.340941,
+    "kind": "stall-table",
+    "yaw": 2.208845,
+    "triangles": 66
+   },
+   {
+    "id": "stall:0:tray-0",
+    "x": 41.453249,
+    "y": 3.8524,
+    "z": 82.131348,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:0:tray-1",
+    "x": 41.1602,
+    "y": 3.8524,
+    "z": 81.736145,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:0:tray-2",
+    "x": 40.86715,
+    "y": 3.8524,
+    "z": 81.340941,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:0:tray-3",
+    "x": 40.574101,
+    "y": 3.8524,
+    "z": 80.945737,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:0:tray-4",
+    "x": 40.281051,
+    "y": 3.8524,
+    "z": 80.550533,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:10:canopy",
+    "x": -52.559488,
+    "y": 2.964692,
+    "z": -46.080352,
+    "kind": "stall-canopy",
+    "yaw": 2.208845,
+    "triangles": 290
+   },
+   {
+    "id": "stall:10:crate-left-0",
+    "x": -51.206719,
+    "y": 3.039692,
+    "z": -45.850972,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:10:crate-left-1",
+    "x": -51.206719,
+    "y": 3.319692,
+    "z": -45.850972,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:10:crate-right-0",
+    "x": -52.386064,
+    "y": 3.039692,
+    "z": -47.441426,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:10:crate-right-1",
+    "x": -52.386064,
+    "y": 3.319692,
+    "z": -47.441426,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:10:table",
+    "x": -53.242259,
+    "y": 3.019692,
+    "z": -45.574067,
+    "kind": "stall-table",
+    "yaw": 2.208845,
+    "triangles": 66
+   },
+   {
+    "id": "stall:10:tray-0",
+    "x": -52.656159,
+    "y": 3.809692,
+    "z": -44.78366,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:10:tray-1",
+    "x": -52.949209,
+    "y": 3.809692,
+    "z": -45.178863,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:10:tray-2",
+    "x": -53.242259,
+    "y": 3.809692,
+    "z": -45.574067,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:10:tray-3",
+    "x": -53.535308,
+    "y": 3.809692,
+    "z": -45.969271,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:10:tray-4",
+    "x": -53.828358,
+    "y": 3.809692,
+    "z": -46.364474,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:11:canopy",
+    "x": -55.895011,
+    "y": 2.868347,
+    "z": -50.578605,
+    "kind": "stall-canopy",
+    "yaw": 2.208845,
+    "triangles": 290
+   },
+   {
+    "id": "stall:11:crate-left-0",
+    "x": -54.542242,
+    "y": 2.943347,
+    "z": -50.349226,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:11:crate-left-1",
+    "x": -54.542242,
+    "y": 3.223347,
+    "z": -50.349226,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:11:crate-left-2",
+    "x": -54.542242,
+    "y": 3.503347,
+    "z": -50.349226,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:11:crate-right-0",
+    "x": -55.721588,
+    "y": 2.943347,
+    "z": -51.93968,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:11:crate-right-1",
+    "x": -55.721588,
+    "y": 3.223347,
+    "z": -51.93968,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:11:crate-right-2",
+    "x": -55.721588,
+    "y": 3.503347,
+    "z": -51.93968,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:11:table",
+    "x": -56.577782,
+    "y": 2.923347,
+    "z": -50.07232,
+    "kind": "stall-table",
+    "yaw": 2.208845,
+    "triangles": 66
+   },
+   {
+    "id": "stall:11:tray-0",
+    "x": -55.991683,
+    "y": 3.713347,
+    "z": -49.281913,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 204
+   },
+   {
+    "id": "stall:11:tray-1",
+    "x": -56.284732,
+    "y": 3.713347,
+    "z": -49.677117,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 204
+   },
+   {
+    "id": "stall:11:tray-2",
+    "x": -56.577782,
+    "y": 3.713347,
+    "z": -50.07232,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 204
+   },
+   {
+    "id": "stall:11:tray-3",
+    "x": -56.870831,
+    "y": 3.713347,
+    "z": -50.467524,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 204
+   },
+   {
+    "id": "stall:11:tray-4",
+    "x": -57.163881,
+    "y": 3.713347,
+    "z": -50.862728,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 204
+   },
+   {
+    "id": "stall:1:canopy",
+    "x": 38.214397,
+    "y": 3.039868,
+    "z": 76.336403,
+    "kind": "stall-canopy",
+    "yaw": 2.208845,
+    "triangles": 290
+   },
+   {
+    "id": "stall:1:crate-left-0",
+    "x": 39.567167,
+    "y": 3.114868,
+    "z": 76.565782,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:1:crate-left-1",
+    "x": 39.567167,
+    "y": 3.394868,
+    "z": 76.565782,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:1:crate-left-2",
+    "x": 39.567167,
+    "y": 3.674868,
+    "z": 76.565782,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:1:crate-right-0",
+    "x": 38.387821,
+    "y": 3.114868,
+    "z": 74.975328,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:1:crate-right-1",
+    "x": 38.387821,
+    "y": 3.394868,
+    "z": 74.975328,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:1:crate-right-2",
+    "x": 38.387821,
+    "y": 3.674868,
+    "z": 74.975328,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:1:table",
+    "x": 37.531627,
+    "y": 3.094868,
+    "z": 76.842687,
+    "kind": "stall-table",
+    "yaw": 2.208845,
+    "triangles": 66
+   },
+   {
+    "id": "stall:1:tray-0",
+    "x": 38.117726,
+    "y": 3.884868,
+    "z": 77.633095,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:1:tray-1",
+    "x": 37.824676,
+    "y": 3.884868,
+    "z": 77.237891,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:1:tray-2",
+    "x": 37.531627,
+    "y": 3.884868,
+    "z": 76.842687,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:1:tray-3",
+    "x": 37.238577,
+    "y": 3.884868,
+    "z": 76.447484,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:1:tray-4",
+    "x": 36.945528,
+    "y": 3.884868,
+    "z": 76.05228,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:2:canopy",
+    "x": 34.878874,
+    "y": 3.051195,
+    "z": 71.838149,
+    "kind": "stall-canopy",
+    "yaw": 2.208845,
+    "triangles": 290
+   },
+   {
+    "id": "stall:2:crate-left-0",
+    "x": 36.231644,
+    "y": 3.126195,
+    "z": 72.067528,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:2:crate-left-1",
+    "x": 36.231644,
+    "y": 3.406195,
+    "z": 72.067528,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:2:crate-right-0",
+    "x": 35.052298,
+    "y": 3.126195,
+    "z": 70.477075,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:2:crate-right-1",
+    "x": 35.052298,
+    "y": 3.406195,
+    "z": 70.477075,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:2:table",
+    "x": 34.196103,
+    "y": 3.106195,
+    "z": 72.344434,
+    "kind": "stall-table",
+    "yaw": 2.208845,
+    "triangles": 66
+   },
+   {
+    "id": "stall:2:tray-0",
+    "x": 34.782203,
+    "y": 3.896195,
+    "z": 73.134841,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 204
+   },
+   {
+    "id": "stall:2:tray-1",
+    "x": 34.489153,
+    "y": 3.896195,
+    "z": 72.739638,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 204
+   },
+   {
+    "id": "stall:2:tray-2",
+    "x": 34.196103,
+    "y": 3.896195,
+    "z": 72.344434,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 204
+   },
+   {
+    "id": "stall:2:tray-3",
+    "x": 33.903054,
+    "y": 3.896195,
+    "z": 71.94923,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 204
+   },
+   {
+    "id": "stall:2:tray-4",
+    "x": 33.610004,
+    "y": 3.896195,
+    "z": 71.554027,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 204
+   },
+   {
+    "id": "stall:3:canopy",
+    "x": 31.543351,
+    "y": 3.016658,
+    "z": 67.339896,
+    "kind": "stall-canopy",
+    "yaw": 2.208845,
+    "triangles": 290
+   },
+   {
+    "id": "stall:3:crate-left-0",
+    "x": 32.89612,
+    "y": 3.091658,
+    "z": 67.569275,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:3:crate-left-1",
+    "x": 32.89612,
+    "y": 3.371658,
+    "z": 67.569275,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:3:crate-left-2",
+    "x": 32.89612,
+    "y": 3.651658,
+    "z": 67.569275,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:3:crate-right-0",
+    "x": 31.716774,
+    "y": 3.091658,
+    "z": 65.978821,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:3:crate-right-1",
+    "x": 31.716774,
+    "y": 3.371658,
+    "z": 65.978821,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:3:crate-right-2",
+    "x": 31.716774,
+    "y": 3.651658,
+    "z": 65.978821,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:3:table",
+    "x": 30.86058,
+    "y": 3.071658,
+    "z": 67.846181,
+    "kind": "stall-table",
+    "yaw": 2.208845,
+    "triangles": 66
+   },
+   {
+    "id": "stall:3:tray-0",
+    "x": 31.446679,
+    "y": 3.861658,
+    "z": 68.636588,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:3:tray-1",
+    "x": 31.15363,
+    "y": 3.861658,
+    "z": 68.241384,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:3:tray-2",
+    "x": 30.86058,
+    "y": 3.861658,
+    "z": 67.846181,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:3:tray-3",
+    "x": 30.567531,
+    "y": 3.861658,
+    "z": 67.450977,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:3:tray-4",
+    "x": 30.274481,
+    "y": 3.861658,
+    "z": 67.055773,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:4:canopy",
+    "x": 28.207827,
+    "y": 3.057454,
+    "z": 62.841642,
+    "kind": "stall-canopy",
+    "yaw": 2.208845,
+    "triangles": 290
+   },
+   {
+    "id": "stall:4:crate-left-0",
+    "x": 29.560597,
+    "y": 3.132454,
+    "z": 63.071022,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:4:crate-left-1",
+    "x": 29.560597,
+    "y": 3.412454,
+    "z": 63.071022,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:4:crate-right-0",
+    "x": 28.381251,
+    "y": 3.132454,
+    "z": 61.480568,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:4:crate-right-1",
+    "x": 28.381251,
+    "y": 3.412454,
+    "z": 61.480568,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:4:table",
+    "x": 27.525057,
+    "y": 3.112454,
+    "z": 63.347927,
+    "kind": "stall-table",
+    "yaw": 2.208845,
+    "triangles": 66
+   },
+   {
+    "id": "stall:4:tray-0",
+    "x": 28.111156,
+    "y": 3.902454,
+    "z": 64.138334,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:4:tray-1",
+    "x": 27.818106,
+    "y": 3.902454,
+    "z": 63.743131,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:4:tray-2",
+    "x": 27.525057,
+    "y": 3.902454,
+    "z": 63.347927,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:4:tray-3",
+    "x": 27.232007,
+    "y": 3.902454,
+    "z": 62.952723,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:4:tray-4",
+    "x": 26.938958,
+    "y": 3.902454,
+    "z": 62.55752,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:5:canopy",
+    "x": 24.872304,
+    "y": 3.002897,
+    "z": 58.343389,
+    "kind": "stall-canopy",
+    "yaw": 2.208845,
+    "triangles": 290
+   },
+   {
+    "id": "stall:5:crate-left-0",
+    "x": 26.225073,
+    "y": 3.077897,
+    "z": 58.572768,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:5:crate-left-1",
+    "x": 26.225073,
+    "y": 3.357897,
+    "z": 58.572768,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:5:crate-left-2",
+    "x": 26.225073,
+    "y": 3.637897,
+    "z": 58.572768,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:5:crate-right-0",
+    "x": 25.045728,
+    "y": 3.077897,
+    "z": 56.982314,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:5:crate-right-1",
+    "x": 25.045728,
+    "y": 3.357897,
+    "z": 56.982314,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:5:crate-right-2",
+    "x": 25.045728,
+    "y": 3.637897,
+    "z": 56.982314,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:5:table",
+    "x": 24.189533,
+    "y": 3.057897,
+    "z": 58.849674,
+    "kind": "stall-table",
+    "yaw": 2.208845,
+    "triangles": 66
+   },
+   {
+    "id": "stall:5:tray-0",
+    "x": 24.775633,
+    "y": 3.847897,
+    "z": 59.640081,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 204
+   },
+   {
+    "id": "stall:5:tray-1",
+    "x": 24.482583,
+    "y": 3.847897,
+    "z": 59.244877,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 204
+   },
+   {
+    "id": "stall:5:tray-2",
+    "x": 24.189533,
+    "y": 3.847897,
+    "z": 58.849674,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 204
+   },
+   {
+    "id": "stall:5:tray-3",
+    "x": 23.896484,
+    "y": 3.847897,
+    "z": 58.45447,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 204
+   },
+   {
+    "id": "stall:5:tray-4",
+    "x": 23.603434,
+    "y": 3.847897,
+    "z": 58.059266,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 204
+   },
+   {
+    "id": "stall:6:canopy",
+    "x": 21.536781,
+    "y": 3.004226,
+    "z": 53.845135,
+    "kind": "stall-canopy",
+    "yaw": 2.208845,
+    "triangles": 290
+   },
+   {
+    "id": "stall:6:crate-left-0",
+    "x": 22.88955,
+    "y": 3.079226,
+    "z": 54.074515,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:6:crate-left-1",
+    "x": 22.88955,
+    "y": 3.359226,
+    "z": 54.074515,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:6:crate-right-0",
+    "x": 21.710204,
+    "y": 3.079226,
+    "z": 52.484061,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:6:crate-right-1",
+    "x": 21.710204,
+    "y": 3.359226,
+    "z": 52.484061,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:6:table",
+    "x": 20.85401,
+    "y": 3.059226,
+    "z": 54.35142,
+    "kind": "stall-table",
+    "yaw": 2.208845,
+    "triangles": 66
+   },
+   {
+    "id": "stall:6:tray-0",
+    "x": 21.440109,
+    "y": 3.849226,
+    "z": 55.141828,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:6:tray-1",
+    "x": 21.14706,
+    "y": 3.849226,
+    "z": 54.746624,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:6:tray-2",
+    "x": 20.85401,
+    "y": 3.849226,
+    "z": 54.35142,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:6:tray-3",
+    "x": 20.560961,
+    "y": 3.849226,
+    "z": 53.956217,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:6:tray-4",
+    "x": 20.267911,
+    "y": 3.849226,
+    "z": 53.561013,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:7:canopy",
+    "x": -35.881871,
+    "y": 2.9182,
+    "z": -23.589085,
+    "kind": "stall-canopy",
+    "yaw": 2.208845,
+    "triangles": 290
+   },
+   {
+    "id": "stall:7:crate-left-0",
+    "x": -34.529102,
+    "y": 2.9932,
+    "z": -23.359705,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:7:crate-left-1",
+    "x": -34.529102,
+    "y": 3.2732,
+    "z": -23.359705,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:7:crate-left-2",
+    "x": -34.529102,
+    "y": 3.5532,
+    "z": -23.359705,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:7:crate-right-0",
+    "x": -35.708448,
+    "y": 2.9932,
+    "z": -24.950159,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:7:crate-right-1",
+    "x": -35.708448,
+    "y": 3.2732,
+    "z": -24.950159,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:7:crate-right-2",
+    "x": -35.708448,
+    "y": 3.5532,
+    "z": -24.950159,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:7:table",
+    "x": -36.564642,
+    "y": 2.9732,
+    "z": -23.0828,
+    "kind": "stall-table",
+    "yaw": 2.208845,
+    "triangles": 66
+   },
+   {
+    "id": "stall:7:tray-0",
+    "x": -35.978543,
+    "y": 3.7632,
+    "z": -22.292392,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:7:tray-1",
+    "x": -36.271592,
+    "y": 3.7632,
+    "z": -22.687596,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:7:tray-2",
+    "x": -36.564642,
+    "y": 3.7632,
+    "z": -23.0828,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:7:tray-3",
+    "x": -36.857691,
+    "y": 3.7632,
+    "z": -23.478003,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:7:tray-4",
+    "x": -37.150741,
+    "y": 3.7632,
+    "z": -23.873207,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:8:canopy",
+    "x": -42.552918,
+    "y": 2.951148,
+    "z": -32.585591,
+    "kind": "stall-canopy",
+    "yaw": 2.208845,
+    "triangles": 290
+   },
+   {
+    "id": "stall:8:crate-left-0",
+    "x": -41.200148,
+    "y": 3.026148,
+    "z": -32.356212,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:8:crate-left-1",
+    "x": -41.200148,
+    "y": 3.306148,
+    "z": -32.356212,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:8:crate-right-0",
+    "x": -42.379494,
+    "y": 3.026148,
+    "z": -33.946666,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:8:crate-right-1",
+    "x": -42.379494,
+    "y": 3.306148,
+    "z": -33.946666,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:8:table",
+    "x": -43.235689,
+    "y": 3.006148,
+    "z": -32.079307,
+    "kind": "stall-table",
+    "yaw": 2.208845,
+    "triangles": 66
+   },
+   {
+    "id": "stall:8:tray-0",
+    "x": -42.649589,
+    "y": 3.796148,
+    "z": -31.288899,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 204
+   },
+   {
+    "id": "stall:8:tray-1",
+    "x": -42.942639,
+    "y": 3.796148,
+    "z": -31.684103,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 204
+   },
+   {
+    "id": "stall:8:tray-2",
+    "x": -43.235689,
+    "y": 3.796148,
+    "z": -32.079307,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 204
+   },
+   {
+    "id": "stall:8:tray-3",
+    "x": -43.528738,
+    "y": 3.796148,
+    "z": -32.47451,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 204
+   },
+   {
+    "id": "stall:8:tray-4",
+    "x": -43.821788,
+    "y": 3.796148,
+    "z": -32.869714,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 204
+   },
+   {
+    "id": "stall:9:canopy",
+    "x": -45.888441,
+    "y": 2.946774,
+    "z": -37.083845,
+    "kind": "stall-canopy",
+    "yaw": 2.208845,
+    "triangles": 290
+   },
+   {
+    "id": "stall:9:crate-left-0",
+    "x": -44.535672,
+    "y": 3.021774,
+    "z": -36.854466,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:9:crate-left-1",
+    "x": -44.535672,
+    "y": 3.301774,
+    "z": -36.854466,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:9:crate-left-2",
+    "x": -44.535672,
+    "y": 3.581774,
+    "z": -36.854466,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:9:crate-right-0",
+    "x": -45.715018,
+    "y": 3.021774,
+    "z": -38.444919,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:9:crate-right-1",
+    "x": -45.715018,
+    "y": 3.301774,
+    "z": -38.444919,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:9:crate-right-2",
+    "x": -45.715018,
+    "y": 3.581774,
+    "z": -38.444919,
+    "kind": "stall-crate",
+    "yaw": 2.208845,
+    "triangles": 48
+   },
+   {
+    "id": "stall:9:table",
+    "x": -46.571212,
+    "y": 3.001774,
+    "z": -36.57756,
+    "kind": "stall-table",
+    "yaw": 2.208845,
+    "triangles": 66
+   },
+   {
+    "id": "stall:9:tray-0",
+    "x": -45.985113,
+    "y": 3.791774,
+    "z": -35.787153,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:9:tray-1",
+    "x": -46.278162,
+    "y": 3.791774,
+    "z": -36.182356,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:9:tray-2",
+    "x": -46.571212,
+    "y": 3.791774,
+    "z": -36.57756,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:9:tray-3",
+    "x": -46.864261,
+    "y": 3.791774,
+    "z": -36.972764,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   },
+   {
+    "id": "stall:9:tray-4",
+    "x": -47.157311,
+    "y": 3.791774,
+    "z": -37.367967,
+    "kind": "stall-tray",
+    "yaw": 2.208845,
+    "triangles": 300
+   }
+  ],
+  "triangles": 1192638
  },
  "kerbCars": {
   "nodes": 0,

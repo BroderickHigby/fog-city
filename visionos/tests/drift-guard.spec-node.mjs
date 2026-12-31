@@ -740,7 +740,7 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   assert.ok(nearby.indexOf('...street.nearby(point)') > 0 && nearby.indexOf('...parked.nearby(point)') > nearby.indexOf('...street.nearby(point)'));
   assert.ok(main.includes('body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)],'), 'the rivals meet them too');
   assert.ok(core.indexOf('if (fleet) obstacles.push(...fleet.nearby(car));') > core.indexOf('let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...(presidio ? presidio.nearby(car) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);'));
-  assert.ok(core.includes('street: harness ? null : (point) => around(point).concat(beachCarBarrier(point)),') && core.includes('const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(wharfCars ? wharfCars.nearby(point) : []), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
+  assert.ok(core.includes('street: harness ? null : (point) => around(point).concat(beachCarBarrier(point)),') && core.includes('const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...ferryStallContacts(tents, point, stalls ? knocks : null), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(wharfCars ? wharfCars.nearby(point) : []), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
   // -- shoved: after the roadside's props, before the race hears of the tick's contacts
   const order = ['street.update(DT, contacts);', 'parked.update(contacts, peopleNear);', 'race.impacts(contacts);'].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], 'main.js step order');
@@ -1017,7 +1017,7 @@ test('the assisted drive among traffic still keeps the road rules as main.js kee
   assert.ok(core.includes('const stopping = shift ? fareNow.stopping : readRule(near);'));
   assert.ok(core.includes('if (guide && guide.readAt !== tick + 1) readRule(navigation.nearest(car.x, car.z));'));
   // -- what stands near a point, for that clear stretch and for the race's cars
-  assert.ok(core.includes('const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(wharfCars ? wharfCars.nearby(point) : []), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
+  assert.ok(core.includes('const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...ferryStallContacts(tents, point, stalls ? knocks : null), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(wharfCars ? wharfCars.nearby(point) : []), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
   // -- the wait at a red light as the game's dashboard words it
   assert.ok(read('waterfront/instruments.js').includes("export const greenNote = (note, seconds) => [note, 'Green in ' + seconds + ' s'].filter(Boolean).join(' · ');"));
 });
@@ -1229,7 +1229,7 @@ test('the work zone\'s cones still stand, are met, knocked, drawn and stood up a
   assert.ok(roadside.includes('return { id: c.key, x: pose?.x ?? c.x, z: pose?.z ?? c.z, vx: pose?.vx ?? 0, vz: pose?.vz ?? 0, tilt: pose ? tiltOf(pose) : 0, mass: weightOf(\'cone\').kg };'));
   // -- the car's tick knocks them right after its body moved (main.js `car = knocks.step(car, DT, contacts)`), draws them after the props it broke, and a new drive stands them up
   assert.ok(main.includes('street.update(DT, contacts);') && main.includes('street.reset();') && main.includes('knocks.reset();'));
-  assert.ok(core.includes('breakables.update(contacts);\n    stepCones();') && core.includes('if (!light.length && !runClub && !jefferson && !kit?.knockable.size && !cones.length) return;'));
+  assert.ok(core.includes('breakables.update(contacts);\n    stepCones();') && core.includes('if (!light.length && !runClub && !jefferson && !kit?.knockable.size && !cones.length && !stallItems.length) return;'));
   const reset = roadside.indexOf('function reset() {', update.at(-1));
   for (const line of ['breakables.reset();', 'c.y = meshGroundHeight(world, c.x, c.z) + 0.22 + curbs.contact(c.x, c.z);', 'drawCone(c, null);']) assert.ok(roadside.indexOf(line, reset) > reset && roadside.indexOf(line, reset) - reset < 260, line);
   assert.ok(core.includes('c.y = meshGroundHeight(world, c.x, c.z) + CONES.lift + kerbContact(c.x, c.z);') && core.includes('c.drawn = null; c.settled = true;'));
@@ -3516,7 +3516,7 @@ test('the public art is still met and shown as public-art/index.js and loop-gall
   inOrder(core, [
     "const art = harness ? null : context?.publicArt !== undefined ? context.publicArt : context?.roads ? null : slice.publicArt ? createSliceArt(slice.publicArt) : null;",
     'art?.update({ x: car.x, z: car.z });',
-    'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []),',
+    'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...ferryStallContacts(tents, point, stalls ? knocks : null), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []),',
     'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...(presidio ? presidio.nearby(car) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
     'if (art) obstacles.push(...art.nearby(car));',
     'if (fleet) obstacles.push(...fleet.nearby(car));',
@@ -3533,8 +3533,7 @@ test('the public art is still met and shown as public-art/index.js and loop-gall
   assert.deepEqual(missed, [], 'lines of the game, the core or the app that have moved');
 });
 
-test('the south waterfront\'s circles and the market\'s tables are still met as south-waterfront/index.js and ferry-stalls.js have them', async () => {
-  const { STALLS } = await import('../core/south-contacts.mjs');
+test('the south waterfront\'s circles are still met, and the market\'s stalls met and taken apart, as south-waterfront/index.js and ferry-stalls.js have them', () => {
   const index = read('waterfront/south-waterfront/index.js'), stalls = read('waterfront/promenade/ferry-stalls.js'), mirror = read('visionos/core/south-contacts.mjs');
   const core = read('visionos/core/drive-core.mjs'), main = read('waterfront/main.js');
   const squash = (text) => text.replace(/\s+/g, ' ').trim();
@@ -3568,9 +3567,21 @@ test('the south waterfront\'s circles and the market\'s tables are still met as 
     "const hit=shape.kind==='lamp' ? breakables.obstacle(shape,car) : shape;",
   ], 'south-waterfront/index.js');
   inOrder(read('waterfront/falling-lamps.js'), ['topple({ index }, dx, dz) {', 'const foot = lamps[index];', 'if (!foot || !Math.hypot(dx, dz)) return false;'], 'falling-lamps.js');
-  // -- ferry-stalls.js: the table fronts
+  // -- ferry-stalls.js: the stalls' parts for the knocks, and the table fronts the car meets until it strikes them
   inOrder(stalls, [
     'const tableZ=-.85;',
+    'export function stallParts(index) {',
+    "const parts=[{name:'canopy',kind:'stall-canopy',x:0,y:-.055,z:0},{name:'table',kind:'stall-table',x:0,y:0,z:tableZ}];",
+    "for(let bin=0;bin<5;bin++)parts.push({name:'tray-'+bin,kind:'stall-tray',x:(bin-2)*.492,y:.79,z:tableZ,on:'table'});",
+    'export function marketGeometry(tents,surface,runs=null) {',
+    "const stallKey=(tent,name)=>'stall:'+tent+':'+name;",
+    'return {x:t.x+x*c-z*s,y:base+y,z:t.z+x*s+z*c,yaw:-t.heading};',
+    'export function stallSource(tents,surface) {',
+    'const base=surface(t.x,t.z,0);',
+    "...(part.name==='table'?{parts:parts.filter(p=>p.on==='table').map(item)}:{}),",
+    'export function ferryStalls(tents,surface,knocks=null) {',
+    'knocks.add(stallSource(tents,surface));',
+    'pieces.add(key,[loose],place(t,part,0));',
     'export function ferryStallContacts(tents,point,knocks=null) {',
     'if(Math.abs(t.x-point.x)>10||Math.abs(t.z-point.z)>10)return;',
     "const knock=stallKey(i,'table');", 'if(knocks?.knocked(knock))return;',
@@ -3578,9 +3589,12 @@ test('the south waterfront\'s circles and the market\'s tables are still met as 
     'for(const x of [-.88,-.44,0,.44,.88]){',
     'hits.push({x:t.x+x*c-tableZ*s,z:t.z+x*s+tableZ*c,r:.39,...(knocks?{knock}:{})});',
   ], 'ferry-stalls.js');
-  // (the game's stalls are knockables, taken apart by the car; the headset keeps the tables solid, as with no knocks, and says so)
-  assert.ok(read('visionos/core/south-contacts.mjs').includes("as it answers with no knockables (`knocks` null)"));
-  assert.deepEqual(STALLS, { reach: 10, tableZ: -0.85, across: [-0.88, -0.44, 0, 0.44, 0.88], r: 0.39 });
+  // (the promenade's view adds the stalls to the knocks main.js gives the crowd, standing on the crowd's own surface; main.js
+  // leaves the marked table fronts to the knocks, `knocks.filter(...)`, as the core does)
+  inOrder(read('waterfront/promenade/view.js'), ['const surface=state.surface;', 'const market=ferryStalls(tents,surface,knocks),stall=market.mesh;'], 'promenade/view.js');
+  inOrder(main, ['const crowdParts = {', 'knocks,', 'const promenadeLoad = createPromenade(scene, { ...crowdParts, state: people })'], 'main.js (the crowd\'s knocks)');
+  assert.ok(main.includes('knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person),'), 'main.js: the knockables left out of the car\'s obstacles');
+  assert.equal(/STALLS|stallContacts/.test(mirror), false, 'the headset\'s own copy of the table fronts is gone: the core asks the game\'s');
   inOrder(mirror, [
     'const key = (cx, cz) => cx * 73856093 ^ cz * 19349663;',
     'if (!foot || !Math.hypot(dx, dz)) return false;',
@@ -3602,19 +3616,47 @@ test('the south waterfront\'s circles and the market\'s tables are still met as 
   inOrder(core, [
     'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...(presidio ? presidio.nearby(car) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
     'if (south) obstacles.push(...south.nearby(car));',
-    'if (!harness) obstacles.push(...stallContacts(tents, car));',
+    'if (!harness) obstacles.push(...knocks.filter(ferryStallContacts(tents, car, stalls ? knocks : null)));',
     'if (art) obstacles.push(...art.nearby(car));',
     'breakables.update(contacts);',
     'stepCones();',
     'south?.impact(contacts);',
   ], 'drive-core.mjs');
   inOrder(core, ['breakables.reset();', 'south?.reset();'], 'drive-core.mjs (reset)');
+  // (the stalls the next source of the core's knocks after the roadside's cones and before Jefferson's stands, on the people's tents
+  // and the crowd's surface; each part flung and told as the others)
+  inOrder(core, [
+    "import { stallSource, ferryStallContacts } from '../../waterfront/promenade/ferry-stalls.js';",
+    'if (cones.length) knocks.add({',
+    'if (!harness) knocks.add({ near: (point, reach) => (stalls ? stalls.near(point, reach) : []) });',
+    'function standMarket(surfaceAt) {',
+    'stalls = !harness && tents.length && surfaceAt ? stallSource(tents, surfaceAt) : null;',
+    'for (const it of [item, ...(item.parts ?? [])]) byKey.set(it.key, it);',
+    'standMarket(context?.people?.surface);',
+    'standMarket(people?.surface);',
+    '...(kit ? kit.items : []), ...stallItems, ...(jefferson ? jefferson.stands : [])]) {',
+  ], 'drive-core.mjs (the stalls)');
+  assert.ok(core.indexOf('if (!harness) knocks.add({ near: (point, reach) => (stalls') < core.indexOf('jefferson?.loosen(knocks);'), 'the stalls before the stands');
+  assert.ok(read('visionos/tools/build-core.mjs').includes("'waterfront/promenade/ferry-stalls.js',"), 'ferry-stalls.js keeps three in the bundle');
   // -- the scenery capture: the public art left to its own export, the south waterfront's posts liftable
   const tool = read('visionos/tools/capture-scenery.mjs');
   inOrder(tool, ["'south-waterfront/south-waterfront-lamp-poles': 'south', 'south-waterfront/south-waterfront-lamp-lanterns': 'south',"], 'capture-scenery.mjs');
   assert.ok(/EXCLUDE_TOP = \/\^\([^)]*\|public-art\|/.test(tool), 'the capture leaves the public art out');
   inOrder(index, ["group.name = 'south-waterfront';", "lampPole.name = 'south-waterfront-lamp-poles'; lampGlass.name = 'south-waterfront-lamp-lanterns';"], 'south-waterfront/index.js (names)');
   inOrder(read('waterfront/public-art/index.js'), ["group.name = 'public-art';"], 'public-art/index.js (name)');
+  // (the market's one mesh, its stall parts held apart by the game's own runs of marketGeometry, each under its knock key, at the
+  // drive core's place for it)
+  inOrder(read('waterfront/promenade/view.js'), ["const group=new T.Group();group.name='promenade';"], 'promenade/view.js (name)');
+  inOrder(stalls, ["if(name)runs.push({key:stallKey(tent,name),start:at,count:0});", "mesh.name='promenade:market';"], 'ferry-stalls.js (runs, name)');
+  inOrder(tool, [
+    "import { marketGeometry } from '../../waterfront/promenade/ferry-stalls.js';",
+    "export const MARKET_MESH = 'promenade/promenade:market';",
+    'const local = marketGeometry(tents.map(() => ({ x: 0, z: 0, heading: 0 })), () => 0, runs).attributes.position;',
+    "parts.set(run.key, { F: { id: run.key, foot: [it.x, it.y, it.z], furnishing: 'market', kind: it.kind, yaw: it.yaw, drawn: true, slot: 0, triangles: 0 }, run });",
+    "for (const F of holdMarketParts(objects, geo, market)) furnished.set('market|' + F.id, F);",
+    "market: of('market').map((F) => ({ ...at(F), kind: F.kind, yaw: round6(F.yaw), triangles: F.triangles })),",
+    'const market = createDriveCore(slice);',
+  ], 'capture-scenery.mjs (the market)');
   assert.deepEqual(missed, [], 'lines of the game, the core or the capture that have moved');
 });
 
@@ -7575,7 +7617,7 @@ test('the Marina run club on the drive is run-club.js\'s: its people, circles, l
     'runClub.update(dt,camera.position);'], 'main.js (the run club)');
   inOrder(core, ["import { createRunClub } from './run-club.mjs';", 'const runClub = harness ? null : context?.runClub !== undefined ? context.runClub : context?.roads ? null : createRunClub(ground, { knocks });',
     'const kit = ', 'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []),',
-    'for (const item of [...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...(jefferson ? jefferson.stands : [])]) {',
+    'for (const item of [...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...stallItems, ...(jefferson ? jefferson.stands : [])]) {',
     'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []),',
     'crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));', 'runClub?.step(car, DT);'], 'drive-core.mjs (the run club)');
   // (the things the scene draws, tools/game-run-club.mjs and export-scene.mjs exportRunClub: the truck's file and its board
@@ -7652,7 +7694,7 @@ test('Jefferson Street on the drive is jefferson.js\'s: its crab stands a car kn
     "const knocks = harness ? createKnocks() : createKnocks({ floor: (x, z) => ground(x, z) + CURB_BASE_LIFT + tyre(x, z), blocked: (x, z, r) => circleBlocked(world, x, z, r), people: knockPeople });",
     'const jefferson = harness ? null : context?.jefferson !== undefined ? context.jefferson : context?.roads ? null : slice.placeContacts ? createJefferson((x, z) => meshGroundHeight(world, x, z)) : null;',
     'knocks.add({', 'street: jefferson,', 'if (cones.length) knocks.add({', 'jefferson?.loosen(knocks);',
-    'for (const item of [...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...(jefferson ? jefferson.stands : [])]) {',
+    'for (const item of [...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...stallItems, ...(jefferson ? jefferson.stands : [])]) {',
   ], 'core/drive-core.mjs');
   // (the scenery pack: the LOD's near level only, each stand's triangles held under its key)
   inOrder(bake, ["export const JEFFERSON_FAR = /^Wharf west: [^/]*\\/Jefferson Street props\\/.*, far$/;", 'if (PARK_GROUND.test(o.path.split(\'/\')[0]) || JEFFERSON_FAR.test(o.path)) continue;',

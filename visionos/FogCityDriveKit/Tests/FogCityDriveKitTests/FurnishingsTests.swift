@@ -1,4 +1,5 @@
 import XCTest
+import JavaScriptCore
 @testable import FogCityDriveKit
 
 /// The street's furnishings: lamp posts, the Ferry Building's granite bollards, and the bins,
@@ -43,7 +44,14 @@ final class FurnishingsTests: XCTestCase {
         let stands: [String] = (street.jefferson ?? []).map(\.id)
         XCTAssertEqual(stands, (0..<6).map { "crab-stand:\($0)" })
         XCTAssertTrue((street.jefferson ?? []).allSatisfy { $0.kind == "crab-stand" })
-        XCTAssertEqual(street.liftable, street.lamps.count + street.knockables.count + kitCount + stands.count, "the bollards stand fast")
+        // (and the Ferry Plaza market's twelve stalls, each part a thing a car takes off it, since Dec 31: a canopy, a table,
+        // five trays and four or six crates a stall, as ferry-stalls.js stallParts has them)
+        let market = street.market ?? []
+        XCTAssertEqual(market.count, 144)
+        XCTAssertEqual(Set(market.map(\.kind)), ["stall-canopy", "stall-table", "stall-tray", "stall-crate"])
+        XCTAssertTrue(market.allSatisfy { $0.id.hasPrefix("stall:") })
+        XCTAssertEqual(market.filter { $0.kind == "stall-table" }.count, 12)
+        XCTAssertEqual(street.liftable, street.lamps.count + street.knockables.count + kitCount + stands.count + market.count, "the bollards stand fast")
         XCTAssertGreaterThan(street.triangles, 0)
         let ids = street.lamps.map(\.id) + street.stones.map(\.id) + street.knockables.map(\.id)
         XCTAssertEqual(Set(ids).count, ids.count, "each named once")
@@ -231,6 +239,70 @@ final class FurnishingsTests: XCTestCase {
 
     /// Creeping into a lamp post 10 m ahead (under the 6 m/s a lamp breaks at) stops the cab
     /// against it: the post is a solid thing 0.16 m round.
+    /// The Ferry Plaza market's stalls come apart as the game's knocks take them (ferry-stalls.js stallSource, a source of the
+    /// knocks since Dec 24): the cab driven from 9 m in front of the first stall's table takes it apart, each part told as a
+    /// knocked thing by its knock key. Node's numbers from the same bridge calls (visionos/.scratch/kit/stall.mjs).
+    func testTheCabTakesAMarketStallApart() throws {
+        let core = try makeCore()
+        let walking = try core.populate(people: try String(contentsOf: Paths.people, encoding: .utf8))
+        XCTAssertEqual(walking, 1656)
+        let game: JSValue = try XCTUnwrap(core.bridge.objectForKeyedSubscript("core"))
+        let items = try XCTUnwrap(game.invokeMethod("stallItems", withArguments: [])?.toArray() as? [[String: Any]])
+        XCTAssertEqual(items.count, 144, "twelve stalls' parts")
+        let table = try XCTUnwrap(items.first { ($0["key"] as? String) == "stall:0:table" })
+        let tx = try XCTUnwrap(table["x"] as? Double), tz = try XCTUnwrap(table["z"] as? Double)
+        XCTAssertEqual(tx, 40.86715014350846, accuracy: 1e-9)
+        XCTAssertEqual(tz, 81.34094083251227, accuracy: 1e-9)
+        // (Node's own numbers for the start, 9 m in front of the table, so that the two engines start from the same bits)
+        let x = 33.63781425920156, y = 3.1645362974378353, z = 86.70160335424151, heading = 0.9327476353728983
+        XCTAssertEqual(((x - tx) * (x - tx) + (z - tz) * (z - tz)).squareRoot(), 9, accuracy: 1e-9)
+        XCTAssertEqual(game.invokeMethod("ground", withArguments: [x, z])?.toDouble() ?? 0, y, accuracy: 1e-9)
+        func run() -> [(tick: Int, event: DriveEvent)] {
+            game.invokeMethod("placeCar", withArguments: [["x": x, "y": y, "z": z, "heading": heading, "speed": 0.0]])
+            _ = core.takeEvents()
+            var lines: [(tick: Int, event: DriveEvent)] = []
+            for tick in 0..<300 {
+                core.step(.raw(throttle: 0.5, steer: 0, handbrake: 0, kickdown: false))
+                for event in core.takeEvents() where event.type == "knock" { lines.append((tick, event)) }
+            }
+            return lines
+        }
+        let lines = run()
+        let firstTick = try XCTUnwrap(lines.first?.tick), lastTick = try XCTUnwrap(lines.last?.tick)
+        print("market: the stall struck on tick \(firstTick), \(lines.count) part lines until tick \(lastTick) (Node: 79, 1,321, 233)")
+        XCTAssertEqual(firstTick, 79)
+        let struck: [String] = lines.filter { $0.tick == firstTick }.compactMap { $0.event.id }
+        XCTAssertEqual(struck, ["stall:0:table"] + (0..<5).map { "stall:0:tray-\($0)" }, "the table and the trays on it")
+        var ids: [String] = []
+        for line in lines { if let id = line.event.id, !ids.contains(id) { ids.append(id) } }
+        XCTAssertEqual(Set(ids), Set(["table", "tray-0", "tray-1", "tray-2", "tray-3", "tray-4", "crate-left-0", "crate-left-1", "crate-right-0", "crate-right-1", "canopy"].map { "stall:0:" + $0 }))
+        XCTAssertTrue((1250...1400).contains(lines.count), "\(lines.count) lines (Node: 1,321)")
+        XCTAssertTrue((215...250).contains(lastTick), "the last part stops on tick \(lastTick) (Node: 233)")
+        let first = try XCTUnwrap(lines.first?.event)
+        XCTAssertEqual(first.kind, "stall-table")
+        XCTAssertEqual(first.x ?? 0, 40.93641396970733, accuracy: 1e-6)
+        XCTAssertEqual(first.y ?? 0, 3.0624004203508353, accuracy: 1e-6)
+        XCTAssertEqual(first.z ?? 0, 81.28957003778109, accuracy: 1e-6)
+        XCTAssertEqual(first.q ?? [], [0, 0, 0, 1], "the drawn table stands at its stall's turn already: no turn past it as it comes loose")
+        var lastOf: [String: DriveEvent] = [:]
+        for line in lines { if let id = line.event.id { lastOf[id] = line.event } }
+        XCTAssertTrue(lastOf.values.allSatisfy { $0.rest == true }, "every part lies still at the end")
+        // (Node: the table lies 13.4 m from where it stood, the crates 3 to 7.5 m)
+        let tableOff: Double = {
+            let e = lastOf["stall:0:table"]
+            let dx = (e?.x ?? 0) - tx, dz = (e?.z ?? 0) - tz
+            return (dx * dx + dz * dz).squareRoot()
+        }()
+        XCTAssertEqual(tableOff, 13.446, accuracy: 0.5)
+        // a new drive stands the stall again, struck the same way
+        core.reset()
+        _ = core.takeEvents()
+        let again = run()
+        XCTAssertEqual(again.count, lines.count)
+        XCTAssertEqual(again.first?.tick, firstTick)
+        XCTAssertEqual(again.first?.event.x ?? 0, first.x ?? 0, accuracy: 1e-12)
+    }
+
     func testALampPostStopsASlowCab() throws {
         let core = try makeCore()
         let street = Street(core)

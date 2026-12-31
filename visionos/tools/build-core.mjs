@@ -34,6 +34,9 @@ export const REAL_THREE = Object.freeze([
   'visionos/core/kites.mjs',
   // (the Marina trail's kites: view.js createKites turns each by three's Euler)
   'visionos/core/trail-life.mjs',
+  // (the Ferry Plaza market's stalls the knocks take apart: ferry-stalls.js makes its colours and the fruit's shell with three at
+  // its module's load, though stallSource and ferryStallContacts, all the drive asks of it, are plain sums)
+  'waterfront/promenade/ferry-stalls.js',
 ]);
 const ASSET_URL = /new URL\(\s*(['"])([^'"`]+)\1\s*,\s*import\.meta\.url\s*\)/g;
 export const REAL_THREE_NAMES = Object.freeze(['three', 'three/addons/utils/SkeletonUtils.js']);

@@ -8446,7 +8446,7 @@ var FogCityDriveCore = (function(exports) {
 		return best;
 	}
 	var linear$1 = (c) => c < .04045 ? c * .0773993808 : Math.pow(c * .9478672986 + .0521327014, 2.4);
-	function rgb$2(hex) {
+	function rgb$3(hex) {
 		const v = parseInt(hex.slice(1), 16);
 		return [
 			linear$1((v >> 16 & 255) / 255),
@@ -8455,9 +8455,9 @@ var FogCityDriveCore = (function(exports) {
 		];
 	}
 	var STONE$1 = {
-		top: rgb$2(CURB_COLORS.top),
-		side: rgb$2(CURB_COLORS.side),
-		seam: rgb$2(CURB_COLORS.seam)
+		top: rgb$3(CURB_COLORS.top),
+		side: rgb$3(CURB_COLORS.side),
+		seam: rgb$3(CURB_COLORS.seam)
 	};
 	/** How far the far end of a drawn end ramp (withEndRamps) is below the curb's top: it goes into the ground. */
 	var RAMP_DROP = -.26;
@@ -13500,7 +13500,7 @@ var FogCityDriveCore = (function(exports) {
 	/** Compass bearing (radians clockwise from north) of a direction (dx, dz). */
 	var bearing = (dx, dz) => Math.atan2(dx, -dz);
 	/** A frame from an origin and a unit +s axis; +t is 90 degrees to the left of +s. */
-	function frame$5(origin, axis) {
+	function frame$6(origin, axis) {
 		const [ex, ez] = axis, len = Math.hypot(ex, ez);
 		const e = [ex / len, ez / len], n = [e[1], -e[0]];
 		return {
@@ -13711,7 +13711,7 @@ var FogCityDriveCore = (function(exports) {
 		bays: 19,
 		replaces: ["201006.0001208"]
 	});
-	frame$5([-3490.96, -1012.85], [.98679, -.16186]);
+	frame$6([-3490.96, -1012.85], [.98679, -.16186]);
 	Object.freeze({
 		id: "marina-grocery",
 		address: "15 Marina Blvd",
@@ -13881,7 +13881,7 @@ var FogCityDriveCore = (function(exports) {
 		/** Seeded share of stalls with a parked car (the photo's daytime count is 0.62; about half, see parked-share.mjs). */
 		occupancy: .35
 	});
-	frame$5([-3474.14, -648.27], [27.53, -4.7]);
+	frame$6([-3474.14, -648.27], [27.53, -4.7]);
 	Object.freeze({
 		id: "moscone-clubhouse",
 		replaces: ["201006.0003101"],
@@ -37211,7 +37211,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	var tmp$1 = {};
 	var tmp2$1 = {};
-	function place(state, w, initial = false) {
+	function place$1(state, w, initial = false) {
 		const track = state.tracks[w.track], px = w.x, pz = w.z;
 		if (w.mode === "cross" && w.crossing) {
 			const c = w.crossing, k = c.len > 1e-6 ? Math.min(1, c.t / c.len) : 1;
@@ -37797,7 +37797,7 @@ var FogCityDriveCore = (function(exports) {
 			return;
 		}
 		if (w.thrill && stepThrill(state, w, car, track, turnToward$1, ACCEL$1)) {
-			place(state, w);
+			place$1(state, w);
 			return;
 		}
 		switch (w.mode) {
@@ -37937,7 +37937,7 @@ var FogCityDriveCore = (function(exports) {
 				}
 				endOfRun(state, w, track);
 		}
-		place(state, w);
+		place$1(state, w);
 	}
 	function nearestRun(track, s) {
 		let best = 0, d = Infinity;
@@ -38024,7 +38024,7 @@ var FogCityDriveCore = (function(exports) {
 			w.uLine = void 0;
 			w.v = 0;
 			w.mode = "walk";
-			place(state, w);
+			place$1(state, w);
 		}
 		w.onFare = false;
 	}
@@ -72211,7 +72211,7 @@ var FogCityDriveCore = (function(exports) {
 	Number.isFinite;
 	var dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 	/** Unit direction a->b and its left normal (the bay side for south-going lines). */
-	function frame$4(a, b) {
+	function frame$5(a, b) {
 		const L = dist(a, b) || 1, dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L;
 		return {
 			L,
@@ -88138,7 +88138,7 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/marina-landmarks/geometry.js
 	var color = new Color$1();
 	/** Linear RGB of an sRGB hex colour, as three.js stores vertex colours. */
-	function rgb$1(hex) {
+	function rgb$2(hex) {
 		color.set(hex);
 		return [
 			color.r,
@@ -88747,7 +88747,7 @@ var FogCityDriveCore = (function(exports) {
 	};
 	/** The plain triangle function. A builder with one of its own (texture places, a second list) gets every triangle through it. */
 	var PLAIN = Builder.prototype.tri;
-	rgb$1(2502714);
+	rgb$2(2502714);
 	//#endregion
 	//#region waterfront/marina-landmarks/fort-mason-yard.mjs
 	var O$1 = [-3403.03, -1302.71];
@@ -89017,7 +89017,7 @@ var FogCityDriveCore = (function(exports) {
 		return (x, z) => pier19ArchFloor(x, z, terrainGround) ?? pier19Floor(x, z, terrainGround) ?? gableFloor(x, z, terrainGround) ?? pier17Floor(x, z, terrainGround) ?? northApronFloor(x, z, terrainGround) ?? gateFloor(x, z, terrainGround) ?? pierFifteenFloor(x, z) ?? northFloor(x, z) ?? fortMasonYard.edge(x, z) ?? peacePlazaTop(x, z);
 	}
 	function boardingSurface(id, a, b, width) {
-		const { dx, dz, nx, nz, L } = frame$4(a, b);
+		const { dx, dz, nx, nz, L } = frame$5(a, b);
 		const half = width / 2;
 		const corner = ([x, z], side) => [x + side * nx * half, z + side * nz * half];
 		return {
@@ -92309,40 +92309,6 @@ var FogCityDriveCore = (function(exports) {
 	//#region visionos/core/south-contacts.mjs
 	/** index.js's cell key, word for word: `const key = (cx, cz) => cx * 73856093 ^ cz * 19349663;` */
 	var key$1 = (cx, cz) => cx * 73856093 ^ cz * 19349663;
-	/** The market's tables (promenade/ferry-stalls.js ferryStallContacts and its `tableZ`). */
-	var STALLS = Object.freeze({
-		/** A tent is asked for when the point is within this of it on each axis. */
-		reach: 10,
-		/** The table's front, this far along the tent's own z. */
-		tableZ: -.85,
-		/** Five circles across it, at these offsets along the tent's own x, each this big. */
-		across: Object.freeze([
-			-.88,
-			-.44,
-			0,
-			.44,
-			.88
-		]),
-		r: .39
-	});
-	/**
-	* ferry-stalls.js ferryStallContacts over `tents` ({ x, z, heading }), as it answers with no knockables (`knocks` null): the
-	* game's stalls come apart when the car strikes them (stallSource among its knocks, view.js `ferryStalls(tents,surface,knocks)`);
-	* the headset draws its market whole, so its tables stay solid (the README's gap list).
-	*/
-	function stallContacts(tents, point) {
-		const hits = [];
-		for (const t of tents ?? []) {
-			if (Math.abs(t.x - point.x) > STALLS.reach || Math.abs(t.z - point.z) > STALLS.reach) continue;
-			const c = Math.cos(t.heading), s = Math.sin(t.heading);
-			for (const x of STALLS.across) hits.push({
-				x: t.x + x * c - STALLS.tableZ * s,
-				z: t.z + x * s + STALLS.tableZ * c,
-				r: STALLS.r
-			});
-		}
-		return hits;
-	}
 	/**
 	* The south waterfront's circles of a slice's record (`southContacts`: { cellM, circles: [[x, z, r,
 	* lamp]], lamps: [{ id, x, y, z }] }, `lamp` the place in `lamps` of the lamp post the circle is, or
@@ -92416,522 +92382,6 @@ var FogCityDriveCore = (function(exports) {
 			},
 			/** index.js fallenLamps. */
 			fallen: () => breakables.count()
-		};
-	}
-	//#endregion
-	//#region waterfront/marine-drive/west-bluff-site.mjs
-	var hutRing = [
-		[-6772.6, -1432.27],
-		[-6796.24, -1422.59],
-		[-6792.28, -1412.94],
-		[-6768.64, -1422.61]
-	];
-	var wharf = [
-		[-6779.2, -1447.5],
-		[-6725.7, -1547.4],
-		[-6724.2, -1549.1],
-		[-6722.1, -1549.85],
-		[-6719.7, -1549.1],
-		[-6670.2, -1522.1],
-		[-6668.5, -1520.4],
-		[-6667.65, -1518.4],
-		[-6668.1, -1515.6],
-		[-6671.4, -1509.25],
-		[-6673.2, -1506.85],
-		[-6675.5, -1506.15],
-		[-6678.2, -1506.8],
-		[-6725, -1532.25],
-		[-6773.3, -1444.3]
-	];
-	wharf.at(-1);
-	[
-		wharf[0],
-		[-6797, -1454.2],
-		[-6821, -1462.7],
-		[-6849.5, -1471.5]
-	].at(-1);
-	function insideWharf(x, z) {
-		if (x < -6781 || x > -6666 || z < -1551 || z > -1442) return false;
-		let inside = false;
-		for (let i = 0, j = wharf.length - 1; i < wharf.length; j = i++) {
-			const [a, b] = wharf[i], [c, d] = wharf[j];
-			if (b > z !== d > z && x < (c - a) * (z - b) / (d - b) + a) inside = !inside;
-		}
-		return inside;
-	}
-	var [eastBay, westBay, , eastInland] = hutRing;
-	var hutLength = Math.hypot(westBay[0] - eastBay[0], westBay[1] - eastBay[1]);
-	var hutWidth = Math.hypot(eastInland[0] - eastBay[0], eastInland[1] - eastBay[1]);
-	var hutU = [(westBay[0] - eastBay[0]) / hutLength, (westBay[1] - eastBay[1]) / hutLength];
-	var hutV = [(eastInland[0] - eastBay[0]) / hutWidth, (eastInland[1] - eastBay[1]) / hutWidth];
-	function hutPoint(u, v) {
-		return [eastBay[0] + u * hutU[0] + (v + hutWidth / 2) * hutV[0], eastBay[1] + u * hutU[1] + (v + hutWidth / 2) * hutV[1]];
-	}
-	function hutLocal(x, z) {
-		const [cx, cz] = hutPoint(0, 0), a = x - cx, b = z - cz;
-		return [a * hutU[0] + b * hutU[1], a * hutV[0] + b * hutV[1]];
-	}
-	var hinge = {
-		u: .62,
-		v: .67,
-		width: 1.34
-	};
-	function shopLeaf(angle, t) {
-		return hutPoint(hinge.u + hinge.width * t * Math.sin(angle), hinge.v - hinge.width * t * Math.cos(angle));
-	}
-	//#endregion
-	//#region waterfront/marine-drive/shop-visitor.js
-	var route = [
-		[-6.2, 7.4],
-		[-6.35, 4.65],
-		[-5.3, 2.17],
-		[-3.2, .55],
-		[-1.25, -.16],
-		[.12, -.17],
-		[2.15, -.17],
-		[3.15, -.22],
-		[5.2, .47],
-		[6.95, .53]
-	].map(([u, v]) => hutPoint(u, v));
-	var closed = 0;
-	var fullyOpen = Math.PI * .492;
-	function shopVisitor(ground, doorView) {
-		const visitor = {
-			id: 760210,
-			type: "walker",
-			x: route[0][0],
-			z: route[0][1],
-			v: 0,
-			heading: 0,
-			tote: true,
-			knockable: true
-		};
-		let index = 1, direction = 1, pause = 1.5, angle = closed, hold = 0, visits = 0, phase = "approaching", active = false;
-		const latch = shopLeaf(0, .5);
-		function nearLeaf(point, r) {
-			return point && Math.hypot(point.x - latch[0], point.z - latch[1]) < r;
-		}
-		function step(view, car, player, dt) {
-			active = Math.abs(view.x - latch[0]) < 175 && Math.abs(view.z - latch[1]) < 175;
-			if (!active) return [];
-			const [u, v] = hutLocal(visitor.x, visitor.z);
-			hold = nearLeaf(visitor, 2.95) || nearLeaf(player, 2.95) ? 1.25 : Math.max(0, hold - dt);
-			angle = hold ? Math.min(fullyOpen, angle + dt * 1.9) : Math.max(closed, angle - dt * 1.05);
-			doorView(angle);
-			visitor.v = 0;
-			const finish = () => {
-				if (direction === 1 && index === route.length - 1) {
-					direction = -1;
-					index--;
-					pause = 4.2;
-					phase = "browsing";
-				} else if (direction === -1 && index === 0) {
-					direction = 1;
-					index = 1;
-					pause = 3.6;
-					phase = "outside";
-					visits++;
-				} else index += direction;
-			};
-			if (visitor.fall) return [visitor];
-			if (pause > 0) pause = Math.max(0, pause - dt);
-			else {
-				const [tx, tz] = route[index], dx = tx - visitor.x, dz = tz - visitor.z, dist = Math.hypot(dx, dz);
-				if (dist < .006) finish();
-				else {
-					visitor.heading = Math.atan2(dx, -dz);
-					const waiting = direction > 0 ? u > -.67 && u < .55 : u < 2.2 && u > .55;
-					const inFront = (body, r) => {
-						if (!body) return false;
-						const a = body.x - visitor.x, b = body.z - visitor.z, along = (a * dx + b * dz) / dist;
-						return along > -.08 && along < r + .58 && Math.abs(a * dz - b * dx) / dist < r;
-					};
-					if (!(waiting && Math.abs(v) < .8 && angle < fullyOpen * .96) && !inFront(player, .48) && !inFront(car, 1.28)) {
-						const move = Math.min(dist, dt * (u < -.8 ? 1.18 : .86));
-						visitor.x += dx * move / dist;
-						visitor.z += dz * move / dist;
-						visitor.v = move / dt;
-						phase = direction > 0 ? u < .63 ? "approaching" : "entering" : u > .63 ? "leaving" : "outside";
-						if (move === dist) finish();
-					}
-				}
-			}
-			visitor.y = ground(visitor.x, visitor.z);
-			return [visitor];
-		}
-		function nearby(point) {
-			if (!nearLeaf(point, 13)) return [];
-			const objects = [];
-			if (active && Math.hypot(point.x - visitor.x, point.z - visitor.z) < 4) objects.push({
-				x: visitor.x,
-				z: visitor.z,
-				r: .31,
-				person: true
-			});
-			if (nearLeaf(point, 4.5)) {
-				const steps = Math.ceil(hinge.width / .18);
-				for (let i = 0; i <= steps; i++) {
-					const [x, z] = shopLeaf(angle, i / steps);
-					objects.push({
-						x,
-						z,
-						r: .094
-					});
-				}
-			}
-			return objects;
-		}
-		return {
-			step,
-			nearby,
-			info: () => ({
-				phase,
-				angle,
-				visits,
-				x: visitor.x,
-				z: visitor.z
-			})
-		};
-	}
-	Object.freeze([
-		"westBluff",
-		"lagoonWalk",
-		"turnaround",
-		"hydePier",
-		"bakeryCourt",
-		"wharfWheels",
-		"skyStarBoarding",
-		"pier41Plaza",
-		"littleEmbarcadero"
-	]);
-	var NONE = Object.freeze([]);
-	function grid$1() {
-		const cells = /* @__PURE__ */ new Map(), key = (x, z) => Math.floor(x / 8) * 4096 + Math.floor(z / 8);
-		function put(x, z, value) {
-			const k = key(x, z);
-			if (!cells.has(k)) cells.set(k, []);
-			cells.get(k).push(value);
-		}
-		return {
-			put,
-			get: (x, z) => cells.get(key(x, z)) ?? []
-		};
-	}
-	/**
-	* The places from the slice's record (null: none, an older slice): { nearby(point) }, the circles a
-	* car meets near `point` ({ x, z }) in main.js's order, each list the game's own. `ground` is main.js's
-	* `ground`, `walkway` the lagoon walkers' (main.js `(x,z) => curbTop(x,z) ?? curbs.stream.stoneTop(x,z)
-	* ?? ground(x,z)`).
-	*/
-	function createPlaceContacts(record, { ground = () => 0, walkway = ground, street = null } = {}) {
-		if (!record) return {
-			nearby: () => [],
-			step() {},
-			visitors: () => NONE
-		};
-		const P = record.places;
-		const bluffCells = new Map(P.westBluff.cells.map(([k, list]) => [k, list]));
-		const bluffKey = (x, z) => Math.floor(x / 8) * 4096 + Math.floor(z / 8);
-		const obstacles = { get: (x, z) => bluffCells.get(bluffKey(x, z)) ?? NONE };
-		const hutFloor = P.westBluff.hutFloor, deckY = P.westBluff.deckY;
-		const floors = grid$1();
-		function supportTri(a, b, c) {
-			const [ax, ay, az] = a, bx = b[0] - ax, bz = b[2] - az, cx = c[0] - ax, cz = c[2] - az;
-			const determinant = bx * cz - bz * cx;
-			if (Math.abs(determinant) < 1e-4) return;
-			const contains = (x, z) => {
-				const u = ((x - ax) * cz - (z - az) * cx) / determinant, v = (bx * (z - az) - bz * (x - ax)) / determinant;
-				if (u >= -1e-5 && v >= -1e-5 && u + v <= 1.00001) return ay + u * (b[1] - ay) + v * (c[1] - ay);
-			};
-			const xs = [
-				ax,
-				b[0],
-				c[0]
-			], zs = [
-				az,
-				b[2],
-				c[2]
-			];
-			for (let i = Math.floor(Math.min(...xs) / 8); i <= Math.floor(Math.max(...xs) / 8); i++) for (let j = Math.floor(Math.min(...zs) / 8); j <= Math.floor(Math.max(...zs) / 8); j++) floors.put(i * 8, j * 8, contains);
-		}
-		for (const [a, b, c] of P.westBluff.floors ?? NONE) supportTri(a, b, c);
-		const wharfFloor = (x, z) => deckY - .0025 * Math.max(0, Math.min(105, (x + 6777) * .475 - (z + 1445) * .88));
-		function deckAt(x, z) {
-			if (x < -7412 || x > -6665 || z < -1735 || z > -1387) return void 0;
-			if (insideWharf(x, z)) return wharfFloor(x, z);
-			if (x >= -6797 && x <= -6767 && z >= -1434 && z <= -1411) {
-				const [u, v] = hutLocal(x, z);
-				if (u >= .24 && u <= hutLength && Math.abs(v) <= hutWidth / 2) return hutFloor;
-				if (u >= -1.32 && u < .24 && Math.abs(v) <= 1.55) {
-					const t = (u + 1.32) / 1.56, toe = ground(...hutPoint(-1.32, v)) + .085;
-					return toe + (hutFloor - toe) * t;
-				}
-			}
-			let highest = -Infinity;
-			for (const triangle of floors.get(x, z)) {
-				const y = triangle(x, z);
-				if (y !== void 0) highest = Math.max(highest, y);
-			}
-			return Number.isFinite(highest) ? highest : void 0;
-		}
-		const shop = shopVisitor(deckY === void 0 ? ground : (x, z) => deckAt(x, z) ?? ground(x, z), () => {});
-		function westBluff({ x, z }) {
-			if (x < -7415 || x > -6660 || z < -1741 || z > -1382) return NONE;
-			const close = shop.nearby({
-				x,
-				z
-			});
-			for (let i = Math.floor((x - 5) / 8); i <= Math.floor((x + 5) / 8); i++) for (let j = Math.floor((z - 5) / 8); j <= Math.floor((z + 5) / 8); j++) for (const obstacle of obstacles.get(i * 8, j * 8)) if (Math.abs(x - obstacle.x) < 5 && Math.abs(z - obstacle.z) < 5) close.push(obstacle);
-			return close;
-		}
-		const envelope = P.lagoonWalk.envelope;
-		const people = [];
-		const LANE = P.lagoonWalk.lane ?? 0;
-		const TURN = Math.PI * LANE;
-		const height = walkway;
-		function linePath(points) {
-			const segments = [];
-			let length = 0;
-			for (let i = 1; i < points.length; i++) {
-				const [x, z] = points[i - 1], [bx, bz] = points[i];
-				const dx = bx - x, dz = bz - z, span = Math.hypot(dx, dz);
-				segments.push({
-					x,
-					z,
-					dx: dx / span,
-					dz: dz / span,
-					start: length,
-					end: length + span
-				});
-				length += span;
-			}
-			function at(distance, offset = 0) {
-				const s = segments.find((item) => distance <= item.end) ?? segments.at(-1);
-				return {
-					x: s.x + s.dx * (distance - s.start) - s.dz * offset,
-					z: s.z + s.dz * (distance - s.start) + s.dx * offset,
-					heading: Math.atan2(s.dx, -s.dz)
-				};
-			}
-			return {
-				length,
-				at
-			};
-		}
-		for (const row of P.lagoonWalk.routes ?? []) {
-			const path = linePath(row.line);
-			for (let i = 0; i < row.count; i++) {
-				const forward = i % 2 === 0, station = (i + .5) * path.length / row.count;
-				people.push({
-					id: 760100 + people.length,
-					path,
-					travel: forward ? station : 2 * path.length + TURN - station,
-					cruise: .86 + i % 3 * .15,
-					v: 0,
-					type: "walker",
-					tote: i % 4 === 1,
-					knockable: true
-				});
-			}
-		}
-		function place(p) {
-			const length = p.path.length, lap = 2 * (length + TURN), travel = p.travel % lap;
-			let station, offset, yaw;
-			if (travel <= length) {
-				station = travel;
-				offset = -LANE;
-				yaw = 0;
-			} else if (travel < length + TURN) {
-				yaw = (travel - length) / LANE;
-				station = length + LANE * Math.sin(yaw);
-				offset = -LANE * Math.cos(yaw);
-			} else if (travel <= 2 * length + TURN) {
-				station = 2 * length + TURN - travel;
-				offset = LANE;
-				yaw = Math.PI;
-			} else {
-				yaw = Math.PI + (travel - 2 * length - TURN) / LANE;
-				station = LANE * Math.sin(yaw);
-				offset = -LANE * Math.cos(yaw);
-			}
-			const at = p.path.at(station, offset);
-			p.x = at.x;
-			p.z = at.z;
-			p.y = height(at.x, at.z);
-			p.heading = at.heading + yaw;
-		}
-		for (const p of people) place(p);
-		const inArea = ({ x, z }) => x >= -2152 && x <= -1984 && z >= -1515 && z <= -1377;
-		function lagoonWalk(point) {
-			if (!inArea(point)) return NONE;
-			const close = (p) => Math.abs(p.x - point.x) < 6 && Math.abs(p.z - point.z) < 6;
-			return envelope.filter(close).concat(people.filter(close).map((p) => ({
-				x: p.x,
-				z: p.z,
-				r: .32,
-				person: true
-			})));
-		}
-		function tick(view, car, player, dt) {
-			if (Math.abs(view.x + 2070) > 260 || Math.abs(view.z + 1440) > 260) return [];
-			for (const p of people) {
-				if (p.fall) continue;
-				const fx = Math.sin(p.heading), fz = -Math.cos(p.heading);
-				const ahead = (other, radius) => {
-					if (!other || other === p) return false;
-					const dx = other.x - p.x, dz = other.z - p.z;
-					const along = dx * fx + dz * fz;
-					return along >= -.15 && along < radius + .65 && Math.abs(dx * fz - dz * fx) < radius;
-				};
-				p.v = ahead(car, 1.55) || ahead(player, .57) || people.some((other) => ahead(other, .53)) ? 0 : p.cruise;
-				p.travel += p.v * dt;
-				place(p);
-			}
-			return people;
-		}
-		const ring = P.turnaround.entrance.ring, s = P.turnaround.entrance.sign;
-		const box = ring.reduce((b, [x, z]) => [
-			Math.min(b[0], x),
-			Math.min(b[1], z),
-			Math.max(b[2], x),
-			Math.max(b[3], z)
-		], [
-			Infinity,
-			Infinity,
-			-Infinity,
-			-Infinity
-		]);
-		const entrance = { nearby(p) {
-			if (p.x < box[0] - 5 || p.x > box[2] + 5 || p.z < box[1] - 5 || p.z > box[3] + 5) return [];
-			const out = [];
-			for (let i = 0; i < 4; i++) {
-				const a = ring[i], b = ring[(i + 1) % 4], dx = b[0] - a[0], dz = b[1] - a[1];
-				const t = Math.max(0, Math.min(1, ((p.x - a[0]) * dx + (p.z - a[1]) * dz) / (dx * dx + dz * dz)));
-				out.push({
-					x: a[0] + t * dx,
-					z: a[1] + t * dz,
-					r: .12,
-					person: false
-				});
-			}
-			const [sx, sz] = s;
-			out.push({
-				x: sx,
-				z: sz,
-				r: .3,
-				person: false
-			});
-			return out;
-		} };
-		const fixed = P.turnaround.fixed, fence = P.turnaround.fence;
-		function turnaround(p) {
-			if (p.x < -2449 || p.x > -2381 || p.z < -1313 || p.z > -1244) return entrance.nearby(p);
-			const out = fixed.filter((o) => Math.abs(p.x - o.x) < 7 && Math.abs(p.z - o.z) < 7);
-			for (const [a, b, r] of fence) {
-				const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((p.x - a[0]) * dx + (p.z - a[1]) * dz) / (dx * dx + dz * dz)));
-				const x = a[0] + t * dx, z = a[1] + t * dz;
-				if (Math.hypot(p.x - x, p.z - z) < 4) out.push({
-					x,
-					z,
-					r,
-					person: false
-				});
-			}
-			out.push(...entrance.nearby(p));
-			return out;
-		}
-		const pierObstacles = P.hydePier.obstacles, barriers = P.hydePier.barriers;
-		function hydePier(p) {
-			if (p.x < -2577 || p.z < -1644 || p.x > -2371 || p.z > -1360) return NONE;
-			const out = pierObstacles.filter((o) => Math.abs(p.x - o.x) < 6 && Math.abs(p.z - o.z) < 6);
-			for (const { a, b, r } of barriers) {
-				if (p.x < Math.min(a[0], b[0]) - 5 || p.x > Math.max(a[0], b[0]) + 5 || p.z < Math.min(a[2], b[2]) - 5 || p.z > Math.max(a[2], b[2]) + 5) continue;
-				const dx = b[0] - a[0], dz = b[2] - a[2], t = Math.max(0, Math.min(1, ((p.x - a[0]) * dx + (p.z - a[2]) * dz) / (dx * dx + dz * dz)));
-				out.push({
-					x: a[0] + t * dx,
-					z: a[2] + t * dz,
-					r,
-					person: false
-				});
-			}
-			return out;
-		}
-		const courtFixed = P.bakeryCourt.fixed;
-		function bakeryCourt(p) {
-			if (p.x < -1892 || p.x > -1852 || p.z < -1474 || p.z > -1449) return NONE;
-			return courtFixed.filter((o) => Math.abs(p.x - o.x) < 6.5 && Math.abs(p.z - o.z) < 6.5);
-		}
-		const SIGN = P.wharfWheels.sign, signPost = P.wharfWheels.signPost;
-		const wharfWheels = (point) => Math.abs(point.x - SIGN.x) < 7 && Math.abs(point.z - SIGN.z) < 7 ? [signPost] : NONE;
-		const WHEEL = P.skyStarBoarding.wheel, circles = P.skyStarBoarding.circles;
-		function skyStarBoarding(p) {
-			if (Math.abs(p.x - WHEEL.x) > 39 || Math.abs(p.z - WHEEL.z) > 26) return NONE;
-			return circles.filter((b) => Math.abs(p.x - b.x) < 7 && Math.abs(p.z - b.z) < 7);
-		}
-		const plaza = P.pier41Plaza.obstacles;
-		function pier41Plaza(point) {
-			if (point.x < -1660 || point.x > -1580 || point.z < -1502 || point.z > -1450) return NONE;
-			return plaza.filter((p) => Math.abs(point.x - p.x) < 7 && Math.abs(point.z - p.z) < 7);
-		}
-		const little = P.littleEmbarcadero.obstacles;
-		function littleEmbarcadero(p) {
-			if (p.x < -1806 || p.x > -1682 || p.z < -1508 || p.z > -1478) return NONE;
-			return little.filter((o) => Math.abs(o.x - p.x) < 7 && Math.abs(o.z - p.z) < 7);
-		}
-		const hyde = street ? (p) => {
-			const own = hydePier(p), props = street.nearby(p);
-			return props.length ? own.length ? own.concat(props) : props : own;
-		} : hydePier;
-		const asks = [
-			westBluff,
-			lagoonWalk,
-			turnaround,
-			hyde,
-			bakeryCourt,
-			wharfWheels,
-			skyStarBoarding,
-			pier41Plaza,
-			littleEmbarcadero
-		];
-		let lagoonVisitors = NONE, shopVisitors = NONE;
-		return {
-			/** main.js nearbyObjects' part of the places, in its order. */
-			nearby(point) {
-				let out = null;
-				for (const ask of asks) {
-					const got = ask(point);
-					if (got.length) (out ??= []).push(...got);
-				}
-				return out ?? NONE;
-			},
-			/**
-			* One tick of the places that move (main.js step: `const lagoonVisitors=lagoonWalk.tick(walking.player ?? car,car,walking.player,DT);
-			* const shopVisitors=westBluff.tick(walking.player ?? car,car,walking.player,DT);`, no one on foot): who each now has out.
-			*/
-			step(car, dt) {
-				lagoonVisitors = tick(car, car, void 0, dt);
-				shopVisitors = shop.step(car, car, void 0, dt);
-			},
-			/** The lagoon walk's walkers and West Bluff's shop visitor out after the last step, in main.js's guests' order. */
-			visitors: () => lagoonVisitors.length || shopVisitors.length ? lagoonVisitors.concat(shopVisitors) : NONE,
-			/** The lagoon walk's walkers, out or not (for the checks). */
-			lagoon: people,
-			/** West Bluff's decks, as west-bluff.js deckAt (for the checks). */
-			deckAt,
-			/** West Bluff's shop: its visitor and door (shop-visitor.js info). */
-			shop: () => shop.info(),
-			/** Each place's own answer (for the checks). */
-			each: {
-				westBluff,
-				lagoonWalk,
-				turnaround,
-				hydePier: hyde,
-				bakeryCourt,
-				wharfWheels,
-				skyStarBoarding,
-				pier41Plaza,
-				littleEmbarcadero
-			}
 		};
 	}
 	/**
@@ -114985,6 +114435,793 @@ var FogCityDriveCore = (function(exports) {
 		if (window.__THREE__) warn("WARNING: Multiple instances of Three.js being imported.");
 		else window.__THREE__ = "186";
 	}
+	Object.freeze({
+		concrete: [
+			.5,
+			.49,
+			.46
+		],
+		concreteDark: [
+			.4,
+			.39,
+			.37
+		],
+		paver: [
+			.52,
+			.5,
+			.47
+		],
+		fascia: [
+			.33,
+			.3,
+			.27
+		],
+		void: [
+			.05,
+			.055,
+			.06
+		],
+		seawall: [
+			.42,
+			.41,
+			.38
+		],
+		coping: [
+			.72,
+			.71,
+			.67
+		],
+		stucco: [
+			.79,
+			.75,
+			.65
+		],
+		trim: [
+			.86,
+			.83,
+			.75
+		],
+		tile: [
+			.56,
+			.25,
+			.17
+		],
+		tileDark: [
+			.36,
+			.16,
+			.11
+		],
+		opening: [
+			.1,
+			.1,
+			.11
+		],
+		glass: [
+			.16,
+			.2,
+			.23
+		],
+		shed: [
+			.5,
+			.48,
+			.44
+		],
+		shedBand: [
+			.43,
+			.41,
+			.38
+		],
+		door: [
+			.4,
+			.22,
+			.14
+		],
+		doorAlt: [
+			.3,
+			.3,
+			.31
+		],
+		rail: [
+			.36,
+			.4,
+			.4
+		],
+		lamp: [
+			.15,
+			.34,
+			.35
+		],
+		timber: [
+			.42,
+			.33,
+			.24
+		],
+		pile: [
+			.21,
+			.17,
+			.13
+		],
+		dock: [
+			.62,
+			.6,
+			.55
+		],
+		float: [
+			.7,
+			.7,
+			.68
+		],
+		canopy: [
+			.84,
+			.85,
+			.85
+		],
+		rock: [
+			.33,
+			.31,
+			.29
+		],
+		steel: [
+			.55,
+			.58,
+			.6
+		],
+		grass: [
+			.27,
+			.43,
+			.2
+		],
+		grass2: [
+			.33,
+			.49,
+			.24
+		],
+		rubble: [
+			.38,
+			.36,
+			.33
+		],
+		flagPole: [
+			.88,
+			.88,
+			.86
+		]
+	});
+	new Quaternion$1();
+	new Vector3$1();
+	new Vector3$1(1, 1, 1);
+	//#endregion
+	//#region waterfront/promenade/ferry-stalls.js
+	var signs = [
+		"CITRUS",
+		"ORCHARD FRUIT",
+		"HERBS",
+		"STONE FRUIT",
+		"BERRIES",
+		"VEGETABLES"
+	];
+	var rgb$1 = (color) => new Color(color).toArray();
+	rgb$1("#9da19e");
+	rgb$1("#a4764b");
+	rgb$1("#c49963");
+	var tableZ = -.85;
+	new IcosahedronGeometry(1, 0).attributes.position;
+	function stallParts(index) {
+		const parts = [{
+			name: "canopy",
+			kind: "stall-canopy",
+			x: 0,
+			y: -.055,
+			z: 0
+		}, {
+			name: "table",
+			kind: "stall-table",
+			x: 0,
+			y: 0,
+			z: tableZ
+		}];
+		for (let bin = 0; bin < 5; bin++) parts.push({
+			name: "tray-" + bin,
+			kind: "stall-tray",
+			x: (bin - 2) * .492,
+			y: .79,
+			z: tableZ,
+			on: "table"
+		});
+		for (const s of [-1, 1]) for (let j = 0; j < 2 + index % signs.length % 2; j++) parts.push({
+			name: "crate-" + (s < 0 ? "left-" : "right-") + j,
+			kind: "stall-crate",
+			x: s * .99,
+			y: .02 + j * .28,
+			z: .95
+		});
+		return parts;
+	}
+	var stallKey = (tent, name) => "stall:" + tent + ":" + name;
+	var place = (t, { x, y, z }, base) => {
+		const c = Math.cos(t.heading), s = Math.sin(t.heading);
+		return {
+			x: t.x + x * c - z * s,
+			y: base + y,
+			z: t.z + x * s + z * c,
+			yaw: -t.heading
+		};
+	};
+	/** The stalls' parts for the knockables (knockables/knocks.mjs): the car that hits a stall takes it apart. */
+	function stallSource(tents, surface) {
+		const items = tents.map((t, i) => {
+			const base = surface(t.x, t.z, 0);
+			const item = (part) => ({
+				key: stallKey(i, part.name),
+				kind: part.kind,
+				...place(t, part, base)
+			});
+			const parts = stallParts(i);
+			return {
+				t,
+				list: parts.filter((p) => !p.on).map((part) => ({
+					...item(part),
+					...part.kind === "stall-canopy" ? { feet: [
+						[-1.44, -1.44],
+						[1.44, -1.44],
+						[1.44, 1.44],
+						[-1.44, 1.44]
+					].map(([x, z]) => ({
+						...place(t, {
+							x,
+							y: 0,
+							z
+						}, base),
+						r: .1
+					})) } : {},
+					...part.name === "table" ? { parts: parts.filter((p) => p.on === "table").map(item) } : {}
+				}))
+			};
+		});
+		return { near(point, reach) {
+			const out = [];
+			for (const { t, list } of items) if (Math.abs(t.x - point.x) < reach + 2.5 && Math.abs(t.z - point.z) < reach + 2.5) out.push(...list);
+			return out;
+		} };
+	}
+	function ferryStallContacts(tents, point, knocks = null) {
+		const hits = [];
+		(tents ?? []).forEach((t, i) => {
+			if (Math.abs(t.x - point.x) > 10 || Math.abs(t.z - point.z) > 10) return;
+			const knock = stallKey(i, "table");
+			if (knocks?.knocked(knock)) return;
+			const c = Math.cos(t.heading), s = Math.sin(t.heading);
+			for (const x of [
+				-.88,
+				-.44,
+				0,
+				.44,
+				.88
+			]) hits.push({
+				x: t.x + x * c - tableZ * s,
+				z: t.z + x * s + tableZ * c,
+				r: .39,
+				...knocks ? { knock } : {}
+			});
+		});
+		return hits;
+	}
+	//#endregion
+	//#region waterfront/marine-drive/west-bluff-site.mjs
+	var hutRing = [
+		[-6772.6, -1432.27],
+		[-6796.24, -1422.59],
+		[-6792.28, -1412.94],
+		[-6768.64, -1422.61]
+	];
+	var wharf = [
+		[-6779.2, -1447.5],
+		[-6725.7, -1547.4],
+		[-6724.2, -1549.1],
+		[-6722.1, -1549.85],
+		[-6719.7, -1549.1],
+		[-6670.2, -1522.1],
+		[-6668.5, -1520.4],
+		[-6667.65, -1518.4],
+		[-6668.1, -1515.6],
+		[-6671.4, -1509.25],
+		[-6673.2, -1506.85],
+		[-6675.5, -1506.15],
+		[-6678.2, -1506.8],
+		[-6725, -1532.25],
+		[-6773.3, -1444.3]
+	];
+	wharf.at(-1);
+	[
+		wharf[0],
+		[-6797, -1454.2],
+		[-6821, -1462.7],
+		[-6849.5, -1471.5]
+	].at(-1);
+	function insideWharf(x, z) {
+		if (x < -6781 || x > -6666 || z < -1551 || z > -1442) return false;
+		let inside = false;
+		for (let i = 0, j = wharf.length - 1; i < wharf.length; j = i++) {
+			const [a, b] = wharf[i], [c, d] = wharf[j];
+			if (b > z !== d > z && x < (c - a) * (z - b) / (d - b) + a) inside = !inside;
+		}
+		return inside;
+	}
+	var [eastBay, westBay, , eastInland] = hutRing;
+	var hutLength = Math.hypot(westBay[0] - eastBay[0], westBay[1] - eastBay[1]);
+	var hutWidth = Math.hypot(eastInland[0] - eastBay[0], eastInland[1] - eastBay[1]);
+	var hutU = [(westBay[0] - eastBay[0]) / hutLength, (westBay[1] - eastBay[1]) / hutLength];
+	var hutV = [(eastInland[0] - eastBay[0]) / hutWidth, (eastInland[1] - eastBay[1]) / hutWidth];
+	function hutPoint(u, v) {
+		return [eastBay[0] + u * hutU[0] + (v + hutWidth / 2) * hutV[0], eastBay[1] + u * hutU[1] + (v + hutWidth / 2) * hutV[1]];
+	}
+	function hutLocal(x, z) {
+		const [cx, cz] = hutPoint(0, 0), a = x - cx, b = z - cz;
+		return [a * hutU[0] + b * hutU[1], a * hutV[0] + b * hutV[1]];
+	}
+	var hinge = {
+		u: .62,
+		v: .67,
+		width: 1.34
+	};
+	function shopLeaf(angle, t) {
+		return hutPoint(hinge.u + hinge.width * t * Math.sin(angle), hinge.v - hinge.width * t * Math.cos(angle));
+	}
+	//#endregion
+	//#region waterfront/marine-drive/shop-visitor.js
+	var route = [
+		[-6.2, 7.4],
+		[-6.35, 4.65],
+		[-5.3, 2.17],
+		[-3.2, .55],
+		[-1.25, -.16],
+		[.12, -.17],
+		[2.15, -.17],
+		[3.15, -.22],
+		[5.2, .47],
+		[6.95, .53]
+	].map(([u, v]) => hutPoint(u, v));
+	var closed = 0;
+	var fullyOpen = Math.PI * .492;
+	function shopVisitor(ground, doorView) {
+		const visitor = {
+			id: 760210,
+			type: "walker",
+			x: route[0][0],
+			z: route[0][1],
+			v: 0,
+			heading: 0,
+			tote: true,
+			knockable: true
+		};
+		let index = 1, direction = 1, pause = 1.5, angle = closed, hold = 0, visits = 0, phase = "approaching", active = false;
+		const latch = shopLeaf(0, .5);
+		function nearLeaf(point, r) {
+			return point && Math.hypot(point.x - latch[0], point.z - latch[1]) < r;
+		}
+		function step(view, car, player, dt) {
+			active = Math.abs(view.x - latch[0]) < 175 && Math.abs(view.z - latch[1]) < 175;
+			if (!active) return [];
+			const [u, v] = hutLocal(visitor.x, visitor.z);
+			hold = nearLeaf(visitor, 2.95) || nearLeaf(player, 2.95) ? 1.25 : Math.max(0, hold - dt);
+			angle = hold ? Math.min(fullyOpen, angle + dt * 1.9) : Math.max(closed, angle - dt * 1.05);
+			doorView(angle);
+			visitor.v = 0;
+			const finish = () => {
+				if (direction === 1 && index === route.length - 1) {
+					direction = -1;
+					index--;
+					pause = 4.2;
+					phase = "browsing";
+				} else if (direction === -1 && index === 0) {
+					direction = 1;
+					index = 1;
+					pause = 3.6;
+					phase = "outside";
+					visits++;
+				} else index += direction;
+			};
+			if (visitor.fall) return [visitor];
+			if (pause > 0) pause = Math.max(0, pause - dt);
+			else {
+				const [tx, tz] = route[index], dx = tx - visitor.x, dz = tz - visitor.z, dist = Math.hypot(dx, dz);
+				if (dist < .006) finish();
+				else {
+					visitor.heading = Math.atan2(dx, -dz);
+					const waiting = direction > 0 ? u > -.67 && u < .55 : u < 2.2 && u > .55;
+					const inFront = (body, r) => {
+						if (!body) return false;
+						const a = body.x - visitor.x, b = body.z - visitor.z, along = (a * dx + b * dz) / dist;
+						return along > -.08 && along < r + .58 && Math.abs(a * dz - b * dx) / dist < r;
+					};
+					if (!(waiting && Math.abs(v) < .8 && angle < fullyOpen * .96) && !inFront(player, .48) && !inFront(car, 1.28)) {
+						const move = Math.min(dist, dt * (u < -.8 ? 1.18 : .86));
+						visitor.x += dx * move / dist;
+						visitor.z += dz * move / dist;
+						visitor.v = move / dt;
+						phase = direction > 0 ? u < .63 ? "approaching" : "entering" : u > .63 ? "leaving" : "outside";
+						if (move === dist) finish();
+					}
+				}
+			}
+			visitor.y = ground(visitor.x, visitor.z);
+			return [visitor];
+		}
+		function nearby(point) {
+			if (!nearLeaf(point, 13)) return [];
+			const objects = [];
+			if (active && Math.hypot(point.x - visitor.x, point.z - visitor.z) < 4) objects.push({
+				x: visitor.x,
+				z: visitor.z,
+				r: .31,
+				person: true
+			});
+			if (nearLeaf(point, 4.5)) {
+				const steps = Math.ceil(hinge.width / .18);
+				for (let i = 0; i <= steps; i++) {
+					const [x, z] = shopLeaf(angle, i / steps);
+					objects.push({
+						x,
+						z,
+						r: .094
+					});
+				}
+			}
+			return objects;
+		}
+		return {
+			step,
+			nearby,
+			info: () => ({
+				phase,
+				angle,
+				visits,
+				x: visitor.x,
+				z: visitor.z
+			})
+		};
+	}
+	Object.freeze([
+		"westBluff",
+		"lagoonWalk",
+		"turnaround",
+		"hydePier",
+		"bakeryCourt",
+		"wharfWheels",
+		"skyStarBoarding",
+		"pier41Plaza",
+		"littleEmbarcadero"
+	]);
+	var NONE = Object.freeze([]);
+	function grid$1() {
+		const cells = /* @__PURE__ */ new Map(), key = (x, z) => Math.floor(x / 8) * 4096 + Math.floor(z / 8);
+		function put(x, z, value) {
+			const k = key(x, z);
+			if (!cells.has(k)) cells.set(k, []);
+			cells.get(k).push(value);
+		}
+		return {
+			put,
+			get: (x, z) => cells.get(key(x, z)) ?? []
+		};
+	}
+	/**
+	* The places from the slice's record (null: none, an older slice): { nearby(point) }, the circles a
+	* car meets near `point` ({ x, z }) in main.js's order, each list the game's own. `ground` is main.js's
+	* `ground`, `walkway` the lagoon walkers' (main.js `(x,z) => curbTop(x,z) ?? curbs.stream.stoneTop(x,z)
+	* ?? ground(x,z)`).
+	*/
+	function createPlaceContacts(record, { ground = () => 0, walkway = ground, street = null } = {}) {
+		if (!record) return {
+			nearby: () => [],
+			step() {},
+			visitors: () => NONE
+		};
+		const P = record.places;
+		const bluffCells = new Map(P.westBluff.cells.map(([k, list]) => [k, list]));
+		const bluffKey = (x, z) => Math.floor(x / 8) * 4096 + Math.floor(z / 8);
+		const obstacles = { get: (x, z) => bluffCells.get(bluffKey(x, z)) ?? NONE };
+		const hutFloor = P.westBluff.hutFloor, deckY = P.westBluff.deckY;
+		const floors = grid$1();
+		function supportTri(a, b, c) {
+			const [ax, ay, az] = a, bx = b[0] - ax, bz = b[2] - az, cx = c[0] - ax, cz = c[2] - az;
+			const determinant = bx * cz - bz * cx;
+			if (Math.abs(determinant) < 1e-4) return;
+			const contains = (x, z) => {
+				const u = ((x - ax) * cz - (z - az) * cx) / determinant, v = (bx * (z - az) - bz * (x - ax)) / determinant;
+				if (u >= -1e-5 && v >= -1e-5 && u + v <= 1.00001) return ay + u * (b[1] - ay) + v * (c[1] - ay);
+			};
+			const xs = [
+				ax,
+				b[0],
+				c[0]
+			], zs = [
+				az,
+				b[2],
+				c[2]
+			];
+			for (let i = Math.floor(Math.min(...xs) / 8); i <= Math.floor(Math.max(...xs) / 8); i++) for (let j = Math.floor(Math.min(...zs) / 8); j <= Math.floor(Math.max(...zs) / 8); j++) floors.put(i * 8, j * 8, contains);
+		}
+		for (const [a, b, c] of P.westBluff.floors ?? NONE) supportTri(a, b, c);
+		const wharfFloor = (x, z) => deckY - .0025 * Math.max(0, Math.min(105, (x + 6777) * .475 - (z + 1445) * .88));
+		function deckAt(x, z) {
+			if (x < -7412 || x > -6665 || z < -1735 || z > -1387) return void 0;
+			if (insideWharf(x, z)) return wharfFloor(x, z);
+			if (x >= -6797 && x <= -6767 && z >= -1434 && z <= -1411) {
+				const [u, v] = hutLocal(x, z);
+				if (u >= .24 && u <= hutLength && Math.abs(v) <= hutWidth / 2) return hutFloor;
+				if (u >= -1.32 && u < .24 && Math.abs(v) <= 1.55) {
+					const t = (u + 1.32) / 1.56, toe = ground(...hutPoint(-1.32, v)) + .085;
+					return toe + (hutFloor - toe) * t;
+				}
+			}
+			let highest = -Infinity;
+			for (const triangle of floors.get(x, z)) {
+				const y = triangle(x, z);
+				if (y !== void 0) highest = Math.max(highest, y);
+			}
+			return Number.isFinite(highest) ? highest : void 0;
+		}
+		const shop = shopVisitor(deckY === void 0 ? ground : (x, z) => deckAt(x, z) ?? ground(x, z), () => {});
+		function westBluff({ x, z }) {
+			if (x < -7415 || x > -6660 || z < -1741 || z > -1382) return NONE;
+			const close = shop.nearby({
+				x,
+				z
+			});
+			for (let i = Math.floor((x - 5) / 8); i <= Math.floor((x + 5) / 8); i++) for (let j = Math.floor((z - 5) / 8); j <= Math.floor((z + 5) / 8); j++) for (const obstacle of obstacles.get(i * 8, j * 8)) if (Math.abs(x - obstacle.x) < 5 && Math.abs(z - obstacle.z) < 5) close.push(obstacle);
+			return close;
+		}
+		const envelope = P.lagoonWalk.envelope;
+		const people = [];
+		const LANE = P.lagoonWalk.lane ?? 0;
+		const TURN = Math.PI * LANE;
+		const height = walkway;
+		function linePath(points) {
+			const segments = [];
+			let length = 0;
+			for (let i = 1; i < points.length; i++) {
+				const [x, z] = points[i - 1], [bx, bz] = points[i];
+				const dx = bx - x, dz = bz - z, span = Math.hypot(dx, dz);
+				segments.push({
+					x,
+					z,
+					dx: dx / span,
+					dz: dz / span,
+					start: length,
+					end: length + span
+				});
+				length += span;
+			}
+			function at(distance, offset = 0) {
+				const s = segments.find((item) => distance <= item.end) ?? segments.at(-1);
+				return {
+					x: s.x + s.dx * (distance - s.start) - s.dz * offset,
+					z: s.z + s.dz * (distance - s.start) + s.dx * offset,
+					heading: Math.atan2(s.dx, -s.dz)
+				};
+			}
+			return {
+				length,
+				at
+			};
+		}
+		for (const row of P.lagoonWalk.routes ?? []) {
+			const path = linePath(row.line);
+			for (let i = 0; i < row.count; i++) {
+				const forward = i % 2 === 0, station = (i + .5) * path.length / row.count;
+				people.push({
+					id: 760100 + people.length,
+					path,
+					travel: forward ? station : 2 * path.length + TURN - station,
+					cruise: .86 + i % 3 * .15,
+					v: 0,
+					type: "walker",
+					tote: i % 4 === 1,
+					knockable: true
+				});
+			}
+		}
+		function place(p) {
+			const length = p.path.length, lap = 2 * (length + TURN), travel = p.travel % lap;
+			let station, offset, yaw;
+			if (travel <= length) {
+				station = travel;
+				offset = -LANE;
+				yaw = 0;
+			} else if (travel < length + TURN) {
+				yaw = (travel - length) / LANE;
+				station = length + LANE * Math.sin(yaw);
+				offset = -LANE * Math.cos(yaw);
+			} else if (travel <= 2 * length + TURN) {
+				station = 2 * length + TURN - travel;
+				offset = LANE;
+				yaw = Math.PI;
+			} else {
+				yaw = Math.PI + (travel - 2 * length - TURN) / LANE;
+				station = LANE * Math.sin(yaw);
+				offset = -LANE * Math.cos(yaw);
+			}
+			const at = p.path.at(station, offset);
+			p.x = at.x;
+			p.z = at.z;
+			p.y = height(at.x, at.z);
+			p.heading = at.heading + yaw;
+		}
+		for (const p of people) place(p);
+		const inArea = ({ x, z }) => x >= -2152 && x <= -1984 && z >= -1515 && z <= -1377;
+		function lagoonWalk(point) {
+			if (!inArea(point)) return NONE;
+			const close = (p) => Math.abs(p.x - point.x) < 6 && Math.abs(p.z - point.z) < 6;
+			return envelope.filter(close).concat(people.filter(close).map((p) => ({
+				x: p.x,
+				z: p.z,
+				r: .32,
+				person: true
+			})));
+		}
+		function tick(view, car, player, dt) {
+			if (Math.abs(view.x + 2070) > 260 || Math.abs(view.z + 1440) > 260) return [];
+			for (const p of people) {
+				if (p.fall) continue;
+				const fx = Math.sin(p.heading), fz = -Math.cos(p.heading);
+				const ahead = (other, radius) => {
+					if (!other || other === p) return false;
+					const dx = other.x - p.x, dz = other.z - p.z;
+					const along = dx * fx + dz * fz;
+					return along >= -.15 && along < radius + .65 && Math.abs(dx * fz - dz * fx) < radius;
+				};
+				p.v = ahead(car, 1.55) || ahead(player, .57) || people.some((other) => ahead(other, .53)) ? 0 : p.cruise;
+				p.travel += p.v * dt;
+				place(p);
+			}
+			return people;
+		}
+		const ring = P.turnaround.entrance.ring, s = P.turnaround.entrance.sign;
+		const box = ring.reduce((b, [x, z]) => [
+			Math.min(b[0], x),
+			Math.min(b[1], z),
+			Math.max(b[2], x),
+			Math.max(b[3], z)
+		], [
+			Infinity,
+			Infinity,
+			-Infinity,
+			-Infinity
+		]);
+		const entrance = { nearby(p) {
+			if (p.x < box[0] - 5 || p.x > box[2] + 5 || p.z < box[1] - 5 || p.z > box[3] + 5) return [];
+			const out = [];
+			for (let i = 0; i < 4; i++) {
+				const a = ring[i], b = ring[(i + 1) % 4], dx = b[0] - a[0], dz = b[1] - a[1];
+				const t = Math.max(0, Math.min(1, ((p.x - a[0]) * dx + (p.z - a[1]) * dz) / (dx * dx + dz * dz)));
+				out.push({
+					x: a[0] + t * dx,
+					z: a[1] + t * dz,
+					r: .12,
+					person: false
+				});
+			}
+			const [sx, sz] = s;
+			out.push({
+				x: sx,
+				z: sz,
+				r: .3,
+				person: false
+			});
+			return out;
+		} };
+		const fixed = P.turnaround.fixed, fence = P.turnaround.fence;
+		function turnaround(p) {
+			if (p.x < -2449 || p.x > -2381 || p.z < -1313 || p.z > -1244) return entrance.nearby(p);
+			const out = fixed.filter((o) => Math.abs(p.x - o.x) < 7 && Math.abs(p.z - o.z) < 7);
+			for (const [a, b, r] of fence) {
+				const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((p.x - a[0]) * dx + (p.z - a[1]) * dz) / (dx * dx + dz * dz)));
+				const x = a[0] + t * dx, z = a[1] + t * dz;
+				if (Math.hypot(p.x - x, p.z - z) < 4) out.push({
+					x,
+					z,
+					r,
+					person: false
+				});
+			}
+			out.push(...entrance.nearby(p));
+			return out;
+		}
+		const pierObstacles = P.hydePier.obstacles, barriers = P.hydePier.barriers;
+		function hydePier(p) {
+			if (p.x < -2577 || p.z < -1644 || p.x > -2371 || p.z > -1360) return NONE;
+			const out = pierObstacles.filter((o) => Math.abs(p.x - o.x) < 6 && Math.abs(p.z - o.z) < 6);
+			for (const { a, b, r } of barriers) {
+				if (p.x < Math.min(a[0], b[0]) - 5 || p.x > Math.max(a[0], b[0]) + 5 || p.z < Math.min(a[2], b[2]) - 5 || p.z > Math.max(a[2], b[2]) + 5) continue;
+				const dx = b[0] - a[0], dz = b[2] - a[2], t = Math.max(0, Math.min(1, ((p.x - a[0]) * dx + (p.z - a[2]) * dz) / (dx * dx + dz * dz)));
+				out.push({
+					x: a[0] + t * dx,
+					z: a[2] + t * dz,
+					r,
+					person: false
+				});
+			}
+			return out;
+		}
+		const courtFixed = P.bakeryCourt.fixed;
+		function bakeryCourt(p) {
+			if (p.x < -1892 || p.x > -1852 || p.z < -1474 || p.z > -1449) return NONE;
+			return courtFixed.filter((o) => Math.abs(p.x - o.x) < 6.5 && Math.abs(p.z - o.z) < 6.5);
+		}
+		const SIGN = P.wharfWheels.sign, signPost = P.wharfWheels.signPost;
+		const wharfWheels = (point) => Math.abs(point.x - SIGN.x) < 7 && Math.abs(point.z - SIGN.z) < 7 ? [signPost] : NONE;
+		const WHEEL = P.skyStarBoarding.wheel, circles = P.skyStarBoarding.circles;
+		function skyStarBoarding(p) {
+			if (Math.abs(p.x - WHEEL.x) > 39 || Math.abs(p.z - WHEEL.z) > 26) return NONE;
+			return circles.filter((b) => Math.abs(p.x - b.x) < 7 && Math.abs(p.z - b.z) < 7);
+		}
+		const plaza = P.pier41Plaza.obstacles;
+		function pier41Plaza(point) {
+			if (point.x < -1660 || point.x > -1580 || point.z < -1502 || point.z > -1450) return NONE;
+			return plaza.filter((p) => Math.abs(point.x - p.x) < 7 && Math.abs(point.z - p.z) < 7);
+		}
+		const little = P.littleEmbarcadero.obstacles;
+		function littleEmbarcadero(p) {
+			if (p.x < -1806 || p.x > -1682 || p.z < -1508 || p.z > -1478) return NONE;
+			return little.filter((o) => Math.abs(o.x - p.x) < 7 && Math.abs(o.z - p.z) < 7);
+		}
+		const hyde = street ? (p) => {
+			const own = hydePier(p), props = street.nearby(p);
+			return props.length ? own.length ? own.concat(props) : props : own;
+		} : hydePier;
+		const asks = [
+			westBluff,
+			lagoonWalk,
+			turnaround,
+			hyde,
+			bakeryCourt,
+			wharfWheels,
+			skyStarBoarding,
+			pier41Plaza,
+			littleEmbarcadero
+		];
+		let lagoonVisitors = NONE, shopVisitors = NONE;
+		return {
+			/** main.js nearbyObjects' part of the places, in its order. */
+			nearby(point) {
+				let out = null;
+				for (const ask of asks) {
+					const got = ask(point);
+					if (got.length) (out ??= []).push(...got);
+				}
+				return out ?? NONE;
+			},
+			/**
+			* One tick of the places that move (main.js step: `const lagoonVisitors=lagoonWalk.tick(walking.player ?? car,car,walking.player,DT);
+			* const shopVisitors=westBluff.tick(walking.player ?? car,car,walking.player,DT);`, no one on foot): who each now has out.
+			*/
+			step(car, dt) {
+				lagoonVisitors = tick(car, car, void 0, dt);
+				shopVisitors = shop.step(car, car, void 0, dt);
+			},
+			/** The lagoon walk's walkers and West Bluff's shop visitor out after the last step, in main.js's guests' order. */
+			visitors: () => lagoonVisitors.length || shopVisitors.length ? lagoonVisitors.concat(shopVisitors) : NONE,
+			/** The lagoon walk's walkers, out or not (for the checks). */
+			lagoon: people,
+			/** West Bluff's decks, as west-bluff.js deckAt (for the checks). */
+			deckAt,
+			/** West Bluff's shop: its visitor and door (shop-visitor.js info). */
+			shop: () => shop.info(),
+			/** Each place's own answer (for the checks). */
+			each: {
+				westBluff,
+				lagoonWalk,
+				turnaround,
+				hydePier: hyde,
+				bakeryCourt,
+				wharfWheels,
+				skyStarBoarding,
+				pier41Plaza,
+				littleEmbarcadero
+			}
+		};
+	}
 	//#endregion
 	//#region visionos/core/no-gltf-loader.mjs
 	function createGltfLoader() {
@@ -116400,17 +116637,17 @@ var FogCityDriveCore = (function(exports) {
 		});
 	}
 	/** Shortest signed turn from a to b, in (-pi, pi]. */
-	function turn$3(a, b) {
+	function turn$2(a, b) {
 		const d = (b - a) % (2 * Math.PI);
 		return d > Math.PI ? d - 2 * Math.PI : d <= -Math.PI ? d + 2 * Math.PI : d;
 	}
 	/** Drawn heading for the frame: eases toward the sim heading, snapping on the first frame or a reversal. */
 	function easeYaw(drawn, target, dt) {
 		if (!Number.isFinite(drawn) || !(dt > 0)) return target;
-		const d = turn$3(drawn, target);
+		const d = turn$2(drawn, target);
 		if (Math.abs(d) > 2.6) return target;
 		const next = drawn + d * (1 - Math.exp(-14 * dt));
-		return Math.abs(turn$3(next, target)) < 1e-4 ? target : next;
+		return Math.abs(turn$2(next, target)) < 1e-4 ? target : next;
 	}
 	var PlayerBodies = class PlayerBodies {
 		group = new Group();
@@ -130371,9 +130608,6 @@ var FogCityDriveCore = (function(exports) {
 	};
 	var widthScale = (t) => t.crown / 2 / REF_R;
 	var squareTrunkRadius = (t) => TRUNK[t.form] * widthScale(t);
-	new Quaternion$1();
-	new Vector3$1();
-	new Vector3$1(1, 1, 1);
 	({ href: "asset:./park-ground.webp" }).href;
 	({ href: "asset:./park-classes.png" }).href;
 	({ href: "asset:./park-paths.png" }).href;
@@ -135928,7 +136162,7 @@ var FogCityDriveCore = (function(exports) {
 		3127016,
 		16747008,
 		10215981
-	].map(rgb$1);
+	].map(rgb$2);
 	(() => {
 		const r = stream(4111), list = [];
 		for (let i = 0; i < 8; i++) {
@@ -166023,7 +166257,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 74;
+	var CORE_VERSION = 75;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -167038,6 +167272,8 @@ var FogCityDriveCore = (function(exports) {
 			if (bluff) bluffDeck = (x, z) => bluff(x, z) ?? null;
 		}
 		if (cones.length) knocks.add({ near: (point, reach) => cones.filter((c) => Math.abs(c.x - point.x) < reach + 1 && Math.abs(c.z - point.z) < reach + 1) });
+		let stalls = null, stallItems = [];
+		if (!harness) knocks.add({ near: (point, reach) => stalls ? stalls.near(point, reach) : [] });
 		jefferson?.loosen(knocks);
 		const fleet = harness ? null : context ? context.parked ?? null : slice.parked ? parkedFleet(slice.parked) : null;
 		const art = harness ? null : context?.publicArt !== void 0 ? context.publicArt : context?.roads ? null : slice.publicArt ? createSliceArt(slice.publicArt) : null;
@@ -167062,6 +167298,13 @@ var FogCityDriveCore = (function(exports) {
 			z,
 			heading
 		}));
+		/** The market's stalls over the tents, standing on the crowd's surface `surfaceAt(x, z, base)` (promenade/places.mjs makeSurface): view.js's. */
+		function standMarket(surfaceAt) {
+			stalls = !harness && tents.length && surfaceAt ? stallSource(tents, surfaceAt) : null;
+			const byKey = /* @__PURE__ */ new Map();
+			if (stalls) for (const t of tents) for (const item of stalls.near(t, 0)) for (const it of [item, ...item.parts ?? []]) byKey.set(it.key, it);
+			stallItems = [...byKey.values()];
+		}
 		function parkedFleet(record) {
 			const level = record.level ?? 1;
 			const made = createParked(world, roads, route, record, level);
@@ -167226,6 +167469,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		let people = context?.people ?? null, crowd = null;
 		tents = context?.people?.tents ?? [];
+		standMarket(context?.people?.surface);
 		let peopleRace = true;
 		let stand = null;
 		const NO_ONE = Object.freeze([]);
@@ -167368,6 +167612,7 @@ var FogCityDriveCore = (function(exports) {
 			});
 			if (people) sidewalkBacks();
 			tents = tentsOf(people);
+			standMarket(people?.surface);
 			peopleRace = Boolean(beside);
 			if (car) reset();
 			return {
@@ -168243,7 +168488,7 @@ var FogCityDriveCore = (function(exports) {
 			...presidio ? presidio.nearby(point) : [],
 			...streetNear(point),
 			...south ? south.standing(point) : [],
-			...stallContacts(tents, point),
+			...ferryStallContacts(tents, point, stalls ? knocks : null),
 			...art ? art.nearby(point) : [],
 			...fleet ? fleet.nearby(point) : [],
 			...traffic ? traffic.nearby(point) : [],
@@ -168456,13 +168701,14 @@ var FogCityDriveCore = (function(exports) {
 		* its drawn model), tick by tick until it lies still, and again if the car strikes it where it lies.
 		*/
 		function knockLight(contacts) {
-			if (!light.length && !runClub && !jefferson && !kit?.knockable.size && !cones.length) return;
+			if (!light.length && !runClub && !jefferson && !kit?.knockable.size && !cones.length && !stallItems.length) return;
 			options.knockTap?.(car);
 			car = knocks.step(car, DT, contacts);
 			for (const item of [
 				...light,
 				...runClub ? runClub.items : [],
 				...kit ? kit.items : [],
+				...stallItems,
 				...jefferson ? jefferson.stands : []
 			]) {
 				const key = item.key ?? item.knock;
@@ -169562,7 +169808,7 @@ var FogCityDriveCore = (function(exports) {
 				...beach
 			].filter((c) => !c.knock);
 			if (south) obstacles.push(...south.nearby(car));
-			if (!harness) obstacles.push(...stallContacts(tents, car));
+			if (!harness) obstacles.push(...knocks.filter(ferryStallContacts(tents, car, stalls ? knocks : null)));
 			if (art) obstacles.push(...art.nearby(car));
 			if (fleet) obstacles.push(...fleet.nearby(car));
 			if (traffic) obstacles.push(...traffic.nearby(car));
@@ -170596,7 +170842,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 74,
+				coreVersion: 75,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -170673,6 +170919,15 @@ var FogCityDriveCore = (function(exports) {
 			placeContacts: places,
 			presidio,
 			stallTents: () => tents,
+			/** The market stalls' parts the knocks take, by key (ferry-stalls.js stallSource's items and the tables' trays): none without the people. */
+			stallItems: () => stallItems.map(({ key, kind, x, y, z, yaw }) => ({
+				key,
+				kind,
+				x,
+				y,
+				z,
+				yaw
+			})),
 			/** The game's street furniture kit near the drive (core/street-kit.mjs createStreetKit: items, knockable, nearby, near), or null. */
 			streetKit: kit,
 			/** The Marina run club (core/run-club.mjs createRunClub: step, nearby, people, items, visible, packed), or null. */

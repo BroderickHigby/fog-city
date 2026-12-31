@@ -623,9 +623,10 @@ test('the captured pack draws the game\'s own trees, signals, signs, lamp posts 
   // (the street's furnishings are held the same way, under their own names: furnishings.spec-node.mjs has where they stand)
   const street = manifest.furnishings;
   // (the street furniture kit's benches, bins and racks are held as the light furniture is, under their knock keys;
-  // so are Jefferson Street's crab stands, under theirs: jefferson.spec-node.mjs has where they stand)
-  const lampAt = new Map(street.lamps.map((e) => [e.id, e])), lightAt = new Map([...street.knockables, ...(street.kit ?? []), ...(street.jefferson ?? [])].map((e) => [e.id, e]));
-  const standAt = new Set((street.jefferson ?? []).map((e) => e.id));
+  // so are Jefferson Street's crab stands, under theirs: jefferson.spec-node.mjs has where they stand; and the Ferry Plaza market's
+  // stall parts, under their knock keys: market.spec-node.mjs)
+  const lampAt = new Map(street.lamps.map((e) => [e.id, e])), lightAt = new Map([...street.knockables, ...(street.kit ?? []), ...(street.jefferson ?? []), ...(street.market ?? [])].map((e) => [e.id, e]));
+  const standAt = new Set((street.jefferson ?? []).map((e) => e.id)), stallAt = new Set((street.market ?? []).map((e) => e.id));
   const furnished = new Map(), furnishedKinds = {};
   let furnishedTriangles = 0;
   // what the pack draws as the game does: props of the slice, each once; the rest keep the app's stand-ins
@@ -667,8 +668,8 @@ test('the captured pack draws the game\'s own trees, signals, signs, lamp posts 
       if (thing) assert.ok(Math.abs(thing.y - q.foot[1]) < 1e-5, `${q.id}: its foot is the height the core is told`);
       assert.ok(Math.floor(q.foot[0] / c) === at.i && Math.floor(q.foot[2] / c) === at.j, `${q.id} in ${n.name}`);
       // (how far a corner may be from the foot: a tree; a lamp post with its arm; a crab stand with its awning and
-      // sign, its foot at its lowest corner on the sloping pavement; a bench)
-      const reach = !thing ? [20, -3, 45] : lampAt.has(q.id) ? [6, -1.5, 16] : standAt.has(q.id) ? [3, -0.01, 4.5] : [2.5, -0.6, 3];
+      // sign, its foot at its lowest corner on the sloping pavement; a stall's canopy, 3.25 m up its poles; a bench)
+      const reach = !thing ? [20, -3, 45] : lampAt.has(q.id) ? [6, -1.5, 16] : standAt.has(q.id) ? [3, -0.01, 4.5] : stallAt.has(q.id) ? [2.5, -0.01, 3.5] : [2.5, -0.6, 3];
       const names = new Set();
       let count = 0;
       for (const [k, first, length] of q.ranges) {

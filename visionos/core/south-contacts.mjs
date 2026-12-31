@@ -7,11 +7,10 @@
 //   the module's own breakables (index.js: `createBreakableProps(lampFalls)`), which `impact` updates
 //   after the step (main.js: `southWaterfront.impact(DT, contacts)` after the roadside's update),
 //   and its fall is index.js's falling-lamps view, which the app draws.
-// - The Ferry Plaza market's tables (promenade/ferry-stalls.js `ferryStallContacts`: only the
-//   table fronts are solid), at the tents of the promenade's crowd as the game made it.
 //
-// main.js nearbyObjects lists them after the roadside, in that order (the south waterfront, then
-// the stalls), before the public art. visionos/tools/export-slice.mjs carries the circles whose
+// main.js nearbyObjects lists them after the roadside, before the market's tables (which the drive
+// core asks of the game's own promenade/ferry-stalls.js `ferryStallContacts`, a car taking the stalls
+// apart among the knocks) and the public art. visionos/tools/export-slice.mjs carries the circles whose
 // cells the drive can reach (`southContacts`) and fails unless what this gives equals the game's own
 // nearby along the course and out to where the drive turns the cab back; the few lines copied here
 // are pinned by visionos/tests/drift-guard.spec-node.mjs.
@@ -20,34 +19,6 @@ import { PROP_SPECS } from '../../src/sim/props.ts';
 
 /** index.js's cell key, word for word: `const key = (cx, cz) => cx * 73856093 ^ cz * 19349663;` */
 const key = (cx, cz) => cx * 73856093 ^ cz * 19349663;
-
-/** The market's tables (promenade/ferry-stalls.js ferryStallContacts and its `tableZ`). */
-export const STALLS = Object.freeze({
-  /** A tent is asked for when the point is within this of it on each axis. */
-  reach: 10,
-  /** The table's front, this far along the tent's own z. */
-  tableZ: -0.85,
-  /** Five circles across it, at these offsets along the tent's own x, each this big. */
-  across: Object.freeze([-0.88, -0.44, 0, 0.44, 0.88]),
-  r: 0.39,
-});
-
-/**
- * ferry-stalls.js ferryStallContacts over `tents` ({ x, z, heading }), as it answers with no knockables (`knocks` null): the
- * game's stalls come apart when the car strikes them (stallSource among its knocks, view.js `ferryStalls(tents,surface,knocks)`);
- * the headset draws its market whole, so its tables stay solid (the README's gap list).
- */
-export function stallContacts(tents, point) {
-  const hits = [];
-  for (const t of tents ?? []) {
-    if (Math.abs(t.x - point.x) > STALLS.reach || Math.abs(t.z - point.z) > STALLS.reach) continue;
-    const c = Math.cos(t.heading), s = Math.sin(t.heading);
-    for (const x of STALLS.across) {
-      hits.push({ x: t.x + x * c - STALLS.tableZ * s, z: t.z + x * s + STALLS.tableZ * c, r: STALLS.r });
-    }
-  }
-  return hits;
-}
 
 /**
  * The south waterfront's circles of a slice's record (`southContacts`: { cellM, circles: [[x, z, r,

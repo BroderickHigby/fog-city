@@ -1536,11 +1536,15 @@ public struct SceneryManifest: Decodable {
         /// Jefferson Street's crab stands the pack holds apart, under their knock keys (`crab-stand:<i>`:
         /// core/jefferson.mjs; absent in a pack captured before Dec 30 2026).
         public var jefferson: [Knockable]?
+        /// The Ferry Plaza market's stall parts the pack holds apart, under their knock keys (`stall:<tent>:<part>`,
+        /// promenade/ferry-stalls.js stallSource: each stall's canopy, table, trays and crates, which a car takes apart;
+        /// the drive core has them over the people record; absent in a pack captured before Dec 31 2026).
+        public var market: [Knockable]?
         public var triangles: Int
         /// How many the drive core takes from this record (lamps, bollards and light things; the kit's come with the slice).
         public var count: Int { lamps.count + stones.count + knockables.count }
         /// How many of them the app can lift out of the pack's meshes.
-        public var liftable: Int { lamps.count + knockables.count + (kit?.count ?? 0) + (jefferson?.count ?? 0) }
+        public var liftable: Int { lamps.count + knockables.count + (kit?.count ?? 0) + (jefferson?.count ?? 0) + (market?.count ?? 0) }
     }
     public var furnishings: Furnishings?
 
