@@ -6,19 +6,19 @@ import { CONTEXT_LADDER } from '../graphics-check/check.mjs';
 import { packTexts } from './program-list.mjs';
 import { ANSWERED, LOOKING, asThree, createEarly, joinsTexts, madeAhead } from './early-programs.mjs';
 
-const HIGH = { level: 'high', cinema: false, handheld: false };
+const HIGH = { level: 'high', cinema: false, handheld: false }, LOW = { ...HIGH, level: 'low' };
 const listOf = (...names) => ({ ...packTexts(['v', ...names]), states: [state()], programs: names.map((n, i) => [0, i + 1, 'position', 0]), photo: names.length });
 /** A first page: its canvases (the first one is for the graphics check only), its clock in the test's hand. */
-function page({ list = listOf('a', 'b', 'c', 'd', 'e'), quality = HIGH, params = new URLSearchParams(), step = 0, manualShadows = false } = {}) {
+function page({ list = listOf('a', 'b', 'c', 'd', 'e'), atLow = () => null, quality = HIGH, params = new URLSearchParams(), step = 0, manualShadows = false } = {}) {
   const stage = chip(), made = [], turns = [], doc = { hidden: false };
   let lost = false, answered = false, t = 0;
   const own = { isContextLost: () => lost, getExtension: (name) => (name === 'WEBGL_lose_context' ? { loseContext() { lost = true; } } : stage.gl.getExtension(name)) };
   const gl = new Proxy(stage.gl, { get: (o, name) => own[name] ?? o[name] }), tab = new EventTarget();
   const makeCanvas = () => { const canvas = { style: {}, asked: null, getContext(kind, how) { canvas.asked = [kind, how]; return gl; } }; made.push(canvas); return canvas; };
   const early = createEarly();
-  const find = () => ({ ok: true, attributes: CONTEXT_LADDER[step], step, manualShadows });
-  const begin = () => early.begin({ list, quality, params, doc, page: tab, makeCanvas, find, answered: () => answered, later: (run, ms) => { turns.push([run, ms]); }, now: () => t });
-  return { ...stage, gl, made, turns, doc, tab, early, begin, lose() { lost = true; }, answer() { answered = true; }, next(after = 8) { t += after; const [run, ms] = turns.shift() ?? assert.fail('nobody comes by any more'); run(); return ms; } };
+  const found = [], find = (...asked) => { found.push(asked[2]); return { ok: true, attributes: CONTEXT_LADDER[step], step, manualShadows }; };
+  const begin = () => early.begin({ list, atLow, quality, params, doc, page: tab, makeCanvas, find, answered: () => answered, later: (run, ms) => { turns.push([run, ms]); }, now: () => t });
+  return { ...stage, gl, made, found, turns, doc, tab, early, begin, lose() { lost = true; }, answer() { answered = true; }, next(after = 8) { t += after; const [run, ms] = turns.shift() ?? assert.fail('nobody comes by any more'); run(); return ms; } };
 }
 
 test('the first page begins with the programs of its start, a few at a time, so that its own pictures come in between', async () => {
@@ -147,12 +147,26 @@ test('a canvas for another picture level is not the game\'s: another tab may hav
 });
 
 test('nothing begins where the start makes its programs in another way', async () => {
-  for (const how of [{ list: null }, { quality: { ...HIGH, level: 'low' } }, { quality: { ...HIGH, cinema: true } }, { quality: { ...HIGH, handheld: true } }, { params: new URLSearchParams('programList=0') }, { step: 1 }, { manualShadows: true }]) {
+  for (const how of [{ list: null }, { quality: LOW }, { quality: { ...HIGH, cinema: true } }, { quality: { ...HIGH, handheld: true } }, { quality: { ...LOW, handheld: true }, atLow: () => listOf('l') }, { params: new URLSearchParams('programList=0') }, { step: 1 }, { manualShadows: true }]) {
     const p = page(how);
     assert.equal(await p.begin(), false, JSON.stringify(how));
     assert.deepEqual([p.log, p.early.take()], [[], null]);
   }
   assert.deepEqual([madeAhead(HIGH), madeAhead({ ...HIGH, level: 'medium' })], [true, true]);
+});
+
+test('the lowest picture level has a list of its own, for a canvas as the game asks for it there', async () => {
+  let asked = 0;
+  const p = page({ quality: LOW, list: listOf('high'), atLow: () => { asked++; return Promise.resolve(listOf('l1', 'l2')); } });
+  assert.equal(await p.begin(), true);
+  assert.deepEqual([of(p.log, 'link'), asked], [['l1', 'l2'], 1]);
+  assert.equal(p.made.at(-1).asked[1].antialias, false, 'main.js: no antialias at Low');
+  assert.deepEqual(p.found, [{ shadows: false }], 'and nobody tries out how the chip draws shadows');
+  assert.ok(p.early.take(LOW));
+  // (every other level asks for the usual list alone)
+  const high = page({ atLow: () => assert.fail('asked for the list of Low') });
+  await high.begin();
+  assert.deepEqual([high.made.at(-1).asked[1].antialias, high.found], [true, [{ shadows: true }]]);
 });
 
 test('joined pixel texts are for Chrome on an Apple chip, where they were measured; a test may say otherwise', () => {

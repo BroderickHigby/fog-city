@@ -17,10 +17,11 @@ import { encodeStreetPack } from './load-time/street-pack.mjs';
 import { factsForPack, withFacts } from './load-time/house-facts.mjs';
 import { sizeOpeningPlan, wireSize } from './load-time/opening-plan.mjs';
 import { firstStartText } from './menu-starts/first-start.mjs';
+import { onceMore } from './load-time/stands-still.mjs';
 import { DRAWN_STARTS, FERRY_START } from './sticky/opening-starts.mjs';
 import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
 import { thriftyThree } from './load-time/three-thrift.mjs';
-import { PROGRAMS_PLACE, writeLists } from './load-time/program-files.mjs';
+import { AT_LOW, PROGRAMS_PLACE, writeLists } from './load-time/program-files.mjs';
 import { gradedPlaces } from './city-surfaces/course-grade.mjs';
 import { packGrades } from './city-surfaces/grade-pack.mjs';
 import { prepareWorld } from './world.mjs';
@@ -282,14 +283,18 @@ await build({
           window.__fcPoster = ${JSON.stringify({ ...poster, preview, starts })};
           window.__fcOpeningPlan = ${JSON.stringify(plan)};
           ${PROGRAMS_PLACE}${JSON.stringify(programs && await writeLists(programs, outDir))};
+          // These files are asked for directly, the second time too (a file without an answer is asked for once more when nothing comes any more:
+          // load-time/stands-still.mjs). The game's own loader holds what it does not know until the race runs.
+          const get = window.fetch.bind(window), onceMore = ${onceMore};
           // The list of this start's graphics programs (load-time/programs.json), or null: Safari and phones make their programs in
-          // another way. The first page asks for it once it stands (load-time/early-programs.mjs), else it comes with the code.
+          // another way. The lowest picture level (low) has one of its own. The first page asks for it once it stands
+          // (load-time/early-programs.mjs), else it comes with the code.
           window.__fcProgramList = (() => {
-            let list = null;
-            return priority => {
-              const file = window.__fcPrograms?.[window.__fcStart];
+            const lists = {};
+            return (priority, low) => {
+              const file = window.__fcPrograms?.[window.__fcStart + (low ? '${AT_LOW}' : '')];
               if (!file || navigator.vendor.startsWith('Apple') || matchMedia('(pointer: coarse)').matches) return null;
-              return list ??= fetch(file, { priority }).then(r => r.ok ? r.json() : null).catch(() => null).then(its => its ?? (list = null));
+              return lists[file] ??= onceMore((again, signal) => get(file + again, { priority, signal }).then(r => r.ok ? r.json() : null).catch(() => null)).then(its => its ?? (lists[file] = null));
             };
           })();
           // When the player wants the game (menu-starts/online.js), or before it, as the game loads behind the start menu (load-time/early-city.mjs).
@@ -321,7 +326,7 @@ await build({
               } }));
               return new Response(body.pipeThrough(new DecompressionStream(codec))).arrayBuffer();
             }).then(bytes => bytes?.byteLength === size ? bytes : null).catch(() => null);
-            window.__fcOpeningPack = inflate(fetch(pick('./assets/${packName}')), ${startStreets.length}, pick('assets/${packName}'));
+            window.__fcOpeningPack = onceMore((again, signal) => inflate(get(pick('./assets/${packName}') + again, { signal }), ${startStreets.length}, pick('assets/${packName}')));
             // The other street tiles and records, in a worker: a main thread busy with the first frame must not
             // hold the stream and the line (a page without workers reads them here). Each worker starts now,
             // while the page waits for its files: a worker made at the busy end of the start runs only when
@@ -331,7 +336,8 @@ await build({
               file = pick(file);
               const url = new URL('./assets/' + file, location.href).href;
               const job = 'onmessage=async e=>{try{const r=await fetch(e.data[0],{priority:e.data[1]});' +
-                'if(!r.ok||!r.body)throw 0;const b=await new Response(r.body.pipeThrough(new DecompressionStream("' + codec + '"))).arrayBuffer();' +
+                'if(!r.ok||!r.body)throw 0;const s=r.body.pipeThrough(new TransformStream({transform(p,t){postMessage(p.byteLength);t.enqueue(p)}}));' +
+                'const b=await new Response(s.pipeThrough(new DecompressionStream("' + codec + '"))).arrayBuffer();' +
                 'postMessage(b,[b])}catch{postMessage(null)}}';
               const spawn = () => {
                 const source = URL.createObjectURL(new Blob([job], {type: 'text/javascript'}));
@@ -341,26 +347,29 @@ await build({
               };
               let waiting = null;
               try { waiting = spawn(); waiting.onerror = () => { waiting = null; }; } catch {}
-              return (priority = 'high') => new Promise(resolve => {
-                const here = () => resolve(inflate(get(url, {priority}), size, 'assets/' + file));
+              return (priority = 'high') => onceMore((again, signal) => new Promise(resolve => {
+                const here = () => resolve(inflate(get(url + again, { priority, signal }), size, 'assets/' + file));
+                if (again) return here();
                 try {
                   const worker = waiting ?? spawn();
                   waiting = null;
-                  worker.onmessage = e => { worker.terminate(); e.data?.byteLength === size ? resolve(e.data) : here(); };
+                  worker.onmessage = e => {
+                    // (a part has come in: a start that still moves, load-time/stands-still.mjs. The bar does not count it)
+                    if (typeof e.data === 'number') { opening.away = (opening.away ?? 0) + e.data; return; }
+                    worker.terminate(); e.data?.byteLength === size ? resolve(e.data) : here();
+                  };
                   worker.onerror = () => { worker.terminate(); here(); };
+                  signal.onabort = () => worker.terminate();
                   worker.postMessage([url, priority]);
                 } catch { here(); }
-              });
+              }));
             };
-            // Keep the same direct fetch as the collision pack. The game's
-            // district loader defers unrecognised binaries until after play.
-            const get = window.fetch.bind(window);
             // The street records come with the street pack: the world is built in one long
             // task once both are in, and then runs while the taxi and the rest of the start still download.
             // Asked for when the game began (after its 1.7 MB script), they came last but one, and on a slow
             // processor that task then waited for them (2026-12-24, cloud at 12 Mbps: 'world' 1.2 s later).
-            const tables = inflate(get(pick('./assets/${tableName}')), ${encoded.length}, pick('assets/${tableName}'));
-            const grades = inflate(get(pick('./assets/${gradeName}')), ${grades.length}, pick('assets/${gradeName}'));
+            const tables = onceMore((again, signal) => inflate(get(pick('./assets/${tableName}') + again, { signal }), ${encoded.length}, pick('assets/${tableName}')));
+            const grades = onceMore((again, signal) => inflate(get(pick('./assets/${gradeName}') + again, { signal }), ${grades.length}, pick('assets/${gradeName}')));
             window.__fcOpeningExtras = () => ({
               tables,
               grades,
@@ -371,7 +380,7 @@ await build({
               // The walkers' animation, asked for once 'after' resolves (the taxi and the sky picture are in). With
               // 'detailed' (the first race: its first picture stands), the detailed one, the first, comes then, in a worker.
               walks: (after, detailed) => ${JSON.stringify(walks)}.map(({file, size}, i) => {
-                if (i || !detailed) return Promise.resolve(after).then(() => inflate(get(pick('./assets/' + file), {priority: 'low'}), size, pick('assets/' + file)));
+                if (i || !detailed) return Promise.resolve(after).then(() => onceMore((again, signal) => inflate(get(pick('./assets/' + file) + again, { priority: 'low', signal }), size, pick('assets/' + file))));
                 const load = late(file, size);
                 return detailed.then(() => load());
               })

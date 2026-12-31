@@ -62,16 +62,6 @@ export function handheldTexturePx(params = new URLSearchParams()) {
 export function handheldDataPx(params = new URLSearchParams()) {
   return Math.max(HANDHELD_DATA_PX, handheldTexturePx(params) / 2);
 }
-/** The picture side of a computer whose graphics stopped before (load-time/quality.js, `lighter`). */
-export const LIGHTER_TEXTURE_PX = 1024;
-/**
- * The sides over which the texture gate opens no picture file larger: `capPx`, and `dataPx` for maps without colour (0: as the files are).
- * A phone or tablet at Low has them, and a lighter start. Any other page only when its address has ?texMax, for measurements.
- */
-export function pictureSides(quality, params = new URLSearchParams()) {
-  if (quality.handheld || params.has('texMax')) return { capPx: handheldTexturePx(params), dataPx: handheldDataPx(params) };
-  return quality.lighter ? { capPx: LIGHTER_TEXTURE_PX, dataPx: LIGHTER_TEXTURE_PX / 2 } : { capPx: 0, dataPx: 0 };
-}
 /**
  * Which pictures of the asphalt and concrete a phone or tablet at Low reads: none, until a real device shows that the
  * grain of the streets costs it no frames. ?streetGrain=1 reads the colour pictures alone (one read for each pixel).
