@@ -7,6 +7,7 @@ system_profiler SPDisplaysDataType 2>/dev/null | head -24
 MINUTES=$(node -p "require('$H/safari-waits.json').minutes"); [ "$(uname -m)" = x86_64 ] && MINUTES=7 && export TRY=1 HANDS=1
 ARGS=()
 while read -r NAME COMMIT PART BROWSER QUERY; do
+  [ "$COMMIT" = live ] && { ARGS+=("$NAME=live#whole@$BROWSER"); echo "site $NAME is the real one"; continue; }
   D="$T/s-$COMMIT"; mkdir -p "$D"; TAR="$T/sites/site-$COMMIT.tar"
   if [ -f "$D/site/index.html" ]; then : # (the same game with another part of the change)
   elif [ -f "$TAR" ]; then tar -C "$D" -xf "$TAR" && rm "$TAR"

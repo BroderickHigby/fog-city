@@ -2,6 +2,12 @@
  "minutes": 140,
  "sites": [
   {
+   "name": "live",
+   "commit": "live",
+   "part": "whole",
+   "browser": "safari"
+  },
+  {
    "name": "fixed",
    "commit": "62b7c2a0846046ec25ec08be35c72d8ab4ee230f",
    "part": "whole",
@@ -16,12 +22,6 @@
   {
    "name": "four",
    "commit": "00b5f510dc47e9b3f7ec9b0add3bb62fcc29d068",
-   "part": "whole",
-   "browser": "safari"
-  },
-  {
-   "name": "whole",
-   "commit": "9bc5bdd58dfcebe9f153f6a9aff621e34ff04840",
    "part": "whole",
    "browser": "safari"
   },
@@ -45,15 +45,28 @@
    "query": "?auto=high"
   },
   {
-   "name": "chrome-whole",
-   "commit": "9bc5bdd58dfcebe9f153f6a9aff621e34ff04840",
+   "name": "chrome-live",
+   "commit": "live",
+   "part": "whole",
+   "browser": "chrome"
+  },
+  {
+   "name": "chrome-fixed",
+   "commit": "62b7c2a0846046ec25ec08be35c72d8ab4ee230f",
    "part": "whole",
    "browser": "chrome",
    "query": "?auto=medium"
   },
   {
-   "name": "chrome-fixed",
-   "commit": "62b7c2a0846046ec25ec08be35c72d8ab4ee230f",
+   "name": "chrome-zero",
+   "commit": "db0c3d35877528a803c0444116dd9cbd9ebbfb1a",
+   "part": "whole",
+   "browser": "chrome",
+   "query": "?auto=medium"
+  },
+  {
+   "name": "chrome-whole",
+   "commit": "9bc5bdd58dfcebe9f153f6a9aff621e34ff04840",
    "part": "whole",
    "browser": "chrome",
    "query": "?auto=medium"
@@ -64,18 +77,6 @@
    "part": "fog",
    "browser": "chrome",
    "query": "?auto=medium"
-  },
-  {
-   "name": "fixed",
-   "commit": "62b7c2a0846046ec25ec08be35c72d8ab4ee230f",
-   "part": "whole",
-   "browser": "safari"
-  },
-  {
-   "name": "up",
-   "commit": "9bc5bdd58dfcebe9f153f6a9aff621e34ff04840",
-   "part": "up",
-   "browser": "safari"
   }
  ]
 }

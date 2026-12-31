@@ -256,6 +256,53 @@ async function visit(n, { name, dir, query, page, browser }, calm = false) { // 
   return row;
 }
 
+/** The real site as a player gets it. Nothing of ours is in its page but a counter of its pictures, put in from outside when the page is there. */
+const LIVE = process.env.LIVE_SITE || 'https://fogcity.fun/';
+const COUNTER = `if (window.__seen) return true;
+  const seen = window.__seen = { shown: null, still: [], pace: [], steps: [], lost: [] }; let last = performance.now(), five = last, n = 0;
+  addEventListener('webglcontextlost', () => seen.lost.push(Math.round(performance.now())), true);
+  requestAnimationFrame(function each() {
+    const now = performance.now(); requestAnimationFrame(each); n++;
+    if (seen.shown === null && document.body.classList.contains('city-shown')) seen.shown = Math.round(now);
+    if (now - last >= 1000) seen.still.push([Math.round(last), Math.round(now - last)]);
+    if (now - five >= 5000) { seen.pace.push([Math.round(now / 1000), Math.round(n / (now - five) * 10000) / 10]); five = now; n = 0; }
+    last = now;
+  });
+  setInterval(() => { try {
+    const { level, step, raised, pixelRatio } = window.__airPerf.info(), { msaa, ao } = window.__look.settings;
+    const is = level + ', step ' + step + (raised ? ' up' : '') + ', smoothing ' + msaa + ', shade ' + (ao && ao.on ? ao.samples : 0) + ', pixel ratio ' + pixelRatio;
+    if (seen.steps.at(-1)?.[1] !== is) seen.steps.push([Math.round(performance.now()), is]);
+  } catch (e) { /* (the game is not there yet) */ } }, 1000);
+  return true;`;
+async function live(n, { name, browser }) {
+  console.log(`\n==== visit ${n}: ${name}, ${LIVE} as a player gets it (${new Date().toISOString().slice(11, 19)} UTC)`);
+  const inChrome = browser === 'chrome', began = new Date(), since = new Date(began - began.getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', ' ');
+  let session = null, state = {}, seen = { shown: null, still: [], pace: [], steps: [], lost: [] }, end = 'time was up', pressed = false;
+  if (ends && !inChrome) await endSafari();
+  try {
+    session = inChrome ? await openChrome() : await openSafari(3); if (inChrome) chrome.worked = true;
+    const js = (script) => wd('POST', `${session}/execute/sync`, { script, args: [] }), from = Date.now();
+    await wd('POST', `${session}/window/rect`, { x: 0, y: 0, width: 1280, height: 860 }).catch(() => {});
+    await wd('POST', `${session}/url`, { url: `${LIVE}?mute=1&mp=0&board=0&analytics=off` });
+    while (Date.now() - from < VISIT_S * 1000) {
+      await js(COUNTER);
+      if (!pressed) pressed = await js("const b = document.querySelector('#intro.choosing #early-race'); if (b) b.click(); return Boolean(b) || Boolean(document.querySelector('#world canvas'));");
+      state = JSON.parse(await js(READ)) ?? state; seen = JSON.parse(await js('return JSON.stringify(window.__seen);')) ?? seen;
+      if (state.says) { end = `it says "${state.says}" with ${JSON.stringify(state.buttons)}`; break; }
+      if (seen.shown !== null && state.at - seen.shown > PLAYS_S * 1000) { end = `the game stood for ${s(state.at - seen.shown)} s after the photo`; break; }
+      await sleep(READ_MS);
+    }
+  } catch (error) { end = `fault: ${String(error).slice(0, 300)}`; }
+  if (session) await wd('DELETE', session).catch(() => {});
+  if (!inChrome) systemLog(since);
+  const shown = seen.shown ?? Infinity, stills = seen.still.filter(([from, ms]) => from + ms > shown), longest = stills.reduce((a, b) => (b[1] > a[1] ? b : a), [0, 0]);
+  console.log(`  marks: ${(state.marks ?? []).map(([mark, t]) => `${mark} ${s(t)}`).join(', ')}\n  graphics of the page: ${JSON.stringify(state.graphics)}\n  its steps: ${seen.steps.map(([t, is]) => `${s(t)} ${is}`).join(' | ')}`);
+  console.log(`  pictures a second: ${seen.pace.map(([t, k]) => `${k} to ${t}`).join(', ')}\n  times without a picture, 1 s and more: ${seen.still.map(([from, ms]) => `${s(ms)} at ${s(from)}`).join(', ') || 'none'}`);
+  const text = `${n}. ${name}: ${end}; revision ${state.revision?.slice(0, 9)}; photo gone at ${s(seen.shown ?? 0)}; at the end ${seen.steps.at(-1)?.[1]}; longest time without a picture after the photo ${longest[1] ? `${s(longest[1])} s, ${s(longest[0] - shown)} s after it` : 'under 1 s'}; graphics lost ${seen.lost.map(s).join(', ') || 'never'}`;
+  console.log('  ' + text);
+  return { n, name, noPicture: longest[1], before: 0, pace: 0, wait: 0, silent: 0, after: 0, lost: seen.lost.length, says: Boolean(state.says), text };
+}
+
 const followed = new Set();
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   if (!process.env.GITHUB_ACTIONS) { console.error('Only on a hosted machine: this ends Safari.'); process.exit(1); }
@@ -263,6 +310,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   // The page's own part goes in front of all scripts of each site.
   const part = readFileSync(new URL('./safari-waits-page.js', import.meta.url), 'utf8');
   for (const site of sites) {
+    if (site.dir === 'live') continue;
     const text = readFileSync(path.join(site.dir, 'index.html'), 'utf8'), head = text.indexOf('<head>');
     if (head < 0) throw Error(`${site.name}: no <head> in its page`);
     site.page = `${text.slice(0, head + 6)}<script>${part.replace(/<\/script/g, '<\\/script').replace("const PART = 'whole';", `const PART = '${site.part}';`).replace("const LEVEL = '';", `const LEVEL = '${site.level}';`)}</script>${text.slice(head + 6)}`;
@@ -277,7 +325,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     console.log(`the first look into a process took ${s(Date.now() - began)} s: ${size ? 'there' : said.trim().replace(/\s+/g, ' ').slice(0, 160)}`);
   }
   const start = Date.now(), rows = [];
-  for (let n = 0; Date.now() - start < (MINUTES - LEAST_MIN) * 60000 || n < sites.length; n++) rows.push(await visit(n + 1, sites[n % sites.length], n >= sites.length)); // (the first round is looked at, the others are left alone)
+  for (let n = 0; Date.now() - start < (MINUTES - LEAST_MIN) * 60000 || n < sites.length; n++) {
+    // (The first round is looked at, the others are left alone. The live site is opened once: only then is it a first visit.)
+    const again = sites.filter(({ dir }) => dir !== 'live'), site = n < sites.length ? sites[n] : again[(n - sites.length) % again.length];
+    if (!site) break;
+    rows.push(await (site.dir === 'live' ? live : visit)(n + 1, site, n >= sites.length));
+  }
   console.log('\n==== all visits\n' + rows.map(({ text }) => text).join('\n'));
   const middle = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] ?? 0;
   for (const name of new Set(sites.map((site) => site.name))) { const its = rows.filter((row) => row.name === name); console.log(`${name}: ${its.length} visits, graphics lost in ${its.filter(({ lost }) => lost).length}, the player saw words in ${its.filter(({ says }) => says).length}; pictures a second before the change ${middle(its.map(({ before }) => before).filter(Boolean))}, after it ${middle(its.map(({ pace }) => pace).filter(Boolean))}; longest time without a picture in the 25 s after the change: middle ${s(middle(its.map(({ noPicture }) => noPicture)))} s, most ${s(Math.max(0, ...its.map(({ noPicture }) => noPicture)))} s; silent after the change of the look: middle ${s(middle(its.map(({ after }) => after)))} s, most ${s(Math.max(0, ...its.map(({ after }) => after)))} s; longest wait in one call: middle ${s(middle(its.map(({ wait }) => wait)))} s, most ${s(Math.max(0, ...its.map(({ wait }) => wait)))} s; longest silence: middle ${s(middle(its.map(({ silent }) => silent)))} s, most ${s(Math.max(0, ...its.map(({ silent }) => silent)))} s`); }
