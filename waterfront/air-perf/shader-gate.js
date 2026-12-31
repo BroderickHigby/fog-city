@@ -67,6 +67,7 @@ import { HIDDEN_LARGE, standInFor, unseenPaints } from './soon-programs.mjs';
 import { isAnswered } from '../menu-starts/asked.mjs';
 import { photoHides } from '../menu-starts/loading-photo.mjs';
 import { LOOKING } from '../load-time/early-programs.mjs';
+import { signalMark } from '../load-time/signals.mjs';
 import { lookAround } from '../../src/render/look-around.ts';
 
 /** ready(program): isReady() within the frame's time for questions; false when it may not be asked now. */
@@ -316,6 +317,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   const slowLog = typeof location !== 'undefined' && new URLSearchParams(location.search).get('gateLog') === '1' ? (stats.slow = []) : null;
   const gl = renderer?.getContext?.();
   if (!enabled || !gl || !renderer.extensions?.get?.('KHR_parallel_shader_compile')) return stats;
+  signalMark('programs-beside'); // (the loading bar: load-time/bar.js)
   const props = renderer.properties;
   const watch = createStoredWatch();
   /** three reads a program's uniforms and attributes on its first draw. Here, before it, so that the time is known. */
