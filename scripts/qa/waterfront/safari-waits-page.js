@@ -2,7 +2,7 @@
 // it sent since the last answer, and when does it answer nobody? `__study` is read from outside. (Safari gives up after 15 s.)
 (() => {
   const now = performance.now.bind(performance), LONG_MS = 1000;
-  const study = (globalThis.__study = { long: [], by: {}, gaps: [], told: [], bitmaps: [0, 0, 0], sent: null, open: 0 });
+  const study = (globalThis.__study = { long: [], by: {}, gaps: [], told: [], bitmaps: [0, 0, 0], numbered: [0, 0], refused: 0, sent: null, open: 0 });
   const NAMES = { 0x8B80: 'DELETE_STATUS', 0x8B81: 'COMPILE_STATUS', 0x8B82: 'LINK_STATUS', 0x8B83: 'VALIDATE_STATUS', 0x8B86: 'ACTIVE_UNIFORMS', 0x8B89: 'ACTIVE_ATTRIBUTES', 0x8A36: 'ACTIVE_UNIFORM_BLOCKS', 0x91B1: 'COMPLETION_STATUS', 0x9114: 'SYNC_STATUS' };
   // What the page has sent since the graphics last answered a question, and the programs that nobody has been told to be ready.
   const none = () => ({ links: 0, draws: 0, fresh: 0, pics: 0, MB: 0, mips: 0, bufMB: 0, since: Math.round(now()) });
@@ -26,6 +26,19 @@
     if (ms >= LONG_MS && study.long.length < 120) study.long.push([name, Math.round(from), Math.round(ms), before, where()]);
   };
   const gl = globalThis.WebGL2RenderingContext?.prototype;
+  // A new player's machine has none of the game's graphics programs ready. This visit's number goes into the text of each program, in a line that
+  // never does anything, so the machine has never seen it: nothing has to be deleted there, and "Try again" in the same visit finds its programs.
+  const NUMBER = 0; // (the driver writes the number here; 0 = the texts as they are)
+  if (gl && NUMBER) {
+    const kinds = new WeakMap(), create = gl.createShader, source = gl.shaderSource, MAIN = /\bvoid\s+main\s*\(\s*(?:void)?\s*\)\s*\{/g;
+    gl.createShader = function (kind) { const shader = create.call(this, kind); if (shader) kinds.set(shader, kind); return shader; };
+    gl.shaderSource = function (shader, text) {
+      const line = kinds.get(shader) === 0x8B30 ? ` if (gl_FragCoord.x < -${NUMBER}.5) return;` : /^\s*#version 300 es/.test(text) ? ` if (gl_VertexID < -${NUMBER}) return;` : '';
+      const its = line ? text.replace(MAIN, (main) => main + line) : text;
+      study.numbered[its === text ? 1 : 0]++;
+      return source.call(this, shader, its);
+    };
+  }
   for (const name of gl ? Object.getOwnPropertyNames(gl) : []) {
     const call = Object.getOwnPropertyDescriptor(gl, name)?.value;
     if (typeof call !== 'function' || name === 'constructor') continue;
@@ -43,6 +56,7 @@
       if (ms >= 8) note(about ? `${name} ${NAMES[arguments[1]] ?? arguments[1]}` : fresh ? `${name}, the program's first draw` : tex ? `${name} ${(pixels(name, arguments) * 4 / 1e6).toFixed(1)} MB` : name, from, ms,
         ms >= LONG_MS ? { ...sent, MB: Math.round(sent.MB), bufMB: Math.round(sent.bufMB), open: open.size } : null);
       if (asks) {
+        if (about && arguments[1] === 0x8B82 && answer === false && !this.isContextLost()) study.refused++;
         if (about && open.size && (arguments[1] === 0x8B82 || (arguments[1] === 0x91B1 && answer))) open.delete(arguments[0]);
         sent = none();
       }

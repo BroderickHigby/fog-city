@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Real Safari on a hosted Mac visits built sites by turns, each visit with an EMPTY store of graphics programs, like a new player. How long does
-// the page wait for Safari's graphics process, for what, and what does that process do then? (Issue 909: Safari gives the graphics up after 15 s.)
+// Real Safari on a hosted Mac visits built sites by turns, each visit with graphics programs that the machine has never seen, like a new player's
+// (safari-waits-page.js writes a number into them). How long does the page wait for Safari's graphics process, for what, and what does that
+// process do then? (Issue 909: Safari gives the graphics up after 15 s.)
 //   sudo safaridriver --enable
 //   MINUTES=80 node scripts/qa/waterfront/safari-waits.mjs "main=/path/to/site" "limit=/path/to/site" ...
-// Only on a hosted machine: it ends Safari, deletes its store of graphics programs and opens its window. All of it goes to the log.
+// Only on a hosted machine: it ends Safari and opens its window. All of it goes to the log.
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -11,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serveDir } from '../../serve-waterfront.mjs';
 
-const PORT = 4175, VISIT_S = Number(process.env.VISIT_S) || 300, STANDS_S = Number(process.env.STANDS_S) || 20, READ_MS = 2000, MINUTES = Number(process.env.MINUTES) || 80, LEAST_MIN = Number(process.env.LEAST_MIN) || 6;
+const PORT = 4175, VISIT_S = Number(process.env.VISIT_S) || 300, STANDS_S = Number(process.env.STANDS_S) || 20, READ_MS = 2000, MINUTES = Number(process.env.MINUTES) || 80, LEAST_MIN = Number(process.env.LEAST_MIN) || 6, TRY = Boolean(process.env.TRY);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const run = (file, args, ms = 20000) => { try { return execFileSync(file, args, { stdio: ['ignore', 'pipe', 'ignore'], timeout: ms, maxBuffer: 5e7 }).toString(); } catch (error) { return error.stdout?.toString() ?? ''; } };
 const later = (file, args, ms = 15000) => new Promise((done) => execFile(file, args, { timeout: ms, maxBuffer: 5e7 }, (_, out) => done(String(out ?? ''))));
@@ -56,17 +57,52 @@ function memory(full) {
 }
 const machine = () => run('sysctl', ['-n', 'kern.memorystatus_vm_pressure_level', 'kern.memorystatus_level', 'vm.swapusage']).trim().split('\n').join(' | ').replace(/\s+/g, ' ').replace(/total = \S+ | \(encrypted\)|free = \S+/g, '').trim();
 
-/** Metal keeps the graphics programs that it has made in folders of this name, one for each process that draws. */
-const stores = () => run('sudo', ['-n', 'find', '/private/var/folders', '-maxdepth', '8', '-type', 'd', '-name', 'com.apple.metal*', '-prune', '-print'], 60000).split('\n').filter(Boolean)
+/** Metal keeps the graphics programs that it has made in folders of this name, one for each process that draws. (Only looked at: when a study emptied
+ *  them all, the system's own programs crashed and Safari gave no session any more.) */
+const stores = () => run('sudo', ['-n', 'find', '/private/var/folders', '-maxdepth', '8', '-type', 'd', '-name', 'com.apple.metal*', '-prune', '-print'], 60000).split('\n').filter((folder) => /WebKit|Safari/i.test(folder))
   .map((folder) => ({ folder, kb: Number(run('sudo', ['-n', 'du', '-sk', folder]).split(/\s/)[0]) || 0 }));
-const named = (list) => { const its = list.filter(({ folder }) => /WebKit|Safari/i.test(folder)); return `${its.map(({ folder, kb }) => `${folder.split('/').slice(-2).join('/')} ${kb} KB`).join(', ') || 'none of Safari'} (${list.length} folders, ${list.reduce((sum, { kb }) => sum + kb, 0)} KB in all)`; };
-async function emptyStore() {
-  run('pkill', ['-x', 'safaridriver']); run('pkill', ['-x', 'Safari']);
-  for (let i = 0; i < 24 && run('pgrep', ['-x', 'Safari']).trim(); i++) { if (i === 16) run('pkill', ['-9', '-x', 'Safari']); await sleep(250); }
-  run('pkill', ['-9', '-f', 'com.apple.WebKit.GPU']); run('pkill', ['-9', '-f', 'com.apple.WebKit.WebContent']); await sleep(1000);
-  const had = stores();
-  for (const { folder } of had) if (/^\/private\/var\/folders\/.+\/com\.apple\.metal[^/]*$/.test(folder)) run('sudo', ['-n', 'rm', '-rf', folder]);
-  return named(had);
+const stored = () => { const list = stores(); return `${list.reduce((sum, { kb }) => sum + kb, 0)} KB in ${list.length} folders`; };
+
+async function endSafari() {
+  run('pkill', ['-x', 'Safari']);
+  for (let i = 0; i < 32 && run('pgrep', ['-x', 'Safari']).trim(); i++) { if (i === 20) run('pkill', ['-9', '-x', 'Safari']); await sleep(250); }
+  for (let i = 0; i < 20 && run('pgrep', ['-f', 'com.apple.WebKit.GPU']).trim(); i++) await sleep(250); // (its helpers go by themselves)
+}
+let driver = null, port = 0, ports = 0, ends = true;
+const wd = async (method, route, body) => {
+  const r = await fetch(`http://127.0.0.1:${port}${route}`, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(90000) });
+  const answer = await r.json().catch(() => ({}));
+  if (!r.ok) throw Error(`${method} ${route}: ${r.status} ${JSON.stringify(answer).slice(0, 420)}`);
+  return answer.value;
+};
+/** A session with Safari. A machine that has just begun may need some tries. */
+async function openSafari(most) {
+  let ended = false;
+  for (let tries = 1; ; tries++) {
+    const from = Date.now();
+    try {
+      if (!driver) {
+        port = 4725 + (ports++ % 200); driver = spawn('safaridriver', ['-p', String(port)], { stdio: 'inherit' });
+        for (let i = 0; ; i++) { try { await wd('GET', '/status'); break; } catch (error) { if (i > 40) throw error; await sleep(250); } }
+      }
+      const session = '/session/' + (await wd('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'safari' } } })).sessionId;
+      if (tries > 1) { ends = ended; console.log(`  a session at try ${tries}; ${ends ? 'Safari was ended before it' : 'Safari was left running, and so it will be between two visits'}`); }
+      return session;
+    } catch (error) {
+      console.log(`  no session after ${s(Date.now() - from)} s: ${String(error).slice(0, 460)}\n    there: ${run('ps', ['-axo', 'pid=,etime=,pcpu=,comm=']).split('\n').filter((row) => /Safari|WebKit|webinspectord|MTLCompiler/.test(row)).map((row) => row.trim().replace(/\/.*\//, '')).join(', ')}`);
+      if (tries === 1) picture('no session');
+      driver?.kill(); driver = null;
+      if (tries >= most) throw error;
+      ended = tries % 2 === 1; if (ended) await endSafari();
+      await sleep(4000);
+    }
+  }
+}
+/** The screen as a line of text in the log: PICTURE name data (nobody has to download a file to see it). */
+function picture(name) {
+  const file = path.join(os.tmpdir(), 'screen.jpg');
+  run('screencapture', ['-x', '-t', 'jpg', file]); run('sips', ['-Z', '900', '-s', 'formatOptions', '45', file]);
+  try { console.log(`PICTURE ${name.replace(/\s/g, '-')} ${readFileSync(file).toString('base64')}`); } catch { console.log('  (no picture of the screen)'); }
 }
 
 const READ = `
@@ -88,34 +124,28 @@ function systemLog(since) {
   if (!seen.size) console.log('  the system log says nothing about it');
 }
 
-async function visit(n, { name, dir, query }) {
+let plain = false;
+async function visit(n, { name, dir, query, page }) {
   console.log(`\n==== visit ${n}: ${name}${query} (${new Date().toISOString().slice(11, 19)} UTC)`);
-  console.log(`  store of graphics programs, now emptied: ${await emptyStore()}; machine ${machine()}`);
+  const number = plain ? 0 : 1e6 + Math.floor(Math.random() * 7e6);
+  writeFileSync(path.join(dir, 'index.html'), page.replace('const NUMBER = 0;', `const NUMBER = ${number};`));
+  if (ends) await endSafari();
+  console.log(`  the programs' number ${number}; Metal's store for Safari ${stored()}; machine ${machine()}`);
   const began = new Date(), since = new Date(began - began.getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', ' '), chips = new Set(), pages = new Set(), peak = { page: 0, chip: 0 };
-  let driver = null, port = 0, session = null, server = null, end = 'time was up', state = null, study = null, whole = null, last = '', asked = 0, looked = 0, looks = 0, told = '';
-  const wd = async (method, route, body) => {
-    const r = await fetch(`http://127.0.0.1:${port}${route}`, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(90000) });
-    const answer = await r.json().catch(() => ({}));
-    if (!r.ok) throw Error(`${method} ${route}: ${r.status} ${JSON.stringify(answer).slice(0, 300)}`);
-    return answer.value;
-  };
+  let session = null, server = null, end = 'time was up', state = null, study = null, whole = null, last = '', asked = 0, looked = 0, looks = 0, told = '';
   const js = async (script) => { asked = Date.now(); try { return await wd('POST', `${session}/execute/sync`, { script, args: [] }); } finally { asked = 0; } };
   // Nobody answers for three seconds: who works on this machine, and what does the graphics process do?
-  const watch = setInterval(async () => {
-    if (!asked || Date.now() - asked < 3000 || looked === asked || looks >= 6) return;
-    looked = asked; looks++;
+  const watch = setInterval(() => { if (asked && Date.now() - asked >= 3000 && looked !== asked && looks < 6) { looked = asked; void look(); } }, 500);
+  const look = async () => {
+    looks++;
     const at = Date.now(), file = path.join(os.tmpdir(), `look-${n}-${looks}.txt`);
     const busy = (await later('ps', ['-Aro', 'pcpu=,comm='])).split('\n').filter((row) => row.trim()).slice(0, 7).map((row) => row.trim().replace(/^(\S+)\s+.*\//, '$1 ')).join(', '), chip = memory(false).chip?.pid;
     if (chip) await later('sudo', ['-n', 'sample', String(chip), '1', '5', '-mayDie', '-file', file]);
     let lines = []; try { lines = saidBySample(readFileSync(file, 'utf8')); } catch (error) { lines = [`no sample: ${String(error).slice(0, 80)}`]; }
-    console.log(`  LOOK ${looks} (${new Date(at).toISOString().slice(11, 19)}): the page is silent for ${s(at - looked)} s; processor: ${busy}${lines.map((line) => `\n    ${line}`).join('')}`);
-  }, 500);
+    console.log(`  LOOK ${looks} (${new Date(at).toISOString().slice(11, 19)}): ${looked ? `the page is silent for ${s(at - looked)} s` : 'a trial'}; processor: ${busy}${lines.map((line) => `\n    ${line}`).join('')}`);
+  };
   try {
-    for (let tries = 0; !session; tries++) try {
-      port = 4725 + ((n * 5 + tries) % 200); driver = spawn('safaridriver', ['-p', String(port)], { stdio: 'inherit' });
-      for (let i = 0; ; i++) { try { await wd('GET', '/status'); break; } catch (error) { if (i > 40) throw error; await sleep(250); } }
-      session = '/session/' + (await wd('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'safari' } } })).sessionId;
-    } catch (error) { console.log(`  no session yet: ${String(error).slice(0, 240)}`); driver?.kill(); if (tries >= 4) throw error; await sleep(4000); }
+    session = await openSafari(5);
     await wd('POST', `${session}/window/rect`, { x: 0, y: 0, width: 1280, height: 860 }).catch(() => {});
     server = await serveDir(dir, PORT);
     const from = Date.now(); let pressed = false;
@@ -129,13 +159,15 @@ async function visit(n, { name, dir, query }) {
       const line = `mode ${state.mode}${state.shown ? ' shown' : ''}${state.pending ? ' rest pending' : ''} mark ${marks.at(-1)?.join(' ') ?? '-'}`;
       if (line !== last || JSON.stringify(state.told) !== told) console.log(`  ${((Date.now() - from) / 1000).toFixed(0).padStart(3)} s page ${its.page?.rss ?? '-'}/${its.page?.all ?? '-'} chip ${its.chip?.rss ?? '-'}/${its.chip?.all ?? '-'} (${its.chip?.pid ?? 'gone'}) | ${line} | waits ${state.long}, silences ${(state.gaps ?? []).filter(([, ms]) => ms >= 3000).map(([at, ms]) => `${s(ms)} at ${s(at)}`).join(', ') || 'none'}${state.told?.length ? ` | told ${JSON.stringify(state.told).slice(0, 300)}` : ''}`);
       last = line; told = JSON.stringify(state.told);
+      if (TRY && n === 1 && i === 1) await look();
       if (state.says) { end = `it says "${state.says}" with ${JSON.stringify(state.buttons)}`; break; }
       if (marks.some(([mark]) => mark === 'full-world-done')) { whole ??= Date.now(); if (Date.now() - whole > STANDS_S * 1000) { end = 'the whole city stood'; break; } }
       await sleep(READ_MS);
     }
     study = JSON.parse(await js('return JSON.stringify(window.__study ?? null);'));
     const its = memory(true);
-    console.log(`  at the end: page ${its.page?.all ?? '-'} MB (at most ${its.page?.peak ?? '-'}), graphics ${its.chip?.all ?? '-'} MB (at most ${its.chip?.peak ?? '-'}); store of graphics programs ${named(stores())}`);
+    console.log(`  at the end: page ${its.page?.all ?? '-'} MB (at most ${its.page?.peak ?? '-'}), graphics ${its.chip?.all ?? '-'} MB (at most ${its.chip?.peak ?? '-'}); Metal's store for Safari ${stored()}; programs with the number ${study?.numbered?.[0]}, without ${study?.numbered?.[1]}, refused ${study?.refused}`);
+    if (study?.refused && !plain) { plain = true; console.log('  A PROGRAM WAS REFUSED: from now on the texts stay as they are, and only the first visit of each site is like a new player\'s.'); }
     if (state?.says && !followed.has(name)) {
       // What does a player do now? The button. Does the game come again?
       followed.add(name); const again = Date.now(); let back = null, drives = null;
@@ -157,7 +189,7 @@ async function visit(n, { name, dir, query }) {
   console.log(`  silences over 1 s: ${(study?.gaps ?? state?.gaps ?? []).map(([from, ms]) => `${s(ms)} at ${s(from)}`).join(', ') || 'none'}`);
   console.log(`  time in calls of 8 ms and more: ${Object.entries(study?.by ?? {}).sort((a, b) => b[1].ms - a[1].ms).slice(0, 12).map(([call, { n: times, ms, most }]) => `${call} ${times} times ${s(ms)} s, longest ${s(most)}`).join('; ')}; pictures opened by the page ${JSON.stringify(study?.bitmaps)}`);
   if (session) await wd('DELETE', session).catch(() => {});
-  driver?.kill(); server?.closeAllConnections?.(); server?.close?.();
+  server?.closeAllConnections?.(); server?.close?.();
   systemLog(since);
   for (const folder of [path.join(os.homedir(), 'Library/Logs/DiagnosticReports'), '/Library/Logs/DiagnosticReports']) try {
     for (const file of readdirSync(folder)) if (statSync(path.join(folder, file)).mtimeMs > began.getTime()) { console.log(`  report ${file}`); if (/WebKit|Safari|Jetsam/i.test(file)) console.log('    ' + readFileSync(path.join(folder, file), 'utf8').replace(/\s+/g, ' ').slice(0, 1200)); }
@@ -170,19 +202,21 @@ async function visit(n, { name, dir, query }) {
 
 const followed = new Set();
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
-  if (!process.env.GITHUB_ACTIONS) { console.error('Only on a hosted machine: this ends Safari and deletes its store of graphics programs.'); process.exit(1); }
+  if (!process.env.GITHUB_ACTIONS) { console.error('Only on a hosted machine: this ends Safari.'); process.exit(1); }
   const sites = process.argv.slice(2).map((text) => { const [, name, dir, query] = /^([^=]+)=([^?]+)(\?.*)?$/.exec(text); return { name, dir, query: query ?? '' }; });
   // The page's own part goes in front of all scripts of each site.
   const part = readFileSync(new URL('./safari-waits-page.js', import.meta.url), 'utf8');
-  for (const { name, dir } of sites) {
-    const page = path.join(dir, 'index.html'), text = readFileSync(page, 'utf8'), head = text.indexOf('<head>');
-    if (head < 0) throw Error(`${name}: no <head> in its page`);
-    if (!text.includes('in the study safari-waits.mjs')) writeFileSync(page, `${text.slice(0, head + 6)}<script>${part.replace(/<\/script/g, '<\\/script')}</script>${text.slice(head + 6)}`);
+  for (const site of sites) {
+    const text = readFileSync(path.join(site.dir, 'index.html'), 'utf8'), head = text.indexOf('<head>');
+    if (head < 0) throw Error(`${site.name}: no <head> in its page`);
+    site.page = `${text.slice(0, head + 6)}<script>${part.replace(/<\/script/g, '<\\/script')}</script>${text.slice(head + 6)}`;
+    if (!site.page.includes('const NUMBER = 0;')) throw Error('the page part has no place for the number');
   }
+  const first = Date.now(); await wd('DELETE', await openSafari(10)); console.log(`Safari gives a session after ${s(Date.now() - first)} s`);
   const start = Date.now(), rows = [];
   for (let n = 0; Date.now() - start < (MINUTES - LEAST_MIN) * 60000 || n < sites.length; n++) rows.push(await visit(n + 1, sites[n % sites.length]));
   console.log('\n==== all visits\n' + rows.map(({ text }) => text).join('\n'));
   const middle = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] ?? 0;
   for (const { name } of sites) { const its = rows.filter((row) => row.name === name); console.log(`${name}: ${its.length} visits; longest wait in one call: middle ${s(middle(its.map(({ wait }) => wait)))} s, most ${s(Math.max(0, ...its.map(({ wait }) => wait)))} s; longest silence: middle ${s(middle(its.map(({ silent }) => silent)))} s, most ${s(Math.max(0, ...its.map(({ silent }) => silent)))} s`); }
-  process.exit(0);
+  driver?.kill(); process.exit(0);
 }

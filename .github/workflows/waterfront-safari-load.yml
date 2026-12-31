@@ -10,13 +10,21 @@ on:
       second:
         description: The commit of the second site, built before the Macs begin
         required: true
+      macs:
+        description: The kinds of Macs, as a JSON list
+        default: '["macos-latest", "macos-15", "macos-26-intel"]'
+      from:
+        description: An earlier run that has built both sites (empty = build them now)
+        default: ''
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build:
     name: Build (${{ matrix.commit }})
+    if: ${{ !inputs.from }}
     strategy:
       fail-fast: false
       matrix:
@@ -52,7 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-latest, macos-15, macos-26-intel]
+        mac: ${{ fromJSON(inputs.macs) }}
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 170
     steps:
@@ -70,4 +78,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/sites
           merge-multiple: true
+          run-id: ${{ inputs.from || github.run_id }}
+          github-token: ${{ github.token }}
       - run: bash scripts/qa/waterfront/safari-waits.sh "$RUNNER_TEMP"

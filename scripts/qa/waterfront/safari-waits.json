@@ -2,6 +2,7 @@
   "minutes": 90,
   "sites": [
     { "name": "main", "commit": "7b3c02daf510f8f447ed0d16e7f05d64fd89a2cd" },
+    { "name": "row", "commit": "1d969eef1f5578f1097b14c63a9b33573bbc9444" },
     { "name": "limit", "commit": "b6dd6d8817b9b76deaaf12d500abd51550b2d65a" }
   ]
 }
