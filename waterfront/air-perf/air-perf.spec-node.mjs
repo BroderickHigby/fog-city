@@ -354,6 +354,9 @@ test('the view warm-up hands the compile only what the camera can see', async ()
   stand.traverse((o) => got.push(o));
   assert.deepEqual(got, [ahead, never]);
   assert.equal(stand.count, 2);
+  // (what comes into the view later, by a stand-in: after all that the first picture shows)
+  const later = box(0, 40), all = []; inView(scene, camera, [later]).traverse((o) => all.push(o));
+  assert.deepEqual(all, [ahead, never, later]);
 });
 
 test('texture gate: a far picture is a quarter of its size; a small one is left alone; a GPU copy is keyed by its settings', async () => {
@@ -765,6 +768,35 @@ test('new programs go out a few at a time while the graphics process is slow, an
   assert.ok(worst <= 330, `${worst} ms in one frame`);
   // (a chip that needs a second for every frame: the city still fills, at some four a second)
   assert.ok(drive(60, 1000).frames < (PATIENCE_MS + 100 / A_SECOND * 1000 + 1000) / 16);
+});
+
+test('behind the loading photo a slow chip gets its new programs in few pictures, and a quick one no later than before', async () => {
+  const { createFirstDrawPace, PHOTO_COST_MS, PHOTO_PRICE, PHOTO_AT_LEAST } = await import('./first-draw-pace.mjs');
+  const { createPictureLine } = await import('./picture-line.mjs');
+  // The chip needs `own` ms for the picture itself and `each` for a new program. Pictures as main.js sends them (pictureDue): ten a second when those of
+  // the last one are made, else four, and none while the chip is late (picture-line.mjs). rule: at least so many a picture, and none while they are made.
+  const start = (own, each, rule) => {
+    let t = 0, freeAt = 0, left = 200, pictures = 0, sentAt = -1000, most = 0;
+    const chip = { now: () => t, fence: () => Math.max(freeAt, t), passed: (at) => t >= at };
+    const pace = createFirstDrawPace({ ...chip, costMs: () => PHOTO_COST_MS }), line = createPictureLine(chip); pace.guess(PHOTO_PRICE);
+    for (; left > 0 && t < 600_000; t += 16) {
+      const made = pace.made();
+      if (!line.late() && (made || !rule) && t - sentAt >= (made ? 100 : 250)) {
+        let n = 0; while (n < left && pace.may(rule)) n++;
+        if (n < left) pace.hold();
+        left -= n; sentAt = t; pictures++; most = Math.max(most, n); freeAt = Math.max(freeAt, t) + own + n * each; line.sent(true);
+      }
+      pace.frame();
+    }
+    return { s: Math.max(t, freeAt) / 1000, pictures, most };
+  };
+  for (const [own, each, share] of [[150, 40, .75], [300, 20, .4], [300, 40, .45], [300, 120, .7], [600, 40, .45], [8, 5], [8, 45], [30, 20], [60, 30]]) {
+    const now = start(own, each, PHOTO_AT_LEAST), before = start(own, each);
+    assert.ok(share ? now.s < before.s * share : now.s <= before.s + .1, `${now.s} s, before ${before.s}: a picture ${own} ms, a program ${each}`);
+    if (share) assert.ok(now.most <= PHOTO_AT_LEAST && now.pictures <= 18, `${now.pictures} pictures, ${now.most} programs in one`);
+  }
+  // (the gate asks by this rule: shader-gate.spec-node.mjs. main.js sends no picture while they are made, but for those that the photo's end needs)
+  assert.match(readFileSync(new URL('../main.js', import.meta.url), 'utf8'), /if \(!\(airPhase\.settling \|\| mapCovers\) \|\| everyFrame\) return true;\s*if \(airPhase\.chipMakes\?\.\(\)\) return false;/);
 });
 
 test('the menu finds one object for each program that no frame has drawn, the smallest, and puts its pictures back', async () => {

@@ -13,6 +13,7 @@ export const PARTS = Object.freeze({
   shards: 9, // bits of glass from a window that breaks
   life: 14, fade: .6, // s on the road, and to go
   clear: .9, // m it keeps from a person
+  wall: 1, // m: a floor that much higher than the one it was over is the wall of a tunnel, or of a cut
 });
 
 /** Size [across, up, along] (m), weight (kg) and height on the car (m) of each part. */
@@ -29,14 +30,19 @@ export const KINDS = Object.freeze({
 });
 const FROM_END = ['bumper', 'hood', 'cover', 'mirror', 'panel'], FROM_REAR = ['bumper', 'panel', 'cover', 'mirror', 'cover'], FROM_SIDE = ['panel', 'cover', 'mirror', 'bumper', 'panel'];
 
-/** `floor(x, z)`: the road's height; `blocked(x, z, r)`: a building there; `people(point)`: [{ x, z, r }] near a point. */
+/**
+ * `floor(x, z, y)`: the road's height there for a thing that was over a road at height y (in a tunnel the ground is the
+ * hill above); `blocked(x, z, r, y)`: a wall there at height y; `people(point)`: [{ x, z, r }] near a point.
+ */
 export function createParts({ floor, blocked = () => false, people = () => [] }) {
   let list = [], n = 0, changes = 0;
   const rand = () => { const v = Math.sin(++n * 12.9898) * 43758.5453; return v - Math.floor(v); };
+  // (`road`: the floor it was over last. A fast part goes through a tunnel's thin wall in one step: the hill behind it stops it)
+  const walled = (b, { x, z }) => blocked(x, z, b.r ?? .15, b.y) || floor(x, z, b.road) - b.road > PARTS.wall;
   function keepOff(b, was) {
     if (b.rest) return;
-    if (blocked(b.x, b.z, b.r ?? .15)) {
-      if (blocked(was.x, was.z, b.r ?? .15)) { // (it came off inside a wall: out toward the car)
+    if (walled(b, b)) {
+      if (walled(b, was)) { // (it came off inside a wall: out toward the car)
         const dx = b.from.x - b.x, dz = b.from.z - b.z, d = Math.hypot(dx, dz) || 1;
         b.x = was.x + dx / d * .12; b.z = was.z + dz / d * .12;
       } else { b.x = was.x; b.z = was.z; }
@@ -71,7 +77,7 @@ export function createParts({ floor, blocked = () => false, people = () => [] })
         b.vx = vx * keep + ox * away + ax * aside; b.vz = vz * keep + oz * away + az * aside;
         b.vy = 2.6 + Math.min(3, hard * .1) * (.5 + rand());
         b.wx = (rand() - .5) * 15; b.wy = (rand() - .5) * 12; b.wz = (rand() - .5) * 15;
-        b.from = { x, z };
+        b.from = { x, z }; b.road = y;
         keepOff(b, b.from);
         list.push({ id: n, kind, body: b, color, age: 0 });
       }
@@ -95,7 +101,7 @@ export function createParts({ floor, blocked = () => false, people = () => [] })
         b = Object.assign(makeBody({ x: px, y: y + at[1] - k.size[1] / 2, z: pz, yaw: -heading, kg: k.kg, size: k.size, low: .5 }), fast);
         b.wx = (rand() - .5) * 9; b.wy = (rand() - .5) * 9; b.wz = -side * (2 + 4 * rand());
       }
-      b.from = { x, z };
+      b.from = { x, z }; b.road = y;
       keepOff(b, b.from); // (from the first moment: someone may stand right beside the car)
       list.push({ id: ++n, kind, body: b, color, real, age: 0 });
       if (list.length > PARTS.most) list = list.slice(-PARTS.most);
@@ -109,10 +115,11 @@ export function createParts({ floor, blocked = () => false, people = () => [] })
         // (someone walks up to a part that lies there: it goes)
         if (p.body.rest && p.age < PARTS.life && Math.floor(p.age * 6) !== Math.floor((p.age - dt) * 6)
           && people(p.body).some((q) => Math.hypot(p.body.x - q.x, p.body.z - q.z) < (q.r ?? .3) + PARTS.clear + .4)) p.age = PARTS.life;
-        (p.kind === 'wheel' ? moveWheel : moveBody)(p.body, dt, floor(p.body.x, p.body.z));
+        (p.kind === 'wheel' ? moveWheel : moveBody)(p.body, dt, floor(was.x, was.z, p.body.road));
         keepOff(p.body, was);
+        p.body.road = floor(p.body.x, p.body.z, p.body.road);
         // (on a hill the solver's corners stand on the middle's height: lift what is left under the road)
-        const under = floor(p.body.x, p.body.z) - p.body.y;
+        const under = p.body.road - p.body.y;
         if (under > 0) { p.body.y += under; p.body.vy = Math.max(0, p.body.vy); }
       }
       const live = list.filter((p) => p.age < PARTS.life + PARTS.fade);

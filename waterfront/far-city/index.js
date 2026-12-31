@@ -2,7 +2,7 @@
 // on the far skyline's hulls and ground. One object for city.js:
 //   const farCity = createFarCity();
 //   new FarLayer({ tint: (geo, m, onLattice) => { ...; farCity.tint(geo, m); } });
-//   farCity.install(far.material);
+//   farCity.install(far.material); farCity.load(); // (the mask, once the first cells are asked for)
 //   farCity.info(); farCity.dispose();
 // Cost: no triangle and no draw call. Three Int16 attributes on each far cell (24 bytes a
 // vertex, about 20 MB for the whole city), one 2048 x 2048 mask texture, one 64 x 64 pattern.
@@ -77,15 +77,15 @@ export function createFarCity({ assetRoot = CITY_ASSET_ROOT, software = false } 
       geometry.setAttribute('fcFarC', new THREE.BufferAttribute(r.c, 4));
       stats.cells++; stats.hulls += r.hulls; stats.towers += r.towers; stats.piers += r.piers; stats.walls += r.walls; stats.vertices += r.vertices;
     },
-    /** Install on the far material (after the other far edits), and fetch the mask. */
+    /** Install on the far material (after the other far edits). */
     install(material) {
       if (!on) return false;
       lit ??= litRoomsTexture();
       uniforms.fcFarLit.value = lit;
-      stats.shader = installFarCityShader(material, uniforms);
-      if (stats.shader) loadMask();
-      return stats.shader;
+      return stats.shader = installFarCityShader(material, uniforms);
     },
+    /** Fetch the mask (3 MB). */
+    load() { if (stats.shader) loadMask(); },
     info() { return { ...stats }; },
     dispose() {
       disposed = true;

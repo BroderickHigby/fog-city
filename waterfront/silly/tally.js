@@ -6,15 +6,24 @@
 /** How long it stays after a hit (ms). */
 export const SHOWN_MS = 2600;
 const CSS = `
-#gnome-tally{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 14px);z-index:31;pointer-events:none;transform:translate(-50%,-10px);opacity:0;transition:opacity .25s,transform .25s;
+#gnome-tally{--x:-50%;position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 14px);z-index:31;pointer-events:none;transform:translate(var(--x),-10px);opacity:0;transition:opacity .25s,transform .25s;
   padding:7px 16px 8px;border-radius:999px;background:rgba(15,26,29,.88);border:2px solid #c7241c;box-shadow:0 6px 22px rgba(0,0,0,.35);
   font:700 17px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;color:#f8f1df;white-space:nowrap;font-variant-numeric:tabular-nums}
-#gnome-tally.on{opacity:1;transform:translate(-50%,0)}
+#gnome-tally.on{opacity:1;transform:translate(var(--x),0)}
 #gnome-tally b{color:#ffd23f}
 #gnome-tally.bump b{display:inline-block;animation:gnome-tally-bump .35s ease-out}
 @keyframes gnome-tally-bump{40%{transform:scale(1.35)}}
 @media (prefers-reduced-motion:reduce){#gnome-tally,#gnome-tally.bump b{transition:none;animation:none}}
-@media (pointer:coarse) and (max-height:480px){#gnome-tally{font-size:14px;padding:5px 12px 6px;top:calc(env(safe-area-inset-top,0px) + 8px)}}
+/* A narrow window of a computer: the buttons reach the middle of the top, so the count stands in the middle between the money and them. */
+@media (pointer:fine) and (max-width:1150px){#gnome-tally{left:calc(50% - 71px);font-size:15px}}
+/* A phone: held sideways the loops' line stands at the top in the middle, held upright the money and the buttons fill the top. The count lay on a mission's
+   call and on the buttons (issue 948). So it stands where a race shows the place: under the buttons, beside the small map. (The sizes: style.css, on body.) */
+@media (pointer:coarse) and (max-height:480px),(pointer:coarse) and (max-width:767px){
+  #gnome-tally{--x:0;left:auto;right:var(--pad-right,12px);top:calc(var(--pad-top,10px) + 53px);box-sizing:border-box;max-width:calc(100vw - var(--pad-left,12px) - var(--map-width,148px) - 8px - var(--pad-right,12px));
+    padding:5px 12px 6px;font-size:14px;text-align:center;white-space:normal;text-wrap:balance}
+}
+/* (held sideways the messages stand beside it: as wide as a race's place there) */
+@media (pointer:coarse) and (max-height:480px) and (min-width:510px){#gnome-tally{max-width:clamp(144px,28vw,212px)}}
 `;
 
 /** "35 of 33,335 gnomes hit". */

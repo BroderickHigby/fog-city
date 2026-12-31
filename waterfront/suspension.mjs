@@ -201,6 +201,7 @@ export const TUMBLE = Object.freeze({
   rightSpeed: 4, rightAfter: .2, rightRate: 6.5, rightHop: .3,
   resetAfter: 1, // (owner, 2026-12-03: a crash must not end the race; was 2) s at rest on its side or roof before a race car is put back on the course
   most: 8, // s: the put-back if the car has still not righted itself
+  standsMost: 4, // s: a race rival's wreck that hardly moves is put back then, also when it is not flat yet (one stood on its nose against a house for 6 s)
 });
 const HALF_PI = Math.PI / 2;
 const extent = (axis) => (axis === 'roll' ? TUMBLE.halfWidth : TUMBLE.halfLength);
@@ -360,7 +361,8 @@ function stepTumble(car, previous, contact, dt) {
   // On its wheels again (a full roll, or righted): the springs take it, rolling on at its speed.
   if (t.settled && !t.flipped && !t.righting && (!t.putBack || t.still > 0)) return { car: next, suspension: restingSuspension(supports) };
   if (t.putBack) {
-    t.reset = (t.flipped && t.still >= TUMBLE.resetAfter) || t.t >= TUMBLE.most;
+    t.stands = planar < TUMBLE.stillSpeed ? (t.stands ?? 0) + dt : 0;
+    t.reset = (t.flipped && t.still >= TUMBLE.resetAfter) || t.stands >= TUMBLE.standsMost || t.t >= TUMBLE.most;
     return { car: next, suspension: posed({ ...previous, supports, impact: previous.impact * Math.exp(-12 * dt) }, t) };
   }
   if (t.slow >= TUMBLE.rightAfter) {

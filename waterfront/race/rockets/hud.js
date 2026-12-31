@@ -27,7 +27,7 @@ const CSS = `
 #race-rockets-tip kbd { font: 700 14px/1 Menlo, monospace; padding: 2px 6px; border-radius: 4px; background: #ff7a3c; color: #1b1310; }
 #race-rockets-tip[hidden], #race-rockets-line[hidden], #race-rockets-lock[hidden], #race-rockets-incoming[hidden], #race-rockets-flash[hidden] { display: none; }
 #race-rockets-flash { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 45%, #fff3d6 0%, #ffb35c 55%, #ff6a2a 100%); mix-blend-mode: screen; opacity: 0; }
-#race-rockets-line { position: absolute; left: 50%; top: 104px; transform: translateX(-50%); padding: 8px 18px; border-radius: 999px; pointer-events: none;
+#race-rockets-line { position: absolute; left: 50%; top: max(104px, var(--under, 0px)); transform: translateX(-50%); padding: 8px 18px; border-radius: 999px; pointer-events: none;
   font: 800 24px/1.1 'Avenir Next', 'Helvetica Neue', sans-serif; letter-spacing: .03em; color: #fff; background: rgba(15, 20, 24, .82); white-space: nowrap; }
 #race-rockets-line.out { color: #ffd27a; text-shadow: 0 0 14px #ff5a1f; box-shadow: 0 0 0 2px #ff7a3c; font-size: 30px; }
 #race-rockets-line.hit { color: #ffe6b0; box-shadow: 0 0 0 2px #ffb347; }
@@ -37,23 +37,43 @@ const CSS = `
   border: 3px solid #ff4a3a; border-radius: 6px; box-shadow: 0 0 10px #ff4a3a99; }
 #race-rockets-lock::after { content: 'LOCK'; position: absolute; left: 50%; top: -19px; transform: translateX(-50%); font: 800 11px/1 Menlo, monospace;
   color: #ff6a5a; letter-spacing: .1em; }
-#race-rockets-incoming { position: absolute; left: 50%; top: 150px; transform: translateX(-50%); padding: 9px 16px; border-radius: 8px; pointer-events: none;
+#race-rockets-incoming { position: absolute; left: 50%; top: max(150px, var(--under, 0px)); transform: translateX(-50%); padding: 9px 16px; border-radius: 8px; pointer-events: none;
   font: 800 18px/1.2 'Avenir Next', 'Helvetica Neue', sans-serif; color: #fff; background: rgba(170, 24, 16, .88); white-space: nowrap;
   animation: race-rockets-blink .5s steps(2) infinite; }
 #race-rockets-incoming .way { display: inline-block; margin-right: 8px; transition: transform .1s; }
 @keyframes race-rockets-blink { 50% { background: rgba(110, 10, 6, .92); } }
+/* (a computer: the line with the prizes stands in the room between the small map and this box, so that neither covers the other) */
+@media not all and (pointer: coarse) {
+  body:has(#race-rockets:not([hidden])) #notice { left: calc((100vw - 371px) / 2); max-width: calc(100vw - 821px); }
+  body.control-bar-on:has(#race-rockets:not([hidden])) #notice { left: calc((100vw - 394px) / 2); max-width: calc(100vw - 842px); } /* (over the row of controls the box stands farther to the left: control-hints/bar.js) */
+  /* (a narrower window has too little room there, the line became a column of single words: it stands over the box, between the small map and the speed) */
+  @media (max-width: 1270px) {
+    body:has(#race-rockets:not([hidden])) #notice { left: calc((100vw + 63px) / 2); max-width: max(220px, calc(100vw - 387px)); bottom: 66px; }
+    body.control-bar-on:has(#race-rockets:not([hidden])) #notice { left: calc((100vw + 63px) / 2); max-width: max(220px, calc(100vw - 387px)); bottom: 152px; }
+  }
+  /* ("Hold RB to drift", control-hints/view.js, stands in the middle of the window, over the row of controls. The line with the prizes reaches up to it, and in
+     a window of up to 1440 px this box reaches under it: it stands over both. The line of the radio, #bayfm-line, keeps its own place for it) */
+  body.control-bar-on:has(#race-rockets:not([hidden])):has(#notice:not([hidden])):not(:has(#bayfm-line:not([hidden]))) #control-hint { bottom: 152px; }
+  @media (max-width: 1440px) { body.control-bar-on:has(#race-rockets:not([hidden])):not(:has(#bayfm-line:not([hidden]))) #control-hint { bottom: 152px; } }
+  @media (max-width: 1270px) { body.control-bar-on:has(#race-rockets:not([hidden])):has(#notice:not([hidden])):not(:has(#bayfm-line:not([hidden]))) #control-hint { bottom: 228px; } }
+}
 /* (phones: the count is on the Rocket button itself, which stands over the gas stick, out of the touch row's grid:
    in the grid it took the middle cell over the speed, and a box at the top lay over the place and time) */
-@media (pointer: coarse) { #race-rockets, #race-rockets-tip { display: none !important; } #race-rockets-line { top: 64px; font-size: 18px; } #race-rockets-incoming { top: 100px; font-size: 14px; } }
+@media (pointer: coarse) { #race-rockets, #race-rockets-tip { display: none !important; } #race-rockets-line { top: max(64px, var(--under, 0px)); font-size: 18px; } #race-rockets-incoming { top: max(100px, var(--under, 0px)); font-size: 14px; } }
 #touch [data-key="rocket"] { position: absolute; right: 0; bottom: calc(100% + var(--pad-gap, 8px)); width: max(96px, calc(var(--primary-height, 96px) * 1.05));
   height: var(--utility-size, 52px); min-height: 44px; white-space: nowrap; pointer-events: auto; }
 #touch [data-key="rocket"] em { font-style: normal; margin-left: 5px; opacity: .85; }
 
 `;
 
+/** What else stands at the top middle of a race: the place, the time against the ghost, Dax's words, the next turn, "Back to the course". The line of a
+ *  hit and the warning of a missile stand so far (px) under all of it that shows. While one of them is there: at once when one of those comes, goes, moves
+ *  or gets other words, and every so many looks (a box can grow by itself). */
+const ABOVE = ['race-status', 'race-ghost', 'race-caption', 'race-turn', 'race-recovery'], GAP = 8, AGAIN = 6;
+
 export function createRocketHud({ parent = globalThis.document?.body } = {}) {
   const doc = parent?.ownerDocument;
-  if (!doc) return { show() {}, update() {}, health() {}, line() {}, tip() {}, lock() {}, incoming() {}, flash() {}, dispose() {} };
+  if (!doc) return { show() {}, update() {}, health() {}, line() {}, tip() {}, lock() {}, incoming() {}, flash() {}, below() {}, dispose() {} };
   if (!doc.getElementById('race-rockets-css')) {
     const style = Object.assign(doc.createElement('style'), { id: 'race-rockets-css', textContent: CSS });
     doc.head.append(style);
@@ -76,7 +96,20 @@ export function createRocketHud({ parent = globalThis.document?.body } = {}) {
   const button = doc.querySelector('#touch [data-key="rocket"]');
   let buttonCount = null;
   if (button) { button.textContent = 'Rocket'; buttonCount = button.appendChild(doc.createElement('em')); }
-  let shown = false, last = '', looks = 0, lastHealth = '', lastTip = null, lastLine = '', lastWarn = '', lockShown = false;
+  /** The hit line, and under it the warning, below everything that is at the top middle now. */
+  function place() {
+    const from = parent.getBoundingClientRect?.().top ?? 0, box = (n) => (n && !n.hidden ? n.getBoundingClientRect?.() : null);
+    const above = ABOVE.map((id) => box(doc.getElementById(id))).filter((b) => b?.width > 0);
+    for (const n of [lineEl, warnEl]) {
+      const b = box(n);
+      if (!b?.width) continue;
+      const under = Math.max(0, ...above.filter((a) => a.left < b.right && a.right > b.left).map((a) => a.bottom + GAP - from));
+      n.style.setProperty('--under', Math.ceil(under) + 'px');
+      above.push(n.getBoundingClientRect());
+    }
+  }
+  const there = () => ABOVE.map((id) => { const n = doc.getElementById(id); return n && !n.hidden ? (n.textContent?.length ?? 0) + (n.style?.top ?? '') : -1; }).join();
+  let shown = false, last = '', looks = 0, asked = 0, lastHealth = '', lastTip = null, lastLine = '', lastWarn = '', lockShown = false, stood = '';
   return {
     show(on) {
       if (on === shown) return;
@@ -85,9 +118,10 @@ export function createRocketHud({ parent = globalThis.document?.body } = {}) {
     },
     /** h: launcherHud(); racing: the race is on. */
     update(h, racing) {
+      const look = looks++;
       if (!shown) return;
       // (the button in the player's hands: Y on a controller, X at the keys; asked for every two seconds or so)
-      if (looks++ % 120 === 0) { const name = hintDevice() === 'pad' ? 'Y' : 'X'; if (cap.textContent !== name) cap.textContent = name; }
+      if (look % 120 === 0) { const name = hintDevice() === 'pad' ? 'Y' : 'X'; if (cap.textContent !== name) cap.textContent = name; }
       const key = h.rounds + ':' + h.most + ':' + Math.round(h.reload * 20) + ':' + racing;
       if (key === last) return;
       last = key;
@@ -98,6 +132,12 @@ export function createRocketHud({ parent = globalThis.document?.body } = {}) {
       button?.setAttribute('aria-label', 'Rocket, ' + h.rounds + ' left');
       bar.style.width = (h.rounds >= h.most ? 100 : Math.round(h.reload * 100)) + '%';
       el.style.opacity = racing ? '1' : '.55';
+    },
+    /** Each frame after the race's own screen has changed (main.js): Dax can begin to speak in this very frame. */
+    below() {
+      if (!lastLine && !lastWarn) return;
+      const now = there();
+      if (now !== stood || ++asked % AGAIN === 0) { stood = now; place(); }
     },
     /** The car's health, 0..100, and whether it is wrecked (limping). */
     health(value, wrecked = false) {
@@ -118,6 +158,7 @@ export function createRocketHud({ parent = globalThis.document?.body } = {}) {
       if (!l) return;
       lineEl.textContent = l.text;
       lineEl.className = l.kind;
+      place(); stood = null; // (and again in this frame, after the race's own screen: below)
     },
     /** The how-to-fire callout ({ button, text }) or null. */
     tip(t) {
@@ -143,6 +184,7 @@ export function createRocketHud({ parent = globalThis.document?.body } = {}) {
       if (!words) return;
       const arrow = behind ? (side < -.3 ? '↙' : side > .3 ? '↘' : '↓') : (side < -.3 ? '↖' : side > .3 ? '↗' : '↑');
       warnEl.textContent = arrow + '  ' + words;
+      place(); stood = null;
     },
     /** The warm flash of a blast near the player (blast-fx.mjs flashAt), 0..1. */
     flash(v) {

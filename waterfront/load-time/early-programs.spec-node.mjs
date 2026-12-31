@@ -118,6 +118,16 @@ test('a canvas that has lost its graphics is not handed over', async () => {
   assert.equal(p.early.take(), null);
 });
 
+test('the start is told when the graphics of this canvas were lost (issue 929), and only then', async () => {
+  for (const lost of [true, false]) {
+    const p = page(), told = [];
+    await p.begin();
+    if (lost) p.lose();
+    p.early.take(undefined, (yes) => told.push(yes));
+    assert.deepEqual(told, lost ? [true] : []);
+  }
+});
+
 test('who goes on to another page leaves no canvas and no programs behind in this one', async () => {
   const p = page();
   await p.begin();
