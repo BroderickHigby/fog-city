@@ -67,3 +67,14 @@ test('an opening race started again without pay credits nothing, and still has i
   assert.equal(s.reward, null);
   assert.equal(s.stake, null);
 });
+
+test('a field cut for a slow computer pays as a full field: the place stretched over 24 cars, the winner still first', () => {
+  const ten = (p) => { const o = Array.from({ length: 9 }, (_, i) => 'race:r' + i); o.splice(p - 1, 0, 'player'); return o; };
+  const pay = (p, cut) => settleFinish({ event: { how: 'line', winner: p === 1 ? 'player' : 'race:r0', deltaCents: 0 }, order: ten(p), moneyId: id, cut }).purseCents;
+  assert.equal(pay(1, true), PURSE[0], 'first of ten is first');
+  assert.equal(pay(2, true), PURSE[3], '2nd of 10 pays as 4th of 24');
+  assert.equal(pay(3, true), 0, '3rd of 10 pays as 6th of 24: nothing');
+  assert.equal(pay(2, false), PURSE[1], 'a field that was not cut pays by its own places');
+  const s = settleFinish({ event: { how: 'line', winner: 'race:r0', deltaCents: 0 }, order: ten(2), moneyId: id, cut: true });
+  assert.equal(s.position, 2, 'the place shown is the true one');
+});
