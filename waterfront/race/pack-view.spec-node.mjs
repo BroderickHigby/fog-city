@@ -3,8 +3,12 @@
 // model of it has arrived and is still being made ready (found 2026-12-24: two cars left the start's grid that way).
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import * as T from 'three';
 import { createPackView } from './pack-view.js';
+import { createStandIns } from '../air-perf/hand-over.js';
+import { createLeftOut } from '../air-perf/look-around.js';
+import { phase } from '../air-perf/ready.js';
 
 const car = (name) => { const g = new T.Group(); g.name = name; g.add(new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial({ name: 'paint' }))); return g; };
 const pose = (x, z) => ({ x, y: 0, z, heading: 0, pitch: 0, roll: 0 });
@@ -15,7 +19,7 @@ function setup() {
   let loaded = null, giveTiers;
   const jobs = [], scene = new T.Scene();
   const families = { loaded: () => loaded, tiers: () => new Promise((done) => { giveTiers = done; }) };
-  const view = createPackView({ scene, families, prepareBody: () => new Promise((done) => jobs.push(done)) });
+  const view = createPackView({ scene, families, prepareBody: () => new Promise((done) => jobs.push(done)), comes: createStandIns() });
   const list = [{ key: 'race:a', entry: { model: 'sedan', paint: '#c42f3a', pack: true }, pose: pose(0, -20) }];
   view.prepare(list);
   return { view, scene, list, jobs, frame: () => view.frame(list, viewer, () => ({ offset: 0, pitch: 0, roll: 0 })), use: (m) => { loaded = m; }, tiers: async (t) => { giveTiers(t); await null; },
@@ -44,6 +48,20 @@ test('a pack car stays drawn while a better model of it is made ready, and chang
   s.list[0].pose = pose(0, -8); s.frame();
   if (s.jobs.length) { assert.deepEqual(s.drawn(), ['mid2'], 'nearer: the middle model until the full one is ready'); s.jobs.shift()(); await null; s.frame(); }
   assert.deepEqual(s.drawn(), ['near']);
+});
+
+test('the model before it is drawn as well until all of the better one was in a picture', async (t) => {
+  const was = phase.leftOut, out = phase.leftOut = createLeftOut(), s = setup(); t.after(() => { phase.leftOut = was; });
+  // (a slow chip takes seconds for the paint of the better one: the car ahead was wheels and lights without a body)
+  const picture = (unready) => {
+    s.frame(); for (const { name, children } of s.scene.children) for (const part of children) if (part.count > 0) { out.asked(part); if (name === unready) out.add(part); } out.picture();
+  };
+  s.use(car('far')); s.frame(); s.jobs.shift()(); await null; picture();
+  s.use(car('mid')); s.frame(); s.jobs.shift()(); await null;
+  for (let i = 0; i < 9; i++) { picture('race-pack:mid'); assert.deepEqual(s.drawn().sort(), ['far', 'mid'], 'picture ' + i); }
+  picture(); picture(); s.frame();
+  assert.deepEqual(s.drawn(), ['mid']);
+  assert.match(readFileSync(new URL('./field-game.js', import.meta.url), 'utf8'), /createPackView\(\{[^}]*comes: createStandIns\(\) \}\)/, 'the race gives this rule');
 });
 
 test('a car behind the camera or far away holds up nothing', () => {

@@ -10,7 +10,8 @@
 //   1. a pixel ratio above 1 drops to 1 (the GPU fills fewer pixels: 2.25x fewer at 1.5). A phone or tablet goes from
 //      2 to 1.4 first (half the pixels), then to 1, and a step that did not make its frames shorter is taken back: the
 //      processor was the limit, or Low Power Mode, which holds every page to 30 frames a second;
-//   2. the look's finishing picture drops its multisampling and ambient occlusion (shadows, grade stay).
+//   2. the look's finishing picture drops its multisampling and ambient occlusion (shadows, grade stay). On a Mac the
+//      multisampling stays as the page began with it (`oneSampling`).
 // Way back (2026-12-25, 2026-12-29): a slow spell says little about the computer. The first minute of a first visit, or of a new
 // version, is slow while the graphics programs are made; a new district may be, too. After five smooth windows with the smaller
 // picture the page draws the full one again, on trial: when that is slow again, the smaller one is back at once. The next visit
@@ -21,8 +22,8 @@
 // then one slow first drive left a fast Mac at Low for ever.
 // A window that is not in front may get few pictures, and a display that sleeps gives none: nothing is judged there.
 // Step up (2026-12-03): a Medium page whose frames are healthy (median at most 18 ms and 95 of 100 frames
-// at most 25 ms) for five windows in a row takes High's finishing picture (4x multisampling, 12 AO taps,
-// 16x anisotropy) and High's 1 px detail limit, and the next visit starts on High. Safari hides the chip,
+// at most 25 ms) for five windows in a row takes High's finishing picture (4x multisampling, on a Mac from the
+// next visit on; 12 AO taps, 16x anisotropy) and High's 1 px detail limit, and the next visit starts on High. Safari hides the chip,
 // so every Mac starts on Medium there: this is how a fast one gets to High. If frames then turn slow, the
 // step up is undone first, the next visit is what it was before, and this page does not step up a second time. A hidden tab,
 // the menu's fly-around before the city is ready, a ?quality= flag, a saved choice, ?trailer and
@@ -34,7 +35,7 @@ import { installTextureGate } from './texture-gate.js';
 import { installLookAroundDraws } from './look-around.js';
 import { phase } from './ready.js';
 import { Vector2 } from 'three';
-import { HANDHELD_CROWD_PX, HANDHELD_FAR_M, HANDHELD_RATIO_SLOW, handheldDataPx, handheldTexturePx } from '../device-profile.mjs';
+import { HANDHELD_CROWD_PX, HANDHELD_FAR_M, HANDHELD_RATIO_SLOW, pictureSides } from '../device-profile.mjs';
 import { crowdAtlasesReleased, saveCrowdMemory } from '../../src/render/crowd-avatar-compact.ts';
 import { installShadowProxies } from './shadow-proxy.js';
 import { AIR_LITE } from './lite.js';
@@ -45,6 +46,7 @@ import { deliveryStats } from './deliveries.js';
 import { installFastSkinnedSphere } from '../../src/render/skinned-points.ts';
 import { BEAT_MS, createGeometryRelease } from './geometry-release.js';
 import { lookSettings } from '../look/settings.js';
+import { nobodySees } from '../graphics-check/stopped.mjs';
 
 
 const WINDOW_MS = 3000;
@@ -213,11 +215,11 @@ export function installAirPerf({ renderer, look }) {
   // (what stands around the car is prepared before the camera turns to it: its counters sit inside and outside the two gates)
   const looksAround = !pageQuality.cinema && !pageQuality.handheld && !params.has('trailer') && params.get('lookAround') !== '0';
   const around = installLookAroundDraws({ renderer, enabled: looksAround });
-  const shaderGate = installShaderGate({ renderer, lookAround: looksAround, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('shaderGate') !== '0' });
+  const shaderGate = installShaderGate({ renderer, lookAround: looksAround, slow: pageQuality.level === 'low', enabled: !pageQuality.cinema && !params.has('trailer') && params.get('shaderGate') !== '0' });
   const textureGate = installTextureGate({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('texGate') !== '0', evict: params.get('texEvict') !== '0', far: params.get('texFar') !== '0', strips: stripsAllowed(params), // (on since 2026-12-04: 16 frozen views on a real GPU matched; ?texFar=0 turns it off)
     farM: Number(params.get('texFar')) >= 50 ? Number(params.get('texFar')) : pageQuality.handheld ? HANDHELD_FAR_M : undefined, // (?texFar=1: on at the default distance; 50 or more: that many metres)
     halve: (pageQuality.level === 'low' || (pageQuality.level === 'medium' && params.get('texHalf') === '1')) && params.get('texHalf') !== '0', // (air-perf 3: half-size large maps; 2026-12-03: Low only, Medium on ?texHalf=1)
-    capPx: pageQuality.handheld ? handheldTexturePx(params) : 0, dataPx: pageQuality.handheld ? handheldDataPx(params) : 0, // (a phone or tablet at Low: no picture is decoded larger: device-profile.mjs)
+    ...pictureSides(pageQuality, params), // (a phone or tablet at Low, or a start after the graphics stopped: no picture is decoded larger: device-profile.mjs)
     keepMs: numberFrom(params, 'texKeep'), openMB: numberFrom(params, 'texOpen') }); // (for measurements: how long a picture stays open after its upload, and the MB of open pictures where decodes wait)
   around.install();
   phase.leftOut = around.leftOut;
@@ -277,8 +279,13 @@ export function installAirPerf({ renderer, look }) {
   let met = 0, metBefore = 0, undoLower = null, undoRaise = null;
   /** The system may give a window behind another one few pictures. (A phone shows one page.) */
   const inFront = () => pageQuality.handheld || document.hasFocus?.() !== false;
-  // (graphics that stopped during a try of Medium: it did not work)
-  renderer.domElement?.addEventListener('webglcontextlost', () => qualityTries.stopped());
+  // (Graphics that stopped: this level did not work. When the page has to load again for it, its frames say nothing any more either: with nothing
+  // to draw they are fast. A phone or tablet is at its lightest already.)
+  let ended = false;
+  renderer.domElement?.addEventListener('webglcontextlost', () => {
+    ended ||= state.shapesLost();
+    if (!nobodySees()) qualityTries.stopped(ended && !pageQuality.handheld);
+  });
   function lowerNextVisit() {
     const i = LEVELS.indexOf(state.level);
     state.lowered = true;
@@ -297,12 +304,16 @@ export function installAirPerf({ renderer, look }) {
     if (state.fit) state.fit(); // (main.js: the window's size now, and Play Online's pixel budget)
     else renderer.setSize(innerWidth, innerHeight, false);
   }
-  // Step up to High's finishing picture and detail limit; unraise() puts this page's own back.
+  // On a Mac a page draws with one number of samples for as long as it lives (#967). Metal makes each graphics program for one number: another
+  // one asks for all programs of the view again, in one picture, and Safari gives the graphics up after 15 s without an answer.
+  const oneSampling = /Mac/.test(navigator.platform || navigator.userAgent);
+  // Step up to High's finishing picture (on a Mac but for the samples) and detail limit; unraise() puts this page's own back.
   let mediumLook = null;
   function raise() {
     mediumLook = structuredClone(look.settings);
     const high = lookSettings('high'), next = structuredClone(look.settings);
-    next.msaa = high.msaa; next.ao = { ...next.ao, samples: high.ao.samples }; next.anisotropy = high.anisotropy;
+    if (!oneSampling) next.msaa = high.msaa;
+    next.ao = { ...next.ao, samples: high.ao.samples }; next.anisotropy = high.anisotropy;
     look.setLevel(next);
     setDetailPx(1);
     state.raised = state.wasRaised = true;
@@ -337,13 +348,15 @@ export function installAirPerf({ renderer, look }) {
       renderer.setSize(innerWidth, innerHeight, false); // CSS keeps sizing the canvas on rotation.
     } else {
       const s = structuredClone(look.settings);
-      s.msaa = 0; s.ao = { ...s.ao, on: false };
+      if (!oneSampling) s.msaa = 0;
+      s.ao = { ...s.ao, on: false };
       look.setLevel(s);
       state.step = 2; // the last step
     }
     state.slowWindows = 0;
   }
   function tick(t) {
+    if (ended) return;
     if (state.step < 2 || !pageQuality.handheld) requestAnimationFrame(tick);
     // (the city round the player is being built, behind the loading picture, or since 2026-12-29 behind the start menu: its long frames say
     // nothing about the drive, nor do the first ones after it)

@@ -32,7 +32,7 @@ import { lapOf } from './long-races.mjs';
 import { createRaceRecords, bestRows, nextUp, bestLine } from './records.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
 import { FIELD, PACK, FIELD_SIZE, askedSize, fieldOf, fieldSizeFor, rivalDrive, spreadOn, leaderGone, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE, CHASE } from './field.mjs';
-import { nextCourseId, followOnId, longOnId } from './next-course.mjs';
+import { nextCourseId, nextAfter } from './next-course.mjs';
 import { padBackCloses } from './menu-pad.mjs';
 import { whenDrawn } from '../air-perf/hand-over.js';
 import { cardPad, drivesOn } from '../pad-buttons.mjs';
@@ -1032,7 +1032,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     const far = (o) => (o.pose.x - viewer.x) ** 2 + (o.pose.z - viewer.z) ** 2;
     return on.sort((a, b) => far(a) - far(b)).slice(0, FX_CARS);
   }
-  function frame(dt, alpha, viewer, rendered = null, wet = 0, body = null, onGridScreen = false) {
+  /** `whole`: the length of the picture by the clock. (`dt` is the game's step: at most 0.16 s, and less in slow motion.) */
+  function frame(dt, alpha, viewer, rendered = null, wet = 0, body = null, onGridScreen = false, whole = dt) {
     if (!onGridScreen) seeFrame(dt);
     lastDrawn = rendered;
     raceCost.setActive(!costOffForTest && ['grid', 'countdown', 'racing', 'banner', 'result'].includes(state.phase));
@@ -1055,7 +1056,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     const fieldPoses = (staged ? staged.others : dax || afterField ? others : []).map((it) => ({ key: it.key, entry: it.entry, pose: daxPoseAt(it.d, alpha), susp: it.d.susp, braking: state.phase !== 'racing' || (it.d.lastBrake ?? 0) > .1,
       drift: it.d.rc.drift, loose: Boolean(it.d.loose), placed: loose.has(it.key) }));
     fieldViews.frame(dt, fieldHiddenForTest ? [] : fieldPoses, camera ? lookFrom(camera) : viewer);
-    if (state.phase === 'racing' && !onGridScreen) seeRaceFrame(raceFrames, dt, camera ? rivalsInView(fieldPoses, camera) : fieldPoses.filter((it) => !it.placed && mayBeSeen(viewer, it.pose)).length);
+    if (state.phase === 'racing' && !onGridScreen) seeRaceFrame(raceFrames, whole, camera ? rivalsInView(fieldPoses, camera) : fieldPoses.filter((it) => !it.placed && mayBeSeen(viewer, it.pose)).length);
     pause = tickPause(pause, dt);
     const pinned = daxPin && dax ? daxPin(state.tick - 1 + alpha, true) : null;
     const pose = pinned ? pinned.car : daxPose(alpha);
@@ -1336,6 +1337,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     racing: () => racing(state),
     /** The race's phase now (state.mjs: idle, offered, grid, countdown, racing, banner, result). */
     phase: () => state.phase,
+    /** Metres the player has left to the line, or 0 outside a race. */
+    leftM: () => (state.phase === 'racing' ? Math.max(0, finish - you.best) : 0),
     /** The words of the opening race that is on (sticky/opening-starts.mjs), or null. */
     openingActive: () => (course.opening && locked(state) ? OPENING_STARTS[course.openingAt ?? FERRY_START] : null),
     launching: () => Boolean(course.opening) && ((state.phase === 'grid' && state.staged) || state.phase === 'countdown' || (state.phase === 'racing' && state.tick - state.startTick < HZ * 7)),
@@ -1395,8 +1398,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     followOnCourse(from = null, { long = false } = {}) {
       // (`long`: a trainer rider: the long courses with few curves come first, longOnId; without any, the ladder)
       const current = from ?? course?.id ?? null;
-      const id = (long ? longOnId({ current, longs: listed.filter((c) => c.long) }) : null)
-        ?? followOnId({ next: state.phase === 'result' ? fieldResult?.next?.id ?? null : null, current, ladder: ladderOf(listed) });
+      const id = nextAfter({ current, listed, long, fieldNext: state.phase === 'result' ? fieldResult?.next?.id ?? null : null, ladderOf });
       const c = id && (listed.find((it) => it.id === id) ?? courses.find((it) => it.id === id));
       return c ? { id: c.id, name: c.name, level: c.level ?? 0 } : null;
     },

@@ -87,7 +87,7 @@ export function readRecord(raw, seed = 1) {
 export function createLostFound({ storage = null, seed = 1 } = {}) {
   let rec;
   try { rec = readRecord(storage?.getItem(STORE_KEY) ?? null, seed); } catch { rec = freshRecord(seed); }
-  let dirty = false, last = null;
+  let dirty = false, last = null, written = rec.carried?.left;
   const changed = () => { dirty = true; };
   const rand = () => roll(rec);
   const copy = (c) => (c ? { ...c } : null);
@@ -208,9 +208,11 @@ export function createLostFound({ storage = null, seed = 1 } = {}) {
     /** For tests: the counters and the last fare's verdict. */
     info: () => ({ key: rec.key, serial: rec.serial, fares: rec.fares, lastLeft: rec.lastLeft, dry: rec.dry, left: rec.left, deck: rec.deck.seen.length, last, owed: rec.owed.length, booked: rec.booked.length }),
     dirty: () => dirty,
+    /** The carried item's clock has run since the record was read or written (cheap: for the frame). */
+    ticked: () => rec.carried?.left !== written,
     /** Write the record (on a change, now and then while the clock runs, and on pagehide; never every frame). */
     flush() {
-      dirty = false;
+      dirty = false; written = rec.carried?.left;
       try { storage?.setItem(STORE_KEY, JSON.stringify(rec)); } catch { /* a full or closed storage: the record lives on in memory */ }
     },
   };

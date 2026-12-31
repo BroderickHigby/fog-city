@@ -12,8 +12,8 @@
 //
 // All of it, the chips too, is hidden while the ten-minute loop has the screen (state.quiet, quiet.mjs). On any other
 // fare or shift (state.calm) the columns show only a child marked data-calm="now": a rider's request or a regular's line
-// for the moment it is said, and a regular's question while it waits for the answer. The game hides its place name and
-// shift total then, so on a computer the left column starts at the top.
+// for the moment it is said, and a regular's question while it waits for the answer. The money stays on the screen then
+// (the owner, 2026-12-25, wants it there all the time), so the left column keeps its place beneath it.
 // The two columns are hidden while the game holds the HUD (state.hold: the start screen, a menu, a race,
 // a Playground run or card), with the driving HUD itself, in photo mode and in trailer shots; the notes stay
 // (they hold their own queue), except over a Playground card. A slot child with data-hold="keep" stays shown
@@ -106,8 +106,6 @@ body.mixer-held :is(#touch,#touch-interact){visibility:hidden}
   /* (Bay FM's caption, opened, reaches down over the column: the column steps aside, the notes wait meanwhile) */
   body:has(#caption-toggle[aria-expanded=true]:not([hidden])) #loops-hud .loops-col[data-slot=left]{visibility:hidden}
 }
-/* The calm screen of a fare on a computer: the place name and the shift total are gone, the rider's words take their place. */
-@media (pointer:fine){#loops-hud.calm .loops-col[data-slot=left]{top:18px}}
 /* Dax's race offer stands at the top right, a finish note at the top: the cards there wait while one is up. */
 body:has(#race-card:not([hidden])) #loops-hud .loops-col[data-slot=right]{visibility:hidden}
 @media (pointer:coarse){body:has(#sticky-finish-note) #loops-hud .loops-col{visibility:hidden}}

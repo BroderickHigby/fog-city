@@ -5,7 +5,7 @@ import { CAR } from '../../src/sim/car.ts';
 import { BODY, J, dot, len, mix, sub } from './points.mjs';
 import { gapTo } from './things.mjs';
 import { EXIT_S, RISE_S, SHAPES, doorOut, middle, pull, trunkOf, wayOutPose } from './moves.mjs';
-import { BAIL, ROLL, beside, createDive, emptyInput, exitKind, pose, rollOn, throwWay, thrownOut, velocityOf, wayOut } from './bail.mjs';
+import { BAIL, ROLL, beside, createDive, emptyInput, exitKind, pose, putBack, rollOn, throwWay, thrownOut, velocityOf, wayOut } from './bail.mjs';
 
 const DT = 1 / 60;
 const car = (speed, o = {}) => ({ x: 0, y: 0, z: 0, heading: 0, speed, lateral: 0, vy: 0, grounded: true, ...o });
@@ -74,6 +74,13 @@ test('sitting and standing keep the measures of the body', () => {
     for (const [a, b, want] of [['shL', 'elL', BODY.upperArm], ['elR', 'haR', BODY.foreArm], ['hipL', 'knL', BODY.thigh], ['knR', 'anR', BODY.calf], ['shL', 'shR', BODY.shoulder * 2]]) assert.ok(Math.abs(d(a, b) - want) < 0.02, how + ' ' + a);
     assert.ok(P[J.crown][1] > P[J.hipL][1]);
   }
+});
+// (issue 965: thrown off the bike, a rider on a smart trainer stood in the street, the legs went on, and the bike had become a car 200 feet away)
+test('the game puts the driver back in a race, and the rider of the bike always; a driver in a free drive walks back', () => {
+  for (const [empty, back] of [[null, false], [{ thrown: true }, false], [{ race: false, bike: false }, false], [{ race: true }, true], [{ thrown: true, bike: true }, true]]) assert.equal(putBack(empty), back, JSON.stringify(empty));
+  assert.ok(BAIL.back < 6);
+  // (and the bike slides to a stop on its side, it does not roll on like a car)
+  for (const t of [0, 1, 5]) assert.deepEqual(emptyInput(t, 1, true), { throttle: 0, steer: 0, brake: ROLL.slide, actions: 0 });
 });
 test('the empty car coasts, then slows, and is parked at rest, never on its roof', () => {
   assert.equal(emptyInput(1).brake, 0);

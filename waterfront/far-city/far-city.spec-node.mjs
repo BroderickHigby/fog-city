@@ -9,6 +9,7 @@ import { SPECKS_M, FAR_CITY_ANCHORS, patchFarCityFragment, patchFarCityVertex, i
 import { installFarAir } from '../city-air/shaders.js';
 import { FarLayer } from '../../src/render/far-layer.ts';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
+import { createFarCity } from './index.js';
 
 const TILES = new URL('../../public/tiles/sf/', import.meta.url);
 
@@ -150,6 +151,43 @@ test('the shader edits apply to the real far material, and a missing anchor leav
   const bare = THREE.ShaderLib.standard.fragmentShader;
   assert.equal(patchFarCityFragment(bare, THREE.ShaderChunk.lights_fragment_begin), null, 'not the far material: untouched');
   far.dispose();
+});
+
+// (one program draws the whole skyline, and a slow computer needs 8 to 20 s for it: asked for after those of the first picture, air-perf.spec-node.mjs 'the view warm-up')
+test('the skyline\'s program can be asked for before its first part is in: the stand-in has the layout of every part', () => {
+  const manifest = JSON.parse(readFileSync(new URL('manifest.json', TILES), 'utf8')), far = new FarLayer({ manifest, base: '', load: async () => { throw new Error('unused'); } });
+  const standIn = far.standIn(), layout = (list) => list.map(([name, size]) => `${name} ${size}`).sort().join();
+  assert.equal(standIn.material, far.material);
+  assert.ok(!standIn.castShadow && !standIn.receiveShadow, 'as the parts');
+  assert.equal(far.group.children.length, 0, 'no picture draws it');
+  // (three makes another program for a shape with normals, or for a colour without its alpha)
+  const sizes = { VEC2: 2, VEC3: 3, VEC4: 4 }, names = { POSITION: 'position', COLOR_0: 'color' };
+  const asked = layout(Object.entries(standIn.geometry.attributes).map(([name, a]) => [name, a.itemSize]));
+  assert.ok(manifest.far.length > 20);
+  for (const { id, glb } of manifest.far) {
+    const bytes = readFileSync(new URL(glb, TILES)), json = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)));
+    for (const { attributes } of json.meshes.flatMap((m) => m.primitives)) assert.equal(layout(Object.entries(attributes).map(([name, i]) => [names[name] ?? name, sizes[json.accessors[i].type]])), asked, id);
+  }
+  far.dispose();
+});
+
+test('the mask (3 MB) is fetched when the skyline begins to come in, not when its paint is made', (t) => {
+  const asked = [], had = globalThis.createImageBitmap, far = new FarLayer({ manifest: { tiles: [], far: [] }, base: '', load: async () => { throw new Error('unused'); } });
+  t.after(() => { globalThis.createImageBitmap = had; far.dispose(); });
+  globalThis.createImageBitmap = async () => null; t.mock.method(THREE.ImageBitmapLoader.prototype, 'load', (url) => { asked.push(url); });
+  for (const software of [true, false]) { // (a software renderer gets none)
+    const city = createFarCity({ assetRoot: '/', software });
+    assert.equal(city.install(far.material), !software);
+    assert.deepEqual(asked, []);
+    city.load(); city.load();
+    assert.deepEqual(asked, software ? [] : [`/${MASK.file}`]);
+  }
+});
+
+test('the start asks for it with its first programs, and the skyline comes in when it did before', () => {
+  const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8'), city = read('../city.js');
+  assert.match(city, /new FarLayer\([\s\S]*const startFar = \(\) => \{\s*far = farLayer;\s*farCity\.load\(\);[^}]*root\.add\(far\.group\);[^}]*far\.start\(\);\s*\};/);
+  assert.match(read('../main.js'), /airPhase\.inTurn\(scene, camera, inView\(scene, camera, \[city\.skylineStandIn\(\)\]\)\);/);
 });
 
 test('the lit rooms pattern is fixed and about a third lit', () => {

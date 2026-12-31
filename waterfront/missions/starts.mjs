@@ -76,6 +76,9 @@ export function createStarts({ rules = {}, called = 0 } = {}) {
      *  ring, and that ring began it again at once, and so ended the night before a robot came (issue 573). One that they have not left yet
      *  stays shut. */
     used(spot) { if (spot && Math.hypot(spot.x - lx, spot.z - lz) <= S.rearmM) shut = spot; ended = true; offer = passed = null; asked = false; inside = 0; wait = Math.max(wait, S.afterS); },
+    /** What held the player has ended where they are now (a race, the last card of the story): the ring beside them is shut until they have
+     *  left it. The last race comes back to its own ring, and began there again by itself. The calls stay as they are. */
+    stands() { ended = true; inside = 0; },
     /** Something has just ended well (a race): the next call comes in `seconds`, not after minutes, and not after the quiet one either. */
     soon(seconds = 0) { if (offer) { wanted = true; left = S.offerS; } else { asked = true; wait = Math.min(wait, seconds); } },
     /** The player waved the offer off, or took it. */
@@ -83,6 +86,8 @@ export function createStarts({ rules = {}, called = 0 } = {}) {
     /** Is the offer one that the player knows of: they drove by its ring, or it was called out and has stood long enough to be read? A
      *  button that means something else without it (the controller's X: a rider) takes it only then. */
     ripe: () => offer !== null && (!told || age >= S.ripeS),
+    /** Has its line just come, so that nobody can have read it yet? That button still means what it meant a moment ago (issue 904). */
+    unread: () => offer !== null && told && age < S.ripeS,
     info: () => ({ offer, left: +left.toFixed(1), wait: +wait.toFixed(1), asked, shut, calls }),
   };
 }

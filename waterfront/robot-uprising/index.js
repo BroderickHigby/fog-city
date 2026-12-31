@@ -50,14 +50,14 @@ export function createGunplay(o) {
   let best = 0; try { best = Number(o.storage?.getItem(BEST)) || 0; } catch { /* no storage: the best of this visit */ }
   // On foot the last gun hangs in the hand (owner, 2026-12-24: "when you get out of the car, maybe you get a gun"): nobody
   // minds it until it is raised. rest: s before a click can raise it again. Each hint goes once it has been done; how to pull a gun stays on foot, and leaves the road's few words alone.
-  // (away: he put it away or was beaten: nothing in his hands until he takes a gun again, or gets out of the car the next time)
-  let low = false, away = false, shown = null, rest = 0, heldBefore = false;
+  // (away: he put it away or was beaten: nothing in his hands until he takes a gun again, or gets out of the car the next time. hid: he put it away himself, in this fight)
+  let low = false, away = false, hid = false, shown = null, rest = 0, heldBefore = false;
   const footPull = footTrigger(HOLD.aims);
   const defeat = createDefeat(); let zoom = 0, heldFor = 0;
   const did = (k) => { try { return Boolean(o.storage?.getItem(k)); } catch { return false; } }, learned = { [PULLED]: did(PULLED), [RAISED]: did(RAISED), [AWAY]: did(AWAY), [RELOADED]: did(RELOADED), [CALLED]: did(CALLED) };
   const learn = (k) => { if (learned[k]) return; learned[k] = true; try { o.storage?.setItem(k, '1'); } catch { /* known for this visit */ } };
   const carries = () => !gun && Boolean(o.walker()) && o.carry() && o.allowed() && !o.busy();
-  const pointer = createAim(canvas, { ready: () => low, wheel: (by) => turnKind(by), armed: () => Boolean(gun), playing: () => o.playing(), stick: o.stick }), { aim } = pointer;
+  const pointer = createAim(canvas, { ready: () => low, now: () => state.on && !state.beaten && !hid && waves.phase !== 'rest', wheel: (by) => turnKind(by), armed: () => Boolean(gun), playing: () => o.playing(), stick: o.stick }), { aim } = pointer;
   // The camera's own move from where it was to the shoulder and back again.
   const blend = { t: 1, of: .3, at: new Vector3(), q: new Quaternion() };
   const dir = new Vector3(), eye = new Vector3(), muzzle = new Vector3(), end = new Vector3(), v = new Vector3(), hand = new Vector3(), aimAt = new Vector3(), side = new Vector3();
@@ -102,13 +102,13 @@ export function createGunplay(o) {
     calls.events.length = 0;
   }
   /** They come: by a gun that was raised, or by night. */
-  function attack() { if (!state.on) { beginPay(pay); if (!learned[CALLED]) call(.5); } rise(state); hud.clearOver(); }
+  function attack() { if (!state.on) { hid = false; beginPay(pay); if (!learned[CALLED]) call(.5); } rise(state); hud.clearOver(); }
   function nightTick(dt, playing) {
     if (state.beaten) return;
     stepNightfall(night, dt, { playing, blocked: isNight(night) ? !o.allowed(true) || Boolean(o.mission?.()) : nightWaits() });
     for (const e of night.events) {
       if (e.type === 'dusk') { o.nightSky?.(true); voice()?.omen(); hud.say('Robot night'); call(1.8); }
-      else if (e.type === 'rise') attack();
+      else if (e.type === 'rise') { hid = false; attack(); } // (a new fight, also when robots of the day are still there)
       else if (e.type === 'dawn') { o.nightSky?.(false); if (e.how === 'time') { hud.done(pay.beaten, pay.cents); voice()?.held(); } if (e.how !== 'over') stow(true); onNight?.(e.how); }
     }
     if (night.events.length || (nightKept += dt) > 15) { nightKept = 0; save(NIGHTS, keepNight(night)); }
@@ -126,7 +126,7 @@ export function createGunplay(o) {
       if (w) startBlend();
       attack(); drawn++;
     }
-    gun = last = next; away = false; wait = Math.max(wait, .22); target = null;
+    gun = last = next; away = hid = false; wait = Math.max(wait, .22); target = null;
     guns.show(gun.id); if (gun.ray) voice()?.ray.charge(); else { sound?.ray.stopCharge(); voice()?.draw(); } pointer.hold(); charge = 0;
     return true;
   }
@@ -141,7 +141,7 @@ export function createGunplay(o) {
     if (!gun) return;
     if (o.walker()) startBlend();
     inFlight.length = seenShots.length = 0;
-    rest = 1.2; shown = null; gun = null; away = Boolean(o.walker()); target = null; trigger = false; aim.button = false; guns.show(null); pointer.free(); sound?.ray.stopCharge(); voice()?.draw();
+    rest = 1.2; shown = null; gun = null; away = Boolean(o.walker()); hid = away && !over; target = null; trigger = false; aim.button = false; guns.show(null); pointer.free(); sound?.ray.stopCharge(); voice()?.draw();
   }
   /** The ray gun's model comes when a gun is first in hand, or once the drive runs quietly: never with the first load. */
   function fetchGun() { asked = true; if (!learned[CALLED]) callVoice()?.fetch(); guns.fetch().then((there) => { modelIn = there; }); }
@@ -332,9 +332,9 @@ export function createGunplay(o) {
     for (const c of cells.values()) c.step(dt);
     { const at = gun?.cell ? cells.get(gun.id).at : null; if (at !== null && !changing) { charge = 0; voice()?.reload(gun.reload); } changing = at !== null; }
     wait = Math.max(0, wait - dt); sinceShot += dt; rest = Math.max(0, rest - dt);
-    low = carries(); if (!o.walker()) away = false; if ((low || gun) && !asked) fetchGun();
+    low = carries(); if (!o.walker()) away = hid = false; if ((low || gun) && !asked) fetchGun();
     const pulled = footPull(pad?.buttons[PAD.rt]?.value ?? 0, Boolean(w)), press = held || pulled > .35, clicked = pointer.click() && !state.beaten;
-    if (low && playing && !rest && (clicked || (press && !heldBefore))) { learn(RAISED); trigger = true; pull(last); } // (this press raises it, the next one shoots)
+    if (low && playing && !rest && (clicked || (press && !heldBefore))) { learn(RAISED); trigger = true; if (pull(last)) pointer.raised(); } // (this press raises it, the next one shoots; among robots a button that is held goes on to shoot)
     heldBefore = press;
     if (gun) {
       const p = playing && !state.beaten ? pad?.buttons : null, squeeze = w ? (p ? pulled : 0) : Number(Boolean(p?.[PAD.lb]?.pressed)), fired = trigger, holds = squeeze > HOLD.aims;

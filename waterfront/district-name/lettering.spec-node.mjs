@@ -43,6 +43,14 @@ test('every name fits the screen in one line and can be read at speed, on a comp
   }
 });
 
+test('a name in less room than the screen has fills it at most, and a name that fits anyhow keeps its size', () => {
+  for (const name of Object.keys(TABLE)) {
+    const { fit } = lettering(name), px = nameSize(fit, 1024, 768), less = nameSize(fit, 1024, 768, 580);
+    assert.ok(less * fit.width <= 580 + 1e-9, name);
+    assert.equal(less, px * fit.width <= 580 ? px : 580 / fit.width, name);
+  }
+});
+
 test('a place outside the table (the bay) has no lettering', () => {
   assert.equal(lettering('San Francisco'), null);
   assert.equal(lettering(null), null);

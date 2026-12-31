@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FEEDBACK, createHealth, dodgeWords, hitLine, incoming, limp, tipWanted, tipWords } from './feedback.mjs';
+import { barChips } from '../../control-hints/bar.mjs';
 
 test('a hit, a car put out, a miss and a confetti pop each have their own line', () => {
   assert.deepEqual(hitLine({ outcome: 'explode', name: 'Moss' }), { text: 'BOOM! Moss is out', kind: 'out' });
@@ -13,10 +14,11 @@ test('a hit, a car put out, a miss and a confetti pop each have their own line',
 });
 
 test('the callout names the button in the player\'s hands, until three rockets were fired in all', () => {
-  assert.equal(tipWords('pad').button, 'Y');
+  assert.equal(tipWords('pad').button, barChips({ show: true, race: true, rockets: true }, 'pad').find((c) => c.id === 'rocket').cap, 'the tip and the row of buttons name the same one');
+  assert.equal(tipWords('pad').button, 'X', 'X always fires; Y lets the player out beside a stopped rival');
   assert.equal(tipWords('keys').button, 'X');
   assert.match(tipWords('touch').text, /^Tap Rocket/);
-  assert.match(tipWords('pad').text, /Press Y to fire the rockets on your roof/);
+  assert.match(tipWords('pad').text, /Press X to fire the rockets on your roof/);
   assert.equal(tipWanted(0), true);
   assert.equal(tipWanted(FEEDBACK.tip.until), false);
 });
