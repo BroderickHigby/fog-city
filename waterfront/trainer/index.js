@@ -53,6 +53,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     // reckoned on EFFORT.defaultRef watts; once set it is not asked again)
     ftpSet: kept.ftpSet === true,
     autoSteer: kept.autoSteer !== false,
+    clips: kept.clips !== false,
     paint: PAINTS[kept.paint] ? kept.paint : DEFAULT_PAINT,
     pedalToDrive: kept.pedalToDrive !== false,
     units: kept.units === 'km' ? 'km' : 'mi',
@@ -72,6 +73,27 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
 
   // ------------------------------------------------------------ Strava: each ride on a real trainer is recorded and sent
   const strava = globalThis.localStorage ? createStrava({ onChange: () => menuView?.refresh(), log: (...a) => console.warn(...a) }) : null;
+
+  // ------------------------------------------------------------ short clips of the ride, for the rider's Strava (clips/)
+  const forceClips = params.get('clips') === 'force'; // (tests: the simulated trainer, no Strava, any frame rate)
+  let clips = null, clipsAsked = false, clipsAt = -Infinity, clipsOn = false;
+  function loadClips() {
+    if (clipsAsked || !globalThis.indexedDB) return;
+    clipsAsked = true;
+    import('../clips/index.js').then((m) => { clips = m.createClips({ force: forceClips, onChange: () => menuView?.refresh(), notice: (t) => hud.notice(t) }); menuView?.refresh(); }).catch((e) => console.warn('Clips unavailable', e));
+  }
+  /** Once a drawn frame (main.js): { canvas, dt, phase, left, speed }, or null when the player is not driving. Costs nothing without a trainer and Strava. */
+  function film(f) {
+    if (!f || !settings.clips) { clips?.stop(); clipsAt = -Infinity; return; }
+    if (now() - clipsAt > 5000) { // (the look at the stored sign-in, now and then)
+      clipsAt = now();
+      clipsOn = forceClips ? Boolean(source()) : source() === 'trainer' && Boolean(strava?.view().connected);
+      if (clipsOn) loadClips();
+    }
+    if (!clips) return;
+    if (!clipsOn) { clips.stop(); return; }
+    clips.frame({ ...f, ride: forceClips ? 'test' : strava.current()?.id ?? null, line: `Fog City   ${Math.round(watts)} W   ${Math.round(f.speed * 2.23694)} mph` });
+  }
 
   // ------------------------------------------------------------ the readings
   const reading = { power: 0, cadence: 0, heartRate: 0, powerAt: -Infinity, cadenceAt: -Infinity, hrAt: -Infinity };
@@ -202,7 +224,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     if (allowed) {
       log = logRide(log, { watts: w, speed: ridden, grade, dt });
       // (only a real trainer's riding is a ride for Strava: not the simulator, not the keys)
-      if (src === 'trainer') strava?.tick({ watts: w, cadence, heartRate: now() - reading.hrAt < STALE_MS ? reading.heartRate : 0, speed: ridden, grade, dt, trainer: status.name || 'a smart trainer' });
+      if (src === 'trainer') strava?.tick({ watts: w, cadence, heartRate: now() - reading.hrAt < STALE_MS ? reading.heartRate : 0, speed: ridden, grade, dt, race: Boolean(race && !race.after), trainer: status.name || 'a smart trainer' });
       const add = { meters: ridden * dt, seconds: dt, kj: (w * dt) / 1000 };
       lifetime = { meters: lifetime.meters + add.meters, seconds: lifetime.seconds + add.seconds, kj: lifetime.kj + add.kj };
       unsaved = { meters: unsaved.meters + add.meters, seconds: unsaved.seconds + add.seconds, kj: unsaved.kj + add.kj };
@@ -363,6 +385,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
           download: (id) => downloadRide(id),
           setCredentials: (id, secret) => strava.setCredentials(id, secret),
         },
+        clips: () => { loadClips(); return clips; },
         totals: () => ({ ride: log, lifetime }),
       });
     }).catch((e) => console.warn('Trainer menu unavailable', e));
@@ -511,6 +534,9 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   return {
     drive,
     frame,
+    film,
+    /** Tests: the clips. */
+    clips: () => clips,
     onBike: () => bike,
     /** The rider has been pedalling for a second and a half. */
     pedalling: () => pedalFor > 1.5,

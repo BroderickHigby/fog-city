@@ -328,7 +328,7 @@ import { emitGameEvent } from './game-events.mjs';
 import { failureReport, MAX_ERROR_REPORTS, startFailureMessage, NO_WEBGL } from './failure-report.mjs';
 import { browserFamily, findContext } from './graphics-check/check.mjs';
 import { showGraphicsHelp } from './graphics-check/screen.js';
-import { graphicsStopped } from './graphics-check/stopped.mjs';
+import { graphicsStopped, nobodySees } from './graphics-check/stopped.mjs';
 import { CRASH_REPORT, takeLastRun, restartReport, createRunRecord } from './crash-report.mjs';
 import { keepDrivingKeys } from './input-hold/held-keys.mjs';
 import { menuPadThisFrame } from './input-hold/menu-pad.mjs';
@@ -409,6 +409,14 @@ function reportError(kind, error) {
   errorsReported++;
   try { track('js_error', failureReport(kind, error, { stage: lastLoadMark() })); } catch { /* never throws */ }
 }
+/** The graphics stopped for good while somebody looked (issue 909). No browserFacts(): a context that is made now may be lost with the others. */
+function reportGraphicsStopped(message, gpu) {
+  try {
+    const env = { gpu, deviceMemory: navigator.deviceMemory, cores: navigator.hardwareConcurrency, screen: innerWidth + 'x' + innerHeight, ms: performance.now() };
+    track('graphics_stopped', { ...failureReport('graphics_stopped', message, { stage: lastLoadMark(), env }), quality: runQuality, lighter: pageQuality.lighter, pressed: isAsked() });
+    startAnalytics({ soon: true });
+  } catch { /* the report never hides the window */ }
+}
 addEventListener('error', (event) => {
   if (errorsReported >= MAX_ERROR_REPORTS || !(event.error || event.message)) return;
   errorsReported++;
@@ -459,9 +467,13 @@ async function start() {
     runRecord.note({ graphicsLost: true });
     if (needsReload) return;
     // (the page has let pictures go once the chip held them, a phone its shapes too (air-perf/governor.js, shapesLost): it has to load again)
-    const ended = Boolean(airPerf?.shapesLost()), { lighter, message } = graphicsStopped(pageQuality, { ended, hidden: document.hidden });
+    const ended = Boolean(airPerf?.shapesLost()), hidden = nobodySees(), { lighter, message } = graphicsStopped(pageQuality, { ended, hidden });
     if (lighter) tryAgain.onclick = startLighter;
-    if (ended) { needsReload = true; return showRecovery(message); }
+    if (ended) {
+      needsReload = true;
+      if (!hidden) reportGraphicsStopped(message, rendererName);
+      return showRecovery(message);
+    }
     whenAsked(() => { if (graphicsPaused) showRecovery(message); });
   });
   renderer.domElement.addEventListener('webglcontextrestored', () => {
@@ -4145,6 +4157,7 @@ async function start() {
       photoFades = false;
       if (frameOnce) frameOnce.onceAFrame(() => sceneLook.render(scene, camera)); else sceneLook.render(scene, camera);
       if (canvasCovered()) unseenLine?.sent(); else unseenLine?.clear();
+      trainer.film(mode === 'driver' ? { canvas: renderer.domElement, dt: raw, phase: race.phase(), left: race.leftM(), speed: Math.max(0, car.speed) } : null); // (short clips for a rider's Strava: clips/)
       airPhase.sends = (airPhase.sends ?? 0) + 1; // (a question to the graphics process waits for a picture: air-perf/ready-made.mjs)
       // (what the player's car mirrors, from this frame's place: the paint shows it in the next picture)
       // (only a car with the paint that shows it: not a bike, a streetcar or a family car)
@@ -4295,7 +4308,7 @@ async function start() {
       // advance(n) runs n sim ticks at once (the frame loop waits).
       raceTest: (options) => race.test(options),
       // (the trainer: the simulated trainer's watts, e.g. trainer.simulate({ watts: 130 }), and what the ride is doing)
-      trainer: Object.freeze({ simulate: (next) => trainer.simulate(next), info: () => trainer.info() }),
+      trainer: Object.freeze({ simulate: (next) => trainer.simulate(next), clips: () => trainer.clips(), info: () => trainer.info() }),
       // (rockets in races: what they did, and the fire button for a test)
       // (guns and robots: what is going on, the keys, a shot, and where the sight points)
       guns: Object.freeze({ info: () => gunplay?.info() ?? null, people: () => gunplay?.test.people() ?? [], lookAt: (x, y, z) => gunplay?.test.lookAt(x, y, z), key: (k) => gunplay?.key(String(k)) ?? false, fire: () => gunplay?.test.fire(), aim: (yaw, pitch = 0) => gunplay?.test.aim(yaw, pitch), hurt: (n) => gunplay?.test.hurt(n), move: (id, x, z) => gunplay?.test.move(id, x, z), part: (id, part) => gunplay?.test.part(id, part), night: (s) => gunplay?.test.night(s) ?? false,

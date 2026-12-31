@@ -6,7 +6,7 @@
 // if it were left, and goes on when the page is seen again (2026-12-29).
 //
 // Graphics that stop end the game, so a level at which that happened counts as a try that did not work, whatever the visit was. The
-// next visits are at Low then, and take smaller pictures too ("light"), until a try was good (issue 913).
+// next visits are at Low then, and take smaller pictures too ("light"), until a try was good (issue 913). One visit counts once.
 //
 // localStorage fogcity.quality.auto.tries = { failed, smooth, try, light }
 //   failed   tries in a row that did not work
@@ -42,7 +42,7 @@ export function createTries(storage, levelKey) {
   }
   const failed = (t, light = t?.light) => write({ failed: (t?.failed ?? 0) + 1, smooth: 0, try: null, light }, 'low');
   const running = (t) => t?.try === 'open' || t?.try === 'good';
-  let mine = false, seenAgain = null; // (this page is the try; what puts it back when the page is seen again)
+  let mine = false, seenAgain = null, counted = false; // (this page is the try; what puts it back when the page is seen again; this visit did not work, or is lighter already)
   /** Whether a visit at Low takes smaller pictures too. (Asked before begin() as well, like next().) */
   const light = () => { const t = read(); return t?.light === true && (get(levelKey) === 'low' || (running(t) && !mine)); };
   return {
@@ -53,15 +53,20 @@ export function createTries(storage, levelKey) {
       mine = t === null ? get(levelKey) === 'low' : t.try === 'next';
       if (mine) write({ failed: 0, smooth: 0, ...t, try: 'open' }, t === null ? 'medium' : undefined);
       else if (running(t)) failed(t); // (the try before had no normal end)
+      counted = light();
     },
     /** The level that begin() will leave. (The first page works ahead for it, before anybody has asked for the game.) */
     next() { const t = read(), level = get(levelKey); return running(t) ? 'low' : t === null && level === 'low' ? 'medium' : level; },
     trying: () => mine,
     light,
-    /** The graphics of the page stopped. ended: somebody saw it, and the game cannot go on. (Said twice, it counts once.) */
+    /** The graphics of the page stopped while somebody saw it. ended: the game cannot go on. */
     stopped(ended = false) {
       const t = read();
-      if (ended ? !light() : mine && running(t)) failed(t, ended || t.light);
+      if (!ended && !(mine && running(t))) return;
+      // (one that was too slow first is lighter from now on too; a lighter one that lost them again was not a smooth one)
+      if (counted || light()) write({ failed: 0, ...t, smooth: 0, try: null, light: true }, 'low');
+      else failed(t, ended || t.light);
+      counted = true;
     },
     /** The page is left the ordinary way, or nobody sees it any more. A try that was too short to tell is made again. */
     end() {
@@ -73,15 +78,22 @@ export function createTries(storage, levelKey) {
     /** The watch: this visit runs smoothly, at Low or above it. Once in a visit. */
     smooth(at) {
       const t = read() ?? { failed: 0, smooth: 0, try: null };
-      if (at !== 'low') { if (mine && t.try === 'open') write({ ...t, try: 'good' }); return; }
-      if (get(levelKey) !== 'low') return; // (Low by the graphics chip or by a try that is on its way, not by the watch)
+      // (a try is at Medium, or at Low with whole pictures where the graphics chip gets no more)
+      if (mine && t.try === 'open') return void write({ ...t, try: 'good' });
+      if (at !== 'low' || get(levelKey) !== 'low') return; // (Low by the graphics chip or by a try that is on its way, not by the watch)
       const smooth = t.smooth + 1;
       if (smooth >= SMOOTH_VISITS[Math.min(t.failed, SMOOTH_VISITS.length - 1)]) write({ ...t, smooth: 0, try: 'next' }, 'medium');
       else write({ ...t, smooth });
     },
     /** The watch: this visit is too slow for its level, the next one starts at `next` -> takes that back. (Said before, as when
      *  the graphics stopped first: it counts once.) */
-    lower: (next) => (get(levelKey) === next ? () => false : next === 'low' ? failed(read()) : write(null, next)),
+    lower(next) {
+      if (get(levelKey) === next) return () => false;
+      if (next !== 'low') return write(null, next);
+      const back = failed(read());
+      counted = true;
+      return () => { const done = back(); if (done) counted = false; return done; };
+    },
     /** The watch: this visit is fast enough for High, and the next one starts there -> takes that back. */
     raise: () => write(null, 'high'),
     info: () => ({ level: get(levelKey), ...read() }),

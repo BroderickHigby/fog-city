@@ -112,6 +112,12 @@ export const qualityTries = createTries({ getItem: (key) => localStorage.getItem
 /** Nobody chose the level of this page, and the frame-rate watch may move it. */
 const automatic = () => qualitySource() === 'auto' && !browserHandheld();
 
+/** The page's address gets these parameters and this state. */
+function readdress(params, state) {
+  const search = params.toString();
+  history.replaceState(state, '', `${location.pathname}${search ? `?${search}` : ''}${location.hash}`);
+}
+
 /** Before this page's level is chosen. A page that loads again still has our own flag in its address: it goes out, so that the
  *  level is chosen anew. (A page that the system stopped comes back this way, and must not start at the same level.) */
 function ownFlagOut() {
@@ -120,21 +126,30 @@ function ownFlagOut() {
   const state = { ...history.state };
   delete state.fcAutoQuality;
   params.delete('quality');
-  const search = params.toString();
-  history.replaceState(state, '', `${location.pathname}${search ? `?${search}` : ''}${location.hash}`);
+  readdress(params, state);
+}
+/** The Low that startLighter() wrote into the address is for one page. Loaded again, or brought back with its tab, it is a new visit
+ *  and has the quality of before. -> This page is that lighter start. */
+function lighterOnce() {
+  const { fcLighter: own, ...state } = globalThis.history?.state ?? {}, params = new URLSearchParams(location.search);
+  if (!own) return false;
+  if (own.used) { if (own.was) params.set('quality', own.was); else params.delete('quality'); }
+  readdress(params, own.used ? state : { ...state, fcLighter: { ...own, used: true } });
+  return !own.used;
 }
 if (typeof window !== 'undefined') ownFlagOut();
+const lighterStart = typeof window !== 'undefined' && lighterOnce();
 
 const cinemaFlag = typeof location !== 'undefined' && new URLSearchParams(location.search).get('quality') === 'cinema';
 /** What the address, the saved choice and this computer say now. auto: the watch's saved level. */
 function read(auto) {
   const level = qualityLevel(undefined, null, undefined, auto), handheld = level === 'low' && browserHandheld();
-  const lighter = level === 'low' && !handheld && (globalThis.history?.state?.fcLighter === true || (qualitySource() === 'auto' && qualityTries.light()));
-  return { level, source: qualitySource(), cinema: cinemaFlag, handheld, lighter };
+  const source = qualitySource(), lighter = level === 'low' && (lighterStart || (source === 'auto' && !handheld && qualityTries.light()));
+  return { level, source, cinema: cinemaFlag, handheld, lighter };
 }
 /** This page's level and how it was chosen (air-perf/governor.js). handheld: a phone or tablet at Low
- * (no near car meshes, far districts only on approach: device-profile.mjs). lighter: a computer at Low whose graphics
- * stopped before; it takes smaller pictures too (startLighter). */
+ * (no near car meshes, far districts only on approach: device-profile.mjs). lighter: at Low because the graphics
+ * stopped before; a computer takes smaller pictures then too (startLighter). */
 export const pageQuality = typeof window === 'undefined' ? { level: 'high', source: 'flag', cinema: cinemaFlag, handheld: false } : read(qualityTries.next());
 
 /** The address as the game will have it. (The first page works ahead before the level stands there: beginVisit.) */
@@ -187,15 +202,16 @@ if (typeof window !== 'undefined') {
 /**
  * "Try again" after the graphics stopped (graphics-check/stopped.mjs): the page starts at Low with smaller pictures, so that the same computer does
  * not lose them again (issue 913). On Auto the next visits do so too, until a try of Medium was good (quality-tries.mjs). A level that the
- * player chose stays saved, and only this one address says Low; so does the address of a browser that keeps nothing.
+ * player chose stays saved, and only this one start is Low (lighterOnce); so it is in a browser that keeps nothing.
  */
 export function startLighter() {
-  if (automatic()) qualityTries.stopped(true);
-  if (!automatic() || !qualityTries.light()) {
-    const params = new URLSearchParams(location.search), state = { ...history.state, fcLighter: true };
-    delete state.fcAutoQuality;
+  const auto = automatic();
+  if (auto) qualityTries.stopped(true);
+  if (!auto || !qualityTries.light()) {
+    const params = new URLSearchParams(location.search), { fcAutoQuality, fcLighter, ...state } = history.state ?? {};
+    const was = fcLighter ? fcLighter.was : auto ? null : params.get('quality'); // (what the address said before)
     params.set('quality', 'low');
-    history.replaceState(state, '', `${location.pathname}?${params}${location.hash}`);
+    readdress(params, { ...state, fcLighter: { was } });
   }
   location.reload();
 }

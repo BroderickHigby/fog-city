@@ -16,7 +16,7 @@ type W = {
   };
   __stand: {
     stand(x: number, z: number): boolean; first: string; heldThen: string[]; car: { x: number; z: number; speed: number; personBumps: number };
-    game: { fare: { phase: "pickup" | "drop"; tripId: number } | null; walking: { x: number; z: number } | null; racing: boolean; autopilot: { x: number; z: number } | null };
+    game: { mode: string; fare: { phase: "pickup" | "drop"; tripId: number } | null; walking: { x: number; z: number } | null; racing: boolean; autopilot: { x: number; z: number } | null };
   };
 };
 
@@ -94,6 +94,42 @@ test("the trial hold follows GO, Retry and Stop and leaves other challenges alon
     return [held, pg.holdsTrialStart()];
   })).toEqual([true, false]);
   await phase(page, "free");
+  expect(errors).toEqual([]);
+});
+
+// Issue 904: at two starts of the menu the car stands beside a challenge. Its line had the controller's X from the first moment, and X calls the first rider.
+test("a drive that begins at a marker is not about it: X is for a rider until the player comes back, or picks the challenge on the map", async ({ page }) => {
+  const errors = await openGame(page);
+  /** X on the controller: true when a challenge took it. */
+  const x = () => page.evaluate(() => (window as unknown as W).__fogPlayground.padCard({ x: true }));
+  /** The start menu, and a new drive `dx` metres from the first time trial's marker. */
+  const begin = (dx: number) => page.evaluate(async (dx) => {
+    const { __fogPlayground: pg, __stand: { first, game, stand } } = window as unknown as W, c = pg.list().find((c) => c.id === first)!;
+    for (const mode of ["intro", "driver"]) {
+      game.mode = mode; stand(c.start.x + dx, c.start.z);
+      for (let i = 0; i < 4; i++) await new Promise((done) => requestAnimationFrame(done));
+    }
+    return pg.phase();
+  }, dx);
+  expect(await begin(3)).toBe("free");
+  expect(await seen(page, "#pg-offer")).toBeNull();
+  expect(await x(), "no challenge takes X").toBe(false);
+  expect([await drive(page, 20), await drive(page, 3)], "a few yards on and back: its marker is not left yet").toEqual(["free", "free"]);
+  expect([await drive(page, 26), await drive(page, 3)], "82 feet away, and back").toEqual(["free", "intro"]);
+  expect(await x()).toBe(true);
+  await phase(page, "count");
+  await page.evaluate(() => (window as unknown as W).__fogPlayground.stop());
+  // picked on the map from the place where the drive began: it offers itself there
+  expect(await begin(3)).toBe("free");
+  await page.evaluate(() => { const { __fogPlayground: pg, __stand } = window as unknown as W; pg.setWaypoint({ id: __stand.first }); });
+  await phase(page, "intro");
+  // a mission is called out there, and its line takes the place of the marker's: a press that comes before anybody can have read it begins the challenge
+  const called = (unread: boolean) => page.evaluate((unread) => Object.assign(window, { __fogLoops: { onScreen: () => false }, __fogMissions: { unread: () => unread } }), unread);
+  await called(false);
+  expect(await x(), "the mission's line has stood for a while: X is not the marker's").toBe(false);
+  await called(true);
+  expect(await x()).toBe(true);
+  await phase(page, "count");
   expect(errors).toEqual([]);
 });
 

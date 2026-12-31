@@ -123,7 +123,7 @@ test('a start after the graphics stopped is lighter: the saved quality stays, an
     first.startLighter();
     assert.equal(first.url.search, '?mute=1&gpu=NVIDIA&quality=low');
     assert.equal(first.url.reload.mock.callCount(), 1);
-    assert.deepEqual([history.state, saved.get('fogcity.quality')], [{ other: 1, fcLighter: true }, 'high']);
+    assert.deepEqual([history.state, saved.get('fogcity.quality')], [{ other: 1, fcLighter: { was: null } }, 'high']);
     const { start, drive, url, pageQuality } = await menus(t, first.url.search, storage, history.state); // (the page loads again)
     assert.deepEqual([pageQuality.level, pageQuality.lighter, start.value], ['low', true, 'low']);
     choose(drive, 'low'); // (the address says Low already: only the mark of the lighter start goes)

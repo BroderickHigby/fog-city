@@ -45,6 +45,7 @@ import { deliveryStats } from './deliveries.js';
 import { installFastSkinnedSphere } from '../../src/render/skinned-points.ts';
 import { BEAT_MS, createGeometryRelease } from './geometry-release.js';
 import { lookSettings } from '../look/settings.js';
+import { nobodySees } from '../graphics-check/stopped.mjs';
 
 
 const WINDOW_MS = 3000;
@@ -282,7 +283,7 @@ export function installAirPerf({ renderer, look }) {
   let ended = false;
   renderer.domElement?.addEventListener('webglcontextlost', () => {
     ended ||= state.shapesLost();
-    qualityTries.stopped(ended && !document.hidden && !pageQuality.handheld);
+    if (!nobodySees()) qualityTries.stopped(ended && !pageQuality.handheld);
   });
   function lowerNextVisit() {
     const i = LEVELS.indexOf(state.level);

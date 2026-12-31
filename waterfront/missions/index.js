@@ -373,6 +373,8 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
       const press = cardPad({ a, b, driving }), to = end ? ending : hud; // (A starts from a slow car only, B always closes: the same on every card)
       return press.start ? to.press('main') : press.close && to.press('close') && press.taken;
     },
+    /** A mission's line has just come on the screen, and nobody can have read it yet (starts.mjs ripeS): a press of X means what it meant before. */
+    unread: () => offerSeen() && starts.unread(),
     /** The controller's D-pad down: the line "Next: ..." at the map. True when a chapter began. */
     padNext: () => Boolean(nextNow()),
     /** fn({ type: 'start' | 'finish' | 'fail' | 'cancel', id, from, stars?, cash?, cents?, seconds? }); returns the way to stop listening. */

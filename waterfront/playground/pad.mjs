@@ -13,3 +13,10 @@ export function cardPadAction(phase, { a = false, b = false, x = false } = {}) {
   if (phase === 'result') return a ? 'start' : b || x ? 'close' : null;
   return null;
 }
+
+/**
+ * Is a press of X meant for the line at the marker? `seen`: it is on the screen. `unread`: a mission's line has just taken its place, and
+ * nobody can have read that one yet: the press still means what it meant a moment ago (issues 810 and 904; it was lost, for a mission
+ * does not take it so early).
+ */
+export const meantForMarker = ({ seen, unread = false }) => Boolean(seen || unread);
