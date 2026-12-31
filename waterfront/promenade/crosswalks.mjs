@@ -102,7 +102,7 @@ function startPerson(id,site,path,index){
 
 export function createCrosswalks({world,route,curbs,markings,intersections,roadside}){
   const raw=new Map(markings.junctions.map(j=>[j.id,j]));
-  const sites=[],people=[],crossing=[];
+  const sites=[],people=[],crossing=[],aside=[];
   for(const rule of intersections.forRoute(route)){
     // The northbound Embarcadero has a separate carriageway and a railway
     // reservation. Only use two-way blocks with a clear landing on both sides.
@@ -120,18 +120,13 @@ export function createCrosswalks({world,route,curbs,markings,intersections,roads
 
   /** One tick. `closed`: a race has the street, so nobody steps off the curb (a person already on it walks on). */
   function step(car,vehicles,tick,closed=false){
-    crossing.length=0;
+    crossing.length=0;aside.length=0;
     for(const w of people){
       const from=w.path[w.direction],to=w.path[1-w.direction];
       if(Math.abs(car.x-from.lip.x)>250||Math.abs(car.z-from.lip.z)>250)continue;
-      // (tumble.mjs. One stood aside waiting for the car to pass is only a place where she stands, for other traffic; and not
-      // even that where she stands in this car's way: she waits for it and it would wait for her, for ever)
-      if(w.fall){
-        if(w.phase!=='crossing')continue;
-        if(w.fall.phase!=='wait')crossing.push(w);
-        else{const spot={x:w.x,z:w.z};if(pedestrianSpeedLimit(car,[spot],Infinity)===Infinity)crossing.push(spot);}
-        continue;
-      }
+      // (tumble.mjs. One stood aside waiting for the car to pass is not one walking across: she waits for the car, and it
+      // would wait for her, for ever. Only a place where she stands, `aside`, for the other traffic)
+      if(w.fall){if(w.phase==='crossing'){if(w.fall.phase!=='wait')crossing.push(w);else aside.push({x:w.x,z:w.z});}continue;}
       switch(w.phase){
         case 'approach':
           if(move(w,from.lip,w.pace)){w.phase='wait';w.v=0;w.timer=.8+(w.id%9)*.12;}
@@ -176,11 +171,11 @@ export function createCrosswalks({world,route,curbs,markings,intersections,roads
   }
 
   function reset(){
-    crossing.length=0;
+    crossing.length=0;aside.length=0;
     for(const w of people)Object.assign(w,startPerson(w.id,w.site,w.path,SPEEDS.indexOf(w.pace)));
   }
 
-  return {people,sites,crossing,step,reset};
+  return {people,sites,crossing,aside,step,reset};
 }
 
 // Speed a driver can keep while leaving room for a person on the crossing.
