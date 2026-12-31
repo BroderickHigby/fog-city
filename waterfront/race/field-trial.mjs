@@ -14,7 +14,7 @@ import { FIELD_SIZE } from './field.mjs';
  * race runs 60 ticks a second and still has to draw its picture. A field within `close` of the budget keeps its size:
  * when it is close, the larger field.
  */
-export const TRIAL = Object.freeze({ ticks: 20, skip: 4, at: .25, steady: 2, again: 2, budget: 4, close: 1.15 });
+export const TRIAL = Object.freeze({ ticks: 20, skip: 4, at: .25, steady: 2, again: 2, budget: 5, close: 1.15 });
 
 const quantile = (list, q) => { const s = [...list].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(q * s.length))]; };
 
