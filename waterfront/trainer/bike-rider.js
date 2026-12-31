@@ -25,19 +25,96 @@ export function pedalAt(side, c, out = new T.Vector3()) {
   return out.set(s * 0.155, GEO.bb.y + s * GEO.crank * Math.sin(c), GEO.bb.z + s * GEO.crank * Math.cos(c));
 }
 
-function helmetGeometry() {
-  // an aero road helmet: a smooth shell, long tail, vents along the top
-  const shell = new T.SphereGeometry(1, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.62);
-  shell.scale(0.108, 0.098, 0.142);
-  shell.translate(0, -0.035, 0.012);
-  const pos = shell.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const z = pos.getZ(i);
-    if (z > 0.04) pos.setZ(i, z + (z - 0.04) * 0.55); // (the tail)
-  }
-  shell.computeVertexNormals();
-  return shell;
+/**
+ * A road helmet, in the helmet's frame (x right, y up, -z ahead): a shell drawn round a front-to-back axis, so its
+ * lines run from the brow to the tail as a helmet's vents and ribs do; rounded, with a short tail pulled down at the back,
+ * and open vents through it to the dark liner. shell(θ, φ): θ round the axis (0 = right, π/2 = top), φ from the tail (0) to the brow (π).
+ */
+const HELMET_SHAPE = Object.freeze({ a: 0.108, b: 0.112, c: 0.132, down: -0.05, back: 0.006 });
+function shellPoint(th, ph, lift = 0, out = new T.Vector3()) {
+  const { a, b, c, down, back } = HELMET_SHAPE;
+  const tail = Math.max(0, 1 - ph / 0.8) ** 2;                    // 1 at the tail, 0 from φ = 0.8 on
+  const narrow = 1 - 0.3 * tail;
+  const r = 1 + lift;
+  out.set(a * r * Math.sin(ph) * Math.cos(th) * narrow, b * r * Math.sin(ph) * Math.sin(th), c * r * Math.cos(ph));
+  out.z += 0.018 * tail; out.y += -0.03 * tail + down; out.z += back;
+  return out;
 }
+function surface(th0, th1, ph0, ph1, nt, np, lift = 0, hole = null) {
+  const pos = [], index = [], v = new T.Vector3();
+  for (let j = 0; j <= np; j++) for (let i = 0; i <= nt; i++) { shellPoint(th0 + (th1 - th0) * i / nt, ph0 + (ph1 - ph0) * j / np, lift, v); pos.push(v.x, v.y, v.z); }
+  for (let j = 0; j < np; j++) for (let i = 0; i < nt; i++) {
+    if (hole?.(th0 + (th1 - th0) * (i + .5) / nt, ph0 + (ph1 - ph0) * (j + .5) / np)) continue;
+    const k = j * (nt + 1) + i; index.push(k, k + nt + 1, k + 1, k + 1, k + nt + 1, k + nt + 2);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(index); g.computeVertexNormals();
+  return g;
+}
+/** The vents: slots along the shell, three each side of the middle, dark and set just proud of it. */
+const VENTS = Object.freeze([0.12, 0.36, 0.62].flatMap((d) => [Math.PI / 2 - d, Math.PI / 2 + d]));
+/** Is (θ, φ) inside a vent's opening: slots along the shell, the middle pair longest, open at the brow. */
+const inVent = (th, ph) => VENTS.some((v, k) => Math.abs(th - v) < 0.09 && ph > (k < 2 ? 0.5 : 0.7) && ph < (k < 2 ? 2.4 : 2.2));
+function helmetParts() {
+  // the shell with the vents cut through it, and the dark liner under it that shows through them
+  const shell = surface(-0.14 * Math.PI, 1.14 * Math.PI, 0.02, Math.PI - 0.5, 84, 60, 0, inVent);
+  const vents = surface(-0.1 * Math.PI, 1.1 * Math.PI, 0.3, Math.PI - 0.55, 40, 30, -0.12);
+  // two stripes of colour along the ribs between the middle vents and the next
+  const stripes = mergeGeometries([Math.PI / 2 - 0.24, Math.PI / 2 + 0.24].map((th) => surface(th - 0.022, th + 0.022, 0.3, 2.5, 2, 22, 0.008)));
+  // the brow's edge and the rim: a darker band round the shell's lower edge
+  const rim = mergeGeometries([surface(-0.14 * Math.PI, -0.1 * Math.PI, 0.02, Math.PI - 0.5, 2, 36, 0.004), surface(1.1 * Math.PI, 1.14 * Math.PI, 0.02, Math.PI - 0.5, 2, 36, 0.004), surface(-0.14 * Math.PI, 1.14 * Math.PI, Math.PI - 0.56, Math.PI - 0.5, 40, 2, 0.004)]);
+  // the straps: from in front of and behind each ear down to a buckle under the jaw
+  const strap = (from, to) => { const d = to.clone().sub(from), g = new T.BoxGeometry(0.012, d.length(), 0.003); g.translate(0, d.length() / 2, 0); g.lookAt(d); g.rotateX(Math.PI / 2); g.translate(from.x, from.y, from.z); return g; };
+  const straps = [];
+  for (const s of [-1, 1]) {
+    const front = shellPoint(s > 0 ? -0.1 * Math.PI : 1.1 * Math.PI, 2.2), rear = shellPoint(s > 0 ? -0.1 * Math.PI : 1.1 * Math.PI, 1.25), ear = new T.Vector3(s * 0.078, -0.135, -0.02), chin = new T.Vector3(s * 0.03, -0.19, -0.075);
+    straps.push(strap(front, ear), strap(rear, ear), strap(ear, chin));
+  }
+  // the fit dial at the back of the head, under the tail
+  const dial = new T.CylinderGeometry(0.018, 0.018, 0.012, 14).rotateX(Math.PI / 2).translate(0, -0.1, 0.105);
+  return { shell, vents, stripes, rim, straps: mergeGeometries([...straps, dial.toNonIndexed().index ? dial : dial]) };
+}
+/**
+ * The rider's cycling kit over the runner's figure: a short-sleeved jersey with side panels and a band across the chest,
+ * black bib shorts to above the knee, bare shins with white socks and white shoes, and dark gloves. Painted by the
+ * figure's resting (T-pose) shape, which is the same for every frame: y up from the soles (0) to the shoulders (1.45),
+ * the arms out along x. The face and hair keep their own pictures.
+ */
+export const KIT = Object.freeze({ jersey: '#1d4f91', panel: '#13284a', band: '#f2f2ee', bib: '#121316', skin: '#c99272', sock: '#f4f4f2', shoe: '#eeeeea', glove: '#1a1b1e' });
+function cyclingKit(base) {
+  const m = base.clone();
+  const c = (k) => new T.Color(KIT[k]);
+  m.onBeforeCompile = (shader) => {
+    for (const k of Object.keys(KIT)) shader.uniforms['kit_' + k] = { value: c(k) };
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vKitRest;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvKitRest = position;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vKitRest;\n' + Object.keys(KIT).map((k) => `uniform vec3 kit_${k};`).join('\n'))
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        vec3 r = vKitRest; float ax = abs(r.x);
+        // the picture's light and shade stay, its colours give way to the kit's
+        float shade = clamp(dot(diffuseColor.rgb, vec3(.3, .59, .11)) * 2.2, .55, 1.25);
+        // (each boundary blended over a pixel's width, so the edges are clean lines and not stair steps)
+        float w = max(fwidth(r.y), fwidth(ax)) + 1e-4;
+        #define ABOVE(v, e) smoothstep((e) - w, (e) + w, (v))
+        vec3 k = kit_jersey;
+        k = mix(k, kit_panel, ABOVE(ax, .15) * (1. - ABOVE(ax, .21)) * (1. - ABOVE(r.y, 1.3)));
+        k = mix(k, kit_band, ABOVE(r.y, 1.24) * (1. - ABOVE(r.y, 1.3)) * (1. - ABOVE(ax, .2)));
+        float bib = 1. - ABOVE(r.y, .98);
+        bib = max(bib, (1. - ABOVE(r.y, 1.05)) * (1. - ABOVE(ax, .09)) * step(r.z, 0.));
+        k = mix(k, kit_bib, bib);
+        k = mix(k, kit_skin, 1. - ABOVE(r.y, .5));
+        k = mix(k, kit_sock, 1. - ABOVE(r.y, .17));
+        k = mix(k, kit_shoe, 1. - ABOVE(r.y, .085));
+        k = mix(k, kit_skin, ABOVE(ax, .36));                          // forearms, below the short sleeves
+        k = mix(k, kit_glove, ABOVE(ax, .6));                          // hands
+        diffuseColor.rgb = k * shade;
+      }`);
+  };
+  m.customProgramCacheKey = () => 'cycling-kit';
+  return m;
+}
+
 let prototype;
 function loadPrototype() {
   return (prototype ??= (async () => {
@@ -87,16 +164,21 @@ export async function loadBikeRider() {
   const group = new T.Group();
   group.name = 'trainer:rider';
   const body = clone(proto.root);
+  body.traverse((o) => { if (o.isMesh && o.material?.name === 'crowd_body') o.material = cyclingKit(o.material); });
   group.add(body);
   const mixer = new T.AnimationMixer(body);
   mixer.clipAction(proto.clip).play();
   // helmet and glasses ride on the head bone's point
   const lid = new T.Group();
-  const shellMat = new T.MeshPhysicalMaterial({ color: 0xeef0f2, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 });
-  const ventMat = new T.MeshStandardMaterial({ color: 0x15171a, roughness: 0.6 });
-  const shell = new T.Mesh(helmetGeometry(), shellMat); shell.castShadow = true; lid.add(shell);
-  const vents = mergeGeometries([-0.05, -0.017, 0.017, 0.05].map((x) => new T.BoxGeometry(0.012, 0.008, 0.075).translate(x, 0.058 - Math.abs(x) * 0.25, -0.012)));
-  lid.add(new T.Mesh(vents, ventMat));
+  const parts = helmetParts();
+  const mats = {
+    shell: new T.MeshPhysicalMaterial({ color: 0x3b4149, roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.3, side: T.DoubleSide }),
+    vents: new T.MeshStandardMaterial({ color: 0x060607, roughness: 0.95, side: T.DoubleSide }),
+    stripes: new T.MeshPhysicalMaterial({ color: 0xc0362c, roughness: 0.35, clearcoat: 0.6 }),
+    rim: new T.MeshStandardMaterial({ color: 0x0d0e10, roughness: 0.5 }),
+    straps: new T.MeshStandardMaterial({ color: 0x141518, roughness: 0.8 }),
+  };
+  for (const k of Object.keys(parts)) { const m = new T.Mesh(parts[k], mats[k]); m.castShadow = k === 'shell'; lid.add(m); }
   group.add(lid);
   // the helmet goes on the skull: from the head bone (at the top of the neck) up along the neck's line
   const bone = body.getObjectByName('Bip01_Head'), neck = body.getObjectByName('Bip01_Neck');
@@ -121,4 +203,4 @@ export async function loadBikeRider() {
 /** The helmet's tilt (rad): the rider looks up the road with the back bent forward. */
 const HELMET_PITCH = 0.18;
 /** The helmet's place from the head bone: along the neck's line and forward of it (m). */
-const HELMET = Object.freeze({ along: 0.05, up: 0.085, ahead: 0 });
+const HELMET = Object.freeze({ along: 0.05, up: 0.15, ahead: 0.01 });

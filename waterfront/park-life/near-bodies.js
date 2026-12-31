@@ -36,7 +36,8 @@ const GRIP_TURN = 1.7, GRIP_LEAN = 0.6; // how far a forearm and hand turn to ho
 const CUP_R = 0.038, CUP_OUT = 0.058; // a cup and half a finger; its middle in front of the knuckles (m)
 
 const LIMBS = ['Pelvis', 'L_UpperArm', 'R_UpperArm', 'L_Forearm', 'R_Forearm', 'L_Hand', 'R_Hand', 'L_Thigh', 'R_Thigh', 'L_Calf', 'R_Calf', 'L_Foot', 'R_Foot'];
-export const outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];
+/** The file a member wears: its own `file` when it has one (the riders at the top of Hawk Hill wear the runners' kit), else one of the crowd's by its seed. */
+export const outfitOf = (m) => m.file ?? CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];
 
 export function parkPrint(m) {
   if (m.kind !== 'adult' || m.sport || m.vest || m.skates || m.role === 'runner' || m.role === 'skater') return null;
@@ -56,7 +57,8 @@ function load(url) {
   rec.state = 'loading'; rec.tries++;
   // (the sidewalk crowd wears the same files: one parsed copy for the whole page, never given back)
   const read = async () => {
-    const r = await fetch(CITY_ASSET_ROOT + url);
+    // (a crowd file by its name under the city's assets; a member's own file by its full address)
+    const r = await fetch(/^(\/|[a-z]+:)/i.test(url) ? url : CITY_ASSET_ROOT + url);
     if (!r.ok) throw Error(url + ' ' + r.status);
     return new Uint8Array(await r.arrayBuffer());
   };

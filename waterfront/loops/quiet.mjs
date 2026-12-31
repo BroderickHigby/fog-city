@@ -20,7 +20,8 @@
 // Pure: no DOM, no clock.
 
 /** The body classes under which the loops say nothing and start nothing. */
-export const QUIET_CLASSES = Object.freeze(['loop-hud', 'sticky-run-card', 'loop-again']);
+// ('hawk-ride': on the Hawk Hill ride, hawk-hill/index.js, the city's missions and offers keep off the screen)
+export const QUIET_CLASSES = Object.freeze(['loop-hud', 'sticky-run-card', 'loop-again', 'hawk-ride']);
 /** The modules whose frame runs in the quiet (loops/index.js MODULES ids). */
 export const RUNS_QUIET = Object.freeze(['career', 'streets', 'sounds', 'missions', 'finish', 'voices']);
 /**

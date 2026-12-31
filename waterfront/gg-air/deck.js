@@ -163,23 +163,29 @@ export function deckStrip(profile) {
 
 const COLOURS = [0xe8e8e6, 0xd9dadb, 0x9a9da0, 0x6e7276, 0x1b1c1e, 0x2a2c30, 0x8b1d1d, 0x23406e, 0xb7b2a6, 0x3d4a3a, 0xc4c6c8, 0x14161a];
 
+/**
+ * A car: its side outline (bonnet, sloped windscreen, roof, rear window, boot) pushed out 1.85 m wide, the windscreen
+ * and rear window dark, so the cars read as cars beside a rider on the sidewalk and not as boxes (issue 877). 24
+ * triangles, as the two boxes were. Front and back stay flat faces 2.3 m out, where the night shader lights the lamps.
+ */
 function carGeometry() {
-  const body = new THREE.BoxGeometry(1.85, 0.8, 4.6); body.translate(0, 0.65, 0);
-  const cabin = new THREE.BoxGeometry(1.6, 0.6, 2.4); cabin.translate(0, 1.35, 0.25);
+  const outline = [[2.3, .3], [2.3, .8], [1.2, .97], [.62, 1.42], [-.8, 1.45], [-2.3, .95], [-2.3, .3]];
+  const side = new THREE.ExtrudeGeometry(new THREE.Shape(outline.map(([z, y]) => new THREE.Vector2(z, y))), { depth: 1.85, bevelEnabled: false, steps: 1 });
+  side.translate(0, 0, -.925); side.rotateY(Math.PI / 2);   // the outline's 'along' becomes z, its width x
+  const p = side.index ? side.toNonIndexed() : side;
+  p.computeVertexNormals();
+  const n = p.attributes.position.count, shade = new Float32Array(n * 3);
+  for (let f = 0; f < n; f += 3) {
+    // (glass: the faces that slope fore and aft between the bonnet and the roof)
+    const ny = p.attributes.normal.getY(f), nz = Math.abs(p.attributes.normal.getZ(f));
+    const v = ny > .2 && ny < .8 && nz > .4 ? 0.35 : 1;
+    shade.fill(v, f * 3, f * 3 + 9);
+  }
   const g = new THREE.BufferGeometry();
-  const parts = [body, cabin].map((p) => p.toNonIndexed());
-  const count = parts.reduce((n, p) => n + p.attributes.position.count, 0);
-  const pos = new Float32Array(count * 3), nrm = new Float32Array(count * 3), shade = new Float32Array(count * 3);
-  let o = 0;
-  parts.forEach((p, j) => {
-    pos.set(p.attributes.position.array, o * 3); nrm.set(p.attributes.normal.array, o * 3);
-    // the cabin is mostly glass: darker than the paint
-    for (let i = 0; i < p.attributes.position.count; i++) shade.fill(j ? 0.35 : 1, (o + i) * 3, (o + i) * 3 + 3);
-    o += p.attributes.position.count;
-  });
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  g.setAttribute('position', p.attributes.position.clone());
+  g.setAttribute('normal', p.attributes.normal.clone());
   g.setAttribute('color', new THREE.BufferAttribute(shade, 3));
+  side.dispose(); if (p !== side) p.dispose();
   return g;
 }
 
@@ -215,16 +221,18 @@ export function deckTraffic(profile, seed = 11) {
   cars.forEach((car, i) => mesh.setColorAt(i, col.setHex(car.colour)));
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
   const yawAlong = profile.alongZ ? 0 : Math.PI / 2;
-  let lastT = -1;
-  function place(t) {
-    if (Math.abs(t - lastT) < 1e-3) return;
+  const zero = new THREE.Vector3(0, 0, 0);
+  let lastT = -1, hide = null;
+  function place(t, force = false) {
+    if (!force && Math.abs(t - lastT) < 1e-3) return;
     lastT = t;
     cars.forEach((car, i) => {
       const a = profile.a0 + ((((car.s0 + car.dir * car.speed * t) % length) + length) % length);
       const h = heightAt(profile, a);
       if (profile.alongZ) p.set(profile.c0 + car.c, h, a); else p.set(a, h, profile.c0 + car.c);
       q.setFromAxisAngle(up, yawAlong + (car.dir > 0 ? 0 : Math.PI));
-      m.compose(p, q, one);
+      // (a car drawn in full near a rider, hawk-hill/deck-cars.js, is left out here)
+      m.compose(p, q, hide?.has(i) ? zero : one);
       mesh.setMatrixAt(i, m);
     });
     mesh.instanceMatrix.needsUpdate = true;
@@ -233,6 +241,13 @@ export function deckTraffic(profile, seed = 11) {
   mesh.frustumCulled = false; // the cars move along 2.6 km; the bounding sphere would be stale
   const frozen = param('bayTime') !== null;
   mesh.onBeforeRender = () => { if (!frozen) place((globalThis.performance?.now?.() ?? 0) / 1000); };
+  // (for a close look from the bridge's sidewalk, hawk-hill/deck-cars.js: where each car is at time t, in this mesh's
+  //  frame, and which of them to leave out because they are drawn in full there)
+  const at = (car, t) => {
+    const a = profile.a0 + ((((car.s0 + car.dir * car.speed * t) % length) + length) % length), h = heightAt(profile, a);
+    return { x: profile.alongZ ? profile.c0 + car.c : a, y: h, z: profile.alongZ ? a : profile.c0 + car.c, yaw: yawAlong + (car.dir > 0 ? 0 : Math.PI) };
+  };
+  mesh.userData.traffic = { cars, at, setHidden(set) { hide = set; place(lastT, true); }, now: () => lastT };
   return { mesh, cars, place };
 }
 

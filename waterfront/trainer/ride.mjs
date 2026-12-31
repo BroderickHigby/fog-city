@@ -110,6 +110,7 @@ export function stepSpeed(v, watts, grade, dt, rider = RIDER) {
 export const BLOCKED_CREEP = 1.2; // m/s of car speed asked for while blocked
 export function holdBack(bikeSpeed, carSpeed, { gear = 1, braking = false, dt, blocked = 0 }) {
   carSpeed = Math.max(0, carSpeed);
+  if (!(gear > 0)) gear = 1; // (the effort setting's gear is 0: never a distance divided by it, "NaN MILES")
   if (braking) { const v = Math.min(bikeSpeed, carSpeed / gear); return { bikeSpeed: v, ridden: v, blocked: 0 }; }
   const nextBlocked = carSpeed < 0.5 && (bikeSpeed * gear > 1.5 || blocked > 1) ? blocked + dt : 0;
   if (nextBlocked > 1) return { bikeSpeed: Math.min(bikeSpeed, BLOCKED_CREEP / gear), ridden: carSpeed / gear, blocked: nextBlocked };

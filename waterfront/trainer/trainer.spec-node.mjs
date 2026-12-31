@@ -485,3 +485,14 @@ test('the legs\' gentle brake: only well over the watts\' speed, and never hard'
   assert.ok(easeBrake(5) > 0.15 && easeBrake(5) < 0.3);
   assert.equal(easeBrake(60), 0.5, 'capped: a firm ease, not a stop');
 });
+
+test('a car held still under the effort setting (gear 0) never rides NaN miles (Hawk Hill "Back to the city")', () => {
+  let v = 1.2, blocked = 13, log = emptyLog(); // (blocked: the bike stood still at the top before the handover)
+  for (let k = 0; k < 120; k++) {
+    let ridden;
+    ({ bikeSpeed: v, blocked, ridden } = holdBack(stepSpeed(v, 250, 0, 1 / 60), 0, { gear: 0, dt: 1 / 60, blocked }));
+    assert.ok(Number.isFinite(ridden), `ridden ${ridden} at tick ${k}`);
+    log = logRide(log, { watts: 250, speed: ridden, grade: 0, dt: 1 / 60 });
+  }
+  assert.ok(Number.isFinite(log.meters));
+});

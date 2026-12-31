@@ -732,7 +732,8 @@ export function attachSticky(ctx) {
     const thing = nextThing(g, info);
     drawMarker(g, thing);
     // The race is a pin on the map, on foot too, and never a tip.
-    next.hidden = !thing || thing.offered || mission || run.phase === 'fare' || tipHidden({ race: Boolean(thing.race), shift: shift.on, walking: Boolean(g.walking), touch: onTouch(), rider: riderNear(g.hail) });
+    // (and none on the Hawk Hill ride: hawk-hill/index.js sets 'hawk-ride' while a rider is on it)
+    next.hidden = !thing || thing.offered || mission || run.phase === 'fare' || document.body.classList.contains('hawk-ride') || tipHidden({ race: Boolean(thing.race), shift: shift.on, walking: Boolean(g.walking), touch: onTouch(), rider: riderNear(g.hail) });
     if (!next.hidden) {
       next.dataset.story = thing.story ?? ''; // (key Y begins a chapter only while this line names one: storyTold)
       // (a phone has the words of its pedals on the screen too: there a small arrow says "Next")

@@ -59,6 +59,9 @@ that hold OpenStreetMap data (credits audit, 2026-11-30):
   (`waterfront/caltrain/yard.json`, written by `scripts/data/caltrain-yard-osm.mjs` from an Overpass API answer of
   2026-12-29);
 - the Pier 39 entry sculpture position (`waterfront/pier39/entrance-sign.js`, artwork node 5455625122);
+- the Hawk Hill ride's line from the Golden Gate Bridge Welcome Center over the west sidewalk and up Conzelman Road
+  (`waterfront/hawk-hill/osm-lines.json` and the `route.json` made from it, see its `SOURCES.md`; Overpass API answer of
+  2026-12-30);
 - the storefront names (`public/tiles/sf/storefront-names.json`, written by
   `pipeline/build-storefront-names.py`, joined with DataSF Registered Business Locations).
 
