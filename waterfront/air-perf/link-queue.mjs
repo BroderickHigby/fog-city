@@ -6,7 +6,9 @@
 //
 // So the game keeps the row itself. A new program waits here, and MOST at a time are with the browser. The levels:
 //   0  what the photo waits for: the last picture, or its shadows, left out something that somebody would miss. It goes at
-//      once: all of it is needed, and the linkers must not run dry while the page builds the rest of the start for a second or two;
+//      once: all of it is needed, and the linkers must not run dry while the page builds the rest of the start for a second or two.
+//      (With `inTurn` it only goes before the others. Safari's engine: a question of the page to the graphics process waits for all that was sent
+//      before it, and after 15 s of such a wait the browser takes the graphics away. 160 programs went out in one go there, issue 909);
 //   1  what else that picture left out;
 //   2  what is needed soon: along the way of the first half minute, near a drive;
 //   3  everything else, in the order in which it came.
@@ -24,7 +26,7 @@ export const MOST_IN_PLAY = 4;
 const ASKS = 6;
 export const LEVELS = 4;
 
-export function createLinkQueue({ gl }) {
+export function createLinkQueue({ gl, inTurn = false }) {
   const compile = gl.compileShader, link = gl.linkProgram;
   const rows = Array.from({ length: LEVELS }, () => new Set()), at = new Map(); // three's programs that wait -> their level
   const shaders = new Set(); // held back
@@ -80,7 +82,7 @@ export function createLinkQueue({ gl }) {
     want(p, level) {
       const was = at.get(p);
       if (was === undefined || level >= was) return;
-      if (level === 0) { release(p); return; }
+      if (level === 0 && !inTurn) { release(p); return; }
       rows[was].delete(p); rows[level].add(p); at.set(p, level);
     },
     /** Once a frame. mayAsk: the chip is idle, a question is answered at once. levels: only the first so many go now. */
