@@ -1,7 +1,7 @@
 // Short clips of a trainer ride, for the rider's Strava (issue 906; plan.mjs says when). The picture on the screen is copied into a
 // small canvas right after it is drawn, 30 times a second, and the browser's own video encoder makes an MP4 of it.
 // Strava takes no video from other apps, so the clips stay in this browser (IndexedDB) until the rider saves or shares them.
-import { CLIP, clipFile, clipLabel, createPace, createPlan, crop } from './plan.mjs';
+import { CLIP, clipFile, clipLabel, createPace, createPlan, crop, keepClip } from './plan.mjs';
 
 // (H.264 in MP4 only: the one kind that phones and Strava take)
 const TYPES = ['video/mp4;codecs=avc1.4D401F', 'video/mp4;codecs=avc1.42E01F', 'video/mp4;codecs=avc1', 'video/mp4'];
@@ -61,14 +61,7 @@ export function createClips({ force = false, onChange = () => {}, notice = () =>
     if (t.drop || !(t.seconds >= 5) || !t.chunks.length) return;
     const clip = { id: 'c' + t.at.toString(36), at: t.at, why: t.why, seconds: t.seconds, blob: new Blob(t.chunks, { type: 'video/mp4' }) };
     try {
-      const old = await store.all();
-      while (old.length >= CLIP.keep) await store.remove(old.pop().id);
-      for (;;) {
-        try { await store.put(clip); break; } catch (e) { // (the disk is full: the oldest clips make room)
-          if (!old.length) throw e;
-          await store.remove(old.pop().id);
-        }
-      }
+      await keepClip(store, clip);
       ofRide++;
     } catch (e) { console.warn('Clips: not kept', e); }
     load();

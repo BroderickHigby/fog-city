@@ -1,7 +1,7 @@
 // LC_ALL=C node --test waterfront/clips/plan.spec-node.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CLIP, clipFile, clipLabel, createPace, createPlan, crop } from './plan.mjs';
+import { CLIP, clipFile, clipLabel, createPace, createPlan, crop, keepClip } from './plan.mjs';
 
 /** A ride at 60 frames a second: [seconds, phase, m left at its start, m/s]. A clip runs 30 s. Returns [why, at s]. */
 function ride(legs, { id = () => 'r1' } = {}) {
@@ -59,4 +59,21 @@ test('the picture is cut to 16:9, not stretched; names say what and when', () =>
   const c = { at: new Date(2026, 11, 30, 19, 5, 9).getTime(), why: 'finish', seconds: 28.4 };
   assert.equal(clipFile(c), 'fog-city-race-finish-2026-12-30-190509.mp4');
   assert.match(clipLabel(c), /^Dec 30, 7:05.PM · race finish · 28 s$/);
+});
+test('a full disk drops the oldest clips; another error drops none', async () => {
+  const shelf = (ids, room, name = 'QuotaExceededError') => {
+    let list = [...ids];
+    return { ids: () => list, all: async () => list.map((id) => ({ id })), remove: async (id) => { list = list.filter((x) => x !== id); },
+      put: async (c) => { if (list.length >= room) throw Object.assign(new Error(name), { name }); list = [c.id, ...list]; } };
+  };
+  const plenty = shelf(['c', 'b', 'a'], 99);
+  await keepClip(plenty, { id: 'd' }, 3);
+  assert.deepEqual(plenty.ids(), ['d', 'c', 'b']);
+  const full = shelf(['c', 'b', 'a'], 2);
+  await keepClip(full, { id: 'd' }, 16);
+  assert.deepEqual(full.ids(), ['d', 'c']);
+  const broken = shelf(['c', 'b', 'a'], 0, 'UnknownError');
+  await assert.rejects(keepClip(broken, { id: 'd' }, 3));
+  assert.deepEqual(broken.ids(), ['c', 'b', 'a']);
+  await assert.rejects(keepClip(shelf([], 0), { id: 'd' }), 'no room at all: it says so, and does not go round for ever');
 });
