@@ -4155,9 +4155,10 @@ async function start() {
         : fareTarget(fare)
           ? 'Cancel fare'
           : 'Start a fare';
-      // (never over the road of a race, nor over a menu, a card, a note or what somebody says)
+      // (never over the road of a race, nor over a menu, a card, a note or what somebody says, and never under the loading photo or the one of a jump:
+      // the same name comes again only after ten minutes)
       districtName.frame({ name: instruments.districtAt(walking.player ?? car), at: walking.player ?? car, t: seconds,
-        quiet: race.locked() || Boolean(multiplayer?.racing()) || !$('options').hidden || Boolean(document.querySelector(NAME_WAITS_FOR)) });
+        quiet: !gameSeen() || globalThis.__fogPlayground?.hopping?.() === true || race.locked() || Boolean(multiplayer?.racing()) || !$('options').hidden || Boolean(document.querySelector(NAME_WAITS_FOR)) });
       lastHud = seconds;
     } else if (mode === 'intro') instruments.prepare(car); // (the small map's first sheet: the first picture after the press does not wait for it)
     $('hud').classList.toggle('launching', race.launching());
