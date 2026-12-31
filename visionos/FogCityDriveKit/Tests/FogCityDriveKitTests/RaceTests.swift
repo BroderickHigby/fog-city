@@ -278,7 +278,7 @@ final class RaceTests: XCTestCase {
         let inputs = DriveLoop.Inputs()
         var labels: [String] = [], counts: [String] = [], notes = Set<String>(), places = Set<String>()
         var first: [DrivePose] = [], last: [DrivePose] = []
-        var bestMeter = 0.0, banner: String?
+        var bestMeter = 0.0, banner: String?, shownPay: String?
         var finishedAt: Int?
         var captions = 0
         for i in 0..<Int(200.0 / Self.display) {
@@ -295,6 +295,7 @@ final class RaceTests: XCTestCase {
                 XCTAssertEqual(hud.rack, 4, "hud-boost.js: four in the rack")
                 XCTAssertEqual(hud.rows.count, 4)
             }
+            if let show = out.hud?.finishShow { shownPay = show.pay }
             if i == 0 { first = out.rivals }
             last = out.rivals
             XCTAssertEqual(out.rivalLamps.count, out.rivals.count, "each rival's lamps with its pose")
@@ -313,7 +314,10 @@ final class RaceTests: XCTestCase {
         // (the opening race flashes the meter for a cell, a launch or a boost and words only its last stretch:
         // race/index.js `pay`, since the Dec 29 game)
         XCTAssertEqual(notes, ["Last quarter mile"], "the meter's notes are the game's: \(notes)")
-        XCTAssertEqual(banner, "You earned $1,000")
+        // (since the Dec 31 game's finish screen the place has the screen first, with what it paid, and the race's own line waits
+        // behind it, as body.finish-show hides it: the test driver has the cab standing before the place has gone)
+        XCTAssertEqual(shownPay, "+$1,000", "the place's pay line")
+        XCTAssertTrue(banner == nil || banner == "You earned $1,000", "the race's line waits behind the place: \(banner ?? "none")")
         let result = try XCTUnwrap(loop.result)
         XCTAssertEqual(result.banner, "You earned $1,000")
         XCTAssertEqual(result.of, 4)
