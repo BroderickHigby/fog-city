@@ -85,3 +85,27 @@ test('only main can publish', () => {
   assert.match(workflow, /name: \$\{\{ github\.ref == 'refs\/heads\/main' && github\.event_name != 'pull_request' && 'github-pages' \|\| '' \}\}/);
   assert.match(workflow, /id: latest\n {8}if: github\.ref == 'refs\/heads\/main' && github\.event_name != 'pull_request'\n/);
 });
+
+function actionStep(job, action) {
+  return job.split(/\n {6}- /).find((step) => step.includes(`uses: actions/${action}@`));
+}
+
+test('rebuilding the same commit leaves exactly one Pages bundle for each Publish step', () => {
+  const build = workflow.split('\n  preview:')[0];
+  const template = /^      PAGES_BUNDLE: (.+)$/m.exec(build)?.[1] ?? 'github-pages';
+  const names = [1, 2].map((attempt) => template.replace('${{ github.run_attempt }}', String(attempt)));
+  assert.notEqual(names[0], names[1], 'Pages looks up a bundle by name across all attempts of a run');
+  assert.match(actionStep(build, 'upload-pages-artifact'), /^          name: \$\{\{ env\.PAGES_BUNDLE \}\}$/m);
+  assert.match(actionStep(build, 'deploy-pages'), /^          artifact_name: \$\{\{ env\.PAGES_BUNDLE \}\}$/m);
+});
+
+test('a preview-only retry downloads the preceding build’s upload, even on a new run attempt', () => {
+  const [build, preview] = workflow.split('\n  preview:');
+  assert.match(actionStep(build, 'upload-pages-artifact'), /^id: pack\n/);
+  const outputs = build.split('\n    outputs:\n')[1].split('\n    steps:')[0];
+  assert.match(outputs, /^      bundle_id: \$\{\{ steps\.pack\.outputs\.artifact_id \}\}$/m);
+  assert.match(preview, /needs\.build\.outputs\.packed == 'success' \}\}\n    needs: build\n/);
+  const download = actionStep(preview, 'download-artifact');
+  assert.match(download, /^          artifact-ids: \$\{\{ needs\.build\.outputs\.bundle_id \}\}$/m);
+  assert.doesNotMatch(download, /^          name:|github\.run_attempt/m);
+});
