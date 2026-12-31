@@ -159,6 +159,12 @@ for (const [shape, use] of Object.entries(SHAPES)) {
       expect(await page.evaluate(() => (window as any).__notes())).toEqual(["Gig done \u00b7 Win a race"]);
       expect(await cards()).toEqual(["viewer-card"]);
       await expect(next).toBeVisible();
+      // (the tip for the next time, "Press T for more races", stands between the money and the column of the cards; it is for a keyboard or a controller, so not on a phone)
+      const lines = await page.evaluate(() => [".shift-meter", "#race-end-tip", '#loops-hud .loops-col[data-slot="left"]'].map((q) => {
+        const box = document.querySelector(q)?.getBoundingClientRect(); return box ? [Math.round(box.top), Math.round(box.bottom)] as const : null; }));
+      if (shape === "a computer") { expect(lines[1]![0]).toBeGreaterThanOrEqual(lines[0]![1]); expect(lines[1]![1]).toBeLessThanOrEqual(lines[2]![0]); }
+      // (the box of a gun in hand stands at the tip's place: the tip goes)
+      if (shape === "a computer") { await page.evaluate(() => document.body.classList.add("gun-out")); await expect(page.locator("#race-end-tip")).toBeHidden(); await page.evaluate(() => document.body.classList.remove("gun-out")); }
       expect(errors).toEqual([]);
     });
 

@@ -776,7 +776,10 @@ body:has(#race-card:not([hidden])) #race-start-hint { display: none; }
 #race-end-choice:not([data-hand="keys"]) .rows button small { grid-column: 1 / -1; }
 #race-end-choice .foot { flex: none; padding-top: 6px; color: #d6cdb8; font: 400 11.5px/1.75 system-ui, sans-serif; }
 #race-end-choice .foot:empty { display: none; }
-#race-end-tip { position: absolute; left: 24px; top: 72px; padding: 8px 12px; border-radius: 6px; background: var(--panel); border-left: 3px solid #d4127a; color: #fff4d7; font: 600 13px/1.4 system-ui, sans-serif; z-index: 6; }
+/* (between the cash, which ends at 62 px, and the left column, where a mission's offer can stand from 100 px on) */
+#race-end-tip { position: absolute; left: 24px; top: 66px; padding: 6px 12px; border-radius: 6px; background: var(--panel); border-left: 3px solid #d4127a; color: #fff4d7; font: 600 13px/1.4 system-ui, sans-serif; z-index: 6; }
+/* (a gun in hand shows its box and its keys there) */
+body.gun-out #race-end-tip { display: none; }
 /* (the list has the next race and the rematch: the card's own buttons for them step back; "Back to the shift" and a rival's rematch stay.
    The offer of a mission stands where the list is, the story's next line on the list's last rows, and the hint for the Race button says
    what the list says) */
