@@ -812,6 +812,36 @@ public final class DriveCore {
         call("playgroundPad", [a ? 1 : 0, b ? 1 : 0, x ? 1 : 0, driving ? 1 : 0]) { $0?.toBool() ?? false }
     }
 
+    // MARK: the getaway after the opening race (core/getaway.mjs; Getaway.swift)
+
+    /// The getaway on the screen after the last tick: its card, goal box, signs, bar and end, and who it has in the street or on the
+    /// back seat; nil while none is on.
+    public func getawayView() -> GetawayView? { decoded(GetawayView.self, "getawayView") }
+    /// The list after the opening race, nil while it is not up.
+    public func raceEndList() -> RaceEndList? { decoded(RaceEndList.self, "raceEndList") }
+    /// The list's pad, new presses (race-end/view.js pad: the D-pad lights a row, A takes it, B drives on). True when the list took them.
+    @discardableResult
+    public func raceEndPad(left: Bool = false, right: Bool = false, up: Bool = false, down: Bool = false, a: Bool = false, b: Bool = false) -> Bool {
+        call("raceEndPad", [left, right, up, down, a, b].map { $0 ? 1 : 0 }) { $0?.toBool() ?? false }
+    }
+    /// A row of the list taken by its id (a look and a pinch), or "drive" to close it and drive on.
+    @discardableResult
+    public func raceEndPick(_ id: String) -> Bool { call("raceEndPick", [id]) { $0?.toBool() ?? false } }
+    /// The loop's card after the getaway, nil while it is not up.
+    public func runCard() -> RunCard? { decoded(RunCard.self, "runCard") }
+    /// A button of the card: "retry", "again" or "free".
+    @discardableResult
+    public func runCardPress(_ id: String) -> Bool { call("runCardPress", [id]) { $0?.toBool() ?? false } }
+    /// The player ends the getaway (missions/index.js run.leave: X held down).
+    @discardableResult
+    public func getawayLeave() -> Bool { call("getawayLeave") { $0?.toBool() ?? false } }
+    /// The getaway's street things after the last tick: light bars, strips, bills, sparks, smoke and the hunters' paint.
+    public func getawayThings() -> GetawayThings { GetawayThings(packed: numbers("getawayThings")) }
+    /// The getaway's own numbers (getaway/mission.js info: the bag, rams, grabs, the hunters' states), as JSON text; "null" with none.
+    public func getawayInfo() -> String { call("getawayInfo") { $0?.toString() ?? "null" } }
+    /// The loop's run as sticky keeps it (presidio-run.mjs: { phase, startedAt, race, mission, result }), as JSON text.
+    public func loopRun() -> String { call("loopRun") { $0?.toString() ?? "null" } }
+
     /// Whether the controller's X is down now (loops/hold.mjs reads the pad's button each frame while
     /// X is held to stop a run).
     public func playgroundPadX(_ down: Bool) {

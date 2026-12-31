@@ -357,7 +357,14 @@ final class FurnishingsTests: XCTestCase {
         XCTAssertEqual(struck, ["bike_04", "bike_05", "bike_06"].map { station + "/" + $0 }, "the three bikes the cab meets first")
         var ids: [String] = []
         for line in lines { if let id = line.event.id, !ids.contains(id) { ids.append(id) } }
-        XCTAssertEqual(Set(ids), Set([station] + (0...10).map { station + "/bike_" + ($0 < 10 ? "0" : "") + String($0) }), "the row and every bike in it")
+        // (Xcode 16 could not type-check the list as one expression: built a bike at a time)
+        var every: Set<String> = [station]
+        for n in 0...10 {
+            let pad: String = n < 10 ? "0" : ""
+            let bike: String = station + "/bike_" + pad + String(n)
+            every.insert(bike)
+        }
+        XCTAssertEqual(Set(ids), every, "the row and every bike in it")
         XCTAssertTrue((850...950).contains(lines.count), "\(lines.count) lines (Node: 898)")
         XCTAssertTrue((215...250).contains(lastTick), "the last one stops on tick \(lastTick) (Node: 233)")
         let first = try XCTUnwrap(lines.first?.event)

@@ -85,6 +85,9 @@ import { readCableSounds, CLACK_TAKES } from './capture-cable-sounds.mjs';
 import { readSoundBank, BANK_CLIPS } from './capture-sound-bank.mjs';
 import { readNosSound, NOS_SOUNDS } from './capture-nos-sound.mjs';
 import { readFinishSounds, FINISH_SOUNDS } from './capture-finish-sounds.mjs';
+import { readChaseSounds, CHASE_SOUNDS } from './capture-chase-sounds.mjs';
+import { missionLines } from '../../waterfront/missions/lines.mjs';
+import { lineId, voiceFor } from '../../waterfront/voices/lines.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
 import { parkedFinish } from '../../waterfront/parked-detail.mjs';
 import { Figures as ParkFigures } from '../../waterfront/park-life/figures.js';
@@ -4606,6 +4609,32 @@ export async function exportScene(id = 'embarcadero') {
     files.set(`audio/finish/${id}.wav`, bytes);
     audio.finish[id] = `audio/finish/${id}.wav`;
   }
+  // The getaway's chase (missions/chase/sounds.mjs HONK, SCREECH, BUMP), rendered by the game's own cue
+  // player at each cue's own level (capture-chase-sounds.mjs); the core's 'street-sound' events name the
+  // cue and give the level sound.js plays it at, so the app plays a clip at that level over `chaseLevel`'s
+  const chaseSounds = readChaseSounds();
+  if (!chaseSounds) throw new Error('no chase sounds: run node visionos/tools/capture-chase-sounds.mjs');
+  audio.chase = { source: 'waterfront/missions/chase/sounds.mjs' };
+  audio.chaseLevel = {};
+  for (const id of CHASE_SOUNDS) {
+    const bytes = chaseSounds.files.get(id);
+    if (!bytes) throw new Error(`no chase sound ${id}: run node visionos/tools/capture-chase-sounds.mjs`);
+    files.set(`audio/chase/${id}.wav`, bytes);
+    audio.chase[id] = `audio/chase/${id}.wav`;
+    audio.chaseLevel[id] = chaseSounds.record.clips[id].level;
+  }
+  // What is said out loud in the getaway (missions/lines.mjs LINES.getaway: the passenger, Bay FM's call),
+  // the game's own recordings (voices/clips.js: assets/voices/<voice>/<lineId(text)>.mp3; Bay FM as the
+  // core's speaker has it, host 'a'); the core's 'voice-line' events name the voice and the line's id
+  audio.voices = {};
+  for (const { mission, who, voice: own, text } of missionLines()) {
+    if (mission !== 'getaway') continue;
+    const voice = own ?? voiceFor(who, { host: 'a' }), id = lineId(text), from = new URL(`waterfront/assets/voices/${voice}/${id}.mp3`, root);
+    if (!existsSync(from)) continue;
+    files.set(`audio/voices/${voice}/${id}.mp3`, readFileSync(from));
+    (audio.voices[voice] ??= {})[id] = `audio/voices/${voice}/${id}.mp3`;
+  }
+  if (!Object.keys(audio.voices.passenger ?? {}).length) throw new Error('no recorded passenger lines for the getaway (waterfront/assets/voices/passenger)');
   // The horn: the bank's recording street-audio.js loops while it is held, and how it plays it
   audio.horn = { file: audio.bank[HORN.clip], gain: HORN.gain, attack: HORN.attack, release: HORN.release, stop: HORN.stop, loop: HORN.loop, at: hornAt(cab), source: 'waterfront/street-audio.js' };
   // The people's footsteps: each recording at each walker's pitch, dulled as heard from the bonnet,

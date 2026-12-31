@@ -216,6 +216,14 @@ public struct SceneManifest: Decodable {
         /// from finish/look.mjs: 32-bit float WAV, mono): cue id (finish-triumph, finish-podium, finish-home,
         /// a 'finish-show' event's `score`) -> file, and `source`.
         public var finish: [String: String]?
+        /// The getaway chase's three cues (capture-chase-sounds.mjs, rendered by the game's own cue player from
+        /// missions/chase/sounds.mjs at each cue's own level, `chaseLevel`): cue id (chase-honk, chase-screech,
+        /// chase-bump, a 'street-sound' event's `id`) -> file, and `source`.
+        public var chase: [String: String]?
+        public var chaseLevel: [String: Double]?
+        /// The game's recordings of what is said in the getaway (voices/clips.js): voice (passenger, bayfm-a) ->
+        /// line id (voices/lines.mjs lineId, a 'voice-line' event's `id`) -> file.
+        public var voices: [String: [String: String]]?
         /// The taxi's horn as the game's street-audio.js sounds the stock one (drive-core.mjs HORN):
         /// its recording, looped while held, up to `gain` in `attack` s, and let go down to nothing in
         /// `release` s and stopped at `stop` s; heard from `at` in the cab's frame.

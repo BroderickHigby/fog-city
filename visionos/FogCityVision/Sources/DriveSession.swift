@@ -124,6 +124,8 @@ final class DriveSession {
     /// The Marina run club's truck, boards, towel and bottles (RunClubView), or nil in a scene without them.
     private var runClub: RunClubView?
     private var spill: SpillView?
+    /// The getaway's light bars, spike strips, bills, sparks and smoke.
+    private var getawayThings: GetawayThingsView?
     /// The end of a race's confetti over the bonnet (finish/index.js confetti), nil until the cockpit is attached.
     private var finishConfetti: FinishConfettiView?
     /// A taxi shift's stop and chevrons (the game's markers.js shapes; the drive says where).
@@ -239,6 +241,8 @@ final class DriveSession {
     private var hornRate = 22_050
     /// The walkers' shoes, heard from their feet (the game's footsteps.mjs, in the core).
     private var footsteps: FootstepAudio?
+    /// The getaway's chase cues and the passenger's lines.
+    private var getawayAudio: GetawayAudio?
     private var hornKey = HornKey()
     /// The street scenery taken from the web game (Resources/Scenery), by chunk: which to draw, and
     /// their meshes made as the cab comes near them and freed once it has gone (ChunkStream).
@@ -956,6 +960,10 @@ final class DriveSession {
                     say("could not load the bin's spill \(scene.file): \(error)")
                 }
             }
+            // The getaway's boxes and clouds (street-events/actors): the hunters' light bars, their strips, the bills, the sparks, the smoke.
+            let things = GetawayThingsView { [weak self] entity in self?.lightFromSky(entity) }
+            world.addChild(things.root)
+            getawayThings = things
             // The Marina run club's truck, boards, towel and bottles: the game's own shapes; the drive's knocks say where they lie.
             if let scene = manifest.runClub {
                 do {
@@ -1116,6 +1124,10 @@ final class DriveSession {
             // the people's footsteps, heard from their feet
             if let spec = manifest.audio.footsteps {
                 footsteps = FootstepAudio(spec: spec, world: world, dir: dir, gainDb: model.contactGainDb)
+            }
+            // the getaway's chase (the hunters' horns, tyres and bumps) and the stranger's lines from the seat beside the driver
+            if manifest.audio.chase != nil || manifest.audio.voices != nil {
+                getawayAudio = GetawayAudio(audio: manifest.audio, chassis: chassis, dir: dir, gainDb: model.contactGainDb)
             }
             // the rear door's unlatch and shut, heard from the door
             if let d = cabDoor, let sounds = d.door.sounds, let at = d.door.soundAt, at.count == 3 {
@@ -1572,6 +1584,7 @@ final class DriveSession {
         knock(out.events.filter { $0.type == "knock" })
         runClub?.take(out.events)
         spill?.take(out.events)
+        getawayAudio?.take(out.events)
         parked?.apply(out.events)
         sideCurbs?.apply(out.events)
         shoveKerb(out.events)
@@ -1674,7 +1687,10 @@ final class DriveSession {
         }
         ghostCar?.update(out.ghost, label: out.hud?.race?.ghostLabel, eye: e)
         raceFans?.update(out.fans, read: out.fansRead)
+        // (the getaway's hunters are lent traffic cars, painted black while lent: missions/chase/index.js)
+        traffic?.repaint(out.getaway.paints)
         traffic?.update(out.traffic, dt: running ? dt : 0, eye: e)
+        getawayThings?.update(out.getaway)
         people?.update(out.people, dt: running ? dt : 0)
         nearPeople?.update(out.near)
         tyreMarks?.update(out.marks)
@@ -2197,6 +2213,7 @@ final class DriveSession {
     private func standScenery() {
         runClub?.standAll()
         spill?.clear()
+        getawayThings?.clear()
         finishConfetti?.clear()
         for e in lifted { e.removeFromParent() }
         lifted.removeAll()

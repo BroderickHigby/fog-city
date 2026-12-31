@@ -522,6 +522,27 @@ export function createBridge(sliceText, options = {}) {
     playgroundKey: (k) => { core.playgroundKey(String(k)); },
     /** New presses of the controller's A, B and X before a tick (1 or 0 each; `driving` 1 when the cab drives on): 1 when the playground took them. */
     playgroundPad: (a, b, x, driving) => (core.playgroundPad(Boolean(a), Boolean(b), Boolean(x), Boolean(driving)) ? 1 : 0),
+    // ---- the getaway after the opening race (core/getaway.mjs)
+    /** The getaway on the screen (drive-core.mjs getawayView) as JSON text, or "null" while none is on. */
+    getawayView: () => JSON.stringify(core.getawayView()),
+    /** The list after the opening race (raceEndList: { key, lit, left, rows }) as JSON text, or "null". */
+    raceEndList: () => JSON.stringify(core.raceEndList()),
+    /** The list's pad, new presses: true when the list took them. */
+    raceEndPad: (left, right, up, down, a, b) => core.raceEndPad(left, right, up, down, a, b),
+    /** A row of the list by its id, or 'drive'. */
+    raceEndPick: (id) => core.raceEndPick(String(id)),
+    /** The loop's card after the getaway (runCard) as JSON text, or "null". */
+    runCard: () => JSON.stringify(core.runCard()),
+    /** A button of the card: 'retry', 'again' or 'free'. */
+    runCardPress: (id) => core.runCardPress(String(id)),
+    /** The player ends the getaway (X held). */
+    getawayLeave: () => core.getawayLeave(),
+    /** The getaway's street things, packed (drive-core.mjs getawayThings). */
+    getawayThings: () => core.getawayThings(),
+    /** The getaway's own numbers (getaway/mission.js info) as JSON text, or "null". */
+    getawayInfo: () => JSON.stringify(core.getawayInfo()),
+    /** The loop's run (presidio-run.mjs) as JSON text, or "null". */
+    loopRun: () => JSON.stringify(core.loopRun()),
     /** The controller's X held down (1) or not (0), before each tick. */
     playgroundPadX: (down) => { core.playgroundPadX(Boolean(down)); },
     /** The eye's place and look in the game's frame (x, z, and the look's x and z; 0, 0 for the bonnet's). */

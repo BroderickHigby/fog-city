@@ -48,6 +48,11 @@ public enum DriveCommand: Equatable {
     case garagePress(String)
     case openGarage(String?)
     case closeGarage
+    /// The list after the opening race (race-end/view.js): a row taken by its id (a look and a pinch), or "drive" to close it and
+    /// drive on.
+    case raceEndPick(String)
+    /// The loop's card after the getaway (sticky/index.js showRunCard): a button by its id, "retry", "again" or "free".
+    case runCardPress(String)
 }
 
 /// The race's part of the dashboard, in the web game's own words (DriveCore.raceText and the race's events).
@@ -156,6 +161,17 @@ public struct DriveHUD: Equatable {
     public var garage: GarageText?
     /// The taxi's paint and horn (apply-loadout.js createLoadout's inputs); nil from a core without a garage.
     public var loadout: GarageLoadout?
+    /// The getaway after the opening run while it is on (core/getaway.mjs, as missions/hud.js draws it): its card, goal, live
+    /// line, bar and the hunters' signs, the stranger and the rider; nil otherwise.
+    public var getaway: GetawayView?
+    /// The mission's word on the screen while it shows (missions/hud.js say: "GO!", "Lost one!", the result's title), with how
+    /// long it has shown; nil otherwise.
+    public var missionFlash: MissionFlash?
+    /// The list after the opening race while it is up (race-end/view.js: "What next?", the lit row and its count).
+    public var raceEnd: RaceEndList?
+    /// The loop's card after the getaway while it is up (sticky showRunCard), and the button with the controller's focus.
+    public var runCard: RunCard?
+    public var runCardFocus = 0
     public init() {}
 }
 
@@ -295,6 +311,9 @@ public final class DriveLoop {
         public var nosVoice: NosVoice? = nil
         /// The Fisherman's Wharf loop's streetcars (none on a drive without them).
         public var wharfCars: [WharfStreetcarPose] = []
+        /// The getaway's street things after the tick: the hunters' paint, their light bars, strips, bills, sparks and smoke
+        /// (none without a getaway).
+        public var getaway = GetawayThings()
     }
 
     /// How `advance` is paced: by a display's frames (the fixed-step clock runs none, one or more
@@ -407,10 +426,14 @@ public final class DriveLoop {
         /// The Fisherman's Wharf loop's streetcars between their last two ticks, in the order of
         /// DriveCore.wharfStreetcars().cars (none on a drive without them).
         public var wharfCars: [WharfStreetcarPose] = []
+        /// The getaway's street things between their last two ticks (Step.getaway).
+        public var getaway = GetawayThings()
     }
 
     /// Events the dashboard shows at once, not at its next tenth of a second.
     private static let prompt: Set<String> = ["count", "go", "finish", "count-restart", "hint"]
+    /// What the getaway puts on the screen or takes off it (shown at once, not at the dashboard's next tenth of a second).
+    private static let screen: Set<String> = ["race-end", "mission-card", "mission-clear", "mission-flash", "mission-over", "run-card"]
 
     /// A gap this long between drawn frames means the app was away (the web game's hidden tab): a race
     /// after Go counts in again. Not in the unattended drive, whose frames may be slow.
@@ -605,9 +628,45 @@ public final class DriveLoop {
     private var saidPlayground: (offer: String?, card: String?, count: String?, toast: String?) = (nil, nil, nil, nil)
     /// The controller's A, B and X as main.js hands them to the playground, and whether its buttons are the playground's this frame.
     private var playgroundPad = PlaygroundPad()
+    /// The getaway after the opening run (core/getaway.mjs): on from its card to its clear, what the app draws of it (read again
+    /// after each tick while it is on), its word on the screen on the clock of seconds driven, and its street things.
+    private var getawayOn = false
+    private var getawayView: GetawayView?
+    private var missionFlash: (flash: MissionFlash, from: Double)?
+    private var missionFlashes = 0
+    private var getawayThings = GetawayThings()
+    /// The list after the opening race and the loop's card while they are up; the controller's new presses for them (main.js
+    /// menuPad, ahead of the playground's), the card's focus and quiet (menu-clean), and the buttons a press there latched.
+    private var raceEndList: RaceEndList?
+    private var runCardNow: RunCard?
+    private var screenPad = ScreenPad()
+    private var cardPad = ChoiceCardPad()
+    private var screenLatched = false
+    /// A race the list or the card asked for, begun at the next frame's commands (the game's goRace and startOpening).
+    private var raceAsked: DrivePlan?
+    /// The seed of a race the list or the card starts (the app's own way: a new one each race; a test may set its own).
+    public var raceSeed: () -> Int = { Int.random(in: 1...9_999) }
 
     /// A dashboard line as it is spoken: the game's " · " between its parts becomes a pause.
     public static func speech(_ line: String) -> String { line.replacingOccurrences(of: " · ", with: ", ") }
+
+    /// The list after a race as VoiceOver hears it when it comes up (race-end/view.js: its head "What next?", the lit row).
+    public static func speech(list: RaceEndList) -> String {
+        guard let lit = list.rows.first(where: { $0.id == list.lit }) else { return "What next?" }
+        return "What next? " + [lit.label, lit.note].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    /// The race the list or the card asks for: the opening race again, or a course of the list, with the field of the race just
+    /// run (else the app's three) and a new seed.
+    private func racePlan(_ go: RaceEndGo) -> DrivePlan {
+        var field = 3
+        if case let .race(rivals, _) = plan { field = rivals }
+        if case let .course(_, rivals, _) = plan { field = rivals }
+        switch go {
+        case .again: return .race(rivals: field, seed: raceSeed())
+        case let .race(id): return .course(id: id, rivals: field, seed: raceSeed())
+        }
+    }
 
     /// The turn line as it is spoken. A brake call reads "Brake · 120 m" on the dashboard, where its
     /// arrow leans to the turn's side; VoiceOver hears the side in the game's own word for it.
@@ -683,6 +742,14 @@ public final class DriveLoop {
         finishNote = nil
         finishShow = nil
         leftRace = false
+        getawayOn = false
+        getawayView = nil
+        missionFlash = nil
+        getawayThings = GetawayThings()
+        raceEndList = nil
+        runCardNow = nil
+        cardPad.reset()
+        raceAsked = nil
         rivals = []
         rivalLamps = []
         ghost = nil
@@ -886,7 +953,7 @@ public final class DriveLoop {
              radio: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
              fareMark: core.shift != nil ? core.fareMarks() : nil, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
              fans: fans, fansRead: fansRead, near: near, boarding: boarding, parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites,
-             cableCars: cableCars, cableCrew: cableCrew, map: map, wharfCars: wharfCars)
+             cableCars: cableCars, cableCrew: cableCrew, map: map, wharfCars: wharfCars, getaway: getawayThings)
     }
 
     /// The half of a frame that runs the game's code. Paced by a display, `rawDt` is the frame's
@@ -898,6 +965,11 @@ public final class DriveLoop {
         var restarted = false
         var askedRecover = false
         var all = commands
+        // (a race the list or the card asked for in the last frame: the game's goRace, startOpening)
+        if let next = raceAsked {
+            raceAsked = nil
+            all.insert(.start(next), at: 0)
+        }
         var fareAsked = false
         var playgroundAsked = false
         // The controller's new presses go first to what stands on the screen (main.js menuPad, before
@@ -905,21 +977,60 @@ public final class DriveLoop {
         // A press it takes latches the buttons until all are let go: that press neither boosts, drifts
         // nor asks for a fare.
         var padInMenu = false
+        // Ahead of them, the list after the opening race (`if (mode === 'driver' && raceEnd.up())`: the D-pad lights a row, A takes
+        // it, B drives on, and X and Y, which go on to the road, close it too) and the loop's card that has the focus (every button
+        // is the card's: menu-clean's cardPress, after its quiet).
+        var screenAsked = false
+        var screenHas = false
+        let screenPress = screenPad.edges(inputs.mode == .controller ? inputs.pad : nil)
+        if phase == .driving, inputs.mode == .controller, let p = inputs.pad {
+            if raceEndList != nil {
+                if screenPress.any {
+                    core.raceEndPad(left: screenPress.left, right: screenPress.right, up: screenPress.up, down: screenPress.down,
+                                    a: screenPress.a, b: screenPress.b || screenPress.x || screenPress.y)
+                    screenAsked = true
+                }
+                // (`const its = cardTakes('race-end-choice', pressed); if (its || !(x || y)) { menuPadLatched = its; return its; }`)
+                let its = p.a || p.b || p.dpadLeft || p.dpadRight || p.dpadUp || p.dpadDown
+                if its || !(screenPress.x || screenPress.y) {
+                    screenHas = true
+                    padInMenu = its
+                }
+            } else if let card = runCardNow {
+                if let at = cardPad.press(screenPress, count: card.buttons.count, now: time) {
+                    core.runCardPress(card.buttons[at])
+                    screenAsked = true
+                }
+                screenHas = true
+                padInMenu = true
+            }
+        }
+        // (the D-pad is the list's and the card's, every button the card's: the D-pad's up, and under the card Y, put nothing back;
+        // under the list Y and X go on to the road, as the game's door and rider do)
+        if screenHas, screenPress.up || (runCardNow != nil && screenPress.y) { all.removeAll { $0 == .recover } }
+        // (`menuPadLatched`: a press the list or the card took holds the buttons until they are let go, after the card has gone too)
+        if screenHas {
+            screenLatched = padInMenu
+        } else if screenLatched {
+            let p = inputs.pad ?? PadState()
+            screenLatched = p.a || p.b || p.x || p.y || p.menu
+        }
         if hasPlayground {
             let pad = inputs.mode == .controller ? inputs.pad : nil
             core.playgroundPadX(phase == .driving && (pad?.x ?? false))
             let press = playgroundPad.edges(pad)
             var took = false
-            if press.any, phase == .driving {
+            if press.any, phase == .driving, !screenHas {
                 let f = core.frame
                 core.playgroundClock(wallClock())
                 took = core.playgroundPad(a: press.a, b: press.b, x: press.x,
                                           driving: PlaygroundPad.drivesOn(speed: f.speed, lateral: f[.lateral], gas: pad?.rightTrigger ?? 0))
                 if took { playgroundAsked = true }
             }
-            padInMenu = playgroundPad.settle(took: took, pad: pad)
-            if padInMenu { all.removeAll { $0 == .askFare } }
+            if !screenHas { padInMenu = playgroundPad.settle(took: took, pad: pad) }
         }
+        if screenLatched { padInMenu = true }
+        if padInMenu { all.removeAll { $0 == .askFare } }
         var garageAsked = false
         var marks: [[Double]] = []
         var soil: [Double]? = nil
@@ -992,6 +1103,15 @@ public final class DriveLoop {
                 guard hasGarage else { break }
                 core.closeGarage()
                 garageAsked = true
+            case let .raceEndPick(id):
+                // (race-end/view.js: a row clicked, or its "Drive" button)
+                guard phase == .driving, raceEndList != nil else { break }
+                core.raceEndPick(id)
+                screenAsked = true
+            case let .runCardPress(id):
+                guard phase == .driving, runCardNow != nil else { break }
+                core.runCardPress(id)
+                screenAsked = true
             }
         }
         // (a best the playground keeps in these ticks is stamped with the device's clock, as the game's with Date.now())
@@ -1120,6 +1240,42 @@ public final class DriveLoop {
             case "recover":
                 // (the fade and the rig's snap: DrivePresenter)
                 break
+            case "race-end":
+                // (race-end/view.js: the list comes up, sticky offerAfterOpening; a row or the card's "Race again" starts a race, as
+                // the game's goRace and startOpening do, at the next frame)
+                if event.go == "list" {
+                    raceEndList = core.raceEndList()
+                    if let list = raceEndList { spoken.append(DriveLoop.speech(list: list)) }
+                } else if let go = RaceEndGo(event) {
+                    raceAsked = racePlan(go)
+                }
+            case "mission-card":
+                // (missions/hud.js card: the getaway is on, its box on the screen until its clear)
+                getawayOn = true
+                getawayView = core.getawayView()
+                spoken.append([event.name, event.goal].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
+            case "mission-clear":
+                getawayOn = false
+                getawayView = nil
+            case "mission-flash":
+                // (missions/hud.js say: the word grows in and fades out over its seconds)
+                if var flash = MissionFlash(event) {
+                    missionFlashes += 1
+                    flash.serial = missionFlashes
+                    missionFlash = (flash, driven)
+                    spoken.append(flash.text)
+                }
+            case "mission-over":
+                if let title = event.title { spoken.append(title) }
+            case "run-card":
+                // (sticky showRunCard: the card takes the pad's focus on its first button; a press puts it away)
+                if event.clear == true {
+                    runCardNow = nil
+                } else {
+                    runCardNow = core.runCard()
+                    cardPad.reset()
+                    if let card = runCardNow { spoken.append([card.title, card.best].filter { !$0.isEmpty }.joined(separator: ", ")) }
+                }
             case "count", "go":
                 // (the game shows a count's label until the next and Go for a second)
                 if let label = event.label { count = (label, event.type == "go", driven + 1); spoken.append(label) }
@@ -1167,6 +1323,15 @@ public final class DriveLoop {
                 if let text = event.note { note = (text, driven + 1.6) }
             }
         }
+        // The getaway's box, the list and its count, read again after ticks or a press (each closes by itself: the list once
+        // driven away from, taken or counted out, race-end/view.js; the box at its clear); its street things after the ticks,
+        // while it is on and until the last of them has landed.
+        if ticks > 0 || screenAsked {
+            if raceEndList != nil { raceEndList = core.raceEndList() }
+            if getawayOn { getawayView = core.getawayView() }
+        }
+        if ticks > 0, getawayOn || !getawayThings.isEmpty { getawayThings = core.getawayThings() }
+        if let shown = missionFlash, driven - shown.from >= shown.flash.seconds { missionFlash = nil }
         // Bay FM's host (core/bay-fm.mjs: the game's own radio host, city guide and voice budget), once
         // a frame as main.js updates the radio, where the cab is now; the radio's clock stands still
         // while the drive is paused, as a suspended audio context's does. A new drive keeps the host:
@@ -1182,7 +1347,7 @@ public final class DriveLoop {
         var hud: DriveHUD?
         hudClock += dt
         let garageMoved = hasGarage && Int(frame[.garageVersion]) != garageSeen
-        if hudClock > 0.1 || radio != nil || restarted || fareAsked || playgroundAsked || garageAsked || garageMoved || phase != before || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) || $0.type == "fare" || $0.type == "run" }) {
+        if hudClock > 0.1 || radio != nil || restarted || fareAsked || playgroundAsked || garageAsked || garageMoved || screenAsked || (screenHas && screenPress.any) || phase != before || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) || DriveLoop.screen.contains($0.type) || $0.type == "fare" || $0.type == "run" }) {
             hudClock = 0
             let fresh = makeHUD(frame)
             hud = fresh
@@ -1268,7 +1433,7 @@ public final class DriveLoop {
                     fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
                     fans: fans, fansRead: fansRead, near: near, boarding: boarding, marks: marks, soil: soil, raceFx: raceFx,
                     parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites,
-             cableCars: cableCars, cableCrew: cableCrew, map: map, mapSheet: mapSheet, carVoice: carVoice, nosVoice: nosVoice, wharfCars: wharfCars)
+             cableCars: cableCars, cableCrew: cableCrew, map: map, mapSheet: mapSheet, carVoice: carVoice, nosVoice: nosVoice, wharfCars: wharfCars, getaway: getawayThings)
     }
 
     /// The marks the game's view changed, when the frame says they did (tyre-marks.mjs: its version).
@@ -1325,6 +1490,16 @@ public final class DriveLoop {
             if show.standing { showing = show }
         }
         hud.finishShow = showing
+        // (the getaway's box, its word, the list after the race and the loop's card)
+        hud.getaway = getawayView
+        if let shown = missionFlash {
+            var flash = shown.flash
+            flash.elapsed = driven - shown.from
+            if !flash.done { hud.missionFlash = flash }
+        }
+        hud.raceEnd = raceEndList
+        hud.runCard = runCardNow
+        hud.runCardFocus = cardPad.at
         hud.speedMph = Int((abs(frame.speed) * 2.236_94).rounded())
         let left = max(0, slice.drive.finish - frame[.best])
         hud.toFinish = left > 0 ? String(format: "%@ %.1f mi", slice.drive.finishName, left / 1609.344) : slice.drive.finishName

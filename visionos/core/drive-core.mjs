@@ -117,6 +117,9 @@ import { createStreetKit, kitItems, KIT } from './street-kit.mjs';
 import { createHarbor } from './harbor.mjs';
 import { createNearBodies, nearReach, NEAR_VIEW, NEAR_ROW, NEAR_PLAY } from './near-bodies.mjs';
 import { createSliceBoarding } from './boarding.mjs';
+import { curbsideDoorPoint } from '../../waterfront/passenger-door.mjs';
+import { BOARD, doorFor } from '../../waterfront/boarding/script.mjs';
+import { DOOR_IN } from '../../waterfront/boarding/door-times.mjs';
 import { RIDER_FILES } from '../../waterfront/occupants/roster.mjs';
 import { leapDrawOffset } from '../../src/render/human-motion.ts';
 import { buildAlignment, frameLocal as railFrameLocal } from '../../waterfront/streetcar/alignment.mjs';
@@ -126,7 +129,14 @@ import { createStreetcarRiders, stoneTop as railStoneTop, ID_BASE as RIDER_ID_BA
 import { createAboard } from '../../waterfront/streetcar/cabin/aboard.mjs';
 import { railHoldFor } from '../../waterfront/race/rail-hold.mjs';
 import { createRaceSession, courseMenu, RACE_PHASES, HUD_WORDS } from './race-session.mjs';
-import { createRaceRecords } from '../../waterfront/race/records.mjs';
+import { createRaceRecords, bestLine } from '../../waterfront/race/records.mjs';
+import { createGetaway, hexColor as hexLinear } from './getaway.mjs';
+import { coursesByDistance } from '../../waterfront/race/courses.mjs';
+import { prizeFor, dollars, ladderOf } from '../../waterfront/race/ladder.mjs';
+import { followOnId } from '../../waterfront/race/next-course.mjs';
+import { raceClock } from '../../waterfront/race/course.mjs';
+import { ordinal } from '../../waterfront/multiplayer/protocol.mjs';
+import { miles } from '../../waterfront/units.mjs';
 import { buildCourse, windowedRoute, COURSES } from '../../waterfront/race/courses.mjs';
 import { LINES, STAKE_CENTS } from '../../waterfront/race/state.mjs';
 import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
@@ -149,7 +159,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 78;
+export const CORE_VERSION = 79;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -1311,8 +1321,10 @@ export function createDriveCore(source, options = {}) {
    * walkers of the side streets and the market; no one else walks this street.
    */
   // (main.js: `guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,
-  // walkOffs.people(),missions()?.people?.() ?? [])`: no one walks off a ride or a mission on the headset)
-  const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, trailLife ? trailLife.fliers : NO_ONE, places?.visitors?.() ?? NO_ONE, residents);
+  // walkOffs.people(),missions()?.people?.() ?? [])`: no one walks off a ride on the headset; the getaway's stranger, who runs up to
+  // the cab under its start card, is the mission's: missionPeople, core/getaway.mjs people)
+  let missionPeople = () => NO_ONE;
+  const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, trailLife ? trailLife.fliers : NO_ONE, places?.visitors?.() ?? NO_ONE, residents, missionPeople());
   // The shoes heard (FOOTSTEPS): street-audio.js's own footsteps.mjs, which picks the walkers and times their steps.
   let footsteps = createFootsteps();
   /** One tick of footsteps.mjs over the crowd, its steps as 'footstep' events at the walkers' feet. */
@@ -2381,6 +2393,55 @@ export function createDriveCore(source, options = {}) {
     read: () => (shift ? shift.wallet() : race ? race.wallet() : ownMeter.read()),
   };
   const garage = ownMeter ? createProgressSession({ storage: hintStore, meter: walletMeter }) : null;
+  // The loop's second game and the list after the opening race (core/getaway.mjs: the game's missions/, race-end/ and sticky's
+  // glue). The street's dice: the page's Math.random, here a fixed sequence so that a drive replays (SplitMix32 from one seed).
+  let getawayDice = 0x9e3779b9;
+  const getawayRand = () => {
+    getawayDice = (getawayDice + 0x9e3779b9) | 0;
+    let t = getawayDice ^ (getawayDice >>> 16); t = Math.imul(t, 0x21f0aaad); t ^= t >>> 15; t = Math.imul(t, 0x735a2d97); t ^= t >>> 15;
+    return (t >>> 0) / 4294967296;
+  };
+  // (race/index.js raceRows and followOnCourse over `listed`, the courses of the list: here the drive's other courses)
+  const raceRows = () => {
+    const records = createRaceRecords(hintStore);
+    return coursesByDistance(menuCourses, car.x, car.z).map(({ course: c, dist }) => ({ id: c.id, name: c.name, level: c.level ?? 0, prize: c.level ? dollars(prizeFor(1, c.level)) : '',
+      miles: miles(c.length), laps: c.laps ?? 1, meters: dist, best: bestLine(records.get(c.id) ?? null, raceClock, ordinal) }));
+  };
+  let openingId = null;
+  const nextCourse = () => {
+    const id = followOnId({ next: null, current: openingId, ladder: ladderOf(menuCourses) });
+    const c = id && menuCourses.find((it) => it.id === id);
+    return c ? { id: c.id, name: c.name, level: c.level ?? 0 } : null;
+  };
+  const getaway = harness || !traffic || !slice.race ? null : createGetaway({
+    world, traffic, floor: (x, z) => ground(x, z) + CURB_BASE_LIFT + tyre(x, z),
+    // (main.js loops ctx: `people: point => nearbyObjects(point).filter(o => o.person), standing: point => nearbyObjects(point)`; the
+    // side streets' walkers are among main.js's nearbyObjects)
+    people: (point) => [...around(point), ...(streetWalkers ? streetWalkers.nearby(point) : [])].filter((o) => o.person),
+    standing: (point) => [...around(point), ...(streetWalkers ? streetWalkers.nearby(point) : [])],
+    rand: getawayRand, car: () => car, eye: () => eyeView(),
+    // (main.js act.door: `curbsideDoorPoint(car, promenade?.state.doorMove?.stance ?? BOARD.stance)`)
+    door: () => curbsideDoorPoint(car, boarding?.move?.stance ?? BOARD.stance),
+    // (main.js act.place, as the playground's: the car put back where a lost getaway began, for Try again)
+    place: (p) => { waterCrash?.reset(); playgroundPut(p); return true; },
+    // (main.js act.drag: `if (mode !== 'driver' || walking.player || riding?.tram) return false; car = { ...car, speed: car.speed > most ?
+    // Math.max(most, car.speed - dv) : car.speed, yawRate: (car.yawRate ?? 0) + (car.grounded ? wobble : 0) }`; its shake is the
+    // camera's, which the headset leaves to the player's head)
+    drag(most, dv, wobble = 0) {
+      if (!playerDriving) return false;
+      car = { ...car, speed: car.speed > most ? Math.max(most, car.speed - dv) : car.speed, yawRate: (car.yawRate ?? 0) + (car.grounded ? wobble : 0) };
+      return true;
+    },
+    // (the list's challenges close by: the game's playground takes the player to one picked (startFromMap, under its hop picture),
+    // which the drive's playground does not do; its markers are on the street map and the course, so the list leaves them out)
+    meter: walletMeter, storage: hintStore, courses: raceRows, next: nextCourse,
+    stale: () => { const p = playground ? playground.phase() : PLAYGROUND_PHASES.free; return p === PLAYGROUND_PHASES.count || p === PLAYGROUND_PHASES.run; },
+  });
+  // (main.js `mode === 'driver'`: the player at the wheel, not the assisted driver; a mission runs only then)
+  let playerDriving = false;
+  // (the passenger's door as the getaway's guest opens it, 0 to 1: the frame's `door` while no shift has it)
+  let guestDoor = 0;
+  if (getaway) missionPeople = getaway.people;
   // (leaving a race is free in the game: race/state.mjs stopRace's 'forfeit' moves no money, and the
   // page keeps no record of a race left; owner, 2026-12-24, a7fb024f)
 
@@ -2451,6 +2512,10 @@ export function createDriveCore(source, options = {}) {
     placedFor = null;
     easeUntil = 0;
     legBest = 0;
+    getaway?.reset();
+    openingId = null;
+    getawayDice = 0x9e3779b9;
+    guestDoor = 0;
     // (and a shift left before its end: the cab is on the course's own streets again)
     shift = null;
     fareNow = null;
@@ -2817,6 +2882,8 @@ export function createDriveCore(source, options = {}) {
     finishSeen = ended.finishResult?.() ?? null;
     if (end !== 'forfeit') leaveRace();
     if (end === 'line') { finishAt = tick + Math.round(SHOW_S / DT); return; }
+    // (sticky: `run = runOff(run); if (raceInfo.how !== 'forfeit') leaveRace(); offerAgain(...)`)
+    getaway?.raceLeft();
     events.push({ type: 'park', booked: false, title: PARK_NOTE.unfinished, line: PARK_NOTE.noReward, instruction: '', seconds: PARK_NOTE.againSeconds, name: PARK_NOTE.againCourse });
   }
   /**
@@ -2853,13 +2920,17 @@ export function createDriveCore(source, options = {}) {
    */
   function noteFinish() {
     finishAt = -1;
-    if (race || shift?.target()) return;
+    // (`if (wentOn(get().fare, race.info().phase)) { run = runOff(run); ... return; }`)
+    if (race || shift?.target()) { getaway?.raceLeft(); return; }
     const booked = loopFare && startParkRide();
     const r = finishSeen ?? { place: 1, of: 1, seconds: 0, title: '', clock: runClock(0), reward: 0, purse: 0 };
     const placeText = r.title, clock = runClock(r.seconds);
     events.push({ type: 'park', booked, title: r.reward ? PARK_NOTE.title : placeText,
       line: r.reward ? placeText + ' · ' + clock : clock + (r.purse ? PARK_NOTE.purse(r.purse) : ''),
       instruction: booked ? PARK_NOTE.booked : '', seconds: PARK_NOTE.seconds, name: PARK_NOTE.course });
+    // (`const raced = { place, of, seconds, cents: (r.reward ?? 0) + (r.purse ?? 0) };` then the list after the opening race,
+    // `globalThis.__fogRaceEnd`, race-end/: the getaway lit, starting by itself; with the old fare booked, none)
+    getaway?.afterLine({ place: r.place, of: r.of, seconds: r.seconds, cents: (r.reward ?? 0) + (r.purse ?? 0) }, { booked });
   }
   /**
    * main.js startParkRide (the ride reserved at the start, or one made now from where the cab is),
@@ -2890,6 +2961,21 @@ export function createDriveCore(source, options = {}) {
   /** What main.js's `get()` hands the sticky loop and the lively layer, read afresh for each (fare-run.mjs frame). */
   const runLook = () => ({ mode: fareNow?.guided ? 'tour' : 'driver', car, fare: shift.fare, target: shift.target(), receipt: shift.receipt,
     rider: shift.rider()?.state ?? null, vehicles: traffic?.vehicles ?? null, hail: shift.hail, waiting: guide?.waitingFor ?? null });
+  /**
+   * sticky/index.js runFrame and missions/index.js frame, after main.js's: the loop's clock from the opening race's green light, the
+   * list after its line and the getaway (core/getaway.mjs). `gas`: the player's gas pedal this tick, 0 to 1.
+   */
+  function stepGetaway(gas) {
+    if (!getaway) return;
+    // (sticky runFrame: `if (ferry && onOpening && raceInfo?.openingRun && info.phase === 'racing' && run.phase !== 'race') beginRun();`)
+    if (race?.openingRun() && race.racing() && getaway.loop().phase !== 'race') { getaway.raceStarted(); openingId = race.course.id; }
+    getaway.step({ car, gas: clamp(finite(gas), 0, 1), racing: Boolean(race?.active()), driver: playerDriving });
+    drainGetaway();
+  }
+  /** What the getaway said since, among the drive's events (a press between ticks says it at once). */
+  function drainGetaway() { if (getaway) for (const e of getaway.takeEvents()) events.push(e); }
+  /** `fn` on the getaway, then what it said. */
+  const toGetaway = (fn, none) => { if (!getaway) return none; const out = fn(getaway); drainGetaway(); return out; };
   /** The pages' frame after the tick (sticky/index.js and lively-fares/index.js run after main.js's). */
   function stepRun() {
     if (!run) return;
@@ -3084,6 +3170,7 @@ export function createDriveCore(source, options = {}) {
     // tick hears its throttle: after the line the player's own input eases off by itself; not the
     // assisted driver's, main.js's tour mode, nor the race's test driver's)
     if (!driver && !harness && raw) raw = afterFinish(raw);
+    playerDriving = !driver && !harness;
     if (race) race.before(car, clamp(finite(raw?.throttle), 0, 1), auto);
     // (a taxi shift: `guided`, main.js's tour mode, the assisted driver at the wheel)
     const guided = Boolean(driver) && !race;
@@ -3132,6 +3219,9 @@ export function createDriveCore(source, options = {}) {
     // (main.js step: the count holds the brakes; the wheel still turns)
     const held = Boolean(race?.held());
     if (held) input = { throttle: 0, steer: input.steer, brake: 1, actions: 0 };
+    // (main.js step: `missions()?.holds?.() ? {throttle:0,steer:manual.steer,brake:1,actions:0}`: under a mission's start card the car
+    // comes to a stop where it is, unless it was under way as the mission began)
+    if (getaway?.holds()) input = { throttle: 0, steer: input.steer, brake: 1, actions: 0 };
     lastInput = input;
     const before = car;
     previousCar = car;
@@ -3327,7 +3417,19 @@ export function createDriveCore(source, options = {}) {
     // (main.js frame, after the promenade's: `cab.boarding.update(dt, {id: rider?.id, mode, t: rider?.t ?? 0,
     // groundY: rider?.y, handoff})`, the fare's rider getting in or out on the body the game seats,
     // the hand on the door as cab.update drew it, `door.fraction`)
-    if (boarding) boarding.step(shift && crowd ? shift.rider() : null, car, suspension, shift ? shift.door : 0);
+    // (and a mission's guest: `const guest = riding ? null : missions()?.rider?.() ?? null, doorNow = guest?.in > 0 && guest.in < 1 ?
+    // doorFor(guestDoor.mode, guest.in * guestDoor.seconds) : door.fraction;` then `cab.boarding.update(dt, { id: guest.id, mode:
+    // guest.in > 0 && guest.in < 1 ? guestDoor.mode : null, t: guest.in * guestDoor.seconds, groundY: rendered.car.y })`, guestDoor's
+    // mode 'door-in' through the open cab's own door when the crowd has its move, else 'board')
+    const guest = getaway && !shift ? getaway.rider() : null;
+    if (guest) {
+      const mode = boarding?.move ? 'door-in' : 'board', seconds = boarding?.move ? DOOR_IN.duration : BOARD.duration, getting = guest.in > 0 && guest.in < 1;
+      guestDoor = getting ? doorFor(mode, guest.in * seconds) : 0;
+      if (boarding) boarding.step({ id: guest.id, state: getting ? 'boarding' : 'seated', entryMode: mode, t: guest.in * seconds, y: car.y }, car, suspension, guestDoor);
+    } else {
+      guestDoor = 0;
+      if (boarding) boarding.step(shift && crowd ? shift.rider() : null, car, suspension, shift ? shift.door : 0);
+    }
     // (main.js step: the powertrain the drive sound follows; the taxi is electric, drive-sound.mjs hums with it)
     const braking = input.brake > 0.03 || (Math.abs(before.speed) >= 0.05 && before.speed * input.throttle < 0);
     engine = stepPowertrain(engine, powertrainFor(null), car.speed, braking ? 0 : input.throttle, DT, {
@@ -3401,6 +3503,7 @@ export function createDriveCore(source, options = {}) {
     const end = guide ? race?.openingEnd() : null;
     if (end && !parkTried) { parkTried = true; showFinish(end); }
     if (finishAt >= 0 && tick >= finishAt) noteFinish();
+    stepGetaway(input.throttle);
     stepRun();
     stepPlayground(guided);
     stepGarage();
@@ -3955,7 +4058,7 @@ export function createDriveCore(source, options = {}) {
       scrapeGain: scrapeLoop?.gain ?? 0, scrapeRate: scrapeLoop?.rate ?? 1,
       ...(grind ? grind.frame : NO_GRIND),
       waiting: WAITS[guide?.waitingFor] ?? 0, greenIn: guide?.signalWait ?? 0,
-      ...(shift ? shift.frame(car) : NO_SHIFT),
+      ...(shift ? shift.frame(car) : guestDoor ? { ...NO_SHIFT, door: guestDoor } : NO_SHIFT),
       riderLook: shift ? riderLook() : -1,
       ...waterFrame(),
       marks: trails ? trails.version() : 0,
@@ -4298,6 +4401,43 @@ export function createDriveCore(source, options = {}) {
     fareRunText: () => (run ? { panel: run.text(), ...run.shown() } : null),
     /** The fare run's end card once it is over (fare-run.mjs result), or null. */
     fareRunResult: () => run?.result() ?? null,
+    /**
+     * The getaway on the screen (core/getaway.mjs view: missions/hud.js's card, goal box, signs, bar and end; who is in the street or
+     * on the back seat for it), or null while none is on.
+     */
+    getawayView: () => getaway?.view() ?? null,
+    /** The getaway's own numbers (getaway/mission.js info: the bag, rams, strips, the hunters), for tests; null while none is on. */
+    getawayInfo: () => getaway?.info() ?? null,
+    /** The loop's run as sticky keeps it (presidio-run.mjs: { phase, race, mission, result }), for tests. */
+    loopRun: () => getaway?.loop() ?? null,
+    /** The player ends the getaway (key X, the controller's X held: missions/index.js run.leave). */
+    getawayLeave: () => toGetaway((g) => g.leave(), false),
+    /** The list after the opening race (race-end/view.js): { key, lit, left, rows: [{ id, group, heading, label, note }] }, or null. */
+    raceEndList: () => getaway?.list() ?? null,
+    /** The list's pad, new presses (race-end/view.js pad): true when the list took them. */
+    raceEndPad: (left = 0, right = 0, up = 0, down = 0, a = 0, b = 0) => toGetaway((g) => g.pad({ left: Boolean(left), right: Boolean(right), up: Boolean(up), down: Boolean(down), a: Boolean(a), b: Boolean(b) }), false),
+    /** A row of the list taken by its id (a look and a pinch), or 'drive' to close it and drive on. */
+    raceEndPick: (id) => toGetaway((g) => g.pick(String(id)), false),
+    /** The loop's result card (sticky showRunCard: headline, stars, rows, buttons), or null. */
+    runCard: () => getaway?.card() ?? null,
+    /** A button of the result card: 'retry', 'again' or 'free'. */
+    runCardPress: (id) => toGetaway((g) => g.pressCard(String(id)), false),
+    /**
+     * The street's things the getaway draws, packed for the app (core/getaway.mjs things: street-events/actors' shared boxes, the
+     * sparks' streaks and the smoke's puffs): [boxes, streaks, puffs, n0, ...things], each box or streak 14 numbers (pool index, x, y, z,
+     * quaternion x, y, z, w, size x, y, z, linear red, green, blue), each puff 12 (pool index, x, y, z, size, red, green, blue, thick,
+     * seed, turn, floor); then the hunters' paint: count, then (traffic index, linear red, green, blue) each.
+     */
+    getawayThings() {
+      if (!getaway) return [0, 0, 0, 0];
+      const t = getaway.things(), out = [t.boxes.length, t.streaks.length, t.puffs.length];
+      for (const b of [...t.boxes, ...t.streaks]) out.push(b.i, ...b.at, ...b.q, ...b.s, ...b.c);
+      for (const p of t.puffs) out.push(p.i, ...p.at, p.s[0], ...p.c, p.look?.thick ?? 1, p.look?.seed ?? 0, p.look?.turn ?? 0, p.look?.floor ?? p.at[1]);
+      const painted = getaway.painted();
+      out.push(painted.length);
+      for (const { index, paint } of painted) out.push(index, ...hexLinear(paint));
+      return out.map((v) => finite(v));
+    },
     /** The app ends the drive: a fare run still on ends as its own end would (its record kept); its card, or null with none begun. */
     endFareRun: () => {
       if (!run) return null;

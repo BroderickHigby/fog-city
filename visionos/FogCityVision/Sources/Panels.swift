@@ -883,6 +883,20 @@ struct RaceOverlay: View {
                 // the end of a race (finish/index.js): the place large in its colour and what it paid; the
                 // race's own line and the note wait until it has gone
                 FinishPlaceView(show: show, still: model.reduceMotion).id(show.serial)
+            } else if race == nil, let card = model.hud.runCard {
+                // the loop's card after the getaway (sticky showRunCard): its clock or Caught, its stars and rows, its buttons
+                RunCardView(card: card, focus: model.hud.runCardFocus, device: model.hud.keysFor) { model.send(.runCardPress($0)) }
+            } else if race == nil, let list = model.hud.raceEnd {
+                // the list after the opening race (race-end/view.js), on the left: the getaway lit and counting down
+                RaceEndListView(list: list, device: model.hud.keysFor) { model.send(.raceEndPick($0)) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else if race == nil, let getaway = model.hud.getaway {
+                // the getaway (missions/hud.js): its start card in the middle, then the box at the top left
+                if getaway.carding, let card = getaway.card {
+                    MissionCardView(card: card).frame(maxHeight: .infinity, alignment: .top).padding(.top, 40)
+                } else {
+                    MissionBoxView(view: getaway).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
             } else if let count = race?.count {
                 Text(count)
                     .font(.system(size: 150, weight: .heavy, design: .rounded))
@@ -909,6 +923,12 @@ struct RaceOverlay: View {
             } else if race == nil, let run = model.hud.fareRun {
                 // a shift's fare: the passenger's line, the tip, the rating, the next fare's tag
                 LivelyFare(run: run)
+            }
+        }
+        // (the getaway's words in the middle over whatever shows: hud.js .flash, a result's higher up)
+        .overlay(alignment: .top) {
+            if let flash = model.hud.missionFlash {
+                MissionFlashView(flash: flash, still: model.reduceMotion).id(flash.serial).padding(.top, flash.end ? 30 : 90)
             }
         }
         // (tall enough for the playground's result card with its medal, best line and buttons)

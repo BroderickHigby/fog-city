@@ -40,6 +40,8 @@ export const REAL_THREE = Object.freeze([
   // (the bike-share stations' bikes: core/bike-share.mjs places each by three's scene graph, as bike-share-layer.js's root, the
   // model's nodes and localToWorld place them)
   'visionos/core/bike-share.mjs',
+  // (the getaway's hunters: missions/chase/cars.js turns each borrowed car and its light bar by three's Quaternion and Euler)
+  'waterfront/missions/chase/cars.js',
 ]);
 const ASSET_URL = /new URL\(\s*(['"])([^'"`]+)\1\s*,\s*import\.meta\.url\s*\)/g;
 export const REAL_THREE_NAMES = Object.freeze(['three', 'three/addons/utils/SkeletonUtils.js']);
@@ -60,6 +62,10 @@ export async function bundleCore() {
         // (the render modules' model loader is never called here: core/no-gltf-loader.mjs)
         if (/(^|\/)gltf-loader\.ts$/.test(source) && importer && /[\\/]src[\\/]render[\\/]/.test(importer))
           return fileURLToPath(new URL('../core/no-gltf-loader.mjs', import.meta.url));
+        // (of the missions' table only the getaway runs on the drive: the others' files, which import() would put in the
+        // bundle, stand as core/no-mission.mjs)
+        if (importer && importer.replace(/\\/g, '/').endsWith('waterfront/missions/table.mjs') && /\/mission\.js$/.test(source) && source !== '../getaway/mission.js')
+          return fileURLToPath(new URL('../core/no-mission.mjs', import.meta.url));
         if (!/^three(\/.*)?$/.test(source)) return null;
         if (importer && REAL_THREE.some((file) => importer.replace(/\\/g, '/').endsWith(file)) && REAL_THREE_NAMES.includes(source))
           return this.resolve(source, importer, { ...options, skipSelf: true });

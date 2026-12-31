@@ -52,6 +52,8 @@ final class TrafficCars {
     private var prototypes: [String: Prototype] = [:]
     /// A paint part's material in a car's colour, by file, node, part and colour: cars of one family and colour share it.
     private var painted: [String: RealityKit.Material] = [:]
+    /// Cars lent to the getaway, painted another colour while lent (linear red, green, blue by index).
+    private var repainted: [Int: [Double]] = [:]
     /// The cars drawn so far, by their place in the drive's list, and those in sight now.
     private var cars: [Int: Car] = [:]
     private var inSight: Set<Int> = []
@@ -150,7 +152,7 @@ final class TrafficCars {
         defer { cars[i] = car }
         if car.bodies[file] == nil, let prototype = prototypes[file] {
             let entity = prototype.tree.clone(recursive: true)
-            paint(entity, prototype, file: file, colour: info.cars[i].paint)
+            paint(entity, prototype, file: file, colour: info.cars[i].paint, linear: repainted[i])
             light(entity)
             entity.isEnabled = false
             car.root.addChild(entity)
@@ -221,17 +223,34 @@ final class TrafficCars {
     /// How many of a car's flares are its stop lamps' (they come first).
     private func stopFlares(_ i: Int) -> Int { models[info.cars[i].model]?.lamps?.tail.count ?? 0 }
 
+    /// The getaway's hunters (missions/chase/index.js: a lent car painted PAINT, '#0a0b0d', and its own colour back when it is
+    /// let go): the paint of each lent car by its index, in linear light (GetawayThings.paints); a car no longer in it gets its own.
+    func repaint(_ paints: [Int: SIMD3<Double>]) {
+        var now: [Int: [Double]] = [:]
+        for (i, c) in paints where i >= 0 && i < info.cars.count { now[i] = [c.x, c.y, c.z] }
+        guard now != repainted else { return }
+        let changed = Set(now.keys).union(repainted.keys).filter { now[$0] != repainted[$0] }
+        repainted = now
+        for i in changed {
+            guard let car = cars[i] else { continue }
+            for (file, body) in car.bodies {
+                if let prototype = prototypes[file] { paint(body.entity, prototype, file: file, colour: info.cars[i].paint, linear: now[i]) }
+            }
+        }
+    }
+
     /// A car's colour on its model's paint parts (traffic-view.js buildCar: the paint material in
     /// the fleet's finish, its colour set to the car's own), over a darker level's own colour.
-    private func paint(_ entity: Entity, _ prototype: Prototype, file: String, colour: String) {
+    private func paint(_ entity: Entity, _ prototype: Prototype, file: String, colour: String, linear: [Double]? = nil) {
         for spot in prototype.paint {
             guard let node = entity.findEntity(named: spot.node) as? ModelEntity, var component = node.model,
                   spot.part >= 0, spot.part < component.materials.count else { continue }
-            let key = "\(file) \(spot.node) \(spot.part) \(colour)"
+            let key = "\(file) \(spot.node) \(spot.part) \(linear.map { "\($0)" } ?? colour)"
             if let made = painted[key] {
                 component.materials[spot.part] = made
             } else if var material = component.materials[spot.part] as? PhysicallyBasedMaterial {
-                let c = ParkedPaint.tint(colour, over: spot.shade?.map { Float($0) } ?? [1, 1, 1])
+                let shade: [Float] = spot.shade?.map { Float($0) } ?? [1, 1, 1]
+                let c = linear.map { ParkedPaint.tint(linear: $0, over: shade) } ?? ParkedPaint.tint(colour, over: shade)
                 material.baseColor.tint = UIColor(red: CGFloat(c.x), green: CGFloat(c.y), blue: CGFloat(c.z), alpha: 1)
                 painted[key] = material
                 component.materials[spot.part] = material

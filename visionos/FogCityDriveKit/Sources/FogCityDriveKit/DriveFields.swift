@@ -514,6 +514,21 @@ public struct DriveEvent: Decodable, Equatable {
     public var pieces: Int?
     public var rank: String?
     public var pay: String?
+    /// The getaway after the opening race (core/getaway.mjs, see Getaway.swift). "race-end": the list after the race opened (`go`
+    /// "list", its `key`), or a row of it or the run card asks the app to start something (`go` "again": the opening race once more;
+    /// "race": the course `id`). "mission-card": the start card (`id`, `name`, `goal`, `color`, `icon`); "mission-go" ("Drive!", its
+    /// `word`); "mission-flash" (`text` in the middle for `seconds` in `color`, `end` for how it ended); "mission-over" (`won`,
+    /// `title`, `stars`, `cents`, `lines`); "mission-pay" (`cents`, `text`); "mission-clear" (`why`). "run-card": the loop's card is up
+    /// (DriveCore.runCard()), or with `clear` gone. "street-sound": a chase cue `id` at `level`, `after` s; "voice-line": the `voice`
+    /// says `text` (a recorded line), `after` s.
+    public var go: String?
+    public var voice: String?
+    public var goal: String?
+    public var icon: String?
+    public var why: String?
+    public var lines: [String]?
+    public var clear: Bool?
+    public var end: Bool?
 
     public init(type: String) { self.type = type }
 
@@ -534,6 +549,7 @@ public struct DriveEvent: Decodable, Equatable {
         case what
         case bumps, wild, change, tip, fly, up, face, rider, shout, score, after
         case number, suffix, color, colors, pieces, rank, pay
+        case go, voice, goal, icon, why, lines, clear, end
     }
 
     /// Lenient: a field of another type than expected reads as absent, so one odd event never loses a tick's events.
@@ -585,6 +601,9 @@ public struct DriveEvent: Decodable, Equatable {
         self.number = string(.number); suffix = string(.suffix); color = string(.color); pieces = whole(.pieces)
         colors = try? c.decodeIfPresent([String].self, forKey: .colors)
         rank = string(.rank); pay = string(.pay)
+        go = string(.go); voice = string(.voice); goal = string(.goal); icon = string(.icon); why = string(.why)
+        lines = try? c.decodeIfPresent([String].self, forKey: .lines)
+        clear = flag(.clear); end = flag(.end)
     }
 }
 

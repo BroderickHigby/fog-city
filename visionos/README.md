@@ -1836,6 +1836,45 @@ Only rendering, head tracking, comfort and native input live in Swift.
   functions from the car before the tick, from 44.2 m/s to 1.35 m/s, and none after; and a touch of
   the gas ends the ease for good. Kit `FinishShowTests` holds the timings, the curves and the
   confetti's flights, and replays the race and the ease under JavaScriptCore.
+- **The getaway after the opening race** (CORE_VERSION 79) is the web game's loop's second game
+  (issue 720, `sticky/index.js` over `race-end/`, `missions/run.mjs`, `getaway/` and `missions/chase/`).
+  Once the place has had the screen, the list after a race opens on the wheel (`offerAfterOpening`
+  over `race-end/offer.mjs` endOffer, as `race-end/view.js` shows it): the getaway first and lit,
+  counting down `AFTER_OPENING_S` (10 s), then the next course and this race again (endList over the
+  drive's courses). The D-pad moves the lit row and starts its count again, A takes it, B (or X or
+  Y, as `main.js` menuPad hands them) closes the list; it goes when the cab drives away or nobody is
+  at the wheel, as `main.js` raceEnd's `away` has it. Taken, or left to its count, the getaway starts
+  where the cab stands: a stranger from the street's people runs to the passenger's door, it opens
+  and shuts and they sit (`missions/hop-in.mjs`; a cab under way has them in at once), the card
+  ("Getaway driver", "Lose 4 black cars!") holds a standing cab whatever the pedals say, "Drive!",
+  and four black cars of the board's security, lent from the traffic in `chase/index.js`'s paint
+  with three amber light-bar boxes each, hunt the cab with rams, cut-ins, spike strips and grabs at
+  the bag ($100 each grab while the cab stands, "Caught!" when it is empty), as the game's own modules
+  run them in the core. The words in the middle of the picture slam in, stand and go on `missions/hud.js`
+  say's keyframes and curve ("Drive!", "Go, go, go!", "-$100", "Lost one!", how it ended); the box
+  holds the goal, the bag's bar and one sign a hunter; the passenger's lines and Bay FM's call are
+  the game's recordings (`voices/lines.mjs` lineId: the scene's `audio/voices`), spoken from the
+  passenger's seat; the chase's horns, tyres and bumps (`missions/chase/sounds.mjs`) are rendered by
+  the game's own cue player in an OfflineAudioContext (`tools/capture-chase-sounds.mjs`,
+  `Resources/ChaseSounds/`, the scene's `audio/chase`) and sound from the cab at the game's levels.
+  When it ends, sticky's run card: "Caught" or the loop's clock, "New best", three stars and the next
+  one to get, its rows, and Try again (caught: the getaway once more from right here), Race again
+  and Keep driving; the controller answers it as `menu-clean` has it (the focus on the first button,
+  the D-pad along them, A the focused one, B Keep driving, nothing taken for 600 ms after it shows
+  or after a press in that time), and the app's own Y and D-pad up (reset) are held back under the
+  list and the card. The core keeps the light bars, spike strips, flying bills, sparks and smoke as
+  `street-events/actors` makes them and hands them packed each tick (`getawayThings`); the app
+  draws them (`GetawayThingsView`: lit boxes and billboard puffs, moved between ticks), repaints the
+  hunters among the traffic cars (`TrafficCars.repaint`) and shows the list, card, box, words and run
+  card in the race overlay (`GetawayPanels.swift`). Not carried: the list's challenges and other
+  missions and the getaway's story line (`story.why`), the hop-in's picture, the wharf race's own list,
+  the mission card's buttons and holding X to leave it (no button on the pad), the game's SVG icons
+  (an SF Symbol car stands in) and the smoke's noise. `getaway.spec-node.mjs` holds the list, the
+  start, the hunt and the end to the game's modules on the drive's streets (one cab gets away, one
+  that stands is caught); kit `GetawayTests` replays the list, the stranger, the held card, the four
+  hunters, the grabs 3 s apart, Caught and Try again under JavaScriptCore (Node through the same
+  bridge: the list 191 ticks after the line, the card at 850, five grabs from 1259, the run card at
+  2079), and holds the pad, the words' curve and the things' unpacking.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -2092,7 +2131,8 @@ Only rendering, head tracking, comfort and native input live in Swift.
   ride with the guided cab: the pickup 100 to 140 m past the line on Marina Blvd, the drop on
   Marine Dr, the allowance at least the ride's 9 m/s, no put-back, paid in full on top of the
   $1,000, and only then over. (The finish screen's place, confetti and cheer are carried since Dec
-  31: see "The end of a race".) Not carried yet: the getaway, offerAgain's Race again key (the headset races again from its pause
+  31: see "The end of a race"; the getaway after it since Dec 31: see "The getaway after the opening
+  race".) Not carried yet: offerAgain's Race again key (the headset races again from its pause
   card), and the leaderboard's best time on the note (the board is not carried). The ride's 18 signals and
   its stop signs are in the slice's traffic record, as every street of the ride is in its graph.
   What the ride costs without a JIT (Dec 23, Node `--jitless`, profiled at four places of it):
@@ -5028,6 +5068,16 @@ The cloud cannot measure or judge these:
     gas should end that at once. With Reduce Motion on the place should simply stand and no confetti
     fly. Check the confetti's size and spread in both eyes, and that the cheer is not too loud
     beside the radio (its triumph peaks over full scale before the game's bus).
+101. **The getaway after the opening race** (Dec 31) has never been played on the headset. Race the
+    opening run to the line and let the place go by: the list should open at the top left with the
+    getaway lit and counting down from 10 s; D-pad down and up should move the lit row and start the
+    count again. Let it start: a stranger should run up to the passenger's door and get in, the card
+    should hold the cab, "Drive!" should slam in, and four black cars with amber light bars should come
+    after the cab with horns and screeching tyres sounding from them and the passenger shouting from the
+    seat beside you. Check that the light bars sit on the cars' roofs while they move (they are drawn
+    between ticks), that the smoke reads as soft puffs in both eyes, and that the words in the middle do
+    not crowd the view. Stand still until "Caught!": the run card should come with Try again focused;
+    for about half a second A should do nothing, then take it and start the getaway again.
 
 ## Street scenery from the running game
 
@@ -5342,9 +5392,9 @@ when it changes), the materials it recoloured and the pictures it made.
 
 Brought up to the web game of Dec 31 (main 9ba7b914), the headset does not carry yet: the race's
 roof rockets (X and Y fire, the hit lines, health and the missile warning), the Foschia Spider as
-the player's default car (the taxi is kept, as the drive is a cab's), the after-race field and
-rematch (`race-end/`: the getaway, the next race, this race again or a thing nearby; without that
-list the game's own path is the headset's, the finish note and the run over), being thrown from the
+the player's default car (the taxi is kept, as the drive is a cab's), the list after the
+Fisherman's Wharf race and the list's challenges and other missions (`race-end/`: the opening race's
+list and its getaway are carried), being thrown from the
 car in a hard crash (`bail/`, on foot: the headset keeps the rider seated, with no forced head
 motion), the cab's paint, glass, brightwork, rims and trim reflecting the street around it
 (`street-capture.js`, a live cube the game renders since Dec 30, `street-shine.js` `liveMirror`:
