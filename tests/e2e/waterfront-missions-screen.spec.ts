@@ -431,3 +431,44 @@ test("with a controller in hand each button of the result wears its own: A the b
   expect(await texts()).toEqual(["Retry"]);
   expect(errors).toEqual([]);
 });
+
+// (the box of Dax's chase stood where the row of controls has been since 2026-12-30: it lay on the row for the whole chase, seen by the robots after a lost race to the Marina, issue 947)
+test("on a computer the box of Dax's chase, the row of controls, a message, the radio's line, the hint of a button, the map and the speed cover nothing of each other", async ({ page }) => {
+  const errors = await open(page);
+  await page.evaluate(async () => {
+    const { chaseHud } = await import("/waterfront/race/story.js" as string), { createControlBar } = await import("/waterfront/control-hints/bar.js" as string);
+    const { createControlHints } = await import("/waterfront/control-hints/view.js" as string), w = window as any, parent = document.getElementById("race-count")?.parentElement ?? document.body;
+    w.__bar = createControlBar({ parent }); w.__hints = createControlHints({ parent, device: () => w.__held });
+    w.__chase = chaseHud(document, () => { w.__out = (w.__out ?? 0) + 1; }); document.body.append(w.__chase.box);
+    document.getElementById("notice")!.textContent = "Pick up on North Point Street";
+    document.getElementById("bayfm-line")!.textContent = "Bay FM. We're headed out to the waterfront. ".repeat(3);
+  });
+  for (const [width, height] of WINDOWS.filter(([w]) => w >= 900)) {
+    await page.setViewportSize({ width, height });
+    const wrong = await page.evaluate(() => {
+      const w = window as any, car = { x: 0, z: 0, speed: 27, yawRate: 0.9, grounded: true, sinceContact: 999 }, wrong: string[] = []; // (at full lock at 60 mph: "Hold RB to drift")
+      const all = ["#control-bar", "#race-chase", "#notice", "#bayfm-line", "#control-hint", "#meter", "#map"];
+      for (const device of ["pad", "keys"]) for (const [words, button] of [["Run! Make Fort Point and the $1,000 is forgotten", ""], ["Lose Dax · 1,250 ft back · 1:44", "Pull over"], ["Catch Dax · 1,250 ft ahead · 1:44", "Let him go"]]) for (const now of [0, 1, 2, 3, 4, 5, 6, 7]) {
+        const line = Boolean(now & 1), hint = Boolean(now & 2), radio = Boolean(now & 4), at = `${device}, "${words}"${line ? ", a message" : ""}${hint ? ", a hint" : ""}${radio ? ", the radio" : ""}`;
+        w.__held = device; w.__hints.hide(); if (hint) w.__hints.update({ driving: true, dt: 1, car, steer: 1, throttle: 1, brake: 0, drifting: false });
+        w.__bar.update({ show: true }, device, w.__hints.info().kind);
+        document.getElementById("notice")!.hidden = !line; document.getElementById("bayfm-line")!.hidden = !radio;
+        w.__chase.box.hidden = false; w.__chase.text.textContent = words; w.__chase.out.textContent = button; w.__chase.out.hidden = !button;
+        const boxes = all.map((q) => ({ q, node: document.querySelector(q)! })).filter(({ node }) => node?.checkVisibility()).map(({ q, node }) => ({ q, b: node.getBoundingClientRect() }));
+        // (with the radio's words the hint waits: its button is lit in the row)
+        if (boxes.length !== 4 + Number(line) + Number(hint && !radio) + Number(radio)) wrong.push(`${at}: there are ${boxes.map((k) => k.q).join(" ")}`);
+        if (hint !== Boolean(document.querySelector("#control-bar .cb-chip.hot"))) wrong.push(`${at}: the button of the hint is ${hint ? "not " : ""}lit`);
+        boxes.forEach(({ q, b }, i) => {
+          // (a long line of the radio reaches the small map in a window of 960, also without the chase)
+          for (const { q: other, b: c } of boxes.slice(i + 1)) if (b.left < c.right - 1 && c.left < b.right - 1 && b.top < c.bottom - 1 && c.top < b.bottom - 1 && !(innerWidth < 1000 && q === "#bayfm-line" && other === "#map")) wrong.push(`${at}: ${other} on ${q}`);
+          if (b.left < 0 || b.right > innerWidth || b.top < innerHeight * 0.4 || b.bottom > innerHeight) wrong.push(`${at}: ${q} at ${[b.left, b.top, b.right, b.bottom].map(Math.round).join(" ")}`);
+        });
+      }
+      return wrong;
+    });
+    expect(wrong, `${width} x ${height}`).toEqual([]);
+    await page.locator("#race-chase-out").click();
+  }
+  expect(await page.evaluate(() => (window as any).__out), "the button of the box answers in each window").toBe(WINDOWS.filter(([w]) => w >= 900).length);
+  expect(errors).toEqual([]);
+});

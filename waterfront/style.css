@@ -799,6 +799,12 @@ body:has(#race-end-choice) :is(#race-next, #race-rematch, #mission-offer, #stick
   padding: 8px 14px 10px; border-radius: 10px; border-bottom: 3px solid #d4127a;
   background: rgb(18 10 16 / .82); color: #ffe9f4; font: 600 15px/1.3 system-ui, sans-serif; text-align: center; pointer-events: auto;
 }
+/* What comes at the bottom in the middle during the chase stands over the box: it covered the messages. */
+@media (pointer: fine) {
+  body:has(#race-chase:not([hidden])) :is(#notice, #bayfm-line, #act-prompt, #move-prompt, #act-hint, #control-hint) { margin-bottom: 96px; }
+  /* (with the radio's words too a hint would stand in the middle of the road: its button lights up in the row of controls all the same) */
+  body:has(#race-chase:not([hidden])):has(#bayfm-line:not([hidden])) #control-hint { display: none; }
+}
 #race-chase .bar { height: 6px; margin-top: 6px; border-radius: 3px; overflow: hidden; background: rgb(255 255 255 / .18); }
 #race-chase .bar div { width: 0; height: 100%; background: #ff4fa8; }
 #race-chase-out {

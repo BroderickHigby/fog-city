@@ -1,6 +1,6 @@
 // The controls row's DOM side (bar.mjs says which buttons). One row of chips, "[RB] Drift", at the bottom of the screen in the middle,
 // between the map (bottom left) and the speed and the trainer's card (bottom right). The notice line, the Bay FM caption, the
-// prompts and the drift hint move up over it while it shows (body.control-bar-on). The gun's own line (#gun-hint,
+// prompts, the drift hint and the box of Dax's chase move up over it while it shows (body.control-bar-on). The gun's own line (#gun-hint,
 // robot-uprising/hud.js: "Pull a gun", "Reload") is moved into the row, at its end. A chip whose hint shows (control-hints:
 // "Hold RB to drift") lights up. Written only when something in it changes: the frame-cost check counts every write.
 import { barChips, gunLineWaits } from './bar.mjs';
@@ -36,6 +36,8 @@ body.control-bar-on:has(#bayfm-line:not([hidden])) #act-prompt{bottom:224px}
 body.control-bar-on:has(#bayfm-line:not([hidden])) #act-hint{bottom:272px}
 body.control-bar-on #control-hint{bottom:114px}
 body.control-bar-on:has(#bayfm-line:not([hidden])) #control-hint{bottom:268px}
+/* (the box of Dax's chase, race/story.js. On a touch screen it stands at the top right: style.css) */
+@media (pointer:fine){body.control-bar-on #race-chase{bottom:76px}}
 `;
 
 export function createControlBar({ parent = globalThis.document?.body } = {}) {
