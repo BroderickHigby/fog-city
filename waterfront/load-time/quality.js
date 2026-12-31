@@ -55,12 +55,19 @@ const chip = (search) => { if (!names.has(search)) names.set(search, gpuName(sea
  *   Apple M1..M9 (no Pro, Max or Ultra: a MacBook Air, a base MacBook Pro or iMac)  -> medium
  *   "Apple GPU" (Safari hides the chip) with 8 cores or fewer                       -> medium
  *   Intel, Mali, Adreno, PowerVR, software renderers                                -> low
+ *   the graphics that AMD builds into its processors: 680M, 780M, 880M, 890M        -> medium, the smaller ones -> low
  *   anything else (Pro/Max/Ultra, desktop GPUs) or unknown                          -> high
  */
 export function gpuClassLevel(gpu, cores = 0) {
   const g = String(gpu ?? '');
   if (!g) return 'high';
-  if (/swiftshader|llvmpipe|software|intel|mali|adreno|powervr/i.test(g)) return 'low';
+  if (/swiftshader|llvmpipe|software|basic render|intel|mali|adreno|powervr/i.test(g)) return 'low';
+  // ("Radeon(TM) Graphics", "Radeon RX Vega 10 Graphics", "Radeon 780M": a laptop's, without memory of its own. "Radeon RX 480 Graphics" is a card.
+  // Firefox says "Radeon HD 3200 Graphics" for the first of them. Linux adds the maker's own name of the chip, or has only that: navi and polaris
+  // are cards, vangogh is the Steam Deck.)
+  if (/\b(navi|polaris)\d/i.test(g)) return 'high';
+  if (/radeon(\(tm\))? ([68][89]|78)0m/i.test(g)) return 'medium';
+  if (/radeon(\(tm\))? ((rx )?vega \d+ |r\d |hd \d{4} )?graphics|radeon(\(tm\))? \d{3}m|\b(raven2?|renoir|stoney|carrizo|vangogh)\b/i.test(g)) return 'low';
   if (/apple m\d+(?!\s*(pro|max|ultra))\b/i.test(g)) return 'medium';
   if (/apple gpu/i.test(g)) return cores && cores <= 8 ? 'medium' : 'high';
   return 'high';
