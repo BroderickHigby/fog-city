@@ -39,53 +39,7 @@ permissions:
 
 jobs:
   menu:
-    name: touch-menu-more
-    if: ${{ true }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    env: { WATERFRONT_PROFILE: ci-swiftshader }
-    steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v5
-      - uses: actions/setup-node@v5
-        with: { node-version: 22, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
-      - run: bash .github/scripts/playwright-install.sh install --with-deps chromium
-        env: { PLAYWRIGHT_TRY_SECONDS: "300" }
-      - run: curl -s https://fogcity.fun/release.json | head -c 400
-      - run: |
-          mkdir -p "$RUNNER_TEMP/out"
-          set -o pipefail
-          node scripts/qa/waterfront/playthrough/run.mjs --url https://fogcity.fun/ --seed 1 --workers 1 --out "$RUNNER_TEMP/out" --scenario touch-menu-more 2>&1 | cut -c1-3000
-      - if: always()
-        run: |
-          sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
-          for f in $(find "$RUNNER_TEMP/out" -name '*.jpg' -o -name '*.png' | sort | head -40); do convert "$f" -resize 800x -quality 60 /tmp/p.jpg && echo "PICTURE $(basename "$f") $(base64 -w0 /tmp/p.jpg)"; done
-  district:
-    name: touch-district-name
-    if: ${{ true }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    env: { WATERFRONT_PROFILE: ci-swiftshader }
-    steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v5
-      - uses: actions/setup-node@v5
-        with: { node-version: 22, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
-      - run: bash .github/scripts/playwright-install.sh install --with-deps chromium
-        env: { PLAYWRIGHT_TRY_SECONDS: "300" }
-      - run: curl -s https://fogcity.fun/release.json | head -c 400
-      - run: |
-          mkdir -p "$RUNNER_TEMP/out"
-          set -o pipefail
-          node scripts/qa/waterfront/playthrough/run.mjs --url https://fogcity.fun/ --seed 1 --workers 1 --out "$RUNNER_TEMP/out" --scenario touch-district-name 2>&1 | cut -c1-3000
-      - if: always()
-        run: |
-          sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
-          for f in $(find "$RUNNER_TEMP/out" -name '*.jpg' -o -name '*.png' | sort | head -40); do convert "$f" -resize 800x -quality 60 /tmp/p.jpg && echo "PICTURE $(basename "$f") $(base64 -w0 /tmp/p.jpg)"; done
-  bikerace:
-    name: bike-fall-race
+    name: trainer-ride
     if: ${{ true }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -102,7 +56,53 @@ jobs:
       - run: |
           mkdir -p "$RUNNER_TEMP/out"
           set -o pipefail
-          node scripts/qa/waterfront/playthrough/run.mjs --url https://fogcity.fun/ --seed 1 --workers 1 --out "$RUNNER_TEMP/out" --scenario bike-fall-race 2>&1 | cut -c1-3000
+          node scripts/qa/waterfront/playthrough/run.mjs --url https://fogcity.fun/ --seed 1 --workers 1 --out "$RUNNER_TEMP/out" --scenario trainer-ride 2>&1 | cut -c1-3000
+      - if: always()
+        run: |
+          sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
+          for f in $(find "$RUNNER_TEMP/out" -name '*.jpg' -o -name '*.png' | sort | head -40); do convert "$f" -resize 800x -quality 60 /tmp/p.jpg && echo "PICTURE $(basename "$f") $(base64 -w0 /tmp/p.jpg)"; done
+  district:
+    name: race-after-opening
+    if: ${{ true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env: { WATERFRONT_PROFILE: ci-swiftshader, PT_WINDOW: 1280x720 }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: bash .github/scripts/playwright-install.sh install --with-deps chromium
+        env: { PLAYWRIGHT_TRY_SECONDS: "300" }
+      - run: curl -s https://fogcity.fun/release.json | head -c 400
+      - run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          set -o pipefail
+          node scripts/qa/waterfront/playthrough/run.mjs --url https://fogcity.fun/ --seed 1 --workers 1 --out "$RUNNER_TEMP/out" --scenario race-after-opening 2>&1 | cut -c1-3000
+      - if: always()
+        run: |
+          sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
+          for f in $(find "$RUNNER_TEMP/out" -name '*.jpg' -o -name '*.png' | sort | head -40); do convert "$f" -resize 800x -quality 60 /tmp/p.jpg && echo "PICTURE $(basename "$f") $(base64 -w0 /tmp/p.jpg)"; done
+  bikerace:
+    name: race-pad
+    if: ${{ true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env: { WATERFRONT_PROFILE: ci-swiftshader, PT_WINDOW: 1280x720 }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: bash .github/scripts/playwright-install.sh install --with-deps chromium
+        env: { PLAYWRIGHT_TRY_SECONDS: "300" }
+      - run: curl -s https://fogcity.fun/release.json | head -c 400
+      - run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          set -o pipefail
+          node scripts/qa/waterfront/playthrough/run.mjs --url https://fogcity.fun/ --seed 1 --workers 1 --out "$RUNNER_TEMP/out" --scenario race-pad 2>&1 | cut -c1-3000
       - if: always()
         run: |
           sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
