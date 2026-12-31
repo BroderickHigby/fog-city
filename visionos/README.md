@@ -1982,7 +1982,10 @@ Only rendering, head tracking, comfort and native input live in Swift.
   walker over by the Ferry Building and a run club runner over on the Green, the bundle telling
   it as the module does; the kit's `NearFallsTests` poses the bones and skinned vertices where
   the game's tumble left the game's body at each phase of a fall (`reference-near-bodies.json`
-  `falls`).
+  `falls`). The lagoon walk's walkers by the wharf are among the crowd's guests and fall the same
+  way: `lagoon-falls.spec-node.mjs` has one knocked over beside the parked cab, and they stagger,
+  fly, lie, get up, laugh or shake a fist at it and walk on along the walk, drawn in the tumble as
+  the game's own body on every tick.
 - **Shoppers' canvas totes** (CORE_VERSION 85). In the web game every third walker on the Ferry
   Building's plaza, one in thirteen on the wharf and by the Ferry Building, a third of the
   ferry's shoppers, a quarter of the lagoon walkers and West Bluff's shop visitor carry a canvas
@@ -2000,9 +2003,30 @@ Only rendering, head tracking, comfort and native input live in Swift.
   within 8 micrometres: the float32 the game keeps its bags in), the carriers to `view.js`'s, the stand-ins' to the game bodies', and has the
   cab knock a carrier over: no bag while they tumble, their bag again once up; the kit's
   `NearTotesTests` hangs it where the game hung it on the reference cruise
-  (`reference-near-bodies.json` `totes`). The bag follows the arms as the port poses them: the
-  game's cheering, filming and fist-shaking arms are not carried (`gestures.mjs`), so one who
-  cheers with a tote holds it low where the game raises it.
+  (`reference-near-bodies.json` `totes`). The bag follows the arms as the port poses them,
+  raised ones included (below).
+- **People cheering and filming the cab as it speeds past** (CORE_VERSION 86). In the web game
+  a car going by fast (over 14 m/s, within 13 m) makes some of the people near the street react:
+  some cheer with a hop and their arms up, waving, some hold up a phone in both hands to film it;
+  and one the car knocked over shakes a fist at it, throws up both hands or laughs once they are
+  up (`thrills.mjs`, `tumble.mjs`). Near the camera `view.js` lays the arms over each body's clips
+  after the head's glance (`gestures.mjs`: each upper arm, then forearm, turned toward the
+  gesture's way in the body's frame by how far up the arms are) and draws the phone between the
+  filming hands, its screen lit toward its owner. The headset's people kept their arms down. Now
+  the core lays the game's own `gestures.mjs` over its bodies as `view.js` does and hands over
+  each gesture (`nearGestures`: who, which, how far up, the view's clock and the person's
+  offset), the app raises the arms over its bones from it (`GesturePose.swift`, following
+  `tools/near-pose.mjs` `nearGesture`, three.js's own `slerp` included) before a tumble and the
+  tote, and holds up the game's own phone (`phone.fcm`, made by running `view.js`'s own line).
+  `near-gestures.spec-node.mjs` drives past the people at 20 m/s from the Ferry Building, then
+  stops and knocks six over: 4,113 raised pairs of arms on 55 people, all five gestures (2,350
+  cheering, 1,370 filming with 1,314 phones, 258 throwing up their hands, 129 laughing, 6 shaking
+  a fist), the arms within 0.1 micrometre of the game's own on the game's own bodies, the phone
+  the same and a carrier's tote following the raised hand as the game's does; the core's
+  gestures are `view.js`'s choice, the stand-ins' the game bodies', the bundle the module, and at
+  the people's own cruise (13.41 m/s) nobody's arms go up. The kit's `NearGesturesTests` raises
+  the arms and holds the phone where the game's own did on the reference drive
+  (`reference-near-bodies.json` `gestures`).
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -5265,6 +5289,13 @@ The cloud cannot measure or judge these:
     hand, its straps in the fingers, swinging beside the thigh without passing through it. Say
     whether a bag floats off the hand, cuts into a leg or flickers, and whether its five colours
     read as canvas in the plaza's light.
+108. **People cheering and filming the cab** (Dec 31) have never been seen on the headset. From
+    the Ferry Building, drive past the people on the Embarcadero's pavement at over 31 mph (the
+    opening race does): some should raise both arms and wave, some hold up a phone in both
+    hands, its screen glowing toward them. Then knock a walker over at a jog: once up they should
+    shake a fist, throw up their hands or laugh. Say whether an arm passes through the head or
+    body, a hand misses the phone, or the arms snap up instead of rising, and whether the phone's
+    screen reads as lit in daylight.
 
 ## Street scenery from the running game
 
@@ -5601,8 +5632,7 @@ a car's rollover drawn, the camera-led traffic viewer, the newer tile
 corrections in `city.js`, the voices' direct plan for a cone, a splash or a landing, the cable car
 track's painted band at high quality (`track.mjs` `trackBand`: drawn as the game's plain strips of
 its low quality), the cable car's riders on the nearest car,
-the lagoon walkers
-knocked over (`tumble.mjs`), West Bluff's shop door drawn swinging (the
+West Bluff's shop door drawn swinging (the
 scenery shows it shut; the leaf's circles do swing, and its visitor walks), the Marina run club's
 green visitors, the playground's jumps from the ramp trucks (the Old Mason
 truck's deck is ridden and its chassis met since Dec 31; the East Beach truck stands past the slice), the relics' beams,
