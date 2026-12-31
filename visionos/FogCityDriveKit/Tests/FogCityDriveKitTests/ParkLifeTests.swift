@@ -139,7 +139,8 @@ final class ParkLifeTests: XCTestCase {
         let (scene, shapes, file) = try props()
         XCTAssertEqual(scene.source, "waterfront/park-life/props.js")
         XCTAssertEqual(scene.part, 14)
-        XCTAssertEqual(scene.kinds.count, 49)
+        // (52 since Dec 30: park-life's small props, the taco among them)
+        XCTAssertEqual(scene.kinds.count, 52)
         XCTAssertEqual(Array(scene.kinds.suffix(3)), ["bubble", "board", "string"])
         XCTAssertEqual(shapes.shapes.map(\.name), scene.kinds)
         let first = scene.firstMaterial, materials = file.header.materials
@@ -268,7 +269,7 @@ final class ParkLifeTests: XCTestCase {
         XCTAssertEqual(info.part, 12)
         XCTAssertTrue(info.groups.isEmpty)
         XCTAssertTrue(core.parkLifePoses().isEmpty)
-        XCTAssertEqual(info.props?.count, 49)
+        XCTAssertEqual(info.props?.count, 52)
         XCTAssertEqual(info.prop, 14)
         XCTAssertTrue(core.parkPropPoses().isEmpty)
         let loop = DriveLoop(core: core, slice: try SliceData.load(Paths.slice), eye: SIMD3(-0.37, 1.155, 0.855), plan: .cruise)
