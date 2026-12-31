@@ -1734,6 +1734,23 @@ Only rendering, head tracking, comfort and native input live in Swift.
   other changes of these commits reach the headset through the game's own modules (a crashed rival
   that hardly moves is put back after 4 s, a joint dragged into a bank lies on it) or are not the
   drive's (the race's after-list buttons, clips, the graphics' recovery, the Foschia's carbon).
+- **A struck bin's trash** (CORE_VERSION 74). A litter bin the cab strikes spills what is in it,
+  as the game's knocks throw it since Dec 25 (`knockables/knocks.mjs` `SPILL`: a tied bag, three
+  paper cups, two balls of crumpled paper and a takeout box, each a loose body of the knocks that
+  flies on with the bin and comes down where the bin's floor is), and the game keeps at most 56
+  pieces about at once, clearing the oldest for a new bin's. The core runs those same knocks and
+  tells the app each piece by its number ("spill" events) as it comes loose, on each tick it
+  moves and once as it comes to rest, as `knockables/spill-view.js` draws it (`knockedMatrix`), and
+  tells the pieces the knocks clear away (`hide`); the app draws each in the view's own shapes and
+  looks, taken off the meshes the view builds (`bin-spill.fcm`, 320 triangles in four shapes; the
+  pieces take shade and cast none), and clears them at a new drive (`SpillView`, the kit's
+  `SpillPieces`). `spill.spec-node.mjs` holds the pieces to the game's own view of the same knocks
+  on every tick: a bin struck at 17 m/s spills seven pieces that fly 30 to 48 m and lie still 4.7 s
+  later, and nine bins in a row (63 pieces) leave 56 about. Two things the game's view does today
+  the headset does not: it makes its meshes the first time a bin spills with room for 56 pieces
+  and that count, so for the first bin of a drive it draws 56 of each shape at the world's origin
+  (under the Ferry Building) and none of the pieces until the knocks change again; and it keeps a
+  piece that stops at the pose of the tick before. The headset draws each piece where its body lies.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -5204,8 +5221,8 @@ motion), the cab's paint, glass, brightwork, rims and trim reflecting the street
 RealityKit lights them from the sky's image only), the body's soft shade where less sky reaches it
 (`car-finish/body-shade.js`: a shade per vertex worked out in the page, read by a shader patch
 that RealityKit's materials cannot take),
-the daily shift's stake with Dax, the wharf's west street stalls, a knocked bin's spill and
-a stall's loose parts, a car's rollover drawn, the camera-led traffic viewer, the newer tile
+the daily shift's stake with Dax, the wharf's west street stalls, a stall's loose parts,
+a car's rollover drawn, the camera-led traffic viewer, the newer tile
 corrections in `city.js`, the voices' direct plan for a cone, a splash or a landing, the cable car
 track's painted band at high quality (`track.mjs` `trackBand`: drawn as the game's plain strips of
 its low quality), the cable car's riders on the nearest car,

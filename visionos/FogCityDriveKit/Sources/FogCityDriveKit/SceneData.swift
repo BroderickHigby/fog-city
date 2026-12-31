@@ -907,6 +907,17 @@ public struct SceneManifest: Decodable {
         public var count: Int
         public var triangles: Int
     }
+    /// The trash a struck litter bin spills (export-scene.mjs exportSpill: waterfront/knockables/
+    /// spill-view.js's own shapes and looks), a node of `file` for each of `kinds`, standing on its
+    /// base. Where each piece lies is the drive's ("spill" events, SpillPieces). The game keeps at
+    /// most `most` pieces about at once.
+    public struct Spill: Decodable {
+        public var file: String
+        public var source: String
+        public var kinds: [String]
+        public var most: Int
+        public var triangles: [Int]
+    }
     /// The Marina run club's things (export-scene.mjs exportRunClub: waterfront/marina-trail/run-club.js
     /// and the coffee truck's model), each a node of `file` about its own base, already turned as it
     /// stands. `things` stand at their places until the drive's "knock" events for their keys say where
@@ -1442,6 +1453,7 @@ public struct SceneManifest: Decodable {
     public var traffic: Traffic?
     public var people: People?
     public var cones: Cones?
+    public var spill: Spill?
     public var race: Race?
     public var format: String
     public var formatVersion: Int

@@ -140,6 +140,8 @@ import { readSkin } from './fcskin.mjs';
 import { NEAR_VIEW } from '../core/near-bodies.mjs';
 import { gameBoarding, BOARDING_FILE, BOARDING_SOURCE } from './game-boarding.mjs';
 import { BOARDING_ROW, BOARDING_JOINT, BOARDING_MODES } from '../core/boarding.mjs';
+import { SPILL } from '../../waterfront/knockables/knocks.mjs';
+import { createSpillView } from '../../waterfront/knockables/spill-view.js';
 
 const root = new URL('../../', import.meta.url);
 export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene/${id}/`, root);
@@ -2428,6 +2430,33 @@ function exportTags(def, art, FIELD_VIEW) {
   };
 }
 
+/** Where knockables/spill-view.js comes from, and the file the trash's shapes go in. */
+export const SPILL_SOURCE = 'waterfront/knockables/spill-view.js', SPILL_FILE = 'bin-spill.fcm';
+/**
+ * The trash a struck litter bin spills (knocks.mjs SPILL: a tied bag, paper cups, crumpled paper and a takeout box),
+ * as the game draws it: its own view (knockables/spill-view.js) made with a stand-in scene and drawn once from
+ * stand-in knocks with one piece of each kind, so each kind's shape (crumpled as the view crumples it) and look are
+ * taken off the meshes it builds, a node a kind standing on its base as the view's instances do. Where each piece
+ * lies is the drive's ('spill' events); the game's pieces take shadow and cast none.
+ */
+export function exportSpill() {
+  const meshes = [];
+  const one = { x: 0, y: 0, z: 0, q: [0, 0, 0, 1], cy: 0, rest: true };
+  createSpillView({ add: (mesh) => meshes.push(mesh) }, { changes: () => 1, moving: () => false, spilled: (fn) => { for (const kind of SPILL.kinds) fn(kind, one); } }).update();
+  const kinds = [...new Set(SPILL.kinds)];
+  if (meshes.map((m) => m.name).join() !== kinds.join()) throw new Error(`${SPILL_SOURCE}: made ${meshes.map((m) => m.name).join(', ')}, not a mesh for each of ${kinds.join(', ')}`);
+  const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  // (three keeps a material's colour linear: the view's hex, as the game's renderer lights it)
+  const materials = meshes.map((m) => plainMaterial(m.name, [m.material.color.r, m.material.color.g, m.material.color.b].map((v) => round(v, 5)),
+    { roughness: m.material.roughness, metallic: m.material.metalness }));
+  const nodes = meshes.map((m, i) => ({ name: m.name, parent: -1, matrix: flat, extras: null, parts: [geometryPart(m.geometry, i)] }));
+  const triangles = nodes.map((n) => n.parts[0].indices.length / 3);
+  return {
+    file: writeFCMesh({ images: [], materials, nodes, meta: { kind: 'spill', source: SPILL_SOURCE } }),
+    view: { file: SPILL_FILE, source: SPILL_SOURCE, kinds, most: SPILL.most, triangles },
+  };
+}
+
 /**
  * A taxi shift's stop, as the game draws it (waterfront/markers.js, a page file that needs only
  * three.js, made here as main.js makes it, with its stand-in rider): the band, the pool of light,
@@ -4621,6 +4650,9 @@ export async function exportScene(id = 'embarcadero') {
     file: 'traffic-cone.fcm', source: CONE_MODEL, count: CONES.at.length,
     triangles: coneModel.nodes.reduce((sum, n) => sum + n.parts.reduce((t, q) => t + q.indices.length / 3, 0), 0),
   };
+  // The trash a struck bin spills (knockables/spill-view.js): where each piece lies is the drive's ('spill' events)
+  const spill = exportSpill();
+  files.set(spill.view.file, spill.file);
   // The Marina run club's truck, boards, towel and bottles (run-club.js): where each stands or lies is the drive's ('knock' events)
   const runClub = await exportRunClub(slice);
   files.set(runClub.view.file, runClub.file);
@@ -4728,6 +4760,7 @@ export async function exportScene(id = 'embarcadero') {
     airTaxis: airTaxis.view,
     ...(publicArt ? { publicArt: publicArt.view } : {}),
     cones,
+    spill: spill.view,
     runClub: runClub.view,
     fare: fareMarks.view,
     ...(playground ? { playground: playground.view } : {}),

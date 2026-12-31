@@ -371,7 +371,9 @@ public struct DriveEvent: Decodable, Equatable {
     /// last with `rest`): where its base is drawn in the game's metres (x, y, z: waterfront/knockables/
     /// pose.js knockedMatrix, the base about the body's centre of mass), its turn `q` (x, y, z, w) past
     /// the turn its drawing already stands at, and whether it has come to rest. A "cone" event's `tilt`
-    /// is how far it has tipped, radians, about the level axis (nx, nz).
+    /// is how far it has tipped, radians, about the level axis (nx, nz). A "spill" event is a piece
+    /// of the trash a struck litter bin spilled (SpillPieces): its number in `index`, its `kind`, and
+    /// x, y, z, q and rest as a "knock" event's; or, with `hide`, the numbers of pieces cleared away.
     public var y: Double?
     public var tilt: Double?
     public var q: [Double]?

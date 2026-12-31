@@ -158,6 +158,77 @@ final class FurnishingsTests: XCTestCase {
         XCTAssertEqual(down, 1)
     }
 
+    /// A struck bin spills its trash (the game's knocks.mjs SPILL, drawn by knockables/spill-view.js):
+    /// seven pieces come out with the blow, each told by its number on every tick it moves and once as
+    /// it lies still, and SpillPieces keeps where each lies. Node's numbers through the same bridge
+    /// calls: visionos/tests/spill.spec-node.mjs holds the pieces to the game's own view of its knocks.
+    func testAStruckBinSpillsItsTrash() throws {
+        let core = try makeCore()
+        let street = Street(core)
+        XCTAssertEqual(core.furnish(scenery: street.record(bins: [12])), 1)
+        _ = core.takeEvents()
+        func run() -> [(tick: Int, event: DriveEvent)] {
+            var lines: [(tick: Int, event: DriveEvent)] = []
+            for tick in 0..<500 {
+                core.step(.raw(throttle: 1, steer: 0, handbrake: 0, kickdown: false))
+                for event in core.takeEvents() where event.type == "spill" { lines.append((tick, event)) }
+            }
+            return lines
+        }
+        let lines = run()
+        let firstTick = try XCTUnwrap(lines.first?.tick), lastTick = try XCTUnwrap(lines.last?.tick)
+        print("spill: the bin's trash came out on tick \(firstTick), \(lines.count) piece lines until tick \(lastTick) (Node: 64, 1,580, 347)")
+        XCTAssertEqual(firstTick, 64, "with the blow that throws the bin")
+        let out = lines.filter { $0.tick == firstTick }.map(\.event)
+        XCTAssertEqual(out.compactMap(\.index), Array(0..<7))
+        XCTAssertEqual(out.compactMap(\.kind), ["spill-bag", "spill-cup", "spill-paper", "spill-box", "spill-cup", "spill-paper", "spill-cup"], "the game's SPILL kinds, in order")
+        XCTAssertTrue((1500...1660).contains(lines.count), "\(lines.count) lines (Node: 1,580)")
+        XCTAssertTrue((330...365).contains(lastTick), "the last piece stops on tick \(lastTick) (Node: 347)")
+        XCTAssertTrue(lines.allSatisfy { $0.event.hide == nil }, "one bin's seven are far under the game's most")
+        let first = try XCTUnwrap(out.first)
+        XCTAssertEqual(first.x ?? 0, 75.13794351814968, accuracy: 1e-6)
+        XCTAssertEqual(first.y ?? 0, 3.5725839984998613, accuracy: 1e-6)
+        XCTAssertEqual(first.z ?? 0, 141.0335913064109, accuracy: 1e-6)
+        let q0 = try XCTUnwrap(first.q)
+        XCTAssertEqual(q0[1], 0.16129644009140812, accuracy: 1e-9, "the bag's own turn as it leaves the bin")
+        XCTAssertEqual(q0[3], 0.986906002825922, accuracy: 1e-9)
+
+        var pieces = SpillPieces()
+        var placed = 0
+        for line in lines {
+            let changes = pieces.take([line.event])
+            placed += changes.placed.count
+        }
+        XCTAssertEqual(placed, lines.count, "each line places its piece")
+        XCTAssertEqual(pieces.pieces.count, 7)
+        XCTAssertTrue(pieces.pieces.values.allSatisfy(\.rest), "and every piece lies still")
+        let bx = street.x + street.fx * 12, bz = street.z + street.fz * 12
+        // (Node: each piece lies 29.5 to 48.1 m on, thrown with the bin)
+        for (index, piece) in pieces.pieces {
+            let off: Double = ((piece.x - bx) * (piece.x - bx) + (piece.z - bz) * (piece.z - bz)).squareRoot()
+            XCTAssertTrue((27.0...51.0).contains(off), "piece \(index) lies \(off) m off")
+            let m = piece.matrix
+            XCTAssertEqual(Double(m.columns.3.x), piece.x, accuracy: 0.01)
+            XCTAssertEqual(Double(m.columns.3.z), piece.z, accuracy: 0.01)
+        }
+        // a piece the knocks clear away goes
+        var gone = DriveEvent(type: "spill")
+        gone.hide = [3]
+        let cleared = pieces.take([gone])
+        XCTAssertEqual(cleared, SpillPieces.Changes(placed: [], hidden: [3]))
+        XCTAssertNil(pieces.pieces[3])
+        let twice = pieces.take([gone])
+        XCTAssertEqual(twice, SpillPieces.Changes(), "once")
+
+        // a new drive: the bin stands full again, and spills the same way
+        core.reset()
+        _ = core.takeEvents()
+        let again = run()
+        XCTAssertEqual(again.count, lines.count)
+        XCTAssertEqual(again.first?.tick, firstTick)
+        XCTAssertEqual(again.first?.event.x ?? 0, first.x ?? 0, accuracy: 1e-12)
+    }
+
     /// Creeping into a lamp post 10 m ahead (under the 6 m/s a lamp breaks at) stops the cab
     /// against it: the post is a solid thing 0.16 m round.
     func testALampPostStopsASlowCab() throws {

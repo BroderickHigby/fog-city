@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "ad8277c8190c70f4"
  },
- "sceneVersion": "d33569858b00e252",
+ "sceneVersion": "edd020bca753e34a",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -46204,6 +46204,23 @@
   "count": 3,
   "triangles": 346
  },
+ "spill": {
+  "file": "bin-spill.fcm",
+  "source": "waterfront/knockables/spill-view.js",
+  "kinds": [
+   "spill-bag",
+   "spill-cup",
+   "spill-paper",
+   "spill-box"
+  ],
+  "most": 56,
+  "triangles": [
+   180,
+   48,
+   80,
+   12
+  ]
+ },
  "runClub": {
   "file": "run-club.fcm",
   "source": "waterfront/marina-trail/run-club.js (buildProps), public/models/props/coffee-truck.glb",
@@ -52135,6 +52152,7 @@
   "audio/contact/grind-knock-2.wav": "c2c7514036f6f1bb03071e33596645f44e3f5eebb1fa8d644a6961a79fad015e",
   "audio/contact/grind-knock-3.wav": "2a486608f4cb7e7a4e97a42f354ce69e2f2db95c21158a21ddce7c12e3821639",
   "traffic-cone.fcm": "b39310176e55b24babbbaf522d01f65e88ecb523aa33fe05032d1427543aa621",
+  "bin-spill.fcm": "3b69214d22b537cf0228e1f3bf9da547ac17b994748d63074ffef1a031aef13b",
   "run-club.fcm": "1c5062d0dfdb789d54201e14bc350bfb28c2ce0f6e8054429672f817e67cbdca",
   "fare-marks.fcm": "5682797d502fa453a26ce26666d0a59c5ca4c12c9e005e534c35b4211158502a",
   "playground.fcm": "f6c81d031b3ba3f5b0eb5a72bb763fb796963bcd1e047860fbd8638895d11a35",

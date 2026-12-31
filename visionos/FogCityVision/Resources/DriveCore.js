@@ -166023,7 +166023,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 73;
+	var CORE_VERSION = 74;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -167015,6 +167015,8 @@ var FogCityDriveCore = (function(exports) {
 			people: knockPeople
 		});
 		const flung = /* @__PURE__ */ new Map(), knockYaw = /* @__PURE__ */ new Map();
+		const spilt = /* @__PURE__ */ new Map();
+		let spillMade = 0, spillChanges = -1, spillAwake = false;
 		const jefferson = harness ? null : context?.jefferson !== void 0 ? context.jefferson : context?.roads ? null : slice.placeContacts ? createJefferson((x, z) => meshGroundHeight(world, x, z)) : null;
 		knocks.add({ near(point, reach) {
 			const out = [];
@@ -168487,6 +168489,59 @@ var FogCityDriveCore = (function(exports) {
 				});
 				flung.set(key, Boolean(pose.rest));
 			}
+			tellSpill();
+		}
+		/**
+		* The trash a struck litter bin spills (knocks.mjs SPILL: a tied bag, cups, crumpled paper and a takeout box,
+		* its pieces loose bodies of the game's knocks), as knockables/spill-view.js draws it: each piece at
+		* knockedMatrix(body), its model standing on its base with no turn of its own. The view looks again when the
+		* knocks change and while anything moves; so does this, and once more as the last moving piece stops (the view
+		* keeps the pose of the tick before; the headset has each where its body lies). A piece is told ("spill": its
+		* number, kind, base x, y, z and turn q) as it comes loose, each tick it moves and once as it comes to rest. The
+		* knocks keep SPILL.most pieces about at once, clearing the oldest for a new bin's: those are told gone (`hide`,
+		* their numbers).
+		*/
+		function tellSpill() {
+			if (knocks.changes() === spillChanges && !spillAwake && !(spilt.size && knocks.moving())) return;
+			spillChanges = knocks.changes();
+			spillAwake = false;
+			const live = /* @__PURE__ */ new Set();
+			knocks.spilled((kind, body) => {
+				live.add(body);
+				let seen = spilt.get(body);
+				if (!seen) {
+					seen = {
+						index: spillMade++,
+						rest: false,
+						told: false
+					};
+					spilt.set(body, seen);
+				}
+				if (!body.rest) spillAwake = true;
+				if (seen.told && seen.rest && body.rest) return;
+				const { at, turn } = knockDrawn(body, 0);
+				events.push({
+					type: "spill",
+					index: seen.index,
+					kind,
+					x: at[0],
+					y: at[1],
+					z: at[2],
+					q: turn,
+					rest: Boolean(body.rest)
+				});
+				seen.told = true;
+				seen.rest = Boolean(body.rest);
+			});
+			const hide = [];
+			for (const [body, seen] of spilt) if (!live.has(body)) {
+				hide.push(seen.index);
+				spilt.delete(body);
+			}
+			if (hide.length) events.push({
+				type: "spill",
+				hide
+			});
 		}
 		const startPose = () => def.grid ?? route.at(def.start, route.lane(def.start) + def.slot);
 		function bookFinishStop() {
@@ -168729,6 +168784,10 @@ var FogCityDriveCore = (function(exports) {
 			south?.reset();
 			knocks.reset();
 			flung.clear();
+			spilt.clear();
+			spillMade = 0;
+			spillChanges = -1;
+			spillAwake = false;
 			waterCrash?.reset();
 			fleet?.reset();
 			stirred.clear();
@@ -170537,7 +170596,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 73,
+				coreVersion: 74,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,

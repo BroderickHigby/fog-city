@@ -1117,6 +1117,51 @@ test('the traffic is still shown, tinted and turned as traffic-view.js does, and
   assert.ok(index.includes('const nm = nearMisses(car, nearBodies(), nearMemory, state.tick);'));
 });
 
+test('a struck litter bin\'s trash is still spilled by knocks.mjs and drawn as spill-view.js draws it', async () => {
+  // The core runs the game's knocks, whose bodies the trash is; it tells the app each piece as the view draws it
+  // (visionos/tests/spill.spec-node.mjs holds the two together every tick), and export-scene takes the view's shapes.
+  const { SPILL } = await import('../../waterfront/knockables/knocks.mjs');
+  assert.deepEqual([...new Set(SPILL.kinds)], ['spill-bag', 'spill-cup', 'spill-paper', 'spill-box'], 'the kinds the scene\'s bin-spill.fcm has a node for');
+  const knocks = read('waterfront/knockables/knocks.mjs');
+  for (const line of [
+    "const spillOf = (it) => it.kind !== 'litter-bin' ? [] : SPILL.kinds.map((kind, i) => ({",
+    'const trash = it.parts ? [] : spillOf(it);',
+    'for (const [key, b] of loose) { if (over <= 0) break; if (spills(b.kind)) { loose.delete(key); over--; } }',
+    'spilled(fn) { for (const s of loose.values()) if (spills(s.kind)) fn(s.kind, s); },',
+    'changes: () => changes,',
+  ]) assert.ok(knocks.includes(line), `knocks.mjs ${line}`);
+  const view = read('waterfront/knockables/spill-view.js');
+  for (const line of [
+    "import { knockedMatrix } from './pose.js';",
+    'if (drawn === knocks.changes() && !(shown && knocks.moving())) return;',
+    'knocks.spilled((kind, body) => {',
+    'if (m.count < SPILL.most) { m.setMatrixAt(m.count++, knockedMatrix(body, matrix)); shown++; }',
+    'mesh.name = kind; mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = true;',
+    // (made with room for SPILL.most and that count, so the first bin's frame draws every slot: the spec tells the view again)
+    'const mesh = new T.InstancedMesh(geometry, new T.MeshStandardMaterial(look), SPILL.most);',
+  ]) assert.ok(view.includes(line), `spill-view.js ${line}`);
+  const main = read('waterfront/main.js');
+  assert.ok(main.includes('const spill = createSpillView(scene, knocks);') && main.includes('spill.update();'), 'main.js draws the trash of its one knocks');
+  const core = read('visionos/core/drive-core.mjs');
+  for (const line of [
+    'if (knocks.changes() === spillChanges && !spillAwake && !(spilt.size && knocks.moving())) return;',
+    'knocks.spilled((kind, body) => {',
+    'const { at, turn } = knockDrawn(body, 0);',
+    "events.push({ type: 'spill', index: seen.index, kind, x: at[0], y: at[1], z: at[2], q: turn, rest: Boolean(body.rest) });",
+    "if (hide.length) events.push({ type: 'spill', hide });",
+  ]) assert.ok(core.includes(line), `drive-core.mjs ${line}`);
+  const flungAt = core.indexOf('flung.set(key, Boolean(pose.rest));');
+  assert.ok(flungAt > 0 && core.indexOf('tellSpill();', flungAt) - flungAt < 60, 'told after the knocked things, each tick the knocks step');
+  assert.ok(core.indexOf('spilt.clear();') > core.indexOf('flung.clear();'), 'and none at a new drive');
+  assert.ok(read('visionos/tools/export-scene.mjs').includes("createSpillView({ add: (mesh) => meshes.push(mesh) }, { changes: () => 1, moving: () => false, spilled: (fn) => { for (const kind of SPILL.kinds) fn(kind, one); } }).update();"));
+  // -- the app: each piece where the drive says, the trash cleared with the knocked things at a new drive
+  const session = read('visionos/FogCityVision/Sources/DriveSession.swift');
+  assert.ok(session.includes('spill?.take(out.events)') && session.includes('runClub?.standAll()\n        spill?.clear()'));
+  assert.ok(read('visionos/FogCityVision/Sources/SpillView.swift').includes('entity.transform = Transform(matrix: piece.matrix)'));
+  const kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/Spill.swift');
+  assert.ok(kit.includes('var m = simd_float4x4(simd_normalize(turn))') && kit.includes('m.columns.3 = SIMD4<Float>(Float(x), Float(y), Float(z), 1)'), 'turned by q about its base, moved to where the base lies');
+});
+
 test('the work zone\'s cones still stand, are met, knocked, drawn and stood up again as roadside.js does', async () => {
   const { CONES } = await import('../core/drive-core.mjs');
   const roadside = read('waterfront/roadside.js'), core = read('visionos/core/drive-core.mjs'), tool = read('visionos/tools/export-scene.mjs');
