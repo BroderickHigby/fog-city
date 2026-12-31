@@ -46,7 +46,9 @@ const SHORE_END = [-2476.6, -1327.1, 16];
 // street cut level into it would leave a wall in front of the first step.
 const STAIR_ENDS = [[-854.2, -733.9, 12], [-1684.8, -286, 12], [-4516.8, 199, 12], [-2508.2, -708, 20]];
 // The crossings at both ends of Lombard's crooked block, which lie nearly level on the survey: its posts, hedges and bricks are set to that ground.
-const LOMBARD_ENDS = [-5, LOMBARD_M + 5].map(u => [...lombardAt(u, 0), 18]);
+// Hyde and Leavenworth Streets keep it only on the crossing itself: past that the survey's one height in 10 m brings the bank of the corner house onto Hyde's west lane.
+const LOMBARD_ENDS = [-5, LOMBARD_M + 5].map(u => [...lombardAt(u, 0), 18, 10]);
+const LOMBARD_WAY = [0, 1].map(k => (lombardAt(LOMBARD_M, 0)[k] - lombardAt(0, 0)[k]) / LOMBARD_M);
 
 /** The streets that a race runs over. */
 export const racedStreets = roads => new Set([...COURSES, ...START_COURSES].flatMap(c => {
@@ -108,7 +110,9 @@ export function keeps(world, roads) {
     return Math.hypot(ax + dx * t - x, az + dz * t - z) < ASIDE;
   }));
   return (id, x, z, dx, dz) => {
-    if ([SHORE_END, ...STAIR_ENDS, ...LOMBARD_ENDS].some(p => Math.hypot(x - p[0], z - p[1]) < p[2])) return GROUND;
+    if ([SHORE_END, ...STAIR_ENDS].some(p => Math.hypot(x - p[0], z - p[1]) < p[2])) return GROUND;
+    const across = Math.abs(dx * LOMBARD_WAY[0] + dz * LOMBARD_WAY[1]) < .5 * Math.hypot(dx, dz);
+    if (LOMBARD_ENDS.some(p => Math.hypot(x - p[0], z - p[1]) < p[across ? 3 : 2])) return GROUND;
     if (id === EDGE_WEST || id === EDGE_EAST || TELEGRAPH.has(id)) return GROUND;
     for (const [a, b] of [[0, 0], [NEAR, 0], [-NEAR, 0], [0, NEAR], [0, -NEAR]]) if (authored(x + a, z + b)) return GROUND;
     if (harbor.some(p => Math.hypot(p[0] - x, p[1] - z) < HARBOR)) return GROUND;

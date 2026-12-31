@@ -209,6 +209,7 @@ export interface Pose {
 
 /** Room between a car's body and a thin post, metres: pressed against several of them at once it still ends a tick a little inside one. */
 const POST_ROOM_M = 0.05;
+const postCircle = (w: Readonly<WallSegment>): Circle | null => w.post === undefined ? null : { x: (w.ax + w.bx) / 2, z: (w.az + w.bz) / 2, r: w.post + POST_ROOM_M, person: false };
 
 /**
  * Push that sends an oriented box back to the side of one wall (boundary.ts) that it started
@@ -232,9 +233,8 @@ function boxWallPush(
 ): [number, number] | null {
   // A thin post is round for a car too, with a little room for a hard hit (POST_ROOM_M): it slips in between two sample points,
   // and its lines then hold the car both ways.
-  if (w.post !== undefined) {
-    return ends ? boxCirclePush(cx, cz, fx, fz, rx, rz, hl, hw, { x: (w.ax + w.bx) / 2, z: (w.az + w.bz) / 2, r: w.post + POST_ROOM_M, person: false }) : null;
-  }
+  const post = postCircle(w);
+  if (post) return ends ? boxCirclePush(cx, cz, fx, fz, rx, rz, hl, hw, post) : null;
   let px = 0;
   let pz = 0;
   let best = 0;
@@ -562,7 +562,8 @@ export function boxBlocked(world: World, box: Readonly<Box>, y: number, circles:
   }
   if (world.walls) {
     for (const k of wallsNear(world.walls, box.x, box.z, box.hl + box.hw + 1)) {
-      if (wallInBox(box.x, box.z, fx, fz, rx, rz, box.hl, box.hw, world.walls.segments[k]!)) return true;
+      const w = world.walls.segments[k]!, post = postCircle(w);
+      if (post ? boxCirclePush(box.x, box.z, fx, fz, rx, rz, box.hl, box.hw, post) : wallInBox(box.x, box.z, fx, fz, rx, rz, box.hl, box.hw, w)) return true;
     }
   }
   for (const c of circles) if (boxCirclePush(box.x, box.z, fx, fz, rx, rz, box.hl, box.hw, c)) return true;
