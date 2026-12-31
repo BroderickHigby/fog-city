@@ -116,7 +116,9 @@ export function attachFeats(ctx) {
   function look() { looking = false; finish(judge.lookNow(rec, totals, out)); if (judge.changed()) store.touch(); }
   function save() { saving = false; store.tick(performance.now()); }
 
+  // (at once when the tab is left: a write of its own later, when it is closed, would put this record over what was played in another tab since)
   addEventListener('pagehide', () => store.flush());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) store.flush(); });
 
   const book = () => ({ feats: FEATS, groups: GROUPS, rec, totals, at: (id) => store.at(id), nightRelics: judge.nightRelics() });
   const doneCount = () => store.count(IDS);
