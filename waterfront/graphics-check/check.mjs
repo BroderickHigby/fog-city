@@ -16,24 +16,59 @@ export const CONTEXT_LADDER = Object.freeze([
   Object.freeze({ antialias: false, powerPreference: 'low-power', stencil: true, depth: true, failIfMajorPerformanceCaveat: false }),
 ]);
 
+/** Safari can hand out a context that is lost from its first moment on, once its graphics process has given up (issue 929, WebKit bug 278010): nothing can be drawn with it, and it answers every question with nothing. */
+const isLost = (gl) => Boolean(gl.isContextLost?.()) || gl.getShaderPrecisionFormat?.(gl.VERTEX_SHADER, gl.HIGH_FLOAT) === null;
+
 /**
- * The first settings that give a WebGL 2 context: { ok: true, attributes, step, manualShadows } (step 0 is the usual), or
- * { ok: false, reason: 'webgl1-only' | 'no-webgl' }. `makeCanvas()` returns a fresh canvas each call.
+ * The first settings that give a working WebGL 2 context: { ok: true, attributes, step, manualShadows } (step 0 is the usual), or
+ * { ok: false, reason: 'lost' | 'webgl1-only' | 'no-webgl' }. `makeCanvas()` returns a fresh canvas each call.
  * Each context made here is released at once (WEBGL_lose_context), so the renderer can make its own.
  */
 export function findContext(makeCanvas, ladder = CONTEXT_LADDER, { shadows = true } = {}) {
+  let lost = false;
   for (let step = 0; step < ladder.length; step++) {
     let gl = null;
     try { gl = makeCanvas().getContext('webgl2', ladder[step]); } catch { gl = null; }
-    if (gl) {
+    if (gl && isLost(gl)) lost = true;
+    else if (gl) {
       const manualShadows = shadows && shadowCompareFails(gl);
       try { gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* released when collected */ }
       return { ok: true, attributes: ladder[step], step, manualShadows };
     }
   }
+  if (lost) return { ok: false, reason: 'lost' };
   let v1 = null;
   try { v1 = makeCanvas().getContext('webgl') ?? makeCanvas().getContext('experimental-webgl'); } catch { v1 = null; }
   return { ok: false, reason: v1 ? 'webgl1-only' : 'no-webgl' };
+}
+
+/** The error of a start without graphics (failure-report.mjs says it in plain words). fault: what three.js said to them. */
+const graphicsError = (reason, fault) => Object.assign(Error(`This browser has no working WebGL 2 context (${reason})${fault ? `: ${fault.message}` : ''}`), { name: 'NoWebGL', reason });
+
+const ASK_AGAIN = 2, ASK_AGAIN_MS = 1000;
+/**
+ * The graphics of the game: settings that work, and the renderer that is made with them. While they are lost, both are asked for once more a second
+ * later, and again after another second: the browser may be starting them again.
+ * @param {{ early?: object | null, look: () => object, make: (graphics: object, canvas?: object) => object, stopped?: boolean, noted?: (lost: true) => void, wait?: (ms: number) => Promise<void> }} its
+ *   early    what the first page has begun with (load-time/early-programs.mjs): its settings and its canvas, taken as they are
+ *   look     findContext for this game
+ *   make     the renderer
+ *   stopped  the graphics of this tab have stopped (stopped.mjs). A browser that gives none now has lost them too; it has not turned them off
+ *   noted    called each time that they turn out to be lost: the next page of this tab shall know it too
+ * @returns {Promise<{ graphics: object, renderer: object, early: object | null }>} early: null when the renderer has a canvas of its own
+ */
+export async function openGraphics({ early = null, look, make, stopped = false, noted = () => {}, wait = (ms) => new Promise((go) => { setTimeout(go, ms); }) }) {
+  const seen = { lost: stopped, fault: null };
+  for (let again = 0; ; again++) {
+    const begun = again ? null : early, graphics = begun?.graphics ?? look();
+    if (graphics.ok) {
+      try { return { graphics, renderer: make(graphics, begun?.canvas), early: begun }; } catch (error) { seen.fault = error; } // (it worked a moment ago)
+    }
+    // (lost once is lost: a browser whose graphics have died hands out lost contexts at first, and a moment later none)
+    if (graphics.ok || graphics.reason === 'lost') { seen.lost = true; noted(true); }
+    if (!seen.lost || again === ASK_AGAIN) throw graphicsError(seen.lost ? 'lost' : graphics.reason, seen.fault);
+    await wait(ASK_AGAIN_MS);
+  }
 }
 
 /** Which browser's steps to show. Order matters: Edge, Opera and Brave say "Chrome" too, and Chrome says "Safari". */

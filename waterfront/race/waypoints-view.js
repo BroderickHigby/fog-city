@@ -64,6 +64,24 @@ export function turnLineTop({ caption = 0, status = 0, ghost = 0, width = 1024 }
   const L = TURN_LINE;
   return Math.round(Math.max(L.top, caption > 0 ? caption + L.gap : 0, ghost > 0 ? ghost + L.gap : 0, width <= L.phone && status > 0 ? status + L.gap : 0));
 }
+/** (repair 2026-11-30: the turn line goes under Dax's caption when one shows and, on a phone, under the
+ * position line at the right; "Back to the course" sits 46 px under the turn line) */
+export function placeTurnLines(doc, turnEl, backEl) {
+  // Touch layouts put both cues in the HUD grid. Only desktop needs offsets.
+  if (!doc || globalThis.matchMedia?.('(pointer: coarse)').matches) return;
+  const bottomOf = (id) => {
+    const el = doc.getElementById?.(id);
+    if (!el || el.hidden) return 0;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? r.bottom : 0;
+  };
+  const width = globalThis.innerWidth ?? 1024;
+  const map = width <= TURN_LINE.phone && doc.getElementById('navcard')?.getBoundingClientRect();
+  const status = Math.max(bottomOf('race-status'), map && map.top < 150 ? map.bottom : 0);
+  const top = turnLineTop({ caption: bottomOf('race-caption'), status, ghost: bottomOf('race-ghost'), width });
+  if (turnEl && turnEl.style.top !== top + 'px') turnEl.style.top = top + 'px';
+  if (backEl && backEl.style.top !== top + TURN_LINE.back + 'px') backEl.style.top = top + TURN_LINE.back + 'px';
+}
 const ARROW = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M12 2 L20 12 L15 12 L15 22 L9 22 L9 12 L4 12 Z" fill="currentColor"/></svg>';
 
 /**
@@ -119,24 +137,7 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
   const turnEl = doc ? hudElement(doc, 'race-turn') : null;
   const backEl = doc ? hudElement(doc, 'race-recovery') : null;
   let next = -1, shown = false, lastTurn = '', lastBack = '', placeAge = 0, warning = null;
-  // (repair 2026-11-30: the turn line goes under Dax's caption when one shows and, on a phone, under the
-  // position line at the right; "Back to the course" sits 46 px under the turn line)
-  const bottomOf = (id) => {
-    const el = doc?.getElementById?.(id);
-    if (!el || el.hidden) return 0;
-    const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 ? r.bottom : 0;
-  };
-  const placeHud = () => {
-    // Touch layouts put both cues in the HUD grid. Only desktop needs offsets.
-    if (!doc || globalThis.matchMedia?.('(pointer: coarse)').matches) return;
-    const width = globalThis.innerWidth ?? 1024;
-    const map = width <= TURN_LINE.phone && doc.getElementById('navcard')?.getBoundingClientRect();
-    const status = Math.max(bottomOf('race-status'), map && map.top < 150 ? map.bottom : 0);
-    const top = turnLineTop({ caption: bottomOf('race-caption'), status, ghost: bottomOf('race-ghost'), width });
-    if (turnEl && turnEl.style.top !== top + 'px') turnEl.style.top = top + 'px';
-    if (backEl && backEl.style.top !== top + TURN_LINE.back + 'px') backEl.style.top = top + TURN_LINE.back + 'px';
-  };
+  const placeHud = () => placeTurnLines(doc, turnEl, backEl);
   // (a board the camera comes near shrinks away, so a board never fills the view as the chase
   // camera swings out through a turn: whole from WAYPOINTS.near[1] m, gone at near[0] m)
   const boardScale = new Float32Array(boards.length).fill(1), eye = new T.Vector3();

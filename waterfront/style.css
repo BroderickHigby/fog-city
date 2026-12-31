@@ -776,10 +776,14 @@ body:has(#race-card:not([hidden])) #race-start-hint { display: none; }
 #race-end-choice:not([data-hand="keys"]) .rows button small { grid-column: 1 / -1; }
 #race-end-choice .foot { flex: none; padding-top: 6px; color: #d6cdb8; font: 400 11.5px/1.75 system-ui, sans-serif; }
 #race-end-choice .foot:empty { display: none; }
-#race-end-tip { position: absolute; left: 24px; top: 72px; padding: 8px 12px; border-radius: 6px; background: var(--panel); border-left: 3px solid #d4127a; color: #fff4d7; font: 600 13px/1.4 system-ui, sans-serif; z-index: 6; }
+/* (between the cash, which ends at 62 px, and the left column, where a mission's offer can stand from 100 px on) */
+#race-end-tip { position: absolute; left: 24px; top: 66px; padding: 6px 12px; border-radius: 6px; background: var(--panel); border-left: 3px solid #d4127a; color: #fff4d7; font: 600 13px/1.4 system-ui, sans-serif; z-index: 6; }
+/* (a gun in hand shows its box and its keys there) */
+body.gun-out #race-end-tip { display: none; }
 /* (the list has the next race and the rematch: the card's own buttons for them step back; "Back to the shift" and a rival's rematch stay.
-   The offer of a mission stands where the list is, and the hint for the Race button says what the list says) */
-body:has(#race-end-choice) :is(#race-next, #race-rematch, #mission-offer, #race-start-hint, #race-end-tip) { display: none !important; }
+   The offer of a mission stands where the list is, the story's next line on the list's last rows, and the hint for the Race button says
+   what the list says) */
+body:has(#race-end-choice) :is(#race-next, #race-rematch, #mission-offer, #sticky-next, #race-start-hint, #race-end-tip) { display: none !important; }
 /* (a low window: over the small map, or no row would fit) */
 @media (max-height: 560px) { #race-end-choice { bottom: 16px; z-index: 34; } } /* (under the Menu, 35) */
 @media (pointer: coarse) {
@@ -794,6 +798,12 @@ body:has(#race-end-choice) :is(#race-next, #race-rematch, #mission-offer, #race-
   position: fixed; z-index: 30; left: 50%; bottom: 28px; transform: translateX(-50%); box-sizing: border-box; min-width: 260px;
   padding: 8px 14px 10px; border-radius: 10px; border-bottom: 3px solid #d4127a;
   background: rgb(18 10 16 / .82); color: #ffe9f4; font: 600 15px/1.3 system-ui, sans-serif; text-align: center; pointer-events: auto;
+}
+/* What comes at the bottom in the middle during the chase stands over the box: it covered the messages. */
+@media (pointer: fine) {
+  body:has(#race-chase:not([hidden])) :is(#notice, #bayfm-line, #act-prompt, #move-prompt, #act-hint, #control-hint) { margin-bottom: 96px; }
+  /* (with the radio's words too a hint would stand in the middle of the road: its button lights up in the row of controls all the same) */
+  body:has(#race-chase:not([hidden])):has(#bayfm-line:not([hidden])) #control-hint { display: none; }
 }
 #race-chase .bar { height: 6px; margin-top: 6px; border-radius: 3px; overflow: hidden; background: rgb(255 255 255 / .18); }
 #race-chase .bar div { width: 0; height: 100%; background: #ff4fa8; }
@@ -1625,8 +1635,8 @@ body.city-shown #intro.grid-start:not(.grid-options, .choosing) #load-status[hid
   #hud-messages:has(#sticky-finish-note, #sticky-arrow:not([hidden])) #notice.marina-pickup { display: none; }
 
   /* Without a booking, Find a fare can fill the map's bottom row.
-     Defer suggestions while the reward or Bay FM is up. */
-  body:has(#sticky-finish-note, #caption-toggle:not([hidden]), #notice:not([hidden], .fare-receipt), #trip-meter:not([hidden])) #sticky-next { display: none; }
+     Defer suggestions while the reward, Bay FM, the points of a chain or the name of a new district (at the same place) are up. */
+  body:has(#sticky-finish-note, #caption-toggle:not([hidden]), #notice:not([hidden], .fare-receipt), #trip-meter:not([hidden]), #flow-chain:not([hidden]), #district-name:not([hidden])) #sticky-next { display: none; }
   #hud:has(#trip-meter[hidden]):has(#race-status[hidden]) #hud-messages {
     top: calc(var(--pad-top) + var(--fare-message-offset, 103px));
   }

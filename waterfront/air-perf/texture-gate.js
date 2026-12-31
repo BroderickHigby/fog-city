@@ -166,6 +166,9 @@ export const farSize = (w, h, minPixels = EVICT_MIN_PIXELS) => {
 /** Objects read per frame for the distances, and the rest between two readings of the scene. */
 export const SCAN_PER_FRAME = 500;
 export const SCAN_EVERY_MS = 400;
+/** While the city is built behind the photo (ready.js phase.built false), so many times the length of a reading go by before the next one,
+ *  SCAN_EVERY_MS at most. Every frame read the whole scene there, and on a slow computer that takes time from the build (issue 919). */
+const SCAN_REST = 24;
 /** A decoded picture nothing in the scene wears yet waits this long for its model to be placed before it uploads at full size. */
 export const PLACE_WAIT_MS = 1200;
 /** Pictures changing size at once. */
@@ -464,7 +467,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   // --- far pictures are small (see the head of this file) ---
   const farOn = Boolean(far && evict), nearM = farM * NEAR_M / FAR_M;
   let placed = new Map(); // TextureSource -> { d, textures: Set } from the last full reading of the scene
-  let scanList = null, scanI = 0, scanSeen = null, scanMaps = null, scanAt = -Infinity, scans = 0, moving = 0, viewScale = 1;
+  let scanList = null, scanI = 0, scanSeen = null, scanMaps = null, scanAt = -Infinity, scanFrom = 0, scanMs = 0, scans = 0, moving = 0, viewScale = 1;
   const scanEye = new T.Vector3(), doneEye = new T.Vector3(NaN, NaN, NaN), here = new T.Vector3();
   const eye = new T.Vector3(), centre = new T.Vector3(), one = new T.Sphere(), all = new T.Sphere(), m4 = new T.Matrix4();
   const instanced = new WeakMap(); // InstancedMesh -> { v, n, sphere } (its instances' bounds, in its own space)
@@ -522,12 +525,22 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     return maps;
   };
   const again = (source) => (records.has(source) ? records.get(source) : isBitmap(source?.data) && origin.has(source.data) ? recordFor(source) : null);
+  /** The camera is far from where the last reading was made: the sizes that it needs are not known yet. */
+  const jumped = () => { const camera = playable ? phase.view?.camera : null; return Boolean(camera) && !(here.setFromMatrixPosition(camera.matrixWorld).distanceTo(doneEye) <= (farM - nearM) / 2); };
+  /** How long no new reading begins (ms). Behind the photo each frame reads once the near city stands, or when the player was put somewhere else. */
+  const scanRest = () => (!phase.settling ? SCAN_EVERY_MS : phase.built === false && !jumped() ? Math.min(SCAN_EVERY_MS, SCAN_REST * scanMs) : 0);
+  let rested = false; // (behind the photo a frame went by without a reading since the last one: the photo waits for one more, stats.wantedNear)
   /** A few hundred objects a frame; when the whole scene has been read, the pictures change size. */
   function scan(now) {
     const scene = phase.view?.scene;
     if (!scene) return;
     if (!scanList) {
-      if (now - scanAt < (phase.settling ? 0 : SCAN_EVERY_MS) || !lookFrom()) return;
+      if (now - scanAt < scanRest()) {
+        if (phase.settling) { rested = true; if (stats.growing > 0 && moving < MAX_MOVING) resizePlaced(); }
+        return;
+      }
+      if (!lookFrom()) return;
+      scanFrom = performance.now();
       scanList = []; scanEye.copy(eye);
       scene.traverse((o) => { if (o.material && o.geometry) scanList.push(o); });
       scanI = 0; scanSeen = new Map(); scanMaps = new Map();
@@ -548,7 +561,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       }
     }
     if (scanI < scanList.length) return;
-    placed = scanSeen; scanList = scanSeen = scanMaps = null; scanAt = now; scans++; stats.placed = placed.size; doneEye.copy(scanEye);
+    placed = scanSeen; scanList = scanSeen = scanMaps = null; scanAt = now; scanMs = performance.now() - scanFrom; rested = false; scans++; stats.placed = placed.size; doneEye.copy(scanEye);
     resizePlaced();
   }
   // --- large pictures go up in strips (strip-upload.mjs) ---
@@ -617,7 +630,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     return true;
   }
   const owes = (rec, source) => { for (const ref of rec.owed) { const t = ref.deref(); if (!t || t.source !== source) rec.owed.delete(ref); } return rec.owed.size > 0; };
-  /** After a reading: near small pictures grow (nearest first), far full ones shrink. */
+  /** After a reading, and behind the photo between two: near small pictures grow (nearest first), far full ones shrink. */
   function resizePlaced() {
     const grow = [], shrink = [];
     for (const [source, e] of placed) {
@@ -997,13 +1010,12 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       if (copies.size) takeFull();
     }
     // (after the camera jumps, the sizes it needs are not known until the scene has been read from there)
-    const camera = farOn && playable ? phase.view?.camera : null;
-    stats.stale = camera && !(here.setFromMatrixPosition(camera.matrixWorld).distanceTo(doneEye) <= (farM - nearM) / 2) ? 1 : 0;
+    stats.stale = farOn && jumped() ? 1 : 0;
     stats.waiting = waiting.size + (farOn ? stats.growing + stats.stale + (job?.resize ? 1 : 0) : 0); stats.queued = decodeQueue.length; stats.copies = copies.size; stats.ready = ready.length; stats.inflight = inflight; stats.frames++;
     // (maps that a draw waits for and somebody would miss: a start waits for these, not for the far and the hidden ones)
     let near = 0;
     for (const t of wanted) if (missed.has(t) && !((drawn.get(t.source) ?? 0) > WANT_NEAR_M)) near++;
-    stats.wantedNear = near;
+    stats.wantedNear = near + (rested ? 1 : 0);
     stats.wanted = wanted.size; stats.uploadMs += performance.now() - t0;
     phase.spend?.(performance.now() - t0);
     lastFrameAt = t0;

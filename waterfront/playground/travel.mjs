@@ -39,6 +39,34 @@ export function offersAt({ d, speed, up = false, mine = false, rest = false }, {
   return !rest || mine || up || speed <= OFFER.standMps;
 }
 
+/**
+ * The marker that offers nothing for now: the one whose offer or game the player has put away, or the one beside the place where a drive
+ * begins or a jump lands. The player did not come for that one: at two starts of the menu its line stood there from the first moment, and
+ * the controller's X, which calls a rider, was its own (issue 904). It offers itself again once the player has been `rearm` metres away
+ * from it, and at once when they pick it on the map. `list`: the challenges, each with its `start` { x, z } in local metres.
+ */
+export function createPutAway(list, rearm) {
+  let one = null, fresh = true;
+  const away = (c, at) => Math.hypot(c.start.x - at.x, c.start.z - at.z);
+  /** The nearest challenge whose marker a player at `at` has not left, or null. */
+  const beside = (at) => { let best = null, bd = rearm; for (const c of list) { const d = away(c, at); if (d < bd) { bd = d; best = c; } } return best; };
+  return {
+    id: () => one?.id ?? null,
+    /** The player has put this one away (`id`, or null: none). */
+    put(id) { one = list.find((c) => c.id === id) ?? null; },
+    /** A jump has landed at `at`. */
+    landed(at) { one = beside(at); },
+    /** The player has picked this one. */
+    picked(id) { if (one?.id === id) one = null; },
+    /** Once a frame: where the player is ({ x, z }, or null). `menu`: the start menu is up, and what comes after it is a new drive. */
+    frame(at, menu = false) {
+      if (menu) fresh = true;
+      else if (at && fresh) { fresh = false; one = beside(at); }
+      else if (at && one && away(one, at) > rearm) one = null;
+    },
+  };
+}
+
 /** Driving away ends a run, with no card and no word (issue 491): the player is this much farther from the next place of the run
  *  than they have been [m]. */
 export const GONE_M = 400;

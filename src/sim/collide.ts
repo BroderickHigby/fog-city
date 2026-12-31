@@ -207,6 +207,9 @@ export interface Pose {
   heading: number;
 }
 
+/** Room between a car's body and a thin post, metres: pressed against several of them at once it still ends a tick a little inside one. */
+const POST_ROOM_M = 0.05;
+
 /**
  * Push that sends an oriented box back to the side of one wall (boundary.ts) that it started
  * the tick on, or null. Every box sample point whose path from its place in the reference pose
@@ -227,6 +230,11 @@ function boxWallPush(
   ref: readonly number[],
   ends = true,
 ): [number, number] | null {
+  // A thin post is round for a car too, with a little room for a hard hit (POST_ROOM_M): it slips in between two sample points,
+  // and its lines then hold the car both ways.
+  if (w.post !== undefined) {
+    return ends ? boxCirclePush(cx, cz, fx, fz, rx, rz, hl, hw, { x: (w.ax + w.bx) / 2, z: (w.az + w.bz) / 2, r: w.post + POST_ROOM_M, person: false }) : null;
+  }
   let px = 0;
   let pz = 0;
   let best = 0;

@@ -94,6 +94,15 @@ test('packs follow a player who drives on, and go when the fight is over', () =>
   for (let i = 0; i < 60 * 40; i++) { me.x += .4; stepPacks(p, DT, ctx); if (i > 120) assert.ok(p.list.some((k) => Math.hypot(k.x - me.x, k.z) < 91), 'none near at ' + i); }
   ctx.fight = false; for (let i = 0; i < 120; i++) stepPacks(p, DT, ctx); assert.equal(p.list.length, 0);
 });
+test('a player who runs or drives through a fight has three packs within 300 ft at every moment (issue 465)', () => {
+  for (const speed of [7, 11, 18]) for (const seed of [1, 2, 3]) {
+    const p = createPacks(seed), me = { x: 0, y: 0, z: 0 }, base = street(), ctx = { spot: (r) => { const q = base.spot(r); return { x: q.x + me.x, z: q.z, y: 0 }; }, player: me, car: null, fight: true, empty: false };
+    for (let i = 0; i < 60 * 30; i++) {
+      me.x += speed * DT; stepPacks(p, DT, ctx); if (i < 60) continue;
+      const near = p.list.filter((k) => Math.hypot(k.x - me.x, k.z) <= 91.44).length; assert.ok(near >= 3, `${near} packs near after ${(i / 60).toFixed(1)} s at ${speed} m/s`);
+    }
+  }
+});
 test('the charge runs down while he fires and a pack fills it; nothing charges by itself (limited ammo, issue 821)', () => {
   const g = GUNS[0], c = createCell(g); let t = 0;
   const fire = (seconds) => { let n = 0; for (let i = 0; i < seconds * 60; i++) { c.step(DT); t += DT; if (i % 6 === 0 && c.ready()) { c.spend(); n++; } } return n; };

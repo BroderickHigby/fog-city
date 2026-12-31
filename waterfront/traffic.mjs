@@ -20,6 +20,7 @@ import { makeRoute } from './route.mjs';
 
 const spacing = [64, 305, 703.27, 1237.65, 1697.65, 2307.65, 3057.65, 3807.65, 4777.65, 5277.65, 5777.65];
 const neutral = { throttle: 0, steer: 0, brake: 0, actions: 0 };
+const braking = { throttle: 0, steer: 0, brake: 1, actions: 0 };
 /** A car on its roof scrapes to a stop; it goes, for another to come, once the player is this far off, m. */
 const scraping = { throttle: 0, steer: 0, brake: 0.55, actions: 0 }, WRECK_LEAVES_M = 170;
 // The two directions of a divided road may use separate edges. Walk the legal
@@ -1058,7 +1059,8 @@ export function* trafficSteps(world, route, roads, intersections, { ambientCars 
         const fraction = Math.max(0, Math.min(1, (65 - (end - pos.s)) / 38));
         lane += (curbLane - lane) * fraction;
       }
-      let inputs = v.hitTime ? neutral : tourInput(v.path, c, pos, target, cruise, lane);
+      // (A car that was hit rolls on. But somebody crosses right before it: its driver has a foot on the brake already, and keeps it there.)
+      let inputs = v.hitTime ? (cruise < v.cruise && c.speed > cruise ? braking : neutral) : tourInput(v.path, c, pos, target, cruise, lane);
       const yieldTo = (other) => inFront(c, other.x, other.z);
       // What the car is waiting for, if anything (a car with no reason to stand is stuck).
       let wait = cruise < 0.5 ? 'people' : target?.kind && target.s - pos.s < 12 ? target.kind : null;

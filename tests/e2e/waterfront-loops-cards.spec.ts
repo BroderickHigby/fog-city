@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { paintedOver } from "./painted-over.ts";
-import { fullDriveScreen, misplaced, onFootScreen, PHONE_CONTROLS, PHONE_SCREENS, phoneHolder } from "./phone-screens.ts";
+import { fullDriveScreen, misplaced, onFootScreen, PHONE_CONTROLS, PHONE_SCREENS, phoneHolder, TABLET_SCREENS } from "./phone-screens.ts";
 
 // The loops' cards, notes and Career panel (waterfront/loops): one card at a time, each thing told once, short pages.
 // (Owner, 2026-12-24: "Way too much text and stuff going on on this screen. Remove whatever we don't need. Esp for a
@@ -21,17 +21,25 @@ const standIn = `
     read: () => ({ ...wallet, available: true }),
     async adjust(id, cents) { if (!Object.hasOwn(wallet.recent, id)) wallet = { ...wallet, cents: wallet.cents + cents, recent: { ...wallet.recent, [id]: cents } }; },
   };
+  // (?with=missions: the missions too, in a street without traffic. Once __stand.fault is set, each frame of theirs fails.)
+  const params = new URLSearchParams(location.search), granted = [];
+  const street = params.get('with') !== 'missions' ? {} : {
+    traffic: { streets: [], vehicles: [], wayAt: () => null, scene() {} }, knocks: {},
+    night: { here: () => false, on() { if (window.__stand?.fault) throw new Error('planted'); return false; }, begin: () => false, ended() {} },
+  };
+  if (street.night) globalThis.fogCityProgress = { grant: (...what) => { granted.push(what.join(' ')); }, drive() {} };
   attachLoops({
-    $, scene: { add() {}, remove() {}, children: [] }, camera: { position: { x: car.x, y: 8, z: car.z + 12 } }, renderer: null,
-    roads, world: null, ground: () => 0, race: { locked: () => raceOn, racing: () => raceOn, paused: () => false }, meter,
-    params: new URLSearchParams(location.search), storage: localStorage, menu(open) { $('options').hidden = !open; },
+    ...street,
+    $, scene: { add() {}, remove() {}, children: [] }, camera: { position: { x: car.x, y: 8, z: car.z + 12 }, matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] } }, renderer: null,
+    roads, world: null, ground: () => 0, race: { locked: () => raceOn, racing: () => raceOn, paused: () => false, ...(street.night && { startRematch: () => true }) }, meter,
+    params, storage: localStorage, menu(open) { $('options').hidden = !open; },
     touchScreen: matchMedia('(pointer: coarse)'), geography: { world: null, roads, districts, boundary }, audio: () => null,
     get: () => ({ ...game, menuOpen: !$('options').hidden }), act: { place: () => true, travel: () => true }, peopleNear: () => [],
   });
   // (the sim's clock: a tick a frame, and as many more as a test asks for)
   const clock = () => { game.simTick++; requestAnimationFrame(clock); };
   requestAnimationFrame(clock);
-  window.__stand = { game, emit: emitGameEvent, tick: (n) => { game.simTick += n; }, race: (on) => { raceOn = on; } };
+  window.__stand = { game, granted, fault: false, emit: emitGameEvent, tick: (n) => { game.simTick += n; }, race: (on) => { raceOn = on; } };
 `;
 
 const SHAPES = {
@@ -41,11 +49,11 @@ const SHAPES = {
 };
 
 /** Open the page with the loops on and the first notes gone. */
-async function openLoops(page: Page) {
+async function openLoops(page: Page, search = "") {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.route("**/waterfront/main.js*", (route) => route.fulfill({ contentType: "text/javascript", body: standIn }));
-  await page.goto("/waterfront/");
+  await page.goto("/waterfront/" + search);
   await page.waitForFunction(() => Boolean((window as any).__stand && (window as any).__fogLoops), null, { timeout: 60_000 });
   await page.evaluate(() => {
     const w = window as any;
@@ -93,6 +101,64 @@ const handsOn = (page: Page) => ({
   carTo: (x: number, z: number) => page.evaluate(([x, z]) => { Object.assign((window as any).__stand.game.car, { x, z, speed: 0 }); }, [x, z] as const),
 });
 
+type AnyScreen = (typeof PHONE_SCREENS)[number];
+/**
+ * The count of the gnomes hit covers nothing in each of these screens, with each card of the loops in turn and with a message, Dax's words and the name of the
+ * story's next chapter. (On a phone held sideways it lay on a mission's call, on one held upright on the money and the buttons: issue 948.)
+ */
+async function gnomeCount(page: Page, screens: readonly AnyScreen[], hold: (screen: AnyScreen) => Promise<unknown>) {
+  await fullDriveScreen(page);
+  const ids: string[] = await page.evaluate(async () => {
+    const w = window as any, { CARDS } = await import("/waterfront/loops/front.mjs" as string), { createTally } = await import("/waterfront/silly/tally.js" as string);
+    w.__tally = createTally(document);
+    // (the call of a mission: this page has no missions)
+    if (!document.getElementById("mission-offer")) document.querySelector("#loops-hud .loops-col[data-slot=left]")!.insertAdjacentHTML("beforeend", '<button id="mission-offer" type="button" class="lp-tap" data-calm="now" style="min-height:52px;pointer-events:auto" hidden></button>');
+    document.getElementById("hud")!.insertAdjacentHTML("beforeend", '<button id="sticky-next" data-story="getaway">Next: Getaway driver</button>');
+    document.getElementById("notice")!.textContent = "Pick up on North Point Street";
+    document.getElementById("race-caption")!.innerHTML = "<small>BAY FM</small>Bay FM traffic. A hot pink Spider wants a race. Honk if you dare.";
+    for (const n of document.querySelectorAll<HTMLElement>("#loops-hud .loops-col > *")) if (n.id !== "hud-notes") { n.hidden = true; if (n.id !== "flow-chain") n.replaceChildren("Getaway driver: lose the pie trucks"); }
+    return ["", "notice", "race-caption", ...new Set((CARDS as { id: string }[]).map((c) => c.id).filter((id) => document.getElementById(id)))];
+  });
+  expect(ids).toContain("mission-offer");
+  for (const screen of screens) {
+    await hold(screen);
+    for (const id of ids) {
+      const at = await page.evaluate(async (id) => {
+        const w = window as any, card = id ? document.getElementById(id)! : null;
+        w.__tally.hide(); if (card) card.hidden = false;
+        await w.__frames(3);
+        w.__tally.show(1_234, 33_252);
+        await w.__frames(2);
+        for (const a of document.getAnimations()) a.finish();
+        const b = document.getElementById("gnome-tally")!.getBoundingClientRect();
+        return { top: b.top, bottom: b.bottom, words: w.__tally.shown() };
+      }, id);
+      const where = `${screen[0]} x ${screen[1]}, ${id || "no card"}`;
+      expect(at.words, where).toBe("1,234 of 33,252 gnomes hit");
+      expect((await misplaced(page, screen, "#gnome-tally, #loops-hud .loops-col > :not(#hud-notes), #notice, #race-caption, #sticky-next")).filter((w) => w.includes("#gnome-tally")), where).toEqual([]);
+      if (id === "mission-offer") await page.locator("#mission-offer").click({ trial: true, timeout: 3_000 }); // (the call can be pressed all the while)
+      // (at the top: over the cars ahead, never among them)
+      expect(at.bottom - screen[2], where).toBeLessThan(Math.max(120, screen[1] * 0.33));
+      await page.evaluate((id) => { if (id) document.getElementById(id)!.hidden = true; }, id);
+    }
+  }
+}
+test("the count of gnomes hit covers nothing in the windows of a computer", async ({ page }) => {
+  const errors = await openLoops(page);
+  await gnomeCount(page, [[1920, 1080, 0, 0, 0, 0], [1280, 720, 0, 0, 0, 0], [1160, 700, 0, 0, 0, 0], [1000, 620, 0, 0, 0, 0], [900, 700, 0, 0, 0, 0]] as unknown as readonly AnyScreen[], (s) => page.setViewportSize({ width: s[0], height: s[1] }));
+  expect(errors).toEqual([]);
+});
+for (const [name, screens] of [["seven phones", PHONE_SCREENS], ["five tablets", TABLET_SCREENS]] as const) {
+  test.describe(name, () => {
+    test.use({ viewport: { width: screens[0]![0], height: screens[0]![1] }, isMobile: true, hasTouch: true });
+    test(`the count of gnomes hit covers nothing on ${name}`, async ({ page }) => {
+      const errors = await openLoops(page);
+      await gnomeCount(page, screens, await phoneHolder(page));
+      expect(errors).toEqual([]);
+    });
+  });
+}
+
 for (const [shape, use] of Object.entries(SHAPES)) {
   test.describe(shape, () => {
     test.use(use);
@@ -123,6 +189,57 @@ for (const [shape, use] of Object.entries(SHAPES)) {
       });
       expect(got.want.length).toBeGreaterThan(12);
       expect(got.order).toEqual(got.want);
+      expect(errors).toEqual([]);
+    });
+
+    // (The list after a race, "What next?", stands where the left column is, and it stays until it is answered. The line of a gig
+    // lay on its first rows, just when the race had paid that gig; the story's "Next: Getaway driver" lay on its last ones.)
+    test("after a race the cards, the notes and the story's next line wait until the list is closed", async ({ page }) => {
+      const errors = await openLoops(page), list = page.locator("#race-end-choice"), note = page.locator("#hud-notes .note:not(.out)"), next = page.locator("#sticky-next");
+      const cards = () => page.evaluate(async () => { const w = window as any; await w.__frames(3); return w.__cards().map((c: { id: string }) => c.id); });
+      await page.evaluate(() => {
+        const n = document.getElementById("viewer-card")!; n.replaceChildren("An offer"); n.hidden = false;
+        document.getElementById("hud")!.insertAdjacentHTML("beforeend", '<button id="sticky-next" data-story="getaway">Next: Getaway driver</button>');
+      });
+      expect(await cards()).toEqual(["viewer-card"]);
+      await expect(next).toBeVisible();
+      await page.evaluate(async () => {
+        const { attachRaceEnd } = await import("/waterfront/race-end/view.js" as string), w = window as any;
+        w.__end = attachRaceEnd({ parent: document.getElementById("hud") });
+        w.__end.offer({ key: "race 1", stays: true, choices: ["Next race", "Race again"].map((label, i) => ({ id: "c" + i, group: "next", label, note: "Level 7", run() {} })) });
+        w.__fogLoops.notes.note({ title: "Gig done", line: "Win a race" });
+      });
+      await expect(list).toBeVisible();
+      expect({ cards: await cards(), note: await note.isVisible(), next: await next.isVisible() }).toEqual({ cards: [], note: false, next: false }); // (asked once: a note goes by itself)
+      await page.evaluate(() => (window as any).__end.press("Escape"));
+      await expect(list).toHaveCount(0);
+      await expect(note).toBeVisible(); // (nothing is lost: the note first, then the card)
+      expect(await page.evaluate(() => (window as any).__notes())).toEqual(["Gig done \u00b7 Win a race"]);
+      expect(await cards()).toEqual(["viewer-card"]);
+      await expect(next).toBeVisible();
+      // (the tip for the next time, "Press T for more races", stands between the money and the column of the cards; it is for a keyboard or a controller, so not on a phone)
+      const lines = await page.evaluate(() => [".shift-meter", "#race-end-tip", '#loops-hud .loops-col[data-slot="left"]'].map((q) => {
+        const box = document.querySelector(q)?.getBoundingClientRect(); return box ? [Math.round(box.top), Math.round(box.bottom)] as const : null; }));
+      if (shape === "a computer") { expect(lines[1]![0]).toBeGreaterThanOrEqual(lines[0]![1]); expect(lines[1]![1]).toBeLessThanOrEqual(lines[2]![0]); }
+      // (the box of a gun in hand stands at the tip's place: the tip goes)
+      if (shape === "a computer") { await page.evaluate(() => document.body.classList.add("gun-out")); await expect(page.locator("#race-end-tip")).toBeHidden(); await page.evaluate(() => document.body.classList.remove("gun-out")); }
+      expect(errors).toEqual([]);
+    });
+
+    // (Seen by a robot: with a rider booked "Getaway driver" lay for eight seconds on the money and the career star. The owner wants his money on the screen all the time.)
+    test("with a rider on the way or aboard a card stands beneath the money, not over it", async ({ page }) => {
+      const errors = await openLoops(page);
+      const [money, card] = await page.evaluate(async () => {
+        document.body.classList.add("drive-hud"); // (what the game sets for a fare or a shift: sticky/index.js)
+        const card = document.getElementById("request-card")!; card.replaceChildren("Could we go by the water?"); card.hidden = false; card.dataset.calm = "now"; // (as while the rider says it; a mission's offer has the same place)
+        await (window as any).__frames(3);
+        return [".shift-meter", "#request-card"].map((q) => {
+          const n = document.querySelector<HTMLElement>(q)!, { left, top, right, bottom } = n.getBoundingClientRect();
+          return { shown: n.checkVisibility({ visibilityProperty: true }), left, top, right, bottom };
+        });
+      });
+      expect([money!.shown, card!.shown]).toEqual([true, true]);
+      expect(card!.left < money!.right && card!.right > money!.left && card!.top < money!.bottom && card!.bottom > money!.top, JSON.stringify([money, card])).toBe(false);
       expect(errors).toEqual([]);
     });
 
@@ -315,6 +432,31 @@ test.describe("phones of every size", () => {
     expect(errors).toEqual([]);
   });
 
+  // (The name of the story's next chapter and the points of a chain have the same place at the right edge. On each other, neither could be read.)
+  test("the points of a chain and the name of the next chapter never lie on each other", async ({ page }) => {
+    const errors = await openLoops(page), hold = await phoneHolder(page), next = page.locator("#sticky-next"), chain = page.locator("#flow-chain"), wrong: string[] = [];
+    await fullDriveScreen(page);
+    await page.evaluate(async () => {
+      const { STICKY_CSS } = await import("/waterfront/sticky/index.js" as string);
+      document.head.append(Object.assign(document.createElement("style"), { textContent: STICKY_CSS }));
+      document.body.insertAdjacentHTML("beforeend", '<div id="sticky-layer"><button id="sticky-next" type="button">\u25b8 <b>Runaway robotaxi</b></button></div>');
+      document.querySelector("#flow-chain .fl-mult")!.textContent = "\u00d74";
+      document.querySelector("#flow-chain .fl-pts b")!.textContent = "2,150";
+      document.querySelector("#flow-chain .fl-msg b")!.textContent = "Chain lost";
+      document.querySelector("#flow-chain .fl-msg span")!.textContent = "2,150 pts gone";
+    });
+    for (const screen of [...PHONE_SCREENS, ...TABLET_SCREENS]) {
+      await hold(screen);
+      for (const state of ["", "live", "bust"]) {
+        await page.evaluate(async (state) => { const node = document.getElementById("flow-chain")!; node.hidden = !state; node.dataset.state = state; await (window as any).__frames(2); }, state);
+        await (state ? expect(chain) : expect(next)).toBeVisible();
+        wrong.push(...(await misplaced(page, screen, "#flow-chain, #sticky-next")).map((what) => `${what}, chain ${state || "over"}`));
+      }
+    }
+    expect([...new Set(wrong)]).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
   // (A story voice that is heard shows its speaker's name and no words: race/index.js. An offer went away for it each time, and the
   // controller's X found none.)
   test("a voice that is only heard takes no offer away, and its name lies on none", async ({ page }) => {
@@ -439,4 +581,82 @@ test.describe("phones of every size", () => {
     expect([...new Set(wrong)]).toEqual([]);
     expect(errors).toEqual([]);
   });
+});
+
+// (A part of the loops that fails three times is switched off for the session. When the missions went that way, what they had begun
+// stayed for good: the car stood under a start card that nobody took away, no race and no rider came, and the list after a race
+// waited for the last card of the story.)
+test("missions that are switched off after errors of their own hold nothing back", async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem("fogcity.story.v1", JSON.stringify({ tries: {}, won: { getaway: true, robotaxi: true, bomb: true, heist: true, "robot-night": true } })); });
+  /** What the rest of the game hears when it asks the missions, and which of their cards are on the screen. */
+  const held = () => page.evaluate(async () => {
+    const w = window as any;
+    await w.__frames(8);
+    const m = w.__fogMissions, cards = ["mission-hud", "mission-card", "mission-result", "mission-offer", "story-end"].filter((id) => document.getElementById(id)?.getClientRects().length);
+    return { mission: m?.live?.() ?? null, carHeld: Boolean(m?.holds?.()), ending: Boolean(m?.story.ending()), cards };
+  });
+  const free = { mission: null, carHeld: false, ending: false, cards: [] };
+
+  // The start card of a mission is up.
+  const errors = await openLoops(page, "?with=missions");
+  expect(await page.evaluate(() => {
+    const w = window as any, at = w.__fogMissions.list().find((m: { id: string }) => m.id === "getaway").spots[0];
+    Object.assign(w.__stand.game.car, { x: at.x, z: at.z, heading: at.heading, speed: 0 });
+    return w.__fogMissions.play("getaway");
+  })).toBe(true);
+  expect(await held()).toMatchObject({ mission: "getaway", carHeld: true });
+  await page.evaluate(() => { (window as any).__stand.fault = true; });
+  expect(await held(), "a mission was on").toEqual(free);
+  // (nor does a key begin one that nobody plays on)
+  await page.keyboard.press("y");
+  expect(await held(), "key Y").toEqual(free);
+  expect(await page.evaluate(() => (document.getElementById("menu-story") as HTMLElement | null)?.hidden ?? true), "the Menu's button of the story").toBe(true);
+
+  // The story is won: its last card waits until the picture of the finish has gone. Or it is won once the missions are off.
+  const win = () => page.evaluate(() => { document.body.classList.add("finish-show"); (window as any).__stand.emit("race", { won: true, place: 1, of: 8, course: "marina", metres: 2000, rematch: "dax" }); });
+  const fail = () => page.evaluate(() => { (window as any).__stand.fault = true; });
+  for (const [when, first, then] of [["before", win, fail], ["after", fail, win]] as const) {
+    errors.push(...await openLoops(page, "?with=missions"));
+    await first();
+    expect(await held()).toEqual(when === "before" ? { ...free, ending: true } : free);
+    await then();
+    expect(await held(), "won " + when).toEqual(free);
+    await page.evaluate(() => { document.body.classList.remove("finish-show"); });
+    expect(await held(), "no card comes any more").toEqual(free);
+    expect(await page.evaluate(() => (window as any).__stand.granted), "the car that the player won is given all the same").toContain("car dax-spider story");
+  }
+  expect(errors).toEqual([]);
+});
+
+// (The last race of the story ends at its own ring, and that ring began it again by itself: once the last card had gone, or once the player
+// sat in the car that they had won, for it is put down beside theirs.)
+test("after the last card of the story the last race does not begin again by itself", async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem("fogcity.story.v1", JSON.stringify({ tries: {}, won: { getaway: true, robotaxi: true, bomb: true, heist: true, "robot-night": true } })); });
+  const errors: string[] = [];
+  for (const button of ["Drive his car", "Drive on"]) {
+    errors.push(...await openLoops(page, "?with=missions"));
+    const began = await page.evaluate(async (button) => {
+      const w = window as any, { car } = w.__stand.game, began: string[] = [];
+      const ring = w.__fogMissions.list().find((m: { id: string }) => m.id === "last-race").spots[0];
+      w.__fogPlayground = { travel: (_: unknown, name: string) => { began.push(name); return true; } };
+      /** So far from the ring, 8 m a step: no jump, for a ring that the player is put down in begins nothing anyway. */
+      const to = async (metres: number) => { for (let left; Math.abs(left = ring.x + metres - car.x) > 0.01;) { car.x += Math.sign(left) * Math.min(8, Math.abs(left)); await w.__frames(2); } await w.__frames(4); };
+      // (the race has the car, and is won some metres from its ring, or in it)
+      Object.assign(car, { x: ring.x + 60, z: ring.z, speed: 0 }); await w.__frames(5);
+      w.__stand.race(true); await to(button === "Drive on" ? 3 : 11);
+      w.__stand.race(false); w.__stand.emit("race", { won: true, place: 1, of: 2, course: "hills", metres: 2800, rematch: "dax" });
+      const card = () => document.querySelector<HTMLElement>("div#story-end");
+      for (let i = 0; i < 200 && !card(); i++) { w.__stand.tick(10); await w.__frames(1); }
+      // (his car stands beside the player's, in the ring, and a moment after the press they sit in it)
+      w.fogCityProgress.drive = async () => { await w.__frames(20); await to(4); return true; };
+      [...card()!.querySelectorAll("button")].find((b) => b.textContent!.startsWith(button))!.click();
+      for (let i = 0; i < 90; i++) { w.__stand.tick(5); await w.__frames(1); }
+      const itself = began.length;
+      // (who leaves the ring and comes back to it wants the race)
+      await to(30); await to(3); w.__stand.tick(30); await w.__frames(10);
+      return { itself, back: began.slice(itself) };
+    }, button);
+    expect.soft(began, button).toEqual({ itself: 0, back: ["The last race"] });
+  }
+  expect(errors).toEqual([]);
 });

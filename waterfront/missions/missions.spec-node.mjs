@@ -309,6 +309,26 @@ test('a mission that comes back to its own ring and ends there does not begin ag
   s.used(null); for (let i = 0; i < 100; i++) assert.equal(s.step(there()).start, null);
 });
 
+test('a ring that a race, or the last card of the story, leaves the player beside begins nothing before they have left it: the last race ends at its own ring (issue 573)', () => {
+  // The race begins in the ring and goes round the block: the car comes back to it while the race has the car.
+  const round = (end) => { const s = createStarts(); s.used(spot); for (let x = 0; x <= 60; x += 5) s.step(there({ x, free: false })); for (let x = 60; x >= end; x--) s.step(there({ x, free: false })); return s; };
+  for (const end of [0, 4, 8]) {
+    const s = round(end); s.stands();
+    for (let i = 0; i < 100; i++) assert.deepEqual([s.step(there({ x: end })).start, s.step(there({ x: end })).offer], [null, null], `over ${end} m from it`);
+    for (let x = end; x >= 0; x--) assert.equal(s.step(there({ x })).start, null, 'nor when the player rolls into it');
+    for (let x = 0; x <= STARTS.rearmM + 5; x++) s.step(there({ x }));
+    let out = null; for (let x = STARTS.rearmM + 4; x >= 0; x--) out = s.step(there({ x })).start ?? out;
+    assert.equal(out, spot, 'and it is open again for one who comes back');
+  }
+  // (the car that the player has won is put down beside theirs, in the ring: the card counts as up until they sit in it)
+  const won = round(11); won.step(there({ x: 11, free: false })); won.step(there({ x: 4.4, free: false })); won.stands();
+  for (let i = 0; i < 100; i++) assert.equal(won.step(there({ x: 4.4 })).start, null, 'in the car that was won');
+  // (the calls stay as they were: a race asks for the next mission at once)
+  const call = createStarts(), far = (o) => there({ x: 500, dt: 0.1, pick: () => ({ ...spot, meters: 500 }), ...o });
+  for (let i = 0; i < 20; i++) call.step(far({ free: false })); call.soon(0.5); call.stands();
+  let seconds = 0; while (!call.step(far()).call && seconds < 60) seconds += 0.1; assert.ok(seconds < 1, `${seconds.toFixed(1)} s`);
+});
+
 // (what index.js asks of the parts above; it needs a page, so its lines are read)
 test('the story\'s key waits for every offer that is there, counts only while its line stands under the map, and each end of a mission shuts the ring', () => {
   const code = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
@@ -377,6 +397,15 @@ test('a mission that is called out takes the controller\'s X only once it can ha
   // (key Y and a tap mean the offer and nothing else: they wait for nothing)
   const code = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
   assert.match(code, /if \(x\) return end \? ending\.press\('close'\) : \(starts\.ripe\(\) && takeOffer\(\)\) \|\| padLeave\(\);/); assert.equal(code.match(/starts\.ripe\(\)/g).length, 1);
+});
+
+test('at a marker the same press means the challenge whose line stood there a moment ago (issue 904): the offer says while it is unread', () => {
+  const at = (o) => there({ x: 500, dt: DT, pick: () => ({ ...spot, meters: 500 }), ...o }), s = createStarts({ rules: { firstS: 1 } });
+  assert.equal(s.unread(), false, 'nothing is called out'); while (!s.step(at()).offer);
+  let t = 0; while (s.unread() && t < 5) { assert.equal(s.ripe(), false, 'never both'); s.step(at()); t += DT; }
+  assert.ok(t >= STARTS.ripeS - 0.01 && t < 1, t + ' s'); assert.ok(s.ripe(), 'then it has the button'); s.away(); assert.equal(s.unread(), false);
+  // (a mission's own ring is seen from afar: its line is never new)
+  const by = createStarts(); let first = null; for (let x = 60; x > -20 && first === null; x -= 0.4) if (by.step(there({ x, speed: 22 })).offer) first = by.unread(); assert.equal(first, false);
 });
 
 // ---------------------------------------------------------------- which one

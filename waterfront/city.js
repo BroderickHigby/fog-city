@@ -685,8 +685,10 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     if(figures)figures.visible=distance<440;
   }
 
-  const startFar = () => {
-    far = new FarLayer({
+  // The far skyline. One graphics program draws all of it, and it takes a slow computer long (issue 919: 8 to 20 s). So the layer is made here, and
+  // the program is asked for with the start's first ones (skylineStandIn); its cells and its mask come later (startFar).
+  const farLayer = (() => {
+    const far = new FarLayer({
       manifest,
       base: TILE_BASE,
       load: (url) => loader.loadAsync(url),
@@ -709,6 +711,11 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     air.installFar(far.material);
     farCity.install(far.material);
     openWharfWater(far.material);
+    return far;
+  })();
+  const startFar = () => {
+    far = farLayer;
+    farCity.load();
     for (const id of visibleTiles) far.setTileVisible(id, true);
     root.add(far.group);
     farKnown = landmarkSources.length;
@@ -938,6 +945,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       return near && Object.values(nearParts()).every(Boolean);
     },
     lookFrom,
+    /** Undrawn, in the far skyline's paint: its program is asked for with the start's first ones (FarLayer.standIn). */
+    skylineStandIn: () => farLayer.standIn(),
     /** The landmarks that the way of the first half minute shows (air-perf/first-stretch.mjs), and the start does not, are asked for now. */
     lookAlong(way, camera) {
       if (!options.landmarksInView || !camera) return;
@@ -1005,7 +1014,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       air.dispose();
       life.dispose();
       facades.dispose();
-      far?.dispose();
+      farLayer.dispose();
       farCity.dispose();
       for (const { layer, fallbacks } of landmarkSets) { fallbacks.dispose(); disposeObject(layer.group); }
       options.lagoonReflection?.setReflectors([]);
