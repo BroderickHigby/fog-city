@@ -17,6 +17,19 @@ test('GPU class: an Air-class Apple chip gets Medium, Pro/Max/Ultra High, integr
   assert.equal(gpuClassLevel('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))'), 'low');
   assert.equal(gpuClassLevel('NVIDIA GeForce RTX 4070'), 'high');
   assert.equal(gpuClassLevel(''), 'high');
+  // (names as Chrome says them on Windows)
+  const amd = (name) => gpuClassLevel(`ANGLE (AMD, ${name} (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)`);
+  for (const name of ['AMD Radeon(TM) Graphics', 'AMD Radeon(TM) Vega 8 Graphics', 'AMD Radeon(TM) RX Vega 10 Graphics', 'AMD Radeon(TM) R5 Graphics', 'AMD Radeon(TM) 610M', 'AMD Radeon 740M Graphics']) assert.equal(amd(name), 'low', name);
+  for (const name of ['AMD Radeon(TM) 680M', 'AMD Radeon 780M Graphics', 'AMD Radeon(TM) 890M Graphics']) assert.equal(amd(name), 'medium', name);
+  for (const name of ['AMD Radeon RX 6600 XT', 'Radeon (TM) RX 480 Graphics', 'Radeon RX Vega', 'AMD Radeon RX 6800M', 'AMD Radeon Pro 5500M', 'Radeon R9 200 Series']) assert.equal(amd(name), 'high', name);
+  // (Firefox has a few names for all of them: this one for a processor's own graphics, "Radeon R9 200 Series" for each card and for the bigger built-in ones)
+  const fox = (name) => gpuClassLevel(`ANGLE (AMD, ${name} Direct3D11 vs_5_0 ps_5_0), or similar`);
+  assert.deepEqual([fox('Radeon HD 3200 Graphics'), fox('Radeon R9 200 Series')], ['low', 'high']);
+  // (and as Chrome says them on Linux)
+  const mesa = (name) => gpuClassLevel(`ANGLE (AMD, ${name}, OpenGL ES 3.2)`);
+  for (const name of ['AMD Custom GPU 0405 (radeonsi, vangogh, LLVM 17.0.6, DRM 3.54)', 'AMD RENOIR (DRM 3.42.0, 5.15.0, LLVM 12.0.0)', 'AMD RAVEN2 (DRM 3.42.0, 5.15.0, LLVM 12.0.0)', 'AMD STONEY (DRM 3.27.0, 4.19.0, LLVM 9.0.0)', 'AMD Radeon Graphics (radeonsi, renoir, LLVM 15.0.7, DRM 3.54)']) assert.equal(mesa(name), 'low', name);
+  for (const name of ['AMD Radeon Graphics (radeonsi, navi48, LLVM 19.1.7, DRM 3.61)', 'AMD Radeon RX 580 Series (polaris10, LLVM 15.0.7, DRM 3.54)']) assert.equal(mesa(name), 'high', name);
+  assert.equal(gpuClassLevel('ANGLE (Microsoft, Microsoft Basic Render Driver (0x0000008C) Direct3D11 vs_5_0 ps_5_0, D3D11)'), 'low');
   assert.equal(qualityLevel('', 'Apple M2'), 'medium');
   assert.equal(qualityLevel('?quality=high', 'Apple M2'), 'high', 'the flag wins');
 });
