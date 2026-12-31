@@ -154,6 +154,28 @@ test('without a worker, or when it stops, every file comes in its turn', async (
   assert.deepEqual(page.urls, ['/b.glb', '/c.glb']);
 });
 
+test('when nothing comes any more, on the worker\'s line either, it ends, and who waits for one of its files asks for it on the page\'s own', async () => {
+  // (issue 897: a request without an answer. The page's second ask does not know what a worker waits for)
+  const { page, line, hand, port } = pair();
+  let ended = 0;
+  port.terminate = () => { ended++; };
+  hand.plan(['/lamp.glb', '/tree.glb'], 2);
+  await settle();
+  const lamp = hand.fetch('/lamp.glb');
+  await settle();
+  assert.deepEqual([line.asked.length, page.asked.length], [2, 0]);
+  hand.close();
+  await settle();
+  assert.equal(ended, 1, 'its dead requests end with it');
+  assert.deepEqual(page.urls, ['/lamp.glb'], 'the tree has its turn later');
+  await page.asked[0].ok('lamp');
+  assert.equal(await (await lamp).text(), 'lamp');
+  hand.fetch('/tree.glb');
+  hand.plan(['/car.glb'], 2);
+  hand.close(); // (nothing comes for another while)
+  assert.deepEqual([page.urls.at(-1), line.asked.length, ended], ['/tree.glb', 2, 1]);
+});
+
 test('as many at once as the line brings in a moment: none on a slow line, or while nobody knows how quick it is', () => {
   const mbps = (n) => roomFor(n * 1e6 / 8);
   assert.deepEqual([roomFor(0), roomFor(SLOW - 1), mbps(5)], [0, 0, 0]);

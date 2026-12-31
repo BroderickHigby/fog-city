@@ -18,12 +18,7 @@
 // remain on the wire.
 //   { lines: [line], texts: [row], states: [state], programs: [[vertex text, pixel text, name at place 0, ...states]], photo: n }
 // The loading photo waits for the first n programs. (a state: scripts/qa/waterfront/program-list.page.js)
-// And for a chip that is quicker with fewer pixel texts, those that several programs can have together (joined-pixels.mjs), as more texts behind the others:
-//   joined: { texts: [row], programs: [[number of the program, vertex text, pixel text, switches that are on]] }
 // (all starts in one file: program-files.mjs)
-
-/** The name of a switch in a joined text, with its number behind it. */
-export const SWITCH = 'fcOn';
 
 /** Shorter pieces that repeat are written out: a piece takes three numbers. */
 const LEAST = 4;
@@ -78,13 +73,12 @@ export function readTexts({ lines, texts }) {
  *  is the larger part of it; a text that an earlier program had costs nothing any more. (measured in Chrome on an M5 Max, 2026-12-25) */
 const COST = { vertex: 0.2, lit: 0.8, plain: 0.2, least: 0.01 };
 
-/** Its programs in full, as air-perf/ready-made.mjs takes them. (some 40 ms on a Mac) joined: with the texts that they have together. */
-export function readPrograms(list, joined = false) {
-  const its = joined && list.joined, texts = readTexts(its ? { lines: list.lines, texts: [...list.texts, ...its.texts] } : list), had = new Set();
-  const isNew = (n) => !had.has(n) && Boolean(had.add(n)), of = new Map((its ? its.programs : []).map(([i, ...made]) => [i, made]));
-  return list.programs.map(([vertex, pixel, first, ...states], i) => {
-    const [v, p, on] = of.get(i) ?? [vertex, pixel], cost = COST.least + (isNew(v) ? COST.vertex : 0) + (isNew(p) ? texts[p].includes('RE_IndirectSpecular') ? COST.lit : COST.plain : 0);
-    return { vertex: texts[vertex], pixel: texts[pixel], first: first || null, states: states.map((n) => list.states[n]), cost, ...(on !== undefined && { made: { vertex: texts[v], pixel: texts[p], on } }) };
+/** Its programs in full, as air-perf/ready-made.mjs takes them. (some 40 ms on a Mac) */
+export function readPrograms(list) {
+  const texts = readTexts(list), had = new Set(), isNew = (n) => !had.has(n) && Boolean(had.add(n));
+  return list.programs.map(([v, p, first, ...states]) => {
+    const cost = COST.least + (isNew(v) ? COST.vertex : 0) + (isNew(p) ? texts[p].includes('RE_IndirectSpecular') ? COST.lit : COST.plain : 0);
+    return { vertex: texts[v], pixel: texts[p], first: first || null, states: states.map((n) => list.states[n]), cost };
   });
 }
 

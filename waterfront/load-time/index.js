@@ -41,7 +41,7 @@ import { countBody } from './signals.mjs';
 import { NEAR_ALONE_MS, createNearFirst } from './near-first.mjs';
 import { shareFetch, shareLoad } from './shared-fetch.mjs';
 import { createSmallPictures } from './small-pictures.mjs';
-import { fetchAgain } from './second-try.mjs';
+import { askAgain, fetchAgain } from './second-try.mjs';
 import { beforeTurn, createBeforehand, roomFor } from './beforehand.mjs';
 import { watchLine } from './line-seen.mjs';
 // (on lines of their own: a change of the line above, which names the same file, joins without a clash)
@@ -114,7 +114,7 @@ export const smallPicture = (key, full) => (small.has(key)
   ? small.get(key, async () => new Blob([await full()])).catch(full) : null);
 /** Where the player looks from. Until the first frame's files are in, the camera stands nowhere yet: the start's own place tells it. */
 const eye = () => (ahead ? null : startView(globalThis.__fcAirPhase?.way)) ?? viewer?.();
-const street = createNearFirst({ policy: POLICY, rules, viewer: eye, way: () => globalThis.__fcAirPhase?.way ?? null, standIn: small.has, rate: () => line?.rate() ?? 0 });
+const street = createNearFirst({ policy: POLICY, rules, viewer: eye, way: () => globalThis.__fcAirPhase?.way ?? null, standIn: small.has, rate: () => line?.rate() ?? 0, pictured: () => picture > 0 });
 /** The near city is in (city.js settledNear): the files that waited for it go. */
 export const nearStreetIn = () => { street.finish(); };
 /** Is the city round the player built, at this moment (main.js, once per frame)? The loading picture waits for no file that is asked for then. */
@@ -123,8 +123,8 @@ export const nearCityBuilt = (is) => { street.built = is; };
 export const nearStreetAlone = () => ON && !street.open;
 /** Is the line too slow for more than the near street while the poster stands (line-seen.mjs QUICK)? main.js then waits for no more. */
 export const slowLine = () => ON && street.slow;
-/** Resolves when the near street is in. Null where nothing is held: then nothing waits for it either. */
-export const afterNearStreet = () => (ON ? street.opened : null);
+/** Resolves when the near street is in, on a slow line when the loading picture has gone too. Null where nothing is held: then nothing waits for it either. */
+export const afterNearStreet = () => (ON ? street.free : null);
 
 /** The menu is playable: held files start, and later objects warm their shaders against the lit scene. */
 function becomePlayable() {
@@ -240,6 +240,7 @@ const whole = (promise) => promise.then(async (r) => (r.status === 200
 const learnUrls = new Map(); // ArrayBuffer -> url (learn mode)
 if (ON || LEARN) {
   const fetch0 = hand?.fetch ?? fetchAgain(window.fetch.bind(window)); // (a file the server refuses is asked for again: second-try.mjs)
+  addEventListener('fc-again', () => { hand?.close(); askAgain(); }); // (one without any answer too, when nothing comes any more: stands-still.mjs)
   if (!params.has('noFetch')) window.fetch = function (input, init) {
     const url = typeof input === 'string' ? input : input?.url ?? String(input);
     const kind = ON ? classify(url) : 'start';

@@ -9,7 +9,8 @@
 //             (normal, roughness/metal, occlusion) quality 95, both with sharp RGB to YUV. A picture is
 //             kept as it was when its new copy is not 5 % smaller or its PSNR falls under MIN_PSNR dB.
 //             Identical pictures are stored once. Models that are drawn from far (FAR_PICTURES) also get
-//             smaller pictures, compared with the source's picture at that size (FAR_PSNR).
+//             smaller pictures, compared with the source's picture at that size (FAR_PSNR). A PNG picture
+//             of EXACT_REST that is not alike enough as a lossy WebP becomes a lossless one: the same pixels.
 //   checks    every accessor equal to the source's (value for value); same nodes, animations,
 //             materials and (but for FAR_PICTURES) picture sizes. TIGHT_SHAPES: every corner and its normal in
 //             the same place and direction to what 16 bits hold.
@@ -38,6 +39,9 @@ const LIGHT_STREET_MODELS = ['bench-promenade', 'bench-promenade_b', 'litter-bin
 /** The three sizes of a bike share station, near and from far. All six hold the same pictures, 0.9 MB, three quarters of each file. */
 const BIKE_STATIONS = ['08', '12', '19'].map((n) => `models/bike-share/bike-station-${n}`);
 const LIGHT_BIKE_STATIONS = BIKE_STATIONS.map((name) => name + '_lod1.glb');
+/** Landmarks with PNG pictures in them. The start in Golden Gate Park shows the Academy of Sciences, and its loading photo waits for all of it. */
+const PLACES = ['academy-of-sciences', 'de-young', 'spreckels-temple-of-music', 'conservatory-valley', 'pier39-garage', 'palace-of-fine-arts']
+  .map((name) => `models/${name}.glb`);
 /** Files (paths under public/) that get a web copy. The driver has its own (waterfront/assets/driver-web.glb). */
 export const WEB_MODEL_FILES = Object.freeze([
   'models/ferry-building.glb',
@@ -47,6 +51,7 @@ export const WEB_MODEL_FILES = Object.freeze([
   'models/hydrant.glb', 'models/traffic-cone.glb', ...LIGHT_STREET_MODELS,
   'models/r-evolution.glb',
   ...BIKE_STATIONS.map((name) => name + '.glb'), ...LIGHT_BIKE_STATIONS,
+  ...PLACES, 'models/generic-player.glb',
 ]);
 /**
  * Pixels on the longest side of a picture, for models that are drawn from far. The light hydrant stands 24 m away and more
@@ -56,14 +61,18 @@ export const WEB_MODEL_FILES = Object.freeze([
  */
 export const FAR_PICTURES = Object.freeze(Object.fromEntries([
   ...['models/hydrant.glb', 'models/traffic-cone.glb', ...LIGHT_STREET_MODELS].map((file) => [file, 256]),
-  ...LIGHT_BIKE_STATIONS.map((file) => [file, 512]),
+  ...LIGHT_BIKE_STATIONS.map((file) => [file, 256]),
 ]));
 /**
  * Models of thousands of small parts, with places in 16-bit steps of the model (0.2 mm on a statue of 14 m) and normals in 16
  * bits. `flat`: meshes made of plain faces. Their copy has no normals, which in glTF means: draw flat faces. So the faces that
  * meet in a point share it: the steel rods of the statue on Embarcadero Plaza have 7,993 points in place of 47,904.
  */
-export const TIGHT_SHAPES = Object.freeze({ 'models/r-evolution.glb': { flat: ['frame'] } });
+export const TIGHT_SHAPES = Object.freeze({ 'models/r-evolution.glb': { flat: ['frame'] }, ...Object.fromEntries(LIGHT_BIKE_STATIONS.map((file) => [file, { flat: [] }])) });
+/** A PNG picture of these that is not alike enough as a lossy WebP is stored as a lossless one: the same pixels in a third less. And a
+ *  picture of the light bike stations that is not alike enough at its smaller size keeps the pixels of that size. (Until Dec 30, 2026 it kept
+ *  its 2,048 points a side: more than half of each file, for the roughness of bikes that stand 45 m away.) */
+export const EXACT_REST = Object.freeze([...PLACES, 'models/generic-player.glb', ...LIGHT_BIKE_STATIONS]);
 /** Bump when the method changes: --check then asks for every copy to be made again. */
 export const METHOD = 1;
 const MIN_PSNR = 38;
@@ -139,6 +148,18 @@ async function lossy(bytes, mime, role, work, n, most) {
   return null;
 }
 
+/** The same pixels as a lossless WebP, or null when that is not smaller. (Of a picture that is made smaller: those of the small one, from lossy().) */
+async function lossless(bytes, mime, work, n) {
+  const small = path.join(work, `small${n}.webp`);
+  if (existsSync(small)) { const webp = readFileSync(small); return webp.byteLength < bytes.byteLength * 0.95 ? new Uint8Array(webp) : null; }
+  if (mime !== 'image/png') return null;
+  const src = path.join(work, `all${n}.png`), out = path.join(work, `all${n}.webp`);
+  writeFileSync(src, bytes);
+  await run('cwebp', ['-quiet', '-lossless', '-z', '9', '-exact', '-metadata', 'none', src, '-o', out]);
+  const webp = readFileSync(out);
+  return webp.byteLength < bytes.byteLength * 0.95 ? new Uint8Array(webp) : null;
+}
+
 function summary(doc) {
   const root = doc.getRoot();
   return JSON.stringify({
@@ -206,12 +227,12 @@ function movedMesh(before, after, { flat }) {
   return null;
 }
 
-/** The web copy of one model's bytes, with a note. `most`: the longest side of its pictures in pixels; `tight`: TIGHT_SHAPES. */
-export async function webModel(input, most = Infinity, tight = null) {
+/** The web copy of one model's bytes, with a note. `most`: the longest side of its pictures in pixels; `tight`: TIGHT_SHAPES; `exact`: EXACT_REST. */
+export async function webModel(input, most = Infinity, tight = null, exact = false) {
   const io = await nodeIO();
   const doc = await io.readBinary(input);
   const work = mkdtempSync(path.join(tmpdir(), 'fogcity-web-model-'));
-  let changed = 0, kept = 0, merged = 0;
+  let changed = 0, kept = 0, merged = 0, whole = 0;
   try {
     // Identical pictures once.
     const seen = new Map();
@@ -225,7 +246,8 @@ export async function webModel(input, most = Infinity, tight = null) {
     const role = roles(doc);
     await Promise.all(doc.getRoot().listTextures().map(async (t, n) => {
       const img = t.getImage();
-      const webp = img && await lossy(img, t.getMimeType(), role.get(t) ?? 'data', work, n, most);
+      let webp = img && await lossy(img, t.getMimeType(), role.get(t) ?? 'data', work, n, most);
+      if (!webp && img && exact && (webp = await lossless(img, t.getMimeType(), work, n))) whole++;
       if (!webp) { kept++; return; }
       t.setImage(webp).setMimeType('image/webp');
       if (t.getURI()) t.setURI(t.getURI().replace(/\.(png|jpe?g)$/i, '.webp'));
@@ -241,7 +263,7 @@ export async function webModel(input, most = Infinity, tight = null) {
   const before = await io.readBinary(input), after = await io.readBinary(bytes);
   const problem = (tight ? movedMesh(before, after, tight) : sameAccessors(before, after)) ?? (summary(before) === summary(after) ? null : 'structure');
   if (problem) throw new Error('web copy check failed: ' + problem);
-  return { bytes, note: `pictures: ${changed} re-encoded, ${kept} kept, ${merged} duplicates merged` };
+  return { bytes, note: `pictures: ${changed} re-encoded${whole ? ` (${whole} lossless)` : ''}, ${kept} kept, ${merged} duplicates merged` };
 }
 
 export function readManifest(file = MANIFEST) {
@@ -256,15 +278,15 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   for (const file of WEB_MODEL_FILES) {
     const src = readFileSync(path.join(ROOT, 'public', file));
     const out = path.join(WEB_MODELS_DIR, file);
-    const entry = manifest.files[file], most = FAR_PICTURES[file], tight = TIGHT_SHAPES[file];
-    const fresh = manifest.method === METHOD && entry?.source === sha256(src) && entry.most === most && JSON.stringify(entry.tight) === JSON.stringify(tight) && existsSync(out) && sha256(readFileSync(out)) === entry.web;
+    const entry = manifest.files[file], most = FAR_PICTURES[file], tight = TIGHT_SHAPES[file], exact = EXACT_REST.includes(file) || undefined;
+    const fresh = manifest.method === METHOD && entry?.source === sha256(src) && entry.most === most && JSON.stringify(entry.tight) === JSON.stringify(tight) && entry.exact === exact && existsSync(out) && sha256(readFileSync(out)) === entry.web;
     if (fresh) { before += src.length; after += entry.bytes; continue; }
     stale.push(file);
     if (check) continue;
-    const { bytes, note } = await webModel(new Uint8Array(src), most, tight);
+    const { bytes, note } = await webModel(new Uint8Array(src), most, tight, exact);
     mkdirSync(path.dirname(out), { recursive: true });
     writeFileSync(out, bytes);
-    manifest.files[file] = { source: sha256(src), web: sha256(bytes), bytes: bytes.byteLength, ...(most && { most }), ...(tight && { tight }) };
+    manifest.files[file] = { source: sha256(src), web: sha256(bytes), bytes: bytes.byteLength, ...(most && { most }), ...(tight && { tight }), ...(exact && { exact }) };
     before += src.length; after += bytes.byteLength;
     console.log(`${(src.length / 1e6).toFixed(2).padStart(6)} -> ${(bytes.byteLength / 1e6).toFixed(2).padStart(5)} MB  ${file}  (${note})`);
   }

@@ -87,6 +87,7 @@ landmark-studies/city/street-sites.json
 models/415-mission.glb
 models/600-montgomery.glb
 models/academy-of-sciences.glb
+models/academy-of-sciences_far.glb
 models/anim/crowd-clips.glb
 models/anim/dodge-clips.glb
 models/anim/mixamo-crowd.json

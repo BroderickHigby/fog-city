@@ -313,54 +313,6 @@ test('it says how long the graphics process still needs for what the photo waits
   assert.equal(made.secondsLeft, null, 'this list is of no use here');
 });
 
-// (a joined text with two switches: load-time/joined-pixels.mjs)
-const JOINED = 'uniform bool fcOn0; uniform bool fcOn1; joined', inUse = (stage, p) => { stage.gl.useProgram(p); return p; };
-const joinedOnes = (...on) => on.map((bits, i) => ({ ...program(`own ${i}`), made: { vertex: 'v+', pixel: JOINED, on: bits } }));
-
-test('programs that have a pixel text together: three.js asks with its own texts, the browser gets the joined ones, and each has its own switches and a picture for every name', () => {
-  const stage = chip(), { gl, log } = stage, made = createReadyMade({ gl, programs: [...joinedOnes(0b01, 0b10), program('alone')] });
-  assert.equal(made.stats.joined, 2);
-  const [a, b] = [0, 1].map((n) => made.take('v', `own ${n}`, 'position'));
-  assert.deepEqual([a, b].map((row) => row.program.shaders.map((s) => s.text)), [['v+', JOINED], ['v+', JOINED]]);
-  made.step(); stage.link(JOINED, 'alone'); stage.done(); made.step();
-  assert.deepEqual(of(log, 'draw'), [JOINED, JOINED, 'alone']);
-  assert.deepEqual([a, b].map(({ program: p }) => [p.fcOn0, p.fcOn1, p.map, p['shade[0]']]), [[[1], [0], [17], [21, 21]], [[0], [1], [17], [21, 21]]]);
-  assert.deepEqual(stage.problems, []);
-});
-
-test('three.js uses a joined one before its turn: it is set up then, once, and the program in use stays', () => {
-  const stage = chip(), { gl, log } = stage, made = createReadyMade({ gl, programs: [...joinedOnes(0b10, 0b01), program('alone')] }), game = inUse(stage, gl.createProgram());
-  const row = made.take('v', 'own 0', 'position'), alone = made.take('v', 'alone', 'position'), p = row.program;
-  row.begin();
-  assert.deepEqual(of(log, 'link'), [JOINED], 'it goes to the browser at once');
-  assert.deepEqual([p.fcOn0, p.fcOn1, p.map, stage.state.program, stage.state.unit], [[0], [1], [17], game, 0x84c0]);
-  p.map = 'of the game';
-  row.begin(); stage.link(JOINED, 'alone'); stage.done(); made.step(); stage.link(JOINED); stage.done(); made.step();
-  assert.equal(p.map, 'of the game', 'what three.js has set since stays');
-  alone.begin();
-  assert.equal(stage.state.program, null, 'one with its own texts needs nothing');
-  // (three.js may have let the program go that is in use: a browser takes it no more)
-  const late = made.take('v', 'own 1', 'position'), old = inUse(stage, gl.createProgram()), other = createReadyMade({ gl, programs: joinedOnes(1) }).take('v', 'own 0', 'position');
-  old.gone = true;
-  other.begin();
-  assert.equal(stage.state.program, null);
-  assert.ok(late);
-});
-
-test('three.js asks again for a joined one: another program of the same texts. The chip knows them, and not three\'s own', () => {
-  const stage = chip(), { gl, log } = stage, made = createReadyMade({ gl, programs: joinedOnes(0b11) }), first = made.take('v', 'own 0', 'position'), second = made.take('v', 'own 0', 'position');
-  assert.notEqual(first.program, second.program);
-  assert.deepEqual([made.stats.again, made.left, made.awaited], [1, 2, 1], 'the photo does not wait for it');
-  made.step(); stage.link(JOINED); stage.done(); made.step();
-  assert.deepEqual(of(log, 'draw'), [JOINED, JOINED]);
-  assert.deepEqual([second.program.fcOn0, second.program.fcOn1], [[1], [1]]);
-  made.adopt({ program: second.program });
-  made.clear();
-  assert.deepEqual(of(log, 'delete'), [JOINED], 'the first one, that nobody has');
-  second.begin();
-  assert.deepEqual([second.pixel, second.made], [null, { on: 0b11 }], 'the texts are gone');
-});
-
 /** The shader gate of a start with this list, behind its photo. frame(): the next one of the page. */
 function gateOf(t, programs) {
   const stage = chip(), page = new Set(['loading-photo']), has = (set) => ({ classList: { contains: (name) => set.has(name) } }), before = {}, props = new WeakMap();
@@ -378,23 +330,6 @@ function gateOf(t, programs) {
   return { ...stage, page, maker, made, gate: installShaderGate({ renderer }), frame: () => frame() };
 }
 
-// (Dec 30: one timed visit of 25. A park far away was built in the last tenth of a second before the photo went, and wore the texts of a program that was there
-// already. Nobody sends such a one while the list rests, and the photo waited for it: nine seconds, and without an end in front of the start menu.)
-test('the photo is about to go, and a part of the city that comes then asks for one more program: the photo does not stay for it, and it goes to the browser after the photo', (t) => {
-  const { log, page, maker, made, gate, frame, link, done } = gateOf(t, joinedOnes(0b01)), take = () => maker.take('v', 'own 0', 'position');
-  take(); maker.step(); link(JOINED); done(); maker.step();
-  assert.deepEqual([of(log, 'draw'), gate.madeLeft(), gate.madeLeft(true)], [[JOINED], 0, 0], 'all of the list is made');
-  gate.madeRests(true);
-  take(); made.turn(); frame(); frame();
-  assert.deepEqual([made.left, of(log, 'link')], [1, [JOINED]], 'one more, and nobody sends it while the photo stands');
-  assert.deepEqual([gate.madeLeft(), gate.madeLeft(true)], [0, 0], 'the photo does not wait for it');
-  page.clear(); frame(); frame(); frame();
-  assert.deepEqual([made.left, of(log, 'link'), of(log, 'draw')], [0, [JOINED, JOINED], [JOINED]], 'it is linked beside the drive, and its first draw is the game\'s own');
-  gate.madeRests(false);
-  assert.equal(made.left, 0, 'another photo, later in the drive: the list has nothing to do with it');
-  made.clear();
-});
-
 // (Dec 30: the photo is calm for a frame, then the last car comes, and it stays. The list had ended with that first frame, whatever was left of it.)
 test('a calm moment, and then something else comes: the photo waits for the rest of the list all the same, and the work on it goes on', (t) => {
   const { log, made, gate, frame, link, done } = gateOf(t, ['a', 'b', 'c'].map((n) => program(n)));
@@ -407,43 +342,6 @@ test('a calm moment, and then something else comes: the photo waits for the rest
   for (let i = 0; i < 6; i++) beat();
   assert.deepEqual([of(log, 'draw'), gate.madeLeft(true)], [['a', 'b', 'c'], 0]);
   made.clear();
-});
-
-// (the joined texts are drawn beside the own ones in the test browser only: no one has seen each of them on each chip. A refused program draws nothing, and says nothing)
-test('a chip that refuses a joined text: the program gets its own two texts after all, in the same place, and the game hears of it once', () => {
-  const heard = [], stage = chip(), { gl, log } = stage, made = createReadyMade({ gl, programs: [...joinedOnes(0b01, 0b10), program('alone')], refused: (why) => heard.push(why) });
-  stage.refuse(JOINED);
-  const row = made.take('v', 'own 0', 'position'), p = row.program;
-  made.step(); stage.link(JOINED, 'alone'); stage.done(); made.step();
-  assert.deepEqual([of(log, 'link'), of(log, 'draw')], [[JOINED, JOINED, 'alone', 'own 0', 'own 1'], ['alone']]);
-  assert.equal(made.waits({ program: p }), true, 'the photo waits for it still');
-  stage.link('own 0', 'own 1'); stage.done(); made.step();
-  assert.deepEqual(of(log, 'draw'), ['alone', 'own 0', 'own 1']);
-  assert.deepEqual([row.program === p, p.shaders.map((s) => s.text), p.fcOn0, p.map], [true, ['v', 'own 0'], undefined, [17]]);
-  assert.deepEqual([heard, made.stats.apart, made.left], [['too many words'], 2, 0]);
-  row.begin();
-  assert.equal(of(log, 'link').length, 5, 'nothing more to do for it');
-  // (another program of the same texts is a program of its own)
-  const again = made.take('v', 'own 0', 'position');
-  assert.notEqual(again.program, p);
-  assert.deepEqual(again.program.shaders.map((s) => s.text), ['v', 'own 0']);
-  assert.deepEqual(stage.problems, []);
-});
-
-test('three.js uses a refused one before its turn, or long after the photo: it draws with its own texts from the first time', () => {
-  const stage = chip(), { gl, log } = stage, made = createReadyMade({ gl, programs: joinedOnes(0b10, 0b01) }), game = inUse(stage, gl.createProgram());
-  stage.refuse(JOINED);
-  const [now, late] = [0, 1].map((n) => made.take('v', `own ${n}`, 'position'));
-  now.begin();
-  assert.deepEqual([of(log, 'link'), now.program.shaders.map((s) => s.text), stage.state.program], [[JOINED, 'own 0'], ['v', 'own 0'], game]);
-  stage.link(JOINED, 'own 0'); stage.done(); made.adopt({ program: now.program }); made.adopt({ program: late.program });
-  made.rests(true); made.step(); made.clear();
-  late.begin();
-  assert.deepEqual([of(log, 'link').slice(2), late.program.shaders.map((s) => s.text)], [[JOINED, 'own 1'], ['v', 'own 1']]);
-  // (what the first page has found the game hears when it takes over)
-  const heard = [];
-  made.goOn({ onDrawn() {}, putBack() {}, refused: (why) => heard.push(why) });
-  assert.deepEqual(heard, ['too many words']);
 });
 
 test('a dear program and a cheap one: so many go out as fit the time', () => {
@@ -625,14 +523,6 @@ test('nobody follows the list: it ends, and what three.js has got from it is lin
   assert.deepEqual(log.map(([what, text]) => `${what} ${text}`), ['link b'], 'nothing more is sent, drawn or thrown away');
   assert.deepEqual([made.left, made.awaited], [0, 0]);
   endUnfollowed(null, undefined); // (Safari, a phone or Low: there is no list)
-});
-
-test('the game reports a joined text that its chip refuses, also when the first page has met it', () => {
-  const heard = [], stage = chip(), { gl } = stage, maker = createReadyMade({ gl, programs: joinedOnes(0b01) });
-  const renderer = { getContext: () => gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {}, useProgram() {} } };
-  stage.refuse(JOINED); maker.step(); stage.link(JOINED); stage.done(); maker.step();
-  openReadyMade({ renderer, early: { maker, stats: maker.stats }, msaa: 4, options: new URLSearchParams(), photo: true, refused: (why) => heard.push(why) }).clear();
-  assert.deepEqual(heard, ['too many words']);
 });
 
 test('when the graphics stop and come back, three.js gets no program from before', async () => {

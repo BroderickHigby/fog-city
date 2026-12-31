@@ -65,6 +65,18 @@ export function cardQuiet(since, now, pressed) {
 }
 
 /**
+ * What a controller's A presses while a message lies over the game: the button "Try again" of "The game could not load" (#game-recovery, index.html) and of
+ * "This takes longer than usual" on the loading photo (load-time/stands-still.mjs). Null: the message goes away by itself (the graphics pause for a
+ * moment, main.js), and A is the boost. Undefined: there is no message.
+ */
+export function messageButton(doc) {
+  const dialog = doc.getElementById('game-recovery');
+  if (dialog?.open) return dialog.classList.contains('goes-on') ? null : doc.getElementById('retry-game');
+  const retry = doc.getElementById('load-retry');
+  return retry?.closest('#load-dock') ? retry : undefined;
+}
+
+/**
  * The cards of the taxi loop (sticky/index.js) that a controller answers: the run's results and the shift's total. The d-pad moves along
  * the buttons, A takes the one with the focus, B the last one, which is always the way back to the road ("Keep driving", "Drive free").
  */

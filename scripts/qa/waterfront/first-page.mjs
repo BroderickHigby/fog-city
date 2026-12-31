@@ -48,11 +48,7 @@ function watch(start) {
   const texts = new WeakMap(), parts = new WeakMap();
   gl.shaderSource = function (shader, text) { texts.set(shader, text); return shaderSource.call(this, shader, text); };
   gl.attachShader = function (program, shader) { (parts.get(program) ?? parts.set(program, []).get(program)).push(shader); return attachShader.call(this, program, shader); };
-  // (programs that share both texts differ in their switches: waterfront/load-time/joined-pixels.mjs)
-  const { getUniformLocation, uniform1iv } = gl, switches = new WeakMap(), places = new WeakMap();
-  gl.linkProgram = function (program) { const on = {}; switches.set(program, on); seen.linked.push([parts.get(program).map((shader) => texts.get(shader)).join('\0'), on]); if (seen.linked.length === seen.holds) seen.held = program; return linkProgram.call(this, program); };
-  gl.getUniformLocation = function (program, name) { const place = getUniformLocation.call(this, program, name); if (place && name.startsWith('fcOn')) places.set(place, [switches.get(program), name]); return place; };
-  gl.uniform1iv = function (place, numbers) { const [on, name] = places.get(place) ?? []; if (on) on[name] = numbers[0]; return uniform1iv.call(this, place, numbers); };
+  gl.linkProgram = function (program) { seen.linked.push(parts.get(program).map((shader) => texts.get(shader)).join('\0')); if (seen.linked.length === seen.holds) seen.held = program; return linkProgram.call(this, program); };
   addEventListener('webglcontextlost', () => { seen.lost++; }, true);
   // What is heard: a sound context that runs and has something at its speaker, or a media element that plays. (A context that the game makes
   // after the visitor's first key runs from its first moment, and it is silent.)
@@ -186,7 +182,7 @@ async function visit(name, press, extra = null, { search = '', init = null } = {
     }, press === '#drive', { timeout: LIMIT_S * 1000, polling: 100 }).then(() => null, (error) => String(error.message).split('\n')[0]);
     const { answer, photo, dock, lost, start, twice, made, linked, failed, heard, waits } = await page.evaluate(() => {
       const { pressed, answered, photo, lost, linked } = window.__firstPage, times = new Map();
-      for (const [texts, on] of linked) { const key = texts + JSON.stringify(Object.entries(on).sort()); times.set(key, (times.get(key) ?? 0) + 1); }
+      for (const texts of linked) times.set(texts, (times.get(texts) ?? 0) + 1);
       return { answer: answered - pressed, photo: Boolean(photo), dock: Boolean(document.getElementById('load-dock')), lost, start: window.__fcStart, twice: linked.length - times.size, linked: linked.length,
         made: window.__airPerf?.info().shaderGate.made ?? null, failed: document.getElementById('game-recovery').open, heard: window.__firstPage.heard(), waits: window.__fcCurtain?.info().log ?? [] };
     });

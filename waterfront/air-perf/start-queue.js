@@ -4,7 +4,8 @@
 // far from where the player starts (the Marina's harbor and landmarks, the Chestnut Street restaurants,
 // the Marina houses, the Prado frontages, Alamo Square, Lombard Street, the ballpark): together about
 // 1 s of the main thread at CPU x1 and 3 s at x3, for things the start view cannot show up close.
-// Here such a part is built only when it is within NEAR_M of the start. Each other one waits in a
+// Here such a part is built only when it is within NEAR_M of the start (within HERE_M where a start has only the streets of its
+// own race: a part further off may look for houses that come with the rest of the city). Each other one waits in a
 // queue and is built after the first frame, one part per task (several on a computer that is slow at every
 // picture, SLOW_STRETCH, but not while the start menu waits), nearest to the camera first, with a frame drawn
 // between two tasks, so the menu keeps drawing and answering while the rest arrives.
@@ -90,13 +91,13 @@ export function jobBudget(small, drawMs = 0) {
 /** A step longer than this is named in info().slow: it needs another yield. */
 export const SLOW_STEP_MS = 8;
 
-export function createStartQueue({ at, enabled = true, now = () => performance.now(), pieces = null, failed = (name, error) => console.warn(`[start-queue] ${name}`, error) } = {}) {
+export function createStartQueue({ at, enabled = true, nearM = NEAR_M, now = () => performance.now(), pieces = null, failed = (name, error) => console.warn(`[start-queue] ${name}`, error) } = {}) {
   const queue = [];
   const stats = { enabled, atStart: 0, deferred: 0, built: 0, failed: 0, buildMs: 0, longestMs: 0, order: [], steps: 0, slow: [], jobs: [] };
   let starting = true, gap = 0, busy = false, fetched = 0; // (fetched: the code of the parts this near is asked for, metres)
   /** The game goes on without a part that fails, and says so (`failed`; the game reports it, main.js). */
   const drop = (job, error, where = '') => { stats.failed++; failed(job.name + where, error); };
-  const near = (site) => !site || !at || Math.hypot(site[0] - at.x, site[1] - at.z) < NEAR_M;
+  const near = (site) => !site || !at || Math.hypot(site[0] - at.x, site[1] - at.z) < nearM;
   /** Does a part there stand less than `m` metres from `position`? (One without a site stands everywhere.) */
   const within = (site, position, m) => !site || !position || m === Infinity || Math.hypot(site[0] - position.x, site[1] - position.z) < m;
   /** name -> { load, promise, mod } for parts whose code loads on demand. */

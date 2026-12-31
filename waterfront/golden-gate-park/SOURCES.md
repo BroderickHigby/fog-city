@@ -13,7 +13,7 @@ The Music Concourse detail patch (`concourse.webp`, 2.5 px per metre over x −6
 The park ground near the camera (2026-11-29, `waterfront/ggp-ground/`): the lawn, the paths, the worn earth and the
 litter under the trees are drawn from the park's own [OpenStreetMap](https://www.openstreetmap.org/copyright) paths
 and areas (ODbL; surface and width tags, water, sand, play areas, parking, flower beds, courts, woodland) baked into
-`mask.png` by `make-mask.mjs`; the aerial above stays as the far look, graded toward the lawn green of photographs of
+`mask.png` by `make-mask.mjs` (the game loads `mask.webp`, the same pixels: `mask-webp.mjs`); the aerial above stays as the far look, graded toward the lawn green of photographs of
 the park. The sidewalks along the drives dress the game's raised strips (concrete panels, expansion joints, a precast
 kerb, gutter grime, kerb ramps, a turf verge down to the lawn). The trees at the canopy samples are the game's
 eucalyptus, cypress, pine and broadleaf models, with companion trees in the dense groves (`grove-infill.json`).

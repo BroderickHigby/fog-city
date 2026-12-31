@@ -10,6 +10,7 @@ import { encodePng } from '../../scripts/qa/waterfront/postcards/png.mjs';
 import { MASK, MASK_W, MASK_H, encodeDistance, encodeShade } from './mask-codec.mjs';
 import { plantPark, groveInfill, infillTrees } from './tree-plan.mjs';
 import { parkPaths, parkRoads, treeClear, insidePolygon, kerbDistance, resample } from './site.mjs';
+import { writeWebp } from './mask-webp.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const read = (p) => JSON.parse(readFileSync(path.join(HERE, p), 'utf8'));
@@ -131,6 +132,7 @@ for (let r = 0; r < MASK_H; r++) for (let c = 0; c < MASK_W; c++) {
   img.data[o + 3] = 255;
 }
 writeFileSync(path.join(HERE, 'mask.png'), encodePng(img));
+writeWebp(); // (what the game loads: the same pixels in a third less)
 // walks.json: what the kerb dressing reads at run time (the park outline, the OSM sidewalks along the
 // drives, the drives themselves for the road shoulders), with no path list.
 const driveDoc = drives.map((r) => ({ id: r.id, half: r.half, points: r.points.map(([x, z]) => [Math.round(x * 100) / 100, Math.round(z * 100) / 100]) }));

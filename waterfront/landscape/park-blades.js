@@ -5,7 +5,7 @@ import { LAWN_REACH_M, parkRaster, goldenGateGrass, panhandleGrass, alamoGrass, 
 import { boxWithin } from './turf.mjs';
 import { MASK } from '../ggp-ground/mask-codec.mjs';
 
-const MASK_URL = new URL('../ggp-ground/mask.png', import.meta.url).href;
+const MASK_URL = new URL('../ggp-ground/mask.webp', import.meta.url).href;
 const ALAMO_CLASSES_URL = new URL('../alamo-square/park-classes.png', import.meta.url).href;
 const image = (url) => new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = () => reject(new Error('image ' + url)); i.src = url; });
 

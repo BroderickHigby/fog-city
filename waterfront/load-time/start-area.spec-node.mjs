@@ -1,8 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cutColliderPack, mergeTiles, inStartArea, inStartPack, START_AREA, START_EXTRA_TILES, adopt, adoptSteps, splitTables, mergeTables } from './start-area.mjs';
-import { STREET_TABLES, encodeTables } from './street-tables.mjs';
+import { cutColliderPack, mergeTiles, inStartArea, inStartPack, START_AREA, START_EXTRA_TILES, adopt, adoptSteps, ownTables, routeInStart, splitTables, mergeTablesSteps } from './start-area.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
+import { BESIDE_M, streetsOfStarts } from './start-streets.mjs';
+import { buildCourse } from '../race/courses.mjs';
+import { openingDef } from '../race/opening-race.mjs';
+import { OPENING_STARTS } from '../sticky/opening-starts.mjs';
+import { STREET_TABLES, packTables } from './street-tables.mjs';
 import { propIndex } from '../../src/sim/props.ts';
 import { encodeStreetPack } from './street-pack.mjs';
 import { factsForPack, houseFacts, withFacts } from './house-facts.mjs';
@@ -19,6 +24,7 @@ import { pier17FootWorld } from '../embarcadero/pier-seventeen-site.mjs';
 import { walkingWorld } from '../walking-world.mjs';
 import { Scene } from 'three';
 import { createMissionBay } from '../mission-bay/view.js';
+const mergeTables = (...tables) => runSteps(mergeTablesSteps(...tables));
 
 const dir = new URL('../../public/tiles/sf/', import.meta.url);
 const pack = readFileSync(new URL('world.colliders.bin', dir));
@@ -29,7 +35,7 @@ const fakeFetch = async url => {
 const buffer = bytes => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length);
 const allTables = Object.fromEntries(STREET_TABLES.map(f => [f, JSON.parse(readFileSync(new URL(f, dir), 'utf8'))]));
 const tableParts = splitTables(allTables);
-const tableBytes = value => buffer(encodeTables(JSON.stringify(value)));
+const tableBytes = value => buffer(packTables(value));
 // A street pack as the build writes it: what the survey says of its houses stands behind it (house-facts.mjs).
 const ownFile = async id => JSON.parse(readFileSync(new URL(id + '.collider.json', dir), 'utf8'));
 const builtPack = async part => withFacts(encodeStreetPack(part), await factsForPack(part, ownFile));
@@ -59,6 +65,20 @@ test('the start and rest street tables hold every record in its place', () => {
   const back = mergeTables(JSON.parse(JSON.stringify(tableParts.start)), JSON.parse(JSON.stringify(tableParts.rest)));
   assert.deepEqual(back, allTables);
   assert.ok(tableParts.start['street-trees.json'].trees.length < allTables['street-trees.json'].trees.length / 2);
+});
+
+test('the records of a start\'s own streets stand beside the start records in the order of the city, and the whole city takes them over as they are', () => {
+  const own = (ix, iz) => ix >= -9 && ix <= -7 && iz >= 6 && iz <= 8, part = JSON.parse(JSON.stringify(ownTables(allTables, own))), rest = JSON.parse(JSON.stringify(tableParts.rest));
+  const start = JSON.parse(JSON.stringify(tableParts.start)), near = mergeTables(start, part), all = mergeTables(start, rest, part);
+  assert.deepEqual(all, allTables);
+  for (const [file, list, at] of [['street-trees.json', 'trees', t => [t[1], t[2]]], ['hydrants.json', 'hydrants', h => [h.x, h.z]], ['storefronts.json', 'storefronts', s => [s.x, s.z]]]) {
+    const inside = item => { const [x, z] = at(item); return own(Math.floor(x / 500), Math.floor(z / 500)); };
+    assert.deepEqual(near[file][list].filter(inside), allTables[file][list].filter(inside), list);
+    assert.ok(near[file][list].some(inside) && near[file][list].length < allTables[file][list].length / 2, list);
+    // (the same order as in the city, and the same objects in it afterwards: what the game has marked on one of them stays)
+    const places = new Map(all[file][list].map((item, i) => [item, i]));
+    assert.ok(near[file][list].every((item, i, items) => places.has(item) && (!i || places.get(items[i - 1]) < places.get(item))), list);
+  }
 });
 
 test('adopt keeps container identity', () => {
@@ -189,6 +209,54 @@ test('the start world answers like the full world inside the start area, and bec
   assert.equal(digest(staged.replacedPortBuildings), digest(today.replacedPortBuildings));
   for (const key of ['courseGrade', 'courseGrades', 'hydeCrest', 'californiaCrest', 'harborGrade'])
     assert.equal(digest(world[key]), digest(today.world[key]), key);
+});
+
+test('a start outside the start area: the streets of its race are there from the first picture on, and the whole city comes after it', { timeout: 600_000 }, async () => {
+  const today = await loadWorld(fakeFetch), [start, rest] = cutColliderPack(pack, inStartPack), streets = streetsOfStarts(today.roads);
+  assert.deepEqual([...streets.keys()], Object.keys(OPENING_STARTS).filter(id => OPENING_STARTS[id].ownStreets));
+  const own = streets.get('market'), asked = [];
+  const staged = await loadWorld(url => { asked.push(String(url).split('/').at(-1)); return fakeFetch(url); }, Promise.resolve(buffer(await builtPack(start))), Promise.resolve(tableBytes(tableParts.start)), {
+    near: Promise.resolve(buffer(await builtPack(cutColliderPack(pack, (ix, iz) => !own(ix, iz))[1]))), nearTables: Promise.resolve(tableBytes(ownTables(allTables, own))),
+    rest: async () => { asked.push('rest'); return buffer(await builtPack(rest)); }, restTables: async () => { asked.push('rest tables'); return tableBytes(tableParts.rest); },
+  });
+  assert.deepEqual(asked.filter(file => /rest|collider|markings|furniture|trees|signs/.test(file)), []);
+  const { world } = staged, { has } = world.startArea, { route, start: from, finish } = buildCourse(today.roads, openingDef('market')), bad = [];
+  assert.ok(routeInStart(route, from, finish, has) && !routeInStart(route, from, finish));
+  assert.ok(has(-12, 10) === own(-12, 10) && !has(-25, 12));
+  assert.equal(world.startArea.own, true, 'main.js then builds only what the photo waits for (start-queue.js nearM)');
+  // Along the race and to both sides of it: the walls, the ground and the things of the street as in the whole city.
+  for (let s = from; s <= finish; s += 40) for (let side = -BESIDE_M + 60; side <= BESIDE_M - 60; side += 40) {
+    const p = route.at(s), q = route.at(s + 1), l = Math.hypot(q.x - p.x, q.z - p.z) || 1, x = p.x - (q.z - p.z) / l * side, z = p.z + (q.x - p.x) / l * side;
+    if (circleBlocked(world, x, z, 1.5) !== circleBlocked(today.world, x, z, 1.5)) bad.push(['building', x, z]);
+    if (groundHeight(world, x, z) !== groundHeight(today.world, x, z)) bad.push(['ground', x, z]);
+    if (side % 80 === 0 && propsNear(world, x, z, 30).map(p => p.id).join() !== propsNear(today.world, x, z, 30).map(p => p.id).join()) bad.push(['props', x, z]);
+  }
+  assert.deepEqual(bad.slice(0, 10), []);
+  const near = today.world.tiles.find(t => own(t.ix, t.iz) && t.buildings.length > 100).tileId;
+  assert.ok(housesCount(staged.packTile(near)) > 100, 'the drawn city gets the houses there from the pack, too');
+  await staged.full();
+  assert.equal(world.startArea, undefined);
+  assert.equal(digest(world), digest(today.world));
+  for (const f of STREET_TABLES) assert.equal(digest(await staged.streetJson(f)), digest(await today.streetJson(f)), f);
+});
+
+test('a start whose own streets do not come has the whole city before it begins, and one whose street records do not come reads them from their own files', { timeout: 600_000 }, async () => {
+  const today = await loadWorld(fakeFetch), [start, rest] = cutColliderPack(pack, inStartPack), own = streetsOfStarts(today.roads).get('market');
+  const packs = await Promise.all([start, cutColliderPack(pack, (ix, iz) => !own(ix, iz))[1], rest].map(builtPack)), asked = [];
+  const load = (near, nearTables) => loadWorld(url => { asked.push(String(url).split('/').at(-1)); return fakeFetch(url); }, Promise.resolve(buffer(packs[0])), Promise.resolve(tableBytes(tableParts.start)),
+    { near, nearTables, rest: async () => { asked.push('rest'); return buffer(packs[2]); }, restTables: async () => { asked.push('rest tables'); return tableBytes(tableParts.rest); } });
+  const records = Promise.resolve(tableBytes(ownTables(allTables, own))), failed = () => { const no = Promise.reject(Error('offline')); no.catch(() => {}); return no; };
+  const whole = await load(failed(), records);
+  assert.deepEqual(asked.filter(file => /rest|collider/.test(file)), ['world.colliders.bin', 'rest tables']);
+  assert.equal(whole.world.startArea, undefined, 'no street of the race may be missing');
+  assert.equal(digest(whole.world), digest(today.world));
+  asked.length = 0;
+  const staged = await load(Promise.resolve(buffer(packs[1])), failed());
+  assert.deepEqual(asked.filter(file => /rest|collider/.test(file)), []);
+  assert.ok(asked.includes('street-signs.json') && staged.world.startArea.has(-12, 10));
+  await staged.full();
+  assert.equal(digest(staged.world), digest(today.world));
+  for (const f of STREET_TABLES) assert.equal(digest(await staged.streetJson(f)), digest(await today.streetJson(f)), f);
 });
 
 test('the drawn city gets its tiles from the packs: the houses and heights of the tiles\' own files, and no file is asked for', { timeout: 600_000 }, async () => {

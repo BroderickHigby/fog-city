@@ -3,8 +3,7 @@
 //   { lines, texts, states, programs, starts: { id: [so many the photo waits for, ...the numbers of its programs, the first one first] } }
 import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
-import { joinPrograms } from './joined-pixels.mjs';
-import { listPrograms, packTexts, readPrograms, readTexts } from './program-list.mjs';
+import { listPrograms, packTexts, readTexts } from './program-list.mjs';
 
 /** The photo waits for the programs that were drawn until so long after it went (ms): the count, and the first 12 seconds of the race. */
 export const PHOTO_MS = 15000;
@@ -27,15 +26,6 @@ export function listOf(all, id) {
   return { ...packTexts(texts), states, programs, photo };
 }
 
-/** The same list, and with it the pixel texts that several of its programs can have together (joined-pixels.mjs). 1 to 3 s. */
-export function withJoined(list) {
-  const texts = readTexts(list), own = texts.length, numberOf = new Map(texts.map((text, i) => [text, i])), programs = [];
-  const put = (text) => { if (!numberOf.has(text)) { numberOf.set(text, texts.length); texts.push(text); } return numberOf.get(text); };
-  joinPrograms(readPrograms(list), { photo: list.photo }).forEach(({ made }, i) => { if (made) programs.push([i, put(made.vertex), put(made.pixel), made.on]); });
-  const packed = packTexts(texts);
-  return { ...list, lines: packed.lines, texts: packed.texts.slice(0, own), joined: { texts: packed.texts.slice(own), programs } };
-}
-
 /** The recordings that programs.json was made of, as far as the next file needs them. */
 export function playsOf(all) {
   return Object.fromEntries(Object.keys(all.starts).map((id) => {
@@ -51,7 +41,7 @@ export const PROGRAMS_PLACE = 'window.__fcPrograms = ';
 export async function writeLists(all, dist) {
   const names = {};
   for (const id of Object.keys(all.starts)) {
-    const text = JSON.stringify(withJoined(listOf(all, id))), name = `assets/programs-${id}-${createHash('sha256').update(text).digest('base64url').slice(0, 8)}.json`;
+    const text = JSON.stringify(listOf(all, id)), name = `assets/programs-${id}-${createHash('sha256').update(text).digest('base64url').slice(0, 8)}.json`;
     await writeFile(`${dist}/${name}`, text);
     names[id] = './' + name;
   }

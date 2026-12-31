@@ -41,13 +41,7 @@ test('what the picture showed comes first, then what was only made ready; the ph
 });
 
 test('a program costs what is new in it: most for the text of a lit surface, little for a known one', () => {
-  const lit = (n) => `lit ${n} RE_IndirectSpecular`, list = { ...packTexts(['v', 'w', lit(1), lit(2), 'plain', 'joined RE_IndirectSpecular']), states: [], programs: [[0, 2, 0], [1, 2, 0], [0, 3, 0], [0, 4, 0], [1, 3, 0]], photo: 5 };
+  const lit = (n) => `lit ${n} RE_IndirectSpecular`, list = { ...packTexts(['v', 'w', lit(1), lit(2), 'plain']), states: [], programs: [[0, 2, 0], [1, 2, 0], [0, 3, 0], [0, 4, 0], [1, 3, 0]], photo: 5 };
   const costs = (programs) => programs.map(({ cost }) => Math.round(100 * cost));
   assert.deepEqual(costs(readPrograms(list)), [101, 21, 81, 21, 1]);
-  const both = { ...list, texts: list.texts.slice(0, 5), joined: { texts: list.texts.slice(5), programs: [[0, 0, 5, 1], [1, 1, 5, 1], [2, 0, 5, 2], [4, 1, 5, 2]] } };
-  assert.deepEqual(costs(readPrograms(both)), [101, 21, 81, 21, 1], 'without the joined texts');
-  const joined = readPrograms(both, true);
-  assert.deepEqual(costs(joined), [101, 21, 1, 21, 1]);
-  assert.deepEqual(joined.map(({ made }) => made && [made.vertex, made.on]), [['v', 1], ['w', 1], ['v', 2], undefined, ['w', 2]]);
-  assert.deepEqual(joined.map(({ pixel }) => pixel), [lit(1), lit(1), lit(2), 'plain', lit(2)]);
 });

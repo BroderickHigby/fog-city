@@ -11,9 +11,9 @@ const policy = JSON.parse(fs.readFileSync(new URL('./policy.json', import.meta.u
 const rules = makeClassifier(policy, { base: 'http://127.0.0.1:4173/' });
 const FERRY = { x: -30, y: 4, z: -60 }, MARINA = { x: -4078, y: 4, z: -999 };
 function bench(at = FERRY) {
-  const alarms = [], clock = { ms: 0 }, line = { rate: 0 };
-  const street = createNearFirst({ policy, rules, viewer: () => at, rate: () => line.rate, after: (fn, ms) => alarms.push([fn, ms]), now: () => clock.ms });
-  return { street, alarms, clock, line };
+  const alarms = [], clock = { ms: 0 }, line = { rate: 0 }, picture = { stands: false };
+  const street = createNearFirst({ policy, rules, viewer: () => at, rate: () => line.rate, pictured: () => picture.stands, after: (fn, ms) => alarms.push([fn, ms]), now: () => clock.ms });
+  return { street, alarms, clock, line, picture };
 }
 const turn = () => new Promise((r) => setImmediate(r));
 
@@ -137,16 +137,17 @@ test('a file that one part needs a mile away and another one right here is one o
 test('at the first race the dog and the detailed far body wait for the near street: nobody walks a dog there, and few people are near', async () => {
   const { street } = bench();
   let in_ = false;
-  street.opened.then(() => { in_ = true; });
+  street.free.then(() => { in_ = true; });
   await turn();
   assert.equal(in_, false);
   street.finish(); await turn();
   assert.equal(in_, true);
   const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
   const main = read('../main.js'), view = read('../promenade/view.js');
-  // (at the other opening races somebody may walk a dog beside the grid: sticky/opening-starts.mjs)
+  // (at the other opening races somebody may walk a dog beside the grid: sticky/opening-starts.mjs. On a slow line it comes a moment later there too:
+  // the dog and the detailed animation are 0.77 MB, half a second at 12 Mbit/s, for the people more than 32 m away)
   assert.match(main, /const ferryStart = Boolean\(startPick\?\.opening\) && startPick\.race === FERRY_START;/);
-  assert.match(main, /const afterStreet = ferryStart \? afterNearStreet\(\) : null;/);
+  assert.match(main, /const afterStreet = ferryStart \|\| slowLine\(\) \? afterNearStreet\(\) : null;/);
   assert.match(main, /extras\?\.walks\?\.\(cityFiles, afterStreet\)/);
   assert.match(main, /loadPromenadeAssets\(CITY_ASSET_ROOT, walks, \{ after: afterStreet \}\)/);
   assert.match(view, /const behind = load => after \? \{later:after\.then\(load\)\} : load\(\);/);
@@ -155,6 +156,34 @@ test('at the first race the dog and the detailed far body wait for the near stre
   // The page asks for the packed files itself: the detailed one (the first) after the near street, the light one with the city's files.
   assert.match(read('../build.mjs'), /walks: \(after, detailed\) => [^]*?if \(i \|\| !detailed\) return Promise\.resolve\(after\)[^]*?const load = late\(file, size\);\s+return detailed\.then\(\(\) => load\(\)\);/);
   assert.ok(OPENING.late.includes('assets/walk-1-*.bin') && ![...OPENING.first, ...OPENING.late].some((file) => /walk-0|walking-dog/.test(file)), 'the bar counts what the first frame waits for');
+});
+
+test('on a slow line what nobody waits for comes when the loading picture has gone, not beside the last files that it waits for', async () => {
+  const slowLine = 1.5e6, quickLine = 12.5e6;
+  for (const [rate, stands, atOnce] of [[slowLine, true, false], [slowLine, false, true], [quickLine, true, true], [0, true, true]]) {
+    const { street, line, picture } = bench();
+    let in_ = false;
+    line.rate = rate; picture.stands = stands;
+    street.free.then(() => { in_ = true; });
+    await turn();
+    assert.equal(in_, false, 'the near street has the line to itself');
+    street.finish(); await turn();
+    assert.equal(in_, atOnce, `${rate * 8 / 1e6} Mbit/s, ${stands ? 'behind the picture' : 'no picture'}`);
+    picture.stands = false; street.shown(); await turn();
+    assert.equal(in_, true);
+  }
+  // A picture that never goes holds nothing for ever.
+  const { street, line, picture, alarms } = bench();
+  let in_ = false;
+  line.rate = slowLine; picture.stands = true;
+  street.free.then(() => { in_ = true; });
+  street.finish(); await turn();
+  assert.equal(in_, false);
+  alarms.at(-1)[0](); await turn();
+  assert.equal(in_, true);
+  const gate = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(gate, /pictured: \(\) => picture > 0/);
+  assert.match(gate, /afterNearStreet = \(\) => \(ON \? street\.free : null\);/);
 });
 
 test('the rest of the city goes a few files at a time, and not beside a file of the near street', async () => {

@@ -7,7 +7,7 @@ export function offerPlatforms(protocol, params, ua = '') {
   if (/AppleWebKit/.test(ua) && /iPhone|iPad|Macintosh/.test(ua) && !/Safari|Chrome|CriOS|FxiOS/.test(ua)) return false;
   if (protocol !== 'https:' && protocol !== 'http:') return false;
   return [...params.keys()].every(k => k.startsWith('utm_') ||
-    ['ref', 'fbclid', 'gclid', 'ttclid', 'analytics', 'mp', 'board', 'mute', 'weather', 'quality', 'bgLoad', 'joinedPrograms'].includes(k));
+    ['ref', 'fbclid', 'gclid', 'ttclid', 'analytics', 'mp', 'board', 'mute', 'weather', 'quality', 'bgLoad'].includes(k));
 }
 
 /** Can this device use one of our apps? (An Android phone can use neither the Mac's nor the iPhone's.) */

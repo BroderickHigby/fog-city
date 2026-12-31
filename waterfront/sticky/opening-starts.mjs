@@ -12,7 +12,8 @@ export const FERRY_START = 'ferry';
  * `mean`: the player's mean speed (m/s) from which the field stops waiting for him, and at which it is all there
  * (race/field.mjs FIRST_FIELD): a hill course is slower than the Embarcadero. Set from a new player's own mean on the
  * course (sticky/novice-race.mjs), in the same proportion as the Embarcadero's 34 to 41.
- * `wholeCity`: the race leaves the street tiles that come first (load-time/start-area.mjs), so the page waits for them all.
+ * `ownStreets`: the race leaves the street tiles that come first (load-time/start-area.mjs), so the page reads those of this race
+ * beside them (load-time/start-streets.mjs). A phone waits for the whole city.
  * `resting`: never drawn, only named in the address. Its course comes back to where it began, which felt like driving round one
  * big square (owner, 2026-12-25); it is drawn again once the course is a trip from one place to another.
  */
@@ -21,13 +22,13 @@ export const OPENING_STARTS = Object.freeze({
   'russian-hill': Object.freeze({ course: 'hills', place: 'Russian Hill', to: 'Bay St', short: 'Russian Hill · over the crests of Filbert St', mean: Object.freeze([29.5, 35.5]), resting: true }),
   lombard: Object.freeze({ course: 'lombard', place: 'Lombard Street', to: 'Bay St', short: 'Lombard Street · up the cable car hill', mean: Object.freeze([27.5, 33]), resting: true }),
   'golden-gate': Object.freeze({ course: 'golden-gate', place: 'Golden Gate Bridge', to: 'Baker Beach', short: 'Presidio · under the Golden Gate Bridge', mean: Object.freeze([30.5, 37]) }),
-  divisadero: Object.freeze({ course: 'divisadero', place: 'Pacific Heights', to: 'Marina Green', short: 'Pacific Heights · Divisadero St hill jumps to the Marina', mean: Object.freeze([32.2, 39]), wholeCity: true }),
-  'golden-gate-park': Object.freeze({ course: 'jfk', place: 'Golden Gate Park', to: 'Ocean Beach', short: 'Golden Gate Park · JFK Drive to Ocean Beach', mean: Object.freeze([34, 41]), wholeCity: true }),
+  divisadero: Object.freeze({ course: 'divisadero', place: 'Pacific Heights', to: 'Marina Green', short: 'Pacific Heights · Divisadero St hill jumps to the Marina', mean: Object.freeze([32.2, 39]), ownStreets: true }),
+  'golden-gate-park': Object.freeze({ course: 'jfk', place: 'Golden Gate Park', to: 'Ocean Beach', short: 'Golden Gate Park · JFK Drive to Ocean Beach', mean: Object.freeze([34, 41]), ownStreets: true }),
   california: Object.freeze({ course: 'california', place: 'California Street', to: 'Drumm St', short: 'California Street · over Nob Hill and down to the bay', mean: Object.freeze([35.5, 42.5]) }),
-  market: Object.freeze({ course: 'market', place: 'Market Street', to: 'Ferry Building', short: 'Market Street · Twin Peaks to the Ferry Building', mean: Object.freeze([35, 42.5]), wholeCity: true }),
-  'twin-peaks': Object.freeze({ course: 'twinpeaks', place: 'Twin Peaks', to: 'West Portal', short: 'Twin Peaks · down Portola Dr to West Portal', mean: Object.freeze([26.5, 32]), wholeCity: true }),
+  market: Object.freeze({ course: 'market', place: 'Market Street', to: 'Ferry Building', short: 'Market Street · Twin Peaks to the Ferry Building', mean: Object.freeze([35, 42.5]), ownStreets: true }),
+  'twin-peaks': Object.freeze({ course: 'twinpeaks', place: 'Twin Peaks', to: 'West Portal', short: 'Twin Peaks · down Portola Dr to West Portal', mean: Object.freeze([26.5, 32]), ownStreets: true }),
   chinatown: Object.freeze({ course: 'chinatown', place: 'Chinatown', to: 'Telegraph Hill', short: 'Chinatown · Dragon Gate to Telegraph Hill', mean: Object.freeze([30, 36]) }),
-  fillmore: Object.freeze({ course: 'fillmore', place: 'Japantown', to: 'Marina Green', short: 'Fillmore Street · over the edge at Broadway', mean: Object.freeze([34, 41]), wholeCity: true }),
+  fillmore: Object.freeze({ course: 'fillmore', place: 'Japantown', to: 'Marina Green', short: 'Fillmore Street · over the edge at Broadway', mean: Object.freeze([34, 41]), ownStreets: true }),
   'north-beach': Object.freeze({ course: 'columbus', place: 'North Beach', to: 'Montgomery St', short: 'Columbus Avenue · North Beach to the Pyramid', mean: Object.freeze([34.5, 41.5]) }),
 });
 

@@ -37,6 +37,11 @@ test('with no opening race (a URL with a place), Take the wheel is the big choic
   assert.equal(p.primary, 'drive');
   assert.equal(p.alt, null);
 });
+test('the bar of the load and the words under it stay in the menu, not in the closed More section', () => {
+  // (a start in which nothing comes any more says so there while the player reads the Options: ../load-time/stands-still.mjs)
+  const fixed = readFileSync(new URL('./index.js', import.meta.url), 'utf8').match(/const STATIC = new Set\(\[([^\]]*)\]\)/)[1];
+  for (const id of ['load-status', 'load-bar', 'load-slow', 'load-retry']) assert.ok(fixed.includes(`'${id}'`), id);
+});
 test('an empty menu has no primary', () => assert.equal(arrangeMenu([]).primary, null));
 test('focus steps wrap at the ends', () => {
   assert.equal(stepIndex(4, -1, 1), 0); assert.equal(stepIndex(4, -1, -1), 3);
@@ -185,6 +190,27 @@ test('a results card takes no press that was meant for the car: only after .6 s 
   for (let t = 1400; t < 4000; t += 400) { q = cardQuiet(q.since, t, true); assert.equal(q.takes, false, t + ' ms'); }
   q = cardQuiet(q.since, 4100, false); assert.equal(q.takes, false);
   q = cardQuiet(q.since, 3800 + CARD_QUIET_MS, true); assert.equal(q.takes, true, 'and then one press is enough');
+});
+
+test('"Try again" answers the button A of a controller, on the page\'s message and on the loading photo, and never in a pause that ends by itself', async () => {
+  const { messageButton } = await import('./model.mjs');
+  const again = { id: 'retry-game' }, slow = (dock) => ({ id: 'load-retry', closest: (at) => (at === '#load-dock' && dock ? {} : null) });
+  const page = ({ open = false, goesOn = false, retry = null }) => ({
+    getElementById: (id) => ({ 'game-recovery': { open, classList: { contains: (name) => name === 'goes-on' && goesOn } }, 'retry-game': again, 'load-retry': retry })[id] ?? null,
+  });
+  assert.equal(messageButton(page({})), undefined, 'no message: the menu and the game have the controller');
+  // "The game could not load", and the help for a browser without 3D graphics, which has more buttons: some of them are not in sight (graphics-check/screen.js).
+  assert.equal(messageButton(page({ open: true })), again);
+  // "The graphics paused. The game goes on by itself in a moment": A is the boost, and who holds it down in a race must not lose the race.
+  assert.equal(messageButton(page({ open: true, goesOn: true })), null);
+  assert.equal(messageButton(page({ open: true, goesOn: true, retry: slow(true) })), null);
+  // A start in which nothing comes any more: the words stand on the photo. In the menu's Options the D-pad reaches them, as all that stands there.
+  assert.equal(messageButton(page({ retry: slow(true) })).id, 'load-retry');
+  assert.equal(messageButton(page({ retry: slow(false) })), undefined);
+  // The loop asks for a message before all else, and a press counts only once the message has stood a moment: who pressed A at the photo did not mean it.
+  const loop = readFileSync(new URL('./index.js', import.meta.url), 'utf8').split('function padLoop() {')[1];
+  assert.match(loop, /^\s+requestAnimationFrame\(padLoop\);\s+const pad = [^\n]+\s+if \(!pad\) return;\s+const e = padEdges\(pad, held\);\s+(\/\/[^\n]*\s+)*const message = messageButton\(document\);/);
+  assert.match(loop, /if \(message !== undefined\) \{ if \(e\.a && takesMessage\) message\.click\(\); return; \}/);
 });
 
 test('the run\'s results and the shift\'s total answer a controller: the d-pad moves, A chooses, B is the way back to the road', () => {

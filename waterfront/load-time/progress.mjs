@@ -49,12 +49,11 @@ export const FIRST_VISIT = Object.freeze({ bytes: 4e6, programs: 180, programS: 
  */
 export const LISTED = Object.freeze({ streets: 0.4, city: 0.5, built: 0.2, playable: 0.2, frames: 1.8, work: 0.6, bytes: 6.5e6, last: 1, slower: 1.05, found: 0.85, after: 0.15, by: 9, tail: 0.1 });
 /**
- * What a start loads from its first picture to the moment the photo goes, by its id (window.__fcStart): on a slow line this is most of that wait. Five
- * starts read the streets of their own surroundings first and need 2.4 to 4 MB then. Golden Gate Park sees the Academy of Sciences and the map of its own
- * lawns and paths. The four others need 2.3 to 3.3 MB, but they read the streets of the whole city before their first picture, 6 MB that `first` does not
- * count, so the plan comes to that picture too early and makes up for it here: LISTED.bytes, at Twin Peaks a little more.
+ * What a start loads from its first picture to the moment the photo goes, by its id (window.__fcStart): on a slow line this is most of that wait.
+ * Every start reads the streets of its own surroundings first. Golden Gate Park also sees the map of its own lawns and paths and the Academy of
+ * Sciences behind them. (LISTED.bytes: a start that is not in this list.)
  */
-export const STILL = Object.freeze({ ferry: 4e6, 'golden-gate': 4e6, california: 4e6, chinatown: 4e6, 'north-beach': 4e6, 'golden-gate-park': 16e6, 'twin-peaks': 7.5e6 });
+export const STILL = Object.freeze({ ferry: 3e6, 'golden-gate': 3e6, california: 3e6, chinatown: 3e6, 'north-beach': 3e6, divisadero: 3e6, fillmore: 3e6, market: 3e6, 'twin-peaks': 3e6, 'golden-gate-park': 8e6 });
 /**
  * The first page may have made the map of the city ready before the press (./early-city.mjs). This is then left of `first`, on the
  * reference Mac. (2026-12-29: the 'world' mark 0.3 s after the press instead of 1.6.)

@@ -85,7 +85,7 @@ import { decodeStreetPackSteps } from './load-time/street-pack.mjs';
 import { houseFacts } from './load-time/house-facts.mjs';
 import { runSteps } from './air-perf/steps.mjs';
 import { inOneCopy } from './foot-building.mjs';
-import { adopt, adoptSteps, inStartPack, mergeTiles, mergeTables } from './load-time/start-area.mjs';
+import { adopt, adoptSteps, inStartPack, mergeTiles, mergeTablesSteps } from './load-time/start-area.mjs';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { housesIn, openColliderPackSteps, tileAgain } from '../src/sim/pack.ts';
 import { buildWalls, CORRIDOR_MARGIN_M } from '../src/sim/boundary.ts';
@@ -281,7 +281,9 @@ export function waterfrontCurbs(northRoute, roads, world, route = northRoute) {
 // startArea (optional, load-time/start-area.mjs): openingPack then holds only
 // the start-area tiles and startArea.rest() gives the other tiles. The result
 // gets full(): it builds the citywide world with the same code and moves it
-// into the start world's objects. Until then, only start-area tiles exist.
+// into the start world's objects. Until then, only the tiles that world.startArea.has(ix, iz) names exist.
+// startArea.near, nearTables: the streets of a start that lies outside that area (load-time/start-streets.mjs), promises of
+// their bytes. They are there from the first frame on, too.
 // pace(steps): runs the long parts, at once or (load-time/early-city.mjs) a little at a time; what comes out is the same.
 // courseGrades: the race courses' heights as the build wrote them (city-surfaces/grade-pack.mjs), or a promise of them; null: they are worked out here.
 export async function loadWorld(fetchAsset = fetch, openingPack = null, openingTables = null, startArea = null, pace = runSteps, params = undefined, courseGrades = null) {
@@ -296,29 +298,36 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
   // The tiles as the packs have them, by id, for the drawn city (packTile). Only those whose houses are in.
   const opened = new Map();
   const keepOpened = tiles => { for (const tile of tiles) opened.set(tile.tileId, tile); };
-  /** The rest pack: its bytes, and the facts of its houses that stand behind it. */
-  const restPack = (run = pace) => Promise.resolve().then(() => startArea.rest())
+  /** A street pack that comes beside the start pack: its bytes, and the facts of its houses that stand behind it. Null: it did not come. */
+  const packOf = (file, run = pace) => Promise.resolve().then(file)
     .then(async file => file && [await run(decodeStreetPackSteps(new Uint8Array(file))), houseFacts(new Uint8Array(file))]).catch(() => null);
   /** The tiles of a pack's bytes, with the facts of its houses. */
   const openPack = async (bytes, facts) => (await pace(openColliderPackSteps(await bytes, facts))).tiles;
-  let restNow = startArea?.now ? restPack() : null;
+  let restNow = startArea?.now ? packOf(startArea.rest) : startArea?.near ? packOf(() => startArea.near) : null;
+  const ownTiles = new Set(); // (the start's own streets, outside the start pack)
+  const has = (ix, iz) => inStartPack(ix, iz) || ownTiles.has('t' + ix + '_' + iz);
   // With startArea, the opening tables hold only the records near the start
-  // (splitTables) and startArea.restTables() the others.
-  const restTables = () => Promise.resolve().then(() => (startArea ?? tableArea).restTables?.())
-    .then(bytes => bytes && pace(readTablesSteps(new Uint8Array(bytes)))).catch(() => null);
-  let partTables = null; // the start tables while the rest is still to come
+  // (splitTables) and startArea.restTables() the others. (run: how this work runs. The rest comes in a drive: see upgrade)
+  const tablesOf = (file, run = pace) => Promise.resolve().then(file).then(bytes => bytes && run(readTablesSteps(new Uint8Array(bytes)))).catch(() => null);
+  const restTables = run => tablesOf(() => (startArea ?? tableArea).restTables?.(), run);
+  let partTables = null; // the start's tables while the rest is still to come
+  const tableParts = []; // what they are made of: the start tables, and the records of the start's own streets
+  /** The citywide tables: the records that the game has already stay the same objects. */
+  const allTables = (rest, run = pace) => run(mergeTablesSteps(tableParts[0], rest, ...tableParts.slice(1)));
   // The tables that the world itself does not use: citywide in the objects that the layers hold.
   const wholeShops = all => { for (const file of ['storefronts.json', 'storefront-names.json', 'hydrants.json']) adopt(partTables[file], all[file]); };
   if (openingTables) {
-    const restNow = tableArea?.now ? restTables() : null;
+    const restNow = tableArea?.now ? restTables() : tableArea?.near ? tablesOf(() => tableArea.nearTables) : null;
     const tables = Promise.resolve(openingTables)
       .then(bytes => bytes && pace(readTablesSteps(new Uint8Array(bytes))))
       .catch(() => null)
       .then(async data => {
         if (!data || !tableArea) return data;
-        if (!tableArea.now) return (partTables = data);
-        const rest = await restNow;
-        return rest ? mergeTables(data, rest) : null; // no rest: every table from its own file
+        const more = await restNow;
+        if (restNow && !more) return null; // (every table from its own file)
+        if (tableArea.now) return pace(mergeTablesSteps(data, more));
+        tableParts.push(data, ...(more ? [more] : []));
+        return (partTables = more ? await pace(mergeTablesSteps(data, more)) : data);
       });
     for (const file of STREET_TABLES)
       cache.set(file, tables.then(data => data?.[file] ?? read(file, 'json')));
@@ -344,15 +353,16 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     // A failed early fetch, dev build or old HTML shell uses the normal load path.
     Promise.resolve(openingPack).then(file => file && openPack(pace(decodeStreetPackSteps(new Uint8Array(file))), houseFacts(new Uint8Array(file))))
       .catch(() => null).then(async tiles => {
-        if (tiles && startArea?.now) {
-          // A start away from the Ferry Building: the whole city before the first frame.
-          const rest = await restNow;
-          tiles = rest && mergeTiles(tiles, await openPack(...rest));
+        if (tiles && restNow) {
+          // A start outside the start area: its own streets too, or the whole city, before the first frame.
+          const more = await restNow, own = more && await openPack(...more);
+          for (const tile of own ?? []) ownTiles.add(tile.tileId);
+          tiles = own && mergeTiles(tiles, own);
         }
         if (tiles && startArea && !startArea.now) startTiles = tiles;
         else startArea = null; // (the whole city is in)
         if (!tiles) return new Uint8Array(await read('world.colliders.bin', 'arrayBuffer')); // (it holds every tile)
-        keepOpened(startTiles ? tiles.filter(tile => inStartPack(tile.ix, tile.iz)) : tiles);
+        keepOpened(startTiles ? tiles.filter(tile => has(tile.ix, tile.iz)) : tiles);
         return tiles;
       }),
     streetJson('roads.json'),
@@ -369,12 +379,12 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
   if (partTables && !startArea) {
     // The street pack came whole after all: so do the tables, before the start.
     const rest = await restTables();
-    const all = rest ? mergeTables(partTables, rest)
+    const all = rest ? await allTables(rest)
       : Object.fromEntries(await Promise.all(STREET_TABLES.map(async file => [file, await read(file, 'json')])));
     ({ 'street-markings.json': rawMarkings, 'street-furniture.json': rawFurniture, 'street-trees.json': streetTrees,
       'street-signs.json': rawSigns, 'street-grass.json': rawLawns } = all);
     wholeShops(all);
-    partTables = null;
+    partTables = null; tableParts.length = 0;
   }
   const grades = await Promise.resolve(courseGrades).catch(() => null);
   const result = await pace(prepareWorldSteps(pack, roads, shore, null, grades));
@@ -387,12 +397,12 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
   const upgrade = async () => {
     const run = startArea.run ?? (steps => runSteps(steps));
     // The files first: a download that fails here leaves the start-area world whole, and the retry begins from it.
-    const rest = await restPack(run);
+    const rest = await packOf(startArea.rest, run);
     const file = rest ?? [new Uint8Array(await read('world.colliders.bin', 'arrayBuffer'))]; // (the rest failed: every tile again)
     let all = null;
     if (partTables) {
-      const others = await restTables();
-      all = others ? mergeTables(partTables, others)
+      const others = await restTables(run);
+      all = others ? await allTables(others, run)
         : Object.fromEntries(await Promise.all(STREET_TABLES.map(async file => [file, await read(file, 'json')])));
     }
     await run(upgradeSteps(file, Boolean(rest), all));
@@ -428,13 +438,13 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
       tables.intersections.forRoute = next.intersections.forRoute;
       trees.clearSite = next.clearTreeSite;
       wholeShops(all);
-      partTables = null;
+      partTables = null; tableParts.length = 0;
     }
     if (isRest) keepOpened(tiles);
     delete result.world.startArea;
   }
   // Non-enumerable, so the full world has exactly today's keys once it is in.
-  if (startArea) Object.defineProperty(result.world, 'startArea', { value: startArea.area ?? true, configurable: true, writable: true, enumerable: false });
+  if (startArea) Object.defineProperty(result.world, 'startArea', { value: { has, own: ownTiles.size > 0 }, configurable: true, writable: true, enumerable: false });
   // (a failed upgrade is forgotten, so the next call reads the files again)
   const fullWorld = () => full ??= startArea
     ? upgrade().catch(error => { full = null; throw error; })

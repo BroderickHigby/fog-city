@@ -103,6 +103,8 @@ export function createBeforehand(fetchImpl, { base = globalThis.location?.href, 
       if (one.answer) { hand.delete(at); return Promise.resolve(one.answer); }
       return new Promise((told) => { one.told = told; port.postMessage({ now: at, priority: init?.priority }); }).then((answer) => answer ?? fetchImpl(input, init));
     },
+    /** Nothing comes any more, and nobody hears how the worker's line does: it ends, and who waits for one of its files asks for it on the page's own. */
+    close() { port?.terminate(); stop(); },
     /** Files that came before their turn, so far. */
     get count() { return count; },
   };

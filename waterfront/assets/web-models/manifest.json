@@ -162,21 +162,75 @@
   },
   "models/bike-share/bike-station-08_lod1.glb": {
    "source": "82a14d4004b3885541d34ee7c349eb8268c79902213299370878e06ac8fe39e7",
-   "web": "325e291213e5a54e9ddb702af48e80113693c239b2b3c7566ca1ff29cb205a1b",
-   "bytes": 978300,
-   "most": 512
+   "web": "08f3553fc9abcab86a42a21403181c8d4e86f041a34a0608ff8515baa2a025c2",
+   "bytes": 412180,
+   "most": 256,
+   "tight": {
+    "flat": []
+   },
+   "exact": true
   },
   "models/bike-share/bike-station-12_lod1.glb": {
    "source": "6cc464f9cbb9711df17b48a73bf59d2ba0cd90fcd611818743a085950a489842",
-   "web": "3ec64f26e405ffff65fb0ee6f617493e319fa50b5c1f5e336a3de408c2c89937",
-   "bytes": 1098696,
-   "most": 512
+   "web": "c8a5a8c44f2f01ecc59178b202a96505d909ef9672cff2a646f89b73709bbf08",
+   "bytes": 498264,
+   "most": 256,
+   "tight": {
+    "flat": []
+   },
+   "exact": true
   },
   "models/bike-share/bike-station-19_lod1.glb": {
    "source": "0fa303e1a822c8d799e0b62c577db7f267e37386973213e3b339d12576df1c78",
-   "web": "602b313efc739de7c6e66b361be0b8d9405d8fad86e8440b0b33a0ef5ae10c65",
-   "bytes": 1336248,
-   "most": 512
+   "web": "7ea4d4d93ef713450bb6cc4ed9fd860477aa1575e20d81efc39dc5328c1d5212",
+   "bytes": 667884,
+   "most": 256,
+   "tight": {
+    "flat": []
+   },
+   "exact": true
+  },
+  "models/academy-of-sciences.glb": {
+   "source": "671cb5e4fb407e57cbee2ef5a3f1bbac3cd5f57ca60fac1a4ab47f8f416624bc",
+   "web": "0fdd09207b7f78a2af8f0b0bfd8dbabd465f55557107f8b74948676cf802fd94",
+   "bytes": 1952528,
+   "exact": true
+  },
+  "models/de-young.glb": {
+   "source": "65902e4e0fd2357ac3520a21003282f96b5950fc126441def7ddbcd289e61bb8",
+   "web": "25eef3b881f900859e05516183c8c63e09dcd6f2c2dba2c5c86da29d76f74899",
+   "bytes": 2934012,
+   "exact": true
+  },
+  "models/spreckels-temple-of-music.glb": {
+   "source": "d0330f2ad453e510da2a3414ae5e6141c1fcc654396b6e0869600f8938606d9c",
+   "web": "4794afc1915e2f6c35694a9d97751315b83a59c61eec2b0ae077502a35799ea6",
+   "bytes": 2237340,
+   "exact": true
+  },
+  "models/conservatory-valley.glb": {
+   "source": "06abafdff62d40fbe67260b3e5788e71e12a6e072351349be40ab5b11f0775ff",
+   "web": "ec73ad55db83bb8ce4ad0c8a7d9eac8e80b162056b4398a5696fbbcb877db71d",
+   "bytes": 615804,
+   "exact": true
+  },
+  "models/pier39-garage.glb": {
+   "source": "0ca83b6e176dcb2bb0ace755d3f66e2d3c8ac2d9cc559627defebe5e905f5306",
+   "web": "807a12f47656da5f354c15b458bd0da649c18d2c7b2bc9c6cda07a9e0b69b930",
+   "bytes": 2161384,
+   "exact": true
+  },
+  "models/palace-of-fine-arts.glb": {
+   "source": "2fbd2003051923ddbc70f4e8ae78b7ff6b8db1fdae0ae3a41ee1cce98f633b4c",
+   "web": "874a95347f8fcb3b22d8e7418e8fe5cfb91b3edd61d54d8c01c36651034d66ba",
+   "bytes": 1495352,
+   "exact": true
+  },
+  "models/generic-player.glb": {
+   "source": "ea960ae908ab57b4ed60d0e961c1781bcd1f4204770941ac0eb111ee78dc231b",
+   "web": "550ee7c6ce45d93d40e21963f3903c0028ec1128b3f33c75c5feae816c867c1a",
+   "bytes": 1845084,
+   "exact": true
   }
  }
 }

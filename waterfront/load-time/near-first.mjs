@@ -81,7 +81,7 @@ export function startView(way) {
 }
 
 /** `rules`: policy.mjs makeClassifier, `viewer()`: where the player looks from (inPicture), `standIn(key)`: is there a small copy? `rate()`: bytes a second that the line brings, 0: nobody knows. */
-export function createNearFirst({ policy, rules, viewer, way = () => null, standIn = () => false, rate = () => 0, after = (fn, ms) => setTimeout(fn, ms), now = () => performance.now() }) {
+export function createNearFirst({ policy, rules, viewer, way = () => null, standIn = () => false, rate = () => 0, pictured = () => false, after = (fn, ms) => setTimeout(fn, ms), now = () => performance.now() }) {
   const list = (policy.first ?? []).map((s) => new RegExp(s)), stood = (policy.standIn ?? []).map((s) => new RegExp(s));
   const bodies = (policy.bodies ?? []).map((s) => new RegExp(s)), needed = (policy.ahead ?? []).map((s) => new RegExp(s));
   const toWay = createWayDistance(way), flyingAhead = new Set();
@@ -89,7 +89,8 @@ export function createNearFirst({ policy, rules, viewer, way = () => null, stand
   // The wait for the full models: for which way, since when, how many came, is it over; and what stands in the start's picture.
   let fullWay = null, fullAt = null, fullIn = 0, over = false, from = null, inStart = new WeakMap();
   const flying = new Set(); // the near street's files on the line: { key, late: asked for when the near city was built, from: the camera that `seen` was asked for, seen }
-  const opened = new Promise((r) => { told = r; });
+  const opened = new Promise((r) => { told = r; }), behind = []; // (behind: who waits for the loading picture to go)
+  const free = opened.then(() => (pictured() && slow() ? new Promise((r) => { behind.push(r); after(r, NEAR_ALONE_MS); }) : null));
   function finish() {
     if (open) return;
     open = true;
@@ -148,6 +149,11 @@ export function createNearFirst({ policy, rules, viewer, way = () => null, stand
     /** Does everything go? And a promise that resolves then. */
     get open() { return open; },
     opened,
+    /**
+     * Resolves when the line has room for what nobody waits for: when the near street is in, on a slow line when the loading picture has gone too.
+     * With 12 Mbit/s the far people's detailed walk and the dogs (0.77 MB) shared it with the last palms that the picture waited for (2026-12-30).
+     */
+    free,
     /** Is the line so slow that only what the loading picture waits for goes behind it? (Until somebody knows its speed it counts as quick.) */
     get slow() { return slow(); },
     /** May one more file of the rest of the city go now? */
@@ -196,7 +202,7 @@ export function createNearFirst({ policy, rules, viewer, way = () => null, stand
       return over ? 0 : left;
     },
     /** The picture has gone. */
-    shown() { over = true; },
+    shown() { over = true; for (const go of behind.splice(0)) go(); },
     /** Count a file while it is on the line: `first`, one of the near street, or one of the rest. */
     track(promise, first = true, key = null) {
       const file = { key, late: built, from: null, seen: true };

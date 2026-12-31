@@ -14,13 +14,7 @@
 //      the picture sends it at once (want()), and so does somebody who uses it all the same.
 // A program that is not in the list is made as before. Nothing here changes a picture: each state of the chip that is changed is
 // put back. (No three.js in this file: the first page has it, too.)
-//
-// Joined texts (2026-12-29): most of the time of a first draw goes into a pixel text that is new to the chip. So where the list has them
-// (load-time/joined-pixels.mjs), up to 12 programs get one pixel text together, and each its own switches. three.js asks with its own texts
-// and knows nothing of it: the switches, and a picture for each name that only the others have, are set here once, before it uses the program.
-// A chip that refuses such a text says so only when it is asked, and would draw nothing: then the program gets its own two texts after all (apart()).
 
-import { SWITCH } from '../load-time/program-list.mjs';
 import { STORED_PRICE, STORED_READS } from './first-draw-pace.mjs';
 
 /** While the page builds the street, so many programs are with the browser at once: work for its linkers until somebody comes by again. */
@@ -70,50 +64,34 @@ const KINDS = new Map([
   [0x8dca, 'TEXTURE_2D'], [0x8dcb, 'TEXTURE_3D'], [0x8dcc, 'TEXTURE_CUBE_MAP'], [0x8dcf, 'TEXTURE_2D_ARRAY'], // whole numbers
   [0x8dd2, 'TEXTURE_2D'], [0x8dd3, 'TEXTURE_3D'], [0x8dd4, 'TEXTURE_CUBE_MAP'], [0x8dd7, 'TEXTURE_2D_ARRAY'], // and those without a sign
 ].map(([type, target], i) => [type, { target, unit: FIRST_PLACE + i }]));
-/** What the first draw of a program costs when the chip knows both of its texts. */
-const AGAIN = 0.01;
 /** A program before its way. */
-const FRESH = { program: null, sent: false, linked: false, tried: false, drawn: false, missed: false, user: null, given: false, reads: null, set: false, begin: null };
+const FRESH = { program: null, sent: false, linked: false, tried: false, drawn: false, missed: false, user: null, reads: null, set: false };
 
 /**
- * `programs`: [{ vertex, pixel, first, states, cost, made }], texts and states in full; the loading photo waits for the first `photo` of them.
- * made: { vertex, pixel, on }, the texts that the browser gets in place of its own, and the switches (bit n: fcOn<n> is on).
- * refused(why): this chip does not take a joined text (told once). msaa: the samples of the game's own picture here. putBack(): three.js sets the blending and the color mask of the chip again, as it has them in its own notes,
+ * `programs`: [{ vertex, pixel, first, states, cost }], texts and states in full; the loading photo waits for the first `photo` of them.
+ * msaa: the samples of the game's own picture here. putBack(): three.js sets the blending and the color mask of the chip again, as it has them in its own notes,
  * and notes that no program is in use.
  */
-export function createReadyMade({ gl, programs, photo = programs.length, msaa = 4, onDrawn = () => {}, putBack = () => {}, sends = () => 0, hold = () => {}, hurry = () => false, refused = () => {}, stats = {}, now = () => performance.now() }) {
+export function createReadyMade({ gl, programs, photo = programs.length, msaa = 4, onDrawn = () => {}, putBack = () => {}, sends = () => 0, hold = () => {}, hurry = () => false, stats = {}, now = () => performance.now() }) {
   const rows = programs.map((p, i) => ({ cost: 1, ...p, awaited: i < photo, shaders: [], ...FRESH }));
   const known = new Map(); // vertex text -> pixel text -> the row
   for (const row of rows) (known.get(row.vertex) ?? known.set(row.vertex, new Map()).get(row.vertex)).set(row.pixel, row);
   // (their way: waiting for the browser, sent to it, linked, read: ready to be drawn)
   let waiting = rows.slice(), sent = [], linked = [], ready = [], over = false, draws = true;
   const boxes = new Map();
-  Object.assign(stats, { listed: rows.length, photo: Math.min(photo, rows.length), sent: 0, linked: 0, drawn: 0, met: 0, early: 0, wanted: 0, again: 0, other: 0, refused: 0, joined: rows.filter((row) => row.made).length, apart: 0, why: null, over: null, photoLinked: null, photoDrawn: null, went: [] });
+  Object.assign(stats, { listed: rows.length, photo: Math.min(photo, rows.length), sent: 0, linked: 0, drawn: 0, met: 0, early: 0, wanted: 0, again: 0, other: 0, refused: 0, over: null, photoLinked: null, photoDrawn: null, went: [] });
   const byProgram = new Map();
 
   /** The browser's program with its texts. It has nothing to do for it yet. */
   function prepare(row) {
     row.program = gl.createProgram();
-    giveTexts(row);
-    if (row.first) gl.bindAttribLocation(row.program, 0, row.first);
-    byProgram.set(row.program, row);
-    row.begin = () => begin(row);
-  }
-  function giveTexts(row) {
-    const { vertex, pixel } = row.made ?? row;
-    for (const [kind, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, pixel]]) {
+    for (const [kind, text] of [[gl.VERTEX_SHADER, row.vertex], [gl.FRAGMENT_SHADER, row.pixel]]) {
       const shader = gl.createShader(kind);
       gl.shaderSource(shader, text); gl.attachShader(row.program, shader);
       row.shaders.push(shader);
     }
-  }
-  /** Its joined text is refused here. It goes to the browser again with its own two, the same program for whoever has it already. */
-  function apart(row) {
-    if (stats.apart++ === 0) refused(stats.why = String(row.shaders.map((shader) => gl.getShaderInfoLog(shader)).filter(Boolean).join(' ') || gl.getProgramInfoLog(row.program) || 'no reason given').slice(0, 300));
-    for (const shader of row.shaders.splice(0)) { gl.detachShader(row.program, shader); gl.deleteShader(shader); }
-    [sent, linked, ready] = [sent, linked, ready].map((list) => list.filter((r) => r !== row));
-    row.made = row.reads = null; row.cost = 1;
-    giveTexts(row); send(row);
+    if (row.first) gl.bindAttribLocation(row.program, 0, row.first);
+    byProgram.set(row.program, row);
   }
   function send(row) {
     if (!row.program) prepare(row);
@@ -171,31 +149,21 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     gl.activeTexture(before);
   }
 
-  /** What a linked program reads. The browser keeps the answers: three.js gets them at once, too. (Nothing yet: it is on its way again, apart().) */
+  /** What a linked program reads. The browser keeps the answers: three.js gets them at once, too. */
   function look(row) {
-    const { program, made } = row;
+    const { program } = row;
     row.reads = [];
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { if (made && !gl.isContextLost()) apart(row); return; }
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
     for (let i = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) {
-      const { name, type, size } = gl.getActiveUniform(program, i), kind = KINDS.get(type), switches = made && name.startsWith(SWITCH);
-      if (kind || switches) row.reads.push([gl.getUniformLocation(program, name), kind ? new Array(size).fill(kind.unit) : [made.on >> name.slice(SWITCH.length) & 1], type, kind]);
+      const { name, type, size } = gl.getActiveUniform(program, i), kind = KINDS.get(type);
+      if (kind) row.reads.push([gl.getUniformLocation(program, name), new Array(size).fill(kind.unit), type, kind]);
     }
   }
-  /** Once, before anybody draws with it: each picture that it reads is one of the little ones, and its switches stand. three.js then sets what it knows. */
+  /** Once, before its first draw: each picture that it reads is one of the little ones. three.js then sets its own. */
   function setUp(row) {
     row.set = true;
     gl.useProgram(row.program);
-    for (const [place, numbers, type, kind] of row.reads) { if (kind) pictureFor(type, kind); gl.uniform1iv(place, numbers); }
-  }
-  /** three.js uses it for the first time (load-time/three-thrift.mjs): a joined one has to be set up. The program in use stays the same. */
-  function begin(row) {
-    if (!row.made || row.set) return;
-    if (!row.sent) sendNow(row);
-    if (!row.reads) look(row);
-    if (!row.made) return; // (three.js waits for its own texts now, as for those of any other program)
-    const was = gl.getParameter(gl.CURRENT_PROGRAM);
-    setUp(row);
-    gl.useProgram(was && !gl.getProgramParameter(was, gl.DELETE_STATUS) ? was : null); // (three may have let that one go since)
+    for (const [place, units, type, kind] of row.reads) { pictureFor(type, kind); gl.uniform1iv(place, units); }
   }
   /** Draws it once in each of its states. Nothing is asked here: the answer would wait for the draws before it. False: this chip has no such picture. */
   function draw(row) {
@@ -308,7 +276,7 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     while (due.length && (hurry() || lasts() < READ_MS)) {
       const row = due.shift();
       look(row);
-      if (row.reads) { row.boxes = row.states.map((state) => boxOf(state.into)); ready.push(row); }
+      row.boxes = row.states.map((state) => boxOf(state.into)); ready.push(row);
       if (way.length) { const t = now(); done(way.length, t - from > 1 ? t : Math.min(t, Math.max(seen, way[0].at)), t); }
     }
     asking = lasts();
@@ -337,17 +305,15 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     stats,
     /** three.js makes a program with these texts: this one, or undefined. `first`: the name that it binds to place 0. */
     take(vertex, pixel, first) {
-      let row = known.get(vertex)?.get(pixel);
+      const row = known.get(vertex)?.get(pixel);
       if (!row || row.first !== (first ?? null)) {
         if (++stats.other >= ENOUGH && stats.other > 2 * stats.met && !over) stop('other texts');
         return undefined;
       }
-      // (another program with these texts: the chip knows them by now, and three makes it itself. But of a joined one it does not know three's own texts, so the next one
-      // has the joined ones, too)
+      // (another program with these texts: the chip knows them by now, and three makes it itself)
       if (row.out) { stats.again++; return undefined; }
-      if (row.given) { row = { ...row, ...FRESH, shaders: [], awaited: false, cost: AGAIN }; rows.push(row); if (!over) waiting.unshift(row); stats.again++; }
-      else if (!row.made) known.get(vertex).set(pixel, { first: row.first, out: true });
-      row.given = true; stats.met++;
+      known.get(vertex).set(pixel, { first: row.first, out: true });
+      stats.met++;
       if (!row.program) { stats.early++; prepare(row); }
       return row;
     },
@@ -416,9 +382,8 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     get stored() { return counted >= STORED_READS && spent / counted < STORED_PRICE; },
     /** The game goes on with what the first page began: its own onDrawn() and putBack() from now on. */
     goOn(how) {
-      ({ onDrawn, putBack, sends = sends, hold = hold, hurry = hurry, refused = refused } = how);
+      ({ onDrawn, putBack, sends = sends, hold = hold, hurry = hurry } = how);
       stats.before = [stats.sent, stats.linked, stats.drawn];
-      if (stats.apart) refused(stats.why);
     },
     /** Programs of the list that are not made yet, and those that the photo waits for. (While nothing is drawn here, one is made when it is linked.) */
     get left() { return toMake().length; },
@@ -438,8 +403,7 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
       if (!over) stop('done');
       for (const row of rows) if (row.program && !row.user) { gl.deleteProgram(row.program); for (const shader of row.shaders) gl.deleteShader(shader); byProgram.delete(row.program); row.program = null; }
       [sent, linked, ready] = [sent, linked, ready].map((list) => list.filter((row) => row.program)); known.clear();
-      // (three's programs keep their rows, for begin(): not the texts, 60 MB. Only a joined one that nobody has asked anything yet may need its own)
-      for (const row of rows) { if (!row.made || row.reads || !row.user) row.vertex = row.pixel = null; if (row.made) row.made = { on: row.made.on }; }
+      for (const row of rows) row.vertex = row.pixel = null; // (60 MB)
     },
   };
 }

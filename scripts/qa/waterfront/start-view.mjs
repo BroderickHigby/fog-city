@@ -20,7 +20,7 @@ export function installStartView() {
   const STAND_IN = /\/landmark-fallback:/;
   const round = (v) => Math.round(v * 10) / 10;
   // Which things the game draws, each frame (frame() is called once a frame, drew() at every draw). There are frames that build and draw nothing: they
-  // take nothing out of the picture that is on the screen, so only the frames with a draw count. (One that stands for a second breaks a rule of its own.)
+  // take nothing out of the picture that is on the screen, so only the frames with a draw count. (When they draw nothing for a second, reveal.mjs says so: its rule `black`.)
   const drawnAt = new WeakMap(), LAST = 2; // (a thing is drawn when one of the last two pictures had it)
   let frames = 0, drew = false, now = null, drawing = null; // (frames: those in which the game drew. drawing: [object, material, scene] of the draw that is going on, in any pass)
   function watch() {
@@ -140,8 +140,9 @@ export function installStartView() {
     return (t) => spots(t).some((spot) => [-1, 0, 1].some((i) => [-1, 0, 1].some((k) =>
       stood.get(cell(spot[0] + i * SAME_M, spot[1] + k * SAME_M))?.some(([x, z, s]) => (same || s.o !== t.o) && Math.hypot(x - spot[0], z - spot[1]) < SAME_M && t.r < s.r * 4))));
   }
-  /** Does the game show the simpler version of this body until it is ready (air-perf/hand-over.js createStandIns)? It says so; that one must be drawn, too. */
-  const coming = (o) => { for (const bodies = globalThis.__fcAirPhase.coming; o; o = o.parent) if (bodies?.has(o)) return true; return false; };
+  /** Does the game show the simpler version of this body until it is ready (air-perf/hand-over.js createStandIns, and a palm that comes nearer:
+   *  look-around.js whenDrawn)? It says so; that one must be drawn, too. */
+  const coming = (o) => { const { coming: bodies, leftOut } = globalThis.__fcAirPhase; if (leftOut?.better(o)) return true; for (; o; o = o.parent) if (bodies?.has(o)) return true; return false; };
 
   /** The game's camera as it stands now. */
   const eye = () => { const c = globalThis.__fcAirPhase.view.camera.clone(); c.matrixWorldAutoUpdate = false; return c; };

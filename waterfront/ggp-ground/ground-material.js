@@ -1,5 +1,5 @@
 // The Golden Gate Park ground: a living mown lawn near the camera instead of the blurred aerial,
-// the park's own paths drawn crisp from the baked mask (mask.png, mask-codec.mjs), worn earth at
+// the park's own paths drawn crisp from the baked mask (mask.webp, mask-codec.mjs), worn earth at
 // path edges and under the trees, rough grass toward the groves, and the aerial (graded greener)
 // as the far look, blended with distance so no seam shows.
 //
@@ -17,7 +17,7 @@ import { MASK, DIST_SCALE, KEEP_BELOW, PHONE_MASK_PX, SHADE_BASE, SHADE_SPAN } f
 
 const turfDetail = new URL('../landscape/turf-detail.webp', import.meta.url).href;
 const overviewUrl = new URL('../golden-gate-park/overview.webp', import.meta.url).href;
-const maskUrl = new URL('./mask.png', import.meta.url).href;
+const maskUrl = new URL('./mask.webp', import.meta.url).href;
 /** What the ground is drawn with and nothing stands in for (golden-gate-park/index.js tells the loader where). The far hills read the overview too
  *  (golden-gate-park/terrain-material.js), and the blades of grass the map (landscape/park-blades.js): both in the park only. */
 export const GROUND_FILES = Object.freeze([maskUrl, overviewUrl]);

@@ -14,7 +14,7 @@ const picture = (version = 0) => ({ version, userData: {} }), key = (name) => 'a
 let told = false;
 /** Which of these files the loader lets go before the rest of the city, for a viewer here. (Places are told once, for the whole page.) */
 function firstAt(eye) {
-  if (!told) tellGround(groundPieces(), ['/assets/mask-BcHXfLJz.png', '/assets/overview-eechMkta.webp'], (piece, kind) => `/assets/${piece.id}${kind === 'far' ? '-far' : ''}-abcdefgh.webp`);
+  if (!told) tellGround(groundPieces(), ['/assets/mask-BcHXfLJz.webp', '/assets/overview-eechMkta.webp'], (piece, kind) => `/assets/${piece.id}${kind === 'far' ? '-far' : ''}-abcdefgh.webp`);
   told = true;
   const street = createNearFirst({ policy: POLICY, rules: makeClassifier(POLICY), viewer: () => eye, after() {} });
   return (...names) => names.filter((name) => street.is(key(name)));
@@ -28,8 +28,8 @@ test('the places of the ground are in the park, and no part of it is far from on
 });
 
 test('a start in the park gets the pictures of its ground first; no other start waits for them', () => {
-  assert.deepEqual(firstAt(JFK)('mask.png', 'overview.webp', 'park4-far.webp', 'park4.webp', 'park0-far.webp', 'valley.webp'), ['mask.png', 'overview.webp', 'park4-far.webp'], 'a sharp picture comes later: the plain one is drawn until then');
-  for (const at of [FERRY, MARKET]) assert.deepEqual(firstAt(at)('mask.png', 'overview.webp', 'park4-far.webp', 'park4.webp'), []);
+  assert.deepEqual(firstAt(JFK)('mask.webp', 'overview.webp', 'park4-far.webp', 'park4.webp', 'park0-far.webp', 'valley.webp'), ['mask.webp', 'overview.webp', 'park4-far.webp'], 'a sharp picture comes later: the plain one is drawn until then');
+  for (const at of [FERRY, MARKET]) assert.deepEqual(firstAt(at)('mask.webp', 'overview.webp', 'park4-far.webp', 'park4.webp'), []);
 });
 
 test('the photo waits until the ground near by lies there and its pictures are on the graphics chip', () => {
@@ -58,7 +58,7 @@ test('the photo never waits for a file that the loader holds back', () => {
     for (const piece of pieces) {
       if (parkStands(eye, [piece], () => assert.fail('the ground is not there yet'))) continue;
       waited++;
-      assert.deepEqual(first(piece.id + '-far.webp', 'mask.png', 'overview.webp').length, 3, `${x}, ${z}: ${piece.id}`);
+      assert.deepEqual(first(piece.id + '-far.webp', 'mask.webp', 'overview.webp').length, 3, `${x}, ${z}: ${piece.id}`);
     }
   }
   assert.ok(waited > 700, String(waited));

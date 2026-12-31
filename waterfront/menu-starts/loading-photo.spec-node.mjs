@@ -77,6 +77,14 @@ test('the photo is alone from the moment the city is asked for, fades when the g
   assert.equal(timers.length, 1, 'one fade');
 });
 
+test('words that came while the start menu stood in front go to the photo with the bar and the button', () => {
+  // (a visitor who looks into Options begins the load without the photo: the button stood on it alone, without its sentence)
+  const p = page(), [retry, slow, bar] = ['load-retry', 'load-slow', 'load-bar'].map((id) => p.element(id));
+  attach(p);
+  startLoadingPhoto();
+  assert.deepEqual(p.byId.get('load-dock').children, [bar, slow, retry]);
+});
+
 test('a race or a jump to another place brings the same picture back until that place is ready', () => {
   const p = page();
   Object.defineProperty(p.view, 'src', { set: (v) => p.view.setAttribute('src', v) });

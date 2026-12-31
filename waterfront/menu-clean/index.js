@@ -6,7 +6,7 @@
 // and every element keeps its own listeners: this file only moves nodes (see model.mjs for the plan).
 // Also here: the driver-name row for the race result card, the name field in the pause menu, and
 // arrow-key and gamepad focus in the start menu.
-import { arrangeMenu, cardPress, cardQuiet, CHOICE_CARDS, composing, LABELS, PAUSE_NAME_PASS, PAUSE_TIMES, padEdges, skyChoices, staysInField, stepIndex } from './model.mjs';
+import { arrangeMenu, cardPress, cardQuiet, CHOICE_CARDS, composing, LABELS, messageButton, PAUSE_NAME_PASS, PAUSE_TIMES, padEdges, skyChoices, staysInField, stepIndex } from './model.mjs';
 import { nameKeeper } from './name.mjs';
 import { flightAvailable } from '../flight-access.mjs';
 import { openingHintNow } from '../race/opening-prize.mjs';
@@ -81,7 +81,7 @@ const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.crea
 // (typing a name never reaches the game's key handlers)
 // (`pass`: the keys that still reach the game: Escape closes; in the pause menu up and down move the focus)
 const quietKeys = (node, pass = ['Escape']) => { for (const t of ['keydown', 'keyup', 'keypress']) node.addEventListener(t, (e) => { if (composing(e) || !pass.includes(e.key)) e.stopPropagation(); }); };
-const STATIC = new Set(['load-status', 'load-bar']);
+const STATIC = new Set(['load-status', 'load-bar', 'load-slow', 'load-retry']);
 const STATIC_CLASSES = ['quick-keys', 'touch-guide', 'sight-links', 'start-fields', 'entry', 'trainer-start', 'mc-start-name']; // (trainer-start: the smart trainer's connect row, trainer/index.js; mc-start-name: attachStartName)
 
 /** The items now in the start menu, keyed as model.mjs names them. */
@@ -222,7 +222,7 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     else if (e.key === 'Escape' && intro.classList.contains('grid-options')) { e.preventDefault(); openOptions(false); }
   });
   const held = {};
-  let quiet = null, quietCard = null;
+  let quiet = null, quietCard = null, quietMessage = null;
   // (a live list: a search of the page in every frame took 3 ms of each second)
   const cards = document.getElementsByClassName('sticky-card');
   const choiceCard = () => { for (const card of cards) if (CHOICE_CARDS.includes(card.dataset.kind)) return card; return null; };
@@ -231,6 +231,11 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     const pad = [...(navigator.getGamepads?.() ?? [])].find(Boolean);
     if (!pad) return;
     const e = padEdges(pad, held);
+    // (a message over the game has the controller to itself)
+    const message = messageButton(document);
+    const { since: stood, takes: takesMessage } = message ? cardQuiet(quietMessage, performance.now(), e.a) : { since: null, takes: false };
+    quietMessage = stood;
+    if (message !== undefined) { if (e.a && takesMessage) message.click(); return; }
     const active = document.activeElement;
     // (the race result card with the name row: the d-pad moves, A chooses)
     const card = active?.closest?.('.sticky-card'), choice = choiceCard();

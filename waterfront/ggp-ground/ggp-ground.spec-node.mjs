@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { decodePng } from '../../scripts/qa/waterfront/postcards/png.mjs';
+import { sha256 } from './mask-webp.mjs';
 import { MASK, MASK_W, MASK_H, decodeDistance, KEEP_BELOW, PHONE_MASK_PX } from './mask-codec.mjs';
 import { parkRoads, parkPaths, kerbDistance, nearestOnLine, insidePolygon, EDGE, treeClear } from './site.mjs';
 import { plantPark, infillTrees } from './tree-plan.mjs';
@@ -168,4 +169,10 @@ test('on a phone the map is opened smaller, and its paths are still there', () =
   assert.ok(left > 0.85, `${Math.round(left * 100)} percent`);
   assert.equal(pathsLeftAt(256), 0, 'at the size of a phone’s other maps none is left (2026-12-30)');
   assert.match(readFileSync(new URL('./ground-material.js', import.meta.url), 'utf8'), /mask\.userData\.mostPx = PHONE_MASK_PX;/);
+});
+
+test('the game loads the map of the paths as a lossless WebP of the same pixels', () => {
+  // (mask-webp.mjs compares every pixel when it writes the copy: run it again after make-mask.mjs)
+  assert.deepEqual(read('./mask-webp.json'), { png: sha256('./mask.png'), webp: sha256('./mask.webp') });
+  for (const file of ['./ground-material.js', '../landscape/park-blades.js']) assert.match(readFileSync(new URL(file, import.meta.url), 'utf8'), /mask\.webp', import\.meta\.url/);
 });

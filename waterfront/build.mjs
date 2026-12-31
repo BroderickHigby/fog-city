@@ -6,7 +6,8 @@ import { execFileSync } from 'node:child_process';
 import { gzipSync, brotliCompress, constants as zlibConstants } from 'node:zlib';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
-import { STREET_TABLES, encodeTables, decodeTables } from './load-time/street-tables.mjs';
+import { STREET_TABLES, packTables, readTablesSteps } from './load-time/street-tables.mjs';
+import { runSteps } from './air-perf/steps.mjs';
 import { encodeCrowdPack } from './load-time/crowd-pack.mjs';
 import { writeOpeningCab } from './load-time/cab-pack.mjs';
 import { writeGridFleet } from './load-time/grid-fleet.mjs';
@@ -17,8 +18,10 @@ import { encodeStreetPack } from './load-time/street-pack.mjs';
 import { factsForPack, withFacts } from './load-time/house-facts.mjs';
 import { sizeOpeningPlan, wireSize } from './load-time/opening-plan.mjs';
 import { firstStartText } from './menu-starts/first-start.mjs';
+import { onceMore } from './load-time/stands-still.mjs';
 import { DRAWN_STARTS, FERRY_START } from './sticky/opening-starts.mjs';
-import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
+import { cutColliderPack, inStartPack, ownTables, splitTables } from './load-time/start-area.mjs';
+import { streetsOfStarts } from './load-time/start-streets.mjs';
 import { thriftyThree } from './load-time/three-thrift.mjs';
 import { PROGRAMS_PLACE, writeLists } from './load-time/program-files.mjs';
 import { gradedPlaces } from './city-surfaces/course-grade.mjs';
@@ -118,27 +121,35 @@ const colliders = await fs.readFile(path.join(source, 'tiles/sf/world.colliders.
 // The start-area tiles come first; the page fetches the rest after the first
 // frame (load-time/start-area.mjs). Both are plain FCWC v1 packs.
 // Behind each stands what the survey says of its houses, from the tiles' own files, for the drawn city (load-time/house-facts.mjs).
-const [startStreets, restStreets] = await Promise.all(cutColliderPack(colliders, inStartPack).map(async pack =>
-  withFacts(encodeStreetPack(pack), await factsForPack(pack, async id => JSON.parse(await fs.readFile(path.join(source, 'tiles/sf', id + '.collider.json'), 'utf8'))))));
+const surveyed = async pack => withFacts(encodeStreetPack(pack), await factsForPack(pack, async id => JSON.parse(await fs.readFile(path.join(source, 'tiles/sf', id + '.collider.json'), 'utf8'))));
+const [startStreets, restStreets] = await Promise.all(cutColliderPack(colliders, inStartPack).map(surveyed));
 const packName = await writePack('streets-start', startStreets);
 const restName = await writePack('streets-rest', restStreets);
 const tables = await Promise.all(STREET_TABLES.map(file =>
   fs.readFile(path.join(source, 'tiles/sf', file), 'utf8')));
 // The records near the start first, the others after the first frame (load-time/start-area.mjs).
-const tableParts = splitTables(Object.fromEntries(tables.map((table, i) => [STREET_TABLES[i], JSON.parse(table)])));
-const text = '{' + tables.map((table, i) => JSON.stringify(STREET_TABLES[i]) + ':' +
-  (tableParts.start[STREET_TABLES[i]] === undefined || TABLE_SPLITS.every(([file]) => file !== STREET_TABLES[i])
-    ? table : JSON.stringify(tableParts.start[STREET_TABLES[i]]))).join(',') + '}';
-const encoded = encodeTables(text);
-if (decodeTables(encoded) !== text) throw Error('Street table round trip failed');
+const allTables = Object.fromEntries(tables.map((table, i) => [STREET_TABLES[i], JSON.parse(table)])), tableParts = splitTables(allTables);
+/** The bytes of a pack with these records. What the game reads out of it is what went in. */
+const recordPack = records => {
+  const bytes = packTables(records);
+  if (JSON.stringify(runSteps(readTablesSteps(bytes))) !== JSON.stringify(records)) throw Error('Street table round trip failed');
+  return bytes;
+};
+const encoded = recordPack(tableParts.start);
 const tableName = await writePack('street-tables-start', encoded);
-const restText = JSON.stringify(tableParts.rest), restTables = encodeTables(restText);
-if (decodeTables(restTables) !== restText) throw Error('Street table rest round trip failed');
+const restTables = recordPack(tableParts.rest);
 const restTableName = await writePack('street-tables-rest', restTables);
 // The race courses as the whole city has them: worked out here once, and not at every start (city-surfaces/grade-pack.mjs).
 const record = file => JSON.parse(tables[STREET_TABLES.indexOf(file)]);
-const grades = packGrades(prepareWorld(new Uint8Array(colliders), record('roads.json'), record('boundary.json')).world, gradedPlaces());
+const city = prepareWorld(new Uint8Array(colliders), record('roads.json'), record('boundary.json')), grades = packGrades(city.world, gradedPlaces());
 const gradeName = await writePack('course-grades', grades);
+// A start outside the start area reads the streets of its own race beside the start pack (load-time/start-streets.mjs).
+// start -> [its street pack, its records]: each [file, bytes when it is open, bytes of the gzip file].
+const ownStreets = Object.fromEntries(await Promise.all([...streetsOfStarts(city.roads)].map(async ([id, own]) => {
+  const records = recordPack(ownTables(allTables, own));
+  const file = async (name, bytes) => { const file = await writePack(name + '-' + id, bytes); return [file, bytes.length, (await fs.stat(path.join(outDir, 'assets', file))).size]; };
+  return [id, [await file('streets', await surveyed(cutColliderPack(colliders, (ix, iz) => !own(ix, iz))[1])), await file('street-tables', records)]];
+})));
 const { lods } = JSON.parse(await fs.readFile(path.join(source, 'models/humanoid-vat.json'), 'utf8')).models.adult;
 const walks = await Promise.all([0, 1].map(async i => {
   const bytes = await fs.readFile(path.join(source, 'models', 'humanoid-vat-adult-lod' + i + '.bin'));
@@ -282,6 +293,9 @@ await build({
           window.__fcPoster = ${JSON.stringify({ ...poster, preview, starts })};
           window.__fcOpeningPlan = ${JSON.stringify(plan)};
           ${PROGRAMS_PLACE}${JSON.stringify(programs && await writeLists(programs, outDir))};
+          // These files are asked for directly, the second time too (a file without an answer is asked for once more when nothing comes any more:
+          // load-time/stands-still.mjs). The game's own loader holds what it does not know until the race runs.
+          const get = window.fetch.bind(window), onceMore = ${onceMore};
           // The list of this start's graphics programs (load-time/programs.json), or null: Safari and phones make their programs in
           // another way. The first page asks for it once it stands (load-time/early-programs.mjs), else it comes with the code.
           window.__fcProgramList = (() => {
@@ -289,7 +303,7 @@ await build({
             return priority => {
               const file = window.__fcPrograms?.[window.__fcStart];
               if (!file || navigator.vendor.startsWith('Apple') || matchMedia('(pointer: coarse)').matches) return null;
-              return list ??= fetch(file, { priority }).then(r => r.ok ? r.json() : null).catch(() => null).then(its => its ?? (list = null));
+              return list ??= onceMore((again, signal) => get(file + again, { priority, signal }).then(r => r.ok ? r.json() : null).catch(() => null)).then(its => its ?? (list = null));
             };
           })();
           // When the player wants the game (menu-starts/online.js), or before it, as the game loads behind the start menu (load-time/early-city.mjs).
@@ -321,7 +335,7 @@ await build({
               } }));
               return new Response(body.pipeThrough(new DecompressionStream(codec))).arrayBuffer();
             }).then(bytes => bytes?.byteLength === size ? bytes : null).catch(() => null);
-            window.__fcOpeningPack = inflate(fetch(pick('./assets/${packName}')), ${startStreets.length}, pick('assets/${packName}'));
+            window.__fcOpeningPack = onceMore((again, signal) => inflate(get(pick('./assets/${packName}') + again, { signal }), ${startStreets.length}, pick('assets/${packName}')));
             // The other street tiles and records, in a worker: a main thread busy with the first frame must not
             // hold the stream and the line (a page without workers reads them here). Each worker starts now,
             // while the page waits for its files: a worker made at the busy end of the start runs only when
@@ -331,7 +345,8 @@ await build({
               file = pick(file);
               const url = new URL('./assets/' + file, location.href).href;
               const job = 'onmessage=async e=>{try{const r=await fetch(e.data[0],{priority:e.data[1]});' +
-                'if(!r.ok||!r.body)throw 0;const b=await new Response(r.body.pipeThrough(new DecompressionStream("' + codec + '"))).arrayBuffer();' +
+                'if(!r.ok||!r.body)throw 0;const s=r.body.pipeThrough(new TransformStream({transform(p,t){postMessage(p.byteLength);t.enqueue(p)}}));' +
+                'const b=await new Response(s.pipeThrough(new DecompressionStream("' + codec + '"))).arrayBuffer();' +
                 'postMessage(b,[b])}catch{postMessage(null)}}';
               const spawn = () => {
                 const source = URL.createObjectURL(new Blob([job], {type: 'text/javascript'}));
@@ -341,37 +356,49 @@ await build({
               };
               let waiting = null;
               try { waiting = spawn(); waiting.onerror = () => { waiting = null; }; } catch {}
-              return (priority = 'high') => new Promise(resolve => {
-                const here = () => resolve(inflate(get(url, {priority}), size, 'assets/' + file));
+              return (priority = 'high') => onceMore((again, signal) => new Promise(resolve => {
+                const here = () => resolve(inflate(get(url + again, { priority, signal }), size, 'assets/' + file));
+                if (again) return here();
                 try {
                   const worker = waiting ?? spawn();
                   waiting = null;
-                  worker.onmessage = e => { worker.terminate(); e.data?.byteLength === size ? resolve(e.data) : here(); };
+                  worker.onmessage = e => {
+                    // (a part has come in: a start that still moves, load-time/stands-still.mjs. The bar does not count it)
+                    if (typeof e.data === 'number') { opening.away = (opening.away ?? 0) + e.data; return; }
+                    worker.terminate(); e.data?.byteLength === size ? resolve(e.data) : here();
+                  };
                   worker.onerror = () => { worker.terminate(); here(); };
+                  signal.onabort = () => worker.terminate();
                   worker.postMessage([url, priority]);
                 } catch { here(); }
-              });
+              }));
             };
-            // Keep the same direct fetch as the collision pack. The game's
-            // district loader defers unrecognised binaries until after play.
-            const get = window.fetch.bind(window);
             // The street records come with the street pack: the world is built in one long
             // task once both are in, and then runs while the taxi and the rest of the start still download.
             // Asked for when the game began (after its 1.7 MB script), they came last but one, and on a slow
             // processor that task then waited for them (2026-12-24, cloud at 12 Mbps: 'world' 1.2 s later).
-            const tables = inflate(get(pick('./assets/${tableName}')), ${encoded.length}, pick('assets/${tableName}'));
-            const grades = inflate(get(pick('./assets/${gradeName}')), ${grades.length}, pick('assets/${gradeName}'));
+            const tables = onceMore((again, signal) => inflate(get(pick('./assets/${tableName}') + again, { signal }), ${encoded.length}, pick('assets/${tableName}')));
+            const grades = onceMore((again, signal) => inflate(get(pick('./assets/${gradeName}') + again, { signal }), ${grades.length}, pick('assets/${gradeName}')));
+            // The streets of this start's own race, where the start pack does not have them: with it, and the loading bar counts them.
+            // (A phone reads the whole city before its first picture: load-time/start-world.mjs.)
+            const [near, nearTables] = matchMedia('(pointer: coarse)').matches ? [] : (${JSON.stringify(ownStreets)}[window.__fcStart] ?? []).map(([file, size, packed]) => {
+              const asset = pick('assets/' + file);
+              opening.first[asset] = brotli ? opening.brotli?.['assets/' + file] ?? packed : packed;
+              return onceMore((again, signal) => inflate(get('./' + asset + again, { signal }), size, asset));
+            });
             window.__fcOpeningExtras = () => ({
               tables,
               grades,
+              near,
+              nearTables,
               // The other street tiles and records: asked for once the near street is in (main.js upgradeWorld), or at once by
-              // starts away from the Ferry Building.
+              // a page that waits for the whole city.
               rest: late('${restName}', ${restStreets.length}),
               restTables: late('${restTableName}', ${restTables.length}),
               // The walkers' animation, asked for once 'after' resolves (the taxi and the sky picture are in). With
               // 'detailed' (the first race: its first picture stands), the detailed one, the first, comes then, in a worker.
               walks: (after, detailed) => ${JSON.stringify(walks)}.map(({file, size}, i) => {
-                if (i || !detailed) return Promise.resolve(after).then(() => inflate(get(pick('./assets/' + file), {priority: 'low'}), size, pick('assets/' + file)));
+                if (i || !detailed) return Promise.resolve(after).then(() => onceMore((again, signal) => inflate(get(pick('./assets/' + file) + again, { priority: 'low', signal }), size, pick('assets/' + file))));
                 const load = late(file, size);
                 return detailed.then(() => load());
               })

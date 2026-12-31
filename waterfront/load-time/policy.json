@@ -108,6 +108,9 @@
   "models/academy-of-sciences.glb": [
    [-6377,2850]
   ],
+  "models/academy-of-sciences_far.glb": [
+   [-6377,2850]
+  ],
   "models/spreckels-temple-of-music.glb": [
    [-6598,2847]
   ],
@@ -1638,7 +1641,7 @@
    [-6700,2100],
    [-6800,2300]
   ],
-  "waterfront/ggp-ground/mask.png": [
+  "waterfront/ggp-ground/mask.webp": [
    [-7550,2850],
    [-7850,2850],
    [-7050,2550],

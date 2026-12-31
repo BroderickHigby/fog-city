@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { decodeStreetPack } from './load-time/street-pack.mjs';
 import { mergeTiles } from './load-time/start-area.mjs';
+import { OPENING_STARTS } from './sticky/opening-starts.mjs';
 import { decodeColliderPack } from '../src/sim/pack.ts';
 import os from 'node:os';
 import path from 'node:path';
@@ -115,7 +116,7 @@ test('the public release ships every file its code asks for by URL', { timeout: 
       }
     }
 
-    const earlyPack = entry.match(/fetch\(pick\('\.\/(assets\/streets-start-[a-f0-9]{16}\.bin)'\)\)/);
+    const earlyPack = entry.match(/window\.__fcOpeningPack = onceMore\(\(again, signal\) => inflate\(get\(pick\('\.\/(assets\/streets-start-[a-f0-9]{16}\.bin)'\) \+ again, /); // (at once, and once more when nothing comes: load-time/stands-still.mjs)
     assert.ok(earlyPack, 'start fetching the compressed start-area pack while the game module loads');
     // (the rest packs are fetched by name from ./assets/ after the first frame)
     const restName = entry.match(/'(streets-rest-[a-f0-9]{16}\.bin)'/);
@@ -129,8 +130,17 @@ test('the public release ships every file its code asks for by URL', { timeout: 
     const source = decodeColliderPack(fs.readFileSync(path.join(out, 'city-assets/tiles/sf/world.colliders.bin'))).tiles;
     assert.deepEqual(mergeTiles(pack(earlyPack[1]), pack(restPack[1])), source, 'preserve every collision record');
     // Brotli browsers get a second copy of every pack with the same bytes inside.
-    const gzipPacks = files.filter(f => /\/assets\/(streets-(start|rest)|street-tables-(start|rest)|walk-[01]|course-grades)-[a-f0-9]{16}\.bin$/.test(f));
-    assert.equal(gzipPacks.length, 7);
+    const gzipPacks = files.filter(f => /\/assets\/(streets-[a-z-]+|street-tables-[a-z-]+|walk-[01]|course-grades)-[a-f0-9]{16}\.bin$/.test(f));
+    // A start outside the start area has the streets of its own race in two files (load-time/start-streets.mjs): at most 1.25 MB, and the page names them.
+    const away = Object.keys(OPENING_STARTS).filter(id => OPENING_STARTS[id].ownStreets), houses = new Map(source.map(tile => [tile.tileId, tile.buildings]));
+    assert.equal(gzipPacks.length, 7 + 2 * away.length);
+    for (const id of away) {
+      const own = ['streets', 'street-tables'].map(kind => gzipPacks.find(f => f.includes(`/assets/${kind}-${id}-`)));
+      assert.ok(own.every(f => f && entry.includes(path.basename(f))), id);
+      assert.ok(own.reduce((sum, f) => sum + fs.statSync(f.replace(/\.bin$/, '.br.bin')).size, 0) <= 1.25e6, id);
+      const tiles = pack(path.relative(out, own[0]));
+      assert.ok(tiles.length > 5 && tiles.every(tile => { assert.deepEqual(tile.buildings, houses.get(tile.tileId), tile.tileId); return true; }), id);
+    }
     for (const gz of gzipPacks) {
       const br = brotliDecompressSync(fs.readFileSync(gz.replace(/\.bin$/, '.br.bin')));
       assert.equal(Buffer.compare(br, gunzipSync(fs.readFileSync(gz))), 0, 'same bytes in ' + path.basename(gz));

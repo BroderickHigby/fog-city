@@ -62,7 +62,6 @@ export const THRIFT = [
   ["flipSided: material.side === BackSide,", 1, "flipSided: shaderID !== 'depth' && shaderID !== 'distance' && material.side === BackSide,"],
   ['	const program = gl.createProgram();\n', 1, ''], // (further down, where its texts are known)
   [MAKES, 1, TAKES],
-  ['	function onFirstUse( self ) {\n\n		// check', 1, '	function onFirstUse( self ) {\n\n		fcMade?.begin?.();\n		// check'],
 ];
 
 /** three.module.js with these lines changed. Throws when one of them is not there as often as it was. */

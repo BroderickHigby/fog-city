@@ -131,12 +131,11 @@ const extraTiles = new Set(START_EXTRA_TILES);
 /** Does the start pack hold the buildings of this tile? The start area, and the tiles above. */
 export const inStartPack = (ix, iz) => inStartArea(ix, iz) || extraTiles.has('t' + ix + '_' + iz);
 
-/** Does a route stay inside the start area (60 m from its edge) between metres from and to? */
-export function routeInStartArea(route, from = 0, to = route.length, area = START_AREA) {
-  const m = 60, x0 = area.ix0 * 500 + m, x1 = (area.ix1 + 1) * 500 - m, z0 = area.iz0 * 500 + m, z1 = (area.iz1 + 1) * 500 - m;
+/** Are the streets of a route there, with 60 m to both sides of it, between metres from and to? has(ix, iz): which tiles are (world.startArea.has). */
+export function routeInStart(route, from = 0, to = route.length, has = inStartArea) {
   for (let s = Math.max(0, from - 200); s <= Math.min(route.length, to + 200); s += 20) {
     const p = route.at(s);
-    if (p.x < x0 || p.x > x1 || p.z < z0 || p.z > z1) return false;
+    for (const dx of [-60, 60]) for (const dz of [-60, 60]) if (!has(Math.floor((p.x + dx) / 500), Math.floor((p.z + dz) / 500))) return false;
   }
   return true;
 }
@@ -221,9 +220,9 @@ const unkey = key => [Math.floor(key / 2097152) - 1048576, key % 2097152 - 10485
  * goes past both and is not noted: the repairs of the map ask that way, once, while the world is made.)
  * (Build with `minify: false` for readable names in the stacks.)
  */
-export function auditStartWorld(world, area = START_AREA) {
+export function auditStartWorld(world, has = inStartPack) {
   const misses = new Map();
-  const far = (ix, iz) => !(area === START_AREA ? inStartPack(ix, iz) : inStartArea(ix, iz, area));
+  const far = (ix, iz) => !has(ix, iz);
   const note = (name, x, z) => {
     const stack = (Error().stack ?? '').split('\n').slice(3, 10).map(s => s.trim()).join(' < ');
     const id = name + ' ' + stack;
@@ -261,7 +260,7 @@ export function auditStartWorld(world, area = START_AREA) {
 // first frame.
 export const TABLE_MARGIN_M = 100;
 /** [table, list, bounds of a record [x0, z0, x1, z1] (null: the record is about nothing in the tables)] */
-export const TABLE_SPLITS = [
+const TABLE_SPLITS = [
   ['street-markings.json', 'junctions', r => [r.x, r.z, r.x, r.z]],
   ['street-furniture.json', 'signals', r => [r.x, r.z, r.x, r.z]],
   ['street-furniture.json', 'stopSigns', r => [r.x, r.z, r.x, r.z]],
@@ -280,54 +279,80 @@ function shopsOf(tables) {
   return shops.get(list);
 }
 // (lawns stay whole: 0.3 MB, and the grass layer and the driving surface index them citywide at start)
-function reaches([x0, z0, x1, z1], area = START_AREA, m = TABLE_MARGIN_M) {
-  return x1 >= area.ix0 * 500 - m && x0 <= (area.ix1 + 1) * 500 + m && z1 >= area.iz0 * 500 - m && z0 <= (area.iz1 + 1) * 500 + m;
+/** Does a record stand in the start area, or within TABLE_MARGIN_M of it? */
+function nearStart(at, a = START_AREA, m = TABLE_MARGIN_M) {
+  if (at === null) return false;
+  const [x0, z0, x1, z1] = at;
+  return x1 >= a.ix0 * 500 - m && x0 <= (a.ix1 + 1) * 500 + m && z1 >= a.iz0 * 500 - m && z0 <= (a.iz1 + 1) * 500 + m;
+}
+/** The same of the tiles that own(ix, iz) names. */
+function nearTiles(at, own, m = TABLE_MARGIN_M) {
+  if (at === null) return false;
+  const [x0, z0, x1, z1] = at;
+  for (let ix = Math.floor((x0 - m) / 500); ix <= Math.floor((x1 + m) / 500); ix++)
+    for (let iz = Math.floor((z0 - m) / 500); iz <= Math.floor((z1 + m) / 500); iz++) if (own(ix, iz)) return true;
+  return false;
 }
 
 /**
- * Split the parsed street tables ({ file: table }) into start tables (same
- * shape, only the records near the start area) and the rest: { runs, records }.
- * runs[file][list] are run lengths, start records first, then rest records, and
- * so on, so mergeTables puts every record back in its place. (A list may be an
- * object: its entries are the records.)
+ * The records beside the start's that mine(bounds) names, as a part of the whole tables: { runs, records }. records[file][list] are its own;
+ * runs[file][list] says where the start's records and its own stand in the whole list, both as run lengths that begin with a gap: [gap, run,
+ * gap, run, ...]. So mergeTablesSteps puts each record in its place, whichever parts are there. (A list may be an object: its entries are the records.)
  */
-export function splitTables(tables, area = START_AREA) {
-  const start = { ...tables }, rest = { runs: {}, records: {} };
+function tablePart(tables, mine) {
+  const part = { runs: {}, records: {} };
   for (const [file, list, bounds] of TABLE_SPLITS) {
-    const table = tables[file], whole = table?.[list], named = plain(whole);
+    const whole = tables[file]?.[list], named = plain(whole);
     if (!named && !Array.isArray(whole)) continue;
-    const items = named ? Object.entries(whole) : whole;
-    const kept = [], others = [], runs = [];
-    let first = true, run = 0;
-    for (const item of items) {
-      const at = bounds(item, tables), near = at !== null && reaches(at, area);
-      if (near !== first) { runs.push(run); run = 0; first = near; }
-      run++;
-      (near ? kept : others).push(item);
-    }
-    runs.push(run);
-    start[file] = { ...(start[file] === table ? table : start[file]), [list]: named ? Object.fromEntries(kept) : kept };
-    (rest.runs[file] ??= {})[list] = runs;
-    (rest.records[file] ??= {})[list] = named ? Object.fromEntries(others) : others;
+    const runs = [[], []], ends = [0, 0], records = [];
+    (named ? Object.entries(whole) : whole).forEach((item, i) => {
+      const at = bounds(item, tables), own = nearStart(at) ? 0 : 1;
+      if (own && !mine(at)) return;
+      if (own) records.push(item);
+      if (runs[own].length && ends[own] === i) runs[own][runs[own].length - 1]++; else runs[own].push(i - ends[own], 1);
+      ends[own] = i + 1;
+    });
+    (part.runs[file] ??= {})[list] = runs;
+    (part.records[file] ??= {})[list] = named ? Object.fromEntries(records) : records;
   }
-  return { start, rest };
+  return part;
 }
 
-/** The citywide tables again from the start tables and the rest (splitTables). */
-export function mergeTables(start, rest) {
+/** Split the parsed street tables ({ file: table }) into start tables (same shape, only the records near the start area) and the rest, a part. */
+export function splitTables(tables) {
+  const start = { ...tables };
+  for (const [file, list, bounds] of TABLE_SPLITS) {
+    const whole = tables[file]?.[list], named = plain(whole);
+    if (!named && !Array.isArray(whole)) continue;
+    const kept = (named ? Object.entries(whole) : whole).filter(item => nearStart(bounds(item, tables)));
+    start[file] = { ...start[file], [list]: named ? Object.fromEntries(kept) : kept };
+  }
+  return { start, rest: tablePart(tables, () => true) };
+}
+/** The part with the records in the tiles that own(ix, iz) names, and near them: what a start outside the start area has beside the start tables. */
+export const ownTables = (tables, own) => tablePart(tables, at => nearTiles(at, own));
+
+/**
+ * The start tables with the records of these parts in their places: with the rest the citywide tables again. (Of a record that two parts have, the later part's
+ * stays.) In steps (../air-perf/steps.mjs), a list at a time: the rest comes while the player drives.
+ */
+export function* mergeTablesSteps(start, ...parts) {
   const out = { ...start };
-  for (const [file, lists] of Object.entries(rest.runs)) {
+  for (const [file, lists] of Object.entries(parts[0].runs)) {
     const table = { ...out[file] };
-    for (const [list, runs] of Object.entries(lists)) {
+    for (const list of Object.keys(lists)) {
       const named = plain(table[list]), records = part => named ? Object.entries(part) : part;
-      const near = records(table[list]), far = records(rest.records[file][list]), items = [];
-      let a = 0, b = 0;
-      runs.forEach((run, i) => {
-        const from = i % 2 ? far : near;
-        for (let k = 0; k < run; k++) items.push(i % 2 ? from[b++] : from[a++]);
-      });
-      if (a !== near.length || b !== far.length) throw Error('Street table ' + file + ' ' + list + ' does not match its rest');
-      table[list] = named ? Object.fromEntries(items) : items;
+      const all = [[lists[list][0], records(table[list])], ...parts.map(part => [part.runs[file][list][1], records(part.records[file][list])])];
+      const items = new Array(Math.max(...all.map(([runs]) => runs.reduce((sum, run) => sum + run, 0))));
+      for (const [runs, from] of all) {
+        let at = 0, next = 0;
+        runs.forEach((run, i) => { if (i % 2) for (const end = at + run; at < end; at++) items[at] = from[next++]; else at += run; });
+        if (next !== from.length) throw Error('Street table ' + file + ' ' + list + ' does not match its part');
+      }
+      yield;
+      const placed = items.filter(() => true); // (without the gaps: records that none of these parts has)
+      table[list] = named ? Object.fromEntries(placed) : placed;
+      yield;
     }
     out[file] = table;
   }

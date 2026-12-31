@@ -98,6 +98,26 @@ test('start queue: near parts are built at once, far ones later, nearest first, 
   assert.equal(deferStartAllowed(new URLSearchParams('deferStart=0')), false);
 });
 
+test('start queue: a start with only the streets of its own race builds what its photo waits for, the next part waits for the rest of the city', async () => {
+  const { createStartQueue, HERE_M, NEAR_M } = await import('./start-queue.js');
+  const built = [], asked = [], between = [(HERE_M + NEAR_M) / 2, 0], at = { x: 0, z: 0 }, q = createStartQueue({ at, nearM: HERE_M });
+  const code = (name) => () => { asked.push(name); return Promise.resolve({}); };
+  await q.code({ here: [[HERE_M / 2, 0], code('here')], between: [between, code('between')] });
+  q.later('here', [HERE_M / 2, 0], () => built.push('here'));
+  q.later('between', between, () => built.push('between'));
+  assert.deepEqual([built, asked], [['here'], ['here']], 'its code waits, too');
+  assert.equal(q.pendingHere(at), false, 'and the photo does not wait for it');
+  q.started();
+  const pumps = async (parts) => { for (let i = 0; i < 12; i++) { q.pump(at, true, parts); await new Promise((r) => setTimeout(r, 1)); } };
+  await pumps(false); // (the rest of the city is not in)
+  assert.deepEqual(built, ['here']);
+  await pumps(true);
+  assert.deepEqual(built, ['here', 'between']);
+  const usual = createStartQueue({ at });
+  usual.later('between', between, () => built.push('with the start'));
+  assert.equal(built.at(-1), 'with the start', 'the other starts have the streets of the whole north shore');
+});
+
 test('start queue: the parts round the start in pieces, in their order, for whoever waits for them; what fails does not stop the others', async (t) => {
   const { createStartQueue } = await import('./start-queue.js'), { inPieces } = await import('../load-time/early-game.mjs');
   const log = [], told = [];
