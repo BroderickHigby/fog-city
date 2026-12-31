@@ -8416,3 +8416,33 @@ test('"Start now" from the list after a race is still offer.mjs\'s over playgrou
     '...(hop ? { hop: hop.view } : {}),'], 'export-scene.mjs');
   assert.deepEqual(missed, [], missed.join('\n'));
 });
+
+test('the Crissy Field ramp trucks still meet the car as stunts/course.mjs, stunts/trucks.js and main.js have them', () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const inOrder = (text, lines, what) => {
+    let from = 0;
+    for (const line of lines) { const at = text.indexOf(line, from); assert.ok(at >= 0, `${what}: ${line}`); from = at + 1; }
+  };
+  const main = read('waterfront/main.js'), trucks = read('waterfront/stunts/trucks.js'), course = read('waterfront/stunts/course.mjs');
+  const core = read('visionos/core/drive-core.mjs');
+  // -- main.js: made once on the road's ground; the chassis after nearbyObjects (past its level filter), inside race.filter;
+  // the deck as the car step's ride surface where the highway's deck is not
+  inOrder(main, ["import { createStuntCourse, SITES as stuntSites } from './stunts/course.mjs';", "import { attachRampTrucks } from './stunts/trucks.js';",
+    'const ground = (x, z) => roadGround(world, x, z);', 'const stunts = createStuntCourse(ground);', 'const rampTrucks = attachRampTrucks(scene, stunts);',
+    'knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)]))',
+    'rideSurface: deck?.rideSurface ?? rampTrucks.rideSurface(car) }));'], 'main.js');
+  // -- trucks.js: the contact is the course module's rampContact, as it is
+  inOrder(trucks, ["import { rampContact } from './course.mjs';", 'const contact = rampContact(course);',
+    'rideSurface: (car) => contact.rideSurface(car),', 'obstacles: (car) => contact.obstacles(car),'], 'stunts/trucks.js');
+  inOrder(course, ['export function createStuntCourse(ground) {', 'export function rampContact(course) {',
+    'return truck ? (base, x, z, heading, feet) => course.surface(truck, base, x, z, heading, feet) : undefined;',
+    'obstacles(car) { return course.obstacles(course.near(car), car); },'], 'stunts/course.mjs');
+  // -- the core: the same course on the slice's ground; the chassis after the level filter and before race.filter; the deck to the step
+  inOrder(core, ["import { createStuntCourse, rampContact } from '../../waterfront/stunts/course.mjs';",
+    'const ground = (x, z) => roadGround(world, x, z);', 'const stunts = harness ? null : createStuntCourse(ground);',
+    'const ramps = stunts ? rampContact(stunts) : null;',
+    'if (level) obstacles = obstacles.filter((o) => beach.includes(o) || level(o));', 'if (ramps) obstacles.push(...ramps.obstacles(car));',
+    'if (race) obstacles = [...race.filter(obstacles), ...race.obstacles(car)];',
+    'const result = stepCarBody({ world, car, input, obstacles, contacts, suspension, limits, roadFeel, tireHeight: tyre, dt: DT, player: !harness,',
+    'rideSurface: ramps?.rideSurface(car) });'], 'drive-core.mjs');
+});

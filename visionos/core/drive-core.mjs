@@ -106,6 +106,7 @@ import { createBikeShare, BIKE_ROW_M } from './bike-share.mjs';
 import { stallSource, ferryStallContacts } from '../../waterfront/promenade/ferry-stalls.js';
 import { createPlaceContacts } from './place-contacts.mjs';
 import { createPresidioSite, curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
+import { createStuntCourse, rampContact } from '../../waterfront/stunts/course.mjs';
 import { createRunClub } from './run-club.mjs';
 import { createJefferson } from './jefferson.mjs';
 import { createJeffersonCrowd } from './jefferson-crowd.mjs';
@@ -159,7 +160,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 81;
+export const CORE_VERSION = 82;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -842,6 +843,13 @@ export function createDriveCore(source, options = {}) {
   // pavement.contact(x, z)`); its welcome sign, deck edge, lot bollards and campus walls follow the places' things.
   const presidio = harness ? null : context?.presidio !== undefined ? context.presidio : createPresidioSite({ world, roads, routeCurbs: curbs });
   const presidioContact = presidio ? presidio.contact : () => 0;
+  // The Crissy Field ramp trucks (waterfront/stunts, since Dec 14): main.js makes them on its ground,
+  // `const stunts = createStuntCourse(ground); const rampTrucks = attachRampTrucks(scene, stunts);`, and
+  // stunts/trucks.js asks the game's rampContact, each step of the player's car, for the deck it rides
+  // (`rideSurface`, near a truck only) and the chassis it meets from below (`obstacles`). The game's own
+  // module on the slice's ground (the four tiles under the trucks are the slice's); the headless race has none.
+  const stunts = harness ? null : createStuntCourse(ground);
+  const ramps = stunts ? rampContact(stunts) : null;
   const deckContact = (x, z) => {
     const curb = presidioContact(x, z) || pavement(x, z);
     const deck = wheelDeck(x, z);
@@ -3312,9 +3320,15 @@ export function createDriveCore(source, options = {}) {
     // the beach's barrier is added after nearbyObjects)
     const level = harness ? null : onLevel(car, ground);
     if (level) obstacles = obstacles.filter((o) => beach.includes(o) || level(o));
+    // (main.js: `...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)` after nearbyObjects, so past its level
+    // filter: a ramp truck's chassis, met from below; the game's parked taxi is the walk's, which the drive has not)
+    if (ramps) obstacles.push(...ramps.obstacles(car));
     // (main.js step: `race.filter` over what is near the car: after a put-back the race lets it through other cars for its grace)
     if (race) obstacles = [...race.filter(obstacles), ...race.obstacles(car)];
-    const result = stepCarBody({ world, car, input, obstacles, contacts, suspension, limits, roadFeel, tireHeight: tyre, dt: DT, player: !harness });
+    // (main.js: `rideSurface: deck?.rideSurface ?? rampTrucks.rideSurface(car)`: a ramp truck's deck under the wheels near
+    // one, else the ground's own plane; the game's highway deck is the city's, past the slice)
+    const result = stepCarBody({ world, car, input, obstacles, contacts, suspension, limits, roadFeel, tireHeight: tyre, dt: DT, player: !harness,
+      rideSurface: ramps?.rideSurface(car) });
     car = result.car;
     // (main.js step: the light things in the car's way, right after its body moved)
     if (!harness) knockLight(contacts);
@@ -4184,7 +4198,7 @@ export function createDriveCore(source, options = {}) {
     /** The public art beside the course (core/public-art.mjs createSliceArt: ids, nearby, update, packed), or null. */
     publicArt: art,
     /** The south waterfront's circles (core/south-contacts.mjs createSouthContacts), or null; the market's tents the tables stand at. */
-    southContacts: south, placeContacts: places, presidio, stallTents: () => tents,
+    southContacts: south, placeContacts: places, presidio, stunts, stallTents: () => tents,
     /** The market stalls' parts the knocks take, by key (ferry-stalls.js stallSource's items and the tables' trays): none without the people. */
     stallItems: () => stallItems.map(({ key, kind, x, y, z, yaw }) => ({ key, kind, x, y, z, yaw })),
     /** The bike-share stations' things the knocks are offered now (each placed station whose close-up model has come), row then bikes, with each one's own turn where it stands (`rest`). */

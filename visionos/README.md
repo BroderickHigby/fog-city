@@ -1928,6 +1928,23 @@ Only rendering, head tracking, comfort and native input live in Swift.
   the line, the cover's 42 held ticks and 21 fading ones and the count after them to the game's
   modules; kit `HopTests` runs the same through the `DriveLoop` under JavaScriptCore with the
   presenter (no black) and the cover's opacity, and holds `HopCover`'s curve and stripe.
+- **The Crissy Field ramp trucks** (CORE_VERSION 82). The web game parks two flatbed trucks with
+  steel ramp decks in Crissy Field's lots (`waterfront/stunts`, since Dec 14: the Old Mason and the
+  East Beach ramp truck). `main.js` makes them on its ground (`createStuntCourse(ground)`) and asks
+  `stunts/trucks.js`, each step of the player's car, for the deck the wheels ride (`rideSurface`,
+  near a truck) and the chassis met from below or from the side (`obstacles`), both the course
+  module's own `rampContact`. The core makes the same course with the game's module on the slice's
+  ground and hands both to the car step as `main.js` does (the chassis after the level filter,
+  inside the race's). The scenery draws the Old Mason truck as the game draws it; its aisle runs
+  39 m from the park ride's way, which the drive keeps once the opening race is left, so the cab
+  can run up its deck and fly over the aisle before the slice puts back a car 3 s off its ways (the
+  East Beach truck stands 148 m off, past the slice). Not carried: the playground's two jumps from
+  the trucks (the drive runs no jump, and their start is 28 m back down the aisle, 39 m off the
+  drive's ways, past its 25 m roam). `ramp-trucks.spec-node.mjs` holds the core's trucks, decks and
+  chassis to the ones the game makes on the whole city every 25 cm round each truck, and drives the
+  cab up the deck (its centre on the game's deck profile to the centimetre, off the lip at 27 m/s,
+  6 m over the aisle at the top, down 61 m on) and into the chassis from the side (it stops beside
+  the truck, as it drove through it before).
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -5166,6 +5183,12 @@ The cloud cannot measure or judge these:
     is comfortable, whether the poster reads at that distance, whether any black blink or jump shows
     at the end, and whether the brakes hold while it stands (press the throttle). Try the same from
     the list after the opening race with the Embarcadero speed trap.
+104. **The Crissy Field ramp truck** (Dec 31) has never been met on the headset. After the opening
+    race, drive west along the park ride's way to Crissy Field and turn into the Old Mason lot's
+    aisle toward the truck's ramp: the cab should climb the steel deck, fly off its end and land in
+    the aisle; then nose into the truck's side at a walking pace: it should stop against it. Say
+    whether the lift and the landing are comfortable seated, and whether the put-back that follows
+    (3 s off the drive's ways) comes too soon to enjoy the jump.
 
 ## Street scenery from the running game
 
@@ -5505,7 +5528,8 @@ its low quality), the cable car's riders on the nearest car,
 a trail cyclist thrown off as their bicycle tips over (`bikes.js` `fallen`), the lagoon walkers'
 totes and a walker knocked over (`tumble.mjs`), West Bluff's shop door drawn swinging (the
 scenery shows it shut; the leaf's circles do swing, and its visitor walks), the Marina run club's
-green visitors and a runner's fall drawn, the stunt ramp trucks' decks ridden (`stunts/`: the trucks are drawn), the relics' beams,
+green visitors and a runner's fall drawn, the playground's jumps from the ramp trucks (the Old Mason
+truck's deck is ridden and its chassis met since Dec 31; the East Beach truck stands past the slice), the relics' beams,
 the wild plane and whale, the robot uprising's effects, the crowd kept apart round the player
 over a few frames (`main.js` `keepApart` with the crowd's `nudge`: the headset parts no crowd, as
 before), and the trainer's Strava clips (the page films its own canvas). The cab's own

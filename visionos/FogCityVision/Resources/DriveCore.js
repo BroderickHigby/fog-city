@@ -71177,7 +71177,7 @@ var FogCityDriveCore = (function(exports) {
 	* `ends`: 'return' closes that end with a wall face back to the land edge.
 	* `endRail`: how far from the wall the railing across that end reaches; without it, the whole width.
 	*/
-	var SITES = Object.freeze([Object.freeze({
+	var SITES$1 = Object.freeze([Object.freeze({
 		id: "west",
 		basin: "West Harbor",
 		label: "Marina Blvd promenade and the inner basin east wall",
@@ -115556,6 +115556,122 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region waterfront/stunts/course.mjs
+	var DECK = Object.freeze({
+		length: 9.1,
+		width: 3.35,
+		toe: 1.65,
+		rise: 2.85
+	});
+	var SITES = Object.freeze([{
+		id: "stunt-lot",
+		name: "Old Mason ramp truck",
+		u: -5478,
+		v: -1765.85,
+		heading: BEARING.east
+	}, {
+		id: "stunt-beach",
+		name: "East Beach ramp truck",
+		u: -4851,
+		v: -1952.8,
+		heading: BEARING.east + Math.PI
+	}]);
+	function deckProfile(along, groundGrade = 0) {
+		const bend = DECK.toe, grade = DECK.rise / (DECK.length - bend / 2);
+		return {
+			height: (along < bend ? grade * along * along / (2 * bend) : grade * (along - bend / 2)) + along * groundGrade,
+			grade: grade * Math.min(1, along / bend) + groundGrade
+		};
+	}
+	function rampPoint(truck, along, across = 0) {
+		return {
+			x: truck.x + along * truck.fx - across * truck.fz,
+			z: truck.z + along * truck.fz + across * truck.fx
+		};
+	}
+	function rampCoordinates(truck, x, z) {
+		const dx = x - truck.x, dz = z - truck.z;
+		return {
+			along: dx * truck.fx + dz * truck.fz,
+			across: -dx * truck.fz + dz * truck.fx
+		};
+	}
+	function createStuntCourse(ground) {
+		const trucks = SITES.map((site) => {
+			const [x, z] = fromUV(site.u, site.v);
+			const truck = {
+				...site,
+				x,
+				z,
+				y: ground(x, z),
+				fx: Math.sin(site.heading),
+				fz: -Math.cos(site.heading)
+			};
+			const lip = rampPoint(truck, DECK.length);
+			truck.groundGrade = (ground(lip.x, lip.z) - truck.y) / DECK.length;
+			truck.chassis = [
+				5.8,
+				7.4,
+				9
+			].map((along) => ({
+				...rampPoint(truck, along),
+				r: 1.02,
+				person: false
+			}));
+			return truck;
+		});
+		function near(car) {
+			return trucks.find((t) => Math.abs(car.x - t.x) < 17 && Math.abs(car.z - t.z) < 17);
+		}
+		function surface(truck, base, x, z, heading, feet) {
+			const { along, across } = rampCoordinates(truck, x, z);
+			if (along < 0 || along > DECK.length || Math.abs(across) > DECK.width / 2) return base;
+			const profile = deckProfile(along, truck.groundGrade), h = truck.y + profile.height;
+			if (h < base.h || feet + .4 < h) return base;
+			const angle = heading - truck.heading;
+			return {
+				h,
+				slopeF: profile.grade * Math.cos(angle),
+				slopeR: -profile.grade * Math.sin(angle)
+			};
+		}
+		function obstacles(truck, car) {
+			if (!truck) return [];
+			const { along, across } = rampCoordinates(truck, car.x, car.z);
+			const height = truck.y + deckProfile(Math.max(0, Math.min(DECK.length, along)), truck.groundGrade).height;
+			if (car.y >= truck.y + 2.2 || along >= 0 && along <= DECK.length && Math.abs(across) <= DECK.width / 2 && car.y + .4 >= height) return [];
+			return truck.chassis;
+		}
+		function start(id) {
+			const truck = trucks.find((t) => t.id === id);
+			if (!truck) return null;
+			const { x, z } = rampPoint(truck, -28);
+			return makeCar(x, z, truck.heading, ground(x, z));
+		}
+		return {
+			trucks,
+			near,
+			surface,
+			obstacles,
+			start
+		};
+	}
+	/**
+	* The game's contact with the trucks (main.js): for a car, the ride surface its step samples (the deck, near a
+	* truck; undefined elsewhere, so the sim keeps its terrain plane) and the chassis circles it meets from below.
+	*/
+	function rampContact(course) {
+		return {
+			rideSurface(car) {
+				const truck = course.near(car);
+				return truck ? (base, x, z, heading, feet) => course.surface(truck, base, x, z, heading, feet) : void 0;
+			},
+			obstacles(car) {
+				return course.obstacles(course.near(car), car);
+			}
+		};
+	}
+	//#endregion
 	//#region visionos/core/no-gltf-loader.mjs
 	function createGltfLoader() {
 		throw Error("the drive core loads no glTF models (visionos/core/no-gltf-loader.mjs)");
@@ -139313,7 +139429,7 @@ var FogCityDriveCore = (function(exports) {
 	* The grade model. Options: roads (roads.json, corrected as loadWorld serves it), ground ((x,z) =>
 	* collider ground BEFORE gradeHarborWorld; used for the land levels), sites, lots.
 	*/
-	function buildGradeModel({ roads, ground, sites = SITES, lots = LOTS }) {
+	function buildGradeModel({ roads, ground, sites = SITES$1, lots = LOTS }) {
 		if (!roads || typeof ground !== "function") throw TypeError("buildGradeModel needs roads and ground");
 		const L = lots.map((l) => buildLot(l, ground));
 		const S = sites.map((s) => buildSite(s, roads, ground, L));
@@ -171177,7 +171293,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 81;
+	var CORE_VERSION = 82;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -172069,6 +172185,8 @@ var FogCityDriveCore = (function(exports) {
 			routeCurbs: curbs
 		});
 		const presidioContact = presidio ? presidio.contact : () => 0;
+		const stunts = harness ? null : createStuntCourse(ground);
+		const ramps = stunts ? rampContact(stunts) : null;
 		const deckContact = (x, z) => {
 			const curb = presidioContact(x, z) || pavement(x, z);
 			const deck = wheelDeck(x, z);
@@ -174981,6 +175099,7 @@ var FogCityDriveCore = (function(exports) {
 			if ((kerbCars.length || life) && !harness) obstacles.push(...kerbNearby(car));
 			const level = harness ? null : onLevel(car, ground);
 			if (level) obstacles = obstacles.filter((o) => beach.includes(o) || level(o));
+			if (ramps) obstacles.push(...ramps.obstacles(car));
 			if (race) obstacles = [...race.filter(obstacles), ...race.obstacles(car)];
 			const result = stepCarBody({
 				world,
@@ -174993,7 +175112,8 @@ var FogCityDriveCore = (function(exports) {
 				roadFeel,
 				tireHeight: tyre,
 				dt: DT$1,
-				player: !harness
+				player: !harness,
+				rideSurface: ramps?.rideSurface(car)
 			});
 			car = result.car;
 			if (!harness) knockLight(contacts);
@@ -176025,7 +176145,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 81,
+				coreVersion: 82,
 				simVersion: 28,
 				dt: DT$1,
 				slice: slice.sliceId,
@@ -176101,6 +176221,7 @@ var FogCityDriveCore = (function(exports) {
 			southContacts: south,
 			placeContacts: places,
 			presidio,
+			stunts,
 			stallTents: () => tents,
 			/** The market stalls' parts the knocks take, by key (ferry-stalls.js stallSource's items and the tables' trays): none without the people. */
 			stallItems: () => stallItems.map(({ key, kind, x, y, z, yaw }) => ({
