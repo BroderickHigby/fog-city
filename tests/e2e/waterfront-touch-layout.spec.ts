@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { paintedOver } from "./painted-over.ts";
-import { PHONE_CONTROLS, PHONE_SCREENS, fullDriveScreen, misplaced, phoneHolder, type PhoneScreen } from "./phone-screens.ts";
+import { PHONE_CONTROLS, PHONE_SCREENS, TABLET_SCREENS, fullDriveScreen, misplaced, phoneHolder, type PhoneScreen } from "./phone-screens.ts";
 
 test.use({ isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
 
@@ -580,6 +580,71 @@ test("race landmarks leave the standings, map and touch navigation clear", async
     });
     expect(overlaps, `${width} × ${height}: ${name}`).toEqual([]);
   }
+});
+
+// (Seen in the running game on a tablet held upright: "The Marina" on the street, the next street and "Pick up rider" of the small map;
+// on a phone held upright "North Beach" and the line with the next chapter lay on each other: the line waits while the name is up.)
+test("the name of a district keeps clear of the small map, the drop-off clock and the next chapter's line on phones and tablets, all of it on the screen", async ({ page }) => {
+  await page.route("**/waterfront/main.js*", route => route.fulfill({
+    contentType: "text/javascript",
+    body: `
+      import { createDistrictName } from '/waterfront/district-name/index.js';
+      import FITS from '/waterfront/district-name/fits.json?import';
+      import { STICKY_CSS } from '/waterfront/sticky/index.js';
+      document.head.append(Object.assign(document.createElement('style'), { textContent: STICKY_CSS }));
+      document.body.insertAdjacentHTML('beforeend', '<div id="sticky-layer"><button id="sticky-next" type="button">\u25b8 <b>Getaway driver</b></button></div>');
+      document.getElementById('intro').hidden = true;
+      document.getElementById('hud').hidden = false;
+      document.body.classList.add('playing');
+      const names = createDistrictName(document.getElementById('hud')), el = document.getElementById('district-name');
+      let t = 0;
+      const drive = (name, seconds) => { for (const end = t + seconds; t < end;) names.frame({ name, at: { x: 0, z: 0 }, t: t += .5, quiet: false }); };
+      /** Each name of the city in turn: what is wrong with its place, and the height (px) of its small letters. */
+      window.__names = async () => {
+        const wrong = [], wide = document.documentElement.clientWidth;
+        let small = Infinity;
+        t += 700; // (the same name shows again after ten minutes)
+        for (const [name, fit] of Object.entries(FITS)) {
+          drive('', 6);
+          drive(name, 3);
+          await document.fonts.ready;
+          const words = document.createRange(); words.selectNodeContents(el);
+          const box = words.getBoundingClientRect(), says = (what) => wrong.push(el.textContent + ' ' + what + ': ' + [box.left, box.top, box.right, box.bottom].map(Math.round));
+          if (el.hidden || !box.width) says('is not there');
+          if (box.left < 4 || box.right > wide - 4) says('leaves the screen');
+          for (const [id, what] of [['navcard', 'is on the map'], ['trip-meter', 'is on the time to the drop-off'], ['sticky-next', 'is on the next chapter']]) {
+            const part = document.getElementById(id).getBoundingClientRect();
+            if (part.width && box.left < part.right && box.right > part.left && box.top < part.bottom && box.bottom > part.top) says(what);
+          }
+          small = Math.min(small, parseFloat(el.style.fontSize) * fit.small);
+        }
+        return { count: Object.keys(FITS).length, small, wrong };
+      };
+    `,
+  }));
+  const cdp = await page.context().newCDPSession(page);
+  for (const [width, height, top, right, bottom, left] of [...PHONE_SCREENS, ...TABLET_SCREENS]) await test.step(`${width} × ${height}`, async () => {
+    await page.setViewportSize({ width, height });
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top, right, bottom, left } });
+    await page.goto("/waterfront/");
+    await page.waitForFunction(() => "__names" in window);
+    await fullDriveScreen(page);
+    await expect(page.locator("#navcard")).toBeVisible();
+    for (const drive of ["a free drive", "a rider aboard"]) await test.step(drive, async () => {
+      if (drive === "a free drive") await expect(page.locator("#sticky-next")).toBeVisible();
+      else await page.evaluate(() => {
+        const $ = (id: string) => document.getElementById(id)!;
+        $("trip-meter").hidden = false;
+        $("trip-label").parentElement!.hidden = true; // (../../waterfront/sticky/loop-hud.mjs leaves only the time)
+        $("trip-time").textContent = "5:52";
+        $("direction").textContent = "Drop-off · 1.6 mi";
+      });
+      const { count, small, wrong } = await page.evaluate(() => (window as any).__names());
+      expect(count).toBeGreaterThan(40);
+      expect(wrong).toEqual([]);
+      expect(small, "the small letters of the longest name").toBeGreaterThan(11);
+    });
+  });
 });
 
 test("free drive, the Marina reward and pickup directions stay clear of the phone HUD", async ({ page }) => {
