@@ -269,6 +269,28 @@ export function createGetaway(host) {
     events.push({ type: 'race-end', go: 'list', key: s.key });
     return true;
   }
+  /**
+   * main.js raceEndFrame: the list after a race with a result card (race/index.js afterRace: a course of the drive's list), over the
+   * same endOffer: the next race, this race again (`race.resultUp() ? race.rematch() : race.goRace(after.now, car)`: here the app starts
+   * the course anew, event 'race-end' go 'race'), the other races. Nothing lit starts by itself (that is a trainer rider's count), and
+   * it stays until a row is taken, it is closed or the cab has driven on (`stays: true`); closed, the result card goes with it
+   * (`drive: () => { if (race.resultUp()) race.stop(car); }`, host.stopRace).
+   */
+  function offerAfterRace(after) {
+    const at = car ? { x: car.x, z: car.z, heading: car.heading, speed: car.speed } : { x: 0, z: 0, heading: 0, speed: 0 };
+    const race = {
+      raceRows: () => host.courses?.() ?? [],
+      goRace: (id) => { if (id) events.push({ type: 'race-end', go: 'race', id }); return Boolean(id); },
+      stop: () => host.stopRace?.(),
+    };
+    const again = () => { if (after.now) events.push({ type: 'race-end', go: 'race', id: after.now }); };
+    const choices = endOffer({ race, missions: null, playground: null, car: at, now: after.now, next: after.next?.id ?? null, again });
+    const s = { key: after.key, choices, pick: null, autoS: null, stays: true, drive: () => host.stopRace?.() };
+    if (!choice.open(s.key, choices.map((c) => c.id), { pick: s.pick, autoS: s.autoS, stays: s.stays })) return false;
+    spec = s; from = { x: at.x, z: at.z, gas: 0 }; on = null;
+    events.push({ type: 'race-end', go: 'list', key: s.key });
+    return true;
+  }
   function listFrame(dt, gas, stale) {
     if (!choice.up()) { if (spec) dropped(); return; }
     if (stale) { choice.close(); dropped(); return; }
@@ -288,6 +310,11 @@ export function createGetaway(host) {
      */
     raceStarted() { loop = startRun(runT); },
     raceLeft() { loop = runOff(loop); },
+    /** main.js raceEndFrame, once a race's result card is up (race.afterRace's { key, now, opening, next }): the list after it. */
+    afterRace(after) {
+      car = host.car();
+      return after ? offerAfterRace(after) : false;
+    },
     afterLine(raced, { booked = false } = {}) {
       // (sticky reads `get().car` as the list opens: the car after this tick)
       car = host.car();

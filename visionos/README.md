@@ -1867,7 +1867,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
   draws them (`GetawayThingsView`: lit boxes and billboard puffs, moved between ticks), repaints the
   hunters among the traffic cars (`TrafficCars.repaint`) and shows the list, card, box, words and run
   card in the race overlay (`GetawayPanels.swift`). Not carried: the list's challenges and other
-  missions and the getaway's story line (`story.why`), the hop-in's picture, the wharf race's own list,
+  missions and the getaway's story line (`story.why`), the hop-in's picture,
   the mission card's buttons and holding X to leave it (no button on the pad), the game's SVG icons
   (an SF Symbol car stands in) and the smoke's noise. `getaway.spec-node.mjs` holds the list, the
   start, the hunt and the end to the game's modules on the drive's streets (one cab gets away, one
@@ -1875,6 +1875,32 @@ Only rendering, head tracking, comfort and native input live in Swift.
   hunters, the grabs 3 s apart, Caught and Try again under JavaScriptCore (Node through the same
   bridge: the list 191 ticks after the line, the card at 850, five grabs from 1259, the run card at
   2079), and holds the pad, the words' curve and the things' unpacking.
+- **The list and the result card after a course race** (CORE_VERSION 80) are `main.js` raceEndFrame's
+  over `race/index.js` afterRace. Once a course of the list (the Fisherman's Wharf sprint) is over and
+  its result card comes up, `TIMING.banner` (3 s) after the line, the same list as after the opening
+  race opens at the top left (endOffer over the drive's courses: the next race, `next-course.mjs`
+  followOnId, which on a ladder of one is this course again; Race again; the other courses by
+  distance), with nothing lit counting (a count is a trainer rider's), and stays while the card
+  stands. The card is the game's `race-card` in its result look at the top right: the place
+  ("1st OF 5"), the course and its prize, its rows (prize, balance in debt red when it is down, time,
+  best, the winner and the cars round the player, the rivals' lines), the next course up the
+  ladder after a podium, Rematch and "Back to the shift", and its timer bar running down
+  `TIMING.result` (10 s); the race box on the dashboard goes as the game hides it at the result.
+  Closing the list (B, or the ×) is `race.stop()` and takes the card with it; Race again starts the
+  course anew from its grid, and a row starts that course. Left alone, the card goes by itself after
+  its 10 s and the race is over: the core leaves it in that tick (a 'leave' event, as after the
+  opening run), the street has its cars back, and the drive goes on with the list still up until a
+  row is taken, it is closed or the cab drives away, as the game's drive goes on past a line. So
+  there is no pause menu at the line of a course race any more on a drive with traffic; the
+  headless race driver and a core without traffic keep the old end (the drive stops past the line
+  and the pause card shows the result card), which the unattended kit loop and `CourseTests` read.
+  Race again is the game's rematch on a plain result: the same course and a full field (its
+  one-rival rematch comes only with a garage rival's offer, which the drive does not carry).
+  `getaway.spec-node.mjs` races the wharf to its line and holds the list's rows to endList's, its
+  timing to the result card's, Race again, B closing it with the card, the card going by itself and
+  the cab driving on; kit `GetawayTests` runs it through the `DriveLoop` under JavaScriptCore (Node
+  through the same bridge: the result and the list 180 ticks after the line, rows next and again,
+  the timer 1 then 0.8 120 ticks on, the end and the leave 600 ticks after the card came).
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -5078,6 +5104,14 @@ The cloud cannot measure or judge these:
     between ticks), that the smoke reads as soft puffs in both eyes, and that the words in the middle do
     not crowd the view. Stand still until "Caught!": the run card should come with Try again focused;
     for about half a second A should do nothing, then take it and start the getaway again.
+102. **The list and the result card after a course race** (Dec 31) have never been seen on the headset.
+    Pick the Fisherman's Wharf sprint from Courses and race it to the line: after the place has had the
+    screen, the result card should come up at the top right with its rows and a pink bar running down
+    for 10 s, and the list at the top left with Next race and Race again, nothing counting. Say whether
+    both read at arm's length beside each other and whether the dashboard's race box going away reads
+    as the race being over. Press B: list and card should go at once and the drive go on. Race again
+    and pick Race again: the wharf grid should come back. Race once more and leave both alone: the card
+    should go after 10 s and the list stay until you drive off.
 
 ## Street scenery from the running game
 
@@ -5392,9 +5426,9 @@ when it changes), the materials it recoloured and the pictures it made.
 
 Brought up to the web game of Dec 31 (main 9ba7b914), the headset does not carry yet: the race's
 roof rockets (X and Y fire, the hit lines, health and the missile warning), the Foschia Spider as
-the player's default car (the taxi is kept, as the drive is a cab's), the list after the
-Fisherman's Wharf race and the list's challenges and other missions (`race-end/`: the opening race's
-list and its getaway are carried), being thrown from the
+the player's default car (the taxi is kept, as the drive is a cab's), the list's challenges and
+other missions (`race-end/`: the list after the opening race with its getaway and the list after a
+course race with its result card are carried), being thrown from the
 car in a hard crash (`bail/`, on foot: the headset keeps the rider seated, with no forced head
 motion), the cab's paint, glass, brightwork, rims and trim reflecting the street around it
 (`street-capture.js`, a live cube the game renders since Dec 30, `street-shine.js` `liveMirror`:

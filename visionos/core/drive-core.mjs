@@ -159,7 +159,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 79;
+export const CORE_VERSION = 80;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -2407,12 +2407,15 @@ export function createDriveCore(source, options = {}) {
     return coursesByDistance(menuCourses, car.x, car.z).map(({ course: c, dist }) => ({ id: c.id, name: c.name, level: c.level ?? 0, prize: c.level ? dollars(prizeFor(1, c.level)) : '',
       miles: miles(c.length), laps: c.laps ?? 1, meters: dist, best: bestLine(records.get(c.id) ?? null, raceClock, ordinal) }));
   };
-  let openingId = null;
-  const nextCourse = () => {
-    const id = followOnId({ next: null, current: openingId, ladder: ladderOf(menuCourses) });
+  // (courseRan: the course race seen running, whose end leaves it: leaveCourse)
+  let openingId = null, raceEndOf = null, courseRan = null;
+  // (race/index.js followOnCourse: the next course after `current`, the field result's ladder step first (`next`), over the list)
+  const followOn = (current, next = null) => {
+    const id = followOnId({ next, current, ladder: ladderOf(menuCourses) });
     const c = id && menuCourses.find((it) => it.id === id);
     return c ? { id: c.id, name: c.name, level: c.level ?? 0 } : null;
   };
+  const nextCourse = () => followOn(openingId);
   const getaway = harness || !traffic || !slice.race ? null : createGetaway({
     world, traffic, floor: (x, z) => ground(x, z) + CURB_BASE_LIFT + tyre(x, z),
     // (main.js loops ctx: `people: point => nearbyObjects(point).filter(o => o.person), standing: point => nearbyObjects(point)`; the
@@ -2435,6 +2438,8 @@ export function createDriveCore(source, options = {}) {
     // (the list's challenges close by: the game's playground takes the player to one picked (startFromMap, under its hop picture),
     // which the drive's playground does not do; its markers are on the street map and the course, so the list leaves them out)
     meter: walletMeter, storage: hintStore, courses: raceRows, next: nextCourse,
+    // (the list after a course race, closed: main.js `drive: () => { if (race.resultUp()) race.stop(car); }`, the result card goes too)
+    stopRace: () => { if (race?.resultUp()) race.stop(); },
     stale: () => { const p = playground ? playground.phase() : PLAYGROUND_PHASES.free; return p === PLAYGROUND_PHASES.count || p === PLAYGROUND_PHASES.run; },
   });
   // (main.js `mode === 'driver'`: the player at the wheel, not the assisted driver; a mission runs only then)
@@ -2514,6 +2519,8 @@ export function createDriveCore(source, options = {}) {
     legBest = 0;
     getaway?.reset();
     openingId = null;
+    raceEndOf = null;
+    courseRan = null;
     getawayDice = 0x9e3779b9;
     guestDoor = 0;
     // (and a shift left before its end: the cab is on the course's own streets again)
@@ -2969,8 +2976,38 @@ export function createDriveCore(source, options = {}) {
     if (!getaway) return;
     // (sticky runFrame: `if (ferry && onOpening && raceInfo?.openingRun && info.phase === 'racing' && run.phase !== 'race') beginRun();`)
     if (race?.openingRun() && race.racing() && getaway.loop().phase !== 'race') { getaway.raceStarted(); openingId = race.course.id; }
-    getaway.step({ car, gas: clamp(finite(gas), 0, 1), racing: Boolean(race?.active()), driver: playerDriving });
+    // (main.js raceEndFrame: `const after = mode === 'driver' && !walking.player && ... ? race.afterRace?.(...) : null; if (after && after.key
+    // !== raceEndOf) { raceEndOf = after.key; ... raceEnd.offer({ ... }) }`: the list after a course race, once its result card is up)
+    const after = playerDriving && race ? race.afterRace(followOn(race.course.id, race.phase() === 'result' ? race.resultNext() : null)) : null;
+    if (after && after.key !== raceEndOf) { raceEndOf = after.key; getaway.afterRace(after); }
+    // (main.js raceEndStale: `!['idle', 'result'].includes(race.phase?.() ?? 'idle')`: a race on its grid or racing; the list after a
+    // race stays beside its result card)
+    getaway.step({ car, gas: clamp(finite(gas), 0, 1), racing: Boolean(race && !['idle', 'result'].includes(race.phase())), driver: playerDriving });
     drainGetaway();
+    // (race/index.js after a course of the list: once its 'end' has come, the result card gone by itself or closed with the list, the
+    // race is over and the drive goes on in the street, as the game's does)
+    if (race && !race.openingRun() && race.phase() === 'idle' && courseRan === race) leaveCourse();
+    if (race && race.active()) courseRan = race;
+  }
+  /**
+   * The end of a course race on a drive with the list after it (the game's own way: main.js onEnd has the cab on the north route's
+   * streets again, race/index.js 'end' gave the street its cars back): the race is left, and the drive goes on; a 'leave' event says
+   * so. The headless drive keeps the race, as the unattended loop reads its end.
+   */
+  function leaveCourse() {
+    const ended = race;
+    for (const e of ended.takeEvents()) events.push(e);
+    leftRace = ended;
+    race = null;
+    raceFx = null;
+    railHeld = null;
+    courseRan = null;
+    const near = route.nearest(car.x, car.z);
+    progress = { ...rejoinProgress(progress, near), best: Math.max(progress.best, near.s) };
+    help = createHelp();
+    events.push({ type: 'leave' });
+    parkedView(true);
+    kerbWholeView(true);
   }
   /** What the getaway said since, among the drive's events (a press between ticks says it at once). */
   function drainGetaway() { if (getaway) for (const e of getaway.takeEvents()) events.push(e); }
@@ -4048,7 +4085,8 @@ export function createDriveCore(source, options = {}) {
       routeS: near.s, routeD: near.d, routeDist: near.dist, best: counted.best,
       // (the park ride's drive is done once its fare is no longer in hand: paid, given up or run out)
       // (an opening run left at its line with no ride: the taxi drives on, as the game's does)
-      finished: (race ? race.crossed() : parkBooked ? !shift?.target() : leftRace ? false : progress.best >= def.finish) ? 1 : 0, wrongWay: wrongWay(counted) ? 1 : 0,
+      // (a course race on a drive with the list after it ends no drive: the game's goes on past its line, its card and list beside it)
+      finished: (race ? race.crossed() && !(getaway && !race.openingRun()) : parkBooked ? !shift?.target() : leftRace ? false : progress.best >= def.finish) ? 1 : 0, wrongWay: wrongWay(counted) ? 1 : 0,
       offer: OFFERS[help.offer] ?? 0, rejoinIn: help.rejoinIn ?? -1, recoveries,
       toppled, hitSpeed, kerb: kerb ? 1 : 0, soft: roadFeel.soft, tumble: suspension.tumble ? 1 : 0,
       throttle: lastInput.throttle, steerInput: lastInput.steer,

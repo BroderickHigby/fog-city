@@ -612,6 +612,13 @@ public final class DriveCore {
         decoded(RaceCard.self, "raceCard", none: "null")
     }
 
+    /// How much of a course race's result card time is left, 1 to 0, while the card stands after the line (race/index.js
+    /// race-card-timer: it goes by itself at its end); nil otherwise.
+    public func raceCardLeft() -> Double? {
+        let left = number("raceCardLeft")
+        return left < 0 ? nil : left
+    }
+
     /// The rivals between their last two ticks (alpha 0...1), in the order of `race.rivals`; none in a free drive.
     public func rivalPoses(alpha: Double) -> [DrivePose] {
         guard let race, !race.rivals.isEmpty else { return [] }

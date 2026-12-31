@@ -128,6 +128,85 @@ final class GetawayTests: XCTestCase {
         XCTAssertEqual(again, 0, "Try again: the getaway once more, from right here")
     }
 
+    /// A course race of the list on a drive with the getaway (main.js raceEndFrame; race/index.js after a course): raced to its line by
+    /// the game's test driver, then the player's own drive. As the result card comes up, TIMING.banner after the line, the list beside
+    /// it (the next race and this one again: the slice's ladder is the wharf alone, next-course.mjs "a ladder of one races that one"),
+    /// with no count; no pause menu at the line; the card's timer runs down its TIMING.result; then the card goes by itself, the race
+    /// is left and the drive goes on with the list still up; Race again starts the course anew.
+    /// (Node through the same bridge, visionos/.scratch/kit/wharf-list.mjs: the line on tick 4325, the result and the list 180 ticks
+    /// on, rows next, again; the card "1st OF 5", its time left 1, then 0.8 120 ticks on; the race's end and the leave 780 ticks after
+    /// the line; Race again asks for the wharf.)
+    func testAfterACourseRaceTheCardAndTheListStandAndTheDriveGoesOn() throws {
+        let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice, traffic: true)
+        let plan = DrivePlan.course(id: "wharf", rivals: 3, seed: 7)
+        let loop = DriveLoop(core: core, slice: try SliceData.load(Paths.slice), eye: CourseTests.eye, plan: plan)
+        loop.autodrive = true
+        var inputs = DriveLoop.Inputs()
+        inputs.assist.moving = false
+        let dt = 1.0 / 60
+        var line = -1, n = 0
+        while line < 0, n < 60 * 60 * 5 {
+            let step = loop.advance(dt: dt, inputs: inputs, pace: .tick(away: false))
+            if step.events.contains(where: { $0.type == "finish" }) { line = n }
+            n += 1
+        }
+        XCTAssertGreaterThan(line, 0, "the wharf sprint reached its line")
+        print("wharf list: the line on tick \(line) (Node 4325)")
+        loop.autodrive = false
+        var result = -1, list = -1, end = -1, leave = -1, finished = false
+        var rows: [String] = [], count: Double? = -1, card: RaceCard?, timer: [(Int, Double)] = [], afterLeave: DriveHUD?
+        for m in 1...900 {
+            let step = loop.advance(dt: dt, inputs: inputs, pace: .tick(away: false))
+            if step.phase == .finished { finished = true }
+            if result < 0, step.frame.racePhase == .result { result = m }
+            for e in step.events {
+                if e.type == "race-end", e.go == nil { end = m }
+                if e.type == "leave" { leave = m }
+            }
+            guard let hud = step.hud else { continue }
+            if list < 0, let shown = hud.raceEnd {
+                list = m
+                rows = shown.rows.map(\.id)
+                count = shown.left
+                card = hud.raceCard
+            }
+            if let left = hud.raceCardLeft { timer.append((m, left)) }
+            if leave > 0, m > leave, afterLeave == nil { afterLeave = hud }
+        }
+        XCTAssertEqual(result, 180, "the result card TIMING.banner after the line")
+        XCTAssertEqual(list, result, "the list as the card comes up")
+        XCTAssertEqual(rows, ["next", "again"])
+        XCTAssertNil(count, "nothing starts by itself")
+        let shown = try XCTUnwrap(card, "the card beside the list")
+        XCTAssertTrue(shown.title.hasSuffix(" OF 5"), shown.title)
+        XCTAssertTrue(shown.text.hasPrefix("Fisherman's Wharf sprint. Level 5. "), shown.text)
+        XCTAssertNil(shown.next, "no course up the ladder on this slice")
+        XCTAssertFalse(finished, "no pause menu at the line: the drive goes on")
+        XCTAssertGreaterThan(timer.count, 10)
+        var off = 0
+        for (m, left) in timer where abs(left - (1 - Double(m - result) / 600)) > 1e-9 { off += 1 }
+        XCTAssertEqual(off, 0, "the timer runs down TIMING.result from the card's first tick")
+        XCTAssertEqual(end, result + 600, "the card goes by itself")
+        XCTAssertEqual(leave, end, "and the race is left in the same tick")
+        XCTAssertNil(loop.core.race)
+        let after = try XCTUnwrap(afterLeave)
+        XCTAssertNil(after.raceCard)
+        XCTAssertNil(after.race)
+        XCTAssertEqual(after.raceEnd?.rows.map(\.id), ["next", "again"], "the list stays (`stays: true`)")
+        XCTAssertEqual(loop.phase, .driving)
+
+        // Race again: the course anew, from its grid, with the field asked for
+        _ = loop.advance(dt: dt, inputs: inputs, commands: [.raceEndPick("again")], pace: .tick(away: false))
+        let again = loop.advance(dt: dt, inputs: inputs, pace: .tick(away: false))
+        XCTAssertTrue(again.restarted)
+        guard case let .course(id, rivals, _) = loop.plan else { return XCTFail("a course: \(loop.plan)") }
+        XCTAssertEqual(id, "wharf")
+        XCTAssertEqual(rivals, 3)
+        XCTAssertEqual(loop.core.race?.course, "wharf")
+        XCTAssertEqual(loop.core.frame.racePhase, .countdown)
+        XCTAssertNil(again.hud?.raceEnd)
+    }
+
     func testTheEventsAndViewsDecodeAsTheCoreWritesThem() throws {
         let list = try JSONDecoder().decode(RaceEndList.self, from: Data(#"{"key":"opening:1","lit":"getaway","left":9.5,"rows":[{"id":"getaway","group":"next","heading":"Next","label":"Getaway","note":"Right here"},{"id":"wharf","group":"races","heading":"Races","label":"Fisherman's Wharf","note":"Level 2 · $2,000"}]}"#.utf8))
         XCTAssertEqual(list.rows.map(\.id), ["getaway", "wharf"])

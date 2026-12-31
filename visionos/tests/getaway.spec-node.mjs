@@ -26,6 +26,8 @@ import { miles } from '../../waterfront/units.mjs';
 import { clock as runClock } from '../../waterfront/sticky/presidio-run.mjs';
 import { ordinal } from '../../waterfront/multiplayer/protocol.mjs';
 import { DT } from '../../src/sim/contract.ts';
+import { RACE_PHASES } from '../core/race-session.mjs';
+import { TIMING } from '../../waterfront/race/state.mjs';
 
 const text = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
 // (missions/chase/index.js: `const MODELS = Object.freeze(['utility-suv', 'bay-crossover', 'cargo-van', 'service-van', 'surf-wagon']), PAINT = '#0a0b0d';`)
@@ -203,4 +205,74 @@ test('after the opening race the list offers the getaway, which starts by itself
   assert.ok(again >= 0, 'Try again: the getaway once more, from right here');
   console.log(JSON.stringify({ line: finish.tick ?? null, list: runs[0].listAt, starts: runs.map((r) => r.cardAt), go: runs.map((r) => r.goAt), over: runs.map((r) => r.overAt),
     grabs, card: [won.card.title, caught.card.title], lent: runs.map((r) => [...r.lent]), retry: again }));
+});
+
+test('after a course of the list the list after a race stands beside its result card; taken or closed, and the drive goes on past the race', { timeout: 1_200_000 }, async () => {
+  // main.js raceEndFrame: race.afterRace() once the result card is up (race/state.mjs: TIMING.banner after the line), the list offered
+  // with endOffer over the drive's courses, `stays: true`, no count (no trainer rider); closed (`drive`), race.stop() puts the card away.
+  // race/index.js after a course: the result goes by itself after TIMING.result; the game's drive goes on past the line all along.
+  const cores = [createDriveCore(text, { traffic: true }), createDriveCore(text, { traffic: true })];
+  for (const core of cores) core.startRace({ course: 'wharf', rivals: 3, seed: 7 });
+  let finish = null;
+  for (let t = 0; t < 60 * 60 * 5 && !finish; t++) {
+    const batches = cores.map((core) => { core.stepRaceDriver(); return core.takeEvents(); });
+    for (const e of batches[0]) if (e.type === 'finish') finish = e;
+  }
+  assert.ok(finish && finish.how === 'line', 'the wharf race was finished at its line');
+  // nobody at the wheel after the line: finish/'s ease-off brings the cab to a stand; `taken` takes Race again from the list, `closed`
+  // closes it with the pad's B
+  const [taken, closed] = cores;
+  const runs = cores.map(() => ({ resultAt: -1, listAt: -1, list: null, listCar: null, next: null, finished: 0, asked: null, leaveAt: -1, endAt: -1 }));
+  for (let k = 0; k < 60 * 16; k++) {
+    for (const [n, core] of cores.entries()) {
+      const r = runs[n];
+      const f = core.step({});
+      await settle();
+      r.finished = Math.max(r.finished, f.finished);
+      if (f.racePhase === RACE_PHASES.result && r.resultAt < 0) r.resultAt = k;
+      for (const e of core.takeEvents()) {
+        if (e.type === 'race-end' && e.go === 'list') {
+          r.listAt = k; r.list = core.raceEndList(); r.listCar = { x: core.car.x, z: core.car.z };
+          r.next = followOnId({ next: core.race.resultNext(), current: 'wharf', ladder: ladderOf(core.info().courses) });
+          assert.equal(core.race.resultUp(), true, 'beside the result card');
+          if (core === taken) { assert.equal(core.raceEndPick('again'), true); r.asked = core.takeEvents().find((x) => x.type === 'race-end' && x.go !== 'list') ?? null; }
+          else { assert.equal(core.raceEndPad(0, 0, 0, 0, 0, 1), true, 'the pad\'s B closes the list'); r.closedAt = k; }
+        }
+        // (race-session.mjs: the race's own 'end', handed on as 'race-end' with no `go`)
+        if (e.type === 'race-end' && e.go === undefined) r.endAt = k;
+        if (e.type === 'leave') r.leaveAt = k;
+      }
+    }
+  }
+  for (const r of runs) {
+    assert.equal(r.listAt, r.resultAt, 'the list as the result card comes up');
+    assert.ok(Math.abs(r.resultAt - (TIMING.banner - 1)) <= 1, `the banner first, TIMING.banner from the line (result on tick ${r.resultAt} after it)`);
+    assert.equal(r.finished, 0, 'a course race ends no drive');
+  }
+  const info = taken.info();
+  const races = (at) => info.courses.map((c) => ({ id: c.id, name: c.name, level: c.level, prize: c.level ? dollars(prizeFor(1, c.level)) : '', miles: miles(c.length), laps: c.laps,
+    meters: Math.hypot(c.start.x - at.x, c.start.z - at.z), best: '' }));
+  const r0 = runs[0];
+  const want = endList({ races: races(r0.listCar), now: 'wharf', next: r0.next, again: true });
+  assert.deepEqual(r0.list.rows.map(({ id, group, label }) => ({ id, group, label })), want.map(({ id, group, label }) => ({ id, group, label })),
+    'endList\'s rows over the drive\'s courses: this race again, the next and the others');
+  assert.equal(r0.list.lit, want[0].id, 'the first lit');
+  assert.equal(r0.list.left, null, 'nothing starts by itself');
+  assert.ok(r0.list.key.startsWith('race:'));
+  assert.deepEqual(r0.asked, { type: 'race-end', go: 'race', id: 'wharf' }, 'Race again: the app starts the course anew');
+  // taken: the result card stays its TIMING.result, then goes by itself; closed: the card goes with the list, at once
+  assert.equal(runs[0].endAt - runs[0].resultAt, TIMING.result, 'the result asks nothing and goes by itself');
+  assert.equal(runs[1].endAt, runs[1].closedAt + 1, 'closed: race.stop(), the card gone with the list');
+  for (const [n, core] of cores.entries()) {
+    assert.equal(runs[n].leaveAt, runs[n].endAt, 'once the race is over it is left, in the tick it ended');
+    assert.equal(core.race, null);
+    assert.equal(core.raceEndList(), null);
+  }
+  // and the drive goes on in the street
+  const from = { x: closed.car.x, z: closed.car.z };
+  let most = 0;
+  for (let k = 0; k < 60 * 5; k++) { const f = closed.step({ throttle: 0.6, steer: followStreet(closed.car, closed.traffic.wayAt) }); await settle(); closed.takeEvents(); most = Math.max(most, f.finished); }
+  assert.equal(most, 0);
+  assert.ok(Math.hypot(closed.car.x - from.x, closed.car.z - from.z) > 20, 'the cab drives on');
+  console.log(JSON.stringify({ line: finish.tick ?? null, result: runs.map((r) => r.resultAt), list: runs.map((r) => r.listAt), rows: r0.list.rows.map((c) => c.id), end: runs.map((r) => r.endAt) }));
 });

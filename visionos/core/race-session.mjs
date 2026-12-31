@@ -16,7 +16,7 @@
 //
 // Pure: no three.js, no DOM, no clock, no Math.random.
 import { DT } from '../../src/sim/contract.ts';
-import { createRaceState, stepRace, stopRace, startNow, restartCountdown, locked, brakesHeld, racing, lineAtTheEnd, STAKE_CENTS, GO_TICK, TIMING, HZ } from '../../waterfront/race/state.mjs';
+import { createRaceState, stepRace, stopRace, startNow, restartCountdown, locked, brakesHeld, racing, lineAtTheEnd, wasLeft, STAKE_CENTS, GO_TICK, TIMING, HZ } from '../../waterfront/race/state.mjs';
 import { wrongWay } from '../../waterfront/race/course.mjs';
 import { createField, stepRivals, gridSlots, orderFor, standings, carView, fieldOf, rivalDrive, spreadOn, leaderGone, purseFor, FIELD, FIELD_SIZE, PURSE } from '../../waterfront/race/field.mjs';
 import { receiveHit, daxCircles, daxBody, daxGain, readyCells, daxPoseAt } from '../../waterfront/race/rival-driver.mjs';
@@ -876,6 +876,21 @@ export function createRaceSession(env, options = {}) {
     paidAtLine: () => paid,
     /** race/index.js stop (sticky/index.js leaveRace at the banner or the result: race-state.mjs stopRace, its 'end' handled). */
     stop() { const r = stopRace(state); state = r.state; handle(r.events); },
+    /** The race's phase (race/state.mjs): 'grid', 'countdown', 'racing', 'banner', 'result', 'idle'. */
+    phase: () => state.phase,
+    /**
+     * race/index.js afterRace: what the list after a race goes on from, { key (this race's), now (its course), opening (it was the
+     * opening race, left), next } while the result card is up, or just after the player left a race (that has no card), else null.
+     * The opening race has no card: its list is sticky's own (core/getaway.mjs afterLine). `next`: followOnCourse's, the caller's.
+     */
+    afterRace: (next = null) => (state.phase !== 'result' || (state.openingRun && !wasLeft(state)) ? null
+      : { key: 'race:' + state.raceId, now: course?.id ?? null, opening: Boolean(state.openingRun), next }),
+    /** race/index.js resultUp: the result card is up (not a race the player left). */
+    resultUp: () => state.phase === 'result' && !wasLeft(state),
+    /** race/index.js race-card-timer: how much of the result card's time is left (1 to 0), while it stands; else null. */
+    cardLeft: () => (state.phase === 'result' && !state.openingRun && !wasLeft(state) ? Math.max(0, 1 - state.t / TIMING.result) : null),
+    /** The next course up the ladder after a podium place (race/index.js fieldResult.next: followOnCourse's `next` at the result), or null. */
+    resultNext: () => outcome?.next?.id ?? null,
     /** The taxi's wallet now (taximeter.mjs read), and what the device keeps, the line's pay in it. */
     wallet: () => meter.read(),
     /** A signed change in the wallet under its own id (taximeter.mjs adjust: the garage's shop spends through it). */

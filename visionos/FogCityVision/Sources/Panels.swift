@@ -169,7 +169,8 @@ struct HUDView: View {
                     if let line = model.hud.sightLine { Text(line).font(.title3).foregroundStyle(.secondary) }
                 }
             }
-            if let race = model.hud.race {
+            if let race = model.hud.race, race.phase != .result {
+                // (race/index.js `raceVisible = ACTIVE.includes(state.phase) && state.phase !== 'result'`: the card has the result)
                 RaceStatus(race: race, ghostLook: model.ghostLine)
             } else if let fare = model.hud.fare {
                 FareStatus(fare: fare, run: model.hud.fareRun?.panel, bumps: model.hud.bumps, drawings: model.bumpDrawings, fly: model.hud.bumpFly)
@@ -883,11 +884,22 @@ struct RaceOverlay: View {
                 // the end of a race (finish/index.js): the place large in its colour and what it paid; the
                 // race's own line and the note wait until it has gone
                 FinishPlaceView(show: show, still: model.reduceMotion).id(show.serial)
+            } else if let card = model.hud.raceCard {
+                // a course race's result (race/index.js race-card, on the right, and the list after a race, race-end/view.js, on the
+                // left): what it paid and what next, until the card goes by itself or is closed with the list
+                ZStack {
+                    if let list = model.hud.raceEnd {
+                        RaceEndListView(list: list, device: model.hud.keysFor) { model.send(.raceEndPick($0)) }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
+                    RaceResultCardView(card: card, left: model.hud.raceCardLeft ?? 0, device: model.hud.keysFor) { model.send(.raceEndPick($0)) }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                }
             } else if race == nil, let card = model.hud.runCard {
                 // the loop's card after the getaway (sticky showRunCard): its clock or Caught, its stars and rows, its buttons
                 RunCardView(card: card, focus: model.hud.runCardFocus, device: model.hud.keysFor) { model.send(.runCardPress($0)) }
             } else if race == nil, let list = model.hud.raceEnd {
-                // the list after the opening race (race-end/view.js), on the left: the getaway lit and counting down
+                // the list after a race (race-end/view.js), on the left: after the opening race the getaway lit and counting down
                 RaceEndListView(list: list, device: model.hud.keysFor) { model.send(.raceEndPick($0)) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else if race == nil, let getaway = model.hud.getaway {

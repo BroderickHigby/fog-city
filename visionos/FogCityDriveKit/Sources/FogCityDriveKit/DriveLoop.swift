@@ -167,8 +167,12 @@ public struct DriveHUD: Equatable {
     /// The mission's word on the screen while it shows (missions/hud.js say: "GO!", "Lost one!", the result's title), with how
     /// long it has shown; nil otherwise.
     public var missionFlash: MissionFlash?
-    /// The list after the opening race while it is up (race-end/view.js: "What next?", the lit row and its count).
+    /// The list after a race while it is up (race-end/view.js: "What next?", the lit row and its count, if it counts).
     public var raceEnd: RaceEndList?
+    /// A course race's result card while it stands after the line (race/index.js race-card at `state.phase === 'result'`), beside
+    /// the list, and how much of its time is left (1 to 0, its timer bar); nil otherwise.
+    public var raceCard: RaceCard?
+    public var raceCardLeft: Double?
     /// The loop's card after the getaway while it is up (sticky showRunCard), and the button with the controller's focus.
     public var runCard: RunCard?
     public var runCardFocus = 0
@@ -1498,6 +1502,12 @@ public final class DriveLoop {
             if !flash.done { hud.missionFlash = flash }
         }
         hud.raceEnd = raceEndList
+        // (race/index.js race-card at `state.phase === 'result' && !state.openingRun`: a course race's card from the result's start,
+        // beside the list, until it goes by itself or is closed with it; its timer bar runs down meanwhile)
+        if core.race != nil, frame.racePhase == .result, let card, let left = core.raceCardLeft() {
+            hud.raceCard = card
+            hud.raceCardLeft = left
+        }
         hud.runCard = runCardNow
         hud.runCardFocus = cardPad.at
         hud.speedMph = Int((abs(frame.speed) * 2.236_94).rounded())

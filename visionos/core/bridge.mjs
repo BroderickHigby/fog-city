@@ -330,6 +330,7 @@ export function createBridge(sliceText, options = {}) {
      * race-session.mjs card), or "null": none in a free drive, the opening run, or before the line.
      */
     raceCard: () => JSON.stringify(core.race?.card() ?? null),
+    raceCardLeft: () => core.race?.cardLeft() ?? -1,
     /**
      * Once per drawn frame in a race, before its ticks (the game's race/pause.mjs): `stop` 1 while the
      * pause menu is open or after the app was away, `dt` the frame's seconds. Returns 0: run the

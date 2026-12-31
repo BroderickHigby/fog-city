@@ -149840,6 +149840,25 @@ var FogCityDriveCore = (function(exports) {
 				state = r.state;
 				handle(r.events);
 			},
+			/** The race's phase (race/state.mjs): 'grid', 'countdown', 'racing', 'banner', 'result', 'idle'. */
+			phase: () => state.phase,
+			/**
+			* race/index.js afterRace: what the list after a race goes on from, { key (this race's), now (its course), opening (it was the
+			* opening race, left), next } while the result card is up, or just after the player left a race (that has no card), else null.
+			* The opening race has no card: its list is sticky's own (core/getaway.mjs afterLine). `next`: followOnCourse's, the caller's.
+			*/
+			afterRace: (next = null) => state.phase !== "result" || state.openingRun && !wasLeft(state) ? null : {
+				key: "race:" + state.raceId,
+				now: course?.id ?? null,
+				opening: Boolean(state.openingRun),
+				next
+			},
+			/** race/index.js resultUp: the result card is up (not a race the player left). */
+			resultUp: () => state.phase === "result" && !wasLeft(state),
+			/** race/index.js race-card-timer: how much of the result card's time is left (1 to 0), while it stands; else null. */
+			cardLeft: () => state.phase === "result" && !state.openingRun && !wasLeft(state) ? Math.max(0, 1 - state.t / TIMING.result) : null,
+			/** The next course up the ladder after a podium place (race/index.js fieldResult.next: followOnCourse's `next` at the result), or null. */
+			resultNext: () => outcome?.next?.id ?? null,
 			/** The taxi's wallet now (taximeter.mjs read), and what the device keeps, the line's pay in it. */
 			wallet: () => meter.read(),
 			/** A signed change in the wallet under its own id (taximeter.mjs adjust: the garage's shop spends through it). */
@@ -154152,6 +154171,80 @@ var FogCityDriveCore = (function(exports) {
 			});
 			return true;
 		}
+		/**
+		* main.js raceEndFrame: the list after a race with a result card (race/index.js afterRace: a course of the drive's list), over the
+		* same endOffer: the next race, this race again (`race.resultUp() ? race.rematch() : race.goRace(after.now, car)`: here the app starts
+		* the course anew, event 'race-end' go 'race'), the other races. Nothing lit starts by itself (that is a trainer rider's count), and
+		* it stays until a row is taken, it is closed or the cab has driven on (`stays: true`); closed, the result card goes with it
+		* (`drive: () => { if (race.resultUp()) race.stop(car); }`, host.stopRace).
+		*/
+		function offerAfterRace(after) {
+			const at = car ? {
+				x: car.x,
+				z: car.z,
+				heading: car.heading,
+				speed: car.speed
+			} : {
+				x: 0,
+				z: 0,
+				heading: 0,
+				speed: 0
+			};
+			const race = {
+				raceRows: () => host.courses?.() ?? [],
+				goRace: (id) => {
+					if (id) events.push({
+						type: "race-end",
+						go: "race",
+						id
+					});
+					return Boolean(id);
+				},
+				stop: () => host.stopRace?.()
+			};
+			const again = () => {
+				if (after.now) events.push({
+					type: "race-end",
+					go: "race",
+					id: after.now
+				});
+			};
+			const choices = endOffer({
+				race,
+				missions: null,
+				playground: null,
+				car: at,
+				now: after.now,
+				next: after.next?.id ?? null,
+				again
+			});
+			const s = {
+				key: after.key,
+				choices,
+				pick: null,
+				autoS: null,
+				stays: true,
+				drive: () => host.stopRace?.()
+			};
+			if (!choice.open(s.key, choices.map((c) => c.id), {
+				pick: s.pick,
+				autoS: s.autoS,
+				stays: s.stays
+			})) return false;
+			spec = s;
+			from = {
+				x: at.x,
+				z: at.z,
+				gas: 0
+			};
+			on = null;
+			events.push({
+				type: "race-end",
+				go: "list",
+				key: s.key
+			});
+			return true;
+		}
 		function listFrame(dt, gas, stale) {
 			if (!choice.up()) {
 				if (spec) dropped();
@@ -154192,6 +154285,11 @@ var FogCityDriveCore = (function(exports) {
 			},
 			raceLeft() {
 				loop = runOff(loop);
+			},
+			/** main.js raceEndFrame, once a race's result card is up (race.afterRace's { key, now, opening, next }): the list after it. */
+			afterRace(after) {
+				car = host.car();
+				return after ? offerAfterRace(after) : false;
 			},
 			afterLine(raced, { booked = false } = {}) {
 				car = host.car();
@@ -170946,7 +171044,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 79;
+	var CORE_VERSION = 80;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -173678,11 +173776,11 @@ var FogCityDriveCore = (function(exports) {
 				best: bestLine(records.get(c.id) ?? null, raceClock, ordinal)
 			}));
 		};
-		let openingId = null;
-		const nextCourse = () => {
+		let openingId = null, raceEndOf = null, courseRan = null;
+		const followOn = (current, next = null) => {
 			const id = followOnId({
-				next: null,
-				current: openingId,
+				next,
+				current,
 				ladder: ladderOf(menuCourses)
 			});
 			const c = id && menuCourses.find((it) => it.id === id);
@@ -173692,6 +173790,7 @@ var FogCityDriveCore = (function(exports) {
 				level: c.level ?? 0
 			} : null;
 		};
+		const nextCourse = () => followOn(openingId);
 		const getaway = harness || !traffic || !slice.race ? null : createGetaway({
 			world,
 			traffic,
@@ -173720,6 +173819,9 @@ var FogCityDriveCore = (function(exports) {
 			storage: hintStore,
 			courses: raceRows,
 			next: nextCourse,
+			stopRace: () => {
+				if (race?.resultUp()) race.stop();
+			},
 			stale: () => {
 				const p = playground ? playground.phase() : PLAYGROUND_PHASES.free;
 				return p === PLAYGROUND_PHASES.count || p === PLAYGROUND_PHASES.run;
@@ -173799,6 +173901,8 @@ var FogCityDriveCore = (function(exports) {
 			legBest = 0;
 			getaway?.reset();
 			openingId = null;
+			raceEndOf = null;
+			courseRan = null;
 			getawayDice = 2654435769;
 			guestDoor = 0;
 			shift = null;
@@ -174338,13 +174442,43 @@ var FogCityDriveCore = (function(exports) {
 				getaway.raceStarted();
 				openingId = race.course.id;
 			}
+			const after = playerDriving && race ? race.afterRace(followOn(race.course.id, race.phase() === "result" ? race.resultNext() : null)) : null;
+			if (after && after.key !== raceEndOf) {
+				raceEndOf = after.key;
+				getaway.afterRace(after);
+			}
 			getaway.step({
 				car,
 				gas: clamp(finite(gas), 0, 1),
-				racing: Boolean(race?.active()),
+				racing: Boolean(race && !["idle", "result"].includes(race.phase())),
 				driver: playerDriving
 			});
 			drainGetaway();
+			if (race && !race.openingRun() && race.phase() === "idle" && courseRan === race) leaveCourse();
+			if (race && race.active()) courseRan = race;
+		}
+		/**
+		* The end of a course race on a drive with the list after it (the game's own way: main.js onEnd has the cab on the north route's
+		* streets again, race/index.js 'end' gave the street its cars back): the race is left, and the drive goes on; a 'leave' event says
+		* so. The headless drive keeps the race, as the unattended loop reads its end.
+		*/
+		function leaveCourse() {
+			const ended = race;
+			for (const e of ended.takeEvents()) events.push(e);
+			leftRace = ended;
+			race = null;
+			raceFx = null;
+			railHeld = null;
+			courseRan = null;
+			const near = route.nearest(car.x, car.z);
+			progress = {
+				...rejoinProgress(progress, near),
+				best: Math.max(progress.best, near.s)
+			};
+			help = createHelp();
+			events.push({ type: "leave" });
+			parkedView(true);
+			kerbWholeView(true);
 		}
 		/** What the getaway said since, among the drive's events (a press between ticks says it at once). */
 		function drainGetaway() {
@@ -175678,7 +175812,7 @@ var FogCityDriveCore = (function(exports) {
 				routeD: near.d,
 				routeDist: near.dist,
 				best: counted.best,
-				finished: (race ? race.crossed() : parkBooked ? !shift?.target() : leftRace ? false : progress.best >= def.finish) ? 1 : 0,
+				finished: (race ? race.crossed() && !(getaway && !race.openingRun()) : parkBooked ? !shift?.target() : leftRace ? false : progress.best >= def.finish) ? 1 : 0,
 				wrongWay: wrongWay(counted) ? 1 : 0,
 				offer: OFFERS[help.offer] ?? 0,
 				rejoinIn: help.rejoinIn ?? -1,
@@ -175747,7 +175881,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 79,
+				coreVersion: 80,
 				simVersion: 28,
 				dt: DT$1,
 				slice: slice.sliceId,
@@ -176932,6 +177066,7 @@ var FogCityDriveCore = (function(exports) {
 			* race-session.mjs card), or "null": none in a free drive, the opening run, or before the line.
 			*/
 			raceCard: () => JSON.stringify(core.race?.card() ?? null),
+			raceCardLeft: () => core.race?.cardLeft() ?? -1,
 			/**
 			* Once per drawn frame in a race, before its ticks (the game's race/pause.mjs): `stop` 1 while the
 			* pause menu is open or after the app was away, `dt` the frame's seconds. Returns 0: run the

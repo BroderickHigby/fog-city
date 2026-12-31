@@ -799,6 +799,8 @@ public struct RaceCard: Decodable, Equatable {
     /// field in the order it finished, the garage's lines.
     public var rows: [[String]]
     public var won: Bool
+    /// "Next: Level 6 · Golden Gate": the next course up the ladder after a podium place (race/index.js race-next); nil without one.
+    public var next: String? = nil
 }
 
 /// The race HUD's lines as the web game words them (race-session.mjs text).

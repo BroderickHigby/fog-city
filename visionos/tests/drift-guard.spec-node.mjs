@@ -8296,3 +8296,59 @@ test('the getaway after the opening race is still sticky\'s, race-end/\'s and mi
   inOrder(build, ["'waterfront/missions/chase/cars.js',", "endsWith('waterfront/missions/table.mjs') && /\\/mission\\.js$/.test(source) && source !== '../getaway/mission.js'"], 'tools/build-core.mjs');
   assert.deepEqual(missed, [], missed.join('\n'));
 });
+
+test('the list after a course race is still main.js raceEndFrame\'s over race/index.js afterRace, its result card and timer are race/index.js\'s, and the core takes them so', () => {
+  const main = read('waterfront/main.js'), index = read('waterfront/race/index.js'), state = read('waterfront/race/state.mjs'), next = read('waterfront/race/next-course.mjs');
+  const session = read('visionos/core/race-session.mjs'), glue = read('visionos/core/getaway.mjs'), core = read('visionos/core/drive-core.mjs'), bridge = read('visionos/core/bridge.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 140)}`);
+      else from = at + 1;
+    }
+  };
+  // -- the game's: the list once the result card is up, closed with the card, stale once a race is on again
+  inOrder(main, ['function raceEndFrame(dt) {',
+    "const after = mode === 'driver' && !walking.player && !missions()?.story.ending() ? race.afterRace?.({ long: trainer.connected() }) : null;",
+    'if (after && after.key !== raceEndOf) {', 'raceEndOf = after.key;',
+    "const again = () => (race.resultUp() ? race.rematch() : after.opening ? (globalThis.__sticky?.startOpening ?? (() => race.restartOpening(car)))() : race.goRace(after.now, car));",
+    'raceEnd.offer({ key: after.key, stays: true, drive: () => { if (race.resultUp()) race.stop(car); }, stale: raceEndStale,',
+    'choices: endOffer({ race, missions: missions(), playground: globalThis.__fogPlayground, car, now: after.now, next: after.next?.id ?? null, again }) });',
+    "const raceEndStale = () => !['idle', 'result'].includes(race.phase?.() ?? 'idle') || race.listOpen() || multiplayer?.racing()"], 'main.js');
+  inOrder(index, ["raceVisible = ACTIVE.includes(state.phase) && state.phase !== 'result';",
+    "const offered = state.phase === 'offered', result = state.phase === 'result' && !state.openingRun && !wasLeft(state);",
+    "setText('race-card-title', fieldResult ? ordinal(fieldResult.position) + ' OF ' + fieldResult.order.length : won ? 'YOU WON' : 'DAX WON');",
+    "el('race-card-timer').style.width = Math.max(0, 100 * (1 - state.t / TIMING.result)).toFixed(1) + '%';",
+    "show('race-actions', result);",
+    "if (next) setText('race-next', 'Next: Level ' + next.level + ' · ' + next.name);",
+    "?? followOnId({ next: state.phase === 'result' ? fieldResult?.next?.id ?? null : null, current, ladder: ladderOf(listed) });",
+    "if (state.phase !== 'result' || (state.openingRun && !wasLeft(state))) return null;",
+    "return { key: 'race:' + state.raceId, now: course?.id ?? null, opening: Boolean(state.openingRun), next: this.followOnCourse(null, options) };",
+    "resultUp: () => state.phase === 'result' && !wasLeft(state),"], 'race/index.js');
+  inOrder(main, ["$('race-rematch').onclick = () => race.rematch();", "$('race-next').onclick = () => race.nextRace(car);", "$('race-back').onclick = () => race.stop(car);"], 'main.js (the card\'s buttons)');
+  inOrder(state, ["if (s.t >= (wasLeft(s) ? TIMING.left : TIMING.result)) { s = { ...to(s, 'idle'), cooldownUntil: s.tick + 60 }; events.push({ type: 'end' }); }"], 'race/state.mjs');
+  inOrder(next, ['export function followOnId({ next = null, current = null, ladder = [] } = {}) {', 'if (at < 0) return ladder[0]?.id ?? current ?? null;',
+    'return ladder[(at + 1) % ladder.length].id;'], 'race/next-course.mjs');
+  // -- the core's: the race's afterRace and card timer, the list over endOffer, offered once and closed with the card, the race left at its end
+  inOrder(session, ['phase: () => state.phase,', "afterRace: (next = null) => (state.phase !== 'result' || (state.openingRun && !wasLeft(state)) ? null",
+    ": { key: 'race:' + state.raceId, now: course?.id ?? null, opening: Boolean(state.openingRun), next }),",
+    "resultUp: () => state.phase === 'result' && !wasLeft(state),",
+    "cardLeft: () => (state.phase === 'result' && !state.openingRun && !wasLeft(state) ? Math.max(0, 1 - state.t / TIMING.result) : null),",
+    'resultNext: () => outcome?.next?.id ?? null,'], 'race-session.mjs');
+  inOrder(glue, ['function offerAfterRace(after) {', "goRace: (id) => { if (id) events.push({ type: 'race-end', go: 'race', id }); return Boolean(id); },",
+    'stop: () => host.stopRace?.(),', "const again = () => { if (after.now) events.push({ type: 'race-end', go: 'race', id: after.now }); };",
+    'const choices = endOffer({ race, missions: null, playground: null, car: at, now: after.now, next: after.next?.id ?? null, again });',
+    'const s = { key: after.key, choices, pick: null, autoS: null, stays: true, drive: () => host.stopRace?.() };'], 'getaway.mjs');
+  inOrder(core, ['stopRace: () => { if (race?.resultUp()) race.stop(); },',
+    "const after = playerDriving && race ? race.afterRace(followOn(race.course.id, race.phase() === 'result' ? race.resultNext() : null)) : null;",
+    'if (after && after.key !== raceEndOf) { raceEndOf = after.key; getaway.afterRace(after); }',
+    "getaway.step({ car, gas: clamp(finite(gas), 0, 1), racing: Boolean(race && !['idle', 'result'].includes(race.phase())), driver: playerDriving });",
+    "if (race && !race.openingRun() && race.phase() === 'idle' && courseRan === race) leaveCourse();", 'function leaveCourse() {',
+    'finished: (race ? race.crossed() && !(getaway && !race.openingRun()) : parkBooked ? !shift?.target() : leftRace ? false : progress.best >= def.finish) ? 1 : 0,'], 'drive-core.mjs');
+  inOrder(bridge, ['raceCardLeft: () => core.race?.cardLeft() ?? -1,'], 'bridge.mjs');
+  assert.deepEqual(missed, [], missed.join('\n'));
+});

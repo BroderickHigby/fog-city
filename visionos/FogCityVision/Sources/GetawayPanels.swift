@@ -177,6 +177,92 @@ struct RaceEndListView: View {
     }
 }
 
+/// A course race's result card after the line (race/index.js race-card in its `result` look, style.css #race-card): the place
+/// ("2ND OF 5") small in pink, the course and its prize, the rows (the prize, the balance, the time, the best, the field round the
+/// player, the rivals' lines), the next course up the ladder, Rematch and "Back to the shift", and the timer bar running down at
+/// its foot. Its buttons are the list's own picks beside it (main.js: race.nextRace, race.rematch, race.stop); on the controller B is
+/// "Back to the shift" (the list's B), and the game's H for a rematch has no key here (the list's Race again is it).
+struct RaceResultCardView: View {
+    let card: RaceCard
+    let left: Double
+    let device: HintDevice
+    let pick: (String) -> Void
+
+    private static let pink = Color(hex: "#d4127a"), cream = Color(hex: "#fff4d7"), gold = Color(hex: "#f7c774")
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(card.title).font(.system(size: 11, weight: .bold)).tracking(1.5).foregroundStyle(Color(hex: "#ff7cbf"))
+            Text(card.text).font(.system(size: 14)).foregroundStyle(RaceResultCardView.cream).padding(.top, 6).padding(.bottom, 4)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(Array(card.rows.enumerated()), id: \.offset) { _, row in
+                        RaceResultRow(label: row.first ?? "", value: row.dropFirst().joined(separator: " "))
+                    }
+                }
+            }
+            // (style.css: a long result scrolls inside the card, so its buttons are always on the screen; the race overlay is 380 high)
+            .frame(maxHeight: 190)
+            VStack(spacing: 8) {
+                if let next = card.next {
+                    Button { pick("next") } label: { cardButton(next, key: "", gold: true) }.buttonStyle(.plain)
+                }
+                HStack(spacing: 8) {
+                    Button { pick("again") } label: { cardButton("Rematch", key: "", gold: false) }.buttonStyle(.plain)
+                    Button { pick("drive") } label: { cardButton("Back to the shift", key: device == .pad ? "B" : "", gold: false) }.buttonStyle(.plain)
+                }
+            }
+            .padding(.top, 10)
+        }
+        .padding(.leading, 14).padding(.trailing, 14).padding(.top, 12).padding(.bottom, 14)
+        .frame(width: 320, alignment: .leading)
+        .background(Color(red: 15 / 255, green: 26 / 255, blue: 29 / 255).opacity(0.87))
+        .overlay(alignment: .leading) { Rectangle().fill(RaceResultCardView.pink).frame(width: 3) }
+        .overlay(alignment: .bottomLeading) {
+            GeometryReader { box in
+                Rectangle().fill(RaceResultCardView.pink).frame(width: box.size.width * min(1, max(0, left)), height: 3)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+        }
+        .clipped()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Race result")
+    }
+
+    /// (style.css #race-actions button: a pink edge on the card's dark red, the next course's in gold, its own row)
+    private func cardButton(_ label: String, key: String, gold: Bool) -> some View {
+        let words = key.isEmpty ? label : label + " · " + key
+        let tint: Color = gold ? RaceResultCardView.gold : RaceResultCardView.pink
+        let ink: Color = gold ? RaceResultCardView.gold : RaceResultCardView.cream
+        return Text(words).font(.system(size: 13)).foregroundStyle(ink)
+            .padding(.horizontal, 8).padding(.vertical, 7)
+            .frame(maxWidth: .infinity)
+            .background(Color(hex: "#2a1222"), in: RoundedRectangle(cornerRadius: 3))
+            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(tint, lineWidth: 1))
+    }
+}
+
+/// One row of the race card (style.css #race-card-lines: the label in grey, the value in green monospace, a balance in debt red:
+/// taximeter.mjs signedDollars words one "$12.50 down").
+struct RaceResultRow: View {
+    let label: String
+    let value: String
+
+    var body: some View {
+        let debt = label == "Balance" && value.hasSuffix(" down")
+        VStack(spacing: 0) {
+            Rectangle().fill(Color.white.opacity(0.11)).frame(height: 1)
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(label).font(.system(size: 13)).foregroundStyle(Color(hex: "#c3d1c2"))
+                Spacer(minLength: 0)
+                Text(value).font(.system(size: 14, weight: .semibold, design: .monospaced)).foregroundStyle(Color(hex: debt ? "#ff6b6b" : "#c9efaf"))
+                    .multilineTextAlignment(.trailing)
+            }
+            .padding(.vertical, 3)
+        }
+    }
+}
+
 /// The loop's card (sticky showRunCard): the run's clock or "Caught" with "New best", its three stars and
 /// the next one's line, the rows (the race, the getaway, the best), the buttons ("Try again" when caught,
 /// "Race again", "Keep driving"), the one with the controller's focus ringed.
