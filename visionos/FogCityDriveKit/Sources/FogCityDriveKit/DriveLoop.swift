@@ -625,6 +625,8 @@ public final class DriveLoop {
     /// VoiceOver last heard.
     private let hasGarage: Bool
     private var garageSeen = -1
+    /// A change of place's cover stood in the last hud (playground/hop.js): the hud is read each frame while it does, so its fade is on time.
+    private var hopShown = false
     private var garageScreen: GarageText?
     private var garageLoadout: GarageLoadout?
     private var saidGarage: String?
@@ -1351,7 +1353,7 @@ public final class DriveLoop {
         var hud: DriveHUD?
         hudClock += dt
         let garageMoved = hasGarage && Int(frame[.garageVersion]) != garageSeen
-        if hudClock > 0.1 || radio != nil || restarted || fareAsked || playgroundAsked || garageAsked || garageMoved || screenAsked || (screenHas && screenPress.any) || phase != before || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) || DriveLoop.screen.contains($0.type) || $0.type == "fare" || $0.type == "run" }) {
+        if hudClock > 0.1 || hopShown || radio != nil || restarted || fareAsked || playgroundAsked || garageAsked || garageMoved || screenAsked || (screenHas && screenPress.any) || phase != before || hold != heldBefore || events.contains(where: { DriveLoop.prompt.contains($0.type) || DriveLoop.screen.contains($0.type) || $0.type == "fare" || $0.type == "run" }) {
             hudClock = 0
             let fresh = makeHUD(frame)
             hud = fresh
@@ -1587,6 +1589,7 @@ public final class DriveLoop {
         }
         if hasPlayground {
             hud.playground = core.playgroundText()
+            hopShown = hud.playground?.hop != nil
             hud.keysFor = device
             if let bearing = hud.playground?.run?.target?.bearing {
                 let turn = bearing - frame[.heading]

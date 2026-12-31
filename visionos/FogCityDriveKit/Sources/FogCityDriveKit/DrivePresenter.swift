@@ -12,6 +12,9 @@ public struct DrivePresenter {
     private var fadeHold: Double = 0.2
     /// The seat was centred on a tracked head pose (the first one centres it by itself).
     public var recentered = false
+    /// A change of place's cover stood in the last frame (playground/hop.js): its own picture hides the car
+    /// put there, and the challenge's start puts it there once more as the picture goes, so neither is a black fade.
+    private var hopSeen = false
 
     public init(eye: SIMD3<Double>) {
         rig = CockpitRig(eye: eye)
@@ -37,12 +40,17 @@ public struct DrivePresenter {
         rig.settings = RigSettings(reduceMotion: inputs.reduceMotion)
         vignette.settings = inputs.comfort
         vignette.reduceMotion = inputs.reduceMotion
-        // (the game put the car back: full black while it is moved)
+        // (the game put the car back: full black while it is moved; under the cover of a change of place its picture)
+        // (a frame without a hud keeps what the last one said; the loop reads one each frame while the cover stands)
+        let hopNow = step.hud.map { $0.playground?.hop != nil } ?? hopSeen
         if step.events.contains(where: { $0.type == "recover" }) {
-            fade = max(fade, 1)
-            fadeHold = 0.12
+            if !(hopNow || hopSeen) {
+                fade = max(fade, 1)
+                fadeHold = 0.12
+            }
             rig.snap()
         }
+        hopSeen = hopNow
         let out = rig.update(pose: step.pose, dt: dt)
         let strength = step.phase == .driving ? vignette.update(frame: step.frame, dt: dt) : 0
         if fadeHold > 0 { fadeHold -= dt } else { fade = max(0, fade - dt * 2.5) }

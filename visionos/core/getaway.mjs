@@ -95,7 +95,8 @@ export function hexColor(hex) {
  * player's car), eye() ({ x, z, fx, fz }: where the eye is and looks, as the traffic's sight reads it), drag(most, dv, wobble, shake)
  * (main.js act.drag: flat tires), door() (the passenger's door, or null), meter ({ adjust(id, cents) }: the wallet), storage,
  * courses() (race/index.js raceRows: [{ id, name, level, prize, miles, laps, meters, best }]), next() (followOnCourse: { id, name,
- * level } or null), challenges(x, z) (playground nearest within 40 m: [{ id, kind, name, meters }]), busy() (a voice on the air) }.
+ * level } or null), challenges(x, z, n) (playground/index.js nearest: the n nearest [{ id, kind, name, d, ... }]), startChallenge(id)
+ * (its startFromMap: true when it goes), stopRace() (race.stop while the result card is up), busy() (a voice on the air) }.
  */
 export function createGetaway(host) {
   const { world, traffic } = host;
@@ -246,8 +247,11 @@ export function createGetaway(host) {
    * sticky offerAfterOpening over race-end/offer.mjs endOffer: the getaway first, the next race, this race again, the other races,
    * things close by. endOffer's race is the drive's courses (host.courses: race/index.js raceRows), and a race picked is the app's to
    * start (event 'race-end' go 'race'); its missions none: of the game's table the drive runs only the getaway, which `not` keeps out
-   * of the rows anyway, so robotaxi, bomb and heist are not offered; its playground the drive's challenges (go 'try').
+   * of the rows anyway, so robotaxi, bomb and heist are not offered; its playground the drive's challenges (host.challenges, and a row
+   * picked is the playground's startFromMap: the car taken there under the hop's picture).
    */
+  /** globalThis.__fogPlayground as race-end/offer.mjs asks it: the nearest challenges (`nearest`) and "Start now" (`startFromMap`). */
+  const listPlayground = () => (host.challenges ? { nearest: (x, z, n) => host.challenges(x, z, n), startFromMap: (id) => host.startChallenge?.(id) ?? false } : null);
   function offerAfterOpening(raced) {
     const wantSecond = loop.phase === 'race' && secondWanted(null);
     const next = host.next?.() ?? null;
@@ -257,8 +261,7 @@ export function createGetaway(host) {
       goRace: (id) => { if (id) events.push({ type: 'race-end', go: 'race', id }); return Boolean(id); },
       stop: () => {},
     };
-    const playground = host.challenges ? { nearest: (x, z, n) => host.challenges(x, z, n), startFromMap: (id) => events.push({ type: 'race-end', go: 'try', id }) } : null;
-    const choices = endOffer({ race, missions: null, playground, car: at, next: next?.id ?? null,
+    const choices = endOffer({ race, missions: null, playground: listPlayground(), car: at, next: next?.id ?? null,
       not: wantSecond ? [SECOND.id] : [], leave: (id) => { if (id !== 'again') loop = runOff(loop); },
       first: wantSecond ? [{ id: 'getaway', label: 'Getaway', note: 'Right here', run: () => { loop = startSecond() ? raceDone(loop, raced, runT, 'mission') : runOff(loop); } }] : [],
       again: () => { loop = createLoopRun(); events.push({ type: 'race-end', go: 'again' }); } });
@@ -284,7 +287,7 @@ export function createGetaway(host) {
       stop: () => host.stopRace?.(),
     };
     const again = () => { if (after.now) events.push({ type: 'race-end', go: 'race', id: after.now }); };
-    const choices = endOffer({ race, missions: null, playground: null, car: at, now: after.now, next: after.next?.id ?? null, again });
+    const choices = endOffer({ race, missions: null, playground: listPlayground(), car: at, now: after.now, next: after.next?.id ?? null, again });
     const s = { key: after.key, choices, pick: null, autoS: null, stays: true, drive: () => host.stopRace?.() };
     if (!choice.open(s.key, choices.map((c) => c.id), { pick: s.pick, autoS: s.autoS, stays: s.stays })) return false;
     spec = s; from = { x: at.x, z: at.z, gas: 0 }; on = null;

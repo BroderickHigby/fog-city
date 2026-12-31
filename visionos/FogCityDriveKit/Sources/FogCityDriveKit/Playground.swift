@@ -236,6 +236,22 @@ public struct PlaygroundText: Decodable, Equatable {
     public var run: Run?
     public var hold: Hold?
     public var view: Shown
+    /// The cover of a change of place while it stands (index.js goTo over hop.js): the place's name, the
+    /// line of what ended for it (or none), and hop.mjs's phase: "load" while the picture stands (the
+    /// brakes held), "fade" while it goes.
+    public struct Hop: Decodable, Equatable {
+        public var name: String
+        public var line: String?
+        public var phase: String
+        public init(name: String, line: String? = nil, phase: String) {
+            self.name = name
+            self.line = line
+            self.phase = phase
+        }
+        /// The picture stands whole (before its fade).
+        public var covers: Bool { phase != "fade" }
+    }
+    public var hop: Hop?
 
     public var stage: PlaygroundPhase { PlaygroundPhase(rawValue: phase) ?? .free }
 
@@ -408,5 +424,67 @@ public struct PlaygroundPad: Equatable {
     /// pad-buttons.mjs drivesOn: the cab moves faster than 6.7 m/s, or the gas is down past .3.
     public static func drivesOn(speed: Double, lateral: Double, gas: Double) -> Bool {
         hypot(speed, lateral) > 6.7 || gas > 0.3
+    }
+}
+
+/// The cover of a change of place as drawn (waterfront/playground/hop.js over hop.mjs), on the drawn
+/// clock: whole while the picture stands (`PlaygroundText.Hop.covers`); from its fade, `#pg-hop.out`'s
+/// `opacity: 0; transition: opacity <fade>s ease-in`; and the bar's stripe sliding to and fro
+/// (`animation: pg-hop <seconds>s ease-in-out infinite alternate` to `translateX(<travel>)`), held at its
+/// start under Reduce Motion. The name and line stay while it fades out.
+public struct HopCover: Equatable {
+    /// CSS's `ease-in` and `ease-in-out`.
+    public static let easeIn = CubicBezier(0.42, 0, 1, 1)
+    public static let easeInOut = CubicBezier(0.42, 0, 0.58, 1)
+    public var fade: Double
+    public var seconds: Double
+    /// How far the stripe goes, in its own widths (1.78: to the bar's end for a stripe 36 % of it).
+    public var travel: Double
+    public private(set) var opacity: Double = 0
+    public private(set) var name: String?
+    public private(set) var line: String?
+    /// The stripe's offset in its own widths (0...travel).
+    public private(set) var stripe: Double = 0
+    private var out: Double = 0
+    private var clock: Double = 0
+
+    public init(fade: Double, seconds: Double, travel: Double) {
+        self.fade = fade
+        self.seconds = seconds
+        self.travel = travel
+    }
+
+    /// Shown at all.
+    public var on: Bool { opacity > 0 }
+
+    public mutating func update(_ hop: PlaygroundText.Hop?, dt: Double, reduceMotion: Bool = false) {
+        if let hop {
+            name = hop.name
+            line = hop.line
+            if hop.covers {
+                opacity = 1
+                out = 0
+            } else {
+                out += dt
+                opacity = 1 - HopCover.easeIn.y(atX: fade > 0 ? out / fade : 1)
+            }
+        } else if opacity > 0 {
+            out += dt
+            opacity = fade > 0 && out < fade ? 1 - HopCover.easeIn.y(atX: out / fade) : 0
+        }
+        if opacity <= 0 {
+            opacity = 0
+            name = nil
+            line = nil
+            clock = 0
+            out = 0
+            stripe = 0
+            return
+        }
+        clock += dt
+        if reduceMotion || seconds <= 0 { stripe = 0; return }
+        let turns = clock / seconds, whole = floor(turns), part = turns - whole
+        let along = Int(whole) % 2 == 0 ? part : 1 - part
+        stripe = travel * HopCover.easeInOut.y(atX: along)
     }
 }

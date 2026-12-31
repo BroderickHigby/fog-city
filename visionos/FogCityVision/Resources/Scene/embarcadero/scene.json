@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "ad8277c8190c70f4"
  },
- "sceneVersion": "f50550839fbd1473",
+ "sceneVersion": "c4056e08b978cc73",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -46395,6 +46395,37 @@
    "target-ring": 96
   }
  },
+ "hop": {
+  "poster": "hop-poster.webp",
+  "source": "waterfront/menu-starts/poster.webp",
+  "from": "waterfront/playground/hop.js",
+  "size": [
+   1920,
+   864
+  ],
+  "fade": 0.35,
+  "background": "#0d1217",
+  "text": "#f8f1df",
+  "small": "#e6ce96",
+  "weight": 800,
+  "shade": {
+   "from": 0.4,
+   "colour": [
+    8,
+    14,
+    18
+   ],
+   "alpha": 0.88
+  },
+  "bar": {
+   "colour": "#a56bff",
+   "width": 0.36,
+   "seconds": 1.1,
+   "travel": 1.78,
+   "height": 5,
+   "track": 0.2
+  }
+ },
  "streetcars": {
   "file": "streetcar.fcm",
   "source": "waterfront/streetcar/model.js",
@@ -52235,6 +52266,7 @@
   "run-club.fcm": "1c5062d0dfdb789d54201e14bc350bfb28c2ce0f6e8054429672f817e67cbdca",
   "fare-marks.fcm": "5682797d502fa453a26ce26666d0a59c5ca4c12c9e005e534c35b4211158502a",
   "playground.fcm": "f6c81d031b3ba3f5b0eb5a72bb763fb796963bcd1e047860fbd8638895d11a35",
+  "hop-poster.webp": "d8b11e1c18c6390d6496a8d5a35a28d23a90669be18a937abd154ff47d4caf95",
   "water-splash.fcm": "e9a3c6febd22a9cf73a330f83ad9111f025af224d76561d73b8229a14c35ebfd",
   "race-fx.fcm": "bda6902fecb81f3b4ee36e158d831aa724f234bda346a40f8de9b610f59f8682",
   "race-smoke-shapes.alpha": "ab998290200d5814548416c160f7bb353a148a01ed7b1a0268dab1d3ed200628",

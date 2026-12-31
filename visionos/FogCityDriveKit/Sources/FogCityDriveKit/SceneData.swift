@@ -1011,6 +1011,38 @@ public struct SceneManifest: Decodable {
         public var triangles: [String: Int]
     }
     public var playground: Playground?
+    /// The cover of a change of place ("Start now" from the list after a race; export-scene.mjs hopCover over
+    /// waterfront/playground/hop.js): the start's poster (`poster`, `size` in pixels), the background round it,
+    /// the place's name (`text`, `weight`) and the line of what ended (`small`) at its foot over a shade from
+    /// `shade.from` of its height down, and the thin bar (`bar.height` px, its track's white at `bar.track`)
+    /// whose stripe (`width` of the bar) slides `travel` of its own width in `seconds`, to and fro. It fades in
+    /// `fade` s. When it stands is the drive's (PlaygroundText.hop).
+    public struct Hop: Decodable {
+        public struct Shade: Decodable {
+            public var from: Double
+            public var colour: [Double]
+            public var alpha: Double
+        }
+        public struct Bar: Decodable {
+            public var colour: String
+            public var width: Double
+            public var seconds: Double
+            public var travel: Double
+            public var height: Double
+            public var track: Double
+        }
+        public var poster: String
+        public var source: String
+        public var size: [Int]
+        public var fade: Double
+        public var background: String
+        public var text: String
+        public var small: String
+        public var weight: Int
+        public var shade: Shade
+        public var bar: Bar
+    }
+    public var hop: Hop?
     /// The F line's streetcar (export-scene.mjs exportStreetcar): the web game's own procedural PCC car
     /// (waterfront/streetcar/model.js buildCarParts, its colours on one palette picture), in the car's
     /// frame (forward -z, the origin on the rail top under its middle): nodes `body`, `cabin` (its

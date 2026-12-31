@@ -16,7 +16,7 @@ final class GetawayTests: XCTestCase {
     /// card that holds the floored cab, four black hunters with three boxes of light bar each, $100 grabbed each 3 s while it stands,
     /// "Caught!", the card with Try again, which starts it again from right here.
     /// (Node through the same bridge, visionos/.scratch/kit/getaway.mjs: the line on tick 6479, the list 191 ticks on, rows getaway,
-    /// next, again; the card at 850, "Drive!" at 1055, grabs at 1259, 1440, 1621, 1802, 1983, Caught at 1983, the run card at 2079;
+    /// next, again and the two challenges close by; the card at 850, "Drive!" at 1055, grabs at 1259, 1440, 1621, 1802, 1983, Caught at 1983, the run card at 2079;
     /// the card held 205 ticks; 4 hunters; Try again: the card on the next tick.)
     func testAfterTheRaceTheListStartsTheGetawayAndAStandingCabIsCaught() throws {
         let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice, traffic: true)
@@ -91,7 +91,7 @@ final class GetawayTests: XCTestCase {
             }
         }
         XCTAssertEqual(list, 191, "the list once the place has had the screen (Node 191)")
-        XCTAssertEqual(rows, ["getaway", "next", "again"], "endList's rows over the drive's courses")
+        XCTAssertEqual(rows, ["getaway", "next", "again", "try:tt-pier39-ghirardelli", "try:trap-embarcadero"], "endList's rows over the drive's courses and the challenges close by")
         XCTAssertEqual(lit, "getaway")
         let counted = try XCTUnwrap(left)
         XCTAssertEqual(counted, 10 - 1.0 / 60, accuracy: 1e-9, "AFTER_OPENING_S, counted from the tick it opened")
@@ -134,7 +134,7 @@ final class GetawayTests: XCTestCase {
     /// with no count; no pause menu at the line; the card's timer runs down its TIMING.result; then the card goes by itself, the race
     /// is left and the drive goes on with the list still up; Race again starts the course anew.
     /// (Node through the same bridge, visionos/.scratch/kit/wharf-list.mjs: the line on tick 4325, the result and the list 180 ticks
-    /// on, rows next, again; the card "1st OF 5", its time left 1, then 0.8 120 ticks on; the race's end and the leave 780 ticks after
+    /// on, rows next, again and the two challenges close by; the card "1st OF 5", its time left 1, then 0.8 120 ticks on; the race's end and the leave 780 ticks after
     /// the line; Race again asks for the wharf.)
     func testAfterACourseRaceTheCardAndTheListStandAndTheDriveGoesOn() throws {
         let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice, traffic: true)
@@ -175,7 +175,7 @@ final class GetawayTests: XCTestCase {
         }
         XCTAssertEqual(result, 180, "the result card TIMING.banner after the line")
         XCTAssertEqual(list, result, "the list as the card comes up")
-        XCTAssertEqual(rows, ["next", "again"])
+        XCTAssertEqual(rows, ["next", "again", "try:tt-pier39-ghirardelli", "try:trap-embarcadero"])
         XCTAssertNil(count, "nothing starts by itself")
         let shown = try XCTUnwrap(card, "the card beside the list")
         XCTAssertTrue(shown.title.hasSuffix(" OF 5"), shown.title)
@@ -192,7 +192,7 @@ final class GetawayTests: XCTestCase {
         let after = try XCTUnwrap(afterLeave)
         XCTAssertNil(after.raceCard)
         XCTAssertNil(after.race)
-        XCTAssertEqual(after.raceEnd?.rows.map(\.id), ["next", "again"], "the list stays (`stays: true`)")
+        XCTAssertEqual(after.raceEnd?.rows.map(\.id), ["next", "again", "try:tt-pier39-ghirardelli", "try:trap-embarcadero"], "the list stays (`stays: true`)")
         XCTAssertEqual(loop.phase, .driving)
 
         // Race again: the course anew, from its grid, with the field asked for

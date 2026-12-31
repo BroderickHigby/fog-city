@@ -8341,14 +8341,78 @@ test('the list after a course race is still main.js raceEndFrame\'s over race/in
     'resultNext: () => outcome?.next?.id ?? null,'], 'race-session.mjs');
   inOrder(glue, ['function offerAfterRace(after) {', "goRace: (id) => { if (id) events.push({ type: 'race-end', go: 'race', id }); return Boolean(id); },",
     'stop: () => host.stopRace?.(),', "const again = () => { if (after.now) events.push({ type: 'race-end', go: 'race', id: after.now }); };",
-    'const choices = endOffer({ race, missions: null, playground: null, car: at, now: after.now, next: after.next?.id ?? null, again });',
+    'const choices = endOffer({ race, missions: null, playground: listPlayground(), car: at, now: after.now, next: after.next?.id ?? null, again });',
     'const s = { key: after.key, choices, pick: null, autoS: null, stays: true, drive: () => host.stopRace?.() };'], 'getaway.mjs');
-  inOrder(core, ['stopRace: () => { if (race?.resultUp()) race.stop(); },',
+  inOrder(core, ['stopRace: () => { if (race?.resultUp()) { race.stop(); leaveCourse(); } },',
     "const after = playerDriving && race ? race.afterRace(followOn(race.course.id, race.phase() === 'result' ? race.resultNext() : null)) : null;",
     'if (after && after.key !== raceEndOf) { raceEndOf = after.key; getaway.afterRace(after); }',
     "getaway.step({ car, gas: clamp(finite(gas), 0, 1), racing: Boolean(race && !['idle', 'result'].includes(race.phase())), driver: playerDriving });",
     "if (race && !race.openingRun() && race.phase() === 'idle' && courseRan === race) leaveCourse();", 'function leaveCourse() {',
     'finished: (race ? race.crossed() && !(getaway && !race.openingRun()) : parkBooked ? !shift?.target() : leftRace ? false : progress.best >= def.finish) ? 1 : 0,'], 'drive-core.mjs');
   inOrder(bridge, ['raceCardLeft: () => core.race?.cardLeft() ?? -1,'], 'bridge.mjs');
+  assert.deepEqual(missed, [], missed.join('\n'));
+});
+
+test('"Start now" from the list after a race is still offer.mjs\'s over playground/index.js startFromMap and hop.js, and the core takes it so', () => {
+  const offer = read('waterfront/race-end/offer.mjs'), index = read('waterfront/playground/index.js'), hopJs = read('waterfront/playground/hop.js');
+  const hopMjs = read('waterfront/playground/hop.mjs'), main = read('waterfront/main.js'), starts = read('waterfront/menu-starts/index.js');
+  const playground = read('visionos/core/playground.mjs'), glue = read('visionos/core/getaway.mjs'), core = read('visionos/core/drive-core.mjs');
+  const exporter = read('visionos/tools/export-scene.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 140)}`);
+      else from = at + 1;
+    }
+  };
+  // -- the game's: the list's challenges close by and a row picked; the playground's Start now under the hop's picture
+  inOrder(offer, ["challenges: (playground?.nearest?.(car.x, car.z, 40) ?? []).map((c) => ({ id: c.id, kind: c.kind, name: c.name, meters: c.d })),",
+    ': () => { race.stop(car); playground?.startFromMap?.(id); });'], 'race-end/offer.mjs');
+  inOrder(index, ['function letGo(how = {}) {', 'drop(); hush(); closeMap();', 'return ENDED[act.letGo?.(how)] ?? null;',
+    'function goTo(at, name, line, done = null, landed = null) {',
+    'const move = () => { const there = Boolean(at.heading !== undefined ? act.place(at) : act.travel?.(at.x, at.z)); if (there) landed?.(); return there; };',
+    'const went = hop.go({ name, line, done, move });', "if (!went) toast('No clear street there');",
+    'function startFromMap(id) {', 'if (hop.on) return false;',
+    'return goTo(jumpTarget(c.start, c), c.name, letGo(), (went) => { if (went) begin(id); });',
+    'return list.map((c) => ({ id: c.id, kind: c.kind, name: c.name, district: c.district, x: c.start.x, z: c.start.z, d: Math.hypot(c.start.x - x, c.start.z - z), best: bests.get(c.id)?.score ?? null }))',
+    '.sort((a, b) => a.d - b.d).slice(0, n);', 'hopping: () => hop.on,'], 'playground/index.js');
+  inOrder(hopJs, ["if (was !== 'move') { const built = city.built?.() ?? true; hop = stepHop(hop, dt, { whole: whole(), built, stands: built || (city.stands?.() ?? false) }); }",
+    "if (hop.phase === 'move') {", 'if (!job.move()) { end(false); return false; }', 'city.hold?.(true);', 'hop = stepHop(hop, 0);',
+    "} else if (hop.phase === 'fade' && was !== 'fade') {", 'city.hold?.(false); // (the car goes as the picture does)',
+    "} else if (hop.phase === 'done' || hop.phase === 'failed') end(hop.phase === 'done');"], 'playground/hop.js');
+  inOrder(hopJs, ['#pg-hop{position:fixed;inset:0;z-index:39;', 'background:#0d1217 center/cover no-repeat;color:#f8f1df;'], 'playground/hop.js (its look, export-scene.mjs hopCover)');
+  inOrder(hopMjs, ['export const HOP = Object.freeze({ least: 0.7, enough: 1.8, most: 12, rest: 40, fade: 0.35 });',
+    "if (hop.phase === 'load') return (built && t >= HOP.least) || (stands && t >= HOP.enough) || t >= HOP.most ? next('fade') : { ...hop, t };",
+    "if (hop.phase === 'fade') return t >= HOP.fade ? next('done') : { ...hop, t };"], 'playground/hop.mjs');
+  inOrder(main, ['hold(on) {', 'hopHeld = on;',
+    ': trialHeld || race.brakesHeld() || multiplayer?.held() || hopHeld || curtain.closed || missions()?.holds?.() ? {throttle:0,steer:manual.steer,brake:1,actions:0}',
+    'letGo, callOffPickup, city: hopCity, picture: startPicture, closeMenu: () => menu(false),'], 'main.js');
+  inOrder(starts, ["wide: new URL('./poster.webp', import.meta.url).href,", 'const POSTERS = {',
+    'src = (POSTERS[startPick?.race] ?? POSTER)[posterSize(Math.min(screen?.width ?? 0, screen?.height ?? 0))];', 'startPicture = src;'], 'menu-starts/index.js');
+  // -- the core's: the playground's nearest and Start now under its hop, the brakes held, both lists over them, the race left at the pick
+  inOrder(playground, ["if (was !== 'move') hop.s = stepHop(hop.s, dt, { whole: true, built: true, stands: true });",
+    'if (!hopMove(hop.at)) { hopEnd(false); return false; }', 'hop.s = stepHop(hop.s, 0);',
+    "} else if (hop.s.phase === 'done' || hop.s.phase === 'failed') { hopEnd(hop.s.phase === 'done'); return true; }",
+    'const hopMove = (at) => Boolean(at.heading !== undefined ? host.place(at) : host.travel?.(at.x, at.z));',
+    'if (!went) toast(PLAYGROUND_WORDS.noStreet);', 'function startFromMap(id) {', 'if (hop || !c) return false;', 'drop(); hush();',
+    'return goTo(jumpTarget(c.start, c), c.name, null, (went) => { if (went) begin(id); });',
+    'if (hop) hopStep(dt);', "if (phase === 'free' && me && !hop && eligible(g)) {",
+    '...(hop ? { hop: { name: hop.name, line: hop.line, phase: hop.s.phase } } : {}),',
+    'return list.map((c) => ({ id: c.id, kind: c.kind, name: c.name, district: c.district, x: c.start.x, z: c.start.z, d: Math.hypot(c.start.x - x, c.start.z - z), best: bests.get(c.id)?.score ?? null }))',
+    "holds: () => Boolean(hop) && hop.s.phase !== 'fade',"], 'playground.mjs');
+  assert.ok(squash(playground).includes("noStreet: 'No clear street there',"), 'playground.mjs: the toast\'s words are index.js\'s');
+  inOrder(glue, ['const listPlayground = () => (host.challenges ? { nearest: (x, z, n) => host.challenges(x, z, n), startFromMap: (id) => host.startChallenge?.(id) ?? false } : null);',
+    'const choices = endOffer({ race, missions: null, playground: listPlayground(), car: at, next: next?.id ?? null,',
+    'const choices = endOffer({ race, missions: null, playground: listPlayground(), car: at, now: after.now, next: after.next?.id ?? null, again });'], 'getaway.mjs');
+  inOrder(core, ['challenges: playground ? (x, z, n) => playground.nearest(x, z, n) : null,', 'startChallenge: (id) => Boolean(playground?.startFromMap(id)),',
+    'stopRace: () => { if (race?.resultUp()) { race.stop(); leaveCourse(); } },',
+    'if (getaway?.holds()) input = { throttle: 0, steer: input.steer, brake: 1, actions: 0 };',
+    'if (playground?.holds()) input = { throttle: 0, steer: input.steer, brake: 1, actions: 0 };'], 'drive-core.mjs');
+  inOrder(exporter, ['export function hopCover() {', "const source = 'waterfront/menu-starts/poster.webp'", 'const hop = playground ? hopCover() : null;',
+    '...(hop ? { hop: hop.view } : {}),'], 'export-scene.mjs');
   assert.deepEqual(missed, [], missed.join('\n'));
 });

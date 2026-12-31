@@ -29,6 +29,10 @@ import { DT } from '../../src/sim/contract.ts';
 import { RACE_PHASES } from '../core/race-session.mjs';
 import { TIMING } from '../../waterfront/race/state.mjs';
 
+/** race-end/offer.mjs's challenges: `playground?.nearest?.(car.x, car.z, 40)` as { id, kind, name, meters }, nearest first (index.js nearest). */
+const challengesNear = (core, at) => core.playgroundInfo().markers.map((m) => ({ id: m.id, kind: m.kind, name: m.name, meters: Math.hypot(m.x - at.x, m.z - at.z) }))
+  .sort((a, b) => a.meters - b.meters);
+
 const text = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
 // (missions/chase/index.js: `const MODELS = Object.freeze(['utility-suv', 'bay-crossover', 'cargo-van', 'service-van', 'surf-wagon']), PAINT = '#0a0b0d';`)
 const HUNTER_MODELS = ['utility-suv', 'bay-crossover', 'cargo-van', 'service-van', 'surf-wagon'], HUNTER_PAINT = '#0a0b0d';
@@ -142,10 +146,13 @@ test('after the opening race the list offers the getaway, which starts by itself
   const ladder = ladderOf(info.courses), next = followOnId({ next: null, current: info.race.course, ladder });
   const races = (at) => info.courses.map((c) => ({ id: c.id, name: c.name, level: c.level, prize: c.level ? dollars(prizeFor(1, c.level)) : '', miles: miles(c.length), laps: c.laps,
     meters: Math.hypot(c.start.x - at.x, c.start.z - at.z), best: '' }));
-  const want = endList({ first: [{ id: 'getaway', label: 'Getaway', note: 'Right here' }], races: races(runs[1].listCar), next, again: true });
-  assert.deepEqual(rows, want.map(({ id, group, label, note }) => ({ id, group, label, note })), 'endList\'s rows: the next race, this one again, every other course of the drive by distance');
-  // (the drive's courses besides the opening run: the Fisherman's Wharf stake race, docs: visionos-courses; it is the next race too)
-  assert.ok(info.courses.length >= 1 && rows.length === 2 + info.courses.length, rows.map((c) => c.id).join(', '));
+  const want = endList({ first: [{ id: 'getaway', label: 'Getaway', note: 'Right here' }], races: races(runs[1].listCar), next, again: true, challenges: challengesNear(still, runs[1].listCar) });
+  assert.deepEqual(rows, want.map(({ id, group, label, note }) => ({ id, group, label, note })), 'endList\'s rows: the next race, this one again, every other course of the drive by distance, the challenges close by');
+  // (the drive's courses besides the opening run: the Fisherman's Wharf stake race, docs: visionos-courses; it is the next race too;
+  // then one challenge of each kind, nearest first: the time trial from Pier 39 and the Embarcadero's speed trap)
+  const tried = rows.filter((c) => c.id.startsWith('try:'));
+  assert.ok(info.courses.length >= 1 && rows.length === 2 + info.courses.length + tried.length, rows.map((c) => c.id).join(', '));
+  assert.deepEqual(tried.map((c) => c.id), ['try:tt-pier39-ghirardelli', 'try:trap-embarcadero'], 'the nearest of each kind');
 
   // The start: the game's count, from the list's tick (and again from the press)
   assert.equal(runs[0].cardAt, countedStart(runs[0].listAt), 'the getaway starts by itself after AFTER_OPENING_S');
@@ -253,7 +260,7 @@ test('after a course of the list the list after a race stands beside its result 
   const races = (at) => info.courses.map((c) => ({ id: c.id, name: c.name, level: c.level, prize: c.level ? dollars(prizeFor(1, c.level)) : '', miles: miles(c.length), laps: c.laps,
     meters: Math.hypot(c.start.x - at.x, c.start.z - at.z), best: '' }));
   const r0 = runs[0];
-  const want = endList({ races: races(r0.listCar), now: 'wharf', next: r0.next, again: true });
+  const want = endList({ races: races(r0.listCar), now: 'wharf', next: r0.next, again: true, challenges: challengesNear(taken, r0.listCar) });
   assert.deepEqual(r0.list.rows.map(({ id, group, label }) => ({ id, group, label })), want.map(({ id, group, label }) => ({ id, group, label })),
     'endList\'s rows over the drive\'s courses: this race again, the next and the others');
   assert.equal(r0.list.lit, want[0].id, 'the first lit');

@@ -128,6 +128,9 @@ final class DriveSession {
     private var getawayThings: GetawayThingsView?
     /// The end of a race's confetti over the bonnet (finish/index.js confetti), nil until the cockpit is attached.
     private var finishConfetti: FinishConfettiView?
+    /// The cover of a change of place (playground/hop.js) round the seat, and its card over the bonnet.
+    private var hopCover: HopCoverView?
+    private var hopCard: Entity?
     /// A taxi shift's stop and chevrons (the game's markers.js shapes; the drive says where).
     private var fareMarks: FareMarks?
     /// The playground's markers (playground/view.js): the things to do along the drive.
@@ -1027,6 +1030,14 @@ final class DriveSession {
                 } catch {
                     say("could not load the playground's markers \(scene.file): \(error)")
                 }
+                // The cover of "Start now" from the list after a race (hop.js): the start's poster, hop.js's colours
+                if let look = manifest.hop {
+                    model.hopLook = look
+                    model.hopPoster = UIImage(contentsOfFile: dir.appendingPathComponent(look.poster).path)
+                    hopCover = HopCoverView(body: body, eye: SIMD3<Float>(manifest.eye), look: look, card: hopCard)
+                    let poster = model.hopPoster.map { String(Int($0.size.width)) + " x " + String(Int($0.size.height)) } ?? "does not read"
+                    say("the cover of a change of place: the game's poster \(poster), \(look.fade) s fade")
+                }
             }
             // The garage's marker at the Pier 39 entrance, as progress/index.js draws it; the drive says where.
             if let listed = runner.sync({ $0.core.garageInfo() }), let info = listed {
@@ -1458,7 +1469,7 @@ final class DriveSession {
         rivalCars[id] = car
     }
 
-    func attach(controlPanel: Entity?, hud: Entity?, pause: Entity?, loading: Entity?, race: Entity? = nil, garage: Entity? = nil) {
+    func attach(controlPanel: Entity?, hud: Entity?, pause: Entity?, loading: Entity?, race: Entity? = nil, garage: Entity? = nil, hop: Entity? = nil) {
         if let garage {
             root.addChild(garage)
             garage.isEnabled = false
@@ -1485,6 +1496,14 @@ final class DriveSession {
             body.addChild(race)
             face(race, at: SIMD3(eye.x, eye.y + 0.28, eye.z - 2))
             race.scale = SIMD3(repeating: 2)
+        }
+        if let hop {
+            // the cover of a change of place's poster: where the race's banner stands, a little nearer, inside the dark round the seat
+            body.addChild(hop)
+            face(hop, at: SIMD3(eye.x, eye.y + 0.08, eye.z - 1.9))
+            hop.scale = SIMD3(repeating: 2)
+            hop.isEnabled = false
+            hopCard = hop
         }
         if let pause {
             root.addChild(pause)
@@ -1715,6 +1734,10 @@ final class DriveSession {
         thatchShade?.update(x: out.frame[.x], z: out.frame[.z], groundY: out.frame[.y])
         fareMarks?.update(out.fareMark, style: runner.shift?.mark, eye: e)
         playgroundMarkers?.update(dt: dt, eye: e, shown: (out.hud ?? model.hud).playground?.view)
+        if let hopCover {
+            let now = hopCover.update((out.hud ?? model.hud).playground?.hop, dt: running ? dt : 0, reduceMotion: model.reduceMotion)
+            if now != model.hopCover { model.hopCover = now }
+        }
         // (the garage's marker within its 260 m, as the core shows it; the taxi's paint and horn; the turntable)
         let garageD = simd_distance(SIMD2(out.frame[.x], out.frame[.z]), garageAt)
         garageMarker?.update(ms: runner.time * 1000, shown: garageD < garageShow)

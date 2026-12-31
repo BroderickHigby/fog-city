@@ -153687,7 +153687,8 @@ var FogCityDriveCore = (function(exports) {
 	* player's car), eye() ({ x, z, fx, fz }: where the eye is and looks, as the traffic's sight reads it), drag(most, dv, wobble, shake)
 	* (main.js act.drag: flat tires), door() (the passenger's door, or null), meter ({ adjust(id, cents) }: the wallet), storage,
 	* courses() (race/index.js raceRows: [{ id, name, level, prize, miles, laps, meters, best }]), next() (followOnCourse: { id, name,
-	* level } or null), challenges(x, z) (playground nearest within 40 m: [{ id, kind, name, meters }]), busy() (a voice on the air) }.
+	* level } or null), challenges(x, z, n) (playground/index.js nearest: the n nearest [{ id, kind, name, d, ... }]), startChallenge(id)
+	* (its startFromMap: true when it goes), stopRace() (race.stop while the result card is up), busy() (a voice on the air) }.
 	*/
 	function createGetaway(host) {
 		const { world, traffic } = host;
@@ -154076,8 +154077,14 @@ var FogCityDriveCore = (function(exports) {
 		* sticky offerAfterOpening over race-end/offer.mjs endOffer: the getaway first, the next race, this race again, the other races,
 		* things close by. endOffer's race is the drive's courses (host.courses: race/index.js raceRows), and a race picked is the app's to
 		* start (event 'race-end' go 'race'); its missions none: of the game's table the drive runs only the getaway, which `not` keeps out
-		* of the rows anyway, so robotaxi, bomb and heist are not offered; its playground the drive's challenges (go 'try').
+		* of the rows anyway, so robotaxi, bomb and heist are not offered; its playground the drive's challenges (host.challenges, and a row
+		* picked is the playground's startFromMap: the car taken there under the hop's picture).
 		*/
+		/** globalThis.__fogPlayground as race-end/offer.mjs asks it: the nearest challenges (`nearest`) and "Start now" (`startFromMap`). */
+		const listPlayground = () => host.challenges ? {
+			nearest: (x, z, n) => host.challenges(x, z, n),
+			startFromMap: (id) => host.startChallenge?.(id) ?? false
+		} : null;
 		function offerAfterOpening(raced) {
 			const wantSecond = loop.phase === "race" && secondWanted(null);
 			const next = host.next?.() ?? null;
@@ -154106,14 +154113,7 @@ var FogCityDriveCore = (function(exports) {
 					stop: () => {}
 				},
 				missions: null,
-				playground: host.challenges ? {
-					nearest: (x, z, n) => host.challenges(x, z, n),
-					startFromMap: (id) => events.push({
-						type: "race-end",
-						go: "try",
-						id
-					})
-				} : null,
+				playground: listPlayground(),
 				car: at,
 				next: next?.id ?? null,
 				not: wantSecond ? [SECOND.id] : [],
@@ -154212,7 +154212,7 @@ var FogCityDriveCore = (function(exports) {
 			const choices = endOffer({
 				race,
 				missions: null,
-				playground: null,
+				playground: listPlayground(),
 				car: at,
 				now: after.now,
 				next: after.next?.id ?? null,
@@ -158955,7 +158955,7 @@ var FogCityDriveCore = (function(exports) {
 		"Right past the bumper.",
 		"That one had places to be."
 	];
-	var HOP = [
+	var HOP$1 = [
 		"Caught on the hop!",
 		"Out of the air!",
 		"Nice grab!"
@@ -159525,7 +159525,7 @@ var FogCityDriveCore = (function(exports) {
 						i,
 						air: cargo.how[i] === 1
 					});
-					if (cargo.how[i] === 1) say(HOP[st.caught % HOP.length]);
+					if (cargo.how[i] === 1) say(HOP$1[st.caught % HOP$1.length]);
 				}
 				for (const i of out.lost) {
 					st.lost++;
@@ -162106,6 +162106,55 @@ var FogCityDriveCore = (function(exports) {
 			return d > least + slack;
 		};
 	}
+	/** The point the car should be put near: an activity's own start line, or the waypoint on its street. */
+	function jumpTarget(waypoint, challenge) {
+		if (challenge?.start) return {
+			x: challenge.start.x,
+			z: challenge.start.z,
+			heading: challenge.start.heading
+		};
+		return {
+			x: waypoint.x,
+			z: waypoint.z
+		};
+	}
+	//#endregion
+	//#region waterfront/playground/hop.mjs
+	/** Seconds: the picture stays `least`, waits `most` for the streets and `rest` for the rest of the city, and fades in `fade`.
+	*  A jump may take three seconds in all, so it waits for everything that the new place shows only until `enough`. After that
+	*  the streets, the houses and the skyline near the car do; a tree or a sign may follow. */
+	var HOP = Object.freeze({
+		least: .7,
+		enough: 1.8,
+		most: 12,
+		rest: 40,
+		fade: .35
+	});
+	var startHop = (whole = true) => ({
+		phase: whole ? "move" : "rest",
+		t: 0
+	});
+	/** One step of `dt` seconds. `whole`: the whole city is in. `stands`: the streets near the car are. `built`: so is all that is seen from it. */
+	function stepHop(hop, dt, { whole = true, built = true, stands = built } = {}) {
+		const t = hop.t + dt, next = (phase) => ({
+			phase,
+			t: 0
+		});
+		if (hop.phase === "rest") return whole ? next("move") : t >= HOP.rest ? next("failed") : {
+			...hop,
+			t
+		};
+		if (hop.phase === "move") return next("load");
+		if (hop.phase === "load") return built && t >= HOP.least || stands && t >= HOP.enough || t >= HOP.most ? next("fade") : {
+			...hop,
+			t
+		};
+		if (hop.phase === "fade") return t >= HOP.fade ? next("done") : {
+			...hop,
+			t
+		};
+		return hop;
+	}
 	//#endregion
 	//#region waterfront/playground/brief.mjs
 	var cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -162230,6 +162279,7 @@ var FogCityDriveCore = (function(exports) {
 		go: "GO!",
 		hold: "Hold X to stop",
 		between: " · ",
+		noStreet: "No clear street there",
 		keys: Object.freeze({
 			play: Object.freeze(["Y", "X"]),
 			retry: Object.freeze(["Y", "A"]),
@@ -162454,6 +162504,64 @@ var FogCityDriveCore = (function(exports) {
 		/** While it stands: the second line only while the car does. */
 		function keepOffer(g) {
 			offer.rolls = speedOf(g) > PLAYGROUND.stands;
+		}
+		let hop = null;
+		/** hop.js step: one step of `dt` s; false when the car could not be put there (the hop is over). */
+		function hopStep(dt) {
+			const was = hop.s.phase;
+			if (was !== "move") hop.s = stepHop(hop.s, dt, {
+				whole: true,
+				built: true,
+				stands: true
+			});
+			if (hop.s.phase === "move") {
+				if (!hopMove(hop.at)) {
+					hopEnd(false);
+					return false;
+				}
+				hop.s = stepHop(hop.s, 0);
+			} else if (hop.s.phase === "done" || hop.s.phase === "failed") {
+				hopEnd(hop.s.phase === "done");
+				return true;
+			}
+			if (hop.s.phase !== was) version++;
+			return true;
+		}
+		/** index.js goTo's move: `at.heading !== undefined ? act.place(at) : act.travel?.(at.x, at.z)`. */
+		const hopMove = (at) => Boolean(at.heading !== void 0 ? host.place(at) : host.travel?.(at.x, at.z));
+		function hopEnd(went) {
+			const { done } = hop;
+			hop = null;
+			version++;
+			done?.(went);
+		}
+		/** index.js goTo: put the car at `at` { x, z, heading? } under the picture; `done(went)` once it has gone. False when there is no place for it. */
+		function goTo(at, name, line, done = null) {
+			if (hop) return false;
+			hop = {
+				s: startHop(true),
+				name,
+				line,
+				at,
+				done
+			};
+			version++;
+			const went = hopStep(0);
+			if (!went) toast(PLAYGROUND_WORDS.noStreet);
+			return went;
+		}
+		/**
+		* index.js startFromMap: "Start now": the player is taken to the challenge, and it begins once the picture is gone. What holds the
+		* player ends first (letGo: `drop(); hush();`; the race is stopped by the list's own row, race-end/offer.mjs). False when it does not go.
+		*/
+		function startFromMap(id) {
+			const c = byId.get(id);
+			if (hop || !c) return false;
+			drop();
+			hush();
+			return goTo(jumpTarget(c.start, c), c.name, null, (went) => {
+				if (went) begin(id);
+			});
 		}
 		function begin(id) {
 			const c = byId.get(id);
@@ -162710,8 +162818,9 @@ var FogCityDriveCore = (function(exports) {
 				quit();
 				if (phase === "result") finishResult();
 			}
+			if (hop) hopStep(dt);
 			const hideMarkers = g.mode === "intro" || Boolean(g.raceBusy) || Boolean(g.autopilot) || g.mode !== "flight" && (g.walking ? g.eyeLevel : g.cameraMode === "cabin");
-			if (phase === "free" && me && eligible(g)) {
+			if (phase === "free" && me && !hop && eligible(g)) {
 				let best = null, bd = Infinity;
 				for (const c of list) {
 					const d = away(c, me);
@@ -162809,7 +162918,12 @@ var FogCityDriveCore = (function(exports) {
 						y: host.ground(shown.target.x, shown.target.z)
 					} : null,
 					zone
-				}
+				},
+				...hop ? { hop: {
+					name: hop.name,
+					line: hop.line,
+					phase: hop.s.phase
+				} } : {}
 			};
 		}
 		return {
@@ -162818,6 +162932,24 @@ var FogCityDriveCore = (function(exports) {
 			pad,
 			text,
 			quit,
+			startFromMap,
+			/** index.js nearest (the list after a race's challenges, race-end/offer.mjs): the `n` nearest things to do, nearest first. */
+			nearest(x, z, n = 1) {
+				return list.map((c) => ({
+					id: c.id,
+					kind: c.kind,
+					name: c.name,
+					district: c.district,
+					x: c.start.x,
+					z: c.start.z,
+					d: Math.hypot(c.start.x - x, c.start.z - z),
+					best: bests.get(c.id)?.score ?? null
+				})).sort((a, b) => a.d - b.d).slice(0, n);
+			},
+			/** index.js `hopping: () => hop.on`. */
+			hopping: () => Boolean(hop),
+			/** main.js hopCity.hold: the brakes hold under the picture until it fades (`hopHeld`). */
+			holds: () => Boolean(hop) && hop.s.phase !== "fade",
 			/** Is the controller's X down now (loops/hold-stop.js xDown)? Set before each tick. */
 			padX: (down) => {
 				padX = Boolean(down);
@@ -162865,6 +162997,7 @@ var FogCityDriveCore = (function(exports) {
 					quiet: false,
 					target: null
 				};
+				hop = null;
 			},
 			/** The markers: each thing to do's place, kind and words, on the ground. */
 			markers: () => list.map((c) => ({
@@ -171044,7 +171177,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 80;
+	var CORE_VERSION = 81;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -173815,12 +173948,17 @@ var FogCityDriveCore = (function(exports) {
 				};
 				return true;
 			},
+			challenges: playground ? (x, z, n) => playground.nearest(x, z, n) : null,
+			startChallenge: (id) => Boolean(playground?.startFromMap(id)),
 			meter: walletMeter,
 			storage: hintStore,
 			courses: raceRows,
 			next: nextCourse,
 			stopRace: () => {
-				if (race?.resultUp()) race.stop();
+				if (race?.resultUp()) {
+					race.stop();
+					leaveCourse();
+				}
 			},
 			stale: () => {
 				const p = playground ? playground.phase() : PLAYGROUND_PHASES.free;
@@ -174789,6 +174927,12 @@ var FogCityDriveCore = (function(exports) {
 				actions: 0
 			};
 			if (getaway?.holds()) input = {
+				throttle: 0,
+				steer: input.steer,
+				brake: 1,
+				actions: 0
+			};
+			if (playground?.holds()) input = {
 				throttle: 0,
 				steer: input.steer,
 				brake: 1,
@@ -175881,7 +176025,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 80,
+				coreVersion: 81,
 				simVersion: 28,
 				dt: DT$1,
 				slice: slice.sliceId,

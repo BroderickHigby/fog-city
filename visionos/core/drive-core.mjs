@@ -159,7 +159,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 80;
+export const CORE_VERSION = 81;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -2435,11 +2435,13 @@ export function createDriveCore(source, options = {}) {
       car = { ...car, speed: car.speed > most ? Math.max(most, car.speed - dv) : car.speed, yawRate: (car.yawRate ?? 0) + (car.grounded ? wobble : 0) };
       return true;
     },
-    // (the list's challenges close by: the game's playground takes the player to one picked (startFromMap, under its hop picture),
-    // which the drive's playground does not do; its markers are on the street map and the course, so the list leaves them out)
+    // (the list's challenges close by, race-end/offer.mjs: `playground?.nearest?.(car.x, car.z, 40)`, and a row picked is the game's
+    // `playground?.startFromMap?.(id)`: the car taken to its line under the hop's picture, then it begins)
+    challenges: playground ? (x, z, n) => playground.nearest(x, z, n) : null,
+    startChallenge: (id) => Boolean(playground?.startFromMap(id)),
     meter: walletMeter, storage: hintStore, courses: raceRows, next: nextCourse,
     // (the list after a course race, closed: main.js `drive: () => { if (race.resultUp()) race.stop(car); }`, the result card goes too)
-    stopRace: () => { if (race?.resultUp()) race.stop(); },
+    stopRace: () => { if (race?.resultUp()) { race.stop(); leaveCourse(); } },
     stale: () => { const p = playground ? playground.phase() : PLAYGROUND_PHASES.free; return p === PLAYGROUND_PHASES.count || p === PLAYGROUND_PHASES.run; },
   });
   // (main.js `mode === 'driver'`: the player at the wheel, not the assisted driver; a mission runs only then)
@@ -3259,6 +3261,9 @@ export function createDriveCore(source, options = {}) {
     // (main.js step: `missions()?.holds?.() ? {throttle:0,steer:manual.steer,brake:1,actions:0}`: under a mission's start card the car
     // comes to a stop where it is, unless it was under way as the mission began)
     if (getaway?.holds()) input = { throttle: 0, steer: input.steer, brake: 1, actions: 0 };
+    // (main.js step: `... || hopHeld || curtain.closed ? {throttle:0,steer:manual.steer,brake:1,actions:0}`: under the picture of a
+    // change of place the brakes hold, until it fades)
+    if (playground?.holds()) input = { throttle: 0, steer: input.steer, brake: 1, actions: 0 };
     lastInput = input;
     const before = car;
     previousCar = car;

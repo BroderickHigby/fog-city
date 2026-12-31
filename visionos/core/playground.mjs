@@ -35,7 +35,8 @@ import { ALL_CHALLENGES, KINDS, RULES, resolveChallenge } from '../../waterfront
 import { createRun } from '../../waterfront/playground/runs.mjs';
 import { createBests, STORE_KEY } from '../../waterfront/playground/bests.mjs';
 import { clock } from '../../waterfront/playground/score.mjs';
-import { cardAllowed, createGone, createPutAway, offersAt } from '../../waterfront/playground/travel.mjs';
+import { cardAllowed, createGone, createPutAway, jumpTarget, offersAt } from '../../waterfront/playground/travel.mjs';
+import { startHop, stepHop } from '../../waterfront/playground/hop.mjs';
 import { whyEnded } from '../../waterfront/playground/brief.mjs';
 import { cardPadAction } from '../../waterfront/playground/pad.mjs';
 import { cardPad } from '../../waterfront/pad-buttons.mjs';
@@ -67,7 +68,7 @@ export const PLAYGROUND = Object.freeze({ frameMax: 0.2, toast: 2.2, go: 0.5, ur
 export const PLAYGROUND_WORDS = Object.freeze({
   play: 'Play', retry: 'Retry', driveOn: 'Drive on', stop: 'Stop',
   noMedal: 'No medal this time', newBest: 'NEW BEST', lastBest: 'Last best ', first: 'Your first run here', yourBest: 'Your best ',
-  go: 'GO!', hold: 'Hold X to stop', between: ' · ',
+  go: 'GO!', hold: 'Hold X to stop', between: ' · ', noStreet: 'No clear street there',
   keys: Object.freeze({ play: Object.freeze(['Y', 'X']), retry: Object.freeze(['Y', 'A']), driveOn: Object.freeze(['X', 'B']), stop: Object.freeze(['X', 'X']), snap: Object.freeze(['K', null]) }),
 });
 
@@ -195,6 +196,45 @@ export function createPlayground(list, host) {
   }
   /** While it stands: the second line only while the car does. */
   function keepOffer(g) { offer.rolls = speedOf(g) > PLAYGROUND.stands; }
+
+  // The cover of a change of place (index.js goTo over hop.js and hop.mjs): "Start now" from the list after a race (startFromMap)
+  // puts the car at the challenge's line under it. The drive's slice is whole and built where the car is put, so the picture stands
+  // HOP.least and fades in HOP.fade; the brakes hold until it fades (main.js hopCity.hold, `hopHeld`). { s: hop.mjs's state, name, line,
+  // at, done } or null.
+  let hop = null;
+  /** hop.js step: one step of `dt` s; false when the car could not be put there (the hop is over). */
+  function hopStep(dt) {
+    const was = hop.s.phase;
+    if (was !== 'move') hop.s = stepHop(hop.s, dt, { whole: true, built: true, stands: true });
+    if (hop.s.phase === 'move') {
+      if (!hopMove(hop.at)) { hopEnd(false); return false; }
+      hop.s = stepHop(hop.s, 0);
+    } else if (hop.s.phase === 'done' || hop.s.phase === 'failed') { hopEnd(hop.s.phase === 'done'); return true; }
+    if (hop.s.phase !== was) version++;
+    return true;
+  }
+  /** index.js goTo's move: `at.heading !== undefined ? act.place(at) : act.travel?.(at.x, at.z)`. */
+  const hopMove = (at) => Boolean(at.heading !== undefined ? host.place(at) : host.travel?.(at.x, at.z));
+  function hopEnd(went) { const { done } = hop; hop = null; version++; done?.(went); }
+  /** index.js goTo: put the car at `at` { x, z, heading? } under the picture; `done(went)` once it has gone. False when there is no place for it. */
+  function goTo(at, name, line, done = null) {
+    if (hop) return false;
+    hop = { s: startHop(true), name, line, at, done };
+    version++;
+    const went = hopStep(0);
+    if (!went) toast(PLAYGROUND_WORDS.noStreet);
+    return went;
+  }
+  /**
+   * index.js startFromMap: "Start now": the player is taken to the challenge, and it begins once the picture is gone. What holds the
+   * player ends first (letGo: `drop(); hush();`; the race is stopped by the list's own row, race-end/offer.mjs). False when it does not go.
+   */
+  function startFromMap(id) {
+    const c = byId.get(id);
+    if (hop || !c) return false;
+    drop(); hush();
+    return goTo(jumpTarget(c.start, c), c.name, null, (went) => { if (went) begin(id); });
+  }
 
   function begin(id) {
     const c = byId.get(id);
@@ -328,9 +368,11 @@ export function createPlayground(list, host) {
     aside.frame(me, g.mode === 'intro');
     // (a race, the fly view or the intro menu ends a run, and puts its result away)
     if (g.mode !== 'driver' || g.raceBusy) { quit(); if (phase === 'result') finishResult(); }
+    // (index.js `hop.frame();` before the offers, here on the drive's clock)
+    if (hop) hopStep(dt);
     // Keep the windscreen clear. Active targets and the chosen route draw separately.
     const hideMarkers = g.mode === 'intro' || Boolean(g.raceBusy) || Boolean(g.autopilot) || (g.mode !== 'flight' && (g.walking ? g.eyeLevel : g.cameraMode === 'cabin'));
-    if (phase === 'free' && me && eligible(g)) {
+    if (phase === 'free' && me && !hop && eligible(g)) {
       let best = null, bd = Infinity;
       for (const c of list) { const d = away(c, me); if (d < bd) { bd = d; best = c; } }
       // (an offer put away comes again once the player has left its marker: aside.frame)
@@ -378,11 +420,23 @@ export function createPlayground(list, host) {
       hold: hold.up() ? { words: PLAYGROUND_WORDS.hold, part: Math.round(hold.part() * 100) / 100 } : null,
       // (the target's foot on the game's ground, where view.js stands it: `ground(targetAt.x, targetAt.z)`)
       view: { ...shown, target: shown.target ? { ...shown.target, y: host.ground(shown.target.x, shown.target.z) } : null, zone },
+      // (hop.js #pg-hop while a change of place is on: the place's name, what ended for it, and hop.mjs's phase: 'load' while the
+      // picture stands, 'fade' while it goes, HOP.fade s)
+      ...(hop ? { hop: { name: hop.name, line: hop.line, phase: hop.s.phase } } : {}),
     };
   }
 
   return {
-    frame, key, pad, text, quit,
+    frame, key, pad, text, quit, startFromMap,
+    /** index.js nearest (the list after a race's challenges, race-end/offer.mjs): the `n` nearest things to do, nearest first. */
+    nearest(x, z, n = 1) {
+      return list.map((c) => ({ id: c.id, kind: c.kind, name: c.name, district: c.district, x: c.start.x, z: c.start.z, d: Math.hypot(c.start.x - x, c.start.z - z), best: bests.get(c.id)?.score ?? null }))
+        .sort((a, b) => a.d - b.d).slice(0, n);
+    },
+    /** index.js `hopping: () => hop.on`. */
+    hopping: () => Boolean(hop),
+    /** main.js hopCity.hold: the brakes hold under the picture until it fades (`hopHeld`). */
+    holds: () => Boolean(hop) && hop.s.phase !== 'fade',
     /** Is the controller's X down now (loops/hold-stop.js xDown)? Set before each tick. */
     padX: (down) => { padX = Boolean(down); },
     phase: () => PLAYGROUND_PHASES[phase],
@@ -400,6 +454,7 @@ export function createPlayground(list, host) {
       read.s = 0; read.x = 0; read.z = 0; hold.drop(); holdOn = null; padX = false;
       // (the drive's clock starts again with the drive)
       lastMs = 0; toastText = null; card = null; offer = null; hud = null; count = null; zone = null; shown = { hidden: false, active: null, quiet: false, target: null };
+      hop = null;
     },
     /** The markers: each thing to do's place, kind and words, on the ground. */
     markers: () => list.map((c) => ({ id: c.id, kind: c.kind, name: c.name, label: KINDS[c.kind].label, colour: KINDS[c.kind].colour, glyph: KINDS[c.kind].glyph,

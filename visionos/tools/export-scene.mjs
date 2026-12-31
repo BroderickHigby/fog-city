@@ -146,6 +146,10 @@ import { gameBoarding, BOARDING_FILE, BOARDING_SOURCE } from './game-boarding.mj
 import { BOARDING_ROW, BOARDING_JOINT, BOARDING_MODES } from '../core/boarding.mjs';
 import { SPILL } from '../../waterfront/knockables/knocks.mjs';
 import { createSpillView } from '../../waterfront/knockables/spill-view.js';
+import { HOP_CSS } from '../../waterfront/playground/hop.js';
+import { HOP } from '../../waterfront/playground/hop.mjs';
+import { POSTER } from '../../waterfront/menu-starts/pick.mjs';
+import { FERRY_START } from '../../waterfront/sticky/opening-starts.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const SCENE_DIR = (id) => new URL(`visionos/FogCityVision/Resources/Scene/${id}/`, root);
@@ -2539,6 +2543,40 @@ export function exportFareMarks() {
  * see-through (the rings glow additively; RealityKit blends them): here its alpha is whole and the
  * app sets each piece's opacity. The drift zone's ring is not carried: no drift zone is on the drive.
  */
+/**
+ * The cover of a change of place (waterfront/playground/hop.js, over hop.mjs): main.js hands the playground `picture: startPicture`,
+ * the poster in front of the start while it loads (menu-starts/index.js: `(POSTERS[startPick?.race] ?? POSTER)[posterSize(...)]`;
+ * the drive's start, the Ferry Building's, has no poster of its own, so the game's poster.webp, the wide copy). Over it hop.js's #pg-hop
+ * puts the place's name (`b`, 800) and the line of what ended (`small`) at its foot on a shade from 40 % down, and a thin bar whose
+ * stripe slides to and fro; HOP_CSS's own colours and sizes are read here, and a change there stops the export.
+ */
+export function hopCover() {
+  const take = (re, what) => { const m = HOP_CSS.match(re); if (!m) throw new Error(`the hop's ${what}: hop.js draws it another way now (update hopCover and the app)`); return m; };
+  const starts = readFileSync(new URL('../../waterfront/menu-starts/index.js', import.meta.url), 'utf8');
+  if (!/const POSTER = \{\s*wide: new URL\('\.\/poster\.webp'/.test(starts) || new RegExp(`'${FERRY_START}':|\\b${FERRY_START}:`).test(starts.slice(starts.indexOf('const POSTERS'))))
+    throw new Error('the hop\'s poster: the Ferry Building start shows another picture now (update hopCover)');
+  const source = 'waterfront/menu-starts/poster.webp', bytes = readFileSync(new URL(`../../${source}`, import.meta.url));
+  const shade = take(/#pg-hop::before\{[^}]*inset:(\d+)% 0 0;background:linear-gradient\(transparent,rgba\((\d+),(\d+),(\d+),(\.?\d+)\)\)\}/, 'shade');
+  const bar = take(/#pg-hop i::after\{[^}]*width:(\d+)%;background:(#[0-9a-f]{6});animation:pg-hop ([\d.]+)s ease-in-out infinite alternate\}/, 'bar');
+  return {
+    bytes,
+    view: {
+      poster: 'hop-poster.webp', source, from: 'waterfront/playground/hop.js', size: [...POSTER.wide], fade: HOP.fade,
+      background: take(/#pg-hop\{[^}]*background:(#[0-9a-f]{6}) center\/cover/, 'background')[1],
+      text: take(/#pg-hop\{[^}]*;color:(#[0-9a-f]{6});font:/, 'name colour')[1],
+      small: take(/#pg-hop small\{font-size:15px;color:(#[0-9a-f]{6})\}/, 'line colour')[1],
+      weight: Number(take(/#pg-hop b\{font:(\d+) /, 'name weight')[1]),
+      shade: { from: Number(shade[1]) / 100, colour: [Number(shade[2]), Number(shade[3]), Number(shade[4])], alpha: Number(shade[5]) },
+      bar: {
+        colour: bar[2], width: Number(bar[1]) / 100, seconds: Number(bar[3]),
+        travel: Number(take(/@keyframes pg-hop\{to\{transform:translateX\((\d+)%\)\}\}/, 'bar travel')[1]) / 100,
+        height: Number(take(/#pg-hop i\{[^}]*height:(\d+)px;[^}]*background:#ffffff([0-9a-f]{2})\}/, 'bar track')[1]),
+        track: Number.parseInt(take(/#pg-hop i\{[^}]*background:#ffffff([0-9a-f]{2})\}/, 'bar track')[1], 16) / 255,
+      },
+    },
+  };
+}
+
 export function exportPlayground(core, badges) {
   const info = core.playgroundInfo();
   if (!info?.markers.length) return null;
@@ -4706,6 +4744,10 @@ export async function exportScene(id = 'embarcadero') {
   if (!badges) throw new Error('no playground badges: run node visionos/tools/capture-playground-badges.mjs');
   const playground = exportPlayground(createDriveCore(slice), badges);
   if (playground) files.set(playground.view.file, playground.file);
+  // The cover of a change of place ("Start now" from the list after a race, playground/hop.js): the start's poster, the place's
+  // name and the bar, in hop.js's colours; when it stands and fades is the drive's (playgroundText's hop)
+  const hop = playground ? hopCover() : null;
+  if (hop) files.set(hop.view.poster, hop.bytes);
   // The splash where the cab goes into the bay (water-crash-view.js): when and where is the drive's ('water' events, the frame's waterAge)
   const waterSplash = exportWaterSplash();
   files.set(waterSplash.view.file, waterSplash.file);
@@ -4806,6 +4848,7 @@ export async function exportScene(id = 'embarcadero') {
     runClub: runClub.view,
     fare: fareMarks.view,
     ...(playground ? { playground: playground.view } : {}),
+    ...(hop ? { hop: hop.view } : {}),
     streetcars: streetcar.view,
     ...(cableCars ? { cableCars: cableCars.view } : {}),
     rider: seatedRider.view,

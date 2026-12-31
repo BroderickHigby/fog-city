@@ -1866,8 +1866,8 @@ Only rendering, head tracking, comfort and native input live in Swift.
   `street-events/actors` makes them and hands them packed each tick (`getawayThings`); the app
   draws them (`GetawayThingsView`: lit boxes and billboard puffs, moved between ticks), repaints the
   hunters among the traffic cars (`TrafficCars.repaint`) and shows the list, card, box, words and run
-  card in the race overlay (`GetawayPanels.swift`). Not carried: the list's challenges and other
-  missions and the getaway's story line (`story.why`), the hop-in's picture,
+  card in the race overlay (`GetawayPanels.swift`). Not carried: the list's other missions and the
+  getaway's story line (`story.why`), the hop-in's picture,
   the mission card's buttons and holding X to leave it (no button on the pad), the game's SVG icons
   (an SF Symbol car stands in) and the smoke's noise. `getaway.spec-node.mjs` holds the list, the
   start, the hunt and the end to the game's modules on the drive's streets (one cab gets away, one
@@ -1901,6 +1901,33 @@ Only rendering, head tracking, comfort and native input live in Swift.
   the cab driving on; kit `GetawayTests` runs it through the `DriveLoop` under JavaScriptCore (Node
   through the same bridge: the result and the list 180 ticks after the line, rows next and again,
   the timer 1 then 0.8 120 ticks on, the end and the leave 600 ticks after the card came).
+- **"Start now": the list's challenges close by** (CORE_VERSION 81) are `race-end/offer.mjs`
+  endOffer's `playground?.nearest?.(car.x, car.z, 40)` over the drive's own playground
+  (`playground/index.js` nearest): after the opening race and after a course race the list ends
+  with "Around the city", the nearest challenge of each kind with its kind and distance ("Pier 39
+  to Ghirardelli · Time trial · 400 ft away", the Embarcadero speed trap). A row picked is the
+  game's `race.stop(car); playground?.startFromMap?.(id)`: the race is stopped and left in that
+  moment (the result card goes with it), then `startFromMap` puts the car on the challenge's line,
+  facing its way (`travel.mjs` jumpTarget), under `hop.js`'s cover and `hop.mjs`'s timing. The
+  drive's slice is whole and built where the car is put, so the cover stands `HOP.least` (0.7 s)
+  with the brakes held (`main.js` hopCity.hold, `hopHeld`), fades in `HOP.fade` (0.35 s) with the
+  car free, and once it has gone the challenge begins with its count, as from its marker. In the
+  headset the cab stays, the steady thing round the seated player while the world is swapped:
+  round the seat, 3.6 m out, the game's dark (`#pg-hop`'s background) stands in place of the
+  street, and over the bonnet where the race's banner stands, the start's poster
+  (`menu-starts/poster.webp`, which `main.js` hands the playground as `picture`: the Ferry Building
+  start has no poster of its own) with the place's name and the thin purple bar whose stripe
+  slides to and fro (still under Reduce Motion); both go together over the fade with CSS's
+  `ease-in` (kit `HopCover`). Nothing is fixed to the head, and the black put-back fade stays off
+  under the cover and at the challenge's start on its line. `export-scene.mjs` hopCover copies the
+  poster into the scene and reads the colours, the shade, the bar's width, travel and seconds and
+  the fade from `HOP_CSS` and `HOP`, and stops on a change there. Not carried: the game's `letGo`
+  line ("Your rider got out", "Your pickup is called off": the drive's Start now ends no fare, and
+  none rides while the list stands after a race) and the list's other missions.
+  `list-try.spec-node.mjs` races the wharf, picks the trial and holds the race's end, the car on
+  the line, the cover's 42 held ticks and 21 fading ones and the count after them to the game's
+  modules; kit `HopTests` runs the same through the `DriveLoop` under JavaScriptCore with the
+  presenter (no black) and the cover's opacity, and holds `HopCover`'s curve and stripe.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -5112,6 +5139,14 @@ The cloud cannot measure or judge these:
     as the race being over. Press B: list and card should go at once and the drive go on. Race again
     and pick Race again: the wharf grid should come back. Race once more and leave both alone: the card
     should go after 10 s and the list stay until you drive off.
+103. **"Start now" from the list after a race** (Dec 31) has never been seen on the headset. Race the
+    Fisherman's Wharf sprint to its line and pick "Pier 39 to Ghirardelli" under Around the city: the
+    street round the cab should go dark at once with the Ferry Building poster over the bonnet, the
+    name on it and the purple stripe sliding, for under a second, then fade, with the cab standing on
+    the trial's line and its count starting. Say whether the cab staying while the outside goes dark
+    is comfortable, whether the poster reads at that distance, whether any black blink or jump shows
+    at the end, and whether the brakes hold while it stands (press the throttle). Try the same from
+    the list after the opening race with the Embarcadero speed trap.
 
 ## Street scenery from the running game
 
@@ -5426,9 +5461,9 @@ when it changes), the materials it recoloured and the pictures it made.
 
 Brought up to the web game of Dec 31 (main 9ba7b914), the headset does not carry yet: the race's
 roof rockets (X and Y fire, the hit lines, health and the missile warning), the Foschia Spider as
-the player's default car (the taxi is kept, as the drive is a cab's), the list's challenges and
-other missions (`race-end/`: the list after the opening race with its getaway and the list after a
-course race with its result card are carried), being thrown from the
+the player's default car (the taxi is kept, as the drive is a cab's), the list's other missions
+(`race-end/`: the list after the opening race with its getaway, the list after a course race with
+its result card and both lists' challenges close by with "Start now" are carried), being thrown from the
 car in a hard crash (`bail/`, on foot: the headset keeps the rider seated, with no forced head
 motion), the cab's paint, glass, brightwork, rims and trim reflecting the street around it
 (`street-capture.js`, a live cube the game renders since Dec 30, `street-shine.js` `liveMirror`:

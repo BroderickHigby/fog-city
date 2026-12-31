@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import Observation
 import FogCityDriveKit
 
@@ -57,6 +58,10 @@ final class AppModel {
     var ghostLine: SceneManifest.Race.Ghost.Line?
     /// The playground's kinds' colours (challenges.mjs KINDS, through the drive core's markers): its cards and run box wear them.
     var playgroundColours: [String: String] = [:]
+    /// The cover of a change of place as it stands this frame (nil when none), its look (scene.json hop) and the start's poster.
+    var hopCover: HopCover?
+    var hopLook: SceneManifest.Hop?
+    var hopPoster: UIImage?
     /// The bump meter's faces and sign, from the game's own drawings (DriveCore.bumpDrawings).
     var bumpDrawings: BumpDrawings?
     /// The race's key map is on (from the count to the line): the panel shows Drift and NOS.
