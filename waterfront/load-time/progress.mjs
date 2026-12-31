@@ -15,6 +15,8 @@
 // mark is due, at LATE_PACE: no long task carries it far ahead). A good estimate gives a straight
 // line. An estimate that was too short makes the bar slow down: it never stops and never goes back,
 // and it reaches the end only when the game says the street is on screen.
+// (On a slow computer the parts of the start tell more than what is left: ./slow-wait.mjs.)
+import { createSlowWait, SLOW_FROM } from './slow-wait.mjs';
 
 /** Start-up marks (./timings.js markLoad) the bar listens for, in order. */
 export const STAGES = ['world', 'streets', 'city', 'built', 'playable', 'shown'];
@@ -110,9 +112,10 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
  * firstVisit: the browser has nothing of the game yet (FIRST_VISIT).
  * mapDone: how much of the map the first page had made ready when the player wanted the game (0 to 1).
  * still: the bytes that this start loads after its first picture (STILL, LISTED.bytes).
+ * place: the start (../sticky/opening-starts.mjs), for the last part of a slow computer's wait (./slow-wait.mjs).
  * All times are seconds since the page opened, or since the player wanted the game (bar.js). A mark before that moment has a time below 0.
  */
-export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, rate = DEFAULT_RATE, profile = null, learned = null, firstVisit = false, mapDone = 0, still = LISTED.bytes } = {}) {
+export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, rate = DEFAULT_RATE, profile = null, learned = null, firstVisit = false, mapDone = 0, still = LISTED.bytes, place } = {}) {
   const ref = { ...REFERENCE };
   if (profile) for (const key of Object.keys(ref)) ref[key] *= profile[key] ?? 1;
   const reached = new Map(); // mark -> time
@@ -123,6 +126,12 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
   let seen = 0; // bytes a second that the connection gives at least, as the files show that are in
   let list = null; // the programs that are made ahead: { awaited, all, at }: seconds that those still take which the picture waits for in any case, and all of them
   let made = null; // when the last program of that list was made
+  const slowWait = createSlowWait(place);
+  let lowest = false; // the page has the lowest picture level, in a browser that makes graphics programs beside it
+  /** Does the wait go by the parts of a slow computer's start? Not with such a list, not where this release was played before (its programs are kept), and not on a quick computer. */
+  const bySlowParts = () => lowest && firstVisit && !list && !(timed && k < SLOW_FROM);
+  /** The seconds that its files need at least, on this connection (slow-wait.mjs eta). */
+  const slowFiles = (t) => ({ world: Math.max(0, first - got) / speed(t), city: Math.max(0, first + late - got) / speed(t), near: FIRST_VISIT.bytes / speed(t) });
   let knots = [[0, 0], [0, 0]]; // the bar's path: [time, share], straight between
   /** Seconds a stage takes on this device. For the last one, `shown`: programS, the seconds of one program. */
   const takes = (stage, programS = FIRST_VISIT.programS) => (stage === 'first' ? 1 - mapDone * (1 - MAP_READY_FIRST_S / REFERENCE.first) : 1) * (learned?.[stage] > 0 ? learned[stage]
@@ -151,7 +160,7 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
     return Math.max(0, still(list.awaited), Math.min(still(list.all), LISTED.by - t + LISTED.tail));
   };
   /** Seconds from t to the moment the game shows: the page's own work, or the graphics process if that is behind. */
-  const eta = (t) => (done !== null ? 0 : Math.max(pageEta(t), madeIn(t)));
+  const eta = (t) => (done !== null ? 0 : bySlowParts() ? slowWait.eta(t, slowFiles(t)) : Math.max(pageEta(t), madeIn(t)));
   function pageEta(t) {
     const r = speed(t);
     const tail = Math.min(k * TAIL_S, takes('built') + takes('playable'));
@@ -187,6 +196,7 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
   }
   /** Seconds from t to the next mark (STAGES), as eta() takes it. */
   function due(t) {
+    if (bySlowParts()) return Math.max(slowWait.due(t, slowFiles(t)), DUE_MIN_S);
     const r = speed(t);
     if (!reached.has('world')) {
       // The world is built in one long task once its files are in (until bar.js has timed that task).
@@ -251,9 +261,13 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
       if (list?.all > 0 && seconds?.[1] === 0) made = t;
       list = seconds === null ? null : { awaited: seconds[0], all: seconds[1], at: t };
     },
-    mark(name, t) { if (STAGES.includes(name) && !reached.has(name)) reached.set(name, t); },
+    mark(name, t) { slowWait.mark(name, t); if (STAGES.includes(name) && !reached.has(name)) reached.set(name, t); },
+    /** The page draws at the lowest picture level (./quality.js), in a browser that makes graphics programs beside it. */
+    slow(on) { lowest = on; },
+    /** The way of the first half minute: the second when its turn behind the picture ends, or whether it may still get one (slow-wait.mjs). */
+    way(state) { slowWait.way(state); },
     /** The device took `seconds` for the task that builds the world (REFERENCE_PREPARE_S on the reference Mac), or for the map beside the first page (mapReference). */
-    prepared(seconds, reference = REFERENCE_PREPARE_S) { if (seconds > 0) { k = clamp(seconds / reference, 0.6, 8); timed = true; } },
+    prepared(seconds, reference = REFERENCE_PREPARE_S) { if (seconds > 0) { k = clamp(seconds / reference, 0.6, 8); timed = true; slowWait.device(k); } },
     /** The game shows: run to the end in `seconds`. */
     finish(t, seconds = 0.25) {
       if (done === null) { done = t; knots = [[t, shown(t)], [t + seconds, 1]]; }

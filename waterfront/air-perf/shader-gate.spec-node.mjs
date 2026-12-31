@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as T from 'three';
 import { createShadowTurns, goesFree, installShaderGate, openShaderGate, rankOf } from './shader-gate.js';
 import { MENU_AT_LEAST, PHOTO_AT_LEAST, PHOTO_COST_MS } from './first-draw-pace.mjs';
 import { MOST, MOST_AHEAD, MOST_BEHIND_MENU } from './link-queue.mjs';
 import { phase } from './ready.js';
 import { askForGame, offerGame } from '../menu-starts/asked.mjs';
+import { loadSignals } from '../load-time/signals.mjs';
 
 const camera = new T.PerspectiveCamera(); camera.updateMatrixWorld(true);
 const AT_ONCE = { frame: null, later: (run) => run() }; // (askForGame: the press has its answer)
@@ -200,6 +202,15 @@ test('graphics that the browser takes away behind the photo and gives back: all 
     assert.ok(page.t - from < 20000, `${page.t - from} ms`);
     assert.equal(page.unmade, 0, 'and with programs that the browser has');
   });
+});
+
+test('the loading bar hears whether the browser makes programs beside the page: a slow start is divided another way where it does not', (t) => {
+  const told = () => loadSignals.marks().filter(([name]) => name === 'programs-beside').length, before = told();
+  installShaderGate({ renderer: { getContext: () => ({}), extensions: { get: () => null } } }); // (Firefox)
+  assert.equal(told(), before);
+  behindThePhoto(t, { things: 1 });
+  assert.equal(told(), before + 1);
+  assert.match(readFileSync(new URL('../load-time/bar.js', import.meta.url), 'utf8'), /if \(name === 'programs-beside'\) programsBeside = true;/);
 });
 
 test('behind the photo a slow chip gets at least 24 new programs with a picture, in front of the start menu at least 4', (t) => {

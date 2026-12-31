@@ -186,8 +186,13 @@ function begin() {
     firstVisit,
     mapDone,
     still: phone ? undefined : STILL[window.__fcStart], // (counted on computers; a phone reads the whole city first)
+    place: window.__fcStart,
   });
   if (begun?.ready) model.prepared(begun.seconds, mapReference(begun));
+  /** The browser makes graphics programs beside the page (air-perf/shader-gate.js). In Firefox it does not, and the last part of the wait is much longer. */
+  let programsBeside = false;
+  /** Such a browser, and the page has the lowest picture level: ./quality.js writes that into the address as the game begins to load, which may be after the press. */
+  const lowest = () => programsBeside && !phone && new URLSearchParams(location.search).get('quality') === 'low';
 
   // ---------------------------------------------------------------- drawing
   /** The bar's clock: seconds since the player wanted the game. */
@@ -219,8 +224,11 @@ function begin() {
     const t = seconds();
     model.bytes(received(), t);
     if (came.size !== noted) { noted = came.size; model.line(lineSeen(came.values())); }
-    model.left(loadSignals.left(), t);
+    const left = loadSignals.left();
+    model.left(left, t);
+    if (left) model.way(typeof left.way === 'number' ? (left.way - origin) / 1000 : left.way);
     try { model.making(globalThis.__fcMaking?.() ?? null, t); } catch { /* the bar goes by the rest */ } // (air-perf/ready-made.mjs)
+    model.slow(lowest());
     draw(model.aim(t), t);
     label(model.shown(t));
   }
@@ -232,6 +240,7 @@ function begin() {
   const stopPulse = () => { clearInterval(pulse); pulse = null; };
   function onMark(name, at = performance.now()) {
     if (over) return;
+    if (name === 'programs-beside') programsBeside = true;
     if (name === 'got-world' && pulse) {
       const beside = map(), task = (at - beat) / 1000;
       stopPulse();

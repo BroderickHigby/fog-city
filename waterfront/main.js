@@ -2329,6 +2329,7 @@ async function start() {
   const FULL_WAIT_MS = 1500;
   let fullSince = 0, aheadUntil = 0, wayMade = false; // (wayMade: all of it was ready behind the picture)
   let onlyChip = false; // (the picture stays for nothing but graphics programs that are still made)
+  let wayOver = null; // (when its turn was over behind the picture, for the loading bar)
   /** The way of the first half minute has its turn, until then at most. */
   function goAhead(until) { airPhase.ahead = true; aheadUntil = until; city.lookAlong?.(airPhase.way, camera); }
   /** Everything that is here by now: shapes, pictures, programs and files. (While it grows, the picture waits: menu-starts/curtain.mjs.) */
@@ -2337,6 +2338,7 @@ async function start() {
   signalLeft(() => (!curtain.closed ? null : {
     files: window.__loadGate?.left?.() ?? 0, programs: airPerf?.programsLeft?.() ?? 0,
     done: { files: window.__loadGate?.done?.() ?? 0, programs: airPerf?.programsDrawn?.() ?? 0 }, whole: cityReady,
+    way: !slowLine() && (airPhase.ahead ? aheadUntil : wayOver ?? Boolean(airPhase.way && airPerf?.makesPrograms?.())), // (when the turn of that way ends, or whether it gets one behind the picture)
   }));
   // The picture in front of the game stays until what stands behind it is ready to be seen (menu-starts/curtain.mjs): at the
   // page's start, and when a race or a jump puts the player in another part of the city. The class `playing` waits for it
@@ -4222,7 +4224,7 @@ async function start() {
     // (behind the picture its time is over only when that waits for no program either, or when the line proves too slow for it)
     const making = curtain.closed && airPhase.way && airPerf?.makesPrograms?.() ? airPerf.madeLeft() : 0;
     const slow = curtain.closed && slowLine();
-    if (airPhase.ahead && (!busyAhead || slow || (performance.now() > aheadUntil && !making))) { airPhase.ahead = false; wayMade = curtain.closed && !slow; }
+    if (airPhase.ahead && (!busyAhead || slow || (performance.now() > aheadUntil && !making))) { airPhase.ahead = false; wayMade = curtain.closed && !slow; wayOver = slow ? null : performance.now(); }
     // (the city waits a moment to see whether something else comes: the full models come in that time already)
     const calm = cityReady || worldReady.waitingFor === null;
     if (!curtain.closed) fullSince = 0; else if (calm) fullSince ||= performance.now();
