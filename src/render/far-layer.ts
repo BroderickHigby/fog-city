@@ -527,6 +527,15 @@ export class FarLayer {
     this.ends = { northZ, southZ };
   }
 
+  /** Never drawn: something in the layer's material with the layout of every cell (a position, a colour with its alpha, no normals). One graphics
+   *  program draws them all: whoever asks for this one's has it ready when the first cell arrives. */
+  standIn(): THREE.Mesh {
+    const shape = new THREE.BufferGeometry();
+    shape.setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
+    shape.setAttribute("color", new THREE.BufferAttribute(new Uint8Array(12), 4, true));
+    return new THREE.Mesh(shape, this.material);
+  }
+
   /** Start near-first loading. Native GPUs eventually load every cell. */
   start(): void {
     if (this.started) return;

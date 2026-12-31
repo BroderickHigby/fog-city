@@ -21,6 +21,13 @@ test('a picture leaves out what is not read, asks nothing, and draws it once it 
   assert.deepEqual([log, photo.left, photo.ready()], [['a'], 0, false]);
 });
 
+test('the pace hears what a new program is for: what the picture needs is not counted like what stands out of view', () => {
+  const heard = [], photo = createPhotoPrograms({ may: (kind) => heard.push(kind) > 0 }), log = [], all = ['a', 'b', 'c', 'd'].map((n) => program(n));
+  for (const p of all) photo.watch(p); photo.readAhead(10);
+  for (const [i, kind] of ['view', 'shadow', 'needed', 'aside'].entries()) assert.equal(photo.draw(kind, drawWith(all[i], log)), true);
+  assert.deepEqual(heard, ['view', 'shadow', 'needed', 'aside']);
+});
+
 test('a program that is still being linked is not read, and nothing waits for it', () => {
   const { photo, log } = setup(), a = program('a', false), b = program('b');
   photo.watch(a); photo.watch(b);
