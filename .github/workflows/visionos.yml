@@ -218,7 +218,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           JSC_useJIT: "false"
-        run: swift test --package-path visionos/FogCityDriveKit --filter "DriveCoreTests/testATickFitsWellInsideAFrame|RaceTests/testARaceTickTiming|TrafficTests/testATickAmongTrafficTiming|PeopleTests/testATickAmongPeopleTiming|FareTests/testABookingTiming|StreetcarTests/testATickAsTheStreetcarsPassTiming|FanTests/testARaceTickWithTheFansTiming|RunnerTests/testATickDoesNotHoldTheThreadThatDraws" 2>&1 | grep -E "JSC tick|JSC race tick|JSC shift tick|streetcars pass|drawing thread|passed|failed|error:" || true
+        run: swift test --package-path visionos/FogCityDriveKit --filter "DriveCoreTests/testATickFitsWellInsideAFrame|RaceTests/testARaceTickTiming|TrafficTests/testATickAmongTrafficTiming|PeopleTests/testATickAmongPeopleTiming|FareTests/testABookingTiming|StreetcarTests/testATickAsTheStreetcarsPassTiming|FanTests/testARaceTickWithTheFansTiming|RunnerTests/testATickDoesNotHoldTheThreadThatDraws|WebEngineTimingTests/testATickAmongPeopleInAHiddenWebViewTiming" 2>&1 | grep -E "JSC tick|JSC race tick|JSC shift tick|streetcars pass|drawing thread|passed|failed|error:" || true
       - name: What posing the nearest people and the fare's rider, blending the full figures and writing the tyres' soil cost in a release build (the headset runs one)
         # The kit tests above are a debug build, many times slower at the posing's arithmetic.
         if: ${{ !cancelled() }}
@@ -481,7 +481,7 @@ jobs:
         # (the simulator shut down first: on 17 Dec, timed beside it, every tick took 1.5 to 3 times the Intel Macs')
         run: |
           xcrun simctl shutdown all || true
-          swift test --package-path visionos/FogCityDriveKit --filter "DriveCoreTests/testATickFitsWellInsideAFrame|RaceTests/testARaceTickTiming|TrafficTests/testATickAmongTrafficTiming|PeopleTests/testATickAmongPeopleTiming|FareTests/testABookingTiming|StreetcarTests/testATickAsTheStreetcarsPassTiming|FanTests/testARaceTickWithTheFansTiming|RunnerTests/testATickDoesNotHoldTheThreadThatDraws" 2>&1 | grep -E "JSC tick|JSC race tick|JSC shift tick|streetcars pass|drawing thread|passed|failed|error:" || true
+          swift test --package-path visionos/FogCityDriveKit --filter "DriveCoreTests/testATickFitsWellInsideAFrame|RaceTests/testARaceTickTiming|TrafficTests/testATickAmongTrafficTiming|PeopleTests/testATickAmongPeopleTiming|FareTests/testABookingTiming|StreetcarTests/testATickAsTheStreetcarsPassTiming|FanTests/testARaceTickWithTheFansTiming|RunnerTests/testATickDoesNotHoldTheThreadThatDraws|WebEngineTimingTests/testATickAmongPeopleInAHiddenWebViewTiming" 2>&1 | grep -E "JSC tick|JSC race tick|JSC shift tick|streetcars pass|drawing thread|passed|failed|error:" || true
       - if: always()
         uses: actions/upload-artifact@v6
         with:
