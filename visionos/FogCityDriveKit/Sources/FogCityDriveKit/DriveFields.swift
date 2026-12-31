@@ -504,6 +504,16 @@ public struct DriveEvent: Decodable, Equatable {
     public var shout: String?
     public var score: String?
     public var after: Double?
+    /// A "finish-show" event (the end of a race as finish/index.js shows it): the place as a number and its
+    /// suffix, its colour, the confetti's colours and how many pieces fly, "top" or "home", and what it
+    /// paid ("+$1,000" or ""); `place`, `score` (the crowd's cue) and `seconds` as above. See FinishShow.
+    public var number: String?
+    public var suffix: String?
+    public var color: String?
+    public var colors: [String]?
+    public var pieces: Int?
+    public var rank: String?
+    public var pay: String?
 
     public init(type: String) { self.type = type }
 
@@ -523,6 +533,7 @@ public struct DriveEvent: Decodable, Equatable {
         case won, stakeCents, purseCents, lost
         case what
         case bumps, wild, change, tip, fly, up, face, rider, shout, score, after
+        case number, suffix, color, colors, pieces, rank, pay
     }
 
     /// Lenient: a field of another type than expected reads as absent, so one odd event never loses a tick's events.
@@ -570,6 +581,10 @@ public struct DriveEvent: Decodable, Equatable {
         bumps = whole(.bumps); wild = flag(.wild); change = number(.change); tip = number(.tip)
         fly = string(.fly); up = flag(.up); face = string(.face); rider = string(.rider); shout = string(.shout)
         score = string(.score); after = number(.after)
+        // (self.: `number` here is the decoder's helper above)
+        self.number = string(.number); suffix = string(.suffix); color = string(.color); pieces = whole(.pieces)
+        colors = try? c.decodeIfPresent([String].self, forKey: .colors)
+        rank = string(.rank); pay = string(.pay)
     }
 }
 

@@ -212,6 +212,10 @@ public struct SceneManifest: Decodable {
         /// The NOS's own sounds (capture-nos-sound.mjs, rendered by the game's nos-sound.mjs): sound id
         /// (NosVoice.sounds: bang, surge, click, purge, jet, jet-loop) -> file, and `source`.
         public var nos: [String: String]?
+        /// The end of a race's three cues (capture-finish-sounds.mjs, rendered by the game's own cue player
+        /// from finish/look.mjs: 32-bit float WAV, mono): cue id (finish-triumph, finish-podium, finish-home,
+        /// a 'finish-show' event's `score`) -> file, and `source`.
+        public var finish: [String: String]?
         /// The taxi's horn as the game's street-audio.js sounds the stock one (drive-core.mjs HORN):
         /// its recording, looped while held, up to `gain` in `attack` s, and let go down to nothing in
         /// `release` s and stopped at `stop` s; heard from `at` in the cab's frame.

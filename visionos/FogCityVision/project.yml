@@ -65,6 +65,10 @@
 # the cable's hum as the game's cable-car/audio.js synthesises them (`node
 # visionos/tools/capture-cable-sounds.mjs`, under a minute in headless Chromium; committed; the
 # scene export copies them into the scene's audio/cable, not into the app by themselves).
+# Resources/FinishSounds holds the end of a race's three cues (the crowd and brass for first, for second
+# and third, and for the rest) as the game's own cue player renders finish/look.mjs's scores (`node
+# visionos/tools/capture-finish-sounds.mjs`, seconds in headless Chromium; committed; the scene export
+# copies them into the scene's audio/finish, not into the app by themselves).
 # Resources/embarcadero.map.json is the part of the game's geography its dashboard map can show
 # from the drive's streets (`node visionos/tools/export-map.mjs`, about 15 seconds; committed): the
 # drive core paints the game's own street-map sheets from it (DriveCore.streetMap).

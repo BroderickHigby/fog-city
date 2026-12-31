@@ -84,6 +84,7 @@ import { readFootsteps, STEP_VARIANTS, STEP_PITCHES, stepClip, CUTOFF as STEP_CU
 import { readCableSounds, CLACK_TAKES } from './capture-cable-sounds.mjs';
 import { readSoundBank, BANK_CLIPS } from './capture-sound-bank.mjs';
 import { readNosSound, NOS_SOUNDS } from './capture-nos-sound.mjs';
+import { readFinishSounds, FINISH_SOUNDS } from './capture-finish-sounds.mjs';
 import { fleetPaint } from '../../waterfront/taxi-lighting/fleet-materials.js';
 import { parkedFinish } from '../../waterfront/parked-detail.mjs';
 import { Figures as ParkFigures } from '../../waterfront/park-life/figures.js';
@@ -4592,6 +4593,18 @@ export async function exportScene(id = 'embarcadero') {
     if (!bytes) throw new Error(`no NOS sound ${id}: run node visionos/tools/capture-nos-sound.mjs`);
     files.set(`audio/nos/${id}.wav`, bytes);
     audio.nos[id] = `audio/nos/${id}.wav`;
+  }
+  // The end of a race's three cues (finish/look.mjs TRIUMPH, PODIUM, HOME), rendered by the game's own
+  // cue player (capture-finish-sounds.mjs, float WAV: the triumph's chord peaks over 1 before the bus);
+  // the core's 'finish-show' event names the one to play (`score`), in the car
+  const finishSounds = readFinishSounds();
+  if (!finishSounds) throw new Error('no finish sounds: run node visionos/tools/capture-finish-sounds.mjs');
+  audio.finish = { source: 'waterfront/finish/look.mjs' };
+  for (const id of FINISH_SOUNDS) {
+    const bytes = finishSounds.files.get(id);
+    if (!bytes) throw new Error(`no finish sound ${id}: run node visionos/tools/capture-finish-sounds.mjs`);
+    files.set(`audio/finish/${id}.wav`, bytes);
+    audio.finish[id] = `audio/finish/${id}.wav`;
   }
   // The horn: the bank's recording street-audio.js loops while it is held, and how it plays it
   audio.horn = { file: audio.bank[HORN.clip], gain: HORN.gain, attack: HORN.attack, release: HORN.release, stop: HORN.stop, loop: HORN.loop, at: hornAt(cab), source: 'waterfront/street-audio.js' };

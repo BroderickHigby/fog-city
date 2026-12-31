@@ -405,8 +405,9 @@ export function createRaceSession(env, options = {}) {
         outcome = { won: settled.won, how: e.how, place, stakeCents: settled.stake?.cents ?? 0, purseCents: settled.purseCents, rewardCents: settled.rewardCents, order: keys, seconds: e.seconds,
           level: ladder ? level : 0, prize: ladder ? settled.prizeCents : null, stake: Math.abs(settled.stake?.cents ?? 0) === STAKE_CENTS, best, next: next ? { id: next.id, level: next.level, name: next.name } : null,
           cars: new Map(atLine.map((r) => [r.key, { name: r.name, at: r.at }])), rows: new Map(atLine.map((r) => [r.key, r])) };
+        // (and race/index.js `fieldResult.how` and `.prize`, which finish/index.js reads with the reward and the purse)
         finishSeen = { place, of: rivals.length + 1, seconds: e.seconds, title: ordinal(place) + ' of ' + (rivals.length + 1), clock: raceClock(e.seconds),
-          reward: settled.rewardCents ?? 0, purse: settled.purseCents ?? 0 };
+          reward: settled.rewardCents ?? 0, purse: settled.purseCents ?? 0, how: e.how, prize: settled.prizeCents ?? null };
         // (race/index.js: a car still short of the line has its time at the line at the player's speed; the nearest finisher
         // within PHOTO s is a photo finish)
         const lineAt = crossedAt.get('player'), v = Math.max(8, Math.hypot(lastCar?.speed ?? 20, lastCar?.lateral ?? 0));

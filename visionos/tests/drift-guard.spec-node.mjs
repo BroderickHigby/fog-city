@@ -8077,3 +8077,83 @@ test('the café patios\' sets are still the knocks\' things as patio-layer.js of
     "['/waterfront/patio-placements.mjs', 'export const PATIO_LOD_M = 45;', 'export const PATIO_LOD_M = 0;'],"], 'capture-scenery.mjs');
   assert.deepEqual(missed, [], 'lines of the game or of the port that have moved');
 });
+
+test('the end of a race is still finish/\'s: the place, its money, its cue and the car easing off after the line, and the core and the app take them so', () => {
+  const finish = read('waterfront/finish/index.js'), look = read('waterfront/finish/look.mjs'), main = read('waterfront/main.js'), raceView = read('waterfront/race/index.js');
+  const core = read('visionos/core/drive-core.mjs'), session = read('visionos/core/race-session.mjs'), sounds = read('visionos/tools/capture-finish-sounds.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 140)}`);
+      else from = at + 1;
+    }
+  };
+  // -- the game's: a race of the player's own at its 'finish', heard by finish/, shown with its money, its score and the ease
+  inOrder(raceView, [
+    "emitGameEvent('race', { course: course.id, rematch: rematch?.rival ?? null, won, how: e.how, position, field: finalOrder.length, seconds: e.seconds, opening: Boolean(state.openingRun) });",
+    'fieldResult = { order: finalOrder, cars: new Map(fieldCars().map((c) => [c.key, c])), rows: new Map(standingRows().map((r) => [r.key, r])), position, purse, course: course.name, reward: settled.rewardCents, how: e.how,',
+    'level: settled.prizeCents === undefined ? 0 : levelNow(), prize: settled.prizeCents ?? null,',
+  ], 'race/index.js');
+  inOrder(finish, [
+    'const sound = createSound(ctx, { car: () => null }), still = globalThis.matchMedia?.(\'(prefers-reduced-motion: reduce)\');',
+    'const left = k % 2 === 0, x0 = left ? -20 : w + 20, y0 = h * (0.62 + 0.2 * Math.random()), reach = w * (0.12 + 0.62 * Math.random()), x1 = left ? reach : w - reach, y1 = h * (0.02 + 0.4 * Math.random());',
+    "const drift = (Math.random() - 0.5) * w * 0.12, turn = (Math.random() < 0.5 ? -1 : 1) * (400 + 700 * Math.random()), flat = 'rotate3d(1,.4,0,';",
+    "const piece = el('i', { style: 'background:' + look.colors[k % look.colors.length] });",
+    "{ transform: `translate(${x0}px,${y0}px) rotate(0) ${flat}0deg)`, easing: 'cubic-bezier(.1,.7,.4,1)' },",
+    "{ transform: `translate(${x1}px,${y1}px) rotate(${turn * 0.4}deg) ${flat}${turn * 0.5}deg)`, offset: 0.3, easing: 'cubic-bezier(.4,0,.8,.6)' },",
+    '{ transform: `translate(${x1 + drift}px,${h + 30}px) rotate(${turn}deg) ${flat}${turn * 1.6}deg)` },',
+    "], { duration: (SHOW_S - 0.35) * 1000 * (0.75 + 0.25 * Math.random()), delay: 220 * Math.random(), fill: 'both' });",
+    'const r = ctx.race?.info?.().field?.result, look = finishLook(e.position, { small: Boolean(ctx.touchScreen?.matches) });',
+    'const cents = (r?.reward ?? 0) + (r?.purse ?? 0) + Math.max(0, r?.prize ?? 0);',
+    'sound.play(look.score);',
+    'if (!still?.matches) {',
+    "place.animate([{ transform: 'scale(2.6)', opacity: 0 }, { transform: 'scale(.92)', opacity: 1, offset: 0.7 }, { transform: 'scale(1)', opacity: 1 }], { duration: 340, easing: 'ease-out' });",
+    "pay.animate([{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { duration: 260, delay: 420, fill: 'both', easing: 'ease-out' });",
+    'confetti(look);',
+    "layer.animate([{ opacity: 1 }, { opacity: 1, offset: 0.88 }, { opacity: 0 }], { duration: SHOW_S * 1000, fill: 'none' });",
+    'ctx.act?.easeOff?.();',
+    "ctx.on((e) => { if (celebrates(e)) due = e; }, 'race');",
+  ], 'finish/index.js');
+  // (one voice at a time: the race's own line and the notes wait until the place has gone)
+  inOrder(finish, ['body.finish-show :is(#race-count.banner,#sticky-finish-note,#sticky-toast,#race-caption,#gigs-tracker,#hud-notes,#act-prompt){visibility:hidden}'], 'finish/index.js');
+  inOrder(look, ['export const SHOW_S = 3.2;', 'export const EASE_S = 6;',
+    "if (Math.abs(input.throttle ?? 0) > 0.05 || Math.abs(input.steer ?? 0) > 0.05 || (input.brake ?? 0) > 0.05 || input.boost) return input;",
+    'return speed > 1.5 ? { ...input, throttle: -0.75, steer: bend } : input;'], 'finish/look.mjs');
+  inOrder(main, [
+    "import { EASE_S, easeOff, followStreet } from './finish/look.mjs';",
+    'let easeUntil = 0;', 'function afterFinish(input) {',
+    'if (simTick >= easeUntil || (touchDriving && touch.active) || walking.player || riding) return input;',
+    'const eased = easeOff(input, car.speed, followStreet(car, traffic.wayAt));',
+    'if (eased === input) easeUntil = 0; // (the player drives, or it stands)',
+    'const manual = scripted?.input ?? afterFinish(manualInput(pad));',
+    'race.tick({ car, horn: horn && !hornHeld && !(padHonk && race.resultUp()), blocked: raceBlocked(), dt: DT, throttle: manual.throttle,',
+    'simTick++;',
+    'easeOff: () => { easeUntil = simTick + EASE_S * 60; },',
+  ], 'main.js');
+  // -- the core's: the field result's how and prize kept, the show after the tick, the ease over the player's own input
+  inOrder(session, ['reward: settled.rewardCents ?? 0, purse: settled.purseCents ?? 0, how: e.how, prize: settled.prizeCents ?? null };'], 'core/race-session.mjs');
+  inOrder(core, [
+    "import { SHOW_S, EASE_S, easeOff, followStreet, finishLook, payLine, celebrates } from '../../waterfront/finish/look.mjs';",
+    'const r = race.finishResult();', 'const e = { position: r.place, how: r.how };', 'if (!celebrates(e)) return;',
+    'const look = finishLook(e.position);',
+    'const cents = (r.reward ?? 0) + (r.purse ?? 0) + Math.max(0, r.prize ?? 0);',
+    "events.push({ type: 'finish-show', place: e.position, number: look.number, suffix: look.suffix, color: look.color, colors: [...look.colors],",
+    'pieces: look.pieces, rank: look.rank, score: look.score.id, pay: payLine(cents), seconds: SHOW_S });',
+    'easeUntil = tick + EASE_S * 60;',
+    'function afterFinish(input) {', 'if (tick >= easeUntil) return input;',
+    'const eased = easeOff(input, car.speed, followStreet(car, traffic ? traffic.wayAt : NO_WAY));',
+    'if (eased === input) easeUntil = 0; // (the player drives, or it stands)',
+    'if (!driver && !harness && raw) raw = afterFinish(raw);',
+    'if (race) race.before(car, clamp(finite(raw?.throttle), 0, 1), auto);',
+    'tick++;',
+    'if (!harness) stepFinishShow();',
+    'const end = guide ? race?.openingEnd() : null;',
+  ], 'core/drive-core.mjs');
+  // -- the cues: rendered by the game's own player, the line that plays them
+  inOrder(sounds, ["export const PLAY_LINE = 'sound.play(look.score);';", "const sound = lib.createSound({ audio: () => ({ context: view, output: ctx.destination, audible: () => true }) }, { car: () => null });"], 'capture-finish-sounds.mjs');
+  assert.deepEqual(missed, [], 'lines of the game or of the port that have moved');
+});

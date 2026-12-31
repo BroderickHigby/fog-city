@@ -8213,6 +8213,15 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/finish/look.mjs
 	/** How long the place stands (s); the next game waits for it (sticky/index.js). */
 	var SHOW_S = 3.2;
+	var suffix = (n) => {
+		const t = n % 100;
+		return t > 10 && t < 14 ? "th" : [
+			"th",
+			"st",
+			"nd",
+			"rd"
+		][n % 10] ?? "th";
+	};
 	var crowd = (gain, seconds) => [
 		{
 			wave: "noise",
@@ -8298,7 +8307,7 @@ var FogCityDriveCore = (function(exports) {
 		brass(.16, [293.66, 440], .5, .55),
 		...crowd(.75, 2.4)
 	]);
-	cue("finish-home", .2, [
+	var HOME = cue("finish-home", .2, [
 		{
 			wave: "triangle",
 			hz: 440,
@@ -8316,7 +8325,7 @@ var FogCityDriveCore = (function(exports) {
 		},
 		...crowd(.7, 1.7)
 	]);
-	Object.freeze([
+	var PARTY = Object.freeze([
 		"#ffd23e",
 		"#ff5a7a",
 		"#3ec9ff",
@@ -8324,7 +8333,7 @@ var FogCityDriveCore = (function(exports) {
 		"#ffffff",
 		"#ff9d2e"
 	]);
-	Object.freeze({
+	var LOOKS$1 = Object.freeze({
 		1: {
 			color: "#ffd23e",
 			pieces: 90,
@@ -8360,6 +8369,67 @@ var FogCityDriveCore = (function(exports) {
 			]
 		}
 	});
+	/** `place`: 1 to the last. { number, suffix, color, pieces (of confetti), colors, score, rank ('top' or 'home') }. */
+	function finishLook(place, { small = false } = {}) {
+		const top = LOOKS$1[place], look = top ?? {
+			color: "#ffffff",
+			pieces: 34,
+			score: HOME,
+			colors: PARTY
+		};
+		return {
+			number: String(place),
+			suffix: suffix(place),
+			...look,
+			pieces: Math.round(look.pieces * (small ? .6 : 1)),
+			rank: top ? "top" : "home"
+		};
+	}
+	/** What stands under the place: what it paid, or nothing. `cents`: reward, purse and prize together. */
+	var payLine = (cents) => cents > 0 ? "+$" + Math.round(cents / 100).toLocaleString("en-US") : "";
+	/** Is this race event a finish to celebrate? (Not one that was given up or ran out of time.) */
+	var celebrates = (e) => Number.isInteger(e?.position) && e.position > 0 && e.how === "line";
+	/** The player's input, or while nobody touches the controls after the line: a firm brake, down to walking pace, along the street (`bend`). */
+	function easeOff(input, speed, bend = 0) {
+		if (Math.abs(input.throttle ?? 0) > .05 || Math.abs(input.steer ?? 0) > .05 || (input.brake ?? 0) > .05 || input.boost) return input;
+		return speed > 1.5 ? {
+			...input,
+			throttle: -.75,
+			steer: bend
+		} : input;
+	}
+	var turn$6 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	/** The place on a line nearest to a point: { x, z, heading, off (m right of the line) }. */
+	function nearestOn(points, x, z) {
+		let best = null, least = Infinity;
+		for (let i = 1; i < points.length; i++) {
+			const [ax, az] = points[i - 1], dx = points[i][0] - ax, dz = points[i][1] - az, l = Math.hypot(dx, dz);
+			if (!l) continue;
+			const k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (l * l))), px = ax + dx * k, pz = az + dz * k, d = Math.hypot(x - px, z - pz);
+			if (d < least) {
+				least = d;
+				best = {
+					x: px,
+					z: pz,
+					heading: Math.atan2(dx, -dz),
+					off: ((x - px) * -dz + (z - pz) * dx) / l
+				};
+			}
+		}
+		return best;
+	}
+	/**
+	* How to steer (-1 to 1, right +) so that the car stays on its street where this bends, as far from the middle as it is now.
+	* wayAt(x, z, heading, reach): the directed street there, { points }, or null (traffic.mjs). 0 where there is none.
+	*/
+	function followStreet({ x, z, heading, speed }, wayAt) {
+		const here = wayAt(x, z, heading, 18), on = here && nearestOn(here.points, x, z);
+		if (!on) return 0;
+		const lead = 8 + Math.abs(speed) * .7, ax = x + Math.sin(heading) * lead, az = z - Math.cos(heading) * lead;
+		const to = nearestOn((wayAt(ax, az, heading, 25) ?? here).points, ax, az), off = Math.max(-6, Math.min(6, on.off));
+		const tx = to.x + Math.cos(to.heading) * off, tz = to.z + Math.sin(to.heading) * off;
+		return Math.max(-.6, Math.min(.6, 2.2 * turn$6(Math.atan2(tx - x, -(tz - z)) - heading)));
+	}
 	//#endregion
 	//#region waterfront/curbs.mjs
 	var CURB_HEIGHT = .16;
@@ -148905,7 +148975,9 @@ var FogCityDriveCore = (function(exports) {
 					title: ordinal(place) + " of " + (rivals.length + 1),
 					clock: raceClock(e.seconds),
 					reward: settled.rewardCents ?? 0,
-					purse: settled.purseCents ?? 0
+					purse: settled.purseCents ?? 0,
+					how: e.how,
+					prize: settled.prizeCents ?? null
 				};
 				const lineAt = crossedAt.get("player"), v = Math.max(8, Math.hypot(lastCar?.speed ?? 20, lastCar?.lateral ?? 0));
 				const photo = e.how === "forfeit" || lineAt === void 0 ? null : photoFinish(cars().map((c) => [c.key, { at: c.at ?? lineAt + Math.max(0, finish - c.best) / v }]));
@@ -166385,7 +166457,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 77;
+	var CORE_VERSION = 78;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -167604,6 +167676,8 @@ var FogCityDriveCore = (function(exports) {
 		let peopleRace = true;
 		let stand = null;
 		const NO_ONE = Object.freeze([]);
+		/** No street (followStreet's wayAt without the traffic's ways). */
+		const NO_WAY = () => null;
 		let crosswalksOf = null, crosswalksMade = null, crossings = null;
 		/**
 		* Who is crossing the street now, as the last tick left them (main.js movingPeople:
@@ -169156,6 +169230,8 @@ var FogCityDriveCore = (function(exports) {
 			leftRace = null;
 			finishAt = -1;
 			finishSeen = null;
+			placedFor = null;
+			easeUntil = 0;
 			legBest = 0;
 			shift = null;
 			fareNow = null;
@@ -169474,6 +169550,50 @@ var FogCityDriveCore = (function(exports) {
 			});
 		}
 		const loopFare = Boolean(options.loopFare);
+		let placedFor = null, easeUntil = 0;
+		function stepFinishShow() {
+			if (!race || placedFor === race) return;
+			const r = race.finishResult();
+			if (!r) return;
+			placedFor = race;
+			const e = {
+				position: r.place,
+				how: r.how
+			};
+			if (!celebrates(e)) return;
+			const look = finishLook(e.position);
+			const cents = (r.reward ?? 0) + (r.purse ?? 0) + Math.max(0, r.prize ?? 0);
+			events.push({
+				type: "finish-show",
+				place: e.position,
+				number: look.number,
+				suffix: look.suffix,
+				color: look.color,
+				colors: [...look.colors],
+				pieces: look.pieces,
+				rank: look.rank,
+				score: look.score.id,
+				pay: payLine(cents),
+				seconds: SHOW_S
+			});
+			easeUntil = tick + 360;
+		}
+		/**
+		* main.js afterFinish over the player's own input (manualInput's: the keys, the pad, the race's key
+		* map): while nobody touches the controls after the line, a firm brake down to walking pace along the
+		* street (finish/look.mjs easeOff, followStreet over the traffic's ways); the player's input, or the
+		* car standing, ends it (`if (eased === input) easeUntil = 0;`).
+		*/
+		function afterFinish(input) {
+			if (tick >= easeUntil) return input;
+			if (input.kickdown || finite(input.handbrake) > .05) {
+				easeUntil = 0;
+				return input;
+			}
+			const eased = easeOff(input, car.speed, followStreet(car, traffic ? traffic.wayAt : NO_WAY));
+			if (eased === input) easeUntil = 0;
+			return eased;
+		}
 		let parkTrip = null, rideDispatch = null, parkBooked = false, parkTried = false, leftRace = null, legBest = 0, finishAt = -1, finishSeen = null;
 		/** The cab is on the park ride's own streets now (its fare booked: main.js navigation, the ride's route). */
 		const onLeg = () => parkBooked && navigation !== route;
@@ -169872,6 +169992,7 @@ var FogCityDriveCore = (function(exports) {
 			scenic++;
 			poseBoats();
 			if (sides) curbView(sides.update(car));
+			if (!driver && !harness && raw) raw = afterFinish(raw);
 			if (race) race.before(car, clamp(finite(raw?.throttle), 0, 1), auto);
 			const guided = Boolean(driver) && !race;
 			if (shift) shiftBefore(guided);
@@ -170172,6 +170293,7 @@ var FogCityDriveCore = (function(exports) {
 				options.raceFxTap?.(DT, input, view);
 				raceFx.update(DT, input, view);
 			}
+			if (!harness) stepFinishShow();
 			const end = guide ? race?.openingEnd() : null;
 			if (end && !parkTried) {
 				parkTried = true;
@@ -170993,7 +171115,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 77,
+				coreVersion: 78,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,

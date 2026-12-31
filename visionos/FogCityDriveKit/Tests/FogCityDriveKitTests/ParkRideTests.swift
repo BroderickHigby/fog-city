@@ -20,9 +20,16 @@ final class ParkRideTests: XCTestCase {
         var inputs = DriveLoop.Inputs()
         inputs.assist.moving = true
         var leftAt: Double?, note: FinishNote?, noteAt: Double?, after = 0
+        // (finish/index.js: the place has the screen from the line until the note, and nothing else is said meanwhile)
+        var shownFrom: Double?, placeShown: FinishShow?
         for _ in 0..<Int(240.0 / Self.display) {
             let out = loop.update(dt: Self.display, inputs: inputs)
             XCTAssertNotEqual(out.phase, .finished, "the drive goes on after the line")
+            if let show = out.hud?.finishShow {
+                if shownFrom == nil { shownFrom = loop.time; placeShown = show }
+                XCTAssertNil(out.hud?.finishNote, "the note waits while the place stands")
+                XCTAssertNil(out.hud?.race?.banner, "and the race's own line")
+            }
             if leftAt == nil, out.events.contains(where: { $0.type == "leave" }) { leftAt = loop.time }
             XCTAssertFalse(out.events.contains(where: { $0.type == "fare" && $0.phase == "booked" }), "no ride is booked")
             guard leftAt != nil else { continue }
@@ -38,6 +45,11 @@ final class ParkRideTests: XCTestCase {
         let result = try XCTUnwrap(loop.result, "the race's result is kept")
         // (the place has the screen for finish/'s SHOW_S, 3.2 s, before the note)
         XCTAssertEqual(try XCTUnwrap(noteAt) - left, 3.2, accuracy: 0.05)
+        let came = try XCTUnwrap(shownFrom, "the place had the screen")
+        let place = try XCTUnwrap(placeShown)
+        XCTAssertEqual(came, left, accuracy: 0.001, "from the line")
+        XCTAssertEqual(place.number, String(result.place))
+        XCTAssertEqual(place.pay, "+$1,000")
         XCTAssertEqual(shown, FinishNote(course: "", title: "You earned $1,000", line: "\(result.title) · \(result.clock)", instruction: ""))
         XCTAssertGreaterThan(after, Int(20.0 / Self.display), "the drive went on for 20 s after the note")
         XCTAssertEqual(loop.phase, .driving)

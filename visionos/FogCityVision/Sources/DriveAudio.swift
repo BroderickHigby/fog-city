@@ -10,8 +10,9 @@ import FogCityDriveKit
 /// game's code in the drive core each tick), Bay FM's music and its host as the game's radio plays them (waterfront/radio.js: the
 /// music straight to the mix at its own level; the host's lines, already through the game's
 /// car-radio tone, started, stopped, faded and ducked under as the game's own radio host asks, in
-/// the drive core), and the race's start chimes (the game's own notes, rendered by its code in the
-/// drive core).
+/// the drive core), the race's start chimes (the game's own notes, rendered by its code in the
+/// drive core), and the end of a race's cheer (finish/look.mjs TRIUMPH, PODIUM or HOME, rendered by the
+/// game's own cue player: brass calls over a crowd), in the car as the game plays it.
 @MainActor
 final class DriveAudio {
     /// Shared with the render thread: target hum Hz, tone gain, tyre gain, tyre cutoff, tone cutoff, master.
@@ -22,6 +23,9 @@ final class DriveAudio {
     private let chime = AVAudioPlayerNode()
     private var chimeFormat: AVAudioFormat?
     private var chimes: [Int: AVAudioPCMBuffer] = [:]
+    /// The end of a race's cues by id (the scene's audio.finish), and their player.
+    private let finishPlayer = AVAudioPlayerNode()
+    private var finishCues: [String: AVAudioPCMBuffer] = [:]
     private var hum: AVAudioSourceNode?
     /// The bank's loops as the game's car sound plays them (nil without all four clips: the synth plays).
     private var loops: CarLoopMixer?
@@ -71,7 +75,8 @@ final class DriveAudio {
     /// `first`: the song Bay FM starts on (DriveCore.firstSong, as the game's radio picks it).
     /// `carLoops`: the sound bank's loops in CarVoice.clips order (the scene's audio.bank files).
     /// `nosSounds`: the NOS's sounds in NosVoice.sounds order (the scene's audio.nos files, stereo).
-    init(chord: [(ratio: Double, level: Double)], tracks: [Song], first: Int = 0, carLoops: [URL?] = [], nosSounds: [URL?] = []) {
+    /// `finishCues`: the end of a race's cues by id (the scene's audio.finish files, mono float).
+    init(chord: [(ratio: Double, level: Double)], tracks: [Song], first: Int = 0, carLoops: [URL?] = [], nosSounds: [URL?] = [], finishCues: [String: URL] = [:]) {
         self.tracks = tracks
         self.track = max(0, first)
         params.initialize(repeating: 0, count: 6)
@@ -155,6 +160,22 @@ final class DriveAudio {
         engine.attach(chime)
         engine.connect(chime, to: engine.mainMixerNode, format: mono)
         chimeFormat = mono
+        // The end of a race's cheer (finish/index.js `createSound(ctx, { car: () => null })`: in the car, no
+        // point, so no carry), as rendered into the game's bus at 1 like the other sounds here
+        var cueFormat: AVAudioFormat?
+        for (id, url) in finishCues {
+            guard let file = try? AVAudioFile(forReading: url),
+                  let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+                  (try? file.read(into: buffer)) != nil else { continue }
+            // (one format for the player: the three are rendered alike)
+            if cueFormat == nil { cueFormat = file.processingFormat }
+            guard file.processingFormat == cueFormat else { continue }
+            self.finishCues[id] = buffer
+        }
+        if let cueFormat {
+            engine.attach(finishPlayer)
+            engine.connect(finishPlayer, to: engine.mainMixerNode, format: cueFormat)
+        }
         music.volume = 0.55
         voice.volume = 1
     }
@@ -178,6 +199,13 @@ final class DriveAudio {
         chime.play()
     }
 
+    /// The end of a race's cue (a 'finish-show' event's `score`): one at a time, a new one over the last.
+    func playFinish(_ id: String) {
+        guard started, let buffer = finishCues[id] else { return }
+        finishPlayer.scheduleBuffer(buffer, at: nil, options: .interrupts, completionHandler: nil)
+        finishPlayer.play()
+    }
+
     deinit { params.deallocate() }
 
     func start() {
@@ -198,6 +226,7 @@ final class DriveAudio {
         music.stop()
         voice.stop()
         chime.stop()
+        if !finishCues.isEmpty { finishPlayer.stop() }
         engine.stop()
         started = false
     }

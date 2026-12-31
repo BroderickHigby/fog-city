@@ -1,0 +1,85 @@
+{
+ "format": "fog-city-vision-finish-sounds",
+ "formatVersion": 1,
+ "inputs": {
+  "waterfront/finish/look.mjs": "b3936203815c16dabaeec8d8f827c59347ca24de1dd64ab47553c42f6e7902e6",
+  "waterfront/finish/index.js": "c0f75740ff51ccb302b6583b366e696727488be42999a594001aa62146d18ebe",
+  "waterfront/street-events/sound.js": "0e35db0c18ebdc7f3d0928f103dc9d87c76aec322fa725a1480cfe244e643322",
+  "waterfront/street-events/sounds.mjs": "04b2d762d7afd664914d7f1906e36fac2f7ae2ad11bc59b6fe64cf9509f55da6",
+  "waterfront/loop-sounds/voices.js": "223f54b23aa4b693277e1cafe9a65563060b1d8cffeac1663210ab2a0f7b5410",
+  "waterfront/loop-sounds/score.mjs": "68a979da01afab51ff6ece4f0dbb2056a63669222c6cf5acbe396921fba12a52",
+  "render": "4322ff1ce8447c53a3a07f6e02a8c6568c7a9f3d0a5c702b817df583ca4dffa1",
+  "visionos/tools/capture-finish-sounds.mjs": "f63cb640596f2e3773ae8b47d34a48b1e5d6d4de26019e68e76caf114b729cd7",
+  "visionos/tools/finish-sounds-entry.mjs": "2b4422ccdbdeaeb0bf5776adb3ba10d587afbfef22e682640cebd62edc5a2cca"
+ },
+ "source": "waterfront/finish/index.js show: sound.play(look.score); (street-events/sound.js createSound, in the car)",
+ "rendered": {
+  "channels": "mono",
+  "sample": "32-bit float",
+  "rate": 48000,
+  "bus": 1
+ },
+ "clips": {
+  "finish-triumph": {
+   "file": "finish-triumph.wav",
+   "level": 0.34,
+   "seconds": 3.125,
+   "parts": 8,
+   "nodes": {
+    "sources": 16,
+    "filters": 7,
+    "gains": 9,
+    "pans": 0
+   },
+   "sha256": "9342f2356b41fd5eb797c787878a2e069ae9dd244fa4c01ab13119de1e1a35ba",
+   "bytes": 600044,
+   "rate": 48000,
+   "peak": 1.21437,
+   "rms": 0.15655,
+   "firstHalf": 0.24053,
+   "afterTwo": 0.00003
+  },
+  "finish-podium": {
+   "file": "finish-podium.wav",
+   "level": 0.28,
+   "seconds": 2.525,
+   "parts": 5,
+   "nodes": {
+    "sources": 9,
+    "filters": 5,
+    "gains": 6,
+    "pans": 0
+   },
+   "sha256": "0b63b7c1be9f60ff3b4e00a30c181079045320edc805a708d82da043d24bed33",
+   "bytes": 484844,
+   "rate": 48000,
+   "peak": 0.56765,
+   "rms": 0.08179,
+   "firstHalf": 0.55529,
+   "afterTwo": 0
+  },
+  "finish-home": {
+   "file": "finish-home.wav",
+   "level": 0.2,
+   "seconds": 1.825,
+   "parts": 5,
+   "nodes": {
+    "sources": 5,
+    "filters": 3,
+    "gains": 6,
+    "pans": 0
+   },
+   "sha256": "478d387da7c4e6c1c46e6976b8f5250a322062f07c9aefc6b74a8240c78b67c7",
+   "bytes": 350444,
+   "rate": 48000,
+   "peak": 0.32172,
+   "rms": 0.05043,
+   "firstHalf": 0.88696,
+   "afterTwo": 0
+  }
+ },
+ "capturedWith": {
+  "browser": "chromium 158.0.8127.88",
+  "platform": "linux"
+ }
+}

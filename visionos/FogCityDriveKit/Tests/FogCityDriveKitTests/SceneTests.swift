@@ -87,6 +87,13 @@ final class SceneTests: XCTestCase {
         XCTAssertEqual(horn.at.count, 3)
         XCTAssertEqual(horn.at[0], 0)
         XCTAssertLessThan(horn.at[2], -1.8)
+        // the end of a race's three cues, as the game's own cue player renders finish/look.mjs's scores
+        let finishCues = try XCTUnwrap(scene.audio.finish)
+        for id in ["finish-triumph", "finish-podium", "finish-home"] {
+            let file = try XCTUnwrap(finishCues[id], id)
+            XCTAssertEqual(file, "audio/finish/\(id).wav")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: Paths.scene.appendingPathComponent(file).path), file)
+        }
         XCTAssertEqual(scene.landmarks.contains { $0.id == "ferry-building" }, true)
     }
 

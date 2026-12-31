@@ -1807,6 +1807,35 @@ Only rendering, head tracking, comfort and native input live in Swift.
   the terrace beside the game's own knocks: two tables go over on tick 195, told as the layer
   draws them until they lie still on tick 349. (The game's own help puts a cab left standing on
   the terrace back on the course after a while, as it puts back any cab off its streets.)
+- **The end of a race** (CORE_VERSION 78) is the web game's `finish/` (issue 560). A race of the
+  player's own finished at its line (look.mjs `celebrates`) has the place large in the middle of
+  the picture for SHOW_S (3.2 s), in its colour (gold, silver, bronze, then white) with its suffix
+  raised, what it paid under it (`payLine` of the field result's reward, purse and prize: "+$1,000"
+  on the opening run), confetti from both lower corners (90 pieces for first, 64, 56, then 34, in
+  the place's colours) and the crowd's cheer (`TRIUMPH`, `PODIUM` or `HOME`: brass calls in D major
+  over bands of noise); meanwhile the race's own line, its caption and the finish note wait, as the
+  game's `body.finish-show` hides them. And after the line a car that nobody drives brakes by itself
+  down to walking pace along its street for EASE_S (main.js `afterFinish` over the player's own
+  input: look.mjs `easeOff` and `followStreet` over the traffic's ways), until the player touches the
+  controls or it stands; not the assisted driver's, as the game's tour mode is not. The core tells
+  the place with a 'finish-show' event on the tick of the line (`stepFinishShow`, after the tick as
+  index.js's frame follows main.js's) and eases the input in `advance` (`afterFinish`). The three
+  cues are rendered by the game's own cue player (street-events/sound.js over loop-sounds/voices.js)
+  in an OfflineAudioContext (`tools/capture-finish-sounds.mjs`, `Resources/FinishSounds/`, 32-bit
+  float WAV: the triumph's full chord peaks at 1.21 before the game's bus takes it down) and go
+  into the scene's `audio/finish`; the app plays the event's cue in the car beside the race chimes
+  (`DriveAudio.playFinish`). The place is a card over the bonnet (`FinishPlaceView`: it lands from
+  2.6 times its size and the money rises in after it, as index.js animates them, the whole fading at
+  0.88 of its time); the confetti flies on a sheet 3 m wide 1.8 m ahead, fixed to the cab as the
+  game's screen is to its camera, each piece on the game's own keyframes and curves in the game's
+  pixels (`FinishConfetti` in the kit, `FinishConfettiView` in the app); with Reduce Motion the place
+  simply stands and nothing flies, as the game's `prefers-reduced-motion` has it.
+  `finish.spec-node.mjs` races the opening run to its line with the race's test driver among the
+  slice's traffic: second, its place on the tick of the line with finishLook's looks and "+$1,000",
+  then 118 ticks of easeOff's firm brake with followStreet's bend, each computed by the game's own
+  functions from the car before the tick, from 44.2 m/s to 1.35 m/s, and none after; and a touch of
+  the gas ends the ease for good. Kit `FinishShowTests` holds the timings, the curves and the
+  confetti's flights, and replays the race and the ease under JavaScriptCore.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -2062,8 +2091,8 @@ Only rendering, head tracking, comfort and native input live in Swift.
   by default the note's words and timing, no ride and no end; with the loop fare it drives the
   ride with the guided cab: the pickup 100 to 140 m past the line on Marina Blvd, the drop on
   Marine Dr, the allowance at least the ride's 9 m/s, no put-back, paid in full on top of the
-  $1,000, and only then over. Not carried yet: the finish screen's place, confetti and fanfare
-  (`finish/`), the getaway, offerAgain's Race again key (the headset races again from its pause
+  $1,000, and only then over. (The finish screen's place, confetti and cheer are carried since Dec
+  31: see "The end of a race".) Not carried yet: the getaway, offerAgain's Race again key (the headset races again from its pause
   card), and the leaderboard's best time on the note (the board is not carried). The ride's 18 signals and
   its stop signs are in the slice's traffic record, as every street of the ride is in its graph.
   What the ride costs without a JIT (Dec 23, Node `--jitless`, profiled at four places of it):
@@ -2828,6 +2857,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     cab driven onto Hillstone's terrace beside the game's own knocks leaves the car as they leave
     it at the blow, and each struck table is told as the layer draws it within 1e-9 until it lies
     still; a new drive stands the tables again.
+  - the end of a race (`finish.spec-node.mjs`): the opening run raced to its line among the
+    slice's traffic has its place on the tick of the line as finish/index.js shows it (finishLook's
+    number, suffix, colour, confetti and cue, payLine of its money, SHOW_S), and a car nobody drives
+    after it takes easeOff's input with followStreet's bend, computed by the game's own functions
+    tick by tick, until it is down to walking pace, and then none; a touch of the controls ends the
+    ease for good. The three cues are the game's own voices' render, in the scene.
   - the city's own places (`place-contacts.spec-node.mjs`): the game's nine places, made on the
     whole city by `tools/game-places.mjs`, give the core's lists round 40 of each place's
     circles within the drive's reach, each place alone and all nine in `main.js`'s order; West
@@ -4984,6 +5019,15 @@ The cloud cannot measure or judge these:
     Embarcadero to Hillstone's terrace (1800 Montgomery St, near the bike-share station by Pier 27), steer onto it and
     into its tables: a struck table should slide and tip over and lie where it stops, with no copy
     left standing in its place, and all six should stand again at a new drive.
+100. **The end of a race** (Dec 31) has never been seen or heard on the headset. Race the opening
+    run to the line at Marina Green: the place should land large over the bonnet in its colour with
+    "+$1,000" rising in under it, confetti should fly from both lower corners of the view up over it
+    and fall away through the bottom, the crowd and brass should sound in the cab, and all of it
+    should be gone after about 3 s, when the note comes. Let go of the controller at the line: the
+    cab should brake firmly by itself along Marina Blvd to walking pace and then roll; touching the
+    gas should end that at once. With Reduce Motion on the place should simply stand and no confetti
+    fly. Check the confetti's size and spread in both eyes, and that the cheer is not too loud
+    beside the radio (its triumph peaks over full scale before the game's bus).
 
 ## Street scenery from the running game
 

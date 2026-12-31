@@ -879,7 +879,11 @@ struct RaceOverlay: View {
     var body: some View {
         let race = model.hud.race
         ZStack {
-            if let count = race?.count {
+            if let show = model.hud.finishShow {
+                // the end of a race (finish/index.js): the place large in its colour and what it paid; the
+                // race's own line and the note wait until it has gone
+                FinishPlaceView(show: show, still: model.reduceMotion).id(show.serial)
+            } else if let count = race?.count {
                 Text(count)
                     .font(.system(size: 150, weight: .heavy, design: .rounded))
                     .foregroundStyle(race?.go == true ? Color.green : Color.white)
@@ -909,6 +913,54 @@ struct RaceOverlay: View {
         }
         // (tall enough for the playground's result card with its medal, best line and buttons)
         .frame(width: 720, height: 380)
+    }
+}
+
+/// The end of a race's place (finish/index.js #finish-show): the place large in its colour, its suffix
+/// raised, a dark drop under it and a glow of its colour round it, and what it paid under it in white.
+/// It lands from 2.6 times its size and the money rises in after it, unless Reduce Motion (the game's
+/// `if (!still?.matches)`); the whole fades at its end (FinishShow's timings, from the game's). The HUD
+/// says it ten times a second; the view moves it each frame on its own clock from when it came.
+struct FinishPlaceView: View {
+    let show: FinishShow
+    let still: Bool
+    @State private var came = Date()
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let look = moment(context.date)
+            let place = look.placeLook(still: still), pay = look.payLook(still: still)
+            let colour = Color(hex: show.color)
+            VStack(spacing: 6) {
+                // (`font: 900 ...; letter-spacing: -.04em`, the suffix `.42em`, raised)
+                (Text(show.number).font(.system(size: 170, weight: .black)).kerning(-6.8)
+                 + Text(show.suffix).font(.system(size: 71, weight: .black)).baselineOffset(76))
+                    .foregroundStyle(colour)
+                    .shadow(color: .black.opacity(0.35), radius: 0, x: 0, y: 6)
+                    .shadow(color: colour.opacity(0.55), radius: 22)
+                    .scaleEffect(place.scale)
+                    .opacity(place.opacity)
+                if !show.pay.isEmpty {
+                    Text(show.pay)
+                        .font(.system(size: 44, weight: .heavy)).monospacedDigit()
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.7), radius: 6, x: 0, y: 3)
+                        .offset(y: pay.drop)
+                        .opacity(pay.opacity)
+                }
+            }
+            .opacity(look.opacity)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([show.number + show.suffix, show.pay].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityAddTraits(.isStaticText)
+    }
+
+    /// The show as it stands now: the drive's own count, or the time since it came, whichever is further.
+    private func moment(_ now: Date) -> FinishShow {
+        var s = show
+        s.elapsed = min(show.seconds, max(show.elapsed, now.timeIntervalSince(came)))
+        return s
     }
 }
 

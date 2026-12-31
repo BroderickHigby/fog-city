@@ -148,6 +148,10 @@ public struct DriveHUD: Equatable {
     /// The note at the top after the opening run (sticky/index.js showFinishNote: at its line once
     /// the place has had the screen, or left before it); nil once it has gone.
     public var finishNote: FinishNote?
+    /// The end of a race as finish/ shows it, while the place stands (SHOW_S): the place, its money, the
+    /// confetti and the crowd. Meanwhile the race's banner and caption and the finish note wait (the game's
+    /// `body.finish-show` hides them); nil otherwise.
+    public var finishShow: FinishShow?
     /// The game's garage screen while it is open (progress/index.js openGarage); nil while it is shut.
     public var garage: GarageText?
     /// The taxi's paint and horn (apply-loadout.js createLoadout's inputs); nil from a core without a garage.
@@ -556,6 +560,11 @@ public final class DriveLoop {
     /// The paid finish's note and when it goes, on the loop's own clock (the game's is a timer on
     /// the page's clock, which runs on while the game is paused).
     private var finishNote: (note: FinishNote, until: Double)?
+    /// The place on the screen (a 'finish-show' event) and when it came, on the clock of seconds driven
+    /// (the game's runs in its loops' frames, which stop while it is paused).
+    private var finishShow: (show: FinishShow, from: Double)?
+    /// Shows so far (index.js `shown`).
+    private var finishShown = 0
     /// The drive went on from the opening run's end without it (the fans by the line cheer on after
     /// it, race/index.js drawFans).
     private var leftRace = false
@@ -672,6 +681,7 @@ public final class DriveLoop {
         caption = nil
         banner = nil
         finishNote = nil
+        finishShow = nil
         leftRace = false
         rivals = []
         rivalLamps = []
@@ -1137,8 +1147,17 @@ public final class DriveLoop {
                 // are not recorded yet, so VoiceOver says what the box now shows)
                 bumpFly = (BumpAnswer(fly: event.fly, up: event.up ?? false, score: event.score), time + 1.1)
                 if let box = core.bumpText() { spoken.append(box.label) }
+            case "finish-show":
+                // (finish/index.js show: the place has the screen for SHOW_S, its cue plays in the car)
+                if var show = FinishShow(event) {
+                    finishShown += 1
+                    show.serial = finishShown
+                    finishShow = (show, driven)
+                }
             case "park":
-                // (the game's note at the top, which asks nothing: the cab drives on to the pickup)
+                // (the game's note at the top, which asks nothing: the cab drives on to the pickup. It comes
+                // once the place has had its SHOW_S, sticky/index.js: the place has gone by then)
+                finishShow = nil
                 if let title = event.title {
                     let note = FinishNote(course: event.name ?? "", title: title, line: event.line ?? "", instruction: event.instruction ?? "")
                     finishNote = (note, time + (event.seconds ?? 7))
@@ -1298,6 +1317,14 @@ public final class DriveLoop {
 
     private func makeHUD(_ frame: DriveFrame) -> DriveHUD {
         var hud = DriveHUD()
+        // (finish/index.js: the place stands SHOW_S from its show, then clear())
+        var showing: FinishShow?
+        if let shown = finishShow {
+            var show = shown.show
+            show.elapsed = driven - shown.from
+            if show.standing { showing = show }
+        }
+        hud.finishShow = showing
         hud.speedMph = Int((abs(frame.speed) * 2.236_94).rounded())
         let left = max(0, slice.drive.finish - frame[.best])
         hud.toFinish = left > 0 ? String(format: "%@ %.1f mi", slice.drive.finishName, left / 1609.344) : slice.drive.finishName
@@ -1324,6 +1351,8 @@ public final class DriveLoop {
             if let n = note, driven < n.until { race.note = n.text }
             if let c = caption, driven < c.until { race.caption = c.text }
             race.banner = banner
+            // (one voice at a time: the race's own line and caption wait while the place stands)
+            if showing != nil { race.banner = nil; race.caption = nil }
             if let text = core.raceText() {
                 race.place = text.place
                 race.gap = text.gap
@@ -1349,7 +1378,7 @@ public final class DriveLoop {
         }
         if core.shift != nil, let text = core.fareText() { hud.fare = FareHUD(text) }
         // (the paid finish's note while it shows, and no arrow to the ride's stop under it: sticky/index.js hud)
-        if let shown = finishNote, time < shown.until {
+        if let shown = finishNote, time < shown.until, showing == nil {
             hud.finishNote = shown.note
             hud.fare?.goal = nil
         }

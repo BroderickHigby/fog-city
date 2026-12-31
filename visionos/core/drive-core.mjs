@@ -24,7 +24,7 @@ import { quickNearest } from './quick-nearest.mjs';
 import { makeMarinaFare } from '../../waterfront/marina-fare.mjs';
 import { OPENING_COURSE } from '../../waterfront/sticky/opening-course.mjs';
 import { clock as runClock, AGAIN_NOTE_S } from '../../waterfront/sticky/presidio-run.mjs';
-import { SHOW_S } from '../../waterfront/finish/look.mjs';
+import { SHOW_S, EASE_S, easeOff, followStreet, finishLook, payLine, celebrates } from '../../waterfront/finish/look.mjs';
 import { makeCurbs, CURB_HEIGHT, CURB_BASE_LIFT, withEndRamps } from '../../waterfront/curbs.mjs';
 import { trimJunctionCurbs } from '../../waterfront/embarcadero/curbs.mjs';
 import { createDrivingSurface } from '../../waterfront/landscape/driving-surface.mjs';
@@ -149,7 +149,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 77;
+export const CORE_VERSION = 78;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -1190,6 +1190,8 @@ export function createDriveCore(source, options = {}) {
   // The opening race's fans (cheer: core/fans.mjs over the fans record), or null.
   let stand = null;
   const NO_ONE = Object.freeze([]);
+  /** No street (followStreet's wayAt without the traffic's ways). */
+  const NO_WAY = () => null;
   // The people at the crosswalks (main.js `crossings`: promenade/crosswalks.mjs createCrosswalks,
   // made once with the page's people, walking to and fro across the route's signalled junctions
   // and waiting for the walk and a gap): the game's own, as the people record keeps them
@@ -2446,6 +2448,8 @@ export function createDriveCore(source, options = {}) {
     leftRace = null;
     finishAt = -1;
     finishSeen = null;
+    placedFor = null;
+    easeUntil = 0;
     legBest = 0;
     // (and a shift left before its end: the cab is on the course's own streets again)
     shift = null;
@@ -2738,6 +2742,45 @@ export function createDriveCore(source, options = {}) {
   // the taxi picks the rider up on Marina Boulevard and takes them to Fort Point, over the slice's
   // park way. (In the headless drive, with no guided cab's rules, the race runs on to its own end.)
   const loopFare = Boolean(options.loopFare);
+  // ---- The end of a race (finish/index.js attachFinish, its frame after main.js's): a race of the
+  // player's own finished at its line (`celebrates(e)`: a place, how === 'line') has the place on the
+  // screen for SHOW_S, large in its colour, its suffix raised, what it paid under it (payLine: the
+  // reward, the purse and the prize together, as race/index.js's field result has them), confetti from
+  // both lower corners and the crowd's cheer (look.mjs finishLook: TRIUMPH for first, PODIUM for second
+  // and third, HOME after); a 'finish-show' event says so. And `ctx.act?.easeOff?.()`: main.js's car
+  // that nobody drives brakes by itself after the line, along its street, for EASE_S (afterFinish).
+  // `placedFor`: the race whose line was seen; `easeUntil`: main.js's, a tick count.
+  let placedFor = null, easeUntil = 0;
+  function stepFinishShow() {
+    if (!race || placedFor === race) return;
+    // (race/index.js 'finish': `emitGameEvent('race', { ..., how: e.how, position, ... })`, the field's result written)
+    const r = race.finishResult();
+    if (!r) return;
+    placedFor = race;
+    const e = { position: r.place, how: r.how };
+    if (!celebrates(e)) return;
+    // (finish/index.js show: `look = finishLook(e.position, { small: Boolean(ctx.touchScreen?.matches) })`, no touch screen here)
+    const look = finishLook(e.position);
+    const cents = (r.reward ?? 0) + (r.purse ?? 0) + Math.max(0, r.prize ?? 0);
+    events.push({ type: 'finish-show', place: e.position, number: look.number, suffix: look.suffix, color: look.color, colors: [...look.colors],
+      pieces: look.pieces, rank: look.rank, score: look.score.id, pay: payLine(cents), seconds: SHOW_S });
+    // (main.js act: `easeOff: () => { easeUntil = simTick + EASE_S * 60; }`)
+    easeUntil = tick + EASE_S * 60;
+  }
+  /**
+   * main.js afterFinish over the player's own input (manualInput's: the keys, the pad, the race's key
+   * map): while nobody touches the controls after the line, a firm brake down to walking pace along the
+   * street (finish/look.mjs easeOff, followStreet over the traffic's ways); the player's input, or the
+   * car standing, ends it (`if (eased === input) easeUntil = 0;`).
+   */
+  function afterFinish(input) {
+    if (tick >= easeUntil) return input;
+    // (a caller's older names for the boost and the drift button, which main.js's input does not have, are the player's hands too)
+    if (input.kickdown || finite(input.handbrake) > 0.05) { easeUntil = 0; return input; }
+    const eased = easeOff(input, car.speed, followStreet(car, traffic ? traffic.wayAt : NO_WAY));
+    if (eased === input) easeUntil = 0; // (the player drives, or it stands)
+    return eased;
+  }
   let parkTrip = null, rideDispatch = null, parkBooked = false, parkTried = false, leftRace = null, legBest = 0, finishAt = -1, finishSeen = null;
   /** The cab is on the park ride's own streets now (its fare booked: main.js navigation, the ride's route). */
   const onLeg = () => parkBooked && navigation !== route;
@@ -3037,6 +3080,10 @@ export function createDriveCore(source, options = {}) {
     poseBoats();
     // (main.js step, first: `curbs.stream.update(...car)`, the side streets' kerbs streamed round the cab)
     if (sides) curbView(sides.update(car));
+    // (main.js step: `const manual = scripted?.input ?? afterFinish(manualInput(pad));`, before the race's
+    // tick hears its throttle: after the line the player's own input eases off by itself; not the
+    // assisted driver's, main.js's tour mode, nor the race's test driver's)
+    if (!driver && !harness && raw) raw = afterFinish(raw);
     if (race) race.before(car, clamp(finite(raw?.throttle), 0, 1), auto);
     // (a taxi shift: `guided`, main.js's tour mode, the assisted driver at the wheel)
     const guided = Boolean(driver) && !race;
@@ -3347,6 +3394,8 @@ export function createDriveCore(source, options = {}) {
       options.raceFxTap?.(DT, input, view);
       raceFx.update(DT, input, view);
     }
+    // (finish/index.js, its frame after main.js's: a race finished at its line has the place on the screen)
+    if (!harness) stepFinishShow();
     // (sticky/index.js, its frame after main.js's: the opening run at its banner or result, once
     // (opening.finishShown); the headless drive, with no guided cab's rules, lets the race run on)
     const end = guide ? race?.openingEnd() : null;

@@ -124,6 +124,8 @@ final class DriveSession {
     /// The Marina run club's truck, boards, towel and bottles (RunClubView), or nil in a scene without them.
     private var runClub: RunClubView?
     private var spill: SpillView?
+    /// The end of a race's confetti over the bonnet (finish/index.js confetti), nil until the cockpit is attached.
+    private var finishConfetti: FinishConfettiView?
     /// A taxi shift's stop and chevrons (the game's markers.js shapes; the drive says where).
     private var fareMarks: FareMarks?
     /// The playground's markers (playground/view.js): the things to do along the drive.
@@ -1093,7 +1095,10 @@ final class DriveSession {
             // the NOS's own sounds, rendered by the game's nos-sound.mjs (bang, surge, click, purge, the jet)
             let nosFiles: [String: String] = manifest.audio.nos ?? [:]
             let nosSounds: [URL?] = NosVoice.sounds.map { (id: String) -> URL? in nosFiles[id].map { dir.appendingPathComponent($0) } }
-            let sound = DriveAudio(chord: runner.sync { $0.core.humChord } ?? [], tracks: tracks, first: first, carLoops: carLoops, nosSounds: nosSounds)
+            // the end of a race's cheer, rendered by the game's own cue player (finish/look.mjs)
+            var finishCues: [String: URL] = [:]
+            for (id, file) in manifest.audio.finish ?? [:] where id != "source" { finishCues[id] = dir.appendingPathComponent(file) }
+            let sound = DriveAudio(chord: runner.sync { $0.core.humChord } ?? [], tracks: tracks, first: first, carLoops: carLoops, nosSounds: nosSounds, finishCues: finishCues)
             // the race's start chimes: the count's three notes and Go, rendered by the game's own code
             let rate = sound.sampleRate
             let chimes = runner.sync { loop in (0...3).map { loop.core.chime(count: $0, rate: rate) } } ?? []
@@ -1461,6 +1466,8 @@ final class DriveSession {
             body.addChild(hud)
             face(hud, at: SIMD3(-0.22, 1.07, -0.42))
         }
+        // the end of a race's confetti: a sheet over the bonnet, nearer than the place's card
+        finishConfetti = FinishConfettiView(parent: body, eye: eye)
         if let race {
             // the count and the line's banner: over the bonnet, two metres ahead of the driver's eyes
             body.addChild(race)
@@ -1573,6 +1580,10 @@ final class DriveSession {
             switch event.type {
             case "count": audio?.playChime(event.n ?? 1)
             case "go": audio?.playChime(0)
+            case "finish-show":
+                // (finish/index.js show: the crowd's cue in the car, and the confetti unless Reduce Motion)
+                audio?.playFinish(event.score ?? "")
+                if let show = FinishShow(event) { finishConfetti?.begin(show) }
             case "sound": contact?.play(event, carY: out.frame[.y])
             case "door": contact?.door(event)
             case "footstep": footsteps?.play(event)
@@ -1728,6 +1739,7 @@ final class DriveSession {
             }
         }
         contact?.update(frame: out.frame, running: running, dt: dt)
+        finishConfetti?.update(dt: dt, running: running, still: model.reduceMotion)
         if let hud = out.hud, hud != model.hud { model.hud = hud }
         // (the dashboard's map: a sheet the drive painted is painted into a picture off this thread)
         if let sheet = out.mapSheet { model.streetMap.paint(sheet) }
@@ -2185,6 +2197,7 @@ final class DriveSession {
     private func standScenery() {
         runClub?.standAll()
         spill?.clear()
+        finishConfetti?.clear()
         for e in lifted { e.removeFromParent() }
         lifted.removeAll()
         loose.removeAll()
