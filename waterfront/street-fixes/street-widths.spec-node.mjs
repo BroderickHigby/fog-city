@@ -58,7 +58,8 @@ test('no fire hydrant stands in a carriageway or on a crossing; only the ones th
   const top = createJunctionTop(json('street-markings.json').junctions, () => 0), crossing = (x, z) => top(x, z) !== null;
   const out = hydrantSpots(rows, city.roads, wall, crossing), moved = out.filter((h) => h.moved), before = new Map(rows.map((h) => [h.id, h]));
   assert.equal(out.length, rows.length);
-  assert(moved.length > 0 && moved.length < 120, `${moved.length} moved`);
+  // (94 on the road graph's widths; 27 more stood at the old kerb of the wider Inner Sunset streets, inner-sunset/width.mjs)
+  assert(moved.length > 0 && moved.length < 150, `${moved.length} moved`);
   for (const h of moved) {
     assert(Math.hypot(h.x - before.get(h.id).x, h.z - before.get(h.id).z) <= 14.01);
     assert(!wall(h.x, h.z));
@@ -96,7 +97,7 @@ test('only the corrected streets and the cross streets\' ends on them change', (
 test('junction paint, signals and corner posts are the pipeline\'s own on the corrected roads', () => {
   const shipped = { markings: json('street-markings.json'), furniture: json('street-furniture.json'), signs: json('street-signs.json') };
   const same = pipelineDetail(raw), here = new Set(NODES);
-  assert.deepEqual(same.junctions, shipped.markings.junctions.filter((j) => here.has(j.id)), 'the method gives the shipped records on the shipped roads');
+  assert.deepEqual(JSON.parse(JSON.stringify(same.junctions)), shipped.markings.junctions.filter((j) => here.has(j.id)), 'the method gives the shipped records on the shipped roads');
   assert.deepEqual(same.signals, shipped.furniture.signals.filter((s) => here.has(s.node)));
   const { source, ...committed } = json('../../../waterfront/street-fixes/street-widths.json');
   assert.deepEqual(committed, JSON.parse(JSON.stringify(streetWidthDetail())), 'street-widths.json is up to date');
