@@ -30,6 +30,11 @@ import { streetTrunkRadius } from '../street-canopy/trunks.mjs';
 const SEGMENTS = INNER_SUNSET_ROWS.flatMap((r) => r.points.slice(1).map((q, i) => ({ a: r.points[i], b: q, half: r.widthM / 2, was: r.was / 2 })));
 /** A post this near a block's end stands in the junction, which street-widths.json lays; a corner post may stand this far past it. */
 const JUNCTION_M = 9, CORNER_M = 14;
+/** [x0, x1, z0, z1]: every corrected segment, with room for a corner post past a block's end and a post beside the widest street. */
+const BOX = (() => {
+  const reach = CORNER_M + Math.max(...SEGMENTS.map((s) => Math.max(s.half, s.was))) + 4, xs = SEGMENTS.flatMap((s) => [s.a[0], s.b[0]]), zs = SEGMENTS.flatMap((s) => [s.a[1], s.b[1]]);
+  return [Math.min(...xs) - reach, Math.max(...xs) + reach, Math.min(...zs) - reach, Math.max(...zs) + reach];
+})();
 /** How far behind the new kerb a moved post and a moved tree stand, metres (as on Arguello Boulevard). */
 export const POST_BACK_M = 0.6, TREE_BACK_M = 0.9;
 
@@ -38,6 +43,8 @@ export const POST_BACK_M = 0.6, TREE_BACK_M = 0.9;
  * street's new and old half widths), or null. `corner`: a corner post, which stands past the end of its block.
  */
 export function besideInnerSunset(x, z, corner = false) {
+  // (most of the city's 48,000 street trees are far from the district: one box test instead of every segment)
+  if (x < BOX[0] || x > BOX[1] || z < BOX[2] || z > BOX[3]) return null;
   let best = null;
   for (const { a: [ax, az], b: [bx, bz], half, was } of SEGMENTS) {
     const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz), t = ((x - ax) * dx + (z - az) * dz) / L;
