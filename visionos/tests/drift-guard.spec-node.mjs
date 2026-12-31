@@ -1404,6 +1404,37 @@ test('the people on the pavements are still made, stepped, given way to and told
   // (a deck's top counts as kerb: main.js `curbs`, less the Presidio's and the harbour's, which the exporter finds out of reach)
   assert.ok(squash(main).includes('const deck = wheelDeck(x, z); return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);'));
   assert.ok(people.includes('return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);'));
+  // (since Dec 30 the stone a body knocked over lies on, #894: the side streets' kerb stone and the paving behind each drawn strip,
+  // of main.js's curbs (the stream and roadside.js's backTop, kept by the harbour's wrapCurbs), which the drive makes as roadside.js
+  // does (drive-core.mjs crowdStoneTop and sidewalkBacks; people.spec-node.mjs holds it to the page's at every point by the pavements);
+  // and the walker's nudge, which only main.js's crowd parting calls)
+  assert.ok(crowd.includes('state.stoneTop=curbs?.stream?.stoneTop||curbs?.backTop?(x,z)=>{const a=curbs.stream?.stoneTop?.(x,z)??null,b=curbs.backTop?.(x,z)??null;return a==null?b:b==null?a:Math.max(a,b);}:null;'));
+  assert.ok(crowd.includes('export function fallFloor(state,x,z,base=0){return onStone(state,x,z,state.surface(x,z,base<ROAD_TOP&&state.onRoad?.(x,z)?ROAD_TOP:base));}'));
+  assert.ok(crowd.includes('function onStone(state,x,z,floor){const top=state.stoneTop?.(x,z);return top!=null&&top>floor?top:floor;}'));
+  assert.ok(crowd.includes('state.nudge=(w,dx,dz)=>{'));
+  assert.ok(squash(main).includes('const partShift = (p, dx, dz) => Boolean(promenade?.state.nudge && isCrowd(p) && promenade.state.nudge(p, dx, dz));'));
+  const roadside = read('waterfront/roadside.js');
+  let backsFrom = 0;
+  for (const line of ['const backs = createSidewalkBacks(world, openGround(roads, (x, z) => inGoldenGatePark(x, z) || inPanhandle(x, z)), path);',
+    'function add(geometry, segments) {', 'const back = backs.add(segments);',
+    'const drawn=(segments)=>{const all=withEndRamps(segments,seg=>ferry.has(seg));return add(curbGeometry(all),all);};', 'drawn(routeCurbs.segments);',
+    'return chunk.segments.length ? drawn(chunk.segments) : null;', 'backs.remove(mesh.userData.sidewalkBack);',
+    'return { ...routeCurbs, contact: stream.contactWith(routeCurbs.contact), stream, backTop: backs.height,']) {
+    const at = roadside.indexOf(line, backsFrom);
+    assert.ok(at >= 0, 'roadside.js (the sidewalks\' backs): ' + line);
+    backsFrom = at + line.length;
+  }
+  assert.ok(squash(main).includes("{ aged: !low && params.get('roadWear') !== '0', path: trailEdge(bikeTrail, bikeSections, (x, z) => harborGrade.drawnGround(x, z) > ground(x, z) + 0.1) },"));
+  assert.ok(read('waterfront/harbor-grade/index.js').includes('return { ...curbView, contact: (x, z) => surfaces.contact(x, z) || curbView.contact(x, z) };'));
+  assert.ok(read('waterfront/harbor-grade/index.js').includes('drawnGround: surfaces.drawnGround,'));
+  for (const line of ['const crowdStoneTop = (x, z) => { const a = sides?.stoneTop?.(x, z) ?? null, b = sidewalkBacks()?.height(x, z) ?? null; return a == null ? b : b == null ? a : Math.max(a, b); };',
+    "backs = createSidewalkBacks(world, openGround(streets, (x, z) => inGoldenGatePark(x, z) || inPanhandle(x, z)), trailLife ? trailEdge(trailLife.trail, trailLife.sections, paved) : undefined);",
+    'const paved = harbor?.drawnGround ? (x, z) => harbor.drawnGround(x, z) > ground(x, z) + 0.1 : () => false;',
+    'backs.add(withEndRamps(curbs.segments, (seg) => ferry.has(seg)));',
+    'for (const chunk of live) if (chunk.segments.length && !backHandles.has(chunk)) backHandles.set(chunk, backs.add(withEndRamps(chunk.segments, (seg) => ferry.has(seg))).handle);',
+    'for (const [chunk, handle] of backHandles) if (!live.has(chunk)) { backs.remove(handle); backHandles.delete(chunk); }',
+    'stoneTop: crowdStoneTop,', 'if (people) sidewalkBacks();']) assert.ok(core.includes(line), line);
+  assert.ok(people.includes('const held = { surface, route, world: crowdWorld, curbs: composite, traffic, standing, onRoad, stoneTop: stoneTopAt, nudge: NO_NUDGE };'));
   // -- the kerbs a walker asks about (crowd.mjs stripEnds), which people.mjs quickContact answers
   // from small cells: the game's own cells, how a strip is put in them and how far a strip reaches
   const kerbs = read('waterfront/embarcadero/curbs.mjs'), stone = read('waterfront/curbs.mjs');
@@ -4731,8 +4762,8 @@ test('the playground is still attached, offered, begun, ended, keyed, padded, wo
     "emit({ type: 'result', id: c.id, kind: c.kind, district: c.district, score: out.result.score, medal: out.result.medal, previousMedal: rec.previous?.medal ?? null, medalUp: rec.medalUp, isNew: rec.isNew });",
     'lastResult = { id: c.id, failed: out.reason };', 'const [head, rest] = whyEnded(out.reason);', "card.append(el('h2', { textContent: head }));",
     "if (rest) card.append(el('div', { className: 'detail', textContent: rest }));", "emit({ type: 'fail', id: c.id, kind: c.kind, reason: out.reason });",
-    'run = null;', "function finishResult() { clearCard(); phase = 'free'; dismissed = current?.id ?? null; current = null; }",
-    "function quit() { if (phase === 'run' || phase === 'count') { dismissed = current.id; drop(); } }",
+    'run = null;', "function finishResult() { clearCard(); phase = 'free'; aside.put(current?.id); current = null; }",
+    "function quit() { if (phase === 'run' || phase === 'count') { aside.put(current.id); drop(); } }",
     "if (phase === 'run' || phase === 'count') emit({ type: 'fail', id: current.id, kind: current.kind, reason: 'left' });"], 'index.js (end, quit)');
   inOrder(index, ["stopKey(() => { quit(); return true; }, () => (phase === 'count' || phase === 'run') && !cityMap.isOpen && !gunOut());",
     "if (key === 'y') { if (phase === 'result' || offered()) begin(current.id); return; }", "if (key === 'x') {",
@@ -4750,13 +4781,21 @@ test('the playground is still attached, offered, begun, ended, keyed, padded, wo
     "put(arrow.querySelector('span'), h.target.way ? h.target.label : `${h.target.label} · ${distanceText(far)}`);",
     'const n = KINDS[current.kind].notify?.(e, current);', 'if (n.toast) toast(n.toast, n.seconds);',
     "if (n.emit) { const { type, ...rest } = n.emit; emit({ type, id: current.id, kind: current.kind, ...rest }); }"], 'index.js (sample, run box, arrow, notes)');
-  inOrder(index, ['const dt = Math.min(0.2, Math.max(0, (ms - lastFrame) / 1000));',
+  // (since Dec 30 the marker put away, or beside where a drive begins or a jump lands, is travel.mjs createPutAway's, issue 904:
+  // the core makes its own the same way, core/playground.mjs `aside`, a new one each drive, framed each tick; no jumps or map picks)
+  inOrder(index, ["import { cardAllowed, createGone, createPutAway, fareLeads, jumpTarget, offersAt } from './travel.mjs';",
+    'const aside = createPutAway(list, RULES.rearm); // (the one that offers nothing for now)'], 'index.js (put away)');
+  inOrder(travel, ['export function createPutAway(list, rearm) {', 'let one = null, fresh = true;',
+    'const beside = (at) => { let best = null, bd = rearm; for (const c of list) { const d = away(c, at); if (d < bd) { bd = d; best = c; } } return best; };',
+    'put(id) { one = list.find((c) => c.id === id) ?? null; },', 'frame(at, menu = false) {', 'if (menu) fresh = true;',
+    'else if (at && fresh) { fresh = false; one = beside(at); }', 'else if (at && one && away(one, at) > rearm) one = null;'], 'travel.mjs (createPutAway)');
+  inOrder(index, ['const dt = Math.min(0.2, Math.max(0, (ms - lastFrame) / 1000));', "aside.frame(me, g.mode === 'intro');",
     "if (g.mode !== 'driver' || raceBusy()) { quit(); if (phase === 'result') finishResult(); }",
     "const hideMarkers = g.mode === 'intro' || raceBusy() || Boolean(g.autopilot) || Boolean(missions()?.live?.()) ||", "(g.mode !== 'flight' && (g.walking ? g.eyeLevel : g.cameraMode === 'cabin'));",
-    "if (phase === 'free' && me && !hop.on && eligible(g)) {", 'const left = (id) => id && byId.has(id) && away(byId.get(id), me) > RULES.rearm;', 'if (left(dismissed)) dismissed = null;',
-    'if (best && best.id !== dismissed && offersAt({ d: bd, speed: speedOf(g), mine: best.id === waypoint?.id || best.id === cameTo, rest: resting() }, RULES)) showOffer(best, g);',
+    "if (phase === 'free' && me && !hop.on && eligible(g)) {",
+    'if (best && best.id !== aside.id() && offersAt({ d: bd, speed: speedOf(g), mine: best.id === waypoint?.id || best.id === cameTo, rest: resting() }, RULES)) showOffer(best, g);',
     "} else if (phase === 'intro') {", 'if (me && eligible(g) && offersAt({ d: away(current, me), speed: speedOf(g), up: true }, RULES)) keepOffer(g);',
-    "else { dismissed = null; phase = 'free'; current = null; clearCard(); }",
+    "else { aside.put(null); phase = 'free'; current = null; clearCard(); }",
     "} else if (phase === 'result' && me) {", 'if (read.s < RESULT.s) { if (!g.menuOpen && !cityMap.isOpen) read.s += dt; read.x = me.x; read.z = me.z; }',
     'else if (Math.hypot(me.x - read.x, me.z - read.z) > RESULT.m) finishResult();',
     "} else if (phase === 'count') {", 'countLeft -= dt;', "put(countNo, countLeft > 0 ? String(Math.ceil(countLeft)) : 'GO!');", 'if (countLeft <= -0.5) count.hidden = true;',
@@ -4767,14 +4806,16 @@ test('the playground is still attached, offered, begun, ended, keyed, padded, wo
     "quiet: phase !== 'run' && phase !== 'count' && (g.fare?.phase === 'pickup' || g.fare?.phase === 'drop') });"], 'index.js (tick)');
   inOrder(index, ['padCard({ a = false, b = false, x = false, driving = false } = {}) {',
     'const press = cardPad({ a, b, driving }), what = current && cardPadAction(phase, { a: press.start, b: press.close, x });',
-    "if (!what || (phase === 'intro' && !offered())) return false;",
+    // (since Dec 30 through pad.mjs meantForMarker: the drive has no loops queue to hide the line and no missions, so an
+    // offer is always seen there and the core's pad needs no such test)
+    "if (!what || (phase === 'intro' && !meantForMarker({ seen: offered(), unread: Boolean(missions()?.unread?.()) }))) return false;",
     "if (what === 'start') begin(current.id); else if (what === 'leave') { const on = current; holdToStop(quit, () => current === on && (phase === 'count' || phase === 'run')); } else finishResult();",
     'return x || press.taken;'], 'index.js (padCard)');
   inOrder(index, ['function toast(text, seconds = 2.2) {', "if (phase === 'run' && countLeft > -0.5) { countLeft = -0.5; count.hidden = true; }"], 'index.js (toast)');
   inOrder(travel, ['export const OFFER = Object.freeze({ goneM: 22, standMps: 2 });', 'if (d > (up ? OFFER.goneM : markerReach) || (!up && speed > markerSpeed)) return false;',
     'return !rest || mine || up || speed <= OFFER.standMps;'], 'travel.mjs (offersAt)');
   inOrder(pad, ["if (phase === 'intro') return x ? 'start' : null;", "if (phase === 'count' || phase === 'run') return x ? 'leave' : null;",
-    "if (phase === 'result') return a ? 'start' : b || x ? 'close' : null;"], 'pad.mjs (cardPadAction)');
+    "if (phase === 'result') return a ? 'start' : b || x ? 'close' : null;", 'export const meantForMarker = ({ seen, unread = false }) => Boolean(seen || unread);'], 'pad.mjs (cardPadAction, meantForMarker)');
   // -- view.js and light-beam.js: the markers' look (PLAYGROUND_VIEW)
   inOrder(view, ['const COLUMN_H = 70;', 'const ringGeo = new T.RingGeometry(4.2, 5.4, 48);', 'badge.center.set(0.16, 0);', 'badge.position.y = 5;',
     'm.g.visible = !hidden && !active && d < 2600;', 'const s = Math.max(5, Math.min(60, d * 0.045));', 'm.badge.scale.set(s * 3.2, s, 1);', 'm.badge.position.y = 5 + Math.min(40, d * 0.02);',
@@ -4806,6 +4847,10 @@ test('the playground is still attached, offered, begun, ended, keyed, padded, wo
     [[0.16, 0], 5, 5, 60, 0.045, 3.2, 0.02, 40, 40, 300]);
   assert.deepEqual([V.target.colour, V.target.ringOpacity, V.target.lift, V.target.pulse.base, V.target.pulse.swing, V.target.pulse.rate], ['#ffd36b', 0.9, 0.15, 0.6, 0.35, 6]);
   assert.ok(ours.includes('const rec = bests.record(c.id, out.result, host.wall?.() ?? 0);'));
+  // (the core's put-away, as index.js keeps it: one each drive, framed each tick before the race check, and the same puts)
+  for (const line of ['let aside = createPutAway(list, RULES.rearm);', "aside.frame(me, g.mode === 'intro');", "function finishResult() { clearCard(); phase = 'free'; aside.put(current?.id); current = null; }",
+    "function quit() { if (phase === 'run' || phase === 'count') { aside.put(current.id); drop(); } }", 'if (best && best.id !== aside.id() && offersAt(',
+    "else { aside.put(null); phase = 'free'; current = null; clearCard(); }", 'aside = createPutAway(list, RULES.rearm);']) assert.ok(ours.includes(line), line);
 });
 
 test("the green bike lanes are still wear.mjs greenLaneMaterial over index.js greenMesh, as green-lane.mjs bakes it, and the street repairs' lines still paintMesh's worn paint", () => {
@@ -7709,7 +7754,7 @@ test('the Presidio\'s Lombard Gate site still meets the car as presidio-frontage
     'function contact(x, z) {', 'function nearby(car, reach = 12) {',
     'site, cuts, curbFill, surfaces, contact, surfaceKind, paved, obstacles, nearby, parkedCars, terminusParkedCars,'], 'presidio-frontages/site.mjs');
   // -- the core: the same module on the slice's world, streets and route kerbs; first in the kerb contact; after the places' things
-  inOrder(core, ["import { createPresidioSite } from '../../waterfront/presidio-frontages/site.mjs';",
+  inOrder(core, ["import { createPresidioSite, curbRoads } from '../../waterfront/presidio-frontages/site.mjs';",
     'const curbs = context?.curbs ?? trimJunctionCurbs(makeCurbs(route, roads, world), { roads, world });',
     'const presidio = harness ? null : context?.presidio !== undefined ? context.presidio : createPresidioSite({ world, roads, routeCurbs: curbs });',
     'const presidioContact = presidio ? presidio.contact : () => 0;',

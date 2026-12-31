@@ -6,7 +6,7 @@
 // the first tick; this module puts that state back for the game's own step (crowd.mjs stepCrowd),
 // over the slice's world. Nothing of the crowd's rules is written here.
 //
-// The state is plain data but for five things it holds by reference and two each track holds
+// The state is plain data but for the things it holds by reference and two each track holds
 // (ATTACHED, TRACK_ATTACHED). The record leaves a marker in their places and restorePeople puts the
 // drive's own there, each made as the game makes it:
 //   route     the slice's route (the game's whole north route)
@@ -16,6 +16,8 @@
 //             (streetcar/riders/platforms.mjs stoneTop) and the Ferry forecourt's apron
 //             (street-fixes/forecourt.mjs createForecourt)
 //   traffic   the drive's moving traffic (the list the game's own crowd reads)
+//   stoneTop  the side streets' kerb stone and the paving behind each strip (since Dec 30, a body knocked over)
+//   nudge     main.js's crowd parting's move along a lane, which the drive does not run
 //   frame     places.mjs makeFrame for the track's stretch and side (crowd.mjs buildTracks)
 //   band      the walking band at a metre of the track (crowd.mjs buildTracks)
 // Pure: no three.js, no DOM.
@@ -37,7 +39,14 @@ export const PEOPLE_FORMAT_VERSION = 1;
  * `onRoad(x, z)`: is that point on a carriageway (main.js gives its driving surface's: a body knocked
  * over there lies on the asphalt, crowd.mjs fallFloor), which the drive gives too.
  */
-export const ATTACHED = Object.freeze(['surface', 'route', 'world', 'curbs', 'traffic', 'standing', 'onRoad']);
+export const ATTACHED = Object.freeze(['surface', 'route', 'world', 'curbs', 'traffic', 'standing', 'onRoad', 'stoneTop', 'nudge']);
+/**
+ * Since Dec 30 the crowd's `stoneTop(x, z)`: the side streets' kerb stone and the paving behind each strip, on which a body
+ * knocked over lies (crowd.mjs fallFloor, #894), made of main.js's curbs (their stream, roadside.js `backTop`): the drive
+ * gives its own, drive-core.mjs crowdStoneTop. And its `nudge(walker, dx, dz)`, which moves a walker along its lane for
+ * main.js's crowd parting (keepApart's partShift, #874): the drive parts no crowd (README), and nothing here may call it.
+ */
+const NO_NUDGE = () => { throw Error("the drive parts no crowd (main.js keepApart): crowd.mjs's nudge is not carried"); };
 /** And what each of its tracks does (crowd.mjs buildTracks). */
 export const TRACK_ATTACHED = Object.freeze(['frame', 'band']);
 
@@ -286,9 +295,10 @@ export function quickContact(segments) {
  * { record, fresh(traffic): the game's crowd state as it stood before its first tick, made anew at
  * each call; surface, world, curbs: what that state holds; deckAt }.
  * `onRoad`: the drive's driving surface's (driving-surface.mjs), which the crowd asks where a body falls.
+ * `stoneTop`: the side streets' kerb stone and the sidewalks' backs (ATTACHED), on which it lies.
  * `whole`: the world is the game's whole city (a test), which needs none of the record's buildings.
  */
-export function restorePeople(source, { slice, world, route, curbs, onRoad = null, whole = false }) {
+export function restorePeople(source, { slice, world, route, curbs, onRoad = null, stoneTop: stoneTopAt = null, whole = false }) {
   const record = checkPeople(source, slice);
   if (Math.abs(record.route.length - route.length) > 1e-6) throw Error('the people were made for another route');
   // The buildings a person can come within reach of out past the slice's own, in their tiles.
@@ -333,7 +343,8 @@ export function restorePeople(source, { slice, world, route, curbs, onRoad = nul
   };
   const bands = record.bands.map(bandOf);
   function fresh(traffic = [], standing = () => []) {
-    const held = { surface, route, world: crowdWorld, curbs: composite, traffic, standing, onRoad };
+    // (`stoneTop` names the kerb stone's own function here, platforms.mjs's: what the drive gives is `stoneTopAt`)
+    const held = { surface, route, world: crowdWorld, curbs: composite, traffic, standing, onRoad, stoneTop: stoneTopAt, nudge: NO_NUDGE };
     const state = decodeGraph(record.state, (name, argument) => {
       if (name === '$attach') return held[argument];
       if (name === '$frame') return frameOf(argument);

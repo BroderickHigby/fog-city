@@ -368,6 +368,8 @@ test('the assisted drive shows the markers but no offer, and a race on its grid 
   const s = await side();
   const { core } = s;
   const trap = core.playgroundInfo().markers.find((m) => m.kind === 'trap');
+  // (the drive's first frame at its start: since Dec 30 a marker beside where a drive begins offers nothing until left, travel.mjs createPutAway)
+  s.tick({ throttle: 0, steer: 0 });
   core.placeCar({ x: trap.x, z: trap.z, heading: 5.653, y: trap.y });
   for (let i = 0; i < 60; i++) s.tick(null, { cruise: 0, brake: 1 });
   assert.equal(core.playgroundState().phase, 'free');
@@ -419,6 +421,8 @@ test('a best the device kept is the playground\'s, and a new drive keeps it', ()
   const trap = core.playgroundInfo().markers.find((m) => m.kind === 'trap');
   for (const again of [false, true]) {
     if (again) core.reset();
+    // (the drive's first frame at its start, then the cab placed by the trap: one placed there before it would begin beside it, put aside)
+    core.step({ throttle: 0, steer: 0 });
     core.placeCar({ x: trap.x, z: trap.z, heading: 5.653, y: trap.y });
     core.step({ throttle: 0, steer: 0 });
     assert.deepEqual(core.playgroundState().bests['trap-embarcadero'], kept.bests['trap-embarcadero']);

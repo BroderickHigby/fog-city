@@ -6,8 +6,8 @@
   "corridor": "afc3a75407c6c6a1"
  },
  "capturedFrom": {
-  "waterfront": "5961b0c016410dd2c373fd58e7a1ebf727ed37b5",
-  "src/render": "6834147c48772b1c52f7fa63bfb0be4f434f535c",
+  "waterfront": "144b09e1636b27efd31988c4663602bc00e3b0da",
+  "src/render": "217fc50c5612a5686d3e19f24bd3ba2b316c9158",
   "src/io": "a69d282040200b3e505965b9ac7ea2d284d907e3",
   "src/geo": "9cfd3924c302462f65cdea801d215d67158f5380",
   "public/models": "a0cc33428954eb131362b880d863715b8c33e781",
@@ -29,7 +29,7 @@
  "file": "scenery.fcm",
  "drawM": 450,
  "chunks": 292,
- "materials": 1167,
+ "materials": 1168,
  "images": 367,
  "farTreeChunks": [
   "scenery:-10_-6",
@@ -143,8 +143,8 @@
   "scenery:1_4",
   "scenery:2_3"
  ],
- "triangles": 8085556,
- "instances": 27352,
+ "triangles": 8086260,
+ "instances": 27354,
  "kinds": {
   "waterfront-city/sf:foliage": [
    17822,
@@ -546,6 +546,10 @@
    16,
    2880
   ],
+  "promenade/market canvas totes": [
+   8,
+   2816
+  ],
   "waterfront-city/tile:t-8_-3": [
    1,
    2756
@@ -609,10 +613,6 @@
   "waterfront-harbor/harbor-docks-west": [
    1,
    2187
-  ],
-  "promenade/market canvas totes": [
-   6,
-   2112
   ],
   "Marina Boulevard houses/Marina street walls -43": [
    7,
@@ -12184,7 +12184,7 @@
   }
  },
  "looks": {
-  "record": "abd6d1de4e4e3683",
+  "record": "d875bfb05d0ac7dc",
   "tinted": [
    "640 Davis red-brown masonry",
    "Agriculture barrel clay pantiles",
