@@ -608,6 +608,8 @@ function watch(i) {
     finding('fare-ended-unpaid', i, { was: seen.phase, now: i.phase ?? null, trip: seen.tripId });
   }
   if (i.lastReceipt && i.lastReceipt !== seen.receipt && i.lastReceipt.depleted) finding('fare-paid-nothing', i, { receipt: i.lastReceipt });
+  // (the game lets a receipt go at the next booking, and somebody who waves at the stop is booked at once: `paid` stays for the runner)
+  if (i.lastReceipt && i.lastReceipt !== seen.receipt) pt.paid = { tripId: i.tripId ?? seen.tripId, ...i.lastReceipt };
   if (i.lastReceipt) seen.receipt = i.lastReceipt;
   // Waiting on one thing for a long time (a light that does not change, traffic that does not move).
   if (i.waitingFor !== seen.waitKind) { seen.waitKind = i.waitingFor; seen.waitSince = tick; seen.waitFired = false; }
@@ -659,7 +661,7 @@ pt.view = () => {
     route: { s: i.routeMetres, length: i.routeLength, cross: i.crossTrack }, waitingFor: i.waitingFor, finished: i.finished,
     fare: { phase: i.phase ?? null, tripId: i.tripId ?? null, quote: i.fareQuote ?? null, value: i.fareValue ?? null, left: i.remaining ?? null, hold: i.hold ?? null, target: i.target ?? null,
       booking: i.booking && { pickup: i.booking.pickup, drop: i.booking.drop, pickupPoint: i.booking.pickupPoint, dropPoint: i.booking.dropPoint }, passenger: i.passenger?.state ?? null },
-    earnings: withoutLoopPay(i.earnings, loopPay), receipt: i.lastReceipt,
+    earnings: withoutLoopPay(i.earnings, loopPay), receipt: i.lastReceipt, paid: pt.paid ?? null,
     race: { phase: r.phase, course: r.course.id, level: r.course.level ?? 0, finish: r.course.finish, s: r.player.best, seconds: r.raceSeconds, races: r.races, wins: r.wins, losses: r.losses, winner: r.winner, how: r.how,
       result: r.field.result, order: r.field.order, respawns: r.m3.respawns, rockets: bot.rockets?.fired ?? 0, help: Boolean(r.m3.help?.offer), tune: Boolean(r.raceTune), locked: r.locked, brakesHeld: r.brakesHeld, notice: r.notice, banner: r.banner,
       worldHold: r.worldHold, views: r.field.views?.length ?? 0, viewsLoaded: (r.field.views ?? []).filter((v) => v.loaded).length, menu: r.field.menu, deltaCents: r.deltaCents },

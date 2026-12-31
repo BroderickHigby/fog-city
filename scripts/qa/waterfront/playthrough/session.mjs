@@ -323,6 +323,14 @@ export class Session {
   /** A key that acts once (f, e, r, t, l, Escape), pressed as a player presses it. */
   async key(key) { return this.call((k) => window.__pt.key(k), key); }
   async tap(button, polls = 8) { return this.call(([b, n]) => window.__pt.tap(b, n), [button, polls]); }
+  /**
+   * The same press, until the button is up again. (`tap` comes back at once: on a slow machine three taps in a row, the menu, its B and the D-pad, were down
+   * together, none did its part, and the gun stayed out for the rest of the play. Seen on GitHub's machines, 2026-12-30.)
+   */
+  async press(button, polls = 8) {
+    await this.tap(button, polls);
+    for (let n = 0; n < 200 && await this.call(() => window.__pt.bot.taps.size > 0); n++) await new Promise((done) => setTimeout(done, 50));
+  }
   async quiet(type, seconds = 3) { return this.call(([t, s]) => window.__pt.quiet(t, s), [type, seconds]); }
   async eval(fn, arg) { return this.call(fn, arg); }
 

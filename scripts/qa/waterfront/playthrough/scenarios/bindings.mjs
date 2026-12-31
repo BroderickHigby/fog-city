@@ -41,6 +41,8 @@ export async function stopRaceByKeys(s) {
   return s.until('the race card to go', (v) => v.race.phase === 'idle', { sim: 40 });
 }
 
+/** Where the player writes the driver's name in the pause menu. */
+const NAME_FIELD = '#options input[type="text"], #options input:not([type])';
 /** The parts of the game a key changes, read in the page. */
 const look = (s) => s.eval(() => {
   const w = window.__waterfront, i = w.info(), r = i.race;
@@ -85,8 +87,8 @@ export const scenario = {
       return { focusInMenu: a.focus, focusAfter: b.focus };
     });
 
-    // (the sound button names its key, "Sound on · M": the key moves to 0 when M becomes the map's)
-    const soundKey = /·\s*(\S)\s*$/.exec((await look(s)).mute ?? '')?.[1].toLowerCase() ?? 'm';
+    // (the sound button names its key to a screen reader, however the menu writes it: "Sound on · 0", or a key cap with 0. M is the map's)
+    const soundKey = ((await s.eval(() => document.getElementById('mute')?.getAttribute('aria-keyshortcuts'))) ?? 'm').toLowerCase();
     await s.step(`${soundKey.toUpperCase()} changes the sound, V the weather, B the radio`, async () => {
       const a = await look(s);
       await tapKey(s, soundKey); await s.pass(.3);
@@ -268,8 +270,11 @@ export const scenario = {
 
     await s.step('Typing a name in the menu does not drive the game', async () => {
       await tapKey(s, 'Escape');
-      const field = await s.eval(() => { const i = document.querySelector('#options input[type="text"], #options input:not([type])'); if (!i) return null; i.focus(); return i.id || i.className || 'input'; });
+      // (it stands in one of the menu's tabs: without its tab it takes no letter, and every letter was a key of the game)
+      await s.showTab(NAME_FIELD); await s.pass(.3);
+      const field = await s.eval((q) => { const i = document.querySelector(q); if (!i) return null; const d = i.closest('details'); if (d) d.open = true; i.focus(); return { name: i.id || i.className || 'input', focus: document.activeElement === i }; }, NAME_FIELD);
       if (!field) throw new StepFailed('The menu has no name field');
+      if (!field.focus) throw new StepFailed(`The name field "${field.name}" of the menu takes no focus`, { look: await look(s) });
       const a = await look(s);
       await s.page.keyboard.type('Bert Vamp Lee Croft', { delay: 30 });
       await s.pass(1);
@@ -282,7 +287,7 @@ export const scenario = {
       const c = await look(s);
       if (changed.length) throw new StepFailed(`Typing a name changed: ${changed.join(', ')}`, { a, b });
       if (c.menuOpen) throw new StepFailed('Esc in the name field did not close the menu');
-      return { field, unchanged: true };
+      return { field: field.name, unchanged: true };
     });
 
     await s.step('Shift is the boost, and W still drives after all of it', async () => {

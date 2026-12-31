@@ -14,7 +14,7 @@
 import { START_RACE, StepFailed, sleep } from '../session.mjs';
 import { TouchPlayer } from '../touch.mjs';
 import { DEVICES, contextFor } from '../touch-core.mjs';
-import { driveFare, firstPay, shiftEnd, shiftEnded } from './fares.mjs';
+import { closeChoice, driveFare, firstPay, shiftEnd, shiftEnded } from './fares.mjs';
 import { COURSES } from './races.mjs';
 
 const dollars = (cents) => '$' + (cents / 100).toFixed(2);
@@ -98,10 +98,11 @@ async function outAndIn(s) {
   return s.step('Get out and back in by touch', async () => {
     await s.goal({ kind: 'brake' });
     await s.until('the taxi to stand', (v) => Math.abs(v.car.speed) < .3, { sim: 20 });
-    await s.goal({ kind: 'idle' });
+    // (the other thumb holds the brake: on a steep street the taxi rolls without it, and the door has no button while it rolls)
     const label = await s.until('a Get out button', (v) => v.extra.touch?.interact, { sim: 10 });
     await s.hands.tap('#touch-interact');
     const out = await s.until('the player to be on foot', (v) => v.onFoot, { sim: 10, wall: 40 });
+    await s.goal({ kind: 'idle' });
     const look = await s.hands.look('on foot');
     // (walk 6 m away from the door, then back to the taxi)
     const away = await fewSteps(s, out);
@@ -259,7 +260,7 @@ function race(course, name = 'android-landscape') {
         const r = v.race.result, problems = await s.hands.look('result card');
         await s.hands.tap('#race-back');
         const after = await s.until('the card to close', (v) => v.race.phase === 'idle', { sim: 8 });
-        return { place: r?.position, of: r?.order?.length, cents: after.earnings.cents, layoutProblems: problems.length };
+        return { place: r?.position, of: r?.order?.length, cents: after.earnings.cents, list: await closeChoice(s), layoutProblems: problems.length };
       });
       await s.step('No stick stays held after the thumbs lift', async () => sticksAtRest(s, 'after the race'));
     }),
@@ -528,6 +529,7 @@ function layout(name) {
           await s.pass(1);
         }
         if ((await s.view()).menuOpen) await s.hands.tap('#menu', { must: false });
+        await closeChoice(s);
         await s.goal({ kind: 'brake' });
         await s.until('the car to stand', (v) => Math.abs(v.car.speed) < .5, { sim: 15 });
         await s.goal({ kind: 'idle' });

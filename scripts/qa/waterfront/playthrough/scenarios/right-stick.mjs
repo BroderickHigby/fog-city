@@ -44,6 +44,11 @@ export function verdict({ right, left, up, down }) {
   else if (Math.abs(up.right) > 8 || Math.abs(down.right) > 8) wrong = `a push up turned the view ${up.right} degrees to the side, a push down ${down.right}`;
   return { ...words, wrong };
 }
+/** The menu, opened or closed with the controller. */
+async function menu(s, open) {
+  await s.press(open ? START : CLOSE);
+  await s.until(open ? 'the menu' : 'the menu to close', (v) => v.menuOpen === open, { sim: 3, wall: 30, every: 100 });
+}
 /** All four directions. (Without a gun the view goes back by itself, a second after the stick is let go. With one the robots come: no time to lose.) */
 async function pushes(s, where, rest = 2.4) {
   const all = {};
@@ -85,7 +90,7 @@ export const scenario = {
         seen = await pushes(s, where, .3); await more();
       } finally {
         out = (await gunLook(s)).gun;
-        if (out) await s.tap(HAND.gunAway, 8);
+        if (out) await s.press(HAND.gunAway);
         await s.eval(() => window.__pt.setWarp(true, .1));
       }
       if (!out) throw new StepFailed(`${where}: the gun was gone before the stick was pushed in all four directions`, seen);
@@ -103,9 +108,9 @@ export const scenario = {
     });
     // (a gun that is out does not read the stick while the menu is open: the setting must stay there)
     if (armed) await withGun('In the car with a gun', async () => {
-      await s.tap(START, 8);
+      await menu(s, true);
       const f = await field();
-      await s.tap(CLOSE, 8);
+      await menu(s, false);
       if (!f?.shown) throw new StepFailed('With a gun out, the menu has no setting "Right stick"', f);
     });
     await s.step('Get out', async () => { await getOut(s); return {}; });
@@ -122,13 +127,13 @@ export const scenario = {
     await s.step('The setting "Right stick" in the menu, changed with the controller: each choice does what it says', async () => {
       const seen = [];
       for (const [name, side, height] of CHOICES) {
-        await s.tap(START, 8);
+        await menu(s, true);
         await s.showTab('#right-stick');
         await s.eval(() => document.getElementById('right-stick')?.focus());
-        await s.tap(NEXT, 8);
+        await s.press(NEXT);
         const f = await field();
         if (!f?.shown || f.value !== name) throw new StepFailed(`D-pad → on the setting gave "${f?.value}", not "${name}"${f?.shown ? '' : ' (the setting is not shown)'}`, f);
-        await s.tap(CLOSE, 8);
+        await menu(s, false);
         await s.pass(.5);
         const now = await pushes(s, name);
         if (now.side !== side || now.height !== height) throw new StepFailed(`"${name}": ${now.side} and ${now.height}, not ${side} and ${height}`, now);

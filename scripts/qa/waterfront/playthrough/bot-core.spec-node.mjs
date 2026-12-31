@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HAND, SKILLS, seeded, varySkill, speedPlan, driveInput, alongPath, planAround, nosePlan, rocketTarget, padFor, createStuck, stepStuck, createProgress, stepProgress, shiftTotal, withoutLoopPay, pressFor, pressHeld } from './bot-core.mjs';
-import { places, failures, summarize, markdown } from './report.mjs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { MEANING, places, failures, summarize, markdown } from './report.mjs';
 
 // A straight street north (heading 0: -z), and one that turns right (east) after 60 m on a 12 m radius.
 const straight = (d) => ({ x: 0, z: -d, heading: 0 });
@@ -284,6 +285,13 @@ test('progress: a number that stops growing is told after its time, and time hel
   assert.equal(fired, 1);
 });
 
+test('the report says what each finding means', () => {
+  const here = new URL('./', import.meta.url), files = ['', 'scenarios/'].flatMap((dir) => readdirSync(new URL(dir || './', here)).filter((f) => /\.m?js$/.test(f) && !f.includes('.spec-node.')).map((f) => dir + f));
+  const kinds = new Set(files.flatMap((f) => [...readFileSync(new URL(f, here), 'utf8').matchAll(/finding\('([a-z-]+)'/g)].map((m) => m[1])));
+  assert.ok(kinds.size > 15, `only ${kinds.size} kinds found`);
+  assert.deepEqual([...kinds].filter((k) => !MEANING[k]), []);
+});
+
 test('the report gathers findings by place and failed steps by name', () => {
   const run = (name, findings, steps = [{ name: 'Drive', ok: true }]) => ({ name, scenario: 'fares-marina', title: 'Fare shift', result: steps.every((s) => s.ok) ? 'pass' : 'fail',
     failedSteps: steps.filter((s) => !s.ok).map((s) => s.name), steps, findings, errors: [], simSeconds: 300, wallSeconds: 280, trace: [[0, 0, 0, 0, 0]] });
@@ -368,6 +376,15 @@ test('a rank or a gig that pays during a race or a fare is not the money of that
   assert.deepEqual(withoutLoopPay(own, new Map()), { ...own, total: 1950, loops: 0 });
   for (const id of ['race:7:stake', 'album:coit', 'daily:2026-12-24', 'shop:paint:teal', 'sticky:x']) assert.equal(withoutLoopPay({ cents: 5, recent: { [id]: 5 } }, new Map()).cents, 5, id);
   for (const id of ['flow:3', 'streets:district:marina:25', 'relic:7', 'relic-set:dotcom', 'request:x', 'happening:slow-2', 'regular:wen:1', 'lost:badge-1.k', 'grip:4', 'viewer:coit-1', 'angel:x:1']) assert.equal(withoutLoopPay({ cents: 5, recent: { [id]: 5 } }, new Map()).cents, 0, id);
+});
+
+test('what a browser test leaves out of a fare or a race, the robots leave out too', () => {
+  // (about one rider in 20 tips big since PR 857. The browser tests learned that, the robots did not: "The shift card says 5 fares and
+  //  $306.52, but the meter got $341.52", a big tip of $35)
+  const e2e = new URL('../../../../tests/e2e/', import.meta.url);
+  const kinds = new Set(readdirSync(e2e).filter((f) => f.endsWith('.spec.ts')).flatMap((f) => (/LOOP_LINE = \/\^\(([a-z|-]+)\):\//.exec(readFileSync(new URL(f, e2e), 'utf8'))?.[1] ?? '').split('|')).filter(Boolean));
+  assert.ok(kinds.has('bigtip') && kinds.size >= 18, [...kinds].join(' '));
+  for (const kind of kinds) assert.equal(withoutLoopPay({ cents: 5, recent: { [kind + ':x']: 5 } }, new Map()).cents, 0, kind);
 });
 
 test('a press of the pad lasts for one whole frame, however often the game reads the pad in it', () => {

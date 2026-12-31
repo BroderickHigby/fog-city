@@ -23,3 +23,19 @@ test('the robot\'s leaderboard takes the time of a loop, although the page\'s cl
     assert.equal((await s.board.req('GET', `/courses/${COURSE}/top`)).data.entries.length, 1);
   })(s, {});
 });
+
+test('the time of a loop counts although the robot last looked at the page some seconds before its end, in a second loop too', async () => {
+  const s = { last: { clock: { virtualMs: 4100 } } };
+  await withBoard(async () => {
+    const { data: player } = await s.board.req('POST', '/players');
+    const post = (at, body) => s.board.req('POST', at, { body, token: player.token });
+    for (const timeMs of [500_000, 480_000]) {
+      const run = await post('/runs', { courseId: COURSE });
+      s.board.loopBegan();
+      s.last.clock.virtualMs += timeMs - 8000; // (the last look, eight seconds before the end)
+      const done = await post('/runs/finish', { courseId: COURSE, runToken: run.data.runToken, timeMs });
+      assert.equal(done.status, 200, JSON.stringify(done.data));
+      assert.equal(done.data.rank, 1);
+    }
+  })(s, {});
+});

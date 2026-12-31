@@ -2,6 +2,7 @@
 // Rocket in a race, Boost in the street, Get out, Run, Jump, the fare button, the race button and the Menu. The two sticks are
 // not here: every touch race drives with them, and touch-wall brakes and reverses with the right one.
 import { StepFailed } from '../session.mjs';
+import { closeChoice } from './fares.mjs';
 import { raceButtons, raceLook, streetBoost, wait } from './pad-bindings.mjs';
 import { openByTouch, touchDevice, withHands } from './touch.mjs';
 
@@ -11,7 +12,7 @@ const push = (s, what) => () => s.eval((w) => window.__pt.push(w, .4), what);
 
 const openMenu = async (s) => { if (!(await s.view()).menuOpen) { await s.hands.tap('#menu'); await s.until('the Menu to open', (v) => v.menuOpen, { sim: 5, wall: 30 }); } };
 const closeMenu = async (s) => { if ((await s.view()).menuOpen) { await s.hands.tap('#menu'); await s.until('the Menu to close', (v) => !v.menuOpen, { sim: 5, wall: 30 }); } };
-/** Out of a race by touch: Menu, "More", "Restart drive". */
+/** Out of a race by touch: Menu, "More", "Restart drive"; and the × of the list that comes after a race. */
 async function leaveRace(s) {
   await s.goal({ kind: 'idle' });
   await openMenu(s);
@@ -20,6 +21,7 @@ async function leaveRace(s) {
   await s.hands.tap('#restart');
   const v = await s.until('no race', (v) => v.race.phase === 'idle', { sim: 40, wall: 120 });
   await closeMenu(s);
+  await closeChoice(s);
   return v;
 }
 /** A rider that the shift booked by itself keeps the race button and the car's door: cancelled in the Menu, as a player does. */
@@ -59,7 +61,11 @@ export const scenario = {
       await s.quiet('moved', 30); // (the game puts the car on the grid)
       await s.hands.tap(KEY('horn'), { hold: 200 }); await s.pass(.8); await s.hands.tap(KEY('horn'), { hold: 200 });
       const v = await wait(s, raceLook, (v) => ['grid', 'countdown'].includes(v.phase), 4);
-      if (!v) throw new StepFailed(`Two taps of Horn left the race at "${(await raceLook(s)).phase}"`, { v: await raceLook(s) });
+      // (no race can start with a rider booked, on foot or in a mission: the detail says which it was)
+      if (!v) {
+        const now = await s.view(), said = await s.eval(() => ['notice', 'race-caption', 'mission-offer', 'pg-offer'].map((id) => document.getElementById(id)).filter((n) => n && !n.hidden && n.getClientRects().length).map((n) => `${n.id}: ${n.textContent.trim().slice(0, 80)}`));
+        throw new StepFailed(`Two taps of Horn left the race at "${(await raceLook(s)).phase}"`, { v: await raceLook(s), fare: now.fare.phase, onFoot: now.onFoot, said });
+      }
       await leaveRace(s);
       return { race: v.phase };
     });

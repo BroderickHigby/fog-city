@@ -1,10 +1,11 @@
 // What the screen tells a player while a robot plays: each text that comes and goes, with the game's time. Runs in the page with `pt`
-// in reach (session.mjs addonScript). It only looks. The test's own meter and the names on the map are left out.
+// in reach (session.mjs addonScript). It only looks. The test's own meter and the names on the map are left out, and so are the buttons in
+// the row at the bottom (control-hints/bar.js): the owner asked for all of them there (2026-12-30). The gun's own line in that row counts.
 // pt.words(): [{ at (s of game), gone (s, null while it stands), where (the widget), text (first form), count (words) }]
 // pt.wordsNow(): what stands on the screen in this moment, [{ where, text, count }]
 {
   const seen = [], open = new Map();
-  const LEAVE = '#perf, .perf, #frame-meter, #minimap, canvas, script, style, noscript, option, #intro, [aria-hidden="true"]';
+  const LEAVE = '#perf, .perf, #frame-meter, #minimap, canvas, script, style, noscript, option, #intro, #control-bar .cb-chip, [aria-hidden="true"]';
   const clean = (text) => text.replace(/\s+/g, ' ').trim();
   // (a counter that runs is one text, not a new one each second)
   const same = (where, text) => where + '|' + text.replace(/[\d.,:]+/g, '#');

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { WANT, scenario, wavesOf } from './guns-waves.mjs';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 
 /** One look of robots.page.js: [t, wave, phase, stare, health, down, broken, near, rush, announced, packs, shows]. */
 const look = (t, o = {}) => [t, o.wave ?? 1, o.phase ?? 'fight', o.stare ?? 0, o.health ?? 100, o.down ?? 0, o.broken ?? 0, o.near ?? 0, o.rush ?? 0, o.says ?? 0, o.packs ?? 3, o.shows ?? 0];
@@ -42,4 +44,14 @@ test('people on the street who meet a shot are beaten robots too, but not of the
 test('the robot asks for what the tasks ask for', () => {
   assert.deepEqual({ ...WANT }, { waves: 5, warning: 3, pause: [5, 10], feet: 60, announced: 2, packs: 3, fill: .5, hands: 1, words: 8 });
   assert.equal(scenario.task, '#461');
+});
+
+test('help in a wave moves only those who hunt him: one who turns back into a person is of no wave any more, and stays one', () => {
+  const at = (id, phase, x) => ({ id, phase, x, z: 0 }), moved = [], hurt = [];
+  const robots = [at(1, 'hunt', 2), at(2, 'aim', -3), at(3, 'back', 4), at(4, 'home', 5), at(5, 'down', 6), at(6, 'hunt', 40)];
+  const pt = {}, window = { __waterfront: { info: () => ({ onFoot: { x: 0, z: 0 } }), guns: { info: () => ({ health: 30 }), robots: () => robots, hurt: (n) => hurt.push(n), move: (id, x) => moved.push([id, x]) } } };
+  vm.runInNewContext(readFileSync(new URL('../robots.page.js', import.meta.url), 'utf8'), { pt, window });
+  assert.equal(pt.robots.rescue(12), 2);
+  assert.deepEqual(moved, [[1, 30], [2, -30]]);
+  assert.deepEqual(hurt, [-70]);
 });

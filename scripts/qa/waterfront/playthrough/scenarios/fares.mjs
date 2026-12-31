@@ -20,12 +20,20 @@ const STARTS = {
   'pacific-heights': 'Fillmore Street', 'inner-richmond': 'Clement Street', castro: 'Castro Street', 'inner-sunset': 'Irving Street',
 };
 
+/** In the page: is the car at a challenge's marker? Its line is in the page then, also when a mission's line stands in its place (waterfront/loops/front.mjs). */
+const atMarker = () => { const line = document.getElementById('pg-offer'); return Boolean(line && !line.hidden); };
+/**
+ * Has one line on the screen that offers something the button X now? A challenge at its marker has it from its first moment on, seen or not.
+ * A mission that is called out has it only while the player can read it: in a narrow window the caption of somebody who talks hides that
+ * column (visibility: hidden, waterfront/loops/hud.js), the mission's seconds stand still meanwhile, and X calls a rider as ever.
+ */
+const missionHasX = () => Boolean(document.getElementById('mission-offer')?.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
 /**
  * X on the controller calls a rider. One line on the screen that offers a mission or an activity has this button first, and it goes by
  * itself after some seconds (waterfront/missions/starts.mjs): who wants a rider drives on and asks then. False: it stands there now.
  */
 export async function askRider(s) {
-  if (await s.eval(() => ['mission-offer', 'pg-offer'].some((id) => document.getElementById(id)?.getClientRects().length))) return false;
+  if (await s.eval(atMarker) || await s.eval(missionHasX)) return false;
   await s.tap(HAND.fare, 10);
   return true;
 }
@@ -38,26 +46,45 @@ export async function keepDriving(s, seconds = 8) {
   await s.until('B to close the results card', (v) => !v.sticky?.card, { sim: 8 });
   return true;
 }
-/** The end of a race: its result card is closed when one is up (a race that was left shows none), and the car is free again. */
+/**
+ * What comes after a race, a finished one or one that was left: a list of races and missions at the left edge (race-end/, since #860).
+ * While it is up the D-pad, A and B are its own, and A starts a race. B closes it (with the menu open the first B closes the menu); on a
+ * phone it lies over the thumbs' controls, and a tap on its × closes it. True when there was one.
+ */
+export async function closeChoice(s, seconds = 3) {
+  const up = () => s.eval(() => globalThis.__fogRaceEnd?.up?.() ?? false);
+  for (let t = 0; t < seconds && !(await up()); t += .5) await s.pass(.5);
+  if (!(await up())) return false;
+  for (let k = 0; k < 4 && await up(); k++) {
+    if (s.hands) await s.hands.tap('#race-end-choice .head button'); else await s.tap(HAND.close, 8);
+    await s.pass(.7);
+  }
+  if (await up()) throw new StepFailed(`${s.hands ? 'The ×' : 'B'} does not close the list after the race`);
+  return true;
+}
+/** The end of a race: its result card is closed when one is up (a race that was left shows none), then the list, and the car is free again. */
 export async function raceOver(s) {
   await s.until('the race to end', (v) => ['idle', 'result'].includes(v.race.phase), { sim: 20 });
   if (await s.eval(() => Boolean(document.getElementById('race-back')?.getClientRects().length))) await s.click('#race-back');
-  return s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 20 });
+  const v = await s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 20 });
+  return await closeChoice(s) ? s.view() : v;
 }
 /**
  * A challenge's line stands as long as the car stands at its marker, and X takes that before a rider. Two starts of the menu are beside
  * one (Clement Street, Filbert Street): a driver who wants a rider rolls on. True when the car rolled.
  */
-export async function rollOn(s) {
-  const up = () => s.eval(() => Boolean(document.getElementById('pg-offer')?.getClientRects().length));
-  if (!(await up())) return false;
+export async function rollOn(s, seconds = 20) {
+  if (!(await s.eval(atMarker))) return false;
   await s.goal({ kind: 'route', top: 8 });
-  for (let i = 0; i < 40 && await up(); i++) await s.pass(.5);
+  for (let t = 0; t < seconds && await s.eval(atMarker); t += .5) await s.pass(.5);
   await s.goal({ kind: 'brake' });
   return true;
 }
-/** One press of X, as soon as no offer stands on the screen. */
-export async function askOnce(s) { for (let i = 0; i < 20 && !(await askRider(s)); i++) await s.pass(1); }
+/** One press of X, as soon as no offer has that button (a mission has it for 14 s). False: no press. */
+export async function askOnce(s, seconds = 20) {
+  for (let t = 0; t < seconds; t++) { if (await askRider(s)) return true; await s.pass(1); }
+  return false;
+}
 /**
  * A rider is booked (the shift asks by itself after a fare). `ask`: how the player asks for a rider (X on the
  * pad; E by key).
@@ -70,11 +97,28 @@ export function bookFare(s, n, { ask = () => askRider(s) } = {}) {
     // more. A rider asked for under the card is not in the shift, and its card and the meter then differ:
     // damage-fares-fort and damage-fares-pacific-heights, run 49401693033)
     const card = (v) => v.sticky?.card === 'sticky-shift-card';
-    let asked = -100;
+    let asked = -100, tries = 0, held = 0, rolls = false;
     await s.pass(1);
     if (!booked(s.last) && !card(s.last)) await rollOn(s);
+    // (a challenge at its marker, and then a mission that is called out, can hold X for more than half a minute: fares-filbert-crest and
+    // fares-inner-richmond, 2026-12-30. Such a try went out to nobody: the next one comes a second later in place of eight, and a car that a
+    // red light held at the marker rolls on meanwhile)
+    const again = async (at) => {
+      held++; asked = at - 7;
+      const near = await s.eval(atMarker);
+      if (near !== rolls) { rolls = near; await s.goal(near ? { kind: 'route', top: 8 } : { kind: 'brake' }); }
+    };
     const v = await s.until('a booking', (v) => booked(v) || card(v), { sim: 45, every: 300,
-      fail: (v) => { if (!v.fare.target && !card(v) && v.t - asked > 8) { asked = v.t; Promise.resolve(ask()).catch(() => {}); } return null; } });
+      fail: (v) => {
+        if (v.fare.target || card(v) || v.t - asked <= 8) return null;
+        const at = asked = v.t;
+        tries++;
+        Promise.resolve(ask()).then((went) => (went === false ? again(at) : null)).catch(() => {});
+        return null;
+      } }).catch((error) => {
+      if (error instanceof StepFailed && held) error.message += ` (X belonged to a challenge's or a mission's line at ${held} of ${tries} tries)`;
+      throw error;
+    });
     if (!booked(v)) return { card: true, shiftSeconds: v.sticky.shift.t };
     return { pickup: v.fare.booking.pickup, drop: v.fare.booking.drop, quote: v.fare.quote, toPickup: Math.round(v.fare.target.s - v.route.s), route: Math.round(v.route.length), shiftSeconds: v.sticky?.shift.t ?? null };
   });
@@ -92,15 +136,17 @@ export function pickUp(s, n, booked) {
     return { boardedAfter: +(v.t - booked.simStart).toFixed(0) };
   });
 }
+/** The receipt of ride `trip`, or null. The game's own goes at the next booking, and somebody who waves at the stop is booked at once: page.js keeps the last one as `paid`. */
+export const receiptOf = (v, trip) => (v.paid?.tripId === trip ? v.paid : v.receipt && v.fare.tripId === trip ? v.receipt : null);
 /** What the rides have paid so far (cents): in a shift its total, tips and all (waterfront/sticky/fare-run.mjs); else the last receipt. The tips come on the meter a moment after the fare. */
-export const paidSoFar = (v) => (v.sticky?.shift?.fares > 0 ? v.sticky.shift.cents : v.receipt?.amount ?? 0);
+export const paidSoFar = (v) => (v.sticky?.shift?.fares > 0 ? v.sticky.shift.cents : (v.receipt ?? v.paid)?.amount ?? 0);
 /** The first ride's pay on the meter, on top of `before` (cents). Returns the view. */
 export async function firstPay(s, before) {
-  const v = await s.until('the receipt', (v) => v.receipt && v.earnings.rides === 1, { sim: 60 });
-  if (v.receipt.amount <= 0) throw new StepFailed(`The fare paid ${dollars(v.receipt.amount)} (quote ${dollars(v.receipt.quote)})`, { receipt: v.receipt });
+  const v = await s.until('the receipt', (v) => (v.receipt ?? v.paid) && v.earnings.rides === 1, { sim: 60 }), receipt = v.receipt ?? v.paid;
+  if (receipt.amount <= 0) throw new StepFailed(`The fare paid ${dollars(receipt.amount)} (quote ${dollars(receipt.quote)})`, { receipt });
   const w = await s.until('the pay on the meter', (w) => w.earnings.cents === before + paidSoFar(w), { sim: 4 }).catch(() => s.last);
   if (w.earnings.cents !== before + paidSoFar(w)) throw new StepFailed(`The meter shows ${dollars(w.earnings.cents)}: not ${dollars(before)} and the ride's ${dollars(paidSoFar(w))}`, { earnings: w.earnings, receipt: w.receipt, shift: w.sticky?.shift });
-  return w;
+  return w.receipt ? w : { ...w, receipt };
 }
 
 /** Drive the rider to the drop-off and wait for the receipt. */
@@ -111,9 +157,9 @@ export function dropOff(s, n) {
     const v = await s.drive('the drop-off', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
       (v) => v.fare.phase === 'complete' && v.fare.tripId === trip, { sim: 240 + (target.s - from) / 4, stall: 90, progress: (v) => v.route.s,
         fail: (v) => (v.fare.tripId !== trip || !['drop', 'complete'].includes(v.fare.phase) ? `the fare is "${v.fare.phase}" before the drop-off` : null) });
-    const r = await s.until('the receipt', (v) => v.receipt, { sim: 60 });
-    if (r.receipt.depleted || r.receipt.amount <= 0) throw new StepFailed(`The fare paid ${dollars(r.receipt.amount)} of ${dollars(r.receipt.quote)} after ${Math.round(v.route.s - from)} of ${Math.round(target.s - from)} m: ${whatTook(r.receipt)}`, { receipt: r.receipt });
-    return { metres: Math.round(target.s - from), amount: r.receipt.amount, quote: r.receipt.quote, secondsLeft: v.fare.left === null ? null : Math.round(v.fare.left) };
+    const receipt = receiptOf(await s.until('the receipt', (v) => receiptOf(v, trip), { sim: 60 }), trip);
+    if (receipt.depleted || receipt.amount <= 0) throw new StepFailed(`The fare paid ${dollars(receipt.amount)} of ${dollars(receipt.quote)} after ${Math.round(v.route.s - from)} of ${Math.round(target.s - from)} m: ${whatTook(receipt)}`, { receipt });
+    return { metres: Math.round(target.s - from), amount: receipt.amount, quote: receipt.quote, secondsLeft: v.fare.left === null ? null : Math.round(v.fare.left) };
   });
 }
 /** One fare, from the booking to the receipt. True when it was paid. `how.ask`: see bookFare. */

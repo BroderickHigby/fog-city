@@ -80,6 +80,8 @@ async function toAgain(s, step) {
     // (the press counts from the page's next frame on: one more before that frame goes a button too far)
     for (let n = 0; n < 20 && (at = await s.eval(focused)) === was; n++) await s.pass(.1);
   }
+  // (look once more: a press that came late can have gone a button too far)
+  at = await s.eval(focused);
   if (!there(at)) throw new StepFailed(`The focus of the results card did not come to "Race again", it is on "${at}"`);
 }
 /** The ways a player gives the game input. Each: how it opens the game, starts the race and races again. */
@@ -98,7 +100,7 @@ const PAD = {
     return { focus: was };
   },
   againLabel: 'A on the results card',
-  async again(s) { await toAgain(s, () => s.tap(HAND.gunAway, 8)); await s.tap(HAND.choose, 8); }, // (D-pad down)
+  async again(s) { await toAgain(s, () => s.press(HAND.gunAway)); await s.press(HAND.choose); }, // (D-pad down)
   // (the pad's View button is the game's Start race button)
   noteLabel: 'View on the pad',
   async noteAgain(s) { await s.tap(8, 40); }, // (View is read once a drawn frame, not once a sim step: hold it for several frames)
@@ -161,8 +163,11 @@ async function crashFare(s) {
 export const withBoard = (run) => async (s, o) => {
   const board = await startBoard(), t0 = board.clock.t;
   // (whole milliseconds, like a server's own clock: it refuses a run token with a part of one)
-  Object.defineProperty(board.clock, 't', { get: () => t0 + Math.round(s.last?.clock?.virtualMs ?? 0) });
-  s.board = board;
+  let ahead = 0;
+  Object.defineProperty(board.clock, 't', { get: () => t0 + Math.round(s.last?.clock?.virtualMs ?? 0) + ahead });
+  // (the robot's last look at the page can be some seconds old when the loop ends, and the page runs quicker than a real clock: the server refused the
+  // time, and the card showed no place, seen on GitHub's machines on 2026-12-30. So once a loop has begun its clock stands half a minute further on)
+  s.board = Object.assign(board, { loopBegan() { ahead += 30_000; } });
   try { return await run(s, o); } finally { await board.close(); }
 };
 
@@ -224,6 +229,7 @@ function presidioRun(input, { crash = false, twice = false } = {}) {
       // (PT_LOOP_UNTIL=race: the race alone, for a change of the field's pace)
       if (!race.ok || process.env.PT_LOOP_UNTIL === 'race') return null;
 
+      s.board.loopBegan();
       const booked = await s.step('The Fort Point fare is booked' + at, async () => {
         const v = await s.until('the pickup', (v) => v.fare.phase === 'pickup' && v.fare.target, { sim: 15 });
         const b = v.fare.booking;
@@ -330,7 +336,7 @@ function presidioRun(input, { crash = false, twice = false } = {}) {
       // (the screen just after the tap: the card gone, "Back to the Ferry Building…" until the race is on the grid)
       await s.picture('race-again');
       const v = await s.until('the grid again', (v) => v.race.phase === 'grid' || v.race.phase === 'countdown' || v.race.phase === 'racing', { sim: 30, wall: 120 })
-        .catch((error) => { throw new StepFailed(`${input.againLabel[0].toUpperCase() + input.againLabel.slice(1)} did not start the race again (the focus was on "${before?.focus}"): ${error.message}`, { focus: before?.focus }); });
+        .catch(async (error) => { throw new StepFailed(`${input.againLabel[0].toUpperCase() + input.againLabel.slice(1)} did not start the race again: ${error.message}`, { focusBefore: before?.focus, card: await s.eval(card).catch(() => null), focus: await s.eval(focused).catch(() => null) }); });
       if (v.race.course !== 'opening') throw new StepFailed(`Race again set the "${v.race.course}" course`);
       if (await s.eval(card)) throw new StepFailed('The results card stays up over the grid');
       // Then the loading picture while the streets round the grid are built (menu-starts/curtain.mjs, at most 40 s), and the

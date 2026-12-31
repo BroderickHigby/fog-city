@@ -373,6 +373,9 @@ const smoke = {
       await s.goal({ kind: 'idle' });
       const g = await s.until('the green light', (v) => v.race.phase === 'racing', { sim: 90, wall: 300 });
       const course = { x: g.car.x, z: g.car.z, heading: g.car.heading }, v = SMOKE.mph / MPH, out = {};
+      // (from here on the robot itself takes the car off the course, miles away, while the race goes on: the photo of that jump, the help and the way back
+      // are no faults of the game, seen on GitHub's machines on 2026-12-30)
+      for (const type of ['race-behind-photo', 'race-help-offered', 'race-respawn']) await s.quiet(type, 600);
       await s.pass(6);
       // (The road lies off the course, so the race's words would stand in front of the car. The puffs are born a frame: with the
       // bots' clock of a tenth of a second there are fewer than a player sees.)

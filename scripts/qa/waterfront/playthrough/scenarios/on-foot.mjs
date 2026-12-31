@@ -7,7 +7,7 @@
 // subject of that test starts there, as the brief allows). Nothing else calls the game's own functions.
 import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
-import { askOnce, askRider, whatTook } from './fares.mjs';
+import { askOnce, askRider, receiptOf, whatTook } from './fares.mjs';
 import { WATER_CRASH_CENTS } from '../../../../../waterfront/taximeter.mjs';
 
 const PAGE = new URL('../on-foot.page.js', import.meta.url);
@@ -209,9 +209,9 @@ async function finishFare(s, trip, { lateOk = false } = {}) {
   await s.drive('the drop-off', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
     (v) => v.fare.phase === 'complete' && v.fare.tripId === trip, { sim: 240 + (target.s - from) / 4, stall: 90, progress: (v) => v.route.s,
       fail: (v) => (v.fare.tripId !== trip || !['drop', 'complete'].includes(v.fare.phase) ? `the fare is "${v.fare.phase}" before the drop-off` : null) });
-  const r = await s.until('the receipt', (v) => v.receipt && v.fare.tripId === trip, { sim: 60 });
-  if (r.receipt.amount <= 0 && !(lateOk && (r.receipt.damage ?? 0) < r.receipt.quote)) throw new StepFailed(`The fare paid ${dollars(r.receipt.amount)} of ${dollars(r.receipt.quote)}`, { receipt: r.receipt });
-  return { amount: r.receipt.amount, quote: r.receipt.quote, metres: r.receipt.metres, damage: r.receipt.damage ?? null, late: r.receipt.late ?? null };
+  const receipt = receiptOf(await s.until('the receipt', (v) => receiptOf(v, trip), { sim: 60 }), trip);
+  if (receipt.amount <= 0 && !(lateOk && (receipt.damage ?? 0) < receipt.quote)) throw new StepFailed(`The fare paid ${dollars(receipt.amount)} of ${dollars(receipt.quote)}`, { receipt });
+  return { amount: receipt.amount, quote: receipt.quote, metres: receipt.metres, damage: receipt.damage ?? null, late: receipt.late ?? null };
 }
 
 // ------------------------------------------------------------------ on foot
@@ -300,7 +300,7 @@ const fareAboard = {
 };
 
 const farePickup = {
-  id: 'foot-fare-pickup', title: 'Get out near the pickup before the rider boards, get back in, finish the fare', minutes: 35, page: PAGE,
+  id: 'foot-fare-pickup', title: 'Get out near the pickup before the rider boards: that ride is off, at no cost; back in, and the next one from start to end', minutes: 35, page: PAGE,
   async run(s) {
     if (!(await open(s, 'marina')).ok) return;
     let trip = null;
@@ -334,17 +334,25 @@ const farePickup = {
       return { pickup: v.fare.booking.pickup, toPickup: Math.round(target.s - w.route.s), passenger: w.fare.passenger, phase: w.fare.phase };
     });
     if (!booked.ok) return;
-    const out = await s.step('Get out before the rider is aboard (Y)', async () => {
+    let cents = null;
+    // (since the short rides of 2026-12-25 whoever leaves the car ends the ride, also one that still waits at the curb: main.js, letRiderOut)
+    const out = await s.step('Get out before the rider is aboard (Y): that ride is off', async () => {
       if (s.last.fare.phase !== 'pickup') return { skipped: 'the rider was aboard first', passenger: s.last.fare.passenger };
+      cents = s.last.earnings.cents;
+      await s.quiet('fare-ended-unpaid', 15);
       const r = await getOut(s);
-      return { ...r, fare: s.last.fare.phase, passenger: s.last.fare.passenger };
+      const v = await s.until('the ride to be off', (v) => !['pickup', 'drop'].includes(v.fare.phase), { sim: 8 });
+      return { ...r, fare: v.fare.phase ?? null, passenger: v.fare.passenger };
     });
     if (!out.ok) return;
-    await s.step('Stand beside the cab for 25 s', async () => {
+    if (out.result.skipped) { await s.step('The rider is aboard already: finish that fare', () => finishFare(s, trip)); return; }
+    await s.step('Stand beside the cab for 25 s: no pay, and no new rider by itself', async () => {
       const seen = new Set(), t0 = s.last.t;
-      await s.until('25 s', (v) => { seen.add(`${v.fare.phase}/${v.fare.passenger}`); return v.t > t0 + 25; }, { sim: 40 });
+      await s.until('25 s', (v) => { seen.add(`${v.fare.phase ?? 'none'}/${v.fare.passenger}`); return v.t > t0 + 25; }, { sim: 40 });
       const v = s.last;
-      return { seen: [...seen], fare: v.fare.phase, trip: v.fare.tripId === trip, passenger: v.fare.passenger, left: v.fare.left };
+      if (['pickup', 'drop'].includes(v.fare.phase)) throw new StepFailed(`A ride is on while the player stands beside the cab: "${v.fare.phase}"`, { seen: [...seen] });
+      if (v.earnings.cents !== cents) throw new StepFailed(`${dollars(v.earnings.cents - cents)} came or went for a ride that never began`, { before: cents, after: v.earnings.cents });
+      return { seen: [...seen] };
     });
     await s.step('Get back in (Y)', async () => {
       if (!s.last.onFoot) return { already: true };
@@ -352,17 +360,8 @@ const farePickup = {
       if (foot(s.last).target?.kind !== 'taxi') await walkToCab(s, c, { run: false });
       return getIn(s, 'taxi');
     });
-    await s.step('Pull up, the rider gets in, the fare is finished', async () => {
-      if (s.last.fare.tripId !== trip || !['pickup', 'drop'].includes(s.last.fare.phase)) throw new StepFailed(`The fare is "${s.last.fare.phase ?? 'none'}" after the player got back in`, { fare: s.last.fare });
-      if (s.last.fare.phase === 'pickup') {
-        const target = s.last.fare.target;
-        await s.drive('the rider to get in', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
-          (v) => v.fare.phase === 'drop' && v.fare.tripId === trip, { sim: 200, stall: 75,
-            progress: (v) => (v.fare.phase === 'pickup' && Math.abs(v.car.speed) < .7 && v.bot.input?.arrived ? 1e9 : v.route.s),
-            fail: (v) => (v.fare.tripId !== trip || !['pickup', 'drop'].includes(v.fare.phase) ? `the fare is "${v.fare.phase ?? 'none'}" before the rider got in` : null) });
-      }
-      return finishFare(s, trip);
-    });
+    const next = await s.step('Call the next rider and take them aboard', () => takeRider(s));
+    if (next.ok) await s.step('Finish that fare', () => finishFare(s, next.result.trip));
   },
 };
 

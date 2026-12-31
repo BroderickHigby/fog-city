@@ -351,7 +351,7 @@ function chapterPlay(hand) {
         if (cars.length !== 2 || rematch?.rival !== 'dax') throw new StepFailed(`${cars.length} cars are in the last race: ${cars.join(', ')}`, { rematch });
         const end = await s.drive('the finish line', { kind: 'race' }, (v) => !['racing', 'countdown', 'grid'].includes(v.race.phase), { sim: 420, progress: (v) => v.race.s, stall: 90 });
         await s.goal({ kind: 'idle' });
-        if (end.race.winner !== 'player') throw new StepFailed('The robot lost against a Dax at half speed', { race: { winner: end.race.winner, how: end.race.how } });
+        if (end.race.winner !== 'player') throw new StepFailed(`The robot lost against a Dax at half speed${s.o?.skill === 'novice' ? ' (a novice goes 54 mph at most and takes no boost: whether Dax drives slower for this robot is the owner\'s choice, #417)' : ''}`, { race: { winner: end.race.winner, how: end.race.how } });
         return { pressed, cars, seconds: round(end.race.seconds) };
       });
       if (!raced.ok) return;
