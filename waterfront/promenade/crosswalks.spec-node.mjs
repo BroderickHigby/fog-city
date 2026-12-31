@@ -44,6 +44,20 @@ test('after a restart nobody goes on with the fall from before',()=>{
   assert.equal(w.fall,null);
 });
 
+test('a walker the cab nudged aside, now waiting for it to pass, is not one it waits for: else each waits for the other',()=>{
+  const service=build(false),site=service.sites[0],w=service.people.find(p=>p.site===site),{lip:from}=w.path[w.direction],{lip:to}=w.path[1-w.direction];
+  const cab=spawnCab(world,route,site.s-10);
+  Object.assign(w,{x:(from.x+to.x)/2,z:(from.z+to.z)/2,phase:'crossing'});
+  w.fall={kind:'aside',phase:'aside',t:0}; service.step(cab,[],0);
+  assert.ok(service.crossing.includes(w),'stepping aside off the paint, the cab still waits');
+  w.fall.phase='wait'; service.step(cab,[],1);
+  assert.ok(!service.crossing.includes(w),'standing aside waiting for the cab: the cab may go');
+  w.fall.phase='back'; service.step(cab,[],2);
+  assert.ok(service.crossing.includes(w),'stepping back onto the paint, the cab waits again');
+  w.fall={kind:'hit',phase:'lie',t:1}; service.step(cab,[],3);
+  assert.ok(service.crossing.includes(w),'nobody drives on over a person lying on the crossing');
+});
+
 test('a retreating crosswalk walker plants and turns before taking a running step toward the curb',()=>{
   const service=build(false), w=service.people[0];
   const {lip:near}=w.path[w.direction], {lip:far}=w.path[1-w.direction];
