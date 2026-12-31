@@ -101,6 +101,64 @@ const handsOn = (page: Page) => ({
   carTo: (x: number, z: number) => page.evaluate(([x, z]) => { Object.assign((window as any).__stand.game.car, { x, z, speed: 0 }); }, [x, z] as const),
 });
 
+type AnyScreen = (typeof PHONE_SCREENS)[number];
+/**
+ * The count of the gnomes hit covers nothing in each of these screens, with each card of the loops in turn and with a message, Dax's words and the name of the
+ * story's next chapter. (On a phone held sideways it lay on a mission's call, on one held upright on the money and the buttons: issue 948.)
+ */
+async function gnomeCount(page: Page, screens: readonly AnyScreen[], hold: (screen: AnyScreen) => Promise<unknown>) {
+  await fullDriveScreen(page);
+  const ids: string[] = await page.evaluate(async () => {
+    const w = window as any, { CARDS } = await import("/waterfront/loops/front.mjs" as string), { createTally } = await import("/waterfront/silly/tally.js" as string);
+    w.__tally = createTally(document);
+    // (the call of a mission: this page has no missions)
+    if (!document.getElementById("mission-offer")) document.querySelector("#loops-hud .loops-col[data-slot=left]")!.insertAdjacentHTML("beforeend", '<button id="mission-offer" type="button" class="lp-tap" data-calm="now" style="min-height:52px;pointer-events:auto" hidden></button>');
+    document.getElementById("hud")!.insertAdjacentHTML("beforeend", '<button id="sticky-next" data-story="getaway">Next: Getaway driver</button>');
+    document.getElementById("notice")!.textContent = "Pick up on North Point Street";
+    document.getElementById("race-caption")!.innerHTML = "<small>BAY FM</small>Bay FM traffic. A hot pink Spider wants a race. Honk if you dare.";
+    for (const n of document.querySelectorAll<HTMLElement>("#loops-hud .loops-col > *")) if (n.id !== "hud-notes") { n.hidden = true; if (n.id !== "flow-chain") n.replaceChildren("Getaway driver: lose the pie trucks"); }
+    return ["", "notice", "race-caption", ...new Set((CARDS as { id: string }[]).map((c) => c.id).filter((id) => document.getElementById(id)))];
+  });
+  expect(ids).toContain("mission-offer");
+  for (const screen of screens) {
+    await hold(screen);
+    for (const id of ids) {
+      const at = await page.evaluate(async (id) => {
+        const w = window as any, card = id ? document.getElementById(id)! : null;
+        w.__tally.hide(); if (card) card.hidden = false;
+        await w.__frames(3);
+        w.__tally.show(1_234, 33_252);
+        await w.__frames(2);
+        for (const a of document.getAnimations()) a.finish();
+        const b = document.getElementById("gnome-tally")!.getBoundingClientRect();
+        return { top: b.top, bottom: b.bottom, words: w.__tally.shown() };
+      }, id);
+      const where = `${screen[0]} x ${screen[1]}, ${id || "no card"}`;
+      expect(at.words, where).toBe("1,234 of 33,252 gnomes hit");
+      expect((await misplaced(page, screen, "#gnome-tally, #loops-hud .loops-col > :not(#hud-notes), #notice, #race-caption, #sticky-next")).filter((w) => w.includes("#gnome-tally")), where).toEqual([]);
+      if (id === "mission-offer") await page.locator("#mission-offer").click({ trial: true, timeout: 3_000 }); // (the call can be pressed all the while)
+      // (at the top: over the cars ahead, never among them)
+      expect(at.bottom - screen[2], where).toBeLessThan(Math.max(120, screen[1] * 0.33));
+      await page.evaluate((id) => { if (id) document.getElementById(id)!.hidden = true; }, id);
+    }
+  }
+}
+test("the count of gnomes hit covers nothing in the windows of a computer", async ({ page }) => {
+  const errors = await openLoops(page);
+  await gnomeCount(page, [[1920, 1080, 0, 0, 0, 0], [1280, 720, 0, 0, 0, 0], [1160, 700, 0, 0, 0, 0], [1000, 620, 0, 0, 0, 0], [900, 700, 0, 0, 0, 0]] as unknown as readonly AnyScreen[], (s) => page.setViewportSize({ width: s[0], height: s[1] }));
+  expect(errors).toEqual([]);
+});
+for (const [name, screens] of [["seven phones", PHONE_SCREENS], ["five tablets", TABLET_SCREENS]] as const) {
+  test.describe(name, () => {
+    test.use({ viewport: { width: screens[0]![0], height: screens[0]![1] }, isMobile: true, hasTouch: true });
+    test(`the count of gnomes hit covers nothing on ${name}`, async ({ page }) => {
+      const errors = await openLoops(page);
+      await gnomeCount(page, screens, await phoneHolder(page));
+      expect(errors).toEqual([]);
+    });
+  });
+}
+
 for (const [shape, use] of Object.entries(SHAPES)) {
   test.describe(shape, () => {
     test.use(use);
