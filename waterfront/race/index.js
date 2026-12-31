@@ -31,7 +31,7 @@ import { prizeLine, prizeResult, prizeFor, dollars, raceLevel, ladderOf } from '
 import { lapOf } from './long-races.mjs';
 import { createRaceRecords, bestRows, nextUp, bestLine } from './records.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
-import { FIELD, PACK, FIELD_SIZE, askedSize, fieldOf, fieldSizeFor, rivalDrive, spreadOn, leaderGone, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE, CHASE } from './field.mjs';
+import { FIELD, PACK, FIELD_SIZE, askedSize, fieldOf, fieldSizeFor, FIELD_FRAME, rivalDrive, spreadOn, leaderGone, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE, CHASE } from './field.mjs';
 import { nextCourseId, followOnId, longOnId } from './next-course.mjs';
 import { padBackCloses } from './menu-pad.mjs';
 import { whenDrawn } from '../air-perf/hand-over.js';
@@ -63,6 +63,7 @@ import { circleBlocked } from '../../src/sim/world.ts';
 import { signedDollars } from '../taximeter.mjs';
 import { createPause, checkPause, tickPause, countInDigit } from './pause.mjs';
 import { settleFinish } from './settle.mjs';
+import { createFieldTrial, fieldSizeForTrial, keptSize, keepSize } from './field-trial.mjs';
 import { createOpeningPrize } from './opening-prize.mjs';
 import { createMoves, stepMoves, settleMoves, moveText, photoFinish } from './moves.mjs';
 import { orderWindow, resultCardRows } from './result-rows.mjs';
@@ -102,8 +103,18 @@ const FRAMES = [];
 const seeFrame = (dt) => { if (dt > 0 && FRAMES.push(dt) > 180) FRAMES.shift(); };
 // (how smoothly this race is drawn, from the green light to the line: frame-summary.mjs, sent as race_frames, issue 816)
 let raceFrames = createFrameSummary();
-const entriesNow = () => fieldOf(askedCars ?? fieldSizeFor(FRAMES, handheld));
+// (the first race from the start menu has no frames of play yet: behind the menu the grid drives a few unseen ticks, and
+// their time says how many cars this computer can race, field-trial.mjs. Decided before the grid; a race keeps its cars)
+const trial = createFieldTrial();
+// (the size this device chose on an earlier visit: the first race keeps it unless the trial is clearly on the other side)
+const kept = askedCars === null ? keptSize() : null;
+let trialSize = null;
+const sizeNow = () => askedCars ?? (FRAMES.length < FIELD_FRAME.least ? trialSize ?? kept ?? fieldSizeFor(FRAMES, handheld) : fieldSizeFor(FRAMES, handheld));
+const entriesNow = () => fieldOf(sizeNow());
 let entries = entriesNow();
+// (this race's field was cut for a slow computer: it pays as a full one, settle.mjs)
+const cutFor = (rivals) => askedCars === null && rivals + 1 < (handheld ? FIELD_SIZE.phone : FIELD_SIZE.full);
+let fieldCut = false;
 /** The rivals whose smoke, spray and marks are drawn: the nearest to the camera. */
 const FX_CARS = handheld ? 5 : 8;
 const RIPTIDE = sportsVehicles.find((m) => m.id === 'riptide-spider');
@@ -297,6 +308,35 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   }
   /** Behind the loading photo all of its cars get their own bodies, as the race will have them (it takes the same field: the seed says so). */
   function previewAll() { if (preview) fieldViews.prepare(preview.others); }
+  // The unseen ticks behind the start menu (field-trial.mjs): main.js asks for one a frame once the city is complete. The
+  // grid's cars drive on a copy of their own, with the street's obstacles round them as in the race; the picture keeps the
+  // cars standing. Once measured, a field too big for this computer is put on the grid at its new size, behind the menu.
+  let trialList = null;
+  function trialField() {
+    if (trial.done() || askedCars !== null || FRAMES.length >= FIELD_FRAME.least || state.phase !== 'idle' || !preview || !opening || !body?.obstacles) return;
+    const c = opening;
+    if (!trialList) {
+      const order = orderFor(c, preview.seed, preview.field.length);
+      const slot = gridSlots(c, preview.field.length + 1)[order.player];
+      trialList = { list: preview.field.map((it) => ({ ...it })), viewer: { x: slot.x, z: slot.z } };
+    }
+    const obstacles = (point) => (body.obstacles(point) ?? []).filter((o) => !o.dax);
+    const t0 = performance.now();
+    const r = stepRivals(trialList.list, { route: c.route, world, dt: 1 / HZ, racing: true, hold: false, finish: c.finish, gates: c.gates, targetOffset: (s) => c.route.lane(s) - (c.route.street(s).oneway ? COURSE.slot : 2.4),
+      boostSpots: c.boostSpots ?? [], feel: body.feel ?? null, tireHeight: body.tireHeight ?? (() => 0), ground, player: null, viewer: trialList.viewer,
+      obstacles, people: (point) => obstacles(point).filter((o) => o.person) });
+    trial.feed(performance.now() - t0, trialList.list.length);
+    trialList.list = r.list;
+    if (!trial.done()) return;
+    trialList = null;
+    trialSize = fieldSizeForTrial(trial.perCar(), handheld, kept);
+    keepSize(trialSize);
+    const size = sizeNow();
+    if (size === entries.length + 1) return;
+    entries = fieldOf(size);
+    preview = null;
+    previewOpening();
+  }
   let gridPose = null; // (the player's grid slot this race: where R puts the car on the grid and in the countdown)
   // (the daily shift's race is run for the $1,000 stake against Dax and the purse on every course: no
   // ladder prize, and its cards and notices say so)
@@ -512,6 +552,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           // (a rematch: the rival alone beside the player on the front row; without Dax his car stays away)
           const solo = Boolean(rematch && rematch.rival !== 'dax');
           entries = entriesNow();
+          fieldCut = !rematch && cutFor(entries.length);
           order = rematch ? { player: 0, rivals: [1] } : orderFor(course, seed, entries.length);
           const gridCourse = trailerGridStart === null ? course : { ...course, start: trailerGridStart };
           // (the cars that stand behind the start menu already are this race's own: the same course, seed and order)
@@ -561,7 +602,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         case 'finish': {
           // The field's order at the line, and what it pays (settle.mjs: stake, purse by position, no money on a rematch).
           const finalOrder = fieldStandings(fieldCars());
-          const settled = settleFinish({ event: e, order: finalOrder, openingRun: state.openingRun, openingPays, openingPaid: state.openingRun && openingPrize.paid(true), rematch, moneyId: moneyId(e.raceId), level: levelNow() });
+          const settled = settleFinish({ event: e, order: finalOrder, openingRun: state.openingRun, openingPays, openingPaid: state.openingRun && openingPrize.paid(true), rematch, moneyId: moneyId(e.raceId), level: levelNow(), cut: fieldCut });
           const { position, won, purseCents: purse } = settled;
           if (rematch) rematch = settled.rematch;
           if (settled.stake) Promise.resolve(meter.adjust(settled.stake.id, settled.stake.cents)).catch(() => {});
@@ -1449,7 +1490,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     start: (car, blocked = null) => startPress(car, blocked),
     /** What the next Start race press does instead of opening the course list (sticky: "Race again"), or null. */
     retryWith(go = null) { retry = go; },
-    previewOpening, previewAll,
+    previewOpening, previewAll, trialField,
+    /** The unseen measurement behind the start menu (field-trial.mjs) and the race size it chose. */
+    fieldTrial: () => ({ ...trial.info(), cars: sizeNow(), kept, frames: FRAMES.length }),
     startOpening(car, staged = false) {
       lastCar = car;
       openingPays = true;
@@ -1796,7 +1839,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         drift: { phase: dax.rc.drift.phase, count: dax.rc.drift.count, total: dax.rc.drift.total }, taken: Boolean(record.taken), stolen: Boolean(stolen), out: daxOut, pinned: Boolean(daxPin), gone: daxGone },
       start: { at: startAt && { ...startAt }, button: lastButton && { ...lastButton }, arrival: arrival && { side: arrival.side, t: arrival.t, done: arrival.done,
         target: arrival.plan && { ...arrival.plan.target }, from: arrival.plan && { ...arrival.plan.from } } },
-      waypoints: waypoints.info(), fans: fans?.info() ?? null,
+      waypoints: waypoints.info(), fans: fans?.info() ?? null, fieldTrial: { ...trial.info(), cars: sizeNow(), kept, frames: FRAMES.length, cut: fieldCut },
       playerDrift: { drift: { phase: driftNow().phase, count: driftNow().count, level: driftNow().level }, kicks: stats.kicks },
       swap: swap && { phase: swap.phase, t: +swap.t.toFixed(2), door: swap.door, runner: swap.runner, eta: swap.eta }, inTaxi,
       course: { id: course.id, name: course.name, km: +(course.length / 1000).toFixed(2), laps: course.laps, lap: lapOf(course, you?.best ?? course.start), finish: course.finish, start: course.start, lapLength: course.lapLength, level: levelNow(), pace: course.pace ?? 1 },

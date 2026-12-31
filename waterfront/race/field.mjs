@@ -449,3 +449,12 @@ export function rivalDrive(course, it, { leadM, speed, left, mean = 0, base = 1,
 /** The purse by finishing position, cents (race plan 2.7 keeps the $1,000 stake against Dax on top of it). */
 export const PURSE = Object.freeze([50000, 25000, 10000, 5000, 0, 0, 0, 0]);
 export const purseFor = (position) => PURSE[position - 1] ?? 0;
+/**
+ * A race cut to fewer cars for a computer that cannot carry the full field (field-trial.mjs, fieldSizeFor) pays as if
+ * the field were full: the player's place among `cars` stretched over `full`, so 2nd of 10 pays as 4th of 24. The
+ * winner stays first. The place shown is the true one; only the money goes by this.
+ */
+export function fullFieldPlace(position, cars, full = FIELD_SIZE.full) {
+  if (!(cars > 1) || cars >= full || position <= 1) return position;
+  return 1 + Math.round((position - 1) * (full - 1) / (cars - 1));
+}

@@ -3877,6 +3877,8 @@ async function start() {
     drawWaterCrash(crash);
     gunplay?.begin();
     walking.draw(dt, eyeLevel && !gunplay?.arms && !filmCam && !doorBusy() && mode !== 'flight', accumulator / DT);
+    // (behind the menu, once the city is whole: a few unseen ticks of the grid say how many cars this computer can race, race/field-trial.mjs)
+    if (mode === 'intro' && cityReady) race.trialField();
     race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body, mode === 'intro');
     ghosts?.frame(accumulator / DT, camera.position);
     try { rockets?.frame(dt, accumulator / DT, walking.player ? null : (riding ? riding.view : cab).body); } catch (error) { reportError('rockets', error); }
