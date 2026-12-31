@@ -127,6 +127,17 @@ test('connecting: the code comes back with the state it went out with and become
   assert.match(g.view().message, /Upload your activities/);
   assert.ok(st);
 });
+test('a ride with a race in it is called a race on Strava', async () => {
+  const { s, w, clock } = await connected();
+  pedal(clock, s.tick, 60);
+  pedal(clock, (x) => s.tick({ ...x, race: true }), 30);
+  pedal(clock, s.tick, 60);
+  s.finish();
+  await new Promise((r) => setTimeout(r, 0));
+  await s.sendWaiting();
+  assert.equal(w.calls.find((c) => c.path === '/api/uploads').init.body.get('name'), 'Fog City Race');
+});
+
 test('a finished ride is uploaded as a virtual ride and marked with its Strava activity', async () => {
   const { s, w, clock } = await connected();
   pedal(clock, s.tick, 120);
@@ -138,6 +149,7 @@ test('a finished ride is uploaded as a virtual ride and marked with its Strava a
   const form = up.init.body;
   assert.equal(form.get('data_type'), 'tcx');
   assert.equal(form.get('sport_type'), 'VirtualRide');
+  assert.equal(form.get('name'), 'Fog City Ride');
   assert.equal(form.get('trainer'), '1');
   assert.match(form.get('external_id'), /^fogcity-/);
   assert.match(await form.get('file').text(), /<ns3:Watts>200<\/ns3:Watts>/);
