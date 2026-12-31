@@ -32,7 +32,7 @@ test('two tiles have one height on the edge they share, everywhere in the city',
         const step = Math.abs(heightOnField(a, x, z) - heightOnField(b, x, z));
         // (the tile by the Bay Bridge has a sample every metre, its neighbors one every 2.5 m: they share one every 5 m, and between those the ground bends at other points)
         const [fine, wide] = [a.cellSizeM, b.cellSizeM].sort((p, q) => p - q), shared = Number.isInteger(wide / fine) || s % 5 === 0;
-        if (step > (shared ? .01 : .08)) apart.push([id, next, Math.round(x), Math.round(z), +step.toFixed(3)]);
+        if (step > (shared ? .01 : .05)) apart.push([id, next, Math.round(x), Math.round(z), +step.toFixed(3)]);
       }
     }
   }

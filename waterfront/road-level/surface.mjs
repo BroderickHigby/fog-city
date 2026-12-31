@@ -17,8 +17,9 @@ const ALONG = 3, CUT = 7.5; // how far a station's plane counts along the street
 const CREST_ALONG = .9, CREST_WINS = 12; // ... on a crest that throws a car, with stations twice as close (keeps.mjs); the street it crosses gives way
 export const WALK = 5;     // level past the curb: the sidewalk (2.35 m) and one square of the lattice, or the bank begins inside it
 const ROAD = 3.4;          // ... of which this much is laid with the road; what lies past it never changes how the road is cut into triangles
-// Here the widened sidewalk would cut a step into stairs or a jump that crosses it: the Vallejo Street jump at Montgomery Street, and the stairs of Pemberton Place. (x, z, radius)
-const NARROW = [[-918, -407, 16], [-4657, 4090, 32], [-4686, 4127, 28], [-4710, 4159, 28]];
+// Here the widened sidewalk would cut a step into stairs or a jump that crosses it: the Vallejo Street jump at Montgomery Street, and the stairs of Pemberton Place. And by the
+// Bay Bridge two tiles with different squares meet in the bank, and would stand 7 cm apart. (x, z, radius)
+const NARROW = [[-918, -407, 16], [0, 1013, 12], [-4657, 4090, 32], [-4686, 4127, 28], [-4710, 4159, 28]];
 const BANK = .9;           // steepest cut or fill behind it
 const REACH = [9, 14.4];   // metres past the sidewalk where the bank has met the old ground (WALK + this is also how far a street counts: a change moves the roads beside it)
 const KEEP = 5;            // a street that is not changed keeps its own ground this far past its curb
