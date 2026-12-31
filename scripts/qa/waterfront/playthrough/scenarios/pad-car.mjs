@@ -352,7 +352,7 @@ export const scenario = {
         await s.step('Y in a race at speed: a rocket goes, and the door stays shut', async () => {
           const a = await wait(s, raceLook, (v) => v.armed && v.rounds >= 1 && v.speed > 12, 30);
           if (!a) throw new StepFailed('The car has no rocket in this race', { v: await raceLook(s) });
-          await count(s); await s.tap(HAND.rocket, 12);
+          await count(s); await s.tap(HAND.door, 12);
           const b = await wait(s, raceLook, (v) => v.rounds < a.rounds, 1.5); await s.pass(1);
           const seen = await count(s), now = await raceLook(s);
           if (seen.foot || now.phase !== 'racing') throw new StepFailed(`Y at ${Math.round(a.speed * MPH)} mph got the player out of the car in a race`, { a, now });
