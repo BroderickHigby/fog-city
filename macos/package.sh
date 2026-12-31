@@ -69,7 +69,9 @@ if [[ -z "$build" ]]; then
 fi
 [[ "$build" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || { echo "FOG_CITY_BUILD must be one to three whole numbers joined by periods." >&2; exit 2; }
 plutil -replace CFBundleVersion -string "$build" "$app/Contents/Info.plist"
-xcrun swift "$root/macos/make-icon.swift" "$root/src/ui/loading/logo.svg" "$scratch/FogCity.iconset"
+# Use the exact same reviewed icon set as the macOS App Store target.
+mkdir -p "$scratch/FogCity.iconset"
+cp "$root/macos/Assets.xcassets/AppIcon.appiconset/"icon_*.png "$scratch/FogCity.iconset/"
 iconutil -c icns "$scratch/FogCity.iconset" -o "$app/Contents/Resources/FogCity.icns"
 plutil -lint "$app/Contents/Info.plist"
 for arch in arm64 x86_64; do xcrun lipo "$app/Contents/MacOS/FogCity" -verify_arch "$arch"; done
