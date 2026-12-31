@@ -943,7 +943,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   };
   /** Of those, what a start waits for although it is not in view: what a drive cannot begin without. (What the view lacks: look-around.js createLeftOut.)
    *  And until the chip has made what the last picture needed: it counts as drawn once it is sent, and the game would stand still for it in front of the player. */
-  stats.busyNear = () => (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length) + ((alone ? later : photo)?.lacksShadows() ? 1 : 0) + (awaited && phase.chipMakes() ? 1 : 0);
+  stats.busyNear = () => (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length) + ((photo ?? (alone && photoUp() ? later : null))?.lacksShadows() ? 1 : 0) + (awaited && phase.chipMakes() ? 1 : 0);
   /** Behind the photo of a first visit: are programs still made, and not only fetched from the browser's store? */
   stats.makes = () => live && photo !== null && !stored();
   let rests = false, allMade = false; // (nothing of the list is drawn now. All of it was made once)

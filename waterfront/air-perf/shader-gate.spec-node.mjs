@@ -118,7 +118,7 @@ function behindThePhoto(t, { slow = false, closed = false, free = 0, shades = 0,
     const others = Object.assign(new T.Group(), { name }); for (let i = 0; i < n; i++) box(0, 900 + i, paint, others);
     if (n) renderer.compile(others, eye);
   }
-  page.open = openShaderGate; page.pause = () => { page.t += 100; phase.moreLinks?.(); }; page.photoGoes = () => { up = false; };
+  page.open = openShaderGate; page.pause = () => { page.t += 100; phase.moreLinks?.(); }; page.photoGoes = () => { up = false; }; page.newShade = () => { casters.push(box(0, -10, 'stone')); };
   // (the browser takes the graphics away and gives them back: three starts with new lists, and the old programs answer nothing any more)
   page.lose = () => { const its = new WeakMap(); page.life++; page.drawn = 0; used.clear(); renderer.info.programs = []; renderer.properties = { get: (it) => its.get(it) ?? its.set(it, {}).get(it) }; renderer.domElement.dispatchEvent(new Event('webglcontextrestored')); };
   page.waits = () => gate.busyNear() > 0; page.goesSoon = () => gate.madeRests(true);
@@ -162,6 +162,11 @@ test('and behind the photo nothing is drawn whose program it still has: a draw a
   assert.ok(page.links.findIndex((p) => p.needless) >= 25, 'and before what nobody misses');
   assert.ok(waits.some(([there]) => there < 12) && waits.every(([there, waited]) => waited || there === 12), 'the photo waits for the shadows');
   assert.equal(page.waits(), false);
+  page.photoGoes(); page.newShade(); page.step(); page.step(); page.step();
+  assert.deepEqual([page.shaded, page.waits()], [12, false], 'in the drive a new shadow comes some pictures later, and a race elsewhere does not wait for it');
+  for (let i = 0; i < 200 && page.shaded < 13; i++) page.step();
+  assert.equal(page.shaded, 13);
+  assert.deepEqual(page.stops.filter((s) => s.what === 'uniforms'), []);
 });
 
 test('graphics that the browser takes away behind the photo and gives back: all is made anew, and nothing waits for the old programs', async (t) => {
