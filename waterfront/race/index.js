@@ -32,7 +32,7 @@ import { lapOf } from './long-races.mjs';
 import { createRaceRecords, bestRows, nextUp, bestLine } from './records.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
 import { FIELD, PACK, FIELD_SIZE, askedSize, fieldOf, fieldSizeFor, rivalDrive, spreadOn, leaderGone, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE, CHASE } from './field.mjs';
-import { nextCourseId, followOnId, longOnId } from './next-course.mjs';
+import { nextCourseId, nextAfter } from './next-course.mjs';
 import { padBackCloses } from './menu-pad.mjs';
 import { whenDrawn } from '../air-perf/hand-over.js';
 import { cardPad, drivesOn } from '../pad-buttons.mjs';
@@ -1398,8 +1398,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     followOnCourse(from = null, { long = false } = {}) {
       // (`long`: a trainer rider: the long courses with few curves come first, longOnId; without any, the ladder)
       const current = from ?? course?.id ?? null;
-      const id = (long ? longOnId({ current, longs: listed.filter((c) => c.long) }) : null)
-        ?? followOnId({ next: state.phase === 'result' ? fieldResult?.next?.id ?? null : null, current, ladder: ladderOf(listed) });
+      const id = nextAfter({ current, listed, long, fieldNext: state.phase === 'result' ? fieldResult?.next?.id ?? null : null, ladderOf });
       const c = id && (listed.find((it) => it.id === id) ?? courses.find((it) => it.id === id));
       return c ? { id: c.id, name: c.name, level: c.level ?? 0 } : null;
     },

@@ -2734,7 +2734,7 @@ async function start() {
   let raceEndOf = null; // (the race whose list was opened: closed, it stays closed)
   /** Once a frame: the list after a race with a result card (the opening race's own comes from sticky/index.js), and its count. */
   function raceEndFrame(dt) {
-    const after = mode === 'driver' && !walking.player && !missions()?.story.ending() ? race.afterRace?.({ long: trainer.connected() }) : null; // (a trainer rider goes on to the long courses: race/next-course.mjs longOnId)
+    const after = mode === 'driver' && !walking.player && !missions()?.story.ending() ? race.afterRace?.({ long: raceEnd.riding() }) : null; // (a trainer rider goes on to the long courses, anyone else up the ladder: race/next-course.mjs nextAfter; the same riding() as the list's count)
     if (after && after.key !== raceEndOf) {
       raceEndOf = after.key;
       // (an opening race that was left is the opening race again: its reward, and no stake)
