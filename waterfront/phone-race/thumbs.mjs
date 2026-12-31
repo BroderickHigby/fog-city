@@ -38,12 +38,14 @@ export function createThumb(kind, it, seed = 1) {
     seen.push(it.autopilot({ boost: false, lateral: K.lateral, cruise: 90, lane }).steer); if (seen.length > K.sees + 1) seen.shift();
     const shake = K.shakes * (Math.sin(t / 29 + seed * 2) + .6 * Math.sin(t / 11 + seed)); let wheel = Math.max(-1, Math.min(1, seen[0] + shake)), held = 'gas';
     // A corner: the button lights up, the finger comes, then the wheel, and when the car looks down the next street it goes back to Gas.
-    if (!corner && brakeNow(route, s, v)) { const { at, angle } = cornerAt(route, s, car); if (angle) corner = { middle: s + at, side: Math.sign(angle), press: random() < K.forgets ? Infinity : between(K.brake), wheel: between(K.wheel), off: 0, t: 0 }; }
+    if (!corner && brakeNow(route, s, v)) { const { at, angle } = cornerAt(route, s, car); if (angle) corner = { middle: s + at, side: Math.sign(angle), press: random() < K.forgets ? Infinity : between(K.brake), wheel: between(K.wheel), off: 0, stood: 0, t: 0 }; }
     if (corner) {
       corner.t += DT; const d = s - corner.middle, slid = pedals.mode === 'out';
       if (corner.t >= corner.press) { held = 'brake'; if (d > corner.wheel) wheel = corner.side; }
       if (slid || d > 12) corner.off += DT;
-      if (corner.off > K.sees * DT * 1.5 || d > 45) corner = null;
+      // (and when the car stands: the brake button held on drives it backwards, and he backed into the cars behind him for seven seconds)
+      corner.stood = held === 'brake' && Math.abs(car.speed) < 1 ? corner.stood + DT : 0;
+      if (corner.off > K.sees * DT * 1.5 || d > 45 || corner.stood > K.sees * DT) corner = null;
     }
     const straight = !corner && Math.abs(seen[0]) < .25 && v > 20; ready = K.boosts !== null && straight && it.boost.pips > 0 ? ready + DT : 0;
     if (ready > K.boosts) { held = 'shift'; if (it.boost.firing) ready = 0; }
