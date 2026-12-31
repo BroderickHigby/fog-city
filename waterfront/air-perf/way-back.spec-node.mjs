@@ -36,7 +36,7 @@ test('a first drive that is slow only while programs are made: the full picture 
   ] });
   assert.equal(first.level, 'medium');
   const [slow, smooth] = first.log;
-  assert.deepEqual([slow.ratio, slow.msaa, slow.ao], [1, 0, false], 'the drive was helped while it was slow');
+  assert.deepEqual([slow.ratio, slow.msaa, slow.ao], [1, 2, false], 'the drive was helped while it was slow');
   assert.deepEqual({ ratio: smooth.ratio, msaa: smooth.msaa, ao: smooth.ao }, first.began, 'the picture it began with');
   assert.deepEqual(smooth.steps, ['pixel-ratio', 'look', 'back']);
   assert.equal(stored(first), null);
@@ -178,9 +178,42 @@ test('a drive that was slow for long and then proves the full picture for three 
 
 test('a step up to High is taken back to what was there before it', async () => {
   const seen = await visit({ stored: [[LEVEL, 'low']], visit: [{ ...drive, seconds: 40, ms: FAST, note: 'raised' }, { seconds: 10, ms: 24, note: 'own' }, { ends: true }] });
-  assert.deepEqual(seen.log.map((l) => [l.level, l.msaa]), [['high', 4], ['medium', 2]]);
+  assert.deepEqual(seen.log.map((l) => [l.level, l.taps]), [['high', 12], ['medium', 8]]);
   const raise = { level: 'medium', step: 0, raised: false, wasRaised: false, fastWindows: 5 };
   assert.deepEqual([shouldRaise(raise), shouldRaise({ ...raise, lowered: true })], [true, false], 'not in a page that was too slow for its own level');
+});
+
+// Metal makes every graphics program for one number of samples. Another number asks for all of them again in one picture: the game stood
+// for 10 s and more, and Safari gives its graphics up after 15 (#967).
+const SAFARI = 'Apple GPU', CHROME = 'ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)';
+const WINDOWS = 'ANGLE (NVIDIA, NVIDIA GeForce GTX 1650 (0x00001F82) Direct3D11 vs_5_0 ps_5_0, D3D11)';
+const spells = [{ ...drive, seconds: 60, ms: SLOW, note: 'slow' }, { seconds: 30, ms: FAST, note: 'back' }, { ends: true }];
+const upAndBack = [{ ...drive, seconds: 40, ms: FAST, note: 'raised' }, { seconds: 15, ms: 24, note: 'own' }, { ends: true }];
+const shown = (seen) => seen.log.map(({ note, ratio, msaa, ao, taps, sharp }) => [note, ratio, msaa, ao && taps, sharp]);
+
+test('on a Mac the smoothing of edges keeps its number of samples as long as the page lives, and all other steps are taken', async () => {
+  for (const [gpu, stored, level, samples] of [[SAFARI, [], 'medium', 2], [CHROME, [], 'medium', 2], [SAFARI, [[LEVEL, 'high']], 'high', 4], ['Apple M5 Max', [], 'high', 4]]) {
+    const seen = await visit({ gpu, stored, visit: spells }), what = `${gpu} at ${level}`, own = [1.5, samples, level === 'high' ? 12 : 8, level === 'high' ? 16 : 8];
+    assert.equal(seen.level, level, what);
+    assert.deepEqual(seen.log.at(-1).steps.slice(0, 3), ['pixel-ratio', 'look', 'back'], what);
+    assert.deepEqual(shown(seen), [['slow', 1, samples, false, own[3]], ['back', ...own]], what);
+    assert.deepEqual(seen.samples, [samples], what);
+  }
+  for (const gpu of [SAFARI, CHROME]) {
+    const seen = await visit({ gpu, visit: upAndBack });
+    assert.deepEqual(seen.log.at(-1).steps, ['raise', 'unraise'], gpu);
+    assert.deepEqual(shown(seen), [['raised', 1.5, 2, 12, 16], ['own', 1.5, 2, 8, 8]], gpu);
+    assert.deepEqual(seen.samples, [2], gpu);
+    const next = await again(await visit({ gpu, visit: smoothDrive }), { gpu, visit: [] });
+    assert.deepEqual([next.level, next.began.msaa], ['high', 4], `${gpu}: the next visit begins with four`);
+  }
+});
+
+test('every other computer takes the steps of the smoothing as before', async () => {
+  const slow = await visit({ gpu: WINDOWS, visit: spells });
+  assert.deepEqual(shown(slow), [['slow', 1, 0, false, 16], ['back', 1.5, 4, 12, 16]]);
+  const up = await visit({ gpu: WINDOWS, stored: [[LEVEL, 'medium']], visit: upAndBack });
+  assert.deepEqual(shown(up), [['raised', 1.5, 4, 12, 16], ['own', 1.5, 2, 8, 8]]);
 });
 
 test('a computer left at Low by an earlier version starts at Medium at once, and stays there when it is smooth', async () => {

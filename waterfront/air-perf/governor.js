@@ -10,7 +10,8 @@
 //   1. a pixel ratio above 1 drops to 1 (the GPU fills fewer pixels: 2.25x fewer at 1.5). A phone or tablet goes from
 //      2 to 1.4 first (half the pixels), then to 1, and a step that did not make its frames shorter is taken back: the
 //      processor was the limit, or Low Power Mode, which holds every page to 30 frames a second;
-//   2. the look's finishing picture drops its multisampling and ambient occlusion (shadows, grade stay).
+//   2. the look's finishing picture drops its multisampling and ambient occlusion (shadows, grade stay). On a Mac it keeps
+//      the multisampling, whatever the step: keepsSamples() below.
 // Way back (2026-12-25, 2026-12-29): a slow spell says little about the computer. The first minute of a first visit, or of a new
 // version, is slow while the graphics programs are made; a new district may be, too. After five smooth windows with the smaller
 // picture the page draws the full one again, on trial: when that is slow again, the smaller one is back at once. The next visit
@@ -27,7 +28,7 @@
 // step up is undone first, the next visit is what it was before, and this page does not step up a second time. A hidden tab,
 // the menu's fly-around before the city is ready, a ?quality= flag, a saved choice, ?trailer and
 // ?quality=cinema are never touched. window.__airPerf.info() for tests.
-import { pageQuality, qualityTries, LEVELS } from '../load-time/quality.js';
+import { chipKnown, pageQuality, qualityTries, LEVELS } from '../load-time/quality.js';
 import { installShaderGate } from './shader-gate.js';
 import { installUniformThrift } from './uniform-thrift.js';
 import { installTextureGate } from './texture-gate.js';
@@ -204,6 +205,11 @@ export function stripsAllowed(params) {
   return params.get('texStrips') !== '0';
 }
 
+/** On a Mac (Safari's "Apple GPU", Chrome's "ANGLE Metal Renderer: ...") a page draws with one number of samples for as long as it lives (#967).
+ *  Metal makes each graphics program for one number: another one asks for all programs of the view again, in one picture. The game
+ *  stood still for 10 s and more then, and Safari gives the graphics up after 15. */
+export const keepsSamples = (chip) => /apple|metal/i.test(chip);
+
 export function installAirPerf({ renderer, look }) {
   if (typeof window === 'undefined') return null;
   const params = new URLSearchParams(location.search);
@@ -304,11 +310,13 @@ export function installAirPerf({ renderer, look }) {
     else renderer.setSize(innerWidth, innerHeight, false);
   }
   // Step up to High's finishing picture and detail limit; unraise() puts this page's own back.
+  const oneSampling = keepsSamples(chipKnown());
   let mediumLook = null;
   function raise() {
     mediumLook = structuredClone(look.settings);
     const high = lookSettings('high'), next = structuredClone(look.settings);
-    next.msaa = high.msaa; next.ao = { ...next.ao, samples: high.ao.samples }; next.anisotropy = high.anisotropy;
+    if (!oneSampling) next.msaa = high.msaa;
+    next.ao = { ...next.ao, samples: high.ao.samples }; next.anisotropy = high.anisotropy;
     look.setLevel(next);
     setDetailPx(1);
     state.raised = state.wasRaised = true;
@@ -343,7 +351,8 @@ export function installAirPerf({ renderer, look }) {
       renderer.setSize(innerWidth, innerHeight, false); // CSS keeps sizing the canvas on rotation.
     } else {
       const s = structuredClone(look.settings);
-      s.msaa = 0; s.ao = { ...s.ao, on: false };
+      if (!oneSampling) s.msaa = 0;
+      s.ao = { ...s.ao, on: false };
       look.setLevel(s);
       state.step = 2; // the last step
     }

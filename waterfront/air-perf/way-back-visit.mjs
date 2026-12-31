@@ -37,7 +37,8 @@ const renderer = {
   info: { get programs() { return programs; } }, getContext: () => null, extensions: { get: () => null }, shadowMap: {},
   getPixelRatio: () => ratio, setPixelRatio(r) { ratio = r; }, setSize() {},
 };
-const look = { settings: lookSettings(pageQuality.level), setLevel(next) { this.settings = structuredClone(next); } };
+const look = { settings: lookSettings(pageQuality.level), setLevel(next) { this.settings = structuredClone(next); samples.add(next.msaa); } };
+const samples = new Set([look.settings.msaa]); // (of the smoothing of edges: all that this page has drawn with)
 const began = { ratio, msaa: look.settings.msaa, ao: look.settings.ao.on };
 const watch = installAirPerf({ renderer, look });
 watch.fit = () => fits.push({ ratio, dropped: watch.dropped }); // (main.js fits the picture to the window)
@@ -75,7 +76,7 @@ for (const part of visit) {
   if (part.graphicsStop === 'for good') watch.shapesLost = () => true; // (the page had let pictures go: it has to load again)
   if (part.graphicsStop) canvas.dispatchEvent(new Event('webglcontextlost'));
   if (part.triesAgain) { url.reload = () => log.push('loads again'); startLighter(); }
-  if (part.note) log.push({ note: part.note, ratio, msaa: look.settings.msaa, ao: look.settings.ao.on, steps: [...watch.steps], level: storage.get('fogcity.quality.auto') ?? null, tries: storage.get('fogcity.quality.auto.tries') ?? null });
+  if (part.note) log.push({ note: part.note, ratio, msaa: look.settings.msaa, ao: look.settings.ao.on, taps: look.settings.ao.samples, sharp: look.settings.anisotropy, steps: [...watch.steps], level: storage.get('fogcity.quality.auto') ?? null, tries: storage.get('fogcity.quality.auto.tries') ?? null });
   if (part.ends) for (const leave of pages.pagehide ?? []) leave();
 }
-parentPort.postMessage({ page, level: pageQuality.level, source: pageQuality.source, lighter: pageQuality.lighter, search: url.search, state: history.state, began, log, story, fits, stored: [...storage] });
+parentPort.postMessage({ page, level: pageQuality.level, source: pageQuality.source, lighter: pageQuality.lighter, search: url.search, state: history.state, began, samples: [...samples], log, story, fits, stored: [...storage] });

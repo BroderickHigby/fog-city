@@ -49,6 +49,8 @@ function storedAuto() {
 /** The chip's name, asked once for each address: every question makes a context. */
 const names = new Map();
 const chip = (search) => { if (!names.has(search)) names.set(search, gpuName(search)); return names.get(search); };
+/** The name that the choice of an automatic level asked for ('' when nothing has asked). This asks nothing itself. */
+export const chipKnown = () => names.values().next().value ?? '';
 
 /**
  * The level a GPU gets with no flag and no saved choice, from WebGL's renderer string:
