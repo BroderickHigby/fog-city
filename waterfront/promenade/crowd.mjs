@@ -396,8 +396,11 @@ function threatened(v,w){
 function dodgeSpot(state,w,v,others){
   const track=trackOf(state,w);
   const rx=-v.fz,rz=v.fx,side=Math.sign((w.x-v.x)*rx+(w.z-v.z)*rz)||1;
+  // (who runs already turns back across the cab's path only if it would reach the spot they run to: a little less room there is no reason)
+  const d0=w.dodge,run=d0?.phase==='dive'&&!d0.leap&&sweepClearance(v,d0.tx,d0.tz)>0?Math.sign((d0.tx-v.x)*rx+(d0.tz-v.z)*rz):0;
   let best=null;
   for(const k of [side,-side])for(const d of [1.3,1.9,2.7,3.6,4.8,5.5])for(const a of [0,.5,-.5]){
+    if(run&&k!==run)continue;
     const ca=Math.cos(a),sa=Math.sin(a),dx=(rx*ca-v.fx*sa)*k,dz=(rz*ca-v.fz*sa)*k;
     const x=w.x+dx*d,z=w.z+dz*d;
     const u=walkable(state,track,x,z,w.s);

@@ -23,7 +23,7 @@ test('a start lays the heights of the race courses as the map works them out, ev
     for (let k = 0; k < other.length; k++) { heights++; if (!Object.is(other[k], ground.heights[k])) assert.fail(`${tileId}, sample ${k}: ${other[k]} for ${ground.heights[k]}`); }
   });
   for (const { undo } of [worked.courseGrade, ...worked.courseGrades]) changed += undo.length;
-  assert.ok(heights > 9e6 && changed > 15000, `${heights} heights, ${changed} of a course`);
+  assert.ok(heights > 9e6 && changed > 10000, `${heights} heights, ${changed} of a course`);
 });
 
 test('the drawn ground gets the same heights, and nowhere else one', () => {
@@ -34,7 +34,8 @@ test('the drawn ground gets the same heights, and nowhere else one', () => {
     assert.equal(now.get(z).size, row.size);
     for (const [x, value] of row) { n++; assert.ok(Object.is(courseGradeAt(x, z, null), value), `${x}, ${z}`); }
   }
-  assert.ok(n > 20000, `${n} places`);
+  assert.ok(n > 10000, // (24,500 before the whole city had level streets: a course finds less to smooth on them)
+     `${n} places`);
 });
 
 test('a map of a few streets takes the heights of its own grounds only', () => {

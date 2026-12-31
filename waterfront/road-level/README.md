@@ -9,15 +9,10 @@ street tilts, folds and bumps. Here a street gets a height every 5 m along its m
 - `keeps.mjs` holds what must stay as it is: the hill jumps, Lombard's crooked block, places that lay their own ground. A new
   jump or hill race belongs there. The raised places of a race (`tables` with a `lift`) are kept by themselves, after a new bake.
 
-## Not the north-east yet
+## Which streets
 
-`inLevel` in `keeps.mjs` names the streets that are laid level: the west (`inWest`: the Presidio up to Lyon Street and Pacific
-Avenue, and everything from Arguello Boulevard to the ocean), upper Market Street, and the south with Treasure Island and Yerba
-Buena Island (`inSouth`). A few streets of the northern hills are level ahead of the rest, where the hillside lay over the road
-(`underHills`: Sansome Street under Telegraph Hill, issue 828). Downtown and the northern hills still have the survey's ground: their race jumps need work first, and
-the finer ground of the whole city cost frame rate downtown. `bake.mjs --all` lays every
-street, for work on the rest. The solver holds the streets outside on the old ground and lets the level ones run into them;
-`../city-surfaces/road-border.spec-node.mjs` looks for a step, a crack or a bump where a street crosses the border.
+All that lie on the ground. A street that `inLevel` in `keeps.mjs` leaves out keeps the ground of the survey, and the solver lets the
+level ones run into it; `../city-surfaces/road-border.spec-node.mjs` then looks for a step, a crack or a bump where the two meet.
 
 ## After a change to the roads, their widths or the ground
 

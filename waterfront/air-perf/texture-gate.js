@@ -779,6 +779,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     const p = fromBytes.catch(() => null).then((bmp) => {
       if (!bmp) return null;
       const s = new T.TextureSource(bmp);
+      s.picture = img; // (the <img> lives as long as its copy here: who asks for the file later gets it, and so this copy too, load-time/index.js)
       if (half) stats.halved++;
       if (cap) stats.capped++;
       return s;
