@@ -106,11 +106,12 @@ export function createEndChoice() {
   let key = null, ids = [], at = 0, left = null, life = 0;
   const api = {
     open(k, list, { pick = null, autoS = null, stays = false } = {}) {
-      if (k === key || !list.length) return false;
+      // (a choice needs a key: without one it could never be told apart or closed; a race end that gives none offers nothing)
+      if (typeof k !== 'string' || !k || k === key || !list?.length) return false;
       key = k; ids = list.slice(); at = Math.max(0, ids.indexOf(pick)); left = autoS; life = stays ? Infinity : END.lifeS;
       return true;
     },
-    close(prefix = '') { if (key !== null && key.startsWith(prefix)) { key = null; ids = []; left = null; } },
+    close(prefix = '') { if (key !== null && (typeof key !== 'string' || key.startsWith(String(prefix ?? '')))) { key = null; ids = []; left = null; } },
     up: () => key !== null,
     key: () => key,
     lit: () => (key === null ? null : ids[at]),

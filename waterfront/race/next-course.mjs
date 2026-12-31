@@ -31,3 +31,14 @@ export function longOnId({ current = null, longs = [] } = {}) {
   const at = longs.findIndex((c) => c.id === current);
   return longs[(at + 1) % longs.length].id;
 }
+
+/**
+ * The "Next race" after `current` (race/index.js followOnCourse, the list after a race and its count all go by this one id): for a
+ * trainer rider (`long`) the next long course, longOnId; for anyone else, or with no long courses, the ladder's next (`fieldNext`,
+ * the result's own next, first), followOnId. `listed`: the courses of the list. After the opening race a player without a trainer
+ * goes on to Level 1, a trainer rider to a long course (issue 833).
+ */
+export function nextAfter({ current = null, listed = [], long = false, fieldNext = null, ladderOf = (cs) => cs } = {}) {
+  return (long ? longOnId({ current, longs: listed.filter((c) => c.long) }) : null)
+    ?? followOnId({ next: fieldNext, current, ladder: ladderOf(listed) });
+}

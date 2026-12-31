@@ -40,3 +40,20 @@ test('a trainer rider goes on to the long courses, round, from any race; none of
   assert.equal(longOnId({ current: 'geary-beach', longs }), 'park-beach');
   assert.equal(longOnId({ current: 'alamo', longs: [] }), null);
 });
+
+test('after the opening race: no trainer, the ladder\'s Level 1 (Alamo Square); a trainer rider, the first long course (issue 833)', async () => {
+  const { COURSES } = await import('./courses.mjs');
+  const { ladderOf } = await import('./ladder.mjs');
+  const { nextAfter } = await import('./next-course.mjs');
+  const plain = nextAfter({ current: 'opening', listed: COURSES, long: false, ladderOf });
+  assert.equal(plain, 'alamo');
+  assert.equal(COURSES.find((c) => c.id === plain).level, 1);
+  const rider = nextAfter({ current: 'opening', listed: COURSES, long: true, ladderOf });
+  assert.equal(rider, 'park-beach');
+  assert.equal(COURSES.find((c) => c.id === rider).long, true);
+  // (and on from there: the ladder goes up a level, the long courses go round)
+  assert.equal(COURSES.find((c) => c.id === nextAfter({ current: 'alamo', listed: COURSES, ladderOf })).level, 2);
+  assert.equal(nextAfter({ current: 'geary-beach', listed: COURSES, long: true, ladderOf }), 'park-beach');
+  // (no long courses listed: a trainer rider goes up the ladder too)
+  assert.equal(nextAfter({ current: 'opening', listed: COURSES.filter((c) => !c.long), long: true, ladderOf }), 'alamo');
+});
