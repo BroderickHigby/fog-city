@@ -3972,7 +3972,7 @@ async function start() {
     treeWells?.update(camera.position);
     cityLamps?.update(camera.position);
     curbs.updateWet(dt);
-    runClub.update(dt,camera.position);
+    runClub.update(dt,camera.position,gunplay?.active?gunplay.taken:undefined);
     streetFurniture.update(dt,camera.position);
     trailLife.update(dt,car,camera.position,promenade?.state.people ?? []);
     city.update(sceneryViewer, dt, camera, filmScenery ? filmScenery.tick : simTick, walking.player, filmScenery ? filmScenery.seconds : null);
