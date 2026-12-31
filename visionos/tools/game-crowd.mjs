@@ -183,7 +183,10 @@ export async function gameCrowd(loaded, { traffic = [] } = {}) {
     const drawnCurbTop = stoneTop(withEndRamps(routeCurbs.segments));
     const forecourt = createForecourt(routeCurbs, terrainGround, curbTop);
     // (`aged`: the road's wear, drawn only. `path`: where the sidewalks' backs run up to the Marina
-    // trail, also drawn only (and the on-foot player's footing, which the drive has not): left out)
+    // trail, drawn, the on-foot player's footing, and since Dec 30 the paving a body knocked over lies on
+    // behind a Marina strip (crowd.mjs stoneTop, roadside.js `backTop`): left out, for the page's trail
+    // sections are not had here. The drive takes the scenery's once its trail is loaded; the people
+    // spec holds the two to each other without a trail on either.)
     const pavement = runSteps(createCurbView(scene, route, routeCurbs, world, curbRoads(roads), markings, forecourt.strips, { aged: true }));
     // (main.js: `const streetcarPlatform = platformTop(ground);`, Pier 39's streetcar stop)
     const streetcarPlatform = platformTop(ground);

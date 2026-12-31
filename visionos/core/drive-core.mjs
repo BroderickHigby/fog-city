@@ -25,7 +25,7 @@ import { makeMarinaFare } from '../../waterfront/marina-fare.mjs';
 import { OPENING_COURSE } from '../../waterfront/sticky/opening-course.mjs';
 import { clock as runClock, AGAIN_NOTE_S } from '../../waterfront/sticky/presidio-run.mjs';
 import { SHOW_S } from '../../waterfront/finish/look.mjs';
-import { makeCurbs, CURB_HEIGHT, CURB_BASE_LIFT } from '../../waterfront/curbs.mjs';
+import { makeCurbs, CURB_HEIGHT, CURB_BASE_LIFT, withEndRamps } from '../../waterfront/curbs.mjs';
 import { trimJunctionCurbs } from '../../waterfront/embarcadero/curbs.mjs';
 import { createDrivingSurface } from '../../waterfront/landscape/driving-surface.mjs';
 import { carLimits, stepCarBody, hitClosing, standStill as restingCar } from '../../waterfront/race/car-step.mjs';
@@ -90,7 +90,10 @@ import { createResetHint, readResetHint, writeResetHint, stepResetHint, resetHin
 import { makeCar } from '../../src/sim/car.ts';
 import { restoreWorld, checkSlice } from './slice-world.mjs';
 import { highwayLevel, onLevel } from '../../waterfront/highway/index.mjs';
-import { makeSideCurbs, chunkCode } from './side-curbs.mjs';
+import { makeSideCurbs, chunkCode, sideCurbStreets } from './side-curbs.mjs';
+import { createSidewalkBacks, openGround } from '../../waterfront/street-fixes/sidewalk-back.mjs';
+import { inGoldenGatePark, inPanhandle } from '../../waterfront/ggp-ground/kerbs.js';
+import { trailEdge } from '../../waterfront/marina-trail/edge.mjs';
 import { makeForecourt, northPierHeight, makeSouthDeck, pier39Platform } from './decks.mjs';
 import { restoreTraffic } from './slice-traffic.mjs';
 import { restorePeople } from './people.mjs';
@@ -100,7 +103,7 @@ import { createAirTaxis, AIR_TAXI_ROW, AIR_TAXIS_VIEW } from './air-taxis.mjs';
 import { createSliceArt, ART_LEVELS, ART_REACH_M, LOOP_REACH } from './public-art.mjs';
 import { createSouthContacts, stallContacts, STALLS } from './south-contacts.mjs';
 import { createPlaceContacts } from './place-contacts.mjs';
-import { createPresidioSite } from '../../waterfront/presidio-frontages/site.mjs';
+import { createPresidioSite, curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
 import { createRunClub } from './run-club.mjs';
 import { createJefferson } from './jefferson.mjs';
 import { createJeffersonCrowd } from './jefferson-crowd.mjs';
@@ -144,7 +147,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 72;
+export const CORE_VERSION = 73;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -838,6 +841,40 @@ export function createDriveCore(source, options = {}) {
   const forecourt = harness ? null : makeForecourt(curbs, terrainGround);
   // (main.js `const curbTop = stoneTop(routeCurbs.segments);`: the stone top of the route's kerbs, or null)
   const routeStoneTop = railStoneTop(curbs.segments);
+  // The sidewalks' backs: the paving behind each drawn strip up to the wall behind it (street-fixes/sidewalk-back.mjs), as
+  // roadside.js createCurbView makes them, `const backs = createSidewalkBacks(world, openGround(roads, (x, z) => inGoldenGatePark(x, z)
+  // || inPanhandle(x, z)), path);`, over main.js's `curbRoads(roads)` (here the streets the side kerbs' stream reads), its `path`
+  // main.js's `trailEdge(bikeTrail, bikeSections, (x, z) => harborGrade.drawnGround(x, z) > ground(x, z) + 0.1)`; every strip it draws
+  // adds its backs (`drawn`: withEndRamps of the route's strips, the forecourt's without ramps, and of each chunk the stream adds, taken
+  // off with it). Since Dec 30 the crowd stands a body knocked over on them (crowd.mjs state.stoneTop: `curbs.backTop`, #894), which
+  // alone reads them here: they are made with the people (populate: some 50 ms with a JIT, none of it mid-drive), from the route's strips
+  // and the chunks live then (a chunk's backs are its own: the same as had they come with it), kept with the stream after (curbView),
+  // and made again once the trail is known (its sections are the scenery's, trailRiders).
+  let backs = null;
+  const backHandles = new Map();
+  function keepBacks() {
+    if (!backs || !sides) return;
+    const live = new Set(sides.liveChunks()), ferry = new Set(forecourt?.strips ?? []);
+    for (const [chunk, handle] of backHandles) if (!live.has(chunk)) { backs.remove(handle); backHandles.delete(chunk); }
+    // (roadside.js onAdd: `return chunk.segments.length ? drawn(chunk.segments) : null;`, onRemove: `backs.remove(mesh.userData.sidewalkBack)`)
+    for (const chunk of live) if (chunk.segments.length && !backHandles.has(chunk)) backHandles.set(chunk, backs.add(withEndRamps(chunk.segments, (seg) => ferry.has(seg))).handle);
+  }
+  function sidewalkBacks() {
+    if (backs || harness) return backs;
+    const streets = curbRoads(context?.roads ?? sideCurbStreets(slice));
+    const paved = harbor?.drawnGround ? (x, z) => harbor.drawnGround(x, z) > ground(x, z) + 0.1 : () => false;
+    backs = createSidewalkBacks(world, openGround(streets, (x, z) => inGoldenGatePark(x, z) || inPanhandle(x, z)), trailLife ? trailEdge(trailLife.trail, trailLife.sections, paved) : undefined);
+    // (roadside.js: `const drawn=(segments)=>{const all=withEndRamps(segments,seg=>ferry.has(seg));return add(curbGeometry(all),all);}; drawn(routeCurbs.segments);`)
+    const ferry = new Set(forecourt?.strips ?? []);
+    backs.add(withEndRamps(curbs.segments, (seg) => ferry.has(seg)));
+    backHandles.clear();
+    keepBacks();
+    return backs;
+  }
+  // (crowd.mjs createCrowd: `state.stoneTop=curbs?.stream?.stoneTop||curbs?.backTop?(x,z)=>{const a=curbs.stream?.stoneTop?.(x,z)??null,
+  // b=curbs.backTop?.(x,z)??null;return a==null?b:b==null?a:Math.max(a,b);}:null;`, over main.js's curbs: the side streets' stream, roadside.js
+  // `backTop: backs.height`)
+  const crowdStoneTop = (x, z) => { const a = sides?.stoneTop?.(x, z) ?? null, b = sidewalkBacks()?.height(x, z) ?? null; return a == null ? b : b == null ? a : Math.max(a, b); };
   const pierFloor = northPierHeight(terrainGround);
   // The tyre's height over the ground (main.js tireHeight): the forecourt's apron, else a pier's
   // floor or West Bluff's decks over the kerb's base, else Aquatic Park's promenade, steps and sand
@@ -1281,7 +1318,8 @@ export function createDriveCore(source, options = {}) {
    * street has no traffic to give way to one.
    */
   function populate(given, { race: beside = true } = {}) {
-    people = given == null ? null : restorePeople(given, { slice, world, route, curbs, onRoad: surface.onRoad, whole: Boolean(context) });
+    people = given == null ? null : restorePeople(given, { slice, world, route, curbs, onRoad: surface.onRoad, stoneTop: crowdStoneTop, whole: Boolean(context) });
+    if (people) sidewalkBacks();
     tents = tentsOf(people);
     peopleRace = Boolean(beside);
     if (car) reset();
@@ -1637,7 +1675,11 @@ export function createDriveCore(source, options = {}) {
   function trailRiders(given) {
     // (its kite fliers on main.js's `ground`, as view.js createKites stands them; and the northbound Embarcadero's
     // bike lane riders, main.js `lane:params.get('busy')==='0'?null:makeBikeLane(routeCurbs.segments),laneTop:curbTop`)
-    if (!trailLife && given != null && !harness) trailLife = createTrailLife(typeof given === 'string' ? JSON.parse(given) : given, { ground, lane: makeBikeLane(curbs.segments), laneTop: routeStoneTop });
+    if (!trailLife && given != null && !harness) {
+      trailLife = createTrailLife(typeof given === 'string' ? JSON.parse(given) : given, { ground, lane: makeBikeLane(curbs.segments), laneTop: routeStoneTop });
+      // (the sidewalks' backs run up to its path's edge: made again with it)
+      if (backs) { backs = null; sidewalkBacks(); }
+    }
     return trailLife?.riders.length ?? 0;
   }
   // The dashboard's street map (core/street-map.mjs: the game's street-map.js on tools/export-map.mjs's
@@ -2271,6 +2313,7 @@ export function createDriveCore(source, options = {}) {
    */
   function curbView(changed, reset = false) {
     if (!reset && !changed.added.length && !changed.removed.length) return;
+    keepBacks();
     events.push({ type: 'curbView', reset, show: (reset ? sides.liveChunks() : changed.added).map(chunkCode), hide: reset ? [] : changed.removed.map(chunkCode) });
   }
 

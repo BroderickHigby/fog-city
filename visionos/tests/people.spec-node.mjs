@@ -249,6 +249,33 @@ test('a body knocked over lies on the asphalt where the game\'s does: the slice\
   assert.ok(points > 1e5 && road > 1000, 'the pavements and the road beside them');
 });
 
+test('a body knocked over lies on the kerb stone and the paving behind it where the game\'s does: the drive\'s sidewalks\' backs are the page\'s wherever a person can be (since Dec 30, #894)', async () => {
+  const { game } = await today;
+  const vision = createDriveCore(sliceText, { traffic: true });
+  vision.populate(recordText);
+  const mine = vision.crowd.stoneTop, theirs = game.state.stoneTop;
+  assert.equal(typeof mine, 'function', 'the drive gives the crowd the side streets\' stone and the sidewalks\' backs');
+  assert.equal(typeof theirs, 'function', 'main.js\'s curbs give the crowd their stream\'s stone and roadside.js\'s backTop');
+  assert.throws(() => vision.crowd.nudge(vision.crowd.people[0], 1, 0), /parts no crowd/, 'the drive runs no crowd parting');
+  // (each pavement's band and 3 m either side of it, every half metre, as above: the paving behind the route's strips
+  // all along, and the side streets' stone and backs round the start, where the stream has its chunks on both)
+  const p = {};
+  let points = 0, paved = 0, worst = 0, where = null;
+  for (const track of game.state.tracks) for (const [a, b] of track.runs) for (let s = a; s <= b; s += 0.5) {
+    const band = track.band(s);
+    for (let u = band[0] - 3; u <= band[1] + 3; u += 0.5) {
+      framePoint(track.frame, s, u, p);
+      const want = theirs(p.x, p.z), got = mine(p.x, p.z);
+      if ((want === null) !== (got === null)) assert.fail(`at (${p.x.toFixed(2)}, ${p.z.toFixed(2)}) by the ${track.area} pavement the game has ${want === null ? 'no paving' : 'paving at ' + want.toFixed(3)}, the drive ${got === null ? 'none' : got.toFixed(3)}`);
+      if (want !== null) { paved++; const d = Math.abs(want - got); if (d > worst) { worst = d; where = `(${p.x.toFixed(1)}, ${p.z.toFixed(1)}) ${track.area}`; } }
+      points++;
+    }
+  }
+  console.log(`stoneTop: ${points} points by the pavements, ${paved} paved behind a strip or on a side street's stone; worst ${worst.toExponential(2)} m ${where ?? ''}`);
+  assert.ok(paved > 1000, 'the paving behind the strips');
+  assert.equal(worst, 0);
+});
+
 test('along the assisted drive, the whole course: everyone is where the game\'s own crowd has them on every tick, and the cab and the traffic among them drive as on the whole city', async () => {
   const loaded = await city, context = await wholeCity();
   // The game's own crowd, on its whole city and its page's kerbs, watching the reference drive's

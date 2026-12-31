@@ -70,5 +70,6 @@ export function harborOf(model, world) {
   const surfaces = harborSurfaces(model, world, ground);
   const circles = railingCircles(model), near = circleIndex(circles);
   const nearby = (car, r = HARBOR.nearM) => near(car.x, car.z, r);
-  return Object.freeze({ model, contact: surfaces.contact, nearby, circles });
+  // (`drawnGround`: index.js's own, which main.js's trail edge asks where other paving lies: the sidewalks' backs, drive-core.mjs)
+  return Object.freeze({ model, contact: surfaces.contact, drawnGround: surfaces.drawnGround, nearby, circles });
 }

@@ -200,10 +200,26 @@ function dropWhiteSecondary(geometry: THREE.BufferGeometry): void {
   geometry.deleteAttribute("color_1");
 }
 
-/** Mutates only this owned prototype, atomically after every image and new resource is ready. */
+/** The tangents in the people's files are turned by 90 degrees round the upright axis: they point into the body, and folds and
+ *  faces are lit from a wrong side (issue 873). Turned back they lie in the skin. Those that lie there already stay. */
+export function straightenTangents(geometry: THREE.BufferGeometry): void {
+  const tangent = geometry.getAttribute("tangent"), normal = geometry.getAttribute("normal");
+  if (!tangent || !normal) return;
+  let asItIs = 0, turned = 0;
+  for (let i = 0; i < tangent.count; i++) {
+    const nx = normal.getX(i), ny = normal.getY(i), nz = normal.getZ(i), x = tangent.getX(i), y = tangent.getY(i), z = tangent.getZ(i);
+    asItIs += Math.abs(nx * x + ny * y + nz * z);
+    turned += Math.abs(nx * z + ny * y - nz * x);
+  }
+  if (turned < asItIs) for (let i = 0; i < tangent.count; i++) tangent.setXYZ(i, tangent.getZ(i), tangent.getY(i), -tangent.getX(i));
+}
+
+/** Mutates only this owned prototype, atomically after every image and new resource is ready (its tangents at once: a body
+ *  that cannot be joined is drawn in its own parts). */
 export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly<CompactAvatarOptions> = {}): Promise<THREE.SkinnedMesh> {
   const meshes: THREE.SkinnedMesh[] = [];
   root.traverse(object => { if ((object as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(object as THREE.SkinnedMesh); });
+  for (const mesh of meshes) straightenTangents(mesh.geometry);
   const first = meshes[0];
   if (!first || meshes.length > 3) throw new Error("Crowd compaction requires the authored body/face/hair skin");
   const materials = meshes.map(mesh => {

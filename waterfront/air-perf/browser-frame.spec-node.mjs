@@ -24,6 +24,11 @@ test('use the lightest automatic buffer for integrated graphics, four cores or 4
   assert.deepEqual(browserFrame(10, { ...auto, level: 'medium' }, { hardwareConcurrency: 0 }), { limited: false, pixels: 2073600 });
 });
 
+test('a start after the graphics stopped has the lightest buffer, also when only its address says Low', () => {
+  for (const source of ['auto', 'flag']) assert.deepEqual(browserFrame(10, { ...auto, level: 'low', source, lighter: true }, large), { limited: true, pixels: 921600 }, source);
+  assert.equal(browserFrame(false, { ...auto, level: 'low', lighter: true }, large), null, 'not in the apps');
+});
+
 test('a resize preserves the 3D pixel budget, aspect ratio and frame-rate watch step', () => {
   const light = browserFrame(10, auto, small);
   const full = browserFrame(10, auto, large);

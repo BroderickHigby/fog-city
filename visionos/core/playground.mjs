@@ -35,7 +35,7 @@ import { ALL_CHALLENGES, KINDS, RULES, resolveChallenge } from '../../waterfront
 import { createRun } from '../../waterfront/playground/runs.mjs';
 import { createBests, STORE_KEY } from '../../waterfront/playground/bests.mjs';
 import { clock } from '../../waterfront/playground/score.mjs';
-import { cardAllowed, createGone, offersAt } from '../../waterfront/playground/travel.mjs';
+import { cardAllowed, createGone, createPutAway, offersAt } from '../../waterfront/playground/travel.mjs';
 import { whyEnded } from '../../waterfront/playground/brief.mjs';
 import { cardPadAction } from '../../waterfront/playground/pad.mjs';
 import { cardPad } from '../../waterfront/pad-buttons.mjs';
@@ -160,8 +160,11 @@ export function createPlayground(list, host) {
   let bests = createBests(host.storage);
   const byId = new Map(list.map((c) => [c.id, c]));
   // phase: 'free' (markers out), 'intro' (a marker offers its challenge), 'count' (3, 2, 1), 'run', 'result' (index.js)
-  let phase = 'free', current = null, run = null, runT = 0, countLeft = 0, dismissed = null, lastResult = null, snapAsked = null;
+  let phase = 'free', current = null, run = null, runT = 0, countLeft = 0, lastResult = null, snapAsked = null;
   let gone = null; // (has the player driven away from the run? travel.mjs)
+  // (the one that offers nothing for now, travel.mjs createPutAway: one put away, or the one beside where a drive begins;
+  // index.js `const aside = createPutAway(list, RULES.rearm);`)
+  let aside = createPutAway(list, RULES.rearm);
   const read = { s: 0, x: 0, z: 0 }; // (how long the result has stood, and where the player was then)
   let ms = 0, lastMs = 0, toastText = null, toastUntil = 0, card = null, offer = null, hud = null, count = null, zone = null;
   let shown = { hidden: false, active: null, quiet: false, target: null };
@@ -234,9 +237,9 @@ export function createPlayground(list, host) {
     run = null;
   }
   /** The result, or an offer, is put away: that marker offers nothing until the player has left it. */
-  function finishResult() { clearCard(); phase = 'free'; dismissed = current?.id ?? null; current = null; }
+  function finishResult() { clearCard(); phase = 'free'; aside.put(current?.id); current = null; }
   /** The run ends at once and costs nothing (issue 491): the player stopped it, drove away, or began something else. */
-  function quit() { if (phase === 'run' || phase === 'count') { dismissed = current.id; drop(); } }
+  function quit() { if (phase === 'run' || phase === 'count') { aside.put(current.id); drop(); } }
   /** What is on ends with no card. */
   function drop() {
     if (phase === 'run' || phase === 'count') events.push({ type: 'fail', id: current.id, kind: current.kind, reason: 'left' });
@@ -320,6 +323,9 @@ export function createPlayground(list, host) {
     holdFrame(at);
     if (toastText !== null && ms > toastUntil) toastText = null;
     const me = playerPos(g);
+    // (index.js `aside.frame(me, g.mode === 'intro');`: the headset has no start menu, so a new drive's first frame puts the
+    // marker beside its start aside, as the game's first frame after its menu does)
+    aside.frame(me, g.mode === 'intro');
     // (a race, the fly view or the intro menu ends a run, and puts its result away)
     if (g.mode !== 'driver' || g.raceBusy) { quit(); if (phase === 'result') finishResult(); }
     // Keep the windscreen clear. Active targets and the chosen route draw separately.
@@ -327,13 +333,11 @@ export function createPlayground(list, host) {
     if (phase === 'free' && me && eligible(g)) {
       let best = null, bd = Infinity;
       for (const c of list) { const d = away(c, me); if (d < bd) { bd = d; best = c; } }
-      // (an offer put away comes again once the player has left its marker)
-      const left = (id) => id && byId.has(id) && away(byId.get(id), me) > RULES.rearm;
-      if (left(dismissed)) dismissed = null;
-      if (best && best.id !== dismissed && offersAt({ d: bd, speed: speedOf(g), mine: false, rest: false }, RULES)) showOffer(best, g);
+      // (an offer put away comes again once the player has left its marker: aside.frame)
+      if (best && best.id !== aside.id() && offersAt({ d: bd, speed: speedOf(g), mine: false, rest: false }, RULES)) showOffer(best, g);
     } else if (phase === 'intro') {
       if (me && eligible(g) && offersAt({ d: away(current, me), speed: speedOf(g), up: true }, RULES)) keepOffer(g);
-      else { dismissed = null; phase = 'free'; current = null; clearCard(); }
+      else { aside.put(null); phase = 'free'; current = null; clearCard(); }
     } else if (phase === 'result' && me) {
       // (it goes by itself: the driver need not press anything to drive on)
       if (read.s < PLAYGROUND.result.s) { if (!g.menuOpen) read.s += dt; read.x = me.x; read.z = me.z; }
@@ -390,7 +394,9 @@ export function createPlayground(list, host) {
     restore(storage) { bests = createBests(storage); },
     /** A new drive: no offer, card or run; the bests stay. */
     reset() {
-      phase = 'free'; current = null; run = null; runT = 0; countLeft = 0; dismissed = null; lastResult = null; snapAsked = null; gone = null;
+      phase = 'free'; current = null; run = null; runT = 0; countLeft = 0; lastResult = null; snapAsked = null; gone = null;
+      // (what comes after the game's menu is a new drive: nothing put away, and the marker beside the start put aside at its first frame)
+      aside = createPutAway(list, RULES.rearm);
       read.s = 0; read.x = 0; read.z = 0; hold.drop(); holdOn = null; padX = false;
       // (the drive's clock starts again with the drive)
       lastMs = 0; toastText = null; card = null; offer = null; hud = null; count = null; zone = null; shown = { hidden: false, active: null, quiet: false, target: null };
@@ -399,6 +405,6 @@ export function createPlayground(list, host) {
     markers: () => list.map((c) => ({ id: c.id, kind: c.kind, name: c.name, label: KINDS[c.kind].label, colour: KINDS[c.kind].colour, glyph: KINDS[c.kind].glyph,
       x: c.start.x, y: host.ground(c.start.x, c.start.z), z: c.start.z })),
     /** index.js's state() as the tests read it. */
-    state: () => ({ phase, id: current?.id ?? null, t: runT, hud: run?.state.hud ?? null, last: lastResult, bests: bests.all(), dismissed }),
+    state: () => ({ phase, id: current?.id ?? null, t: runT, hud: run?.state.hud ?? null, last: lastResult, bests: bests.all(), dismissed: aside.id() }),
   };
 }

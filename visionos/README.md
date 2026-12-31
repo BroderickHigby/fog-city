@@ -1717,6 +1717,23 @@ Only rendering, head tracking, comfort and native input live in Swift.
   meeting a car and a pole, the traffic's yield points and the bundle; the kit's
   `WharfStreetcarTests` hold the Swift side to Node's numbers. Not carried: the crowd parting round
   them (`main.js` `carsToPart`, which the headset does not run for any car).
+- **Brought up to the game of Dec 31 morning** (CORE_VERSION 73, main 9ba7b914, 22 more commits).
+  A body knocked over now lies on the kerb stone and the paving behind each sidewalk's strip, up to
+  the wall behind it, where it used to sink 10 to 37 cm into a side street's sidewalk (#894): the
+  game's crowd asks `state.stoneTop`, made of its page's kerbs (the side streets' stream and
+  `roadside.js`'s sidewalk backs, `street-fixes/sidewalk-back.mjs`, which run up to the Marina
+  trail's edge). The drive makes those backs as `roadside.js` does, from the game's own module over
+  the route's strips and every chunk the kerb stream holds (made with the people, kept with the
+  stream, made again with the trail's sections), and gives the crowd the same `stoneTop`
+  (`drive-core.mjs` `crowdStoneTop`); `people.spec-node.mjs` holds it to the page's at 299,275
+  points by the pavements, exactly. The playground's marker beside where a drive begins, or one
+  put away, now offers nothing until the player has driven 25 m from it (`travel.mjs`
+  `createPutAway`, #904: at the start its line stood there from the first moment and took the X
+  that calls a rider); the core keeps one each drive as `index.js` does. The crowd's new `nudge`
+  (`main.js`'s crowd parting over a few frames, #874) is not carried, as that parting is not. The
+  other changes of these commits reach the headset through the game's own modules (a crashed rival
+  that hardly moves is put back after 4 s, a joint dragged into a bank lies on it) or are not the
+  drive's (the race's after-list buttons, clips, the graphics' recovery, the Foschia's carbon).
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -5176,7 +5193,7 @@ when it changes), the materials it recoloured and the pictures it made.
 
 ## Known gaps in this first slice
 
-Brought up to the web game of Dec 30 (main 7cab5438), the headset does not carry yet: the race's
+Brought up to the web game of Dec 31 (main 9ba7b914), the headset does not carry yet: the race's
 roof rockets (X and Y fire, the hit lines, health and the missile warning), the Foschia Spider as
 the player's default car (the taxi is kept, as the drive is a cab's), the after-race field and
 rematch (`race-end/`: the getaway, the next race, this race again or a thing nearby; without that
@@ -5196,7 +5213,9 @@ a trail cyclist thrown off as their bicycle tips over (`bikes.js` `fallen`), the
 totes and a walker knocked over (`tumble.mjs`), West Bluff's shop door drawn swinging (the
 scenery shows it shut; the leaf's circles do swing, and its visitor walks), the Marina run club's
 green visitors and a runner's fall drawn, the stunt ramp trucks' decks ridden (`stunts/`: the trucks are drawn), the relics' beams,
-the wild plane and whale, and the robot uprising's effects. The cab's own
+the wild plane and whale, the robot uprising's effects, the crowd kept apart round the player
+over a few frames (`main.js` `keepApart` with the crowd's `nudge`: the headset parts no crowd, as
+before), and the trainer's Strava clips (the page films its own canvas). The cab's own
 sound now plays the bank's loops and the NOS's bang, jet and purge as the game does, but not a gear
 change's click (the taxi has none).
 

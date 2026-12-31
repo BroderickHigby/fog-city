@@ -2709,6 +2709,8 @@ var FogCityDriveCore = (function(exports) {
 		const d = Math.sqrt(bestD2);
 		return [px + px / d * EPS, pz + pz / d * EPS];
 	}
+	/** Room between a car's body and a thin post, metres: pressed against several of them at once it still ends a tick a little inside one. */
+	var POST_ROOM_M = .05;
 	/**
 	* Push that sends an oriented box back to the side of one wall (boundary.ts) that it started
 	* the tick on, or null. Every box sample point whose path from its place in the reference pose
@@ -2717,6 +2719,12 @@ var FogCityDriveCore = (function(exports) {
 	* box (where the shore is cut for a road) pushes the box off it along the box's shallower axis.
 	*/
 	function boxWallPush(cx, cz, fx, fz, rx, rz, hl, hw, w, ref, ends = true) {
+		if (w.post !== void 0) return ends ? boxCirclePush(cx, cz, fx, fz, rx, rz, hl, hw, {
+			x: (w.ax + w.bx) / 2,
+			z: (w.az + w.bz) / 2,
+			r: w.post + POST_ROOM_M,
+			person: false
+		}) : null;
 		let px = 0;
 		let pz = 0;
 		let best = 0;
@@ -8373,11 +8381,11 @@ var FogCityDriveCore = (function(exports) {
 	var sidewalkWidth = (street, nz) => street === "Marina Blvd" && nz < -.45 ? MARINA_WALK_WIDTH : CURB_WIDTH;
 	var STEP$4 = CURB_STEP;
 	var WIDTH$1 = CURB_WIDTH;
-	var CELL$5 = 16;
-	var curbCellKey = (x, z) => Math.floor(x / CELL$5) + "," + Math.floor(z / CELL$5);
+	var CELL$7 = 16;
+	var curbCellKey = (x, z) => Math.floor(x / CELL$7) + "," + Math.floor(z / CELL$7);
 	var key$4 = curbCellKey;
 	function insertCurbCell(grid, box, item) {
-		for (let x = Math.floor(box[0] / CELL$5); x <= Math.floor(box[2] / CELL$5); x++) for (let z = Math.floor(box[1] / CELL$5); z <= Math.floor(box[3] / CELL$5); z++) {
+		for (let x = Math.floor(box[0] / CELL$7); x <= Math.floor(box[2] / CELL$7); x++) for (let z = Math.floor(box[1] / CELL$7); z <= Math.floor(box[3] / CELL$7); z++) {
 			const k = x + "," + z, bin = grid.get(k);
 			if (bin) bin.push(item);
 			else grid.set(k, [item]);
@@ -10643,7 +10651,7 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/kerb-physics.mjs
 	var g$1 = 9.81;
-	var KERB$1 = Object.freeze({
+	var KERB$2 = Object.freeze({
 		wheelRadius: .34,
 		probes: Object.freeze([
 			0,
@@ -10678,20 +10686,20 @@ var FogCityDriveCore = (function(exports) {
 			contactTicks: 10
 		})
 	});
-	var drop = (d) => KERB$1.wheelRadius - Math.sqrt(Math.max(0, KERB$1.wheelRadius ** 2 - d * d));
-	var DROPS$2 = KERB$1.probes.map(drop);
+	var drop = (d) => KERB$2.wheelRadius - Math.sqrt(Math.max(0, KERB$2.wheelRadius ** 2 - d * d));
+	var DROPS$2 = KERB$2.probes.map(drop);
 	/**
 	* The height the hub of a tyre at (x, z) rolling along (fx, fz) stands at: the highest point of the
 	* surface under its disc. A flat surface gives contact(x, z) itself.
 	*/
 	function tyreSupport(contact, x, z, fx, fz) {
 		const here = contact(x, z);
-		const r = KERB$1.wheelRadius * .98, ax = contact(x + fx * r, z + fz * r), bx = contact(x - fx * r, z - fz * r);
+		const r = KERB$2.wheelRadius * .98, ax = contact(x + fx * r, z + fz * r), bx = contact(x - fx * r, z - fz * r);
 		const mx = contact(x + fx * r * .5, z + fz * r * .5), bm = contact(x - fx * r * .5, z - fz * r * .5);
 		if (ax === here && bx === here && mx === here && bm === here) return here;
 		let best = here;
-		for (let k = 1; k < KERB$1.probes.length; k++) {
-			const d = KERB$1.probes[k], dr = DROPS$2[k];
+		for (let k = 1; k < KERB$2.probes.length; k++) {
+			const d = KERB$2.probes[k], dr = DROPS$2[k];
 			const ahead = contact(x + fx * d, z + fz * d) - dr, behind = contact(x - fx * d, z - fz * d) - dr;
 			if (ahead > best) best = ahead;
 			if (behind > best) best = behind;
@@ -10699,17 +10707,17 @@ var FogCityDriveCore = (function(exports) {
 		return best;
 	}
 	/** The least horizontal run a tyre needs to rise `rise` over an edge, m. */
-	var arcRun = (rise) => Math.sqrt(Math.max(0, 2 * KERB$1.wheelRadius * rise - rise * rise));
+	var arcRun = (rise) => Math.sqrt(Math.max(0, 2 * KERB$2.wheelRadius * rise - rise * rise));
 	/**
 	* The speed (m/s) one tyre's climb takes this tick from the car's speed `into` the face (m/s, > 0):
 	* `rise` the hub's support rose (m), `travel` the car moved (m), over `dt` s.
 	*/
 	function edgeLoss(into, rise, travel, dt) {
 		if (!(into > 0) || !(rise > 0)) return 0;
-		const lift = Math.min(into - Math.sqrt(Math.max(0, into * into - 2 * KERB$1.liftShare * g$1 * rise)), KERB$1.climbResist * dt);
+		const lift = Math.min(into - Math.sqrt(Math.max(0, into * into - 2 * KERB$2.liftShare * g$1 * rise)), KERB$2.climbResist * dt);
 		const slope = rise / Math.max(1e-6, Math.min(travel, arcRun(rise)));
-		const steep = Math.max(0, Math.min(1, (slope - KERB$1.steep[0]) / KERB$1.steep[1]));
-		const hit = KERB$1.strike * Math.sqrt(into * KERB$1.strikeRef) * (rise / KERB$1.wheelRadius) * steep;
+		const steep = Math.max(0, Math.min(1, (slope - KERB$2.steep[0]) / KERB$2.steep[1]));
+		const hit = KERB$2.strike * Math.sqrt(into * KERB$2.strikeRef) * (rise / KERB$2.wheelRadius) * steep;
 		return Math.min(into, lift + hit);
 	}
 	var FLOOR$2 = Object.freeze([
@@ -10793,7 +10801,7 @@ var FogCityDriveCore = (function(exports) {
 		let any = false;
 		const h = FLOOR$2.map((p) => {
 			const y = contact(...floorPoint(car, p, sin, cos));
-			if (y > KERB$1.floorFrom) {
+			if (y > KERB$2.floorFrom) {
 				any = true;
 				return y;
 			}
@@ -10807,14 +10815,14 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function floorForce(ground, bodyY, bodySpeed) {
 		const into = ground - bodyY;
-		if (!(into > 0) || into > KERB$1.floorReach) return 0;
-		return Math.max(0, KERB$1.floorK * into - KERB$1.floorDamping * bodySpeed);
+		if (!(into > 0) || into > KERB$2.floorReach) return 0;
+		return Math.max(0, KERB$2.floorK * into - KERB$2.floorDamping * bodySpeed);
 	}
 	/** The slide on the floor: the car's velocity after `impulse` (N s) of load carried by the floor. */
 	function floorSlide(car, impulse) {
 		const v = Math.hypot(car.speed, car.lateral);
 		if (!(impulse > 0) || v < 1e-9) return car;
-		const k = Math.max(0, v - KERB$1.floorMu * impulse / CAR.mass) / v;
+		const k = Math.max(0, v - KERB$2.floorMu * impulse / CAR.mass) / v;
 		return {
 			...car,
 			speed: car.speed * k,
@@ -10835,7 +10843,7 @@ var FogCityDriveCore = (function(exports) {
 				kerbStill: 0
 			} : s
 		};
-		const S = KERB$1.stuck;
+		const S = KERB$2.stuck;
 		const forward = (input?.throttle ?? 0) > S.throttle, back = !forward && (input?.brake ?? 0) > S.throttle && car.speed <= .05;
 		const still = (forward || back) && Math.hypot(car.speed, car.lateral) < S.speed && onKerb(s) && (car.sinceContact ?? Infinity) > S.contactTicks ? (s.kerbStill ?? 0) + dt : 0;
 		if (still < S.after - 1e-9) return {
@@ -11265,7 +11273,7 @@ var FogCityDriveCore = (function(exports) {
 		calm: 2.2
 	});
 	/** The outline's points: [x, y, z, on rubber]. `top`: the roof's (an open car: the windshield frame's) height. */
-	var outline$3 = (top) => {
+	var outline$4 = (top) => {
 		const p = [];
 		for (const s of [-1, 1]) {
 			p.push([
@@ -11315,8 +11323,8 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return p.map(Object.freeze);
 	};
-	var OPEN = Object.freeze(outline$3(1.25));
-	var CLOSED = Object.freeze(outline$3(1.5));
+	var OPEN = Object.freeze(outline$4(1.25));
+	var CLOSED = Object.freeze(outline$4(1.5));
 	var outlineOf = (closed) => closed ? CLOSED : OPEN;
 	var mul$1 = ([a, b, c, d], [x, y, z, w]) => [
 		d * x + a * w + b * z - c * y,
@@ -11581,7 +11589,7 @@ var FogCityDriveCore = (function(exports) {
 	/** How upright it stands, -1 (on its roof) to 1. */
 	var uprightness = (q) => upOf(q)[1];
 	/** The car's level velocity in its own frame, from the world's. */
-	var inFrame = (heading, vx, vz) => {
+	var inFrame$1 = (heading, vx, vz) => {
 		const s = Math.sin(heading), c = Math.cos(heading);
 		return {
 			speed: vx * s - vz * c,
@@ -11764,7 +11772,8 @@ var FogCityDriveCore = (function(exports) {
 		rightRate: 6.5,
 		rightHop: .3,
 		resetAfter: 1,
-		most: 8
+		most: 8,
+		standsMost: 4
 	});
 	var HALF_PI = Math.PI / 2;
 	var extent$1 = (axis) => axis === "roll" ? TUMBLE$1.halfWidth : TUMBLE$1.halfLength;
@@ -11925,7 +11934,7 @@ var FogCityDriveCore = (function(exports) {
 		const heading = n.done ? bearing$1(body.q) : car.heading;
 		let next = {
 			...car,
-			...inFrame(heading, n.vx, n.vz),
+			...inFrame$1(heading, n.vx, n.vz),
 			yawRate: 0
 		};
 		if (heading !== car.heading) next.heading = car.heading + Math.atan2(Math.sin(heading - car.heading), Math.cos(heading - car.heading));
@@ -12056,7 +12065,8 @@ var FogCityDriveCore = (function(exports) {
 			suspension: restingSuspension(supports)
 		};
 		if (t.putBack) {
-			t.reset = t.flipped && t.still >= TUMBLE$1.resetAfter || t.t >= TUMBLE$1.most;
+			t.stands = planar < TUMBLE$1.stillSpeed ? (t.stands ?? 0) + dt : 0;
+			t.reset = t.flipped && t.still >= TUMBLE$1.resetAfter || t.stands >= TUMBLE$1.standsMost || t.t >= TUMBLE$1.most;
 			return {
 				car: next,
 				suspension: posed$1({
@@ -12299,7 +12309,7 @@ var FogCityDriveCore = (function(exports) {
 			s.pitch += s.pitchRate * h;
 			s.groundedWheels = grounded;
 			s.traction = Math.max(.012, Math.min(1, totalTire / (4 * staticTire), grounded / 4));
-			if (floorLoad > 0) s.traction = Math.max(s.traction, KERB$1.floorTraction);
+			if (floorLoad > 0) s.traction = Math.max(s.traction, KERB$2.floorTraction);
 		}
 		s.impact = Math.min(1, Math.max(peak, previous.impact * Math.exp(-12 * dt)));
 		const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
@@ -12314,7 +12324,7 @@ var FogCityDriveCore = (function(exports) {
 		for (let i = 0; i < 4; i++) {
 			if (supports[i] <= previous.supports[i] || normalImpulse[i] === 0) continue;
 			const [x, z] = wheelPosition(car, i, sin, cos);
-			const mx = x - vx * dt / 2, mz = z - vz * dt / 2, r = KERB$1.wheelRadius + .02;
+			const mx = x - vx * dt / 2, mz = z - vz * dt / 2, r = KERB$2.wheelRadius + .02;
 			const gx = (contact(mx + r, mz) - contact(mx - r, mz)) / (2 * r);
 			const gz = (contact(mx, mz + r) - contact(mx, mz - r)) / (2 * r);
 			const slope = Math.hypot(gx, gz);
@@ -16610,7 +16620,7 @@ var FogCityDriveCore = (function(exports) {
 		most: 1
 	});
 	var HUB$1 = .34;
-	var EDGE$1 = Object.freeze({
+	var EDGE$2 = Object.freeze({
 		out: .11,
 		up: [
 			0,
@@ -16635,7 +16645,7 @@ var FogCityDriveCore = (function(exports) {
 		for (const [x, z, y] of FLOOR$2) at(x, y, z);
 		if (springs.turn) wheelOffsets.forEach(([x, z], i) => {
 			const hung = wheelTravel(HUB$1 + (springs.wheels?.[i] ?? 0), b[1] * x + b[5] * HUB$1 + b[9] * z + b[13], b[5]);
-			for (const y of EDGE$1.up) for (const r of EDGE$1.round) at(x + Math.sign(x) * EDGE$1.out, y + hung, z + r);
+			for (const y of EDGE$2.up) for (const r of EDGE$2.round) at(x + Math.sign(x) * EDGE$2.out, y + hung, z + r);
 		});
 		return deep > ABOVE_ROAD.most ? 0 : Math.max(0, deep - ABOVE_ROAD.give);
 	}
@@ -35484,7 +35494,7 @@ var FogCityDriveCore = (function(exports) {
 		5,
 		2.5
 	]);
-	var FALL = Object.freeze({
+	var FALL$1 = Object.freeze({
 		/** Friction of clothes on asphalt, what is left of a bounce, and drag inside the joints. */
 		rub: .62,
 		bounce: .22,
@@ -35607,7 +35617,7 @@ var FogCityDriveCore = (function(exports) {
 			-1
 		];
 		const flat = hit.why === "wall" || hit.why === "person";
-		const k = flat ? 1 + FALL.back : hit.why === "curb" ? .12 : hit.low ? .35 : .7;
+		const k = flat ? 1 + FALL$1.back : hit.why === "curb" ? .12 : hit.low ? .35 : .7;
 		const base = [
 			v[0] - hit.nx * into * k,
 			v[1] + (flat ? 1 : hit.low ? 2.8 + Math.min(1.8, speed * .1) : 1.3 + Math.min(1.9, speed * .1)),
@@ -35649,7 +35659,7 @@ var FogCityDriveCore = (function(exports) {
 			for (let i = 0; i < 14; i++) {
 				const q = p[i], o = was[i];
 				for (let a = 0; a < 3; a++) {
-					const d = (q[a] - o[a]) * FALL.loss;
+					const d = (q[a] - o[a]) * FALL$1.loss;
 					o[a] = q[a];
 					q[a] += d;
 				}
@@ -35663,8 +35673,8 @@ var FogCityDriveCore = (function(exports) {
 		}
 		for (let i = 0; i < 14; i++) fastest = Math.max(fastest, len$1(sub$1(p[i], was[i])) / dt);
 		fall.t += 1 / 60;
-		fall.rest = fastest < FALL.still * 3 && speedOf$1(fall) < FALL.still ? fall.rest + 1 / 60 : 0;
-		fall.done = fall.rest > FALL.restFor || fall.t > FALL.most;
+		fall.rest = fastest < FALL$1.still * 3 && speedOf$1(fall) < FALL$1.still ? fall.rest + 1 / 60 : 0;
+		fall.done = fall.rest > FALL$1.restFor || fall.t > FALL$1.most;
 		return fall;
 	}
 	/** How fast the middle of the body moves (m/s). */
@@ -35690,8 +35700,8 @@ var FogCityDriveCore = (function(exports) {
 			const vx = q[0] - o[0], vz = q[2] - o[2];
 			q[0] = o[0];
 			q[2] = o[2];
-			o[0] = q[0] + vx * FALL.bounce;
-			o[2] = q[2] + vz * FALL.bounce;
+			o[0] = q[0] + vx * FALL$1.bounce;
+			o[2] = q[2] + vz * FALL$1.bounce;
 		}
 		for (const t of env.things) {
 			const room = thick + (t.person ? .5 : 0), gap = gapTo(t, q[0], q[2]);
@@ -35709,15 +35719,15 @@ var FogCityDriveCore = (function(exports) {
 			const push = Math.min(room - gap, .03), into = Math.min(0, ((q[0] - o[0]) * nx + (q[2] - o[2]) * nz) / n);
 			q[0] += nx / n * push;
 			q[2] += nz / n * push;
-			o[0] += nx / n * (push + into * (1 + FALL.bounce));
-			o[2] += nz / n * (push + into * (1 + FALL.bounce));
+			o[0] += nx / n * (push + into * (1 + FALL$1.bounce));
+			o[2] += nz / n * (push + into * (1 + FALL$1.bounce));
 		}
 		const h = env.height(q[0], q[2], q[1]) + thick;
 		if (q[1] < h) floor$1(fall, q, o, h, dt);
 	}
 	function floor$1(fall, q, o, h, dt) {
 		const vx = q[0] - o[0], vz = q[2] - o[2], down = (o[1] - q[1]) / dt, slip = Math.hypot(vx, vz);
-		const press = Math.max(h - q[1], G$2 * dt * dt), keep = slip > 1e-7 ? Math.max(0, 1 - FALL.rub * press / slip) : 0;
+		const press = Math.max(h - q[1], G$2 * dt * dt), keep = slip > 1e-7 ? Math.max(0, 1 - FALL$1.rub * press / slip) : 0;
 		if (down > 1.5) {
 			fall.hits++;
 			fall.thud = Math.max(fall.thud, down);
@@ -35725,7 +35735,7 @@ var FogCityDriveCore = (function(exports) {
 		q[1] = h;
 		o[0] = q[0] - vx * keep;
 		o[2] = q[2] - vz * keep;
-		o[1] = q[1] - Math.max(0, down) * dt * FALL.bounce;
+		o[1] = q[1] - Math.max(0, down) * dt * FALL$1.bounce;
 	}
 	//#endregion
 	//#region waterfront/promenade/fall-moves.mjs
@@ -37018,7 +37028,7 @@ var FogCityDriveCore = (function(exports) {
 		return {
 			height: (x, z) => {
 				const c = at(x, z);
-				return c.solid ? y0 : c.y;
+				return c.solid ? c.y > y0 ? c.y : y0 : c.y;
 			},
 			wall: (x, z) => at(x, z).solid
 		};
@@ -37684,10 +37694,16 @@ var FogCityDriveCore = (function(exports) {
 	/** The height of the ground a person stands on, and what stops a body there. */
 	/** The floor a knocked-over body of base height `base` lies on at (x, z): on a carriageway, the asphalt. */
 	function fallFloor(state, x, z, base = 0) {
-		return state.surface(x, z, base < ROAD_TOP && state.onRoad?.(x, z) ? ROAD_TOP : base);
+		return onStone(state, x, z, state.surface(x, z, base < ROAD_TOP && state.onRoad?.(x, z) ? ROAD_TOP : base));
+	}
+	/** `floor`, or the side streets' sidewalk over it where there is one (state.stoneTop: curbs.stream's stone and the paving
+	* behind it; surface knows only the waterfront's curbs, so a body thrown onto a side-street sidewalk lay in it, #894). */
+	function onStone(state, x, z, floor) {
+		const top = state.stoneTop?.(x, z);
+		return top != null && top > floor ? top : floor;
 	}
 	function groundOf(state, w) {
-		const own = w.y !== void 0 ? w.y - state.surface(w.x, w.z, w.base ?? 0) : 0, lift = Math.abs(own) < .6 ? own : 0, at = w.fall ?? {};
+		const own = w.y !== void 0 ? w.y - onStone(state, w.x, w.z, state.surface(w.x, w.z, w.base ?? 0)) : 0, lift = Math.abs(own) < .6 ? own : 0, at = w.fall ?? {};
 		if (at.y0 === void 0) {
 			at.y0 = w.y ?? state.surface(w.x, w.z, w.base ?? 0);
 			at.lift = lift;
@@ -40197,7 +40213,7 @@ var FogCityDriveCore = (function(exports) {
 	function resetIn(suspension) {
 		const t = suspension?.tumble;
 		if (!t || !t.flipped || !t.settled || t.righting) return null;
-		if (t.putBack) return Math.max(0, Math.min(TUMBLE$1.resetAfter - t.still, TUMBLE$1.most - t.t));
+		if (t.putBack) return Math.max(0, Math.min(TUMBLE$1.resetAfter - t.still, TUMBLE$1.standsMost - (t.stands ?? 0), TUMBLE$1.most - t.t));
 		return t.t >= TUMBLE$1.most - TUMBLE$1.resetAfter ? Math.max(0, TUMBLE$1.most - t.t) : null;
 	}
 	//#endregion
@@ -70634,8 +70650,8 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/highway/index.mjs
 	var lines = LINES$2;
 	var cells = null;
-	var CELL$4 = 20;
-	var EDGE = .6;
+	var CELL$6 = 20;
+	var EDGE$1 = .6;
 	/** Pieces between two stations. */
 	function pieces() {
 		const out = [];
@@ -70665,14 +70681,14 @@ var FogCityDriveCore = (function(exports) {
 			cells = /* @__PURE__ */ new Map();
 			for (const p of pieces()) {
 				const w = Math.max(p.left, p.right) + 1, x1 = p.x + p.dx * p.l, z1 = p.z + p.dz * p.l;
-				for (let cx = Math.floor((Math.min(p.x, x1) - w) / CELL$4); cx <= Math.floor((Math.max(p.x, x1) + w) / CELL$4); cx++) for (let cz = Math.floor((Math.min(p.z, z1) - w) / CELL$4); cz <= Math.floor((Math.max(p.z, z1) + w) / CELL$4); cz++) {
+				for (let cx = Math.floor((Math.min(p.x, x1) - w) / CELL$6); cx <= Math.floor((Math.max(p.x, x1) + w) / CELL$6); cx++) for (let cz = Math.floor((Math.min(p.z, z1) - w) / CELL$6); cz <= Math.floor((Math.max(p.z, z1) + w) / CELL$6); cz++) {
 					let list = cells.get(key$3(cx, cz));
 					if (!list) cells.set(key$3(cx, cz), list = []);
 					list.push(p);
 				}
 			}
 		}
-		return cells.get(key$3(Math.floor(x / CELL$4), Math.floor(z / CELL$4)));
+		return cells.get(key$3(Math.floor(x / CELL$6), Math.floor(z / CELL$6)));
 	}
 	/** How far above its feet a body can step up, as on a roof (src/sim/world.ts ROOF_STEP_M). */
 	var STEP_UP = .5;
@@ -70690,7 +70706,7 @@ var FogCityDriveCore = (function(exports) {
 			const px = x - p.x, pz = z - p.z, s = px * p.dx + pz * p.dz;
 			if (s < -.6 || s > p.l + .6) continue;
 			const side = pz * p.dx - px * p.dz;
-			if (side < -p.left - EDGE || side > p.right + EDGE) continue;
+			if (side < -p.left - EDGE$1 || side > p.right + EDGE$1) continue;
 			const y = p.y + p.rise * s;
 			if (y > road) road = y;
 			if (y <= reach) {
@@ -72218,6 +72234,8 @@ var FogCityDriveCore = (function(exports) {
 			toWorld: (mx, mz) => [o.x + mx * c + mz * s, o.z - mx * s + mz * c]
 		};
 	}
+	/** How far behind a strip its paving runs down to the ground where no wall stands near, meters. */
+	var BANK_M = .9;
 	var FORECOURT = Object.freeze({
 		/** The route edge whose east (plaza-side) strips front the building. */
 		edge: "c12553201",
@@ -72458,6 +72476,143 @@ var FogCityDriveCore = (function(exports) {
 			tireHeight
 		};
 	}
+	var PROBE_M = .25;
+	/** With no wall behind it the paving follows no hillside: it stays level under a bank that rises, and where the ground falls faster than this it keeps the short ramp. */
+	var FALL = .35;
+	var CELL$5 = 8;
+	/** The back of one end of a strip: { m: its run, y: the height of its far edge, wall }. `open(x, z)`: free of streets and parks. `path(x, z, nx, nz)`: { m, y } of the bike path's edge behind it, or null (marina-trail/edge.mjs). */
+	function backOf(world, p, open = () => false, path = () => null) {
+		const l = Math.hypot(p.nx, p.nz) || 1, nx = p.nx / l, nz = p.nz / l, x = p.x + p.nx * p.width, z = p.z + p.nz * p.width;
+		let m = BANK_M, wall = false;
+		for (let d = PROBE_M; d <= 6; d += PROBE_M) if (circleBlocked(world, x + nx * d, z + nz * d, .05)) {
+			m = d;
+			wall = true;
+			break;
+		}
+		const edge = path(x, z, nx, nz);
+		if (edge && !(wall && m < edge.m)) return {
+			m: edge.m + .04,
+			y: edge.y - .02,
+			wall: false
+		};
+		if (!wall && p.width !== 6.25 && open(x + nx * 2, z + nz * 2)) m = 2;
+		const top = p.outerY + CURB_HEIGHT, ground = (d) => meshGroundHeight(world, x + nx * d, z + nz * d);
+		if (wall) return {
+			m,
+			y: ground(m),
+			wall
+		};
+		if (m > .9 && top - ground(m) > FALL * m) m = BANK_M;
+		return {
+			m,
+			y: Math.min(top, ground(m) - .01),
+			wall
+		};
+	}
+	/** Backs for drawn segments. `add(segments)` returns a handle for `remove`; `height(x, z)` is the paving there or null. */
+	function createSidewalkBacks(world, open, path) {
+		const cells = /* @__PURE__ */ new Map(), key = (i, j) => i + "," + j;
+		let count = 0;
+		function add(segments) {
+			const ends = /* @__PURE__ */ new Map(), handle = {
+				keys: /* @__PURE__ */ new Set(),
+				items: /* @__PURE__ */ new Set()
+			};
+			const at = (p) => {
+				const k = p.x + "," + p.z + "," + p.nx;
+				if (!ends.has(k)) ends.set(k, backOf(world, p, open, path));
+				return ends.get(k);
+			};
+			return {
+				backs: segments.map((seg) => {
+					const a = at(seg.a), b = at(seg.b), item = {
+						seg,
+						a,
+						b
+					};
+					const reach = Math.max(a.m, b.m) + seg.width, box = [seg.a, seg.b].flatMap((p) => [[p.x, p.z], [p.x + p.nx * reach, p.z + p.nz * reach]]);
+					const xs = box.map((p) => p[0]), zs = box.map((p) => p[1]);
+					for (let i = Math.floor(Math.min(...xs) / CELL$5); i <= Math.floor(Math.max(...xs) / CELL$5); i++) for (let j = Math.floor(Math.min(...zs) / CELL$5); j <= Math.floor(Math.max(...zs) / CELL$5); j++) {
+						const k = key(i, j), bin = cells.get(k);
+						if (bin) bin.push(item);
+						else cells.set(k, [item]);
+						handle.keys.add(k);
+					}
+					handle.items.add(item);
+					count++;
+					return item;
+				}),
+				handle
+			};
+		}
+		function remove(handle) {
+			for (const k of handle.keys) {
+				const rest = cells.get(k)?.filter((item) => !handle.items.has(item));
+				if (rest?.length) cells.set(k, rest);
+				else cells.delete(k);
+			}
+			count -= handle.items.size;
+		}
+		/** The highest drawn paving over a point: { y, seg, out: meters from the curb line, end: where the paving ends }, or null. */
+		function paving(x, z) {
+			let best = null;
+			for (const { seg, a, b } of cells.get(key(Math.floor(x / CELL$5), Math.floor(z / CELL$5))) ?? []) {
+				if (seg.drop) continue;
+				const t = ((x - seg.a.x) * seg.dx + (z - seg.a.z) * seg.dz) / (seg.len * seg.len);
+				if (t < 0 || t > 1) continue;
+				const mix = (p, q) => p + (q - p) * t, nx = mix(seg.a.nx, seg.b.nx), nz = mix(seg.a.nz, seg.b.nz);
+				const out = (x - seg.a.x - seg.dx * t) * nx + (z - seg.a.z - seg.dz * t) * nz, m = mix(a.m, b.m), end = seg.width + m;
+				if (out < 0 || out > end) continue;
+				const top = mix(seg.a.outerY, seg.b.outerY) + CURB_HEIGHT;
+				const y = out < seg.width ? mix(seg.a.y, seg.b.y) + CURB_HEIGHT + (top - mix(seg.a.y, seg.b.y) - CURB_HEIGHT) * out / seg.width : top + (mix(a.y, b.y) - top) * (out - seg.width) / m;
+				if (best === null || y > best.y) best = {
+					y,
+					seg,
+					out,
+					end
+				};
+			}
+			return best;
+		}
+		/** The paving behind the strip, for shoes (the strip itself has its own contact). */
+		function height(x, z) {
+			let best = null;
+			for (const { seg, a, b } of cells.get(key(Math.floor(x / CELL$5), Math.floor(z / CELL$5))) ?? []) {
+				if (seg.drop) continue;
+				const t = ((x - seg.a.x) * seg.dx + (z - seg.a.z) * seg.dz) / (seg.len * seg.len);
+				if (t < 0 || t > 1) continue;
+				const nx = seg.a.nx + (seg.b.nx - seg.a.nx) * t, nz = seg.a.nz + (seg.b.nz - seg.a.nz) * t;
+				const out = (x - seg.a.x - seg.dx * t) * nx + (z - seg.a.z - seg.dz * t) * nz - seg.width, m = a.m + (b.m - a.m) * t;
+				if (out < 0 || out > m) continue;
+				const top = seg.a.outerY + (seg.b.outerY - seg.a.outerY) * t + CURB_HEIGHT, y = top + (a.y + (b.y - a.y) * t - top) * out / m;
+				if (best === null || y > best) best = y;
+			}
+			return best;
+		}
+		return {
+			add,
+			remove,
+			height,
+			paving,
+			get count() {
+				return count;
+			}
+		};
+	}
+	/** open(x, z) for createSidewalkBacks: no roadway within a meter of the point, and not `kept` (a park that dresses its own edge). */
+	function openGround(roads, kept = () => false) {
+		const reach = Float64Array.from(roads.edges, (e) => (e.widthM ?? 10) / 2 + 1);
+		const { grid, pieces: { edge, ax, az, bx, bz } } = streetGrid(roads.edges, 32, (e, i) => reach[i]);
+		return (x, z) => {
+			if (kept(x, z)) return false;
+			for (let s = squareAt(grid, x, z), n = grid.starts[s]; n < grid.starts[s + 1]; n++) {
+				const k = grid.items[n], dx = bx[k] - ax[k], dz = bz[k] - az[k], r = reach[edge[k]];
+				const t = Math.max(0, Math.min(1, ((x - ax[k]) * dx + (z - az[k]) * dz) / (dx * dx + dz * dz || 1)));
+				if ((x - ax[k] - dx * t) ** 2 + (z - az[k] - dz * t) ** 2 < r * r) return false;
+			}
+			return true;
+		};
+	}
 	/** Streaming defaults (metres, counts). Every cap is deterministic except maxUpdateMs. */
 	var NEIGHBORHOOD_DEFAULTS = Object.freeze({
 		/** Chunks this close to the cab load at once, outside every budget: contact is always ready here. */
@@ -72614,11 +72769,11 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return false;
 	}
-	var outline$2 = [];
+	var outline$3 = [];
 	/** Lays the corners of junction patch i into rings.x and rings.z, when they are not there already. */
 	function layRing(rings, i) {
 		if (rings.last === i) return;
-		const row = rings.row[i], ring = ringOf(row, outline$2), n = ring.length >> 1;
+		const row = rings.row[i], ring = ringOf(row, outline$3), n = ring.length >> 1;
 		rings.x.length = rings.z.length = n;
 		for (let k = 0; k < n; k++) {
 			rings.x[k] = ring[k * 2] + row.x;
@@ -73375,7 +73530,7 @@ var FogCityDriveCore = (function(exports) {
 	var BYTES_PER_SEGMENT = 1050;
 	//#endregion
 	//#region waterfront/presidio/old-mason-parking.mjs
-	var outline$1 = [
+	var outline$2 = [
 		[
 			-1793,
 			-5519,
@@ -73417,7 +73572,7 @@ var FogCityDriveCore = (function(exports) {
 			-5464.5
 		]
 	];
-	var LOT_NORTH_V = outline$1[0][0];
+	var LOT_NORTH_V = outline$2[0][0];
 	var westDrive = Object.freeze({
 		u: -5516,
 		half: 3.5,
@@ -73538,7 +73693,7 @@ var FogCityDriveCore = (function(exports) {
 		]
 	];
 	function oldMasonParking(fromUV) {
-		const boundary = outline$1.map(([v, west]) => fromUV(west, v)).concat(outline$1.map(([v, , east]) => fromUV(east, v)).reverse());
+		const boundary = outline$2.map(([v, west]) => fromUV(west, v)).concat(outline$2.map(([v, , east]) => fromUV(east, v)).reverse());
 		const stripes = [], stalls = [];
 		for (const [row, [head, depth, lean, runs]] of rows.entries()) {
 			const pitch = lean ? 3.15 : 2.72;
@@ -74204,10 +74359,10 @@ var FogCityDriveCore = (function(exports) {
 			areas
 		}));
 	}
-	var CELL$3 = 8;
-	var cellKey$2 = (x, z) => Math.floor(x / CELL$3) + "," + Math.floor(z / CELL$3);
+	var CELL$4 = 8;
+	var cellKey$2 = (x, z) => Math.floor(x / CELL$4) + "," + Math.floor(z / CELL$4);
 	function gridInsert(grid, box, item) {
-		for (let cx = Math.floor(box[0] / CELL$3); cx <= Math.floor(box[2] / CELL$3); cx++) for (let cz = Math.floor(box[1] / CELL$3); cz <= Math.floor(box[3] / CELL$3); cz++) {
+		for (let cx = Math.floor(box[0] / CELL$4); cx <= Math.floor(box[2] / CELL$4); cx++) for (let cz = Math.floor(box[1] / CELL$4); cz <= Math.floor(box[3] / CELL$4); cz++) {
 			const k = cx + "," + cz;
 			if (!grid.has(k)) grid.set(k, []);
 			grid.get(k).push(item);
@@ -74635,7 +74790,7 @@ var FogCityDriveCore = (function(exports) {
 				r: o.r,
 				person: false
 			});
-			for (let ix = Math.floor((car.x - reach) / CELL$3); ix <= Math.floor((car.x + reach) / CELL$3); ix++) for (let iz = Math.floor((car.z - reach) / CELL$3); iz <= Math.floor((car.z + reach) / CELL$3); iz++) for (const o of campusBins.get(ix + "," + iz) ?? []) if (Math.abs(o.x - car.x) < reach && Math.abs(o.z - car.z) < reach) out.push(o);
+			for (let ix = Math.floor((car.x - reach) / CELL$4); ix <= Math.floor((car.x + reach) / CELL$4); ix++) for (let iz = Math.floor((car.z - reach) / CELL$4); iz <= Math.floor((car.z + reach) / CELL$4); iz++) for (const o of campusBins.get(ix + "," + iz) ?? []) if (Math.abs(o.x - car.x) < reach && Math.abs(o.z - car.z) < reach) out.push(o);
 			return out;
 		}
 		/** Parked cars for createParked's list: same record shape, deterministic. */
@@ -74775,6 +74930,9725 @@ var FogCityDriveCore = (function(exports) {
 			route,
 			markings: sideCurbMarkings(slice)
 		});
+	}
+	var walks_default = {
+		source: "OpenStreetMap contributors, ODbL 1.0 (BBBike SanFrancisco extract, 2026-11-26); drives: public/tiles/sf/roads.json",
+		outline: [
+			[-10286.4, 2984.7],
+			[-10280.7, 3016.2],
+			[-10282.7, 3031.6],
+			[-10278, 3057.1],
+			[-10273.3, 3083.6],
+			[-10270.2, 3105.2],
+			[-10267, 3130.5],
+			[-10264.7, 3157.3],
+			[-10262.3, 3188.6],
+			[-10260.6, 3212.8],
+			[-10260, 3229.6],
+			[-10260, 3244.6],
+			[-10259.8, 3263.1],
+			[-10259.8, 3277],
+			[-10260.1, 3293.2],
+			[-10260.2, 3307.4],
+			[-10260.6, 3321.4],
+			[-10261.1, 3336.7],
+			[-10265.9, 3408.1],
+			[-10266.5, 3418.9],
+			[-10267, 3429.4],
+			[-10267, 3442.6],
+			[-10266.9, 3454.1],
+			[-10266, 3476.2],
+			[-10263.3, 3479.3],
+			[-10212.9, 3476.1],
+			[-10180.2, 3480.1],
+			[-10178.4, 3480.2],
+			[-10143.9, 3480.5],
+			[-6314.6, 3267.2],
+			[-6231.8, 3261.5],
+			[-6212.9, 3260.3],
+			[-6126.1, 3255.4],
+			[-6034.5, 3251.3],
+			[-5896.4, 3243.7],
+			[-5808.9, 3237.3],
+			[-5801.7, 3236.8],
+			[-5714.4, 3232],
+			[-5661.6, 3252.2],
+			[-5657.1, 3253],
+			[-5642.2, 3261.6],
+			[-5632.5, 3267],
+			[-5623.7, 3270.3],
+			[-5615.1, 3273.1],
+			[-5604.4, 3275.4],
+			[-5592.7, 3277.2],
+			[-5581.2, 3277.7],
+			[-5571.9, 3277.4],
+			[-5562.3, 3276.4],
+			[-5553.2, 3275.3],
+			[-5546.6, 3274.3],
+			[-5310.5, 3235.4],
+			[-5314.4, 3210.6],
+			[-5264.8, 3206.6],
+			[-5238.8, 3204.5],
+			[-5238.8, 3203.4],
+			[-5238.9, 3201.1],
+			[-5251.7, 3121.5],
+			[-5261.2, 3060],
+			[-5271.4, 3004.2],
+			[-5273.6, 2988.7],
+			[-5273.8, 2983.7],
+			[-5285.8, 2908],
+			[-5282.5, 2907.5],
+			[-5310.7, 2729.9],
+			[-5317.1, 2692.6],
+			[-5324.2, 2657.2],
+			[-5325.8, 2653.5],
+			[-5328.2, 2634.8],
+			[-5329.3, 2626.3],
+			[-5329.1, 2620.2],
+			[-5337.9, 2562.6],
+			[-5340.9, 2543.5],
+			[-5376.6, 2320.7],
+			[-5377.3, 2316.5],
+			[-5382, 2314],
+			[-5384.3, 2314.2],
+			[-5390.4, 2315.3],
+			[-5416.1, 2320.6],
+			[-5681.6, 2362.4],
+			[-5948.2, 2402],
+			[-6068.5, 2421.8],
+			[-6133.2, 2431.6],
+			[-6305, 2459],
+			[-6375.7, 2463.3],
+			[-7958.7, 2554.3],
+			[-7966, 2554.7],
+			[-7976, 2555.3],
+			[-7985.4, 2555.8],
+			[-8993.8, 2614.1],
+			[-10197.4, 2683.1],
+			[-10289.4, 2688.3],
+			[-10296.9, 2689],
+			[-10319.6, 2691.8],
+			[-10315.4, 2727.4],
+			[-10315.5, 2731.8],
+			[-10318.4, 2739.7],
+			[-10315.5, 2768.3],
+			[-10314.1, 2796.7],
+			[-10303.7, 2893.4],
+			[-10301.7, 2911.5],
+			[-10299.3, 2929.6],
+			[-10296.2, 2948.8],
+			[-10292.4, 2970.7],
+			[-10286.4, 2984.7]
+		],
+		walkSides: [
+			-7565,
+			2848,
+			-7569,
+			2847,
+			-7573,
+			2845,
+			-7575,
+			2845,
+			-7669,
+			2877,
+			-7579,
+			2832,
+			-7673,
+			2865,
+			-7402,
+			2584,
+			-7003,
+			2578,
+			-6999,
+			2578,
+			-6995,
+			2578,
+			-6991,
+			2579,
+			-6987,
+			2579,
+			-6983,
+			2580,
+			-6979,
+			2580,
+			-6975,
+			2581,
+			-6971,
+			2581,
+			-6967,
+			2582,
+			-6963,
+			2582,
+			-6959,
+			2583,
+			-6955,
+			2583,
+			-6950,
+			2583,
+			-6946,
+			2584,
+			-6942,
+			2584,
+			-6938,
+			2584,
+			-6934,
+			2584,
+			-6930,
+			2583,
+			-6926,
+			2582,
+			-6922,
+			2581,
+			-6918,
+			2580,
+			-6914,
+			2578,
+			-6910,
+			2577,
+			-6907,
+			2576,
+			-6899,
+			2572,
+			-6896,
+			2569,
+			-6892,
+			2567,
+			-6889,
+			2564,
+			-6886,
+			2562,
+			-6884,
+			2559,
+			-6881,
+			2556,
+			-6879,
+			2553,
+			-6876,
+			2550,
+			-6873,
+			2547,
+			-6870,
+			2542,
+			-6869,
+			2539,
+			-6862,
+			2519,
+			-6861,
+			2515,
+			-6860,
+			2511,
+			-5737,
+			3121,
+			-5742,
+			3118,
+			-5746,
+			3117,
+			-5749,
+			3115,
+			-5753,
+			3114,
+			-5758,
+			3112,
+			-5762,
+			3112,
+			-5766,
+			3111,
+			-5770,
+			3110,
+			-5774,
+			3109,
+			-5778,
+			3108,
+			-5781,
+			3107,
+			-5785,
+			3107,
+			-5789,
+			3106,
+			-5793,
+			3105,
+			-5797,
+			3104,
+			-5801,
+			3103,
+			-5805,
+			3102,
+			-5809,
+			3102,
+			-5813,
+			3101,
+			-5817,
+			3100,
+			-5821,
+			3099,
+			-5827,
+			3098,
+			-5831,
+			3098,
+			-5835,
+			3098,
+			-5839,
+			3098,
+			-5843,
+			3098,
+			-5847,
+			3098,
+			-5851,
+			3098,
+			-5855,
+			3099,
+			-5859,
+			3100,
+			-5863,
+			3100,
+			-5867,
+			3101,
+			-5871,
+			3102,
+			-6035,
+			3183,
+			-6214,
+			3229,
+			-6218,
+			3231,
+			-6222,
+			3232,
+			-5905,
+			3110,
+			-5908,
+			3113,
+			-5918,
+			3121,
+			-5921,
+			3123,
+			-5924,
+			3125,
+			-5928,
+			3127,
+			-5931,
+			3129,
+			-5934,
+			3132,
+			-5938,
+			3134,
+			-5941,
+			3136,
+			-5944,
+			3138,
+			-5948,
+			3140,
+			-5951,
+			3143,
+			-5954,
+			3145,
+			-5958,
+			3147,
+			-5961,
+			3149,
+			-5964,
+			3151,
+			-5968,
+			3154,
+			-5971,
+			3156,
+			-5974,
+			3157,
+			-5977,
+			3159,
+			-5981,
+			3161,
+			-5984,
+			3163,
+			-5988,
+			3165,
+			-5992,
+			3166,
+			-5995,
+			3168,
+			-5999,
+			3170,
+			-6002,
+			3172,
+			-6003,
+			3172,
+			-6007,
+			3172,
+			-6011,
+			3172,
+			-6013,
+			3172,
+			-6017,
+			3172,
+			-6021,
+			3171,
+			-6025,
+			3171,
+			-6029,
+			3170,
+			-6033,
+			3170,
+			-6037,
+			3169,
+			-6041,
+			3169,
+			-6045,
+			3168,
+			-6049,
+			3168,
+			-6053,
+			3167,
+			-6056,
+			3167,
+			-6060,
+			3167,
+			-6064,
+			3167,
+			-6068,
+			3167,
+			-6072,
+			3167,
+			-6076,
+			3168,
+			-6080,
+			3168,
+			-6084,
+			3169,
+			-6088,
+			3170,
+			-6092,
+			3171,
+			-6096,
+			3171,
+			-6100,
+			3172,
+			-6103,
+			3173,
+			-6107,
+			3174,
+			-6110,
+			3176,
+			-6114,
+			3177,
+			-6118,
+			3179,
+			-6122,
+			3180,
+			-6125,
+			3182,
+			-6129,
+			3183,
+			-6133,
+			3184,
+			-6137,
+			3186,
+			-6140,
+			3187,
+			-6144,
+			3189,
+			-6148,
+			3190,
+			-6152,
+			3191,
+			-6155,
+			3193,
+			-6159,
+			3194,
+			-6163,
+			3196,
+			-6167,
+			3197,
+			-6170,
+			3199,
+			-6174,
+			3200,
+			-6178,
+			3201,
+			-6182,
+			3203,
+			-6185,
+			3204,
+			-6189,
+			3206,
+			-6193,
+			3207,
+			-6197,
+			3208,
+			-6200,
+			3210,
+			-6204,
+			3211,
+			-6208,
+			3213,
+			-6211,
+			3214,
+			-6215,
+			3215,
+			-6219,
+			3217,
+			-6223,
+			3218,
+			-6226,
+			3220,
+			-6233,
+			3236,
+			-6395,
+			3239,
+			-6229,
+			3221,
+			-6233,
+			3222,
+			-6237,
+			3223,
+			-6241,
+			3224,
+			-6245,
+			3225,
+			-6249,
+			3227,
+			-6252,
+			3228,
+			-6256,
+			3229,
+			-6260,
+			3230,
+			-6264,
+			3231,
+			-6268,
+			3233,
+			-6272,
+			3234,
+			-6275,
+			3235,
+			-6279,
+			3236,
+			-6283,
+			3237,
+			-6287,
+			3238,
+			-6291,
+			3240,
+			-6294,
+			3241,
+			-6298,
+			3242,
+			-6300,
+			3242,
+			-6304,
+			3243,
+			-6308,
+			3243,
+			-6313,
+			3244,
+			-6317,
+			3244,
+			-6321,
+			3244,
+			-6325,
+			3244,
+			-6329,
+			3245,
+			-6333,
+			3245,
+			-6334,
+			3244,
+			-6338,
+			3244,
+			-6341,
+			3243,
+			-6345,
+			3242,
+			-6349,
+			3241,
+			-6353,
+			3241,
+			-6357,
+			3240,
+			-6361,
+			3239,
+			-6364,
+			3239,
+			-6367,
+			3237,
+			-6371,
+			3236,
+			-6375,
+			3234,
+			-6379,
+			3233,
+			-6382,
+			3232,
+			-6383,
+			3231,
+			-6386,
+			3229,
+			-6389,
+			3226,
+			-6392,
+			3224,
+			-6396,
+			3221,
+			-6399,
+			3218,
+			-6418,
+			3161,
+			-6419,
+			3157,
+			-6452,
+			3063,
+			-6399,
+			3219,
+			-6399,
+			3215,
+			-6399,
+			3211,
+			-6400,
+			3207,
+			-6400,
+			3203,
+			-6400,
+			3199,
+			-6400,
+			3195,
+			-6401,
+			3192,
+			-6401,
+			3188,
+			-6402,
+			3184,
+			-6402,
+			3180,
+			-6403,
+			3176,
+			-6403,
+			3172,
+			-6403,
+			3169,
+			-6404,
+			3163,
+			-6405,
+			3159,
+			-6405,
+			3155,
+			-6406,
+			3151,
+			-6406,
+			3147,
+			-6407,
+			3143,
+			-6408,
+			3139,
+			-6408,
+			3135,
+			-6409,
+			3131,
+			-6409,
+			3127,
+			-6410,
+			3123,
+			-6410,
+			3119,
+			-6411,
+			3115,
+			-6412,
+			3112,
+			-6412,
+			3108,
+			-6413,
+			3104,
+			-6414,
+			3100,
+			-6415,
+			3097,
+			-6416,
+			3093,
+			-6417,
+			3089,
+			-6418,
+			3085,
+			-6420,
+			3082,
+			-6421,
+			3079,
+			-6423,
+			3075,
+			-6425,
+			3071,
+			-6427,
+			3068,
+			-6429,
+			3064,
+			-6434,
+			3059,
+			-6437,
+			3057,
+			-6440,
+			3054,
+			-6444,
+			3052,
+			-6465,
+			3053,
+			-6468,
+			3050,
+			-6517,
+			3015,
+			-6521,
+			3012,
+			-6460,
+			3040,
+			-6464,
+			3037,
+			-6467,
+			3035,
+			-6470,
+			3032,
+			-6473,
+			3030,
+			-6476,
+			3028,
+			-6480,
+			3025,
+			-6484,
+			3022,
+			-6487,
+			3020,
+			-6490,
+			3018,
+			-6493,
+			3015,
+			-6497,
+			3013,
+			-6500,
+			3011,
+			-6503,
+			3008,
+			-6506,
+			3006,
+			-6510,
+			3004,
+			-6513,
+			3001,
+			-6516,
+			2999,
+			-6519,
+			2997,
+			-6523,
+			2994,
+			-6526,
+			2992,
+			-6529,
+			2990,
+			-6532,
+			2987,
+			-6536,
+			2985,
+			-6539,
+			2983,
+			-6542,
+			2980,
+			-6545,
+			2978,
+			-6549,
+			2976,
+			-6552,
+			2973,
+			-6555,
+			2971,
+			-6558,
+			2969,
+			-6562,
+			2966,
+			-6565,
+			2964,
+			-6576,
+			2957,
+			-6579,
+			2955,
+			-6583,
+			2954,
+			-6586,
+			2952,
+			-6590,
+			2950,
+			-6593,
+			2948,
+			-6597,
+			2946,
+			-6600,
+			2944,
+			-6604,
+			2942,
+			-6608,
+			2940,
+			-6611,
+			2939,
+			-6615,
+			2937,
+			-6619,
+			2935,
+			-6622,
+			2934,
+			-6626,
+			2932,
+			-6630,
+			2930,
+			-6633,
+			2929,
+			-6637,
+			2927,
+			-6641,
+			2926,
+			-6644,
+			2924,
+			-6648,
+			2923,
+			-6652,
+			2923,
+			-6656,
+			2922,
+			-6660,
+			2921,
+			-6664,
+			2920,
+			-6668,
+			2919,
+			-6672,
+			2918,
+			-6676,
+			2917,
+			-6679,
+			2916,
+			-6683,
+			2915,
+			-6687,
+			2914,
+			-6691,
+			2913,
+			-6695,
+			2912,
+			-6713,
+			2924,
+			-6748,
+			2923,
+			-6842,
+			2935,
+			-6846,
+			2937,
+			-6849,
+			2938,
+			-6853,
+			2939,
+			-6856,
+			2941,
+			-6860,
+			2943,
+			-6863,
+			2945,
+			-6867,
+			2947,
+			-6870,
+			2949,
+			-6874,
+			2951,
+			-6877,
+			2953,
+			-6878,
+			2954,
+			-6881,
+			2956,
+			-6885,
+			2959,
+			-6888,
+			2962,
+			-6891,
+			2964,
+			-6894,
+			2967,
+			-6897,
+			2969,
+			-6898,
+			2971,
+			-6901,
+			2974,
+			-6903,
+			2977,
+			-6906,
+			2980,
+			-6908,
+			2983,
+			-6911,
+			2986,
+			-6913,
+			2989,
+			-6915,
+			2993,
+			-6916,
+			2996,
+			-6918,
+			3e3,
+			-6920,
+			3004,
+			-6921,
+			3006,
+			-6922,
+			3010,
+			-6923,
+			3014,
+			-6925,
+			3018,
+			-6926,
+			3022,
+			-6927,
+			3025,
+			-6928,
+			3029,
+			-6928,
+			3030,
+			-6929,
+			3034,
+			-6930,
+			3038,
+			-6930,
+			3042,
+			-6931,
+			3046,
+			-6931,
+			3048,
+			-6932,
+			3052,
+			-6932,
+			3056,
+			-6933,
+			3060,
+			-6933,
+			3064,
+			-6934,
+			3068,
+			-6935,
+			3072,
+			-6936,
+			3076,
+			-6937,
+			3080,
+			-6938,
+			3084,
+			-6939,
+			3088,
+			-6940,
+			3092,
+			-6943,
+			3098,
+			-6944,
+			3101,
+			-6946,
+			3105,
+			-6701,
+			2911,
+			-6709,
+			2911,
+			-6713,
+			2911,
+			-6717,
+			2911,
+			-6721,
+			2910,
+			-6725,
+			2910,
+			-6729,
+			2910,
+			-6733,
+			2910,
+			-6737,
+			2910,
+			-6741,
+			2910,
+			-6745,
+			2910,
+			-6749,
+			2910,
+			-6753,
+			2910,
+			-6757,
+			2910,
+			-6761,
+			2910,
+			-6765,
+			2910,
+			-6769,
+			2910,
+			-6773,
+			2910,
+			-6776,
+			2911,
+			-6780,
+			2911,
+			-6784,
+			2911,
+			-6788,
+			2912,
+			-6792,
+			2912,
+			-6796,
+			2912,
+			-6799,
+			2913,
+			-6805,
+			2913,
+			-6809,
+			2914,
+			-6813,
+			2915,
+			-6816,
+			2915,
+			-6820,
+			2916,
+			-6824,
+			2917,
+			-6828,
+			2918,
+			-6832,
+			2918,
+			-6839,
+			2920,
+			-6843,
+			2921,
+			-6846,
+			2923,
+			-6850,
+			2924,
+			-6854,
+			2925,
+			-6858,
+			2927,
+			-6863,
+			2929,
+			-6866,
+			2931,
+			-6870,
+			2933,
+			-6873,
+			2935,
+			-6877,
+			2937,
+			-6880,
+			2939,
+			-6884,
+			2941,
+			-6887,
+			2944,
+			-6890,
+			2946,
+			-6893,
+			2949,
+			-6896,
+			2951,
+			-6899,
+			2954,
+			-6902,
+			2956,
+			-6905,
+			2959,
+			-6909,
+			2962,
+			-6911,
+			2965,
+			-6914,
+			2968,
+			-6916,
+			2972,
+			-6919,
+			2975,
+			-6921,
+			2978,
+			-6925,
+			2983,
+			-6927,
+			2987,
+			-6928,
+			2991,
+			-6930,
+			2994,
+			-6932,
+			2998,
+			-6933,
+			3002,
+			-6935,
+			3006,
+			-6936,
+			3010,
+			-6937,
+			3014,
+			-6938,
+			3017,
+			-6940,
+			3021,
+			-6941,
+			3025,
+			-6942,
+			3028,
+			-6942,
+			3032,
+			-6943,
+			3036,
+			-6944,
+			3040,
+			-6944,
+			3044,
+			-6945,
+			3047,
+			-6945,
+			3051,
+			-6945,
+			3054,
+			-6946,
+			3058,
+			-6946,
+			3062,
+			-6947,
+			3066,
+			-6947,
+			3069,
+			-6949,
+			3072,
+			-6950,
+			3076,
+			-6951,
+			3080,
+			-6952,
+			3084,
+			-6953,
+			3088,
+			-6955,
+			3092,
+			-6956,
+			3095,
+			-6948,
+			3108,
+			-6950,
+			3112,
+			-6952,
+			3116,
+			-6954,
+			3120,
+			-6956,
+			3123,
+			-6959,
+			3126,
+			-6961,
+			3129,
+			-6964,
+			3132,
+			-6966,
+			3136,
+			-6971,
+			3141,
+			-6974,
+			3144,
+			-6960,
+			3103,
+			-6962,
+			3106,
+			-6963,
+			3110,
+			-6965,
+			3112,
+			-6967,
+			3115,
+			-6969,
+			3118,
+			-6972,
+			3121,
+			-6974,
+			3124,
+			-6977,
+			3128,
+			-6979,
+			3130,
+			-6982,
+			3133,
+			-6986,
+			3135,
+			-6989,
+			3137,
+			-6992,
+			3140,
+			-6995,
+			3142,
+			-7309,
+			3265,
+			-7313,
+			3266,
+			-7316,
+			3267,
+			-7321,
+			3268,
+			-7325,
+			3268,
+			-7329,
+			3269,
+			-7333,
+			3269,
+			-7014,
+			3152,
+			-7028,
+			3158,
+			-7297,
+			3248,
+			-7300,
+			3249,
+			-7316,
+			3253,
+			-7320,
+			3254,
+			-7342,
+			3257,
+			-7346,
+			3258,
+			-7386,
+			3277,
+			-7400,
+			3279,
+			-7404,
+			3280,
+			-7408,
+			3281,
+			-7412,
+			3282,
+			-7416,
+			3282,
+			-7436,
+			3287,
+			-7428,
+			3271,
+			-7432,
+			3272,
+			-7436,
+			3273,
+			-7440,
+			3274,
+			-7455,
+			3293,
+			-7460,
+			3280,
+			-7464,
+			3280,
+			-7587,
+			3225,
+			-7591,
+			3223,
+			-7712,
+			3183,
+			-7716,
+			3182,
+			-7720,
+			3181,
+			-7724,
+			3181,
+			-7728,
+			3180,
+			-7732,
+			3180,
+			-7736,
+			3180,
+			-7740,
+			3179,
+			-7744,
+			3179,
+			-7748,
+			3179,
+			-7752,
+			3179,
+			-7757,
+			3179,
+			-8398,
+			3329,
+			-7993,
+			3194,
+			-7996,
+			3192,
+			-8e3,
+			3190,
+			-8003,
+			3189,
+			-8007,
+			3187,
+			-8010,
+			3185,
+			-8014,
+			3183,
+			-8017,
+			3181,
+			-8021,
+			3179,
+			-8024,
+			3177,
+			-8027,
+			3175,
+			-8033,
+			3172,
+			-8037,
+			3171,
+			-8041,
+			3170,
+			-8056,
+			3166,
+			-8062,
+			3164,
+			-8066,
+			3164,
+			-8138,
+			3174,
+			-8143,
+			3176,
+			-8341,
+			3299,
+			-8345,
+			3301,
+			-8348,
+			3302,
+			-8352,
+			3303,
+			-8356,
+			3304,
+			-8360,
+			3305,
+			-8364,
+			3306,
+			-8368,
+			3307,
+			-8370,
+			3308,
+			-8374,
+			3309,
+			-8378,
+			3310,
+			-8381,
+			3311,
+			-8393,
+			3314,
+			-8397,
+			3315,
+			-8498,
+			3333,
+			-8541,
+			3335,
+			-8763,
+			3341,
+			-8767,
+			3340,
+			-8678,
+			3335,
+			-8682,
+			3335,
+			-8686,
+			3335,
+			-8690,
+			3334,
+			-8694,
+			3334,
+			-8698,
+			3334,
+			-8703,
+			3333,
+			-8707,
+			3333,
+			-8711,
+			3332,
+			-8715,
+			3332,
+			-8719,
+			3332,
+			-8723,
+			3331,
+			-8727,
+			3331,
+			-8731,
+			3331,
+			-8735,
+			3330,
+			-8739,
+			3330,
+			-8743,
+			3329,
+			-8747,
+			3329,
+			-8750,
+			3329,
+			-8754,
+			3328,
+			-8758,
+			3328,
+			-8762,
+			3328,
+			-8766,
+			3327,
+			-8770,
+			3327,
+			-8774,
+			3326,
+			-8778,
+			3326,
+			-8782,
+			3326,
+			-8786,
+			3325,
+			-8790,
+			3325,
+			-8794,
+			3324,
+			-8798,
+			3324,
+			-8802,
+			3324,
+			-8806,
+			3323,
+			-8810,
+			3323,
+			-8813,
+			3322,
+			-8817,
+			3322,
+			-8821,
+			3322,
+			-8825,
+			3321,
+			-8829,
+			3321,
+			-8833,
+			3320,
+			-8837,
+			3320,
+			-8841,
+			3320,
+			-8844,
+			3319,
+			-8848,
+			3319,
+			-8852,
+			3319,
+			-8856,
+			3319,
+			-8860,
+			3319,
+			-8864,
+			3319,
+			-8868,
+			3319,
+			-8872,
+			3318,
+			-8876,
+			3318,
+			-8880,
+			3318,
+			-8884,
+			3318,
+			-8888,
+			3318,
+			-8892,
+			3318,
+			-8896,
+			3317,
+			-8900,
+			3317,
+			-8904,
+			3317,
+			-8908,
+			3317,
+			-8913,
+			3317,
+			-8917,
+			3317,
+			-8921,
+			3317,
+			-8925,
+			3318,
+			-8929,
+			3318,
+			-8933,
+			3318,
+			-8937,
+			3318,
+			-8941,
+			3318,
+			-8945,
+			3319,
+			-8949,
+			3319,
+			-8953,
+			3319,
+			-8957,
+			3319,
+			-8961,
+			3319,
+			-8964,
+			3320,
+			-8968,
+			3320,
+			-8972,
+			3321,
+			-8975,
+			3321,
+			-8979,
+			3322,
+			-8983,
+			3323,
+			-8987,
+			3323,
+			-8991,
+			3324,
+			-8995,
+			3324,
+			-8999,
+			3325,
+			-9003,
+			3325,
+			-9069,
+			3335,
+			-9073,
+			3335,
+			-9077,
+			3336,
+			-9081,
+			3336,
+			-9085,
+			3337,
+			-9089,
+			3338,
+			-9093,
+			3338,
+			-9097,
+			3339,
+			-9101,
+			3339,
+			-9107,
+			3340,
+			-9111,
+			3341,
+			-9114,
+			3342,
+			-9118,
+			3343,
+			-9122,
+			3343,
+			-9126,
+			3344,
+			-9130,
+			3345,
+			-9134,
+			3346,
+			-9138,
+			3346,
+			-9142,
+			3347,
+			-9146,
+			3348,
+			-9150,
+			3349,
+			-9153,
+			3350,
+			-9157,
+			3350,
+			-9161,
+			3351,
+			-9165,
+			3352,
+			-9169,
+			3353,
+			-9173,
+			3354,
+			-9177,
+			3355,
+			-9180,
+			3356,
+			-9184,
+			3357,
+			-9188,
+			3358,
+			-9192,
+			3358,
+			-9416,
+			3413,
+			-9420,
+			3413,
+			-9222,
+			3364,
+			-9226,
+			3366,
+			-9229,
+			3368,
+			-9233,
+			3369,
+			-9237,
+			3371,
+			-9240,
+			3373,
+			-9245,
+			3375,
+			-9249,
+			3376,
+			-9252,
+			3378,
+			-9256,
+			3379,
+			-9414,
+			3400,
+			-9449,
+			3407,
+			-9453,
+			3406,
+			-9450,
+			3393,
+			-9454,
+			3392,
+			-9751,
+			3335,
+			-9755,
+			3335,
+			-9759,
+			3335,
+			-9763,
+			3335,
+			-9763,
+			3322,
+			-10066,
+			3385,
+			-10069,
+			3387,
+			-10073,
+			3389,
+			-10076,
+			3390,
+			-10080,
+			3392,
+			-10084,
+			3393,
+			-10087,
+			3395,
+			-10091,
+			3397,
+			-10095,
+			3398,
+			-10099,
+			3400,
+			-10102,
+			3402,
+			-10186,
+			3471,
+			-10186,
+			3472,
+			-10186,
+			3476,
+			-10104,
+			3403,
+			-10108,
+			3405,
+			-10111,
+			3406,
+			-10115,
+			3408,
+			-10118,
+			3410,
+			-10122,
+			3412,
+			-10125,
+			3414,
+			-10129,
+			3415,
+			-10133,
+			3417,
+			-10136,
+			3419,
+			-10140,
+			3421,
+			-10143,
+			3422,
+			-10147,
+			3424,
+			-10151,
+			3426,
+			-10154,
+			3428,
+			-10158,
+			3430,
+			-6426,
+			2557,
+			-6426,
+			2561,
+			-6426,
+			2565,
+			-6426,
+			2569,
+			-6426,
+			2573,
+			-6427,
+			2576,
+			-6428,
+			2580,
+			-6429,
+			2584,
+			-6430,
+			2588,
+			-6430,
+			2589,
+			-6432,
+			2592,
+			-6435,
+			2596,
+			-6437,
+			2599,
+			-6439,
+			2603,
+			-6439,
+			2603,
+			-6442,
+			2606,
+			-6445,
+			2609,
+			-6448,
+			2612,
+			-6451,
+			2614,
+			-6454,
+			2617,
+			-6457,
+			2620,
+			-6460,
+			2623,
+			-6463,
+			2625,
+			-6466,
+			2628,
+			-6469,
+			2631,
+			-6472,
+			2633,
+			-6474,
+			2636,
+			-6477,
+			2639,
+			-6473,
+			2651,
+			-6476,
+			2654,
+			-6479,
+			2656,
+			-6482,
+			2659,
+			-6485,
+			2662,
+			-6488,
+			2664,
+			-6491,
+			2667,
+			-6494,
+			2670,
+			-6497,
+			2672,
+			-6500,
+			2675,
+			-6503,
+			2678,
+			-6506,
+			2680,
+			-6509,
+			2683,
+			-6512,
+			2686,
+			-6515,
+			2688,
+			-6518,
+			2691,
+			-6521,
+			2694,
+			-6523,
+			2696,
+			-6526,
+			2699,
+			-6529,
+			2702,
+			-6532,
+			2705,
+			-6535,
+			2707,
+			-6538,
+			2710,
+			-6541,
+			2713,
+			-6544,
+			2715,
+			-6547,
+			2718,
+			-6550,
+			2721,
+			-6553,
+			2723,
+			-6556,
+			2726,
+			-6559,
+			2729,
+			-6562,
+			2731,
+			-6565,
+			2734,
+			-6568,
+			2737,
+			-6571,
+			2739,
+			-6574,
+			2742,
+			-6577,
+			2745,
+			-6580,
+			2747,
+			-6583,
+			2750,
+			-6586,
+			2753,
+			-6589,
+			2755,
+			-6592,
+			2758,
+			-6595,
+			2761,
+			-6598,
+			2764,
+			-6601,
+			2766,
+			-6604,
+			2769,
+			-6607,
+			2772,
+			-6610,
+			2774,
+			-6613,
+			2777,
+			-6615,
+			2780,
+			-6618,
+			2782,
+			-6621,
+			2785,
+			-6624,
+			2788,
+			-6627,
+			2790,
+			-6480,
+			2643,
+			-6483,
+			2646,
+			-6486,
+			2649,
+			-6489,
+			2651,
+			-6492,
+			2654,
+			-6495,
+			2657,
+			-6498,
+			2659,
+			-6501,
+			2662,
+			-6504,
+			2665,
+			-6507,
+			2667,
+			-6510,
+			2670,
+			-6512,
+			2673,
+			-6515,
+			2676,
+			-6518,
+			2678,
+			-6521,
+			2681,
+			-6524,
+			2684,
+			-6527,
+			2686,
+			-6530,
+			2689,
+			-6533,
+			2692,
+			-6536,
+			2694,
+			-6539,
+			2697,
+			-6542,
+			2700,
+			-6545,
+			2702,
+			-6548,
+			2705,
+			-6551,
+			2708,
+			-6554,
+			2710,
+			-6557,
+			2713,
+			-6560,
+			2716,
+			-6563,
+			2718,
+			-6566,
+			2721,
+			-6569,
+			2724,
+			-6572,
+			2727,
+			-6575,
+			2729,
+			-6578,
+			2732,
+			-6581,
+			2735,
+			-6584,
+			2737,
+			-6587,
+			2740,
+			-6590,
+			2743,
+			-6593,
+			2745,
+			-6596,
+			2748,
+			-6599,
+			2751,
+			-6602,
+			2753,
+			-6604,
+			2756,
+			-6607,
+			2759,
+			-6610,
+			2761,
+			-6613,
+			2764,
+			-6616,
+			2767,
+			-6619,
+			2769,
+			-6622,
+			2772,
+			-6625,
+			2775,
+			-6628,
+			2777,
+			-6631,
+			2780,
+			-6634,
+			2783,
+			-6637,
+			2786,
+			-6640,
+			2788,
+			-6643,
+			2791,
+			-6646,
+			2794,
+			-6649,
+			2796,
+			-6652,
+			2799,
+			-6655,
+			2802,
+			-6658,
+			2804,
+			-6661,
+			2807,
+			-6659,
+			2822,
+			-6661,
+			2826,
+			-6663,
+			2829,
+			-6665,
+			2833,
+			-6666,
+			2836,
+			-6668,
+			2840,
+			-6670,
+			2844,
+			-6671,
+			2848,
+			-6673,
+			2851,
+			-6674,
+			2855,
+			-6676,
+			2859,
+			-6663,
+			2810,
+			-6665,
+			2814,
+			-6667,
+			2817,
+			-6669,
+			2821,
+			-6671,
+			2824,
+			-6673,
+			2828,
+			-6676,
+			2833,
+			-6677,
+			2836,
+			-6679,
+			2840,
+			-6680,
+			2844,
+			-6682,
+			2847,
+			-6684,
+			2851,
+			-6685,
+			2855,
+			-6687,
+			2858,
+			-6691,
+			2909,
+			-6692,
+			2913,
+			-6688,
+			2861,
+			-6689,
+			2865,
+			-6691,
+			2869,
+			-6693,
+			2872,
+			-6693,
+			2875,
+			-6694,
+			2879,
+			-6695,
+			2883,
+			-6696,
+			2887,
+			-8982,
+			2639,
+			-8978,
+			2638,
+			-8977,
+			2652,
+			-8961,
+			2651,
+			-8956,
+			2651,
+			-8952,
+			2650,
+			-8948,
+			2650,
+			-8944,
+			2649,
+			-7053,
+			2713,
+			-7056,
+			2715,
+			-7071,
+			2721,
+			-7079,
+			2723,
+			-7246,
+			2718,
+			-7076,
+			2709,
+			-6844,
+			2852,
+			-6842,
+			2855,
+			-6841,
+			2875,
+			-6959,
+			3080,
+			-6959,
+			3081,
+			-6957,
+			3084,
+			-6955,
+			3088,
+			-6953,
+			3091,
+			-7269,
+			2805,
+			-7249,
+			2813,
+			-7246,
+			2814,
+			-7241,
+			2815,
+			-7237,
+			2816,
+			-7233,
+			2817,
+			-7229,
+			2817,
+			-7197,
+			2825,
+			-7193,
+			2826,
+			-7189,
+			2827,
+			-7185,
+			2829,
+			-7181,
+			2831,
+			-7178,
+			2833,
+			-7174,
+			2834,
+			-7171,
+			2836,
+			-7170,
+			2837,
+			-7167,
+			2840,
+			-7164,
+			2842,
+			-7160,
+			2845,
+			-7157,
+			2847,
+			-7154,
+			2850,
+			-7151,
+			2852,
+			-7148,
+			2855,
+			-7145,
+			2858,
+			-7142,
+			2860,
+			-7139,
+			2863,
+			-7134,
+			2866,
+			-7131,
+			2869,
+			-7127,
+			2871,
+			-7124,
+			2873,
+			-7119,
+			2876,
+			-7115,
+			2877,
+			-7111,
+			2878,
+			-7108,
+			2880,
+			-7104,
+			2881,
+			-7100,
+			2882,
+			-7096,
+			2884,
+			-7093,
+			2885,
+			-7089,
+			2886,
+			-7086,
+			2887,
+			-7082,
+			2888,
+			-7056,
+			2889,
+			-7052,
+			2888,
+			-7046,
+			2887,
+			-7042,
+			2886,
+			-7038,
+			2885,
+			-7034,
+			2884,
+			-7030,
+			2883,
+			-7027,
+			2882,
+			-7023,
+			2881,
+			-7019,
+			2880,
+			-7015,
+			2879,
+			-7011,
+			2878,
+			-7007,
+			2877,
+			-7003,
+			2877,
+			-6999,
+			2876,
+			-6995,
+			2875,
+			-6991,
+			2874,
+			-6987,
+			2874,
+			-6983,
+			2873,
+			-6979,
+			2873,
+			-6975,
+			2872,
+			-6971,
+			2872,
+			-6967,
+			2871,
+			-6935,
+			2866,
+			-6931,
+			2865,
+			-6927,
+			2865,
+			-6923,
+			2864,
+			-6919,
+			2864,
+			-6915,
+			2863,
+			-6912,
+			2862,
+			-6908,
+			2861,
+			-6904,
+			2860,
+			-6900,
+			2859,
+			-6896,
+			2858,
+			-6892,
+			2857,
+			-6889,
+			2855,
+			-6885,
+			2854,
+			-6881,
+			2853,
+			-6879,
+			2853,
+			-6875,
+			2852,
+			-6871,
+			2852,
+			-6867,
+			2852,
+			-6863,
+			2851,
+			-6862,
+			2851,
+			-6855,
+			2855,
+			-6853,
+			2855,
+			-6851,
+			2873,
+			-6852,
+			2877,
+			-6853,
+			2878,
+			-6875,
+			2896,
+			-6878,
+			2898,
+			-6882,
+			2900,
+			-6887,
+			2903,
+			-6890,
+			2906,
+			-6893,
+			2908,
+			-6896,
+			2911,
+			-6899,
+			2913,
+			-6902,
+			2916,
+			-6906,
+			2919,
+			-6909,
+			2922,
+			-6912,
+			2924,
+			-6915,
+			2927,
+			-6918,
+			2930,
+			-6921,
+			2932,
+			-6924,
+			2935,
+			-6927,
+			2938,
+			-6929,
+			2941,
+			-6932,
+			2944,
+			-6934,
+			2947,
+			-6937,
+			2950,
+			-6940,
+			2953,
+			-6942,
+			2956,
+			-6945,
+			2959,
+			-6947,
+			2962,
+			-6950,
+			2965,
+			-6952,
+			2969,
+			-6954,
+			2972,
+			-6956,
+			2976,
+			-6958,
+			2979,
+			-6959,
+			2983,
+			-6961,
+			2987,
+			-6961,
+			3099,
+			-7028,
+			3154,
+			-7031,
+			3152,
+			-7035,
+			3151,
+			-7329,
+			3122,
+			-7376,
+			2754,
+			-7374,
+			2753,
+			-7372,
+			2750,
+			-7370,
+			2746,
+			-7368,
+			2743,
+			-7366,
+			2740,
+			-7360,
+			2736,
+			-7356,
+			2735,
+			-7352,
+			2734,
+			-7348,
+			2733,
+			-7344,
+			2732,
+			-7340,
+			2731,
+			-7336,
+			2730,
+			-7332,
+			2729,
+			-7329,
+			2729,
+			-7325,
+			2728,
+			-7321,
+			2727,
+			-7317,
+			2726,
+			-7012,
+			3150,
+			-7016,
+			3148,
+			-7020,
+			3147,
+			-7330,
+			3112,
+			-7334,
+			3113,
+			-7353,
+			3111,
+			-7356,
+			3109,
+			-7360,
+			3107,
+			-7361,
+			3106,
+			-7364,
+			3103,
+			-7367,
+			3100,
+			-7370,
+			3098,
+			-7372,
+			3095,
+			-7374,
+			3091,
+			-7375,
+			3087,
+			-7377,
+			3084,
+			-7378,
+			3080,
+			-7386,
+			3030,
+			-7386,
+			3029,
+			-7385,
+			3025,
+			-7384,
+			3021,
+			-7383,
+			3017,
+			-7382,
+			3013,
+			-7382,
+			3009,
+			-7381,
+			3006,
+			-7380,
+			3002,
+			-7378,
+			2998,
+			-7377,
+			2994,
+			-7376,
+			2991,
+			-7375,
+			2987,
+			-7374,
+			2980,
+			-7374,
+			2976,
+			-7374,
+			2972,
+			-7374,
+			2968,
+			-7374,
+			2964,
+			-7374,
+			2960,
+			-7374,
+			2956,
+			-7375,
+			2950,
+			-7376,
+			2946,
+			-7377,
+			2942,
+			-7378,
+			2938,
+			-7379,
+			2934,
+			-7380,
+			2930,
+			-7382,
+			2927,
+			-7383,
+			2924,
+			-7384,
+			2920,
+			-7386,
+			2917,
+			-7388,
+			2913,
+			-7389,
+			2909,
+			-7391,
+			2905,
+			-7366,
+			2758,
+			-7334,
+			2740,
+			-7330,
+			2739,
+			-7318,
+			2737,
+			-7315,
+			2736,
+			-7311,
+			2735,
+			-7307,
+			2734,
+			-7303,
+			2733,
+			-7299,
+			2732,
+			-7295,
+			2731,
+			-7291,
+			2730,
+			-7287,
+			2729,
+			-7283,
+			2729,
+			-7279,
+			2728,
+			-7278,
+			2728,
+			-7274,
+			2727,
+			-9028,
+			3358,
+			-10108,
+			3406,
+			-10110,
+			3402,
+			-10094,
+			3403,
+			-10096,
+			3400,
+			-10098,
+			3396,
+			-10099,
+			3392,
+			-10101,
+			3389,
+			-10103,
+			3385,
+			-10105,
+			3382,
+			-10107,
+			3378,
+			-10108,
+			3375,
+			-10110,
+			3371,
+			-10112,
+			3367,
+			-7444,
+			3271,
+			-7443,
+			3275,
+			-7578,
+			2786,
+			-7580,
+			2783,
+			-7582,
+			2779,
+			-7590,
+			2766,
+			-7593,
+			2763,
+			-7595,
+			2760,
+			-7706,
+			2656,
+			-5328,
+			2651,
+			-5332,
+			2650,
+			-5335,
+			2648,
+			-5339,
+			2646,
+			-5343,
+			2645,
+			-5346,
+			2643,
+			-5350,
+			2642,
+			-5351,
+			2641,
+			-5393,
+			2687,
+			-5393,
+			2688,
+			-5394,
+			2692,
+			-5393,
+			2696,
+			-5330,
+			2636,
+			-5353,
+			2628,
+			-5357,
+			2628,
+			-5394,
+			2653,
+			-5395,
+			2656,
+			-5406,
+			2698,
+			-5405,
+			2702,
+			-6561,
+			2918,
+			-6564,
+			2916,
+			-6568,
+			2915,
+			-6598,
+			2903,
+			-6609,
+			2898,
+			-6613,
+			2897,
+			-6616,
+			2895,
+			-6620,
+			2894,
+			-6631,
+			2889,
+			-6646,
+			2883,
+			-6650,
+			2882,
+			-6653,
+			2880,
+			-6657,
+			2879,
+			-6556,
+			2906,
+			-6559,
+			2904,
+			-6563,
+			2903,
+			-6567,
+			2901,
+			-6589,
+			2892,
+			-6593,
+			2891,
+			-6597,
+			2889,
+			-6600,
+			2888,
+			-6604,
+			2886,
+			-6608,
+			2885,
+			-6611,
+			2883,
+			-6615,
+			2882,
+			-6619,
+			2880,
+			-6622,
+			2879,
+			-6626,
+			2877,
+			-6630,
+			2876,
+			-6634,
+			2874,
+			-6637,
+			2873,
+			-6641,
+			2871,
+			-6645,
+			2870,
+			-6648,
+			2868,
+			-6652,
+			2867,
+			-6656,
+			2865,
+			-6660,
+			2864,
+			-6663,
+			2862,
+			-6667,
+			2861,
+			-6671,
+			2859,
+			-6674,
+			2858,
+			-6678,
+			2856,
+			-10204,
+			2817,
+			-10202,
+			2814,
+			-10192,
+			2823,
+			-10190,
+			2820,
+			-10188,
+			2816,
+			-10189,
+			2794,
+			-10191,
+			2790,
+			-10090,
+			3322,
+			-10087,
+			3325,
+			-10084,
+			3327,
+			-10065,
+			3376,
+			-10063,
+			3380,
+			-10086,
+			3347,
+			-10085,
+			3350,
+			-10084,
+			3354,
+			-10083,
+			3358,
+			-10083,
+			3358,
+			-10083,
+			3362,
+			-10082,
+			3366,
+			-10081,
+			3375,
+			-10079,
+			3379,
+			-10077,
+			3382,
+			-10075,
+			3386,
+			-10073,
+			3389,
+			-10072,
+			3393,
+			-9407,
+			3304,
+			-9440,
+			3282,
+			-9443,
+			3280,
+			-9445,
+			3277,
+			-9448,
+			3274,
+			-9413,
+			3290,
+			-9414,
+			3291,
+			-9416,
+			3288,
+			-9419,
+			3285,
+			-10052,
+			2890,
+			-10049,
+			2889,
+			-10020,
+			2894,
+			-10017,
+			2896,
+			-9956,
+			2925,
+			-9954,
+			2925,
+			-9950,
+			2926,
+			-10080,
+			2917,
+			-10076,
+			2916,
+			-10072,
+			2914,
+			-10039,
+			2899,
+			-10041,
+			2899,
+			-10037,
+			2901,
+			-10033,
+			2902,
+			-10030,
+			2904,
+			-10026,
+			2906,
+			-10023,
+			2908,
+			-10019,
+			2909,
+			-10015,
+			2911,
+			-10012,
+			2913,
+			-10008,
+			2914,
+			-10005,
+			2916,
+			-10001,
+			2918,
+			-9997,
+			2920,
+			-9994,
+			2921,
+			-9990,
+			2923,
+			-7816,
+			3203,
+			-7815,
+			3207,
+			-7825,
+			3251,
+			-7827,
+			3254,
+			-7832,
+			3261,
+			-7835,
+			3264,
+			-7837,
+			3267,
+			-7840,
+			3270,
+			-8455,
+			2713,
+			-8455,
+			2716,
+			-8469,
+			2714,
+			-8999,
+			2615,
+			-8996,
+			2618,
+			-8994,
+			2621,
+			-8991,
+			2624,
+			-8989,
+			2627,
+			-8986,
+			2631,
+			-8984,
+			2634,
+			-8982,
+			2637,
+			-8979,
+			2640,
+			-8977,
+			2647,
+			-8977,
+			2651,
+			-8976,
+			2655,
+			-8976,
+			2659,
+			-8986,
+			2748,
+			-8979,
+			2765,
+			-8932,
+			2801,
+			-8919,
+			2798,
+			-8922,
+			2796,
+			-8843,
+			2809,
+			-8847,
+			2809,
+			-8845,
+			2799,
+			-8944,
+			2808,
+			-8943,
+			2812,
+			-8953,
+			2817,
+			-9430,
+			3432,
+			-9429,
+			3436,
+			-9429,
+			3440,
+			-10038,
+			2674,
+			-10038,
+			2678,
+			-10068,
+			2873,
+			-10051,
+			2679,
+			-10051,
+			2683,
+			-10051,
+			2687,
+			-10051,
+			2691,
+			-10051,
+			2695,
+			-10051,
+			2699,
+			-10051,
+			2703,
+			-10051,
+			2706,
+			-10051,
+			2710,
+			-10052,
+			2714,
+			-10052,
+			2718,
+			-10053,
+			2722,
+			-10053,
+			2726,
+			-10054,
+			2730,
+			-10054,
+			2734,
+			-10054,
+			2738,
+			-10055,
+			2742,
+			-10055,
+			2746,
+			-10056,
+			2750,
+			-10056,
+			2754,
+			-10057,
+			2758,
+			-10057,
+			2761,
+			-10057,
+			2764,
+			-10058,
+			2768,
+			-10059,
+			2772,
+			-10059,
+			2776,
+			-10060,
+			2780,
+			-10061,
+			2784,
+			-10061,
+			2788,
+			-10062,
+			2792,
+			-10063,
+			2796,
+			-10064,
+			2800,
+			-10065,
+			2804,
+			-10065,
+			2808,
+			-10066,
+			2812,
+			-10067,
+			2816,
+			-10068,
+			2820,
+			-10069,
+			2824,
+			-10069,
+			2828,
+			-10070,
+			2831,
+			-10071,
+			2835,
+			-10072,
+			2839,
+			-10073,
+			2843,
+			-10074,
+			2847,
+			-10075,
+			2851,
+			-10076,
+			2854,
+			-10077,
+			2858,
+			-10078,
+			2862,
+			-10080,
+			2866,
+			-10081,
+			2870,
+			-10082,
+			2873,
+			-10083,
+			2877,
+			-10085,
+			2881,
+			-10086,
+			2884,
+			-10088,
+			2888,
+			-10089,
+			2892,
+			-10091,
+			2896,
+			-10092,
+			2899,
+			-10094,
+			2903,
+			-5690,
+			2366,
+			-5690,
+			2372,
+			-5691,
+			2376,
+			-5692,
+			2380,
+			-5693,
+			2384,
+			-5693,
+			2388,
+			-5695,
+			2394,
+			-5697,
+			2397,
+			-5698,
+			2401,
+			-5700,
+			2405,
+			-5702,
+			2408,
+			-5704,
+			2412,
+			-5707,
+			2415,
+			-5709,
+			2418,
+			-5711,
+			2421,
+			-5714,
+			2424,
+			-5716,
+			2428,
+			-5718,
+			2431,
+			-5721,
+			2434,
+			-5723,
+			2437,
+			-5727,
+			2442,
+			-5729,
+			2445,
+			-5732,
+			2448,
+			-5734,
+			2451,
+			-5737,
+			2454,
+			-5740,
+			2457,
+			-5742,
+			2460,
+			-5703,
+			2366,
+			-5704,
+			2370,
+			-5704,
+			2374,
+			-5705,
+			2377,
+			-5706,
+			2381,
+			-5706,
+			2385,
+			-5707,
+			2389,
+			-5709,
+			2392,
+			-5710,
+			2396,
+			-5712,
+			2400,
+			-5713,
+			2400,
+			-5715,
+			2404,
+			-5717,
+			2407,
+			-5720,
+			2410,
+			-5722,
+			2413,
+			-5724,
+			2416,
+			-5727,
+			2420,
+			-5729,
+			2423,
+			-5732,
+			2426,
+			-5734,
+			2429,
+			-5737,
+			2433,
+			-5740,
+			2436,
+			-5742,
+			2439,
+			-5745,
+			2442,
+			-5747,
+			2446,
+			-5750,
+			2449,
+			-5752,
+			2452,
+			-5755,
+			2455,
+			-5757,
+			2458,
+			-5760,
+			2461,
+			-5763,
+			2464,
+			-5660,
+			3174,
+			-5656,
+			3182,
+			-5655,
+			3185,
+			-5638,
+			3239,
+			-5651,
+			3235,
+			-5651,
+			3239,
+			-5849,
+			2798,
+			-5852,
+			2801,
+			-5854,
+			2805,
+			-5856,
+			2808,
+			-5858,
+			2810,
+			-5859,
+			2814,
+			-5861,
+			2818,
+			-5861,
+			2820,
+			-5861,
+			2824,
+			-5862,
+			2828,
+			-5862,
+			2832,
+			-5862,
+			2836,
+			-5862,
+			2839,
+			-5863,
+			2843,
+			-5863,
+			2847,
+			-5863,
+			2851,
+			-5863,
+			2855,
+			-5863,
+			2857,
+			-5862,
+			2861,
+			-5861,
+			2865,
+			-5860,
+			2869,
+			-5859,
+			2873,
+			-5859,
+			2873,
+			-5857,
+			2876,
+			-5854,
+			2879,
+			-5852,
+			2883,
+			-5850,
+			2886,
+			-5847,
+			2888,
+			-5844,
+			2891,
+			-5841,
+			2894,
+			-5838,
+			2896,
+			-5835,
+			2899,
+			-5832,
+			2901,
+			-5829,
+			2904,
+			-5826,
+			2906,
+			-5823,
+			2909,
+			-5820,
+			2911,
+			-5817,
+			2914,
+			-5814,
+			2916,
+			-5811,
+			2919,
+			-5808,
+			2921,
+			-5805,
+			2924,
+			-5801,
+			2926,
+			-5795,
+			2931,
+			-5792,
+			2934,
+			-5788,
+			2939,
+			-5787,
+			2943,
+			-5785,
+			2947,
+			-5784,
+			2955,
+			-5784,
+			2959,
+			-5784,
+			2963,
+			-5784,
+			2967,
+			-5785,
+			2973,
+			-5786,
+			2977,
+			-5787,
+			2980,
+			-5789,
+			2984,
+			-5790,
+			2988,
+			-5791,
+			2992,
+			-5799,
+			3012,
+			-5800,
+			3016,
+			-5802,
+			3019,
+			-5865,
+			3087,
+			-5868,
+			3089,
+			-5870,
+			3092,
+			-5873,
+			3095,
+			-5876,
+			3098,
+			-5876,
+			2846,
+			-5876,
+			2850,
+			-5876,
+			2854,
+			-5876,
+			2860,
+			-5875,
+			2864,
+			-5874,
+			2868,
+			-5873,
+			2872,
+			-5872,
+			2876,
+			-5870,
+			2881,
+			-5867,
+			2884,
+			-5865,
+			2887,
+			-5863,
+			2890,
+			-5860,
+			2894,
+			-5856,
+			2899,
+			-5853,
+			2901,
+			-5850,
+			2904,
+			-5847,
+			2906,
+			-5844,
+			2909,
+			-5841,
+			2911,
+			-5838,
+			2914,
+			-5835,
+			2916,
+			-5832,
+			2919,
+			-5828,
+			2921,
+			-5825,
+			2924,
+			-5822,
+			2926,
+			-5819,
+			2929,
+			-5816,
+			2932,
+			-5813,
+			2934,
+			-5810,
+			2937,
+			-5807,
+			2939,
+			-5804,
+			2942,
+			-5800,
+			2944,
+			-5801,
+			2944,
+			-5799,
+			2948,
+			-5798,
+			2952,
+			-5801,
+			2981,
+			-5802,
+			2985,
+			-5803,
+			2989,
+			-5820,
+			3023,
+			-5822,
+			3026,
+			-5825,
+			3030,
+			-5827,
+			3033,
+			-5830,
+			3035,
+			-5833,
+			3038,
+			-5836,
+			3041,
+			-5839,
+			3043,
+			-5842,
+			3046,
+			-5845,
+			3049,
+			-5865,
+			3068,
+			-5869,
+			3072,
+			-5872,
+			3075,
+			-5880,
+			3083,
+			-5883,
+			3086,
+			-5886,
+			3089,
+			-6227,
+			3257,
+			-6231,
+			3238,
+			-6214,
+			3259,
+			-6214,
+			3255,
+			-6215,
+			3251,
+			-6215,
+			3247,
+			-6216,
+			3244,
+			-6217,
+			3240,
+			-6217,
+			3236,
+			-6218,
+			3232,
+			-9657,
+			2654,
+			-9657,
+			2654,
+			-9414,
+			3028,
+			-9408,
+			3050,
+			-9407,
+			3055,
+			-9401,
+			3304,
+			-9403,
+			3307,
+			-9433,
+			3391,
+			-9410,
+			3295,
+			-9413,
+			3297,
+			-9418,
+			3303,
+			-9421,
+			3306,
+			-9447,
+			3389,
+			-9699,
+			2715,
+			-9664,
+			2721,
+			-9608,
+			2708,
+			-6350,
+			2463,
+			-6350,
+			2467,
+			-6350,
+			2471,
+			-6350,
+			2475,
+			-6349,
+			2479,
+			-6349,
+			2483,
+			-6349,
+			2487,
+			-6349,
+			2491,
+			-6348,
+			2495,
+			-6348,
+			2499,
+			-6348,
+			2503,
+			-6348,
+			2507,
+			-6348,
+			2511,
+			-6347,
+			2515,
+			-6347,
+			2519,
+			-6347,
+			2523,
+			-6347,
+			2527,
+			-6360,
+			2519,
+			-6360,
+			2523,
+			-6399,
+			3224,
+			-6399,
+			3228,
+			-6400,
+			3252,
+			-6400,
+			3256,
+			-6400,
+			3260,
+			-6400,
+			3264,
+			-6400,
+			3268,
+			-6400,
+			3272,
+			-6413,
+			3271,
+			-6574,
+			2958,
+			-6572,
+			2955,
+			-6571,
+			2953,
+			-6570,
+			2949,
+			-6569,
+			2946,
+			-6567,
+			2942,
+			-6566,
+			2938,
+			-6565,
+			2934,
+			-6564,
+			2930,
+			-6562,
+			2927,
+			-6561,
+			2923,
+			-6560,
+			2919,
+			-6566,
+			2964,
+			-6564,
+			2961,
+			-6562,
+			2956,
+			-6560,
+			2953,
+			-6559,
+			2949,
+			-6558,
+			2945,
+			-6557,
+			2941,
+			-6555,
+			2937,
+			-6554,
+			2934,
+			-6553,
+			2930,
+			-6551,
+			2926,
+			-6550,
+			2922,
+			-6549,
+			2919,
+			-6555,
+			2907,
+			-6554,
+			2903,
+			-6553,
+			2899,
+			-6550,
+			2895,
+			-6547,
+			2892,
+			-6544,
+			2889,
+			-6541,
+			2886,
+			-6538,
+			2883,
+			-6529,
+			2875,
+			-6526,
+			2872,
+			-6511,
+			2859,
+			-6493,
+			2843,
+			-6490,
+			2841,
+			-6433,
+			2790,
+			-6430,
+			2788,
+			-6394,
+			2756,
+			-6388,
+			2750,
+			-6385,
+			2747,
+			-6377,
+			2706,
+			-6378,
+			2702,
+			-6534,
+			2893,
+			-6531,
+			2891,
+			-6528,
+			2888,
+			-6525,
+			2885,
+			-6522,
+			2883,
+			-6519,
+			2880,
+			-6516,
+			2877,
+			-6513,
+			2875,
+			-6510,
+			2872,
+			-6507,
+			2869,
+			-6504,
+			2867,
+			-6501,
+			2864,
+			-6498,
+			2861,
+			-6495,
+			2859,
+			-6492,
+			2856,
+			-6489,
+			2854,
+			-6486,
+			2851,
+			-6483,
+			2848,
+			-6480,
+			2846,
+			-6477,
+			2843,
+			-6474,
+			2840,
+			-6471,
+			2838,
+			-6468,
+			2835,
+			-6465,
+			2832,
+			-6462,
+			2830,
+			-6459,
+			2827,
+			-6456,
+			2824,
+			-6453,
+			2822,
+			-6450,
+			2819,
+			-6447,
+			2816,
+			-6444,
+			2814,
+			-6441,
+			2811,
+			-6438,
+			2808,
+			-6435,
+			2806,
+			-6432,
+			2803,
+			-6429,
+			2800,
+			-6426,
+			2798,
+			-6423,
+			2795,
+			-6420,
+			2792,
+			-6417,
+			2790,
+			-6414,
+			2787,
+			-6411,
+			2785,
+			-6408,
+			2782,
+			-6405,
+			2779,
+			-6402,
+			2777,
+			-6399,
+			2774,
+			-6396,
+			2771,
+			-6393,
+			2769,
+			-6390,
+			2766,
+			-6387,
+			2763,
+			-6384,
+			2761,
+			-6380,
+			2756,
+			-6377,
+			2753,
+			-6375,
+			2750,
+			-6372,
+			2747,
+			-6370,
+			2743,
+			-6369,
+			2739,
+			-6367,
+			2735,
+			-6366,
+			2731,
+			-6365,
+			2727,
+			-6365,
+			2723,
+			-6364,
+			2719,
+			-6364,
+			2715,
+			-6365,
+			2711,
+			-6366,
+			2707,
+			-6367,
+			2703,
+			-6368,
+			2699,
+			-6397,
+			2644,
+			-6386,
+			2644,
+			-6387,
+			2640,
+			-6389,
+			2637,
+			-6390,
+			2633,
+			-6391,
+			2629,
+			-6392,
+			2625,
+			-6394,
+			2621,
+			-6395,
+			2618,
+			-6396,
+			2614,
+			-6397,
+			2610,
+			-6399,
+			2606,
+			-6400,
+			2602,
+			-6401,
+			2599,
+			-6402,
+			2595,
+			-6404,
+			2591,
+			-6405,
+			2587,
+			-6405,
+			2586,
+			-6405,
+			2582,
+			-6405,
+			2578,
+			-6405,
+			2574,
+			-6405,
+			2570,
+			-6405,
+			2566,
+			-6406,
+			2559,
+			-6410,
+			2658,
+			-6414,
+			2656,
+			-6405,
+			2649,
+			-6474,
+			2639,
+			-6653,
+			2806,
+			-6636,
+			2817,
+			-6633,
+			2820,
+			-6622,
+			2832,
+			-6612,
+			2844,
+			-6604,
+			2853,
+			-6597,
+			2859,
+			-6595,
+			2862,
+			-6583,
+			2873,
+			-6575,
+			2882,
+			-6572,
+			2885,
+			-6569,
+			2888,
+			-6567,
+			2890,
+			-6564,
+			2893,
+			-6561,
+			2896,
+			-6558,
+			2899,
+			-6555,
+			2902,
+			-6659,
+			2818,
+			-6652,
+			2822,
+			-6649,
+			2824,
+			-6645,
+			2826,
+			-6646,
+			2826,
+			-6610,
+			2866,
+			-6590,
+			2886,
+			-6587,
+			2888,
+			-6565,
+			2911,
+			-6562,
+			2914,
+			-6559,
+			2917,
+			-5460,
+			2538,
+			-5459,
+			2534,
+			-5461,
+			2527,
+			-5462,
+			2523,
+			-5549,
+			2438,
+			-5553,
+			2437,
+			-5743,
+			2471,
+			-5451,
+			2525,
+			-5502,
+			2449,
+			-5546,
+			2429,
+			-5558,
+			2426,
+			-5562,
+			2426,
+			-5735,
+			2458,
+			-5739,
+			2459,
+			-5742,
+			2460,
+			-5758,
+			2465,
+			-5929,
+			2542,
+			-6007,
+			2623,
+			-6009,
+			2627,
+			-5763,
+			2465,
+			-5767,
+			2466,
+			-5937,
+			2529,
+			-5939,
+			2532,
+			-5941,
+			2536,
+			-5942,
+			2540,
+			-5944,
+			2542,
+			-5946,
+			2546,
+			-5947,
+			2549,
+			-5949,
+			2553,
+			-5951,
+			2556,
+			-5953,
+			2560,
+			-5955,
+			2563,
+			-5957,
+			2566,
+			-5960,
+			2569,
+			-5963,
+			2572,
+			-5965,
+			2575,
+			-5967,
+			2577,
+			-5970,
+			2580,
+			-5973,
+			2582,
+			-5976,
+			2585,
+			-5977,
+			2585,
+			-5980,
+			2587,
+			-5984,
+			2589,
+			-5987,
+			2591,
+			-5991,
+			2593,
+			-5995,
+			2595,
+			-5998,
+			2596,
+			-6002,
+			2598,
+			-6005,
+			2600,
+			-6009,
+			2603,
+			-6012,
+			2606,
+			-6014,
+			2609,
+			-6017,
+			2614,
+			-5787,
+			2539,
+			-5794,
+			2543,
+			-5797,
+			2546,
+			-5798,
+			2553,
+			-5798,
+			2557,
+			-5795,
+			2565,
+			-5792,
+			2568,
+			-5783,
+			2572,
+			-5688,
+			2687,
+			-5688,
+			2683,
+			-5689,
+			2679,
+			-5674,
+			2690,
+			-5674,
+			2686,
+			-5707,
+			2568,
+			-5710,
+			2565,
+			-7957,
+			2559,
+			-7958,
+			2555,
+			-7982,
+			2559,
+			-7684,
+			2616,
+			-7688,
+			2616,
+			-7695,
+			2640,
+			-7527,
+			2764,
+			-7529,
+			2760,
+			-7531,
+			2756,
+			-7537,
+			2741,
+			-7539,
+			2737,
+			-7356,
+			3250,
+			-7512,
+			2757,
+			-7514,
+			2753,
+			-7515,
+			2749,
+			-7523,
+			2731,
+			-7534,
+			2736,
+			-7526,
+			2755,
+			-7524,
+			2758,
+			-7523,
+			2761,
+			-7549,
+			2743,
+			-7548,
+			2747,
+			-7541,
+			2761,
+			-7540,
+			2765,
+			-7539,
+			2768,
+			-7385,
+			3254,
+			-7351,
+			3323,
+			-7351,
+			3319,
+			-7351,
+			3315,
+			-7351,
+			3311,
+			-7351,
+			3307,
+			-7352,
+			3303,
+			-7352,
+			3299,
+			-7352,
+			3295,
+			-7352,
+			3291,
+			-7352,
+			3287,
+			-7353,
+			3283,
+			-7355,
+			3274,
+			-6539,
+			2473,
+			-6539,
+			2477,
+			-6539,
+			2481,
+			-6539,
+			2486,
+			-6545,
+			2517,
+			-6546,
+			2521,
+			-6546,
+			2525,
+			-6547,
+			2533,
+			-6547,
+			2537,
+			-6546,
+			2541,
+			-6560,
+			2535,
+			-6560,
+			2539,
+			-6559,
+			2543,
+			-5390,
+			2727,
+			-5383,
+			2725,
+			-5380,
+			2723,
+			-5376,
+			2721,
+			-5373,
+			2720,
+			-5369,
+			2718,
+			-5366,
+			2716,
+			-5362,
+			2714,
+			-5358,
+			2713,
+			-5355,
+			2711,
+			-5351,
+			2709,
+			-5348,
+			2707,
+			-5344,
+			2706,
+			-5340,
+			2704,
+			-5337,
+			2702,
+			-5333,
+			2700,
+			-5330,
+			2698,
+			-5326,
+			2697,
+			-5323,
+			2695,
+			-5319,
+			2693,
+			-5327,
+			2661,
+			-5330,
+			2663,
+			-5334,
+			2665,
+			-5338,
+			2667,
+			-5341,
+			2668,
+			-5345,
+			2670,
+			-5348,
+			2672,
+			-5352,
+			2674,
+			-5356,
+			2675,
+			-5359,
+			2677,
+			-5363,
+			2679,
+			-5366,
+			2681,
+			-5370,
+			2682,
+			-5373,
+			2684,
+			-5377,
+			2686,
+			-5381,
+			2688,
+			-5384,
+			2690,
+			-5388,
+			2691,
+			-5391,
+			2693,
+			-5395,
+			2695,
+			-5399,
+			2697,
+			-5402,
+			2699,
+			-5406,
+			2702,
+			-5409,
+			2704,
+			-5412,
+			2707,
+			-5415,
+			2709,
+			-5418,
+			2711,
+			-5421,
+			2714,
+			-5458,
+			2737,
+			-5462,
+			2737,
+			-5466,
+			2737,
+			-5470,
+			2738,
+			-5439,
+			2722,
+			-5443,
+			2722,
+			-5447,
+			2722,
+			-5451,
+			2723,
+			-5455,
+			2723,
+			-5459,
+			2723,
+			-5463,
+			2724,
+			-5467,
+			2724,
+			-5471,
+			2724,
+			-5475,
+			2725,
+			-5479,
+			2725,
+			-5482,
+			2725,
+			-5486,
+			2724,
+			-5582,
+			2710,
+			-5586,
+			2709,
+			-5590,
+			2709,
+			-5594,
+			2708,
+			-5597,
+			2708,
+			-5601,
+			2707,
+			-5605,
+			2706,
+			-5625,
+			2703,
+			-5781,
+			2688,
+			-5785,
+			2687,
+			-5789,
+			2687,
+			-5792,
+			2686,
+			-5796,
+			2685,
+			-5800,
+			2684,
+			-5804,
+			2683,
+			-5808,
+			2683,
+			-5812,
+			2682,
+			-5843,
+			2675,
+			-5847,
+			2675,
+			-5766,
+			2677,
+			-5833,
+			2664,
+			-5837,
+			2663,
+			-5844,
+			2662,
+			-5848,
+			2661,
+			-5852,
+			2660,
+			-5856,
+			2659,
+			-5860,
+			2659,
+			-5864,
+			2658,
+			-5868,
+			2657,
+			-5872,
+			2656,
+			-5876,
+			2656,
+			-5880,
+			2655,
+			-5884,
+			2654,
+			-5888,
+			2654,
+			-5892,
+			2653,
+			-5896,
+			2652,
+			-5899,
+			2651,
+			-5903,
+			2651,
+			-5907,
+			2650,
+			-5911,
+			2649,
+			-5915,
+			2648,
+			-5919,
+			2648,
+			-5923,
+			2647,
+			-5927,
+			2646,
+			-5968,
+			2638,
+			-5972,
+			2637,
+			-5975,
+			2636,
+			-5979,
+			2635,
+			-5983,
+			2634,
+			-5987,
+			2633,
+			-5991,
+			2633,
+			-5995,
+			2632,
+			-5999,
+			2631,
+			-6003,
+			2630,
+			-6007,
+			2629,
+			-6011,
+			2628,
+			-6043,
+			2633,
+			-6047,
+			2632,
+			-6233,
+			2570,
+			-6027,
+			2624,
+			-6031,
+			2623,
+			-6039,
+			2620,
+			-6043,
+			2619,
+			-6194,
+			2569,
+			-6198,
+			2568,
+			-6229,
+			2558,
+			-6249,
+			2565,
+			-6253,
+			2564,
+			-6316,
+			2550,
+			-6320,
+			2549,
+			-6323,
+			2548,
+			-6327,
+			2548,
+			-6331,
+			2548,
+			-6335,
+			2548,
+			-6339,
+			2548,
+			-6343,
+			2548,
+			-6347,
+			2548,
+			-6351,
+			2548,
+			-6298,
+			2540,
+			-6301,
+			2539,
+			-6355,
+			2547,
+			-6359,
+			2547,
+			-6362,
+			2547,
+			-6367,
+			2534,
+			-6437,
+			2552,
+			-6481,
+			2554,
+			-6485,
+			2554,
+			-6481,
+			2541,
+			-6485,
+			2541,
+			-6552,
+			2557,
+			-6556,
+			2558,
+			-6568,
+			2560,
+			-6591,
+			2565,
+			-6655,
+			2592,
+			-6658,
+			2594,
+			-6661,
+			2597,
+			-6664,
+			2599,
+			-6667,
+			2602,
+			-6671,
+			2605,
+			-6674,
+			2607,
+			-6677,
+			2610,
+			-6680,
+			2612,
+			-6683,
+			2615,
+			-6686,
+			2618,
+			-6689,
+			2620,
+			-6692,
+			2623,
+			-6695,
+			2626,
+			-6698,
+			2628,
+			-6701,
+			2631,
+			-6704,
+			2634,
+			-6763,
+			2685,
+			-6767,
+			2687,
+			-6801,
+			2715,
+			-6931,
+			2756,
+			-6555,
+			2544,
+			-6567,
+			2546,
+			-6571,
+			2547,
+			-6707,
+			2618,
+			-6775,
+			2677,
+			-6896,
+			2745,
+			-6900,
+			2745,
+			-7290,
+			2659,
+			-7293,
+			2660,
+			-7297,
+			2661,
+			-7301,
+			2661,
+			-7305,
+			2662,
+			-7309,
+			2663,
+			-7313,
+			2664,
+			-7317,
+			2665,
+			-7321,
+			2666,
+			-7325,
+			2667,
+			-7327,
+			2668,
+			-7331,
+			2669,
+			-7335,
+			2670,
+			-7339,
+			2671,
+			-7343,
+			2672,
+			-7347,
+			2673,
+			-7351,
+			2674,
+			-7354,
+			2675,
+			-7358,
+			2677,
+			-7362,
+			2678,
+			-7366,
+			2679,
+			-7370,
+			2680,
+			-7374,
+			2681,
+			-7377,
+			2682,
+			-7381,
+			2684,
+			-7385,
+			2685,
+			-7388,
+			2687,
+			-7392,
+			2688,
+			-7396,
+			2690,
+			-7399,
+			2691,
+			-7403,
+			2693,
+			-7407,
+			2694,
+			-7410,
+			2696,
+			-7414,
+			2698,
+			-7417,
+			2699,
+			-7421,
+			2701,
+			-7424,
+			2703,
+			-7428,
+			2705,
+			-7431,
+			2706,
+			-7435,
+			2708,
+			-7439,
+			2710,
+			-7442,
+			2712,
+			-7446,
+			2714,
+			-7449,
+			2716,
+			-7453,
+			2718,
+			-7456,
+			2720,
+			-7460,
+			2721,
+			-7463,
+			2723,
+			-7467,
+			2725,
+			-7470,
+			2727,
+			-7474,
+			2729,
+			-7477,
+			2731,
+			-7481,
+			2733,
+			-7485,
+			2734,
+			-7488,
+			2736,
+			-7492,
+			2738,
+			-7495,
+			2740,
+			-7500,
+			2742,
+			-7504,
+			2744,
+			-7507,
+			2746,
+			-7511,
+			2747,
+			-7515,
+			2749,
+			-7518,
+			2751,
+			-7522,
+			2752,
+			-7526,
+			2754,
+			-7529,
+			2756,
+			-7533,
+			2757,
+			-7537,
+			2759,
+			-7540,
+			2760,
+			-7543,
+			2762,
+			-7546,
+			2763,
+			-7550,
+			2765,
+			-7554,
+			2766,
+			-7557,
+			2768,
+			-7561,
+			2769,
+			-7565,
+			2771,
+			-7568,
+			2773,
+			-7049,
+			2692,
+			-7070,
+			2682,
+			-7074,
+			2680,
+			-7171,
+			2638,
+			-7404,
+			2679,
+			-7408,
+			2681,
+			-7546,
+			2748,
+			-7548,
+			2749,
+			-7552,
+			2751,
+			-7555,
+			2752,
+			-7559,
+			2754,
+			-7602,
+			2787,
+			-7755,
+			2835,
+			-8114,
+			2795,
+			-8117,
+			2793,
+			-7752,
+			2821,
+			-7755,
+			2822,
+			-8114,
+			2780,
+			-8151,
+			2756,
+			-8154,
+			2754,
+			-8159,
+			2751,
+			-8162,
+			2749,
+			-8172,
+			2743,
+			-8846,
+			2818,
+			-8843,
+			2815,
+			-8842,
+			2828,
+			-8839,
+			2825,
+			-8833,
+			2820,
+			-9191,
+			2960,
+			-9195,
+			2961,
+			-9395,
+			3025,
+			-9410,
+			3045,
+			-9414,
+			3046,
+			-9417,
+			3048,
+			-9418,
+			3034,
+			-9482,
+			3059,
+			-9485,
+			3060,
+			-9489,
+			3062,
+			-9497,
+			3065,
+			-9500,
+			3066,
+			-9584,
+			3110,
+			-9887,
+			3198,
+			-9531,
+			3078,
+			-10006,
+			3066,
+			-10008,
+			3062,
+			-10097,
+			2901,
+			-10100,
+			2898,
+			-10103,
+			2895,
+			-10106,
+			2893,
+			-10108,
+			2890,
+			-10111,
+			2887,
+			-10114,
+			2884,
+			-10117,
+			2881,
+			-10120,
+			2879,
+			-10123,
+			2876,
+			-10126,
+			2874,
+			-10129,
+			2871,
+			-10132,
+			2869,
+			-10135,
+			2866,
+			-10138,
+			2863,
+			-10141,
+			2861,
+			-10144,
+			2858,
+			-10148,
+			2856,
+			-10151,
+			2853,
+			-10153,
+			2851,
+			-10156,
+			2849,
+			-10160,
+			2846,
+			-10163,
+			2844,
+			-10166,
+			2842,
+			-10169,
+			2839,
+			-10172,
+			2837,
+			-10176,
+			2834,
+			-10179,
+			2832,
+			-10182,
+			2830,
+			-10185,
+			2827,
+			-10188,
+			2825,
+			-10192,
+			2823,
+			-10195,
+			2821,
+			-10209,
+			2829,
+			-10212,
+			2827,
+			-10216,
+			2825,
+			-10219,
+			2823,
+			-10223,
+			2821,
+			-10226,
+			2819,
+			-10230,
+			2817,
+			-10234,
+			2815,
+			-10238,
+			2814,
+			-10241,
+			2812,
+			-10245,
+			2810,
+			-10249,
+			2809,
+			-10252,
+			2807,
+			-10256,
+			2806,
+			-10260,
+			2804,
+			-10263,
+			2803,
+			-10267,
+			2801,
+			-10271,
+			2799,
+			-10274,
+			2798,
+			-10278,
+			2796,
+			-10282,
+			2795,
+			-10306,
+			2789,
+			-10308,
+			2788,
+			-10312,
+			2788,
+			-10199,
+			2819,
+			-10203,
+			2817,
+			-10206,
+			2815,
+			-10210,
+			2813,
+			-10213,
+			2811,
+			-10217,
+			2809,
+			-10220,
+			2807,
+			-10224,
+			2805,
+			-10229,
+			2803,
+			-10232,
+			2801,
+			-10236,
+			2800,
+			-10240,
+			2798,
+			-10243,
+			2797,
+			-10247,
+			2795,
+			-10251,
+			2793,
+			-10254,
+			2792,
+			-10258,
+			2790,
+			-10262,
+			2789,
+			-10265,
+			2787,
+			-10269,
+			2786,
+			-10273,
+			2784,
+			-10276,
+			2782,
+			-10280,
+			2781,
+			-10284,
+			2780,
+			-10288,
+			2779,
+			-10292,
+			2778,
+			-10312,
+			2775,
+			-5372,
+			3037,
+			-5376,
+			3038,
+			-5400,
+			3039,
+			-5404,
+			3039,
+			-5408,
+			3039,
+			-5412,
+			3039,
+			-5416,
+			3039,
+			-5290,
+			3019,
+			-5294,
+			3019,
+			-5322,
+			3021,
+			-5372,
+			3024,
+			-5376,
+			3024,
+			-5408,
+			3026,
+			-5400,
+			2997,
+			-5398,
+			2993,
+			-5397,
+			2989,
+			-5396,
+			2986,
+			-5395,
+			2982,
+			-5395,
+			2978,
+			-5394,
+			2974,
+			-5393,
+			2970,
+			-5392,
+			2966,
+			-5391,
+			2962,
+			-5391,
+			2959,
+			-5391,
+			2958,
+			-5391,
+			2954,
+			-5391,
+			2950,
+			-5391,
+			2946,
+			-5391,
+			2942,
+			-5391,
+			2938,
+			-5391,
+			2934,
+			-5392,
+			2933,
+			-5392,
+			2929,
+			-5393,
+			2925,
+			-5419,
+			3040,
+			-5415,
+			3039,
+			-5405,
+			3032,
+			-5402,
+			3029,
+			-5393,
+			3021,
+			-5374,
+			2938,
+			-5374,
+			2934,
+			-5375,
+			2930,
+			-5375,
+			2926,
+			-5378,
+			2914,
+			-5419,
+			2798,
+			-5420,
+			2795,
+			-5421,
+			2791,
+			-5422,
+			2787,
+			-5423,
+			2784,
+			-5423,
+			2780,
+			-5423,
+			2776,
+			-5423,
+			2772,
+			-5423,
+			2768,
+			-5385,
+			2914,
+			-5382,
+			2929,
+			-5381,
+			2936,
+			-5381,
+			2940,
+			-5381,
+			2944,
+			-5408,
+			3024,
+			-5410,
+			3027,
+			-5444,
+			2745,
+			-5445,
+			2749,
+			-5446,
+			2793,
+			-5445,
+			2796,
+			-5444,
+			2800,
+			-5443,
+			2804,
+			-5442,
+			2808,
+			-5441,
+			2812,
+			-5439,
+			2818,
+			-5437,
+			2822,
+			-5436,
+			2825,
+			-5434,
+			2829,
+			-5433,
+			2833,
+			-5431,
+			2837,
+			-5429,
+			2840,
+			-5400,
+			2925,
+			-5400,
+			2928,
+			-5399,
+			2932,
+			-5399,
+			2936,
+			-5398,
+			2940,
+			-5398,
+			2944,
+			-5398,
+			2948,
+			-5398,
+			2952,
+			-5398,
+			2956,
+			-5398,
+			2959,
+			-5399,
+			2963,
+			-5400,
+			2967,
+			-5401,
+			2971,
+			-5401,
+			2975,
+			-5402,
+			2979,
+			-5403,
+			2983,
+			-5404,
+			2986,
+			-5405,
+			2990,
+			-5407,
+			2994,
+			-5408,
+			2998,
+			-5409,
+			3001,
+			-5411,
+			3005,
+			-5410,
+			3004,
+			-5413,
+			3006,
+			-5416,
+			3009,
+			-5419,
+			3012,
+			-5422,
+			3015,
+			-5425,
+			3017,
+			-5430,
+			3025,
+			-5514,
+			3077,
+			-5510,
+			3075,
+			-5476,
+			3063,
+			-5473,
+			3061,
+			-5454,
+			3054,
+			-5450,
+			3053,
+			-5447,
+			3051,
+			-5443,
+			3050,
+			-5439,
+			3049,
+			-5435,
+			3048,
+			-5431,
+			3047,
+			-5423,
+			3044,
+			-5420,
+			3041,
+			-5615,
+			3115,
+			-5717,
+			3150,
+			-5713,
+			3149,
+			-5429,
+			3024,
+			-5433,
+			3023,
+			-5438,
+			3024,
+			-5442,
+			3025,
+			-5446,
+			3026,
+			-5450,
+			3027,
+			-5454,
+			3028,
+			-5458,
+			3030,
+			-5462,
+			3031,
+			-5465,
+			3032,
+			-5469,
+			3034,
+			-5473,
+			3035,
+			-5477,
+			3037,
+			-5480,
+			3038,
+			-5484,
+			3039,
+			-5488,
+			3041,
+			-5492,
+			3042,
+			-5495,
+			3044,
+			-5499,
+			3045,
+			-5503,
+			3047,
+			-5507,
+			3048,
+			-5510,
+			3049,
+			-5514,
+			3051,
+			-5518,
+			3052,
+			-5522,
+			3054,
+			-5525,
+			3055,
+			-5529,
+			3056,
+			-5533,
+			3058,
+			-5537,
+			3059,
+			-5540,
+			3061,
+			-5544,
+			3062,
+			-5548,
+			3064,
+			-5551,
+			3065,
+			-5555,
+			3066,
+			-5559,
+			3068,
+			-5562,
+			3069,
+			-5566,
+			3070,
+			-5570,
+			3072,
+			-5574,
+			3073,
+			-5577,
+			3075,
+			-5581,
+			3076,
+			-5586,
+			3078,
+			-5589,
+			3079,
+			-5593,
+			3081,
+			-5597,
+			3082,
+			-5601,
+			3083,
+			-5604,
+			3085,
+			-5608,
+			3086,
+			-5612,
+			3087,
+			-5616,
+			3089,
+			-5619,
+			3090,
+			-5623,
+			3092,
+			-5627,
+			3093,
+			-5631,
+			3094,
+			-5634,
+			3096,
+			-5638,
+			3097,
+			-5642,
+			3098,
+			-5646,
+			3100,
+			-5649,
+			3101,
+			-5653,
+			3103,
+			-5657,
+			3104,
+			-5661,
+			3105,
+			-5664,
+			3107,
+			-5668,
+			3108,
+			-5672,
+			3110,
+			-5676,
+			3111,
+			-5679,
+			3112,
+			-5683,
+			3114,
+			-5687,
+			3115,
+			-5691,
+			3116,
+			-5694,
+			3118,
+			-5698,
+			3119,
+			-5702,
+			3121,
+			-5706,
+			3122,
+			-5709,
+			3123,
+			-5713,
+			3125,
+			-5815,
+			3234,
+			-5812,
+			3231,
+			-5728,
+			3158,
+			-5724,
+			3156,
+			-5718,
+			3152,
+			-5715,
+			3149,
+			-5721,
+			3150,
+			-5725,
+			3150,
+			-5729,
+			3150,
+			-5728,
+			3150,
+			-5819,
+			3228,
+			-5820,
+			3230,
+			-5752,
+			3144,
+			-5756,
+			3146,
+			-5759,
+			3148,
+			-5765,
+			3152,
+			-5768,
+			3154,
+			-5771,
+			3157,
+			-5773,
+			3160,
+			-5776,
+			3163,
+			-5779,
+			3166,
+			-5782,
+			3168,
+			-5785,
+			3171,
+			-5788,
+			3174,
+			-5791,
+			3177,
+			-5793,
+			3180,
+			-5796,
+			3182,
+			-5799,
+			3185,
+			-5802,
+			3188,
+			-5805,
+			3191,
+			-5808,
+			3194,
+			-5811,
+			3196,
+			-5813,
+			3199,
+			-5816,
+			3202,
+			-5819,
+			3205,
+			-5822,
+			3208,
+			-5825,
+			3210,
+			-5828,
+			3213,
+			-5831,
+			3216,
+			-5835,
+			3221,
+			-5837,
+			3225,
+			-5839,
+			3228,
+			-5805,
+			3236,
+			-5808,
+			3235,
+			-5812,
+			3233,
+			-5816,
+			3232,
+			-5820,
+			3231,
+			-5838,
+			3228,
+			-5842,
+			3230,
+			-5846,
+			3231,
+			-5849,
+			3232,
+			-5853,
+			3234,
+			-5857,
+			3235,
+			-5861,
+			3236,
+			-5865,
+			3237,
+			-5868,
+			3238,
+			-5872,
+			3239,
+			-5876,
+			3240,
+			-5876,
+			3240,
+			-5880,
+			3240,
+			-5884,
+			3241,
+			-5888,
+			3241,
+			-5892,
+			3241,
+			-5896,
+			3241,
+			-5900,
+			3241,
+			-5904,
+			3242,
+			-5908,
+			3242,
+			-5912,
+			3242,
+			-5916,
+			3242,
+			-5920,
+			3242,
+			-5929,
+			3244,
+			-9731,
+			3316,
+			-9734,
+			3314,
+			-9738,
+			3312,
+			-8604,
+			3332,
+			-8576,
+			3330,
+			-8580,
+			3328,
+			-8584,
+			3326,
+			-8587,
+			3325,
+			-8591,
+			3323,
+			-8595,
+			3321,
+			-8609,
+			3315,
+			-8613,
+			3313,
+			-8617,
+			3312,
+			-8620,
+			3310,
+			-8624,
+			3308,
+			-8628,
+			3307,
+			-8631,
+			3305,
+			-8635,
+			3303,
+			-8638,
+			3302,
+			-8642,
+			3300,
+			-8646,
+			3298,
+			-8649,
+			3297,
+			-8079,
+			3020,
+			-8082,
+			3020,
+			-8086,
+			3021,
+			-8090,
+			3022,
+			-8094,
+			3022,
+			-8098,
+			3023,
+			-8104,
+			3024,
+			-8108,
+			3024,
+			-8112,
+			3025,
+			-8116,
+			3025,
+			-8120,
+			3026,
+			-8123,
+			3026,
+			-8127,
+			3027,
+			-8131,
+			3027,
+			-8135,
+			3028,
+			-8139,
+			3029,
+			-8143,
+			3029,
+			-8147,
+			3030,
+			-8151,
+			3030,
+			-8155,
+			3031,
+			-8158,
+			3031,
+			-8162,
+			3032,
+			-8165,
+			3033,
+			-8169,
+			3033,
+			-8173,
+			3034,
+			-8177,
+			3035,
+			-8181,
+			3035,
+			-8185,
+			3036,
+			-8189,
+			3037,
+			-8195,
+			3038,
+			-8199,
+			3038,
+			-8202,
+			3039,
+			-8206,
+			3040,
+			-8210,
+			3041,
+			-8214,
+			3041,
+			-8218,
+			3042,
+			-8222,
+			3043,
+			-8226,
+			3043,
+			-8230,
+			3044,
+			-8234,
+			3045,
+			-8238,
+			3045,
+			-8240,
+			3046,
+			-8244,
+			3047,
+			-8248,
+			3048,
+			-8252,
+			3048,
+			-8256,
+			3049,
+			-8259,
+			3050,
+			-8263,
+			3051,
+			-8269,
+			3052,
+			-8273,
+			3053,
+			-8277,
+			3054,
+			-8281,
+			3055,
+			-8284,
+			3056,
+			-8288,
+			3057,
+			-8292,
+			3058,
+			-8296,
+			3059,
+			-8300,
+			3060,
+			-8303,
+			3061,
+			-8307,
+			3062,
+			-8707,
+			3246,
+			-8711,
+			3248,
+			-8754,
+			3261,
+			-9182,
+			3353,
+			-9185,
+			3355,
+			-9189,
+			3357,
+			-9192,
+			3359,
+			-8750,
+			3248,
+			-8754,
+			3247,
+			-8876,
+			3227,
+			-8881,
+			3226,
+			-8949,
+			3220,
+			-8954,
+			3220,
+			-5762,
+			2696,
+			-5782,
+			2746,
+			-5786,
+			2751,
+			-5788,
+			2755,
+			-5790,
+			2758,
+			-5793,
+			2761,
+			-5796,
+			2765,
+			-5800,
+			2768,
+			-5803,
+			2770,
+			-5806,
+			2773,
+			-5809,
+			2775,
+			-5812,
+			2778,
+			-5816,
+			2780,
+			-5819,
+			2782,
+			-5823,
+			2784,
+			-5826,
+			2786,
+			-5831,
+			2788,
+			-5835,
+			2789,
+			-5814,
+			2762,
+			-5874,
+			2797,
+			-5878,
+			2797,
+			-5881,
+			2798,
+			-5885,
+			2798,
+			-5889,
+			2799,
+			-5893,
+			2800,
+			-5897,
+			2800,
+			-5901,
+			2801,
+			-5905,
+			2801,
+			-5909,
+			2801,
+			-5913,
+			2801,
+			-5917,
+			2801,
+			-5921,
+			2800,
+			-5925,
+			2800,
+			-5929,
+			2800,
+			-5943,
+			2799,
+			-5947,
+			2799,
+			-5951,
+			2800,
+			-5955,
+			2800,
+			-5959,
+			2800,
+			-5963,
+			2800,
+			-5966,
+			2801,
+			-5970,
+			2801,
+			-5974,
+			2802,
+			-5978,
+			2802,
+			-5982,
+			2803,
+			-5986,
+			2804,
+			-5990,
+			2804,
+			-5994,
+			2805,
+			-5998,
+			2805,
+			-6002,
+			2807,
+			-6006,
+			2808,
+			-6010,
+			2809,
+			-6013,
+			2810,
+			-6017,
+			2811,
+			-6021,
+			2812,
+			-6025,
+			2813,
+			-6029,
+			2814,
+			-6033,
+			2816,
+			-6036,
+			2817,
+			-6040,
+			2818,
+			-6044,
+			2819,
+			-6048,
+			2820,
+			-6052,
+			2821,
+			-6056,
+			2822,
+			-6059,
+			2823,
+			-6063,
+			2824,
+			-6067,
+			2826,
+			-6071,
+			2827,
+			-6075,
+			2828,
+			-6079,
+			2829,
+			-6082,
+			2830,
+			-6086,
+			2831,
+			-6090,
+			2832,
+			-6094,
+			2833,
+			-6098,
+			2835,
+			-6102,
+			2836,
+			-6105,
+			2837,
+			-6109,
+			2838,
+			-6113,
+			2839,
+			-6117,
+			2840,
+			-6121,
+			2842,
+			-6125,
+			2843,
+			-6128,
+			2844,
+			-6132,
+			2845,
+			-6136,
+			2846,
+			-6226,
+			2874,
+			-6229,
+			2876,
+			-6233,
+			2878,
+			-6237,
+			2879,
+			-6240,
+			2881,
+			-6244,
+			2883,
+			-6247,
+			2885,
+			-6251,
+			2887,
+			-6254,
+			2888,
+			-6256,
+			2890,
+			-6259,
+			2892,
+			-6262,
+			2894,
+			-6265,
+			2897,
+			-6268,
+			2899,
+			-6271,
+			2902,
+			-6275,
+			2904,
+			-6278,
+			2907,
+			-6281,
+			2909,
+			-6284,
+			2912,
+			-6287,
+			2914,
+			-6290,
+			2917,
+			-6294,
+			2920,
+			-6297,
+			2923,
+			-6300,
+			2926,
+			-6303,
+			2929,
+			-6306,
+			2932,
+			-6308,
+			2934,
+			-6311,
+			2937,
+			-6314,
+			2940,
+			-6317,
+			2943,
+			-6320,
+			2946,
+			-6322,
+			2949,
+			-6325,
+			2951,
+			-6328,
+			2954,
+			-6331,
+			2957,
+			-6334,
+			2960,
+			-6337,
+			2963,
+			-6339,
+			2966,
+			-6342,
+			2968,
+			-6345,
+			2970,
+			-6348,
+			2973,
+			-6351,
+			2976,
+			-6354,
+			2978,
+			-6357,
+			2981,
+			-6360,
+			2983,
+			-6363,
+			2986,
+			-6366,
+			2988,
+			-6369,
+			2991,
+			-6372,
+			2994,
+			-6375,
+			2996,
+			-6378,
+			2999,
+			-6381,
+			3001,
+			-6385,
+			3004,
+			-6388,
+			3006,
+			-6392,
+			3010,
+			-6395,
+			3012,
+			-6398,
+			3014,
+			-6401,
+			3017,
+			-6404,
+			3019,
+			-6407,
+			3022,
+			-6411,
+			3024,
+			-6414,
+			3027,
+			-6417,
+			3029,
+			-6420,
+			3032,
+			-6423,
+			3034,
+			-6426,
+			3036,
+			-6430,
+			3039,
+			-6433,
+			3041,
+			-6436,
+			3044,
+			-6439,
+			3046,
+			-6442,
+			3049,
+			-6446,
+			3051,
+			-5964,
+			2787,
+			-5968,
+			2788,
+			-5972,
+			2788,
+			-5976,
+			2789,
+			-5980,
+			2789,
+			-5984,
+			2790,
+			-5988,
+			2790,
+			-5992,
+			2791,
+			-5996,
+			2791,
+			-6002,
+			2793,
+			-6006,
+			2794,
+			-6009,
+			2795,
+			-6013,
+			2796,
+			-6017,
+			2797,
+			-6021,
+			2798,
+			-6025,
+			2799,
+			-6029,
+			2800,
+			-6032,
+			2802,
+			-6036,
+			2803,
+			-6040,
+			2804,
+			-6044,
+			2805,
+			-6048,
+			2806,
+			-6052,
+			2807,
+			-6056,
+			2808,
+			-6059,
+			2809,
+			-6063,
+			2810,
+			-6067,
+			2812,
+			-6071,
+			2813,
+			-6075,
+			2814,
+			-6079,
+			2815,
+			-6082,
+			2816,
+			-6086,
+			2817,
+			-6090,
+			2818,
+			-6094,
+			2820,
+			-6098,
+			2821,
+			-6102,
+			2822,
+			-6105,
+			2823,
+			-6109,
+			2824,
+			-6113,
+			2825,
+			-6117,
+			2827,
+			-6121,
+			2828,
+			-6125,
+			2829,
+			-6128,
+			2830,
+			-6132,
+			2831,
+			-6136,
+			2832,
+			-6140,
+			2833,
+			-6144,
+			2835,
+			-6148,
+			2836,
+			-6151,
+			2837,
+			-6155,
+			2838,
+			-6159,
+			2839,
+			-6163,
+			2840,
+			-6167,
+			2842,
+			-6170,
+			2843,
+			-6174,
+			2844,
+			-6178,
+			2845,
+			-6182,
+			2846,
+			-6186,
+			2847,
+			-6190,
+			2849,
+			-6193,
+			2850,
+			-6197,
+			2851,
+			-6201,
+			2852,
+			-6205,
+			2853,
+			-6209,
+			2854,
+			-6213,
+			2856,
+			-6216,
+			2857,
+			-6220,
+			2858,
+			-6224,
+			2859,
+			-6228,
+			2860,
+			-6232,
+			2862,
+			-6236,
+			2864,
+			-6239,
+			2866,
+			-6243,
+			2867,
+			-6246,
+			2869,
+			-6250,
+			2871,
+			-6253,
+			2873,
+			-6257,
+			2875,
+			-6260,
+			2877,
+			-6264,
+			2879,
+			-6267,
+			2882,
+			-6270,
+			2884,
+			-6273,
+			2887,
+			-6277,
+			2889,
+			-6280,
+			2891,
+			-6283,
+			2894,
+			-6286,
+			2896,
+			-6289,
+			2899,
+			-6292,
+			2901,
+			-6295,
+			2904,
+			-6299,
+			2906,
+			-6304,
+			2911,
+			-6306,
+			2914,
+			-6309,
+			2916,
+			-6312,
+			2919,
+			-6315,
+			2922,
+			-6318,
+			2925,
+			-6321,
+			2928,
+			-6323,
+			2931,
+			-6326,
+			2933,
+			-6329,
+			2936,
+			-6332,
+			2939,
+			-6335,
+			2942,
+			-6338,
+			2945,
+			-6340,
+			2948,
+			-6343,
+			2950,
+			-6346,
+			2953,
+			-6349,
+			2956,
+			-6352,
+			2959,
+			-6353,
+			2960,
+			-6356,
+			2963,
+			-6359,
+			2965,
+			-6362,
+			2968,
+			-6365,
+			2970,
+			-6369,
+			2973,
+			-6372,
+			2976,
+			-6375,
+			2978,
+			-6378,
+			2981,
+			-6381,
+			2983,
+			-6384,
+			2986,
+			-6390,
+			2991,
+			-6393,
+			2994,
+			-6406,
+			3004,
+			-6409,
+			3006,
+			-6412,
+			3009,
+			-6416,
+			3011,
+			-6419,
+			3014,
+			-6422,
+			3016,
+			-6425,
+			3018,
+			-6428,
+			3021,
+			-6431,
+			3023,
+			-6435,
+			3026,
+			-7627,
+			3034,
+			-7630,
+			3032,
+			-7634,
+			3030,
+			-7637,
+			3028,
+			-7770,
+			3019,
+			-7774,
+			3019,
+			-7778,
+			3019,
+			-7782,
+			3019,
+			-7786,
+			3019,
+			-7790,
+			3019,
+			-7794,
+			3019,
+			-7798,
+			3019,
+			-7802,
+			3019,
+			-7806,
+			3019,
+			-7810,
+			3019,
+			-7814,
+			3019,
+			-7818,
+			3019,
+			-7822,
+			3019,
+			-7826,
+			3019,
+			-7830,
+			3019,
+			-7834,
+			3019,
+			-7838,
+			3019,
+			-7842,
+			3019,
+			-7846,
+			3019,
+			-7850,
+			3019,
+			-7854,
+			3019,
+			-7858,
+			3018,
+			-7862,
+			3018,
+			-7866,
+			3018,
+			-7870,
+			3018,
+			-7874,
+			3018,
+			-7878,
+			3018,
+			-7882,
+			3018,
+			-7886,
+			3018,
+			-7890,
+			3018,
+			-7894,
+			3018,
+			-7898,
+			3018,
+			-7902,
+			3018,
+			-7906,
+			3018,
+			-7910,
+			3018,
+			-7914,
+			3018,
+			-7918,
+			3018,
+			-7922,
+			3018,
+			-7926,
+			3018,
+			-7930,
+			3018,
+			-7934,
+			3018,
+			-7938,
+			3018,
+			-7942,
+			3018,
+			-7946,
+			3018,
+			-7950,
+			3018,
+			-7954,
+			3018,
+			-7958,
+			3018,
+			-7962,
+			3018,
+			-7966,
+			3018,
+			-7970,
+			3017,
+			-7974,
+			3017,
+			-7978,
+			3017,
+			-7982,
+			3017,
+			-7986,
+			3017,
+			-7990,
+			3017,
+			-7994,
+			3017,
+			-7996,
+			3017,
+			-8e3,
+			3017,
+			-8004,
+			3018,
+			-8008,
+			3018,
+			-8012,
+			3018,
+			-8016,
+			3018,
+			-8020,
+			3018,
+			-8024,
+			3018,
+			-8028,
+			3018,
+			-8032,
+			3018,
+			-8036,
+			3018,
+			-8040,
+			3019,
+			-8044,
+			3019,
+			-8048,
+			3019,
+			-8052,
+			3019,
+			-8056,
+			3019,
+			-8060,
+			3019,
+			-8064,
+			3019,
+			-8068,
+			3019,
+			-8072,
+			3019,
+			-8076,
+			3019
+		],
+		drives: [
+			{
+				"id": "c10063000",
+				"half": 5.5,
+				"points": [
+					[-7553.69, 2843.97],
+					[-7572.77, 2838.47],
+					[-7582.33, 2838.38],
+					[-7591.25, 2840.06],
+					[-7627.98, 2855.17],
+					[-7710.68, 2885.9],
+					[-7823.31, 2927.71],
+					[-7937.67, 2972.85],
+					[-7971.19, 2983.72],
+					[-8034.18, 2999.99],
+					[-8077.52, 3012.85]
+				]
+			},
+			{
+				"id": "c10272101",
+				"half": 7.35,
+				"points": [
+					[-6875.38, 2481.91],
+					[-6880.25, 2491.64],
+					[-6880.94, 2506.86],
+					[-6883.72, 2519.08],
+					[-6890, 2533.91],
+					[-6900.39, 2545.78],
+					[-6911.85, 2555.15],
+					[-6926.45, 2560.01],
+					[-6935.51, 2562.74],
+					[-6951.24, 2562.06],
+					[-7033.51, 2554.67],
+					[-7069.11, 2548.83],
+					[-7105.7, 2544.03],
+					[-7133.16, 2540.05],
+					[-7167.09, 2541.27],
+					[-7197.4, 2545.97],
+					[-7231.75, 2551.76],
+					[-7269.67, 2556.11],
+					[-7312.18, 2559.03],
+					[-7362.8, 2562.13],
+					[-7416.46, 2565.29],
+					[-7463.05, 2567.29],
+					[-7491.81, 2573.47],
+					[-7508.86, 2581.94],
+					[-7526.35, 2593.97],
+					[-7540.21, 2609.46],
+					[-7549.55, 2623.34],
+					[-7556.77, 2641.23],
+					[-7560.96, 2659.06],
+					[-7561.59, 2669.43],
+					[-7557.25, 2689.51]
+				]
+			},
+			{
+				"id": "c10272201",
+				"half": 7.35,
+				"points": [
+					[-7557.25, 2689.51],
+					[-7548.74, 2674.48],
+					[-7548.35, 2660.91],
+					[-7544.63, 2645.09],
+					[-7538.27, 2629.33],
+					[-7530.17, 2617.28],
+					[-7517.9, 2603.57],
+					[-7502.41, 2592.92],
+					[-7487.59, 2585.56],
+					[-7461.43, 2579.94],
+					[-7420.28, 2576.52],
+					[-7359.03, 2572.69],
+					[-7307.9, 2569.59],
+					[-7273.49, 2567.34],
+					[-7227.99, 2561.82],
+					[-7199.69, 2557.67],
+					[-7165.84, 2552.4],
+					[-7133.85, 2552.79],
+					[-7109.53, 2554.75],
+					[-7070.96, 2561.4],
+					[-7031.75, 2565.78],
+					[-6952.08, 2574.73],
+					[-6933.92, 2575.52],
+					[-6922.61, 2572.12],
+					[-6905.63, 2566.46],
+					[-6891.54, 2554.95],
+					[-6879.1, 2540.74],
+					[-6871.59, 2523],
+					[-6868.31, 2508.57],
+					[-6867.56, 2492.22],
+					[-6875.38, 2481.91]
+				]
+			},
+			{
+				"id": "c11981000",
+				"half": 5.5,
+				"points": [
+					[-5719.39, 3141.09],
+					[-5742.46, 3125.11],
+					[-5757.45, 3119.38],
+					[-5825.14, 3105],
+					[-5852.1, 3105.1],
+					[-5899.04, 3113.47]
+				]
+			},
+			{
+				"id": "c11982000",
+				"half": 5.5,
+				"points": [
+					[-5899.04, 3113.47],
+					[-5905.69, 3120.63],
+					[-5968.95, 3162.39],
+					[-6000.69, 3178.39],
+					[-6012.29, 3179.1],
+					[-6054.23, 3173.93],
+					[-6072.82, 3173.86],
+					[-6098.75, 3178.59],
+					[-6225.59, 3226.55]
+				]
+			},
+			{
+				"id": "c11983000",
+				"half": 5.5,
+				"points": [
+					[-6225.59, 3226.55],
+					[-6297.59, 3248.75],
+					[-6310.57, 3250.42],
+					[-6332.86, 3251.35],
+					[-6364.12, 3245.5],
+					[-6385.7, 3237.49],
+					[-6405.57, 3221.46]
+				]
+			},
+			{
+				"id": "c11984000",
+				"half": 5.5,
+				"points": [
+					[-6405.57, 3221.46],
+					[-6407.03, 3195.12],
+					[-6410.48, 3165.93],
+					[-6419.33, 3104.3],
+					[-6424.88, 3086.95],
+					[-6431.54, 3073.17],
+					[-6436.42, 3065.72],
+					[-6456.34, 3050.9]
+				]
+			},
+			{
+				"id": "c11985000",
+				"half": 5.5,
+				"points": [
+					[-6456.34, 3050.9],
+					[-6482.69, 3031.3],
+					[-6573.47, 2966.11]
+				]
+			},
+			{
+				"id": "c11986000",
+				"half": 5.5,
+				"points": [
+					[-6573.47, 2966.11],
+					[-6608.46, 2947.04],
+					[-6644.09, 2931.34],
+					[-6698.89, 2918.1]
+				]
+			},
+			{
+				"id": "c11987000",
+				"half": 5.5,
+				"points": [
+					[-6698.89, 2918.1],
+					[-6730.54, 2916.64],
+					[-6773.01, 2917.07],
+					[-6801.52, 2919.55],
+					[-6834.67, 2925.44],
+					[-6857.86, 2933.96],
+					[-6881.17, 2947.42],
+					[-6902.05, 2964.85],
+					[-6917.92, 2984.54],
+					[-6926.51, 3002.42],
+					[-6934.71, 3027.37],
+					[-6937.64, 3045.36],
+					[-6940.45, 3068.55],
+					[-6947.73, 3092.77],
+					[-6953.09, 3103.7]
+				]
+			},
+			{
+				"id": "c11988000",
+				"half": 5.5,
+				"points": [
+					[-6953.09, 3103.7],
+					[-6958.14, 3113.99],
+					[-6973.52, 3134.61],
+					[-6995.37, 3150.41],
+					[-7009.06, 3156.98]
+				]
+			},
+			{
+				"id": "c11989000",
+				"half": 5.5,
+				"points": [
+					[-7009.06, 3156.98],
+					[-7031.38, 3166.76],
+					[-7183.39, 3222.06],
+					[-7234.87, 3238.53],
+					[-7319.74, 3260.76],
+					[-7368.67, 3267.35]
+				]
+			},
+			{
+				"id": "c11990000",
+				"half": 5.5,
+				"points": [
+					[-7368.67, 3267.35],
+					[-7387.39, 3270.11],
+					[-7424.32, 3277.1],
+					[-7447.6, 3283.53]
+				]
+			},
+			{
+				"id": "c11991000",
+				"half": 5.5,
+				"points": [
+					[-7447.6, 3283.53],
+					[-7457.7, 3286.32],
+					[-7469.37, 3286.57],
+					[-7479.85, 3285.57],
+					[-7500.65, 3280.17],
+					[-7515.39, 3273.43],
+					[-7557.73, 3249.76],
+					[-7593.94, 3228.39],
+					[-7636.66, 3210.08],
+					[-7676.35, 3196.57],
+					[-7726.19, 3186.92],
+					[-7754.68, 3185.33],
+					[-7788.47, 3186.54],
+					[-7809.84, 3188.8]
+				]
+			},
+			{
+				"id": "c11992000",
+				"half": 5.5,
+				"points": [
+					[-7809.84, 3188.8],
+					[-7830.43, 3192.53],
+					[-7890.86, 3211.09],
+					[-7914.89, 3213.3],
+					[-7939.7, 3213.58],
+					[-7967.03, 3209.78],
+					[-7990.05, 3202.49],
+					[-8008.48, 3193.64],
+					[-8033.12, 3179.08],
+					[-8061.02, 3171.16],
+					[-8072.73, 3169.7],
+					[-8094.12, 3170.4],
+					[-8115.21, 3174.01],
+					[-8138.42, 3181.07],
+					[-8158.13, 3191.95],
+					[-8193.16, 3215.31],
+					[-8220.97, 3234.39],
+					[-8266.71, 3268.44],
+					[-8292.62, 3285.53],
+					[-8311.86, 3296.16],
+					[-8329.23, 3303.1],
+					[-8366.22, 3313.86],
+					[-8424.85, 3328.58],
+					[-8483.44, 3338.75],
+					[-8519.09, 3341.61],
+					[-8546.62, 3341.53],
+					[-8570.09, 3339.8]
+				]
+			},
+			{
+				"id": "c11993000",
+				"half": 5.5,
+				"points": [
+					[-8570.09, 3339.8],
+					[-8603.88, 3343.55],
+					[-8633.2, 3344.33],
+					[-8677.01, 3342.08],
+					[-8701.9, 3340.1],
+					[-8748.49, 3335.62],
+					[-8842.13, 3326.22],
+					[-8910.33, 3323.58],
+					[-8960.65, 3326.02],
+					[-9015.71, 3334.06]
+				]
+			},
+			{
+				"id": "c11994000",
+				"half": 5.7,
+				"points": [
+					[-9015.71, 3334.06],
+					[-9050.17, 3339.09],
+					[-9103.34, 3346.61],
+					[-9149.64, 3355.8],
+					[-9193.87, 3365.86],
+					[-9217.5, 3369.56]
+				]
+			},
+			{
+				"id": "c11995000",
+				"half": 5.7,
+				"points": [
+					[-9217.5, 3369.56],
+					[-9240.51, 3380.31],
+					[-9285.46, 3399.5],
+					[-9313.27, 3409.66],
+					[-9323.26, 3411.7],
+					[-9344.64, 3413.52],
+					[-9380, 3412],
+					[-9393.48, 3410.47],
+					[-9437.94, 3402.38]
+				]
+			},
+			{
+				"id": "c11996000",
+				"half": 5.5,
+				"points": [
+					[-9437.94, 3402.38],
+					[-9609.72, 3363.11],
+					[-9613.58, 3360.65],
+					[-9725.05, 3326.91]
+				]
+			},
+			{
+				"id": "c11997000",
+				"half": 5.5,
+				"points": [
+					[-9725.05, 3326.91],
+					[-9854.86, 3332.48],
+					[-9891.37, 3336.28],
+					[-9928.69, 3343.11],
+					[-9961.65, 3351.99],
+					[-10039.39, 3380.78],
+					[-10064.54, 3392.21]
+				]
+			},
+			{
+				"id": "c11998000",
+				"half": 5.5,
+				"points": [
+					[-10064.54, 3392.21],
+					[-10093.74, 3405.2],
+					[-10099.2, 3407.92]
+				]
+			},
+			{
+				"id": "c11999000",
+				"half": 5.5,
+				"points": [
+					[-10099.2, 3407.92],
+					[-10186.85, 3451.54],
+					[-10193.33, 3470.62],
+					[-10190.56, 3492.63]
+				]
+			},
+			{
+				"id": "c12011000",
+				"half": 5.5,
+				"points": [
+					[-6416.98, 2544.31],
+					[-6419.82, 2563.21],
+					[-6419.77, 2575.73],
+					[-6423.71, 2590.45],
+					[-6433.34, 2606.98],
+					[-6474.96, 2645.78]
+				]
+			},
+			{
+				"id": "c12012000",
+				"half": 3.9,
+				"points": [[-6474.96, 2645.78], [-6657.94, 2811.17]]
+			},
+			{
+				"id": "c12013000",
+				"half": 3.9,
+				"points": [
+					[-6657.94, 2811.17],
+					[-6670.41, 2832.69],
+					[-6682.43, 2861.47]
+				]
+			},
+			{
+				"id": "c12014000",
+				"half": 3.9,
+				"points": [
+					[-6682.43, 2861.47],
+					[-6687.9, 2874.57],
+					[-6698.89, 2918.1]
+				]
+			},
+			{
+				"id": "c12051000",
+				"half": 5.5,
+				"points": [
+					[-8983.43, 2645.42],
+					[-8958.39, 2644.12],
+					[-8919.13, 2639.65],
+					[-8884.28, 2633.98],
+					[-8869.81, 2634.21],
+					[-8827.17, 2641.64],
+					[-8804.45, 2642.62],
+					[-8777.85, 2635.08],
+					[-8746.87, 2630.67],
+					[-8727.81, 2631.91],
+					[-8708.17, 2636.43],
+					[-8689.78, 2645.47],
+					[-8685.1, 2658],
+					[-8679.85, 2671.53],
+					[-8659.86, 2678.85],
+					[-8635.56, 2680.14],
+					[-8618.57, 2678.5],
+					[-8596.1, 2673.66],
+					[-8560.7, 2661.52],
+					[-8532.38, 2649.32],
+					[-8457.37, 2612.53],
+					[-8443.66, 2610.36]
+				]
+			},
+			{
+				"id": "c12238000",
+				"half": 5.5,
+				"points": [
+					[-7042.12, 2702.03],
+					[-7076.89, 2716.15],
+					[-7153.19, 2712.99],
+					[-7168.4, 2710.72],
+					[-7191.95, 2703.42],
+					[-7213.24, 2699.97],
+					[-7233.09, 2703.85],
+					[-7251.5, 2713.77],
+					[-7261.16, 2721.02]
+				]
+			},
+			{
+				"id": "c12239000",
+				"half": 3.9,
+				"points": [
+					[-7261.16, 2721.02],
+					[-7266.27, 2732.71],
+					[-7274.43, 2756.27],
+					[-7276.23, 2774.26],
+					[-7273.86, 2791.16],
+					[-7265, 2802.47],
+					[-7242.12, 2809.72],
+					[-7204.71, 2816.73],
+					[-7183.79, 2823.21],
+					[-7168.01, 2831.98],
+					[-7132.74, 2861.11],
+					[-7119.12, 2870.35],
+					[-7086.82, 2881.8],
+					[-7066.4, 2884.83],
+					[-7049.12, 2882.74],
+					[-7001.72, 2870.91],
+					[-6957.24, 2864.34],
+					[-6914.93, 2857.82],
+					[-6881.35, 2848.02],
+					[-6861.9, 2845.87],
+					[-6849.22, 2851.67],
+					[-6844.18, 2864.56],
+					[-6847.75, 2880.22],
+					[-6863.9, 2894.86],
+					[-6881.86, 2906.06],
+					[-6901.02, 2921.62],
+					[-6921.43, 2939.81],
+					[-6944.26, 2966.28],
+					[-6953.88, 2982.51],
+					[-6959.56, 3000.82],
+					[-6962.6, 3041.59],
+					[-6963.99, 3080.98],
+					[-6953.09, 3103.7]
+				]
+			},
+			{
+				"id": "c12240000",
+				"half": 3.9,
+				"points": [
+					[-7009.06, 3156.98],
+					[-7041.48, 3142],
+					[-7056.86, 3131.93],
+					[-7073.41, 3127.52],
+					[-7090.3, 3127.44],
+					[-7108.17, 3131],
+					[-7127.77, 3131.68],
+					[-7150.92, 3128.72],
+					[-7191.77, 3122.22],
+					[-7241.31, 3114.6],
+					[-7266.04, 3112.53],
+					[-7299.38, 3113.23],
+					[-7327.46, 3116.86],
+					[-7341.28, 3118.88],
+					[-7353.46, 3116.54],
+					[-7363.53, 3111.12],
+					[-7375.93, 3098.39],
+					[-7386.41, 3073.93],
+					[-7391.2, 3051.94],
+					[-7391.24, 3029.85],
+					[-7386.1, 3006.36],
+					[-7378.82, 2981.95],
+					[-7379, 2952.94],
+					[-7386.46, 2927.97],
+					[-7395.1, 2908.67],
+					[-7402.53, 2885],
+					[-7407.43, 2857.82],
+					[-7407.69, 2825.35],
+					[-7405.65, 2798.88],
+					[-7402.89, 2785.83],
+					[-7392.4, 2770.02],
+					[-7383.04, 2762.03],
+					[-7371, 2757.44],
+					[-7360.53, 2741.06],
+					[-7280.26, 2722.67],
+					[-7261.16, 2721.02]
+				]
+			},
+			{
+				"id": "c12273101",
+				"half": 5.7,
+				"points": [
+					[-8999.33, 3636.66],
+					[-8993.32, 3624.53],
+					[-9008.57, 3342.89],
+					[-9015.71, 3334.06]
+				]
+			},
+			{
+				"id": "c12273201",
+				"half": 5.7,
+				"points": [
+					[-9015.71, 3334.06],
+					[-9021.84, 3343.61],
+					[-9006.57, 3625.52],
+					[-8999.33, 3636.66]
+				]
+			},
+			{
+				"id": "c12295000",
+				"half": 5.5,
+				"points": [[-10099.2, 3407.92], [-10120.83, 3364.64]]
+			},
+			{
+				"id": "c12672000",
+				"half": 5.5,
+				"points": [
+					[-7573.23, 3078.7],
+					[-7565.93, 3097.65],
+					[-7551.44, 3130.25],
+					[-7525.55, 3174.82],
+					[-7501.89, 3214.12],
+					[-7482.76, 3240.26],
+					[-7450.7, 3270.99],
+					[-7447.6, 3283.53]
+				]
+			},
+			{
+				"id": "c12673000",
+				"half": 5.5,
+				"points": [
+					[-7573.23, 3078.7],
+					[-7527.1, 2981.86],
+					[-7520.41, 2960.58],
+					[-7517.66, 2941.66],
+					[-7520.75, 2917.45],
+					[-7527.74, 2897.31],
+					[-7533.18, 2883.43],
+					[-7553.69, 2843.97]
+				]
+			},
+			{
+				"id": "c12674000",
+				"half": 5.5,
+				"points": [[-7553.69, 2843.97], [-7591.73, 2775.27]]
+			},
+			{
+				"id": "c12675000",
+				"half": 5.5,
+				"points": [
+					[-7591.73, 2775.27],
+					[-7602.9, 2761.49],
+					[-7622.12, 2731.04],
+					[-7640.31, 2708.57],
+					[-7658.11, 2691.24],
+					[-7677.83, 2677.66],
+					[-7696.32, 2668.05],
+					[-7730.06, 2653.05],
+					[-7742.56, 2643.32],
+					[-7758.19, 2620.76]
+				]
+			},
+			{
+				"id": "c12982000",
+				"half": 5.5,
+				"points": [
+					[-5312.58, 2650.92],
+					[-5349.9, 2634.28],
+					[-5358.02, 2635.34],
+					[-5379.83, 2647.61],
+					[-5386.84, 2653.22],
+					[-5399.56, 2684.79],
+					[-5401.44, 2693.57],
+					[-5395.59, 2704.7]
+				]
+			},
+			{
+				"id": "c12983000",
+				"half": 3.9,
+				"points": [[-8914.18, 2808.33], [-8945.28, 2833.97]]
+			},
+			{
+				"id": "c12985000",
+				"half": 5.5,
+				"points": [[-6552.72, 2914.06], [-6682.43, 2861.47]]
+			},
+			{
+				"id": "c12991000",
+				"half": 5.5,
+				"points": [
+					[-10200.5, 2825.7],
+					[-10189.97, 2804.79],
+					[-10194.89, 2797.89],
+					[-10198.97, 2786.2]
+				]
+			},
+			{
+				"id": "c12993000",
+				"half": 5.5,
+				"points": [
+					[-10096.01, 3326.59],
+					[-10085.52, 3334.12],
+					[-10080.6, 3342.62],
+					[-10076.2, 3356.11],
+					[-10075.65, 3370.26],
+					[-10064.54, 3392.21]
+				]
+			},
+			{
+				"id": "c12998000",
+				"half": 5.5,
+				"points": [
+					[-9403.96, 3298.01],
+					[-9417.18, 3296.75],
+					[-9448.28, 3264.02]
+				]
+			},
+			{
+				"id": "c12999000",
+				"half": 5.5,
+				"points": [
+					[-10091.43, 2915.34],
+					[-10039.58, 2892],
+					[-9957.84, 2931.23],
+					[-9943.02, 2935.09]
+				]
+			},
+			{
+				"id": "c1380000",
+				"half": 5.5,
+				"points": [
+					[-7809.84, 3188.8],
+					[-7808.11, 3216.89],
+					[-7811.38, 3237.66],
+					[-7823.09, 3261.26],
+					[-7837.09, 3276.95],
+					[-7866.82, 3302],
+					[-7901.9, 3324.5],
+					[-7918.54, 3340.78],
+					[-7926.22, 3354.21],
+					[-7925.54, 3367.5]
+				]
+			},
+			{
+				"id": "c159000",
+				"half": 3.9,
+				"points": [[-5840.87, 3255.88], [-5833.39, 3235.56]]
+			},
+			{
+				"id": "c1646000",
+				"half": 5.5,
+				"points": [
+					[-8441.14, 2572.2],
+					[-8441.77, 2590.69],
+					[-8443.66, 2610.36]
+				]
+			},
+			{
+				"id": "c1647000",
+				"half": 5.5,
+				"points": [
+					[-8443.66, 2610.36],
+					[-8446.68, 2642.49],
+					[-8449.41, 2664.99],
+					[-8457.2, 2694.41],
+					[-8461.61, 2713.34],
+					[-8464.47, 2731.02]
+				]
+			},
+			{
+				"id": "c1795000",
+				"half": 5.5,
+				"points": [
+					[-9007.69, 2604.77],
+					[-9005.2, 2617.15],
+					[-8983.43, 2645.42]
+				]
+			},
+			{
+				"id": "c1796000",
+				"half": 5.5,
+				"points": [
+					[-8983.43, 2645.42],
+					[-8980.31, 2743.84],
+					[-8975.37, 2758.84],
+					[-8966.29, 2768.19],
+					[-8958.36, 2774.3]
+				]
+			},
+			{
+				"id": "c1797000",
+				"half": 3.9,
+				"points": [[-8914.18, 2808.33], [-8958.36, 2774.3]]
+			},
+			{
+				"id": "c1798000",
+				"half": 3.9,
+				"points": [
+					[-8818.45, 2798.92],
+					[-8849.61, 2804.81],
+					[-8914.18, 2808.33]
+				]
+			},
+			{
+				"id": "c1799000",
+				"half": 3.9,
+				"points": [
+					[-8958.36, 2774.3],
+					[-8950, 2802.75],
+					[-8945.28, 2833.97]
+				]
+			},
+			{
+				"id": "c1800000",
+				"half": 3.9,
+				"points": [
+					[-8945.28, 2833.97],
+					[-8982.45, 2884.64],
+					[-9024.3, 2908.91]
+				]
+			},
+			{
+				"id": "c1909000",
+				"half": 5.7,
+				"points": [[-9437.94, 3402.38], [-9435.61, 3451.19]]
+			},
+			{
+				"id": "c2042000",
+				"half": 5.5,
+				"points": [
+					[-10045.1, 2664.37],
+					[-10044.1, 2704.57],
+					[-10050.5, 2763.01],
+					[-10055.3, 2791.74],
+					[-10063.25, 2831.06],
+					[-10074.72, 2873.93],
+					[-10091.43, 2915.34]
+				]
+			},
+			{
+				"id": "c2430000",
+				"half": 5.5,
+				"points": [
+					[-5695.96, 2352.06],
+					[-5696.69, 2368.79],
+					[-5700.35, 2389.29],
+					[-5706.01, 2402.77],
+					[-5730.57, 2435.96],
+					[-5759.27, 2470.37]
+				]
+			},
+			{
+				"id": "c2431000",
+				"half": 5.5,
+				"points": [
+					[-5687.63, 3132.22],
+					[-5659.95, 3189.61],
+					[-5651.61, 3206.61],
+					[-5644.71, 3228.55],
+					[-5644.74, 3272.64]
+				]
+			},
+			{
+				"id": "c3050000",
+				"half": 5.5,
+				"points": [
+					[-5848.9, 2785.99],
+					[-5863.46, 2806.26],
+					[-5867.53, 2817.71],
+					[-5869.09, 2836.54],
+					[-5869.45, 2856.52],
+					[-5865.54, 2875.23],
+					[-5853.3, 2892.29],
+					[-5832.02, 2909.96],
+					[-5795.14, 2939.86],
+					[-5790.23, 2952.31],
+					[-5791.27, 2969.06],
+					[-5797.75, 2992.9],
+					[-5808.83, 3018.69],
+					[-5821.01, 3036.14],
+					[-5862.96, 3074.66],
+					[-5899.04, 3113.47]
+				]
+			},
+			{
+				"id": "c357000",
+				"half": 5.5,
+				"points": [[-6219.25, 3266.31], [-6225.59, 3226.55]]
+			},
+			{
+				"id": "c3880000",
+				"half": 5.5,
+				"points": [
+					[-9668.31, 2642.8],
+					[-9671.8, 2658.78],
+					[-9675.16, 2671.07],
+					[-9699.34, 2708.27]
+				]
+			},
+			{
+				"id": "c3881000",
+				"half": 5.7,
+				"points": [
+					[-9668.31, 2642.8],
+					[-9662.9, 2657.87],
+					[-9651.3, 2669.17],
+					[-9603.28, 2695.86]
+				]
+			},
+			{
+				"id": "c3882000",
+				"half": 5.7,
+				"points": [
+					[-9603.28, 2695.86],
+					[-9568.09, 2716.49],
+					[-9552.31, 2727.8],
+					[-9527.25, 2753.24],
+					[-9515.27, 2768.28],
+					[-9504.69, 2786.26],
+					[-9492.77, 2809.79],
+					[-9481.79, 2835.29],
+					[-9473.92, 2851.39],
+					[-9464.75, 2871.34],
+					[-9456.27, 2893.49],
+					[-9448.93, 2918.82],
+					[-9440.35, 2945.1],
+					[-9433.02, 2969.95],
+					[-9427.07, 2987.3],
+					[-9402.95, 3034.88]
+				]
+			},
+			{
+				"id": "c3883000",
+				"half": 5.7,
+				"points": [
+					[-9402.95, 3034.88],
+					[-9400.67, 3052.52],
+					[-9396.81, 3085.21],
+					[-9392.47, 3106.72],
+					[-9363.6, 3192.4],
+					[-9359.28, 3217.89],
+					[-9359.81, 3234.53],
+					[-9364.97, 3255.47]
+				]
+			},
+			{
+				"id": "c3884000",
+				"half": 5.7,
+				"points": [
+					[-9364.97, 3255.47],
+					[-9381.75, 3276.13],
+					[-9403.96, 3298.01]
+				]
+			},
+			{
+				"id": "c3885000",
+				"half": 5.7,
+				"points": [
+					[-9403.96, 3298.01],
+					[-9411.6, 3305.54],
+					[-9424.97, 3323.95],
+					[-9434.82, 3340.18],
+					[-9439.77, 3358.74],
+					[-9440.86, 3382.35],
+					[-9437.94, 3402.38]
+				]
+			},
+			{
+				"id": "c3886000",
+				"half": 5.5,
+				"points": [
+					[-9699.34, 2708.27],
+					[-9682.02, 2713.11],
+					[-9660.71, 2714.52],
+					[-9643.93, 2714.78],
+					[-9626.77, 2710.99],
+					[-9613.59, 2704.2],
+					[-9603.28, 2695.86]
+				]
+			},
+			{
+				"id": "c394000",
+				"half": 5.5,
+				"points": [[-6357.59, 2453.14], [-6352.44, 2540.78]]
+			},
+			{
+				"id": "c430000",
+				"half": 5.5,
+				"points": [[-6405.57, 3221.46], [-6406.85, 3282.64]]
+			},
+			{
+				"id": "c4324001",
+				"half": 3.9,
+				"points": [
+					[-6573.47, 2966.11],
+					[-6567.14, 2956.69],
+					[-6552.72, 2914.06]
+				]
+			},
+			{
+				"id": "c4324002",
+				"half": 3.9,
+				"points": [
+					[-6552.72, 2914.06],
+					[-6547.69, 2900.11],
+					[-6538.69, 2890.87],
+					[-6384.82, 2754.41],
+					[-6375.52, 2742.55],
+					[-6370.08, 2728.64],
+					[-6369.32, 2714.2],
+					[-6373.94, 2696.48],
+					[-6377.77, 2685.74]
+				]
+			},
+			{
+				"id": "c4324003",
+				"half": 3.9,
+				"points": [
+					[-6377.77, 2685.74],
+					[-6409.95, 2588.11],
+					[-6410.06, 2562.86],
+					[-6416.98, 2544.31]
+				]
+			},
+			{
+				"id": "c4324004",
+				"half": 3.9,
+				"points": [
+					[-6377.77, 2685.74],
+					[-6393.69, 2665.28],
+					[-6405.81, 2654.5],
+					[-6422.79, 2644.04],
+					[-6440.1, 2638.68],
+					[-6458.79, 2638.01],
+					[-6474.96, 2645.78]
+				]
+			},
+			{
+				"id": "c4326001",
+				"half": 5.5,
+				"points": [
+					[-6657.94, 2811.17],
+					[-6641.88, 2819.71],
+					[-6606.33, 2859.45],
+					[-6552.72, 2914.06]
+				]
+			},
+			{
+				"id": "c4356000",
+				"half": 3.9,
+				"points": [
+					[-5561.01, 2720.16],
+					[-5556.74, 2660.7],
+					[-5553.11, 2649.46],
+					[-5540.47, 2637.17],
+					[-5513.46, 2613.83],
+					[-5490.28, 2592.3],
+					[-5468.85, 2569.08],
+					[-5459.24, 2555.99],
+					[-5455.18, 2544.74],
+					[-5454.16, 2531.83],
+					[-5458.38, 2515.16],
+					[-5487.23, 2471.09],
+					[-5505.67, 2452.14],
+					[-5523.08, 2441.76],
+					[-5552.51, 2431.64],
+					[-5583.51, 2428.42],
+					[-5619.51, 2433.04],
+					[-5672.98, 2444.47],
+					[-5719.95, 2458.34],
+					[-5759.27, 2470.37]
+				]
+			},
+			{
+				"id": "c4357000",
+				"half": 5.5,
+				"points": [
+					[-5759.27, 2470.37],
+					[-5771.19, 2474.02],
+					[-5815.67, 2483.97],
+					[-5864.04, 2492.72],
+					[-5897.4, 2500.29],
+					[-5914.4, 2509.24],
+					[-5927.01, 2522.39],
+					[-5936.88, 2543.65],
+					[-5948.45, 2565.37],
+					[-5961.45, 2580.68],
+					[-5972, 2589.93],
+					[-6002.59, 2606.46],
+					[-6010.58, 2614.79],
+					[-6019.73, 2633.13]
+				]
+			},
+			{
+				"id": "c4358000",
+				"half": 5.5,
+				"points": [
+					[-5730.59, 2557.7],
+					[-5736.44, 2553.63],
+					[-5755.94, 2545.87],
+					[-5772.32, 2543.21],
+					[-5787.74, 2545.68],
+					[-5791.5, 2550.49],
+					[-5790.88, 2559.49],
+					[-5785.6, 2565.83],
+					[-5779.58, 2565.7],
+					[-5770.61, 2563.37],
+					[-5761.65, 2560.17],
+					[-5751.37, 2558.67],
+					[-5730.59, 2557.7]
+				]
+			},
+			{
+				"id": "c4359000",
+				"half": 5.5,
+				"points": [
+					[-5680.64, 2700.43],
+					[-5680.89, 2682.63],
+					[-5684.07, 2674.11],
+					[-5690.41, 2658.78],
+					[-5694.59, 2643.83],
+					[-5696.51, 2633.99],
+					[-5698.55, 2618.99],
+					[-5700.19, 2602.27],
+					[-5704.37, 2587.32],
+					[-5710.67, 2573.71],
+					[-5717.25, 2566.97],
+					[-5730.59, 2557.7]
+				]
+			},
+			{
+				"id": "c4536101",
+				"half": 5.7,
+				"points": [
+					[-7758.19, 2620.76],
+					[-7772.17, 2614.56],
+					[-7828.27, 2609.16],
+					[-7889.25, 2610.89],
+					[-7918.27, 2611.18],
+					[-7937.08, 2603.48],
+					[-7948.39, 2593.82],
+					[-7956.65, 2583.46],
+					[-7962.44, 2569.71],
+					[-7965.04, 2555.14],
+					[-7970.35, 2545.16]
+				]
+			},
+			{
+				"id": "c4536201",
+				"half": 5.7,
+				"points": [
+					[-7970.35, 2545.16],
+					[-7975.1, 2555.37],
+					[-7972.06, 2572.41],
+					[-7967.66, 2583.72],
+					[-7958.94, 2597.74],
+					[-7946.48, 2609.59],
+					[-7929.07, 2619.12],
+					[-7910.71, 2621.78],
+					[-7889.06, 2620.84],
+					[-7828.61, 2619.12],
+					[-7773.04, 2624.47],
+					[-7758.19, 2620.76]
+				]
+			},
+			{
+				"id": "c4537101",
+				"half": 5.7,
+				"points": [
+					[-7557.25, 2689.51],
+					[-7562.56, 2678.12],
+					[-7580.49, 2662.48],
+					[-7600.51, 2647.6],
+					[-7619.17, 2638.5],
+					[-7641.14, 2630.35],
+					[-7662.67, 2625.4],
+					[-7723.1, 2618.92],
+					[-7743.44, 2617.07],
+					[-7758.19, 2620.76]
+				]
+			},
+			{
+				"id": "c4537201",
+				"half": 5.7,
+				"points": [
+					[-7758.19, 2620.76],
+					[-7738.97, 2629.27],
+					[-7723.83, 2630.04],
+					[-7664.07, 2636.45],
+					[-7646.91, 2639.81],
+					[-7626.38, 2646.83],
+					[-7605.55, 2657.34],
+					[-7586.62, 2671.41],
+					[-7569.85, 2687.05],
+					[-7557.25, 2689.51]
+				]
+			},
+			{
+				"id": "c4538101",
+				"half": 7.35,
+				"points": [
+					[-7368.67, 3267.35],
+					[-7364.95, 3252.37],
+					[-7365.07, 3246.3],
+					[-7370.54, 3227.66],
+					[-7380.18, 3203.04],
+					[-7405.96, 3157.97],
+					[-7421.33, 3126.37],
+					[-7434.23, 3091.68],
+					[-7440.42, 3062.42],
+					[-7445.91, 3018.45],
+					[-7447.68, 2982.5],
+					[-7450.37, 2951.14],
+					[-7457.77, 2912.79],
+					[-7465.45, 2885.08],
+					[-7475.07, 2861.97],
+					[-7497.46, 2809.74],
+					[-7520.85, 2758.04],
+					[-7545.56, 2699.99],
+					[-7557.25, 2689.51]
+				]
+			},
+			{
+				"id": "c4538201",
+				"half": 7.35,
+				"points": [
+					[-7557.25, 2689.51],
+					[-7556.31, 2704.59],
+					[-7531.59, 2762.69],
+					[-7508.16, 2814.46],
+					[-7485.84, 2866.52],
+					[-7476.53, 2888.9],
+					[-7469.17, 2915.46],
+					[-7461.98, 2952.76],
+					[-7459.36, 2983.29],
+					[-7457.57, 3019.46],
+					[-7451.97, 3064.36],
+					[-7445.49, 3094.95],
+					[-7432.1, 3130.98],
+					[-7416.31, 3163.44],
+					[-7390.76, 3208.1],
+					[-7381.62, 3231.45],
+					[-7376.74, 3248.1],
+					[-7376.59, 3255.15],
+					[-7368.67, 3267.35]
+				]
+			},
+			{
+				"id": "c4539101",
+				"half": 7.35,
+				"points": [
+					[-7363.87, 3335.55],
+					[-7359.09, 3325.33],
+					[-7361.38, 3280.16],
+					[-7368.67, 3267.35]
+				]
+			},
+			{
+				"id": "c4539201",
+				"half": 7.35,
+				"points": [
+					[-7368.67, 3267.35],
+					[-7372.9, 3281.28],
+					[-7370.42, 3325.97],
+					[-7363.87, 3335.55]
+				]
+			},
+			{
+				"id": "c469000",
+				"half": 5.5,
+				"points": [
+					[-6546.14, 2463.61],
+					[-6545.73, 2482.55],
+					[-6554.15, 2531.7],
+					[-6551.62, 2550.12]
+				]
+			},
+			{
+				"id": "c7530101",
+				"half": 7.35,
+				"points": [
+					[-5424.56, 2727.13],
+					[-5389.05, 2718.27],
+					[-5315.69, 2682],
+					[-5309.17, 2671.77]
+				]
+			},
+			{
+				"id": "c7530201",
+				"half": 7.35,
+				"points": [
+					[-5309.17, 2671.77],
+					[-5321.3, 2667.94],
+					[-5395.59, 2704.7]
+				]
+			},
+			{
+				"id": "c7530202",
+				"half": 7.35,
+				"points": [[-5395.59, 2704.7], [-5424.56, 2727.13]]
+			},
+			{
+				"id": "c7531000",
+				"half": 5.5,
+				"points": [
+					[-5424.56, 2727.13],
+					[-5480.49, 2731.71],
+					[-5533.06, 2724.65],
+					[-5561.01, 2720.16]
+				]
+			},
+			{
+				"id": "c7532000",
+				"half": 5.5,
+				"points": [
+					[-5561.01, 2720.16],
+					[-5658.52, 2704.5],
+					[-5680.64, 2700.43]
+				]
+			},
+			{
+				"id": "c7533000",
+				"half": 5.5,
+				"points": [
+					[-5680.64, 2700.43],
+					[-5748.67, 2687.92],
+					[-5765.61, 2684.44]
+				]
+			},
+			{
+				"id": "c7534000",
+				"half": 5.5,
+				"points": [
+					[-5765.61, 2684.44],
+					[-5839.72, 2669.21],
+					[-5943.68, 2649.9],
+					[-6019.73, 2633.13]
+				]
+			},
+			{
+				"id": "c7535000",
+				"half": 5.5,
+				"points": [
+					[-6019.73, 2633.13],
+					[-6107.02, 2605.65],
+					[-6202.67, 2572.86],
+					[-6245.51, 2559.45]
+				]
+			},
+			{
+				"id": "c7536000",
+				"half": 5.5,
+				"points": [
+					[-6245.51, 2559.45],
+					[-6254.14, 2556.75],
+					[-6320.62, 2541.82],
+					[-6352.44, 2540.78]
+				]
+			},
+			{
+				"id": "c7537000",
+				"half": 5.5,
+				"points": [
+					[-6352.44, 2540.78],
+					[-6360.61, 2540.52],
+					[-6416.98, 2544.31]
+				]
+			},
+			{
+				"id": "c7538000",
+				"half": 5.5,
+				"points": [
+					[-6416.98, 2544.31],
+					[-6434.84, 2545.51],
+					[-6551.62, 2550.12]
+				]
+			},
+			{
+				"id": "c7539000",
+				"half": 5.5,
+				"points": [
+					[-6551.62, 2550.12],
+					[-6578.58, 2555.41],
+					[-6620.47, 2565.74],
+					[-6650.66, 2580.56],
+					[-6673.93, 2598.23],
+					[-6756.61, 2670.86],
+					[-6809.44, 2712.78],
+					[-6863.78, 2744],
+					[-6882.1, 2751.69],
+					[-6904.86, 2752.17],
+					[-6932, 2748.87],
+					[-6964.04, 2737.09],
+					[-7042.12, 2702.03]
+				]
+			},
+			{
+				"id": "c7540000",
+				"half": 5.5,
+				"points": [
+					[-7042.12, 2702.03],
+					[-7067.28, 2690.72],
+					[-7155.79, 2650.06],
+					[-7177.85, 2643.22],
+					[-7209.28, 2640.45],
+					[-7250.04, 2643.03],
+					[-7327.44, 2660.56],
+					[-7377.83, 2675.37],
+					[-7418.61, 2692.17],
+					[-7500.93, 2735.53],
+					[-7543.38, 2754.61],
+					[-7591.73, 2775.27]
+				]
+			},
+			{
+				"id": "c7541000",
+				"half": 5.5,
+				"points": [
+					[-7591.73, 2775.27],
+					[-7662.55, 2805.53],
+					[-7721.64, 2824.66],
+					[-7752.82, 2828.25],
+					[-7788.46, 2828.85],
+					[-7829.12, 2822.7],
+					[-7857.5, 2815.21],
+					[-7903.53, 2807.25],
+					[-7944.18, 2812.73],
+					[-7986.75, 2825.97],
+					[-8021.02, 2831.54],
+					[-8058.04, 2822.55],
+					[-8160.23, 2758.13],
+					[-8190.98, 2740.36],
+					[-8225.72, 2731.93],
+					[-8267.7, 2734.83],
+					[-8347.03, 2745.15],
+					[-8401.33, 2743.22],
+					[-8464.47, 2731.02]
+				]
+			},
+			{
+				"id": "c7542000",
+				"half": 5.5,
+				"points": [
+					[-8464.47, 2731.02],
+					[-8497.61, 2724.62],
+					[-8542.85, 2721.8],
+					[-8581.15, 2724.85],
+					[-8644.67, 2739.15],
+					[-8695.55, 2753.18],
+					[-8757.93, 2777.32],
+					[-8800.39, 2795.8],
+					[-8818.45, 2798.92]
+				]
+			},
+			{
+				"id": "c7543000",
+				"half": 3.9,
+				"points": [
+					[-9024.3, 2908.91],
+					[-8961.22, 2898.89],
+					[-8933.36, 2888.38],
+					[-8908.05, 2873.45],
+					[-8846.7, 2825.58],
+					[-8818.45, 2798.92]
+				]
+			},
+			{
+				"id": "c7544000",
+				"half": 5.5,
+				"points": [
+					[-9024.3, 2908.91],
+					[-9126.19, 2931.81],
+					[-9176.74, 2947.59],
+					[-9234.55, 2968.05],
+					[-9402.95, 3034.88]
+				]
+			},
+			{
+				"id": "c7545000",
+				"half": 5.5,
+				"points": [[-9402.95, 3034.88], [-9523.31, 3082.65]]
+			},
+			{
+				"id": "c7546000",
+				"half": 5.5,
+				"points": [
+					[-9523.31, 3082.65],
+					[-9557.3, 3095.02],
+					[-9588.42, 3103.95],
+					[-9763.7, 3156.89],
+					[-9917.51, 3199.02]
+				]
+			},
+			{
+				"id": "c7547000",
+				"half": 5.5,
+				"points": [
+					[-9917.51, 3199.02],
+					[-9940.61, 3176.26],
+					[-9962.84, 3146.33],
+					[-9989.73, 3081.67],
+					[-10042.31, 2986.42],
+					[-10063.77, 2953.82],
+					[-10091.43, 2915.34]
+				]
+			},
+			{
+				"id": "c7548000",
+				"half": 5.5,
+				"points": [
+					[-10091.43, 2915.34],
+					[-10122.78, 2885.31],
+					[-10155.54, 2857.66],
+					[-10189.95, 2832.16],
+					[-10200.5, 2825.7]
+				]
+			},
+			{
+				"id": "c7549000",
+				"half": 5.5,
+				"points": [
+					[-10200.5, 2825.7],
+					[-10229.37, 2809.73],
+					[-10283.2, 2786.76],
+					[-10306.16, 2781.76],
+					[-10324.77, 2781.95]
+				]
+			},
+			{
+				"id": "c7825000",
+				"half": 5.5,
+				"points": [
+					[-5253.92, 3024.99],
+					[-5287.55, 3025.08],
+					[-5346.08, 3029.67],
+					[-5423.94, 3032.83]
+				]
+			},
+			{
+				"id": "c7826101",
+				"half": 7.35,
+				"points": [
+					[-5423.94, 3032.83],
+					[-5414.93, 3029.57],
+					[-5396.66, 3012.89],
+					[-5388.12, 2989.65],
+					[-5382.29, 2959.97],
+					[-5382.76, 2933.59],
+					[-5388.27, 2903.63],
+					[-5397.65, 2879.02],
+					[-5411.97, 2841.15],
+					[-5424.6, 2810.36],
+					[-5431.27, 2786.7],
+					[-5432.3, 2759.82],
+					[-5424.49, 2737.85],
+					[-5424.56, 2727.13]
+				]
+			},
+			{
+				"id": "c7826201",
+				"half": 7.35,
+				"points": [
+					[-5424.56, 2727.13],
+					[-5432.52, 2738.6],
+					[-5439.66, 2758.7],
+					[-5438.43, 2788.26],
+					[-5431.45, 2812.94],
+					[-5418.79, 2843.79],
+					[-5404.48, 2881.64],
+					[-5395.4, 2905.29],
+					[-5390.06, 2934.04],
+					[-5389.54, 2958.95],
+					[-5395.09, 2987.4],
+					[-5402.91, 3008.69],
+					[-5421.4, 3025.57],
+					[-5423.94, 3032.83]
+				]
+			},
+			{
+				"id": "c7827101",
+				"half": 7.35,
+				"points": [
+					[-5548.71, 3080.8],
+					[-5446.73, 3042.28],
+					[-5430.45, 3038.23],
+					[-5423.94, 3032.83]
+				]
+			},
+			{
+				"id": "c7827102",
+				"half": 7.35,
+				"points": [
+					[-5687.63, 3132.22],
+					[-5578.16, 3091.92],
+					[-5548.71, 3080.8]
+				]
+			},
+			{
+				"id": "c7827103",
+				"half": 7.35,
+				"points": [
+					[-5719.39, 3141.09],
+					[-5711.31, 3140.93],
+					[-5687.63, 3132.22]
+				]
+			},
+			{
+				"id": "c7827201",
+				"half": 7.35,
+				"points": [
+					[-5423.94, 3032.83],
+					[-5434.37, 3031.68],
+					[-5449.31, 3035.44],
+					[-5550.09, 3073.5],
+					[-5580.69, 3085.06],
+					[-5713.86, 3134.08],
+					[-5719.39, 3141.09]
+				]
+			},
+			{
+				"id": "c7828101",
+				"half": 7.35,
+				"points": [
+					[-5833.39, 3235.56],
+					[-5821.89, 3229.43],
+					[-5753.38, 3162.45],
+					[-5732.95, 3150.62],
+					[-5725.45, 3147.53],
+					[-5719.39, 3141.09]
+				]
+			},
+			{
+				"id": "c7828201",
+				"half": 7.35,
+				"points": [
+					[-5719.39, 3141.09],
+					[-5729.78, 3141.4],
+					[-5735.96, 3143.94],
+					[-5757.44, 3156.35],
+					[-5826.69, 3223.92],
+					[-5833.39, 3235.56]
+				]
+			},
+			{
+				"id": "c8342201",
+				"half": 5.7,
+				"points": [
+					[-5746.67, 3245.91],
+					[-5757.95, 3243.51],
+					[-5797.36, 3245.79],
+					[-5818.98, 3238.4],
+					[-5833.39, 3235.56]
+				]
+			},
+			{
+				"id": "c8342202",
+				"half": 7.35,
+				"points": [
+					[-5833.39, 3235.56],
+					[-5848.68, 3241.22],
+					[-5873.85, 3248.54],
+					[-5923.59, 3251.19],
+					[-5935.39, 3256.4]
+				]
+			},
+			{
+				"id": "c8933000",
+				"half": 5.5,
+				"points": [
+					[-9725.05, 3326.91],
+					[-9806.55, 3282.68],
+					[-9870.09, 3240.88],
+					[-9898.12, 3216.51],
+					[-9917.51, 3199.02]
+				]
+			},
+			{
+				"id": "c8998000",
+				"half": 5.5,
+				"points": [
+					[-8570.09, 3339.8],
+					[-8717.5, 3273.39],
+					[-8738.35, 3258.25]
+				]
+			},
+			{
+				"id": "c9006000",
+				"half": 5.5,
+				"points": [
+					[-8077.52, 3012.85],
+					[-8102.66, 3016.63],
+					[-8156.79, 3024.35],
+					[-8193.79, 3030.85],
+					[-8239.34, 3038.96],
+					[-8268.63, 3045.29],
+					[-8302.73, 3054.02],
+					[-8334.53, 3063.55],
+					[-8363.41, 3075.87],
+					[-8392.9, 3090.37],
+					[-8485.99, 3143.05],
+					[-8579.97, 3197.61],
+					[-8621.56, 3216.78],
+					[-8691.46, 3248.55],
+					[-8712.17, 3254.97],
+					[-8738.35, 3258.25]
+				]
+			},
+			{
+				"id": "c9007000",
+				"half": 5.5,
+				"points": [
+					[-8738.35, 3258.25],
+					[-8791.24, 3245.25],
+					[-8879.5, 3233.13],
+					[-8951.92, 3226.68],
+					[-8991.05, 3227.51],
+					[-9022.91, 3234.19],
+					[-9043.8, 3245.78],
+					[-9066.84, 3263.99],
+					[-9156.3, 3329.6],
+					[-9200.31, 3355.97],
+					[-9217.5, 3369.56]
+				]
+			},
+			{
+				"id": "c9008000",
+				"half": 5.5,
+				"points": [
+					[-5765.61, 2684.44],
+					[-5779.73, 2726.97],
+					[-5789.91, 2745.98],
+					[-5799.04, 2758.7],
+					[-5817.54, 2773.19],
+					[-5830.69, 2781.3],
+					[-5848.9, 2785.99]
+				]
+			},
+			{
+				"id": "c9009000",
+				"half": 5.5,
+				"points": [
+					[-5848.9, 2785.99],
+					[-5906.82, 2794.96],
+					[-5937.29, 2792.22],
+					[-5965.16, 2793.91],
+					[-5997.96, 2798.51],
+					[-6082.45, 2823],
+					[-6227.13, 2867.01],
+					[-6258.33, 2883.06],
+					[-6297.52, 2914.06],
+					[-6347.39, 2964.06],
+					[-6394.03, 3003.1],
+					[-6456.34, 3050.9]
+				]
+			},
+			{
+				"id": "c9010000",
+				"half": 5.5,
+				"points": [
+					[-7573.23, 3078.7],
+					[-7586.41, 3057.75],
+					[-7614.89, 3032.57],
+					[-7633.96, 3022.12],
+					[-7657.8, 3016.34],
+					[-7755.59, 3012.69],
+					[-7994.22, 3010.61],
+					[-8077.52, 3012.85]
+				]
+			}
+		]
+	};
+	//#endregion
+	//#region waterfront/ggp-ground/mask-codec.mjs
+	var MASK = Object.freeze({
+		x0: -10320,
+		z0: 2300,
+		x1: -5220,
+		z1: 3500,
+		perMetre: 1
+	});
+	(MASK.x1 - MASK.x0) * MASK.perMetre;
+	(MASK.z1 - MASK.z0) * MASK.perMetre;
+	Object.freeze({
+		/** A path end this close to a drive's kerb line (and no nearer another path) is carried on to it. */
+		carry: 7,
+		/** The carried end stops this far inside the asphalt edge (under the road). */
+		under: .3,
+		/** No trunk within this of a drive's kerb line. */
+		trunk: 3.2
+	});
+	function insidePolygon$1(x, z, poly) {
+		let c = false;
+		for (let i = 0, k = poly.length - 1; i < poly.length; k = i++) {
+			const [xi, zi] = poly[i], [xk, zk] = poly[k];
+			if (zi > z !== zk > z && x < (xk - xi) * (z - zi) / (zk - zi) + xi) c = !c;
+		}
+		return c;
+	}
+	Object.freeze({
+		overlay: .004,
+		chamfer: .03,
+		faceOut: .004,
+		below: .05,
+		gutter: .45,
+		gutterLift: .012,
+		ramp: 2
+	});
+	Object.freeze({
+		offsets: [
+			-.03,
+			.22,
+			.55,
+			.95,
+			1.45,
+			2
+		],
+		run: 2,
+		taper: 1.8
+	});
+	Object.freeze({
+		offsets: [
+			-.4,
+			0,
+			.35,
+			.75,
+			1.15,
+			1.6
+		],
+		run: 1.6,
+		step: 2.5,
+		build: 650,
+		show: 760
+	});
+	var data_default = {
+		source: "OpenStreetMap contributors, ODbL 1.0 (Overpass dump 2026-11-28)",
+		frame: "local metres, origin Ferry Building, +x east, +z south",
+		outline: [
+			[-5306, 2612.4],
+			[-5215, 2597.7],
+			[-5166.5, 2597.3],
+			[-5035.2, 2576.2],
+			[-4874.5, 2551],
+			[-4870.7, 2550.4],
+			[-4745.3, 2530.1],
+			[-4730.2, 2527.6],
+			[-4453.3, 2482.8],
+			[-4311.9, 2460.1],
+			[-4170.1, 2437.4],
+			[-4156.8, 2520.3],
+			[-4822.2, 2627.1],
+			[-5006.2, 2656.9],
+			[-5153.5, 2680.3],
+			[-5165.8, 2682.2],
+			[-5168.4, 2682.6],
+			[-5169.8, 2682.8],
+			[-5173.2, 2683.4],
+			[-5177.3, 2683.6],
+			[-5183.8, 2683.2],
+			[-5189.4, 2682.3],
+			[-5191.9, 2694.7],
+			[-5290.3, 2710.6],
+			[-5299.2, 2654.3],
+			[-5306, 2612.4]
+		],
+		paths: [
+			{
+				"id": 28532878,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-4869.5, 2579.5],
+					[-4863.5, 2611],
+					[-4863.5, 2615.9],
+					[-4861.9, 2632.7]
+				]
+			},
+			{
+				"id": 28695360,
+				"kind": "cycleway",
+				"name": "",
+				"points": [
+					[-4168.3, 2439.3],
+					[-4170.5, 2439.9],
+					[-4193.1, 2443.6],
+					[-4198, 2444.7],
+					[-4202.1, 2446.3],
+					[-4205.8, 2448.9],
+					[-4211.2, 2453.5],
+					[-4215.3, 2457],
+					[-4223.5, 2461.4],
+					[-4241.2, 2468],
+					[-4265.2, 2474.1],
+					[-4300.4, 2482.6],
+					[-4306.5, 2485.3],
+					[-4317.6, 2487.9],
+					[-4329.5, 2489.1],
+					[-4340.3, 2488.1],
+					[-4348.6, 2485.6],
+					[-4358.9, 2483.7],
+					[-4367.6, 2483.5],
+					[-4388.6, 2484.4],
+					[-4396.7, 2485.1],
+					[-4403.2, 2486.5],
+					[-4410.7, 2488.9],
+					[-4417.2, 2490.3],
+					[-4425.7, 2491.4],
+					[-4447.5, 2492],
+					[-4458.3, 2493.2],
+					[-4479.8, 2502.7],
+					[-4519.7, 2502.3],
+					[-4565.2, 2507.9],
+					[-4584.2, 2509.8],
+					[-4587, 2510.2]
+				]
+			},
+			{
+				"id": 28695374,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-5255.5, 2656.2],
+					[-5252.9, 2656.3],
+					[-5250.2, 2656.7],
+					[-5247.1, 2657.5],
+					[-5244.1, 2658.6],
+					[-5240.9, 2660.1],
+					[-5238.5, 2661.6],
+					[-5229.7, 2667.5],
+					[-5226.5, 2669.6],
+					[-5223.5, 2671.3],
+					[-5220.3, 2672.9],
+					[-5216.6, 2674.4],
+					[-5212.4, 2675.6],
+					[-5203.3, 2677.9],
+					[-5188.4, 2679.8],
+					[-5181.5, 2679.5],
+					[-5173.7, 2677.6],
+					[-5168.9, 2675.8],
+					[-5153.1, 2671.2],
+					[-5120.8, 2653.2],
+					[-5098.8, 2644.6],
+					[-5089, 2642.5],
+					[-5079.2, 2641.6],
+					[-5056.6, 2645.4],
+					[-5048, 2646.5],
+					[-5044.1, 2647.4],
+					[-5040.3, 2648.2],
+					[-5036.1, 2648.7],
+					[-5032.1, 2648.8],
+					[-5028.9, 2648.6],
+					[-5025.5, 2648],
+					[-5019.7, 2647.2],
+					[-5011.7, 2645.1],
+					[-5008.3, 2643.8],
+					[-4999.1, 2640.8],
+					[-4971.9, 2637.8],
+					[-4952.2, 2637.1],
+					[-4928.8, 2636.5],
+					[-4912.9, 2632.7],
+					[-4881.2, 2621.7],
+					[-4863.5, 2615.9],
+					[-4848.3, 2612.3],
+					[-4830.3, 2612.3],
+					[-4816.2, 2610],
+					[-4799.5, 2609.2],
+					[-4795.9, 2609.5],
+					[-4791.4, 2610.7],
+					[-4786.1, 2611.3],
+					[-4781.4, 2611.3],
+					[-4776.3, 2610.1],
+					[-4769.7, 2606.2],
+					[-4763, 2601.8],
+					[-4752.2, 2599.7],
+					[-4742.2, 2598.4],
+					[-4734.9, 2595.2]
+				]
+			},
+			{
+				"id": 28695382,
+				"kind": "footway",
+				"name": "Central Avenue Footpath",
+				"points": [
+					[-4435, 2563.6],
+					[-4439.5, 2521.2],
+					[-4443.1, 2498.7],
+					[-4447.5, 2492],
+					[-4452.5, 2484.1],
+					[-4453.3, 2482.8]
+				]
+			},
+			{
+				"id": 133856318,
+				"kind": "cycleway",
+				"name": "",
+				"points": [
+					[-4869.5, 2579.5],
+					[-4872.8, 2581.5],
+					[-4876.2, 2583.3],
+					[-4879.8, 2585],
+					[-4884, 2586.6],
+					[-4888, 2588],
+					[-4892.1, 2589.2],
+					[-4896.2, 2590.1],
+					[-4900.8, 2590.8],
+					[-4906.1, 2591],
+					[-4912.4, 2590.8],
+					[-4918.9, 2590.1],
+					[-4925.4, 2589.3],
+					[-4938.6, 2587.2],
+					[-4961.9, 2583.9],
+					[-4967.7, 2583.3],
+					[-4973.2, 2582.8],
+					[-4978.7, 2582.7],
+					[-4984.5, 2582.8],
+					[-5014, 2583.5],
+					[-5017.5, 2584],
+					[-5033.5, 2586.2],
+					[-5043.5, 2586.8],
+					[-5053.1, 2589.2],
+					[-5065.7, 2595.2],
+					[-5069.3, 2596.5],
+					[-5072.9, 2597.5],
+					[-5076.1, 2598],
+					[-5080, 2598.3],
+					[-5086.7, 2598.7],
+					[-5100.1, 2599.2],
+					[-5107.5, 2599.5],
+					[-5115.4, 2600.1],
+					[-5123.9, 2601.1],
+					[-5138.7, 2602.9],
+					[-5146.5, 2603.7],
+					[-5164.4, 2605.1]
+				]
+			},
+			{
+				"id": 133856324,
+				"kind": "cycleway",
+				"name": "",
+				"points": [
+					[-4606.3, 2513.3],
+					[-4608.7, 2513.6],
+					[-4620.7, 2516.3],
+					[-4635.4, 2532.9],
+					[-4641.7, 2538],
+					[-4649.1, 2541.9],
+					[-4657.1, 2542.3],
+					[-4693, 2533.9],
+					[-4700.6, 2533.7],
+					[-4707.5, 2534.2],
+					[-4713.5, 2535.3],
+					[-4718.3, 2536.6],
+					[-4723.5, 2538],
+					[-4728.6, 2539.7]
+				]
+			},
+			{
+				"id": 215848133,
+				"kind": "cycleway",
+				"name": "",
+				"points": [
+					[-5164.4, 2605.1],
+					[-5172.4, 2606.8],
+					[-5174.1, 2607.1],
+					[-5175.8, 2607.7],
+					[-5177.3, 2608.3],
+					[-5178, 2608.7],
+					[-5181.3, 2612.6],
+					[-5189.5, 2622.1],
+					[-5191.7, 2624.6],
+					[-5194.2, 2626.9],
+					[-5197, 2628.9],
+					[-5200.1, 2630.7],
+					[-5203.1, 2632.1],
+					[-5206.2, 2633.2],
+					[-5209.5, 2633.9],
+					[-5220.3, 2635.8],
+					[-5222.3, 2636.3],
+					[-5224.5, 2637.4],
+					[-5226.5, 2639.1],
+					[-5231.1, 2643.7],
+					[-5233.7, 2646],
+					[-5236.9, 2648.1],
+					[-5240.4, 2650.2],
+					[-5244.2, 2652.3],
+					[-5247.9, 2653.9],
+					[-5251.5, 2655.1],
+					[-5255.5, 2656.2],
+					[-5261.5, 2657.4],
+					[-5267.5, 2658.7],
+					[-5276.5, 2660.8],
+					[-5283.9, 2662.5],
+					[-5287.6, 2663.1],
+					[-5291.2, 2663.7],
+					[-5298, 2664.6]
+				]
+			},
+			{
+				"id": 264922956,
+				"kind": "footway",
+				"name": "Lyon Street Footpath",
+				"points": [
+					[-4311.9, 2460.1],
+					[-4311.3, 2462],
+					[-4306.7, 2472.4],
+					[-4300.4, 2482.6],
+					[-4293.9, 2502],
+					[-4287.7, 2519.9],
+					[-4284.3, 2533.5],
+					[-4283.4, 2538.4]
+				]
+			},
+			{
+				"id": 367478549,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-5036.3, 2576.1],
+					[-5033.5, 2586.2],
+					[-5027.9, 2623.5],
+					[-5025.3, 2641.8],
+					[-5025.2, 2645],
+					[-5025.5, 2648],
+					[-5025.8, 2650.5],
+					[-5025.7, 2653.3],
+					[-5024.7, 2660]
+				]
+			},
+			{
+				"id": 367478551,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-5019.1, 2574.1],
+					[-5017.5, 2584],
+					[-5014.5, 2607.3],
+					[-5013, 2616.7],
+					[-5008.3, 2643.8],
+					[-5006.2, 2656.9]
+				]
+			},
+			{
+				"id": 367478552,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-4745.3, 2530.1],
+					[-4742.8, 2544.1],
+					[-4740.4, 2562.4],
+					[-4734, 2591.5],
+					[-4734.1, 2593.5],
+					[-4734.9, 2595.2],
+					[-4733.1, 2612.4]
+				]
+			},
+			{
+				"id": 367478554,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-4728.6, 2539.7],
+					[-4727.7, 2543.5],
+					[-4726.9, 2547.3],
+					[-4726, 2551.9],
+					[-4724.2, 2563.7],
+					[-4723.5, 2568.4],
+					[-4722.7, 2574.2],
+					[-4721.8, 2579.8],
+					[-4720.7, 2585.6],
+					[-4719.7, 2590.7],
+					[-4717.6, 2609.2]
+				]
+			},
+			{
+				"id": 367762673,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-4762.6, 2563.9],
+					[-4763.6, 2562.6],
+					[-4765.2, 2561.2],
+					[-4768.8, 2559.3],
+					[-4771.4, 2558.6],
+					[-4774.7, 2557.8],
+					[-4777.2, 2557.6],
+					[-4779.8, 2558.1],
+					[-4781.6, 2558.9],
+					[-4783.3, 2560],
+					[-4785, 2561.3],
+					[-4786.5, 2562.8],
+					[-4788.5, 2565.7],
+					[-4789.8, 2568.2],
+					[-4791, 2572.7],
+					[-4787.6, 2575.1],
+					[-4785.4, 2575.8],
+					[-4783.1, 2576.2],
+					[-4779.1, 2576.7],
+					[-4776.9, 2576.8],
+					[-4774.8, 2576.6],
+					[-4771.9, 2575.9],
+					[-4770.4, 2575.4],
+					[-4769, 2574.8],
+					[-4767.1, 2573.7],
+					[-4765.4, 2572.4],
+					[-4764.2, 2570.8],
+					[-4763.3, 2569.4],
+					[-4762.7, 2566.5],
+					[-4762.6, 2563.9]
+				]
+			},
+			{
+				"id": 367762675,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-5164.4, 2605.1],
+					[-5153.1, 2671.2],
+					[-5151.7, 2679.4]
+				]
+			},
+			{
+				"id": 383235645,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-5196.8, 2652.2],
+					[-5202.7, 2667.4],
+					[-5203.3, 2677.9]
+				]
+			},
+			{
+				"id": 444101044,
+				"kind": "cycleway",
+				"name": "",
+				"points": [[-5164.9, 2597.7], [-5164.4, 2605.1]]
+			},
+			{
+				"id": 529793462,
+				"kind": "footway",
+				"name": "",
+				"points": [[-4874.5, 2551], [-4869.5, 2579.5]]
+			},
+			{
+				"id": 529793463,
+				"kind": "cycleway",
+				"name": "",
+				"points": [
+					[-4728.6, 2539.7],
+					[-4742.8, 2544.1],
+					[-4756.4, 2546.9],
+					[-4804.8, 2549.2],
+					[-4820.3, 2551.5],
+					[-4834.9, 2555.5],
+					[-4845.4, 2561],
+					[-4849.3, 2563.4],
+					[-4852.6, 2565.7],
+					[-4855.8, 2568.3],
+					[-4858.8, 2571.2],
+					[-4861.7, 2573.9],
+					[-4865.4, 2576.8],
+					[-4869.5, 2579.5]
+				]
+			},
+			{
+				"id": 529800246,
+				"kind": "footway",
+				"name": "",
+				"points": [[-4730.2, 2527.6], [-4728.6, 2539.7]]
+			},
+			{
+				"id": 563141624,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-4649.1, 2541.9],
+					[-4650.3, 2543.3],
+					[-4653.9, 2547.4],
+					[-4659.4, 2552.6],
+					[-4662.9, 2554.5],
+					[-4666.6, 2556.1],
+					[-4670.7, 2557.5],
+					[-4675, 2558.2],
+					[-4693.6, 2560.6],
+					[-4723, 2563],
+					[-4724.2, 2563.7],
+					[-4740.4, 2562.4],
+					[-4750, 2562.1],
+					[-4762.6, 2563.9]
+				]
+			},
+			{
+				"id": 563141625,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-4573.6, 2578.7],
+					[-4533.4, 2574.6],
+					[-4508.5, 2562.5],
+					[-4489.6, 2546],
+					[-4469.4, 2531.3],
+					[-4451.4, 2522.7],
+					[-4439.5, 2521.2],
+					[-4418.5, 2524.9],
+					[-4383.6, 2525.7],
+					[-4344.5, 2530.9],
+					[-4308.2, 2533.9],
+					[-4284.3, 2533.5],
+					[-4279.7, 2533],
+					[-4272.3, 2532.4],
+					[-4257.3, 2531.4],
+					[-4238.5, 2526.4],
+					[-4221.6, 2519.4],
+					[-4200.6, 2516.7],
+					[-4182.7, 2517.4],
+					[-4166.5, 2519.8],
+					[-4155.4, 2518]
+				]
+			},
+			{
+				"id": 563141626,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-4791, 2572.7],
+					[-4794.9, 2573.2],
+					[-4799.2, 2573.7],
+					[-4802.2, 2570.7],
+					[-4805, 2563.1],
+					[-4804.8, 2549.2]
+				]
+			},
+			{
+				"id": 884004311,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-4734.1, 2593.5],
+					[-4732.1, 2592.4],
+					[-4719.7, 2590.7],
+					[-4698.2, 2591.9],
+					[-4659.7, 2591.9],
+					[-4634.3, 2589.2],
+					[-4601.2, 2584.6],
+					[-4598.5, 2584.1]
+				]
+			},
+			{
+				"id": 884004313,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-4597.9, 2587.7],
+					[-4598.5, 2584.1],
+					[-4608.7, 2513.6],
+					[-4610.7, 2509.3]
+				]
+			},
+			{
+				"id": 884004314,
+				"kind": "footway",
+				"name": "",
+				"points": [
+					[-4572.9, 2583.7],
+					[-4573.6, 2578.7],
+					[-4579.3, 2542.4],
+					[-4584.2, 2509.8],
+					[-4584.8, 2504.6]
+				]
+			},
+			{
+				"id": 884004315,
+				"kind": "cycleway",
+				"name": "",
+				"points": [[-4596.2, 2511.6], [-4606.3, 2513.3]]
+			},
+			{
+				"id": 884004316,
+				"kind": "cycleway",
+				"name": "",
+				"points": [[-4587, 2510.2], [-4596.2, 2511.6]]
+			},
+			{
+				"id": 884004317,
+				"kind": "footway",
+				"name": "",
+				"points": [[-4597.9, 2587.7], [-4597.4, 2590.5]]
+			},
+			{
+				"id": 884004318,
+				"kind": "footway",
+				"name": "",
+				"points": [[-4595.7, 2587.5], [-4597.9, 2587.7]]
+			},
+			{
+				"id": 884004331,
+				"kind": "pedestrian",
+				"name": "",
+				"points": [
+					[-4724.7, 2551.8],
+					[-4723, 2563],
+					[-4722.5, 2565.8],
+					[-4700.5, 2563.9],
+					[-4677.4, 2562.4],
+					[-4661.6, 2559.4],
+					[-4654.8, 2555],
+					[-4651.7, 2551.8],
+					[-4647.4, 2543.6],
+					[-4648.2, 2542.5],
+					[-4650.3, 2543.3],
+					[-4656.1, 2543.5],
+					[-4664.1, 2542.7],
+					[-4668, 2545.4],
+					[-4670.9, 2547.5],
+					[-4697.8, 2548.8],
+					[-4716.2, 2550.2],
+					[-4724.7, 2551.8]
+				]
+			}
+		],
+		pitches: [
+			{
+				"id": 563141623,
+				"sport": "basketball",
+				"name": "",
+				"ring": [
+					[-4825.7, 2585.7],
+					[-4801.7, 2576.5],
+					[-4807.2, 2562],
+					[-4831.3, 2571.3],
+					[-4825.7, 2585.7]
+				]
+			},
+			{
+				"id": 1078109236,
+				"sport": "basketball",
+				"name": "",
+				"ring": [
+					[-4842.2, 2584.7],
+					[-4839.5, 2591.3],
+					[-4827, 2586.5],
+					[-4829.6, 2579.8],
+					[-4842.2, 2584.7]
+				]
+			},
+			{
+				"id": 1107523055,
+				"sport": "basketball",
+				"name": "",
+				"ring": [
+					[-4845, 2577],
+					[-4842.4, 2583.7],
+					[-4829.9, 2578.8],
+					[-4832.5, 2572.1],
+					[-4845, 2577]
+				]
+			}
+		],
+		playgrounds: [{
+			"id": 563141627,
+			"sport": "",
+			"name": "Panhandle Playground",
+			"ring": [
+				[-4801, 2604],
+				[-4794.4, 2607.4],
+				[-4789.6, 2609.7],
+				[-4786.7, 2610.4],
+				[-4784, 2610.6],
+				[-4780.3, 2609.9],
+				[-4777, 2608.7],
+				[-4771, 2605.6],
+				[-4767.1, 2602.6],
+				[-4763, 2598.6],
+				[-4761, 2596.1],
+				[-4760.5, 2592.3],
+				[-4760.6, 2589.5],
+				[-4762.8, 2584.1],
+				[-4765.9, 2580.8],
+				[-4769.8, 2580],
+				[-4774.1, 2581.8],
+				[-4780, 2581.4],
+				[-4786, 2585.9],
+				[-4794.5, 2589],
+				[-4800.6, 2592.1],
+				[-4804.3, 2596.1],
+				[-4804.7, 2599.7],
+				[-4803.7, 2601.8],
+				[-4801, 2604]
+			]
+		}],
+		points: [
+			{
+				"id": 417233587,
+				"kind": "toilets",
+				"name": "Panhandle Toilets",
+				"at": [-4750.8, 2568.5]
+			},
+			{
+				"id": 1155753228,
+				"kind": "memorial",
+				"name": "William McKinley Memorial",
+				"at": [-4207.6, 2486.1]
+			},
+			{
+				"id": 2724417511,
+				"kind": "drinking_water",
+				"name": "",
+				"at": [-4754.5, 2566.5]
+			},
+			{
+				"id": 6780030444,
+				"kind": "bench",
+				"name": "",
+				"at": [-4976.4, 2635.1],
+				"direction": "S"
+			},
+			{
+				"id": 6780030450,
+				"kind": "bench",
+				"name": "",
+				"at": [-4901.7, 2627.7],
+				"direction": "S"
+			},
+			{
+				"id": 6780030452,
+				"kind": "bench",
+				"name": "",
+				"at": [-4858, 2583.2],
+				"direction": "160"
+			},
+			{
+				"id": 6780030453,
+				"kind": "bench",
+				"name": "",
+				"at": [-5037.3, 2650.5],
+				"direction": "N"
+			},
+			{
+				"id": 6780030454,
+				"kind": "bench",
+				"name": "",
+				"at": [-4810.8, 2559.5],
+				"direction": "S"
+			},
+			{
+				"id": 6780030458,
+				"kind": "bench",
+				"name": "",
+				"at": [-4904.1, 2628.1],
+				"direction": "S"
+			},
+			{
+				"id": 7939248043,
+				"kind": "bench",
+				"name": "",
+				"at": [-5191.3, 2647.6],
+				"direction": "257"
+			},
+			{
+				"id": 7939248044,
+				"kind": "bench",
+				"name": "",
+				"at": [-5196.3, 2646.3],
+				"direction": "134"
+			},
+			{
+				"id": 7939248045,
+				"kind": "bench",
+				"name": "",
+				"at": [-5197, 2649.1],
+				"direction": "82"
+			},
+			{
+				"id": 7995426367,
+				"kind": "bench",
+				"name": "",
+				"at": [-4851.5, 2580.6],
+				"direction": "160"
+			},
+			{
+				"id": 7995426369,
+				"kind": "bench",
+				"name": "",
+				"at": [-4822.7, 2565],
+				"direction": "160"
+			},
+			{
+				"id": 7995426370,
+				"kind": "bench",
+				"name": "",
+				"at": [-4825.4, 2565.8],
+				"direction": "160"
+			},
+			{
+				"id": 7995426373,
+				"kind": "bench",
+				"name": "",
+				"at": [-4856, 2582.3],
+				"direction": "160"
+			},
+			{
+				"id": 7995426375,
+				"kind": "bench",
+				"name": "",
+				"at": [-5132.9, 2598.4],
+				"direction": "175"
+			},
+			{
+				"id": 7995426376,
+				"kind": "bench",
+				"name": "",
+				"at": [-4849.5, 2579.8],
+				"direction": "160"
+			},
+			{
+				"id": 7995426377,
+				"kind": "bench",
+				"name": "",
+				"at": [-4827.9, 2566.6],
+				"direction": "160"
+			},
+			{
+				"id": 7995426378,
+				"kind": "bench",
+				"name": "",
+				"at": [-4994.3, 2580.4],
+				"direction": "S"
+			},
+			{
+				"id": 7995516922,
+				"kind": "bench",
+				"name": "",
+				"at": [-4784.9, 2558.2],
+				"direction": "140"
+			},
+			{
+				"id": 7995516923,
+				"kind": "bench",
+				"name": "",
+				"at": [-4692.9, 2538.3],
+				"direction": "345"
+			},
+			{
+				"id": 7995516925,
+				"kind": "bench",
+				"name": "",
+				"at": [-4739.1, 2554.6],
+				"direction": "255"
+			},
+			{
+				"id": 7995516926,
+				"kind": "bench",
+				"name": "",
+				"at": [-4790.4, 2565.2],
+				"direction": "120"
+			},
+			{
+				"id": 7995516927,
+				"kind": "bench",
+				"name": "",
+				"at": [-4786.2, 2558.9],
+				"direction": "140"
+			},
+			{
+				"id": 7995516930,
+				"kind": "bench",
+				"name": "",
+				"at": [-4753.6, 2543.9],
+				"direction": "165"
+			},
+			{
+				"id": 7995516931,
+				"kind": "bench",
+				"name": "",
+				"at": [-4791.6, 2567],
+				"direction": "120"
+			},
+			{
+				"id": 8001757261,
+				"kind": "bench",
+				"name": "",
+				"at": [-4462.4, 2493.4],
+				"direction": "165"
+			},
+			{
+				"id": 8001803060,
+				"kind": "bench",
+				"name": "",
+				"at": [-4221.3, 2454.4],
+				"direction": "160"
+			},
+			{
+				"id": 8001803068,
+				"kind": "bench",
+				"name": "",
+				"at": [-4228, 2457.5],
+				"direction": "160"
+			},
+			{
+				"id": 8001803071,
+				"kind": "bench",
+				"name": "",
+				"at": [-4316.8, 2485.3],
+				"direction": "170"
+			},
+			{
+				"id": 9291034617,
+				"kind": "drinking_water",
+				"name": "",
+				"at": [-4771.2, 2601.3]
+			},
+			{
+				"id": 10694045240,
+				"kind": "bench",
+				"name": "",
+				"at": [-4566.7, 2572.3],
+				"direction": "S"
+			}
+		],
+		roads: [
+			{
+				"name": "Page St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3980.95, 2609.39], [-4126.02, 2632.84]]
+			},
+			{
+				"name": "Page St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4126.02, 2632.84], [-4270.61, 2655.94]]
+			},
+			{
+				"name": "Page St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4270.61, 2655.94], [-4415.78, 2679.57]]
+			},
+			{
+				"name": "Page St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4415.78, 2679.57], [-4565.43, 2703.56]]
+			},
+			{
+				"name": "Page St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4565.43, 2703.56], [-4705.25, 2726.57]]
+			},
+			{
+				"name": "Page St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4705.25, 2726.57], [-4850.15, 2749.19]]
+			},
+			{
+				"name": "Page St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4850.15, 2749.19], [-4994.56, 2772.67]]
+			},
+			{
+				"name": "Shrader St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-5223.19, 2278.59], [-5206.41, 2381.82]]
+			},
+			{
+				"name": "Shrader St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-5206.41, 2381.82], [-5189.76, 2485.55]]
+			},
+			{
+				"name": "Shrader St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-5189.76, 2485.55], [-5173.35, 2587.33]]
+			},
+			{
+				"name": "Shrader St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-5156.11, 2693.81], [-5139.68, 2795.6]]
+			},
+			{
+				"name": "Stanyan St",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-5371.09, 2302.49],
+					[-5367.52, 2314.59],
+					[-5336.08, 2508.97]
+				]
+			},
+			{
+				"name": "Stanyan St",
+				"half": 5.7,
+				"walk": 3,
+				"points": [[-5336.08, 2508.97], [-5318.3, 2616.05]]
+			},
+			{
+				"name": "Stanyan St",
+				"half": 5.7,
+				"walk": 3,
+				"points": [[-5318.3, 2616.05], [-5312.58, 2650.92]]
+			},
+			{
+				"name": "Stanyan St",
+				"half": 9,
+				"walk": 4,
+				"points": [[-5312.58, 2650.92], [-5309.17, 2671.77]]
+			},
+			{
+				"name": "Stanyan St",
+				"half": 5.7,
+				"walk": 3,
+				"points": [[-5309.17, 2671.77], [-5302.38, 2713.34]]
+			},
+			{
+				"name": "Stanyan St",
+				"half": 5.7,
+				"walk": 3,
+				"points": [[-5302.38, 2713.34], [-5286.86, 2819.42]]
+			},
+			{
+				"name": "Fell St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-5173.35, 2587.33], [-5261.85, 2635.43]]
+			},
+			{
+				"name": "Fell St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [
+					[-5261.85, 2635.43],
+					[-5299.74, 2655.17],
+					[-5309.17, 2671.77]
+				]
+			},
+			{
+				"name": "Oak St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [
+					[-5309.17, 2671.77],
+					[-5289.65, 2673.52],
+					[-5270.53, 2672.68],
+					[-5248.89, 2676.01]
+				]
+			},
+			{
+				"name": "Oak St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [
+					[-5248.89, 2676.01],
+					[-5183.63, 2690.68],
+					[-5156.11, 2693.81]
+				]
+			},
+			{
+				"name": "Mclaren Lodge Access Rd",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-5312.58, 2650.92],
+					[-5349.9, 2634.28],
+					[-5358.02, 2635.34],
+					[-5379.83, 2647.61],
+					[-5386.84, 2653.22],
+					[-5399.56, 2684.79],
+					[-5401.44, 2693.57],
+					[-5395.59, 2704.7]
+				]
+			},
+			{
+				"name": "Fell Access Rd",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-5318.3, 2616.05],
+					[-5308.2, 2617.85],
+					[-5271.92, 2612.06],
+					[-5264, 2615.34],
+					[-5260.56, 2622.51],
+					[-5261.85, 2635.43]
+				]
+			},
+			{
+				"name": "Oak Access Rd",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-5248.89, 2676.01],
+					[-5246.8, 2685.49],
+					[-5247.3, 2691.83],
+					[-5249.93, 2697.15],
+					[-5255.95, 2701.15],
+					[-5293.45, 2706.7],
+					[-5302.38, 2713.34]
+				]
+			},
+			{
+				"name": "Ashbury St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4771.75, 2312.27], [-4755.03, 2416]]
+			},
+			{
+				"name": "Ashbury St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4755.03, 2416], [-4738.23, 2520.59]]
+			},
+			{
+				"name": "Ashbury St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4721.96, 2621.9], [-4705.25, 2726.57]]
+			},
+			{
+				"name": "Ashbury St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4705.25, 2726.57], [-4688.61, 2829.47]]
+			},
+			{
+				"name": "Baker St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4109.41, 2736.25], [-4126.02, 2632.84]]
+			},
+			{
+				"name": "Baker St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4126.02, 2632.84], [-4142.66, 2529.2]]
+			},
+			{
+				"name": "Baker St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4142.66, 2529.2], [-4159.1, 2426.82]]
+			},
+			{
+				"name": "Baker St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4159.1, 2426.82], [-4175.71, 2323.35]]
+			},
+			{
+				"name": "Buena Vista Ave East",
+				"half": 5.5,
+				"walk": 3,
+				"points": [
+					[-4109.41, 2736.25],
+					[-4101.04, 2749.81],
+					[-4049.07, 2770.04],
+					[-4030.42, 2785.27],
+					[-4012.23, 2827.54]
+				]
+			},
+			{
+				"name": "Central Ave",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4399.3, 2782.99], [-4415.78, 2679.57]]
+			},
+			{
+				"name": "Central Ave",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4415.78, 2679.57], [-4432.35, 2575.55]]
+			},
+			{
+				"name": "Central Ave",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4449.25, 2473.8], [-4465.85, 2369.75]]
+			},
+			{
+				"name": "Clayton St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4916.16, 2335.3], [-4899.29, 2439.08]]
+			},
+			{
+				"name": "Clayton St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4899.29, 2439.08], [-4883.2, 2544.07]]
+			},
+			{
+				"name": "Clayton St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4866.89, 2645.09], [-4850.15, 2749.19]]
+			},
+			{
+				"name": "Clayton St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4850.15, 2749.19], [-4833.49, 2852.75]]
+			},
+			{
+				"name": "Cole St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-5061.12, 2358.73], [-5044.43, 2462.3]]
+			},
+			{
+				"name": "Cole St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-5044.43, 2462.3], [-5027.96, 2567.52]]
+			},
+			{
+				"name": "Cole St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-5011.53, 2668.25], [-4994.56, 2772.67]]
+			},
+			{
+				"name": "Fell St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4014.21, 2403.31], [-4159.1, 2426.82]]
+			},
+			{
+				"name": "Fell St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4159.1, 2426.82], [-4303.81, 2450.25]]
+			},
+			{
+				"name": "Fell St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4303.81, 2450.25], [-4449.25, 2473.8]]
+			},
+			{
+				"name": "Fell St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4449.25, 2473.8], [-4597.76, 2497.84]]
+			},
+			{
+				"name": "Fell St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4597.76, 2497.84], [-4738.23, 2520.59]]
+			},
+			{
+				"name": "Fell St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4738.23, 2520.59], [-4883.2, 2544.07]]
+			},
+			{
+				"name": "Fell St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4883.2, 2544.07], [-5027.96, 2567.52]]
+			},
+			{
+				"name": "Fell St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [
+					[-5027.96, 2567.52],
+					[-5156.15, 2588.28],
+					[-5173.35, 2587.33]
+				]
+			},
+			{
+				"name": "Fell St",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-5173.35, 2587.33],
+					[-5307.4, 2608.7],
+					[-5318.3, 2616.05]
+				]
+			},
+			{
+				"name": "Grove St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-5061.12, 2358.73], [-5206.41, 2381.82]]
+			},
+			{
+				"name": "Haight St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-3964.21, 2713.05], [-4109.41, 2736.25]]
+			},
+			{
+				"name": "Haight St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4109.41, 2736.25], [-4253.86, 2759.54]]
+			},
+			{
+				"name": "Haight St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4253.86, 2759.54], [-4369.59, 2778.2]]
+			},
+			{
+				"name": "Hayes St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4465.85, 2369.75], [-4614.44, 2393.51]]
+			},
+			{
+				"name": "Hayes St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4614.44, 2393.51], [-4755.03, 2416]]
+			},
+			{
+				"name": "Hayes St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4755.03, 2416], [-4899.29, 2439.08]]
+			},
+			{
+				"name": "Hayes St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4899.29, 2439.08], [-5044.43, 2462.3]]
+			},
+			{
+				"name": "Hayes St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-5044.43, 2462.3], [-5189.76, 2485.55]]
+			},
+			{
+				"name": "Hayes St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-5189.76, 2485.55], [-5336.08, 2508.97]]
+			},
+			{
+				"name": "John F Kennedy Dr",
+				"half": 7.35,
+				"walk": 4,
+				"points": [
+					[-5424.56, 2727.13],
+					[-5389.05, 2718.27],
+					[-5315.69, 2682],
+					[-5309.17, 2671.77]
+				]
+			},
+			{
+				"name": "John F Kennedy Dr",
+				"half": 7.35,
+				"walk": 4,
+				"points": [
+					[-5309.17, 2671.77],
+					[-5321.3, 2667.94],
+					[-5395.59, 2704.7]
+				]
+			},
+			{
+				"name": "Lyon St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4253.86, 2759.54], [-4270.61, 2655.94]]
+			},
+			{
+				"name": "Lyon St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4270.61, 2655.94], [-4287.35, 2552.35]]
+			},
+			{
+				"name": "Lyon St",
+				"half": 5.5,
+				"walk": 3,
+				"points": [[-4303.81, 2450.25], [-4320.55, 2346.51]]
+			},
+			{
+				"name": "Masonic Ave",
+				"half": 5.7,
+				"walk": 3,
+				"points": [[-4631.35, 2289.65], [-4614.44, 2393.51]]
+			},
+			{
+				"name": "Masonic Ave",
+				"half": 5.7,
+				"walk": 3,
+				"points": [[-4614.44, 2393.51], [-4597.76, 2497.84]]
+			},
+			{
+				"name": "Masonic Ave",
+				"half": 5.7,
+				"walk": 3,
+				"points": [[-4597.76, 2497.84], [-4581.41, 2599.4]]
+			},
+			{
+				"name": "Masonic Ave",
+				"half": 5.7,
+				"walk": 3,
+				"points": [[-4581.41, 2599.4], [-4565.43, 2703.56]]
+			},
+			{
+				"name": "Masonic Ave",
+				"half": 5.7,
+				"walk": 3,
+				"points": [[-4565.43, 2703.56], [-4548.67, 2806.98]]
+			},
+			{
+				"name": "Oak St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4142.66, 2529.2], [-3997.64, 2505.99]]
+			},
+			{
+				"name": "Oak St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4287.35, 2552.35], [-4142.66, 2529.2]]
+			},
+			{
+				"name": "Oak St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4432.35, 2575.55], [-4287.35, 2552.35]]
+			},
+			{
+				"name": "Oak St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4581.41, 2599.4], [-4432.35, 2575.55]]
+			},
+			{
+				"name": "Oak St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4721.96, 2621.9], [-4581.41, 2599.4]]
+			},
+			{
+				"name": "Oak St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-4866.89, 2645.09], [-4721.96, 2621.9]]
+			},
+			{
+				"name": "Oak St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [[-5011.53, 2668.25], [-4866.89, 2645.09]]
+			},
+			{
+				"name": "Oak St",
+				"half": 7.35,
+				"walk": 4,
+				"points": [
+					[-5156.11, 2693.81],
+					[-5123.43, 2686.16],
+					[-5011.53, 2668.25]
+				]
+			},
+			{
+				"name": "Oak St",
+				"half": 5.7,
+				"walk": 3,
+				"points": [
+					[-5302.38, 2713.34],
+					[-5291.77, 2716.88],
+					[-5156.11, 2693.81]
+				]
+			}
+		],
+		roadSource: "public/tiles/sf/roads.json (the game road graph): centre lines, half widths, sidewalk widths of src/render/roads.ts"
+	};
+	//#endregion
+	//#region waterfront/panhandle/site.mjs
+	var DATA = data_default;
+	var PATH_WIDTH = {
+		cycleway: 3.6,
+		pedestrian: 3.2,
+		footway: 2.1
+	};
+	/** Clearances, metres. */
+	var TRUNK_FROM_PATH = 2.6;
+	var TRUNK_FROM_CURB = 2.2;
+	var TRUNK_SPACING = 6.2;
+	var hash$8 = (a, b, c = 0) => {
+		let h = Math.imul((a | 0) ^ 2654435769, 2246822507) ^ Math.imul((b | 0) + 1663821211, 3266489909) ^ Math.imul((c | 0) + 668265263, 374761393);
+		h ^= h >>> 15;
+		h = Math.imul(h, 739982445);
+		h ^= h >>> 12;
+		h = Math.imul(h, 695872825);
+		h ^= h >>> 15;
+		return (h >>> 0) / 4294967296;
+	};
+	function insidePolygon(x, z, poly) {
+		let c = false;
+		for (let i = 0, k = poly.length - 1; i < poly.length; k = i++) {
+			const [xi, zi] = poly[i], [xk, zk] = poly[k];
+			if (zi > z !== zk > z && x < (xk - xi) * (z - zi) / (zk - zi) + xi) c = !c;
+		}
+		return c;
+	}
+	function segmentDistance(x, z, ax, az, bx, bz) {
+		const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+		const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
+		return Math.hypot(x - ax - dx * t, z - az - dz * t);
+	}
+	function polylineDistance(x, z, points) {
+		let best = Infinity;
+		for (let i = 1; i < points.length; i++) best = Math.min(best, segmentDistance(x, z, points[i - 1][0], points[i - 1][1], points[i][0], points[i][1]));
+		return best;
+	}
+	var ringDistance$1 = (x, z, ring) => insidePolygon(x, z, ring) ? 0 : polylineDistance(x, z, [...ring, ring[0]]);
+	var AXIS$1 = (() => {
+		const dx = -1014, dz = 160, l = Math.hypot(dx, dz);
+		return {
+			ox: -4159,
+			oz: 2427,
+			ux: dx / l,
+			uz: dz / l,
+			nx: -160 / l,
+			nz: dx / l
+		};
+	})();
+	/** Strip coordinates: u along the park from Baker westward, v across from the Fell centre line southward. */
+	function stripUV(x, z) {
+		const dx = x - AXIS$1.ox, dz = z - AXIS$1.oz;
+		return [dx * AXIS$1.ux + dz * AXIS$1.uz, -(dx * AXIS$1.nx + dz * AXIS$1.nz)];
+	}
+	function stripXZ(u, v) {
+		return [AXIS$1.ox + AXIS$1.ux * u - AXIS$1.nx * v, AXIS$1.oz + AXIS$1.uz * u - AXIS$1.nz * v];
+	}
+	var boxOf = (points) => points.reduce((b, [x, z]) => [
+		Math.min(b[0], x),
+		Math.min(b[1], z),
+		Math.max(b[2], x),
+		Math.max(b[3], z)
+	], [
+		Infinity,
+		Infinity,
+		-Infinity,
+		-Infinity
+	]);
+	/** A line in this box is at least so far from (x, z): one that cannot be nearer than the best so far is not measured. */
+	function atLeast(x, z, [x0, z0, x1, z1]) {
+		const dx = Math.max(x0 - x, 0, x - x1), dz = Math.max(z0 - z, 0, z - z1);
+		return Math.sqrt(dx * dx + dz * dz) - 1e-6;
+	}
+	var roadBoxes = data_default.roads.map((r) => boxOf(r.points));
+	var pathBoxes = data_default.paths.map((p) => boxOf(p.points));
+	/** Distance from (x, z) beyond the paved edge (back of sidewalk) of the nearest road; negative on pavement. */
+	function curbClearance$1(x, z) {
+		let best = Infinity;
+		data_default.roads.forEach((r, i) => {
+			if (atLeast(x, z, roadBoxes[i]) - r.half - r.walk < best) best = Math.min(best, polylineDistance(x, z, r.points) - r.half - r.walk);
+		});
+		return best;
+	}
+	function pathClearance(x, z) {
+		let best = Infinity;
+		data_default.paths.forEach((p, i) => {
+			if (atLeast(x, z, pathBoxes[i]) - PATH_WIDTH[p.kind] / 2 < best) best = Math.min(best, polylineDistance(x, z, p.points) - PATH_WIDTH[p.kind] / 2);
+		});
+		return best;
+	}
+	/** True on the park's ground: inside the park outline and off every road and its sidewalks. */
+	function inPark(x, z, margin = 0) {
+		return insidePolygon(x, z, data_default.outline) && curbClearance$1(x, z) >= margin;
+	}
+	var MONUMENT = (() => {
+		const m = data_default.points.find((p) => p.kind === "memorial");
+		return {
+			x: m.at[0],
+			z: m.at[1],
+			plaza: 8.5
+		};
+	})();
+	var TOILETS = (() => {
+		const t = data_default.points.find((p) => p.kind === "toilets");
+		return {
+			x: t.at[0],
+			z: t.at[1]
+		};
+	})();
+	data_default.points.filter((p) => p.kind === "drinking_water").map((p) => ({
+		x: p.at[0],
+		z: p.at[1]
+	}));
+	/** Courts as oriented rectangles: centre, long-axis bearing, length and width. */
+	var COURTS = data_default.pitches.map((p) => {
+		const r = p.ring.slice(0, 4), a = r[0], b = r[1], c = r[2];
+		const ab = Math.hypot(b[0] - a[0], b[1] - a[1]), bc = Math.hypot(c[0] - b[0], c[1] - b[1]);
+		const [p0, p1, w] = ab >= bc ? [
+			a,
+			b,
+			bc
+		] : [
+			b,
+			c,
+			ab
+		];
+		const cx = r.reduce((s, q) => s + q[0], 0) / 4, cz = r.reduce((s, q) => s + q[1], 0) / 4;
+		const length = Math.max(ab, bc);
+		return {
+			id: p.id,
+			x: cx,
+			z: cz,
+			heading: Math.atan2(p1[0] - p0[0], -(p1[1] - p0[1])),
+			length,
+			width: w,
+			full: length > 20,
+			ring: r
+		};
+	});
+	var PLAYGROUND$2 = (() => {
+		const ring = data_default.playgrounds[0].ring;
+		return {
+			x: ring.reduce((s, q) => s + q[0], 0) / ring.length,
+			z: ring.reduce((s, q) => s + q[1], 0) / ring.length,
+			ring
+		};
+	})();
+	/** Things trees and furniture keep clear of: courts, playground, toilets, the monument plaza. */
+	function clearOfFeatures(x, z, extra = 0) {
+		if (Math.hypot(x - MONUMENT.x, z - MONUMENT.z) < MONUMENT.plaza + extra) return false;
+		if (Math.hypot(x - TOILETS.x, z - TOILETS.z) < 6 + extra) return false;
+		for (const c of COURTS) if (ringDistance$1(x, z, c.ring) < 3 + extra) return false;
+		if (ringDistance$1(x, z, PLAYGROUND$2.ring) < 3 + extra) return false;
+		return true;
+	}
+	/**
+	* Trees: a stratified jittered grid in strip coordinates, thinned by a density that is high in
+	* two bands along Fell and Oak and patchy in the middle, then kept clear of paths, curbs and
+	* features, at least TRUNK_SPACING apart. Each tree: [x, z, species index, height, crown scale, seed].
+	*/
+	function plantTrees$1() {
+		const cell = 4.2, THICK = .92, trees = [], grid = /* @__PURE__ */ new Map();
+		const key = (x, z) => Math.floor(x / TRUNK_SPACING) + "," + Math.floor(z / TRUNK_SPACING);
+		const crowded = (x, z) => {
+			const ix = Math.floor(x / TRUNK_SPACING), iz = Math.floor(z / TRUNK_SPACING);
+			for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) for (const t of grid.get(ix + i + "," + (iz + k)) ?? []) if (Math.hypot(t[0] - x, t[1] - z) < TRUNK_SPACING * (.85 + .3 * hash$8(t[5], 7))) return true;
+			return false;
+		};
+		const across = data_default.outline.map(([x, z]) => stripUV(x, z)[1]), v0 = Math.min(...across) - .01, v1 = Math.max(...across) + .01;
+		for (let u = -40; u < 1260; u += cell) for (let v = -10; v < 300; v += cell) {
+			const iu = Math.round(u / cell), iv = Math.round(v / cell), chance = hash$8(iu, iv, 3), at = v + (hash$8(iu, iv, 2) - .5) * cell;
+			if (chance > THICK || at < v0 || at > v1) continue;
+			const [x, z] = stripXZ(u + (hash$8(iu, iv, 1) - .5) * cell, at);
+			if (!insidePolygon(x, z, data_default.outline)) continue;
+			if (curbClearance$1(x, z) < TRUNK_FROM_CURB) continue;
+			const [, vv] = stripUV(x, z);
+			const north = curbFromSide(x, z, "Fell St"), south = curbFromSide(x, z, "Oak St");
+			const band = Math.min(north, south) < 23 ? 1 : 0;
+			const patch = .5 + .5 * Math.sin(u * .021 + 1.3) * Math.cos(u * .047 + vv * .09) + .25 * Math.sin(u * .11);
+			if (chance > (band ? THICK : patch > .62 ? .55 : .04)) continue;
+			if (pathClearance(x, z) < TRUNK_FROM_PATH || !clearOfFeatures(x, z, 2)) continue;
+			if (crowded(x, z)) continue;
+			const r = hash$8(iu, iv, 4);
+			const sp = band ? r < .4 ? 0 : r < .6 ? 1 : r < .7 ? 2 : 3 : r < .2 ? 0 : r < .32 ? 1 : r < .4 ? 2 : 3;
+			const h = [
+				[29, 42],
+				[16, 24],
+				[19, 27],
+				[13, 21]
+			][sp];
+			const height = h[0] + (h[1] - h[0]) * hash$8(iu, iv, 5);
+			const t = [
+				Math.round(x * 10) / 10,
+				Math.round(z * 10) / 10,
+				sp,
+				Math.round(height * 10) / 10,
+				Math.round((.85 + .3 * hash$8(iu, iv, 6)) * 100) / 100,
+				iu * 7919 + iv * 104729 >>> 0
+			];
+			trees.push(t);
+			const k = key(x, z);
+			if (!grid.has(k)) grid.set(k, []);
+			grid.get(k).push(t);
+		}
+		return trees;
+	}
+	var standing = null;
+	/** The same trees for everybody in the game: the park, its lawn and the people in it. (Planting them takes 22 ms on an M5 Max.) */
+	var standingTrees = () => standing ??= plantTrees$1();
+	function curbFromSide(x, z, name) {
+		let best = Infinity;
+		data_default.roads.forEach((r, i) => {
+			if (r.name === name && atLeast(x, z, roadBoxes[i]) - r.half - r.walk < best) best = Math.min(best, polylineDistance(x, z, r.points) - r.half - r.walk);
+		});
+		return best;
+	}
+	//#endregion
+	//#region waterfront/ggp-ground/kerbs.js
+	var inFrame = (x, z) => x > MASK.x0 && x < MASK.x1 && z > MASK.z0 && z < MASK.z1;
+	var inGoldenGatePark = (x, z) => inFrame(x, z) && insidePolygon$1(x, z, walks_default.outline);
+	/**
+	* The Panhandle's own walks (park-polish, 2026-11-30): the strips on the park side of Fell Street and
+	* Oak Street and along the cross streets inside the strip, Baker to Stanyan. Every one is a walk (the
+	* park has a sidewalk all round). In strip coordinates (panhandle/site.mjs): u along the park from
+	* Baker, v across from the Fell centre line (Oak's centre line is near v = 103).
+	*/
+	function inPanhandle(x, z) {
+		const [u, v] = stripUV(x, z);
+		return u > -12 && u < 1172 && v > 3 && v < 99;
+	}
+	var CELL$3 = 8;
+	/** (x, z, nx, nz) => { m, y }: from a point along the unit normal, how far off the path's edge is and how high the paving stands there; null when it is farther than EDGE_REACH, or when other paving lies up to it (`paved(x, z)`: the harbor's deck on Marina Boulevard). */
+	function trailEdge(trail, sections, paved = () => false) {
+		const HALF = TRAIL_WIDTH / 2, cells = /* @__PURE__ */ new Map(), key = (i, j) => (i + 32768) * 65536 + j + 32768, points = [];
+		for (let i = 0; i <= sections.count; i++) {
+			const s = Math.min(trail.length, i * sections.step), p = trail.at(s, -HALF);
+			points.push([
+				p.x,
+				p.z,
+				sections.height(s, -HALF)
+			]);
+		}
+		for (let i = 1; i < points.length; i++) {
+			const [ax, az] = points[i - 1], [bx, bz] = points[i];
+			for (let a = Math.floor((Math.min(ax, bx) - 3) / CELL$3); a <= Math.floor((Math.max(ax, bx) + 3) / CELL$3); a++) for (let b = Math.floor((Math.min(az, bz) - 3) / CELL$3); b <= Math.floor((Math.max(az, bz) + 3) / CELL$3); b++) {
+				const k = key(a, b), bin = cells.get(k);
+				if (bin) bin.push(i);
+				else cells.set(k, [i]);
+			}
+		}
+		return (x, z, nx, nz) => {
+			let best = null;
+			for (const i of cells.get(key(Math.floor(x / CELL$3), Math.floor(z / CELL$3))) ?? []) {
+				const [ax, az, ay] = points[i - 1], [bx, bz, by] = points[i], ex = bx - ax, ez = bz - az, turn = nx * ez - nz * ex;
+				if (Math.abs(turn) < 1e-9) continue;
+				const m = ((ax - x) * ez - (az - z) * ex) / turn, t = ((ax - x) * nz - (az - z) * nx) / turn;
+				if (m <= 0 || m > 3 || t < 0 || t > 1 || best && best.m <= m) continue;
+				best = {
+					m,
+					y: ay + (by - ay) * t
+				};
+			}
+			return best && !paved(x + nx * best.m / 2, z + nz * best.m / 2) ? best : null;
+		};
 	}
 	//#endregion
 	//#region waterfront/streetcar/alignment.mjs
@@ -75835,13 +85709,13 @@ var FogCityDriveCore = (function(exports) {
 		a %= 2 * Math.PI;
 		return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a;
 	};
-	function hash$8(n) {
+	function hash$7(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
 		return (h ^ h >>> 16) >>> 0;
 	}
-	var unit$2 = (n, salt) => hash$8(n * 2654435761 ^ salt) / 4294967296;
+	var unit$2 = (n, salt) => hash$7(n * 2654435761 ^ salt) / 4294967296;
 	/**
 	* The fixed part: the platforms in world terms and the height functions.
 	* options.ground(x,z)  collider ground (meshGroundHeight), required
@@ -75887,7 +85761,7 @@ var FogCityDriveCore = (function(exports) {
 		const serial = state.serial++;
 		return {
 			id: ID_BASE + serial % ID_SPAN,
-			seed: hash$8(serial * 7919 + 13),
+			seed: hash$7(serial * 7919 + 13),
 			plat: null,
 			a: 0,
 			d: 0,
@@ -76409,7 +86283,7 @@ var FogCityDriveCore = (function(exports) {
 		for (const c of cars) {
 			if (c.mode !== "run" || c.door > 0) continue;
 			const dest = c.leg === "nb" ? "north" : "south", on = live.filter((r) => (r.state === "aboard" || r.state === "to-alight") && r.car === c.id);
-			const want = 2 + hash$8(c.trip * 7 + (c.id === "pcc-1" ? 1 : 2)) % 3;
+			const want = 2 + hash$7(c.trip * 7 + (c.id === "pcc-1" ? 1 : 2)) % 3;
 			if (on.length < want && live.filter((r) => r.state !== "gone").length < 44) live.push(rider(s, {
 				state: "aboard",
 				car: c.id,
@@ -77705,7 +87579,8 @@ var FogCityDriveCore = (function(exports) {
 	var text = (t) => JSON.stringify({
 		failed: t.failed,
 		smooth: t.smooth,
-		...t.try ? { try: t.try } : {}
+		...t.try ? { try: t.try } : {},
+		...t.light ? { light: true } : {}
 	});
 	/** @param {{ getItem: (key: string) => string | null, setItem: (key: string, value: string) => void, removeItem: (key: string) => void }} storage */
 	function createTries(storage, levelKey) {
@@ -77734,7 +87609,8 @@ var FogCityDriveCore = (function(exports) {
 					"next",
 					"open",
 					"good"
-				].includes(t.try) ? t.try : null
+				].includes(t.try) ? t.try : null,
+				...t.light === true && { light: true }
 			} : null;
 		};
 		/** Writes the tries and the level (undefined: left alone) -> puts back what was there; false when another page has written since. */
@@ -77748,13 +87624,19 @@ var FogCityDriveCore = (function(exports) {
 				return true;
 			});
 		}
-		const failed = (t) => write({
+		const failed = (t, light = t?.light) => write({
 			failed: (t?.failed ?? 0) + 1,
 			smooth: 0,
-			try: null
+			try: null,
+			light
 		}, "low");
 		const running = (t) => t?.try === "open" || t?.try === "good";
-		let mine = false, seenAgain = null;
+		let mine = false, seenAgain = null, counted = false;
+		/** Whether a visit at Low takes smaller pictures too. (Asked before begin() as well, like next().) */
+		const light = () => {
+			const t = read();
+			return t?.light === true && (get(levelKey) === "low" || running(t) && !mine);
+		};
 		return {
 			/** A page starts, and nobody chose its quality. Before the level is read. */
 			begin() {
@@ -77767,6 +87649,7 @@ var FogCityDriveCore = (function(exports) {
 					try: "open"
 				}, t === null ? "medium" : void 0);
 				else if (running(t)) failed(t);
+				counted = light();
 			},
 			/** The level that begin() will leave. (The first page works ahead for it, before anybody has asked for the game.) */
 			next() {
@@ -77774,10 +87657,20 @@ var FogCityDriveCore = (function(exports) {
 				return running(t) ? "low" : t === null && level === "low" ? "medium" : level;
 			},
 			trying: () => mine,
-			/** The graphics of the page stopped. */
-			stopped() {
+			light,
+			/** The graphics of the page stopped while somebody saw it. ended: the game cannot go on. */
+			stopped(ended = false) {
 				const t = read();
-				if (mine && running(t)) failed(t);
+				if (!ended && !(mine && running(t))) return;
+				if (counted || light()) write({
+					failed: 0,
+					...t,
+					smooth: 0,
+					try: null,
+					light: true
+				}, "low");
+				else failed(t, ended || t.light);
+				counted = true;
 			},
 			/** The page is left the ordinary way, or nobody sees it any more. A try that was too short to tell is made again. */
 			end() {
@@ -77803,17 +87696,14 @@ var FogCityDriveCore = (function(exports) {
 					smooth: 0,
 					try: null
 				};
-				if (at !== "low") {
-					if (mine && t.try === "open") write({
-						...t,
-						try: "good"
-					});
-					return;
-				}
-				if (get(levelKey) !== "low") return;
+				if (mine && t.try === "open") return void write({
+					...t,
+					try: "good"
+				});
+				if (at !== "low" || get(levelKey) !== "low") return;
 				const smooth = t.smooth + 1;
 				if (smooth >= SMOOTH_VISITS[Math.min(t.failed, SMOOTH_VISITS.length - 1)]) write({
-					failed: t.failed,
+					...t,
 					smooth: 0,
 					try: "next"
 				}, "medium");
@@ -77824,7 +87714,17 @@ var FogCityDriveCore = (function(exports) {
 			},
 			/** The watch: this visit is too slow for its level, the next one starts at `next` -> takes that back. (Said before, as when
 			*  the graphics stopped first: it counts once.) */
-			lower: (next) => get(levelKey) === next ? () => false : next === "low" ? failed(read()) : write(null, next),
+			lower(next) {
+				if (get(levelKey) === next) return () => false;
+				if (next !== "low") return write(null, next);
+				const back = failed(read());
+				counted = true;
+				return () => {
+					const done = back();
+					if (done) counted = false;
+					return done;
+				};
+			},
 			/** The watch: this visit is fast enough for High, and the next one starts there -> takes that back. */
 			raise: () => write(null, "high"),
 			info: () => ({
@@ -77924,6 +87824,11 @@ var FogCityDriveCore = (function(exports) {
 	}, AUTO_KEY);
 	/** Nobody chose the level of this page, and the frame-rate watch may move it. */
 	var automatic = () => qualitySource() === "auto" && !browserHandheld();
+	/** The page's address gets these parameters and this state. */
+	function readdress(params, state) {
+		const search = params.toString();
+		history.replaceState(state, "", `${location.pathname}${search ? `?${search}` : ""}${location.hash}`);
+	}
 	/** Before this page's level is chosen. A page that loads again still has our own flag in its address: it goes out, so that the
 	*  level is chosen anew. (A page that the system stopped comes back this way, and must not start at the same level.) */
 	function ownFlagOut() {
@@ -77932,23 +87837,44 @@ var FogCityDriveCore = (function(exports) {
 		const state = { ...history.state };
 		delete state.fcAutoQuality;
 		params.delete("quality");
-		const search = params.toString();
-		history.replaceState(state, "", `${location.pathname}${search ? `?${search}` : ""}${location.hash}`);
+		readdress(params, state);
+	}
+	/** The Low that startLighter() wrote into the address is for one page. Loaded again, or brought back with its tab, it is a new visit
+	*  and has the quality of before. -> This page is that lighter start. */
+	function lighterOnce() {
+		const { fcLighter: own, ...state } = globalThis.history?.state ?? {}, params = new URLSearchParams(location.search);
+		if (!own) return false;
+		if (own.used) {
+			if (own.was) params.set("quality", own.was);
+			else params.delete("quality");
+		}
+		readdress(params, own.used ? state : {
+			...state,
+			fcLighter: {
+				...own,
+				used: true
+			}
+		});
+		return !own.used;
 	}
 	if (typeof window !== "undefined") ownFlagOut();
+	var lighterStart = typeof window !== "undefined" && lighterOnce();
 	var cinemaFlag = typeof location !== "undefined" && new URLSearchParams(location.search).get("quality") === "cinema";
 	/** What the address, the saved choice and this computer say now. auto: the watch's saved level. */
 	function read$2(auto) {
-		const level = qualityLevel(void 0, null, void 0, auto);
+		const level = qualityLevel(void 0, null, void 0, auto), handheld = level === "low" && browserHandheld();
+		const source = qualitySource();
 		return {
 			level,
-			source: qualitySource(),
+			source,
 			cinema: cinemaFlag,
-			handheld: level === "low" && browserHandheld()
+			handheld,
+			lighter: level === "low" && (lighterStart || source === "auto" && !handheld && qualityTries.light())
 		};
 	}
 	/** This page's level and how it was chosen (air-perf/governor.js). handheld: a phone or tablet at Low
-	* (no near car meshes, far districts only on approach: device-profile.mjs). */
+	* (no near car meshes, far districts only on approach: device-profile.mjs). lighter: at Low because the graphics
+	* stopped before; a computer takes smaller pictures then too (startLighter). */
 	var pageQuality = typeof window === "undefined" ? {
 		level: "high",
 		source: "flag",
@@ -80274,8 +90200,19 @@ var FogCityDriveCore = (function(exports) {
 		"curbs",
 		"traffic",
 		"standing",
-		"onRoad"
+		"onRoad",
+		"stoneTop",
+		"nudge"
 	]);
+	/**
+	* Since Dec 30 the crowd's `stoneTop(x, z)`: the side streets' kerb stone and the paving behind each strip, on which a body
+	* knocked over lies (crowd.mjs fallFloor, #894), made of main.js's curbs (their stream, roadside.js `backTop`): the drive
+	* gives its own, drive-core.mjs crowdStoneTop. And its `nudge(walker, dx, dz)`, which moves a walker along its lane for
+	* main.js's crowd parting (keepApart's partShift, #874): the drive parts no crowd (README), and nothing here may call it.
+	*/
+	var NO_NUDGE = () => {
+		throw Error("the drive parts no crowd (main.js keepApart): crowd.mjs's nudge is not carried");
+	};
 	Object.freeze(["frame", "band"]);
 	var SPECIAL = Object.freeze({
 		undefined: void 0,
@@ -80482,9 +90419,10 @@ var FogCityDriveCore = (function(exports) {
 	* { record, fresh(traffic): the game's crowd state as it stood before its first tick, made anew at
 	* each call; surface, world, curbs: what that state holds; deckAt }.
 	* `onRoad`: the drive's driving surface's (driving-surface.mjs), which the crowd asks where a body falls.
+	* `stoneTop`: the side streets' kerb stone and the sidewalks' backs (ATTACHED), on which it lies.
 	* `whole`: the world is the game's whole city (a test), which needs none of the record's buildings.
 	*/
-	function restorePeople(source, { slice, world, route, curbs, onRoad = null, whole = false }) {
+	function restorePeople(source, { slice, world, route, curbs, onRoad = null, stoneTop: stoneTopAt = null, whole = false }) {
 		const record = checkPeople(source, slice);
 		if (Math.abs(record.route.length - route.length) > 1e-6) throw Error("the people were made for another route");
 		const more = new Map(whole ? [] : (record.buildings ?? []).map((entry) => [entry.tile, entry.buildings]));
@@ -80538,7 +90476,9 @@ var FogCityDriveCore = (function(exports) {
 				curbs: composite,
 				traffic,
 				standing,
-				onRoad
+				onRoad,
+				stoneTop: stoneTopAt,
+				nudge: NO_NUDGE
 			};
 			const state = decodeGraph(record.state, (name, argument) => {
 				if (name === "$attach") return held[argument];
@@ -80657,13 +90597,13 @@ var FogCityDriveCore = (function(exports) {
 		"coat"
 	]);
 	var FAR_M = DOG_VIEW.farM;
-	function hash$7(n) {
+	function hash$6(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
 		h = Math.imul(h ^ h >>> 13, 3266489909);
 		return (h ^ h >>> 16) >>> 0;
 	}
-	var unit$1 = (n, salt) => hash$7(n ^ salt) / 4294967296;
+	var unit$1 = (n, salt) => hash$6(n ^ salt) / 4294967296;
 	/**
 	* The dogs of the crowd's dog walkers (view.js: `const dogWalkers=state.people.filter(w=>w.dog);`,
 	* each with its stride `{phase:(w.id*.37)%1,x:NaN,z:NaN,weight:0}`). `people`: the crowd's people.
@@ -105648,12 +115588,27 @@ var FogCityDriveCore = (function(exports) {
 		for (let i = 0; i < color.count; i++) for (let k = 0; k < color.itemSize; k++) if (color.getComponent(i, k) !== 1) return;
 		geometry.deleteAttribute("color_1");
 	}
-	/** Mutates only this owned prototype, atomically after every image and new resource is ready. */
+	/** The tangents in the people's files are turned by 90 degrees round the upright axis: they point into the body, and folds and
+	*  faces are lit from a wrong side (issue 873). Turned back they lie in the skin. Those that lie there already stay. */
+	function straightenTangents(geometry) {
+		const tangent = geometry.getAttribute("tangent"), normal = geometry.getAttribute("normal");
+		if (!tangent || !normal) return;
+		let asItIs = 0, turned = 0;
+		for (let i = 0; i < tangent.count; i++) {
+			const nx = normal.getX(i), ny = normal.getY(i), nz = normal.getZ(i), x = tangent.getX(i), y = tangent.getY(i), z = tangent.getZ(i);
+			asItIs += Math.abs(nx * x + ny * y + nz * z);
+			turned += Math.abs(nx * z + ny * y - nz * x);
+		}
+		if (turned < asItIs) for (let i = 0; i < tangent.count; i++) tangent.setXYZ(i, tangent.getZ(i), tangent.getY(i), -tangent.getX(i));
+	}
+	/** Mutates only this owned prototype, atomically after every image and new resource is ready (its tangents at once: a body
+	*  that cannot be joined is drawn in its own parts). */
 	async function compactCrowdAvatar(root, options = {}) {
 		const meshes = [];
 		root.traverse((object) => {
 			if (object.isSkinnedMesh) meshes.push(object);
 		});
+		for (const mesh of meshes) straightenTangents(mesh.geometry);
 		const first = meshes[0];
 		if (!first || meshes.length > 3) throw new Error("Crowd compaction requires the authored body/face/hair skin");
 		const materials = meshes.map((mesh) => {
@@ -106539,6 +116494,9 @@ var FogCityDriveCore = (function(exports) {
 					if (options.compactCrowd) await compactCrowdAvatar(parsed.scene, {
 						alphaTest: HAIR_ALPHA_CUT,
 						side: 0
+					});
+					else parsed.scene.traverse((object) => {
+						if (object.isMesh) straightenTangents(object.geometry);
 					});
 				} catch (error) {
 					disposeBodyPrototype(parsed.scene);
@@ -117958,1670 +127916,6 @@ var FogCityDriveCore = (function(exports) {
 			};
 		});
 	}
-	var data_default = {
-		source: "OpenStreetMap contributors, ODbL 1.0 (Overpass dump 2026-11-28)",
-		frame: "local metres, origin Ferry Building, +x east, +z south",
-		outline: [
-			[-5306, 2612.4],
-			[-5215, 2597.7],
-			[-5166.5, 2597.3],
-			[-5035.2, 2576.2],
-			[-4874.5, 2551],
-			[-4870.7, 2550.4],
-			[-4745.3, 2530.1],
-			[-4730.2, 2527.6],
-			[-4453.3, 2482.8],
-			[-4311.9, 2460.1],
-			[-4170.1, 2437.4],
-			[-4156.8, 2520.3],
-			[-4822.2, 2627.1],
-			[-5006.2, 2656.9],
-			[-5153.5, 2680.3],
-			[-5165.8, 2682.2],
-			[-5168.4, 2682.6],
-			[-5169.8, 2682.8],
-			[-5173.2, 2683.4],
-			[-5177.3, 2683.6],
-			[-5183.8, 2683.2],
-			[-5189.4, 2682.3],
-			[-5191.9, 2694.7],
-			[-5290.3, 2710.6],
-			[-5299.2, 2654.3],
-			[-5306, 2612.4]
-		],
-		paths: [
-			{
-				"id": 28532878,
-				"kind": "footway",
-				"name": "",
-				"points": [
-					[-4869.5, 2579.5],
-					[-4863.5, 2611],
-					[-4863.5, 2615.9],
-					[-4861.9, 2632.7]
-				]
-			},
-			{
-				"id": 28695360,
-				"kind": "cycleway",
-				"name": "",
-				"points": [
-					[-4168.3, 2439.3],
-					[-4170.5, 2439.9],
-					[-4193.1, 2443.6],
-					[-4198, 2444.7],
-					[-4202.1, 2446.3],
-					[-4205.8, 2448.9],
-					[-4211.2, 2453.5],
-					[-4215.3, 2457],
-					[-4223.5, 2461.4],
-					[-4241.2, 2468],
-					[-4265.2, 2474.1],
-					[-4300.4, 2482.6],
-					[-4306.5, 2485.3],
-					[-4317.6, 2487.9],
-					[-4329.5, 2489.1],
-					[-4340.3, 2488.1],
-					[-4348.6, 2485.6],
-					[-4358.9, 2483.7],
-					[-4367.6, 2483.5],
-					[-4388.6, 2484.4],
-					[-4396.7, 2485.1],
-					[-4403.2, 2486.5],
-					[-4410.7, 2488.9],
-					[-4417.2, 2490.3],
-					[-4425.7, 2491.4],
-					[-4447.5, 2492],
-					[-4458.3, 2493.2],
-					[-4479.8, 2502.7],
-					[-4519.7, 2502.3],
-					[-4565.2, 2507.9],
-					[-4584.2, 2509.8],
-					[-4587, 2510.2]
-				]
-			},
-			{
-				"id": 28695374,
-				"kind": "footway",
-				"name": "",
-				"points": [
-					[-5255.5, 2656.2],
-					[-5252.9, 2656.3],
-					[-5250.2, 2656.7],
-					[-5247.1, 2657.5],
-					[-5244.1, 2658.6],
-					[-5240.9, 2660.1],
-					[-5238.5, 2661.6],
-					[-5229.7, 2667.5],
-					[-5226.5, 2669.6],
-					[-5223.5, 2671.3],
-					[-5220.3, 2672.9],
-					[-5216.6, 2674.4],
-					[-5212.4, 2675.6],
-					[-5203.3, 2677.9],
-					[-5188.4, 2679.8],
-					[-5181.5, 2679.5],
-					[-5173.7, 2677.6],
-					[-5168.9, 2675.8],
-					[-5153.1, 2671.2],
-					[-5120.8, 2653.2],
-					[-5098.8, 2644.6],
-					[-5089, 2642.5],
-					[-5079.2, 2641.6],
-					[-5056.6, 2645.4],
-					[-5048, 2646.5],
-					[-5044.1, 2647.4],
-					[-5040.3, 2648.2],
-					[-5036.1, 2648.7],
-					[-5032.1, 2648.8],
-					[-5028.9, 2648.6],
-					[-5025.5, 2648],
-					[-5019.7, 2647.2],
-					[-5011.7, 2645.1],
-					[-5008.3, 2643.8],
-					[-4999.1, 2640.8],
-					[-4971.9, 2637.8],
-					[-4952.2, 2637.1],
-					[-4928.8, 2636.5],
-					[-4912.9, 2632.7],
-					[-4881.2, 2621.7],
-					[-4863.5, 2615.9],
-					[-4848.3, 2612.3],
-					[-4830.3, 2612.3],
-					[-4816.2, 2610],
-					[-4799.5, 2609.2],
-					[-4795.9, 2609.5],
-					[-4791.4, 2610.7],
-					[-4786.1, 2611.3],
-					[-4781.4, 2611.3],
-					[-4776.3, 2610.1],
-					[-4769.7, 2606.2],
-					[-4763, 2601.8],
-					[-4752.2, 2599.7],
-					[-4742.2, 2598.4],
-					[-4734.9, 2595.2]
-				]
-			},
-			{
-				"id": 28695382,
-				"kind": "footway",
-				"name": "Central Avenue Footpath",
-				"points": [
-					[-4435, 2563.6],
-					[-4439.5, 2521.2],
-					[-4443.1, 2498.7],
-					[-4447.5, 2492],
-					[-4452.5, 2484.1],
-					[-4453.3, 2482.8]
-				]
-			},
-			{
-				"id": 133856318,
-				"kind": "cycleway",
-				"name": "",
-				"points": [
-					[-4869.5, 2579.5],
-					[-4872.8, 2581.5],
-					[-4876.2, 2583.3],
-					[-4879.8, 2585],
-					[-4884, 2586.6],
-					[-4888, 2588],
-					[-4892.1, 2589.2],
-					[-4896.2, 2590.1],
-					[-4900.8, 2590.8],
-					[-4906.1, 2591],
-					[-4912.4, 2590.8],
-					[-4918.9, 2590.1],
-					[-4925.4, 2589.3],
-					[-4938.6, 2587.2],
-					[-4961.9, 2583.9],
-					[-4967.7, 2583.3],
-					[-4973.2, 2582.8],
-					[-4978.7, 2582.7],
-					[-4984.5, 2582.8],
-					[-5014, 2583.5],
-					[-5017.5, 2584],
-					[-5033.5, 2586.2],
-					[-5043.5, 2586.8],
-					[-5053.1, 2589.2],
-					[-5065.7, 2595.2],
-					[-5069.3, 2596.5],
-					[-5072.9, 2597.5],
-					[-5076.1, 2598],
-					[-5080, 2598.3],
-					[-5086.7, 2598.7],
-					[-5100.1, 2599.2],
-					[-5107.5, 2599.5],
-					[-5115.4, 2600.1],
-					[-5123.9, 2601.1],
-					[-5138.7, 2602.9],
-					[-5146.5, 2603.7],
-					[-5164.4, 2605.1]
-				]
-			},
-			{
-				"id": 133856324,
-				"kind": "cycleway",
-				"name": "",
-				"points": [
-					[-4606.3, 2513.3],
-					[-4608.7, 2513.6],
-					[-4620.7, 2516.3],
-					[-4635.4, 2532.9],
-					[-4641.7, 2538],
-					[-4649.1, 2541.9],
-					[-4657.1, 2542.3],
-					[-4693, 2533.9],
-					[-4700.6, 2533.7],
-					[-4707.5, 2534.2],
-					[-4713.5, 2535.3],
-					[-4718.3, 2536.6],
-					[-4723.5, 2538],
-					[-4728.6, 2539.7]
-				]
-			},
-			{
-				"id": 215848133,
-				"kind": "cycleway",
-				"name": "",
-				"points": [
-					[-5164.4, 2605.1],
-					[-5172.4, 2606.8],
-					[-5174.1, 2607.1],
-					[-5175.8, 2607.7],
-					[-5177.3, 2608.3],
-					[-5178, 2608.7],
-					[-5181.3, 2612.6],
-					[-5189.5, 2622.1],
-					[-5191.7, 2624.6],
-					[-5194.2, 2626.9],
-					[-5197, 2628.9],
-					[-5200.1, 2630.7],
-					[-5203.1, 2632.1],
-					[-5206.2, 2633.2],
-					[-5209.5, 2633.9],
-					[-5220.3, 2635.8],
-					[-5222.3, 2636.3],
-					[-5224.5, 2637.4],
-					[-5226.5, 2639.1],
-					[-5231.1, 2643.7],
-					[-5233.7, 2646],
-					[-5236.9, 2648.1],
-					[-5240.4, 2650.2],
-					[-5244.2, 2652.3],
-					[-5247.9, 2653.9],
-					[-5251.5, 2655.1],
-					[-5255.5, 2656.2],
-					[-5261.5, 2657.4],
-					[-5267.5, 2658.7],
-					[-5276.5, 2660.8],
-					[-5283.9, 2662.5],
-					[-5287.6, 2663.1],
-					[-5291.2, 2663.7],
-					[-5298, 2664.6]
-				]
-			},
-			{
-				"id": 264922956,
-				"kind": "footway",
-				"name": "Lyon Street Footpath",
-				"points": [
-					[-4311.9, 2460.1],
-					[-4311.3, 2462],
-					[-4306.7, 2472.4],
-					[-4300.4, 2482.6],
-					[-4293.9, 2502],
-					[-4287.7, 2519.9],
-					[-4284.3, 2533.5],
-					[-4283.4, 2538.4]
-				]
-			},
-			{
-				"id": 367478549,
-				"kind": "footway",
-				"name": "",
-				"points": [
-					[-5036.3, 2576.1],
-					[-5033.5, 2586.2],
-					[-5027.9, 2623.5],
-					[-5025.3, 2641.8],
-					[-5025.2, 2645],
-					[-5025.5, 2648],
-					[-5025.8, 2650.5],
-					[-5025.7, 2653.3],
-					[-5024.7, 2660]
-				]
-			},
-			{
-				"id": 367478551,
-				"kind": "footway",
-				"name": "",
-				"points": [
-					[-5019.1, 2574.1],
-					[-5017.5, 2584],
-					[-5014.5, 2607.3],
-					[-5013, 2616.7],
-					[-5008.3, 2643.8],
-					[-5006.2, 2656.9]
-				]
-			},
-			{
-				"id": 367478552,
-				"kind": "footway",
-				"name": "",
-				"points": [
-					[-4745.3, 2530.1],
-					[-4742.8, 2544.1],
-					[-4740.4, 2562.4],
-					[-4734, 2591.5],
-					[-4734.1, 2593.5],
-					[-4734.9, 2595.2],
-					[-4733.1, 2612.4]
-				]
-			},
-			{
-				"id": 367478554,
-				"kind": "footway",
-				"name": "",
-				"points": [
-					[-4728.6, 2539.7],
-					[-4727.7, 2543.5],
-					[-4726.9, 2547.3],
-					[-4726, 2551.9],
-					[-4724.2, 2563.7],
-					[-4723.5, 2568.4],
-					[-4722.7, 2574.2],
-					[-4721.8, 2579.8],
-					[-4720.7, 2585.6],
-					[-4719.7, 2590.7],
-					[-4717.6, 2609.2]
-				]
-			},
-			{
-				"id": 367762673,
-				"kind": "footway",
-				"name": "",
-				"points": [
-					[-4762.6, 2563.9],
-					[-4763.6, 2562.6],
-					[-4765.2, 2561.2],
-					[-4768.8, 2559.3],
-					[-4771.4, 2558.6],
-					[-4774.7, 2557.8],
-					[-4777.2, 2557.6],
-					[-4779.8, 2558.1],
-					[-4781.6, 2558.9],
-					[-4783.3, 2560],
-					[-4785, 2561.3],
-					[-4786.5, 2562.8],
-					[-4788.5, 2565.7],
-					[-4789.8, 2568.2],
-					[-4791, 2572.7],
-					[-4787.6, 2575.1],
-					[-4785.4, 2575.8],
-					[-4783.1, 2576.2],
-					[-4779.1, 2576.7],
-					[-4776.9, 2576.8],
-					[-4774.8, 2576.6],
-					[-4771.9, 2575.9],
-					[-4770.4, 2575.4],
-					[-4769, 2574.8],
-					[-4767.1, 2573.7],
-					[-4765.4, 2572.4],
-					[-4764.2, 2570.8],
-					[-4763.3, 2569.4],
-					[-4762.7, 2566.5],
-					[-4762.6, 2563.9]
-				]
-			},
-			{
-				"id": 367762675,
-				"kind": "footway",
-				"name": "",
-				"points": [
-					[-5164.4, 2605.1],
-					[-5153.1, 2671.2],
-					[-5151.7, 2679.4]
-				]
-			},
-			{
-				"id": 383235645,
-				"kind": "footway",
-				"name": "",
-				"points": [
-					[-5196.8, 2652.2],
-					[-5202.7, 2667.4],
-					[-5203.3, 2677.9]
-				]
-			},
-			{
-				"id": 444101044,
-				"kind": "cycleway",
-				"name": "",
-				"points": [[-5164.9, 2597.7], [-5164.4, 2605.1]]
-			},
-			{
-				"id": 529793462,
-				"kind": "footway",
-				"name": "",
-				"points": [[-4874.5, 2551], [-4869.5, 2579.5]]
-			},
-			{
-				"id": 529793463,
-				"kind": "cycleway",
-				"name": "",
-				"points": [
-					[-4728.6, 2539.7],
-					[-4742.8, 2544.1],
-					[-4756.4, 2546.9],
-					[-4804.8, 2549.2],
-					[-4820.3, 2551.5],
-					[-4834.9, 2555.5],
-					[-4845.4, 2561],
-					[-4849.3, 2563.4],
-					[-4852.6, 2565.7],
-					[-4855.8, 2568.3],
-					[-4858.8, 2571.2],
-					[-4861.7, 2573.9],
-					[-4865.4, 2576.8],
-					[-4869.5, 2579.5]
-				]
-			},
-			{
-				"id": 529800246,
-				"kind": "footway",
-				"name": "",
-				"points": [[-4730.2, 2527.6], [-4728.6, 2539.7]]
-			},
-			{
-				"id": 563141624,
-				"kind": "footway",
-				"name": "",
-				"points": [
-					[-4649.1, 2541.9],
-					[-4650.3, 2543.3],
-					[-4653.9, 2547.4],
-					[-4659.4, 2552.6],
-					[-4662.9, 2554.5],
-					[-4666.6, 2556.1],
-					[-4670.7, 2557.5],
-					[-4675, 2558.2],
-					[-4693.6, 2560.6],
-					[-4723, 2563],
-					[-4724.2, 2563.7],
-					[-4740.4, 2562.4],
-					[-4750, 2562.1],
-					[-4762.6, 2563.9]
-				]
-			},
-			{
-				"id": 563141625,
-				"kind": "footway",
-				"name": "",
-				"points": [
-					[-4573.6, 2578.7],
-					[-4533.4, 2574.6],
-					[-4508.5, 2562.5],
-					[-4489.6, 2546],
-					[-4469.4, 2531.3],
-					[-4451.4, 2522.7],
-					[-4439.5, 2521.2],
-					[-4418.5, 2524.9],
-					[-4383.6, 2525.7],
-					[-4344.5, 2530.9],
-					[-4308.2, 2533.9],
-					[-4284.3, 2533.5],
-					[-4279.7, 2533],
-					[-4272.3, 2532.4],
-					[-4257.3, 2531.4],
-					[-4238.5, 2526.4],
-					[-4221.6, 2519.4],
-					[-4200.6, 2516.7],
-					[-4182.7, 2517.4],
-					[-4166.5, 2519.8],
-					[-4155.4, 2518]
-				]
-			},
-			{
-				"id": 563141626,
-				"kind": "footway",
-				"name": "",
-				"points": [
-					[-4791, 2572.7],
-					[-4794.9, 2573.2],
-					[-4799.2, 2573.7],
-					[-4802.2, 2570.7],
-					[-4805, 2563.1],
-					[-4804.8, 2549.2]
-				]
-			},
-			{
-				"id": 884004311,
-				"kind": "footway",
-				"name": "",
-				"points": [
-					[-4734.1, 2593.5],
-					[-4732.1, 2592.4],
-					[-4719.7, 2590.7],
-					[-4698.2, 2591.9],
-					[-4659.7, 2591.9],
-					[-4634.3, 2589.2],
-					[-4601.2, 2584.6],
-					[-4598.5, 2584.1]
-				]
-			},
-			{
-				"id": 884004313,
-				"kind": "footway",
-				"name": "",
-				"points": [
-					[-4597.9, 2587.7],
-					[-4598.5, 2584.1],
-					[-4608.7, 2513.6],
-					[-4610.7, 2509.3]
-				]
-			},
-			{
-				"id": 884004314,
-				"kind": "footway",
-				"name": "",
-				"points": [
-					[-4572.9, 2583.7],
-					[-4573.6, 2578.7],
-					[-4579.3, 2542.4],
-					[-4584.2, 2509.8],
-					[-4584.8, 2504.6]
-				]
-			},
-			{
-				"id": 884004315,
-				"kind": "cycleway",
-				"name": "",
-				"points": [[-4596.2, 2511.6], [-4606.3, 2513.3]]
-			},
-			{
-				"id": 884004316,
-				"kind": "cycleway",
-				"name": "",
-				"points": [[-4587, 2510.2], [-4596.2, 2511.6]]
-			},
-			{
-				"id": 884004317,
-				"kind": "footway",
-				"name": "",
-				"points": [[-4597.9, 2587.7], [-4597.4, 2590.5]]
-			},
-			{
-				"id": 884004318,
-				"kind": "footway",
-				"name": "",
-				"points": [[-4595.7, 2587.5], [-4597.9, 2587.7]]
-			},
-			{
-				"id": 884004331,
-				"kind": "pedestrian",
-				"name": "",
-				"points": [
-					[-4724.7, 2551.8],
-					[-4723, 2563],
-					[-4722.5, 2565.8],
-					[-4700.5, 2563.9],
-					[-4677.4, 2562.4],
-					[-4661.6, 2559.4],
-					[-4654.8, 2555],
-					[-4651.7, 2551.8],
-					[-4647.4, 2543.6],
-					[-4648.2, 2542.5],
-					[-4650.3, 2543.3],
-					[-4656.1, 2543.5],
-					[-4664.1, 2542.7],
-					[-4668, 2545.4],
-					[-4670.9, 2547.5],
-					[-4697.8, 2548.8],
-					[-4716.2, 2550.2],
-					[-4724.7, 2551.8]
-				]
-			}
-		],
-		pitches: [
-			{
-				"id": 563141623,
-				"sport": "basketball",
-				"name": "",
-				"ring": [
-					[-4825.7, 2585.7],
-					[-4801.7, 2576.5],
-					[-4807.2, 2562],
-					[-4831.3, 2571.3],
-					[-4825.7, 2585.7]
-				]
-			},
-			{
-				"id": 1078109236,
-				"sport": "basketball",
-				"name": "",
-				"ring": [
-					[-4842.2, 2584.7],
-					[-4839.5, 2591.3],
-					[-4827, 2586.5],
-					[-4829.6, 2579.8],
-					[-4842.2, 2584.7]
-				]
-			},
-			{
-				"id": 1107523055,
-				"sport": "basketball",
-				"name": "",
-				"ring": [
-					[-4845, 2577],
-					[-4842.4, 2583.7],
-					[-4829.9, 2578.8],
-					[-4832.5, 2572.1],
-					[-4845, 2577]
-				]
-			}
-		],
-		playgrounds: [{
-			"id": 563141627,
-			"sport": "",
-			"name": "Panhandle Playground",
-			"ring": [
-				[-4801, 2604],
-				[-4794.4, 2607.4],
-				[-4789.6, 2609.7],
-				[-4786.7, 2610.4],
-				[-4784, 2610.6],
-				[-4780.3, 2609.9],
-				[-4777, 2608.7],
-				[-4771, 2605.6],
-				[-4767.1, 2602.6],
-				[-4763, 2598.6],
-				[-4761, 2596.1],
-				[-4760.5, 2592.3],
-				[-4760.6, 2589.5],
-				[-4762.8, 2584.1],
-				[-4765.9, 2580.8],
-				[-4769.8, 2580],
-				[-4774.1, 2581.8],
-				[-4780, 2581.4],
-				[-4786, 2585.9],
-				[-4794.5, 2589],
-				[-4800.6, 2592.1],
-				[-4804.3, 2596.1],
-				[-4804.7, 2599.7],
-				[-4803.7, 2601.8],
-				[-4801, 2604]
-			]
-		}],
-		points: [
-			{
-				"id": 417233587,
-				"kind": "toilets",
-				"name": "Panhandle Toilets",
-				"at": [-4750.8, 2568.5]
-			},
-			{
-				"id": 1155753228,
-				"kind": "memorial",
-				"name": "William McKinley Memorial",
-				"at": [-4207.6, 2486.1]
-			},
-			{
-				"id": 2724417511,
-				"kind": "drinking_water",
-				"name": "",
-				"at": [-4754.5, 2566.5]
-			},
-			{
-				"id": 6780030444,
-				"kind": "bench",
-				"name": "",
-				"at": [-4976.4, 2635.1],
-				"direction": "S"
-			},
-			{
-				"id": 6780030450,
-				"kind": "bench",
-				"name": "",
-				"at": [-4901.7, 2627.7],
-				"direction": "S"
-			},
-			{
-				"id": 6780030452,
-				"kind": "bench",
-				"name": "",
-				"at": [-4858, 2583.2],
-				"direction": "160"
-			},
-			{
-				"id": 6780030453,
-				"kind": "bench",
-				"name": "",
-				"at": [-5037.3, 2650.5],
-				"direction": "N"
-			},
-			{
-				"id": 6780030454,
-				"kind": "bench",
-				"name": "",
-				"at": [-4810.8, 2559.5],
-				"direction": "S"
-			},
-			{
-				"id": 6780030458,
-				"kind": "bench",
-				"name": "",
-				"at": [-4904.1, 2628.1],
-				"direction": "S"
-			},
-			{
-				"id": 7939248043,
-				"kind": "bench",
-				"name": "",
-				"at": [-5191.3, 2647.6],
-				"direction": "257"
-			},
-			{
-				"id": 7939248044,
-				"kind": "bench",
-				"name": "",
-				"at": [-5196.3, 2646.3],
-				"direction": "134"
-			},
-			{
-				"id": 7939248045,
-				"kind": "bench",
-				"name": "",
-				"at": [-5197, 2649.1],
-				"direction": "82"
-			},
-			{
-				"id": 7995426367,
-				"kind": "bench",
-				"name": "",
-				"at": [-4851.5, 2580.6],
-				"direction": "160"
-			},
-			{
-				"id": 7995426369,
-				"kind": "bench",
-				"name": "",
-				"at": [-4822.7, 2565],
-				"direction": "160"
-			},
-			{
-				"id": 7995426370,
-				"kind": "bench",
-				"name": "",
-				"at": [-4825.4, 2565.8],
-				"direction": "160"
-			},
-			{
-				"id": 7995426373,
-				"kind": "bench",
-				"name": "",
-				"at": [-4856, 2582.3],
-				"direction": "160"
-			},
-			{
-				"id": 7995426375,
-				"kind": "bench",
-				"name": "",
-				"at": [-5132.9, 2598.4],
-				"direction": "175"
-			},
-			{
-				"id": 7995426376,
-				"kind": "bench",
-				"name": "",
-				"at": [-4849.5, 2579.8],
-				"direction": "160"
-			},
-			{
-				"id": 7995426377,
-				"kind": "bench",
-				"name": "",
-				"at": [-4827.9, 2566.6],
-				"direction": "160"
-			},
-			{
-				"id": 7995426378,
-				"kind": "bench",
-				"name": "",
-				"at": [-4994.3, 2580.4],
-				"direction": "S"
-			},
-			{
-				"id": 7995516922,
-				"kind": "bench",
-				"name": "",
-				"at": [-4784.9, 2558.2],
-				"direction": "140"
-			},
-			{
-				"id": 7995516923,
-				"kind": "bench",
-				"name": "",
-				"at": [-4692.9, 2538.3],
-				"direction": "345"
-			},
-			{
-				"id": 7995516925,
-				"kind": "bench",
-				"name": "",
-				"at": [-4739.1, 2554.6],
-				"direction": "255"
-			},
-			{
-				"id": 7995516926,
-				"kind": "bench",
-				"name": "",
-				"at": [-4790.4, 2565.2],
-				"direction": "120"
-			},
-			{
-				"id": 7995516927,
-				"kind": "bench",
-				"name": "",
-				"at": [-4786.2, 2558.9],
-				"direction": "140"
-			},
-			{
-				"id": 7995516930,
-				"kind": "bench",
-				"name": "",
-				"at": [-4753.6, 2543.9],
-				"direction": "165"
-			},
-			{
-				"id": 7995516931,
-				"kind": "bench",
-				"name": "",
-				"at": [-4791.6, 2567],
-				"direction": "120"
-			},
-			{
-				"id": 8001757261,
-				"kind": "bench",
-				"name": "",
-				"at": [-4462.4, 2493.4],
-				"direction": "165"
-			},
-			{
-				"id": 8001803060,
-				"kind": "bench",
-				"name": "",
-				"at": [-4221.3, 2454.4],
-				"direction": "160"
-			},
-			{
-				"id": 8001803068,
-				"kind": "bench",
-				"name": "",
-				"at": [-4228, 2457.5],
-				"direction": "160"
-			},
-			{
-				"id": 8001803071,
-				"kind": "bench",
-				"name": "",
-				"at": [-4316.8, 2485.3],
-				"direction": "170"
-			},
-			{
-				"id": 9291034617,
-				"kind": "drinking_water",
-				"name": "",
-				"at": [-4771.2, 2601.3]
-			},
-			{
-				"id": 10694045240,
-				"kind": "bench",
-				"name": "",
-				"at": [-4566.7, 2572.3],
-				"direction": "S"
-			}
-		],
-		roads: [
-			{
-				"name": "Page St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-3980.95, 2609.39], [-4126.02, 2632.84]]
-			},
-			{
-				"name": "Page St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4126.02, 2632.84], [-4270.61, 2655.94]]
-			},
-			{
-				"name": "Page St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4270.61, 2655.94], [-4415.78, 2679.57]]
-			},
-			{
-				"name": "Page St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4415.78, 2679.57], [-4565.43, 2703.56]]
-			},
-			{
-				"name": "Page St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4565.43, 2703.56], [-4705.25, 2726.57]]
-			},
-			{
-				"name": "Page St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4705.25, 2726.57], [-4850.15, 2749.19]]
-			},
-			{
-				"name": "Page St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4850.15, 2749.19], [-4994.56, 2772.67]]
-			},
-			{
-				"name": "Shrader St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-5223.19, 2278.59], [-5206.41, 2381.82]]
-			},
-			{
-				"name": "Shrader St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-5206.41, 2381.82], [-5189.76, 2485.55]]
-			},
-			{
-				"name": "Shrader St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-5189.76, 2485.55], [-5173.35, 2587.33]]
-			},
-			{
-				"name": "Shrader St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-5156.11, 2693.81], [-5139.68, 2795.6]]
-			},
-			{
-				"name": "Stanyan St",
-				"half": 5.7,
-				"walk": 3,
-				"points": [
-					[-5371.09, 2302.49],
-					[-5367.52, 2314.59],
-					[-5336.08, 2508.97]
-				]
-			},
-			{
-				"name": "Stanyan St",
-				"half": 5.7,
-				"walk": 3,
-				"points": [[-5336.08, 2508.97], [-5318.3, 2616.05]]
-			},
-			{
-				"name": "Stanyan St",
-				"half": 5.7,
-				"walk": 3,
-				"points": [[-5318.3, 2616.05], [-5312.58, 2650.92]]
-			},
-			{
-				"name": "Stanyan St",
-				"half": 9,
-				"walk": 4,
-				"points": [[-5312.58, 2650.92], [-5309.17, 2671.77]]
-			},
-			{
-				"name": "Stanyan St",
-				"half": 5.7,
-				"walk": 3,
-				"points": [[-5309.17, 2671.77], [-5302.38, 2713.34]]
-			},
-			{
-				"name": "Stanyan St",
-				"half": 5.7,
-				"walk": 3,
-				"points": [[-5302.38, 2713.34], [-5286.86, 2819.42]]
-			},
-			{
-				"name": "Fell St",
-				"half": 7.35,
-				"walk": 4,
-				"points": [[-5173.35, 2587.33], [-5261.85, 2635.43]]
-			},
-			{
-				"name": "Fell St",
-				"half": 7.35,
-				"walk": 4,
-				"points": [
-					[-5261.85, 2635.43],
-					[-5299.74, 2655.17],
-					[-5309.17, 2671.77]
-				]
-			},
-			{
-				"name": "Oak St",
-				"half": 7.35,
-				"walk": 4,
-				"points": [
-					[-5309.17, 2671.77],
-					[-5289.65, 2673.52],
-					[-5270.53, 2672.68],
-					[-5248.89, 2676.01]
-				]
-			},
-			{
-				"name": "Oak St",
-				"half": 7.35,
-				"walk": 4,
-				"points": [
-					[-5248.89, 2676.01],
-					[-5183.63, 2690.68],
-					[-5156.11, 2693.81]
-				]
-			},
-			{
-				"name": "Mclaren Lodge Access Rd",
-				"half": 5.5,
-				"walk": 3,
-				"points": [
-					[-5312.58, 2650.92],
-					[-5349.9, 2634.28],
-					[-5358.02, 2635.34],
-					[-5379.83, 2647.61],
-					[-5386.84, 2653.22],
-					[-5399.56, 2684.79],
-					[-5401.44, 2693.57],
-					[-5395.59, 2704.7]
-				]
-			},
-			{
-				"name": "Fell Access Rd",
-				"half": 5.7,
-				"walk": 3,
-				"points": [
-					[-5318.3, 2616.05],
-					[-5308.2, 2617.85],
-					[-5271.92, 2612.06],
-					[-5264, 2615.34],
-					[-5260.56, 2622.51],
-					[-5261.85, 2635.43]
-				]
-			},
-			{
-				"name": "Oak Access Rd",
-				"half": 5.7,
-				"walk": 3,
-				"points": [
-					[-5248.89, 2676.01],
-					[-5246.8, 2685.49],
-					[-5247.3, 2691.83],
-					[-5249.93, 2697.15],
-					[-5255.95, 2701.15],
-					[-5293.45, 2706.7],
-					[-5302.38, 2713.34]
-				]
-			},
-			{
-				"name": "Ashbury St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4771.75, 2312.27], [-4755.03, 2416]]
-			},
-			{
-				"name": "Ashbury St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4755.03, 2416], [-4738.23, 2520.59]]
-			},
-			{
-				"name": "Ashbury St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4721.96, 2621.9], [-4705.25, 2726.57]]
-			},
-			{
-				"name": "Ashbury St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4705.25, 2726.57], [-4688.61, 2829.47]]
-			},
-			{
-				"name": "Baker St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4109.41, 2736.25], [-4126.02, 2632.84]]
-			},
-			{
-				"name": "Baker St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4126.02, 2632.84], [-4142.66, 2529.2]]
-			},
-			{
-				"name": "Baker St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4142.66, 2529.2], [-4159.1, 2426.82]]
-			},
-			{
-				"name": "Baker St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4159.1, 2426.82], [-4175.71, 2323.35]]
-			},
-			{
-				"name": "Buena Vista Ave East",
-				"half": 5.5,
-				"walk": 3,
-				"points": [
-					[-4109.41, 2736.25],
-					[-4101.04, 2749.81],
-					[-4049.07, 2770.04],
-					[-4030.42, 2785.27],
-					[-4012.23, 2827.54]
-				]
-			},
-			{
-				"name": "Central Ave",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4399.3, 2782.99], [-4415.78, 2679.57]]
-			},
-			{
-				"name": "Central Ave",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4415.78, 2679.57], [-4432.35, 2575.55]]
-			},
-			{
-				"name": "Central Ave",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4449.25, 2473.8], [-4465.85, 2369.75]]
-			},
-			{
-				"name": "Clayton St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4916.16, 2335.3], [-4899.29, 2439.08]]
-			},
-			{
-				"name": "Clayton St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4899.29, 2439.08], [-4883.2, 2544.07]]
-			},
-			{
-				"name": "Clayton St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4866.89, 2645.09], [-4850.15, 2749.19]]
-			},
-			{
-				"name": "Clayton St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4850.15, 2749.19], [-4833.49, 2852.75]]
-			},
-			{
-				"name": "Cole St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-5061.12, 2358.73], [-5044.43, 2462.3]]
-			},
-			{
-				"name": "Cole St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-5044.43, 2462.3], [-5027.96, 2567.52]]
-			},
-			{
-				"name": "Cole St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-5011.53, 2668.25], [-4994.56, 2772.67]]
-			},
-			{
-				"name": "Fell St",
-				"half": 7.35,
-				"walk": 4,
-				"points": [[-4014.21, 2403.31], [-4159.1, 2426.82]]
-			},
-			{
-				"name": "Fell St",
-				"half": 7.35,
-				"walk": 4,
-				"points": [[-4159.1, 2426.82], [-4303.81, 2450.25]]
-			},
-			{
-				"name": "Fell St",
-				"half": 7.35,
-				"walk": 4,
-				"points": [[-4303.81, 2450.25], [-4449.25, 2473.8]]
-			},
-			{
-				"name": "Fell St",
-				"half": 7.35,
-				"walk": 4,
-				"points": [[-4449.25, 2473.8], [-4597.76, 2497.84]]
-			},
-			{
-				"name": "Fell St",
-				"half": 7.35,
-				"walk": 4,
-				"points": [[-4597.76, 2497.84], [-4738.23, 2520.59]]
-			},
-			{
-				"name": "Fell St",
-				"half": 7.35,
-				"walk": 4,
-				"points": [[-4738.23, 2520.59], [-4883.2, 2544.07]]
-			},
-			{
-				"name": "Fell St",
-				"half": 7.35,
-				"walk": 4,
-				"points": [[-4883.2, 2544.07], [-5027.96, 2567.52]]
-			},
-			{
-				"name": "Fell St",
-				"half": 7.35,
-				"walk": 4,
-				"points": [
-					[-5027.96, 2567.52],
-					[-5156.15, 2588.28],
-					[-5173.35, 2587.33]
-				]
-			},
-			{
-				"name": "Fell St",
-				"half": 5.7,
-				"walk": 3,
-				"points": [
-					[-5173.35, 2587.33],
-					[-5307.4, 2608.7],
-					[-5318.3, 2616.05]
-				]
-			},
-			{
-				"name": "Grove St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-5061.12, 2358.73], [-5206.41, 2381.82]]
-			},
-			{
-				"name": "Haight St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-3964.21, 2713.05], [-4109.41, 2736.25]]
-			},
-			{
-				"name": "Haight St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4109.41, 2736.25], [-4253.86, 2759.54]]
-			},
-			{
-				"name": "Haight St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4253.86, 2759.54], [-4369.59, 2778.2]]
-			},
-			{
-				"name": "Hayes St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4465.85, 2369.75], [-4614.44, 2393.51]]
-			},
-			{
-				"name": "Hayes St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4614.44, 2393.51], [-4755.03, 2416]]
-			},
-			{
-				"name": "Hayes St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4755.03, 2416], [-4899.29, 2439.08]]
-			},
-			{
-				"name": "Hayes St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4899.29, 2439.08], [-5044.43, 2462.3]]
-			},
-			{
-				"name": "Hayes St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-5044.43, 2462.3], [-5189.76, 2485.55]]
-			},
-			{
-				"name": "Hayes St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-5189.76, 2485.55], [-5336.08, 2508.97]]
-			},
-			{
-				"name": "John F Kennedy Dr",
-				"half": 7.35,
-				"walk": 4,
-				"points": [
-					[-5424.56, 2727.13],
-					[-5389.05, 2718.27],
-					[-5315.69, 2682],
-					[-5309.17, 2671.77]
-				]
-			},
-			{
-				"name": "John F Kennedy Dr",
-				"half": 7.35,
-				"walk": 4,
-				"points": [
-					[-5309.17, 2671.77],
-					[-5321.3, 2667.94],
-					[-5395.59, 2704.7]
-				]
-			},
-			{
-				"name": "Lyon St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4253.86, 2759.54], [-4270.61, 2655.94]]
-			},
-			{
-				"name": "Lyon St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4270.61, 2655.94], [-4287.35, 2552.35]]
-			},
-			{
-				"name": "Lyon St",
-				"half": 5.5,
-				"walk": 3,
-				"points": [[-4303.81, 2450.25], [-4320.55, 2346.51]]
-			},
-			{
-				"name": "Masonic Ave",
-				"half": 5.7,
-				"walk": 3,
-				"points": [[-4631.35, 2289.65], [-4614.44, 2393.51]]
-			},
-			{
-				"name": "Masonic Ave",
-				"half": 5.7,
-				"walk": 3,
-				"points": [[-4614.44, 2393.51], [-4597.76, 2497.84]]
-			},
-			{
-				"name": "Masonic Ave",
-				"half": 5.7,
-				"walk": 3,
-				"points": [[-4597.76, 2497.84], [-4581.41, 2599.4]]
-			},
-			{
-				"name": "Masonic Ave",
-				"half": 5.7,
-				"walk": 3,
-				"points": [[-4581.41, 2599.4], [-4565.43, 2703.56]]
-			},
-			{
-				"name": "Masonic Ave",
-				"half": 5.7,
-				"walk": 3,
-				"points": [[-4565.43, 2703.56], [-4548.67, 2806.98]]
-			},
-			{
-				"name": "Oak St",
-				"half": 7.35,
-				"walk": 4,
-				"points": [[-4142.66, 2529.2], [-3997.64, 2505.99]]
-			},
-			{
-				"name": "Oak St",
-				"half": 7.35,
-				"walk": 4,
-				"points": [[-4287.35, 2552.35], [-4142.66, 2529.2]]
-			},
-			{
-				"name": "Oak St",
-				"half": 7.35,
-				"walk": 4,
-				"points": [[-4432.35, 2575.55], [-4287.35, 2552.35]]
-			},
-			{
-				"name": "Oak St",
-				"half": 7.35,
-				"walk": 4,
-				"points": [[-4581.41, 2599.4], [-4432.35, 2575.55]]
-			},
-			{
-				"name": "Oak St",
-				"half": 7.35,
-				"walk": 4,
-				"points": [[-4721.96, 2621.9], [-4581.41, 2599.4]]
-			},
-			{
-				"name": "Oak St",
-				"half": 7.35,
-				"walk": 4,
-				"points": [[-4866.89, 2645.09], [-4721.96, 2621.9]]
-			},
-			{
-				"name": "Oak St",
-				"half": 7.35,
-				"walk": 4,
-				"points": [[-5011.53, 2668.25], [-4866.89, 2645.09]]
-			},
-			{
-				"name": "Oak St",
-				"half": 7.35,
-				"walk": 4,
-				"points": [
-					[-5156.11, 2693.81],
-					[-5123.43, 2686.16],
-					[-5011.53, 2668.25]
-				]
-			},
-			{
-				"name": "Oak St",
-				"half": 5.7,
-				"walk": 3,
-				"points": [
-					[-5302.38, 2713.34],
-					[-5291.77, 2716.88],
-					[-5156.11, 2693.81]
-				]
-			}
-		],
-		roadSource: "public/tiles/sf/roads.json (the game road graph): centre lines, half widths, sidewalk widths of src/render/roads.ts"
-	};
-	//#endregion
-	//#region waterfront/panhandle/site.mjs
-	var DATA = data_default;
-	var PATH_WIDTH = {
-		cycleway: 3.6,
-		pedestrian: 3.2,
-		footway: 2.1
-	};
-	/** Clearances, metres. */
-	var TRUNK_FROM_PATH = 2.6;
-	var TRUNK_FROM_CURB = 2.2;
-	var TRUNK_SPACING = 6.2;
-	var hash$6 = (a, b, c = 0) => {
-		let h = Math.imul((a | 0) ^ 2654435769, 2246822507) ^ Math.imul((b | 0) + 1663821211, 3266489909) ^ Math.imul((c | 0) + 668265263, 374761393);
-		h ^= h >>> 15;
-		h = Math.imul(h, 739982445);
-		h ^= h >>> 12;
-		h = Math.imul(h, 695872825);
-		h ^= h >>> 15;
-		return (h >>> 0) / 4294967296;
-	};
-	function insidePolygon(x, z, poly) {
-		let c = false;
-		for (let i = 0, k = poly.length - 1; i < poly.length; k = i++) {
-			const [xi, zi] = poly[i], [xk, zk] = poly[k];
-			if (zi > z !== zk > z && x < (xk - xi) * (z - zi) / (zk - zi) + xi) c = !c;
-		}
-		return c;
-	}
-	function segmentDistance(x, z, ax, az, bx, bz) {
-		const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
-		const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
-		return Math.hypot(x - ax - dx * t, z - az - dz * t);
-	}
-	function polylineDistance(x, z, points) {
-		let best = Infinity;
-		for (let i = 1; i < points.length; i++) best = Math.min(best, segmentDistance(x, z, points[i - 1][0], points[i - 1][1], points[i][0], points[i][1]));
-		return best;
-	}
-	var ringDistance$1 = (x, z, ring) => insidePolygon(x, z, ring) ? 0 : polylineDistance(x, z, [...ring, ring[0]]);
-	var AXIS$1 = (() => {
-		const dx = -1014, dz = 160, l = Math.hypot(dx, dz);
-		return {
-			ox: -4159,
-			oz: 2427,
-			ux: dx / l,
-			uz: dz / l,
-			nx: -160 / l,
-			nz: dx / l
-		};
-	})();
-	/** Strip coordinates: u along the park from Baker westward, v across from the Fell centre line southward. */
-	function stripUV(x, z) {
-		const dx = x - AXIS$1.ox, dz = z - AXIS$1.oz;
-		return [dx * AXIS$1.ux + dz * AXIS$1.uz, -(dx * AXIS$1.nx + dz * AXIS$1.nz)];
-	}
-	function stripXZ(u, v) {
-		return [AXIS$1.ox + AXIS$1.ux * u - AXIS$1.nx * v, AXIS$1.oz + AXIS$1.uz * u - AXIS$1.nz * v];
-	}
-	var boxOf = (points) => points.reduce((b, [x, z]) => [
-		Math.min(b[0], x),
-		Math.min(b[1], z),
-		Math.max(b[2], x),
-		Math.max(b[3], z)
-	], [
-		Infinity,
-		Infinity,
-		-Infinity,
-		-Infinity
-	]);
-	/** A line in this box is at least so far from (x, z): one that cannot be nearer than the best so far is not measured. */
-	function atLeast(x, z, [x0, z0, x1, z1]) {
-		const dx = Math.max(x0 - x, 0, x - x1), dz = Math.max(z0 - z, 0, z - z1);
-		return Math.sqrt(dx * dx + dz * dz) - 1e-6;
-	}
-	var roadBoxes = data_default.roads.map((r) => boxOf(r.points));
-	var pathBoxes = data_default.paths.map((p) => boxOf(p.points));
-	/** Distance from (x, z) beyond the paved edge (back of sidewalk) of the nearest road; negative on pavement. */
-	function curbClearance$1(x, z) {
-		let best = Infinity;
-		data_default.roads.forEach((r, i) => {
-			if (atLeast(x, z, roadBoxes[i]) - r.half - r.walk < best) best = Math.min(best, polylineDistance(x, z, r.points) - r.half - r.walk);
-		});
-		return best;
-	}
-	function pathClearance(x, z) {
-		let best = Infinity;
-		data_default.paths.forEach((p, i) => {
-			if (atLeast(x, z, pathBoxes[i]) - PATH_WIDTH[p.kind] / 2 < best) best = Math.min(best, polylineDistance(x, z, p.points) - PATH_WIDTH[p.kind] / 2);
-		});
-		return best;
-	}
-	/** True on the park's ground: inside the park outline and off every road and its sidewalks. */
-	function inPark(x, z, margin = 0) {
-		return insidePolygon(x, z, data_default.outline) && curbClearance$1(x, z) >= margin;
-	}
-	var MONUMENT = (() => {
-		const m = data_default.points.find((p) => p.kind === "memorial");
-		return {
-			x: m.at[0],
-			z: m.at[1],
-			plaza: 8.5
-		};
-	})();
-	var TOILETS = (() => {
-		const t = data_default.points.find((p) => p.kind === "toilets");
-		return {
-			x: t.at[0],
-			z: t.at[1]
-		};
-	})();
-	data_default.points.filter((p) => p.kind === "drinking_water").map((p) => ({
-		x: p.at[0],
-		z: p.at[1]
-	}));
-	/** Courts as oriented rectangles: centre, long-axis bearing, length and width. */
-	var COURTS = data_default.pitches.map((p) => {
-		const r = p.ring.slice(0, 4), a = r[0], b = r[1], c = r[2];
-		const ab = Math.hypot(b[0] - a[0], b[1] - a[1]), bc = Math.hypot(c[0] - b[0], c[1] - b[1]);
-		const [p0, p1, w] = ab >= bc ? [
-			a,
-			b,
-			bc
-		] : [
-			b,
-			c,
-			ab
-		];
-		const cx = r.reduce((s, q) => s + q[0], 0) / 4, cz = r.reduce((s, q) => s + q[1], 0) / 4;
-		const length = Math.max(ab, bc);
-		return {
-			id: p.id,
-			x: cx,
-			z: cz,
-			heading: Math.atan2(p1[0] - p0[0], -(p1[1] - p0[1])),
-			length,
-			width: w,
-			full: length > 20,
-			ring: r
-		};
-	});
-	var PLAYGROUND$2 = (() => {
-		const ring = data_default.playgrounds[0].ring;
-		return {
-			x: ring.reduce((s, q) => s + q[0], 0) / ring.length,
-			z: ring.reduce((s, q) => s + q[1], 0) / ring.length,
-			ring
-		};
-	})();
-	/** Things trees and furniture keep clear of: courts, playground, toilets, the monument plaza. */
-	function clearOfFeatures(x, z, extra = 0) {
-		if (Math.hypot(x - MONUMENT.x, z - MONUMENT.z) < MONUMENT.plaza + extra) return false;
-		if (Math.hypot(x - TOILETS.x, z - TOILETS.z) < 6 + extra) return false;
-		for (const c of COURTS) if (ringDistance$1(x, z, c.ring) < 3 + extra) return false;
-		if (ringDistance$1(x, z, PLAYGROUND$2.ring) < 3 + extra) return false;
-		return true;
-	}
-	/**
-	* Trees: a stratified jittered grid in strip coordinates, thinned by a density that is high in
-	* two bands along Fell and Oak and patchy in the middle, then kept clear of paths, curbs and
-	* features, at least TRUNK_SPACING apart. Each tree: [x, z, species index, height, crown scale, seed].
-	*/
-	function plantTrees$1() {
-		const cell = 4.2, THICK = .92, trees = [], grid = /* @__PURE__ */ new Map();
-		const key = (x, z) => Math.floor(x / TRUNK_SPACING) + "," + Math.floor(z / TRUNK_SPACING);
-		const crowded = (x, z) => {
-			const ix = Math.floor(x / TRUNK_SPACING), iz = Math.floor(z / TRUNK_SPACING);
-			for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) for (const t of grid.get(ix + i + "," + (iz + k)) ?? []) if (Math.hypot(t[0] - x, t[1] - z) < TRUNK_SPACING * (.85 + .3 * hash$6(t[5], 7))) return true;
-			return false;
-		};
-		const across = data_default.outline.map(([x, z]) => stripUV(x, z)[1]), v0 = Math.min(...across) - .01, v1 = Math.max(...across) + .01;
-		for (let u = -40; u < 1260; u += cell) for (let v = -10; v < 300; v += cell) {
-			const iu = Math.round(u / cell), iv = Math.round(v / cell), chance = hash$6(iu, iv, 3), at = v + (hash$6(iu, iv, 2) - .5) * cell;
-			if (chance > THICK || at < v0 || at > v1) continue;
-			const [x, z] = stripXZ(u + (hash$6(iu, iv, 1) - .5) * cell, at);
-			if (!insidePolygon(x, z, data_default.outline)) continue;
-			if (curbClearance$1(x, z) < TRUNK_FROM_CURB) continue;
-			const [, vv] = stripUV(x, z);
-			const north = curbFromSide(x, z, "Fell St"), south = curbFromSide(x, z, "Oak St");
-			const band = Math.min(north, south) < 23 ? 1 : 0;
-			const patch = .5 + .5 * Math.sin(u * .021 + 1.3) * Math.cos(u * .047 + vv * .09) + .25 * Math.sin(u * .11);
-			if (chance > (band ? THICK : patch > .62 ? .55 : .04)) continue;
-			if (pathClearance(x, z) < TRUNK_FROM_PATH || !clearOfFeatures(x, z, 2)) continue;
-			if (crowded(x, z)) continue;
-			const r = hash$6(iu, iv, 4);
-			const sp = band ? r < .4 ? 0 : r < .6 ? 1 : r < .7 ? 2 : 3 : r < .2 ? 0 : r < .32 ? 1 : r < .4 ? 2 : 3;
-			const h = [
-				[29, 42],
-				[16, 24],
-				[19, 27],
-				[13, 21]
-			][sp];
-			const height = h[0] + (h[1] - h[0]) * hash$6(iu, iv, 5);
-			const t = [
-				Math.round(x * 10) / 10,
-				Math.round(z * 10) / 10,
-				sp,
-				Math.round(height * 10) / 10,
-				Math.round((.85 + .3 * hash$6(iu, iv, 6)) * 100) / 100,
-				iu * 7919 + iv * 104729 >>> 0
-			];
-			trees.push(t);
-			const k = key(x, z);
-			if (!grid.has(k)) grid.set(k, []);
-			grid.get(k).push(t);
-		}
-		return trees;
-	}
-	var standing = null;
-	/** The same trees for everybody in the game: the park, its lawn and the people in it. (Planting them takes 22 ms on an M5 Max.) */
-	var standingTrees = () => standing ??= plantTrees$1();
-	function curbFromSide(x, z, name) {
-		let best = Infinity;
-		data_default.roads.forEach((r, i) => {
-			if (r.name === name && atLeast(x, z, roadBoxes[i]) - r.half - r.walk < best) best = Math.min(best, polylineDistance(x, z, r.points) - r.half - r.walk);
-		});
-		return best;
-	}
 	var layout_default = {
 		note: "Music Concourse frame. u runs along the axis toward the north-east (from the bandshell to the far fountain), v across toward the south-east (the Academy). Read from the park's NAIP crop (park3.webp) and the museum footprints.",
 		AXIS_DEG: 47.8,
@@ -130777,6 +139071,7 @@ var FogCityDriveCore = (function(exports) {
 		return Object.freeze({
 			model,
 			contact: surfaces.contact,
+			drawnGround: surfaces.drawnGround,
 			nearby,
 			circles
 		});
@@ -148684,6 +156979,51 @@ var FogCityDriveCore = (function(exports) {
 		if (d > (up ? OFFER.goneM : markerReach) || !up && speed > markerSpeed) return false;
 		return !rest || mine || up || speed <= OFFER.standMps;
 	}
+	/**
+	* The marker that offers nothing for now: the one whose offer or game the player has put away, or the one beside the place where a drive
+	* begins or a jump lands. The player did not come for that one: at two starts of the menu its line stood there from the first moment, and
+	* the controller's X, which calls a rider, was its own (issue 904). It offers itself again once the player has been `rearm` metres away
+	* from it, and at once when they pick it on the map. `list`: the challenges, each with its `start` { x, z } in local metres.
+	*/
+	function createPutAway(list, rearm) {
+		let one = null, fresh = true;
+		const away = (c, at) => Math.hypot(c.start.x - at.x, c.start.z - at.z);
+		/** The nearest challenge whose marker a player at `at` has not left, or null. */
+		const beside = (at) => {
+			let best = null, bd = rearm;
+			for (const c of list) {
+				const d = away(c, at);
+				if (d < bd) {
+					bd = d;
+					best = c;
+				}
+			}
+			return best;
+		};
+		return {
+			id: () => one?.id ?? null,
+			/** The player has put this one away (`id`, or null: none). */
+			put(id) {
+				one = list.find((c) => c.id === id) ?? null;
+			},
+			/** A jump has landed at `at`. */
+			landed(at) {
+				one = beside(at);
+			},
+			/** The player has picked this one. */
+			picked(id) {
+				if (one?.id === id) one = null;
+			},
+			/** Once a frame: where the player is ({ x, z }, or null). `menu`: the start menu is up, and what comes after it is a new drive. */
+			frame(at, menu = false) {
+				if (menu) fresh = true;
+				else if (at && fresh) {
+					fresh = false;
+					one = beside(at);
+				} else if (at && one && away(one, at) > rearm) one = null;
+			}
+		};
+	}
 	/** A target that moves by more than this from one frame to the next is another place [m]. */
 	var OTHER_M = 30;
 	/**
@@ -148986,8 +157326,9 @@ var FogCityDriveCore = (function(exports) {
 	function createPlayground(list, host) {
 		let bests = createBests(host.storage);
 		const byId = new Map(list.map((c) => [c.id, c]));
-		let phase = "free", current = null, run = null, runT = 0, countLeft = 0, dismissed = null, lastResult = null, snapAsked = null;
+		let phase = "free", current = null, run = null, runT = 0, countLeft = 0, lastResult = null, snapAsked = null;
 		let gone = null;
+		let aside = createPutAway(list, RULES.rearm);
 		const read = {
 			s: 0,
 			x: 0,
@@ -149158,13 +157499,13 @@ var FogCityDriveCore = (function(exports) {
 		function finishResult() {
 			clearCard();
 			phase = "free";
-			dismissed = current?.id ?? null;
+			aside.put(current?.id);
 			current = null;
 		}
 		/** The run ends at once and costs nothing (issue 491): the player stopped it, drove away, or began something else. */
 		function quit() {
 			if (phase === "run" || phase === "count") {
-				dismissed = current.id;
+				aside.put(current.id);
 				drop();
 			}
 		}
@@ -149303,6 +157644,7 @@ var FogCityDriveCore = (function(exports) {
 			holdFrame(at);
 			if (toastText !== null && ms > toastUntil) toastText = null;
 			const me = playerPos(g);
+			aside.frame(me, g.mode === "intro");
 			if (g.mode !== "driver" || g.raceBusy) {
 				quit();
 				if (phase === "result") finishResult();
@@ -149317,9 +157659,7 @@ var FogCityDriveCore = (function(exports) {
 						best = c;
 					}
 				}
-				const left = (id) => id && byId.has(id) && away(byId.get(id), me) > RULES.rearm;
-				if (left(dismissed)) dismissed = null;
-				if (best && best.id !== dismissed && offersAt({
+				if (best && best.id !== aside.id() && offersAt({
 					d: bd,
 					speed: speedOf(g),
 					mine: false,
@@ -149332,7 +157672,7 @@ var FogCityDriveCore = (function(exports) {
 					up: true
 				}, RULES)) keepOffer(g);
 				else {
-					dismissed = null;
+					aside.put(null);
 					phase = "free";
 					current = null;
 					clearCard();
@@ -149441,10 +157781,10 @@ var FogCityDriveCore = (function(exports) {
 				run = null;
 				runT = 0;
 				countLeft = 0;
-				dismissed = null;
 				lastResult = null;
 				snapAsked = null;
 				gone = null;
+				aside = createPutAway(list, RULES.rearm);
 				read.s = 0;
 				read.x = 0;
 				read.z = 0;
@@ -149485,7 +157825,7 @@ var FogCityDriveCore = (function(exports) {
 				hud: run?.state.hud ?? null,
 				last: lastResult,
 				bests: bests.all(),
-				dismissed
+				dismissed: aside.id()
 			})
 		};
 	}
@@ -157683,7 +166023,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 72;
+	var CORE_VERSION = 73;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -158583,6 +166923,32 @@ var FogCityDriveCore = (function(exports) {
 		const kerbContact = harbor ? (x, z) => harbor.contact(x, z) || deckContact(x, z) : deckContact;
 		const forecourt = harness ? null : makeForecourt(curbs, terrainGround);
 		const routeStoneTop = stoneTop(curbs.segments);
+		let backs = null;
+		const backHandles = /* @__PURE__ */ new Map();
+		function keepBacks() {
+			if (!backs || !sides) return;
+			const live = new Set(sides.liveChunks()), ferry = new Set(forecourt?.strips ?? []);
+			for (const [chunk, handle] of backHandles) if (!live.has(chunk)) {
+				backs.remove(handle);
+				backHandles.delete(chunk);
+			}
+			for (const chunk of live) if (chunk.segments.length && !backHandles.has(chunk)) backHandles.set(chunk, backs.add(withEndRamps(chunk.segments, (seg) => ferry.has(seg))).handle);
+		}
+		function sidewalkBacks() {
+			if (backs || harness) return backs;
+			const streets = curbRoads(context?.roads ?? sideCurbStreets(slice));
+			const paved = harbor?.drawnGround ? (x, z) => harbor.drawnGround(x, z) > ground(x, z) + .1 : () => false;
+			backs = createSidewalkBacks(world, openGround(streets, (x, z) => inGoldenGatePark(x, z) || inPanhandle(x, z)), trailLife ? trailEdge(trailLife.trail, trailLife.sections, paved) : void 0);
+			const ferry = new Set(forecourt?.strips ?? []);
+			backs.add(withEndRamps(curbs.segments, (seg) => ferry.has(seg)));
+			backHandles.clear();
+			keepBacks();
+			return backs;
+		}
+		const crowdStoneTop = (x, z) => {
+			const a = sides?.stoneTop?.(x, z) ?? null, b = sidewalkBacks()?.height(x, z) ?? null;
+			return a == null ? b : b == null ? a : Math.max(a, b);
+		};
 		const pierFloor$1 = northPierHeight(terrainGround);
 		const highwayMedian = medianContact();
 		let bluffDeck = () => null;
@@ -158995,8 +167361,10 @@ var FogCityDriveCore = (function(exports) {
 				route,
 				curbs,
 				onRoad: surface.onRoad,
+				stoneTop: crowdStoneTop,
 				whole: Boolean(context)
 			});
+			if (people) sidewalkBacks();
 			tents = tentsOf(people);
 			peopleRace = Boolean(beside);
 			if (car) reset();
@@ -159425,11 +167793,17 @@ var FogCityDriveCore = (function(exports) {
 		* riders on from its load). Returns how many riders there are (0 for none, or in the harness).
 		*/
 		function trailRiders(given) {
-			if (!trailLife && given != null && !harness) trailLife = createTrailLife(typeof given === "string" ? JSON.parse(given) : given, {
-				ground,
-				lane: makeBikeLane(curbs.segments),
-				laneTop: routeStoneTop
-			});
+			if (!trailLife && given != null && !harness) {
+				trailLife = createTrailLife(typeof given === "string" ? JSON.parse(given) : given, {
+					ground,
+					lane: makeBikeLane(curbs.segments),
+					laneTop: routeStoneTop
+				});
+				if (backs) {
+					backs = null;
+					sidewalkBacks();
+				}
+			}
 			return trailLife?.riders.length ?? 0;
 		}
 		let streetMap = null, mapOps = null;
@@ -160275,6 +168649,7 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		function curbView(changed, reset = false) {
 			if (!reset && !changed.added.length && !changed.removed.length) return;
+			keepBacks();
 			events.push({
 				type: "curbView",
 				reset,
@@ -162162,7 +170537,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 72,
+				coreVersion: 73,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,

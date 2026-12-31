@@ -348,8 +348,8 @@ export function addLombardWalls(world) {
   const walls = world?.walls;
   if (!walls?.segments || !walls.cells || walls.lombard) return world;
   const CELL = 50, key = (cx, cz) => (cx + 1048576) * 2097152 + (cz + 1048576);
-  // A car meets a post as a small cross, a hand wider than it is drawn (a bumper is tested at points), and its arms act on past their ends:
-  // no bumper gets in between two posts. A person meets it round, as it is drawn, and steps past it (`post`, src/sim/collide.ts).
+  // A post is a small cross in the list of walls, and both a car and a person meet it round, about as wide as it is drawn (`post`, src/sim/collide.ts):
+  // a car is tested against a wall at points, so its arms slipped in between two of them and held it both ways.
   const post = ([u, v]) => { const r = BOLLARD_R + 0.14; return [[fromUV(u - r, v), fromUV(u + r, v)], [fromUV(u, v - r), fromUV(u, v + r)]]; };
   const posts = new Set(BOLLARDS.flatMap(post)), free = 0.4;
   const lines = [...kerbLines(), ...posts, ...[...END_WALLS, ...STAIR_WALLS].map((w) => w.map((p) => fromUV(...p)))];
