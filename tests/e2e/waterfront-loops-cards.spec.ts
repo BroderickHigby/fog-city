@@ -168,6 +168,23 @@ for (const [shape, use] of Object.entries(SHAPES)) {
       expect(errors).toEqual([]);
     });
 
+    // (Seen by a robot: with a rider booked "Getaway driver" lay for eight seconds on the money and the career star. The owner wants his money on the screen all the time.)
+    test("with a rider on the way or aboard a card stands beneath the money, not over it", async ({ page }) => {
+      const errors = await openLoops(page);
+      const [money, card] = await page.evaluate(async () => {
+        document.body.classList.add("drive-hud"); // (what the game sets for a fare or a shift: sticky/index.js)
+        const card = document.getElementById("request-card")!; card.replaceChildren("Could we go by the water?"); card.hidden = false; card.dataset.calm = "now"; // (as while the rider says it; a mission's offer has the same place)
+        await (window as any).__frames(3);
+        return [".shift-meter", "#request-card"].map((q) => {
+          const n = document.querySelector<HTMLElement>(q)!, { left, top, right, bottom } = n.getBoundingClientRect();
+          return { shown: n.checkVisibility({ visibilityProperty: true }), left, top, right, bottom };
+        });
+      });
+      expect([money!.shown, card!.shown]).toEqual([true, true]);
+      expect(card!.left < money!.right && card!.right > money!.left && card!.top < money!.bottom && card!.bottom > money!.top, JSON.stringify([money, card])).toBe(false);
+      expect(errors).toEqual([]);
+    });
+
     test("the menu opens above a note and the cards", async ({ page }) => {
       const errors = await openLoops(page);
       await page.evaluate(async () => {
