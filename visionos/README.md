@@ -4226,11 +4226,25 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
 
 ### Putting it on TestFlight
 
-The cloud cannot sign or upload: that needs the Apple developer account's own Mac (or its API
-key). Once, the account holder creates the app in App Store Connect (Apps, New App: platform
+Once, the account holder creates the app in App Store Connect (Apps, New App: platform
 visionOS, bundle ID `fun.fogcity.vision`, registered under Identifiers first if it is not
-listed); Apple's API cannot create an app record. Then for each build, on a Mac with Xcode signed
-in to the team:
+listed); Apple's API cannot create an app record.
+
+**From GitHub, without a Mac.** The account holder also makes a Team Key with Admin access (Users
+and Access, Integrations, App Store Connect API) and adds four repository secrets (Settings,
+Secrets and variables, Actions): `FOG_CITY_ASC_KEY_ID` (the key's 10-character ID),
+`FOG_CITY_ASC_ISSUER_ID` (the issuer ID above the keys), `FOG_CITY_ASC_KEY_P8` (the whole text of
+the downloaded `AuthKey_….p8`) and `FOG_CITY_TEAM` (the 10-character team ID). Then Actions,
+"visionOS drive", Run workflow on this branch with "Send a build to TestFlight" ticked: the
+workflow captures the street scenery on Linux, and its `testflight` job, on a hosted Apple-silicon
+Mac, exports the scene, archives the app with the run's number as its build number, signs it with
+the team's cloud-managed distribution certificate (Xcode's cloud signing, which is why the key
+needs Admin) and uploads it for internal testing only. A push never runs that job, and nothing is
+submitted to the App Store. Should Apple refuse the export of the unsigned archive, the job
+archives once more with automatic signing through the same key, which may add a development
+certificate to the team.
+
+**From a Mac.** For each build, on a Mac with Xcode signed in to the team:
 
 1. From the repo root, `pnpm install`; then `cd visionos/FogCityVision && xcodegen generate`.
 2. Open `FogCityVision.xcodeproj`, choose the team under the FogCityVision target's Signing &

@@ -2,15 +2,29 @@ name: visionOS drive
 # The native Apple Vision Pro drive (visionos/). Node checks keep it one source of truth with the
 # web game; a Linux runner captures the street scenery from the running web game; a hosted Mac
 # builds the Swift kit and the app, runs their tests on the visionOS simulator and launches an
-# unattended drive. No signing, no release.
+# unattended drive. No signing and no release on a push: only the testflight job signs, and only
+# when the owner runs this workflow by hand with "Send a build to TestFlight" ticked (it then runs
+# the scenery capture and that job alone). It uploads for internal testing in TestFlight; nothing
+# is submitted to the App Store.
 on:
   push:
     branches: [claude/project-thread-0ql1ah]
     paths: ['visionos/**', '.github/workflows/visionos.yml', 'waterfront/**', 'src/sim/**', 'src/render/**', 'src/io/**', 'public/audio/**']
   workflow_dispatch:
+    inputs:
+      testflight:
+        description: Send a build to TestFlight (internal testing only; needs the four FOG_CITY_ASC_* / FOG_CITY_TEAM secrets)
+        type: boolean
+        default: false
+      mac:
+        description: The Apple-silicon Mac to build on (the visionOS icon compiles only there)
+        type: choice
+        options: [macos-15, macos-26]
+        default: macos-15
 
+# (a run started by hand is its own group: a push never cancels an upload, nor an upload a push's checks)
 concurrency:
-  group: visionos-${{ github.ref }}
+  group: visionos-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 permissions:
@@ -23,6 +37,7 @@ defaults:
 jobs:
   node:
     name: One source of truth (Node)
+    if: ${{ !inputs.testflight }}
     runs-on: ubuntu-24.04
     # (the suite takes 8 to 9 min on most runners; on 17 Dec one took twice as long and was stopped at 20;
     # the whole job, with every tool's check, took 34 min on 24 Dec before the slice grew by the wharf course
@@ -155,7 +170,7 @@ jobs:
   kit:
     name: Swift drive kit and visionOS compile (Intel Mac, ${{ matrix.mac }})
     needs: scenery
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !inputs.testflight }}
     # Hosted arm64 Macs were not acquired for this repo on Dec 15 (GitHub capacity): the kit's
     # tests and a visionOS device compile run on an Intel Mac too, so a stalled arm64 queue
     # does not hide compile errors. From that afternoon the Intel queue stalled as well (a job
@@ -274,7 +289,7 @@ jobs:
   simulator:
     name: Build, test and drive on the visionOS simulator (${{ matrix.mac }})
     needs: scenery
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !inputs.testflight }}
     # The visionOS simulator needs Apple silicon. Hosted arm64 Macs were not acquired for this
     # repo on Dec 15 (jobs dropped after 15 min in the queue), so ask two arm64 pools.
     strategy:
@@ -482,3 +497,138 @@ jobs:
             ${{ runner.temp }}/drive-*.png
             ${{ runner.temp }}/sky-*.png
           if-no-files-found: ignore
+
+  testflight:
+    name: Send a build to TestFlight (run by hand, ${{ inputs.mac }})
+    needs: scenery
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.testflight }}
+    # Apple silicon: actool finds no visionOS device type on the hosted Intel images (Dec 18), and an
+    # upload needs the compiled icon. One Mac only: two uploads would race for the build number.
+    runs-on: ${{ inputs.mac }}
+    timeout-minutes: 120
+    env:
+      # (the run's number: it only grows, as App Store Connect asks of a version's builds)
+      BUILD: ${{ github.run_number }}
+    steps:
+      - name: The App Store Connect key and team are set
+        # (the owner's App Store Connect team key, Admin access, and team: repository secrets, never
+        # in the repository, named as ios/app-store.sh reads them; given only to the two steps that use them)
+        env:
+          ASC_KEY_ID: ${{ secrets.FOG_CITY_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.FOG_CITY_ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.FOG_CITY_ASC_KEY_P8 }}
+          TEAM: ${{ secrets.FOG_CITY_TEAM }}
+        run: |
+          missing=""
+          [[ -n "$ASC_KEY_ID" ]] || missing="$missing FOG_CITY_ASC_KEY_ID"
+          [[ -n "$ASC_ISSUER_ID" ]] || missing="$missing FOG_CITY_ASC_ISSUER_ID"
+          [[ -n "$ASC_KEY_P8" ]] || missing="$missing FOG_CITY_ASC_KEY_P8"
+          [[ -n "$TEAM" ]] || missing="$missing FOG_CITY_TEAM"
+          if [[ -n "$missing" ]]; then
+            echo "::error::Missing repository secrets:$missing (Settings > Secrets and variables > Actions)"; exit 1
+          fi
+          [[ "$ASC_KEY_ID" =~ ^[A-Z0-9]{10}$ ]] || { echo "::error::FOG_CITY_ASC_KEY_ID must be the 10-character key ID from App Store Connect"; exit 1; }
+          [[ "$ASC_ISSUER_ID" =~ ^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$ ]] || { echo "::error::FOG_CITY_ASC_ISSUER_ID must be the issuer ID (a UUID) from App Store Connect"; exit 1; }
+          [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]] || { echo "::error::FOG_CITY_TEAM must be the 10-character team ID (Membership details)"; exit 1; }
+          grep -q "BEGIN PRIVATE KEY" <<< "$ASC_KEY_P8" || { echo "::error::FOG_CITY_ASC_KEY_P8 must be the whole text of the AuthKey .p8 file"; exit 1; }
+          echo "key, issuer and team set; build $BUILD"
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Export the Embarcadero scene from the game
+        run: node visionos/tools/export-scene.mjs
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+      # (required here: a build for the headset carries the street scenery)
+      - name: The street scenery captured on Linux
+        uses: actions/download-artifact@v7
+        with:
+          name: scenery-embarcadero
+          path: visionos/FogCityVision/Resources/Scenery/embarcadero/
+      - name: Pick the newest Xcode with the visionOS SDK
+        run: |
+          test -s visionos/FogCityVision/Resources/Scenery/embarcadero/scenery.fcm
+          for app in $(ls -d /Applications/Xcode*.app | sort -rV); do
+            if DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -showsdks 2>/dev/null | grep -q "xros"; then
+              sudo xcode-select -s "$app"; break
+            fi
+          done
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i -E "xros|vision"
+          sw_vers; uname -m
+      - name: Generate the Xcode project
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip \
+            && unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xg" && XG="$RUNNER_TEMP/xg/xcodegen/bin/xcodegen" \
+            || { brew install xcodegen && XG=xcodegen; }
+          cd visionos/FogCityVision && "$XG"
+      - name: Archive, sign in the cloud and upload to App Store Connect
+        # The hosted Mac holds no certificate: the export signs with the team's cloud-managed
+        # distribution certificate through the Admin key (Xcode's cloud signing), so the archive
+        # is built unsigned first. Should Apple refuse that export, the archive is built again with
+        # automatic signing through the same key (which may add a development certificate to the
+        # team) and exported once more.
+        env:
+          ASC_KEY_ID: ${{ secrets.FOG_CITY_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.FOG_CITY_ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.FOG_CITY_ASC_KEY_P8 }}
+          TEAM: ${{ secrets.FOG_CITY_TEAM }}
+        run: |
+          set -o pipefail
+          KEYS="$RUNNER_TEMP/private_keys"; mkdir -p "$KEYS"; KEY="$KEYS/AuthKey_$ASC_KEY_ID.p8"
+          (umask 077; printf '%s\n' "$ASC_KEY_P8" > "$KEY")
+          auth=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          # (a keychain of the job's own, unlocked, for anything the signing writes)
+          KC="$RUNNER_TEMP/fogcity.keychain-db"; KCP=$(openssl rand -hex 16)
+          security create-keychain -p "$KCP" "$KC"; security set-keychain-settings -lut 7200 "$KC"; security unlock-keychain -p "$KCP" "$KC"
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"'); security default-keychain -s "$KC"
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>testFlightInternalTestingOnly</key><true/>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          PLIST
+          cd visionos/FogCityVision
+          ARCHIVE="$RUNNER_TEMP/FogCityVision.xcarchive"
+          archive() {
+            rm -rf "$ARCHIVE"
+            xcodebuild archive -project FogCityVision.xcodeproj -scheme FogCityVision -configuration Release \
+              -destination 'generic/platform=visionOS' -archivePath "$ARCHIVE" -derivedDataPath "$RUNNER_TEMP/dd" \
+              DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION="$BUILD" "$@" > "$RUNNER_TEMP/archive.log" 2>&1 \
+              || { grep -E "error:|\*\* ARCHIVE" "$RUNNER_TEMP/archive.log" | head -60; return 1; }
+            grep -E "\*\* ARCHIVE" "$RUNNER_TEMP/archive.log"
+            /usr/libexec/PlistBuddy -c 'Print :ApplicationProperties' "$ARCHIVE/Info.plist"
+            du -sh "$ARCHIVE/Products/Applications/FogCityVision.app"
+          }
+          upload() {
+            rm -rf "$RUNNER_TEMP/export"
+            xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportPath "$RUNNER_TEMP/export" \
+              -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" "${auth[@]}" 2>&1 | tee "$RUNNER_TEMP/export-$1.log" | { grep -v "^\s*$" || true; } | tail -40
+          }
+          echo "== version 0.1.0, build $BUILD: archive unsigned, export with cloud signing"
+          if archive CODE_SIGNING_ALLOWED=NO && upload unsigned; then
+            echo "Sent to App Store Connect (cloud signed). Build $BUILD shows in TestFlight once Apple has processed it."
+            exit 0
+          fi
+          echo "== the export of the unsigned archive was refused: archive with automatic signing through the key"
+          archive CODE_SIGN_STYLE=Automatic "${auth[@]}"
+          upload signed
+          echo "Sent to App Store Connect. Build $BUILD shows in TestFlight once Apple has processed it."
+      - name: Remove the key and the keychain
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/private_keys"
+          security delete-keychain "$RUNNER_TEMP/fogcity.keychain-db" 2>/dev/null || true
