@@ -16,11 +16,6 @@ on:
         description: Send a build to TestFlight (internal testing only; needs the four FOG_CITY_ASC_* / FOG_CITY_TEAM secrets)
         type: boolean
         default: false
-      mac:
-        description: The Apple-silicon Mac to build on (the visionOS icon compiles only there)
-        type: choice
-        options: [macos-15, macos-26]
-        default: macos-15
 
 # (a run started by hand is its own group: a push never cancels an upload, nor an upload a push's checks)
 concurrency:
@@ -498,18 +493,25 @@ jobs:
             ${{ runner.temp }}/sky-*.png
           if-no-files-found: ignore
 
+  # A hosted Apple-silicon Mac is often not handed to this repo ("capacity constraints": a job is
+  # dropped after 15 to 25 minutes in the queue, Dec 15 to 31), so the upload is tried up to four
+  # times, one after the other, on the two arm64 images: each attempt runs only when the one before
+  # it never got a Mac with Xcode 26 (dropped, or its newest visionOS SDK too old), not when it
+  # failed on one (each attempt's `tried` output). Apple silicon is needed:
+  # actool finds no visionOS device type on the hosted Intel images (Dec 18), and an upload needs
+  # the compiled icon. Uploads need Xcode 26 and the visionOS 26 SDK (App Store Connect, since April 28 2026).
   testflight:
-    name: Send a build to TestFlight (run by hand, ${{ inputs.mac }})
+    name: Send a build to TestFlight, attempt 1 (macos-26)
     needs: scenery
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.testflight }}
-    # Apple silicon: actool finds no visionOS device type on the hosted Intel images (Dec 18), and an
-    # upload needs the compiled icon. One Mac only: two uploads would race for the build number.
-    runs-on: ${{ inputs.mac }}
+    runs-on: macos-26
     timeout-minutes: 120
-    env:
+    env: &testflight-env
       # (the run's number: it only grows, as App Store Connect asks of a version's builds)
       BUILD: ${{ github.run_number }}
-    steps:
+    outputs: &testflight-outputs
+      tried: ${{ steps.mac.outputs.tried }}
+    steps: &testflight-steps
       - name: The App Store Connect key and team are set
         # (the owner's App Store Connect team key, Admin access, and team: repository secrets, never
         # in the repository, named as ios/app-store.sh reads them; given only to the two steps that use them)
@@ -550,6 +552,7 @@ jobs:
           name: scenery-embarcadero
           path: visionos/FogCityVision/Resources/Scenery/embarcadero/
       - name: Pick the newest Xcode with the visionOS SDK
+        id: mac
         run: |
           test -s visionos/FogCityVision/Resources/Scenery/embarcadero/scenery.fcm
           for app in $(ls -d /Applications/Xcode*.app | sort -rV); do
@@ -560,6 +563,9 @@ jobs:
           xcodebuild -version
           xcodebuild -showsdks | grep -i -E "xros|vision"
           sw_vers; uname -m
+          SDK=$(xcrun --sdk xros --show-sdk-version)
+          [[ "${SDK%%.*}" -ge 26 ]] || { echo "::error::this Mac's newest visionOS SDK is $SDK: App Store Connect takes builds made with Xcode 26 and the visionOS 26 SDK"; exit 1; }
+          echo "tried=yes" >> "$GITHUB_OUTPUT"
       - name: Generate the Xcode project
         run: |
           curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip \
@@ -632,3 +638,33 @@ jobs:
         run: |
           rm -rf "$RUNNER_TEMP/private_keys"
           security delete-keychain "$RUNNER_TEMP/fogcity.keychain-db" 2>/dev/null || true
+
+  testflight-2:
+    name: Send a build to TestFlight, attempt 2 (macos-15)
+    needs: [scenery, testflight]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.testflight && needs.testflight.result != 'success' && needs.testflight.outputs.tried != 'yes' }}
+    runs-on: macos-15
+    timeout-minutes: 120
+    env: *testflight-env
+    outputs: *testflight-outputs
+    steps: *testflight-steps
+
+  testflight-3:
+    name: Send a build to TestFlight, attempt 3 (macos-26)
+    needs: [scenery, testflight-2]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.testflight && needs.testflight-2.result != 'success' && needs.testflight-2.outputs.tried != 'yes' }}
+    runs-on: macos-26
+    timeout-minutes: 120
+    env: *testflight-env
+    outputs: *testflight-outputs
+    steps: *testflight-steps
+
+  testflight-4:
+    name: Send a build to TestFlight, attempt 4 (macos-15)
+    needs: [scenery, testflight-3]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.testflight && needs.testflight-3.result != 'success' && needs.testflight-3.outputs.tried != 'yes' }}
+    runs-on: macos-15
+    timeout-minutes: 120
+    env: *testflight-env
+    outputs: *testflight-outputs
+    steps: *testflight-steps

@@ -4237,12 +4237,17 @@ Secrets and variables, Actions): `FOG_CITY_ASC_KEY_ID` (the key's 10-character I
 the downloaded `AuthKey_….p8`) and `FOG_CITY_TEAM` (the 10-character team ID). Then Actions,
 "visionOS drive", Run workflow on this branch with "Send a build to TestFlight" ticked: the
 workflow captures the street scenery on Linux, and its `testflight` job, on a hosted Apple-silicon
-Mac, exports the scene, archives the app with the run's number as its build number, signs it with
-the team's cloud-managed distribution certificate (Xcode's cloud signing, which is why the key
+Mac with Xcode 26 (App Store Connect takes only builds made with the visionOS 26 SDK since April
+28, 2026), exports the scene, archives the app with the run's number as its build number, signs it
+with the team's cloud-managed distribution certificate (Xcode's cloud signing, which is why the key
 needs Admin) and uploads it for internal testing only. A push never runs that job, and nothing is
 submitted to the App Store. Should Apple refuse the export of the unsigned archive, the job
 archives once more with automatic signing through the same key, which may add a development
-certificate to the team.
+certificate to the team. GitHub hands this repo an Apple-silicon Mac only now and then (from Dec
+15 to 31 most such jobs were dropped after 15 to 25 minutes in the queue, "capacity
+constraints"), so the upload is tried up to four times in turn on `macos-26` and `macos-15`: an
+attempt runs only when the one before never reached a Mac with Xcode 26. When all four are
+dropped, run the workflow again (US night hours have served best).
 
 **From a Mac.** For each build, on a Mac with Xcode signed in to the team:
 
