@@ -21,6 +21,9 @@ export const MOST = 12;
 export const MOST_AHEAD = 40;
 /** Beside a drive: the linkers share the processor with the game. */
 export const MOST_IN_PLAY = 4;
+/** A slow computer's first start, while the start menu stands in front: a question of the page waits for all that the browser has, and an answer to a press with it
+ *  (4 to 7 s with sixty, up to 3 s with twelve, under 1 s with four: Windows, four processors, 2026-12-31). */
+export const MOST_BEHIND_MENU = 4;
 /** Questions "is it linked?" in one frame. */
 const ASKS = 6;
 export const LEVELS = 4;

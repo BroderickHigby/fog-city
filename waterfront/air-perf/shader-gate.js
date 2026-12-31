@@ -54,7 +54,7 @@ import { Group, Sphere, Vector3, Vector4 } from 'three';
 import { phase, settleShare } from './ready.js';
 import { COST_MS, MENU_AT_LEAST, MENU_COST_MS, PHOTO_AT_LEAST, PHOTO_COST_MS, PHOTO_PRICE, SETTLE_COST_MS, STORED_PRICE, STORED_READS, createStoredWatch, installFirstDrawPace } from './first-draw-pace.mjs';
 import { createFirstLooks, createPhotoPrograms } from './behind-photo.mjs';
-import { createLinkQueue, MOST, MOST_AHEAD, MOST_IN_PLAY } from './link-queue.mjs';
+import { createLinkQueue, MOST, MOST_AHEAD, MOST_BEHIND_MENU, MOST_IN_PLAY } from './link-queue.mjs';
 import { BESIDE, KEEP_MADE_MS, OTHERS } from './ready-made.mjs';
 import { endUnfollowed } from './open-ready-made.mjs';
 import { createDrawPicker, withStandIns } from './menu-draws.mjs';
@@ -311,7 +311,7 @@ class Counted extends WeakSet {
 }
 
 /** lookAround: objects out of view reach the draw hooks (look-around.js), so the menu can draw them for their program. */
-export function installShaderGate({ renderer, enabled = true, lookAround: drawsOutOfView = true }) {
+export function installShaderGate({ renderer, enabled = true, lookAround: drawsOutOfView = true, slow = false }) {
   const stats = { on: false, skipped: 0, compiled: 0, waited: 0, timedOut: 0, firstUses: 0, firstUseWaits: 0, primed: 0, late: 0, met: 0 }; // (met: programs a picture has asked for)
   const slowLog = typeof location !== 'undefined' && new URLSearchParams(location.search).get('gateLog') === '1' ? (stats.slow = []) : null;
   const gl = renderer?.getContext?.();
@@ -368,9 +368,10 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   // The row in which they go to the chip (link-queue.mjs), from phase.inTurn() on. It stays after the photo: the rest of the row goes beside the drive.
   // Safari's engine has no pace, but it needs the row most: `alone`, every program waits for its turn there. ?linkRow=0: off.
   const alone = !pace && photoUp() && Boolean(renderer.info?.programs) && new URLSearchParams(globalThis.location?.search ?? '').get('linkRow') !== '0';
-  // (While the start menu stands in front of a start without a list, no more go at once than in any other picture: sixty in one go stopped the page for 4 to 7 s on a
-  // slow computer, and a press had no answer for so long. Once somebody waits, they go: the photo is in front then.)
-  const rush = () => !alone && (listed() || isAnswered());
+  // (While the start menu stands in front of a slow computer's start without a list, few go at once: sixty in one go stopped the page there for 4 to 7 s, and a
+  // press had no answer for so long. Once somebody waits, they go: the photo is in front then.)
+  const rush = () => !alone && (!slow || listed() || isAnswered());
+  const atOnce = () => rush() || alone ? MOST : MOST_BEHIND_MENU;
   const links = photo || alone ? createLinkQueue({ gl, rush, read: alone ? (p) => { readProgram(p); read.add(p); linked.add(p); } : null }) : null;
   // Programs of the start that were made while the page built the street (ready-made.mjs), and those that still come.
   const made = photo ? phase.readyMade ?? null : null;
@@ -422,7 +423,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
       links.begin();
       renderer.compile(seen, cam, sc);
       wantAll(seen, (o, m) => missedNow(o, m, cam) ? 0 : 1);
-      links.frame(false, rush() ? MOST_AHEAD : MOST, awaits() ? 1 : undefined);
+      links.frame(false, rush() ? MOST_AHEAD : atOnce(), awaits() ? 1 : undefined);
     };
     /** main.js, between two pieces of the start: the next ones, for those that are done. */
     if (alone) phase.moreLinks = () => { if (photoUp()) links.turn({ restMs: ROW_REST_MS }); };
@@ -616,7 +617,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
       const idle = pace.made();
       if (idle) awaited = false;
       if (listed()) { if (photo.stats.drawn > photoDrawn) made.after(photo.stats.drawn - photoDrawn); photoDrawn = photo.stats.drawn; } else if (idle) photo.readAhead(PHOTO_READ_MS);
-      linkMore(idle, MOST);
+      linkMore(idle, atOnce());
       return;
     }
     const open = [];
