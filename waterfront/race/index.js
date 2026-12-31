@@ -63,7 +63,7 @@ import { circleBlocked } from '../../src/sim/world.ts';
 import { signedDollars } from '../taximeter.mjs';
 import { createPause, checkPause, tickPause, countInDigit } from './pause.mjs';
 import { settleFinish } from './settle.mjs';
-import { createFieldTrial, fieldSizeForTrial } from './field-trial.mjs';
+import { createFieldTrial, fieldSizeForTrial, keptSize, keepSize } from './field-trial.mjs';
 import { createOpeningPrize } from './opening-prize.mjs';
 import { createMoves, stepMoves, settleMoves, moveText, photoFinish } from './moves.mjs';
 import { orderWindow, resultCardRows } from './result-rows.mjs';
@@ -106,7 +106,10 @@ let raceFrames = createFrameSummary();
 // (the first race from the start menu has no frames of play yet: behind the menu the grid drives a few unseen ticks, and
 // their time says how many cars this computer can race, field-trial.mjs. Decided before the grid; a race keeps its cars)
 const trial = createFieldTrial();
-const sizeNow = () => askedCars ?? (FRAMES.length < FIELD_FRAME.least && trial.done() ? fieldSizeForTrial(trial.perCar(), handheld) : fieldSizeFor(FRAMES, handheld));
+// (the size this device chose on an earlier visit: the first race keeps it unless the trial is clearly on the other side)
+const kept = askedCars === null ? keptSize() : null;
+let trialSize = null;
+const sizeNow = () => askedCars ?? (FRAMES.length < FIELD_FRAME.least ? trialSize ?? kept ?? fieldSizeFor(FRAMES, handheld) : fieldSizeFor(FRAMES, handheld));
 const entriesNow = () => fieldOf(sizeNow());
 let entries = entriesNow();
 // (this race's field was cut for a slow computer: it pays as a full one, settle.mjs)
@@ -326,6 +329,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     trialList.list = r.list;
     if (!trial.done()) return;
     trialList = null;
+    trialSize = fieldSizeForTrial(trial.perCar(), handheld, kept);
+    keepSize(trialSize);
     const size = sizeNow();
     if (size === entries.length + 1) return;
     entries = fieldOf(size);
@@ -1485,7 +1490,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     retryWith(go = null) { retry = go; },
     previewOpening, previewAll, trialField,
     /** The unseen measurement behind the start menu (field-trial.mjs) and the race size it chose. */
-    fieldTrial: () => ({ ...trial.info(), cars: sizeNow(), frames: FRAMES.length }),
+    fieldTrial: () => ({ ...trial.info(), cars: sizeNow(), kept, frames: FRAMES.length }),
     startOpening(car, staged = false) {
       lastCar = car;
       openingPays = true;
@@ -1832,7 +1837,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         drift: { phase: dax.rc.drift.phase, count: dax.rc.drift.count, total: dax.rc.drift.total }, taken: Boolean(record.taken), stolen: Boolean(stolen), out: daxOut, pinned: Boolean(daxPin), gone: daxGone },
       start: { at: startAt && { ...startAt }, button: lastButton && { ...lastButton }, arrival: arrival && { side: arrival.side, t: arrival.t, done: arrival.done,
         target: arrival.plan && { ...arrival.plan.target }, from: arrival.plan && { ...arrival.plan.from } } },
-      waypoints: waypoints.info(), fans: fans?.info() ?? null, fieldTrial: { ...trial.info(), cars: sizeNow(), frames: FRAMES.length, cut: fieldCut },
+      waypoints: waypoints.info(), fans: fans?.info() ?? null, fieldTrial: { ...trial.info(), cars: sizeNow(), kept, frames: FRAMES.length, cut: fieldCut },
       playerDrift: { drift: { phase: driftNow().phase, count: driftNow().count, level: driftNow().level }, kicks: stats.kicks },
       swap: swap && { phase: swap.phase, t: +swap.t.toFixed(2), door: swap.door, runner: swap.runner, eta: swap.eta }, inTaxi,
       course: { id: course.id, name: course.name, km: +(course.length / 1000).toFixed(2), laps: course.laps, lap: lapOf(course, you?.best ?? course.start), finish: course.finish, start: course.start, lapLength: course.lapLength, level: levelNow(), pace: course.pace ?? 1 },

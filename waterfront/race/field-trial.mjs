@@ -12,18 +12,34 @@ import { FIELD_SIZE } from './field.mjs';
  * garbage collection) does not cost it its cars. Ticks that vary by more than `steady` times between the quarter and
  * three quarters mark are measured again, up to `again` times. `budget`: milliseconds one tick of the rivals may take; a
  * race runs 60 ticks a second and still has to draw its picture. A field within `close` of the budget keeps its size:
- * when it is close, the larger field.
+ * when it is close, the larger field. A size kept from an earlier visit changes only past `margin` of its limit.
  */
-export const TRIAL = Object.freeze({ ticks: 20, skip: 4, at: .25, steady: 2, again: 2, budget: 5, close: 1.15 });
+export const TRIAL = Object.freeze({ ticks: 20, skip: 4, at: .25, steady: 2, again: 2, budget: 5, close: 1.15, margin: 1.25 });
 
 const quantile = (list, q) => { const s = [...list].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(q * s.length))]; };
 
-/** The cars a race may have when one rival's share of a tick is `perCar` ms: the full field, FIELD_SIZE.slow, or .slowest. */
-export function fieldSizeForTrial(perCar, phone = false) {
+/**
+ * The cars a race may have when one rival's share of a tick is `perCar` ms: the full field, FIELD_SIZE.slow, or .slowest.
+ * `kept`: the size this device chose on an earlier visit (KEPT_KEY). It stays unless the new measurement is clearly on
+ * the other side: a computer near a limit does not change its race from one visit to the next.
+ */
+export function fieldSizeForTrial(perCar, phone = false, kept = null) {
   const most = phone ? FIELD_SIZE.phone : FIELD_SIZE.full;
-  if (!(perCar > 0)) return most;
-  const fits = (cars) => perCar * (cars - 1) <= TRIAL.budget * TRIAL.close; // (the rivals are stepped; the player's car is not among them)
-  return fits(most) ? most : fits(FIELD_SIZE.slow) ? FIELD_SIZE.slow : FIELD_SIZE.slowest;
+  if (!(perCar > 0)) return kept ?? most;
+  const fits = (cars, room = TRIAL.close) => perCar * (cars - 1) <= TRIAL.budget * room; // (the rivals are stepped; the player's car is not among them)
+  const size = fits(most) ? most : fits(FIELD_SIZE.slow) ? FIELD_SIZE.slow : FIELD_SIZE.slowest;
+  if (!(kept > 1) || kept > most || size === kept) return size;
+  // (fewer cars than before only when the kept size is well over the limit; more only when the new size is well under it)
+  return size < kept ? (fits(kept, TRIAL.close * TRIAL.margin) ? kept : size) : (fits(size, 1 / TRIAL.margin) ? size : kept);
+}
+
+/** Where a device keeps the size it chose (localStorage). */
+export const KEPT_KEY = 'fog-city-race-field.v1';
+export function keptSize(storage = globalThis.localStorage) {
+  try { const n = Number(JSON.parse(storage?.getItem(KEPT_KEY) ?? 'null')?.cars); return n > 1 ? n : null; } catch { return null; }
+}
+export function keepSize(cars, storage = globalThis.localStorage) {
+  try { storage?.setItem(KEPT_KEY, JSON.stringify({ cars })); } catch { /* full or blocked: chosen again next visit */ }
 }
 
 /** The measurement: feed(ms, rivals) once a timed tick; done() once it has a steady answer; perCar() ms per rival. */
