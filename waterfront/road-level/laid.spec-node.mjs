@@ -25,6 +25,16 @@ test('a level tile is laid once for both cities, and each question gives its num
   assert.equal(stats.laid, before + 2);
 });
 
+test('where the streets decide is told without laying the tile, and the laid tile says the same', () => {
+  for (const id of ['t-4_-1', 't-3_0', 't-12_9']) {
+    const { ground } = levelTile(shipped(id)), before = stats.laid, early = levelShare(ground);
+    assert.equal(stats.laid, before, id);
+    assert.ok(early.some(v => v === 255) && early.some(v => v === 0), id);
+    assert.ok(ground.heights.length === 201 * 201 && stats.laid === before + 1, id);
+    assert.deepEqual(Array.from(levelShare(ground)), Array.from(early), id);
+  }
+});
+
 test('who writes into a height gets a list of his own: the other city keeps the ground as it was', () => {
   const [drawn, driven] = both('t-14_9'), was = Array.from(drawn.heights), at = 77 * 201 + 90;
   setHeight(driven, at, 123.25);

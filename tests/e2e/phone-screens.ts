@@ -7,6 +7,8 @@ export const PHONE_SCREENS = [
   [667, 325, 0, 0, 0, 0], [844, 390, 0, 47, 21, 47], [874, 402, 0, 62, 20, 62], // (held sideways)
 ] as const;
 export type PhoneScreen = (typeof PHONE_SCREENS)[number];
+/** Tablets on their side and upright, with the app's whole screen: the status line above, the home line below. */
+export const TABLET_SCREENS = [[1180, 820, 24, 0, 20, 0], [1366, 1024, 24, 0, 20, 0], [1024, 768, 20, 0, 0, 0], [820, 1180, 24, 0, 20, 0], [744, 1133, 24, 0, 20, 0]] as unknown as readonly PhoneScreen[];
 
 /** The game's own place name, cash, buttons, sticks and street card on a phone (waterfront/style.css). */
 export const PHONE_CONTROLS = "#hud nav button, #place, .shift-meter, #navcard, #trip-meter, #touch button, #touch .thumbstick, #touch-interact, #meter";

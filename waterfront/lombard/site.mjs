@@ -348,16 +348,18 @@ export function addLombardWalls(world) {
   const walls = world?.walls;
   if (!walls?.segments || !walls.cells || walls.lombard) return world;
   const CELL = 50, key = (cx, cz) => (cx + 1048576) * 2097152 + (cz + 1048576);
-  // a post is a small cross, a hand wider than it is drawn (a bumper is tested at points): solid from every side, with room to walk past
+  // A post is a small cross in the list of walls, and both a car and a person meet it round, about as wide as it is drawn (`post`, src/sim/collide.ts):
+  // a car is tested against a wall at points, so its arms slipped in between two of them and held it both ways.
   const post = ([u, v]) => { const r = BOLLARD_R + 0.14; return [[fromUV(u - r, v), fromUV(u + r, v)], [fromUV(u, v - r), fromUV(u, v + r)]]; };
-  const lines = [...kerbLines(), ...BOLLARDS.flatMap(post), ...[...END_WALLS, ...STAIR_WALLS].map((w) => w.map((p) => fromUV(...p)))];
+  const posts = new Set(BOLLARDS.flatMap(post)), free = 0.4;
+  const lines = [...kerbLines(), ...posts, ...[...END_WALLS, ...STAIR_WALLS].map((w) => w.map((p) => fromUV(...p)))];
   for (const line of lines) {
-    const free = line.length === 2 && Math.hypot(line[1][0] - line[0][0], line[1][1] - line[0][1]) < 0.5 ? 0.02 : 0.4; // (a post ends where it is drawn)
     for (let i = 0; i + 1 < line.length; i++) {
       const [ax, az] = line[i], [bx, bz] = line[i + 1], len = Math.hypot(bx - ax, bz - az);
       if (len < 0.02) continue;
       const ux = (bx - ax) / len, uz = (bz - az) / len;
       const seg = { ax, az, bx, bz, ux, uz, nx: uz, nz: -ux, len, kind: 'kerb', reachA: i === 0 ? free : 0.04, reachB: i === line.length - 2 ? free : 0.04 };
+      if (posts.has(line)) seg.post = BOLLARD_R;
       const index = walls.segments.push(seg) - 1;
       const x0 = Math.min(ax, bx) - 0.5, x1 = Math.max(ax, bx) + 0.5, z0 = Math.min(az, bz) - 0.5, z1 = Math.max(az, bz) + 0.5;
       for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++) for (let cz = Math.floor(z0 / CELL); cz <= Math.floor(z1 / CELL); cz++) {

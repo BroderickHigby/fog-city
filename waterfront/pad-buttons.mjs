@@ -55,6 +55,19 @@ export const cardPad = ({ a = false, b = false, driving = false }) => ({ start: 
  */
 export const padUp = ({ kinds = false, asked = false, gears = false } = {}) => asked ? 'reset' : kinds ? 'shot' : gears ? 'gear' : 'reset';
 
+/**
+ * X calls a rider only when nothing else takes it first: the gun (one is out, or X pulls one on Robot night) or an offer on the
+ * street. The button on the screen names X by the same rule: "Find a fare · X" would lie while X pulls the gun.
+ */
+export const padXCallsRider = ({ gun = false, offer = false } = {}) => !gun && !offer;
+
+/**
+ * Y under a mission's result: 'second' presses its other button ("Again" beside "Next: ..."), from a slow car only, as A its big one;
+ * 'wait' is the same press from a car that still drives: it does nothing, and nobody gets out under the card. null: there is no other
+ * button (`second`), or A or B came with it, and Y is not the card's.
+ */
+export const cardY = ({ a = false, b = false, y = false, driving = false, second = false } = {}) => !y || a || b || !second ? null : driving ? 'wait' : 'second';
+
 /** Under this speed (m/s, 3 mph) a race lets the player out beside a car that can be taken; faster than that Y is the rocket. */
 export const RACE_DOOR = 1.35;
 /**
@@ -68,10 +81,12 @@ export function padY({ onFoot = false, locked = false, rockets = false, canLeave
 
 /**
  * The buttons of the controller that a card takes from the car while it has the focus: all of them under the run's results. Under the
- * shift's total only A, B and the d-pad: that card goes when the car drives off, when a rider is called (X) or when the player gets out
- * (Y), so the pedals, the stick, X and Y stay the car's (playthrough whole-game, 2026-12-25: nothing moved until a key was pressed).
+ * shift's total and beside the list after a race (race-end/) only A, B and the d-pad: these go when the car drives off, when a rider is
+ * called (X) or when the player gets out (Y), so the pedals, the stick, X and Y stay the car's (playthrough whole-game, 2026-12-25:
+ * nothing moved until a key was pressed; the race robots, 2026-12-30: no rider came for half a mile).
  */
-export const cardTakes = (kind, pressed) => kind !== 'sticky-shift-card' || [PAD.a, PAD.b, PAD.up, PAD.down, PAD.left, PAD.right].some((i) => pressed(i));
+export const cardTakes = (kind, pressed) => !BESIDE_THE_ROAD.includes(kind) || [PAD.a, PAD.b, PAD.up, PAD.down, PAD.left, PAD.right].some((i) => pressed(i));
+const BESIDE_THE_ROAD = ['sticky-shift-card', 'race-end-choice'];
 
 /**
  * The right trigger is the gas in the car and the gun on foot. The gas that is still down when the player gets out is no shot: on foot

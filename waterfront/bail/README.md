@@ -37,6 +37,11 @@ back in. Taking another car stops it where it is.
 reset (`recover()` in `main.js`) puts driver and car back on the course, rolling. Any other call of `recover()` ends a tumble the same way.
 Not on a streetcar or a cable car.
 
+**Off the bike** (`../trainer/`) a rider who is thrown off is put back in the same way, also in a free drive (`putBack`): the
+legs on the trainer go on, and no hand is at a key. Until then the bike lies on its side where it slid to
+(`../trainer/bike-view.js`), and nothing of a car comes off it (`bike` in `../wrecks/index.js`). A rider who gets off with the
+key walks.
+
 Files: `bail.mjs` (pure: the choice, the side, the course of a dive, the empty car), `moves.mjs` (pure: the poses and the
 muscles), `ragdoll.mjs`, `points.mjs`, `things.mjs`, `body.js` (the drawn body), `index.js` (all of it joined to the game),
 `thuds.js`. Tests: `bail.spec-node.mjs`, `tests/e2e/waterfront-moving-exit.spec.ts`. To see it without the game:

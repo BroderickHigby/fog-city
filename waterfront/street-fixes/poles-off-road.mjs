@@ -8,6 +8,7 @@
 import { medianBlocks } from '../marina-boulevard/median.mjs';
 import { groundStreets } from './road-depth.mjs';
 import { medianIslands } from './great-highway-median.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
 
 const CELL = 50;
 /** Metres of room between the two curb lines that a pole needs to stand on its own sidewalk. */
@@ -61,13 +62,22 @@ export function createIslandCheck(blocks = medianBlocks(), islands = medianIslan
 
 /** The street detail without the poles that stand in the road: { furniture, signs, removed: [{ id, why, streets }] }. Every street in the city
  * since issue 753 (Market Street alone in issue 733); `streets` limits it to the streets named. A pole on a built island stays. */
-export function clearPolesOffRoad({ furniture, signs }, roads, streets = null) {
+export const clearPolesOffRoad = (...args) => runSteps(clearPolesSteps(...args));
+/** Poles looked at between two pauses. */
+const STEP_POLES = 1000;
+/** The same in steps (air-perf/steps.mjs): the whole city's poles take a twentieth of a second. */
+export function* clearPolesSteps({ furniture, signs }, roads, streets = null) {
   const inRoad = createPoleCheck(roads), onIsland = createIslandCheck(), removed = [], named = streets && new Set(streets);
-  const keep = (list) => list?.filter((p) => {
-    const found = inRoad(p.x, p.z), out = found && (!named || found.streets.some((n) => named.has(n))) && !onIsland(p.x, p.z);
-    if (out) { removed.push({ id: p.id, ...found }); TAKEN_OUT.add(p.id); }
-    return !out;
-  });
-  const out = { furniture: furniture && { ...furniture, signals: keep(furniture.signals), stopSigns: keep(furniture.stopSigns) }, signs: signs?.corners ? { ...signs, corners: keep(signs.corners) } : signs };
+  function* keep(list) {
+    if (!list) return list;
+    const stands = [];
+    for (const [i, p] of list.entries()) {
+      if (i % STEP_POLES === 0) yield;
+      const found = inRoad(p.x, p.z), out = found && (!named || found.streets.some((n) => named.has(n))) && !onIsland(p.x, p.z);
+      if (out) { removed.push({ id: p.id, ...found }); TAKEN_OUT.add(p.id); } else stands.push(p);
+    }
+    return stands;
+  }
+  const out = { furniture: furniture && { ...furniture, signals: yield* keep(furniture.signals), stopSigns: yield* keep(furniture.stopSigns) }, signs: signs?.corners ? { ...signs, corners: yield* keep(signs.corners) } : signs };
   return { ...out, removed };
 }

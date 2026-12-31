@@ -13,8 +13,9 @@ export const END = Object.freeze({
   /** A choice that starts nothing by itself goes after so long (s): it is a few buttons, never a wall. */
   lifeS: 14,
   /** The whole list (endList, issue 848) stays until something is picked, it is closed, or the player has driven on so far (m) with
-   *  the gas down for so long (s): then he wants the road. A trainer rider rolls on by himself: for him the count decides. */
-  awayM: 150, awayS: 4,
+   *  the gas down for so long (s, all in all): then he wants the road. A trainer rider rolls on by himself: for him the count decides.
+   *  footOn: from here on the foot is on the gas (0 to 1): a tenth of the pedal holds 30 mph. */
+  awayM: 150, awayS: 4, footOn: .05,
   /** The list's missions and challenges, at most; and so many races, the nearest, stand before them (so that both show without scrolling). */
   missions: 4, challenges: 4, racesFirst: 3,
 });
@@ -83,13 +84,17 @@ export function endList({ first = [], races = [], next = null, now = null, again
 const KIND_WORDS = Object.freeze({ trial: 'Time trial', trap: 'Speed trap', photo: 'Photo hunt', delivery: 'Delivery', drift: 'Drift', jump: 'Jump' });
 
 /**
- * Has the player driven on from the list? `s` is what this returned before (null at first), `meters` how far from where it opened,
- * `gas` the gas is down. { away: true } once both hold long enough (END.awayM, END.awayS).
+ * Has the player driven on from the list? `s` is what this returned before (null at first), `meters` how far he has driven since it
+ * opened (drivenWay), `gas` how far the gas is down (0 to 1). { away: true } once that is END.awayM and he was on the gas for END.awayS,
+ * all in all: in a city the foot comes off the gas every few seconds, and counted without a break the list stood for half a mile
+ * (issue 891).
  */
-export function drivenOn(s, { meters = 0, gas = false, dt = 0 } = {}) {
-  const held = gas ? (s?.held ?? 0) + dt : 0;
-  return { held, away: meters > END.awayM && held >= END.awayS };
+export function drivenOn(s, { meters = 0, gas = 0, dt = 0 } = {}) {
+  const held = (s?.held ?? 0) + (gas > END.footOn ? dt : 0);
+  return { held, meters, away: meters > END.awayM && held >= END.awayS };
 }
+/** The way since the list opened (m): `s` as above, `from` his last place, `at` this one. Not how far off he is: round a block he comes back. */
+export const drivenWay = (s, from, at) => (s?.meters ?? 0) + Math.hypot(at.x - from.x, at.z - from.z);
 
 /**
  * The choice that is up. open(key, ids, { pick, autoS }): `ids` the buttons' ids, `pick` the lit one (an id; else the first),
@@ -101,16 +106,19 @@ export function createEndChoice() {
   let key = null, ids = [], at = 0, left = null, life = 0;
   const api = {
     open(k, list, { pick = null, autoS = null, stays = false } = {}) {
-      if (k === key || !list.length) return false;
+      // (a choice needs a key: without one it could never be told apart or closed; a race end that gives none offers nothing)
+      if (typeof k !== 'string' || !k || k === key || !list?.length) return false;
       key = k; ids = list.slice(); at = Math.max(0, ids.indexOf(pick)); left = autoS; life = stays ? Infinity : END.lifeS;
       return true;
     },
-    close(prefix = '') { if (key !== null && key.startsWith(prefix)) { key = null; ids = []; left = null; } },
+    close(prefix = '') { if (key !== null && (typeof key !== 'string' || key.startsWith(String(prefix ?? '')))) { key = null; ids = []; left = null; } },
     up: () => key !== null,
     key: () => key,
     lit: () => (key === null ? null : ids[at]),
     /** The D-pad: -1 back, +1 on, round. The count starts again for the new one. */
     move(d, autoS = null) { if (key === null) return; at = (at + d + ids.length) % ids.length; if (left !== null) left = autoS ?? left; },
+    /** The count from now on (s), or none (null): the lit one then waits for a press. */
+    count(s) { if (key !== null) left = s; },
     /** Take one now: the lit one, or `id`. Returns its id; the choice is gone. */
     take(id = null) { const out = id ?? api.lit(); api.close(); return out; },
     step(dt, { hold = false } = {}) {

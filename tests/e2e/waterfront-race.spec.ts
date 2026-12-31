@@ -34,7 +34,7 @@ type Hooks = {
 };
 type Snapshot = { race: RaceInfo; wallet: Wallet };
 
-const LOOP_LINE = /^(rank|gig|flow|streets|relic|request|happening|regular|lost|grip|viewer|angel|cold|pitch|discovery|humbled|mixer):/;
+const LOOP_LINE = /^(rank|gig|flow|streets|relic|request|happening|regular|lost|grip|viewer|angel|cold|pitch|discovery|humbled|mixer|bigtip):/;
 const loopCents = (w: Wallet) => Object.entries(w.recent).reduce((sum, [k, v]) => sum + (LOOP_LINE.test(k) ? v : 0), 0);
 /** The wallet without the loops' lines: the race money. */
 const raceMoney = (w: Wallet) => w.cents - loopCents(w);
@@ -122,9 +122,10 @@ test("a race won from the grid to the line pays the stake and a purse; a race lo
   // ---- Race 1: Ferry Building to Marina Boulevard, driven by the race's test driver.
   // Replay a winning grid from the field table. The driver still has to earn its NOS, pass Dax
   // and cross every checkpoint under the normal race rules.
-  // (field:9 is won with a clear lead: the driver comes second and Dax sixteenth, ten seconds behind him. field:17
-  // was won by less than a second, so a small change of the driving gave it to Dax: CI 160085485696.)
-  await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.raceTest({ autopilot: { race: true, seed: "field:9" } }));
+  // (field:25: the driver comes second, 1.9 s ahead of the fourth car and 2.2 s ahead of Dax, and by over a second on
+  // the roads before and after these as well. field:9 kept third place by 0.7 s on the level streets, and in the browser
+  // came fourth: CI job 162564125592.)
+  await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.raceTest({ autopilot: { race: true, seed: "field:25" } }));
   const grid = await startRace(page, "Ferry Building to Marina Boulevard");
   expect(grid.race).toMatchObject({ phase: "grid", raceId: 1, course: { id: "opening" }, balanceBefore: 0 });
 
@@ -190,11 +191,17 @@ test("a race won from the grid to the line pays the stake and a purse; a race lo
   await expect(page.locator("#race-card")).toBeVisible({ timeout: 60_000 });
   await expect(page.locator("#race-card-title")).toHaveText("24th OF 24");
   await expect(page.locator("#race-card-text")).toHaveText("Fisherman's Wharf sprint. Level 5. You pay $1,000.");
-  // (the Balance row is the whole wallet, the loops' lines too: read with it in one look)
-  const card = await page.locator("#race-card-lines > div").evaluateAll((divs) => ({
+  // (the Balance row is the whole wallet, the loops' lines too: read with it in one look. A loop can pay in the very
+  // frame of that look, and the card is drawn again in the next one: so look until the two agree, as for the meter)
+  const readCard = () => page.locator("#race-card-lines > div").evaluateAll((divs) => ({
     rows: divs.map((d) => [d.querySelector("span")!.textContent, d.querySelector("b")!.textContent]),
     wallet: (window as unknown as { __waterfront: Hooks }).__waterfront.info().earnings,
   }));
+  let card = await readCard();
+  await expect.poll(async () => {
+    card = await readCard();
+    return card.rows.find(([k]) => k === "Balance")?.[1] === walletText(card.wallet.cents);
+  }, { timeout: 60_000 }).toBe(true);
   expect(raceMoney(card.wallet)).toBe(wallet2);
   expect(card.rows).toEqual(expect.arrayContaining([["Prize", "−$1,000"], ["Balance", walletText(card.wallet.cents)], ["24. You", expect.any(String)]]));
   expect(card.rows.map(([k]) => k), "a ladder race has no Dax wager row").not.toContain("Race");

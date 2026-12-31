@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { decodePng } from '../../scripts/qa/waterfront/postcards/png.mjs';
-import { MASK, MASK_W, MASK_H, decodeDistance, KEEP_BELOW } from './mask-codec.mjs';
+import { MASK, MASK_W, MASK_H, decodeDistance, KEEP_BELOW, PHONE_MASK_PX } from './mask-codec.mjs';
 import { parkRoads, parkPaths, kerbDistance, nearestOnLine, insidePolygon, EDGE, treeClear } from './site.mjs';
 import { plantPark, infillTrees } from './tree-plan.mjs';
 import { crossSection, shoulderLift, vergeRows, shoulderRows, kerbRamp, otherRoadBelow, ROAD_LIFT, LAWN_LIFT, MAX_STEP, KERB, VERGE, SHOULDER } from './walk-profile.mjs';
@@ -146,4 +146,26 @@ test('the trees: the same plan for the bake and the game, trunks off the drives 
 test('the lawn the car rides: the park ground stays within 5 cm of the tyre on grass', () => {
   assert.ok(Math.abs(LAWN_LIFT - GRASS_RIPPLE.height) <= 0.05);
   assert.ok(Math.abs(shoulderLift(SHOULDER.run) - GRASS_RIPPLE.height) <= 0.05);
+});
+
+/** The share of the paved paths that is still a path when a browser opens the map at this width (each pixel the mean of what it covers, read between four). */
+function pathsLeftAt(width) {
+  const height = Math.round(MASK_H * width / MASK_W), sum = new Float64Array(width * height), count = new Float64Array(width * height), at = (n, to, from) => Math.min(to - 1, Math.floor((n + 0.5) * to / from));
+  for (let r = 0; r < MASK_H; r++) for (let c = 0; c < MASK_W; c++) { const k = at(r, height, MASK_H) * width + at(c, width, MASK_W); sum[k] += mask.data[(r * MASK_W + c) * 4]; count[k]++; }
+  const small = (c, r) => { const k = Math.max(0, Math.min(height - 1, r)) * width + Math.max(0, Math.min(width - 1, c)); return sum[k] / count[k]; };
+  let paths = 0, left = 0;
+  for (let r = 0; r < MASK_H; r += 2) for (let c = 0; c < MASK_W; c += 2) {
+    if (mask.data[(r * MASK_W + c) * 4] >= 128) continue;
+    const x = (c + 0.5) * width / MASK_W - 0.5, y = (r + 0.5) * height / MASK_H - 0.5, x0 = Math.floor(x), y0 = Math.floor(y), u = x - x0, v = y - y0;
+    paths++;
+    if ((small(x0, y0) * (1 - u) + small(x0 + 1, y0) * u) * (1 - v) + (small(x0, y0 + 1) * (1 - u) + small(x0 + 1, y0 + 1) * u) * v < 128) left++;
+  }
+  return left / paths;
+}
+test('on a phone the map is opened smaller, and its paths are still there', () => {
+  assert.ok(PHONE_MASK_PX <= 4096, 'every phone with WebGL 2 takes it');
+  const left = pathsLeftAt(PHONE_MASK_PX);
+  assert.ok(left > 0.85, `${Math.round(left * 100)} percent`);
+  assert.equal(pathsLeftAt(256), 0, 'at the size of a phone’s other maps none is left (2026-12-30)');
+  assert.match(readFileSync(new URL('./ground-material.js', import.meta.url), 'utf8'), /mask\.userData\.mostPx = PHONE_MASK_PX;/);
 });

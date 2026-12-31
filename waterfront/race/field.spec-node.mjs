@@ -7,7 +7,7 @@ import test from 'node:test';
 import { loadRaceCity, runTable, balance } from './field-table.mjs';
 import { runFieldRace } from './field-race.mjs';
 import { seedOf } from './rival-driver.mjs';
-import { FIELD, PACK, FIELD_SIZE, fieldSizeFor, fieldOf, fieldChase, CHASE, GRID, gridSlots, gridOrder, createField, standings, PURSE, purseFor, SPREAD, spreadOn, tierPace, rivalDrive, stepRivals } from './field.mjs';
+import { FIELD, PACK, FIELD_SIZE, fieldSizeFor, fieldOf, fieldChase, CHASE, GRID, gridSlots, gridOrder, createField, standings, PURSE, purseFor, SPREAD, spreadOn, tierPace, rivalDrive, stepRivals, SLEEP_TICKS, stirs } from './field.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
 import { carCircles } from '../../src/sim/car.ts';
 import { streetVehicles, sportsVehicles } from '../street-vehicles.mjs';
@@ -77,6 +77,22 @@ test('the grid stands still: on every course no car drops, rolls or creeps while
   }
 });
 
+test('behind the loading photo the grid may sleep: a step moves no car, and one that is not at rest wakes it', () => {
+  const step = (course, list) => stepRivals(list, { route: course.route, world: city.world, dt: 1 / 60, racing: false, hold: true, finish: course.finish, gates: course.gates, ground: city.ground, tireHeight: () => 0,
+    targetOffset: () => 0, boostSpots: [], player: null, people: [], obstacles: () => [], pace: () => 1, chase: () => 0, leadS: () => 0, cells: () => [] }).list;
+  const cars = (list) => list.map((it) => it.d);
+  for (const course of city.courses) {
+    let list = createField(course, { seed: 7, entries: fieldOf(), order: gridOrder(7, fieldOf().length), ground: city.ground, world: city.world }), stirred = 0;
+    for (let tick = 0; tick < 60; tick++) { const next = step(course, list); if (stirs(cars(list), cars(next))) stirred++; list = next; }
+    assert.ok(stirred < 30, `${course.id}: it still moves after half a second (${stirred} ticks)`);
+    assert.equal(stirs(cars(list), cars(step(course, list))), false, course.id);
+    const up = list.map((it, i) => (i === 3 ? { ...it, d: { ...it.d, car: { ...it.d.car, y: it.d.car.y + .02 } } } : it));
+    assert.equal(stirs(cars(up), cars(step(course, up))), true, `${course.id}: a car in the air`);
+  }
+  assert.equal(stirs([{ car: { x: 0 } }], []), true, 'another field');
+  assert.ok(SLEEP_TICKS > 1 && SLEEP_TICKS <= 30);
+});
+
 test('the standings: cars in at the line first by their time, the rest by their counted metre; the purse by position', () => {
   const keys = standings([{ key: 'a', best: 900, at: null }, { key: 'b', best: 1200, at: 80.5 }, { key: 'c', best: 1250, at: 79.2 }, { key: 'd', best: 1100, at: null }]);
   assert.deepEqual(keys, ['c', 'b', 'd', 'a']);
@@ -91,13 +107,13 @@ test('the opening field protects the F line while the standard north race keeps 
   }
 });
 
-// (he wins about one race in ten: of 40 races 4 on the ground before the hills by Telegraph Hill were cut and 4 after, but none of the first ten)
-test('30 seeded races against the race test driver: he averages 2nd to 6th, wins 3 to 12, and at least five rivals beat him', async () => {
+// (he wins about one race in ten: 16 of 140 on the ground before the streets of downtown were laid level, 12 of 160 after; so 30 races have from one win up)
+test('30 seeded races against the race test driver: he averages 2nd to 6th, wins 1 to 12, and at least five rivals beat him', async () => {
   const rows = await runTable({ count: 30, from: 1, course: 'north', workers: 5 });
   const b = balance(rows);
   const table = rows.map((r) => `${r.race} slot ${r.playerSlot}: ${r.order.map((o) => o.name.split(' ')[0] + (o.behind ? '+' + o.behind.toFixed(1) : '')).join(', ')}`).join('\n');
   assert.ok(b.mean >= 2 && b.mean <= 6, 'mean ' + b.mean + '\n' + table);
-  assert.ok(b.wins >= 3 && b.wins <= 12, 'wins ' + b.wins + '\n' + table);
+  assert.ok(b.wins >= 1 && b.wins <= 12, 'wins ' + b.wins + '\n' + table);
   assert.ok(Object.keys(b.beat).length >= 5, table);
   // every car reaches the line in every race
   assert.ok(rows.every((r) => r.order.every((o) => o.at !== null)), table);

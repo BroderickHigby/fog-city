@@ -1,9 +1,9 @@
 // The controls row's DOM side (bar.mjs says which buttons). One row of chips, "[RB] Drift", at the bottom of the screen in the middle,
 // between the map (bottom left) and the speed and the trainer's card (bottom right). The notice line, the Bay FM caption, the
-// prompts and the drift hint move up over it while it shows (body.control-bar-on). The gun's own line (#gun-hint,
+// prompts, the drift hint and the box of Dax's chase move up over it while it shows (body.control-bar-on). The gun's own line (#gun-hint,
 // robot-uprising/hud.js: "Pull a gun", "Reload") is moved into the row, at its end. A chip whose hint shows (control-hints:
 // "Hold RB to drift") lights up. Written only when something in it changes: the frame-cost check counts every write.
-import { barChips } from './bar.mjs';
+import { barChips, gunLineWaits } from './bar.mjs';
 import { buttonCap } from './button-cap.js';
 
 const CSS = `
@@ -17,7 +17,7 @@ const CSS = `
 @keyframes cb-hot{50%{box-shadow:0 0 0 5px #ffe39a80}}
 #control-bar #gun-hint{margin:0 0 0 2px;padding:2px 6px 2px 3px;gap:4px;font-size:13px;white-space:nowrap}
 #control-bar #gun-hint kbd{font-size:11px;padding:2px 6px}
-#control-bar #gun-hint[hidden]{display:none}
+#control-bar :is(#gun-hint[hidden],.waits~#gun-hint){display:none}
 @media (prefers-reduced-motion:reduce){#control-bar .cb-chip.hot{animation:none}}
 @media (max-width:900px){#control-bar{max-width:calc(100vw - 280px);font-size:12px}}
 body:has(#options:not([hidden])) #control-bar{display:none}
@@ -36,6 +36,12 @@ body.control-bar-on:has(#bayfm-line:not([hidden])) #act-prompt{bottom:224px}
 body.control-bar-on:has(#bayfm-line:not([hidden])) #act-hint{bottom:272px}
 body.control-bar-on #control-hint{bottom:114px}
 body.control-bar-on:has(#bayfm-line:not([hidden])) #control-hint{bottom:268px}
+/* (the box of Dax's chase, race/story.js. On a touch screen it stands at the top right: style.css) */
+@media (pointer:fine){body.control-bar-on #race-chase{bottom:76px}}
+/* (while a passenger speaks the messages stand in one stack under those words, 28px from the bottom: style.css, #ride-stack. The stack goes up too, and the words stay where they are.
+   In a window up to 540px wide it stands far over the row anyway) */
+@media (pointer:fine) and (min-width:541px){body.control-bar-on #ride-stack:has(#sticky-take:not([hidden]),#lively-caption:not(:empty)){padding-bottom:76px}
+  body.control-bar-on #ride-stack:has(#sticky-take:not([hidden]),#lively-caption:not(:empty)) #hud-messages{min-height:44px}}
 `;
 
 export function createControlBar({ parent = globalThis.document?.body } = {}) {
@@ -73,11 +79,13 @@ export function createControlBar({ parent = globalThis.document?.body } = {}) {
       if (--adoptAt <= 0) { adoptAt = 60; adopt(); }
       const g = el.querySelector('#gun-hint');
       const gunLine = g && !g.hidden ? g.textContent : '';
-      const chips = barChips({ ...s, gunLine }, device), key = chips.map((c) => c.id + ':' + c.cap).join(' ') + '|' + device + '|' + Boolean(s.show && gunLine);
+      const chips = barChips({ ...s, gunLine }, device), waits = gunLineWaits({ ...s, gunLine }, device), line = Boolean(s.show && gunLine && !waits);
+      const key = chips.map((c) => c.id + ':' + c.cap).join(' ') + '|' + device + '|' + line + waits;
       if (key !== lastKey) {
         lastKey = key; shownChips = chips;
-        const on = chips.length > 0 || (Boolean(s.show) && Boolean(gunLine)); // (the gun's line shows on its own on a touch screen, as it did at the top left)
+        const on = chips.length > 0 || line; // (the gun's line shows on its own on a touch screen, as it did at the top left)
         if (el.hidden === on) { el.hidden = !on; doc.body.classList.toggle('control-bar-on', on); }
+        chipsBox.classList.toggle('waits', waits); // (the gun's line steps back: the list has the D-pad)
         chipsBox.textContent = '';
         for (const c of chips) {
           const span = doc.createElement('span');
@@ -93,6 +101,8 @@ export function createControlBar({ parent = globalThis.document?.body } = {}) {
       if (hot !== hotKey) { hotKey = hot; for (const c of chipsBox.children) c.classList.toggle('hot', c.dataset.id === hot); }
     },
     hide() { hiddenBy = 'outing'; if (el && !el.hidden) { el.hidden = true; doc.body.classList.remove('control-bar-on'); lastKey = ''; } },
+    /** Whether the row shows now with this chip (a bar.mjs chip name: 'door' for Get out, 'get-in' for Get in): no layout read, once a frame is fine. */
+    shows: (id) => Boolean(el && !el.hidden) && shownChips.some((c) => c.id === id),
     info: () => ({ shown: Boolean(el && !el.hidden), hiddenBy: el && !el.hidden ? null : hiddenBy ?? 'no-chips', onFoot: Boolean(lastState?.onFoot), chips: shownChips.map((c) => (c.cap ? `${c.cap} ${c.label}` : c.label)), hot: hotKey || null,
       gun: el?.querySelector('#gun-hint:not([hidden])')?.textContent.replace(/\s+/g, ' ').trim() ?? null,
       rect: el && !el.hidden ? (({ left, top, right, bottom }) => ({ left, top, right, bottom }))(el.getBoundingClientRect()) : null }),

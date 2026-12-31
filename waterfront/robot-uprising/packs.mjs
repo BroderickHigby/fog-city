@@ -5,7 +5,7 @@ import { random } from './waves.mjs';
 
 export const PACK = Object.freeze({
   many: 4, apart: 14,           // how many float at once, and the least room between two (m)
-  far: 88, lose: 110,           // m from the player: the farthest one is put, and where one is given up
+  far: 80, lose: 91,            // m from the player: the farthest one is put, and where one is given up: beyond 300 feet it helps nobody, and another one takes its place
   help: 40,                     // with an empty gun one is this near
   again: 4,                     // s until another one takes the place of one that was taken
   foot: 1.25, car: .9,          // how near counts as through it (m; to the car's body)

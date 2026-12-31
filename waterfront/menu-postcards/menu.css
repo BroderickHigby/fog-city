@@ -76,7 +76,7 @@
   18%, 86% { opacity: 1; transform: none; }
   100% { opacity: 0; transform: translateY(-4px); }
 }
-body.playing #menu-pan-caption, body.playing #menu-pan-fade, body:not(.city-ready) #menu-pan-caption { display: none; }
+body.playing #menu-pan-caption, body.playing #menu-pan-fade, body:not(.city-shown) #menu-pan-caption { display: none; }
 
 @media (max-width: 640px) {
   .postcard { --w: min(74vw, 330px); left: 50%; top: 24%; }

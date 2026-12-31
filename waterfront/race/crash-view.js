@@ -14,7 +14,7 @@ export const crashReset = (suspension) => Boolean(suspension?.tumble?.reset);
 export function resetIn(suspension) {
   const t = suspension?.tumble;
   if (!t || !t.flipped || !t.settled || t.righting) return null;
-  if (t.putBack) return Math.max(0, Math.min(TUMBLE.resetAfter - t.still, TUMBLE.most - t.t));
+  if (t.putBack) return Math.max(0, Math.min(TUMBLE.resetAfter - t.still, TUMBLE.standsMost - (t.stands ?? 0), TUMBLE.most - t.t));
   // (any other car rights itself within a second of settling: no countdown to flash; only the TUMBLE.most backstop)
   return t.t >= TUMBLE.most - TUMBLE.resetAfter ? Math.max(0, TUMBLE.most - t.t) : null;
 }

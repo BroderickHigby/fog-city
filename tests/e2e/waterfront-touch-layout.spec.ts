@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { paintedOver } from "./painted-over.ts";
-import { PHONE_CONTROLS, PHONE_SCREENS, fullDriveScreen, misplaced, phoneHolder, type PhoneScreen } from "./phone-screens.ts";
+import { PHONE_CONTROLS, PHONE_SCREENS, TABLET_SCREENS, fullDriveScreen, misplaced, phoneHolder, type PhoneScreen } from "./phone-screens.ts";
 
 test.use({ isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
 
@@ -580,6 +580,71 @@ test("race landmarks leave the standings, map and touch navigation clear", async
     });
     expect(overlaps, `${width} × ${height}: ${name}`).toEqual([]);
   }
+});
+
+// (Seen in the running game on a tablet held upright: "The Marina" on the street, the next street and "Pick up rider" of the small map;
+// on a phone held upright "North Beach" and the line with the next chapter lay on each other: the line waits while the name is up.)
+test("the name of a district keeps clear of the small map, the drop-off clock and the next chapter's line on phones and tablets, all of it on the screen", async ({ page }) => {
+  await page.route("**/waterfront/main.js*", route => route.fulfill({
+    contentType: "text/javascript",
+    body: `
+      import { createDistrictName } from '/waterfront/district-name/index.js';
+      import FITS from '/waterfront/district-name/fits.json?import';
+      import { STICKY_CSS } from '/waterfront/sticky/index.js';
+      document.head.append(Object.assign(document.createElement('style'), { textContent: STICKY_CSS }));
+      document.body.insertAdjacentHTML('beforeend', '<div id="sticky-layer"><button id="sticky-next" type="button">\u25b8 <b>Getaway driver</b></button></div>');
+      document.getElementById('intro').hidden = true;
+      document.getElementById('hud').hidden = false;
+      document.body.classList.add('playing');
+      const names = createDistrictName(document.getElementById('hud')), el = document.getElementById('district-name');
+      let t = 0;
+      const drive = (name, seconds) => { for (const end = t + seconds; t < end;) names.frame({ name, at: { x: 0, z: 0 }, t: t += .5, quiet: false }); };
+      /** Each name of the city in turn: what is wrong with its place, and the height (px) of its small letters. */
+      window.__names = async () => {
+        const wrong = [], wide = document.documentElement.clientWidth;
+        let small = Infinity;
+        t += 700; // (the same name shows again after ten minutes)
+        for (const [name, fit] of Object.entries(FITS)) {
+          drive('', 6);
+          drive(name, 3);
+          await document.fonts.ready;
+          const words = document.createRange(); words.selectNodeContents(el);
+          const box = words.getBoundingClientRect(), says = (what) => wrong.push(el.textContent + ' ' + what + ': ' + [box.left, box.top, box.right, box.bottom].map(Math.round));
+          if (el.hidden || !box.width) says('is not there');
+          if (box.left < 4 || box.right > wide - 4) says('leaves the screen');
+          for (const [id, what] of [['navcard', 'is on the map'], ['trip-meter', 'is on the time to the drop-off'], ['sticky-next', 'is on the next chapter']]) {
+            const part = document.getElementById(id).getBoundingClientRect();
+            if (part.width && box.left < part.right && box.right > part.left && box.top < part.bottom && box.bottom > part.top) says(what);
+          }
+          small = Math.min(small, parseFloat(el.style.fontSize) * fit.small);
+        }
+        return { count: Object.keys(FITS).length, small, wrong };
+      };
+    `,
+  }));
+  const cdp = await page.context().newCDPSession(page);
+  for (const [width, height, top, right, bottom, left] of [...PHONE_SCREENS, ...TABLET_SCREENS]) await test.step(`${width} × ${height}`, async () => {
+    await page.setViewportSize({ width, height });
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top, right, bottom, left } });
+    await page.goto("/waterfront/");
+    await page.waitForFunction(() => "__names" in window);
+    await fullDriveScreen(page);
+    await expect(page.locator("#navcard")).toBeVisible();
+    for (const drive of ["a free drive", "a rider aboard"]) await test.step(drive, async () => {
+      if (drive === "a free drive") await expect(page.locator("#sticky-next")).toBeVisible();
+      else await page.evaluate(() => {
+        const $ = (id: string) => document.getElementById(id)!;
+        $("trip-meter").hidden = false;
+        $("trip-label").parentElement!.hidden = true; // (../../waterfront/sticky/loop-hud.mjs leaves only the time)
+        $("trip-time").textContent = "5:52";
+        $("direction").textContent = "Drop-off · 1.6 mi";
+      });
+      const { count, small, wrong } = await page.evaluate(() => (window as any).__names());
+      expect(count).toBeGreaterThan(40);
+      expect(wrong).toEqual([]);
+      expect(small, "the small letters of the longest name").toBeGreaterThan(11);
+    });
+  });
 });
 
 test("free drive, the Marina reward and pickup directions stay clear of the phone HUD", async ({ page }) => {
@@ -1446,4 +1511,52 @@ test("a race finish survives reload on the mobile leaderboard", async ({ page })
   } finally {
     await board.close();
   }
+});
+
+test("the pause menu on a phone: every button is big enough for a finger, the first page fits, and More opens in sight", async ({ page }) => {
+  // The real menu in its layers, with the two rows that other parts of the game add to its first page.
+  await page.route("**/waterfront/main.js*", route => route.fulfill({
+    contentType: "text/javascript",
+    body: `
+      import { attachMenuClean } from '/waterfront/menu-clean/index.js';
+      import { attachMenuLayers } from '/waterfront/menu-layers/index.js';
+      const drive = document.getElementById('opt-drive').parentElement;
+      for (const [id, textContent] of [['menu-story', 'Story · Getaway driver'], ['progress-garage', 'Garage and shop']])
+        drive.append(Object.assign(document.createElement('button'), { id, textContent }));
+      attachMenuClean();
+      attachMenuLayers();
+      document.getElementById('intro').hidden = true;
+      document.getElementById('hud').hidden = document.getElementById('options').hidden = false;
+      document.body.classList.add('playing');
+    `,
+  }));
+  const cdp = await page.context().newCDPSession(page);
+  for (const [width, height, top, right, bottom, left] of PHONE_SCREENS) await test.step(`${width} × ${height}`, async () => {
+    await page.setViewportSize({ width, height });
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top, right, bottom, left } });
+    await page.goto("/waterfront/");
+    const menu = page.locator("#options");
+    await expect(menu.getByRole("tab", { name: "Drive" })).toBeVisible();
+    const rows = menu.locator("#menu-race, #menu-story, #where-to, #progress-garage, #fare, .mc-pause-more > summary");
+    await expect(rows.filter({ visible: true })).toHaveCount(6);
+    // (Bigger rows must not push the sixth one out of sight. A small phone in a browser with its bars up may scroll a little.)
+    const hidden = await menu.evaluate(el => el.scrollHeight - el.clientHeight);
+    if (width > height) expect(hidden, "what the first page hides").toBeLessThanOrEqual(height >= 375 ? 0 : 24);
+    // (What "More" holds must not lie out of sight, below the edge of the menu: not when it opens, and not when the menu opens again.)
+    const more = menu.locator(".mc-pause-more"), open = () => more.evaluate(el => (el as HTMLDetailsElement).open);
+    for (const opening of ["the first time", "the next time"]) await test.step(opening, async () => {
+      if (!await open()) await more.locator("summary").tap();
+      for (const row of ["#race-dax", "#walk", "#ride"]) await expect(more.locator(row)).toBeInViewport({ ratio: 1 });
+      expect(await menu.evaluate(el => el.querySelector("#ride")!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(0);
+      for (const hidden of [true, false]) await menu.evaluate((el, hide) => { (el as HTMLElement).hidden = hide; }, hidden);
+    });
+    if (await open()) await more.locator("summary").tap();
+    for (const tab of ["Drive", "Radio", "Settings"]) {
+      await menu.getByRole("tab", { name: tab }).tap();
+      const small = await menu.evaluate(el => [...el.querySelectorAll("button, select, summary, input")]
+        .filter(b => b.checkVisibility()).map(b => ({ name: b.id || b.textContent!.trim(), box: b.getBoundingClientRect() }))
+        .filter(({ box }) => box.height < 43.9 || box.width < 43.9).map(({ name, box }) => `${name} ${Math.round(box.width)} x ${Math.round(box.height)}`));
+      expect(small, `${tab}: too small for a finger`).toEqual([]);
+    }
+  });
 });

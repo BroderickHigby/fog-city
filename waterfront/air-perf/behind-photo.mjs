@@ -19,11 +19,11 @@
 /** The answer to a draw whose program is not ready. */
 export const NOT_YET = new Error('the program of this object is not ready yet (air-perf/behind-photo.mjs)');
 
-/** may(): the pace lets one more new program out (it counts it). note(): one went out without asking. */
+/** may(kind): the pace lets one more new program out (it counts it), for a draw of this kind (see draw). note(): one went out without asking. */
 export function createPhotoPrograms({ may, note = () => {}, now = () => performance.now() }) {
   const own = new Map(); // a program that no draw has used -> its own way to its uniforms
   const read = new Set(); // of those: read ahead
-  let asking = null, reading = false; // asking: what the draw that runs now is for, 'view', 'shadow' or 'aside' (for its program only)
+  let asking = null, reading = false; // asking: what the draw that runs now is for (see draw)
   let lacks = { view: new Set(), shadow: new Set() }, next = { view: new Set(), shadow: new Set() }; // what the last picture left out, and this one
   const stats = { drawn: 0, leftOut: 0, read: 0, pictures: 0 };
   const used = (program) => { program.getUniforms = own.get(program); own.delete(program); read.delete(program); stats.drawn++; };
@@ -39,13 +39,13 @@ export function createPhotoPrograms({ may, note = () => {}, now = () => performa
         if (!own.has(program)) return uniforms.call(this);
         if (!reading) {
           if (asking === null) note(); // (a picture of its own, a photograph for a far tree: that one cannot leave it out)
-          else if (!read.has(program) || !may()) { next[asking]?.add(program); throw NOT_YET; }
+          else if (!read.has(program) || !may(asking)) { next[asking]?.add(program); throw NOT_YET; }
           used(program);
         }
         return uniforms.call(this);
       };
     },
-    /** A draw of the game's own scene: 'view', 'shadow', or 'aside' for its program only. False: left out, its program is not ready. */
+    /** A draw of the game's own scene: 'view', 'shadow', or for its program only 'needed' (a start waits for it) or 'aside'. False: left out, its program is not ready. */
     draw(kind, run) {
       const was = asking;
       asking = kind;
@@ -94,5 +94,34 @@ export function createPhotoPrograms({ may, note = () => {}, now = () => performa
     get left() { return own.size; },
     /** The photo goes: each program answers for itself again. */
     end() { for (const [program, uniforms] of own) program.getUniforms = uniforms; own.clear(); read.clear(); },
+  };
+}
+
+/** So long (ms) a picture behind the start menu may draw what no picture had before. */
+export const FIRST_LOOKS_MS = 20;
+/**
+ * Behind the start menu, before the press, the page is wanted between two pictures: somebody may press. What a picture draws for the first time
+ * costs it most, because its shapes and pictures go to the chip then (60 ms in the first picture at the Ferry Building). So when that took `most`
+ * ms, the rest of what is new is left out, and the next picture goes on. off(): the photo is in front, and the page may stand still.
+ */
+export function createFirstLooks({ off, most = FIRST_LOOKS_MS, now = () => performance.now() }) {
+  const had = new WeakSet();
+  let spent = 0, leaves = false, left = false; // (leaves, left: something was left out of this picture, of the last one)
+  const isNew = (object) => !off() && !had.has(object);
+  return {
+    /** Does this picture have time for the object? */
+    may(object) { if (!isNew(object) || spent < most) return true; leaves = true; return false; },
+    /** run(): draws it, and says whether it could be drawn. */
+    draw(object, run) {
+      if (!isNew(object)) return run();
+      const from = now(), drawn = run();
+      spent += now() - from;
+      if (drawn) had.add(object);
+      return drawn;
+    },
+    /** A picture is over. */
+    picture() { left = leaves; leaves = false; spent = 0; },
+    /** Did the last picture have no time for something? */
+    get left() { return left; },
   };
 }

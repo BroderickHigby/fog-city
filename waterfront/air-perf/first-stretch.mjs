@@ -9,6 +9,7 @@
 // That time is the three seconds in which the race counts, right after the poster: the player stands and sees a still street, so
 // a frame may take a little longer than in a drive. Behind the poster it would keep him waiting for it (4 s on a second visit).
 // Only on a first visit it begins behind the poster, beside the graphics programs that this waits for in any case (until MADE_BY_MS).
+// (Not on a slow line: wayBehindPoster.)
 //   phase.way    the points of that way, one every STEP_M, or null: nobody knows it (free driving, a walk)
 //   phase.ahead  true from the moment the poster goes (on a first visit earlier) until all of it is ready, AHEAD_MS at most (main.js)
 //   phase.soon   what every drive shows for the first time in its first minute, and nobody sees yet: the flame of the boost,
@@ -29,6 +30,9 @@ export const AHEAD_MS = 7000;
 export const MADE_BY_MS = 9000;
 /** For the programs that the first 15 s after the poster show it stays up to so long after it (ms): each of them would be a stop there. */
 export const SEEN_SOON_MS = 17000;
+/** Has the way its turn behind the poster? While the start is young, and never on a slow line: there its files come after the poster
+ *  (../load-time/near-first.mjs lets), and to wait for them behind it would be nine seconds for nothing. */
+export const wayBehindPoster = ({ now, asked, slow = false }) => !slow && now < asked + MADE_BY_MS;
 /** Does the poster stay for programs that are still made? now, asked: ms of the page's life. awaited: those of the first 15 s that are left,
  *  left: all of the start's list. ahead: what stands along the way has its turn. */
 export const staysForPrograms = ({ now, asked, awaited, left, ahead = false }) => (awaited > 0 && now < asked + SEEN_SOON_MS) || ((ahead || left > 0) && now < asked + MADE_BY_MS);

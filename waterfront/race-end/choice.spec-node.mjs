@@ -72,3 +72,31 @@ test('take and close', () => {
   c.close('race:');
   assert.equal(c.up(), false);
 });
+
+test('a long stop (two minutes) holds the count where it was; pedalling again it goes on from there and starts the lit one', () => {
+  const c = createEndChoice();
+  c.open('race:3', ['next', 'again'], { autoS: END.rideS });
+  for (let i = 0; i < 60; i++) c.step(1 / 60);
+  const before = c.left();
+  for (let i = 0; i < 120 * 60; i++) assert.equal(c.step(1 / 60, { hold: true }), null);
+  assert.ok(c.up());
+  assert.equal(c.left(), before);
+  let started = null;
+  for (let i = 0; i < END.rideS * 60 && !started; i++) started = c.step(1 / 60);
+  assert.equal(started, 'next');
+});
+
+test('no key, no choice: open refuses it, and close and the count never throw (joined with other trainer work, a race end gave none)', () => {
+  const c = createEndChoice();
+  assert.equal(c.open(undefined, ['next', 'again'], { autoS: END.rideS }), false);
+  assert.equal(c.open('', ['next'], { autoS: 1 }), false);
+  assert.equal(c.up(), false);
+  assert.doesNotThrow(() => { c.close('race:'); c.close(undefined); c.step(1 / 60); c.take(); });
+  assert.ok(c.open('race:2', ['next'], { autoS: 0.05 }));
+  assert.doesNotThrow(() => c.close(undefined));
+  assert.equal(c.up(), false);
+  assert.ok(c.open('race:3', ['next'], { autoS: 0.05 }));
+  let started = null;
+  for (let i = 0; i < 10 && !started; i++) started = c.step(1 / 60);
+  assert.equal(started, 'next');
+});

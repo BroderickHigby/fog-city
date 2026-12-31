@@ -41,10 +41,8 @@ export function localIso(ms) {
   const d = new Date(ms), p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
-export function rideName(start) {
-  const h = new Date(start).getHours();
-  return 'Fog City ' + (h < 5 ? 'night' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : h < 21 ? 'evening' : 'night') + ' ride';
-}
+/** The ride's name on Strava (owner, 2026-12-30): a ride with a race in it is a race. */
+export const rideName = (ride) => (ride.race ? 'Fog City Race' : 'Fog City Ride');
 /** The Strava activity id in an upload error such as "… duplicate of <a href='/activities/123'>…</a>". */
 export function duplicateOf(error) {
   const m = /duplicate of.*?(?:activities\/|activity )(\d+)/i.exec(String(error ?? ''));
@@ -59,7 +57,7 @@ export function createStrava({ storage = localStore(), fetchImpl = (...a) => glo
   const say = (m) => { message = m; onChange(); };
 
   // ------------------------------------------------------------ recording
-  let current = storage.get(CURRENT_KEY), sinceSave = 0;
+  let current = storage.get(CURRENT_KEY), sinceSave = 0, rode = false, mine = false; // (mine: ridden in this tab)
   function finish() {
     if (!current) return null;
     const ride = flush(current);
@@ -79,16 +77,30 @@ export function createStrava({ storage = localStore(), fetchImpl = (...a) => glo
   /** One tick of riding on a real trainer. */
   function tick(sample) {
     const at = now();
+    if (!mine) {
+      if (!riding(sample)) return;
+      mine = true; current = storage.get(CURRENT_KEY); // (as another tab has left it)
+    }
     if (current && at - current.last > RIDE_GAP_S * 1000) finish();
     if (!riding(sample)) return;
     if (!current) current = newRide(at, { trainer: sample.trainer ?? '' });
     if (sample.trainer && !current.trainer) current.trainer = sample.trainer;
     addTick(current, { ...sample, at });
+    rode = true;
     if ((sinceSave += sample.dt) > 10) { sinceSave = 0; saveCurrent(); }
   }
-  function saveCurrent() { if (current) storage.set(CURRENT_KEY, current); }
-  /** Ends the ride once the legs have stopped for five minutes (called now and then, also when not driving). */
-  function checkIdle() { if (current && now() - current.last > RIDE_GAP_S * 1000) finish(); }
+  /** (only what was ridden in this tab: one that waits on its start menu has the ride as it was when it opened, and another one may go on with it) */
+  function saveCurrent() { if (current && rode) { rode = false; storage.set(CURRENT_KEY, current); } }
+  /** Ends the ride once the legs have stopped for five minutes (called now and then, also when not driving). Somebody may ride on in another
+   *  tab: that tab ends the ride then, since it alone knows the last seconds. If it was closed, this one does so a minute later. */
+  function checkIdle() {
+    const over = () => current && now() - current.last > (RIDE_GAP_S + (mine ? 0 : 60)) * 1000;
+    if (!mine || over()) {
+      const kept = storage.get(CURRENT_KEY);
+      if (!mine || (kept?.id === current.id && kept.last > current.last)) { mine = false; current = kept; }
+    }
+    if (over()) finish();
+  }
 
   // ------------------------------------------------------------ the earlier total
   /** Notes, once, what was ridden before rides were recorded one by one. */
@@ -189,7 +201,7 @@ export function createStrava({ storage = localStore(), fetchImpl = (...a) => glo
       form.append('data_type', 'tcx');
       form.append('sport_type', 'VirtualRide');
       form.append('trainer', '1');
-      form.append('name', rideName(ride.start));
+      form.append('name', rideName(ride));
       form.append('description', `Ridden in Fog City (fogcity.fun) through San Francisco${ride.trainer ? ' on ' + ride.trainer : ''}.`);
       form.append('external_id', `fogcity-${id}`);
       let up = await api('/uploads', { method: 'POST', body: form });

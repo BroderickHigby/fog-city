@@ -42,13 +42,22 @@ function planesOf(m4) {
 }
 
 /** Cells [x, y, z, r, ...] of a static mesh in world space (Float32Array), or null when it cannot be scanned. */
-function scanCells(o, cell) {
+export function scanCells(o, cell) {
   const g = o.geometry, pos = g?.attributes?.position;
   if (!pos || pos.isInterleavedBufferAttribute && !pos.getX) return null;
-  const e = o.matrixWorld.elements, seen = new Map();
+  const e = o.matrixWorld.elements, seen = new Set(), out = [];
+  // (a cell's name is one number, a text only far outside the city; most points lie in the cell of the point before them.
+  // With a text for each point the scans of a start took 0.1 s behind the loading photo)
+  let px = NaN, py = NaN, pz = NaN, pr = NaN;
   const add = (x, y, z, r) => {
-    const k = Math.floor(x / cell) + ',' + Math.floor(y / cell) + ',' + Math.floor(z / cell) + (r > cell ? ',' + Math.round(r) : '');
-    if (!seen.has(k)) seen.set(k, [(Math.floor(x / cell) + .5) * cell, (Math.floor(y / cell) + .5) * cell, (Math.floor(z / cell) + .5) * cell, Math.max(r, cell * .87)]);
+    const cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell), cr = r > cell ? Math.round(r) : 0;
+    if (cx === px && cy === py && cz === pz && cr === pr) return;
+    px = cx; py = cy; pz = cz; pr = cr;
+    const inCity = Math.abs(cx) < 8192 && Math.abs(cy) < 512 && Math.abs(cz) < 8192 && cr < 16384;
+    const k = inCity ? (((cx + 8192) * 1024 + cy + 512) * 16384 + cz + 8192) * 16384 + cr : `${cx},${cy},${cz},${cr}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push((cx + .5) * cell, (cy + .5) * cell, (cz + .5) * cell, Math.max(r, cell * .87));
   };
   if (o.isInstancedMesh) {
     if (!g.boundingSphere) g.computeBoundingSphere();
@@ -69,10 +78,7 @@ function scanCells(o, cell) {
       add(e[0] * lx + e[4] * ly + e[8] * lz + e[12], e[1] * lx + e[5] * ly + e[9] * lz + e[13], e[2] * lx + e[6] * ly + e[10] * lz + e[14], 0);
     }
   }
-  const out = new Float32Array(seen.size * 4);
-  let k = 0;
-  for (const v of seen.values()) { out.set(v, k); k += 4; }
-  return out;
+  return Float32Array.from(out);
 }
 
 const sameMatrix = (a, b) => { for (let i = 0; i < 16; i++) if (a[i] !== b[i]) return false; return true; };
@@ -181,14 +187,24 @@ export function createRaceCost({ scene, camera = null, renderer = null } = {}) {
     occ.candidates = list;
   }
   function unhide(o, st) { if (st.hidden) { if (o.layers.mask === 0) o.layers.mask = st.mask; st.hidden = false; } }
+  /** The program that draws the boxes: true when it can be used. The first picture sends it, a later one takes it when the browser has made it.
+   *  (Asked at once, the question stood until it was made, behind all that were sent before it: 2 s on a slow computer, in the picture of the press.
+   *  A browser that does not say when a program is made, Firefox, is asked one picture later.) */
   function setup(gl) {
-    const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); return x; };
-    const prog = gl.createProgram();
-    gl.attachShader(prog, sh(gl.VERTEX_SHADER, '#version 300 es\nin vec3 p; uniform mat4 m; void main() { gl_Position = m * vec4(p, 1.0); }'));
-    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, '#version 300 es\nprecision mediump float; out vec4 c; void main() { c = vec4(0.0); }'));
-    gl.linkProgram(prog);
+    if (!occ.prog) {
+      // (graphics that are lost and come back know nothing of it, nor of the answers on their way: all that is hidden shows again, and a new one)
+      gl.canvas.addEventListener('webglcontextrestored', () => { occRestore(); occ.gl = occ.prog = null; }, { once: true });
+      const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); return x; };
+      const prog = occ.prog = gl.createProgram();
+      gl.attachShader(prog, sh(gl.VERTEX_SHADER, '#version 300 es\nin vec3 p; uniform mat4 m; void main() { gl_Position = m * vec4(p, 1.0); }'));
+      gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, '#version 300 es\nprecision mediump float; out vec4 c; void main() { c = vec4(0.0); }'));
+      gl.linkProgram(prog);
+      return false;
+    }
+    const prog = occ.prog, parallel = gl.getExtension('KHR_parallel_shader_compile');
+    if (parallel && gl.getProgramParameter(prog, parallel.COMPLETION_STATUS_KHR) === false) return false;
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
-    occ.gl = gl; occ.prog = prog; occ.vao = gl.createVertexArray(); occ.buf = gl.createBuffer(); occ.loc = gl.getUniformLocation(prog, 'm'); occ.attr = gl.getAttribLocation(prog, 'p');
+    occ.gl = gl; occ.vao = gl.createVertexArray(); occ.buf = gl.createBuffer(); occ.loc = gl.getUniformLocation(prog, 'm'); occ.attr = gl.getAttribLocation(prog, 'p');
     gl.bindVertexArray(occ.vao); gl.bindBuffer(gl.ARRAY_BUFFER, occ.buf); gl.enableVertexAttribArray(occ.attr); gl.vertexAttribPointer(occ.attr, 3, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
     return true;

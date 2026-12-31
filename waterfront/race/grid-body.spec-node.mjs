@@ -181,3 +181,12 @@ test('no car goes away for a moment: a simple body stays, and moves along, until
   tiered.setTier(5); // (it was there before: at once)
   assert.ok(near.visible && !mid.visible);
 });
+
+test('the grid behind the start menu: the pack asks for no file of its own, and behind the photo, which hides the game, for all of them', (t) => {
+  const load = t.mock.method(GLTFLoader.prototype, 'loadAsync', async () => ({ scene: mesh() }));
+  const field = createFieldViews({ scene: new T.Scene() }), list = [{ key: 'race:a', entry: { model: 'utility-suv', paint: '#c42f3a', pack: true }, pose }];
+  field.prepare(list, true);
+  assert.equal(load.mock.callCount(), 0);
+  field.prepare(list);
+  assert.ok(load.mock.callCount() > 0);
+});

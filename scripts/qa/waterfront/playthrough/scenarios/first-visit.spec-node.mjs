@@ -2,12 +2,12 @@
 // The two browser tests take the machine's own Chrome where Playwright's is not installed, as on GitHub at that moment (../spec-browser.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { browserOr } from '../spec-browser.mjs';
 import { CURTAIN } from '../../../../../waterfront/menu-starts/curtain.mjs';
-import { BY_CLOCK_MS, earlyStartFaults, lateStartFaults, pictureFaults, pressStart, programFaults, sceneryApart, slowPrograms, watchStart } from './first-visit.mjs';
+import { PHOTO_S, earlyStartFaults, lateStartFaults, patientPhoto, pictureFaults, pressStart, programFaults, sceneryApart, slowPrograms, watchStart } from './first-visit.mjs';
 
 const pressed = { at: 100, button: 'Start race', covered: false, complete: false, photo: true }, good = { pressed, photo: [[1, false], [100, true], [900, false]], lifted: { after: 700, complete: true }, behind: [], counted: 950, ran: 4000 };
 
@@ -22,10 +22,18 @@ test('a start before the city is complete: the photo comes, and the race counts 
   assert.match(earlyStartFaults({ ...good, pressed: { ...pressed, covered: true } }).join(), /something lay over/);
 });
 
-test('the photo stands until the city is complete, or until the clock lets it go', () => {
-  assert.match(earlyStartFaults({ ...good, lifted: { after: 3200, complete: false } }).join(), /photo went after 3\.2 s, before the city was complete/);
-  assert.deepEqual(earlyStartFaults({ ...good, lifted: { after: BY_CLOCK_MS, complete: false } }), [], 'a slow machine: the photo goes by the clock');
-  assert.equal(BY_CLOCK_MS, CURTAIN.mostMs, 'the clock of the game');
+test('the photo stands until the city is complete, on a slow machine too', () => {
+  // (the second one: GitHub's machine, 2026-12-30, by the clock of the game. Two visits that raced through two unfinished cities were compared)
+  for (const after of [3200, 140821]) assert.match(earlyStartFaults({ ...good, lifted: { after, complete: false } }).join(), new RegExp(`photo went after ${(after / 1000).toFixed(1)} s, before the city was complete`));
+  assert.deepEqual(earlyStartFaults({ ...good, lifted: { after: 140821, complete: true } }), []);
+  const { get } = URLSearchParams.prototype;
+  try {
+    patientPhoto(PHOTO_S);
+    const params = new URLSearchParams('quality=high');
+    assert.deepEqual([params.get('photoLimit'), params.get('quality'), params.get('perf'), [...params.keys()]], [String(PHOTO_S), 'high', null, ['quality']], 'the game is told, and its address stays the plain one');
+  } finally { URLSearchParams.prototype.get = get; }
+  assert.ok(PHOTO_S * 1000 > CURTAIN.lastMs, 'longer than the clock of the game');
+  assert.match(readFileSync(new URL('../../../../../waterfront/main.js', import.meta.url), 'utf8'), /photoLimit = 1000 \* params\.get\('photoLimit'\)/, 'the game knows this word');
 });
 
 test('a start in a complete city: no photo comes, and none stands before a race that counts', () => {
@@ -48,6 +56,7 @@ test('a countdown that looks different is a fault, and so is one without a pictu
   assert.deepEqual([pictureFaults(0), pictureFaults(1.4)], [[], []]);
   assert.match(pictureFaults(41.8).join(), /41\.8 percent.*not drawn/);
   for (const none of [null, undefined, 'not compared']) assert.equal(pictureFaults(none).length, 1);
+  assert.match(pictureFaults(null, 'this visit').join(), /picture of the countdown is missing \(this visit\)/);
 });
 
 const PAGE = `data:text/html,${encodeURIComponent(`<!doctype html><body><div id="intro" class="choosing"><button id="early-race">Start race</button></div>
@@ -68,7 +77,7 @@ test('its eyes in a browser: the press, the photo, the count behind it, and a pr
       window.__airPerf = { info: () => { throw new ReferenceError('a part of the game is not made yet'); } }; says.push(window.__complete());
       window.__airPerf = { info: () => ({ ready: city }) };
       document.getElementById('early-race').addEventListener('keydown', (e) => { if (e.key === 'Enter') root.add('loading-photo'); });
-      document.body.classList.add('city-shown'); await turn(); // (the menu's first picture)
+      document.body.classList.add('city-ready'); await turn(); // (the game's first picture)
       document.getElementById('race-clock').textContent = '0:00.0 · 3.0 mi'; await turn();
       const quiet = structuredClone(window.__start);
       count.textContent = '3'; count.hidden = false; await turn(); // (the fault: it counts behind the photo)
@@ -94,7 +103,10 @@ test('its eyes in a browser: the press, the photo, the count behind it, and a pr
         for (const [type, text] of [[gl.VERTEX_SHADER, 'void main(){gl_Position=vec4(0.);}'], [gl.FRAGMENT_SHADER, 'void main(){gl_FragColor=vec4(1.);}']]) { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(p, s); }
         if (send) gl.linkProgram(p);
         return p;
-      }, done = (p) => gl.getProgramParameter(p, ext.COMPLETION_STATUS_KHR), sent = make(true), never = make(false), first = done(sent), wrong = done(never);
+      }, done = (p) => gl.getProgramParameter(p, ext.COMPLETION_STATUS_KHR), at = performance.now();
+      performance.now = () => at; // (the page's clock stands still from the send to the question: a busy machine can take longer for that than a program does)
+      const sent = make(true), first = done(sent), never = make(false), wrong = done(never);
+      delete performance.now;
       await new Promise((r) => setTimeout(r, 80));
       const later = done(sent);
       gl.getProgramParameter(sent, gl.ACTIVE_UNIFORMS); gl.useProgram(sent); gl.drawArrays(gl.TRIANGLES, 0, 3);

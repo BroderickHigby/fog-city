@@ -9,6 +9,7 @@ import { createSettingsSync } from './sync.mjs';
 import { holding } from '../key-names.mjs';
 import { buttonCap } from '../control-hints/button-cap.js';
 import { nameKeeper } from '../menu-clean/name.mjs';
+import { whenAsked } from '../menu-starts/asked.mjs';
 
 const CSS = `
 #options.ml { top: 64px; left: 50%; right: auto; transform: translateX(-50%); width: min(760px, calc(100vw - 24px));
@@ -93,6 +94,16 @@ const CSS = `
   #options.ml .mc-pause-name .opt-note:empty { display: none; }
   #options.ml > section.ml-settings label.opt-field { gap: 2px; }
 }
+/* (a finger needs 44 px: on a touch screen the rows keep their size, and held sideways the Drive tab's rows stand in two columns, so that they all still fit) */
+@media (max-height: 520px) and (pointer: coarse) {
+  #options.ml { gap: 6px 12px; padding-top: 8px; padding-bottom: 8px; }
+  #options.ml button, #options.ml select, #options.ml .mc-pause-name input { min-height: 44px; }
+}
+@media (max-height: 520px) and (min-width: 541px) and (pointer: coarse) {
+  #options.ml { grid-template-columns: 1fr 1fr; }
+  #options.ml > section:has(> #opt-drive) { display: contents; }
+  #options.ml > .mc-pause-more[open] { grid-column: 1 / -1; }
+}
 `;
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -157,6 +168,11 @@ export function attachMenuLayers({ $ = (id) => document.getElementById(id), trai
   const rideWays = el('div', { className: 'ml-quit-ways', hidden: true }, rideConnect, rideFile, rideUpload);
   const quitBox = el('section', { className: 'ml-quit opt-group', hidden: true, ariaLabel: 'Quit' }, quitTitle, quitLine, rideWays, go, stay, note);
   options.prepend(head, bumpers, tabs, quitBox);
+  // (a part that opened below the menu's edge, "More" on a small phone, showed nothing but its minus sign: it comes into view)
+  const under = (part) => part.getBoundingClientRect().bottom - options.getBoundingClientRect().bottom + 8;
+  options.addEventListener('toggle', ({ target: part }) => {
+    if (part.open && under(part) > 0) options.scrollTop += Math.min(under(part), part.getBoundingClientRect().top - options.getBoundingClientRect().top - 8);
+  }, true);
 
   // ------------------------------------------------------------ which part is in which tab
   const partOf = (n) => ({ id: n.id, labelledBy: n.getAttribute('aria-labelledby') ?? '', classes: [...n.classList] });
@@ -357,7 +373,13 @@ export function attachMenuLayers({ $ = (id) => document.getElementById(id), trai
     if (!open) { if (confirming) openQuit(false); return; }
     takeName(); mark(); show('drive'); device = null; names();
     // (after menu-clean's own fold on this open, which watches the same attribute)
-    setTimeout(() => { if (!options.hidden) { arrangeDrive(); mark(); dressSettings(); show(tab); } }, 0);
+    setTimeout(() => {
+      if (options.hidden) return;
+      arrangeDrive(); mark(); dressSettings(); show(tab);
+      // (a "More" that was left open and lies below the edge now would only close at the next tap)
+      const more = options.querySelector('.mc-pause-more');
+      if (more && under(more) > 0) more.open = false;
+    }, 0);
     // (what the player holds can change while the menu is up: a look twice a second, only while it is open)
     ticker = setInterval(names, 500);
   }
@@ -368,8 +390,10 @@ export function attachMenuLayers({ $ = (id) => document.getElementById(id), trai
 
   // ------------------------------------------------------------ the settings, online
   const sync = createSettingsSync({ client: board, storage: (() => { try { return localStorage; } catch { return null; } })() });
-  board?.signIn?.().then(() => sync.start()).catch(() => {});
-  setInterval(() => { if (!document.hidden) sync.poll().catch(() => {}); }, 5000);
+  whenAsked(() => { // (the first page may have begun the game: no server hears of somebody who only looks)
+    board?.signIn?.().then(() => sync.start()).catch(() => {});
+    setInterval(() => { if (!document.hidden) sync.poll().catch(() => {}); }, 5000);
+  });
   try {
     const keeper = nameKeeper();
     keeper.useClient?.(board);

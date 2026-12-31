@@ -5,6 +5,7 @@ import {trimJunctionCurbs} from '../embarcadero/curbs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {registerHooks} from 'node:module';
 import {prepareWorld} from '../world.mjs';
 import {CURB_BASE_LIFT,makeCurbs} from '../curbs.mjs';
 import {pointInPolygon} from '../south-waterfront/plan.mjs';
@@ -15,7 +16,7 @@ import {propsFromStreetDetail,propsNear} from '../../src/sim/props.ts';
 import {boxDistance} from '../../src/sim/dodge.ts';
 import {CAR,makeCar} from '../../src/sim/car.ts';
 import {meshGroundHeight} from '../../src/sim/world.ts';
-import {createCrowd,stepCrowd,crowdDigest,noticeHorn,localHail,resetPassenger,visiblePeople,PROFILE} from './crowd.mjs';
+import {createCrowd,stepCrowd,crowdDigest,noticeHorn,localHail,resetPassenger,visiblePeople,fallFloor,PROFILE} from './crowd.mjs';
 import {BOARD,ALIGHT} from '../boarding/script.mjs';
 import {doorMove} from '../boarding/door-move.mjs';
 
@@ -23,7 +24,7 @@ import {doorMove} from '../boarding/door-move.mjs';
 const MOVE=doorMove({hinge:[.945,.27,.34],openAngle:1.1868,length:.857,beltY:1.06,thickness:.21},[.43,.483,.72]);
 import {curbsideDoorPoint} from '../passenger-door.mjs';
 import {BIKE_LANE} from '../street-repairs/sites.mjs';
-import {framePoint,frameProject,makeSurface,solidAt,STRIP_BAND} from './places.mjs';
+import {framePoint,frameProject,makeSurface,solidAt,STRIP_BAND,ROAD_TOP} from './places.mjs';
 
 const read=f=>fs.readFileSync(new URL('../../public/tiles/sf/'+f,import.meta.url));
 const json=f=>JSON.parse(read(f));
@@ -195,7 +196,8 @@ test('the new districts keep people clear of walls and water while they walk',()
   }
 });
 
-test('a cab driven along the sidewalk: people get out of its way on their feet and are never touched',()=>{
+/** A cab along the Ferry Building's sidewalk for nine seconds, `aside` metres off its line. */
+function sidewalkDrive(speed=9,aside=0){
   const state=createCrowd(route,world,curbs);
   const track=state.tracks.find(t=>t.area==='ferry'&&t.kind==='strip');
   // Clear the path a little so the test is about the cab, then aim it down the strip at people.
@@ -205,19 +207,32 @@ test('a cab driven along the sidewalk: people get out of its way on their feet a
   let s0=450;
   while(state.people.some(w=>{const q=framePoint(track.frame,s0,1.2,{});return Math.hypot(w.x-q.x,w.z-q.z)<18;}))s0-=2;
   const p=framePoint(track.frame,s0,1.2,{});
-  let car=makeCar(p.x,p.z,Math.atan2(p.tx,-p.tz),meshGroundHeight(world,p.x,p.z));car={...car,speed:9};
+  let car=makeCar(p.x,p.z,Math.atan2(p.tx,-p.tz),meshGroundHeight(world,p.x,p.z));car={...car,speed};
   const lane=route.street(s0).width/2+1.2;
   let minClear=Infinity;
   for(let t=0;t<60*9;t++){
-    const pos=route.nearest(car.x,car.z),input=tourInput(route,car,pos,null,9,lane);
+    const pos=route.nearest(car.x,car.z),input=tourInput(route,car,pos,null,9,lane+aside);
     car=advanceCab(world,car,input);
     stepCrowd(state,car,null);
     for(const w of state.people)if(Math.abs(w.x-car.x)<6&&Math.abs(w.z-car.z)<6)minClear=Math.min(minClear,clearOf(car,w));
   }
+  return {state,ahead,minClear};
+}
+
+test('a cab driven along the sidewalk: people get out of its way on their feet and are never touched',()=>{
+  const {state,ahead,minClear}=sidewalkDrive();
   assert(state.stats.dodges>=ahead.length-1,'people dodged: '+state.stats.dodges);
   assert(minClear>0,'nobody inside the cab (closest '+minClear.toFixed(2)+' m)');
   assert(state.stats.overrides===0,'the dodge, not the last-resort shove, does the work: '+state.stats.overrides);
   for(const w of state.people)if(!w.dodge)assert(!solidAt(world,w.x,w.z,.2),`person ${w.id} dodged into a building or the bay`);
+});
+
+test('nobody who runs clear of a cab turns back across its path, on whatever line it comes',()=>{
+  for(const [speed,aside] of [[9,.04],[9.02,-.02],[9.1,-.04],[9.3,.08],[9.5,-.12],[9.7,.12],[9.9,0],[10,.16]]){
+    const {state,minClear}=sidewalkDrive(speed,aside);
+    assert.equal(state.stats.overrides,0,`${speed} m/s, ${aside} m aside: shoved out of the way ${state.stats.overrides} times`);
+    assert(minClear>.75,`${speed} m/s, ${aside} m aside: ${minClear.toFixed(2)} m from the cab`);
+  }
 });
 
 /** A walker 2.5 m before the longest crossing on any strip: a real junction mouth (Beach St at Fisherman's Wharf). */
@@ -560,4 +575,17 @@ test('Ferry Plaza sellers work behind their tables and trade gestures with the s
       assert.ok(Math.sin(vendor.heading)*(buyer.x-vendor.x)-Math.cos(vendor.heading)*(buyer.z-vendor.z)>1.7);
     }
   }
+});
+
+test('who is knocked over on a street lies on its asphalt: the road graph reaches the people through the steps in which they are made (#835)',async()=>{
+  // (index.js brings the people's view with it, whose models are addresses in the build)
+  registerHooks({load:(url,context,next)=>/\.(glb|webp|png|jpg)(\?|$)/.test(url)?{format:'module',shortCircuit:true,source:'export default '+JSON.stringify(url)}:next(url,context)});
+  const {promenadeCrowdSteps}=await import('./index.js'),{runSteps}=await import('../air-perf/steps.mjs'),{createDrivingSurface}=await import('../landscape/driving-surface.mjs');
+  const {onRoad}=createDrivingSurface(roads,{grass:[]}),state=runSteps(promenadeCrowdSteps({route,world,curbs,onRoad}));
+  const {x,z}=spawnCab(world,route,300);
+  assert.ok(onRoad(x,z),'the middle of the drive is a street');
+  assert.equal(fallFloor(state,x,z),state.surface(x,z,ROAD_TOP));
+  assert.ok(ROAD_TOP>0&&fallFloor(state,x,z)>=state.surface(x,z,0));
+  // (and the game hands it over)
+  assert.match(fs.readFileSync(new URL('../main.js',import.meta.url),'utf8'),/const crowdParts = \{[^}]*?onRoad: surface\.onRoad,/s);
 });

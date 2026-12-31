@@ -76,6 +76,80 @@ test('a ride being recorded survives a reload, and one left over from yesterday 
   assert.equal(c.view().rides.length, 1);
 });
 
+test('a tab in which nobody rode leaves the ride of another tab as it is', () => {
+  const clock = { t: T0 }, storage = memoryStore(), saved = () => storage.get(CURRENT_KEY).meters;
+  const first = createStrava({ storage, now: () => clock.t });
+  pedal(clock, first.tick, 60);
+  first.saveCurrent();
+  const waits = createStrava({ storage, now: () => clock.t }), then = saved();
+  pedal(clock, first.tick, 60);
+  first.saveCurrent();
+  const now = saved();
+  assert.ok(now > then);
+  waits.saveCurrent();
+  assert.equal(saved(), now, 'the tab that only waited has an older one');
+  pedal(clock, waits.tick, 5);
+  waits.saveCurrent();
+  assert.notEqual(saved(), now, 'who rides there goes on with it');
+});
+
+test('a tab that only waits does not end a ride that goes on in another one', () => {
+  const clock = { t: T0 }, storage = memoryStore();
+  const first = createStrava({ storage, now: () => clock.t });
+  pedal(clock, first.tick, 60);
+  first.saveCurrent();
+  const waits = createStrava({ storage, now: () => clock.t });
+  pedal(clock, first.tick, RIDE_GAP_S + 60);
+  first.saveCurrent();
+  waits.checkIdle();
+  const { id, meters } = storage.get(CURRENT_KEY) ?? assert.fail('the ride was ended by the tab that waits');
+  clock.t += (RIDE_GAP_S + 61) * 1000; // (the other tab was closed: nobody else ends it)
+  waits.checkIdle();
+  assert.equal(storage.get(CURRENT_KEY) ?? null, null);
+  assert.equal(storage.get(rideKey(id)).meters, meters, 'the whole ride is kept, not the minute that this tab knew');
+});
+
+test('the tab that was ridden in ends its ride, with its last seconds, before one that only looks on', () => {
+  const clock = { t: T0 }, storage = memoryStore();
+  const looksOn = createStrava({ storage, now: () => clock.t }), ridden = createStrava({ storage, now: () => clock.t });
+  pedal(clock, ridden.tick, 68);              // (the store has its first 60 seconds)
+  clock.t += (RIDE_GAP_S - 1) * 1000;
+  looksOn.checkIdle();
+  const { id } = storage.get(CURRENT_KEY) ?? assert.fail('ended by the tab that looks on, without its last seconds');
+  clock.t += 15_000;
+  ridden.checkIdle();
+  assert.equal(elapsedSeconds(storage.get(rideKey(id))), 68);
+});
+
+test('a ride that goes on in another tab is not ended by the one that it began in', () => {
+  const clock = { t: T0 }, storage = memoryStore();
+  const began = createStrava({ storage, now: () => clock.t });
+  pedal(clock, began.tick, 60);
+  began.saveCurrent();
+  const goesOn = createStrava({ storage, now: () => clock.t });
+  pedal(clock, goesOn.tick, RIDE_GAP_S + 60);
+  goesOn.saveCurrent();
+  began.checkIdle();
+  const { id, meters } = storage.get(CURRENT_KEY) ?? assert.fail('the ride was ended with its first minute');
+  clock.t += (RIDE_GAP_S + 1) * 1000;
+  goesOn.checkIdle(); began.checkIdle();
+  assert.equal(storage.get(rideKey(id)).meters, meters);
+});
+
+test('the first pedal stroke in a tab goes on with the ride as it is now, not as it was when the tab was opened', () => {
+  const clock = { t: T0 }, storage = memoryStore();
+  const first = createStrava({ storage, now: () => clock.t });
+  pedal(clock, first.tick, 60);
+  first.saveCurrent();
+  const second = createStrava({ storage, now: () => clock.t });
+  pedal(clock, first.tick, RIDE_GAP_S + 60);
+  first.saveCurrent();
+  second.tick({ watts: 0, speed: 0, dt: 1 / 60 });
+  pedal(clock, second.tick, 60);
+  assert.equal(second.current().seconds, RIDE_GAP_S + 180);
+  assert.deepEqual(second.view().rides, [], 'nothing was ended on the way');
+});
+
 /** A fake Fog City Worker in front of a fake Strava. */
 function fakeWorker({ uploadError = null, tokenFails = false } = {}) {
   const calls = [];
@@ -127,6 +201,17 @@ test('connecting: the code comes back with the state it went out with and become
   assert.match(g.view().message, /Upload your activities/);
   assert.ok(st);
 });
+test('a ride with a race in it is called a race on Strava', async () => {
+  const { s, w, clock } = await connected();
+  pedal(clock, s.tick, 60);
+  pedal(clock, (x) => s.tick({ ...x, race: true }), 30);
+  pedal(clock, s.tick, 60);
+  s.finish();
+  await new Promise((r) => setTimeout(r, 0));
+  await s.sendWaiting();
+  assert.equal(w.calls.find((c) => c.path === '/api/uploads').init.body.get('name'), 'Fog City Race');
+});
+
 test('a finished ride is uploaded as a virtual ride and marked with its Strava activity', async () => {
   const { s, w, clock } = await connected();
   pedal(clock, s.tick, 120);
@@ -138,6 +223,7 @@ test('a finished ride is uploaded as a virtual ride and marked with its Strava a
   const form = up.init.body;
   assert.equal(form.get('data_type'), 'tcx');
   assert.equal(form.get('sport_type'), 'VirtualRide');
+  assert.equal(form.get('name'), 'Fog City Ride');
   assert.equal(form.get('trainer'), '1');
   assert.match(form.get('external_id'), /^fogcity-/);
   assert.match(await form.get('file').text(), /<ns3:Watts>200<\/ns3:Watts>/);

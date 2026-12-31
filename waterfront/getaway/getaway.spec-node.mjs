@@ -9,6 +9,7 @@ import { createFilm } from '../../scripts/qa/waterfront/street-lab/film.mjs';
 import { doubled, playMission } from '../../scripts/qa/waterfront/street-lab/mission.mjs';
 import { LIMITS, MISSIONS } from '../missions/table.mjs';
 import { GAME, SPIKES, clock, overStrip, settle, shout } from './rules.mjs';
+import { start } from './mission.js';
 import { createTrack } from '../missions/chase/track.mjs';
 import { drive, lift, loose, makeHunter, writeState } from '../missions/chase/hunter.mjs';
 import { createPack } from '../missions/chase/pack.mjs';
@@ -69,6 +70,35 @@ test('who steers into them gets away with money; the first is beside the player 
   const wide = seen.reduce((a, b) => (b.part > a.part ? b : a)), often = seen.filter((q) => q.part > 0.12).length / seen.length;
   assert.ok(wide.part < 0.3, `a black car takes ${(wide.part * 100).toFixed(0)} % of the picture: ${wide.name}`);
   assert.ok(often < 0.025, `in ${(often * 100).toFixed(1)} % of the time they take more than an eighth of the picture`);
+});
+
+test('a win is never for nothing: the ram that puts the last of them out leaves the money where it is', () => {
+  // (seen once in 24 chases of the lab: with a few dollars left the player was rammed, and that blow put the last of the four out. It
+  // said "You lost them!" and paid $0. Here with a hunt that does what it is told)
+  const ends = (rams, last) => {
+    const none = () => {}, list = Array.from({ length: GAME.cars }, (_, n) => ({ n, on: n === 0 })), log = [];
+    let tell = none, now = none, out = null;
+    const run = start({
+      env: { rand: () => 0.5, ground: () => 0, shot: none, cast: { rider: none, people: none }, actors: { confetti: { burst: none } } },
+      chase(o) { tell = o.tell; return { pack: { list, cars: () => [], held: () => false, caught: () => 0 }, step: () => now(), draw: none }; },
+      signs: none, say: none, bar: none, flash: (text) => log.push(text), live: (text) => log.push(text),
+      finish: (r) => { out = { won: true, ...r }; }, fail: (r) => { out = { won: false, ...r }; },
+    }, { rolling: true });
+    let t = 0;
+    // (as in the game: the traffic's update moves the hunters and tells what they did, and only then comes the mission's own step)
+    const frame = (events, how = null) => { for (const event of events) tell(event); now = () => how; run.step(1 / 60, { t: (t += 1), car: { x: 0, y: 0, z: 0, heading: 0, speed: 20 } }); };
+    frame([]);
+    for (let n = 0; n < rams; n++) frame([{ type: 'ram' }]);
+    const left = log.at(-1);
+    list[0].on = !last;
+    frame([{ type: 'ram' }, ...(last ? [{ type: 'knock', gone: true }, { type: 'out', how: 'knock' }] : [])], last ? 'free' : null);
+    return { left, ...out };
+  };
+  const most = Math.floor(GAME.bag / GAME.ram), left = GAME.bag - most * GAME.ram;
+  assert.ok(left > 0 && left < GAME.ram, 'the next ram takes the last of it: $' + left);
+  assert.deepEqual([ends(most, true)].map((r) => [r.left, r.won, r.title, r.cash]), [['$' + left, true, 'You lost them!', left]]);
+  assert.deepEqual([ends(most, false)].map((r) => [r.left, r.won, r.title]), [['$' + left, false, 'They got it back!']], 'with one of them still on the road the last of the money is theirs');
+  assert.deepEqual([ends(3, true)].map((r) => [r.won, r.cash]), [[true, GAME.bag - 4 * GAME.ram]], 'a last ram that leaves something costs what it costs');
 });
 
 test('who does nothing about them loses the bag after a while; who stands still loses it soon', async () => {

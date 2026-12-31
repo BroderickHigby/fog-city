@@ -15,10 +15,12 @@ import { circleBlockedBand, meshGroundHeight } from '../src/sim/world.ts';
 import { advanceCab, tourInput, DT } from './journey.mjs';
 import { CAR_FREE_EDGES } from './car-free.mjs';
 import { drivingRule } from './intersections.mjs';
+import { runSteps } from './air-perf/steps.mjs';
 import { makeRoute } from './route.mjs';
 
 const spacing = [64, 305, 703.27, 1237.65, 1697.65, 2307.65, 3057.65, 3807.65, 4777.65, 5277.65, 5777.65];
 const neutral = { throttle: 0, steer: 0, brake: 0, actions: 0 };
+const braking = { throttle: 0, steer: 0, brake: 1, actions: 0 };
 /** A car on its roof scrapes to a stop; it goes, for another to come, once the player is this far off, m. */
 const scraping = { throttle: 0, steer: 0, brake: 0.55, actions: 0 }, WRECK_LEAVES_M = 170;
 // The two directions of a divided road may use separate edges. Walk the legal
@@ -646,10 +648,13 @@ export function bodyOverlap(a, ma, b, mb, slim = 0.96) {
 const hash = (n) => { let h = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); return (h ^ (h >>> 16)) >>> 0; };
 
 /** `ambientCars`: how many cars to keep round the player (off the tour and out of a race). Each one drawn costs the graphics chip: a phone keeps the default. */
-export function createTraffic(world, route, roads, intersections, { ambientCars = AMBIENT_CARS } = {}) {
-  const vehicles = [],
-    plans = [...sideRoutes(route, roads), ...waterfrontRoutes(route, roads), ...neighborhoodRoutes(roads)];
+export const createTraffic = (...args) => runSteps(trafficSteps(...args));
+/** The same in steps, for a start that rests between them (air-perf/steps.mjs): the routes, the streets' exits, each car. */
+export function* trafficSteps(world, route, roads, intersections, { ambientCars = AMBIENT_CARS } = {}) {
+  const vehicles = [], plans = [];
+  for (const routes of [() => sideRoutes(route, roads), () => waterfrontRoutes(route, roads), () => neighborhoodRoutes(roads)]) { plans.push(...routes()); yield; }
   const streets = streetExits(roads), { exits, byId, nodes, far } = streets;
+  yield;
   // Streets a car could not get along (something stands in the road there: learned when a car is stuck with
   // nothing ahead of it), and with them every exit that leads nowhere. No car is sent that way again.
   // The car-free streets count as such from the start (car-free.mjs): cars still cross them where an open street does.
@@ -726,9 +731,10 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
     const { route: next, added } = streetsAhead(edge, forward ? edge.points : edge.points.slice().reverse(), forward ? edge.a : edge.b, forward ? edge.b : edge.a, v.home);
     return added > 40 ? next : null;
   }
-  function reset() {
+  const reset = () => runSteps(refill());
+  function* refill() {
     vehicles.length = 0;
-    plans.forEach(({ path, s, kind = 'side street', cruise: limit }, i) => {
+    for (const [i, { path, s, kind = 'side street', cruise: limit }] of plans.entries()) {
       const cruise = limit ?? 8.5 + (i % 4);
       const state = startPose(path, s, i === 0 ? 5 : cruise);
       vehicles.push({
@@ -759,7 +765,8 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
         rules: rulesFor(path),
         ruleState: {},
       });
-    });
+      yield;
+    }
   }
   const offMap = (v) => Math.abs(v.state.x) > 5e4 || Math.abs(v.state.z) > 5e4;
   function nearby(player) {
@@ -1052,7 +1059,8 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
         const fraction = Math.max(0, Math.min(1, (65 - (end - pos.s)) / 38));
         lane += (curbLane - lane) * fraction;
       }
-      let inputs = v.hitTime ? neutral : tourInput(v.path, c, pos, target, cruise, lane);
+      // (A car that was hit rolls on. But somebody crosses right before it: its driver has a foot on the brake already, and keeps it there.)
+      let inputs = v.hitTime ? (cruise < v.cruise && c.speed > cruise ? braking : neutral) : tourInput(v.path, c, pos, target, cruise, lane);
       const yieldTo = (other) => inFront(c, other.x, other.z);
       // What the car is waiting for, if anything (a car with no reason to stand is stuck).
       let wait = cruise < 0.5 ? 'people' : target?.kind && target.s - pos.s < 12 ? target.kind : null;
@@ -1185,6 +1193,6 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   function putBack(pairs) {
     for (const [v, c] of pairs) if (!v.taken) { if (seenAt(c)) leave(v); else v.state = c; }
   }
-  reset();
+  yield* refill();
   return { vehicles, reset, nearby, overhead, update, lend, giveBack, scene, streets, wayAt, seenAt, putBack, close, open };
 }

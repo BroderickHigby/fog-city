@@ -47,15 +47,16 @@ import { createGoalColumn } from './guide.js';
 import { createNavigator, progressOn } from './waypoint.mjs';
 import { goalDirection, turnArrow } from '../goal-arrow.mjs';
 import { distanceText } from '../units.mjs';
-import { cardAllowed, createGone, fareLeads, jumpTarget, offersAt } from './travel.mjs';
+import { cardAllowed, createGone, createPutAway, fareLeads, jumpTarget, offersAt } from './travel.mjs';
 import { nameOf, withName } from '../key-names.mjs';
 import { createHop, HOP_CSS } from './hop.js';
-import { cardPadAction } from './pad.mjs';
+import { cardPadAction, meantForMarker } from './pad.mjs';
 import { holdToStop, stopKey } from '../loops/hold-stop.js';
 import { cardPad } from '../pad-buttons.mjs';
 import { whyEnded } from './brief.mjs';
 import { pointInPolygon } from '../../src/sim/world.ts';
 import { ONLINE_INK, onlineDrivers, edgeHold, farLabel } from '../multiplayer/online-store.mjs';
+import { whenThrough } from '../menu-starts/asked.mjs';
 
 const MAP_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3zM9 4v13M15 7v13"/></svg>';
 /** A point on the map lands on a street no farther than this [m]: any click in the city finds one, a park or a beach too. */
@@ -141,11 +142,11 @@ body.pg-live:not(.pg-shoot) #album-photo-btn{display:none!important}
 body.pg-live #pg-arrow{top:max(16px,var(--pad-top,0px))}
 @media (pointer:coarse) and (max-width:460px) and (orientation:portrait){body.pg-live #pg-arrow{top:calc(var(--pad-top,10px) + 134px)}}
 /* The next turn of the directions to a famous place (issue 716): under the arrow's label, the corner's sign and the words. */
-#pg-turn{position:absolute;left:50%;top:238px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:min(560px,calc(100vw - 32px));padding:8px 18px 8px 12px;border-radius:14px;background:rgba(22,16,36,.9);border:2px solid #a56bff;color:#fff;font:700 19px/1.2 system-ui;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+#pg-turn{position:absolute;left:50%;top:238px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:max-content;max-width:min(560px,calc(100vw - 32px));padding:8px 18px 8px 12px;border-radius:14px;background:rgba(22,16,36,.9);border:2px solid #a56bff;color:#fff;font:700 19px/1.2 system-ui;box-shadow:0 6px 18px rgba(0,0,0,.45)}
 #pg-turn[hidden]{display:none}
 #pg-turn i{flex:none;font:900 34px/1 system-ui;font-style:normal;color:#cbb0ff;width:36px;text-align:center}
 #pg-turn small{display:block;font:600 13px/1.2 system-ui;color:#cbb0ff;margin-top:2px}
-@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#pg-turn{top:110px;font-size:15px;padding:5px 12px 5px 8px}#pg-turn i{font-size:24px;width:26px}}
+@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#pg-turn{top:110px;max-width:50vw;font-size:15px;padding:5px 12px 5px 8px}#pg-turn i{font-size:24px;width:26px}}
 @media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#pg-turn{top:calc(var(--pad-top,10px) + 262px);font-size:15px}}
 #pg-count{position:absolute;left:50%;top:34%;transform:translate(-50%,-50%);font:900 120px/1 system-ui;color:#f7c774;text-shadow:0 6px 24px rgba(0,0,0,.6)}
 /* (and what to do in this run, for the three seconds that the player waits) */
@@ -251,9 +252,10 @@ export function attachPlayground(ctx) {
 
   // ------------------------------------------------------------ the state
   // phase: 'free' (markers out), 'intro' (a marker offers its challenge), 'count' (3, 2, 1), 'run', 'result'
-  let phase = 'free', current = null, run = null, runT = 0, countLeft = 0, dismissed = null, lastResult = null, snapAsked = null, lastFrame = performance.now();
+  let phase = 'free', current = null, run = null, runT = 0, countLeft = 0, lastResult = null, snapAsked = null, lastFrame = performance.now();
   let gone = null; // (has the player driven away from the run? travel.mjs)
   let cameTo = null; // (the challenge that the player's own point stood at when they reached it, until they have left its marker)
+  const aside = createPutAway(list, RULES.rearm); // (the one that offers nothing for now)
   const read = { s: 0, x: 0, z: 0 }; // (how long the result has stood, and where the player was then)
   let part = null; // (the running kind's own drawing, kinds/views.js: there from the countdown to the result)
   const dropPart = () => { try { part?.dispose(); } catch (error) { console.warn('playground view part', error); } part = null; };
@@ -349,9 +351,9 @@ export function attachPlayground(ctx) {
     run = null;
   }
   /** The result, or an offer, is put away: that marker offers nothing until the player has left it. */
-  function finishResult() { clearCard(); phase = 'free'; dismissed = current?.id ?? null; current = null; }
+  function finishResult() { clearCard(); phase = 'free'; aside.put(current?.id); current = null; }
   /** The run ends at once and costs nothing (issue 491): the player stopped it, drove away, or began something else. */
-  function quit() { if (phase === 'run' || phase === 'count') { dismissed = current.id; drop(); } }
+  function quit() { if (phase === 'run' || phase === 'count') { aside.put(current.id); drop(); } }
   /** What is on ends with no card. */
   function drop() {
     if (phase === 'run' || phase === 'count') emit({ type: 'fail', id: current.id, kind: current.kind, reason: 'left' });
@@ -447,19 +449,13 @@ export function attachPlayground(ctx) {
     ahead = at && { x: at.x, z: at.z };
     act.city?.expect?.(ahead);
   }
-  /** The nearest challenge whose marker a player at `at` has not left, or null. */
-  function challengeBy(at) {
-    let best = null, bd = RULES.rearm;
-    for (const c of list) { const d = Math.hypot(c.start.x - at.x, c.start.z - at.z); if (d < bd) { bd = d; best = c; } }
-    return best;
-  }
   /** Jump there: the car is put on the street at the waypoint. Returns true when it goes. */
   function jumpToWaypoint() {
     if (!waypoint) { toast('Pick a place first'); return false; }
     if (hop.on) return false;
     const c = waypoint.id ? thingOf(waypoint.id) : null, at = jumpTarget(waypoint, c), { name } = waypoint;
     // (the challenge that was chosen offers itself; one that only starts beside the place waits until the player comes by)
-    if (!goTo(at, name, letGo(), null, () => { dismissed = c ? null : challengeBy(playerPos(get()) ?? at)?.id ?? null; })) return false;
+    if (!goTo(at, name, letGo(), null, () => { if (c) aside.put(null); else aside.landed(playerPos(get()) ?? at); })) return false;
     if (!c) clearWaypoint();
     emit({ type: 'jump', id: c?.id ?? null, x: at.x, z: at.z });
     return true;
@@ -509,7 +505,7 @@ export function attachPlayground(ctx) {
     else if ((offSince += dt) > 1.2) plot();
     guide.update(dt, camera.position, shown);
     const left = Math.hypot(waypoint.x - me.x, waypoint.z - me.z);
-    if (!g.autopilot && !hop.on && left < (waypoint.id ? RULES.markerReach : 16)) { cameTo = waypoint.id; clearWaypoint(waypoint.id ? null : 'You have arrived: ' + waypoint.label); }
+    if (!g.autopilot && !hop.on && left < (waypoint.id ? RULES.markerReach : 16)) { cameTo = waypoint.id; aside.picked(waypoint.id); clearWaypoint(waypoint.id ? null : 'You have arrived: ' + waypoint.label); }
   }
 
   // ------------------------------------------------------------ the map (M, L, or the small map)
@@ -703,6 +699,7 @@ export function attachPlayground(ctx) {
     const g = get();
     if (performance.now() > toastUntil) toastBox.style.opacity = '0';
     const me = playerPos(g);
+    aside.frame(me, g.mode === 'intro');
     // (a race, the fly view or the intro menu ends a run, and puts its result away)
     if (g.mode !== 'driver' || raceBusy()) { quit(); if (phase === 'result') finishResult(); }
     const live = phase === 'count' || phase === 'run';
@@ -719,14 +716,11 @@ export function attachPlayground(ctx) {
     if (phase === 'free' && me && !hop.on && eligible(g)) {
       let best = null, bd = Infinity;
       for (const c of list) { const d = away(c, me); if (d < bd) { bd = d; best = c; } }
-      // (an offer put away comes again once the player has left its marker)
-      const left = (id) => id && byId.has(id) && away(byId.get(id), me) > RULES.rearm;
-      if (left(dismissed)) dismissed = null;
-      if (left(cameTo)) cameTo = null;
-      if (best && best.id !== dismissed && offersAt({ d: bd, speed: speedOf(g), mine: best.id === waypoint?.id || best.id === cameTo, rest: resting() }, RULES)) showOffer(best, g);
+      if (cameTo && byId.has(cameTo) && away(byId.get(cameTo), me) > RULES.rearm) cameTo = null;
+      if (best && best.id !== aside.id() && offersAt({ d: bd, speed: speedOf(g), mine: best.id === waypoint?.id || best.id === cameTo, rest: resting() }, RULES)) showOffer(best, g);
     } else if (phase === 'intro') {
       if (me && eligible(g) && offersAt({ d: away(current, me), speed: speedOf(g), up: true }, RULES)) keepOffer(g);
-      else { dismissed = null; phase = 'free'; current = null; clearCard(); }
+      else { aside.put(null); phase = 'free'; current = null; clearCard(); }
     } else if (phase === 'result' && me) {
       // (it goes by itself: the driver need not press anything to drive on)
       if (read.s < RESULT.s) { if (!g.menuOpen && !cityMap.isOpen) read.s += dt; read.x = me.x; read.z = me.z; }
@@ -769,7 +763,7 @@ export function attachPlayground(ctx) {
       quiet: phase !== 'run' && phase !== 'count' && (g.fare?.phase === 'pickup' || g.fare?.phase === 'drop') });
     drawMini(g);
   }
-  requestAnimationFrame(frame);
+  whenThrough(() => requestAnimationFrame(frame)); // (menu-starts/asked.mjs)
 
   // ------------------------------------------------------------ the shared hooks
   const api = Object.freeze({
@@ -788,7 +782,7 @@ export function attachPlayground(ctx) {
     /** main.js's menu pad: new presses of A, B and X (driving: pad-buttons.mjs drivesOn). True when they were for a challenge alone (pad.mjs). */
     padCard({ a = false, b = false, x = false, driving = false } = {}) {
       const press = cardPad({ a, b, driving }), what = current && cardPadAction(phase, { a: press.start, b: press.close, x });
-      if (!what || (phase === 'intro' && !offered())) return false;
+      if (!what || (phase === 'intro' && !meantForMarker({ seen: offered(), unread: Boolean(missions()?.unread?.()) }))) return false;
       if (what === 'start') begin(current.id); else if (what === 'leave') { const on = current; holdToStop(quit, () => current === on && (phase === 'count' || phase === 'run')); } else finishResult();
       return x || press.taken;
     },
@@ -848,7 +842,7 @@ export function attachPlayground(ctx) {
     currentId: () => current?.id ?? null,
     /** The city map is open (it covers the HUD: the loops' notes wait meanwhile). */
     mapOpen: () => cityMap.isOpen,
-    state: () => ({ phase, id: current?.id ?? null, t: runT, hud: run?.state.hud ?? null, last: lastResult, bests: bests.all(), view: view.info(), dismissed, waypoint: waypointInfo(), guide: guide.info(), mapOpen: cityMap.isOpen }),
+    state: () => ({ phase, id: current?.id ?? null, t: runT, hud: run?.state.hud ?? null, last: lastResult, bests: bests.all(), view: view.info(), dismissed: aside.id(), waypoint: waypointInfo(), guide: guide.info(), mapOpen: cityMap.isOpen }),
   });
   globalThis.__fogPlayground = api;
   return api;

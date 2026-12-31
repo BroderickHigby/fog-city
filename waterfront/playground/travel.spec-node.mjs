@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cardAllowed, createGone, fareLeads, GONE_M, jumpTarget, OFFER, offersAt } from './travel.mjs';
+import { cardAllowed, createGone, createPutAway, fareLeads, GONE_M, jumpTarget, OFFER, offersAt } from './travel.mjs';
 import { RULES } from './kinds/index.mjs';
 
 test('the newest choice leads: a fare taken after the point does, the one that was on board when it was set does not', () => {
@@ -31,6 +31,28 @@ test('a marker offers its challenge to a car that comes slowly, and the line goe
   assert.equal(past(8, { rest: true }).stood, 0, 'passing by');
   assert.ok(past(8, { rest: true, mine: true }).stood > 0, 'their own point on the map');
   assert.equal(offersAt({ d: 3, speed: 0, rest: true }, RULES), true, 'they stopped at it');
+});
+
+test('a drive that begins beside a marker is not about it: its line waits until the player comes back, or picks it on the map', () => {
+  const list = [{ id: 'hill-spill', start: { x: 0, z: 0 } }, { id: 'delivery', start: { x: 500, z: 0 } }], at = (x) => ({ x, z: 0 });
+  // (issue 904: at Filbert Street and at Clement Street the first press of the controller's X was the challenge's, not a rider's)
+  const away = createPutAway(list, RULES.rearm);
+  away.frame(at(4)); assert.equal(away.id(), 'hill-spill', 'the drive begins at its marker');
+  away.frame(at(RULES.rearm - 1)); assert.equal(away.id(), 'hill-spill', 'it is not left yet');
+  away.frame(at(RULES.rearm + 1)); assert.equal(away.id(), null, 'the player has left it');
+  away.frame(at(4)); assert.equal(away.id(), null, 'and comes back: it offers itself');
+  away.frame(at(498)); assert.equal(away.id(), null, 'one that the player drives to offers itself at once');
+  // the start menu again, and a new drive, which begins at the other one
+  away.frame(at(498), true); away.frame(at(498)); assert.equal(away.id(), 'delivery');
+  away.picked('hill-spill'); assert.equal(away.id(), 'delivery', 'another one was picked');
+  away.picked('delivery'); assert.equal(away.id(), null, 'picked on the map: it offers itself where the player stands');
+  // a game that the player put away, a jump that lands beside a marker, and one that lands in the clear
+  away.put('hill-spill'); away.frame(at(3)); assert.equal(away.id(), 'hill-spill');
+  away.landed(at(510)); assert.equal(away.id(), 'delivery');
+  away.landed(at(250)); assert.equal(away.id(), null);
+  away.put(null); assert.equal(away.id(), null);
+  // (no place to be yet: the drive has not begun)
+  const early = createPutAway(list, RULES.rearm); early.frame(null); early.frame(at(4)); assert.equal(early.id(), 'hill-spill');
 });
 
 test('driving away ends a run; a detour round a block does not, and a new place to go to begins anew', () => {

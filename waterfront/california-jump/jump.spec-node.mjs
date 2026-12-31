@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadRaceCity } from '../race/field-table.mjs';
+import { isLevelled, tileIdAt } from '../road-level/index.mjs';
 import { CAL_CREST, californiaRoute, lipMetre } from './crest.mjs';
 import { californiaLine, LINE } from './line.mjs';
 import { overCar } from './jump-sim.mjs';
@@ -21,7 +22,9 @@ const lip = marks.powell - CAL_CREST.table[0];
 test('the crest is graded: California St level across Powell St, the climb from Stockton St meets it at the lip', () => {
   // (the California Street race, race/california.mjs, grades most of the crossing first, with the same table)
   const crossing = [world.californiaCrest, ...world.courseGrades].flatMap((c) => c.undo).filter(([g, k]) => { const p = route.at(marks.powell); return Math.hypot(g.x0 + (k % g.nx) * g.cellSizeM - p.x, g.z0 + Math.floor(k / g.nx) * g.cellSizeM - p.z) < 80; }).length;
-  assert.ok(world.californiaCrest.changed > 0 && crossing > 20, 'graded samples ' + crossing);
+  // (where the streets are laid level, ../road-level, their stations carry the crest and no sample is graded after them)
+  const top = route.at(marks.powell);
+  assert.ok(isLevelled(tileIdAt(top.x, top.z)) || world.californiaCrest.changed > 0 && crossing > 20, 'graded samples ' + crossing);
   assert.ok(world.californiaCrest.maxRaise < 2 && world.californiaCrest.maxDrop > -2);
   const h = (u) => { const p = route.at(lip + u); return ground(p.x, p.z); };
   assert.ok(Math.abs(h(6) - h(24)) < 0.4, `table ${h(6).toFixed(2)} .. ${h(24).toFixed(2)}`);

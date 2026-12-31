@@ -82,11 +82,12 @@ function createBatch(source, materials, shadows) {
 /** The street fleet's files (`families` in the specs). */
 const FLEET = Object.freeze({ loaded: loadedFamily, tiers: vehicleFamilyTiers, mid: vehicleFamily, far: vehicleFamilyFar });
 
-export function createPackView({ scene, vehicleSurface, light = false, prepareBody = null, families = FLEET }) {
+/** comes(group): was a part of this batch not in a picture yet? The one before it is drawn as well until then: a slow chip takes seconds. */
+export function createPackView({ scene, vehicleSurface, light = false, prepareBody = null, comes = () => false, families = FLEET }) {
   const cars = new Map();    // key -> { chassis, body, color, model, tier, shown }
   const files = new Map();   // model -> { near, mid, far } (a file still loading is absent)
   const batches = new Map(); // model file -> batch (null while its shaders and pictures are made ready)
-  const last = new Map();    // model -> the batch its cars were last drawn in
+  const last = new Map();    // model -> the batch its cars were last drawn whole in
   const materials = new Map();
   let bare = false; // a car in view had no model to be drawn in, in the last frame
   let raceNo = 0; // counts the races, so a batch still being made ready knows that its race is over
@@ -128,7 +129,7 @@ export function createPackView({ scene, vehicleSurface, light = false, prepareBo
     const set = files.get(model) ?? {};
     for (const [k, source] of [[tier, set[tier]], ['mid', set.mid], ['far', set.far], ['far', families.loaded(model) ?? families.loaded(EV_BASES.get(model))]]) {
       const batch = source && batchOf(source, k !== 'far');
-      if (batch) { last.set(model, batch); return batch; }
+      if (batch) return batch;
     }
     return last.get(model) ?? null;
   }
@@ -149,8 +150,9 @@ export function createPackView({ scene, vehicleSurface, light = false, prepareBo
         if (!c.shown) continue;
         c.tier = packTier(d, light);
         c.chassis.updateMatrixWorld(true);
-        const batch = drawable(c.model, c.tier);
+        const batch = drawable(c.model, c.tier), before = last.get(c.model);
         if (batch) batch.add(c.body.matrixWorld, c.color); else { c.shown = false; bare = true; }
+        if (before && batch !== before && comes(batch.group)) before.add(c.body.matrixWorld, c.color); else if (batch) last.set(c.model, batch);
       }
       for (const [key, c] of cars) if (!seen.has(key)) c.shown = c.chassis.visible = false;
       for (const b of batches.values()) b?.end();

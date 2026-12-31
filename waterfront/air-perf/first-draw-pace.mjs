@@ -20,6 +20,10 @@ export const FIRST_PRICE = 6, CHEAP_PRICE = 1.5;
 /** Behind the loading photo nobody sees a picture, and the page builds the city while the graphics process makes the programs
  *  of the last one (behind-photo.mjs): so a picture may bring this much work, and the first guess is a high one. */
 export const PHOTO_COST_MS = 400, PHOTO_PRICE = 30;
+/** Once those of the last picture are made, a picture behind that photo brings at least so many, whatever they seem to cost. On a slow chip most
+ *  of that price is the picture itself, so one or two of the 200 programs of a start went out with each (issue 919). Fewer in front of the start
+ *  menu: a chip at work does not draw the menu's answer to a press either. */
+export const PHOTO_AT_LEAST = 24, MENU_AT_LEAST = 4;
 /** There, on average, a program that is stored from an earlier visit costs less than this (ms); a new one 30 to 50 (Mac M5 Max). */
 export const STORED_PRICE = 6;
 export const MOST = 256;
@@ -81,6 +85,8 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
     }
     for (const m of marks) m.looks++;
   }
+  /** Does the chip still make programs that an earlier frame drew first? */
+  const makes = () => { look(); return over > 0 || marks.some((x) => x.firsts > 0); };
   // (only new programs count: without any on the way, a slow frame is not theirs)
   const behind = () => { look(); const m = marks.find((x) => x.firsts > 0); return m !== undefined && now() - m.at > (usual ?? 0) + BEHIND_MS; };
   const impatient = () => {
@@ -93,7 +99,7 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
      *  asked behind a new program waits for it.) */
     clear() { look(); return price < CHEAP_PRICE || stored() ? !behind() : here === 0 && over === 0 && !overLinks && !marks.some((x) => x.firsts > 0 || x.links); },
     /** Every new program that was drawn is made. (Others may still be linked: that is done beside it, and no question waits for them.) */
-    made() { look(); return here === 0 && over === 0 && !marks.some((x) => x.firsts > 0); },
+    made() { return here === 0 && !makes(); },
     /** What a new program costs here: a first guess, or a time that was measured. */
     guess(ms) { price = ms; stats.price = Math.round(ms * 10) / 10; stats.allowance = allowance(); },
     /** Something has waited in every frame for a long time: then it goes, whatever it costs. */
@@ -102,8 +108,9 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
     hold() { stats.held++; heldHere = true; },
     /** A new program went out without asking. */
     note() { here++; stats.firsts++; },
-    /** May a program that no draw has used go out now? Counts it when it may. */
-    may() {
+    /** May a program that no draw has used go out now? Counts it when it may. least: so many may, when all earlier ones are made. */
+    may(least = 0) {
+      if (here < least && !makes()) { here++; stats.firsts++; return true; }
       if (impatient() ? here >= Math.max(allowance(), AT_LEAST) : behind() || here >= allowance()) { stats.held++; heldHere = true; return false; }
       here++; stats.firsts++;
       return true;
@@ -120,13 +127,16 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
   };
 }
 
+/** Markers among the commands of a real context. */
+export const markersOf = (gl) => ({
+  fence: () => { const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return s; },
+  // (null: a marker from before the graphics were lost and came back. Nothing runs behind it any more)
+  passed: (s) => { const state = !s || gl.isContextLost() ? null : gl.getSyncParameter(s, gl.SYNC_STATUS); return state === null || state === gl.SIGNALED; },
+  drop: (s) => { if (s) gl.deleteSync(s); },
+});
+
 /** On a real context. Off in Safari's engine, where asking for a marker stops the page as well; ?firstPace=1 or 0 decides. */
 export function installFirstDrawPace(gl, { safari = false, flag = null, costMs, stored } = {}) {
   if (flag === '0' || (safari && flag !== '1') || typeof gl?.fenceSync !== 'function') return null;
-  return createFirstDrawPace({
-    costMs, stored,
-    fence: () => { const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return s; },
-    passed: (s) => !s || gl.isContextLost() || gl.getSyncParameter(s, gl.SYNC_STATUS) === gl.SIGNALED,
-    drop: (s) => { if (s) gl.deleteSync(s); },
-  });
+  return createFirstDrawPace({ costMs, stored, ...markersOf(gl) });
 }

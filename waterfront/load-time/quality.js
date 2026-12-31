@@ -112,6 +112,12 @@ export const qualityTries = createTries({ getItem: (key) => localStorage.getItem
 /** Nobody chose the level of this page, and the frame-rate watch may move it. */
 const automatic = () => qualitySource() === 'auto' && !browserHandheld();
 
+/** The page's address gets these parameters and this state. */
+function readdress(params, state) {
+  const search = params.toString();
+  history.replaceState(state, '', `${location.pathname}${search ? `?${search}` : ''}${location.hash}`);
+}
+
 /** Before this page's level is chosen. A page that loads again still has our own flag in its address: it goes out, so that the
  *  level is chosen anew. (A page that the system stopped comes back this way, and must not start at the same level.) */
 function ownFlagOut() {
@@ -120,19 +126,30 @@ function ownFlagOut() {
   const state = { ...history.state };
   delete state.fcAutoQuality;
   params.delete('quality');
-  const search = params.toString();
-  history.replaceState(state, '', `${location.pathname}${search ? `?${search}` : ''}${location.hash}`);
+  readdress(params, state);
+}
+/** The Low that startLighter() wrote into the address is for one page. Loaded again, or brought back with its tab, it is a new visit
+ *  and has the quality of before. -> This page is that lighter start. */
+function lighterOnce() {
+  const { fcLighter: own, ...state } = globalThis.history?.state ?? {}, params = new URLSearchParams(location.search);
+  if (!own) return false;
+  if (own.used) { if (own.was) params.set('quality', own.was); else params.delete('quality'); }
+  readdress(params, own.used ? state : { ...state, fcLighter: { ...own, used: true } });
+  return !own.used;
 }
 if (typeof window !== 'undefined') ownFlagOut();
+const lighterStart = typeof window !== 'undefined' && lighterOnce();
 
 const cinemaFlag = typeof location !== 'undefined' && new URLSearchParams(location.search).get('quality') === 'cinema';
 /** What the address, the saved choice and this computer say now. auto: the watch's saved level. */
 function read(auto) {
-  const level = qualityLevel(undefined, null, undefined, auto);
-  return { level, source: qualitySource(), cinema: cinemaFlag, handheld: level === 'low' && browserHandheld() };
+  const level = qualityLevel(undefined, null, undefined, auto), handheld = level === 'low' && browserHandheld();
+  const source = qualitySource(), lighter = level === 'low' && (lighterStart || (source === 'auto' && !handheld && qualityTries.light()));
+  return { level, source, cinema: cinemaFlag, handheld, lighter };
 }
 /** This page's level and how it was chosen (air-perf/governor.js). handheld: a phone or tablet at Low
- * (no near car meshes, far districts only on approach: device-profile.mjs). */
+ * (no near car meshes, far districts only on approach: device-profile.mjs). lighter: at Low because the graphics
+ * stopped before; a computer takes smaller pictures then too (startLighter). */
 export const pageQuality = typeof window === 'undefined' ? { level: 'high', source: 'flag', cinema: cinemaFlag, handheld: false } : read(qualityTries.next());
 
 /** The address as the game will have it. (The first page works ahead before the level stands there: beginVisit.) */
@@ -174,11 +191,29 @@ function beginVisit() {
 }
 if (typeof window !== 'undefined') {
   mediumCanvas();
-  // The first page reads the level too, for what it makes ahead (early-programs.mjs, early-city.mjs). Until "Play Online" its
-  // address stays as it came, for somebody may copy it for a friend with another computer, and it uses up no try: another tab
-  // may have the game. (menu-starts/online.js says when, before the game's own code runs.)
-  if (globalThis.document?.getElementById?.('play-assets')) addEventListener('fc-play', beginVisit, { once: true });
+  // The first page reads the level too. Until the game begins to load, its address stays as it came, for somebody may copy it for
+  // a friend with another computer, and it uses up no try: another tab may have the game. (menu-starts/online.js says when: behind
+  // the start menu a moment after its first look, and with Start race where nothing loads before that. It has often said so before
+  // this module comes.)
+  if (globalThis.document?.getElementById?.('play-assets') && !globalThis.__fcVisit) addEventListener('fc-play', beginVisit, { once: true });
   else beginVisit();
+}
+
+/**
+ * "Try again" after the graphics stopped (graphics-check/stopped.mjs): the page starts at Low with smaller pictures, so that the same computer does
+ * not lose them again (issue 913). On Auto the next visits do so too, until a try of Medium was good (quality-tries.mjs). A level that the
+ * player chose stays saved, and only this one start is Low (lighterOnce); so it is in a browser that keeps nothing.
+ */
+export function startLighter() {
+  const auto = automatic();
+  if (auto) qualityTries.stopped(true);
+  if (!auto || !qualityTries.light()) {
+    const params = new URLSearchParams(location.search), { fcAutoQuality, fcLighter, ...state } = history.state ?? {};
+    const was = fcLighter ? fcLighter.was : auto ? null : params.get('quality'); // (what the address said before)
+    params.set('quality', 'low');
+    readdress(params, { ...state, fcLighter: { was } });
+  }
+  location.reload();
 }
 
 /**
@@ -202,11 +237,13 @@ function chooseQuality(choice) {
     location.search = search;
     return;
   }
-  // Auto may already have written the chosen level into this URL. Remove
-  // that marker before reloading, including when we couldn't save the choice.
-  if (history.state?.fcAutoQuality) {
+  // Auto may already have written the chosen level into this URL, and a start after the
+  // graphics stopped is lighter. Remove these markers before reloading, including when we
+  // couldn't save the choice.
+  if (history.state?.fcAutoQuality || history.state?.fcLighter) {
     const state = { ...history.state };
     delete state.fcAutoQuality;
+    delete state.fcLighter;
     history.replaceState(state, '');
   }
   location.reload();

@@ -3,7 +3,7 @@
 // (position of 8, the gaps to the cars ahead and behind, a small list), the course list the Start race
 // button opens, and the park groups held off a course while a race runs. index.js drives it.
 import * as T from 'three';
-import { prepareModel as prepareRaceBody, whenDrawn } from '../air-perf/hand-over.js';
+import { createStandIns, prepareModel as prepareRaceBody, whenDrawn } from '../air-perf/hand-over.js';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { coursesByDistance } from './courses.mjs';
 import { trainerOrder, raceMinutes } from './long-races.mjs';
@@ -205,7 +205,7 @@ export const viewRoot = (view) => view.root ?? view.body?.parent ?? null;
 export function createFieldViews({ scene, rivalView = null, takeover = null, springs = null, vehicleSurface, light = false }) {
   const cars = new Map(); // key -> { entry, view, loading, record, tag, seated }
   // (the cars of the pack, field.mjs PACK: drawn together, with no name tag and no seated driver: pack-view.js)
-  const pack = createPackView({ scene, vehicleSurface, light, prepareBody: prepareRaceBody });
+  const pack = createPackView({ scene, vehicleSurface, light, prepareBody: prepareRaceBody, comes: createStandIns() });
   function ensure(key, entry) {
     let c = cars.get(key);
     if (!c) {

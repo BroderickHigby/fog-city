@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
-import { compactCrowdAvatar } from '../../src/render/crowd-avatar-compact.ts';
+import { compactCrowdAvatar, onlyRead } from '../../src/render/crowd-avatar-compact.ts';
 import { HAIR_ALPHA_CUT } from '../../src/render/player-body.ts';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -103,7 +103,7 @@ export const runClip=clips=>clips.find(c=>c.name==='run')??clips[0];
 export function createRunClub(scene,ground,socialSeed,knocks=null) {
   const social=createGreenVisitors(scene,ground,socialSeed);
   const group=new T.Group();group.name='Marina Run Club';scene.add(group);
-  const actors=[], models=new Map(), loader=createGltfLoader();
+  const actors=[], models=new Map(), loader=createGltfLoader().register(onlyRead);
   // What the player's car does to them is promenade/tumble.mjs: a fall, or a step aside.
   const people=positions.map((p,i)=>({id:761000+i,x:p.x,z:p.z,v:0,type:'walker',knockable:true,
     y:ground(p.x,p.z)+.05,heading:p.leading?Math.PI/2:-Math.atan2(p.x-bench[0],p.z-bench[1])}));
@@ -120,10 +120,12 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
     const yaw=Math.atan2(2*(qx*qz+qw*qy),1-2*(qx*qx+qy*qy));
     return footprint(pose?.x??it.x,pose?.z??it.z,yaw,it.size??weightOf(it.kind).size).map(c=>({...c,...(knocks?{knock:it.key}:{})}));
   });
-  let loaded=false,attempt=0,clock=0,props=false,towel=null;
+  let loaded=false,attempt=0,clock=0,props=false,towel=null,robot=()=>false;
   return {
-    update(dt,camera) {
-      social.update(dt,camera);
+    /** taken(id): that person is a robot now (robot-uprising/): the robot is drawn, and the person is not until they are back. */
+    update(dt,camera,taken=()=>false) {
+      robot=taken;
+      social.update(dt,camera,taken);
       clock+=dt;
       group.visible=Math.hypot(camera.x-bench[0],camera.z-bench[1])<265;
       if(!group.visible)return;
@@ -155,6 +157,7 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
       }
       for(const a of actors){
         const w=a.person,down=!!w.fall?.points;
+        if(!(a.anchor.visible=!taken(w.id)))continue;
         a.body.restore();
         // On their own way (aside, or back to their place) they jog; the rest of the time they jump.
         if(w.v>.1!==a.run.isRunning()){const go=w.v>.1;a.jack.setEffectiveWeight(go?0:1);if(go)a.run.reset().play();else a.run.stop();}
@@ -165,7 +168,7 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
         if(down)a.body.pose(a.model,w);
       }
     },
-    nearby:p=>Math.hypot(p.x-bench[0],p.z-bench[1])<34?[...people.filter(w=>Math.hypot(p.x-w.x,p.z-w.z)<8).map(w=>({x:w.x,z:w.z,r:.33,person:true})),...contacts(),...social.nearby(p)]:social.nearby(p),
+    nearby:p=>Math.hypot(p.x-bench[0],p.z-bench[1])<34?[...people.filter(w=>Math.hypot(p.x-w.x,p.z-w.z)<8&&!robot(w.id)).map(w=>({x:w.x,z:w.z,r:.33,person:true})),...contacts(),...social.nearby(p)]:social.nearby(p),
     people:()=>group.visible&&actors.length?people.concat(social.people()):social.people(),
     info:()=>({runners:actors.length?actors.length-1:0, leader:actors.length>0,visible:group.visible,social:social.info()})
   };

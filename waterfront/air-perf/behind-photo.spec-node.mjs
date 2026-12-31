@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPhotoPrograms } from './behind-photo.mjs';
+import { createPhotoPrograms, createFirstLooks } from './behind-photo.mjs';
 
 /** A program as three.js has it; `asked`: how often somebody went to the graphics process for its uniforms. */
 const program = (name, linked = true) => ({ name, linked, asked: 0, program: {}, usedTimes: 1, isReady() { return this.linked; }, getUniforms() { this.asked++; return { of: name }; }, getAttributes() {} });
@@ -19,6 +19,13 @@ test('a picture leaves out what is not read, asks nothing, and draws it once it 
   assert.equal(photo.draw('view', drawWith(a, log)), true);
   photo.picture();
   assert.deepEqual([log, photo.left, photo.ready()], [['a'], 0, false]);
+});
+
+test('the pace hears what a new program is for: what the picture needs is not counted like what stands out of view', () => {
+  const heard = [], photo = createPhotoPrograms({ may: (kind) => heard.push(kind) > 0 }), log = [], all = ['a', 'b', 'c', 'd'].map((n) => program(n));
+  for (const p of all) photo.watch(p); photo.readAhead(10);
+  for (const [i, kind] of ['view', 'shadow', 'needed', 'aside'].entries()) assert.equal(photo.draw(kind, drawWith(all[i], log)), true);
+  assert.deepEqual(heard, ['view', 'shadow', 'needed', 'aside']);
 });
 
 test('a program that is still being linked is not read, and nothing waits for it', () => {
@@ -113,4 +120,29 @@ test('when the photo goes every program answers for itself again', () => {
   photo.end();
   assert.equal(a.getUniforms, own);
   assert.equal(photo.draw('view', drawWith(a, log)), true);
+});
+
+test('behind the start menu a picture draws new things for a short time, and the next picture goes on; what was drawn once always comes', () => {
+  let now = 0, asked = false;
+  const looks = createFirstLooks({ off: () => asked, most: 30, now: () => now });
+  const things = Array.from({ length: 10 }, (_, i) => ({ i })), ready = new Set(things.slice(1));
+  /** A picture: what it had. */
+  const picture = (cost = 8) => {
+    const had = [];
+    for (const thing of things) if (looks.may(thing) && looks.draw(thing, () => { now += cost; return ready.has(thing); })) had.push(thing.i);
+    looks.picture();
+    return had;
+  };
+  assert.deepEqual(picture(), [1, 2, 3], 'the first one had no program, and counts all the same');
+  assert.equal(looks.left, true);
+  assert.deepEqual(picture(), [1, 2, 3, 4, 5, 6], 'what came before costs nothing of the time');
+  ready.add(things[0]);
+  assert.deepEqual(picture(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.equal(looks.left, false, 'nothing is left');
+  things.push({ i: 10 }, { i: 11 }); for (const thing of things) ready.add(thing);
+  assert.deepEqual(picture(40), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.equal(looks.left, true);
+  asked = true; things.push({ i: 12 }, { i: 13 }); for (const thing of things) ready.add(thing);
+  assert.deepEqual(picture(40), Array.from({ length: 14 }, (_, i) => i), 'from the press on all of it');
+  assert.equal(looks.left, false);
 });

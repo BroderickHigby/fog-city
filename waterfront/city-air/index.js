@@ -8,7 +8,7 @@
 // NEAR_ITEMS_M of the camera (a draw range, no second draw). Parcels a landmark or a fitted
 // front replaces are collapsed, as the streamer collapses their shells.
 import * as THREE from 'three';
-import { buildRoofsSteps, RoofBuffers } from './roof-detail.mjs';
+import { buildRoofsSteps } from './roof-detail.mjs';
 import { installCityAir, installFarAir } from './shaders.js';
 import { AIR_TREE_CLASSES, airTrees } from './trees.mjs';
 import { foliagePlacements } from '../../src/render/street-trees.ts';
@@ -18,13 +18,14 @@ export const NEAR_ITEMS_M = 420;
 
 function concat(a, b) {
   const g = new THREE.BufferGeometry();
-  const nv = a.vertexCount;
-  g.setAttribute('position', new THREE.Float32BufferAttribute([...a.pos, ...b.pos], 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute([...a.nrm, ...b.nrm], 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute([...a.col, ...b.col], 3));
-  const idx = new Uint32Array(a.idx.length + b.idx.length);
-  idx.set(a.idx, 0);
-  for (let i = 0; i < b.idx.length; i++) idx[a.idx.length + i] = b.idx[i] + nv;
+  for (const [name, key] of [['position', 'pos'], ['normal', 'nrm'], ['color', 'col']]) {
+    const list = new Float32Array(a[key].length + b[key].length);
+    list.set(a[key]); list.set(b[key], a[key].length);
+    g.setAttribute(name, new THREE.BufferAttribute(list, 3));
+  }
+  const idx = new Uint32Array(a.corners + b.corners);
+  idx.set(a.idx);
+  for (let i = 0; i < b.corners; i++) idx[a.corners + i] = b.index[i] + a.vertexCount;
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   return g;
 }
@@ -80,8 +81,8 @@ export function createCityAir(shared) {
       const hiddenBefore = hidden.size;
       const { base, near, ranges: parcels } = yield* buildRoofsSteps(list, (id) => hidden.has(id));
       yield;
-      if (!base.idx.length && !near.idx.length) return;
-      const g = concat(base, near ?? new RoofBuffers());
+      if (!base.corners && !near.corners) return;
+      const g = concat(base, near);
       g.computeBoundingSphere();
       const mesh = new THREE.Mesh(g, material);
       mesh.name = 'roof-detail';
@@ -90,7 +91,7 @@ export function createCityAir(shared) {
       // World-space vertices: undo the glb root's transform, as the street-span pieces do.
       if (matrix && !matrix.equals(new THREE.Matrix4())) { mesh.matrixAutoUpdate = false; mesh.matrix.copy(group.matrixWorld).invert(); }
       group.add(mesh);
-      const entry = { mesh, ranges: parcels, baseCount: base.idx.length, total: base.idx.length + near.idx.length, cx: g.boundingSphere.center.x, cz: g.boundingSphere.center.z, r: g.boundingSphere.radius, tile: tileId };
+      const entry = { mesh, ranges: parcels, baseCount: base.corners, total: base.corners + near.corners, cx: g.boundingSphere.center.x, cz: g.boundingSphere.center.z, r: g.boundingSphere.radius, tile: tileId };
       g.setDrawRange(0, entry.total);
       if (!tiles.has(group)) tiles.set(group, []);
       tiles.get(group).push(entry);
