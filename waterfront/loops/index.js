@@ -54,7 +54,7 @@
 //             loose     as roam, and also while a fare shift is on and nobody is on board: something else may start here, and the
 //                       rider who waits finds another car (missions/: its ring and its call). Not in the daily shift
 //             driving   at the wheel of a car (free roam, a fare or a run), not on foot, not flying
-//             racing    a race owns the car (grid, countdown, running)
+//             racing    a race owns the car (grid, countdown, running), the game's own or one with other online drivers
 //             run       the Playground run in progress: { id, kind } or null
 //             card      a Playground challenge says how it went, or the list after a race is up (race-end/: it stands where the
 //                       left column is)
@@ -124,6 +124,7 @@ import { attachStoryVoices } from '../story/voices.js';
 import { attachWild } from '../wild/index.js';
 import { attachSilly } from '../silly/index.js';
 import { attachBigTipper } from '../big-tipper/index.js';
+import { onlineRace } from '../multiplayer/online-store.mjs';
 
 const MODULES = Object.freeze([
   ['career', attachCareer], ['gigs', attachGigs], ['flow', attachFlow], ['streets', attachStreets], ['relics', attachRelics],
@@ -186,7 +187,7 @@ export function attachLoops(main) {
   const look = (g, dt = 0) => {
     readPlayground(playground(), pg);
     const classes = document.body.classList, missions = globalThis.__fogMissions;
-    return loopState(g, { mission: Boolean(missions?.live?.()), paid: missions?.phase?.() === 'result', racing: Boolean(race?.locked?.()), run: runNow(), shift: shiftOn(), daily: classes.contains('daily-on'), card: pg.phase === 'result' || globalThis.__fogRaceEnd?.up?.() === true, map: pg.map, quiet: quiet(classes, dt), calm: calm(classes, dt) });
+    return loopState(g, { mission: Boolean(missions?.live?.()), paid: missions?.phase?.() === 'result', racing: Boolean(race?.locked?.()) || onlineRace(), run: runNow(), shift: shiftOn(), daily: classes.contains('daily-on'), card: pg.phase === 'result' || globalThis.__fogRaceEnd?.up?.() === true, map: pg.map, quiet: quiet(classes, dt), calm: calm(classes, dt) });
   };
   let state = look(get());
   // (in the quiet and in the calm a module's note waits here, and the wait ends in one note: quiet.mjs)

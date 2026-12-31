@@ -9,6 +9,7 @@ import { createSettingsSync } from './sync.mjs';
 import { holding } from '../key-names.mjs';
 import { buttonCap } from '../control-hints/button-cap.js';
 import { nameKeeper } from '../menu-clean/name.mjs';
+import { onlineRace } from '../multiplayer/online-store.mjs';
 import { whenAsked } from '../menu-starts/asked.mjs';
 
 const CSS = `
@@ -231,7 +232,7 @@ export function attachMenuLayers({ $ = (id) => document.getElementById(id), trai
     for (const n of buttons) { n.dataset.mlOrder ??= String(seen++); n.classList.remove('ml-gone'); }
     buttons.sort((a, b) => Number(a.dataset.mlOrder) - Number(b.dataset.mlOrder));
     for (const n of buttons) section.append(n);
-    const racing = Boolean($('race-status') && !$('race-status').hidden);
+    const racing = Boolean($('race-status') && !$('race-status').hidden) || onlineRace();
     const plan = driveFront(buttons.filter((n) => n.id).map((n) => ({ id: n.id, shown: !n.hidden && getComputedStyle(n).display !== 'none', disabled: Boolean(n.disabled) })), { racing });
     for (const id of plan.front) section.append($(id));
     for (const id of plan.off) $(id)?.classList.add('ml-gone');

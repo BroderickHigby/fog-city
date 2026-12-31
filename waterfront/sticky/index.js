@@ -34,6 +34,7 @@ import { SECOND, bestKey, playSecond, secondDone, wentOn } from './second-game.m
 import { endOffer } from '../race-end/offer.mjs';
 import { AGAIN_S, AGAIN_NOTE_S, againText, RUN, createRun, startRun, raceDone, runOff, fareDone, readRecord, saveRun, clock as runClock, resultRows } from './presidio-run.mjs';
 import { nameKeeper } from '../menu-clean/name.mjs';
+import { onlineRace } from '../multiplayer/online-store.mjs';
 import { bindRaceStart } from '../touch-driving.mjs';
 import { withThumbHelp } from './thumb-help.mjs';
 import { createStall, stepStall } from './ride-stall.mjs';
@@ -619,7 +620,7 @@ export function attachSticky(ctx) {
   // ------------------------------------------------------------ the map's one marker
   const mapCanvas = $('map'), onTouch = () => Boolean(ctx.touchScreen?.matches);
   function nextThing(g, info) {
-    if (info.phase !== 'idle' || g.mode === 'intro' || g.mode === 'flight' || card) return null;
+    if (info.phase !== 'idle' || onlineRace() || g.mode === 'intro' || g.mode === 'flight' || card) return null;
     if (g.target) return null; // (the game marks the fare's own target)
     if (shift.on) return g.hail?.stop ? { x: g.hail.stop.x, z: g.hail.stop.z, label: 'Passenger waving', key: 'Stop beside them' }
       : fareTip({ shift: true, walking: Boolean(g.walking), touch: onTouch() });
@@ -672,7 +673,7 @@ export function attachSticky(ctx) {
     // S0: the free race in the drive menu, the sights, the finish
     const onOpening = info.course === openingRace.id;
     raceBtn.hidden = !(opening.wanted && opening.grid && !opening.raced && g.mode === 'driver'
-      && !g.walking && !g.target && !riderUsingCab.has(g.rider) && info.phase === 'idle' && !card && !shift.on && !mission);
+      && !g.walking && !g.target && !riderUsingCab.has(g.rider) && info.phase === 'idle' && !onlineRace() && !card && !shift.on && !mission);
     runFrame(g, onOpening, paused ? 0 : dt);
     if (info.course === OPENING_COURSE.id && info.phase === 'racing') {
       const sight = sightAt(info.best);
