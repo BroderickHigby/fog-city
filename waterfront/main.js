@@ -326,10 +326,10 @@ import { createPatioLayer } from './patio-layer.js';
 import { arrowMovesMenuFocus, menuItems, stepMenuFocus } from './menu-nav.mjs';
 import { track, startAnalytics } from './analytics.mjs';
 import { emitGameEvent } from './game-events.mjs';
-import { failureReport, MAX_ERROR_REPORTS, startFailureMessage, NO_WEBGL } from './failure-report.mjs';
-import { browserFamily, findContext } from './graphics-check/check.mjs';
+import { failureReport, MAX_ERROR_REPORTS, startFailureMessage, GRAPHICS_LOST, NO_WEBGL } from './failure-report.mjs';
+import { browserFamily, findContext, openGraphics } from './graphics-check/check.mjs';
 import { showGraphicsHelp } from './graphics-check/screen.js';
-import { graphicsStopped, nobodySees } from './graphics-check/stopped.mjs';
+import { graphicsStopped, nobodySees, noteStopped, stoppedHere } from './graphics-check/stopped.mjs';
 import { CRASH_REPORT, takeLastRun, restartReport, createRunRecord } from './crash-report.mjs';
 import { keepDrivingKeys } from './input-hold/held-keys.mjs';
 import { menuPadThisFrame } from './input-hold/menu-pad.mjs';
@@ -382,7 +382,7 @@ function browserFacts() {
     const gl = document.createElement('canvas').getContext('webgl2');
     env.webgl2 = Boolean(gl);
     const info = gl?.getExtension('WEBGL_debug_renderer_info');
-    env.gpu = gl ? String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : null;
+    env.gpu = gl?.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? null; // (lost graphics have no name)
     gl?.getExtension('WEBGL_lose_context')?.loseContext();
   } catch { env.webgl2 = env.webgl2 ?? null; }
   return env;
@@ -398,7 +398,7 @@ function failGame(error, message) {
   try {
     const stage = lastLoadMark();
     const report = { ...failureReport(startDone ? 'game_failed' : 'load_failed', error, { stage, env: browserFacts() }), pressed: isAsked() };
-    if (noGraphics) Object.assign(report, { graphics: error?.reason ?? 'no-webgl', browser_family: browserFamily(navigator.userAgent, navigator.userAgentData?.brands ?? []) });
+    if (noGraphics || message === GRAPHICS_LOST) Object.assign(report, { graphics: error?.reason ?? 'no-webgl', browser_family: browserFamily(navigator.userAgent, navigator.userAgentData?.brands ?? []) });
     window.__waterfrontFailure = { message, ...report };
     if (!failureReported) { failureReported = true; track(report.kind, report); startAnalytics({ soon: true }); }
   } catch { /* the report never hides the recovery dialog */ }
@@ -438,11 +438,12 @@ async function start() {
   // (no WebGL 2 at all, e.g. graphics acceleration turned off: say so plainly, before anything loads)
   // (graphics-check/: the usual settings first, then easier ones a reluctant GPU accepts; none at all -> the help screen)
   // (the first page may have begun with the programs of this start, in the canvas that the game draws into: load-time/early-programs.mjs)
-  const early = takeEarly();
-  const graphics = early?.graphics ?? findContext(() => document.createElement('canvas'), undefined, { shadows: !low });
-  if (!graphics.ok) throw Object.assign(Error('This browser has no WebGL 2 context (' + graphics.reason + ')'), { name: 'NoWebGL', reason: graphics.reason });
+  // (lost ones are asked for again a moment later: issue 929)
+  const look = () => findContext(() => document.createElement('canvas'), undefined, { shadows: !low });
+  const make = ({ attributes }, canvas) => new T.WebGLRenderer({ ...attributes, antialias: attributes.antialias && !low, ...(canvas && { canvas }) });
+  const { graphics, renderer, early } = await openGraphics({ early: takeEarly(pageQuality, noteStopped), look, make, stopped: stoppedHere(), noted: noteStopped });
+  noteStopped(false);
   if (graphics.step > 0) track('graphics_fallback', { step: graphics.step });
-  const renderer = new T.WebGLRenderer({ ...graphics.attributes, antialias: graphics.attributes.antialias && !low, ...(early && { canvas: early.canvas }) });
   withoutShaderLogs(renderer);
   // (asked for now, while the graphics process has nothing to do or the first page knows the answer: where three asks, at the first
   // batched mesh and the first sharp ground, it waits behind every program and picture sent until then, 0.8 s on a slow computer)
@@ -465,6 +466,7 @@ async function start() {
   renderer.domElement.addEventListener('webglcontextlost', event => {
     event.preventDefault();
     graphicsPaused = true;
+    noteStopped(true);
     runRecord.note({ graphicsLost: true });
     if (needsReload) return;
     // (the page has let pictures go once the chip held them, a phone its shapes too (air-perf/governor.js, shapesLost): it has to load again)
@@ -479,6 +481,7 @@ async function start() {
   });
   renderer.domElement.addEventListener('webglcontextrestored', () => {
     graphicsPaused = false;
+    noteStopped(false);
     if (needsReload) return;
     tryAgain.onclick = startsAgain;
     if (recovery.open) recovery.close();

@@ -6,6 +6,8 @@
 // (scripts/qa/waterfront/smoke.mjs), which reads it in browsers that hide the console (Safari).
 // Pure: the error, the load stage and the browser facts are passed in. Nothing about the player.
 
+import { quitAndOpen } from './graphics-check/stopped.mjs';
+
 export const MAX_ERROR_REPORTS = 5;
 
 const clip = (text, n) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -48,8 +50,12 @@ export const START_FAILED = 'The game could not load. Check your internet connec
 export const NO_WEBGL = 'The game can\'t load, because this browser has its 3D graphics turned off. Turn them on in its settings, ' +
   'or open fogcity.fun in another browser.';
 
+/** The browser has 3D graphics, but it has lost them before the game could draw (graphics-check/check.mjs, issue 929). */
+export const GRAPHICS_LOST = `The graphics did not start. ${quitAndOpen()}`;
+
 /** What the failure dialog says when the start fails: no WebGL is the one a player can fix themselves. */
 export function startFailureMessage(error) {
+  if (error?.name === 'NoWebGL' && error.reason === 'lost') return GRAPHICS_LOST;
   const text = String(error?.name ?? '') + ' ' + String(error?.message ?? error ?? '');
   return /webgl/i.test(text) ? NO_WEBGL : START_FAILED;
 }
