@@ -21,6 +21,9 @@ export function createAim(canvas, { armed, ready = () => false, now = () => fals
   const free = () => { wanted = false; if (locked()) doc.exitPointerLock?.(); };
   const given = () => { if (!wanted && locked()) doc.exitPointerLock?.(); };
   doc.addEventListener('pointerlockchange', given);
+  // (each frame: with the map or the menu up, the mouse is let go again while the page still holds it. A browser can
+  // miss the one request at the moment the map opens, and the player then can't click anything on the map)
+  const settle = () => { if (!playing()) free(); };
   function move(e) {
     if (!armed() || !playing()) return;
     const k = .0024;
@@ -46,7 +49,7 @@ export function createAim(canvas, { armed, ready = () => false, now = () => fals
   const blur = () => { aim.button = false; press = null; };
   globalThis.addEventListener?.('blur', blur);
   return {
-    aim, hold, free, locked,
+    aim, hold, free, locked, settle,
     /** True once after a click that raises the gun, and from the press on when robots were about. */
     click() { const was = clicked || Boolean(press?.now); clicked = false; return was; },
     /** The gun is up: the button that raised it among robots, and is still down, is its trigger from here on. */
