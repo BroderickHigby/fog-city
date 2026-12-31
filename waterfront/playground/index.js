@@ -142,11 +142,11 @@ body.pg-live:not(.pg-shoot) #album-photo-btn{display:none!important}
 body.pg-live #pg-arrow{top:max(16px,var(--pad-top,0px))}
 @media (pointer:coarse) and (max-width:460px) and (orientation:portrait){body.pg-live #pg-arrow{top:calc(var(--pad-top,10px) + 134px)}}
 /* The next turn of the directions to a famous place (issue 716): under the arrow's label, the corner's sign and the words. */
-#pg-turn{position:absolute;left:50%;top:238px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:min(560px,calc(100vw - 32px));padding:8px 18px 8px 12px;border-radius:14px;background:rgba(22,16,36,.9);border:2px solid #a56bff;color:#fff;font:700 19px/1.2 system-ui;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+#pg-turn{position:absolute;left:50%;top:238px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:max-content;max-width:min(560px,calc(100vw - 32px));padding:8px 18px 8px 12px;border-radius:14px;background:rgba(22,16,36,.9);border:2px solid #a56bff;color:#fff;font:700 19px/1.2 system-ui;box-shadow:0 6px 18px rgba(0,0,0,.45)}
 #pg-turn[hidden]{display:none}
 #pg-turn i{flex:none;font:900 34px/1 system-ui;font-style:normal;color:#cbb0ff;width:36px;text-align:center}
 #pg-turn small{display:block;font:600 13px/1.2 system-ui;color:#cbb0ff;margin-top:2px}
-@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#pg-turn{top:110px;font-size:15px;padding:5px 12px 5px 8px}#pg-turn i{font-size:24px;width:26px}}
+@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#pg-turn{top:110px;max-width:50vw;font-size:15px;padding:5px 12px 5px 8px}#pg-turn i{font-size:24px;width:26px}}
 @media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#pg-turn{top:calc(var(--pad-top,10px) + 262px);font-size:15px}}
 #pg-count{position:absolute;left:50%;top:34%;transform:translate(-50%,-50%);font:900 120px/1 system-ui;color:#f7c774;text-shadow:0 6px 24px rgba(0,0,0,.6)}
 /* (and what to do in this run, for the three seconds that the player waits) */

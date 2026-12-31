@@ -41,7 +41,7 @@ import radioCredits from './assets/radio/credits.html?url&no-inline';
 import {BAY_FM_HOSTS, savedBayFmHost} from './radio.js';
 import { createStreetAudio } from './street-audio.js';
 import { createNosSound } from './nos-sound.mjs';
-import { BUS_LEVEL } from './mix.mjs';
+import { busLevel } from './mix.mjs';
 import { ROOF_STEP_M, circleBlocked, circleBlockedBand, groundWater, meshGroundHeight, segmentBlocked, surfaceHeight } from '../src/sim/world.ts';
 import { carCircles, makeCar, sampleGround, CAR } from '../src/sim/car.ts';
 import { createWaterCrash, crashSpawn, dryCabPose, waterEntry, waterLevel } from './water-crash.mjs';
@@ -1259,7 +1259,7 @@ async function start() {
     flightPanel.hidden = false;
     $('flight-return').textContent = returnMode === 'intro' ? 'Back to start' : walking.player ? 'Return to walking' : returnMode === 'tour' ? 'Resume ride along' : 'Return to car';
     document.body.classList.add('playing');
-    if (bus) bus.gain.setTargetAtTime(0, audioContext.currentTime, .05);
+    setLevel();
     $('world').focus({ preventScroll:true });
     lastHud = -1;
   }
@@ -1275,7 +1275,7 @@ async function start() {
     if (walking.player) footChase(walking.player, 0, true);
     else chase(car, 0, true);
     curbs.stream.update(mode==='intro' && surveyViewer ? surveyViewer : worldHold.focus(walking.player ?? car));
-    if (bus) bus.gain.setTargetAtTime(muted ? 0 : BUS_LEVEL, audioContext.currentTime, .05);
+    setLevel();
     (mode === 'intro' ? ($('fly-start').hidden ? $('drive') : $('fly-start')) : $('world')).focus({ preventScroll:true });
     lastHud = -1;
   }
@@ -2204,10 +2204,12 @@ async function start() {
       /* Keyboard driving remains available on devices without a sound context. */
     }
   }
+  /** How loud the whole game is now (mix.mjs). */
+  function setLevel() { if (bus) bus.gain.setTargetAtTime(busLevel({ muted, air: mode === 'flight', hidden: document.hidden }), audioContext.currentTime, .05); }
   function changeMute() {
     muted = !muted;
     if (muted) { radio?.cancelBreak(); streetAudio?.silenceSpeech(); }
-    if (bus) bus.gain.setTargetAtTime(muted ? 0 : BUS_LEVEL, audioContext.currentTime, 0.05);
+    setLevel();
     $('mute').textContent = withKey(muted ? 'Sound off' : 'Sound on', '0');
     $('mute').setAttribute('aria-pressed', String(!muted));
   }
@@ -3476,7 +3478,7 @@ async function start() {
       : mode !== 'driver' ? 'mode:' + mode : empty ? 'empty' : aboard ? 'aboard' : wrecks.busy() ? 'wreck' : handlingDoor ? 'door' : null;
     controlBar.update({ show: !barOff, hiddenBy: barOff,
       onFoot: Boolean(walking.player), race: race.racing() || race.locked(), canLeave: race.locked() && padY({ locked: true, canLeave: race.canLeave(car), speed: Math.hypot(car.speed, car.lateral) }) === 'door', rockets: race.racing() && Boolean(rockets?.armed?.()), gun: gunOut, reloads: Boolean(gunplay?.reloads), trainer: trainer.connected(),
-      gears: trainer.dpad() && !walking.player && !gunOut, resetShown: resetHint.shown, rolling: Boolean(walking.player && empty && Math.hypot(car.speed, car.lateral) > ROLL.board) }, holding(), controlHints.info().kind);
+      gears: trainer.dpad() && !walking.player && !gunOut, resetShown: resetHint.shown, list: raceEnd.up(), rolling: Boolean(walking.player && empty && Math.hypot(car.speed, car.lateral) > ROLL.board) }, holding(), controlHints.info().kind);
     flown = car.grounded || walking.player ? 0 : flown + DT;
     if (!walking.player && !aboard && !someone && thrownOut(before, advanced, contacts)) throwOut(before);
     if (empty) { if (stepEmpty()) return; }
@@ -4256,6 +4258,7 @@ async function start() {
     }
   }
   document.addEventListener('visibilitychange', () => {
+    setLevel();
     if (document.hidden) overheard?.stop();
     parkedTapAt = null;
 

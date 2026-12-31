@@ -111,13 +111,7 @@ realSetInterval(runDue, 25);
  */
 let away = false;
 pt.background = async (seconds) => {
-  const tell = (hidden) => {
-    if (hidden) for (const [name, value] of [['hidden', true], ['visibilityState', 'hidden']]) Object.defineProperty(document, name, { configurable: true, get: () => value });
-    else { delete document.hidden; delete document.visibilityState; }
-    window.dispatchEvent(new Event(hidden ? 'blur' : 'focus'));
-    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
-  };
-  tell(true);
+  pt.tellHidden(true);
   away = true;
   try {
     for (let n = 0; n < seconds; n++) {
@@ -125,8 +119,15 @@ pt.background = async (seconds) => {
       runDue();
       if (n % 10 === 9) await new Promise((done) => realSetTimeout(done, 0));
     }
-  } finally { away = false; tell(false); }
+  } finally { away = false; pt.tellHidden(false); }
   return seconds;
+};
+/** Only tell the page that it lies behind another tab, or that it is back: its frames go on. */
+pt.tellHidden = (hidden) => {
+  if (hidden) for (const [name, value] of [['hidden', true], ['visibilityState', 'hidden']]) Object.defineProperty(document, name, { configurable: true, get: () => value });
+  else { delete document.hidden; delete document.visibilityState; }
+  window.dispatchEvent(new Event(hidden ? 'blur' : 'focus'));
+  document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
 };
 
 // Animation frames: the game's callbacks wait in a list; each real frame the pump moves the clock, then runs them.

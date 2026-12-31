@@ -101,6 +101,64 @@ const handsOn = (page: Page) => ({
   carTo: (x: number, z: number) => page.evaluate(([x, z]) => { Object.assign((window as any).__stand.game.car, { x, z, speed: 0 }); }, [x, z] as const),
 });
 
+type AnyScreen = (typeof PHONE_SCREENS)[number];
+/**
+ * The count of the gnomes hit covers nothing in each of these screens, with each card of the loops in turn and with a message, Dax's words and the name of the
+ * story's next chapter. (On a phone held sideways it lay on a mission's call, on one held upright on the money and the buttons: issue 948.)
+ */
+async function gnomeCount(page: Page, screens: readonly AnyScreen[], hold: (screen: AnyScreen) => Promise<unknown>) {
+  await fullDriveScreen(page);
+  const ids: string[] = await page.evaluate(async () => {
+    const w = window as any, { CARDS } = await import("/waterfront/loops/front.mjs" as string), { createTally } = await import("/waterfront/silly/tally.js" as string);
+    w.__tally = createTally(document);
+    // (the call of a mission: this page has no missions)
+    if (!document.getElementById("mission-offer")) document.querySelector("#loops-hud .loops-col[data-slot=left]")!.insertAdjacentHTML("beforeend", '<button id="mission-offer" type="button" class="lp-tap" data-calm="now" style="min-height:52px;pointer-events:auto" hidden></button>');
+    document.getElementById("hud")!.insertAdjacentHTML("beforeend", '<button id="sticky-next" data-story="getaway">Next: Getaway driver</button>');
+    document.getElementById("notice")!.textContent = "Pick up on North Point Street";
+    document.getElementById("race-caption")!.innerHTML = "<small>BAY FM</small>Bay FM traffic. A hot pink Spider wants a race. Honk if you dare.";
+    for (const n of document.querySelectorAll<HTMLElement>("#loops-hud .loops-col > *")) if (n.id !== "hud-notes") { n.hidden = true; if (n.id !== "flow-chain") n.replaceChildren("Getaway driver: lose the pie trucks"); }
+    return ["", "notice", "race-caption", ...new Set((CARDS as { id: string }[]).map((c) => c.id).filter((id) => document.getElementById(id)))];
+  });
+  expect(ids).toContain("mission-offer");
+  for (const screen of screens) {
+    await hold(screen);
+    for (const id of ids) {
+      const at = await page.evaluate(async (id) => {
+        const w = window as any, card = id ? document.getElementById(id)! : null;
+        w.__tally.hide(); if (card) card.hidden = false;
+        await w.__frames(3);
+        w.__tally.show(1_234, 33_252);
+        await w.__frames(2);
+        for (const a of document.getAnimations()) a.finish();
+        const b = document.getElementById("gnome-tally")!.getBoundingClientRect();
+        return { top: b.top, bottom: b.bottom, words: w.__tally.shown() };
+      }, id);
+      const where = `${screen[0]} x ${screen[1]}, ${id || "no card"}`;
+      expect(at.words, where).toBe("1,234 of 33,252 gnomes hit");
+      expect((await misplaced(page, screen, "#gnome-tally, #loops-hud .loops-col > :not(#hud-notes), #notice, #race-caption, #sticky-next")).filter((w) => w.includes("#gnome-tally")), where).toEqual([]);
+      if (id === "mission-offer") await page.locator("#mission-offer").click({ trial: true, timeout: 3_000 }); // (the call can be pressed all the while)
+      // (at the top: over the cars ahead, never among them)
+      expect(at.bottom - screen[2], where).toBeLessThan(Math.max(120, screen[1] * 0.33));
+      await page.evaluate((id) => { if (id) document.getElementById(id)!.hidden = true; }, id);
+    }
+  }
+}
+test("the count of gnomes hit covers nothing in the windows of a computer", async ({ page }) => {
+  const errors = await openLoops(page);
+  await gnomeCount(page, [[1920, 1080, 0, 0, 0, 0], [1280, 720, 0, 0, 0, 0], [1160, 700, 0, 0, 0, 0], [1000, 620, 0, 0, 0, 0], [900, 700, 0, 0, 0, 0]] as unknown as readonly AnyScreen[], (s) => page.setViewportSize({ width: s[0], height: s[1] }));
+  expect(errors).toEqual([]);
+});
+for (const [name, screens] of [["seven phones", PHONE_SCREENS], ["five tablets", TABLET_SCREENS]] as const) {
+  test.describe(name, () => {
+    test.use({ viewport: { width: screens[0]![0], height: screens[0]![1] }, isMobile: true, hasTouch: true });
+    test(`the count of gnomes hit covers nothing on ${name}`, async ({ page }) => {
+      const errors = await openLoops(page);
+      await gnomeCount(page, screens, await phoneHolder(page));
+      expect(errors).toEqual([]);
+    });
+  });
+}
+
 for (const [shape, use] of Object.entries(SHAPES)) {
   test.describe(shape, () => {
     test.use(use);
@@ -159,6 +217,29 @@ for (const [shape, use] of Object.entries(SHAPES)) {
       expect(await page.evaluate(() => (window as any).__notes())).toEqual(["Gig done \u00b7 Win a race"]);
       expect(await cards()).toEqual(["viewer-card"]);
       await expect(next).toBeVisible();
+      // (the tip for the next time, "Press T for more races", stands between the money and the column of the cards; it is for a keyboard or a controller, so not on a phone)
+      const lines = await page.evaluate(() => [".shift-meter", "#race-end-tip", '#loops-hud .loops-col[data-slot="left"]'].map((q) => {
+        const box = document.querySelector(q)?.getBoundingClientRect(); return box ? [Math.round(box.top), Math.round(box.bottom)] as const : null; }));
+      if (shape === "a computer") { expect(lines[1]![0]).toBeGreaterThanOrEqual(lines[0]![1]); expect(lines[1]![1]).toBeLessThanOrEqual(lines[2]![0]); }
+      // (the box of a gun in hand stands at the tip's place: the tip goes)
+      if (shape === "a computer") { await page.evaluate(() => document.body.classList.add("gun-out")); await expect(page.locator("#race-end-tip")).toBeHidden(); await page.evaluate(() => document.body.classList.remove("gun-out")); }
+      expect(errors).toEqual([]);
+    });
+
+    // (Seen by a robot: with a rider booked "Getaway driver" lay for eight seconds on the money and the career star. The owner wants his money on the screen all the time.)
+    test("with a rider on the way or aboard a card stands beneath the money, not over it", async ({ page }) => {
+      const errors = await openLoops(page);
+      const [money, card] = await page.evaluate(async () => {
+        document.body.classList.add("drive-hud"); // (what the game sets for a fare or a shift: sticky/index.js)
+        const card = document.getElementById("request-card")!; card.replaceChildren("Could we go by the water?"); card.hidden = false; card.dataset.calm = "now"; // (as while the rider says it; a mission's offer has the same place)
+        await (window as any).__frames(3);
+        return [".shift-meter", "#request-card"].map((q) => {
+          const n = document.querySelector<HTMLElement>(q)!, { left, top, right, bottom } = n.getBoundingClientRect();
+          return { shown: n.checkVisibility({ visibilityProperty: true }), left, top, right, bottom };
+        });
+      });
+      expect([money!.shown, card!.shown]).toEqual([true, true]);
+      expect(card!.left < money!.right && card!.right > money!.left && card!.top < money!.bottom && card!.bottom > money!.top, JSON.stringify([money, card])).toBe(false);
       expect(errors).toEqual([]);
     });
 
