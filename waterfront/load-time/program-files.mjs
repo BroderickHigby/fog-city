@@ -1,14 +1,11 @@
 // programs.json: the graphics programs of all opening races in one file (2026-12-25), for the build and for the test browser that
 // writes it (scripts/qa/waterfront/program-list.mjs). program-list.mjs says what it is for.
 //   { lines, texts, states, programs, starts: { id: [so many the photo waits for, ...the numbers of its programs, the first one first] } }
-// A start has a second list, <id>-low, for the lowest picture level: its programs are others.
 import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { joinPrograms } from './joined-pixels.mjs';
 import { listPrograms, packTexts, readPrograms, readTexts } from './program-list.mjs';
 
-/** Behind the name of a start: its list for the lowest picture level (./quality.js). */
-export const AT_LOW = '-low';
 /** The photo waits for the programs that were drawn until so long after it went (ms): the count, and the first 12 seconds of the race. */
 export const PHOTO_MS = 15000;
 
@@ -54,8 +51,7 @@ export const PROGRAMS_PLACE = 'window.__fcPrograms = ';
 export async function writeLists(all, dist) {
   const names = {};
   for (const id of Object.keys(all.starts)) {
-    // (the joined pixel texts are for a chip that gets a better picture)
-    const list = listOf(all, id), text = JSON.stringify(id.endsWith(AT_LOW) ? list : withJoined(list)), name = `assets/programs-${id}-${createHash('sha256').update(text).digest('base64url').slice(0, 8)}.json`;
+    const text = JSON.stringify(withJoined(listOf(all, id))), name = `assets/programs-${id}-${createHash('sha256').update(text).digest('base64url').slice(0, 8)}.json`;
     await writeFile(`${dist}/${name}`, text);
     names[id] = './' + name;
   }

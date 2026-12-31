@@ -41,8 +41,10 @@ export function localIso(ms) {
   const d = new Date(ms), p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
-/** The ride's name on Strava (owner, 2026-12-30): a ride with a race in it is a race. */
-export const rideName = (ride) => (ride.race ? 'Fog City Race' : 'Fog City Ride');
+export function rideName(start) {
+  const h = new Date(start).getHours();
+  return 'Fog City ' + (h < 5 ? 'night' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : h < 21 ? 'evening' : 'night') + ' ride';
+}
 /** The Strava activity id in an upload error such as "… duplicate of <a href='/activities/123'>…</a>". */
 export function duplicateOf(error) {
   const m = /duplicate of.*?(?:activities\/|activity )(\d+)/i.exec(String(error ?? ''));
@@ -187,7 +189,7 @@ export function createStrava({ storage = localStore(), fetchImpl = (...a) => glo
       form.append('data_type', 'tcx');
       form.append('sport_type', 'VirtualRide');
       form.append('trainer', '1');
-      form.append('name', rideName(ride));
+      form.append('name', rideName(ride.start));
       form.append('description', `Ridden in Fog City (fogcity.fun) through San Francisco${ride.trainer ? ' on ' + ride.trainer : ''}.`);
       form.append('external_id', `fogcity-${id}`);
       let up = await api('/uploads', { method: 'POST', body: form });

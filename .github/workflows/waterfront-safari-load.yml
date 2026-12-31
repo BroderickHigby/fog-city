@@ -1,104 +1,54 @@
 name: Waterfront Safari load
-# A STUDY ON A BRANCH, NOT FOR MAIN. Read-only: it builds three states of the game, visits them on Windows machines and publishes nothing; the numbers
-# are in the jobs' logs.
-#   live: main, as it is live     low: it makes the graphics programs of the lowest picture level behind the start menu (#919)
-#   pace: this commit, the same, and the start menu's own pictures say how many of them go out at once
+# One measured load of the built game in real Safari on a hosted Mac: how long the start menu takes,
+# how much of that is shader compiling and main-thread work, and Safari's memory. Read-only: it
+# publishes nothing. The numbers are in the job log and the uploaded artifact.
 on:
   workflow_dispatch:
 
 concurrency:
-  # (a name of its own: it must not end the studies that run or wait on the same branch)
-  group: waterfront-windows-pace-${{ github.ref }}
+  group: waterfront-safari-load-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build (${{ matrix.name }})
+  safari:
+    name: Load the game in Safari (${{ matrix.mac }})
+    # (hosted Apple-silicon Macs are sometimes out of capacity: the Intel one is a second chance at a result)
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: live, commit: 1e7c1dd689e32906c52cc7fe9f5be64849b1d18c }
-          - { name: low, commit: "${{ github.sha }}", without: scripts/qa/waterfront/pace.patch }
-          - { name: pace, commit: "${{ github.sha }}" }
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+        mac: [macos-latest]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with:
-          ref: ${{ matrix.commit }}
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: pnpm
-      - if: matrix.without
-        run: git apply -R "${{ matrix.without }}" && git diff --stat
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:waterfront "$RUNNER_TEMP/site"
-      - run: node scripts/qa/waterfront/stamp-pages.mjs "$RUNNER_TEMP/site" "${{ matrix.commit }}"
-      # (Windows reserves the name aux: that one sound stays behind)
-      - run: tar -C "$RUNNER_TEMP" --exclude='aux.*' -chf "$RUNNER_TEMP/site-${{ matrix.name }}.tar" site
-      - uses: actions/upload-artifact@v6
-        with:
-          name: site-${{ matrix.name }}
-          path: ${{ runner.temp }}/site-${{ matrix.name }}.tar
-          compression-level: 0
-          retention-days: 2
-
-  windows:
-    name: Windows (${{ matrix.round }})
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        round: [1, 2, 3]
-    runs-on: windows-latest
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
-    env:
-      ANGLE: d3d11-warp,d3d11
-      CHANNEL: chrome
-    steps:
-      - name: Let Git have a file name that Windows reserves (aux.mp3), and leave the ends of lines alone
+      - name: Let safaridriver drive Safari
         run: |
-          git config --system core.protectNTFS false
-          git config --global core.protectNTFS false
-          git config --global core.autocrlf false
-      - uses: actions/checkout@v5
+          sw_vers
+          system_profiler SPDisplaysDataType | head -20 || true
+          sudo safaridriver --enable
+      - name: Load the game in Safari
+        env:
+          SETTLE_MS: 40000
+        # (the first load also warms the machine's own shader cache, so it is repeated before the comparisons)
+        run: >
+          node scripts/qa/waterfront/safari-load.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/safari-load"
+          "quality=medium&weather=clear"
+          "quality=medium&weather=clear"
+          "quality=medium&weather=clear&readyAll=1"
+          "quality=medium&weather=clear&texFar=1"
+      - if: always()
+        uses: actions/upload-artifact@v6
         with:
-          sparse-checkout: |
-            scripts/qa/waterfront
-            waterfront/load-time
-      - uses: pnpm/action-setup@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v6
-        with:
-          path: ${{ runner.temp }}/sites
-          merge-multiple: true
-      - name: The sites, and the machine
-        run: |
-          cd "$RUNNER_TEMP"
-          for name in live low pace; do mkdir -p "s-$name"; tar -C "s-$name" -xf "sites/site-$name.tar"; rm "sites/site-$name.tar"; ls "s-$name/site" | head -3; done
-          nproc; df -h . | tail -1
-      - name: Each state of the game, pressed after 2 s and after 25 s, in another order on each machine and then backwards
-        run: |
-          # (laptop: what Chrome on a usual Windows laptop calls its graphics chip, the game gives it the lowest picture level. high: its own name, the highest level)
-          laptop='ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 vs_5_0 ps_5_0, D3D11)'
-          visit() { SITE="$RUNNER_TEMP/s-$1/site" NAME="$1-$2-$3" PRESS_S=$3 GPU="$([ $2 = laptop ] && echo "$laptop")" node scripts/qa/waterfront/win-pace.mjs || true; }
-          case ${{ matrix.round }} in 1) order="live low pace"; back="pace low live";; 2) order="pace live low"; back="low live pace";; *) order="low pace live"; back="live pace low";; esac
-          for s in $order; do visit $s laptop 2; done
-          for s in $order; do visit $s laptop 25; done
-          for s in $order; do [ $s = low ] || visit $s high 2; done
-          for s in $back; do visit $s laptop 25; done
-          for s in $back; do visit $s laptop 2; done
-          for s in $back; do [ $s = low ] || visit $s high 2; done
+          name: safari-load-${{ matrix.mac }}
+          path: ${{ runner.temp }}/safari-load
+          if-no-files-found: ignore

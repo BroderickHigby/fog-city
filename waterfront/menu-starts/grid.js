@@ -49,7 +49,7 @@ if (earlyGrid) attachTrainerFront({ after: document.querySelector('#intro .grid-
 /** The browser makes the graphics programs of this start beside the page, before a press and after it (../load-time/early-programs.mjs). */
 function programsEarly() {
   const list = window.__fcProgramList?.('low');
-  if (list) import('../load-time/early-programs.mjs').then(({ beginEarly }) => beginEarly({ list, atLow: () => window.__fcProgramList('low', true) })).catch(() => { /* the game makes them */ });
+  if (list) import('../load-time/early-programs.mjs').then(({ beginEarly }) => beginEarly({ list })).catch(() => { /* the game makes them */ });
 }
 /**
  * The whole game loads behind the menu (online.js), and the menu stays quick: the page makes the map of the city a few milliseconds at a time

@@ -5,47 +5,27 @@
 // Start race, and which start this visit gets is known as the page opens (menu-starts/first-start.mjs). So once the page stands,
 // it gets the list of that start (0.2 MB) and begins, in the canvas that the game will draw into. When the game's code runs, it goes
 // on with the canvas and the programs (main.js: takeEarly()).
-// Nobody shall feel it: few programs at a time, for a picture of the page waits for those that are on their way. How many depends on the
-// computer, and the page's own pictures tell it (createMenuPace).
-// Where a start makes its programs in another way (Safari, phones), or where the graphics chip wants easier settings than the usual
-// ones, nothing begins here. The lowest picture level has a list of its own: a laptop with Windows needs longest for these programs.
+// Nobody shall feel it: few programs at a time, for a picture of the page waits for those that are on their way.
+// Where a start makes its programs in another way (Safari, phones, low quality), or where the graphics chip wants easier settings
+// than the usual ones, nothing begins here.
 
 import { askFirst, keepAnswers } from '../air-perf/known-answers.mjs';
 import { AT_ONCE, BESIDE, createReadyMade, EVERY_MS } from '../air-perf/ready-made.mjs';
 import { findContext } from '../graphics-check/check.mjs';
-import { isAnswered, isAsked } from '../menu-starts/asked.mjs';
+import { isAnswered } from '../menu-starts/asked.mjs';
 import { lookLevelFromParams, lookSettings } from '../look/settings.js';
 import { readPrograms } from './program-list.mjs';
 import { gameParams, pageQuality } from './quality.js';
 
-/**
- * While somebody looks at the start menu. most: so many programs are with the browser at once. It begins with a few. Each picture of the page that comes in time lets
- * two more out, and after a late one there are half as many: on a computer with two cores 24 at once kept the answer to a press away for seven seconds (2026-12-30).
- * ahead: so much work for the graphics process is on its way (ms): two first draws on a Mac.
- */
-export function createMenuPace({ few = 8, most = 24, lateMs = 100 } = {}) {
-  let last = null;
-  return {
-    most: few, ahead: 70,
-    /** The page draws a picture now (the time that requestAnimationFrame gives). */
-    picture(at) {
-      if (last !== null) this.most = at - last > lateMs ? Math.max(1, this.most >> 1) : Math.min(most, this.most + 2);
-      last = at;
-    },
-  };
-}
-export const LOOKING = createMenuPace();
-/** From the press to its answer on the screen: the loading photo is drawn first. */
-const PRESSED = { most: 0, ahead: 0 };
+/** So many programs are with the browser at once, and so much work for the graphics process is on its way (ms): two first draws on a Mac. */
+export const LOOKING = { most: 24, ahead: 70 };
 /** Once the press has its answer on the screen (the loading photo), while the game's code comes and runs. */
 export const ANSWERED = { most: AT_ONCE, ahead: BESIDE.ahead };
-/** What goes for a press that has (not) come and its answer. (menu-starts/asked.mjs) */
-export const paceNow = ({ asked = isAsked, answered = isAnswered, pace = LOOKING } = {}) => (answered() ? ANSWERED : asked() ? PRESSED : pace);
 /** The page is in the background: somebody looks again after (ms). */
 const AWAY_MS = 500;
 
 /** Does a page of this quality make its programs ahead of time? */
-export const madeAhead = (quality) => !quality.cinema && !quality.handheld;
+export const madeAhead = (quality) => quality.level !== 'low' && !quality.cinema && !quality.handheld;
 
 /**
  * Do Apple chips get the joined texts? Not yet: they are equal point by point in software, but nobody has drawn them on a real Apple chip. With them the photo at
@@ -73,15 +53,14 @@ export function createEarly() {
   /** The visitor goes on to another page. The browser may keep this one for its Back button. */
   const leaves = () => { if (its) letGo(); };
   return {
-    /** menu-starts/grid.js, once the first page stands. Resolves to true when it has begun. answered(): the visitor has pressed and sees the loading photo (menu-starts/asked.mjs).
-     *  atLow(): asks for the list of the lowest picture level. Only here the page knows its level. */
-    async begin({ list, atLow = () => null, quality = pageQuality, params = gameParams(), page = globalThis, doc = document, asked = isAsked, answered = isAnswered, pace = LOOKING, frame = (run) => requestAnimationFrame(run), makeCanvas = () => doc.createElement('canvas'), find = findContext, later = setTimeout, now = () => performance.now() }) {
+    /** menu-starts/grid.js, once the first page stands. Resolves to true when it has begun. answered(): the visitor has pressed and sees the loading photo (menu-starts/asked.mjs). */
+    async begin({ list, quality = pageQuality, params = gameParams(), page = globalThis, doc = document, answered = isAnswered, makeCanvas = () => doc.createElement('canvas'), find = findContext, later = setTimeout, now = () => performance.now() }) {
       if (over || its || !madeAhead(quality) || params.get('programList') === '0') return false;
-      const low = quality.level === 'low', programs = await (low ? atLow() : list);
+      const programs = await list;
       if (!programs || over) return false;
-      const at = Math.round(now()), graphics = find(makeCanvas, undefined, { shadows: !low });
+      const at = Math.round(now()), graphics = find(makeCanvas);
       if (!graphics.ok || graphics.step > 0 || graphics.manualShadows) return false;
-      const canvas = makeCanvas(), gl = canvas.getContext('webgl2', asThree({ ...graphics.attributes, antialias: graphics.attributes.antialias && !low })); // (main.js: the same settings)
+      const canvas = makeCanvas(), gl = canvas.getContext('webgl2', asThree(graphics.attributes));
       canvas.style.display = 'block'; // (as three.js does with its own)
       if (!gl || !askFirst(gl)) return false;
       keepAnswers(gl);
@@ -92,11 +71,9 @@ export function createEarly() {
       page.addEventListener?.('pagehide', leaves, { once: true });
       globalThis.__fcMaking = () => maker.secondsLeft; // (the loading bar asks: ./bar.js)
       const mine = its;
-      // (for the game too, which goes on with these programs behind the menu)
-      frame(function look(time) { if (answered() || gl.isContextLost() || !maker.left) return; pace.picture(time); frame(look); });
       (function turn() {
         if (its !== mine || gl.isContextLost() || !maker.left) return;
-        if (!doc.hidden) maker.step(paceNow({ asked, answered, pace }));
+        if (!doc.hidden) maker.step(answered() ? ANSWERED : LOOKING);
         later(turn, doc.hidden ? AWAY_MS : EVERY_MS);
       })();
       return true;

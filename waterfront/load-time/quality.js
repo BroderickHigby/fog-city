@@ -128,11 +128,13 @@ if (typeof window !== 'undefined') ownFlagOut();
 const cinemaFlag = typeof location !== 'undefined' && new URLSearchParams(location.search).get('quality') === 'cinema';
 /** What the address, the saved choice and this computer say now. auto: the watch's saved level. */
 function read(auto) {
-  const level = qualityLevel(undefined, null, undefined, auto);
-  return { level, source: qualitySource(), cinema: cinemaFlag, handheld: level === 'low' && browserHandheld() };
+  const level = qualityLevel(undefined, null, undefined, auto), handheld = level === 'low' && browserHandheld();
+  const lighter = level === 'low' && !handheld && (globalThis.history?.state?.fcLighter === true || (qualitySource() === 'auto' && qualityTries.light()));
+  return { level, source: qualitySource(), cinema: cinemaFlag, handheld, lighter };
 }
 /** This page's level and how it was chosen (air-perf/governor.js). handheld: a phone or tablet at Low
- * (no near car meshes, far districts only on approach: device-profile.mjs). */
+ * (no near car meshes, far districts only on approach: device-profile.mjs). lighter: a computer at Low whose graphics
+ * stopped before; it takes smaller pictures too (startLighter). */
 export const pageQuality = typeof window === 'undefined' ? { level: 'high', source: 'flag', cinema: cinemaFlag, handheld: false } : read(qualityTries.next());
 
 /** The address as the game will have it. (The first page works ahead before the level stands there: beginVisit.) */
@@ -183,6 +185,22 @@ if (typeof window !== 'undefined') {
 }
 
 /**
+ * "Try again" after the graphics stopped (graphics-check/stopped.mjs): the page starts at Low with smaller pictures, so that the same computer does
+ * not lose them again (issue 913). On Auto the next visits do so too, until a try of Medium was good (quality-tries.mjs). A level that the
+ * player chose stays saved, and only this one address says Low; so does the address of a browser that keeps nothing.
+ */
+export function startLighter() {
+  if (automatic()) qualityTries.stopped(true);
+  if (!automatic() || !qualityTries.light()) {
+    const params = new URLSearchParams(location.search), state = { ...history.state, fcLighter: true };
+    delete state.fcAutoQuality;
+    params.set('quality', 'low');
+    history.replaceState(state, '', `${location.pathname}?${params}${location.hash}`);
+  }
+  location.reload();
+}
+
+/**
  * Medium's settings on the running game (called once from trackLoads). Nothing since 2026-12-03: Medium keeps
  * High's pixel ratio (up to 1.5) and its 3072 px sun shadow (look/settings.js). At pixel ratio 1 and 1024 px
  * every edge and every shadow was soft on a Retina screen, and Safari runs every Mac at Medium (it hides the
@@ -203,11 +221,13 @@ function chooseQuality(choice) {
     location.search = search;
     return;
   }
-  // Auto may already have written the chosen level into this URL. Remove
-  // that marker before reloading, including when we couldn't save the choice.
-  if (history.state?.fcAutoQuality) {
+  // Auto may already have written the chosen level into this URL, and a start after the
+  // graphics stopped is lighter. Remove these markers before reloading, including when we
+  // couldn't save the choice.
+  if (history.state?.fcAutoQuality || history.state?.fcLighter) {
     const state = { ...history.state };
     delete state.fcAutoQuality;
+    delete state.fcLighter;
     history.replaceState(state, '');
   }
   location.reload();

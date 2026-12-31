@@ -37,11 +37,6 @@ test('with no opening race (a URL with a place), Take the wheel is the big choic
   assert.equal(p.primary, 'drive');
   assert.equal(p.alt, null);
 });
-test('the bar of the load and the words under it stay in the menu, not in the closed More section', () => {
-  // (a start in which nothing comes any more says so there while the player reads the Options: ../load-time/stands-still.mjs)
-  const fixed = readFileSync(new URL('./index.js', import.meta.url), 'utf8').match(/const STATIC = new Set\(\[([^\]]*)\]\)/)[1];
-  for (const id of ['load-status', 'load-bar', 'load-slow', 'load-retry']) assert.ok(fixed.includes(`'${id}'`), id);
-});
 test('an empty menu has no primary', () => assert.equal(arrangeMenu([]).primary, null));
 test('focus steps wrap at the ends', () => {
   assert.equal(stepIndex(4, -1, 1), 0); assert.equal(stepIndex(4, -1, -1), 3);

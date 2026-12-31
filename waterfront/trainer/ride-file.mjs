@@ -20,8 +20,7 @@ export const riding = ({ watts = 0, speed = 0 }) => watts > 0 || speed > 0.3;
  * Adds one tick to the ride (`at` is the wall clock in ms). Ticks are averaged into one point a second.
  * Returns the same ride object, changed (it is the recorder's own copy).
  */
-export function addTick(ride, { at, watts = 0, cadence = 0, heartRate = 0, speed = 0, grade = 0, dt, race = false }) {
-  if (race) ride.race = true; // (the name on Strava)
+export function addTick(ride, { at, watts = 0, cadence = 0, heartRate = 0, speed = 0, grade = 0, dt }) {
   const meters = Math.max(0, speed) * dt;
   ride.meters += meters;
   ride.kj += (Math.max(0, watts) * dt) / 1000;

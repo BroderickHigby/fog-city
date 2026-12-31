@@ -37,7 +37,6 @@ export function createRest({ asked = isAsked, answered = isAnswered, whenShown =
   let from = now();
   const answer = () => (asked() && !answered() ? new Promise(whenShown) : undefined);
   return () => {
-    globalThis.__fcRests = (globalThis.__fcRests ?? 0) + 1; // (the start goes on: ./stands-still.mjs)
     if (asked()) return answer();
     return now() - from < PART_MS ? undefined : new Promise((go) => { idle(go); }).then(() => { from = now(); return answer(); });
   };

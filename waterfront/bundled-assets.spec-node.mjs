@@ -115,7 +115,7 @@ test('the public release ships every file its code asks for by URL', { timeout: 
       }
     }
 
-    const earlyPack = entry.match(/window\.__fcOpeningPack = onceMore\(\(again, signal\) => inflate\(get\(pick\('\.\/(assets\/streets-start-[a-f0-9]{16}\.bin)'\) \+ again, /); // (at once, and once more when nothing comes: load-time/stands-still.mjs)
+    const earlyPack = entry.match(/fetch\(pick\('\.\/(assets\/streets-start-[a-f0-9]{16}\.bin)'\)\)/);
     assert.ok(earlyPack, 'start fetching the compressed start-area pack while the game module loads');
     // (the rest packs are fetched by name from ./assets/ after the first frame)
     const restName = entry.match(/'(streets-rest-[a-f0-9]{16}\.bin)'/);

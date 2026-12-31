@@ -6,8 +6,6 @@
 //   { kind: 0 points, 1 lines, 4 triangles; blend: null or [source, target, source alpha, target alpha, how, how alpha]; mask: 0 to 15;
 //     cover: alpha to coverage; into: { at: { place: [format, samples] }, colors: [drawn or not] };
 //     shape: [[name, column, size, type, normalized, whole numbers, stride, offset, step]] }
-// At the lowest picture level the game draws straight to the screen (window.__programsToScreen): such a program is noted as if it drew
-// into a picture of the same kind, for the page's early draws must not touch the screen. At the others only the last step draws there.
 // Nothing is drawn on this computer: it has no graphics chip, and only what is asked for counts.
 (() => {
   const P = WebGL2RenderingContext.prototype, DONE = 0x91b1, BESIDE = 'KHR_parallel_shader_compile';
@@ -52,8 +50,6 @@
   for (const name of ['texImage2D', 'texImage3D']) wrap(name, (native) => function (target, level, format, ...a) { if (level === 0) keep(chipOf(this).bound[side(target)], format, 0); return native.call(this, target, level, format, ...a); });
 
   const KIND = [0, 1, 1, 1, 4, 4, 4];
-  /** The page's own canvas, as three.js asks for it at Low: four bytes for the color, and depth. */
-  const SCREEN = { at: { 0x8ce0: [0x8058, 0], 0x8d00: [0x81a6, 0] }, colors: [true, false, false, false] };
   function into(gl) {
     const at = {};
     for (const place of [0x8ce0, 0x8ce1, 0x8ce2, 0x8ce3, 0x8d00, 0x8d20]) {
@@ -85,10 +81,11 @@
     const key = [idOf(gl.getParameter(gl.VERTEX_ARRAY_BINDING)), idOf(target), KIND[mode], blend, chip.mask, chip.cover].join('|');
     if (p.keys.has(key)) return;
     p.keys.add(key);
-    if (!target && !window.__programsToScreen) return;
+    // (straight to the screen: the page's early draws must not touch it)
+    if (!target) return;
     p.active ??= Array.from({ length: gl.getProgramParameter(chip.program, gl.ACTIVE_ATTRIBUTES) }, (_, i) => gl.getActiveAttrib(chip.program, i)).filter((a) => !a.name.startsWith('gl_'))
       .flatMap((a) => Array.from({ length: a.size }, (_, n) => [a.size > 1 ? a.name.replace(/\[0\]$/, `[${n}]`) : a.name, { 0x8b5a: 2, 0x8b5b: 3, 0x8b5c: 4 }[a.type] ?? 1]));
-    p.states.push({ kind: KIND[mode], blend, mask: chip.mask, cover: chip.cover, into: target ? into(gl) : SCREEN, shape: shapeOf(gl, chip.program, p.active) });
+    p.states.push({ kind: KIND[mode], blend, mask: chip.mask, cover: chip.cover, into: into(gl), shape: shapeOf(gl, chip.program, p.active) });
   }
   for (const name of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements']) P[name] = function (mode) { see(this, mode); };
   function many(gl, extension) {
