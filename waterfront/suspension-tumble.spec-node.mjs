@@ -79,6 +79,16 @@ test('a race car is put back on the course instead, 2 s at rest on its side or r
   assert.ok(tr.every((p) => !p.tumble?.righting), 'never righted in place');
 });
 
+test('a race car that stands on its nose is put back after 4 s, though it is not flat yet', () => {
+  // (a rival who ran into a house on Hyde Street stood so for 6 s, while his car tipped over ever so slowly)
+  let car = makeCar(0, 0, 0), s = restingSuspension(wheelSupports(car, () => 0)), t = 0;
+  s = startTumble(s, { axis: 'pitch', angle: -Math.atan2(TUMBLE.halfLength, TUMBLE.below), rate: 0 });
+  s = { ...s, tumble: { ...s.tumble, putBack: true } };
+  for (; t < 8 && !crashReset(s); t += DT) ({ car, suspension: s } = stepCurb(car, s, () => 0, DT));
+  assert.ok(!s.tumble.settled, 'it still stands on its nose');
+  assert.ok(Math.abs(t - TUMBLE.standsMost) < 3 * DT, t.toFixed(2) + ' s');
+});
+
 test('nobody drives a tumbling car: full gas and steer once it tumbles change nothing', () => {
   const a = intoWall(25, 90, { seconds: 3 }), b = intoWall(25, 90, { seconds: 3, input: { throttle: 1, steer: 1, brake: 0, actions: 0 } });
   const i = a.findIndex((p) => p.tumble);
