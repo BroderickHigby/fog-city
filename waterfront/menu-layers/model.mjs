@@ -65,6 +65,12 @@ export function withButton(label, id, device) {
   return name ? `${label} · ${name}` : label;
 }
 
+/** A label from withButton split into its words and its button: "Quit · X" → ['Quit', 'X'], "Quit" → ['Quit', '']. */
+export function labelParts(text) {
+  const i = String(text).lastIndexOf(' · ');
+  return i < 0 ? [String(text), ''] : [text.slice(0, i), text.slice(i + 3)];
+}
+
 /** The next tab for LB (-1) and RB (+1), wrapping. */
 export function stepTab(at, direction, tabs = TAB_IDS) {
   const i = Math.max(0, tabs.indexOf(at));
@@ -101,7 +107,7 @@ export function quitPlan(ride, device) {
     return { title: 'End your ride?', line: `Your ride goes to Strava${ride.athlete ? ' (' + ride.athlete + ')' : ''}, then the game goes back to the start screen.`, go: choose('Save ride and quit'), stay };
   }
   if (ride?.recording) {
-    return { title: 'End your ride?', line: 'Your ride is kept on this computer and goes to Strava once you connect it (Trainer → Strava). Then the game goes back to the start screen.', go: choose('Save ride and quit'), stay };
+    return { title: 'End your ride?', line: 'Your ride is kept on this computer and goes to Strava by itself once you connect it. Connect now, or save it as a file for strava.com/upload. Then the game goes back to the start screen.', go: choose('Save ride and quit'), stay };
   }
   return { title: 'Quit this drive?', line: 'The game goes back to the start screen. Your money, cars and best times stay.', go, stay };
 }
@@ -111,7 +117,7 @@ export function savedLine(r) {
   if (!r) return 'Going back to the start screen…';
   if (r.sent) return 'Saved to Strava. Going back to the start screen…';
   if (r.connected) return 'Strava did not answer: the ride waits on this computer and goes next time. Going back to the start screen…';
-  if (r.ride || r.waiting) return 'Your ride is kept on this computer. Connect Strava in Trainer to send it. Going back to the start screen…';
+  if (r.ride || r.waiting) return 'Your ride is kept on this computer and goes to Strava once you connect it (Connect your Strava on the start screen). Going back to the start screen…';
   return 'Going back to the start screen…';
 }
 
@@ -127,4 +133,21 @@ export function padAction(e, { confirming }) {
   if (e.lb || e.rb) return { step: e.rb ? 1 : -1 };
   if (e.x) return { quit: 'open' };
   return null;
+}
+
+/**
+ * A setting's name for its switch row: the button's text without its state ("Sound on" → "Sound", "Captions off" →
+ * "Captions"). The switch itself shows on or off (review, 2026-12-29: settings drawn as buttons that read "on").
+ */
+export function switchLabel(text) {
+  const t = String(text ?? '').replace(/[\s\u00a0]+/g, ' ').trim();
+  // (a module that writes its key into the text, "Sound off · 0": the key goes too, the row is named by its setting)
+  return t.replace(/\s*·\s*\S+$/, '').replace(/\s+(on|off)$/i, '').trim() || t;
+}
+
+/** A picker that is only On and Off (Speed blur) is a switch: its option values for on and off, or null. */
+export function onOffPicker(options) {
+  if (!Array.isArray(options) || options.length !== 2) return null;
+  const on = options.find(([, label]) => /^on$/i.test(String(label).trim())), off = options.find(([, label]) => /^off$/i.test(String(label).trim()));
+  return on && off ? { on: on[0], off: off[0] } : null;
 }

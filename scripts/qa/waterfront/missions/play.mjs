@@ -19,11 +19,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { CHAPTERS } from '../../../../waterfront/story/story.mjs';
 
-const { chromium } = createRequire(import.meta.url)('@playwright/test');
+const { chromium } = createRequire(import.meta.url)('playwright');
 const arg = (name, def = null) => { const i = process.argv.indexOf('--' + name); return i < 0 ? def : process.argv[i + 1]; }, has = (name) => process.argv.includes('--' + name);
 const touch = has('touch'), sound = has('sound'), [width, height] = arg('size', touch ? '844x390' : '1280x720').split('x').map(Number), out = arg('out', '/tmp/missions');
 mkdirSync(out, { recursive: true });
-const live = arg('live');
 let base = arg('url'), server = null;
 if (!base) {
   const { createServer } = await import('vite'), root = new URL('../../../../', import.meta.url).pathname;
@@ -31,10 +30,9 @@ if (!base) {
   await server.listen();
   base = 'http://127.0.0.1:' + server.httpServer.address().port;
 }
-const vite = base; if (live) base = live;
 const t0 = Date.now(), log = (...a) => console.log('[' + ((Date.now() - t0) / 1000).toFixed(0).padStart(4) + ' s]', ...a);
-const browser = await chromium.launch({ ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}), args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio', ...(sound ? ['--autoplay-policy=no-user-gesture-required'] : []), ...(process.env.FOGCITY_SESSION ? ['--fogcity-session=' + process.env.FOGCITY_SESSION] : [])] });
-const page = await (await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, hasTouch: touch, isMobile: touch, serviceWorkers: 'block' })).newPage(), errors = [], checks = [], pictures = [];
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio', ...(sound ? ['--autoplay-policy=no-user-gesture-required'] : []), ...(process.env.FOGCITY_SESSION ? ['--fogcity-session=' + process.env.FOGCITY_SESSION] : [])] });
+const page = await (await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, hasTouch: touch, isMobile: touch })).newPage(), errors = [], checks = [], pictures = [];
 page.on('pageerror', (e) => errors.push('pageerror: ' + String(e).slice(0, 300)));
 page.on('console', (m) => { if (m.type() === 'error' || /\[missions\]/.test(m.text())) errors.push(m.type() + ': ' + m.text().slice(0, 300)); });
 const check = (name, ok, detail = '') => { checks.push({ name, ok: Boolean(ok), detail }); log(ok ? 'PASS' : 'FAIL', name, detail); };
@@ -57,16 +55,8 @@ if (sound) await page.addInitScript(() => {
 if (arg('chapter')) await page.addInitScript((won) => localStorage.setItem('fogcity.story.v1', JSON.stringify({ tries: {}, won })), Object.fromEntries(CHAPTERS.slice(0, CHAPTERS.findIndex((c) => c.id === arg('chapter'))).map((c) => [c.id, true])));
 
 // ---------------------------------------------------------------- the game, and the hands on it
-// (scratch: the live game, with the computer driver's own files from this copy of the source)
-if (live) await page.route((u) => u.origin === live && /^\/(scripts|waterfront|node_modules|src|@)/.test(u.pathname), async (route) => {
-  const u = new URL(route.request().url());
-  try { await route.fulfill({ response: await route.fetch({ url: vite + u.pathname + u.search }) }); } catch (e) { log('driver file', u.pathname, String(e).slice(0, 120)); await route.abort(); }
-});
-let joinNow = null; const joined = new Promise((r) => { joinNow = r; });
-if (process.env.MPURL) await page.route('**/mp/quick*', async (route) => { await joined; await route.continue(); });
-if (live) await page.route('**/mp/quick*', (route) => route.abort()); // (alone: no lobby)
-const query = new URLSearchParams({ perf: '1', ...(sound ? {} : { mute: '1' }), quality: 'low', analytics: 'off', opening: '0', view: 'marina', weather: 'clear', shaderGate: '0', portrait: '1', events: 'off', ...(process.env.MPURL ? { mp: '1', mpUrl: process.env.MPURL } : {}) });
-await page.goto(base + (live ? '/?' : '/waterfront/?') + query, { waitUntil: 'domcontentloaded' });
+const query = new URLSearchParams({ perf: '1', ...(sound ? {} : { mute: '1' }), quality: 'low', analytics: 'off', opening: '0', view: 'marina', weather: 'clear', shaderGate: '0', portrait: '1', events: 'off' });
+await page.goto(base + '/waterfront/?' + query, { waitUntil: 'domcontentloaded' });
 await page.waitForFunction(() => window.__waterfront?.info?.().mode === 'intro', null, { timeout: 600_000 });
 await page.waitForFunction(() => { const b = document.getElementById('drive'); return b && !b.disabled && b.getClientRects().length > 0; }, null, { timeout: 240_000 });
 await page.evaluate(() => document.getElementById('drive').click());
@@ -395,9 +385,6 @@ const STEPS = {
   /** The heist, from the pier over the bay and the bridge. `heist-ring`: from its ring; `heist-far`: asked for at the other end of the city. */
   async heist() {
     await watchHeist(); await page.evaluate(() => window.__fogMissions.play('heist')); await begins('heist', true);
-    if (process.env.MPURL) { log('joins the lobby'); joinNow();
-      for (let k = 0; k < 8; k++) { await go(1.5, 'heist'); await new Promise((r) => setTimeout(r, 1500)); const v = await st(), i = await page.evaluate(() => { const i = globalThis.__fogMultiplayer.info(); return { players: i.room?.players?.length, race: i.race?.phase ?? i.race, near: i.near, note: i.ui.note, room: i.room?.code }; }); log('with another driver online', JSON.stringify({ at: v.at, id: v.id, phase: v.phase, t: v.t, ...i }).slice(0, 1500)); }
-      await picture('heist-online'); return; }
     const s = await drives('heist', 'heist', {}, 420, { pier: '(m) => m.t > 6', boat: '(m) => m.stage === 1 && m.info.run.t > 9', gold: '(m) => m.stage === 2 && m.info.run.crates.length >= 2', car: '(m) => m.stage === 3 && m.info.run.t > 4',
       hunted: '(m) => m.stage === 3 && m.info.hunters.some((h) => h.on && h.gap < 14)', bridge: '(m, i) => m.stage === 3 && i.car.z < -1900', over: '(m) => m.phase === "over"' });
     check('a computer driver gets the gold away', s.phase === 'result' && s.out?.won, JSON.stringify(s.out)); await go(0.6); await picture('heist-result'); log('told', JSON.stringify(await told())); await dry();

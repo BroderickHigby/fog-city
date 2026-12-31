@@ -28,9 +28,9 @@ export function hitLine({ outcome = null, name = 'a rival', pop = false } = {}) 
   return { text: 'Miss', kind: 'miss' };
 }
 
-/** The how-to-fire words for the controls in the player's hands: 'pad', 'keys' or 'touch'. */
+/** The how-to-fire words for the controls in the player's hands: 'pad', 'keys' or 'touch'. X on both: a controller's Y fires too, but beside a stopped rival it is the door. */
 export function tipWords(device = 'keys') {
-  const button = device === 'pad' ? 'Y' : device === 'touch' ? 'Rocket' : 'X';
+  const button = device === 'touch' ? 'Rocket' : 'X';
   return { button, text: (device === 'touch' ? 'Tap Rocket' : 'Press ' + button) + ' to fire the rockets on your roof. Aim at a car: a hit flips it, two put it out.' };
 }
 

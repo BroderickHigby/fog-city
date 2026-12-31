@@ -53,7 +53,7 @@ export function table(results) {
 async function visit(dir, out, name) {
   const { serveDir } = await import('../../serve-waterfront.mjs');
   // (.glb and .bin go compressed too, as on the public host)
-  const live = /^https:/.test(dir), server = live ? { close() {} } : await serveDir(dir, 5200, { compress: /\.(html|js|mjs|css|json|map|svg|txt|glb|bin)$/ });
+  const server = await serveDir(dir, 5200, { compress: /\.(html|js|mjs|css|json|map|svg|txt|glb|bin)$/ });
   let peakMB = 0, ended = false;
   const look = () => { peakMB = Math.max(peakMB, largestPage(execFileSync('ps', ['-eo', 'rss=,comm='], { encoding: 'utf8' }))); };
   const timer = setInterval(look, 5000);
@@ -62,7 +62,7 @@ async function visit(dir, out, name) {
   // that gives no answer.
   // bgLoad=0: the city loads at the press of Play, not behind the menu. A copy on the same machine loads so fast that the
   // visit could not tell the menu from the game. The city and its memory are the same.
-  const child = spawn(process.execPath, [smoke, live ? dir : 'http://127.0.0.1:5200/?bgLoad=0', path.join(path.dirname(out), 'pictures'), 'webkit'], {
+  const child = spawn(process.execPath, [smoke, 'http://127.0.0.1:5200/?bgLoad=0', path.join(path.dirname(out), 'pictures'), 'webkit'], {
     env: { ...process.env, DEBUG: 'pw:browser', SMOKE_HEADED: '1', SMOKE_PLAYERS: '1', SMOKE_VIEWPORT: '960x600', SMOKE_REST_MS: '420000' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

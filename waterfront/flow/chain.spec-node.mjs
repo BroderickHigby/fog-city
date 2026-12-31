@@ -9,7 +9,7 @@ test('the multiplier rises with the number of moves: x2 from 2, x3 from 5, x4 fr
 });
 
 test('every move has a name, a line on how to do it and tiers whose points rise', () => {
-  assert.deepEqual(MOVE_TYPES, ['near', 'thread', 'drift', 'air', 'landing', 'speed']);
+  assert.deepEqual(MOVE_TYPES, ['near', 'thread', 'nearDrift', 'nearAir', 'drift', 'air', 'landing', 'speed']);
   for (const type of MOVE_TYPES) {
     const m = MOVES[type];
     assert.ok(m.name && m.how.endsWith('.'), type);
@@ -115,4 +115,16 @@ test('tips: a cent a point, and one chain pays $99 at most', () => {
   for (let i = 0; i < 80; i++) addMove(c, 'air', 3);
   assert.ok(c.points > 9900);
   assert.equal(settle(c).cents, 9900);
+});
+
+test('synergy (issue 852): a Drift-by and a Fly-by are worth more than their two parts, and pay less the second time', () => {
+  const c = createChain();
+  assert.equal(addMove(c, 'nearDrift'), 400);
+  assert.ok(MOVES.nearDrift.tiers[0].points > MOVES.near.tiers[0].points + MOVES.drift.tiers[0].points);
+  assert.ok(MOVES.nearAir.tiers[0].points > MOVES.near.tiers[0].points + MOVES.air.tiers[0].points);
+  // the second move makes x2; the second Drift-by is paid at 0.8 of 400
+  assert.equal(addMove(c, 'nearDrift'), Math.round(400 * CHAIN.repeat[1]) * 2);
+  assert.equal(c.last, 'Drift-by');
+  assert.equal(addMove(c, 'nearAir', 2), 750 * 2);
+  assert.equal(c.last, 'Fly-by shave');
 });

@@ -30,7 +30,8 @@ import { cardMission, takeMission, missionLive, nextChapter, secondWanted } from
 import { createCoach, stepCoach, readSeen, writeSeen } from './coach.mjs';
 import { hintDevice } from '../race/nos-hint-view.js';
 import { loopHud, driveHud, LOOP_HUD_CSS } from './loop-hud.mjs';
-import { bestKey, playSecond, secondDone, wentOn } from './second-game.mjs';
+import { SECOND, bestKey, playSecond, secondDone, wentOn } from './second-game.mjs';
+import { endOffer } from '../race-end/offer.mjs';
 import { AGAIN_S, AGAIN_NOTE_S, againText, RUN, createRun, startRun, raceDone, runOff, fareDone, readRecord, saveRun, clock as runClock, resultRows } from './presidio-run.mjs';
 import { nameKeeper } from '../menu-clean/name.mjs';
 import { bindRaceStart } from '../touch-driving.mjs';
@@ -42,6 +43,7 @@ import { buttonCap } from '../control-hints/button-cap.js';
 const BARE_KEY = /^(?:[A-Z0-9]|LB|RB|LT|RT|View|Start|Space|Esc|D-pad [↑↓←→])$/;
 import { holding } from '../key-names.mjs';
 import { SHOW_S } from '../finish/look.mjs';
+import { whenThrough } from '../menu-starts/asked.mjs';
 
 /** Sights named on a ride along (S6) when the taxi passes within `near` m: the opening's and the north shore's. */
 const RIDE_SIGHTS = Object.freeze([
@@ -54,6 +56,8 @@ const RIDE_SIGHTS = Object.freeze([
 
 /** The finish notice stays this long (ms), then goes by itself. */
 export const FINISH_NOTE_MS = 7000;
+/** After the opening race the lit row (the getaway) starts by itself after so long (s), time enough to read the list: race-end/. */
+const AFTER_OPENING_S = 10;
 const REST_MS = 20_000; // a shift ends this long after a paid fare when the player asks for no other rider
 const CSS = `
 #sticky-finish-note{position:absolute;left:50%;top:94px;transform:translateX(-50%);text-align:center;width:max-content;max-width:calc(100% - 64px);background:rgba(15,26,29,.88);padding:10px 24px 12px;border-radius:14px;border-bottom:3px solid #f7c774;box-shadow:0 8px 30px rgba(0,0,0,.4);pointer-events:none;animation:sticky-note-in .3s ease-out}
@@ -89,7 +93,8 @@ const CSS = `
 .sticky-card .fares{font-size:13px;color:#c9d2cf;margin:8px 0 14px}
 .sticky-card .stars{font-size:30px;letter-spacing:.12em;color:#f7c774;margin:4px 0 2px}.sticky-card .stars .off{color:#46575a}.sticky-card .next-star{margin:0 0 4px;font-size:13px;color:#cdbf9f}
 #sticky-coach{position:fixed;left:50%;top:92px;transform:translateX(-50%);z-index:25;width:max-content;max-width:min(460px,calc(100vw - 28px));padding:9px 14px;border-radius:12px;background:rgba(15,26,29,.9);border:1px solid #f7c77466;color:#fbf2d9;font:600 15px/1.35 system-ui,sans-serif;text-align:center;pointer-events:none;box-shadow:0 6px 18px #0007}
-@media (pointer:coarse){#intro.grid-start:not(.grid-options) .itinerary{display:none}#intro.grid-start #start-options{min-height:44px;min-width:44px}}
+/* (not on the first page, .choosing: its menu stands there before the game does, and nothing in it may move under the finger) */
+@media (pointer:coarse){#intro.grid-start:not(.grid-options,.choosing) .itinerary{display:none}#intro.grid-start #start-options{min-height:44px;min-width:44px}}
 @media (pointer:coarse),(max-height:500px){#sticky-coach{top:calc(env(safe-area-inset-top,0px) + 10px);font-size:14px;padding:7px 12px}}
 /* (held upright: between the edges of the Menu button, not on it) */
 @media (pointer:coarse) and (orientation:portrait){#sticky-coach{max-width:calc(100vw - 2*(var(--pad-right) + 68px))}}
@@ -118,6 +123,7 @@ body.sticky-finish #race-card,body.sticky-finish #race-count{display:none!import
 @media (pointer:coarse){body:has(#race-status:not([hidden])) #sticky-next{display:none}}
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape){body:has(#race-caption:not([hidden])) #sticky-next,body:has(#act-hint:not(.gone)) #sticky-next{display:none}}
 `;
+export { CSS as STICKY_CSS }; // (for the tests of the screen)
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
@@ -260,8 +266,15 @@ export function attachSticky(ctx) {
     // later finish pays the purse by place)
     // (only from the Ferry Building: its line is on Marina Blvd, where that rider waits)
     const booked = ferry && loopFare && act.startParkRide();
-    const second = !booked && run.phase === 'race' && secondWanted(globalThis.__fogMissions) && startSecond();
-    run = booked || second ? raceDone(run, { place, of, seconds, cents: (r.reward ?? 0) + (r.purse ?? 0) }, runT, second ? 'mission' : 'fare') : runOff(run);
+    const raced = { place, of, seconds, cents: (r.reward ?? 0) + (r.purse ?? 0) };
+    // (owner, 2026-12-30: "once the race ends, have the option to do another race. Or if there's something in the area": the
+    // getaway, the next race, this race again, a thing to do close by, race-end/. The lit one starts by itself as the getaway
+    // did, for a trainer rider the next race; a press of another, or B, and nothing else starts)
+    const chooser = !booked && globalThis.__fogRaceEnd;
+    const wantSecond = !booked && run.phase === 'race' && secondWanted(globalThis.__fogMissions);
+    const second = !chooser && wantSecond && startSecond();
+    if (chooser) offerAfterOpening(chooser, { raced, wantSecond });
+    else run = booked || second ? raceDone(run, raced, runT, second ? 'mission' : 'fare') : runOff(run);
     const line = r.reward ? placeText + ' · ' + runClock(seconds)
       : runClock(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
     const note = showFinishNote(r.reward ? 'You earned $1,000' : placeText, line,
@@ -278,6 +291,20 @@ export function attachSticky(ctx) {
       const best = rows.reduce((m, row) => Math.min(m, row.seconds), own ?? Infinity);
       note.querySelector('span').textContent = line + (best < seconds ? ' · best ' + runClock(best) : ' · your best run') + (board.shared ? '' : ' on this device');
     }
+  }
+  /** The list after the opening race (race-end/): the getaway (when it is the next game), the next race, this race again, every other race, things to do. */
+  let afterOpening = 0;
+  function offerAfterOpening(chooser, { raced, wantSecond }) {
+    const next = race.followOnCourse?.(openingRace.id, { long: Boolean(chooser.riding?.()) }) ?? null; // (a trainer rider: a long course next, race/next-course.mjs longOnId);
+    const choices = endOffer({ race, missions: globalThis.__fogMissions, playground: globalThis.__fogPlayground, car: get().car, next: next?.id ?? null,
+      not: wantSecond ? [SECOND.id] : [], leave: (id) => { if (id !== 'again') run = runOff(run); },
+      first: wantSecond ? [{ id: 'getaway', label: 'Getaway', note: 'Right here', run: () => { run = startSecond() ? raceDone(run, raced, runT, 'mission') : runOff(run); } }] : [],
+      again: () => { run = createRun(); startOpening(false, true); act.closeMenu?.(); } });
+    const offered = chooser.offer({ key: 'opening:' + ++afterOpening, choices, pick: wantSecond ? 'getaway' : 'next', ridePick: next ? 'next' : null, stays: !wantSecond,
+      autoS: wantSecond ? AFTER_OPENING_S : null, drive: () => { run = runOff(run); }, gone: () => { if (run.phase === 'race') run = runOff(run); },
+      // (another race, a mission or a ride began some other way: the list goes)
+      stale: () => race.info().phase !== 'idle' || missionLive(globalThis.__fogMissions) || ['count', 'run'].includes(globalThis.__fogPlayground?.phase?.()) });
+    if (!offered) run = runOff(run);
   }
   let finishNote = null, finishNoteTimer = 0;
   function showFinishNote(title, line, instruction, kicker = openingRace.name, ms = FINISH_NOTE_MS) {
@@ -751,7 +778,7 @@ export function attachSticky(ctx) {
   }
   // (the first frame after main.js has asked for its own: each frame this one then runs after the game's,
   // so it reads that frame's state and draws its marker over the map the game has painted)
-  setTimeout(() => requestAnimationFrame(frame), 0);
+  whenThrough(() => setTimeout(() => requestAnimationFrame(frame), 0)); // (menu-starts/asked.mjs)
 
   const api = {
     startGrid,

@@ -64,7 +64,7 @@ test('the quit step says where a trainer ride goes', () => {
 test('the line after saving', () => {
   assert.match(savedLine({ connected: true, sent: 1 }), /^Saved to Strava/);
   assert.match(savedLine({ connected: true, sent: 0, waiting: 1 }), /did not answer/);
-  assert.match(savedLine({ connected: false, ride: {} }), /Connect Strava in Trainer/);
+  assert.match(savedLine({ connected: false, ride: {} }), /Connect your Strava on the start screen/);
   assert.equal(savedLine(null), 'Going back to the start screen…');
 });
 
@@ -184,4 +184,29 @@ test('Resume, Quit and the quit step name the buttons of the shared list (contro
   assert.equal(plan.go, `Quit · ${row('menu-choose').pad}`);
   assert.equal(plan.stay, `Keep driving · ${row('menu-close').pad}`);
   assert.equal(withButton('Resume', 'no-such-row', 'pad'), 'Resume');
+});
+
+test('a setting that is on or off is a switch named without its state', async () => {
+  const { switchLabel, onOffPicker } = await import('./model.mjs');
+  assert.equal(switchLabel('Sound on'), 'Sound');
+  assert.equal(switchLabel('Captions off'), 'Captions');
+  assert.equal(switchLabel('  Aim help   on '), 'Aim help');
+  assert.equal(switchLabel('Host voice on'), 'Host voice');
+  assert.equal(switchLabel('Bay FM off'), 'Bay FM');
+  assert.equal(switchLabel('Bay FM on · B'), 'Bay FM');
+  assert.equal(switchLabel('Sound off\u00a0· 0'), 'Sound');
+  assert.equal(switchLabel('Morning'), 'Morning');
+  assert.equal(switchLabel('On'), 'On'); // (nothing left: the text stays)
+  assert.deepEqual(onOffPicker([['on', 'On'], ['off', 'Off']]), { on: 'on', off: 'off' });
+  assert.equal(onOffPicker([['auto', 'Auto'], ['low', 'Low']]), null);
+  assert.equal(onOffPicker([['on', 'On'], ['off', 'Off'], ['x', 'Maybe']]), null);
+});
+
+test('labelParts: a menu label splits into its words and the button drawn beside them', async () => {
+  const { labelParts } = await import('./model.mjs');
+  const { row } = await import('../controls/bindings.mjs');
+  assert.deepEqual(labelParts('Quit · X'), ['Quit', 'X']);
+  assert.deepEqual(labelParts('Keep driving · B'), ['Keep driving', 'B']);
+  assert.deepEqual(labelParts('Resume'), ['Resume', '']);
+  assert.deepEqual(labelParts(quitLabel('pad')), ['Quit', row('menu-quit').pad]);
 });

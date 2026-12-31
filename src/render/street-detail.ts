@@ -23,7 +23,7 @@ import { InstancePool, poolView, type InstanceBlock, type PoolView } from "./ins
 import type { PassCulled, PassViews } from "./pass-cull.ts";
 import { geometryFromMeshData } from "./props.ts";
 import { FurnitureCell, type SignalRecord, type StopSignRecord } from "./street-furniture.ts";
-import { addPalms, buildPalms, countPalms, foliagePlacements, foliageSpecies, palmModelVersion, palmTierKey, type TreePlacement, type RenderTreeRecord as TreeRecord } from "./street-trees.ts";
+import { addPalms, buildPalms, countPalms, foliagePlacements, foliageSpecies, palmModelsAreDue, palmModelVersion, palmTierKey, type TreePlacement, type RenderTreeRecord as TreeRecord } from "./street-trees.ts";
 import { BladeAtlas, SignCell, namedCorner, type CornerRecord, type CurbRecord } from "./street-signs.ts";
 import { StorefrontCell, type StorefrontRecord } from "./storefront-signs.ts";
 import { STREET_DETAIL_INDEX, buildMarkingMeshes, decodeJunction, isJunction, type MarkingJunction, type RawJunction } from "./street-markings.ts";
@@ -32,7 +32,7 @@ import type { RoadGraph } from "./types.ts";
 import type { TileCollider } from "../sim/world.ts";
 import { GrassLayer } from "./grass.ts";
 import type { TrafficSignalControls } from "../sim/traffic-signals.ts";
-import { supplementalSignals } from "./signal-placement.ts";
+import { supplementalSignalsSteps } from "./signal-placement.ts";
 
 // Measure along the surveyed street face from the south corner of the central pavilion.
 // Tenants reached through a modeled arcade do not need another shop at the curb.
@@ -64,7 +64,7 @@ function onFerryMarketArcade(shop: StorefrontRecord & { buildingId?: string }): 
 const CELL_M = 200;
 const NEAR_M = 450;
 const HYSTERESIS_M = 120;
-const TREES_NEAR_M = 1300;
+export const TREES_NEAR_M = 1300;
 /** Camera travel between two checks of the palm distance tiers, metres. */
 const PALM_RETIER_M = 8;
 /**
@@ -158,6 +158,8 @@ export interface StreetDetailOptions {
   passCull?: { add(entry: PassCulled): void; remove(entry: PassCulled): void };
   /** Calls `leave` once these objects, new in the scene, are drawn: palms stay until their better version is. Without it: at once. */
   whenDrawn?: (roots: THREE.Object3D[], leave: () => void) => void;
+  /** Between two parts of the layers' loading, while nobody waits for the city yet: a promise of the browser's next pause, or undefined to go on. */
+  rest?: () => Promise<unknown> | undefined;
   /** Told about each cell's junction asphalt and paint, which people stand on (avatar-ground.ts). */
   surfaces?: {
     add(id: string, roots: readonly THREE.Object3D[]): void;
@@ -188,6 +190,8 @@ export class StreetDetailLayer {
   private lastZ = Number.NaN;
   /** reload() is reading the layers again: the cells near the car are not re-queued meanwhile. */
   private reloading = false;
+  /** While the missing signals are placed no cell is built: it would lack them. */
+  private placing = false;
   /** The load under way, if any: reload() waits for it, so no record is read into the cells twice. */
   private loadingNow: Promise<void> | null = null;
   private queue: Cell[] = [];
@@ -354,7 +358,7 @@ export class StreetDetailLayer {
     try {
       index = await json<{ layers?: Record<string, string> }>(base + STREET_DETAIL_INDEX);
     } catch {
-      this.addMissingSignals();
+      await this.addMissingSignals();
       return;
     }
     const layer = async (name: string, read: (doc: Record<string, unknown>) => void): Promise<void> => {
@@ -378,7 +382,7 @@ export class StreetDetailLayer {
       for (const r of (doc.signals as unknown[] | undefined) ?? []) if (isPlaced(r)) this.cellAt(r.x, r.z).signals.push(r as SignalRecord);
       for (const r of (doc.stopSigns as unknown[] | undefined) ?? []) if (isPlaced(r)) this.cellAt(r.x, r.z).stopSigns.push(r as StopSignRecord);
     });
-    this.addMissingSignals();
+    await this.addMissingSignals();
     await layer("signs", (doc) => {
       for (const r of (doc.corners as unknown[] | undefined) ?? []) {
         const corner = isPlaced(r) && Array.isArray((r as CornerRecord).blades) ? namedCorner(r as CornerRecord) : null;
@@ -404,15 +408,28 @@ export class StreetDetailLayer {
     this.lastX = Number.NaN;
   }
 
-  private addMissingSignals(): void {
+  private async addMissingSignals(): Promise<void> {
     const existing = [...this.cells.values()].flatMap(cell => cell.signals);
-    const result = supplementalSignals(existing, { roads: this.opts.roads, controls: this.opts.signals,
+    const steps = supplementalSignalsSteps(existing, { roads: this.opts.roads, controls: this.opts.signals,
       ground: this.opts.ground, colliders: this.opts.colliders, takenOut: this.opts.takenOut });
+    const result = await this.inPieces(steps);
     for (const signal of result.signals) this.cellAt(signal.x, signal.z).signals.push(signal);
     if (result.signals.length && !this.layers.includes("furniture")) this.layers.push("furniture");
     if (result.unplaced.length) console.warn(`[fog-city] ${result.unplaced.length} signal approaches have no safe supplemental pole: ` +
       result.unplaced.slice(0, 8).map(p => `${p.node}/${p.edge} (${p.reason})`).join(", "));
     this.lastX = Number.NaN;
+  }
+
+  private async inPieces<T>(steps: Generator<void, T, void>): Promise<T> {
+    this.placing = true;
+    try {
+      for (;;) {
+        const step = steps.next();
+        if (step.done) return step.value;
+        const rest = this.opts.rest?.();
+        if (rest) await rest;
+      }
+    } finally { this.placing = false; }
   }
 
   /**
@@ -435,7 +452,8 @@ export class StreetDetailLayer {
   /** Build the cells near (x, z) under a time budget (null: none in this frame); drop the far ones; light the signals for `tick`. */
   update(x: number, z: number, tick = 0, budgetMs: number | null = STREET_DETAIL_BUDGET_MS): void {
     const start = performance.now();
-    if (!this.reloading && !(Math.abs(x - this.lastX) < 25 && Math.abs(z - this.lastZ) < 25)) {
+    if (this.placing) budgetMs = null;
+    if (!this.reloading && !this.placing && !(Math.abs(x - this.lastX) < 25 && Math.abs(z - this.lastZ) < 25)) {
       this.lastX = x;
       this.lastZ = z;
       for (const cell of [...this.builtCells]) if (distToCell(cell, x, z) > NEAR_M + HYSTERESIS_M) this.drop(cell);
@@ -497,7 +515,7 @@ export class StreetDetailLayer {
    */
   settled(): boolean {
     const looked = this.reloading || (!this.loadingNow && Number.isFinite(this.lastX));
-    return looked && !this.job && this.queue.length === 0 && this.treeQueue.length === 0 && this.grass.settled();
+    return looked && !this.job && this.queue.length === 0 && this.treeQueue.length === 0 && this.palmVersion === palmModelVersion() && this.grass.settled();
   }
 
   info(): StreetDetailInfo {
@@ -647,8 +665,9 @@ export class StreetDetailLayer {
       if (cell.palmsLeaving === old) cell.palmsLeaving = undefined;
     };
     const trees = cell.trees.filter(t => !this.knocked.has('tree:' + t[0]));
-    cell.treesPlaced = addPalms(trees, this.treeClasses, this.treeHeight(cell), this.pool, this.palmView());
-    cell.palmCount = cell.treesPlaced.length ? countPalms(trees, this.treeClasses) : 0;
+    const due = palmModelsAreDue();
+    cell.treesPlaced = due ? [] : addPalms(trees, this.treeClasses, this.treeHeight(cell), this.pool, this.palmView());
+    cell.palmCount = countPalms(trees, this.treeClasses); // (those of a species that is on its way, too)
     cell.palmKey = this.palmKey(cell);
     if (!better || !this.opts.whenDrawn) { leave(); return; }
     cell.palmsLeaving = old;

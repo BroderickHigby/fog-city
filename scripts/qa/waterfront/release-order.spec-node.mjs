@@ -72,6 +72,15 @@ test('nothing goes live before its own checks have passed', () => {
   ], 'only these two may fail');
 });
 
+test('each release plays the public site alone, and joins its online lobby', () => {
+  const job = /\n {2}build:\n([\s\S]*?)\n {2}[a-z]+:\n/.exec(workflow)[1], after = job.slice(job.indexOf('- name: Publish\n'));
+  assert.match(after, /run: node scripts\/qa\/waterfront\/live\.mjs https:\/\/fogcity\.fun\//);
+  // (its own step, also after a red drive, and red by itself)
+  assert.match(after, /- name: Join the online lobby on the public site\n {8}if: \$\{\{ !cancelled\(\) && steps\.deploy\.outcome == 'success' \}\}\n {8}run: node scripts\/qa\/waterfront\/lobby\.mjs https:\/\/fogcity\.fun\//);
+  assert.match(readFileSync(new URL('./live.mjs', import.meta.url), 'utf8'), /searchParams\.set\('mp', '0'\)/);
+  assert.doesNotMatch(readFileSync(new URL('./lobby.mjs', import.meta.url), 'utf8'), /'mp'/);
+});
+
 test('only main can publish', () => {
   assert.match(workflow, /name: \$\{\{ github\.ref == 'refs\/heads\/main' && github\.event_name != 'pull_request' && 'github-pages' \|\| '' \}\}/);
   assert.match(workflow, /id: latest\n {8}if: github\.ref == 'refs\/heads\/main' && github\.event_name != 'pull_request'\n/);

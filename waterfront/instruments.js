@@ -32,9 +32,9 @@ export function createInstruments(outbound, geography) {
     lettersAt = now;
     const shown = canvas.clientWidth;
     if (shown) { letters = 12 * canvas.width / shown; tall = (canvas.height / canvas.clientHeight) / (canvas.width / shown); namesMost = shown > 150 ? 4 : 2; }
-    // (the Map button stands on the map: no street name beneath it)
-    const box = canvas.getBoundingClientRect(), button = document.getElementById('pg-open')?.getBoundingClientRect(), kx = canvas.width / box.width, ky = canvas.height / box.height;
-    keep = button?.width && box.width ? [{ x0: (button.left - box.left) * kx, x1: (button.right - box.left) * kx, y0: (button.top - box.top) * ky, y1: (button.bottom - box.top) * ky }] : [];
+    // (the button of the city map lies over the whole card, playground/index.js: only its sign, "M Map" in the corner, hides anything. No street name beneath that)
+    const box = canvas.getBoundingClientRect(), sign = document.getElementById('pg-open')?.firstElementChild?.getBoundingClientRect(), kx = canvas.width / box.width, ky = canvas.height / box.height;
+    keep = sign?.width && box.width ? [{ x0: (sign.left - box.left) * kx, x1: (sign.right - box.left) * kx, y0: (sign.top - box.top) * ky, y1: (sign.bottom - box.top) * ky }] : [];
   }
   function drawMap(car, position, target, street = null, ownGoal = false) {
     const w = canvas.width,
@@ -167,5 +167,5 @@ export function createInstruments(outbound, geography) {
     el('notice').textContent = canEnter ? withKey('Get back in', 'F') : 'Your car · ' + formatDistance(distance);
     drawMap(player, route.nearest(player.x, player.z), cab, here, Boolean(goal));
   }
-  return { paint, walking, setRoute, placeAt: map.placeAt, districtAt: map.districtAt, refreshWorld: map.refresh, info: map.info };
+  return { paint, walking, prepare: map.prepare, setRoute, placeAt: map.placeAt, districtAt: map.districtAt, refreshWorld: map.refresh, info: map.info };
 }

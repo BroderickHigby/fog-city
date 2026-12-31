@@ -14,6 +14,7 @@ import { FOOT, MILE, distanceText } from '../units.mjs';
 import { ONLINE_INK, onlineCount, onlineDrivers } from '../multiplayer/online-store.mjs';
 import { SMALL, firstView, medalsWon, nearby } from './brief.mjs';
 import { holding } from '../key-names.mjs';
+import { MAP_GROUPS, chipOn, toggleGroup } from './map-groups.mjs';
 
 export const MAP_INK = Object.freeze({
   water: '#1c3347', shallows: '#223d54', land: '#39414a', block: '#4a545e', blockEdge: '#2f363e', park: '#3d5a41', sand: '#6d6a52', wetland: '#2f5560',
@@ -77,6 +78,13 @@ export const MAP_CSS = `
 #pg-map .tools button{width:40px;height:40px;padding:0!important;border-radius:10px!important;border:1px solid #3a4651!important;background:rgba(13,18,23,.88)!important;font:700 18px/1 system-ui!important;color:#eef2f5!important}
 #pg-map .tools button.wide{font-size:11px!important;letter-spacing:.06em;text-transform:uppercase}
 #pg-map .tools button:hover{border-color:#f7c774!important}
+/* (the chips: four groups over the map's top left, each shown or hidden in one press) */
+#pg-map .chips{position:absolute;left:12px;top:12px;right:64px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}
+#pg-map .chips button{pointer-events:auto;display:flex;align-items:center;gap:7px;height:32px;padding:0 12px!important;border-radius:16px!important;border:1px solid #3a4651!important;background:rgba(13,18,23,.88)!important;font:600 13px/1 system-ui!important;color:#eef2f5!important}
+#pg-map .chips button i{width:9px;height:9px;border-radius:50%;background:var(--c)}
+#pg-map .chips button[aria-pressed=false]{color:#8fa1ae!important;background:rgba(13,18,23,.6)!important}
+#pg-map .chips button[aria-pressed=false] i{background:none;box-shadow:inset 0 0 0 1.5px var(--c)}
+#pg-map .chips button:hover{border-color:#f7c774!important}
 #pg-map .tip{position:absolute;pointer-events:none;background:rgba(13,18,23,.94);border:1px solid #3a4651;border-radius:8px;padding:5px 10px;font-size:13px;white-space:nowrap;transform:translate(-50%,-100%);margin-top:-18px}
 #pg-map .tip small{display:block;color:#9fb0bd;font-size:11px;text-transform:uppercase;letter-spacing:.08em}
 #pg-map .side{overflow:auto;background:#10161c;border-left:1px solid #26303a;padding:12px 12px 20px}
@@ -130,6 +138,7 @@ export const MAP_CSS = `
   #pg-map summary{line-height:22px}
   #pg-map .sel button.clear{width:44px;height:44px}
   #pg-map .sel .row button:not(.main){gap:5px;padding:5px 2px;font-size:13px}
+  #pg-map .chips button{height:40px}
   #pg-map .stage .tools button{width:44px;height:44px}#pg-map .tools .zoom,#pg-map>.hints{display:none}
 }
 @media (pointer:coarse) and (max-height:480px),(pointer:coarse) and (max-width:460px){#pg-map .sel{position:relative;top:0;box-shadow:none}}
@@ -158,7 +167,9 @@ export function createCityMap(opts) {
   const { host, geography, list, kinds, landmarks, bests } = opts;
   const more = () => opts.more?.() ?? [], lookOf = (c) => c.look ?? kinds[c.kind], find = (id) => list.find((o) => o.id === id) ?? more().find((o) => o.id === id) ?? null;
   const roads = geography.roads;
-  let atlas = null, atlasStart = false, panel = null, canvas = null, g = null, side = null, tip = null, selBox = null, missionBox = null, nearBox = null, placeBox = null, raf = 0;
+  // (the atlas keeps the shapes of the houses it has drawn: it lives as long as the map is open)
+  const newAtlas = () => new MapAtlas({ tiles: geography.world?.tiles ?? [], roads: null, boundary: geography.boundary, districts: geography.districts }, [], [], true);
+  let chipsBox = null, atlas = null, atlasStart = false, panel = null, canvas = null, g = null, side = null, tip = null, selBox = null, missionBox = null, nearBox = null, placeBox = null, raf = 0;
   let placeAt = -1; // (the row of the "Where to?" list the keys or the controller are on; -1: none)
   let W = 0, H = 0, dpr = 1;
   // the view: the world point at the middle of the canvas and the pixels per metre
@@ -454,7 +465,9 @@ export function createCityMap(opts) {
       const [px, py] = toScreen(c.start.x, c.start.z);
       if (px < -20 || py < -20 || px > W + 20 || py > H + 20) continue;
       // (a mission stands out: twice as big, never a dot)
-      const on = filter.has(c.kind), best = bests.get(c.id), hot = hover === c || selected === c.id, big = c.look ? Math.max(12, r * 1.6) : r;
+      const on = filter.has(c.kind);
+      if (!on && selected !== c.id) continue; // (a group hidden from the chips or the key is gone from the map, not dimmed)
+      const best = bests.get(c.id), hot = hover === c || selected === c.id, big = c.look ? Math.max(12, r * 1.6) : r;
       pin(ink, px, py, hot ? Math.max(9, big + 2.5) : big, lookOf(c).colour, lookOf(c).icon, { ring: best?.medal ? MEDAL[best.medal] : c.stars ? MEDAL.gold : hot || c.look ? '#fff' : null, dim: !on, lift: hot || Boolean(c.look) });
       if (on) hits.push({ c, px, py, r: Math.max(reach, big + 4), big });
     }
@@ -547,7 +560,7 @@ export function createCityMap(opts) {
     clock = now;
     // (the full world came in while the map is open: draw from it now, not at the next opening)
     if (atlasStart && !geography.world?.startArea) {
-      atlas = new MapAtlas({ tiles: geography.world?.tiles ?? [], roads: null, boundary: geography.boundary, districts: geography.districts });
+      atlas = newAtlas();
       atlasStart = false; base = null; baseView = null; baseDirty = true;
     }
     const r = canvas.getBoundingClientRect(), d = Math.min(2, globalThis.devicePixelRatio || 1);
@@ -571,6 +584,7 @@ export function createCityMap(opts) {
       row.classList.toggle('off', !filter.has(row.dataset.kind));
     }
     for (const b of side.querySelectorAll('.legend button')) b.setAttribute('aria-pressed', String(filter.has(b.dataset.kind)));
+    fillChips();
     const wp = opts.waypoint();
     selBox.replaceChildren();
     selBox.hidden = !wp;
@@ -651,7 +665,8 @@ export function createCityMap(opts) {
     tool('−', 'Zoom out', () => zoomAt(W / 2, H / 2, 1 / 1.6), 'zoom');
     tool('Me', 'Center on your car', () => { const me = opts.player(); if (me) { view.x = me.x; view.z = me.z; view.k = Math.max(view.k, 0.45); clampView(); baseDirty = true; } }, 'wide');
     tool('City', 'The whole city', () => fit(bounds.x0, bounds.z0, bounds.x1, bounds.z1, 20), 'wide');
-    const stage = el('div', { className: 'stage' }, canvas, tip, tools);
+    chipsBox = el('div', { className: 'chips', role: 'group', ariaLabel: 'Show on the map' });
+    const stage = el('div', { className: 'stage' }, canvas, tip, tools, chipsBox);
 
     side = el('div', { className: 'side' });
     selBox = el('div', { className: 'sel', hidden: true });
@@ -663,7 +678,7 @@ export function createCityMap(opts) {
       const items = list.filter((c) => c.district === d.id);
       return items.length ? [el('h3', { textContent: d.name }), ...items.map((c) => thing(c, score(bests.get(c.id))))] : [];
     });
-    side.append(selBox, placeBox, missionBox, ...now, nearBox, fold('All places', ...rest, ...districts), fold('Show on the map', legendBox()));
+    side.append(selBox, placeBox, missionBox, ...now, nearBox, fold('All places', ...rest, ...districts), fold('Map key', legendBox()));
     const hints = el('div', { className: 'hints' });
     // (what moves in the "Where to?" list, named for what the player holds: a controller has no mouse, a touch screen no keys)
     const device = holding();
@@ -680,6 +695,24 @@ export function createCityMap(opts) {
     if (best?.medal) node.append(el('span', { className: 'pg-dot', style: 'background:' + MEDAL[best.medal] }));
     if (best) node.append(String(best.score));
     return node;
+  }
+  /** The ids a chip or a key button can show or hide on this map: the layers with something to show, the missions, the kinds. */
+  function shownIds() {
+    const ids = layers.filter((l) => String(layerCall(l, 'count')) !== '0').map((l) => l.id);
+    if (more()[0]?.look) ids.push('mission');
+    return [...ids, ...Object.keys(kinds)];
+  }
+  /** The chips over the map: one for each group that has something on it, pressed while all of its group shows. */
+  function fillChips() {
+    if (!chipsBox) return;
+    const ids = shownIds();
+    if (!chipsBox.childElementCount) for (const gr of MAP_GROUPS) {
+      const b = el('button', { title: 'Show or hide ' + gr.label.toLowerCase() }, el('i'), gr.label);
+      b.dataset.group = gr.id; b.style.setProperty('--c', gr.colour);
+      b.onclick = () => { toggleGroup(gr.id, filter, shownIds()); lv.hover = null; hover = null; baseDirty = true; refreshSide(); };
+      chipsBox.append(b);
+    }
+    for (const b of chipsBox.children) { const on = chipOn(b.dataset.group, filter, ids); b.hidden = on === null; b.setAttribute('aria-pressed', String(Boolean(on))); }
   }
   /** What each mark is, and which are shown: a button for each kind and layer, then the marks that always show. */
   function legendBox() {
@@ -817,9 +850,7 @@ export function createCityMap(opts) {
     get isOpen() { return Boolean(panel); },
     open() {
       if (panel) return;
-      // (a map drawn from a start-area world is drawn again once the full world is in: load-time/start-area.mjs)
-      if (atlasStart && !geography.world?.startArea) atlas = null;
-      atlas ??= new MapAtlas({ tiles: geography.world?.tiles ?? [], roads: null, boundary: geography.boundary, districts: geography.districts });
+      atlas = newAtlas();
       atlasStart = Boolean(geography.world?.startArea);
       W = H = 0; base = null; baseView = null; baseDirty = true;
       selected = opts.waypoint()?.id ?? null;
@@ -829,7 +860,7 @@ export function createCityMap(opts) {
     close() {
       if (!panel) return;
       cancelAnimationFrame(raf);
-      panel.remove(); panel = canvas = g = side = tip = selBox = missionBox = nearBox = placeBox = null; base = null; hover = null; placeAt = -1;
+      panel.remove(); panel = canvas = g = side = tip = selBox = missionBox = nearBox = placeBox = null; base = null; hover = null; atlas = null; placeAt = -1;
       opts.closed?.();
     },
     /** The waypoint changed (set, cleared, rerouted): the side card follows. */

@@ -129,8 +129,8 @@ test('the public release ships every file its code asks for by URL', { timeout: 
     const source = decodeColliderPack(fs.readFileSync(path.join(out, 'city-assets/tiles/sf/world.colliders.bin'))).tiles;
     assert.deepEqual(mergeTiles(pack(earlyPack[1]), pack(restPack[1])), source, 'preserve every collision record');
     // Brotli browsers get a second copy of every pack with the same bytes inside.
-    const gzipPacks = files.filter(f => /\/assets\/(streets-(start|rest)|street-tables-(start|rest)|walk-[01])-[a-f0-9]{16}\.bin$/.test(f));
-    assert.equal(gzipPacks.length, 6);
+    const gzipPacks = files.filter(f => /\/assets\/(streets-(start|rest)|street-tables-(start|rest)|walk-[01]|course-grades)-[a-f0-9]{16}\.bin$/.test(f));
+    assert.equal(gzipPacks.length, 7);
     for (const gz of gzipPacks) {
       const br = brotliDecompressSync(fs.readFileSync(gz.replace(/\.bin$/, '.br.bin')));
       assert.equal(Buffer.compare(br, gunzipSync(fs.readFileSync(gz))), 0, 'same bytes in ' + path.basename(gz));

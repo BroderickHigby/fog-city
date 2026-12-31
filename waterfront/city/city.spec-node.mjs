@@ -1,10 +1,12 @@
 // Focused regressions for the waterfront city adapter: node --test waterfront/city/city.spec-node.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { createCityMaterials, ROAD_PAINT, weatherLook } from './surface.js';
 import { conformField, conformGeometry, CONFORM_ZERO_M, TerrainCache } from './terrain.js';
 import { heightOnField } from '../../src/sim/world.ts';
+import { housesMade, housesPacked, openColliderPack, tileAgain } from '../../src/sim/pack.ts';
 
 const compile = (material) => {
   const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
@@ -56,6 +58,26 @@ test('route conform moves ground and road together, and leaves big mismatches al
   assert.equal(conformField(field, () => NaN), null);
 });
 
+test('a tile that is in memory already is not fetched, and its houses stay packed', async () => {
+  const pack = readFileSync(new URL('../../public/tiles/sf/world.colliders.bin', import.meta.url));
+  const opened = openColliderPack(pack).tiles.filter(t => ['t0_0', 't-1_0'].includes(t.tileId));
+  const manifest = { tileSizeM: 500, tiles: opened.map(t => ({ id: t.tileId, collider: t.tileId + '.collider.json' })) };
+  const fetched = [], changed = [];
+  const cache = new TerrainCache({ manifest, tile: id => id === 't0_0' ? tileAgain(opened.find(t => t.tileId === id)) : null,
+    load: async file => { fetched.push(file); const { ground, buildings } = opened.find(t => file.startsWith(t.tileId)); return { ground, buildings }; },
+    transform: collider => { changed.push(collider.tileId); return collider; } });
+  const [here, other] = [await cache.ensure('t0_0'), await cache.ensure('t-1_0')];
+  assert.deepEqual([fetched, changed], [['t-1_0.collider.json'], ['t0_0', 't-1_0']]);
+  assert.deepEqual([cache.stats.atHand, cache.stats.fetched, cache.stats.failed], [1, 1, 0]);
+  assert.deepEqual([housesPacked(here), housesMade(here), housesPacked(other)], [true, 0, false]);
+  assert.equal(await cache.ensure('t0_0'), here);
+  const { ground } = opened.find(t => t.tileId === 't0_0');
+  assert.equal(cache.height(123.4, 56.7), heightOnField(ground, 123.4, 56.7));
+  // Gone and asked for again: from memory again.
+  cache.drop('t0_0');
+  assert.equal(await cache.ensure('t0_0') !== here && fetched.length, 1);
+});
+
 test('a record-only tile waits to conform until its height is sampled, once per residency', async () => {
   const ground = { x0: 0, z0: 0, nx: 2, nz: 2, cellSizeM: 10, heights: [2,2,2,2] };
   const manifest = { tileSizeM: 10, tiles: [{ id: 't0_0', collider: 'cell.json' }] };
@@ -71,4 +93,29 @@ test('a record-only tile waits to conform until its height is sampled, once per 
   await cache.ensure('t0_0');
   assert.equal(cache.height(4,5), 2.5);
   assert.equal(samples, 8);
+});
+
+test('the grades of the tiles that houses stand in come in short steps before the first height is asked; asked meanwhile, they come at once', async () => {
+  const side = 51, field = (x0) => ({ x0, z0: 0, nx: side, nz: side, cellSizeM: 10, heights: Array.from({ length: side * side }, (_, k) => ((k + x0) * 7919 % 13) / 10) });
+  const manifest = { tileSizeM: 500, tiles: [0, 1, 2].map((i) => ({ id: `t${i}_0`, collider: `${i}.json` })) }, routeHeight = (x, z) => 1 + Math.sin(x / 40) * Math.cos(z / 60) / 2;
+  const cacheOf = async () => {
+    const cache = new TerrainCache({ manifest, load: async (file) => ({ ground: field(500 * parseInt(file)) }), routeHeight });
+    for (const { id } of manifest.tiles) await cache.ensure(id);
+    return cache;
+  };
+  // (a row of houses in the first tile that reaches over its edge)
+  const houses = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 20, 0, 0, 12, 0, 20], 3)), place = new THREE.Matrix4().makeTranslation(485, 0, 250);
+  const spots = Array.from({ length: 400 }, (_, i) => [(i * 37) % 999, (i * 91) % 499]);
+  const heights = (cache) => spots.map(([x, z]) => cache.height(x, z)), want = heights(await cacheOf());
+  const cache = await cacheOf(), steps = [...cache.fitSteps(houses, place)].length;
+  assert.ok(steps >= 20, `${steps} steps`);
+  assert.deepEqual([...cache.deltas.keys()], ['t0_0', 't1_0'], 'both tiles, and not the third one');
+  assert.deepEqual(heights(cache), want);
+  assert.equal(cache.stats.conformedTiles, 2);
+  assert.deepEqual([...cache.fitSteps(houses, place)], [], 'once is enough');
+  const hasty = await cacheOf(), half = hasty.fitSteps(houses, place);
+  half.next();
+  assert.deepEqual(heights(hasty), want);
+  for (const step of half) assert.equal(step, undefined);
+  assert.deepEqual([heights(hasty), hasty.stats.conformedTiles], [want, 2]);
 });

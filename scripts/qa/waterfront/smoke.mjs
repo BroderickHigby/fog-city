@@ -20,12 +20,12 @@ import assert from 'node:assert/strict';
 import { appendFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { loadsBehindMenu, menuFault } from './menu-first.mjs';
-import { onlyLate, watchMemory } from './late-rest.mjs';
+import { onlyLate, slowOrStuck, watchMemory } from './late-rest.mjs';
 import { restTiming, visibleCity } from './rest-timing.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { createFailedFiles, GRACE_MS } from './failed-files.mjs';
+import { createFailedFiles, GRACE_MS, openRequests } from './failed-files.mjs';
 
 const [site, out, browserName = 'chromium'] = process.argv.slice(2);
 if (!site || !out) { console.error('usage: smoke.mjs <site url> <out dir> [chromium|chrome|brave|webkit|firefox|safari]'); process.exit(2); }
@@ -99,6 +99,9 @@ const STATE = String.raw`(() => {
     driveReady: Boolean(document.getElementById('drive') && !document.getElementById('drive').disabled),
     revision: document.querySelector('meta[name="fogcity-revision"]')?.content ?? null };
 })()`;
+/** What a start that does not end was waiting for: the picture's reason, and the last steps that ended. */
+const START = `(() => { const ask = (f) => { try { return f() ?? null; } catch (e) { return String(e); } };
+  return { document: document.readyState, curtain: ask(() => window.__fcCurtain?.info()), marks: ask(() => window.__fcLoad?.info()?.detail?.marks?.slice(-12)) }; })()`;
 const PLAY = `document.getElementById('early-race').click()`;
 const DRIVE = `(() => { const b = document.getElementById('drive'); b.scrollIntoView({ block: 'center' }); b.click(); return true; })()`;
 
@@ -112,7 +115,12 @@ async function until(report, read, done, ms, what, measure = (fn) => fn()) {
   const deadline = Date.now() + ms;
   let state = null, last = '';
   while (Date.now() < deadline) {
-    state = await measure(() => within(STEP_MS, `Reading the page (${what})`, read()));
+    let answer;
+    try { state = await measure(() => within(STEP_MS, `Reading the page (${what})`, answer = read())); } catch (error) {
+      // (the visit has failed; this only finds out if the page was slow or is stuck for good)
+      if (/did not answer within/.test(error.message)) log(report.player, report.slowOrStuck = await slowOrStuck(answer, STEP_MS));
+      throw error;
+    }
     report.state = state;
     const now = `mode ${state?.mode} driveReady ${state?.driveReady}${state?.online ? " online menu" : ""}${state?.restPending ? ` rest of city pending ${JSON.stringify(state.rest)}` : ""}`;
     if (now !== last) { log(report.player, now); last = now; }
@@ -188,6 +196,10 @@ async function playwright(report, n) {
     const failure = address.origin === url.origin && files.see(response.status(), address.pathname);
     if (failure) report.errors.push(failure);
   });
+  // (requests without an answer or an error yet: they are in no list of missing files, issue 897)
+  const open = new Map();
+  page.on('request', (request) => open.set(request, Date.now()));
+  for (const end of ['requestfinished', 'requestfailed']) page.on(end, (request) => open.delete(request));
   try {
     const response = await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 90000 });
     assert.equal(response?.status(), 200, 'The page did not load');
@@ -195,6 +207,8 @@ async function playwright(report, n) {
     return await play(report, () => page.evaluate(STATE), () => page.evaluate(DRIVE), () => page.locator('#early-race').click());
   } catch (error) {
     await sleep(1000); // (the news that the browser stopped can come after the failed question)
+    log(n, 'open requests: ' + (openRequests(open, Date.now()).join(', ') || 'none'));
+    log(n, 'the start: ' + await within(10000, 'The page', page.evaluate(START)).then(JSON.stringify, (e) => e.message.slice(0, 200)));
     throw error;
   } finally {
     closing = true;
@@ -248,9 +262,10 @@ async function play(report, read, drive, online) {
   }, menu.online ? MENU_MS : DRIVE_MS, 'Taking the wheel');
   report.driverSeconds = driving.elapsedMs / 1000;
   if (menu.online && menu.photo) {
-    assert.ok(photo, 'The loading photo did not show while the game loaded');
-    report.photoSeconds = photo.map((ms) => ms / 1000);
-    log(report.player, `the loading photo stood from ${report.photoSeconds[0]} to at least ${report.photoSeconds[1]} s, driving at ${report.driverSeconds} s`);
+    // (a city that was complete behind the menu before the press needs no photo)
+    assert.ok(photo || menu.photo.shown, 'The loading photo did not show while the game loaded');
+    report.photoSeconds = photo?.map((ms) => ms / 1000) ?? null;
+    log(report.player, `${photo ? `the loading photo stood from ${report.photoSeconds[0]} to at least ${report.photoSeconds[1]} s` : 'the city was complete before the press'}, driving at ${report.driverSeconds} s`);
   }
   const watchEnd = Date.now() + WATCH_MS;
   await until(report, read, () => Date.now() >= watchEnd, WATCH_MS + 30000, 'Driving for a few seconds');
@@ -287,6 +302,7 @@ async function visit(n) {
     if (report.errors.length) console.error(report.errors.join('\n'));
     report.peakMB = memory?.stop() ?? null;
     report.onlyLate = onlyLate({ browser: browserName, late: error.late === REST, waitedMs: error.waitedMs, state: report.state, errors: report.errors, missing: report.files?.failed(), peakMB: report.peakMB });
+    if (report.slowOrStuck) console.error(`::error title=${browserName}: the page stopped answering::${report.slowOrStuck}`);
     if (report.onlyLate) {
       console.error(`::error title=${browserName}: only the wait for the rest of the city::${report.onlyLate}`);
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${report.onlyLate}\n\n`);

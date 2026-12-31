@@ -90,7 +90,7 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
   const woodParts = [{ name: 'wood', geometry: wires && woodPoleGeometry(), material: wires && new T.MeshStandardMaterial({ name: 'city-lamp-wood', vertexColors: true, roughness: 0.9 }) }];
   const trolley = wires && trolleyWires({ roads, world, ground, near: posts.near });
   const lanterns = wires && createLanterns(group, { roads, world, shadows });
-  if (wires) markDragonLamps(roads, posts.lamps);
+  if (wires) markDragonLamps(roads, posts.list);
   const dragonParts = [{ name: 'dragon', geometry: wires && dragonLampGeometry(), material: wires && new T.MeshStandardMaterial({ name: 'city-lamp-dragon', vertexColors: true, roughness: 0.5, metalness: 0.1 }) }];
   let wooden = [], asking = [], overhead = [];
   if (wires) group.add(wires.mesh);
@@ -207,7 +207,7 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
     /** Once a frame, with the camera's position. */
     update(eye) {
       if (disposed) return;
-      if (startArea && !world.startArea) { startArea = false; posts.recheck(); for (const l of posts.lamps) l.next = l.houses = l.hold = undefined; trolley?.recheck(); lanterns?.recheck(); light?.relight(); dirty = true; }
+      if (startArea && !world.startArea) { startArea = false; posts.recheck(); for (const l of posts.list.made()) l.next = l.houses = l.hold = undefined; trolley?.recheck(); lanterns?.recheck(); light?.relight(); dirty = true; }
       if (dirty || (eye.x - lastX) ** 2 + (eye.z - lastZ) ** 2 > REPLAN_M ** 2) write(eye);
       if (asking.length) {
         for (let i = 0; i < HOUSES_PER_FRAME && asking.length; i++) { const l = asking.pop(); l.houses = houseWires(world, l); }

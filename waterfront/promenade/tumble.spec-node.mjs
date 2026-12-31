@@ -201,3 +201,74 @@ test('the crowd: whoever is far away moves in some ticks only, at the same pace 
   const gone = was.reduce((n, a) => n + a.gone, 0), pace = was.reduce((n, a) => n + a.v, 0);
   assert.ok(Math.abs(gone / pace - 1) < 0.08, `${gone.toFixed(0)} m walked, ${pace.toFixed(0)} m at their pace`);
 });
+
+test('a body lies on the curb, not in it: the ground under a joint is the high side of a cell that straddles a step (#835)', async () => {
+  const { bodyGround } = await import('./tumble.mjs');
+  // A 15 cm curb whose edge runs at x = 0.1, inside the cell around x = 0 (cells are 25 cm).
+  const curb = (x) => (x >= .1 ? .15 : 0);
+  const g = bodyGround({}, 0, (x) => curb(x), () => false);
+  for (const x of [.1, .12, .2, .3, .6]) assert.ok(g.height(x, 0) >= curb(x) - 1e-9, `at x ${x} the floor is ${g.height(x, 0)}, under the curb top ${curb(x)}`);
+  // The road beyond the cell stays the road: no lift far from the step.
+  assert.equal(g.height(-.6, 0), 0);
+});
+
+test('on a carriageway a knocked-over person with no base height lies on the asphalt, not the bare ground under it (#835)', async () => {
+  const { fallFloor } = await import('./crowd.mjs');
+  const { ROAD_TOP } = await import('./places.mjs');
+  const state = { surface: (x, z, base) => 10 + base, onRoad: (x) => x > 0 };
+  assert.equal(fallFloor(state, 5, 0), 10 + ROAD_TOP, 'on the road: the asphalt');
+  assert.equal(fallFloor(state, -5, 0), 10, 'off the road (a plaza): its own ground');
+  assert.equal(fallFloor({ surface: state.surface }, 5, 0), 10, 'without the road graph: as before');
+});
+
+test('getting up, every joint stays its body thickness over the street: no hip or knee in the asphalt (#835)', async () => {
+  const { gettingUp } = await import('./fall-moves.mjs');
+  const { THICK } = await import('../skateboard/ragdoll.mjs');
+  const ground = (x, z) => .3 * z;
+  // Lying face up across a slope, every joint at its thickness over the ground.
+  for (const lying of [[0, 1, 0], [0, -1, 0]]) {
+    const P = THICK.map((t, i) => { const x = (i % 3) * .15 - .15, z = Math.floor(i / 3) * .35 - .7; return [x, ground(x, z) + t + (lying[1] < 0 ? .01 : 0), z]; });
+    const rise = gettingUp(P, ground);
+    for (let u = .05; u <= 1; u += .05) rise.at(u).forEach((p, j) => assert.ok(p[1] - THICK[j] >= ground(p[0], p[2]) - 1e-9, `u ${u.toFixed(2)} joint ${j}: ${(p[1] - THICK[j] - ground(p[0], p[2])).toFixed(3)} m`));
+  }
+});
+
+test('on a side-street sidewalk a knocked-over person lies on its curb stone, not the bare ground under it (#894)', async () => {
+  const { fallFloor } = await import('./crowd.mjs');
+  const { ROAD_TOP } = await import('./places.mjs');
+  // The side streets' sidewalk (curbs.stream.stoneTop) stands 18 cm over the bare ground at x < 0; the road is x > 2.
+  const state = { surface: (x, z, base) => 10 + base, onRoad: (x) => x > 2, stoneTop: (x) => (x < 0 ? 10.18 : null) };
+  assert.equal(fallFloor(state, -1, 0), 10.18, 'on the sidewalk: its stone top');
+  assert.equal(fallFloor(state, 5, 0), 10 + ROAD_TOP, 'on the road: the asphalt, as before');
+  assert.equal(fallFloor(state, 1, 0), 10, 'between them: the ground, as before');
+});
+
+test('the crowd reads the side streets\' sidewalk from the curbs: the stone and the paving behind it up to the buildings (#894)', async () => {
+  const { fallFloor } = await import('./crowd.mjs');
+  const state = createCrowd(route, world, { ...curbs, stream: { stoneTop: (x) => (x === 1 ? 500 : null) }, backTop: (x) => (x === 2 ? 600 : null) }, { density: .0001 });
+  assert.equal(fallFloor(state, 1, 0), 500, 'on the stone');
+  assert.equal(fallFloor(state, 2, 0), 600, 'on the paving behind it');
+  assert.ok(fallFloor(state, 3, 0) < 100, 'elsewhere: the ground, as before');
+});
+
+test('thrown at a steep bank beside Hyde Street, no joint goes into it (#899)', () => {
+  // The starts and throws of falls seen on Hyde's west side (the MacBook's 68 cm one first): the bank rises about 0.8 m
+  // from where they stood. A joint the body dragged into a cell marked as wall lay at the height the fall began.
+  const THICK = [0.1, 0.12, 0.13, 0.13, 0.13, 0.13, 0.06, 0.06, 0.06, 0.06, 0.08, 0.09, 0.08, 0.09];
+  for (const [sx, sz, ex, ez, speed] of [[-2282.2, -674.2, -2284.7, -671.1, 11], [-2283.0, -679.3, -2284.9, -678.7, 8], [-2340.0, -704.4, -2341.3, -702.6, 11]]) {
+    const state = createCrowd(route, world, curbs, { tumble: true }); state.people.length = 0;
+    const dx = ex - sx, dz = ez - sz, l = Math.hypot(dx, dz), f = [dx / l, dz / l], h = Math.atan2(f[0], -f[1]);
+    const w = { id: 10_975_850, x: sx, z: sz, y: meshGroundHeight(world, sx, sz), heading: h + Math.PI, v: 0, knockable: true, visible: true };
+    const d = CAR.halfLength + 4, car = { ...makeCar(sx - f[0] * d, sz - f[1] * d, h, meshGroundHeight(world, sx - f[0] * d, sz - f[1] * d)), speed };
+    let worst = Infinity, fell = false;
+    for (let i = 0; i < 10 / DT; i++) {
+      car.x += f[0] * car.speed * DT; car.z += f[1] * car.speed * DT; if (i > 60) car.speed = 0;
+      stepCrowd(state, car, null, 1, undefined, [w]);
+      const P = w.fall?.points; if (!P) continue;
+      fell = true; finite(w);
+      P.forEach((p, j) => { worst = Math.min(worst, p[1] - THICK[j] - meshGroundHeight(world, p[0], p[2])); });
+    }
+    assert.ok(fell, `knocked over at ${sx} ${sz}`);
+    assert.ok(worst > -.15, `at ${sx} ${sz} a joint went ${(-worst * 100).toFixed(0)} cm into the ground`);
+  }
+});

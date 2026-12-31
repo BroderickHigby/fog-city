@@ -4,6 +4,7 @@ import {ageConcrete,YARD_ASPHALT} from './aged-concrete.mjs';
 import {warmingHut} from './warming-hut.js';
 import {createRiprap} from '../golden-gate-set/riprap.js';
 import {shopVisitor} from './shop-visitor.js';
+import {runSteps} from '../air-perf/steps.mjs';
 import {insideWharf,wharf,eastShore,storeShore,driveShore,hutPoint,hutLocal,hutLength,hutWidth} from './west-bluff-site.mjs';
 
 const salt=rgb('#aaa79a'),concrete=rgb('#a5a093'),pavement=rgb('#97948a'),joint=rgb('#5f5e57');
@@ -26,7 +27,9 @@ function subdivide(line,spacing) {
   out.push(line.at(-1));return out;
 }
 
-export function createWestBluff(scene,ground) {
+export const createWestBluff=(...given)=>runSteps(westBluffSteps(...given));
+/** The same in steps (air-perf/steps.mjs): only the start at the Golden Gate Bridge stands near it; the others build it on the drive there. */
+export function* westBluffSteps(scene,ground) {
   const built=new Builder(),piers=new Builder(),rocks=new Builder(),riprap=createRiprap(),floors=grid(),obstacles=grid();
   const group=new T.Group();group.name='West Bluff · Warming Hut, Torpedo Wharf and Fort Point shore';
   const deckY=ground(-6781.2,-1440)+.04;
@@ -53,7 +56,7 @@ export function createWestBluff(scene,ground) {
       for(let j=Math.floor(Math.min(...zs)/8);j<=Math.floor(Math.max(...zs)/8);j++)floors.put(i*8,j*8,contains);
   }
 
-  function promenade(line,kind){
+  function* promenade(line,kind){
     const rail=kind==='aluminum',points=subdivide(line,rail?2.45:2.7);
     const cross=points.map(([x,z],i)=>{
       const p=points[Math.max(0,i-1)],q=points[Math.min(i+1,points.length-1)];
@@ -65,7 +68,9 @@ export function createWestBluff(scene,ground) {
       const t=Math.min(1,distance/8),y=raw*t+wharfFloor(x,z)*(1-t);
       return {x,z,y,nx,nz,inner:[inner[0],yIn,inner[1]],outer:[x,y,z]};
     });
+    yield;
     for(let i=0;i<cross.length;i++) {
+      if(i%24===23)yield;
       const p=cross[i];
       if(rail) {
         built.box(p.x,p.y,p.z,.17,.15,.045,0,steel);
@@ -100,7 +105,7 @@ export function createWestBluff(scene,ground) {
 
   // Fill the two real paved aprons between their inland pavement and the hard
   // seawall. The coarse DEM otherwise draws a wedge of grass down to the water.
-  function hardscape(outline,grade,color,clearance=.06){
+  function* hardscape(outline,grade,color,clearance=.06){
     const top=([x,z])=>[x,Math.max(ground(x,z)+clearance,grade(x,z)),z];
     function fill(a,b,c){
       const d=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1]);
@@ -111,10 +116,10 @@ export function createWestBluff(scene,ground) {
       else if(bc===max){const m=mid(b,c);fill(a,b,m);fill(a,m,c);}
       else{const m=mid(c,a);fill(a,b,m);fill(m,b,c);}
     }
-    for(const triangle of triangulate(outline))fill(...triangle);
+    for(const triangle of triangulate(outline)){fill(...triangle);yield;}
   }
   const storeApron=[...eastShore,...storeShore,[-6857,-1463],[-6850,-1449],[-6830,-1442],[-6818,-1435],[-6806,-1421],[-6794,-1400],[-6772,-1406],[-6763,-1412],[-6723,-1378]];
-  hardscape(storeApron,storeGrade,rgb('#a29d90'));
+  yield* hardscape(storeApron,storeGrade,rgb('#a29d90'));
   // Saw cuts across the concrete slabs of the shop's pedestrian frontage.
   for(let u=-1.9;u>=-14;u-=3.1){
     const a=hutPoint(u,-3.85),b=hutPoint(u,5.5);
@@ -122,7 +127,7 @@ export function createWestBluff(scene,ground) {
     built.beam(a[0],y(a),a[1],b[0],y(b),b[1],.025,.005,joint);
   }
   const lotOuter=driveShore.slice(driveShore.findIndex(p=>p[0]===-7268.4),driveShore.findIndex(p=>p[0]===-7294.5));
-  hardscape([...lotOuter,[-7308,-1695],[-7304,-1672],[-7320.4,-1657.3],[-7322.0,-1644.9],[-7319.6,-1635.8],[-7296.2,-1617.7],[-7283,-1614.3],[-7281.7,-1601.5]],fortGrade,rgb(YARD_ASPHALT),.145);
+  yield* hardscape([...lotOuter,[-7308,-1695],[-7304,-1672],[-7320.4,-1657.3],[-7322.0,-1644.9],[-7319.6,-1635.8],[-7296.2,-1617.7],[-7283,-1614.3],[-7281.7,-1601.5]],fortGrade,rgb(YARD_ASPHALT),.145);
   // Parking bays occupy the long quay wall, with the open drive aisle inland.
   const stalls=subdivide(lotOuter.slice(1,5),2.8);
   for(let i=1;i<stalls.length;i++){
@@ -130,7 +135,7 @@ export function createWestBluff(scene,ground) {
     const line=(d)=>{const sx=x+nx*d,sz=z+nz*d;return [sx,Math.max(ground(sx,sz)+.17,fortGrade(sx,sz)+.055),sz];};
     built.beam(...line(2.25),...line(6.7),.09,.015,rgb('#dedbca'));
   }
-  promenade(eastShore,'concrete');promenade(storeShore,'concrete');promenade(driveShore,'aluminum');
+  for(const [line,kind] of [[eastShore,'concrete'],[storeShore,'concrete'],[driveShore,'aluminum']]){yield* promenade(line,kind);yield;}
   // The 2025 aerial shows an asphalt/concrete surface and a timber perimeter
   // on piles. The platform is wider than the straight pier neck.
   piers.prism(wharf,(x,z)=>wharfFloor(x,z)-.49,wharfFloor,salt,{top:rgb('#afa99a'),bottom:true});
@@ -146,6 +151,7 @@ export function createWestBluff(scene,ground) {
     }
   }
   barrier(wharf);
+  yield;
   // Regular transverse joint spacing gives depth and scale along the long neck.
   const start=[-6776.25,-1445.9],end=[-6727.3,-1537.2],lx=end[0]-start[0],lz=end[1]-start[1],l=Math.hypot(lx,lz);
   for(let s=4.1;s<l-3;s+=4.2){
@@ -160,8 +166,10 @@ export function createWestBluff(scene,ground) {
   const material=ageConcrete(new T.MeshStandardMaterial({vertexColors:true,roughness:.85}));
   for(const [name,builder] of [['maritime seawall and rail',built],['Torpedo Wharf fishing deck',piers],['shoreline riprap',rocks]]){
     const m=new T.Mesh(builder.geometry(),material);m.name=name;m.receiveShadow=true;m.castShadow=name!=='shoreline riprap';group.add(m);
+    yield;
   }
   const armour=riprap.build();group.add(armour.rocks,armour.foam);
+  yield;
   const hut=warmingHut(ground);group.add(hut.group);scene.add(group);
   const shop=shopVisitor((x,z)=>deckAt(x,z)??ground(x,z),hut.setDoor);
   function deckAt(x,z){

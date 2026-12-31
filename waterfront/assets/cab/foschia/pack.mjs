@@ -6,6 +6,7 @@ import { ALL_EXTENSIONS, EXTMeshoptCompression, KHRMaterialsEmissiveStrength, KH
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import { exactFilters } from '../../../load-time/exact-filters.mjs';
 import { oneWheel } from './one-wheel.mjs';
+import { finishCarbon } from './carbon.mjs';
 
 const [, , from, to] = process.argv;
 await MeshoptEncoder.ready;
@@ -54,4 +55,4 @@ const packed = await exactFilters(Buffer.from(await io.writeBinary(doc)), { norm
 // And one wheel for all four (1.33 to 1.03 MB with Brotli).
 const { glb, why } = await oneWheel(packed);
 if (why) console.warn('The car keeps four wheels in its file: ' + why);
-await writeFile(to, glb);
+await writeFile(to, await finishCarbon(glb));

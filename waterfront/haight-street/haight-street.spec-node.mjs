@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   HERO_SHOPS, MURALS, RACK_SHOPS, HAIGHT_VIEWS, HAIGHT_SITE, LEAVE_ALONE, STRETCH,
-  haightSegments, streetFront, frontEdges, dressedBuildings,
+  haightSegments, housesNear, streetFront, frontEdges, dressedBuildings,
 } from './sites.mjs';
+import { housesMade, openColliderPack } from '../../src/sim/pack.ts';
 import { WATERFRONT_VIEWS } from '../sights/views.mjs';
 import { LATE_SITES } from '../air-perf/start-queue.js';
 import { pointInRing } from '../marina-landmarks/geometry.js';
@@ -112,8 +113,21 @@ test('the game queues the Haight build at its site and passes it the roads and t
   assert.match(main, /haightStreet\?\.setWeather\(weather\)/);
 });
 
+test('the build asks the city only for the houses near it', () => {
+  // (the game's houses stay packed until somebody asks for one: all 181,492 at once take 163 MB)
+  const packed = openColliderPack(new Uint8Array(fs.readFileSync(new URL('world.colliders.bin', tiles)))).tiles;
+  const near = housesNear(packed), made = packed.reduce((n, tile) => n + housesMade(tile), 0);
+  assert.ok(near.length > 400 && near.length < 700, `${near.length} houses`);
+  assert.ok(made < 800, `${made} houses made`);
+  const inBlock = ({ footprint: [[x, z]] }) => x >= -5330 && x <= -4480 && z >= 2700 && z <= 3000;
+  assert.deepEqual(near.map((b) => b.id), packed.flatMap((tile) => tile.buildings.filter(inBlock)).map((b) => b.id));
+  // a plain tile, and one without houses
+  assert.equal(housesNear([{ buildings }, {}]).length, buildings.filter(inBlock).length);
+});
+
 test('the build is deterministic and render-only', () => {
   const src = fs.readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /\.buildings\b/);
   assert.doesNotMatch(src, /Math\.random|Date\.now|performance\.now/);
   assert.doesNotMatch(src, /hideBuildings|collider|addBox/);
 });

@@ -1,15 +1,23 @@
 // The texture gate on a phone (capPx): which pictures go to the graphics chip small, which grow, and how many are open at once.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { BoxGeometry, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, Scene, Texture } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { smallDataMaps } from '../load-time/data-maps.mjs';
+import { forTurntable, texturesOf } from '../progress/turntable-car.mjs';
 import { phase } from './ready.js';
 import { afterAwake, installTextureGate, uploadKey, PHONE_BUSY_LANES, PHONE_EVICT_AFTER_MS, PHONE_OPEN_MB, PHONE_WAIT_MS } from './texture-gate.js';
+// (what a picture that repeats needs. On a line of its own a change of the other import from three joins without a clash)
+import { RepeatWrapping } from 'three';
 
 /** The first bytes of a PNG of this size: all the gate reads before it asks for a decode. */
 const png = (w, h) => { const b = new Uint8Array(32); b.set([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]); new DataView(b.buffer).setUint32(16, w); new DataView(b.buffer).setUint32(20, h); return new Blob([b], { type: 'image/png' }); };
 
-/** hold: a decode waits until release() lets it end. */
-function openPhone(t, { hold = false } = {}) {
+const PHONE = { evict: true, far: true, farM: 120, capPx: 512, dataPx: 256 };
+
+/** hold: a decode waits until release() lets it end. settings: the gate's, a phone's unless the test says otherwise. */
+function openPhone(t, { hold = false, settings = PHONE } = {}) {
   for (const [obj, names] of [
     [globalThis, ['window', 'document', 'ImageBitmap', 'createImageBitmap', 'requestAnimationFrame', '__fcBlobImages', '__fcTexSmall']],
     [Texture.prototype, ['needsUpdate', '__fcTextureGate']],
@@ -20,13 +28,13 @@ function openPhone(t, { hold = false } = {}) {
   const frames = [], uploads = [], onChip = new Map(); // (onChip: texture -> the size the chip has)
   const held = [], Bitmap = class { constructor(w, h) { this.width = w; this.height = h; } close() { this.width = this.height = 0; } };
   t.after(() => { hold = false; for (const end of held.splice(0)) end(); }); // (a decode that never ends keeps its timer, and the test's process, for a minute)
-  let clock = 0;
+  let clock = 0, refused = null;
   t.mock.method(performance, 'now', () => clock);
   Object.assign(globalThis, {
     window: globalThis,
     document: { body: { classList: { contains: (key) => key === 'city-ready' } }, createElementNS() {}, createElement() {} },
     ImageBitmap: Bitmap,
-    createImageBitmap: (source, o = {}) => new Promise((done) => { const end = () => done(new Bitmap(o.resizeWidth ?? 512, o.resizeHeight ?? 512)); if (hold) held.push(end); else end(); }),
+    createImageBitmap: (source, o = {}) => new Promise((done, fail) => { if (refused) { refused.push(clock); fail(new Error('no memory for it')); return; } const end = () => done(new Bitmap(o.resizeWidth ?? 512, o.resizeHeight ?? 512)); if (hold) held.push(end); else end(); }),
     requestAnimationFrame: (callback) => frames.push(callback),
   });
   const known = new WeakMap();
@@ -45,11 +53,13 @@ function openPhone(t, { hold = false } = {}) {
   const scene = new Scene(), camera = new PerspectiveCamera(60, 2, 0.1, 5000);
   phase.view = { scene, camera };
   t.after(() => { delete phase.view; });
-  const stats = installTextureGate({ renderer, evict: true, far: true, farM: 120, capPx: 512, dataPx: 256 });
+  const stats = installTextureGate({ renderer, ...settings });
   for (const callback of frames.splice(0)) callback(clock); // (the menu is playable: from here every picture waits for its turn)
   return {
     scene, camera, uploads, stats, held,
     size: (texture) => onChip.get(texture) ?? 0,
+    /** From now on no picture can be opened. -> the times at which one was asked for. */
+    refuse: () => (refused = []),
     /** Ends the n oldest decodes. */
     async release(n) { for (const end of held.splice(0, n)) end(); await soon(); },
     /** A glTF map: decoded from its file, then marked for upload by the loader. */
@@ -137,6 +147,86 @@ test("the pictures of a body the player waits for (the rider at the cab's door) 
   assert.equal(ready, true, 'first of the next ones, before nine walls that asked earlier');
 });
 
+// The car in the garage is drawn by a renderer of its own (progress/turntable-car.mjs, issue 793): no draw of the city ever asks for its pictures.
+for (const [device, settings] of Object.entries({ 'a computer': { evict: true, far: true }, 'a computer at Low': { evict: true, far: true, halve: true }, 'a phone': PHONE })) {
+  test(`a picture for a renderer of its own is left alone on ${device}, however late the rest of its model comes`, async (t) => {
+    const { map, run, scene, uploads, stats } = openPhone(t, { settings });
+    const own = async () => { const texture = new Texture(await window.createImageBitmap(png(2048, 2048), { premultiplyAlpha: 'none', fcElsewhere: true })); texture.needsUpdate = true; return texture; };
+    const paint = await own(), again = paint.clone();
+    assert.deepEqual([paint.version, again.version, stats.held], [1, 1, 0], 'it can be drawn at once');
+    scene.add(boxAt(await map('wall', 2048), 5));
+    await run(12);
+    const last = await own();
+    await run(12);
+    assert.deepEqual([...new Set(uploads.map(([name]) => name))], ['wall'], 'the city’s renderer gets its own pictures only');
+    for (const texture of [paint, again, last]) assert.ok(texture.version === 1 && texture.image.width > 0 && texture.source.dataReady, 'and the page does not close it');
+    if (settings.capPx) assert.equal(stats.open, 2, 'it counts as open');
+    paint.image.close(); last.image.close();
+    assert.equal(stats.open, 0, 'until its own renderer has it');
+  });
+}
+
+test('pictures for a renderer of its own are decoded before the city’s, and at Low at half their size, as those are', async (t) => {
+  for (const [settings, side] of [[{ evict: true }, 512], [{ evict: true, halve: true }, 1024], [PHONE, 512]]) await t.test(JSON.stringify(settings), async (t) => {
+    const { map, held, release } = openPhone(t, { hold: true, settings }); // (a decode of the full size gives 512 px here)
+    const walls = Array.from({ length: 60 }, (_, i) => map(`wall ${i}`, 2048));
+    await soon();
+    let paint = null;
+    window.createImageBitmap(png(2048, 2048), { premultiplyAlpha: 'none', fcUrgent: true, fcElsewhere: true }).then((picture) => { paint = picture; });
+    await soon();
+    await release(held.length); // (the walls under way)
+    await release(1);
+    assert.equal(paint?.width, side);
+    while (held.length) await release(held.length);
+    await Promise.all(walls);
+  });
+});
+
+// (three reads pictures as <img> in the browsers of the second and third line, and the gate used to hold those as well)
+const BROWSERS = {
+  'Safari on an iPhone': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1',
+  'another browser on an iPhone': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/130.0.0.0 Mobile/15E148 Safari/604.1',
+  'an older Safari on a computer': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Safari/605.1.15',
+};
+/** The gate of this browser, and a car that the garage reads there: `read()`. */
+function garageIn(t, userAgent) {
+  for (const key of ['navigator', 'self']) { const old = Object.getOwnPropertyDescriptor(globalThis, key); t.after(() => { if (old) Object.defineProperty(globalThis, key, old); else delete globalThis[key]; }); }
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent } });
+  globalThis.self = globalThis;
+  const phone = /iPhone/.test(userAgent), page = openPhone(t, { settings: phone ? PHONE : { evict: true, far: true } });
+  return {
+    ...page,
+    async read() {
+      const loader = new GLTFLoader().register(forTurntable);
+      if (phone) loader.register(smallDataMaps);
+      const file = await readFile(new URL('../../public/models/waterfront-fleet/sedan.lod0.glb', import.meta.url));
+      return (await loader.parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), '')).scene;
+    },
+  };
+}
+for (const [browser, userAgent] of Object.entries(BROWSERS)) {
+  test(`a car that the garage reads from its file can be drawn at once in ${browser}`, async (t) => {
+    const { read, run, scene, uploads, stats } = garageIn(t, userAgent), pictures = texturesOf(await read());
+    assert.equal(pictures.length, 3);
+    for (const texture of pictures) assert.ok(texture.image instanceof ImageBitmap && texture.version === 1 && texture.flipY === false);
+    scene.add(boxAt(new MeshStandardMaterial().map, 5));
+    await run(12);
+    assert.deepEqual([uploads, stats.held], [[], 0]);
+    assert.ok(pictures.every((texture) => texture.image.width > 0));
+  });
+
+  test(`a car of which one picture cannot be read is no car for the garage in ${browser}`, async (t) => {
+    const { read } = garageIn(t, userAgent), decode = globalThis.createImageBitmap, made = [];
+    let asked = 0;
+    globalThis.createImageBitmap = async (...a) => { if (++asked === 2) throw new Error('not a picture'); const one = await decode(...a); made.push(one); return one; };
+    t.mock.method(console, 'error', () => {}); // (three names the picture)
+    await assert.rejects(read(), /picture/);
+    assert.deepEqual([asked, made.length], [3, 2]);
+    assert.ok(made.every((one) => one.width === 0), 'the others are given back');
+    assert.equal(texturesOf(await read()).length, 3, 'the next try');
+  });
+}
+
 test('small files are decoded side by side', async (t) => {
   const { map, held } = openPhone(t, { hold: true });
   for (let i = 0; i < 12; i++) map(`sign ${i}`, 512);
@@ -165,6 +255,29 @@ test('a picture is closed soon after its upload, and what it weighed is free aga
   assert.equal(stats.open, 0);
   assert.equal(stats.openMB, 0);
   assert.equal(stats.keepMs, PHONE_EVICT_AFTER_MS);
+});
+
+test('a picture that will not open a second time is asked for three times, a second apart, then nobody waits for it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { scene, map, run, stats, refuse } = openPhone(t);
+  const wall = await map('wall', 512);
+  scene.add(boxAt(wall, 5));
+  await run(4);
+  assert.equal(stats.evicted, 1, 'the chip has it, and it is closed');
+  const told = [];
+  t.mock.method(console, 'warn', (...words) => { told.push(words.join(' ')); });
+  const asked = refuse(), other = wall.clone(); // (the same picture with other settings has to be sent again)
+  other.wrapS = RepeatWrapping;
+  other.needsUpdate = true;
+  scene.add(boxAt(other, 8));
+  phase.settling = true; // (the loading photo waits for every picture)
+  t.after(() => { phase.settling = false; });
+  for (let s = 0; s < 6; s++) { await run(1); t.mock.timers.tick(1000); }
+  assert.equal(asked.length, 3, `asked at ${asked.slice(0, 9)}`);
+  assert.ok(asked[2] - asked[0] >= 2000);
+  assert.equal(stats.waiting, 0, 'the photo goes');
+  assert.equal(stats.failed, 1);
+  assert.deepEqual([told.length, /wall/.test(told[0])], [1, true], 'and somebody hears of it');
 });
 
 test('a decode that hangs gives its place to the next one; time while the phone slept does not count', async (t) => {

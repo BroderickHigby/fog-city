@@ -2,6 +2,7 @@
 // settings: how fast the car goes for the bike, how much of the hills the legs feel, rider weight, FTP, paint, units.
 import { miles, kcal } from './ride.mjs';
 import { clock } from './hud.js';
+import { setupMarkup, setupCss, wireSetup } from './strava-setup.mjs';
 
 export function createTrainerMenu(options, api) {
   const section = document.createElement('section');
@@ -42,11 +43,12 @@ export function createTrainerMenu(options, api) {
       <button id="strava-earlier" type="button" hidden></button>
       <button id="strava-skip-earlier" type="button" hidden>Don't send the earlier riding</button>
       <ul id="strava-rides" style="list-style:none;margin:6px 0;padding:0;font-size:13px"></ul>
-      <details id="strava-own" style="margin:6px 0;font-size:13px"><summary>Use my own Strava app</summary>
-        <p class="opt-note">From strava.com/settings/api (Authorization Callback Domain: fogcity.fun). Kept in this browser only.</p>
-        <label class="opt-field"><span>Client ID</span><input id="strava-id" inputmode="numeric" autocomplete="off"></label>
-        <label class="opt-field"><span>Client Secret</span><input id="strava-secret" type="password" autocomplete="off"></label>
-        <button id="strava-save" type="button">Save</button>
+      <style>${setupCss('#trainer-menu')}</style>
+      <button id="clips-on" type="button" aria-pressed="true"></button>
+      <p class="opt-note" id="clips-note"></p>
+      <ul id="clips-list" style="list-style:none;margin:6px 0;padding:0;font-size:13px"></ul>
+      <details id="strava-own" style="margin:6px 0;font-size:13px"><summary>Set up Strava (once on each computer)</summary>
+        ${setupMarkup('strava-menu')}
       </details>
       <button id="strava-off" type="button" hidden>Disconnect Strava on this computer</button>
     </div>`;
@@ -88,12 +90,20 @@ export function createTrainerMenu(options, api) {
   const strava = api.strava;
   if (strava) {
     $('strava').hidden = false;
-    $('strava-connect').addEventListener('click', () => strava.connect());
+    // (no Strava app known yet: the one-time setup opens in place of a dead end)
+    $('strava-connect').addEventListener('click', async () => {
+      const r = await strava.connect();
+      if (r === false) { $('strava-own').open = true; menuSetup.focus(); }
+      else if (r === 'ready') { $('strava-connect').textContent = 'Sign in to Strava now'; $('strava-connect').focus(); }
+      else $('strava-connect').textContent = 'Connect Strava';
+    });
     $('strava-off').addEventListener('click', () => strava.disconnect());
     $('strava-finish').addEventListener('click', () => { strava.finish(); refresh(); });
     $('strava-earlier').addEventListener('click', () => strava.sendEarlier());
     $('strava-skip-earlier').addEventListener('click', () => strava.skipEarlier());
-    $('strava-save').addEventListener('click', () => { strava.setCredentials($('strava-id').value, $('strava-secret').value); $('strava-secret').value = ''; refresh(); });
+    const menuSetup = wireSetup($('strava-own'), 'strava-menu', {
+      save: (id, secret) => { strava.setCredentials(id, secret); menuSetup.say('Saved in this browser.'); strava.connect(); refresh(); },
+    });
   }
   const STATUS = { waiting: 'waiting to send', sending: 'sending…', sent: 'on Strava', failed: 'not taken' };
   function refreshStrava(dist) {
@@ -134,6 +144,36 @@ export function createTrainerMenu(options, api) {
     }
   }
 
+  if (strava) $('clips-on').addEventListener('click', () => api.change('clips', !api.settings.clips));
+  function refreshClips() {
+    if (!strava || document.getElementById('options')?.hidden) return;
+    const clips = api.clips?.(), on = api.settings.clips, state = clips?.state();
+    $('clips-on').setAttribute('aria-pressed', String(on));
+    $('clips-on').textContent = 'Record clips of my rides: ' + (on ? 'on' : 'off');
+    $('clips-note').textContent = state && !state.supported ? 'This browser cannot record MP4 clips. Chrome and Safari can.'
+      : state?.slowed ? 'No more clips this time: recording slowed the game down.'
+        : 'Clips of 30 seconds: race starts, finishes and the ride. Strava takes no video from other apps, so save or share them and add them to the ride in the Strava app.';
+    const list = clips?.list() ?? [], share = list.length > 0 && clips.canShare();
+    const rows = list.map((c) => [`${c.label} · ${c.mb} MB`, ['Save', () => clips.save(c.id)], share && ['Share', () => clips.share(c.id)], ['Delete', () => clips.remove(c.id)]]);
+    if (rows.length > 1) rows.unshift([`${rows.length} clips`, ['Save all', () => clips.save()], share && ['Share all', () => clips.share()]]);
+    $('clips-list').replaceChildren(...rows.map(([name, ...buttons]) => {
+      const li = document.createElement('li');
+      li.style.cssText = 'display:flex;gap:8px;align-items:center;margin:4px 0';
+      const text = document.createElement('span');
+      text.style.cssText = 'flex:1;min-width:0';
+      text.textContent = name;
+      li.append(text);
+      for (const [label, fn] of buttons.filter(Boolean)) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = label;
+        b.style.cssText = 'width:auto;flex:none';
+        b.addEventListener('click', fn);
+        li.append(b);
+      }
+      return li;
+    }));
+  }
+
   function refresh() {
     const s = api.settings, connected = api.connected(), simulated = api.simulated();
     $('trainer-status').textContent = api.status();
@@ -158,6 +198,7 @@ export function createTrainerMenu(options, api) {
     const { ride, lifetime } = api.totals(), km = s.units === 'km';
     const dist = (m) => (km ? (m / 1000).toFixed(1) + ' km' : miles(m).toFixed(1) + ' mi');
     refreshStrava(dist);
+    refreshClips();
     $('trainer-totals').textContent = `This ride ${dist(ride.meters)}, ${clock(ride.seconds)}, ${Math.round(kcal(ride))} kcal. All rides ${dist(lifetime.meters)}, ${clock(lifetime.seconds)}.`;
   }
   refresh();

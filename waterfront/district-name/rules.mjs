@@ -9,7 +9,7 @@ export const DISTRICT = {
 
 // The city's own list of districts (public/tiles/sf/districts.json) in the words people here use.
 const LOCAL = {
-  'Bayview Hunters Point': 'The Bayview', 'Castro/Upper Market': 'The Castro', 'Excelsior': 'The Excelsior', 'Financial District/South Beach': 'Financial District',
+  'Bayview Hunters Point': 'The Bayview', 'Chinatown': 'Chinatown 華埠', 'Castro/Upper Market': 'The Castro', 'Excelsior': 'The Excelsior', 'Financial District/South Beach': 'Financial District',
   'Haight Ashbury': 'Haight-Ashbury', 'Lone Mountain/USF': 'Lone Mountain', 'Marina': 'The Marina', 'Mission': 'The Mission', 'Oceanview/Merced/Ingleside': 'Ingleside',
   'Presidio': 'The Presidio', 'Seacliff': 'Sea Cliff', 'South of Market': 'SoMa', 'Sunset/Parkside': 'The Sunset', 'Tenderloin': 'The Tenderloin', 'West of Twin Peaks': 'West Portal',
 };
@@ -22,6 +22,9 @@ export function placeName(district, { x, z }) {
   const beach = BEACH.in.includes(district) && z >= BEACH.from && z <= BEACH.to && x < BEACH.at + BEACH.slope * (z - BEACH.from) + BEACH.wide;
   return beach ? 'Ocean Beach' : district;
 }
+
+/** What has the screen while it shows: a card, a note, a mission's start card or its result, a race's card and the list after it ("What next?"), what somebody says. The name waits for its end, and goes when one comes. */
+export const NAME_WAITS_FOR = '.sticky-card, #sticky-finish-note, .pg-card, #mission-card:not([hidden]), #mission-result:not([hidden]), #race-card:not([hidden]), #race-end-choice, #race-caption:not([hidden], .name-only)';
 
 export const createDistrict = () => ({ name: null, since: 0, shownAt: {}, until: 0 });
 

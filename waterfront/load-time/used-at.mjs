@@ -14,7 +14,7 @@ const told = new Map(); // key (policy.mjs assetKey) -> { r: 0, p: null, uses: [
 
 /**
  * `keys`: paths under the asset root. `where`: [[x, z], ...], or the metres from the viewer to the nearest one (Infinity: none
- * known). `reach`: metres from which the file is drawn at all. `light`: a light model is drawn in its place until it comes.
+ * known). `reach`: metres from which the file is drawn at all, or from which anybody would miss it. `light`: a light model is drawn in its place until it comes.
  * `ahead`: the start itself does not show it, but the way of the drive does (near-first.mjs aheadOf).
  */
 export function usedAt(keys, where, { reach = Infinity, light = false, ahead = false } = {}) {
