@@ -110,7 +110,9 @@ final class NearGesturesTests: XCTestCase {
             let fore = posed.root * places[arm.fore], hand = posed.root * places[arm.hand]
             let from = simd_normalize(SIMD3(hand[3].x - fore[3].x, hand[3].y - fore[3].y, hand[3].z - fore[3].z))
             let d = ways.fore, to = simd_normalize(SIMD3(d.x * cos(yaw) + d.z * sin(yaw), d.y, d.x * sin(yaw) - d.z * cos(yaw)))
-            XCTAssertEqual(simd_length(from - to), 0, accuracy: 1e-9, "arm \(i): the forearm along the film's way")
+            // (within 1e-5, not exactly: as gestures.mjs's getWorldQuaternion does, the aim reads each bone's turn off a world
+            // matrix that carries the rig's scale (Bip01 in centimetres), which leaves the forearm a few 1e-7 rad off its way)
+            XCTAssertEqual(simd_length(from - to), 0, accuracy: 1e-5, "arm \(i): the forearm along the film's way")
         }
         // (the phone a little above and ahead of the hands' middle, its lit +z face toward its owner)
         let phone = try XCTUnwrap(posed.phone)
