@@ -30,7 +30,9 @@ const FIRST_USE_MS = 3, SETTLE_FIRST_USE_MS = 40;
 /** Questions to the GPU "is this program linked" (program.isReady). In Safari's engine each one stops the page until
  *  another process has answered: 8 % of the main thread in a race (2026-12-24). So a frame asks for this long at most
  *  (at least one question), and a program that was not linked is asked about again some frames later, not at every draw. */
-const ASK_MS = 1, SETTLE_ASK_MS = 8, ROW_ASK_MS = 30, ROW_REST_MS = 120;
+const ASK_MS = 1, SETTLE_ASK_MS = 8;
+/** The same for the row of programs there (link-queue.mjs turn): between two questions, before a drive and in it. */
+const ROW_REST_MS = 30, DRIVE_REST_MS = 200;
 export const ASK_AGAIN_FRAMES = [1, 2, 4, 8];
 /** Only there. In Chrome a question is quick until the graphics process is behind; then one took 50 ms in a frame. There a
  *  frame stops asking after CHROME_ASK_MS and goes on in the next one, with no waiting turns. ?askLimit=1 (as in Safari), 0 (no limit at all). */
@@ -366,8 +368,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   // The row in which they go to the chip (link-queue.mjs), from phase.inTurn() on. It stays after the photo: the rest of the row goes beside the drive.
   // Safari's engine has no pace, but it needs the row most: `alone`, every program waits for its turn there. ?linkRow=0: off.
   const alone = !pace && photoUp() && Boolean(renderer.info?.programs) && new URLSearchParams(globalThis.location?.search ?? '').get('linkRow') !== '0';
-  // (what the photo may need is read as soon as it is linked, while nothing else is with the browser: at its first draw that waits for all sent since)
-  const links = photo || alone ? createLinkQueue({ gl, inTurn: alone, linked: (p) => { linked.add(p); if (alone && photoUp()) { readProgram(p); read.add(p); } } }) : null;
+  const links = photo || alone ? createLinkQueue({ gl, read: alone ? (p) => { readProgram(p); read.add(p); linked.add(p); } : null }) : null;
   // Programs of the start that were made while the page built the street (ready-made.mjs), and those that still come.
   const made = photo ? phase.readyMade ?? null : null;
   if (!photo) endUnfollowed(phase.readyMade, renderer.info.programs);
@@ -381,14 +382,6 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     if (made?.left && !photo) made.step({ most: Math.max(0, most - links.flying), ahead: 0 });
     links.frame(idle, made?.left ? Math.min(most, OTHERS) : most, awaits() ? 1 : listed() && made.awaited ? 2 : undefined);
     if (awaits()) links.frame(false, 1);
-  }
-  /** Safari's engine: the same, but the question stops the page until the browser has made all it was given. So the page goes on with its own work
-   *  for as long as that took, before it asks again. */
-  let askAt = 0;
-  function moreInTurn(most, restMs) {
-    if (performance.now() < askAt) return;
-    links.frame(true, most);
-    askAt = performance.now() + Math.max(restMs, links.stats.asked);
   }
   // (Does this start have such a list? Then the pictures behind the photo may bring as many new programs as are ready: they are few.)
   let elsewhere = false; // (the player was put in another part of the city: the list is not about that)
@@ -429,7 +422,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
       links.frame(false, alone ? MOST : MOST_AHEAD, awaits() ? 1 : undefined);
     };
     /** main.js, between two pieces of the start: the next ones, for those that are done. */
-    if (alone) phase.moreLinks = () => { if (photoUp()) moreInTurn(MOST, ROW_ASK_MS); };
+    if (alone) phase.moreLinks = () => { if (photoUp()) links.turn({ restMs: ROW_REST_MS }); };
   }
   /** Are the chip's programs stored from an earlier visit, as far as one can tell so far? */
   // (the recorder of the start's programs, main.js madeBy, plays a first visit on a computer where they cost nothing)
@@ -871,9 +864,11 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     asker.frame();
     if (live && pace) { const n = renderer.info.programs?.length ?? 0; pace.frame(n > programsBefore); programsBefore = n; readAhead.frame(!photo && phase.settling && pace.clear()); }
     if (live && !photo && later) { later.picture(); if (pace.clear()) later.readAhead(SHADOW_READ_MS, undefined, []); }
-    if (live && photo) photoFrame(); else if (live && links) { const inPlay = document.body?.classList.contains('playing'); if (alone) moreInTurn(inPlay ? MOST_IN_PLAY : MOST, inPlay ? ROW_REST_MS : ROW_ASK_MS); else linkMore(pace.clear(), inPlay ? MOST_IN_PLAY : MOST); }
-    rankNow = rankHeld; rankHeld = 2;
     const playing = document.body?.classList.contains('playing') === true;
+    if (live && photo) photoFrame();
+    else if (live && alone) links.turn(playing && !phase.settling ? { restMs: DRIVE_REST_MS, readMs: FIRST_USE_MS, drive: true } : { restMs: ROW_REST_MS });
+    else if (live && links) linkMore(pace.clear(), playing ? MOST_IN_PLAY : MOST);
+    rankNow = rankHeld; rankHeld = 2;
     starting = startWindow(playing, performance.now());
     driving = pacedDrive && playing && !photo && !phase.settling;
     if (driving) { mirrors.frame(); changes.frame(); }
