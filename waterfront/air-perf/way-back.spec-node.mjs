@@ -186,13 +186,14 @@ test('a step up to High is taken back to what was there before it', async () => 
 // Metal makes every graphics program for one number of samples. Another number asks for all of them again in one picture: the game stood
 // for 10 s and more, and Safari gives its graphics up after 15 (#967).
 const SAFARI = 'Apple GPU', CHROME = 'ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)';
+const INTEL_MAC = 'ANGLE (AMD, ANGLE Metal Renderer: AMD Radeon Pro 5500M, Unspecified Version)';
 const WINDOWS = 'ANGLE (NVIDIA, NVIDIA GeForce GTX 1650 (0x00001F82) Direct3D11 vs_5_0 ps_5_0, D3D11)';
 const spells = [{ ...drive, seconds: 60, ms: SLOW, note: 'slow' }, { seconds: 30, ms: FAST, note: 'back' }, { ends: true }];
 const upAndBack = [{ ...drive, seconds: 40, ms: FAST, note: 'raised' }, { seconds: 15, ms: 24, note: 'own' }, { ends: true }];
 const shown = (seen) => seen.log.map(({ note, ratio, msaa, ao, taps, sharp }) => [note, ratio, msaa, ao && taps, sharp]);
 
 test('on a Mac the smoothing of edges keeps its number of samples as long as the page lives, and all other steps are taken', async () => {
-  for (const [gpu, stored, level, samples] of [[SAFARI, [], 'medium', 2], [CHROME, [], 'medium', 2], [SAFARI, [[LEVEL, 'high']], 'high', 4], ['Apple M5 Max', [], 'high', 4]]) {
+  for (const [gpu, stored, level, samples] of [[SAFARI, [], 'medium', 2], [CHROME, [], 'medium', 2], [SAFARI, [[LEVEL, 'high']], 'high', 4], ['Apple M5 Max', [], 'high', 4], [INTEL_MAC, [], 'high', 4]]) {
     const seen = await visit({ gpu, stored, visit: spells }), what = `${gpu} at ${level}`, own = [1.5, samples, level === 'high' ? 12 : 8, level === 'high' ? 16 : 8];
     assert.equal(seen.level, level, what);
     assert.deepEqual(seen.log.at(-1).steps.slice(0, 3), ['pixel-ratio', 'look', 'back'], what);
