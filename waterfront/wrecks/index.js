@@ -85,8 +85,9 @@ export function createWrecks(scene, { floor, blocked, people, other = () => null
   return {
     /** One tick, after the player's car step. `body`: his car's drawn body (its dents and paint). `calm`: no slow motion (online).
      * `empty`: the driver jumped out and the car rolls on alone: it bends, but nobody waits to be put back.
-     * `someone`: a person on foot stands at the car and holds it. That is never a crash. */
-    step({ before, advanced, contacts, body, empty = false, suspension = null, dt, calm = false, someone = false }) {
+     * `someone`: a person on foot stands at the car and holds it. That is never a crash.
+     * `bike`: the player rides the bike, and the car's body is only what moves it: no wheel, door or glass of a car comes off, and nothing bends. */
+    step({ before, advanced, contacts, body, empty = false, suspension = null, dt, calm = false, someone = false, bike = false }) {
       now += dt;
       parts.step(dt);
       const c = carOf(body);
@@ -103,21 +104,21 @@ export function createWrecks(scene, { floor, blocked, people, other = () => null
         const hit = hitBetween(before, { ...advanced, impactSpeed: Math.max(speed, 1.01) });
         if (hit) {
           at = hit;
-          if (c) mark(c, advanced, { x: hit.x, z: hit.z, speed }, wreck);
+          if (c && !bike) mark(c, advanced, { x: hit.x, z: hit.z, speed }, wreck);
           if (speed >= PARTS.from && ready('player')) {
             crashes++;
-            parts.crash({ ...advanced, y: advanced.y ?? 0, ...over(advanced), speed, at: hit, color: body?.userData.paintColor?.() ?? PLAIN });
+            if (!bike) parts.crash({ ...advanced, y: advanced.y ?? 0, ...over(advanced), speed, at: hit, color: body?.userData.paintColor?.() ?? PLAIN });
             if (!calm) slow.crash(speed);
           }
         }
       }
       // A rolling car: each corner that meets the road bends its own place.
-      if (c && roll?.at && now - slap > SLAP) {
+      if (c && !bike && roll?.at && now - slap > SLAP) {
         const [x, y, z] = roll.at;
         if (y > .1 && mark(c, advanced, { x, y, z, speed: roll.hit, road: true }, wreck)) { slap = now; at ??= { x, z }; }
       }
       // A wreck loses a wheel at once and a door, and one more of each as it goes on hitting.
-      if (c && wreck && (!was || at)) {
+      if (c && !bike && wreck && (!was || at)) {
         const hit = at ?? { x: 1, z: -1 };
         if (!was) { lose(c, 'wheel', advanced, hit); lose(c, 'door', advanced, hit); }
         else if (c.shed.door < 2 && roll) lose(c, 'door', advanced, hit);
@@ -142,6 +143,8 @@ export function createWrecks(scene, { floor, blocked, people, other = () => null
     busy: () => back.phase() !== 'drive',
     /** It blinks: nothing can hit it. */
     safe: () => back.phase() === 'blink',
+    /** Seen in this frame? (The bike blinks by this: it is drawn on its own, not on the car's chassis as `blink` has it.) */
+    seen: back.seen,
     /** What can touch the car now. */
     clear: back.clear,
     /** Each frame, after the car was drawn in its place: gone or seen, while it blinks. Its lamps stay on: hiding them would change the scene's lights. */
