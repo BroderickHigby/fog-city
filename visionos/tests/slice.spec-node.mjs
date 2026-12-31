@@ -67,13 +67,13 @@ test('the surveyed shores in the slice (Pier 41, the Hyde St clubs, the Scott St
   const { world } = await full;
   const local = restoreWorld(slice);
   const surveyed = slice.tiles.filter((t) => t.waterSurveys.length);
-  // (and since Dec 24, the 17 tiles west of the Marina whose streets the game levels: their water the level streets'
-  // record keeps, world.mjs, which the Fort Point ride reaches)
+  // (and since Dec 24 the tiles whose streets the game levels: their water the level streets' record keeps, world.mjs:
+  // 17 west of the Marina, which the Fort Point ride reaches, and since Dec 30 four more by the Embarcadero and North Beach)
   const named = surveyed.filter((t) => !(t.waterSurveys.length === 1 && t.waterSurveys[0] === 'level'));
   assert.deepEqual(named.map((t) => [t.tileId, t.waterSurveys]), [['t-4_-4', ['pier41']], ['t-5_-3', ['hydeClubs']], ['t-9_-3', ['scottPier']]]);
   const levelled = surveyed.filter((t) => !named.includes(t));
-  assert.equal(levelled.length, 17);
-  assert.ok(levelled.every((t) => t.ix <= -10), 'the levelled tiles lie west of the Marina');
+  assert.equal(levelled.length, 21);
+  assert.equal(levelled.filter((t) => t.ix <= -10).length, 17, 'seventeen of the levelled tiles lie west of the Marina');
   // (every tile of the game's city that carries a survey and is in the slice is named)
   for (const tile of world.tiles) {
     const mine = slice.tiles.find((t) => t.tileId === tile.tileId);

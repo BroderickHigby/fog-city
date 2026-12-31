@@ -3,7 +3,7 @@
  "formatVersion": 1,
  "inputs": {
   "waterfront/art/water.js": "8440debabb2f8722b2eb7b152fcb342079bd58c0de22a06ceabd95755750e4be",
-  "waterfront/art/noise.js": "78abc726777c5f1ea9b624856fecb6ae026850213952d175c91e77a5ee9fbf66",
+  "waterfront/art/noise.js": "f316a0f8fff788fd345dcb932cda169d40ca7c124ed5f38284ce7da99dd73d98",
   "waterfront/art/presets.js": "45caf91180016ed14dc9794f4549ce504a9f93cf714b57086fe232cb2263835b",
   "waterfront/art/tonemap.js": "a02c74d3ddc709f2cbdc2e0396a34a9899bb4d79a21fad8b190a83e7e5476dfb",
   "waterfront/bay-water/shader.js": "b3743a061ff51b8dfd75ce255e078ff1396b42dbfcc4cb1e0d5dc12a31429095",
@@ -11,11 +11,11 @@
   "waterfront/bay-water/shore-distance.png": "50ba3aae42890215c6919a336e28cff990101770d4e2360f4599c543b9b60685",
   "waterfront/bay-water/shore.mjs": "5253969ae2a2e8be5a45247dd824f858cbea37fbe2fe996ed206843dae89e6e2",
   "public/tiles/sf/boundary.json": "9de2e557d8eb8461e199a521b006ee45867bbabf2e5519d06d7ad7b27d69aa0d",
-  "visionos/FogCityVision/Resources/embarcadero.slice.json": "8146cacf78c2b103608aad9e462f8af53368d3ac39576707d9fc5c0bbf8ea7a3",
+  "visionos/FogCityVision/Resources/embarcadero.slice.json": "ab8e88b4a5f44cc39d14d36cba141a9354d94e65a688525e6ba7d3d5914e7e0f",
   "waterfront/bay-water/lanes.mjs": "68058cf5d71d315b3cbd0937ccd303cb66249b820098d939810e00803e92e50e",
   "waterfront/bay-water/index.js": "baa4a69e58ed44f372d156ee0c19ca46d21c090326bbcc0e9af34179787fc558",
   "waterfront/bay-water/boats.js": "8477056e00aa57421ff890799242ff651c92b1b2da79d88fd952eaff81e56dc8",
-  "waterfront/atmosphere.js": "0abd2aed83ce7791ec45f0b4f8f822ea63b065b5d173034bb929a209539d74d0",
+  "waterfront/atmosphere.js": "a8aa4e2ddd81db2a2e4afa0956129812ae9c4c458b3b9ef8ff9487cd68718ef4",
   "waterfront/look/air.js": "37b487ff15aa8cd6656f53300e6ca0410254898319c479a3e3294f1a5d7dfede",
   "waterfront/look/settings.js": "17ed62ce3e14c83af45934662ee6f6b683ce0bfe9b7be145752ad185eaeb38c1",
   "waterfront/look/day.js": "040e3c3a2c4483198932c534aabc642be851ad30e24860101c861482379a435c",
@@ -9035,6 +9035,6 @@
  "capturedWith": {
   "browser": "chromium 158.0.8127.88",
   "platform": "linux",
-  "seconds": 21
+  "seconds": 11
  }
 }

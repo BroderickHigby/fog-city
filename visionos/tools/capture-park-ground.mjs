@@ -73,9 +73,9 @@ export const PARK_PATCHES = Object.freeze([
 ]);
 /** The lines of index.js that make the patches as PARK_PATCHES has them. */
 export const PATCH_LINES = Object.freeze([
-  "const patches=Array.from({length:5},(_,i)=>({id:'park'+i,bounds:[-10320+1020*i,2300,-9300+1020*i,3500]}));",
-  "patches.push({id:'valley',bounds:[-5970,2470,-5700,2670],detail:true});",
-  "patches.push({id:'concourse',bounds:[-6790,2550,-6250,2990],detail:true});",
+  // (the pieces of ggp-ground/dressed.mjs groundPieces, which visionos/tests/drift-guard.spec-node.mjs holds to PARK_PATCHES)
+  "import {groundPieces,lose,metresTo,parkStands,tellGround} from '../ggp-ground/dressed.mjs';",
+  "const patches=groundPieces();",
   "p.mesh=new T.Mesh(groundGrid(p.bounds,ground,p.detail?.095:.075),mat);p.mesh.name='Golden Gate Park '+p.id;",
   "const mat=createParkGroundMaterial(renderer,{map:texture,polygonOffsetFactor:p.detail?-3:-1,name:'ggp-ground '+p.id});",
 ]);

@@ -1,7 +1,7 @@
 // Jefferson Street's sidewalk crowd, Hyde to Powell, as the web game's waterfront/wharf-west/crowd.js
 // keeps it: 84 visitors walking both sidewalks, people queueing at the six crab stands and a group
-// photographing the crab wheel's sign, all on the game's clock (main.js `wharfWest.street.crowd.clock
-// = () => seconds`) and drawn while the camera is within LIVE_M of them. The game draws them through
+// photographing the crab wheel's sign, all on the game's clock (wharf/index.js `Object.assign(west.street.crowd,
+// { clock: () => time.now, floor })`, `time.now` main.js's `seconds`) and drawn while the camera is within LIVE_M of them. The game draws them through
 // park-life/near-crowd.js createNearCrowd: on a computer the nearest as real bodies and everyone within
 // 70 m one the player's car can knock over (their persons join `promenade.state.others` through
 // crowdFolks(), so the crowd's tumble throws them and draw() shows them where it has them); the rest
@@ -59,7 +59,7 @@ export function crowdPlan(count = 84) {
 
 /**
  * The crowd over `ground(x, z)` (wharf-west/index.js: `meshGroundHeight(world, x, z)`), standing on
- * `floor(x, z)` where the paving stands above it (main.js `wharfWest.street.crowd.floor = sidewalk;`,
+ * `floor(x, z)` where the paving stands above it (wharf/index.js `floor`, main.js's `floor: sidewalk`,
  * null off it) and fallen on `floor ?? road` (main.js `stepCrowds(camera, seconds, (x, z) =>
  * sidewalk(x, z) ?? ground(x, z))`, main.js's ground the road's: `roadGround(world, x, z)`). `grounded(x, z)`: whether the slice holds the ground there (a
  * person beyond it is not drawn). step(seconds, eye) once a frame on the game's clock; folks() the

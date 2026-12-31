@@ -1483,9 +1483,10 @@ final class DriveSession {
         inputs.reduceMotion = model.reduceMotion
         inputs.comfort = model.comfort
         inputs.head = head.head()
-        inputs.radio = audio?.radio(voice: model.bayFmVoice, music: model.bayFmOn, host: model.bayFmHost) ?? {
+        inputs.radio = audio?.radio(voice: model.bayFmVoice, voices: model.voices, music: model.bayFmOn, host: model.bayFmHost) ?? {
             var radio = BayFm.Radio()
             radio.voice = model.bayFmVoice
+            radio.voices = model.voices
             radio.music = model.bayFmOn
             radio.host = model.bayFmHost
             return radio

@@ -34,8 +34,10 @@ export const PEOPLE_FORMAT_VERSION = 1;
 /**
  * What the crowd's state holds by reference (crowd.mjs createCrowd's `state`). `standing(car)`: the
  * cars at the kerb a rider walks round (main.js createPromenade's `standing`), which the drive gives.
+ * `onRoad(x, z)`: is that point on a carriageway (main.js gives its driving surface's: a body knocked
+ * over there lies on the asphalt, crowd.mjs fallFloor), which the drive gives too.
  */
-export const ATTACHED = Object.freeze(['surface', 'route', 'world', 'curbs', 'traffic', 'standing']);
+export const ATTACHED = Object.freeze(['surface', 'route', 'world', 'curbs', 'traffic', 'standing', 'onRoad']);
 /** And what each of its tracks does (crowd.mjs buildTracks). */
 export const TRACK_ATTACHED = Object.freeze(['frame', 'band']);
 
@@ -283,9 +285,10 @@ export function quickContact(segments) {
  * The crowd of a record over a drive's own world, route and route kerbs. Returns
  * { record, fresh(traffic): the game's crowd state as it stood before its first tick, made anew at
  * each call; surface, world, curbs: what that state holds; deckAt }.
+ * `onRoad`: the drive's driving surface's (driving-surface.mjs), which the crowd asks where a body falls.
  * `whole`: the world is the game's whole city (a test), which needs none of the record's buildings.
  */
-export function restorePeople(source, { slice, world, route, curbs, whole = false }) {
+export function restorePeople(source, { slice, world, route, curbs, onRoad = null, whole = false }) {
   const record = checkPeople(source, slice);
   if (Math.abs(record.route.length - route.length) > 1e-6) throw Error('the people were made for another route');
   // The buildings a person can come within reach of out past the slice's own, in their tiles.
@@ -330,7 +333,7 @@ export function restorePeople(source, { slice, world, route, curbs, whole = fals
   };
   const bands = record.bands.map(bandOf);
   function fresh(traffic = [], standing = () => []) {
-    const held = { surface, route, world: crowdWorld, curbs: composite, traffic, standing };
+    const held = { surface, route, world: crowdWorld, curbs: composite, traffic, standing, onRoad };
     const state = decodeGraph(record.state, (name, argument) => {
       if (name === '$attach') return held[argument];
       if (name === '$frame') return frameOf(argument);

@@ -421,7 +421,9 @@ test('the app shows the game\'s own words: count labels, the place line, standin
   const notes = new Set(events.filter((e) => e.note).map((e) => e.note));
   assert.deepEqual([...notes], [HUD_WORDS.stretch], [...notes].join(', '));
   assert.ok(events.some((e) => e.type === 'cell' && e.flash === 1) && events.some((e) => e.type === 'boost' && e.flash === 1), 'the bottles flash');
-  for (const e of events.filter((e) => e.type === 'cell')) assert.ok(Number.isInteger(e.cell) && e.cell >= 0 && e.cell < R.cells.length && e.units === R.cell.types[e.kind].units);
+  // (a cell gives its kind's units, and a car far behind more: the game's comeback, race/index.js catchUpUnits; a gold one never more)
+  for (const e of events.filter((e) => e.type === 'cell'))
+    assert.ok(Number.isInteger(e.cell) && e.cell >= 0 && e.cell < R.cells.length && (e.kind === 'gold' ? e.units === R.cell.types[e.kind].units : e.units >= R.cell.types[e.kind].units));
   for (const e of events.filter((e) => e.type === 'caption')) assert.ok(Math.abs(e.seconds - (2.6 + e.text.length * 0.045)) < 1e-9 && typeof e.who === 'string');
   // The line: the banner, the title and the time, worded as the game's result.
   const finish = events.find((e) => e.type === 'finish');

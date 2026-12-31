@@ -51,7 +51,7 @@ async function rideBeside({ trail, points, width }, ticks, carAt, walkerAt, { la
   const half = width / 2;
   const rows = Array.from({ length: sections.count + 1 }, (_, i) => [sections.height(i * sections.step, -half), sections.height(i * sections.step, half)]);
   const core = lane ? createTrailLife(trailRecord({ trail, points, width }, rows), { ground, lane, laneTop }) : createTrailLife(trailRecord({ trail, points, width }, rows));
-  const game = await gameTrailLife({ trail, ground, curbTop, harborGrade, lane, laneTop });
+  const game = await gameTrailLife({ trail, sections, ground, lane, laneTop });
   assert.equal(core.trail.length, trail.length, 'the core\'s path is the game\'s to the bit');
   const walkers = [0, 1, 2].map((i) => ({ id: 900 + i, x: 0, z: 0, speed: 1.2, heading: 0, onFare: false }));
   let drawnMost = 0, slowed = 0, handedOn = 0, laneDrawn = 0, laneSlowed = 0, madeWay = 0;

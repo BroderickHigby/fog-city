@@ -136,8 +136,12 @@ async function pageBuild({ glb, sign, block, weather, ride, convertible }) {
   // createCab(scene, renderer, convertible, rideId) for a rival: no renderer here, no occupants
   const cabNode = model.getObjectByName('cab');
   // (the paint's marks, dents and street reflections, since Dec 24, are its shader's alone, car-finish/street-shine.js and
-  // wrecks/dent-shader.js: they change no value the export writes, so they stand in here as doing nothing)
-  const shaderOnly = { createScuffs: () => ({ list: [] }), SCUFFS: 6, scuffUniforms: () => ({}), createDents: () => ({ list: [] }), dentUniforms: () => ({}), dentPaint: (m) => m, streetShine: (m) => m };
+  // wrecks/dent-shader.js: they change no value the export writes, so they stand in here as doing nothing; so, since Dec 30,
+  // the live street mirrored in the glass, brightwork, rims and trim, street-shine.js liveMirror, and the body's shade where
+  // less sky reaches it, car-finish/body-shade.js: a vertex attribute worked out in the page and read by a shader patch
+  // (bodyShade), which RealityKit's materials cannot read: README, known gaps)
+  const shaderOnly = { createScuffs: () => ({ list: [] }), SCUFFS: 6, scuffUniforms: () => ({}), createDents: () => ({ list: [] }), dentUniforms: () => ({}), dentPaint: (m) => m, streetShine: (m) => m,
+    liveMirror: (m) => m, MIRRORS: {}, bodyShadeOn: false, shadeCar: async () => 0, bodyShade: (m) => m, SHADED: new Set(), url: null };
   const build = new Function('T', 'model', 'body', 'cabNode', 'ride', 'convertible', 'renderer', 'occupants', 'finishGlass', 'fitHeadlight', 'createTaxiLighting', ...Object.keys(shaderOnly),
     `${sign}\nconst headlights = [];\n${block}\nreturn { paints, sign, lighting, headlights, roof };`);
   const made = build(T, model, body, cabNode, ride, convertible, null, null, finishGlass, fitHeadlight, createTaxiLighting, ...Object.values(shaderOnly));

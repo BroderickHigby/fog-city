@@ -1,5 +1,5 @@
 // Jefferson Street on the drive (core/jefferson.mjs), held to the game's own module (waterfront/wharf-west/jefferson.js
-// addJefferson, made in Node with its page drawing nothing): the circles a car meets there (the crab stands at Taylor, the
+// jeffersonSteps, made in Node with its page drawing nothing): the circles a car meets there (the crab stands at Taylor, the
 // wayfinding pylons, planters, lamp banners and bollards) at every half metre of the street, standing and after a car has
 // knocked a stand about through the game's own knocks; the drive core asking them through the Hyde pier as the game does;
 // the scenery pack holding each stand's triangles apart where the core stands it; and the cab driven into a stand, the
@@ -28,8 +28,9 @@ const ground = (x, z) => 3.1 + 0.003 * (x + 1960) - 0.002 * (z + 1410);
 async function both(floor = ground) {
   const game = await withoutPage(async () => {
     const G = await import('three');
-    const { addJefferson } = await import('../../waterfront/wharf-west/jefferson.js');
-    return addJefferson(new G.Group(), floor);
+    const { jeffersonSteps } = await import('../../waterfront/wharf-west/jefferson.js');
+    const { runSteps } = await import('../../waterfront/air-perf/steps.mjs');
+    return runSteps(jeffersonSteps(new G.Group(), floor));
   });
   return { game, mine: createJefferson(floor) };
 }
@@ -88,7 +89,7 @@ test('a car driven into a crab stand knocks it as the game\'s knocks do, and the
   }
 });
 
-test('the drive core asks Jefferson Street\'s props through the Hyde pier, its stands the knocks\' first source, and the pack holds each stand apart where the core stands it', () => {
+test('the drive core asks Jefferson Street\'s props through the Hyde pier, its stands the knocks\' last source (the wharf, built after main.js\'s own, loosens them), and the pack holds each stand apart where the core stands it', () => {
   const core = createDriveCore(sliceText);
   const props = core.jefferson;
   assert.ok(props, 'the slice has the city\'s places, so Jefferson Street\'s props');
@@ -134,7 +135,7 @@ test('the cab driven from the street into a crab stand knocks it as the game\'s 
   const heading = Math.atan2(dx, -dz), back = Math.min(9, best.d);
   const x = it.x - dx * back, z = it.z - dz * back;
   core.placeCar({ x, z, heading, y: core.ground(x, z), speed: 7 });
-  // The game's own knockables beside the core's, with the game's Jefferson Street as their first source, as main.js makes them
+  // The game's own knockables beside the core's, with the game's Jefferson Street as their source, as main.js makes them and the wharf loosens the stands
   const game = createKnocks({ floor: (px, pz) => core.ground(px, pz) + CURB_BASE_LIFT + core.tireHeight(px, pz), blocked: (px, pz, r) => circleBlocked(core.world, px, pz, r), people: () => [] });
   const theirs = createJefferson((px, pz) => meshGroundHeight(core.world, px, pz));
   theirs.loosen(game);

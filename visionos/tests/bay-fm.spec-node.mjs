@@ -233,9 +233,11 @@ test('a line with no recording is a caption for its spoken length, and a kept ro
   assert.equal(kept.get(BAY_FM.cursorKey), '2', 'the rotation is kept as the host goes');
 });
 
-test('the host\'s voice off cuts a line with the game\'s fade; the sound muted cuts it at once', async () => {
+test('the host\'s voice off, or all the game\'s voices off, cuts a line with the game\'s fade; the sound muted cuts it at once', async () => {
   const fb = place('ferry-building'), car = { x: fb.x, z: fb.z };
-  for (const [on, fade] of [[{ voice: false }, true], [{ voice: true, muted: true }, false], [{ voice: true, hidden: true }, false]]) {
+  // (voices: the game's one switch for every spoken line, voices/switch.mjs; radio.js `onVoicesChange((on) => { if (!on) host.cancel(true); })`,
+  // the same fade as the host's own voice off, toggleHost's `host.cancel(true)`)
+  for (const [on, fade] of [[{ voice: false }, true], [{ voice: true, voices: false }, true], [{ voice: true, muted: true }, false], [{ voice: true, hidden: true }, false]]) {
     const bay = createBayFm({ seconds: clips, store: null });
     for (let f = 0; f < 30; f++) { bay.frame({ dt: 1 / 60, car, on: { voice: true } }); await drain(); }
     assert.equal(bay.status().speaking, 'ferry-building');

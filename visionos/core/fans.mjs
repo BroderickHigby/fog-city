@@ -25,7 +25,8 @@ export const FANS_FORMAT = 'fog-city-vision-fans';
 export const FANS_FORMAT_VERSION = 1;
 
 /** planFans's actions, in the order the record numbers them. */
-export const FAN_ACTIONS = Object.freeze(['wave', 'cheer', 'clap', 'airGuitar', 'robot', 'raiseRoof', 'sign']);
+// (since Dec 30 planFans points where it danced the robot: "its arms held out in front, hands hanging, read as zombies")
+export const FAN_ACTIONS = Object.freeze(['wave', 'cheer', 'clap', 'airGuitar', 'point', 'raiseRoof', 'sign']);
 /** The colours of a look (figures.js lookFor) the record keeps for each fan, as places in its palette. */
 export const FAN_LOOK = Object.freeze(['skin', 'hair', 'torso', 'sleeve', 'pants', 'shoes']);
 /** The look's switches, as bits of a fan's `flags` (print: the look comes from a print, near-bodies.js parkPrint). */

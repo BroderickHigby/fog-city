@@ -26,6 +26,8 @@ import { COURSE, RESPAWN, HELP } from '../../waterfront/race/course.mjs';
 import { CAR } from '../../src/sim/car.ts';
 import { DT, SIM_VERSION } from '../../src/sim/contract.ts';
 import { meshGroundHeight, circleBlocked } from '../../src/sim/world.ts';
+import { propsFromStreetDetail } from '../../src/sim/props.ts';
+import { forestProps, hasForest } from '../../waterfront/presidio/forest.mjs';
 import { SHORE_SEARCH_M } from '../../src/sim/boundary.ts';
 import { waterLevel } from '../../waterfront/water-crash.mjs';
 import { placeLandmark } from '../../src/render/landmarks.ts';
@@ -745,7 +747,7 @@ export async function gameParked(loaded) {
   console.warn = (...args) => { if (!/did not load/.test(String(args[0]))) warn(...args); };
   try {
     const T = await import('three');
-    const { addBakeryCourt, bakeryDrawLift } = await import('../../waterfront/pier45/bakery-court.js');
+    const { bakeryParkedCars, bakeryDrawLift } = await import('../../waterfront/pier45/bakery-court.js');
     const { createSouthWaterfront } = await import('../../waterfront/south-waterfront/index.js');
     // (parked-share.mjs: how many parked cars the city has; none today, and the same cars at every level)
     const level = parkedLevel();
@@ -753,14 +755,13 @@ export async function gameParked(loaded) {
     const kerb = parked.cars.slice(), base = new Map(kerb.map((v) => [v.id, v.model.id]));
     const ground = (x, z) => roadGround(world, x, z);
     const { routeCurbs } = waterfrontCurbs(route, roads, world, route);
-    const bakeryCourt = addBakeryCourt(new T.Scene(), world);
     const presidio = createPresidioSite({ world, roads, routeCurbs });
     // (sky.waterY is 0 when the game loads: low-sky.js, atmosphere.js)
     const southWaterfront = createSouthWaterfront(new T.Scene(), { world, ground, roads, waterY: 0, quality: 'high', shadows: false, benchModels: true });
     const { yardParkedCars } = await import('../../waterfront/marina-landmarks/fort-mason-yard.mjs');
     const terrainGround = (x, z) => meshGroundHeight(world, x, z);
     const allLanding = landingParkedCars(southWaterfront.deckHeight);
-    const lots = level > 0 ? thinParked([...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...allLanding,
+    const lots = level > 0 ? thinParked([...bakeryParkedCars(world), ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...allLanding,
       ...yardParkedCars(terrainGround), ...steinerParkedCars(world), ...lombardQueueCars(world)], level) : [];
     const landing = lots.filter((v) => allLanding.includes(v));
     for (const v of landing) base.set(v.id, v.model.id);
@@ -778,9 +779,8 @@ const PARKED_LINES = [
   'parked = createParked(world, roads, route, parking, parkedLevel());',
   'const { routeCurbs, northSegments } = waterfrontCurbs(northRoute, roads, world, route);',
   'const presidio = createPresidioSite({ world, roads, routeCurbs });',
-  'const bakeryCourt = addBakeryCourt(scene,world);',
-  'const southWaterfront = createSouthWaterfront(scene, { world, ground, roads, waterY: sky.waterY, quality, shadows: !low, benchModels: true });',
-  'if (parkedLevel() > 0) parked.cars.push(...thinParked([...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landingParkedCars(southWaterfront.deckHeight),',
+  'const southWaterfront = await pieces(southWaterfrontSteps(scene, { world, ground, roads, waterY: sky.waterY, quality, shadows: !low, benchModels: true }));',
+  'if (parkedLevel() > 0) parked.cars.push(...thinParked([...bakeryParkedCars(world), ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landingParkedCars(southWaterfront.deckHeight),',
   '...yardParkedCars(terrainGround), ...steinerParkedCars(world), ...lombardQueueCars(world)]));',
   'placeShowCars(parked.cars, [{...spawnCab(world, northRoute, startPositions.ferry), reach: 520}, spawnCab(world, northRoute, startPositions.marina)], sportsVehicles);',
   'for (const v of parked.cars) v.model = streetVariant(v.model, v.seed >>> 20);',
@@ -1053,6 +1053,31 @@ function audioIds() {
 /** JSON, keeping negative zero (JSON.stringify writes -0 as 0; JSON.parse reads -0 back as -0). */
 const NEG_ZERO = '__negative_zero__';
 const json = (value) => JSON.stringify(value, (k, v) => (Object.is(v, -0) ? NEG_ZERO : v)).replaceAll(`"${NEG_ZERO}"`, '-0');
+/**
+ * The game's street props as placements ({ id, kind, x, z, height? }), in the order of its files. Since Dec 30 the game's world
+ * holds them packed (src/sim/props.ts PropRows: columns in the order of their ids, world.mjs `result.world.props = tables.props`);
+ * the slice keeps the placements its world is given (core/slice-world.mjs `world.props = slice.props`, which the game's
+ * propIndexSteps takes as well), listed as the game's own propsFromStreetDetail lists them from the same corrected files, and
+ * held here to the game's rows: the same props, places, kinds and tree heights, one for one.
+ */
+export async function gamePlacements(loaded) {
+  const rows = loaded.world.props;
+  if (Array.isArray(rows)) return rows;
+  // (world.mjs prepareTablesSteps: `packedPropsSteps({ furniture, trees: hasForest(params) ? { ...trees, trees: [...trees.trees, ...forestProps()] } : trees, signs })`)
+  const trees = await loaded.streetJson('street-trees.json');
+  const list = propsFromStreetDetail({ trees: hasForest() ? { ...trees, trees: [...trees.trees, ...forestProps()] } : trees, furniture: await loaded.streetJson('street-furniture.json'), signs: await loaded.streetJson('street-signs.json') });
+  const idOf = (name) => (typeof name === 'number' ? `tree:${name}` : name);
+  if (list.length !== rows.names.length) throw new Error(`the game packs ${rows.names.length} props, its files list ${list.length}`);
+  // (rows in id order, a tie in the order given: the files' order, as a stable sort leaves it)
+  const sorted = list.map((p, n) => ({ p, n })).sort((a, b) => (a.p.id < b.p.id ? -1 : a.p.id > b.p.id ? 1 : a.n - b.n));
+  sorted.forEach(({ p }, n) => {
+    const s = rows.sorts[rows.sort[n]];
+    const same = idOf(rows.names[n]) === p.id && rows.xs[n] === p.x && rows.zs[n] === p.z && s.kind === p.kind && (p.kind !== 'tree' || s.height === (p.height ?? 6));
+    if (!same) throw new Error(`prop ${n}: the game packs ${idOf(rows.names[n])} ${s.kind} at ${rows.xs[n]}, ${rows.zs[n]}, the files list ${JSON.stringify(p)}`);
+  });
+  return list;
+}
+
 export async function exportSlice(id = 'embarcadero') {
   const def = SLICES[id];
   if (!def) throw Error('unknown slice ' + id);
@@ -1128,7 +1153,7 @@ export async function exportSlice(id = 'embarcadero') {
     if (mapped.length) cells.push([key, mapped]);
   }
 
-  const props = world.props.filter((p) => distance(p.x, p.z) <= reach);
+  const props = (await gamePlacements(loaded)).filter((p) => distance(p.x, p.z) <= reach);
   // Junction records (street-markings.json after the game's own corrections, world.mjs
   // prepareStreetDetail): the scene draws each junction's asphalt patch, crosswalks and stop bars
   // from them with the web game's renderer code (src/render/street-markings.ts).

@@ -162,7 +162,8 @@ test('the cab the drive draws is the game\'s taxi, seats its rider and swings it
   for (const line of [CAB_DOOR_MOVE_LINE, CAB_DOOR_LINE, GAME_CAB_LINE, 'const boarding = createBoarding({ occupants, door, move: doorMove });', '    doorMove,\n    interior,']) assert.ok(vehicle.includes(line), line);
   const boardingCode = readFileSync(new URL('../../waterfront/boarding/index.js', import.meta.url), 'utf8');
   for (const line of CAB_DOOR_MOVE_LINES) assert.ok(boardingCode.includes(line), line);
-  assert.ok(readFileSync(new URL('../../waterfront/main.js', import.meta.url), 'utf8').includes('      doorMove: cab.doorMove,'), 'main.js hands the move to the crowd');
+  // (the crowd's options sit 4 spaces in since Dec 30)
+  assert.ok(/\n {4,6}doorMove: cab\.doorMove,\n/.test(readFileSync(new URL('../../waterfront/main.js', import.meta.url), 'utf8')), 'main.js hands the move to the crowd');
   assert.ok(vehicle.includes('const cabin = cabNode.userData.cabin;'));
   assert.ok(vehicle.includes('const url = ride?.url ?? (convertible ? openCabUrl : cabUrl);'), 'the open taxi is the game\'s own');
   assert.ok(vehicle.includes('if (door) door.rotation.y = door.userData.openAngle * doorFraction;'));

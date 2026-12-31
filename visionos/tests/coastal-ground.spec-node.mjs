@@ -9,6 +9,7 @@ import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { SCENE_DIR, coastalOutline, coastalStack, COASTAL_STACK_M } from '../tools/export-scene.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
 import { readPNG } from '../tools/road-air.mjs';
+import { PATCH_CELL, PATCH_PARTS } from '../../waterfront/landscape/patch.mjs';
 import {
   readCoastalGround, coastalStale, coastalSites, sliceSquares, COASTAL_FORMAT, COASTAL_FORMAT_VERSION, COASTAL_EDITS, THATCH_EDITS, SITE_LIFT,
 } from '../tools/capture-coastal-ground.mjs';
@@ -90,7 +91,7 @@ test('the coastal pictures are each site\'s own mesh drawn with the game\'s coas
   }
 });
 
-test('each site\'s mesh is the game\'s 10 m lattice over the course\'s tiles, 4.5 cm over the ground, off it only outside its outline', () => {
+test('each site\'s mesh is the game\'s 10 m lattice (in 2.5 m parts where the ground is not flat) over the course\'s tiles, 4.5 cm over the ground, off it only outside its outline', () => {
   const squares = sliceSquares(slice);
   const tiles = new Map(slice.tiles.map((t) => [`${t.ix},${t.iz}`, t.ground]));
   // (the course's drawn ground on the same 10 m lattice: export-slice's tiles)
@@ -109,15 +110,23 @@ test('each site\'s mesh is the game\'s 10 m lattice over the course\'s tiles, 4.
     assert.ok(I.length > 0, rec.id);
     const outline = outlineOf(rec, readPNG(shot.files.get(rec.alpha.file)));
     const off = new Float64Array(P.length / 3);
+    // (since Dec 30 landscape/patch.mjs lays a cell whose ground is not flat in 2.5 m parts, beside a street cut into the
+    // terrain: those points are the ground's own height there, which the course's 10 m tiles do not hold, so only the
+    // lattice's own points are measured against the tiles)
+    const part = PATCH_CELL / PATCH_PARTS;
+    let parts = 0;
     for (let v = 0; v < P.length / 3; v++) {
       const x = P[v * 3], z = P[v * 3 + 2];
-      assert.ok(Math.abs(x / 10 - Math.round(x / 10)) < 1e-4 && Math.abs(z / 10 - Math.round(z / 10)) < 1e-4, `${rec.id}: vertex off the lattice at ${x}, ${z}`);
+      const onGrid = (step) => Math.abs(x / step - Math.round(x / step)) < 1e-4 && Math.abs(z / step - Math.round(z / step)) < 1e-4;
+      assert.ok(onGrid(part), `${rec.id}: vertex off the lattice at ${x}, ${z}`);
+      if (!onGrid(PATCH_CELL)) { parts++; continue; }
       const g = groundAt(x, z);
       if (g === null) continue;
       measured++;
       off[v] = P[v * 3 + 1] - SITE_LIFT - g;
       if (Math.abs(off[v]) < 0.01) on++;
     }
+    assert.ok(parts < P.length / 3, `${rec.id}: ${parts} of ${P.length / 3} points in parts`);
     for (let t = 0; t < I.length; t += 3) {
       const c = [I[t], I[t + 1], I[t + 2]], q = c.map((v) => [P[v * 3], P[v * 3 + 2]]);
       const cx = (q[0][0] + q[1][0] + q[2][0]) / 3, cz = (q[0][1] + q[1][1] + q[2][1]) / 3;

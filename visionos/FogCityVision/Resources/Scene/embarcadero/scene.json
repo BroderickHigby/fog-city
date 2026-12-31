@@ -3,13 +3,13 @@
  "formatVersion": 1,
  "slice": {
   "id": "embarcadero",
-  "version": "080bda505f43684e"
+  "version": "ad8277c8190c70f4"
  },
- "sceneVersion": "7df32f45e3902401",
+ "sceneVersion": "7c2f05447f8bc6ca",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
-  "materials": 126,
+  "materials": 125,
   "chunks": 106,
   "chunkM": 1000,
   "drawM": 2500,
@@ -261,23 +261,23 @@
   },
   "groundCover": {
    "source": "the running web game's ground material (src/render/materials.ts fc:ground with waterfront/city/ground-cover.js and every waterfront edit), drawn by visionos/tools/capture-ground-cover.mjs",
-   "layout": "f376711ca2e113ae6d37f5a9a844744095fe753fe940c451ce81c6dedf308c1f",
+   "layout": "a8705702ac769069a068d180fccbba258ee04c4d94d761e1492c7372b9a375a9",
    "liftM": 0.01,
    "atlas": [
     2048,
     7216
    ],
    "amountScale": 2,
-   "places": 30041,
-   "cells": 73817,
-   "greenVertices": 65454,
-   "triangles": 187224,
+   "places": 30023,
+   "cells": 73799,
+   "greenVertices": 65440,
+   "triangles": 187190,
    "tiles": 79,
    "underPaint": 488,
    "cutByPaint": 603,
    "pictures": {
-    "colour": "b2d264cf627a0aae3918ecdd42f5e9ab0eb8145b02265409cfdb9311134d2b1d",
-    "amount": "4d2be4eecc0c2a67e11cf2b586ce361b6acd50c63ad44a852d70de0b0d11e567"
+    "colour": "da5776b355fb5203b102e6d0152c6dc0cef547c1b1ecd15438b4e41ff91e50d8",
+    "amount": "bc4158dbed950aca16df13034fd9d69a055932200d396d145143506214135065"
    }
   },
   "coastalGround": {
@@ -292,7 +292,7 @@
      ],
      "texelM": 0.75,
      "raiseM": 0,
-     "triangles": 22680
+     "triangles": 28242
     },
     {
      "id": "marina",
@@ -326,8 +326,8 @@
     }
    ],
    "pictures": {
-    "coastal-west-colour.jpg": "72a12702e4126419e6d528391d1c42decd38136474fe5c2f2312c7f9df4cf900",
-    "coastal-west-alpha.png": "86df738c6326fd75624df812f69743bce148c68bece08878954540f7b5209427",
+    "coastal-west-colour.jpg": "bc3c13639c6db68697421e268f0ce78419fa34508dcb78add059e5a2a1f3533e",
+    "coastal-west-alpha.png": "fb79744e2e5d8abbd9c5d4031a91449064e4041c2adebd5579a3b547fa3f9b3b",
     "coastal-marina-colour.jpg": "bed6a81a34aa35accd3b98f5e6851e661c20b4faf06487c7b8a31b6aff0b1907",
     "coastal-marina-alpha.png": "d423587bdc7b8af57d177951d5906828d25c3f32ed226a400e51ca9db016a5b2",
     "coastal-upper-fort-mason-colour.jpg": "ef18308d0708867938cc47242fe37402c925fbc06242f815d5264cb83d7d72d2",
@@ -335,7 +335,7 @@
     "coastal-great-meadow-colour.jpg": "144a6e14f50ab13c348d7cbd4f9b695431a146b894fcc9b4ab8a003fffba37b5",
     "coastal-great-meadow-alpha.png": "02ccfe4033215ae6932fe51c077bf77261484bbe77905f0a4e3c2748d11b7b4a"
    },
-   "geometry": "9e76307c71c2a57e8c682fb4024c107ccafebdf18922de2413e6249ce24280a7"
+   "geometry": "7f5f59fe1b7196d4b1a8918815b8b41f7ef090a1f2006fbafba7608cfb6b514b"
   },
   "parkGround": {
    "source": "the running web game's Golden Gate Park ground (waterfront/golden-gate-park/index.js patches, ggp-ground/ground-material.js), drawn by visionos/tools/capture-park-ground.mjs",
@@ -508,13 +508,13 @@
     "ppm": 32
    },
    "lift": 0.02,
-   "triangles": 33381,
+   "triangles": 33356,
    "unjoined": {
-    "uneven": 13926,
-    "concave": 16341,
+    "uneven": 13953,
+    "concave": 16248,
     "turned": 3
    },
-   "pieces": 28356,
+   "pieces": 28259,
    "pictures": [
     "c8f0749a1b61c52ab395c8efe869c1c4832a94bf24701b0d6cd7c25b2a837426",
     "0927267514b4cecb1e2f0d2d94330659490d1ff00058a6d43642d57db9b25ca8",
@@ -656,22 +656,22 @@
   },
   "facades": {
    "source": "src/render/materials.ts createSharedMaterials().building (waterfront/city/surface.js createCityMaterials), with facade-textures.ts loadFacadeTextures and window-atlas.ts loadWindowAtlas, as waterfront/city.js draws the city",
-   "record": "e7719130559caf76c20d9815ba8e771b29b1d7dd565f0a4f8f3a5f2c8913cda9",
-   "looks": 22,
+   "record": "db5d7e91165dcaccc6825c687cd4b59eae84b709d193250cdce3506899e1543b",
+   "looks": 21,
    "ppm": 32,
-   "materials": 72,
-   "pictures": 116,
+   "materials": 71,
+   "pictures": 108,
    "walls": 14639,
    "triangles": 374727,
    "split": 14202,
    "plain": 0,
    "tints": 56,
    "tintMiss": {
-    "median": 15.4,
-    "p90": 29.7,
-    "p99": 40.4
+    "median": 15.2,
+    "p90": 28.2,
+    "p99": 39
    },
-   "hueTurned": 0.046,
+   "hueTurned": 0.043,
    "airRoofs": {
     "0-0": 21932,
     "0-1": 9658,
@@ -2096,14 +2096,14 @@
      ]
     }
    ],
-   "beyondReach": 157
+   "beyondReach": 180
   },
   "buildingCuts": {
    "source": "waterfront/city.js prepareBuildingGeometry, the fronts' mount and src/render/street-spans.ts, read by capture-building-cuts.mjs",
-   "cut": 15198,
-   "added": 13426,
-   "left": 6694,
-   "put": 10409,
+   "cut": 17110,
+   "added": 14748,
+   "left": 6702,
+   "put": 10417,
    "buildings": [
     "t-10_-3:201006.0000173",
     "t-10_-3:201006.0006982",
@@ -2189,6 +2189,8 @@
     "t-1_0:201006.0000158",
     "t-1_0:201006.0000189",
     "t-2_-2:201006.0000010",
+    "t-2_-2:201006.0000160",
+    "t-2_-2:201006.0002487",
     "t-2_-3:201006.0167845",
     "t-2_-3:201006.0169756",
     "t-3_-3:201006.0000217",
@@ -2346,8 +2348,8 @@
   "patches": 3185,
   "drawn": 2310,
   "squares": 166,
-  "triangles": 712396,
-  "vertices": 534199,
+  "triangles": 716203,
+  "vertices": 536577,
   "darkSteps": [
    0.152,
    0.196,
@@ -3136,8 +3138,8 @@
      "far-f1_1-top-2",
      "far-f1_1-top-3"
     ],
-    "vertices": 276,
-    "triangles": 151,
+    "vertices": 270,
+    "triangles": 147,
     "nearM": 1367,
     "farM": 7838
    },
@@ -3154,8 +3156,8 @@
      "far-f1_1-palette-2",
      "far-f1_1-palette-3"
     ],
-    "vertices": 828,
-    "triangles": 276,
+    "vertices": 792,
+    "triangles": 264,
     "nearM": 1382,
     "farM": 7610
    },
@@ -3654,8 +3656,8 @@
      "far-f3_1-top-2",
      "far-f3_1-top-3"
     ],
-    "vertices": 3192,
-    "triangles": 1544,
+    "vertices": 3161,
+    "triangles": 1533,
     "nearM": 398,
     "farM": 3750
    },
@@ -3672,8 +3674,8 @@
      "far-f3_1-palette-2",
      "far-f3_1-palette-3"
     ],
-    "vertices": 11265,
-    "triangles": 3755,
+    "vertices": 11127,
+    "triangles": 3709,
     "nearM": 423,
     "farM": 3746
    },
@@ -3904,8 +3906,8 @@
      "far-f4_1-top-2",
      "far-f4_1-top-3"
     ],
-    "vertices": 1592,
-    "triangles": 786,
+    "vertices": 1583,
+    "triangles": 781,
     "nearM": 106,
     "farM": 5811
    },
@@ -3922,8 +3924,8 @@
      "far-f4_1-palette-2",
      "far-f4_1-palette-3"
     ],
-    "vertices": 6078,
-    "triangles": 2026,
+    "vertices": 6024,
+    "triangles": 2008,
     "nearM": 110,
     "farM": 5810
    },
@@ -4538,11 +4540,11 @@
   "cut": {
    "tileM": 500,
    "chunkTiles": 2,
-   "pieces": 60009,
-   "onCourseTiles": 31698
+   "pieces": 59976,
+   "onCourseTiles": 31602
   },
-  "triangles": 264770,
-  "vertices": 719693
+  "triangles": 264674,
+  "vertices": 719419
  },
  "bay": {
   "file": "bay.fcm",
@@ -7408,7 +7410,7 @@
    "id": "tree:103289",
    "kind": "tree",
    "x": -1062.8,
-   "y": 3.52,
+   "y": 3.519,
    "z": -1134.5,
    "height": 9.7
   },
@@ -7560,7 +7562,7 @@
    "id": "tree:112437",
    "kind": "tree",
    "x": -727.8,
-   "y": 3.142,
+   "y": 3.141,
    "z": -895.7,
    "height": 7.6
   },
@@ -7568,7 +7570,7 @@
    "id": "tree:112438",
    "kind": "tree",
    "x": -729.7,
-   "y": 3.181,
+   "y": 3.18,
    "z": -905.8,
    "height": 8.5
   },
@@ -9392,7 +9394,7 @@
    "id": "tree:126459",
    "kind": "tree",
    "x": -607.3,
-   "y": 2.317,
+   "y": 2.316,
    "z": -704.8,
    "height": 7.2
   },
@@ -10936,7 +10938,7 @@
    "id": "tree:128220",
    "kind": "tree",
    "x": -605.7,
-   "y": 3.767,
+   "y": 3.766,
    "z": -569.8,
    "height": 9.7
   },
@@ -11088,7 +11090,7 @@
    "id": "tree:128266",
    "kind": "tree",
    "x": -795.6,
-   "y": 3.326,
+   "y": 3.325,
    "z": -964.7,
    "height": 8.5
   },
@@ -11360,7 +11362,7 @@
    "id": "tree:128352",
    "kind": "tree",
    "x": -749.8,
-   "y": 3.359,
+   "y": 3.36,
    "z": -939.8,
    "height": 9.7
   },
@@ -11368,7 +11370,7 @@
    "id": "tree:128353",
    "kind": "tree",
    "x": -748.7,
-   "y": 3.354,
+   "y": 3.351,
    "z": -931.1,
    "height": 9.3
   },
@@ -11384,7 +11386,7 @@
    "id": "tree:128355",
    "kind": "tree",
    "x": -745.9,
-   "y": 3.356,
+   "y": 3.357,
    "z": -913.6,
    "height": 8
   },
@@ -11832,7 +11834,7 @@
    "id": "tree:129471",
    "kind": "tree",
    "x": -627.9,
-   "y": 2.681,
+   "y": 2.698,
    "z": -764.8,
    "height": 6.8
   },
@@ -11840,7 +11842,7 @@
    "id": "tree:129472",
    "kind": "tree",
    "x": -627.2,
-   "y": 2.674,
+   "y": 2.697,
    "z": -764.5,
    "height": 5.9
   },
@@ -11848,7 +11850,7 @@
    "id": "tree:129473",
    "kind": "tree",
    "x": -626.1,
-   "y": 2.669,
+   "y": 2.7,
    "z": -764.1,
    "height": 8.9
   },
@@ -11856,7 +11858,7 @@
    "id": "tree:129474",
    "kind": "tree",
    "x": -624.9,
-   "y": 2.695,
+   "y": 2.729,
    "z": -762.9,
    "height": 13.5
   },
@@ -11864,7 +11866,7 @@
    "id": "tree:129475",
    "kind": "tree",
    "x": -609.3,
-   "y": 2.832,
+   "y": 2.905,
    "z": -741.1,
    "height": 11
   },
@@ -11872,7 +11874,7 @@
    "id": "tree:129476",
    "kind": "tree",
    "x": -607.7,
-   "y": 2.897,
+   "y": 3.004,
    "z": -741,
    "height": 10.1
   },
@@ -11880,7 +11882,7 @@
    "id": "tree:129477",
    "kind": "tree",
    "x": -631.7,
-   "y": 2.982,
+   "y": 3.019,
    "z": -773.5,
    "height": 9.3
   },
@@ -11888,7 +11890,7 @@
    "id": "tree:129478",
    "kind": "tree",
    "x": -633.3,
-   "y": 2.863,
+   "y": 2.871,
    "z": -771.7,
    "height": 10.1
   },
@@ -11896,7 +11898,7 @@
    "id": "tree:129479",
    "kind": "tree",
    "x": -634.3,
-   "y": 2.809,
+   "y": 2.817,
    "z": -771.8,
    "height": 7.2
   },
@@ -11912,7 +11914,7 @@
    "id": "tree:129481",
    "kind": "tree",
    "x": -693.7,
-   "y": 3.669,
+   "y": 3.557,
    "z": -862.6,
    "height": 5.1
   },
@@ -11920,7 +11922,7 @@
    "id": "tree:129482",
    "kind": "tree",
    "x": -694.4,
-   "y": 3.696,
+   "y": 3.608,
    "z": -864.2,
    "height": 6.4
   },
@@ -11928,7 +11930,7 @@
    "id": "tree:129483",
    "kind": "tree",
    "x": -696.8,
-   "y": 3.689,
+   "y": 3.589,
    "z": -868.3,
    "height": 10.1
   },
@@ -11936,7 +11938,7 @@
    "id": "tree:129484",
    "kind": "tree",
    "x": -698.2,
-   "y": 3.711,
+   "y": 3.446,
    "z": -869.4,
    "height": 8.9
   },
@@ -11944,7 +11946,7 @@
    "id": "tree:129485",
    "kind": "tree",
    "x": -698.8,
-   "y": 3.716,
+   "y": 3.54,
    "z": -870.6,
    "height": 7.2
   },
@@ -11952,7 +11954,7 @@
    "id": "tree:129486",
    "kind": "tree",
    "x": -699.9,
-   "y": 3.643,
+   "y": 3.645,
    "z": -872.5,
    "height": 8.5
   },
@@ -12528,7 +12530,7 @@
    "id": "tree:130355",
    "kind": "tree",
    "x": -1132.8,
-   "y": 4.328,
+   "y": 4.327,
    "z": -1121.9,
    "height": 10.6
   },
@@ -12784,7 +12786,7 @@
    "id": "tree:131206",
    "kind": "tree",
    "x": -708.7,
-   "y": 3.738,
+   "y": 3.744,
    "z": -870.8,
    "height": 5.5
   },
@@ -13032,7 +13034,7 @@
    "id": "tree:131635",
    "kind": "tree",
    "x": -635.9,
-   "y": 4.261,
+   "y": 4.26,
    "z": -607.4,
    "height": 5.5
   },
@@ -13040,7 +13042,7 @@
    "id": "tree:131636",
    "kind": "tree",
    "x": -636.3,
-   "y": 4.219,
+   "y": 4.218,
    "z": -609.8,
    "height": 6.8
   },
@@ -13400,7 +13402,7 @@
    "id": "tree:132204",
    "kind": "tree",
    "x": -701,
-   "y": 3.746,
+   "y": 3.749,
    "z": -870.5,
    "height": 19.5
   },
@@ -13496,7 +13498,7 @@
    "id": "tree:132348",
    "kind": "tree",
    "x": -1301,
-   "y": 3.427,
+   "y": 3.428,
    "z": -1290.5,
    "height": 5.5
   },
@@ -13784,7 +13786,7 @@
    "id": "tree:133173",
    "kind": "tree",
    "x": -1242.3,
-   "y": 3.359,
+   "y": 3.358,
    "z": -1327.7,
    "height": 7.2
   },
@@ -14328,7 +14330,7 @@
    "id": "tree:134980",
    "kind": "tree",
    "x": -1491.7,
-   "y": 3.633,
+   "y": 3.632,
    "z": -1402.5,
    "height": 6.4
   },
@@ -14424,7 +14426,7 @@
    "id": "tree:135014",
    "kind": "tree",
    "x": -615.1,
-   "y": 2.436,
+   "y": 2.838,
    "z": -751.4,
    "height": 8.9
   },
@@ -14432,7 +14434,7 @@
    "id": "tree:135015",
    "kind": "tree",
    "x": -611.7,
-   "y": 2.746,
+   "y": 2.803,
    "z": -745.3,
    "height": 10.6
   },
@@ -14440,7 +14442,7 @@
    "id": "tree:135016",
    "kind": "tree",
    "x": -609.5,
-   "y": 2.865,
+   "y": 2.914,
    "z": -742.7,
    "height": 8.5
   },
@@ -14448,7 +14450,7 @@
    "id": "tree:135017",
    "kind": "tree",
    "x": -606.3,
-   "y": 2.943,
+   "y": 3.046,
    "z": -740,
    "height": 8.5
   },
@@ -14456,7 +14458,7 @@
    "id": "tree:135018",
    "kind": "tree",
    "x": -604.2,
-   "y": 2.929,
+   "y": 2.933,
    "z": -732,
    "height": 11
   },
@@ -14856,7 +14858,7 @@
    "id": "tree:135102",
    "kind": "tree",
    "x": -1376.7,
-   "y": 3.713,
+   "y": 3.712,
    "z": -1425.4,
    "height": 7.6
   },
@@ -15848,7 +15850,7 @@
    "id": "tree:136434",
    "kind": "tree",
    "x": -699.6,
-   "y": 3.842,
+   "y": 3.838,
    "z": -867.5,
    "height": 13
   },
@@ -16424,7 +16426,7 @@
    "id": "tree:137065",
    "kind": "tree",
    "x": -629.5,
-   "y": 2.358,
+   "y": 2.362,
    "z": -760.9,
    "height": 5.1
   },
@@ -16704,7 +16706,7 @@
    "id": "tree:143164",
    "kind": "tree",
    "x": -1450.2,
-   "y": 7.3,
+   "y": 7.301,
    "z": -1134.9,
    "height": 7.6
   },
@@ -17776,7 +17778,7 @@
    "id": "tree:9125027",
    "kind": "tree",
    "x": -713.6,
-   "y": 3.355,
+   "y": 3.25,
    "z": -926,
    "height": 12.9
   },
@@ -17784,7 +17786,7 @@
    "id": "tree:9125028",
    "kind": "tree",
    "x": -702.8,
-   "y": 3.294,
+   "y": 3.28,
    "z": -910.6,
    "height": 12.9
   },
@@ -17792,7 +17794,7 @@
    "id": "tree:9125029",
    "kind": "tree",
    "x": -691.9,
-   "y": 3.348,
+   "y": 3.32,
    "z": -895.2,
    "height": 12.7
   },
@@ -17800,7 +17802,7 @@
    "id": "tree:9125030",
    "kind": "tree",
    "x": -681.1,
-   "y": 3.533,
+   "y": 3.386,
    "z": -879.7,
    "height": 11.8
   },
@@ -17808,7 +17810,7 @@
    "id": "tree:9125031",
    "kind": "tree",
    "x": -670.3,
-   "y": 3.62,
+   "y": 3.522,
    "z": -864.3,
    "height": 12.1
   },
@@ -17816,7 +17818,7 @@
    "id": "tree:9125032",
    "kind": "tree",
    "x": -659.5,
-   "y": 3.543,
+   "y": 3.426,
    "z": -848.9,
    "height": 13
   },
@@ -17824,7 +17826,7 @@
    "id": "tree:9125033",
    "kind": "tree",
    "x": -648.6,
-   "y": 3.386,
+   "y": 3.248,
    "z": -833.5,
    "height": 13
   },
@@ -17832,7 +17834,7 @@
    "id": "tree:9125034",
    "kind": "tree",
    "x": -637.7,
-   "y": 3.243,
+   "y": 3.169,
    "z": -818.1,
    "height": 12.5
   },
@@ -17840,7 +17842,7 @@
    "id": "tree:9125035",
    "kind": "tree",
    "x": -626.9,
-   "y": 3.271,
+   "y": 3.2,
    "z": -802.7,
    "height": 10.8
   },
@@ -17848,7 +17850,7 @@
    "id": "tree:9125036",
    "kind": "tree",
    "x": -616,
-   "y": 3.53,
+   "y": 3.449,
    "z": -787.3,
    "height": 10.4
   },
@@ -17856,7 +17858,7 @@
    "id": "tree:9125037",
    "kind": "tree",
    "x": -605.1,
-   "y": 3.636,
+   "y": 3.592,
    "z": -771.9,
    "height": 10.9
   },
@@ -17864,7 +17866,7 @@
    "id": "tree:9125038",
    "kind": "tree",
    "x": -594.3,
-   "y": 3.564,
+   "y": 3.547,
    "z": -756.5,
    "height": 10.6
   },
@@ -17872,7 +17874,7 @@
    "id": "tree:9125039",
    "kind": "tree",
    "x": -583.4,
-   "y": 3.464,
+   "y": 3.455,
    "z": -741.2,
    "height": 10.8
   },
@@ -17880,7 +17882,7 @@
    "id": "tree:9125040",
    "kind": "tree",
    "x": -572.6,
-   "y": 3.428,
+   "y": 3.385,
    "z": -725.8,
    "height": 13.3
   },
@@ -17888,7 +17890,7 @@
    "id": "tree:9125041",
    "kind": "tree",
    "x": -561.7,
-   "y": 3.577,
+   "y": 3.447,
    "z": -710.3,
    "height": 11.8
   },
@@ -17896,7 +17898,7 @@
    "id": "tree:9125042",
    "kind": "tree",
    "x": -550.9,
-   "y": 3.67,
+   "y": 3.584,
    "z": -695,
    "height": 13.3
   },
@@ -17904,7 +17906,7 @@
    "id": "tree:9125043",
    "kind": "tree",
    "x": -540,
-   "y": 3.651,
+   "y": 3.526,
    "z": -679.6,
    "height": 10.3
   },
@@ -17912,7 +17914,7 @@
    "id": "tree:9125044",
    "kind": "tree",
    "x": -529.1,
-   "y": 3.504,
+   "y": 3.41,
    "z": -664.2,
    "height": 13.7
   },
@@ -17920,7 +17922,7 @@
    "id": "tree:9125045",
    "kind": "tree",
    "x": -518.1,
-   "y": 3.386,
+   "y": 3.287,
    "z": -648.8,
    "height": 10.4
   },
@@ -17928,7 +17930,7 @@
    "id": "tree:9125046",
    "kind": "tree",
    "x": -507.3,
-   "y": 3.343,
+   "y": 3.314,
    "z": -633.5,
    "height": 11.9
   },
@@ -17936,7 +17938,7 @@
    "id": "tree:9125047",
    "kind": "tree",
    "x": -496.4,
-   "y": 3.535,
+   "y": 3.459,
    "z": -618.1,
    "height": 10.5
   },
@@ -23589,14 +23591,6 @@
    "height": 19
   },
   {
-   "id": "tree:830000001",
-   "kind": "tree",
-   "x": -7386,
-   "y": 6.286,
-   "z": -1568,
-   "height": 30
-  },
-  {
    "id": "tree:830000002",
    "kind": "tree",
    "x": -7182,
@@ -27600,14 +27594,14 @@
    "id": "corner:n24819000:2",
    "kind": "sign",
    "x": -748.25,
-   "y": 3.351,
+   "y": 3.347,
    "z": -931.38
   },
   {
    "id": "corner:n24819000:4",
    "kind": "sign",
    "x": -744.25,
-   "y": 3.442,
+   "y": 3.444,
    "z": -964.74
   },
   {
@@ -29245,7 +29239,7 @@
    "id": "curb:158524",
    "kind": "sign",
    "x": -1181.96,
-   "y": 4.27,
+   "y": 4.271,
    "z": -1160.14
   },
   {
@@ -29581,14 +29575,14 @@
    "id": "curb:162362",
    "kind": "sign",
    "x": -1460.79,
-   "y": 8.257,
+   "y": 8.256,
    "z": -1115.95
   },
   {
    "id": "curb:162363",
    "kind": "sign",
    "x": -1460.79,
-   "y": 8.257,
+   "y": 8.256,
    "z": -1115.95
   },
   {
@@ -29910,14 +29904,14 @@
    "id": "curb:166718",
    "kind": "sign",
    "x": -629.76,
-   "y": 4.567,
+   "y": 4.566,
    "z": -564.63
   },
   {
    "id": "curb:166719",
    "kind": "sign",
    "x": -629.76,
-   "y": 4.567,
+   "y": 4.566,
    "z": -564.63
   },
   {
@@ -32395,7 +32389,7 @@
    "id": "curb:68252",
    "kind": "sign",
    "x": -1460.79,
-   "y": 8.257,
+   "y": 8.256,
    "z": -1115.95
   },
   {
@@ -35026,6 +35020,9 @@
     "basketball",
     "stroller",
     "easel",
+    "conga",
+    "taco-cart",
+    "taco",
     "guitar",
     "sax",
     "mic-stand",
@@ -35292,6 +35289,27 @@
      ]
     ],
     "easel": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "conga": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "taco-cart": [
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "taco": [
      [
       1,
       1,
@@ -35683,6 +35701,24 @@
      "material": 0,
      "vertices": 120,
      "triangles": 60
+    },
+    "conga": {
+     "node": "park-prop:conga",
+     "material": 0,
+     "vertices": 112,
+     "triangles": 192
+    },
+    "taco-cart": {
+     "node": "park-prop:taco-cart",
+     "material": 0,
+     "vertices": 498,
+     "triangles": 364
+    },
+    "taco": {
+     "node": "park-prop:taco",
+     "material": 0,
+     "vertices": 50,
+     "triangles": 36
     },
     "guitar": {
      "node": "park-prop:guitar",
@@ -36149,6 +36185,56 @@
    }
   },
   "rasters": [
+   {
+    "id": "rincon-north-bed",
+    "bounds": [
+     273,
+     351,
+     308,
+     438
+    ],
+    "chunks": []
+   },
+   {
+    "id": "rincon-oval",
+    "bounds": [
+     304,
+     382,
+     365,
+     471
+    ],
+    "chunks": []
+   },
+   {
+    "id": "rincon-path-bed",
+    "bounds": [
+     311,
+     438,
+     358,
+     484
+    ],
+    "chunks": []
+   },
+   {
+    "id": "rincon-round",
+    "bounds": [
+     356,
+     479,
+     398,
+     513
+    ],
+    "chunks": []
+   },
+   {
+    "id": "brannan-lawn",
+    "bounds": [
+     516,
+     1212,
+     540,
+     1331
+    ],
+    "chunks": []
+   },
    {
     "id": "west-park-0",
     "bounds": [
@@ -36776,56 +36862,6 @@
       1
      ]
     ]
-   },
-   {
-    "id": "rincon-north-bed",
-    "bounds": [
-     273,
-     351,
-     308,
-     438
-    ],
-    "chunks": []
-   },
-   {
-    "id": "rincon-oval",
-    "bounds": [
-     304,
-     382,
-     365,
-     471
-    ],
-    "chunks": []
-   },
-   {
-    "id": "rincon-path-bed",
-    "bounds": [
-     311,
-     438,
-     358,
-     484
-    ],
-    "chunks": []
-   },
-   {
-    "id": "rincon-round",
-    "bounds": [
-     356,
-     479,
-     398,
-     513
-    ],
-    "chunks": []
-   },
-   {
-    "id": "brannan-lawn",
-    "bounds": [
-     516,
-     1212,
-     540,
-     1331
-    ],
-    "chunks": []
    },
    {
     "id": "west",
@@ -45687,7 +45723,7 @@
   "source": "waterfront/landscape/coastal-shader.mjs amongBlades (turf x amongBlades darkened to its shade) on capture-coastal-ground.mjs THATCH_EDITS turf",
   "data": {
    "file": "thatch.bin",
-   "bytes": 1521804
+   "bytes": 3593948
   },
   "shade": [
    0.7,
@@ -45698,7 +45734,7 @@
   "radius": 40,
   "opacity": 0.34,
   "lift": 0.005,
-  "latticeM": 10,
+  "latticeM": 2.5,
   "ramp": 256,
   "marginM": 4,
   "sites": [
@@ -45710,24 +45746,24 @@
      0.21091,
      0.07921
     ],
-    "triangles": 2494,
+    "triangles": 39154,
     "lattice": {
-     "i0": -656,
-     "j0": -108,
-     "w": 136,
-     "h": 27,
+     "i0": -2623,
+     "j0": -432,
+     "w": 538,
+     "h": 102,
      "heights": 0,
-     "normals": 14688,
-     "cells": 58752
+     "normals": 219504,
+     "cells": 878016
     },
     "grid": {
-     "n": 14,
-     "i0": -9181,
-     "j0": -1509,
-     "w": 1880,
-     "h": 350,
-     "weights": 62264,
-     "turf": 60969
+     "n": 4,
+     "i0": -10492,
+     "j0": -1725,
+     "w": 2148,
+     "h": 400,
+     "weights": 932256,
+     "turf": 79629.7
     }
    },
    {
@@ -45738,24 +45774,24 @@
      0.22738,
      0.07829
     ],
-    "triangles": 971,
+    "triangles": 15360,
     "lattice": {
-     "i0": -481,
-     "j0": -128,
-     "w": 124,
-     "h": 22,
-     "heights": 720264,
-     "normals": 731176,
-     "cells": 763912
+     "i0": -1924,
+     "j0": -512,
+     "w": 492,
+     "h": 83,
+     "heights": 1791456,
+     "normals": 1954800,
+     "cells": 2444832
     },
     "grid": {
-     "n": 14,
-     "i0": -6734,
-     "j0": -1790,
-     "w": 1718,
-     "h": 285,
-     "weights": 766496,
-     "turf": 44900.9
+     "n": 4,
+     "i0": -7696,
+     "j0": -2045,
+     "w": 1963,
+     "h": 325,
+     "weights": 2485096,
+     "turf": 58641.1
     }
    },
    {
@@ -45766,23 +45802,23 @@
      0.17527,
      0.05907
     ],
-    "triangles": 405,
+    "triangles": 6240,
     "lattice": {
-     "i0": -320,
-     "j0": -101,
-     "w": 41,
-     "h": 12,
-     "heights": 1256128,
-     "normals": 1258096,
-     "cells": 1264000
+     "i0": -1279,
+     "j0": -402,
+     "w": 157,
+     "h": 43,
+     "heights": 3123072,
+     "normals": 3150076,
+     "cells": 3231088
     },
     "grid": {
-     "n": 16,
+     "n": 4,
      "i0": -5115,
      "j0": -1605,
      "w": 621,
      "h": 163,
-     "weights": 1264440,
+     "weights": 3237640,
      "turf": 1492.2
     }
    },
@@ -45794,23 +45830,23 @@
      0.16357,
      0.05364
     ],
-    "triangles": 402,
+    "triangles": 6312,
     "lattice": {
-     "i0": -337,
-     "j0": -109,
-     "w": 19,
-     "h": 23,
-     "heights": 1365664,
-     "normals": 1367412,
-     "cells": 1372656
+     "i0": -1348,
+     "j0": -434,
+     "w": 72,
+     "h": 87,
+     "heights": 3338864,
+     "normals": 3363920,
+     "cells": 3439088
     },
     "grid": {
-     "n": 20,
+     "n": 5,
      "i0": -6739,
      "j0": -2169,
      "w": 350,
      "h": 425,
-     "weights": 1373052,
+     "weights": 3445196,
      "turf": 41879.2
     }
    }
@@ -50912,7 +50948,7 @@
        -715.56921
       ],
       "turn": [
-       -0.0074327,
+       -0.0074326,
        0,
        -0.0009564,
        0.9999719
@@ -50987,7 +51023,7 @@
        -1254.5697
       ],
       "turn": [
-       -0.0089695,
+       -0.0089696,
        0,
        -0.0054991,
        0.9999447
@@ -51004,7 +51040,7 @@
       "turn": [
        -0.0089697,
        0,
-       -0.0039104,
+       -0.0039105,
        0.9999521
       ],
       "scale": 1
@@ -51032,7 +51068,7 @@
        -1385.83752
       ],
       "turn": [
-       -0.0013697,
+       -0.0013696,
        0,
        0.0016363,
        0.9999977
@@ -51799,10 +51835,10 @@
   }
  },
  "files": {
-  "city.fcm": "b360560b3e13c7f0e6aa7d1a78129e70d00ff49583ce068b6c4e58e2add63aef",
-  "road-patches.fcm": "07d669aa6baf2e28f56854f53c695e7fba6575b3dfaeba536d320c10f59f9799",
-  "side-curbs.fcm": "f08ed23eb31f4a4c89e7fdad0db22de7bed1bbcb4612dea82e35fbd3c9226b0c",
-  "far-city.fcm": "2bf237e13f6cee4f1a332b6972d4b71b475cc26fce11799acbf865e46edba531",
+  "city.fcm": "5a95f3dd44d185b3731fdf98cefe511700ed4237a9978cea0fcba4f94bf156d8",
+  "road-patches.fcm": "bea38af80c0be8e3a862caab5c13ba78e18caf4bbb7173f96cb2ca661dd5f36c",
+  "side-curbs.fcm": "e5e01ceefd25859a3a5448fa10ef39ed1d7f65b92283004bddab2070ff8257f7",
+  "far-city.fcm": "1321288d5501b433e1687096eccf9175b45054423467ef7b8e6d41f4a781f9f5",
   "far-land.fcm": "90ddbba51be5c81376e0f731ee41b9359b10f015eff33779c0c6cad7544ba653",
   "bay.fcm": "d81bae0ee71554b3455581a0556e3aba67fd786c748a8962d6cb6ab4210013b0",
   "landmark-palace-of-fine-arts.fcm": "a3f349c006dfb0fa60942e9e74c7f31d582edb71c1fd8203d6ed2ec643c29fc9",
@@ -51875,9 +51911,9 @@
   "lamp-glow.alpha": "c2dcb3e85b0d74b6911d71052b5907caf50d32d76de15fbf36048d20efdd6df4",
   "figures.fcfig": "3d18c28179603edb98076e7c3d70b1032d3fba5686e85bda2115075a911a176e",
   "animals.fcm": "88047e398fcc7349a966a0d3152b229c3a8934a4c92d8f06df46da0072e1974f",
-  "park-figures.fcm": "95e3c9a991059d5de6a68817de3bfed0c32765bffce7e7ffa6f62799f19ff6fa",
+  "park-figures.fcm": "66a2c44bf722848406ffd2daf1da4feb23921770ab4bf1f596de619d54d8a533",
   "kites.fcm": "3640976446d18ea806488c5abe183d58e5878adac1e0ec3326629a22b3cd609f",
-  "trail-life.json": "1da8fa0fe77d44b3a868ce9f74671fe67de897fca40721dc5c557b78eab3a0b5",
+  "trail-life.json": "ae5a3824156bb53fabb6759e528b2383fcca8d8bf45aaab43dcf22422c65b80b",
   "trail-bikes.fcm": "66402781192e15e57bf0d7b3d043a2cf6320585acf0458ec89377bd24bdebfbf",
   "cyclist-0.fcm": "806c0541fad7cb4298fd5bb161137c56672822d303ccfa2031ace271a11092e5",
   "cyclist-0.skin": "9b7ea3b566cf7cf68e798106e45ea68047c8e301cbd9333bb42eb33887eef04f",
@@ -51886,9 +51922,9 @@
   "trail-pedal.json": "b55a09955a0042d408897877401ca53689111d1e4645329d9251722749b7f4e8",
   "trail-kites.fcm": "f1523c6cff91f115985134e3d081808f0d8d90639dc60d6c06de90f02563e722",
   "grass.fcm": "fbbfe98ae8103678067178d4ae08b9dfe46e4c1330678df4784cb7d16e374dea",
-  "grass-tufts.bin": "8adae316b73d11fa9d07c2783b04903879a9c6b697a0a6e45b2a79badd36520d",
+  "grass-tufts.bin": "4663b14af161310dac71e96ffc93e8f39e2fa98655b66a1935cce21348fa9666",
   "thatch.fcm": "edacb8750744fcc2a76c5d82e3670d7a33064c3b22df158e5cdd8aef2917ce02",
-  "thatch.bin": "7e1489a97e8c9d8dc23d92ada4a84e7ffe361caaea750d80b734a2a093b4e133",
+  "thatch.bin": "0a3e3326adbb2046dae3bdc95add522da6ea324cb31e0fe198f08ea22382cbaf",
   "boats.fcm": "27f5911d7c154518f9bf21b7da62ca62340bd0dc919f2a1feff4f0a43e07a6be",
   "air-taxis.fcm": "7747cdcc1a07a250fac2d0495bff0bea5b33cba937ae871f0ac4f1550140ea91",
   "public-art.fcm": "1e6a1c4385e27d252ba18bcce49e55c4d1680955fe8de5032fbc5b670135db1c",

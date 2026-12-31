@@ -44,7 +44,7 @@ export function queueRiders(line=queue,start=10.5,step=1.2){
   return out;
 }
 
-/** The spots turnaround.js hands standingCrowd, on the game's ground there (addTurnaround: `meshGroundHeight(world,x,z)`). */
+/** The spots turnaround.js hands standingCrowd, on the game's ground there (turnaroundSteps: `meshGroundHeight(world,x,z)`). */
 export const turnaroundSpots = (ground) => queueRiders().map(([x,z,heading],i)=>({x,y:ground(x,z)+.38,z,heading,seed:52000+i*1223}));
 
 /**

@@ -8,8 +8,8 @@
 //
 // (grassKeep.z the field's radius, grassFocus the cab each frame, turf the site's turf raster less the
 // shore). RealityKit's lawn is a baked picture with no shader of its own, so the app lays a see-through
-// layer over the lawn near the cab instead: coplanar with the lawn's own triangles (each of the game's
-// 10 m lattice triangles cut into a finer grid of the same diagonal), a few millimetres up, drawn after
+// layer over the lawn near the cab instead: coplanar with the lawn's own triangles (each triangle of the
+// game's lattice in its 2.5 m parts cut into a finer grid of the same diagonal), a few millimetres up, drawn after
 // the lawn. Its opacity at a corner is THATCH_OPACITY x the site's visible turf there x amongBlades (the
 // opacity read from a ramp picture by the corner's u), its colour the site's mean turf colour x
 // thatchTint's factor: over a lawn of that colour c, lit(c)(1 - a) + a lit(b) is lit(c) x the game's
@@ -28,8 +28,12 @@ export const THATCH_NEAR = 0.35;
 export const THATCH_OPACITY = Math.max(...THATCH_SHADE.map((m) => 1 - m));
 /** How far the layer lies over the lawn (under the 1 cm a site drawn over another is raised: export-scene COASTAL_STACK_M). */
 export const THATCH_LIFT = 0.005;
-/** The game's lattice (ground.js groundPatch CELL) and the finest step the layer is cut to. */
-export const LATTICE_M = 10;
+/**
+ * The lattice the layer is cut from: the game's in its parts (landscape/patch.mjs PATCH_CELL / PATCH_PARTS, 10 m / 4: a
+ * cell where the ground leaves the plane between its corners is laid in parts of 2.5 m, and a flat cell's two triangles
+ * are its parts' on the same diagonal, so its 2.5 m points lie on them), and the finest step the layer is cut to.
+ */
+export const LATTICE_M = 2.5;
 export const FINEST_M = 0.5;
 /** The ramp picture's width: its texel i holds i (raw), read between texels by the corner's u. */
 export const RAMP = 256;
@@ -55,13 +59,13 @@ export function thatchCuts(texelM) {
 /**
  * A site's layer near the cab at (fx, fz): positions about `origin` (metres), normals, uvs and indices.
  * `site` is as the scene keeps it (export: thatch-scene.mjs; decodeThatch): the lattice block (i0, j0, w, h
- * in the game's 10 m steps from the city's origin, its lattice lying on whole 10 m; heights with NaN where
+ * in `latticeM` steps from the city's origin, the scene's `latticeM`, its lattice lying on whole steps; heights with NaN where
  * the site has no corner, normals; cells: bit 1 the north-west triangle drawn, bit 2 the south-east one) and
  * the grid of weights (n cuts a leg; i0, j0, w, h in grid steps from the origin; 0..255 each). A triangle is made where its
  * lattice triangle is drawn and any of its corners has a weight within `radius`.
  */
-export function thatchMesh(site, fx, fz, { radius, origin = [0, 0, 0], lift = THATCH_LIFT }) {
-  const { lattice: L, grid: G } = site, n = G.n, step = LATTICE_M / n;
+export function thatchMesh(site, fx, fz, { radius, origin = [0, 0, 0], lift = THATCH_LIFT, latticeM = LATTICE_M }) {
+  const { lattice: L, grid: G } = site, n = G.n, step = latticeM / n;
   const gi0 = Math.max(G.i0, Math.ceil((fx - radius) / step)), gi1 = Math.min(G.i0 + G.w - 1, Math.floor((fx + radius) / step));
   const gj0 = Math.max(G.j0, Math.ceil((fz - radius) / step)), gj1 = Math.min(G.j0 + G.h - 1, Math.floor((fz + radius) / step));
   const positions = [], normals = [], uvs = [], indices = [];

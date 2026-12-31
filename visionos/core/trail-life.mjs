@@ -122,9 +122,13 @@ export function trailOf(points) {
 }
 
 /**
- * The paving's height under a rider (view.js makeSections `height`, mirrored) on `trail`, over the
- * record's rows ([inner, outer] tops, a row every `step` from the start, as makeSections cuts it).
+ * The paving's height under a rider (sections.mjs makeSections `height`, mirrored) on `trail`, over the
+ * record's rows ([inner, outer] tops, a row every `step` from the start, as makeSections cuts it):
+ * since Dec 30 on the two triangles paving.mjs draws a piece as (sections.mjs TRIANGLES and `weights`).
  */
+/** sections.mjs: how much each of a piece's four corners counts at (u, t), 0 to 1 from the inner to the outer edge and from this section to the next. */
+const weights = (u, t) => (u + t <= 1 ? [1 - u - t, u, t, 0] : [0, 1 - t, 1 - u, u + t - 1]);
+
 export function sectionsOf(trail, rows, width) {
   const count = Math.ceil(trail.length / 2.5),
     step = trail.length / count,
@@ -138,8 +142,8 @@ export function sectionsOf(trail, rows, width) {
         t = Math.min(1, Math.max(0, s / step - index));
       const a = rows[index],
         b = rows[index + 1],
-        u = (offset + half) / width;
-      return (a[0] + (a[1] - a[0]) * u) * (1 - t) + (b[0] + (b[1] - b[0]) * u) * t;
+        [w0, w1, w2, w3] = weights((offset + half) / width, t);
+      return a[0] * w0 + a[1] * w1 + b[0] * w2 + b[1] * w3;
     },
   };
 }

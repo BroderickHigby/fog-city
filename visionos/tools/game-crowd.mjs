@@ -13,6 +13,8 @@
 import { readFileSync } from 'node:fs';
 import { waterfrontCurbs } from '../../waterfront/world.mjs';
 import { createCrowd } from '../../waterfront/promenade/crowd.mjs';
+import { runSteps } from '../../waterfront/air-perf/steps.mjs';
+import { createDrivingSurface } from '../../waterfront/landscape/driving-surface.mjs';
 import { AREAS, STRIP_WIDTH, makeFrame, framePoint } from '../../waterfront/promenade/places.mjs';
 import { stoneTop } from '../../waterfront/streetcar/riders/platforms.mjs';
 import { createForecourt } from '../../waterfront/street-fixes/forecourt.mjs';
@@ -38,13 +40,14 @@ export const CROWD_MAIN_LINES = [
   'const { routeCurbs, northSegments } = waterfrontCurbs(northRoute, roads, world, route);',
   'const presidio = createPresidioSite({ world, roads, routeCurbs });',
   'const harborGrade = createHarborGrade(scene, { world, roads, routeCurbs, shadows: !low, streamed: true });',
-  'const southWaterfront = createSouthWaterfront(scene, { world, ground, roads, waterY: sky.waterY, quality, shadows: !low, benchModels: true });',
+  'const southWaterfront = await pieces(southWaterfrontSteps(scene, { world, ground, roads, waterY: sky.waterY, quality, shadows: !low, benchModels: true }));',
   'const chinaBasin = createChinaBasin(scene, ground, sky.waterY);',
   'const curbTop = stoneTop(routeCurbs.segments);',
   'const drawnCurbTop = stoneTop(withEndRamps(routeCurbs.segments));',
   'const forecourt = createForecourt(routeCurbs, terrainGround, curbTop);',
-  "const pavement = createCurbView( scene, route, routeCurbs, world, curbRoads(roads), markings, forecourt.strips, { aged: !low && params.get('roadWear') !== '0' }, );",
-  'function wheelDeck(x, z) { return southWaterfront.deckHeight(x, z) ?? chinaBasin.deckHeight(x, z) ?? pier39.platformHeight(x, z); }',
+  "const pavement = await ((...given) => pieces(createCurbView(...given)))( // (in pieces; what it gets stands below as before) scene, route, routeCurbs, world, curbRoads(roads), markings, forecourt.strips, { aged: !low && params.get('roadWear') !== '0', path: trailEdge(bikeTrail, bikeSections, (x, z) => harborGrade.drawnGround(x, z) > ground(x, z) + 0.1) }, );",
+  'const streetcarPlatform = platformTop(ground);',
+  'function wheelDeck(x, z) { return southWaterfront.deckHeight(x, z) ?? chinaBasin.deckHeight(x, z) ?? streetcarPlatform(x, z); }',
   'const curbs = harborGrade.wrapCurbs({ ...pavement, contact(x, z) { const curb = presidio.contact(x, z) || pavement.contact(x, z); const deck = wheelDeck(x, z); return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT); }, });',
   'curbs.stream.prime(car);',
   'const knocks = createKnocks({ floor: streetFloor, blocked: (x, z, r) => circleBlocked(world, x, z, r), people: (point) => peopleBy(point) });',
@@ -54,10 +57,13 @@ export const CROWD_MAIN_LINES = [
   'const paving = createPaving([drawnCurbTop, forecourt.height, curbs.stream.plannedStoneTop, junctionTop, islandTop, quayTop, bedTop, presidioFill]);',
   'const standing = (x, z) => paving(x, z) ?? terrainGround(x, z);',
   'const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads, streetJson, knocks, standing, (x, z) => junctionTop(x, z) !== null));',
-  'createPromenade(scene, { assets: walkingModels, route, world, curbs, assetRoot: CITY_ASSET_ROOT, roadside: street, traffic: traffic.vehicles,',
+  'const crowdParts = { assets: walkingModels, route, world, curbs, assetRoot: CITY_ASSET_ROOT, roadside: street, traffic: traffic.vehicles,',
+  'onRoad: surface.onRoad,',
   'standing: (at) => [...parked.nearby(at), ...(city?.streetLife?.nearby?.(at) ?? []), ...strays.filter(({ record: v }) => Math.hypot(v.state.x - at.x, v.state.z - at.z) < 11).map(({ record }) => ({ body: vehicleBody(record) }))],',
   'curbTop, apronHeight: forecourt.height, deckHeight: southWaterfront.deckHeight, doorMove: cab.doorMove, riderReady: cab.boarding.ready, initialFocus: startupFocus,',
-  'density: 1, knocks, robots: crowdRobots,',
+  'density: 1, knocks, robots: crowdRobots, areas: south ? southWalks(route) : undefined, low, };',
+  'const people = await pieces(promenadeCrowdSteps(crowdParts)).catch(() => undefined);',
+  'const surface = createDrivingSurface(roads, lawns);',
 ];
 
 /**
@@ -80,16 +86,13 @@ export const ROADSIDE_CIRCLES = `function roadsideCircles(route,roadside,areas){
 /** And the lines of promenade/index.js that make the crowd of them. */
 export const CROWD_INDEX_LINES = [
   ROADSIDE_CIRCLES,
-  "export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roadside=null,doorMove=null,riderReady,density=1,low=false,traffic=[],standing,curbTop,apronHeight,deckHeight,initialFocus,assets,areas=AREAS,lively=true,knocks=null,robots=null,tumble=!/[?&]tumble=0/.test(globalThis.location?.search??'')}={}){",
+  "export function* promenadeCrowdSteps({route,world,curbs,roadside=null,doorMove=null,riderReady,density=1,low=false,traffic=[],onRoad=null,standing,curbTop,apronHeight,deckHeight,areas=AREAS,lively=true,tumble=!/[?&]tumble=0/.test(globalThis.location?.search??'')}){",
   "const busy=!low&&!/[?&]busy=0/.test(globalThis.location?.search??'');",
   "const acts=busy?streetActs.map(({x,z,radius})=>({x,z,r:radius*.92,kind:'act'})):[];",
-  'const state=createCrowd(route,world,curbs,{obstacles:[...roadsideCircles(route,roadside,areas),...acts],areas,doorMove,riderReady,density,traffic,standing,curbTop,apronHeight,deckHeight,lively,busy,tumble});',
+  'const circles=roadsideCircles(route,roadside,areas);',
+  'return yield* crowdSteps(route,world,curbs,{obstacles:[...circles,...acts],areas,doorMove,riderReady,density,traffic,onRoad,standing,curbTop,apronHeight,deckHeight,lively,busy,tumble});',
+  "const state=options.state??runSteps(promenadeCrowdSteps(options));",
 ];
-/**
- * The one part of the page's kerbs that needs the page's renderer: Pier 39's streetcar platform
- * (pier39/site.js platformHeight), which answers only inside this box. gameCrowd checks that no
- * one can stand in it.
- */
 /**
  * The people at the crosswalks as main.js makes them, once the city has loaded: `crossings`, made
  * with the page's kerbs and roadside (whatever the page's quality). By then the
@@ -117,9 +120,6 @@ export async function gameCrosswalks(loaded, game) {
   game.street.breakables.attach({ topple: () => false, reset() {} });
   return createCrosswalks({ world, route, curbs: game.curbs, markings, intersections, roadside: game.street });
 }
-
-export const PIER39_PLATFORM_LINE = 'if(x< -1474||x> -1435||z< -1431||z> -1422)return null;';
-const PIER39_BOX = [-1474, -1431, -1435, -1422];
 
 export function followed(file, lines) {
   const source = squash(readFileSync(new URL(file, root), 'utf8'));
@@ -158,7 +158,6 @@ export function withoutPage(build) {
 export async function gameCrowd(loaded, { traffic = [] } = {}) {
   followed('waterfront/main.js', CROWD_MAIN_LINES);
   followed('waterfront/promenade/index.js', CROWD_INDEX_LINES);
-  followed('waterfront/pier39/site.js', [PIER39_PLATFORM_LINE]);
   const { world, roads, route } = loaded;
   const roadsideCircles = new Function('makeFrame', 'framePoint', 'STRIP_WIDTH', `return ${ROADSIDE_CIRCLES};`)(makeFrame, framePoint, STRIP_WIDTH);
   return withoutPage(async () => {
@@ -167,7 +166,7 @@ export async function gameCrowd(loaded, { traffic = [] } = {}) {
     const { createSouthWaterfront } = await import('../../waterfront/south-waterfront/index.js');
     const { createChinaBasin } = await import('../../waterfront/sights/china-basin.js');
     const { createCurbView, createRoadside } = await import('../../waterfront/roadside.js');
-    const { plantedBedTop } = await import('../../waterfront/pier39/site.js');
+    const { plantedBedTop, platformTop } = await import('../../waterfront/pier39/site.js');
     const scene = new T.Scene();
     const terrainGround = (x, z) => meshGroundHeight(world, x, z);
     const ground = (x, z) => roadGround(world, x, z);
@@ -183,10 +182,12 @@ export async function gameCrowd(loaded, { traffic = [] } = {}) {
     const curbTop = stoneTop(routeCurbs.segments);
     const drawnCurbTop = stoneTop(withEndRamps(routeCurbs.segments));
     const forecourt = createForecourt(routeCurbs, terrainGround, curbTop);
-    // (`aged`: the road's wear, drawn only)
-    const pavement = createCurbView(scene, route, routeCurbs, world, curbRoads(roads), markings, forecourt.strips, { aged: true });
-    // (Pier 39's platform is left out: see PIER39_PLATFORM_LINE)
-    function wheelDeck(x, z) { return southWaterfront.deckHeight(x, z) ?? chinaBasin.deckHeight(x, z); }
+    // (`aged`: the road's wear, drawn only. `path`: where the sidewalks' backs run up to the Marina
+    // trail, also drawn only (and the on-foot player's footing, which the drive has not): left out)
+    const pavement = runSteps(createCurbView(scene, route, routeCurbs, world, curbRoads(roads), markings, forecourt.strips, { aged: true }));
+    // (main.js: `const streetcarPlatform = platformTop(ground);`, Pier 39's streetcar stop)
+    const streetcarPlatform = platformTop(ground);
+    function wheelDeck(x, z) { return southWaterfront.deckHeight(x, z) ?? chinaBasin.deckHeight(x, z) ?? streetcarPlatform(x, z); }
     const curbs = harborGrade.wrapCurbs({
       ...pavement,
       contact(x, z) {
@@ -217,19 +218,11 @@ export async function gameCrowd(loaded, { traffic = [] } = {}) {
     // waits for one. `standing`: the cars a rider walks round, which the drive gives its own crowd; none
     // stand while the crowd is made. `tumble`: a person the cab meets rolls over the bonnet, as the game has it.)
     const doorMove = await cabDoorMove();
-    const options = { obstacles, areas: AREAS, doorMove, riderReady: undefined, density: 1, traffic, standing: () => [], curbTop, apronHeight: forecourt.height, deckHeight: southWaterfront.deckHeight, lively: true, busy, tumble: true };
+    // (`onRoad`: main.js gives the crowd its driving surface's, on which a body knocked over lies on the asphalt)
+    const surface = createDrivingSurface(roads, loaded.lawns);
+    const options = { obstacles, areas: AREAS, doorMove, riderReady: undefined, density: 1, traffic, onRoad: surface.onRoad, standing: () => [], curbTop, apronHeight: forecourt.height, deckHeight: southWaterfront.deckHeight, lively: true, busy, tumble: true };
     const make = () => createCrowd(route, world, curbs, options);
     const state = make();
-    // No one can stand on Pier 39's platform, the one deck this page does not have.
-    const p = {};
-    for (const track of state.tracks) for (const [a, b] of track.runs) for (let s = a; s <= b; s += 0.5) {
-      const band = track.band(s);
-      for (let u = band[0] - 3; u <= band[1] + 3; u += 0.5) {
-        framePoint(track.frame, s, u, p);
-        if (p.x >= PIER39_BOX[0] && p.x <= PIER39_BOX[2] && p.z >= PIER39_BOX[1] && p.z <= PIER39_BOX[3])
-          throw Error(`the ${track.area} pavement at metre ${s} comes onto Pier 39's platform, which gameCrowd leaves out of the kerbs`);
-      }
-    }
     return { state, make, curbs, street, obstacles, options, wheelDeck, harbor: harborGrade, presidio, curbTop, forecourt, southWaterfront, car, routeCurbs };
   });
 }

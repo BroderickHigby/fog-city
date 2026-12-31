@@ -223,7 +223,13 @@ The visionOS app does not carry its own copy of the city, the driving rules or t
   `bayFmHost`, `"1"`/`"0"`, the host's voice on). The music, until the player chooses, is on for
   the opening race and off for a drive or a shift, as the game's first start has it
   (`menu-starts/grid.js` `musicByDefault: opening`: a page with no start of its own opens on the
-  opening race's grid).
+  opening race's grid). Since Dec 30 the game has one switch for every spoken line
+  (`voices/switch.mjs`, `fogcity.voices.v1`, `"on"`/`"off"`, on unless turned off): Bay FM's
+  host speaks only while it is on, and turning it off cuts his line (`radio.js`
+  `onVoicesChange`). The launcher has the same switch ("Voices on"/"Voices off", the game's own
+  label) under the game's key; on the headset only the host speaks, so it is his alone
+  (`core/bay-fm.mjs` `on.voices`, the bridge's frame flag; `bay-fm.spec` runs `radio.js` with it
+  off and on beside the core).
 
 Only rendering, head tracking, comfort and native input live in Swift.
 
@@ -974,8 +980,11 @@ Only rendering, head tracking, comfort and native input live in Swift.
   twice: the colour as before (byte-identical) and the shader's own `turf` (the turf raster less
   the shore, `coastal-<site>-turf.png`), and records each site's mean turf colour under it. The
   scene (`thatch-scene.mjs`: `thatch.bin`, 450 KB, and `thatch.fcm`) carries, near the drive's
-  streets, each site's lattice as the city draws it (the game's 10 m cells, heights with the
-  site's raise, smooth normals, which triangles are drawn) and a grid of the turf the eye sees
+  streets, each site's lattice as the city draws it (the game's 10 m cells, since Dec 30 in the
+  2.5 m parts `landscape/patch.mjs` lays a cell in where the ground is not flat, heights with the
+  site's raise, smooth normals, which triangles are drawn; where a flat cell meets one in parts the
+  lawn shades the shared side from two normals, and the layer, one normal a point, keeps the parts'
+  own: up to 13° from the lawn under it in that strip by Crissy Field's banks) and a grid of the turf the eye sees
   (turf x outline x what a site drawn over it leaves), cut about to the photograph's texel (0.5 m
   at the Great Meadow, 0.625 m at Upper Fort Mason, 0.71 m at Marina Green). The kit's
   `ThatchShade` (and `core/thatch-shade.mjs`, the same sums) cuts each lattice triangle into that
@@ -1557,8 +1566,9 @@ Only rendering, head tracking, comfort and native input live in Swift.
   kisses posed by their own actors) and a runner's tumble drawn as they fall (they keep jumping).
 - **Jefferson Street's crab stands** (Dec 30, CORE_VERSION 65). Today's game furnishes
   Jefferson Street from Hyde to Powell (`wharf-west/jefferson.js`), the street the Fisherman's
-  Wharf sprint runs: six crab stands at Taylor, which a car knocks loose (`main.js` makes them the
-  knocks' first source right after `createKnocks`: `wharfWest.street.loosen(knocks)`), and five
+  Wharf sprint runs: six crab stands at Taylor, which a car knocks loose (since Dec 30 the wharf,
+  `wharf/index.js`, which `main.js`'s start queue builds after its own sources, makes them the
+  knocks' last source: `west.street.loosen(knocks)`), and five
   wayfinding pylons, seven planters, 24 lamp banners and eight bollards, which stand. The game
   asks them through the Hyde pier's `nearby`, which `wharf-west/index.js` widens with the
   street's. `core/jefferson.mjs` takes the places from the game's own site module
@@ -1581,8 +1591,10 @@ Only rendering, head tracking, comfort and native input live in Swift.
   driven onto the sidewalk throws them as it throws the promenade's people.
   `core/jefferson-crowd.mjs` carries the plan, the walking, the poses and the near crowd's `meet`
   word for word (the drift guard pins those lines) and writes each figure part by part as
-  `figures.js` does; the drive core steps it after the park groups, adds its near people to the
-  crowd's others and lists it as one more park group (`jefferson-street`, the last), so the app
+  `figures.js` does; the drive core steps it after the park groups and the other places' people
+  (since Dec 30 the wharf, `wharf/index.js`, steps it in its own update after `main.js`'s
+  `stepCrowds`), adds its near people to the crowd's others and lists it as one more park group
+  (`jefferson-street`), so the app
   draws it with the park groups' own meshes and no Swift change. One headset saving the game does
   not make: those beyond 70 m are posed every third frame and beyond 110 m every fifth (spread by
   their place in the plan), standing as last posed in between; nearer ones every frame.
@@ -1636,8 +1648,10 @@ Only rendering, head tracking, comfort and native input live in Swift.
   neither kind (1 to 8 stray triangles at each rider's place). `core/turnaround-crowd.mjs` carries
   `queueRiders`, the spots turnaround.js hands the crowd, `standingCrowd`'s cast and pose and
   `livingCrowd`'s rule word for word (the drift guard pins the lines), on the shared
-  `core/near-crowd.mjs`; the drive core makes it first of the places' crowds and steps it before
-  the cove's people, in the order `main.js` makes and steps them, and lists it as one more park
+  `core/near-crowd.mjs`; the drive core makes it after the cable car line's crowds and steps it
+  after them and before the cove's people, in the order the game makes and steps them (since
+  Dec 30 the wharf, `wharf/index.js`, builds the turnaround from `main.js`'s start queue, after
+  the cable cars `main.js` makes as it starts), and lists it as one more park
   group (`turnaround-queue`). Beyond 110 m the riders stand as made, drawn within 300 m of the
   queue (the headset's own reach: its figures stand in for the game's simple ones); the far ones
   are posed every third or fifth frame, as on Jefferson Street. `turnaround-crowd.spec` checks
@@ -1661,12 +1675,25 @@ Only rendering, head tracking, comfort and native input live in Swift.
   drawn only while live, as two more park groups (`cable-car-line`, 9004 and 9005), and the cable
   cars' info says which rows each group stands for (`queues.lines`), so the app leaves out a line's
   simple figures while its group is drawn (`CableCarPeople.placed(..., standing:)`). The drive core
-  makes them after Jefferson Street's crowd and before the cove's people and steps them between
-  the turnaround's riders and the cove's, as `main.js` makes and steps them. `cable-line-crowds.spec`
+  makes them first of the places' crowds and steps them first, as the game makes and steps them
+  (`main.js` makes the cable cars as it starts; since Dec 30 the wharf, with the turnaround and
+  Jefferson Street, comes later from its start queue). `cable-line-crowds.spec`
   checks the split and spots against index.js's own lines, every part against the game's
   `standingCrowd` at five times, the live/drawn rules, and the drive core's and the bundle's park
   lists with the cab at Hyde and Beach; the kit's `CableCarTests` checks the simple figures left
   out. Not carried: the computer's skinned bodies and contact shadows.
+- **Brought up to the game of Dec 30 evening** (CORE_VERSION 71, main 7cab5438). The wharf is one
+  module in today's game (`wharf/index.js`, made from `main.js`'s start queue nearest the camera
+  first): the turnaround's queue, then Jefferson Street, whose crab stands it loosens into the knocks
+  last; the core makes and steps the places' crowds in that order. The game's world props come
+  packed in id order (`src/sim/props.ts`): `export-slice.mjs` lists the same placements from the
+  corrected street files and the Presidio forest and checks them one for one against the packed
+  rows (the slice's order is unchanged; one forest tree fewer). Fans point instead of doing the
+  robot. The drum circle's members dress as dancers, and a park group's first frame is the
+  loading photo's only. The race keeps the game's comeback units, except in the headless field
+  race the parity tests run, which has none (`race/field-race.mjs`). Bay FM honours the game's
+  Voices switch. The coastal lawns' thatch follows the game's 2.5 m patch parts. Every picture and
+  record the changed game feeds was captured again.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -5126,10 +5153,19 @@ when it changes), the materials it recoloured and the pictures it made.
 
 ## Known gaps in this first slice
 
-Brought up to the web game of Dec 29 (main 17c6ffdd), the headset does not carry yet: the race's
+Brought up to the web game of Dec 30 (main 7cab5438), the headset does not carry yet: the race's
 roof rockets (X and Y fire, the hit lines, health and the missile warning), the Foschia Spider as
 the player's default car (the taxi is kept, as the drive is a cab's), the after-race field and
-rematch, the daily shift's stake with Dax, the wharf's west street stalls, a knocked bin's spill and
+rematch (`race-end/`: the getaway, the next race, this race again or a thing nearby; without that
+list the game's own path is the headset's, the finish note and the run over), being thrown from the
+car in a hard crash (`bail/`, on foot: the headset keeps the rider seated, with no forced head
+motion), the F-line streetcars on the Fisherman's Wharf loop (`wharf-streetcar/`: Jefferson,
+Jones, Beach and Powell; the scenery has their rails and overhead, not the cars), the cab's paint, glass, brightwork, rims and trim reflecting the street around it
+(`street-capture.js`, a live cube the game renders since Dec 30, `street-shine.js` `liveMirror`:
+RealityKit lights them from the sky's image only), the body's soft shade where less sky reaches it
+(`car-finish/body-shade.js`: a shade per vertex worked out in the page, read by a shader patch
+that RealityKit's materials cannot take),
+the daily shift's stake with Dax, the wharf's west street stalls, a knocked bin's spill and
 a stall's loose parts, a car's rollover drawn, the camera-led traffic viewer, the newer tile
 corrections in `city.js`, the voices' direct plan for a cone, a splash or a landing, the cable car
 track's painted band at high quality (`track.mjs` `trackBand`: drawn as the game's plain strips of

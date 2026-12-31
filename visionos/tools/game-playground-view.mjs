@@ -6,7 +6,8 @@
 // export-scene.mjs takes the pieces' shapes and paint from it (playground.fcm), export-reference.mjs
 // records what it draws frame by frame for the Swift tests (PlaygroundTests holds the kit's
 // PlaygroundMarks to it). The badges' pictures are not drawn here (a canvas whose drawing goes
-// nowhere): capture-playground-badges.mjs takes them from the same code in a browser.
+// nowhere, given at the start and, since view.js draws each picture when its badge first shows, at
+// each update): capture-playground-badges.mjs takes them from the same code in a browser.
 import * as T from 'three';
 import { createPlaygroundView } from '../../waterfront/playground/view.js';
 import { KINDS } from '../../waterfront/playground/challenges.mjs';
@@ -23,7 +24,7 @@ function blankContext() {
   });
 }
 
-/** `fn` with a stand-in document whose canvases draw nowhere (view.js badgeTexture makes one a marker). */
+/** `fn` with a stand-in document whose canvases draw nowhere (view.js badgeTexture makes one a marker, when its badge first shows). */
 function withCanvas(fn) {
   const had = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const document = { createElement: () => { const ctx = blankContext(); return { width: 300, height: 150, getContext: () => ctx }; } };
@@ -68,7 +69,8 @@ export function gamePlaygroundView(markers, ground) {
   const zoneNow = () => root.children.find((o) => o.isMesh && o.geometry.type === 'RingGeometry') ?? null;
   return {
     view, scene, root, pieces, target: { group: target, beam: targetBeam, ring: targetRing },
-    update: (dt, eye, shown) => view.update(dt, eye, shown),
+    // (since Dec 30 view.js draws a badge's picture the first time the badge shows, one a frame: the canvas stands in then too)
+    update: (dt, eye, shown) => withCanvas(() => view.update(dt, eye, shown)),
     setZone: (center, radius, colour) => view.setZone(center, radius, colour),
     drawn() {
       const out = { markers: {}, target: null, zone: null };

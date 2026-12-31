@@ -226,6 +226,29 @@ test('put back over the slice, the crowd is the game\'s as it stood when the gam
   assert.equal(vision.crowd, null);
 });
 
+test('a body knocked over lies on the asphalt where the game\'s does: the slice\'s driving surface tells a carriageway as the whole city\'s wherever a person can be', async () => {
+  const { game } = await today;
+  const vision = createDriveCore(sliceText, { traffic: true });
+  vision.populate(recordText);
+  const mine = vision.crowd.onRoad, theirs = game.state.onRoad;
+  assert.equal(typeof mine, 'function', 'the drive gives the crowd its own driving surface\'s onRoad');
+  assert.equal(typeof theirs, 'function', 'main.js gives the crowd its driving surface\'s onRoad');
+  // (each pavement's band and 3 m either side of it, every half metre: where a person walks and falls)
+  const p = {};
+  let points = 0, road = 0;
+  for (const track of game.state.tracks) for (const [a, b] of track.runs) for (let s = a; s <= b; s += 0.5) {
+    const band = track.band(s);
+    for (let u = band[0] - 3; u <= band[1] + 3; u += 0.5) {
+      framePoint(track.frame, s, u, p);
+      const on = theirs(p.x, p.z);
+      if (mine(p.x, p.z) !== on) assert.fail(`at (${p.x.toFixed(2)}, ${p.z.toFixed(2)}) by the ${track.area} pavement the slice says ${!on ? 'road' : 'off the road'}`);
+      points++; if (on) road++;
+    }
+  }
+  console.log(`onRoad: ${points} points by the pavements, ${road} on a carriageway`);
+  assert.ok(points > 1e5 && road > 1000, 'the pavements and the road beside them');
+});
+
 test('along the assisted drive, the whole course: everyone is where the game\'s own crowd has them on every tick, and the cab and the traffic among them drive as on the whole city', async () => {
   const loaded = await city, context = await wholeCity();
   // The game's own crowd, on its whole city and its page's kerbs, watching the reference drive's

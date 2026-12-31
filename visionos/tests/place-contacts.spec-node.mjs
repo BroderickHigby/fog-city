@@ -28,13 +28,14 @@ const PEOPLE_FILE = (name) => new URL(`../FogCityVision/Resources/${name}.people
 const slice = JSON.parse(sliceText);
 const read = (file) => readFileSync(new URL(`public/tiles/sf/${file}`, root));
 // (and, as wharf-west/index.js widens it, the Hyde pier's list goes on with Jefferson Street's props, their
-// stands loosened as main.js loosens them: core/jefferson.mjs, held to the game's in jefferson.spec-node.mjs)
+// stands loosened as wharf/index.js loosens them: core/jefferson.mjs, held to the game's in jefferson.spec-node.mjs)
 const game = loadWorld(async (url) => new Response(read(url.split('/').at(-1)))).then(async (loaded) => {
   const made = await gamePlaces(loaded);
   const street = await withoutPage(async () => {
     const G = await import('three');
-    const { addJefferson } = await import('../../waterfront/wharf-west/jefferson.js');
-    return addJefferson(new G.Group(), (x, z) => meshGroundHeight(loaded.world, x, z));
+    const { jeffersonSteps } = await import('../../waterfront/wharf-west/jefferson.js');
+    const { runSteps } = await import('../../waterfront/air-perf/steps.mjs');
+    return runSteps(jeffersonSteps(new G.Group(), (x, z) => meshGroundHeight(loaded.world, x, z)));
   });
   street.loosen(createKnocks());
   const own = made.places.hydePier.nearby;
