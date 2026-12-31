@@ -211,6 +211,9 @@ test.describe("phones", () => {
     await raceTops(page, PHONE_SCREENS, await phoneHolder(page), 0.75);
     expect(errors).toEqual([]);
   });
+  test("with directions on, the name of a district stands clear of the box with the next turn on seven phones", async ({ page }) => {
+    await nameUnderTheTurn(page, PHONE_SCREENS, await phoneHolder(page));
+  });
 });
 
 test.describe("tablets", () => {
@@ -314,6 +317,72 @@ test("the name of a district waits for the end of the list and of the card after
   await drive("Outer Richmond", 0.2);
   await expect(name).toHaveText("Outer Richmond");
   await expect(name).toBeVisible();
+});
+
+/** The game's own city map on this page, with its directions from the Ferry Building to Fisherman's Wharf: the arrow, its label and the next turn. */
+async function directions(page: Page) {
+  await page.evaluate(async () => {
+    const load = (file: string) => import(file), { attachPlayground } = await load("/waterfront/playground/index.js");
+    const [roads, districts, boundary] = await Promise.all(["roads", "districts", "boundary"].map((name) => fetch(`/tiles/sf/${name}.json`).then((r) => r.json())));
+    const car = { x: 97, y: 3, z: 170, heading: 5.6, speed: 9 };
+    attachPlayground({
+      scene: { add() {}, remove() {}, children: [] }, camera: { position: { x: car.x, y: 8, z: car.z + 12 }, getWorldDirection: (v: object) => Object.assign(v, { x: 0, y: 0, z: -1 }) },
+      roads, world: null, ground: () => 0, race: { locked: () => false }, geography: { world: null, roads, districts, boundary },
+      get: () => ({ mode: "driver", car, walking: null, riding: null, fare: null, menuOpen: false, cameraMode: "chase", autopilot: false }),
+    });
+    (window as any).__fogPlayground.directionsTo("fishermans-wharf");
+  });
+  await expect(page.locator("#pg-turn")).toBeVisible();
+}
+/** A new district on each of these screens: its name stands under the box with the next turn, clear of it. Both are all on the screen and on none of the controls. */
+/** A district for each screen of a test (a name comes once in ten minutes). */
+const DISTRICTS = ["Financial District/South Beach", "Golden Gate Park", "Presidio Heights", "Bernal Heights", "Noe Valley", "Chinatown", "Potrero Hill"];
+async function nameUnderTheTurn(page: Page, screens: readonly PhoneScreen[], hold: (s: PhoneScreen) => Promise<void>) {
+  const errors = await open(page), drive = await districtNames(page);
+  await directions(page);
+  await page.evaluate(() => { document.getElementById("touch-interact")!.hidden = true; }); // (as while the car rolls)
+  expect(DISTRICTS.length).toBeGreaterThanOrEqual(screens.length);
+  for (const [k, screen] of screens.entries()) {
+    await hold(screen);
+    await drive(DISTRICTS[k]!, 2);
+    await expect(page.locator("#district-name")).toBeVisible();
+    await page.evaluate(() => document.fonts.ready); // (the game has a second and a half for the name's own letters; here all that time passes at once)
+    const at = await page.evaluate(() => {
+      const words = document.createRange(); words.selectNodeContents(document.getElementById("district-name")!);
+      const [name, turn] = [words.getBoundingClientRect(), document.getElementById("pg-turn")!.getBoundingClientRect()];
+      const at = (r: DOMRect) => [r.top, r.bottom, r.left, r.right].map(Math.round), on = [name, turn].map((mine) => [...document.querySelectorAll<HTMLElement>("#touch button, #touch .thumbstick, #navcard, #meter, .shift-meter, #hud nav button")].filter((n) => {
+        const r = n.getBoundingClientRect();
+        return n.checkVisibility() && r.width > 0 && r.left < mine.right && r.right > mine.left && r.top < mine.bottom && r.bottom > mine.top;
+      }).map((n) => n.id || n.innerText));
+      return { said: document.getElementById("pg-turn")!.innerText.replace(/\s+/g, " "), turn: at(turn), name: at(name), on };
+    }), where = `${DISTRICTS[k]} at ${screen[0]} × ${screen[1]}: ${JSON.stringify(at)}`;
+    expect(at.name[0], where).toBeGreaterThanOrEqual(at.turn[1]!);
+    expect(at.on, where).toEqual([[], []]);
+    for (const box of [at.name, at.turn]) {
+      expect(box[2], where).toBeGreaterThanOrEqual(0);
+      expect(box[3], where).toBeLessThanOrEqual(screen[0]);
+    }
+    await drive(DISTRICTS[k]!, 4); // (it has faded before the next screen)
+  }
+  expect(errors).toEqual([]);
+}
+
+// (seen by a robot on its way to a sight: "North Beach" lay for four seconds under "In 930 ft, turn right onto Jefferson St")
+test("with directions on, the name of a district stands clear of the box with the next turn", async ({ page }) => {
+  await nameUnderTheTurn(page, COMPUTERS, (s) => page.setViewportSize({ width: s[0], height: s[1] }));
+});
+
+// (seen by a robot: "The Marina" stood there already when the directions began, and lay under their box until it faded)
+test("directions that begin while the name of a district is up send it beneath their box", async ({ page }) => {
+  await open(page);
+  const drive = await districtNames(page), edges = () => page.evaluate(() => ["district-name", "pg-turn"].map((id) => document.getElementById(id)!.getBoundingClientRect()).map((r) => [Math.round(r.top), Math.round(r.bottom)] as const));
+  await drive("Marina", 2);
+  await expect(page.locator("#district-name")).toBeVisible();
+  await directions(page);
+  await drive("Marina", 0.1);
+  await expect(page.locator("#district-name")).toBeVisible();
+  const [name, turn] = await edges();
+  expect(name![0], JSON.stringify([name, turn])).toBeGreaterThanOrEqual(turn![1]);
 });
 
 test("the buttons of a mission do what they say", async ({ page }) => {
