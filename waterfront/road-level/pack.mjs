@@ -67,3 +67,14 @@ export function unpackStreets(text) {
   return Array.from(half, (wide, e) => ({ half: wide, own: kind[e] > 0, sharp: kind[e] === 2,
     points: Array.from({ length: starts[e + 1] - starts[e] }, (_, i) => columns.map((all, k) => all[starts[e] + i] / SCALE[k])) }));
 }
+
+/** `streets`, each as it was in `before` if it lies in the same place and nowhere moved by more than ALIKE (height in m, fall across). */
+export const ALIKE = [.015, .002];
+export function asBefore(streets, before) {
+  const key = ({ half, own, sharp, points }) => [Math.round(half * 100), own ? sharp ? 2 : 1 : 0, ...points.map(p => Math.round(p[0] * SCALE[0]) + ',' + Math.round(p[1] * SCALE[1]))].join(' ');
+  const was = new Map(before.map(b => [key(b), b]));
+  return streets.map(s => {
+    const b = was.get(key(s));
+    return b && s.points.every((p, i) => ALIKE.every((most, k) => Math.abs(p[2 + k] - b.points[i][2 + k]) <= most + 1e-9)) ? b : s;
+  });
+}
