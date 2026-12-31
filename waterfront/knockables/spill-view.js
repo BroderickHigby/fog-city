@@ -28,6 +28,8 @@ export function createSpillView(scene, knocks) {
     for (const kind of new Set(SPILL.kinds)) {
       const [geometry, look] = SHAPES[kind]();
       const mesh = new T.InstancedMesh(geometry, new T.MeshStandardMaterial(look), SPILL.most);
+      // (from none: the frame that makes them counts its pieces up from 0, else all SPILL.most stand at the origin)
+      mesh.count = 0;
       mesh.name = kind; mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = true;
       scene.add(mesh); meshes.set(kind, mesh);
     }

@@ -33,6 +33,7 @@ const AUTO_STEER_AFTER_DRIFT = 0.5; // s: after a held drift lets go, the race s
 const STALE_MS = 3000;          // no reading for this long: the legs have stopped (or the trainer went to sleep)
 const KEY_WATTS = 300, BOOST_WATTS = 700;
 export const BIKE_RIG = Object.freeze({ boom: 0.68, rise: 0.95, aim: 1.15, fast: false });
+const FALL_S = 0.35; // s until a bike that lost its rider lies on its side
 
 function load() {
   try { return JSON.parse(localStorage.getItem(STORE_KEY) ?? '{}') ?? {}; } catch { return {}; }
@@ -53,6 +54,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     // reckoned on EFFORT.defaultRef watts; once set it is not asked again)
     ftpSet: kept.ftpSet === true,
     autoSteer: kept.autoSteer !== false,
+    clips: kept.clips !== false,
     paint: PAINTS[kept.paint] ? kept.paint : DEFAULT_PAINT,
     pedalToDrive: kept.pedalToDrive !== false,
     units: kept.units === 'km' ? 'km' : 'mi',
@@ -72,6 +74,27 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
 
   // ------------------------------------------------------------ Strava: each ride on a real trainer is recorded and sent
   const strava = globalThis.localStorage ? createStrava({ onChange: () => menuView?.refresh(), log: (...a) => console.warn(...a) }) : null;
+
+  // ------------------------------------------------------------ short clips of the ride, for the rider's Strava (clips/)
+  const forceClips = params.get('clips') === 'force'; // (tests: the simulated trainer, no Strava, any frame rate)
+  let clips = null, clipsAsked = false, clipsAt = -Infinity, clipsOn = false;
+  function loadClips() {
+    if (clipsAsked || !globalThis.indexedDB) return;
+    clipsAsked = true;
+    import('../clips/index.js').then((m) => { clips = m.createClips({ force: forceClips, onChange: () => menuView?.refresh(), notice: (t) => hud.notice(t) }); menuView?.refresh(); }).catch((e) => console.warn('Clips unavailable', e));
+  }
+  /** Once a drawn frame (main.js): { canvas, dt, phase, left, speed }, or null when the player is not driving. Costs nothing without a trainer and Strava. */
+  function film(f) {
+    if (!f || !settings.clips) { clips?.stop(); clipsAt = -Infinity; return; }
+    if (now() - clipsAt > 5000) { // (the look at the stored sign-in, now and then)
+      clipsAt = now();
+      clipsOn = forceClips ? Boolean(source()) : source() === 'trainer' && Boolean(strava?.view().connected);
+      if (clipsOn) loadClips();
+    }
+    if (!clips) return;
+    if (!clipsOn) { clips.stop(); return; }
+    clips.frame({ ...f, ride: forceClips ? 'test' : strava.current()?.id ?? null, line: `Fog City   ${Math.round(watts)} W   ${Math.round(f.speed * 2.23694)} mph` });
+  }
 
   // ------------------------------------------------------------ the readings
   const reading = { power: 0, cadence: 0, heartRate: 0, powerAt: -Infinity, cadenceAt: -Infinity, hrAt: -Infinity };
@@ -115,7 +138,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   let smoothWatts = 0, target = 0, driftSide = 0, sinceDrift = Infinity, wantNow = 0, steering = 'you', ownSteerFor = Infinity, racePace = null;
   /** The hard watts the game's speed is reckoned against (ride.mjs refWatts): from the rider's FTP once set. */
   const refNow = () => refWatts(settings.ftpSet ? settings.ftp : 0);
-  let view = null, viewLoading = null, crank = 0, roll = 0, lean = 0, steerShown = 0;
+  let view = null, viewLoading = null, crank = 0, roll = 0, lean = 0, steerShown = 0, fallen = 0;
   const rider = () => ({ ...RIDER, massKg: settings.massKg });
 
   function ensureView() {
@@ -206,7 +229,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     if (allowed) {
       log = logRide(log, { watts: w, speed: ridden, grade, dt });
       // (only a real trainer's riding is a ride for Strava: not the simulator, not the keys)
-      if (src === 'trainer') strava?.tick({ watts: w, cadence, heartRate: now() - reading.hrAt < STALE_MS ? reading.heartRate : 0, speed: ridden, grade, dt, trainer: status.name || 'a smart trainer' });
+      if (src === 'trainer') strava?.tick({ watts: w, cadence, heartRate: now() - reading.hrAt < STALE_MS ? reading.heartRate : 0, speed: ridden, grade, dt, race: Boolean(race && !race.after), trainer: status.name || 'a smart trainer' });
       const add = { meters: ridden * dt, seconds: dt, kj: (w * dt) / 1000 };
       lifetime = { meters: lifetime.meters + add.meters, seconds: lifetime.seconds + add.seconds, kj: lifetime.kj + add.kj };
       unsaved = { meters: unsaved.meters + add.meters, seconds: unsaved.seconds + add.seconds, kj: unsaved.kj + add.kj };
@@ -300,7 +323,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
 
   // ------------------------------------------------------------ drawing
   let pedalFor = 0, startFor = 0;
-  function frame(dt, car, chassis, { visible = true, hud: hudOn = true } = {}) {
+  /** `down`: the rider was thrown off the bike and is not back on it yet (main.js throwOut). */
+  function frame(dt, car, chassis, { visible = true, hud: hudOn = true, down = false } = {}) {
     sim?.tick(dt);
     felt = resistance.frame(car, source() === 'trainer');
     // (the legs are going: a trainer's watts for a second and a half, e.g. for the next race; an easy spin is enough on the start screen)
@@ -314,11 +338,12 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     if (!bike || !view || !car) return;
     const speed = Math.hypot(car.speed ?? 0, car.lateral ?? 0) * Math.sign(car.speed ?? 0);
     roll += (speed * dt) / 0.3365;
-    if (cadence > 0) crank += (cadence / 60) * Math.PI * 2 * dt; // (coasting, the cranks stand still: a freewheel)
+    if (cadence > 0 && !down) crank += (cadence / 60) * Math.PI * 2 * dt; // (coasting, the cranks stand still: a freewheel)
     const wantLean = Math.max(-0.55, Math.min(0.55, Math.atan(((car.yawRate ?? 0) * speed) / 9.81)));
     lean += (wantLean - lean) * Math.min(1, dt * 6);
     steerShown += (Math.max(-0.5, Math.min(0.5, (car.steer ?? 0) * 0.55)) - steerShown) * Math.min(1, dt * 10);
-    view.update({ chassis, car, roll, crank, lean, steer: steerShown, visible,
+    fallen = down ? Math.min(1, fallen + dt / FALL_S) : 0; // (it falls on its side, and stands again under its rider)
+    view.update({ chassis, car, roll, crank, lean, steer: steerShown, visible, down: fallen,
       screen: { watts, speed: ridden, meters: log.meters, units: settings.units, cadence, color: ZONE_COLORS[zone(watts, settings.ftp) - 1] } });
   }
 
@@ -369,6 +394,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
           download: (id) => downloadRide(id),
           setCredentials: (id, secret) => strava.setCredentials(id, secret),
         },
+        clips: () => { loadClips(); return clips; },
         totals: () => ({ ride: log, lifetime }),
       });
     }).catch((e) => console.warn('Trainer menu unavailable', e));
@@ -507,9 +533,11 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     hud.status(statusLine());
   }
   function stopSim() { if (sim) clearReadings(); sim = null; hud.status(statusLine()); }
-  // (the totals since the last ten-second save are kept when the tab is hidden or closed)
-  globalThis.addEventListener?.('pagehide', () => { persist(); strava?.saveCurrent(); });
-  globalThis.document?.addEventListener?.('visibilitychange', () => { if (document.visibilityState === 'hidden') { persist(); strava?.saveCurrent(); } });
+  // (the totals since the last ten-second save are kept when the tab is hidden or closed. A tab in which nobody rode writes nothing: the
+  // settings may have been changed in another one meanwhile, and here they are written with each change)
+  const leaving = () => { if (unsaved.seconds > 0) persist(); strava?.saveCurrent(); };
+  globalThis.addEventListener?.('pagehide', leaving);
+  globalThis.document?.addEventListener?.('visibilitychange', () => { if (document.visibilityState === 'hidden') leaving(); });
   if (params.get('trainer') === 'sim') startSim();
   if (globalThis.__fcTrainerChosen) adopt(globalThis.__fcTrainerChosen); // (chosen on the start screen while the game loaded)
   if (params.get('bike') === '1') queueMicrotask(() => setBike(true));
@@ -517,6 +545,9 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   return {
     drive,
     frame,
+    film,
+    /** Tests: the clips. */
+    clips: () => clips,
     onBike: () => bike,
     /** The rider has been pedalling for a second and a half. */
     pedalling: () => pedalFor > 1.5,

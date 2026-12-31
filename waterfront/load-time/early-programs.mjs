@@ -79,9 +79,11 @@ export function createEarly() {
       return true;
     },
     /** main.js, before it makes its renderer: { canvas, graphics (findContext's answer), maker, stats } to go on with, or null. The first page begins
-     *  nothing more. (Another tab may have changed the level since: the settings of the canvas are then not the game's.) */
-    take(quality = pageQuality) {
+     *  nothing more. (Another tab may have changed the level since: the settings of the canvas are then not the game's.)
+     *  lost(true) is called when this canvas has lost its graphics: the start asks for them with more patience (graphics-check/check.mjs). */
+    take(quality = pageQuality, lost = () => {}) {
       over = true;
+      if (its?.gl.isContextLost()) lost(true);
       if (!its || its.gl.isContextLost() || its.level !== quality.level) { letGo(); return null; }
       const has = its;
       its = null;

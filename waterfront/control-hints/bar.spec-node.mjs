@@ -1,7 +1,7 @@
 // The controls row at the bottom middle (bar.mjs, issue 817): which buttons it shows, by what the player does and holds.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { barChips, barNames, firstCap } from './bar.mjs';
+import { barChips, barNames, firstCap, gunLineWaits } from './bar.mjs';
 import { ROWS, row } from '../controls/bindings.mjs';
 import { padY } from '../pad-buttons.mjs';
 
@@ -70,6 +70,18 @@ test('no row on a touch screen, or when it should not show', () => {
   assert.deepEqual(barChips(drive, 'touch'), []);
   assert.deepEqual(barChips({ ...drive, show: false }, 'pad'), []);
   assert.deepEqual(barNames(null), []);
+});
+
+test('the list after a race is up: with a controller A, B and the D-pad are the list\'s, and the row names none of them for something else (issue 891)', () => {
+  assert.equal(text(barChips({ ...drive, list: true }, 'pad')), 'RT Gas · LT Brake · RB Drift · Y Get out');
+  assert.equal(text(barChips({ ...drive, trainer: true, gears: true, list: true }, 'pad')), 'Pedal to go · LT Brake · RB Drift · Y Get out');
+  assert.equal(text(barChips({ ...drive, gun: true, list: true }, 'pad')), 'RT Gas · LT Brake · RB Drift · LB Shoot · X Reload · Y Get out');
+  const pull = 'Pull a gun D-pad →', reload = 'Reload X';
+  assert.deepEqual([pull, reload, ''].map((gunLine) => gunLineWaits({ ...drive, list: true, gunLine }, 'pad')), [true, false, false], 'the gun\'s own line waits when it names the D-pad');
+  assert.equal(gunLineWaits({ ...drive, gunLine: pull }, 'pad'), false, 'no list, no wait');
+  // (the keyboard has keys of its own for the list: Enter, 1 to 9, Esc, T)
+  assert.equal(text(barChips({ ...drive, list: true }, 'keys')), text(barChips(drive, 'keys')));
+  assert.equal(gunLineWaits({ ...drive, list: true, gunLine: 'Pull a gun 1' }, 'keys'), false);
 });
 
 test('every button the row names is a button of that row in the one list of buttons', () => {
