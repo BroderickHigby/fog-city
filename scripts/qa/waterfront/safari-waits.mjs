@@ -243,6 +243,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   spawn('caffeinate', ['-dimsu', '-t', String(MINUTES * 60 + 1200)], { stdio: 'ignore' }).on('error', () => {}).unref(); // (a screen that sleeps shows no pictures)
   const first = Date.now(), session = hands ? null : await openSafari(4).catch(byHand);
   if (session) { await wd('DELETE', session).catch(() => {}); console.log(`Safari gives a session after ${s(Date.now() - first)} s`); }
+  { // (The first look into a process reads the names of all the system's libraries, for longer than a visit has: it is done before the first visit.)
+    const began = Date.now(), file = '/tmp/first-look.txt', said = await later('sudo', ['-n', 'sample', String(memory(false).chip?.pid ?? process.pid), '1', '5', '-mayDie', '-file', file], 150000);
+    let size = 0; try { size = statSync(file).size; } catch { /* the line says so */ }
+    console.log(`the first look into a process took ${s(Date.now() - began)} s: ${size ? 'there' : said.trim().replace(/\s+/g, ' ').slice(0, 160)}`);
+  }
   const start = Date.now(), rows = [];
   for (let n = 0; Date.now() - start < (MINUTES - LEAST_MIN) * 60000 || n < sites.length; n++) rows.push(await visit(n + 1, sites[n % sites.length]));
   console.log('\n==== all visits\n' + rows.map(({ text }) => text).join('\n'));
