@@ -21,17 +21,25 @@ const standIn = `
     read: () => ({ ...wallet, available: true }),
     async adjust(id, cents) { if (!Object.hasOwn(wallet.recent, id)) wallet = { ...wallet, cents: wallet.cents + cents, recent: { ...wallet.recent, [id]: cents } }; },
   };
+  // (?with=missions: the missions too, in a street without traffic. Once __stand.fault is set, each frame of theirs fails.)
+  const params = new URLSearchParams(location.search), granted = [];
+  const street = params.get('with') !== 'missions' ? {} : {
+    traffic: { streets: [], vehicles: [], wayAt: () => null, scene() {} }, knocks: {},
+    night: { here: () => false, on() { if (window.__stand?.fault) throw new Error('planted'); return false; }, begin: () => false, ended() {} },
+  };
+  if (street.night) globalThis.fogCityProgress = { grant: (...what) => { granted.push(what.join(' ')); }, drive() {} };
   attachLoops({
-    $, scene: { add() {}, remove() {}, children: [] }, camera: { position: { x: car.x, y: 8, z: car.z + 12 } }, renderer: null,
-    roads, world: null, ground: () => 0, race: { locked: () => raceOn, racing: () => raceOn, paused: () => false }, meter,
-    params: new URLSearchParams(location.search), storage: localStorage, menu(open) { $('options').hidden = !open; },
+    ...street,
+    $, scene: { add() {}, remove() {}, children: [] }, camera: { position: { x: car.x, y: 8, z: car.z + 12 }, matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] } }, renderer: null,
+    roads, world: null, ground: () => 0, race: { locked: () => raceOn, racing: () => raceOn, paused: () => false, ...(street.night && { startRematch: () => true }) }, meter,
+    params, storage: localStorage, menu(open) { $('options').hidden = !open; },
     touchScreen: matchMedia('(pointer: coarse)'), geography: { world: null, roads, districts, boundary }, audio: () => null,
     get: () => ({ ...game, menuOpen: !$('options').hidden }), act: { place: () => true, travel: () => true }, peopleNear: () => [],
   });
   // (the sim's clock: a tick a frame, and as many more as a test asks for)
   const clock = () => { game.simTick++; requestAnimationFrame(clock); };
   requestAnimationFrame(clock);
-  window.__stand = { game, emit: emitGameEvent, tick: (n) => { game.simTick += n; }, race: (on) => { raceOn = on; } };
+  window.__stand = { game, granted, fault: false, emit: emitGameEvent, tick: (n) => { game.simTick += n; }, race: (on) => { raceOn = on; } };
 `;
 
 const SHAPES = {
@@ -41,11 +49,11 @@ const SHAPES = {
 };
 
 /** Open the page with the loops on and the first notes gone. */
-async function openLoops(page: Page) {
+async function openLoops(page: Page, search = "") {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.route("**/waterfront/main.js*", (route) => route.fulfill({ contentType: "text/javascript", body: standIn }));
-  await page.goto("/waterfront/");
+  await page.goto("/waterfront/" + search);
   await page.waitForFunction(() => Boolean((window as any).__stand && (window as any).__fogLoops), null, { timeout: 60_000 });
   await page.evaluate(() => {
     const w = window as any;
@@ -492,4 +500,82 @@ test.describe("phones of every size", () => {
     expect([...new Set(wrong)]).toEqual([]);
     expect(errors).toEqual([]);
   });
+});
+
+// (A part of the loops that fails three times is switched off for the session. When the missions went that way, what they had begun
+// stayed for good: the car stood under a start card that nobody took away, no race and no rider came, and the list after a race
+// waited for the last card of the story.)
+test("missions that are switched off after errors of their own hold nothing back", async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem("fogcity.story.v1", JSON.stringify({ tries: {}, won: { getaway: true, robotaxi: true, bomb: true, heist: true, "robot-night": true } })); });
+  /** What the rest of the game hears when it asks the missions, and which of their cards are on the screen. */
+  const held = () => page.evaluate(async () => {
+    const w = window as any;
+    await w.__frames(8);
+    const m = w.__fogMissions, cards = ["mission-hud", "mission-card", "mission-result", "mission-offer", "story-end"].filter((id) => document.getElementById(id)?.getClientRects().length);
+    return { mission: m?.live?.() ?? null, carHeld: Boolean(m?.holds?.()), ending: Boolean(m?.story.ending()), cards };
+  });
+  const free = { mission: null, carHeld: false, ending: false, cards: [] };
+
+  // The start card of a mission is up.
+  const errors = await openLoops(page, "?with=missions");
+  expect(await page.evaluate(() => {
+    const w = window as any, at = w.__fogMissions.list().find((m: { id: string }) => m.id === "getaway").spots[0];
+    Object.assign(w.__stand.game.car, { x: at.x, z: at.z, heading: at.heading, speed: 0 });
+    return w.__fogMissions.play("getaway");
+  })).toBe(true);
+  expect(await held()).toMatchObject({ mission: "getaway", carHeld: true });
+  await page.evaluate(() => { (window as any).__stand.fault = true; });
+  expect(await held(), "a mission was on").toEqual(free);
+  // (nor does a key begin one that nobody plays on)
+  await page.keyboard.press("y");
+  expect(await held(), "key Y").toEqual(free);
+  expect(await page.evaluate(() => (document.getElementById("menu-story") as HTMLElement | null)?.hidden ?? true), "the Menu's button of the story").toBe(true);
+
+  // The story is won: its last card waits until the picture of the finish has gone. Or it is won once the missions are off.
+  const win = () => page.evaluate(() => { document.body.classList.add("finish-show"); (window as any).__stand.emit("race", { won: true, place: 1, of: 8, course: "marina", metres: 2000, rematch: "dax" }); });
+  const fail = () => page.evaluate(() => { (window as any).__stand.fault = true; });
+  for (const [when, first, then] of [["before", win, fail], ["after", fail, win]] as const) {
+    errors.push(...await openLoops(page, "?with=missions"));
+    await first();
+    expect(await held()).toEqual(when === "before" ? { ...free, ending: true } : free);
+    await then();
+    expect(await held(), "won " + when).toEqual(free);
+    await page.evaluate(() => { document.body.classList.remove("finish-show"); });
+    expect(await held(), "no card comes any more").toEqual(free);
+    expect(await page.evaluate(() => (window as any).__stand.granted), "the car that the player won is given all the same").toContain("car dax-spider story");
+  }
+  expect(errors).toEqual([]);
+});
+
+// (The last race of the story ends at its own ring, and that ring began it again by itself: once the last card had gone, or once the player
+// sat in the car that they had won, for it is put down beside theirs.)
+test("after the last card of the story the last race does not begin again by itself", async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem("fogcity.story.v1", JSON.stringify({ tries: {}, won: { getaway: true, robotaxi: true, bomb: true, heist: true, "robot-night": true } })); });
+  const errors: string[] = [];
+  for (const button of ["Drive his car", "Drive on"]) {
+    errors.push(...await openLoops(page, "?with=missions"));
+    const began = await page.evaluate(async (button) => {
+      const w = window as any, { car } = w.__stand.game, began: string[] = [];
+      const ring = w.__fogMissions.list().find((m: { id: string }) => m.id === "last-race").spots[0];
+      w.__fogPlayground = { travel: (_: unknown, name: string) => { began.push(name); return true; } };
+      /** So far from the ring, 8 m a step: no jump, for a ring that the player is put down in begins nothing anyway. */
+      const to = async (metres: number) => { for (let left; Math.abs(left = ring.x + metres - car.x) > 0.01;) { car.x += Math.sign(left) * Math.min(8, Math.abs(left)); await w.__frames(2); } await w.__frames(4); };
+      // (the race has the car, and is won some metres from its ring, or in it)
+      Object.assign(car, { x: ring.x + 60, z: ring.z, speed: 0 }); await w.__frames(5);
+      w.__stand.race(true); await to(button === "Drive on" ? 3 : 11);
+      w.__stand.race(false); w.__stand.emit("race", { won: true, place: 1, of: 2, course: "hills", metres: 2800, rematch: "dax" });
+      const card = () => document.querySelector<HTMLElement>("div#story-end");
+      for (let i = 0; i < 200 && !card(); i++) { w.__stand.tick(10); await w.__frames(1); }
+      // (his car stands beside the player's, in the ring, and a moment after the press they sit in it)
+      w.fogCityProgress.drive = async () => { await w.__frames(20); await to(4); return true; };
+      [...card()!.querySelectorAll("button")].find((b) => b.textContent!.startsWith(button))!.click();
+      for (let i = 0; i < 90; i++) { w.__stand.tick(5); await w.__frames(1); }
+      const itself = began.length;
+      // (who leaves the ring and comes back to it wants the race)
+      await to(30); await to(3); w.__stand.tick(30); await w.__frames(10);
+      return { itself, back: began.slice(itself) };
+    }, button);
+    expect.soft(began, button).toEqual({ itself: 0, back: ["The last race"] });
+  }
+  expect(errors).toEqual([]);
 });
