@@ -23,8 +23,9 @@
 // A window that is not in front may get few pictures, and a display that sleeps gives none: nothing is judged there.
 // Step up (2026-12-03): a Medium page whose frames are healthy (median at most 18 ms and 95 of 100 frames
 // at most 25 ms) for five windows in a row takes High's finishing picture (4x multisampling, on a Mac from the
-// next visit on; 12 AO taps, 16x anisotropy) and High's 1 px detail limit, and the next visit starts on High. Safari hides the chip,
-// so every Mac starts on Medium there: this is how a fast one gets to High. If frames then turn slow, the
+// next visit on; 12 AO taps, 16x anisotropy) and High's 1 px detail limit, and the next visit starts on High (after a High that
+// did not work a later one: load-time/quality-tries.mjs). Safari hides the chip, so every Mac starts on Medium there: this is
+// how a fast one gets to High. If frames then turn slow, the
 // step up is undone first, the next visit is what it was before, and this page does not step up a second time. A hidden tab,
 // the menu's fly-around before the city is ready, a ?quality= flag, a saved choice, ?trailer and
 // ?quality=cinema are never touched. window.__airPerf.info() for tests.
@@ -284,7 +285,7 @@ export function installAirPerf({ renderer, look }) {
   let ended = false;
   renderer.domElement?.addEventListener('webglcontextlost', () => {
     ended ||= state.shapesLost();
-    if (!nobodySees()) qualityTries.stopped(ended && !pageQuality.handheld);
+    if (!nobodySees()) qualityTries.stopped(ended && !pageQuality.handheld, state.level);
   });
   function lowerNextVisit() {
     const i = LEVELS.indexOf(state.level);

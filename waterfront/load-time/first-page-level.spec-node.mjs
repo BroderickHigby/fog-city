@@ -50,6 +50,10 @@ test('what the start of the game will make of the tries, the first page knows be
   const stopped = [[LEVEL, 'medium'], [TRIES_KEY, JSON.stringify({ failed: 0, smooth: 0, try: 'open' })]];
   const failed = await visit({ gpu: MAX, stored: stopped });
   assert.deepEqual([failed.page.level, failed.page.stored, failed.level, tries(failed.stored)], ['low', stopped, 'low', { failed: 1, smooth: 0 }]);
+  // (a try of High that had no normal end: Medium, not Low)
+  const high = [[LEVEL, 'high'], [TRIES_KEY, JSON.stringify({ failed: 0, smooth: 0, try: 'open', high: 1, quick: 0, top: true })]];
+  const slower = await visit({ gpu: MAX, stored: high });
+  assert.deepEqual([slower.page.level, slower.page.stored, slower.level, tries(slower.stored)], ['medium', high, 'medium', { failed: 0, smooth: 0, high: 2, quick: 0 }]);
 });
 
 test('another tab changed the level while somebody looked at the first page: the game takes the new one', async () => {

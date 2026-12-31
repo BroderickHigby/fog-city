@@ -206,7 +206,7 @@ if (typeof window !== 'undefined') {
  */
 export function startLighter() {
   const auto = automatic();
-  if (auto) qualityTries.stopped(true);
+  if (auto) qualityTries.stopped(true, pageQuality.level);
   if (!auto || !qualityTries.light()) {
     const params = new URLSearchParams(location.search), { fcAutoQuality, fcLighter, ...state } = history.state ?? {};
     const was = fcLighter ? fcLighter.was : auto ? null : params.get('quality'); // (what the address said before)

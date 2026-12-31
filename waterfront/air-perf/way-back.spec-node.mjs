@@ -7,7 +7,7 @@ import { createWayBack, shouldRaise, smoothWindow, STEADY_MS } from './governor.
 import { createTries, SMOOTH_VISITS, TRIES_KEY } from '../load-time/quality-tries.mjs';
 
 const LEVEL = 'fogcity.quality.auto';
-const storageOf = (map) => ({ getItem: (key) => map.get(key) ?? null, setItem: (key, value) => { map.set(key, String(value)); } });
+const storageOf = (map) => ({ getItem: (key) => map.get(key) ?? null, setItem: (key, value) => { map.set(key, String(value)); }, removeItem: (key) => { map.delete(key); } });
 
 /** One visit of the game with the real watch and the real choice of the level (way-back-visit.mjs). */
 function visit(options) {
@@ -448,12 +448,114 @@ test('the waits between two tries grow: 3, 6, 12, 24 smooth visits', () => {
   assert.deepEqual(waits.slice(0, 4), SMOOTH_VISITS.slice(1));
 });
 
+// (High draws more than the step up in a visit at Medium has tried: more pixels, and on a Mac more samples)
+test('a computer that is quick at Medium and too slow at High starts there again only after three quick visits (#969)', async () => {
+  let seen = await visit({ visit: smoothDrive });
+  const levels = [seen.level];
+  while (levels.length < 6) { seen = await again(seen, { visit: stored(seen) === 'high' ? slowDrive : smoothDrive }); levels.push(seen.level); }
+  assert.deepEqual(levels, ['medium', 'high', 'medium', 'medium', 'medium', 'high']);
+});
+
+/** Visits in one browser, each with its beginning and its end. quick(): visits at Medium that were fast enough for High, until one starts there. */
+function visits(map = new Map()) {
+  const at = (what, end = true) => { const tries = createTries(storageOf(map), LEVEL), level = tries.next(); tries.begin(); assert.equal(map.get(LEVEL) ?? null, level); what(tries); if (end) tries.end(); };
+  const quick = () => { let n = 0; do { at((tries) => { tries.smooth('medium'); tries.raise(); }); n++; } while (map.get(LEVEL) !== 'high'); return n; };
+  return { map, at, quick };
+}
+
+test('the waits between two visits at High that were too slow grow: 3, 6, 12, 24 quick visits', () => {
+  const { map, at, quick } = visits(), waits = [quick()];
+  for (let n = 0; n < 5; n++) { at((tries) => tries.lower('medium')); waits.push(quick()); }
+  assert.deepEqual(waits, [1, 3, 6, 12, 24, 24]);
+  // (smooth at first and too slow later in the same visit: too slow all the same)
+  at((tries) => { tries.smooth('high'); tries.lower('medium'); });
+  assert.equal(quick(), 24);
+  // a visit at High that stays smooth ends it
+  at((tries) => tries.smooth('high'));
+  assert.equal(map.get(LEVEL), 'high');
+  at((tries) => tries.lower('medium'));
+  assert.equal(quick(), 3);
+});
+
+test('High again after it was too slow is a try, as Medium is after Low: one without a normal end failed, one too short to tell is made again', () => {
+  const { map, at, quick } = visits();
+  quick();
+  at(() => {}, false); // (the first visit at High is no try: a browser that is quit with the game in it says nothing)
+  at((tries) => tries.lower('medium'));
+  quick();
+  at(() => {}); // (left at once)
+  assert.equal(map.get(LEVEL), 'high');
+  at((tries) => tries.smooth('high'), false); // (the browser stops the page)
+  at(() => {});
+  assert.equal(map.get(LEVEL), 'medium');
+  assert.equal(quick(), 6);
+});
+
+test('what the watch takes back leaves the count of High as it was, and a time at Low does not forget it', () => {
+  const { map, at, quick } = visits(new Map([[LEVEL, 'high']]));
+  at((tries) => {
+    const before = [...map], takeBack = tries.lower('medium');
+    assert.equal(map.get(LEVEL), 'medium');
+    assert.equal(takeBack(), true); // (three good minutes later in the same visit)
+    assert.deepEqual([...map], before);
+    tries.lower('medium');
+  });
+  at((tries) => { const before = [...map]; assert.equal(tries.raise()(), true); assert.deepEqual([...map], before); }); // (the step up was too slow in its own visit)
+  at((tries) => tries.lower('low'));
+  while (map.get(LEVEL) === 'low') at((tries) => tries.smooth('low'));
+  assert.equal(quick(), 3); // (the first of them is the try of Medium)
+  at((tries) => tries.lower('medium')); // (six quick visits now)
+  // one try at a time: the visit that shows that Medium works starts no try of High, however many quick ones there were before
+  for (let n = 0; n < 5; n++) at((tries) => tries.raise());
+  at((tries) => tries.lower('low'));
+  while (map.get(LEVEL) === 'low') at((tries) => tries.smooth('low'));
+  at((tries) => { tries.smooth('medium'); tries.raise(); });
+  assert.deepEqual([map.get(LEVEL), JSON.parse(map.get(TRIES_KEY))], ['medium', { failed: 0, smooth: 0, high: 2, quick: 6 }]);
+  assert.equal(quick(), 1);
+  at((tries) => tries.stopped(false, 'high')); // (graphics that came back by themselves in a try of High: Medium)
+  assert.deepEqual([map.get(LEVEL), JSON.parse(map.get(TRIES_KEY))], ['medium', { failed: 0, smooth: 0, high: 3, quick: 0 }]);
+});
+
+test('graphics that stop at High: the lighter visits are as they were, and High waits like one that was too slow (#969)', async () => {
+  const { map, at, quick } = visits(), now = () => [map.get(LEVEL), JSON.parse(map.get(TRIES_KEY))];
+  const lighter = () => { let n = 0; for (; map.get(LEVEL) === 'low'; n++) at((tries) => { assert.equal(tries.light(), true); tries.smooth('low'); }); return n; };
+  quick(); // (the first visit at High is no try)
+  at((tries) => tries.stopped(true, 'high'));
+  assert.deepEqual(now(), ['low', { failed: 1, smooth: 0, light: true, high: 1, quick: 0 }]);
+  assert.deepEqual([lighter(), quick()], [3, 3]);
+  assert.deepEqual(now(), ['high', { failed: 0, smooth: 0, try: 'next', high: 1, quick: 3, top: true }]); // (whole pictures again)
+  // a try of High counts once in a visit, whatever came first
+  for (const [wait, stop] of [[6, [(tries) => tries.stopped(true, 'high')]], [12, [(tries) => tries.stopped(false, 'high'), (tries) => tries.stopped(true, 'high')]], [24, [(tries) => tries.lower('medium'), (tries) => tries.stopped(true, 'high')]]]) {
+    at((tries) => { for (const step of stop) step(tries); });
+    assert.deepEqual(now(), ['low', { failed: 1, smooth: 0, light: true, high: SMOOTH_VISITS.indexOf(wait), quick: 0 }]);
+    assert.deepEqual([lighter(), quick()], [3, wait]);
+  }
+  // the whole game: a strong graphics chip begins at High with nothing stored, and the button after a pause counts like a stop for good
+  for (const stop of [[{ graphicsStop: 'for good' }], [{ graphicsStop: true }, { triesAgain: true }]]) {
+    const strong = await visit({ gpu: 'Apple M5 Max', visit: [{ ...drive, seconds: 5, ms: FAST }, ...stop, { ends: true }] });
+    assert.deepEqual([strong.level, stored(strong), tries(strong)], ['high', 'low', { failed: 1, smooth: 0, light: true, high: 1, quick: 0 }]);
+  }
+});
+
+test('a try of High is a visit at High like any other: its picture changes at the same moments, and a smooth one ends the count (#969)', async () => {
+  const usual = [[LEVEL, 'high']], attempt = [...usual, [TRIES_KEY, '{"failed":0,"smooth":0,"try":"next","high":1,"quick":3,"top":true}']];
+  for (const [first, then] of [[SLOW, SLOW], [SLOW, FAST], [FAST, FAST]]) {
+    const drives = { visit: [{ ...drive, seconds: 60, ms: first }, { seconds: 75, ms: then }, { ends: true }] };
+    const one = await visit({ stored: usual, ...drives }), other = await visit({ stored: attempt, ...drives });
+    assert.deepEqual([one.level, other.level, other.story], ['high', 'high', one.story]);
+    assert.deepEqual([stored(other), tries(other)?.high], then === SLOW ? ['medium', 2] : ['high', undefined]);
+  }
+  // a visit that ends before the watch has judged it changes nothing
+  const counted = [[LEVEL, 'medium'], [TRIES_KEY, '{"failed":0,"smooth":0,"high":2,"quick":4}']], short = { visit: [{ ...drive, seconds: 12, ms: FAST }, { ends: true }] };
+  for (const before of [counted, attempt]) assert.deepEqual((await visit({ stored: before, ...short })).stored, before);
+});
+
 test('a browser that refuses storage, or holds something else there, stops nothing', () => {
   const refuses = createTries({ getItem() { throw Error('refused'); }, setItem() { throw Error('refused'); } }, LEVEL);
   for (const run of [() => refuses.begin(), () => refuses.smooth('low'), () => refuses.smooth('medium'), () => refuses.lower('low'), () => refuses.lower('medium'), () => refuses.stopped(), () => refuses.end()]) assert.doesNotThrow(run);
-  for (const odd of ['', 'x', '7', 'null', '[]', '{"failed":-3,"smooth":"a","try":"later"}']) {
+  for (const odd of ['', 'x', '7', 'null', '[]', '{"failed":-3,"smooth":"a","try":"later"}', '{"failed":0,"smooth":0,"high":"a","quick":-2}']) {
     const map = new Map([[TRIES_KEY, odd], [LEVEL, 'low']]), tries = createTries(storageOf(map), LEVEL);
-    assert.doesNotThrow(() => { tries.begin(); tries.smooth('low'); tries.end(); }, odd);
+    assert.doesNotThrow(() => { tries.begin(); tries.smooth('low'); tries.raise(); tries.lower('medium'); tries.end(); }, odd);
   }
 });
 
