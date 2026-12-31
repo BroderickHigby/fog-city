@@ -85,7 +85,7 @@ export function stripTexture() {
   const t = new T.TextureLoader().load(url);
   t.onUpdate = () => { t.userData.ready = true; };
   t.flipY = false;
-  t.colorSpace = T.NoColorSpace;
+  t.colorSpace = T.NoColorSpace; t.userData.fcNumbers = true; // (air-perf/texture-gate.js: whole on a computer)
   t.wrapS = T.RepeatWrapping;
   t.wrapT = T.ClampToEdgeWrapping;
   t.minFilter = T.LinearMipmapLinearFilter;

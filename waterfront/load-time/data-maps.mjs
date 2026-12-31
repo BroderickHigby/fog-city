@@ -52,3 +52,10 @@ export const modelMaps = (parser) => ({
   name: 'FC_model_maps',
   beforeRoot() { const l = parser.textureLoader; if (l?.isImageBitmapLoader) l.setOptions({ ...l.options, fcModel: true }); },
 });
+
+/** The plugins of every loader of models on this device, from the sides of its pictures (device-profile.mjs `pictureSides`: a small graphics chip of a computer takes them smaller too, issue 939). (`modelMaps` first: `smallDataMaps` takes its mark over) */
+export const mapPlugins = (handheld, { capPx, dataPx }) => (handheld ? [smallDataMaps] : dataPx < capPx ? [modelMaps, smallDataMaps] : [modelMaps]);
+
+/** A picture file that the page opens by itself says so with its name. (A mark for colours does not: a photo of the ground gets it after it was asked for, and
+ * a scan of grass or sand, slopes and brightness in one, is the ground's look and never gets it.) */
+export const named = (url, file) => Object.assign(file, { fcRelief: /[_-](normal|orm|rough)(?![a-z])/i.test(url) });

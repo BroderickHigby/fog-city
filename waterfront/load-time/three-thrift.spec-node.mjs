@@ -35,6 +35,13 @@ test('the side is out of the text where nothing reads it, and a lit front equals
   for (const id of [undefined, 'normal', 'matcap', 'shadow']) for (const s of sides) assert.deepEqual([value(doubled, id, s), value(flipped, id, s)], [value(doubles, id, s), value(flips, id, s)], String(id));
 });
 
+test('a shadow is read from its picture of depths; the one of colors, which nobody reads, has one byte for each pixel', () => {
+  const text = thriftyThree(three), [, , made] = THRIFT.find(([from]) => from.startsWith('shadow.map = ')), shadow = {};
+  assert.ok(text.includes('if ( light.shadow.map.texture.format === RGFormat ) {') && text.includes('shadowMap = light.shadow.map.depthTexture || light.shadow.map.texture;')); // (the colors only of a kind of shadow with two channels: VSM)
+  new Function('shadow', 'WebGLRenderTarget', 'RedFormat', '_shadowMapSize', made)(shadow, T.WebGLRenderTarget, T.RedFormat, { x: 3072, y: 3072 });
+  assert.deepEqual([shadow.map.width, shadow.map.height, shadow.map.texture.format, shadow.map.texture.type], [3072, 3072, T.RedFormat, T.UnsignedByteType]);
+});
+
 /** Every text of three.js that asks for the side, by the shaders that hold it. */
 test('only the shaders that turn a normal ask whether a surface has two sides', () => {
   const chunks = Object.entries(T.ShaderChunk), asks = (name) => chunks.filter(([, text]) => new RegExp(`\\b${name}\\b`).test(text)).map(([chunk]) => chunk).sort();

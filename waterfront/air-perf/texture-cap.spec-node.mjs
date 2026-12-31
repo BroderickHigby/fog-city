@@ -1,7 +1,8 @@
 // Phone picture cap and late decodes (air-perf/texture-gate.js, device-profile.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { imageSizeFromBytes, cappedSize, farSize, withinTime, HEAD_BYTES, PHONE_MIN_PIXELS } from './texture-gate.js';
+import { readFileSync } from 'node:fs';
+import { imageSizeFromBytes, keptWithoutLoss, cappedSize, roomSize, farSize, withinTime, EVICT_MIN_PIXELS, HEAD_BYTES, PHONE_MIN_PIXELS } from './texture-gate.js';
 import { handheldDataPx, handheldTexturePx, HANDHELD_TEXTURE_PX } from '../device-profile.mjs';
 
 const png = (w, h) => {
@@ -67,6 +68,18 @@ test('a picture over the cap is decoded at the cap; one at or under it keeps its
   assert.equal(cappedSize(1416, 1336, 0), null, 'no cap off phones');
 });
 
+// (signs, lettering, the eight views of a far tree and the clouds are long and thin: a limit on the longest side took half of their sharpness for little room)
+test('a small graphics chip of a computer: the room of a picture counts, not its longest side, and its shape stays (issue 939)', () => {
+  assert.deepEqual([[2048, 2048], [2048, 1024], [1024, 2048], [2560, 1024], [1416, 1336], [4096, 4096]].map(([w, h]) => roomSize(w, h, 1024)),
+    [[1024, 1024], [1449, 725], [725, 1449], [1620, 648], [1055, 995], [1024, 1024]]);
+  for (const [w, h] of [[1024, 1024], [1536, 192], [2048, 512], [512, 2048], [1096, 376], [1536, 1024], [1408, 1152], [1100, 1340]]) assert.equal(roomSize(w, h, 1024), null, `${w} x ${h} stays as it is`);
+  assert.equal(roomSize(2048, 2048, 0), null, 'no limit');
+  for (const [w, h] of [[1024, 1024], [2048, 1024], [1536, 512], [1024, 683], [700, 2560]]) {
+    const [a, b] = roomSize(w, h, 512);
+    assert.ok(a * b >= EVICT_MIN_PIXELS && a * b < EVICT_MIN_PIXELS * 1.01, `${a} x ${b}: under that room the page would keep it open, and it would have no small copy for far away`);
+  }
+});
+
 test('phones and tablets cap pictures at 512 px, maps without colour at 256; ?texMax= sets them for measurements', () => {
   assert.equal(HANDHELD_TEXTURE_PX, 512);
   assert.equal(handheldTexturePx(), 512);
@@ -120,4 +133,14 @@ test('a phone gate decodes a large picture file at the cap and leaves other call
   await window.createImageBitmap(new Blob([new Uint8Array([1, 2, 3])]));
   assert.equal(calls.at(-1)[1], undefined, 'an unknown file: decoded as it is');
   assert.equal(stats.capped, 2);
+});
+
+test('a map that a shader reads as numbers is known by its file, kept without loss, or says it itself (issue 939)', () => {
+  const root = new URL('../../', import.meta.url), head = (name) => new Uint8Array(readFileSync(new URL(name, root))).subarray(0, HEAD_BYTES);
+  for (const name of ['waterfront/bay-water/shore-distance.png', 'waterfront/fishermans-wharf/shore-mask.png', 'waterfront/ggp-ground/mask.png', 'waterfront/golden-gate-set/sutro-ground.png',
+    'waterfront/alamo-square/park-paths.png', 'public/textures/far-city/city-mask.webp']) assert.equal(keptWithoutLoss(head(name)), true, name);
+  for (const name of ['waterfront/landscape/turf-detail.webp', 'public/textures/vegetation/leaf-atlas-broadleaf-normal.webp', 'waterfront/art/marin-cover.webp']) assert.equal(keptWithoutLoss(head(name)), false, name);
+  assert.equal(keptWithoutLoss(vp8x(512, 512)), false, 'a file with more parts, none of them without loss');
+  assert.equal(keptWithoutLoss(new Uint8Array([1, 2, 3])), false);
+  for (const file of ['waterfront/cloud-strip/shader.js', 'waterfront/robot-uprising/explosions.js']) assert.ok(/userData\.fcNumbers = true/.test(readFileSync(new URL(file, root), 'utf8')), file); // (theirs are kept with loss)
 });

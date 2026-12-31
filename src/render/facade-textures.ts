@@ -86,11 +86,11 @@ function checkBytes(bytes: Uint8Array | Blob): Blob {
 
 /**
  * Layers are stacked top to bottom in one image, each already flipped so its first row is grade.
- * own: ask for the strip's own width by name. A phone decodes a picture over 512 px a side at a smaller size, unless a
- * size is asked for (waterfront/air-perf/texture-gate.js): the strip then has layers of 85 px, and the kit is left out.
+ * The strip's own width is asked for by name, or a phone, and a computer with a small graphics chip, opens a large picture smaller
+ * (waterfront/air-perf/texture-gate.js), and the walls lose their kit. (That the files have this width: facade-textures.test.ts)
  */
-async function openStrip(bytes: Uint8Array | Blob, px: number, own = false) {
-  const bitmap = await createImageBitmap(checkBytes(bytes), { premultiplyAlpha: "none", colorSpaceConversion: "none", ...(own ? { resizeWidth: px } : {}) });
+async function openStrip(bytes: Uint8Array | Blob, px: number) {
+  const bitmap = await createImageBitmap(checkBytes(bytes), { premultiplyAlpha: "none", colorSpaceConversion: "none", resizeWidth: px });
   if (bitmap.width !== px || bitmap.height !== px * FACADE_KIT_LAYER_COUNT) {
     bitmap.close();
     throw new Error("Facade kit strip has the wrong size");
@@ -129,8 +129,8 @@ function dropPixels(texture: THREE.DataArrayTexture): void {
   (texture.image as { data: Uint8Array | null }).data = null;
 }
 
-async function arrayTexture(bytes: Uint8Array | Blob, px: number, colour: boolean, anisotropy: number, own = false): Promise<THREE.DataArrayTexture> {
-  const strip = await openStrip(bytes, px, own);
+async function arrayTexture(bytes: Uint8Array | Blob, px: number, colour: boolean, anisotropy: number): Promise<THREE.DataArrayTexture> {
+  const strip = await openStrip(bytes, px);
   try {
     const texture = wallArray(strip.pixels(0, FACADE_KIT_LAYER_COUNT), px, colour, anisotropy);
     texture.onUpdate = () => {
@@ -256,7 +256,7 @@ export function loadFacadeTextures(
   const whole = async (uniform: Kit["albedo"], copy: Uint8Array | Blob, px: number, colour: boolean): Promise<void> => {
     const { full } = copy as { full?: () => Promise<Blob> };
     if (!full) return;
-    const texture = await arrayTexture(await full(), px, colour, anisotropy, true);
+    const texture = await arrayTexture(await full(), px, colour, anisotropy);
     if (disposed()) release(texture); else wear(uniform, texture);
   };
   const ready = (async () => {
@@ -268,8 +268,8 @@ export function loadFacadeTextures(
       const strips = low || send ? manifest.low! : manifest;
       const walls = [file(strips.albedo), file(strips.detail)] as const;
       const results = await Promise.allSettled([
-        walls[0].then(b => arrayTexture(b, strips.layerPx, true, anisotropy, low)),
-        walls[1].then(b => arrayTexture(b, strips.layerPx, false, anisotropy, low)),
+        walls[0].then(b => arrayTexture(b, strips.layerPx, true, anisotropy)),
+        walls[1].then(b => arrayTexture(b, strips.layerPx, false, anisotropy)),
         file(manifest.rooms.day).then(b => atlasTexture(b, anisotropy, low ? LOW_ROOMS_PX : 0)),
         file(manifest.rooms.night).then(b => atlasTexture(b, anisotropy, low ? LOW_ROOMS_PX : 0)),
       ]);

@@ -1,8 +1,9 @@
 // The pictures of a model that hold no colour, and how they reach the texture gate (data-maps.mjs).
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { ImageBitmapLoader } from 'three';
-import { dataImages, modelMaps, smallDataMaps } from './data-maps.mjs';
+import { dataImages, mapPlugins, modelMaps, named, smallDataMaps } from './data-maps.mjs';
 
 const json = {
   textures: [
@@ -68,4 +69,27 @@ test('on a computer every picture of a model carries a mark, beside what the loa
   old.parser.textureLoader = {};
   modelMaps(old.parser).beforeRoot();
   assert.deepEqual(old.parser.textureLoader, {});
+});
+
+test('a phone names the maps without colour, a computer every picture of a model, and one with a limit for its small graphics chip both', () => {
+  const marks = (handheld, sides) => {
+    const { parser, loads, usual } = parserFor(json);
+    for (const plugin of mapPlugins(handheld, sides)) plugin(parser).beforeRoot();
+    parser.loadImageSource(0, usual); parser.loadImageSource(1, usual); // (a colour picture, a normal map)
+    return loads.map(([, loader]) => Object.keys(loader.options).filter((key) => key.startsWith('fc')).sort().join(' '));
+  };
+  assert.deepEqual(marks(true, { capPx: 512, dataPx: 256 }), ['', 'fcData']);
+  assert.deepEqual(marks(false, { capPx: 0, dataPx: 0 }), ['fcModel', 'fcModel']);
+  assert.deepEqual(marks(false, { capPx: 1024, dataPx: 512 }), ['fcModel', 'fcData fcModel']);
+});
+
+test('a picture file that the page opens itself says by its name that it holds bumps or roughness', () => {
+  const says = (names) => names.map((name) => named(name, {}).fcRelief);
+  assert.deepEqual(says(['/assets/timber-deck_normal-B1x_y.webp', 'asset:asphalt_orm.webp', 'precast-rough.webp', 'palm-fan-leaf_normal_lod1.webp']), [true, true, true, true]);
+  assert.deepEqual(says(['/assets/west-DJ2l.webp', 'asset:turf-detail.webp', 'coast-sand.webp', 'stucco-detail.webp', 'rough-wall_albedo.webp']), [false, false, false, false, false]);
+});
+
+test('every loader of models gets the plugins of this device, and every picture file its word', () => {
+  const index = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  for (const part of ['mapPlugins(pageQuality.handheld, pictureSides(pageQuality, params))', 'return named(url, await answer.blob());', 'named(key, new Blob([await full()]))', "\nimport { mapPlugins, named } from './data-maps.mjs';", "\nimport { pictureSides } from '../device-profile.mjs';"]) assert.ok(index.includes(part), part);
 });

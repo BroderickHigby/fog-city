@@ -183,6 +183,23 @@ test('a step up to High is taken back to what was there before it', async () => 
   assert.deepEqual([shouldRaise(raise), shouldRaise({ ...raise, lowered: true })], [true, false], 'not in a page that was too slow for its own level');
 });
 
+// (Safari hides the chip of every Mac, and Medium's smooth drives send the next visit to High: with whole pictures there, a small Mac had 2.7 GB on its chip from the second visit on)
+test('a computer with a small chip that goes up to High by itself keeps the smaller pictures there; a High that was picked, or a chip for High, has them whole (issue 939)', async () => {
+  const how = ({ level, source, raised }) => [level, source, raised], up = { visit: smoothDrive }, stay = { visit: [] };
+  for (const gpu of ['Apple GPU', 'Apple M2']) {
+    const first = await visit({ gpu, ...up }), second = await again(first, { gpu, ...up });
+    assert.deepEqual([how(first), stored(first), how(second), how(await again(second, { gpu, ...stay }))], [['medium', 'auto', false], 'high', ['high', 'auto', true], ['high', 'auto', true]], gpu);
+    assert.deepEqual(how(await again(first, { gpu, ...stay, firstPage: true })), ['high', 'auto', true], 'the first page says so as well');
+    assert.deepEqual(how(await again(first, { gpu, ...stay, search: 'quality=high' })), ['high', 'flag', false]);
+    assert.deepEqual(how(await visit({ gpu, ...stay, stored: [...first.stored, ['fogcity.quality', 'high']] })), ['high', 'saved', false]);
+  }
+  const large = await visit({ gpu: 'Apple M5 Max', ...up }), lowered = await visit({ gpu: 'Apple M5 Max', stored: [[LEVEL, 'medium']], ...up });
+  assert.deepEqual([how(large), how(lowered), stored(lowered), how(await again(lowered, { gpu: 'Apple M5 Max', ...stay }))], [['high', 'auto', false], ['medium', 'auto', false], 'high', ['high', 'auto', false]]);
+  // (a tablet whose player picks Medium is at Medium as a computer is: the same smaller pictures)
+  const tablet = await visit({ touch: 5, stored: [['fogcity.quality', 'medium']], ...stay });
+  assert.deepEqual([how(tablet), tablet.handheld], [['medium', 'saved', false], false]);
+});
+
 test('a computer left at Low by an earlier version starts at Medium at once, and stays there when it is smooth', async () => {
   let seen = await visit({ stored: [[LEVEL, 'low']], visit: smoothDrive });
   assert.equal(seen.level, 'medium');

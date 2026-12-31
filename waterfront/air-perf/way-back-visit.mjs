@@ -78,4 +78,4 @@ for (const part of visit) {
   if (part.note) log.push({ note: part.note, ratio, msaa: look.settings.msaa, ao: look.settings.ao.on, steps: [...watch.steps], level: storage.get('fogcity.quality.auto') ?? null, tries: storage.get('fogcity.quality.auto.tries') ?? null });
   if (part.ends) for (const leave of pages.pagehide ?? []) leave();
 }
-parentPort.postMessage({ page, level: pageQuality.level, source: pageQuality.source, lighter: pageQuality.lighter, search: url.search, state: history.state, began, log, story, fits, stored: [...storage] });
+parentPort.postMessage({ page, level: pageQuality.level, source: pageQuality.source, lighter: pageQuality.lighter, raised: pageQuality.raised, handheld: pageQuality.handheld, search: url.search, state: history.state, began, log, story, fits, stored: [...storage] });

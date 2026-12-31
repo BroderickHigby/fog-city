@@ -11,7 +11,7 @@
 //   anti-aliasing      MSAA                  2x (look picture)      off
 //   ambient occlusion  12 taps               8 taps                 off
 //   sun shadow map     3072 px (look)        3072 px (look)         no shadows
-//   large textures     full size             full size              half size (air-perf/texture-gate.js)
+//   large textures     full size             about 1,024 x 1,024 px half size (air-perf/texture-gate.js)
 //   sky and water      full atmosphere       full atmosphere        light sky (low-sky.js)
 //   wet road mirror    on (auto)             on (auto)              off
 //   pedestrians        all                   all                    all (fewer detailed bodies)
@@ -21,7 +21,7 @@
 // Medium is High with the first rows lowered: main.js reads only "low", so Medium runs the
 // High path and this module lowers anti-aliasing at context creation; the look's own Medium row
 // (look/settings.js) lowers the picture's MSAA and ambient occlusion. Pixel ratio, shadow map and
-// texture size are High's (2026-12-03: the lowered ones made cars and shadows visibly soft).
+// (but for large files: device-profile.mjs) texture size are High's (2026-12-03: the lowered ones made cars and shadows visibly soft).
 // Explicit High and Cinematic (?quality=cinema) keep their full resolution.
 import { browserHandheld } from '../device-profile.mjs';
 import { createTries } from './quality-tries.mjs';
@@ -81,6 +81,9 @@ export function gpuName(search = typeof location === 'undefined' ? '' : location
   } catch { return ''; }
 }
 
+/** The level of this computer's graphics chip. */
+const chipLevel = (search, gpu = null) => gpuClassLevel(gpu ?? (typeof window === 'undefined' ? '' : chip(search)), typeof navigator === 'undefined' ? 0 : navigator.hardwareConcurrency);
+
 /** How the page's level was chosen: 'flag' | 'saved' | 'auto'. */
 export function qualitySource(search = typeof location === 'undefined' ? '' : location.search) {
   const flag = new URLSearchParams(search).get('quality');
@@ -101,7 +104,7 @@ export function qualityLevel(search = typeof location === 'undefined' ? '' : loc
   if (LEVELS.includes(saved)) return saved;
   // A phone or tablet starts Low: iOS Safari stops a tab that uses too much memory (device-profile.mjs).
   if (handheld) return 'low';
-  const byGpu = gpuClassLevel(gpu ?? (typeof window === 'undefined' ? '' : chip(search)), typeof navigator === 'undefined' ? 0 : navigator.hardwareConcurrency);
+  const byGpu = chipLevel(search, gpu);
   // (the watch's saved level: a lower one after slow frames, or High for a Medium machine whose frames were healthy)
   return LEVELS.includes(auto) && (LEVELS.indexOf(auto) < LEVELS.indexOf(byGpu) || (auto === 'high' && byGpu === 'medium')) ? auto : byGpu;
 }
@@ -145,11 +148,11 @@ const cinemaFlag = typeof location !== 'undefined' && new URLSearchParams(locati
 function read(auto) {
   const level = qualityLevel(undefined, null, undefined, auto), handheld = level === 'low' && browserHandheld();
   const source = qualitySource(), lighter = level === 'low' && (lighterStart || (source === 'auto' && !handheld && qualityTries.light()));
-  return { level, source, cinema: cinemaFlag, handheld, lighter };
+  return { level, source, cinema: cinemaFlag, handheld, lighter, raised: level === 'high' && source === 'auto' && chipLevel(location.search) === 'medium' };
 }
 /** This page's level and how it was chosen (air-perf/governor.js). handheld: a phone or tablet at Low
  * (no near car meshes, far districts only on approach: device-profile.mjs). lighter: at Low because the graphics
- * stopped before; a computer takes smaller pictures then too (startLighter). */
+ * stopped before; a computer takes smaller pictures then too (startLighter). raised: at High because the frames were healthy at Medium. */
 export const pageQuality = typeof window === 'undefined' ? { level: 'high', source: 'flag', cinema: cinemaFlag, handheld: false } : read(qualityTries.next());
 
 /** The address as the game will have it. (The first page works ahead before the level stands there: beginVisit.) */
