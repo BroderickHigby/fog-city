@@ -139,7 +139,7 @@ export function attachDaily(ctx) {
     if (weatherBefore && DAY_RULES[done.rule].weather) setWeather(weatherBefore);
     lastResult = { day: finishDay, total, best: rec.best, isBest: rec.isBest, fares: parts.fares, purse: parts.purse, position: parts.position, streak: rec.streak,
       you: client?.name ?? null, boardOn, history: historyRow(record, finishDay), rule: done.rule, stake, rank: null, players: null, top: null };
-    endView = view.endCard(lastResult, { again: () => { leaveRace(); begin(); }, free: () => { leaveRace(); closeEnd(); } });
+    endView = view.endCard(lastResult, { again: () => { leaveRace(); begin(); }, free: freeDrive });
     // the board: the finish, then the live top every 3 seconds while the card is open
     if (client) {
       const s = await started;
@@ -172,6 +172,8 @@ export function attachDaily(ctx) {
   }
   function leaveRace() { const ph = race.info().phase; if (ph === 'result' || ph === 'banner') race.stop(get().car); }
   function closeEnd() { view.closeSheet(); endView = null; stopPoll(); document.body.classList.remove('daily-end'); refreshMenu(); }
+  /** The end card closed: its button "Free drive", Esc and the controller's B. The race's own result goes with it (B left it up, with the list after a race). */
+  function freeDrive() { leaveRace(); closeEnd(); }
 
   // ------------------------------------------------------------ the board: live while a sheet is open
   let pollTimer = 0, boardTab = 'today', boardData = null;
@@ -232,7 +234,7 @@ export function attachDaily(ctx) {
   function tick(t, dt) {
     const g = get();
     view.tick(t);
-    view.gamepad(() => { if (view.sheet === 'end') closeEnd(); else { view.closeSheet(); stopPoll(); } });
+    view.gamepad(() => { if (view.sheet === 'end') freeDrive(); else { view.closeSheet(); stopPoll(); } });
     // (the start-menu card: the countdown and the day roll over at San Francisco midnight)
     if (t - menuAt > 1000) {
       menuAt = t;

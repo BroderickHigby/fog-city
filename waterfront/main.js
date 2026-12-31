@@ -2723,16 +2723,18 @@ async function start() {
   const raceEnd = attachRaceEnd({
     parent: $('hud'),
     riding: () => trainer.connected() && mode === 'driver' && !walking.player,
-    away: () => mode !== 'driver' || Boolean(walking.player) || Boolean(fareTarget(fare)) || lettingRiderOut() || globalThis.__fogPlayground?.mapOpen?.() === true,
+    away: () => mode !== 'driver' || Boolean(walking.player) || Boolean(fareTarget(fare)) || lettingRiderOut() || globalThis.__fogPlayground?.mapOpen?.() === true || todaysShift(),
     hold: () => !$('options').hidden || (trainer.connected() && !trainer.pedalling()),
     blocked: () => pageUp(),
     device: () => holding(),
     me: () => ({ x: car.x, z: car.z, gas: lastInput.throttle ?? 0 }),
   });
+  /** Today's shift is on, or its card with the total is up. That card says what comes next ("Again", "Free drive"): the list lay under it and took Enter, Esc, A and B. */
+  const todaysShift = () => Boolean(globalThis.__daily?.on?.()) || document.body.classList.contains('daily-end');
   let raceEndOf = null; // (the race whose list was opened: closed, it stays closed)
   /** Once a frame: the list after a race with a result card (the opening race's own comes from sticky/index.js), and its count. */
   function raceEndFrame(dt) {
-    const after = mode === 'driver' && !walking.player && !missions()?.story.ending() ? race.afterRace?.({ long: trainer.connected() }) : null; // (a trainer rider goes on to the long courses: race/next-course.mjs longOnId)
+    const after = mode === 'driver' && !walking.player && !todaysShift() && !missions()?.story.ending() ? race.afterRace?.({ long: trainer.connected() }) : null; // (a trainer rider goes on to the long courses: race/next-course.mjs longOnId)
     if (after && after.key !== raceEndOf) {
       raceEndOf = after.key;
       // (an opening race that was left is the opening race again: its reward, and no stake)
