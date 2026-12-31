@@ -110,7 +110,8 @@ ${pnpm}
 
   it("ends at the limit for all tries together, even when the last one still moves", () => {
     const r = run(`while :; do echo "Get"; sleep .3; done`, { PLAYWRIGHT_TRIES: "1", PLAYWRIGHT_TOTAL_SECONDS: "2" });
-    expect(r.text).toContain("not finished after 2 s (try 1 of 1)");
+    // (the script counts from its own start: on a busy machine the first of the two seconds can be over before the try begins)
+    expect(r.text).toMatch(/not finished after [12] s \(try 1 of 1\)/);
     expect(r.code).toBe(1);
   });
 

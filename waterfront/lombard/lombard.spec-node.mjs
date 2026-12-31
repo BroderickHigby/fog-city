@@ -113,6 +113,42 @@ test('the planting: at least 300 hydrangeas, none on the roadway, the stairs or 
   }
 });
 
+test('the block is built in small steps: a few plants of the flower beds at a time, the same beds as in one go', async (t) => {
+  // (it is built while one drives toward it, a few milliseconds after each frame: air-perf/start-queue.js.
+  // The beds were one step of 0.1 to 0.2 s: 468 plants with 64,000 flower heads and leaves.)
+  const T = await import('three'), { lombardSteps } = await import('./index.js');
+  const { createHydrangeas, hydrangeaSteps, shrubPlanSteps } = await import('./gardens.js'), { createMaterials } = await import('./materials.js');
+  const paint = T.InstancedMesh.prototype.setColorAt; // (each plant, head and leaf gets its color once; three's constructor sets matrices too)
+  t.after(() => { T.InstancedMesh.prototype.setColorAt = paint; });
+  let painted = 0, most = 0, all = 0;
+  T.InstancedMesh.prototype.setColorAt = function (...args) { painted++; return paint.apply(this, args); };
+  for (const steps = lombardSteps(new T.Scene(), world, { ground }); ;) {
+    painted = 0;
+    const { done } = steps.next();
+    most = Math.max(most, painted); all += painted;
+    if (done) break;
+  }
+  assert.ok(all > 60000, all + ' plants, heads and leaves');
+  assert.ok(most <= 700, most + ' of them in one step');
+  assert.ok([...shrubPlanSteps()].length >= 15, 'and the places of the plants are looked for row by row');
+
+  // two builds at the same time, step by step: what one keeps over a pause the other does not touch
+  const pair = [0, 1].map(() => hydrangeaSteps(createMaterials(), ground)), built = [];
+  while (built.length < 2) { const r = pair.map((steps) => steps.next()); if (r[0].done) built.push(...r.map((one) => one.value)); }
+  const parts = (h) => { const list = []; h.group.traverse((o) => list.push(o)); return list; };
+  const bytes = (a) => Buffer.from(a.array.buffer, a.array.byteOffset, a.array.byteLength);
+  const atOnce = createHydrangeas(createMaterials(), ground), want = parts(atOnce);
+  for (const h of built) {
+    assert.deepEqual([h.shrubs, h.heads, h.triangles, h.headTriangles, h.plan], [atOnce.shrubs, atOnce.heads, atOnce.triangles, atOnce.headTriangles, atOnce.plan]);
+    const got = parts(h);
+    assert.equal(got.length, want.length);
+    got.forEach((o, i) => {
+      assert.deepEqual([o.name, o.count, o.position.toArray()], [want[i].name, want[i].count, want[i].position.toArray()]);
+      if (o.isInstancedMesh && o.count) for (const key of ['instanceMatrix', 'instanceColor']) assert.ok(bytes(o[key]).equals(bytes(want[i][key])), `${o.name} ${i}: ${key}`);
+    });
+  }
+});
+
 test('the houses stand on the city footprints, and the block keeps to its triangle budgets', () => {
   const records = new Map(world.tiles.flatMap((t) => t.buildings ?? []).map((b) => [b.id, b]));
   assert.equal(new Set(HOUSES.map((h) => h.id)).size, HOUSES.length);

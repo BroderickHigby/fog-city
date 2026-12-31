@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { buildItinerary } from './route.mjs';
 import { otherStreets } from './city-surfaces/course-grade.mjs';
-import { refineStreetField } from './marine-drive/field.mjs';
+import { refineStreetField, refineStreetFieldSteps } from './marine-drive/field.mjs';
 import { heightOnField } from '../src/sim/world.ts';
 import { DATA, PATH_WIDTH, curbClearance, pathClearance, polylineDistance } from './panhandle/site.mjs';
 import { deadExits, streetExits } from './traffic.mjs';
@@ -78,6 +78,12 @@ test('a finer ground has the surveyed height at each node, also on the far borde
       assert.equal(fine.heights[k * fine.nx + i], heightOnField(field, x, z), `${spacing} m, column ${i}, row ${k}`);
     }
     assert.equal(seen.length, fine.nx * fine.nz);
+    // Some rows at a time, for a tile that comes while one drives (air-perf/steps.mjs): the same ground.
+    let asked = 0, most = 0, step;
+    const steps = refineStreetFieldSteps(field, (x, z, y) => { asked++; return { y }; }, spacing);
+    do { step = steps.next(); most = Math.max(most, asked); asked = 0; } while (!step.done);
+    assert.deepEqual(step.value.field.heights, fine.heights);
+    assert.ok(most < 8200, `${most} of ${seen.length} nodes in one step`);
     // One node on the corner of four cells, one inside a cell.
     const at = 10 / spacing, changed = refineStreetField(field, (x, z, y, i, k) => ({ y: (i === 3 * at && k === 4 * at) || (i === 6 * at + 1 && k === 2 * at + 1) ? y + 1 : y }), spacing).changed;
     const cell = (column, row) => row * (nx - 1) + column;

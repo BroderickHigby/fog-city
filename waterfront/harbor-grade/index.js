@@ -2,8 +2,8 @@
 // vertical sea walls down to the boats, steel railings, gangway landings and the harbor lots, in one
 // cast-concrete material. See README.md for the integration and API.md in the QA folder.
 //
-//   // world.mjs prepareWorld(), right after buildWorld (before curbs, props or the harbor):
-//   gradeHarborWorld(world, roads);
+//   // world.mjs prepareWorldSteps(), right after the world is built (before curbs, props or the harbor):
+//   yield* harborGradeSteps(world, roads);
 //   // main.js, after createCurbView / createRoadside:
 //   const harborGrade = createHarborGrade(scene, { world, roads, routeCurbs });
 //   const curbs = harborGrade.wrapCurbs(await pieces(createCurbView(...))); // deck contact for tires and walkers

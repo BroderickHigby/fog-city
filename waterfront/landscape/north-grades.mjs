@@ -4,6 +4,7 @@ import { municipalGround } from '../aquatic-park/municipal-site.mjs';
 import { aquaticGrade } from '../aquatic-park/site.mjs';
 import { buildingAChannel, fuelDockInlet, lowerFortGrade } from './fort-mason/lower-grade.mjs';
 import { SLIP_TILE, openSlipTile, slipGrade } from '../embarcadero/pier-fifteen-slip.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
 
 export function northWaterfrontGrade(x, z, height) {
   height=slipGrade(x,z,height); // the water between Piers 15 and 17
@@ -12,27 +13,31 @@ export function northWaterfrontGrade(x, z, height) {
 }
 
 /** The city and physics use the exact same changes at the heightfield vertices. */
-export function gradeNorthWaterfrontTiles(tiles) {
-  return tiles.map(tile => {
-    const field = tile.ground;
-    if (tile.tileId===SLIP_TILE) return openSlipTile(tile);
-    if (field && tile.tileId==='t-9_-3'){
-      // Harbor grading owns the adjacent street and promenade contact elevations.
-      return {...tile,ground:{...field,surveyedWater:(x,z)=>pierWater(x,z)??field.surveyedWater?.(x,z)??null}};
+export const gradeNorthWaterfrontTiles = (tiles) => tiles.map(tile => runSteps(northWaterfrontTileSteps(tile)));
+/** One tile, in steps (air-perf/steps.mjs): each one that changes is a step of its own. */
+export function* northWaterfrontTileSteps(tile) {
+  const field = tile.ground;
+  if (tile.tileId===SLIP_TILE) return openSlipTile(tile);
+  if (field && tile.tileId==='t-9_-3'){
+    // Harbor grading owns the adjacent street and promenade contact elevations.
+    return {...tile,ground:{...field,surveyedWater:(x,z)=>pierWater(x,z)??field.surveyedWater?.(x,z)??null}};
+  }
+  if (!field || field.z0 > -1100 || field.z0 + field.cellSizeM * (field.nz - 1) < -1730 ||
+      field.x0 > -2392 || field.x0 + field.cellSizeM * (field.nx - 1) < -3424) return tile;
+  yield;
+  return graded(tile);
+}
+function graded(tile) {
+  const field = tile.ground, heights = field.heights.slice();
+  let water = field.water;
+  for (let j = 0; j < field.nz; j++) for (let i = 0; i < field.nx; i++) {
+    const k = j * field.nx + i;
+    const x=field.x0+i*field.cellSizeM,z=field.z0+j*field.cellSizeM;
+    heights[k] = northWaterfrontGrade(x,z,heights[k]);
+    if(water && heights[k]<0 && (Math.max(fuelDockInlet(x,z),buildingAChannel(x,z))>.65 || municipalGround(x,z,0)<-.75) && !water[k]){
+      if(water===field.water)water=water.slice();
+      water[k]=1;
     }
-    if (!field || field.z0 > -1100 || field.z0 + field.cellSizeM * (field.nz - 1) < -1730 ||
-        field.x0 > -2392 || field.x0 + field.cellSizeM * (field.nx - 1) < -3424) return tile;
-    const heights = field.heights.slice();
-    let water = field.water;
-    for (let j = 0; j < field.nz; j++) for (let i = 0; i < field.nx; i++) {
-      const k = j * field.nx + i;
-      const x=field.x0+i*field.cellSizeM,z=field.z0+j*field.cellSizeM;
-      heights[k] = northWaterfrontGrade(x,z,heights[k]);
-      if(water && heights[k]<0 && (Math.max(fuelDockInlet(x,z),buildingAChannel(x,z))>.65 || municipalGround(x,z,0)<-.75) && !water[k]){
-        if(water===field.water)water=water.slice();
-        water[k]=1;
-      }
-    }
-    return { ...tile, ground: { ...field, heights, water } };
-  });
+  }
+  return { ...tile, ground: { ...field, heights, water } };
 }

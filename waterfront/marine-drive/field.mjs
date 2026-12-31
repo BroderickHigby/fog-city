@@ -23,6 +23,7 @@
 import { heightOnField } from '../../src/sim/world.ts';
 import { MARINE_LINE, LONG_LINE, arcLengths, project, smoothstep, profileAt } from './corridor.mjs';
 import baked from './profile.json' with { type: 'json' };
+import { runSteps } from '../air-perf/steps.mjs';
 
 export const FINE_M = 2.5;
 const SUB = 4; // 10 m / 2.5 m
@@ -159,16 +160,21 @@ export function gradeAt(x, z, ground) {
  * The graded 2.5 m field for one shipped tile field, or null when the tile is not one the
  * correction reaches (the input is never changed). Also returns the 10 m cells it changed.
  */
-export function gradeField(tileId, field) {
+export function gradeField(tileId, field) { return runSteps(gradeFieldSteps(tileId, field)); }
+export function* gradeFieldSteps(tileId, field) {
   if (!TILES.includes(tileId) || !field || field.cellSizeM !== FINE_M * SUB) return null;
-  return refineStreetField(field, gradeAt);
+  return yield* refineStreetFieldSteps(field, gradeAt);
 }
 
 /**
  * Rebuild only the changed ground cells using the same lattice as drawn pavement. `grade(x, z, surveyed height, column, row)`
  * gives { y }, the height a node of the finer lattice gets.
  */
-export function refineStreetField(field, grade, spacing = FINE_M) {
+export function refineStreetField(field, grade, spacing = FINE_M) { return runSteps(refineStreetFieldSteps(field, grade, spacing)); }
+/** Nodes of the finer lattice between two pauses. */
+const NODES_A_STEP = 8000;
+/** The same, some rows at a time: the rest of the city comes while one drives (air-perf/steps.mjs). */
+export function* refineStreetFieldSteps(field, grade, spacing = FINE_M) {
   const subdivisions = field.cellSizeM / spacing;
   if (!Number.isInteger(subdivisions) || subdivisions < 1) throw new RangeError('Pavement spacing must divide the original terrain cell.');
   const nx = (field.nx - 1) * subdivisions + 1, nz = (field.nz - 1) * subdivisions + 1;
@@ -184,7 +190,8 @@ export function refineStreetField(field, grade, spacing = FINE_M) {
     cx[i] = Math.min(Math.floor(fx), field.nx - 2);
     tx[i] = fx - cx[i];
   }
-  for (let k = 0; k < nz; k++) {
+  // (a row is a function of its own: a loop inside of a function that pauses runs only half as fast)
+  const gradeRow = (k) => {
     const z = field.z0 + k * spacing, fz = (z - field.z0) / field.cellSizeM, cz = Math.min(Math.floor(fz), field.nz - 2), tz = fz - cz;
     const row = water && Math.min(field.nz - 1, Math.floor(k / subdivisions + 0.5)) * field.nx;
     for (let i = 0; i < nx; i++) {
@@ -205,6 +212,10 @@ export function refineStreetField(field, grade, spacing = FINE_M) {
         if (ci >= 0 && ck >= 0 && ci < field.nx - 1 && ck < field.nz - 1) changed.add(ck * (field.nx - 1) + ci);
       }
     }
+  };
+  for (let k = 0, nodes = 0; k < nz; k++, nodes += nx) {
+    if (nodes >= NODES_A_STEP) { nodes = 0; yield; }
+    gradeRow(k);
   }
   const out = { x0: field.x0, z0: field.z0, cellSizeM: spacing, nx, nz, heights };
   if (water) out.water = water;

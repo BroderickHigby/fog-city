@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadRaceCity } from '../race/field-table.mjs';
 import { prepareStreetDetail } from '../world.mjs';
-import { clearPolesOffRoad, createIslandCheck, createPoleCheck } from './poles-off-road.mjs';
+import { clearPolesOffRoad, createIslandCheck, createPoleCheck, poleCheckSteps } from './poles-off-road.mjs';
 
 const street = (name, points, widthM = 10) => ({ name, widthM, kind: 'residential', points });
 
@@ -16,6 +16,19 @@ test('a pole in a street or on a strip between two streets stands in the road; o
   assert.deepEqual(check(50, 5.75)?.streets.sort(), ['A', 'C']);
   assert.equal(check(5.5, 5.5), null, 'the corner of A and B is a sidewalk');
   assert.equal(check(-50, 6), null, 'beside A with nothing past it');
+});
+
+test('the streets go into the grid a thousand at a time, and the check answers as one that was made at once (issue 507)', () => {
+  // (a street tells its width each time that a piece of it is laid)
+  let laid = 0;
+  const edges = Array.from({ length: 3500 }, (_, i) => Object.defineProperty(street('S' + i, [[i * 30, 0], [i * 30, 40]]), 'widthM', { get: () => { laid++; return 10; } }));
+  const steps = poleCheckSteps({ edges }), each = [];
+  let step;
+  do { const before = laid; step = steps.next(); each.push(laid - before); } while (!step.done);
+  assert.deepEqual(each, [1000, 1000, 1000, 500]);
+  const atOnce = createPoleCheck({ edges });
+  for (let i = 0; i < 3500; i += 7) for (const x of [i * 30, i * 30 + 4, i * 30 + 15]) assert.deepEqual(step.value(x, 20), atOnce(x, 20));
+  assert.equal(step.value(3000 * 30, 20)?.why, 'street');
 });
 
 test('no signal pole, stop sign or street-name post stands in the road on Market Street (issue 733)', async () => {

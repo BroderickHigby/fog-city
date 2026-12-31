@@ -166,8 +166,9 @@ export function visitorPlan() {
   return out;
 }
 
-function visitors(root, ground) {
+function* visitorSteps(root, ground) {
   const plan = visitorPlan(), figures = new Figures(plan.length + 2);
+  yield; // (the shapes of the figures take as long as all that follows)
   figures.group.name = 'lombard:visitors';
   for (const k in figures.m) figures.m[k].mesh.castShadow = false;
   root.add(figures.group);
@@ -217,12 +218,14 @@ function visitors(root, ground) {
   return plan.length;
 }
 
-export function createProps(root, ground, { shadows = true, trigger = null } = {}) {
+/** All of it, in steps (air-perf/steps.mjs). Returns { info }. */
+export function* propsSteps(root, ground, { shadows = true, trigger = null } = {}) {
   // the model files are fetched when the block is first drawn near (trigger: a mesh of the near tier)
   let trees = { loaded: 0, failed: 0 }, lampState = { loaded: 0 };
   const load = () => { trees = place(root, ground, TREES, { shadows }); lampState = lamps(root, ground, { shadows }); };
   if (trigger) { const before = trigger.onBeforeRender; trigger.onBeforeRender = function (...args) { trigger.onBeforeRender = before; load(); before?.apply(this, args); }; } else load();
   const signCount = signs(root, ground);
-  const people = visitors(root, ground);
+  yield;
+  const people = yield* visitorSteps(root, ground);
   return { info: () => ({ trees: TREES.length, treeFiles: trees.loaded, treeFilesFailed: trees.failed, lamps: LAMP_SITES.length, lampModel: lampState.loaded, signs: signCount, visitors: people }) };
 }

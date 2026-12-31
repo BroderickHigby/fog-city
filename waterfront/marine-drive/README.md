@@ -38,7 +38,7 @@ road ribbons and the hillside trees use one graded road bench. The Golden Gate t
 | --- | --- | --- |
 | Profile | `make-profile.mjs`, `profile.json` | The 3DEP centre line, smoothed (Whittaker, λ 4000), max grade 1.5 %. Both ends meet the shipped ground. Long Ave shares Marine Dr's height for 14 m, then follows its 3DEP climb (max 9.5 %) to Lincoln Blvd. |
 | Ground | `field.mjs` | Tiles `t-14_-3`, `t-14_-4`, `t-15_-3` and `t-15_-4` go to a 2.5 m lattice. It samples the shipped surface exactly where nothing changes. The road bench is flat across: 11 m road, then a 2 m shoulder and a 7 m bluff toe on the south side. The bay side has a 3 m walk and a 6 m bank. Kept footprints and open water keep their ground. |
-| Sim | `index.mjs` `correctMarineDriveTiles` | The graded fields go to `buildWorld`, so collision, tyres and props use them. |
+| Sim | `index.mjs` `marineDriveTileSteps` | The graded fields go to `buildWorld`, so collision, tyres and props use them. |
 | Drawn tiles | `index.mjs` `correctMarineDriveCollider`, `render.js` `correctMarineDriveGltf` | The city's colliders take the same grade. Before the streamer admits a glb, the changed 10 m ground cells are redrawn on the graded lattice. Ground-level road and freeway vertices move by the grade under them, so `drapePavement` lays them on it. |
 | Trees | `make-trees.mjs`, `trees.json` | 365 crowns (177 conifer, 188 broadleaf) as street-tree records `810000000` and up. Their height follows the measured crown. |
 | Bridge | [Generator](../../assets/blender/models/golden_gate_span.py) | Twin open stiffening trusses, a braced Fort Point Arch, stepped tower portals and two rows of discrete roadway lamps. A generated elevation texture feathers the orange uplight along the tower steel. |
@@ -47,8 +47,8 @@ road ribbons and the hillside trees use one graded road bench. The Golden Gate t
 
 The exact hooks and their order are in the QA `API.md`. In short:
 
-- `waterfront/world.mjs`: `correctMarineDriveTiles(...)` runs last on the tiles that go to
-  `buildWorld`. `MARINE_DRIVE_TREES` joins the street trees.
+- `waterfront/world.mjs`: `marineDriveTileSteps` (or, all at once, `correctMarineDriveTiles`) runs
+  on the tiles that go to `buildWorld`. `MARINE_DRIVE_TREES` joins the street trees.
 - `waterfront/city.js`: `correctMarineDriveCollider(...)` runs last in the `TerrainCache`
   transform. `correctMarineDriveGltf(id, gltf.scene, terrain.map.get(id)?.ground)` runs in
   `loadTile` before it returns. `correctMarineDriveLandmark(model)` runs in the landmark

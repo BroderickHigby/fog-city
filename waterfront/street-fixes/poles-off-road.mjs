@@ -19,16 +19,23 @@ export const PAST_CURB_M = 0;
 const OPPOSITE = -0.5;
 
 /** (x, z) => { why: 'street' | 'sliver', streets: [names] } where a pole there stands in the road, or null. */
-export function createPoleCheck(roads) {
-  const grid = new Map(), reach = SLIVER_M + 1;
-  for (const e of groundStreets(roads)) for (let i = 1; i < e.points.length; i++) {
-    const [ax, az] = e.points[i - 1], [bx, bz] = e.points[i], h = e.widthM / 2, r = h + reach, s = [ax, az, bx - ax, bz - az, h, e];
-    for (let x = Math.floor((Math.min(ax, bx) - r) / CELL); x <= Math.floor((Math.max(ax, bx) + r) / CELL); x++)
-      for (let z = Math.floor((Math.min(az, bz) - r) / CELL); z <= Math.floor((Math.max(az, bz) + r) / CELL); z++) {
-        const k = x + ',' + z, list = grid.get(k);
-        if (list) list.push(s); else grid.set(k, [s]);
-      }
-  }
+export const createPoleCheck = (roads) => runSteps(poleCheckSteps(roads));
+/** Streets laid into the grid between two pauses. */
+const STEP_STREETS = 1000;
+/** The same in steps (air-perf/steps.mjs): the grid of the whole city's streets takes a twentieth of a second. */
+export function* poleCheckSteps(roads) {
+  const grid = new Map(), reach = SLIVER_M + 1, streets = groundStreets(roads);
+  const lay = (e) => {
+    for (let i = 1; i < e.points.length; i++) {
+      const [ax, az] = e.points[i - 1], [bx, bz] = e.points[i], h = e.widthM / 2, r = h + reach, s = [ax, az, bx - ax, bz - az, h, e];
+      for (let x = Math.floor((Math.min(ax, bx) - r) / CELL); x <= Math.floor((Math.max(ax, bx) + r) / CELL); x++)
+        for (let z = Math.floor((Math.min(az, bz) - r) / CELL); z <= Math.floor((Math.max(az, bz) + r) / CELL); z++) {
+          const k = x + ',' + z, list = grid.get(k);
+          if (list) list.push(s); else grid.set(k, [s]);
+        }
+    }
+  };
+  for (let i = 0; i < streets.length; i++) { if (i && i % STEP_STREETS === 0) yield; lay(streets[i]); }
   return (x, z) => {
     // per street: how far past its curb line (positive: inside), and the direction to it
     const near = new Map();
@@ -67,7 +74,7 @@ export const clearPolesOffRoad = (...args) => runSteps(clearPolesSteps(...args))
 const STEP_POLES = 1000;
 /** The same in steps (air-perf/steps.mjs): the whole city's poles take a twentieth of a second. */
 export function* clearPolesSteps({ furniture, signs }, roads, streets = null) {
-  const inRoad = createPoleCheck(roads), onIsland = createIslandCheck(), removed = [], named = streets && new Set(streets);
+  const inRoad = yield* poleCheckSteps(roads), onIsland = createIslandCheck(), removed = [], named = streets && new Set(streets);
   function* keep(list) {
     if (!list) return list;
     const stands = [];

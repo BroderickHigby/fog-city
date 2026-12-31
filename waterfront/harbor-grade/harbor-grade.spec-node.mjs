@@ -14,7 +14,7 @@ import { makeCurbs, CURB_BASE_LIFT, CURB_HEIGHT, CURB_WIDTH } from '../curbs.mjs
 import { planHarbor } from '../harbor/plan.mjs';
 import surfacesJson from '../landscape/surfaces.json' with { type: 'json' };
 import {
-  buildGradeModel, gradeHarborWorld, ungradeHarborWorld, originalGround, harborSurfaces, railingCircles, circleIndex, streetTest, entranceTest, stationAt,
+  buildGradeModel, gradeModelSteps, runsOf, kerbLines, gradeHarborWorld, harborGradeSteps, ungradeHarborWorld, originalGround, harborSurfaces, railingCircles, circleIndex, streetTest, entranceTest, stationAt,
   DECK_LIFT, LOT_LIFT, WATER_FLOOR, WALL_FOOT, BANK_BAND, RAIL, STATION_M,
 } from './grade.mjs';
 import { siteGeometry, siteChunks, lotGeometry, railingGeometry, triangulate } from './geometry.mjs';
@@ -258,6 +258,48 @@ test('the model is deterministic and independent of grading order', () => {
   ungradeHarborWorld(w);
   assert.deepEqual(probe.map(([x, z]) => meshGroundHeight(w, x, z)), orig);
   assert.notDeepEqual(graded1, orig);
+});
+
+test('a wall asks only the runs of a curb that it can reach, and its stations are corners of its deck', () => {
+  const away = (x, z, [ax, az], [bx, bz]) => {
+    const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    return Math.hypot(ax + dx * t - x, az + dz * t - z);
+  };
+  let spared = 0;
+  SITES.forEach((site, i) => {
+    const { stations, ring } = model.sites[i];
+    for (const { points } of site.land.flatMap((land) => (land.kind === 'kerb' ? kerbLines(roads, land.edges, land.side) : [land]))) {
+      const runs = runsOf({ kind: 'line', points }, site.maxWidth);
+      assert.deepEqual(runs.flatMap((run) => points.slice(run.from, run.to)), points.slice(1), 'each piece once, in its order');
+      for (const { box, from, to } of runs) for (const { x, z } of stations) {
+        if (x >= box[0] && z >= box[1] && x <= box[2] && z <= box[3]) continue;
+        spared += to - from;
+        for (let j = from; j < to; j++) if (away(x, z, points[j - 1], points[j]) <= site.maxWidth) assert.fail(`${site.id}: piece ${j} is not asked at ${x}, ${z}`);
+      }
+    }
+    // (the grading of the ground asks such a corner before the whole outline)
+    stations.forEach((s, k) => assert.deepEqual(ring[k], [s.x, s.z]));
+  });
+  assert.ok(spared > 100_000, `${spared} pieces were not asked`);
+});
+
+test('the ground is graded some rows at a time, with the same heights as in one go', () => {
+  // (the rest of the city comes while one drives: air-perf/steps.mjs)
+  let asked = 0, most = 0, all = 0;
+  const count = () => { most = Math.max(most, asked); all += asked; asked = 0; };
+  const steps = harborGradeSteps(base.world, base.roads, { model: { ...model, project: (x, z) => { asked++; return model.project(x, z); } } });
+  let step = steps.next();
+  for (; !step.done; step = steps.next()) count();
+  count();
+  const heights = (w) => w.harborGrade.undo.map(([g, k, before]) => [g.x0, g.z0, k, before, g.heights[k]]);
+  try {
+    assert.equal(step.value.changed, graded.changed);
+    assert.deepEqual(heights(base.world), heights(world));
+  } finally { ungradeHarborWorld(base.world); }
+  assert.ok(all > 900 && most < all / 3, `${most} of ${all} samples in one step`);
+  // the walls and lots too: a pause after each
+  const ground0 = (x, z) => meshGroundHeight(base.world, x, z);
+  assert.equal([...gradeModelSteps({ roads: base.roads, ground: ground0 })].length, SITES.length + LOTS.length);
 });
 
 test('createHarborGrade builds in a scene, wires contact and collision, and sinks the city bank', () => {

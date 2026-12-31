@@ -95,9 +95,19 @@ export function besideArguello(x, z, corner = false) {
 export const POST_BACK_M = 0.6, TREE_BACK_M = 0.9;
 /** Only things this near the line moved: farther ones already stood on the old sidewalk's back half or beyond. */
 const REACH_M = ARGUELLO.widthM / 2 + 2;
+/**
+ * The box round all of its blocks that holds everything stepOut can move (a corner post's foot on the line lies at most
+ * CORNER_M past an end; one metre is to spare). Every tree and post of the city is asked: some 130,000 of them, and
+ * all but a few hundred stand outside of it.
+ */
+const ROOM_M = REACH_M + CORNER_M + 1, WAY = SEGMENTS.flatMap(([a, b]) => [a, b]);
+const WEST = Math.min(...WAY.map((p) => p[0])) - ROOM_M, EAST = Math.max(...WAY.map((p) => p[0])) + ROOM_M;
+const NORTH = Math.min(...WAY.map((p) => p[1])) - ROOM_M, SOUTH = Math.max(...WAY.map((p) => p[1])) + ROOM_M;
+export const nearArguello = (x, z) => x >= WEST && x <= EAST && z >= NORTH && z <= SOUTH;
 
 /** [x, z] stepped out behind the new kerb, or null when the point is not inside it. */
 export function stepOut(x, z, back, corner = false) {
+  if (!nearArguello(x, z)) return null;
   const at = besideArguello(x, z, corner), to = ARGUELLO.widthM / 2 + back;
   if (!at || at.d >= to || at.d > REACH_M) return null;
   const r2 = (v) => Math.round(v * 100) / 100;
@@ -149,6 +159,7 @@ export function correctArguelloDetail(detail) {
  */
 export function correctArguelloTrees(rows, classes) {
   return rows.map((row) => {
+    if (!nearArguello(row[1], row[2])) return row; // (before its trunk is worked out)
     const p = stepOut(row[1], row[2], Math.max(TREE_BACK_M, streetTrunkRadius(row, classes) + 0.15));
     return p ? [row[0], p[0], p[1], ...row.slice(3)] : row;
   });

@@ -16,6 +16,7 @@ import { makePath, pathPoint } from '../../src/sim/roads.ts';
 import { meshGroundHeight, meshGroundReader, pointInPolygon, heightOnField, groundWater, setHeight, cellKey as worldCellKey } from '../../src/sim/world.ts';
 import { TILE_SIZE_M } from '../../src/geo/project.ts';
 import { CURB_HEIGHT, CURB_BASE_LIFT, CURB_WIDTH } from '../curbs.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
 import { GANGWAYS } from '../harbor/layout.mjs';
 import { SITES, LOTS } from './sites.mjs';
 import coastal from '../landscape/surfaces.json' with { type: 'json' };
@@ -69,6 +70,21 @@ function segHit(ox, oz, dx, dz, ax, az, bx, bz) {
   return s >= 0 && u >= -1e-6 && u <= 1 + 1e-6 ? s : Infinity;
 }
 
+/** A line in runs of RUN pieces, in their order, each with the box of the points that lie at most `reach` metres from it. */
+const RUN = 16;
+export function runsOf({ kind, points }, reach) {
+  const out = [], room = reach + 0.1;
+  for (let from = 1; from < points.length; from += RUN) {
+    const to = Math.min(points.length, from + RUN), box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let j = from - 1; j < to; j++) {
+      const [x, z] = points[j];
+      box[0] = Math.min(box[0], x - room); box[1] = Math.min(box[1], z - room); box[2] = Math.max(box[2], x + room); box[3] = Math.max(box[3], z + room);
+    }
+    out.push({ kind, points, from, to, box });
+  }
+  return out;
+}
+
 /** The kerb lines (curb strip's road edge) of roads.json edges on one side, as polylines. */
 export function kerbLines(roads, ids, side) {
   const byId = new Map(), wanted = new Set(ids), lines = [];
@@ -116,14 +132,16 @@ function buildSite(site, roads, ground, lots = []) {
     if (land.kind === 'kerb') for (const k of kerbLines(roads, land.edges, land.side)) limits.push({ kind: 'kerb', id: k.id, points: k.points });
     else limits.push({ kind: 'line', points: land.points });
   }
+  // (a line farther away than the deck can be wide changes nothing: each run of a line's pieces is asked only where it can be reached)
+  const runs = limits.flatMap((lim) => runsOf(lim, site.maxWidth));
   const raw = wall.map((p, i) => {
     const [tx, tz] = tan[i], nx = tz, nz = -tx;
     let best = Infinity, kind = 'max';
-    for (const lim of limits) {
-      const pts = lim.points;
-      for (let j = 1; j < pts.length; j++) {
+    for (const { kind: of, points: pts, from, to, box } of runs) {
+      if (p[0] < box[0] || p[1] < box[1] || p[0] > box[2] || p[1] > box[3]) continue;
+      for (let j = from; j < to; j++) {
         const s = segHit(p[0], p[1], nx, nz, pts[j - 1][0], pts[j - 1][1], pts[j][0], pts[j][1]);
-        if (s < best) { best = s; kind = lim.kind; }
+        if (s < best) { best = s; kind = of; }
       }
     }
     return { width: Math.min(best, site.maxWidth), kind: best <= site.maxWidth ? kind : 'max' };
@@ -221,10 +239,16 @@ function buildLot(lot, ground) {
  * The grade model. Options: roads (roads.json, corrected as loadWorld serves it), ground ((x,z) =>
  * collider ground BEFORE gradeHarborWorld; used for the land levels), sites, lots.
  */
-export function buildGradeModel({ roads, ground, sites = SITES, lots = LOTS }) {
+export function buildGradeModel(options) { return runSteps(gradeModelSteps(options)); }
+/** The same, with a pause after each lot and each wall: the rest of the city comes while one drives (air-perf/steps.mjs). */
+export function* gradeModelSteps({ roads, ground, sites = SITES, lots = LOTS }) {
   if (!roads || typeof ground !== 'function') throw TypeError('buildGradeModel needs roads and ground');
-  const L = lots.map((l) => buildLot(l, ground));
-  const S = sites.map((s) => buildSite(s, roads, ground, L));
+  const L = [], S = [];
+  for (const lot of lots) { L.push(buildLot(lot, ground)); yield; }
+  for (const site of sites) { S.push(buildSite(site, roads, ground, L)); yield; }
+  return modelOf(S, L);
+}
+function modelOf(S, L) {
   // Spatial index of wall segments (for projection) by 20 m cells, padded by the bank band.
   const segs = new Map();
   S.forEach((site, si) => {
@@ -387,17 +411,25 @@ function rectTouchesRing(x0, z0, x1, z1, ring) {
  * any curbs, props or harbor are built from the ground. Returns {model, changed, maxRaise, maxDrop}.
  */
 const SURVEY_M = 10; // the cells of the surveyed ground
-export function gradeHarborWorld(world, roads, options = {}) {
+export function gradeHarborWorld(world, roads, options) { return runSteps(harborGradeSteps(world, roads, options)); }
+/** Rows of samples that are decided between two pauses. */
+const ROWS_A_STEP = 16;
+/** The same in small steps, for the rest of the city, which comes while one drives. Nobody else may hold the world yet. */
+export function* harborGradeSteps(world, roads, options = {}) {
   const original = meshGroundReader(world); // (the heights are written after the last question)
-  const model = options.model ?? buildGradeModel({ roads, ground: original, ...options });
+  const model = options.model ?? (yield* gradeModelSteps({ roads, ground: original, ...options }));
+  yield;
   const onStreet = streetTest(roads, harborBox(model));
+  yield;
+  // (the wall station next to the sample is a corner of its deck's outline: where it lies in the box, the long way round the outline is spared)
+  const touches = (p, x, z, c) => { const s = p.site.stations[p.i]; return (s.x >= x - c && s.x <= x + c && s.z >= z - c && s.z <= z + c) || rectTouchesRing(x - c, z - c, x + c, z + c, p.site.ring); };
   const decide = (x, z, c) => {
     if (onStreet(x, z)) return null;
     const p = model.project(x, z);
     // Past a wall end only samples whose cells touch the deck move, so the road plane stays flat to
     // the end return; lawns keep their shape.
     const nearEnd = p?.atEnd && Math.hypot(x - (p.i === 1 ? p.site.stations[0].x : p.site.stations.at(-1).x), z - (p.i === 1 ? p.site.stations[0].z : p.site.stations.at(-1).z)) < p.site.stations[p.i === 1 ? 0 : p.site.stations.length - 1].width + 2 * c;
-    if (p && (!p.atEnd || nearEnd) && p.d <= p.width + 0.5 && p.d >= -BANK_BAND && rectTouchesRing(x - c, z - c, x + c, z + c, p.site.ring) && !KEEP.some((r) => pointInPolygon(x, z, r))) return Math.max(original(x, z), p.level);
+    if (p && (!p.atEnd || nearEnd) && p.d <= p.width + 0.5 && p.d >= -BANK_BAND && touches(p, x, z, c) && !KEEP.some((r) => pointInPolygon(x, z, r))) return Math.max(original(x, z), p.level);
     const lot = model.lotAt(x, z);
     if (lot) return Math.max(original(x, z), lot.level);
     return null;
@@ -424,6 +456,19 @@ export function gradeHarborWorld(world, roads, options = {}) {
   // Decide every sample first (on the ungraded ground), then write: neighbouring tiles repeat
   // their border samples, and both copies must get the same value.
   const writes = [];
+  // (a row is a function of its own: a loop inside of a function that pauses runs only half as fast)
+  const decideRow = (g, iz, ix0, ix1) => {
+    const step = g.cellSizeM, z = g.z0 + iz * step;
+    if (!seen.has(z)) seen.set(z, new Map());
+    const row = seen.get(z);
+    for (let ix = ix0; ix <= ix1; ix++) {
+      const x = g.x0 + ix * step;
+      let value = row.get(x);
+      if (value === undefined) row.set(x, value = step < SURVEY_M ? decideFine(x, z) : decide(x, z, step));
+      if (value !== null) writes.push([g, iz * g.nx + ix, value]);
+    }
+  };
+  let rows = 0;
   for (const tile of world.tiles) {
     const g = tile.ground;
     if (!g) continue;
@@ -433,18 +478,12 @@ export function gradeHarborWorld(world, roads, options = {}) {
       const ix0 = Math.max(0, Math.floor((b[0] - c - g.x0) / step)), ix1 = Math.min(g.nx - 1, Math.ceil((b[2] + c - g.x0) / step));
       const iz0 = Math.max(0, Math.floor((b[1] - c - g.z0) / step)), iz1 = Math.min(g.nz - 1, Math.ceil((b[3] + c - g.z0) / step));
       for (let iz = iz0; iz <= iz1; iz++) {
-        const z = g.z0 + iz * step;
-        if (!seen.has(z)) seen.set(z, new Map());
-        const row = seen.get(z);
-        for (let ix = ix0; ix <= ix1; ix++) {
-          const x = g.x0 + ix * step;
-          let value = row.get(x);
-          if (value === undefined) row.set(x, value = step < SURVEY_M ? decideFine(x, z) : decide(x, z, step));
-          if (value !== null) writes.push([g, iz * g.nx + ix, value]);
-        }
+        decideRow(g, iz, ix0, ix1);
+        if (++rows % ROWS_A_STEP === 0) yield;
       }
     }
   }
+  yield;
   const undo = [], copies = new Map();
   for (const [g, k, value] of writes) {
     const before = g.heights[k];
