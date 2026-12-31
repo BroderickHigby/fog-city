@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import { createShadowTurns, goesFree, installShaderGate, rankOf } from './shader-gate.js';
 import { MENU_AT_LEAST, PHOTO_AT_LEAST, PHOTO_COST_MS } from './first-draw-pace.mjs';
-import { MOST_AHEAD } from './link-queue.mjs';
+import { MOST } from './link-queue.mjs';
 import { phase } from './ready.js';
 import { askForGame, offerGame } from '../menu-starts/asked.mjs';
 
@@ -68,21 +68,26 @@ test('a drive makes one new program for a shadow a picture, and none while anoth
 /** The gate behind the photo of a first visit whose page has no list of programs. Each wall has its own: `things` in view, `small` ones too far away for
  *  anybody to miss them, `hidden` ones behind the camera, `far` ones in no picture, `cars` of the race that are hidden until they can be drawn. The chip
  *  takes `own` ms for a picture and `each` for a new program, the browser `link` ms to link one. step(): a frame of the page, with a picture where main.js draws one. */
-function behindThePhoto(t, { things = 0, small = 0, hidden = 0, far = 0, cars = 0, own, each, link = 0 }) {
-  const page = { t: 0, lots: [], drawn: 0, madeAt: 0, links: [] }, was = { ...phase }, props = new WeakMap(), used = new Set();
+// (stands: the browser links one program after the other, and a question of the page waits for all that it was given. So a real Safari does)
+function behindThePhoto(t, { things = 0, small = 0, hidden = 0, far = 0, cars = 0, own, each, link = 0, vendor, stands = false }) {
+  const page = { t: 0, lots: [], drawn: 0, madeAt: 0, links: [], stops: [] }, was = { ...phase }, props = new WeakMap(), used = new Set();
   const has = (name) => ({ classList: { contains: (it) => it === name } }), scene = new T.Scene(), eye = new T.PerspectiveCamera();
   let frame = null, freeAt = 0; // (freeAt: until then the chip has work)
   const browser = { document: { documentElement: has('loading-photo'), body: has('city-ready') }, location: { search: '' }, requestAnimationFrame: (run) => { frame = run; } };
   Object.assign(globalThis, browser); // (Node has none of them)
+  if (vendor) { const own = Object.getOwnPropertyDescriptor(globalThis, 'navigator'); Object.defineProperty(globalThis, 'navigator', { value: { vendor }, configurable: true }); t.after(() => Object.defineProperty(globalThis, 'navigator', own)); }
   t.after(() => { for (const name in browser) delete globalThis[name]; for (const name in phase) delete phase[name]; Object.assign(phase, was); });
   t.mock.method(performance, 'now', () => page.t);
   const walls = Array.from({ length: things + small }, (_, i) => box(0, i < things ? -10 - i : -1500 - i, i < things ? 'stone' : 'small', scene)), behind = Array.from({ length: hidden }, (_, i) => box(0, 200 + i, 'stone', scene));
   const gl = { SIGNALED: 1, fenceSync: () => ({ at: freeAt }), getSyncParameter: ({ at }) => (page.t >= at ? 1 : 0), deleteSync() {}, flush() {}, isContextLost: () => false, compileShader() {}, getError() { page.t = Math.max(page.t, freeAt); },
-    enable() {}, disable() {}, scissor() {}, getAttachedShaders: () => [], linkProgram(program) { program.at = page.t; page.links.push(program); } };
+    enable() {}, disable() {}, scissor() {}, getAttachedShaders: () => [], linkProgram(program) { program.at = stands ? Math.max(page.t, linkedAt()) : page.t; page.links.push(program); } };
+  const linkedAt = () => (page.links.at(-1)?.at ?? -link) + link;
+  const ask = (what) => { if (!stands || page.t >= linkedAt()) return; page.stops.push({ what, ms: linkedAt() - page.t }); page.t = linkedAt(); };
   const programFor = (material) => {
     const mine = renderer.properties.get(material); if (mine.currentProgram) return mine.currentProgram;
     const program = { needless: material.name !== 'stone' }; gl.linkProgram(program); // (the gate may keep it back)
-    renderer.info.programs.push(mine.currentProgram = { program, usedTimes: 1, isReady: () => page.t >= program.at + link, getUniforms() {}, getAttributes() {} });
+    let ready = false, read = false; // (three asks for each of them until the answer is yes, and once)
+    renderer.info.programs.push(mine.currentProgram = { program, usedTimes: 1, isReady() { if (!ready) ask('linked?'); return ready ||= page.t >= program.at + link; }, getUniforms() { if (!read) ask('uniforms'); read = true; }, getAttributes() {} });
     return mine.currentProgram;
   };
   const renderer = {
@@ -101,7 +106,7 @@ function behindThePhoto(t, { things = 0, small = 0, hidden = 0, far = 0, cars = 
   };
   Object.assign(phase, { view: { scene, camera: eye }, settling: true, readyMade: null });
   const gate = installShaderGate({ renderer });
-  if (far) { const seen = new T.Group(); seen.children.push(...walls); phase.inTurn(scene, eye, seen); } // (main.js asks for those of the first picture before others)
+  if (far) { const seen = new T.Group(); seen.children.push(...walls); if (phase.inTurn) phase.inTurn(scene, eye, seen); else renderer.compile(seen, eye, scene); } // (main.js asks for those of the first picture before others)
   renderer.compile(scene, eye);
   for (const [name, n, paint] of [['', far, 'far'], ['race-grid:', cars, 'stone'], ['race-pack:', cars, 'stone']]) {
     const others = Object.assign(new T.Group(), { name }); for (let i = 0; i < n; i++) box(0, 900 + i, paint, others);
@@ -116,6 +121,28 @@ function behindThePhoto(t, { things = 0, small = 0, hidden = 0, far = 0, cars = 
   return page;
 }
 
+test("Safari's engine has no pace, but never more than 12 unfinished programs, and what the picture misses goes first (issue 909)", (t) => {
+  const page = behindThePhoto(t, { vendor: 'Apple Computer, Inc.', things: 40, small: 30, far: 30, own: 20, each: 10, link: 200 });
+  for (let i = 0; i < 2000 && page.links.length < 100; i++) page.step();
+  const open = page.links.map((p) => page.links.filter((q) => q.at <= p.at && q.at + 200 > p.at).length);
+  assert.equal(page.links.length, 100, 'each of them comes');
+  assert.equal(Math.max(...open), MOST);
+  assert.equal(page.links.findIndex((p) => p.needless), 40);
+  for (let i = 0; i < 200 && page.drawn < 70; i++) page.step();
+  assert.equal(page.drawn, 70, 'and all that the picture shows is drawn');
+});
+
+test('there a question waits for all that was sent before it: 12 programs at most, and in between the page has as much time for its own work', (t) => {
+  const page = behindThePhoto(t, { vendor: 'Apple Computer, Inc.', things: 40, small: 60, far: 40, own: 5, each: 1, link: 95, stands: true });
+  for (let i = 0; i < 3000 && page.drawn < 100; i++) page.step();
+  assert.equal(page.drawn, 100);
+  assert.deepEqual(page.stops.filter((s) => s.what === 'uniforms'), [], 'they are read before the next ones are sent');
+  assert.ok(Math.max(...page.stops.map((s) => s.ms)) <= MOST * 95, `${page.stops.map((s) => s.ms)}`);
+  const stood = page.stops.reduce((ms, s) => ms + s.ms, 0);
+  assert.ok(stood < page.t * .55, `${stood} of ${page.t} ms`);
+  assert.ok(page.t < 100 * 95 * 1.15, `the browser always has work: ${page.t} ms for 100 programs of 95 ms`);
+});
+
 test('behind the photo a slow chip gets at least 24 new programs with a picture, in front of the start menu at least 4', (t) => {
   offerGame(); t.after(() => askForGame(AT_ONCE));
   const page = behindThePhoto(t, { things: 120, own: 300, each: 40 });
@@ -129,6 +156,18 @@ test('behind the photo a slow chip gets at least 24 new programs with a picture,
   assert.equal(page.drawn, 120);
 });
 
+test('in front of the start menu the browser never has more than 12 new programs. With the press the ones that the photo waits for go at once', (t) => {
+  offerGame(); t.after(() => askForGame(AT_ONCE));
+  const page = behindThePhoto(t, { things: 80, small: 40, far: 40, cars: 5, own: 100, each: 20, link: 300 });
+  const open = () => page.links.filter((p) => p.at + 300 > page.t).length, seen = [];
+  for (let i = 0; i < 60; i++) { page.step(); seen.push(open()); }
+  assert.equal(Math.max(...seen), MOST, `${seen}`);
+  const before = page.links.length;
+  askForGame(AT_ONCE); page.step();
+  assert.equal(page.links.filter((p) => !p.needless).length, 90, 'eighty in the picture and the ten cars');
+  assert.ok(page.links.length - before > 3 * MOST);
+});
+
 test('the photo waits until the chip has made the programs of the last picture, not only until they were sent there', (t) => {
   const page = behindThePhoto(t, { things: 20, own: 300, each: 200 });
   let sent = 0;
@@ -138,7 +177,7 @@ test('the photo waits until the chip has made the programs of the last picture, 
 });
 
 test('while somebody waits, what the photo does not need goes to the browser one at a time, when nothing else is there', async (t) => {
-  for (const [asked, most] of [[true, 1], [false, MOST_AHEAD + 10]]) await t.test(asked ? 'somebody waits' : 'in front of the start menu nobody does', (t) => {
+  for (const [asked, most] of [[true, 1], [false, MOST]]) await t.test(asked ? 'somebody waits' : 'in front of the start menu nobody does', (t) => {
     if (!asked) { offerGame(); t.after(() => askForGame(AT_ONCE)); }
     const page = behindThePhoto(t, { things: 20, small: 40, far: 40, cars: 5, own: 100, each: 20, link: 200 });
     for (let i = 0; i < 4000 && page.links.length < 110; i++) page.step();

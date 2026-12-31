@@ -6,7 +6,8 @@
 //
 // So the game keeps the row itself. A new program waits here, and MOST at a time are with the browser. The levels:
 //   0  what the photo waits for: the last picture, or its shadows, left out something that somebody would miss. It goes at
-//      once: all of it is needed, and the linkers must not run dry while the page builds the rest of the start for a second or two;
+//      once: all of it is needed, and the linkers must not run dry while the page builds the rest of the start for a second or two.
+//      (Only before the others, no more at once than those, while nobody waits yet, or in Safari's engine: `rush`, turn());
 //   1  what else that picture left out;
 //   2  what is needed soon: along the way of the first half minute, near a drive;
 //   3  everything else, in the order in which it came.
@@ -24,12 +25,18 @@ export const MOST_IN_PLAY = 4;
 const ASKS = 6;
 export const LEVELS = 4;
 
-export function createLinkQueue({ gl }) {
+/** Safari's engine, in a drive: a question that took longer than this waited for programs. Then only one goes at a time, and one more with each turn that did not wait. */
+const WAITED_MS = 30;
+
+/** read(program): asks for a linked program's uniforms and attributes. Given only where the row goes on with turn(), not with frame().
+ *  rush(): somebody waits now, and what the photo waits for goes at once. */
+export function createLinkQueue({ gl, read = null, rush = () => read === null }) {
   const compile = gl.compileShader, link = gl.linkProgram;
   const rows = Array.from({ length: LEVELS }, () => new Set()), at = new Map(); // three's programs that wait -> their level
   const shaders = new Set(); // held back
   let made = [], making = 0, on = false; // made: the browser's programs of the making() that runs, not in three's list yet
   let sent = []; // with the browser, the first one first
+  let unread = [], askAt = 0, few = 1; // (turn(): linked, but not read yet; the next question; so many go at once in a drive)
   const stats = { held: 0, sent: 0, now: 0, rows: [] }; // (now: sent because somebody used them; rows: how many wait in each level)
   const send = (program) => {
     for (const shader of gl.getAttachedShaders(program) ?? []) if (shaders.delete(shader)) compile.call(gl, shader);
@@ -75,12 +82,13 @@ export function createLinkQueue({ gl }) {
         return ready.call(p);
       };
     },
-    waits: (p) => at.has(p),
+    /** (With turn() also one that the browser has, until it is read: nobody else asks about it.) */
+    waits: (p) => at.has(p) || (read !== null && (sent.includes(p) || unread.includes(p))),
     /** Somebody needs it: the level (see above). It only moves forward. */
     want(p, level) {
       const was = at.get(p);
       if (was === undefined || level >= was) return;
-      if (level === 0) { release(p); return; }
+      if (level === 0 && rush()) { release(p); return; }
       rows[was].delete(p); rows[level].add(p); at.set(p, level);
     },
     /** Once a frame. mayAsk: the chip is idle, a question is answered at once. levels: only the first so many go now. */
@@ -89,8 +97,29 @@ export function createLinkQueue({ gl }) {
         let asks = 0;
         sent = sent.filter((p) => !gone(p) && (asks >= ASKS || (asks++, !p.isReady())));
       }
+      if (rush()) for (const p of rows[0]) release(p);
       for (const row of rows.slice(0, levels)) for (const p of row) { if (sent.length >= most) break; release(p); }
       stats.rows = rows.map((row) => row.size);
+    },
+    /**
+     * Safari's engine instead: once a frame, and between two pieces of the start. Any question of the page to the graphics process waits there for
+     * all that was sent before it, and after 15 s of such a wait the browser takes the page's graphics away. 160 programs went out in one go at the
+     * start, and on a first visit a Mac was busy with them for just that long (issue 909). So: one question for all that the browser has; what is linked is
+     * read, for `readMs` (later that waits for all that was sent since); when all of it is read the next ones go. Then the page has as long for its own work as
+     * the question took, and `restMs` at least. drive: few at once, so that no question waits long.
+     */
+    turn({ restMs, readMs = Infinity, drive = false }) {
+      const t0 = performance.now();
+      if (!unread.length) {
+        if (t0 < askAt) return;
+        sent = sent.filter((p) => !gone(p) && !(p.isReady() && unread.push(p)));
+        const asked = performance.now() - t0;
+        few = asked > WAITED_MS ? 1 : Math.min(MOST, few + 1);
+        askAt = t0 + asked + Math.max(restMs, asked);
+      }
+      const from = performance.now();
+      while (unread.length) { const p = unread.shift(); if (!gone(p)) read(p); if (performance.now() - from >= readMs) break; }
+      if (!unread.length) this.frame(false, drive ? few : MOST);
     },
     get left() { return at.size; },
     get flying() { return sent.length; },

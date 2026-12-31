@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { createLinkQueue, MOST } from './link-queue.mjs';
 
 /** A graphics context that writes down what reaches the browser, and three.js's way to make a program with it. */
-function stage() {
+function stage(how = {}) {
   const calls = [], gl = {
     compileShader(s) { calls.push(`compile ${s.name}`); }, linkProgram(p) { calls.push(`link ${p.name}`); }, getAttachedShaders: (p) => p.shaders,
   };
-  const queue = createLinkQueue({ gl }), linked = new Set();
+  const queue = createLinkQueue({ gl, ...how }), linked = new Set();
   const make = (name) => {
     const shaders = [{ name: `${name}.v` }, { name: `${name}.f` }], own = { name, shaders };
     for (const s of shaders) gl.compileShader(s);
@@ -52,6 +52,59 @@ test('what the photo waits for goes at once, however many are with the browser',
   queue.frame(true, 2);
   assert.deepEqual(links(calls), ['b', 'c'], 'the others wait until those are through');
   assert.deepEqual(queue.stats.rows, [0, 0, 0, 2]);
+});
+
+/** Safari's engine: a question stops the page until the browser has made all it was given, one after the other, `each` ms long. */
+function safari(t, { each }) {
+  const page = { t: 1000, stops: [], reads: [] }, sent = [];
+  t.mock.method(performance, 'now', () => page.t);
+  const wait = () => { const done = sent.at(-1)?.done ?? 0; if (done > page.t) { page.stops.push(done - page.t); page.t = done; } };
+  const gl = { compileShader() {}, getAttachedShaders: () => [], linkProgram(p) { p.at = page.t; p.done = Math.max(page.t, sent.at(-1)?.done ?? 0) + each; sent.push(p); } };
+  const queue = createLinkQueue({ gl, read: (p) => { wait(); page.t += 5; page.reads.push(p.name); } });
+  const make = (name) => { const program = {}; let ready = false; gl.linkProgram(program); const p = { name, program, isReady() { if (!ready) wait(); return ready ||= page.t >= program.done; } }; queue.adopt(p); return p; };
+  queue.begin();
+  const all = (n) => queue.making(() => Array.from({ length: n }, (_, i) => make(i)));
+  return { page, sent, queue, all, open: () => sent.filter((p) => p.done > page.t).length };
+}
+
+test("Safari's engine: what the photo waits for only goes before the others, 12 at once, and nobody else asks about one that is not read yet", (t) => {
+  const { page, sent, queue, all } = safari(t, { each: 95 }), list = all(20);
+  queue.want(list[19], 0); queue.want(list[15], 1); queue.want(list[17], 0);
+  assert.equal(sent.length, 0);
+  queue.turn({ restMs: 30 });
+  assert.equal(sent.length, MOST);
+  assert.deepEqual([19, 17, 15, 0, 1].map((i) => sent.indexOf(list[i].program)), [0, 1, 2, 3, 4]);
+  assert.ok(list.every(queue.waits));
+  page.t += 40; queue.turn({ restMs: 30 });
+  assert.deepEqual(page.reads.slice(0, 3), [19, 17, 15]);
+  assert.equal(page.stops.length, 1, 'one question for all, and the reading waits for nothing');
+  assert.equal(list.filter(queue.waits).length, 8, 'the eight others are with the browser now');
+  assert.equal(sent.length, 20);
+});
+
+test('there the page has as long for its own work as the last question took', (t) => {
+  const { page, sent, queue, all } = safari(t, { each: 95 });
+  all(120);
+  const from = page.t;
+  while (sent.length < 120) { page.t += 16; queue.turn({ restMs: 30 }); }
+  const stood = page.stops.reduce((ms, s) => ms + s, 0);
+  assert.ok(Math.max(...page.stops) <= MOST * 95);
+  assert.ok(stood < (page.t - from) * .55, `${stood} of ${page.t - from} ms`);
+  assert.ok(page.t - from < 108 * (95 + 5) * 1.1, `the browser hardly ever has nothing to do: ${page.t - from} ms`);
+});
+
+test('there in a drive few go at once: no question waits long, and programs that lie in the store all come soon', (t) => {
+  for (const [each, longest, all26] of [[95, 120, 4500], [3, 1, 2000]]) {
+    const { page, sent, queue, all, open } = safari(t, { each });
+    all(26);
+    const from = page.t, reads = [];
+    for (let had = 0; page.reads.length < 26 && page.t < from + 20000; had = page.reads.length) { page.t += 16; queue.turn({ restMs: 200, readMs: 3, drive: true }); reads.push(page.reads.length - had); }
+    assert.ok(Math.max(0, ...page.stops) <= longest, `${each}: ${page.stops}`);
+    assert.ok(page.t - from < all26, `${each}: ${page.t - from} ms`);
+    assert.equal(Math.max(...reads), 1, 'one is read in a frame');
+    assert.equal(open(), 0); assert.equal(sent.length, 26);
+    t.mock.restoreAll();
+  }
 });
 
 test('a frame may leave out what nobody has asked for', () => {
