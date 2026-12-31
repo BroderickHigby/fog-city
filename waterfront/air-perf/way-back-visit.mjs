@@ -3,14 +3,14 @@
 // not end by itself: the spec ends it when it has the answer.
 import { parentPort, workerData } from 'node:worker_threads';
 
-const { stored, gpu, search = '', state = null, visit, firstPage = false, touch = 0, refuses = false } = workerData; // (touch: as many fingers as an iPad. refuses: a browser that keeps nothing)
+const { stored, gpu, search = '', state = null, visit, firstPage = false, touch = 0, platform = 'MacIntel', refuses = false } = workerData; // (touch: as many fingers as an iPad. refuses: a browser that keeps nothing)
 const storage = new Map(stored), classes = new Set(), pages = {}, seen = {}, frames = [];
 let now = 0, focus = true, hidden = false, looks = firstPage; // (looks: somebody has the first page before them, and did not press yet)
 const url = new URL(`https://game.test/${search ? `?${search}&` : '?'}gpu=${encodeURIComponent(gpu)}&thrift=0&lookAround=0&shaderGate=0&texGate=0&hiddenSkip=0&sameWrites=0&shadowProxy=0`);
 const set = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
 set('window', globalThis); set('location', url); set('innerWidth', 1200); set('innerHeight', 800); set('devicePixelRatio', 2);
 set('performance', { now: () => now });
-set('navigator', { vendor: 'Apple Computer, Inc.', userAgent: 'Macintosh', platform: 'MacIntel', maxTouchPoints: touch, hardwareConcurrency: 8 });
+set('navigator', { vendor: 'Apple Computer, Inc.', userAgent: platform === 'MacIntel' ? 'Macintosh' : platform, platform, maxTouchPoints: touch, hardwareConcurrency: 8 });
 const kept = () => { if (refuses) throw new Error('refused'); return storage; };
 set('localStorage', { getItem: (k) => kept().get(k) ?? null, setItem: (k, v) => kept().set(k, String(v)), removeItem: (k) => kept().delete(k) });
 set('history', { state, replaceState(s, _, path) { this.state = s; if (path) url.href = new URL(path, url).href; } });
@@ -35,9 +35,10 @@ const canvas = new EventTarget(), fits = [];
 const renderer = {
   domElement: canvas,
   info: { get programs() { return programs; } }, getContext: () => null, extensions: { get: () => null }, shadowMap: {},
-  getPixelRatio: () => ratio, setPixelRatio(r) { ratio = r; }, setSize() {},
+  getPixelRatio: () => ratio, setPixelRatio(r) { ratio = r; }, setSize() {}, getSize: (size) => size.set(1440, 900), setDrawingBufferSize(w, h, r) { ratio = r; },
 };
-const look = { settings: lookSettings(pageQuality.level), setLevel(next) { this.settings = structuredClone(next); } };
+const look = { settings: lookSettings(pageQuality.level), setLevel(next) { this.settings = structuredClone(next); samples.add(next.msaa); } };
+const samples = new Set([look.settings.msaa]); // (of the smoothing of edges: all that this page has drawn with)
 const began = { ratio, msaa: look.settings.msaa, ao: look.settings.ao.on };
 const watch = installAirPerf({ renderer, look });
 watch.fit = () => fits.push({ ratio, dropped: watch.dropped }); // (main.js fits the picture to the window)
@@ -75,7 +76,7 @@ for (const part of visit) {
   if (part.graphicsStop === 'for good') watch.shapesLost = () => true; // (the page had let pictures go: it has to load again)
   if (part.graphicsStop) canvas.dispatchEvent(new Event('webglcontextlost'));
   if (part.triesAgain) { url.reload = () => log.push('loads again'); startLighter(); }
-  if (part.note) log.push({ note: part.note, ratio, msaa: look.settings.msaa, ao: look.settings.ao.on, steps: [...watch.steps], level: storage.get('fogcity.quality.auto') ?? null, tries: storage.get('fogcity.quality.auto.tries') ?? null });
+  if (part.note) log.push({ note: part.note, ratio, msaa: look.settings.msaa, ao: look.settings.ao.on, taps: look.settings.ao.samples, sharp: look.settings.anisotropy, steps: [...watch.steps], level: storage.get('fogcity.quality.auto') ?? null, tries: storage.get('fogcity.quality.auto.tries') ?? null });
   if (part.ends) for (const leave of pages.pagehide ?? []) leave();
 }
-parentPort.postMessage({ page, level: pageQuality.level, source: pageQuality.source, lighter: pageQuality.lighter, search: url.search, state: history.state, began, log, story, fits, stored: [...storage] });
+parentPort.postMessage({ page, level: pageQuality.level, source: pageQuality.source, lighter: pageQuality.lighter, search: url.search, state: history.state, began, samples: [...samples], log, story, fits, stored: [...storage] });
