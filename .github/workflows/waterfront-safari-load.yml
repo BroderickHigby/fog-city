@@ -1,54 +1,99 @@
 name: Waterfront Safari load
-# One measured load of the built game in real Safari on a hosted Mac: how long the start menu takes,
-# how much of that is shader compiling and main-thread work, and Safari's memory. Read-only: it
-# publishes nothing. The numbers are in the job log and the uploaded artifact.
+# A LAB ON A BRANCH, NOT FOR MAIN. Read-only: it builds commits of this repository (one with a patch, if the run brings one), runs one question on the machine that
+# the run names, and publishes nothing; the answers are in the jobs' logs. The scripts and the patch come with the run (tar or patch, gzip, base64), so that a
+# question can be changed without a commit.
+run-name: "Lab: ${{ inputs.note }}"
 on:
   workflow_dispatch:
-
-concurrency:
-  group: waterfront-safari-load-${{ github.ref }}
-  cancel-in-progress: true
+    inputs:
+      note: { description: "the question, in a few words", default: "a question" }
+      machine: { description: "windows-latest, macos-latest, macos-15 or ubuntu-latest", default: "windows-latest" }
+      machines: { description: "how many of them, as a list", default: "[1]" }
+      builds: { description: 'what to build: [{"name": "live", "commit": "...", "patched": false, "names": false}]', default: '[]' }
+      patch: { description: "a patch for the builds that say patched", default: "" }
+      kit: { description: "a tar with lab.sh and its scripts, for scripts/qa/waterfront", required: true }
 
 permissions:
   contents: read
 
 jobs:
-  safari:
-    name: Load the game in Safari (${{ matrix.mac }})
-    # (hosted Apple-silicon Macs are sometimes out of capacity: the Intel one is a second chance at a result)
+  kit:
+    name: The scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env: { KIT: "${{ inputs.kit }}", PATCH: "${{ inputs.patch }}" }
+    steps:
+      - run: |
+          mkdir kit; printf %s "$KIT" | base64 -d > kit/kit.tgz; tar -tzf kit/kit.tgz
+          printf %s "$PATCH" | base64 -d | { gunzip 2>/dev/null || true; } > kit/lab.patch; wc -c kit/lab.patch
+      - uses: actions/upload-artifact@v6
+        with: { name: kit, path: kit, retention-days: 2 }
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: kit
+    if: inputs.builds != '[]'
     strategy:
       fail-fast: false
-      matrix:
-        mac: [macos-latest]
-    runs-on: ${{ matrix.mac }}
-    timeout-minutes: 40
+      matrix: { include: "${{ fromJSON(inputs.builds) }}" }
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+        with: { ref: "${{ matrix.commit }}" }
+      - uses: actions/download-artifact@v6
+        with: { name: kit, path: "${{ runner.temp }}/kit" }
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: pnpm
+        with: { node-version: 22, cache: pnpm }
+      - if: matrix.patched
+        run: git apply --stat --apply "$RUNNER_TEMP/kit/lab.patch"
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build:waterfront "$RUNNER_TEMP/site"
-      - name: Let safaridriver drive Safari
-        run: |
-          sw_vers
-          system_profiler SPDisplaysDataType | head -20 || true
-          sudo safaridriver --enable
-      - name: Load the game in Safari
-        env:
-          SETTLE_MS: 40000
-        # (the first load also warms the machine's own shader cache, so it is repeated before the comparisons)
-        run: >
-          node scripts/qa/waterfront/safari-load.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/safari-load"
-          "quality=medium&weather=clear"
-          "quality=medium&weather=clear"
-          "quality=medium&weather=clear&readyAll=1"
-          "quality=medium&weather=clear&texFar=1"
-      - if: always()
-        uses: actions/upload-artifact@v6
+      - env: { FC_PROFILE_BUILD: "${{ matrix.names && '1' || '' }}" }
+        run: pnpm build:waterfront "$RUNNER_TEMP/site"
+      - run: node scripts/qa/waterfront/stamp-pages.mjs "$RUNNER_TEMP/site" "${{ matrix.commit }}"
+      # (Windows reserves the name aux: that one sound stays behind)
+      - run: tar -C "$RUNNER_TEMP" --exclude='aux.*' -chf "$RUNNER_TEMP/site-${{ matrix.name }}.tar" site
+      - uses: actions/upload-artifact@v6
         with:
-          name: safari-load-${{ matrix.mac }}
-          path: ${{ runner.temp }}/safari-load
-          if-no-files-found: ignore
+          name: site-${{ matrix.name }}
+          path: ${{ runner.temp }}/site-${{ matrix.name }}.tar
+          compression-level: 0
+          retention-days: 2
+
+  lab:
+    name: Lab (${{ inputs.machine }}, ${{ matrix.n }})
+    needs: [kit, build]
+    if: ${{ !cancelled() && needs.kit.result == 'success' && needs.build.result != 'failure' }}
+    strategy:
+      fail-fast: false
+      matrix: { n: "${{ fromJSON(inputs.machines) }}" }
+    runs-on: ${{ inputs.machine }}
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
+    steps:
+      - name: Let Git have a file name that Windows reserves (aux.mp3), and leave the ends of lines alone
+        if: runner.os == 'Windows'
+        run: |
+          git config --system core.protectNTFS false
+          git config --global core.protectNTFS false
+          git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            scripts/qa/waterfront
+            waterfront/load-time
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v6
+        with: { path: "${{ runner.temp }}/lab" }
+      - name: The machine, the scripts and the sites
+        run: |
+          cd "$RUNNER_TEMP/lab"; here=$(pwd); kit=$([ -f kit/kit.tgz ] && echo kit/kit.tgz || echo kit.tgz); (cd "$GITHUB_WORKSPACE/scripts/qa/waterfront" && tar -xzf "$here/$kit")
+          for tar in site-*/site-*.tar; do [ -f "$tar" ] || continue; name=$(basename "$tar" .tar); mkdir -p "../$name"; tar -C "../$name" -xf "$tar"; rm "$tar"; echo "$name: $(ls "../$name/site" | wc -l) names"; done
+          node -e "const os = require('os'); console.log(os.cpus().length, 'processors,', os.cpus()[0].model, ',', Math.round(os.totalmem() / 1e9), 'GB,', os.version())"
+      - name: ${{ inputs.note }}
+        env: { N: "${{ matrix.n }}" }
+        run: bash scripts/qa/waterfront/lab.sh
