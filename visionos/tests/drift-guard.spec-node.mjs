@@ -1229,7 +1229,7 @@ test('the work zone\'s cones still stand, are met, knocked, drawn and stood up a
   assert.ok(roadside.includes('return { id: c.key, x: pose?.x ?? c.x, z: pose?.z ?? c.z, vx: pose?.vx ?? 0, vz: pose?.vz ?? 0, tilt: pose ? tiltOf(pose) : 0, mass: weightOf(\'cone\').kg };'));
   // -- the car's tick knocks them right after its body moved (main.js `car = knocks.step(car, DT, contacts)`), draws them after the props it broke, and a new drive stands them up
   assert.ok(main.includes('street.update(DT, contacts);') && main.includes('street.reset();') && main.includes('knocks.reset();'));
-  assert.ok(core.includes('breakables.update(contacts);\n    stepCones();') && core.includes('if (!light.length && !bikeShare && !runClub && !jefferson && !kit?.knockable.size && !cones.length && !stallItems.length) return;'));
+  assert.ok(core.includes('breakables.update(contacts);\n    stepCones();') && core.includes('if (!light.length && !bikeShare && !runClub && !jefferson && !kit?.knockable.size && !cones.length && !stallItems.length && !streetWalkers) return;'));
   const reset = roadside.indexOf('function reset() {', update.at(-1));
   for (const line of ['breakables.reset();', 'c.y = meshGroundHeight(world, c.x, c.z) + 0.22 + curbs.contact(c.x, c.z);', 'drawCone(c, null);']) assert.ok(roadside.indexOf(line, reset) > reset && roadside.indexOf(line, reset) - reset < 260, line);
   assert.ok(core.includes('c.y = meshGroundHeight(world, c.x, c.z) + CONES.lift + kerbContact(c.x, c.z);') && core.includes('c.drawn = null; c.settled = true;'));
@@ -3634,7 +3634,7 @@ test('the south waterfront\'s circles are still met, and the market\'s stalls me
     'for (const it of [item, ...(item.parts ?? [])]) byKey.set(it.key, it);',
     'standMarket(context?.people?.surface);',
     'standMarket(people?.surface);',
-    '...(kit ? kit.items : []), ...stallItems, ...(jefferson ? jefferson.stands : [])]) {',
+    '...(kit ? kit.items : []), ...sets, ...stallItems, ...(jefferson ? jefferson.stands : [])]) {',
   ], 'drive-core.mjs (the stalls)');
   assert.ok(core.indexOf('if (!harness) knocks.add({ near: (point, reach) => (stalls') < core.indexOf('jefferson?.loosen(knocks);'), 'the stalls before the stands');
   assert.ok(read('visionos/tools/build-core.mjs').includes("'waterfront/promenade/ferry-stalls.js',"), 'ferry-stalls.js keeps three in the bundle');
@@ -7617,7 +7617,7 @@ test('the Marina run club on the drive is run-club.js\'s: its people, circles, l
     'runClub.update(dt,camera.position);'], 'main.js (the run club)');
   inOrder(core, ["import { createRunClub } from './run-club.mjs';", 'const runClub = harness ? null : context?.runClub !== undefined ? context.runClub : context?.roads ? null : createRunClub(ground, { knocks });',
     'const kit = ', 'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []),',
-    'for (const item of [...light, ...docked, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...stallItems, ...(jefferson ? jefferson.stands : [])]) {',
+    'for (const item of [...light, ...docked, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...sets, ...stallItems, ...(jefferson ? jefferson.stands : [])]) {',
     'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []),',
     'crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));', 'runClub?.step(car, DT);'], 'drive-core.mjs (the run club)');
   // (the things the scene draws, tools/game-run-club.mjs and export-scene.mjs exportRunClub: the truck's file and its board
@@ -7694,7 +7694,7 @@ test('Jefferson Street on the drive is jefferson.js\'s: its crab stands a car kn
     "const knocks = harness ? createKnocks() : createKnocks({ floor: (x, z) => ground(x, z) + CURB_BASE_LIFT + tyre(x, z), blocked: (x, z, r) => circleBlocked(world, x, z, r), people: knockPeople });",
     'const jefferson = harness ? null : context?.jefferson !== undefined ? context.jefferson : context?.roads ? null : slice.placeContacts ? createJefferson((x, z) => meshGroundHeight(world, x, z)) : null;',
     'knocks.add({', 'street: jefferson,', 'if (cones.length) knocks.add({', 'jefferson?.loosen(knocks);',
-    'for (const item of [...light, ...docked, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...stallItems, ...(jefferson ? jefferson.stands : [])]) {',
+    'for (const item of [...light, ...docked, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...sets, ...stallItems, ...(jefferson ? jefferson.stands : [])]) {',
   ], 'core/drive-core.mjs');
   // (the scenery pack: the LOD's near level only, each stand's triangles held under its key)
   inOrder(bake, ["export const JEFFERSON_FAR = /^Wharf west: [^/]*\\/Jefferson Street props\\/.*, far$/;", 'if (PARK_GROUND.test(o.path.split(\'/\')[0]) || JEFFERSON_FAR.test(o.path)) continue;',
@@ -8002,9 +8002,9 @@ test('the bike-share stations\' bikes and rows of docks are still the knocks\' t
     'const runClub = harness ? null : context?.runClub !== undefined ? context.runClub : context?.roads ? null : createRunClub(ground, { knocks });',
     'function knockDrawn(pose, yaw, rest = null) {', 'if (rest) {', 'const [a, b, c, d] = rest;',
     'return { at, turn: [x * d - w * a - y * c + z * b, y * d - w * b + x * c - z * a, z * d - w * c - x * b + y * a, w * d + x * a + y * b + z * c] };',
-    'if (!light.length && !bikeShare && !runClub && !jefferson && !kit?.knockable.size && !cones.length && !stallItems.length) return;',
+    'if (!light.length && !bikeShare && !runClub && !jefferson && !kit?.knockable.size && !cones.length && !stallItems.length && !streetWalkers) return;',
     'const docked = bikeShare ? bikeShare.near(car, CAR.halfLength + 3 + BIKE_ROW_M) : NO_ONE, along = new Set(docked);',
-    'for (const item of [...light, ...docked, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...stallItems, ...(jefferson ? jefferson.stands : [])]) {',
+    'for (const item of [...light, ...docked, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...sets, ...stallItems, ...(jefferson ? jefferson.stands : [])]) {',
     'if (!key || (!along.has(item) && (Math.abs(item.x - car.x) > CAR.halfLength + 3 || Math.abs(item.z - car.z) > CAR.halfLength + 3))) continue;',
     'if (along.has(item)) knockRest.set(key, bikeShare.rest(key));',
     'const { at, turn } = knockDrawn(pose, knockYaw.get(key) ?? 0, knockRest.get(key));',
@@ -8018,5 +8018,62 @@ test('the bike-share stations\' bikes and rows of docks are still the knocks\' t
     "for (const F of holdBikeShare(objects, geo)) furnished.set('bikeShare|' + F.id, F);",
     "bikeShare: of('bikeShare').map((F) => ({ ...at(F), kind: F.kind, yaw: round6(F.yaw), triangles: F.triangles })),",
     "['/waterfront/bike-share-layer.js', 'export const BIKE_SHARE_LOD1_M = 45;', 'export const BIKE_SHARE_LOD1_M = 0;'],"], 'capture-scenery.mjs');
+  assert.deepEqual(missed, [], 'lines of the game or of the port that have moved');
+});
+
+test('the café patios\' sets are still the knocks\' things as patio-layer.js offers and draws them, and the core and the pack take them so', () => {
+  const layer = read('waterfront/patio-layer.js'), main = read('waterfront/main.js');
+  const walkers = read('visionos/core/walkers.mjs'), core = read('visionos/core/drive-core.mjs'), capture = read('visionos/tools/capture-scenery.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 140)}`);
+      else from = at + 1;
+    }
+  };
+  // -- the layer: its batches' names, a group's pieces found only for the kinds that come apart, its source offering each placed
+  // set whole (a group piece by piece once found), and a struck set's instance drawn at knockedMatrix
+  const NEAR = [
+    'near(point, reach) {', 'const out = [];', 'for (const p of plan) {', 'const y = placed.get(p.key);',
+    'if (y === undefined || y === false || Math.abs(p.x - point.x) > reach + 3.5 || Math.abs(p.z - point.z) > reach + 3.5) continue;',
+  ];
+  inOrder(layer, [
+    "group.name = 'patio';", "mesh.name = 'patio-' + (far ? 'lod1-' : '') + i;",
+    "if (!knocks || !/^group-/.test(kind) || kind === 'group-parklet-umbrellas') return;",
+    'knocks?.add({', ...NEAR, 'const parts = pieces.get(p.kind);',
+    'if (!parts) out.push({ key: p.key, kind: p.kind, x: p.x, z: p.z, y, yaw: p.yaw });',
+    "else parts.forEach((piece, i) => out.push({ key: p.key + '#' + i, kind: p.kind, ...home(p, y, piece), size: piece.size, kg: piece.kg }));",
+    'const knocked = knocks?.pose(item.key);', 'rotation.setFromAxisAngle(up, item.yaw);',
+    'target.setMatrixAt(n, knocked ? knockedMatrix(knocked, knockPose) : matrix.compose(at.set(item.x, item.y, item.z), rotation, one));',
+  ], 'patio-layer.js');
+  // (main.js: the layer made after the street furniture kit, before the roadside and its cones)
+  inOrder(main, ['const streetFurniture = createStreetFurniture(scene,{knocks,',
+    "const patio = params.get('patio') === '0' ? null : createPatioLayer(scene, { knocks,",
+    'createRoadside(scene, route, world, curbs, roads, streetJson, knocks,'], 'main.js');
+  // -- the core's: the same offer over its own placing, a source after the kit's and before the cones', its sets in the flung loop
+  inOrder(walkers, ['export function createPatios(plan = [], { sidewalk, blocked, moving, changes } = {}) {', ...NEAR,
+    'out.push({ key: p.key, kind: p.kind, x: p.x, z: p.z, y, yaw: p.yaw });'], 'core/walkers.mjs');
+  const kitAt = core.indexOf('const kit = harness ? null :'), patioAt = core.indexOf('if (!harness) knocks.add({ near: (point, reach) => (streetWalkers ? streetWalkers.patios.near(point, reach) : []) });');
+  assert.ok(kitAt > 0 && patioAt > kitAt && patioAt < core.indexOf('if (cones.length) knocks.add({'), 'the patios\' source after the kit\'s, before the cones\'');
+  inOrder(core, [
+    'if (!light.length && !bikeShare && !runClub && !jefferson && !kit?.knockable.size && !cones.length && !stallItems.length && !streetWalkers) return;',
+    'const sets = streetWalkers ? streetWalkers.patios.near(car, CAR.halfLength + 3) : NO_ONE;',
+    'for (const item of [...light, ...docked, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...sets, ...stallItems, ...(jefferson ? jefferson.stands : [])]) {',
+    'knockYaw.set(key, item.knock ? -item.heading : item.yaw ?? 0);',
+  ], 'core/drive-core.mjs');
+  // -- the pack: the layer's far batches' instances, each held under the plan's key of the set it stands as
+  inOrder(capture, ["import { PATIO_PLAN } from '../../waterfront/patio-plan.mjs';",
+    'export const PATIO_MESH = /^patio\\/patio-(lod1-)?\\d+$/;',
+    "export function holdPatios(objects, { corridor = null, plan = JSON.parse(readFileSync(PATIO_PLAN, 'utf8')) } = {}) {",
+    'const p = plan.find((q) => Math.abs(q.x - m[12]) < 0.02 && Math.abs(q.z - m[14]) < 0.02);',
+    "if (/^group-/.test(p.kind) && p.kind !== 'group-parklet-umbrellas') throw new Error(",
+    "if (!F) held.set(p.key, F = { id: p.key, foot: [m[12], m[13], m[14]], furnishing: 'patio', kind: p.kind, yaw: Math.atan2(m[8], m[0]), drawn: true, slot: 0, triangles: 0 });",
+    "for (const F of holdPatios(objects, { corridor })) furnished.set('patio|' + F.id, F);",
+    "patio: of('patio').map((F) => ({ ...at(F), kind: F.kind, yaw: round6(F.yaw), triangles: F.triangles })),",
+    "['/waterfront/patio-placements.mjs', 'export const PATIO_LOD_M = 45;', 'export const PATIO_LOD_M = 0;'],"], 'capture-scenery.mjs');
   assert.deepEqual(missed, [], 'lines of the game or of the port that have moved');
 });

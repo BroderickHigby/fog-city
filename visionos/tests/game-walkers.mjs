@@ -26,9 +26,10 @@ export async function gameLayers(loaded, { stream, routeSegments, knocks = null 
 export async function gameWalkers(loaded, { stream, routeSegments }) {
   // (main.js hands the patio layer its `knocks`, which the layer asks whether a knocked thing still
   // moves, how many strikes and resets it has seen and whether a piece of it is loose; here the
-  // drive's own, as the core hands them over: `parts.moving`, `parts.changes`, `parts.knocked`)
-  let moving = () => false, changes = () => 0, knocked = () => false;
-  const knocks = { add() {}, moving: () => moving(), changes: () => changes(), knocked: (key) => knocked(key), pose: () => undefined };
+  // drive's own, as the core hands them over: `parts.moving`, `parts.changes`, `parts.knocked`; and the layer adds its source of the
+  // knockables, which the core's knocks take as `patios.near`)
+  let moving = () => false, changes = () => 0, knocked = () => false, source = null;
+  const knocks = { add(s) { source = s; }, moving: () => moving(), changes: () => changes(), knocked: (key) => knocked(key), pose: () => undefined };
   const { bikeShare, patio } = await gameLayers(loaded, { stream, routeSegments, knocks });
   return (parts) => {
     if (parts.stream !== stream) throw Error('the game\'s walkers are given the stream their layers were made with');
@@ -44,6 +45,8 @@ export async function gameWalkers(loaded, { stream, routeSegments }) {
       nearby: (point) => walkers.nearby(point),
       frame(position) { bikeShare.update(position); patio.update(position); },
       reset() { walkers.reset(); people = []; },
+      // (the patio layer's own source of the knockables: its placed sets, as the core's patios offer theirs)
+      patios: { near: (point, reach) => (source ? source.near(point, reach) : []) },
       bikeShare, patio, walkers,
     };
   };

@@ -58,9 +58,15 @@ final class FurnishingsTests: XCTestCase {
         XCTAssertEqual(Set(bikes.map(\.kind)), ["bike-dock-row", "share-bike"])
         XCTAssertTrue(bikes.allSatisfy { $0.id.hasPrefix("bike-share/") })
         XCTAssertEqual(bikes.filter { $0.kind == "bike-dock-row" }.count, 8)
+        // (and the café patios' sets the capture took, each a thing a car knocks over, since Dec 31: Hillstone's six terrace tables,
+        // the only sets the game's patio layer stands near the course)
+        let sets = street.patio ?? []
+        XCTAssertEqual(Set(sets.map(\.id)), Set((0..<6).map { "hillstone-table-\($0)" }))
+        XCTAssertTrue(sets.allSatisfy { $0.kind == "bistro-set" })
         let counted: Int = street.lamps.count + street.knockables.count + kitCount
-        let heldApart: Int = stands.count + market.count + bikes.count
-        XCTAssertEqual(street.liftable, counted + heldApart, "the bollards stand fast")
+        let heldApart: Int = stands.count + market.count
+        let heldMore: Int = bikes.count + sets.count
+        XCTAssertEqual(street.liftable, counted + heldApart + heldMore, "the bollards stand fast")
         XCTAssertGreaterThan(street.triangles, 0)
         let ids = street.lamps.map(\.id) + street.stones.map(\.id) + street.knockables.map(\.id)
         XCTAssertEqual(Set(ids).count, ids.count, "each named once")
@@ -367,6 +373,62 @@ final class FurnishingsTests: XCTestCase {
         for line in lines { if let id = line.event.id { lastOf[id] = line.event } }
         XCTAssertTrue(lastOf.values.allSatisfy { $0.rest == true }, "everything lies still at the end")
         // a new drive stands the station again, struck the same way
+        core.reset()
+        _ = core.takeEvents()
+        let again = run()
+        XCTAssertEqual(again.count, lines.count)
+        XCTAssertEqual(again.first?.tick, firstTick)
+        XCTAssertEqual(again.first?.event.x ?? 0, first.x ?? 0, accuracy: 1e-12)
+    }
+
+    /// Hillstone's terrace tables, the café patio sets the game's patio layer stands by the course (patio-layer.js's source of the
+    /// knockables): the cab driven onto the terrace knocks them over, each told where it lies as the layer draws it.
+    func testTheCabKnocksOverHillstonesTables() throws {
+        let core = try makeCore()
+        let walking = try core.populate(people: try String(contentsOf: Paths.people, encoding: .utf8))
+        XCTAssertEqual(walking, 1656)
+        let game: JSValue = try XCTUnwrap(core.bridge.objectForKeyedSubscript("core"))
+        // (8 m in from course metre 1754, heading at the fifth table: Node's own numbers, so that the two engines start from the same bits)
+        let x = -970.6067235570096, y = 3.414067034195514, z = -1178.602417096858, heading = -2.581575
+        XCTAssertEqual(game.invokeMethod("ground", withArguments: [x, z])?.toDouble() ?? 0, y, accuracy: 1e-9)
+        func run() -> [(tick: Int, event: DriveEvent)] {
+            game.invokeMethod("placeCar", withArguments: [["x": x, "y": y, "z": z, "heading": heading, "speed": 0.0]])
+            _ = core.takeEvents()
+            var lines: [(tick: Int, event: DriveEvent)] = []
+            var speed: Double = 0
+            var struck = false
+            for tick in 0..<400 {
+                // (on at the table until something goes over, then braked to a stop)
+                let throttle: Double = !struck ? 0.35 : speed > 0.3 ? -1 : 0
+                let frame = core.step(.raw(throttle: throttle, steer: 0, handbrake: 0, kickdown: false))
+                speed = frame.speed
+                for event in core.takeEvents() where event.type == "knock" {
+                    lines.append((tick, event))
+                    struck = true
+                }
+            }
+            return lines
+        }
+        let lines = run()
+        let firstTick = try XCTUnwrap(lines.first?.tick), lastTick = try XCTUnwrap(lines.last?.tick)
+        print("patios: Hillstone's table struck on tick \(firstTick), \(lines.count) lines until tick \(lastTick) (Node: 195, 219, 349)")
+        XCTAssertEqual(firstTick, 195)
+        let struck: [String] = lines.filter { $0.tick == firstTick }.compactMap { $0.event.id }
+        XCTAssertEqual(struck, ["hillstone-table-4"], "the table the cab was driven at")
+        var ids: [String] = []
+        for line in lines { if let id = line.event.id, !ids.contains(id) { ids.append(id) } }
+        XCTAssertEqual(ids, ["hillstone-table-4", "hillstone-table-5"], "and the one beside it")
+        XCTAssertTrue((200...240).contains(lines.count), "\(lines.count) lines (Node: 219)")
+        XCTAssertTrue((330...370).contains(lastTick), "the last one stops on tick \(lastTick) (Node: 349)")
+        let first = try XCTUnwrap(lines.first?.event)
+        XCTAssertEqual(first.kind, "bistro-set")
+        XCTAssertEqual(first.x ?? 0, -984.3293904236209, accuracy: 1e-6)
+        XCTAssertEqual(first.y ?? 0, 3.64, accuracy: 1e-6)
+        XCTAssertEqual(first.z ?? 0, -1156.7163544513392, accuracy: 1e-6)
+        var lastOf: [String: DriveEvent] = [:]
+        for line in lines { if let id = line.event.id { lastOf[id] = line.event } }
+        XCTAssertTrue(lastOf.values.allSatisfy { $0.rest == true }, "both lie still at the end")
+        // a new drive stands the tables again, knocked over the same way
         core.reset()
         _ = core.takeEvents()
         let again = run()

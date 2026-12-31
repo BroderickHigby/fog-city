@@ -119,9 +119,11 @@ final class SceneryTests: XCTestCase {
         let marketIDs: [String] = (street.market ?? []).map(\.id)
         // (and the bike-share stations' bikes and rows of docks, each held under its knock key)
         let bikeIDs: [String] = (street.bikeShare ?? []).map(\.id)
+        // (and the café patios' sets, each held under its knock key)
+        let patioIDs: [String] = (street.patio ?? []).map(\.id)
         var furnishingIDs: [String] = street.lamps.map(\.id)
         furnishingIDs += street.knockables.map(\.id)
-        for ids in [kitIDs, jeffersonIDs, marketIDs, bikeIDs] { furnishingIDs += ids }
+        for ids in [kitIDs, jeffersonIDs, marketIDs, bikeIDs, patioIDs] { furnishingIDs += ids }
         let furnishings = Set(furnishingIDs)
         let file = try pack(m)
         var liftable = 0, triangles = 0, holders = 0, furnished = 0, furnishedTriangles = 0

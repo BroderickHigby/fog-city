@@ -625,8 +625,8 @@ test('the captured pack draws the game\'s own trees, signals, signs, lamp posts 
   // (the street furniture kit's benches, bins and racks are held as the light furniture is, under their knock keys;
   // so are Jefferson Street's crab stands, under theirs: jefferson.spec-node.mjs has where they stand; and the Ferry Plaza market's
   // stall parts, under their knock keys: market.spec-node.mjs; and the bike-share stations' bikes and rows of docks, under theirs:
-  // bike-share.spec-node.mjs)
-  const lampAt = new Map(street.lamps.map((e) => [e.id, e])), lightAt = new Map([...street.knockables, ...(street.kit ?? []), ...(street.jefferson ?? []), ...(street.market ?? []), ...(street.bikeShare ?? [])].map((e) => [e.id, e]));
+  // bike-share.spec-node.mjs; and the café patios' sets, under theirs: patio.spec-node.mjs)
+  const lampAt = new Map(street.lamps.map((e) => [e.id, e])), lightAt = new Map([...street.knockables, ...(street.kit ?? []), ...(street.jefferson ?? []), ...(street.market ?? []), ...(street.bikeShare ?? []), ...(street.patio ?? [])].map((e) => [e.id, e]));
   const standAt = new Set((street.jefferson ?? []).map((e) => e.id)), stallAt = new Set((street.market ?? []).map((e) => e.id));
   const dockAt = new Set((street.bikeShare ?? []).filter((e) => e.kind === 'bike-dock-row').map((e) => e.id)), bikeAt = new Set((street.bikeShare ?? []).filter((e) => e.kind === 'share-bike').map((e) => e.id));
   const furnished = new Map(), furnishedKinds = {};

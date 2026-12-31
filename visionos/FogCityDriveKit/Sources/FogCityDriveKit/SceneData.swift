@@ -1544,13 +1544,17 @@ public struct SceneryManifest: Decodable {
         /// (`bike-share/<station>/<bike>` and `bike-share/<station>`: bike-share-layer.js's items, which a car scatters and
         /// shoves; the drive core places them as the game does; absent in a pack captured before Dec 31 2026).
         public var bikeShare: [Knockable]?
+        /// The café patios' sets the pack holds apart, under their knock keys (the patio plan's `key`, such as `hillstone-table-4`:
+        /// patio-layer.js's source of the knockables, each set placed on its stone offered whole; the drive core places them as the
+        /// game's layer does; absent in a pack captured before Dec 31 2026).
+        public var patio: [Knockable]?
         public var triangles: Int
         /// How many the drive core takes from this record (lamps, bollards and light things; the kit's come with the slice).
         public var count: Int { lamps.count + stones.count + knockables.count }
         /// How many of them the app can lift out of the pack's meshes.
         public var liftable: Int {
             // (one list at a time: a sum of five optional counts is past what the compiler type-checks in time)
-            let held: [[Knockable]?] = [kit, jefferson, market, bikeShare]
+            let held: [[Knockable]?] = [kit, jefferson, market, bikeShare, patio]
             var n = lamps.count + knockables.count
             for list in held { n += list?.count ?? 0 }
             return n

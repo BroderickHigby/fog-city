@@ -13,7 +13,7 @@
   "public/models": "a0cc33428954eb131362b880d863715b8c33e781",
   "public/tiles/sf": "093b7629cbcc37eb133310dd4bad5f62220d9884",
   "public/textures": "73717a641e514dca5e597b9e648f400d6c23e541",
-  "visionos/tools/capture-scenery.mjs": "d2a39acdcc4a3210b97b9134f4aac7dc3bf009b1",
+  "visionos/tools/capture-scenery.mjs": "e41452ed4a27939b18bd96ef79d8e107df9cef82",
   "visionos/tools/fcmesh.mjs": "2238efc6cfd6d17f5599712d41dcb1f1687cc4fe",
   "visionos/tools/near-trees.mjs": "1f9d56e430802180dc3b66e5112e38ebb7ddc8fb"
  },
@@ -14181,7 +14181,63 @@
     "triangles": 1322
    }
   ],
-  "triangles": 1342908
+  "patio": [
+   {
+    "id": "hillstone-table-0",
+    "x": -1005.130005,
+    "y": 3.64,
+    "z": -1151.540039,
+    "kind": "bistro-set",
+    "yaw": 0.16,
+    "triangles": 1296
+   },
+   {
+    "id": "hillstone-table-1",
+    "x": -1002.869995,
+    "y": 3.64,
+    "z": -1149.780029,
+    "kind": "bistro-set",
+    "yaw": 0.16,
+    "triangles": 1296
+   },
+   {
+    "id": "hillstone-table-2",
+    "x": -988.599976,
+    "y": 3.64,
+    "z": -1157.47998,
+    "kind": "bistro-set",
+    "yaw": 1.96,
+    "triangles": 1296
+   },
+   {
+    "id": "hillstone-table-3",
+    "x": -988.330017,
+    "y": 3.64,
+    "z": -1153.780029,
+    "kind": "bistro-set",
+    "yaw": 2.86,
+    "triangles": 1296
+   },
+   {
+    "id": "hillstone-table-4",
+    "x": -984.27002,
+    "y": 3.64,
+    "z": -1156.810059,
+    "kind": "bistro-set",
+    "yaw": -2.523185,
+    "triangles": 1296
+   },
+   {
+    "id": "hillstone-table-5",
+    "x": -983.799988,
+    "y": 3.64,
+    "z": -1153.449951,
+    "kind": "bistro-set",
+    "yaw": -1.623185,
+    "triangles": 1296
+   }
+  ],
+  "triangles": 1350684
  },
  "kerbCars": {
   "nodes": 0,

@@ -149,7 +149,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 76;
+export const CORE_VERSION = 77;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -975,6 +975,10 @@ export function createDriveCore(source, options = {}) {
   // (after the furniture layer, before the kit); a test's whole city may bring its own (context.runClub).
   const runClub = harness ? null : context?.runClub !== undefined ? context.runClub : context?.roads ? null : createRunClub(ground, { knocks });
   const kit = harness ? null : context?.kit !== undefined ? (context.kit ? createStreetKit(kitItems(context.kit), { knocks }) : null) : context?.roads ? null : slice.kit ? createStreetKit(kitItems(slice.kit), { knocks }) : null;
+  // The café patios' sets (patio-layer.js, a source of the knockables since Dec 24), the next source as main.js creates the layer
+  // (after the kit, before the roadside's cones): each set the layer has placed on its stone (core/walkers.mjs createPatios, the
+  // game's placing, framed with the street walkers), offered whole as the layer offers a single set.
+  if (!harness) knocks.add({ near: (point, reach) => (streetWalkers ? streetWalkers.patios.near(point, reach) : []) });
   // The solid pieces of the city's own places along the drive (core/place-contacts.mjs: West Bluff, the
   // inner lagoon's guardrails, the Hyde and Beach turnaround, Hyde Street Pier, the bakery court, the
   // wharf's sign, the SkyStar wheel's queue, Pier 41's plaza, Little Embarcadero), where the slice has
@@ -2190,7 +2194,7 @@ export function createDriveCore(source, options = {}) {
    * its drawn model), tick by tick until it lies still, and again if the car strikes it where it lies.
    */
   function knockLight(contacts) {
-    if (!light.length && !bikeShare && !runClub && !jefferson && !kit?.knockable.size && !cones.length && !stallItems.length) return;
+    if (!light.length && !bikeShare && !runClub && !jefferson && !kit?.knockable.size && !cones.length && !stallItems.length && !streetWalkers) return;
     // (for the tests: the car as its body step left it, which the knocks take)
     options.knockTap?.(car);
     // (main.js `car = knocks.step(car, DT, contacts)`: a heavy blow joins the car's own contacts, for the springs' jolt and the crash's sound)
@@ -2198,7 +2202,9 @@ export function createDriveCore(source, options = {}) {
     // (a thing is thrown from where it stood, within the car's length of the car; a bike-share station's row anywhere along it,
     // with the bikes still in its docks: every thing of a station near the car)
     const docked = bikeShare ? bikeShare.near(car, CAR.halfLength + 3 + BIKE_ROW_M) : NO_ONE, along = new Set(docked);
-    for (const item of [...light, ...docked, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...stallItems, ...(jefferson ? jefferson.stands : [])]) {
+    // (and a café patio's set where it stands on its stone)
+    const sets = streetWalkers ? streetWalkers.patios.near(car, CAR.halfLength + 3) : NO_ONE;
+    for (const item of [...light, ...docked, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...sets, ...stallItems, ...(jefferson ? jefferson.stands : [])]) {
       const key = item.key ?? item.knock;
       if (!key || (!along.has(item) && (Math.abs(item.x - car.x) > CAR.halfLength + 3 || Math.abs(item.z - car.z) > CAR.halfLength + 3))) continue;
       // (the turn its drawing stands at: the source's `yaw`, for the kit's things `-it.heading`; a bike-share thing's whole turn)

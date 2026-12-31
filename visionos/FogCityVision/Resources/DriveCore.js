@@ -90112,6 +90112,28 @@ var FogCityDriveCore = (function(exports) {
 			},
 			/** key -> the set's stone top, or false where its probes failed (checked ones only). */
 			placed: () => new Map(placed),
+			/**
+			* The layer's source of knockables (patio-layer.js since Dec 24, `knocks?.add({ near(point, reach) { ... } })`): each set
+			* placed on its stone within reach, whole. (The layer offers a group, a row of tables or a bar corner, piece by piece once its
+			* close-up model has loaded and its pieces are found, splitPieces; until then whole, as here. No group stands by the drive:
+			* visionos/tests/patio.spec-node.mjs.)
+			*/
+			near(point, reach) {
+				const out = [];
+				for (const p of plan) {
+					const y = placed.get(p.key);
+					if (y === void 0 || y === false || Math.abs(p.x - point.x) > reach + 3.5 || Math.abs(p.z - point.z) > reach + 3.5) continue;
+					out.push({
+						key: p.key,
+						kind: p.kind,
+						x: p.x,
+						z: p.z,
+						y,
+						yaw: p.yaw
+					});
+				}
+				return out;
+			},
 			walled: () => walled,
 			/** Circles ({x, z, reach}) over every patio that is shown or not checked yet, for the furniture plan. */
 			footprints() {
@@ -166363,7 +166385,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 76;
+	var CORE_VERSION = 77;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -167370,6 +167392,7 @@ var FogCityDriveCore = (function(exports) {
 		if (!harness) knocks.add({ near: (point, reach) => bikeShare ? bikeShare.source.near(point, reach) : [] });
 		const runClub = harness ? null : context?.runClub !== void 0 ? context.runClub : context?.roads ? null : createRunClub(ground, { knocks });
 		const kit = harness ? null : context?.kit !== void 0 ? context.kit ? createStreetKit(kitItems(context.kit), { knocks }) : null : context?.roads ? null : slice.kit ? createStreetKit(kitItems(slice.kit), { knocks }) : null;
+		if (!harness) knocks.add({ near: (point, reach) => streetWalkers ? streetWalkers.patios.near(point, reach) : [] });
 		const places = harness ? null : context?.places !== void 0 ? context.places : context?.roads ? null : slice.placeContacts ? createPlaceContacts(slice.placeContacts, {
 			ground,
 			walkway: (x, z) => routeStoneTop(x, z) ?? sides?.stoneTop(x, z) ?? ground(x, z),
@@ -168821,15 +168844,17 @@ var FogCityDriveCore = (function(exports) {
 		* its drawn model), tick by tick until it lies still, and again if the car strikes it where it lies.
 		*/
 		function knockLight(contacts) {
-			if (!light.length && !bikeShare && !runClub && !jefferson && !kit?.knockable.size && !cones.length && !stallItems.length) return;
+			if (!light.length && !bikeShare && !runClub && !jefferson && !kit?.knockable.size && !cones.length && !stallItems.length && !streetWalkers) return;
 			options.knockTap?.(car);
 			car = knocks.step(car, DT, contacts);
 			const docked = bikeShare ? bikeShare.near(car, CAR.halfLength + 3 + 9) : NO_ONE, along = new Set(docked);
+			const sets = streetWalkers ? streetWalkers.patios.near(car, CAR.halfLength + 3) : NO_ONE;
 			for (const item of [
 				...light,
 				...docked,
 				...runClub ? runClub.items : [],
 				...kit ? kit.items : [],
+				...sets,
 				...stallItems,
 				...jefferson ? jefferson.stands : []
 			]) {
@@ -170968,7 +170993,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 76,
+				coreVersion: 77,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,

@@ -169,6 +169,21 @@ export function createPatios(plan = [], { sidewalk, blocked, moving, changes } =
     },
     /** key -> the set's stone top, or false where its probes failed (checked ones only). */
     placed: () => new Map(placed),
+    /**
+     * The layer's source of knockables (patio-layer.js since Dec 24, `knocks?.add({ near(point, reach) { ... } })`): each set
+     * placed on its stone within reach, whole. (The layer offers a group, a row of tables or a bar corner, piece by piece once its
+     * close-up model has loaded and its pieces are found, splitPieces; until then whole, as here. No group stands by the drive:
+     * visionos/tests/patio.spec-node.mjs.)
+     */
+    near(point, reach) {
+      const out = [];
+      for (const p of plan) {
+        const y = placed.get(p.key);
+        if (y === undefined || y === false || Math.abs(p.x - point.x) > reach + 3.5 || Math.abs(p.z - point.z) > reach + 3.5) continue;
+        out.push({ key: p.key, kind: p.kind, x: p.x, z: p.z, y, yaw: p.yaw });
+      }
+      return out;
+    },
     walled: () => walled,
     /** Circles ({x, z, reach}) over every patio that is shown or not checked yet, for the furniture plan. */
     footprints() {

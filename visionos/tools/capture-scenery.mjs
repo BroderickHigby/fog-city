@@ -52,6 +52,7 @@ import { CRAB_STANDS, streetPoint } from '../../waterfront/wharf-west/jefferson-
 import { marketGeometry } from '../../waterfront/promenade/ferry-stalls.js';
 import { PEOPLE_FILE } from './export-people.mjs';
 import { bikeStationModels } from './game-walkers.mjs';
+import { PATIO_PLAN } from '../../waterfront/patio-plan.mjs';
 import { createDriveCore, FURNISHINGS } from '../core/drive-core.mjs';
 import { heldChallenges, TRIAL_REACH_SHARE } from '../core/playground.mjs';
 import { buildKit } from '../../waterfront/street-life/kit.mjs';
@@ -1017,6 +1018,39 @@ export function holdBikeShare(objects, geo, models = bikeStationModels()) {
   return [...held.values()];
 }
 
+/**
+ * The café patios' batches as the page draws them (patio-layer.js meshesFor: one InstancedMesh a mesh of a kind's model,
+ * `patio-<i>` close up and `patio-lod1-<i>` far, in the layer's group `patio`); FAR_MODELS has the page draw the far ones.
+ */
+export const PATIO_MESH = /^patio\/patio-(lod1-)?\d+$/;
+
+/**
+ * The café patios' sets a car knocks over (patio-layer.js's source of the knockables, since Dec 24): each set a thing to lift
+ * out, named by its knock key, the plan's `key`. Every instance of the layer's batches stands where a set of the game's plan
+ * (patio-plan.json, the layer's PLAN) does, to 2 cm: the layer's write puts it at
+ * `matrix.compose(at.set(item.x, item.y, item.z), rotation, one)`, `rotation` its yaw about +y (elements 0 and 8). A group
+ * that comes apart (patio-layer.js findPieces: a `group-` kind but the parklet's umbrellas) would have to be held piece by
+ * piece: none stands by the drive, and the capture stops if one does.
+ */
+export function holdPatios(objects, { corridor = null, plan = JSON.parse(readFileSync(PATIO_PLAN, 'utf8')) } = {}) {
+  const held = new Map();
+  for (const o of objects) {
+    if (!o.instanced || !PATIO_MESH.test(o.path)) continue;
+    if (!o.path.includes('/patio-lod1-')) throw new Error(`the page drew the patio's close-up batch ${o.path}: FAR_MODELS no longer has it draw the far ones`);
+    for (const inst of o.instances) {
+      const m = inst.m;
+      if (corridor && !corridor(m[12], m[14])) continue;
+      const p = plan.find((q) => Math.abs(q.x - m[12]) < 0.02 && Math.abs(q.z - m[14]) < 0.02);
+      if (!p) throw new Error(`the patio's ${o.path} at ${m[12].toFixed(2)}, ${m[14].toFixed(2)} stands where the game's plan has no set`);
+      if (/^group-/.test(p.kind) && p.kind !== 'group-parklet-umbrellas') throw new Error(`${p.key}: a patio group that comes apart stands in the capture; hold it piece by piece (patio-layer.js findPieces)`);
+      let F = held.get(p.key);
+      if (!F) held.set(p.key, F = { id: p.key, foot: [m[12], m[13], m[14]], furnishing: 'patio', kind: p.kind, yaw: Math.atan2(m[8], m[0]), drawn: true, slot: 0, triangles: 0 });
+      inst.prop = F;
+    }
+  }
+  return [...held.values()];
+}
+
 /** { key: [instances, triangles] }, the most triangles first. */
 const byTriangles = (map) => Object.fromEntries([...map.entries()].sort((a, b) => b[1].triangles - a[1].triangles || (a[0] < b[0] ? -1 : 1)).map(([k, c]) => [k, [c.instances, c.triangles]]));
 
@@ -1368,6 +1402,9 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
   // (the bike-share stations: a car scatters the bikes and shoves the row of docks, bike-share-layer.js's items among the knocks, and
   // the game draws each struck one where it lies; each bike and each row is a thing to lift out, named by its knock key)
   for (const F of holdBikeShare(objects, geo)) furnished.set('bikeShare|' + F.id, F);
+  // (the café patios' sets: a car knocks one over, patio-layer.js's source among the knocks, and the game draws a struck one where it
+  // lies; each is a thing to lift out, named by its knock key)
+  for (const F of holdPatios(objects, { corridor })) furnished.set('patio|' + F.id, F);
   const furnishings = [...furnished.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
   furnishings.forEach((F, i) => { if (i && furnishings[i - 1].id === F.id) throw new Error(`two furnishings named ${F.id}`); });
   // ---- The game's street life (KIT_MATERIAL): its kerb cars within reach of the road, each a
@@ -1867,6 +1904,8 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     market: of('market').map((F) => ({ ...at(F), kind: F.kind, yaw: round6(F.yaw), triangles: F.triangles })),
     // (the bike-share stations' bikes and rows of docks, named by their knock keys: the drive core has them from the game's placing and models)
     bikeShare: of('bikeShare').map((F) => ({ ...at(F), kind: F.kind, yaw: round6(F.yaw), triangles: F.triangles })),
+    // (the café patios' sets, named by their knock keys: the drive core places them as the game's layer does)
+    patio: of('patio').map((F) => ({ ...at(F), kind: F.kind, yaw: round6(F.yaw), triangles: F.triangles })),
     triangles: furnishings.reduce((n, F) => n + (F.furnishing === 'stones' ? 0 : F.triangles), 0),
   };
   // What the drive core is told of the kerbs (drive-core.mjs furnish): the game's record of each

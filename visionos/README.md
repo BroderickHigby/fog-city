@@ -1791,6 +1791,22 @@ Only rendering, head tracking, comfort and native input live in Swift.
   the row and the rest, all twelve told 833 times, each drawn as the game draws it, until they lie
   still on tick 213. The capture also took West Crissy Field's station, 880 m off the course past
   the slice's streets, where the core places none.
+- **The café patios' sets tip over** (CORE_VERSION 77). Since Dec 24 the web game's patio layer
+  hands its sets to the knocks (`patio-layer.js`): each set placed on its stone is a thing a car
+  knocks over, offered whole (a group, a row of tables or a bar corner, comes apart into its
+  pieces once its close-up model has loaded), and a struck one is drawn where its body lies. Of
+  the 15 sets the slice keeps only Hillstone's six terrace tables stand by the course (seven fail
+  the layer's probes; the two parklets are 628 m off and never placed on the drive), 34 to 50 m
+  off the line on the terrace by the Embarcadero, and the cab can drive onto it. The core's patios (`core/walkers.mjs` `createPatios`, the game's
+  placing) now offer their placed sets as the layer's source does, added after the kit's as
+  main.js adds the layer, and the struck ones are told as "knock" events. The street capture
+  holds each set the layer's far batch draws under its key (`holdPatios`: 6 sets, 7,776
+  triangles, the same 8,086,028 in all), so the app lifts a struck table out as it does a bench.
+  `patio.spec-node.mjs` holds the core's offer to the layer's own code 882 times round the
+  standing sets and the pack's sets to the plan, and drives the cab from course metre 1754 onto
+  the terrace beside the game's own knocks: two tables go over on tick 195, told as the layer
+  draws them until they lie still on tick 349. (The game's own help puts a cab left standing on
+  the terrace back on the course after a while, as it puts back any cab off its streets.)
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -2806,6 +2822,12 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     pack at that place; the cab driven at the station by Pier 27 beside the game's own knocks
     leaves the car as they leave it at the blow, and every bike and the row are told as the game
     draws them within 1e-9 until they lie still; a new drive stands the station again.
+  - the café patios' sets (`patio.spec-node.mjs`): the record's sets are the layer's plan's, only
+    sets the layer offers whole stand by the course, the core offers them as the layer's own source
+    does over the same placing, and the pack holds every standing set at its place and turn; the
+    cab driven onto Hillstone's terrace beside the game's own knocks leaves the car as they leave
+    it at the blow, and each struck table is told as the layer draws it within 1e-9 until it lies
+    still; a new drive stands the tables again.
   - the city's own places (`place-contacts.spec-node.mjs`): the game's nine places, made on the
     whole city by `tools/game-places.mjs`, give the core's lists round 40 of each place's
     circles within the drive's reach, each place alone and all nine in `main.js`'s order; West
@@ -4958,6 +4980,10 @@ The cloud cannot measure or judge these:
     should fly and slide on its own, the row of docks should slide when struck and take the bikes
     still in it along, each lying where it stops, with no bike or dock left standing in its place
     as well, and all should stand again at a new drive.
+99. **The café patios' sets** (Dec 31) have never been driven into on the headset. Drive the
+    Embarcadero to Hillstone's terrace (1800 Montgomery St, near the bike-share station by Pier 27), steer onto it and
+    into its tables: a struck table should slide and tip over and lie where it stops, with no copy
+    left standing in its place, and all six should stand again at a new drive.
 
 ## Street scenery from the running game
 
@@ -5358,9 +5384,10 @@ the rest are stepped but never drawn, heard or shoved for (all more than 92 m fr
 14 bike-share stations and 26 café patios that the slice would place otherwise are left out, all
 far off the course. The page updates the patio and bike-share layers once a drawn frame with its
 camera; here once a tick with the cab. A patio model's load, which redraws the page's layer, is not
-carried, and the patios are not knockable here; nor are any by the course in the game: the six by
-the Ferry Building, 19 to 85 m off the line, fail the layer's probes and stand nowhere, the one
-on Bay St (29 m off) too, and Hillstone's six terrace tables have no reach. The view's
+carried. Of the patios by the course the six by the Ferry Building, 19 to 85 m off the line,
+fail the layer's probes and stand nowhere, the one on Bay St (29 m off) too; Hillstone's six
+terrace tables stand, and the cab knocks them over (since Dec 31, CORE_VERSION 77). A patio group
+that comes apart would be offered whole here; none stands by the course. The view's
 pauses and gestures for them are not carried: the figures walk, idle and talk only.
 
 The dogs and pigeons: the view's list of those the pigeons step off from is all round the cab
@@ -5388,12 +5415,7 @@ show here as the meshes' own colours; the frame's light and the ribbon's glass g
 day, as in the game. The gallery's Rainbow Falls pond and its other works are far from the course.
 
 These are wired in the web game's scene code rather than in shared modules, so the slice does
-not have them yet: the café patios' tables
-and chairs (drawn, from the scenery capture, but the taxi drives through them; the six tables
-on Hillstone's terrace by the course, 35 to 49 m off its line, are never knocked in the web
-game either, as the patio layer gives them no footprint and so no reach, and the one set the
-game does knock that the capture draws is Chestnut St's restaurant row, 795 m off the course;
-hydrants are in no car's way in the web game either), Pier 39's shop door
+not have them yet (hydrants are in no car's way in the web game either): Pier 39's shop door
 leaves (40 m and more off the course), the lens pattern of the traffic's lamps and their headlamps' lenses, the
 cars of the Pier 45 court's car park, the kerb cars' lighter far form and the close-up glass and
 lamps of those drawn whole,
