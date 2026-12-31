@@ -37,6 +37,9 @@ export const REAL_THREE = Object.freeze([
   // (the Ferry Plaza market's stalls the knocks take apart: ferry-stalls.js makes its colours and the fruit's shell with three at
   // its module's load, though stallSource and ferryStallContacts, all the drive asks of it, are plain sums)
   'waterfront/promenade/ferry-stalls.js',
+  // (the bike-share stations' bikes: core/bike-share.mjs places each by three's scene graph, as bike-share-layer.js's root, the
+  // model's nodes and localToWorld place them)
+  'visionos/core/bike-share.mjs',
 ]);
 const ASSET_URL = /new URL\(\s*(['"])([^'"`]+)\1\s*,\s*import\.meta\.url\s*\)/g;
 export const REAL_THREE_NAMES = Object.freeze(['three', 'three/addons/utils/SkeletonUtils.js']);

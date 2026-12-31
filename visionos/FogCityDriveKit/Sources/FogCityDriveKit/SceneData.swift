@@ -1540,11 +1540,21 @@ public struct SceneryManifest: Decodable {
         /// promenade/ferry-stalls.js stallSource: each stall's canopy, table, trays and crates, which a car takes apart;
         /// the drive core has them over the people record; absent in a pack captured before Dec 31 2026).
         public var market: [Knockable]?
+        /// The bike-share stations' bikes and rows of docks the pack holds apart, under their knock keys
+        /// (`bike-share/<station>/<bike>` and `bike-share/<station>`: bike-share-layer.js's items, which a car scatters and
+        /// shoves; the drive core places them as the game does; absent in a pack captured before Dec 31 2026).
+        public var bikeShare: [Knockable]?
         public var triangles: Int
         /// How many the drive core takes from this record (lamps, bollards and light things; the kit's come with the slice).
         public var count: Int { lamps.count + stones.count + knockables.count }
         /// How many of them the app can lift out of the pack's meshes.
-        public var liftable: Int { lamps.count + knockables.count + (kit?.count ?? 0) + (jefferson?.count ?? 0) + (market?.count ?? 0) }
+        public var liftable: Int {
+            // (one list at a time: a sum of five optional counts is past what the compiler type-checks in time)
+            let held: [[Knockable]?] = [kit, jefferson, market, bikeShare]
+            var n = lamps.count + knockables.count
+            for list in held { n += list?.count ?? 0 }
+            return n
+        }
     }
     public var furnishings: Furnishings?
 

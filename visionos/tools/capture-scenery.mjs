@@ -41,6 +41,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import * as T from 'three';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { computeTangents, encodePNG, writeFCMesh } from './fcmesh.mjs';
 import { GROVE_LEVELS, NEAR_TREE_LEVELS, groveFillPlace, groveHeight, groveRule, groveTreePrototype, groveVariant, matrixOf, nearTreeRule, nearestColour, paletteOf, pickGroveTrees, pickNearTrees, placeOf, treePrototype } from './near-trees.mjs';
@@ -50,6 +51,7 @@ import { weightOf } from '../../waterfront/knockables/weights.mjs';
 import { CRAB_STANDS, streetPoint } from '../../waterfront/wharf-west/jefferson-site.mjs';
 import { marketGeometry } from '../../waterfront/promenade/ferry-stalls.js';
 import { PEOPLE_FILE } from './export-people.mjs';
+import { bikeStationModels } from './game-walkers.mjs';
 import { createDriveCore, FURNISHINGS } from '../core/drive-core.mjs';
 import { heldChallenges, TRIAL_REACH_SHARE } from '../core/playground.mjs';
 import { buildKit } from '../../waterfront/street-life/kit.mjs';
@@ -951,6 +953,70 @@ export function holdMarketParts(objects, geo, core) {
   return [...parts.values()].map(({ F }) => F);
 }
 
+/**
+ * A bike-share station's far model as the page draws it (bike-share-layer.js: the station's `root`, `bike-share-<id>`, holding
+ * the clone of `<file>_lod1.glb`'s scene; its dock row and its bikes, each a group of one mesh for each of its materials).
+ */
+export const BIKE_SHARE_MESH = /^bike-share\/bike-share-(.+)\/Scene\/(bike-station-\d+)\/\2_(base|bikes)_lod1\/\2_\3_lod1_\d+$/;
+/** How far along its row a far bike's corner may stand from the close-up model's bike it is taken for. */
+export const BIKE_SPLIT_M = 0.45;
+
+/**
+ * The bike-share stations a car scatters (bike-share-layer.js, since Dec 24): each bike a thing of the knocks of its own, keyed
+ * `bike-share/<station>/<bike>`, and the row of docks one, `bike-share/<station>`. The page draws the far models (FAR_MODELS),
+ * the dock row in one mesh and every bike in another: the row's triangles are the row's, and each bike's triangle is the bike's of
+ * the close-up model (tools/game-walkers.mjs bikeStationModels: as the layer finds them) that stands nearest it along the row,
+ * every corner within BIKE_SPLIT_M of it. Places as the layer's items have them: the row's the station's own (its root's
+ * place), a bike's where `localToWorld` puts its close-up node, through the far model's own frame (the far files' nodes carry
+ * no turn: checked), which is the station's root. `yaw` the station's, the turn about +y of the root's (three's 'YZX'
+ * rotation (0, yaw, tilt): its matrix's third column is (sin yaw, 0, cos yaw)).
+ */
+export function holdBikeShare(objects, geo, models = bikeStationModels()) {
+  const held = new Map(), far = new Map();
+  const farFrame = (file) => {
+    if (!far.has(file)) {
+      const b = readFileSync(new URL(`../../public/models/bike-share/${file}_lod1.glb`, import.meta.url));
+      const doc = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8'));
+      const turned = doc.nodes.filter((n) => n.matrix || n.translation || n.rotation || n.scale).map((n) => n.name);
+      if (turned.length) throw new Error(`${file}_lod1.glb: ${turned.join(', ')} carry a place or turn of their own, which the bike-share holding takes for none`);
+      far.set(file, true);
+    }
+  };
+  for (const o of objects) {
+    const hit = !o.instanced && BIKE_SHARE_MESH.exec(o.path);
+    if (!hit) continue;
+    const [, id, file, part] = hit;
+    const nodes = models[file];
+    if (!nodes) throw new Error(`no close-up model's nodes for ${file} (${o.path})`);
+    farFrame(file);
+    const m = o.instances[0].m, yaw = Math.atan2(m[8], m[10]);
+    const thing = (key, kind, foot) => {
+      let F = held.get(key);
+      if (!F) held.set(key, F = { id: key, foot, furnishing: 'bikeShare', kind, yaw, drawn: true, slot: 0, triangles: 0, once: true });
+      else if (F.foot.some((v, k) => Math.abs(v - foot[k]) > 1e-9)) throw new Error(`${key} stands at two places in the page`);
+      return F;
+    };
+    const g = geo(o.geometry), p = g.position, ix = g.index;
+    o.triangleProps = new Array(Math.floor(ix.length / 3)).fill(null);
+    if (part === 'base') { o.triangleProps.fill(thing('bike-share/' + id, 'bike-dock-row', [m[12], m[13], m[14]])); continue; }
+    // (each bike's place in the model's frame, through the nodes above it, and its place in the world: `bike.parent.localToWorld`)
+    const bikes = nodes.map((n, i) => ({ n, i })).filter(({ n }) => /^bike_\d+$/.test(n.name)).map(({ n, i }) => {
+      const chain = new T.Matrix4();
+      for (let j = nodes[i].parent; j >= 0; j = nodes[j].parent) chain.premultiply(new T.Matrix4().compose(new T.Vector3(...nodes[j].t), new T.Quaternion(...nodes[j].r), new T.Vector3(...nodes[j].s)));
+      const local = new T.Vector3(...n.t).applyMatrix4(chain), world = local.clone().applyMatrix4(new T.Matrix4().fromArray(m));
+      return { local, F: thing(`bike-share/${id}/${n.name}`, 'share-bike', [world.x, world.y, world.z]) };
+    });
+    for (let t = 0; t + 2 < ix.length; t += 3) {
+      const cx = (p[ix[t] * 3] + p[ix[t + 1] * 3] + p[ix[t + 2] * 3]) / 3;
+      let best = null;
+      for (const b of bikes) if (!best || Math.abs(b.local.x - cx) < Math.abs(best.local.x - cx)) best = b;
+      for (let v = 0; v < 3; v++) if (Math.abs(p[ix[t + v] * 3] - best.local.x) > BIKE_SPLIT_M) throw new Error(`${o.path}: a triangle stands ${Math.abs(p[ix[t + v] * 3] - best.local.x).toFixed(3)} m along the row from ${best.F.id}, its nearest bike`);
+      o.triangleProps[t / 3] = best.F;
+    }
+  }
+  return [...held.values()];
+}
+
 /** { key: [instances, triangles] }, the most triangles first. */
 const byTriangles = (map) => Object.fromEntries([...map.entries()].sort((a, b) => b[1].triangles - a[1].triangles || (a[0] < b[0] ? -1 : 1)).map(([k, c]) => [k, [c.instances, c.triangles]]));
 
@@ -1299,6 +1365,9 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
   // struck part where it lies, its corners out of the market's mesh; each part is a thing to lift out, named by its knock key.
   // `market`: a drive core over the people record, whose stalls are the knocks' items)
   for (const F of holdMarketParts(objects, geo, market)) furnished.set('market|' + F.id, F);
+  // (the bike-share stations: a car scatters the bikes and shoves the row of docks, bike-share-layer.js's items among the knocks, and
+  // the game draws each struck one where it lies; each bike and each row is a thing to lift out, named by its knock key)
+  for (const F of holdBikeShare(objects, geo)) furnished.set('bikeShare|' + F.id, F);
   const furnishings = [...furnished.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
   furnishings.forEach((F, i) => { if (i && furnishings[i - 1].id === F.id) throw new Error(`two furnishings named ${F.id}`); });
   // ---- The game's street life (KIT_MATERIAL): its kerb cars within reach of the road, each a
@@ -1495,7 +1564,9 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
             }
             ck = chunkOf(at[0], at[1]);
           }
-          if (!o.instanced && !T && !P) {
+          // (and a held thing's own triangle that its mesh repeats, where the thing asks it, `once`: the bike-share stations' far model
+          // has 592 of its triangles twice, corner for corner, which their merged mesh took once before the bikes were held apart)
+          if (!o.instanced && (!T || T.once) && !P) {
             const p = g.position;
             let key = kind;
             for (const v of [g.index[t] * 3, g.index[t + 1] * 3, g.index[t + 2] * 3]) {
@@ -1794,6 +1865,8 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     jefferson: of('jefferson').map((F) => ({ ...at(F), kind: F.kind, yaw: round6(F.yaw), triangles: F.triangles })),
     // (the Ferry Plaza market's stall parts, named by their knock keys: the drive core has them from the game's stallSource)
     market: of('market').map((F) => ({ ...at(F), kind: F.kind, yaw: round6(F.yaw), triangles: F.triangles })),
+    // (the bike-share stations' bikes and rows of docks, named by their knock keys: the drive core has them from the game's placing and models)
+    bikeShare: of('bikeShare').map((F) => ({ ...at(F), kind: F.kind, yaw: round6(F.yaw), triangles: F.triangles })),
     triangles: furnishings.reduce((n, F) => n + (F.furnishing === 'stones' ? 0 : F.triangles), 0),
   };
   // What the drive core is told of the kerbs (drive-core.mjs furnish): the game's record of each

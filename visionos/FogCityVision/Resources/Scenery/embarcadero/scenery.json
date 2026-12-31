@@ -13,7 +13,7 @@
   "public/models": "a0cc33428954eb131362b880d863715b8c33e781",
   "public/tiles/sf": "093b7629cbcc37eb133310dd4bad5f62220d9884",
   "public/textures": "73717a641e514dca5e597b9e648f400d6c23e541",
-  "visionos/tools/capture-scenery.mjs": "300e517c63f9a32678445f5c2739e767672e76f8",
+  "visionos/tools/capture-scenery.mjs": "d2a39acdcc4a3210b97b9134f4aac7dc3bf009b1",
   "visionos/tools/fcmesh.mjs": "2238efc6cfd6d17f5599712d41dcb1f1687cc4fe",
   "visionos/tools/near-trees.mjs": "1f9d56e430802180dc3b66e5112e38ebb7ddc8fb"
  },
@@ -13315,7 +13315,873 @@
     "triangles": 300
    }
   ],
-  "triangles": 1192638
+  "bikeShare": [
+   {
+    "id": "bike-share/1835733187981824398",
+    "x": -1755.956928,
+    "y": 5.030997,
+    "z": -1097.211483,
+    "kind": "bike-dock-row",
+    "yaw": 1.718798,
+    "triangles": 4766
+   },
+   {
+    "id": "bike-share/1835733187981824398/bike_00",
+    "x": -1755.140712,
+    "y": 5.090776,
+    "z": -1092.075985,
+    "kind": "share-bike",
+    "yaw": 1.718798,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/1835733187981824398/bike_01",
+    "x": -1755.258679,
+    "y": 5.085426,
+    "z": -1092.867221,
+    "kind": "share-bike",
+    "yaw": 1.718798,
+    "triangles": 1318
+   },
+   {
+    "id": "bike-share/1835733187981824398/bike_02",
+    "x": -1755.376646,
+    "y": 5.080075,
+    "z": -1093.658458,
+    "kind": "share-bike",
+    "yaw": 1.718798,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/1835733187981824398/bike_03",
+    "x": -1755.612581,
+    "y": 5.069373,
+    "z": -1095.240931,
+    "kind": "share-bike",
+    "yaw": 1.718798,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/1835733187981824398/bike_04",
+    "x": -1755.848515,
+    "y": 5.058672,
+    "z": -1096.823404,
+    "kind": "share-bike",
+    "yaw": 1.718798,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/1835733187981824398/bike_05",
+    "x": -1755.966483,
+    "y": 5.053321,
+    "z": -1097.61464,
+    "kind": "share-bike",
+    "yaw": 1.718798,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/1835733187981824398/bike_06",
+    "x": -1756.08445,
+    "y": 5.04797,
+    "z": -1098.405877,
+    "kind": "share-bike",
+    "yaw": 1.718798,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/1835733187981824398/bike_07",
+    "x": -1756.320384,
+    "y": 5.037269,
+    "z": -1099.988349,
+    "kind": "share-bike",
+    "yaw": 1.718798,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/1835733187981824398/bike_08",
+    "x": -1756.438352,
+    "y": 5.031918,
+    "z": -1100.779586,
+    "kind": "share-bike",
+    "yaw": 1.718798,
+    "triangles": 1318
+   },
+   {
+    "id": "bike-share/1835733187981824398/bike_09",
+    "x": -1756.688114,
+    "y": 5.020742,
+    "z": -1102.431705,
+    "kind": "share-bike",
+    "yaw": 1.718798,
+    "triangles": 1254
+   },
+   {
+    "id": "bike-share/1835733187981824398/bike_10",
+    "x": -1756.792253,
+    "y": 5.015866,
+    "z": -1103.153295,
+    "kind": "share-bike",
+    "yaw": 1.718798,
+    "triangles": 1322
+   },
+   {
+    "id": "bike-share/1933963926881769696",
+    "x": -6515.510907,
+    "y": 4.098749,
+    "z": -926.367369,
+    "kind": "bike-dock-row",
+    "yaw": 2.240913,
+    "triangles": 4766
+   },
+   {
+    "id": "bike-share/1933963926881769696/bike_00",
+    "x": -6512.242118,
+    "y": 4.12397,
+    "z": -922.322928,
+    "kind": "share-bike",
+    "yaw": 2.240913,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/1933963926881769696/bike_01",
+    "x": -6512.738979,
+    "y": 4.123936,
+    "z": -922.949927,
+    "kind": "share-bike",
+    "yaw": 2.240913,
+    "triangles": 1318
+   },
+   {
+    "id": "bike-share/1933963926881769696/bike_02",
+    "x": -6513.235841,
+    "y": 4.123902,
+    "z": -923.576927,
+    "kind": "share-bike",
+    "yaw": 2.240913,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/1933963926881769696/bike_03",
+    "x": -6514.229565,
+    "y": 4.123834,
+    "z": -924.830925,
+    "kind": "share-bike",
+    "yaw": 2.240913,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/1933963926881769696/bike_04",
+    "x": -6515.223289,
+    "y": 4.123766,
+    "z": -926.084924,
+    "kind": "share-bike",
+    "yaw": 2.240913,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/1933963926881769696/bike_05",
+    "x": -6515.720151,
+    "y": 4.123732,
+    "z": -926.711923,
+    "kind": "share-bike",
+    "yaw": 2.240913,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/1933963926881769696/bike_06",
+    "x": -6516.217013,
+    "y": 4.123699,
+    "z": -927.338923,
+    "kind": "share-bike",
+    "yaw": 2.240913,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/1933963926881769696/bike_07",
+    "x": -6517.210737,
+    "y": 4.123631,
+    "z": -928.592922,
+    "kind": "share-bike",
+    "yaw": 2.240913,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/1933963926881769696/bike_08",
+    "x": -6517.707599,
+    "y": 4.123597,
+    "z": -929.219921,
+    "kind": "share-bike",
+    "yaw": 2.240913,
+    "triangles": 1318
+   },
+   {
+    "id": "bike-share/1933963926881769696/bike_09",
+    "x": -6518.748043,
+    "y": 4.123526,
+    "z": -930.527392,
+    "kind": "share-bike",
+    "yaw": 2.240913,
+    "triangles": 1254
+   },
+   {
+    "id": "bike-share/1933963926881769696/bike_10",
+    "x": -6519.198184,
+    "y": 4.123495,
+    "z": -931.100919,
+    "kind": "share-bike",
+    "yaw": 2.240913,
+    "triangles": 1322
+   },
+   {
+    "id": "bike-share/2d63ccd8-6a9a-49de-9404-2ebb9ac3bf59",
+    "x": -1570.361888,
+    "y": 4.387905,
+    "z": -1264.976638,
+    "kind": "bike-dock-row",
+    "yaw": 0.155793,
+    "triangles": 4766
+   },
+   {
+    "id": "bike-share/2d63ccd8-6a9a-49de-9404-2ebb9ac3bf59/bike_00",
+    "x": -1575.491164,
+    "y": 4.410083,
+    "z": -1264.120391,
+    "kind": "share-bike",
+    "yaw": 0.155793,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/2d63ccd8-6a9a-49de-9404-2ebb9ac3bf59/bike_01",
+    "x": -1574.700853,
+    "y": 4.410517,
+    "z": -1264.244521,
+    "kind": "share-bike",
+    "yaw": 0.155793,
+    "triangles": 1318
+   },
+   {
+    "id": "bike-share/2d63ccd8-6a9a-49de-9404-2ebb9ac3bf59/bike_02",
+    "x": -1573.910542,
+    "y": 4.410951,
+    "z": -1264.368652,
+    "kind": "share-bike",
+    "yaw": 0.155793,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/2d63ccd8-6a9a-49de-9404-2ebb9ac3bf59/bike_03",
+    "x": -1572.329921,
+    "y": 4.411819,
+    "z": -1264.616914,
+    "kind": "share-bike",
+    "yaw": 0.155793,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/2d63ccd8-6a9a-49de-9404-2ebb9ac3bf59/bike_04",
+    "x": -1570.749299,
+    "y": 4.412688,
+    "z": -1264.865176,
+    "kind": "share-bike",
+    "yaw": 0.155793,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/2d63ccd8-6a9a-49de-9404-2ebb9ac3bf59/bike_05",
+    "x": -1569.958988,
+    "y": 4.413122,
+    "z": -1264.989307,
+    "kind": "share-bike",
+    "yaw": 0.155793,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/2d63ccd8-6a9a-49de-9404-2ebb9ac3bf59/bike_06",
+    "x": -1569.168677,
+    "y": 4.413556,
+    "z": -1265.113438,
+    "kind": "share-bike",
+    "yaw": 0.155793,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/2d63ccd8-6a9a-49de-9404-2ebb9ac3bf59/bike_07",
+    "x": -1567.588055,
+    "y": 4.414424,
+    "z": -1265.361699,
+    "kind": "share-bike",
+    "yaw": 0.155793,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/2d63ccd8-6a9a-49de-9404-2ebb9ac3bf59/bike_08",
+    "x": -1566.797744,
+    "y": 4.414858,
+    "z": -1265.48583,
+    "kind": "share-bike",
+    "yaw": 0.155793,
+    "triangles": 1318
+   },
+   {
+    "id": "bike-share/2d63ccd8-6a9a-49de-9404-2ebb9ac3bf59/bike_09",
+    "x": -1565.147584,
+    "y": 4.415765,
+    "z": -1265.748463,
+    "kind": "share-bike",
+    "yaw": 0.155793,
+    "triangles": 1254
+   },
+   {
+    "id": "bike-share/2d63ccd8-6a9a-49de-9404-2ebb9ac3bf59/bike_10",
+    "x": -1564.426811,
+    "y": 4.416161,
+    "z": -1265.858223,
+    "kind": "share-bike",
+    "yaw": 0.155793,
+    "triangles": 1322
+   },
+   {
+    "id": "bike-share/35e3bf9b-4c65-4f2b-9d46-32afe9fe82d9",
+    "x": -5407.413707,
+    "y": 3.399484,
+    "z": -948.721592,
+    "kind": "bike-dock-row",
+    "yaw": -2.982865,
+    "triangles": 4766
+   },
+   {
+    "id": "bike-share/35e3bf9b-4c65-4f2b-9d46-32afe9fe82d9/bike_00",
+    "x": -5402.28694,
+    "y": 3.414378,
+    "z": -949.59289,
+    "kind": "share-bike",
+    "yaw": -2.982865,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/35e3bf9b-4c65-4f2b-9d46-32afe9fe82d9/bike_01",
+    "x": -5403.076882,
+    "y": 3.415933,
+    "z": -949.466441,
+    "kind": "share-bike",
+    "yaw": -2.982865,
+    "triangles": 1318
+   },
+   {
+    "id": "bike-share/35e3bf9b-4c65-4f2b-9d46-32afe9fe82d9/bike_02",
+    "x": -5403.866824,
+    "y": 3.417488,
+    "z": -949.339992,
+    "kind": "share-bike",
+    "yaw": -2.982865,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/35e3bf9b-4c65-4f2b-9d46-32afe9fe82d9/bike_03",
+    "x": -5405.446707,
+    "y": 3.420597,
+    "z": -949.087094,
+    "kind": "share-bike",
+    "yaw": -2.982865,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/35e3bf9b-4c65-4f2b-9d46-32afe9fe82d9/bike_04",
+    "x": -5407.026591,
+    "y": 3.423707,
+    "z": -948.834196,
+    "kind": "share-bike",
+    "yaw": -2.982865,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/35e3bf9b-4c65-4f2b-9d46-32afe9fe82d9/bike_05",
+    "x": -5407.816533,
+    "y": 3.425262,
+    "z": -948.707747,
+    "kind": "share-bike",
+    "yaw": -2.982865,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/35e3bf9b-4c65-4f2b-9d46-32afe9fe82d9/bike_06",
+    "x": -5408.606475,
+    "y": 3.426816,
+    "z": -948.581298,
+    "kind": "share-bike",
+    "yaw": -2.982865,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/35e3bf9b-4c65-4f2b-9d46-32afe9fe82d9/bike_07",
+    "x": -5410.186359,
+    "y": 3.429926,
+    "z": -948.3284,
+    "kind": "share-bike",
+    "yaw": -2.982865,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/35e3bf9b-4c65-4f2b-9d46-32afe9fe82d9/bike_08",
+    "x": -5410.976301,
+    "y": 3.431481,
+    "z": -948.201951,
+    "kind": "share-bike",
+    "yaw": -2.982865,
+    "triangles": 1318
+   },
+   {
+    "id": "bike-share/35e3bf9b-4c65-4f2b-9d46-32afe9fe82d9/bike_09",
+    "x": -5412.62568,
+    "y": 3.434728,
+    "z": -947.934478,
+    "kind": "share-bike",
+    "yaw": -2.982865,
+    "triangles": 1254
+   },
+   {
+    "id": "bike-share/35e3bf9b-4c65-4f2b-9d46-32afe9fe82d9/bike_10",
+    "x": -5413.346127,
+    "y": 3.436145,
+    "z": -947.822604,
+    "kind": "share-bike",
+    "yaw": -2.982865,
+    "triangles": 1322
+   },
+   {
+    "id": "bike-share/48ce0031-e9e2-4336-a60c-d9fd6d6403a2",
+    "x": -2591.626376,
+    "y": 19.697069,
+    "z": -1100.722447,
+    "kind": "bike-dock-row",
+    "yaw": 0.158943,
+    "triangles": 4766
+   },
+   {
+    "id": "bike-share/48ce0031-e9e2-4336-a60c-d9fd6d6403a2/bike_00",
+    "x": -2596.752648,
+    "y": 19.638276,
+    "z": -1099.850094,
+    "kind": "share-bike",
+    "yaw": 0.158943,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/48ce0031-e9e2-4336-a60c-d9fd6d6403a2/bike_01",
+    "x": -2595.962834,
+    "y": 19.651167,
+    "z": -1099.976697,
+    "kind": "share-bike",
+    "yaw": 0.158943,
+    "triangles": 1318
+   },
+   {
+    "id": "bike-share/48ce0031-e9e2-4336-a60c-d9fd6d6403a2/bike_02",
+    "x": -2595.173021,
+    "y": 19.664057,
+    "z": -1100.1033,
+    "kind": "share-bike",
+    "yaw": 0.158943,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/48ce0031-e9e2-4336-a60c-d9fd6d6403a2/bike_03",
+    "x": -2593.593394,
+    "y": 19.689839,
+    "z": -1100.356506,
+    "kind": "share-bike",
+    "yaw": 0.158943,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/48ce0031-e9e2-4336-a60c-d9fd6d6403a2/bike_04",
+    "x": -2592.013766,
+    "y": 19.71562,
+    "z": -1100.609712,
+    "kind": "share-bike",
+    "yaw": 0.158943,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/48ce0031-e9e2-4336-a60c-d9fd6d6403a2/bike_05",
+    "x": -2591.223953,
+    "y": 19.728511,
+    "z": -1100.736315,
+    "kind": "share-bike",
+    "yaw": 0.158943,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/48ce0031-e9e2-4336-a60c-d9fd6d6403a2/bike_06",
+    "x": -2590.434139,
+    "y": 19.741401,
+    "z": -1100.862918,
+    "kind": "share-bike",
+    "yaw": 0.158943,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/48ce0031-e9e2-4336-a60c-d9fd6d6403a2/bike_07",
+    "x": -2588.854512,
+    "y": 19.767183,
+    "z": -1101.116124,
+    "kind": "share-bike",
+    "yaw": 0.158943,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/48ce0031-e9e2-4336-a60c-d9fd6d6403a2/bike_08",
+    "x": -2588.064699,
+    "y": 19.780073,
+    "z": -1101.242727,
+    "kind": "share-bike",
+    "yaw": 0.158943,
+    "triangles": 1318
+   },
+   {
+    "id": "bike-share/48ce0031-e9e2-4336-a60c-d9fd6d6403a2/bike_09",
+    "x": -2586.415588,
+    "y": 19.806997,
+    "z": -1101.510521,
+    "kind": "share-bike",
+    "yaw": 0.158943,
+    "triangles": 1254
+   },
+   {
+    "id": "bike-share/48ce0031-e9e2-4336-a60c-d9fd6d6403a2/bike_10",
+    "x": -2585.695258,
+    "y": 19.818745,
+    "z": -1101.622536,
+    "kind": "share-bike",
+    "yaw": 0.158943,
+    "triangles": 1322
+   },
+   {
+    "id": "bike-share/7c7ac914-40e5-426d-b9c4-f12b1a556be8",
+    "x": -428.736999,
+    "y": 3.479949,
+    "z": -491.625397,
+    "kind": "bike-dock-row",
+    "yaw": 2.179328,
+    "triangles": 4766
+   },
+   {
+    "id": "bike-share/7c7ac914-40e5-426d-b9c4-f12b1a556be8/bike_00",
+    "x": -425.723382,
+    "y": 3.520993,
+    "z": -487.387526,
+    "kind": "share-bike",
+    "yaw": 2.179328,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/7c7ac914-40e5-426d-b9c4-f12b1a556be8/bike_01",
+    "x": -426.180711,
+    "y": 3.518525,
+    "z": -488.043913,
+    "kind": "share-bike",
+    "yaw": 2.179328,
+    "triangles": 1318
+   },
+   {
+    "id": "bike-share/7c7ac914-40e5-426d-b9c4-f12b1a556be8/bike_02",
+    "x": -426.63804,
+    "y": 3.516056,
+    "z": -488.700301,
+    "kind": "share-bike",
+    "yaw": 2.179328,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/7c7ac914-40e5-426d-b9c4-f12b1a556be8/bike_03",
+    "x": -427.552697,
+    "y": 3.51112,
+    "z": -490.013075,
+    "kind": "share-bike",
+    "yaw": 2.179328,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/7c7ac914-40e5-426d-b9c4-f12b1a556be8/bike_04",
+    "x": -428.467354,
+    "y": 3.506183,
+    "z": -491.32585,
+    "kind": "share-bike",
+    "yaw": 2.179328,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/7c7ac914-40e5-426d-b9c4-f12b1a556be8/bike_05",
+    "x": -428.924683,
+    "y": 3.503714,
+    "z": -491.982238,
+    "kind": "share-bike",
+    "yaw": 2.179328,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/7c7ac914-40e5-426d-b9c4-f12b1a556be8/bike_06",
+    "x": -429.382011,
+    "y": 3.501246,
+    "z": -492.638625,
+    "kind": "share-bike",
+    "yaw": 2.179328,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/7c7ac914-40e5-426d-b9c4-f12b1a556be8/bike_07",
+    "x": -430.296668,
+    "y": 3.496309,
+    "z": -493.9514,
+    "kind": "share-bike",
+    "yaw": 2.179328,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/7c7ac914-40e5-426d-b9c4-f12b1a556be8/bike_08",
+    "x": -430.753997,
+    "y": 3.493841,
+    "z": -494.607787,
+    "kind": "share-bike",
+    "yaw": 2.179328,
+    "triangles": 1318
+   },
+   {
+    "id": "bike-share/7c7ac914-40e5-426d-b9c4-f12b1a556be8/bike_09",
+    "x": -431.711995,
+    "y": 3.488685,
+    "z": -495.976808,
+    "kind": "share-bike",
+    "yaw": 2.179328,
+    "triangles": 1254
+   },
+   {
+    "id": "bike-share/7c7ac914-40e5-426d-b9c4-f12b1a556be8/bike_10",
+    "x": -432.125983,
+    "y": 3.486436,
+    "z": -496.57695,
+    "kind": "share-bike",
+    "yaw": 2.179328,
+    "triangles": 1322
+   },
+   {
+    "id": "bike-share/94b81aae-caf3-4ad6-867f-353057ad98d5",
+    "x": -3507.904529,
+    "y": 6.976706,
+    "z": -991.365731,
+    "kind": "bike-dock-row",
+    "yaw": -1.412257,
+    "triangles": 4764
+   },
+   {
+    "id": "bike-share/94b81aae-caf3-4ad6-867f-353057ad98d5/bike_00",
+    "x": -3508.774775,
+    "y": 6.900159,
+    "z": -996.492127,
+    "kind": "share-bike",
+    "yaw": -1.412257,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/94b81aae-caf3-4ad6-867f-353057ad98d5/bike_01",
+    "x": -3508.648499,
+    "y": 6.915781,
+    "z": -995.70231,
+    "kind": "share-bike",
+    "yaw": -1.412257,
+    "triangles": 1318
+   },
+   {
+    "id": "bike-share/94b81aae-caf3-4ad6-867f-353057ad98d5/bike_02",
+    "x": -3508.522222,
+    "y": 6.931403,
+    "z": -994.912494,
+    "kind": "share-bike",
+    "yaw": -1.412257,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/94b81aae-caf3-4ad6-867f-353057ad98d5/bike_03",
+    "x": -3508.26967,
+    "y": 6.962647,
+    "z": -993.332861,
+    "kind": "share-bike",
+    "yaw": -1.412257,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/94b81aae-caf3-4ad6-867f-353057ad98d5/bike_04",
+    "x": -3508.017117,
+    "y": 6.99389,
+    "z": -991.753227,
+    "kind": "share-bike",
+    "yaw": -1.412257,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/94b81aae-caf3-4ad6-867f-353057ad98d5/bike_05",
+    "x": -3507.890841,
+    "y": 7.009512,
+    "z": -990.963411,
+    "kind": "share-bike",
+    "yaw": -1.412257,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/94b81aae-caf3-4ad6-867f-353057ad98d5/bike_06",
+    "x": -3507.764564,
+    "y": 7.025134,
+    "z": -990.173594,
+    "kind": "share-bike",
+    "yaw": -1.412257,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/94b81aae-caf3-4ad6-867f-353057ad98d5/bike_07",
+    "x": -3507.512011,
+    "y": 7.056378,
+    "z": -988.593961,
+    "kind": "share-bike",
+    "yaw": -1.412257,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/94b81aae-caf3-4ad6-867f-353057ad98d5/bike_08",
+    "x": -3507.385735,
+    "y": 7.072,
+    "z": -987.804145,
+    "kind": "share-bike",
+    "yaw": -1.412257,
+    "triangles": 1318
+   },
+   {
+    "id": "bike-share/94b81aae-caf3-4ad6-867f-353057ad98d5/bike_09",
+    "x": -3507.118623,
+    "y": 7.104628,
+    "z": -986.155027,
+    "kind": "share-bike",
+    "yaw": -1.412257,
+    "triangles": 1254
+   },
+   {
+    "id": "bike-share/94b81aae-caf3-4ad6-867f-353057ad98d5/bike_10",
+    "x": -3507.006906,
+    "y": 7.118865,
+    "z": -985.434695,
+    "kind": "share-bike",
+    "yaw": -1.412257,
+    "triangles": 1322
+   },
+   {
+    "id": "bike-share/d82d9e94-bb62-4001-b6ad-50603199554d",
+    "x": -749.215609,
+    "y": 3.908296,
+    "z": -1003.747067,
+    "kind": "bike-dock-row",
+    "yaw": -0.736323,
+    "triangles": 4766
+   },
+   {
+    "id": "bike-share/d82d9e94-bb62-4001-b6ad-50603199554d/bike_00",
+    "x": -753.102134,
+    "y": 3.905714,
+    "z": -1007.202213,
+    "kind": "share-bike",
+    "yaw": -0.736323,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/d82d9e94-bb62-4001-b6ad-50603199554d/bike_01",
+    "x": -752.509388,
+    "y": 3.909957,
+    "z": -1006.664966,
+    "kind": "share-bike",
+    "yaw": -0.736323,
+    "triangles": 1318
+   },
+   {
+    "id": "bike-share/d82d9e94-bb62-4001-b6ad-50603199554d/bike_02",
+    "x": -751.916642,
+    "y": 3.914201,
+    "z": -1006.127719,
+    "kind": "share-bike",
+    "yaw": -0.736323,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/d82d9e94-bb62-4001-b6ad-50603199554d/bike_03",
+    "x": -750.73115,
+    "y": 3.922687,
+    "z": -1005.053226,
+    "kind": "share-bike",
+    "yaw": -0.736323,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/d82d9e94-bb62-4001-b6ad-50603199554d/bike_04",
+    "x": -749.545658,
+    "y": 3.931174,
+    "z": -1003.978732,
+    "kind": "share-bike",
+    "yaw": -0.736323,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/d82d9e94-bb62-4001-b6ad-50603199554d/bike_05",
+    "x": -748.952912,
+    "y": 3.935417,
+    "z": -1003.441485,
+    "kind": "share-bike",
+    "yaw": -0.736323,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/d82d9e94-bb62-4001-b6ad-50603199554d/bike_06",
+    "x": -748.360166,
+    "y": 3.939661,
+    "z": -1002.904238,
+    "kind": "share-bike",
+    "yaw": -0.736323,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/d82d9e94-bb62-4001-b6ad-50603199554d/bike_07",
+    "x": -747.174674,
+    "y": 3.948147,
+    "z": -1001.829745,
+    "kind": "share-bike",
+    "yaw": -0.736323,
+    "triangles": 1258
+   },
+   {
+    "id": "bike-share/d82d9e94-bb62-4001-b6ad-50603199554d/bike_08",
+    "x": -746.581928,
+    "y": 3.952391,
+    "z": -1001.292498,
+    "kind": "share-bike",
+    "yaw": -0.736323,
+    "triangles": 1318
+   },
+   {
+    "id": "bike-share/d82d9e94-bb62-4001-b6ad-50603199554d/bike_09",
+    "x": -745.341597,
+    "y": 3.961254,
+    "z": -1000.172898,
+    "kind": "share-bike",
+    "yaw": -0.736323,
+    "triangles": 1254
+   },
+   {
+    "id": "bike-share/d82d9e94-bb62-4001-b6ad-50603199554d/bike_10",
+    "x": -744.80369,
+    "y": 3.965121,
+    "z": -999.680757,
+    "kind": "share-bike",
+    "yaw": -0.736323,
+    "triangles": 1322
+   }
+  ],
+  "triangles": 1342908
  },
  "kerbCars": {
   "nodes": 0,

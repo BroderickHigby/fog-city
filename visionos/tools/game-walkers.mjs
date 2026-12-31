@@ -11,7 +11,7 @@ import { createFerryShoppers } from '../../waterfront/promenade/ferry-shoppers.m
 import { ferryTransform } from '../../waterfront/south-waterfront/plan.mjs';
 import { center } from '../../waterfront/south-waterfront/ferry-hall-plan.mjs';
 import { PATIO_PLAN } from '../../waterfront/patio-plan.mjs';
-import { STATION_LENGTH_M, BIKE_SHARE_RULES } from '../../waterfront/bike-share-placements.mjs';
+import { STATION_LENGTH_M, BIKE_SHARE_RULES, STATION_FILES } from '../../waterfront/bike-share-placements.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
 import { CHUNK_M, NEIGHBORHOOD_DEFAULTS } from '../../waterfront/neighborhood-curbs.mjs';
 import { BIKE_PLAN_M, walkerChunk } from '../core/walkers.mjs';
@@ -89,6 +89,44 @@ export function gameBikeShare() {
   const m = JSON.parse(readFileSync(new URL('models/bike-share/bike-share.json', publicDir), 'utf8'))?.stations;
   const lengths = m ? { 8: m['bike-station-08']?.lengthM ?? 7.52, 12: m['bike-station-12']?.lengthM ?? 10.72, 19: m['bike-station-19']?.lengthM ?? 16.32 } : { ...STATION_LENGTH_M };
   return { stations: doc.stations ?? [], lengths };
+}
+
+/** bike-share-layer.js's lines that find a station's bikes in its close-up model and name its dock row's node. */
+export const BIKE_MODEL_LINES = [
+  "if (!lod) entry.bikes = entry[key].children.flatMap(function find(o) { return /^bike_\\d+$/.test(o.name) ? [o] : o.children.flatMap(find); });",
+  "template(entry.plan.file + (lod ? '_lod1.glb' : '.glb')).then((src) => {",
+  "show(entry.lod0.getObjectByName(entry.plan.file + '_base'), entry.row);",
+];
+
+/**
+ * The close-up station models' nodes a car moves (bike-share-layer.js: the bikes, found by their names in the model as `find`
+ * finds them, depth first, and the dock row's `<file>_base`), with every node above them: { [file]: [{ name, parent (index or
+ * -1), t, r, s }] }, as three's GLTFLoader makes the nodes of the model's scene (position, quaternion and scale from the node's
+ * translation, rotation and scale). Read from the GLB's own scene graph; the meshes are not needed.
+ */
+export function bikeStationModels() {
+  followed('waterfront/bike-share-layer.js', BIKE_MODEL_LINES);
+  const out = {};
+  for (const file of Object.values(STATION_FILES)) {
+    const b = readFileSync(new URL(`models/bike-share/${file}.glb`, publicDir));
+    const doc = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8'));
+    const nodes = [], wanted = (n) => /^bike_\d+$/.test(n.name) || n.name === file + '_base';
+    // (depth first, as find walks the clone: a node is kept when it, or one below it, is wanted; nothing below a bike)
+    const walk = (i, parent) => {
+      const n = doc.nodes[i], at = nodes.length;
+      nodes.push({ name: n.name ?? '', parent, t: n.translation ?? [0, 0, 0], r: n.rotation ?? [0, 0, 0, 1], s: n.scale ?? [1, 1, 1] });
+      if (wanted(n)) return true;
+      let any = false;
+      for (const c of n.children ?? []) any = walk(c, at) || any;
+      if (!any) nodes.length = at;
+      return any;
+    };
+    for (const r of doc.scenes[doc.scene ?? 0].nodes) walk(r, -1);
+    if (!nodes.some((n) => n.name === file + '_base') || !nodes.some((n) => /^bike_\d+$/.test(n.name))) throw Error(`bike share: ${file}.glb has no ${file}_base or no bike_<n>`);
+    if (doc.nodes.some((n) => n.matrix)) throw Error(`bike share: ${file}.glb gives a node as a matrix`);
+    out[file] = nodes;
+  }
+  return out;
 }
 
 /** The market hall's people (ferry-shoppers.mjs): each one's id and role, all of them at once. */
@@ -213,7 +251,7 @@ export async function walkersRecord({ loaded, buffer, points, game, mine, sliceW
       // (the main streets' edges among the chunks' kerbs: main.js's `main`, as far as these chunks go)
       main: [...mainSeen].sort((p, q) => (p < q ? -1 : p > q ? 1 : 0)),
       patios,
-      bike: { stations, lengths: bike.lengths, reach: Math.ceil(stationReach) },
+      bike: { stations, lengths: bike.lengths, reach: Math.ceil(stationReach), models: bikeStationModels() },
       checked: { chunks: examined, kept: chunks.length, walks, unlike, emptyApart, besideApart: beside, market: market.length,
         stations: reachable.length, stationsApart: stationsApart.length, patios: plan.length, patiosApart: patiosApart.length },
     },

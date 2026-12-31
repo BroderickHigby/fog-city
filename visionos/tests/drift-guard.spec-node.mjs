@@ -1229,7 +1229,7 @@ test('the work zone\'s cones still stand, are met, knocked, drawn and stood up a
   assert.ok(roadside.includes('return { id: c.key, x: pose?.x ?? c.x, z: pose?.z ?? c.z, vx: pose?.vx ?? 0, vz: pose?.vz ?? 0, tilt: pose ? tiltOf(pose) : 0, mass: weightOf(\'cone\').kg };'));
   // -- the car's tick knocks them right after its body moved (main.js `car = knocks.step(car, DT, contacts)`), draws them after the props it broke, and a new drive stands them up
   assert.ok(main.includes('street.update(DT, contacts);') && main.includes('street.reset();') && main.includes('knocks.reset();'));
-  assert.ok(core.includes('breakables.update(contacts);\n    stepCones();') && core.includes('if (!light.length && !runClub && !jefferson && !kit?.knockable.size && !cones.length && !stallItems.length) return;'));
+  assert.ok(core.includes('breakables.update(contacts);\n    stepCones();') && core.includes('if (!light.length && !bikeShare && !runClub && !jefferson && !kit?.knockable.size && !cones.length && !stallItems.length) return;'));
   const reset = roadside.indexOf('function reset() {', update.at(-1));
   for (const line of ['breakables.reset();', 'c.y = meshGroundHeight(world, c.x, c.z) + 0.22 + curbs.contact(c.x, c.z);', 'drawCone(c, null);']) assert.ok(roadside.indexOf(line, reset) > reset && roadside.indexOf(line, reset) - reset < 260, line);
   assert.ok(core.includes('c.y = meshGroundHeight(world, c.x, c.z) + CONES.lift + kerbContact(c.x, c.z);') && core.includes('c.drawn = null; c.settled = true;'));
@@ -6923,8 +6923,8 @@ test('the street furniture kit is still met and knocked about as street-furnitur
     'knocks.add({',
     'const kit = harness ? null : context?.kit !== undefined ? (context.kit ? createStreetKit(kitItems(context.kit), { knocks }) : null) : context?.roads ? null : slice.kit ? createStreetKit(kitItems(slice.kit), { knocks }) : null;',
     'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point),',
-    "if (knocks.knocked(key) && !flung.has(key)) { flung.set(key, null); knockYaw.set(key, item.knock ? -item.heading : item.yaw ?? 0); }",
-    'const { at, turn } = knockDrawn(pose, knockYaw.get(key) ?? 0);',
+    'if (knocks.knocked(key) && !flung.has(key)) {', 'knockYaw.set(key, item.knock ? -item.heading : item.yaw ?? 0);',
+    'const { at, turn } = knockDrawn(pose, knockYaw.get(key) ?? 0, knockRest.get(key));',
     'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...(presidio ? presidio.nearby(car) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
   ], 'drive-core.mjs');
   assert.deepEqual(missed, [], 'lines of the game or the core that have moved');
@@ -7617,7 +7617,7 @@ test('the Marina run club on the drive is run-club.js\'s: its people, circles, l
     'runClub.update(dt,camera.position);'], 'main.js (the run club)');
   inOrder(core, ["import { createRunClub } from './run-club.mjs';", 'const runClub = harness ? null : context?.runClub !== undefined ? context.runClub : context?.roads ? null : createRunClub(ground, { knocks });',
     'const kit = ', 'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []),',
-    'for (const item of [...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...stallItems, ...(jefferson ? jefferson.stands : [])]) {',
+    'for (const item of [...light, ...docked, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...stallItems, ...(jefferson ? jefferson.stands : [])]) {',
     'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []),',
     'crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));', 'runClub?.step(car, DT);'], 'drive-core.mjs (the run club)');
   // (the things the scene draws, tools/game-run-club.mjs and export-scene.mjs exportRunClub: the truck's file and its board
@@ -7694,7 +7694,7 @@ test('Jefferson Street on the drive is jefferson.js\'s: its crab stands a car kn
     "const knocks = harness ? createKnocks() : createKnocks({ floor: (x, z) => ground(x, z) + CURB_BASE_LIFT + tyre(x, z), blocked: (x, z, r) => circleBlocked(world, x, z, r), people: knockPeople });",
     'const jefferson = harness ? null : context?.jefferson !== undefined ? context.jefferson : context?.roads ? null : slice.placeContacts ? createJefferson((x, z) => meshGroundHeight(world, x, z)) : null;',
     'knocks.add({', 'street: jefferson,', 'if (cones.length) knocks.add({', 'jefferson?.loosen(knocks);',
-    'for (const item of [...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...stallItems, ...(jefferson ? jefferson.stands : [])]) {',
+    'for (const item of [...light, ...docked, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...stallItems, ...(jefferson ? jefferson.stands : [])]) {',
   ], 'core/drive-core.mjs');
   // (the scenery pack: the LOD's near level only, each stand's triangles held under its key)
   inOrder(bake, ["export const JEFFERSON_FAR = /^Wharf west: [^/]*\\/Jefferson Street props\\/.*, far$/;", 'if (PARK_GROUND.test(o.path.split(\'/\')[0]) || JEFFERSON_FAR.test(o.path)) continue;',
@@ -7928,4 +7928,95 @@ test('the cable car line\'s waiting lines still turn into real people near the c
   // -- the app: a line's rows left out while its group is drawn, the groups only while the park's are drawn at all
   assert.ok(kit.includes('for line in queues.lines ?? [] where standing.contains(line.group) {') && kit.includes('if !hidden[k], near(rows[at], rows[at + 2]) {'), 'CableCars.swift');
   assert.ok(session.includes('let standing: Set<Int> = parkLife == nil ? [] : Set((out.parkLife?.groups ?? []).map { $0.id })') && session.includes('cableCars?.update(out.cableCars, crew: out.cableCrew, viewer: e, standing: standing)'), 'DriveSession.swift');
+});
+
+test('the bike-share stations\' bikes and rows of docks are still the knocks\' things as bike-share-layer.js makes, offers and draws them, and the core and the pack take them so', async () => {
+  const layer = read('waterfront/bike-share-layer.js'), main = read('waterfront/main.js');
+  const mine = read('visionos/core/bike-share.mjs'), core = read('visionos/core/drive-core.mjs'), walkers = read('visionos/core/walkers.mjs');
+  const build = read('visionos/tools/build-core.mjs'), capture = read('visionos/tools/capture-scenery.mjs'), exporter = read('visionos/tools/game-walkers.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 140)}`);
+      else from = at + 1;
+    }
+  };
+  // -- the layer: the close-up model's bikes found by name, the station's root, its things offered once that model has come (asked
+  // within BIKE_SHARE_LOD1_M of the camera), the struck ones drawn at knockedMatrix
+  const { BIKE_SHARE_LOD1_M } = await import('../../waterfront/bike-share-layer.js');
+  const { BIKE_NEAR_M, BIKE_ROW_M } = await import('../core/bike-share.mjs');
+  assert.equal(BIKE_NEAR_M, BIKE_SHARE_LOD1_M);
+  inOrder(layer, [
+    'function ensure(entry, lod) {', "template(entry.plan.file + (lod ? '_lod1.glb' : '.glb')).then((src) => {", 'entry[key] = src.clone();',
+    'if (!lod) entry.bikes = entry[key].children.flatMap(function find(o) { return /^bike_\\d+$/.test(o.name) ? [o] : o.children.flatMap(find); });',
+    'entry.root.add(entry[key]);',
+    'function replan(position) {', 'const root = new T.Group();', 'root.position.set(st.x, st.y, st.z);', "root.rotation.order = 'YZX';", 'root.rotation.set(0, st.yaw, st.tilt);',
+    'function items(entry) {', 'const { plan: st, root, bikes, lod0 } = entry;', 'if (!bikes?.length || !lod0) return [];', 'root.updateMatrixWorld();',
+    'const out = entry.items ??= bikes.map((bike) => {', 'bike.parent.localToWorld(spot.copy(bike.position));',
+    "return { key: 'bike-share/' + st.id + '/' + bike.name, kind: 'share-bike', x: spot.x, y: spot.y, z: spot.z, yaw: st.yaw };",
+    "entry.row ??= { key: 'bike-share/' + st.id, kind: 'bike-dock-row', x: st.x, y: st.y, z: st.z, yaw: st.yaw, size: [st.len, 1.05, .5], parts: out };",
+    'return [entry.row, ...out];',
+    'knocks?.add({', 'near(point, reach) {',
+    'for (const entry of placed.values()) if (Math.abs(entry.plan.x - point.x) < reach + 9 && Math.abs(entry.plan.z - point.z) < reach + 9)',
+    'for (const it of items(entry)) if (Math.hypot(it.x - point.x, it.z - point.z) < reach + (it.parts ? 9 : 1.2)) out.push(it);',
+    'function drawLoose() {', 'inverse.copy(entry.lod0.matrixWorld).invert();',
+    'if (pose) { any = true; node.matrixAutoUpdate = false; knockedMatrix(pose, node.matrix).premultiply(inverse); node.matrixWorldNeedsUpdate = true; }',
+    'entry.bikes.forEach((bike, i) => show(bike, entry.items[i]));', "show(entry.lod0.getObjectByName(entry.plan.file + '_base'), entry.row);",
+    'function write(position) {', 'const lod = d2 > BIKE_SHARE_DRAW_M ** 2 ? -1 : d2 > BIKE_SHARE_LOD1_M ** 2 && !entry.loose ? 1 : 0;', 'if (lod >= 0) ensure(entry, lod);',
+    'if (frame++ % 15 === 0) replan(position);', 'drawLoose();', 'if ((position.x - last.x) ** 2 + (position.z - last.z) ** 2 > 4) write(position);',
+  ], 'bike-share-layer.js');
+  // (main.js: the layer made after the furniture layer, before the run club: the second source of the knockables)
+  inOrder(main, ["const furniture = params.get('furniture') === '0' ? null : createStreetFurnitureLayer(scene, { knocks,",
+    "const bikeShare = params.get('bikeshare') === '0' ? null : createBikeShareLayer(scene, { knocks,", 'const runClub = createRunClub(scene,ground,marinaSeed,knocks);'], 'main.js');
+  // (the exporter reads the close-up models' nodes as the layer finds the bikes, and follows those lines)
+  const { BIKE_MODEL_LINES } = await import('../tools/game-walkers.mjs');
+  for (const line of BIKE_MODEL_LINES) inOrder(layer, [line], 'bike-share-layer.js (the exporter\'s lines)');
+  inOrder(exporter, ['export function bikeStationModels() {', "followed('waterfront/bike-share-layer.js', BIKE_MODEL_LINES);", 'for (const file of Object.values(STATION_FILES)) {',
+    "const nodes = [], wanted = (n) => /^bike_\\d+$/.test(n.name) || n.name === file + '_base';",
+    'bike: { stations, lengths: bike.lengths, reach: Math.ceil(stationReach), models: bikeStationModels() },'], 'tools/game-walkers.mjs');
+  // -- the core's: the same root and the same sums, over the record's nodes, its near the layer's, its things offered from the first
+  // frame the cab is that near
+  inOrder(mine, ["import * as T from 'three';", 'export const BIKE_NEAR_M = 45;', 'export const BIKE_ROW_M = 9;',
+    'const root = new T.Group();', 'root.position.set(st.x, st.y, st.z);', "root.rotation.order = 'YZX';", 'root.rotation.set(0, st.yaw, st.tilt);',
+    'root.add(scene);', 'root.updateMatrixWorld();', 'const find = (o) => (/^bike_\\d+$/.test(o.name) ? [o] : o.children.flatMap(find));',
+    'const bikes = scene.children.flatMap(find).map((bike) => {', 'bike.parent.localToWorld(spot.copy(bike.position));',
+    "const it = { key: 'bike-share/' + st.id + '/' + bike.name, kind: 'share-bike', x: spot.x, y: spot.y, z: spot.z, yaw: st.yaw };",
+    "const row = { key: 'bike-share/' + st.id, kind: 'bike-dock-row', x: st.x, y: st.y, z: st.z, yaw: st.yaw, size: [st.len, 1.05, .5], parts: bikes };",
+    "const base = scene.getObjectByName(st.file + '_base');", 'return [entry.row, ...entry.bikes];',
+    'near(point, reach) {', 'for (const st of docks.placed()) if (Math.abs(st.x - point.x) < reach + 9 && Math.abs(st.z - point.z) < reach + 9)',
+    'for (const it of itemsOf(st)) if (Math.hypot(it.x - point.x, it.z - point.z) < reach + (it.parts ? 9 : 1.2)) out.push(it);',
+    'for (const st of docks.placed()) if ((st.x - position.x) ** 2 + (st.z - position.z) ** 2 <= BIKE_NEAR_M ** 2) near.add(st);'], 'core/bike-share.mjs');
+  assert.equal(BIKE_ROW_M, 9);
+  inOrder(walkers, ['fixtures, docks, patios, walkers, held,', 'bikeModels: record.bike?.models ?? null,'], 'core/walkers.mjs');
+  inOrder(build, ["'waterfront/promenade/ferry-stalls.js',", "'visionos/core/bike-share.mjs',"], 'build-core.mjs (REAL_THREE)');
+  inOrder(core, [
+    "import { createBikeShare, BIKE_ROW_M } from './bike-share.mjs';",
+    'const knocks = harness ? createKnocks() : createKnocks({',
+    'const flung = new Map(), knockYaw = new Map(), knockRest = new Map();',
+    'knocks.add({', '// (street-furniture-layer.js: the layer\'s source of knockables, item for item)',
+    'let bikeShare = null;', 'if (!harness) knocks.add({ near: (point, reach) => (bikeShare ? bikeShare.source.near(point, reach) : []) });',
+    'const runClub = harness ? null : context?.runClub !== undefined ? context.runClub : context?.roads ? null : createRunClub(ground, { knocks });',
+    'function knockDrawn(pose, yaw, rest = null) {', 'if (rest) {', 'const [a, b, c, d] = rest;',
+    'return { at, turn: [x * d - w * a - y * c + z * b, y * d - w * b + x * c - z * a, z * d - w * c - x * b + y * a, w * d + x * a + y * b + z * c] };',
+    'if (!light.length && !bikeShare && !runClub && !jefferson && !kit?.knockable.size && !cones.length && !stallItems.length) return;',
+    'const docked = bikeShare ? bikeShare.near(car, CAR.halfLength + 3 + BIKE_ROW_M) : NO_ONE, along = new Set(docked);',
+    'for (const item of [...light, ...docked, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...stallItems, ...(jefferson ? jefferson.stands : [])]) {',
+    'if (!key || (!along.has(item) && (Math.abs(item.x - car.x) > CAR.halfLength + 3 || Math.abs(item.z - car.z) > CAR.halfLength + 3))) continue;',
+    'if (along.has(item)) knockRest.set(key, bikeShare.rest(key));',
+    'const { at, turn } = knockDrawn(pose, knockYaw.get(key) ?? 0, knockRest.get(key));',
+    'flung.clear();', 'knockRest.clear();',
+    'bikeShare = !harness && walkersMade?.bikeModels ? createBikeShare(walkersMade.docks, walkersMade.bikeModels) : null;',
+    'streetWalkers?.frame(car);', 'if (streetWalkers) bikeShare?.frame(car);',
+  ], 'core/drive-core.mjs');
+  // -- the pack: the far model's meshes, its row's and its bikes', each held under its key, a bike's triangles the nearest bike's
+  inOrder(capture, ['export const BIKE_SHARE_MESH = /^bike-share\\/bike-share-(.+)\\/Scene\\/(bike-station-\\d+)\\/\\2_(base|bikes)_lod1\\/\\2_\\3_lod1_\\d+$/;',
+    'export function holdBikeShare(objects, geo, models = bikeStationModels()) {', "if (part === 'base') { o.triangleProps.fill(thing('bike-share/' + id, 'bike-dock-row', [m[12], m[13], m[14]])); continue; }",
+    "for (const F of holdBikeShare(objects, geo)) furnished.set('bikeShare|' + F.id, F);",
+    "bikeShare: of('bikeShare').map((F) => ({ ...at(F), kind: F.kind, yaw: round6(F.yaw), triangles: F.triangles })),",
+    "['/waterfront/bike-share-layer.js', 'export const BIKE_SHARE_LOD1_M = 45;', 'export const BIKE_SHARE_LOD1_M = 0;'],"], 'capture-scenery.mjs');
+  assert.deepEqual(missed, [], 'lines of the game or of the port that have moved');
 });

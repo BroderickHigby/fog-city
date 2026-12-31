@@ -51,7 +51,16 @@ final class FurnishingsTests: XCTestCase {
         XCTAssertEqual(Set(market.map(\.kind)), ["stall-canopy", "stall-table", "stall-tray", "stall-crate"])
         XCTAssertTrue(market.allSatisfy { $0.id.hasPrefix("stall:") })
         XCTAssertEqual(market.filter { $0.kind == "stall-table" }.count, 12)
-        XCTAssertEqual(street.liftable, street.lamps.count + street.knockables.count + kitCount + stands.count + market.count, "the bollards stand fast")
+        // (and the bike-share stations' bikes and rows of docks the capture took, each a thing a car scatters or shoves, since Dec 31:
+        // a row of 19 docks and its eleven bikes a station, as bike-share-layer.js's items have them)
+        let bikes = street.bikeShare ?? []
+        XCTAssertEqual(bikes.count, 96)
+        XCTAssertEqual(Set(bikes.map(\.kind)), ["bike-dock-row", "share-bike"])
+        XCTAssertTrue(bikes.allSatisfy { $0.id.hasPrefix("bike-share/") })
+        XCTAssertEqual(bikes.filter { $0.kind == "bike-dock-row" }.count, 8)
+        let counted: Int = street.lamps.count + street.knockables.count + kitCount
+        let heldApart: Int = stands.count + market.count + bikes.count
+        XCTAssertEqual(street.liftable, counted + heldApart, "the bollards stand fast")
         XCTAssertGreaterThan(street.triangles, 0)
         let ids = street.lamps.map(\.id) + street.stones.map(\.id) + street.knockables.map(\.id)
         XCTAssertEqual(Set(ids).count, ids.count, "each named once")
@@ -295,6 +304,69 @@ final class FurnishingsTests: XCTestCase {
         }()
         XCTAssertEqual(tableOff, 13.446, accuracy: 0.5)
         // a new drive stands the stall again, struck the same way
+        core.reset()
+        _ = core.takeEvents()
+        let again = run()
+        XCTAssertEqual(again.count, lines.count)
+        XCTAssertEqual(again.first?.tick, firstTick)
+        XCTAssertEqual(again.first?.event.x ?? 0, first.x ?? 0, accuracy: 1e-12)
+    }
+
+    /// The cab driven at the bike-share station by Pier 27 (bike-share-layer.js since Dec 24: each bike a thing of the knocks, the row
+    /// of docks one that takes the bikes still in it along): the three bikes it meets come loose first, then the row and the rest, each
+    /// told until it lies still, and a new drive stands the station again. Numbers from the same calls through the Node bridge
+    /// (visionos/.scratch/kit/bike.mjs; bike-share.spec-node.mjs holds the strike to the game's own knocks).
+    func testTheCabScattersABikeShareStation() throws {
+        let core = try makeCore()
+        let walking = try core.populate(people: try String(contentsOf: Paths.people, encoding: .utf8))
+        XCTAssertEqual(walking, 1656)
+        let game: JSValue = try XCTUnwrap(core.bridge.objectForKeyedSubscript("core"))
+        let station = "bike-share/d82d9e94-bb62-4001-b6ad-50603199554d"
+        // (9 m in front of the row, heading at it: Node's own numbers, so that the two engines start from the same bits)
+        let x = -755.2597210950792, y = 3.36534504106078, z = -997.0785807413265, heading = 0.736323
+        XCTAssertEqual(game.invokeMethod("ground", withArguments: [x, z])?.toDouble() ?? 0, y, accuracy: 1e-9)
+        func run() -> [(tick: Int, event: DriveEvent)] {
+            game.invokeMethod("placeCar", withArguments: [["x": x, "y": y, "z": z, "heading": heading, "speed": 0.0]])
+            _ = core.takeEvents()
+            var lines: [(tick: Int, event: DriveEvent)] = []
+            var speed: Double = 0
+            var struck = false
+            for tick in 0..<400 {
+                // (on at the row until something comes loose, then braked to a stop short of the pier's edge)
+                let throttle: Double = !struck ? 0.3 : speed > 0.3 ? -1 : 0
+                let frame = core.step(.raw(throttle: throttle, steer: 0, handbrake: 0, kickdown: false))
+                speed = frame.speed
+                for event in core.takeEvents() where event.type == "knock" {
+                    lines.append((tick, event))
+                    struck = true
+                }
+            }
+            return lines
+        }
+        let lines = run()
+        let firstTick = try XCTUnwrap(lines.first?.tick), lastTick = try XCTUnwrap(lines.last?.tick)
+        print("bike share: the station struck on tick \(firstTick), \(lines.count) lines until tick \(lastTick) (Node: 92, 898, 233)")
+        XCTAssertEqual(firstTick, 92)
+        let struck: [String] = lines.filter { $0.tick == firstTick }.compactMap { $0.event.id }
+        XCTAssertEqual(struck, ["bike_04", "bike_05", "bike_06"].map { station + "/" + $0 }, "the three bikes the cab meets first")
+        var ids: [String] = []
+        for line in lines { if let id = line.event.id, !ids.contains(id) { ids.append(id) } }
+        XCTAssertEqual(Set(ids), Set([station] + (0...10).map { station + "/bike_" + ($0 < 10 ? "0" : "") + String($0) }), "the row and every bike in it")
+        XCTAssertTrue((850...950).contains(lines.count), "\(lines.count) lines (Node: 898)")
+        XCTAssertTrue((215...250).contains(lastTick), "the last one stops on tick \(lastTick) (Node: 233)")
+        let first = try XCTUnwrap(lines.first?.event)
+        XCTAssertEqual(first.kind, "share-bike")
+        XCTAssertEqual(first.x ?? 0, -749.4832692200648, accuracy: 1e-6)
+        XCTAssertEqual(first.y ?? 0, 3.9311740003756452, accuracy: 1e-6)
+        XCTAssertEqual(first.z ?? 0, -1004.0475659384614, accuracy: 1e-6)
+        // (the drawn bike stands at its whole turn already, the station's yaw and its kerb's tilt: barely turned past it as it comes loose)
+        let q = first.q ?? []
+        XCTAssertEqual(q.count, 4)
+        XCTAssertEqual(q.last ?? 0, 0.9999964831379538, accuracy: 1e-9)
+        var lastOf: [String: DriveEvent] = [:]
+        for line in lines { if let id = line.event.id { lastOf[id] = line.event } }
+        XCTAssertTrue(lastOf.values.allSatisfy { $0.rest == true }, "everything lies still at the end")
+        // a new drive stands the station again, struck the same way
         core.reset()
         _ = core.takeEvents()
         let again = run()

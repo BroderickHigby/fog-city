@@ -1770,6 +1770,27 @@ Only rendering, head tracking, comfort and native input live in Swift.
   are told 1,642 times on the way, each drawn as the game draws it, until all lie still on tick
   365, the cab 21 m on through the stall rather than held at its table; a new drive stands it
   again.
+- **The bike-share stations scatter** (CORE_VERSION 76). Since Dec 24 a car in the web game
+  scatters a bike-share station's bikes and shoves its row of docks (`bike-share-layer.js`): each
+  bike is a thing of the knocks of its own, and the row is one, which takes the bikes still in
+  their docks with it. They stand where the station's close-up model has them under the station's
+  root (the station's place, turned by its yaw and its kerb's tilt), offered to the knocks once
+  that model has come, within 45 m of the camera, and a struck one is drawn where its body lies.
+  The core places the stations as the game does already (the walkers' docks); now it builds each
+  placed station's things with three as the layer does, from the people record's nodes of the
+  three station models (`game-walkers.mjs` `bikeStationModels`, read from the model files' own
+  scene graphs as the layer finds the bikes), offers them from the first frame the cab is that
+  near (`core/bike-share.mjs`), adds them to its knocks second, after the furniture layer's, as
+  main.js does, and tells each struck one as a "knock" event, turned past its whole standing turn.
+  The street capture holds each bike's and each row's triangles of the far model it takes under
+  the knock key (`holdBikeShare`: a far bike's triangles are the nearest close-up bike's along the
+  row, every corner within 0.45 m), so the app lifts a struck one out as it does a bench: 8
+  stations, 96 things, the same 8,086,028 triangles. `bike-share.spec-node.mjs` holds the core's
+  things to the layer's own code over the whole model files and to the pack, and drives the cab
+  at the station by Pier 27 beside the game's own knocks: three bikes come loose on tick 92, then
+  the row and the rest, all twelve told 833 times, each drawn as the game draws it, until they lie
+  still on tick 213. The capture also took West Crissy Field's station, 880 m off the course past
+  the slice's streets, where the core places none.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -2778,6 +2799,13 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     told on every tick it moves and once at rest, drawn as `knockedMatrix` draws it within 1e-9;
     the cab goes on through, the struck table leaves the car's contacts, and a new drive stands
     the stall again.
+  - the bike-share stations (`bike-share.spec-node.mjs`): with the cab driven along the course,
+    each station the pack holds that the core places is where the page stood it, and its row and
+    bikes are the layer's items built from the whole model file (place for place, and each one's
+    own turn within 1e-12 of its node's, within 1e-6 of the turn three draws it at), held in the
+    pack at that place; the cab driven at the station by Pier 27 beside the game's own knocks
+    leaves the car as they leave it at the blow, and every bike and the row are told as the game
+    draws them within 1e-9 until they lie still; a new drive stands the station again.
   - the city's own places (`place-contacts.spec-node.mjs`): the game's nine places, made on the
     whole city by `tools/game-places.mjs`, give the core's lists round 40 of each place's
     circles within the drive's reach, each place alone and all nine in `main.js`'s order; West
@@ -4925,6 +4953,11 @@ The cloud cannot measure or judge these:
     queue turn from simple figures into real ones about 110 m away, with no frame where both the
     simple and the real ones, or neither, stand in their places, and whether they turn back to
     simple figures as the cab leaves.
+98. **The bike-share stations** (Dec 31) have never been driven into on the headset. Drive the
+    Embarcadero to the station by Pier 27 (the cruise terminal) and steer into its bikes: each bike
+    should fly and slide on its own, the row of docks should slide when struck and take the bikes
+    still in it along, each lying where it stops, with no bike or dock left standing in its place
+    as well, and all should stand again at a new drive.
 
 ## Street scenery from the running game
 
@@ -5360,7 +5393,7 @@ and chairs (drawn, from the scenery capture, but the taxi drives through them; t
 on Hillstone's terrace by the course, 35 to 49 m off its line, are never knocked in the web
 game either, as the patio layer gives them no footprint and so no reach, and the one set the
 game does knock that the capture draws is Chestnut St's restaurant row, 795 m off the course;
-hydrants and bike-share docks are in no car's way in the web game either), Pier 39's shop door
+hydrants are in no car's way in the web game either), Pier 39's shop door
 leaves (40 m and more off the course), the lens pattern of the traffic's lamps and their headlamps' lenses, the
 cars of the Pier 45 court's car park, the kerb cars' lighter far form and the close-up glass and
 lamps of those drawn whole,

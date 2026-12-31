@@ -90190,7 +90190,9 @@ var FogCityDriveCore = (function(exports) {
 			docks,
 			patios,
 			walkers,
-			held
+			held,
+			/** The station models' nodes a car moves (tools/game-walkers.mjs bikeStationModels), for core/bike-share.mjs; none in a record from before them. */
+			bikeModels: record.bike?.models ?? null
 		};
 	}
 	Object.freeze([
@@ -114434,6 +114436,110 @@ var FogCityDriveCore = (function(exports) {
 	if (typeof window !== "undefined") {
 		if (window.__THREE__) warn("WARNING: Multiple instances of Three.js being imported.");
 		else window.__THREE__ = "186";
+	}
+	/**
+	* `docks`: core/walkers.mjs createBikeDocks (its `placed()` plans, in the layer's order), `models`: the people record's
+	* `bike.models`. Returns { source (the knocks' source: bike-share-layer.js's `knocks?.add({ near })`), frame(position)
+	* (main.js frame `bikeShare?.update(camera.position)`: the close-up models come), items() (every station's things
+	* offered now, the row first), rest(key) (the turn of the thing's own model where it stood, [x, y, z, w]) }.
+	*/
+	function createBikeShare(docks, models = {}) {
+		const near = /* @__PURE__ */ new WeakSet();
+		const made = /* @__PURE__ */ new WeakMap();
+		const rests = /* @__PURE__ */ new Map();
+		/** bike-share-layer.js items(entry): the row, then its bikes. */
+		function itemsOf(st) {
+			if (!near.has(st)) return [];
+			let entry = made.get(st);
+			if (!entry) {
+				const nodes = models[st.file];
+				if (!nodes?.length) return [];
+				const root = new Group();
+				root.position.set(st.x, st.y, st.z);
+				root.rotation.order = "YZX";
+				root.rotation.set(0, st.yaw, st.tilt);
+				const scene = new Group(), made3 = nodes.map((n) => {
+					const o = new Object3D();
+					o.name = n.name;
+					o.position.fromArray(n.t);
+					o.quaternion.fromArray(n.r);
+					o.scale.fromArray(n.s);
+					return o;
+				});
+				nodes.forEach((n, i) => (n.parent < 0 ? scene : made3[n.parent]).add(made3[i]));
+				root.add(scene);
+				root.updateMatrixWorld();
+				const spot = new Vector3();
+				const find = (o) => /^bike_\d+$/.test(o.name) ? [o] : o.children.flatMap(find);
+				const turn = (o) => {
+					const q = new Quaternion();
+					for (let p = o; p; p = p.parent) q.premultiply(p.quaternion);
+					q.normalize();
+					return [
+						q.x,
+						q.y,
+						q.z,
+						q.w
+					];
+				};
+				const bikes = scene.children.flatMap(find).map((bike) => {
+					bike.parent.localToWorld(spot.copy(bike.position));
+					const it = {
+						key: "bike-share/" + st.id + "/" + bike.name,
+						kind: "share-bike",
+						x: spot.x,
+						y: spot.y,
+						z: spot.z,
+						yaw: st.yaw
+					};
+					rests.set(it.key, turn(bike));
+					return it;
+				});
+				const row = {
+					key: "bike-share/" + st.id,
+					kind: "bike-dock-row",
+					x: st.x,
+					y: st.y,
+					z: st.z,
+					yaw: st.yaw,
+					size: [
+						st.len,
+						1.05,
+						.5
+					],
+					parts: bikes
+				};
+				const base = scene.getObjectByName(st.file + "_base");
+				rests.set(row.key, base ? turn(base) : turn(root));
+				entry = {
+					row,
+					bikes
+				};
+				made.set(st, entry);
+			}
+			return [entry.row, ...entry.bikes];
+		}
+		return {
+			source: { near(point, reach) {
+				const out = [];
+				for (const st of docks.placed()) if (Math.abs(st.x - point.x) < reach + 9 && Math.abs(st.z - point.z) < reach + 9) {
+					for (const it of itemsOf(st)) if (Math.hypot(it.x - point.x, it.z - point.z) < reach + (it.parts ? 9 : 1.2)) out.push(it);
+				}
+				return out;
+			} },
+			/** write(): a station within BIKE_SHARE_LOD1_M of the camera has its close-up model asked for; here it has come. */
+			frame(position) {
+				for (const st of docks.placed()) if ((st.x - position.x) ** 2 + (st.z - position.z) ** 2 <= 2025) near.add(st);
+			},
+			items: () => docks.placed().flatMap(itemsOf),
+			/** Every thing offered now of the stations whose place is within `m` of `point` (each axis), wherever along the station it stands. */
+			near(point, m) {
+				const out = [];
+				for (const st of docks.placed()) if (Math.abs(st.x - point.x) < m && Math.abs(st.z - point.z) < m) out.push(...itemsOf(st));
+				return out;
+			},
+			rest: (key) => rests.get(key) ?? null
+		};
 	}
 	Object.freeze({
 		concrete: [
@@ -166257,7 +166363,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 75;
+	var CORE_VERSION = 76;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -167248,7 +167354,7 @@ var FogCityDriveCore = (function(exports) {
 			blocked: (x, z, r) => circleBlocked(world, x, z, r),
 			people: knockPeople
 		});
-		const flung = /* @__PURE__ */ new Map(), knockYaw = /* @__PURE__ */ new Map();
+		const flung = /* @__PURE__ */ new Map(), knockYaw = /* @__PURE__ */ new Map(), knockRest = /* @__PURE__ */ new Map();
 		const spilt = /* @__PURE__ */ new Map();
 		let spillMade = 0, spillChanges = -1, spillAwake = false;
 		const jefferson = harness ? null : context?.jefferson !== void 0 ? context.jefferson : context?.roads ? null : slice.placeContacts ? createJefferson((x, z) => meshGroundHeight(world, x, z)) : null;
@@ -167260,6 +167366,8 @@ var FogCityDriveCore = (function(exports) {
 			}
 			return out;
 		} });
+		let bikeShare = null;
+		if (!harness) knocks.add({ near: (point, reach) => bikeShare ? bikeShare.source.near(point, reach) : [] });
 		const runClub = harness ? null : context?.runClub !== void 0 ? context.runClub : context?.roads ? null : createRunClub(ground, { knocks });
 		const kit = harness ? null : context?.kit !== void 0 ? context.kit ? createStreetKit(kitItems(context.kit), { knocks }) : null : context?.roads ? null : slice.kit ? createStreetKit(kitItems(slice.kit), { knocks }) : null;
 		const places = harness ? null : context?.places !== void 0 ? context.places : context?.roads ? null : slice.placeContacts ? createPlaceContacts(slice.placeContacts, {
@@ -168675,7 +168783,7 @@ var FogCityDriveCore = (function(exports) {
 		* A loose thing as knockables/pose.js knockedMatrix draws it: from its base, `at` = the body's centre (x, y, z) + q (0, -cy, 0),
 		* turned by q; and `turn`, q times the turn about +y its drawing stands at already (q yaw^-1, yaw the source's).
 		*/
-		function knockDrawn(pose, yaw) {
+		function knockDrawn(pose, yaw, rest = null) {
 			const [x, y, z, w] = pose.q, cy = pose.cy;
 			const tx = 2 * z * cy, tz = -2 * x * cy;
 			const at = [
@@ -168683,6 +168791,18 @@ var FogCityDriveCore = (function(exports) {
 				pose.y - cy + (z * tx - x * tz),
 				pose.z + w * tz - y * tx
 			];
+			if (rest) {
+				const [a, b, c, d] = rest;
+				return {
+					at,
+					turn: [
+						x * d - w * a - y * c + z * b,
+						y * d - w * b + x * c - z * a,
+						z * d - w * c - x * b + y * a,
+						w * d + x * a + y * b + z * c
+					]
+				};
+			}
 			const s = Math.sin(yaw / 2), c = Math.cos(yaw / 2);
 			return {
 				at,
@@ -168701,28 +168821,31 @@ var FogCityDriveCore = (function(exports) {
 		* its drawn model), tick by tick until it lies still, and again if the car strikes it where it lies.
 		*/
 		function knockLight(contacts) {
-			if (!light.length && !runClub && !jefferson && !kit?.knockable.size && !cones.length && !stallItems.length) return;
+			if (!light.length && !bikeShare && !runClub && !jefferson && !kit?.knockable.size && !cones.length && !stallItems.length) return;
 			options.knockTap?.(car);
 			car = knocks.step(car, DT, contacts);
+			const docked = bikeShare ? bikeShare.near(car, CAR.halfLength + 3 + 9) : NO_ONE, along = new Set(docked);
 			for (const item of [
 				...light,
+				...docked,
 				...runClub ? runClub.items : [],
 				...kit ? kit.items : [],
 				...stallItems,
 				...jefferson ? jefferson.stands : []
 			]) {
 				const key = item.key ?? item.knock;
-				if (!key || Math.abs(item.x - car.x) > CAR.halfLength + 3 || Math.abs(item.z - car.z) > CAR.halfLength + 3) continue;
+				if (!key || !along.has(item) && (Math.abs(item.x - car.x) > CAR.halfLength + 3 || Math.abs(item.z - car.z) > CAR.halfLength + 3)) continue;
 				if (knocks.knocked(key) && !flung.has(key)) {
 					flung.set(key, null);
 					knockYaw.set(key, item.knock ? -item.heading : item.yaw ?? 0);
+					if (along.has(item)) knockRest.set(key, bikeShare.rest(key));
 				}
 			}
 			for (const [key, was] of flung) {
 				const pose = knocks.pose(key);
 				if (!pose) continue;
 				if (was === true && pose.rest) continue;
-				const { at, turn } = knockDrawn(pose, knockYaw.get(key) ?? 0);
+				const { at, turn } = knockDrawn(pose, knockYaw.get(key) ?? 0, knockRest.get(key));
 				events.push({
 					type: "knock",
 					id: key,
@@ -169030,6 +169153,7 @@ var FogCityDriveCore = (function(exports) {
 			south?.reset();
 			knocks.reset();
 			flung.clear();
+			knockRest.clear();
 			spilt.clear();
 			spillMade = 0;
 			spillChanges = -1;
@@ -169067,6 +169191,7 @@ var FogCityDriveCore = (function(exports) {
 					moving: () => knocks.moving(),
 					changes: () => knocks.changes()
 				}) : null;
+				bikeShare = !harness && walkersMade?.bikeModels ? createBikeShare(walkersMade.docks, walkersMade.bikeModels) : null;
 			}
 			streetWalkers = crowd ? walkersMade : null;
 			streetWalkers?.reset();
@@ -169911,6 +170036,7 @@ var FogCityDriveCore = (function(exports) {
 			if (grind?.knock) events.push(grind.knock);
 			if (crowd) hearFootsteps();
 			streetWalkers?.frame(car);
+			if (streetWalkers) bikeShare?.frame(car);
 			if (crowd && animals) animals.pose(car, shyOf, DT);
 			parkLife?.step(DT, {
 				x: car.x,
@@ -170842,7 +170968,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 75,
+				coreVersion: 76,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -170928,6 +171054,16 @@ var FogCityDriveCore = (function(exports) {
 				z,
 				yaw
 			})),
+			/** The bike-share stations' things the knocks are offered now (each placed station whose close-up model has come), row then bikes, with each one's own turn where it stands (`rest`). */
+			bikeItems: () => bikeShare ? bikeShare.items().map(({ key, kind, x, y, z, yaw }) => ({
+				key,
+				kind,
+				x,
+				y,
+				z,
+				yaw,
+				rest: bikeShare.rest(key)
+			})) : [],
 			/** The game's street furniture kit near the drive (core/street-kit.mjs createStreetKit: items, knockable, nearby, near), or null. */
 			streetKit: kit,
 			/** The Marina run club (core/run-club.mjs createRunClub: step, nearby, people, items, visible, packed), or null. */

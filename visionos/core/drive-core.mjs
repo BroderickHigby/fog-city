@@ -102,6 +102,7 @@ import { createBoats, BOAT_KINDS, BOAT_ROW, BOATS_VIEW, DOCKED_LANE } from './bo
 import { createAirTaxis, AIR_TAXI_ROW, AIR_TAXIS_VIEW } from './air-taxis.mjs';
 import { createSliceArt, ART_LEVELS, ART_REACH_M, LOOP_REACH } from './public-art.mjs';
 import { createSouthContacts } from './south-contacts.mjs';
+import { createBikeShare, BIKE_ROW_M } from './bike-share.mjs';
 import { stallSource, ferryStallContacts } from '../../waterfront/promenade/ferry-stalls.js';
 import { createPlaceContacts } from './place-contacts.mjs';
 import { createPresidioSite, curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
@@ -148,7 +149,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 75;
+export const CORE_VERSION = 76;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -940,7 +941,7 @@ export function createDriveCore(source, options = {}) {
     return [...(crossings?.people ?? NO_ONE).filter(near), ...(crowd?.people ?? NO_ONE).filter(near), ...(streetWalkers ? streetWalkers.nearby(point) : NO_ONE).filter((p) => p.person)];
   };
   const knocks = harness ? createKnocks() : createKnocks({ floor: (x, z) => ground(x, z) + CURB_BASE_LIFT + tyre(x, z), blocked: (x, z, r) => circleBlocked(world, x, z, r), people: knockPeople });
-  const flung = new Map(), knockYaw = new Map();
+  const flung = new Map(), knockYaw = new Map(), knockRest = new Map();
   // (the trash struck litter bins spilled, by the game's knocks' own bodies: each piece's number for the app and whether it
   // was last told at rest; how many have spilled since the drive began; the knocks' changes when they were last looked at)
   const spilt = new Map();
@@ -961,6 +962,11 @@ export function createDriveCore(source, options = {}) {
       return out;
     },
   });
+  // The bike-share stations' bikes and rows of docks (core/bike-share.mjs, bike-share-layer.js since Dec 24), the next source of the
+  // knockables as main.js creates the layer (after the furniture layer, before the run club): `bikeShare` once the drive has the
+  // street walkers' docks (core/walkers.mjs createBikeDocks, the game's placing) and the record's station models; else none.
+  let bikeShare = null;
+  if (!harness) knocks.add({ near: (point, reach) => (bikeShare ? bikeShare.source.near(point, reach) : []) });
   // The game's street furniture kit near the drive (core/street-kit.mjs, the slice's `kit`): its
   // benches, bins, racks, cabinets, planters and bus shelter, the second source of the knockables
   // as main.js adds them (the furniture layer's, then the kit's); a test's whole city brings none.
@@ -2163,11 +2169,17 @@ export function createDriveCore(source, options = {}) {
    * A loose thing as knockables/pose.js knockedMatrix draws it: from its base, `at` = the body's centre (x, y, z) + q (0, -cy, 0),
    * turned by q; and `turn`, q times the turn about +y its drawing stands at already (q yaw^-1, yaw the source's).
    */
-  function knockDrawn(pose, yaw) {
+  function knockDrawn(pose, yaw, rest = null) {
     const [x, y, z, w] = pose.q, cy = pose.cy;
     // (q (0, -cy, 0): v + w t + u x t, t = 2 u x v)
     const tx = 2 * z * cy, tz = -2 * x * cy;
     const at = [pose.x + w * tx + y * tz, pose.y - cy + (z * tx - x * tz), pose.z + w * tz - y * tx];
+    // (a thing whose drawing stands at a whole turn of its own, `rest` [a, b, c, d], as a bike-share station's bikes and row on a
+    // tilted kerb: the app turns it by q rest^-1)
+    if (rest) {
+      const [a, b, c, d] = rest;
+      return { at, turn: [x * d - w * a - y * c + z * b, y * d - w * b + x * c - z * a, z * d - w * c - x * b + y * a, w * d + x * a + y * b + z * c] };
+    }
     const s = Math.sin(yaw / 2), c = Math.cos(yaw / 2);
     return { at, turn: [x * c + z * s, y * c - w * s, z * c - x * s, w * c + y * s] };
   }
@@ -2178,17 +2190,23 @@ export function createDriveCore(source, options = {}) {
    * its drawn model), tick by tick until it lies still, and again if the car strikes it where it lies.
    */
   function knockLight(contacts) {
-    if (!light.length && !runClub && !jefferson && !kit?.knockable.size && !cones.length && !stallItems.length) return;
+    if (!light.length && !bikeShare && !runClub && !jefferson && !kit?.knockable.size && !cones.length && !stallItems.length) return;
     // (for the tests: the car as its body step left it, which the knocks take)
     options.knockTap?.(car);
     // (main.js `car = knocks.step(car, DT, contacts)`: a heavy blow joins the car's own contacts, for the springs' jolt and the crash's sound)
     car = knocks.step(car, DT, contacts);
-    // (a thing is thrown from where it stood, within the car's length of the car)
-    for (const item of [...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...stallItems, ...(jefferson ? jefferson.stands : [])]) {
+    // (a thing is thrown from where it stood, within the car's length of the car; a bike-share station's row anywhere along it,
+    // with the bikes still in its docks: every thing of a station near the car)
+    const docked = bikeShare ? bikeShare.near(car, CAR.halfLength + 3 + BIKE_ROW_M) : NO_ONE, along = new Set(docked);
+    for (const item of [...light, ...docked, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...stallItems, ...(jefferson ? jefferson.stands : [])]) {
       const key = item.key ?? item.knock;
-      if (!key || Math.abs(item.x - car.x) > CAR.halfLength + 3 || Math.abs(item.z - car.z) > CAR.halfLength + 3) continue;
-      // (the turn its drawing stands at: the source's `yaw`, for the kit's things `-it.heading`)
-      if (knocks.knocked(key) && !flung.has(key)) { flung.set(key, null); knockYaw.set(key, item.knock ? -item.heading : item.yaw ?? 0); }
+      if (!key || (!along.has(item) && (Math.abs(item.x - car.x) > CAR.halfLength + 3 || Math.abs(item.z - car.z) > CAR.halfLength + 3))) continue;
+      // (the turn its drawing stands at: the source's `yaw`, for the kit's things `-it.heading`; a bike-share thing's whole turn)
+      if (knocks.knocked(key) && !flung.has(key)) {
+        flung.set(key, null);
+        knockYaw.set(key, item.knock ? -item.heading : item.yaw ?? 0);
+        if (along.has(item)) knockRest.set(key, bikeShare.rest(key));
+      }
     }
     for (const [key, was] of flung) {
       const pose = knocks.pose(key);
@@ -2197,7 +2215,7 @@ export function createDriveCore(source, options = {}) {
       // (knockables/pose.js knockedMatrix: the body turns about its centre of mass, `cy` over its base; its model stands on
       // its base, so it is drawn from the base `at` = centre + q (0, -cy, 0), turned by q. The drawn thing already stands at
       // its own turn about +y, `yaw` as its source gave it, which the body's q began from: the app turns it by q yaw^-1.)
-      const { at, turn } = knockDrawn(pose, knockYaw.get(key) ?? 0);
+      const { at, turn } = knockDrawn(pose, knockYaw.get(key) ?? 0, knockRest.get(key));
       events.push({ type: 'knock', id: key, kind: pose.kind, x: at[0], y: at[1], z: at[2], q: turn, rest: Boolean(pose.rest) });
       flung.set(key, Boolean(pose.rest));
     }
@@ -2447,6 +2465,7 @@ export function createDriveCore(source, options = {}) {
     south?.reset();
     knocks.reset();
     flung.clear();
+    knockRest.clear();
     // (the app clears the trash with the rest of the knocked things at a new drive)
     spilt.clear();
     spillMade = 0;
@@ -2497,6 +2516,8 @@ export function createDriveCore(source, options = {}) {
       walkersMade = people?.walkers && sides ? people.walkers({ stream: sides, world, routeSegments: curbs.segments, apronHeight: forecourt?.height,
         // (main.js patio: `sidewalk: (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z)`)
         sidewalk: (x, z) => routeStoneTop(x, z) ?? sides.stoneTop(x, z), moving: () => knocks.moving(), changes: () => knocks.changes() }) : null;
+      // (and the bike-share layer's things on the docks it places, made once with them as the page's layer is)
+      bikeShare = !harness && walkersMade?.bikeModels ? createBikeShare(walkersMade.docks, walkersMade.bikeModels) : null;
     }
     streetWalkers = crowd ? walkersMade : null;
     streetWalkers?.reset();
@@ -3223,6 +3244,9 @@ export function createDriveCore(source, options = {}) {
     // page's layers that place what the walkers step round, once a drawn frame with its camera:
     // here with the cab, whose cockpit the headset's camera is in)
     streetWalkers?.frame(car);
+    // (bike-share-layer.js update, after its replan: `write` asks a station's close-up model within BIKE_SHARE_LOD1_M of the
+    // camera, whose bikes the knocks are then offered)
+    if (streetWalkers) bikeShare?.frame(car);
     // (view.js render, once a drawn frame after the ticks, the cab for its camera: the dogs beside
     // their walkers, their trot moved on by the ground covered and eased by the frame's time, and
     // the pigeons pecking, stepping off from those near and drifting home)
@@ -3962,6 +3986,8 @@ export function createDriveCore(source, options = {}) {
     southContacts: south, placeContacts: places, presidio, stallTents: () => tents,
     /** The market stalls' parts the knocks take, by key (ferry-stalls.js stallSource's items and the tables' trays): none without the people. */
     stallItems: () => stallItems.map(({ key, kind, x, y, z, yaw }) => ({ key, kind, x, y, z, yaw })),
+    /** The bike-share stations' things the knocks are offered now (each placed station whose close-up model has come), row then bikes, with each one's own turn where it stands (`rest`). */
+    bikeItems: () => (bikeShare ? bikeShare.items().map(({ key, kind, x, y, z, yaw }) => ({ key, kind, x, y, z, yaw, rest: bikeShare.rest(key) })) : []),
     /** The game's street furniture kit near the drive (core/street-kit.mjs createStreetKit: items, knockable, nearby, near), or null. */
     streetKit: kit,
     /** The Marina run club (core/run-club.mjs createRunClub: step, nearby, people, items, visible, packed), or null. */

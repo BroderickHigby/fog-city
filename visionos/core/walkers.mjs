@@ -229,5 +229,7 @@ export function createStreetWalkers(record, { stream, world, routeSegments, apro
       people = [];
     },
     fixtures, docks, patios, walkers, held,
+    /** The station models' nodes a car moves (tools/game-walkers.mjs bikeStationModels), for core/bike-share.mjs; none in a record from before them. */
+    bikeModels: record.bike?.models ?? null,
   };
 }
