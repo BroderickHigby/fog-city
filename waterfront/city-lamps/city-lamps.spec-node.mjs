@@ -167,3 +167,58 @@ test('Grant Avenue has dragon lamps and strings of lanterns that clear a truck',
   assert.ok(!lanterns.visible);
   lamps.dispose();
 });
+
+test('the 22 Fillmore contact pairs turn back at Marina on a suspended loop', () => {
+  fresh();
+  const edge = roads.edges.find((e) => e.id === 'c5573000');
+  const posts = createLampPosts({ roads, world });
+  const [x, z] = edge.points.at(-1);
+  const poles = posts.near(x, z, 60);
+  const trolley = trolleyWires({ roads, world, ground, near: posts.near });
+  const wires = trolley.wires(x, z, 24);
+  const contacts = wires.filter((w) => w[7] === 0.011);
+  const key = (p) => p.slice(0, 3).map((v) => v.toFixed(3)).join(',');
+  const links = new Map();
+  for (const wire of contacts) {
+    const a = key(wire), b = key(wire.slice(3));
+    for (const [from, to] of [[a, b], [b, a]]) {
+      if (!links.has(from)) links.set(from, []);
+      links.get(from).push(to);
+    }
+  }
+  const [sx, sz] = edge.points[0];
+  const approach = contacts.filter((w) => Math.hypot(w[0] - sx, w[2] - sz) < 3 && Math.hypot(w[3] - x, w[5] - z) < 3);
+  assert.equal(approach.length, 4);
+  const starts = approach.map(key);
+  // The four original contacts must go on past the tip and return on the opposite side.
+  for (const [i, start] of starts.entries()) {
+    let prev = null, end = start;
+    const seen = new Set();
+    while (!seen.has(end)) {
+      seen.add(end);
+      const next = links.get(end).filter((p) => p !== prev);
+      if (!next.length) break;
+      assert.equal(next.length, 1, 'no fork or crossed conductors');
+      [prev, end] = [end, next[0]];
+    }
+    assert.equal(end, starts[3 - i], 'returns on the corresponding opposite wire');
+  }
+  // Both exact in-game curb lamps carry the hanger. A fallen lamp drops its stay until reset.
+  const anchors = poles.filter((p) => (roads.edges[p.edge].id === 'c5572201' && p.i === 2)
+    || (roads.edges[p.edge].id === 'c8704101' && p.i === 5));
+  assert.equal(anchors.length, 2);
+  const hanger = wires.find((w) => w[7] === 0.009 && w[6] === 0);
+  assert.ok(hanger, 'suspension droppers over the arc');
+  const stays = (set) => set.filter((w) => key(w) === key(hanger.slice(3)));
+  const held = stays(wires);
+  assert.equal(held.length, 2);
+  for (const pole of anchors) assert.ok(held.some((w) =>
+    w[3] === pole.x && w[5] === pole.z && Math.abs(w[4] - ground(pole.x, pole.z) - 6.6) < 0.001));
+  anchors[0].fall = {};
+  try {
+    const remaining = stays(trolley.wires(x, z, 24));
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0][3], anchors[1].x);
+  } finally { anchors[0].fall = null; }
+  assert.deepEqual(stays(trolley.wires(x, z, 24)), held);
+});
