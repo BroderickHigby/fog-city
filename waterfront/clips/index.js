@@ -8,7 +8,7 @@ const TYPES = ['video/mp4;codecs=avc1.4D401F', 'video/mp4;codecs=avc1.42E01F', '
 export const clipType = () => TYPES.find((t) => globalThis.MediaRecorder?.isTypeSupported?.(t)) ?? '';
 
 /** The clips on disk: put, all (newest first), remove. */
-function openStore() {
+export function openStore() {
   const ask = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
   const opened = new Promise((ok, no) => {
     const r = indexedDB.open('fogcity-clips', 1);
@@ -18,9 +18,9 @@ function openStore() {
   });
   const store = async (mode) => (await opened).transaction('clips', mode).objectStore('clips');
   return {
-    put: async (clip) => { // (a full disk can also show only when the whole write is closed off)
+    put: async (clip) => { // (a full disk can show at the write or only when it is closed off; both end in an abort that carries the error)
       const s = await store('readwrite'), t = s.transaction;
-      return new Promise((ok, no) => { t.oncomplete = () => ok(); t.onabort = t.onerror = () => no(t.error ?? new Error('not written')); s.put(clip); });
+      return new Promise((ok, no) => { t.oncomplete = () => ok(); t.onabort = () => no(t.error ?? new Error('not written')); s.put(clip); });
     },
     all: async () => (await ask((await store('readonly')).getAll())).sort((a, b) => b.at - a.at),
     remove: async (id) => ask((await store('readwrite')).delete(id)),

@@ -72,6 +72,9 @@ test('a full disk drops the oldest clips; another error drops none', async () =>
   const full = shelf(['c', 'b', 'a'], 2);
   await keepClip(full, { id: 'd' }, 16);
   assert.deepEqual(full.ids(), ['d', 'c']);
+  const stuck = { ...shelf(['c', 'b', 'a'], 99), remove: async () => { throw new Error('locked'); } };
+  await keepClip(stuck, { id: 'd' }, 3); // (stored: no error for the caller)
+  assert.deepEqual(stuck.ids(), ['d', 'c', 'b', 'a']);
   const broken = shelf(['c', 'b', 'a'], 0, 'UnknownError');
   await assert.rejects(keepClip(broken, { id: 'd' }, 3));
   assert.deepEqual(broken.ids(), ['c', 'b', 'a']);

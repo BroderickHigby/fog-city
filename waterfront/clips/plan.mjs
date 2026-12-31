@@ -86,5 +86,6 @@ export async function keepClip(store, clip, keep = CLIP.keep) {
       await store.remove(old.pop().id);
     }
   }
-  while (old.length >= keep) await store.remove(old.pop().id);
+  // (the clip is stored: a clean-up that fails is tried again with the next one)
+  try { while (old.length >= keep) await store.remove(old.pop().id); } catch (e) { console.warn('Clips: an old one stayed', e); }
 }
