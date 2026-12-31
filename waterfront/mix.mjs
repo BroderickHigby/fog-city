@@ -4,6 +4,8 @@
 
 /** The bus all sounds of the game share (the mute key turns it to 0). */
 export const BUS_LEVEL = 0.48;
+/** Its level now: nothing with the sound off, in the view from the air, and in a hidden tab, where no frame runs that could end the engine. */
+export const busLevel = ({ muted = false, air = false, hidden = false } = {}) => (muted || air || hidden ? 0 : BUS_LEVEL);
 /** Bay FM: its level, and its level under the host's voice. */
 export const MUSIC_LEVEL = 0.55;
 export const MUSIC_DUCKED = 0.16;
