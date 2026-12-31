@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import { createShadowTurns, goesFree, installShaderGate, rankOf } from './shader-gate.js';
 import { MENU_AT_LEAST, PHOTO_AT_LEAST, PHOTO_COST_MS } from './first-draw-pace.mjs';
-import { MOST, MOST_AHEAD } from './link-queue.mjs';
+import { MOST } from './link-queue.mjs';
 import { phase } from './ready.js';
 import { askForGame, offerGame } from '../menu-starts/asked.mjs';
 
@@ -156,6 +156,18 @@ test('behind the photo a slow chip gets at least 24 new programs with a picture,
   assert.equal(page.drawn, 120);
 });
 
+test('in front of the start menu the browser never has more than 12 new programs. With the press the ones that the photo waits for go at once', (t) => {
+  offerGame(); t.after(() => askForGame(AT_ONCE));
+  const page = behindThePhoto(t, { things: 80, small: 40, far: 40, cars: 5, own: 100, each: 20, link: 300 });
+  const open = () => page.links.filter((p) => p.at + 300 > page.t).length, seen = [];
+  for (let i = 0; i < 60; i++) { page.step(); seen.push(open()); }
+  assert.equal(Math.max(...seen), MOST, `${seen}`);
+  const before = page.links.length;
+  askForGame(AT_ONCE); page.step();
+  assert.equal(page.links.filter((p) => !p.needless).length, 90, 'eighty in the picture and the ten cars');
+  assert.ok(page.links.length - before > 3 * MOST);
+});
+
 test('the photo waits until the chip has made the programs of the last picture, not only until they were sent there', (t) => {
   const page = behindThePhoto(t, { things: 20, own: 300, each: 200 });
   let sent = 0;
@@ -165,7 +177,7 @@ test('the photo waits until the chip has made the programs of the last picture, 
 });
 
 test('while somebody waits, what the photo does not need goes to the browser one at a time, when nothing else is there', async (t) => {
-  for (const [asked, most] of [[true, 1], [false, MOST_AHEAD + 10]]) await t.test(asked ? 'somebody waits' : 'in front of the start menu nobody does', (t) => {
+  for (const [asked, most] of [[true, 1], [false, MOST]]) await t.test(asked ? 'somebody waits' : 'in front of the start menu nobody does', (t) => {
     if (!asked) { offerGame(); t.after(() => askForGame(AT_ONCE)); }
     const page = behindThePhoto(t, { things: 20, small: 40, far: 40, cars: 5, own: 100, each: 20, link: 200 });
     for (let i = 0; i < 4000 && page.links.length < 110; i++) page.step();

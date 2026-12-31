@@ -7,7 +7,7 @@
 // So the game keeps the row itself. A new program waits here, and MOST at a time are with the browser. The levels:
 //   0  what the photo waits for: the last picture, or its shadows, left out something that somebody would miss. It goes at
 //      once: all of it is needed, and the linkers must not run dry while the page builds the rest of the start for a second or two.
-//      (With `read`, Safari's engine, it only goes before the others: see turn());
+//      (Only before the others, no more at once than those, while nobody waits yet, or in Safari's engine: `rush`, turn());
 //   1  what else that picture left out;
 //   2  what is needed soon: along the way of the first half minute, near a drive;
 //   3  everything else, in the order in which it came.
@@ -28,8 +28,9 @@ export const LEVELS = 4;
 /** Safari's engine, in a drive: a question that took longer than this waited for programs. Then only one goes at a time, and one more with each turn that did not wait. */
 const WAITED_MS = 30;
 
-/** read(program): asks for a linked program's uniforms and attributes. Given only where the row goes on with turn(), not with frame(). */
-export function createLinkQueue({ gl, read = null }) {
+/** read(program): asks for a linked program's uniforms and attributes. Given only where the row goes on with turn(), not with frame().
+ *  rush(): somebody waits now, and what the photo waits for goes at once. */
+export function createLinkQueue({ gl, read = null, rush = () => read === null }) {
   const compile = gl.compileShader, link = gl.linkProgram;
   const rows = Array.from({ length: LEVELS }, () => new Set()), at = new Map(); // three's programs that wait -> their level
   const shaders = new Set(); // held back
@@ -87,7 +88,7 @@ export function createLinkQueue({ gl, read = null }) {
     want(p, level) {
       const was = at.get(p);
       if (was === undefined || level >= was) return;
-      if (level === 0 && !read) { release(p); return; }
+      if (level === 0 && rush()) { release(p); return; }
       rows[was].delete(p); rows[level].add(p); at.set(p, level);
     },
     /** Once a frame. mayAsk: the chip is idle, a question is answered at once. levels: only the first so many go now. */
@@ -96,6 +97,7 @@ export function createLinkQueue({ gl, read = null }) {
         let asks = 0;
         sent = sent.filter((p) => !gone(p) && (asks >= ASKS || (asks++, !p.isReady())));
       }
+      if (rush()) for (const p of rows[0]) release(p);
       for (const row of rows.slice(0, levels)) for (const p of row) { if (sent.length >= most) break; release(p); }
       stats.rows = rows.map((row) => row.size);
     },

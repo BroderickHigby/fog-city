@@ -368,7 +368,10 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   // The row in which they go to the chip (link-queue.mjs), from phase.inTurn() on. It stays after the photo: the rest of the row goes beside the drive.
   // Safari's engine has no pace, but it needs the row most: `alone`, every program waits for its turn there. ?linkRow=0: off.
   const alone = !pace && photoUp() && Boolean(renderer.info?.programs) && new URLSearchParams(globalThis.location?.search ?? '').get('linkRow') !== '0';
-  const links = photo || alone ? createLinkQueue({ gl, read: alone ? (p) => { readProgram(p); read.add(p); linked.add(p); } : null }) : null;
+  // (While the start menu stands in front of a start without a list, no more go at once than in any other picture: sixty in one go stopped the page for 4 to 7 s on a
+  // slow computer, and a press had no answer for so long. Once somebody waits, they go: the photo is in front then.)
+  const rush = () => !alone && (listed() || isAnswered());
+  const links = photo || alone ? createLinkQueue({ gl, rush, read: alone ? (p) => { readProgram(p); read.add(p); linked.add(p); } : null }) : null;
   // Programs of the start that were made while the page built the street (ready-made.mjs), and those that still come.
   const made = photo ? phase.readyMade ?? null : null;
   if (!photo) endUnfollowed(phase.readyMade, renderer.info.programs);
@@ -419,7 +422,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
       links.begin();
       renderer.compile(seen, cam, sc);
       wantAll(seen, (o, m) => missedNow(o, m, cam) ? 0 : 1);
-      links.frame(false, alone ? MOST : MOST_AHEAD, awaits() ? 1 : undefined);
+      links.frame(false, rush() ? MOST_AHEAD : MOST, awaits() ? 1 : undefined);
     };
     /** main.js, between two pieces of the start: the next ones, for those that are done. */
     if (alone) phase.moreLinks = () => { if (photoUp()) links.turn({ restMs: ROW_REST_MS }); };
