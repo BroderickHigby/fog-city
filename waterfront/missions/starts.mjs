@@ -19,6 +19,8 @@ export const STARTS = Object.freeze({
   rearmM: 22, nearM: 160,
   /** Nobody drives this far in one step (m): the player was put there. */
   leapM: 12,
+  /** A booked rider so near the car (m) has it: it is on its way to them, or they get in. (A press for a rider finds one up to 56 m ahead.) */
+  riderM: 60,
   /** The calls: the first after so long free (s), the next so long after the last one or after a mission; no mission further away (m). */
   firstS: 20, nextS: 120, afterS: 75, callM: 2400,
   /** An offer stands so long (s). */

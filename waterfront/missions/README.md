@@ -27,6 +27,7 @@ it are `../story-voices/`). The next chapter starts from anywhere: key Y, the co
 One press or none, always:
 
 1. **The ring.** Drive into it slowly (under 20 mph), or walk into it. Whoever drives through it faster sees its offer: one press starts it.
+   While the car is less than 60 m (200 feet) from its booked rider, it starts nothing.
 2. **The city map.** Each mission is a sign on it. A click shows its card with "Start now".
 3. **The radio.** Bay FM calls one out after a while of free driving, and a small card offers it: "Play" with key Y, with the
    controller's X or with a tap. It is one line at the edge while the car rolls.

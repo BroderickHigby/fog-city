@@ -2723,16 +2723,18 @@ async function start() {
   const raceEnd = attachRaceEnd({
     parent: $('hud'),
     riding: () => trainer.connected() && mode === 'driver' && !walking.player,
-    away: () => mode !== 'driver' || Boolean(walking.player) || Boolean(fareTarget(fare)) || lettingRiderOut() || globalThis.__fogPlayground?.mapOpen?.() === true,
+    away: () => mode !== 'driver' || Boolean(walking.player) || Boolean(fareTarget(fare)) || lettingRiderOut() || globalThis.__fogPlayground?.mapOpen?.() === true || todaysShift(),
     hold: () => !$('options').hidden || (trainer.connected() && !trainer.pedalling()),
     blocked: () => pageUp(),
     device: () => holding(),
     me: () => ({ x: car.x, z: car.z, gas: lastInput.throttle ?? 0 }),
   });
+  /** Today's shift is on, or its card with the total is up. That card says what comes next ("Again", "Free drive"): the list lay under it and took Enter, Esc, A and B. */
+  const todaysShift = () => Boolean(globalThis.__daily?.on?.()) || document.body.classList.contains('daily-end');
   let raceEndOf = null; // (the race whose list was opened: closed, it stays closed)
   /** Once a frame: the list after a race with a result card (the opening race's own comes from sticky/index.js), and its count. */
   function raceEndFrame(dt) {
-    const after = mode === 'driver' && !walking.player && !missions()?.story.ending() ? race.afterRace?.({ long: raceEnd.riding() }) : null; // (a trainer rider goes on to the long courses, anyone else up the ladder: race/next-course.mjs nextAfter; the same riding() as the list's count)
+    const after = mode === 'driver' && !walking.player && !todaysShift() && !missions()?.story.ending() ? race.afterRace?.({ long: raceEnd.riding() }) : null; // (a trainer rider goes on to the long courses, anyone else up the ladder: race/next-course.mjs nextAfter; the same riding() as the list's count)
     if (after && after.key !== raceEndOf) {
       raceEndOf = after.key;
       // (an opening race that was left is the opening race again: its reward, and no stake)
@@ -4153,9 +4155,10 @@ async function start() {
         : fareTarget(fare)
           ? 'Cancel fare'
           : 'Start a fare';
-      // (never over the road of a race, nor over a menu, a card, a note or what somebody says)
+      // (never over the road of a race, nor over a menu, a card, a note or what somebody says, and never under the loading photo or the one of a jump:
+      // the same name comes again only after ten minutes)
       districtName.frame({ name: instruments.districtAt(walking.player ?? car), at: walking.player ?? car, t: seconds,
-        quiet: race.locked() || Boolean(multiplayer?.racing()) || !$('options').hidden || Boolean(document.querySelector(NAME_WAITS_FOR)) });
+        quiet: !gameSeen() || globalThis.__fogPlayground?.hopping?.() === true || race.locked() || Boolean(multiplayer?.racing()) || !$('options').hidden || Boolean(document.querySelector(NAME_WAITS_FOR)) });
       lastHud = seconds;
     } else if (mode === 'intro') instruments.prepare(car); // (the small map's first sheet: the first picture after the press does not wait for it)
     $('hud').classList.toggle('launching', race.launching());
@@ -4558,7 +4561,7 @@ async function start() {
   // The loops (waterfront/loops): the cabbie rank, gigs, free-roam flow, streets driven, relics. A separate chunk, loaded
   // when the browser is idle after the start: nothing of it is on the way to the first frame.
   const loopsCtx = { $, scene, camera, renderer, roads, world, ground, race, meter, params, storage: store, menu, touchScreen, geography: { world, roads, districts, boundary }, audio: () => streetAudio,
-    get: () => ({ mode, car, walking: walking.player, riding: riding ? (riding.tram ? 'tram' : 'car') : null, vehicle: riding?.record?.model?.id ?? 'taxi', fare,
+    get: () => ({ mode, car, walking: walking.player, riding: riding ? (riding.tram ? 'tram' : 'car') : null, vehicle: riding?.record?.model?.id ?? 'taxi', fare, rider: promenade?.passenger(),
       menuOpen: !$('options').hidden, cameraMode, autopilot: Boolean(autopilot), vehicles: traffic.vehicles, weather, simTick,
       // (on a streetcar or a cable car: which one, and at a cable car's grip the grip, the brake and the bells rung)
       tram: riding?.tram ? { id: riding.tram.id, system: riding.tram.system === 'cable' ? 'cable' : 'street', gripman: Boolean(riding.tram.gripman),
