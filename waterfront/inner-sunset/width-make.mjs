@@ -105,7 +105,11 @@ const crowded = new Set();
 
 // Held by hand: Noriega St's block into 19th Ave (c9652000). The signal pole the pipeline sets on 19th Ave's leg for the wider
 // street stands in the corner building (street-widths.spec-node.mjs). It waits for 19th Ave's own width.
-const HELD = new Set(['c9652000']);
+// Also held: the blocks whose narrower corners leave a road that is no longer level from curb to curb
+// (city-surfaces/road-level.json may only shrink): Pacheco St into 14th Ave (c10086000, c10087000) and Fanning Way
+// (c5405000) on the Golden Gate Heights slope, and Kirkham St's two blocks at 14th Ave (c7851000, c7852000), whose
+// smaller corner bumps Lurline St. They wait for the road levelling to reach those hills.
+const HELD = new Set(['c9652000', 'c10086000', 'c10087000', 'c5405000', 'c7851000', 'c7852000']);
 
 const rows = [], seen = [];
 for (const e of roads.edges) {
