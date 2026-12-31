@@ -153,6 +153,9 @@ final class GetawayTests: XCTestCase {
         XCTAssertGreaterThan(line, 0, "the wharf sprint reached its line")
         print("wharf list: the line on tick \(line) (Node 4325)")
         loop.autodrive = false
+        // (the player's own controls after the line, none held: main.js offers the list to a driver, `mode === 'driver'`, not
+        // on Ride Along, the assisted mode, which is the game's tour mode)
+        inputs.mode = .gazePinch
         var result = -1, list = -1, end = -1, leave = -1, finished = false
         var rows: [String] = [], count: Double? = -1, card: RaceCard?, timer: [(Int, Double)] = [], afterLeave: DriveHUD?
         for m in 1...900 {

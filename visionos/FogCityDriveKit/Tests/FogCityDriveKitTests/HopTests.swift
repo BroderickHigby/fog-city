@@ -24,6 +24,8 @@ final class HopTests: XCTestCase {
         }
         XCTAssertGreaterThan(line, 0, "the wharf sprint reached its line")
         loop.autodrive = false
+        // (the player's own controls, none held: the list after a race is a driver's, not Ride Along's, main.js `mode === 'driver'`)
+        inputs.mode = .gazePinch
         var presenter = DrivePresenter(eye: CourseTests.eye)
         var rows: [String] = []
         for _ in 1...400 where rows.isEmpty {
