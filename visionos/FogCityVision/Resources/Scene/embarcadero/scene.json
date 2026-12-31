@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "ad8277c8190c70f4"
  },
- "sceneVersion": "b363b4354c08d83e",
+ "sceneVersion": "e3af9b78a323a85d",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -49705,6 +49705,24 @@
    "triangles": 352,
    "gripped": 23,
    "castsShadow": true
+  },
+  "phone": {
+   "file": "phone.fcm",
+   "source": "waterfront/promenade/view.js (phones), waterfront/promenade/gestures.mjs",
+   "node": "phone",
+   "size": [
+    0.155,
+    0.076,
+    0.009
+   ],
+   "screen": [
+    0,
+    0,
+    1
+   ],
+   "triangles": 12,
+   "armed": 23,
+   "castsShadow": false
   }
  },
  "boarding": {
@@ -52352,6 +52370,7 @@
   "runner-tank-shorts.skin": "379f998f66ce0161ca28532f6ea221962feb0eb9a7f4ea6d3e727eadfda188b7",
   "near-bodies.json": "d21e31df1cbae6a769cc921dad19d8d9ea07747fc8c58c585e07292b8a2911bc",
   "totes.fcm": "992391a2996031cec50721fe0673012e0a6eb71fdc3bf0c696537ab1928dca39",
+  "phone.fcm": "d3a55ca30f899e289550abf928bf3c2feef738009dacd5b20f0dcb7cfe55b3fb",
   "boarding.json": "9af6983201299abeb04d7ea9bac6754f2bcc466761322b9d9d1cab5a9ddd2611",
   "audio/door/door-unlatch.wav": "7ea78cf4adc17ed7bc48e66dff306cd50ec1c4dd20ec0dc1ccb1125d7bd16bb1",
   "audio/door/door-shut.wav": "ae2656868b1c6a2d263b9e851a4a3d1469e69b18f654aaae4950db25bfae53ad"

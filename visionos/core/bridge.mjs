@@ -191,6 +191,12 @@ export function createBridge(sliceText, options = {}) {
      */
     nearTotes: () => core.nearTotesPacked(),
     /**
+     * The near bodies whose arms cheer or film a car going by fast after the last tick
+     * (drive-core.mjs nearGesturesPacked; core/near-bodies.mjs NEAR_GESTURE): for each, the
+     * person's id, the gesture, its weight, the view's clock and the person's offset (NearGesture).
+     */
+    nearGestures: () => core.nearGesturesPacked(),
+    /**
      * The fare's rider getting into and out of the cab as the game draws it, from the record (the
      * text of scene.json boarding.file, tools/game-boarding.mjs; '' for none: the rider then shows
      * only seated): the game's own boarding (waterfront/boarding) poses the body the game seats

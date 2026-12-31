@@ -8533,7 +8533,7 @@ var FogCityDriveCore = (function(exports) {
 			steer: bend
 		} : input;
 	}
-	var turn$6 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var turn$7 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	/** The place on a line nearest to a point: { x, z, heading, off (m right of the line) }. */
 	function nearestOn(points, x, z) {
 		let best = null, least = Infinity;
@@ -8563,7 +8563,7 @@ var FogCityDriveCore = (function(exports) {
 		const lead = 8 + Math.abs(speed) * .7, ax = x + Math.sin(heading) * lead, az = z - Math.cos(heading) * lead;
 		const to = nearestOn((wayAt(ax, az, heading, 25) ?? here).points, ax, az), off = Math.max(-6, Math.min(6, on.off));
 		const tx = to.x + Math.cos(to.heading) * off, tz = to.z + Math.sin(to.heading) * off;
-		return Math.max(-.6, Math.min(.6, 2.2 * turn$6(Math.atan2(tx - x, -(tz - z)) - heading)));
+		return Math.max(-.6, Math.min(.6, 2.2 * turn$7(Math.atan2(tx - x, -(tz - z)) - heading)));
 	}
 	//#endregion
 	//#region waterfront/curbs.mjs
@@ -11278,7 +11278,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	/** v turned by q. */
-	function turn$5(q, x, y, z) {
+	function turn$6(q, x, y, z) {
 		const [a, b, c, w] = q, tx = 2 * (b * z - c * y), ty = 2 * (c * x - a * z), tz = 2 * (a * y - b * x);
 		return [
 			x + w * tx + b * tz - c * ty,
@@ -11286,7 +11286,7 @@ var FogCityDriveCore = (function(exports) {
 			z + w * tz + a * ty - b * tx
 		];
 	}
-	var back$1 = (q, x, y, z) => turn$5([
+	var back$1 = (q, x, y, z) => turn$6([
 		-q[0],
 		-q[1],
 		-q[2],
@@ -11295,7 +11295,7 @@ var FogCityDriveCore = (function(exports) {
 	/** I^-1 applied to a world vector. */
 	function ease$4(s, x, y, z) {
 		const [a, b, c] = back$1(s.q, x, y, z);
-		return turn$5(s.q, a / s.ix, b / s.iy, c / s.iz);
+		return turn$6(s.q, a / s.ix, b / s.iy, c / s.iz);
 	}
 	/** How much a unit push along n at r (from the center) moves that point: 1/m + the turning part. */
 	function give(s, rx, ry, rz, nx, ny, nz) {
@@ -11346,13 +11346,13 @@ var FogCityDriveCore = (function(exports) {
 				hz
 			]
 		]) {
-			const [ax, , az] = turn$5(s.q, x, y, z);
+			const [ax, , az] = turn$6(s.q, x, y, z);
 			along += Math.abs(ax * dx + az * dz) * h;
 		}
 		return along;
 	}
 	function middle(s) {
-		const [x, y, z] = turn$5(s.q, 0, s.half[1] - s.cy, 0);
+		const [x, y, z] = turn$6(s.q, 0, s.half[1] - s.cy, 0);
 		return [
 			s.x + x,
 			s.y + y,
@@ -11362,14 +11362,14 @@ var FogCityDriveCore = (function(exports) {
 	function span$1(s) {
 		let low = Infinity, high = -Infinity;
 		for (const [a, b, c] of CORNERS$1) {
-			const y = s.y + turn$5(s.q, a * s.half[0], b * 2 * s.half[1] - s.cy, c * s.half[2])[1];
+			const y = s.y + turn$6(s.q, a * s.half[0], b * 2 * s.half[1] - s.cy, c * s.half[2])[1];
 			low = Math.min(low, y);
 			high = Math.max(high, y);
 		}
 		return [low, high];
 	}
 	/** How far it has tipped from upright, 0 to pi. */
-	var tiltOf = (s) => Math.acos(Math.max(-1, Math.min(1, turn$5(s.q, 0, 1, 0)[1])));
+	var tiltOf = (s) => Math.acos(Math.max(-1, Math.min(1, turn$6(s.q, 0, 1, 0)[1])));
 	/** One tick on the ground at height `floor`. Changes `s`. */
 	function moveBody(s, dt, floor = s.floor) {
 		if (s.rest) return s;
@@ -11388,7 +11388,7 @@ var FogCityDriveCore = (function(exports) {
 		s.vy -= BODY$2.gravity * h;
 		const touching = [];
 		for (const [a, b, c] of CORNERS$1) {
-			const [rx, ry, rz] = turn$5(s.q, a * s.half[0], b * 2 * s.half[1] - s.cy, c * s.half[2]);
+			const [rx, ry, rz] = turn$6(s.q, a * s.half[0], b * 2 * s.half[1] - s.cy, c * s.half[2]);
 			const deep = floor - (s.y + ry);
 			if (deep < -.004) continue;
 			const vn = velocityAt(s, rx, ry, rz)[1];
@@ -11574,10 +11574,10 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** The compass bearing of the nose, on the level. */
 	function bearing$1(q) {
-		const [x, , z] = turn$5(q, 0, 0, -1);
+		const [x, , z] = turn$6(q, 0, 0, -1);
 		return Math.atan2(x, -z);
 	}
-	var upOf = (q) => turn$5(q, 0, 1, 0);
+	var upOf = (q) => turn$6(q, 0, 1, 0);
 	/** Between two attitudes, the short way. */
 	function between$1(a, b, t) {
 		const d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3], s = d < 0 ? -1 : 1, w = Math.acos(Math.min(1, Math.abs(d)));
@@ -11594,8 +11594,8 @@ var FogCityDriveCore = (function(exports) {
 	function startRoll(car, { pitch = 0, roll = 0, offset = 0 }, rates) {
 		const q = attitude(car.heading, (car.pitch ?? 0) + pitch, roll - (car.roll ?? 0));
 		const cap = (v) => Math.max(-ROLL$2.spinMost, Math.min(ROLL$2.spinMost, v));
-		const w = turn$5(q, cap(rates.pitch ?? 0), 0, cap(rates.roll ?? 0));
-		const yaw = turn$5(q, 0, -(car.yawRate ?? 0), 0);
+		const w = turn$6(q, cap(rates.pitch ?? 0), 0, cap(rates.roll ?? 0));
+		const yaw = turn$6(q, 0, -(car.yawRate ?? 0), 0);
 		const vault = Math.max(Math.abs(cap(rates.roll ?? 0)) * .86, Math.abs(cap(rates.pitch ?? 0)) * 1.33) * ROLL$2.vault;
 		const vy = car.grounded === false ? car.vy ?? 0 : Math.max(0, car.vy ?? 0) + vault;
 		return {
@@ -11612,8 +11612,8 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** I^-1 (per kg) times a world vector. */
 	var ease$3 = (q, v) => {
-		const l = turn$5(back(q), ...v);
-		return turn$5(q, l[0] / ROLL$2.k2[0], l[1] / ROLL$2.k2[1], l[2] / ROLL$2.k2[2]);
+		const l = turn$6(back(q), ...v);
+		return turn$6(q, l[0] / ROLL$2.k2[0], l[1] / ROLL$2.k2[1], l[2] / ROLL$2.k2[2]);
 	};
 	var cross$1 = (a, b) => [
 		a[1] * b[2] - a[2] * b[1],
@@ -11682,7 +11682,7 @@ var FogCityDriveCore = (function(exports) {
 			v[1] -= ROLL$2.gravity * h;
 			const on = [];
 			for (const [ax, ay, az, rubber] of points) {
-				const r = turn$5(q, ax, ay - ROLL$2.com, az), deep = (ground(px + r[0], pz + r[2]) - (y + r[1])) * N[1];
+				const r = turn$6(q, ax, ay - ROLL$2.com, az), deep = (ground(px + r[0], pz + r[2]) - (y + r[1])) * N[1];
 				if (deep < 0) continue;
 				const c = cross$1(r, N), vn = dot$3(v, N) + dot$3(cross$1(w, r), N);
 				on.push({
@@ -11774,7 +11774,7 @@ var FogCityDriveCore = (function(exports) {
 	function clear(q, x, z, ground, points) {
 		let y = -Infinity;
 		for (const [ax, ay, az] of points) {
-			const r = turn$5(q, ax, ay - ROLL$2.com, az);
+			const r = turn$6(q, ax, ay - ROLL$2.com, az);
 			y = Math.max(y, ground(x + r[0], z + r[2]) - r[1]);
 		}
 		return y;
@@ -17547,7 +17547,7 @@ var FogCityDriveCore = (function(exports) {
 				b * q[2] - a * q[0],
 				b * q[3] - a * q[1]
 			];
-			const [x, y, z] = turn$5(local, 0, ROLL$2.com, 0);
+			const [x, y, z] = turn$6(local, 0, ROLL$2.com, 0);
 			body.quaternion.set(...local);
 			body.position.set(-x, high - y, -z);
 			raise(chassis, body, c, p, surface);
@@ -31328,9 +31328,9 @@ var FogCityDriveCore = (function(exports) {
 		wagon: "surf-wagon"
 	});
 	var models = new Map(streetVehicles.map((m) => [m.id, m]));
-	var turn$4 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	var turn$5 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	/** The compass heading of a kit car turned by `angle`. */
-	var kerbHeading = (angle) => turn$4(Math.PI - angle);
+	var kerbHeading = (angle) => turn$5(Math.PI - angle);
 	/**
 	* A planned kerb car as a usable vehicle, or null when no fleet model matches its type.
 	* `body` is the walker's vehicle body (waterfront/on-foot.js: a box with a top to stand on).
@@ -35995,7 +35995,7 @@ var FogCityDriveCore = (function(exports) {
 		return P;
 	}
 	/** Hands as (out to the side, up, ahead) of the shoulder, metres. */
-	var ARMS = Object.freeze({
+	var ARMS$1 = Object.freeze({
 		down: [[
 			.05,
 			-.53,
@@ -36080,7 +36080,7 @@ var FogCityDriveCore = (function(exports) {
 			V: [0, 0],
 			heading,
 			tilt: [0, 0],
-			arms: ARMS.down.map((a) => [...a]),
+			arms: ARMS$1.down.map((a) => [...a]),
 			feet: [foot(LEFT), foot(RIGHT)],
 			swing: null,
 			wave: 0
@@ -37036,7 +37036,7 @@ var FogCityDriveCore = (function(exports) {
 				a.V = [hx * now + f.side[0] * under, hz * now + f.side[1] * under];
 				const lean = -.3 * Math.sin(Math.PI * Math.min(1, f.t / .3)) + .74 * Math.max(0, k - .18) ** 2 / .67;
 				turnActor(a, Math.atan2(f.dx, -f.dz), Math.abs(Math.cos(a.heading - Math.atan2(f.dx, -f.dz)) + 1) < .6 ? 0 : 2.2);
-				carry$1(a, k < .65 ? wheel(a, ARMS.out, 1) : ARMS.ahead, [f.dx * lean, f.dz * lean], 14);
+				carry$1(a, k < .65 ? wheel(a, ARMS$1.out, 1) : ARMS$1.ahead, [f.dx * lean, f.dz * lean], 14);
 				stepFeet(a, env, .84 - .16 * k * k, 1.35);
 				draw();
 				if (k >= 1 && f.before) {
@@ -37054,7 +37054,7 @@ var FogCityDriveCore = (function(exports) {
 				if (t < crouch) {
 					const k = smooth$8(t / crouch);
 					if (f.move !== "hop") turnActor(a, on, t < 0 ? 0 : 5.5);
-					carry$1(a, t < 0 ? ARMS.guard : ARMS.back, t < 0 ? [-f.dx * .1, -f.dz * .1] : [f.dx * .42 * k, f.dz * .42 * k], t < 0 ? 12 : 16);
+					carry$1(a, t < 0 ? ARMS$1.guard : ARMS$1.back, t < 0 ? [-f.dx * .1, -f.dz * .1] : [f.dx * .42 * k, f.dz * .42 * k], t < 0 ? 12 : 16);
 					a.H = [
 						f.at[0] + f.dx * .1 * k,
 						f.at[1] - .035 * smooth$8(f.t / .12) - .19 * k,
@@ -37076,7 +37076,7 @@ var FogCityDriveCore = (function(exports) {
 							foot[2] + f.dz * .3 * u
 						];
 					}
-					carry$1(a, f.move === "dive" ? ARMS.ahead : f.move === "hop" ? ARMS.up : f.lead ? [ARMS.drive[1], ARMS.drive[0]] : ARMS.drive, [f.dx * (f.move === "dive" ? .75 : .3), f.dz * (f.move === "dive" ? .75 : .3)], 16);
+					carry$1(a, f.move === "dive" ? ARMS$1.ahead : f.move === "hop" ? ARMS$1.up : f.lead ? [ARMS$1.drive[1], ARMS$1.drive[0]] : ARMS$1.drive, [f.dx * (f.move === "dive" ? .75 : .3), f.dz * (f.move === "dive" ? .75 : .3)], 16);
 					watch(0);
 				}
 				draw();
@@ -37106,7 +37106,7 @@ var FogCityDriveCore = (function(exports) {
 						a.fly.at[0] -= a.V[0] * DT$1;
 						a.fly.at[2] -= a.V[1] * DT$1;
 					}
-					carry$1(a, f.move === "hop" ? u < .6 ? ARMS.up : ARMS.out : u < .45 ? f.lead ? [ARMS.drive[1], ARMS.drive[0]] : ARMS.drive : ARMS.out, [f.dx * .22, f.dz * .22], 9);
+					carry$1(a, f.move === "hop" ? u < .6 ? ARMS$1.up : ARMS$1.out : u < .45 ? f.lead ? [ARMS$1.drive[1], ARMS$1.drive[0]] : ARMS$1.drive : ARMS$1.out, [f.dx * .22, f.dz * .22], 9);
 					const down = fly(a);
 					draw();
 					if (down) {
@@ -37132,7 +37132,7 @@ var FogCityDriveCore = (function(exports) {
 				const a = f.actor, speed = Math.hypot(...a.V), slow = Math.max(0, speed - (f.move === "hop" ? 4 : 3.6) * DT$1), k = smooth$8(f.t / .5), to = car ? Math.atan2(car.x - a.H[0], a.H[2] - car.z) : a.heading;
 				a.V = speed > .02 ? a.V.map((v) => v * slow / speed) : [0, 0];
 				const left = f.t > .22 ? turnActor(a, to, 3.2) : 9, much = Math.min(1, speed / 2);
-				carry$1(a, f.t < .7 && speed > .3 ? wheel(a, ARMS.out, much) : ARMS.down, [f.dx * .34 * (1 - k) + f.dx * speed * .05, f.dz * .34 * (1 - k) + f.dz * speed * .05], 8);
+				carry$1(a, f.t < .7 && speed > .3 ? wheel(a, ARMS$1.out, much) : ARMS$1.down, [f.dx * .34 * (1 - k) + f.dx * speed * .05, f.dz * .34 * (1 - k) + f.dz * speed * .05], 8);
 				stepFeet(a, env, .72 + (STANDS - .72) * smooth$8((f.t - .15) / .5));
 				watch(smooth$8((f.t - .1) / .3));
 				draw();
@@ -37316,6 +37316,13 @@ var FogCityDriveCore = (function(exports) {
 		const h = w.thrill;
 		if (h?.kind !== "cheer" || tick < h.start + 18 || tick > h.end - 12) return 0;
 		return .13 * Math.max(0, Math.sin((tick - h.start - 18) * DT$1 * Math.PI * 2.4 + w.id % 5));
+	}
+	/** How far into the gesture a person is, 0 to 1 (arms go up and come down). */
+	function thrillWeight(w, tick) {
+		const h = w.thrill;
+		if (!h || h.kind === "look" || tick < h.start) return 0;
+		const k = Math.min(1, (tick - h.start) * DT$1 / .35, (h.end - tick) * DT$1 / .35);
+		return k <= 0 ? 0 : k * k * (3 - 2 * k);
 	}
 	/** The car is put somewhere else (the grid may be only 25 m away), not driven there, when it goes this far in one tick (m). */
 	var PUT_M = 4;
@@ -116850,7 +116857,7 @@ var FogCityDriveCore = (function(exports) {
 	var _q$2 = new Quaternion();
 	var _qa$1 = new Quaternion();
 	var _qp = new Quaternion();
-	var UP$2 = new Vector3(0, 1, 0);
+	var UP$3 = new Vector3(0, 1, 0);
 	/** Turn a bone by a world-space rotation q (its children follow). */
 	function rotateWorld(bone, q) {
 		bone.getWorldQuaternion(_qa$1);
@@ -116922,7 +116929,7 @@ var FogCityDriveCore = (function(exports) {
 			turns: bones.map((b) => [b, b.quaternion.clone()])
 		};
 		_fwd.set(Math.sin(body.yaw), 0, -Math.cos(body.yaw));
-		_right.crossVectors(_fwd, UP$2).normalize();
+		_right.crossVectors(_fwd, UP$3).normalize();
 		body.root.updateMatrixWorld(true);
 		rotateWorld(rig.spine, _q$2.setFromAxisAngle(_right, -SPRINT.lean * k));
 		if (head) rotateWorld(head, _q$2.setFromAxisAngle(_right, SPRINT.lean * .7 * k));
@@ -116968,7 +116975,7 @@ var FogCityDriveCore = (function(exports) {
 			l.end
 		]).map((b) => [b, b.quaternion.clone()]));
 		_fwd.set(Math.sin(body.yaw), 0, -Math.cos(body.yaw));
-		_pole$1.copy(_fwd).addScaledVector(UP$2, .1);
+		_pole$1.copy(_fwd).addScaledVector(UP$3, .1);
 		body.content.position.y = body.feet.standY;
 		body.root.updateMatrixWorld(true);
 		const shift = (leg, by) => {
@@ -117017,7 +117024,7 @@ var FogCityDriveCore = (function(exports) {
 			turns: bones.map((b) => [b, b.quaternion.clone()])
 		};
 		_fwd.set(Math.sin(body.yaw), 0, -Math.cos(body.yaw));
-		_right.crossVectors(_fwd, UP$2).normalize();
+		_right.crossVectors(_fwd, UP$3).normalize();
 		if (pose.roll) {
 			const pivot = .55;
 			_q$2.setFromAxisAngle(_right, -pose.roll);
@@ -117046,9 +117053,9 @@ var FogCityDriveCore = (function(exports) {
 				leg.lower.getWorldPosition(_a$2);
 				leg.end.getWorldPosition(_b$3);
 				const length = _c$3.distanceTo(_a$2) + _a$2.distanceTo(_b$3);
-				target.copy(_c$3).addScaledVector(UP$2, -(length - .06 - pose.tuck * .42)).addScaledVector(_fwd, (i === 0 ? .06 : -.04) - .05 * pose.tuck);
+				target.copy(_c$3).addScaledVector(UP$3, -(length - .06 - pose.tuck * .42)).addScaledVector(_fwd, (i === 0 ? .06 : -.04) - .05 * pose.tuck);
 			}
-			_pole$1.copy(_fwd).addScaledVector(UP$2, .1);
+			_pole$1.copy(_fwd).addScaledVector(UP$3, .1);
 			reach$2(leg, target.clone(), _pole$1);
 			if (pose.roll === 0) {
 				leg.end.getWorldQuaternion(_qa$1);
@@ -117066,37 +117073,37 @@ var FogCityDriveCore = (function(exports) {
 			const want = _b$3.copy(_a$2);
 			switch (pose.arms) {
 				case "back":
-					want.addScaledVector(_fwd, -.32).addScaledVector(UP$2, -.42).addScaledVector(_right, side * .12);
+					want.addScaledVector(_fwd, -.32).addScaledVector(UP$3, -.42).addScaledVector(_right, side * .12);
 					break;
 				case "up":
-					want.addScaledVector(_fwd, .3).addScaledVector(UP$2, .42).addScaledVector(_right, side * .08);
+					want.addScaledVector(_fwd, .3).addScaledVector(UP$3, .42).addScaledVector(_right, side * .08);
 					break;
 				case "side":
-					want.addScaledVector(_fwd, .18).addScaledVector(UP$2, -.35).addScaledVector(_right, side * .32);
+					want.addScaledVector(_fwd, .18).addScaledVector(UP$3, -.35).addScaledVector(_right, side * .32);
 					break;
 				case "push":
-					want.addScaledVector(_fwd, .28).addScaledVector(UP$2, -.5).addScaledVector(_right, side * .1);
+					want.addScaledVector(_fwd, .28).addScaledVector(UP$3, -.5).addScaledVector(_right, side * .1);
 					break;
 				case "grip": if (pose.grip) want.set(pose.grip.x, pose.grip.y, pose.grip.z).addScaledVector(_right, side * .24);
-				else want.addScaledVector(UP$2, .6);
+				else want.addScaledVector(UP$3, .6);
 			}
 			_hand.lerp(want, k);
-			_pole$1.copy(_fwd).multiplyScalar(-1).addScaledVector(UP$2, -.4).addScaledVector(_right, side * .4);
+			_pole$1.copy(_fwd).multiplyScalar(-1).addScaledVector(UP$3, -.4).addScaledVector(_right, side * .4);
 			reach$2(arm, _hand.clone(), _pole$1);
 		});
 	}
 	/** Shortest signed turn from a to b, in (-pi, pi]. */
-	function turn$2(a, b) {
+	function turn$3(a, b) {
 		const d = (b - a) % (2 * Math.PI);
 		return d > Math.PI ? d - 2 * Math.PI : d <= -Math.PI ? d + 2 * Math.PI : d;
 	}
 	/** Drawn heading for the frame: eases toward the sim heading, snapping on the first frame or a reversal. */
 	function easeYaw(drawn, target, dt) {
 		if (!Number.isFinite(drawn) || !(dt > 0)) return target;
-		const d = turn$2(drawn, target);
+		const d = turn$3(drawn, target);
 		if (Math.abs(d) > 2.6) return target;
 		const next = drawn + d * (1 - Math.exp(-14 * dt));
-		return Math.abs(turn$2(next, target)) < 1e-4 ? target : next;
+		return Math.abs(turn$3(next, target)) < 1e-4 ? target : next;
 	}
 	var PlayerBodies = class PlayerBodies {
 		group = new Group();
@@ -139855,6 +139862,138 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region waterfront/promenade/gestures.mjs
+	var ARMS = ["R", "L"];
+	/** Direction of the upper arm and the forearm per gesture. `s`: 1 right, -1 left; t: seconds; p: the person's own offset. */
+	var POSES = {
+		cheer: (s, t, p) => {
+			const k = Math.sin(t * 9 + p) * .16;
+			return [[
+				.42 * s + k,
+				.9,
+				.12
+			], [
+				.14 * s + k * 1.6,
+				1,
+				.1
+			]];
+		},
+		fist: (s, t, p) => s > 0 ? [[
+			.5,
+			.3,
+			.62
+		], [
+			.1 + Math.sin(t * 13 + p) * .22,
+			1,
+			.3 + Math.cos(t * 13 + p) * .18
+		]] : [[
+			-.62,
+			-.72,
+			-.1
+		], [
+			.72,
+			-.35,
+			.45
+		]],
+		hands: (s, t, p) => {
+			const k = Math.sin(t * 5 + p) * .14;
+			return [[
+				.66 * s,
+				-.35 + k,
+				.45
+			], [
+				.5 * s,
+				.75 + k,
+				.42
+			]];
+		},
+		laugh: (s, t, p) => {
+			const k = Math.sin(t * 17 + p) * .06;
+			return [[
+				.34 * s,
+				-.85,
+				.16 + k
+			], [
+				-.62 * s,
+				-.12 + k,
+				.72
+			]];
+		},
+		film: (s) => [[
+			.3 * s,
+			-.42,
+			.8
+		], [
+			-.42 * s,
+			.72,
+			.62
+		]]
+	};
+	var from = new Vector3$1();
+	var to$1 = new Vector3$1();
+	var a$1 = new Vector3$1();
+	var b$1 = new Vector3$1();
+	var world = new Quaternion$1();
+	var swing = new Quaternion$1();
+	var turn$2 = new Quaternion$1();
+	var inverse = new Quaternion$1();
+	var UP$2 = new Vector3$1(0, 1, 0);
+	function createGestures() {
+		const rigs = /* @__PURE__ */ new WeakMap(), posed = [];
+		function rigOf(root) {
+			let rig = rigs.get(root);
+			if (rig !== void 0) return rig;
+			const arms = ARMS.map((s) => [
+				"UpperArm",
+				"Forearm",
+				"Hand"
+			].map((n) => root.getObjectByName(`Bip01_${s}_${n}`)));
+			rig = arms.every((arm) => arm.every(Boolean)) ? { arms } : null;
+			rigs.set(root, rig);
+			return rig;
+		}
+		function aim(bone, child, dir, heading, weight) {
+			bone.updateWorldMatrix(true, false);
+			child.updateWorldMatrix(false, false);
+			from.subVectors(b$1.setFromMatrixPosition(child.matrixWorld), a$1.setFromMatrixPosition(bone.matrixWorld)).normalize();
+			const sin = Math.sin(heading), cos = Math.cos(heading);
+			to$1.set(dir[0] * cos + dir[2] * sin, dir[1], dir[0] * sin - dir[2] * cos).normalize();
+			turn$2.identity().slerp(swing.setFromUnitVectors(from, to$1), weight);
+			bone.getWorldQuaternion(world).premultiply(turn$2);
+			posed.push({
+				bone,
+				original: bone.quaternion.clone()
+			});
+			bone.quaternion.copy(bone.parent.getWorldQuaternion(inverse).invert().multiply(world));
+			bone.updateMatrixWorld(true);
+		}
+		return {
+			begin() {
+				for (let i = posed.length - 1; i >= 0; i--) posed[i].bone.quaternion.copy(posed[i].original);
+				posed.length = 0;
+			},
+			/** Lay the gesture over the body. For 'film': where the phone is, in `phone` (a Matrix4), and true. */
+			apply(root, kind, weight, heading, time, phase, phone) {
+				const pose = POSES[kind], rig = root && pose && weight > .01 ? rigOf(root) : null;
+				if (!rig) return false;
+				rig.arms.forEach(([upper, fore, hand], i) => {
+					const dirs = pose(i ? -1 : 1, time, phase);
+					aim(upper, fore, dirs[0], heading, weight);
+					aim(fore, hand, dirs[1], heading, weight);
+				});
+				if (kind !== "film" || weight < .6) return false;
+				a$1.setFromMatrixPosition(rig.arms[0][2].matrixWorld);
+				b$1.setFromMatrixPosition(rig.arms[1][2].matrixWorld);
+				a$1.add(b$1).multiplyScalar(.5);
+				a$1.y += .07;
+				a$1.x += Math.sin(heading) * .05;
+				a$1.z -= Math.cos(heading) * .05;
+				phone.makeRotationFromQuaternion(world.setFromAxisAngle(UP$2, -heading)).setPosition(a$1);
+				return true;
+			}
+		};
+	}
+	//#endregion
 	//#region waterfront/occupants/roster.mjs
 	var RIDER_FILES = Object.freeze(CROWD_FILES.filter((file) => file !== "models/crowd/Male_Adult_10.glb"));
 	//#endregion
@@ -139904,6 +140043,21 @@ var FogCityDriveCore = (function(exports) {
 		"floor",
 		"glance",
 		"plays"
+	]);
+	/** gestures.mjs POSES by name, in the order NEAR_GESTURE's kind counts them. */
+	var GESTURE_KINDS = Object.freeze([
+		"cheer",
+		"fist",
+		"hands",
+		"laugh",
+		"film"
+	]);
+	Object.freeze([
+		"id",
+		"kind",
+		"weight",
+		"time",
+		"phase"
 	]);
 	/**
 	* A clip weighing on a body's pose, in the order three.js's mixer mixes them: its place in the
@@ -139997,8 +140151,9 @@ var FogCityDriveCore = (function(exports) {
 	* The near bodies for the record nearCore wrote. `step(list, ...)` once a tick does the view's
 	* near part for the people listed (the view's list: the nearest first, the fare's rider ahead of
 	* all, each { w, d, y, phase }); `packed()` gives the bodies drawn, NEAR_ROW each, and
-	* `fallsPacked()` the falls among them, NEAR_FALL each, and `totesPacked()` the ids of those
-	* whose person carries a canvas tote (view.js's bags: market-bags.js), in their order; `near(id)` says
+	* `fallsPacked()` the falls among them, NEAR_FALL each, `totesPacked()` the ids of those
+	* whose person carries a canvas tote (view.js's bags: market-bags.js), in their order, and
+	* `gesturesPacked()` those whose arms cheer or film (NEAR_GESTURE each); `near(id)` says
 	* whether a person has one (their figure is not drawn then). `people`: the crowd's people as the
 	* view is made with them (`state.people`: the runners read the outfits the crowd gave its own).
 	*/
@@ -140047,12 +140202,13 @@ var FogCityDriveCore = (function(exports) {
 			return plays;
 		};
 		const glances = createGlances();
+		const gestures = createGestures(), phoneAt = new Matrix4(), phones = /* @__PURE__ */ new Map();
 		const seen = /* @__PURE__ */ new Set(), nearNow = /* @__PURE__ */ new Set(), looks = /* @__PURE__ */ new Map(), offset = {
 			x: 0,
 			z: 0
 		};
 		const before = new Quaternion(), turn = new Quaternion(), parentTurn = new Quaternion(), up = new Vector3();
-		let time = 0, hornAt = -Infinity, lastSweep = 0, rows = [], falls = [], totes = [], reach = 1;
+		let time = 0, hornAt = -Infinity, lastSweep = 0, rows = [], falls = [], totes = [], gesturing = [], reach = 1;
 		/** view.js lookOf, the part the near bodies use: the phase, and the gait walkingGait keeps on it. */
 		const lookOf = (w, phase) => {
 			let l = looks.get(w.id);
@@ -140071,6 +140227,7 @@ var FogCityDriveCore = (function(exports) {
 			* `busy` view.js's `busy` (`state.people.some(w=>w.busy)`, the quality not low).
 			*/
 			step(list, dt, tick, car, pas, lively = false, keep = null, busy = false) {
+				gestures.begin();
 				glances.begin();
 				time += dt;
 				const tier = busy ? NEAR_VIEW.busy : NEAR_VIEW, nearCap = tier.cap, nearM = tier.nearM, nearKeep = tier.keepM;
@@ -140087,6 +140244,8 @@ var FogCityDriveCore = (function(exports) {
 				rows = [];
 				falls = [];
 				totes = [];
+				gesturing = [];
+				phones.clear();
 				for (const item of list) {
 					const { w, d, y } = item;
 					leapDrawOffset(w.dodge, 0, offset);
@@ -140130,6 +140289,11 @@ var FogCityDriveCore = (function(exports) {
 								head.parent.getWorldQuaternion(parentTurn);
 								up.set(0, 1, 0).applyQuaternion(parentTurn.invert());
 								glance = 2 * Math.atan2(turn.x * up.x + turn.y * up.y + turn.z * up.z, turn.w);
+								if (w.thrill && !w.robot) {
+									const weight = thrillWeight(w, tick), kind = GESTURE_KINDS.indexOf(w.thrill.kind);
+									if (gestures.apply(root, w.thrill.kind, weight, -root.rotation.y, time, w.id % 6, phoneAt)) phones.set(w.id, Array.from(phoneAt.elements));
+									if (kind >= 0 && weight > .01) gesturing.push(w.id, kind, weight, time, w.id % 6);
+								}
 							}
 							const index = humans.characterIndex(w.id);
 							const body = humans.kinds[index].bodies.get(String(w.id)), plays = playsOf(body, clipIndex[index]);
@@ -140149,6 +140313,10 @@ var FogCityDriveCore = (function(exports) {
 			fallsPacked: () => falls,
 			/** The ids of the bodies drawn whose person carries a canvas tote (view.js's bags), in their order. */
 			totesPacked: () => totes,
+			/** The bodies drawn whose arms cheer or film (NEAR_GESTURE each), in their order. */
+			gesturesPacked: () => gesturing,
+			/** Where the game's gestures put a filming person's phone this tick (16 numbers, for the tests; none on a stand-in). */
+			phoneOf: (id) => phones.get(id) ?? null,
 			/** The body PlayerBodies keeps for a person (its root, mixer, feet: for the tests): a rider's body, else a runner's. */
 			bodyOf: (id) => humans.kinds[humans.characterIndex(id)]?.bodies.get(String(id)) ?? runners.kinds[runners.characterIndex(id)]?.bodies.get(String(id)) ?? null,
 			near: (id) => nearNow.has(id),
@@ -171858,7 +172026,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 85;
+	var CORE_VERSION = 86;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -173650,6 +173818,14 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		function nearTotesPacked() {
 			return Float64Array.from(nearBodies ? nearBodies.totesPacked() : NO_ONE, (n) => finite(n));
+		}
+		/**
+		* The near bodies whose arms cheer or film a car going by fast after the last tick
+		* (core/near-bodies.mjs gesturesPacked, NEAR_GESTURE each: gestures.mjs laid over the clips after
+		* the glance), which the app lays over its bones; the run club's runners have none.
+		*/
+		function nearGesturesPacked() {
+			return Float64Array.from(nearBodies ? nearBodies.gesturesPacked() : NO_ONE, (n) => finite(n));
 		}
 		/**
 		* The near bodies' record (tools/game-near-bodies.mjs nearCore, as an object or JSON text), or
@@ -176731,7 +176907,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 85,
+				coreVersion: 86,
 				simVersion: 28,
 				dt: DT$1,
 				slice: slice.sliceId,
@@ -176848,6 +177024,7 @@ var FogCityDriveCore = (function(exports) {
 			nearPacked,
 			nearFallsPacked,
 			nearTotesPacked,
+			nearGesturesPacked,
 			boardingRecord,
 			boardingPacked,
 			boardingWalker,
@@ -177769,6 +177946,12 @@ var FogCityDriveCore = (function(exports) {
 			* nearTotesPacked): their ids, each hung a bag from the hand on their side (NearTote).
 			*/
 			nearTotes: () => core.nearTotesPacked(),
+			/**
+			* The near bodies whose arms cheer or film a car going by fast after the last tick
+			* (drive-core.mjs nearGesturesPacked; core/near-bodies.mjs NEAR_GESTURE): for each, the
+			* person's id, the gesture, its weight, the view's clock and the person's offset (NearGesture).
+			*/
+			nearGestures: () => core.nearGesturesPacked(),
 			/**
 			* The fare's rider getting into and out of the cab as the game draws it, from the record (the
 			* text of scene.json boarding.file, tools/game-boarding.mjs; '' for none: the rider then shows

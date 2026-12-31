@@ -11,7 +11,8 @@ import simd
 /// and glances.mjs do (visionos/tools/near-pose.mjs is the same in JavaScript, held to the game's
 /// own bones by visionos/tests/near-bodies.spec-node.mjs). One knocked over, leaping or getting up
 /// carries the tumble's joints (`fall`), which its skeleton follows after the clips (TumblePose);
-/// one whose person carries a canvas tote (`tote`) has it hung from the hand on their side (NearTote).
+/// one whose person carries a canvas tote (`tote`) has it hung from the hand on their side (NearTote);
+/// one who cheers or films a car going by fast (`gesture`) has the arms laid over the clips (GesturePose).
 public struct NearBody: Equatable {
     /// A clip weighing on the pose: its place in the body's clips (NearClipFile.Body.clips), the
     /// clip's time (s) and its weight, in the order the mixer mixes them.
@@ -42,12 +43,14 @@ public struct NearBody: Equatable {
     public var fall: NearFall?
     /// Whether the person carries a canvas tote (drive-core.mjs nearTotesPacked).
     public var tote: Bool
+    /// The arms' gesture laid over the clips (drive-core.mjs nearGesturesPacked), or nil.
+    public var gesture: NearGesture?
 
     /// A row's numbers before its plays (NEAR_ROW in core/near-bodies.mjs), and each play's (NEAR_PLAY).
     public static let width = 9
     public static let playWidth = 3
 
-    public init(id: Int, body: Int, position: SIMD3<Double>, yaw: Double, floor: Double, glance: Double, plays: [Play], fall: NearFall? = nil, tote: Bool = false) {
+    public init(id: Int, body: Int, position: SIMD3<Double>, yaw: Double, floor: Double, glance: Double, plays: [Play], fall: NearFall? = nil, tote: Bool = false, gesture: NearGesture? = nil) {
         self.id = id
         self.body = body
         self.position = position
@@ -57,6 +60,15 @@ public struct NearBody: Equatable {
         self.plays = plays
         self.fall = fall
         self.tote = tote
+        self.gesture = gesture
+    }
+
+    /// The bodies of a packed list with their falls, totes and gestures (NearGesture.gestures(packed:), by id).
+    public static func bodies(packed values: [Double], falls: [Int: NearFall], totes: Set<Int>, gestures: [Int: NearGesture]) -> [NearBody] {
+        var out = bodies(packed: values, falls: falls, totes: totes)
+        if gestures.isEmpty { return out }
+        for i in out.indices { out[i].gesture = gestures[out[i].id] }
+        return out
     }
 
     /// The bodies of a packed list, each with its fall among `falls` (by id) and whether its person
@@ -283,6 +295,8 @@ public struct NearPose {
     public var joints: [BonePose]
     /// The canvas tote hung from the hand on the person's side, or nil (NearTote).
     public var tote: NearTote? = nil
+    /// Where a filming person's phone is in the world (GesturePose), or nil.
+    public var phone: simd_double4x4? = nil
 
     /// The body's frame as a matrix: translate, then turn about up by -yaw.
     public var root: simd_double4x4 {
@@ -321,6 +335,11 @@ public enum NearPoses {
                 mixed.joints[j].turn = NearClipFile.slerpFlat(p.turn, q.turn, share)
             }
             if let a = was.tote, let b = pose.tote { mixed.tote = NearTote.between(a, b, share) }
+            if let a = was.phone, let b = pose.phone {
+                var m = b
+                m.columns.3 = a.columns.3 + (b.columns.3 - a.columns.3) * share
+                mixed.phone = m
+            }
             return mixed
         }
     }
@@ -348,6 +367,8 @@ public final class NearPoser {
     private let tumbles: [TumblePose.Bones?]
     /// Each body's grip bones, a hand each, that a tote hangs from (NearTote.grips).
     private let grips: [(left: Int?, right: Int?)]
+    /// Each body's arms that a gesture aims (GesturePose.arms; nil for a body without them).
+    private let arms: [[GesturePose.Arm]?]
 
     /// A body's shoes: their vertices before skinning with their joints and weights, and each joint's inverse bind.
     struct Feet {
@@ -378,6 +399,7 @@ public final class NearPoser {
         heads = file.header.bodies.map { body in body.skeleton.firstIndex { file.header.bones[$0] == "Bip01_Head" } ?? -1 }
         tumbles = file.header.bodies.map { body in TumblePose.bones(names: body.skeleton.map { file.header.bones[$0] }) }
         grips = file.header.bodies.map { body in NearTote.grips(names: body.skeleton.map { file.header.bones[$0] }) }
+        arms = file.header.bodies.map { body in GesturePose.arms(names: body.skeleton.map { file.header.bones[$0] }) }
         feet = file.header.bodies.enumerated().map { b, body in
             guard b < skins.count, let skin = skins[b], skin.header.joints.count == body.skeleton.count else { return nil }
             return NearPoser.shoes(skin)
@@ -524,6 +546,10 @@ public final class NearPoser {
         let chain = simd_double4x4(columns: (SIMD4(c[0], c[1], c[2], c[3]), SIMD4(c[4], c[5], c[6], c[7]), SIMD4(c[8], c[9], c[10], c[11]), SIMD4(c[12], c[13], c[14], c[15])))
         var pose = NearPose(id: near.id, body: b, position: SIMD3(near.position.x, near.position.y + body.content.t[1] + lift, near.position.z),
                             yaw: near.yaw, lift: lift, joints: [])
+        // (view.js: `if(w.thrill&&!w.robot&&gestures.apply(root,w.thrill.kind,thrillWeight(w,state.tick),-root.rotation.y,time,w.id%6,phoneAt))`, after the glance)
+        if let gesture = near.gesture, let rig = arms[b] {
+            pose.phone = GesturePose.pose(rig, parents: body.parents, chain: chain, locals: &locals, root: pose.root, gesture: gesture, heading: near.yaw)
+        }
         if let fall = near.fall, let bones = tumbles[b] {
             TumblePose.pose(bones, parents: body.parents, chain: chain, locals: &locals, root: pose.root, fall: fall)
         }

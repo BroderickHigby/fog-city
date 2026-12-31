@@ -8652,3 +8652,72 @@ test('a shopper\'s canvas tote still hangs as market-bags.js and view.js hang it
   inOrder(poser, ['pose.joints = joints', 'if near.tote {', 'pose.tote = NearTote.hung(id: near.id, rootAt: near.position, yaw: near.yaw, grips: grips[b])'], 'NearBodies.swift posed');
   inOrder(app, ['if let tote = pose.tote {', 'bag.transform = Transform(matrix: tote.transform)'], 'NearPeople.swift');
 });
+
+test('the arms of one who cheers or films a fast cab, or shakes a fist at it once up, are still raised as gestures.mjs and view.js raise them: each upper arm then forearm turned toward the gesture\'s way by its weight, after the glance, the phone between the filming hands (core/near-bodies.mjs hands the gestures over; tools/near-pose.mjs and GesturePose.swift raise the arms)', () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const inOrder = (text, lines, what) => {
+    let from = 0;
+    for (const line of lines) { const at = text.indexOf(line, from); assert.ok(at >= 0, `${what}: ${line}`); from = at + 1; }
+  };
+  const gestures = read('waterfront/promenade/gestures.mjs'), view = read('waterfront/promenade/view.js'), thrills = read('waterfront/promenade/thrills.mjs'), tumble = read('waterfront/promenade/tumble.mjs');
+  const nearBodies = read('visionos/core/near-bodies.mjs'), core = read('visionos/core/drive-core.mjs'), spec = read('visionos/tools/near-pose.mjs');
+  const swift = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/GesturePose.swift'), poser = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/NearBodies.swift');
+  const driveCore = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveCore.swift'), app = read('visionos/FogCityVision/Sources/NearPeople.swift');
+  // -- gestures.mjs: the arms, each pose's ways, the aim, the phone
+  inOrder(gestures, ["const ARMS = ['R', 'L'];", "const arms = ARMS.map((s) => ['UpperArm', 'Forearm', 'Hand'].map((n) => root.getObjectByName(`Bip01_${s}_${n}`)));",
+    'rig = arms.every((arm) => arm.every(Boolean)) ? { arms } : null;',
+    'from.subVectors(b.setFromMatrixPosition(child.matrixWorld), a.setFromMatrixPosition(bone.matrixWorld)).normalize();',
+    'to.set(dir[0] * cos + dir[2] * sin, dir[1], dir[0] * sin - dir[2] * cos).normalize();',
+    'turn.identity().slerp(swing.setFromUnitVectors(from, to), weight);', 'bone.getWorldQuaternion(world).premultiply(turn);',
+    'bone.quaternion.copy(bone.parent.getWorldQuaternion(inverse).invert().multiply(world));', 'bone.updateMatrixWorld(true);',
+    'const pose = POSES[kind], rig = root && pose && weight > .01 ? rigOf(root) : null;',
+    'const dirs = pose(i ? -1 : 1, time, phase);', 'aim(upper, fore, dirs[0], heading, weight);', 'aim(fore, hand, dirs[1], heading, weight);',
+    "if (kind !== 'film' || weight < .6) return false;",
+    'a.add(b).multiplyScalar(.5); a.y += .07; a.x += Math.sin(heading) * .05; a.z -= Math.cos(heading) * .05;',
+    'phone.makeRotationFromQuaternion(world.setFromAxisAngle(UP, -heading)).setPosition(a);'], 'gestures.mjs');
+  // (each of the game's POSES is the spec's, word for word, in GESTURE_KINDS' order)
+  const poses = [...gestures.matchAll(/^ {2}(\w+): (\(s.*),$/gm)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(poses.map(([kind]) => kind), ['cheer', 'fist', 'hands', 'laugh', 'film'], 'gestures.mjs POSES');
+  for (const [kind, body] of poses) assert.ok(spec.includes(`\n  ${body},\n`), `near-pose.mjs GESTURE_POSES: ${kind}`);
+  assert.ok(nearBodies.includes("export const GESTURE_KINDS = Object.freeze(['cheer', 'fist', 'hands', 'laugh', 'film']);"));
+  assert.ok(swift.includes('public static let kinds = ["cheer", "fist", "hands", "laugh", "film"]'));
+  // (and the Swift's ways, number for number)
+  for (const [game, mine] of [['const k = Math.sin(t * 9 + p) * .16; return [[.42 * s + k, .9, .12], [.14 * s + k * 1.6, 1, .1]];', ['let k = sin(t * 9 + p) * 0.16', 'return (SIMD3(0.42 * s + k, 0.9, 0.12), SIMD3(0.14 * s + k * 1.6, 1, 0.1))']],
+    ['s > 0 ? [[.5, .3, .62], [.1 + Math.sin(t * 13 + p) * .22, 1, .3 + Math.cos(t * 13 + p) * .18]] : [[-.62, -.72, -.1], [.72, -.35, .45]]', ['if s > 0 { return (SIMD3(0.5, 0.3, 0.62), SIMD3(0.1 + sin(t * 13 + p) * 0.22, 1, 0.3 + cos(t * 13 + p) * 0.18)) }', 'return (SIMD3(-0.62, -0.72, -0.1), SIMD3(0.72, -0.35, 0.45))']],
+    ['const k = Math.sin(t * 5 + p) * .14; return [[.66 * s, -.35 + k, .45], [.5 * s, .75 + k, .42]];', ['let k = sin(t * 5 + p) * 0.14', 'return (SIMD3(0.66 * s, -0.35 + k, 0.45), SIMD3(0.5 * s, 0.75 + k, 0.42))']],
+    ['const k = Math.sin(t * 17 + p) * .06; return [[.34 * s, -.85, .16 + k], [-.62 * s, -.12 + k, .72]];', ['let k = sin(t * 17 + p) * 0.06', 'return (SIMD3(0.34 * s, -0.85, 0.16 + k), SIMD3(-0.62 * s, -0.12 + k, 0.72))']],
+    ['film: (s) => [[.3 * s, -.42, .8], [-.42 * s, .72, .62]],', ['return (SIMD3(0.3 * s, -0.42, 0.8), SIMD3(-0.42 * s, 0.72, 0.62))']]]) {
+    assert.ok(gestures.includes(game), `gestures.mjs: ${game}`);
+    inOrder(swift, mine, 'GesturePose.swift ways');
+  }
+  inOrder(swift, ['guard gesture.weight > 0.01, arms.count == 2', 'let to = TumblePose.unit(SIMD3(dir.x * cosine + dir.z * sine, dir.y, dir.x * sine - dir.z * cosine))',
+    'let turn = slerp(SIMD4(0, 0, 0, 1), TumblePose.fromUnitVectors(from, to), gesture.weight)', 'let turned = TumblePose.multiply(turn, TumblePose.worldTurn(world[bone]))',
+    'locals[bone].turn = TumblePose.multiply(TumblePose.conjugate(TumblePose.worldTurn(parent)), turned)',
+    'let ways = NearGesture.ways(kind: gesture.kind, side: i == 0 ? 1 : -1, t: gesture.time, p: gesture.phase)', 'aim(arm.upper, arm.fore, ways.upper)', 'aim(arm.fore, arm.hand, ways.fore)',
+    'guard gesture.kind == NearGesture.film, gesture.weight >= 0.6 else { return nil }', 'a.y += 0.07', 'a.x += sine * 0.05', 'a.z -= cosine * 0.05',
+    'let q = TumblePose.fromAxisAngle(SIMD3(0, 1, 0), -heading)'], 'GesturePose.swift pose');
+  inOrder(spec, ['const to = unit3([dir[0] * cos + dir[2] * sin, dir[1], dir[0] * sin - dir[2] * cos]);', 'const turn = slerp([0, 0, 0, 1], fromUnitVectors(from, to), weight);',
+    'if (kind !== GESTURE_FILM || weight < .6) return null;', 'a[1] += .07; a[0] += sin * .05; a[2] -= cos * .05;'], 'near-pose.mjs nearGesture');
+  // -- who: thrills.mjs's weight and kinds, tumble.mjs's mood once up
+  inOrder(thrills, ['export function thrillWeight(w,tick){', "if(!h||h.kind==='look'||tick<h.start)return 0;", 'const k=Math.min(1,(tick-h.start)*DT/.35,(h.end-tick)*DT/.35);', 'return k<=0?0:k*k*(3-2*k);'], 'thrills.mjs thrillWeight');
+  assert.ok(thrills.includes("return k<.42?'cheer':k<.74?'film':'look';"), 'thrills.mjs thrillKind');
+  assert.ok(tumble.includes('w.thrill = { kind: f.mood, start: env.tick, end: env.tick + Math.round(TUMBLE.mood / DT), back: 0 };'), 'tumble.mjs: the mood once up');
+  // -- view.js: put back before the glance's, laid over after the glance, the phone where it holds it, the tote after
+  assert.ok(view.includes('robots?.begin(dt);gestures.begin();glances.begin();'));
+  inOrder(view, ['fallers.get(rigId).pose((w.jog?runners:humans).rootOf(rigId),w);', 'continue;', 'if(!w.jog&&w!==pas){', 'if(!w.robot)glances.apply(root,glanceYaw(',
+    'if(w.thrill&&!w.robot&&gestures.apply(root,w.thrill.kind,thrillWeight(w,state.tick),-root.rotation.y,time,w.id%6,phoneAt)){phones.setMatrixAt(films++,phoneAt);}',
+    'if(w.tote)bags.add(w,humans.rootOf(rigId));'], 'view.js');
+  // -- the port: the core lays the game's gestures over as view.js does and hands them over
+  inOrder(nearBodies, ['gestures.begin();', 'glances.begin();', 'time += dt;', 'const root = humans.rootOf(w.id);', 'if (w !== pas && root) {',
+    'glances.apply(root, glanceYaw(', 'if (w.thrill && !w.robot) {', 'const weight = thrillWeight(w, tick), kind = GESTURE_KINDS.indexOf(w.thrill.kind);',
+    'if (gestures.apply(root, w.thrill.kind, weight, -root.rotation.y, time, w.id % 6, phoneAt)) phones.set(w.id, Array.from(phoneAt.elements));',
+    'if (kind >= 0 && weight > .01) gesturing.push(w.id, kind, weight, time, w.id % 6);',
+    'rows.push(w.id, index, x, y, z, body.yaw, floor, glance, plays.length / 3, ...plays);', 'if (w.tote && root) totes.push(w.id);'], 'core/near-bodies.mjs');
+  assert.ok(core.includes('return Float64Array.from(nearBodies ? nearBodies.gesturesPacked() : NO_ONE, (n) => finite(n));'), 'drive-core.mjs nearGesturesPacked');
+  // -- the app: the gestures go on their bodies, the arms raised after the glance and before a tumble and the tote, the phone drawn where it is held
+  assert.ok(driveCore.includes('gestures: NearGesture.gestures(packed: numbers("nearGestures"))'));
+  inOrder(poser, ['turnHead(body: b, locals: &locals, places: before, glance: near.glance)', 'if let gesture = near.gesture, let rig = arms[b] {',
+    'pose.phone = GesturePose.pose(rig, parents: body.parents, chain: chain, locals: &locals, root: pose.root, gesture: gesture, heading: near.yaw)',
+    'if let fall = near.fall, let bones = tumbles[b] {', 'pose.joints = joints', 'let placed = places(body: b, locals: locals)', 'if near.tote {'], 'NearBodies.swift posed');
+  inOrder(app, ['if let tote = pose.tote {', 'if let held = pose.phone {', 'shown.transform = Transform(matrix: GesturePose.single(held))'], 'NearPeople.swift');
+});

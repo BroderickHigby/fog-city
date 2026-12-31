@@ -19,7 +19,10 @@
 //    sums done as three.js does them), held to the game's own bodies by near-falls.spec-node.mjs;
 //  - for one carrying a canvas tote (core/near-bodies.mjs totesPacked), the bag hung from the hand
 //    on their side as market-bags.js hangs it (nearTote), held to the game's own bags on its own
-//    bodies by near-totes.spec-node.mjs.
+//    bodies by near-totes.spec-node.mjs;
+//  - for one who cheers or films a car going by fast (core/near-bodies.mjs NEAR_GESTURE), the arms
+//    aimed as gestures.mjs aims them after the glance, and a filming person's phone (nearGesture),
+//    held to the game's own gestures on its own bodies by near-gestures.spec-node.mjs.
 
 /** src/render/human-feet.ts: `const CLEARANCE_M = 0.004;`, `const MAX_CORRECTION_M = 0.25;` */
 export const FEET = Object.freeze({ clearance: 0.004, most: 0.25 });
@@ -495,4 +498,85 @@ export function nearTote(header, body, pose, row) {
   const matrix = new Float64Array(16);
   compose(matrix, 0, hand, [s2 * s3, s2 * c3, c2 * s3, c2 * c3], [scale, scale, scale]);
   return { position: hand, turn, cant, scale, colour: k, matrix };
+}
+
+/** gestures.mjs POSES, in core/near-bodies.mjs GESTURE_KINDS' order: the upper arm's and the forearm's ways in the body's frame ([right, up, forward]); `s` 1 the right arm, -1 the left. */
+export const GESTURE_POSES = Object.freeze([
+  (s, t, p) => { const k = Math.sin(t * 9 + p) * .16; return [[.42 * s + k, .9, .12], [.14 * s + k * 1.6, 1, .1]]; },
+  (s, t, p) => s > 0 ? [[.5, .3, .62], [.1 + Math.sin(t * 13 + p) * .22, 1, .3 + Math.cos(t * 13 + p) * .18]] : [[-.62, -.72, -.1], [.72, -.35, .45]],
+  (s, t, p) => { const k = Math.sin(t * 5 + p) * .14; return [[.66 * s, -.35 + k, .45], [.5 * s, .75 + k, .42]]; },
+  (s, t, p) => { const k = Math.sin(t * 17 + p) * .06; return [[.34 * s, -.85, .16 + k], [-.62 * s, -.12 + k, .72]]; },
+  (s) => [[.3 * s, -.42, .8], [-.42 * s, .72, .62]],
+]);
+/** GESTURE_POSES' film. */
+export const GESTURE_FILM = 4;
+
+/** three.js Quaternion.slerp (`a.slerp(b, t)`), as it is. */
+function slerp(a, b, t) {
+  let [x, y, z, w] = b, dot = a[0] * x + a[1] * y + a[2] * z + a[3] * w;
+  if (dot < 0) { x = -x; y = -y; z = -z; w = -w; dot = -dot; }
+  let s = 1 - t;
+  if (dot < 0.9995) {
+    const theta = Math.acos(dot), sin = Math.sin(theta);
+    s = Math.sin(s * theta) / sin;
+    t = Math.sin(t * theta) / sin;
+    return [a[0] * s + x * t, a[1] * s + y * t, a[2] * s + z * t, a[3] * s + w * t];
+  }
+  return qnorm([a[0] * s + x * t, a[1] * s + y * t, a[2] * s + z * t, a[3] * s + w * t]);
+}
+
+/**
+ * The arms of one who cheers or films a car going by fast, laid over a near body as gestures.mjs
+ * `apply` lays them (view.js calls it after the glance): `locals` the bones (10 numbers each;
+ * changed in place), `root` the matrix that puts the body's frame in the world (nearPose's),
+ * `gesture` the core's NEAR_GESTURE numbers, `heading` the body's yaw (`-root.rotation.y`). Each
+ * upper arm, then its forearm, turned from where the clips have it toward the pose's way by the
+ * gesture's weight (`aim`), the right arm first. Returns the phone's matrix (16 numbers,
+ * column-major) for one filming with the arms at least 0.6 of the way up, null otherwise, false
+ * when the body lacks an arm's bone (rigOf).
+ */
+export function nearGesture(header, body, locals, root, gesture, heading) {
+  const [, kind, weight, time, phase] = gesture;
+  const pose = GESTURE_POSES[kind];
+  if (!pose || !(weight > .01)) return null;
+  const count = body.skeleton.length, own = new Map(body.skeleton.map((g, j) => [header.bones[g], j]));
+  const arms = ['R', 'L'].map((s) => ['UpperArm', 'Forearm', 'Hand'].map((n) => own.get(`Bip01_${s}_${n}`) ?? -1));
+  if (arms.flat().some((j) => j < 0)) return false;
+  const world = new Float64Array(count * 16), local = new Float64Array(16), top = new Float64Array(16);
+  multiply(top, 0, root, 0, body.chain, 0);
+  const update = () => {
+    for (let j = 0; j < count; j++) {
+      const l = locals.subarray(j * 10, j * 10 + 10);
+      compose(local, 0, l.subarray(0, 3), l.subarray(3, 7), l.subarray(7, 10));
+      const parent = body.parents[j];
+      if (parent < 0) multiply(world, j * 16, top, 0, local, 0);
+      else multiply(world, j * 16, world, parent * 16, local, 0);
+    }
+  };
+  const parentWorld = (j) => (body.parents[j] < 0 ? top : world.subarray(body.parents[j] * 16, body.parents[j] * 16 + 16));
+  const at = (j) => [world[j * 16 + 12], world[j * 16 + 13], world[j * 16 + 14]];
+  const sin = Math.sin(heading), cos = Math.cos(heading);
+  /** gestures.mjs aim(bone, child, dir, heading, weight). */
+  const aim = (bone, child, dir) => {
+    const from = unit3(sub3(at(child), at(bone)));
+    // (the body faces its compass heading: forward is (sin h, -cos h))
+    const to = unit3([dir[0] * cos + dir[2] * sin, dir[1], dir[0] * sin - dir[2] * cos]);
+    const turn = slerp([0, 0, 0, 1], fromUnitVectors(from, to), weight);
+    const turned = qmul(turn, worldTurn(world, bone * 16));
+    locals.set(qmul(conj(worldTurn(parentWorld(bone))), turned), bone * 10 + 3);
+    update();
+  };
+  update();
+  arms.forEach(([upper, fore, hand], i) => {
+    const dirs = pose(i ? -1 : 1, time, phase);
+    aim(upper, fore, dirs[0]);
+    aim(fore, hand, dirs[1]);
+  });
+  if (kind !== GESTURE_FILM || weight < .6) return null;
+  // (gestures.mjs: `a.add(b).multiplyScalar(.5); a.y += .07; a.x += Math.sin(heading) * .05; a.z -= Math.cos(heading) * .05;`)
+  const r = at(arms[0][2]), l = at(arms[1][2]), a = [(r[0] + l[0]) * .5, (r[1] + l[1]) * .5, (r[2] + l[2]) * .5];
+  a[1] += .07; a[0] += sin * .05; a[2] -= cos * .05;
+  const phone = new Float64Array(16);
+  compose(phone, 0, a, fromAxisAngle([0, 1, 0], -heading), [1, 1, 1]);
+  return phone;
 }

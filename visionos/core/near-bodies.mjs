@@ -21,7 +21,7 @@
 // played at the speed its drawSpeed gives (a runner easing behind someone keeps its stride down to
 // 1.85 m/s), with no activity and no glance. The eye is the cab, all round (a headset has no one
 // way it looks).
-import { AnimationClip, Group, LoopPingPong, Object3D, Quaternion, Vector3 } from 'three';
+import { AnimationClip, Group, LoopPingPong, Matrix4, Object3D, Quaternion, Vector3 } from 'three';
 import { CrowdHumans } from '../../src/render/crowd-humans.ts';
 import { PlayerBodies } from '../../src/render/player-body.ts';
 import { ActivityBank } from '../../src/render/crowd-activities.ts';
@@ -29,7 +29,8 @@ import { leapDrawOffset } from '../../src/render/human-motion.ts';
 import { createGlances, glanceYaw } from '../../waterfront/promenade/glances.mjs';
 import { walkingGait } from '../../waterfront/promenade/gait.mjs';
 import { eagerHail } from '../../waterfront/lively-fares/pace.mjs';
-import { cheerHop } from '../../waterfront/promenade/thrills.mjs';
+import { cheerHop, thrillWeight } from '../../waterfront/promenade/thrills.mjs';
+import { createGestures } from '../../waterfront/promenade/gestures.mjs';
 import { RIDER_FILES } from '../../waterfront/occupants/roster.mjs';
 import { createRunnerBodies, RUNNERS } from '../../waterfront/promenade/runners/index.js';
 import { DT } from '../../src/sim/contract.ts';
@@ -59,6 +60,15 @@ export const NEAR_HORN_S = 4.5;
  * about up, + to the left); how many clips weigh on the pose; then that many of NEAR_PLAY.
  */
 export const NEAR_ROW = Object.freeze(['id', 'body', 'x', 'y', 'z', 'yaw', 'floor', 'glance', 'plays']);
+/** gestures.mjs POSES by name, in the order NEAR_GESTURE's kind counts them. */
+export const GESTURE_KINDS = Object.freeze(['cheer', 'fist', 'hands', 'laugh', 'film']);
+/**
+ * A body in gesturesPacked() whose arms gestures.mjs lays over its clips (view.js: `if(w.thrill&&
+ * !w.robot&&gestures.apply(root,w.thrill.kind,thrillWeight(w,state.tick),-root.rotation.y,time,
+ * w.id%6,phoneAt))`): the person's id, the gesture (GESTURE_KINDS), its weight (thrillWeight: the
+ * arms going up and coming down), the view's clock and the person's offset (`w.id%6`).
+ */
+export const NEAR_GESTURE = Object.freeze(['id', 'kind', 'weight', 'time', 'phase']);
 /**
  * A clip weighing on a body's pose, in the order three.js's mixer mixes them: its place in the
  * body's clips (its own, then the activity bank's), the clip's time and its weight.
@@ -134,8 +144,9 @@ function clipTime(action) {
  * The near bodies for the record nearCore wrote. `step(list, ...)` once a tick does the view's
  * near part for the people listed (the view's list: the nearest first, the fare's rider ahead of
  * all, each { w, d, y, phase }); `packed()` gives the bodies drawn, NEAR_ROW each, and
- * `fallsPacked()` the falls among them, NEAR_FALL each, and `totesPacked()` the ids of those
- * whose person carries a canvas tote (view.js's bags: market-bags.js), in their order; `near(id)` says
+ * `fallsPacked()` the falls among them, NEAR_FALL each, `totesPacked()` the ids of those
+ * whose person carries a canvas tote (view.js's bags: market-bags.js), in their order, and
+ * `gesturesPacked()` those whose arms cheer or film (NEAR_GESTURE each); `near(id)` says
  * whether a person has one (their figure is not drawn then). `people`: the crowd's people as the
  * view is made with them (`state.people`: the runners read the outfits the crowd gave its own).
  */
@@ -189,9 +200,12 @@ export function createNearBodies(record, game = null, people = []) {
     return plays;
   };
   const glances = createGlances();
+  // (view.js: `const gestures=createGestures()`: laid over the bodies as there, the game's own when
+  // the tests give them, a stand-in having no arms; the phone where a filming person holds it, for the tests)
+  const gestures = createGestures(), phoneAt = new Matrix4(), phones = new Map();
   const seen = new Set(), nearNow = new Set(), looks = new Map(), offset = { x: 0, z: 0 };
   const before = new Quaternion(), turn = new Quaternion(), parentTurn = new Quaternion(), up = new Vector3();
-  let time = 0, hornAt = -Infinity, lastSweep = 0, rows = [], falls = [], totes = [], reach = 1;
+  let time = 0, hornAt = -Infinity, lastSweep = 0, rows = [], falls = [], totes = [], gesturing = [], reach = 1;
   /** view.js lookOf, the part the near bodies use: the phase, and the gait walkingGait keeps on it. */
   const lookOf = (w, phase) => {
     let l = looks.get(w.id);
@@ -208,6 +222,8 @@ export function createNearBodies(record, game = null, people = []) {
      * `busy` view.js's `busy` (`state.people.some(w=>w.busy)`, the quality not low).
      */
     step(list, dt, tick, car, pas, lively = false, keep = null, busy = false) {
+      // (view.js: `gestures.begin();glances.begin();` then `time+=dt;`)
+      gestures.begin();
       glances.begin();
       time += dt;
       // (view.js: `const passing=busy&&!player&&Math.abs(car.speed??0)>PASS_FROM;` then the reach eased a frame's seconds at a time,
@@ -228,6 +244,8 @@ export function createNearBodies(record, game = null, people = []) {
       rows = [];
       falls = [];
       totes = [];
+      gesturing = [];
+      phones.clear();
       for (const item of list) {
         const { w, d, y } = item;
         leapDrawOffset(w.dodge, 0, offset);
@@ -282,6 +300,13 @@ export function createNearBodies(record, game = null, people = []) {
               head.parent.getWorldQuaternion(parentTurn);
               up.set(0, 1, 0).applyQuaternion(parentTurn.invert());
               glance = 2 * Math.atan2(turn.x * up.x + turn.y * up.y + turn.z * up.z, turn.w);
+              // (view.js: `if(w.thrill&&!w.robot&&gestures.apply(root,w.thrill.kind,thrillWeight(w,state.tick),-root.rotation.y,time,w.id%6,phoneAt))`:
+              // the arms laid over the clips after the glance; the app lays them over its bones from what is handed over)
+              if (w.thrill && !w.robot) {
+                const weight = thrillWeight(w, tick), kind = GESTURE_KINDS.indexOf(w.thrill.kind);
+                if (gestures.apply(root, w.thrill.kind, weight, -root.rotation.y, time, w.id % 6, phoneAt)) phones.set(w.id, Array.from(phoneAt.elements));
+                if (kind >= 0 && weight > .01) gesturing.push(w.id, kind, weight, time, w.id % 6);
+              }
             }
             const index = humans.characterIndex(w.id);
             const body = humans.kinds[index].bodies.get(String(w.id)), plays = playsOf(body, clipIndex[index]);
@@ -303,6 +328,10 @@ export function createNearBodies(record, game = null, people = []) {
     fallsPacked: () => falls,
     /** The ids of the bodies drawn whose person carries a canvas tote (view.js's bags), in their order. */
     totesPacked: () => totes,
+    /** The bodies drawn whose arms cheer or film (NEAR_GESTURE each), in their order. */
+    gesturesPacked: () => gesturing,
+    /** Where the game's gestures put a filming person's phone this tick (16 numbers, for the tests; none on a stand-in). */
+    phoneOf: (id) => phones.get(id) ?? null,
     /** The body PlayerBodies keeps for a person (its root, mixer, feet: for the tests): a rider's body, else a runner's. */
     bodyOf: (id) => humans.kinds[humans.characterIndex(id)]?.bodies.get(String(id)) ?? runners.kinds[runners.characterIndex(id)]?.bodies.get(String(id)) ?? null,
     near: (id) => nearNow.has(id),

@@ -87,6 +87,16 @@ export const NEAR_FALL_BONES = Object.freeze(['Bip01_Pelvis', 'Bip01_Spine1', 'B
  * until `until`, one of the carriers then (each in turn), at most `most`.
  */
 export const REFERENCE_NEAR_TOTES = Object.freeze({ every: 60, until: 1500, most: 12 });
+/**
+ * People raising their arms among the near bodies: fast past them (`cruise`, over thrills.mjs's
+ * FAST_MPS 14) until `stop`, then slowing to a stop while the cab knocks over the near body nearest
+ * it every `every` ticks from `knockFrom` (`knocks` of them), who shake a fist, throw up their hands
+ * or laugh once up; every `sample` ticks one of those gesturing then (each in turn), at most `most`,
+ * until `until`.
+ */
+export const REFERENCE_NEAR_GESTURES = Object.freeze({ cruise: 20, stop: 1000, knockFrom: 1120, every: 60, knocks: 6, sample: 47, until: 3000, most: 24 });
+/** The bones whose places in the world the gestures reference keeps: the arms gestures.mjs aims, the right one first. */
+export const GESTURE_REFERENCE_BONES = Object.freeze(['R', 'L'].flatMap((s) => ['UpperArm', 'Forearm', 'Hand'].map((n) => `Bip01_${s}_${n}`)));
 export const RIDER_LOOK_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-rider-look.json', import.meta.url);
 /** The frames' seconds after the rider's first seated frame: three at 90 Hz, then longer ones. */
 export const RIDER_LOOK_STEPS = Object.freeze([1 / 90, 1 / 90, 1 / 90, 0.5, 3.3, 7, 12, 30]);
@@ -804,6 +814,66 @@ async function exportNearFallsReference({ near, record, skins, picksOf, rowsOf }
 }
 
 /**
+ * People near the cab raising their arms (REFERENCE_NEAR_GESTURES), through the bridge as the app
+ * drives it beside the same drive with the game's own bodies: each tick the bridge's gestures
+ * (nearGestures) are the game bodies' core's, the same people knocked over in both; at each sample
+ * one gesturing person's row (nearPoses), their gesture (NEAR_GESTURE) and, as the game's own
+ * gestures.mjs left their body in the core's step (view.js lays it over after the glance), where
+ * GESTURE_REFERENCE_BONES are in the world and the phone of one filming (16 numbers, column-major;
+ * null for none).
+ */
+async function exportNearGesturesReference({ near, record, rowsOf }) {
+  const { gameNearMaker, posedBones } = await import('./game-near-bodies.mjs');
+  const { knockOver } = await import('../../waterfront/promenade/tumble.mjs');
+  const { NEAR_GESTURE, GESTURE_KINDS } = await import('../core/near-bodies.mjs');
+  const slice = readFileSync(SLICE_FILE('embarcadero'), 'utf8'), people = readFileSync(PEOPLE_FILE('embarcadero'), 'utf8');
+  const bridge = createBridge(slice, { traffic: true }), real = createDriveCore(slice, { traffic: true, nearBodies: record, nearGame: gameNearMaker(near) });
+  bridge.populate(people); real.populate(people);
+  bridge.nearPeople(JSON.stringify(record));
+  const R = REFERENCE_NEAR_GESTURES, round = (v) => +v.toFixed(10), samples = [], kinds = new Set();
+  // (a cab coming up behind them at 6 m/s: crowd.mjs meetPlayer's car at the moment it reaches them)
+  const knock = (core, id) => {
+    const w = core.crowd.people.find((p) => p.id === id);
+    knockOver(w, { x: w.x - Math.sin(w.heading) * 2.4, z: w.z + Math.cos(w.heading) * 2.4, heading: w.heading, speed: 6 }, w.y ?? core.crowd.surface(w.x, w.z, w.base ?? 0));
+  };
+  let knocked = 0, phones = 0;
+  for (let tick = 0; tick < R.until && samples.length < R.most; tick++) {
+    const cruise = tick < R.stop ? R.cruise : 0;
+    bridge.tick(MODES.assist, cruise, 0, 0, 0, 0); bridge.events();
+    real.stepAssist({ cruise, gas: 0, brake: 0, lane: 0, boost: 0 }); real.takeEvents();
+    const k = (tick - R.knockFrom) / R.every;
+    if (Number.isInteger(k) && k >= 0 && k < R.knocks) {
+      // (the near body nearest the cab of those the crowd's tumble takes: crowd.mjs stepPerson leaves out one walking a dog)
+      const car = real.frame(), w = rowsOf(Array.from(real.nearPacked())).map((row) => real.crowd.people.find((p) => p.id === row[0]))
+        .filter((p) => p && !p.fall && !p.jog && !p.dog && !real.crowd.taken?.(p.id))
+        .sort((a, b) => Math.hypot(a.x - car.x, a.z - car.z) - Math.hypot(b.x - car.x, b.z - car.z))[0];
+      if (w) { knock(real, w.id); knock(bridge.core, w.id); knocked++; }
+    }
+    const gestures = Array.from(real.nearGesturesPacked());
+    if (Array.from(bridge.nearGestures()).join() !== gestures.join()) throw new Error(`tick ${tick}: the bundle's gestures are not the game bodies' core's`);
+    if (tick % R.sample !== 0 || !gestures.length) continue;
+    const count = gestures.length / NEAR_GESTURE.length, at = (samples.length % count) * NEAR_GESTURE.length;
+    const gesture = gestures.slice(at, at + NEAR_GESTURE.length), id = gesture[0];
+    const root = real.nearBodies.bodyOf(id).root;
+    root.updateMatrixWorld(true);
+    const bones = posedBones(root), phone = real.nearBodies.phoneOf(id);
+    const row = rowsOf(Array.from(real.nearPacked())).find((r) => r[0] === id);
+    samples.push({
+      tick, row: Array.from(row), gesture,
+      bones: GESTURE_REFERENCE_BONES.map((name) => { const e = bones.find((b) => b.name === name).matrixWorld.elements; return [e[12], e[13], e[14]].map(round); }),
+      phone: phone ? phone.map(round) : null,
+    });
+    kinds.add(GESTURE_KINDS[gesture[1]]);
+    if (phone) phones++;
+  }
+  if (knocked < R.knocks) throw new Error('the reference stop no longer knocks anybody over');
+  for (const kind of ['cheer', 'film']) if (!kinds.has(kind)) throw new Error(`the reference drive no longer has anybody ${kind === 'film' ? 'filming' : 'cheering'}`);
+  if (!['fist', 'hands', 'laugh'].some((kind) => kinds.has(kind)) || !phones) throw new Error('the reference drive no longer has a knocked person\'s gesture once up, or a phone');
+  return { source: 'waterfront/promenade/gestures.mjs, waterfront/promenade/thrills.mjs, waterfront/promenade/tumble.mjs, waterfront/promenade/view.js', kinds: GESTURE_KINDS, gesture: NEAR_GESTURE,
+    cruise: R.cruise, bones: GESTURE_REFERENCE_BONES, samples };
+}
+
+/**
  * People near the cab carrying a canvas tote (REFERENCE_NEAR_TOTES), through the bridge as the app
  * drives it beside the same drive with the game's own bodies: each tick the bridge's carriers
  * (nearTotes) are the game bodies' core's; at each sample a carrier's row (nearPoses) and their bag
@@ -924,8 +994,9 @@ export async function exportNearBodiesReference() {
   };
   const falls = await exportNearFallsReference({ near, record, skins, picksOf, rowsOf });
   const totes = await exportNearTotesReference({ near, record, rowsOf });
+  const gestures = await exportNearGesturesReference({ near, record, rowsOf });
   return { source: 'waterfront/promenade/view.js, src/render/player-body.ts, src/render/human-feet.ts, waterfront/promenade/glances.mjs, waterfront/promenade/runners/index.js', row: NEAR_ROW, play: NEAR_PLAY,
-    bodies, runnersFrom: record.bodies.length, call, ticks: T.ticks, every: T.every, until: T.until, rows, poses, boneNames: NEAR_REFERENCE_BONES, falls, totes };
+    bodies, runnersFrom: record.bodies.length, call, ticks: T.ticks, every: T.every, until: T.until, rows, poses, boneNames: NEAR_REFERENCE_BONES, falls, totes, gestures };
 }
 
 export const BOARDING_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-boarding.json', import.meta.url);

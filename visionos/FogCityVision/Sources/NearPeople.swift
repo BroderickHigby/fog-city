@@ -19,7 +19,9 @@ import FogCityDriveKit
 /// wearing a body is dressed in its own colours), portraits and the hand-over of a fare's rider to
 /// the cab. One who carries a canvas tote (every third plaza walker, some on the wharf) has the
 /// game's own sewn bag (the scene's totes, market-bags.js) hung from the hand on their side where
-/// NearPoser puts it (NearTote), casting its shadow as the game's does.
+/// NearPoser puts it (NearTote), casting its shadow as the game's does. One who cheers a cab going
+/// by fast, or films it, has the arms raised as gestures.mjs raises them (NearPoser, GesturePose),
+/// and one filming holds up the game's phone (the scene's phone, view.js's) where the kit puts it.
 @MainActor
 final class NearPeople {
     private struct Model {
@@ -34,6 +36,8 @@ final class NearPeople {
         var unseen: Int
         /// Their tote (made the first time they carry it, in their colour), shown while they carry it.
         var tote: Entity? = nil
+        /// Their phone (made the first time they film), shown while they film.
+        var phone: Entity? = nil
     }
 
     /// Everyone drawn is under this.
@@ -47,6 +51,8 @@ final class NearPeople {
     private var shown: Set<Int> = []
     /// The scene's totes, a colour each (nil until asked for; empty when the file could not be read).
     private var toteModels: [Entity]?
+    /// The scene's phone (nil until asked for; an empty list when the file could not be read).
+    private var phoneModels: [Entity]?
     /// A model not drawn for this many frames is let go (the game keeps a body until its sweep).
     static let keepFrames = 600
 
@@ -54,6 +60,8 @@ final class NearPeople {
     var count: Int { shown.count }
     /// How many of them carry a tote now.
     private(set) var totes = 0
+    /// How many of them film the cab on a phone now.
+    private(set) var films = 0
     /// How many bodies have their mesh made.
     var made: Int { models.count }
 
@@ -76,7 +84,7 @@ final class NearPeople {
     /// A drawn frame: the near bodies where the drive has them, each posed, and the rest hidden.
     func update(_ poses: [NearPose]) {
         var seen: Set<Int> = []
-        var carried = 0
+        var carried = 0, filming = 0
         for pose in poses {
             guard let model = model(pose.body) else { continue }
             var person: Person
@@ -118,13 +126,26 @@ final class NearPeople {
             } else if let bag = person.tote, bag.isEnabled {
                 bag.isEnabled = false
             }
+            // (view.js: `phones.setMatrixAt(films++,phoneAt)`, where gestures.mjs holds it between the filming hands)
+            if let held = pose.phone {
+                if person.phone == nil { person.phone = handset() }
+                if let shown = person.phone {
+                    shown.transform = Transform(matrix: GesturePose.single(held))
+                    if !shown.isEnabled { shown.isEnabled = true }
+                    filming += 1
+                }
+            } else if let shown = person.phone, shown.isEnabled {
+                shown.isEnabled = false
+            }
             people[pose.id] = person
             seen.insert(pose.id)
         }
         totes = carried
+        films = filming
         for id in shown.subtracting(seen) {
             people[id]?.entity.isEnabled = false
             people[id]?.tote?.isEnabled = false
+            people[id]?.phone?.isEnabled = false
         }
         shown = seen
         // (and one long gone is let go)
@@ -132,6 +153,7 @@ final class NearPeople {
             if person.unseen + 1 > Self.keepFrames {
                 person.entity.removeFromParent()
                 person.tote?.removeFromParent()
+                person.phone?.removeFromParent()
                 people[id] = nil
             } else {
                 people[id]?.unseen = person.unseen + 1
@@ -165,6 +187,29 @@ final class NearPeople {
         light(bag)
         root.addChild(bag)
         return bag
+    }
+
+    /// A new phone under the root; nil without the scene's phone.
+    private func handset() -> Entity? {
+        if phoneModels == nil {
+            phoneModels = []
+            if let phone = scene.phone {
+                do {
+                    let tree = try FCMeshBuilder().entity(for: FCMeshFile(contentsOf: dir.appendingPathComponent(phone.file)), name: "phone")
+                    guard let node = tree.findEntity(named: phone.node) else { throw CocoaError(.fileReadCorruptFile) }
+                    phoneModels = [node]
+                } catch {
+                    say("could not make the phone \(phone.file): \(error); the near people film with none")
+                }
+            }
+        }
+        guard let model = phoneModels?.first else { return nil }
+        let made = model.clone(recursive: true)
+        made.name = "phone"
+        // (view.js's phones cast no shadow)
+        light(made)
+        root.addChild(made)
+        return made
     }
 
     /// Body `i`'s shared skinned mesh, its materials and its joints, made the first time it is asked for.

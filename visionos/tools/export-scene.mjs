@@ -129,6 +129,7 @@ import { createWharfStreetcars } from '../../waterfront/wharf-streetcar/index.js
 import { createCablecars } from '../../waterfront/cable-car/index.js';
 import { CLOTHES as CABLE_CLOTHES, SKIN as CABLE_SKIN, UNIFORM as CABLE_UNIFORM } from '../../waterfront/cable-car/model.js';
 import * as turnaroundSite from '../../waterfront/hyde-pier/turnaround-site.mjs';
+import * as THREE from 'three';
 import { readCableBoards } from './capture-cable-boards.mjs';
 import { restoreCableLine } from '../core/cable-cars.mjs';
 import { gameWaterSplash, SPLASH_SOURCE } from './game-splash.mjs';
@@ -4039,6 +4040,67 @@ function exportTotes(header) {
   };
 }
 
+/** The filming people's phone's file (exportPhone). */
+export const PHONE_FILE = 'phone.fcm';
+/** How view.js's line that makes its phones starts (exportPhone runs that line as it is). */
+export const PHONE_LINE = 'const phones=new T.InstancedMesh(';
+
+/**
+ * The phone a person filming a car holds up (waterfront/promenade/view.js: `const phones=new
+ * T.InstancedMesh(new T.BoxGeometry(...),[...].map(lit=>new T.MeshStandardMaterial(...)),nearCap);`,
+ * set where gestures.mjs puts it between the filming hands): view.js's own line run as it is, so
+ * the box, its faces' materials (a dark slab, the screen lit toward its owner) and their colours
+ * are the game's. A part for each face, a material for each of the game's looks (colours linear,
+ * as three.js keeps them; the screen's glow its emissive times its intensity); no shadow, as the
+ * game's casts none. `header`: the near clips' header, to count the bodies with both arms
+ * (gestures.mjs lays no gesture on a body without).
+ */
+function exportPhone(header) {
+  const view = readFileSync(new URL('../../waterfront/promenade/view.js', import.meta.url), 'utf8');
+  const lines = view.split('\n').map((l) => l.trim()).filter((l) => l.startsWith(PHONE_LINE));
+  if (lines.length !== 1) throw new Error('view.js makes its phones another way now');
+  // (view.js's names: `T` its three.js, `nearCap` how many it keeps)
+  const phones = new Function('T', 'nearCap', `${lines[0]}\nreturn phones;`)(THREE, 1);
+  const { geometry } = phones, faces = Array.isArray(phones.material) ? phones.material : [phones.material];
+  if (!phones.isInstancedMesh || phones.castShadow || !geometry.index || !geometry.groups.length
+    || faces.some((m) => !m.isMeshStandardMaterial || m.map || m.emissiveMap || m.side !== THREE.FrontSide || m.transparent)) throw new Error('view.js makes or finishes its phones another way now');
+  const looks = new Map(), materials = [], parts = [];
+  let face = null;
+  const pos = geometry.attributes.position, nrm = geometry.attributes.normal, index = geometry.index.array;
+  for (const group of geometry.groups) {
+    const m = faces[group.materialIndex], glow = [m.emissive.r, m.emissive.g, m.emissive.b].map((v) => round(v * m.emissiveIntensity, 5));
+    const key = [m.color.getHexString(), m.emissive.getHexString(), m.emissiveIntensity, m.roughness, m.metalness].join();
+    const lit = glow.some((v) => v > 0);
+    // (which way the lit face looks, in the phone's own frame)
+    if (lit) face = [nrm.getX(index[group.start]), nrm.getY(index[group.start]), nrm.getZ(index[group.start])].map((v) => round(v, 5));
+    if (!looks.has(key)) {
+      looks.set(key, materials.length);
+      materials.push(plainMaterial(lit ? 'phone-screen' : 'phone-case', [m.color.r, m.color.g, m.color.b].map((v) => round(v, 5)), { roughness: m.roughness, metallic: m.metalness, emissive: glow }));
+    }
+    // (each face's own vertices, in the order its triangles first use them)
+    const used = new Map(), positions = [], normals = [], indices = [];
+    for (let i = group.start; i < group.start + group.count; i++) {
+      const v = index[i];
+      if (!used.has(v)) {
+        used.set(v, used.size);
+        positions.push(round(pos.getX(v), 6), round(pos.getY(v), 6), round(pos.getZ(v), 6));
+        normals.push(round(nrm.getX(v), 5), round(nrm.getY(v), 5), round(nrm.getZ(v), 5));
+      }
+      indices.push(used.get(v));
+    }
+    parts.push({ material: looks.get(key), positions, normals, uvs: null, indices });
+  }
+  const box = geometry.parameters;
+  const armed = header.bodies.filter((body) => ['R', 'L'].every((side) => ['UpperArm', 'Forearm', 'Hand'].every((n) => body.skeleton.some((g) => header.bones[g] === `Bip01_${side}_${n}`)))).length;
+  return {
+    file: writeFCMesh({ materials, images: [], nodes: [{ name: 'phone', parent: -1, matrix: [...FLAT], extras: null, parts }], meta: { kind: 'phone' } }),
+    view: {
+      file: PHONE_FILE, source: 'waterfront/promenade/view.js (phones), waterfront/promenade/gestures.mjs', node: 'phone',
+      size: [box.width, box.height, box.depth], screen: face, triangles: index.length / 3, armed, castsShadow: false,
+    },
+  };
+}
+
 /**
  * The people nearest the cab as the game draws those nearest its camera (waterfront/promenade/
  * view.js: CrowdHumans' skinned bodies, RIDER_FILES, posed by PlayerBodies' mixer): the bodies are
@@ -4048,7 +4110,8 @@ function exportTotes(header) {
  * game's own choice of clips is NEAR_CORE_FILE (nearCore). `files`: the riders' files, to check
  * each skin's bones against the clips file's body. And the joggers' bodies after them (the view's
  * runners: `runner-<id>.fcm`, node RUNNER_NODE, and `.skin`, runnerBodyFiles), listed with their
- * node. And the canvas totes some of them carry (exportTotes: TOTES_FILE).
+ * node. And the canvas totes some of them carry (exportTotes: TOTES_FILE), and the phone one who
+ * films a car holds up (exportPhone: PHONE_FILE).
  */
 async function exportNearBodies(rider, riderFiles) {
   const near = await gameNearBodies();
@@ -4079,6 +4142,8 @@ async function exportNearBodies(rider, riderFiles) {
   files.set(NEAR_CORE_FILE, Buffer.from(JSON.stringify(nearCore(near)) + '\n'));
   const totes = exportTotes(header);
   files.set(TOTES_FILE, totes.file);
+  const phone = exportPhone(header);
+  files.set(PHONE_FILE, phone.file);
   return {
     files,
     view: {
@@ -4089,6 +4154,7 @@ async function exportNearBodies(rider, riderFiles) {
       bodies, runners: { from: rider.bodies.length, ids: near.runners.ids, triangles: runners.map((r) => r.triangles) },
       tracks: header.tracks, keys: header.keys,
       totes: totes.view,
+      phone: phone.view,
     },
   };
 }

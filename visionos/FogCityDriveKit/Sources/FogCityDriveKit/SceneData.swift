@@ -1224,6 +1224,21 @@ public struct SceneManifest: Decodable {
             public var gripped: Int
         }
         public var totes: Totes?
+        /// The phone one who films a car going by fast holds up (export-scene.mjs exportPhone:
+        /// view.js's own phones, a dark slab with its screen lit toward its owner), node `phone`.
+        public struct Phone: Decodable {
+            public var file: String
+            public var source: String
+            public var node: String
+            /// The box's width, height and depth (m).
+            public var size: [Double]
+            /// Which way the lit screen faces in the phone's own frame.
+            public var screen: [Double]?
+            public var triangles: Int
+            /// How many of the bodies have both arms (gestures.mjs's rig).
+            public var armed: Int
+        }
+        public var phone: Phone?
     }
     public var nearBodies: NearBodies?
     /// The fare's rider getting into and out of the cab (export-scene.mjs exportBoarding:
