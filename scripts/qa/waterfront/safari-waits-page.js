@@ -5,6 +5,7 @@
   const study = (globalThis.__study = { long: [], by: {}, gaps: [], told: [], bitmaps: [0, 0, 0], numbered: [0, 0], refused: 0, sent: null, open: 0, worker: { asked: 0, done: 0, most: 0, still: [] } });
   // Where Safari's driver finds no Safari (GitHub's Intel Macs) the page asks for each script itself, by a POST that stays open until there is one.
   const HANDS = false; // (the driver writes it here)
+  const SHOT = false; // (the driver writes true into it for one picture of the game, 22 s after the photo: the smoothing of edges with 2 samples exists only on a real chip)
   if (HANDS) {
     Object.defineProperty(navigator, 'webdriver', { get: () => true }); // (as with the driver: the start at the Ferry Building, and the marks of the start stay)
     const send = window.fetch.bind(window), box = { said: null };
@@ -157,7 +158,20 @@
   const next = globalThis.requestAnimationFrame?.bind(globalThis); let beats = 0, from5 = now(), shownAt = from5; study.pace = []; study.still = [];
   const beat = () => { beats++; const t = now(); if (t - shownAt >= 500 && study.still.length < 300) study.still.push([Math.round(shownAt), Math.round(t - shownAt)]); shownAt = t; if (t - from5 >= 5000) { study.pace.push([Math.round(t / 1000), Math.round(beats * 10000 / (t - from5)) / 10]); beats = 0; from5 = t; } next(beat); };
   next?.(beat);
-  setInterval(() => { const t = now(); if (!study.shown && document.body?.classList.contains('city-shown')) study.shown = Math.round(t); if (t - last >= LONG_MS && study.gaps.length < 200) study.gaps.push([Math.round(last), Math.round(t - last)]); last = t; study.sent = sent; study.open = open.size; }, 50);
+  // (Right after a frame of the game, in the same turn: later its canvas is empty. The first frame that shows something is taken.)
+  const shoot = () => {
+    const own = globalThis.requestAnimationFrame; let tries = 0;
+    globalThis.requestAnimationFrame = (run) => own.call(globalThis, (t) => {
+      run(t);
+      if (globalThis.__shot || tries++ > 60) { globalThis.requestAnimationFrame = own; return; }
+      const from = document.querySelector('#world canvas'), to = document.createElement('canvas'); if (!from) return;
+      to.width = from.width; to.height = from.height;
+      const c = to.getContext('2d', { willReadFrequently: true }); c.drawImage(from, 0, 0);
+      if (c.getImageData(from.width >> 1, from.height >> 1, 8, 8).data.some((v, k) => k % 4 < 3 && v)) globalThis.__shot = `${to.width}x${to.height} ${to.toDataURL('image/png').split(',')[1]}`;
+    });
+  };
+  let shooting = !SHOT;
+  setInterval(() => { const t = now(); if (!shooting && study.shown && t - study.shown > 22000) { shooting = true; shoot(); } if (!study.shown && document.body?.classList.contains('city-shown')) study.shown = Math.round(t); if (t - last >= LONG_MS && study.gaps.length < 200) study.gaps.push([Math.round(last), Math.round(t - last)]); last = t; study.sent = sent; study.open = open.size; }, 50);
   for (const kind of ['webglcontextlost', 'webglcontextrestored', 'contextlost']) addEventListener(kind, (event) => study.told.push([kind, Math.round(now()), event.target?.parentElement?.id || event.target?.id || '', event.statusMessage || '', where().mark]), true);
   addEventListener('error', (event) => { if (study.told.length < 40) study.told.push(['error', Math.round(now()), String(event.message).slice(0, 120)]); });
 })();

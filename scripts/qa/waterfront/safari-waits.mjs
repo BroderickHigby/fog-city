@@ -186,7 +186,7 @@ async function visit(n, { name, dir, query, page, browser }, calm = false) { // 
   try {
     if (inChrome) { session = await openChrome(); chrome.worked = true; } else if (!hands) session = await openSafari(5).catch(byHand);
     if (session) await wd('POST', `${session}/window/rect`, { x: 0, y: 0, width: 1280, height: 860 }).catch(() => {});
-    writeFileSync(path.join(dir, 'index.html'), page.replace('const NUMBER = 0;', `const NUMBER = ${number};`).replace('const HANDS = false;', `const HANDS = ${byself};`));
+    writeFileSync(path.join(dir, 'index.html'), page.replace('const NUMBER = 0;', `const NUMBER = ${number};`).replace('const HANDS = false;', `const HANDS = ${byself};`).replace('const SHOT = false;', `const SHOT = ${!calm && /^(zero|fixed|four)$/.test(name)};`));
     const door = PORT + (byself ? n : 0), address = `http://127.0.0.1:${door}/${query}`; // (by hand Safari keeps what a site stored: a door of its own for each visit)
     server = await serveDir(dir, door); if (byself) post = byPost(server);
     const from = Date.now(); let pressed = false;
@@ -206,6 +206,9 @@ async function visit(n, { name, dir, query, page, browser }, calm = false) { // 
       await sleep(READ_MS);
     }
     study = JSON.parse(await js('return JSON.stringify(window.__study?.check() ?? null);'));
+    // (one picture of the game, in lines of 60,000 letters: PICTURE name-with-its-size part/parts data)
+    const [size, data] = String(await js("return window.__shot ?? '';").catch(() => '')).split(' '), parts = data?.match(/.{1,60000}/g) ?? [];
+    parts.forEach((part, k) => console.log(`PICTURE ${name}-${n}-${size} ${k + 1}/${parts.length} ${part}`));
     const its = memory(true, inChrome);
     console.log(`  at the end: page ${its.page?.all ?? '-'} MB (at most ${its.page?.peak ?? '-'}), graphics ${its.chip?.all ?? '-'} MB (at most ${its.chip?.peak ?? '-'}); Metal's store for Safari ${stored()}; programs with the number ${study?.numbered?.[0]}, without ${study?.numbered?.[1]}; of ${study?.checked} programs refused ${study?.refused}${study?.why ? `: ${study.why}` : ''}`);
     if (study?.refused && !plain) { plain = true; console.log('  A PROGRAM WAS REFUSED: from now on the texts stay as they are, and only the first visit of each site is like a new player\'s.'); }
@@ -261,7 +264,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     const text = readFileSync(path.join(site.dir, 'index.html'), 'utf8'), head = text.indexOf('<head>');
     if (head < 0) throw Error(`${site.name}: no <head> in its page`);
     site.page = `${text.slice(0, head + 6)}<script>${part.replace(/<\/script/g, '<\\/script').replace("const PART = 'whole';", `const PART = '${site.part}';`).replace("const LEVEL = '';", `const LEVEL = '${site.level}';`)}</script>${text.slice(head + 6)}`;
-    for (const place of ['const NUMBER = 0;', 'const HANDS = false;', `const PART = '${site.part}';`, `const LEVEL = '${site.level}';`]) if (!site.page.includes(place)) throw Error(`the page part has no place for ${place}`);
+    for (const place of ['const NUMBER = 0;', 'const HANDS = false;', 'const SHOT = false;', `const PART = '${site.part}';`, `const LEVEL = '${site.level}';`]) if (!site.page.includes(place)) throw Error(`the page part has no place for ${place}`);
   }
   spawn('caffeinate', ['-dimsu', '-t', String(MINUTES * 60 + 1200)], { stdio: 'ignore' }).on('error', () => {}).unref(); // (a screen that sleeps shows no pictures)
   const first = Date.now(), session = hands ? null : await openSafari(4).catch(byHand);
