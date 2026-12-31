@@ -74,3 +74,15 @@ test('the map or the menu opens right after a gun is pulled: the mouse that the 
   aim.hold(); give(); assert.equal(aim.locked(), true, 'back in the game the gun has it again'); aim.free(); assert.equal(aim.locked(), false);
   aim.hold(); give(); assert.equal(aim.locked(), true); aim.dispose(); assert.equal(aim.locked(), false);
 });
+
+test('a browser that misses the request to let go when the map opens: every frame without play asks again, and play never loses the mouse', () => {
+  let ignore = 1;
+  const doc = Object.assign(new EventTarget(), { pointerLockElement: null, exitPointerLock() { if (ignore-- > 0) return; doc.pointerLockElement = null; doc.dispatchEvent(new Event('pointerlockchange')); } });
+  const canvas = { ownerDocument: doc, requestPointerLock() { doc.pointerLockElement = canvas; doc.dispatchEvent(new Event('pointerlockchange')); } };
+  let playing = true; const aim = createAim(canvas, { armed: () => true, playing: () => playing });
+  aim.hold(); assert.equal(aim.locked(), true, 'a gun out in play holds the mouse');
+  for (let i = 0; i < 5; i++) aim.settle(); assert.equal(aim.locked(), true, 'in play the frames leave it held');
+  playing = false; aim.settle(); assert.equal(aim.locked(), true, 'the first request to let go was missed');
+  aim.settle(); assert.equal(aim.locked(), false, 'the next frame on the map lets go');
+  aim.dispose();
+});

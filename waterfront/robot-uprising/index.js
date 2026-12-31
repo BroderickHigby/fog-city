@@ -44,7 +44,7 @@ export function createGunplay(o) {
   const seed = o.seed ?? 1 + Math.floor(Math.random() * 1e9), waves = createWaves(seed), packs = createPacks(seed), packView = createPacksView(effects), battery = cells.get(GUNS.find((g) => g.cell).id);
   let time = 0, dry = 0, modelIn = false, asked = false, slow = 0, slowAt = -9; // slow: s (of the clock on the wall) that time still runs slower, right after an explosion
   scene.add(guns.group); crowd.attach(state, effects);
-  let gun = null, last = GUNS[0], wait = 0, kick = 0, punch = 0, hurt = 0, onFoot = false, wasPlaying = true, pad = null, padHeld = {}, target = null;
+  let gun = null, last = GUNS[0], wait = 0, kick = 0, punch = 0, hurt = 0, onFoot = false, pad = null, padHeld = {}, target = null;
   const seenShots = [], inFlight = []; let placed = null, kind = 0, charge = 0; // kind: which of its shots the ray gun fires; charge: how far a heavy one has gathered, 0..1
   let shots = 0, hits = 0, drawn = 0, trigger = false, sinceShot = 9, warmed = 0, warmDone = false, sound = null, noise = Math.random;
   let best = 0; try { best = Number(o.storage?.getItem(BEST)) || 0; } catch { /* no storage: the best of this visit */ }
@@ -443,8 +443,7 @@ export function createGunplay(o) {
   function frame(dt) {
     kick = gun?.ray ? kick * Math.exp(-dt * 18) : Math.max(0, kick - dt * 9); punch *= Math.exp(-dt * 9); hurt = Math.max(0, hurt - dt * 2.2);
     const playing = o.playing(), w = o.walker();
-    if (!playing && wasPlaying) pointer.free();
-    wasPlaying = playing;
+    pointer.settle();
     let x = 0, y = 0;
     const hang = low && !away && !gun && !o.busy() && !o.eyeLevel() ? last.id : null;
     if (!gun && shown !== hang) { shown = hang; guns.show(hang); }
