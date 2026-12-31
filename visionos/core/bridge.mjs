@@ -179,6 +179,13 @@ export function createBridge(sliceText, options = {}) {
      */
     nearPoses: () => core.nearPacked(),
     /**
+     * The near bodies knocked over, leaping or getting up after the last tick (drive-core.mjs
+     * nearFallsPacked; core/near-bodies.mjs NEAR_FALL): for each, the person's id, whether the fall
+     * has a look and the look, whether the shoes are set and their way, then the tumble's fourteen
+     * joints (x, y, z each), which their body follows after its clips (one of nearPoses' bodies).
+     */
+    nearFalls: () => core.nearFallsPacked(),
+    /**
      * The fare's rider getting into and out of the cab as the game draws it, from the record (the
      * text of scene.json boarding.file, tools/game-boarding.mjs; '' for none: the rider then shows
      * only seated): the game's own boarding (waterfront/boarding) poses the body the game seats

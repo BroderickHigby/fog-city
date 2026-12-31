@@ -72,6 +72,16 @@ export const NEAR_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriv
 export const REFERENCE_NEAR = Object.freeze({ ticks: 3480, every: 60, until: 600, poseAt: Object.freeze([1, 62, 300, 599, 3400, 3450, 3479]) });
 /** The bones whose turns the reference keeps of each posed body (the head with its glance). */
 export const NEAR_REFERENCE_BONES = Object.freeze(['Bip01_Pelvis', 'Bip01_Spine1', 'Bip01_Head', 'Bip01_L_Foot', 'Bip01_R_Hand']);
+/**
+ * A person knocked over among the near bodies: on the people's cruise, at tick `at` the near body
+ * nearest the cab thrown as a cab at `speed` m/s coming from behind them throws them (tumble.mjs
+ * knockOver, as crowd.mjs meetPlayer calls it), followed for at most `ticks` ticks; recorded at the
+ * first tick of each phase of the fall and every `every` ticks.
+ */
+export const REFERENCE_NEAR_FALLS = Object.freeze({ at: 120, speed: 9, ticks: 1200, every: 100 });
+/** The bones whose places the near falls' reference keeps: every bone the tumble turns, and the ends of its limbs. */
+export const NEAR_FALL_BONES = Object.freeze(['Bip01_Pelvis', 'Bip01_Spine1', 'Bip01_Neck', 'Bip01_Head', 'Bip01_L_UpperArm', 'Bip01_L_Forearm', 'Bip01_L_Hand',
+  'Bip01_R_UpperArm', 'Bip01_R_Forearm', 'Bip01_R_Hand', 'Bip01_L_Thigh', 'Bip01_L_Calf', 'Bip01_L_Foot', 'Bip01_L_Toe0', 'Bip01_R_Thigh', 'Bip01_R_Calf', 'Bip01_R_Foot', 'Bip01_R_Toe0']);
 export const RIDER_LOOK_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-rider-look.json', import.meta.url);
 /** The frames' seconds after the rider's first seated frame: three at 90 Hz, then longer ones. */
 export const RIDER_LOOK_STEPS = Object.freeze([1 / 90, 1 / 90, 1 / 90, 0.5, 3.3, 7, 12, 30]);
@@ -720,6 +730,75 @@ function descends(joints, j, of) {
 }
 
 /**
+ * A person near the cab knocked over (REFERENCE_NEAR_FALLS), through the bridge as the app drives
+ * it beside the same drive with the game's own bodies: each tick the bridge's near bodies and falls
+ * are the game bodies' (the stand-ins choose as they do); at each sample, the knocked person's row
+ * and fall (nearPoses, nearFalls) and their body as the game's own tumble-body.js poses it after its
+ * clips (view.js: `fallers.get(rigId).pose(root,w)`): the places in the world of NEAR_FALL_BONES (16
+ * numbers each, column-major) and three skinned vertices (moved wholly by the head, a foot, a hand).
+ */
+async function exportNearFallsReference({ near, record, skins, picksOf, rowsOf }) {
+  const { gameNearMaker, posedBones } = await import('./game-near-bodies.mjs');
+  const { knockOver } = await import('../../waterfront/promenade/tumble.mjs');
+  const { createTumbleBody } = await import('../../waterfront/promenade/tumble-body.js');
+  const { NEAR_FALL } = await import('../core/near-falls.mjs');
+  const { Vector3 } = await import('three');
+  const slice = readFileSync(SLICE_FILE('embarcadero'), 'utf8'), people = readFileSync(PEOPLE_FILE('embarcadero'), 'utf8');
+  const bridge = createBridge(slice, { traffic: true }), real = createDriveCore(slice, { traffic: true, nearBodies: record, nearGame: gameNearMaker(near) });
+  bridge.populate(people); real.populate(people);
+  bridge.nearPeople(JSON.stringify(record));
+  const T = REFERENCE_NEAR_FALLS, round = (v) => +v.toFixed(10), at = new Vector3(), width = NEAR_FALL.head.length + NEAR_FALL.joints * 3;
+  const samples = [], phases = new Set();
+  let id = null;
+  for (let tick = 0; tick < T.at + T.ticks; tick++) {
+    bridge.tick(MODES.assist, REFERENCE_PEOPLE.cruise, 0, 0, 0, 0); bridge.events();
+    real.stepAssist({ cruise: REFERENCE_PEOPLE.cruise, gas: 0, brake: 0, lane: 0, boost: 0 }); real.takeEvents();
+    const mine = Array.from(bridge.nearPoses()), theirs = Array.from(real.nearPacked());
+    if (mine.length !== theirs.length || mine.some((n, i) => Math.abs(n - theirs[i]) > 1e-7)) throw new Error(`tick ${tick}: the stand-ins' near bodies are not the game's`);
+    const fallen = Array.from(real.nearFallsPacked());
+    if (Array.from(bridge.nearFalls()).join() !== fallen.join()) throw new Error(`tick ${tick}: the bundle's falls are not the game bodies' core's`);
+    if (tick === T.at) {
+      // (the near body nearest the cab, thrown by a cab coming up behind them)
+      const car = real.frame();
+      // (of those the crowd's tumble takes: crowd.mjs stepPerson leaves out one walking a dog)
+      const nearest = rowsOf(theirs).map((row) => real.crowd.people.find((w) => w.id === row[0])).filter((w) => w && !w.fall && !w.dog && !real.crowd.taken?.(w.id))
+        .sort((a, b) => Math.hypot(a.x - car.x, a.z - car.z) - Math.hypot(b.x - car.x, b.z - car.z))[0];
+      if (!nearest) throw new Error('no near body to knock over on the reference cruise');
+      id = nearest.id;
+      for (const crowd of [bridge.core.crowd, real.crowd]) {
+        const w = crowd.people.find((p) => p.id === id);
+        knockOver(w, { x: w.x - Math.sin(w.heading) * 2.4, z: w.z + Math.cos(w.heading) * 2.4, heading: w.heading, speed: T.speed }, w.y ?? crowd.surface(w.x, w.z, w.base ?? 0));
+      }
+      continue;
+    }
+    if (id === null) continue;
+    const w = real.crowd.people.find((p) => p.id === id);
+    if (!w.fall) break;
+    const row = rowsOf(theirs).find((r) => r[0] === id);
+    const first = !phases.has(w.fall.phase);
+    if (!row || !w.fall.points || !(first || (tick - T.at) % T.every === 0)) continue;
+    phases.add(w.fall.phase);
+    const k = fallen.findIndex((n, i) => i % width === 0 && n === id), fall = fallen.slice(k, k + width);
+    if (k < 0) throw new Error(`tick ${tick}: no fall handed over for the knocked person`);
+    // (the game's own pose on the game's own body, after its clips; put back for the next tick's mixer, as view.js restores it)
+    const body = real.nearBodies.bodyOf(id), tumble = createTumbleBody(), skin = skins[row[1]];
+    if (!tumble.pose(body.root, w)) throw new Error('the game\'s body has not the bones the tumble turns');
+    body.root.updateMatrixWorld(true);
+    const bones = posedBones(body.root), meshes = [];
+    body.root.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o); });
+    samples.push({
+      tick, phase: w.fall.phase, row, fall,
+      places: NEAR_FALL_BONES.flatMap((name) => bones.find((b) => b.name === name).matrixWorld.elements.map(round)),
+      picks: picksOf(skin).map(([p, v]) => [p, v, ...meshes[p].getVertexPosition(v, at).applyMatrix4(meshes[p].matrixWorld).toArray().map(round)]),
+    });
+    tumble.restore();
+  }
+  for (const phase of ['air', 'lie', 'up']) if (!phases.has(phase)) throw new Error(`the reference's fall never reached ${phase}`);
+  return { source: 'waterfront/promenade/tumble.mjs, waterfront/promenade/tumble-body.js, waterfront/skateboard/body.js, waterfront/promenade/view.js', head: NEAR_FALL.head, joints: NEAR_FALL.joints,
+    knocked: id, at: T.at, speed: T.speed, bones: NEAR_FALL_BONES, samples };
+}
+
+/**
  * The people nearest the cab as the game's skinned bodies (core/near-bodies.mjs), on the people's
  * cruise (REFERENCE_PEOPLE.cruise) for REFERENCE_NEAR.ticks through the bridge as the app drives
  * it, given the scene's record (nearCore): `rows`, the near bodies the app is told (nearPoses)
@@ -793,8 +872,14 @@ export async function exportNearBodiesReference() {
   }
   // (and joggers among them, in the view's runner bodies: a jogger's body is past the riders')
   if (!poses.some((p) => p.row[1] >= record.bodies.length)) throw new Error('no jogger in a runner body among the posed: the reference cruise no longer passes one');
+  const rowsOf = (packed) => {
+    const out = [];
+    for (let i = 0; i < packed.length;) { const n = packed[i + NEAR_ROW.length - 1]; out.push(packed.slice(i, i + NEAR_ROW.length + n * NEAR_PLAY.length)); i += NEAR_ROW.length + n * NEAR_PLAY.length; }
+    return out;
+  };
+  const falls = await exportNearFallsReference({ near, record, skins, picksOf, rowsOf });
   return { source: 'waterfront/promenade/view.js, src/render/player-body.ts, src/render/human-feet.ts, waterfront/promenade/glances.mjs, waterfront/promenade/runners/index.js', row: NEAR_ROW, play: NEAR_PLAY,
-    bodies, runnersFrom: record.bodies.length, call, ticks: T.ticks, every: T.every, until: T.until, rows, poses, boneNames: NEAR_REFERENCE_BONES };
+    bodies, runnersFrom: record.bodies.length, call, ticks: T.ticks, every: T.every, until: T.until, rows, poses, boneNames: NEAR_REFERENCE_BONES, falls };
 }
 
 export const BOARDING_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-boarding.json', import.meta.url);

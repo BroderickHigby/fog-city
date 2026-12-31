@@ -9,7 +9,8 @@ import simd
 /// and the head's glance (drive-core.mjs nearPacked: NEAR_ROW, then NEAR_PLAY a clip). NearPoser
 /// poses the bones from that and the clips' keyframes as three.js's mixer, the game's HumanFeet
 /// and glances.mjs do (visionos/tools/near-pose.mjs is the same in JavaScript, held to the game's
-/// own bones by visionos/tests/near-bodies.spec-node.mjs).
+/// own bones by visionos/tests/near-bodies.spec-node.mjs). One knocked over, leaping or getting up
+/// carries the tumble's joints (`fall`), which its skeleton follows after the clips (TumblePose).
 public struct NearBody: Equatable {
     /// A clip weighing on the pose: its place in the body's clips (NearClipFile.Body.clips), the
     /// clip's time (s) and its weight, in the order the mixer mixes them.
@@ -36,12 +37,14 @@ public struct NearBody: Equatable {
     /// The head's turn about up as its parent sees it (glances.mjs, rad; 0 for none).
     public var glance: Double
     public var plays: [Play]
+    /// The tumble the body follows after its clips (drive-core.mjs nearFallsPacked), or nil.
+    public var fall: NearFall?
 
     /// A row's numbers before its plays (NEAR_ROW in core/near-bodies.mjs), and each play's (NEAR_PLAY).
     public static let width = 9
     public static let playWidth = 3
 
-    public init(id: Int, body: Int, position: SIMD3<Double>, yaw: Double, floor: Double, glance: Double, plays: [Play]) {
+    public init(id: Int, body: Int, position: SIMD3<Double>, yaw: Double, floor: Double, glance: Double, plays: [Play], fall: NearFall? = nil) {
         self.id = id
         self.body = body
         self.position = position
@@ -49,6 +52,15 @@ public struct NearBody: Equatable {
         self.floor = floor
         self.glance = glance
         self.plays = plays
+        self.fall = fall
+    }
+
+    /// The bodies of a packed list, each with its fall among `falls` (NearFall.falls(packed:), by id).
+    public static func bodies(packed values: [Double], falls: [Int: NearFall]) -> [NearBody] {
+        var out = bodies(packed: values)
+        if falls.isEmpty { return out }
+        for i in out.indices { out[i].fall = falls[out[i].id] }
+        return out
     }
 
     /// The bodies of a packed list (drive-core.mjs nearPacked); an unfinished last row is left out.
@@ -316,6 +328,8 @@ public final class NearPoser {
     private let tables: [[[Int32]]]
     private let feet: [Feet?]
     private let heads: [Int]
+    /// Each body's bones the tumble turns (nil for a body without them: it is not posed so).
+    private let tumbles: [TumblePose.Bones?]
 
     /// A body's shoes: their vertices before skinning with their joints and weights, and each joint's inverse bind.
     struct Feet {
@@ -344,6 +358,7 @@ public final class NearPoser {
             }
         }
         heads = file.header.bodies.map { body in body.skeleton.firstIndex { file.header.bones[$0] == "Bip01_Head" } ?? -1 }
+        tumbles = file.header.bodies.map { body in TumblePose.bones(names: body.skeleton.map { file.header.bones[$0] }) }
         feet = file.header.bodies.enumerated().map { b, body in
             guard b < skins.count, let skin = skins[b], skin.header.joints.count == body.skeleton.count else { return nil }
             return NearPoser.shoes(skin)
@@ -474,7 +489,9 @@ public final class NearPoser {
         locals[head].turn = SIMD4(tw * x + tx * w + ty * z - tz * y, tw * y - tx * z + ty * w + tz * x, tw * z + tx * y - ty * x + tz * w, tw * w - tx * x - ty * y - tz * z)
     }
 
-    /// A near body posed as the game draws it, with its bones in the world (`places`, for the tests).
+    /// A near body posed as the game draws it, with its bones in the body's frame (`places`, for the
+    /// tests; NearPose.root puts them in the world). One with a fall follows the tumble's joints
+    /// after its clips and lift, as view.js and run-club.js pose it (TumblePose; its head gets no glance).
     public func posed(_ near: NearBody) -> (pose: NearPose, places: [simd_double4x4])? {
         guard file.header.bodies.indices.contains(near.body) else { return nil }
         let b = near.body, body = file.header.bodies[b]
@@ -484,15 +501,19 @@ public final class NearPoser {
             let before = places(body: b, locals: locals)
             turnHead(body: b, locals: &locals, places: before, glance: near.glance)
         }
+        let c = body.chain
+        let chain = simd_double4x4(columns: (SIMD4(c[0], c[1], c[2], c[3]), SIMD4(c[4], c[5], c[6], c[7]), SIMD4(c[8], c[9], c[10], c[11]), SIMD4(c[12], c[13], c[14], c[15])))
+        var pose = NearPose(id: near.id, body: b, position: SIMD3(near.position.x, near.position.y + body.content.t[1] + lift, near.position.z),
+                            yaw: near.yaw, lift: lift, joints: [])
+        if let fall = near.fall, let bones = tumbles[b] {
+            TumblePose.pose(bones, parents: body.parents, chain: chain, locals: &locals, root: pose.root, fall: fall)
+        }
         var joints = locals
         // (the top bone: under the scene's own nodes, as the RealityKit skeleton's root joint is in its model's frame)
         if let top = body.parents.firstIndex(of: -1) {
-            let c = body.chain
-            let chain = simd_double4x4(columns: (SIMD4(c[0], c[1], c[2], c[3]), SIMD4(c[4], c[5], c[6], c[7]), SIMD4(c[8], c[9], c[10], c[11]), SIMD4(c[12], c[13], c[14], c[15])))
             joints[top] = Self.decompose(chain * locals[top].matrix)
         }
-        let pose = NearPose(id: near.id, body: b, position: SIMD3(near.position.x, near.position.y + body.content.t[1] + lift, near.position.z),
-                            yaw: near.yaw, lift: lift, joints: joints)
+        pose.joints = joints
         return (pose, places(body: b, locals: locals))
     }
 

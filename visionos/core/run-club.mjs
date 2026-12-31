@@ -18,9 +18,13 @@
 // - `packed(record)`: the runners as the near bodies' rows (core/near-bodies.mjs NEAR_ROW), each in
 //   their own runner body playing the jumping jack the club bakes for it (jumping-jack.mjs bakeJack,
 //   baked by tools/game-near-bodies.mjs into the near clips file), at the time and pace run-club.js
-//   sets its mixer, lifted by the clip's own root track; the leader's the standing one, on the bench.
+//   sets its mixer, lifted by the clip's own root track; the leader's the standing one, on the bench;
+// - `fallsPacked(record)`: a runner knocked over, as the near bodies' falls (core/near-bodies.mjs
+//   NEAR_FALL): run-club.js `const w=a.person,down=!!w.fall?.points;` and `if(down)a.body.pose(a.model,w);`
+//   after the clips, which the app does from it.
 import { RUNNERS } from '../../waterfront/promenade/runners/index.js';
 import { footprint, weightOf } from '../../waterfront/knockables/weights.mjs';
+import { packNearFall } from './near-falls.mjs';
 
 const bench = [-4263,-1183], truck = [-4278.93,-1183.05];
 // What a car moves here (knockables/knocks.mjs): the truck and the two A-frame boards. The truck's own
@@ -129,6 +133,21 @@ export function createRunClub(ground, { knocks = null } = {}) {
           const lift = keys[k] + (keys[k + 1] - keys[k]) * u;
           out.push(w.id, base + r, w.x, y + lift, w.z, w.heading, y - 1000, 0, 1, jack.clip, t, 1);
         }
+      });
+      return out;
+    },
+    /**
+     * The runners drawn who are down (run-club.js: `const w=a.person,down=!!w.fall?.points;`, then
+     * `if(down)a.body.pose(a.model,w);` after their clips), as the near bodies' falls (NEAR_FALL), in
+     * the order of packed(record)'s rows.
+     */
+    fallsPacked(record) {
+      if (!visible || !record?.runners?.length) return [];
+      const out = [];
+      positions.forEach((p, i) => {
+        const w = actors[i].person, club = record.runners.find((b) => b.id === p.outfit)?.runClub;
+        if (!club?.[p.leading ? 'standing' : 'jack'] || !w.fall?.points) return;
+        packNearFall(out, w);
       });
       return out;
     },

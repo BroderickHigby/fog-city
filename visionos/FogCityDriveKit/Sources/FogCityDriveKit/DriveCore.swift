@@ -233,9 +233,10 @@ public final class DriveCore {
 
     /// The near bodies after the last tick, the fare's rider first, then the nearest (none without
     /// the record, on empty pavements, or before the first tick): who, in which body, where its
-    /// root stands and the way it faces, the floor, the head's glance and the clips weighing on it.
+    /// root stands and the way it faces, the floor, the head's glance and the clips weighing on it,
+    /// and the tumble one knocked over follows ("nearFalls": NearFall).
     public func nearPoses() -> [NearBody] {
-        NearBody.bodies(packed: numbers("nearPoses"))
+        NearBody.bodies(packed: numbers("nearPoses"), falls: NearFall.falls(packed: numbers("nearFalls")))
     }
 
     /// The tyres' marks as the web game lays them (waterfront/tire-trails.js, run by the core:

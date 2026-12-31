@@ -3784,7 +3784,7 @@ test('the nearest people are still chosen, played, lifted and turned as view.js,
   inOrder(kit, ['if cumulative == 0 {', 'acc = incoming', 'cumulative = play.weight', 'cumulative += play.weight', 'let mix = play.weight / cumulative',
     'if cumulative == 0 { continue }', 'if cumulative < 1 {', 'let mix = 1 - cumulative'], 'NearBodies.swift (the mixer)');
   inOrder(kit, ['return low.isFinite && low < clearance ? min(most, clearance - low) : 0'], 'NearBodies.swift (the lift)');
-  inOrder(kit, ['let pose = NearPose(id: near.id, body: b, position: SIMD3(near.position.x, near.position.y + body.content.t[1] + lift, near.position.z),'], 'NearBodies.swift (the root lifted)');
+  inOrder(kit, ['var pose = NearPose(id: near.id, body: b, position: SIMD3(near.position.x, near.position.y + body.content.t[1] + lift, near.position.z),'], 'NearBodies.swift (the root lifted)');
   inOrder(app, ['person.entity.transform = Transform(scale: SIMD3(repeating: 1), rotation: simd_quatf(angle: Float(-pose.yaw), axis: SIMD3(0, 1, 0)),'], 'NearPeople.swift (the root)');
   inOrder(loop, ['if let poser = nearPoser { nearBefore = nearNow; nearNow = poser.pose(core.nearPoses()) }'], 'DriveLoop.swift (posed each tick)');
   assert.deepEqual(missed, [], 'lines of the game or of three.js that have moved');
@@ -8518,4 +8518,96 @@ test('a Marina trail or bike lane cyclist the cab touches is still thrown off an
     'bone.getWorldQuaternion(helmet.quaternion).premultiply(group.getWorldQuaternion(turn).invert()).multiply(turn.copy(rest).invert());',
     'return readPoints(b.group);'], 'core/trail-falls.mjs');
   assert.ok(view.includes('const made = Array.from({ length: low ? 4 : 8 }, (_, i) => createBicycle(i, bodies[i % 2]));'), 'view.js: the bodies by the pool\'s place');
+});
+
+test('a person near the cab knocked over is still drawn as view.js and run-club.js pose them: their body after its clips follows the tumble by tumble-body.js and body.js (core/near-falls.mjs hands it over; tools/near-pose.mjs and TumblePose.swift pose it)', () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const inOrder = (text, lines, what) => {
+    let from = 0;
+    for (const line of lines) { const at = text.indexOf(line, from); assert.ok(at >= 0, `${what}: ${line}`); from = at + 1; }
+  };
+  const view = read('waterfront/promenade/view.js'), club = read('waterfront/marina-trail/run-club.js'), tumbleBody = read('waterfront/promenade/tumble-body.js');
+  const body = read('waterfront/skateboard/body.js'), quaternion = read('node_modules/three/src/math/Quaternion.js');
+  const nearBodies = read('visionos/core/near-bodies.mjs'), falls = read('visionos/core/near-falls.mjs'), runClub = read('visionos/core/run-club.mjs'), core = read('visionos/core/drive-core.mjs');
+  const spec = read('visionos/tools/near-pose.mjs'), swift = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/TumblePose.swift');
+  const poser = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/NearBodies.swift'), driveCore = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveCore.swift');
+  // -- view.js: a near body in a tumble is posed by it after the clips, and goes on before the glance
+  inOrder(view, ['const falling=w.fall?.points??null;fallers.get(rigId)?.restore();',
+    'if(isNear=w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(',
+    'if(falling){', 'if(!fallers.has(rigId))fallers.set(rigId,createTumbleBody());', 'fallers.get(rigId).pose((w.jog?runners:humans).rootOf(rigId),w);', 'continue;',
+    'if(fallers.has(rigId))fallers.delete(rigId);', 'if(!w.jog&&w!==pas){', 'glances.apply(root,glanceYaw('], 'view.js');
+  assert.ok(view.includes('(w.fall?.points&&d<nearKeep+40||d<nearM*zoom||'), 'view.js: one in a tumble keeps a body out to nearKeep + 40');
+  // (whom the crowd's tumble takes, as near-falls.spec-node.mjs and the near falls' reference pick them)
+  assert.ok(read('waterfront/promenade/crowd.mjs').includes('if(state.tumble&&!w.dog&&!state.taken?.(w.id)){'), 'crowd.mjs stepPerson');
+  inOrder(nearBodies, ['const falling = w.fall?.points ?? null;', 'if (w.jog) {', 'if (falling) packNearFall(falls, w);', 'continue;',
+    'if (humans.add(w.id, x, y, z, w.heading, speed, step, pose, activity)) {', 'if (falling) {', 'rows.push(w.id, index, x, y, z, body.yaw, floor, 0, plays.length / 3, ...plays);',
+    'packNearFall(falls, w);', 'continue;', 'let glance = 0;'], 'core/near-bodies.mjs');
+  // -- run-club.js: a runner who is down is posed by the tumble after the club's clips
+  inOrder(club, ['const w=a.person,down=!!w.fall?.points;', 'a.body.restore();', 'a.mixer.update(dt);', 'if(down)a.body.pose(a.model,w);'], 'run-club.js');
+  inOrder(runClub, ["if (!club?.[p.leading ? 'standing' : 'jack'] || !w.fall?.points) return;", 'packNearFall(out, w);'], 'core/run-club.mjs');
+  inOrder(core, ['const club = runClub && nearRecord ? runClub.fallsPacked(nearRecord) : NO_ONE;',
+    'return Float64Array.from([...(nearBodies ? nearBodies.fallsPacked() : NO_ONE), ...club], (n) => finite(n));'], 'drive-core.mjs nearFallsPacked');
+  // -- tumble-body.js: what it hands the body's pose, which core/near-falls.mjs hands the app
+  for (const line of ['const ahead = [Math.sin(w.heading), 0, -Math.cos(w.heading)];',
+    "const shoes = f.phase === 'air' || f.phase === 'lie' || (f.phase === 'up' && !(f.shoes > 0)) ? null : [ahead, ahead];"]) {
+    assert.ok(tumbleBody.includes(line), `tumble-body.js: ${line}`);
+    assert.ok(falls.includes(line), `core/near-falls.mjs no longer copies: ${line}`);
+  }
+  assert.ok(tumbleBody.includes('pose(root, w, points = w.fall?.points) {') && tumbleBody.includes('return body.pose(root, points, f.look ?? null, shoes);'));
+  assert.ok(falls.includes('const look = f.look ?? null;'));
+  // -- body.js pose, which near-pose.mjs nearTumble and TumblePose.swift follow line for line
+  for (const line of ["const LIMBS = [['L_UpperArm', 'L_Forearm', 'elL', 'shL'], ['L_Forearm', 'L_Hand', 'haL', 'elL'], ['R_UpperArm', 'R_Forearm', 'elR', 'shR'], ['R_Forearm', 'R_Hand', 'haR', 'elR'],",
+    "  ['L_Thigh', 'L_Calf', 'knL', 'hipL'], ['L_Calf', 'L_Foot', 'anL', 'knL'], ['R_Thigh', 'R_Calf', 'knR', 'hipR'], ['R_Calf', 'R_Foot', 'anR', 'knR']];"]) {
+    assert.ok(body.includes(line), `body.js: ${line}`);
+    assert.ok(spec.includes(line.replace('const LIMBS = ', '').replace(/;$/, '').trim()), `near-pose.mjs TUMBLE_LIMBS no longer copies: ${line}`);
+  }
+  assert.ok(swift.includes('("L_UpperArm", "L_Forearm", elL, shL), ("L_Forearm", "L_Hand", haL, elL), ("R_UpperArm", "R_Forearm", elR, shR), ("R_Forearm", "R_Hand", haR, elR),'));
+  assert.ok(swift.includes('("L_Thigh", "L_Calf", knL, hipL), ("L_Calf", "L_Foot", anL, knL), ("R_Thigh", "R_Calf", knR, hipR), ("R_Calf", "R_Foot", anR, knR)]'));
+  inOrder(body, [
+    'bone.quaternion.copy(qp.invert().multiply(by).multiply(qa));',
+    "bones = { pelvis: get('Pelvis'), spine: get('Spine1') ?? get('Spine'), neck: get('Neck'), head: get('Head'), feet: [[get('L_Foot'), get('L_Toe0')], [get('R_Foot'), get('R_Toe0')]] };",
+  ], 'body.js turnWorld and find');
+  inOrder(body, ['y.copy(spine).normalize();', 'z.crossVectors(left, y).normalize();', 'x.crossVectors(y, z);',
+    'left.subVectors(hipL, hipR).normalize().add(c.subVectors(shL, shR).normalize());', 'spine.copy(shL).add(shR).sub(hipL).sub(hipR);'], 'body.js basis and trunk');
+  inOrder(body, [
+    'const face = new Vector3(0, 0, -1).applyQuaternion(r.getWorldQuaternion(q)), faced = bones.head.getWorldQuaternion(new Quaternion()).invert();',
+    "trunk(from, world('L_UpperArm'), world('R_UpperArm'), world('L_Thigh'), world('R_Thigh'));",
+    'trunk(to, at(new Vector3(), P[J.shL]), at(new Vector3(), P[J.shR]), at(new Vector3(), P[J.hipL]), at(new Vector3(), P[J.hipR]));',
+    'turnWorld(bones.pelvis, q.copy(to).multiply(from.invert()));',
+    "a.addVectors(world('L_Thigh'), world('R_Thigh')).multiplyScalar(0.5);",
+    'at(b, P[J.hipL]).add(at(c, P[J.hipR])).multiplyScalar(0.5).sub(a);',
+    'bones.pelvis.position.copy(bones.pelvis.parent.worldToLocal(a));',
+    "a.subVectors(world('L_UpperArm'), world('R_UpperArm')).normalize();", 'at(b, P[J.shL]).sub(at(c, P[J.shR])).normalize();',
+    'turnWorld(bones.spine, q.setFromUnitVectors(a, b));',
+    "at(c, P[J[end]]).sub(end.startsWith('el') || end.startsWith('kn') ? at(x, P[J[start]]) : a).normalize();",
+    'turnWorld(bones[p], q.setFromUnitVectors(b, c));',
+    'for (const [bone, share] of [[bones.neck, 0.5], [bones.head, 1]]) {',
+    'a.copy(face).applyQuaternion(faced).applyQuaternion(bones.head.getWorldQuaternion(q));',
+    'const angle = Math.min(1.5, a.angleTo(b)) * share;',
+    'if (angle > 1e-3) turnWorld(bone, q.setFromAxisAngle(c.crossVectors(a, b).normalize(), angle));',
+    'const crown = a.set(0, 1, 0).applyQuaternion(r.getWorldQuaternion(q)).applyQuaternion(faced).applyQuaternion(bones.head.getWorldQuaternion(q));',
+    'crown.addScaledVector(b, -crown.dot(b)).normalize();', 'c.copy(UP).addScaledVector(b, -b.y).normalize();',
+    'const tilt = Math.atan2(x.crossVectors(crown, c).dot(b), crown.dot(c));',
+    'turnWorld(bones.head, q.setFromAxisAngle(b, tilt * 0.75));',
+    'a.copy(ways[i]).applyQuaternion(f.getWorldQuaternion(q)).normalize();',
+    'turnWorld(f, q.setFromUnitVectors(a, at(b, feet[i]).normalize()));',
+  ], 'body.js pose');
+  // (the spec's and the Swift's own numbers and turns: the neck's half, the head's lean, the least angle turned)
+  for (const [mine, theirs] of [['const angle = Math.min(1.5, angleTo(a, b)) * share;', 'let angle = min(1.5, angleTo(a, b)) * share'],
+    ['if (angle > 1e-3) turnWorld(bone, fromAxisAngle(unit3(cross3(a, b)), angle));', 'if angle > 1e-3 { turnWorld(bone, fromAxisAngle(unit(simd_cross(a, b)), angle)) }'],
+    ['turnWorld(bones.head, fromAxisAngle(b, tilt * 0.75));', 'turnWorld(bones.head, fromAxisAngle(b, tilt * 0.75))'],
+    ['for (const [bone, share] of [[bones.neck, 0.5], [bones.head, 1]]) {', 'for (bone, share) in [(bones.neck, 0.5), (bones.head, 1.0)] {'],
+    ["const c = unit3(sub3(P[J[end]], end.startsWith('el') || end.startsWith('kn') ? P[J[start]] : a));", 'let c = unit(P[limb.to] - (limb.fromJoint ? P[limb.from] : a))'],
+    ['locals.set(qmul(qmul(qp, by), qa), j * 10 + 3);', 'locals[j].turn = multiply(multiply(qp, by), qa)']]) {
+    assert.ok(spec.includes(mine), `near-pose.mjs: ${mine}`);
+    assert.ok(swift.includes(theirs), `TumblePose.swift: ${theirs}`);
+  }
+  // (three.js's turn between two ways: its tolerance for opposite ways, which both copy)
+  assert.ok(quaternion.includes('if ( r < 1e-8 ) { // the epsilon value has been discussed in #31286'));
+  assert.ok(spec.includes('if (r < 1e-8) {') && swift.includes('if r < 1e-8 {'));
+  // -- the app: the fall goes on its body, posed after the clips, the lift and the glance, before the top joint goes under the chain
+  assert.ok(driveCore.includes('NearBody.bodies(packed: numbers("nearPoses"), falls: NearFall.falls(packed: numbers("nearFalls")))'));
+  inOrder(poser, ['turnHead(body: b, locals: &locals, places: before, glance: near.glance)',
+    'TumblePose.pose(bones, parents: body.parents, chain: chain, locals: &locals, root: pose.root, fall: fall)',
+    'joints[top] = Self.decompose(chain * locals[top].matrix)'], 'NearBodies.swift posed');
 });

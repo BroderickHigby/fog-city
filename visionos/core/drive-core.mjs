@@ -160,7 +160,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 83;
+export const CORE_VERSION = 84;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -1710,6 +1710,15 @@ export function createDriveCore(source, options = {}) {
     const club = runClub && nearRecord ? runClub.packed(nearRecord) : NO_ONE;
     if (!club.length) return nearBodies ? Float64Array.from(nearBodies.packed(), (n) => finite(n)) : new Float64Array(0);
     return Float64Array.from([...(nearBodies ? nearBodies.packed() : NO_ONE), ...club], (n) => finite(n));
+  }
+  /**
+   * The falls among the near bodies after the last tick (core/near-bodies.mjs NEAR_FALL each): the
+   * people knocked over, leaping or getting up whose skeleton follows the tumble's joints after the
+   * clips (view.js's fallers), then the run club's runners who are down (run-club.js `if(down)`).
+   */
+  function nearFallsPacked() {
+    const club = runClub && nearRecord ? runClub.fallsPacked(nearRecord) : NO_ONE;
+    return Float64Array.from([...(nearBodies ? nearBodies.fallsPacked() : NO_ONE), ...club], (n) => finite(n));
   }
   /**
    * The near bodies' record (tools/game-near-bodies.mjs nearCore, as an object or JSON text), or
@@ -4216,7 +4225,7 @@ export function createDriveCore(source, options = {}) {
     jefferson,
     /** The Marina harbour's grade (core/harbor.mjs createHarbor: model, contact, nearby), or null. */
     harbor,
-    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, trailRiders, trailPacked, trailFallsPacked, trailInfo, trailKitesPacked, useStreetMap, mapView, mapSheet, mapSheetOps, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, nearFallsPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, trailRiders, trailPacked, trailFallsPacked, trailInfo, trailKitesPacked, useStreetMap, mapView, mapSheet, mapSheetOps, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /**
      * The tyres' marks (core/tyre-marks.mjs): the ring's size, the packed layout and the stripe's
      * edge as the game paints it (segments 0 with no marks: the headless harness, or `tyreMarks: false`).

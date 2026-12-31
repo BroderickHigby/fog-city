@@ -117865,6 +117865,34 @@ var FogCityDriveCore = (function(exports) {
 		};
 		return humans;
 	}
+	Object.freeze({
+		head: Object.freeze([
+			"id",
+			"looks",
+			"lookX",
+			"lookY",
+			"lookZ",
+			"shod",
+			"shoesX",
+			"shoesY",
+			"shoesZ"
+		]),
+		joints: 14
+	});
+	/** The fall of `w` (one whose `w.fall.points` are set) onto `out`, NEAR_FALL. Returns `out`. */
+	function packNearFall(out, w) {
+		const f = w.fall;
+		const ahead = [
+			Math.sin(w.heading),
+			0,
+			-Math.cos(w.heading)
+		];
+		const shoes = f.phase === "air" || f.phase === "lie" || f.phase === "up" && !(f.shoes > 0) ? null : [ahead, ahead];
+		const look = f.look ?? null;
+		out.push(w.id, look ? 1 : 0, look ? look[0] : 0, look ? look[1] : 0, look ? look[2] : 0, shoes ? 1 : 0, shoes ? shoes[0][0] : 0, shoes ? shoes[0][1] : 0, shoes ? shoes[0][2] : 0);
+		for (const point of f.points) out.push(point[0], point[1], point[2]);
+		return out;
+	}
 	//#endregion
 	//#region visionos/core/run-club.mjs
 	var bench = [-4263, -1183];
@@ -118042,6 +118070,21 @@ var FogCityDriveCore = (function(exports) {
 						const lift = keys[k] + (keys[k + 1] - keys[k]) * u;
 						out.push(w.id, base + r, w.x, y + lift, w.z, w.heading, y - 1e3, 0, 1, jack.clip, t, 1);
 					}
+				});
+				return out;
+			},
+			/**
+			* The runners drawn who are down (run-club.js: `const w=a.person,down=!!w.fall?.points;`, then
+			* `if(down)a.body.pose(a.model,w);` after their clips), as the near bodies' falls (NEAR_FALL), in
+			* the order of packed(record)'s rows.
+			*/
+			fallsPacked(record) {
+				if (!visible || !record?.runners?.length) return [];
+				const out = [];
+				positions.forEach((p, i) => {
+					const w = actors[i].person;
+					if (!(record.runners.find((b) => b.id === p.outfit)?.runClub)?.[p.leading ? "standing" : "jack"] || !w.fall?.points) return;
+					packNearFall(out, w);
 				});
 				return out;
 			}
@@ -139953,7 +139996,8 @@ var FogCityDriveCore = (function(exports) {
 	/**
 	* The near bodies for the record nearCore wrote. `step(list, ...)` once a tick does the view's
 	* near part for the people listed (the view's list: the nearest first, the fare's rider ahead of
-	* all, each { w, d, y, phase }); `packed()` gives the bodies drawn, NEAR_ROW each; `near(id)` says
+	* all, each { w, d, y, phase }); `packed()` gives the bodies drawn, NEAR_ROW each, and
+	* `fallsPacked()` the falls among them, NEAR_FALL each; `near(id)` says
 	* whether a person has one (their figure is not drawn then). `people`: the crowd's people as the
 	* view is made with them (`state.people`: the runners read the outfits the crowd gave its own).
 	*/
@@ -140007,7 +140051,7 @@ var FogCityDriveCore = (function(exports) {
 			z: 0
 		};
 		const before = new Quaternion(), turn = new Quaternion(), parentTurn = new Quaternion(), up = new Vector3();
-		let time = 0, hornAt = -Infinity, lastSweep = 0, rows = [], reach = 1;
+		let time = 0, hornAt = -Infinity, lastSweep = 0, rows = [], falls = [], reach = 1;
 		/** view.js lookOf, the part the near bodies use: the phase, and the gait walkingGait keeps on it. */
 		const lookOf = (w, phase) => {
 			let l = looks.get(w.id);
@@ -140040,6 +140084,7 @@ var FogCityDriveCore = (function(exports) {
 				runners.begin(dt, nearCap);
 				nearNow.clear();
 				rows = [];
+				falls = [];
 				for (const item of list) {
 					const { w, d, y } = item;
 					leapDrawOffset(w.dodge, 0, offset);
@@ -140047,6 +140092,7 @@ var FogCityDriveCore = (function(exports) {
 					const speed = w.dodge ? Math.hypot(w.dodge.vx, w.dodge.vz) : w.groundSpeed ?? w.v ?? 0;
 					const pose = w.dodge?.phase === "dive" && !w.dodge.leap ? null : w.dodge;
 					const wasNear = seen.has(w.id);
+					const falling = w.fall?.points ?? null;
 					if ((nearNow.size < bodyCap || wasNear && nearNow.size < nearCap) && (w.fall?.points && d < nearKeep + NEAR_VIEW.fallM || d < nearM * zoom || wasNear && d < nearKeep * zoom || w === pas && d < nearKeep + NEAR_VIEW.fareM)) {
 						const look = lookOf(w, item.phase);
 						const step = wasNear ? dt : dt + look.phase * NEAR_VIEW.phaseStep;
@@ -140059,11 +140105,19 @@ var FogCityDriveCore = (function(exports) {
 								const index = runners.characterIndex(w.id);
 								const body = runners.kinds[index].bodies.get(String(w.id)), plays = playsOf(body, runnerClipIndex[index]);
 								rows.push(w.id, RIDER_FILES.length + index, x, y, z, body.yaw, floor, 0, plays.length / 3, ...plays);
+								if (falling) packNearFall(falls, w);
 							}
 							continue;
 						}
 						if (humans.add(w.id, x, y, z, w.heading, speed, step, pose, activity)) {
 							nearNow.add(w.id);
+							if (falling) {
+								const index = humans.characterIndex(w.id);
+								const body = humans.kinds[index].bodies.get(String(w.id)), plays = playsOf(body, clipIndex[index]);
+								rows.push(w.id, index, x, y, z, body.yaw, floor, 0, plays.length / 3, ...plays);
+								packNearFall(falls, w);
+								continue;
+							}
 							let glance = 0;
 							const root = humans.rootOf(w.id);
 							if (w !== pas && root) {
@@ -140088,6 +140142,8 @@ var FogCityDriveCore = (function(exports) {
 				for (const id of nearNow) seen.add(id);
 			},
 			packed: () => rows,
+			/** The falls among the bodies drawn (NEAR_FALL each), in their order. */
+			fallsPacked: () => falls,
 			/** The body PlayerBodies keeps for a person (its root, mixer, feet: for the tests): a rider's body, else a runner's. */
 			bodyOf: (id) => humans.kinds[humans.characterIndex(id)]?.bodies.get(String(id)) ?? runners.kinds[runners.characterIndex(id)]?.bodies.get(String(id)) ?? null,
 			near: (id) => nearNow.has(id),
@@ -171797,7 +171853,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 83;
+	var CORE_VERSION = 84;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -173572,6 +173628,15 @@ var FogCityDriveCore = (function(exports) {
 			const club = runClub && nearRecord ? runClub.packed(nearRecord) : NO_ONE;
 			if (!club.length) return nearBodies ? Float64Array.from(nearBodies.packed(), (n) => finite(n)) : /* @__PURE__ */ new Float64Array(0);
 			return Float64Array.from([...nearBodies ? nearBodies.packed() : NO_ONE, ...club], (n) => finite(n));
+		}
+		/**
+		* The falls among the near bodies after the last tick (core/near-bodies.mjs NEAR_FALL each): the
+		* people knocked over, leaping or getting up whose skeleton follows the tumble's joints after the
+		* clips (view.js's fallers), then the run club's runners who are down (run-club.js `if(down)`).
+		*/
+		function nearFallsPacked() {
+			const club = runClub && nearRecord ? runClub.fallsPacked(nearRecord) : NO_ONE;
+			return Float64Array.from([...nearBodies ? nearBodies.fallsPacked() : NO_ONE, ...club], (n) => finite(n));
 		}
 		/**
 		* The near bodies' record (tools/game-near-bodies.mjs nearCore, as an object or JSON text), or
@@ -176653,7 +176718,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 83,
+				coreVersion: 84,
 				simVersion: 28,
 				dt: DT$1,
 				slice: slice.sliceId,
@@ -176768,6 +176833,7 @@ var FogCityDriveCore = (function(exports) {
 			peoplePacked,
 			nearPeople,
 			nearPacked,
+			nearFallsPacked,
 			boardingRecord,
 			boardingPacked,
 			boardingWalker,
@@ -177677,6 +177743,13 @@ var FogCityDriveCore = (function(exports) {
 			* its time and its weight, in the mixer's order. Someone here is not in peoplePoses.
 			*/
 			nearPoses: () => core.nearPacked(),
+			/**
+			* The near bodies knocked over, leaping or getting up after the last tick (drive-core.mjs
+			* nearFallsPacked; core/near-bodies.mjs NEAR_FALL): for each, the person's id, whether the fall
+			* has a look and the look, whether the shoes are set and their way, then the tumble's fourteen
+			* joints (x, y, z each), which their body follows after its clips (one of nearPoses' bodies).
+			*/
+			nearFalls: () => core.nearFallsPacked(),
 			/**
 			* The fare's rider getting into and out of the cab as the game draws it, from the record (the
 			* text of scene.json boarding.file, tools/game-boarding.mjs; '' for none: the rider then shows

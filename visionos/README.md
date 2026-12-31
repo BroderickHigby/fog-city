@@ -1563,9 +1563,10 @@ Only rendering, head tracking, comfort and native input live in Swift.
   game's canvas in a browser (`capture-run-club-art.mjs`, committed in `Resources/RunClubArt/`,
   checked on CI). Each stands where the drive core stands it (its ground and lift) until the
   drive's knock events say where it lies (the kit's `RunClubThings`, the app's `RunClubView`), and
-  the towel goes when the bench under it is knocked away, as the club hides it. Not carried yet:
-  the green's visitors (`green-visitors.js`: a fresh random seed each session, their push-ups and
-  kisses posed by their own actors) and a runner's tumble drawn as they fall (they keep jumping).
+  the towel goes when the bench under it is knocked away, as the club hides it. A runner knocked
+  over is drawn in the tumble as the club poses them (since Dec 31, "People knocked over near the
+  cab", below). Not carried yet: the green's visitors (`green-visitors.js`: a fresh random seed each
+  session, their push-ups and kisses posed by their own actors).
 - **Jefferson Street's crab stands** (Dec 30, CORE_VERSION 65). Today's game furnishes
   Jefferson Street from Hyde to Powell (`wharf-west/jefferson.js`), the street the Fisherman's
   Wharf sprint runs: six crab stands at Taylor, which a car knocks loose (since Dec 30 the wharf,
@@ -1963,6 +1964,25 @@ Only rendering, head tracking, comfort and native input live in Swift.
   Embarcadero (the bike on its side 12 s, back on at 13 s, the bundle telling it as the module
   does); the kit's `TrailRidersTests` reads the packed falls and poses the body from them where the
   game's fallen body stands.
+- **People knocked over near the cab** (CORE_VERSION 84). In the web game a grown-up the cab
+  reaches is shoved off balance or thrown over the bonnet, lies a moment, gets up and shakes a
+  fist or laughs, and one who sees a fast cab coming leaps out of its way (`promenade/tumble.mjs`,
+  run by the crowd). Near the camera their skinned body draws it: after its clips the skeleton
+  follows the tumble's fourteen joints, the trunk set by the hips and shoulders, each limb aimed
+  at its next joint, the head looking where the fall says and the shoes pointing their way
+  (`view.js`'s fallers: `tumble-body.js` over `skateboard/body.js`; `run-club.js` the same for a
+  runner who is down). The headset ran the game's tumble but drew those bodies upright in their
+  walk. Now the core hands over what `tumble-body.js` hands the body's pose (`core/near-falls.mjs`,
+  `nearFalls`: the joints, the look, the shoes' way), with `view.js`'s lines mirrored (one in a
+  tumble turns no head to the cab), and the app poses the bones from it after the clips
+  (`TumblePose.swift`, following `tools/near-pose.mjs` `nearTumble` line for line, three.js's own
+  sums included). `near-falls.spec-node.mjs` holds the pose to the game's own `tumble-body.js` on
+  the game's own bodies through whole falls (shoved, over the bonnet, thrown), the core's falls
+  to what `view.js` hands it, the stand-ins' to the game bodies', and has the drive's cab knock a
+  walker over by the Ferry Building and a run club runner over on the Green, the bundle telling
+  it as the module does; the kit's `NearFallsTests` poses the bones and skinned vertices where
+  the game's tumble left the game's body at each phase of a fall (`reference-near-bodies.json`
+  `falls`).
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -5213,6 +5233,13 @@ The cloud cannot measure or judge these:
     tumbling head; stop well past them and look back: after about 12 s they should walk back, the
     bicycle stand up and they ride on. Say whether the body and helmet look right on the ground at
     arm's length, and whether the fall reads as slapstick, not hurt.
+106. **People knocked over near the cab** (Dec 31) have never been seen on the headset. By the
+    Ferry Building, roll at a jog (10 to 13 mph) into a walker on the plaza: they should stagger
+    and topple, or go up over the bonnet and turn a somersault, lie a moment, get up and shake a
+    fist or laugh; drive fast past others and some should leap out of the way. Look at them from
+    arm's length and from behind the cab as they lie and get up: say whether a limb bends the
+    wrong way, a foot sinks into the paving, or the body jumps between poses, and whether it
+    reads as slapstick, not hurt. Do the same with a runner of the Marina run club on the Green.
 
 ## Street scenery from the running game
 
@@ -5552,7 +5579,7 @@ its low quality), the cable car's riders on the nearest car,
 the lagoon walkers'
 totes and a walker knocked over (`tumble.mjs`), West Bluff's shop door drawn swinging (the
 scenery shows it shut; the leaf's circles do swing, and its visitor walks), the Marina run club's
-green visitors and a runner's fall drawn, the playground's jumps from the ramp trucks (the Old Mason
+green visitors, the playground's jumps from the ramp trucks (the Old Mason
 truck's deck is ridden and its chassis met since Dec 31; the East Beach truck stands past the slice), the relics' beams,
 the wild plane and whale, the robot uprising's effects, the crowd kept apart round the player
 over a few frames (`main.js` `keepApart` with the crowd's `nudge`: the headset parts no crowd, as

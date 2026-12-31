@@ -33,6 +33,9 @@ import { cheerHop } from '../../waterfront/promenade/thrills.mjs';
 import { RIDER_FILES } from '../../waterfront/occupants/roster.mjs';
 import { createRunnerBodies, RUNNERS } from '../../waterfront/promenade/runners/index.js';
 import { DT } from '../../src/sim/contract.ts';
+import { packNearFall, NEAR_FALL } from './near-falls.mjs';
+
+export { NEAR_FALL };
 
 /**
  * view.js: `export const NEAR_CAP=14;`, `export const NEAR_M=64,NEAR_KEEP_M=70;`, the frame's
@@ -130,7 +133,8 @@ function clipTime(action) {
 /**
  * The near bodies for the record nearCore wrote. `step(list, ...)` once a tick does the view's
  * near part for the people listed (the view's list: the nearest first, the fare's rider ahead of
- * all, each { w, d, y, phase }); `packed()` gives the bodies drawn, NEAR_ROW each; `near(id)` says
+ * all, each { w, d, y, phase }); `packed()` gives the bodies drawn, NEAR_ROW each, and
+ * `fallsPacked()` the falls among them, NEAR_FALL each; `near(id)` says
  * whether a person has one (their figure is not drawn then). `people`: the crowd's people as the
  * view is made with them (`state.people`: the runners read the outfits the crowd gave its own).
  */
@@ -186,7 +190,7 @@ export function createNearBodies(record, game = null, people = []) {
   const glances = createGlances();
   const seen = new Set(), nearNow = new Set(), looks = new Map(), offset = { x: 0, z: 0 };
   const before = new Quaternion(), turn = new Quaternion(), parentTurn = new Quaternion(), up = new Vector3();
-  let time = 0, hornAt = -Infinity, lastSweep = 0, rows = [], reach = 1;
+  let time = 0, hornAt = -Infinity, lastSweep = 0, rows = [], falls = [], reach = 1;
   /** view.js lookOf, the part the near bodies use: the phase, and the gait walkingGait keeps on it. */
   const lookOf = (w, phase) => {
     let l = looks.get(w.id);
@@ -221,6 +225,7 @@ export function createNearBodies(record, game = null, people = []) {
       runners.begin(dt, nearCap);
       nearNow.clear();
       rows = [];
+      falls = [];
       for (const item of list) {
         const { w, d, y } = item;
         leapDrawOffset(w.dodge, 0, offset);
@@ -230,6 +235,8 @@ export function createNearBodies(record, game = null, people = []) {
         // sequence starts a run even at walking speed and holds it while braking.
         const pose = w.dodge?.phase === 'dive' && !w.dodge.leap ? null : w.dodge;
         const wasNear = seen.has(w.id);
+        // (view.js: `const falling=w.fall?.points??null;fallers.get(rigId)?.restore();`: the app's pose starts from the clips each tick)
+        const falling = w.fall?.points ?? null;
         if ((nearNow.size < bodyCap || wasNear && nearNow.size < nearCap) && (w.fall?.points && d < nearKeep + NEAR_VIEW.fallM || d < nearM * zoom || wasNear && d < nearKeep * zoom || w === pas && d < nearKeep + NEAR_VIEW.fareM)) {
           const look = lookOf(w, item.phase);
           const step = wasNear ? dt : dt + look.phase * NEAR_VIEW.phaseStep;
@@ -245,11 +252,22 @@ export function createNearBodies(record, game = null, people = []) {
               const index = runners.characterIndex(w.id);
               const body = runners.kinds[index].bodies.get(String(w.id)), plays = playsOf(body, runnerClipIndex[index]);
               rows.push(w.id, RIDER_FILES.length + index, x, y, z, body.yaw, floor, 0, plays.length / 3, ...plays);
+              // (view.js: `if(falling){ ... fallers.get(rigId).pose((w.jog?runners:humans).rootOf(rigId),w); continue; }`)
+              if (falling) packNearFall(falls, w);
             }
             continue;
           }
           if (humans.add(w.id, x, y, z, w.heading, speed, step, pose, activity)) {
             nearNow.add(w.id);
+            if (falling) {
+              // (view.js: `if(falling){ // In the air, on the ground or getting up: the skeleton follows the fourteen joints of the tumble.
+              // ... fallers.get(rigId).pose((w.jog?runners:humans).rootOf(rigId),w); continue; }`: before the glance, which the head does not get)
+              const index = humans.characterIndex(w.id);
+              const body = humans.kinds[index].bodies.get(String(w.id)), plays = playsOf(body, clipIndex[index]);
+              rows.push(w.id, index, x, y, z, body.yaw, floor, 0, plays.length / 3, ...plays);
+              packNearFall(falls, w);
+              continue;
+            }
             let glance = 0;
             const root = humans.rootOf(w.id);
             if (w !== pas && root) {
@@ -276,6 +294,8 @@ export function createNearBodies(record, game = null, people = []) {
       for (const id of nearNow) seen.add(id);
     },
     packed: () => rows,
+    /** The falls among the bodies drawn (NEAR_FALL each), in their order. */
+    fallsPacked: () => falls,
     /** The body PlayerBodies keeps for a person (its root, mixer, feet: for the tests): a rider's body, else a runner's. */
     bodyOf: (id) => humans.kinds[humans.characterIndex(id)]?.bodies.get(String(id)) ?? runners.kinds[runners.characterIndex(id)]?.bodies.get(String(id)) ?? null,
     near: (id) => nearNow.has(id),

@@ -13,7 +13,10 @@
 //    by slerpFlat;
 //  - the lift HumanFeet gives the body (update(false, support)): its shoes' vertices skinned, and
 //    the body raised by what keeps the lowest CLEARANCE_M above the floor, at most
-//    MAX_CORRECTION_M.
+//    MAX_CORRECTION_M;
+//  - for one knocked over, leaping or getting up (core/near-falls.mjs NEAR_FALL), the tumble's pose
+//    after all that (nearTumble: promenade/tumble-body.js over skateboard/body.js pose, three.js's
+//    sums done as three.js does them), held to the game's own bodies by near-falls.spec-node.mjs.
 
 /** src/render/human-feet.ts: `const CLEARANCE_M = 0.004;`, `const MAX_CORRECTION_M = 0.25;` */
 export const FEET = Object.freeze({ clearance: 0.004, most: 0.25 });
@@ -271,4 +274,191 @@ export function nearWalker(pose, row) {
   out.set([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, x, y, z, 1]);
   out.set(pose.locals, 16);
   return out;
+}
+
+// -- The tumble's pose (TumblePose.swift follows this line for line) --
+
+/** three.js Quaternion.setFromRotationMatrix of the turn in column-major `m` (its upper 3x3 unscaled). */
+function quatOfRotation(m) {
+  const m11 = m[0], m12 = m[4], m13 = m[8], m21 = m[1], m22 = m[5], m23 = m[9], m31 = m[2], m32 = m[6], m33 = m[10], trace = m11 + m22 + m33;
+  if (trace > 0) {
+    const s = 0.5 / Math.sqrt(trace + 1.0);
+    return [(m32 - m23) * s, (m13 - m31) * s, (m21 - m12) * s, 0.25 / s];
+  } else if (m11 > m22 && m11 > m33) {
+    const s = 2.0 * Math.sqrt(1.0 + m11 - m22 - m33);
+    return [0.25 * s, (m12 + m21) / s, (m13 + m31) / s, (m32 - m23) / s];
+  } else if (m22 > m33) {
+    const s = 2.0 * Math.sqrt(1.0 + m22 - m11 - m33);
+    return [(m12 + m21) / s, 0.25 * s, (m23 + m32) / s, (m13 - m31) / s];
+  }
+  const s = 2.0 * Math.sqrt(1.0 + m33 - m11 - m22);
+  return [(m13 + m31) / s, (m23 + m32) / s, 0.25 * s, (m21 - m12) / s];
+}
+/** three.js Matrix4.decompose's turn (getWorldQuaternion) of column-major `m` at `o`. */
+function worldTurn(m, o = 0) {
+  const e = m.subarray(o, o + 16);
+  // (determinantAffine: the upper 3x3's)
+  const det = e[0] * (e[5] * e[10] - e[9] * e[6]) - e[4] * (e[1] * e[10] - e[9] * e[2]) + e[8] * (e[1] * e[6] - e[5] * e[2]);
+  if (det === 0) return [0, 0, 0, 1];
+  let sx = Math.sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+  const sy = Math.sqrt(e[4] * e[4] + e[5] * e[5] + e[6] * e[6]), sz = Math.sqrt(e[8] * e[8] + e[9] * e[9] + e[10] * e[10]);
+  if (det < 0) sx = -sx;
+  const ix = 1 / sx, iy = 1 / sy, iz = 1 / sz;
+  return quatOfRotation([e[0] * ix, e[1] * ix, e[2] * ix, 0, e[4] * iy, e[5] * iy, e[6] * iy, 0, e[8] * iz, e[9] * iz, e[10] * iz, 0, 0, 0, 0, 1]);
+}
+/** three.js Quaternion.multiplyQuaternions(a, b). */
+const qmul = (a, b) => {
+  const [ax, ay, az, aw] = a, [bx, by, bz, bw] = b;
+  return [ax * bw + aw * bx + ay * bz - az * by, ay * bw + aw * by + az * bx - ax * bz, az * bw + aw * bz + ax * by - ay * bx, aw * bw - ax * bx - ay * by - az * bz];
+};
+const conj = (q) => [-q[0], -q[1], -q[2], q[3]];
+/** three.js Vector3.applyQuaternion. */
+function rotate(v, q) {
+  const [vx, vy, vz] = v, [qx, qy, qz, qw] = q;
+  const tx = 2 * (qy * vz - qz * vy), ty = 2 * (qz * vx - qx * vz), tz = 2 * (qx * vy - qy * vx);
+  return [vx + qw * tx + qy * tz - qz * ty, vy + qw * ty + qz * tx - qx * tz, vz + qw * tz + qx * ty - qy * tx];
+}
+const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add3 = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+/** three.js Vector3.normalize (divideScalar(length || 1): multiplyScalar(1 / l)). */
+const unit3 = (v) => { const k = 1 / (Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) || 1); return [v[0] * k, v[1] * k, v[2] * k]; };
+/** three.js Quaternion.normalize. */
+function qnorm(q) {
+  let l = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+  if (l === 0) return [0, 0, 0, 1];
+  l = 1 / l;
+  return [q[0] * l, q[1] * l, q[2] * l, q[3] * l];
+}
+/** three.js Quaternion.setFromUnitVectors. */
+function fromUnitVectors(f, t) {
+  let r = dot3(f, t) + 1;
+  if (r < 1e-8) {
+    r = 0;
+    return qnorm(Math.abs(f[0]) > Math.abs(f[2]) ? [-f[1], f[0], 0, r] : [0, -f[2], f[1], r]);
+  }
+  return qnorm([f[1] * t[2] - f[2] * t[1], f[2] * t[0] - f[0] * t[2], f[0] * t[1] - f[1] * t[0], r]);
+}
+/** three.js Quaternion.setFromAxisAngle. */
+const fromAxisAngle = (axis, angle) => { const h = angle / 2, s = Math.sin(h); return [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(h)]; };
+/** three.js Vector3.angleTo. */
+function angleTo(a, b) {
+  const d = Math.sqrt(dot3(a, a) * dot3(b, b));
+  if (d === 0) return Math.PI / 2;
+  return Math.acos(Math.min(1, Math.max(-1, dot3(a, b) / d)));
+}
+/** three.js Matrix4.invert, column-major. */
+function invert4(te) {
+  const n11 = te[0], n21 = te[1], n31 = te[2], n41 = te[3], n12 = te[4], n22 = te[5], n32 = te[6], n42 = te[7];
+  const n13 = te[8], n23 = te[9], n33 = te[10], n43 = te[11], n14 = te[12], n24 = te[13], n34 = te[14], n44 = te[15];
+  const t1 = n11 * n22 - n21 * n12, t2 = n11 * n32 - n31 * n12, t3 = n11 * n42 - n41 * n12, t4 = n21 * n32 - n31 * n22, t5 = n21 * n42 - n41 * n22, t6 = n31 * n42 - n41 * n32;
+  const t7 = n13 * n24 - n23 * n14, t8 = n13 * n34 - n33 * n14, t9 = n13 * n44 - n43 * n14, t10 = n23 * n34 - n33 * n24, t11 = n23 * n44 - n43 * n24, t12 = n33 * n44 - n43 * n34;
+  const det = t1 * t12 - t2 * t11 + t3 * t10 + t4 * t9 - t5 * t8 + t6 * t7;
+  if (det === 0) return new Float64Array(16);
+  const d = 1 / det;
+  return Float64Array.of(
+    (n22 * t12 - n32 * t11 + n42 * t10) * d, (n31 * t11 - n21 * t12 - n41 * t10) * d, (n24 * t6 - n34 * t5 + n44 * t4) * d, (n33 * t5 - n23 * t6 - n43 * t4) * d,
+    (n32 * t9 - n12 * t12 - n42 * t8) * d, (n11 * t12 - n31 * t9 + n41 * t8) * d, (n34 * t3 - n14 * t6 - n44 * t2) * d, (n13 * t6 - n33 * t3 + n43 * t2) * d,
+    (n12 * t11 - n22 * t9 + n42 * t7) * d, (n21 * t9 - n11 * t11 - n41 * t7) * d, (n14 * t5 - n24 * t3 + n44 * t1) * d, (n23 * t3 - n13 * t5 - n43 * t1) * d,
+    (n22 * t8 - n12 * t10 - n32 * t7) * d, (n11 * t10 - n21 * t8 + n31 * t7) * d, (n24 * t2 - n14 * t4 - n34 * t1) * d, (n13 * t4 - n23 * t2 + n33 * t1) * d);
+}
+/** three.js Vector3.applyMatrix4 (with its divide by w). */
+function transform(v, e) {
+  const [x, y, z] = v, w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
+  return [(e[0] * x + e[4] * y + e[8] * z + e[12]) * w, (e[1] * x + e[5] * y + e[9] * z + e[13]) * w, (e[2] * x + e[6] * y + e[10] * z + e[14]) * w];
+}
+
+/** skateboard/points.mjs `J`: the fourteen joints' order. */
+export const TUMBLE_JOINTS = Object.freeze({ crown: 0, neck: 1, shL: 2, shR: 3, hipL: 4, hipR: 5, elL: 6, haL: 7, elR: 8, haR: 9, knL: 10, anL: 11, knR: 12, anR: 13 });
+/** skateboard/body.js `LIMBS`: each limb's bone, the bone at its end, the joint it is aimed at and the one it starts from. */
+export const TUMBLE_LIMBS = Object.freeze([['L_UpperArm', 'L_Forearm', 'elL', 'shL'], ['L_Forearm', 'L_Hand', 'haL', 'elL'], ['R_UpperArm', 'R_Forearm', 'elR', 'shR'], ['R_Forearm', 'R_Hand', 'haR', 'elR'],
+  ['L_Thigh', 'L_Calf', 'knL', 'hipL'], ['L_Calf', 'L_Foot', 'anL', 'knL'], ['R_Thigh', 'R_Calf', 'knR', 'hipR'], ['R_Calf', 'R_Foot', 'anR', 'knR']].map((l) => Object.freeze(l)));
+
+/**
+ * The tumble's pose on a near body (promenade/tumble-body.js over skateboard/body.js pose, as
+ * view.js and run-club.js call it after the clips): `locals` the bones as the mixer left them (10
+ * numbers each: position, turn, scale; changed in place), `root` the matrix that puts the body's
+ * frame in the world (nearPose's), `fall` the tumble's fourteen joints in the world (`points`), where
+ * the eyes go (`look`, or null: with the trunk) and the way both shoes point (`shoes`, or null: with
+ * the shins). Returns false when the body lacks a bone the pose turns.
+ */
+export function nearTumble(header, body, locals, root, fall) {
+  const count = body.skeleton.length, own = new Map(body.skeleton.map((g, j) => [header.bones[g], j]));
+  const get = (n) => own.get('Bip01_' + n) ?? -1;
+  const bones = { pelvis: get('Pelvis'), spine: get('Spine1') >= 0 ? get('Spine1') : get('Spine'), neck: get('Neck'), head: get('Head'), feet: [[get('L_Foot'), get('L_Toe0')], [get('R_Foot'), get('R_Toe0')]] };
+  for (const [p, n] of TUMBLE_LIMBS) { bones[p] = get(p); bones[n] = get(n); }
+  if (Object.values(bones).flat(2).some((v) => v < 0)) return false;
+  const J = TUMBLE_JOINTS, P = fall.points;
+  // Each bone's place in the world: the root, the chain, then each under its parent (Object3D.updateMatrixWorld).
+  const world = new Float64Array(count * 16), local = new Float64Array(16), top = new Float64Array(16);
+  multiply(top, 0, root, 0, body.chain, 0);
+  const update = () => {
+    for (let j = 0; j < count; j++) {
+      const l = locals.subarray(j * 10, j * 10 + 10);
+      compose(local, 0, l.subarray(0, 3), l.subarray(3, 7), l.subarray(7, 10));
+      const parent = body.parents[j];
+      if (parent < 0) multiply(world, j * 16, top, 0, local, 0);
+      else multiply(world, j * 16, world, parent * 16, local, 0);
+    }
+  };
+  const parentWorld = (j) => (body.parents[j] < 0 ? top : world.subarray(body.parents[j] * 16, body.parents[j] * 16 + 16));
+  const at = (j) => [world[j * 16 + 12], world[j * 16 + 13], world[j * 16 + 14]];
+  const turnOf = (j) => worldTurn(world, j * 16);
+  /** body.js turnWorld: the bone turned by `by` in the world (its children follow). */
+  const turnWorld = (j, by) => {
+    const qa = turnOf(j), qp = conj(worldTurn(parentWorld(j)));
+    locals.set(qmul(qmul(qp, by), qa), j * 10 + 3);
+    update();
+  };
+  /** body.js basis: the turn of a trunk whose left side points along `left` and whose spine along `spine` (made square). */
+  const basis = (left, spine) => {
+    const y = unit3(spine), z = unit3(cross3(left, y)), x = cross3(y, z);
+    return quatOfRotation([x[0], x[1], x[2], 0, y[0], y[1], y[2], 0, z[0], z[1], z[2], 0, 0, 0, 0, 1]);
+  };
+  const trunk = (shL, shR, hipL, hipR) => {
+    const left = add3(unit3(sub3(hipL, hipR)), unit3(sub3(shL, shR)));
+    const spine = sub3(sub3(add3(shL, shR), hipL), hipR);
+    return basis(left, spine);
+  };
+  update();
+  // The face's own way before anything turns, to know later where it looks.
+  const rootTurn = worldTurn(root), face = rotate([0, 0, -1], rootTurn), faced = conj(turnOf(bones.head));
+  const ways = bones.feet.map(([f, t]) => rotate(sub3(at(t), at(f)), conj(turnOf(f))));
+  const from = trunk(at(bones.L_UpperArm), at(bones.R_UpperArm), at(bones.L_Thigh), at(bones.R_Thigh));
+  const to = trunk(P[J.shL], P[J.shR], P[J.hipL], P[J.hipR]);
+  turnWorld(bones.pelvis, qmul(to, conj(from)));
+  // Hips where the joints say.
+  const mid = [(at(bones.L_Thigh)[0] + at(bones.R_Thigh)[0]) * 0.5, (at(bones.L_Thigh)[1] + at(bones.R_Thigh)[1]) * 0.5, (at(bones.L_Thigh)[2] + at(bones.R_Thigh)[2]) * 0.5];
+  const shift = sub3([(P[J.hipL][0] + P[J.hipR][0]) * 0.5, (P[J.hipL][1] + P[J.hipR][1]) * 0.5, (P[J.hipL][2] + P[J.hipR][2]) * 0.5], mid);
+  locals.set(transform(add3(at(bones.pelvis), shift), invert4(parentWorld(bones.pelvis))), bones.pelvis * 10);
+  update();
+  // The chest turns on over the hips toward the shoulders.
+  turnWorld(bones.spine, fromUnitVectors(unit3(sub3(at(bones.L_UpperArm), at(bones.R_UpperArm))), unit3(sub3(P[J.shL], P[J.shR]))));
+  for (const [p, n, end, start] of TUMBLE_LIMBS) {
+    const a = at(bones[p]), b = unit3(sub3(at(bones[n]), a));
+    // (aimed from the joint as drawn: small differences of measure never add up at the hands and shoes)
+    const c = unit3(sub3(P[J[end]], end.startsWith('el') || end.startsWith('kn') ? P[J[start]] : a));
+    turnWorld(bones[p], fromUnitVectors(b, c));
+  }
+  if (fall.look) {
+    // The neck takes half of the way there, the head the rest; never more than the neck can.
+    for (const [bone, share] of [[bones.neck, 0.5], [bones.head, 1]]) {
+      const a = rotate(rotate(face, faced), turnOf(bones.head)), b = unit3(fall.look);
+      const angle = Math.min(1.5, angleTo(a, b)) * share;
+      if (angle > 1e-3) turnWorld(bone, fromAxisAngle(unit3(cross3(a, b)), angle));
+    }
+    // Level eyes: the top of the head leans no more than a little.
+    let crown = rotate(rotate(rotate([0, 1, 0], rootTurn), faced), turnOf(bones.head));
+    const b = unit3(fall.look), k = dot3(crown, b);
+    crown = unit3([crown[0] + b[0] * -k, crown[1] + b[1] * -k, crown[2] + b[2] * -k]);
+    const c = unit3([b[0] * -b[1], 1 + b[1] * -b[1], b[2] * -b[1]]);
+    const tilt = Math.atan2(dot3(cross3(crown, c), b), dot3(crown, c));
+    turnWorld(bones.head, fromAxisAngle(b, tilt * 0.75));
+  }
+  if (fall.shoes) bones.feet.forEach(([f], i) => {
+    const a = unit3(rotate(ways[i], turnOf(f)));
+    turnWorld(f, fromUnitVectors(a, unit3(fall.shoes)));
+  });
+  return true;
 }
