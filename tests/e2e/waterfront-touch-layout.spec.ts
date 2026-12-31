@@ -1447,3 +1447,51 @@ test("a race finish survives reload on the mobile leaderboard", async ({ page })
     await board.close();
   }
 });
+
+test("the pause menu on a phone: every button is big enough for a finger, the first page fits, and More opens in sight", async ({ page }) => {
+  // The real menu in its layers, with the two rows that other parts of the game add to its first page.
+  await page.route("**/waterfront/main.js*", route => route.fulfill({
+    contentType: "text/javascript",
+    body: `
+      import { attachMenuClean } from '/waterfront/menu-clean/index.js';
+      import { attachMenuLayers } from '/waterfront/menu-layers/index.js';
+      const drive = document.getElementById('opt-drive').parentElement;
+      for (const [id, textContent] of [['menu-story', 'Story · Getaway driver'], ['progress-garage', 'Garage and shop']])
+        drive.append(Object.assign(document.createElement('button'), { id, textContent }));
+      attachMenuClean();
+      attachMenuLayers();
+      document.getElementById('intro').hidden = true;
+      document.getElementById('hud').hidden = document.getElementById('options').hidden = false;
+      document.body.classList.add('playing');
+    `,
+  }));
+  const cdp = await page.context().newCDPSession(page);
+  for (const [width, height, top, right, bottom, left] of PHONE_SCREENS) await test.step(`${width} × ${height}`, async () => {
+    await page.setViewportSize({ width, height });
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top, right, bottom, left } });
+    await page.goto("/waterfront/");
+    const menu = page.locator("#options");
+    await expect(menu.getByRole("tab", { name: "Drive" })).toBeVisible();
+    const rows = menu.locator("#menu-race, #menu-story, #where-to, #progress-garage, #fare, .mc-pause-more > summary");
+    await expect(rows.filter({ visible: true })).toHaveCount(6);
+    // (Bigger rows must not push the sixth one out of sight. A small phone in a browser with its bars up may scroll a little.)
+    const hidden = await menu.evaluate(el => el.scrollHeight - el.clientHeight);
+    if (width > height) expect(hidden, "what the first page hides").toBeLessThanOrEqual(height >= 375 ? 0 : 24);
+    // (What "More" holds must not lie out of sight, below the edge of the menu: not when it opens, and not when the menu opens again.)
+    const more = menu.locator(".mc-pause-more"), open = () => more.evaluate(el => (el as HTMLDetailsElement).open);
+    for (const opening of ["the first time", "the next time"]) await test.step(opening, async () => {
+      if (!await open()) await more.locator("summary").tap();
+      for (const row of ["#race-dax", "#walk", "#ride"]) await expect(more.locator(row)).toBeInViewport({ ratio: 1 });
+      expect(await menu.evaluate(el => el.querySelector("#ride")!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(0);
+      for (const hidden of [true, false]) await menu.evaluate((el, hide) => { (el as HTMLElement).hidden = hide; }, hidden);
+    });
+    if (await open()) await more.locator("summary").tap();
+    for (const tab of ["Drive", "Radio", "Settings"]) {
+      await menu.getByRole("tab", { name: tab }).tap();
+      const small = await menu.evaluate(el => [...el.querySelectorAll("button, select, summary, input")]
+        .filter(b => b.checkVisibility()).map(b => ({ name: b.id || b.textContent!.trim(), box: b.getBoundingClientRect() }))
+        .filter(({ box }) => box.height < 43.9 || box.width < 43.9).map(({ name, box }) => `${name} ${Math.round(box.width)} x ${Math.round(box.height)}`));
+      expect(small, `${tab}: too small for a finger`).toEqual([]);
+    }
+  });
+});
