@@ -14,6 +14,18 @@
     if (name === 'texSubImage2D') return a.length >= 9 ? a[4] * a[5] : (a[6]?.width || 0) * (a[6]?.height || 0);
     return name === 'texImage3D' ? (a[9] ? a[3] * a[4] * a[5] : 0) : a[5] * a[6] * a[7];
   };
+  // At the end of the visit: did the browser refuse one of the programs? (The game never asks.)
+  const made = [], { getProgramParameter: askOf, getProgramInfoLog: whyOf, isProgram: isOne } = globalThis.WebGL2RenderingContext?.prototype ?? {};
+  Object.defineProperty(study, 'check', { value() {
+    study.checked = 0; study.refused = 0;
+    for (const [one, that] of made) {
+      const gl = one.deref(), p = that.deref();
+      if (!gl || !p || gl.isContextLost() || !isOne.call(gl, p)) continue;
+      study.checked++;
+      if (askOf.call(gl, p, 0x8B82) === false) { study.refused++; study.why ??= String(whyOf.call(gl, p)).slice(0, 400); }
+    }
+    return study;
+  } });
   const where = () => {
     let photo = null, mark = null;
     try { photo = JSON.stringify(globalThis.__fcCurtain.info()).slice(0, 260); } catch { /* (no photo now) */ }
@@ -52,11 +64,10 @@
       else if (tex) { const px = pixels(name, arguments); if (px) { sent.pics++; sent.MB += px * 4 / 1e6; } }
       else if (buffer) sent.bufMB += (arguments[name === 'bufferData' ? 1 : 2]?.byteLength || 0) / 1e6;
       else if (mips) sent.mips++;
-      else if (link) { sent.links++; open.add(arguments[0]); }
+      else if (link) { sent.links++; open.add(arguments[0]); made.push([new WeakRef(this), new WeakRef(arguments[0])]); }
       if (ms >= 8) note(about ? `${name} ${NAMES[arguments[1]] ?? arguments[1]}` : fresh ? `${name}, the program's first draw` : tex ? `${name} ${(pixels(name, arguments) * 4 / 1e6).toFixed(1)} MB` : name, from, ms,
         ms >= LONG_MS ? { ...sent, MB: Math.round(sent.MB), bufMB: Math.round(sent.bufMB), open: open.size } : null);
       if (asks) {
-        if (about && arguments[1] === 0x8B82 && answer === false && !this.isContextLost()) study.refused++;
         if (about && open.size && (arguments[1] === 0x8B82 || (arguments[1] === 0x91B1 && answer))) open.delete(arguments[0]);
         sent = none();
       }

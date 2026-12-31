@@ -164,9 +164,9 @@ async function visit(n, { name, dir, query, page }) {
       if (marks.some(([mark]) => mark === 'full-world-done')) { whole ??= Date.now(); if (Date.now() - whole > STANDS_S * 1000) { end = 'the whole city stood'; break; } }
       await sleep(READ_MS);
     }
-    study = JSON.parse(await js('return JSON.stringify(window.__study ?? null);'));
+    study = JSON.parse(await js('return JSON.stringify(window.__study?.check() ?? null);'));
     const its = memory(true);
-    console.log(`  at the end: page ${its.page?.all ?? '-'} MB (at most ${its.page?.peak ?? '-'}), graphics ${its.chip?.all ?? '-'} MB (at most ${its.chip?.peak ?? '-'}); Metal's store for Safari ${stored()}; programs with the number ${study?.numbered?.[0]}, without ${study?.numbered?.[1]}, refused ${study?.refused}`);
+    console.log(`  at the end: page ${its.page?.all ?? '-'} MB (at most ${its.page?.peak ?? '-'}), graphics ${its.chip?.all ?? '-'} MB (at most ${its.chip?.peak ?? '-'}); Metal's store for Safari ${stored()}; programs with the number ${study?.numbered?.[0]}, without ${study?.numbered?.[1]}; of ${study?.checked} programs refused ${study?.refused}${study?.why ? `: ${study.why}` : ''}`);
     if (study?.refused && !plain) { plain = true; console.log('  A PROGRAM WAS REFUSED: from now on the texts stay as they are, and only the first visit of each site is like a new player\'s.'); }
     if (state?.says && !followed.has(name)) {
       // What does a player do now? The button. Does the game come again?
