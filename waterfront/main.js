@@ -4284,6 +4284,9 @@ async function start() {
   window.__waterfrontStatus = () => ({ mode, menuOpen: !$('options').hidden });
   if (perf)
     window.__waterfront = Object.freeze({
+      // (people's feet, scripts/qa/waterfront/foot-slide.mjs) every shown detailed crowd body's feet in the world, with
+      // the time: whether a planted foot slides over the street ("roller skating"), and whether a body's pose stops.
+      bodyFeet: (() => { const p = new T.Vector3(); return () => { const out = [], g = scene.getObjectByName('promenade:humans'); g?.traverseVisible((o) => { if (o.userData.motion === undefined || !o.visible) return; const f = ['L', 'R'].map((s) => { const b = o.getObjectByName(`Bip01_${s}_Toe0`) ?? o.getObjectByName(`Bip01_${s}_Foot`); if (!b) return null; b.getWorldPosition(p); return [+p.x.toFixed(4), +p.y.toFixed(4), +p.z.toFixed(4)]; }); if (f[0] && f[1]) out.push({ x: +o.position.x.toFixed(3), z: +o.position.z.toFixed(3), motion: o.userData.motion, activity: o.userData.activity ?? null, feet: f, uuid: o.uuid }); }); return { t: performance.now() / 1000, bodies: out }; }; })(),
       // Test hooks (?perf only, waterfront/any-car): put the walker on a clear spot; list the
       // parked family cars, slow traffic cars and streetcars near a point.
       placeWalker(x, z, heading = 0, force = false) {
