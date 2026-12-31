@@ -1,7 +1,7 @@
 // The stations of the level streets are kept as whole numbers, and a tile's own are worked out when the tile asks for them.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { packStreets, unpackStations, unpackStreets } from './pack.mjs';
+import { asBefore, packStreets, unpackStations, unpackStreets } from './pack.mjs';
 import { STATIONS } from './stations.mjs';
 import { indexStations } from './surface.mjs';
 
@@ -37,4 +37,11 @@ test('a tile where no street is laid level keeps its ground', () => {
   assert.equal(guards.has('t0_0'), false);
   assert.equal(guards.of('t0_0'), null);
   assert.deepEqual([...indexStations(unpackStations('')).ids()], []);
+});
+
+test('a street that settles a rounding away from where it was stays as it was written, and one that moves does not', () => {
+  const street = (y, fall = 0) => ({ half: 5, own: true, sharp: false, points: [[0, 0, y, fall], [5, 0, y + .2, fall]] });
+  const was = [street(10)];
+  assert.equal(asBefore([street(10.01)], was)[0], was[0]);
+  for (const moved of [street(10.03), street(10, .01), { ...street(10), half: 6 }]) assert.equal(asBefore([moved], was)[0], moved);
 });

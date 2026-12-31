@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { carBox, makeCar } from '../../src/sim/car.ts';
-import { boxBlocked } from '../../src/sim/collide.ts';
+import { boxBlocked, resolveBox } from '../../src/sim/collide.ts';
 import { circleHitsWall } from '../../src/sim/boundary.ts';
 import { makeFoot, stepFoot } from '../../src/sim/foot.ts';
 import { circleBlocked } from '../../src/sim/world.ts';
@@ -159,4 +159,12 @@ test('the hydrangeas: flower heads the size of a hand on plants of three feet, r
   assert.ok(heads / h.shrubs >= 14, 'a full plant: ' + (heads / h.shrubs).toFixed(1) + ' heads');
   assert.ok(leaves / h.shrubs >= 40, 'leaves that stand out from the plant');
   for (const s of h.plan) assert.ok(s.h <= 1.1 && s.r <= .62, 'three feet tall, four feet wide');
+});
+
+test('where a post leaves a car alone, nothing says that the place is taken', async () => {
+  // (the one was asked of a round post, the other of the cross that stands for it in the list of walls)
+  const { world } = await loadRaceCity(), at = site.fromUV(5, 4.719926078341716), [x, z] = [at.x ?? at[0], at.z ?? at[1]];
+  const box = { x, z, heading: -0.1566443392259777, hl: 2.2, hw: 0.95 }, y = 86;
+  assert.equal(resolveBox(world, box, y, [], box, Infinity, y + 1.4).hit, false);
+  assert.equal(boxBlocked(world, box, y, [], y + 1.4), false);
 });
