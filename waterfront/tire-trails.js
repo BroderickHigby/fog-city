@@ -55,33 +55,43 @@ export function createTireTrails(scene, ground, curbs) {
   streaks.frustumCulled = false;
   streaks.renderOrder = 1;
   scene.add(streaks);
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 32;
-  const ctx = canvas.getContext('2d'),
-    mist = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
-  mist.addColorStop(0, 'rgba(255,255,255,.8)');
-  mist.addColorStop(0.45, 'rgba(255,255,255,.38)');
-  mist.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = mist;
-  ctx.fillRect(0, 0, 32, 32);
-  const sprite = new T.CanvasTexture(canvas);
   const dropsGeo = new T.BufferGeometry();
   const dropsPos = new T.Float32BufferAttribute(new Float32Array(DROPS * 3), 3).setUsage(
     T.DynamicDrawUsage,
   );
+  // Diameter, density and trailing velocity for the same 96 points. Keep the built-in depth, fog and weather tint.
+  const wake = new T.BufferAttribute(new Float32Array(DROPS * 4), 4).setUsage(T.DynamicDrawUsage);
+  dropsGeo.setAttribute('wake', wake);
   dropsGeo.setAttribute('position', dropsPos);
   dropsGeo.setDrawRange(0, 0);
   const droplets = new T.Points(
     dropsGeo,
     new T.PointsMaterial({
-      map: sprite,
       color: 0xadb6ba,
-      size: 0.145,
-      opacity: 0.37,
+      size: 1,
+      opacity: 0.39,
       transparent: true,
       depthWrite: false,
     }),
   );
+  // Project the spray's motion relative to its wheel into the camera. Narrow
+  // the soft edge across that direction, leaving the long axis down the wake.
+  droplets.material.onBeforeCompile = (shader) => {
+    const varyings = 'varying float vDensity; varying vec2 vTrail;\n';
+    shader.vertexShader = 'attribute vec4 wake;\n' + varyings + shader.vertexShader.replace('gl_PointSize = size;', `
+      gl_PointSize = size * wake.x;
+      vDensity = wake.y;
+      vec3 flow = mat3(modelViewMatrix) * vec3(wake.z, 0.0, wake.w);
+      vec2 trail = flow.xy * -mvPosition.z + mvPosition.xy * flow.z;
+      vTrail = trail / max(length(trail), 0.001);
+    `);
+    shader.fragmentShader = varyings + shader.fragmentShader.replace('#include <map_particle_fragment>', `
+      vec2 p = (gl_PointCoord - 0.5) * vec2(2.0, -2.0);
+      float across = dot(p, vec2(-vTrail.y, vTrail.x));
+      float mist = max(0.0, 1.0 - dot(p, p) - 0.9 * across * across);
+      diffuseColor.a *= mist * mist * vDensity;
+    `);
+  };
   droplets.name = 'Water displaced by tyres';
   droplets.frustumCulled = false;
   scene.add(droplets);
@@ -89,7 +99,7 @@ export function createTireTrails(scene, ground, curbs) {
   const soil = createSoil(ground),
     soilView = createSoilView(scene, soil);
   const last = Array(4).fill(null),
-    parts = Array(DROPS).fill(null),
+    parts = Array.from({ length: DROPS }, () => ({ life: 0 })),
     emission = [0, 0, 0, 0];
   const born = new Float64Array(SEGMENTS).fill(-Infinity),
     strength = new Float32Array(SEGMENTS);
@@ -147,7 +157,8 @@ export function createTireTrails(scene, ground, curbs) {
         intensity = Math.max(p.rubber, p.compression),
         needsMark = intensity > 0.045,
         prior = last[i];
-      emission[i] += p.spray * 13 * dt;
+      // Close the gaps at road speed. At full spray, 4 tyres × 48/s × 0.42 s still fits the pool.
+      emission[i] += p.spray * 48 * dt;
       if (!needsMark && emission[i] < 1) {
         last[i] = null;
         continue;
@@ -167,17 +178,19 @@ export function createTireTrails(scene, ground, curbs) {
       if (emission[i] >= 1) {
         emission[i] %= 1;
         const speed = Math.hypot(p.vx, p.vz) || 1;
-        const side = (i % 2 ? 1 : -1) * (0.45 + rand() * 1.3);
-        parts[drop] = {
-          x: p.x - (0.23 * p.vx) / speed,
-          y: y + 0.04,
-          z: p.z - (0.23 * p.vz) / speed,
-          vx: p.vx * 0.38 - (p.vz / speed) * side,
-          vz: p.vz * 0.38 + (p.vx / speed) * side,
-          vy: 0.65 + rand() * 0.8,
-          age: 0,
-          life: 0.26 + rand() * 0.16,
-        };
+        const side = (i % 2 ? 1 : -1) * (0.7 + rand() * 1.8);
+        const part = parts[drop];
+        part.x = p.x - (0.23 * p.vx) / speed;
+        part.y = y + 0.04;
+        part.z = p.z - (0.23 * p.vz) / speed;
+        part.vx = p.vx * 0.38 - (p.vz / speed) * side;
+        part.vz = p.vz * 0.38 + (p.vx / speed) * side;
+        part.trailX = part.vx - p.vx;
+        part.trailZ = part.vz - p.vz;
+        part.vy = 0.8 + rand() * 0.6;
+        part.age = 0;
+        part.life = 0.26 + rand() * 0.16;
+        part.spread = (0.9 + rand()) * (0.5 + 0.5 * p.spray);
         drop = (drop + 1) % DROPS;
       }
     }
@@ -195,10 +208,10 @@ export function createTireTrails(scene, ground, curbs) {
     let n = 0;
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
-      if (!part) continue;
+      if (!part.life) continue;
       part.age += dt;
       if (part.age >= part.life) {
-        parts[i] = null;
+        part.life = 0;
         continue;
       }
       part.vx *= 1 - 2.4 * dt;
@@ -207,16 +220,19 @@ export function createTireTrails(scene, ground, curbs) {
       part.x += part.vx * dt;
       part.z += part.vz * dt;
       part.y += part.vy * dt;
+      const age = part.age / part.life;
+      wake.setXYZW(n, 0.38 + part.spread * age * (2 - age), (1 - age) ** 2, part.trailX, part.trailZ);
       dropsPos.setXYZ(n++, part.x, part.y, part.z);
     }
     dropsGeo.setDrawRange(0, n);
     droplets.visible = n > 0;
-    if (n) dropsPos.needsUpdate = true;
+    if (n) dropsPos.needsUpdate = wake.needsUpdate = true;
     streaks.visible = time - lastMark < LIFETIME;
   }
   function reset() {
     last.fill(null);
-    parts.fill(null);
+    for (const part of parts) part.life = 0;
+    seed = 41;
     emission.fill(0);
     born.fill(-Infinity);
     used = segment = drop = softSegments = 0;
