@@ -339,7 +339,5 @@ export function bodyGround(fall, y0, height, wall) {
     if (!c) { const x0 = cx / 4, z0 = cz / 4, y = Math.max(height(x0, z0), height(x0 - .125, z0 - .125), height(x0 + .125, z0 - .125), height(x0 - .125, z0 + .125), height(x0 + .125, z0 + .125)); cells.set(key, c = { y, solid: wall(x0, z0) || !Number.isFinite(y) || y < y0 - .9 || y > y0 + .9 }); }
     return c;
   };
-  // (a wall cell over where the fall began, a steep bank that the joints are kept out of, still holds up a joint the
-  // rest of the body drags into it: at the fall's first height it lay up to 50 cm inside the bank, #899)
-  return { height: (x, z) => { const c = at(x, z); return c.solid ? (c.y > y0 ? c.y : y0) : c.y; }, wall: (x, z) => at(x, z).solid };
+  return { height: (x, z) => { const c = at(x, z); return c.solid ? y0 : c.y; }, wall: (x, z) => at(x, z).solid };
 }

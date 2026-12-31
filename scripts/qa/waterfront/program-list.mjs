@@ -1,9 +1,8 @@
 // Writes waterfront/load-time/programs.json: which graphics programs each opening race draws (load-time/program-list.mjs says what for).
 //
-//   node scripts/qa/waterfront/program-list.mjs <built site> [--starts ferry,market-low] [--ride 40] [--jobs 2] [--into-site]
+//   node scripts/qa/waterfront/program-list.mjs <built site> [--starts ferry,market] [--ride 40] [--jobs 2] [--into-site]
 //
-// It plays each start of the built game as a visitor on a fast Mac does, and once more as one on a laptop at the lowest picture
-// level (<start>-low: its programs are others), lets the race's test driver go for `ride` seconds, and
+// It plays each start of the built game as a visitor on a fast Mac does, lets the race's test driver go for `ride` seconds, and
 // notes every program that is drawn, with the state of the chip (program-list.page.js). The next build takes the file along.
 // About a minute and a half for each start, and 4 GB of memory for each of the --jobs. Without --starts all of them are played. With it, the others stay in the file as they are.
 // --into-site: also puts the lists into this site, for a test without a new build.
@@ -15,16 +14,14 @@ import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { AT_LOW, PROGRAMS_PLACE, joinStarts, listOf, playsOf, writeLists } from '../../../waterfront/load-time/program-files.mjs';
+import { PROGRAMS_PLACE, joinStarts, listOf, playsOf, writeLists } from '../../../waterfront/load-time/program-files.mjs';
 import { COMPARE_TEXTS } from '../../../waterfront/graphics-check/shadow-compare.mjs';
 import { DRAWN_STARTS, FERRY_START } from '../../../waterfront/sticky/opening-starts.mjs';
 import { slowClock } from './slow-clock.mjs';
 
 const HOME = fileURLToPath(new URL('../../../waterfront/load-time/programs.json', import.meta.url));
-/** A chip whose player gets the full quality (waterfront/load-time/quality.js), and one that gets the lowest: most laptops with Windows have such a one. */
-const GPU = 'Apple M5 Max', LOW_GPU = 'ANGLE (Intel, Intel(R) UHD Graphics 620 (0x00005917) Direct3D11 vs_5_0 ps_5_0, D3D11)';
-/** All plays, in the order in which the file has them. */
-const STARTS = [FERRY_START, ...DRAWN_STARTS.filter((id) => id !== FERRY_START)], PLAYS = [...STARTS, ...STARTS.map((id) => id + AT_LOW)];
+/** A chip whose player gets the full quality (waterfront/load-time/quality.js). The others make other programs, and get no list. */
+const GPU = 'Apple M5 Max';
 /** Until the photo goes, the page's clock runs so many times slower (slow-clock.mjs): on a fast computer a landmark's light version
  *  stands there first, and its programs belong to the list. This computer would have built the street after the full version came. */
 const SLOW = 3.5;
@@ -32,11 +29,9 @@ const SLOW = 3.5;
 const PHOTO_S = 200, WHOLE_MS = 420000;
 
 /** One start in an empty browser: what its page noted. */
-async function play(browser, address, name, rideS) {
-  const low = name.endsWith(AT_LOW), start = low ? name.slice(0, -AT_LOW.length) : name;
+async function play(browser, address, start, rideS) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } }), page = await context.newPage();
   await page.addInitScript(slowClock, SLOW);
-  await page.addInitScript((to) => { window.__programsToScreen = to; }, low);
   await page.addInitScript({ path: fileURLToPath(new URL('program-list.page.js', import.meta.url)) });
   // (options in the address would switch the early start off: the game gets them from here. perf: the race's test driver, and opening: the race all the same;
   // airWatch: this slow computer must not lower the quality of the picture; madeBy: the photo waits for all of the first stretch)
@@ -51,7 +46,7 @@ async function play(browser, address, name, rideS) {
       localStorage.setItem('fog-city-starts.v1', JSON.stringify({ last: 'none', left: [start] }));
       Object.defineProperty(navigator, 'webdriver', { get: () => false });
     }
-  }, { gpu: low ? LOW_GPU : GPU, start: start === FERRY_START ? null : start, photoS: PHOTO_S });
+  }, { gpu: GPU, start: start === FERRY_START ? null : start, photoS: PHOTO_S });
   await page.goto(address, { waitUntil: 'commit' });
   await page.locator('#early-race').click({ timeout: 120000 });
   await page.waitForFunction(() => document.body?.classList.contains('city-shown') && window.__waterfront, null, { timeout: WHOLE_MS });
@@ -84,10 +79,10 @@ async function main() {
   if (!dist) throw Error('node scripts/qa/waterfront/program-list.mjs <built site>');
   const { chromium } = await import('@playwright/test'), { serveDir } = await import('../../serve-waterfront.mjs');
   const server = await serveDir(dist, 0, { gzip: false }), address = `http://127.0.0.1:${server.address().port}/`;
-  const left = values.starts?.split(',') ?? PLAYS.slice();
+  const wanted = values.starts?.split(',') ?? [FERRY_START, ...DRAWN_STARTS.filter((id) => id !== FERRY_START)], left = wanted.slice();
   // (each play is written down as soon as it is over)
   const plays = values.starts ? await readFile(HOME, 'utf8').then((text) => playsOf(JSON.parse(text)), () => ({})) : {};
-  const inOrder = () => Object.fromEntries([...new Set([...PLAYS, ...Object.keys(plays)])].flatMap((id) => (plays[id] ? [[id, plays[id]]] : [])));
+  const inOrder = () => Object.fromEntries([...new Set([FERRY_START, ...DRAWN_STARTS, ...Object.keys(plays)])].flatMap((id) => (plays[id] ? [[id, plays[id]]] : [])));
   let all = null, lost = 0;
   try {
     await Promise.all(Array.from({ length: Number(values.jobs) }, async () => {

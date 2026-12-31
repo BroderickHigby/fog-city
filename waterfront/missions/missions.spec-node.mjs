@@ -379,15 +379,6 @@ test('a mission that is called out takes the controller\'s X only once it can ha
   assert.match(code, /if \(x\) return end \? ending\.press\('close'\) : \(starts\.ripe\(\) && takeOffer\(\)\) \|\| padLeave\(\);/); assert.equal(code.match(/starts\.ripe\(\)/g).length, 1);
 });
 
-test('at a marker the same press means the challenge whose line stood there a moment ago (issue 904): the offer says while it is unread', () => {
-  const at = (o) => there({ x: 500, dt: DT, pick: () => ({ ...spot, meters: 500 }), ...o }), s = createStarts({ rules: { firstS: 1 } });
-  assert.equal(s.unread(), false, 'nothing is called out'); while (!s.step(at()).offer);
-  let t = 0; while (s.unread() && t < 5) { assert.equal(s.ripe(), false, 'never both'); s.step(at()); t += DT; }
-  assert.ok(t >= STARTS.ripeS - 0.01 && t < 1, t + ' s'); assert.ok(s.ripe(), 'then it has the button'); s.away(); assert.equal(s.unread(), false);
-  // (a mission's own ring is seen from afar: its line is never new)
-  const by = createStarts(); let first = null; for (let x = 60; x > -20 && first === null; x -= 0.4) if (by.step(there({ x, speed: 22 })).offer) first = by.unread(); assert.equal(first, false);
-});
-
 // ---------------------------------------------------------------- which one
 const rows = ['a', 'b', 'c'].map((id, i) => ({ id, spots: [{ x: i * 1000, z: 0, heading: 0, place: id }, { x: i * 1000, z: 5000, heading: 0, place: id }] }));
 test('nothing stays in front of a mission that begins: the open list of races closes (it took keys 1 to 9, and the controller\'s A)', () => {

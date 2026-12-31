@@ -34,7 +34,7 @@ import { installTextureGate } from './texture-gate.js';
 import { installLookAroundDraws } from './look-around.js';
 import { phase } from './ready.js';
 import { Vector2 } from 'three';
-import { HANDHELD_CROWD_PX, HANDHELD_FAR_M, HANDHELD_RATIO_SLOW, handheldDataPx, handheldTexturePx } from '../device-profile.mjs';
+import { HANDHELD_CROWD_PX, HANDHELD_FAR_M, HANDHELD_RATIO_SLOW, pictureSides } from '../device-profile.mjs';
 import { crowdAtlasesReleased, saveCrowdMemory } from '../../src/render/crowd-avatar-compact.ts';
 import { installShadowProxies } from './shadow-proxy.js';
 import { AIR_LITE } from './lite.js';
@@ -217,7 +217,7 @@ export function installAirPerf({ renderer, look }) {
   const textureGate = installTextureGate({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('texGate') !== '0', evict: params.get('texEvict') !== '0', far: params.get('texFar') !== '0', strips: stripsAllowed(params), // (on since 2026-12-04: 16 frozen views on a real GPU matched; ?texFar=0 turns it off)
     farM: Number(params.get('texFar')) >= 50 ? Number(params.get('texFar')) : pageQuality.handheld ? HANDHELD_FAR_M : undefined, // (?texFar=1: on at the default distance; 50 or more: that many metres)
     halve: (pageQuality.level === 'low' || (pageQuality.level === 'medium' && params.get('texHalf') === '1')) && params.get('texHalf') !== '0', // (air-perf 3: half-size large maps; 2026-12-03: Low only, Medium on ?texHalf=1)
-    capPx: pageQuality.handheld ? handheldTexturePx(params) : 0, dataPx: pageQuality.handheld ? handheldDataPx(params) : 0, // (a phone or tablet at Low: no picture is decoded larger: device-profile.mjs)
+    ...pictureSides(pageQuality, params), // (a phone or tablet at Low, or a start after the graphics stopped: no picture is decoded larger: device-profile.mjs)
     keepMs: numberFrom(params, 'texKeep'), openMB: numberFrom(params, 'texOpen') }); // (for measurements: how long a picture stays open after its upload, and the MB of open pictures where decodes wait)
   around.install();
   phase.leftOut = around.leftOut;
@@ -277,8 +277,13 @@ export function installAirPerf({ renderer, look }) {
   let met = 0, metBefore = 0, undoLower = null, undoRaise = null;
   /** The system may give a window behind another one few pictures. (A phone shows one page.) */
   const inFront = () => pageQuality.handheld || document.hasFocus?.() !== false;
-  // (graphics that stopped during a try of Medium: it did not work)
-  renderer.domElement?.addEventListener('webglcontextlost', () => qualityTries.stopped());
+  // (Graphics that stopped: this level did not work. When the page has to load again for it, its frames say nothing any more either: with nothing
+  // to draw they are fast. A phone or tablet is at its lightest already.)
+  let ended = false;
+  renderer.domElement?.addEventListener('webglcontextlost', () => {
+    ended ||= state.shapesLost();
+    qualityTries.stopped(ended && !document.hidden && !pageQuality.handheld);
+  });
   function lowerNextVisit() {
     const i = LEVELS.indexOf(state.level);
     state.lowered = true;
@@ -344,6 +349,7 @@ export function installAirPerf({ renderer, look }) {
     state.slowWindows = 0;
   }
   function tick(t) {
+    if (ended) return;
     if (state.step < 2 || !pageQuality.handheld) requestAnimationFrame(tick);
     // (the city round the player is being built, behind the loading picture, or since 2026-12-29 behind the start menu: its long frames say
     // nothing about the drive, nor do the first ones after it)

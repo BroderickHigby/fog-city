@@ -41,7 +41,7 @@ import { countBody } from './signals.mjs';
 import { NEAR_ALONE_MS, createNearFirst } from './near-first.mjs';
 import { shareFetch, shareLoad } from './shared-fetch.mjs';
 import { createSmallPictures } from './small-pictures.mjs';
-import { askAgain, fetchAgain } from './second-try.mjs';
+import { fetchAgain } from './second-try.mjs';
 import { beforeTurn, createBeforehand, roomFor } from './beforehand.mjs';
 import { watchLine } from './line-seen.mjs';
 // (on lines of their own: a change of the line above, which names the same file, joins without a clash)
@@ -240,7 +240,6 @@ const whole = (promise) => promise.then(async (r) => (r.status === 200
 const learnUrls = new Map(); // ArrayBuffer -> url (learn mode)
 if (ON || LEARN) {
   const fetch0 = hand?.fetch ?? fetchAgain(window.fetch.bind(window)); // (a file the server refuses is asked for again: second-try.mjs)
-  addEventListener('fc-again', () => { hand?.close(); askAgain(); }); // (one without any answer too, when nothing comes any more: stands-still.mjs)
   if (!params.has('noFetch')) window.fetch = function (input, init) {
     const url = typeof input === 'string' ? input : input?.url ?? String(input);
     const kind = ON ? classify(url) : 'start';

@@ -216,6 +216,70 @@ test('a try that fails twice in one page, its graphics and then its frames, fail
   assert.deepEqual([stored(seen), tries(seen)], ['low', { failed: 1, smooth: 0 }]);
 });
 
+const lost = [{ ...drive, seconds: 20, ms: FAST }, { graphicsStop: 'for good' }];
+
+test('graphics that stop for good count as a try that did not work: three smooth visits at Low with smaller pictures, then the usual level', async () => {
+  // (with nothing to draw the frames are fast: they must not send the next visit up to High)
+  let seen = await visit({ visit: [...lost, { seconds: 200, ms: FAST, note: 'end' }, { ends: true }] });
+  assert.deepEqual([seen.level, seen.lighter], ['medium', false]);
+  assert.deepEqual([stored(seen), tries(seen), seen.log[0].steps], ['low', { failed: 1, smooth: 0, light: true }, []]);
+  for (let n = 1; n <= 3; n++) {
+    seen = await again(seen, { visit: smoothDrive });
+    assert.deepEqual([seen.level, seen.source, seen.lighter], ['low', 'auto', true], `visit ${n} after it`);
+  }
+  // the try: a loss makes the wait longer, frames that are too slow leave the pictures small, and a good one ends it
+  const next = seen, good = await again(next, { visit: smoothDrive });
+  assert.deepEqual([good.level, good.lighter, stored(good) === 'low', tries(good)], ['medium', false, false, { failed: 0, smooth: 0 }]);
+  const twice = await again(next, { visit: lost });
+  assert.deepEqual([stored(twice), tries(twice)], ['low', { failed: 2, smooth: 0, light: true }]);
+  assert.deepEqual(tries(await again(next, { visit: slowDrive })), { failed: 2, smooth: 0, light: true });
+  const stopped = await again(await again(next, { visit: [{ ...drive, seconds: 5, ms: FAST }] }), { visit: [] });
+  assert.deepEqual([stopped.level, stopped.lighter], ['low', true], 'a try that the system stopped');
+});
+
+test('graphics that come back by themselves, or stop while nobody sees the page, lower nothing', async () => {
+  const away = [{ ...drive, seconds: 20, ms: FAST }, { hidden: true, focus: false }, { graphicsStop: 'for good' }, { ends: true }];
+  for (const part of [away, [{ ...drive, seconds: 20, ms: FAST }, { graphicsStop: true }, { ends: true }]]) {
+    const seen = await visit({ visit: part });
+    assert.deepEqual([seen.level, seen.stored], ['medium', []]);
+  }
+});
+
+test('"Try again" starts lighter on Auto, also on a weak graphics chip and when the graphics might still come back', async () => {
+  const press = [...lost, { triesAgain: true }, { ends: true }];
+  const reload = (seen, options) => again(seen, { search: seen.search.slice(1), state: seen.state, visit: [], ...options });
+  let seen = await visit({ visit: press });
+  assert.deepEqual([tries(seen).failed, seen.log], [1, ['loads again']], 'the loss and the press count once');
+  seen = await reload(seen);
+  assert.deepEqual([seen.level, seen.source, seen.lighter], ['low', 'auto', true]);
+  // it came back by itself, but not soon enough for the player
+  const early = await reload(await visit({ visit: [{ ...drive, seconds: 5, ms: FAST }, { graphicsStop: true }, { triesAgain: true }, { ends: true }] }));
+  assert.deepEqual([early.level, early.source, early.lighter], ['low', 'auto', true]);
+  // Low by its graphics chip: smaller pictures until three visits were smooth
+  let weak = await reload(await visit({ gpu: 'Intel Iris', visit: press }), { gpu: 'Intel Iris' });
+  assert.deepEqual([weak.level, weak.source, weak.lighter], ['low', 'auto', true]);
+  for (let n = 0; n < 3; n++) weak = await again(weak, { gpu: 'Intel Iris', visit: smoothDrive });
+  assert.deepEqual([weak.lighter, (await again(weak, { gpu: 'Intel Iris', visit: [] })).lighter], [true, false]);
+});
+
+test('a level that the player chose stays saved: one address says Low, and the next visit has the saved level again', async () => {
+  const high = [['fogcity.quality', 'high']];
+  const seen = await visit({ stored: high, visit: [...lost, { triesAgain: true }, { ends: true }] });
+  assert.deepEqual([seen.level, seen.source, seen.stored], ['high', 'saved', high]);
+  const next = await again(seen, { search: seen.search.slice(1), state: seen.state, visit: [{ ...lost[0], note: 'end' }, { ends: true }] });
+  assert.deepEqual([next.level, next.lighter, next.stored], ['low', true, high]);
+  const later = await again(next, { visit: [] });
+  assert.deepEqual([later.level, later.source, later.lighter], ['high', 'saved', false]);
+  // a link with Low in it is an ordinary Low
+  const link = await visit({ search: 'quality=low', visit: [] });
+  assert.deepEqual([link.level, link.lighter], ['low', false]);
+});
+
+test('a phone or tablet is at its lightest already', async () => {
+  const seen = await visit({ touch: 5, search: 'geomFree=0', visit: [...lost, { ends: true }] });
+  assert.deepEqual([seen.level, seen.lighter, seen.stored], ['low', false, []]);
+});
+
 test('main.js gives the watch its own way to fit the picture to the window, and keeps the smaller picture on a resize', () => {
   const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
   assert.match(main, /\bairPerf\.fit = resizeView;/);
