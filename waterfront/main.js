@@ -457,7 +457,7 @@ async function start() {
   // (nobody has pressed yet: the menu answers between two frames, so each of them builds half as much: air-perf/ready.js)
   if (!isAnswered()) { airPhase.share = MENU_SHARE; whenAnswered(() => { airPhase.share = 1; }); }
   // Between two parts of the start: the programs have their turn, and behind the start menu, before anybody has pressed, the browser a pause (load-time/early-game.mjs).
-  const programsTurn = () => { readyMade?.turn(); }, rest = createRest(), pause = () => { programsTurn(); return rest(); }, pieces = (steps) => inPieces(steps, pause);
+  const programsTurn = () => { readyMade?.turn(); airPhase.moreLinks?.(); }, rest = createRest(), pause = () => { programsTurn(); return rest(); }, pieces = (steps) => inPieces(steps, pause);
   // (a phone or tablet at Low: three scales any larger picture down to this on upload; the texture gate already decodes
   // picture files smaller: device-profile.mjs)
   if (pageQuality.handheld) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, Math.max(HANDHELD_CANVAS_PX, handheldTexturePx(params)));
