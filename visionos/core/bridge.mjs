@@ -186,6 +186,11 @@ export function createBridge(sliceText, options = {}) {
      */
     nearFalls: () => core.nearFallsPacked(),
     /**
+     * Who carries a canvas tote among nearPoses' bodies after the last tick (drive-core.mjs
+     * nearTotesPacked): their ids, each hung a bag from the hand on their side (NearTote).
+     */
+    nearTotes: () => core.nearTotesPacked(),
+    /**
      * The fare's rider getting into and out of the cab as the game draws it, from the record (the
      * text of scene.json boarding.file, tools/game-boarding.mjs; '' for none: the rider then shows
      * only seated): the game's own boarding (waterfront/boarding) poses the body the game seats

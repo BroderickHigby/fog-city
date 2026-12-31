@@ -16,8 +16,10 @@ import FogCityDriveKit
 /// as the game draws a contact shadow under each. A jogger wears one of the view's runner bodies
 /// (promenade/runners: `runner-<id>.fcm`, its own node), drawn the same way. Not here: the game's
 /// dyed clothes (one of seven dyes a person, wardrobe.mjs, a shader the app cannot run: everyone
-/// wearing a body is dressed in its own colours), portraits, market bags and the hand-over of a
-/// fare's rider to the cab.
+/// wearing a body is dressed in its own colours), portraits and the hand-over of a fare's rider to
+/// the cab. One who carries a canvas tote (every third plaza walker, some on the wharf) has the
+/// game's own sewn bag (the scene's totes, market-bags.js) hung from the hand on their side where
+/// NearPoser puts it (NearTote), casting its shadow as the game's does.
 @MainActor
 final class NearPeople {
     private struct Model {
@@ -30,6 +32,8 @@ final class NearPeople {
         let entity: ModelEntity
         let body: Int
         var unseen: Int
+        /// Their tote (made the first time they carry it, in their colour), shown while they carry it.
+        var tote: Entity? = nil
     }
 
     /// Everyone drawn is under this.
@@ -41,11 +45,15 @@ final class NearPeople {
     private var failed: Set<Int> = []
     private var people: [Int: Person] = [:]
     private var shown: Set<Int> = []
+    /// The scene's totes, a colour each (nil until asked for; empty when the file could not be read).
+    private var toteModels: [Entity]?
     /// A model not drawn for this many frames is let go (the game keeps a body until its sweep).
     static let keepFrames = 600
 
     /// How many people are drawn as bodies now.
     var count: Int { shown.count }
+    /// How many of them carry a tote now.
+    private(set) var totes = 0
     /// How many bodies have their mesh made.
     var made: Int { models.count }
 
@@ -68,6 +76,7 @@ final class NearPeople {
     /// A drawn frame: the near bodies where the drive has them, each posed, and the rest hidden.
     func update(_ poses: [NearPose]) {
         var seen: Set<Int> = []
+        var carried = 0
         for pose in poses {
             guard let model = model(pose.body) else { continue }
             var person: Person
@@ -98,19 +107,64 @@ final class NearPeople {
                 person.entity.jointTransforms = joints
             }
             if !person.entity.isEnabled { person.entity.isEnabled = true }
+            // (view.js: `if(w.tote)bags.add(w,humans.rootOf(rigId));`, the bag where NearPoser hung it)
+            if let tote = pose.tote {
+                if person.tote == nil { person.tote = bag(tote.colour) }
+                if let bag = person.tote {
+                    bag.transform = Transform(matrix: tote.transform)
+                    if !bag.isEnabled { bag.isEnabled = true }
+                    carried += 1
+                }
+            } else if let bag = person.tote, bag.isEnabled {
+                bag.isEnabled = false
+            }
+            people[pose.id] = person
             seen.insert(pose.id)
         }
-        for id in shown.subtracting(seen) { people[id]?.entity.isEnabled = false }
+        totes = carried
+        for id in shown.subtracting(seen) {
+            people[id]?.entity.isEnabled = false
+            people[id]?.tote?.isEnabled = false
+        }
         shown = seen
         // (and one long gone is let go)
         for (id, person) in people where !seen.contains(id) {
             if person.unseen + 1 > Self.keepFrames {
                 person.entity.removeFromParent()
+                person.tote?.removeFromParent()
                 people[id] = nil
             } else {
                 people[id]?.unseen = person.unseen + 1
             }
         }
+    }
+
+    /// A new tote in colour `k` (NearTote.colours), under the root; nil without the scene's totes.
+    private func bag(_ k: Int) -> Entity? {
+        if toteModels == nil {
+            toteModels = []
+            if let totes = scene.totes {
+                do {
+                    let tree = try FCMeshBuilder().entity(for: FCMeshFile(contentsOf: dir.appendingPathComponent(totes.file)), name: "totes")
+                    var made: [Entity] = []
+                    for name in totes.nodes {
+                        guard let node = tree.findEntity(named: name) else { throw CocoaError(.fileReadCorruptFile) }
+                        made.append(node)
+                    }
+                    toteModels = made
+                } catch {
+                    say("could not make the totes \(totes.file): \(error); the near people carry none")
+                }
+            }
+        }
+        guard let models = toteModels, models.indices.contains(k) else { return nil }
+        let bag = models[k].clone(recursive: true)
+        bag.name = "tote"
+        // (market-bags.js: `mesh.castShadow=true`)
+        bag.components.set(GroundingShadowComponent(castsShadow: true))
+        light(bag)
+        root.addChild(bag)
+        return bag
     }
 
     /// Body `i`'s shared skinned mesh, its materials and its joints, made the first time it is asked for.

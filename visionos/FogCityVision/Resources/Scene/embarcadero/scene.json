@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "ad8277c8190c70f4"
  },
- "sceneVersion": "affd7c6433d4e0b1",
+ "sceneVersion": "b363b4354c08d83e",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -49675,7 +49675,37 @@
    ]
   },
   "tracks": 22646,
-  "keys": 1611006
+  "keys": 1611006,
+  "totes": {
+   "file": "totes.fcm",
+   "source": "waterfront/promenade/market-bags.js (createMarketBags)",
+   "nodes": [
+    "tote:0",
+    "tote:1",
+    "tote:2",
+    "tote:3",
+    "tote:4"
+   ],
+   "colours": [
+    "#d9b785",
+    "#90a68f",
+    "#e1c8a5",
+    "#b59472",
+    "#af9a87"
+   ],
+   "scales": [
+    0.93,
+    0.955,
+    0.98,
+    1.005,
+    1.03
+   ],
+   "cant": 0.14,
+   "parts": 5,
+   "triangles": 352,
+   "gripped": 23,
+   "castsShadow": true
+  }
  },
  "boarding": {
   "source": "waterfront/boarding (index.js, choreography.mjs, door-move.mjs, door-times.mjs, pose.mjs, script.mjs), waterfront/occupants",
@@ -52321,6 +52351,7 @@
   "runner-tank-shorts.fcm": "73b54a1d0851418622ddd5c49f91bff026640b0fe13c8e7a4c103f8ed978b110",
   "runner-tank-shorts.skin": "379f998f66ce0161ca28532f6ea221962feb0eb9a7f4ea6d3e727eadfda188b7",
   "near-bodies.json": "d21e31df1cbae6a769cc921dad19d8d9ea07747fc8c58c585e07292b8a2911bc",
+  "totes.fcm": "992391a2996031cec50721fe0673012e0a6eb71fdc3bf0c696537ab1928dca39",
   "boarding.json": "9af6983201299abeb04d7ea9bac6754f2bcc466761322b9d9d1cab5a9ddd2611",
   "audio/door/door-unlatch.wav": "7ea78cf4adc17ed7bc48e66dff306cd50ec1c4dd20ec0dc1ccb1125d7bd16bb1",
   "audio/door/door-shut.wav": "ae2656868b1c6a2d263b9e851a4a3d1469e69b18f654aaae4950db25bfae53ad"

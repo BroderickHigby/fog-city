@@ -1208,6 +1208,22 @@ public struct SceneManifest: Decodable {
         public var bodies: [Body]
         public var tracks: Int
         public var keys: Int
+        /// The canvas totes some of them carry (export-scene.mjs exportTotes: market-bags.js's sewn
+        /// bag as the game makes it, split by its sewn colours), a node for each tote colour.
+        public struct Totes: Decodable {
+            public var file: String
+            public var source: String
+            /// `tote:<k>`, one for each of NearTote.colours, the bag's own colours times that tote's.
+            public var nodes: [String]
+            public var colours: [String]
+            /// The size each colour's ids get (market-bags.js `.93+(w.id%5)*.025`).
+            public var scales: [Double]
+            public var cant: Double
+            public var triangles: Int
+            /// How many of the bodies have a grip bone in each hand.
+            public var gripped: Int
+        }
+        public var totes: Totes?
     }
     public var nearBodies: NearBodies?
     /// The fare's rider getting into and out of the cab (export-scene.mjs exportBoarding:

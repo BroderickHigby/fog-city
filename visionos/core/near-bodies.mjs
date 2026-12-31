@@ -134,7 +134,8 @@ function clipTime(action) {
  * The near bodies for the record nearCore wrote. `step(list, ...)` once a tick does the view's
  * near part for the people listed (the view's list: the nearest first, the fare's rider ahead of
  * all, each { w, d, y, phase }); `packed()` gives the bodies drawn, NEAR_ROW each, and
- * `fallsPacked()` the falls among them, NEAR_FALL each; `near(id)` says
+ * `fallsPacked()` the falls among them, NEAR_FALL each, and `totesPacked()` the ids of those
+ * whose person carries a canvas tote (view.js's bags: market-bags.js), in their order; `near(id)` says
  * whether a person has one (their figure is not drawn then). `people`: the crowd's people as the
  * view is made with them (`state.people`: the runners read the outfits the crowd gave its own).
  */
@@ -190,7 +191,7 @@ export function createNearBodies(record, game = null, people = []) {
   const glances = createGlances();
   const seen = new Set(), nearNow = new Set(), looks = new Map(), offset = { x: 0, z: 0 };
   const before = new Quaternion(), turn = new Quaternion(), parentTurn = new Quaternion(), up = new Vector3();
-  let time = 0, hornAt = -Infinity, lastSweep = 0, rows = [], falls = [], reach = 1;
+  let time = 0, hornAt = -Infinity, lastSweep = 0, rows = [], falls = [], totes = [], reach = 1;
   /** view.js lookOf, the part the near bodies use: the phase, and the gait walkingGait keeps on it. */
   const lookOf = (w, phase) => {
     let l = looks.get(w.id);
@@ -226,6 +227,7 @@ export function createNearBodies(record, game = null, people = []) {
       nearNow.clear();
       rows = [];
       falls = [];
+      totes = [];
       for (const item of list) {
         const { w, d, y } = item;
         leapDrawOffset(w.dodge, 0, offset);
@@ -284,6 +286,9 @@ export function createNearBodies(record, game = null, people = []) {
             const index = humans.characterIndex(w.id);
             const body = humans.kinds[index].bodies.get(String(w.id)), plays = playsOf(body, clipIndex[index]);
             rows.push(w.id, index, x, y, z, body.yaw, floor, glance, plays.length / 3, ...plays);
+            // (view.js: `if(w.tote)bags.add(w,humans.rootOf(rigId));` after the glance, the fare's rider too:
+            // market-bags.js hangs the bag from the hand on their side; none in a tumble, none on a jogger)
+            if (w.tote && root) totes.push(w.id);
             continue;
           }
         }
@@ -296,6 +301,8 @@ export function createNearBodies(record, game = null, people = []) {
     packed: () => rows,
     /** The falls among the bodies drawn (NEAR_FALL each), in their order. */
     fallsPacked: () => falls,
+    /** The ids of the bodies drawn whose person carries a canvas tote (view.js's bags), in their order. */
+    totesPacked: () => totes,
     /** The body PlayerBodies keeps for a person (its root, mixer, feet: for the tests): a rider's body, else a runner's. */
     bodyOf: (id) => humans.kinds[humans.characterIndex(id)]?.bodies.get(String(id)) ?? runners.kinds[runners.characterIndex(id)]?.bodies.get(String(id)) ?? null,
     near: (id) => nearNow.has(id),

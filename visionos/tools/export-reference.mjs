@@ -82,6 +82,11 @@ export const REFERENCE_NEAR_FALLS = Object.freeze({ at: 120, speed: 9, ticks: 12
 /** The bones whose places the near falls' reference keeps: every bone the tumble turns, and the ends of its limbs. */
 export const NEAR_FALL_BONES = Object.freeze(['Bip01_Pelvis', 'Bip01_Spine1', 'Bip01_Neck', 'Bip01_Head', 'Bip01_L_UpperArm', 'Bip01_L_Forearm', 'Bip01_L_Hand',
   'Bip01_R_UpperArm', 'Bip01_R_Forearm', 'Bip01_R_Hand', 'Bip01_L_Thigh', 'Bip01_L_Calf', 'Bip01_L_Foot', 'Bip01_L_Toe0', 'Bip01_R_Thigh', 'Bip01_R_Calf', 'Bip01_R_Foot', 'Bip01_R_Toe0']);
+/**
+ * People carrying a canvas tote among the near bodies: on the people's cruise, every `every` ticks
+ * until `until`, one of the carriers then (each in turn), at most `most`.
+ */
+export const REFERENCE_NEAR_TOTES = Object.freeze({ every: 60, until: 1500, most: 12 });
 export const RIDER_LOOK_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-rider-look.json', import.meta.url);
 /** The frames' seconds after the rider's first seated frame: three at 90 Hz, then longer ones. */
 export const RIDER_LOOK_STEPS = Object.freeze([1 / 90, 1 / 90, 1 / 90, 0.5, 3.3, 7, 12, 30]);
@@ -799,6 +804,46 @@ async function exportNearFallsReference({ near, record, skins, picksOf, rowsOf }
 }
 
 /**
+ * People near the cab carrying a canvas tote (REFERENCE_NEAR_TOTES), through the bridge as the app
+ * drives it beside the same drive with the game's own bodies: each tick the bridge's carriers
+ * (nearTotes) are the game bodies' core's; at each sample a carrier's row (nearPoses) and their bag
+ * as the game's own market-bags.js hangs it on their body (view.js: `if(w.tote)bags.add(w,
+ * humans.rootOf(rigId));`): the bag's matrix (16 numbers, column-major: three.js keeps its
+ * instances in float32), its colour (linear) and where the hand's grip bone is in the world.
+ */
+async function exportNearTotesReference({ near, record, rowsOf }) {
+  const { gameNearMaker } = await import('./game-near-bodies.mjs');
+  const { createMarketBags } = await import('../../waterfront/promenade/market-bags.js');
+  const { TOTE_COLOURS } = await import('./near-pose.mjs');
+  const slice = readFileSync(SLICE_FILE('embarcadero'), 'utf8'), people = readFileSync(PEOPLE_FILE('embarcadero'), 'utf8');
+  const bridge = createBridge(slice, { traffic: true }), real = createDriveCore(slice, { traffic: true, nearBodies: record, nearGame: gameNearMaker(near) });
+  bridge.populate(people); real.populate(people);
+  bridge.nearPeople(JSON.stringify(record));
+  const R = REFERENCE_NEAR_TOTES, round = (v) => +v.toFixed(10), samples = [], sides = new Set();
+  const group = new T.Group(), bags = createMarketBags(group, 64), mesh = group.children[0], colour = new T.Color(), hand = new T.Vector3();
+  for (let tick = 0; tick < R.until && samples.length < R.most; tick++) {
+    bridge.tick(MODES.assist, REFERENCE_PEOPLE.cruise, 0, 0, 0, 0); bridge.events();
+    real.stepAssist({ cruise: REFERENCE_PEOPLE.cruise, gas: 0, brake: 0, lane: 0, boost: 0 }); real.takeEvents();
+    const totes = Array.from(real.nearTotesPacked());
+    if (Array.from(bridge.nearTotes()).join() !== totes.join()) throw new Error(`tick ${tick}: the bundle's carriers are not the game bodies' core's`);
+    if (tick % R.every !== 0 || !totes.length) continue;
+    // (the game's own bags on the game's own bodies, after the glance, as view.js hangs them)
+    bags.begin();
+    for (const id of totes) bags.add(real.crowd.people.find((p) => p.id === id), real.nearBodies.bodyOf(id).root);
+    bags.end();
+    const k = samples.length % totes.length, id = totes[k], root = real.nearBodies.bodyOf(id).root, side = id % 2 ? 'L' : 'R';
+    const grip = root.getObjectByName(`Bip01_${side}_Finger21`) ?? root.getObjectByName(`Bip01_${side}_Finger2`);
+    grip.getWorldPosition(hand);
+    mesh.getColorAt(k, colour);
+    const row = rowsOf(Array.from(real.nearPacked())).find((r) => r[0] === id);
+    samples.push({ tick, row, matrix: Array.from(mesh.instanceMatrix.array.subarray(k * 16, k * 16 + 16)), colour: [colour.r, colour.g, colour.b].map(round), hand: hand.toArray().map(round) });
+    sides.add(side);
+  }
+  if (samples.length < R.most || sides.size < 2) throw new Error('the reference cruise no longer passes enough carriers, with a bag in each hand');
+  return { source: 'waterfront/promenade/market-bags.js, waterfront/promenade/view.js', colours: TOTE_COLOURS, every: R.every, samples };
+}
+
+/**
  * The people nearest the cab as the game's skinned bodies (core/near-bodies.mjs), on the people's
  * cruise (REFERENCE_PEOPLE.cruise) for REFERENCE_NEAR.ticks through the bridge as the app drives
  * it, given the scene's record (nearCore): `rows`, the near bodies the app is told (nearPoses)
@@ -878,8 +923,9 @@ export async function exportNearBodiesReference() {
     return out;
   };
   const falls = await exportNearFallsReference({ near, record, skins, picksOf, rowsOf });
+  const totes = await exportNearTotesReference({ near, record, rowsOf });
   return { source: 'waterfront/promenade/view.js, src/render/player-body.ts, src/render/human-feet.ts, waterfront/promenade/glances.mjs, waterfront/promenade/runners/index.js', row: NEAR_ROW, play: NEAR_PLAY,
-    bodies, runnersFrom: record.bodies.length, call, ticks: T.ticks, every: T.every, until: T.until, rows, poses, boneNames: NEAR_REFERENCE_BONES, falls };
+    bodies, runnersFrom: record.bodies.length, call, ticks: T.ticks, every: T.every, until: T.until, rows, poses, boneNames: NEAR_REFERENCE_BONES, falls, totes };
 }
 
 export const BOARDING_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-boarding.json', import.meta.url);

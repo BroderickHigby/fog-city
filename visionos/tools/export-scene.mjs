@@ -61,7 +61,7 @@ import { roadPatchPack } from './road-patches.mjs';
 import { oneWayIndex, COLLECTOR_RED } from '../../waterfront/city-air/center-line.mjs';
 import { familyLamps, glowPicture, lampGlowRecord, LAMP_GLOW_PICTURE } from './lamp-glow.mjs';
 import { maritimeModel, MARITIME_ID, MARITIME_SOURCE } from './maritime-tower.mjs';
-import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Scene as ThreeScene, Texture } from 'three';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4, MeshPhysicalMaterial, Object3D, PlaneGeometry, Scene as ThreeScene, Texture } from 'three';
 import { drapePavement } from '../../src/render/pavement-drape.ts';
 import { dropWaterTriangles } from '../../src/render/tile-streamer.ts';
 import { bottleGeometry, BOTTLE } from '../../waterfront/race/pickups-view.js';
@@ -139,7 +139,8 @@ import { gameAirTaxis, AIR_TAXIS_FILE, AIR_TAXIS_MODEL_FILE } from './game-air-t
 import { BOAT_KINDS, DOCKED_LANE } from '../core/boats.mjs';
 import { gamePublicArt, PUBLIC_ART_FILE, LOOP_GALLERY_FILE } from './game-public-art.mjs';
 import { gameNearBodies, nearCore, writeNearClips, readNearClips, runnerRig, NEAR_CLIPS_FILE, NEAR_CORE_FILE } from './game-near-bodies.mjs';
-import { FEET } from './near-pose.mjs';
+import { FEET, TOTE_COLOURS } from './near-pose.mjs';
+import { createMarketBags } from '../../waterfront/promenade/market-bags.js';
 import { readSkin } from './fcskin.mjs';
 import { NEAR_VIEW } from '../core/near-bodies.mjs';
 import { gameBoarding, BOARDING_FILE, BOARDING_SOURCE } from './game-boarding.mjs';
@@ -3974,6 +3975,70 @@ async function runnerBodyFiles(kind, file, name) {
   return { mesh, skin, triangles: drawn.reduce((t, p) => t + p.indices.length / 3, 0) };
 }
 
+/** The canvas totes' file (exportTotes). */
+export const TOTES_FILE = 'totes.fcm';
+
+/**
+ * The canvas totes the game hangs from shoppers' hands (waterfront/promenade/market-bags.js
+ * createMarketBags: one sewn tote, instanced, coloured by the person's id): the bag as the game
+ * makes it, split by the colours sewn into it (each of its parts one colour), a node for each of
+ * the five tote colours (`tote:<k>`), each part's colour the bag's own times that tote's (three.js:
+ * the vertex colour times the instance colour, both linear), rough and two-sided as its material.
+ * Each id's colour and size are read off the game's own instances. `bodies`: the near clips' bodies,
+ * to count those with a grip bone in each hand (market-bags.js hangs no bag from a hand without).
+ */
+function exportTotes(header) {
+  const group = new Group(), bags = createMarketBags(group, TOTE_COLOURS.length), mesh = group.children[0];
+  const { material, geometry } = mesh;
+  if (!mesh.isInstancedMesh || !material.isMeshStandardMaterial || !material.vertexColors || material.color.getHex() !== 0xffffff || material.side !== DoubleSide
+    || material.map || material.metalness !== 0 || geometry.index || !mesh.castShadow) throw new Error('market-bags.js makes or finishes its totes another way now');
+  // (each id's colour and size off the game's own instances: a bare root with both hands' grips)
+  const root = new Object3D();
+  for (const side of ['L', 'R']) { const grip = new Object3D(); grip.name = `Bip01_${side}_Finger21`; root.add(grip); }
+  bags.begin();
+  for (let id = 0; id < TOTE_COLOURS.length; id++) bags.add({ id }, root);
+  bags.end();
+  const colours = [], scales = [], c = new Color(), e = mesh.instanceMatrix.array;
+  for (let k = 0; k < TOTE_COLOURS.length; k++) {
+    // (three.js keeps its instance colours in float32)
+    mesh.getColorAt(k, c);
+    const want = new Color().set(TOTE_COLOURS[k]);
+    if (Math.abs(c.r - want.r) + Math.abs(c.g - want.g) + Math.abs(c.b - want.b) > 1e-6) throw new Error(`market-bags.js colours tote ${k} otherwise than ${TOTE_COLOURS[k]} now`);
+    colours.push([want.r, want.g, want.b]);
+    scales.push(round(Math.hypot(e[k * 16], e[k * 16 + 1], e[k * 16 + 2]), 6));
+  }
+  // (the bag's sewn parts: its triangles by their colour, each part's one)
+  const pos = geometry.attributes.position, nrm = geometry.attributes.normal, col = geometry.attributes.color, sewn = new Map();
+  for (let i = 0; i < pos.count; i += 3) {
+    const rgb = [col.getX(i), col.getY(i), col.getZ(i)], key = rgb.map((v) => v.toFixed(6)).join();
+    for (let v = i + 1; v < i + 3; v++) if ([col.getX(v), col.getY(v), col.getZ(v)].map((n) => n.toFixed(6)).join() !== key) throw new Error('a tote triangle of two colours');
+    let part = sewn.get(key);
+    if (!part) sewn.set(key, part = { rgb, positions: [], normals: [] });
+    for (let v = i; v < i + 3; v++) {
+      part.positions.push(round(pos.getX(v), 5), round(pos.getY(v), 5), round(pos.getZ(v), 5));
+      part.normals.push(round(nrm.getX(v), 5), round(nrm.getY(v), 5), round(nrm.getZ(v), 5));
+    }
+  }
+  const parts = [...sewn.values()], materials = [], nodes = [];
+  for (const [k, tint] of colours.entries()) {
+    nodes.push({
+      name: `tote:${k}`, parent: -1, matrix: [...FLAT], extras: null,
+      parts: parts.map((q, i) => ({
+        material: materials.push(plainMaterial(`tote-${k}-${i}`, q.rgb.map((v, n) => round(v * tint[n], 5)), { roughness: material.roughness, doubleSided: true })) - 1,
+        positions: q.positions, normals: q.normals, uvs: null, indices: Array.from({ length: q.positions.length / 3 }, (_, n) => n),
+      })),
+    });
+  }
+  const gripped = header.bodies.filter((body) => ['L', 'R'].every((side) => body.skeleton.some((g) => header.bones[g] === `Bip01_${side}_Finger21` || header.bones[g] === `Bip01_${side}_Finger2`))).length;
+  return {
+    file: writeFCMesh({ materials, images: [], nodes, meta: { kind: 'totes' } }),
+    view: {
+      file: TOTES_FILE, source: 'waterfront/promenade/market-bags.js (createMarketBags)', nodes: nodes.map((n) => n.name),
+      colours: TOTE_COLOURS, scales, cant: 0.14, parts: parts.length, triangles: pos.count / 3, gripped, castsShadow: true,
+    },
+  };
+}
+
 /**
  * The people nearest the cab as the game draws those nearest its camera (waterfront/promenade/
  * view.js: CrowdHumans' skinned bodies, RIDER_FILES, posed by PlayerBodies' mixer): the bodies are
@@ -3983,7 +4048,7 @@ async function runnerBodyFiles(kind, file, name) {
  * game's own choice of clips is NEAR_CORE_FILE (nearCore). `files`: the riders' files, to check
  * each skin's bones against the clips file's body. And the joggers' bodies after them (the view's
  * runners: `runner-<id>.fcm`, node RUNNER_NODE, and `.skin`, runnerBodyFiles), listed with their
- * node.
+ * node. And the canvas totes some of them carry (exportTotes: TOTES_FILE).
  */
 async function exportNearBodies(rider, riderFiles) {
   const near = await gameNearBodies();
@@ -4012,6 +4077,8 @@ async function exportNearBodies(rider, riderFiles) {
     if (t.some((v) => v !== 0) || r.join() !== '0,0,0,1' || s.join() !== '1,1,1') throw new Error(`${body.file}: its scene is moved within the body`);
   }
   files.set(NEAR_CORE_FILE, Buffer.from(JSON.stringify(nearCore(near)) + '\n'));
+  const totes = exportTotes(header);
+  files.set(TOTES_FILE, totes.file);
   return {
     files,
     view: {
@@ -4021,6 +4088,7 @@ async function exportNearBodies(rider, riderFiles) {
       feet: { clearance: FEET.clearance, most: FEET.most },
       bodies, runners: { from: rider.bodies.length, ids: near.runners.ids, triangles: runners.map((r) => r.triangles) },
       tracks: header.tracks, keys: header.keys,
+      totes: totes.view,
     },
   };
 }

@@ -8606,8 +8606,49 @@ test('a person near the cab knocked over is still drawn as view.js and run-club.
   assert.ok(quaternion.includes('if ( r < 1e-8 ) { // the epsilon value has been discussed in #31286'));
   assert.ok(spec.includes('if (r < 1e-8) {') && swift.includes('if r < 1e-8 {'));
   // -- the app: the fall goes on its body, posed after the clips, the lift and the glance, before the top joint goes under the chain
-  assert.ok(driveCore.includes('NearBody.bodies(packed: numbers("nearPoses"), falls: NearFall.falls(packed: numbers("nearFalls")))'));
+  assert.ok(driveCore.includes('NearBody.bodies(packed: numbers("nearPoses"), falls: NearFall.falls(packed: numbers("nearFalls"))'));
   inOrder(poser, ['turnHead(body: b, locals: &locals, places: before, glance: near.glance)',
     'TumblePose.pose(bones, parents: body.parents, chain: chain, locals: &locals, root: pose.root, fall: fall)',
     'joints[top] = Self.decompose(chain * locals[top].matrix)'], 'NearBodies.swift posed');
+});
+
+test('a shopper\'s canvas tote still hangs as market-bags.js and view.js hang it: from the grip of the hand on their side, turned with the body, canted out from the thigh, sized and coloured by the id, after the glance and never in a tumble (core/near-bodies.mjs says who carries one; tools/near-pose.mjs and NearTotes.swift hang it)', () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const inOrder = (text, lines, what) => {
+    let from = 0;
+    for (const line of lines) { const at = text.indexOf(line, from); assert.ok(at >= 0, `${what}: ${line}`); from = at + 1; }
+  };
+  const bags = read('waterfront/promenade/market-bags.js'), view = read('waterfront/promenade/view.js');
+  const nearBodies = read('visionos/core/near-bodies.mjs'), core = read('visionos/core/drive-core.mjs'), spec = read('visionos/tools/near-pose.mjs');
+  const swift = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/NearTotes.swift'), poser = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/NearBodies.swift');
+  const driveCore = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveCore.swift'), app = read('visionos/FogCityVision/Sources/NearPeople.swift');
+  // -- market-bags.js: the grip, the turn, the cant, the size and the colour
+  inOrder(bags, ["const COLORS=['#d9b785','#90a68f','#e1c8a5','#b59472','#af9a87'];",
+    'const geometry=sewnTote(),material=new T.MeshStandardMaterial({vertexColors:true,roughness:.98,side:T.DoubleSide});',
+    'mesh.castShadow=true;', 'if(!root||count>=capacity)return;', "const side=w.id%2?'L':'R';",
+    "grip=root.getObjectByName('Bip01_'+side+'_Finger21')??root.getObjectByName('Bip01_'+side+'_Finger2');", 'if(!grip)return;',
+    'grip.getWorldPosition(hand);root.getWorldPosition(rootPos);',
+    'const yaw=-root.rotation.y,across=(hand.x-rootPos.x)*Math.cos(yaw)+(hand.z-rootPos.z)*Math.sin(yaw);',
+    "pose.position.copy(hand);pose.rotation.order='YXZ';", "pose.rotation.set(0,root.rotation.y,Math.sign(across)*.14,'YXZ');",
+    'pose.scale.setScalar(.93+(w.id%5)*.025);pose.updateMatrix();',
+    'mesh.setMatrixAt(count,pose.matrix);mesh.setColorAt(count,color.set(COLORS[w.id%COLORS.length]));count++;'], 'market-bags.js add');
+  // -- view.js: the bag after the glance, for the fare's rider too; none in a tumble (it continues before)
+  inOrder(view, ['fallers.get(rigId).pose((w.jog?runners:humans).rootOf(rigId),w);', 'continue;', 'if(!w.jog&&w!==pas){',
+    'if(!w.robot)glances.apply(root,glanceYaw(', 'if(w.tote)bags.add(w,humans.rootOf(rigId));'], 'view.js');
+  assert.ok(view.includes('const bags=createMarketBags(group,nearCap);'), 'view.js: a bag for each near body at most');
+  // -- the port: who carries one, as view.js hands them over; the spec and the Swift hang it alike
+  inOrder(nearBodies, ['let glance = 0;', 'const root = humans.rootOf(w.id);', 'if (w !== pas && root) {',
+    'rows.push(w.id, index, x, y, z, body.yaw, floor, glance, plays.length / 3, ...plays);', 'if (w.tote && root) totes.push(w.id);'], 'core/near-bodies.mjs');
+  assert.ok(core.includes('return Float64Array.from(nearBodies ? nearBodies.totesPacked() : NO_ONE, (n) => finite(n));'), 'drive-core.mjs nearTotesPacked');
+  for (const [mine, theirs] of [["let grip = names.indexOf(`Bip01_${side}_Finger21`);", 'names.firstIndex(of: "Bip01_\\(side)_Finger21") ?? names.firstIndex(of: "Bip01_\\(side)_Finger2")'],
+    ['const across = (hand[0] - x) * Math.cos(yaw) + (hand[2] - z) * Math.sin(yaw);', 'let across = (at.x - rootAt.x) * cos(yaw) + (at.z - rootAt.z) * sin(yaw)'],
+    ["export const TOTE_COLOURS = Object.freeze(['#d9b785', '#90a68f', '#e1c8a5', '#b59472', '#af9a87']);", 'public static let colours = ["#d9b785", "#90a68f", "#e1c8a5", "#b59472", "#af9a87"]'],
+    ['scale = 0.93 + (id % 5) * 0.025;', 'scale: 0.93 + Double(k) * 0.025'], ['cant = Math.sign(across) * 0.14', 'public static let cantAngle = 0.14']]) {
+    assert.ok(spec.includes(mine), `near-pose.mjs: ${mine}`);
+    assert.ok(swift.includes(theirs), `NearTotes.swift: ${theirs}`);
+  }
+  // -- the app: the carriers go on their bodies, the bag hung after the pose, drawn where it hangs
+  assert.ok(driveCore.includes('totes: NearTote.carriers(packed: numbers("nearTotes"))'));
+  inOrder(poser, ['pose.joints = joints', 'if near.tote {', 'pose.tote = NearTote.hung(id: near.id, rootAt: near.position, yaw: near.yaw, grips: grips[b])'], 'NearBodies.swift posed');
+  inOrder(app, ['if let tote = pose.tote {', 'bag.transform = Transform(matrix: tote.transform)'], 'NearPeople.swift');
 });

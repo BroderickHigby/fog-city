@@ -16,7 +16,10 @@
 //    MAX_CORRECTION_M;
 //  - for one knocked over, leaping or getting up (core/near-falls.mjs NEAR_FALL), the tumble's pose
 //    after all that (nearTumble: promenade/tumble-body.js over skateboard/body.js pose, three.js's
-//    sums done as three.js does them), held to the game's own bodies by near-falls.spec-node.mjs.
+//    sums done as three.js does them), held to the game's own bodies by near-falls.spec-node.mjs;
+//  - for one carrying a canvas tote (core/near-bodies.mjs totesPacked), the bag hung from the hand
+//    on their side as market-bags.js hangs it (nearTote), held to the game's own bags on its own
+//    bodies by near-totes.spec-node.mjs.
 
 /** src/render/human-feet.ts: `const CLEARANCE_M = 0.004;`, `const MAX_CORRECTION_M = 0.25;` */
 export const FEET = Object.freeze({ clearance: 0.004, most: 0.25 });
@@ -461,4 +464,35 @@ export function nearTumble(header, body, locals, root, fall) {
     turnWorld(f, fromUnitVectors(a, unit3(fall.shoes)));
   });
   return true;
+}
+
+/** market-bags.js: `const COLORS=['#d9b785','#90a68f','#e1c8a5','#b59472','#af9a87'];` */
+export const TOTE_COLOURS = Object.freeze(['#d9b785', '#90a68f', '#e1c8a5', '#b59472', '#af9a87']);
+
+/**
+ * The canvas tote of the person whose near body is `pose` (nearPose's: its places and root) and
+ * whose row is `row` (NEAR_ROW: the id, where the root stands, the way it faces), as the game's
+ * market-bags.js `add` hangs it: the middle of the straps at the grip bone of the hand on their side
+ * (an odd id: the left; `Bip01_<side>_Finger21`, else `…_Finger2`), turned with the body
+ * (`root.rotation.y`) and canted 0.14 rad away from the hips (`Math.sign(across)*.14`, Euler 'YXZ'),
+ * scaled `.93+(w.id%5)*.025`; `matrix` as three.js composes it (column-major), `colour` the index in
+ * TOTE_COLOURS (`COLORS[w.id%COLORS.length]`). Null when that hand has no grip bone.
+ */
+export function nearTote(header, body, pose, row) {
+  const [id, , x, , z, yaw] = row;
+  const side = id % 2 ? 'L' : 'R', names = body.skeleton.map((g) => header.bones[g]);
+  let grip = names.indexOf(`Bip01_${side}_Finger21`);
+  if (grip < 0) grip = names.indexOf(`Bip01_${side}_Finger2`);
+  if (grip < 0) return null;
+  const m = new Float64Array(16);
+  multiply(m, 0, pose.root, 0, pose.places, grip * 16);
+  const hand = [m[12], m[13], m[14]];
+  // (market-bags.js: `const yaw=-root.rotation.y,across=(hand.x-rootPos.x)*Math.cos(yaw)+(hand.z-rootPos.z)*Math.sin(yaw);`)
+  const across = (hand[0] - x) * Math.cos(yaw) + (hand[2] - z) * Math.sin(yaw);
+  const turn = -yaw, cant = Math.sign(across) * 0.14, k = id % TOTE_COLOURS.length, scale = 0.93 + (id % 5) * 0.025;
+  // (Quaternion.setFromEuler for 'YXZ' with no turn about x: the turn about up, then the cant about the bag's long seam)
+  const c2 = Math.cos(turn / 2), s2 = Math.sin(turn / 2), c3 = Math.cos(cant / 2), s3 = Math.sin(cant / 2);
+  const matrix = new Float64Array(16);
+  compose(matrix, 0, hand, [s2 * s3, s2 * c3, c2 * s3, c2 * c3], [scale, scale, scale]);
+  return { position: hand, turn, cant, scale, colour: k, matrix };
 }

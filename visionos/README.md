@@ -1093,7 +1093,7 @@ Only rendering, head tracking, comfort and native input live in Swift.
   skinned vertices within 0.1 micrometre; the Swift tests hold `NearPoser` to the same
   record (`reference-near-bodies.json`). `-nearPeople NO` draws everyone as a figure. Not
   carried: the game's dyed clothes (one of seven dyes a person, `wardrobe.mjs`, by a shader:
-  everyone in a body wears its own colours), portraits, market bags, the blend of a
+  everyone in a body wears its own colours), portraits, the blend of a
   fare's rider's getting out into their walk (below), a floor under each shoe (the game reads the ground under each shoe's cell; here one floor a
   body). Each body's pictures are loaded a second time
   for the bodies the cab's rider wears too.
@@ -1983,6 +1983,26 @@ Only rendering, head tracking, comfort and native input live in Swift.
   it as the module does; the kit's `NearFallsTests` poses the bones and skinned vertices where
   the game's tumble left the game's body at each phase of a fall (`reference-near-bodies.json`
   `falls`).
+- **Shoppers' canvas totes** (CORE_VERSION 85). In the web game every third walker on the Ferry
+  Building's plaza, one in thirteen on the wharf and by the Ferry Building, a third of the
+  ferry's shoppers, a quarter of the lagoon walkers and West Bluff's shop visitor carry a canvas
+  tote, and a fare's rider who was one keeps it (`crowd.mjs`, `ferry-shoppers.mjs`,
+  `lagoon-walk.js`, `shop-visitor.js`). Near the camera the bag hangs from the hand on their side,
+  the middle of its straps in the fingers, turned with the body and canted out from the swinging
+  thigh, a little bigger or smaller and one of five colours by the person
+  (`promenade/market-bags.js`, called after the head's glance in `view.js`; none on a jogger or
+  in a tumble). The headset drew none. Now the core says who carries one among the near bodies
+  (`nearTotes`, `view.js`'s line mirrored), the app hangs the game's own sewn bag (`totes.fcm`,
+  exported from `market-bags.js` itself, a node for each colour) from the hand it poses
+  (`NearTote`, following `tools/near-pose.mjs` `nearTote`), and the bag casts its shadow as the
+  game's does. `near-totes.spec-node.mjs` holds the bag to the game's own `market-bags.js` on the
+  game's own bodies along the drive from the Ferry Building (1,247 bags on 14 people over 943 ticks,
+  within 8 micrometres: the float32 the game keeps its bags in), the carriers to `view.js`'s, the stand-ins' to the game bodies', and has the
+  cab knock a carrier over: no bag while they tumble, their bag again once up; the kit's
+  `NearTotesTests` hangs it where the game hung it on the reference cruise
+  (`reference-near-bodies.json` `totes`). The bag follows the arms as the port poses them: the
+  game's cheering, filming and fist-shaking arms are not carried (`gestures.mjs`), so one who
+  cheers with a tote holds it low where the game raises it.
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -5240,6 +5260,11 @@ The cloud cannot measure or judge these:
     arm's length and from behind the cab as they lie and get up: say whether a limb bends the
     wrong way, a foot sinks into the paving, or the body jumps between poses, and whether it
     reads as slapstick, not hurt. Do the same with a runner of the Marina run club on the Green.
+107. **Shoppers' canvas totes** (Dec 31) have never been seen on the headset. At the start, look
+    round the Ferry Building's plaza: about one walker in three should carry a canvas bag from one
+    hand, its straps in the fingers, swinging beside the thigh without passing through it. Say
+    whether a bag floats off the hand, cuts into a leg or flickers, and whether its five colours
+    read as canvas in the plaza's light.
 
 ## Street scenery from the running game
 
@@ -5576,8 +5601,8 @@ a car's rollover drawn, the camera-led traffic viewer, the newer tile
 corrections in `city.js`, the voices' direct plan for a cone, a splash or a landing, the cable car
 track's painted band at high quality (`track.mjs` `trackBand`: drawn as the game's plain strips of
 its low quality), the cable car's riders on the nearest car,
-the lagoon walkers'
-totes and a walker knocked over (`tumble.mjs`), West Bluff's shop door drawn swinging (the
+the lagoon walkers
+knocked over (`tumble.mjs`), West Bluff's shop door drawn swinging (the
 scenery shows it shut; the leaf's circles do swing, and its visitor walks), the Marina run club's
 green visitors, the playground's jumps from the ramp trucks (the Old Mason
 truck's deck is ridden and its chassis met since Dec 31; the East Beach truck stands past the slice), the relics' beams,
