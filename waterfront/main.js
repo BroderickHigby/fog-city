@@ -4558,7 +4558,7 @@ async function start() {
   // The loops (waterfront/loops): the cabbie rank, gigs, free-roam flow, streets driven, relics. A separate chunk, loaded
   // when the browser is idle after the start: nothing of it is on the way to the first frame.
   const loopsCtx = { $, scene, camera, renderer, roads, world, ground, race, meter, params, storage: store, menu, touchScreen, geography: { world, roads, districts, boundary }, audio: () => streetAudio,
-    get: () => ({ mode, car, walking: walking.player, riding: riding ? (riding.tram ? 'tram' : 'car') : null, vehicle: riding?.record?.model?.id ?? 'taxi', fare,
+    get: () => ({ mode, car, walking: walking.player, riding: riding ? (riding.tram ? 'tram' : 'car') : null, vehicle: riding?.record?.model?.id ?? 'taxi', fare, rider: promenade?.passenger(),
       menuOpen: !$('options').hidden, cameraMode, autopilot: Boolean(autopilot), vehicles: traffic.vehicles, weather, simTick,
       // (on a streetcar or a cable car: which one, and at a cable car's grip the grip, the brake and the bells rung)
       tram: riding?.tram ? { id: riding.tram.id, system: riding.tram.system === 'cable' ? 'cable' : 'street', gripman: Boolean(riding.tram.gripman),

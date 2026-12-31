@@ -660,3 +660,27 @@ test("after the last card of the story the last race does not begin again by its
   }
   expect(errors).toEqual([]);
 });
+
+// (The ring of the first mission stands where the first race ends. A car that waited there for its booked rider, or rolled to them through it,
+// began the mission, and the ride was gone, while the screen said "Passenger boarding, stay stopped".)
+test("no mission begins by itself while the car is near its booked rider", async ({ page }) => {
+  const errors = await openLoops(page, "?with=missions");
+  const began = await page.evaluate(async () => {
+    const w = window as any, { game } = w.__stand, { car } = game, began: Record<string, string | null> = {};
+    const ring = w.__fogMissions.list().find((m: { id: string }) => m.id === "getaway").spots[0];
+    /** So far from the ring, 8 m a step: no jump, for a ring that the player is put down in begins nothing anyway. */
+    const to = async (metres: number) => { for (let left; Math.abs(left = ring.x + metres - car.x) > 0.01;) { car.x += Math.sign(left) * Math.min(8, Math.abs(left)); await w.__frames(2); } await w.__frames(4); };
+    Object.assign(car, { x: ring.x + 40, z: ring.z, heading: ring.heading, speed: 2 }); await w.__frames(5);
+    game.fare = { phase: "pickup" };
+    for (const [name, metres] of [["gets in", 3], ["ahead", 50], ["just passed", -25], ["a block away", 90]] as [string, number][]) {
+      game.rider = { x: ring.x, z: ring.z + metres };
+      await to(2); w.__stand.tick(60); await w.__frames(8);
+      began[name] = w.__fogMissions.live() ?? null;
+      await to(40);
+    }
+    return began;
+  });
+  // (a rider farther away holds nobody: whoever comes to a ring on the way to them wants its mission)
+  expect(began).toEqual({ "gets in": null, ahead: null, "just passed": null, "a block away": "getaway" });
+  expect(errors).toEqual([]);
+});
