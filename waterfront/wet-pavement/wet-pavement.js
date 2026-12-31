@@ -137,7 +137,7 @@ export function createWetPavement(options = {}) {
 
   const target = new T.WebGLRenderTarget(4, 4, {
     type: T.UnsignedByteType, format: T.RGBAFormat, colorSpace: T.SRGBColorSpace, depthBuffer: true,
-    stencilBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter,
+    stencilBuffer: true, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter, // (the stencil as in the screen's picture, look/post.js: Metal makes each program for one kind of picture, depth and samples included)
     samples: Math.max(0, Math.min(opt.samples, renderer.capabilities.maxSamples ?? 0)),
   });
   // Same program parameters as the screen (sRGB output, the renderer's tone mapping), stored

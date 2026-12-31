@@ -117,7 +117,7 @@ const TABLE = {
   // fewer AO taps and 2x MSAA. 2026-12-03: the sun shadow is High's 3072 px again; at 1024 px the shade on
   // a car beside the camera was smeared bands, and Safari runs every Mac at this level)
   medium: {
-    post: true, msaa: 4,
+    post: true, msaa: 2,
     ao: { on: true, scale: 0.5, samples: 8, radius: 0.9, radiusPerMetre: 0.022, maxRadius: 16, intensity: 2.6, power: 1.4, bias: 0.12, fade: 2200 },
     shadow: { on: true, mapSize: 3072, distance: 80, heightGain: 2.2, maxDistance: 450, radius: 2.5, edge: 0.06, intensity: 1 },
     anisotropy: 8, mipBias: -0.2,

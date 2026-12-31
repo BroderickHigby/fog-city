@@ -13,6 +13,9 @@ import { aimMirror, fitGrade, gradeNormal, heightAbove, passGate, viewSeesPlane,
 import { roadDistance } from './road-distance.js';
 import { ANCHORS, PARS, SHADER_KEY, WATER_F0, installRoadPatch, patchFragment } from './shader.js';
 import { createWetPavement, findCityMaterials } from './wet-pavement.js';
+import { airWetPavement } from '../air-perf/governor.js';
+import { createPost } from '../look/post.js';
+import { lookSettings } from '../look/settings.js';
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, `${a} != ${b} (±${eps})`);
 
@@ -173,6 +176,18 @@ function scene() {
   s.add(road, cab);
   return { s, cab };
 }
+
+test("the mirror's picture is of one kind with the screen's: a Mac draws both with the same programs", () => {
+  const kind = (picture) => ({ samples: picture.samples, depth: picture.depthBuffer, stencil: picture.stencilBuffer, type: picture.texture.type, format: picture.texture.format, stored: picture.texture.internalFormat });
+  for (const level of ['medium', 'high']) {
+    const { renderer, calls } = recorder(), { s, cab } = scene(), view = camera([0, 4.2, 8], [0, 2.5, -12]);
+    createWetPavement({ renderer, scene: s, camera: view, heightAt: () => 2, exclude: [cab], wetness: () => 0.72, ...airWetPavement(level) });
+    s.onBeforeRender(renderer, s, view, null);
+    const screen = createPost(renderer, () => lookSettings(level));
+    screen.resize(960, 540);
+    assert.deepEqual(kind(calls[0].target), kind(screen.picture), level);
+  }
+});
 
 test('the pass hides the road and the cab body, keeps lamps and shadows, then restores them', () => {
   const { renderer, calls } = recorder();
