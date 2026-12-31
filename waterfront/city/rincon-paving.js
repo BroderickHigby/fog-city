@@ -1,5 +1,8 @@
 // Station and offset in metres along the traced seawall. Pours run across the path.
 import { SEAWALL } from '../south-waterfront/sites.mjs';
+import { pageQuality } from '../load-time/quality.js';
+// How near a vertex colour must be to the one that is meant: a phone or tablet keeps it to .0005 (air-perf/thin-lists.js).
+const SAME_COLOR = pageQuality.handheld ? '.0006' : '.0001';
 const line = SEAWALL.find(run => run.id === 'rincon').line;
 let station = 0;
 const sections = line.slice(1).map(([x,z], i) => {
@@ -30,7 +33,7 @@ export function installRinconPaving(material, deck=false) {
       }` : ''}`)
       .replace('#include <emissivemap_fragment>',`
       ${deck ? `// Only the Pier 3 asphalt top carries this vertex colour.
-      if (abs(vColor.r-.167)<.0001 && abs(vColor.g-.183)<.0001) {
+      if (abs(vColor.r-.167)<${SAME_COLOR} && abs(vColor.g-.183)<${SAME_COLOR}) {
         vec2 p=rinconWorld.xz;
         float pixel=max(fwidth(p.x),fwidth(p.y));
         float wear=.22*landingTone(p*.15)+.11*landingTone(p*.65);

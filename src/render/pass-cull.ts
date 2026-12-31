@@ -168,6 +168,21 @@ export const CELL_BUILD_MS = 1.5;
 /** Cell size for big meshes, metres. */
 export const MESH_CELL_M = 64;
 
+/**
+ * For code that takes the numbers of shapes out of the page (waterfront/air-perf/geometry-release.js, on phones), and only
+ * used where it sets `where`. `wanted` holds the lists that large meshes without cells still need, as of the last look at the
+ * scene (`listedAt`, performance.now(): of a mesh that came later nothing is known yet). `where` tells how near the numbers of a
+ * shape are: 0 in the page, and they leave it soon; 1 in the page; 2 they come back with a little work; 3 only the graphics
+ * chip has them, and asking it makes the page wait for all drawing before. The lowest number gets its cells first.
+ */
+export const cellReads: { where: ((geometry: THREE.BufferGeometry) => number) | null; readonly wanted: WeakSet<object>; listedAt: number } = { where: null, wanted: new WeakSet(), listedAt: 0 };
+/** The lists that the cells of a shape are made from. */
+function eachRead(geometry: THREE.BufferGeometry | undefined, each: (list: object) => void): void {
+  const position = geometry?.getAttribute("position"), index = geometry?.getIndex();
+  if (position) each((position as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? (position as THREE.InterleavedBufferAttribute).data : position);
+  if (index) each(index);
+}
+
 /** World boxes of the cells a mesh's vertices occupy (minX, minY, minZ, maxX, maxY, maxZ each). */
 export interface MeshCells {
   boxes: Float32Array; count: number;
@@ -332,25 +347,30 @@ export function cellsMeet(cells: MeshCells, planes: readonly THREE.Plane[], marg
  */
 export const lookPixels = { perPixel: 1 };
 
+/** A mesh that the detail pass looks at in every render. */
+interface Candidate { mesh: THREE.Mesh; px: number; big: boolean; geometry: THREE.BufferGeometry; sphere: THREE.Sphere | null; e: number[] }
+/** A large mesh without cells, or with those of another shape or place. */
+const needsCells = (c: Candidate): boolean => c.big && !!c.mesh.parent && knownCells(c.mesh) === undefined;
+
 /** Sub-pixel and shadow-reach culling for one screen render at a time (see the header). */
 export class DetailCull {
   /** A multiplier on the sub-pixel sizes for every detail cull (2: meshes under 2 px leave; air-perf's Medium level). */
   static pxScale = 1;
-  private candidates: Array<{ mesh: THREE.Mesh; px: number; big: boolean; geometry: THREE.BufferGeometry; sphere: THREE.Sphere | null; e: number[] }> = [];
+  private candidates: Candidate[] = [];
   private refreshedAt = -Infinity;
   private hidden: THREE.Object3D[] = [];
   private unshadowed: THREE.Object3D[] = [];
   /** The candidate listing whose scan for cells to build found none. */
   private scanned = -Infinity;
   /** The cell set being built, a slice per run. */
-  private building: { mesh: THREE.Mesh; steps: Generator<void, MeshCells | null> } | null = null;
+  private building: { mesh: THREE.Mesh; geometry: THREE.BufferGeometry; steps: Generator<void, MeshCells | null> } | null = null;
   readonly stats = { candidates: 0, hidden: 0, unshadowed: 0, cellMeshes: 0 };
 
   run(scene: THREE.Object3D, views: PassViews, heightPx: number): void {
     this.restore();
     if (views.frame - this.refreshedAt >= DETAIL_RELIST_RUNS) {
       this.refreshedAt = views.frame;
-      const list: Array<{ mesh: THREE.Mesh; px: number; big: boolean; geometry: THREE.BufferGeometry; sphere: THREE.Sphere | null; e: number[] }> = [];
+      const list: Candidate[] = [];
       const plain = THREE.Object3D.prototype.onBeforeRender;
       scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
@@ -363,6 +383,10 @@ export class DetailCull {
       });
       this.candidates = list;
       this.stats.candidates = list.length;
+      if (cellReads.where) {
+        for (const c of list) if (needsCells(c)) eachRead(c.mesh.geometry, (read) => cellReads.wanted.add(read));
+        cellReads.listedAt = performance.now();
+      }
     }
     const camera = views.camera as THREE.PerspectiveCamera;
     if (!camera.isPerspectiveCamera) return;
@@ -374,11 +398,14 @@ export class DetailCull {
     while (performance.now() - buildStart < CELL_BUILD_MS) {
       if (!this.building) {
         // A scan that finds nothing to build is not repeated before the candidates are listed again.
-        const next = this.scanned === this.refreshedAt ? undefined : this.candidates.find((c) => c.big && c.mesh.parent && knownCells(c.mesh) === undefined);
+        const next = this.scanned === this.refreshedAt ? undefined : this.nextToBuild();
         if (!next) { this.scanned = this.refreshedAt; break; }
-        this.building = { mesh: next.mesh, steps: buildCells(next.mesh) };
+        this.building = { mesh: next.mesh, geometry: next.mesh.geometry, steps: buildCells(next.mesh) };
       }
-      if (this.building.steps.next().done) { this.building = null; this.stats.cellMeshes++; }
+      if (this.building.steps.next().done) {
+        if (cellReads.where) eachRead(this.building.geometry, (read) => cellReads.wanted.delete(read));
+        this.building = null; this.stats.cellMeshes++;
+      }
     }
     const list = this.candidates;
     for (let i = 0; i < list.length; i++) {
@@ -417,6 +444,19 @@ export class DetailCull {
     }
     this.stats.hidden = this.hidden.length;
     this.stats.unshadowed = this.unshadowed.length;
+  }
+
+  /** The large mesh that gets its cells next: the first one in the scene, or the one whose numbers are nearest (cellReads). */
+  private nextToBuild(): Candidate | undefined {
+    const { where } = cellReads;
+    if (!where) return this.candidates.find(needsCells);
+    let best: Candidate | undefined, least = Infinity;
+    for (const c of this.candidates) {
+      if (!needsCells(c)) continue;
+      const far = where(c.mesh.geometry);
+      if (far < least) { best = c; least = far; if (far <= 0) break; }
+    }
+    return best;
   }
 
   /** Put back what the last run changed. */

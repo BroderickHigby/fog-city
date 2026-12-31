@@ -2,6 +2,7 @@ import * as T from 'three';
 import {agricultureKit} from './agriculture-materials.js';
 import {applyPierNineStoneCoating,pierNineStoneMaps} from './pier-nine-south.js';
 import {gate,doors,crest,shoulder,gateGrade} from './pier-fifteen-gate-site.mjs';
+import { dropGeometry } from '../../src/render/drop-geometry.ts';
 
 const {center:c,length:L,spring,radius:R,bodyDepth}=gate;
 const ivory=0xeae7de,light=0xf2efe6,shaded=0xc5c0b4,bronze=0x4c4a42;
@@ -347,6 +348,6 @@ export function createPierFifteenGate(ground=()=>3.4){
     m.castShadow=name!=='glass'&&name!=='pavement';m.receiveShadow=true;group.add(m);
   }
   group.userData.setNight=v=>{night.value=T.MathUtils.clamp(v,0,1);mats.fixture.emissiveIntensity=3*night.value;};
-  group.userData.dispose=()=>{for(const m of group.children)m.geometry.dispose();for(const m of Object.values(mats))m.dispose();for(const t of maps)t.dispose();};
+  group.userData.dispose=()=>{for(const m of group.children)dropGeometry(m.geometry);for(const m of Object.values(mats))m.dispose();for(const t of maps)t.dispose();};
   return group;
 }

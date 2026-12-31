@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { agricultureKit as facadeKit } from './agriculture-materials.js';
 import { masonryTextures } from '../ballpark/materials.js';
 import { addDiningRoom } from './harbor-dining-interior.js';
+import { dropGeometry } from '../../src/render/drop-geometry.ts';
 
 const north=[131.72,261.75], south=[140.97,271.26];
 const width=Math.hypot(north[0]-south[0],north[1]-south[1]);
@@ -372,7 +373,7 @@ export function createHarborDiningFront() {
     materials.shade.emissiveIntensity=.055+1.35*value;
   };
   group.userData.dispose=()=>{
-    for(const mesh of group.children) mesh.geometry.dispose();
+    for(const mesh of group.children) dropGeometry(mesh.geometry);
     probe?.dispose();
     materials.menu.map?.dispose();materials.number.map?.dispose();
     for(const material of [materials.brick,materials.stone]){

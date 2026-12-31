@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { agricultureKit as facadeGeometry } from './agriculture-materials.js';
 import { masonryTextures } from '../ballpark/materials.js';
+import { dropGeometry } from '../../src/render/drop-geometry.ts';
 
 const cx=68.8, cz=203, radius=4.62, sidewalk=2.86;
 const northEnd=[66.55,198.44], southEnd=[66.88,207.19];
@@ -333,7 +334,7 @@ export function createHotelCornerFront() {
   }
   group.userData.setNight=night=>{nightMix.value=Number(night);materials.lit.emissiveIntensity=night*2.0;};
   group.userData.dispose=()=>{
-    for(const mesh of group.children) mesh.geometry.dispose();
+    for(const mesh of group.children) dropGeometry(mesh.geometry);
     for(const mat of Object.values(materials)) mat.dispose();
     for(const tex of textures) tex.dispose();
   };
