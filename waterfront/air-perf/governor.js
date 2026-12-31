@@ -10,7 +10,8 @@
 //   1. a pixel ratio above 1 drops to 1 (the GPU fills fewer pixels: 2.25x fewer at 1.5). A phone or tablet goes from
 //      2 to 1.4 first (half the pixels), then to 1, and a step that did not make its frames shorter is taken back: the
 //      processor was the limit, or Low Power Mode, which holds every page to 30 frames a second;
-//   2. the look's finishing picture drops its multisampling and ambient occlusion (shadows, grade stay).
+//   2. the look's finishing picture drops its multisampling and ambient occlusion (shadows, grade stay). On a Mac the
+//      multisampling stays as the page began with it (`oneSampling`).
 // Way back (2026-12-25, 2026-12-29): a slow spell says little about the computer. The first minute of a first visit, or of a new
 // version, is slow while the graphics programs are made; a new district may be, too. After five smooth windows with the smaller
 // picture the page draws the full one again, on trial: when that is slow again, the smaller one is back at once. The next visit
@@ -21,8 +22,8 @@
 // then one slow first drive left a fast Mac at Low for ever.
 // A window that is not in front may get few pictures, and a display that sleeps gives none: nothing is judged there.
 // Step up (2026-12-03): a Medium page whose frames are healthy (median at most 18 ms and 95 of 100 frames
-// at most 25 ms) for five windows in a row takes High's finishing picture (4x multisampling, 12 AO taps,
-// 16x anisotropy) and High's 1 px detail limit, and the next visit starts on High. Safari hides the chip,
+// at most 25 ms) for five windows in a row takes High's finishing picture (4x multisampling, on a Mac from the
+// next visit on; 12 AO taps, 16x anisotropy) and High's 1 px detail limit, and the next visit starts on High. Safari hides the chip,
 // so every Mac starts on Medium there: this is how a fast one gets to High. If frames then turn slow, the
 // step up is undone first, the next visit is what it was before, and this page does not step up a second time. A hidden tab,
 // the menu's fly-around before the city is ready, a ?quality= flag, a saved choice, ?trailer and
@@ -303,12 +304,16 @@ export function installAirPerf({ renderer, look }) {
     if (state.fit) state.fit(); // (main.js: the window's size now, and Play Online's pixel budget)
     else renderer.setSize(innerWidth, innerHeight, false);
   }
-  // Step up to High's finishing picture and detail limit; unraise() puts this page's own back.
+  // On a Mac a page draws with one number of samples for as long as it lives (#967). Metal makes each graphics program for one number: another
+  // one asks for all programs of the view again, in one picture, and Safari gives the graphics up after 15 s without an answer.
+  const oneSampling = /Mac/.test(navigator.platform || navigator.userAgent);
+  // Step up to High's finishing picture (on a Mac but for the samples) and detail limit; unraise() puts this page's own back.
   let mediumLook = null;
   function raise() {
     mediumLook = structuredClone(look.settings);
     const high = lookSettings('high'), next = structuredClone(look.settings);
-    next.msaa = high.msaa; next.ao = { ...next.ao, samples: high.ao.samples }; next.anisotropy = high.anisotropy;
+    if (!oneSampling) next.msaa = high.msaa;
+    next.ao = { ...next.ao, samples: high.ao.samples }; next.anisotropy = high.anisotropy;
     look.setLevel(next);
     setDetailPx(1);
     state.raised = state.wasRaised = true;
@@ -343,7 +348,8 @@ export function installAirPerf({ renderer, look }) {
       renderer.setSize(innerWidth, innerHeight, false); // CSS keeps sizing the canvas on rotation.
     } else {
       const s = structuredClone(look.settings);
-      s.msaa = 0; s.ao = { ...s.ao, on: false };
+      if (!oneSampling) s.msaa = 0;
+      s.ao = { ...s.ao, on: false };
       look.setLevel(s);
       state.step = 2; // the last step
     }
