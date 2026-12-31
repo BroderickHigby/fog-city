@@ -36,7 +36,7 @@ function level(all, base, keep, driven, settled) {
     if (settled && !PULL[r.e.kind]) { const q = settled.get(r.e.id).points, j = end === 'a' ? 0 : q.length - 1, h = Math.min(SETTLED, q.length - 1), t = q[j + out * h]; leg.climb = (t[2] - q[j][2]) / (h * r.len / (q.length - 1)); }
     const id = r.e[end]; corners.set(id, [...corners.get(id) ?? [], leg]);
   }
-  for (const legs of corners.values()) meet(legs);
+  for (const [id, legs] of corners) meet(legs, THROUGH[id]);
   const out = new Map();
   for (const r of all) {
     const A = corners.get(r.e.a).find(l => l.r === r && l.end === 'a'), B = corners.get(r.e.b).find(l => l.r === r && l.end === 'b');
@@ -132,8 +132,26 @@ function splitCrossings(edges) {
       list.push({ f: e, k: i }); cells.set(key, list);
     }
   }
-  return edges.flatMap(e => {
-    const list = cuts.get(e); if (!list) return [e];
+  // A street that ends on another one's roadway without a corner there (an alley, drawn a little short) meets it all the same.
+  const ends = new Map(), joined = new Map();
+  for (const e of edges) for (const n of [e.a, e.b]) ends.set(n, (ends.get(n) ?? 0) + 1);
+  for (const e of edges) for (const end of ['a', 'b']) {
+    if (ends.get(e[end]) > 1 || e.points.length < 2) continue;
+    const [p, q] = end === 'a' ? e.points : [e.points.at(-1), e.points.at(-2)], out = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+    let best = null;
+    for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) for (const { f, k } of cells.get((Math.floor(p[0] / 50) + x) + ',' + (Math.floor(p[1] / 50) + z)) ?? []) {
+      if (f === e) continue;
+      const [cx, cz] = f.points[k - 1], vx = f.points[k][0] - cx, vz = f.points[k][1] - cz, v = Math.hypot(vx, vz) || 1;
+      const t = Math.max(0, Math.min(1, ((p[0] - cx) * vx + (p[1] - cz) * vz) / v / v)), at = [cx + vx * t, cz + vz * t], d = Math.hypot(at[0] - p[0], at[1] - p[1]);
+      const sharp = Math.abs((q[0] - p[0]) * vz - (q[1] - p[1]) * vx) / out / v;
+      if (d < f.widthM / 2 && sharp > .4 && (!best || d < best.d)) best = { d, f, at: k - 1 + t, p: at };
+    }
+    if (!best || [best.f.points[0], best.f.points.at(-1)].some(c => Math.hypot(c[0] - best.p[0], c[1] - best.p[1]) <= 8)) continue;
+    const node = 'e:' + e.id + end, l = cuts.get(best.f) ?? [];
+    l.push({ at: best.at, node, p: best.p }); cuts.set(best.f, l); joined.set(e, { ...joined.get(e), [end]: node });
+  }
+  return edges.flatMap(e0 => {
+    const list = cuts.get(e0), e = joined.has(e0) ? { ...e0, ...joined.get(e0) } : e0; if (!list) return [e];
     list.sort((a, b) => a.at - b.at);
     const parts = []; let points = [e.points[0]], from = 1, a = e.a;
     for (const c of [...list, null]) {
@@ -147,10 +165,14 @@ function splitCrossings(edges) {
   });
 }
 
+// Two crossings 30 m apart on a hill, under the wharf race: a corner's climb is read from the smoothed line of one block, which on so
+// short a block is too gentle, so the street between them dipped twice and threw a fast car. North Point Street's climb to the west there:
+const THROUGH = { n25573000: ['North Point St', .05], n25575000: ['North Point St', .06] };
 /** The height and planes of one corner. `wide`: how far the crossing street reaches into this one. */
-function meet(legs) {
+function meet(legs, through) {
   const set = (l, x, z, climb, left) => { l.gx = climb * x + left * z; l.gz = climb * z - left * x; };
   const others = l => Math.max(0, ...legs.filter(o => o !== l).map(o => o.r.half));
+  if (through) for (const l of legs) if (l.r.e.name === through[0]) l.climb = l.dx < 0 ? through[1] : -through[1];
   // The two legs that lie most in line are the street that goes through.
   let one = null, two = null, line = -.85;
   for (const a of legs) for (const b of legs) if (a !== b && a.dx * b.dx + a.dz * b.dz < line) { line = a.dx * b.dx + a.dz * b.dz; one = a; two = b; }
@@ -170,7 +192,7 @@ function meet(legs) {
   let xx = 0, xz = 0, zz = 0, x = 0, z = 0;
   const put = (dx, dz, slope, w) => { xx += w * dx * dx; xz += w * dx * dz; zz += w * dz * dz; x += w * dx * slope; z += w * dz * slope; };
   // (a larger street hardly bends for a smaller one that crosses it)
-  const w = l => 1 / (PULL[l.r.e.kind] ?? 1), all = legs.reduce((v, l) => v + w(l), 0);
+  const w = l => (l.r.e.name === through?.[0] ? 8 : 1) / (PULL[l.r.e.kind] ?? 1), all = legs.reduce((v, l) => v + w(l), 0);
   for (const l of legs) { put(l.dx, l.dz, l.climb, w(l)); put(l.dz, -l.dx, l.left, .15 * w(l)); }
   const det = xx * zz - xz * xz, y = legs.reduce((v, l) => v + w(l) * l.c, 0) / all;
   for (const l of legs) { l.y = y; l.gx = (x * zz - z * xz) / det; l.gz = (z * xx - x * xz) / det; l.wide = others(l); }

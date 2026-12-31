@@ -8,7 +8,11 @@ const CELL = 8;
 /** (x, z, nx, nz) => { m, y }: from a point along the unit normal, how far off the path's edge is and how high the paving stands there; null when it is farther than EDGE_REACH, or when other paving lies up to it (`paved(x, z)`: the harbor's deck on Marina Boulevard). */
 export function trailEdge(trail, sections, paved = () => false) {
   const HALF = TRAIL_WIDTH / 2, cells = new Map(), key = (i, j) => (i + 32768) * 65536 + j + 32768, points = [];
-  for (let i = 0; i <= sections.count; i++) { const s = Math.min(trail.length, i * sections.step), p = trail.at(s, -HALF); points.push([p.x, p.z, sections.height(s, -HALF)]); }
+  const point = (s, o) => { const p = trail.at(s, o); points.push([p.x, p.z, sections.height(s, o)]); };
+  // (its two ends belong to the edge: at Laguna Street a sidewalk comes to the first one)
+  point(0, HALF);
+  for (let i = 0; i <= sections.count; i++) point(Math.min(trail.length, i * sections.step), -HALF);
+  point(trail.length, HALF);
   for (let i = 1; i < points.length; i++) {
     const [ax, az] = points[i - 1], [bx, bz] = points[i];
     for (let a = Math.floor((Math.min(ax, bx) - EDGE_REACH) / CELL); a <= Math.floor((Math.max(ax, bx) + EDGE_REACH) / CELL); a++)

@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadRaceCity } from '../race/field-table.mjs';
+import { isLevelled, tileIdAt } from '../road-level/index.mjs';
 import { hydeRoute, lipMetre, HYDE_CREST } from './crest.mjs';
 import { jumpOver } from './jump-sim.mjs';
 import { TRAILER } from './index.js';
@@ -18,7 +19,9 @@ const { route, marks } = hydeRoute(roads);
 const lip = lipMetre(marks);
 
 test('the crest is graded in the world: Hyde St level across Chestnut St, then the lip', () => {
-  assert.ok(world.hydeCrest && world.hydeCrest.changed > 20, 'graded samples: ' + world.hydeCrest?.changed);
+  // (where the streets are laid level, ../road-level, their stations carry the crest and no sample is graded after them)
+  const top = route.at(lip);
+  assert.ok(isLevelled(tileIdAt(top.x, top.z)) || world.hydeCrest?.changed > 20, 'graded samples: ' + world.hydeCrest?.changed);
   assert.ok(world.hydeCrest.maxRaise < 2.5 && world.hydeCrest.maxDrop > -2.5);
   const h = (u) => { const p = route.at(lip + u); return ground(p.x, p.z); };
   // (level over the crossing, about 1 in 3 down the first metres past the lip, the street's own grade on)
