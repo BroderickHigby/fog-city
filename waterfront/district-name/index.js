@@ -6,6 +6,8 @@ import { lettering, nameSize } from './lettering.mjs';
 
 /** The box with the next turn of the directions to a sight (../playground/index.js): it stays as long as they lead, and its words fill one line or two. */
 const TURN = '#pg-turn:not([hidden])', GAP = 8; // px
+/** The small map and the clock of a ride: on a touch screen they stand at the top left and right, at the height of the name. */
+const MAP = '#navcard', CLOCK = '#trip-meter:not([hidden])';
 
 /** hud: the element it stands in. frame({ name, at: { x, z }, t, quiet }): name is the city's district there. */
 export function createDistrictName(hud) {
@@ -18,11 +20,22 @@ export function createDistrictName(hud) {
   // The name lay under the next turn: it stands beneath its box, and narrower there, because the small map is near; else where
   // ../style.css puts it. The directions may begin, end or say a longer turn while the name is up.
   function place() {
-    const turn = document.querySelector(TURN), edge = turn ? Math.round(turn.getBoundingClientRect().bottom + GAP) : 0;
-    if (edge === under) return;
-    under = edge;
-    el.style.top = turn ? edge + 'px' : '';
-    el.style.fontSize = shown ? nameSize(shown.fit, turn ? Math.max(innerWidth * .66, Math.min(innerWidth, 560)) : innerWidth, innerHeight).toFixed(1) + 'px' : '';
+    const below = (box) => { const part = document.querySelector(box); return part ? Math.round(part.getBoundingClientRect().bottom + GAP) : 0; };
+    const turn = below(TURN), clock = below(CLOCK), now = turn + '/' + clock;
+    if (now === under) return;
+    under = now;
+    const w = innerWidth, h = innerHeight, upright = h > w;
+    Object.assign(el.style, { top: turn ? turn + 'px' : '', left: '', right: '', paddingInline: '' });
+    // Beside the small map a name is no wider than what is free: on a screen held sideways between the map and as much room at
+    // the right, on an upright one (39 of a tablet's 42 names lay on the map) between the map and the edge, and under the clock.
+    const map = document.querySelector(MAP)?.getBoundingClientRect(), top = parseFloat(getComputedStyle(el).top); let room = w;
+    if (map?.width && map.top < h / 2 && map.bottom > top) {
+      const right = upright ? map.left : map.right;
+      Object.assign(el.style, { left: map.right + 'px', right: right + 'px', paddingInline: GAP + 'px' });
+      if (upright && clock > top) el.style.top = clock + 'px';
+      room = w - map.right - right - 2 * GAP;
+    }
+    el.style.fontSize = shown ? nameSize(shown.fit, turn ? Math.max(w * .66, Math.min(w, 560)) : w, h, room).toFixed(1) + 'px' : '';
   }
   function show(name) {
     const l = shown = lettering(name);

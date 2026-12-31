@@ -13,8 +13,8 @@ export function lettering(name) {
   return l ? { family: 'district ' + slug(name), color: l.color, glow: l.glow ?? null, stroke: l.stroke ?? 0, fit: FITS[name] } : null;
 }
 
-/** The size (px) of a name on a screen of w by h: all names look equally tall, and each fits in one line. */
-export function nameSize({ width, cap, small }, w, h) {
+/** The size (px) of a name on a screen of w by h: all names look equally tall, and each fits in one line (`room`: px free for it, when less than the screen is). */
+export function nameSize({ width, cap, small }, w, h, room = w) {
   const tall = Math.min(80, Math.max(28, h * .075));
-  return Math.min(tall / ((cap + small) / 2), w * .84 / width);
+  return Math.min(tall / ((cap + small) / 2), w * .84 / width, room / width);
 }
