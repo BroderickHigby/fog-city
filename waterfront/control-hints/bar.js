@@ -38,6 +38,10 @@ body.control-bar-on #control-hint{bottom:114px}
 body.control-bar-on:has(#bayfm-line:not([hidden])) #control-hint{bottom:268px}
 /* (the box of Dax's chase, race/story.js. On a touch screen it stands at the top right: style.css) */
 @media (pointer:fine){body.control-bar-on #race-chase{bottom:76px}}
+/* (while a passenger speaks the messages stand in one stack under those words, 28px from the bottom: style.css, #ride-stack. The stack goes up too, and the words stay where they are.
+   In a window up to 540px wide it stands far over the row anyway) */
+@media (pointer:fine) and (min-width:541px){body.control-bar-on #ride-stack:has(#sticky-take:not([hidden]),#lively-caption:not(:empty)){padding-bottom:76px}
+  body.control-bar-on #ride-stack:has(#sticky-take:not([hidden]),#lively-caption:not(:empty)) #hud-messages{min-height:44px}}
 `;
 
 export function createControlBar({ parent = globalThis.document?.body } = {}) {

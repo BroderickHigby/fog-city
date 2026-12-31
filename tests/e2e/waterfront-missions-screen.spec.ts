@@ -472,3 +472,35 @@ test("on a computer the box of Dax's chase, the row of controls, a message, the 
   expect(await page.evaluate(() => (window as any).__out), "the button of the box answers in each window").toBe(WINDOWS.filter(([w]) => w >= 900).length);
   expect(errors).toEqual([]);
 });
+
+// (while a passenger speaks the messages stand in a stack of their own near the bottom: since the row of controls came, on 2026-12-30, that stack lay under it, seen by a robot at the end of a boarding, issue 488)
+test("on a computer, while a passenger speaks, a message and the radio's line stand over the row of controls and the passenger's words over both", async ({ page }) => {
+  const errors = await open(page);
+  await page.evaluate(async () => {
+    const { createControlBar } = await import("/waterfront/control-hints/bar.js" as string);
+    (window as any).__bar = createControlBar({ parent: document.getElementById("ride-stack")!.parentElement });
+  });
+  // (in a window narrower than 760 the row itself breaks into three lines and stands taller than the place that every message leaves for it, also without a passenger)
+  for (const [width, height] of WINDOWS.filter(([w]) => w >= 760)) {
+    await page.setViewportSize({ width, height });
+    const wrong = await page.evaluate(() => {
+      const wrong: string[] = [], $ = (id: string) => document.getElementById(id)!, all = ["#lively-caption", "#bayfm-line", "#notice", "#control-bar", "#map", "#meter"];
+      $("lively-caption").innerHTML = "<b>Tourist</b><span>\u201cFirst time in San Francisco! The scenic way, please. Slowly.\u201d</span>";
+      for (const device of ["pad", "keys"]) for (const now of [0, 1, 2, 3]) {
+        const line = Boolean(now & 1), radio = Boolean(now & 2), at = `${device}${line ? ", a message" : ""}${radio ? ", the radio" : ""}`;
+        (window as any).__bar.update({ show: true, driving: true, canGun: true, canDrift: true, boost: true }, device);
+        $("notice").hidden = !line; $("notice").textContent = line ? "Passenger boarding \u00b7 stay stopped" : "";
+        $("bayfm-line").hidden = !radio; $("bayfm-line").textContent = radio ? "Bay FM traffic. A hot pink Spider wants a race. Honk if you dare." : "";
+        const boxes = all.map((q) => ({ q, node: document.querySelector(q)! })).filter(({ node }) => node?.checkVisibility()).map(({ q, node }) => ({ q, b: node.getBoundingClientRect() }));
+        if (boxes.length !== 4 + Number(line) + Number(radio)) wrong.push(`${at}: there are ${boxes.map((k) => k.q).join(" ")}`);
+        boxes.forEach(({ q, b }, i) => {
+          for (const { q: other, b: c } of boxes.slice(i + 1)) if (b.left < c.right - 1 && c.left < b.right - 1 && b.top < c.bottom - 1 && c.top < b.bottom - 1) wrong.push(`${at}: ${other} on ${q}`);
+          if (b.left < 0 || b.right > innerWidth || b.top < 0 || b.bottom > innerHeight) wrong.push(`${at}: ${q} at ${[b.left, b.top, b.right, b.bottom].map(Math.round).join(" ")}`);
+        });
+      }
+      return wrong;
+    });
+    expect(wrong, `${width} x ${height}`).toEqual([]);
+  }
+  expect(errors).toEqual([]);
+});
