@@ -51,10 +51,13 @@ test('a walker the cab nudged aside, now waiting for it to pass, is not one it w
   w.fall={kind:'aside',phase:'aside',t:0}; service.step(cab,[],0);
   assert.ok(service.crossing.includes(w),'stepping aside off the paint, the cab still waits');
   w.fall.phase='wait'; service.step(cab,[],1);
-  assert.ok(!service.crossing.includes(w),'standing aside waiting for the cab: the cab may go');
-  w.fall.phase='back'; service.step(cab,[],2);
+  assert.ok(!service.crossing.includes(w),'standing aside waiting for the cab: she is not one walking across');
+  assert.equal(pedestrianSpeedLimit(cab,service.crossing.filter(p=>Math.hypot(p.x-w.x,p.z-w.z)<.5),10),10,'and nothing on the crossing list holds the cab she waits for');
+  const past=spawnCab(world,route,site.s+60); service.step(past,[],2);
+  assert.ok(service.crossing.some(p=>p!==w&&p.heading===undefined&&Math.hypot(p.x-w.x,p.z-w.z)<1e-9),'out of that car\'s way she is still a place other traffic stops for');
+  w.fall.phase='back'; service.step(cab,[],3);
   assert.ok(service.crossing.includes(w),'stepping back onto the paint, the cab waits again');
-  w.fall={kind:'hit',phase:'lie',t:1}; service.step(cab,[],3);
+  w.fall={kind:'hit',phase:'lie',t:1}; service.step(cab,[],4);
   assert.ok(service.crossing.includes(w),'nobody drives on over a person lying on the crossing');
 });
 

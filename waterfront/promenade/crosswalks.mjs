@@ -124,8 +124,14 @@ export function createCrosswalks({world,route,curbs,markings,intersections,roads
     for(const w of people){
       const from=w.path[w.direction],to=w.path[1-w.direction];
       if(Math.abs(car.x-from.lip.x)>250||Math.abs(car.z-from.lip.z)>250)continue;
-      // (tumble.mjs. Not one stood aside waiting for the car to pass: she waits for it and it would wait for her, for ever)
-      if(w.fall){if(w.phase==='crossing'&&w.fall.phase!=='wait')crossing.push(w);continue;}
+      // (tumble.mjs. One stood aside waiting for the car to pass is only a place where she stands, for other traffic; and not
+      // even that where she stands in this car's way: she waits for it and it would wait for her, for ever)
+      if(w.fall){
+        if(w.phase!=='crossing')continue;
+        if(w.fall.phase!=='wait')crossing.push(w);
+        else{const spot={x:w.x,z:w.z};if(pedestrianSpeedLimit(car,[spot],Infinity)===Infinity)crossing.push(spot);}
+        continue;
+      }
       switch(w.phase){
         case 'approach':
           if(move(w,from.lip,w.pace)){w.phase='wait';w.v=0;w.timer=.8+(w.id%9)*.12;}
