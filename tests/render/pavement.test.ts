@@ -111,4 +111,50 @@ describe("pavement exclusion", () => {
     expect(empty.contains(0, 0)).toBe(false);
     expect(empty.intersectsTriangle([-20, -20], [20, -20], [0, 20])).toBe(false);
   });
+
+  it("answers as a test of every shape does, inside, on the edges and just outside", () => {
+    let seed = 5;
+    const roll = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const mask = createPavementMask(null), shapes: Point[][] = [];
+    for (let i = 0; i < 60; i++) {
+      // (stars with 3 to 9 corners: many of them hollow, some across the borders of the index)
+      const [cx, cz] = [roll() * 400 - 200, roll() * 400 - 200], corners = 3 + Math.floor(roll() * 7);
+      const shape = Array.from({ length: corners }, (_, k): Point => {
+        const turn = (k / corners) * Math.PI * 2, reach = 4 + roll() * 30;
+        return [cx + Math.sin(turn) * reach, cz + Math.cos(turn) * reach];
+      });
+      shapes.push(shape); mask.addPolygon(shape);
+    }
+    const inside = (x: number, z: number): boolean => shapes.some(shape => {
+      let odd = false;
+      for (let i = 0, j = shape.length - 1; i < shape.length; j = i++) {
+        const [ax, az] = shape[j]!, [bx, bz] = shape[i]!;
+        if ((az > z) !== (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax) odd = !odd;
+      }
+      return odd;
+    });
+    /** Does a side of a shape pass within `most` metres of the place? */
+    const nearSide = (x: number, z: number, most: number): boolean => shapes.some(shape => shape.some(([ax, az], i) => {
+      const [bx, bz] = shape[(i + 1) % shape.length]!, dx = bx - ax, dz = bz - az;
+      const along = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+      return Math.hypot(ax + dx * along - x, az + dz * along - z) < most;
+    }));
+    let yes = 0, no = 0;
+    for (let i = 0; i < 6000; i++) {
+      const x = roll() * 480 - 240, z = roll() * 480 - 240, answer = inside(x, z);
+      expect(mask.contains(x, z)).toBe(answer);
+      // A tiny triangle beside the place touches the same shapes, and none where none is near.
+      const tiny = mask.intersectsTriangle([x, z], [x + .01, z], [x, z + .01]);
+      if (answer) expect(tiny).toBe(true);
+      else if (!nearSide(x, z, .02)) { expect(tiny).toBe(false); no++; }
+      yes += Number(answer);
+    }
+    expect(yes).toBeGreaterThan(600);
+    expect(no).toBeGreaterThan(600);
+    for (const shape of shapes) shape.forEach(([ax, az], i) => {
+      const [bx, bz] = shape[(i + 1) % shape.length]!;
+      expect(mask.contains(ax, az)).toBe(true);
+      expect(mask.contains((ax + bx) / 2, (az + bz) / 2)).toBe(true);
+    });
+  });
 });

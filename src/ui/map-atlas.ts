@@ -1,6 +1,7 @@
 // SF geography only. Immutable source vertices are shared with the city, indexed once; a
 // neighborhood paint builds temporary vector paths, then the minimap caches the raster.
-import type { Heightfield } from "../sim/world.ts";
+import { housePlans, housesReach, type HousePlans } from "../sim/pack.ts";
+import type { BuildingCollider, Heightfield, TileCollider } from "../sim/world.ts";
 import { route } from "./navigation.ts";
 import type { MapEdge, MapGeography, MapNode, MapPoint, MapView } from "./types.ts";
 
@@ -26,15 +27,48 @@ function bounds(points:readonly (readonly number[])[]):MapBounds|null {
   for(const p of points){const x=p[0],z=p[1];if(typeof x!=="number"||typeof z!=="number"||!Number.isFinite(x+z))return null;x0=Math.min(x0,x);z0=Math.min(z0,z);x1=Math.max(x1,x);z1=Math.max(z1,z);}
   return[x0,z0,x1,z1];
 }
+/**
+ * The houses of one tile. Those of a tile whose houses are still packed (sim/pack.ts) get a shape for each query, and none is
+ * made for the map: a drive of half an hour draws nearly every house of the city once, and they would all stay. `made`: the
+ * shapes of a map that keeps them.
+ */
+interface Block { readonly reach:MapBounds; readonly plans:HousePlans|null; readonly houses:readonly MapPolygon[]; readonly made:(MapPolygon|null|undefined)[]|null }
+const shadeOf=(height:number):number=>height>45?2:height>15?1:0;
+function house(building:BuildingCollider):MapPolygon|null {
+  const b=building.footprint.length<3?null:bounds(building.footprint);
+  return b&&{kind:"building",rings:[building.footprint],bounds:b,shade:shadeOf(building.topY-building.baseY)};
+}
+/** A house that is still packed. Its corners are read when it is drawn, and stay when the map keeps its shapes. */
+class PackedShape implements MapPolygon {
+  readonly kind="building" as const;
+  readonly bounds:MapBounds;
+  readonly shade:number;
+  private readonly plans:HousePlans;
+  private readonly i:number;
+  private readonly keep:boolean;
+  private drawn:readonly Ring[]|null=null;
+  constructor(plans:HousePlans,i:number,keep:boolean){const b=plans.boxes,k=i*4;this.plans=plans;this.i=i;this.keep=keep;this.bounds=[b[k]!/100,b[k+1]!/100,b[k+2]!/100,b[k+3]!/100];this.shade=shadeOf(plans.height(i));}
+  get rings():readonly Ring[]{
+    if(this.drawn)return this.drawn;
+    const rings=[this.plans.outline(this.i)];if(this.keep)this.drawn=rings;return rings;
+  }
+}
+function packedHouse(plans:HousePlans,i:number,keep:boolean):MapPolygon|null {
+  const known=plans.known(i);return known?house(known):plans.corners(i)<3?null:new PackedShape(plans,i,keep);
+}
 const indexes=new WeakMap<object,MapAtlas>();
 const EMPTY_EDGES:readonly MapEdge[]=[];
 /** The index owns bounds/reference lists, never a second copy of SF footprints or road vertices. */
 export class MapAtlas {
   private readonly cells=new Map<number,MapFeature[]>();
   private readonly large:MapFeature[]=[];
+  private readonly blocks:Block[]=[];
+  private readonly keep:boolean;
   hasGround=false;
   features=0;
-  constructor(geography:MapGeography|undefined,nodes:readonly MapNode[]=[],edges:readonly MapEdge[]=[]){
+  /** `keep`: the shapes of packed houses stay, for a map that is drawn at the same place again and again. Let the atlas go with it. */
+  constructor(geography:MapGeography|undefined,nodes:readonly MapNode[]=[],edges:readonly MapEdge[]=[],keep=false){
+    this.keep=keep;
     for(const _ of this.fill(geography,nodes,edges));
   }
   /** The same atlas with a pause every few tiles, for a page that indexes the whole city while the game runs. */
@@ -42,12 +76,15 @@ export class MapAtlas {
     const atlas=new MapAtlas(undefined);yield* atlas.fill(geography,[],[]);return atlas;
   }
   private *fill(geography:MapGeography|undefined,nodes:readonly MapNode[],edges:readonly MapEdge[]):Generator<void,void,void> {
-    let count=0,ground=false,n=0;
+    let count=0,homes=0,ground=false,n=0; // (`add` counts for itself: a value that is set here after a wait can stay old in it, in Safari's engine)
     const add=(feature:MapFeature):void=>{count++;const b=feature.bounds,x0=Math.floor(b[0]/CELL),z0=Math.floor(b[1]/CELL),x1=Math.floor(b[2]/CELL),z1=Math.floor(b[3]/CELL);if((x1-x0+1)*(z1-z0+1)>MAX_CELLS){this.large.push(feature);return;}for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){const key=cellKey(x,z),list=this.cells.get(key);if(list)list.push(feature);else this.cells.set(key,[feature]);}};
     const seen=new Set<string>();
     for(const tile of geography?.tiles??[]){
       const field=tile.ground;if(field&&field.nx>1&&field.nz>1){ground=true;add({kind:"ground",field,bounds:[field.x0,field.z0,field.x0+(field.nx-1)*field.cellSizeM,field.z0+(field.nz-1)*field.cellSizeM]});}
-      for(const building of tile.buildings){if(seen.has(building.id))continue;seen.add(building.id);const b=bounds(building.footprint);if(!b||building.footprint.length<3)continue;add({kind:"building",rings:[building.footprint],bounds:b,shade:building.topY-building.baseY>45?2:building.topY-building.baseY>15?1:0});}
+      const plans=housePlans(tile),houses:MapPolygon[]=[];
+      if(!plans)for(const building of tile.buildings){if(seen.has(building.id))continue;seen.add(building.id);const shape=house(building);if(shape)houses.push(shape);}
+      const many=plans?plans.count:houses.length;homes+=many;
+      const reach=many?housesReach(tile):null;if(reach)this.blocks.push({reach,plans,houses,made:plans&&this.keep?new Array(many).fill(undefined):null});
       if(++n%STEP_TILES===0)yield;
     }
     yield;
@@ -58,16 +95,31 @@ export class MapAtlas {
     for(const district of Array.isArray(districts)?districts:[]){if(!PARK_NAMES.has(district.name??"")||!Array.isArray(district.polygons))continue;for(const rings of district.polygons){const b=rings[0]&&bounds(rings[0]);if(b&&rings[0]!.length>=3)add({kind:"park",rings,bounds:b,shade:0});}}
     for(const ring of geography?.inlandWater??[]){const b=bounds(ring);if(b&&ring.length>=3)add({kind:"water",rings:[ring],bounds:b,shade:0});}
     for(const shore of geography?.boundary?.shore??[]){const b=bounds(shore.points);if(b)add({kind:"shore",points:shore.points as Ring,bounds:b});}
-    this.hasGround=ground;this.features=count;
+    this.hasGround=ground;this.features=count+homes;
   }
-  query(box:MapBounds):readonly MapFeature[]{
+  /** The shapes that touch the box. `houses`: false for a caller that draws none of them, so that none is made for it. */
+  query(box:MapBounds,houses=true):readonly MapFeature[]{
     const seen=new Set<MapFeature>(),out:MapFeature[]=[];
     const take=(f:MapFeature):void=>{if(!seen.has(f)&&overlap(f.bounds,box)){seen.add(f);out.push(f);}};
     const x0=Math.floor(box[0]/CELL),x1=Math.floor(box[2]/CELL),z0=Math.floor(box[1]/CELL),z1=Math.floor(box[3]/CELL);
     // Full phone zooms are bounded by the loaded index; malformed ranges never allocate cells.
-    if((x1-x0+1)*(z1-z0+1)>4096){for(const list of this.cells.values())for(const f of list)take(f);}
+    const wide=(x1-x0+1)*(z1-z0+1)>4096;
+    if(wide){for(const list of this.cells.values())for(const f of list)take(f);}
     else for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++)for(const f of this.cells.get(cellKey(x,z))??[])take(f);
-    for(const f of this.large)take(f);return out;
+    for(const f of this.large)take(f);
+    if(!houses)return out;
+    // (cell by cell too, then in the order of the tiles)
+    const rows:MapPolygon[][]=[];
+    for(const {reach,plans,houses,made} of this.blocks)if(overlap(reach,box))for(let i=0,k=0,boxes=plans?.boxes,many=plans?plans.count:houses.length;i<many;i++,k+=4){
+      if(boxes&&!(boxes[k]!/100<=box[2]&&boxes[k+2]!/100>=box[0]&&boxes[k+1]!/100<=box[3]&&boxes[k+3]!/100>=box[1]))continue;
+      let f=plans?made?.[i]:houses[i]!;
+      if(f===undefined){f=packedHouse(plans!,i,this.keep);if(made)made[i]=f;}
+      if(!f||!overlap(f.bounds,box))continue;
+      if(wide)out.push(f);
+      else(rows[(Math.max(x0,Math.floor(f.bounds[0]/CELL))-x0)*(z1-z0+1)+Math.max(z0,Math.floor(f.bounds[1]/CELL))-z0]??=[]).push(f);
+    }
+    for(const row of rows)if(row)out.push(...row);
+    return out;
   }
 }
 export function atlasFor(map:MapView|undefined):MapAtlas {

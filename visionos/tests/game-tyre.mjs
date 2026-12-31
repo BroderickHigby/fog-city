@@ -64,7 +64,7 @@ export async function gameTyre(loaded, { stream }) {
     const { createHarborGrade } = await import('../../waterfront/harbor-grade/index.js');
     const { createSouthWaterfront } = await import('../../waterfront/south-waterfront/index.js');
     const { createChinaBasin } = await import('../../waterfront/sights/china-basin.js');
-    const { createPier39 } = await import('../../waterfront/pier39/site.js');
+    const { platformTop } = await import('../../waterfront/pier39/site.js');
     const { createWestBluff } = await import('../../waterfront/marine-drive/west-bluff.js');
     const { islandContact } = await import('../../waterfront/streetcar/index.js');
     const scene = new T.Scene();
@@ -72,8 +72,8 @@ export async function gameTyre(loaded, { stream }) {
       harborGrade: createHarborGrade(scene, { world, roads, routeCurbs, shadows: true, streamed: true }),
       southWaterfront: createSouthWaterfront(scene, { world, ground, roads, waterY: 0, quality: 'high', shadows: true, benchModels: true }),
       chinaBasin: createChinaBasin(scene, ground, 0),
-      // (its ground cover only dresses the beds)
-      pier39: createPier39(scene, world, ground, null),
+      // (main.js: `const streetcarPlatform = platformTop(ground);`, Pier 39's streetcar stop: the plaza itself comes with the wharf)
+      pier39: { platformHeight: platformTop(ground) },
       westBluff: createWestBluff(scene, ground),
       streetcars: { contact: (x, z) => islandContact(alignment, x, z) },
     };
@@ -120,7 +120,7 @@ export async function gameTyre(loaded, { stream }) {
   // (main.js deckAt and levelAt: the decks over the water, and where the cab's nose meets it)
   function deckAt(x,z) {
     return northPierHeight(x,z) ?? pierFloor(x,z) ?? westBluff.deckAt(x,z) ?? southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z)
-      ?? pier39.platformHeight(x,z) ?? wharfHeight(x,z) ?? harborGrade.model.deckAt(x,z) ?? fourthDeckHeight(x,z);
+      ?? pier39.platformHeight(x,z) ?? wharfHeight(x,z) ?? harborGrade.model.deckAt(x,z) ?? fourthDeckHeight(x,z); // (main.js: streetcarPlatform, the same platformTop)
   }
   const levelAt=(x,z)=>waterLevel(world,x,z,deckAt);
   const decks = {

@@ -1,10 +1,12 @@
 import { garageEntry } from './progress/entry.js';
 import { startAnalytics } from './analytics.mjs';
 import { DEFAULT_START, WATERFRONT_STARTS } from './menu-starts/pick.mjs';
+import { isAsked } from './menu-starts/asked.mjs';
 import { startPick } from './menu-starts/index.js';
 import { FERRY_START, OPENING_STARTS } from './sticky/opening-starts.mjs';
 import { onTouch, padPlugged } from './key-names.mjs';
 import { inApp } from './online-safety/accounts.mjs';
+import { PLAIN_WORDS, guideSections } from './controls/bindings.mjs';
 // The neighborhood selector uses the same mapped starting streets as dispatch.
 export function bindStartMenu({ cityStarts, params, sights }) {
   const area = document.querySelector('#intro-location');
@@ -47,7 +49,7 @@ export function bindStartMenu({ cityStarts, params, sights }) {
   return {
     ready: false,
     enter,
-    status(message) { status.textContent = message; },
+    status(message) { if (isAsked()) status.textContent = message; },
     firstFrame(start) {
       this.ready = true;
       // (the loading picture watches for this class: it fades into the game, menu-starts/loading-photo.mjs)
@@ -90,43 +92,12 @@ export function fillControlGuide(container, raceTune, guns = false, pad = padPlu
   const layout = [raceTune, guns, onTouch(), pad].join('-');
   if (container.dataset.layout === layout) return;
   container.dataset.layout = layout;
-  const sections = {
-    Driving: [
-      ['Accelerate','W / ↑'], ['Steer left','A / ←'], ['Steer right','D / →'],
-      ['Brake, then reverse',raceTune ? 'S / ↓' : 'Hold S / ↓'], ['Boost','Shift'],
-      ['Drift','Space + steer'], ['Sound horn','H'], ['Return to route','R'],
-    ],
-    'Fares & races': [
-      ['Start a race','T'], ['Find a fare, or let the rider out','E'], ['Fire a rocket in a race','X'], ['Challenge Dax','H twice when Dax calls'], ['Career, gigs and relics','I'],
-    ],
-    'On foot': [
-      ['Get out','F / tap S'], ['Walk','W A S D / arrows'], ['Run','Shift'],
-      ['Jump or vault','Space / J'], ['Grab or release','G'], ['Get in a car','F'],
-      ['Drive a nearby car','E'],
-    ],
-    Guns: guns && [
-      ['Pull a gun','1 / 2 / 3'], ['Aim','Mouse'], ['Shoot','Click / X'], ['Change the shot','Z / wheel'], ['Reload','R'], ['Put it away','Same number'],
-    ],
-    'Camera & sound': [
-      ['Look around','Drag'], ['Look back','Hold Q'], ['Change camera','C'],
-      ['City map','M / L'], ['Bay FM','B'], ['Weather','V'], ['Sound','0'], ['Menu','Esc'],
-    ],
-    Controller: [
-      ['Steer','Left stick'], ['Gas','RT'], ['Brake, then reverse','LT'], ['Boost',raceTune ? 'A / LB' : 'A'],
-      ['Drift','B + steer'], ['Get out, or in','Y'], ['Find a fare','X'], ['Sound horn','R3'],
-      ['Return to route','D-pad ↑'], ['Start a race','View'], ['Next chapter','D-pad ↓'], ['Fire a rocket in a race','Y'], ['Jump on foot','A'], ['Run on foot','R3'],
-      ['Look around','Right stick'], ['Look back','Hold L3'],
-      ...(guns ? [['Pull or change a gun','D-pad ← / →'], ['Put it away','D-pad ↓'], ['Aim','RT half way'], ['Shoot','RT on foot / LB in the car'], ['Change the shot','D-pad ↑ with the ray gun'], ['Reload','X with a gun out']] : []),
-    ],
-    'Controller menu': [
-      ['Open menu','Start'], ['Move focus','D-pad'], ['Choose','A'], ['Close','B'],
-    ],
-  };
+  // (every row comes from one list, controls/bindings.mjs, which CONTROLS.md and the hints read too: issue 760)
+  const sections = guideSections({ raceTune, guns, pad, touch: onTouch() });
   const guide = document.createDocumentFragment();
   // (words that are not keys: "H twice when Dax calls" is one key, the honks only count while Dax's call is open, race/state.mjs)
-  const modifiers = new Set(['/', '+', 'Hold', 'tap', 'twice', 'steer', 'arrows', 'when', 'Dax', 'calls', 'on', 'foot', 'in', 'the', 'car', 'Same', 'number', 'half', 'way', 'with', 'a', 'gun', 'out', 'ray']);
-  for (const [title, bindings] of Object.entries(sections)) {
-    if (!bindings || (title.startsWith('Controller') ? !pad : onTouch())) continue;
+  const modifiers = PLAIN_WORDS;
+  for (const [title, bindings] of sections) {
     const section = document.createElement('section');
     const heading = document.createElement('h3');
     heading.textContent = title;

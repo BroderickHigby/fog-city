@@ -35,38 +35,38 @@
   ]
  },
  "layout": {
-  "hash": "f376711ca2e113ae6d37f5a9a844744095fe753fe940c451ce81c6dedf308c1f",
+  "hash": "a8705702ac769069a068d180fccbba258ee04c4d94d761e1492c7372b9a375a9",
   "atlas": {
    "width": 2048,
    "height": 7216
   },
-  "places": 30041,
-  "green": 65454,
+  "places": 30023,
+  "green": 65440,
   "vertices": 163337,
   "parked": 51449,
-  "cells": 73817
+  "cells": 73799
  },
  "pictures": {
   "colour": {
    "file": "ground-cover-colour.jpg",
-   "sha256": "b2d264cf627a0aae3918ecdd42f5e9ab0eb8145b02265409cfdb9311134d2b1d",
+   "sha256": "da5776b355fb5203b102e6d0152c6dc0cef547c1b1ecd15438b4e41ff91e50d8",
    "width": 2048,
    "height": 7216,
    "quality": 0.92
   },
   "amount": {
    "file": "ground-cover-amount.png",
-   "sha256": "4d2be4eecc0c2a67e11cf2b586ce361b6acd50c63ad44a852d70de0b0d11e567",
+   "sha256": "bc4158dbed950aca16df13034fd9d69a055932200d396d145143506214135065",
    "width": 1024,
    "height": 3608,
    "scale": 2
   }
  },
  "bareTexels": 97983,
- "coveredShare": 0.827,
+ "coveredShare": 0.826,
  "errors": [],
  "inputs": {
-  "waterfront/city/ground-cover.js": "573e71e15e0e23ba9d2b49c065dc37be87ff566c2ed8addda2629173ff5c8372",
+  "waterfront/city/ground-cover.js": "2a70055169af8937f969b28e8b191b538efc6f3669bb473ab6a87308e45d99b6",
   "waterfront/city/point-lobos.mjs": "a36420fd29207f01e02e5c7089548cf871221bc0e24e093889f09e4bf7f8333e",
   "waterfront/golden-gate-set/ground.js": "35b7e42b20b50f7a268e4799e56c264fa6b18e785ae275ce84264c3aefebe001",
   "waterfront/city/surface.js": "bfa36ff794e775ea12d4bd3bb874b0b20b933b34d778e8232d0ae05cb44dd6fc",
@@ -85,7 +85,7 @@
   "public/textures/surfaces/concrete_orm.webp": "8138efb32fd8f46032a850e687eeb91fd853c5021a5d8190a58c777123a163ea",
   "visionos/tools/ground-cover.mjs": "48a4c3a0bba3912a8a7c64a773a26eaeb9f12576bf9a8c0be55b12feafdba778",
   "visionos/tools/capture-ground-cover.mjs": "29c149f9561f8c7a630018a664aba77cba06053d6a30c0975b9db9e5382e3d0e",
-  "layout": "f376711ca2e113ae6d37f5a9a844744095fe753fe940c451ce81c6dedf308c1f",
+  "layout": "a8705702ac769069a068d180fccbba258ee04c4d94d761e1492c7372b9a375a9",
   "weather": "clear"
  }
 }

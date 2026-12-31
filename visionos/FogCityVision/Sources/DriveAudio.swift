@@ -286,9 +286,10 @@ final class DriveAudio {
 
     /// Bay FM as the app has it, for the game's radio host: the choices, and the music's player (is
     /// it playing, its place in the song and the song's length, as radio-host.mjs reads its player).
-    func radio(voice: Bool, music on: Bool, host: String) -> BayFm.Radio {
+    func radio(voice: Bool, voices: Bool = true, music on: Bool, host: String) -> BayFm.Radio {
         var radio = BayFm.Radio()
         radio.voice = voice
+        radio.voices = voices
         radio.music = on
         radio.host = host
         if started, musicOn, !radioPaused, music.isPlaying, let now = music.lastRenderTime, let played = music.playerTime(forNodeTime: now), played.sampleRate > 0 {

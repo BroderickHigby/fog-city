@@ -83,3 +83,30 @@ export function cardPress(e, { count, at, takes }) {
  * 2026-12-14: the down arrow stayed on "Save name").
  */
 export const PAUSE_NAME_PASS = Object.freeze(['Escape', 'ArrowUp', 'ArrowDown']);
+
+/** The pause menu's time-and-weather row: the short name of each of the game's weather choices (index.js attachPauseTidy). */
+export const PAUSE_TIMES = Object.freeze([['morning', 'Morning'], ['clear', 'Day'], ['golden', 'Golden'], ['dusk', 'Dusk'], ['blue-hour', 'Blue hour'], ['night', 'Night'], ['fog', 'Fog']]);
+/**
+ * The time-and-weather row's buttons from the Weather picker's choices ([[id, label]], in the picker's order): the short
+ * name of PAUSE_TIMES where there is one, the picker's own name for any other. Every choice the picker has gets a button.
+ */
+export function skyChoices(choices) {
+  const short = new Map(PAUSE_TIMES);
+  return choices.map(([id, label]) => [id, short.get(id) ?? label]);
+}
+/**
+ * The start menu's keys in a field: up and down leave a line of text and a checkbox for the next choice; every other key, and a field in
+ * which the arrows count or slide, keeps its own.
+ */
+export const staysInField = (key, type) => type !== 'checkbox' && !(type === 'text' && (key === 'ArrowUp' || key === 'ArrowDown'));
+/**
+ * A press that belongs to a word still being put together: an accent, a language typed with more keys than letters. (Safari sends the
+ * Enter that ends the word with isComposing already false. Its keyCode, 229, says what it is.)
+ */
+export const composing = (e) => Boolean(e.isComposing) || e.keyCode === 229;
+/**
+ * A key that a box inside the start menu hands on to the menu: up, down and Escape, and left and right on a list of choices. None
+ * while a word is still being put together (an accent, a language typed with more keys than letters): those are the box's own.
+ */
+export const menuKey = (e) => !composing(e) && (PAUSE_NAME_PASS.includes(e.key)
+  || e.target?.tagName === 'SELECT' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight'));

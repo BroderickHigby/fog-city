@@ -136,6 +136,8 @@ struct SettingsForm: View {
             HStack(spacing: 24) {
                 Toggle("Bay FM music", isOn: $model.bayFmOn)
                 Toggle("City guide voice", isOn: $model.bayFmVoice)
+                // (the game's switch and its label: voices/switch.mjs voicesLabel)
+                Toggle(model.voices ? "Voices on" : "Voices off", isOn: $model.voices)
             }
         }
         .onChange(of: model.controlMode) { _, _ in model.savePreferences() }
@@ -144,6 +146,7 @@ struct SettingsForm: View {
         .onChange(of: model.comfort) { _, _ in model.savePreferences() }
         .onChange(of: model.bayFmOn) { _, _ in model.savePreferences() }
         .onChange(of: model.bayFmVoice) { _, _ in model.savePreferences() }
+        .onChange(of: model.voices) { _, _ in model.savePreferences() }
     }
 
     private var controlsHelp: String {

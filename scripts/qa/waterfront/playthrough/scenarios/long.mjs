@@ -16,7 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { HAND } from '../bot-core.mjs';
-import { StepFailed } from '../session.mjs';
+import { START_RACE, StepFailed } from '../session.mjs';
 import { answerCard, driveFare } from './fares.mjs';
 
 const PAGE = new URL('../long.page.js', import.meta.url);
@@ -348,7 +348,7 @@ export const scenarios = [
       const END = 3600 * SCALE;
       await phase('opening race', async () => {
         await s.step('Press "Start race"', async () => {
-          await s.click('#sticky-intro-race');
+          await s.click(START_RACE);
           await s.until('the race to leave the menu', (v) => v.mode === 'driver' && v.race.phase !== 'idle', { sim: 20, wall: 90 });
           await s.goal({ kind: 'race', launch: true });
           await s.until('the green light', (v) => v.race.phase === 'racing', { sim: 90, wall: 300 });

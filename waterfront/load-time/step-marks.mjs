@@ -10,7 +10,7 @@ import path from 'node:path';
 /** The functions whose statements are measured: [file, function]. */
 export const STEPS = [
   ['main.js', 'start'], ['city.js', 'createCity'], ['world.mjs', 'prepareWorldSteps'],
-  ['south-waterfront/index.js', 'createSouthWaterfront'], ['playground/index.js', 'attachPlayground'], ['promenade/index.js', 'createPromenade'],
+  ['south-waterfront/index.js', 'southWaterfrontSteps'], ['playground/index.js', 'attachPlayground'], ['promenade/index.js', 'createPromenade'],
 ];
 
 /** The functions of a frame: [file, function], or [file, 'function.method'] for a method of what the function gives back. */

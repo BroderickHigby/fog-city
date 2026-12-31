@@ -7,6 +7,7 @@
 // and kerb shading inside the box; paint sits PAINT_LIFT_M above the ground with a stronger
 // polygon offset.
 
+import { JunctionRow } from "./junction-rows.ts";
 import { MeshBuilder, srgb, type MeshData, type RGB } from "./tile-geometry.ts";
 import type { GroundFn } from "./types.ts";
 
@@ -64,15 +65,26 @@ export interface MarkingJunction {
   surfaceLifts?: { asphalt: number; paint: number };
 }
 
+/** A record of street-markings.json `junctions` that decodeJunction can read. */
+export interface RawJunction { readonly id: string; readonly x: number; readonly z: number; readonly k?: unknown; readonly ring: readonly number[]; readonly legs: readonly unknown[]; readonly surfaceLifts?: { asphalt?: unknown; paint?: unknown } }
+
+/** Can this record be decoded? */
+export function isJunction(r: unknown): r is RawJunction {
+  if (r instanceof JunctionRow) return true;
+  const o = r as Partial<Record<keyof RawJunction, unknown>> | null | undefined;
+  return Boolean(o) && typeof o!.id === "string" && typeof o!.x === "number" && typeof o!.z === "number" && Array.isArray(o!.ring) && Array.isArray(o!.legs);
+}
+
 type RawLeg = [string, number, number, number, number, number, number, CrosswalkCode, number, number, number, number, number, number[]?];
 
 /** Decode one record of street-markings.json `junctions`; null when it is malformed. */
+export function decodeJunction(r: RawJunction): MarkingJunction;
+export function decodeJunction(r: unknown): MarkingJunction | null;
 export function decodeJunction(r: unknown): MarkingJunction | null {
-  const o = r as { id?: unknown; x?: unknown; z?: unknown; k?: unknown; ring?: unknown; surfaceLifts?: {asphalt?: unknown; paint?: unknown}; legs?: unknown };
-  if (!o || typeof o.id !== "string" || typeof o.x !== "number" || typeof o.z !== "number") return null;
-  if (!Array.isArray(o.ring) || !Array.isArray(o.legs)) return null;
-  const x = o.x, z = o.z;
-  const ring = (o.ring as number[]).map((v, i) => v + (i % 2 === 0 ? x : z));
+  if (r instanceof JunctionRow) return r.decoded();
+  if (!isJunction(r)) return null;
+  const o = r, x = o.x, z = o.z;
+  const ring = o.ring.map((v, i) => v + (i % 2 === 0 ? x : z));
   const legs = (o.legs as RawLeg[]).filter((l) => Array.isArray(l) && l.length >= 13).map((l) => ({
     edge: l[0], ux: l[1], uz: l[2], ox: l[3], oz: l[4], half: l[5], mouth: l[6], style: l[7], from: l[8], to: l[9], stopAt: l[10], stopV0: l[11], stopV1: l[12],
     ...(Array.isArray(l[13]) && l[13].length && l[13].every(Number.isFinite) ? {barCentres: l[13]} : {}),

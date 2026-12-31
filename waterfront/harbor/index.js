@@ -18,7 +18,8 @@
 // bob, roll, pitch and yaw in the vertex shader (motion.mjs); the CPU only re-sorts boats between
 // the near and far meshes when the car has moved REBUCKET_M metres.
 import * as T from 'three';
-import { planHarbor, HULL_COLORS, CANVAS_COLORS } from './plan.mjs';
+import { planHarborSteps, HULL_COLORS, CANVAS_COLORS } from './plan.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
 import { createBoatGeometries, createDockGeometry, createPileGeometry, REF, triangles } from './models.js';
 import { MOTION_GLSL, PERIOD, sizeFactor, swellPhase, waveFactor } from './motion.mjs';
 import { PRESETS } from '../art/presets.js';
@@ -107,11 +108,14 @@ function pedestalsFor(decks) {
  * Build the harbors into `scene`. Returns { group, plan, update(car, seconds), setWeather(id),
  * info(), dispose() }.
  */
-export function createHarbor(scene, { world = null, ground = null, roads = null, waterY = 0, shadows = true, quality = 'high', surveyedFuelDock = false, craft = null } = {}) {
+export const createHarbor = (scene, options) => runSteps(harborSteps(scene, options));
+/** The same in steps (air-perf/steps.mjs). */
+export function* harborSteps(scene, { world = null, ground = null, roads = null, waterY = 0, shadows = true, quality = 'high', surveyedFuelDock = false, craft = null } = {}) {
   if (!scene || typeof scene.add !== 'function') throw TypeError('createHarbor needs a scene');
   const started = performance.now();
-  const plan = planHarbor({ world, ground, roads, waterY, surveyedFuelDock });
-  const planMs = performance.now() - started;
+  const plan = yield* planHarborSteps({ world, ground, roads, waterY, surveyedFuelDock });
+  const planMs = performance.now() - started; // (with the pauses between its steps)
+  yield;
   const budget = quality === 'low' ? LOW : BUDGET;
   const castShadows = shadows && quality !== 'low';
 
@@ -123,6 +127,7 @@ export function createHarbor(scene, { world = null, ground = null, roads = null,
   const uniforms = { uHarborTime: { value: 0 }, uHarborWave: { value: waveFactor(PRESETS.dusk.water.waves) } };
   const material = boatMaterial(uniforms, false), depthMaterial = boatMaterial(uniforms, true);
   const geometries = createBoatGeometries();
+  yield;
   const boats = plan.boats;
   const byKind = { sail: boats.filter((b) => b.kind === 'sail'), motor: boats.filter((b) => b.kind === 'motor') };
   const meshes = {};
@@ -163,6 +168,7 @@ export function createHarbor(scene, { world = null, ground = null, roads = null,
     };
   });
 
+  yield;
   // Docks, per harbor, and piles.
   // The floats carry the marine concrete set as detail on their old colours; joints cross each walkway.
   const dockMaterial = useDeckMaps(new T.MeshStandardMaterial({ name: 'harbor-dock', vertexColors: true, roughness: 0.86, metalness: 0, side: T.DoubleSide }), 'concrete');
@@ -177,6 +183,7 @@ export function createHarbor(scene, { world = null, ground = null, roads = null,
     mesh.receiveShadow = true;
     group.add(mesh);
     docks.push(mesh);
+    yield;
   }
   const pileGeometry = createPileGeometry();
   const pileMaterial = new T.MeshStandardMaterial({ name: 'harbor-pile', vertexColors: true, roughness: 0.8, metalness: 0 });

@@ -3,9 +3,11 @@
 // https://sfport.com/files/2022-12/EmbarcaderoRegisterNominationSec7.pdf pp. 89–90.
 import * as T from 'three';
 import {meshGroundHeight} from '../../src/sim/world.ts';
+import {housesIn} from '../../src/sim/pack.ts';
 import {Builder,rgb,ringArea,triangulate} from '../marina-landmarks/geometry.js';
-import {sourceIds,outlines,deck,museumSill,doorHead,recessWidth,recessDepth,frontFrame,dPoint,dCoordinates,dLookout} from './sheds-site.mjs';
+import {SHED_SOURCES,sourceIds,outlines,deck,museumSill,doorHead,recessWidth,recessDepth,frontFrame,dPoint,dCoordinates,dLookout} from './sheds-site.mjs';
 import atlas from './sheds-atlas.json' with {type:'json'};
+import {runSteps} from '../air-perf/steps.mjs';
 
 const materialURL=new URL('./sheds-materials.webp',import.meta.url).href;
 const palette=Object.fromEntries(Object.entries({
@@ -347,9 +349,10 @@ function shedD(kit,near){
   }
 }
 
-export function addPier45Sheds(scene,world){
-  const ids=new Set(Object.values(sourceIds));
-  const sources=world.tiles.flatMap(tile=>tile.pier45ShedSources??tile.buildings.filter(b=>ids.has(b.id)));
+export const addPier45Sheds=(...given)=>runSteps(pier45ShedsSteps(...given));
+/** The same in steps (air-perf/steps.mjs): the wharf is built after the loading photo (wharf/index.js). */
+export function* pier45ShedsSteps(scene,world){
+  const sources=world.tiles.flatMap(tile=>tile.pier45ShedSources??housesIn(tile,SHED_SOURCES));
   const loaded=new Set(sources.map(b=>b.id)),group=new T.Group();
   group.name='Pier 45 transit sheds A, B and D';
   const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.93});
@@ -359,13 +362,16 @@ export function addPier45Sheds(scene,world){
     });
     mat.addEventListener('dispose',()=>texture.dispose());
   }
-  const levels=[true,false].map(near=>{
+  const levels=[];
+  for(const near of [true,false]){
     const kit=new ShedBuilder();
-    for(const name of ['A','B'])if(loaded.has(sourceIds[name]))monitorShed(kit,name,near,world);
+    for(const name of ['A','B'])if(loaded.has(sourceIds[name])){monitorShed(kit,name,near,world);yield;}
     if(loaded.has(sourceIds.D))shedD(kit,near);
+    yield;
     const mesh=kit.mesh(mat);mesh.visible=near;mesh.castShadow=near;
-    mesh.name=near?'Portals, industrial sash and museum entrance':'Pier 45 distant roof monitors and portals';group.add(mesh);return mesh;
-  });
+    mesh.name=near?'Portals, industrial sash and museum entrance':'Pier 45 distant roof monitors and portals';group.add(mesh);levels.push(mesh);
+    yield;
+  }
   scene.add(group);
   const centers=[[-1974,-1536],[-2138,-1600],[-2288,-1702],[-2353,-1754]];
   function update(eye){

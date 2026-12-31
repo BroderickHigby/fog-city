@@ -17,12 +17,13 @@ function hide(url, { bump = 1, wet = 0 } = {}) {
   map.wrapS = map.wrapT = T.RepeatWrapping; map.anisotropy = 4;
   const m = new T.MeshStandardMaterial({ vertexColors: true, normalMap: map, normalScale: new T.Vector2(bump, bump), roughness: 1, metalness: 0, name: 'wild hide' });
   m.onBeforeCompile = (s) => {
-    s.fragmentShader = s.fragmentShader
+    s.uniforms.uWet = { value: wet }; // (not a number in the text: all animals then share one program)
+    s.fragmentShader = ('uniform float uWet;\n' + s.fragmentShader)
       // (the packed colors are sRGB bytes: dark skin keeps its steps)
       .replace('#include <color_fragment>', 'diffuseColor.rgb *= pow(vColor.rgb, vec3(2.2));')
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vColor.a - ' + wet.toFixed(2) + ', .06, 1.);');
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vColor.a - uWet, .06, 1.);');
   };
-  m.customProgramCacheKey = () => 'wild-hide' + wet.toFixed(2);
+  m.customProgramCacheKey = () => 'wild-hide';
   hides.set(key, m);
   return m;
 }

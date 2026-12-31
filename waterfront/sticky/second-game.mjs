@@ -10,6 +10,13 @@ export const SECOND = Object.freeze({ id: 'getaway', name: 'Getaway' });
 /** This device's best time is kept for each opening race: the six are not the same length. */
 export const bestKey = (start) => 'fogcity.openingRun.v2:' + start;
 
+/**
+ * The race's result comes when its place has had the screen: has the player gone on by then, with a ride or another race? A ride that is
+ * over stays the game's last one (phase 'complete') and is none: with it, a second opening race showed no result and never came to the
+ * board.
+ */
+export const wentOn = (fare, racePhase) => (Boolean(fare) && fare.phase !== 'complete') || ['grid', 'countdown', 'racing'].includes(racePhase);
+
 /** Starts the getaway here and now. False (the player drives on, free) when the missions are not there or can't start. */
 export function playSecond(missions, retry = false) {
   try { return missions?.play?.(SECOND.id, retry ? { from: 'loop', retry: true } : { from: 'loop' }) === true; }

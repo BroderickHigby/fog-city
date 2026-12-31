@@ -38,7 +38,8 @@ test('the layer\'s colour and opacity make the game\'s darkening over a lawn of 
   }
   // (the ramp: texel i holds i, read at its middle; a site's grid about a texel, no finer than half a metre)
   assert.equal(rampU(0), 0.5 / RAMP); assert.equal(rampU(1), (RAMP - 0.5) / RAMP);
-  assert.equal(thatchCuts(0.75), 14); assert.equal(thatchCuts(0.625), 16); assert.equal(thatchCuts(0.3), 20); assert.equal(thatchCuts(10), 1);
+  // (cuts of the lawn's 2.5 m lattice since Dec 30, landscape/patch.mjs's parts: 10 m before)
+  assert.equal(thatchCuts(0.75), 4); assert.equal(thatchCuts(0.625), 4); assert.equal(thatchCuts(0.3), 5); assert.equal(thatchCuts(10), 1);
 });
 
 test('the scene\'s layer materials are each site\'s tint, see-through by the ramp, writing no depth', () => {
@@ -88,7 +89,7 @@ test('each site\'s grid is the turf the eye sees there, and the layer lies on th
     assert.ok(checked > 100, `${site.id}: ${checked} weights checked`);
     assert.ok(Math.abs(sv.grid.turf - seen * 9) < sv.grid.turf * 0.2 + 50, `${site.id}: the turf seen adds up`);
     // the lawn the city draws for this site (its triangles by 10 m cell), heights and normals blended at a point
-    const m = city.header.materials.findIndex((x) => x.name === `coastal-${site.id}`), cells = new Map();
+    const m = city.header.materials.findIndex((x) => x.name === `coastal-${site.id}`), cells = new Map(), inParts = new Set();
     for (const node of city.header.nodes) for (const p of node.parts) {
       if (p.material !== m) continue;
       const part = city.part(p);
@@ -96,6 +97,7 @@ test('each site\'s grid is the turf the eye sees there, and the layer lies on th
         const c = [0, 1, 2].map((q) => part.indices[t + q]), xs = c.map((v) => part.positions[v * 3]), zs = c.map((v) => part.positions[v * 3 + 2]);
         const key = Math.floor(Math.min(...xs) / 10 + 1e-6) + ',' + Math.floor(Math.min(...zs) / 10 + 1e-6);
         (cells.get(key) ?? cells.set(key, []).get(key)).push({ c, P: part.positions, N: part.normals });
+        if (Math.max(...xs) - Math.min(...xs) < 5) inParts.add(key);
       }
     }
     const lawnAt = (x, z) => {
@@ -107,13 +109,13 @@ test('each site\'s grid is the turf the eye sees there, and the layer lies on th
         const wts = [1 - u - v, u, v];
         const y = c.reduce((s, q, i) => s + wts[i] * P[q * 3 + 1], 0), n = [0, 1, 2].map((e) => c.reduce((s, q, i) => s + wts[i] * N[q * 3 + e], 0));
         const l = Math.hypot(...n);
-        return { y, normal: n.map((e) => e / l) };
+        return { y, normal: n.map((e) => e / l), span: Math.max(a[0], b[0], d[0]) - Math.min(a[0], b[0], d[0]) };
       }
       return null;
     };
     // at each reference place the layer's corners on its lawn, a lift over it, its normal the lawn's;
     // each triangle over a drawn lawn triangle; its u the weight there x amongBlades
-    let corners = 0;
+    let corners = 0, beside = 0, leanest = 1;
     for (const point of reference.points) {
       const mesh = thatchMesh(site, point.x, point.z, { radius: view.radius });
       const used = new Set(mesh.indices);
@@ -123,7 +125,17 @@ test('each site\'s grid is the turf the eye sees there, and the layer lies on th
         assert.ok(lawn, `${site.id}: a corner at ${x.toFixed(2)}, ${z.toFixed(2)} lies on no lawn triangle`);
         assert.ok(Math.abs(y - view.lift - lawn.y) < 1e-3, `${site.id}: corner at ${x}, ${z} is ${(y - view.lift - lawn.y).toFixed(5)} m off the lawn`);
         const dot = mesh.normals[c * 3] * lawn.normal[0] + mesh.normals[c * 3 + 1] * lawn.normal[1] + mesh.normals[c * 3 + 2] * lawn.normal[2];
-        assert.ok(dot > 0.9999, `${site.id}: normal at ${x}, ${z}`);
+        // (where a flat cell meets a cell laid in parts, landscape/patch.mjs, the game's triangles on either side shade the
+        // shared side's points from two normals, the flat one's blended between its corners and the parts' own: the lawn
+        // itself shades with a seam there. The layer has one normal a point and keeps the parts' own (thatch-scene.mjs), so
+        // within a part of that side, in the flat cell, it leans from the lawn under it as the parts beside it do: by Crissy
+        // Field's banks along Mason Street up to 13° on Dec 30, which at the layer's 0.34 opacity at most moves the darkening
+        // by a few hundredths of the lawn's light)
+        const cx = Math.floor(x / 10 + 1e-9), cz = Math.floor(z / 10 + 1e-9), part = view.latticeM;
+        const besideParts = lawn.span > 5 && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => inParts.has(`${cx + a},${cz + b}`)
+          && (a ? Math.abs(x - (a > 0 ? cx + 1 : cx) * 10) : Math.abs(z - (b > 0 ? cz + 1 : cz) * 10)) <= part + 1e-6);
+        if (besideParts) { beside++; leanest = Math.min(leanest, dot); }
+        assert.ok(dot > (besideParts ? 0.97 : 0.9999), `${site.id}: normal at ${x}, ${z} (dot ${dot}${besideParts ? ', beside a cell in parts' : ''})`);
         const gi = Math.round(x / step) - G.i0, gj = Math.round(z / step) - G.j0, w = G.weights[gj * G.w + gi] / 255;
         assert.ok(Math.abs(mesh.uvs[c * 2] - rampU(w * amongBlades(Math.hypot(x - point.x, z - point.z), view.radius))) < 1e-9, `${site.id}: u at ${x}, ${z}`);
         corners++;
@@ -138,6 +150,8 @@ test('each site\'s grid is the turf the eye sees there, and the layer lies on th
       }
     }
     if (site.id !== 'upper-fort-mason') assert.ok(corners > 500, `${site.id}: ${corners} corners checked`);
+    assert.ok(beside <= corners * 0.25, `${site.id}: ${beside} of ${corners} corners beside a cell in parts`);
+    console.log(`${site.id}: ${corners} corners on the lawn, ${beside} beside a cell in parts (leaning at most ${(Math.acos(Math.min(1, leanest)) * 180 / Math.PI).toFixed(2)}°)`);
   }
 });
 

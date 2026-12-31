@@ -39,7 +39,8 @@ test('the tyre contact on the street is still main.js tireHeight', () => {
   assert.ok(main.includes('const highwayMedian = medianContact();'), 'the median as the game makes it');
   const core = readFileSync(new URL('../core/drive-core.mjs', import.meta.url), 'utf8');
   assert.ok(core.includes('return shore === null ? kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, kerbContact(x, z)) : shore.h;'), 'the core\'s tyres the same');
-  assert.ok(main.includes('roadFeel = surface.sample(car, suspension, curbs.contact);'));
+  // (main.js: an outing's own road, a stage of the story the headset has none of, is PAVED; elsewhere the same sample)
+  assert.ok(main.includes('roadFeel = deck ? PAVED : surface.sample(car, suspension, curbs.contact);'));
   assert.ok(main.includes("const limits = carLimits(car, suspension, roadFeel.wheels, wetness, { manual: mode === 'driver' && !handlingDoor,"));
   assert.ok(main.includes('suspension = collisionJolt(suspension, before, advanced, contacts, DT);'));
 });
@@ -85,17 +86,39 @@ test('the race around the car step is still main.js', () => {
 test('the race HUD\'s words are still waterfront/race/index.js', async () => {
   const { HUD_WORDS } = await import('../core/race-session.mjs');
   const index = read('waterfront/race/index.js');
+  const inOrder = (text, lines, what) => {
+    let from = 0;
+    for (const line of lines) { const at = text.indexOf(line, from); assert.ok(at >= 0, `${what}: ${line}`); from = at + 1; }
+  };
   assert.ok(index.includes(`{ key: 'player', name: '${HUD_WORDS.you}', colour: '${HUD_WORDS.youColour}',`), 'the player\'s row');
   assert.ok(index.includes(`text: state.openingRun ? (settled.rewardCents ? '${HUD_WORDS.earned}' : e.how !== 'line' ? '${HUD_WORDS.unfinished}' : !openingPays ? '${HUD_WORDS.finished}'`), 'the banner at the line');
   assert.ok(index.includes(`: '${HUD_WORDS.leading}', behind ? '▼ ' + behind.name + ' ' + sec(behind, rows[me]) : ''].filter(Boolean).join(' · '));`), 'the gap line');
   assert.ok(index.includes(`[ahead ? '▲ ' + ahead.name + ' ' + sec(ahead, rows[me])`), 'the car ahead');
   assert.ok(index.includes("const sec = (a, b) => Math.abs((a.gapS ?? 0) - (b.gapS ?? 0)).toFixed(1) + '\\u00a0s';"), 'gaps in seconds');
   assert.ok(index.includes("setText('race-place', me >= 0 ? ordinal(me + 1) + ' of ' + rows.length : '—');"), 'the place');
-  assert.ok(index.includes("setText('race-clock', raceClock(seconds) + ' · ' + distanceText(Math.max(0, finish - you.best)));"), 'the clock');
+  // (a course of more than one lap says the lap first, long-races.mjs lapOf: the headset's courses have one lap)
+  assert.ok(index.includes("setText('race-clock', (lap ? 'Lap ' + lap + '/' + course.laps + ' · ' : '') + raceClock(seconds) + ' · ' + distanceText(Math.max(0, finish - you.best)));"), 'the clock');
   assert.ok(index.includes("const gapS = i === 0 ? null : c.at !== null && lead.at !== null ? c.at - lead.at : Math.max(0, (lead.best - c.best) / v);"), 'a row\'s gap');
   assert.ok(index.includes(`const ticks = Math.round((${HUD_WORDS.caption[0]} + text.length * 0.045) * HZ);`), 'how long a caption stays');
   assert.equal(HUD_WORDS.caption[1], .045);
-  assert.ok(index.includes(`t.type === 'gold' ? '${HUD_WORDS.gold}' : '${HUD_WORDS.cell}'`), 'a cell taken');
+  assert.ok(index.includes(`t.type === 'gold' ? '${HUD_WORDS.gold}' : cellLine(units)`), 'a cell taken');
+  // (the comeback, issue 853: a blue cell's worth grows with how far the player trails the field's leader; the core
+  // reckons the lead over its whole field, Dax among it, as no car is ever loose there)
+  inOrder(index, [
+    'let leadBest = daxDriving() ? dax.progress.best : -Infinity;',
+    'for (const it of others) if (!loose.has(it.key)) leadBest = Math.max(leadBest, it.d.progress.best);',
+    'const behindM = Number.isFinite(leadBest) ? leadBest - you.best : 0;',
+    'for (const t of pk.taken) {',
+    "const units = t.type === 'gold' ? t.units : Math.max(t.units, catchUpUnits(behindM));",
+  ], 'race/index.js, the comeback');
+  inOrder(read('visionos/core/race-session.mjs'), [
+    'for (const it of rivals) leadBest = Math.max(leadBest, it.d.progress.best);',
+    'const behindM = Number.isFinite(leadBest) ? leadBest - you.best : 0;',
+    "const units = c.type === 'gold' || harness ? c.units : Math.max(c.units, catchUpUnits(behindM));",
+    "events.push({ type: 'cell', cell: c.id, kind: c.type, units, ...pay('cell', c.type === 'gold' ? HUD_WORDS.gold : cellLine(units)) });",
+  ], 'core/race-session.mjs, the comeback');
+  // (and none in the game's headless race, which the core's harness races beside: field-race.mjs takes a cell at its own units)
+  assert.ok(read('waterfront/race/field-race.mjs').includes("if (c.who === 'player') rc = { ...rc, boost: gainBoost(rc.boost, c.units, c.type === 'gold' ? 'gold' : 'cell') };"));
   // (the opening race has little to read: its bottles flash, and only the last stretch is said)
   assert.ok(index.includes("function pay(kind, text, level) { if (course.opening && kind !== 'stretch') boostHud.flash(); else boostHud.pay(kind === 'stretch' ? 'move' : kind, text, level); }"), 'the opening race flashes');
   assert.ok(index.includes(`if (!lastStretch && finish - you.best < 400) { lastStretch = true; pay('stretch', '${HUD_WORDS.stretch}'); }`), 'the last stretch');
@@ -697,11 +720,12 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   // (what the view's surface answers: a wheel's deck, where a car on all four wheels is drawn level
   // (Pier 3's landing), else the ground's plane; Pier 45's drawLift lifts no car the slice parks)
   assert.ok(main.includes('deckAt: wheelDeck,') && main.includes('drawLift: bakeryDrawLift,') && main.includes('plane: c => sampleGround(world, c.x, c.z, c.heading, c.y),'));
-  assert.ok(main.includes('return southWaterfront.deckHeight(x, z) ?? chinaBasin.deckHeight(x, z) ?? pier39.platformHeight(x, z);'));
+  // (Pier 39's streetcar platform: pier39/site.js platformTop, the lines platformHeight had, core/decks.mjs pier39Platform)
+  assert.ok(main.includes('return southWaterfront.deckHeight(x, z) ?? chinaBasin.deckHeight(x, z) ?? streetcarPlatform(x, z);') && main.includes('const streetcarPlatform = platformTop(ground);'));
   assert.ok(core.includes('const parkedSurface = Object.freeze({ deckAt: wheelDeck, plane: (c) => sampleGround(world, c.x, c.z, c.heading, c.y) });'));
   assert.ok(core.includes('const wheelDeck = (x, z) => southDeck?.(x, z) ?? platform?.(x, z) ?? null;'));
   // (Pier 3's landing lot: the game's own landingParkedCars on the south waterfront's decks, after the kerb cars)
-  assert.ok(main.includes('if (parkedLevel() > 0) parked.cars.push(...thinParked([...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landingParkedCars(southWaterfront.deckHeight),'));
+  assert.ok(main.includes('if (parkedLevel() > 0) parked.cars.push(...thinParked([...bakeryParkedCars(world), ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landingParkedCars(southWaterfront.deckHeight),'));
   assert.ok(core.includes('const landing = southDeck ? thinParked(landingParkedCars(southDeck), level) : [];'));
   assert.ok(core.indexOf('made.cars.push(...landing);') > core.indexOf('const made = createParked(world, roads, route, record);') && core.indexOf('made.cars.push(...landing);') < core.indexOf('for (const show of record.show ?? []) {'));
   assert.ok(main.includes('showParked(sceneryViewer, parkedDirty);'));
@@ -847,7 +871,9 @@ test('the moving traffic is still made, met, stepped and started again as main.j
   // -- made: on the game's world, its north route, its streets and its intersections
   assert.ok(main.includes('const route=south ? makeBallparkRoute(roads) : northRoute;'));
   const { TRAFFIC_OPTIONS } = await import('../core/slice-traffic.mjs');
-  assert.ok(main.includes(`const traffic = createTraffic(world, route, roads, intersections, { ambientCars: ${TRAFFIC_OPTIONS.ambientCars} }),`));
+  // (made in steps behind the start menu: traffic.mjs `export const createTraffic = (...args) => runSteps(trafficSteps(...args));`)
+  assert.ok(main.includes(`const traffic = await pieces(trafficSteps(world, route, roads, intersections, { ambientCars: ${TRAFFIC_OPTIONS.ambientCars} }));`));
+  assert.ok(read('waterfront/traffic.mjs').includes('export const createTraffic = (...args) => runSteps(trafficSteps(...args));'));
   assert.ok(read('waterfront/world.mjs').includes('intersections: makeIntersections(roads, signals, markings, furniture) };'));
   assert.ok(mine.includes('const traffic = createTraffic(world, route, streets, intersections, TRAFFIC_OPTIONS);'));
   assert.ok(tool.includes('const game = createTraffic(world, route, roads, loaded.intersections, TRAFFIC_OPTIONS);'));
@@ -857,7 +883,7 @@ test('the moving traffic is still made, met, stepped and started again as main.j
   assert.ok(lines.includes('const junctions=new Map(markings.junctions.map(raw=>[raw.id,raw]));'));
   assert.ok(lines.includes('const stops=new Set(furniture.stopSigns.map(sign=>sign.id));'));
   assert.ok(read('src/sim/traffic-signals.ts').includes('const controlled = new Map(file.signals.filter(signal => signal.kind === "signal").map(signal => [signal.node, signal]));'));
-  assert.ok(lines.includes('if(!next||next.s-metres>64)return null;'), 'a car acts on a rule within 64 m of it');
+  assert.ok(lines.includes('export const SIGHT_M=64;') && lines.includes('if(!next||next.s-metres>SIGHT_M)return null;'), 'a car acts on a rule within 64 m of it');
   // -- met: after the parked cars, before the kerb cars and the race's own, by the cab and by every rival
   const nearby = main.slice(main.indexOf('function nearbyObjects(point, onFoot = false) {'), main.indexOf('...(multiplayer?.obstacles(point) ?? [])];'));
   const met = ['...parked.nearby(point)', '...traffic.nearby(point)', '...city.streetLife.nearby(point, { onFoot })', '...(race?.obstacles(point) ?? [])'].map((line) => nearby.indexOf(line));
@@ -897,7 +923,9 @@ test('the moving traffic is still made, met, stepped and started again as main.j
   assert.ok(traffic.includes('if (!edge.name || !DRIVABLE.includes(edge.kind) || edge.points.length < 2) continue;\n    const [x, z] = edge.points[0], long = edge.points.some((p) => Math.abs(p[0] - x) > FAR_M || Math.abs(p[1] - z) > FAR_M);\n    add(edge, false, long);\n    if (!edge.oneway) add(edge, true, long);'));
   assert.ok(tool.includes('if (!trafficStreet(edge)) continue;\n    add(edge, false);\n    if (!edge.oneway) add(edge, true);'));
   assert.ok(traffic.includes('const leadsOn = (exits, exit, dead) => (exits.get(exit.to) ?? []).some((on) => on.edge !== exit.edge && !dead.has(on));')
-    && traffic.includes('if (!blocked.has(exit.edge.id) && leadsOn(exits, exit, dead)) continue;'));
+    // (since Dec 30 a list of exits to ask again in place of passes over all of them till none changes: the same exits come out dead)
+    && traffic.includes('if (blocked.has(exit.edge.id) || !leadsOn(exits, exit, dead)) add(exit);')
+    && traffic.includes('while (ask.length) for (const exit of into.get(ask.pop().from) ?? []) if (!dead.has(exit) && !leadsOn(exits, exit, dead)) add(exit);'));
   assert.ok(tool.includes('if ((exits.get(exit.to) ?? []).some((on) => on.edge !== exit.edge && !dead.has(on))) continue;'));
   // -- the Marina pier's water survey on the one far tile the traffic's ground reaches
   assert.ok(read('waterfront/landscape/north-grades.mjs').includes("if (field && tile.tileId==='t-9_-3'){\n      // Harbor grading owns the adjacent street and promenade contact elevations.\n      return {...tile,ground:{...field,surveyedWater:(x,z)=>pierWater(x,z)??field.surveyedWater?.(x,z)??null}};"));
@@ -975,10 +1003,10 @@ test('the assisted drive among traffic still keeps the road rules as main.js kee
   // (the rule's tick is the one the traffic is stepped with)
   assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());'));
   // -- the stalled cab stood on the clear stretch: a new car there, its rules started over, and that tick moves nothing
-  const put = main.slice(main.indexOf('function recoverCab(safePose, { rescue = false, cover = true, keepDriving = false } = {}) {'), main.indexOf('function recoverCab(safePose, { rescue = false, cover = true, keepDriving = false } = {}) {') + 1600);
+  const put = main.slice(main.indexOf('function recoverCab(safePose, { rescue = false, cover = true, keepDriving = false } = {}) {'), main.indexOf('function recoverCab(safePose, { rescue = false, cover = true, keepDriving = false } = {}) {') + 2000);
   assert.ok(read('waterfront/race/index.js').includes('export { carLimits, standStill, stepCarBody, wholeCar } from \'./car-step.mjs\';') && main.includes('standStill as restingCar'));
   assert.ok(core.includes('({ car, suspension } = restingCar({ world, car, suspension, tireHeight: tyre, dt: DT }));\n      car = { ...car, speed };'));
-  for (const line of ['tourStall.reset();\n    passing.reset();', 'const put = makeCar(p.x,p.z,p.heading,p.y);\n    ({ car, suspension } = restingCar({ world, car: put, suspension: restingSuspension(wheelSupports(put,tireHeight)), tireHeight, dt: DT }));', 'ruleState = {};\n    waitingFor = null;'])
+  for (const line of ['tourStall.reset();\n    passing.reset();', 'const put = makeCar(p.x,p.z,p.heading,p.y), road = outing?.deck?.(put), under = road ? levelRoad : tireHeight;\n    ({ car, suspension } = restingCar({ world: road?.world ?? world, car: put, suspension: restingSuspension(wheelSupports(put,under)), tireHeight: under, rideSurface: road?.rideSurface, dt: DT }));', 'ruleState = {};\n    waitingFor = null;'])
     assert.ok(put.includes(line), line);
   assert.ok(core.includes('if (raw.putAt) {') && core.includes('place(raw.putAt);'));
   assert.ok(core.includes('car = { ...makeCar(pose.x, pose.z, pose.heading, ground(pose.x, pose.z)), speed };'));
@@ -1020,7 +1048,7 @@ test('the traffic is still shown, tinted and turned as traffic-view.js does, and
   ].map((line) => core.indexOf(line));
   assert.ok(own[0] > 0 && own.every((at, i) => i === 0 || at > own[i - 1]), `drive-core.mjs trafficPacked: ${own.join(' ')}`);
   // (the view is given the game's own surface, and the cab's place to measure from)
-  assert.ok(main.includes('createTrafficView(scene, traffic, vehicleSurface),'));
+  assert.ok(main.includes('createTrafficView(scene, traffic, vehicleSurface)'));
   assert.ok(main.includes("trafficView.update(worldHold.focus(sceneFocus), mode === 'intro' || mode === 'flight' ? 0 : dt);"));
   // -- each car's colour, on every `paint` part, with the fleet's paint finish; the wheels by their names
   for (const line of [
@@ -1041,7 +1069,8 @@ test('the traffic is still shown, tinted and turned as traffic-view.js does, and
     'if (Math.hypot(c.x - car.x, c.z - car.z) > (all ? 320 : ACTIVE_RANGE) || (!all && traffic.seenAt?.(c))) continue;',
     'if (!leavesForRace(v, route.nearest(c.x, c.z), rule)) continue;',
     'hidden.set(v, c);\n    v.state = { ...c, x: c.x + 1e5, z: c.z + 1e5, speed: 0, lateral: 0, yawRate: 0 };\n    v.active = false;',
-    'if (clear) traffic?.close?.((x, z) => leavesForRace({}, route.nearest(x, z), rule));',
+    'const canBeNear = besideBox(route.path);',
+    'traffic?.close?.((x, z) => canBeNear(x, z) && leavesForRace({}, route.nearest(x, z), rule));',
   ]) assert.ok(clear.includes(line), `race-traffic.mjs clearCourse: ${line}`);
   assert.ok(index.includes("import { clearCourse, yieldToRacers, trafficAhead, courseKeepOut, raceKeepOut, onCourse } from './race-traffic.mjs';") && session.includes("import { clearCourse, trafficAhead } from '../../waterfront/race/race-traffic.mjs';"));
   assert.ok(index.includes('const clearStreet = (car, all = false) => { if (!trailerTraffic) clearCourse(traffic, hidden, car, course, { route, finish, all }); };'));
@@ -1069,7 +1098,7 @@ test('the traffic is still shown, tinted and turned as traffic-view.js does, and
   assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());'));
   // -- among the street's vehicles the race counts a near miss of one, and lets its car through them for a put-back's grace
   // (people never stop the car: they are not in its step, `nearbyObjects(car).filter(o => !o.person)`; the core gives none)
-  assert.ok(main.includes('wrecks.clear(knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)])), car);'), 'the race filters what the car\'s step meets');
+  assert.ok(main.includes('wrecks.clear(deck ? traffic.nearby(car) : knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)])), car);'), 'the race filters what the car\'s step meets');
   const filter = [
     'filter(obstacles) {',
     'lastBodies = obstacles;',
@@ -1131,7 +1160,7 @@ test('the work zone\'s cones still stand, are met, knocked, drawn and stood up a
   assert.equal(CONES.reachM, 12);
   assert.ok(core.includes('for (const c of cones) if (!knocks.knocked(c.key) && Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push({ x: c.x, z: c.z, r: CONES.r, person: false, knock: c.key });'));
   assert.ok(core.includes('for (const c of cones) if (!knocks.knocked(c.key) && Math.hypot(point.x - c.x, point.z - c.z) < CONES.reachM) out.push({ x: c.x, z: c.z, r: CONES.r, person: false, knock: c.key });'));
-  assert.ok(main.includes('wrecks.clear(knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person),') && core.includes('...obstaclesNear(car), ...beach].filter((c) => !c.knock);'));
+  assert.ok(main.includes('wrecks.clear(deck ? traffic.nearby(car) : knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person),') && core.includes('...obstaclesNear(car), ...beach].filter((c) => !c.knock);'));
   // -- drawn at the knocks' pose once loose (roadside.js update and drawCone), standing at its place till then
   const update = [
     'function update(dt, contacts) {',
@@ -1355,10 +1384,9 @@ test('the people on the pavements are still made, stepped, given way to and told
   const crowd = read('waterfront/promenade/crowd.mjs'), index = read('waterfront/promenade/index.js'), places = read('waterfront/promenade/places.mjs');
   const squash = (text) => text.replace(/\s+/g, ' ').trim();
   // -- made as the page makes them: the lines visionos/tools/game-crowd.mjs follows, part for part
-  const { CROWD_MAIN_LINES, CROWD_INDEX_LINES, PIER39_PLATFORM_LINE } = await import('../tools/game-crowd.mjs');
+  const { CROWD_MAIN_LINES, CROWD_INDEX_LINES } = await import('../tools/game-crowd.mjs');
   for (const line of CROWD_MAIN_LINES) assert.ok(squash(main).includes(squash(line)), line);
   for (const line of CROWD_INDEX_LINES) assert.ok(squash(index).includes(squash(line)), line.slice(0, 80));
-  assert.ok(read('waterfront/pier39/site.js').includes(PIER39_PLATFORM_LINE));
   // -- what the crowd's state holds by reference, and each track: what people.mjs puts back
   assert.ok(crowd.includes('const surface=makeSurface(world,curbs,options.curbTop,options.apronHeight,options.deckHeight);'), 'the surface');
   assert.ok(crowd.includes('const f=makeFrame(route,area.s[0]-30,area.s[1]+30,side);'), 'a track\'s frame');
@@ -1459,7 +1487,9 @@ test('the people\'s figures are still picked, listed, paced, placed and coloured
   has(core, 'list.sort((a, b) => (b.w.fall?.points ? 1 : 0) - (a.w.fall?.points ? 1 : 0) || a.d - b.d || a.w.id - b.w.id);');
   has(core, 'const tier = d < PEOPLE_VIEW.lod0M && n0 < PEOPLE_VIEW.caps[0] ? 0 : n1 < PEOPLE_VIEW.caps[1] ? 1 : -1;\n      if (tier < 0) continue;\n      if (tier === 0) n0++; else n1++;');
   // -- where each is drawn: on the surface, a hop up and a leap aside as the view draws them
-  has(view, 'const y=(w.y??surface(w.x,w.z,w.base))+(w.dodge?.hop??0)+(w.thrill?cheerHop(w,state.tick):0);');
+  has(view, 'const y=(w.y!==undefined&&!w.fall&&w.sunk===undefined&&d<LOD0_M?standingY(w.y,surface(w.x,w.z,w.base)):w.y??surface(w.x,w.z,w.base))+(w.dodge?.hop??0)+(w.thrill?cheerHop(w,state.tick):0);');
+  has(view, 'export const LOD0_M=70,FAR_M=175;');
+  has(core, 'if (y !== undefined && !w.fall && w.sunk === undefined && d < PEOPLE_VIEW.lod0M) return standingY(y, crowd.surface(w.x, w.z, w.base));');
   has(core, 'const cheered = (w) => (w.thrill ? cheerHop(w, crowd.tick) : 0);');
   has(view, 'leapDrawOffset(w.dodge,0,offset);\n      const x=w.x+offset.x,z=w.z+offset.z;');
   has(core, 'else { y = crowd.surface(w.x, w.z, w.base); if (!rider) stood[index] = { x: w.x, z: w.z, base: w.base, y }; }');
@@ -1672,7 +1702,8 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
     'const stop = nearbyHail?.stop;',
     'const close = stop && Math.hypot(car.x-stop.x, car.z-stop.z) < 5.4;',
     "curbDwell = hailDwell(curbDwell, { armed: pullOverArmed, close, speed: car.speed, waitingFor, menuOpen: !$('options').hidden }, DT);",
-    'if (curbDwell > HAIL_DWELL) acceptHail(nearbyHail);',
+    // (main.js also holds a hail while the list after a race is up: the headset has no such list, README gaps)
+    'if (curbDwell > HAIL_DWELL && !raceEnd.up()) acceptHail(nearbyHail);',
     "if (mode === 'driver' && fare?.phase === 'pickup') {",
     'onWay: pos.dist < 20 && pos.s < fare.pickup.s, speed: walking.player ? 0 : Math.abs(car.speed), dt: DT });',
     'pickupNear = r.near;\n      if (r.left) letRiderOut();',
@@ -1796,7 +1827,7 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
     'if (!canHail) promenade?.clearHail();',
     'nearbyHail = canHail ? promenade?.streetHail(car, canLoad) : null;',
     'const nearby = riderNear(nearbyHail);',
-    "const ask = nearby ? 'Pick up rider' : 'Find a fare',",
+    "nearby ? 'Pick up rider' : 'Find a fare';",
   ], 'main.js, the hail');
   has(main, "import { riderNear } from './sticky/next-tip.mjs';");
   has(session, "import { riderNear } from '../../waterfront/sticky/next-tip.mjs';");
@@ -1894,8 +1925,7 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
   ], 'main.js, the shift meter');
   // (the hail button: with a fare the same press lets the rider out, or calls the pickup off; else it finds a rider)
   inOrder(main, [
-    "if (canLetOut) hailButton.textContent = withKey(dailyOn() ? 'End shift' : fare.phase === 'drop' ? 'Let rider out' : 'Cancel pickup', 'E');",
-    "const ask = nearby ? 'Pick up rider' : 'Find a fare',",
+    "const does = canLetOut ? dailyOn() ? 'End shift' : fare.phase === 'drop' ? 'Let rider out' : 'Cancel pickup' : nearby ? 'Pick up rider' : 'Find a fare';",
   ], 'main.js, the hail button');
   const { walletLabel } = await import('../../waterfront/wallet-label.mjs');
   has(main, "if (!walking.player && !riding && !busy && (promenade?.holdCab() || door.fraction > 0)) actPrompt = { label: 'Wait for your rider', action: null };");
@@ -2160,8 +2190,9 @@ test('the streetcars still run, meet the cab and the traffic, hold for a race an
   inOrder(main, [
     'const streetcars = createStreetcars(scene, {', 'world,', 'roads,', 'muni: startTransit,', 'assetRoot: CITY_ASSET_ROOT, renderer,',
     'return shore === null ? curbs.contact(x, z) || streetcars.contact(x, z) || highwayMedian(x, z) || surface.height(x, z)',
-    '...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...cablecars.nearby(point),',
-    "rails: (held) => { streetcars.setHold?.(held); cablecars.setHold?.(held); },",
+    // (the Wharf loop's F-line cars, wharf-streetcar/, between the streetcars and the cable cars: not carried, README gaps)
+    '...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...wharfCars.nearby(point), ...cablecars.nearby(point),',
+    "rails: (held) => { streetcars.setHold?.(held); wharfCars.setHold(held); cablecars.setHold?.(held); },",
     'streetcars.reset();',
     'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear, streetViewer);',
     "const railVehicles = traffic.vehicles.concat(strays.map(st => st.record), taxiPark ? [{ id: 'taxi-parked', state: taxiPark.car }] : []);",
@@ -2471,9 +2502,12 @@ test('the walkers of the side streets and the market are still made, stepped, li
     'const near = (st) => (st.x - position.x) ** 2 + (st.z - position.z) ** 2 < PLAN_M * PLAN_M;',
     'const plan = planBikeStations(segments, stations, { near, lengths });',
     'const keep = new Set();', 'for (const st of plan.stations) {', 'keep.add(st.id);', 'const old = placed.get(st.id);',
-    'if (old && old.plan.file === st.file && Math.hypot(old.plan.x - st.x, old.plan.z - st.z) < 0.05) continue;',
-    '// A station whose kerb left the live chunks keeps its spot while it is still near.',
-    'for (const [id, entry] of placed) if (!keep.has(id) && !near(entry.plan))',
+    'if (old && old.plan.file === st.file && Math.hypot(old.plan.x - st.x, old.plan.z - st.z) < 0.05) { old.laying = laying; continue; }',
+    '// A station whose curb left the live chunks keeps its spot while it is still near.',
+    'const drawn = new Set(chunks.map((c) => c.key));', 'const lost = ({ laying: then, plan: { station: { x, z }, len } }) => {', 'if (then === laying) return false;',
+    'const reach = planReach(len), square = (at) => Math.floor(at / 64);',
+    "for (let cx = square(x - reach); cx <= square(x + reach); cx++) for (let cz = square(z - reach); cz <= square(z + reach); cz++) if (!drawn.has(cx + ',' + cz)) return false;",
+    'for (const [id, entry] of placed) if (!keep.has(id) && (!near(entry.plan) || lost(entry)))',
     'if (frame++ % 15 === 0) replan(position);',
     'placed: () => [...placed.values()].map((e) => e.plan),',
     'footprints() {', 'for (const { plan: st } of placed.values()) {',
@@ -2481,7 +2515,8 @@ test('the walkers of the side streets and the market are still made, stepped, li
     'for (let i = 0; i <= n; i++) {', 'const a = -st.len / 2 + (st.len * i) / n;',
     "out.push({ x: st.x + ux * a, z: st.z + uz * a, reach: 1.1, kind: 'bike-share' });",
   ], 'bike-share-layer.js', [['PLAN_M', 'BIKE_PLAN_M']]);
-  assert.ok(squash(bikeLayer).includes(squash("placed.set(st.id, { plan: st, root, lod0: undefined, lod1: undefined });")) && mirror.includes('placed.set(st.id, { plan: st });'));
+  assert.ok(squash(bikeLayer).includes(squash("placed.set(st.id, { plan: st, laying, root, lod0: undefined, lod1: undefined });")) && mirror.includes('placed.set(st.id, { plan: st, laying });'));
+  assert.ok(bikeLayer.includes("refresh() { planKey = ''; laying++; },") && mirror.includes("refresh() { planKey = ''; laying++; },"), 'the sidewalks laid again');
   assert.ok(/import \{ planBikeStations,[^}]*STATION_LENGTH_M \} from '\.\/bike-share-placements\.mjs';/.test(bikeLayer), 'the layer plans with the placements module the core imports');
   // -- the patio layer's placing (patio-layer.js inWall, level, write's check, update, footprints)
   mirrored(patioLayer, [
@@ -2512,8 +2547,11 @@ test('the walkers of the side streets and the market are still made, stepped, li
   assert.ok(patioLayer.includes("import PLAN from './patio-plan.json';") && read('waterfront/patio-plan.mjs').includes('export const PATIO_PLAN = new URL(\'./patio-plan.json\', import.meta.url);'), 'the layer draws the plan made ahead, the file the record takes');
   assert.ok(squash(patioLayer).includes(squash('update(position) { if (disposed || !plan.length) return;')) && squash(mirror).includes(squash('update(position) { if (!plan.length) return;')));
   // (the layer writes after the camera moves past 4 m, once dirty or while a knocked thing moves; it
-  // is dirty from the start, as its plan arrives, at a knock's change, and once a model loads as well: the core loads none)
-  assert.equal((patioLayer.match(/dirty = true/g) ?? []).length, 5, 'the patio layer is dirtied only as it starts (its let and its plan), by a knock, its frame count and a model load');
+  // is dirty from the start, as its plan arrives, at a knock's change, and once a model loads as well: the core loads none;
+  // since Dec 30 also by catchUp, which main.js asks before the loading photo goes, for sidewalks that came since the last
+  // write: the drive has its whole slice from the start, so its first write finds them)
+  assert.equal((patioLayer.match(/dirty = true/g) ?? []).length, 6, 'the patio layer is dirtied only as it starts (its let and its plan), by a knock, its frame count, a model load and catchUp');
+  assert.ok(patioLayer.includes('if (y !== false) { placed.set(p.key, y); more = dirty = true; }'), 'patio-layer.js catchUp');
   assert.ok(patioLayer.includes('let plan = [], kit = null, disposed = false, dirty = true, frame = 0, lampOn = false, seen = 0;') && mirror.includes('let dirty = true, frame = 0, walled = 0, seen = 0;'));
   assert.ok(squash(patioLayer).includes(squash("models.set(kind, { near: meshesFor(near, false), far: meshesFor(far, true) }); dirty = true;")));
   // -- the core makes them once over its stream with main.js's sidewalk and the knockables, steps
@@ -2553,7 +2591,7 @@ test('the side streets\' kerbs are still streamed round the cab, felt by its tyr
   // -- the game: the curb view streams the side streets' kerbs (presidio-frontages curbRoads) with
   // the route and the junctions; its contact is the higher of the route's kerbs and the stream's;
   // a chunk is drawn only when it has strips
-  inOrder(main, ['const pavement = createCurbView(', 'curbRoads(roads),', 'markings,', 'forecourt.strips,', 'const curb = presidio.contact(x, z) || pavement.contact(x, z);', 'curbs.stream.prime(car);'], 'main.js (made)');
+  inOrder(main, ['const pavement = await ((...given) => pieces(createCurbView(...given)))(', 'curbRoads(roads),', 'markings,', 'forecourt.strips,', 'const curb = presidio.contact(x, z) || pavement.contact(x, z);', 'curbs.stream.prime(car);'], 'main.js (made)');
   inOrder(roadside, ['const drawn=(segments)=>{const all=withEndRamps(segments,seg=>ferry.has(seg));return add(curbGeometry(all),all);};', 'drawn(routeCurbs.segments);',
     'const stream = createNeighborhoodCurbs(roads, world, {', 'route,', 'markings,', 'onAdd(chunk) {', 'return chunk.segments.length ? drawn(chunk.segments) : null;', 'contact: stream.contactWith(routeCurbs.contact), stream,'], 'roadside.js');
   // (the ramps at the open ends are drawn only: curbs.mjs withEndRamps, "tire contact keeps using `segments`")
@@ -2563,8 +2601,8 @@ test('the side streets\' kerbs are still streamed round the cab, felt by its tyr
   // -- streamed round the car first in each step, before the race's tick; and anew where a car is
   // made (a restart, a recovery), before its springs settle
   inOrder(main, ['curbs.stream.update(mode===\'intro\' && surveyViewer ? surveyViewer : worldHold.focus(walking.player ?? car));', 'pos = navigation.nearest(car.x, car.z);', 'race.tick({ car,'], 'main.js (step)');
-  inOrder(main, ['function recoverCab(safePose, { rescue = false, cover = true, keepDriving = false } = {}) {', 'const put = makeCar(p.x,p.z,p.heading,p.y);',
-    '({ car, suspension } = restingCar({ world, car: put, suspension: restingSuspension(wheelSupports(put,tireHeight)), tireHeight, dt: DT }));', 'curbs.stream.reset(car);'], 'main.js (recoverCab)');
+  inOrder(main, ['function recoverCab(safePose, { rescue = false, cover = true, keepDriving = false } = {}) {', 'const moved = Math.hypot(p.x - car.x, p.z - car.z);', 'const put = makeCar(p.x,p.z,p.heading,p.y), road = outing?.deck?.(put), under = road ? levelRoad : tireHeight;',
+    '({ car, suspension } = restingCar({ world: road?.world ?? world, car: put, suspension: restingSuspension(wheelSupports(put,under)), tireHeight: under, rideSurface: road?.rideSurface, dt: DT }));', 'if (moved > 1) curbs.stream.reset(car); else curbs.stream.prime(car);'], 'main.js (recoverCab)');
   inOrder(main, ['curbs.stream.prime(car);', '({ car, suspension } = restingCar({ world, car, suspension, tireHeight, dt: DT }));'], 'main.js (the page starts)');
   inOrder(main, ['function reset(s, targetRoute=route) {', 'car = spawnCab(world, navigation, s);', 'curbs.stream.reset(car);', 'suspension = restingSuspension(wheelSupports(car, tireHeight));'], 'main.js (reset)');
   // -- the core: the same stream over the slice's streets and the corners it carries, its contact
@@ -2576,7 +2614,7 @@ test('the side streets\' kerbs are still streamed round the cab, felt by its tyr
     'return shore === null ? kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, kerbContact(x, z)) : shore.h;',
     'c.y = meshGroundHeight(world, c.x, c.z) + CONES.lift + kerbContact(c.x, c.z);',
     'car = { ...makeCar(pose.x, pose.z, pose.heading, ground(pose.x, pose.z)), speed };', 'if (start && sides) curbView(sides.reset(car), true);', 'suspension = restingSuspension(wheelSupports(car, tyre));',
-    '({ car, suspension } = restingCar({ world, car, suspension, tireHeight: tyre, dt: DT }));', 'if (!start && sides) curbView(sides.reset(car), true);', 'place(startPose(), 0, true);',
+    '({ car, suspension } = restingCar({ world, car, suspension, tireHeight: tyre, dt: DT }));', 'if (!start && sides) { if (moved > 1) curbView(sides.reset(car), true); else curbView(sides.prime(car)); }', 'place(startPose(), 0, true);',
     'function advance(raw, driver, auto = false) {', 'if (sides) curbView(sides.update(car));', 'if (race) race.before(',
     'const roadFeel = harness ? PAVEMENT : surface.sample(car, suspension, kerbContact);',
   ], 'drive-core.mjs');
@@ -2604,13 +2642,13 @@ test('the aprons, pier floors, decks and platforms under the tyres are still mai
   };
   // -- main.js: what it builds the tyres' decks from, and its tyre height, word for word
   inOrder(main, [
-    'const southWaterfront = createSouthWaterfront(scene, { world, ground, roads, waterY: sky.waterY, quality, shadows: !low, benchModels: true });',
+    'const southWaterfront = await pieces(southWaterfrontSteps(scene, { world, ground, roads, waterY: sky.waterY, quality, shadows: !low, benchModels: true }));',
     'const curbTop = stoneTop(routeCurbs.segments);', 'const forecourt = createForecourt(routeCurbs, terrainGround, curbTop);',
-    'function wheelDeck(x, z) {', 'return southWaterfront.deckHeight(x, z) ?? chinaBasin.deckHeight(x, z) ?? pier39.platformHeight(x, z);',
+    'function wheelDeck(x, z) {', 'return southWaterfront.deckHeight(x, z) ?? chinaBasin.deckHeight(x, z) ?? streetcarPlatform(x, z);',
     'const curb = presidio.contact(x, z) || pavement.contact(x, z);', 'const deck = wheelDeck(x, z);',
     'return deck === null ? curb : Math.max(curb, deck - ground(x, z) - CURB_BASE_LIFT);',
   ], 'main.js (the decks)');
-  inOrder(main, ['const pier39 = createPier39(scene, world, ground, groundCover);'], 'main.js (Pier 39)');
+  inOrder(main, ['const streetcarPlatform = platformTop(ground);'], 'main.js (Pier 39\'s streetcar stop)');
   const TYRE = [
     'const northPierHeight = (x,z) =>',
     'pier19ArchFloor(x,z,terrainGround) ?? pier19Floor(x,z,terrainGround) ??',
@@ -2619,7 +2657,7 @@ test('the aprons, pier floors, decks and platforms under the tyres are still mai
     'pierFifteenFloor(x,z) ?? northFloor(x,z) ?? fortMasonYard.edge(x,z) ?? peacePlazaTop(x,z);',
     'const highwayMedian = medianContact();',
     'const tireHeight = (x, z) => {', 'const apron = forecourt.tireHeight(x, z);', 'if (apron != null) return apron;',
-    'const deck=northPierHeight(x,z) ?? westBluff.deckAt(x,z);', 'if(deck!=null)return deck-ground(x,z)-CURB_BASE_LIFT;',
+    'const deck=northPierHeight(x,z) ?? westBluff?.deckAt(x,z);', 'if(deck!=null)return deck-ground(x,z)-CURB_BASE_LIFT;',
     'const shore = shoreContact(x, z, ground(x, z), CURB_BASE_LIFT);',
     'return shore === null ? curbs.contact(x, z) || streetcars.contact(x, z) || highwayMedian(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, curbs.contact(x, z)) : shore.h;',
   ];
@@ -2670,7 +2708,8 @@ test('the aprons, pier floors, decks and platforms under the tyres are still mai
   // -- Pier 39's platforms (site.js, three's lerp and clamp, geometry.js pointInRing)
   const PLATFORM = [
     'const platforms = [...grounds.stops.map(stop=>({...stop,lift:()=>stop.height})),{ring:ramp,lift:rampLift}];',
-    'platformHeight(x,z){', 'if(x< -1474||x> -1435||z< -1431||z> -1422)return null;',
+    // (since Dec 30 platformTop(ground), handed out before the plaza is built: main.js streetcarPlatform)
+    'export const platformTop=(ground)=>(x,z)=>{', 'if(x< -1474||x> -1435||z< -1431||z> -1422)return null;',
     'for(const {ring,lift} of platforms)if(pointInRing(x,z,ring))return ground(x,z)+.225+lift(x,z);', 'return null;',
   ];
   const RAMP = ['const ramp = [[-1470.42,-1427.55],[-1461.47,-1426.04],[-1461.10,-1428.90],[-1470.10,-1430.06]];', 'const [landing,lowEnd] = ramp;',
@@ -2704,24 +2743,25 @@ test('the cab still goes into the bay, bursts, is put back ashore, flashes and s
   // -- main.js: the decks over the water, the water's level, a dry place for the cab, and its step
   inOrder(main, [
     'const waterCrash=createWaterCrash(), drawWaterCrash=createWaterCrashView(scene);', 'function deckAt(x,z) {',
-    'return northPierHeight(x,z) ?? pierFloor(x,z) ?? westBluff.deckAt(x,z) ?? southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z)',
-    '?? pier39.platformHeight(x,z) ?? wharfHeight(x,z) ?? harborGrade.model.deckAt(x,z) ?? fourthDeckHeight(x,z);',
+    'return northPierHeight(x,z) ?? pierFloor(x,z) ?? westBluff?.deckAt(x,z) ?? southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z)',
+    '?? streetcarPlatform(x,z) ?? wharfHeight(x,z) ?? harborGrade.model.deckAt(x,z) ?? fourthDeckHeight(x,z);',
     'const levelAt=(x,z)=>waterLevel(world,x,z,deckAt);', 'const clearSpawn=(x,z,heading)=>dryCabPose(world,ground,levelAt,nearbyObjects,x,z,heading);',
   ], 'main.js (the water)');
   inOrder(main, [
     'function step() {', 'const safe=waterCrash.advance(DT);', 'if(safe)keepDrivingKeys(keys,controls,()=>recoverCab(safe));', 'const crashPhase=waterCrash.info().phase;', "if(crashPhase==='burst')return;",
-    "if(crashPhase==='driving' && !walking.player) {", 'const entry=waterEntry(car,DT,levelAt);', 'if(entry) {',
+    // (since Dec 30 none on an outing's deck, `deck = outing?.deck?.(car)`: the drive has no outings, deck null)
+    "if(crashPhase==='driving' && !walking.player && !deck) {", 'const entry=waterEntry(car,DT,levelAt);', 'if(entry) {',
     'const onFare=Boolean(fareTarget(fare));', 'const spawn=crashSpawn(entry,clearSpawn,()=>recoveryPose(car,roads,world,ground,nearbyObjects),onFare);', 'if(waterCrash.begin(entry,spawn)) {',
     'if(onFare && !riding) fare=chargeWaterCrash(fare);', 'streetAudio?.horn(false);', 'streetAudio?.waterBurst();', 'return;',
-    "if(mode==='driver' && !walking.player) {", 'const rescue=beachRescuePose(car,roads,ground,world,nearbyObjects);', 'if(rescue)keepDrivingKeys(keys,controls,()=>recoverCab(rescue));',
+    "if(mode==='driver' && !walking.player && !deck) {", 'const rescue=beachRescuePose(car,roads,ground,world,nearbyObjects);', 'if(rescue)keepDrivingKeys(keys,controls,()=>recoverCab(rescue));',
   ], 'main.js (step)');
   inOrder(read('waterfront/water-crash.mjs'), ['export function crashSpawn(hit,clearPose,street,onFare) {', 'return (onFare ? street() : null) ?? respawnNearWater(hit,clearPose) ?? (onFare ? null : street());'], 'water-crash.mjs');
   inOrder(read('waterfront/taximeter.mjs'), ['export const WATER_CRASH_CENTS = 500;', 'export function chargeWaterCrash(fare) {'], 'taximeter.mjs');
   inOrder(main, ["body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)],", 'point => [...nearbyObjects(point), ...beachCarBarrier(point), ...people]);',
-    'const obstacles = parkedHere || aboard ? [] : wrecks.clear(knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person), ...beachCarBarrier(car),'], "main.js (the beach's barrier)");
+    'const obstacles = parkedHere || aboard ? [] : wrecks.clear(deck ? traffic.nearby(car) : knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person), ...beachCarBarrier(car),'], "main.js (the beach's barrier)");
   inOrder(main, ['function nearbyObjects(point, onFoot = false) {', 'const level = onLevel(point, ground);',
     'return [...(level ? things.filter(level) : things), ...(race?.obstacles(point) ?? []), ...(multiplayer?.obstacles(point) ?? [])];'], 'main.js nearbyObjects (the highway\'s levels)');
-  inOrder(main, ['const crash=waterCrash.info();', '(riding ? riding.view : cab).setVisible(crash.visible);', 'drawWaterCrash(crash);'], 'main.js (drawn)');
+  inOrder(main, ['const crash=waterCrash.info();', '(riding ? riding.view : cab).setVisible(crash.visible && !outing?.drive);', 'drawWaterCrash(crash);'], 'main.js (drawn)');
   // -- the core: the same, less the decks that lie nowhere near this course (water.spec-node.mjs counts them)
   inOrder(core, [
     'const deckAt = (x, z) => pierFloor(x, z) ?? scottPierFloor(x, z) ?? bluffDeck(x, z) ?? southDeck?.(x, z) ?? platform?.(x, z) ?? wharfHeight(x, z) ?? (harbor ? harbor.model.deckAt(x, z) : null);',
@@ -2855,7 +2895,7 @@ test('the ghost of the best run is still raced, kept, placed, drawn and worded a
   const hex2 = (a) => Math.round(a * 255).toString(16).padStart(2, '0');
   const { tag, line } = GHOST_LOOK;
   // -- main.js: the ghosts made with the race, ticked after it with its car, drawn after it with the camera
-  inOrder(main, ["import { attachGhosts } from './ghost/index.js';", 'ghosts = attachGhosts({ scene, race });',
+  inOrder(main, ["import { attachGhosts } from './ghost/index.js';", "const made = { ghosts(it) { ghosts = it; },", 'made.ghosts(attachGhosts({ scene, race }));',
     'race.tick({ car, horn: horn && !hornHeld && !(padHonk && race.resultUp()),', 'ghosts?.tick(car);',
     'race.frame(dt, accumulator / DT,', 'ghosts?.frame(accumulator / DT, camera.position);'], 'main.js');
   inOrder(session, ['ghosts.tick(car);', 'return state.phase;', 'ghosts.frame(1, car);'], 'race-session.mjs');
@@ -3394,8 +3434,8 @@ test('the public art is still met and shown as public-art/index.js and loop-gall
     'for (const it of sculptures) it.lod = lodLevel(Math.hypot(viewer.x - it.anchor.x, viewer.z - it.anchor.z), it.lod, radii);',
   ], 'core/public-art.mjs');
   // -- main.js: made with its ground, asked for what the cab meets after the roadside and before the parked cars, updated each frame from the camera
-  inOrder(read('waterfront/main.js'), PUBLIC_ART_MAIN_LINES.slice(0, 5), 'main.js (made)');
-  inOrder(read('waterfront/main.js'), PUBLIC_ART_MAIN_LINES.slice(5), 'main.js (asked)');
+  inOrder(read('waterfront/main.js'), PUBLIC_ART_MAIN_LINES.slice(0, 7), 'main.js (made)');
+  inOrder(read('waterfront/main.js'), PUBLIC_ART_MAIN_LINES.slice(7), 'main.js (asked)');
   // -- the core: in the cab's way and the race's cars' after the roadside, before the parked cars; picked with the boats
   inOrder(core, [
     "const art = harness ? null : context?.publicArt !== undefined ? context.publicArt : context?.roads ? null : slice.publicArt ? createSliceArt(slice.publicArt) : null;",
@@ -3477,7 +3517,8 @@ test('the south waterfront\'s circles and the market\'s tables are still met as 
   // -- main.js: asked for after the roadside, the south waterfront then the market's tables; struck after the roadside's update; stood again on a restart
   inOrder(main, [
     '...street.nearby(point), ...presidio.nearby(point), ...(arguello?.nearby(point) ?? []), ...southWaterfront.nearby(point), ...ferryStallContacts(promenade?.state.tents, point, knocks), ...rincon.nearby(point),',
-    '...publicArt.nearby(point), ...parked.nearby(point),',
+    // (the art is two parts now, as built: the loop gallery at the start, then Herb Caen Way's pieces; the core's one list keeps that order)
+    '...publicArt.nearby(point), ...(herbCaenArt?.nearby(point) ?? []), ...parked.nearby(point),',
   ], 'main.js (asked)');
   inOrder(main, ['street.update(DT, contacts);', 'southWaterfront.impact(DT,contacts);'], 'main.js (struck)');
   inOrder(main, ['street.reset();', 'southWaterfront.resetLamps();'], 'main.js (restart)');
@@ -3725,7 +3766,7 @@ test('the tyres still lay their marks and a controller still pulses as main.js, 
   // -- main.js: the view made on the ground and the kerbs; ticked right after the jolt and the put-back;
   // emptied by recoverCab and the restart; a pulse played while the pad drives, then none for six ticks
   inOrder(main, ['const trails = createTireTrails(scene, (x, z) => highwayLevel(x, z, car?.y ?? 0, ground(x, z)), curbs);'], 'main.js (the view)');
-  inOrder(main, ['suspension = collisionJolt(suspension, before, advanced, contacts, DT);', 'if (crashReset(suspension) || race.autoRejoin?.() || wrecks.due()) { recover(); wrecks.repair((riding ? riding.view : cab).body); return; }',
+  inOrder(main, ['suspension = collisionJolt(suspension, before, advanced, contacts, DT);', "else if (crashReset(suspension) || (race.autoRejoin?.() && !(race.resetHelp?.() === 'stuck' && trainer.info().holding)) || wrecks.due()) { recover(); wrecks.repair((riding ? riding.view : cab).body); return; }",
     'const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle, puddleAt: tirePuddleAt });',
     'trails.tick(tires, DT);', "mode === 'driver' &&", 'gamepadDriving &&', 'simTick >= nextPulse &&',
     'const pulse = impactFeedback(suspension, previousSuspension, car, before);', 'if (pulse) {', 'nextPulse = simTick + 6;',
@@ -3837,15 +3878,18 @@ test('the reset prompt is still asked, worded, kept and answered as main.js, res
   inOrder(main, ['const resetHint = createResetHintView({ parent: $(\'race-count\')?.parentElement ?? document.body, storage: store, onReset: () => recover() });',
     'suspension = collisionJolt(suspension, before, advanced, contacts, DT);',
     // (wrecks.busy: the rockets' wreck physics, handlingDoor: the driver's own door, kinds: the ray gun's shots, none of them
-    // carried, README gap list; the course list, race.listOpen, is the app's pause card, which pauses the drive)
-    "resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && !wrecks.busy() && !handlingDoor && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden || race.listOpen(), kinds: gunplay?.kinds, dt: DT });",
-    'if (crashReset(suspension) || race.autoRejoin?.() || wrecks.due()) { recover(); wrecks.repair((riding ? riding.view : cab).body); return; }'], 'main.js');
+    // carried, README gap list; the course list, race.listOpen, is the app's pause card, which pauses the drive; since Dec 30
+    // a page up or a card holding the pad's buttons while the prompt is not shown counts as a menu too, gears is a smart
+    // trainer's d-pad, onFoot the player out of the car: the app's cards pause the drive, and it has neither trainer nor feet)
+    "resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && !wrecks.busy() && !handlingDoor && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: pageUp() || race.listOpen() || (padInMenu && !resetHint.shown), kinds: gunplay?.kinds, gears: trainer.dpad() && !walking.player && !(gunplay?.armed || gunplay?.down), onFoot: Boolean(walking.player) && !aboard && !handlingDoor && !gunplay?.armed, dt: DT });",
+    "else if (crashReset(suspension) || (race.autoRejoin?.() && !(race.resetHelp?.() === 'stuck' && trainer.info().holding)) || wrecks.due()) { recover(); wrecks.repair((riding ? riding.view : cab).body); return; }"], 'main.js');
   // -- the view: what it reads and keeps, and the controller's reset (d-pad up while the player drives)
   inOrder(view, ['let hint = createResetHint(readResetHint(storage));', 'const down = Boolean(pad?.buttons?.[RESET_HINT.padButton]?.pressed);',
     'const r = stepResetHint(hint, s);', 'hint = r.hint;', 'if (r.save) writeResetHint(storage, r.save);', 'draw(r.reason, r.countdown, Boolean(s.racing), r.tip);',
-    "if (edge && s.driving && !s.menuOpen && padUp({ kinds: s.kinds, asked: shown }) === 'reset' && onReset) { padResets++; onReset(); }"], 'reset-hint-view.js');
-  // (d-pad up resets unless the ray gun is out and the prompt is not asking: the drive has no gun, so it always resets)
-  assert.ok(read('waterfront/pad-buttons.mjs').includes("export const padUp = ({ kinds = false, asked = false } = {}) => kinds && !asked ? 'shot' : 'reset';"), 'pad-buttons.mjs padUp');
+    "if (edge && (s.driving || s.onFoot) && !s.menuOpen && padUp({ kinds: s.kinds, asked: shown, gears: s.gears }) === 'reset' && onReset) { padResets++; onReset(); }"], 'reset-hint-view.js');
+  // (d-pad up resets unless the prompt is not asking and the ray gun is out (a shot) or a smart trainer rides (a harder gear):
+  // the drive has neither, so it always resets; nor does it go on foot)
+  assert.ok(read('waterfront/pad-buttons.mjs').includes("export const padUp = ({ kinds = false, asked = false, gears = false } = {}) => asked ? 'reset' : kinds ? 'shot' : gears ? 'gear' : 'reset';"), 'pad-buttons.mjs padUp');
   inOrder(view, ['const words = resetHintText(reason, { device, racing, countdown });', "tap.hidden = device !== 'touch';", "title.hidden = device === 'touch';", 'tip.hidden = !withTip;'], 'reset-hint-view.js (draw)');
   // -- the race: its help while it races, and the put-back it asks for
   inOrder(race, ["resetHelp: () => (state.phase === 'racing' ? help.offer : null),", "rejoinIn: () => (state.phase === 'racing' ? help.rejoinIn : null),",
@@ -4156,7 +4200,16 @@ test('Bay FM\'s host is still made, updated, held and cut short as grid.js, main
   assert.ok(first.includes("const KEY = 'bayFmFirstSong';") && first.includes('export function firstSong(titles, { random = Math.random, storage } = {}) {'), 'first-song.mjs: its key and its random number and store');
   assert.ok(readFileSync(new URL('../FogCityVision/Sources/AppModel.swift', import.meta.url), 'utf8').includes('static let firstSong = "bayFmFirstSong"'), 'the app keeps it under the same key');
   assert.ok(radio.includes("try { generalCursor = Number(globalThis.localStorage.getItem('bayFmGuideCursor')) || 0; } catch { /* Storage is optional. */ }"), 'the general rotation read from the device');
-  assert.ok(radio.includes('    () => hostOn && !blocked && !isMuted() && !document.hidden && !budget?.onFoot,'), 'when the host may speak');
+  assert.ok(radio.includes('    () => hostOn && voicesOn() && !blocked && !isMuted() && !document.hidden && !budget?.onFoot,'), 'when the host may speak');
+  assert.ok(radio.includes('onVoicesChange((on) => { if (!on) host.cancel(true); });'), 'the voices turned off end the host\'s break');
+  // (the game's voices switch: its key, its default and its label, which the app keeps and shows; the core's host asks it as radio.js does)
+  const voicesSwitch = read('waterfront/voices/switch.mjs'), app = readFileSync(new URL('../FogCityVision/Sources/AppModel.swift', import.meta.url), 'utf8');
+  assert.ok(voicesSwitch.includes("export const VOICES_KEY = 'fogcity.voices.v1';") && voicesSwitch.includes("try { on = storage?.getItem(VOICES_KEY) !== 'off'; } catch { on = true; }")
+    && voicesSwitch.includes("export const voicesLabel = (on) => (on ? 'Voices on' : 'Voices off');"), 'voices/switch.mjs');
+  assert.ok(app.includes('static let voices = "fogcity.voices.v1"') && app.includes('voices = d.string(forKey: Keys.voices) != "off"') && app.includes('d.set(voices ? "on" : "off", forKey: Keys.voices)'), 'the app keeps the switch as the game does');
+  assert.ok(readFileSync(new URL('../FogCityVision/Sources/LauncherView.swift', import.meta.url), 'utf8').includes('Toggle(model.voices ? "Voices on" : "Voices off", isOn: $model.voices)'), 'and shows it with the game\'s label');
+  const bay = readFileSync(new URL('../core/bay-fm.mjs', import.meta.url), 'utf8');
+  assert.ok(bay.includes('() => hostOn && voices && !blocked && !isMuted() && !hidden && !budget?.onFoot,') && bay.includes('if (voices && !speaking) host.cancel(true);'), 'the core\'s host asks the switch');
   assert.ok(radio.includes("if (document.hidden) { host.cancel(); player.pause(); } else play();"), 'the page hidden cuts the line');
 });
 
@@ -4392,7 +4445,7 @@ test("the sidewalks are still drawn in concrete.js's poured concrete, by roadsid
   ]) assert.ok(forecourt.includes(line), `forecourt.mjs: ${line}`);
   // (the curb view's `aged` dressing, the gutters, the sidewalks' age and the kerbs' paint, and its
   // sidewalk backs and kerb feet are not drawn on the headset yet: README's list of what is not carried)
-  assert.ok(read('waterfront/main.js').includes('const forecourt = createForecourt(routeCurbs, terrainGround, curbTop);') && /createCurbView\(\s*scene,\s*route,\s*routeCurbs,\s*world,\s*curbRoads\(roads\),\s*markings,\s*forecourt\.strips,\s*\{ aged: !low && params\.get\('roadWear'\) !== '0' \},\s*\)/.test(read('waterfront/main.js')), "main.js hands the forecourt's strips to the curb view");
+  assert.ok(read('waterfront/main.js').includes('const forecourt = createForecourt(routeCurbs, terrainGround, curbTop);') && /pieces\(createCurbView\(\.\.\.given\)\)\)\([^\n]*\n\s*scene,\s*route,\s*routeCurbs,\s*world,\s*curbRoads\(roads\),\s*markings,\s*forecourt\.strips,\s*\{ aged: !low && params\.get\('roadWear'\) !== '0', path: trailEdge\(/.test(read('waterfront/main.js')), "main.js hands the forecourt's strips to the curb view");
   assert.ok(curbs.includes('export const MARINA_WALK_WIDTH=6.25;') && curbs.includes('export const CURB_STEP=2.5, CURB_WIDTH=2.35, CURB_CELL=16;'));
   const exporter = read('visionos/tools/export-scene.mjs');
   for (const line of [
@@ -4647,9 +4700,10 @@ test('the playground is still attached, offered, begun, ended, keyed, padded, wo
     "fare, menuOpen: !$('options').hidden, cameraMode, eyeLevel: eyeLevel || walking.riding, autopilot, autopilotEnded,",
     'place: (p, { keepDriving } = {}) => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }, { keepDriving }); },'], 'main.js (attachPlayground)');
   inOrder(main, ['const edge = (i) => { const p = !!pad.buttons[i]?.pressed, was = menuPadHeld.get(i); menuPadHeld.set(i, p); return p && !was; };',
-    'a = edge(0), b = edge(1), x = edge(PAD.x);', 'if (a || b || x) {',
-    "const driving = drivesOn(Math.hypot(car.speed, car.lateral), pad.buttons[PAD.rt]?.value ?? 0), press = { a, b, x: x && !gunplay?.armed, driving };",
-    "if ((mode === 'driver' && [missions(), globalThis.__fogPlayground, globalThis.__fogLoops].some((part) => part?.padCard?.(press))) || race?.padCard({ a, b, driving, car })) { menuPadLatched = true; return true; }",
+    'a = edge(0), b = edge(1), x = edge(PAD.x), y = edge(PAD.y);', 'if (a || b || x || y) {',
+    // (y: a mission's other button, 'second' (pad-buttons.mjs cardY); the playground's padCard and the race's take no Y, and the drive has no missions)
+    "const driving = drivesOn(Math.hypot(car.speed, car.lateral), pad.buttons[PAD.rt]?.value ?? 0), press = { a, b, x: x && !gunplay?.armed, y, driving };",
+    "if ((mode === 'driver' && [missions(), globalThis.__fogPlayground, globalThis.__fogLoops].some((part) => part?.padCard?.(press))) || (a || b || x) && race?.padCard({ a, b, driving, car })) { menuPadLatched = true; return true; }",
     'if (menuPadLatched && [0, 1, 2, 3, 9].some(i => pad.buttons[i]?.pressed)) return true;', 'menuPadLatched = false;'], 'main.js (menuPad)');
   inOrder(main, ['padInMenu = menuPad(pad);', "farePadHeld = !!pad?.buttons[PAD.x]?.pressed;"], 'main.js (a taken press asks for no fare)');
   inOrder(core, ['const view = eyeView();',
@@ -4689,8 +4743,11 @@ test('the playground is still attached, offered, begun, ended, keyed, padded, wo
     'const v = Math.max(0, Math.min(1, Number(m.value) || 0)), hot = v >= (m.warn ?? 0.75);', "box.gaugeBar.style.background = m.tone && !hot ? m.tone : '';",
     'function hud(h, g) {', 'put(box.clock, clock(h.clock));', "box.clock.classList.toggle('urgent', !KINDS[current.kind].countsUp && h.clock < 10);",
     "put(box.lines, h.lines.join('\\n'));", 'gauge(h.meter);', "box.bar.style.width = Math.round(100 * Math.max(0, Math.min(1, h.progress))) + '%';",
-    'const bearing = Math.atan2(h.target.x - me.x, -(h.target.z - me.z)), look = Math.atan2(viewDir.x, -viewDir.z);',
-    "put(arrow.querySelector('span'), h.target.way ? h.target.label : `${h.target.label} · ${distanceText(Math.hypot(h.target.x - me.x, h.target.z - me.z))}`);",
+    // (since Dec 30 a target may carry `aim`, a point ahead along the streets, and `metres`, the drive there: only a
+    // delivery does, kinds/delivery.mjs, which the drive does not run (core/playground.mjs RUNS_HERE): for the rest the same)
+    'const to = h.target.aim ?? h.target, far = h.target.metres ?? Math.hypot(h.target.x - me.x, h.target.z - me.z);',
+    'const bearing = Math.atan2(to.x - me.x, -(to.z - me.z)), look = Math.atan2(viewDir.x, -viewDir.z);',
+    "put(arrow.querySelector('span'), h.target.way ? h.target.label : `${h.target.label} · ${distanceText(far)}`);",
     'const n = KINDS[current.kind].notify?.(e, current);', 'if (n.toast) toast(n.toast, n.seconds);',
     "if (n.emit) { const { type, ...rest } = n.emit; emit({ type, id: current.id, kind: current.kind, ...rest }); }"], 'index.js (sample, run box, arrow, notes)');
   inOrder(index, ['const dt = Math.min(0.2, Math.max(0, (ms - lastFrame) / 1000));',
@@ -4722,8 +4779,14 @@ test('the playground is still attached, offered, begun, ended, keyed, padded, wo
   inOrder(view, ['const COLUMN_H = 70;', 'const ringGeo = new T.RingGeometry(4.2, 5.4, 48);', 'badge.center.set(0.16, 0);', 'badge.position.y = 5;',
     'm.g.visible = !hidden && !active && d < 2600;', 'const s = Math.max(5, Math.min(60, d * 0.045));', 'm.badge.scale.set(s * 3.2, s, 1);', 'm.badge.position.y = 5 + Math.min(40, d * 0.02);',
     'if (quiet) m.beam.visible = false; else updateBeam(m.beam, Math.hypot(d, air), { opacity: 0.75 });', 'm.badge.visible = !quiet && (air > 40 || d < 300);',
+    // (since Dec 30 a badge gets its picture the first time it shows, one a frame: PlaygroundMarks.pictured)
+    'if (m.badge.visible && m.badge.material.map === NO_BADGE) {', 'if (drew) m.badge.visible = false;', 'else { m.badge.material.map = m.picture(); drew = true; }',
     'm.ring.material.opacity = 0.55 + 0.3 * Math.sin(clock * 3 + id.length);', 'target.position.set(targetAt.x, ground(targetAt.x, targetAt.z), targetAt.z);',
     'updateBeam(targetBeam, target.position.distanceTo(eye), { opacity: 0.95, wide: 5 });', 'targetRing.material.opacity = 0.6 + 0.35 * Math.sin(clock * 6);'], 'view.js');
+  inOrder(view, ['clock += dt;', 'let drew = false;', 'for (const [id, m] of markers) {'], 'view.js (update)');
+  inOrder(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/Playground.swift'), ['var drew = false', 'for m in info.markers {',
+    'var badgeShown = !shown.quiet && (air > v.badge.air || d < v.badge.near)', 'if badgeShown && !pictured.contains(m.id) {', 'if drew {', 'badgeShown = false',
+    'pictured.insert(m.id)', 'drew = true'], 'Playground.swift (PlaygroundMarks.update)');
   inOrder(beam, ['float middle = dot(normalize(vOut), normalize(vEye));', 'gl_FragColor = vec4(color, middle * middle * pow(1.0 - vUp, 1.3) * opacity);',
     'export const beamGeometry = (height, radius = 1.5) => new T.CylinderGeometry(radius, radius, height, 24, 1, true).translate(0, height / 2, 0);',
     'export function updateBeam(beam, far, { opacity = 1, wide = 6 } = {}) {', 'const strength = opacity * T.MathUtils.smoothstep(far, 14, 45), width = T.MathUtils.clamp(far / 150, 1, wide);',
@@ -4842,7 +4905,8 @@ test("the game still hides a DataSF building by collapsing its range in the tile
     'const v = arr[first] ?? 0;',
     'for (let i = first; i < first + count && i < arr.length; i++) arr[i] = v;',
   ]) assert.ok(streamer.includes(line), `tile-streamer.ts applyHidden: ${line}`);
-  assert.ok(city.includes('const landmarkSources = [...(options.replacedBuildings ?? []), ...exhibitionBuildings, ...RINCON_RESTAURANTS,...oldMiraSite, unionIronWorksParcel, audiffredParcel, hillstoneParcel, ...hillstoneCanopies];'), 'city.js: the sites it draws its own models on');
+  // (One Market's records too, city/one-market.mjs: the page hides them as it hides the rest, and the capture reads what it hid)
+  assert.ok(city.includes('const landmarkSources = [...(options.replacedBuildings ?? []), ...exhibitionBuildings, ...RINCON_RESTAURANTS,...oldMiraSite, unionIronWorksParcel, audiffredParcel, hillstoneParcel, ...hillstoneCanopies, ...ONE_MARKET_RECORDS];'), 'city.js: the sites it draws its own models on');
   assert.ok(city.includes('hide([...landmarkSources.map(record => record.id),powerhouseId]);'), 'city.js: hides them');
   for (const line of [
     'const g = o.geometry, ranges = g?.userData?.fcBuildings;',
@@ -4952,7 +5016,7 @@ test("the game's land round the bay is still placed by landforms.js's vertex sha
   // the look's day over the presets before the atmosphere is made, and the weather's haze on the fog (capture-landforms pageSetup)
   assert.ok(look.includes('const day = applyDay(PRESETS, s.day, { time: timeFromParams(query), dayOfYear });'), 'look/index.js: applyDay');
   assert.ok(look.includes('fog.density = fogWritten = fogBase * w.haze;'), 'look/index.js: the haze');
-  assert.ok(main.indexOf('const sceneLook = createLook(') >= 0 && main.indexOf('const sceneLook = createLook(') < main.indexOf('createAtmosphere ?? createLowSky)(scene'), 'main.js: the look made before the atmosphere');
+  assert.ok(main.indexOf('const sceneLook = createLook(') >= 0 && main.indexOf('const sceneLook = createLook(') < main.indexOf('const sky = await pieces((fullSky?.atmosphereSteps ?? createLowSky)(scene'), 'main.js: the look made before the atmosphere');
   // the Swift mirror of the placing and of the fit
   for (const line of [
     'var rel = p - eye',
@@ -5044,8 +5108,11 @@ test("the game still grows its ground cover as ground-cover.mjs runs it, and dra
   ]) assert.ok(city.includes(line), `city.js: ${line}`);
   assert.ok(cover.includes('const tintNear = (geo, matrixWorld) => runSteps(tintNearSteps(geo, matrixWorld));'), 'ground-cover.js: tintNear runs the steps');
   assert.ok(streamer.includes('if (isGround && this.opts.tintSteps) yield* this.opts.tintSteps(geo, mesh.matrixWorld);'), 'tile-streamer.ts: the steps after the tint');
-  assert.ok(main.includes('const worldLoad = loadWorld(fetch, openingPack, extras?.tables, startArea)') && /const \[fullSky, \{ world, gates, roads,[^\n]*\] =\n\s*await Promise\.all\(\[skyLoad, worldLoad,/.test(main), 'main.js: roads from loadWorld');
-  assert.ok(main.includes('streetJson, roads, clearTreeSite, buildingCells: world.cells, intersections,'), 'main.js: the city\'s roads and building cells');
+  // (since the start menu loads the game behind it: load-time/start-world.mjs openWorld, world.mjs loadWorld)
+  assert.ok(main.includes('const worldLoad = (ahead?.world.catch(() => openWorld({ params })) ?? openWorld({ openingPack, extras, params, run: wholeCity, pace: own.pace })') && read('waterfront/load-time/start-world.mjs').includes('export const openWorld = ({ openingPack = null, extras = null, params, run, pace }) => loadWorld(fetch, openingPack, extras?.tables,')
+    && /const \[fullSky, \{ world, gates, roads,[^\n]*\] =\n\s*await Promise\.all\(\[skyLoad, worldLoad,/.test(main), 'main.js: roads from loadWorld');
+  // (since Dec 30 also packTile: a tile from the street pack in memory, the same tile as its own file)
+  assert.ok(main.includes('streetJson, packTile, roads, clearTreeSite, buildingCells: world.cells, intersections,'), 'main.js: the city\'s roads and building cells');
   // the streamer drops a tile ground's triangles on the water, then tints it (ground-cover.mjs in that order)
   assert.ok(/dropWaterTriangles\(geo, mesh\.matrixWorld\);\n\s*this\.opts\.tintGround\?\.\(geo, mesh\.matrixWorld\);/.test(streamer), 'tile-streamer.ts: drop, then tint');
   assert.ok(/dropped \+= dropWaterTriangles\(geo, new Matrix4\(\)\);\n[^\n]*\n\s*if \(parks\.length\) parked \+= tintParks\(geo, new Matrix4\(\), parks\);\n\s*cover\.tintNear\(geo, new Matrix4\(\)\);/.test(layout), 'ground-cover.mjs: drop, then tint');
@@ -5079,10 +5146,9 @@ test('the game still lays its photographed coastal ground as ground.js and main.
     "import campus from './washington-campus.json' with {type:'json'};",
     'const surfaces = [...coastal, ...upperFort, ...fortMason, campus];',
     "const photos = { west, marina, 'washington-campus':campusPhoto, 'upper-fort-mason':upperPhoto, 'great-meadow': meadow };",
-    'const CELL = 10;',
-    `xyz.push(x, height(x, z) + ${SITE_LIFT}, z);`,
-    'uv.push((x - x0) / (x1 - x0), 1 - (z - z0) / (z1 - z0));',
-    'indices.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1);',
+    // (since Dec 30 the lattice of patch.mjs: 10 m cells, a cell beside a street cut into the ground laid in 2.5 m parts)
+    "import { patchSteps, patchTop } from './patch.mjs';",
+    'const { xyz, uv, turf, sand, indices } = yield* patchSteps(bounds, height, (x, z) => [',
     'map: texture, roughness: 1, metalness: 0,',
     'transparent: true, depthWrite: false, alphaTest: 0.015, polygonOffset: true, polygonOffsetFactor: -1,',
     "mat.customProgramCacheKey = () => 'coastal-ground:v8';",
@@ -5092,6 +5158,17 @@ test('the game still lays its photographed coastal ground as ground.js and main.
     "mesh.name = 'Coastal ground ' + site.spec.id;",
     'site.mesh = mesh;',
   ]) assert.ok(ground.includes(line), `ground.js: ${line}`);
+  {
+    const patch = read('waterfront/landscape/patch.mjs');
+    for (const line of [
+      `export const PATCH_CELL = 10, PATCH_LIFT = ${SITE_LIFT}, PATCH_PARTS = 4;`,
+      'const FLAT = 0.03;',
+      'if (Number.isNaN(kept[k])) kept[k] = height(left + a * PART, near + b * PART) + PATCH_LIFT;',
+      'xyz.push(x, y, z); uv.push((x - x0) / (x1 - x0), 1 - (z - z0) / (z1 - z0)); turf.push(t); sand.push(s);',
+      'if (!inParts(ix, iz)) { indices.push(a, c, b, b, c, d); continue; }',
+      'for (let j = 0; j < PATCH_PARTS; j++) for (let i = 0; i < PATCH_PARTS; i++) indices.push(point(i, j), point(i, j + 1), point(i + 1, j), point(i + 1, j), point(i, j + 1), point(i + 1, j + 1));',
+    ]) assert.ok(patch.includes(line), `patch.mjs: ${line}`);
+  }
   assert.deepEqual(SITE_FILES, ['waterfront/landscape/surfaces.json', 'waterfront/landscape/fort-mason/upper-surfaces.json', 'waterfront/landscape/fort-mason/surfaces.json', 'waterfront/landscape/washington-campus.json']);
   assert.ok(main.includes('const groundCover = createCoastalGround(scene, (x,z)=>pierCut(x,z)||harborGrade.model.bankAt(x,z) ? harborGrade.drawnGround(x,z) : ground(x,z), renderer, bikeTrail.clearance);'), 'main.js: the coastal ground on the drawn ground');
   assert.ok(main.includes('groundCover.update(sceneryViewer,camera.position.y);'), 'main.js: the sites met round the viewer');
@@ -5111,6 +5188,10 @@ test('the game still lays Golden Gate Park\'s ground as golden-gate-park/index.j
   // index.js: the seven patches, each a 10 m lattice lifted over the ground it is handed, in the game's park material
   for (const line of PATCH_LINES) assert.equal(park.split(line).length - 1, 1, `index.js: ${line}`);
   assert.equal(PARK_PATCHES.length, 7);
+  {
+    const { groundPieces } = await import('../../waterfront/ggp-ground/dressed.mjs');
+    assert.deepEqual(groundPieces().map(({ id, bounds, detail }) => ({ id, bounds, detail: Boolean(detail) })), PARK_PATCHES.map(({ id, bounds, detail }) => ({ id, bounds, detail: Boolean(detail) })), 'dressed.mjs groundPieces: the patches the tool has');
+  }
   assert.ok(park.includes('const [x0,z0,x1,z1]=bounds, nx=(x1-x0)/10, nz=(z1-z0)/10;'), 'index.js: the patches\' 10 m lattice');
   assert.ok(park.includes('for (let i=0;i<p.count;i++)p.setY(i,ground(p.getX(i),p.getZ(i))+lift);'), 'index.js: lifted over the ground');
   // ground-material.js: the cut-out on the aerial's outline, the lawn near the eye and the graded aerial far off
@@ -5339,6 +5420,9 @@ test('the opening run\'s finish is still left, noted and, with the loop fare, bo
     "if (end === 'line') { finishAt = tick + Math.round(SHOW_S / DT); return; }",
     'const booked = loopFare && startParkRide();',
   ]) assert.ok(core.includes(line), `drive-core.mjs: ${line}`);
+  // (the player went on: second-game.mjs wentOn, and the core's: a race on, or a fare session's target, a fare's pickup or drop)
+  assert.ok(read('waterfront/sticky/second-game.mjs').includes("export const wentOn = (fare, racePhase) => (Boolean(fare) && fare.phase !== 'complete') || ['grid', 'countdown', 'racing'].includes(racePhase);"));
+  assert.ok(core.includes('if (race || shift?.target()) return;'));
   // sticky/index.js: the ride only with ?loopFare=1, reserved at the opening run's start; the finish at
   // the line (the race left at once, the place first for SHOW_S, then the ride if asked and the note, no
   // kicker), else the race left and offerAgain's note; the note's seconds; gone once the rider rides
@@ -5350,10 +5434,17 @@ test('the opening run\'s finish is still left, noted and, with the loop fare, bo
     "else { run = runOff(run); if (raceInfo.how !== 'forfeit') leaveRace(); offerAgain('Race unfinished', 'No finish reward', false); }",
     'leaveRace();',
     'await new Promise((done) => setTimeout(done, SHOW_S * 1000)); // (the place has the screen first: finish/)',
-    "if (get().fare || ['grid', 'countdown', 'racing'].includes(race.info().phase)) { run = runOff(run); return; } // (the player went on already)",
+    // (since Dec 30 sticky/second-game.mjs wentOn: a complete fare no longer counts as going on, as the core's shift?.target())
+    'if (wentOn(get().fare, race.info().phase)) { run = runOff(run); send().catch(() => {}); return; } // (the player went on already: no note, and the time still counts)',
     "const placeText = ordinal(place) + ' of ' + of;",
     'const booked = ferry && loopFare && act.startParkRide();',
-    "const second = !booked && run.phase === 'race' && secondWanted(globalThis.__fogMissions) && startSecond();",
+    // (since Dec 30 the race-end chooser, race-end/view.js: the headset has none and no getaway, so the game's own
+    // path without one, `runOff` unless the loop's fare is booked, as the core's)
+    'const chooser = !booked && globalThis.__fogRaceEnd;',
+    "const wantSecond = !booked && run.phase === 'race' && secondWanted(globalThis.__fogMissions);",
+    'const second = !chooser && wantSecond && startSecond();',
+    'if (chooser) offerAfterOpening(chooser, { raced, wantSecond });',
+    "else run = booked || second ? raceDone(run, raced, runT, second ? 'mission' : 'fare') : runOff(run);",
     "const line = r.reward ? placeText + ' · ' + runClock(seconds)",
     ": runClock(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');",
     "const note = showFinishNote(r.reward ? 'You earned $1,000' : placeText, line,",
@@ -5440,7 +5531,8 @@ test("the soft flare round a moving car's lit lamps is still glow.js's, placed b
     "uniforms.uFogDensity.value = fog?.isFogExp2 ? fog.density : fog?.isFog ? 1.6 / Math.max(1, fog.far) : 0;",
   ]) assert.ok(glow.includes(line), `glow.js: ${line}`);
   // (gl_PointSize is the point's width in pixels and uScale the pixels a metre spans at a metre: the flare is size * spread metres across)
-  assert.ok(glow.includes('? (buffer.y * (camera.zoom || 1)) / (2 * Math.tan(T.MathUtils.degToRad(camera.fov) / 2))'), 'glow.js: uScale');
+  // (since Dec 30 the angle's size, for the car's mirror whose cube cameras have a negative angle: the eye's is positive, the same sum)
+  assert.ok(glow.includes('? (buffer.y * (camera.zoom || 1)) / (2 * Math.tan(T.MathUtils.degToRad(Math.abs(camera.fov)) / 2))'), 'glow.js: uScale');
   assert.ok(glow.includes('vec2 p = gl_PointCoord * 2.0 - 1.0;'), 'glow.js: the profile over the point');
   for (const line of [
     `...lamps.tail.map((a) => ({ ...a, role: 'tail', size: ${L.size.tail} })),`,
@@ -5519,8 +5611,9 @@ test('the cab is still finished as vehicle.js createCab finishes it (export-scen
     "if (material.name === 'rear_lens_cover') material.depthWrite = false;",
     "    if (material.name === 'paint') {\n      paints.push(material);\n" +
       `      material.metalness = ${p.metallic};\n      material.roughness = ${p.roughness};\n      material.clearcoat = ${p.clearcoat};\n      material.clearcoatRoughness = ${p.clearcoatRoughness};\n      if (ride?.paint) Object.assign(material, ride.paint.finish);\n`,
-    // (since Dec 24 its shader also slides a street through the clear coat and shows dents and scuffs: README gap list)
-    '      dentPaint(material, dented);\n      streetShine(material, scuffed, ride?.paint?.street);\n    }',
+    // (since Dec 24 its shader also slides a street through the clear coat and shows dents and scuffs, since Dec 30 the real
+    // street round the car too, a cube picture street-capture.js keeps: README gap list)
+    '      dentPaint(material, dented);\n      streetShine(material, scuffed, ride?.paint?.street, true);\n    }',
     "if (material.name === 'glass') finishGlass(material, convertible);",
     "headlights.push({ material, optics: fitHeadlight(material, headBulbs, led) });",
     "const led = Boolean(lampPoints.headBulbs);",
@@ -5550,7 +5643,9 @@ test('what the game draws see-through without depth writes is still drawn so (ex
   has('waterfront/markers.js', 'transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2,');
   has('waterfront/markers.js', 'transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, fog: false,');
   has('waterfront/playground/view.js', 'transparent: true, opacity, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide');
-  has('waterfront/playground/view.js', 'const badge = new T.Sprite(new T.SpriteMaterial({ map: badgeTexture(ch.kind, ch.name), transparent: true, depthWrite: false, fog: false }));');
+  // (since Dec 30 a stand-in picture until the badge is first shown, then badgeTexture's: capture-playground-badges.mjs draws that one)
+  has('waterfront/playground/view.js', 'const badge = new T.Sprite(new T.SpriteMaterial({ map: NO_BADGE, transparent: true, depthWrite: false, fog: false }));');
+  has('waterfront/playground/view.js', "markers.set(ch.id, { g, beam, ring, badge, y, picture: () => badgeTexture(ch.kind, ch.name) });");
   has('waterfront/race/waypoints-view.js', 'const unlit = (map, opacity = 1) => new T.MeshBasicMaterial({ map, transparent: true, opacity, side: T.DoubleSide, forceSinglePass: true, toneMapped: false, fog: false, depthWrite: false });');
   has('waterfront/race/field-game.js', 'const s = new T.Sprite(new T.SpriteMaterial({ map: tex, depthWrite: false, transparent: true }));');
   has('waterfront/race/pickups-view.js', 'depthWrite: false, toneMapped: false, fog: false, side: T.DoubleSide, forceSinglePass: true });');
@@ -5574,7 +5669,8 @@ test('what the game draws see-through without depth writes is still drawn so (ex
 
 test("the street scenery capture still leaves out the junction boxes and their paint, which the exporter lays from street-detail.ts's own meshes", () => {
   const detail = read('src/render/street-detail.ts');
-  for (const line of ['this.group.name = "street-detail";', 'const m = buildMarkingMeshes(cell.junctions, this.opts.ground);',
+  // (since Dec 30 a cell keeps its junctions as they came and decodes them when built: the same marks)
+  for (const line of ['this.group.name = "street-detail";', 'const floor: THREE.Mesh[] = [], junctions = cell.junctions.map(r => decodeJunction(r));', 'const m = buildMarkingMeshes(junctions, this.opts.ground);',
     'patch.name = `junctions ${cell.key}`;', 'paint.name = `road paint ${cell.key}`;']) assert.ok(detail.includes(line), `street-detail.ts: ${line}`);
   assert.ok(read('visionos/tools/capture-scenery.mjs').includes("if (sub === 'street-detail' && /^(road paint|junctions) /.test(names[2] ?? o.name)) return false;"), 'capture-scenery.mjs leaves both out');
   assert.ok(read('visionos/tools/export-scene.mjs').includes('const marks = buildMarkingMeshes(junctions, (x, z) => meshGroundHeight(world, x, z) ?? 0);'), 'export-scene.mjs lays them');
@@ -5585,7 +5681,7 @@ test('the park\'s groups are still stepped, placed and drawn as park-life/index.
   const core = readFileSync(new URL('../core/park-life.mjs', import.meta.url), 'utf8');
   // (the game's lines the core copies as they are: each still the game's, and still the core's)
   for (const line of [
-    "const groups = placeGroups(acts ? PLAN : PLAN.filter((p) => !p.act), { low }).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));",
+    'const placesFor = ({ acts, low }) => placeGroups(acts ? PLAN : PLAN.filter((p) => !p.act), { low });',
     'scan.age = 0; scan.size = groups.length; scan.x = eye.x; scan.z = eye.z; scan.list = [];',
     'for (const g of scan.list) g.d = Math.sqrt(far2(g));',
     'for (const g of live) g.wasLive = g.live;',
@@ -5631,12 +5727,13 @@ test('the park\'s groups are still stepped, placed and drawn as park-life/index.
   }
   // (the game's lines the core writes in its own words: each pinned in both)
   for (const [game, mine] of [
+    ["const groups = (places ?? placesFor({ acts, low })).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));", "const groups = placesFor({ acts, low }).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));"],
     ['export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, NEAR_FAR_M = 60, SMALL_PROP_M = 120, ACT_NEAR_MAX = 5;', 'liveM: 520, wakeM: 900, nearM: 26, smallPropM: 120, lift: 0.085,'],
     ['const SCAN = 20, SCAN_M = 60;', 'scan: 20, scanM: 60,'],
     ['const LAZY_M = 62, LAZY_EVERY = 3, FARTHER_M = 110, FARTHER_EVERY = 5;', 'lazyM: 62, lazyEvery: 3, fartherM: 110, fartherEvery: 5'],
     ['const LIFT = 0.085;', 'lift: 0.085'],
     ["    ?? ground(x, z) + (g.venue === 'concourse' ? CONCOURSE_LIFT : LIFT);", "    ?? ground(x, z) + (g.venue === 'concourse' ? CONCOURSE_LIFT : PARK_LIFE.lift);"],
-    ["const acts = !low && params.get('busy') !== '0';", 'const acts = !low;'],
+    ["return { params, low, acts: !low && params.get('busy') !== '0' };", 'const acts = !low;'],
     ['const support = (g, x, z) => g.stage ? g.stageY : (g.visit || g.town ? sidewalk?.(x, z) : null)', 'const support = (g, x, z) => g.stage ? g.stageY : (g.visit || g.town ? sidewalk?.(x, z) : null)'],
     ['if (++scan.age >= SCAN || scan.size !== groups.length || (scan.x - eye.x) ** 2 + (scan.z - eye.z) ** 2 > (SCAN_M / 2) ** 2) {', 'if (++scan.age >= PARK_LIFE.scan || scan.size !== groups.length || (scan.x - eye.x) ** 2 + (scan.z - eye.z) ** 2 > (PARK_LIFE.scanM / 2) ** 2) {'],
     ['for (const g of groups) { const d2 = far2(g); if (d2 < least) least = d2; if (d2 < ((g.liveM ?? LIVE_M) + SCAN_M) ** 2) scan.list.push(g); }', 'for (const g of groups) { const d2 = far2(g); if (d2 < least) least = d2; if (d2 < ((g.liveM ?? PARK_LIFE.liveM) + PARK_LIFE.scanM) ** 2) scan.list.push(g); }'],
@@ -5673,7 +5770,7 @@ test('the park\'s groups are still stepped, placed and drawn as park-life/index.
   for (const line of [
     'export const outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];',
     "  if (m.kind !== 'adult' || m.sport || m.vest || m.skates || m.role === 'runner' || m.role === 'skater') return null;",
-    "  return discoLook(m.seed, outfitOf(m), m.role === 'dancer');",
+    "  return discoLook(m.seed, outfitOf(m), m.role === 'dancer' || m.hippie === true);",
     "  const plain = m.kind === 'adult' && !(m.sport || m.vest || m.skates || m.role === 'runner' || m.role === 'skater');",
     '  const body = plain ? outfitLook(outfitOf(m)) : null, print = plain ? parkPrint(m) : null;',
     '  if (!body) return lookFor(m, print);',
@@ -5682,7 +5779,10 @@ test('the park\'s groups are still stepped, placed and drawn as park-life/index.
     assert.ok(near.includes(line), `park-life/near-bodies.js: ${line}`);
     assert.ok(core.includes(line), `core/park-life.mjs no longer copies: ${line}`);
   }
-  assert.ok(main.includes('parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, knocks, promenade, sidewalk });'), 'main.js calls park life once a frame with the car');
+  // (since Dec 30 `unseen` behind the loading photo: park life made in that frame, first stepped in the next; the headset has no
+  // loading photo, its world made before the drive)
+  assert.ok(main.includes('parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, knocks, promenade, sidewalk, unseen: airPhase.settling });'), 'main.js calls park life once a frame with the car');
+  assert.ok(index.includes('if (state.unseen) return instance; // (behind the loading photo: their bodies in the next frame, the two together take a tenth of a second)'));
   assert.ok(main.includes('  const sidewalk = (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z);'), 'main.js: the sidewalk the acts stand on');
   // (main.js step: the park's grown-ups among the people the crowd's tumble knocks over; the core hands its own)
   assert.ok(main.includes('promenade.state.others = runClub.people().concat(trailLife.cyclists(), parkLifeCode?.parkFolks() ?? [], crowdFolks(), race?.fans?.() ?? []);'), 'main.js: the crowd\'s others');
@@ -5701,7 +5801,7 @@ test('the park\'s props are still placed as park-life/index.js places them and k
   const core = readFileSync(new URL('../core/park-life.mjs', import.meta.url), 'utf8');
   // (the lines the core copies: each still the game's, and still the core's)
   for (const line of [
-    "const SMALL_PROPS = new Set(['cup', 'phone', 'sandwich', 'bottle', 'bowl', 'plate', 'watermelon', 'cone', 'ball', 'tennis', 'camera', 'headphones', 'headset']);",
+    "const SMALL_PROPS = new Set(['cup', 'phone', 'sandwich', 'bottle', 'bowl', 'plate', 'watermelon', 'cone', 'ball', 'tennis', 'camera', 'headphones', 'headset', 'taco']);",
     'g.frameProps = fr.props;',
     'for (const p of g.frameProps ?? []) {',
     'if (p.attach) { attachProp(p, g, joints); continue; }',
@@ -5949,9 +6049,14 @@ test('the coastal lawns\' thatch is still darkened among the blades as coastal-s
   assert.ok(blades.includes('grassKeep: { value: new T.Vector3(spec.near, spec.power, spec.radius) },'));
   assert.ok(blades.includes('uniforms.grassFocus.value.set(focus.x, focus.z, focus.heading ?? 0, seconds);'));
   assert.ok(ground.includes('Object.assign(shader.uniforms, field.uniforms, {'));
-  // (the lattice the layer is cut from: ground.js's 10 m cells on the same diagonal)
-  assert.ok(ground.includes('const CELL = 10;'));
-  assert.ok(ground.includes('indices.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1);'));
+  // (the lattice the layer is cut from: ground.js's sites laid by patch.mjs, 10 m cells, those where the ground is not
+  // flat in parts of 2.5 m, every triangle on the same diagonal; the layer's lattice is the parts')
+  const patch = read('waterfront/landscape/patch.mjs'), { PATCH_CELL, PATCH_PARTS } = await import('../../waterfront/landscape/patch.mjs'), { LATTICE_M } = await import('../core/thatch-shade.mjs');
+  assert.ok(ground.includes("import { patchSteps, patchTop } from './patch.mjs';"));
+  assert.equal(LATTICE_M, PATCH_CELL / PATCH_PARTS);
+  assert.ok(patch.includes('if (!inParts(ix, iz)) { indices.push(a, c, b, b, c, d); continue; }'));
+  assert.ok(patch.includes('for (let j = 0; j < PATCH_PARTS; j++) for (let i = 0; i < PATCH_PARTS; i++) indices.push(point(i, j), point(i, j + 1), point(i + 1, j), point(i + 1, j), point(i, j + 1), point(i + 1, j + 1));'));
+  assert.ok(patch.includes('const between = (a, b, c, d, u, v) => u + v <= 1 ? a * (1 - u - v) + b * u + c * v : d * (u + v - 1) + c * (1 - u) + b * (1 - v);'));
   assert.ok(read('visionos/FogCityVision/Sources/DriveSession.swift').includes('thatchShade?.update(x: out.frame[.x], z: out.frame[.z], groundY: out.frame[.y])'));
 });
 
@@ -5960,7 +6065,9 @@ test('the Marina trail\'s paving is still painted in its own shader and its bike
   const { TRAIL_PAVING, TRAIL_MARKS, TRAIL_READOUT } = await import('../tools/capture-scenery.mjs');
   // (the paving's pieces, by the name the capture reads them by, in the trail's own uvs: across the width, 7.5 m along)
   assert.ok(view.includes(`mesh.name = '${TRAIL_PAVING}';`));
-  assert.ok(view.includes('uv.push(offset / TRAIL_WIDTH + 0.5, s / 7.5);'));
+  // (since Dec 30 paving.mjs pavingPiece makes the pieces, the asphalt's picture going on down the two sides; the capture takes them as drawn)
+  assert.ok(view.includes("import { pavingPiece } from './paving.mjs';") && view.includes('const { vertices, uv, indices } = pavingPiece(trail, sections, start, Math.min(start + piece, sections.count));'));
+  assert.ok(read('waterfront/marina-trail/paving.mjs').includes('uv.push((offset + Math.sign(offset) * (top - y)) / TRAIL_WIDTH + 0.5, s / 7.5);'));
   // (its shader paints in place of the scan's include: the capture reads the colour out at the next include but one)
   assert.ok(view.includes("shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>"));
   assert.ok(view.includes('diffuseColor.rgb = mix(diffuseColor.rgb*1.16,wornPaint,stripe*run*.86);`);'));
@@ -6009,21 +6116,28 @@ test('the Marina trail\'s riders still ride and take their bikes as view.js and 
   assert.ok(core.includes('const TRAIL_NEAR_M = 155, TRAIL_PACE_M = 160;') && core.includes('export const TRAIL_POOL = 8;'));
   assert.ok(view.includes('bike.group.rotation.y = -r.heading;') && view.includes('bike.pose(r.phase, r.roll);'));
   // (makeSections: a section every 2.5 m or less, its height mixed across and along as the core's; the heights it
-  // ramps and lifts at a crossing are the drawn paving's, which the scenery capture reads back into the rows)
-  assert.ok(view.includes("import { makeSections } from './sections.mjs';") && view.includes('const sections = makeSections(trail, ground, curbTop, harborGrade);'));
+  // ramps and lifts at a crossing, and since Dec 30 raises over a bank or the photographed lawn under a piece, are the
+  // drawn paving's, which the scenery capture reads back into the rows; since Dec 30 main.js makes them once for all)
+  const made = read('waterfront/main.js');
+  assert.ok(made.includes("import { makeSections } from './marina-trail/sections.mjs';"), 'main.js makes the sections');
+  assert.ok(made.includes('const bikeSections = makeSections(bikeTrail, ground, south ? stoneTop(northSegments) : curbTop, harborGrade, groundCover.top);'));
+  assert.ok(view.includes('export function createTrailLife(scene, { trail, sections, ground, low, lane = null, laneTop = null }) {'));
   for (const line of [
     'const count = Math.ceil(trail.length / 2.5),',
     'step = trail.length / count;',
     'const index = Math.min(count - 1, Math.max(0, Math.floor(s / step))),',
     't = Math.min(1, Math.max(0, s / step - index));',
   ]) assert.ok(sectionsFile.includes(line) && core.includes(line.startsWith('step =') ? line.replace(/;$/, ',') : line), `sections.mjs and core/trail-life.mjs: ${line}`);
-  assert.ok(sectionsFile.includes('u = (offset + HALF) / TRAIL_WIDTH;') && core.includes('u = (offset + half) / width;'));
-  assert.ok(sectionsFile.includes('return (a.inner + (a.outer - a.inner) * u) * (1 - t) + (b.inner + (b.outer - b.inner) * u) * t;'));
-  assert.ok(core.includes('return (a[0] + (a[1] - a[0]) * u) * (1 - t) + (b[0] + (b[1] - b[0]) * u) * t;'));
+  // (since Dec 30 on the paving's two triangles, as paving.mjs draws a piece)
+  const weights = 'const weights = (u, t) => (u + t <= 1 ? [1 - u - t, u, t, 0] : [0, 1 - t, 1 - u, u + t - 1]);';
+  assert.ok(sectionsFile.includes(weights) && core.includes(weights));
+  assert.ok(sectionsFile.includes('export const TRIANGLES = [[0, 1, 2], [1, 3, 2]];'));
+  assert.ok(sectionsFile.includes('[w0, w1, w2, w3] = weights((offset + HALF) / TRAIL_WIDTH, t);') && core.includes('[w0, w1, w2, w3] = weights((offset + half) / width, t);'));
+  assert.ok(sectionsFile.includes('return a.inner * w0 + a.outer * w1 + b.inner * w2 + b.outer * w3;') && core.includes('return a[0] * w0 + a[1] * w1 + b[0] * w2 + b[1] * w3;'));
   // (the bike lane's riders, lane.mjs, on the same pool: main.js gives the lane and its kerb top, the view rides them
   // after the trail's riders, the cab one more rider in the lane, and draws them at the road eased up to the kerb)
   const main = read('waterfront/main.js'), driveCore = read('visionos/core/drive-core.mjs');
-  assert.ok(main.includes("const trailLife = createTrailLife(scene,{trail:bikeTrail,ground,curbTop:trailCurbTop,harborGrade,low,\n    lane:params.get('busy')==='0'?null:makeBikeLane(routeCurbs.segments),laneTop:curbTop});"), 'main.js gives the trail life the bike lane');
+  assert.ok(main.includes("const trailLife = createTrailLife(scene,{trail:bikeTrail,sections:bikeSections,ground,low,\n    lane:params.get('busy')==='0'?null:makeBikeLane(routeCurbs.segments),laneTop:curbTop});"), 'main.js gives the trail life the bike lane');
   assert.ok(driveCore.includes('{ ground, lane: makeBikeLane(curbs.segments), laneTop: routeStoneTop }'));
   assert.ok(view.includes('laneRiders = lane && !low ? createLaneRiders(lane) : [], onLane = [], cab = {};') && core.includes('const laneRiders = lane && ground ? createLaneRiders(lane) : [], onLane = [], cab = {};'));
   for (const line of [
@@ -6119,7 +6233,7 @@ test('the Marina trail\'s kite fliers still stand, and their kites still swing a
   assert.ok(read('waterfront/main.js').includes('guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people(),missions()?.people?.() ?? []);'));
   assert.ok(drive.includes('trailLife = createTrailLife(typeof given === \'string\' ? JSON.parse(given) : given, { ground, lane: makeBikeLane(curbs.segments), laneTop: routeStoneTop });'));
   // (main.js hands the trail life its own `ground`: the core's is the road ground the kites' reels stand on too)
-  assert.ok(read('waterfront/main.js').includes('const trailLife = createTrailLife(scene,{trail:bikeTrail,ground,curbTop:trailCurbTop,harborGrade,low,'));
+  assert.ok(read('waterfront/main.js').includes('const trailLife = createTrailLife(scene,{trail:bikeTrail,sections:bikeSections,ground,low,'));
   assert.ok(drive.includes('const ground = (x, z) => roadGround(world, x, z);'));
 });
 
@@ -6251,8 +6365,9 @@ test('the cable cars still run, meet the cab, give way to and are given way by t
     'const ground = (x, z) => roadGround(world, x, z);',
     "const cablecars = createCablecars(scene, { roads, ground, site: turnaroundSite, quality: low ? 'low' : 'high',",
     "let transitPeople = keepRiders(transit.people()), guests = trailLife.fliers;",
-    '...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...cablecars.nearby(point),',
-    "rails: (held) => { streetcars.setHold?.(held); cablecars.setHold?.(held); },",
+    // (the Wharf loop's F-line cars, wharf-streetcar/, between the streetcars and the cable cars: not carried, README gaps)
+    '...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...wharfCars.nearby(point), ...cablecars.nearby(point),',
+    "rails: (held) => { streetcars.setHold?.(held); wharfCars.setHold(held); cablecars.setHold?.(held); },",
     'cablecars.reset();',
     'simTick++;',
     'const movingPeople = crossings ? crossings.crossing.concat(promenade.state.crossing) : [];',
@@ -6571,7 +6686,7 @@ test('the street furniture kit is still met and knocked about as street-furnitur
     'const streetFurniture = createStreetFurniture(scene,{knocks,',
     'const things = [...runClub.nearby(point), ...streetFurniture.nearby(point), ...shopLeaves,',
     '...street.nearby(point), ...presidio.nearby(point), ...(arguello?.nearby(point) ?? []), ...southWaterfront.nearby(point),',
-    'const obstacles = parkedHere || aboard ? [] : wrecks.clear(knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)])), car);',
+    'const obstacles = parkedHere || aboard ? [] : wrecks.clear(deck ? traffic.nearby(car) : knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)])), car);',
     'car = knocks.step(car, DT, contacts);',
   ], 'main.js');
   inOrder(core, [
@@ -6620,7 +6735,8 @@ test('the Marina harbour\'s walkways and railing still meet the car as harbor-gr
     'const original = meshGroundReader(world); // (the heights are written after the last question)',
     'const model = options.model ?? buildGradeModel({ roads, ground: original, ...options });',
     "if (!copies.has(g)) copies.set(g, { ...g, heights: g.heights.slice() });",
-    'edits.push(value - before); undo.push([g, k, before]); g.heights[k] = value;',
+    // (since Dec 30 world.ts setHeight, which first gives the field heights of its own where they were shared: the same values)
+    'edits.push(value - before); undo.push([g, k, before]); setHeight(g, k, value);',
     'export function originalGround(world) {',
     'const o = g && r.original.get(g);',
   ], 'harbor-grade/grade.mjs');
@@ -6674,7 +6790,11 @@ test('a way\'s nearest point is still projectOnPath\'s loop, which core/quick-ne
   inOrder(roads, [
     'export function projectOnPath(p: Path, x: number, z: number): { s: number; d: number; dist: number } {',
     'let best = { s: 0, d: 0, dist: Infinity };',
-    'for (let i = 0; i + 1 < p.xs.length; i++) {',
+    // (since Dec 30 it passes over the pieces that lie, along the way, nearer to the nearest piece so far than its distance
+    // less the nearest yet: none of them can be strictly nearer, and a later piece wins only when it is, so the answer is
+    // every piece's to the bit, as roads.ts says; the core's cells give that answer)
+    'const n = p.xs.length;',
+    'for (let i = 0; i + 1 < n; i++) {',
     'const ax = p.xs[i]!;', 'const az = p.zs[i]!;', 'const ex = p.xs[i + 1]! - ax;', 'const ez = p.zs[i + 1]! - az;',
     'const l2 = ex * ex + ez * ez;',
     'let t = l2 > 0 ? ((x - ax) * ex + (z - az) * ez) / l2 : 0;',
@@ -6685,7 +6805,10 @@ test('a way\'s nearest point is still projectOnPath\'s loop, which core/quick-ne
     'const l = Math.sqrt(l2);',
     'const side = l > 0 ? ((x - px) * -ez + (z - pz) * ex) / l : 0;',
     'best = { s: p.cum[i]! + t * l, d: side, dist };',
-    'if (p.xs.length === 1) {',
+    'near = Math.min(near, dist);',
+    'const until = p.cum[i]! + dist - near - 1e-4;',
+    'while (i + 2 < n && p.cum[i + 2]! <= until) i++;',
+    'if (n === 1) {',
   ], 'roads.ts projectOnPath');
   inOrder(read('src/sim/dmath.ts'), ['export function clamp(v: number, lo: number, hi: number): number {', 'return v < lo ? lo : v > hi ? hi : v;'], 'dmath.ts clamp');
   // -- the core's: the same arithmetic, the first of the nearest kept, and where it is used
@@ -7030,7 +7153,10 @@ test('the other courses are still raced as race/index.js races a pick from its c
     "const level = c.level ? `<span style=\"color:#ffd23a;font-size:12px\">Level ${c.level} · 1st pays ${dollars(prizeFor(1, c.level))}</span><br>` : '';",
     'const best = bestLine(records?.get(c.id) ?? null, raceClock, ordinal);',
     "${len}${c.laps > 1 ? ' · ' + c.laps + ' laps' : ''}",
-    'open(courses, x, z) { items = coursesByDistance(courses, x, z);',
+    // (since Dec 30 with a smart trainer connected the long flat races come first, long-races.mjs trainerOrder: the drive has
+    // no trainer, and without one the order stays the distances')
+    'open(courses, x, z, { trainer = false } = {}) {', 'items = coursesByDistance(courses, x, z); sel = 0;',
+    "items = trainerOrder(items, { trainer, order: courses.filter((c) => c.long).map((c) => c.id) });",
   ], 'race/field-game.js createCourseMenu');
   // -- the core's own: the mirrored cut-off and finish, and leaving after Go (free)
   inOrder(race, [
@@ -7062,7 +7188,7 @@ test('the other courses are still raced as race/index.js races a pick from its c
 
 test('the city\'s own places along the drive still hand the car their circles as each nearby and main.js have it', async () => {
   const { PLACE_ORDER } = await import('../core/place-contacts.mjs');
-  const { PLACE_HOOKS, PLACES_MAIN_LINES } = await import('../tools/game-places.mjs');
+  const { PLACE_HOOKS, PLACES_MAIN_LINES, PLACES_WHARF_LINES } = await import('../tools/game-places.mjs');
   const squash = (text) => text.replace(/\s+/g, ' ').trim();
   const missed = [];
   const inOrder = (text, lines, what) => {
@@ -7075,8 +7201,10 @@ test('the city\'s own places along the drive still hand the car their circles as
   };
   // (main.js: the places made, and asked in this order after the street furniture kit, before the roadside)
   for (const line of PLACES_MAIN_LINES) if (!main.includes(line)) missed.push(`main.js: ${line.slice(0, 120)}`);
+  const wharf = read('waterfront/wharf/index.js');
+  for (const line of PLACES_WHARF_LINES) if (!wharf.includes(line)) missed.push(`wharf/index.js: ${line.slice(0, 120)}`);
   assert.deepEqual(PLACE_ORDER, Object.keys(PLACE_HOOKS));
-  inOrder(main, ['const things = [...runClub.nearby(point), ...streetFurniture.nearby(point), ...shopLeaves, ...(neighborhoodWalkers?.nearby(point) ?? []).filter(notRobot), ...westBluff.nearby(point),'], 'main.js');
+  inOrder(main, ['const things = [...runClub.nearby(point), ...streetFurniture.nearby(point), ...shopLeaves, ...(neighborhoodWalkers?.nearby(point) ?? []).filter(notRobot), ...(westBluff?.nearby(point) ?? []),'], 'main.js');
   // (each place's return line, which tools/game-places.mjs widens by one key, and its nearby as the core mirrors it)
   for (const { file, from, also = [] } of Object.values(PLACE_HOOKS)) for (const line of [...also.map((e) => e.from), from]) inOrder(read(file), [line], file);
   inOrder(read(PLACE_HOOKS.westBluff.file), [
@@ -7142,7 +7270,8 @@ test('the city\'s own places along the drive still hand the car their circles as
   // (the lagoon walk's walkers and West Bluff's shop: stepped once a tick after the transit's riders, the lagoon's first,
   // and among the crowd's guests between the kite fliers and the side streets' walkers)
   inOrder(main, ['transit.step(car,streetViewer);', 'const lagoonVisitors=lagoonWalk.tick(walking.player ?? car,car,walking.player,DT);',
-    'const shopVisitors=westBluff.tick(walking.player ?? car,car,walking.player,DT);', 'const residents=neighborhoodWalkers?.step(walking.player ?? car,car,walking.player,DT) ?? [];',
+    // (since Dec 30 West Bluff is built later, startQueue: none until it stands; on the drive it stands from the start)
+    'const shopVisitors=westBluff?.tick(walking.player ?? car,car,walking.player,DT) ?? [];', 'const residents=neighborhoodWalkers?.step(walking.player ?? car,car,walking.player,DT) ?? [];',
     'guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people(),missions()?.people?.() ?? []);'], 'main.js (the places\' people)');
   inOrder(core, ['ground, walkway: (x, z) => routeStoneTop(x, z) ?? sides?.stoneTop(x, z) ?? ground(x, z),', 'const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, trailLife ? trailLife.fliers : NO_ONE, places?.visitors?.() ?? NO_ONE, residents);',
     'for (const w of places?.visitors?.() ?? NO_ONE) {', 'const index = visitorLook(w.id);', 'for (const w of residents) {'], 'drive-core.mjs (the places\' people)');
@@ -7259,7 +7388,7 @@ test('the Marina run club on the drive is run-club.js\'s: its people, circles, l
     'runClub.update(dt,camera.position);'], 'main.js (the run club)');
   inOrder(core, ["import { createRunClub } from './run-club.mjs';", 'const runClub = harness ? null : context?.runClub !== undefined ? context.runClub : context?.roads ? null : createRunClub(ground, { knocks });',
     'const kit = ', 'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []),',
-    'for (const item of [...(jefferson ? jefferson.stands : []), ...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : [])]) {',
+    'for (const item of [...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...(jefferson ? jefferson.stands : [])]) {',
     'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []),',
     'crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));', 'runClub?.step(car, DT);'], 'drive-core.mjs (the run club)');
   // (the things the scene draws, tools/game-run-club.mjs and export-scene.mjs exportRunClub: the truck's file and its board
@@ -7312,8 +7441,12 @@ test('Jefferson Street on the drive is jefferson.js\'s: its crab stands a car kn
     'k.add({near: (p, reach) => stands.filter((it) => Math.abs(it.x - p.x) < reach + 2 && Math.abs(it.z - p.z) < reach + 2)});',
   ], 'wharf-west/jefferson.js');
   // (the Hyde pier asks them after its own, on the drawn ground; main.js loosens them first of all the knockables' sources)
-  inOrder(index, ['const ground = (x, z) => meshGroundHeight(world, x, z);', 'const street = addJefferson(group, ground);', 'hydePier.nearby = (p) => [...own(p), ...street.nearby(p)];'], 'wharf-west/index.js');
-  inOrder(main, ['const knocks = createKnocks({ floor: streetFloor, blocked: (x, z, r) => circleBlocked(world, x, z, r),', 'wharfWest.street.loosen(knocks);', 'const furniture = params.get(\'furniture\') === \'0\' ? null : createStreetFurnitureLayer(scene, { knocks,'], 'main.js');
+  // (since Dec 30 in steps; the wharf, wharf/index.js, a place main.js's start queue builds after its own sources, loosens them last)
+  inOrder(index, ['const ground = (x, z) => meshGroundHeight(world, x, z);', 'const street = yield* jeffersonSteps(group, ground);', 'hydePier.nearby = (p) => [...own(p), ...street.nearby(p)];'], 'wharf-west/index.js');
+  inOrder(main, ['const knocks = createKnocks({ floor: streetFloor, blocked: (x, z, r) => circleBlocked(world, x, z, r),', 'const furniture = params.get(\'furniture\') === \'0\' ? null : createStreetFurnitureLayer(scene, { knocks,',
+    'const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads, streetJson, knocks, standing, (x, z) => junctionTop(x, z) !== null));',
+    "startQueue.later('wharf', LATE_SITES.wharf, (m) => m.wharfSteps(scene, { world, ground, waterY: sky.waterY, groundCover, assetRoot: CITY_ASSET_ROOT, knocks, floor: sidewalk }), r => { wharf = r; },"], 'main.js');
+  inOrder(read('waterfront/wharf/index.js'), ['const west = yield* wharfWestSteps(scene, world, hydePier);', 'if (knocks) west.street.loosen(knocks);'], 'wharf/index.js');
   // (the core's, the same in its own spacing)
   inOrder(mine, [
     "import { streetPoint, CRAB_STANDS, PYLONS, PLANTERS, PLANTER_R, BOLLARDS, BANNERS } from '../../waterfront/wharf-west/jefferson-site.mjs';",
@@ -7331,8 +7464,8 @@ test('Jefferson Street on the drive is jefferson.js\'s: its crab stands a car kn
   inOrder(core, [
     "const knocks = harness ? createKnocks() : createKnocks({ floor: (x, z) => ground(x, z) + CURB_BASE_LIFT + tyre(x, z), blocked: (x, z, r) => circleBlocked(world, x, z, r), people: knockPeople });",
     'const jefferson = harness ? null : context?.jefferson !== undefined ? context.jefferson : context?.roads ? null : slice.placeContacts ? createJefferson((x, z) => meshGroundHeight(world, x, z)) : null;',
-    'jefferson?.loosen(knocks);', 'knocks.add({', 'street: jefferson,',
-    'for (const item of [...(jefferson ? jefferson.stands : []), ...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : [])]) {',
+    'knocks.add({', 'street: jefferson,', 'if (cones.length) knocks.add({', 'jefferson?.loosen(knocks);',
+    'for (const item of [...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...(jefferson ? jefferson.stands : [])]) {',
   ], 'core/drive-core.mjs');
   // (the scenery pack: the LOD's near level only, each stand's triangles held under its key)
   inOrder(bake, ["export const JEFFERSON_FAR = /^Wharf west: [^/]*\\/Jefferson Street props\\/.*, far$/;", 'if (PARK_GROUND.test(o.path.split(\'/\')[0]) || JEFFERSON_FAR.test(o.path)) continue;',
@@ -7404,9 +7537,10 @@ test('Jefferson Street\'s sidewalk crowd on the drive is crowd.js\'s: its plan, 
   // (the far spacing is the park's own rule, and the street hands the crowd its ground; main.js its clock, its floor, the fallen's floor and the tumble's others)
   inOrder(parkIndex, ['const LAZY_M = 62, LAZY_EVERY = 3, FARTHER_M = 110, FARTHER_EVERY = 5;'], 'park-life/index.js');
   inOrder(street, ['const crowd = addCrowd(group, ground);'], 'wharf-west/jefferson.js');
-  inOrder(main, ['wharfWest.street.crowd.clock = () => seconds;', 'wharfWest.street.crowd.floor = sidewalk;',
-    'promenade.state.others = runClub.people().concat(trailLife.cyclists(), parkLifeCode?.parkFolks() ?? [], crowdFolks(), race?.fans?.() ?? []);',
-    'stepCrowds(camera, seconds, (x, z) => sidewalk(x, z) ?? ground(x, z));'], 'main.js (the street crowd)');
+  // (since Dec 30 the wharf, wharf/index.js, hands the crowd its clock and floor: main.js's seconds and sidewalk; its update after stepCrowds)
+  inOrder(read('waterfront/wharf/index.js'), ['const time = { now: 0 };', 'Object.assign(west.street.crowd, { clock: () => time.now, floor });', 'update(camera, night, seconds) {', 'time.now = seconds;', 'west.update(camera);'], 'wharf/index.js (the street crowd)');
+  inOrder(main, ['promenade.state.others = runClub.people().concat(trailLife.cyclists(), parkLifeCode?.parkFolks() ?? [], crowdFolks(), race?.fans?.() ?? []);',
+    'stepCrowds(camera, seconds, (x, z) => sidewalk(x, z) ?? ground(x, z));', 'wharf?.update(camera, rideLight, seconds);'], 'main.js (the street crowd)');
   inOrder(core, ['const crowdNumbers = crowdIds();', '? createJeffersonCrowd({ ground: terrainGround, floor: sidewalkTop, road: ground, grounded: sliceGround, ids: crowdNumbers })',
     "crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));",
     'parkLife?.step(DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, { x: car.x, z: car.z, speed: car.speed });',
@@ -7454,7 +7588,7 @@ test('Aquatic Park\'s people on the drive are life.js\'s: their spots, the walke
   // (main.js: the living crowds stepped once a frame on the game's clock, fallen on the sidewalk or the road's ground)
   inOrder(main, ['stepCrowds(camera, seconds, (x, z) => sidewalk(x, z) ?? ground(x, z));'], 'main.js');
   inOrder(core, ['const crowdNumbers = crowdIds();', '? createAquaticLife({ floorAt: (x, z) => sidewalkTop(x, z) ?? ground(x, z), ids: crowdNumbers })',
-    'const placeCrowds = [turnaroundCrowd, jeffersonCrowd, ...cableLineCrowds, aquaticLife].filter(Boolean);',
+    'const placeCrowds = [...cableLineCrowds, turnaroundCrowd, jeffersonCrowd, aquaticLife].filter(Boolean);',
     'crowd.others = (runClub ? runClub.people() : NO_ONE).concat(parkLife?.folks() ?? NO_ONE, ...placeCrowds.map((c) => c.folks()));',
     'aquaticLife?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, car);',
     'jeffersonCrowd?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });'], 'drive-core.mjs (the cove\'s people)');
@@ -7472,7 +7606,7 @@ test('the Presidio\'s Lombard Gate site still meets the car as presidio-frontage
     'const { routeCurbs, northSegments } = waterfrontCurbs(northRoute, roads, world, route);',
     'const presidio = createPresidioSite({ world, roads, routeCurbs });',
     'const curbs = harborGrade.wrapCurbs({', 'const curb = presidio.contact(x, z) || pavement.contact(x, z);'], 'main.js (made, kerbs)');
-  inOrder(main, ['...littleEmbarcadero.nearby(point), ...street.nearby(point), ...presidio.nearby(point), ...(arguello?.nearby(point) ?? []),'], 'main.js nearbyObjects');
+  inOrder(main, ['...(wharf?.nearby(point) ?? []), ...street.nearby(point), ...presidio.nearby(point), ...(arguello?.nearby(point) ?? []),'], 'main.js nearbyObjects');
   // -- the site module: what the core calls, as it is (made from roads, world and the route's kerbs; contact and nearby)
   inOrder(site, ['export function createPresidioSite({ world, roads, routeCurbs }) {', 'const cuts = routeCurbs ? curbCuts(routeCurbs, roads, world) : [];',
     'function contact(x, z) {', 'function nearby(car, reach = 12) {',
@@ -7487,7 +7621,7 @@ test('the Presidio\'s Lombard Gate site still meets the car as presidio-frontage
     '...(places ? places.nearby(car).filter((o) => !o.person) : []), ...(presidio ? presidio.nearby(car) : []), ...obstaclesNear(car),'], 'drive-core.mjs');
 });
 
-test('the riders waiting in the Hyde and Beach turnaround\'s queue are still turnaround.js\'s and standingCrowd\'s, made before the other places\' crowds', () => {
+test('the riders waiting in the Hyde and Beach turnaround\'s queue are still turnaround.js\'s and standingCrowd\'s, made after the cable car line\'s crowds and before the other places\'', async () => {
   const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
   const inOrder = (text, lines, what) => {
     let from = 0;
@@ -7517,16 +7651,25 @@ test('the riders waiting in the Hyde and Beach turnaround\'s queue are still tur
     'return { m, wx: p.x, wy: p.y, wz: p.z, wh: p.heading, pose: stand(m.d) };', 'for (const e of cast) e.pose = alive(stand(e.m.d), t, e.m.seed);',
     'const here = Math.hypot(eye.x - centre[0], eye.z - centre[1], Math.max(0, eye.y - 150)) < radius;'], 'core/standing-crowd.mjs');
   assert.ok(mine.includes('return createStandingCrowd({ spots: turnaroundSpots(ground), centre, standInM: drawM, floorAt, ids, lazy, group: { id: group, activity, venue } });'));
-  // -- main.js: the turnaround made before Jefferson Street (wharf west) and the late sites; its crowd stepped with the living ones
-  inOrder(main, ['const turnaround = addTurnaround(scene,world,{line:true});', 'const wharfWest = addWharfWest(scene, world, hydePier);'], 'main.js (made)');
-  inOrder(main, ['stepCrowds(camera, seconds, (x, z) => sidewalk(x, z) ?? ground(x, z));'], 'main.js (stepped)');
-  // -- the core: made first of the places' crowds, on the turnaround's ground; stepped before the cove's people
+  // -- since Dec 30 the wharf (wharf/index.js) makes the turnaround before Jefferson Street (wharf west), and main.js's start queue
+  // builds the wharf after the cable cars (made as main.js starts) and before the Marina's landmarks (the cove's people: queued once
+  // the harbor is built, farther from the Ferry Building, nearest first); the living crowds stepped in the order they were made
+  inOrder(read('waterfront/wharf/index.js'), ['const turnaround = yield* turnaroundSteps(scene, world, { line: true });', 'const west = yield* wharfWestSteps(scene, world, hydePier);'], 'wharf/index.js (made)');
+  inOrder(main, ['const cablecars = createCablecars(scene, { roads, ground, site: turnaroundSite,', "startQueue.later('wharf', LATE_SITES.wharf,", "startQueue.later('harbor', LATE_SITES.harbor,",
+    "startQueue.later('marina-landmarks', LATE_SITES.fortMason,", 'stepCrowds(camera, seconds, (x, z) => sidewalk(x, z) ?? ground(x, z));'], 'main.js (made, stepped)');
+  {
+    const { LATE_SITES } = await import('../../waterfront/air-perf/start-queue.js');
+    const from = (site) => Math.hypot(site[0], site[1]);
+    assert.ok(from(LATE_SITES.wharf) < from(LATE_SITES.harbor), 'the wharf is nearer the Ferry Building than the harbor, which the landmarks follow');
+  }
+  assert.ok(read('waterfront/air-perf/start-queue.js').includes('nearest to the camera first'));
+  // -- the core: the cable car line's crowds, then the turnaround's, on the turnaround's ground; stepped before the cove's people
   inOrder(core, ['const crowdNumbers = crowdIds();',
     '? createTurnaroundCrowd({ ground: terrainGround, floorAt: (x, z) => sidewalkTop(x, z) ?? ground(x, z), ids: crowdNumbers })',
     '? createJeffersonCrowd(', ': createCableLineCrowds(', '? createAquaticLife(',
-    'const placeCrowds = [turnaroundCrowd, jeffersonCrowd, ...cableLineCrowds, aquaticLife].filter(Boolean);',
-    'turnaroundCrowd?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });',
+    'const placeCrowds = [...cableLineCrowds, turnaroundCrowd, jeffersonCrowd, aquaticLife].filter(Boolean);',
     'for (const line of cableLineCrowds) line.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });',
+    'turnaroundCrowd?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });',
     'aquaticLife?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, car);'], 'drive-core.mjs');
 });
 

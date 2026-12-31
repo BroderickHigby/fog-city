@@ -3,17 +3,26 @@
 // pt.keep.kites(): { flying, seen }: how many fly, and those inside the picture, { place, metres } each. pt.keep.groups(r): the groups
 // of people who do something within r metres of the car, [id, what] each. pt.keep.people(r): the ids of the walkers and runners there.
 // pt.keep.facing(): { bearing, tilt } of the camera in degrees, clockwise from north and up from level; null before it drew once.
+// pt.keep.turned(true) begins to count, pt.keep.turned(): { right, up }, the degrees that the picture turned since then.
 // pt.keep.begin() and .end(): all of these along a drive. pt.keep.bare(true): only the picture of the city, no words over it.
 // Runs in the page before the game, with `pt` in reach (session.mjs addonScript).
 /* global pt */
 {
-  let camera = null, hooked = null;
+  let camera = null, hooked = null, was = null, sum = { right: 0, up: 0 };
+  /** Where a camera looks, in degrees: clockwise from north, and up from level (it looks along its own -z). */
+  const way = ({ matrixWorld: { elements: e } }) => ({ bearing: Math.atan2(-e[8], e[10]) * 180 / Math.PI, tilt: Math.asin(Math.max(-1, Math.min(1, -e[9]))) * 180 / Math.PI });
+  /** One picture after the other, so that a turn of more than half a circle still counts to its own side. */
+  const follow = (c) => {
+    const now = way(c);
+    if (was) { sum.right += ((now.bearing - was.bearing) % 360 + 540) % 360 - 180; sum.up += now.tilt - was.tilt; }
+    was = now;
+  };
   const eye = () => {
     const f = window.__fcFrameTest;
     if (f && hooked !== f.renderer) {
       const { renderer, scene } = f, real = renderer.render;
       hooked = renderer;
-      renderer.render = function (what, by, ...rest) { if (what === scene && by.isPerspectiveCamera && !renderer.getRenderTarget?.()?.isWebGLCubeRenderTarget) camera = by; return real.call(this, what, by, ...rest); };
+      renderer.render = function (what, by, ...rest) { const mine = what === scene && by.isPerspectiveCamera && !renderer.getRenderTarget?.()?.isWebGLCubeRenderTarget, out = real.call(this, what, by, ...rest); if (mine) follow(camera = by); return out; };
     }
     return camera;
   };
@@ -62,8 +71,14 @@
       return true;
     },
     facing() {
-      const e = eye()?.matrixWorld.elements; // (a camera looks along its own -z)
-      return e ? { bearing: Math.atan2(-e[8], e[10]) * 180 / Math.PI, tilt: Math.asin(Math.max(-1, Math.min(1, -e[9]))) * 180 / Math.PI } : null;
+      const c = eye();
+      return c && way(c);
+    },
+    // (`anew`: count from here)
+    turned(anew = false) {
+      const out = { ...sum };
+      if (anew) { eye(); sum = { right: 0, up: 0 }; }
+      return out;
     },
     // From begin() to end() the page looks round twice a second of game time: end() gives what was passed and seen.
     begin() { clearInterval(timer); seen = { groups: {}, people: {}, kites: {}, metres: 0, looks: 0, withKites: 0, last: null }; timer = setInterval(look, 500); return Boolean(eye()); },

@@ -5,21 +5,21 @@
  "source": "waterfront/assets/cab/cab.glb",
  "inputs": {
   "waterfront/assets/cab/cab.glb": "fc5da515ffc6d42b4a2ef768caf2933e207cba29e9e357248733edb563c61d41",
-  "waterfront/vehicle.js createCab": "c5dbcb5eac1541badb4864854352868d470cf0015e469181460a7614bd2926de",
+  "waterfront/vehicle.js createCab": "7661bf9c236267b06e34ca25a605c5309f53ebb8a84854181792bc054b1cf180",
   "waterfront/taxi-lighting/index.js": "f1ef2ee379f174a4b734846a0dd537df61a2745802144d2efc538f255dca4cbe",
   "waterfront/taxi-lighting/sign.js": "109d77803afae80a74efc07fb44d0e6ecbf0059ef41b200235858eae2d65c396",
   "waterfront/taxi-lighting/lens.js": "a890273dc706692e80ec12e68fe0580270a5d365bfe5b65c2bef3b1de6e51b85",
-  "waterfront/taxi-lighting/glow.js": "87904e1387fe82c07f74cb709c61b63387c0598d534f5e73410b0f5587a4d379",
+  "waterfront/taxi-lighting/glow.js": "07a0823b6038972cc521453a1c9a4fbd9f1259df23b10218e2c2cfe94f8294e5",
   "waterfront/taxi-lighting/conditions.mjs": "835e311d4c4595633fc33d4a654c66bec460332c94d276e8497e843cba251940",
-  "waterfront/cab-glass.js": "f90f55b1d04c985a9b2551c390c91178fcd6fd83bf91bfe33c5dd62636f3d279",
+  "waterfront/cab-glass.js": "0cfc9713e721cfca5b050fcc7ba4ea0fbf5ffb1140f2a149040768428d8ce7c6",
   "weather": "clear",
-  "visionos/tools/capture-game-cabs.mjs": "18c350dd1ba5e3f26e7c8b10df75ddd39d39e6c297ed3a32f4551173690f91ce",
+  "visionos/tools/capture-game-cabs.mjs": "f32c384023b2fa8567792b142624e0ce3c0abc90156dd0f5feec1189936779a1",
   "visionos/tools/game-cabs-entry.mjs": "16a53ef1ad22459e955bfdf627aa1ed3f8ce066357abd58d7d5c459c5f7fcb9f"
  },
  "model": {
   "file": "hardtop-cab.glb",
-  "sha256": "273603e6bbb8496e438f44b52ab017d9eec84746ff19bf59fdfd7c9c9b0f5f90",
-  "bytes": 1172104
+  "sha256": "f64844b4030031cda1eea13050555a2ef6db77bae688b9acb2f2f96948dee4f6",
+  "bytes": 1172128
  },
  "ride": null,
  "convertible": false,

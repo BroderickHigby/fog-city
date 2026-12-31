@@ -44,6 +44,18 @@ export async function raceOver(s) {
   if (await s.eval(() => Boolean(document.getElementById('race-back')?.getClientRects().length))) await s.click('#race-back');
   return s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 20 });
 }
+/**
+ * A challenge's line stands as long as the car stands at its marker, and X takes that before a rider. Two starts of the menu are beside
+ * one (Clement Street, Filbert Street): a driver who wants a rider rolls on. True when the car rolled.
+ */
+export async function rollOn(s) {
+  const up = () => s.eval(() => Boolean(document.getElementById('pg-offer')?.getClientRects().length));
+  if (!(await up())) return false;
+  await s.goal({ kind: 'route', top: 8 });
+  for (let i = 0; i < 40 && await up(); i++) await s.pass(.5);
+  await s.goal({ kind: 'brake' });
+  return true;
+}
 /** One press of X, as soon as no offer stands on the screen. */
 export async function askOnce(s) { for (let i = 0; i < 20 && !(await askRider(s)); i++) await s.pass(1); }
 /**
@@ -59,6 +71,8 @@ export function bookFare(s, n, { ask = () => askRider(s) } = {}) {
     // damage-fares-fort and damage-fares-pacific-heights, run 49401693033)
     const card = (v) => v.sticky?.card === 'sticky-shift-card';
     let asked = -100;
+    await s.pass(1);
+    if (!booked(s.last) && !card(s.last)) await rollOn(s);
     const v = await s.until('a booking', (v) => booked(v) || card(v), { sim: 45, every: 300,
       fail: (v) => { if (!v.fare.target && !card(v) && v.t - asked > 8) { asked = v.t; Promise.resolve(ask()).catch(() => {}); } return null; } });
     if (!booked(v)) return { card: true, shiftSeconds: v.sticky.shift.t };
@@ -78,6 +92,17 @@ export function pickUp(s, n, booked) {
     return { boardedAfter: +(v.t - booked.simStart).toFixed(0) };
   });
 }
+/** What the rides have paid so far (cents): in a shift its total, tips and all (waterfront/sticky/fare-run.mjs); else the last receipt. The tips come on the meter a moment after the fare. */
+export const paidSoFar = (v) => (v.sticky?.shift?.fares > 0 ? v.sticky.shift.cents : v.receipt?.amount ?? 0);
+/** The first ride's pay on the meter, on top of `before` (cents). Returns the view. */
+export async function firstPay(s, before) {
+  const v = await s.until('the receipt', (v) => v.receipt && v.earnings.rides === 1, { sim: 60 });
+  if (v.receipt.amount <= 0) throw new StepFailed(`The fare paid ${dollars(v.receipt.amount)} (quote ${dollars(v.receipt.quote)})`, { receipt: v.receipt });
+  const w = await s.until('the pay on the meter', (w) => w.earnings.cents === before + paidSoFar(w), { sim: 4 }).catch(() => s.last);
+  if (w.earnings.cents !== before + paidSoFar(w)) throw new StepFailed(`The meter shows ${dollars(w.earnings.cents)}: not ${dollars(before)} and the ride's ${dollars(paidSoFar(w))}`, { earnings: w.earnings, receipt: w.receipt, shift: w.sticky?.shift });
+  return w;
+}
+
 /** Drive the rider to the drop-off and wait for the receipt. */
 export function dropOff(s, n) {
   const trip = s.last.fare.tripId;

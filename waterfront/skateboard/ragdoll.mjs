@@ -8,7 +8,7 @@ import { J, JOINTS, add, cross, len, sub, unit } from './points.mjs';
 import { G, gapTo } from './ride.mjs';
 
 /** How thick the body is at each joint (m). */
-const THICK = Object.freeze([0.1, 0.12, 0.13, 0.13, 0.13, 0.13, 0.06, 0.06, 0.06, 0.06, 0.08, 0.09, 0.08, 0.09]);
+export const THICK = Object.freeze([0.1, 0.12, 0.13, 0.13, 0.13, 0.13, 0.06, 0.06, 0.06, 0.06, 0.08, 0.09, 0.08, 0.09]);
 /** Each joint's share of the weight (the head and hips lead, the hands follow). */
 const MASS = Object.freeze([4, 5, 7, 7, 9, 9, 2, 1.2, 2, 1.2, 5, 2.5, 5, 2.5]);
 export const FALL = Object.freeze({

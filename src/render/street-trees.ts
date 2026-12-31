@@ -443,17 +443,24 @@ export interface PalmModel {
   segYawSteps: number;
 }
 
-/** [variant][tier] per species; tier 0 near, 1 mid, 2 far (crossed cards). */
-export interface PalmModelSet { feather: PalmModel[][]; fan: PalmModel[][] }
+/** [variant][tier] per species; tier 0 near, 1 mid, 2 far (crossed cards). A species that is missing is still on its way: its palms are not placed.
+ *  null: its files failed, and its palms are the procedural ones. */
+export type PalmModelSet = Partial<Record<PalmSpecies, PalmModel[][] | null>>;
 
 /** Distance limits (metres from the viewpoint) of tiers 0 and 1; tier 2 beyond. */
 export const PALM_TIER_M = [65, 260] as const;
 
 let palmModels: PalmModelSet | null = null;
 let palmModelsVersion = 0;
+let palmModelsDue = false;
+
+/** The palm files are on their way: a street places no palm until setPalmModels() (nobody sees the procedural ones for that moment, and they
+ *  cost the start 90 ms and two programs). */
+export function expectPalmModels(): void { palmModelsDue = true; }
+export function palmModelsAreDue(): boolean { return palmModelsDue; }
 
 /** Use GLB palms from now on (null: back to the procedural palms). Cells re-place on the next update. */
-export function setPalmModels(set: PalmModelSet | null): void { palmModels = set; palmModelsVersion++; }
+export function setPalmModels(set: PalmModelSet | null): void { palmModels = set; palmModelsDue = false; palmModelsVersion++; }
 /** Bumped by every setPalmModels(); street-detail re-places its palm cells when it changes. */
 export function palmModelVersion(): number { return palmModelsVersion; }
 /** The palm set in use now (null: procedural palms), for a module that stands its own palms from the same files. */
@@ -492,7 +499,8 @@ function modelPalms(models: PalmModelSet, trees: readonly RenderTreeRecord[], cl
   for (const [id, x, z, cls, h, diameter, trunkDiameter] of trees) {
     const fan = classes[cls] === "fan-palm";
     if (!fan && classes[cls] !== "palm") continue;
-    const species: PalmSpecies = fan ? "fan" : "feather";
+    const species: PalmSpecies = fan ? "fan" : "feather", own = models[species];
+    if (!own) continue;
     const v = (hashId(`tree:${id}`) % 1000) / 1000;
     const y = ground(x, z);
     // The same lean, girth, crown scale and spread as the procedural palms (palmMatrices).
@@ -503,9 +511,9 @@ function modelPalms(models: PalmModelSet, trees: readonly RenderTreeRecord[], cl
     const crownHash = hashId(`palm-crown:${id}`);
     const spread = ((crownHash % 997) / 996 - 0.5) * 0.20 + 1;
     const k = Math.min(h / 6, 0.75 + Math.min(0.7, h / 20));
-    const variant = Math.floor(crownHash / 997) % models[species].length;
+    const variant = Math.floor(crownHash / 997) % own.length;
     const tier = palmTier(x, z, view);
-    const model = models[species][variant]![Math.min(tier, models[species][variant]!.length - 1)]!;
+    const model = own[variant]![Math.min(tier, own[variant]!.length - 1)]!;
     const width = diameter && diameter > 0 ? diameter / model.crownSpan : k * spread;
     const shaft = h - k * model.crownMaxY;
     const tag = `${species}-${tier}`;
@@ -542,11 +550,13 @@ function modelPalms(models: PalmModelSet, trees: readonly RenderTreeRecord[], cl
  * three crown variants (by tree id) at the tier its distance from `view` asks for.
  */
 export function addPalms(trees: readonly RenderTreeRecord[], classes: readonly string[], ground: (x: number, z: number) => number, sink: InstanceSink, view?: { x: number; z: number }): InstanceBlock[] {
-  if (palmModels && view) return modelPalms(palmModels, trees, classes, ground, sink, view);
-  const { trunks, crowns, fans } = palmMatrices(trees, classes, ground);
-  if (!trunks.length) return [];
+  const set = view ? palmModels : null, own = set ? modelPalms(set, trees, classes, ground, sink, view!) : [];
+  const plain = set ? trees.filter((t) => set[classes[t[3]] === "fan-palm" ? "fan" : "feather"] === null) : trees;
+  const { trunks, crowns, fans } = palmMatrices(plain, classes, ground);
+  if (!trunks.length) return own;
   const p = getPalms();
   return [
+    ...own,
     sink.add(p.trunk, p.trunkMat, trunks, { name: "palm trunks", castShadow: true, receiveShadow: true })!,
     sink.add(p.crown, p.crownMat, crowns, { name: "palm crowns", castShadow: true, receiveShadow: true }),
     sink.add(p.fan, p.fanMat, fans, { name: "fan palm crowns", castShadow: true, receiveShadow: true }),

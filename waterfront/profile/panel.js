@@ -1,12 +1,14 @@
 // The start-menu panel: the driver name, rename, the fastest times (other players' names can be
 // hidden or reported there), optional update email with an unticked consent box, and "Delete my
 // online data". It sits inside the start menu (#intro .start-panel).
+import { whenAsked } from '../menu-starts/asked.mjs';
 import { CONSENT_TEXTS, CURRENT_CONSENT } from './consent.mjs';
 import { formatTime } from './watch.mjs';
 import { deleteOnlineData, deleteSummary } from '../online-safety/accounts.mjs';
 import { askInline, askReason, askRules } from '../online-safety/ask.js';
 import { HIDDEN_NAME, hideDriver, isHidden, onHiddenChange, showDriver } from '../online-safety/hidden.mjs';
 import { RULES_PAGE, RULES_TEXTS, RULES_VERSION, agreeToRules, needsRules, onRulesAgreed } from '../online-safety/rules.mjs';
+import { menuKey } from '../menu-clean/model.mjs';
 
 /** The reasons a player can give for reporting a name on the list (server/leaderboard/app.mjs REPORT_WHY). */
 export const REPORT_REASONS = Object.freeze([{ why: 'name', label: 'Offensive name' }, { why: 'cheating', label: 'Cheating' }, { why: 'other', label: 'Other' }]);
@@ -79,8 +81,8 @@ export function createProfilePanel({ client, email: withEmail = true, courses = 
     el('div', { className: 'row' }, nameInput, renameBtn),
     emailRow, consentLabel,
     el('div', { className: 'row' }, removeEmailBtn, deleteBtn, joinBtn), rulesAsk, deleteAsk, note);
-  // (typing in the panel never reaches the game's key handlers)
-  for (const type of ['keydown', 'keyup']) panel.addEventListener(type, (e) => e.stopPropagation());
+  // (typing in the panel never reaches the game's key handlers; the arrows and Escape go on to the start menu, which walks through it)
+  for (const type of ['keydown', 'keyup']) panel.addEventListener(type, (e) => { if (!menuKey(e)) e.stopPropagation(); });
   host.append(panel);
 
   const say = (text) => { note.textContent = text; };
@@ -213,6 +215,6 @@ export function createProfilePanel({ client, email: withEmail = true, courses = 
     refresh();
   });
 
-  refresh();
+  whenAsked(refresh); // (not for somebody who only looks at the first page, which may have begun the game)
   return { element: panel, refresh, showTop };
 }

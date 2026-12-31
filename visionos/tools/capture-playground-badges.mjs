@@ -85,6 +85,9 @@ function pageCapture({ markers }) {
   const scene = new T.Scene();
   const view = createPlaygroundView(scene, () => 0);
   for (const m of markers) view.addMarker({ id: m.id, kind: m.kind, name: m.name, start: { x: 0, z: 0 } });
+  // (since Dec 30 a badge stands in as NO_BADGE until first shown, and update draws one picture a frame: a frame for each,
+  // the eye on the markers, so every badge is shown and drawn as the game draws it)
+  for (let i = 0; i < markers.length; i++) view.update(0, { x: 0, y: 0, z: 0 });
   const group = scene.children.find((o) => o.name === 'playground');
   const hex = (canvas, x, y) => { const d = canvas.getContext('2d').getImageData(x, y, 1, 1).data; return '#' + [d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, '0')).join(''); };
   const alpha = (canvas, x, y) => canvas.getContext('2d').getImageData(x, y, 1, 1).data[3];

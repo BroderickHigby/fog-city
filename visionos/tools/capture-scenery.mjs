@@ -324,6 +324,9 @@ function pageCapture({ station, reach, treeReach = reach, marks = null }) {
     // bike-share stations: the far model (*_lod1.glb, a third of the triangles; waterfront/bike-share-layer.js)
     if (top === 'bike-share') return /_lod1/.test(names.join('/') + '/' + o.name);
     if (top === 'streetcars') return /^streetcar-(track|overhead)/.test(names[1] ?? '');
+    // (and since Dec 30 the Fisherman's Wharf loop's, wharf-streetcar/index.js: its rails and overhead are the street's;
+    // its cars, instanced meshes with no name, run the loop, and were caught where each station found them)
+    if (top === 'Wharf F-line streetcars') return /^wharf-streetcar-(rails|overhead)$/.test(names[1] ?? '');
     // (the game's worn paint, road-paint.js wearPaint and the street repairs' wear.mjs greenLaneMaterial:
     // a captured colour cannot carry its wear; export-scene makes every such mesh from the game's own
     // modules and wears it, capture-road-paint.mjs and green-lane.mjs)

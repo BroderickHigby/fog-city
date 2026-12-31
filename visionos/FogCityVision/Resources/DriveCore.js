@@ -1341,14 +1341,33 @@ var FogCityDriveCore = (function(exports) {
 			tz: l > 0 ? dz / l : -1
 		};
 	}
-	/** Closest point of a path to (x, z): arc length s, signed lateral d (+ = right of travel), distance. */
+	/** On a path with more vertices than this, projectOnPath first looks at every PROJECT_STEP-th of them. */
+	var PROJECT_LONG = 24;
+	var PROJECT_STEP = 12;
+	/**
+	* Closest point of a path to (x, z): arc length s, signed lateral d (+ = right of travel), distance.
+	*
+	* A path comes nearer to a point by at most its own length. So from a piece that is `dist` away the
+	* next `dist - near` metres of the path are passed over: nothing there can be nearer than `near`,
+	* which some vertex already is. The answer is the one that a look at every piece gives, to the bit.
+	*/
 	function projectOnPath(p, x, z) {
 		let best = {
 			s: 0,
 			d: 0,
 			dist: Infinity
 		};
-		for (let i = 0; i + 1 < p.xs.length; i++) {
+		const n = p.xs.length;
+		let near = Infinity;
+		if (n > PROJECT_LONG) {
+			for (let i = 0; i < n; i += PROJECT_STEP) {
+				const dx = x - p.xs[i];
+				const dz = z - p.zs[i];
+				near = Math.min(near, dx * dx + dz * dz);
+			}
+			near = Math.sqrt(near);
+		}
+		for (let i = 0; i + 1 < n; i++) {
 			const ax = p.xs[i];
 			const az = p.zs[i];
 			const ex = p.xs[i + 1] - ax;
@@ -1367,9 +1386,12 @@ var FogCityDriveCore = (function(exports) {
 					d: side,
 					dist
 				};
+				near = Math.min(near, dist);
 			}
+			const until = p.cum[i] + dist - near - 1e-4;
+			while (i + 2 < n && p.cum[i + 2] <= until) i++;
 		}
-		if (p.xs.length === 1) best = {
+		if (n === 1) best = {
 			s: 0,
 			d: 0,
 			dist: Math.sqrt((x - p.xs[0]) * (x - p.xs[0]) + (z - p.zs[0]) * (z - p.zs[0]))
@@ -1844,13 +1866,290 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
-	//#region src/sim/world.ts
-	var CELL$5 = 50;
-	var GROUND_CELL = 250;
+	//#region src/sim/pack.ts
+	var packedTiles = /* @__PURE__ */ new WeakMap();
+	/** Is this a tile of an opened pack, whose houses are made when somebody asks for them? */
+	function housesPacked(tile) {
+		return packedTiles.has(tile);
+	}
+	/**
+	* Gives each house of a tile that has one of these ids, with its place in the tile, in the tile's order. The
+	* others of a packed tile stay packed. `ids` is a constant: a set that gets other ids later is not read again.
+	*/
+	function eachHouseIn(tile, ids, take) {
+		const houses = tile && packedTiles.get(tile);
+		if (houses) for (const i of houses.places(ids)) take(houses.house(i), i);
+		else tile?.buildings?.forEach((b, i) => {
+			if (ids.has(b.id)) take(b, i);
+		});
+	}
+	/** The houses of a tile that have one of these ids, in the tile's order (eachHouseIn). */
+	function housesIn(tile, ids) {
+		const found = [];
+		eachHouseIn(tile, ids, (house) => found.push(house));
+		return found;
+	}
+	/** House `i` of a tile, the same object as `tile.buildings[i]`. The others of a packed tile stay packed. */
+	function houseAt(tile, i) {
+		return packedTiles.get(tile)?.house(i) ?? tile.buildings[i];
+	}
+	/** What a map draws of the houses of a packed tile. Null for a plain tile. */
+	function housePlans(tile) {
+		return packedTiles.get(tile) ?? null;
+	}
+	/** The boxes round the houses of a tile, four numbers a house: minX, minZ, maxX, maxZ. A packed tile stays packed. */
+	function housesBoxes(tile) {
+		return packedTiles.get(tile)?.metres() ?? boxesOf(tile.buildings);
+	}
+	function boxesOf(buildings) {
+		const boxes = new Float64Array(buildings.length * 4);
+		let k = 0;
+		for (const b of buildings) {
+			let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+			for (const [x, z] of b.footprint) {
+				if (x < minX) minX = x;
+				if (x > maxX) maxX = x;
+				if (z < minZ) minZ = z;
+				if (z > maxZ) maxZ = z;
+			}
+			boxes[k++] = minX;
+			boxes[k++] = minZ;
+			boxes[k++] = maxX;
+			boxes[k++] = maxZ;
+		}
+		return boxes;
+	}
+	/** The box round the houses of a tile, null when it has none. A packed tile stays packed. */
+	function housesReach(tile) {
+		const houses = packedTiles.get(tile);
+		return houses ? houses.reach : reachOf(boxesOf(tile.buildings));
+	}
+	function reachOf(boxes) {
+		let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+		for (let k = 0; k < boxes.length; k += 4) {
+			minX = Math.min(minX, boxes[k]);
+			minZ = Math.min(minZ, boxes[k + 1]);
+			maxX = Math.max(maxX, boxes[k + 2]);
+			maxZ = Math.max(maxZ, boxes[k + 3]);
+		}
+		return minX <= maxX ? [
+			minX,
+			minZ,
+			maxX,
+			maxZ
+		] : null;
+	}
+	/** Cells along one side of a square: a square is one tile's ground. */
+	var SIDE$2 = 10;
 	/** Integer cell coordinates (|c| < 2^20) packed into one number, for allocation-free Map keys. */
 	function cellKey$4(cx, cz) {
 		return (cx + 1048576) * 2097152 + (cz + 1048576);
 	}
+	/** The squares of one set of tiles, each of them worked out once. */
+	var Squares = class {
+		tiles;
+		/** Four numbers a tile: the cells that its houses reach, x0, z0, x1, z1. */
+		reach;
+		made = /* @__PURE__ */ new Map();
+		constructor(tiles) {
+			this.tiles = [...tiles];
+			this.reach = new Float64Array(tiles.length * 4);
+			tiles.forEach((tile, i) => this.reach.set(housesReach(tile)?.map((v) => Math.floor(v / 50)) ?? [
+				1,
+				1,
+				0,
+				0
+			], i * 4));
+		}
+		/** The square (sx, sz), null when no building reaches it. */
+		at(sx, sz) {
+			const key = cellKey$4(sx, sz);
+			let square = this.made.get(key);
+			if (square === void 0) this.made.set(key, square = this.make(sx * SIDE$2, sz * SIDE$2));
+			return square;
+		}
+		make(x0, z0) {
+			const { tiles, reach } = this;
+			const x1 = x0 + SIDE$2 - 1;
+			const z1 = z0 + SIDE$2 - 1;
+			const minX = x0 * 50 - 1, minZ = z0 * 50 - 1, maxX = (x1 + 1) * 50 + 1, maxZ = (z1 + 1) * 50 + 1;
+			const found = [];
+			const from = [];
+			for (let i = 0, r = 0; i < tiles.length; i++, r += 4) {
+				if (reach[r] > x1 || reach[r + 1] > z1 || reach[r + 2] < x0 || reach[r + 3] < z0) continue;
+				const boxes = from[i] = housesBoxes(tiles[i]);
+				for (let k = 0; k < boxes.length; k += 4) {
+					if (boxes[k] > maxX || boxes[k + 1] > maxZ || boxes[k + 2] < minX || boxes[k + 3] < minZ) continue;
+					const cx1 = Math.min(x1, Math.floor(boxes[k + 2] / 50));
+					const cz1 = Math.min(z1, Math.floor(boxes[k + 3] / 50));
+					for (let cx = Math.max(x0, Math.floor(boxes[k] / 50)); cx <= cx1; cx++) for (let cz = Math.max(z0, Math.floor(boxes[k + 1] / 50)); cz <= cz1; cz++) found.push((cx - x0) * SIDE$2 + (cz - z0), i, k / 4);
+				}
+			}
+			if (!found.length) return null;
+			const count = found.length / 3;
+			const square = {
+				start: /* @__PURE__ */ new Uint32Array(101),
+				refs: new Uint32Array(count * 2),
+				boxes: new Float64Array(count * 4),
+				lists: [],
+				boxLists: []
+			};
+			const { start, refs } = square;
+			for (let f = 0; f < found.length; f += 3) start[found[f] + 1]++;
+			for (let c = 0; c < 100; c++) {
+				start[c + 1] += start[c];
+				square.lists.push(void 0);
+				square.boxLists.push(void 0);
+			}
+			const next = start.slice();
+			for (let f = 0; f < found.length; f += 3) {
+				const e = next[found[f]]++;
+				const boxes = from[refs[e * 2] = found[f + 1]];
+				const k = (refs[e * 2 + 1] = found[f + 2]) * 4;
+				for (let j = 0; j < 4; j++) square.boxes[e * 4 + j] = boxes[k + j];
+			}
+			return square;
+		}
+		/** The buildings of cell `c`, which has some. */
+		list(square, c) {
+			let list = square.lists[c];
+			if (!list) {
+				list = square.lists[c] = [];
+				for (let e = square.start[c]; e < square.start[c + 1]; e++) list.push(houseAt(this.tiles[square.refs[e * 2]], square.refs[e * 2 + 1]));
+			}
+			return list;
+		}
+		boxList(square, c) {
+			return square.boxLists[c] ??= square.boxes.subarray(square.start[c] * 4, square.start[c + 1] * 4);
+		}
+		/** The keys of every cell with a building, in the order of the tiles and their buildings. */
+		keys() {
+			const keys = /* @__PURE__ */ new Set();
+			for (const tile of this.tiles) {
+				const boxes = housesBoxes(tile);
+				for (let k = 0; k < boxes.length; k += 4) {
+					const cx1 = Math.floor(boxes[k + 2] / 50);
+					const cz1 = Math.floor(boxes[k + 3] / 50);
+					for (let cx = Math.floor(boxes[k] / 50); cx <= cx1; cx++) for (let cz = Math.floor(boxes[k + 1] / 50); cz <= cz1; cz++) keys.add(cellKey$4(cx, cz));
+				}
+			}
+			return keys;
+		}
+	};
+	/**
+	* The Map that World.cells and World.cellBoxes promise, over cells that are made when they are asked for. Whoever goes
+	* through the whole map (keys, values, entries, forEach) gets the cells in the order of a world of plain tiles, and
+	* with values, entries and forEach of `cells` all houses of the city are made. (A structuredClone of it is an empty
+	* Map: copy it with copyCells.)
+	*/
+	var HouseCells = class HouseCells extends Map {
+		kind;
+		squares;
+		gone = /* @__PURE__ */ new Set();
+		lastX = NaN;
+		lastZ = NaN;
+		last = null;
+		constructor(squares, kind) {
+			super();
+			this.squares = squares;
+			this.kind = kind;
+		}
+		/** The place of a cell in its square, which `last` holds then; -1 where no building stands. */
+		find(key) {
+			if (!this.squares || this.gone.size && this.gone.has(key)) return -1;
+			const row = Math.floor(key / 2097152);
+			const cx = row - 1048576;
+			const cz = key - row * 2097152 - 1048576;
+			const sx = Math.floor(cx / SIDE$2);
+			const sz = Math.floor(cz / SIDE$2);
+			if (sx !== this.lastX || sz !== this.lastZ) {
+				this.last = this.squares.at(sx, sz);
+				this.lastX = sx;
+				this.lastZ = sz;
+			}
+			if (!this.last) return -1;
+			const c = (cx - sx * SIDE$2) * SIDE$2 + (cz - sz * SIDE$2);
+			return this.last.start[c + 1] > this.last.start[c] ? c : -1;
+		}
+		get(key) {
+			const own = super.get(key);
+			if (own !== void 0) return own;
+			const c = this.find(key);
+			if (c < 0) return void 0;
+			const cell = this.kind === "list" ? this.squares.list(this.last, c) : this.squares.boxList(this.last, c);
+			super.set(key, cell);
+			return cell;
+		}
+		has(key) {
+			return super.has(key) || this.find(key) >= 0;
+		}
+		/** How many buildings stand in a cell. They stay packed. */
+		count(key) {
+			const own = super.get(key);
+			if (own !== void 0) return this.kind === "list" ? own.length : own.length / 4;
+			const c = this.find(key);
+			return c < 0 ? 0 : this.last.start[c + 1] - this.last.start[c];
+		}
+		delete(key) {
+			const had = this.has(key);
+			super.delete(key);
+			if (this.squares) this.gone.add(key);
+			return had;
+		}
+		clear() {
+			super.clear();
+			this.gone.clear();
+			this.squares = this.last = null;
+			this.lastX = this.lastZ = NaN;
+		}
+		/** The same cells in a map of its own. The city's cells are not copied, only those that were set. */
+		copy() {
+			return new HouseCells(null, this.kind).become(this);
+		}
+		/** Turn into `other`, at once: modules that hold this map see the other one's cells from now on. */
+		become(other) {
+			this.clear();
+			this.squares = other.squares;
+			for (const key of other.gone) this.gone.add(key);
+			super.forEach.call(other, (value, key) => super.set(key, value));
+			return this;
+		}
+		order() {
+			const keys = this.squares?.keys() ?? /* @__PURE__ */ new Set();
+			for (const key of this.gone) keys.delete(key);
+			super.forEach((_, key) => keys.add(key));
+			return keys;
+		}
+		get size() {
+			return this.order().size;
+		}
+		keys() {
+			return this.order().values();
+		}
+		*values() {
+			for (const key of this.order()) yield this.get(key);
+		}
+		*entries() {
+			for (const key of this.order()) yield [key, this.get(key)];
+		}
+		[Symbol.iterator]() {
+			return this.entries();
+		}
+		forEach(call, self) {
+			for (const key of this.order()) call.call(self, this.get(key), key, this);
+		}
+	};
+	/** The index of a world with packed houses. */
+	function houseCells(tiles) {
+		const squares = new Squares(tiles);
+		return {
+			cells: new HouseCells(squares, "list"),
+			cellBoxes: new HouseCells(squares, "boxList")
+		};
+	}
+	//#endregion
+	//#region src/sim/world.ts
+	var GROUND_CELL = 250;
 	/** cellKey(ix, iz) -> heightfield when every heightfield sits exactly on its own tile, else null. */
 	function tileAligned(sorted) {
 		const T = 500;
@@ -1896,7 +2195,7 @@ var FogCityDriveCore = (function(exports) {
 				if (z < minZ) minZ = z;
 				if (z > maxZ) maxZ = z;
 			}
-			for (let cx = Math.floor(minX / CELL$5); cx <= Math.floor(maxX / CELL$5); cx++) for (let cz = Math.floor(minZ / CELL$5); cz <= Math.floor(maxZ / CELL$5); cz++) {
+			for (let cx = Math.floor(minX / 50); cx <= Math.floor(maxX / 50); cx++) for (let cz = Math.floor(minZ / 50); cz <= Math.floor(maxZ / 50); cz++) {
 				const key = cellKey$4(cx, cz);
 				let list = cells.get(key);
 				let boxes = boxLists.get(key);
@@ -1909,9 +2208,8 @@ var FogCityDriveCore = (function(exports) {
 			}
 		}
 	}
-	/** buildWorld in steps, for a page that builds the citywide world while the game runs: the same world, with a pause every few tiles. */
-	function* buildWorldSteps(tiles, roads = null, boundary = null, gameplay) {
-		const sorted = [...tiles].sort((a, b) => a.tileId < b.tileId ? -1 : a.tileId > b.tileId ? 1 : 0);
+	/** The building index of plain tiles: every cell at once. */
+	function* indexSteps(sorted) {
 		const cells = /* @__PURE__ */ new Map();
 		const boxLists = /* @__PURE__ */ new Map();
 		let n = 0;
@@ -1925,6 +2223,15 @@ var FogCityDriveCore = (function(exports) {
 			cellBoxes.set(key, new Float64Array(boxes));
 			if (++n % STEP_CELLS === 0) yield;
 		}
+		return {
+			cells,
+			cellBoxes
+		};
+	}
+	/** buildWorld in steps, for a page that builds the citywide world while the game runs: the same world, with a pause every few tiles. */
+	function* buildWorldSteps(tiles, roads = null, boundary = null, gameplay) {
+		const sorted = [...tiles].sort((a, b) => a.tileId < b.tileId ? -1 : a.tileId > b.tileId ? 1 : 0);
+		const { cells, cellBoxes } = sorted.some(housesPacked) ? houseCells(sorted) : yield* indexSteps(sorted);
 		const groundIndex = /* @__PURE__ */ new Map();
 		for (const t of sorted) {
 			const g = t.ground;
@@ -1994,10 +2301,10 @@ var FogCityDriveCore = (function(exports) {
 	/** Buildings whose bounding cells overlap the square of half-size r around (x, z). Deterministic order. */
 	function nearbyBuildings(world, x, z, r) {
 		const out = [];
-		const cx0 = Math.floor((x - r) / CELL$5);
-		const cx1 = Math.floor((x + r) / CELL$5);
-		const cz0 = Math.floor((z - r) / CELL$5);
-		const cz1 = Math.floor((z + r) / CELL$5);
+		const cx0 = Math.floor((x - r) / 50);
+		const cx1 = Math.floor((x + r) / 50);
+		const cz0 = Math.floor((z - r) / 50);
+		const cz1 = Math.floor((z + r) / 50);
 		if (cx0 === cx1 && cz0 === cz1) {
 			const list = world.cells.get(cellKey$4(cx0, cz0));
 			if (!list) return out;
@@ -2106,7 +2413,7 @@ var FogCityDriveCore = (function(exports) {
 		if (world.level) h = world.level(x, z, feet, h);
 		const lim = feet + ROOF_STEP_M;
 		if (lim <= h) return h;
-		const key = cellKey$4(Math.floor(x / CELL$5), Math.floor(z / CELL$5));
+		const key = cellKey$4(Math.floor(x / 50), Math.floor(z / 50));
 		const list = world.cells.get(key);
 		if (!list) return h;
 		const bb = world.cellBoxes.get(key);
@@ -2197,7 +2504,7 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function circleBlocked(world, x, z, r) {
 		const r2 = r * r;
-		for (let cx = Math.floor((x - r) / CELL$5); cx <= Math.floor((x + r) / CELL$5); cx++) for (let cz = Math.floor((z - r) / CELL$5); cz <= Math.floor((z + r) / CELL$5); cz++) {
+		for (let cx = Math.floor((x - r) / 50); cx <= Math.floor((x + r) / 50); cx++) for (let cz = Math.floor((z - r) / 50); cz <= Math.floor((z + r) / 50); cz++) {
 			const key = cellKey$4(cx, cz);
 			const list = world.cells.get(key);
 			if (!list) continue;
@@ -2222,7 +2529,7 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function circleBlockedBand(world, x, z, r, bottom, top) {
 		const r2 = r * r;
-		for (let cx = Math.floor((x - r) / CELL$5); cx <= Math.floor((x + r) / CELL$5); cx++) for (let cz = Math.floor((z - r) / CELL$5); cz <= Math.floor((z + r) / CELL$5); cz++) {
+		for (let cx = Math.floor((x - r) / 50); cx <= Math.floor((x + r) / 50); cx++) for (let cz = Math.floor((z - r) / 50); cz <= Math.floor((z + r) / 50); cz++) {
 			const key = cellKey$4(cx, cz);
 			const list = world.cells.get(key);
 			if (!list) continue;
@@ -3658,6 +3965,76 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region src/sim/number-grid.ts
+	/**
+	* `box(n, out)` writes the box of thing n in metres: the least x and z, the greatest x and z. A thing that writes nothing, or
+	* something that is no number, stands in no square. The table takes four bytes a square, the empty ones too: half a
+	* megabyte for the whole city in squares of 40 m, so do not take much smaller ones for a list over the whole city.
+	*/
+	function numberGrid(count, cell, box) {
+		const steps = numberGridSteps(count, cell, box);
+		for (;;) {
+			const step = steps.next();
+			if (step.done) return step.value;
+		}
+	}
+	/** The things that one step of numberGridSteps looks at: some two milliseconds, because the start menu answers between two steps. */
+	var STEP$4 = 16384;
+	/** The same table made in steps of a few milliseconds: for a list over the whole city that is read again while one drives. */
+	function* numberGridSteps(count, cell, box) {
+		const at = /* @__PURE__ */ new Float64Array(4), squares = new Int32Array(count * 4);
+		let i0 = Infinity, j0 = Infinity, i1 = -Infinity, j1 = -Infinity;
+		for (let n = 0, s = 0; n < count; n++, s += 4) {
+			if (n % STEP$4 === 16383) yield;
+			at.fill(NaN);
+			box(n, at);
+			const a = Math.floor(at[0] / cell), b = Math.floor(at[1] / cell), c = Math.floor(at[2] / cell), d = Math.floor(at[3] / cell);
+			if (!(a <= c && b <= d)) {
+				squares[s] = 1;
+				continue;
+			}
+			squares[s] = a;
+			squares[s + 1] = b;
+			squares[s + 2] = c;
+			squares[s + 3] = d;
+			if (a < i0) i0 = a;
+			if (b < j0) j0 = b;
+			if (c > i1) i1 = c;
+			if (d > j1) j1 = d;
+		}
+		if (i0 > i1) {
+			i0 = j0 = 0;
+			i1 = j1 = -1;
+		}
+		const ni = i1 - i0 + 1, nj = j1 - j0 + 1;
+		const starts = new Uint32Array(ni * nj + 2);
+		yield;
+		for (let s = 0; s < squares.length; s += 4) for (let i = squares[s]; i <= squares[s + 2]; i++) for (let j = squares[s + 1]; j <= squares[s + 3]; j++) starts[(i - i0) * nj + j - j0 + 2]++;
+		for (let s = 1; s < starts.length; s++) starts[s] = starts[s] + starts[s - 1];
+		const size = starts[starts.length - 1], items = count > 65536 ? new Uint32Array(size) : new Uint16Array(size);
+		yield;
+		for (let n = 0, s = 0; n < count; n++, s += 4) for (let i = squares[s]; i <= squares[s + 2]; i++) for (let j = squares[s + 1]; j <= squares[s + 3]; j++) items[starts[(i - i0) * nj + j - j0 + 1]++] = n;
+		return {
+			cell,
+			i0,
+			j0,
+			ni,
+			nj,
+			size,
+			starts,
+			items
+		};
+	}
+	/** The number of square (i, j), counted from the origin of the ground; the empty one when nothing stands there or beyond. */
+	function squareOf(grid, i, j) {
+		const a = i - grid.i0, b = j - grid.j0;
+		return a >= 0 && b >= 0 && a < grid.ni && b < grid.nj ? a * grid.nj + b : grid.ni * grid.nj;
+	}
+	/** The number of the square that holds a point. */
+	function squareAt(grid, x, z) {
+		return squareOf(grid, Math.floor(x / grid.cell), Math.floor(z / grid.cell));
+	}
+	//#endregion
 	//#region src/sim/props.ts
 	/** Per-kind physics (all values tune). Trees by size class. */
 	var PROP_SPECS = {
@@ -3870,6 +4247,167 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return out;
 	}
+	var idOf = (name) => typeof name === "number" ? `tree:${name}` : name;
+	var isRows = (props) => !Array.isArray(props);
+	/** Props read, put in order or packed between two pauses. */
+	var STEP_PROPS = 4e3;
+	function whole$1(steps) {
+		for (;;) {
+			const step = steps.next();
+			if (step.done) return step.value;
+		}
+	}
+	/** Collects props, and packs them in the order of their ids. */
+	var Found = class {
+		names = [];
+		xs = [];
+		zs = [];
+		sort = [];
+		sorts = [];
+		/** The place in `sorts` of a real tree by its height, and of every other prop from data by its kind. */
+		known = /* @__PURE__ */ new Map();
+		/** A prop from data: the rest of it from its kind, a tree's from its height. */
+		place(name, kind, x, z, height) {
+			const tall = height ?? 6, key = kind === "tree" ? tall : kind;
+			let sort = this.known.get(key);
+			if (sort === void 0) {
+				this.known.set(key, sort = this.sorts.length);
+				this.sorts.push(kind === "tree" ? realTreeProp("", 0, 0, tall) : {
+					kind,
+					...PROP_SPECS[kind]
+				});
+			}
+			this.row(name, x, z, sort);
+		}
+		/** A prop that is made already. */
+		prop(prop) {
+			this.sorts.push(prop);
+			this.row(prop.id, prop.x, prop.z, this.sorts.length - 1);
+		}
+		/** Props that are packed already. */
+		rows(of) {
+			const first = this.sorts.length;
+			for (const sort of of.sorts) this.sorts.push(sort);
+			for (let n = 0; n < of.names.length; n++) this.row(of.names[n], of.xs[n], of.zs[n], first + of.sort[n]);
+		}
+		row(name, x, z, sort) {
+			this.names.push(name);
+			this.xs.push(x);
+			this.zs.push(z);
+			this.sort.push(sort);
+		}
+		*inOrder() {
+			const { sorts } = this, count = this.names.length, ids = this.names.map(idOf), order = this.names.map((_, n) => n);
+			yield;
+			order.sort((a, b) => ids[a] < ids[b] ? -1 : ids[a] > ids[b] ? 1 : 0);
+			yield;
+			const names = new Array(count), xs = new Float64Array(count), zs = new Float64Array(count);
+			const sort = sorts.length > 65536 ? new Uint32Array(count) : new Uint16Array(count);
+			for (let i = 0; i < count; i++) {
+				if (i && i % (STEP_PROPS * 4) === 0) yield;
+				const n = order[i];
+				names[i] = this.names[n];
+				xs[i] = this.xs[n];
+				zs[i] = this.zs[n];
+				sort[i] = this.sort[n];
+			}
+			return {
+				names,
+				xs,
+				zs,
+				sort,
+				sorts
+			};
+		}
+	};
+	/** Props that stay made after somebody asked for them. A drive through the whole city would end with all of them. */
+	var KEEP_MADE = 8192;
+	/** Every prop of a world, by its place on the street and by its id. A prop becomes an object when somebody asks for it. */
+	var PropIndex = class {
+		rows;
+		grid;
+		#made = /* @__PURE__ */ new Map();
+		#byId = /* @__PURE__ */ new Map();
+		constructor(rows) {
+			const { names, xs, zs } = rows;
+			this.rows = rows;
+			this.grid = numberGrid(names.length, 40, (n, out) => {
+				if (n && idOf(names[n]) === idOf(names[n - 1])) return;
+				out[0] = out[2] = xs[n];
+				out[1] = out[3] = zs[n];
+			});
+		}
+		/** Every prop, in a fixed order (by id). They are all made for this: for tests and tools. */
+		get list() {
+			return this.rows.names.map((_, n) => this.#make(n));
+		}
+		get byId() {
+			return {
+				get: (id) => this.#of(id),
+				has: (id) => this.#of(id) !== void 0
+			};
+		}
+		/** The props whose centres are within `r` of (x, z), in id order. */
+		near(x, z, r) {
+			const { grid } = this, { xs, zs } = this.rows, out = [];
+			const i1 = Math.floor((x + r) / 40), j1 = Math.floor((z + r) / 40);
+			for (let i = Math.floor((x - r) / 40); i <= i1; i++) for (let j = Math.floor((z - r) / 40); j <= j1; j++) {
+				const s = squareOf(grid, i, j);
+				for (let k = grid.starts[s]; k < grid.starts[s + 1]; k++) {
+					const n = grid.items[k], dx = xs[n] - x, dz = zs[n] - z;
+					if (dx * dx + dz * dz <= r * r) out.push(n);
+				}
+			}
+			if (out.length > 1) out.sort((a, b) => a - b);
+			return out.map((n) => this.#at(n));
+		}
+		/** Takes over the props of another index: whoever holds this one then sees them (the whole city after its start area). */
+		become(other) {
+			this.rows = other.rows;
+			this.grid = other.grid;
+			this.#made.clear();
+			this.#byId.clear();
+		}
+		#at(n) {
+			let prop = this.#made.get(n);
+			if (!prop) {
+				if (this.#made.size >= KEEP_MADE) {
+					this.#made.clear();
+					this.#byId.clear();
+				}
+				this.#made.set(n, prop = this.#make(n));
+				this.#byId.set(prop.id, prop);
+			}
+			return prop;
+		}
+		#make(n) {
+			const { names, xs, zs, sort, sorts } = this.rows, s = sorts[sort[n]];
+			const prop = {
+				id: idOf(names[n]),
+				kind: s.kind,
+				x: xs[n],
+				z: zs[n],
+				r: s.r,
+				height: s.height,
+				mass: s.mass,
+				breakSpeed: s.breakSpeed
+			};
+			if (s.size) prop.size = s.size;
+			return prop;
+		}
+		#of(id) {
+			const made = this.#byId.get(id);
+			if (made) return made;
+			const { names } = this.rows;
+			let from = 0, to = names.length;
+			while (from < to) {
+				const mid = from + to >> 1;
+				if (idOf(names[mid]) < id) from = mid + 1;
+				else to = mid;
+			}
+			return from < names.length && idOf(names[from]) === id ? this.#at(from) : void 0;
+		}
+	};
 	var indexes = /* @__PURE__ */ new WeakMap();
 	/** The road edges as the renderer reads roads.json: ids, node ids, kind, widths and the centreline. */
 	function rawEdges(world) {
@@ -3885,82 +4423,52 @@ var FogCityDriveCore = (function(exports) {
 			points: e.center.xs.map((x, i) => [x, e.center.zs[i]])
 		}));
 	}
-	var EMPTY = {
-		list: [],
-		byId: /* @__PURE__ */ new Map(),
-		cells: /* @__PURE__ */ new Map()
-	};
+	var EMPTY = new PropIndex({
+		names: [],
+		xs: /* @__PURE__ */ new Float64Array(0),
+		zs: /* @__PURE__ */ new Float64Array(0),
+		sort: /* @__PURE__ */ new Uint16Array(0),
+		sorts: []
+	});
 	/** Every prop in the world (built on first use). */
 	function propIndex(world) {
-		const steps = propIndexSteps(world);
-		for (;;) {
-			const step = steps.next();
-			if (step.done) return step.value;
-		}
+		return indexes.get(world) ?? whole$1(propIndexSteps(world));
 	}
-	/** Props read or indexed between two pauses of propIndexSteps. */
-	var STEP_PROPS = 4e3;
 	/** propIndex in steps, for a page that indexes the citywide props while the game runs. */
 	function* propIndexSteps(world) {
 		if (world.streetProps === false) return EMPTY;
 		const known = indexes.get(world);
 		if (known) return known;
 		const edges = rawEdges(world);
-		const clearance = nodeClearance(edges);
 		const extra = world.props ?? [];
-		const list = [...extra.some((p) => p.kind === "tree") ? [] : treeProps(edges, clearance), ...lampProps(edges, clearance)];
-		for (const r of world.gameplay?.refills ?? []) if (r.kind === "hydrant") list.push({
-			id: `hydrant:${r.id}`,
-			kind: "hydrant",
-			x: r.x,
-			z: r.z,
-			...PROP_SPECS.hydrant
-		});
-		let n = 0;
-		for (const p of extra) {
-			if (p.kind === "tree") list.push(realTreeProp(p.id, p.x, p.z, p.height ?? 6));
-			else list.push({
-				id: p.id,
-				kind: p.kind,
-				x: p.x,
-				z: p.z,
-				...PROP_SPECS[p.kind]
-			});
-			if (++n % STEP_PROPS === 0) yield;
+		const hydrants = (world.gameplay?.refills ?? []).filter((r) => r.kind === "hydrant");
+		let rows;
+		if (isRows(extra) && !edges.length && !hydrants.length) rows = extra;
+		else {
+			const found = new Found(), clearance = nodeClearance(edges);
+			const realTrees = isRows(extra) ? extra.sorts.some((s) => s.kind === "tree") : extra.some((p) => p.kind === "tree");
+			for (const p of realTrees ? [] : treeProps(edges, clearance)) found.prop(p);
+			for (const p of lampProps(edges, clearance)) found.place(p.id, "lamp", p.x, p.z);
+			for (const r of hydrants) found.place(`hydrant:${r.id}`, "hydrant", r.x, r.z);
+			if (isRows(extra)) found.rows(extra);
+			else {
+				let n = 0;
+				for (const p of extra) {
+					found.place(p.id, p.kind, p.x, p.z, p.height);
+					if (++n % STEP_PROPS === 0) yield;
+				}
+			}
+			yield;
+			rows = yield* found.inOrder();
 		}
 		yield;
-		list.sort((p, q) => p.id < q.id ? -1 : p.id > q.id ? 1 : 0);
-		yield;
-		const byId = /* @__PURE__ */ new Map();
-		const cells = /* @__PURE__ */ new Map();
-		for (let i = 0; i < list.length; i++) {
-			if (i && i % STEP_PROPS === 0) yield;
-			const p = list[i];
-			if (byId.has(p.id)) continue;
-			byId.set(p.id, p);
-			const k = cellKey$4(Math.floor(p.x / 16), Math.floor(p.z / 16));
-			let l = cells.get(k);
-			if (!l) cells.set(k, l = []);
-			l.push(i);
-		}
-		const idx = {
-			list,
-			byId,
-			cells
-		};
-		indexes.set(world, idx);
-		return idx;
+		const index = new PropIndex(rows);
+		indexes.set(world, index);
+		return index;
 	}
 	/** Props within `r` of (x, z) (their centres), in id order. */
 	function propsNear(world, x, z, r) {
-		const idx = propIndex(world);
-		const out = [];
-		for (let cx = Math.floor((x - r) / 16); cx <= Math.floor((x + r) / 16); cx++) for (let cz = Math.floor((z - r) / 16); cz <= Math.floor((z + r) / 16); cz++) for (const i of idx.cells.get(cellKey$4(cx, cz)) ?? []) {
-			const p = idx.list[i];
-			if ((p.x - x) * (p.x - x) + (p.z - z) * (p.z - z) <= r * r) out.push(i);
-		}
-		out.sort((a, b) => a - b);
-		return out.map((i) => idx.list[i]);
+		return propIndex(world).near(x, z, r);
 	}
 	Object.freeze({
 		dataset: "NPS Roads 08/2024 (National Park Service)",
@@ -4039,7 +4547,7 @@ var FogCityDriveCore = (function(exports) {
 		"Marina Blvd",
 		"Mason St"
 	]);
-	function connect(adjacency, start, end) {
+	function connect(adjacency, start, end, bounds) {
 		const previous = /* @__PURE__ */ new Map(), best = /* @__PURE__ */ new Map([[start, 0]]), open = /* @__PURE__ */ new Set([start]);
 		while (open.size) {
 			let id;
@@ -4048,7 +4556,7 @@ var FogCityDriveCore = (function(exports) {
 			open.delete(id);
 			for (const step of adjacency.get(id) ?? []) {
 				const cost = best.get(id) + step.cost;
-				if (cost >= (best.get(step.to) ?? Infinity)) continue;
+				if (cost >= (best.get(step.to) ?? Infinity) || !inBounds(step, bounds)) continue;
 				best.set(step.to, cost);
 				previous.set(step.to, {
 					from: id,
@@ -4072,23 +4580,40 @@ var FogCityDriveCore = (function(exports) {
 		"freeway",
 		"ramp"
 	]);
-	function inBounds(points, [minX, maxX, minZ, maxZ]) {
-		for (const p of points) if (p[0] > minX && p[0] < maxX && p[1] > minZ && p[1] < maxZ) return true;
+	/** Has the step's street a point inside the bounds? */
+	function inBounds({ edge, box: [x0, x1, z0, z1] }, [minX, maxX, minZ, maxZ]) {
+		if (!(x1 > minX && x0 < maxX && z1 > minZ && z0 < maxZ)) return false;
+		if (x0 > minX && x1 < maxX && z0 > minZ && z1 < maxZ) return true;
+		for (const p of edge.points) if (p[0] > minX && p[0] < maxX && p[1] > minZ && p[1] < maxZ) return true;
 		return false;
 	}
-	function buildItinerary(roads, waypoints = stops$1, bounds = [
-		-6200,
-		450,
-		-1750,
-		420
-	]) {
+	/**
+	* Every street that a route may use, as steps from node to node, with its cost and the box of its points. Some forty
+	* courses and rounds ask for it before the first picture, each with bounds of its own, so it is worked out once for a
+	* list of streets (kept only as long as the browser has the memory: a new one is the same).
+	*/
+	var last$1 = null;
+	function streetSteps(edges) {
+		const known = last$1?.edges.deref() === edges && last$1.count === edges.length ? last$1.adjacency.deref() : null;
+		if (known) return known;
 		const adjacency = /* @__PURE__ */ new Map();
-		for (const edge of roads.edges) {
+		for (const edge of edges) {
 			if (!edge.name || OFF_STREET.has(edge.kind)) continue;
-			const points = edge.points;
-			if (!inBounds(points, bounds)) continue;
+			const points = edge.points, box = [
+				Infinity,
+				-Infinity,
+				Infinity,
+				-Infinity
+			];
 			let length = 0;
-			for (let i = 1; i < points.length; i++) length += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+			for (let i = 0; i < points.length; i++) {
+				const [x, z] = points[i];
+				if (x < box[0]) box[0] = x;
+				if (x > box[1]) box[1] = x;
+				if (z < box[2]) box[2] = z;
+				if (z > box[3]) box[3] = z;
+				if (i) length += Math.hypot(x - points[i - 1][0], z - points[i - 1][1]);
+			}
 			if (length < 1) continue;
 			const cost = length * (preferred.has(edge.name) ? 1 : 2.6);
 			const add = (from, to, reverse) => {
@@ -4097,25 +4622,41 @@ var FogCityDriveCore = (function(exports) {
 					edge,
 					to,
 					reverse,
-					cost
+					cost,
+					box
 				});
 				else adjacency.set(from, [{
 					edge,
 					to,
 					reverse,
-					cost
+					cost,
+					box
 				}]);
 			};
 			add(edge.a, edge.b, false);
 			if (!edge.oneway) add(edge.b, edge.a, true);
 		}
+		last$1 = {
+			edges: new WeakRef(edges),
+			count: edges.length,
+			adjacency: new WeakRef(adjacency)
+		};
+		return adjacency;
+	}
+	function buildItinerary(roads, waypoints = stops$1, bounds = [
+		-6200,
+		450,
+		-1750,
+		420
+	]) {
+		const adjacency = streetSteps(roads.edges);
 		const edges = [], districts = [{
 			s: 0,
 			name: waypoints[0][1]
 		}];
 		let length = 0;
 		for (let i = 1; i < waypoints.length; i++) {
-			const hops = connect(adjacency, waypoints[i - 1][0], waypoints[i][0]);
+			const hops = connect(adjacency, waypoints[i - 1][0], waypoints[i][0], bounds);
 			for (const { edge, reverse } of hops) {
 				const points = reverse ? edge.points.slice().reverse() : edge.points;
 				edges.push({
@@ -5023,11 +5564,11 @@ var FogCityDriveCore = (function(exports) {
 	var bins = /* @__PURE__ */ new Map();
 	var stride = 64;
 	var cell = (x) => Math.floor(x / 50);
-	var key$8 = (i, j) => i + j * stride;
+	var key$6 = (i, j) => i + j * stride;
 	for (const deck of indexed) {
 		const [left, top, right, bottom] = deck.bounds;
 		for (let i = cell(left); i <= cell(right); i++) for (let j = cell(top); j <= cell(bottom); j++) {
-			const k = key$8(i, j);
+			const k = key$6(i, j);
 			if (!bins.has(k)) bins.set(k, []);
 			bins.get(k).push(deck);
 		}
@@ -5036,7 +5577,7 @@ var FogCityDriveCore = (function(exports) {
 		if (x < west$2 || x > east$2 || z < north$8 || z > south$8) return null;
 		const boarding = boardingHeight(x, z) ?? hydeRampHeight(x, z) ?? seawalkHeight(x, z);
 		if (boarding !== null) return boarding;
-		const nearby = bins.get(key$8(cell(x), cell(z)));
+		const nearby = bins.get(key$6(cell(x), cell(z)));
 		if (!nearby) return null;
 		let surface = null;
 		for (const deck of nearby) {
@@ -5213,6 +5754,15 @@ var FogCityDriveCore = (function(exports) {
 	}
 	var TRAFFIC_STOP_S = STOP_SIGN_S;
 	var RUNNING_MS = 3;
+	/** The fare with `seconds` more to go. (The deadline ran out before: the time first pays back what it has gone over, the rest is left.) */
+	function moreTime(fare, seconds) {
+		const overdue = fare.overdue ?? 0, repaid = Math.min(overdue, seconds);
+		return {
+			...fare,
+			overdue: overdue - repaid,
+			left: fare.left + seconds - repaid
+		};
+	}
 	/** A guided fare given the time for a stop for traffic (`waiting`: main.js waitingFor) as the cab comes to stand for it. */
 	function creditTrafficStop(fare, waiting, speed) {
 		if (fare?.phase !== "drop" || fare.manual || !fare.tripId) return fare;
@@ -5221,12 +5771,9 @@ var FogCityDriveCore = (function(exports) {
 			rolling: true
 		};
 		if (!fare.rolling || waiting !== "traffic" && waiting !== "crosswalk") return fare;
-		const overdue = fare.overdue ?? 0, repaid = Math.min(overdue, TRAFFIC_STOP_S);
 		return {
-			...fare,
+			...moreTime(fare, TRAFFIC_STOP_S),
 			rolling: false,
-			overdue: overdue - repaid,
-			left: fare.left + TRAFFIC_STOP_S - repaid,
 			trafficStops: (fare.trafficStops ?? 0) + 1
 		};
 	}
@@ -5692,7 +6239,9 @@ var FogCityDriveCore = (function(exports) {
 	var rideSeconds = (metres) => Math.min(90, Math.ceil(18 + Math.max(0, metres) / 13));
 	/** What the pay is multiplied by with `row` rides in a row behind this one: 1, 1.25, 1.5, 1.75, 2. */
 	var rowPay = (row = 0) => Math.min(ROW$1.most, 1 + ROW$1.step * Math.max(0, row));
-	({ ...Object.fromEntries([
+	//#endregion
+	//#region waterfront/businesses/district-starts.json
+	var district_starts_default = [
 		{
 			"id": "bayview-hunters-point",
 			"name": "Bayview Hunters Point",
@@ -5980,7 +6529,436 @@ var FogCityDriveCore = (function(exports) {
 			"street": "Fillmore St",
 			"station": 48
 		}
-	].map((d) => ["district-" + d.id, [
+	];
+	//#endregion
+	//#region waterfront/house-in-lane.json
+	var house_in_lane_default = [
+		"c10089000",
+		"c10167000",
+		"c10189000",
+		"c10233000",
+		"c10358000",
+		"c10361000",
+		"c10385000",
+		"c10386001",
+		"c10388000",
+		"c10389000",
+		"c105000",
+		"c10588000",
+		"c10601000",
+		"c10602000",
+		"c10603000",
+		"c10604000",
+		"c10605000",
+		"c10607000",
+		"c10740000",
+		"c10760000",
+		"c10774000",
+		"c10803000",
+		"c10804000",
+		"c10805000",
+		"c10825000",
+		"c10885000",
+		"c10886000",
+		"c10929000",
+		"c10931000",
+		"c10940000",
+		"c10941000",
+		"c10959000",
+		"c11032000",
+		"c11090000",
+		"c11096000",
+		"c11109000",
+		"c11137000",
+		"c11138000",
+		"c11139000",
+		"c11180000",
+		"c11181000",
+		"c11201000",
+		"c11218000",
+		"c11279000",
+		"c11324000",
+		"c11774000",
+		"c11794000",
+		"c11796000",
+		"c11801000",
+		"c12034000",
+		"c12042000",
+		"c12049000",
+		"c12109000",
+		"c12163000",
+		"c12178000",
+		"c12226000",
+		"c12251000",
+		"c12272000",
+		"c12366000",
+		"c12367000",
+		"c12478000",
+		"c12604000",
+		"c12605000",
+		"c12669000",
+		"c12676000",
+		"c12685000",
+		"c12693000",
+		"c12695000",
+		"c12697000",
+		"c12754000",
+		"c12894000",
+		"c12895000",
+		"c12902000",
+		"c12933000",
+		"c12935002",
+		"c12936003",
+		"c12977000",
+		"c12979000",
+		"c12991000",
+		"c12999000",
+		"c13018001",
+		"c13135000",
+		"c13136000",
+		"c13175000",
+		"c13178000",
+		"c13180000",
+		"c13226000",
+		"c13307000",
+		"c13309000",
+		"c13310000",
+		"c13311000",
+		"c13318000",
+		"c13395000",
+		"c13454000",
+		"c13516000",
+		"c13539101",
+		"c13539201",
+		"c13593000",
+		"c13605000",
+		"c13607000",
+		"c13668000",
+		"c13686101",
+		"c13686201",
+		"c13690000",
+		"c13734000",
+		"c14043000",
+		"c14166000",
+		"c14187000",
+		"c14190000",
+		"c14224000",
+		"c14225000",
+		"c14226000",
+		"c14229000",
+		"c14231000",
+		"c14252000",
+		"c14253000",
+		"c14254000",
+		"c14255000",
+		"c14256000",
+		"c14257000",
+		"c14271002",
+		"c14281000",
+		"c14285000",
+		"c14287000",
+		"c14288000",
+		"c14289000",
+		"c14290000",
+		"c14291000",
+		"c14296000",
+		"c14297000",
+		"c14299000",
+		"c14301000",
+		"c14302000",
+		"c14303000",
+		"c14304000",
+		"c14308000",
+		"c14309000",
+		"c14310000",
+		"c14311000",
+		"c14312000",
+		"c14313000",
+		"c14314000",
+		"c14316000",
+		"c14317000",
+		"c14318000",
+		"c14322000",
+		"c14324000",
+		"c14325000",
+		"c14326000",
+		"c14327000",
+		"c14328000",
+		"c14329000",
+		"c14330000",
+		"c14338000",
+		"c14342000",
+		"c14343000",
+		"c14350000",
+		"c14351000",
+		"c14355000",
+		"c14357000",
+		"c14358000",
+		"c14359000",
+		"c15003000",
+		"c15068000",
+		"c15099000",
+		"c15104000",
+		"c15159000",
+		"c15175000",
+		"c15227000",
+		"c15233000",
+		"c15234000",
+		"c15235000",
+		"c15240000",
+		"c15247000",
+		"c15260000",
+		"c15270000",
+		"c15292000",
+		"c15297000",
+		"c15298000",
+		"c15307000",
+		"c15318000",
+		"c15322000",
+		"c15324000",
+		"c15325000",
+		"c15326000",
+		"c15335000",
+		"c15342000",
+		"c19030000",
+		"c19039000",
+		"c19041000",
+		"c19063000",
+		"c19166000",
+		"c19173000",
+		"c19636000",
+		"c19638000",
+		"c19656000",
+		"c19660000",
+		"c19677000",
+		"c19695000",
+		"c19739000",
+		"c19756000",
+		"c19767000",
+		"c19768000",
+		"c19857000",
+		"c19860000",
+		"c19863000",
+		"c19864000",
+		"c19890000",
+		"c19924000",
+		"c20004000",
+		"c2079000",
+		"c2088000",
+		"c2089000",
+		"c2096000",
+		"c2129000",
+		"c2148000",
+		"c2193000",
+		"c2195000",
+		"c2221002",
+		"c2222000",
+		"c2258000",
+		"c2259000",
+		"c2301000",
+		"c2304000",
+		"c2545000",
+		"c2554000",
+		"c2644000",
+		"c2699000",
+		"c2716000",
+		"c2722000",
+		"c2723000",
+		"c2748000",
+		"c2749000",
+		"c2757000",
+		"c2860000",
+		"c2902000",
+		"c2948000",
+		"c2949000",
+		"c2951000",
+		"c2961000",
+		"c2962000",
+		"c2984000",
+		"c2985000",
+		"c3010000",
+		"c3014000",
+		"c3106000",
+		"c3113000",
+		"c3118000",
+		"c3119000",
+		"c3165000",
+		"c3167000",
+		"c3225000",
+		"c3261000",
+		"c3372000",
+		"c3397000",
+		"c3403000",
+		"c3461000",
+		"c3519000",
+		"c3652101",
+		"c3896000",
+		"c3900000",
+		"c3907000",
+		"c3908000",
+		"c3916000",
+		"c3992000",
+		"c4002000",
+		"c4003000",
+		"c4079000",
+		"c4082000",
+		"c4223000",
+		"c4224000",
+		"c4225000",
+		"c4226000",
+		"c4261000",
+		"c4284000",
+		"c4362000",
+		"c4396000",
+		"c4444000",
+		"c4474000",
+		"c4495000",
+		"c4496000",
+		"c4540000",
+		"c4551000",
+		"c4561000",
+		"c4567000",
+		"c4568000",
+		"c4572000",
+		"c4573000",
+		"c4576000",
+		"c4583000",
+		"c4617000",
+		"c4622000",
+		"c4640102",
+		"c4640103",
+		"c4688000",
+		"c4718000",
+		"c4719000",
+		"c4794000",
+		"c4795000",
+		"c4858000",
+		"c5043000",
+		"c5044000",
+		"c5045000",
+		"c5046000",
+		"c5051000",
+		"c5052000",
+		"c5056000",
+		"c5080000",
+		"c5081000",
+		"c5095000",
+		"c5152000",
+		"c5153000",
+		"c5205000",
+		"c5206000",
+		"c5222000",
+		"c5226000",
+		"c5228000",
+		"c5239000",
+		"c5242000",
+		"c5353000",
+		"c5354000",
+		"c5355000",
+		"c5398000",
+		"c5409000",
+		"c5461000",
+		"c567000",
+		"c5865000",
+		"c5866000",
+		"c5881000",
+		"c6002000",
+		"c6161000",
+		"c6167000",
+		"c6172000",
+		"c6219000",
+		"c6227000",
+		"c6248000",
+		"c6249000",
+		"c6290000",
+		"c6460000",
+		"c6551000",
+		"c6644000",
+		"c6687000",
+		"c6869000",
+		"c6876000",
+		"c6877000",
+		"c6878000",
+		"c6893000",
+		"c6901000",
+		"c6930000",
+		"c6932000",
+		"c7017000",
+		"c7024000",
+		"c7026000",
+		"c7038000",
+		"c7179000",
+		"c7180000",
+		"c7329000",
+		"c7451000",
+		"c7452000",
+		"c7559000",
+		"c7560000",
+		"c7697000",
+		"c7700000",
+		"c7717000",
+		"c7745000",
+		"c7751000",
+		"c7752000",
+		"c7759000",
+		"c7809000",
+		"c7816000",
+		"c7829000",
+		"c7830000",
+		"c7838000",
+		"c7896000",
+		"c7897000",
+		"c7908000",
+		"c7909000",
+		"c8078000",
+		"c8097000",
+		"c8177000",
+		"c8309000",
+		"c8310000",
+		"c8311000",
+		"c8313000",
+		"c8331000",
+		"c8332000",
+		"c8415000",
+		"c8530000",
+		"c8540000",
+		"c8547000",
+		"c8548000",
+		"c8551000",
+		"c8583000",
+		"c8592000",
+		"c8642000",
+		"c8689000",
+		"c8736000",
+		"c8776102",
+		"c8776203",
+		"c8843101",
+		"c8919000",
+		"c8995000",
+		"c8996000",
+		"c9043000",
+		"c9225000",
+		"c9249000",
+		"c9264000",
+		"c9328000",
+		"c9329000",
+		"c9330000",
+		"c9380000",
+		"c9446000",
+		"c9446001",
+		"c9482000",
+		"c9509000",
+		"c9518000",
+		"c9528000",
+		"c9529000",
+		"c9560000",
+		"c9605000",
+		"c9717000",
+		"c9917000",
+		"c9958000",
+		"c9965000"
+	];
+	({ ...Object.fromEntries(district_starts_default.map((d) => ["district-" + d.id, [
 		d.name + " · " + d.street,
 		d.edge,
 		d.station
@@ -5991,7 +6969,7 @@ var FogCityDriveCore = (function(exports) {
 		"residential"
 	]);
 	var russianHillSteps = /* @__PURE__ */ new Set(["c8591000", "c6459000"]);
-	var key$7 = (x, z) => Math.floor(x / 200) + "," + Math.floor(z / 200);
+	var key$5 = (x, z) => Math.floor(x / 200) + "," + Math.floor(z / 200);
 	var angle$2 = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 	function lottery(id, sequence) {
 		let n = Math.imul(sequence + 1, 2654435761);
@@ -5999,12 +6977,158 @@ var FogCityDriveCore = (function(exports) {
 		n = Math.imul(n ^ n >>> 16, 2246822507);
 		return ((n ^ n >>> 13) >>> 0) / 4294967296;
 	}
-	function isDispatchStreet(edge) {
+	var houses = new Set(house_in_lane_default);
+	/** A named street on the ground that cars use, also one where a house stands in the lane. */
+	function isSurfaceStreet(edge) {
 		return !(!edge.name || !surfaceKinds.has(edge.kind) || edge.pedestrian || edge.gradeSeparated || edge.bridge && !ODOUL_EDGES.includes(edge.id) && !FOURTH_EDGES.includes(edge.id) || /\b(tunl|tunnel)\b/i.test(edge.name) || !edge.oneway && edge.lanes < 2 || russianHillSteps.has(edge.id) || edge.widthM < 5 || edge.points.length < 2);
 	}
 	function heading(a, b) {
 		return Math.atan2(b[0] - a[0], a[1] - b[1]);
 	}
+	var pathOf = ({ points }) => makePath$1(points.map((p) => p[0]), points.map((p) => p[1]));
+	/** One way along a street of the dispatch: the two ends of its line, and the headings there. */
+	var Direction = class {
+		constructor(street, number, headings) {
+			const { points } = street.edge;
+			this.street = street;
+			this.number = number;
+			this.forward = !(number & 1);
+			this.first = this.forward ? points[0] : points[points.length - 1];
+			this.last = this.forward ? points[points.length - 1] : points[0];
+			this.enter = headings[2 * number];
+			this.leave = headings[2 * number + 1];
+		}
+		/** The points of the street in this direction. */
+		get line() {
+			const { points } = this.street.edge;
+			return this.forward ? points : points.slice().reverse();
+		}
+		/** The junctions it comes from and goes to. */
+		get start() {
+			const { a, b } = this.street.edge;
+			return this.forward ? a : b;
+		}
+		get end() {
+			const { a, b } = this.street.edge;
+			return this.forward ? b : a;
+		}
+	};
+	/** A street that a cab may be sent along, with its one or two directions. */
+	var Street = class {
+		#path = null;
+		constructor(edge, number, len, headings) {
+			this.edge = edge;
+			this.len = len;
+			this.alley = houses.has(edge.id);
+			this.forward = new Direction(this, 2 * number, headings);
+			this.reverse = edge.oneway ? null : new Direction(this, 2 * number + 1, headings);
+		}
+		get path() {
+			return this.#path ??= pathOf(this.edge);
+		}
+	};
+	/** So many streets stay made after a question to the dispatch. */
+	var KEEP_STREETS = 2e3;
+	/**
+	* The streets of the dispatch. The city has 11,000, and a drive asks for some hundreds: so all of them are numbers
+	* (direction 2n is street n along its points, 2n + 1 against them), and a street becomes an object when somebody asks
+	* for it. While one question is answered it is the same object each time: a search knows by it where it has been.
+	*/
+	var DispatchStreets = class {
+		#edges = [];
+		#lens;
+		#headings;
+		#cells = /* @__PURE__ */ new Map();
+		#ends;
+		#starts;
+		#leaving;
+		#made;
+		#ways;
+		#many;
+		constructor(edges) {
+			const lens = [], headings = [], from = [], junctions = /* @__PURE__ */ new Map();
+			const junction = (id) => junctions.get(id) ?? (junctions.set(id, junctions.size), junctions.size - 1);
+			for (const edge of edges) {
+				if (!isSurfaceStreet(edge)) continue;
+				const path = pathOf(edge);
+				if (path.len < 2) continue;
+				const number = this.#edges.length;
+				this.#edges.push(edge);
+				lens.push(path.len);
+				const { points } = edge, end = points.length - 1;
+				headings.push(heading(points[0], points[1]), heading(points[end - 1], points[end]), heading(points[end], points[end - 1]), heading(points[1], points[0]));
+				from.push(junction(edge.a), junction(edge.b));
+				const slots = /* @__PURE__ */ new Set();
+				for (let m = 0; m < path.len + 70; m += 70) {
+					const p = pathPoint(path, Math.min(path.len, m));
+					slots.add(key$5(p.x, p.z));
+				}
+				for (const slot of slots) {
+					const cell = this.#cells.get(slot);
+					if (cell) cell.push(number);
+					else this.#cells.set(slot, [number]);
+				}
+			}
+			this.#lens = Float64Array.from(lens);
+			this.#headings = Float64Array.from(headings);
+			this.#ends = Uint32Array.from(from, (_, d) => from[d ^ 1]);
+			const legal = (d) => !(d & 1) || !this.#edges[d >> 1].oneway;
+			this.#starts = new Uint32Array(junctions.size + 1);
+			for (let d = 0; d < from.length; d++) if (legal(d)) this.#starts[from[d] + 1]++;
+			for (let j = 0; j < junctions.size; j++) this.#starts[j + 1] += this.#starts[j];
+			const next = this.#starts.slice();
+			this.#leaving = new Uint32Array(next[junctions.size]);
+			for (let d = 0; d < from.length; d++) if (legal(d)) this.#leaving[next[from[d]]++] = d;
+			this.#forget();
+		}
+		#forget() {
+			this.#made = new Array(this.#lens.length).fill(null);
+			this.#ways = new Array(this.#ends.length).fill(null);
+			this.#many = 0;
+		}
+		/** After a question: of a search through the whole city nothing stays made. */
+		rest() {
+			if (this.#many > KEEP_STREETS) this.#forget();
+		}
+		get made() {
+			return this.#many;
+		}
+		#street(number) {
+			const made = this.#made[number];
+			if (made) return made;
+			this.#many++;
+			return this.#made[number] = new Street(this.#edges[number], number, this.#lens[number], this.#headings);
+		}
+		/** The streets within 200 m of a place, and some farther ones, each once. */
+		near(x, z) {
+			const numbers = /* @__PURE__ */ new Set();
+			for (const dx of [
+				-200,
+				0,
+				200
+			]) for (const dz of [
+				-200,
+				0,
+				200
+			]) for (const number of this.#cells.get(key$5(x + dx, z + dz)) ?? []) numbers.add(number);
+			return Array.from(numbers, (number) => this.#street(number));
+		}
+		/** The junction at the end of a direction. */
+		end(dir) {
+			return this.#ends[dir.number];
+		}
+		/** The directions that begin where this one ends. */
+		waysOn(dir) {
+			const known = this.#ways[dir.number];
+			if (known) return known;
+			const end = this.end(dir), start = this.#starts[end], ways = new Array(this.#starts[end + 1] - start);
+			for (let k = 0; k < ways.length; k++) {
+				const d = this.#leaving[start + k], street = this.#street(d >> 1);
+				ways[k] = d & 1 ? street.reverse : street.forward;
+			}
+			return this.#ways[dir.number] = ways;
+		}
+	};
 	/**
 	* `kerb` (optional): the city's kerb-parked cars, { standing(box) -> the cars planned in or near a box
 	* [x0, z0, x1, z1] (street-life standingCars), settled?(box, car) -> false for a kerb not planned yet that
@@ -6030,56 +7154,12 @@ var FogCityDriveCore = (function(exports) {
 			}) : [];
 			return !boxBlocked(world, box, y + .22, obstacles, y + CAR.bodyHeight);
 		}
-		const cells = /* @__PURE__ */ new Map(), exits = /* @__PURE__ */ new Map();
-		for (const edge of roads.edges) {
-			if (!isDispatchStreet(edge)) continue;
-			const points = edge.points;
-			const path = makePath$1(points.map((p) => p[0]), points.map((p) => p[1]));
-			if (path.len < 2) continue;
-			const street = {
-				edge,
-				path
-			};
-			for (const forward of edge.oneway ? [true] : [true, false]) {
-				const start = forward ? edge.a : edge.b, end = forward ? edge.b : edge.a;
-				const line = forward ? points : points.slice().reverse();
-				const dir = {
-					street,
-					start,
-					end,
-					line,
-					enter: heading(line[0], line[1]),
-					leave: heading(line.at(-2), line.at(-1)),
-					forward
-				};
-				if (!exits.has(start)) exits.set(start, []);
-				exits.get(start).push(dir);
-				if (forward) street.forward = dir;
-				else street.reverse = dir;
-			}
-			const slots = /* @__PURE__ */ new Set();
-			for (let m = 0; m < path.len + 70; m += 70) {
-				const p = pathPoint(path, Math.min(path.len, m));
-				slots.add(key$7(p.x, p.z));
-			}
-			for (const slot of slots) {
-				if (!cells.has(slot)) cells.set(slot, []);
-				cells.get(slot).push(street);
-			}
-		}
-		function locate(car) {
+		const streets = new DispatchStreets(roads.edges);
+		/** The street that the car stands on, its direction and how far along. `open`: only one without a house in the lane. */
+		function locate(car, open = false) {
 			let best = null, score = Infinity;
-			const candidates = /* @__PURE__ */ new Set();
-			for (const dx of [
-				-200,
-				0,
-				200
-			]) for (const dz of [
-				-200,
-				0,
-				200
-			]) for (const street of cells.get(key$7(car.x + dx, car.z + dz)) ?? []) candidates.add(street);
-			for (const street of candidates) {
+			for (const street of streets.near(car.x, car.z)) {
+				if (open && street.alley) continue;
 				const p = projectOnPath(street.path, car.x, car.z);
 				if (p.dist > 46) continue;
 				const t = pathPoint(street.path, p.s), bearing = Math.atan2(t.tx, -t.tz);
@@ -6090,7 +7170,7 @@ var FogCityDriveCore = (function(exports) {
 						score = cost;
 						best = {
 							dir,
-							s: dir.forward ? p.s : street.path.len - p.s
+							s: dir.forward ? p.s : street.len - p.s
 						};
 					}
 				}
@@ -6099,13 +7179,14 @@ var FogCityDriveCore = (function(exports) {
 		}
 		function junctionGap(from, to) {
 			if (from.street === to.street || angle$2(from.leave, to.enter) > 2.2) return Infinity;
-			return Math.hypot(from.line.at(-1)[0] - to.line[0][0], from.line.at(-1)[1] - to.line[0][1]);
+			return Math.hypot(from.last[0] - to.first[0], from.last[1] - to.first[1]);
 		}
 		function canContinue(dir, remaining = 180, seen = /* @__PURE__ */ new Set()) {
 			if (remaining <= 0) return true;
-			if (seen.has(dir.end)) return false;
-			const visited = new Set(seen).add(dir.end);
-			return (exits.get(dir.end) ?? []).some((next) => junctionGap(dir, next) <= 18 && canContinue(next, remaining - next.street.path.len, visited));
+			const end = streets.end(dir);
+			if (seen.has(end)) return false;
+			const visited = new Set(seen).add(end);
+			return streets.waysOn(dir).some((next) => junctionGap(dir, next) <= 18 && canContinue(next, remaining - next.street.len, visited));
 		}
 		function loadingAt(route, car, canStop, manual) {
 			return (p) => {
@@ -6136,14 +7217,18 @@ var FogCityDriveCore = (function(exports) {
 		}
 		/** `row`: the rides in a row behind the player (short-rides.mjs: a ride the player drives is short). */
 		function booking(car, sequence, canStop, hail, manual, previousNames = [], row = 0) {
-			const origin = locate(car);
-			if (!origin) return null;
+			const origin = locate(car), trip = origin && bookOn(origin, car, sequence, canStop, hail, manual, previousNames, row);
+			if (trip || !manual || !origin?.dir.street.alley) return trip;
+			const beside = locate(car, true);
+			return beside && bookOn(beside, car, sequence, canStop, hail, manual, previousNames, row);
+		}
+		function bookOn(origin, car, sequence, canStop, hail, manual, previousNames, row) {
 			const ahead = bookFrom(origin, car, sequence, canStop, hail, manual, previousNames, row);
 			if (ahead || !manual && canContinue(origin.dir)) return ahead;
 			const back = origin.dir.forward ? origin.dir.street.reverse : origin.dir.street.forward;
 			const round = back && {
 				dir: back,
-				s: origin.dir.street.path.len - origin.s
+				s: origin.dir.street.len - origin.s
 			};
 			for (const far of manual ? [false, true] : [false]) for (const from of far ? [origin, round] : [round]) {
 				const trip = from && bookFrom(from, car, sequence, canStop, hail, manual, previousNames, row, far);
@@ -6158,19 +7243,19 @@ var FogCityDriveCore = (function(exports) {
 				dir: origin.dir,
 				prev: null,
 				cost: 0,
-				metres: origin.dir.street.path.len - origin.s
+				metres: origin.dir.street.len - origin.s
 			};
 			const open = [first], best = /* @__PURE__ */ new Map(), candidates = [];
 			while (open.length) {
 				open.sort((a, b) => b.cost - a.cost);
 				const cur = open.pop();
 				if (cur.metres > desired + 850) continue;
-				for (const dir of exits.get(cur.dir.end) ?? []) {
+				for (const dir of streets.waysOn(cur.dir)) {
 					const delta = angle$2(cur.dir.leave, dir.enter);
 					if (dir.street === origin.dir.street) continue;
 					const gap = junctionGap(cur.dir, dir);
 					if (gap > 18) continue;
-					const length = dir.street.path.len, metres = cur.metres + gap + length;
+					const length = dir.street.len, metres = cur.metres + gap + length;
 					const cost = cur.cost + gap + length + 14 * delta;
 					if (cost >= (best.get(dir) ?? Infinity)) continue;
 					best.set(dir, cost);
@@ -6256,7 +7341,7 @@ var FogCityDriveCore = (function(exports) {
 						}
 					};
 				}
-				const last = route.streets.at(-1).s, length = node.dir.street.path.len;
+				const last = route.streets.at(-1).s, length = node.dir.street.len;
 				const destination = ride ? Math.min(Math.max(pos.s + desired, last + Math.min(20, length * .3)), last + length - 20) : last + length * .55;
 				const fare = startFare(route, pos.s, loading, rider, manual, sequence, destination, !!kerb);
 				if (!fare || route.street(fare.drop.s).id !== node.dir.street.edge.id) continue;
@@ -6290,24 +7375,16 @@ var FogCityDriveCore = (function(exports) {
 				car
 			};
 			const goals = /* @__PURE__ */ new Map();
-			for (const dx of [
-				-200,
-				0,
-				200
-			]) for (const dz of [
-				-200,
-				0,
-				200
-			]) for (const street of cells.get(key$7(target.x + dx, target.z + dz)) ?? []) {
+			for (const street of streets.near(target.x, target.z)) {
 				const p = projectOnPath(street.path, target.x, target.z);
 				if (p.dist > 60) continue;
 				for (const dir of [street.forward, street.reverse]) if (dir) goals.set(dir, {
-					at: dir.forward ? p.s : street.path.len - p.s,
+					at: dir.forward ? p.s : street.len - p.s,
 					off: p.dist
 				});
 			}
 			if (!goals.size) return { error: "no-street" };
-			const stopAt = (dir, at) => Math.min(Math.max(at, 6), dir.street.path.len - 4);
+			const stopAt = (dir, at) => Math.min(Math.max(at, 6), dir.street.len - 4);
 			const banned = /* @__PURE__ */ new Set();
 			for (let attempt = 0; attempt < 8; attempt++) {
 				const way = search(origin, goals, stopAt, banned, avoid);
@@ -6359,18 +7436,18 @@ var FogCityDriveCore = (function(exports) {
 			push({
 				dir: origin.dir,
 				prev: null,
-				cost: origin.dir.street.path.len - origin.s
+				cost: origin.dir.street.len - origin.s
 			});
 			while (heap.length) {
 				const cur = pop();
 				if (found && cur.cost >= found.cost) break;
-				if (cur.cost > (best.get(cur.dir) ?? Infinity)) continue;
-				for (const dir of exits.get(cur.dir.end) ?? []) {
+				if (cur.cost > (best.get(cur.dir.number) ?? Infinity)) continue;
+				for (const dir of streets.waysOn(cur.dir)) {
 					const gap = junctionGap(cur.dir, dir);
 					if (gap > 18 || banned.has(dir) || avoid?.(dir.street.edge)) continue;
-					const length = dir.street.path.len, cost = cur.cost + gap + length + 14 * angle$2(cur.dir.leave, dir.enter);
-					if (cost >= (best.get(dir) ?? Infinity)) continue;
-					best.set(dir, cost);
+					const length = dir.street.len, cost = cur.cost + gap + length + 14 * angle$2(cur.dir.leave, dir.enter);
+					if (cost >= (best.get(dir.number) ?? Infinity)) continue;
+					best.set(dir.number, cost);
 					const node = {
 						dir,
 						prev: cur,
@@ -6425,10 +7502,18 @@ var FogCityDriveCore = (function(exports) {
 			for (let at = from; at < to; at += 4) if (!cabFits(route.at(at, route.lane(at)))) return { dir: route.dirs[route.streets.indexOf(route.street(at))] };
 			return null;
 		}
+		const question = (ask) => (...about) => {
+			try {
+				return ask(...about);
+			} finally {
+				streets.rest();
+			}
+		};
 		return {
-			booking,
-			routeTo,
-			loadingAt
+			booking: question(booking),
+			routeTo: question(routeTo),
+			loadingAt,
+			streetsMade: () => streets.made
 		};
 	}
 	//#endregion
@@ -7288,11 +8373,11 @@ var FogCityDriveCore = (function(exports) {
 	var sidewalkWidth = (street, nz) => street === "Marina Blvd" && nz < -.45 ? MARINA_WALK_WIDTH : CURB_WIDTH;
 	var STEP$3 = CURB_STEP;
 	var WIDTH$1 = CURB_WIDTH;
-	var CELL$4 = 16;
-	var curbCellKey = (x, z) => Math.floor(x / CELL$4) + "," + Math.floor(z / CELL$4);
-	var key$6 = curbCellKey;
+	var CELL$5 = 16;
+	var curbCellKey = (x, z) => Math.floor(x / CELL$5) + "," + Math.floor(z / CELL$5);
+	var key$4 = curbCellKey;
 	function insertCurbCell(grid, box, item) {
-		for (let x = Math.floor(box[0] / CELL$4); x <= Math.floor(box[2] / CELL$4); x++) for (let z = Math.floor(box[1] / CELL$4); z <= Math.floor(box[3] / CELL$4); z++) {
+		for (let x = Math.floor(box[0] / CELL$5); x <= Math.floor(box[2] / CELL$5); x++) for (let z = Math.floor(box[1] / CELL$5); z <= Math.floor(box[3] / CELL$5); z++) {
 			const k = x + "," + z, bin = grid.get(k);
 			if (bin) bin.push(item);
 			else grid.set(k, [item]);
@@ -7530,7 +8615,7 @@ var FogCityDriveCore = (function(exports) {
 		return grid;
 	}
 	function otherPavement(grid, id, x, z) {
-		return (grid.get(key$6(x, z)) ?? []).some((r) => {
+		return (grid.get(key$4(x, z)) ?? []).some((r) => {
 			if (r.id === id) return false;
 			const t = Math.max(0, Math.min(1, ((x - r.ax) * r.dx + (z - r.az) * r.dz) / r.l2));
 			return (x - r.ax - r.dx * t) ** 2 + (z - r.az - r.dz * t) ** 2 < (r.hw + .3) ** 2;
@@ -7567,7 +8652,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return {
 			segments,
-			contact: (x, z) => binHeight(grid.get(key$6(x, z)), x, z)
+			contact: (x, z) => binHeight(grid.get(key$4(x, z)), x, z)
 		};
 	}
 	Object.freeze({
@@ -9336,198 +10421,223 @@ var FogCityDriveCore = (function(exports) {
 			}
 		};
 	}
-	Object.freeze({});
-	Object.freeze({});
-	var Inert = class {
-		constructor(...args) {
-			const self = new Proxy(this, { get: (target, key) => key in target ? target[key] : () => self });
-			this.args = args;
-			return self;
+	//#endregion
+	//#region src/render/lawns.ts
+	var Lawns = class {
+		count;
+		ids;
+		/** Least x, least z, greatest x, greatest z of each outer ring. */
+		boxes;
+		/** The rings of lawn n are ringOf[n] to ringOf[n + 1]. */
+		ringOf;
+		/** The corners of ring r are corner[r] to corner[r + 1], two numbers each in `at`. */
+		corner;
+		at;
+		constructor(ids, boxes, ringOf, corner, at) {
+			this.count = ids.length;
+			this.ids = ids;
+			this.boxes = boxes;
+			this.ringOf = ringOf;
+			this.corner = corner;
+			this.at = at;
+		}
+		id(n) {
+			return this.ids[n];
+		}
+		box(n) {
+			const b = this.boxes, k = n * 4;
+			return [
+				b[k],
+				b[k + 1],
+				b[k + 2],
+				b[k + 3]
+			];
+		}
+		/** Distance from (x, z) to the box of lawn n; 0 inside it. */
+		distance(n, x, z) {
+			const b = this.boxes, k = n * 4;
+			return Math.hypot(Math.max(b[k] - x, 0, x - b[k + 2]), Math.max(b[k + 1] - z, 0, z - b[k + 3]));
+		}
+		/** Lawn n as lists, made for the caller. */
+		lawn(n) {
+			const rings = [];
+			for (let r = this.ringOf[n]; r < this.ringOf[n + 1]; r++) {
+				const ring = [];
+				for (let i = this.corner[r]; i < this.corner[r + 1]; i++) ring.push([this.at[2 * i], this.at[2 * i + 1]]);
+				rings.push(ring);
+			}
+			return {
+				id: this.ids[n],
+				rings,
+				bbox: this.box(n)
+			};
+		}
+		/** Is (x, z) on lawn n: inside its outer ring and in none of its holes? */
+		holds(n, x, z) {
+			const b = this.boxes, k = n * 4;
+			if (x < b[k] || z < b[k + 1] || x > b[k + 2] || z > b[k + 3]) return false;
+			const first = this.ringOf[n];
+			if (!this.inRing(first, x, z)) return false;
+			for (let r = first + 1; r < this.ringOf[n + 1]; r++) if (this.inRing(r, x, z)) return false;
+			return true;
+		}
+		/** pointInPolygon() of src/sim/world.ts, step for step. */
+		inRing(r, x, z) {
+			const { at } = this, end = this.corner[r + 1];
+			let inside = false;
+			for (let i = this.corner[r], j = end - 1; i < end; j = i++) {
+				const xi = at[2 * i], zi = at[2 * i + 1], xj = at[2 * j], zj = at[2 * j + 1];
+				if (zi > z !== zj > z && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+			}
+			return inside;
 		}
 	};
-	var Vector2$1 = class extends Inert {};
-	var Vector3$1 = class extends Inert {};
-	var Color$1 = class extends Inert {};
-	var Matrix4$1 = class extends Inert {};
-	var Quaternion$1 = class extends Inert {};
-	var Object3D$1 = class extends Inert {};
-	var Sphere$1 = class extends Inert {};
-	var Frustum = class extends Inert {};
-	var Box3$1 = class extends Inert {};
-	var TextureLoader = class extends Inert {};
-	var MathUtils$1 = Object.freeze({ smoothstep(x, min, max) {
-		if (x <= min) return 0;
-		if (x >= max) return 1;
-		x = (x - min) / (max - min);
-		return x * x * (3 - 2 * x);
-	} });
-	var BufferAttribute$1 = void 0;
-	var ClampToEdgeWrapping$1 = void 0;
-	var DataTexture$1 = void 0;
-	var DoubleSide = void 0;
-	var FloatType$1 = void 0;
-	var InterleavedBuffer = void 0;
-	var InterleavedBufferAttribute = void 0;
-	var LinearFilter$1 = void 0;
-	var LinearMipmapLinearFilter$1 = void 0;
-	var MeshStandardMaterial$1 = void 0;
-	var NoColorSpace$1 = void 0;
-	var RGBAFormat$1 = void 0;
-	var SRGBColorSpace$1 = void 0;
-	var SkinnedMesh$1 = void 0;
-	var Texture$1 = void 0;
-	var UnsignedByteType$1 = void 0;
-	var mergeGeometries = void 0;
-	//#endregion
-	//#region src/render/tile-select.ts
-	var DEFAULT_RADIUS_M = 1500;
-	/** Distance on the ground plane from (x, z) to the rectangle; 0 inside it. */
-	function distanceToBounds(b, x, z) {
-		const dx = x < b.minX ? b.minX - x : x > b.maxX ? x - b.maxX : 0;
-		const dz = z < b.minZ ? b.minZ - z : z > b.maxZ ? z - b.maxZ : 0;
-		return Math.sqrt(dx * dx + dz * dz);
-	}
-	/**
-	* present = tiles loaded or loading. A tile in `present` is never in `load`; a tile not in
-	* `present` is never in `unload`.
-	*/
-	function selectTiles(bounds, x, z, present, opts = {
-		radius: DEFAULT_RADIUS_M,
-		hysteresis: 250
-	}) {
-		const want = [];
-		const unload = [];
-		const keepR = opts.radius + Math.max(0, opts.hysteresis);
-		for (const b of bounds) {
-			const d = distanceToBounds(b, x, z);
-			if (present.has(b.id)) {
-				if (d > keepR) unload.push(b.id);
-			} else if (d <= opts.radius) want.push({
-				id: b.id,
-				d
-			});
-		}
-		want.sort((p, q) => p.d - q.d || (p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
-		unload.sort();
-		return {
-			load: want.map((w) => w.id),
-			unload
-		};
-	}
-	//#endregion
-	//#region src/render/grass.ts
-	function bounds$3(p) {
-		let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-		for (const [x, z] of p) {
-			if (x < x0) x0 = x;
-			if (z < z0) z0 = z;
-			if (x > x1) x1 = x;
-			if (z > z1) z1 = z;
-		}
-		return [
-			x0,
-			z0,
-			x1,
-			z1
-		];
-	}
-	var area2 = (p) => p.reduce((sum, a, i) => {
-		const b = p[(i + 1) % p.length];
-		return sum + a[0] * b[1] - b[0] * a[1];
-	}, 0);
+	var NONE$1 = new Lawns([], /* @__PURE__ */ new Float64Array(0), /* @__PURE__ */ new Uint32Array(1), /* @__PURE__ */ new Uint32Array(1), /* @__PURE__ */ new Float64Array(0));
 	/** Decode only finite, bounded, literal lawn polygons. Rings keep the producer's holes. */
-	function grassShapes(doc) {
-		const raw = doc?.grass;
-		if (!Array.isArray(raw)) return [];
-		const out = [];
+	function decode(raw) {
+		let most = 0, mostRings = 0;
+		for (const row of raw) {
+			const rings = row?.rings;
+			if (!Array.isArray(rings)) continue;
+			mostRings += rings.length;
+			for (const ring of rings) if (Array.isArray(ring)) most += ring.length;
+		}
+		const ids = [], boxes = new Float64Array(raw.length * 4), ringOf = new Uint32Array(raw.length + 1);
+		const corner = new Uint32Array(mostRings + 1), at = new Float64Array(most);
+		let rings = 0, corners = 0;
 		for (const row of raw) {
 			const r = row;
 			if (typeof r?.id !== "string" || r.kind !== "lawn" || !Array.isArray(r.rings) || !r.rings.length) continue;
-			const rings = [];
-			for (const ring of r.rings) {
-				if (!Array.isArray(ring) || ring.length < 6 || ring.length % 2 || ring.length > 2e4 || !ring.every((v) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) < 1e5)) break;
-				const pts = [];
-				for (let i = 0; i < ring.length; i += 2) pts.push([ring[i], ring[i + 1]]);
-				if (pts.length > 3 && pts[0][0] === pts.at(-1)[0] && pts[0][1] === pts.at(-1)[1]) pts.pop();
-				if (Math.abs(area2(pts)) < .01) break;
-				rings.push(pts);
+			let ring = rings, end = corners;
+			for (const list of r.rings) {
+				const next = readRing(list, at, end);
+				if (next < 0) break;
+				corner[++ring] = end = next;
 			}
-			if (rings.length !== r.rings.length) continue;
-			const bbox = bounds$3(rings[0]);
-			if (bbox[2] - bbox[0] > 200 || bbox[3] - bbox[1] > 200) continue;
-			out.push({
-				id: r.id,
-				rings,
-				bbox
-			});
+			if (ring - rings !== r.rings.length) continue;
+			let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+			for (let i = corners; i < corner[rings + 1]; i++) {
+				const x = at[2 * i], z = at[2 * i + 1];
+				if (x < x0) x0 = x;
+				if (z < z0) z0 = z;
+				if (x > x1) x1 = x;
+				if (z > z1) z1 = z;
+			}
+			if (x1 - x0 > 200 || z1 - z0 > 200) continue;
+			boxes.set([
+				x0,
+				z0,
+				x1,
+				z1
+			], ids.length * 4);
+			ids.push(r.id);
+			ringOf[ids.length] = rings = ring;
+			corners = end;
 		}
-		return out;
+		return new Lawns(ids, boxes.slice(0, ids.length * 4), ringOf.slice(0, ids.length + 1), corner.slice(0, rings + 1), at.slice(0, corners * 2));
 	}
-	new Color$1(4812340);
-	new Color$1(8159806);
-	new Color$1(3361828).toArray();
+	/** Write a ring's corners from corner `from` on; the corner after its last one, or -1 for a ring that is none. */
+	function readRing(list, at, from) {
+		if (!Array.isArray(list) || list.length < 6 || list.length % 2 || list.length > 2e4) return -1;
+		for (let i = 0; i < list.length; i++) {
+			const v = list[i];
+			if (typeof v !== "number" || !Number.isFinite(v) || Math.abs(v) >= 1e5) return -1;
+			at[2 * from + i] = v;
+		}
+		let n = list.length / 2;
+		if (n > 3 && list[0] === list[2 * n - 2] && list[1] === list[2 * n - 1]) n--;
+		let sum = 0;
+		for (let i = 0; i < n; i++) {
+			const a = 2 * (from + i), b = 2 * (from + (i + 1) % n);
+			sum = sum + at[a] * at[b + 1] - at[b] * at[a + 1];
+		}
+		return Math.abs(sum) < .01 ? -1 : from + n;
+	}
+	var kept$1 = /* @__PURE__ */ new WeakMap();
+	/**
+	* The lawns of a street table, made once for all its readers. The table of the start area becomes the whole city's in
+	* place (waterfront/load-time/start-area.mjs `adopt`): the rows are other ones then, and the lawns are read again.
+	*/
+	function lawnList(doc) {
+		const raw = doc?.grass;
+		if (!Array.isArray(raw)) return NONE$1;
+		const last = kept$1.get(raw);
+		if (last && last.rows.length === raw.length && last.rows.every((row, i) => row === raw[i])) return last.lawns;
+		const lawns = decode(raw);
+		kept$1.set(raw, {
+			rows: raw.slice(),
+			lawns
+		});
+		return lawns;
+	}
+	//#endregion
+	//#region waterfront/street-pieces.mjs
+	var kept = /* @__PURE__ */ new WeakMap();
+	/** Piece k runs from (ax[k], az[k]) to (bx[k], bz[k]), and its street is edges[edge[k]]: the streets in their order, each from its first point to its last. */
+	function streetPieces(edges) {
+		let pieces = kept.get(edges);
+		if (pieces) return pieces;
+		let count = 0;
+		for (const e of edges) if (Array.isArray(e?.points)) count += Math.max(0, e.points.length - 1);
+		const [ax, az, bx, bz] = Array.from({ length: 4 }, () => new Float64Array(count));
+		const edge = edges.length > 65536 ? new Uint32Array(count) : new Uint16Array(count);
+		let k = 0;
+		edges.forEach((e, i) => {
+			if (Array.isArray(e?.points)) for (let n = 1; n < e.points.length; n++, k++) {
+				[ax[k], az[k]] = e.points[n - 1];
+				[bx[k], bz[k]] = e.points[n];
+				edge[k] = i;
+			}
+		});
+		kept.set(edges, pieces = {
+			count,
+			edge,
+			ax,
+			az,
+			bx,
+			bz
+		});
+		return pieces;
+	}
+	/** The pieces by squares of `cell` m. `reach(edge, number)`: how far to each side of its middle line this list has a street (m), or null when it leaves the street out. */
+	function streetGrid(edges, cell, reach) {
+		const pieces = streetPieces(edges), { edge, ax, az, bx, bz } = pieces, far = new Float64Array(edges.length);
+		edges.forEach((e, i) => {
+			far[i] = reach(e, i) ?? NaN;
+		});
+		return {
+			pieces,
+			grid: numberGrid(pieces.count, cell, (k, box) => {
+				const r = far[edge[k]];
+				box[0] = Math.min(ax[k], bx[k]) - r;
+				box[1] = Math.min(az[k], bz[k]) - r;
+				box[2] = Math.max(ax[k], bx[k]) + r;
+				box[3] = Math.max(az[k], bz[k]) + r;
+			})
+		};
+	}
 	//#endregion
 	//#region waterfront/wet-pavement/road-distance.js
-	var CELL_M$1 = 48;
-	var key$5 = (i, j) => i * 73856093 ^ j * 19349663;
-	var kept = /* @__PURE__ */ new WeakMap();
-	function segmentsOf(edges) {
-		let all = kept.get(edges);
-		if (all) return all;
-		all = {
-			ax: [],
-			az: [],
-			bx: [],
-			bz: [],
-			half: []
-		};
-		for (const edge of edges) {
-			const pts = edge?.points;
-			if (!Array.isArray(pts)) continue;
-			const h = Math.max(1.5, (Number(edge.widthM) || 7) / 2);
-			for (let k = 1; k < pts.length; k++) {
-				const x0 = pts[k - 1][0], z0 = pts[k - 1][1], x1 = pts[k][0], z1 = pts[k][1];
-				if (!Number.isFinite(x0) || !Number.isFinite(z0) || !Number.isFinite(x1) || !Number.isFinite(z1)) continue;
-				all.ax.push(x0);
-				all.az.push(z0);
-				all.bx.push(x1);
-				all.bz.push(z1);
-				all.half.push(h);
-			}
-		}
-		kept.set(edges, all);
-		return all;
-	}
+	var CELL_M$2 = 48;
 	/**
 	* Build an index over `roads.edges`. Returns distance(x, z): metres from (x, z) to the nearest
 	* road edge (0 on a carriageway), or Infinity beyond `reach` metres of every road.
 	*/
 	function roadDistance(roads, reach = 40) {
-		const { ax, az, bx, bz, half } = segmentsOf(Array.isArray(roads?.edges) ? roads.edges : []);
-		const grid = /* @__PURE__ */ new Map();
-		for (let id = 0; id < ax.length; id++) {
-			const pad = half[id] + reach;
-			const i1 = Math.floor((Math.max(ax[id], bx[id]) + pad) / CELL_M$1);
-			const j0 = Math.floor((Math.min(az[id], bz[id]) - pad) / CELL_M$1), j1 = Math.floor((Math.max(az[id], bz[id]) + pad) / CELL_M$1);
-			for (let i = Math.floor((Math.min(ax[id], bx[id]) - pad) / CELL_M$1); i <= i1; i++) for (let j = j0; j <= j1; j++) {
-				const c = key$5(i, j), list = grid.get(c);
-				if (list) list.push(id);
-				else grid.set(c, [id]);
-			}
-		}
+		const edges = Array.isArray(roads?.edges) ? roads.edges : [];
+		const half = Float64Array.from(edges, (e) => Math.max(1.5, (Number(e?.widthM) || 7) / 2));
+		const { grid, pieces: { count, edge, ax, az, bx, bz } } = streetGrid(edges, CELL_M$2, (e, i) => half[i] + reach);
 		const distance = (x, z) => {
-			const list = grid.get(key$5(Math.floor(x / CELL_M$1), Math.floor(z / CELL_M$1)));
-			if (!list) return Infinity;
 			let best = Infinity;
-			for (const id of list) {
-				const dx = bx[id] - ax[id], dz = bz[id] - az[id], len = dx * dx + dz * dz;
+			for (let s = squareAt(grid, x, z), n = grid.starts[s]; n < grid.starts[s + 1]; n++) {
+				const id = grid.items[n], dx = bx[id] - ax[id], dz = bz[id] - az[id], len = dx * dx + dz * dz;
 				const t = len > 0 ? Math.min(1, Math.max(0, ((x - ax[id]) * dx + (z - az[id]) * dz) / len)) : 0;
-				const d = Math.hypot(x - ax[id] - dx * t, z - az[id] - dz * t) - half[id];
+				const d = Math.hypot(x - ax[id] - dx * t, z - az[id] - dz * t) - half[edge[id]];
 				if (d < best) best = d;
 			}
 			return best > reach ? Infinity : Math.max(0, best);
 		};
-		distance.segments = ax.length;
+		distance.segments = count;
 		return distance;
 	}
 	//#endregion
@@ -10155,7 +11265,7 @@ var FogCityDriveCore = (function(exports) {
 		calm: 2.2
 	});
 	/** The outline's points: [x, y, z, on rubber]. `top`: the roof's (an open car: the windshield frame's) height. */
-	var outline$2 = (top) => {
+	var outline$3 = (top) => {
 		const p = [];
 		for (const s of [-1, 1]) {
 			p.push([
@@ -10205,8 +11315,8 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return p.map(Object.freeze);
 	};
-	var OPEN = Object.freeze(outline$2(1.25));
-	var CLOSED = Object.freeze(outline$2(1.5));
+	var OPEN = Object.freeze(outline$3(1.25));
+	var CLOSED = Object.freeze(outline$3(1.5));
 	var outlineOf = (closed) => closed ? CLOSED : OPEN;
 	var mul$1 = ([a, b, c, d], [x, y, z, w]) => [
 		d * x + a * w + b * z - c * y,
@@ -10263,7 +11373,7 @@ var FogCityDriveCore = (function(exports) {
 		return unit$8(a.map((v, i) => v * p + s * b[i] * r));
 	}
 	/** Upright on the ground's own slope at (x, z), nose on `heading`. */
-	function standing$1(ground, x, z, heading) {
+	function standing$2(ground, x, z, heading) {
 		const s = Math.sin(heading), c = Math.cos(heading), f = 1.33, r = .82;
 		return attitude(heading, Math.atan((ground(x + s * f, z - c * f) - ground(x - s * f, z + c * f)) / (2 * f)), Math.atan((ground(x + c * r, z + s * r) - ground(x - c * r, z - s * r)) / (2 * r)));
 	}
@@ -10310,7 +11420,7 @@ var FogCityDriveCore = (function(exports) {
 		const t = b.t + dt;
 		if (b.swing) {
 			const u = Math.min(1, b.swing.t / ROLL$2.swing + dt / ROLL$2.swing), e = u * u * (3 - 2 * u);
-			q = between$1(b.swing.from, standing$1(ground, x, z, b.swing.heading), e);
+			q = between$1(b.swing.from, standing$2(ground, x, z, b.swing.heading), e);
 			const rest = ground(x, z) + ROLL$2.com * upOf(q)[1];
 			y = b.swing.high * (1 - e) + ground(x, z) + ROLL$2.com * e + ROLL$2.hop * 4 * u * (1 - u) * .8;
 			y = Math.max(y, clear(q, x, z, ground, points));
@@ -11998,7 +13108,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}));
 	var mix$3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-	function along$3(points, t) {
+	function along$4(points, t) {
 		const n = points.length - 1, i = Math.min(n - 1, Math.floor(t * n));
 		return mix$3(points[i], points[i + 1], t * n - i);
 	}
@@ -12019,7 +13129,7 @@ var FogCityDriveCore = (function(exports) {
 			const offset = ((left[0] - linear[0]) * tangent[0] + (left[1] - linear[1]) * tangent[1]) * w;
 			return [p[0] + offset * tangent[0], p[1] + offset * tangent[1]];
 		}
-		return mix$3(along$3(bank.front, s), along$3(bank.rear, s), t);
+		return mix$3(along$4(bank.front, s), along$4(bank.rear, s), t);
 	}
 	var standTop = (bank, row) => bank.floor + bank.plinth + row * bank.rise;
 	var halfAisle = .018;
@@ -14471,21 +15581,10 @@ var FogCityDriveCore = (function(exports) {
 			height: -.17
 		}
 	};
-	var key$4 = (x, z) => Math.floor(x / 100) + "," + Math.floor(z / 100);
-	function createDrivingSurface(roads, lawns) {
-		const cells = /* @__PURE__ */ new Map(), distanceToRoad = roadDistance(roads, 6);
-		function add(kind, bbox, rings) {
-			const [x0, z0, x1, z1] = bbox;
-			for (let cx = Math.floor(x0 / 100); cx <= Math.floor(x1 / 100); cx++) for (let cz = Math.floor(z0 / 100); cz <= Math.floor(z1 / 100); cz++) {
-				const k = cx + "," + cz;
-				if (!cells.has(k)) cells.set(k, []);
-				cells.get(k).push({
-					kind,
-					bbox,
-					rings
-				});
-			}
-		}
+	var CELL_M$1 = 100;
+	/** What the wheels stand on. `lawnTable` is the street table street-grass.json, which is whole from the start on. */
+	function createDrivingSurface(roads, lawnTable) {
+		const distanceToRoad = roadDistance(roads, 6), patches = [];
 		for (const site of [...coastal, { areas: [
 			LOWER_MEADOW,
 			EAST_LAWN,
@@ -14497,24 +15596,28 @@ var FogCityDriveCore = (function(exports) {
 			ring
 		})) }]) for (const area of site.areas) {
 			const x = area.ring.map((p) => p[0]), z = area.ring.map((p) => p[1]);
-			add(area.kind, [
-				Math.min(...x),
-				Math.min(...z),
-				Math.max(...x),
-				Math.max(...z)
-			], [area.ring, ...area.holes ?? []]);
+			patches.push({
+				kind: area.kind,
+				bbox: [
+					Math.min(...x),
+					Math.min(...z),
+					Math.max(...x),
+					Math.max(...z)
+				],
+				rings: [area.ring, ...area.holes ?? []]
+			});
 		}
-		for (const lawn of grassShapes(lawns)) add("meadow", lawn.bbox, lawn.rings);
+		const lawns = lawnList(lawnTable);
+		const grid = numberGrid(patches.length + lawns.count, CELL_M$1, (n, box) => box.set(n < patches.length ? patches[n].bbox : lawns.box(n - patches.length)));
 		function kind(x, z) {
 			const authoredShore = shoreSurface$1(x, z);
 			if (authoredShore && distanceToRoad(x, z) >= .35) return authoredShore.kind;
 			if (x > -3231 && x < -3185 && z > -1220 && z < -1190 && onLowerMeadowPath(x, z)) return "pavement";
-			for (const patch of cells.get(key$4(x, z)) ?? []) {
-				const [x0, z0, x1, z1] = patch.bbox;
-				if (x < x0 || z < z0 || x > x1 || z > z1) continue;
-				if (!pointInPolygon(x, z, patch.rings[0]) || patch.rings.some((r, i) => i > 0 && pointInPolygon(x, z, r))) continue;
+			for (let s = squareAt(grid, x, z), n = grid.starts[s]; n < grid.starts[s + 1]; n++) {
+				const item = grid.items[n];
+				if (item < patches.length ? !onPatch(patches[item], x, z) : !lawns.holds(item - patches.length, x, z)) continue;
 				if (distanceToRoad(x, z) < .35) return "pavement";
-				return patch.kind;
+				return item < patches.length ? patches[item].kind : "meadow";
 			}
 			return "pavement";
 		}
@@ -14551,8 +15654,14 @@ var FogCityDriveCore = (function(exports) {
 		return {
 			kind,
 			sample,
-			height: (x, z) => surfaceHeight(kind(x, z), x, z)
+			height: (x, z) => surfaceHeight(kind(x, z), x, z),
+			/** Is (x, z) on a carriageway of the road graph? (The people ask it: a body knocked over there lies on the asphalt, promenade/crowd.mjs fallFloor.) */
+			onRoad: (x, z) => distanceToRoad(x, z) === 0
 		};
+	}
+	function onPatch({ bbox: [x0, z0, x1, z1], rings }, x, z) {
+		if (x < x0 || z < z0 || x > x1 || z > z1) return false;
+		return pointInPolygon(x, z, rings[0]) && !rings.some((r, i) => i > 0 && pointInPolygon(x, z, r));
 	}
 	/** The tyre's height over the ground on a surface kind at (x, z): grass adds its ripple. */
 	function surfaceHeight(kind, x, z) {
@@ -16922,6 +18031,20 @@ var FogCityDriveCore = (function(exports) {
 			riptide: 78
 		})
 	});
+	var CATCH_UP = Object.freeze({
+		from: 60,
+		full: 300,
+		most: 50,
+		step: 5
+	});
+	/** The units of a blue cell for a player `behindM` metres behind the leader (0 or less: level or ahead). */
+	function catchUpUnits(behindM) {
+		const base = BOOST.gains.cell;
+		const k = Math.min(1, Math.max(0, ((Number.isFinite(behindM) ? behindM : 0) - CATCH_UP.from) / (CATCH_UP.full - CATCH_UP.from)));
+		return base + Math.round(k * (CATCH_UP.most - base) / CATCH_UP.step) * CATCH_UP.step;
+	}
+	/** The HUD line for a blue cell of `units`. */
+	var cellLine = (units) => units > BOOST.gains.cell ? "NOS +" + units + " · catch-up" : "NOS +" + units;
 	function createBoost(units = 0) {
 		return {
 			units: Math.min(BOOST.max, Math.max(0, units)),
@@ -17542,8 +18665,9 @@ var FogCityDriveCore = (function(exports) {
 	* A car that was just put down, at rest: leaning as its street leans, its springs still. makeCar puts it down flat, at the
 	* height of the street under its middle, and in the game it would then drop and roll onto its springs for half a second:
 	* 24 cars at once at the start of a race, in full view (the owner, 2026-12-24: they bounce around too much).
+	* `rideSurface`: a road over the ground, as for stepCarBody. Without it a car that is put on a bridge falls through the deck here.
 	*/
-	function standStill({ world, car, suspension, tireHeight = () => 0, dt = 1 / 60 }) {
+	function standStill({ world, car, suspension, tireHeight = () => 0, rideSurface, dt = 1 / 60 }) {
 		const input = {
 			throttle: 0,
 			steer: 0,
@@ -17559,6 +18683,7 @@ var FogCityDriveCore = (function(exports) {
 			limits: carLimits(c, susp, PAVEMENT$1.wheels, 0),
 			roadFeel: PAVEMENT$1,
 			tireHeight,
+			rideSurface,
 			dt
 		}));
 		return {
@@ -18888,6 +20013,87 @@ var FogCityDriveCore = (function(exports) {
 		x: -1484.225 + (-1409.88 - z) * .16,
 		z
 	}));
+	Object.freeze({});
+	Object.freeze({});
+	var Inert = class {
+		constructor(...args) {
+			const self = new Proxy(this, { get: (target, key) => key in target ? target[key] : () => self });
+			this.args = args;
+			return self;
+		}
+	};
+	var Vector2$1 = class extends Inert {};
+	var Vector3$1 = class extends Inert {};
+	var Color$1 = class extends Inert {};
+	var Matrix4$1 = class extends Inert {};
+	var Quaternion$1 = class extends Inert {};
+	var Object3D$1 = class extends Inert {};
+	var Sphere$1 = class extends Inert {};
+	var Frustum = class extends Inert {};
+	var Box3$1 = class extends Inert {};
+	var TextureLoader = class extends Inert {};
+	var MathUtils$1 = Object.freeze({ smoothstep(x, min, max) {
+		if (x <= min) return 0;
+		if (x >= max) return 1;
+		x = (x - min) / (max - min);
+		return x * x * (3 - 2 * x);
+	} });
+	var BufferAttribute$1 = void 0;
+	var BufferGeometry$1 = void 0;
+	var ClampToEdgeWrapping$1 = void 0;
+	var DataTexture$1 = void 0;
+	var DoubleSide = void 0;
+	var Float32BufferAttribute$1 = void 0;
+	var FloatType$1 = void 0;
+	var InterleavedBuffer = void 0;
+	var InterleavedBufferAttribute = void 0;
+	var LinearFilter$1 = void 0;
+	var LinearMipmapLinearFilter$1 = void 0;
+	var MeshStandardMaterial$1 = void 0;
+	var NoColorSpace$1 = void 0;
+	var RGBAFormat$1 = void 0;
+	var SRGBColorSpace$1 = void 0;
+	var ShapeUtils = void 0;
+	var SkinnedMesh$1 = void 0;
+	var Texture$1 = void 0;
+	var UnsignedByteType$1 = void 0;
+	var mergeGeometries = void 0;
+	//#endregion
+	//#region src/render/tile-select.ts
+	var DEFAULT_RADIUS_M = 1500;
+	/** Distance on the ground plane from (x, z) to the rectangle; 0 inside it. */
+	function distanceToBounds(b, x, z) {
+		const dx = x < b.minX ? b.minX - x : x > b.maxX ? x - b.maxX : 0;
+		const dz = z < b.minZ ? b.minZ - z : z > b.maxZ ? z - b.maxZ : 0;
+		return Math.sqrt(dx * dx + dz * dz);
+	}
+	/**
+	* present = tiles loaded or loading. A tile in `present` is never in `load`; a tile not in
+	* `present` is never in `unload`.
+	*/
+	function selectTiles(bounds, x, z, present, opts = {
+		radius: DEFAULT_RADIUS_M,
+		hysteresis: 250
+	}) {
+		const want = [];
+		const unload = [];
+		const keepR = opts.radius + Math.max(0, opts.hysteresis);
+		for (const b of bounds) {
+			const d = distanceToBounds(b, x, z);
+			if (present.has(b.id)) {
+				if (d > keepR) unload.push(b.id);
+			} else if (d <= opts.radius) want.push({
+				id: b.id,
+				d
+			});
+		}
+		want.sort((p, q) => p.d - q.d || (p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
+		unload.sort();
+		return {
+			load: want.map((w) => w.id),
+			unload
+		};
+	}
 	//#endregion
 	//#region src/render/tile-geometry.ts
 	function toLinear(c) {
@@ -19170,6 +20376,120 @@ var FogCityDriveCore = (function(exports) {
 		10119765
 	].map(lin$1);
 	[7300185, 9146255].map(lin$1);
+	var N$2 = 11;
+	var FINE$1 = 1e4;
+	var STYLES = [
+		"",
+		"c",
+		"s"
+	];
+	var JunctionRow = class {
+		table;
+		n;
+		constructor(table, n) {
+			this.table = table;
+			this.n = n;
+		}
+		get id() {
+			return this.table.ids[this.n];
+		}
+		get x() {
+			return this.table.at[this.n * 2];
+		}
+		get z() {
+			return this.table.at[this.n * 2 + 1];
+		}
+		get k() {
+			return this.table.kinds[this.table.kind[this.n]];
+		}
+		/** Outline of the asphalt, metres from (x, z): x and z by turns. */
+		get ring() {
+			return this.ringInto([]);
+		}
+		/** The outline in a list that the caller has already. */
+		ringInto(out) {
+			const { ring, points, unit } = this.table, from = ring[this.n], n = ring[this.n + 1] - from;
+			out.length = n;
+			for (let i = 0; i < n; i++) out[i] = points[from + i] / unit;
+			return out;
+		}
+		get legCount() {
+			return this.table.leg[this.n + 1] - this.table.leg[this.n];
+		}
+		/** The id of the street of leg `i`. */
+		legStreet(i) {
+			return this.table.streets[this.table.street[this.table.leg[this.n] + i]];
+		}
+		get legs() {
+			const { leg, street, style, numbers, streets, unit } = this.table, from = leg[this.n], out = new Array(leg[this.n + 1] - from);
+			for (let i = 0; i < out.length; i++) {
+				const at = (from + i) * N$2, m = (k) => numbers[at + k] / unit;
+				out[i] = [
+					streets[street[from + i]],
+					numbers[at] / FINE$1,
+					numbers[at + 1] / FINE$1,
+					m(2),
+					m(3),
+					m(4),
+					m(5),
+					STYLES[style[from + i]],
+					m(6),
+					m(7),
+					m(8),
+					m(9),
+					m(10)
+				];
+			}
+			return out;
+		}
+		/** The same as decodeJunction makes from the plain row. */
+		decoded() {
+			const { ring, points, leg, street, style, numbers, streets, unit } = this.table, x = this.x, z = this.z;
+			const from = ring[this.n], outline = new Array(ring[this.n + 1] - from);
+			for (let i = 0; i < outline.length; i++) outline[i] = points[from + i] / unit + (i % 2 === 0 ? x : z);
+			const first = leg[this.n], legs = new Array(leg[this.n + 1] - first);
+			for (let i = 0; i < legs.length; i++) {
+				const at = (first + i) * N$2, m = (k) => numbers[at + k] / unit;
+				legs[i] = {
+					edge: streets[street[first + i]],
+					ux: numbers[at] / FINE$1,
+					uz: numbers[at + 1] / FINE$1,
+					ox: m(2),
+					oz: m(3),
+					half: m(4),
+					mouth: m(5),
+					style: STYLES[style[first + i]],
+					from: m(6),
+					to: m(7),
+					stopAt: m(8),
+					stopV0: m(9),
+					stopV1: m(10)
+				};
+			}
+			return {
+				id: this.id,
+				x,
+				z,
+				kind: this.k,
+				ring: outline,
+				legs
+			};
+		}
+		toJSON() {
+			return {
+				id: this.id,
+				x: this.x,
+				z: this.z,
+				k: this.k,
+				ring: this.ring,
+				legs: this.legs
+			};
+		}
+	};
+	/** The outline of a row for a look at its numbers: `scratch`, filled, for a packed row, else the row's own list. */
+	function ringOf(row, scratch) {
+		return row instanceof JunctionRow ? row.ringInto(scratch) : row.ring ?? [];
+	}
 	new Map(Object.entries({
 		east: [
 			[19369e3, [
@@ -19717,37 +21037,15 @@ var FogCityDriveCore = (function(exports) {
 			2520
 		]
 	]);
-	//#endregion
-	//#region waterfront/street-life/plan.mjs
-	/** A 40 m grid of road segments: [ax, az, bx, bz, halfWidth, edgeIndex]. */
+	/** The pieces of the streets (street-pieces.mjs) by squares of 40 m, and half of each street's width. */
 	function roadIndex(roads, cell = 40) {
-		const grid = /* @__PURE__ */ new Map(), edges = roads?.edges ?? [];
-		const add = (k, s) => {
-			let l = grid.get(k);
-			if (!l) grid.set(k, l = []);
-			l.push(s);
-		};
-		edges.forEach((e, ei) => {
-			if (!Array.isArray(e.points) || !(e.widthM > 0) || e.kind === "freeway" || e.kind === "ramp") return;
-			for (let i = 0; i + 1 < e.points.length; i++) {
-				const [ax, az] = e.points[i], [bx, bz] = e.points[i + 1];
-				const s = [
-					ax,
-					az,
-					bx,
-					bz,
-					e.widthM / 2,
-					ei
-				];
-				const x0 = Math.floor((Math.min(ax, bx) - 12) / cell), x1 = Math.floor((Math.max(ax, bx) + 12) / cell);
-				const z0 = Math.floor((Math.min(az, bz) - 12) / cell), z1 = Math.floor((Math.max(az, bz) + 12) / cell);
-				for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) add(x + "," + z, s);
-			}
-		});
+		const edges = roads?.edges ?? [];
+		const has = (e) => Array.isArray(e.points) && e.widthM > 0 && e.kind !== "freeway" && e.kind !== "ramp";
 		return {
 			cell,
-			grid,
-			edges
+			edges,
+			half: Float64Array.from(edges, (e) => e.widthM / 2),
+			...streetGrid(edges, cell, (e) => has(e) ? 12 : null)
 		};
 	}
 	Object.freeze({
@@ -19983,9 +21281,11 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** Is the point more than `limit` m inside the carriageway of a road other than edge `own` (an index into roads.edges)? */
 	function insideAnotherRoad(index, own, x, z, limit = 2) {
-		for (const [ax, az, bx, bz, hw, ei] of index.grid.get(Math.floor(x / index.cell) + "," + Math.floor(z / index.cell)) ?? []) {
+		const { grid, pieces, half } = index, s = squareAt(grid, x, z);
+		for (let n = grid.starts[s]; n < grid.starts[s + 1]; n++) {
+			const k = grid.items[n], ei = pieces.edge[k];
 			if (ei === own) continue;
-			const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+			const hw = half[ei], ax = pieces.ax[k], az = pieces.az[k], dx = pieces.bx[k] - ax, dz = pieces.bz[k] - az, l2 = dx * dx + dz * dz;
 			if (l2 < .01) continue;
 			const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
 			if (hw - Math.hypot(ax + dx * t - x, az + dz * t - z) > limit) return true;
@@ -20609,12 +21909,16 @@ var FogCityDriveCore = (function(exports) {
 	}
 	srgb(3816511), srgb(4013890), srgb(4211268), srgb(4934473), srgb(5723471);
 	srgb(14473938);
-	/** Decode one record of street-markings.json `junctions`; null when it is malformed. */
-	function decodeJunction(r) {
+	/** Can this record be decoded? */
+	function isJunction(r) {
+		if (r instanceof JunctionRow) return true;
 		const o = r;
-		if (!o || typeof o.id !== "string" || typeof o.x !== "number" || typeof o.z !== "number") return null;
-		if (!Array.isArray(o.ring) || !Array.isArray(o.legs)) return null;
-		const x = o.x, z = o.z;
+		return Boolean(o) && typeof o.id === "string" && typeof o.x === "number" && typeof o.z === "number" && Array.isArray(o.ring) && Array.isArray(o.legs);
+	}
+	function decodeJunction(r) {
+		if (r instanceof JunctionRow) return r.decoded();
+		if (!isJunction(r)) return null;
+		const o = r, x = o.x, z = o.z;
 		const ring = o.ring.map((v, i) => v + (i % 2 === 0 ? x : z));
 		const legs = o.legs.filter((l) => Array.isArray(l) && l.length >= 13).map((l) => ({
 			edge: l[0],
@@ -24367,6 +25671,18 @@ var FogCityDriveCore = (function(exports) {
 		return next;
 	}
 	//#endregion
+	//#region waterfront/air-perf/steps.mjs
+	/** True for the iterator a build in steps returns. */
+	var isSteps = (value) => typeof value?.next === "function" && typeof value?.[Symbol.iterator] === "function";
+	/** All the steps now; returns the build's result (a finished value comes back as it is). */
+	function runSteps(steps) {
+		if (!isSteps(steps)) return steps;
+		for (;;) {
+			const r = steps.next();
+			if (r.done) return r.value;
+		}
+	}
+	//#endregion
 	//#region waterfront/traffic.mjs
 	var spacing = [
 		64,
@@ -24897,16 +26213,17 @@ var FogCityDriveCore = (function(exports) {
 	}
 	var leadsOn = (exits, exit, dead) => (exits.get(exit.to) ?? []).some((on) => on.edge !== exit.edge && !dead.has(on));
 	function deadExits(exits, blocked) {
-		const dead = /* @__PURE__ */ new Set();
-		for (let changed = true; changed;) {
-			changed = false;
-			for (const list of exits.values()) for (const exit of list) {
-				if (dead.has(exit)) continue;
-				if (!blocked.has(exit.edge.id) && leadsOn(exits, exit, dead)) continue;
-				dead.add(exit);
-				changed = true;
-			}
+		const dead = /* @__PURE__ */ new Set(), into = /* @__PURE__ */ new Map(), ask = [];
+		const add = (exit) => {
+			dead.add(exit);
+			ask.push(exit);
+		};
+		for (const list of exits.values()) for (const exit of list) {
+			if (!into.has(exit.to)) into.set(exit.to, []);
+			into.get(exit.to).push(exit);
+			if (blocked.has(exit.edge.id) || !leadsOn(exits, exit, dead)) add(exit);
 		}
+		while (ask.length) for (const exit of into.get(ask.pop().from) ?? []) if (!dead.has(exit) && !leadsOn(exits, exit, dead)) add(exit);
 		return dead;
 	}
 	/**
@@ -24952,13 +26269,20 @@ var FogCityDriveCore = (function(exports) {
 		return (h ^ h >>> 16) >>> 0;
 	};
 	/** `ambientCars`: how many cars to keep round the player (off the tour and out of a race). Each one drawn costs the graphics chip: a phone keeps the default. */
-	function createTraffic(world, route, roads, intersections, { ambientCars = 12 } = {}) {
-		const vehicles = [], plans = [
-			...sideRoutes(route, roads),
-			...waterfrontRoutes(route, roads),
-			...neighborhoodRoutes(roads)
-		];
+	var createTraffic = (...args) => runSteps(trafficSteps(...args));
+	/** The same in steps, for a start that rests between them (air-perf/steps.mjs): the routes, the streets' exits, each car. */
+	function* trafficSteps(world, route, roads, intersections, { ambientCars = 12 } = {}) {
+		const vehicles = [], plans = [];
+		for (const routes of [
+			() => sideRoutes(route, roads),
+			() => waterfrontRoutes(route, roads),
+			() => neighborhoodRoutes(roads)
+		]) {
+			plans.push(...routes());
+			yield;
+		}
 		const streets = streetExits(roads), { exits, byId, nodes, far } = streets;
+		yield;
 		const blocked = new Set(CAR_FREE_EDGES);
 		const dead = deadExits(exits, blocked);
 		const scenes = [];
@@ -25050,9 +26374,10 @@ var FogCityDriveCore = (function(exports) {
 			const { route: next, added } = streetsAhead(edge, forward ? edge.points : edge.points.slice().reverse(), forward ? edge.a : edge.b, forward ? edge.b : edge.a, v.home);
 			return added > 40 ? next : null;
 		}
-		function reset() {
+		const reset = () => runSteps(refill());
+		function* refill() {
 			vehicles.length = 0;
-			plans.forEach(({ path, s, kind = "side street", cruise: limit }, i) => {
+			for (const [i, { path, s, kind = "side street", cruise: limit }] of plans.entries()) {
 				const cruise = limit ?? 8.5 + i % 4;
 				const state = startPose(path, s, i === 0 ? 5 : cruise);
 				vehicles.push({
@@ -25095,7 +26420,8 @@ var FogCityDriveCore = (function(exports) {
 					rules: rulesFor(path),
 					ruleState: {}
 				});
-			});
+				yield;
+			}
 		}
 		const offMap = (v) => Math.abs(v.state.x) > 5e4 || Math.abs(v.state.z) > 5e4;
 		function nearby(player) {
@@ -25660,7 +26986,7 @@ var FogCityDriveCore = (function(exports) {
 				else v.state = c;
 			}
 		}
-		reset();
+		yield* refill();
 		return {
 			vehicles,
 			reset,
@@ -25712,6 +27038,19 @@ var FogCityDriveCore = (function(exports) {
 		if (course.keep?.some(([from, to]) => near.s >= from && near.s <= to)) return true;
 		return hash$12(v.id) % R.thin !== 0;
 	}
+	/** Can a point be as near as RACE_TRAFFIC.near to `path` ({ xs, zs })? By the box round it: `false` is sure. Without a path it can. */
+	function besideBox(path) {
+		if (!path?.xs?.length) return () => true;
+		const near = RACE_TRAFFIC.near;
+		let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+		for (let i = 0; i < path.xs.length; i++) {
+			x0 = Math.min(x0, path.xs[i]);
+			x1 = Math.max(x1, path.xs[i]);
+			z0 = Math.min(z0, path.zs[i]);
+			z1 = Math.max(z1, path.zs[i]);
+		}
+		return (x, z) => x >= x0 - near && x <= x1 + near && z >= z0 - near && z <= z1 + near;
+	}
 	/**
 	* Take the street's cars off the course round `car`: each goes 100 km off the map, and `hidden` (Map: car, its state) keeps
 	* where it was. Before the race (`all`) at once: the player is on the way to the grid, and a closed course (`opening`)
@@ -25743,8 +27082,10 @@ var FogCityDriveCore = (function(exports) {
 			v.active = false;
 		}
 		if (!all) return;
-		if (clear) traffic?.close?.((x, z) => leavesForRace({}, route.nearest(x, z), rule));
-		else traffic?.open?.();
+		if (clear) {
+			const canBeNear = besideBox(route.path);
+			traffic?.close?.((x, z) => canBeNear(x, z) && leavesForRace({}, route.nearest(x, z), rule));
+		} else traffic?.open?.();
 	}
 	/**
 	* The street's cars a rival at `point` sees beyond the street's own 12 m reach: contact circles (each
@@ -32069,7 +33410,7 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/pad-buttons.mjs
 	/** The buttons by their names on an Xbox controller. */
-	var PAD$1 = Object.freeze({
+	var PAD = Object.freeze({
 		a: 0,
 		b: 1,
 		x: 2,
@@ -32089,9 +33430,9 @@ var FogCityDriveCore = (function(exports) {
 	});
 	var down = (pad, i) => Boolean(pad?.buttons?.[i]?.pressed);
 	/** The boost button. `quiet`: a card or the menu has A, B and Y now, or the press that closed it is still held. `race`: the race's own keys drive. */
-	var padBoost = (pad, { quiet = false, race = false } = {}) => !quiet && down(pad, PAD$1.a) || race && down(pad, PAD$1.lb);
+	var padBoost = (pad, { quiet = false, race = false } = {}) => !quiet && down(pad, PAD.a) || race && down(pad, PAD.lb);
 	/** The drift button, 0 to 1: B or the right bumper. */
-	var padDrift = (pad, { quiet = false } = {}) => Math.max(pad?.buttons?.[PAD$1.rb]?.value ?? 0, Number(!quiet && down(pad, PAD$1.b)));
+	var padDrift = (pad, { quiet = false } = {}) => Math.max(pad?.buttons?.[PAD.rb]?.value ?? 0, Number(!quiet && down(pad, PAD.b)));
 	/** How hard B brakes while it drifts (0 to 1), and the least speed (m/s, 7 mph) and the most gas at which it does. */
 	var B_BRAKE = Object.freeze({
 		amount: .6,
@@ -32104,14 +33445,14 @@ var FogCityDriveCore = (function(exports) {
 	* `gas`: the gas now, 0 to 1; `speed`: the car's speed, m/s. Returns the brake it adds, 0 to 1.
 	*/
 	function padDriftBrake(pad, { quiet = false, gas = 0, speed = 0 } = {}) {
-		return !quiet && down(pad, PAD$1.b) && gas < B_BRAKE.gas && speed > B_BRAKE.from ? B_BRAKE.amount : 0;
+		return !quiet && down(pad, PAD.b) && gas < B_BRAKE.gas && speed > B_BRAKE.from ? B_BRAKE.amount : 0;
 	}
 	/**
 	* The pedals of the street, -1 (brake) to 1 (gas). The brake wins over a gas that is still down, as in a race (race/input.mjs), and the
 	* driver's input lets it win over the full gas of a boost: a bottle burns for two seconds, and nobody waits for its end to slow down.
 	*/
 	function padPedals(pad) {
-		const gas = pad?.buttons?.[PAD$1.rt]?.value ?? 0, brake = pad?.buttons?.[PAD$1.lt]?.value ?? 0;
+		const gas = pad?.buttons?.[PAD.rt]?.value ?? 0, brake = pad?.buttons?.[PAD.lt]?.value ?? 0;
 		return brake > .05 ? -brake : gas;
 	}
 	/**
@@ -35035,7 +36376,7 @@ var FogCityDriveCore = (function(exports) {
 				crown: swingTo(unit$4(a.crown), unit$4(b.crown), k)
 			});
 		};
-		const rest = drawn(lie, lie, 0).map((p, i) => sub$1(P[i], p)), thick = .05;
+		const rest = drawn(lie, lie, 0).map((p, i) => sub$1(P[i], p));
 		return {
 			heading,
 			x: top[0],
@@ -35047,6 +36388,7 @@ var FogCityDriveCore = (function(exports) {
 				const [from, a] = keys[i], [to, b] = keys[i + 1], q = drawn(a, b, smooth$8((u - from) / (to - from))), left = 1 - smooth$8(u * 4);
 				return q.map((p, j) => {
 					const v = left > 0 ? add$1(p, rest[j], left) : p;
+					const thick = THICK[j] ?? .05;
 					v[1] = Math.max(v[1], height(v[0], v[2]) + (u < .02 ? Math.min(thick, P[j][1] - height(v[0], v[2])) : thick));
 					return v;
 				});
@@ -35092,7 +36434,7 @@ var FogCityDriveCore = (function(exports) {
 		return ((h ^ h >>> 16) >>> 0) / 4294967296;
 	};
 	/** The joints of a person who stands at (x, y, z), arms down. `lean` 0..1: thrown forward into a leap, arms ahead. */
-	function standing(x, y, z, heading, lean = 0) {
+	function standing$1(x, y, z, heading, lean = 0) {
 		const f = [
 			Math.sin(heading),
 			0,
@@ -35156,7 +36498,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** The joints of a person on their feet during `w.fall`: walking, or shaking a fist, throwing up the hands, laughing. */
 	function upright(w, y) {
-		const P = standing(w.x, y, w.z, w.heading), t = w.fall?.t ?? 0, f = [
+		const P = standing$1(w.x, y, w.z, w.heading), t = w.fall?.t ?? 0, f = [
 			Math.sin(w.heading),
 			0,
 			-Math.cos(w.heading)
@@ -35284,7 +36626,7 @@ var FogCityDriveCore = (function(exports) {
 			});
 			return f;
 		}
-		const P = begin ?? standing(w.x, y, w.z, w.heading);
+		const P = begin ?? standing$1(w.x, y, w.z, w.heading);
 		if (!w.rides && hipsUp > .6 && v >= TUMBLE.thrown) {
 			const along = Math.min(5.5, v * TUMBLE.hoodKeep), off = 1.8 + Math.min(.8, v * .04), up = TUMBLE.hoodUp + Math.min(1.4, (v - TUMBLE.thrown) * .07);
 			const vx = fx * along + rx * side * off, vz = fz * along + rz * side * off;
@@ -35665,10 +37007,10 @@ var FogCityDriveCore = (function(exports) {
 			const cx = Math.round(x * 4), cz = Math.round(z * 4), key = cx * 1000003 + cz;
 			let c = cells.get(key);
 			if (!c) {
-				const y = height(cx / 4, cz / 4);
+				const x0 = cx / 4, z0 = cz / 4, y = Math.max(height(x0, z0), height(x0 - .125, z0 - .125), height(x0 + .125, z0 - .125), height(x0 - .125, z0 + .125), height(x0 + .125, z0 + .125));
 				cells.set(key, c = {
 					y,
-					solid: wall(cx / 4, cz / 4) || !Number.isFinite(y) || y < y0 - .9 || y > y0 + .9
+					solid: wall(x0, z0) || !Number.isFinite(y) || y < y0 - .9 || y > y0 + .9
 				});
 			}
 			return c;
@@ -36340,13 +37682,18 @@ var FogCityDriveCore = (function(exports) {
 		}
 	}
 	/** The height of the ground a person stands on, and what stops a body there. */
+	/** The floor a knocked-over body of base height `base` lies on at (x, z): on a carriageway, the asphalt. */
+	function fallFloor(state, x, z, base = 0) {
+		return state.surface(x, z, base < ROAD_TOP && state.onRoad?.(x, z) ? ROAD_TOP : base);
+	}
 	function groundOf(state, w) {
 		const own = w.y !== void 0 ? w.y - state.surface(w.x, w.z, w.base ?? 0) : 0, lift = Math.abs(own) < .6 ? own : 0, at = w.fall ?? {};
 		if (at.y0 === void 0) {
 			at.y0 = w.y ?? state.surface(w.x, w.z, w.base ?? 0);
 			at.lift = lift;
 		}
-		return bodyGround(at, at.y0, (x, z) => state.surface(x, z, w.base ?? 0) + at.lift, (x, z) => solidAt(state.world, x, z, .12));
+		const base = w.base ?? 0;
+		return bodyGround(at, at.y0, (x, z) => fallFloor(state, x, z, base) + at.lift, (x, z) => solidAt(state.world, x, z, .12));
 	}
 	/**
 	* The player is on them, or nearly (tumble.mjs): knocked over, a leap, or a step aside. `v`: the car as its threat
@@ -37159,6 +38506,22 @@ var FogCityDriveCore = (function(exports) {
 		return h >>> 0;
 	}
 	//#endregion
+	//#region waterfront/promenade/gait.mjs
+	function walkingGait(look, speed) {
+		const relaxed = look.phase < 2;
+		const strollAt = relaxed ? .92 : .75;
+		const briskAt = relaxed ? 1.69 : 1.31;
+		const previous = look.gait;
+		if (speed < strollAt + (previous === "stroll" ? .06 : 0)) return look.gait = "stroll";
+		if (speed < 1.1 + (previous === "slow" ? .08 : 0)) return look.gait = "slow";
+		if (speed > briskAt - (previous === "brisk" ? .11 : 0)) return look.gait = "brisk";
+		return look.gait = "casual";
+	}
+	function standingY(y, ground) {
+		if (!Number.isFinite(y) || !Number.isFinite(ground)) return Number.isFinite(y) ? y : ground;
+		return y < ground - .02 && y > ground - 1.2 ? ground : y;
+	}
+	//#endregion
 	//#region waterfront/promenade/footsteps.mjs
 	var HEARING_RADIUS = 12;
 	var MAX_WALKERS = 4;
@@ -37227,7 +38590,7 @@ var FogCityDriveCore = (function(exports) {
 	function recoveryPose(car, roads, world, height, nearby) {
 		const lanes = [];
 		for (const edge of roads.edges) {
-			if (!isDispatchStreet(edge)) continue;
+			if (!isSurfaceStreet(edge)) continue;
 			for (let i = 1; i < edge.points.length; i++) {
 				let [ax, az] = edge.points[i - 1], [bx, bz] = edge.points[i];
 				const length = Math.hypot(bx - ax, bz - az);
@@ -39275,7 +40638,7 @@ var FogCityDriveCore = (function(exports) {
 	]];
 	var polygon8 = (u, v, r) => Array.from({ length: 8 }, (_, i) => [u + r * Math.cos(i * Math.PI / 4 + .3927), v + r * Math.sin(i * Math.PI / 4 + .3927)]);
 	function replaceHydeClubsTile(tile) {
-		const sources = tile.buildings.filter((b) => clubSourceIds.has(b.id));
+		const sources = housesIn(tile, clubSourceIds);
 		if (!sources.length) return tile;
 		const buildings = tile.buildings.flatMap((b) => {
 			if (!clubSourceIds.has(b.id)) return [b];
@@ -40855,7 +42218,7 @@ var FogCityDriveCore = (function(exports) {
 					7.3,
 					3,
 					0,
-					1
+					3
 				],
 				[
 					-6849.27,
@@ -40867,7 +42230,7 @@ var FogCityDriveCore = (function(exports) {
 					7.3,
 					3,
 					0,
-					1
+					3
 				],
 				[
 					-6845.26,
@@ -41023,7 +42386,7 @@ var FogCityDriveCore = (function(exports) {
 					7.3,
 					3,
 					1,
-					1
+					3
 				],
 				[
 					-6789.14,
@@ -41035,7 +42398,7 @@ var FogCityDriveCore = (function(exports) {
 					7.3,
 					3,
 					1,
-					1
+					3
 				],
 				[
 					-6784.73,
@@ -41683,7 +43046,7 @@ var FogCityDriveCore = (function(exports) {
 					7.3,
 					3,
 					1,
-					1
+					3
 				],
 				[
 					-6532.78,
@@ -41803,7 +43166,7 @@ var FogCityDriveCore = (function(exports) {
 					7.3,
 					3,
 					1,
-					1
+					3
 				],
 				[
 					-6484.32,
@@ -44791,7 +46154,7 @@ var FogCityDriveCore = (function(exports) {
 					10.9,
 					3,
 					0,
-					1
+					3
 				],
 				[
 					-5278.85,
@@ -46802,7 +48165,7 @@ var FogCityDriveCore = (function(exports) {
 					7.3,
 					3,
 					0,
-					1
+					3
 				],
 				[
 					-4924.1,
@@ -46970,7 +48333,7 @@ var FogCityDriveCore = (function(exports) {
 					7.3,
 					3,
 					0,
-					1
+					3
 				],
 				[
 					-4969.79,
@@ -47630,7 +48993,7 @@ var FogCityDriveCore = (function(exports) {
 					7.3,
 					3,
 					0,
-					1
+					3
 				],
 				[
 					-5221,
@@ -47774,7 +49137,7 @@ var FogCityDriveCore = (function(exports) {
 					7.3,
 					3,
 					0,
-					1
+					3
 				],
 				[
 					-5280.42,
@@ -50942,7 +52305,7 @@ var FogCityDriveCore = (function(exports) {
 					7.3,
 					3,
 					1,
-					1
+					3
 				],
 				[
 					-6558.42,
@@ -51074,7 +52437,7 @@ var FogCityDriveCore = (function(exports) {
 					7.3,
 					3,
 					1,
-					1
+					3
 				],
 				[
 					-6610.87,
@@ -51998,7 +53361,7 @@ var FogCityDriveCore = (function(exports) {
 					7.3,
 					3,
 					0,
-					1
+					3
 				],
 				[
 					-6943.26,
@@ -52010,7 +53373,7 @@ var FogCityDriveCore = (function(exports) {
 					7.3,
 					3,
 					0,
-					1
+					3
 				],
 				[
 					-6946.98,
@@ -52130,7 +53493,7 @@ var FogCityDriveCore = (function(exports) {
 					7.3,
 					3,
 					0,
-					1
+					3
 				],
 				[
 					-6982.55,
@@ -53385,7 +54748,7 @@ var FogCityDriveCore = (function(exports) {
 					3.7,
 					1,
 					0,
-					0
+					2
 				],
 				[
 					-6847.82,
@@ -53865,7 +55228,7 @@ var FogCityDriveCore = (function(exports) {
 					3.7,
 					1,
 					0,
-					1
+					3
 				],
 				[
 					-6695.67,
@@ -53967,9 +55330,9 @@ var FogCityDriveCore = (function(exports) {
 					-6681.62,
 					-746.08,
 					41.58,
+					3.8,
 					3.7,
-					3.7,
-					3.7,
+					3.8,
 					3.7,
 					1,
 					0,
@@ -53979,9 +55342,9 @@ var FogCityDriveCore = (function(exports) {
 					-6680.24,
 					-741.27,
 					41.41,
+					4,
 					3.7,
-					3.7,
-					3.7,
+					4,
 					3.7,
 					1,
 					0,
@@ -53991,9 +55354,9 @@ var FogCityDriveCore = (function(exports) {
 					-6678.95,
 					-736.45,
 					41.25,
+					4.2,
 					3.7,
-					3.7,
-					3.7,
+					4.2,
 					3.7,
 					1,
 					0,
@@ -54003,9 +55366,9 @@ var FogCityDriveCore = (function(exports) {
 					-6677.79,
 					-731.59,
 					41.1,
+					4.5,
 					3.7,
-					3.7,
-					3.7,
+					4.5,
 					3.7,
 					1,
 					0,
@@ -54015,45 +55378,45 @@ var FogCityDriveCore = (function(exports) {
 					-6676.82,
 					-726.69,
 					40.96,
+					4.6,
 					3.7,
-					3.7,
-					3.7,
+					4.6,
 					3.7,
 					1,
 					0,
-					0
+					3
 				],
 				[
 					-6676.05,
 					-721.75,
 					40.85,
+					4.6,
 					3.7,
-					3.7,
-					3.7,
+					4.6,
 					3.7,
 					1,
 					0,
-					2
+					3
 				],
 				[
 					-6675.46,
 					-716.79,
 					40.75,
+					4.6,
 					3.7,
-					3.7,
-					3.7,
+					4.6,
 					3.7,
 					2,
 					0,
-					2
+					3
 				],
 				[
 					-6674.99,
 					-711.82,
 					40.68,
+					4.6,
 					3.7,
-					3.7,
-					3.7,
+					4.6,
 					3.7,
 					2,
 					0,
@@ -54063,9 +55426,9 @@ var FogCityDriveCore = (function(exports) {
 					-6674.63,
 					-706.84,
 					40.63,
+					4.6,
 					3.7,
-					3.7,
-					3.7,
+					4.6,
 					3.7,
 					2,
 					0,
@@ -54075,9 +55438,9 @@ var FogCityDriveCore = (function(exports) {
 					-6674.4,
 					-701.85,
 					40.61,
+					4.6,
 					3.7,
-					3.7,
-					3.7,
+					4.6,
 					3.7,
 					2,
 					0,
@@ -54087,9 +55450,9 @@ var FogCityDriveCore = (function(exports) {
 					-6674.28,
 					-696.86,
 					40.62,
+					4.4,
 					3.7,
-					3.7,
-					3.7,
+					4.3,
 					3.7,
 					2,
 					0,
@@ -54099,9 +55462,9 @@ var FogCityDriveCore = (function(exports) {
 					-6674.26,
 					-691.86,
 					40.65,
+					4.1,
 					3.7,
-					3.7,
-					3.7,
+					4.1,
 					3.7,
 					2,
 					0,
@@ -54111,9 +55474,9 @@ var FogCityDriveCore = (function(exports) {
 					-6674.24,
 					-686.87,
 					40.72,
+					3.8,
 					3.7,
-					3.7,
-					3.7,
+					3.8,
 					3.7,
 					2,
 					0,
@@ -54285,7 +55648,7 @@ var FogCityDriveCore = (function(exports) {
 					3.7,
 					2,
 					1,
-					2
+					3
 				],
 				[
 					-6673.99,
@@ -54297,7 +55660,7 @@ var FogCityDriveCore = (function(exports) {
 					3.7,
 					2,
 					1,
-					2
+					3
 				],
 				[
 					-6673.97,
@@ -54309,7 +55672,7 @@ var FogCityDriveCore = (function(exports) {
 					3.7,
 					2,
 					1,
-					2
+					3
 				],
 				[
 					-6673.95,
@@ -54321,7 +55684,7 @@ var FogCityDriveCore = (function(exports) {
 					3.7,
 					2,
 					1,
-					2
+					3
 				],
 				[
 					-6673.94,
@@ -54333,7 +55696,7 @@ var FogCityDriveCore = (function(exports) {
 					3.7,
 					2,
 					1,
-					2
+					3
 				],
 				[
 					-6673.92,
@@ -54345,7 +55708,7 @@ var FogCityDriveCore = (function(exports) {
 					3.7,
 					2,
 					1,
-					2
+					3
 				],
 				[
 					-6673.9,
@@ -62314,7 +63677,7 @@ var FogCityDriveCore = (function(exports) {
 					-6666.95,
 					-559.72,
 					47.45,
-					3.2,
+					3.3,
 					3.7,
 					3.9,
 					3.7,
@@ -62326,7 +63689,7 @@ var FogCityDriveCore = (function(exports) {
 					-6666.92,
 					-564.72,
 					47.15,
-					3.2,
+					3.4,
 					3.7,
 					3.9,
 					3.7,
@@ -62338,7 +63701,7 @@ var FogCityDriveCore = (function(exports) {
 					-6666.88,
 					-569.73,
 					46.84,
-					3.2,
+					3.6,
 					3.7,
 					3.9,
 					3.7,
@@ -62350,7 +63713,7 @@ var FogCityDriveCore = (function(exports) {
 					-6666.79,
 					-574.73,
 					46.54,
-					3.3,
+					3.8,
 					3.7,
 					3.9,
 					3.7,
@@ -62362,7 +63725,7 @@ var FogCityDriveCore = (function(exports) {
 					-6666.63,
 					-579.73,
 					46.23,
-					3.4,
+					4,
 					3.7,
 					4,
 					3.7,
@@ -62374,7 +63737,7 @@ var FogCityDriveCore = (function(exports) {
 					-6666.39,
 					-584.73,
 					45.92,
-					3.5,
+					4.1,
 					3.7,
 					4.2,
 					3.7,
@@ -62386,19 +63749,19 @@ var FogCityDriveCore = (function(exports) {
 					-6666.07,
 					-589.72,
 					45.62,
-					3.7,
+					4.3,
 					3.7,
 					4.3,
 					3.7,
 					2,
 					1,
-					2
+					3
 				],
 				[
 					-6665.67,
 					-594.71,
 					45.32,
-					3.7,
+					4.3,
 					3.7,
 					4.7,
 					3.7,
@@ -62410,9 +63773,9 @@ var FogCityDriveCore = (function(exports) {
 					-6665.19,
 					-599.69,
 					45.03,
+					4.3,
 					3.7,
-					3.7,
-					3.7,
+					5.2,
 					3.7,
 					2,
 					1,
@@ -62422,9 +63785,9 @@ var FogCityDriveCore = (function(exports) {
 					-6664.64,
 					-604.66,
 					44.74,
+					4.2,
 					3.7,
-					3.7,
-					3.7,
+					4.2,
 					3.7,
 					2,
 					1,
@@ -62434,9 +63797,9 @@ var FogCityDriveCore = (function(exports) {
 					-6664.01,
 					-609.62,
 					44.45,
+					4.1,
 					3.7,
-					3.7,
-					3.7,
+					4.1,
 					3.7,
 					2,
 					1,
@@ -62446,9 +63809,9 @@ var FogCityDriveCore = (function(exports) {
 					-6663.34,
 					-614.58,
 					44.17,
+					3.9,
 					3.7,
-					3.7,
-					3.7,
+					3.9,
 					3.7,
 					2,
 					1,
@@ -62458,9 +63821,9 @@ var FogCityDriveCore = (function(exports) {
 					-6662.66,
 					-619.54,
 					43.9,
+					3.8,
 					3.7,
-					3.7,
-					3.7,
+					3.8,
 					3.7,
 					2,
 					1,
@@ -62536,7 +63899,7 @@ var FogCityDriveCore = (function(exports) {
 					3.7,
 					2,
 					1,
-					2
+					3
 				],
 				[
 					-6657.9,
@@ -63136,7 +64499,7 @@ var FogCityDriveCore = (function(exports) {
 					-20,
 					2,
 					1,
-					0
+					2
 				],
 				[
 					-6483.68,
@@ -63212,7 +64575,7 @@ var FogCityDriveCore = (function(exports) {
 					3.6,
 					3.6,
 					3.7,
-					-2.9,
+					-3.5,
 					1,
 					1,
 					0
@@ -63224,7 +64587,7 @@ var FogCityDriveCore = (function(exports) {
 					3.6,
 					3.6,
 					3.7,
-					-2.5,
+					-3.1,
 					1,
 					1,
 					0
@@ -63236,7 +64599,7 @@ var FogCityDriveCore = (function(exports) {
 					3.6,
 					3.6,
 					3.8,
-					-2.1,
+					-2.7,
 					1,
 					1,
 					0
@@ -63248,7 +64611,7 @@ var FogCityDriveCore = (function(exports) {
 					3.6,
 					3.6,
 					3.8,
-					-1.6,
+					-2.2,
 					1,
 					1,
 					0
@@ -63260,7 +64623,7 @@ var FogCityDriveCore = (function(exports) {
 					3.6,
 					3.6,
 					3.9,
-					-1.1,
+					-1.4,
 					1,
 					1,
 					0
@@ -63272,7 +64635,7 @@ var FogCityDriveCore = (function(exports) {
 					3.6,
 					3.6,
 					4,
-					-.4,
+					-.7,
 					1,
 					1,
 					0
@@ -63284,7 +64647,7 @@ var FogCityDriveCore = (function(exports) {
 					3.6,
 					3.6,
 					4,
-					.2,
+					.1,
 					1,
 					1,
 					0
@@ -64775,7 +66138,7 @@ var FogCityDriveCore = (function(exports) {
 					3.6,
 					1,
 					0,
-					0
+					2
 				],
 				[
 					-6980.46,
@@ -64878,7 +66241,7 @@ var FogCityDriveCore = (function(exports) {
 					-20,
 					1,
 					1,
-					0
+					2
 				],
 				[
 					-6553.69,
@@ -64890,7 +66253,7 @@ var FogCityDriveCore = (function(exports) {
 					3.6,
 					1,
 					1,
-					0
+					2
 				],
 				[
 					-6558.2,
@@ -66075,10 +67438,10 @@ var FogCityDriveCore = (function(exports) {
 					3.6,
 					3.6,
 					-20,
-					-3.5,
+					-4.4,
 					1,
 					0,
-					0
+					2
 				],
 				[
 					-6675.38,
@@ -66086,11 +67449,11 @@ var FogCityDriveCore = (function(exports) {
 					40.7,
 					3.6,
 					3.6,
-					3.6,
-					-3,
+					-20,
+					-3.9,
 					1,
 					0,
-					1
+					0
 				],
 				[
 					-6674.34,
@@ -66099,10 +67462,10 @@ var FogCityDriveCore = (function(exports) {
 					3.6,
 					3.6,
 					3.6,
-					-2.5,
+					-3.5,
 					1,
 					0,
-					1
+					0
 				]
 			]
 		},
@@ -66601,7 +67964,7 @@ var FogCityDriveCore = (function(exports) {
 					-20,
 					1,
 					0,
-					0
+					2
 				],
 				[
 					-5281.37,
@@ -66673,7 +68036,7 @@ var FogCityDriveCore = (function(exports) {
 					3.6,
 					1,
 					0,
-					2
+					3
 				],
 				[
 					-5251.38,
@@ -67004,7 +68367,7 @@ var FogCityDriveCore = (function(exports) {
 					-20,
 					1,
 					0,
-					0
+					2
 				],
 				[
 					-4918.56,
@@ -67016,7 +68379,7 @@ var FogCityDriveCore = (function(exports) {
 					3.6,
 					1,
 					0,
-					0
+					2
 				],
 				[
 					-4921.29,
@@ -67429,7 +68792,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5038.18,
 					-871.66,
-					3.96,
+					3.97,
 					3.6,
 					3.6,
 					3.6,
@@ -67441,7 +68804,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5042.72,
 					-873.78,
-					3.98,
+					3.99,
 					3.6,
 					3.6,
 					3.6,
@@ -67477,7 +68840,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5056.71,
 					-879.18,
-					4.08,
+					4.09,
 					3.6,
 					3.6,
 					3.6,
@@ -67501,7 +68864,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5066.46,
 					-881.27,
-					4.18,
+					4.19,
 					3.6,
 					3.6,
 					3.6,
@@ -67544,7 +68907,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5075.29,
 					-885.07,
-					4.2,
+					4.21,
 					3.6,
 					3.6,
 					3.6,
@@ -67568,7 +68931,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5083.59,
 					-890.4,
-					4.09,
+					4.1,
 					3.6,
 					3.6,
 					3.6,
@@ -67580,7 +68943,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5088.22,
 					-892.17,
-					4.03,
+					4.04,
 					3.6,
 					3.6,
 					3.6,
@@ -67592,7 +68955,7 @@ var FogCityDriveCore = (function(exports) {
 				[
 					-5092.77,
 					-894.12,
-					3.97,
+					3.98,
 					3.6,
 					3.6,
 					3.6,
@@ -67899,7 +69262,7 @@ var FogCityDriveCore = (function(exports) {
 					3.6,
 					1,
 					0,
-					2
+					3
 				],
 				[
 					-5219.94,
@@ -68043,7 +69406,7 @@ var FogCityDriveCore = (function(exports) {
 					3.6,
 					1,
 					0,
-					0
+					2
 				],
 				[
 					-5277.66,
@@ -68055,7 +69418,7 @@ var FogCityDriveCore = (function(exports) {
 					-20,
 					1,
 					0,
-					0
+					2
 				],
 				[
 					-5282.46,
@@ -68218,7 +69581,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					1,
-					2
+					0
 				],
 				[
 					-7121.46,
@@ -68230,7 +69593,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					1,
-					2
+					0
 				],
 				[
 					-7122.51,
@@ -68242,7 +69605,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					2
+					0
 				],
 				[
 					-7123.09,
@@ -68254,7 +69617,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7123.38,
@@ -68266,7 +69629,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7123.65,
@@ -68278,7 +69641,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7123,
@@ -68290,7 +69653,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7120.9,
@@ -68429,7 +69792,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7137.31,
@@ -68441,7 +69804,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7142.16,
@@ -68453,7 +69816,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7146.73,
@@ -68465,7 +69828,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7151.14,
@@ -68477,7 +69840,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7155.56,
@@ -68489,7 +69852,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7159.97,
@@ -68501,7 +69864,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					2
+					0
 				],
 				[
 					-7164.38,
@@ -68513,7 +69876,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					2
+					0
 				],
 				[
 					-7168.79,
@@ -68592,7 +69955,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					2
+					0
 				],
 				[
 					-7192.01,
@@ -68604,7 +69967,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7191.26,
@@ -68616,7 +69979,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7190.23,
@@ -68628,7 +69991,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7189,
@@ -68640,7 +70003,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7187.76,
@@ -68652,7 +70015,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7186.82,
@@ -68664,7 +70027,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7187.14,
@@ -68803,7 +70166,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7166.52,
@@ -68815,7 +70178,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7161.64,
@@ -68827,7 +70190,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7156.84,
@@ -68839,7 +70202,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7152.24,
@@ -68851,7 +70214,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7147.75,
@@ -68863,7 +70226,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					0,
-					3
+					0
 				],
 				[
 					-7143.26,
@@ -68875,7 +70238,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					1,
-					2
+					0
 				],
 				[
 					-7138.77,
@@ -68887,7 +70250,7 @@ var FogCityDriveCore = (function(exports) {
 					2.9,
 					1,
 					1,
-					2
+					0
 				],
 				[
 					-7134.27,
@@ -69203,10 +70566,75 @@ var FogCityDriveCore = (function(exports) {
 		}
 	].flatMap((l) => l.edges));
 	//#endregion
+	//#region waterfront/highway/plaza-houses.mjs
+	var PLAZA_HOUSES = [{
+		"id": "201006.0001323",
+		"footprint": [
+			[-7238.09, -1285.1],
+			[-7239.75, -1283.69],
+			[-7248.66, -1294.2],
+			[-7247.82, -1296.93],
+			[-7249.76, -1299.02],
+			[-7251.43, -1299.03],
+			[-7252.65, -1297.9],
+			[-7256.45, -1303.14],
+			[-7262.13, -1312.23],
+			[-7264.26, -1317.99],
+			[-7266.14, -1320.21],
+			[-7264.89, -1321.99],
+			[-7265.29, -1324.65],
+			[-7266.83, -1325.71],
+			[-7267.39, -1325.38],
+			[-7270.43, -1329.01],
+			[-7270.62, -1330.77],
+			[-7271.54, -1331.66],
+			[-7273.8, -1331.98],
+			[-7275.2, -1331.36],
+			[-7289.64, -1318.9],
+			[-7280.48, -1307.92],
+			[-7276.94, -1310.96],
+			[-7262.21, -1293.78],
+			[-7265.79, -1290.77],
+			[-7251.03, -1273.19],
+			[-7250.1, -1273.98],
+			[-7223.98, -1243.07],
+			[-7213.23, -1252.4],
+			[-7233.41, -1276.2],
+			[-7231.72, -1277.63],
+			[-7232.22, -1278.25],
+			[-7201.59, -1304.22],
+			[-7207.31, -1310.21],
+			[-7237.57, -1284.5]
+		],
+		"baseY": 54.75,
+		"topY": 61.4
+	}, {
+		"id": "201006.0001323-tower",
+		"footprint": [
+			[-7238.09, -1285.1],
+			[-7239.75, -1283.69],
+			[-7248.66, -1294.2],
+			[-7247.82, -1296.93],
+			[-7249.76, -1299.02],
+			[-7251.43, -1299.03],
+			[-7252.65, -1297.9],
+			[-7256.2, -1302.79],
+			[-7264.16, -1296.06],
+			[-7262.21, -1293.78],
+			[-7262.77, -1293.31],
+			[-7242.91, -1269.81],
+			[-7227.28, -1283.02],
+			[-7232.31, -1288.97],
+			[-7237.57, -1284.5]
+		],
+		"baseY": 54.38,
+		"topY": 68.29
+	}];
+	//#endregion
 	//#region waterfront/highway/index.mjs
 	var lines = LINES$2;
 	var cells = null;
-	var CELL$3 = 20;
+	var CELL$4 = 20;
 	var EDGE = .6;
 	/** Pieces between two stations. */
 	function pieces() {
@@ -69237,14 +70665,14 @@ var FogCityDriveCore = (function(exports) {
 			cells = /* @__PURE__ */ new Map();
 			for (const p of pieces()) {
 				const w = Math.max(p.left, p.right) + 1, x1 = p.x + p.dx * p.l, z1 = p.z + p.dz * p.l;
-				for (let cx = Math.floor((Math.min(p.x, x1) - w) / CELL$3); cx <= Math.floor((Math.max(p.x, x1) + w) / CELL$3); cx++) for (let cz = Math.floor((Math.min(p.z, z1) - w) / CELL$3); cz <= Math.floor((Math.max(p.z, z1) + w) / CELL$3); cz++) {
+				for (let cx = Math.floor((Math.min(p.x, x1) - w) / CELL$4); cx <= Math.floor((Math.max(p.x, x1) + w) / CELL$4); cx++) for (let cz = Math.floor((Math.min(p.z, z1) - w) / CELL$4); cz <= Math.floor((Math.max(p.z, z1) + w) / CELL$4); cz++) {
 					let list = cells.get(key$3(cx, cz));
 					if (!list) cells.set(key$3(cx, cz), list = []);
 					list.push(p);
 				}
 			}
 		}
-		return cells.get(key$3(Math.floor(x / CELL$3), Math.floor(z / CELL$3)));
+		return cells.get(key$3(Math.floor(x / CELL$4), Math.floor(z / CELL$4)));
 	}
 	/** How far above its feet a body can step up, as on a roof (src/sim/world.ts ROOF_STEP_M). */
 	var STEP_UP = .5;
@@ -69298,6 +70726,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return [...out.values()].sort((a, b) => a.y - b.y);
 	}
+	new Set(PLAZA_HOUSES.map((b) => b.id));
 	//#endregion
 	//#region visionos/core/slice-world.mjs
 	var SLICE_FORMAT = "fog-city-vision-slice";
@@ -69794,2308 +71223,6 @@ var FogCityDriveCore = (function(exports) {
 	/** Is (x, z) in the gap that the raised curb strips leave for the path? */
 	function trailCurbCut(x, z) {
 		return onTrailCrossing(x, z, 3.2);
-	}
-	/** Streaming defaults (metres, counts). Every cap is deterministic except maxUpdateMs. */
-	var NEIGHBORHOOD_DEFAULTS = Object.freeze({
-		/** Chunks this close to the cab load at once, outside every budget: contact is always ready here. */
-		guardM: 32,
-		/** Prefetch radius, and the shorter radius used behind the cab. */
-		loadM: 160,
-		behindLoadM: 80,
-		/** Unload radius, and the shorter radius used behind the cab. */
-		unloadM: 224,
-		behindUnloadM: 128,
-		/** Prefetch budget per update(): chunks, and candidate strips evaluated. */
-		maxChunksPerUpdate: 1,
-		maxCandidatesPerUpdate: 900,
-		/** Storage caps for live chunks (guard chunks are exempt; at most 4 lie in the guard). */
-		maxLiveChunks: 48,
-		maxLiveSegments: 9e3,
-		/** Optional wall-clock cap on prefetch per update(), ms. Physics does not depend on it. */
-		maxUpdateMs: null
-	});
-	var STEP = CURB_STEP;
-	var WIDTH = CURB_WIDTH;
-	var PIECE_CELL = 32;
-	var BUILDING_CELL = 50;
-	var PATH_CACHE = 4096;
-	/** A strip can reach this far outside the chunk that holds its midpoint. */
-	var CURB_REACH_M = STEP + MARINA_WALK_WIDTH + .65;
-	var BEHIND = -.25;
-	var AHEAD_WEIGHT = 64;
-	var PAVEMENT_MARGIN = .3;
-	var OWN_MARGIN = .25;
-	var BAND_MARGIN = .05;
-	var MOUTH_MARGIN = .75;
-	var CROSSWALK_M = 4.2;
-	var BODY_M = 2.2;
-	/** A strip needs this much free sidewalk at its curb. The rest may run under a wall that stands closer. */
-	var WALL_ROOM_M = .6;
-	var NO_SIDEWALK = /* @__PURE__ */ new Set([
-		"alley",
-		"freeway",
-		"ramp"
-	]);
-	var chunkKey = (cx, cz) => cx + "," + cz;
-	function orient$1(ax, az, bx, bz, cx, cz) {
-		return (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
-	}
-	function onBox(ax, az, bx, bz, x, z) {
-		return x >= Math.min(ax, bx) - 1e-9 && x <= Math.max(ax, bx) + 1e-9 && z >= Math.min(az, bz) - 1e-9 && z <= Math.max(az, bz) + 1e-9;
-	}
-	function crosses(ax, az, bx, bz, cx, cz, dx, dz) {
-		const o1 = orient$1(ax, az, bx, bz, cx, cz), o2 = orient$1(ax, az, bx, bz, dx, dz), o3 = orient$1(cx, cz, dx, dz, ax, az), o4 = orient$1(cx, cz, dx, dz, bx, bz);
-		if ((o1 > 0 && o2 < 0 || o1 < 0 && o2 > 0) && (o3 > 0 && o4 < 0 || o3 < 0 && o4 > 0)) return true;
-		return o1 === 0 && onBox(ax, az, bx, bz, cx, cz) || o2 === 0 && onBox(ax, az, bx, bz, dx, dz) || o3 === 0 && onBox(cx, cz, dx, dz, ax, az) || o4 === 0 && onBox(cx, cz, dx, dz, bx, bz);
-	}
-	function pointSeg2(x, z, ax, az, bx, bz) {
-		const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz, t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
-		return (x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2;
-	}
-	function segSeg2(ax, az, bx, bz, cx, cz, dx, dz) {
-		if (crosses(ax, az, bx, bz, cx, cz, dx, dz)) return 0;
-		return Math.min(pointSeg2(ax, az, cx, cz, dx, dz), pointSeg2(bx, bz, cx, cz, dx, dz), pointSeg2(cx, cz, ax, az, bx, bz), pointSeg2(dx, dz, ax, az, bx, bz));
-	}
-	/** Squared distance from a quad [x0,z0,..,x3,z3] to a line segment; 0 when they touch. */
-	function quadSeg2(q, ax, az, bx, bz) {
-		const poly = [
-			[q[0], q[1]],
-			[q[2], q[3]],
-			[q[4], q[5]],
-			[q[6], q[7]]
-		];
-		if (pointInPolygon(ax, az, poly) || pointInPolygon(bx, bz, poly)) return 0;
-		let best = Infinity;
-		for (let i = 0; i < 4; i++) {
-			const j = (i + 1) % 4, d = segSeg2(q[i * 2], q[i * 2 + 1], q[j * 2], q[j * 2 + 1], ax, az, bx, bz);
-			if (d < best) best = d;
-			if (best === 0) return 0;
-		}
-		return best;
-	}
-	/** Does a quad overlap a polygon given as [[x,z],...] (any winding)? */
-	function quadPolygon(q, poly) {
-		const quad = [
-			[q[0], q[1]],
-			[q[2], q[3]],
-			[q[4], q[5]],
-			[q[6], q[7]]
-		];
-		for (const [x, z] of quad) if (pointInPolygon(x, z, poly)) return true;
-		for (const [x, z] of poly) if (pointInPolygon(x, z, quad)) return true;
-		for (let i = 0; i < 4; i++) {
-			const j = (i + 1) % 4;
-			for (let k = 0, m = poly.length - 1; k < poly.length; m = k++) if (crosses(q[i * 2], q[i * 2 + 1], q[j * 2], q[j * 2 + 1], poly[m][0], poly[m][1], poly[k][0], poly[k][1])) return true;
-		}
-		return false;
-	}
-	function boxDistance(x, z, x0, z0, x1, z1) {
-		const dx = Math.max(x0 - x, 0, x - x1), dz = Math.max(z0 - z, 0, z - z1);
-		return Math.hypot(dx, dz);
-	}
-	/** Edge indices that are grade-separated: freeways, and ramps joined to them (src/sim/roads.ts rule). */
-	function gradeSeparated(edges) {
-		const out = /* @__PURE__ */ new Set(), freewaySide = /* @__PURE__ */ new Set(), surface = /* @__PURE__ */ new Set();
-		edges.forEach((e) => {
-			if (e.gradeSeparated !== true && e.kind !== "ramp") {
-				surface.add(e.a);
-				surface.add(e.b);
-			}
-		});
-		edges.forEach((e, i) => {
-			if (e.gradeSeparated === true) {
-				out.add(i);
-				freewaySide.add(e.a);
-				freewaySide.add(e.b);
-			}
-		});
-		for (let changed = true; changed;) {
-			changed = false;
-			edges.forEach((e, i) => {
-				if (e.kind !== "ramp" || out.has(i) || !freewaySide.has(e.a) && !freewaySide.has(e.b)) return;
-				out.add(i);
-				changed = true;
-				if (!surface.has(e.a)) freewaySide.add(e.a);
-				if (!surface.has(e.b)) freewaySide.add(e.b);
-			});
-		}
-		return out;
-	}
-	/** Whether an edge is drawn reversed: strips run from the lower node id, so a reversed record gives the same strips. */
-	function flipped(e) {
-		if (e.a !== e.b) return e.a > e.b;
-		const p = e.points, s = p[1] ?? p[0], t = p.at(-2) ?? p.at(-1);
-		return t[0] < s[0] || t[0] === s[0] && t[1] < s[1];
-	}
-	/** Small-integer key of a PIECE_CELL cell (|cell| < 1024, so SF fits with room to spare). */
-	var gridKey = (x, z) => (x + 1024) * 2048 + (z + 1024);
-	function boxCells(x0, z0, x1, z1, visit) {
-		for (let x = Math.floor(x0 / PIECE_CELL); x <= Math.floor(x1 / PIECE_CELL); x++) for (let z = Math.floor(z0 / PIECE_CELL); z <= Math.floor(z1 / PIECE_CELL); z++) visit(gridKey(x, z));
-	}
-	/** Items listed per cell, in one Int32Array (compressed rows). cellsOf(i, visit) visits each cell item i covers. */
-	function cellIndex(n, cellsOf) {
-		const counts = /* @__PURE__ */ new Map();
-		for (let i = 0; i < n; i++) cellsOf(i, (k) => counts.set(k, (counts.get(k) ?? 0) + 1));
-		const slot = /* @__PURE__ */ new Map(), start = new Int32Array(counts.size + 1);
-		let total = 0, j = 0;
-		for (const [k, c] of counts) {
-			slot.set(k, j);
-			start[j++] = total;
-			total += c;
-		}
-		start[j] = total;
-		const fill = start.slice(0, j), items = new Int32Array(total);
-		for (let i = 0; i < n; i++) cellsOf(i, (k) => {
-			items[fill[slot.get(k)]++] = i;
-		});
-		return {
-			slot,
-			start,
-			items
-		};
-	}
-	function inFlat(x, z, X, Z, o, n) {
-		let inside = false;
-		for (let i = 0, j = n - 1; i < n; j = i++) {
-			const xi = X[o + i], zi = Z[o + i], xj = X[o + j], zj = Z[o + j];
-			if (zi > z !== zj > z && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
-		}
-		return inside;
-	}
-	/** Does a quad overlap the flat polygon X/Z[o .. o+n)? */
-	function quadFlat(q, X, Z, o, n) {
-		const quad = [
-			[q[0], q[1]],
-			[q[2], q[3]],
-			[q[4], q[5]],
-			[q[6], q[7]]
-		];
-		for (let i = 0; i < 8; i += 2) if (inFlat(q[i], q[i + 1], X, Z, o, n)) return true;
-		for (let k = 0; k < n; k++) if (pointInPolygon(X[o + k], Z[o + k], quad)) return true;
-		for (let i = 0; i < 4; i++) {
-			const j = (i + 1) % 4;
-			for (let k = 0, m = n - 1; k < n; m = k++) if (crosses(q[i * 2], q[i * 2 + 1], q[j * 2], q[j * 2 + 1], X[o + m], Z[o + m], X[o + k], Z[o + k])) return true;
-		}
-		return false;
-	}
-	/**
-	* The street index, built once from roads.json and street-markings.json:
-	* per edge its eligibility and trims, every centreline piece of every edge in
-	* a cell index (pavement and band checks), and the junction patches.
-	* `old`: an index of the same roads with other markings, whose pieces stand for these too.
-	*/
-	function indexStreets(roads, routeIds, markings, old = null) {
-		const raw = roads.edges, elevated = gradeSeparated(raw);
-		const degree = /* @__PURE__ */ new Map(), widest = /* @__PURE__ */ new Map();
-		const note = (n, e, hw) => {
-			degree.set(n, (degree.get(n) ?? 0) + 1);
-			const w = widest.get(n);
-			if (!w) widest.set(n, [
-				e,
-				hw,
-				0
-			]);
-			else if (hw > w[1]) {
-				w[2] = w[1];
-				w[1] = hw;
-				w[0] = e;
-			} else if (hw > w[2]) w[2] = hw;
-		};
-		raw.forEach((e, i) => {
-			if (elevated.has(i)) return;
-			const hw = (e.widthM ?? 8) / 2;
-			note(e.a, e.id, hw);
-			note(e.b, e.id, hw);
-		});
-		const exceptions = {
-			legsForUnknownEdges: 0,
-			repeatedLegs: 0,
-			fallbackJunctionTrims: 0,
-			selfLoops: 0,
-			consumedByTrims: 0,
-			dividedTwins: 0
-		};
-		const ids = new Set(raw.map((e) => e.id)), legs = /* @__PURE__ */ new Map(), rx = [], rz = [], ringOff = [], ringLen = [], ringBox = [];
-		for (const j of markings?.junctions ?? []) {
-			if (!Array.isArray(j.legs)) continue;
-			const byEdge = /* @__PURE__ */ new Map();
-			for (const l of j.legs) {
-				if (!Array.isArray(l) || l.length < 10) continue;
-				if (!ids.has(l[0])) {
-					exceptions.legsForUnknownEdges++;
-					continue;
-				}
-				const reach = Math.max(l[6], l[9]) + Math.max(0, l[3] * l[1] + l[4] * l[2]) + MOUTH_MARGIN;
-				if (byEdge.has(l[0])) exceptions.repeatedLegs++;
-				byEdge.set(l[0], Math.max(byEdge.get(l[0]) ?? 0, reach));
-			}
-			legs.set(j.id, byEdge);
-			if (Array.isArray(j.ring) && j.ring.length >= 6) {
-				let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-				ringOff.push(rx.length);
-				ringLen.push(j.ring.length >> 1);
-				for (let i = 0; i + 1 < j.ring.length; i += 2) {
-					const x = j.ring[i] + j.x, z = j.ring[i + 1] + j.z;
-					rx.push(x);
-					rz.push(z);
-					x0 = Math.min(x0, x);
-					z0 = Math.min(z0, z);
-					x1 = Math.max(x1, x);
-					z1 = Math.max(z1, z);
-				}
-				ringBox.push(x0, z0, x1, z1);
-			}
-		}
-		const rings = {
-			x: Float64Array.from(rx),
-			z: Float64Array.from(rz),
-			off: Int32Array.from(ringOff),
-			len: Int32Array.from(ringLen),
-			box: Float64Array.from(ringBox)
-		};
-		rings.cells = cellIndex(ringLen.length, (i, visit) => boxCells(rings.box[i * 4], rings.box[i * 4 + 1], rings.box[i * 4 + 2], rings.box[i * 4 + 3], visit));
-		const pairs = /* @__PURE__ */ new Map();
-		raw.forEach((e) => {
-			const k = e.a < e.b ? e.a + "|" + e.b : e.b + "|" + e.a;
-			pairs.set(k, (pairs.get(k) ?? 0) + 1);
-		});
-		for (const n of pairs.values()) if (n > 1) exceptions.dividedTwins += n - 1;
-		const trim = (node, id) => {
-			const d = degree.get(node) ?? 1, w = widest.get(node), other = !w ? 0 : w[0] === id ? w[2] : w[1];
-			const leg = legs.get(node)?.get(id);
-			if (leg !== void 0) return Math.max(leg, other + 1);
-			if (d >= 3) {
-				exceptions.fallbackJunctionTrims++;
-				return other + CROSSWALK_M + MOUTH_MARGIN;
-			}
-			return d === 2 ? .5 : 1;
-		};
-		const reasons = {
-			route: 0,
-			pedestrian: 0,
-			gradeSeparated: 0,
-			noSidewalkKind: 0,
-			bridge: 0,
-			narrow: 0,
-			degenerate: 0
-		};
-		let nPieces = 0;
-		if (!old) {
-			for (const e of raw) for (let i = 1; i < e.points.length; i++) if (e.points[i][0] !== e.points[i - 1][0] || e.points[i][1] !== e.points[i - 1][1]) nPieces++;
-		}
-		const P = old?.pieces ?? {
-			ax: new Float64Array(nPieces),
-			az: new Float64Array(nPieces),
-			bx: new Float64Array(nPieces),
-			bz: new Float64Array(nPieces),
-			s0: new Float64Array(nPieces),
-			s1: new Float64Array(nPieces),
-			e: new Int32Array(nPieces),
-			cells: null
-		};
-		const edges = [], eligible = [];
-		let p = 0;
-		raw.forEach((e, index) => {
-			const hw = (e.widthM ?? 8) / 2, flip = flipped(e), pts = e.points, n = pts.length, at = (i) => flip ? pts[n - 1 - i] : pts[i];
-			let len = old ? old.edges[index].len : 0;
-			if (!old) for (let i = 1; i < n; i++) {
-				const a = at(i - 1), b = at(i), dx = b[0] - a[0], dz = b[1] - a[1], d = Math.sqrt(dx * dx + dz * dz);
-				if (dx !== 0 || dz !== 0) {
-					P.ax[p] = a[0];
-					P.az[p] = a[1];
-					P.bx[p] = b[0];
-					P.bz[p] = b[1];
-					P.s0[p] = len;
-					P.s1[p] = len + d;
-					P.e[p] = index;
-					p++;
-				}
-				len += d;
-			}
-			let reason = null;
-			if (routeIds.has(e.id)) reason = "route";
-			else if (e.pedestrian === true) reason = "pedestrian";
-			else if (elevated.has(index)) reason = "gradeSeparated";
-			else if (NO_SIDEWALK.has(e.kind)) reason = "noSidewalkKind";
-			else if (e.bridge === true) reason = "bridge";
-			else if (!(e.oneway || Math.round(e.lanes) >= 2) || (e.widthM ?? 0) < 5) reason = "narrow";
-			else if (n < 2 || len < 1) reason = "degenerate";
-			if (e.a === e.b) exceptions.selfLoops++;
-			const rec = {
-				index,
-				id: e.id,
-				name: e.name ?? "",
-				kind: e.kind,
-				hw,
-				start: flip ? e.b : e.a,
-				end: flip ? e.a : e.b,
-				flip,
-				len,
-				path: null,
-				route: routeIds.has(e.id),
-				eligible: reason === null,
-				reason,
-				t0: 0,
-				t1: 0,
-				K: 0
-			};
-			if (reason) reasons[reason]++;
-			else {
-				rec.t0 = trim(rec.start, e.id);
-				rec.t1 = trim(rec.end, e.id);
-				const span = len - rec.t0 - rec.t1;
-				rec.K = span > .1 ? Math.ceil(span / STEP) : 0;
-				if (!rec.K) exceptions.consumedByTrims++;
-				eligible.push(rec);
-			}
-			edges.push(rec);
-		});
-		P.cells ??= cellIndex(nPieces, (i, visit) => {
-			const r = edges[P.e[i]].hw + WIDTH + .5;
-			boxCells(Math.min(P.ax[i], P.bx[i]) - r, Math.min(P.az[i], P.bz[i]) - r, Math.max(P.ax[i], P.bx[i]) + r, Math.max(P.az[i], P.bz[i]) + r, visit);
-		});
-		return {
-			edges,
-			eligible,
-			pieces: P,
-			rings,
-			degree,
-			reasons,
-			exceptions,
-			segmentsPossible: eligible.reduce((n, e) => n + 2 * e.K, 0)
-		};
-	}
-	/**
-	* Streamed side-street curbs.
-	*
-	* createNeighborhoodCurbs(roads, world, {route, markings, onAdd, onRemove, ...caps})
-	*  - roads: roads.json; world: the collider world (ground, buildings, water).
-	*  - route: the guided route (makeRoute). Its edges keep makeCurbs and get no strips here.
-	*  - markings: street-markings.json, for junction patches and crosswalk mouths.
-	*  - onAdd(chunk): called when a chunk with strips is generated. Build and show its
-	*    mesh from chunk.geometry(), return a handle (the mesh). The chunk's contact is
-	*    switched on only when a truthy handle comes back, so no tyre meets a strip that
-	*    is not drawn. Without onAdd (headless), contact switches on at once.
-	*  - onRemove(chunk, handle): contact is already off; remove and dispose the mesh.
-	* Returns {update, prime, reset, dispose, contact, contactWith, ready, chunkAt,
-	* liveChunks, inspectChunk, stats, report}.
-	*/
-	function createNeighborhoodCurbs(roads, world, options = {}) {
-		const opts = {
-			...NEIGHBORHOOD_DEFAULTS,
-			...options
-		};
-		const t0 = performance.now();
-		const routeIds = new Set((opts.route?.streets ?? []).map((s) => s.id));
-		let index = indexStreets(roads, routeIds, opts.markings);
-		const indexMs = performance.now() - t0;
-		const height = curbGround(world);
-		const live = /* @__PURE__ */ new Map(), cells = /* @__PURE__ */ new Map();
-		let liveSegments = 0, saturated = false, disposed = false, mark = 0;
-		let P = index.pieces, R = index.rings, pieceSeen = new Uint32Array(P.e.length), ringSeen = new Uint32Array(R.len.length);
-		function refreshMarkings(markings = opts.markings) {
-			index = indexStreets(roads, routeIds, markings, index);
-			P = index.pieces;
-			R = index.rings;
-			pieceSeen = new Uint32Array(P.e.length);
-			ringSeen = new Uint32Array(R.len.length);
-			paths.clear();
-			plannedChunks.clear();
-		}
-		const paths = /* @__PURE__ */ new Map();
-		function pathOf(e) {
-			if (e.path) {
-				paths.delete(e.index);
-				paths.set(e.index, e);
-				return e.path;
-			}
-			const pts = roads.edges[e.index].points, n = pts.length, xs = new Array(n), zs = new Array(n);
-			for (let i = 0; i < n; i++) {
-				const q = e.flip ? pts[n - 1 - i] : pts[i];
-				xs[i] = q[0];
-				zs[i] = q[1];
-			}
-			e.path = makePath$1(xs, zs);
-			paths.set(e.index, e);
-			if (paths.size > PATH_CACHE) {
-				const [old, rec] = paths.entries().next().value;
-				rec.path = null;
-				paths.delete(old);
-			}
-			return e.path;
-		}
-		const counters = {
-			updates: 0,
-			generated: 0,
-			evicted: 0,
-			guardLoads: 0,
-			candidates: 0,
-			lastUpdateMs: 0,
-			peakUpdateMs: 0,
-			peakChunkMs: 0,
-			peakLiveChunks: 0,
-			peakLiveSegments: 0,
-			peakCandidatesInUpdate: 0,
-			deferredByCap: 0,
-			hiddenChunks: 0
-		};
-		function sharesBend(e, f) {
-			for (const n of [e.start, e.end]) if ((n === f.start || n === f.end) && (index.degree.get(n) ?? 0) === 2) return true;
-			return false;
-		}
-		function keep(e, quad, box, base, tally) {
-			const [x0, z0, x1, z1] = box;
-			if (harborCurbCut((quad[0] + quad[4]) / 2, (quad[1] + quad[5]) / 2) || harborCurbCut(quad[0], quad[1]) || harborCurbCut(quad[2], quad[3]) || harborCurbCut(quad[4], quad[5]) || harborCurbCut(quad[6], quad[7])) {
-				tally.driveway++;
-				return false;
-			}
-			if (trailCurbCut((quad[0] + quad[4]) / 2, (quad[1] + quad[5]) / 2) || trailCurbCut(quad[0], quad[1]) || trailCurbCut(quad[2], quad[3])) {
-				tally.driveway++;
-				return false;
-			}
-			for (let i = 0; i < 8; i += 2) if (groundWater(world, quad[i], quad[i + 1])) {
-				tally.water++;
-				return false;
-			}
-			if (groundWater(world, (quad[0] + quad[4]) / 2, (quad[1] + quad[5]) / 2)) {
-				tally.water++;
-				return false;
-			}
-			mark++;
-			const { slot, start, items } = P.cells, rc = R.cells;
-			for (let cx = Math.floor(x0 / PIECE_CELL); cx <= Math.floor(x1 / PIECE_CELL); cx++) for (let cz = Math.floor(z0 / PIECE_CELL); cz <= Math.floor(z1 / PIECE_CELL); cz++) {
-				const key = gridKey(cx, cz), j = slot.get(key);
-				if (j !== void 0) for (let t = start[j], end = start[j + 1]; t < end; t++) {
-					const i = items[t];
-					if (pieceSeen[i] === mark) continue;
-					pieceSeen[i] = mark;
-					const f = index.edges[P.e[i]], ax = P.ax[i], az = P.az[i], bx = P.bx[i], bz = P.bz[i], r = f.hw + WIDTH + .5;
-					if (Math.min(ax, bx) - r > x1 || Math.max(ax, bx) + r < x0 || Math.min(az, bz) - r > z1 || Math.max(az, bz) + r < z0) continue;
-					const d2 = quadSeg2(quad, ax, az, bx, bz);
-					if (f === e) {
-						if (d2 < (e.hw - OWN_MARGIN) ** 2) {
-							tally.pavement++;
-							return false;
-						}
-						continue;
-					}
-					if (d2 < (f.hw + PAVEMENT_MARGIN) ** 2) {
-						tally.pavement++;
-						return false;
-					}
-					if ((f.route || f.eligible && f.K > 0 && f.index < e.index) && d2 < (f.hw + WIDTH - BAND_MARGIN) ** 2 && !sharesBend(e, f)) {
-						tally.band++;
-						return false;
-					}
-				}
-				const g = rc.slot.get(key);
-				if (g !== void 0) for (let t = rc.start[g], end = rc.start[g + 1]; t < end; t++) {
-					const i = rc.items[t];
-					if (ringSeen[i] === mark) continue;
-					ringSeen[i] = mark;
-					if (R.box[i * 4] > x1 || R.box[i * 4 + 2] < x0 || R.box[i * 4 + 1] > z1 || R.box[i * 4 + 3] < z0) continue;
-					if (quadFlat(quad, R.x, R.z, R.off[i], R.len[i])) {
-						tally.junction++;
-						return false;
-					}
-				}
-			}
-			const [ax, az, bx, bz, cx1, cz1, dx1, dz1] = quad, ka = Math.min(1, WALL_ROOM_M / (Math.hypot(dx1 - ax, dz1 - az) || 1)), kb = Math.min(1, WALL_ROOM_M / (Math.hypot(cx1 - bx, cz1 - bz) || 1));
-			const front = [
-				ax,
-				az,
-				bx,
-				bz,
-				bx + (cx1 - bx) * kb,
-				bz + (cz1 - bz) * kb,
-				ax + (dx1 - ax) * ka,
-				az + (dz1 - az) * ka
-			];
-			for (let cx = Math.floor(x0 / BUILDING_CELL); cx <= Math.floor(x1 / BUILDING_CELL); cx++) for (let cz = Math.floor(z0 / BUILDING_CELL); cz <= Math.floor(z1 / BUILDING_CELL); cz++) {
-				const k = cellKey$4(cx, cz), list = world.cells.get(k), bb = world.cellBoxes.get(k);
-				if (!list) continue;
-				for (let i = 0; i < list.length; i++) {
-					if (bb[i * 4] > x1 || bb[i * 4 + 2] < x0 || bb[i * 4 + 1] > z1 || bb[i * 4 + 3] < z0) continue;
-					if (blocksBand(list[i], base, base + BODY_M) && quadPolygon(front, list[i].footprint)) {
-						tally.building++;
-						return false;
-					}
-				}
-			}
-			return true;
-		}
-		/** Generate one chunk's strips. Pure: the same chunk always gives the same strips. */
-		function generate(cx, cz) {
-			const start = performance.now(), x0 = cx * 64, z0 = cz * 64, x1 = x0 + 64, z1 = z0 + 64;
-			const spans = /* @__PURE__ */ new Map();
-			const { slot, start: first, items } = P.cells;
-			for (let px = Math.floor(x0 / PIECE_CELL); px < Math.ceil(x1 / PIECE_CELL); px++) for (let pz = Math.floor(z0 / PIECE_CELL); pz < Math.ceil(z1 / PIECE_CELL); pz++) {
-				const j = slot.get(gridKey(px, pz));
-				if (j !== void 0) for (let t = first[j], end = first[j + 1]; t < end; t++) {
-					const i = items[t], e = index.edges[P.e[i]];
-					if (!e.eligible || !e.K) continue;
-					const span = spans.get(e);
-					if (span) {
-						span[0] = Math.min(span[0], P.s0[i] - STEP);
-						span[1] = Math.max(span[1], P.s1[i] + STEP);
-					} else spans.set(e, [P.s0[i] - STEP, P.s1[i] + STEP]);
-				}
-			}
-			const tally = {
-				candidates: 0,
-				degenerate: 0,
-				water: 0,
-				pavement: 0,
-				band: 0,
-				junction: 0,
-				building: 0,
-				driveway: 0
-			};
-			const segments = [];
-			for (const e of [...spans.keys()].sort((p, q) => p.index - q.index)) {
-				const path = pathOf(e), [lo, hi] = spans.get(e), k0 = Math.max(0, Math.ceil((lo - e.t0) / STEP)), k1 = Math.min(e.K - 1, Math.floor((hi - e.t0) / STEP)), last = path.len - e.t1;
-				for (const side of [-1, 1]) for (let k = k0; k <= k1; k++) {
-					const s = e.t0 + k * STEP;
-					if (s >= last) break;
-					tally.candidates++;
-					const a = curbSample(path, s, side, e.hw, height, e.name), b = curbSample(path, Math.min(e.t0 + (k + 1) * STEP, last), side, e.hw, height, e.name);
-					const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
-					if (mx < x0 || mx >= x1 || mz < z0 || mz >= z1) continue;
-					const seg = curbSegment(a, b);
-					if (!seg) {
-						tally.degenerate++;
-						continue;
-					}
-					const quad = [
-						a.x,
-						a.z,
-						b.x,
-						b.z,
-						b.x + b.nx * seg.width,
-						b.z + b.nz * seg.width,
-						a.x + a.nx * seg.width,
-						a.z + a.nz * seg.width
-					];
-					if (!keep(e, quad, [
-						Math.min(quad[0], quad[2], quad[4], quad[6]),
-						Math.min(quad[1], quad[3], quad[5], quad[7]),
-						Math.max(quad[0], quad[2], quad[4], quad[6]),
-						Math.max(quad[1], quad[3], quad[5], quad[7])
-					], Math.min(a.y, b.y, a.outerY, b.outerY) - .225, tally)) continue;
-					seg.seam = k % 6 === 0;
-					seg.edge = e.id;
-					seg.side = side;
-					seg.k = k;
-					seg.chunk = chunkKey(cx, cz);
-					segments.push(seg);
-				}
-			}
-			const ms = performance.now() - start;
-			return {
-				key: chunkKey(cx, cz),
-				cx,
-				cz,
-				x0,
-				z0,
-				size: 64,
-				segments,
-				tally,
-				ms,
-				edges: [...new Set(segments.map((s) => s.edge))],
-				geometry() {
-					return curbGeometry(this.segments);
-				}
-			};
-		}
-		/** Chunks made ahead of their turn (plannedAround); one of these goes live without being made again. */
-		const plannedChunks = /* @__PURE__ */ new Map();
-		function activate(rec) {
-			for (const seg of rec.chunk.segments) {
-				const { a, b } = seg, r = seg.width + .3, box = [
-					Math.min(a.x, b.x) - r,
-					Math.min(a.z, b.z) - r,
-					Math.max(a.x, b.x) + r,
-					Math.max(a.z, b.z) + r
-				];
-				for (let x = Math.floor(box[0] / 16); x <= Math.floor(box[2] / 16); x++) for (let z = Math.floor(box[1] / 16); z <= Math.floor(box[3] / 16); z++) rec.cells.add(x + "," + z);
-				insertCurbCell(cells, box, seg);
-			}
-			rec.active = true;
-			liveSegments += rec.chunk.segments.length;
-		}
-		function load(cx, cz) {
-			const planned = chunkKey(cx, cz), chunk = plannedChunks.get(planned) ?? generate(cx, cz), rec = {
-				chunk,
-				handle: null,
-				active: false,
-				cells: /* @__PURE__ */ new Set()
-			};
-			plannedChunks.delete(planned);
-			counters.generated++;
-			counters.candidates += chunk.tally.candidates;
-			counters.peakChunkMs = Math.max(counters.peakChunkMs, chunk.ms);
-			live.set(chunk.key, rec);
-			if (chunk.segments.length) {
-				if (opts.onAdd) {
-					rec.handle = opts.onAdd(chunk) ?? null;
-					if (rec.handle) activate(rec);
-					else counters.hiddenChunks++;
-				} else activate(rec);
-			} else rec.active = true;
-			counters.peakLiveChunks = Math.max(counters.peakLiveChunks, live.size);
-			counters.peakLiveSegments = Math.max(counters.peakLiveSegments, liveSegments);
-			return rec;
-		}
-		function evict(key) {
-			const rec = live.get(key);
-			if (!rec) return;
-			if (rec.active && rec.chunk.segments.length) {
-				const mine = new Set(rec.chunk.segments);
-				for (const k of rec.cells) {
-					const bin = cells.get(k);
-					if (!bin) continue;
-					const rest = bin.filter((s) => !mine.has(s));
-					if (rest.length) cells.set(k, rest);
-					else cells.delete(k);
-				}
-				liveSegments -= rec.chunk.segments.length;
-			}
-			rec.active = false;
-			live.delete(key);
-			counters.evicted++;
-			if (rec.handle || !opts.onAdd && rec.chunk.segments.length) opts.onRemove?.(rec.chunk, rec.handle);
-		}
-		function heading(car) {
-			const sin = Math.sin(car.heading ?? 0), cos = Math.cos(car.heading ?? 0);
-			const sp = car.speed ?? 0, lat = car.lateral ?? 0, vx = sin * sp + cos * lat, vz = -cos * sp + sin * lat, v = Math.hypot(vx, vz);
-			return v > 2 ? [vx / v, vz / v] : [sin, -cos];
-		}
-		function place(car, cx, cz, dir) {
-			const x0 = cx * 64, z0 = cz * 64, d = boxDistance(car.x, car.z, x0, z0, x0 + 64, z0 + 64);
-			const ox = x0 + 32 - car.x, oz = z0 + 32 - car.z, l = Math.hypot(ox, oz) || 1, f = (ox * dir[0] + oz * dir[1]) / l;
-			return {
-				cx,
-				cz,
-				key: chunkKey(cx, cz),
-				d,
-				f,
-				p: d - AHEAD_WEIGHT * f
-			};
-		}
-		const order = (a, b) => a.p - b.p || a.cz - b.cz || a.cx - b.cx;
-		function around(car, r, dir) {
-			const out = [];
-			for (let cx = Math.floor((car.x - r) / 64); cx <= Math.floor((car.x + r) / 64); cx++) for (let cz = Math.floor((car.z - r) / 64); cz <= Math.floor((car.z + r) / 64); cz++) {
-				const c = place(car, cx, cz, dir);
-				if (c.d <= r) out.push(c);
-			}
-			return out.sort(order);
-		}
-		/**
-		* Stream around the cab ({x, z, heading, speed, lateral}). Call once per sim
-		* step before stepCurb. Unloads first, then loads every guard chunk (no budget),
-		* then prefetches ahead within the budget and caps. Returns {added, removed}.
-		*/
-		function update(car, { prefetch = true } = {}) {
-			if (disposed) throw Error("neighborhood curbs were disposed");
-			const begin = performance.now(), dir = heading(car), added = [], removed = [];
-			counters.updates++;
-			for (const key of [...live.keys()].sort()) {
-				const rec = live.get(key), c = place(car, rec.chunk.cx, rec.chunk.cz, dir);
-				if (c.d > opts.unloadM || c.f < BEHIND && c.d > opts.behindUnloadM) {
-					removed.push(rec.chunk);
-					evict(key);
-				}
-			}
-			for (const c of around(car, opts.guardM, dir)) if (!live.has(c.key)) {
-				added.push(load(c.cx, c.cz).chunk);
-				counters.guardLoads++;
-			}
-			let chunks = 0, work = 0;
-			if (prefetch) {
-				const here = chunkKey(Math.floor(car.x / 64), Math.floor(car.z / 64));
-				if (saturated !== here) saturated = false;
-				const guard = new Set(around(car, opts.guardM, dir).map((c) => c.key));
-				for (const c of around(car, opts.loadM, dir)) {
-					if (live.has(c.key) || c.f < BEHIND && c.d > opts.behindLoadM) continue;
-					if (chunks >= opts.maxChunksPerUpdate || chunks > 0 && work >= opts.maxCandidatesPerUpdate) break;
-					if (opts.maxUpdateMs != null && chunks > 0 && performance.now() - begin >= opts.maxUpdateMs) break;
-					if (saturated) {
-						counters.deferredByCap++;
-						break;
-					}
-					if (live.size >= opts.maxLiveChunks && !evictWorse(car, dir, c, guard, removed)) {
-						counters.deferredByCap++;
-						break;
-					}
-					const rec = load(c.cx, c.cz);
-					chunks++;
-					work += rec.chunk.tally.candidates;
-					added.push(rec.chunk);
-					while (liveSegments > opts.maxLiveSegments && evictWorse(car, dir, null, guard, removed));
-					if (!live.has(c.key)) {
-						saturated = here;
-						counters.deferredByCap++;
-						break;
-					}
-				}
-			}
-			counters.peakCandidatesInUpdate = Math.max(counters.peakCandidatesInUpdate, work);
-			counters.lastUpdateMs = performance.now() - begin;
-			counters.peakUpdateMs = Math.max(counters.peakUpdateMs, counters.lastUpdateMs);
-			return {
-				added,
-				removed
-			};
-		}
-		/** Evict the lowest-priority live chunk outside the guard, if it ranks below `than` (or any, when null). */
-		function evictWorse(car, dir, than, guard, removed) {
-			let worst = null;
-			for (const rec of live.values()) {
-				if (guard.has(rec.chunk.key)) continue;
-				const c = place(car, rec.chunk.cx, rec.chunk.cz, dir);
-				if (!worst || order(c, worst) > 0) worst = c;
-			}
-			if (!worst || than && order(worst, than) <= 0) return false;
-			removed.push(live.get(worst.key).chunk);
-			evict(worst.key);
-			return true;
-		}
-		/** Load the guard and the whole prefetch disk at once (boot, recovery). Caps still apply. */
-		function prime(car) {
-			const out = {
-				added: [],
-				removed: []
-			};
-			for (let n = 0; n < 4096; n++) {
-				const before = live.size, { added, removed } = update(car, { prefetch: true });
-				out.added.push(...added);
-				out.removed.push(...removed);
-				if (live.size === before && !added.length) break;
-			}
-			return out;
-		}
-		/** Drop every chunk (onRemove each), then prime at the new cab. The same calls rebuild the same chunks. */
-		function reset(car) {
-			const removed = [];
-			for (const key of [...live.keys()].sort()) {
-				removed.push(live.get(key).chunk);
-				evict(key);
-			}
-			saturated = false;
-			const primed = car ? prime(car) : {
-				added: [],
-				removed: []
-			};
-			return {
-				added: primed.added,
-				removed: [...removed, ...primed.removed]
-			};
-		}
-		function dispose() {
-			reset(null);
-			disposed = true;
-			plannedChunks.clear();
-			paths.clear();
-			index.edges.length = 0;
-		}
-		const contact = (x, z) => binHeight(cells.get(curbCellKey(x, z)), x, z);
-		/** True when every chunk whose strips could reach (x, z) is generated and, if it has strips, shown. */
-		function ready(x, z) {
-			for (let cx = Math.floor((x - CURB_REACH_M) / 64); cx <= Math.floor((x + CURB_REACH_M) / 64); cx++) for (let cz = Math.floor((z - CURB_REACH_M) / 64); cz <= Math.floor((z + CURB_REACH_M) / 64); cz++) {
-				if (boxDistance(x, z, cx * 64, cz * 64, (cx + 1) * 64, (cz + 1) * 64) > CURB_REACH_M) continue;
-				const rec = live.get(chunkKey(cx, cz));
-				if (!rec || !rec.active) return false;
-			}
-			return true;
-		}
-		function plannedAround(x, z, read) {
-			for (let cx = Math.floor((x - CURB_REACH_M) / 64); cx <= Math.floor((x + CURB_REACH_M) / 64); cx++) for (let cz = Math.floor((z - CURB_REACH_M) / 64); cz <= Math.floor((z + CURB_REACH_M) / 64); cz++) {
-				const id = chunkKey(cx, cz);
-				let chunk = live.get(id)?.chunk ?? plannedChunks.get(id);
-				if (!chunk) {
-					chunk = generate(cx, cz);
-					if (plannedChunks.size >= 24) plannedChunks.delete(plannedChunks.keys().next().value);
-					plannedChunks.set(id, chunk);
-				}
-				read(chunk);
-			}
-		}
-		function plannedContact(x, z) {
-			if (ready(x, z)) return contact(x, z);
-			let height = 0;
-			plannedAround(x, z, (chunk) => {
-				height = Math.max(height, binHeight(chunk.segments, x, z));
-			});
-			return height;
-		}
-		/** The top of the drawn sidewalk (its end ramps too) at a place whose chunk need not be live, or null: where a street tree or a sign stands. */
-		function plannedStoneTop(x, z) {
-			let top = null;
-			plannedAround(x, z, (chunk) => {
-				const y = stoneTopIn(chunk.drawn ??= withEndRamps(chunk.segments), x, z);
-				if (y !== null && (top === null || y > top)) top = y;
-			});
-			return top;
-		}
-		return {
-			update,
-			prime,
-			reset,
-			dispose,
-			contact,
-			ready,
-			plannedContact,
-			plannedStoneTop,
-			refreshMarkings,
-			stoneTop: (x, z) => stoneTopIn(cells.get(curbCellKey(x, z)), x, z),
-			/** Route curbs and side-street curbs as one contact: (x, z) => the higher strip. */
-			contactWith: (routeContact) => (x, z) => Math.max(routeContact(x, z), contact(x, z)),
-			chunkAt: (x, z) => live.get(chunkKey(Math.floor(x / 64), Math.floor(z / 64)))?.chunk ?? null,
-			liveChunks: () => [...live.values()].map((r) => r.chunk),
-			isShown: (key) => !!live.get(key)?.active,
-			/** Generate a chunk without making it live (tests and audits). */
-			inspectChunk: (cx, cz) => generate(cx, cz),
-			stats: () => ({
-				...counters,
-				liveChunks: live.size,
-				liveSegments,
-				liveBytes: liveSegments * BYTES_PER_SEGMENT,
-				saturated,
-				indexMs
-			}),
-			/** What the index found in the source data: exclusion counts and exceptions. */
-			report: () => ({
-				edges: index.edges.length,
-				eligible: index.eligible.length,
-				withStrips: index.eligible.filter((e) => e.K).length,
-				possibleSegments: index.segmentsPossible,
-				excluded: { ...index.reasons },
-				exceptions: { ...index.exceptions },
-				indexMs
-			}),
-			edge: (id) => {
-				const e = index.edges.find((r) => r.id === id);
-				return e && {
-					id: e.id,
-					name: e.name,
-					kind: e.kind,
-					eligible: e.eligible,
-					reason: e.reason,
-					t0: e.t0,
-					t1: e.t1,
-					K: e.K,
-					length: e.len,
-					start: e.start,
-					end: e.end
-				};
-			}
-		};
-	}
-	/** Heap per live strip (record, contact bins, chunk share), measured in Node 26 on 2026-11-26; the mesh's GPU copy is extra (324 bytes). */
-	var BYTES_PER_SEGMENT = 1050;
-	//#endregion
-	//#region waterfront/presidio/old-mason-parking.mjs
-	var outline$1 = [
-		[
-			-1793,
-			-5519,
-			-5414.8
-		],
-		[
-			-1779,
-			-5520.7,
-			-5414.6
-		],
-		[
-			-1758,
-			-5522.3,
-			-5414.6
-		],
-		[
-			-1737.5,
-			-5523.7,
-			-5414.9
-		],
-		[
-			-1723,
-			-5523.6,
-			-5417.1
-		],
-		[
-			-1710.6,
-			-5523.6,
-			-5420.6
-		],
-		[
-			-1705,
-			-5523.5,
-			-5430
-		],
-		[
-			-1702.1,
-			-5523.5,
-			-5464.5
-		]
-	];
-	var LOT_NORTH_V = outline$1[0][0];
-	var westDrive = Object.freeze({
-		u: -5516,
-		half: 3.5,
-		kerbV: -1799.6
-	});
-	var rows = [
-		[
-			-1788.6,
-			5.25,
-			0,
-			[[-5508, -5481], [-5451, -5428]]
-		],
-		[
-			-1774,
-			-5.25,
-			0,
-			[[-5504, -5486], [-5480, -5432]]
-		],
-		[
-			-1773.9,
-			5.25,
-			0,
-			[[-5504, -5486], [-5480, -5432]]
-		],
-		[
-			-1757.8,
-			-5.25,
-			0,
-			[[-5506, -5446], [-5438, -5430]]
-		],
-		[
-			-1757.7,
-			5.25,
-			0,
-			[[-5506, -5446], [-5438, -5430]]
-		],
-		[
-			-1740.1,
-			-5.2,
-			0,
-			[
-				[-5508, -5476],
-				[-5463, -5448],
-				[-5435, -5428]
-			]
-		],
-		[
-			-1737.6,
-			5.2,
-			0,
-			[
-				[-5508, -5476],
-				[-5463, -5448],
-				[-5435, -5428]
-			]
-		],
-		[
-			-1720.8,
-			-4.7,
-			1.9,
-			[[-5507, -5445]]
-		],
-		[
-			-1720.7,
-			4.7,
-			-1.9,
-			[[-5507, -5445]]
-		],
-		[
-			-1706,
-			-5.1,
-			0,
-			[[-5510, -5465]]
-		]
-	];
-	var islands = [
-		[
-			-5509,
-			-5505,
-			-1777.6,
-			-1771.4
-		],
-		[
-			-5486,
-			-5481,
-			-1777,
-			-1771.2
-		],
-		[
-			-5510.8,
-			-5506.5,
-			-1761.9,
-			-1753.6
-		],
-		[
-			-5445.8,
-			-5441,
-			-1761.7,
-			-1754.5
-		],
-		[
-			-5474.8,
-			-5464.1,
-			-1744,
-			-1738.4
-		],
-		[
-			-5442,
-			-5436,
-			-1742.6,
-			-1737.1
-		],
-		[
-			-5511.6,
-			-5507.4,
-			-1723.9,
-			-1717.1
-		]
-	];
-	function oldMasonParking(fromUV) {
-		const boundary = outline$1.map(([v, west]) => fromUV(west, v)).concat(outline$1.map(([v, , east]) => fromUV(east, v)).reverse());
-		const stripes = [], stalls = [];
-		for (const [row, [head, depth, lean, runs]] of rows.entries()) {
-			const pitch = lean ? 3.15 : 2.72;
-			const [dx, dz] = fromUV(-lean, -depth);
-			const heading = Math.atan2(dx, -dz);
-			for (const [start, end] of runs) {
-				const count = Math.floor((end - start) / pitch);
-				for (let i = 0; i <= count; i++) {
-					const u = start + i * pitch, v = head + depth / 2;
-					stripes.push([fromUV(u, head), fromUV(u + lean, head + depth)]);
-					if (i === count) break;
-					const center = u + (pitch + lean) / 2, [x, z] = fromUV(center, v);
-					stalls.push({
-						id: "mason-" + row + "-" + start + "-" + i,
-						row,
-						u: center,
-						v,
-						x,
-						z,
-						heading
-					});
-				}
-			}
-		}
-		return {
-			boundary,
-			stripes,
-			stalls,
-			planters: islands.map(([lo, hi, front, rear]) => [
-				fromUV(lo + .8, front),
-				fromUV(hi - .8, front),
-				fromUV(hi, front + .8),
-				fromUV(hi, rear - .8),
-				fromUV(hi - .8, rear),
-				fromUV(lo + .8, rear),
-				fromUV(lo, rear - .8),
-				fromUV(lo, front + .8)
-			])
-		};
-	}
-	//#endregion
-	//#region waterfront/presidio-frontages/site.mjs
-	var T = Math.atan2(-1038.01 + 1028.25, -4840.27 + 4900.76);
-	var C$4 = Math.cos(T);
-	var S$2 = Math.sin(T);
-	Object.freeze({
-		radians: T,
-		cos: C$4,
-		sin: S$2
-	});
-	/** Project frame (x, z) to the aligned frame [u, v]. */
-	var toUV = (x, z) => [x * C$4 + z * S$2, -x * S$2 + z * C$4];
-	/** Aligned frame (u, v) to the project frame [x, z]. */
-	var fromUV = (u, v) => [u * C$4 - v * S$2, u * S$2 + v * C$4];
-	/** Compass bearing (radians clockwise from north) of the aligned +u and +v directions. */
-	var BEARING = Object.freeze({
-		east: Math.atan2(C$4, -S$2),
-		south: Math.atan2(-S$2, -C$4)
-	});
-	var r2 = (v) => Math.round(v * 100) / 100;
-	/** The four corners of an aligned rectangle, project frame, clockwise on the map. */
-	var rectRing = ([u0, u1], [v0, v1]) => [
-		fromUV(u0, v0),
-		fromUV(u1, v0),
-		fromUV(u1, v1),
-		fromUV(u0, v1)
-	].map(([x, z]) => [r2(x), r2(z)]);
-	Object.freeze({
-		footprints: "DataSF Building Footprints (ynuv-fyni), records 201006.0000173 and 201006.0000910, as in public/tiles/sf/world.colliders.bin",
-		complex: "Presidio Trust, \"New Seven-Building Campus Leasing Opportunity at Presidio\", 2021-04-15 (1180 Old Mason St, seven wood-frame warehouses, 1917)",
-		store: "https://presidio.gov/explore/attractions/pet-food-express (1188 Old Mason St); storefronts.json sf-8c2d1100ba94 (NAICS 459910, pet supplies) on 201006.0000173",
-		lot: "https://presidio.gov/explore/itineraries/a-day-at-crissy-field-east-beach; NPS Public POIs and Roads (mapservices.nps.gov NationalDatasets); USDA NAIP via USGS USGSNAIPImagery",
-		trails: "NPS Public Trails (mapservices.nps.gov NationalDatasets/NPS_Public_Trails): Bay Trail 18640 and 20935, East Crissy Trail 16141",
-		licence: "NPS, USGS and USDA data: US federal works, public domain. DataSF: PDDL. Presidio Trust pages: facts only; no text, image or mark is copied.",
-		fetched: "2026-11-26"
-	});
-	Object.freeze(["sf-8c2d1100ba94"]);
-	/** DataSF records whose baked city mesh the frontages replace (hide them; keep their colliders). */
-	var REPLACED_BUILDINGS = Object.freeze([
-		"201006.0000173",
-		"201006.0000910",
-		"201006.0006616"
-	]);
-	/**
-	* The seven warehouses and their links, aligned rectangles [u0, u1] x [v0, v1] read from the
-	* footprint vertices (v -1795.5 is the shared north wall line, v -1774.6 the internal seam,
-	* v -1754.5 the south wall line). ridge/eave: absolute heights; topY of the footprint record
-	* is the ridge. Gable roofs run along u.
-	*/
-	var WAREHOUSES = Object.freeze([
-		{
-			id: "block1-north",
-			number: "1185",
-			record: "201006.0000910",
-			u: [-4880.5, -4818.9],
-			v: [-1795.3, -1774.4],
-			roof: "slate",
-			ridge: 10.42
-		},
-		{
-			id: "block1-south",
-			number: "1184",
-			record: "201006.0000910",
-			u: [-4880.5, -4818.9],
-			v: [-1774, -1754.3],
-			roof: "red",
-			ridge: 10.42
-		},
-		{
-			id: "block2-north",
-			number: "1186",
-			record: "201006.0000173",
-			u: [-4811.7, -4750.3],
-			v: [-1795.2, -1774.6],
-			roof: "slate",
-			ridge: 11.23
-		},
-		{
-			id: "block2-south",
-			number: "1183",
-			record: "201006.0000173",
-			u: [-4811.7, -4750.3],
-			v: [-1774.6, -1754.4],
-			roof: "slate",
-			ridge: 11.23
-		},
-		{
-			id: "block3-north",
-			number: "1187",
-			record: "201006.0000173",
-			u: [-4743.2, -4681.7],
-			v: [-1795.4, -1774.6],
-			roof: "slate",
-			ridge: 11.23
-		},
-		{
-			id: "block3-south",
-			number: "1182",
-			record: "201006.0000173",
-			u: [-4743, -4681.5],
-			v: [-1774.6, -1754.8],
-			roof: "slate",
-			ridge: 11.23
-		},
-		{
-			id: "block4-1188",
-			record: "201006.0000173",
-			u: [-4674.4, -4613],
-			v: [-1795.8, -1774.6],
-			roof: "slate",
-			ridge: 11.23,
-			number: "1188",
-			chamfer: [-4616.7, -1777.6]
-		}
-	]).map((w) => Object.freeze({
-		...w,
-		eave: w.ridge - (w.number === "1184" ? 3.7 : 2.9)
-	}));
-	var CRISSY_CAMPUS = Object.freeze([
-		{
-			id: "historic-center",
-			u: [-5239.09, -5206.97],
-			v: [-1793.5, -1778.25],
-			eave: 7.55,
-			ridge: 10.35,
-			across: false
-		},
-		{
-			id: "field-station",
-			u: [-5258.15, -5244.05],
-			v: [-1779.45, -1752.4],
-			eave: 4.05,
-			ridge: 6.8,
-			across: true
-		},
-		{
-			id: "learning-labs",
-			u: [-5217.3, -5205.35],
-			v: [-1772.55, -1752.6],
-			eave: 4.05,
-			ridge: 6.45,
-			across: true
-		}
-	]);
-	/** Low flat-roofed links on the same footprint records. */
-	var LINKS = Object.freeze([
-		{
-			id: "store-entry",
-			record: "201006.0000173",
-			u: [-4681.7, -4674.4],
-			v: [-1788.5, -1774.7],
-			top: 4.3,
-			glazed: true
-		},
-		{
-			id: "block2-3-link",
-			record: "201006.0000173",
-			u: [-4750.3, -4743.2],
-			v: [-1765.9, -1762.4],
-			top: 3.4
-		},
-		{
-			id: "1188-annex",
-			record: "201006.0000173",
-			u: [-4652.8, -4645.4],
-			v: [-1774.6, -1768.6],
-			top: 3.6
-		}
-	]);
-	/** The store: a fictional name on the real storefront at 1188 (no real name or mark is used). */
-	var STORE = Object.freeze({
-		name: "FAST PET",
-		tagline: "FEED  ·  SUPPLIES  ·  SELF-SERVE DOG WASH",
-		number: "1188",
-		building: "block4-1188",
-		listing: Object.freeze({
-			lat: 37.8046833,
-			lon: -122.449275
-		}),
-		deck: Object.freeze({
-			u: [-4681.7, -4674.4],
-			v: [-1795.4, -1788.5],
-			top: .45
-		}),
-		sign: Object.freeze({
-			u: [-4672.2, -4651.2],
-			y: [3.05, 4.95]
-		}),
-		gableSign: Object.freeze({
-			v: [-1795, -1789.2],
-			y: [4.05, 5.15]
-		})
-	});
-	/** Paved lot areas (aligned rectangles): the beach strip and the two blocks south of it. */
-	var LOT = Object.freeze({
-		strip: Object.freeze({
-			u: [-4930, -4618],
-			v: [-1962, -1943.5]
-		}),
-		central: Object.freeze({
-			u: [-4818.5, -4750],
-			v: [-1943.5, -1907]
-		}),
-		west: Object.freeze({
-			u: [-4925, -4884],
-			v: [-1943.5, -1904.5]
-		}),
-		island: Object.freeze({
-			u: [-4917.5, -4901],
-			v: [-1928, -1907]
-		}),
-		rows: Object.freeze({
-			north: [-1962, -1956.5],
-			south: [-1949, -1943.5]
-		}),
-		aisle: Object.freeze([-1956.5, -1949]),
-		pitch: 2.75,
-		openings: Object.freeze([
-			[-4930.5, -4919],
-			[-4820, -4810.5],
-			[-4752, -4740.5],
-			[-4684, -4672.5]
-		]),
-		beachCurb: Object.freeze([
-			-1962,
-			.3,
-			.15
-		])
-	});
-	/**
-	* The two drives from Mason St to the lot: the DataSF edge that joins Mason St, its Mason St
-	* node and the NAIP centreline of the real drive (u). Both are already drawn as road ribbons
-	* by the shipped tiles; the route curb leaves a gap at each.
-	*/
-	var DRIVES = Object.freeze([Object.freeze({
-		id: "east",
-		edge: "c19784001",
-		node: "n51533000",
-		naipU: -4746,
-		nps: 25957
-	}), Object.freeze({
-		id: "west",
-		edge: "c19783001",
-		node: "n51534000",
-		naipU: -4815.5,
-		nps: 26630
-	})]);
-	/**
-	* The end of the drive at Crissy Field (route end, DataSF node n51523000, where Old Mason St
-	* becomes Mason St). makeCurbs ends the route's curbs 8 m before the node and the side-street
-	* strip of Mason St starts 4.5 m past it, so both sides show a 12.5 m gap with no street there.
-	* NAIP shows: the north side is continuous walk (its crosswalk lands 10 to 13 m east of the
-	* node, on existing curb); the south side has one real drive, into the lot that NPS Public POIs
-	* 22682 marks "Parking". The drive (aligned u, half width, length) is read from the 0.12 m NAIP
-	* crop in the QA folder.
-	*/
-	var ROUTE_END = Object.freeze({
-		node: "n51523000",
-		edges: Object.freeze(["c19583000", "c15113000"]),
-		drive: Object.freeze({
-			u: -5419.8,
-			half: 3.6,
-			length: 22
-		}),
-		fillWest: -5,
-		lotPoint: Object.freeze([-122.45804287927272, 37.8034151277233])
-	});
-	/** DataSF edges inside the lot and its drives: no raised sidewalks there (curbRoads). */
-	var LOT_EDGES = Object.freeze([
-		"c15114000",
-		"c15115000",
-		"c15116000",
-		"c15117000",
-		"c15118000",
-		"c15119000",
-		"c15120000",
-		"c15121000",
-		"c15123000",
-		"c15124000",
-		"c15125000",
-		"c15126000",
-		"c19783001",
-		"c19783002",
-		"c19784001",
-		"c19784002"
-	]);
-	Object.freeze([
-		"n54194000",
-		"n54195000",
-		"n54196000",
-		"n54197000",
-		"n54198000",
-		"n54199000",
-		"n54201000",
-		"n54202000",
-		"n54203000",
-		"n54204000",
-		"n54205000"
-	]);
-	/** NPS Public Trails vertices, lon/lat exactly as the service returns them. */
-	var NPS_BAY_TRAIL = Object.freeze([
-		[-122.45256421458144, 37.804503962213516],
-		[-122.4497252532008, 37.80487557345171],
-		[-122.44915417312586, 37.804964499500784],
-		[-122.44871312107168, 37.80506460654131],
-		[-122.44869941406999, 37.80506771854258],
-		[-122.44848463404355, 37.80511642656224]
-	]);
-	var NPS_EAST_CRISSY = Object.freeze([
-		[-122.44869941406999, 37.80506771854258],
-		[-122.45037996143164, 37.80602084849786],
-		[-122.45043075044268, 37.80605052949659],
-		[-122.45046006846385, 37.806194946506295]
-	]);
-	Object.freeze([-122.45072647848204, 37.80600920847158]);
-	var local$1 = ([lon, lat]) => [r2((lon + 122.3937) * 88075.7734), r2(-(lat - 37.7955) * 110992.5853)];
-	/** East Crissy Trail (NPS 16141), project frame, gate end first. */
-	var EAST_CRISSY_TRAIL = Object.freeze(NPS_EAST_CRISSY.map(local$1));
-	var NPS_TRAIL_LINES = Object.freeze({
-		bayTrail: NPS_BAY_TRAIL.map(local$1),
-		eastCrissy: EAST_CRISSY_TRAIL
-	});
-	/** The Bay Trail band behind the Mason St north curb strip: offsets from the street centre (m). */
-	var BAY_TRAIL = Object.freeze({
-		inner: 8.05,
-		outer: 11.55,
-		edges: Object.freeze([
-			"c19524000",
-			"c19523000",
-			"c19522000",
-			"c19521000",
-			"c19520000"
-		]),
-		westU: -4959,
-		eastU: -4593.6
-	});
-	/** The welcome sign on the north verge just past Lyon St and Yacht Rd, facing westbound traffic. */
-	var WELCOME = Object.freeze({
-		u: -4604,
-		v: -1829,
-		length: 4.8,
-		depth: .7,
-		face: Math.PI / 7
-	});
-	function ringArea$1(ring) {
-		let a = 0;
-		for (let i = 0; i < ring.length; i++) {
-			const [x1, z1] = ring[i], [x2, z2] = ring[(i + 1) % ring.length];
-			a += x1 * z2 - x2 * z1;
-		}
-		return a / 2;
-	}
-	/** A polyline offset to one side by d (positive: left of travel in the x-z plane). */
-	function offsetLine$1(points, d) {
-		return points.map((p, i) => {
-			const a = points[Math.max(0, i - 1)], b = points[Math.min(points.length - 1, i + 1)];
-			const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
-			return [p[0] + dz / l * d, p[1] - dx / l * d];
-		});
-	}
-	/** Points every `step` metres along a polyline (ends included). */
-	function resample$2(points, step) {
-		const out = [points[0]];
-		let carry = 0;
-		for (let i = 1; i < points.length; i++) {
-			const [ax, az] = points[i - 1], [bx, bz] = points[i], l = Math.hypot(bx - ax, bz - az);
-			let t = step - carry;
-			while (t < l) {
-				out.push([ax + (bx - ax) * t / l, az + (bz - az) * t / l]);
-				t += step;
-			}
-			carry = l - (t - step);
-		}
-		const last = points.at(-1);
-		if (Math.hypot(out.at(-1)[0] - last[0], out.at(-1)[1] - last[1]) > .2) out.push(last);
-		return out;
-	}
-	/** A band polygon between two offsets of a centre line, as one ring. */
-	function band(centre, inner, outer) {
-		return [...offsetLine$1(centre, inner), ...offsetLine$1(centre, outer).reverse()].map(([x, z]) => [r2(x), r2(z)]);
-	}
-	/** The Mason St centre from the Marina Gate west, gate first, from the (corrected) road graph. */
-	function masonCentre(roads) {
-		const byId = new Map(roads.edges.map((e) => [e.id, e]));
-		let at = "n27027000";
-		const pts = [];
-		for (const id of BAY_TRAIL.edges) {
-			const e = byId.get(id);
-			if (!e) throw new Error(`presidio-frontages: ${id} is missing from roads`);
-			const reverse = e.b === at;
-			if (!reverse && e.a !== at) throw new Error(`presidio-frontages: ${id} does not continue from ${at}`);
-			const p = reverse ? e.points.slice().reverse() : e.points;
-			for (const q of pts.length ? p.slice(1) : p) pts.push([q[0], q[1]]);
-			at = reverse ? e.a : e.b;
-		}
-		return pts;
-	}
-	/** The Mason St centre clipped to aligned u in [u0, u1], resampled every `step` m, east to west. */
-	function masonBetween(roads, u0, u1, step = 2) {
-		return resample$2(resample$2(masonCentre(roads), .5).filter(([x, z]) => {
-			const u = toUV(x, z)[0];
-			return u >= u0 && u <= u1;
-		}), step);
-	}
-	/** Every drawn and physical part, in the project frame. Pure; the same call gives the same site. */
-	function presidioSite(roads) {
-		const buildings = WAREHOUSES.map((w) => {
-			let ring = rectRing(w.u, w.v);
-			if (w.chamfer) {
-				const [cu, cv] = w.chamfer;
-				ring = [
-					fromUV(w.u[0], w.v[0]),
-					fromUV(w.u[1], w.v[0]),
-					fromUV(w.u[1], cv),
-					fromUV(cu, w.v[1]),
-					fromUV(w.u[0], w.v[1])
-				].map(([x, z]) => [r2(x), r2(z)]);
-			}
-			return {
-				...w,
-				ring,
-				roofRing: rectRing(w.u, w.v)
-			};
-		});
-		const links = LINKS.map((l) => ({
-			...l,
-			ring: rectRing(l.u, l.v)
-		}));
-		const lot = {
-			strip: rectRing(LOT.strip.u, LOT.strip.v),
-			central: rectRing(LOT.central.u, LOT.central.v),
-			west: rectRing(LOT.west.u, LOT.west.v),
-			island: rectRing(LOT.island.u, LOT.island.v)
-		};
-		const stalls = [];
-		const { pitch } = LOT;
-		for (const [row, [v0, v1]] of Object.entries(LOT.rows)) for (let u = LOT.strip.u[0] + 1; u + pitch <= LOT.strip.u[1] - 1; u += pitch) {
-			const uc = u + pitch / 2;
-			if (row === "south" && LOT.openings.some(([a, b]) => uc + pitch / 2 > a && uc - pitch / 2 < b)) continue;
-			const [x, z] = fromUV(uc, (v0 + v1) / 2);
-			stalls.push({
-				id: `${row}:${stalls.length}`,
-				row,
-				u: r2(uc),
-				x: r2(x),
-				z: r2(z),
-				heading: row === "north" ? BEARING.south + Math.PI : BEARING.south,
-				width: pitch,
-				depth: v1 - v0
-			});
-		}
-		const stripes = [];
-		for (const [row, [v0, v1]] of Object.entries(LOT.rows)) {
-			const us = stalls.filter((s) => s.row === row).flatMap((s) => [r2(s.u - pitch / 2), r2(s.u + pitch / 2)]);
-			for (const u of [...new Set(us)]) stripes.push([fromUV(u, v0), fromUV(u, v1)].map(([x, z]) => [r2(x), r2(z)]));
-		}
-		const curbLines = [];
-		{
-			const [v, width, height] = LOT.beachCurb;
-			curbLines.push({
-				id: "beach-curb",
-				u: LOT.strip.u,
-				v,
-				a: fromUV(LOT.strip.u[0], v),
-				b: fromUV(LOT.strip.u[1], v),
-				width,
-				height
-			});
-		}
-		const centre = masonBetween(roads, BAY_TRAIL.westU, BAY_TRAIL.eastU);
-		const trail = band(centre, -BAY_TRAIL.inner, -BAY_TRAIL.outer);
-		const trailSides = {
-			inner: offsetLine$1(centre, -BAY_TRAIL.inner),
-			outer: offsetLine$1(centre, -BAY_TRAIL.outer)
-		};
-		const trailCentre = offsetLine$1(centre, -(BAY_TRAIL.inner + BAY_TRAIL.outer) / 2).map(([x, z]) => [r2(x), r2(z)]);
-		const gateLink = [trailCentre[0], NPS_TRAIL_LINES.bayTrail.at(-1)];
-		const gateLinkSides = {
-			inner: offsetLine$1(resample$2(gateLink, 2), 1.75),
-			outer: offsetLine$1(resample$2(gateLink, 2), -1.75)
-		};
-		const crissyEnd = EAST_CRISSY_TRAIL.findIndex(([x, z]) => toUV(x, z)[1] < LOT.strip.v[1]);
-		let crissy = EAST_CRISSY_TRAIL.slice(0, crissyEnd < 0 ? void 0 : crissyEnd);
-		if (crissyEnd > 0) {
-			const [ax, az] = EAST_CRISSY_TRAIL[crissyEnd - 1], [bx, bz] = EAST_CRISSY_TRAIL[crissyEnd];
-			const va = toUV(ax, az)[1], vb = toUV(bx, bz)[1], t = (LOT.strip.v[1] + .3 - va) / (vb - va);
-			crissy = [...crissy, [r2(ax + (bx - ax) * t), r2(az + (bz - az) * t)]];
-		}
-		const crissyBand = band(crissy, 1.25, -1.25);
-		const crissySides = {
-			inner: offsetLine$1(resample$2(crissy, 2), 1.25),
-			outer: offsetLine$1(resample$2(crissy, 2), -1.25)
-		};
-		const deck = rectRing(STORE.deck.u, STORE.deck.v);
-		const welcome = (() => {
-			const [x, z] = fromUV(WELCOME.u, WELCOME.v);
-			const heading = BEARING.east + WELCOME.face;
-			return {
-				x: r2(x),
-				z: r2(z),
-				heading,
-				length: WELCOME.length,
-				depth: WELCOME.depth
-			};
-		})();
-		return {
-			terminusLot: oldMasonParking(fromUV),
-			buildings,
-			links,
-			lot,
-			stalls,
-			stripes,
-			curbLines,
-			trail,
-			trailSides,
-			trailCentre,
-			gateLink,
-			gateLinkSides,
-			crissy,
-			crissyBand,
-			crissySides,
-			deck,
-			welcome,
-			drives: DRIVES
-		};
-	}
-	/** The route-end drive surface without the curb data (the kerb is 5.7 m off the node). */
-	function routeEndDriveRing(roads) {
-		const node = (roads.nodes ?? []).find((n) => n.id === ROUTE_END.node);
-		const [, nv] = node ? toUV(node.x, node.z) : [0, -1805.1];
-		const d = ROUTE_END.drive, kerbV = nv + 5.7;
-		return rectRing([d.u - d.half, d.u + d.half], [kerbV - .2, kerbV + d.length]);
-	}
-	var FIELD = Object.freeze({
-		u: [-4930, -4598],
-		v: [-1943.5, -1818.6]
-	});
-	function presidioSurfaces(roads) {
-		const site = presidioSite(roads);
-		const sites = [
-			{
-				id: "presidio-east-beach-lot",
-				areas: [
-					{
-						kind: "meadow",
-						ring: site.lot.island
-					},
-					{
-						kind: "pavement",
-						ring: site.lot.strip
-					},
-					{
-						kind: "pavement",
-						ring: site.lot.central
-					},
-					{
-						kind: "pavement",
-						ring: site.lot.west
-					},
-					{
-						kind: "pavement",
-						ring: site.trail
-					},
-					{
-						kind: "pavement",
-						ring: band(site.gateLink, 1.75, -1.75)
-					},
-					{
-						kind: "pavement",
-						ring: site.crissyBand
-					},
-					{
-						kind: "pavement",
-						ring: site.deck
-					}
-				]
-			},
-			{
-				id: "old-mason-parking",
-				areas: [
-					...site.terminusLot.planters.map((ring) => ({
-						kind: "meadow",
-						ring
-					})),
-					{
-						kind: "pavement",
-						ring: site.terminusLot.boundary
-					},
-					{
-						kind: "pavement",
-						ring: rectRing([westDrive.u - westDrive.half, westDrive.u + westDrive.half], [westDrive.kerbV - .3, LOT_NORTH_V])
-					}
-				]
-			},
-			{
-				id: "presidio-route-end-drive",
-				areas: [{
-					kind: "pavement",
-					ring: routeEndDriveRing(roads)
-				}]
-			},
-			{
-				id: "presidio-east-beach-field",
-				areas: [{
-					kind: "meadow",
-					ring: rectRing(FIELD.u, FIELD.v)
-				}]
-			}
-		];
-		for (const s of sites) {
-			const xs = s.areas.flatMap((a) => a.ring.map((p) => p[0])), zs = s.areas.flatMap((a) => a.ring.map((p) => p[1]));
-			s.bounds = [
-				Math.min(...xs),
-				Math.min(...zs),
-				Math.max(...xs),
-				Math.max(...zs)
-			].map(r2);
-			for (const a of s.areas) if (ringArea$1(a.ring) < 0) a.ring.reverse();
-		}
-		return sites.map(({ id, bounds, areas }) => ({
-			id,
-			bounds,
-			areas
-		}));
-	}
-	var CELL$2 = 8;
-	var cellKey$2 = (x, z) => Math.floor(x / CELL$2) + "," + Math.floor(z / CELL$2);
-	function gridInsert(grid, box, item) {
-		for (let cx = Math.floor(box[0] / CELL$2); cx <= Math.floor(box[2] / CELL$2); cx++) for (let cz = Math.floor(box[1] / CELL$2); cz <= Math.floor(box[3] / CELL$2); cz++) {
-			const k = cx + "," + cz;
-			if (!grid.has(k)) grid.set(k, []);
-			grid.get(k).push(item);
-		}
-	}
-	/**
-	* The real curb cut at each drive. makeCurbs leaves a 16 m gap in the north curb strip of Mason
-	* St at each drive (the DataSF ribbon, its margins and the junction trim). A drive is 7.8 m
-	* wide. This refills the strip from each gap end to `flare` m short of the drive, with curb
-	* segments made by curbs.mjs from the same street, and ramps each new slab end down to the
-	* road over that `flare` (a flared driveway cut; the crosswalk across the mouth is kept).
-	* routeCurbs: the guided route's curbs (makeCurbs output, after any trim).
-	*/
-	function curbCuts(routeCurbs, roads, world, flare = 1.4) {
-		const byId = new Map(roads.edges.map((e) => [e.id, e]));
-		const nodes = new Map((roads.nodes ?? []).map((n) => [n.id, n]));
-		const height = curbGround(world);
-		return DRIVES.map((d) => {
-			const e = byId.get(d.edge);
-			if (!e) throw new Error(`presidio-frontages: drive edge ${d.edge} is missing`);
-			const n = nodes.get(d.node);
-			const node = n ? [n.x, n.z] : e.a === d.node ? e.points[0] : e.points.at(-1);
-			const [nu, nv] = toUV(node[0], node[1]);
-			const half = e.widthM / 2;
-			const ends = [];
-			for (const seg of routeCurbs.segments) for (const p of [seg.a, seg.b]) {
-				if (toUV(p.nx, p.nz)[1] > -.5) continue;
-				const [pu, pv] = toUV(p.x, p.z);
-				if (Math.abs(pv - nv) < 9 && Math.abs(pu - nu) < 16) ends.push({
-					p,
-					du: pu - nu
-				});
-			}
-			const west = ends.filter((q) => q.du < -1).sort((a, b) => b.du - a.du)[0];
-			const east = ends.filter((q) => q.du > 1).sort((a, b) => a.du - b.du)[0];
-			if (!west || !east) return {
-				...d,
-				node: [r2(node[0]), r2(node[1])],
-				gap: null,
-				fill: [],
-				flares: []
-			};
-			const fill = [];
-			const cutAt = half + flare;
-			for (const id of BAY_TRAIL.edges) {
-				const m = byId.get(id);
-				if (!(m.a === d.node || m.b === d.node)) continue;
-				const path = makePath$1(m.points.map((q) => q[0]), m.points.map((q) => q[1]));
-				const probe = (side) => toUV(curbSample(path, path.len / 2, side, m.widthM / 2, height).nx, curbSample(path, path.len / 2, side, m.widthM / 2, height).nz)[1];
-				const side = probe(1) < 0 ? 1 : -1;
-				const uAt = (s) => toUV(...(() => {
-					const q = curbSample(path, s, side, m.widthM / 2, height);
-					return [q.x, q.z];
-				})())[0] - nu;
-				const sAt = (du) => {
-					let lo = 0, hi = path.len;
-					const rising = uAt(hi) > uAt(lo);
-					for (let i = 0; i < 40; i++) {
-						const mid = (lo + hi) / 2;
-						if (uAt(mid) < du === rising) lo = mid;
-						else hi = mid;
-					}
-					return (lo + hi) / 2;
-				};
-				for (const [from, to] of [[west.du, -cutAt], [cutAt, east.du]]) {
-					const lo = Math.max(from, Math.min(uAt(0), uAt(path.len))), hi = Math.min(to, Math.max(uAt(0), uAt(path.len)));
-					if (hi - lo < .3) continue;
-					const s0 = sAt(lo), s1 = sAt(hi), n = Math.max(1, Math.ceil(Math.abs(s1 - s0) / CURB_STEP));
-					for (let k = 0; k < n; k++) {
-						const seg = curbSegment(curbSample(path, s0 + (s1 - s0) * k / n, side, m.widthM / 2, height), curbSample(path, s0 + (s1 - s0) * (k + 1) / n, side, m.widthM / 2, height));
-						if (seg) fill.push(seg);
-					}
-				}
-			}
-			const flares = [];
-			for (const sign of [-1, 1]) {
-				const pts = fill.flatMap((g) => [g.a, g.b]).filter((p) => Math.sign(toUV(p.x, p.z)[0] - nu) === sign);
-				if (!pts.length) continue;
-				const p = pts.sort((a, b) => Math.abs(toUV(a.x, a.z)[0] - nu) - Math.abs(toUV(b.x, b.z)[0] - nu))[0];
-				flares.push({
-					a: [p.x, p.z],
-					n: [p.nx, p.nz],
-					width: CURB_WIDTH,
-					dir: [-C$4 * sign, -S$2 * sign],
-					length: flare,
-					base: p.y,
-					outerBase: p.outerY
-				});
-			}
-			return {
-				...d,
-				node: [r2(node[0]), r2(node[1])],
-				drive: {
-					u: r2(nu),
-					half
-				},
-				gap: {
-					west: {
-						x: r2(west.p.x),
-						z: r2(west.p.z),
-						du: r2(west.du)
-					},
-					east: {
-						x: r2(east.p.x),
-						z: r2(east.p.z),
-						du: r2(east.du)
-					},
-					width: r2(east.du - west.du)
-				},
-				fill,
-				flares
-			};
-		});
-	}
-	/**
-	* Curb segments (curbs.mjs form) on one side of Mason St, between two offsets du from a node
-	* along u, built on whichever of `edgeIds` covers each part. side: 'north' or 'south'.
-	*/
-	function fillSide(roads, world, edgeIds, nodeId, nu, side, from, to) {
-		const byId = new Map(roads.edges.map((e) => [e.id, e]));
-		const height = curbGround(world), out = [];
-		for (const id of edgeIds) {
-			const m = byId.get(id);
-			if (!m || !(m.a === nodeId || m.b === nodeId)) continue;
-			const path = makePath$1(m.points.map((q) => q[0]), m.points.map((q) => q[1]));
-			const half = m.widthM / 2;
-			const nv = (sd) => {
-				const q = curbSample(path, path.len / 2, sd, half, height);
-				return toUV(q.nx, q.nz)[1];
-			};
-			const sd = side === "north" === nv(1) < 0 ? 1 : -1;
-			const uAt = (sx) => {
-				const q = curbSample(path, sx, sd, half, height);
-				return toUV(q.x, q.z)[0] - nu;
-			};
-			const rising = uAt(path.len) > uAt(0);
-			const sAt = (du) => {
-				let lo = 0, hi = path.len;
-				for (let i = 0; i < 40; i++) {
-					const mid = (lo + hi) / 2;
-					if (uAt(mid) < du === rising) lo = mid;
-					else hi = mid;
-				}
-				return (lo + hi) / 2;
-			};
-			const lo = Math.max(Math.min(from, to), Math.min(uAt(0), uAt(path.len))), hi = Math.min(Math.max(from, to), Math.max(uAt(0), uAt(path.len)));
-			if (hi - lo < .3) continue;
-			const s0 = sAt(lo), s1 = sAt(hi), n = Math.max(1, Math.ceil(Math.abs(s1 - s0) / CURB_STEP));
-			for (let k = 0; k < n; k++) {
-				const seg = curbSegment(curbSample(path, s0 + (s1 - s0) * k / n, sd, half, height), curbSample(path, s0 + (s1 - s0) * (k + 1) / n, sd, half, height));
-				if (seg) out.push(seg);
-			}
-		}
-		return out;
-	}
-	/** The flare at the fill end nearest `towardDu` (a slab end ramping into the drive). */
-	function flareAt(fill, nu, towardDu, flare) {
-		const pts = fill.flatMap((g) => [g.a, g.b]);
-		if (!pts.length) return null;
-		const p = pts.sort((a, b) => Math.abs(toUV(a.x, a.z)[0] - nu - towardDu) - Math.abs(toUV(b.x, b.z)[0] - nu - towardDu))[0];
-		const dir = Math.sign(towardDu - (toUV(p.x, p.z)[0] - nu));
-		return {
-			a: [p.x, p.z],
-			n: [p.nx, p.nz],
-			width: CURB_WIDTH,
-			dir: [C$4 * dir, S$2 * dir],
-			length: flare,
-			base: p.y,
-			outerBase: p.outerY
-		};
-	}
-	/**
-	* The route end at Crissy Field: the north walk refilled whole; on the south side, the walk
-	* refilled up to the real drive with a flared cut into it. The route curbs end at the last slab
-	* found in routeCurbs; the side-street strip is cut at the drive by curbRoads.
-	*/
-	function routeEndCut(routeCurbs, roads, world, flare = 1.4) {
-		const node = (roads.nodes ?? []).find((n) => n.id === ROUTE_END.node);
-		if (!node) return null;
-		const [nu, nv] = toUV(node.x, node.z);
-		const ends = {
-			north: -Infinity,
-			south: -Infinity
-		};
-		for (const side of ["north", "south"]) {
-			let best = Infinity;
-			for (const seg of routeCurbs.segments) for (const p of [seg.a, seg.b]) {
-				const [pu, pv] = toUV(p.x, p.z);
-				if ((side === "north" ? pv < nv : pv > nv) && Math.abs(pv - nv) < 9 && pu - nu > .5 && pu - nu < best) best = pu - nu;
-			}
-			ends[side] = best;
-		}
-		if (!Number.isFinite(ends.north) || !Number.isFinite(ends.south)) return null;
-		const d = ROUTE_END.drive, du = d.u - nu;
-		const north = fillSide(roads, world, ROUTE_END.edges, ROUTE_END.node, nu, "north", ROUTE_END.fillWest, ends.north);
-		const south = fillSide(roads, world, ROUTE_END.edges, ROUTE_END.node, nu, "south", du + d.half + flare, ends.south);
-		const f = flareAt(south, nu, du + d.half, flare);
-		const kerbV = nv + 5.7;
-		return {
-			id: "route-end",
-			node: [r2(node.x), r2(node.z)],
-			gaps: {
-				north: [ROUTE_END.fillWest, r2(ends.north)],
-				south: [r2(du + d.half + flare), r2(ends.south)]
-			},
-			drive: {
-				u: d.u,
-				half: d.half
-			},
-			fill: [...north, ...south],
-			flares: f ? [f] : [],
-			surface: rectRing([d.u - d.half, d.u + d.half], [kerbV - .2, kerbV + d.length]),
-			stub: [fromUV(d.u, kerbV - .3), fromUV(d.u, kerbV + d.length)].map(([x, z]) => [r2(x), r2(z)])
-		};
-	}
-	/**
-	* The site's physical layer: build once after makeCurbs.
-	*  - contact(x, z): height above the road of the site's raised parts (the beach curb, the curb
-	*    cut flares that ramp each slab end to the road, and the store deck), 0 elsewhere. Combine
-	*    it with the route curbs wherever curbs.contact feeds a tyre.
-	*  - paved(x, z), surfaceKind(x, z): 'pavement' | 'meadow' | null (outside the site).
-	*  - obstacles: fixed circles {x, z, r} (sign plinth, deck edge, lot bollards); nearby(car).
-	*  - parkedCars(world): a few cars in the stalls, in parked.mjs's vehicle form.
-	*  - curbRoads(roads): roads for createCurbView: the lot's streets get no raised sidewalks.
-	*/
-	function createPresidioSite({ world, roads, routeCurbs }) {
-		const site = presidioSite(roads);
-		const cuts = routeCurbs ? curbCuts(routeCurbs, roads, world) : [];
-		const end = routeCurbs ? routeEndCut(routeCurbs, roads, world) : null;
-		if (end) cuts.push(end);
-		const surfaces = presidioSurfaces(roads);
-		const grid = /* @__PURE__ */ new Map();
-		const items = [];
-		for (const c of site.curbLines) {
-			const item = {
-				kind: "strip",
-				u: c.u,
-				v: c.v,
-				width: c.width,
-				height: c.height
-			};
-			items.push(item);
-			const xs = [c.a[0], c.b[0]], zs = [c.a[1], c.b[1]];
-			gridInsert(grid, [
-				Math.min(...xs) - 1,
-				Math.min(...zs) - 1,
-				Math.max(...xs) + 1,
-				Math.max(...zs) + 1
-			], item);
-		}
-		for (const cut of cuts) for (const f of cut.flares ?? []) {
-			const [ax, az] = f.a, [nx, nz] = f.n;
-			const item = {
-				kind: "flare",
-				ax,
-				az,
-				nx,
-				nz,
-				width: f.width,
-				dx: f.dir[0],
-				dz: f.dir[1],
-				length: f.length,
-				height: .16
-			};
-			items.push(item);
-			gridInsert(grid, [
-				ax - 4,
-				az - 4,
-				ax + 4,
-				az + 4
-			], item);
-		}
-		const curbFill = cuts.flatMap((c) => c.fill);
-		for (const seg of curbFill) {
-			const item = {
-				kind: "segment",
-				seg
-			};
-			items.push(item);
-			gridInsert(grid, [
-				Math.min(seg.a.x, seg.b.x) - CURB_WIDTH,
-				Math.min(seg.a.z, seg.b.z) - CURB_WIDTH,
-				Math.max(seg.a.x, seg.b.x) + CURB_WIDTH,
-				Math.max(seg.a.z, seg.b.z) + CURB_WIDTH
-			], item);
-		}
-		for (const ring of site.terminusLot.planters) {
-			const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
-			gridInsert(grid, [
-				Math.min(...xs),
-				Math.min(...zs),
-				Math.max(...xs),
-				Math.max(...zs)
-			], {
-				kind: "planter",
-				ring
-			});
-		}
-		{
-			const item = {
-				kind: "deck",
-				u: STORE.deck.u,
-				v: STORE.deck.v,
-				height: STORE.deck.top
-			};
-			items.push(item);
-			const xs = site.deck.map((p) => p[0]), zs = site.deck.map((p) => p[1]);
-			gridInsert(grid, [
-				Math.min(...xs),
-				Math.min(...zs),
-				Math.max(...xs),
-				Math.max(...zs)
-			], item);
-		}
-		function itemHeight(it, x, z) {
-			if (it.kind === "planter") return pointInPolygon(x, z, it.ring) ? .14 : 0;
-			if (it.kind === "strip") {
-				const [u, v] = toUV(x, z), across = v - it.v;
-				if (u < it.u[0] - .05 || u > it.u[1] + .05 || across < -.12 || across > it.width + .12) return 0;
-				return it.height * Math.max(0, Math.min(1, (across + .12) / .24, (it.width + .12 - across) / .24));
-			}
-			if (it.kind === "flare") {
-				const px = x - it.ax, pz = z - it.az;
-				const across = px * it.nx + pz * it.nz;
-				if (across < -.1 || across > it.width + .1) return 0;
-				const along = px * it.dx + pz * it.dz;
-				if (along < -.05 || along > it.length) return 0;
-				return it.height * Math.max(0, 1 - along / it.length);
-			}
-			if (it.kind === "segment") return segmentHeight(it.seg, x, z);
-			if (it.kind === "deck") {
-				const [u, v] = toUV(x, z);
-				if (u < it.u[0] || u > it.u[1] || v > it.v[1] || v < it.v[0] - .24) return 0;
-				return it.height * Math.max(0, Math.min(1, (v - it.v[0] + .24) / .24));
-			}
-			return 0;
-		}
-		function contact(x, z) {
-			const bin = grid.get(cellKey$2(x, z));
-			if (!bin) return 0;
-			let best = 0;
-			for (const it of bin) best = Math.max(best, itemHeight(it, x, z));
-			return best;
-		}
-		const areas = surfaces.flatMap((s) => s.areas);
-		const box = surfaces.reduce((b, s) => [
-			Math.min(b[0], s.bounds[0]),
-			Math.min(b[1], s.bounds[1]),
-			Math.max(b[2], s.bounds[2]),
-			Math.max(b[3], s.bounds[3])
-		], [
-			Infinity,
-			Infinity,
-			-Infinity,
-			-Infinity
-		]);
-		function surfaceKind(x, z) {
-			if (x < box[0] || z < box[1] || x > box[2] || z > box[3]) return null;
-			for (const a of areas) if (pointInPolygon(x, z, a.ring)) return a.kind;
-			return null;
-		}
-		const paved = (x, z) => surfaceKind(x, z) === "pavement";
-		const obstacles = [];
-		{
-			const w = site.welcome, ex = Math.sin(w.heading + Math.PI / 2), ez = -Math.cos(w.heading + Math.PI / 2);
-			for (const t of [
-				-1.65,
-				-.55,
-				.55,
-				1.65
-			]) obstacles.push({
-				id: "welcome",
-				x: r2(w.x + ex * t),
-				z: r2(w.z + ez * t),
-				r: .45
-			});
-			for (let u = STORE.deck.u[0] + .3; u <= STORE.deck.u[1] - .3 + 1e-6; u += .6) {
-				const [x, z] = fromUV(u, STORE.deck.v[0] + .2);
-				obstacles.push({
-					id: "deck",
-					x: r2(x),
-					z: r2(z),
-					r: .32
-				});
-			}
-			for (const u of [LOT.strip.u[0] + .4, LOT.strip.u[1] - .4]) for (const v of [
-				LOT.strip.v[0] + 1.5,
-				LOT.strip.v[0] + 4.5,
-				LOT.strip.v[1] - 4.5,
-				LOT.strip.v[1] - 1.5
-			]) {
-				const [x, z] = fromUV(u, v);
-				obstacles.push({
-					id: "bollard",
-					x: r2(x),
-					z: r2(z),
-					r: .14
-				});
-			}
-		}
-		const campusBins = /* @__PURE__ */ new Map();
-		for (const building of CRISSY_CAMPUS.filter((b) => b.across)) {
-			const ring = rectRing(building.u, building.v);
-			for (let side = 0; side < ring.length; side++) {
-				const a = ring[side], b = ring[(side + 1) % ring.length];
-				const steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / .82);
-				for (let i = 0; i < steps; i++) {
-					const x = a[0] + (b[0] - a[0]) * i / steps, z = a[1] + (b[1] - a[1]) * i / steps;
-					const key = cellKey$2(x, z);
-					if (!campusBins.has(key)) campusBins.set(key, []);
-					campusBins.get(key).push({
-						x,
-						z,
-						r: .42,
-						person: false
-					});
-				}
-			}
-		}
-		function nearby(car, reach = 12) {
-			const out = [];
-			for (const o of obstacles) if (Math.abs(o.x - car.x) < reach && Math.abs(o.z - car.z) < reach) out.push({
-				x: o.x,
-				z: o.z,
-				r: o.r,
-				person: false
-			});
-			for (let ix = Math.floor((car.x - reach) / CELL$2); ix <= Math.floor((car.x + reach) / CELL$2); ix++) for (let iz = Math.floor((car.z - reach) / CELL$2); iz <= Math.floor((car.z + reach) / CELL$2); iz++) for (const o of campusBins.get(ix + "," + iz) ?? []) if (Math.abs(o.x - car.x) < reach && Math.abs(o.z - car.z) < reach) out.push(o);
-			return out;
-		}
-		/** Parked cars for createParked's list: same record shape, deterministic. */
-		function pickCars(rows, w, count, focusU) {
-			const chosen = [];
-			const scored = rows.map((s, i) => ({
-				s,
-				k: (Math.imul(i + 17, 2654435761) >>> 0) % 997 / 997 + Math.min(Math.abs(s.u - focusU), 120) / 200
-			}));
-			scored.sort((a, b) => a.k - b.k);
-			for (const { s } of scored) {
-				if (chosen.length >= count) break;
-				if (chosen.some((c) => Math.abs(c.s.u - s.u) < LOT.pitch * 1.5 && c.s.row === s.row)) continue;
-				const seed = Math.imul(chosen.length + 3, 2246822519) >>> 0;
-				const model = parkedPick(streetVehicles, seed, seed >>> 9);
-				const heading = (seed >>> 7) % 2 ? s.heading : s.heading + Math.PI;
-				const y = w ? meshGroundHeight(w, s.x, s.z) : 0;
-				const state = makeCar(s.x, s.z, heading, y);
-				const v = {
-					id: `parked:presidio-lot:${s.id}`,
-					model,
-					mass: model.mass,
-					home: state,
-					state,
-					seed: seed ^ 1540483477,
-					awake: false
-				};
-				if (w) {
-					if (vehicleCircles(v).some((c) => circleBlockedBand(w, c.x, c.z, c.r + .12, y + .3, y + 1.5) || propsNear(w, c.x, c.z, c.r + .6).some((o) => Math.hypot(o.x - c.x, o.z - c.z) < c.r + o.r + .1))) continue;
-				}
-				chosen.push({
-					s,
-					v
-				});
-			}
-			return chosen.map((c) => c.v);
-		}
-		const parkedCars = (w = world, count = 8) => pickCars(site.stalls, w, count, -4772.8);
-		const terminusParkedCars = (w = world, count = 12) => pickCars(site.terminusLot.stalls, w, count, -5472);
-		return {
-			site,
-			cuts,
-			curbFill,
-			surfaces,
-			contact,
-			surfaceKind,
-			paved,
-			obstacles,
-			nearby,
-			parkedCars,
-			terminusParkedCars,
-			replacedBuildings: REPLACED_BUILDINGS,
-			curbRoads: (r = roads) => curbRoads(r),
-			info: () => ({
-				stalls: site.stalls.length,
-				obstacles: obstacles.length,
-				cuts: cuts.map((c) => ({
-					id: c.id,
-					gap: c.gap?.width ?? c.gaps,
-					fill: c.fill.length,
-					flares: c.flares.length
-				}))
-			})
-		};
-	}
-	/** roads.json for the curb layer only: the lot's streets become kind 'alley' (no sidewalk strip). */
-	function curbRoads(roads) {
-		const lot = new Set(LOT_EDGES);
-		const edges = roads.edges.map((e) => lot.has(e.id) ? {
-			...e,
-			kind: "alley"
-		} : e);
-		const node = (roads.nodes ?? []).find((n) => n.id === ROUTE_END.node);
-		if (node) {
-			const [, nv] = toUV(node.x, node.z), d = ROUTE_END.drive, kerbV = nv + 5.7;
-			const points = [fromUV(d.u, kerbV - .3), fromUV(d.u, kerbV + d.length)].map(([x, z]) => [r2(x), r2(z)]);
-			const westPoints = [fromUV(westDrive.u, westDrive.kerbV - .3), fromUV(westDrive.u, LOT_NORTH_V + 3)].map(([x, z]) => [r2(x), r2(z)]);
-			edges.push({
-				id: "presidio-frontages:old-mason-west-drive",
-				a: "presidio-frontages:west-drive-a",
-				b: "presidio-frontages:west-drive-b",
-				kind: "alley",
-				lanes: 2,
-				oneway: false,
-				widthM: 2 * westDrive.half,
-				name: "Old Mason lot west drive",
-				points: westPoints
-			});
-			edges.push({
-				id: "presidio-frontages:route-end-drive",
-				a: "presidio-frontages:route-end-a",
-				b: "presidio-frontages:route-end-b",
-				kind: "alley",
-				lanes: 2,
-				oneway: false,
-				widthM: 2 * d.half,
-				name: "Crissy Field lot drive",
-				points
-			});
-		}
-		return {
-			...roads,
-			edges
-		};
-	}
-	//#endregion
-	//#region visionos/core/side-curbs.mjs
-	/** A chunk's place as one whole number, for the app's events: its key "cx,cz" in the game's own grid. */
-	var chunkCode = (chunk) => (chunk.cx + 1024) * 2048 + (chunk.cz + 1024);
-	/** The game's key of a chunk from its code (chunkCode). */
-	var chunkKeyOf = (code) => `${Math.floor(code / 2048) - 1024},${code % 2048 - 1024}`;
-	/**
-	* The streets the stream reads: the slice's own, with the streets that meet them at their corners
-	* in among them where the city has them (each carried street's `at`: how many of the slice's
-	* streets come before it in the city's list).
-	*/
-	function sideCurbStreets(slice) {
-		const own = slice.roads.edges, extra = slice.kerbs?.edges ?? [];
-		const edges = [];
-		let k = 0;
-		for (const { at, edge } of extra) {
-			while (k < at) edges.push(own[k++]);
-			edges.push(edge);
-		}
-		while (k < own.length) edges.push(own[k++]);
-		return {
-			...slice.roads,
-			edges
-		};
-	}
-	/** The junction records the stream reads: the slice's own and those at the carried corners. */
-	var sideCurbMarkings = (slice) => ({ junctions: [...slice.markings?.junctions ?? [], ...slice.kerbs?.junctions ?? []] });
-	/** The game's stream of side-street kerbs over the slice, or null for a slice that does not carry them. */
-	function makeSideCurbs(slice, world, route) {
-		if (!slice.kerbs) return null;
-		return createNeighborhoodCurbs(curbRoads(sideCurbStreets(slice)), world, {
-			route,
-			markings: sideCurbMarkings(slice)
-		});
 	}
 	var landmarks_default = {
 		version: 1,
@@ -73331,6 +72458,2324 @@ var FogCityDriveCore = (function(exports) {
 			tireHeight
 		};
 	}
+	/** Streaming defaults (metres, counts). Every cap is deterministic except maxUpdateMs. */
+	var NEIGHBORHOOD_DEFAULTS = Object.freeze({
+		/** Chunks this close to the cab load at once, outside every budget: contact is always ready here. */
+		guardM: 32,
+		/** Prefetch radius, and the shorter radius used behind the cab. */
+		loadM: 160,
+		behindLoadM: 80,
+		/** Unload radius, and the shorter radius used behind the cab. */
+		unloadM: 224,
+		behindUnloadM: 128,
+		/** Prefetch budget per update(): chunks, and candidate strips evaluated. */
+		maxChunksPerUpdate: 1,
+		maxCandidatesPerUpdate: 900,
+		/** Storage caps for live chunks (guard chunks are exempt; at most 4 lie in the guard). */
+		maxLiveChunks: 48,
+		maxLiveSegments: 9e3,
+		/** Optional wall-clock cap on prefetch per update(), ms. Physics does not depend on it. */
+		maxUpdateMs: null
+	});
+	var STEP = CURB_STEP;
+	var WIDTH = CURB_WIDTH;
+	var PIECE_CELL = 32;
+	var BUILDING_CELL = 50;
+	var PATH_CACHE = 4096;
+	/** A strip can reach this far outside the chunk that holds its midpoint. */
+	var CURB_REACH_M = STEP + MARINA_WALK_WIDTH + .65;
+	var BEHIND = -.25;
+	var AHEAD_WEIGHT = 64;
+	var PAVEMENT_MARGIN = .3;
+	var OWN_MARGIN = .25;
+	var BAND_MARGIN = .05;
+	var MOUTH_MARGIN = .75;
+	var CROSSWALK_M = 4.2;
+	var BODY_M = 2.2;
+	/** A strip needs this much free sidewalk at its curb. The rest may run under a wall that stands closer. */
+	var WALL_ROOM_M = .6;
+	var NO_SIDEWALK = /* @__PURE__ */ new Set([
+		"alley",
+		"freeway",
+		"ramp"
+	]);
+	var chunkKey = (cx, cz) => cx + "," + cz;
+	function orient$1(ax, az, bx, bz, cx, cz) {
+		return (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+	}
+	function onBox(ax, az, bx, bz, x, z) {
+		return x >= Math.min(ax, bx) - 1e-9 && x <= Math.max(ax, bx) + 1e-9 && z >= Math.min(az, bz) - 1e-9 && z <= Math.max(az, bz) + 1e-9;
+	}
+	function crosses(ax, az, bx, bz, cx, cz, dx, dz) {
+		const o1 = orient$1(ax, az, bx, bz, cx, cz), o2 = orient$1(ax, az, bx, bz, dx, dz), o3 = orient$1(cx, cz, dx, dz, ax, az), o4 = orient$1(cx, cz, dx, dz, bx, bz);
+		if ((o1 > 0 && o2 < 0 || o1 < 0 && o2 > 0) && (o3 > 0 && o4 < 0 || o3 < 0 && o4 > 0)) return true;
+		return o1 === 0 && onBox(ax, az, bx, bz, cx, cz) || o2 === 0 && onBox(ax, az, bx, bz, dx, dz) || o3 === 0 && onBox(cx, cz, dx, dz, ax, az) || o4 === 0 && onBox(cx, cz, dx, dz, bx, bz);
+	}
+	function pointSeg2(x, z, ax, az, bx, bz) {
+		const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz, t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
+		return (x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2;
+	}
+	function segSeg2(ax, az, bx, bz, cx, cz, dx, dz) {
+		if (crosses(ax, az, bx, bz, cx, cz, dx, dz)) return 0;
+		return Math.min(pointSeg2(ax, az, cx, cz, dx, dz), pointSeg2(bx, bz, cx, cz, dx, dz), pointSeg2(cx, cz, ax, az, bx, bz), pointSeg2(dx, dz, ax, az, bx, bz));
+	}
+	/** Squared distance from a quad [x0,z0,..,x3,z3] to a line segment; 0 when they touch. */
+	function quadSeg2(q, ax, az, bx, bz) {
+		const poly = [
+			[q[0], q[1]],
+			[q[2], q[3]],
+			[q[4], q[5]],
+			[q[6], q[7]]
+		];
+		if (pointInPolygon(ax, az, poly) || pointInPolygon(bx, bz, poly)) return 0;
+		let best = Infinity;
+		for (let i = 0; i < 4; i++) {
+			const j = (i + 1) % 4, d = segSeg2(q[i * 2], q[i * 2 + 1], q[j * 2], q[j * 2 + 1], ax, az, bx, bz);
+			if (d < best) best = d;
+			if (best === 0) return 0;
+		}
+		return best;
+	}
+	/** Does a quad overlap a polygon given as [[x,z],...] (any winding)? */
+	function quadPolygon(q, poly) {
+		const quad = [
+			[q[0], q[1]],
+			[q[2], q[3]],
+			[q[4], q[5]],
+			[q[6], q[7]]
+		];
+		for (const [x, z] of quad) if (pointInPolygon(x, z, poly)) return true;
+		for (const [x, z] of poly) if (pointInPolygon(x, z, quad)) return true;
+		for (let i = 0; i < 4; i++) {
+			const j = (i + 1) % 4;
+			for (let k = 0, m = poly.length - 1; k < poly.length; m = k++) if (crosses(q[i * 2], q[i * 2 + 1], q[j * 2], q[j * 2 + 1], poly[m][0], poly[m][1], poly[k][0], poly[k][1])) return true;
+		}
+		return false;
+	}
+	function boxDistance(x, z, x0, z0, x1, z1) {
+		const dx = Math.max(x0 - x, 0, x - x1), dz = Math.max(z0 - z, 0, z - z1);
+		return Math.hypot(dx, dz);
+	}
+	/** Edge indices that are grade-separated: freeways, and ramps joined to them (src/sim/roads.ts rule). */
+	function gradeSeparated(edges) {
+		const out = /* @__PURE__ */ new Set(), freewaySide = /* @__PURE__ */ new Set(), surface = /* @__PURE__ */ new Set();
+		edges.forEach((e) => {
+			if (e.gradeSeparated !== true && e.kind !== "ramp") {
+				surface.add(e.a);
+				surface.add(e.b);
+			}
+		});
+		edges.forEach((e, i) => {
+			if (e.gradeSeparated === true) {
+				out.add(i);
+				freewaySide.add(e.a);
+				freewaySide.add(e.b);
+			}
+		});
+		for (let changed = true; changed;) {
+			changed = false;
+			edges.forEach((e, i) => {
+				if (e.kind !== "ramp" || out.has(i) || !freewaySide.has(e.a) && !freewaySide.has(e.b)) return;
+				out.add(i);
+				changed = true;
+				if (!surface.has(e.a)) freewaySide.add(e.a);
+				if (!surface.has(e.b)) freewaySide.add(e.b);
+			});
+		}
+		return out;
+	}
+	/** Whether an edge is drawn reversed: strips run from the lower node id, so a reversed record gives the same strips. */
+	function flipped(e) {
+		if (e.a !== e.b) return e.a > e.b;
+		const p = e.points, s = p[1] ?? p[0], t = p.at(-2) ?? p.at(-1);
+		return t[0] < s[0] || t[0] === s[0] && t[1] < s[1];
+	}
+	function inFlat(x, z, X, Z, o, n) {
+		let inside = false;
+		for (let i = 0, j = n - 1; i < n; j = i++) {
+			const xi = X[o + i], zi = Z[o + i], xj = X[o + j], zj = Z[o + j];
+			if (zi > z !== zj > z && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+		}
+		return inside;
+	}
+	/** Does a quad overlap the flat polygon X/Z[o .. o+n)? */
+	function quadFlat(q, X, Z, o, n) {
+		const quad = [
+			[q[0], q[1]],
+			[q[2], q[3]],
+			[q[4], q[5]],
+			[q[6], q[7]]
+		];
+		for (let i = 0; i < 8; i += 2) if (inFlat(q[i], q[i + 1], X, Z, o, n)) return true;
+		for (let k = 0; k < n; k++) if (pointInPolygon(X[o + k], Z[o + k], quad)) return true;
+		for (let i = 0; i < 4; i++) {
+			const j = (i + 1) % 4;
+			for (let k = 0, m = n - 1; k < n; m = k++) if (crosses(q[i * 2], q[i * 2 + 1], q[j * 2], q[j * 2 + 1], X[o + m], Z[o + m], X[o + k], Z[o + k])) return true;
+		}
+		return false;
+	}
+	var outline$2 = [];
+	/** Lays the corners of junction patch i into rings.x and rings.z, when they are not there already. */
+	function layRing(rings, i) {
+		if (rings.last === i) return;
+		const row = rings.row[i], ring = ringOf(row, outline$2), n = ring.length >> 1;
+		rings.x.length = rings.z.length = n;
+		for (let k = 0; k < n; k++) {
+			rings.x[k] = ring[k * 2] + row.x;
+			rings.z[k] = ring[k * 2 + 1] + row.z;
+		}
+		rings.last = i;
+	}
+	/** Why a street has no strips; the first word: it has. */
+	var REASONS$1 = [
+		"",
+		"route",
+		"pedestrian",
+		"gradeSeparated",
+		"noSidewalkKind",
+		"bridge",
+		"narrow",
+		"degenerate"
+	];
+	/** Of a street in `flags`: strips run from its last point to its first; its first and its last node join two streets only. */
+	var FLIP = 1;
+	var TWO_AT_START = 2;
+	var TWO_AT_END = 4;
+	/**
+	* The street index, built once from roads.json and street-markings.json, as columns of numbers (street n is
+	* roads.edges[n]): whether it has strips and its trims, and in one grid of PIECE_CELL squares the centreline pieces of
+	* every street (pavement and band checks) and after them the junction patches.
+	* Pieces are counted in the order in which the strips run: street n has pieces first[n] to first[n+1], and piece()
+	* finds the ends of one in the list that the whole game shares (street-pieces.mjs).
+	* `old`: an index of the same roads with other markings, whose lengths stand for these too.
+	* Steps (air-perf/steps.mjs) of a few milliseconds each: the game reads it a second time while one drives.
+	*/
+	function* indexStreets(roads, routeIds, markings, old = null) {
+		const raw = roads.edges, count = raw.length, elevated = gradeSeparated(raw), pieces = streetPieces(raw);
+		yield;
+		const degree = /* @__PURE__ */ new Map(), widest = /* @__PURE__ */ new Map();
+		const note = (n, e, hw) => {
+			degree.set(n, (degree.get(n) ?? 0) + 1);
+			const w = widest.get(n);
+			if (!w) widest.set(n, [
+				e,
+				hw,
+				0
+			]);
+			else if (hw > w[1]) {
+				w[2] = w[1];
+				w[1] = hw;
+				w[0] = e;
+			} else if (hw > w[2]) w[2] = hw;
+		};
+		raw.forEach((e, i) => {
+			if (elevated.has(i)) return;
+			const hw = (e.widthM ?? 8) / 2;
+			note(e.a, e.id, hw);
+			note(e.b, e.id, hw);
+		});
+		yield;
+		const exceptions = {
+			legsForUnknownEdges: 0,
+			repeatedLegs: 0,
+			fallbackJunctionTrims: 0,
+			selfLoops: 0,
+			consumedByTrims: 0,
+			dividedTwins: 0
+		};
+		const number = new Map(raw.map((e, i) => [e.id, i])), reachA = new Float64Array(count).fill(NaN), reachB = new Float64Array(count).fill(NaN);
+		const junctions = (markings?.junctions ?? []).filter((j) => j instanceof JunctionRow || Array.isArray(j.legs)), newest = new Map(junctions.map((j, i) => [j.id, i]));
+		const patches = [], ringBox = [], outline = [];
+		for (let row = 0; row < junctions.length; row++) {
+			if (row % 500 === 0) yield;
+			const j = junctions[row], seen = [], mine = newest.get(j.id) === row;
+			for (const l of j.legs) {
+				if (!Array.isArray(l) || l.length < 10) continue;
+				const i = number.get(l[0]);
+				if (i === void 0) {
+					exceptions.legsForUnknownEdges++;
+					continue;
+				}
+				const reach = Math.max(l[6], l[9]) + Math.max(0, l[3] * l[1] + l[4] * l[2]) + MOUTH_MARGIN, again = seen.includes(i);
+				if (again) exceptions.repeatedLegs++;
+				else seen.push(i);
+				if (!mine) continue;
+				if (raw[i].a === j.id) reachA[i] = Math.max(again ? reachA[i] : 0, reach);
+				if (raw[i].b === j.id) reachB[i] = Math.max(again ? reachB[i] : 0, reach);
+			}
+			const ring = ringOf(j, outline);
+			if (ring.length >= 6) {
+				let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+				patches.push(j);
+				for (let i = 0; i + 1 < ring.length; i += 2) {
+					const x = ring[i] + j.x, z = ring[i + 1] + j.z;
+					x0 = Math.min(x0, x);
+					z0 = Math.min(z0, z);
+					x1 = Math.max(x1, x);
+					z1 = Math.max(z1, z);
+				}
+				ringBox.push(x0, z0, x1, z1);
+			}
+		}
+		const rings = {
+			row: patches,
+			box: Float64Array.from(ringBox),
+			last: -1,
+			x: [],
+			z: []
+		};
+		yield;
+		const pairs = /* @__PURE__ */ new Map();
+		raw.forEach((e) => {
+			const k = e.a < e.b ? e.a + "|" + e.b : e.b + "|" + e.a;
+			pairs.set(k, (pairs.get(k) ?? 0) + 1);
+		});
+		for (const n of pairs.values()) if (n > 1) exceptions.dividedTwins += n - 1;
+		const trim = (node, id, leg) => {
+			const d = degree.get(node) ?? 1, w = widest.get(node), other = !w ? 0 : w[0] === id ? w[2] : w[1];
+			if (!Number.isNaN(leg)) return Math.max(leg, other + 1);
+			if (d >= 3) {
+				exceptions.fallbackJunctionTrims++;
+				return other + CROSSWALK_M + MOUTH_MARGIN;
+			}
+			return d === 2 ? .5 : 1;
+		};
+		const hw = new Float64Array(count), len = old?.len ?? new Float64Array(count), t0 = new Float64Array(count), t1 = new Float64Array(count);
+		const K = new Int32Array(count), why = new Uint8Array(count), flags = new Uint8Array(count), first = new Uint32Array(count + 1);
+		const reasons = Object.fromEntries(REASONS$1.slice(1).map((r) => [r, 0]));
+		const index = {
+			raw,
+			count,
+			hw,
+			len,
+			t0,
+			t1,
+			K,
+			why,
+			flags,
+			first,
+			pieces,
+			pieceCount: pieces.count,
+			rings,
+			grid: null,
+			reasons,
+			exceptions,
+			eligible: 0,
+			withStrips: 0,
+			segmentsPossible: 0
+		};
+		for (let i = 0; i < count; i++) {
+			if (i % 2e3 === 0) yield;
+			const e = raw[i];
+			hw[i] = (e.widthM ?? 8) / 2;
+			first[i + 1] = first[i] + Math.max(0, e.points.length - 1);
+			const flip = flipped(e), start = flip ? e.b : e.a, end = flip ? e.a : e.b, n = e.points.length;
+			flags[i] = (flip ? FLIP : 0) | (degree.get(start) === 2 ? TWO_AT_START : 0) | (degree.get(end) === 2 ? TWO_AT_END : 0);
+			if (!old) {
+				let m = 0;
+				for (let k = first[i]; k < first[i + 1]; k++) m += pieceLength(index, i, k);
+				len[i] = m;
+			}
+			let reason = "";
+			if (routeIds.has(e.id)) reason = "route";
+			else if (e.pedestrian === true) reason = "pedestrian";
+			else if (elevated.has(i)) reason = "gradeSeparated";
+			else if (NO_SIDEWALK.has(e.kind)) reason = "noSidewalkKind";
+			else if (e.bridge === true) reason = "bridge";
+			else if (!(e.oneway || Math.round(e.lanes) >= 2) || (e.widthM ?? 0) < 5) reason = "narrow";
+			else if (n < 2 || len[i] < 1) reason = "degenerate";
+			if (e.a === e.b) exceptions.selfLoops++;
+			why[i] = REASONS$1.indexOf(reason);
+			if (reason) reasons[reason]++;
+			else {
+				t0[i] = trim(start, e.id, flip ? reachB[i] : reachA[i]);
+				t1[i] = trim(end, e.id, flip ? reachA[i] : reachB[i]);
+				const span = len[i] - t0[i] - t1[i];
+				K[i] = span > .1 ? Math.ceil(span / STEP) : 0;
+				if (!K[i]) exceptions.consumedByTrims++;
+				index.eligible++;
+				index.withStrips += K[i] > 0;
+				index.segmentsPossible += 2 * K[i];
+			}
+		}
+		yield;
+		const { ax, az, bx, bz, edge } = pieces, { box } = rings;
+		index.grid = yield* numberGridSteps(pieces.count + patches.length, PIECE_CELL, (n, out) => {
+			const p = n - pieces.count;
+			if (p >= 0) {
+				for (let k = 0; k < 4; k++) out[k] = box[p * 4 + k];
+				return;
+			}
+			const k = pieceAt(index, edge[n], n), r = hw[edge[n]] + WIDTH + .5;
+			if (ax[k] === bx[k] && az[k] === bz[k]) return;
+			out[0] = Math.min(ax[k], bx[k]) - r;
+			out[1] = Math.min(az[k], bz[k]) - r;
+			out[2] = Math.max(ax[k], bx[k]) + r;
+			out[3] = Math.max(az[k], bz[k]) + r;
+		});
+		return index;
+	}
+	/** The place in the shared list of piece k of street i: a street whose strips run backwards counts from its end. */
+	var pieceAt = (index, i, k) => index.flags[i] & FLIP ? index.first[i] + index.first[i + 1] - 1 - k : k;
+	function pieceLength(index, i, k) {
+		const { ax, az, bx, bz } = index.pieces, p = pieceAt(index, i, k), dx = bx[p] - ax[p], dz = bz[p] - az[p];
+		return Math.sqrt(dx * dx + dz * dz);
+	}
+	/**
+	* Streamed side-street curbs.
+	*
+	* createNeighborhoodCurbs(roads, world, {route, markings, onAdd, onRemove, ...caps})
+	*  - roads: roads.json; world: the collider world (ground, buildings, water).
+	*  - route: the guided route (makeRoute). Its edges keep makeCurbs and get no strips here.
+	*  - markings: street-markings.json, for junction patches and crosswalk mouths.
+	*  - onAdd(chunk): called when a chunk with strips is generated. Build and show its
+	*    mesh from chunk.geometry(), return a handle (the mesh). The chunk's contact is
+	*    switched on only when a truthy handle comes back, so no tyre meets a strip that
+	*    is not drawn. Without onAdd (headless), contact switches on at once.
+	*  - onRemove(chunk, handle): contact is already off; remove and dispose the mesh.
+	* Returns {update, prime, reset, dispose, contact, contactWith, ready, chunkAt,
+	* liveChunks, inspectChunk, stats, report}.
+	*/
+	function createNeighborhoodCurbs(roads, world, options = {}) {
+		const opts = {
+			...NEIGHBORHOOD_DEFAULTS,
+			...options
+		};
+		const t0 = performance.now();
+		const routeIds = new Set((opts.route?.streets ?? []).map((s) => s.id));
+		let index = runSteps(indexStreets(roads, routeIds, opts.markings));
+		const indexMs = performance.now() - t0;
+		const height = curbGround(world);
+		const live = /* @__PURE__ */ new Map(), cells = /* @__PURE__ */ new Map();
+		let liveSegments = 0, saturated = false, disposed = false, mark = 0;
+		let seen = new Uint32Array(index.pieceCount + index.rings.row.length);
+		/**
+		* The whole city after the start area (load-time/start-area.mjs): the junction paint and the houses of all other streets.
+		* A new record moves the ends of every street it names, and with them all strips of these streets; a new house stops a
+		* strip, and the paving behind one runs to its wall. So a live chunk with other street ends or other houses than when it
+		* was laid is laid again: those of a driver who has left the start area by then, or stands at its edge. Steps
+		* (air-perf/steps.mjs), a chunk a step: the old strips go out and the new ones come in within it.
+		*/
+		function* refreshSteps(markings = opts.markings) {
+			const before = index;
+			index = yield* indexStreets(roads, routeIds, markings, index);
+			seen = new Uint32Array(index.pieceCount + index.rings.row.length);
+			streets.clear();
+			plannedChunks.clear();
+			const { grid, pieces, pieceCount, t0, t1 } = index, moved = (e) => t0[e] !== before.t0[e] || t1[e] !== before.t1[e], square = (v) => Math.floor(v / PIECE_CELL), r = CURB_REACH_M;
+			const early = [...live].filter(([, { chunk: { x0, z0, houses } }]) => {
+				if (housesBy(x0, z0) !== houses) return true;
+				for (let px = square(x0 - r); px <= square(x0 + 64 + r); px++) for (let pz = square(z0 - r); pz <= square(z0 + 64 + r); pz++) for (let sq = squareOf(grid, px, pz), t = grid.starts[sq], end = grid.starts[sq + 1]; t < end && grid.items[t] < pieceCount; t++) if (moved(pieces.edge[grid.items[t]])) return true;
+				return false;
+			});
+			for (const [key, rec] of early) {
+				yield;
+				if (live.get(key) !== rec) continue;
+				evict(key);
+				load(rec.chunk.cx, rec.chunk.cz);
+			}
+		}
+		const streets = /* @__PURE__ */ new Map();
+		function streetAt(i) {
+			let e = streets.get(i);
+			if (e) streets.delete(i);
+			else {
+				const r = roads.edges[i], flip = index.flags[i] & FLIP, pts = r.points, n = pts.length, xs = new Array(n), zs = new Array(n);
+				for (let k = 0; k < n; k++) {
+					const q = flip ? pts[n - 1 - k] : pts[k];
+					xs[k] = q[0];
+					zs[k] = q[1];
+				}
+				e = {
+					index: i,
+					id: r.id,
+					name: r.name ?? "",
+					start: flip ? r.b : r.a,
+					end: flip ? r.a : r.b,
+					path: makePath$1(xs, zs)
+				};
+				if (streets.size >= PATH_CACHE) streets.delete(streets.keys().next().value);
+			}
+			streets.set(i, e);
+			return e;
+		}
+		const counters = {
+			updates: 0,
+			generated: 0,
+			evicted: 0,
+			guardLoads: 0,
+			candidates: 0,
+			lastUpdateMs: 0,
+			peakUpdateMs: 0,
+			peakChunkMs: 0,
+			peakLiveChunks: 0,
+			peakLiveSegments: 0,
+			peakCandidatesInUpdate: 0,
+			deferredByCap: 0,
+			hiddenChunks: 0
+		};
+		function sharesBend(e, f) {
+			const flags = index.flags[e.index], { a, b } = roads.edges[f];
+			return !!(flags & TWO_AT_START) && (e.start === a || e.start === b) || !!(flags & TWO_AT_END) && (e.end === a || e.end === b);
+		}
+		function keep(e, quad, box, base, tally) {
+			const [x0, z0, x1, z1] = box;
+			if (harborCurbCut((quad[0] + quad[4]) / 2, (quad[1] + quad[5]) / 2) || harborCurbCut(quad[0], quad[1]) || harborCurbCut(quad[2], quad[3]) || harborCurbCut(quad[4], quad[5]) || harborCurbCut(quad[6], quad[7])) {
+				tally.driveway++;
+				return false;
+			}
+			if (trailCurbCut((quad[0] + quad[4]) / 2, (quad[1] + quad[5]) / 2) || trailCurbCut(quad[0], quad[1]) || trailCurbCut(quad[2], quad[3])) {
+				tally.driveway++;
+				return false;
+			}
+			for (let i = 0; i < 8; i += 2) if (groundWater(world, quad[i], quad[i + 1])) {
+				tally.water++;
+				return false;
+			}
+			if (groundWater(world, (quad[0] + quad[4]) / 2, (quad[1] + quad[5]) / 2)) {
+				tally.water++;
+				return false;
+			}
+			mark++;
+			const { grid, pieces: P, pieceCount, rings: R, hw: halves, why, K, flags } = index, { starts, items } = grid, own = halves[e.index];
+			for (let cx = Math.floor(x0 / PIECE_CELL); cx <= Math.floor(x1 / PIECE_CELL); cx++) for (let cz = Math.floor(z0 / PIECE_CELL); cz <= Math.floor(z1 / PIECE_CELL); cz++) for (let sq = squareOf(grid, cx, cz), t = starts[sq], end = starts[sq + 1]; t < end; t++) {
+				const i = items[t];
+				if (seen[i] === mark) continue;
+				seen[i] = mark;
+				if (i >= pieceCount) {
+					const p = i - pieceCount;
+					if (R.box[p * 4] > x1 || R.box[p * 4 + 2] < x0 || R.box[p * 4 + 1] > z1 || R.box[p * 4 + 3] < z0) continue;
+					layRing(R, p);
+					if (quadFlat(quad, R.x, R.z, 0, R.x.length)) {
+						tally.junction++;
+						return false;
+					}
+					continue;
+				}
+				const f = P.edge[i], k = pieceAt(index, f, i), hw = halves[f], r = hw + WIDTH + .5;
+				if (Math.min(P.ax[k], P.bx[k]) - r > x1 || Math.max(P.ax[k], P.bx[k]) + r < x0 || Math.min(P.az[k], P.bz[k]) - r > z1 || Math.max(P.az[k], P.bz[k]) + r < z0) continue;
+				const d2 = flags[f] & FLIP ? quadSeg2(quad, P.bx[k], P.bz[k], P.ax[k], P.az[k]) : quadSeg2(quad, P.ax[k], P.az[k], P.bx[k], P.bz[k]);
+				if (f === e.index) {
+					if (d2 < (own - OWN_MARGIN) ** 2) {
+						tally.pavement++;
+						return false;
+					}
+					continue;
+				}
+				if (d2 < (hw + PAVEMENT_MARGIN) ** 2) {
+					tally.pavement++;
+					return false;
+				}
+				if ((REASONS$1[why[f]] === "route" || !why[f] && K[f] > 0 && f < e.index) && d2 < (hw + WIDTH - BAND_MARGIN) ** 2 && !sharesBend(e, f)) {
+					tally.band++;
+					return false;
+				}
+			}
+			const [ax, az, bx, bz, cx1, cz1, dx1, dz1] = quad, ka = Math.min(1, WALL_ROOM_M / (Math.hypot(dx1 - ax, dz1 - az) || 1)), kb = Math.min(1, WALL_ROOM_M / (Math.hypot(cx1 - bx, cz1 - bz) || 1));
+			const front = [
+				ax,
+				az,
+				bx,
+				bz,
+				bx + (cx1 - bx) * kb,
+				bz + (cz1 - bz) * kb,
+				ax + (dx1 - ax) * ka,
+				az + (dz1 - az) * ka
+			];
+			for (let cx = Math.floor(x0 / BUILDING_CELL); cx <= Math.floor(x1 / BUILDING_CELL); cx++) for (let cz = Math.floor(z0 / BUILDING_CELL); cz <= Math.floor(z1 / BUILDING_CELL); cz++) {
+				const k = cellKey$4(cx, cz), list = world.cells.get(k), bb = world.cellBoxes.get(k);
+				if (!list) continue;
+				for (let i = 0; i < list.length; i++) {
+					if (bb[i * 4] > x1 || bb[i * 4 + 2] < x0 || bb[i * 4 + 1] > z1 || bb[i * 4 + 3] < z0) continue;
+					if (blocksBand(list[i], base, base + BODY_M) && quadPolygon(front, list[i].footprint)) {
+						tally.building++;
+						return false;
+					}
+				}
+			}
+			return true;
+		}
+		/** Counts the houses in the squares that a chunk's strips, and the paving behind them, can reach. */
+		function housesBy(x0, z0) {
+			const r = CURB_REACH_M + 6, from = (v) => Math.floor((v - r) / BUILDING_CELL), to = (v) => Math.floor((v + 64 + r) / BUILDING_CELL);
+			let n = 0;
+			for (let cx = from(x0); cx <= to(x0); cx++) for (let cz = from(z0); cz <= to(z0); cz++) n += (world.cellBoxes.get(cellKey$4(cx, cz))?.length ?? 0) / 4;
+			return n;
+		}
+		/** Generate one chunk's strips. Pure: the same chunk always gives the same strips. */
+		function generate(cx, cz) {
+			const start = performance.now(), x0 = cx * 64, z0 = cz * 64, x1 = x0 + 64, z1 = z0 + 64;
+			const spans = /* @__PURE__ */ new Map(), { grid, pieces: P, pieceCount, why, K, first, hw, t0: trims0, t1: trims1 } = index;
+			for (let px = Math.floor(x0 / PIECE_CELL); px < Math.ceil(x1 / PIECE_CELL); px++) for (let pz = Math.floor(z0 / PIECE_CELL); pz < Math.ceil(z1 / PIECE_CELL); pz++) for (let sq = squareOf(grid, px, pz), t = grid.starts[sq], end = grid.starts[sq + 1]; t < end; t++) {
+				const i = grid.items[t];
+				if (i >= pieceCount) break;
+				const e = P.edge[i];
+				if (why[e] || !K[e]) continue;
+				let from = 0;
+				for (let k = first[e]; k < i; k++) from += pieceLength(index, e, k);
+				const to = from + pieceLength(index, e, i), span = spans.get(e);
+				if (span) {
+					span[0] = Math.min(span[0], from - STEP);
+					span[1] = Math.max(span[1], to + STEP);
+				} else spans.set(e, [from - STEP, to + STEP]);
+			}
+			const tally = {
+				candidates: 0,
+				degenerate: 0,
+				water: 0,
+				pavement: 0,
+				band: 0,
+				junction: 0,
+				building: 0,
+				driveway: 0
+			};
+			const segments = [];
+			for (const i of [...spans.keys()].sort((p, q) => p - q)) {
+				const e = streetAt(i), { path } = e, half = hw[i], t0 = trims0[i], [lo, hi] = spans.get(i), k0 = Math.max(0, Math.ceil((lo - t0) / STEP)), k1 = Math.min(K[i] - 1, Math.floor((hi - t0) / STEP)), last = path.len - trims1[i];
+				for (const side of [-1, 1]) for (let k = k0; k <= k1; k++) {
+					const s = t0 + k * STEP;
+					if (s >= last) break;
+					tally.candidates++;
+					const a = curbSample(path, s, side, half, height, e.name), b = curbSample(path, Math.min(t0 + (k + 1) * STEP, last), side, half, height, e.name);
+					const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
+					if (mx < x0 || mx >= x1 || mz < z0 || mz >= z1) continue;
+					const seg = curbSegment(a, b);
+					if (!seg) {
+						tally.degenerate++;
+						continue;
+					}
+					const quad = [
+						a.x,
+						a.z,
+						b.x,
+						b.z,
+						b.x + b.nx * seg.width,
+						b.z + b.nz * seg.width,
+						a.x + a.nx * seg.width,
+						a.z + a.nz * seg.width
+					];
+					if (!keep(e, quad, [
+						Math.min(quad[0], quad[2], quad[4], quad[6]),
+						Math.min(quad[1], quad[3], quad[5], quad[7]),
+						Math.max(quad[0], quad[2], quad[4], quad[6]),
+						Math.max(quad[1], quad[3], quad[5], quad[7])
+					], Math.min(a.y, b.y, a.outerY, b.outerY) - .225, tally)) continue;
+					seg.seam = k % 6 === 0;
+					seg.edge = e.id;
+					seg.side = side;
+					seg.k = k;
+					seg.chunk = chunkKey(cx, cz);
+					segments.push(seg);
+				}
+			}
+			const ms = performance.now() - start;
+			return {
+				key: chunkKey(cx, cz),
+				cx,
+				cz,
+				x0,
+				z0,
+				size: 64,
+				houses: housesBy(x0, z0),
+				segments,
+				tally,
+				ms,
+				edges: [...new Set(segments.map((s) => s.edge))],
+				geometry() {
+					return curbGeometry(this.segments);
+				}
+			};
+		}
+		/** Chunks made ahead of their turn (plannedAround); one of these goes live without being made again. */
+		const plannedChunks = /* @__PURE__ */ new Map();
+		function activate(rec) {
+			for (const seg of rec.chunk.segments) {
+				const { a, b } = seg, r = seg.width + .3, box = [
+					Math.min(a.x, b.x) - r,
+					Math.min(a.z, b.z) - r,
+					Math.max(a.x, b.x) + r,
+					Math.max(a.z, b.z) + r
+				];
+				for (let x = Math.floor(box[0] / 16); x <= Math.floor(box[2] / 16); x++) for (let z = Math.floor(box[1] / 16); z <= Math.floor(box[3] / 16); z++) rec.cells.add(x + "," + z);
+				insertCurbCell(cells, box, seg);
+			}
+			rec.active = true;
+			liveSegments += rec.chunk.segments.length;
+		}
+		function load(cx, cz) {
+			const planned = chunkKey(cx, cz), chunk = plannedChunks.get(planned) ?? generate(cx, cz), rec = {
+				chunk,
+				handle: null,
+				active: false,
+				cells: /* @__PURE__ */ new Set()
+			};
+			plannedChunks.delete(planned);
+			counters.generated++;
+			counters.candidates += chunk.tally.candidates;
+			counters.peakChunkMs = Math.max(counters.peakChunkMs, chunk.ms);
+			live.set(chunk.key, rec);
+			if (chunk.segments.length) {
+				if (opts.onAdd) {
+					rec.handle = opts.onAdd(chunk) ?? null;
+					if (rec.handle) activate(rec);
+					else counters.hiddenChunks++;
+				} else activate(rec);
+			} else rec.active = true;
+			counters.peakLiveChunks = Math.max(counters.peakLiveChunks, live.size);
+			counters.peakLiveSegments = Math.max(counters.peakLiveSegments, liveSegments);
+			return rec;
+		}
+		function evict(key) {
+			const rec = live.get(key);
+			if (!rec) return;
+			if (rec.active && rec.chunk.segments.length) {
+				const mine = new Set(rec.chunk.segments);
+				for (const k of rec.cells) {
+					const bin = cells.get(k);
+					if (!bin) continue;
+					const rest = bin.filter((s) => !mine.has(s));
+					if (rest.length) cells.set(k, rest);
+					else cells.delete(k);
+				}
+				liveSegments -= rec.chunk.segments.length;
+			}
+			rec.active = false;
+			live.delete(key);
+			counters.evicted++;
+			if (rec.handle || !opts.onAdd && rec.chunk.segments.length) opts.onRemove?.(rec.chunk, rec.handle);
+		}
+		function heading(car) {
+			const sin = Math.sin(car.heading ?? 0), cos = Math.cos(car.heading ?? 0);
+			const sp = car.speed ?? 0, lat = car.lateral ?? 0, vx = sin * sp + cos * lat, vz = -cos * sp + sin * lat, v = Math.hypot(vx, vz);
+			return v > 2 ? [vx / v, vz / v] : [sin, -cos];
+		}
+		function place(car, cx, cz, dir) {
+			const x0 = cx * 64, z0 = cz * 64, d = boxDistance(car.x, car.z, x0, z0, x0 + 64, z0 + 64);
+			const ox = x0 + 32 - car.x, oz = z0 + 32 - car.z, l = Math.hypot(ox, oz) || 1, f = (ox * dir[0] + oz * dir[1]) / l;
+			return {
+				cx,
+				cz,
+				key: chunkKey(cx, cz),
+				d,
+				f,
+				p: d - AHEAD_WEIGHT * f
+			};
+		}
+		const order = (a, b) => a.p - b.p || a.cz - b.cz || a.cx - b.cx;
+		function around(car, r, dir) {
+			const out = [];
+			for (let cx = Math.floor((car.x - r) / 64); cx <= Math.floor((car.x + r) / 64); cx++) for (let cz = Math.floor((car.z - r) / 64); cz <= Math.floor((car.z + r) / 64); cz++) {
+				const c = place(car, cx, cz, dir);
+				if (c.d <= r) out.push(c);
+			}
+			return out.sort(order);
+		}
+		/**
+		* Stream around the cab ({x, z, heading, speed, lateral}). Call once per sim
+		* step before stepCurb. Unloads first, then loads every guard chunk (no budget),
+		* then prefetches ahead within the budget and caps. Returns {added, removed}.
+		*/
+		function update(car, { prefetch = true } = {}) {
+			if (disposed) throw Error("neighborhood curbs were disposed");
+			const begin = performance.now(), dir = heading(car), added = [], removed = [];
+			counters.updates++;
+			for (const key of [...live.keys()].sort()) {
+				const rec = live.get(key), c = place(car, rec.chunk.cx, rec.chunk.cz, dir);
+				if (c.d > opts.unloadM || c.f < BEHIND && c.d > opts.behindUnloadM) {
+					removed.push(rec.chunk);
+					evict(key);
+				}
+			}
+			for (const c of around(car, opts.guardM, dir)) if (!live.has(c.key)) {
+				added.push(load(c.cx, c.cz).chunk);
+				counters.guardLoads++;
+			}
+			let chunks = 0, work = 0;
+			if (prefetch) {
+				const here = chunkKey(Math.floor(car.x / 64), Math.floor(car.z / 64));
+				if (saturated !== here) saturated = false;
+				const guard = new Set(around(car, opts.guardM, dir).map((c) => c.key));
+				for (const c of around(car, opts.loadM, dir)) {
+					if (live.has(c.key) || c.f < BEHIND && c.d > opts.behindLoadM) continue;
+					if (chunks >= opts.maxChunksPerUpdate || chunks > 0 && work >= opts.maxCandidatesPerUpdate) break;
+					if (opts.maxUpdateMs != null && chunks > 0 && performance.now() - begin >= opts.maxUpdateMs) break;
+					if (saturated) {
+						counters.deferredByCap++;
+						break;
+					}
+					if (live.size >= opts.maxLiveChunks && !evictWorse(car, dir, c, guard, removed)) {
+						counters.deferredByCap++;
+						break;
+					}
+					const rec = load(c.cx, c.cz);
+					chunks++;
+					work += rec.chunk.tally.candidates;
+					added.push(rec.chunk);
+					while (liveSegments > opts.maxLiveSegments && evictWorse(car, dir, null, guard, removed));
+					if (!live.has(c.key)) {
+						saturated = here;
+						counters.deferredByCap++;
+						break;
+					}
+				}
+			}
+			counters.peakCandidatesInUpdate = Math.max(counters.peakCandidatesInUpdate, work);
+			counters.lastUpdateMs = performance.now() - begin;
+			counters.peakUpdateMs = Math.max(counters.peakUpdateMs, counters.lastUpdateMs);
+			return {
+				added,
+				removed
+			};
+		}
+		/** Evict the lowest-priority live chunk outside the guard, if it ranks below `than` (or any, when null). */
+		function evictWorse(car, dir, than, guard, removed) {
+			let worst = null;
+			for (const rec of live.values()) {
+				if (guard.has(rec.chunk.key)) continue;
+				const c = place(car, rec.chunk.cx, rec.chunk.cz, dir);
+				if (!worst || order(c, worst) > 0) worst = c;
+			}
+			if (!worst || than && order(worst, than) <= 0) return false;
+			removed.push(live.get(worst.key).chunk);
+			evict(worst.key);
+			return true;
+		}
+		/** Load the guard and the whole prefetch disk at once (boot, recovery). Caps still apply. */
+		function prime(car) {
+			const out = {
+				added: [],
+				removed: []
+			};
+			for (let n = 0; n < 4096; n++) {
+				const before = live.size, { added, removed } = update(car, { prefetch: true });
+				out.added.push(...added);
+				out.removed.push(...removed);
+				if (live.size === before && !added.length) break;
+			}
+			return out;
+		}
+		/** Drop every chunk (onRemove each), then prime at the new cab. The same calls rebuild the same chunks. */
+		function reset(car) {
+			const removed = [];
+			for (const key of [...live.keys()].sort()) {
+				removed.push(live.get(key).chunk);
+				evict(key);
+			}
+			saturated = false;
+			const primed = car ? prime(car) : {
+				added: [],
+				removed: []
+			};
+			return {
+				added: primed.added,
+				removed: [...removed, ...primed.removed]
+			};
+		}
+		function dispose() {
+			reset(null);
+			disposed = true;
+			plannedChunks.clear();
+			streets.clear();
+		}
+		const contact = (x, z) => binHeight(cells.get(curbCellKey(x, z)), x, z);
+		/** True when every chunk whose strips could reach (x, z) is generated and, if it has strips, shown. */
+		function ready(x, z) {
+			for (let cx = Math.floor((x - CURB_REACH_M) / 64); cx <= Math.floor((x + CURB_REACH_M) / 64); cx++) for (let cz = Math.floor((z - CURB_REACH_M) / 64); cz <= Math.floor((z + CURB_REACH_M) / 64); cz++) {
+				if (boxDistance(x, z, cx * 64, cz * 64, (cx + 1) * 64, (cz + 1) * 64) > CURB_REACH_M) continue;
+				const rec = live.get(chunkKey(cx, cz));
+				if (!rec || !rec.active) return false;
+			}
+			return true;
+		}
+		function plannedAround(x, z, read) {
+			for (let cx = Math.floor((x - CURB_REACH_M) / 64); cx <= Math.floor((x + CURB_REACH_M) / 64); cx++) for (let cz = Math.floor((z - CURB_REACH_M) / 64); cz <= Math.floor((z + CURB_REACH_M) / 64); cz++) {
+				const id = chunkKey(cx, cz);
+				let chunk = live.get(id)?.chunk ?? plannedChunks.get(id);
+				if (!chunk) {
+					chunk = generate(cx, cz);
+					if (plannedChunks.size >= 24) plannedChunks.delete(plannedChunks.keys().next().value);
+					plannedChunks.set(id, chunk);
+				}
+				read(chunk);
+			}
+		}
+		function plannedContact(x, z) {
+			if (ready(x, z)) return contact(x, z);
+			let height = 0;
+			plannedAround(x, z, (chunk) => {
+				height = Math.max(height, binHeight(chunk.segments, x, z));
+			});
+			return height;
+		}
+		/** The top of the drawn sidewalk (its end ramps too) at a place whose chunk need not be live, or null: where a street tree or a sign stands. */
+		function plannedStoneTop(x, z) {
+			let top = null;
+			plannedAround(x, z, (chunk) => {
+				const y = stoneTopIn(chunk.drawn ??= withEndRamps(chunk.segments), x, z);
+				if (y !== null && (top === null || y > top)) top = y;
+			});
+			return top;
+		}
+		return {
+			update,
+			prime,
+			reset,
+			dispose,
+			contact,
+			ready,
+			plannedContact,
+			plannedStoneTop,
+			refreshSteps,
+			refreshMarkings: (markings) => runSteps(refreshSteps(markings)),
+			stoneTop: (x, z) => stoneTopIn(cells.get(curbCellKey(x, z)), x, z),
+			/** Route curbs and side-street curbs as one contact: (x, z) => the higher strip. */
+			contactWith: (routeContact) => (x, z) => Math.max(routeContact(x, z), contact(x, z)),
+			chunkAt: (x, z) => live.get(chunkKey(Math.floor(x / 64), Math.floor(z / 64)))?.chunk ?? null,
+			liveChunks: () => [...live.values()].map((r) => r.chunk),
+			isShown: (key) => !!live.get(key)?.active,
+			/** Generate a chunk without making it live (tests and audits). */
+			inspectChunk: (cx, cz) => generate(cx, cz),
+			stats: () => ({
+				...counters,
+				liveChunks: live.size,
+				liveSegments,
+				liveBytes: liveSegments * BYTES_PER_SEGMENT,
+				saturated,
+				indexMs
+			}),
+			/** What the index found in the source data: exclusion counts and exceptions. */
+			report: () => ({
+				edges: index.count,
+				eligible: index.eligible,
+				withStrips: index.withStrips,
+				possibleSegments: index.segmentsPossible,
+				excluded: { ...index.reasons },
+				exceptions: { ...index.exceptions },
+				indexMs
+			}),
+			edge: (id) => {
+				const i = roads.edges.findIndex((e) => e.id === id), e = roads.edges[i], flip = index.flags[i] & FLIP;
+				return e && {
+					id,
+					name: e.name ?? "",
+					kind: e.kind,
+					eligible: !index.why[i],
+					reason: REASONS$1[index.why[i]] || null,
+					t0: index.t0[i],
+					t1: index.t1[i],
+					K: index.K[i],
+					length: index.len[i],
+					start: flip ? e.b : e.a,
+					end: flip ? e.a : e.b
+				};
+			}
+		};
+	}
+	/** Heap per live strip (record, contact bins, chunk share), measured in Node 26 on 2026-11-26; the mesh's GPU copy is extra (324 bytes). */
+	var BYTES_PER_SEGMENT = 1050;
+	//#endregion
+	//#region waterfront/presidio/old-mason-parking.mjs
+	var outline$1 = [
+		[
+			-1793,
+			-5519,
+			-5414.8
+		],
+		[
+			-1779,
+			-5520.7,
+			-5414.6
+		],
+		[
+			-1758,
+			-5522.3,
+			-5414.6
+		],
+		[
+			-1737.5,
+			-5523.7,
+			-5414.9
+		],
+		[
+			-1723,
+			-5523.6,
+			-5417.1
+		],
+		[
+			-1710.6,
+			-5523.6,
+			-5420.6
+		],
+		[
+			-1705,
+			-5523.5,
+			-5430
+		],
+		[
+			-1702.1,
+			-5523.5,
+			-5464.5
+		]
+	];
+	var LOT_NORTH_V = outline$1[0][0];
+	var westDrive = Object.freeze({
+		u: -5516,
+		half: 3.5,
+		kerbV: -1799.6
+	});
+	var rows = [
+		[
+			-1788.6,
+			5.25,
+			0,
+			[[-5508, -5481], [-5451, -5428]]
+		],
+		[
+			-1774,
+			-5.25,
+			0,
+			[[-5504, -5486], [-5480, -5432]]
+		],
+		[
+			-1773.9,
+			5.25,
+			0,
+			[[-5504, -5486], [-5480, -5432]]
+		],
+		[
+			-1757.8,
+			-5.25,
+			0,
+			[[-5506, -5446], [-5438, -5430]]
+		],
+		[
+			-1757.7,
+			5.25,
+			0,
+			[[-5506, -5446], [-5438, -5430]]
+		],
+		[
+			-1740.1,
+			-5.2,
+			0,
+			[
+				[-5508, -5476],
+				[-5463, -5448],
+				[-5435, -5428]
+			]
+		],
+		[
+			-1737.6,
+			5.2,
+			0,
+			[
+				[-5508, -5476],
+				[-5463, -5448],
+				[-5435, -5428]
+			]
+		],
+		[
+			-1720.8,
+			-4.7,
+			1.9,
+			[[-5507, -5445]]
+		],
+		[
+			-1720.7,
+			4.7,
+			-1.9,
+			[[-5507, -5445]]
+		],
+		[
+			-1706,
+			-5.1,
+			0,
+			[[-5510, -5465]]
+		]
+	];
+	var islands = [
+		[
+			-5509,
+			-5505,
+			-1777.6,
+			-1771.4
+		],
+		[
+			-5486,
+			-5481,
+			-1777,
+			-1771.2
+		],
+		[
+			-5510.8,
+			-5506.5,
+			-1761.9,
+			-1753.6
+		],
+		[
+			-5445.8,
+			-5441,
+			-1761.7,
+			-1754.5
+		],
+		[
+			-5474.8,
+			-5464.1,
+			-1744,
+			-1738.4
+		],
+		[
+			-5442,
+			-5436,
+			-1742.6,
+			-1737.1
+		],
+		[
+			-5511.6,
+			-5507.4,
+			-1723.9,
+			-1717.1
+		]
+	];
+	function oldMasonParking(fromUV) {
+		const boundary = outline$1.map(([v, west]) => fromUV(west, v)).concat(outline$1.map(([v, , east]) => fromUV(east, v)).reverse());
+		const stripes = [], stalls = [];
+		for (const [row, [head, depth, lean, runs]] of rows.entries()) {
+			const pitch = lean ? 3.15 : 2.72;
+			const [dx, dz] = fromUV(-lean, -depth);
+			const heading = Math.atan2(dx, -dz);
+			for (const [start, end] of runs) {
+				const count = Math.floor((end - start) / pitch);
+				for (let i = 0; i <= count; i++) {
+					const u = start + i * pitch, v = head + depth / 2;
+					stripes.push([fromUV(u, head), fromUV(u + lean, head + depth)]);
+					if (i === count) break;
+					const center = u + (pitch + lean) / 2, [x, z] = fromUV(center, v);
+					stalls.push({
+						id: "mason-" + row + "-" + start + "-" + i,
+						row,
+						u: center,
+						v,
+						x,
+						z,
+						heading
+					});
+				}
+			}
+		}
+		return {
+			boundary,
+			stripes,
+			stalls,
+			planters: islands.map(([lo, hi, front, rear]) => [
+				fromUV(lo + .8, front),
+				fromUV(hi - .8, front),
+				fromUV(hi, front + .8),
+				fromUV(hi, rear - .8),
+				fromUV(hi - .8, rear),
+				fromUV(lo + .8, rear),
+				fromUV(lo, rear - .8),
+				fromUV(lo, front + .8)
+			])
+		};
+	}
+	//#endregion
+	//#region waterfront/presidio-frontages/site.mjs
+	var T = Math.atan2(-1038.01 + 1028.25, -4840.27 + 4900.76);
+	var C$4 = Math.cos(T);
+	var S$2 = Math.sin(T);
+	Object.freeze({
+		radians: T,
+		cos: C$4,
+		sin: S$2
+	});
+	/** Project frame (x, z) to the aligned frame [u, v]. */
+	var toUV = (x, z) => [x * C$4 + z * S$2, -x * S$2 + z * C$4];
+	/** Aligned frame (u, v) to the project frame [x, z]. */
+	var fromUV = (u, v) => [u * C$4 - v * S$2, u * S$2 + v * C$4];
+	/** Compass bearing (radians clockwise from north) of the aligned +u and +v directions. */
+	var BEARING = Object.freeze({
+		east: Math.atan2(C$4, -S$2),
+		south: Math.atan2(-S$2, -C$4)
+	});
+	var r2 = (v) => Math.round(v * 100) / 100;
+	/** The four corners of an aligned rectangle, project frame, clockwise on the map. */
+	var rectRing = ([u0, u1], [v0, v1]) => [
+		fromUV(u0, v0),
+		fromUV(u1, v0),
+		fromUV(u1, v1),
+		fromUV(u0, v1)
+	].map(([x, z]) => [r2(x), r2(z)]);
+	Object.freeze({
+		footprints: "DataSF Building Footprints (ynuv-fyni), records 201006.0000173 and 201006.0000910, as in public/tiles/sf/world.colliders.bin",
+		complex: "Presidio Trust, \"New Seven-Building Campus Leasing Opportunity at Presidio\", 2021-04-15 (1180 Old Mason St, seven wood-frame warehouses, 1917)",
+		store: "https://presidio.gov/explore/attractions/pet-food-express (1188 Old Mason St); storefronts.json sf-8c2d1100ba94 (NAICS 459910, pet supplies) on 201006.0000173",
+		lot: "https://presidio.gov/explore/itineraries/a-day-at-crissy-field-east-beach; NPS Public POIs and Roads (mapservices.nps.gov NationalDatasets); USDA NAIP via USGS USGSNAIPImagery",
+		trails: "NPS Public Trails (mapservices.nps.gov NationalDatasets/NPS_Public_Trails): Bay Trail 18640 and 20935, East Crissy Trail 16141",
+		licence: "NPS, USGS and USDA data: US federal works, public domain. DataSF: PDDL. Presidio Trust pages: facts only; no text, image or mark is copied.",
+		fetched: "2026-11-26"
+	});
+	Object.freeze(["sf-8c2d1100ba94"]);
+	/** DataSF records whose baked city mesh the frontages replace (hide them; keep their colliders). */
+	var REPLACED_BUILDINGS = Object.freeze([
+		"201006.0000173",
+		"201006.0000910",
+		"201006.0006616"
+	]);
+	/**
+	* The seven warehouses and their links, aligned rectangles [u0, u1] x [v0, v1] read from the
+	* footprint vertices (v -1795.5 is the shared north wall line, v -1774.6 the internal seam,
+	* v -1754.5 the south wall line). ridge/eave: absolute heights; topY of the footprint record
+	* is the ridge. Gable roofs run along u.
+	*/
+	var WAREHOUSES = Object.freeze([
+		{
+			id: "block1-north",
+			number: "1185",
+			record: "201006.0000910",
+			u: [-4880.5, -4818.9],
+			v: [-1795.3, -1774.4],
+			roof: "slate",
+			ridge: 10.42
+		},
+		{
+			id: "block1-south",
+			number: "1184",
+			record: "201006.0000910",
+			u: [-4880.5, -4818.9],
+			v: [-1774, -1754.3],
+			roof: "red",
+			ridge: 10.42
+		},
+		{
+			id: "block2-north",
+			number: "1186",
+			record: "201006.0000173",
+			u: [-4811.7, -4750.3],
+			v: [-1795.2, -1774.6],
+			roof: "slate",
+			ridge: 11.23
+		},
+		{
+			id: "block2-south",
+			number: "1183",
+			record: "201006.0000173",
+			u: [-4811.7, -4750.3],
+			v: [-1774.6, -1754.4],
+			roof: "slate",
+			ridge: 11.23
+		},
+		{
+			id: "block3-north",
+			number: "1187",
+			record: "201006.0000173",
+			u: [-4743.2, -4681.7],
+			v: [-1795.4, -1774.6],
+			roof: "slate",
+			ridge: 11.23
+		},
+		{
+			id: "block3-south",
+			number: "1182",
+			record: "201006.0000173",
+			u: [-4743, -4681.5],
+			v: [-1774.6, -1754.8],
+			roof: "slate",
+			ridge: 11.23
+		},
+		{
+			id: "block4-1188",
+			record: "201006.0000173",
+			u: [-4674.4, -4613],
+			v: [-1795.8, -1774.6],
+			roof: "slate",
+			ridge: 11.23,
+			number: "1188",
+			chamfer: [-4616.7, -1777.6]
+		}
+	]).map((w) => Object.freeze({
+		...w,
+		eave: w.ridge - (w.number === "1184" ? 3.7 : 2.9)
+	}));
+	var CRISSY_CAMPUS = Object.freeze([
+		{
+			id: "historic-center",
+			u: [-5239.09, -5206.97],
+			v: [-1793.5, -1778.25],
+			eave: 7.55,
+			ridge: 10.35,
+			across: false
+		},
+		{
+			id: "field-station",
+			u: [-5258.15, -5244.05],
+			v: [-1779.45, -1752.4],
+			eave: 4.05,
+			ridge: 6.8,
+			across: true
+		},
+		{
+			id: "learning-labs",
+			u: [-5217.3, -5205.35],
+			v: [-1772.55, -1752.6],
+			eave: 4.05,
+			ridge: 6.45,
+			across: true
+		}
+	]);
+	/** Low flat-roofed links on the same footprint records. */
+	var LINKS = Object.freeze([
+		{
+			id: "store-entry",
+			record: "201006.0000173",
+			u: [-4681.7, -4674.4],
+			v: [-1788.5, -1774.7],
+			top: 4.3,
+			glazed: true
+		},
+		{
+			id: "block2-3-link",
+			record: "201006.0000173",
+			u: [-4750.3, -4743.2],
+			v: [-1765.9, -1762.4],
+			top: 3.4
+		},
+		{
+			id: "1188-annex",
+			record: "201006.0000173",
+			u: [-4652.8, -4645.4],
+			v: [-1774.6, -1768.6],
+			top: 3.6
+		}
+	]);
+	/** The store: a fictional name on the real storefront at 1188 (no real name or mark is used). */
+	var STORE = Object.freeze({
+		name: "FAST PET",
+		tagline: "FEED  ·  SUPPLIES  ·  SELF-SERVE DOG WASH",
+		number: "1188",
+		building: "block4-1188",
+		listing: Object.freeze({
+			lat: 37.8046833,
+			lon: -122.449275
+		}),
+		deck: Object.freeze({
+			u: [-4681.7, -4674.4],
+			v: [-1795.4, -1788.5],
+			top: .45
+		}),
+		sign: Object.freeze({
+			u: [-4672.2, -4651.2],
+			y: [3.05, 4.95]
+		}),
+		gableSign: Object.freeze({
+			v: [-1795, -1789.2],
+			y: [4.05, 5.15]
+		})
+	});
+	/** Paved lot areas (aligned rectangles): the beach strip and the two blocks south of it. */
+	var LOT = Object.freeze({
+		strip: Object.freeze({
+			u: [-4930, -4618],
+			v: [-1962, -1943.5]
+		}),
+		central: Object.freeze({
+			u: [-4818.5, -4750],
+			v: [-1943.5, -1907]
+		}),
+		west: Object.freeze({
+			u: [-4925, -4884],
+			v: [-1943.5, -1904.5]
+		}),
+		island: Object.freeze({
+			u: [-4917.5, -4901],
+			v: [-1928, -1907]
+		}),
+		rows: Object.freeze({
+			north: [-1962, -1956.5],
+			south: [-1949, -1943.5]
+		}),
+		aisle: Object.freeze([-1956.5, -1949]),
+		pitch: 2.75,
+		openings: Object.freeze([
+			[-4930.5, -4919],
+			[-4820, -4810.5],
+			[-4752, -4740.5],
+			[-4684, -4672.5]
+		]),
+		beachCurb: Object.freeze([
+			-1962,
+			.3,
+			.15
+		])
+	});
+	/**
+	* The two drives from Mason St to the lot: the DataSF edge that joins Mason St, its Mason St
+	* node and the NAIP centreline of the real drive (u). Both are already drawn as road ribbons
+	* by the shipped tiles; the route curb leaves a gap at each.
+	*/
+	var DRIVES = Object.freeze([Object.freeze({
+		id: "east",
+		edge: "c19784001",
+		node: "n51533000",
+		naipU: -4746,
+		nps: 25957
+	}), Object.freeze({
+		id: "west",
+		edge: "c19783001",
+		node: "n51534000",
+		naipU: -4815.5,
+		nps: 26630
+	})]);
+	/**
+	* The end of the drive at Crissy Field (route end, DataSF node n51523000, where Old Mason St
+	* becomes Mason St). makeCurbs ends the route's curbs 8 m before the node and the side-street
+	* strip of Mason St starts 4.5 m past it, so both sides show a 12.5 m gap with no street there.
+	* NAIP shows: the north side is continuous walk (its crosswalk lands 10 to 13 m east of the
+	* node, on existing curb); the south side has one real drive, into the lot that NPS Public POIs
+	* 22682 marks "Parking". The drive (aligned u, half width, length) is read from the 0.12 m NAIP
+	* crop in the QA folder.
+	*/
+	var ROUTE_END = Object.freeze({
+		node: "n51523000",
+		edges: Object.freeze(["c19583000", "c15113000"]),
+		drive: Object.freeze({
+			u: -5419.8,
+			half: 3.6,
+			length: 22
+		}),
+		fillWest: -5,
+		lotPoint: Object.freeze([-122.45804287927272, 37.8034151277233])
+	});
+	/** DataSF edges inside the lot and its drives: no raised sidewalks there (curbRoads). */
+	var LOT_EDGES = Object.freeze([
+		"c15114000",
+		"c15115000",
+		"c15116000",
+		"c15117000",
+		"c15118000",
+		"c15119000",
+		"c15120000",
+		"c15121000",
+		"c15123000",
+		"c15124000",
+		"c15125000",
+		"c15126000",
+		"c19783001",
+		"c19783002",
+		"c19784001",
+		"c19784002"
+	]);
+	Object.freeze([
+		"n54194000",
+		"n54195000",
+		"n54196000",
+		"n54197000",
+		"n54198000",
+		"n54199000",
+		"n54201000",
+		"n54202000",
+		"n54203000",
+		"n54204000",
+		"n54205000"
+	]);
+	/** NPS Public Trails vertices, lon/lat exactly as the service returns them. */
+	var NPS_BAY_TRAIL = Object.freeze([
+		[-122.45256421458144, 37.804503962213516],
+		[-122.4497252532008, 37.80487557345171],
+		[-122.44915417312586, 37.804964499500784],
+		[-122.44871312107168, 37.80506460654131],
+		[-122.44869941406999, 37.80506771854258],
+		[-122.44848463404355, 37.80511642656224]
+	]);
+	var NPS_EAST_CRISSY = Object.freeze([
+		[-122.44869941406999, 37.80506771854258],
+		[-122.45037996143164, 37.80602084849786],
+		[-122.45043075044268, 37.80605052949659],
+		[-122.45046006846385, 37.806194946506295]
+	]);
+	Object.freeze([-122.45072647848204, 37.80600920847158]);
+	var local$1 = ([lon, lat]) => [r2((lon + 122.3937) * 88075.7734), r2(-(lat - 37.7955) * 110992.5853)];
+	/** East Crissy Trail (NPS 16141), project frame, gate end first. */
+	var EAST_CRISSY_TRAIL = Object.freeze(NPS_EAST_CRISSY.map(local$1));
+	var NPS_TRAIL_LINES = Object.freeze({
+		bayTrail: NPS_BAY_TRAIL.map(local$1),
+		eastCrissy: EAST_CRISSY_TRAIL
+	});
+	/** The Bay Trail band behind the Mason St north curb strip: offsets from the street centre (m). */
+	var BAY_TRAIL = Object.freeze({
+		inner: 8.05,
+		outer: 11.55,
+		edges: Object.freeze([
+			"c19524000",
+			"c19523000",
+			"c19522000",
+			"c19521000",
+			"c19520000"
+		]),
+		westU: -4959,
+		eastU: -4593.6
+	});
+	/** The welcome sign on the north verge just past Lyon St and Yacht Rd, facing westbound traffic. */
+	var WELCOME = Object.freeze({
+		u: -4604,
+		v: -1829,
+		length: 4.8,
+		depth: .7,
+		face: Math.PI / 7
+	});
+	function ringArea$2(ring) {
+		let a = 0;
+		for (let i = 0; i < ring.length; i++) {
+			const [x1, z1] = ring[i], [x2, z2] = ring[(i + 1) % ring.length];
+			a += x1 * z2 - x2 * z1;
+		}
+		return a / 2;
+	}
+	/** A polyline offset to one side by d (positive: left of travel in the x-z plane). */
+	function offsetLine$1(points, d) {
+		return points.map((p, i) => {
+			const a = points[Math.max(0, i - 1)], b = points[Math.min(points.length - 1, i + 1)];
+			const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+			return [p[0] + dz / l * d, p[1] - dx / l * d];
+		});
+	}
+	/** Points every `step` metres along a polyline (ends included). */
+	function resample$2(points, step) {
+		const out = [points[0]];
+		let carry = 0;
+		for (let i = 1; i < points.length; i++) {
+			const [ax, az] = points[i - 1], [bx, bz] = points[i], l = Math.hypot(bx - ax, bz - az);
+			let t = step - carry;
+			while (t < l) {
+				out.push([ax + (bx - ax) * t / l, az + (bz - az) * t / l]);
+				t += step;
+			}
+			carry = l - (t - step);
+		}
+		const last = points.at(-1);
+		if (Math.hypot(out.at(-1)[0] - last[0], out.at(-1)[1] - last[1]) > .2) out.push(last);
+		return out;
+	}
+	/** A band polygon between two offsets of a centre line, as one ring. */
+	function band(centre, inner, outer) {
+		return [...offsetLine$1(centre, inner), ...offsetLine$1(centre, outer).reverse()].map(([x, z]) => [r2(x), r2(z)]);
+	}
+	/** The Mason St centre from the Marina Gate west, gate first, from the (corrected) road graph. */
+	function masonCentre(roads) {
+		const byId = new Map(roads.edges.map((e) => [e.id, e]));
+		let at = "n27027000";
+		const pts = [];
+		for (const id of BAY_TRAIL.edges) {
+			const e = byId.get(id);
+			if (!e) throw new Error(`presidio-frontages: ${id} is missing from roads`);
+			const reverse = e.b === at;
+			if (!reverse && e.a !== at) throw new Error(`presidio-frontages: ${id} does not continue from ${at}`);
+			const p = reverse ? e.points.slice().reverse() : e.points;
+			for (const q of pts.length ? p.slice(1) : p) pts.push([q[0], q[1]]);
+			at = reverse ? e.a : e.b;
+		}
+		return pts;
+	}
+	/** The Mason St centre clipped to aligned u in [u0, u1], resampled every `step` m, east to west. */
+	function masonBetween(roads, u0, u1, step = 2) {
+		return resample$2(resample$2(masonCentre(roads), .5).filter(([x, z]) => {
+			const u = toUV(x, z)[0];
+			return u >= u0 && u <= u1;
+		}), step);
+	}
+	/** Every drawn and physical part, in the project frame. Pure; the same call gives the same site. */
+	function presidioSite(roads) {
+		const buildings = WAREHOUSES.map((w) => {
+			let ring = rectRing(w.u, w.v);
+			if (w.chamfer) {
+				const [cu, cv] = w.chamfer;
+				ring = [
+					fromUV(w.u[0], w.v[0]),
+					fromUV(w.u[1], w.v[0]),
+					fromUV(w.u[1], cv),
+					fromUV(cu, w.v[1]),
+					fromUV(w.u[0], w.v[1])
+				].map(([x, z]) => [r2(x), r2(z)]);
+			}
+			return {
+				...w,
+				ring,
+				roofRing: rectRing(w.u, w.v)
+			};
+		});
+		const links = LINKS.map((l) => ({
+			...l,
+			ring: rectRing(l.u, l.v)
+		}));
+		const lot = {
+			strip: rectRing(LOT.strip.u, LOT.strip.v),
+			central: rectRing(LOT.central.u, LOT.central.v),
+			west: rectRing(LOT.west.u, LOT.west.v),
+			island: rectRing(LOT.island.u, LOT.island.v)
+		};
+		const stalls = [];
+		const { pitch } = LOT;
+		for (const [row, [v0, v1]] of Object.entries(LOT.rows)) for (let u = LOT.strip.u[0] + 1; u + pitch <= LOT.strip.u[1] - 1; u += pitch) {
+			const uc = u + pitch / 2;
+			if (row === "south" && LOT.openings.some(([a, b]) => uc + pitch / 2 > a && uc - pitch / 2 < b)) continue;
+			const [x, z] = fromUV(uc, (v0 + v1) / 2);
+			stalls.push({
+				id: `${row}:${stalls.length}`,
+				row,
+				u: r2(uc),
+				x: r2(x),
+				z: r2(z),
+				heading: row === "north" ? BEARING.south + Math.PI : BEARING.south,
+				width: pitch,
+				depth: v1 - v0
+			});
+		}
+		const stripes = [];
+		for (const [row, [v0, v1]] of Object.entries(LOT.rows)) {
+			const us = stalls.filter((s) => s.row === row).flatMap((s) => [r2(s.u - pitch / 2), r2(s.u + pitch / 2)]);
+			for (const u of [...new Set(us)]) stripes.push([fromUV(u, v0), fromUV(u, v1)].map(([x, z]) => [r2(x), r2(z)]));
+		}
+		const curbLines = [];
+		{
+			const [v, width, height] = LOT.beachCurb;
+			curbLines.push({
+				id: "beach-curb",
+				u: LOT.strip.u,
+				v,
+				a: fromUV(LOT.strip.u[0], v),
+				b: fromUV(LOT.strip.u[1], v),
+				width,
+				height
+			});
+		}
+		const centre = masonBetween(roads, BAY_TRAIL.westU, BAY_TRAIL.eastU);
+		const trail = band(centre, -BAY_TRAIL.inner, -BAY_TRAIL.outer);
+		const trailSides = {
+			inner: offsetLine$1(centre, -BAY_TRAIL.inner),
+			outer: offsetLine$1(centre, -BAY_TRAIL.outer)
+		};
+		const trailCentre = offsetLine$1(centre, -(BAY_TRAIL.inner + BAY_TRAIL.outer) / 2).map(([x, z]) => [r2(x), r2(z)]);
+		const gateLink = [trailCentre[0], NPS_TRAIL_LINES.bayTrail.at(-1)];
+		const gateLinkSides = {
+			inner: offsetLine$1(resample$2(gateLink, 2), 1.75),
+			outer: offsetLine$1(resample$2(gateLink, 2), -1.75)
+		};
+		const crissyEnd = EAST_CRISSY_TRAIL.findIndex(([x, z]) => toUV(x, z)[1] < LOT.strip.v[1]);
+		let crissy = EAST_CRISSY_TRAIL.slice(0, crissyEnd < 0 ? void 0 : crissyEnd);
+		if (crissyEnd > 0) {
+			const [ax, az] = EAST_CRISSY_TRAIL[crissyEnd - 1], [bx, bz] = EAST_CRISSY_TRAIL[crissyEnd];
+			const va = toUV(ax, az)[1], vb = toUV(bx, bz)[1], t = (LOT.strip.v[1] + .3 - va) / (vb - va);
+			crissy = [...crissy, [r2(ax + (bx - ax) * t), r2(az + (bz - az) * t)]];
+		}
+		const crissyBand = band(crissy, 1.25, -1.25);
+		const crissySides = {
+			inner: offsetLine$1(resample$2(crissy, 2), 1.25),
+			outer: offsetLine$1(resample$2(crissy, 2), -1.25)
+		};
+		const deck = rectRing(STORE.deck.u, STORE.deck.v);
+		const welcome = (() => {
+			const [x, z] = fromUV(WELCOME.u, WELCOME.v);
+			const heading = BEARING.east + WELCOME.face;
+			return {
+				x: r2(x),
+				z: r2(z),
+				heading,
+				length: WELCOME.length,
+				depth: WELCOME.depth
+			};
+		})();
+		return {
+			terminusLot: oldMasonParking(fromUV),
+			buildings,
+			links,
+			lot,
+			stalls,
+			stripes,
+			curbLines,
+			trail,
+			trailSides,
+			trailCentre,
+			gateLink,
+			gateLinkSides,
+			crissy,
+			crissyBand,
+			crissySides,
+			deck,
+			welcome,
+			drives: DRIVES
+		};
+	}
+	/** The route-end drive surface without the curb data (the kerb is 5.7 m off the node). */
+	function routeEndDriveRing(roads) {
+		const node = (roads.nodes ?? []).find((n) => n.id === ROUTE_END.node);
+		const [, nv] = node ? toUV(node.x, node.z) : [0, -1805.1];
+		const d = ROUTE_END.drive, kerbV = nv + 5.7;
+		return rectRing([d.u - d.half, d.u + d.half], [kerbV - .2, kerbV + d.length]);
+	}
+	var FIELD = Object.freeze({
+		u: [-4930, -4598],
+		v: [-1943.5, -1818.6]
+	});
+	function presidioSurfaces(roads) {
+		const site = presidioSite(roads);
+		const sites = [
+			{
+				id: "presidio-east-beach-lot",
+				areas: [
+					{
+						kind: "meadow",
+						ring: site.lot.island
+					},
+					{
+						kind: "pavement",
+						ring: site.lot.strip
+					},
+					{
+						kind: "pavement",
+						ring: site.lot.central
+					},
+					{
+						kind: "pavement",
+						ring: site.lot.west
+					},
+					{
+						kind: "pavement",
+						ring: site.trail
+					},
+					{
+						kind: "pavement",
+						ring: band(site.gateLink, 1.75, -1.75)
+					},
+					{
+						kind: "pavement",
+						ring: site.crissyBand
+					},
+					{
+						kind: "pavement",
+						ring: site.deck
+					}
+				]
+			},
+			{
+				id: "old-mason-parking",
+				areas: [
+					...site.terminusLot.planters.map((ring) => ({
+						kind: "meadow",
+						ring
+					})),
+					{
+						kind: "pavement",
+						ring: site.terminusLot.boundary
+					},
+					{
+						kind: "pavement",
+						ring: rectRing([westDrive.u - westDrive.half, westDrive.u + westDrive.half], [westDrive.kerbV - .3, LOT_NORTH_V])
+					}
+				]
+			},
+			{
+				id: "presidio-route-end-drive",
+				areas: [{
+					kind: "pavement",
+					ring: routeEndDriveRing(roads)
+				}]
+			},
+			{
+				id: "presidio-east-beach-field",
+				areas: [{
+					kind: "meadow",
+					ring: rectRing(FIELD.u, FIELD.v)
+				}]
+			}
+		];
+		for (const s of sites) {
+			const xs = s.areas.flatMap((a) => a.ring.map((p) => p[0])), zs = s.areas.flatMap((a) => a.ring.map((p) => p[1]));
+			s.bounds = [
+				Math.min(...xs),
+				Math.min(...zs),
+				Math.max(...xs),
+				Math.max(...zs)
+			].map(r2);
+			for (const a of s.areas) if (ringArea$2(a.ring) < 0) a.ring.reverse();
+		}
+		return sites.map(({ id, bounds, areas }) => ({
+			id,
+			bounds,
+			areas
+		}));
+	}
+	var CELL$3 = 8;
+	var cellKey$2 = (x, z) => Math.floor(x / CELL$3) + "," + Math.floor(z / CELL$3);
+	function gridInsert(grid, box, item) {
+		for (let cx = Math.floor(box[0] / CELL$3); cx <= Math.floor(box[2] / CELL$3); cx++) for (let cz = Math.floor(box[1] / CELL$3); cz <= Math.floor(box[3] / CELL$3); cz++) {
+			const k = cx + "," + cz;
+			if (!grid.has(k)) grid.set(k, []);
+			grid.get(k).push(item);
+		}
+	}
+	/**
+	* The real curb cut at each drive. makeCurbs leaves a 16 m gap in the north curb strip of Mason
+	* St at each drive (the DataSF ribbon, its margins and the junction trim). A drive is 7.8 m
+	* wide. This refills the strip from each gap end to `flare` m short of the drive, with curb
+	* segments made by curbs.mjs from the same street, and ramps each new slab end down to the
+	* road over that `flare` (a flared driveway cut; the crosswalk across the mouth is kept).
+	* routeCurbs: the guided route's curbs (makeCurbs output, after any trim).
+	*/
+	function curbCuts(routeCurbs, roads, world, flare = 1.4) {
+		const byId = new Map(roads.edges.map((e) => [e.id, e]));
+		const nodes = new Map((roads.nodes ?? []).map((n) => [n.id, n]));
+		const height = curbGround(world);
+		return DRIVES.map((d) => {
+			const e = byId.get(d.edge);
+			if (!e) throw new Error(`presidio-frontages: drive edge ${d.edge} is missing`);
+			const n = nodes.get(d.node);
+			const node = n ? [n.x, n.z] : e.a === d.node ? e.points[0] : e.points.at(-1);
+			const [nu, nv] = toUV(node[0], node[1]);
+			const half = e.widthM / 2;
+			const ends = [];
+			for (const seg of routeCurbs.segments) for (const p of [seg.a, seg.b]) {
+				if (toUV(p.nx, p.nz)[1] > -.5) continue;
+				const [pu, pv] = toUV(p.x, p.z);
+				if (Math.abs(pv - nv) < 9 && Math.abs(pu - nu) < 16) ends.push({
+					p,
+					du: pu - nu
+				});
+			}
+			const west = ends.filter((q) => q.du < -1).sort((a, b) => b.du - a.du)[0];
+			const east = ends.filter((q) => q.du > 1).sort((a, b) => a.du - b.du)[0];
+			if (!west || !east) return {
+				...d,
+				node: [r2(node[0]), r2(node[1])],
+				gap: null,
+				fill: [],
+				flares: []
+			};
+			const fill = [];
+			const cutAt = half + flare;
+			for (const id of BAY_TRAIL.edges) {
+				const m = byId.get(id);
+				if (!(m.a === d.node || m.b === d.node)) continue;
+				const path = makePath$1(m.points.map((q) => q[0]), m.points.map((q) => q[1]));
+				const probe = (side) => toUV(curbSample(path, path.len / 2, side, m.widthM / 2, height).nx, curbSample(path, path.len / 2, side, m.widthM / 2, height).nz)[1];
+				const side = probe(1) < 0 ? 1 : -1;
+				const uAt = (s) => toUV(...(() => {
+					const q = curbSample(path, s, side, m.widthM / 2, height);
+					return [q.x, q.z];
+				})())[0] - nu;
+				const sAt = (du) => {
+					let lo = 0, hi = path.len;
+					const rising = uAt(hi) > uAt(lo);
+					for (let i = 0; i < 40; i++) {
+						const mid = (lo + hi) / 2;
+						if (uAt(mid) < du === rising) lo = mid;
+						else hi = mid;
+					}
+					return (lo + hi) / 2;
+				};
+				for (const [from, to] of [[west.du, -cutAt], [cutAt, east.du]]) {
+					const lo = Math.max(from, Math.min(uAt(0), uAt(path.len))), hi = Math.min(to, Math.max(uAt(0), uAt(path.len)));
+					if (hi - lo < .3) continue;
+					const s0 = sAt(lo), s1 = sAt(hi), n = Math.max(1, Math.ceil(Math.abs(s1 - s0) / CURB_STEP));
+					for (let k = 0; k < n; k++) {
+						const seg = curbSegment(curbSample(path, s0 + (s1 - s0) * k / n, side, m.widthM / 2, height), curbSample(path, s0 + (s1 - s0) * (k + 1) / n, side, m.widthM / 2, height));
+						if (seg) fill.push(seg);
+					}
+				}
+			}
+			const flares = [];
+			for (const sign of [-1, 1]) {
+				const pts = fill.flatMap((g) => [g.a, g.b]).filter((p) => Math.sign(toUV(p.x, p.z)[0] - nu) === sign);
+				if (!pts.length) continue;
+				const p = pts.sort((a, b) => Math.abs(toUV(a.x, a.z)[0] - nu) - Math.abs(toUV(b.x, b.z)[0] - nu))[0];
+				flares.push({
+					a: [p.x, p.z],
+					n: [p.nx, p.nz],
+					width: CURB_WIDTH,
+					dir: [-C$4 * sign, -S$2 * sign],
+					length: flare,
+					base: p.y,
+					outerBase: p.outerY
+				});
+			}
+			return {
+				...d,
+				node: [r2(node[0]), r2(node[1])],
+				drive: {
+					u: r2(nu),
+					half
+				},
+				gap: {
+					west: {
+						x: r2(west.p.x),
+						z: r2(west.p.z),
+						du: r2(west.du)
+					},
+					east: {
+						x: r2(east.p.x),
+						z: r2(east.p.z),
+						du: r2(east.du)
+					},
+					width: r2(east.du - west.du)
+				},
+				fill,
+				flares
+			};
+		});
+	}
+	/**
+	* Curb segments (curbs.mjs form) on one side of Mason St, between two offsets du from a node
+	* along u, built on whichever of `edgeIds` covers each part. side: 'north' or 'south'.
+	*/
+	function fillSide(roads, world, edgeIds, nodeId, nu, side, from, to) {
+		const byId = new Map(roads.edges.map((e) => [e.id, e]));
+		const height = curbGround(world), out = [];
+		for (const id of edgeIds) {
+			const m = byId.get(id);
+			if (!m || !(m.a === nodeId || m.b === nodeId)) continue;
+			const path = makePath$1(m.points.map((q) => q[0]), m.points.map((q) => q[1]));
+			const half = m.widthM / 2;
+			const nv = (sd) => {
+				const q = curbSample(path, path.len / 2, sd, half, height);
+				return toUV(q.nx, q.nz)[1];
+			};
+			const sd = side === "north" === nv(1) < 0 ? 1 : -1;
+			const uAt = (sx) => {
+				const q = curbSample(path, sx, sd, half, height);
+				return toUV(q.x, q.z)[0] - nu;
+			};
+			const rising = uAt(path.len) > uAt(0);
+			const sAt = (du) => {
+				let lo = 0, hi = path.len;
+				for (let i = 0; i < 40; i++) {
+					const mid = (lo + hi) / 2;
+					if (uAt(mid) < du === rising) lo = mid;
+					else hi = mid;
+				}
+				return (lo + hi) / 2;
+			};
+			const lo = Math.max(Math.min(from, to), Math.min(uAt(0), uAt(path.len))), hi = Math.min(Math.max(from, to), Math.max(uAt(0), uAt(path.len)));
+			if (hi - lo < .3) continue;
+			const s0 = sAt(lo), s1 = sAt(hi), n = Math.max(1, Math.ceil(Math.abs(s1 - s0) / CURB_STEP));
+			for (let k = 0; k < n; k++) {
+				const seg = curbSegment(curbSample(path, s0 + (s1 - s0) * k / n, sd, half, height), curbSample(path, s0 + (s1 - s0) * (k + 1) / n, sd, half, height));
+				if (seg) out.push(seg);
+			}
+		}
+		return out;
+	}
+	/** The flare at the fill end nearest `towardDu` (a slab end ramping into the drive). */
+	function flareAt(fill, nu, towardDu, flare) {
+		const pts = fill.flatMap((g) => [g.a, g.b]);
+		if (!pts.length) return null;
+		const p = pts.sort((a, b) => Math.abs(toUV(a.x, a.z)[0] - nu - towardDu) - Math.abs(toUV(b.x, b.z)[0] - nu - towardDu))[0];
+		const dir = Math.sign(towardDu - (toUV(p.x, p.z)[0] - nu));
+		return {
+			a: [p.x, p.z],
+			n: [p.nx, p.nz],
+			width: CURB_WIDTH,
+			dir: [C$4 * dir, S$2 * dir],
+			length: flare,
+			base: p.y,
+			outerBase: p.outerY
+		};
+	}
+	/**
+	* The route end at Crissy Field: the north walk refilled whole; on the south side, the walk
+	* refilled up to the real drive with a flared cut into it. The route curbs end at the last slab
+	* found in routeCurbs; the side-street strip is cut at the drive by curbRoads.
+	*/
+	function routeEndCut(routeCurbs, roads, world, flare = 1.4) {
+		const node = (roads.nodes ?? []).find((n) => n.id === ROUTE_END.node);
+		if (!node) return null;
+		const [nu, nv] = toUV(node.x, node.z);
+		const ends = {
+			north: -Infinity,
+			south: -Infinity
+		};
+		for (const side of ["north", "south"]) {
+			let best = Infinity;
+			for (const seg of routeCurbs.segments) for (const p of [seg.a, seg.b]) {
+				const [pu, pv] = toUV(p.x, p.z);
+				if ((side === "north" ? pv < nv : pv > nv) && Math.abs(pv - nv) < 9 && pu - nu > .5 && pu - nu < best) best = pu - nu;
+			}
+			ends[side] = best;
+		}
+		if (!Number.isFinite(ends.north) || !Number.isFinite(ends.south)) return null;
+		const d = ROUTE_END.drive, du = d.u - nu;
+		const north = fillSide(roads, world, ROUTE_END.edges, ROUTE_END.node, nu, "north", ROUTE_END.fillWest, ends.north);
+		const south = fillSide(roads, world, ROUTE_END.edges, ROUTE_END.node, nu, "south", du + d.half + flare, ends.south);
+		const f = flareAt(south, nu, du + d.half, flare);
+		const kerbV = nv + 5.7;
+		return {
+			id: "route-end",
+			node: [r2(node.x), r2(node.z)],
+			gaps: {
+				north: [ROUTE_END.fillWest, r2(ends.north)],
+				south: [r2(du + d.half + flare), r2(ends.south)]
+			},
+			drive: {
+				u: d.u,
+				half: d.half
+			},
+			fill: [...north, ...south],
+			flares: f ? [f] : [],
+			surface: rectRing([d.u - d.half, d.u + d.half], [kerbV - .2, kerbV + d.length]),
+			stub: [fromUV(d.u, kerbV - .3), fromUV(d.u, kerbV + d.length)].map(([x, z]) => [r2(x), r2(z)])
+		};
+	}
+	/**
+	* The site's physical layer: build once after makeCurbs.
+	*  - contact(x, z): height above the road of the site's raised parts (the beach curb, the curb
+	*    cut flares that ramp each slab end to the road, and the store deck), 0 elsewhere. Combine
+	*    it with the route curbs wherever curbs.contact feeds a tyre.
+	*  - paved(x, z), surfaceKind(x, z): 'pavement' | 'meadow' | null (outside the site).
+	*  - obstacles: fixed circles {x, z, r} (sign plinth, deck edge, lot bollards); nearby(car).
+	*  - parkedCars(world): a few cars in the stalls, in parked.mjs's vehicle form.
+	*  - curbRoads(roads): roads for createCurbView: the lot's streets get no raised sidewalks.
+	*/
+	function createPresidioSite({ world, roads, routeCurbs }) {
+		const site = presidioSite(roads);
+		const cuts = routeCurbs ? curbCuts(routeCurbs, roads, world) : [];
+		const end = routeCurbs ? routeEndCut(routeCurbs, roads, world) : null;
+		if (end) cuts.push(end);
+		const surfaces = presidioSurfaces(roads);
+		const grid = /* @__PURE__ */ new Map();
+		const items = [];
+		for (const c of site.curbLines) {
+			const item = {
+				kind: "strip",
+				u: c.u,
+				v: c.v,
+				width: c.width,
+				height: c.height
+			};
+			items.push(item);
+			const xs = [c.a[0], c.b[0]], zs = [c.a[1], c.b[1]];
+			gridInsert(grid, [
+				Math.min(...xs) - 1,
+				Math.min(...zs) - 1,
+				Math.max(...xs) + 1,
+				Math.max(...zs) + 1
+			], item);
+		}
+		for (const cut of cuts) for (const f of cut.flares ?? []) {
+			const [ax, az] = f.a, [nx, nz] = f.n;
+			const item = {
+				kind: "flare",
+				ax,
+				az,
+				nx,
+				nz,
+				width: f.width,
+				dx: f.dir[0],
+				dz: f.dir[1],
+				length: f.length,
+				height: .16
+			};
+			items.push(item);
+			gridInsert(grid, [
+				ax - 4,
+				az - 4,
+				ax + 4,
+				az + 4
+			], item);
+		}
+		const curbFill = cuts.flatMap((c) => c.fill);
+		for (const seg of curbFill) {
+			const item = {
+				kind: "segment",
+				seg
+			};
+			items.push(item);
+			gridInsert(grid, [
+				Math.min(seg.a.x, seg.b.x) - CURB_WIDTH,
+				Math.min(seg.a.z, seg.b.z) - CURB_WIDTH,
+				Math.max(seg.a.x, seg.b.x) + CURB_WIDTH,
+				Math.max(seg.a.z, seg.b.z) + CURB_WIDTH
+			], item);
+		}
+		for (const ring of site.terminusLot.planters) {
+			const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
+			gridInsert(grid, [
+				Math.min(...xs),
+				Math.min(...zs),
+				Math.max(...xs),
+				Math.max(...zs)
+			], {
+				kind: "planter",
+				ring
+			});
+		}
+		{
+			const item = {
+				kind: "deck",
+				u: STORE.deck.u,
+				v: STORE.deck.v,
+				height: STORE.deck.top
+			};
+			items.push(item);
+			const xs = site.deck.map((p) => p[0]), zs = site.deck.map((p) => p[1]);
+			gridInsert(grid, [
+				Math.min(...xs),
+				Math.min(...zs),
+				Math.max(...xs),
+				Math.max(...zs)
+			], item);
+		}
+		function itemHeight(it, x, z) {
+			if (it.kind === "planter") return pointInPolygon(x, z, it.ring) ? .14 : 0;
+			if (it.kind === "strip") {
+				const [u, v] = toUV(x, z), across = v - it.v;
+				if (u < it.u[0] - .05 || u > it.u[1] + .05 || across < -.12 || across > it.width + .12) return 0;
+				return it.height * Math.max(0, Math.min(1, (across + .12) / .24, (it.width + .12 - across) / .24));
+			}
+			if (it.kind === "flare") {
+				const px = x - it.ax, pz = z - it.az;
+				const across = px * it.nx + pz * it.nz;
+				if (across < -.1 || across > it.width + .1) return 0;
+				const along = px * it.dx + pz * it.dz;
+				if (along < -.05 || along > it.length) return 0;
+				return it.height * Math.max(0, 1 - along / it.length);
+			}
+			if (it.kind === "segment") return segmentHeight(it.seg, x, z);
+			if (it.kind === "deck") {
+				const [u, v] = toUV(x, z);
+				if (u < it.u[0] || u > it.u[1] || v > it.v[1] || v < it.v[0] - .24) return 0;
+				return it.height * Math.max(0, Math.min(1, (v - it.v[0] + .24) / .24));
+			}
+			return 0;
+		}
+		function contact(x, z) {
+			const bin = grid.get(cellKey$2(x, z));
+			if (!bin) return 0;
+			let best = 0;
+			for (const it of bin) best = Math.max(best, itemHeight(it, x, z));
+			return best;
+		}
+		const areas = surfaces.flatMap((s) => s.areas);
+		const box = surfaces.reduce((b, s) => [
+			Math.min(b[0], s.bounds[0]),
+			Math.min(b[1], s.bounds[1]),
+			Math.max(b[2], s.bounds[2]),
+			Math.max(b[3], s.bounds[3])
+		], [
+			Infinity,
+			Infinity,
+			-Infinity,
+			-Infinity
+		]);
+		function surfaceKind(x, z) {
+			if (x < box[0] || z < box[1] || x > box[2] || z > box[3]) return null;
+			for (const a of areas) if (pointInPolygon(x, z, a.ring)) return a.kind;
+			return null;
+		}
+		const paved = (x, z) => surfaceKind(x, z) === "pavement";
+		const obstacles = [];
+		{
+			const w = site.welcome, ex = Math.sin(w.heading + Math.PI / 2), ez = -Math.cos(w.heading + Math.PI / 2);
+			for (const t of [
+				-1.65,
+				-.55,
+				.55,
+				1.65
+			]) obstacles.push({
+				id: "welcome",
+				x: r2(w.x + ex * t),
+				z: r2(w.z + ez * t),
+				r: .45
+			});
+			for (let u = STORE.deck.u[0] + .3; u <= STORE.deck.u[1] - .3 + 1e-6; u += .6) {
+				const [x, z] = fromUV(u, STORE.deck.v[0] + .2);
+				obstacles.push({
+					id: "deck",
+					x: r2(x),
+					z: r2(z),
+					r: .32
+				});
+			}
+			for (const u of [LOT.strip.u[0] + .4, LOT.strip.u[1] - .4]) for (const v of [
+				LOT.strip.v[0] + 1.5,
+				LOT.strip.v[0] + 4.5,
+				LOT.strip.v[1] - 4.5,
+				LOT.strip.v[1] - 1.5
+			]) {
+				const [x, z] = fromUV(u, v);
+				obstacles.push({
+					id: "bollard",
+					x: r2(x),
+					z: r2(z),
+					r: .14
+				});
+			}
+		}
+		const campusBins = /* @__PURE__ */ new Map();
+		for (const building of CRISSY_CAMPUS.filter((b) => b.across)) {
+			const ring = rectRing(building.u, building.v);
+			for (let side = 0; side < ring.length; side++) {
+				const a = ring[side], b = ring[(side + 1) % ring.length];
+				const steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / .82);
+				for (let i = 0; i < steps; i++) {
+					const x = a[0] + (b[0] - a[0]) * i / steps, z = a[1] + (b[1] - a[1]) * i / steps;
+					const key = cellKey$2(x, z);
+					if (!campusBins.has(key)) campusBins.set(key, []);
+					campusBins.get(key).push({
+						x,
+						z,
+						r: .42,
+						person: false
+					});
+				}
+			}
+		}
+		function nearby(car, reach = 12) {
+			const out = [];
+			for (const o of obstacles) if (Math.abs(o.x - car.x) < reach && Math.abs(o.z - car.z) < reach) out.push({
+				x: o.x,
+				z: o.z,
+				r: o.r,
+				person: false
+			});
+			for (let ix = Math.floor((car.x - reach) / CELL$3); ix <= Math.floor((car.x + reach) / CELL$3); ix++) for (let iz = Math.floor((car.z - reach) / CELL$3); iz <= Math.floor((car.z + reach) / CELL$3); iz++) for (const o of campusBins.get(ix + "," + iz) ?? []) if (Math.abs(o.x - car.x) < reach && Math.abs(o.z - car.z) < reach) out.push(o);
+			return out;
+		}
+		/** Parked cars for createParked's list: same record shape, deterministic. */
+		function pickCars(rows, w, count, focusU) {
+			const chosen = [];
+			const scored = rows.map((s, i) => ({
+				s,
+				k: (Math.imul(i + 17, 2654435761) >>> 0) % 997 / 997 + Math.min(Math.abs(s.u - focusU), 120) / 200
+			}));
+			scored.sort((a, b) => a.k - b.k);
+			for (const { s } of scored) {
+				if (chosen.length >= count) break;
+				if (chosen.some((c) => Math.abs(c.s.u - s.u) < LOT.pitch * 1.5 && c.s.row === s.row)) continue;
+				const seed = Math.imul(chosen.length + 3, 2246822519) >>> 0;
+				const model = parkedPick(streetVehicles, seed, seed >>> 9);
+				const heading = (seed >>> 7) % 2 ? s.heading : s.heading + Math.PI;
+				const y = w ? meshGroundHeight(w, s.x, s.z) : 0;
+				const state = makeCar(s.x, s.z, heading, y);
+				const v = {
+					id: `parked:presidio-lot:${s.id}`,
+					model,
+					mass: model.mass,
+					home: state,
+					state,
+					seed: seed ^ 1540483477,
+					awake: false
+				};
+				if (w) {
+					if (vehicleCircles(v).some((c) => circleBlockedBand(w, c.x, c.z, c.r + .12, y + .3, y + 1.5) || propsNear(w, c.x, c.z, c.r + .6).some((o) => Math.hypot(o.x - c.x, o.z - c.z) < c.r + o.r + .1))) continue;
+				}
+				chosen.push({
+					s,
+					v
+				});
+			}
+			return chosen.map((c) => c.v);
+		}
+		const parkedCars = (w = world, count = 8) => pickCars(site.stalls, w, count, -4772.8);
+		const terminusParkedCars = (w = world, count = 12) => pickCars(site.terminusLot.stalls, w, count, -5472);
+		return {
+			site,
+			cuts,
+			curbFill,
+			surfaces,
+			contact,
+			surfaceKind,
+			paved,
+			obstacles,
+			nearby,
+			parkedCars,
+			terminusParkedCars,
+			replacedBuildings: REPLACED_BUILDINGS,
+			curbRoads: (r = roads) => curbRoads(r),
+			info: () => ({
+				stalls: site.stalls.length,
+				obstacles: obstacles.length,
+				cuts: cuts.map((c) => ({
+					id: c.id,
+					gap: c.gap?.width ?? c.gaps,
+					fill: c.fill.length,
+					flares: c.flares.length
+				}))
+			})
+		};
+	}
+	/** roads.json for the curb layer only: the lot's streets become kind 'alley' (no sidewalk strip). */
+	function curbRoads(roads) {
+		const lot = new Set(LOT_EDGES);
+		const edges = roads.edges.map((e) => lot.has(e.id) ? {
+			...e,
+			kind: "alley"
+		} : e);
+		const node = (roads.nodes ?? []).find((n) => n.id === ROUTE_END.node);
+		if (node) {
+			const [, nv] = toUV(node.x, node.z), d = ROUTE_END.drive, kerbV = nv + 5.7;
+			const points = [fromUV(d.u, kerbV - .3), fromUV(d.u, kerbV + d.length)].map(([x, z]) => [r2(x), r2(z)]);
+			const westPoints = [fromUV(westDrive.u, westDrive.kerbV - .3), fromUV(westDrive.u, LOT_NORTH_V + 3)].map(([x, z]) => [r2(x), r2(z)]);
+			edges.push({
+				id: "presidio-frontages:old-mason-west-drive",
+				a: "presidio-frontages:west-drive-a",
+				b: "presidio-frontages:west-drive-b",
+				kind: "alley",
+				lanes: 2,
+				oneway: false,
+				widthM: 2 * westDrive.half,
+				name: "Old Mason lot west drive",
+				points: westPoints
+			});
+			edges.push({
+				id: "presidio-frontages:route-end-drive",
+				a: "presidio-frontages:route-end-a",
+				b: "presidio-frontages:route-end-b",
+				kind: "alley",
+				lanes: 2,
+				oneway: false,
+				widthM: 2 * d.half,
+				name: "Crissy Field lot drive",
+				points
+			});
+		}
+		return {
+			...roads,
+			edges
+		};
+	}
+	//#endregion
+	//#region visionos/core/side-curbs.mjs
+	/** A chunk's place as one whole number, for the app's events: its key "cx,cz" in the game's own grid. */
+	var chunkCode = (chunk) => (chunk.cx + 1024) * 2048 + (chunk.cz + 1024);
+	/** The game's key of a chunk from its code (chunkCode). */
+	var chunkKeyOf = (code) => `${Math.floor(code / 2048) - 1024},${code % 2048 - 1024}`;
+	/**
+	* The streets the stream reads: the slice's own, with the streets that meet them at their corners
+	* in among them where the city has them (each carried street's `at`: how many of the slice's
+	* streets come before it in the city's list).
+	*/
+	function sideCurbStreets(slice) {
+		const own = slice.roads.edges, extra = slice.kerbs?.edges ?? [];
+		const edges = [];
+		let k = 0;
+		for (const { at, edge } of extra) {
+			while (k < at) edges.push(own[k++]);
+			edges.push(edge);
+		}
+		while (k < own.length) edges.push(own[k++]);
+		return {
+			...slice.roads,
+			edges
+		};
+	}
+	/** The junction records the stream reads: the slice's own and those at the carried corners. */
+	var sideCurbMarkings = (slice) => ({ junctions: [...slice.markings?.junctions ?? [], ...slice.kerbs?.junctions ?? []] });
+	/** The game's stream of side-street kerbs over the slice, or null for a slice that does not carry them. */
+	function makeSideCurbs(slice, world, route) {
+		if (!slice.kerbs) return null;
+		return createNeighborhoodCurbs(curbRoads(sideCurbStreets(slice)), world, {
+			route,
+			markings: sideCurbMarkings(slice)
+		});
+	}
 	//#endregion
 	//#region waterfront/streetcar/alignment.mjs
 	var clamp$14 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -73778,11 +75223,11 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/streetcar/physics.mjs
 	var C$3 = SPEC.car;
-	var HALF$3 = C$3.length / 2;
+	var HALF$4 = C$3.length / 2;
 	var HW$2 = C$3.width / 2;
 	var TRUCK = C$3.truckCentres / 2;
 	var FOOTPRINT = Object.freeze({
-		halfLength: HALF$3,
+		halfLength: HALF$4,
 		halfWidth: HW$2,
 		circles: 10
 	});
@@ -73825,7 +75270,7 @@ var FogCityDriveCore = (function(exports) {
 			vz: pose.tz * speed,
 			box: {
 				heading: pose.heading,
-				hl: HALF$3,
+				hl: HALF$4,
 				hw: HW$2
 			},
 			y: pose.y,
@@ -73835,7 +75280,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** Circles of radius half the width along the body axis; they cover the box to within 0.18 m. */
 	function footprintCircles(pose, body) {
-		const n = FOOTPRINT.circles, span = HALF$3 - HW$2, out = [];
+		const n = FOOTPRINT.circles, span = HALF$4 - HW$2, out = [];
 		for (let i = 0; i < n; i++) {
 			const o = -span + 2 * span * i / (n - 1);
 			out.push({
@@ -73903,7 +75348,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** The front slice of a car at s moved t metres along its path. */
 	function probe(path, s, t, slice) {
-		const front = pathAt(path, s + HALF$3 + t), back = pathAt(path, s + HALF$3 + t - slice);
+		const front = pathAt(path, s + HALF$4 + t), back = pathAt(path, s + HALF$4 + t - slice);
 		const dx = front.x - back.x, dz = front.z - back.z, l = Math.hypot(dx, dz) || 1;
 		return {
 			x: (front.x + back.x) / 2,
@@ -73921,7 +75366,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/streetcar/service.mjs
-	var HALF$2 = SPEC.car.length / 2;
+	var HALF$3 = SPEC.car.length / 2;
 	var clamp$13 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	var ticks = (seconds) => Math.round(seconds / DT);
 	function initialState(alignment) {
@@ -73992,14 +75437,14 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	function rearA(alignment, car) {
-		return pathAt(alignment.legs[car.leg].path, car.s - HALF$2).a;
+		return pathAt(alignment.legs[car.leg].path, car.s - HALF$3).a;
 	}
 	/** True while another car holds the terminal this leg runs into. */
 	function blockOccupied(alignment, cars, self) {
 		const leg = self.leg, block = leg === "nb" ? alignment.blocks.north : alignment.blocks.south;
 		for (const c of cars) {
 			if (c.id === self.id) continue;
-			if (c.leg === block.entry.leg && c.s + HALF$2 >= block.entry.s) return true;
+			if (c.leg === block.entry.leg && c.s + HALF$3 >= block.entry.s) return true;
 			if (c.leg === block.clear.leg) {
 				const r = rearA(alignment, c);
 				if (leg === "nb" ? r > block.clear.a : r < block.clear.a) return true;
@@ -74010,7 +75455,7 @@ var FogCityDriveCore = (function(exports) {
 	/** Distance a car may move before it is `standoff` from something ahead, and what that is. */
 	function obstruction(alignment, car, others) {
 		const path = alignment.legs[car.leg].path, v = Math.max(0, car.v);
-		const reach = Math.min(path.length - car.s - HALF$2, v * v / (2 * SERVICE$1.brake) + 14);
+		const reach = Math.min(path.length - car.s - HALF$3, v * v / (2 * SERVICE$1.brake) + 14);
 		let gap = Infinity, now = Infinity, key = null, nowKey = null;
 		if (reach <= 0) return {
 			gap,
@@ -74018,13 +75463,13 @@ var FogCityDriveCore = (function(exports) {
 			key,
 			nowKey
 		};
-		const f0 = pathAt(path, car.s + HALF$2 - 2.5), f1 = pathAt(path, car.s + HALF$2 + reach);
+		const f0 = pathAt(path, car.s + HALF$3 - 2.5), f1 = pathAt(path, car.s + HALF$3 + reach);
 		const aLo = Math.min(f0.a, f1.a), aHi = Math.max(f0.a, f1.a);
 		let dLo = Infinity, dHi = -Infinity;
 		for (const q of [
 			f0,
 			f1,
-			pathAt(path, car.s + HALF$2 + reach / 2)
+			pathAt(path, car.s + HALF$3 + reach / 2)
 		]) {
 			dLo = Math.min(dLo, q.d);
 			dHi = Math.max(dHi, q.d);
@@ -74079,7 +75524,7 @@ var FogCityDriveCore = (function(exports) {
 				x: p.x,
 				z: p.z,
 				heading: p.heading,
-				hl: HALF$2,
+				hl: HALF$3,
 				hw: SPEC.car.width / 2,
 				vx: p.tx * c.v,
 				vz: p.tz * c.v
@@ -74101,7 +75546,7 @@ var FogCityDriveCore = (function(exports) {
 	/** Metres from the car's nose along `path` to the first point `held` there, within `reach`; Infinity if none. */
 	function heldAhead(path, s, reach, held) {
 		for (let d = 0; d <= reach; d += 4) {
-			const p = pathAt(path, Math.min(path.length, s + HALF$2 + d));
+			const p = pathAt(path, Math.min(path.length, s + HALF$3 + d));
 			if (held(p.x, p.z)) return d;
 		}
 		return Infinity;
@@ -74172,7 +75617,7 @@ var FogCityDriveCore = (function(exports) {
 					allow = Math.min(allow, player);
 					if (player < .05) hold = "driver";
 				}
-				const front = car.s + HALF$2, rear = car.s - HALF$2, [c0, c1] = leg.crossover;
+				const front = car.s + HALF$3, rear = car.s - HALF$3, [c0, c1] = leg.crossover;
 				allow = Math.min(allow, curve(leg.s1 - car.s));
 				if (rear < c1) {
 					const limit = front >= c0 ? SERVICE$1.crossoverSpeed : curve(c0 - front, SERVICE$1.crossoverSpeed);
@@ -74220,7 +75665,7 @@ var FogCityDriveCore = (function(exports) {
 				if (nowKey !== "cab") car.v = 0;
 				hold = "contact";
 			}
-			s = clamp$13(s, HALF$2 + .3, path.length - HALF$2 - .3);
+			s = clamp$13(s, HALF$3 + .3, path.length - HALF$3 - .3);
 			car.s = s;
 			car.hold = hold;
 			if (car.mode === "run" && car.s >= leg.s1 - .02 && car.v < .05) {
@@ -74376,7 +75821,7 @@ var FogCityDriveCore = (function(exports) {
 	var ID_BASE = 81e4;
 	var ID_SPAN = 9e4;
 	var SIGHT_BEHIND = Math.PI * .62;
-	var HALF$1 = SPEC.car.length / 2;
+	var HALF$2 = SPEC.car.length / 2;
 	SPEC.car.width / 2;
 	var SEPARATE = .42;
 	var DOOR_SPEED = .85;
@@ -74593,7 +76038,7 @@ var FogCityDriveCore = (function(exports) {
 			if (c.mode !== "run" || c.leg !== p.arriveLeg) continue;
 			const leg = al.legs[c.leg], left = leg.s1 - c.s;
 			if (left < 0 || left > 170) continue;
-			const front = pathAt(leg.path, Math.min(leg.path.length, c.s + HALF$1));
+			const front = pathAt(leg.path, Math.min(leg.path.length, c.s + HALF$2));
 			if (!best || left < best.left) best = {
 				car: c,
 				left,
@@ -75005,7 +76450,7 @@ var FogCityDriveCore = (function(exports) {
 			if (r.state === "aboard" || r.state === "to-alight") {
 				const c = cars.find((k) => k.id === r.car);
 				if (!c) continue;
-				const pose = carPose(al, c), lz = -HALF$1 + 1.6 + r.seat * 2.3 % (SPEC.car.length - 3.2), lx = (r.seat % 2 ? -1 : 1) * .55;
+				const pose = carPose(al, c), lz = -HALF$2 + 1.6 + r.seat * 2.3 % (SPEC.car.length - 3.2), lx = (r.seat % 2 ? -1 : 1) * .55;
 				x = pose.x + Math.cos(pose.heading) * lx - Math.sin(pose.heading) * lz;
 				z = pose.z + Math.sin(pose.heading) * lx + Math.cos(pose.heading) * lz;
 				y = pose.y + FLOOR$1;
@@ -75123,11 +76568,11 @@ var FogCityDriveCore = (function(exports) {
 	var COARSE = 32;
 	var FINE = 8;
 	var key$2 = (cx, cz) => cx * 73856093 ^ cz * 19349663;
-	var inPoly = (x, z, poly) => {
+	var inRing = (x, z, ring) => {
 		let inside = false;
-		for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-			const [xi, zi] = poly[i], [xj, zj] = poly[j];
-			if (zi > z !== zj > z && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+		for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+			const xi = ring[i], zi = ring[i + 1], zj = ring[j + 1];
+			if (zi > z !== zj > z && x < (ring[j] - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
 		}
 		return inside;
 	};
@@ -75150,7 +76595,8 @@ var FogCityDriveCore = (function(exports) {
 				x0,
 				z0,
 				x1,
-				z1
+				z1,
+				ring: Float64Array.from(s.poly.flatMap(([x, z]) => [x, z]))
 			};
 			for (let cx = Math.floor(x0 / cell); cx <= Math.floor(x1 / cell); cx++) for (let cz = Math.floor(z0 / cell); cz <= Math.floor(z1 / cell); cz++) {
 				const k = key$2(cx, cz), list = bins.get(k);
@@ -75162,7 +76608,7 @@ var FogCityDriveCore = (function(exports) {
 			let best = null;
 			const near = plain.get(key$2(Math.floor(x / FINE), Math.floor(z / FINE)));
 			if (near) for (const e of near) {
-				if (x < e.x0 || x > e.x1 || z < e.z0 || z > e.z1 || !inPoly(x, z, e.s.poly)) continue;
+				if (x < e.x0 || x > e.x1 || z < e.z0 || z > e.z1 || !inRing(x, z, e.ring)) continue;
 				const top = e.s.bed ? lawnHeight(e.s.bed, x, z) : e.s.top;
 				if (top != null && (best === null || top > best)) best = top;
 			}
@@ -76188,6 +77634,41 @@ var FogCityDriveCore = (function(exports) {
 	}
 	({ href: "asset:./coast-sand.webp" }).href;
 	//#endregion
+	//#region waterfront/fixed.mjs
+	/** x in whole units (100: hundredths), or NaN where only the text can tell. */
+	function whole(x, unit) {
+		const v = x * unit, n = Math.round(v);
+		return Math.abs(v - n) < .499 && n < 0xe8d4a51000 && n > -0xe8d4a51000 ? n : NaN;
+	}
+	var millimeters = (x) => {
+		const n = whole(x, 1e3);
+		return n === n ? n : Math.round(+x.toFixed(3) * 1e3);
+	};
+	/** One number for a point on the ground, the same for points that agree to the millimeter (up to 50 km from the origin). */
+	var pointKey = (x, z) => millimeters(x) * 1e8 + millimeters(z);
+	//#endregion
+	//#region waterfront/spent-lists.mjs
+	var gone = () => /* @__PURE__ */ new Error("This builder has made its geometry: its lists are gone (waterfront/spent-lists.mjs)");
+	var Spent = class {
+		constructor(length) {
+			this.length = length;
+			Object.freeze(this);
+		}
+		push() {
+			throw gone();
+		}
+		[Symbol.iterator]() {
+			throw gone();
+		}
+	};
+	/** Called by geometry(): the named lists of `owner` go in a moment. A list replaced by then (a builder used again) stays. */
+	function spendLists(owner, ...names) {
+		const lists = names.map((name) => owner[name]);
+		queueMicrotask(() => names.forEach((name, i) => {
+			if (Array.isArray(lists[i]) && owner[name] === lists[i]) owner[name] = new Spent(lists[i].length);
+		}));
+	}
+	//#endregion
 	//#region waterfront/device-profile.mjs
 	/**
 	* @param {{userAgent?: string, maxTouchPoints?: number}} nav navigator (or a test stand-in)
@@ -76208,6 +77689,149 @@ var FogCityDriveCore = (function(exports) {
 			coarse,
 			shortSide
 		});
+	}
+	//#endregion
+	//#region waterfront/load-time/quality-tries.mjs
+	var TRIES_KEY = "fogcity.quality.auto.tries";
+	/** Smooth visits at Low before Medium gets its next try, after 0, 1, 2, ... tries that did not work. */
+	var SMOOTH_VISITS = Object.freeze([
+		1,
+		3,
+		6,
+		12,
+		24
+	]);
+	var count$1 = (n) => Number.isInteger(n) && n > 0 ? n : 0;
+	var text = (t) => JSON.stringify({
+		failed: t.failed,
+		smooth: t.smooth,
+		...t.try ? { try: t.try } : {}
+	});
+	/** @param {{ getItem: (key: string) => string | null, setItem: (key: string, value: string) => void, removeItem: (key: string) => void }} storage */
+	function createTries(storage, levelKey) {
+		const get = (key) => {
+			try {
+				return storage.getItem(key);
+			} catch {
+				return null;
+			}
+		};
+		const put = (key, value) => {
+			try {
+				if (value === null) storage.removeItem(key);
+				else storage.setItem(key, value);
+			} catch {}
+		};
+		const read = () => {
+			let t = null;
+			try {
+				t = JSON.parse(get("fogcity.quality.auto.tries") ?? "null");
+			} catch {}
+			return t && typeof t === "object" ? {
+				failed: count$1(t.failed),
+				smooth: count$1(t.smooth),
+				try: [
+					"next",
+					"open",
+					"good"
+				].includes(t.try) ? t.try : null
+			} : null;
+		};
+		/** Writes the tries and the level (undefined: left alone) -> puts back what was there; false when another page has written since. */
+		function write(tries, level) {
+			const keys = [...tries ? [TRIES_KEY] : [], ...level ? [levelKey] : []], before = keys.map(get);
+			if (tries) put(TRIES_KEY, text(tries));
+			if (level) put(levelKey, level);
+			const after = keys.map(get);
+			return () => keys.every((key, i) => get(key) === after[i]) && keys.every((key, i) => {
+				put(key, before[i]);
+				return true;
+			});
+		}
+		const failed = (t) => write({
+			failed: (t?.failed ?? 0) + 1,
+			smooth: 0,
+			try: null
+		}, "low");
+		const running = (t) => t?.try === "open" || t?.try === "good";
+		let mine = false, seenAgain = null;
+		return {
+			/** A page starts, and nobody chose its quality. Before the level is read. */
+			begin() {
+				const t = read();
+				mine = t === null ? get(levelKey) === "low" : t.try === "next";
+				if (mine) write({
+					failed: 0,
+					smooth: 0,
+					...t,
+					try: "open"
+				}, t === null ? "medium" : void 0);
+				else if (running(t)) failed(t);
+			},
+			/** The level that begin() will leave. (The first page works ahead for it, before anybody has asked for the game.) */
+			next() {
+				const t = read(), level = get(levelKey);
+				return running(t) ? "low" : t === null && level === "low" ? "medium" : level;
+			},
+			trying: () => mine,
+			/** The graphics of the page stopped. */
+			stopped() {
+				const t = read();
+				if (mine && running(t)) failed(t);
+			},
+			/** The page is left the ordinary way, or nobody sees it any more. A try that was too short to tell is made again. */
+			end() {
+				const t = read();
+				if (mine && running(t)) seenAgain = write(t.try === "open" ? {
+					...t,
+					try: "next"
+				} : {
+					failed: 0,
+					smooth: 0,
+					try: null
+				});
+			},
+			/** The page is seen again: its try goes on. */
+			again() {
+				mine = seenAgain?.() ?? mine;
+				seenAgain = null;
+			},
+			/** The watch: this visit runs smoothly, at Low or above it. Once in a visit. */
+			smooth(at) {
+				const t = read() ?? {
+					failed: 0,
+					smooth: 0,
+					try: null
+				};
+				if (at !== "low") {
+					if (mine && t.try === "open") write({
+						...t,
+						try: "good"
+					});
+					return;
+				}
+				if (get(levelKey) !== "low") return;
+				const smooth = t.smooth + 1;
+				if (smooth >= SMOOTH_VISITS[Math.min(t.failed, SMOOTH_VISITS.length - 1)]) write({
+					failed: t.failed,
+					smooth: 0,
+					try: "next"
+				}, "medium");
+				else write({
+					...t,
+					smooth
+				});
+			},
+			/** The watch: this visit is too slow for its level, the next one starts at `next` -> takes that back. (Said before, as when
+			*  the graphics stopped first: it counts once.) */
+			lower: (next) => get(levelKey) === next ? () => false : next === "low" ? failed(read()) : write(null, next),
+			/** The watch: this visit is fast enough for High, and the next one starts there -> takes that back. */
+			raise: () => write(null, "high"),
+			info: () => ({
+				level: get(levelKey),
+				...read()
+			})
+		};
 	}
 	//#endregion
 	//#region waterfront/load-time/quality.js
@@ -76236,6 +77860,12 @@ var FogCityDriveCore = (function(exports) {
 			return null;
 		}
 	}
+	/** The chip's name, asked once for each address: every question makes a context. */
+	var names = /* @__PURE__ */ new Map();
+	var chip = (search) => {
+		if (!names.has(search)) names.set(search, gpuName(search));
+		return names.get(search);
+	};
 	/**
 	* The level a GPU gets with no flag and no saved choice, from WebGL's renderer string:
 	*   Apple M1..M9 (no Pro, Max or Ultra: a MacBook Air, a base MacBook Pro or iMac)  -> medium
@@ -76275,49 +77905,102 @@ var FogCityDriveCore = (function(exports) {
 		return LEVELS.includes(stored()) ? "saved" : "auto";
 	}
 	/** The level for this page: the URL flag, else the saved menu choice, else Low on a phone or tablet, else the GPU class's level
-	* (lowered by the frame-rate watch's saved step); High when nothing is known (node, tests). */
-	function qualityLevel(search = typeof location === "undefined" ? "" : location.search, gpu = null, handheld = browserHandheld()) {
+	* (lowered by the frame-rate watch's saved step, `auto`); High when nothing is known (node, tests). */
+	function qualityLevel(search = typeof location === "undefined" ? "" : location.search, gpu = null, handheld = browserHandheld(), auto = storedAuto()) {
 		const flag = new URLSearchParams(search).get("quality");
 		if (LEVELS.includes(flag)) return flag;
 		if (flag === "cinema") return "high";
 		const saved = stored();
 		if (LEVELS.includes(saved)) return saved;
 		if (handheld) return "low";
-		const byGpu = gpuClassLevel(gpu ?? (typeof window === "undefined" ? "" : gpuName(search)), typeof navigator === "undefined" ? 0 : navigator.hardwareConcurrency);
-		const auto = storedAuto();
+		const byGpu = gpuClassLevel(gpu ?? (typeof window === "undefined" ? "" : chip(search)), typeof navigator === "undefined" ? 0 : navigator.hardwareConcurrency);
 		return LEVELS.includes(auto) && (LEVELS.indexOf(auto) < LEVELS.indexOf(byGpu) || auto === "high" && byGpu === "medium") ? auto : byGpu;
 	}
-	var source$3 = typeof window === "undefined" ? "flag" : qualitySource();
-	var level = typeof window === "undefined" ? "high" : qualityLevel();
+	/** This computer's way back from Low (the watch reports to it: air-perf/governor.js). */
+	var qualityTries = createTries({
+		getItem: (key) => localStorage.getItem(key),
+		setItem: (key, value) => localStorage.setItem(key, value),
+		removeItem: (key) => localStorage.removeItem(key)
+	}, AUTO_KEY);
+	/** Nobody chose the level of this page, and the frame-rate watch may move it. */
+	var automatic = () => qualitySource() === "auto" && !browserHandheld();
+	/** Before this page's level is chosen. A page that loads again still has our own flag in its address: it goes out, so that the
+	*  level is chosen anew. (A page that the system stopped comes back this way, and must not start at the same level.) */
+	function ownFlagOut() {
+		const params = new URLSearchParams(location.search), own = globalThis.history?.state?.fcAutoQuality;
+		if (!own || params.get("quality") !== own || !automatic()) return;
+		const state = { ...history.state };
+		delete state.fcAutoQuality;
+		params.delete("quality");
+		const search = params.toString();
+		history.replaceState(state, "", `${location.pathname}${search ? `?${search}` : ""}${location.hash}`);
+	}
+	if (typeof window !== "undefined") ownFlagOut();
 	var cinemaFlag = typeof location !== "undefined" && new URLSearchParams(location.search).get("quality") === "cinema";
+	/** What the address, the saved choice and this computer say now. auto: the watch's saved level. */
+	function read$2(auto) {
+		const level = qualityLevel(void 0, null, void 0, auto);
+		return {
+			level,
+			source: qualitySource(),
+			cinema: cinemaFlag,
+			handheld: level === "low" && browserHandheld()
+		};
+	}
 	/** This page's level and how it was chosen (air-perf/governor.js). handheld: a phone or tablet at Low
 	* (no near car meshes, far districts only on approach: device-profile.mjs). */
-	var pageQuality = Object.freeze({
-		level,
-		source: source$3,
+	var pageQuality = typeof window === "undefined" ? {
+		level: "high",
+		source: "flag",
 		cinema: cinemaFlag,
-		handheld: level === "low" && browserHandheld()
-	});
-	if (typeof window !== "undefined") {
+		handheld: false
+	} : read$2(qualityTries.next());
+	/** The address as the game will have it. (The first page works ahead before the level stands there: beginVisit.) */
+	function gameParams() {
 		const params = new URLSearchParams(location.search);
-		if (!params.has("quality") && level !== "high") {
-			params.set("quality", level);
-			const state = source$3 === "auto" ? {
-				...history.state,
-				fcAutoQuality: level
-			} : history.state;
-			history.replaceState(state, "", `${location.pathname}?${params}${location.hash}`);
-		}
-		if (level === "medium") {
-			const getContext = HTMLCanvasElement.prototype.getContext;
-			HTMLCanvasElement.prototype.getContext = function(type, attributes) {
-				if ((type === "webgl2" || type === "webgl") && attributes?.antialias) attributes = {
-					...attributes,
-					antialias: false
-				};
-				return getContext.call(this, type, attributes);
+		if (!params.has("quality") && pageQuality.level !== "high") params.set("quality", pageQuality.level);
+		return params;
+	}
+	var plainCanvas = false;
+	/** Medium: a canvas has no anti-aliasing of its own, on the first page too, where the game's canvas may be made. */
+	function mediumCanvas() {
+		if (plainCanvas || pageQuality.level !== "medium") return;
+		plainCanvas = true;
+		const getContext = HTMLCanvasElement.prototype.getContext;
+		HTMLCanvasElement.prototype.getContext = function(type, attributes) {
+			if (pageQuality.level === "medium" && (type === "webgl2" || type === "webgl") && attributes?.antialias) attributes = {
+				...attributes,
+				antialias: false
 			};
+			return getContext.call(this, type, attributes);
+		};
+	}
+	/** The game begins: the visit counts for the way back up, and the level is fixed. */
+	function beginVisit() {
+		if (automatic()) {
+			qualityTries.begin();
+			globalThis.addEventListener?.("pagehide", () => qualityTries.end());
+			const seen = () => {
+				if (document.hidden) qualityTries.end();
+				else qualityTries.again();
+			};
+			globalThis.document?.addEventListener?.("visibilitychange", seen);
+			if (globalThis.document?.hidden) seen();
 		}
+		Object.freeze(Object.assign(pageQuality, read$2(storedAuto())));
+		mediumCanvas();
+		const params = gameParams();
+		if (new URLSearchParams(location.search).has("quality") || !params.has("quality")) return;
+		const state = pageQuality.source === "auto" ? {
+			...history.state,
+			fcAutoQuality: pageQuality.level
+		} : history.state;
+		history.replaceState(state, "", `${location.pathname}?${params}${location.hash}`);
+	}
+	if (typeof window !== "undefined") {
+		mediumCanvas();
+		if (globalThis.document?.getElementById?.("play-assets") && !globalThis.__fcVisit) addEventListener("fc-play", beginVisit, { once: true });
+		else beginVisit();
 	}
 	//#endregion
 	//#region waterfront/air-perf/ready.js
@@ -76436,7 +78119,7 @@ var FogCityDriveCore = (function(exports) {
 	if (typeof requestAnimationFrame === "function" && typeof location !== "undefined" && new URLSearchParams(location.search).get("loadStretch") !== "0") {
 		const meter = createStretch();
 		const purse = new URLSearchParams(location.search).get("share") !== "0" && typeof MessageChannel === "function" ? createPurse() : null;
-		let last = 0, shared = false, began = 0, ended = 0, inside = 0, all = 0;
+		let last = 0, lastAt = 0, shared = false, began = 0, ended = 0, inside = 0, all = 0;
 		phase.spend = (ms) => {
 			meter.spend(ms);
 			if (ms > 0) all += ms;
@@ -76456,10 +78139,12 @@ var FogCityDriveCore = (function(exports) {
 		};
 		const tick = (t) => {
 			requestAnimationFrame(tick);
+			const at = performance.now();
 			if (last) {
-				phase.stretch = meter.frame(t - last);
+				phase.stretch = meter.frame(at - lastAt);
 				phase.drawMs = meter.drawMs();
 			}
+			lastAt = at;
 			if (purse) {
 				const sharing = !phase.settling && !phase.whole && !phase.expecting && !(phase.drawMs > 250) && document.body?.classList.contains("playing") === true;
 				if (sharing && !shared) purse.reset();
@@ -76474,6 +78159,49 @@ var FogCityDriveCore = (function(exports) {
 		};
 		requestAnimationFrame(tick);
 	}
+	//#endregion
+	//#region waterfront/menu-starts/asked.mjs
+	/** A gate, open at first. What waits for it runs when it opens, one after the other (`each`): one that fails does not stop the next. */
+	function createGate(each = (run) => {
+		Promise.resolve().then(run);
+	}) {
+		let open = true, waiting = [];
+		return {
+			isOpen: () => open,
+			whenOpen(run) {
+				if (open) run();
+				else waiting.push(run);
+			},
+			shut() {
+				open = false;
+			},
+			/** -> a promise. With an `each` of microtasks (the usual one) all that waited has run when it is kept; with one task a part it has only been told to. */
+			open() {
+				open = true;
+				const due = waiting;
+				waiting = [];
+				for (const run of due) each(run);
+				return Promise.resolve();
+			}
+		};
+	}
+	/** What waited for the press begins one part a task: the press itself is answered first, and a race that starts with it does not stop for all of them at once. */
+	var oneATask = (run) => {
+		setTimeout(run, 0);
+	};
+	var asked = createGate(oneATask);
+	var answered = createGate();
+	var through = createGate();
+	var stands = createGate(oneATask);
+	var { isOpen: isAsked, whenOpen: whenAsked } = asked;
+	/** The press has its answer on the screen, the loading photo with its bar. From then on the start holds the page as long as it likes, and not before: it is
+	*  often in the middle of its work at the press, and on a slow computer the photo came 3.6 s later. */
+	var { isOpen: isAnswered, whenOpen: whenAnswered } = answered;
+	/** main.js: the city shows. whenStands(run): what a drive needs soon and the city does not. Behind the start menu it begins when the city is
+	*  complete there, so that a race that is asked for then has it already. With the press at the latest, and at once where the game is wanted already. */
+	var { whenOpen: whenStands, open: cityStands } = stands;
+	/** main.js: the start of the game begins, and it is through. whenThrough(run): at once where no start is on its way. */
+	var { whenOpen: whenThrough, shut: startBegins, open: startIsThrough } = through;
 	Object3D$1.prototype.onBeforeRender;
 	new Sphere$1();
 	new Vector3$1();
@@ -76492,6 +78220,15 @@ var FogCityDriveCore = (function(exports) {
 			color.b
 		];
 	}
+	/** Signed area of a ring (positive when counter-clockwise in x, z). */
+	function ringArea$1(ring) {
+		let a = 0;
+		for (let i = 0; i < ring.length; i++) {
+			const [x0, z0] = ring[i], [x1, z1] = ring[(i + 1) % ring.length];
+			a += x0 * z1 - x1 * z0;
+		}
+		return a / 2;
+	}
 	function pointInRing$1(x, z, ring) {
 		let inside = false;
 		for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -76500,6 +78237,590 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return inside;
 	}
+	/**
+	* Triangles of a polygon with optional holes: arrays of [[x,z],[x,z],[x,z]], each ordered so its
+	* face points up (+y) when drawn a, b, c.
+	*/
+	function triangulate(ring, holes = []) {
+		const contour = ring.map(([x, z]) => new Vector2$1(x, z));
+		const hs = holes.map((h) => h.map(([x, z]) => new Vector2$1(x, z)));
+		const all = [...ring, ...holes.flat()];
+		return ShapeUtils.triangulateShape(contour, hs).map((f) => {
+			const [a, b, c] = f.map((i) => all[i]);
+			return ringArea$1([
+				a,
+				b,
+				c
+			]) < 0 ? [
+				a,
+				b,
+				c
+			] : [
+				a,
+				c,
+				b
+			];
+		});
+	}
+	/** A point `along` metres down a heading (compass bearing, radians) and `across` to its right. */
+	function offset(x, z, heading, along, across = 0) {
+		const fx = Math.sin(heading), fz = -Math.cos(heading);
+		return [x + fx * along - fz * across, z + fz * along + fx * across];
+	}
+	var rounds = /* @__PURE__ */ new Map();
+	var balls = /* @__PURE__ */ new Map();
+	var HALF$1 = /* @__PURE__ */ new Float64Array(384);
+	/** The cosines and sines of `sides` directions round a circle: [cos, sin, cos, sin, ...]. */
+	function round(sides) {
+		let at = rounds.get(sides);
+		if (at) return at;
+		rounds.set(sides, at = new Float64Array(2 * sides));
+		for (let i = 0; i < sides; i++) {
+			const t = i / sides * Math.PI * 2;
+			at[2 * i] = Math.cos(t);
+			at[2 * i + 1] = Math.sin(t);
+		}
+		return at;
+	}
+	/** The corners of T.IcosahedronGeometry(r, detail) are Math.fround(r * these): its own sums, before they are rounded. */
+	function ballCorners(detail) {
+		let list = balls.get(detail);
+		if (list) return list;
+		const t = (1 + Math.sqrt(5)) / 2, cols = detail + 1, v = new Vector3$1();
+		const at = [
+			[
+				-1,
+				t,
+				0
+			],
+			[
+				1,
+				t,
+				0
+			],
+			[
+				-1,
+				-t,
+				0
+			],
+			[
+				1,
+				-t,
+				0
+			],
+			[
+				0,
+				-1,
+				t
+			],
+			[
+				0,
+				1,
+				t
+			],
+			[
+				0,
+				-1,
+				-t
+			],
+			[
+				0,
+				1,
+				-t
+			],
+			[
+				t,
+				0,
+				-1
+			],
+			[
+				t,
+				0,
+				1
+			],
+			[
+				-t,
+				0,
+				-1
+			],
+			[
+				-t,
+				0,
+				1
+			]
+		].map((p) => new Vector3$1(...p));
+		const faces = [
+			0,
+			11,
+			5,
+			0,
+			5,
+			1,
+			0,
+			1,
+			7,
+			0,
+			7,
+			10,
+			0,
+			10,
+			11,
+			1,
+			5,
+			9,
+			5,
+			11,
+			4,
+			11,
+			10,
+			2,
+			10,
+			7,
+			6,
+			7,
+			1,
+			8,
+			3,
+			9,
+			4,
+			3,
+			4,
+			2,
+			3,
+			2,
+			6,
+			3,
+			6,
+			8,
+			3,
+			8,
+			9,
+			4,
+			9,
+			5,
+			2,
+			4,
+			11,
+			6,
+			2,
+			10,
+			8,
+			6,
+			7,
+			9,
+			8,
+			1
+		];
+		const out = [], put = (p) => {
+			v.copy(p).normalize();
+			out.push(v.x, v.y, v.z);
+		};
+		for (let f = 0; f < faces.length; f += 3) {
+			const [a, b, c] = [
+				at[faces[f]],
+				at[faces[f + 1]],
+				at[faces[f + 2]]
+			], rows = [];
+			for (let i = 0; i <= cols; i++) {
+				const from = a.clone().lerp(c, i / cols), to = b.clone().lerp(c, i / cols), n = cols - i;
+				rows.push(Array.from({ length: n + 1 }, (_, j) => j === 0 && i === cols ? from : from.clone().lerp(to, j / n)));
+			}
+			for (let i = 0; i < cols; i++) for (let j = 0; j < 2 * (cols - i) - 1; j++) {
+				const k = Math.floor(j / 2);
+				if (j % 2 === 0) {
+					put(rows[i][k + 1]);
+					put(rows[i + 1][k]);
+					put(rows[i][k]);
+				} else {
+					put(rows[i][k + 1]);
+					put(rows[i + 1][k + 1]);
+					put(rows[i + 1][k]);
+				}
+			}
+		}
+		balls.set(detail, list = Float64Array.from(out));
+		return list;
+	}
+	/** Collects triangles for one material. */
+	var Builder = class {
+		constructor() {
+			this.p = [];
+			this.c = [];
+		}
+		get triangles() {
+			return this.p.length / 9;
+		}
+		tri(a, b, c, col) {
+			this.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+			this.c.push(col[0], col[1], col[2], col[0], col[1], col[2], col[0], col[1], col[2]);
+		}
+		/** Quad a-b-c-d in order; seen from the side where a->b->c turns counter-clockwise. */
+		quad(a, b, c, d, col) {
+			this.tri(a, b, c, col);
+			this.tri(a, c, d, col);
+		}
+		/** A triangle turned so its face points along `dir` (3D). */
+		triFacing(a, b, c, col, dir) {
+			const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+			const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+			const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+			if (nx * dir[0] + ny * dir[1] + nz * dir[2] < 0) this.tri(a, c, b, col);
+			else this.tri(a, b, c, col);
+		}
+		/** A planar quad a-b-c-d (in order round its edge) turned to face `dir`. */
+		quadFacing(a, b, c, d, col, dir) {
+			this.triFacing(a, b, c, col, dir);
+			this.triFacing(a, c, d, col, dir);
+		}
+		/** A low-poly ball (a tree crown, a shrub), squashed by `sy` vertically. */
+		ball(x, y, z, r, col, sy = 1, detail = 1) {
+			const at = ballCorners(detail), { p, c } = this, f = Math.fround, [red, green, blue] = col;
+			if (this.tri !== PLAIN) {
+				const v = (i) => [
+					x + f(at[i] * r),
+					y + f(at[i + 1] * r) * sy,
+					z + f(at[i + 2] * r)
+				];
+				for (let i = 0; i < at.length; i += 9) this.tri(v(i), v(i + 3), v(i + 6), col);
+				return;
+			}
+			for (let i = 0; i < at.length; i += 9) {
+				p.push(x + f(at[i] * r), y + f(at[i + 1] * r) * sy, z + f(at[i + 2] * r), x + f(at[i + 3] * r), y + f(at[i + 4] * r) * sy, z + f(at[i + 5] * r), x + f(at[i + 6] * r), y + f(at[i + 7] * r) * sy, z + f(at[i + 8] * r));
+				c.push(red, green, blue, red, green, blue, red, green, blue);
+			}
+		}
+		/**
+		* Extrude a 2D profile [[p, q], ...] between two placements: map(p, q, k) gives the 3D point of
+		* profile point (p, q) at k = 0 or 1 (and anywhere between). Side faces point away from the
+		* profile's centre; end caps point away from each other. `sideColor(i)` colours the face of
+		* profile edge i (from point i to i + 1).
+		*/
+		extrude(profile, map, col, { caps = true, capColor = col, sideColor = null } = {}) {
+			const cp = profile.reduce((s, p) => s + p[0], 0) / profile.length, cq = profile.reduce((s, p) => s + p[1], 0) / profile.length;
+			const mid = map(cp, cq, .5);
+			for (let i = 0; i < profile.length; i++) {
+				const [p0, q0] = profile[i], [p1, q1] = profile[(i + 1) % profile.length];
+				const m = map((p0 + p1) / 2, (q0 + q1) / 2, .5);
+				const dir = [
+					m[0] - mid[0],
+					m[1] - mid[1],
+					m[2] - mid[2]
+				];
+				this.quadFacing(map(p0, q0, 0), map(p1, q1, 0), map(p1, q1, 1), map(p0, q0, 1), sideColor ? sideColor(i) : col, dir);
+			}
+			if (!caps) return;
+			const a = map(cp, cq, 0), b = map(cp, cq, 1);
+			const along = [
+				b[0] - a[0],
+				b[1] - a[1],
+				b[2] - a[2]
+			];
+			for (const [t0, t1, t2] of triangulate(profile)) {
+				this.triFacing(map(...t0, 1), map(...t1, 1), map(...t2, 1), capColor, along);
+				this.triFacing(map(...t0, 0), map(...t1, 0), map(...t2, 0), capColor, along.map((v) => -v));
+			}
+		}
+		/** A flat polygon (vertical or sloped) given as 3D points, turned to face `dir`. */
+		polygonFacing(points, col, dir) {
+			for (let i = 1; i < points.length - 1; i++) this.triFacing(points[0], points[i], points[i + 1], col, dir);
+		}
+		/** Both faces of a thin panel. */
+		panel(a, b, c, d, col) {
+			this.quad(a, b, c, d, col);
+			this.quad(a, d, c, b, col);
+		}
+		/** Oriented box centred on (x, z) at height y0..y0+h, `length` along heading, `width` across. */
+		box(x, y0, z, length, width, h, heading, col, { top = col, bottom = false } = {}) {
+			const c = [
+				offset(x, z, heading, -length / 2, -width / 2),
+				offset(x, z, heading, -length / 2, width / 2),
+				offset(x, z, heading, length / 2, width / 2),
+				offset(x, z, heading, length / 2, -width / 2)
+			];
+			this.prism(c, y0, y0 + h, col, {
+				top,
+				bottom
+			});
+		}
+		/** Box between two ground points (a beam, a rail, a bench seat). */
+		beam(ax, ay, az, bx, by, bz, width, height, col) {
+			const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz) || 1e-6;
+			const sx = -dz / len * width / 2, sz = dx / len * width / 2;
+			const p = [
+				[
+					ax - sx,
+					ay,
+					az - sz
+				],
+				[
+					ax + sx,
+					ay,
+					az + sz
+				],
+				[
+					bx + sx,
+					by,
+					bz + sz
+				],
+				[
+					bx - sx,
+					by,
+					bz - sz
+				]
+			];
+			const q = p.map(([x, y, z]) => [
+				x,
+				y + height,
+				z
+			]);
+			this.quad(q[0], q[1], q[2], q[3], col);
+			this.quad(p[3], p[2], p[1], p[0], col);
+			for (let i = 0; i < 4; i++) {
+				const j = (i + 1) % 4;
+				this.quad(p[i], p[j], q[j], q[i], col);
+			}
+		}
+		/** A round bar or post from a to b (3D points), `sides` facets, no caps. */
+		rod(a, b, r, col, sides = 6) {
+			const [ax, ay, az] = a, [bx, by, bz] = b;
+			let dx = bx - ax, dy = by - ay, dz = bz - az;
+			const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+			if (len < 1e-6) return;
+			const one = 1 / len;
+			dx *= one;
+			dy *= one;
+			dz *= one;
+			let ux, uy, uz;
+			if (Math.abs(dy) < .9) {
+				ux = dy * 0 - dz * 1;
+				uy = dz * 0 - dx * 0;
+				uz = dx * 1 - dy * 0;
+			} else {
+				ux = dy * 0 - dz * 0;
+				uy = dz * 1 - dx * 0;
+				uz = dx * 0 - dy * 1;
+			}
+			const flat = 1 / (Math.sqrt(ux * ux + uy * uy + uz * uz) || 1);
+			ux *= flat;
+			uy *= flat;
+			uz *= flat;
+			const vx = dy * uz - dz * uy, vy = dz * ux - dx * uz, vz = dx * uy - dy * ux;
+			const turn = round(sides), at = sides <= 64 ? HALF$1 : new Float64Array(6 * sides), { p, c } = this, [red, green, blue] = col;
+			for (let i = 0, k = 0; i < sides; i++, k += 6) {
+				const cu = turn[2 * i] * r, sv = turn[2 * i + 1] * r;
+				at[k] = ax + ux * cu + vx * sv;
+				at[k + 1] = ay + uy * cu + vy * sv;
+				at[k + 2] = az + uz * cu + vz * sv;
+				at[k + 3] = bx + ux * cu + vx * sv;
+				at[k + 4] = by + uy * cu + vy * sv;
+				at[k + 5] = bz + uz * cu + vz * sv;
+			}
+			if (this.tri !== PLAIN) {
+				const v = (k) => [
+					at[k],
+					at[k + 1],
+					at[k + 2]
+				], ring = Array.from({ length: sides }, (_, i) => [v(6 * i), v(6 * i + 3)]);
+				for (let i = 0; i < sides; i++) {
+					const j = (i + 1) % sides;
+					this.quad(ring[i][0], ring[j][0], ring[j][1], ring[i][1], col);
+				}
+				return;
+			}
+			for (let i = 0; i < sides; i++) {
+				const k = 6 * i, j = 6 * ((i + 1) % sides);
+				p.push(at[k], at[k + 1], at[k + 2], at[j], at[j + 1], at[j + 2], at[j + 3], at[j + 4], at[j + 5], at[k], at[k + 1], at[k + 2], at[j + 3], at[j + 4], at[j + 5], at[k + 3], at[k + 4], at[k + 5]);
+				c.push(red, green, blue, red, green, blue, red, green, blue, red, green, blue, red, green, blue, red, green, blue);
+			}
+		}
+		/** Vertical cylinder (a pile, a post) with a top cap. */
+		cylinder(x, y0, z, r, h, col, sides = 8, cap = true) {
+			this.rod([
+				x,
+				y0,
+				z
+			], [
+				x,
+				y0 + h,
+				z
+			], r, col, sides);
+			if (!cap) return;
+			const at = round(sides), y = y0 + h, { p, c } = this, [red, green, blue] = col;
+			if (this.tri !== PLAIN) {
+				const v = (i) => [
+					x + at[2 * i] * r,
+					y,
+					z + at[2 * i + 1] * r
+				];
+				for (let i = 1; i < sides - 1; i++) this.tri(v(0), v(i + 1), v(i), col);
+				return;
+			}
+			for (let i = 1; i < sides - 1; i++) {
+				p.push(x + at[0] * r, y, z + at[1] * r, x + at[2 * i + 2] * r, y, z + at[2 * i + 3] * r, x + at[2 * i] * r, y, z + at[2 * i + 1] * r);
+				c.push(red, green, blue, red, green, blue, red, green, blue);
+			}
+		}
+		/**
+		* Extrude a ring from y0 to y1 (numbers, or functions of (x, z) for a sloping base or top).
+		* Walls face outward whatever the ring's winding.
+		*/
+		prism(ring, y0, y1, col, { top = col, bottom = false, walls = true } = {}) {
+			const lo = typeof y0 === "function" ? y0 : () => y0;
+			const hi = typeof y1 === "function" ? y1 : () => y1;
+			const r = ringArea$1(ring) > 0 ? ring : [...ring].reverse();
+			if (walls) for (let i = 0; i < r.length; i++) {
+				const [x0, z0] = r[i], [x1, z1] = r[(i + 1) % r.length];
+				this.quad([
+					x0,
+					lo(x0, z0),
+					z0
+				], [
+					x0,
+					hi(x0, z0),
+					z0
+				], [
+					x1,
+					hi(x1, z1),
+					z1
+				], [
+					x1,
+					lo(x1, z1),
+					z1
+				], col);
+			}
+			if (top) for (const [a, b, c] of triangulate(r)) this.tri([
+				a[0],
+				hi(...a),
+				a[1]
+			], [
+				b[0],
+				hi(...b),
+				b[1]
+			], [
+				c[0],
+				hi(...c),
+				c[1]
+			], top);
+			if (bottom) for (const [a, b, c] of triangulate(r)) this.tri([
+				a[0],
+				lo(...a),
+				a[1]
+			], [
+				c[0],
+				lo(...c),
+				c[1]
+			], [
+				b[0],
+				lo(...b),
+				b[1]
+			], bottom);
+		}
+		/**
+		* A flat ground cover (court, path, lot) that follows the drawn ground: the polygon is
+		* triangulated, then split until no edge is longer than `step`, and every vertex is set at
+		* ground(x, z) + lift.
+		*/
+		drape(ring, ground, lift, col, step = 3, holes = []) {
+			const r = ringArea$1(ring) > 0 ? ring : [...ring].reverse();
+			const hs = holes.map((h) => ringArea$1(h) > 0 ? [...h].reverse() : h);
+			const out = [], far = Math.hypot;
+			const split = (ax, az, bx, bz, cx, cz, ab, bc, ca, depth) => {
+				const m = Math.max(ab, bc, ca);
+				if (m <= step || depth > 14) {
+					out.push(ax, az, bx, bz, cx, cz);
+					return;
+				}
+				if (m === ab) {
+					const x = (ax + bx) / 2, z = (az + bz) / 2, over = far(x - cx, z - cz);
+					split(ax, az, x, z, cx, cz, far(ax - x, az - z), over, ca, depth + 1);
+					split(x, z, bx, bz, cx, cz, far(x - bx, z - bz), bc, over, depth + 1);
+				} else if (m === bc) {
+					const x = (bx + cx) / 2, z = (bz + cz) / 2, over = far(x - ax, z - az);
+					split(ax, az, bx, bz, x, z, ab, far(bx - x, bz - z), over, depth + 1);
+					split(ax, az, x, z, cx, cz, over, far(x - cx, z - cz), ca, depth + 1);
+				} else {
+					const x = (cx + ax) / 2, z = (cz + az) / 2, over = far(bx - x, bz - z);
+					split(ax, az, bx, bz, x, z, ab, over, far(x - ax, z - az), depth + 1);
+					split(x, z, bx, bz, cx, cz, over, bc, far(cx - x, cz - z), depth + 1);
+				}
+			};
+			for (const [[ax, az], [bx, bz], [cx, cz]] of triangulate(r, hs)) split(ax, az, bx, bz, cx, cz, far(ax - bx, az - bz), far(bx - cx, bz - cz), far(cx - ax, cz - az), 0);
+			const y = /* @__PURE__ */ new Map(), { p, c } = this, [red, green, blue] = col, own = this.tri !== PLAIN, corners = [];
+			for (let i = 0; i < out.length; i += 2) {
+				const x = out[i], z = out[i + 1], k = pointKey(x, z);
+				let at = y.get(k);
+				if (at === void 0) y.set(k, at = ground(x, z) + lift);
+				if (own) corners.push([
+					x,
+					at,
+					z
+				]);
+				else {
+					p.push(x, at, z);
+					c.push(red, green, blue);
+				}
+			}
+			for (let i = 0; i < corners.length; i += 3) this.tri(corners[i], corners[i + 1], corners[i + 2], col);
+		}
+		/** A painted line on the ground from a to b ([x, z]), `width` wide, split every `step` metres. */
+		stripe(a, b, width, ground, lift, col, step = 2) {
+			const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
+			if (len < .001) return;
+			const nx = -dz / len * width / 2, nz = dx / len * width / 2;
+			const n = Math.max(1, Math.ceil(len / step));
+			let prev = null;
+			for (let i = 0; i <= n; i++) {
+				const t = i / n, x = a[0] + dx * t, z = a[1] + dz * t;
+				const l = [
+					x - nx,
+					ground(x - nx, z - nz) + lift,
+					z - nz
+				], r = [
+					x + nx,
+					ground(x + nx, z + nz) + lift,
+					z + nz
+				];
+				if (prev) this.quad(prev[0], prev[1], r, l, col);
+				prev = [l, r];
+			}
+		}
+		/** A painted polyline loop (court boundary, outline). */
+		outline(ring, width, ground, lift, col, closed = true) {
+			const n = closed ? ring.length : ring.length - 1;
+			for (let i = 0; i < n; i++) this.stripe(ring[i], ring[(i + 1) % ring.length], width, ground, lift, col);
+		}
+		/** A painted disc or ring on the ground. */
+		disc(x, z, r0, r1, ground, lift, col, sides = 20) {
+			for (let i = 0; i < sides; i++) {
+				const a = i / sides * Math.PI * 2, b = (i + 1) / sides * Math.PI * 2;
+				const p = (rad, t) => {
+					const px = x + Math.cos(t) * rad, pz = z + Math.sin(t) * rad;
+					return [
+						px,
+						ground(px, pz) + lift,
+						pz
+					];
+				};
+				if (r0 > 0) this.quad(p(r0, a), p(r0, b), p(r1, b), p(r1, a), col);
+				else this.tri([
+					x,
+					ground(x, z) + lift,
+					z
+				], p(r1, b), p(r1, a), col);
+			}
+		}
+		geometry() {
+			const g = new BufferGeometry$1();
+			g.setAttribute("position", new Float32BufferAttribute$1(this.p, 3));
+			g.setAttribute("color", new Float32BufferAttribute$1(this.c, 3));
+			g.computeVertexNormals();
+			g.computeBoundingSphere();
+			spendLists(this, "p", "c");
+			return g;
+		}
+	};
+	/** The plain triangle function. A builder with one of its own (texture places, a second list) gets every triangle through it. */
+	var PLAIN = Builder.prototype.tri;
 	rgb$1(2502714);
 	//#endregion
 	//#region waterfront/marina-landmarks/fort-mason-yard.mjs
@@ -77576,6 +79897,8 @@ var FogCityDriveCore = (function(exports) {
 		gapM: 1.5,
 		medianM: 16
 	});
+	/** The longest piece of curb (a sidewalk strip) is a little shorter than this. */
+	var PIECE_M = 4.5;
 	/** Station GLB per size (file stem; add .glb or _lod1.glb) and plate length (bike-share.json lengthM). */
 	var STATION_FILES = Object.freeze({
 		8: "bike-station-08",
@@ -77589,6 +79912,11 @@ var FogCityDriveCore = (function(exports) {
 	});
 	/** The station file for a dock count: up to 10 docks the 8, up to 15 the 12, more the 19. */
 	var stationSize = (docks) => docks <= 10 ? 8 : docks <= 15 ? 12 : 19;
+	/**
+	* How far from a station's own place its plan depends on the sidewalks: it takes the nearest curb within snapM, the row needs its length with
+	* endClearM at both ends from there, and a piece of curb belongs to the square of street that its middle lies in.
+	*/
+	var planReach = (len, rules = BIKE_SHARE_RULES) => rules.snapM + len + 2 * rules.endClearM + PIECE_M;
 	function planBikeStations(segments, stations, { rules = BIKE_SHARE_RULES, lengths = STATION_LENGTH_M, near = null } = {}) {
 		const runs = sidewalkRuns(segments, FURNITURE_RULES).filter((run) => run.width >= rules.minWidthM);
 		const placed = [], skipped = {
@@ -77655,6 +79983,10 @@ var FogCityDriveCore = (function(exports) {
 			const tilt = (Math.sign((e1.x - e0.x) * Math.cos(yaw) - (e1.z - e0.z) * Math.sin(yaw)) || 1) * Math.atan2(e1.y - e0.y, len);
 			placed.push({
 				id: String(st.id),
+				station: {
+					x: st.x,
+					z: st.z
+				},
 				file: STATION_FILES[size],
 				size,
 				len,
@@ -77720,7 +80052,7 @@ var FogCityDriveCore = (function(exports) {
 	* `routeSegments` (the route's kerbs), `stream` (the side streets' kerbs).
 	*/
 	function createBikeDocks({ stations = [], lengths = STATION_LENGTH_M } = {}, { routeSegments = [], stream } = {}) {
-		let planKey = "", frame = 0;
+		let planKey = "", laying = 0, frame = 0;
 		const placed = /* @__PURE__ */ new Map();
 		function replan(position) {
 			if (!stations.length) return;
@@ -77740,10 +80072,23 @@ var FogCityDriveCore = (function(exports) {
 			for (const st of plan.stations) {
 				keep.add(st.id);
 				const old = placed.get(st.id);
-				if (old && old.plan.file === st.file && Math.hypot(old.plan.x - st.x, old.plan.z - st.z) < .05) continue;
-				placed.set(st.id, { plan: st });
+				if (old && old.plan.file === st.file && Math.hypot(old.plan.x - st.x, old.plan.z - st.z) < .05) {
+					old.laying = laying;
+					continue;
+				}
+				placed.set(st.id, {
+					plan: st,
+					laying
+				});
 			}
-			for (const [id, entry] of placed) if (!keep.has(id) && !near(entry.plan)) placed.delete(id);
+			const drawn = new Set(chunks.map((c) => c.key));
+			const lost = ({ laying: then, plan: { station: { x, z }, len } }) => {
+				if (then === laying) return false;
+				const reach = planReach(len), square = (at) => Math.floor(at / 64);
+				for (let cx = square(x - reach); cx <= square(x + reach); cx++) for (let cz = square(z - reach); cz <= square(z + reach); cz++) if (!drawn.has(cx + "," + cz)) return false;
+				return true;
+			};
+			for (const [id, entry] of placed) if (!keep.has(id) && (!near(entry.plan) || lost(entry))) placed.delete(id);
 		}
 		return {
 			/** Once a drawn frame, with the camera (here the cab). */
@@ -77751,6 +80096,15 @@ var FogCityDriveCore = (function(exports) {
 				if (frame++ % 15 === 0) replan(position);
 			},
 			placed: () => [...placed.values()].map((e) => e.plan),
+			/**
+			* The sidewalks were laid again (bike-share-layer.js refresh, main.js afterFullWorld, once the
+			* game's whole city has come in after its start area): the rows are planned again at the next
+			* look. The drive's slice is whole from the start and never asks.
+			*/
+			refresh() {
+				planKey = "";
+				laying++;
+			},
 			/** Circles ({x, z, reach}) along each placed station's dock row, for other layers to keep clear of. */
 			footprints() {
 				const out = [];
@@ -77919,7 +80273,8 @@ var FogCityDriveCore = (function(exports) {
 		"world",
 		"curbs",
 		"traffic",
-		"standing"
+		"standing",
+		"onRoad"
 	]);
 	Object.freeze(["frame", "band"]);
 	var SPECIAL = Object.freeze({
@@ -78126,9 +80481,10 @@ var FogCityDriveCore = (function(exports) {
 	* The crowd of a record over a drive's own world, route and route kerbs. Returns
 	* { record, fresh(traffic): the game's crowd state as it stood before its first tick, made anew at
 	* each call; surface, world, curbs: what that state holds; deckAt }.
+	* `onRoad`: the drive's driving surface's (driving-surface.mjs), which the crowd asks where a body falls.
 	* `whole`: the world is the game's whole city (a test), which needs none of the record's buildings.
 	*/
-	function restorePeople(source, { slice, world, route, curbs, whole = false }) {
+	function restorePeople(source, { slice, world, route, curbs, onRoad = null, whole = false }) {
 		const record = checkPeople(source, slice);
 		if (Math.abs(record.route.length - route.length) > 1e-6) throw Error("the people were made for another route");
 		const more = new Map(whole ? [] : (record.buildings ?? []).map((entry) => [entry.tile, entry.buildings]));
@@ -78181,7 +80537,8 @@ var FogCityDriveCore = (function(exports) {
 				world: crowdWorld,
 				curbs: composite,
 				traffic,
-				standing
+				standing,
+				onRoad
 			};
 			const state = decodeGraph(record.state, (name, argument) => {
 				if (name === "$attach") return held[argument];
@@ -78834,7 +81191,7 @@ var FogCityDriveCore = (function(exports) {
 			length: s[s.length - 1]
 		};
 	}
-	function along$2(track, d) {
+	function along$3(track, d) {
 		const { pts, s, length } = track;
 		const t = Math.max(0, Math.min(length, d));
 		let lo = 0, hi = s.length - 1;
@@ -78879,24 +81236,24 @@ var FogCityDriveCore = (function(exports) {
 			const L = track.length, run = L / lane.speed, T = lane.turn;
 			const look = Math.min(60, L / 4);
 			const dirAt = (d) => {
-				const p = along$2(track, d + look), q = along$2(track, d - look);
+				const p = along$3(track, d + look), q = along$3(track, d - look);
 				return Math.atan2(p[0] - q[0], -(p[1] - q[1]));
 			};
 			if (c < run) {
 				const d = c * lane.speed;
-				[x, z] = along$2(track, d);
+				[x, z] = along$3(track, d);
 				heading = dirAt(d);
 			} else if (c < run + T) {
-				[x, z] = along$2(track, L);
+				[x, z] = along$3(track, L);
 				const k = smooth$6((c - run) / T);
 				heading = dirAt(L) + Math.PI * k;
 				speed = lane.speed * .15;
 			} else if (c < 2 * run + T) {
 				const d = L - (c - run - T) * lane.speed;
-				[x, z] = along$2(track, d);
+				[x, z] = along$3(track, d);
 				heading = dirAt(d) + Math.PI;
 			} else {
-				[x, z] = along$2(track, 0);
+				[x, z] = along$3(track, 0);
 				const k = smooth$6((c - 2 * run - T) / T);
 				heading = dirAt(0) + Math.PI * (1 + k);
 				speed = lane.speed * .15;
@@ -102694,7 +105051,7 @@ var FogCityDriveCore = (function(exports) {
 		throw Error("the drive core loads no glTF models (visionos/core/no-gltf-loader.mjs)");
 	}
 	//#endregion
-	//#region node_modules/.pnpm/three@0.186.1/node_modules/three/examples/jsm/utils/SkeletonUtils.js
+	//#region ../fog-city-sync/node_modules/.pnpm/three@0.186.1/node_modules/three/examples/jsm/utils/SkeletonUtils.js
 	/**
 	* Clones the given 3D object and its descendants, ensuring that any `SkinnedMesh` instances are
 	* correctly associated with their bones. Bones are also cloned, and must be descendants of the
@@ -103096,6 +105453,23 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region src/render/crowd-avatar-compact.ts
+	/**
+	* The loader's plugin for a model that compactCrowdAvatar reads: `createGltfLoader().register(onlyRead)`. No draw shows its own pictures, and
+	* the compaction closes them, so the texture gate (waterfront/air-perf/texture-gate.js) leaves them alone (`fcElsewhere`). It sent them
+	* to the graphics chip and closed them some seconds later. On a slow computer that was before they were read: that person, or the cab's driver,
+	* had no body for the whole visit (2026-12-29, issue 804).
+	*/
+	var onlyRead = (parser) => ({
+		name: "FC_only_read",
+		beforeRoot() {
+			const loader = parser.textureLoader;
+			if (loader?.isImageBitmapLoader) loader.setOptions({
+				...loader.options,
+				fcElsewhere: true
+			});
+			return null;
+		}
+	});
 	var AS_PAINTED = new Vector3$1(-1, -1, -1);
 	var dyes = /* @__PURE__ */ new WeakMap();
 	function cloth(shader) {
@@ -103114,11 +105488,12 @@ var FogCityDriveCore = (function(exports) {
 	}
 	var GUTTER = 16;
 	var MAX_IMAGE_SIDE = 512;
-	/** Set on phones: the side a body's maps are read at, at most, and whether an atlas's bytes go once it is uploaded. */
+	/** Set by the page: the side a body's maps are read at, at most, and whether an atlas's bytes go once it is uploaded. */
 	var saving = {
 		side: Infinity,
 		releaseBytes: false
 	};
+	var released = 0;
 	/** Data textures are also useful to offline callers; browser GLBs carry decoded image sources. */
 	async function pixels(texture) {
 		const image = texture.image;
@@ -103156,6 +105531,7 @@ var FogCityDriveCore = (function(exports) {
 			};
 			source.dataReady = false;
 			texture.onUpdate = null;
+			released++;
 		};
 	}
 	function checkImage(image, maxSide) {
@@ -104156,7 +106532,9 @@ var FogCityDriveCore = (function(exports) {
 		static async load(bytes, shadows, file = PLAYER_BODY_FILE, options = {}) {
 			const read = () => bytes(file);
 			const parse = async (buffer) => {
-				const parsed = await createGltfLoader().parseAsync(buffer.slice().buffer, "");
+				const loader = createGltfLoader();
+				if (options.compactCrowd) loader.register(onlyRead);
+				const parsed = await loader.parseAsync(buffer.slice().buffer, "");
 				try {
 					if (options.compactCrowd) await compactCrowdAvatar(parsed.scene, {
 						alphaTest: HAIR_ALPHA_CUT,
@@ -110986,6 +113364,137 @@ var FogCityDriveCore = (function(exports) {
 			};
 		}
 	});
+	def("sidewalk-drummers", {
+		label: "Hand drummers and a dancer on the Haight Street sidewalk",
+		radius: 1.8,
+		stare: "look",
+		fixed: true,
+		cast: () => [
+			adult("drummer", {
+				seat: 0,
+				hippie: true
+			}),
+			adult("drummer", {
+				seat: 1,
+				hippie: true
+			}),
+			adult("drummer", {
+				seat: 2,
+				hippie: true
+			}),
+			adult("dancer", {
+				style: "sway",
+				hippie: true
+			})
+		],
+		frame(g, t, ms) {
+			const out = [], props = [], beat = t * 1.9;
+			for (const m of ms) {
+				const d = m.d;
+				if (m.role === "drummer") {
+					const x = (m.seat - 1) * 1.05, z = .55 + (m.seat === 1 ? .15 : 0);
+					const pattern = [
+						[0, 1],
+						[
+							0,
+							.5,
+							1,
+							1.5
+						],
+						[.5, 1.5]
+					][m.seat];
+					const bar = cyc(beat + m.seat * .17, 2);
+					const lift = (s) => {
+						const mine = pattern.filter((_, k) => k % 2 === 0 === s < 0);
+						if (!mine.length) return .05;
+						let since = 9, gap = 2;
+						mine.forEach((p, k) => {
+							const dt = cyc(bar - p, 2);
+							if (dt < since) {
+								since = dt;
+								gap = cyc(mine[(k + 1) % mine.length] - p, 2) || 2;
+							}
+						});
+						return .15 * Math.sin(clamp$6(since / gap, 0, 1) * Math.PI);
+					};
+					const pose = {
+						...sit(d, "knees", { bend: .28 }),
+						footL: [
+							-.3,
+							d.ankleY,
+							-.5
+						],
+						footR: [
+							.3,
+							d.ankleY,
+							-.5
+						],
+						kneeL: [
+							-1,
+							.6,
+							-.2
+						],
+						kneeR: [
+							1,
+							.6,
+							-.2
+						],
+						handL: [
+							-.09,
+							.5800000000000001 + lift(-1),
+							-.43
+						],
+						handR: [
+							.09,
+							.5800000000000001 + lift(1),
+							-.43
+						],
+						elbowL: [
+							-1,
+							-.3,
+							.3
+						],
+						elbowR: [
+							1,
+							-.3,
+							.3
+						],
+						hNod: .25 + .12 * Math.abs(Math.sin(beat * Math.PI)),
+						hTilt: .08 * Math.sin(beat * .5 + m.seat)
+					};
+					const heading = (m.seat - 1) * -.25;
+					out.push({
+						x,
+						z,
+						heading,
+						pose
+					});
+					const c = Math.cos(heading), s = Math.sin(heading);
+					props.push({
+						type: "djembe",
+						x: x + .44 * s,
+						y: 0,
+						z: z - .44 * c,
+						yaw: heading,
+						pitch: .18
+					});
+				} else {
+					const x = .35 * Math.sin(t * .23), z = -.95;
+					const pose = dance(d, m.style, beat * .5);
+					out.push({
+						x,
+						z,
+						heading: Math.PI + .5 * Math.sin(t * .17) + (pose.turn ?? 0),
+						pose
+					});
+				}
+			}
+			return {
+				members: out,
+				props
+			};
+		}
+	});
 	def("skate-ring", {
 		label: "Roller skaters dancing in a ring",
 		radius: 8.5,
@@ -112958,11 +115467,11 @@ var FogCityDriveCore = (function(exports) {
 		}
 	}
 	var TOURIST_SPOTS = [
-		[-.88, -.12],
-		[-.42, .62],
-		[-.06, -.3],
-		[.4, .5],
-		[.86, .02]
+		[-.98, -.12],
+		[-.5, .62],
+		[-.02, -.3],
+		[.5, .5],
+		[.98, .02]
 	];
 	def("tourist-photo", {
 		label: "Friends who have their photograph taken, each with a pose of their own",
@@ -113010,11 +115519,11 @@ var FogCityDriveCore = (function(exports) {
 				const i = m.slot, r = rand$1(m.seed, "late"), s = i < 2 ? -1 : i > 2 ? 1 : n % 2 ? 1 : -1;
 				const jig = (k) => .12 * (rand$1(m.seed, k) - .5), [sx, sz] = TOURIST_SPOTS[i], home = [sx + jig("x"), sz + jig("z")];
 				const huddle = [phX + [
-					-.75,
-					-.42,
-					.02,
-					.44,
-					.78
+					-1,
+					-.5,
+					0,
+					.5,
+					1
 				][i], phZ - [
 					.35,
 					.8,
@@ -114856,6 +117365,438 @@ var FogCityDriveCore = (function(exports) {
 			};
 		}
 	});
+	var SALSA_LIFT = .2;
+	function salsaFeet(d, count, lead) {
+		const go = (a, b) => count < a ? 0 : count < a + 1 ? ease(count - a) : count < b ? 1 : count < b + 1 ? 1 - ease(count - b) : 0;
+		const first = go(0, 2), second = go(4, 6), sign = lead ? 1 : -1, step = .22;
+		const lift = (k0) => (count >= k0 && count < k0 + 1 ? .04 * Math.sin((count - k0) * Math.PI) : 0) + (count >= k0 + 2 && count < k0 + 3 ? .04 * Math.sin((count - k0 - 2) * Math.PI) : 0);
+		const fl = lead ? [
+			-d.hipHalf * 1.05,
+			d.ankleY + lift(0),
+			-.22 * first * sign
+		] : [
+			-d.hipHalf * 1.05,
+			d.ankleY + lift(4),
+			step * second * sign
+		];
+		const fr = lead ? [
+			d.hipHalf * 1.05,
+			d.ankleY + lift(4),
+			step * second * sign
+		] : [
+			d.hipHalf * 1.05,
+			d.ankleY + lift(0),
+			-.22 * first * sign
+		];
+		const sway = Math.sin(count * Math.PI);
+		return {
+			footL: fl,
+			footR: fr,
+			px: .045 * sway,
+			pTurn: .12 * sway,
+			cTurn: -.08 * sway,
+			hipY: d.hipY * (.955 - .012 * Math.abs(sway))
+		};
+	}
+	def("salsa", {
+		label: "Salsa dancing on the plaza",
+		radius: 5.4,
+		stare: "look",
+		fixed: true,
+		cast: () => [
+			...[
+				0,
+				1,
+				2
+			].flatMap((c) => [adult("dancer", {
+				lead: true,
+				couple: c
+			}), adult("dancer", {
+				lead: false,
+				couple: c
+			})]),
+			adult("drummer"),
+			adult("watcher", { slot: 0 }),
+			adult("watcher", {
+				slot: 1,
+				phone: true
+			}),
+			child("watcher", { slot: 2 })
+		],
+		frame(g, t, ms) {
+			const out = new Array(ms.length), props = [], beat = t * 3, spots = [
+				[-2.3, -.6],
+				[.4, -1.8],
+				[2.5, .2]
+			];
+			for (let c = 0; c < 3; c++) {
+				const lead = ms.find((m) => m.couple === c && m.lead), fol = ms.find((m) => m.couple === c && !m.lead);
+				const b = beat + c * .06, count = cyc(b, 8), bar = Math.floor(b / 8);
+				const axis = .6 * c + .25 * Math.sin(t * .11 + c * 2), ax = Math.cos(axis), az = Math.sin(axis), [cx, cz] = spots[c];
+				const gap = .36, L = {
+					x: cx - ax * gap,
+					z: cz - az * gap
+				}, F = {
+					x: cx + ax * gap,
+					z: cz + az * gap
+				};
+				L.heading = face$1(L.x, L.z, F.x, F.z);
+				F.heading = face$1(F.x, F.z, L.x, L.z);
+				const turning = (c === 0 ? bar % 2 === 1 : (bar + c) % 4 === 0) && count >= 3.6;
+				const spin = turning ? ease(clamp$6((count - 4) / 3.4, 0, 1)) : 0;
+				F.heading += spin * TAU$1;
+				const lp = { ...salsaFeet(lead.d, count, true) }, fp = { ...salsaFeet(fol.d, count, false) };
+				const hold = [
+					(L.x + F.x) / 2 + Math.cos(L.heading) * -.3,
+					1.25 * lead.d.H / 1.72 + SALSA_LIFT,
+					(L.z + F.z) / 2 + Math.sin(L.heading) * -.3
+				];
+				const raised = turning ? Math.sin(clamp$6((count - 3.6) / 4, 0, 1) * Math.PI) : 0;
+				const handUp = [
+					(L.x + F.x) / 2,
+					hold[1] + .8 * raised,
+					(L.z + F.z) / 2
+				];
+				const joint = raised > .05 ? [
+					hold[0] + (handUp[0] - hold[0]) * raised,
+					hold[1] + (handUp[1] - hold[1]) * raised,
+					hold[2] + (handUp[2] - hold[2]) * raised
+				] : hold;
+				lp.handL = toMember({
+					...L,
+					lift: SALSA_LIFT
+				}, joint);
+				lp.elbowL = [
+					-1,
+					-.6,
+					.2
+				];
+				fp.handR = toMember({
+					...F,
+					lift: SALSA_LIFT
+				}, joint);
+				fp.elbowR = [
+					1,
+					-.6,
+					.2
+				];
+				if (turning) {
+					lp.handR = side$1(1, .3, -.15, -.2);
+					fp.handL = side$1(-1, .05, .1, -.2);
+				} else {
+					const back = [
+						F.x + Math.sin(F.heading) * -.05 + Math.cos(F.heading) * -.15,
+						1.22 * fol.d.H / 1.72 + SALSA_LIFT,
+						F.z - Math.cos(F.heading) * -.05 + Math.sin(F.heading) * -.15
+					];
+					lp.handR = toMember({
+						...L,
+						lift: SALSA_LIFT
+					}, back);
+					lp.elbowR = [
+						1,
+						-.4,
+						.1
+					];
+					const shoulder = [
+						L.x + Math.cos(L.heading) * .18 + Math.sin(L.heading) * .05,
+						1.38 * lead.d.H / 1.72 + SALSA_LIFT,
+						L.z + Math.sin(L.heading) * .18 - Math.cos(L.heading) * .05
+					];
+					fp.handL = toMember({
+						...F,
+						lift: SALSA_LIFT
+					}, shoulder);
+					fp.elbowL = [
+						-1,
+						-.4,
+						.1
+					];
+				}
+				lp.hNod = .06;
+				fp.hNod = .04 + (turning ? .1 : 0);
+				fp.hTilt = .1 * Math.sin(b * Math.PI * .5);
+				out[ms.indexOf(lead)] = {
+					...L,
+					lift: SALSA_LIFT,
+					pose: lp
+				};
+				out[ms.indexOf(fol)] = {
+					...F,
+					lift: SALSA_LIFT,
+					pose: fp
+				};
+			}
+			ms.forEach((m, i) => {
+				if (out[i]) return;
+				const d = m.d;
+				if (m.role === "drummer") {
+					const hit = (k) => {
+						const u = cyc(beat + k * .5, 1);
+						return .09 * Math.sin(clamp$6(u / .8, 0, 1) * Math.PI);
+					};
+					out[i] = {
+						x: 0,
+						z: 3.4,
+						heading: Math.PI,
+						lift: SALSA_LIFT,
+						pose: {
+							...stand(d),
+							cBend: .22,
+							hNod: .2 + .08 * Math.abs(Math.sin(beat * Math.PI)),
+							footL: [
+								-.2,
+								d.ankleY,
+								.05
+							],
+							footR: [
+								.22,
+								d.ankleY,
+								-.05
+							],
+							handL: [
+								-.11,
+								.86 + hit(0),
+								-.42
+							],
+							handR: [
+								.11,
+								.86 + hit(1),
+								-.42
+							],
+							elbowL: [
+								-1,
+								-.3,
+								.3
+							],
+							elbowR: [
+								1,
+								-.3,
+								.3
+							]
+						}
+					};
+					props.push({
+						type: "conga",
+						x: 0,
+						y: SALSA_LIFT,
+						z: 2.92,
+						yaw: Math.PI
+					});
+					return;
+				}
+				const spot = [
+					[-1.8, 3.1],
+					[1.6, 3.2],
+					[3.6, 2.2]
+				][m.slot], x = spot[0], z = spot[1];
+				const k = cyc(beat, 8), clave = [
+					0,
+					1.5,
+					3,
+					5,
+					6
+				].some((q) => k >= q && k < q + .35) ? 1 : 0;
+				let pose = {
+					...stand(d),
+					hipY: d.hipY * (.985 - .01 * Math.abs(Math.sin(beat * Math.PI * .5))),
+					pLean: .03 * Math.sin(beat * Math.PI * .5),
+					handL: side$1(-1, -.04 + .08 * (1 - clave), -.12, -.32),
+					handR: side$1(1, -.04 + .08 * (1 - clave), -.12, -.32)
+				};
+				if (m.phone) {
+					pose = {
+						...stand(d),
+						cBend: -.03,
+						handL: side$1(-1, -.12, .28, -.34),
+						handR: side$1(1, -.12, .3, -.34),
+						hNod: -.12
+					};
+					props.push({
+						type: "phone",
+						attach: {
+							m: i,
+							joint: "wrR",
+							offset: [
+								-.05,
+								.05,
+								0
+							]
+						}
+					});
+				}
+				if (m.kind === "child") pose = dance(d, "bounce", beat * .5);
+				if (pose.turn) {
+					pose = { ...pose };
+					delete pose.turn;
+				}
+				out[i] = {
+					x,
+					z,
+					heading: face$1(x, z, 0, -.5),
+					lift: SALSA_LIFT,
+					pose
+				};
+			});
+			props.push({
+				type: "speaker",
+				x: 1.2,
+				y: SALSA_LIFT,
+				z: 3.6,
+				yaw: Math.PI
+			});
+			return {
+				members: out,
+				props
+			};
+		}
+	});
+	var CART_LIFT = .2;
+	def("taco-cart", {
+		label: "A taco cart with a short line",
+		radius: 3.6,
+		stare: "look",
+		fixed: true,
+		cast: () => [
+			adult("cook"),
+			adult("customer", { slot: 0 }),
+			adult("customer", {
+				slot: 1,
+				phone: true
+			}),
+			child("customer", { slot: 2 }),
+			adult("customer", { slot: 3 })
+		],
+		frame(g, t, ms) {
+			const per = 12, n = Math.floor(t / per), u = t - n * per, buyers = ms.filter((m) => m.role === "customer"), N = buyers.length, out = [], props = [];
+			const spot = (p) => p === 0 ? [-.1, -.85] : [-.55 - p * .8, -.95 + .08 * Math.sin(p * 2.3)];
+			const EAT = [2.6, -1.2];
+			props.push({
+				type: "taco-cart",
+				x: 0,
+				y: CART_LIFT,
+				z: 0,
+				yaw: 0
+			});
+			ms.forEach((m, i) => {
+				const d = m.d;
+				if (m.role === "cook") {
+					const give = pulse(u, 6.6, 8.2, .5), flip = Math.sin(t * 5) * (1 - give);
+					out.push({
+						x: .1,
+						z: .72,
+						heading: 0,
+						lift: CART_LIFT,
+						pose: {
+							...stand(d),
+							cBend: .12,
+							hNod: .35 - .2 * give,
+							handR: side$1(1, .05 + .1 * give, -.05 + .04 * flip + .15 * give, -.38 - .15 * give),
+							handL: side$1(-1, .06, -.12, -.34)
+						}
+					});
+					if (give > .3) props.push({
+						type: "taco",
+						attach: {
+							m: i,
+							joint: "wrR",
+							offset: [
+								0,
+								.04,
+								0
+							]
+						}
+					});
+					return;
+				}
+				const k = buyers.indexOf(m), p = ((k - n) % N + N) % N;
+				let x, z, heading = Math.PI / 2, pose = stand(d), taco = false;
+				if (p === 0) {
+					const w = stroll(d, u, .6, 1.8, spot(1), spot(0));
+					({x, z} = w);
+					if (w.moving) {
+						pose = w.pose;
+						heading = w.heading;
+					} else heading = 0 + Math.PI;
+					const reach = pulse(u, 6.8, 8.6, .5);
+					if (!w.moving) pose = {
+						...stand(d),
+						handR: side$1(1, .05 + .3 * reach, .12 + .25 * reach, -.42 * reach - .05),
+						hNod: .1
+					};
+					taco = u > 8.2;
+				} else if (p === N - 1) {
+					if (u < 3) {
+						const w = stroll(d, u, 0, 3, spot(0), EAT);
+						({x, z, pose} = w);
+						heading = w.moving ? w.heading : 0;
+						taco = true;
+					} else if (u < 8.5) {
+						[x, z] = EAT;
+						heading = -Math.PI / 2 + .4;
+						taco = true;
+						const bite = pulse(cyc(u, 2.5), .4, 1.4, .3);
+						pose = {
+							...stand(d),
+							handR: side$1(1, 0, .32 + .12 * bite, -.25 - .05 * bite),
+							hNod: -.05 + .15 * bite
+						};
+					} else {
+						const BY = [-3.6, -1.45], w = u < 10 ? stroll(d, u, 8.5, 10, EAT, BY, { linear: true }) : stroll(d, u, 10, 11.8, BY, spot(N - 1));
+						({x, z, pose} = w);
+						heading = w.moving ? w.heading : Math.PI / 2;
+					}
+				} else {
+					const w = stroll(d, u, .3 + p * .2, 1.4 + p * .2, spot(p + 1), spot(p));
+					({x, z, pose} = w);
+					heading = w.moving ? w.heading : Math.PI / 2 + .25 * Math.sin(t * .3 + k);
+					if (!w.moving && m.phone) pose = {
+						...stand(d),
+						cBend: .12,
+						hNod: .55,
+						handL: side$1(-1, -.12, .12, -.32),
+						handR: side$1(1, -.12, .14, -.32)
+					};
+					if (!w.moving && m.phone) props.push({
+						type: "phone",
+						attach: {
+							m: i,
+							joint: "wrL",
+							offset: [
+								.06,
+								.03,
+								0
+							]
+						},
+						pitch: -1
+					});
+				}
+				out.push({
+					x,
+					z,
+					heading,
+					lift: CART_LIFT,
+					pose
+				});
+				if (taco) props.push({
+					type: "taco",
+					attach: {
+						m: i,
+						joint: "wrR",
+						offset: [
+							0,
+							.04,
+							0
+						]
+					}
+				});
+			});
+			return {
+				members: out,
+				props
+			};
+		}
+	});
 	/** One skating stride at `ph` (cycles): a long push to the side, the other leg glides. */
 	function skateStride(d, ph) {
 		const push = Math.sin(ph * TAU$1), s = Math.sign(push);
@@ -116522,15 +119463,37 @@ var FogCityDriveCore = (function(exports) {
 	function stripXZ(u, v) {
 		return [AXIS$1.ox + AXIS$1.ux * u - AXIS$1.nx * v, AXIS$1.oz + AXIS$1.uz * u - AXIS$1.nz * v];
 	}
+	var boxOf = (points) => points.reduce((b, [x, z]) => [
+		Math.min(b[0], x),
+		Math.min(b[1], z),
+		Math.max(b[2], x),
+		Math.max(b[3], z)
+	], [
+		Infinity,
+		Infinity,
+		-Infinity,
+		-Infinity
+	]);
+	/** A line in this box is at least so far from (x, z): one that cannot be nearer than the best so far is not measured. */
+	function atLeast(x, z, [x0, z0, x1, z1]) {
+		const dx = Math.max(x0 - x, 0, x - x1), dz = Math.max(z0 - z, 0, z - z1);
+		return Math.sqrt(dx * dx + dz * dz) - 1e-6;
+	}
+	var roadBoxes = data_default.roads.map((r) => boxOf(r.points));
+	var pathBoxes = data_default.paths.map((p) => boxOf(p.points));
 	/** Distance from (x, z) beyond the paved edge (back of sidewalk) of the nearest road; negative on pavement. */
 	function curbClearance$1(x, z) {
 		let best = Infinity;
-		for (const r of data_default.roads) best = Math.min(best, polylineDistance(x, z, r.points) - r.half - r.walk);
+		data_default.roads.forEach((r, i) => {
+			if (atLeast(x, z, roadBoxes[i]) - r.half - r.walk < best) best = Math.min(best, polylineDistance(x, z, r.points) - r.half - r.walk);
+		});
 		return best;
 	}
 	function pathClearance(x, z) {
 		let best = Infinity;
-		for (const p of data_default.paths) best = Math.min(best, polylineDistance(x, z, p.points) - PATH_WIDTH[p.kind] / 2);
+		data_default.paths.forEach((p, i) => {
+			if (atLeast(x, z, pathBoxes[i]) - PATH_WIDTH[p.kind] / 2 < best) best = Math.min(best, polylineDistance(x, z, p.points) - PATH_WIDTH[p.kind] / 2);
+		});
 		return best;
 	}
 	/** True on the park's ground: inside the park outline and off every road and its sidewalks. */
@@ -116604,24 +119567,25 @@ var FogCityDriveCore = (function(exports) {
 	* features, at least TRUNK_SPACING apart. Each tree: [x, z, species index, height, crown scale, seed].
 	*/
 	function plantTrees$1() {
-		const cell = 4.2, trees = [], grid = /* @__PURE__ */ new Map();
+		const cell = 4.2, THICK = .92, trees = [], grid = /* @__PURE__ */ new Map();
 		const key = (x, z) => Math.floor(x / TRUNK_SPACING) + "," + Math.floor(z / TRUNK_SPACING);
 		const crowded = (x, z) => {
 			const ix = Math.floor(x / TRUNK_SPACING), iz = Math.floor(z / TRUNK_SPACING);
 			for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) for (const t of grid.get(ix + i + "," + (iz + k)) ?? []) if (Math.hypot(t[0] - x, t[1] - z) < TRUNK_SPACING * (.85 + .3 * hash$6(t[5], 7))) return true;
 			return false;
 		};
+		const across = data_default.outline.map(([x, z]) => stripUV(x, z)[1]), v0 = Math.min(...across) - .01, v1 = Math.max(...across) + .01;
 		for (let u = -40; u < 1260; u += cell) for (let v = -10; v < 300; v += cell) {
-			const iu = Math.round(u / cell), iv = Math.round(v / cell);
-			const [x, z] = stripXZ(u + (hash$6(iu, iv, 1) - .5) * cell, v + (hash$6(iu, iv, 2) - .5) * cell);
+			const iu = Math.round(u / cell), iv = Math.round(v / cell), chance = hash$6(iu, iv, 3), at = v + (hash$6(iu, iv, 2) - .5) * cell;
+			if (chance > THICK || at < v0 || at > v1) continue;
+			const [x, z] = stripXZ(u + (hash$6(iu, iv, 1) - .5) * cell, at);
 			if (!insidePolygon(x, z, data_default.outline)) continue;
 			if (curbClearance$1(x, z) < TRUNK_FROM_CURB) continue;
 			const [, vv] = stripUV(x, z);
 			const north = curbFromSide(x, z, "Fell St"), south = curbFromSide(x, z, "Oak St");
 			const band = Math.min(north, south) < 23 ? 1 : 0;
 			const patch = .5 + .5 * Math.sin(u * .021 + 1.3) * Math.cos(u * .047 + vv * .09) + .25 * Math.sin(u * .11);
-			const keep = band ? .92 : patch > .62 ? .55 : .04;
-			if (hash$6(iu, iv, 3) > keep) continue;
+			if (chance > (band ? THICK : patch > .62 ? .55 : .04)) continue;
 			if (pathClearance(x, z) < TRUNK_FROM_PATH || !clearOfFeatures(x, z, 2)) continue;
 			if (crowded(x, z)) continue;
 			const r = hash$6(iu, iv, 4);
@@ -116648,9 +119612,14 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return trees;
 	}
+	var standing = null;
+	/** The same trees for everybody in the game: the park, its lawn and the people in it. (Planting them takes 22 ms on an M5 Max.) */
+	var standingTrees = () => standing ??= plantTrees$1();
 	function curbFromSide(x, z, name) {
 		let best = Infinity;
-		for (const r of data_default.roads) if (r.name === name) best = Math.min(best, polylineDistance(x, z, r.points) - r.half - r.walk);
+		data_default.roads.forEach((r, i) => {
+			if (r.name === name && atLeast(x, z, roadBoxes[i]) - r.half - r.walk < best) best = Math.min(best, polylineDistance(x, z, r.points) - r.half - r.walk);
+		});
 		return best;
 	}
 	var layout_default = {
@@ -119192,7 +122161,7 @@ var FogCityDriveCore = (function(exports) {
 	var town_acts_default = /*#__PURE__*/ JSON.parse("[{\"activity\":\"town-player\",\"x\":-20.02,\"z\":7744.12,\"heading\":-1.23},{\"activity\":\"town-friends\",\"x\":-53.12,\"z\":1695.05,\"heading\":-2.353},{\"activity\":\"town-line\",\"x\":-2.35,\"z\":1776.36,\"heading\":0.789},{\"activity\":\"town-photo\",\"x\":2.05,\"z\":308,\"heading\":-0.783},{\"activity\":\"town-dancers\",\"x\":-0.66,\"z\":3195.61,\"heading\":3.065},{\"activity\":\"town-friends\",\"x\":-4.59,\"z\":3644.15,\"heading\":-0.076},{\"activity\":\"town-line\",\"x\":-587.65,\"z\":-681.49,\"heading\":2.67},{\"activity\":\"town-player\",\"x\":-607.48,\"z\":643.81,\"heading\":-0.781},{\"activity\":\"town-friends\",\"x\":-631.56,\"z\":8320.44,\"heading\":1.382},{\"activity\":\"town-line\",\"x\":-575.41,\"z\":882.46,\"heading\":-0.783},{\"activity\":\"town-photo\",\"x\":-607.03,\"z\":8448.4,\"heading\":1.381},{\"activity\":\"town-dancers\",\"x\":-582.57,\"z\":8576.1,\"heading\":1.381},{\"activity\":\"town-friends\",\"x\":-577.89,\"z\":8949.3,\"heading\":2.799},{\"activity\":\"town-line\",\"x\":-620.07,\"z\":1153.43,\"heading\":0.778},{\"activity\":\"town-player\",\"x\":-622.5,\"z\":167.55,\"heading\":-0.158},{\"activity\":\"town-friends\",\"x\":-577.76,\"z\":3258.86,\"heading\":-0.076},{\"activity\":\"town-line\",\"x\":-575.98,\"z\":3687.62,\"heading\":-0.076},{\"activity\":\"town-photo\",\"x\":-6339.37,\"z\":7666.2,\"heading\":0.478},{\"activity\":\"town-dancers\",\"x\":-6347.96,\"z\":1409.53,\"heading\":-0.049},{\"activity\":\"town-friends\",\"x\":-6368.96,\"z\":1597.47,\"heading\":3.082},{\"activity\":\"town-line\",\"x\":-6336.15,\"z\":2046.22,\"heading\":-0.057},{\"activity\":\"town-player\",\"x\":-6389.1,\"z\":3444,\"heading\":-1.626},{\"activity\":\"town-friends\",\"x\":-6344.42,\"z\":3498.16,\"heading\":-0.055},{\"activity\":\"town-line\",\"x\":-6399.02,\"z\":3582.99,\"heading\":1.515},{\"activity\":\"town-photo\",\"x\":-6393.48,\"z\":3682.83,\"heading\":1.515},{\"activity\":\"town-dancers\",\"x\":-6357.92,\"z\":3706.4,\"heading\":-0.055},{\"activity\":\"town-friends\",\"x\":-6386.38,\"z\":3811.04,\"heading\":1.515},{\"activity\":\"town-line\",\"x\":-6377.67,\"z\":3968.09,\"heading\":1.515},{\"activity\":\"town-player\",\"x\":-6370.34,\"z\":4100.39,\"heading\":1.515},{\"activity\":\"town-friends\",\"x\":-6341.29,\"z\":4306.4,\"heading\":-1.626},{\"activity\":\"town-line\",\"x\":-6347.74,\"z\":4512.56,\"heading\":1.517},{\"activity\":\"town-photo\",\"x\":-6342.57,\"z\":4606.64,\"heading\":1.516},{\"activity\":\"town-dancers\",\"x\":-6349.59,\"z\":5337.41,\"heading\":-0.088},{\"activity\":\"town-friends\",\"x\":-6337.64,\"z\":5752.33,\"heading\":3.042},{\"activity\":\"town-line\",\"x\":-6375.9,\"z\":6077.73,\"heading\":2.144},{\"activity\":\"town-player\",\"x\":-6443.59,\"z\":7540.62,\"heading\":-2.338},{\"activity\":\"town-friends\",\"x\":-6445.63,\"z\":1396.88,\"heading\":3.086},{\"activity\":\"town-line\",\"x\":-6458.35,\"z\":1639.17,\"heading\":-0.056},{\"activity\":\"town-photo\",\"x\":-6462.11,\"z\":2032.63,\"heading\":3.084},{\"activity\":\"town-dancers\",\"x\":-6458.7,\"z\":2174.97,\"heading\":-1.628},{\"activity\":\"town-friends\",\"x\":-6451.77,\"z\":2302.61,\"heading\":-1.628},{\"activity\":\"town-line\",\"x\":-6462.08,\"z\":2430.91,\"heading\":1.514},{\"activity\":\"town-player\",\"x\":-6415.2,\"z\":3261.21,\"heading\":1.592},{\"activity\":\"town-friends\",\"x\":-6452.42,\"z\":3504.14,\"heading\":-0.055},{\"activity\":\"town-line\",\"x\":-6433.43,\"z\":5762.57,\"heading\":3.042},{\"activity\":\"town-photo\",\"x\":-6437.88,\"z\":6187.6,\"heading\":-0.838},{\"activity\":\"town-dancers\",\"x\":-6524.39,\"z\":7414,\"heading\":-1.978},{\"activity\":\"town-friends\",\"x\":-6517.65,\"z\":1146.29,\"heading\":-1.628},{\"activity\":\"town-line\",\"x\":-6527.62,\"z\":1279.83,\"heading\":1.513},{\"activity\":\"town-player\",\"x\":-6520.88,\"z\":1397.14,\"heading\":1.513},{\"activity\":\"town-friends\",\"x\":-6512.82,\"z\":1535.32,\"heading\":1.512},{\"activity\":\"town-line\",\"x\":-6505.51,\"z\":1662.88,\"heading\":1.516},{\"activity\":\"town-photo\",\"x\":-6498.53,\"z\":1790.19,\"heading\":1.516},{\"activity\":\"town-dancers\",\"x\":-6491.29,\"z\":1919.06,\"heading\":1.514},{\"activity\":\"town-friends\",\"x\":-6482.18,\"z\":2078.65,\"heading\":1.514},{\"activity\":\"town-line\",\"x\":-6518.51,\"z\":6273.44,\"heading\":-0.819},{\"activity\":\"town-player\",\"x\":-6570.71,\"z\":7321.79,\"heading\":-2.218},{\"activity\":\"town-friends\",\"x\":-6544.6,\"z\":982.99,\"heading\":1.514},{\"activity\":\"town-line\",\"x\":-6562.05,\"z\":1403.59,\"heading\":3.082},{\"activity\":\"town-photo\",\"x\":-6556.83,\"z\":1644.81,\"heading\":-0.059},{\"activity\":\"town-dancers\",\"x\":-6558.03,\"z\":2039.54,\"heading\":3.084},{\"activity\":\"town-friends\",\"x\":-6557.86,\"z\":3491.99,\"heading\":3.086},{\"activity\":\"town-line\",\"x\":-6528.49,\"z\":3694.15,\"heading\":3.086},{\"activity\":\"town-player\",\"x\":-6551.2,\"z\":5365.11,\"heading\":3.085},{\"activity\":\"town-friends\",\"x\":-6540.12,\"z\":5774.29,\"heading\":3.031},{\"activity\":\"town-line\",\"x\":-6588.5,\"z\":6348.32,\"heading\":-0.819},{\"activity\":\"town-photo\",\"x\":-6653.71,\"z\":1650.86,\"heading\":-0.059},{\"activity\":\"town-dancers\",\"x\":-6655.24,\"z\":3497.74,\"heading\":3.086},{\"activity\":\"town-friends\",\"x\":-6636.1,\"z\":3726.37,\"heading\":-0.055},{\"activity\":\"town-line\",\"x\":-6636.05,\"z\":5780.21,\"heading\":3.086},{\"activity\":\"town-player\",\"x\":-6655.71,\"z\":6420.01,\"heading\":-0.81},{\"activity\":\"town-friends\",\"x\":-6687.52,\"z\":7245.26,\"heading\":-2.645},{\"activity\":\"town-line\",\"x\":-6658.23,\"z\":1426.89,\"heading\":-0.058},{\"activity\":\"town-photo\",\"x\":-6676.12,\"z\":2063.96,\"heading\":-0.057},{\"activity\":\"town-dancers\",\"x\":-6729.99,\"z\":6503.41,\"heading\":-0.907},{\"activity\":\"town-friends\",\"x\":-6773.23,\"z\":7198.05,\"heading\":-2.646},{\"activity\":\"town-line\",\"x\":-6754.57,\"z\":1432.48,\"heading\":-0.058},{\"activity\":\"town-player\",\"x\":-6748.05,\"z\":1619.19,\"heading\":3.09},{\"activity\":\"town-friends\",\"x\":-6775.54,\"z\":2069.66,\"heading\":-0.057},{\"activity\":\"town-line\",\"x\":-6755.22,\"z\":3520.9,\"heading\":-0.055},{\"activity\":\"town-photo\",\"x\":-6753.07,\"z\":5805.41,\"heading\":-0.055},{\"activity\":\"town-dancers\",\"x\":-6799.66,\"z\":6573.4,\"heading\":1.995},{\"activity\":\"town-friends\",\"x\":-6815.85,\"z\":6669.36,\"heading\":-1.16},{\"activity\":\"town-line\",\"x\":-6844.8,\"z\":1624.68,\"heading\":3.09},{\"activity\":\"town-player\",\"x\":-6824.51,\"z\":3736.79,\"heading\":-0.055},{\"activity\":\"town-friends\",\"x\":-6851.98,\"z\":1438.6,\"heading\":-0.066},{\"activity\":\"town-line\",\"x\":-6873.63,\"z\":2075.3,\"heading\":-0.057},{\"activity\":\"town-photo\",\"x\":-6853.45,\"z\":3508.71,\"heading\":3.086},{\"activity\":\"town-dancers\",\"x\":-6852.92,\"z\":5792.2,\"heading\":3.086},{\"activity\":\"town-friends\",\"x\":-6972.81,\"z\":7090.94,\"heading\":-2.631},{\"activity\":\"town-line\",\"x\":-6955.52,\"z\":1444.13,\"heading\":-0.058},{\"activity\":\"town-player\",\"x\":-6956.6,\"z\":1630.17,\"heading\":3.085},{\"activity\":\"town-friends\",\"x\":-6969.99,\"z\":2080.83,\"heading\":-0.057},{\"activity\":\"town-line\",\"x\":-6950.18,\"z\":3514.08,\"heading\":3.086},{\"activity\":\"town-photo\",\"x\":-6949.12,\"z\":5815.54,\"heading\":-0.055},{\"activity\":\"town-dancers\",\"x\":-685.65,\"z\":-663.43,\"heading\":2.989},{\"activity\":\"town-friends\",\"x\":-697.49,\"z\":694.02,\"heading\":2.354},{\"activity\":\"town-line\",\"x\":-702.01,\"z\":8078.92,\"heading\":1.255},{\"activity\":\"town-player\",\"x\":-649.82,\"z\":8179.93,\"heading\":-1.89},{\"activity\":\"town-friends\",\"x\":-644.06,\"z\":950.77,\"heading\":-0.783},{\"activity\":\"town-line\",\"x\":-684.99,\"z\":8979.46,\"heading\":3.121},{\"activity\":\"town-photo\",\"x\":-700.41,\"z\":1074.23,\"heading\":0.778},{\"activity\":\"town-dancers\",\"x\":-674.15,\"z\":3266.16,\"heading\":-0.075},{\"activity\":\"town-friends\",\"x\":-7068.56,\"z\":7036.88,\"heading\":-2.626},{\"activity\":\"town-line\",\"x\":-7053.86,\"z\":1449.28,\"heading\":-0.05},{\"activity\":\"town-player\",\"x\":-7089.87,\"z\":1638.62,\"heading\":3.091},{\"activity\":\"town-friends\",\"x\":-7070.6,\"z\":2086.6,\"heading\":-0.057},{\"activity\":\"town-line\",\"x\":-7045.53,\"z\":3536.98,\"heading\":-0.055},{\"activity\":\"town-photo\",\"x\":-7045.38,\"z\":5820.86,\"heading\":-0.055},{\"activity\":\"town-dancers\",\"x\":-7151.85,\"z\":1454.76,\"heading\":-0.058},{\"activity\":\"town-friends\",\"x\":-7146.5,\"z\":3542.58,\"heading\":-0.055},{\"activity\":\"town-line\",\"x\":-7143.15,\"z\":5808.25,\"heading\":3.086},{\"activity\":\"town-player\",\"x\":-7219.51,\"z\":6978.51,\"heading\":0.381},{\"activity\":\"town-friends\",\"x\":-7185.98,\"z\":1644.04,\"heading\":3.087},{\"activity\":\"town-line\",\"x\":-7184.78,\"z\":3756.74,\"heading\":-0.055},{\"activity\":\"town-photo\",\"x\":-7250.9,\"z\":1460.66,\"heading\":-0.06},{\"activity\":\"town-dancers\",\"x\":-7251.03,\"z\":2096.96,\"heading\":-0.057},{\"activity\":\"town-friends\",\"x\":-7286.45,\"z\":3553.84,\"heading\":-0.055},{\"activity\":\"town-line\",\"x\":-7239.62,\"z\":5813.58,\"heading\":3.086},{\"activity\":\"town-player\",\"x\":-7317.8,\"z\":6966.16,\"heading\":3.086},{\"activity\":\"town-friends\",\"x\":-7347.81,\"z\":1466.02,\"heading\":-0.054},{\"activity\":\"town-line\",\"x\":-7348.34,\"z\":2102.54,\"heading\":-0.057},{\"activity\":\"town-photo\",\"x\":-7305.36,\"z\":3763.42,\"heading\":-0.055},{\"activity\":\"town-dancers\",\"x\":-7337.56,\"z\":5818.65,\"heading\":3.086},{\"activity\":\"town-friends\",\"x\":-7394.45,\"z\":1656.31,\"heading\":3.068},{\"activity\":\"town-line\",\"x\":-7401.51,\"z\":3764.17,\"heading\":-0.055},{\"activity\":\"town-player\",\"x\":-7427.07,\"z\":6972.29,\"heading\":3.086},{\"activity\":\"town-friends\",\"x\":-7449.24,\"z\":1472.09,\"heading\":-0.061},{\"activity\":\"town-line\",\"x\":-7444.94,\"z\":2108.09,\"heading\":-0.057},{\"activity\":\"town-photo\",\"x\":-7487.28,\"z\":3561.47,\"heading\":-0.055},{\"activity\":\"town-dancers\",\"x\":-7433.39,\"z\":5843.03,\"heading\":-0.055},{\"activity\":\"town-friends\",\"x\":-7522.63,\"z\":6977.65,\"heading\":3.086},{\"activity\":\"town-line\",\"x\":-7546.5,\"z\":1459.99,\"heading\":3.086},{\"activity\":\"town-player\",\"x\":-7492.08,\"z\":1661.78,\"heading\":3.09},{\"activity\":\"town-friends\",\"x\":-7498.25,\"z\":3769.53,\"heading\":-0.055},{\"activity\":\"town-line\",\"x\":-7531.69,\"z\":5847.77,\"heading\":-0.055},{\"activity\":\"town-photo\",\"x\":-7589.19,\"z\":1667.18,\"heading\":3.093},{\"activity\":\"town-dancers\",\"x\":-7601.2,\"z\":2099.44,\"heading\":3.084},{\"activity\":\"town-friends\",\"x\":-7583.53,\"z\":3566.81,\"heading\":-0.055},{\"activity\":\"town-line\",\"x\":-7595.35,\"z\":3774.91,\"heading\":-0.055},{\"activity\":\"town-player\",\"x\":-767.06,\"z\":760.69,\"heading\":2.358},{\"activity\":\"town-friends\",\"x\":-769.59,\"z\":7871.95,\"heading\":1.256},{\"activity\":\"town-line\",\"x\":-732.23,\"z\":7986.54,\"heading\":1.255},{\"activity\":\"town-photo\",\"x\":-743.05,\"z\":9060.23,\"heading\":1.707},{\"activity\":\"town-dancers\",\"x\":-753.82,\"z\":991.67,\"heading\":-2.363},{\"activity\":\"town-friends\",\"x\":-712.5,\"z\":1018.91,\"heading\":-0.783},{\"activity\":\"town-line\",\"x\":-720.02,\"z\":168.48,\"heading\":2.984},{\"activity\":\"town-player\",\"x\":-7621.35,\"z\":7000.82,\"heading\":-0.055},{\"activity\":\"town-friends\",\"x\":-7666.17,\"z\":1466.82,\"heading\":3.081},{\"activity\":\"town-line\",\"x\":-7629.52,\"z\":5853.19,\"heading\":-0.055},{\"activity\":\"town-photo\",\"x\":-7718.16,\"z\":7006.2,\"heading\":-0.056},{\"activity\":\"town-dancers\",\"x\":-7686.2,\"z\":1673.21,\"heading\":3.077},{\"activity\":\"town-friends\",\"x\":-7699.5,\"z\":2105.09,\"heading\":3.084},{\"activity\":\"town-line\",\"x\":-7682.79,\"z\":3572.32,\"heading\":-0.055},{\"activity\":\"town-player\",\"x\":-7699.75,\"z\":3762.67,\"heading\":3.086},{\"activity\":\"town-friends\",\"x\":-7725.58,\"z\":5858.51,\"heading\":-0.055},{\"activity\":\"town-line\",\"x\":-7763.27,\"z\":1473.49,\"heading\":3.086},{\"activity\":\"town-photo\",\"x\":-7788.51,\"z\":1679.02,\"heading\":3.084},{\"activity\":\"town-dancers\",\"x\":-7797.17,\"z\":3578.67,\"heading\":-0.055},{\"activity\":\"town-friends\",\"x\":-7796.66,\"z\":3768.05,\"heading\":3.086},{\"activity\":\"town-line\",\"x\":-7816.65,\"z\":7011.67,\"heading\":-0.056},{\"activity\":\"town-player\",\"x\":-7859.1,\"z\":1494.62,\"heading\":-0.053},{\"activity\":\"town-friends\",\"x\":-7817.36,\"z\":2129.49,\"heading\":-0.057},{\"activity\":\"town-line\",\"x\":-7823.36,\"z\":5863.93,\"heading\":-0.055},{\"activity\":\"town-photo\",\"x\":-7933.33,\"z\":7018.15,\"heading\":-0.056},{\"activity\":\"town-dancers\",\"x\":-7885.5,\"z\":1684.05,\"heading\":3.096},{\"activity\":\"town-friends\",\"x\":-7915.1,\"z\":2135.11,\"heading\":-0.057},{\"activity\":\"town-line\",\"x\":-7896.73,\"z\":3584.19,\"heading\":-0.055},{\"activity\":\"town-player\",\"x\":-7890.14,\"z\":3791.26,\"heading\":-0.055},{\"activity\":\"town-friends\",\"x\":-7920.3,\"z\":5851.27,\"heading\":3.086},{\"activity\":\"town-line\",\"x\":-7955.64,\"z\":1499.89,\"heading\":-0.06},{\"activity\":\"town-photo\",\"x\":-7997.21,\"z\":1727.75,\"heading\":-0.053},{\"activity\":\"town-dancers\",\"x\":-7994.53,\"z\":3571.99,\"heading\":3.086},{\"activity\":\"town-friends\",\"x\":-7986.2,\"z\":3796.59,\"heading\":-0.055},{\"activity\":\"town-line\",\"x\":-8031.7,\"z\":7023.63,\"heading\":-0.056},{\"activity\":\"town-player\",\"x\":-8052.67,\"z\":1505.73,\"heading\":-0.06},{\"activity\":\"town-friends\",\"x\":-8016.26,\"z\":2140.95,\"heading\":-0.058},{\"activity\":\"town-line\",\"x\":-8090.44,\"z\":1696.58,\"heading\":3.07},{\"activity\":\"town-photo\",\"x\":-8124.74,\"z\":2129.61,\"heading\":3.084},{\"activity\":\"town-dancers\",\"x\":-8091.55,\"z\":3577.39,\"heading\":3.086},{\"activity\":\"town-friends\",\"x\":-8101.96,\"z\":3803.01,\"heading\":-0.055},{\"activity\":\"town-line\",\"x\":-8083.34,\"z\":5878.33,\"heading\":-0.055},{\"activity\":\"town-player\",\"x\":-8129.14,\"z\":7029.06,\"heading\":-0.056},{\"activity\":\"town-friends\",\"x\":-8149.26,\"z\":1511.51,\"heading\":-0.06},{\"activity\":\"town-line\",\"x\":-8187.53,\"z\":1702.68,\"heading\":3.081},{\"activity\":\"town-photo\",\"x\":-8184.82,\"z\":3600.19,\"heading\":-0.055},{\"activity\":\"town-dancers\",\"x\":-8179.4,\"z\":5865.63,\"heading\":3.086},{\"activity\":\"town-friends\",\"x\":-8241.47,\"z\":7035.33,\"heading\":-0.056},{\"activity\":\"town-line\",\"x\":-8246.4,\"z\":1517.27,\"heading\":-0.058},{\"activity\":\"town-player\",\"x\":-8219.69,\"z\":2152.69,\"heading\":-0.057},{\"activity\":\"town-friends\",\"x\":-8198.23,\"z\":3808.36,\"heading\":-0.055},{\"activity\":\"town-line\",\"x\":-787.4,\"z\":-648.19,\"heading\":2.994},{\"activity\":\"town-photo\",\"x\":-833.16,\"z\":7679.24,\"heading\":1.25},{\"activity\":\"town-dancers\",\"x\":-802.41,\"z\":7771.77,\"heading\":1.25},{\"activity\":\"town-friends\",\"x\":-823.65,\"z\":923.58,\"heading\":-2.355},{\"activity\":\"town-line\",\"x\":-795.04,\"z\":1071.34,\"heading\":2.359},{\"activity\":\"town-player\",\"x\":-831.12,\"z\":186.14,\"heading\":2.984},{\"activity\":\"town-friends\",\"x\":-772.26,\"z\":3254.12,\"heading\":3.066},{\"activity\":\"town-line\",\"x\":-8319.53,\"z\":1709.46,\"heading\":3.092},{\"activity\":\"town-photo\",\"x\":-8316.12,\"z\":2158.2,\"heading\":-0.057},{\"activity\":\"town-dancers\",\"x\":-8280.95,\"z\":3605.54,\"heading\":-0.056},{\"activity\":\"town-friends\",\"x\":-8295.42,\"z\":3813.75,\"heading\":-0.055},{\"activity\":\"town-line\",\"x\":-8274.17,\"z\":5888.91,\"heading\":-0.055},{\"activity\":\"town-player\",\"x\":-8339.21,\"z\":7040.79,\"heading\":-0.056},{\"activity\":\"town-friends\",\"x\":-8342.72,\"z\":1522.87,\"heading\":-0.058},{\"activity\":\"town-line\",\"x\":-8375.31,\"z\":5876.49,\"heading\":3.086},{\"activity\":\"town-photo\",\"x\":-8435.47,\"z\":7028.52,\"heading\":3.086},{\"activity\":\"town-dancers\",\"x\":-8416.25,\"z\":1715.06,\"heading\":3.083},{\"activity\":\"town-friends\",\"x\":-8413.82,\"z\":2163.8,\"heading\":-0.058},{\"activity\":\"town-line\",\"x\":-8397.91,\"z\":3612.03,\"heading\":-0.056},{\"activity\":\"town-player\",\"x\":-8393.89,\"z\":3819.22,\"heading\":-0.056},{\"activity\":\"town-friends\",\"x\":-8473.1,\"z\":1512.83,\"heading\":3.083},{\"activity\":\"town-line\",\"x\":-8510.11,\"z\":2169.35,\"heading\":-0.057},{\"activity\":\"town-photo\",\"x\":-8495.02,\"z\":3617.43,\"heading\":-0.055},{\"activity\":\"town-dancers\",\"x\":-8491,\"z\":3824.62,\"heading\":-0.055},{\"activity\":\"town-friends\",\"x\":-8512.12,\"z\":5883.73,\"heading\":3.086},{\"activity\":\"town-line\",\"x\":-8545.34,\"z\":7034.6,\"heading\":3.086},{\"activity\":\"town-player\",\"x\":-8542.13,\"z\":1758.72,\"heading\":-0.069},{\"activity\":\"town-friends\",\"x\":-8582.68,\"z\":1519.2,\"heading\":3.083},{\"activity\":\"town-line\",\"x\":-8639.1,\"z\":1764.2,\"heading\":-0.052},{\"activity\":\"town-photo\",\"x\":-8607.79,\"z\":2174.94,\"heading\":-0.057},{\"activity\":\"town-dancers\",\"x\":-8591.72,\"z\":3622.8,\"heading\":-0.056},{\"activity\":\"town-friends\",\"x\":-8588.54,\"z\":3830.03,\"heading\":-0.056},{\"activity\":\"town-line\",\"x\":-8608.15,\"z\":5907.44,\"heading\":-0.055},{\"activity\":\"town-player\",\"x\":-8640.42,\"z\":7057.49,\"heading\":-0.055},{\"activity\":\"town-friends\",\"x\":-8678.95,\"z\":1524.78,\"heading\":3.084},{\"activity\":\"town-line\",\"x\":-8703.76,\"z\":3611.41,\"heading\":3.086},{\"activity\":\"town-photo\",\"x\":-8685.69,\"z\":3835.43,\"heading\":-0.056},{\"activity\":\"town-dancers\",\"x\":-8738.42,\"z\":7062.92,\"heading\":-0.055},{\"activity\":\"town-friends\",\"x\":-8732.43,\"z\":1732.91,\"heading\":3.082},{\"activity\":\"town-line\",\"x\":-8704.95,\"z\":2162.89,\"heading\":3.084},{\"activity\":\"town-player\",\"x\":-8705.39,\"z\":5913.18,\"heading\":-0.055},{\"activity\":\"town-friends\",\"x\":-8798.48,\"z\":1531.73,\"heading\":3.083},{\"activity\":\"town-line\",\"x\":-8828.55,\"z\":1740.56,\"heading\":3.09},{\"activity\":\"town-photo\",\"x\":-8801.34,\"z\":2168.44,\"heading\":3.084},{\"activity\":\"town-dancers\",\"x\":-8798.14,\"z\":3634.28,\"heading\":-0.056},{\"activity\":\"town-friends\",\"x\":-8784.12,\"z\":3840.9,\"heading\":-0.056},{\"activity\":\"town-line\",\"x\":-8803.7,\"z\":5918.29,\"heading\":-0.055},{\"activity\":\"town-player\",\"x\":-8836.21,\"z\":7068.34,\"heading\":-0.055},{\"activity\":\"town-friends\",\"x\":-8892.49,\"z\":1554.88,\"heading\":-0.059},{\"activity\":\"town-line\",\"x\":-8894.35,\"z\":3622.01,\"heading\":3.086},{\"activity\":\"town-photo\",\"x\":-8880.36,\"z\":3828.22,\"heading\":3.086},{\"activity\":\"town-dancers\",\"x\":-861.8,\"z\":-33.21,\"heading\":-2.413},{\"activity\":\"town-friends\",\"x\":-895.37,\"z\":-1053.72,\"heading\":2.984},{\"activity\":\"town-line\",\"x\":-888.82,\"z\":7452.03,\"heading\":-1.894},{\"activity\":\"town-player\",\"x\":-874.87,\"z\":7550.83,\"heading\":1.257},{\"activity\":\"town-friends\",\"x\":-880.21,\"z\":873.42,\"heading\":2.358},{\"activity\":\"town-line\",\"x\":-843.42,\"z\":1157.77,\"heading\":-0.783},{\"activity\":\"town-photo\",\"x\":-887.77,\"z\":3282.33,\"heading\":-0.075},{\"activity\":\"town-dancers\",\"x\":-895.63,\"z\":4691.62,\"heading\":3.067},{\"activity\":\"town-friends\",\"x\":-8930.3,\"z\":1779.58,\"heading\":-0.055},{\"activity\":\"town-line\",\"x\":-8896.17,\"z\":2191.52,\"heading\":-0.057},{\"activity\":\"town-player\",\"x\":-8899.79,\"z\":5923.67,\"heading\":-0.057},{\"activity\":\"town-friends\",\"x\":-8989.65,\"z\":1560.6,\"heading\":-0.059},{\"activity\":\"town-line\",\"x\":-9024.03,\"z\":1751.53,\"heading\":3.089},{\"activity\":\"town-photo\",\"x\":-8992.98,\"z\":2197.09,\"heading\":-0.057},{\"activity\":\"town-dancers\",\"x\":-9023.38,\"z\":3646.82,\"heading\":-0.056},{\"activity\":\"town-friends\",\"x\":-9006.44,\"z\":3835.23,\"heading\":3.086},{\"activity\":\"town-line\",\"x\":-8998.23,\"z\":5929.27,\"heading\":-0.057},{\"activity\":\"town-player\",\"x\":-9087.36,\"z\":1548.73,\"heading\":3.083},{\"activity\":\"town-friends\",\"x\":-9113.57,\"z\":1789.72,\"heading\":-0.052},{\"activity\":\"town-line\",\"x\":-9090.09,\"z\":2202.67,\"heading\":-0.057},{\"activity\":\"town-photo\",\"x\":-9120.88,\"z\":3634.62,\"heading\":3.086},{\"activity\":\"town-dancers\",\"x\":-9100.9,\"z\":3858.51,\"heading\":-0.056},{\"activity\":\"town-friends\",\"x\":-9095.97,\"z\":5916.81,\"heading\":3.085},{\"activity\":\"town-line\",\"x\":-9208.57,\"z\":1762.25,\"heading\":3.08},{\"activity\":\"town-player\",\"x\":-9193.43,\"z\":2208.62,\"heading\":-0.058},{\"activity\":\"town-friends\",\"x\":-9202.33,\"z\":3864.16,\"heading\":-0.056},{\"activity\":\"town-line\",\"x\":-9190.6,\"z\":5940.23,\"heading\":-0.057},{\"activity\":\"town-photo\",\"x\":-9221.09,\"z\":1574.24,\"heading\":-0.059},{\"activity\":\"town-dancers\",\"x\":-9221.47,\"z\":3640.21,\"heading\":3.086},{\"activity\":\"town-friends\",\"x\":-9329.83,\"z\":1580.64,\"heading\":-0.059},{\"activity\":\"town-line\",\"x\":-9304.88,\"z\":1765.17,\"heading\":3.096},{\"activity\":\"town-player\",\"x\":-9290.74,\"z\":2214.22,\"heading\":-0.057},{\"activity\":\"town-friends\",\"x\":-9316.88,\"z\":3663.15,\"heading\":-0.056},{\"activity\":\"town-line\",\"x\":-9299.17,\"z\":3869.55,\"heading\":-0.056},{\"activity\":\"town-photo\",\"x\":-9286.73,\"z\":5945.71,\"heading\":-0.057},{\"activity\":\"town-dancers\",\"x\":-9405.79,\"z\":1771.54,\"heading\":3.098},{\"activity\":\"town-friends\",\"x\":-9386.81,\"z\":2219.78,\"heading\":-0.058},{\"activity\":\"town-line\",\"x\":-9399.72,\"z\":3875.15,\"heading\":-0.056},{\"activity\":\"town-player\",\"x\":-9403.95,\"z\":5952.39,\"heading\":-0.057},{\"activity\":\"town-friends\",\"x\":-9427.55,\"z\":1568.77,\"heading\":3.083},{\"activity\":\"town-line\",\"x\":-9436.19,\"z\":3669.8,\"heading\":-0.056},{\"activity\":\"town-photo\",\"x\":-9524.67,\"z\":1574.49,\"heading\":3.083},{\"activity\":\"town-dancers\",\"x\":-9502.82,\"z\":1789.53,\"heading\":0.11},{\"activity\":\"town-friends\",\"x\":-9484.95,\"z\":2225.41,\"heading\":-0.057},{\"activity\":\"town-line\",\"x\":-9533.98,\"z\":3675.25,\"heading\":-0.056},{\"activity\":\"town-player\",\"x\":-9496.16,\"z\":3880.51,\"heading\":-0.056},{\"activity\":\"town-friends\",\"x\":-9500.17,\"z\":5939.85,\"heading\":3.085},{\"activity\":\"town-line\",\"x\":-959.7,\"z\":-621.18,\"heading\":2.982},{\"activity\":\"town-photo\",\"x\":-958.9,\"z\":7296.46,\"heading\":1.256},{\"activity\":\"town-dancers\",\"x\":-949.53,\"z\":941.98,\"heading\":2.358},{\"activity\":\"town-friends\",\"x\":-917.24,\"z\":9331.1,\"heading\":-2.685},{\"activity\":\"town-line\",\"x\":-934.94,\"z\":1239.92,\"heading\":-0.783},{\"activity\":\"town-player\",\"x\":-926.67,\"z\":201.54,\"heading\":2.972},{\"activity\":\"town-friends\",\"x\":-908.05,\"z\":3695.25,\"heading\":3.066},{\"activity\":\"town-line\",\"x\":-955.3,\"z\":4606.9,\"heading\":1.496},{\"activity\":\"town-photo\",\"x\":-945.55,\"z\":4736.11,\"heading\":1.495},{\"activity\":\"town-dancers\",\"x\":-939.96,\"z\":4833.47,\"heading\":1.495},{\"activity\":\"town-friends\",\"x\":-913.48,\"z\":4927.24,\"heading\":-1.646},{\"activity\":\"town-line\",\"x\":-906.14,\"z\":5024.47,\"heading\":-1.646},{\"activity\":\"town-player\",\"x\":-9595.15,\"z\":1754.55,\"heading\":-3.031},{\"activity\":\"town-friends\",\"x\":-9581.15,\"z\":2230.98,\"heading\":-0.058},{\"activity\":\"town-line\",\"x\":-9597.19,\"z\":5945.38,\"heading\":3.085},{\"activity\":\"town-photo\",\"x\":-9621.14,\"z\":1580.18,\"heading\":3.083},{\"activity\":\"town-dancers\",\"x\":-9630.16,\"z\":3680.61,\"heading\":-0.056},{\"activity\":\"town-friends\",\"x\":-9613.63,\"z\":3887.05,\"heading\":-0.056},{\"activity\":\"town-line\",\"x\":-9717.43,\"z\":1585.86,\"heading\":3.083},{\"activity\":\"town-player\",\"x\":-9700.52,\"z\":1820.64,\"heading\":-0.057},{\"activity\":\"town-friends\",\"x\":-9679.85,\"z\":2236.67,\"heading\":-0.058},{\"activity\":\"town-line\",\"x\":-9726.45,\"z\":3668.35,\"heading\":3.086},{\"activity\":\"town-photo\",\"x\":-9711.44,\"z\":3892.5,\"heading\":-0.056},{\"activity\":\"town-dancers\",\"x\":-9715.55,\"z\":5970.16,\"heading\":-0.057},{\"activity\":\"town-friends\",\"x\":-9775.97,\"z\":2242.21,\"heading\":-0.058},{\"activity\":\"town-line\",\"x\":-9813.09,\"z\":1591.51,\"heading\":3.083},{\"activity\":\"town-player\",\"x\":-9796.7,\"z\":1826.15,\"heading\":-0.057},{\"activity\":\"town-friends\",\"x\":-9821.48,\"z\":3691.27,\"heading\":-0.056},{\"activity\":\"town-line\",\"x\":-9808.28,\"z\":3897.89,\"heading\":-0.056},{\"activity\":\"town-photo\",\"x\":-9812.84,\"z\":5957.68,\"heading\":3.085},{\"activity\":\"town-dancers\",\"x\":-9893.68,\"z\":1827.2,\"heading\":-0.057},{\"activity\":\"town-friends\",\"x\":-9892.3,\"z\":2231.28,\"heading\":3.084},{\"activity\":\"town-line\",\"x\":-9919.56,\"z\":3679.11,\"heading\":3.086},{\"activity\":\"town-player\",\"x\":-9917.03,\"z\":3903.95,\"heading\":-0.056},{\"activity\":\"town-friends\",\"x\":-9911.22,\"z\":5980.82,\"heading\":-0.046},{\"activity\":\"town-line\",\"x\":-9988.31,\"z\":2254.45,\"heading\":-0.058},{\"activity\":\"town-photo\",\"x\":-10015.17,\"z\":3702.07,\"heading\":-0.056},{\"activity\":\"town-dancers\",\"x\":-10015.46,\"z\":3891.41,\"heading\":3.086},{\"activity\":\"town-friends\",\"x\":-10081.67,\"z\":1837.98,\"heading\":-0.057},{\"activity\":\"town-line\",\"x\":-10111.77,\"z\":3707.46,\"heading\":-0.056},{\"activity\":\"town-player\",\"x\":-10110.2,\"z\":3914.72,\"heading\":-0.056},{\"activity\":\"town-friends\",\"x\":-10150.66,\"z\":2263.81,\"heading\":-0.058},{\"activity\":\"town-line\",\"x\":-999.08,\"z\":-1037.26,\"heading\":2.984},{\"activity\":\"town-photo\",\"x\":-1016.61,\"z\":693.04,\"heading\":-1.725},{\"activity\":\"town-dancers\",\"x\":-1020.24,\"z\":767,\"heading\":1.418},{\"activity\":\"town-friends\",\"x\":-1000.77,\"z\":7100.92,\"heading\":-1.903},{\"activity\":\"town-line\",\"x\":-991.07,\"z\":7197.48,\"heading\":1.254},{\"activity\":\"town-player\",\"x\":-996.74,\"z\":825.16,\"heading\":-1.723},{\"activity\":\"town-friends\",\"x\":-987.12,\"z\":886.72,\"heading\":-1.729},{\"activity\":\"town-line\",\"x\":-991.54,\"z\":950.57,\"heading\":1.413},{\"activity\":\"town-photo\",\"x\":-1026.21,\"z\":1021.2,\"heading\":2.358},{\"activity\":\"town-dancers\",\"x\":-1003.44,\"z\":1308.09,\"heading\":-0.783},{\"activity\":\"town-friends\",\"x\":-1001.78,\"z\":3290.95,\"heading\":-0.076},{\"activity\":\"town-line\",\"x\":-1024.25,\"z\":3701.8,\"heading\":1.494},{\"activity\":\"town-player\",\"x\":-985.91,\"z\":3970.06,\"heading\":-1.648},{\"activity\":\"town-friends\",\"x\":-984.87,\"z\":4220.75,\"heading\":1.495},{\"activity\":\"town-line\",\"x\":-992.43,\"z\":4698.88,\"heading\":3.067},{\"activity\":\"town-photo\",\"x\":-10270.3,\"z\":2270.71,\"heading\":-0.058},{\"activity\":\"town-dancers\",\"x\":-1080.45,\"z\":6900.3,\"heading\":-1.999},{\"activity\":\"town-friends\",\"x\":-1054.97,\"z\":7019.11,\"heading\":1.239},{\"activity\":\"town-line\",\"x\":-1066.25,\"z\":9277.54,\"heading\":0.456},{\"activity\":\"town-player\",\"x\":-1072.49,\"z\":1376.79,\"heading\":-0.783},{\"activity\":\"town-friends\",\"x\":-1076.94,\"z\":299.56,\"heading\":-1.733},{\"activity\":\"town-line\",\"x\":-1082.17,\"z\":2932.86,\"heading\":1.496},{\"activity\":\"town-photo\",\"x\":-1071.79,\"z\":3071.7,\"heading\":1.496},{\"activity\":\"town-dancers\",\"x\":-1063.27,\"z\":3185.79,\"heading\":1.496},{\"activity\":\"town-friends\",\"x\":-1054.56,\"z\":3299.78,\"heading\":1.496},{\"activity\":\"town-line\",\"x\":-1022.06,\"z\":3498.41,\"heading\":-1.645},{\"activity\":\"town-player\",\"x\":-1052.32,\"z\":575.99,\"heading\":1.405},{\"activity\":\"town-friends\",\"x\":-1042.28,\"z\":634.41,\"heading\":1.397},{\"activity\":\"town-line\",\"x\":-1098.65,\"z\":-598.92,\"heading\":2.985},{\"activity\":\"town-photo\",\"x\":-1148.9,\"z\":6752.79,\"heading\":-2.013},{\"activity\":\"town-dancers\",\"x\":-1153.82,\"z\":820.59,\"heading\":1.422},{\"activity\":\"town-friends\",\"x\":-1135.44,\"z\":936.71,\"heading\":1.413},{\"activity\":\"town-line\",\"x\":-1111.88,\"z\":1145.37,\"heading\":-0.78},{\"activity\":\"town-player\",\"x\":-1140.83,\"z\":1445.08,\"heading\":-0.783},{\"activity\":\"town-friends\",\"x\":-1098.98,\"z\":3298.31,\"heading\":-0.076},{\"activity\":\"town-line\",\"x\":-1090.15,\"z\":4706.2,\"heading\":3.067},{\"activity\":\"town-photo\",\"x\":-1191,\"z\":-1003.52,\"heading\":-3.124},{\"activity\":\"town-dancers\",\"x\":-1171.96,\"z\":702.61,\"heading\":1.409},{\"activity\":\"town-friends\",\"x\":-1180.89,\"z\":1213.65,\"heading\":-0.78},{\"activity\":\"town-line\",\"x\":-1175.29,\"z\":240.85,\"heading\":2.984},{\"activity\":\"town-player\",\"x\":-1196.41,\"z\":3305.69,\"heading\":-0.076},{\"activity\":\"town-friends\",\"x\":-1205.04,\"z\":3717.84,\"heading\":3.066},{\"activity\":\"town-line\",\"x\":-1197.28,\"z\":427.46,\"heading\":-1.733},{\"activity\":\"town-photo\",\"x\":-1215.43,\"z\":4719.92,\"heading\":3.066},{\"activity\":\"town-dancers\",\"x\":-1187.64,\"z\":6197.83,\"heading\":-3.066},{\"activity\":\"town-friends\",\"x\":-114.49,\"z\":115.14,\"heading\":2.36},{\"activity\":\"town-line\",\"x\":-86.92,\"z\":7829.91,\"heading\":1.918},{\"activity\":\"town-player\",\"x\":-103.1,\"z\":7973.38,\"heading\":-1.225},{\"activity\":\"town-friends\",\"x\":-123.57,\"z\":1624.15,\"heading\":-2.353},{\"activity\":\"town-line\",\"x\":-66.98,\"z\":376.66,\"heading\":-0.783},{\"activity\":\"town-photo\",\"x\":-1237.79,\"z\":-576.92,\"heading\":2.991},{\"activity\":\"town-dancers\",\"x\":-1281.72,\"z\":22.72,\"heading\":1.416},{\"activity\":\"town-friends\",\"x\":-1265.14,\"z\":127.87,\"heading\":1.414},{\"activity\":\"town-line\",\"x\":-1273.28,\"z\":885.2,\"heading\":-1.718},{\"activity\":\"town-player\",\"x\":-1279.54,\"z\":959.01,\"heading\":1.413},{\"activity\":\"town-friends\",\"x\":-1274.01,\"z\":9173.35,\"heading\":-2.814},{\"activity\":\"town-line\",\"x\":-1276.42,\"z\":1308.23,\"heading\":-0.782},{\"activity\":\"town-photo\",\"x\":-1255.24,\"z\":1533.56,\"heading\":2.359},{\"activity\":\"town-dancers\",\"x\":-1284.26,\"z\":-1001.63,\"heading\":-1.73},{\"activity\":\"town-friends\",\"x\":-1297.19,\"z\":-75.24,\"heading\":1.412},{\"activity\":\"town-line\",\"x\":-1314.89,\"z\":-185.25,\"heading\":1.411},{\"activity\":\"town-player\",\"x\":-1324.92,\"z\":-247.56,\"heading\":1.413},{\"activity\":\"town-friends\",\"x\":-1334.6,\"z\":-414.31,\"heading\":-1.747},{\"activity\":\"town-line\",\"x\":-1318.75,\"z\":708.94,\"heading\":1.408},{\"activity\":\"town-photo\",\"x\":-1299.51,\"z\":828.44,\"heading\":1.423},{\"activity\":\"town-dancers\",\"x\":-1330.08,\"z\":1633.43,\"heading\":-0.783},{\"activity\":\"town-friends\",\"x\":-1293.06,\"z\":3313.01,\"heading\":-0.076},{\"activity\":\"town-line\",\"x\":-1301.76,\"z\":3725.18,\"heading\":3.066},{\"activity\":\"town-player\",\"x\":-1311.96,\"z\":4727.27,\"heading\":3.066},{\"activity\":\"town-friends\",\"x\":-1303.07,\"z\":6189.09,\"heading\":-3.066},{\"activity\":\"town-line\",\"x\":-1377.57,\"z\":-577.43,\"heading\":1.418},{\"activity\":\"town-photo\",\"x\":-1386.95,\"z\":-638.43,\"heading\":1.418},{\"activity\":\"town-dancers\",\"x\":-1407.7,\"z\":-766.22,\"heading\":1.413},{\"activity\":\"town-friends\",\"x\":-1353.38,\"z\":-1342.56,\"heading\":1.421},{\"activity\":\"town-line\",\"x\":-1366.01,\"z\":-499.71,\"heading\":1.426},{\"activity\":\"town-player\",\"x\":-1407.59,\"z\":-550.82,\"heading\":2.982},{\"activity\":\"town-friends\",\"x\":-1346.47,\"z\":1377.77,\"heading\":-0.782},{\"activity\":\"town-line\",\"x\":-1399.19,\"z\":1702.21,\"heading\":-0.783},{\"activity\":\"town-photo\",\"x\":-1373.12,\"z\":374.21,\"heading\":1.41},{\"activity\":\"town-dancers\",\"x\":-1406.39,\"z\":3303.54,\"heading\":3.066},{\"activity\":\"town-friends\",\"x\":-1441.85,\"z\":-51.65,\"heading\":1.412},{\"activity\":\"town-line\",\"x\":-1417.55,\"z\":-827.94,\"heading\":1.413},{\"activity\":\"town-player\",\"x\":-1453.19,\"z\":-1051.35,\"heading\":1.412},{\"activity\":\"town-friends\",\"x\":-1463.14,\"z\":-1113.56,\"heading\":1.412},{\"activity\":\"town-line\",\"x\":-1474.25,\"z\":-1183.17,\"heading\":1.414},{\"activity\":\"town-photo\",\"x\":-1460.26,\"z\":-166.39,\"heading\":1.412},{\"activity\":\"town-dancers\",\"x\":-1470.16,\"z\":-228.05,\"heading\":1.412},{\"activity\":\"town-friends\",\"x\":-1464.07,\"z\":-559.75,\"heading\":-2.424},{\"activity\":\"town-line\",\"x\":-1423.55,\"z\":62.65,\"heading\":1.412},{\"activity\":\"town-player\",\"x\":-1414.99,\"z\":9143.95,\"heading\":0.328},{\"activity\":\"town-friends\",\"x\":-1415.66,\"z\":1446.46,\"heading\":-0.782},{\"activity\":\"town-line\",\"x\":-1468.29,\"z\":1770.99,\"heading\":-0.783},{\"activity\":\"town-photo\",\"x\":-1419.62,\"z\":3734.12,\"heading\":3.066},{\"activity\":\"town-dancers\",\"x\":-1422.5,\"z\":4735.68,\"heading\":3.066},{\"activity\":\"town-friends\",\"x\":-1515.39,\"z\":-611.81,\"heading\":-1.722},{\"activity\":\"town-line\",\"x\":-1505.73,\"z\":-959.11,\"heading\":2.986},{\"activity\":\"town-player\",\"x\":-1484.03,\"z\":-1244.9,\"heading\":1.414},{\"activity\":\"town-friends\",\"x\":-1499.48,\"z\":-1341.7,\"heading\":1.412},{\"activity\":\"town-line\",\"x\":-1480.06,\"z\":-289.76,\"heading\":1.412},{\"activity\":\"town-photo\",\"x\":-1490.08,\"z\":-352.26,\"heading\":1.412},{\"activity\":\"town-dancers\",\"x\":-1503.09,\"z\":-433.28,\"heading\":1.412},{\"activity\":\"town-friends\",\"x\":-1514.58,\"z\":-504.87,\"heading\":1.412},{\"activity\":\"town-line\",\"x\":-1500.95,\"z\":9096.1,\"heading\":-2.814},{\"activity\":\"town-player\",\"x\":-1483.94,\"z\":1514.25,\"heading\":-0.782},{\"activity\":\"town-friends\",\"x\":-1510.57,\"z\":309.01,\"heading\":-0.159},{\"activity\":\"town-line\",\"x\":-1525.6,\"z\":3331.68,\"heading\":-0.076},{\"activity\":\"town-photo\",\"x\":-1515.67,\"z\":3759.06,\"heading\":-0.076},{\"activity\":\"town-dancers\",\"x\":-1543.76,\"z\":-689.93,\"heading\":1.415},{\"activity\":\"town-friends\",\"x\":-1589.79,\"z\":-669.36,\"heading\":-2.425},{\"activity\":\"town-line\",\"x\":-1553.4,\"z\":-751.26,\"heading\":1.414},{\"activity\":\"town-player\",\"x\":-1563.17,\"z\":-812.99,\"heading\":1.414},{\"activity\":\"town-friends\",\"x\":-1585.58,\"z\":-950.6,\"heading\":1.414},{\"activity\":\"town-line\",\"x\":-1595.31,\"z\":-1012.34,\"heading\":1.414},{\"activity\":\"town-photo\",\"x\":-1596.46,\"z\":9063.59,\"heading\":-2.814},{\"activity\":\"town-dancers\",\"x\":-1553.13,\"z\":1582.95,\"heading\":-0.782},{\"activity\":\"town-friends\",\"x\":-1536.93,\"z\":1839.3,\"heading\":-0.783},{\"activity\":\"town-line\",\"x\":-1543.78,\"z\":4744.9,\"heading\":3.066},{\"activity\":\"town-player\",\"x\":-1655.32,\"z\":-917.99,\"heading\":-0.154},{\"activity\":\"town-friends\",\"x\":-1604.99,\"z\":-1073.88,\"heading\":1.415},{\"activity\":\"town-line\",\"x\":-1618.69,\"z\":-1160.62,\"heading\":1.41},{\"activity\":\"town-photo\",\"x\":-1629.07,\"z\":-1222.25,\"heading\":1.41},{\"activity\":\"town-dancers\",\"x\":-1630.1,\"z\":-1341.85,\"heading\":-1.73},{\"activity\":\"town-friends\",\"x\":-1657.27,\"z\":-1398.73,\"heading\":1.407},{\"activity\":\"town-line\",\"x\":-1639.62,\"z\":-514.15,\"heading\":2.984},{\"activity\":\"town-player\",\"x\":-1622.31,\"z\":1651.65,\"heading\":-0.782},{\"activity\":\"town-friends\",\"x\":-1606.04,\"z\":1908.08,\"heading\":-0.783},{\"activity\":\"town-line\",\"x\":-1620.55,\"z\":312.06,\"heading\":2.982},{\"activity\":\"town-photo\",\"x\":-1622.92,\"z\":3319.95,\"heading\":3.066},{\"activity\":\"town-dancers\",\"x\":-1642.07,\"z\":3751.04,\"heading\":3.065},{\"activity\":\"town-friends\",\"x\":-1667.44,\"z\":-736.99,\"heading\":-2.426},{\"activity\":\"town-line\",\"x\":-1718.6,\"z\":-781.48,\"heading\":-2.426},{\"activity\":\"town-player\",\"x\":-1720.96,\"z\":9039.8,\"heading\":0.328},{\"activity\":\"town-friends\",\"x\":-1700.01,\"z\":1729.01,\"heading\":-0.784},{\"activity\":\"town-line\",\"x\":-1703.8,\"z\":1979.99,\"heading\":2.359},{\"activity\":\"town-photo\",\"x\":-1722.69,\"z\":3345.65,\"heading\":-0.076},{\"activity\":\"town-dancers\",\"x\":-1719.28,\"z\":3686.51,\"heading\":3.066},{\"activity\":\"town-friends\",\"x\":-1775.24,\"z\":-830.74,\"heading\":-2.426},{\"activity\":\"town-line\",\"x\":-1753.23,\"z\":-920.23,\"heading\":2.976},{\"activity\":\"town-player\",\"x\":-1793.58,\"z\":1784.28,\"heading\":2.358},{\"activity\":\"town-friends\",\"x\":-1759.14,\"z\":2060.47,\"heading\":-0.783},{\"activity\":\"town-line\",\"x\":-1730.66,\"z\":344.38,\"heading\":-0.159},{\"activity\":\"town-photo\",\"x\":-1754.33,\"z\":4778.48,\"heading\":-0.07},{\"activity\":\"town-dancers\",\"x\":-1746.85,\"z\":6266.21,\"heading\":3.042},{\"activity\":\"town-friends\",\"x\":-1810.25,\"z\":-487,\"heading\":2.984},{\"activity\":\"town-line\",\"x\":-1846.98,\"z\":8978.32,\"heading\":-2.813},{\"activity\":\"town-player\",\"x\":-1846.45,\"z\":2121.99,\"heading\":2.359},{\"activity\":\"town-friends\",\"x\":-1819.85,\"z\":3353.74,\"heading\":-0.076},{\"activity\":\"town-line\",\"x\":-1814.1,\"z\":3711.37,\"heading\":-0.076},{\"activity\":\"town-photo\",\"x\":-166.76,\"z\":8047.83,\"heading\":1.919},{\"activity\":\"town-dancers\",\"x\":-164.93,\"z\":8145.81,\"heading\":-1.226},{\"activity\":\"town-friends\",\"x\":-183.69,\"z\":183.82,\"heading\":2.36},{\"activity\":\"town-line\",\"x\":-140.57,\"z\":3224.3,\"heading\":-0.078},{\"activity\":\"town-player\",\"x\":-161.72,\"z\":445.03,\"heading\":2.359},{\"activity\":\"town-friends\",\"x\":-1879.47,\"z\":-921.92,\"heading\":-2.424},{\"activity\":\"town-line\",\"x\":-1855.7,\"z\":1884.34,\"heading\":-0.785},{\"activity\":\"town-photo\",\"x\":-1916.75,\"z\":2192.79,\"heading\":2.357},{\"activity\":\"town-dancers\",\"x\":-1917.7,\"z\":3360.48,\"heading\":-0.076},{\"activity\":\"town-friends\",\"x\":-1910.32,\"z\":3719.4,\"heading\":-0.076},{\"activity\":\"town-line\",\"x\":-1869.09,\"z\":6290.41,\"heading\":0.121},{\"activity\":\"town-player\",\"x\":-1978.83,\"z\":-1008.18,\"heading\":-2.424},{\"activity\":\"town-friends\",\"x\":-1983.86,\"z\":1961.51,\"heading\":2.981},{\"activity\":\"town-line\",\"x\":-1924.66,\"z\":1953.27,\"heading\":-0.785},{\"activity\":\"town-photo\",\"x\":-1972.47,\"z\":2274.3,\"heading\":-0.784},{\"activity\":\"town-dancers\",\"x\":-1970.58,\"z\":4794.52,\"heading\":-0.077},{\"activity\":\"town-friends\",\"x\":-1973.65,\"z\":6277.7,\"heading\":0.121},{\"activity\":\"town-line\",\"x\":-1994.31,\"z\":2022.82,\"heading\":-0.783},{\"activity\":\"town-player\",\"x\":-2041.5,\"z\":2343.16,\"heading\":-0.784},{\"activity\":\"town-friends\",\"x\":-2015.16,\"z\":3368.95,\"heading\":-0.076},{\"activity\":\"town-line\",\"x\":-2006.78,\"z\":3708.38,\"heading\":3.066},{\"activity\":\"town-photo\",\"x\":-2081.93,\"z\":-850.25,\"heading\":-0.162},{\"activity\":\"town-dancers\",\"x\":-2097.28,\"z\":-1083.47,\"heading\":0.723},{\"activity\":\"town-friends\",\"x\":-2101.34,\"z\":-440.81,\"heading\":2.98},{\"activity\":\"town-line\",\"x\":-2109.02,\"z\":2001.69,\"heading\":-0.161},{\"activity\":\"town-player\",\"x\":-2109.35,\"z\":2087.06,\"heading\":-2.557},{\"activity\":\"town-friends\",\"x\":-2063.41,\"z\":2091.61,\"heading\":-0.783},{\"activity\":\"town-line\",\"x\":-2111.91,\"z\":3357.21,\"heading\":3.066},{\"activity\":\"town-photo\",\"x\":-2100.92,\"z\":3733.2,\"heading\":-0.076},{\"activity\":\"town-dancers\",\"x\":-2068.52,\"z\":4784.09,\"heading\":3.068},{\"activity\":\"town-friends\",\"x\":-2144.16,\"z\":-1124.81,\"heading\":0.723},{\"activity\":\"town-line\",\"x\":-2151.55,\"z\":1898.37,\"heading\":-1.705},{\"activity\":\"town-player\",\"x\":-2132.31,\"z\":2160.32,\"heading\":-0.784},{\"activity\":\"town-friends\",\"x\":-2113.79,\"z\":2423.45,\"heading\":-0.883},{\"activity\":\"town-line\",\"x\":-2164.55,\"z\":4791.52,\"heading\":3.071},{\"activity\":\"town-photo\",\"x\":-2165.79,\"z\":4861.08,\"heading\":-1.649},{\"activity\":\"town-dancers\",\"x\":-2175.56,\"z\":4967.16,\"heading\":1.493},{\"activity\":\"town-friends\",\"x\":-2163.98,\"z\":5119.61,\"heading\":1.495},{\"activity\":\"town-line\",\"x\":-2142.79,\"z\":5230.05,\"heading\":-1.265},{\"activity\":\"town-player\",\"x\":-2169.26,\"z\":6253.91,\"heading\":0.12},{\"activity\":\"town-friends\",\"x\":-2196.2,\"z\":-1170.07,\"heading\":0.692},{\"activity\":\"town-line\",\"x\":-2230.74,\"z\":-1222.25,\"heading\":-2.435},{\"activity\":\"town-photo\",\"x\":-2221.2,\"z\":-421.28,\"heading\":2.98},{\"activity\":\"town-dancers\",\"x\":-2230.6,\"z\":1406.14,\"heading\":-1.73},{\"activity\":\"town-friends\",\"x\":-2210.69,\"z\":1520.05,\"heading\":-1.727},{\"activity\":\"town-line\",\"x\":-2189,\"z\":1662.43,\"heading\":-1.74},{\"activity\":\"town-player\",\"x\":-2206.11,\"z\":2017.4,\"heading\":-0.16},{\"activity\":\"town-friends\",\"x\":-2201.52,\"z\":2229.38,\"heading\":-0.784},{\"activity\":\"town-line\",\"x\":-2230.55,\"z\":2556.39,\"heading\":2.018},{\"activity\":\"town-photo\",\"x\":-2226.25,\"z\":3383.96,\"heading\":-0.076},{\"activity\":\"town-dancers\",\"x\":-2236.11,\"z\":3931.54,\"heading\":-1.647},{\"activity\":\"town-friends\",\"x\":-2228.54,\"z\":4031.25,\"heading\":-1.647},{\"activity\":\"town-line\",\"x\":-2239.28,\"z\":4127.84,\"heading\":1.496},{\"activity\":\"town-player\",\"x\":-2232.16,\"z\":4222.35,\"heading\":1.496},{\"activity\":\"town-friends\",\"x\":-2222.48,\"z\":4349.92,\"heading\":1.495},{\"activity\":\"town-line\",\"x\":-2212.56,\"z\":4480.18,\"heading\":1.495},{\"activity\":\"town-photo\",\"x\":-2202.87,\"z\":4607.31,\"heading\":1.495},{\"activity\":\"town-dancers\",\"x\":-2193.44,\"z\":4734.45,\"heading\":1.497},{\"activity\":\"town-friends\",\"x\":-2189.21,\"z\":5338.09,\"heading\":-1.096},{\"activity\":\"town-line\",\"x\":-2298.71,\"z\":1087.22,\"heading\":1.4},{\"activity\":\"town-player\",\"x\":-2271.01,\"z\":1261.9,\"heading\":1.42},{\"activity\":\"town-friends\",\"x\":-2270.21,\"z\":2300.25,\"heading\":-0.784},{\"activity\":\"town-line\",\"x\":-2285.22,\"z\":2686.07,\"heading\":1.941},{\"activity\":\"town-photo\",\"x\":-2299.12,\"z\":2799.18,\"heading\":-1.159},{\"activity\":\"town-dancers\",\"x\":-2296.95,\"z\":3135.27,\"heading\":-1.648},{\"activity\":\"town-friends\",\"x\":-2306.95,\"z\":3262.74,\"heading\":1.495},{\"activity\":\"town-line\",\"x\":-2297.2,\"z\":3367.3,\"heading\":1.495},{\"activity\":\"town-player\",\"x\":-2285.54,\"z\":3519.91,\"heading\":1.495},{\"activity\":\"town-friends\",\"x\":-2277.11,\"z\":3630.24,\"heading\":1.494},{\"activity\":\"town-line\",\"x\":-2269.91,\"z\":3724.44,\"heading\":1.495},{\"activity\":\"town-photo\",\"x\":-2261.33,\"z\":3837.27,\"heading\":1.495},{\"activity\":\"town-dancers\",\"x\":-2259.94,\"z\":415.96,\"heading\":2.984},{\"activity\":\"town-friends\",\"x\":-2289.32,\"z\":4801.04,\"heading\":3.065},{\"activity\":\"town-line\",\"x\":-2267.17,\"z\":5436,\"heading\":2.046},{\"activity\":\"town-player\",\"x\":-2265.92,\"z\":6210.58,\"heading\":0.473},{\"activity\":\"town-friends\",\"x\":-2366.14,\"z\":-821.51,\"heading\":2.97},{\"activity\":\"town-line\",\"x\":-2365.3,\"z\":-398.56,\"heading\":2.942},{\"activity\":\"town-photo\",\"x\":-2361.94,\"z\":695.05,\"heading\":1.411},{\"activity\":\"town-dancers\",\"x\":-2339.87,\"z\":832.46,\"heading\":1.411},{\"activity\":\"town-friends\",\"x\":-2314.28,\"z\":991.7,\"heading\":1.411},{\"activity\":\"town-line\",\"x\":-2343.76,\"z\":2375.62,\"heading\":-0.784},{\"activity\":\"town-player\",\"x\":-2307.1,\"z\":2921.43,\"heading\":-1.471},{\"activity\":\"town-friends\",\"x\":-2322.43,\"z\":3039.45,\"heading\":1.493},{\"activity\":\"town-line\",\"x\":-2329.43,\"z\":3391.82,\"heading\":-0.076},{\"activity\":\"town-photo\",\"x\":-2362.45,\"z\":4863.48,\"heading\":-1.649},{\"activity\":\"town-dancers\",\"x\":-2370.82,\"z\":4982,\"heading\":1.493},{\"activity\":\"town-friends\",\"x\":-2360.32,\"z\":5119.6,\"heading\":1.495},{\"activity\":\"town-line\",\"x\":-2351.07,\"z\":5241.23,\"heading\":1.495},{\"activity\":\"town-player\",\"x\":-2340.94,\"z\":5374.43,\"heading\":1.495},{\"activity\":\"town-friends\",\"x\":-2331.28,\"z\":5503.01,\"heading\":1.497},{\"activity\":\"town-line\",\"x\":-2366.3,\"z\":5628.93,\"heading\":2.045},{\"activity\":\"town-photo\",\"x\":-2422.78,\"z\":204.28,\"heading\":-1.726},{\"activity\":\"town-dancers\",\"x\":-2423.17,\"z\":314.01,\"heading\":1.412},{\"activity\":\"town-friends\",\"x\":-2421.81,\"z\":3757.7,\"heading\":-0.077},{\"activity\":\"town-line\",\"x\":-2403.77,\"z\":434.72,\"heading\":1.411},{\"activity\":\"town-player\",\"x\":-2427.84,\"z\":3998.15,\"heading\":-1.647},{\"activity\":\"town-friends\",\"x\":-2420.59,\"z\":4093.51,\"heading\":-1.647},{\"activity\":\"town-line\",\"x\":-2428.33,\"z\":4222.18,\"heading\":1.495},{\"activity\":\"town-photo\",\"x\":-2418.65,\"z\":4350.04,\"heading\":1.495},{\"activity\":\"town-dancers\",\"x\":-2408.81,\"z\":4480.02,\"heading\":1.495},{\"activity\":\"town-friends\",\"x\":-2399.17,\"z\":4607.16,\"heading\":1.495},{\"activity\":\"town-line\",\"x\":-2389.77,\"z\":4734.53,\"heading\":1.498},{\"activity\":\"town-player\",\"x\":-2388.35,\"z\":4808.68,\"heading\":3.065},{\"activity\":\"town-friends\",\"x\":-2383.6,\"z\":560.26,\"heading\":1.411},{\"activity\":\"town-line\",\"x\":-2427.23,\"z\":5747.61,\"heading\":2.045},{\"activity\":\"town-photo\",\"x\":-2383.53,\"z\":6149.93,\"heading\":0.473},{\"activity\":\"town-dancers\",\"x\":-2483.22,\"z\":-63.05,\"heading\":1.412},{\"activity\":\"town-friends\",\"x\":-2450.03,\"z\":32.85,\"heading\":-1.73},{\"activity\":\"town-line\",\"x\":-2439.63,\"z\":2423.46,\"heading\":2.359},{\"activity\":\"town-player\",\"x\":-2491.57,\"z\":2520.24,\"heading\":-0.78},{\"activity\":\"town-friends\",\"x\":-2488.87,\"z\":3197.51,\"heading\":-1.648},{\"activity\":\"town-line\",\"x\":-2481.48,\"z\":3293.54,\"heading\":-1.648},{\"activity\":\"town-photo\",\"x\":-2470.51,\"z\":3384.5,\"heading\":3.066},{\"activity\":\"town-dancers\",\"x\":-2487.18,\"z\":3449.52,\"heading\":1.495},{\"activity\":\"town-friends\",\"x\":-2478.66,\"z\":3561.69,\"heading\":1.495},{\"activity\":\"town-line\",\"x\":-2467.81,\"z\":3704.5,\"heading\":1.495},{\"activity\":\"town-player\",\"x\":-2457.72,\"z\":3837.17,\"heading\":1.495},{\"activity\":\"town-friends\",\"x\":-2437.7,\"z\":458.77,\"heading\":-0.158},{\"activity\":\"town-line\",\"x\":-2484.75,\"z\":4834.06,\"heading\":-0.074},{\"activity\":\"town-photo\",\"x\":-2470.2,\"z\":5831.33,\"heading\":2.045},{\"activity\":\"town-dancers\",\"x\":-215.09,\"z\":1532.08,\"heading\":-2.352},{\"activity\":\"town-friends\",\"x\":-254.62,\"z\":3215.61,\"heading\":3.063},{\"activity\":\"town-line\",\"x\":-217.9,\"z\":526.8,\"heading\":-0.783},{\"activity\":\"town-player\",\"x\":-2500.15,\"z\":-166.5,\"heading\":1.412},{\"activity\":\"town-friends\",\"x\":-2516.27,\"z\":-269.25,\"heading\":1.412},{\"activity\":\"town-line\",\"x\":-2532.93,\"z\":-373.21,\"heading\":1.412},{\"activity\":\"town-photo\",\"x\":-2549.51,\"z\":-476.67,\"heading\":1.412},{\"activity\":\"town-dancers\",\"x\":-2527.01,\"z\":2490.07,\"heading\":-0.159},{\"activity\":\"town-friends\",\"x\":-2553.01,\"z\":2623.4,\"heading\":1.495},{\"activity\":\"town-line\",\"x\":-2524.08,\"z\":2734.15,\"heading\":-1.645},{\"activity\":\"town-player\",\"x\":-2534.42,\"z\":2832.69,\"heading\":1.497},{\"activity\":\"town-friends\",\"x\":-2526.11,\"z\":2942.24,\"heading\":1.495},{\"activity\":\"town-line\",\"x\":-2500.45,\"z\":3047.33,\"heading\":-1.648},{\"activity\":\"town-photo\",\"x\":-2516,\"z\":5920.57,\"heading\":2.045},{\"activity\":\"town-dancers\",\"x\":-2524.52,\"z\":6057.48,\"heading\":-2.668},{\"activity\":\"town-friends\",\"x\":-2566.07,\"z\":-579.94,\"heading\":1.412},{\"activity\":\"town-line\",\"x\":-2595.05,\"z\":-761.84,\"heading\":1.414},{\"activity\":\"town-player\",\"x\":-2610.59,\"z\":-858.58,\"heading\":1.411},{\"activity\":\"town-friends\",\"x\":-2626.59,\"z\":-957.98,\"heading\":1.411},{\"activity\":\"town-line\",\"x\":-2592.65,\"z\":1124.38,\"heading\":-0.172},{\"activity\":\"town-photo\",\"x\":-2599.6,\"z\":2060.74,\"heading\":2.982},{\"activity\":\"town-dancers\",\"x\":-2594.75,\"z\":2622.24,\"heading\":-0.704},{\"activity\":\"town-friends\",\"x\":-2579.46,\"z\":3392.8,\"heading\":3.065},{\"activity\":\"town-line\",\"x\":-2593.96,\"z\":6072.47,\"heading\":2.045},{\"activity\":\"town-player\",\"x\":-2649.23,\"z\":-774.98,\"heading\":2.983},{\"activity\":\"town-friends\",\"x\":-2643.67,\"z\":-1064.12,\"heading\":1.411},{\"activity\":\"town-line\",\"x\":-2687.45,\"z\":-326.63,\"heading\":-0.159},{\"activity\":\"town-photo\",\"x\":-2683.62,\"z\":6429.63,\"heading\":1.621},{\"activity\":\"town-dancers\",\"x\":-2686.1,\"z\":2668.3,\"heading\":2.361},{\"activity\":\"town-friends\",\"x\":-2671.97,\"z\":481.41,\"heading\":2.984},{\"activity\":\"town-line\",\"x\":-2662.34,\"z\":6206.59,\"heading\":1.906},{\"activity\":\"town-player\",\"x\":-2678.71,\"z\":6332.26,\"heading\":1.621},{\"activity\":\"town-friends\",\"x\":-2714.56,\"z\":6567.99,\"heading\":1.836},{\"activity\":\"town-line\",\"x\":-2688.34,\"z\":1111.54,\"heading\":-3.105},{\"activity\":\"town-photo\",\"x\":-2751.37,\"z\":2085.15,\"heading\":2.982},{\"activity\":\"town-dancers\",\"x\":-2725.96,\"z\":2523.56,\"heading\":-0.159},{\"activity\":\"town-friends\",\"x\":-2747.82,\"z\":2774.04,\"heading\":-0.781},{\"activity\":\"town-line\",\"x\":-2694.18,\"z\":3419.59,\"heading\":-0.076},{\"activity\":\"town-player\",\"x\":-2718.75,\"z\":3762.82,\"heading\":3.065},{\"activity\":\"town-friends\",\"x\":-2756.24,\"z\":-757.85,\"heading\":2.983},{\"activity\":\"town-line\",\"x\":-2786.51,\"z\":-328.58,\"heading\":2.983},{\"activity\":\"town-photo\",\"x\":-2777.56,\"z\":1152.49,\"heading\":-0.159},{\"activity\":\"town-dancers\",\"x\":-2791.98,\"z\":3427.04,\"heading\":-0.076},{\"activity\":\"town-friends\",\"x\":-2814.26,\"z\":4840.03,\"heading\":3.067},{\"activity\":\"town-line\",\"x\":-2852.52,\"z\":-742.43,\"heading\":2.983},{\"activity\":\"town-player\",\"x\":-2856.8,\"z\":6811.38,\"heading\":2.24},{\"activity\":\"town-friends\",\"x\":-2873.81,\"z\":1147.21,\"heading\":-0.157},{\"activity\":\"town-line\",\"x\":-2847.64,\"z\":2100.63,\"heading\":2.982},{\"activity\":\"town-photo\",\"x\":-2817.09,\"z\":2842.66,\"heading\":-0.781},{\"activity\":\"town-dancers\",\"x\":-2871.3,\"z\":3792.17,\"heading\":-0.076},{\"activity\":\"town-friends\",\"x\":-2880.08,\"z\":-295.77,\"heading\":-0.159},{\"activity\":\"town-line\",\"x\":-2921.27,\"z\":6895.48,\"heading\":2.238},{\"activity\":\"town-player\",\"x\":-2943.73,\"z\":2116.08,\"heading\":2.982},{\"activity\":\"town-friends\",\"x\":-2901.02,\"z\":2932.3,\"heading\":-0.783},{\"activity\":\"town-line\",\"x\":-2898.16,\"z\":3435.13,\"heading\":-0.076},{\"activity\":\"town-photo\",\"x\":-2948.84,\"z\":-727.02,\"heading\":2.983},{\"activity\":\"town-dancers\",\"x\":-2975.46,\"z\":-280.49,\"heading\":-0.159},{\"activity\":\"town-friends\",\"x\":-2981.62,\"z\":6972.06,\"heading\":2.238},{\"activity\":\"town-line\",\"x\":-3002.2,\"z\":1167.57,\"heading\":-0.157},{\"activity\":\"town-player\",\"x\":-2973.13,\"z\":2563.18,\"heading\":-0.159},{\"activity\":\"town-friends\",\"x\":-3001.05,\"z\":2979.02,\"heading\":2.36},{\"activity\":\"town-line\",\"x\":-2996.16,\"z\":3442.59,\"heading\":-0.076},{\"activity\":\"town-photo\",\"x\":-2968.52,\"z\":3799.56,\"heading\":-0.076},{\"activity\":\"town-dancers\",\"x\":-2961.89,\"z\":525.86,\"heading\":2.984},{\"activity\":\"town-friends\",\"x\":-3044.34,\"z\":-711.73,\"heading\":2.983},{\"activity\":\"town-line\",\"x\":-3033.49,\"z\":7077.6,\"heading\":-0.903},{\"activity\":\"town-player\",\"x\":-3041.87,\"z\":2149.69,\"heading\":-0.159},{\"activity\":\"town-friends\",\"x\":-3038.55,\"z\":3069.06,\"heading\":-0.783},{\"activity\":\"town-line\",\"x\":-3027.22,\"z\":4856.16,\"heading\":3.066},{\"activity\":\"town-photo\",\"x\":-3071.42,\"z\":543.27,\"heading\":2.984},{\"activity\":\"town-dancers\",\"x\":-3076.67,\"z\":-264.27,\"heading\":-0.159},{\"activity\":\"town-friends\",\"x\":-3107.77,\"z\":7171.85,\"heading\":-0.903},{\"activity\":\"town-line\",\"x\":-3112.3,\"z\":1204.22,\"heading\":-0.144},{\"activity\":\"town-player\",\"x\":-3074.66,\"z\":2561.63,\"heading\":2.983},{\"activity\":\"town-friends\",\"x\":-3113.08,\"z\":3143.56,\"heading\":-0.784},{\"activity\":\"town-line\",\"x\":-3094.1,\"z\":3450.06,\"heading\":-0.076},{\"activity\":\"town-photo\",\"x\":-3084.17,\"z\":3808.36,\"heading\":-0.076},{\"activity\":\"town-dancers\",\"x\":-3121.17,\"z\":4881.35,\"heading\":-0.076},{\"activity\":\"town-friends\",\"x\":-313.79,\"z\":103.48,\"heading\":2.982},{\"activity\":\"town-line\",\"x\":-267.47,\"z\":8333.01,\"heading\":1.833},{\"activity\":\"town-player\",\"x\":-302.63,\"z\":1474.18,\"heading\":0.788},{\"activity\":\"town-friends\",\"x\":-268.97,\"z\":268.45,\"heading\":2.36},{\"activity\":\"town-line\",\"x\":-312.27,\"z\":620.67,\"heading\":-0.783},{\"activity\":\"town-photo\",\"x\":-3140.61,\"z\":-696.31,\"heading\":2.983},{\"activity\":\"town-dancers\",\"x\":-3198.27,\"z\":-263.31,\"heading\":2.983},{\"activity\":\"town-friends\",\"x\":-3177.21,\"z\":7265.17,\"heading\":-0.903},{\"activity\":\"town-line\",\"x\":-3169.8,\"z\":2576.89,\"heading\":2.983},{\"activity\":\"town-player\",\"x\":-3192.31,\"z\":3457.55,\"heading\":-0.076},{\"activity\":\"town-friends\",\"x\":-3168.21,\"z\":558.66,\"heading\":2.984},{\"activity\":\"town-line\",\"x\":-3248.55,\"z\":-679.73,\"heading\":2.983},{\"activity\":\"town-photo\",\"x\":-3245.49,\"z\":7351.75,\"heading\":-0.903},{\"activity\":\"town-dancers\",\"x\":-3214.46,\"z\":1219.08,\"heading\":-0.144},{\"activity\":\"town-friends\",\"x\":-3263.53,\"z\":2481.87,\"heading\":1.406},{\"activity\":\"town-line\",\"x\":-3246.34,\"z\":2585.21,\"heading\":1.406},{\"activity\":\"town-player\",\"x\":-3222.92,\"z\":2739.59,\"heading\":1.413},{\"activity\":\"town-friends\",\"x\":-3204.18,\"z\":2859.24,\"heading\":1.413},{\"activity\":\"town-line\",\"x\":-3264.79,\"z\":3241.32,\"heading\":2.359},{\"activity\":\"town-photo\",\"x\":-3206.31,\"z\":3817.67,\"heading\":-0.076},{\"activity\":\"town-dancers\",\"x\":-3255.27,\"z\":4873.48,\"heading\":3.066},{\"activity\":\"town-friends\",\"x\":-3301.85,\"z\":-246,\"heading\":2.983},{\"activity\":\"town-line\",\"x\":-3324.65,\"z\":7446.34,\"heading\":-0.873},{\"activity\":\"town-player\",\"x\":-3322.93,\"z\":1243.25,\"heading\":-0.155},{\"activity\":\"town-friends\",\"x\":-3292.17,\"z\":2172.13,\"heading\":2.982},{\"activity\":\"town-line\",\"x\":-3303.7,\"z\":2233.78,\"heading\":1.413},{\"activity\":\"town-photo\",\"x\":-3283.36,\"z\":2361.43,\"heading\":1.413},{\"activity\":\"town-dancers\",\"x\":-3301.68,\"z\":2598.03,\"heading\":2.983},{\"activity\":\"town-friends\",\"x\":-3301.24,\"z\":3330.62,\"heading\":-0.784},{\"activity\":\"town-line\",\"x\":-3290.77,\"z\":3446.65,\"heading\":3.066},{\"activity\":\"town-player\",\"x\":-3312.06,\"z\":3825.72,\"heading\":-0.076},{\"activity\":\"town-friends\",\"x\":-3343.91,\"z\":-663.75,\"heading\":2.983},{\"activity\":\"town-line\",\"x\":-3386.84,\"z\":7520.55,\"heading\":-0.873},{\"activity\":\"town-photo\",\"x\":-3387.17,\"z\":1599.2,\"heading\":-1.73},{\"activity\":\"town-dancers\",\"x\":-3384.76,\"z\":1727.73,\"heading\":1.412},{\"activity\":\"town-friends\",\"x\":-3364.15,\"z\":1856.12,\"heading\":1.412},{\"activity\":\"town-line\",\"x\":-3346.75,\"z\":1964.52,\"heading\":1.412},{\"activity\":\"town-player\",\"x\":-3385.7,\"z\":3472.28,\"heading\":-0.076},{\"activity\":\"town-friends\",\"x\":-3440.18,\"z\":-648.33,\"heading\":2.983},{\"activity\":\"town-line\",\"x\":-3405.34,\"z\":-229.78,\"heading\":2.983},{\"activity\":\"town-photo\",\"x\":-3450.79,\"z\":1200.91,\"heading\":-1.738},{\"activity\":\"town-dancers\",\"x\":-3446.35,\"z\":1343.71,\"heading\":1.417},{\"activity\":\"town-friends\",\"x\":-3425.86,\"z\":1471.7,\"heading\":1.412},{\"activity\":\"town-line\",\"x\":-3407.75,\"z\":2615.04,\"heading\":2.983},{\"activity\":\"town-player\",\"x\":-3425.87,\"z\":3457.01,\"heading\":-0.784},{\"activity\":\"town-friends\",\"x\":-3504.13,\"z\":-214.29,\"heading\":2.983},{\"activity\":\"town-line\",\"x\":-3486.04,\"z\":7613.43,\"heading\":2.111},{\"activity\":\"town-photo\",\"x\":-3520.51,\"z\":881.64,\"heading\":1.412},{\"activity\":\"town-dancers\",\"x\":-3497.78,\"z\":1023.91,\"heading\":1.412},{\"activity\":\"town-friends\",\"x\":-3492.35,\"z\":1269.22,\"heading\":-0.157},{\"activity\":\"town-line\",\"x\":-3504.02,\"z\":2630.48,\"heading\":2.983},{\"activity\":\"town-player\",\"x\":-3506.1,\"z\":3481.59,\"heading\":-0.076},{\"activity\":\"town-friends\",\"x\":-3456.57,\"z\":3819.07,\"heading\":3.066},{\"activity\":\"town-line\",\"x\":-3469.2,\"z\":4907.79,\"heading\":-0.076},{\"activity\":\"town-photo\",\"x\":-3515.53,\"z\":5563.1,\"heading\":1.492},{\"activity\":\"town-dancers\",\"x\":-3484.94,\"z\":5822.11,\"heading\":-1.646},{\"activity\":\"town-friends\",\"x\":-3535.92,\"z\":-633.71,\"heading\":2.983},{\"activity\":\"town-line\",\"x\":-3549.03,\"z\":703.15,\"heading\":1.412},{\"activity\":\"town-player\",\"x\":-3541.13,\"z\":7705.23,\"heading\":2.111},{\"activity\":\"town-friends\",\"x\":-3584.27,\"z\":1230.23,\"heading\":2.983},{\"activity\":\"town-line\",\"x\":-3520.05,\"z\":2226.52,\"heading\":-0.158},{\"activity\":\"town-photo\",\"x\":-3560.16,\"z\":3537.26,\"heading\":2.346},{\"activity\":\"town-dancers\",\"x\":-3554.6,\"z\":3826.27,\"heading\":3.066},{\"activity\":\"town-friends\",\"x\":-3580.64,\"z\":4478.51,\"heading\":-1.646},{\"activity\":\"town-line\",\"x\":-3579.83,\"z\":510.48,\"heading\":1.412},{\"activity\":\"town-player\",\"x\":-3570.93,\"z\":4606.45,\"heading\":-1.647},{\"activity\":\"town-friends\",\"x\":-3564.7,\"z\":4925.94,\"heading\":1.49},{\"activity\":\"town-line\",\"x\":-3540.08,\"z\":5007.25,\"heading\":-1.648},{\"activity\":\"town-photo\",\"x\":-3549.6,\"z\":5118.06,\"heading\":1.494},{\"activity\":\"town-dancers\",\"x\":-3544.49,\"z\":5189.7,\"heading\":1.49},{\"activity\":\"town-friends\",\"x\":-3540.38,\"z\":617.82,\"heading\":2.984},{\"activity\":\"town-line\",\"x\":-3631.3,\"z\":-617.72,\"heading\":2.983},{\"activity\":\"town-player\",\"x\":-3601.45,\"z\":-180.16,\"heading\":-0.159},{\"activity\":\"town-friends\",\"x\":-3645.6,\"z\":653.79,\"heading\":-0.158},{\"activity\":\"town-line\",\"x\":-3650.45,\"z\":7887.31,\"heading\":2.113},{\"activity\":\"town-photo\",\"x\":-3630.91,\"z\":190.75,\"heading\":1.412},{\"activity\":\"town-dancers\",\"x\":-3618.35,\"z\":2224.42,\"heading\":2.981},{\"activity\":\"town-friends\",\"x\":-3610.26,\"z\":320.02,\"heading\":1.413},{\"activity\":\"town-line\",\"x\":-3599.32,\"z\":2645.78,\"heading\":2.982},{\"activity\":\"town-player\",\"x\":-3601.85,\"z\":3626.71,\"heading\":-0.685},{\"activity\":\"town-friends\",\"x\":-3641.44,\"z\":3668.19,\"heading\":-1.698},{\"activity\":\"town-line\",\"x\":-3634.47,\"z\":3760.63,\"heading\":-1.644},{\"activity\":\"town-photo\",\"x\":-3647.51,\"z\":3829.26,\"heading\":1.498},{\"activity\":\"town-dancers\",\"x\":-3595.05,\"z\":415.22,\"heading\":1.412},{\"activity\":\"town-friends\",\"x\":-3642.18,\"z\":3902.35,\"heading\":1.498},{\"activity\":\"town-line\",\"x\":-3634.54,\"z\":4007.07,\"heading\":1.498},{\"activity\":\"town-player\",\"x\":-3646.76,\"z\":4921.97,\"heading\":-0.086},{\"activity\":\"town-friends\",\"x\":-3700.68,\"z\":-244.31,\"heading\":1.412},{\"activity\":\"town-line\",\"x\":-3700.87,\"z\":7971.03,\"heading\":2.113},{\"activity\":\"town-photo\",\"x\":-3682.35,\"z\":1256.03,\"heading\":2.983},{\"activity\":\"town-dancers\",\"x\":-3714.11,\"z\":3007.96,\"heading\":1.493},{\"activity\":\"town-friends\",\"x\":-3705.75,\"z\":3115.14,\"heading\":1.493},{\"activity\":\"town-line\",\"x\":-3697.22,\"z\":3227.93,\"heading\":1.495},{\"activity\":\"town-player\",\"x\":-3682.03,\"z\":3429.01,\"heading\":1.496},{\"activity\":\"town-friends\",\"x\":-3682.6,\"z\":3679.94,\"heading\":-0.549},{\"activity\":\"town-line\",\"x\":-3727.57,\"z\":-602.29,\"heading\":2.983},{\"activity\":\"town-photo\",\"x\":-3769.03,\"z\":-602.52,\"heading\":1.387},{\"activity\":\"town-dancers\",\"x\":-3752.76,\"z\":-700.3,\"heading\":-1.755},{\"activity\":\"town-friends\",\"x\":-3746.42,\"z\":-156.92,\"heading\":-0.159},{\"activity\":\"town-line\",\"x\":-3715.97,\"z\":-339.61,\"heading\":1.412},{\"activity\":\"town-player\",\"x\":-3732.79,\"z\":-444.55,\"heading\":1.412},{\"activity\":\"town-friends\",\"x\":-3742.61,\"z\":667.8,\"heading\":-0.158},{\"activity\":\"town-line\",\"x\":-3742.58,\"z\":7965.36,\"heading\":-0.143},{\"activity\":\"town-photo\",\"x\":-3754.05,\"z\":8060.2,\"heading\":2.101},{\"activity\":\"town-dancers\",\"x\":-3767.2,\"z\":1308.29,\"heading\":-0.154},{\"activity\":\"town-friends\",\"x\":-3772.24,\"z\":2245.73,\"heading\":2.981},{\"activity\":\"town-line\",\"x\":-3748.02,\"z\":2824.73,\"heading\":-2.258},{\"activity\":\"town-player\",\"x\":-3727.51,\"z\":2924.96,\"heading\":1.182},{\"activity\":\"town-friends\",\"x\":-3771.95,\"z\":2914.31,\"heading\":-1.724},{\"activity\":\"town-line\",\"x\":-3766.5,\"z\":3842.33,\"heading\":3.065},{\"activity\":\"town-photo\",\"x\":-3765.28,\"z\":4914.34,\"heading\":3.067},{\"activity\":\"town-dancers\",\"x\":-380.98,\"z\":689.04,\"heading\":-0.783},{\"activity\":\"town-friends\",\"x\":-349.05,\"z\":8560.86,\"heading\":-0.959},{\"activity\":\"town-line\",\"x\":-374.31,\"z\":1403.12,\"heading\":0.788},{\"activity\":\"town-player\",\"x\":-327.56,\"z\":366.53,\"heading\":-0.781},{\"activity\":\"town-friends\",\"x\":-348.42,\"z\":3240.87,\"heading\":-0.079},{\"activity\":\"town-line\",\"x\":-3824.28,\"z\":-586.8,\"heading\":2.983},{\"activity\":\"town-photo\",\"x\":-3809.67,\"z\":-827.48,\"heading\":1.41},{\"activity\":\"town-dancers\",\"x\":-3825.16,\"z\":-923.28,\"heading\":1.41},{\"activity\":\"town-friends\",\"x\":-3840.9,\"z\":-1018.6,\"heading\":1.41},{\"activity\":\"town-line\",\"x\":-3804.43,\"z\":8144.52,\"heading\":2.117},{\"activity\":\"town-player\",\"x\":-3782.18,\"z\":3053.37,\"heading\":1.5},{\"activity\":\"town-friends\",\"x\":-3801.56,\"z\":3506.14,\"heading\":2.574},{\"activity\":\"town-line\",\"x\":-3784.3,\"z\":3732.19,\"heading\":-0.234},{\"activity\":\"town-photo\",\"x\":-3855.64,\"z\":-1113.83,\"heading\":1.119},{\"activity\":\"town-dancers\",\"x\":-3862.62,\"z\":-138.28,\"heading\":-0.159},{\"activity\":\"town-friends\",\"x\":-3884.97,\"z\":690.64,\"heading\":-0.162},{\"activity\":\"town-line\",\"x\":-3875.74,\"z\":7983.34,\"heading\":-0.099},{\"activity\":\"town-player\",\"x\":-3880.09,\"z\":8267.17,\"heading\":2.111},{\"activity\":\"town-friends\",\"x\":-3863.54,\"z\":1323.25,\"heading\":-0.154},{\"activity\":\"town-line\",\"x\":-3903.7,\"z\":2270.5,\"heading\":2.981},{\"activity\":\"town-photo\",\"x\":-3886.76,\"z\":2352.61,\"heading\":1.407},{\"activity\":\"town-dancers\",\"x\":-3838.85,\"z\":2462.15,\"heading\":-1.739},{\"activity\":\"town-friends\",\"x\":-3862.45,\"z\":3867.38,\"heading\":-0.077},{\"activity\":\"town-line\",\"x\":-3901.08,\"z\":4942.18,\"heading\":-0.075},{\"activity\":\"town-player\",\"x\":-3920.81,\"z\":-571.33,\"heading\":2.983},{\"activity\":\"town-friends\",\"x\":-3934.13,\"z\":8357.2,\"heading\":2.111},{\"activity\":\"town-line\",\"x\":-3958.57,\"z\":8450.98,\"heading\":-1.029},{\"activity\":\"town-photo\",\"x\":-3961.22,\"z\":1314.59,\"heading\":2.694},{\"activity\":\"town-dancers\",\"x\":-3964.37,\"z\":1673.41,\"heading\":-1.728},{\"activity\":\"town-friends\",\"x\":-3958.88,\"z\":1905.63,\"heading\":1.411},{\"activity\":\"town-line\",\"x\":-3919.25,\"z\":2156.07,\"heading\":1.418},{\"activity\":\"town-player\",\"x\":-4000.33,\"z\":691.67,\"heading\":2.981},{\"activity\":\"town-friends\",\"x\":-3992.63,\"z\":7995.67,\"heading\":-0.145},{\"activity\":\"town-line\",\"x\":-4012.8,\"z\":1375.11,\"heading\":-1.717},{\"activity\":\"town-photo\",\"x\":-4021.02,\"z\":1515.76,\"heading\":1.408},{\"activity\":\"town-dancers\",\"x\":-3974.03,\"z\":1810.42,\"heading\":1.415},{\"activity\":\"town-friends\",\"x\":-3999.95,\"z\":2286.05,\"heading\":2.981},{\"activity\":\"town-line\",\"x\":-3977.59,\"z\":2706.28,\"heading\":2.983},{\"activity\":\"town-player\",\"x\":-3988.37,\"z\":3859.45,\"heading\":3.064},{\"activity\":\"town-friends\",\"x\":-4049.7,\"z\":-550.68,\"heading\":2.983},{\"activity\":\"town-line\",\"x\":-4045.81,\"z\":8596.62,\"heading\":-1.031},{\"activity\":\"town-photo\",\"x\":-4062.18,\"z\":1070.88,\"heading\":-1.721},{\"activity\":\"town-dancers\",\"x\":-4075.38,\"z\":1177.13,\"heading\":1.412},{\"activity\":\"town-friends\",\"x\":-4031.37,\"z\":1263.72,\"heading\":-1.729},{\"activity\":\"town-line\",\"x\":-4056.18,\"z\":1338.43,\"heading\":2.981},{\"activity\":\"town-player\",\"x\":-4095.49,\"z\":2725.11,\"heading\":2.983},{\"activity\":\"town-friends\",\"x\":-4054.41,\"z\":3817.61,\"heading\":-0.56},{\"activity\":\"town-line\",\"x\":-4049.73,\"z\":4935.32,\"heading\":3.07},{\"activity\":\"town-photo\",\"x\":-4158.5,\"z\":-108.66,\"heading\":2.983},{\"activity\":\"town-dancers\",\"x\":-4144.69,\"z\":-535.44,\"heading\":2.982},{\"activity\":\"town-friends\",\"x\":-4111.05,\"z\":727.38,\"heading\":-0.16},{\"activity\":\"town-line\",\"x\":-4141.24,\"z\":7992.29,\"heading\":2.997},{\"activity\":\"town-player\",\"x\":-4138.09,\"z\":8700.55,\"heading\":2.117},{\"activity\":\"town-friends\",\"x\":-4140.88,\"z\":1389.08,\"heading\":-0.158},{\"activity\":\"town-line\",\"x\":-4118.59,\"z\":2323.04,\"heading\":-0.16},{\"activity\":\"town-photo\",\"x\":-4206.7,\"z\":742.83,\"heading\":-0.16},{\"activity\":\"town-dancers\",\"x\":-4215.56,\"z\":8828.66,\"heading\":2.112},{\"activity\":\"town-friends\",\"x\":-4220.19,\"z\":254.52,\"heading\":1.411},{\"activity\":\"town-line\",\"x\":-4214.07,\"z\":2338.39,\"heading\":-0.159},{\"activity\":\"town-player\",\"x\":-4192.51,\"z\":2740.73,\"heading\":2.982},{\"activity\":\"town-friends\",\"x\":-4189.79,\"z\":444.08,\"heading\":1.418},{\"activity\":\"town-line\",\"x\":-4169.61,\"z\":3891.23,\"heading\":-0.078},{\"activity\":\"town-photo\",\"x\":-4223.78,\"z\":4337.71,\"heading\":0.103},{\"activity\":\"town-dancers\",\"x\":-4197.19,\"z\":4480.99,\"heading\":-1.088},{\"activity\":\"town-friends\",\"x\":-4279.62,\"z\":-90.3,\"heading\":2.983},{\"activity\":\"town-line\",\"x\":-4237.24,\"z\":-502.75,\"heading\":-0.159},{\"activity\":\"town-player\",\"x\":-4231.9,\"z\":8030.29,\"heading\":-0.144},{\"activity\":\"town-friends\",\"x\":-4264.16,\"z\":1371.62,\"heading\":2.987},{\"activity\":\"town-line\",\"x\":-4288.57,\"z\":2755.51,\"heading\":2.982},{\"activity\":\"town-photo\",\"x\":-4287.24,\"z\":3882.77,\"heading\":3.064},{\"activity\":\"town-dancers\",\"x\":-4236.72,\"z\":4573.79,\"heading\":-1.062},{\"activity\":\"town-friends\",\"x\":-4350.37,\"z\":-575.81,\"heading\":1.411},{\"activity\":\"town-line\",\"x\":-4347.87,\"z\":-673.53,\"heading\":-1.731},{\"activity\":\"town-player\",\"x\":-4319.76,\"z\":-364.72,\"heading\":1.411},{\"activity\":\"town-friends\",\"x\":-4337.28,\"z\":-473.66,\"heading\":1.411},{\"activity\":\"town-line\",\"x\":-4301.44,\"z\":8950.27,\"heading\":2.258},{\"activity\":\"town-photo\",\"x\":-4341.35,\"z\":9036.11,\"heading\":-0.867},{\"activity\":\"town-dancers\",\"x\":-4347.39,\"z\":1422.34,\"heading\":-0.194},{\"activity\":\"town-friends\",\"x\":-4334.53,\"z\":2339.83,\"heading\":2.983},{\"activity\":\"town-line\",\"x\":-4313.41,\"z\":3810.87,\"heading\":2.885},{\"activity\":\"town-player\",\"x\":-4302.72,\"z\":4247.32,\"heading\":-2.083},{\"activity\":\"town-friends\",\"x\":-4309.34,\"z\":4642.21,\"heading\":1.943},{\"activity\":\"town-line\",\"x\":-4297.84,\"z\":4739.7,\"heading\":-1.383},{\"activity\":\"town-photo\",\"x\":-4320.23,\"z\":4862.49,\"heading\":-1.377},{\"activity\":\"town-dancers\",\"x\":-4342.89,\"z\":4977.78,\"heading\":-1.377},{\"activity\":\"town-friends\",\"x\":-4381.04,\"z\":-766.21,\"heading\":1.411},{\"activity\":\"town-line\",\"x\":-4396.63,\"z\":-862.96,\"heading\":1.411},{\"activity\":\"town-player\",\"x\":-4411.98,\"z\":-958.26,\"heading\":1.411},{\"activity\":\"town-friends\",\"x\":-4411,\"z\":-1065.28,\"heading\":-1.731},{\"activity\":\"town-line\",\"x\":-4375.73,\"z\":-73.83,\"heading\":2.983},{\"activity\":\"town-photo\",\"x\":-4412.7,\"z\":758.27,\"heading\":2.981},{\"activity\":\"town-dancers\",\"x\":-4385.54,\"z\":8052.5,\"heading\":-0.143},{\"activity\":\"town-friends\",\"x\":-4409.29,\"z\":9116.09,\"heading\":-0.867},{\"activity\":\"town-line\",\"x\":-4384.66,\"z\":2771.72,\"heading\":2.982},{\"activity\":\"town-player\",\"x\":-4384.13,\"z\":4183.69,\"heading\":0.819},{\"activity\":\"town-friends\",\"x\":-433.22,\"z\":121.95,\"heading\":2.982},{\"activity\":\"town-line\",\"x\":-439.46,\"z\":1304.01,\"heading\":-2.354},{\"activity\":\"town-photo\",\"x\":-423.66,\"z\":422,\"heading\":2.36},{\"activity\":\"town-dancers\",\"x\":-4450.22,\"z\":1442.5,\"heading\":-0.194},{\"activity\":\"town-friends\",\"x\":-4430.81,\"z\":2355.23,\"heading\":2.983},{\"activity\":\"town-line\",\"x\":-4477.03,\"z\":2805.1,\"heading\":-0.159},{\"activity\":\"town-player\",\"x\":-4423.93,\"z\":3894.01,\"heading\":2.458},{\"activity\":\"town-friends\",\"x\":-4541.66,\"z\":-47.21,\"heading\":2.983},{\"activity\":\"town-line\",\"x\":-4510.51,\"z\":773.75,\"heading\":2.985},{\"activity\":\"town-photo\",\"x\":-4517.13,\"z\":8065.32,\"heading\":-0.001},{\"activity\":\"town-dancers\",\"x\":-4497.62,\"z\":9182.08,\"heading\":2.274},{\"activity\":\"town-friends\",\"x\":-4523.95,\"z\":2387.95,\"heading\":-0.159},{\"activity\":\"town-line\",\"x\":-4500.02,\"z\":3957.05,\"heading\":2.329},{\"activity\":\"town-player\",\"x\":-4502.89,\"z\":4097.31,\"heading\":0.787},{\"activity\":\"town-friends\",\"x\":-4603.53,\"z\":806.37,\"heading\":-0.16},{\"activity\":\"town-line\",\"x\":-4560.81,\"z\":9256.69,\"heading\":2.273},{\"activity\":\"town-photo\",\"x\":-4608.3,\"z\":2807.65,\"heading\":2.982},{\"activity\":\"town-dancers\",\"x\":-4657.29,\"z\":-28.67,\"heading\":2.983},{\"activity\":\"town-friends\",\"x\":-4669.86,\"z\":-433.37,\"heading\":-0.159},{\"activity\":\"town-line\",\"x\":-4614.63,\"z\":8065.45,\"heading\":-0.001},{\"activity\":\"town-player\",\"x\":-4620.61,\"z\":9332.16,\"heading\":-0.592},{\"activity\":\"town-friends\",\"x\":-4610.13,\"z\":1425.75,\"heading\":2.977},{\"activity\":\"town-line\",\"x\":-4625.61,\"z\":2405.98,\"heading\":-0.159},{\"activity\":\"town-photo\",\"x\":-4706.37,\"z\":805.07,\"heading\":2.986},{\"activity\":\"town-dancers\",\"x\":-4715.84,\"z\":9396.18,\"heading\":-0.592},{\"activity\":\"town-friends\",\"x\":-4722.47,\"z\":2401.88,\"heading\":2.983},{\"activity\":\"town-line\",\"x\":-4705.06,\"z\":2823.2,\"heading\":2.982},{\"activity\":\"town-player\",\"x\":-4780.47,\"z\":8037.45,\"heading\":3.14},{\"activity\":\"town-friends\",\"x\":-4749.91,\"z\":1478.96,\"heading\":0.057},{\"activity\":\"town-line\",\"x\":-4802.69,\"z\":820.17,\"heading\":2.986},{\"activity\":\"town-photo\",\"x\":-4834.83,\"z\":9446.62,\"heading\":2.545},{\"activity\":\"town-dancers\",\"x\":-4818.38,\"z\":2417.22,\"heading\":2.983},{\"activity\":\"town-friends\",\"x\":-4806.26,\"z\":2839.46,\"heading\":2.982},{\"activity\":\"town-line\",\"x\":-4904.9,\"z\":8037.66,\"heading\":3.14},{\"activity\":\"town-player\",\"x\":-4898.72,\"z\":835.49,\"heading\":2.982},{\"activity\":\"town-friends\",\"x\":-4890.37,\"z\":1454.64,\"heading\":2.994},{\"activity\":\"town-line\",\"x\":-4915.74,\"z\":2432.8,\"heading\":2.983},{\"activity\":\"town-photo\",\"x\":-4901.78,\"z\":2854.81,\"heading\":2.982},{\"activity\":\"town-dancers\",\"x\":-4931.27,\"z\":9523.49,\"heading\":-0.403},{\"activity\":\"town-friends\",\"x\":-4987.04,\"z\":1469.69,\"heading\":2.988},{\"activity\":\"town-line\",\"x\":-5000.56,\"z\":8049.12,\"heading\":3.132},{\"activity\":\"town-player\",\"x\":-5048.32,\"z\":877.67,\"heading\":-0.163},{\"activity\":\"town-friends\",\"x\":-5029.28,\"z\":9538.58,\"heading\":2.737},{\"activity\":\"town-line\",\"x\":-5012.01,\"z\":2448.2,\"heading\":2.983},{\"activity\":\"town-photo\",\"x\":-5010.03,\"z\":2872.21,\"heading\":2.982},{\"activity\":\"town-dancers\",\"x\":-451.79,\"z\":759.47,\"heading\":-0.783},{\"activity\":\"town-friends\",\"x\":-508.3,\"z\":8878.98,\"heading\":-1.76},{\"activity\":\"town-line\",\"x\":-470.59,\"z\":3232.47,\"heading\":3.063},{\"activity\":\"town-player\",\"x\":-501.43,\"z\":499.04,\"heading\":2.372},{\"activity\":\"town-friends\",\"x\":-5118.96,\"z\":8064.61,\"heading\":0.177},{\"activity\":\"town-line\",\"x\":-5118.77,\"z\":9576.97,\"heading\":2.736},{\"activity\":\"town-photo\",\"x\":-5100.12,\"z\":1526.25,\"heading\":-0.153},{\"activity\":\"town-dancers\",\"x\":-5107.78,\"z\":2463.52,\"heading\":2.983},{\"activity\":\"town-friends\",\"x\":-5111.72,\"z\":2888.55,\"heading\":2.982},{\"activity\":\"town-line\",\"x\":-5146.49,\"z\":875.9,\"heading\":2.984},{\"activity\":\"town-player\",\"x\":-5212.71,\"z\":8037.56,\"heading\":0.26},{\"activity\":\"town-friends\",\"x\":-5242.84,\"z\":890.85,\"heading\":2.984},{\"activity\":\"town-line\",\"x\":-5215.62,\"z\":9645.29,\"heading\":-0.405},{\"activity\":\"town-photo\",\"x\":-5208.02,\"z\":1505.64,\"heading\":2.979},{\"activity\":\"town-dancers\",\"x\":-5203.74,\"z\":2478.88,\"heading\":2.983},{\"activity\":\"town-friends\",\"x\":-5218.1,\"z\":2923.49,\"heading\":-0.16},{\"activity\":\"town-line\",\"x\":-5299.61,\"z\":7989.5,\"heading\":-2.882},{\"activity\":\"town-player\",\"x\":-5312.62,\"z\":9660.14,\"heading\":2.736},{\"activity\":\"town-friends\",\"x\":-5305.29,\"z\":1520.78,\"heading\":2.995},{\"activity\":\"town-line\",\"x\":-5300.02,\"z\":2494.29,\"heading\":2.983},{\"activity\":\"town-photo\",\"x\":-5355.46,\"z\":926.91,\"heading\":-0.158},{\"activity\":\"town-dancers\",\"x\":-5428.15,\"z\":7980.23,\"heading\":0.26},{\"activity\":\"town-friends\",\"x\":-5388.66,\"z\":1572.04,\"heading\":-0.143},{\"activity\":\"town-line\",\"x\":-5450.8,\"z\":942.11,\"heading\":-0.159},{\"activity\":\"town-player\",\"x\":-5483.02,\"z\":1546.47,\"heading\":3.067},{\"activity\":\"town-friends\",\"x\":-5564.81,\"z\":7918.94,\"heading\":-2.882},{\"activity\":\"town-line\",\"x\":-5549.86,\"z\":940.19,\"heading\":2.982},{\"activity\":\"town-photo\",\"x\":-5618.75,\"z\":1592.31,\"heading\":-0.056},{\"activity\":\"town-dancers\",\"x\":-5658.1,\"z\":7894.12,\"heading\":-2.881},{\"activity\":\"town-friends\",\"x\":-5649.7,\"z\":956.3,\"heading\":2.982},{\"activity\":\"town-line\",\"x\":-5632,\"z\":3443.73,\"heading\":-0.97},{\"activity\":\"town-player\",\"x\":-558.19,\"z\":8703.26,\"heading\":1.382},{\"activity\":\"town-friends\",\"x\":-532.14,\"z\":1212.14,\"heading\":-2.346},{\"activity\":\"town-line\",\"x\":-529.27,\"z\":137.02,\"heading\":2.982},{\"activity\":\"town-photo\",\"x\":-5745.96,\"z\":971.83,\"heading\":2.982},{\"activity\":\"town-dancers\",\"x\":-5716.16,\"z\":1597.2,\"heading\":-0.06},{\"activity\":\"town-friends\",\"x\":-5734.1,\"z\":2019.15,\"heading\":0.426},{\"activity\":\"town-line\",\"x\":-5748.28,\"z\":3447.58,\"heading\":3.086},{\"activity\":\"town-player\",\"x\":-5803.68,\"z\":7855.39,\"heading\":-2.882},{\"activity\":\"town-friends\",\"x\":-5763.68,\"z\":1376,\"heading\":-0.058},{\"activity\":\"town-line\",\"x\":-5817.36,\"z\":1566.05,\"heading\":3.086},{\"activity\":\"town-photo\",\"x\":-5864.75,\"z\":1364.21,\"heading\":3.084},{\"activity\":\"town-dancers\",\"x\":-5829.9,\"z\":2015.32,\"heading\":-0.058},{\"activity\":\"town-friends\",\"x\":-5846.08,\"z\":3452.98,\"heading\":3.086},{\"activity\":\"town-line\",\"x\":-5921.59,\"z\":7849.35,\"heading\":0.254},{\"activity\":\"town-player\",\"x\":-5929.24,\"z\":2021.79,\"heading\":-0.057},{\"activity\":\"town-friends\",\"x\":-5944.53,\"z\":3457.37,\"heading\":3.086},{\"activity\":\"town-line\",\"x\":-6012.1,\"z\":7790.56,\"heading\":-2.746},{\"activity\":\"town-photo\",\"x\":-5961.5,\"z\":1369.79,\"heading\":3.084},{\"activity\":\"town-dancers\",\"x\":-5953.25,\"z\":1574.45,\"heading\":3.088},{\"activity\":\"town-friends\",\"x\":-6058.36,\"z\":1375.39,\"heading\":3.084},{\"activity\":\"town-line\",\"x\":-6063.3,\"z\":1580.04,\"heading\":3.089},{\"activity\":\"town-player\",\"x\":-6026.18,\"z\":2026.63,\"heading\":-0.058},{\"activity\":\"town-friends\",\"x\":-6048.84,\"z\":3481.81,\"heading\":-0.055},{\"activity\":\"town-line\",\"x\":-6017.41,\"z\":3687.59,\"heading\":-0.055},{\"activity\":\"town-photo\",\"x\":-6128.15,\"z\":2032.47,\"heading\":-0.056},{\"activity\":\"town-dancers\",\"x\":-6115.92,\"z\":3693.03,\"heading\":-0.055},{\"activity\":\"town-friends\",\"x\":-6203.86,\"z\":7732.57,\"heading\":0.436},{\"activity\":\"town-line\",\"x\":-6189.17,\"z\":1400.58,\"heading\":-0.058},{\"activity\":\"town-player\",\"x\":-6195.29,\"z\":1586.95,\"heading\":3.079},{\"activity\":\"town-friends\",\"x\":-6145.82,\"z\":3469.55,\"heading\":3.086},{\"activity\":\"town-line\",\"x\":-6178.5,\"z\":5754.56,\"heading\":-0.108},{\"activity\":\"town-photo\",\"x\":-6227.33,\"z\":2038.16,\"heading\":-0.059},{\"activity\":\"town-dancers\",\"x\":-6241.84,\"z\":3492.49,\"heading\":-0.055},{\"activity\":\"town-friends\",\"x\":-6225.39,\"z\":3699.08,\"heading\":-0.055},{\"activity\":\"town-line\",\"x\":-6274.53,\"z\":5110.88,\"heading\":0.942},{\"activity\":\"town-player\",\"x\":-6274.73,\"z\":5209.93,\"heading\":2.098},{\"activity\":\"town-friends\",\"x\":-6336.25,\"z\":4721.46,\"heading\":1.516},{\"activity\":\"town-line\",\"x\":-6310,\"z\":4877.55,\"heading\":-1.626},{\"activity\":\"town-photo\",\"x\":-6322.63,\"z\":4989.65,\"heading\":1.54},{\"activity\":\"town-dancers\",\"x\":59.95,\"z\":7412.23,\"heading\":1.846},{\"activity\":\"town-friends\",\"x\":49.75,\"z\":7547.69,\"heading\":-1.229},{\"activity\":\"town-line\",\"x\":17.44,\"z\":7638.65,\"heading\":-1.229},{\"activity\":\"town-player\",\"x\":60.05,\"z\":224.91,\"heading\":2.359},{\"activity\":\"town-friends\",\"x\":124.48,\"z\":7182.73,\"heading\":1.839},{\"activity\":\"town-line\",\"x\":86.76,\"z\":7316.47,\"heading\":1.842},{\"activity\":\"town-photo\",\"x\":68.14,\"z\":1847.3,\"heading\":0.789},{\"activity\":\"town-dancers\",\"x\":127.6,\"z\":3185.79,\"heading\":3.067},{\"activity\":\"town-friends\",\"x\":641.77,\"z\":3147.83,\"heading\":3.068},{\"activity\":\"town-line\",\"x\":695.78,\"z\":4576.52,\"heading\":-3.073},{\"activity\":\"town-player\",\"x\":792.1,\"z\":4569.28,\"heading\":3.067},{\"activity\":\"town-friends\",\"x\":194.99,\"z\":7049.86,\"heading\":-1.3},{\"activity\":\"town-line\",\"x\":141.05,\"z\":1920.66,\"heading\":0.789},{\"activity\":\"town-photo\",\"x\":170.01,\"z\":3631.27,\"heading\":-0.073},{\"activity\":\"town-dancers\",\"x\":193.24,\"z\":6932.88,\"heading\":1.842},{\"activity\":\"town-friends\",\"x\":225.09,\"z\":1972.5,\"heading\":-2.355},{\"activity\":\"town-line\",\"x\":243.63,\"z\":3195.15,\"heading\":-0.075},{\"activity\":\"town-player\",\"x\":286.85,\"z\":6719.03,\"heading\":-1.3},{\"activity\":\"town-friends\",\"x\":315.74,\"z\":2143.4,\"heading\":1.498},{\"activity\":\"town-line\",\"x\":311.09,\"z\":3602.99,\"heading\":3.063},{\"activity\":\"town-photo\",\"x\":334.88,\"z\":6545.08,\"heading\":-1.298},{\"activity\":\"town-dancers\",\"x\":327.28,\"z\":2302.17,\"heading\":1.498},{\"activity\":\"town-friends\",\"x\":363.29,\"z\":2429.27,\"heading\":-1.646},{\"activity\":\"town-line\",\"x\":337.06,\"z\":2526.21,\"heading\":1.495},{\"activity\":\"town-player\",\"x\":385.85,\"z\":2726.7,\"heading\":-1.647},{\"activity\":\"town-friends\",\"x\":366.97,\"z\":2879.52,\"heading\":1.495},{\"activity\":\"town-line\",\"x\":374.99,\"z\":2985.32,\"heading\":1.495},{\"activity\":\"town-photo\",\"x\":380.55,\"z\":3099.64,\"heading\":1.495},{\"activity\":\"town-dancers\",\"x\":382.28,\"z\":3184.75,\"heading\":-0.075},{\"activity\":\"town-friends\",\"x\":381.52,\"z\":4594.44,\"heading\":3.073},{\"activity\":\"town-line\",\"x\":377.37,\"z\":6269.98,\"heading\":1.844},{\"activity\":\"town-player\",\"x\":422.42,\"z\":3199.38,\"heading\":-1.65},{\"activity\":\"town-friends\",\"x\":432.48,\"z\":3326.48,\"heading\":-1.65},{\"activity\":\"town-line\",\"x\":441.55,\"z\":3441.13,\"heading\":-1.65},{\"activity\":\"town-photo\",\"x\":448.95,\"z\":3540.2,\"heading\":-1.65},{\"activity\":\"town-dancers\",\"x\":423.68,\"z\":3646.23,\"heading\":1.552},{\"activity\":\"town-friends\",\"x\":432.65,\"z\":3839.07,\"heading\":1.491},{\"activity\":\"town-line\",\"x\":434.15,\"z\":6067.06,\"heading\":1.844},{\"activity\":\"town-player\",\"x\":441.46,\"z\":6164.11,\"heading\":-1.298},{\"activity\":\"town-friends\",\"x\":499.65,\"z\":3158.25,\"heading\":3.068},{\"activity\":\"town-line\",\"x\":464.09,\"z\":3590.94,\"heading\":3.063},{\"activity\":\"town-photo\",\"x\":475.19,\"z\":3966.36,\"heading\":-1.647},{\"activity\":\"town-dancers\",\"x\":514.76,\"z\":4413.49,\"heading\":-1.642},{\"activity\":\"town-friends\",\"x\":492.14,\"z\":4543.9,\"heading\":1.495},{\"activity\":\"town-line\",\"x\":492.62,\"z\":4586.42,\"heading\":3.067},{\"activity\":\"town-player\",\"x\":501.75,\"z\":4670.27,\"heading\":1.495},{\"activity\":\"town-friends\",\"x\":506.65,\"z\":5821.83,\"heading\":1.849},{\"activity\":\"town-line\",\"x\":504.63,\"z\":5937.15,\"heading\":-1.31},{\"activity\":\"town-photo\",\"x\":545.16,\"z\":4799.39,\"heading\":-1.647},{\"activity\":\"town-dancers\",\"x\":552.67,\"z\":4927.44,\"heading\":-1.605},{\"activity\":\"town-friends\",\"x\":529.07,\"z\":5055.93,\"heading\":1.49},{\"activity\":\"town-line\",\"x\":561.08,\"z\":5146.13,\"heading\":-1.652},{\"activity\":\"town-player\",\"x\":560.15,\"z\":5501.07,\"heading\":1.572},{\"activity\":\"town-friends\",\"x\":558.51,\"z\":5620.52,\"heading\":1.729},{\"activity\":\"town-line\",\"x\":563.73,\"z\":5725.46,\"heading\":-1.301}]");
 	//#endregion
 	//#region waterfront/park-life/silly-acts.json
-	var silly_acts_default = /*#__PURE__*/ JSON.parse("[[7,83,135.6,-2.28],[3,-106.5,-114.7,-2.2],[8,-121.2,-135,-2.2],[1,-171.3,-203.6,-2.2],[13,-228.5,-282,-2.2],[2,-291.1,-371,-2.18],[10,-319.3,-411.1,-2.18],[3,-366.7,-481.6,-2.19],[11,-426.2,-565.7,-2.19],[4,-472,-630.1,-2.19],[12,-514.5,-689.5,-2.19],[5,-564,-758.6,-2.19],[13,-613.4,-827.7,-2.19],[6,-669.8,-906.6,-2.19],[7,-711.6,-966.1,-2.16],[0,-790.6,-1044.6,-2.41],[8,-836,-1085.6,-2.42],[1,-899,-1142.3,-2.4],[9,-965.5,-1197.9,-2.58],[2,-1035.5,-1243.1,-2.43],[10,-1119.5,-1294.5,-2.65],[3,-1183.9,-1330,-2.7],[11,-1259.5,-1366.8,-2.62],[4,-1336.3,-1411.3,-3.06],[12,-1422.3,-1396.5,2.98],[5,-1515.3,-1363.1,-0.15],[13,-1590.2,-1370.2,2.99],[6,-1674.2,-1357,2.98],[7,-1758.2,-1343.7,2.98],[2,-1786,-1273.6,1.41],[8,-1772.7,-1189.7,1.42],[9,-1860.9,-1119.2,2.99],[10,-2078.2,-1059.4,-0.16],[11,-2107.5,-1083.3,2.98],[12,-2274.7,-1059.3,2.98],[13,-2366.3,-1012.3,-0.17],[7,-2438.2,-999.9,-0.17],[8,-2629.8,-968.7,-0.16],[9,-2695.2,-991,2.98],[1,-2792.3,-946,-0.16],[10,-2861.4,-953.9,2.98],[2,-2945.4,-940.5,2.98],[11,-3035.2,-926,2.98],[3,-3148.8,-907.8,2.98],[12,-3197.1,-900.1,2.98],[4,-3280.9,-884,2.95],[13,-3357.1,-878.2,1.41],[5,-3351.8,-965.1,-1.73],[7,-3365.1,-1049.1,-1.73],[6,-3434.2,-1060.6,-0.16],[11,-3537.3,-1079.7,-2.47],[0,-3580.3,-1113.9,-2.47],[9,-3646.8,-1166.9,-2.47],[1,-3749.6,-1235.5,-3.01],[10,-3800.8,-1232.9,2.99],[2,-3883.3,-1222,2.98],[11,-3967.2,-1208.4,2.98],[3,-4051.1,-1194.9,2.98],[12,-4132.2,-1181.8,2.98],[4,-4216.1,-1168.3,2.98],[13,-4297.6,-1152.8,2.99],[5,-4377.8,-1115.7,-0.16],[11,-4464.7,-1125.6,2.98],[6,-4544.7,-1087.5,-0.16],[12,-4631.7,-1099.1,2.98],[0,-4722.2,-1083.7,2.86],[7,-4797.5,-1070.4,2.99],[1,-4879.8,-1056,2.95],[10,-4963.2,-1041.5,2.98],[2,-5076.7,-1023.5,2.99],[11,-5131,-1015,2.99],[3,-5211.3,-978.4,-0.15],[12,-5298.9,-988.5,2.98],[4,-5378.8,-951.1,-0.19],[13,-5466.7,-960.8,2.98],[5,-5546.8,-923.8,-0.16],[12,-15.8,7732.3,-1.23],[6,-48.2,1730.3,0.79],[10,-6.8,316.8,-0.78],[8,-13.1,3196.6,3.06],[9,-27,3645.9,-0.08],[9,-579.7,-665.8,-0.47],[11,-616.4,652.6,-0.78],[12,-633.9,8308.2,1.38],[12,-579.2,860.9,2.36],[7,-609.4,8436.1,1.38],[8,-589.9,8537.8,1.38],[10,-589.7,8953.5,2.8],[12,-629,1144.7,0.78],[13,-580.3,146.3,2.98],[10,-590.2,3259.8,-0.08],[12,-600.3,3671.8,3.07],[8,-6348.9,7660.8,0.57],[0,-6338.8,1391.1,3.09],[9,-6381.4,1598.2,3.08],[10,-6351.2,2045.3,-0.06],[11,-6389.8,3431.5,-1.63],[12,-6356.9,3498.9,-0.06],[13,-6399.7,3570.5,1.52],[7,-6394.2,3670.4,1.52],[8,-6336.4,3687.2,3.09],[12,-6381.8,3893.4,1.52],[10,-6375.7,4003,1.52],[11,-6368.8,4127.7,1.52],[12,-6357.3,4335.3,1.52],[13,-6346.1,4541.7,1.52],[7,-6339.4,4664.1,1.52],[8,-6363.2,5340,-0.24],[9,-6362.5,5753.8,3.04],[10,-6391.3,6135.1,-0.86],[11,-6452.3,7531.6,-2.34],[12,-6458.1,1397.6,3.09],[13,-6461,2051.6,-0.06],[7,-6459.8,2162.5,-1.63],[8,-6465.8,2366,1.51],[10,-6414.9,3248.7,1.59],[9,-6458.4,3486.8,3.09],[1,-6461.3,5783.7,-0.11],[11,-6459.3,6210.1,-0.82],[13,-6518.8,1126.3,-1.63],[7,-6529,1267.4,1.51],[8,-6523.5,1382.3,1.51],[11,-6513.5,1522.8,1.51],[10,-6506.2,1650.4,1.52],[8,-6499.2,1777.7,1.52],[2,-6492.6,1901.6,1.51],[12,-6471.6,2263.8,1.51],[9,-6561.7,7333.8,-2.22],[12,-6540.5,7442.8,1.18],[10,-6545.3,970.5,1.51],[13,-6574.5,1404.3,3.08],[7,-6569.3,1645.6,-0.06],[11,-6583,2041,3.08],[8,-6570.3,3493,3.09],[10,-6541,3694.8,3.09],[3,-6591.1,5777.7,3.09],[12,-6578.3,6337.4,-0.82],[11,-6650.8,3727.2,-0.06],[9,-6664.3,6429.1,-0.81],[9,-6680.7,1428.2,-0.06],[12,-6668.5,1615.6,3.07],[9,-6698.6,2065.6,-0.06],[12,-6690.3,3517.3,-0.06],[4,-6692.2,5801.3,-0.06],[13,-6747.4,6489.9,2.23],[5,-6738,7217.1,-2.65],[10,-6781.7,1434.1,-0.06],[7,-6804.8,6584.8,1.99],[8,-6845,6679.5,1.94],[6,-6834.8,7164.8,-2.65],[8,-6807.3,1622.7,3.09],[10,-6808,2071.5,-0.06],[7,-6792.6,3523,-0.06],[13,-6809.2,3708.8,3.09],[12,-6795.5,5807.1,-0.06],[11,-6899.8,1441.5,-0.04],[13,-6901.7,1664.5,-0.06],[0,-6895.3,3511,3.09],[10,-6961.9,7097.1,-2.63],[12,-6919.3,2077.9,-0.06],[8,-6921.8,5814,-0.06],[1,-689.9,725.5,-0.78],[9,-693.5,8105.1,1.25],[7,-652.9,959.5,-0.78],[9,-685.5,1059.1,-2.36],[12,-683,162.6,2.98],[13,-693,3249.5,3.07],[3,-7001.4,1446.6,-0.05],[9,-7010.9,1634.6,3.08],[8,-7024.9,2084,-0.06],[9,-6996.6,3516.6,3.09],[2,-7104.8,7037.1,0.52],[12,-7103,1434.3,3.08],[13,-7097,3539.8,-0.06],[11,-7060.4,5821.7,-0.06],[11,-7130.5,2090,-0.06],[11,-7230.9,6978.9,-0.06],[4,-7203.5,1457.8,-0.06],[8,-7199,3545.5,-0.06],[13,-7180.6,5810.3,3.09],[10,-7266,2097.8,-0.06],[13,-7343.6,6967.6,3.09],[9,-7307.9,1463.9,-0.05],[11,-7311.4,3555.2,-0.06],[12,-7317.5,3764.1,-0.06],[5,-7299.5,5816.9,3.09],[10,-7409.3,1469.6,-0.06],[8,-7406.9,1657.2,3.07],[9,-7415.1,2106.4,-0.06],[7,-7418.8,3765.1,-0.06],[10,-7398.9,5840.4,-0.06],[7,-7443.6,6990.8,-0.06],[13,-7458.3,3542.2,3.09],[12,-7546.3,6996.6,-0.06],[13,-7512,1458.1,3.09],[7,-7532.8,2113.1,-0.06],[9,-7535.4,3771.6,-0.06],[12,-7516.7,5846.9,-0.06],[11,-7613.9,1463.8,3.08],[0,-7564.2,1666,3.09],[10,-7596,3567.5,-0.06],[10,-711.3,-659.5,2.99],[11,-752.6,7924.3,1.26],[0,-723.1,8994.5,2.26],[7,-748.6,9134.5,1.57],[8,-762.7,982.9,-2.36],[8,-7648.8,7002.3,-0.06],[6,-7666.2,1671.9,3.08],[12,-7634.7,2099.6,3.08],[9,-7642,5853.9,-0.06],[7,-7715,1487.4,-0.06],[8,-7697.8,3573.2,-0.06],[11,-7726.8,3764.2,3.09],[2,-7743.1,5859.5,-0.06],[9,-7753.1,7008.1,-0.06],[9,-7768.5,1677.9,3.08],[13,-7792.2,2110.4,3.08],[12,-7800.6,3561.2,3.09],[10,-7871.4,6997.1,3.09],[3,-7818.2,1476.4,3.09],[12,-7870.5,1683.4,3.1],[4,-7829.7,3769.9,3.09],[11,-7850.8,5865.4,-0.06],[8,-7919,1497.8,-0.05],[11,-7927.6,2135.8,-0.06],[7,-7902.2,3566.2,3.09],[13,-7929.6,3793.5,-0.06],[5,-7970.8,7020.2,-0.06],[13,-7972.1,1689.1,3.08],[13,-7956.7,5871.3,-0.06],[10,-8043.7,1487.6,3.08],[8,-8028.7,2142.4,-0.06],[9,-8021.7,3573.5,3.09],[6,-8032.5,3799.2,-0.06],[11,-8086.7,7026.7,-0.06],[0,-8124.4,3579.2,3.09],[7,-8084.3,5860.4,3.09],[1,-8188.2,7032.4,-0.06],[11,-8161.7,1512.3,-0.06],[2,-8133,1699.3,3.08],[7,-8131.2,2147.6,-0.06],[10,-8134.4,3804.8,-0.06],[9,-8241.8,1705.1,3.08],[12,-8234.7,2153.5,-0.06],[8,-8224.7,3602.4,-0.06],[3,-8235.7,3810.4,-0.06],[10,-794.1,831.4,-0.78],[13,-829.2,7691.1,1.25],[8,-796.9,7788.4,1.25],[11,-777.3,1053.7,2.36],[13,-829.2,1143.7,-0.78],[3,-785.4,178.9,2.98],[12,-804.8,3258,3.07],[6,-8291.4,7038.1,-0.06],[7,-8263.9,1518.3,-0.06],[12,-8286.6,5889.6,-0.06],[12,-8365.2,1524.2,-0.06],[8,-8344.5,1710.7,3.09],[13,-8336.1,2159.3,-0.06],[5,-8326.9,3608.1,-0.06],[11,-8337.9,3816.1,-0.06],[7,-8398,7026.4,3.09],[10,-8438.8,2165.6,-0.06],[1,-8430.4,3613.8,-0.06],[9,-8439.8,3803.7,3.09],[9,-8387.8,5877.2,3.09],[9,-8500.7,7032.1,3.09],[13,-8490.2,1513.8,3.08],[10,-8451.2,1717.1,3.08],[13,-8499.7,5882.7,3.09],[11,-8554.6,1759.6,-0.07],[9,-8547.6,2171.5,-0.06],[7,-8532.5,3619.5,-0.06],[4,-8540.9,3827.4,-0.06],[13,-8620.5,7056.4,-0.06],[9,-8608.3,1538.3,-0.06],[13,-8634.2,3625.2,-0.06],[10,-8623.1,5908.3,-0.06],[7,-8656.6,1765.1,-0.05],[8,-8666.5,2178.3,-0.06],[8,-8643.5,3833.1,-0.06],[12,-8723.4,7062.1,-0.06],[8,-8740.5,1546,-0.06],[12,-8753.9,1734.2,3.08],[10,-8751.2,3614,3.09],[12,-8764.2,3839.8,-0.06],[11,-8743.8,5915,-0.06],[11,-8827.2,7050.2,3.09],[11,-8771.4,2166.7,3.08],[10,-8893.5,1537.3,3.08],[13,-8887.6,1744.3,3.1],[13,-8874.7,2172.7,3.08],[11,-8868.4,3638.2,-0.06],[10,-8865.4,3827.4,3.09],[7,-8846.4,5920.7,-0.06],[10,-883.3,-1057.4,2.98],[7,-884.8,7463.9,-1.89],[0,-861,7593.6,1.26],[12,-889.1,882.2,2.36],[4,-835.5,910.7,-2.35],[9,-895.3,196.3,2.98],[4,-8948.3,5926.4,-0.06],[9,-8992.6,1783.4,-0.06],[5,-8975.5,2196.1,-0.06],[7,-8970.7,3643.9,-0.06],[13,-8971.7,3833.3,3.09],[11,-9078.8,1565.9,-0.06],[10,-9077.6,2202,-0.06],[9,-9072.5,3649.5,-0.06],[6,-9070.9,3856.8,-0.06],[13,-9050,5932.2,-0.06],[7,-9096.1,1788.8,-0.05],[9,-9151.5,5938,-0.06],[8,-9197.2,1794.5,-0.05],[12,-9205.9,2209.3,-0.06],[0,-9201.5,3639.1,3.09],[10,-9179.9,3862.9,-0.06],[1,-9241.1,1575.4,-0.06],[8,-9252.7,5943.8,-0.06],[10,-9319.8,1766.5,3.1],[13,-9326.9,2216.3,-0.06],[8,-9302.4,3662.3,-0.06],[11,-9286.7,3868.9,-0.06],[12,-9361.6,1582.5,-0.06],[12,-9404.3,3668,-0.06],[7,-9387.8,3874.5,-0.06],[10,-9355.5,5949.6,-0.06],[2,-9463.7,1588.5,-0.06],[9,-9453.1,1795,0.11],[11,-9432.5,2222.4,-0.06],[11,-9457.4,5937.4,3.08],[3,-9534.7,2210.7,3.08],[13,-9506.1,3673.7,-0.06],[4,-9490.5,3862.2,3.09],[9,-962.8,7284.6,1.26],[8,-928.5,9325.6,-2.69],[10,-943.8,1248.7,-0.78],[8,-910.2,3284,-0.08],[13,-956.2,4594.4,1.5],[7,-946.5,4723.7,1.5],[8,-918.7,4857.4,-1.65],[5,-910.8,4962.1,-1.65],[13,-9595.1,1596.3,-0.06],[6,-9555.6,1783.7,0.11],[9,-9589,3885.7,-0.06],[0,-9560.1,5943.3,3.08],[7,-9663.1,1818.5,-0.06],[8,-9660.7,2235.6,-0.06],[10,-9642.6,3681.3,-0.06],[12,-9661.1,5967.1,-0.06],[11,-9698.2,1584.7,3.08],[8,-9723.9,3893.2,-0.06],[12,-9764.3,1824.3,-0.06],[10,-9761.9,2241.4,-0.06],[12,-9745.4,3687,-0.06],[13,-9782.9,5956,3.08],[8,-9834.3,1592.8,3.08],[7,-9848.9,3692.8,-0.06],[12,-9825.8,3898.9,-0.06],[4,-9866.2,1825.6,-0.06],[9,-9863.1,2229.6,3.08],[7,-9883.8,5979.5,-0.05],[11,-9971.9,1814.1,3.08],[13,-9964.7,2235.5,3.08],[13,-9951,3698.5,-0.06],[10,-9929.5,3904.6,-0.06],[9,-10032.9,3892.4,3.09],[9,-10080.2,1820.3,3.08],[8,-10052.6,3704.2,-0.06],[11,-10151.7,2246.2,3.08],[11,-10154.2,3709.8,-0.06],[1,-10136.2,3898.1,3.09],[13,-986.7,-1039.2,2.98],[2,-1020.4,668.8,-1.72],[9,-1005.7,766.6,-1.72],[12,-1004.8,7089.1,-1.9],[7,-989.5,871.9,-1.73],[5,-961.5,994.3,-0.78],[7,-1015.8,1320.4,-0.78],[10,-1006.7,3700.4,-1.65],[11,-1001.9,3991.4,1.49],[9,-981.3,4268.1,1.5],[9,-1004.9,4699.8,3.07],[7,-10282.8,2271.4,-0.06],[13,-1071.1,6920.8,-2],[9,-1049.2,1080.7,-0.78],[10,-1085.5,2888.8,1.5],[7,-1078.1,2987.7,1.5],[9,-1067.5,3129,1.5],[8,-1073.3,321.8,-1.73],[11,-1057.5,3263.1,1.5],[3,-1020.9,3516.5,-1.58],[13,-1054.4,563.5,1.41],[6,-1124.6,6804.1,-2.01],[11,-1146.5,867.2,1.41],[12,-1145.2,9238.8,0.46],[8,-1130.3,968.8,1.41],[0,-1138.7,1132.9,2.36],[13,-1122.6,1401.8,2.36],[13,-1111.4,3299.3,-0.08],[10,-1124.3,4730.4,-0.31],[10,-1174,690.3,1.41],[7,-1189.3,6724.9,1.13],[1,-1212.3,1244.7,-0.78],[11,-1218,1496.5,2.36],[12,-1201.7,400.3,-1.73],[8,-1200.1,6196.9,-3.07],[11,-123.4,123.9,2.36],[13,-82.7,7818.2,1.92],[2,-116.7,7912.2,1.92],[7,-103.5,1644.4,-2.35],[3,-92.1,376.2,2.36],[7,-1222.2,-1003.5,3.04],[11,-1267.1,115.5,1.41],[12,-1275.1,872.8,-1.72],[9,-1265.5,9194.8,0.33],[8,-1276.2,1579.8,-0.78],[7,-1247.8,252.4,2.98],[10,-1230.7,3308.3,-0.08],[12,-1241.1,3738.2,-0.08],[11,-1227.9,4720.9,3.07],[1,-1285.2,0.5,1.42],[13,-1283.4,-102.8,-1.73],[10,-1326.9,-259.9,1.41],[7,-1315.9,726.2,1.41],[4,-1313.7,1345.2,-0.78],[8,-1344.1,3298.8,3.07],[6,-1344.1,3728.4,3.07],[12,-1329.4,4728.6,3.07],[9,-1304.4,6207,0.08],[8,-1379.5,-589.8,1.42],[11,-1410.1,-781,1.41],[8,-1349.7,-1320.4,1.42],[9,-1350.1,-398.8,1.39],[13,-1364.6,9142.5,-2.81],[2,-1403.6,1396.1,2.36],[13,-1349.6,1652.8,-0.78],[9,-1375.1,361.9,1.41],[8,-1457.2,-1076.5,1.41],[12,-1447.2,-84.8,1.41],[7,-1463.4,-186.1,1.41],[2,-1429.8,-547.3,2.98],[9,-1425.5,50.3,1.41],[9,-1463.9,1495.4,-0.78],[10,-1422.2,1725.1,-0.78],[9,-1466.2,3308.1,3.07],[9,-1459.7,3737.2,3.07],[8,-1453.5,4756.1,-0.08],[13,-1486.7,-579.5,-2.42],[12,-1536,-640.5,1.42],[10,-1476.2,-1195.5,1.41],[1,-1494.7,-1312.1,1.41],[11,-1482.4,-304.6,1.41],[7,-1507.4,-460.4,1.41],[10,-1535.4,-530.7,2.98],[10,-1489.1,9100.1,-2.81],[7,-1507.6,1784.7,2.36],[10,-1534.1,312.8,-0.16],[9,-1555.4,-763.6,1.41],[13,-1568.2,-953.3,-1.73],[12,-1601.9,-1054.1,1.42],[12,-1538.9,1568.9,-0.78],[11,-1567.1,1869.3,-0.78],[7,-1575.6,3316.4,3.07],[13,-1562.5,3745,3.07],[13,-1556.2,4745.8,3.07],[7,-1623.4,-940.8,2.99],[11,-1620.7,-1173,1.41],[9,-1620.2,-1280.1,-1.73],[10,-1659.3,-1411.1,1.41],[8,-1628.7,9071.2,0.33],[8,-1611.2,1641.6,-0.78],[9,-1664.8,1941.2,2.36],[7,-1655.3,332.2,-0.16],[8,-1692.2,-758.5,-2.43],[9,-1667.3,-509.7,2.98],[13,-1691.2,1720.2,-0.78],[4,-1678.4,3324.2,3.06],[11,-1706.8,3685.6,3.07],[11,-1784.7,-838.9,-2.43],[10,-1733.5,-923.5,2.98],[11,-1741.3,9014.3,-2.81],[10,-1763.5,1792.8,-0.78],[12,-1736.1,2037.5,-0.78],[10,-1777.5,3349.8,-0.08],[12,-1761.8,6267.7,3.04],[12,-1834.6,-906.7,2.98],[7,-1835.1,8982.3,-2.81],[8,-1834.1,2109.6,2.36],[11,-1801.1,355.7,-0.16],[12,-1815.4,3693.8,3.07],[10,-171,8059.6,1.92],[10,-153,3225.3,-0.08],[9,-184.5,468.2,2.36],[7,-1864.5,1893.2,-0.79],[13,-1905.9,2182.4,2.36],[8,-1884.7,3358,-0.08],[13,-1881.5,6288.9,0.12],[11,-1937,1965.6,-0.79],[7,-1981.3,2283.1,-0.78],[8,-1924.2,3702.1,3.07],[9,-1958.1,4793.6,-0.08],[7,-1995,-989.6,0.72],[3,-2017.7,1986.9,-0.16],[9,-2010.8,2041.7,-0.78],[13,-1986.3,3347.6,3.07],[7,-2032.9,3728,-0.08],[8,-1986.1,6276.2,0.12],[12,-2102.2,2130.3,-0.78],[5,-2092.7,2363.9,2.35],[11,-2110.5,3375.2,-0.08],[12,-2095.5,4805.3,-0.08],[8,-2153.5,-1133.1,0.72],[12,-2113.7,-438.8,2.98],[10,-2149.9,1910.8,-1.7],[8,-2134.4,2010.8,-1.73],[12,-2158,2477.1,-0.88],[11,-2171.5,4783,-1.64],[8,-2179.6,4919.8,1.49],[9,-2169.1,5052.3,1.5],[13,-2159.1,5183.5,1.5],[10,-2169.8,5300.3,-1.1],[9,-2238.4,-1205.6,0.71],[12,-2232.6,1393.8,-1.73],[9,-2214.4,1508,-1.73],[13,-2191.1,1650.1,-1.74],[7,-2191.3,2015,-0.16],[6,-2174.8,2202.7,-0.78],[11,-2242.4,2581.2,2.02],[12,-2238.7,3384.9,-0.08],[10,-2231.4,3993.9,-1.65],[13,-2222.6,4109,-1.65],[9,-2214,4223.5,-1.65],[8,-2224.8,4337.6,1.49],[10,-2198.1,4433.3,-1.65],[0,-2207.8,4542.5,1.49],[13,-2198,4672.1,1.5],[1,-2216.6,4814.5,-0.08],[7,-2237.4,5378,2.05],[11,-2218.3,6234.6,0.47],[10,-2246.8,-417.2,2.99],[8,-2305.2,1048.2,1.41],[11,-2253.6,1259.3,-1.72],[2,-2276.1,2262.3,2.36],[9,-2280.7,2674.4,1.94],[8,-2297.9,3122.8,-1.65],[7,-2307.2,3250.2,1.49],[10,-2298.2,3354.8,1.49],[9,-2290.5,3455.1,1.49],[3,-2280.8,3581.9,1.49],[13,-2270.9,3712,1.49],[11,-2262.3,3824.8,1.49],[12,-2306.9,5513.2,2.05],[9,-2353.8,-823.7,2.97],[12,-2363.9,682.7,1.41],[13,-2341.9,820.1,1.41],[13,-2353.6,2383.5,-0.78],[12,-2319.6,2801.1,1.98],[13,-2324.6,3006.2,1.52],[13,-2341.9,3392.8,-0.08],[10,-2363.4,4851,-1.65],[7,-2332.4,4804.4,3.06],[12,-2353.3,4980.6,-1.65],[11,-2361.3,5107.1,1.49],[8,-2352,5228.8,1.49],[9,-2341.9,5362,1.49],[11,-2335.5,5465.7,1.5],[13,-2360.6,5617.8,2.05],[7,-2312.4,6186.4,0.47],[8,-2425.2,301.7,1.41],[7,-2405.8,422.4,1.41],[8,-2425.3,4031.2,-1.65],[7,-2433.1,4160,1.49],[11,-2424.6,4272,1.5],[12,-2415,4398.1,1.5],[4,-2404.1,4542.3,1.5],[9,-2394.3,4672.2,1.5],[10,-2381.6,572.6,1.41],[8,-2434.1,5761,2.04],[5,-2460.8,-804.7,2.94],[11,-2485.2,-75.4,1.41],[6,-2453.3,123.5,1.41],[8,-2450.3,2434,2.36],[11,-2489.8,3185,-1.65],[8,-2497.3,3317.3,1.49],[12,-2458,3383.6,3.07],[7,-2488.7,3434.6,1.49],[11,-2480.2,3541.8,1.49],[10,-2472.3,3645.1,1.49],[12,-2463.2,3769.9,1.49],[9,-2452.8,3902,1.49],[9,-2455,461.5,-0.16],[13,-2467.3,4832.8,-0.07],[0,-2495.3,5880.1,2.04],[10,-2463.6,6108.9,0.47],[7,-207,8164.6,1.92],[8,-230.2,1547.1,0.79],[5,-196.1,196.1,2.36],[7,-255.7,3233.4,-0.08],[2,-244,553.7,-0.78],[12,-2501.8,-178.9,1.41],[7,-2518.2,-281.6,1.41],[8,-2534.9,-385.5,1.41],[13,-2551.5,-489,1.41],[10,-2526.8,2475.5,2.98],[7,-2502.2,2530.8,-0.78],[11,-2554.3,2605.9,1.49],[13,-2543.1,2715.5,1.5],[8,-2518.2,2813.9,-1.64],[10,-2527.1,2929.8,1.49],[9,-2499.5,3059.8,-1.65],[9,-2557.9,6002.2,2.05],[11,-2568,-592.3,1.41],[12,-2599.1,-787,1.41],[11,-2598.2,-892.2,-1.73],[7,-2609.9,1127.4,-0.17],[12,-2605.8,2586.6,2.36],[9,-2624,3396.2,3.07],[12,-2607.7,6099.3,2.04],[6,-2637.7,-1027.1,1.41],[13,-2682.6,6409.7,1.62],[9,-2670.9,2090,-0.16],[9,-2677.2,2659.5,2.36],[8,-2654,6189.5,2.04],[11,-2677.5,6307.3,1.62],[7,-2710.9,-765.1,2.98],[9,-2699.8,-324.7,-0.16],[10,-2751,1127.7,-0.07],[13,-2729.7,3422.3,-0.08],[7,-2731.2,3763.8,3.07],[11,-2695.3,485.1,2.98],[0,-2813,-748.8,2.98],[8,-2791.8,2516.3,2.98],[7,-2767.5,2749,2.36],[10,-2835.6,-302.9,-0.16],[9,-2852.5,1142.9,2.98],[11,-2832.8,2098.2,2.98],[11,-2826,2851.5,-0.78],[10,-2831.9,3430.1,-0.08],[5,-2914.3,-732.5,2.98],[11,-2939.6,-304.1,2.98],[8,-2905.8,6875.9,2.24],[9,-2945.9,2924.3,2.36],[1,-2933.1,3437.8,-0.08],[12,-2883.8,3793.1,-0.08],[3,-2969.2,6956.4,2.24],[10,-2950.7,2135.7,-0.16],[12,-2961.1,2543.4,2.98],[11,-2986,3800.9,-0.08],[4,-3007.2,533.1,2.98],[8,-3056.7,-709.8,2.98],[12,-3040,-288,2.98],[13,-3041.2,7087.4,-0.9],[12,-3037.3,1152.8,2.99],[13,-3059.5,2577,-0.16],[2,-3018.8,2996.6,2.36],[8,-3036,3445.6,-0.08],[11,-3127.1,1206.4,-0.14],[9,-3081.4,2156,-0.16],[9,-3106.6,3810.1,-0.08],[10,-3098.7,4879.6,-0.08],[13,-3106,548.8,2.98],[9,-299.2,99.7,2.98],[1,-293.8,8407.1,1.92],[10,-311.4,1465.3,0.79],[8,-278.1,277,2.36],[9,-3157.3,-693.6,2.98],[7,-3183.3,-265,2.98],[10,-3152.4,7233.8,-0.9],[9,-3159.6,2593.1,-0.16],[12,-3147.8,3125,2.36],[3,-3137.1,3435.3,3.07],[10,-3260.8,-677.1,2.98],[8,-3237.7,7341.9,-0.9],[7,-3227.6,1181.9,2.99],[11,-3262.2,2591.7,2.98],[7,-3235.4,2661.7,1.41],[8,-3218.6,2766.4,1.41],[7,-3255.9,3232.5,2.36],[9,-3241.7,3443.3,3.07],[12,-3214,4888.4,-0.08],[6,-3210.2,565.3,2.98],[13,-3287.1,-248.7,2.98],[4,-3313.4,7432.9,-0.87],[12,-3291.8,2193.9,-1.73],[8,-3292.8,2302.2,1.41],[10,-3269.7,2444.9,1.41],[11,-3330,3306.9,2.36],[10,-3287.1,3823.8,-0.08],[13,-3316.2,4896.2,-0.08],[11,-3361.2,-661,2.98],[12,-3378.8,7511,-0.87],[10,-3335.3,1245.2,-0.15],[9,-3382.8,1626.4,-1.73],[10,-3366.6,1727.3,-1.73],[11,-3366.1,1843.8,1.41],[13,-3348.7,1952.2,1.41],[13,-3357.2,3452.1,3.07],[10,-3417.6,-227.5,2.98],[4,-3456.3,1279.5,1.42],[13,-3436.1,1407.8,1.41],[1,-3416.8,1528.5,1.41],[12,-3420.2,2616.3,2.98],[1,-3474.1,-642.9,2.98],[9,-3518.8,-211.2,2.98],[7,-3479.6,7602.7,2.11],[10,-3522.5,869.3,1.41],[9,-3500.1,1009.1,1.41],[8,-3479.6,1137.5,1.41],[2,-3512.1,1272.3,-0.16],[8,-3460.8,3435.5,2.24],[8,-3469,3820,3.07],[7,-3516.6,4911.4,-0.08],[12,-3497.2,5571.7,-1.65],[13,-3483.3,5839.5,-1.65],[2,-3575.5,-627.7,2.98],[9,-3551.4,688.3,1.41],[13,-3552.3,7723.8,2.11],[9,-3532.4,2228.5,-0.16],[8,-3542.6,2636.3,2.98],[10,-3568.9,3546.2,2.35],[12,-3581.8,498.1,1.41],[11,-3579.1,4498.5,-1.65],[8,-3587.2,4630.3,1.49],[9,-3560,4983.3,1.49],[11,-3550.6,5105.6,1.49],[8,-3538.9,5249.4,1.49],[11,-3581.6,642.2,-0.16],[7,-3633.5,-175,-0.16],[3,-3613.9,1280.2,-0.25],[10,-3632.9,178.4,1.41],[4,-3643,2228.4,2.98],[7,-3612.2,307.7,1.41],[5,-3643.7,2652.9,2.98],[11,-3615.4,3637.8,-0.69],[13,-3648.8,3811.8,1.5],[12,-3637.5,3967.2,1.5],[10,-3623.4,4902.3,3.06],[12,-3675.7,-610.6,2.98],[11,-3702.7,-256.7,1.41],[10,-3669.8,7919.4,2.11],[8,-3707.9,7960.4,-0.14],[10,-3715.1,2995.5,1.49],[8,-3706.7,3102.7,1.49],[9,-3692.5,3290.2,1.5],[13,-3683,3416.5,1.5],[7,-3656.8,3702.1,1.5],[7,-3753.9,-575.4,1.37],[9,-3748.6,-678.2,-1.75],[3,-3767.2,-778,-1.75],[12,-3758.8,-154.9,-0.16],[13,-3719.9,-364.3,1.41],[13,-3733,648.5,2.98],[9,-3747.7,8049.4,2.1],[12,-3721.9,1262.3,2.98],[9,-3763.1,2852.2,1.02],[10,-3712.4,3698.2,-0.55],[12,-3740.2,4912.3,3.06],[12,-384.8,667.5,2.36],[7,-336.4,375.3,-0.78],[9,-381.2,3243.5,-0.08],[4,-3807.1,-589.9,2.98],[13,-3816.5,-869.4,1.41],[7,-3838.5,-1003.8,1.41],[11,-3830,7976,-0.02],[12,-3810.9,8155.2,2.12],[11,-3811.7,1315.2,-0.15],[7,-3816.7,2252.9,2.98],[7,-3788.1,2929.5,1.42],[12,-3783.1,3040.9,1.5],[8,-3822,3711.5,2.91],[9,-3779,3843.3,3.06],[8,-3857.8,-1125.6,1.41],[7,-3897.3,692.7,-0.16],[8,-3873.8,8256.6,2.11],[6,-3874.2,2430.1,1.41],[11,-3883.8,3850.7,3.06],[8,-3908.5,-573.3,2.98],[13,-3947.4,7989.9,-0.12],[5,-3912.3,1333.7,-0.32],[8,-3962.4,1685.8,-1.73],[12,-3960.9,1893.3,1.41],[11,-3933,2293.1,-0.16],[13,-3956.8,4928.7,3.07],[8,-4012.7,693.7,2.98],[10,-3977,8428.6,2.11],[7,-4014.6,1331.7,2.98],[10,-4010.2,1392.4,-1.72],[9,-4008.9,1592,1.41],[13,-4026.1,2731.8,-0.16],[13,-4062,-548.7,2.98],[8,-4052.2,8607.3,-1.03],[13,-4041.5,1201.5,-1.73],[10,-4045.2,2291.6,2.98],[10,-4072.8,3789.9,2.58],[0,-4141.3,-112.1,2.98],[10,-4113.9,710,2.98],[11,-4131.6,8689.9,2.12],[12,-4153.2,1391,-0.16],[0,-4146.1,2309.6,2.98],[12,-4128,2748.2,-0.16],[1,-4200.2,-508.7,-0.16],[12,-4219,744.8,-0.16],[7,-4214.6,8027.8,-0.14],[9,-4204,8809.4,2.11],[11,-4222,243,1.41],[7,-4199.6,4349.7,0.57],[10,-4191.4,4469.9,-1.09],[13,-4247.6,-95.8,2.98],[11,-4279,1373.9,2.99],[9,-4268.4,2347.1,-0.16],[2,-4232.1,2746.4,2.98],[9,-4242.8,4584.7,-1.06],[11,-4352.2,-587.2,1.41],[7,-4345.8,-60.8,-0.16],[12,-4326.6,-407,1.41],[9,-4316.3,8042.3,-0.14],[6,-4353.6,9012.6,2.28],[11,-4350.2,2766.2,2.98],[13,-4336.6,3863.3,-0.66],[8,-4317,4286.3,0.99],[11,-4289,4693,-1.38],[12,-4341.9,4798.2,1.77],[8,-4340.5,4965.5,-1.38],[7,-4368.4,-687.9,1.41],[9,-4367.6,-796.2,-1.73],[10,-4401.4,-892.6,1.41],[8,-4418.7,-1000.2,1.41],[12,-4381.1,2365.1,-0.16],[11,-4394,4174.7,0.66],[10,-401,117.5,2.98],[13,-386.3,8579.8,-0.95],[13,-424.8,1321.2,-2.35],[13,-432.5,430.8,2.36],[7,-4438.9,762.5,2.99],[3,-4417.7,8057.1,-0.14],[8,-4428,9100.2,2.27],[7,-4447.5,2799.6,-0.16],[9,-4474.5,3934.8,2.46],[4,-4540.1,778.4,2.99],[12,-4529.6,8065.3,0],[10,-4512.3,9199.5,2.27],[13,-4484.8,2363.9,2.98],[5,-4527.1,4031.6,1.67],[10,-4568.4,-42.9,2.98],[0,-4579.3,9275.3,2.56],[8,-4586,2380,2.98],[10,-4593.5,2805.3,2.98],[12,-4671.9,-26.3,2.98],[2,-4670.2,-451.1,2.98],[13,-4638.1,811.9,-0.16],[6,-4632.1,8065.5,0],[12,-4665.3,9332.5,2.55],[8,-4622.5,1427.8,2.98],[11,-4687.9,2396.4,2.98],[9,-4719.9,2825.6,2.98],[9,-4753,830.2,-0.16],[1,-4734.5,9408.7,-0.59],[10,-4762.4,1477.9,0.06],[3,-4788.8,2412.5,2.98],[13,-4862.2,8065.7,0],[13,-4845.2,9453.6,2.54],[11,-4822.9,2842.1,2.98],[7,-4878.6,850.4,-0.16],[12,-4902.7,1456.5,2.99],[13,-4889,2428.5,2.98],[10,-4985.6,8049,3.13],[8,-4936.3,9498.9,2.74],[10,-4989.8,2444.6,2.98],[4,-4939.8,2860.9,2.98],[10,-4999.4,851.8,2.98],[7,-5056.7,9550.4,2.74],[13,-5031.5,1476.6,2.99],[12,-5040.1,2877,2.98],[8,-460.6,768.3,-0.78],[8,-491.2,3681.2,-0.08],[9,-5085.5,8047.7,-0.58],[8,-5100.5,868.4,2.98],[9,-5090.5,2460.8,2.98],[5,-5150.9,9590.8,2.74],[7,-5119.9,1529.3,-0.15],[6,-5141.9,2893.4,2.98],[11,-5188.5,8044,0.26],[0,-5200.9,884.2,2.98],[10,-5246,9631.6,2.74],[8,-5216.1,2480.9,2.98],[11,-5240.3,2927.1,-0.16],[12,-5280.3,7994.6,-2.88],[7,-5301.4,900.5,2.98],[9,-5255.8,1513.5,3],[12,-5328.2,9693.6,-0.41],[11,-5357.6,1529.4,2.98],[12,-5317.3,2497.1,2.98],[13,-5440.2,7977,0.26],[12,-5399.9,934,-0.16],[1,-5503,932.7,2.98],[8,-5465.6,1545.2,3.07],[7,-5552.7,7922.2,-2.88],[7,-5566.7,1551.3,3.09],[2,-5605.3,949.1,2.98],[10,-5694.8,7884.4,-2.88],[12,-5684,1558.6,3.1],[7,-5646.5,3433.8,2.17],[3,-552.9,8635,-1.76],[11,-550.7,8742.5,1.38],[4,-526.9,8877.5,1.38],[10,-556.1,1218.1,0.8],[10,-520.5,557.6,-0.78],[13,-5716,984.8,-0.16],[9,-5745.5,2014,0.43],[9,-5747.3,3465.2,-0.06],[9,-5815.8,7852.2,-2.88],[10,-5776.2,1376.7,-0.06],[5,-5787.4,1564.4,3.09],[9,-5879.7,1365.1,3.08],[11,-5847.4,2016.3,-0.06],[10,-5858.6,3453.7,3.09],[12,-5933.7,7846.2,0.25],[13,-5890.1,1570.1,3.08],[13,-5949.2,2022.2,-0.06],[11,-5981.5,1370.9,3.08],[6,-5993.2,1576.6,3.09],[13,-5958.5,3476.8,-0.06],[13,-6055.6,7799.7,0.43],[12,-6051.1,2028.1,-0.06],[7,-6071.3,3483.1,-0.06],[11,-6018.4,3669.6,3.09],[1,-6083.3,1376.8,3.08],[10,-6128.4,3693.7,-0.06],[7,-6185.3,7709.3,-2.7],[10,-6185.2,1382.7,3.08],[9,-6158.1,2034.2,-0.06],[9,-6173.3,3471.1,3.09],[13,-6190.9,5755.9,-0.11],[7,-6247.5,1590.7,3.09],[9,-6237.9,3699.8,-0.06],[12,-6260.7,5100.1,-2.2],[11,-6269.6,5200.2,1.95],[10,-6323.2,4969.7,1.54],[0,66.4,7500.9,-1.23],[12,39.2,1787.9,-2.35],[13,64.1,246.7,-0.78],[8,110.7,7230.2,1.84],[11,64,7397.8,1.85],[13,121.7,1901.2,0.79],[12,115.1,3186.7,3.07],[7,653.6,3147,3.07],[7,695.3,4594.1,0.07],[8,804.6,4568.3,3.07],[9,143.3,7112.7,1.84],[11,188.7,3612.2,3.07],[2,200.3,7030.6,-1.3],[10,204.1,1986.3,0.79],[7,231.2,3196.1,-0.07],[7,291.5,6702.2,-1.3],[8,316.7,2155.9,1.5],[8,338.2,6533,-1.3],[9,326.4,2289.7,1.5],[13,362.3,2416.8,-1.65],[12,338,2538.7,1.5],[10,352.5,2729.2,1.5],[11,371.9,2939.3,1.5],[9,379.3,3042.7,1.5],[10,369.8,3185.7,-0.07],[8,382.4,3615,-0.08],[12,369,4595.3,3.07],[13,380.7,6257.9,1.84],[3,394.2,2823.4,-1.65],[8,417.9,3149.4,-1.65],[4,427.3,3261.7,-1.65],[12,437.6,3391.3,-1.65],[9,447.2,3517.8,-1.65],[7,428.9,3791.7,1.49],[10,413.8,6139.6,1.84],[13,500.9,3175.8,-0.07],[13,456.4,3692.7,-1.59],[10,474.2,3953.9,-1.65],[11,513.9,4401,-1.64],[9,491.2,4531.4,1.49],[13,469,4605.8,-0.07],[10,505.2,4715.1,1.49],[7,501.2,5841.1,1.85],[12,482.9,6016,-1.3],[5,574.7,4580.3,3.07],[11,549.5,4856.7,-1.65],[8,554.2,4972.4,-1.6],[9,534.1,5118.2,1.49],[10,561.8,5489.7,1.74],[8,579.2,5669.6,-1.3],[6,-60.2,28.4,-2.11],[12,-16.5,6525.1,-2.52],[5,-60.5,747.9,-2.35],[9,-59.5,8194.4,0.62],[1,0.9,853.7,-0.78],[7,-52.2,911.9,-2.35],[2,-1.8,9591.5,2.96],[9,-9.3,1140.4,-0.78],[4,-59.9,132.6,-2.35],[13,-53.9,1330,0.79],[11,-9.5,1380.4,2.36],[9,2.2,1941.6,-0.78],[11,-61.1,2113,0.79],[7,-6.3,2107.2,2.36],[13,-10.6,3507.5,1.5],[10,-0.4,5049.5,3.07],[6,-2.8,558.1,2.36],[12,-4.4,5506,0.62],[9,-610.5,-48.6,2.98],[8,-632.4,-775.6,0.96],[6,-617.6,-104.6,1.4],[7,-577.1,-344,-0.16],[7,-599.6,51.5,2.87],[8,-606,6653,2.55],[9,-634.9,720.6,-2.35],[7,-625.2,7935,-1.89],[5,-591.6,7978.9,-2.85],[13,-582,928.9,0.81],[9,-576,9134.8,-0.91],[8,-614.4,1197.7,-0.78],[7,-574.1,1425.9,-0.78],[9,-630.2,1537.8,0.79],[4,-578.9,1675.1,2.36],[13,-616,1916.8,-2.35],[0,-601.8,1970.2,2.36],[10,-641.2,2556.6,2.36],[2,-632.5,2684.5,-2.35],[9,-593.6,360.3,2.98],[2,-576.5,3545.8,-0.08],[8,-634.8,446.9,1.41],[0,-576.9,483.6,-0.16],[8,-634.2,5121.7,-0.08],[7,-593.7,572.6,3.01],[7,-580.4,6144.9,0.62],[3,-6397.7,-894.9,-2.94],[8,-6379.5,-508.4,-1.13],[5,-6352.4,6402.2,1.59],[10,-6381.4,6654.4,-1.63],[11,-6359.5,6908.5,1.02],[10,-6340.4,8185.4,3.13],[4,-6399.4,9202,3.11],[12,-6397.3,9320,-0.19],[9,-6345.9,1192.6,-0.16],[11,-6345.4,2443.4,3.09],[7,-6368.9,3296.5,-0.05],[8,-6339.3,6197.1,2.61],[13,-6457.1,-775.2,1.08],[8,-6406.8,6710.7,3.09],[1,-6425.5,4125.5,-0.06],[12,-6501,-429.1,2.48],[7,-6516.7,6418.6,-0.78],[13,-6515.3,6176.2,0.34],[2,-6573.5,8187.4,3.13],[11,-6576.3,1214.2,-0.06],[3,-6576.1,2474.3,-0.06],[10,-6640.7,-621,-1.83],[4,-6632.6,-896.8,-1.87],[7,-6623.4,-956.9,-2.2],[11,-6644,-260.9,-0.63],[12,-6639.7,6723.5,3.09],[5,-6631.5,9191.8,-2.9],[13,-6624.9,9385.9,2.63],[6,-6616,3278.4,3.09],[8,-6704.3,-1135.3,-1.71],[0,-6705.2,6555.1,2.33],[8,-6658.4,4138.3,-0.06],[1,-6781.4,9117.4,-2.37],[10,-6770.5,3387.5,-1.63],[2,-6774.5,3640.3,1.52],[7,-6759.4,3914.3,1.52],[5,-6806.9,-423.1,0.3],[11,-6837.6,6774.4,-1.54],[3,-6804.8,8207.3,-0.01],[7,-6802.2,9279,-1.58],[10,-6800,9513.9,-1.59],[12,-6819.9,1209.9,3.08],[13,-6850.8,2260.1,1.51],[7,-6807.5,2487.1,-0.06],[4,-6847,3291.1,3.08],[10,-6828.8,6223.6,-0.06],[6,-6909,-1265.7,-2.67],[9,-6894.6,6768.6,-0.03],[1,-6870.8,7038.3,1.61],[7,-6866.9,7271,-1.53],[0,-6877.3,7504.3,-1.53],[13,-6887.3,7735.9,-1.53],[4,-6898.1,7997.8,-1.53],[8,-6908.6,8249.4,-1.53],[6,-6908.5,8784.2,-1.82],[11,-6879.1,9032.3,1.34],[2,-6863.2,9201,-0.02],[7,-6906.7,1280,1.51],[5,-6901.4,1727.2,-1.63],[11,-6877.3,1791.7,1.51],[0,-6886.8,1982.9,-1.63],[9,-6907.1,2239.9,1.51],[1,-6891.4,2501.3,1.62],[9,-6903.5,4034.5,-2.91],[5,-6919.8,8510.8,-1.53],[12,-6967.9,8633.6,-2.2],[2,-6938.2,1085.5,-1.57],[13,-6924.6,1342,-1.63],[1,-6975.4,1727.2,1.52],[7,-6960.8,1983.6,1.51],[4,-6942.2,2302.5,1.51],[8,-695.3,-36.9,-1.72],[1,-693.9,-576.4,1.41],[10,-700.3,7639.2,-1.79],[8,-688.5,2231.7,-2.35],[10,-700.4,4349.7,-1.65],[3,-659.4,6192.2,2.81],[12,-7039.6,-1251.3,0.85],[6,-7001.1,1279.9,1.51],[13,-7097.4,-1262.5,-0.59],[3,-7064.5,-352,-2.83],[11,-7054.9,8245.2,-0.24],[0,-7083.9,9123.7,0.47],[8,-7050.7,1241.8,-0.06],[2,-7041.2,2482.5,3.08],[12,-7096.7,3305.6,3.08],[3,-7060.1,4031.1,1.72],[12,-7072.3,6237.1,-0.06],[10,-7124.8,-1177.5,-0.7],[10,-7164.7,6494.7,-1.62],[12,-7126.2,6774.8,-0.03],[8,-7148.1,6847.8,-1.62],[4,-7167.1,7102.4,1.52],[9,-7140.3,7359.6,1.51],[8,-7147.3,7590.8,1.61],[10,-7157.4,7825.4,1.61],[7,-7146.4,8063.9,-1.53],[9,-7156.4,8313.4,-1.55],[5,-7131.7,2529.6,-3.04],[11,-7234.4,-921.2,2],[9,-7228.7,-1002.5,-3.04],[9,-7219.6,5492.9,-1.63],[7,-7206.6,5726.3,-1.63],[9,-7226,6008.5,1.53],[6,-7211.6,6267.5,1.52],[13,-7291.7,-403,0.44],[3,-7285,9009.9,0.23],[8,-7272.6,2513.9,-0.06],[7,-7267.4,3509.2,1.52],[13,-7290,4188.8,-1.63],[0,-7297.2,4670,1.52],[13,-7282.5,4926.5,1.52],[12,-7268.9,5176.3,1.52],[8,-7362.6,-701.5,2.14],[3,-7356.6,6737.3,-3.05],[7,-7299.3,1256,-0.06],[6,-7358.7,2583.3,-0.06],[9,-7349.2,3310.5,-1.62],[10,-7344.9,3390.8,-1.63],[10,-7329,3646.9,-1.64],[8,-7339.1,3934.2,1.48],[11,-7310.1,4437.9,1.52],[7,-7303.9,4589.3,-0.06],[8,-7303.7,6250,-0.05],[2,-7403,3322.1,3.08],[11,-7472,-190,-1.2],[4,-7446.9,-446.4,-1.31],[7,-7484.6,2812.6,-1.98],[1,-7427.7,3071.2,-1.78],[12,-7457.5,3487.2,1.51],[13,-7550.7,9003.1,0.02],[12,-7530.4,1269.2,-0.06],[0,-7509.1,2527.5,-0.06],[9,-7536.2,4602.2,-0.06],[4,-7536.2,6262.8,-0.06],[11,-7582.9,6787.1,-0.06],[2,-715.1,-831.3,-1.73],[13,-757.8,-309.6,1.41],[13,-742.9,702.3,1.41],[11,-764.3,7399.5,-1.9],[10,-732.3,8213.8,2.82],[10,-770,1595.5,2.36],[5,-728.2,1853.7,-0.78],[9,-769,2136.8,2.36],[13,-743.4,4024,1.49],[11,-753.4,4538.3,3.07],[12,-762.1,4669.3,-1.65],[10,-743.2,4900.2,-1.65],[11,-760.8,4977.6,3.07],[13,-768.5,6009.6,0.62],[5,-7654.5,63.9,1.54],[13,-7672.8,296.3,-1.39],[3,-7650.6,2618.9,-2.92],[11,-7662.1,3337.6,3.09],[2,-7742.8,2523,3.08],[12,-7731.9,552,-1.31],[6,-7805.9,8995.3,0.04],[9,-7770.9,1283,-0.06],[8,-7775.5,4597.4,3.09],[10,-7777.9,6258.2,3.09],[13,-7819.7,6760.9,3.08],[7,-7809.1,775.4,-1.05],[0,-7932.6,7572,-1.8],[12,-7932.9,2595.3,-2.49],[3,-7895.5,3350.6,3.08],[11,-7971.5,860.9,3.08],[9,-7982.4,2172.4,-1.63],[13,-7986.8,2430.4,1.51],[10,-7986.6,2555.1,-0.06],[12,-8053,6774.2,3.09],[4,-8060.4,7365.8,-2.26],[7,-8014.9,7789.1,1.89],[1,-8035.8,8063.5,-1.57],[8,-8035.1,8318.5,-1.57],[5,-8056.2,894.7,-1.63],[12,-8034.5,8552,-1.57],[0,-8041.2,8784.7,-1.53],[7,-8039.5,8953.4,-3.1],[1,-8049.6,9015.9,-1.53],[8,-8058.1,9248.3,-1.53],[2,-8047.9,9535.1,-1.74],[13,-8059.4,1149.8,1.51],[4,-8003,1297.7,-0.06],[12,-8044.5,1406,1.51],[5,-8030.5,1657.7,1.51],[10,-8015.4,1911.7,1.51],[13,-8006.5,4628.3,-0.06],[8,-8057.6,5945.4,-1.63],[6,-8061.1,6207.3,1.52],[9,-8035.4,6272.5,3.09],[6,-8124.5,9680.1,-2.61],[7,-8121.3,4797.9,-1.63],[11,-8125,5055.8,1.52],[10,-8112.2,5287.8,1.52],[0,-8093.1,5631.7,1.51],[11,-8133,3393.3,-0.06],[2,-8185.3,3645.4,-1.63],[12,-8189,3904,1.52],[1,-8175.1,4158.4,1.52],[10,-8160.9,4407.2,1.51],[4,-8220.3,2550.5,3.08],[13,-8216.1,3415.1,1.52],[9,-8244.2,4641.5,-0.06],[11,-800.3,-577.7,1.41],[11,-801.4,-990.7,0.74],[10,-825.4,63.2,-1.73],[10,-826.6,6822.3,2.48],[13,-784.7,9272.8,-0.5],[6,-822.1,1345.3,0.78],[11,-826.9,1404.7,-0.78],[2,-827,1730.1,0.79],[11,-808.1,2533.6,0.79],[7,-805.2,319.5,1.41],[7,-792.2,2732.4,-0.78],[5,-822.9,397.2,2.98],[12,-808.2,500.8,2.98],[13,-792.8,5031.2,-1.5],[9,-822.2,5132.8,-0.14],[3,-8280.7,6826,-0.06],[8,-8280,7291.7,0.37],[0,-8315.4,9458.7,-1.94],[11,-8265,6303.3,-0.06],[6,-8364.4,3376.8,3.09],[12,-8445.2,9228.6,-2.46],[2,-8508.3,7304.7,-0.94],[7,-8453.9,2581.9,-0.06],[3,-8476.8,4654.4,-0.06],[12,-8500.5,6316.5,-0.06],[10,-8566.7,6842.5,-0.06],[9,-8636.2,9022.6,-2.11],[9,-8624.5,3421.1,-0.06],[12,-8685.9,2595.3,-0.06],[5,-8765.8,7320.1,-2.48],[8,-8718.3,4667.8,-0.06],[1,-8731.6,6329.4,-0.06],[11,-8826.9,6463.2,-1.63],[7,-8813.1,6700.8,-1.63],[9,-8771.6,6750.8,-1.63],[8,-8799.9,6937.3,-1.63],[7,-8818.8,7167.6,1.52],[6,-8829.3,8848.7,-2.63],[13,-8864.9,6719.6,2.6],[0,-8863.6,6775.6,-1.63],[10,-8895.5,6821.1,3.09],[3,-8893.3,3405.1,3.11],[9,-8891,5309.4,-1.63],[1,-8876.7,5567.5,-1.63],[12,-8862.6,5822.1,-1.63],[8,-8848.4,6077.9,-1.63],[12,-840.1,-829.4,1.41],[12,-884,-313.2,2.98],[8,-897.2,671.9,1.41],[10,-876.1,2043.1,-2.35],[8,-881.3,2824.1,-2.46],[9,-841.1,3547.7,3.07],[13,-862.5,5372.4,-1.4],[12,-877.2,6299.7,-0.34],[11,-8924.1,2609,-0.06],[12,-8952.3,3473.4,-1.63],[8,-8957.1,3710.8,1.52],[5,-8955.2,4158.1,-1.63],[7,-8940.6,4414,-1.63],[4,-8927.1,4651.2,-1.6],[13,-8911.9,4925.7,-1.63],[6,-8988.8,7384.6,-0.17],[13,-8997,3389.4,-1.62],[2,-9020.4,3618.2,1.5],[9,-8999.9,3903.4,1.52],[10,-9000.6,4665.5,3.09],[12,-9075.3,6887.8,-0.8],[0,-9085.2,8751.2,-2.78],[10,-9086.5,3335.1,3],[8,-9048.3,3447.7,-1.63],[12,-9051.7,3711.1,1.52],[2,-9150.2,6821.3,-2.91],[11,-9122.6,3448.3,-0.06],[9,-9211.2,7104.1,1.35],[7,-9212.4,8869.4,-1.9],[3,-9182.7,9102.2,-1.62],[13,-9171.2,9334.4,-1.62],[4,-9172.7,9599.5,-1.51],[8,-9157,2622.4,-0.06],[1,-9244.7,7046.5,2.4],[13,-9276.5,8618.1,-2.28],[6,-9232.4,4696.4,-0.06],[10,-9337,8642.8,-2.02],[0,-9343.8,1855.3,1.51],[7,-9329.1,2109.7,1.51],[9,-9312.2,2401.8,1.51],[7,-9342.3,3404.3,3.09],[5,-9403,6716.1,-2.62],[13,-9395.3,7228.6,2.25],[2,-9385.8,8309.7,-1.86],[10,-9396.7,2618.1,3.08],[12,-9400.3,3020.2,-2.04],[9,-9354.2,3249.4,-1.33],[5,-9390.6,3433.6,3.09],[7,-9538.8,7470.6,1.89],[3,-9509.1,8112.6,-2.19],[7,-9518.7,2749.5,-2.25],[11,-9473.2,4709.8,-0.06],[10,-947.5,9427.8,-2.8],[4,-954.1,9537.1,-1.17],[8,-943.6,1768.3,2.36],[13,-952.3,203.5,-1.74],[12,-931.2,2025.8,2.36],[6,-960.7,2327.8,2.36],[12,-959.6,2850.4,3.07],[0,-955.3,3250.3,-1.65],[7,-949.8,3554.3,1.49],[6,-934.1,442.5,1.41],[7,-897.6,5104.7,2.87],[1,-945.9,5184.1,0.74],[11,-911,5631.7,-1.28],[2,-957.3,5874.9,0.62],[8,-9586.9,7697.4,-1.27],[3,-9653.8,6643.2,-3.13],[10,-9658,7759.5,-2.45],[10,-9637.3,1749.9,-3.03],[13,-9626.8,2649.4,-0.06],[6,-9642.7,3448,3.08],[8,-9724.6,6606.3,-1.62],[4,-9704.5,4722.7,-0.06],[13,-9770.8,6575.8,3.09],[5,-9786.3,5503.5,-1.63],[9,-9790.7,5743.5,1.51],[1,-9775.5,6016,1.52],[9,-9761.2,6271.8,1.52],[0,-9853.4,7627.6,-2.26],[13,-9846.5,4413.3,-1.63],[3,-9850.3,4671.2,1.52],[7,-9836.9,4916.6,1.52],[6,-9822.2,5182.9,1.51],[11,-9918.1,6583.1,1.47],[12,-9885.4,6641.1,-3.14],[13,-9868.8,1724.2,-3.03],[4,-9867.2,2663.3,-0.06],[9,-9914.5,3519.6,1.51],[3,-9874.6,3460.9,3.08],[11,-9900.1,3775.8,1.52],[5,-9885.9,4030.5,1.52],[7,-9955.9,6812.1,-1.41],[1,-9964.2,7043.6,-1.58],[9,-9939.5,7275.7,-1.69],[8,-9943.4,4736,-0.06],[8,-9974.5,5886.5,-1.68],[11,-9942.4,6078.8,-1.63],[10,-9964,6142,1.46],[0,-10050.5,5343.8,1.47],[10,-10044.7,5576,-1.67],[10,-10109.7,1742.2,-0.08],[12,-10100,2676.6,-0.06],[12,-10106.7,4635.1,-1.68],[9,-10094.3,4926,1.47],[12,-10159.6,3506.2,-0.05],[7,-10168.2,4030,-1.67],[2,-10158.9,4286.2,1.48],[7,-1009.3,-23,1.41],[5,-1023.3,-1189.2,0.57],[11,-1022.9,6848.2,1.06],[13,-1016.4,959.2,2.98],[12,-987.3,1147.6,-2.35],[3,-1019,1536.9,0.79],[12,-1013.6,1591.8,-0.78],[3,-1020,2292.4,-2.35],[11,-997.1,2944,1.49],[6,-1023.2,4558.8,3.07],[12,-1020.8,5080.4,-1.98],[10,-1014.4,5854.2,-1.04],[10,-10236.5,3519.9,1.52],[0,-10194.5,3582.6,1.51],[13,-10232.6,3753.2,-1.67],[1,-10297.9,2878.7,-1.69],[7,-10259,3133.1,-1.7],[2,-10350.8,2172.6,-1.74],[8,-10336.5,2431,-1.51],[5,-10421.8,1831.5,-0.33],[12,-10429.4,2082.4,0.78],[8,-1077.4,7020.1,-0.37],[7,-1069.8,1853,-2.35],[1,-1085.8,3568,3.06],[10,-1051.2,433.6,2.98],[12,-1102.6,-1237.6,2.99],[11,-1116.1,-275.8,2.98],[4,-1139.8,6462.4,-1.67],[13,-1111.2,8384.3,-0.32],[11,-1110.8,1934.7,2.36],[13,-1086.1,2210.1,-0.78],[9,-1141.2,2537.6,-0.78],[13,-1148.6,2834,-2.39],[0,-1144.6,4095.2,-1.64],[8,-1126.7,4347.1,-1.64],[2,-1129.9,4607.4,1.5],[13,-1112.6,4846.5,1.5],[10,-1129.9,5195.7,-0.39],[10,-1118.1,6385.7,-0.36],[5,-1194.9,6457.9,1.17],[12,-1208.1,6651.3,-2.13],[6,-1200,880,2.98],[7,-1198.1,9339.2,-2.8],[5,-1209.5,1345.9,0.79],[9,-1187.1,1763.7,-0.78],[1,-1205.6,2108.9,-2.35],[7,-1210.3,2493,-2.35],[1,-1197.4,2863.3,-0.78],[8,-1214.7,2920.5,-0.06],[5,-1202.9,3391.4,-1.64],[8,-1209.5,3646,1.5],[7,-1167.6,6057.8,1.99],[11,-1198.7,6307.4,1.68],[12,-100.9,3510.2,-0.07],[13,-1231,-1301.4,-0.16],[3,-1245.8,995.5,2.98],[12,-1246.6,1700.8,0.79],[0,-1262.5,2111.3,-0.79],[12,-1271.9,2365.1,2.36],[12,-1252.7,3000.5,1.52],[11,-1227.9,567.6,2.98],[0,-1328.3,-1177.5,-0.16],[13,-1335.9,6480.8,1.91],[8,-1322,6593.6,0.85],[10,-1318.2,7093.5,2.78],[11,-1310,2668.1,-2.35],[10,-1326.3,2721.7,-0.78],[9,-1336.7,2882.4,0.79],[8,-1293,472.1,2.98],[4,-1340.6,4863.6,-1.65],[9,-1339.6,5115.4,1.5],[9,-1385.3,6645.3,2.63],[7,-1357.2,8437.8,-0.32],[10,-1399.8,1337.9,2.98],[8,-1399.2,1914.6,-2.35],[10,-1404.1,2301.2,-2.35],[7,-1403,4042.4,-1.69],[3,-1403.4,4286.3,1.51],[7,-1381.6,4542.6,1.44],[8,-1421.6,-228.2,2.98],[11,-1425.2,9278,0.34],[7,-1410.9,1510.6,-2.36],[13,-1406.3,1982.2,-0.78],[2,-1473.5,2295.8,2.36],[8,-1439.5,2531.9,2.36],[2,-1464,3391.1,-1.65],[10,-1462.7,3648.2,1.49],[7,-1455.3,5220.4,3.12],[13,-1465.7,605.5,2.98],[7,-1510.4,-1258,-0.16],[11,-1533,7180.4,2.7],[5,-1474.8,1031.8,2.98],[11,-1534.3,1465.6,2.98],[13,-1529.1,2446.1,-2.35],[12,-1528.2,2690.3,0.79],[7,-1492.1,2883.1,-0.78],[11,-1501.2,3136.2,1.5],[10,-1590.8,6780.9,2.58],[9,-1582.2,8495.3,2.78],[6,-1578.5,8564.4,1.28],[9,-1588.6,1724.4,-2.35],[7,-1592.6,2136.9,0.79],[9,-1589.5,2708.9,-0.78],[12,-1573,516.7,2.98],[13,-1655.1,-1126,-0.16],[9,-1627.2,948.7,2.98],[12,-1638.2,9184.2,-2.8],[13,-1635.5,1394,-0.16],[11,-1613.7,2190,-0.78],[4,-1665.5,2486.7,2.36],[8,-1695.2,642.5,2.98],[1,-1724.3,8779.6,-0.36],[7,-1710,1069,2.98],[7,-1692.8,1617.8,-2.35],[9,-1729.6,2275.7,0.79],[10,-1729.3,2488.1,0.79],[11,-1687.6,5226.3,3.12],[12,-1742,-1240.3,2.99],[7,-1793.4,6908.7,2.58],[13,-1791.7,8587.2,2.97],[10,-1794.3,1456.9,1.41],[11,-1748,1606.6,2.98],[13,-1786.8,1916.7,-2.36],[12,-1789.3,2363.4,-0.78],[8,-1850.7,7330.2,2.77],[9,-1810.1,1509.9,2.98],[7,-1828.6,2654.1,2.28],[9,-1832.4,558.2,2.98],[10,-152.6,735.1,-0.78],[12,-192.1,1020.3,2.36],[9,-174.6,1544.6,2.36],[2,-162.3,2105.4,-0.78],[12,-155.7,2286.4,-0.79],[11,-172.7,3172.7,0.8],[7,-184.3,5356.4,-2.53],[6,-1908.8,7114.4,-0.35],[9,-1868.5,9122.1,0.34],[3,-1922.7,9132.4,1.91],[10,-1916.3,995.2,2.98],[6,-1918.3,1421.3,2.98],[12,-1920.2,1599.9,1.41],[8,-1863,1837.3,-1.73],[10,-1918.6,2085.4,0.79],[11,-1908,2278.3,-2.35],[13,-1969.7,-1185.8,-0.15],[0,-1925.5,679.5,2.98],[13,-1979.3,9281.6,0.33],[13,-1950.5,1107.1,2.98],[8,-1981.3,1215.4,1.41],[1,-1953.1,2529.7,-0.83],[10,-1956.7,470.1,2.96],[10,-1964.8,4918.5,-1.65],[7,-1970.8,5163.2,1.5],[8,-1920.6,5232.7,3.12],[11,-2047.6,803,1.41],[4,-2025.4,8571.5,0.25],[7,-2041,1652.2,-1.73],[12,-2004.4,1880.6,-1.72],[9,-2043.1,3885.9,-1.65],[12,-2047.1,4158.2,1.5],[7,-2029.5,4390.4,1.5],[3,-2008.8,4670,1.5],[10,-2105.5,7382,-2.93],[10,-2109.3,1343.3,1.42],[8,-2076.4,1570.7,-0.16],[3,-2073.5,2727.4,-1.16],[10,-2107.2,2881.1,-1.49],[9,-2095.7,3197.4,-1.65],[7,-2075.8,3455.1,-1.65],[10,-2096.9,3554.1,-0.08],[13,-2097.6,490.8,1.41],[9,-2172.7,19.8,1.41],[13,-2175.9,7015.7,3.14],[9,-2153.5,949,-1.72],[10,-2173,9250.8,-0.83],[1,-2148.9,1457.9,2.98],[12,-2135.2,255,1.41],[13,-2140.7,2091,3.04],[8,-2148.1,2598.6,-1.8],[8,-2210.3,-214.7,1.41],[8,-2211.5,704.4,1.41],[6,-2236.7,9474.9,-0.94],[7,-2197.9,1040.4,2.98],[12,-2180.6,1143.9,2.98],[9,-2224.2,2302.9,-1.81],[11,-2204.7,528.3,-0.14],[7,-2227.2,621.6,2.98],[2,-2268,-575.6,1.41],[7,-2268.4,-1156.5,2.98],[3,-2259.2,732.2,2.98],[10,-2250.6,8514.1,0.26],[4,-2297.3,1855.2,-1.73],[11,-2293.7,2104.7,1.41],[12,-2282.7,5242.7,3.11],[13,-2343.6,-52,-0.07],[3,-2327.7,-948.2,1.41],[7,-2339,7376.5,3],[5,-2336,9655,-2.8],[11,-2340.4,1584.4,-1.73],[0,-2367.1,2255.5,-0.15],[10,-2368,2625.3,0.78],[4,-2349.9,2677.8,1.5],[8,-2337,3555.3,3.07],[1,-2413.2,7023.3,2.95],[10,-2416.6,1118.4,-1.75],[13,-2411.6,1358.8,1.41],[7,-2390.9,1514.8,-0.16],[5,-2394.5,1603.2,2.98],[10,-2375.8,2152.5,-0.16],[1,-2416.5,2230.9,1.41],[11,-2471,661.3,2.98],[6,-2480.9,8559.1,2.5],[10,-2486,1661.2,-1.73],[3,-2462.9,1918.2,1.41],[7,-2466.1,2849.3,-0.08],[12,-250.1,-231.4,0.97],[9,-224.9,6428.3,2.2],[13,-241.2,752.3,0.79],[8,-218.1,8109.7,0.29],[6,-223.4,9662.5,2.1],[8,-228.8,1154.1,0.79],[10,-250.7,1889.5,-2.35],[9,-255.9,5068.3,3.07],[2,-252.1,6378.1,0.62],[10,-2507.4,-1117.8,2.98],[8,-2529.9,642.2,1.41],[11,-2554.6,9577.7,-2.78],[0,-2546.6,1282.6,-1.73],[12,-2561.7,2238,1.41],[7,-2536,5080,-1.65],[13,-2544.4,564,2.98],[13,-2556.6,5262.5,2.93],[10,-2546.1,5317.1,1.5],[7,-2494.5,5563,-1.58],[10,-2591.9,-21.2,-0.16],[7,-2612.8,124.6,1.41],[11,-2622.4,7135.9,3.02],[12,-2627,895.3,1.41],[8,-2611.4,1218.5,0.31],[2,-2622.5,1533.2,2.98],[12,-2623.1,1639.9,2.98],[8,-2607.8,1817,-1.73],[13,-2620.4,4351.9,1.5],[8,-2601.9,4596.6,1.5],[11,-2564.5,5824.9,-1.28],[4,-2672.8,-249.1,1.41],[10,-2683.3,-564.4,-1.73],[1,-2666,652.1,1.41],[9,-2663.5,7417.9,-0.07],[9,-2647.2,794.6,2.98],[7,-2679.1,8693.4,3.05],[6,-2670.1,1428.7,-1.73],[7,-2675,2177.3,2.98],[13,-2656.4,2301.7,-0.16],[13,-2662.6,6022.1,-1.65],[7,-2677.2,6250,-1.36],[13,-2733.4,-1061.9,-0.16],[0,-2745.6,8675.1,-2.28],[13,-2755.2,1021.5,1.41],[2,-2729.8,254.9,1.41],[12,-2701.8,2867.4,-0.08],[10,-2738.9,2826.8,1.5],[7,-2709.9,3183.3,1.49],[8,-2707.9,3582.9,3.07],[12,-2713.2,5353.6,-1.65],[9,-2729,5624.4,1.5],[9,-2761.2,-619.1,-0.16],[4,-2791.7,-1002.5,1.41],[13,-2789.4,-118.5,1.41],[5,-2816,641.5,1.41],[9,-2775,6460.5,-0.92],[7,-2806.7,714.9,2.98],[8,-2789.6,9438.3,0.58],[7,-2776.4,4539.6,-1.65],[9,-2776.9,4990.3,1.5],[3,-2811.8,5126.7,-0.08],[11,-2787.1,5285.7,3.07],[13,-2866.5,-600,1.41],[7,-2828,-359.7,1.41],[8,-2822.6,16,-0.16],[7,-2876.2,7154.1,0.18],[11,-2876.1,829.6,2.98],[13,-2880.4,1576,2.98],[4,-2848.2,1694.2,-0.16],[12,-2857.3,383.7,1.41],[6,-2855.9,3480.9,-1.65],[10,-2860.6,3902.1,1.49],[10,-2876.8,635.4,-0.16],[9,-2930.4,-72.1,1.41],[0,-2935.7,6627.3,-0.74],[12,-2916.7,7416.4,3.09],[2,-2910.5,7612.5,2.11],[8,-2939.8,8513.8,0.54],[8,-2924.8,2767.9,-0.16],[13,-2927.4,3025.6,1.49],[8,-2936.5,5193.7,-1.65],[8,-2984.1,-407,1.41],[9,-2990.1,9298.1,-2.63],[13,-2973,3621.3,-0.08],[7,-3069.6,-605.5,2.98],[10,-3062.5,54.7,-0.16],[3,-3070.1,757.1,2.98],[10,-3063.1,7869.1,2.1],[4,-3070,5146.7,-0.08],[8,-3111.9,673.1,-0.16],[5,-3128,6781.5,-0.61],[9,-3117.5,7122.4,2.79],[9,-3118.3,870.3,2.98],[12,-3130.3,8378.4,-2.6],[11,-283.3,6488.9,-0.37],[12,-310.4,1405.5,2.36],[13,-311.6,2222.9,-2.35],[11,-321.8,513.3,0.79],[6,-311.8,5121,1.21],[11,-3196.7,7079.4,1.22],[0,-3198,7440.6,0.01],[9,-3180.4,8099.8,-1.03],[1,-3183,9642.7,-1.16],[11,-3161.3,2361.3,2.98],[10,-3155.7,2786.6,2.98],[12,-3253.2,7058,3.07],[2,-3205.9,9207.9,-2.89],[7,-3245.7,9531,-2.98],[8,-3248.7,1652.4,-0.16],[12,-3232.8,1756,-0.16],[13,-3205.7,2887.6,3.08],[7,-3206.3,3621.4,3.06],[12,-3317.4,-565.9,2.98],[11,-3320.7,97.8,-0.16],[7,-3321,7230.2,-0.35],[12,-3319.5,815.2,-0.16],[13,-3312.6,8317.9,-1.03],[11,-3319.6,9397.2,-2.15],[5,-3301.8,5146.1,3.07],[8,-3350.7,6896,2.6],[6,-3380.4,6977.7,1],[13,-3337.2,7058,-2.13],[11,-3339.4,8251.9,-2.6],[13,-3371.3,909.6,2.98],[12,-3385.2,9196.6,2.09],[7,-3390.5,2397.9,2.98],[10,-3457.5,6982.1,2.43],[9,-3424.8,7347.9,0.54],[3,-3448.4,8509.2,2.11],[8,-3434.8,9148.6,-2.88],[13,-3451.4,9202.9,0.67],[1,-3520.4,6942.6,2.7],[7,-3479.4,1689.5,-0.16],[6,-3464.8,1775,2.98],[11,-3499.8,2911.5,3.06],[12,-3504.4,3644.2,3.07],[8,-3539.8,-494.6,-0.16],[2,-3553.9,115.6,2.98],[9,-3582.7,6855.3,-2.91],[2,-3572.9,6961.7,-1.34],[11,-3557.4,7042,-0.55],[8,-3519.5,738.4,-0.16],[10,-3549.5,7325.4,2.26],[4,-3547.5,8148.8,0.54],[7,-3577.5,856.5,-0.16],[0,-3586.8,8740.2,2.11],[9,-3559.8,3709.9,1.49],[11,-3614.9,950.2,2.98],[10,-3616.9,2456.2,-0.15],[3,-3620.9,5188.2,-0.08],[12,-3688,7057.6,-0.52],[11,-3671,7553.8,-0.98],[7,-3688.7,8948,-1.06],[10,-3712.1,9057.5,0.51],[13,-3709.1,1726.4,-0.16],[0,-3695.1,1811.2,2.98],[9,-3690.7,5948.7,-1.91],[10,-3751.1,757.3,2.98],[8,-3718.7,7218.8,-0.44],[7,-3755.6,7994.4,1.05],[12,-3753.7,3661.2,3.08],[12,-3748,6186,1.99],[0,-383.5,-423,0.96],[11,-318.4,898,-0.78],[3,-378.6,977.6,-2.35],[7,-361.7,1189.3,2.36],[1,-355.4,1724.9,2.36],[9,-332.9,2275.2,-0.78],[5,-376.9,2941.6,-2.35],[12,-364.8,323.5,2.98],[11,-332.6,3509.2,3.07],[10,-3826.8,-448.7,-0.16],[3,-3809.5,6801.4,-2.9],[12,-3777.8,7795.6,-1.16],[12,-3820.4,877.2,2.98],[8,-3813.9,175.3,-0.16],[5,-3906.1,8058.3,2.03],[12,-3898,8916.2,-2.63],[7,-3902.2,996.4,2.98],[11,-3875.3,5737.7,-2.35],[13,-3945.4,7293.7,-0.66],[7,-3936.6,5207.6,-0.01],[8,-3940.7,6317.9,-2.89],[4,-4023.1,6590.9,-1.72],[7,-4029.9,6726.6,-2.8],[11,-3981,812.4,-0.16],[11,-3981.1,8278.9,-1.11],[13,-3984.6,3680.4,3.07],[9,-4057.1,-411.8,-0.16],[9,-4046.4,931.5,-0.16],[12,-4076.2,216.4,-0.16],[10,-4092.8,5385,-2.14],[6,-4080.1,5615.4,1.03],[10,-4098.2,7078.8,3.14],[7,-4134.1,7457.1,2.06],[13,-4112,8471.9,-0.78],[8,-4132.6,1033.3,2.98],[7,-4102.3,1771.8,2.98],[13,-4210,849,-0.16],[7,-4187.5,8701.9,-2.15],[9,-4221.4,445.3,-0.16],[1,-4282.7,6465.1,-1.14],[10,-4259.7,7677.6,2.16],[11,-4279,948.8,2.98],[13,-4270,1815.2,-0.16],[7,-4242.7,3717.8,-0.07],[2,-4284.3,6232.6,-1.63],[12,-4306.2,8621.5,2.36],[3,-4331.6,5403.4,2.76],[8,-4393.6,-359.2,-0.16],[9,-4353.9,7080.7,3.14],[8,-4373,7880.6,-0.99],[9,-4362.5,1070.1,2.98],[4,-4371.1,5119.4,-1.22],[9,-4409.3,5402.7,-0.86],[6,-443,8545,-1.75],[12,-391.6,8773.9,-1.39],[11,-415.2,1723.6,-2.37],[10,-419.5,354.6,-1.73],[4,-429.9,532.7,-2.35],[10,-4451.7,887.6,-0.16],[12,-4460.7,4139.9,0.26],[11,-4431.9,5352.3,-1.19],[5,-4459.1,6076.5,-2.37],[13,-4537.1,-371.8,0.7],[8,-4540.3,6777.8,-1.58],[11,-4539.9,8136.1,-0.97],[2,-4503.3,8816.3,2.39],[12,-4524.8,990,2.98],[11,-4502.3,1851.4,-0.15],[13,-4537.8,2818.3,-1.73],[8,-4542.7,2921.3,-0.16],[10,-4486.4,469.5,2.98],[11,-4578.5,6506.9,-1.9],[0,-4543.4,8341.4,-2.56],[9,-4609,2484.7,1.41],[3,-4599.8,3325,-1.73],[9,-4615,-358.4,1.41],[7,-4667.4,-327.8,-0.16],[11,-4671,1009.4,1.42],[7,-4654.1,1136.9,-0.29],[7,-4660.9,2047.4,-1.73],[10,-4659.2,2197.3,-0.16],[12,-4617.2,2616.3,-0.16],[6,-4674.1,3551.9,2],[10,-4671.4,3769.6,1.09],[0,-4652.4,3850.6,-1.13],[7,-4653.5,3999.8,1.61],[1,-4651.6,5429.6,-0.24],[8,-4670.4,5867.4,-2.7],[3,-4636.3,6257.8,1.04],[12,-4718.4,702.4,1.41],[8,-4686.1,8361.7,-0.99],[11,-4696.8,8944,2.62],[8,-4687.6,925.3,-0.16],[10,-4690,1062,-0.96],[5,-4723.6,1343.4,1.4],[9,-4727.6,1584.2,-1.73],[0,-4719,1820.8,1.41],[12,-4731.1,1887.7,-0.16],[11,-4726.9,508.1,2.98],[8,-4801,248.7,1.16],[5,-4767.2,2536.1,-0.16],[7,-4759,448.5,1.41],[12,-4850.6,6898.3,-1.58],[13,-4867.1,7230.4,1.57],[4,-4846.3,8195.7,-2.67],[9,-4854.7,8564.2,2.35],[0,-4849.8,2631.6,2.98],[8,-4840.4,4057.2,-0.17],[6,-4836.8,6140.8,0.66],[11,-4927.1,-223.6,-3.13],[1,-4876.2,7083.6,3.14],[11,-4869.9,7460.4,-0.01],[13,-4916.4,962,-0.16],[7,-4888.2,9088.9,-0.52],[6,-4923.4,2221.4,2.98],[11,-4916.2,3769,-0.07],[2,-4917.1,5507,-0.23],[13,-4923.6,5792.9,-2.28],[3,-4963.7,65.5,0.35],[13,-4975.5,8764.7,2.17],[4,-4988.3,5961.8,-2.61],[8,-5050.6,1938.7,-0.16],[1,-4999.5,2552.1,2.98],[13,-5020.8,555.3,2.98],[5,-5052.2,5597.8,-2.14],[11,-498.2,8300.3,-1.93],[0,-5082.4,-253,1.03],[7,-5104.6,7461.8,-0.01],[2,-5064.3,8116.1,0.47],[10,-5107,8955.4,2.17],[3,-5091.8,9202.8,2.37],[7,-5080.1,2668.4,2.98],[13,-5086.4,4111.3,-0.41],[9,-5101.4,5646,-2.22],[12,-5104.9,5773.1,-0.57],[9,-5158.4,7085.2,3.13],[4,-5175.5,7486.8,1.67],[8,-5175.5,7742.6,1.56],[5,-5173.4,7990.1,1.56],[11,-5146.9,1000,-0.16],[2,-5149.6,2276.1,-0.15],[12,-5184.2,3501.2,1.41],[10,-5159.4,5556.5,2.57],[8,-5194.7,-446.9,-1.78],[7,-5243,8052.9,1.57],[8,-5244.8,8165.2,3.14],[11,-5227.7,9579.7,-2.35],[13,-5219.5,2624.6,-0.5],[10,-5240.6,2698.4,-1],[8,-5237.7,3069.9,-1.73],[9,-5233.7,3226.1,2.98],[10,-5199.2,3432.8,2.99],[6,-5199.5,5518.8,3.14],[7,-5311.9,-351.9,2.7],[12,-5304.8,9147.1,2.31],[9,-5248.4,9381,-0.58],[3,-5296.6,2625.1,-0.16],[9,-5313.9,2698.7,1.41],[9,-5295.1,4241,-1.02],[9,-5284.6,615.8,-0.16],[9,-5374,-593.3,0.48],[11,-5367.6,2225.7,-1.71],[5,-5364.7,2677.5,2.68],[7,-5372.1,2936.1,-1.63],[11,-5331.1,5741.4,-0.79],[10,-5413.2,7096.5,2.99],[0,-5434.8,9341.1,-0.74],[13,-5441.9,9402.8,0.79],[9,-5392.4,1020.4,2.98],[13,-5435.6,1808.6,-1.73],[1,-5437.5,1980.7,2.99],[7,-5385.3,2295.5,2.99],[4,-5384.2,4459.5,-1.17],[9,-5491.2,7999.5,-1.57],[10,-5490.2,8281,-1.57],[7,-5504.7,8639,1.56],[6,-5502.2,8970.6,1.56],[8,-5500.3,9204.7,1.56],[1,-5476.9,9445.7,2.88],[13,-5463.6,3262.8,2.98],[11,-5446.9,3490.5,-0.35],[12,-5503.2,4845.3,2.09],[0,-5461.2,5436.5,-2.85],[8,-5462.6,5944.8,-0.95],[2,-5570.6,-252.5,2.1],[11,-5552.4,658.8,-0.16],[11,-5547.6,8166.2,3.14],[10,-5518.5,1591.2,1.42],[0,-5567.9,3068.9,2.78],[7,-5523.8,4469.2,1.82],[6,-5582.8,-695.4,0.41],[12,-5629.5,-191.7,-2.6],[4,-5592.8,9510.5,-0.87],[8,-5619.4,1075.2,-0.16],[1,-5674.7,-636.4,-1.03],[8,-5694.1,-918.9,2.98],[3,-5642.2,7150.9,2.88],[11,-5696.4,7292,1.57],[2,-5695.1,7589.9,1.57],[10,-5664,2034.1,-0.16],[12,-5689.6,2303.1,-1.63],[8,-5681.3,2359,-0.15],[3,-5661.3,3253.2,-2.72],[8,-5666.2,3569.8,-0.34],[5,-5694.2,4643.2,3.05],[9,-5679.7,6063.6,2.7],[11,-562.2,243.1,1.41],[7,-5715.8,9500.2,-0.02],[6,-5760.1,9672.2,2.27],[7,-5754.8,1147.3,-1.63],[4,-5754.3,1469.8,1.51],[8,-5740.3,1725.7,1.52],[7,-5727.2,1961.8,1.51],[7,-5757.6,366.5,-2.62],[1,-5740.6,4847,0.34],[9,-5728.1,5242.7,-2.17],[5,-5792,-99.7,-1],[11,-5800.7,-428,-1.02],[9,-5794,649.3,1.73],[8,-5782,8185,0],[10,-5769.2,901.2,-1.63],[12,-5765.4,3189.1,-0.77],[7,-5774.9,5372,-0.78],[13,-5849.6,-322.5,-2.59],[10,-5858.2,-469.6,0.69],[8,-5871,7192.5,2.68],[12,-5848.3,1112.2,-0.16],[13,-5880.6,5051.3,-2.02],[0,-5951.3,-826.7,-3.03],[10,-5941.5,9437.8,0.57],[2,-5910,2395.5,-0.16],[11,-5916.5,3240.1,3.09],[12,-5902.5,3635,2.8],[10,-5940.9,5534.7,-0.78],[12,-5900.8,6139.8,-0.16],[7,-5977.1,-636.8,0.54],[3,-5974,178.4,1.21],[8,-6001.6,4850,-2.39],[11,-6052,8182.9,3.13],[8,-6079.1,1130.7,2.98],[13,-6133.3,7159.7,-1.87],[9,-6140.1,9286.1,-2.44],[11,-6119.2,5686.6,2.36],[11,-6166.3,9342.4,0.56],[8,-6201.6,3413.6,-1.63],[12,-6206.8,3646,1.52],[13,-6193.7,3883,1.52],[7,-6178.4,4158.2,1.52],[8,-6160.8,4092.8,3.09],[9,-6164.2,4413.9,1.51],[4,-6152.9,4544.1,-1.36],[7,-6181.3,5815.7,1.68],[9,-6242.8,-698.9,2.59],[7,-6262.6,6964.8,-2.39],[6,-6278.4,6104.7,-1.3],[12,66.2,9636.8,-0.86],[5,14.4,3838.5,1.49],[8,43.5,4223.2,1.5],[7,60.6,4455.1,1.5],[11,123.4,934.9,-2.35],[2,127.8,188.5,-2.42],[10,122.3,1507.4,0.79],[1,98.1,317.9,0.79],[11,79.3,4700.6,1.49],[0,118.7,4927.4,-1.65],[12,642.3,7100.6,-2.52],[3,669.9,7612.7,2.19],[9,669.1,8692.4,-2.51],[9,641.5,5953.4,0.62],[13,829.7,7256.7,0.62],[4,806.9,7420.4,2.19],[11,828.1,6106.9,0.62],[5,856,8828.4,-2.54],[8,1020.9,6245.5,0.62],[6,1061.6,7194,-3.01],[9,1205,6916.9,1.38],[0,1212.4,6382.6,0.62],[12,1269,6426,2.14],[1,1249,6717.5,1.58],[8,192.7,662.9,-0.78],[3,189.8,6694.9,0.62],[11,141.6,8316.1,-2.52],[4,189,8286.7,2.19],[13,190.8,941.3,-0.78],[2,188.1,1188.9,2.29],[8,154,1765.2,2.36],[5,189.3,1916.4,2.36],[0,188.9,366.9,2.36],[10,182.1,3488.6,-0.08],[13,193.7,5625.9,-2.52],[10,253.4,6844.7,0.62],[9,217.3,9458,2.57],[12,240.6,447.8,1.1],[13,254.2,5048.4,0.03],[3,317.5,1602.3,2.36],[11,300,1660.9,-2.35],[1,258.3,4798.3,1.5],[9,377.2,721,2.36],[6,385.5,8042.4,-0.95],[13,380.7,8509.1,0.62],[10,358.3,1011.9,2.36],[7,381.1,1725.3,2.34],[11,372.8,5776.9,0.62],[11,443.2,643.7,-2.34],[5,439.7,6978.2,0.62],[13,446.3,9440.9,-0.22],[10,509,7838.3,2.19],[7,493.8,894.9,1.61],[4,477.4,1150.9,1.61],[12,460.6,1407.8,1.63],[9,495.1,1521.5,-2.53],[7,510.6,5035.5,-0.08],[6,-21.6,6018.6,0.62],[9,-6337.8,8601.7,3.13],[2,-6350.9,9740.8,1.41],[12,-6648.4,281.4,-0.83],[9,-6767,4664.1,1.63],[7,-6783,5196.1,1.52],[0,-6890.7,642.5,-1.03],[10,-7037.7,115.9,2.95],[1,-7287.3,-1663,-1.81],[10,-7484.7,8575.5,-1.61],[2,-7692.8,5026,-0.06],[9,-8477.3,847.6,2.19],[3,-8832.4,7868.7,2.42],[7,-8858.7,1055.4,-0.72],[4,-9334.7,1148,-2.26],[8,-9330.5,5183,-1.63],[12,-9397.4,4294.9,1.52],[12,-1211.2,7930.7,2.83],[13,-1447.8,5687.2,-0.08],[10,-1651,8062.9,-1.89],[5,-1627.7,9657,-1.23],[9,-1883.1,5692.7,-2.81],[6,-2100.1,7869.4,-1.89],[13,-2520.6,7815.9,1.25],[0,-3007.1,-1407.7,-3.11],[10,-3108.2,6119.6,-2.52],[13,-311.1,7109.3,-2.96],[13,-3215.1,4272.4,-2.86],[3,-3647.9,9677.7,0.97],[11,-4067.3,9408.6,1.25],[1,-4166.6,3214.1,-0.76],[9,-444.1,5689.8,2.19],[2,-4671.9,4520.2,0.4],[13,-4782.4,5029.6,-0.11],[5,-5106.2,6503.1,2.56],[7,-5563,6512,0.42],[0,-5910.2,8749.9,3.13],[4,760,6574.1,-2.54],[11,886,3852.7,3.07],[1,1057.2,7767.7,2.19],[12,1083.8,9179.5,-3.14],[6,1340,-3373.6,1.09],[12,1373.5,7490.4,0.42],[2,1536.3,-3745.4,-0.63],[8,1596.2,-2898.3,1.08],[3,1645.2,7105.7,0.62],[12,1789.1,-3279.9,1.09],[4,1844.8,-2493.7,-0.87],[8,1852.6,-4026.9,0.98],[5,1853.8,7548.7,-0.04],[10,1963.8,-1617.1,0.96],[6,2047.9,-2905.8,-0.49],[13,2108.6,-3558.2,2.66],[0,2162.6,7266.3,2.21],[12,2263.5,-2456.9,2.67],[1,2365,-3229.3,2.65],[7,2431.5,-1536.1,0.15],[8,2562.6,-1954.9,-1.27],[9,2533.6,-2782.8,2.66],[2,2555.5,7414.5,-3.07],[10,2865.7,-1471.3,-1.63]]");
+	var silly_acts_default = /*#__PURE__*/ JSON.parse("[[7,83,135.6,-2.28],[3,-106.5,-114.7,-2.2],[8,-121.2,-135,-2.2],[1,-171.3,-203.6,-2.2],[13,-228.5,-282,-2.2],[2,-291.1,-371,-2.18],[10,-319.3,-411.1,-2.18],[3,-366.7,-481.6,-2.19],[11,-426.2,-565.7,-2.19],[4,-472,-630.1,-2.19],[12,-514.5,-689.5,-2.19],[5,-564,-758.6,-2.19],[13,-613.4,-827.7,-2.19],[6,-669.8,-906.6,-2.19],[7,-711.6,-966.1,-2.16],[0,-790.6,-1044.6,-2.41],[8,-836,-1085.6,-2.42],[1,-899,-1142.3,-2.4],[9,-965.5,-1197.9,-2.58],[2,-1035.5,-1243.1,-2.43],[10,-1119.5,-1294.5,-2.65],[3,-1183.9,-1330,-2.7],[11,-1259.5,-1366.8,-2.62],[4,-1336.3,-1411.3,-3.06],[12,-1422.3,-1396.5,2.98],[5,-1515.3,-1363.1,-0.15],[13,-1590.2,-1370.2,2.99],[6,-1674.2,-1357,2.98],[7,-1758.2,-1343.7,2.98],[2,-1786,-1273.6,1.41],[8,-1772.7,-1189.7,1.42],[9,-1860.9,-1119.2,2.99],[10,-2078.2,-1059.4,-0.16],[11,-2107.5,-1083.3,2.98],[12,-2274.7,-1059.3,2.98],[13,-2366.3,-1012.3,-0.17],[7,-2438.2,-999.9,-0.17],[8,-2629.8,-968.7,-0.16],[9,-2695.2,-991,2.98],[1,-2792.3,-946,-0.16],[10,-2861.4,-953.9,2.98],[2,-2945.4,-940.5,2.98],[11,-3035.2,-926,2.98],[3,-3148.8,-907.8,2.98],[12,-3197.1,-900.1,2.98],[4,-3280.9,-884,2.95],[13,-3357.1,-878.2,1.41],[5,-3351.8,-965.1,-1.73],[7,-3365.1,-1049.1,-1.73],[6,-3434.2,-1060.6,-0.16],[11,-3537.3,-1079.7,-2.47],[0,-3580.3,-1113.9,-2.47],[9,-3646.8,-1166.9,-2.47],[1,-3749.6,-1235.5,-3.01],[10,-3800.8,-1232.9,2.99],[2,-3883.3,-1222,2.98],[11,-3967.2,-1208.4,2.98],[3,-4051.1,-1194.9,2.98],[12,-4132.2,-1181.8,2.98],[4,-4216.1,-1168.3,2.98],[13,-4297.6,-1152.8,2.99],[5,-4377.8,-1115.7,-0.16],[11,-4464.7,-1125.6,2.98],[6,-4544.7,-1087.5,-0.16],[12,-4631.7,-1099.1,2.98],[0,-4722.2,-1083.7,2.86],[7,-4797.5,-1070.4,2.99],[1,-4879.8,-1056,2.95],[10,-4963.2,-1041.5,2.98],[2,-5076.7,-1023.5,2.99],[11,-5131,-1015,2.99],[3,-5211.3,-978.4,-0.15],[12,-5298.9,-988.5,2.98],[4,-5378.8,-951.1,-0.19],[13,-5466.7,-960.8,2.98],[5,-5546.8,-923.8,-0.16],[12,-15.8,7732.3,-1.23],[6,-48.2,1730.3,0.79],[10,-6.8,316.8,-0.78],[8,-13.1,3196.6,3.06],[9,-27,3645.9,-0.08],[9,-579.7,-665.8,-0.47],[11,-616.4,652.6,-0.78],[12,-633.9,8308.2,1.38],[12,-579.2,860.9,2.36],[7,-609.4,8436.1,1.38],[8,-589.9,8537.8,1.38],[10,-589.7,8953.5,2.8],[12,-629,1144.7,0.78],[13,-580.3,146.3,2.98],[10,-590.2,3259.8,-0.08],[12,-600.3,3671.8,3.07],[8,-6348.9,7660.8,0.57],[0,-6338.8,1391.1,3.09],[9,-6381.4,1598.2,3.08],[10,-6351.2,2045.3,-0.06],[11,-6389.8,3431.5,-1.63],[12,-6356.9,3498.9,-0.06],[13,-6399.7,3570.5,1.52],[7,-6394.2,3670.4,1.52],[8,-6336.4,3687.2,3.09],[12,-6381.8,3893.4,1.52],[10,-6375.7,4003,1.52],[11,-6368.8,4127.7,1.52],[12,-6357.3,4335.3,1.52],[13,-6346.1,4541.7,1.52],[7,-6339.4,4664.1,1.52],[8,-6363.2,5340,-0.24],[9,-6362.5,5753.8,3.04],[10,-6391.3,6135.1,-0.86],[11,-6452.3,7531.6,-2.34],[12,-6458.1,1397.6,3.09],[13,-6461,2051.6,-0.06],[7,-6459.8,2162.5,-1.63],[8,-6465.8,2366,1.51],[10,-6414.9,3248.7,1.59],[9,-6458.4,3486.8,3.09],[1,-6461.3,5783.7,-0.11],[11,-6459.3,6210.1,-0.82],[13,-6518.8,1126.3,-1.63],[7,-6529,1267.4,1.51],[8,-6523.5,1382.3,1.51],[11,-6513.5,1522.8,1.51],[10,-6506.2,1650.4,1.52],[8,-6499.2,1777.7,1.52],[2,-6492.6,1901.6,1.51],[12,-6471.6,2263.8,1.51],[9,-6561.7,7333.8,-2.22],[12,-6540.5,7442.8,1.18],[10,-6545.3,970.5,1.51],[13,-6574.5,1404.3,3.08],[7,-6569.3,1645.6,-0.06],[11,-6583,2041,3.08],[8,-6570.3,3493,3.09],[10,-6541,3694.8,3.09],[3,-6591.1,5777.7,3.09],[12,-6578.3,6337.4,-0.82],[11,-6650.8,3727.2,-0.06],[9,-6664.3,6429.1,-0.81],[9,-6680.7,1428.2,-0.06],[12,-6668.5,1615.6,3.07],[9,-6698.6,2065.6,-0.06],[12,-6690.3,3517.3,-0.06],[4,-6692.2,5801.3,-0.06],[13,-6747.4,6489.9,2.23],[5,-6738,7217.1,-2.65],[10,-6781.7,1434.1,-0.06],[7,-6804.8,6584.8,1.99],[8,-6845,6679.5,1.94],[6,-6834.8,7164.8,-2.65],[8,-6807.3,1622.7,3.09],[10,-6808,2071.5,-0.06],[7,-6792.6,3523,-0.06],[13,-6809.2,3708.8,3.09],[12,-6795.5,5807.1,-0.06],[11,-6899.8,1441.5,-0.04],[13,-6901.7,1664.5,-0.06],[0,-6895.3,3511,3.09],[10,-6961.9,7097.1,-2.63],[12,-6919.3,2077.9,-0.06],[8,-6921.8,5814,-0.06],[1,-689.9,725.5,-0.78],[9,-693.5,8105.1,1.25],[7,-652.9,959.5,-0.78],[9,-685.5,1059.1,-2.36],[12,-683,162.6,2.98],[13,-693,3249.5,3.07],[3,-7001.4,1446.6,-0.05],[9,-7010.9,1634.6,3.08],[8,-7024.9,2084,-0.06],[9,-6996.6,3516.6,3.09],[2,-7104.8,7037.1,0.52],[12,-7103,1434.3,3.08],[13,-7097,3539.8,-0.06],[11,-7060.4,5821.7,-0.06],[11,-7130.5,2090,-0.06],[11,-7230.9,6978.9,-0.06],[4,-7203.5,1457.8,-0.06],[8,-7199,3545.5,-0.06],[13,-7180.6,5810.3,3.09],[10,-7266,2097.8,-0.06],[13,-7343.6,6967.6,3.09],[9,-7307.9,1463.9,-0.05],[11,-7311.4,3555.2,-0.06],[12,-7317.5,3764.1,-0.06],[5,-7299.5,5816.9,3.09],[10,-7409.3,1469.6,-0.06],[8,-7406.9,1657.2,3.07],[9,-7415.1,2106.4,-0.06],[7,-7418.8,3765.1,-0.06],[10,-7398.9,5840.4,-0.06],[7,-7443.6,6990.8,-0.06],[13,-7458.3,3542.2,3.09],[12,-7546.3,6996.6,-0.06],[13,-7512,1458.1,3.09],[7,-7532.8,2113.1,-0.06],[9,-7535.4,3771.6,-0.06],[12,-7516.7,5846.9,-0.06],[11,-7613.9,1463.8,3.08],[0,-7564.2,1666,3.09],[10,-7596,3567.5,-0.06],[10,-711.3,-659.5,2.99],[11,-752.6,7924.3,1.26],[0,-723.1,8994.5,2.26],[7,-748.6,9134.5,1.57],[8,-762.7,982.9,-2.36],[8,-7648.8,7002.3,-0.06],[6,-7666.2,1671.9,3.08],[12,-7634.7,2099.6,3.08],[9,-7642,5853.9,-0.06],[7,-7715,1487.4,-0.06],[8,-7697.8,3573.2,-0.06],[11,-7726.8,3764.2,3.09],[2,-7743.1,5859.5,-0.06],[9,-7753.1,7008.1,-0.06],[9,-7768.5,1677.9,3.08],[13,-7792.2,2110.4,3.08],[12,-7800.6,3561.2,3.09],[10,-7871.4,6997.1,3.09],[3,-7818.2,1476.4,3.09],[12,-7870.5,1683.4,3.1],[4,-7829.7,3769.9,3.09],[11,-7850.8,5865.4,-0.06],[8,-7919,1497.8,-0.05],[11,-7927.6,2135.8,-0.06],[7,-7902.2,3566.2,3.09],[13,-7929.6,3793.5,-0.06],[5,-7970.8,7020.2,-0.06],[13,-7972.1,1689.1,3.08],[13,-7956.7,5871.3,-0.06],[10,-8043.7,1487.6,3.08],[8,-8028.7,2142.4,-0.06],[9,-8021.7,3573.5,3.09],[6,-8032.5,3799.2,-0.06],[11,-8086.7,7026.7,-0.06],[0,-8124.4,3579.2,3.09],[7,-8084.3,5860.4,3.09],[1,-8188.2,7032.4,-0.06],[11,-8161.7,1512.3,-0.06],[2,-8133,1699.3,3.08],[7,-8131.2,2147.6,-0.06],[10,-8134.4,3804.8,-0.06],[9,-8241.8,1705.1,3.08],[12,-8234.7,2153.5,-0.06],[8,-8224.7,3602.4,-0.06],[3,-8235.7,3810.4,-0.06],[10,-794.1,831.4,-0.78],[13,-829.2,7691.1,1.25],[8,-796.9,7788.4,1.25],[11,-777.3,1053.7,2.36],[13,-829.2,1143.7,-0.78],[3,-785.4,178.9,2.98],[12,-804.8,3258,3.07],[6,-8291.4,7038.1,-0.06],[7,-8263.9,1518.3,-0.06],[12,-8286.6,5889.6,-0.06],[12,-8365.2,1524.2,-0.06],[8,-8344.5,1710.7,3.09],[13,-8336.1,2159.3,-0.06],[5,-8326.9,3608.1,-0.06],[11,-8337.9,3816.1,-0.06],[7,-8398,7026.4,3.09],[10,-8438.8,2165.6,-0.06],[1,-8430.4,3613.8,-0.06],[9,-8439.8,3803.7,3.09],[9,-8387.8,5877.2,3.09],[9,-8500.7,7032.1,3.09],[13,-8490.2,1513.8,3.08],[10,-8451.2,1717.1,3.08],[13,-8499.7,5882.7,3.09],[11,-8554.6,1759.6,-0.07],[9,-8547.6,2171.5,-0.06],[7,-8532.5,3619.5,-0.06],[4,-8540.9,3827.4,-0.06],[13,-8620.5,7056.4,-0.06],[9,-8608.3,1538.3,-0.06],[13,-8634.2,3625.2,-0.06],[10,-8623.1,5908.3,-0.06],[7,-8656.6,1765.1,-0.05],[8,-8666.5,2178.3,-0.06],[8,-8643.5,3833.1,-0.06],[12,-8723.4,7062.1,-0.06],[8,-8740.5,1546,-0.06],[12,-8753.9,1734.2,3.08],[10,-8751.2,3614,3.09],[12,-8764.2,3839.8,-0.06],[11,-8743.8,5915,-0.06],[11,-8827.2,7050.2,3.09],[11,-8771.4,2166.7,3.08],[10,-8893.5,1537.3,3.08],[13,-8887.6,1744.3,3.1],[13,-8874.7,2172.7,3.08],[11,-8868.4,3638.2,-0.06],[10,-8865.4,3827.4,3.09],[7,-8846.4,5920.7,-0.06],[10,-883.3,-1057.4,2.98],[7,-884.8,7463.9,-1.89],[0,-861,7593.6,1.26],[12,-889.1,882.2,2.36],[4,-835.5,910.7,-2.35],[9,-895.3,196.3,2.98],[4,-8948.3,5926.4,-0.06],[9,-8992.6,1783.4,-0.06],[5,-8975.5,2196.1,-0.06],[7,-8970.7,3643.9,-0.06],[13,-8971.7,3833.3,3.09],[11,-9078.8,1565.9,-0.06],[10,-9077.6,2202,-0.06],[9,-9072.5,3649.5,-0.06],[6,-9070.9,3856.8,-0.06],[13,-9050,5932.2,-0.06],[7,-9096.1,1788.8,-0.05],[9,-9151.5,5938,-0.06],[8,-9197.2,1794.5,-0.05],[12,-9205.9,2209.3,-0.06],[0,-9201.5,3639.1,3.09],[10,-9179.9,3862.9,-0.06],[1,-9241.1,1575.4,-0.06],[8,-9252.7,5943.8,-0.06],[10,-9319.8,1766.5,3.1],[13,-9326.9,2216.3,-0.06],[8,-9302.4,3662.3,-0.06],[11,-9286.7,3868.9,-0.06],[12,-9361.6,1582.5,-0.06],[12,-9404.3,3668,-0.06],[7,-9387.8,3874.5,-0.06],[10,-9355.5,5949.6,-0.06],[2,-9463.7,1588.5,-0.06],[9,-9453.1,1795,0.11],[11,-9432.5,2222.4,-0.06],[11,-9457.4,5937.4,3.08],[3,-9534.7,2210.7,3.08],[13,-9506.1,3673.7,-0.06],[4,-9490.5,3862.2,3.09],[9,-962.8,7284.6,1.26],[8,-928.5,9325.6,-2.69],[10,-943.8,1248.7,-0.78],[8,-910.2,3284,-0.08],[13,-956.2,4594.4,1.5],[7,-946.5,4723.7,1.5],[8,-918.7,4857.4,-1.65],[5,-910.8,4962.1,-1.65],[13,-9595.1,1596.3,-0.06],[6,-9555.6,1783.7,0.11],[9,-9589,3885.7,-0.06],[0,-9560.1,5943.3,3.08],[7,-9663.1,1818.5,-0.06],[8,-9660.7,2235.6,-0.06],[10,-9642.6,3681.3,-0.06],[12,-9661.1,5967.1,-0.06],[11,-9698.2,1584.7,3.08],[8,-9723.9,3893.2,-0.06],[12,-9764.3,1824.3,-0.06],[10,-9761.9,2241.4,-0.06],[12,-9745.4,3687,-0.06],[13,-9782.9,5956,3.08],[8,-9834.3,1592.8,3.08],[7,-9848.9,3692.8,-0.06],[12,-9825.8,3898.9,-0.06],[4,-9866.2,1825.6,-0.06],[9,-9863.1,2229.6,3.08],[7,-9883.8,5979.5,-0.05],[11,-9971.9,1814.1,3.08],[13,-9964.7,2235.5,3.08],[13,-9951,3698.5,-0.06],[10,-9929.5,3904.6,-0.06],[9,-10032.9,3892.4,3.09],[9,-10080.2,1820.3,3.08],[8,-10052.6,3704.2,-0.06],[11,-10151.7,2246.2,3.08],[11,-10154.2,3709.8,-0.06],[1,-10136.2,3898.1,3.09],[13,-986.7,-1039.2,2.98],[2,-1020.4,668.8,-1.72],[9,-1005.7,766.6,-1.72],[12,-1004.8,7089.1,-1.9],[7,-989.5,871.9,-1.73],[5,-961.5,994.3,-0.78],[7,-1015.8,1320.4,-0.78],[10,-1006.7,3700.4,-1.65],[11,-1001.9,3991.4,1.49],[9,-981.3,4268.1,1.5],[9,-1004.9,4699.8,3.07],[7,-10282.8,2271.4,-0.06],[13,-1071.1,6920.8,-2],[9,-1049.2,1080.7,-0.78],[10,-1085.5,2888.8,1.5],[7,-1078.1,2987.7,1.5],[9,-1067.5,3129,1.5],[8,-1073.3,321.8,-1.73],[11,-1057.5,3263.1,1.5],[3,-1020.9,3516.5,-1.58],[13,-1054.4,563.5,1.41],[6,-1124.6,6804.1,-2.01],[11,-1146.5,867.2,1.41],[12,-1145.2,9238.8,0.46],[8,-1130.3,968.8,1.41],[0,-1138.7,1132.9,2.36],[13,-1122.6,1401.8,2.36],[13,-1111.4,3299.3,-0.08],[10,-1124.3,4730.4,-0.31],[10,-1174,690.3,1.41],[7,-1189.3,6724.9,1.13],[1,-1212.3,1244.7,-0.78],[11,-1218,1496.5,2.36],[12,-1201.7,400.3,-1.73],[8,-1200.1,6196.9,-3.07],[11,-123.4,123.9,2.36],[13,-82.7,7818.2,1.92],[2,-116.7,7912.2,1.92],[7,-103.5,1644.4,-2.35],[3,-92.1,376.2,2.36],[7,-1222.2,-1003.5,3.04],[11,-1267.1,115.5,1.41],[12,-1275.1,872.8,-1.72],[9,-1265.5,9194.8,0.33],[8,-1276.2,1579.8,-0.78],[7,-1247.8,252.4,2.98],[10,-1230.7,3308.3,-0.08],[12,-1241.1,3738.2,-0.08],[11,-1227.9,4720.9,3.07],[1,-1285.2,0.5,1.42],[13,-1283.4,-102.8,-1.73],[10,-1326.9,-259.9,1.41],[7,-1315.9,726.2,1.41],[4,-1313.7,1345.2,-0.78],[8,-1344.1,3298.8,3.07],[6,-1344.1,3728.4,3.07],[12,-1329.4,4728.6,3.07],[9,-1304.4,6207,0.08],[8,-1379.5,-589.8,1.42],[11,-1410.1,-781,1.41],[8,-1349.7,-1320.4,1.42],[9,-1350.1,-398.8,1.39],[13,-1364.6,9142.5,-2.81],[2,-1403.6,1396.1,2.36],[13,-1349.6,1652.8,-0.78],[9,-1375.1,361.9,1.41],[8,-1457.2,-1076.5,1.41],[12,-1447.2,-84.8,1.41],[7,-1463.4,-186.1,1.41],[2,-1429.8,-547.3,2.98],[9,-1425.5,50.3,1.41],[9,-1463.9,1495.4,-0.78],[10,-1422.2,1725.1,-0.78],[9,-1466.2,3308.1,3.07],[9,-1459.7,3737.2,3.07],[8,-1453.5,4756.1,-0.08],[13,-1486.7,-579.5,-2.42],[12,-1536,-640.5,1.42],[10,-1476.2,-1195.5,1.41],[1,-1494.7,-1312.1,1.41],[11,-1482.4,-304.6,1.41],[7,-1507.4,-460.4,1.41],[10,-1535.4,-530.7,2.98],[10,-1489.1,9100.1,-2.81],[7,-1507.6,1784.7,2.36],[10,-1534.1,312.8,-0.16],[9,-1555.4,-763.6,1.41],[13,-1568.2,-953.3,-1.73],[12,-1601.9,-1054.1,1.42],[12,-1538.9,1568.9,-0.78],[11,-1567.1,1869.3,-0.78],[7,-1575.6,3316.4,3.07],[13,-1562.5,3745,3.07],[13,-1556.2,4745.8,3.07],[7,-1623.4,-940.8,2.99],[11,-1620.7,-1173,1.41],[9,-1620.2,-1280.1,-1.73],[10,-1659.3,-1411.1,1.41],[8,-1628.7,9071.2,0.33],[8,-1611.2,1641.6,-0.78],[9,-1664.8,1941.2,2.36],[7,-1655.3,332.2,-0.16],[8,-1692.2,-758.5,-2.43],[9,-1667.3,-509.7,2.98],[13,-1691.2,1720.2,-0.78],[4,-1678.4,3324.2,3.06],[11,-1706.8,3685.6,3.07],[11,-1784.7,-838.9,-2.43],[10,-1733.5,-923.5,2.98],[11,-1741.3,9014.3,-2.81],[10,-1763.5,1792.8,-0.78],[12,-1736.1,2037.5,-0.78],[10,-1777.5,3349.8,-0.08],[12,-1761.8,6267.7,3.04],[12,-1834.6,-906.7,2.98],[7,-1835.1,8982.3,-2.81],[8,-1834.1,2109.6,2.36],[11,-1801.1,355.7,-0.16],[12,-1815.4,3693.8,3.07],[10,-171,8059.6,1.92],[10,-153,3225.3,-0.08],[9,-184.5,468.2,2.36],[7,-1864.5,1893.2,-0.79],[13,-1905.9,2182.4,2.36],[8,-1884.7,3358,-0.08],[13,-1881.5,6288.9,0.12],[11,-1937,1965.6,-0.79],[7,-1981.3,2283.1,-0.78],[8,-1924.2,3702.1,3.07],[9,-1958.1,4793.6,-0.08],[7,-1995,-989.6,0.72],[3,-2017.7,1986.9,-0.16],[9,-2010.8,2041.7,-0.78],[13,-1986.3,3347.6,3.07],[7,-2032.9,3728,-0.08],[8,-1986.1,6276.2,0.12],[12,-2102.2,2130.3,-0.78],[5,-2092.7,2363.9,2.35],[11,-2110.5,3375.2,-0.08],[12,-2095.5,4805.3,-0.08],[8,-2153.5,-1133.1,0.72],[12,-2113.7,-438.8,2.98],[10,-2149.9,1910.8,-1.7],[8,-2134.4,2010.8,-1.73],[12,-2158,2477.1,-0.88],[11,-2171.5,4783,-1.64],[8,-2179.6,4919.8,1.49],[9,-2169.1,5052.3,1.5],[13,-2159.1,5183.5,1.5],[10,-2169.8,5300.3,-1.1],[9,-2238.4,-1205.6,0.71],[12,-2232.6,1393.8,-1.73],[9,-2214.4,1508,-1.73],[13,-2191.1,1650.1,-1.74],[7,-2191.3,2015,-0.16],[6,-2174.8,2202.7,-0.78],[11,-2242.4,2581.2,2.02],[12,-2238.7,3384.9,-0.08],[10,-2231.4,3993.9,-1.65],[13,-2222.6,4109,-1.65],[9,-2214,4223.5,-1.65],[8,-2224.8,4337.6,1.49],[10,-2198.1,4433.3,-1.65],[0,-2207.8,4542.5,1.49],[13,-2198,4672.1,1.5],[1,-2216.6,4814.5,-0.08],[7,-2237.4,5378,2.05],[11,-2218.3,6234.6,0.47],[10,-2246.8,-417.2,2.99],[8,-2305.2,1048.2,1.41],[11,-2253.6,1259.3,-1.72],[2,-2276.1,2262.3,2.36],[9,-2280.7,2674.4,1.94],[8,-2297.9,3122.8,-1.65],[7,-2307.2,3250.2,1.49],[10,-2298.2,3354.8,1.49],[9,-2290.5,3455.1,1.49],[3,-2280.8,3581.9,1.49],[13,-2270.9,3712,1.49],[11,-2262.3,3824.8,1.49],[12,-2306.9,5513.2,2.05],[9,-2353.8,-823.7,2.97],[12,-2363.9,682.7,1.41],[13,-2341.9,820.1,1.41],[13,-2353.6,2383.5,-0.78],[12,-2319.6,2801.1,1.98],[13,-2324.6,3006.2,1.52],[13,-2341.9,3392.8,-0.08],[10,-2363.4,4851,-1.65],[7,-2332.4,4804.4,3.06],[12,-2353.3,4980.6,-1.65],[11,-2361.3,5107.1,1.49],[8,-2352,5228.8,1.49],[9,-2341.9,5362,1.49],[11,-2335.5,5465.7,1.5],[13,-2360.6,5617.8,2.05],[7,-2312.4,6186.4,0.47],[8,-2425.2,301.7,1.41],[7,-2405.8,422.4,1.41],[8,-2425.3,4031.2,-1.65],[7,-2433.1,4160,1.49],[11,-2424.6,4272,1.5],[12,-2415,4398.1,1.5],[4,-2404.1,4542.3,1.5],[9,-2394.3,4672.2,1.5],[10,-2381.6,572.6,1.41],[8,-2434.1,5761,2.04],[5,-2460.8,-804.7,2.94],[11,-2485.2,-75.4,1.41],[6,-2453.3,123.5,1.41],[8,-2450.3,2434,2.36],[11,-2489.8,3185,-1.65],[8,-2497.3,3317.3,1.49],[12,-2458,3383.6,3.07],[7,-2488.7,3434.6,1.49],[11,-2480.2,3541.8,1.49],[10,-2472.3,3645.1,1.49],[12,-2463.2,3769.9,1.49],[9,-2452.8,3902,1.49],[9,-2455,461.5,-0.16],[13,-2467.3,4832.8,-0.07],[0,-2495.3,5880.1,2.04],[10,-2463.6,6108.9,0.47],[7,-207,8164.6,1.92],[8,-230.2,1547.1,0.79],[5,-196.1,196.1,2.36],[7,-255.7,3233.4,-0.08],[2,-244,553.7,-0.78],[12,-2501.8,-178.9,1.41],[7,-2518.2,-281.6,1.41],[8,-2534.9,-385.5,1.41],[13,-2551.5,-489,1.41],[10,-2526.8,2475.5,2.98],[7,-2502.2,2530.8,-0.78],[11,-2554.3,2605.9,1.49],[13,-2543.1,2715.5,1.5],[8,-2518.2,2813.9,-1.64],[10,-2527.1,2929.8,1.49],[9,-2499.5,3059.8,-1.65],[9,-2557.9,6002.2,2.05],[11,-2568,-592.3,1.41],[12,-2599.1,-787,1.41],[11,-2598.2,-892.2,-1.73],[7,-2609.9,1127.4,-0.17],[12,-2605.8,2586.6,2.36],[9,-2624,3396.2,3.07],[12,-2607.7,6099.3,2.04],[6,-2637.7,-1027.1,1.41],[13,-2682.6,6409.7,1.62],[9,-2670.9,2090,-0.16],[9,-2677.2,2659.5,2.36],[8,-2654,6189.5,2.04],[11,-2677.5,6307.3,1.62],[7,-2710.9,-765.1,2.98],[9,-2699.8,-324.7,-0.16],[10,-2751,1127.7,-0.07],[13,-2729.7,3422.3,-0.08],[7,-2731.2,3763.8,3.07],[11,-2695.3,485.1,2.98],[0,-2813,-748.8,2.98],[8,-2791.8,2516.3,2.98],[7,-2767.5,2749,2.36],[10,-2835.6,-302.9,-0.16],[9,-2852.5,1142.9,2.98],[11,-2832.8,2098.2,2.98],[11,-2826,2851.5,-0.78],[10,-2831.9,3430.1,-0.08],[5,-2914.3,-732.5,2.98],[11,-2939.6,-304.1,2.98],[8,-2905.8,6875.9,2.24],[9,-2945.9,2924.3,2.36],[1,-2933.1,3437.8,-0.08],[12,-2883.8,3793.1,-0.08],[3,-2969.2,6956.4,2.24],[10,-2950.7,2135.7,-0.16],[12,-2961.1,2543.4,2.98],[11,-2986,3800.9,-0.08],[4,-3007.2,533.1,2.98],[8,-3056.7,-709.8,2.98],[12,-3040,-288,2.98],[13,-3041.2,7087.4,-0.9],[12,-3037.3,1152.8,2.99],[13,-3059.5,2577,-0.16],[2,-3018.8,2996.6,2.36],[8,-3036,3445.6,-0.08],[11,-3127.1,1206.4,-0.14],[9,-3081.4,2156,-0.16],[9,-3106.6,3810.1,-0.08],[10,-3098.7,4879.6,-0.08],[13,-3106,548.8,2.98],[9,-299.2,99.7,2.98],[1,-293.8,8407.1,1.92],[10,-311.4,1465.3,0.79],[8,-278.1,277,2.36],[9,-3157.3,-693.6,2.98],[7,-3183.3,-265,2.98],[10,-3152.4,7233.8,-0.9],[9,-3159.6,2593.1,-0.16],[12,-3147.8,3125,2.36],[3,-3137.1,3435.3,3.07],[10,-3260.8,-677.1,2.98],[8,-3237.7,7341.9,-0.9],[7,-3227.6,1181.9,2.99],[11,-3262.2,2591.7,2.98],[7,-3235.4,2661.7,1.41],[8,-3218.6,2766.4,1.41],[7,-3255.9,3232.5,2.36],[9,-3241.7,3443.3,3.07],[12,-3214,4888.4,-0.08],[6,-3210.2,565.3,2.98],[13,-3287.1,-248.7,2.98],[4,-3313.4,7432.9,-0.87],[12,-3291.8,2193.9,-1.73],[8,-3292.8,2302.2,1.41],[10,-3269.7,2444.9,1.41],[11,-3330,3306.9,2.36],[10,-3287.1,3823.8,-0.08],[13,-3316.2,4896.2,-0.08],[11,-3361.2,-661,2.98],[12,-3378.8,7511,-0.87],[10,-3335.3,1245.2,-0.15],[9,-3382.8,1626.4,-1.73],[10,-3366.6,1727.3,-1.73],[11,-3366.1,1843.8,1.41],[13,-3348.7,1952.2,1.41],[13,-3357.2,3452.1,3.07],[10,-3417.6,-227.5,2.98],[4,-3456.3,1279.5,1.42],[13,-3436.1,1407.8,1.41],[1,-3416.8,1528.5,1.41],[12,-3420.2,2616.3,2.98],[1,-3474.1,-642.9,2.98],[9,-3518.8,-211.2,2.98],[7,-3479.6,7602.7,2.11],[10,-3522.5,869.3,1.41],[9,-3500.1,1009.1,1.41],[8,-3479.6,1137.5,1.41],[2,-3512.1,1272.3,-0.16],[8,-3460.8,3435.5,2.24],[8,-3469,3820,3.07],[7,-3516.6,4911.4,-0.08],[12,-3497.2,5571.7,-1.65],[13,-3483.3,5839.5,-1.65],[2,-3575.5,-627.7,2.98],[9,-3551.4,688.3,1.41],[13,-3552.3,7723.8,2.11],[9,-3532.4,2228.5,-0.16],[8,-3542.6,2636.3,2.98],[10,-3568.9,3546.2,2.35],[12,-3581.8,498.1,1.41],[11,-3579.1,4498.5,-1.65],[8,-3587.2,4630.3,1.49],[9,-3560,4983.3,1.49],[11,-3550.6,5105.6,1.49],[8,-3538.9,5249.4,1.49],[11,-3581.6,642.2,-0.16],[7,-3633.5,-175,-0.16],[3,-3613.9,1280.2,-0.25],[10,-3632.9,178.4,1.41],[4,-3643,2228.4,2.98],[7,-3612.2,307.7,1.41],[5,-3643.7,2652.9,2.98],[11,-3615.4,3637.8,-0.69],[13,-3648.8,3811.8,1.5],[12,-3637.5,3967.2,1.5],[10,-3623.4,4902.3,3.06],[12,-3675.7,-610.6,2.98],[11,-3702.7,-256.7,1.41],[10,-3669.8,7919.4,2.11],[8,-3707.9,7960.4,-0.14],[10,-3715.1,2995.5,1.49],[8,-3706.7,3102.7,1.49],[9,-3692.5,3290.2,1.5],[13,-3683,3416.5,1.5],[7,-3656.8,3702.1,1.5],[7,-3753.9,-575.4,1.37],[9,-3748.6,-678.2,-1.75],[3,-3767.2,-778,-1.75],[12,-3758.8,-154.9,-0.16],[13,-3719.9,-364.3,1.41],[13,-3733,648.5,2.98],[9,-3747.7,8049.4,2.1],[12,-3721.9,1262.3,2.98],[9,-3763.1,2852.2,1.02],[10,-3712.4,3698.2,-0.55],[12,-3740.2,4912.3,3.06],[12,-384.8,667.5,2.36],[7,-336.4,375.3,-0.78],[9,-381.2,3243.5,-0.08],[4,-3807.1,-589.9,2.98],[13,-3816.5,-869.4,1.41],[7,-3838.5,-1003.8,1.41],[11,-3830,7976,-0.02],[12,-3810.9,8155.2,2.12],[11,-3811.7,1315.2,-0.15],[7,-3816.7,2252.9,2.98],[7,-3788.1,2929.5,1.42],[12,-3783.1,3040.9,1.5],[8,-3822,3711.5,2.91],[9,-3779,3843.3,3.06],[8,-3857.8,-1125.6,1.41],[7,-3897.3,692.7,-0.16],[8,-3873.8,8256.6,2.11],[6,-3874.2,2430.1,1.41],[11,-3883.8,3850.7,3.06],[8,-3908.5,-573.3,2.98],[13,-3947.4,7989.9,-0.12],[5,-3912.3,1333.7,-0.32],[8,-3962.4,1685.8,-1.73],[12,-3960.9,1893.3,1.41],[11,-3933,2293.1,-0.16],[13,-3956.8,4928.7,3.07],[8,-4012.7,693.7,2.98],[10,-3977,8428.6,2.11],[7,-4014.6,1331.7,2.98],[10,-4010.2,1392.4,-1.72],[9,-4008.9,1592,1.41],[13,-4026.1,2731.8,-0.16],[13,-4062,-548.7,2.98],[8,-4052.2,8607.3,-1.03],[13,-4041.5,1201.5,-1.73],[10,-4045.2,2291.6,2.98],[10,-4072.8,3789.9,2.58],[0,-4141.3,-112.1,2.98],[10,-4113.9,710,2.98],[11,-4131.6,8689.9,2.12],[12,-4153.2,1391,-0.16],[0,-4146.1,2309.6,2.98],[12,-4128,2748.2,-0.16],[1,-4200.2,-508.7,-0.16],[12,-4219,744.8,-0.16],[7,-4214.6,8027.8,-0.14],[9,-4204,8809.4,2.11],[11,-4222,243,1.41],[7,-4199.6,4349.7,0.57],[10,-4191.4,4469.9,-1.09],[13,-4247.6,-95.8,2.98],[11,-4279,1373.9,2.99],[9,-4268.4,2347.1,-0.16],[2,-4232.1,2746.4,2.98],[9,-4242.8,4584.7,-1.06],[11,-4352.2,-587.2,1.41],[7,-4345.8,-60.8,-0.16],[12,-4326.6,-407,1.41],[9,-4316.3,8042.3,-0.14],[6,-4353.6,9012.6,2.28],[11,-4350.2,2766.2,2.98],[13,-4336.6,3863.3,-0.66],[8,-4317,4286.3,0.99],[11,-4289,4693,-1.38],[12,-4341.9,4798.2,1.77],[8,-4340.5,4965.5,-1.38],[7,-4368.4,-687.9,1.41],[9,-4367.6,-796.2,-1.73],[10,-4401.4,-892.6,1.41],[8,-4418.7,-1000.2,1.41],[12,-4381.1,2365.1,-0.16],[11,-4394,4174.7,0.66],[10,-401,117.5,2.98],[13,-386.3,8579.8,-0.95],[13,-424.8,1321.2,-2.35],[13,-432.5,430.8,2.36],[7,-4438.9,762.5,2.99],[3,-4417.7,8057.1,-0.14],[8,-4428,9100.2,2.27],[7,-4447.5,2799.6,-0.16],[9,-4474.5,3934.8,2.46],[4,-4540.1,778.4,2.99],[12,-4529.6,8065.3,0],[10,-4512.3,9199.5,2.27],[13,-4484.8,2363.9,2.98],[5,-4527.1,4031.6,1.67],[10,-4568.4,-42.9,2.98],[0,-4579.3,9275.3,2.56],[8,-4586,2380,2.98],[10,-4593.5,2805.3,2.98],[12,-4671.9,-26.3,2.98],[2,-4670.2,-451.1,2.98],[13,-4638.1,811.9,-0.16],[6,-4632.1,8065.5,0],[12,-4665.3,9332.5,2.55],[8,-4622.5,1427.8,2.98],[11,-4687.9,2396.4,2.98],[9,-4719.9,2825.6,2.98],[9,-4753,830.2,-0.16],[1,-4734.5,9408.7,-0.59],[10,-4762.4,1477.9,0.06],[3,-4788.8,2412.5,2.98],[13,-4862.2,8065.7,0],[13,-4845.2,9453.6,2.54],[11,-4822.9,2842.1,2.98],[7,-4878.6,850.4,-0.16],[12,-4902.7,1456.5,2.99],[13,-4889,2428.5,2.98],[10,-4985.6,8049,3.13],[8,-4936.3,9498.9,2.74],[10,-4989.8,2444.6,2.98],[4,-4939.8,2860.9,2.98],[10,-4999.4,851.8,2.98],[7,-5056.7,9550.4,2.74],[13,-5031.5,1476.6,2.99],[12,-5040.1,2877,2.98],[8,-460.6,768.3,-0.78],[8,-491.2,3681.2,-0.08],[9,-5085.5,8047.7,-0.58],[8,-5100.5,868.4,2.98],[9,-5090.5,2460.8,2.98],[5,-5150.9,9590.8,2.74],[7,-5119.9,1529.3,-0.15],[6,-5141.9,2893.4,2.98],[11,-5188.5,8044,0.26],[0,-5200.9,884.2,2.98],[10,-5246,9631.6,2.74],[8,-5216.1,2480.9,2.98],[11,-5240.3,2927.1,-0.16],[12,-5280.3,7994.6,-2.88],[7,-5301.4,900.5,2.98],[9,-5255.8,1513.5,3],[12,-5328.2,9693.6,-0.41],[11,-5357.6,1529.4,2.98],[12,-5317.3,2497.1,2.98],[13,-5440.2,7977,0.26],[12,-5399.9,934,-0.16],[1,-5503,932.7,2.98],[8,-5465.6,1545.2,3.07],[7,-5552.7,7922.2,-2.88],[7,-5566.7,1551.3,3.09],[2,-5605.3,949.1,2.98],[10,-5694.8,7884.4,-2.88],[12,-5684,1558.6,3.1],[7,-5646.5,3433.8,2.17],[3,-552.9,8635,-1.76],[11,-550.7,8742.5,1.38],[4,-526.9,8877.5,1.38],[10,-556.1,1218.1,0.8],[10,-520.5,557.6,-0.78],[13,-5716,984.8,-0.16],[9,-5745.5,2014,0.43],[9,-5747.3,3465.2,-0.06],[9,-5815.8,7852.2,-2.88],[10,-5776.2,1376.7,-0.06],[5,-5787.4,1564.4,3.09],[9,-5879.7,1365.1,3.08],[11,-5847.4,2016.3,-0.06],[10,-5858.6,3453.7,3.09],[12,-5933.7,7846.2,0.25],[13,-5890.1,1570.1,3.08],[13,-5949.2,2022.2,-0.06],[11,-5981.5,1370.9,3.08],[6,-5993.2,1576.6,3.09],[13,-5958.5,3476.8,-0.06],[13,-6055.6,7799.7,0.43],[12,-6051.1,2028.1,-0.06],[7,-6071.3,3483.1,-0.06],[11,-6018.4,3669.6,3.09],[1,-6083.3,1376.8,3.08],[10,-6128.4,3693.7,-0.06],[7,-6185.3,7709.3,-2.7],[10,-6185.2,1382.7,3.08],[9,-6158.1,2034.2,-0.06],[9,-6173.3,3471.1,3.09],[13,-6190.9,5755.9,-0.11],[7,-6247.5,1590.7,3.09],[9,-6237.9,3699.8,-0.06],[12,-6260.7,5100.1,-2.2],[11,-6269.6,5200.2,1.95],[10,-6323.2,4969.7,1.54],[0,66.4,7500.9,-1.23],[12,39.2,1787.9,-2.35],[13,64.1,246.7,-0.78],[8,110.7,7230.2,1.84],[11,64,7397.8,1.85],[13,121.7,1901.2,0.79],[12,115.1,3186.7,3.07],[7,653.6,3147,3.07],[7,695.3,4594.1,0.07],[8,804.6,4568.3,3.07],[9,143.3,7112.7,1.84],[11,188.7,3612.2,3.07],[2,200.3,7030.6,-1.3],[10,204.1,1986.3,0.79],[7,231.2,3196.1,-0.07],[7,291.5,6702.2,-1.3],[8,316.7,2155.9,1.5],[8,338.2,6533,-1.3],[9,326.4,2289.7,1.5],[13,362.3,2416.8,-1.65],[12,338,2538.7,1.5],[10,352.5,2729.2,1.5],[11,371.9,2939.3,1.5],[9,379.3,3042.7,1.5],[10,369.8,3185.7,-0.07],[8,382.4,3615,-0.08],[12,369,4595.3,3.07],[13,380.7,6257.9,1.84],[3,394.2,2823.4,-1.65],[8,417.9,3149.4,-1.65],[4,427.3,3261.7,-1.65],[12,437.6,3391.3,-1.65],[9,447.2,3517.8,-1.65],[7,428.9,3791.7,1.49],[10,413.8,6139.6,1.84],[13,500.9,3175.8,-0.07],[13,456.4,3692.7,-1.59],[10,474.2,3953.9,-1.65],[11,513.9,4401,-1.64],[9,491.2,4531.4,1.49],[13,469,4605.8,-0.07],[10,505.2,4715.1,1.49],[7,501.2,5841.1,1.85],[12,482.9,6016,-1.3],[5,574.7,4580.3,3.07],[11,549.5,4856.7,-1.65],[8,554.2,4972.4,-1.6],[9,534.1,5118.2,1.49],[10,561.8,5489.7,1.74],[8,579.2,5669.6,-1.3],[6,-60.2,28.4,-2.11],[12,-16.5,6525.1,-2.52],[5,-60.5,747.9,-2.35],[9,-59.5,8194.4,0.62],[1,0.9,853.7,-0.78],[7,-52.2,911.9,-2.35],[2,-1.8,9591.5,2.96],[9,-9.3,1140.4,-0.78],[4,-59.9,132.6,-2.35],[13,-53.9,1330,0.79],[11,-9.5,1380.4,2.36],[9,2.2,1941.6,-0.78],[11,-61.1,2113,0.79],[7,-6.3,2107.2,2.36],[13,-10.6,3507.5,1.5],[10,-0.4,5049.5,3.07],[6,-2.8,558.1,2.36],[12,-4.4,5506,0.62],[9,-610.5,-48.6,2.98],[8,-632.4,-775.6,0.96],[6,-617.6,-104.6,1.4],[7,-577.1,-344,-0.16],[7,-599.6,51.5,2.87],[8,-606,6653,2.55],[9,-634.9,720.6,-2.35],[7,-625.2,7935,-1.89],[5,-591.6,7978.9,-2.85],[13,-582,928.9,0.81],[9,-576,9134.8,-0.91],[8,-614.4,1197.7,-0.78],[7,-574.1,1425.9,-0.78],[9,-630.2,1537.8,0.79],[4,-578.9,1675.1,2.36],[13,-616,1916.8,-2.35],[0,-601.8,1970.2,2.36],[10,-641.2,2556.6,2.36],[2,-632.5,2684.5,-2.35],[9,-593.6,360.3,2.98],[2,-576.5,3545.8,-0.08],[8,-634.8,446.9,1.41],[0,-576.9,483.6,-0.16],[8,-634.2,5121.7,-0.08],[7,-593.7,572.6,3.01],[7,-580.4,6144.9,0.62],[3,-6397.7,-894.9,-2.94],[8,-6379.5,-508.4,-1.13],[5,-6352.4,6402.2,1.59],[10,-6381.4,6654.4,-1.63],[11,-6359.5,6908.5,1.02],[10,-6340.4,8185.4,3.13],[4,-6399.4,9202,3.11],[12,-6397.3,9320,-0.19],[9,-6345.9,1192.6,-0.16],[11,-6345.4,2443.4,3.09],[7,-6368.9,3296.5,-0.05],[8,-6339.3,6197.1,2.61],[13,-6457.1,-775.2,1.08],[8,-6406.8,6710.7,3.09],[1,-6425.5,4125.5,-0.06],[12,-6501,-429.1,2.48],[7,-6516.7,6418.6,-0.78],[13,-6515.3,6176.2,0.34],[2,-6573.5,8187.4,3.13],[11,-6576.3,1214.2,-0.06],[3,-6576.1,2474.3,-0.06],[10,-6640.7,-621,-1.83],[4,-6632.6,-896.8,-1.87],[7,-6623.4,-956.9,-2.2],[11,-6644,-260.9,-0.63],[12,-6639.7,6723.5,3.09],[5,-6631.5,9191.8,-2.9],[13,-6624.9,9385.9,2.63],[6,-6616,3278.4,3.09],[8,-6704.3,-1135.3,-1.71],[0,-6705.2,6555.1,2.33],[8,-6658.4,4138.3,-0.06],[1,-6781.4,9117.4,-2.37],[10,-6770.5,3387.5,-1.63],[2,-6774.5,3640.3,1.52],[7,-6759.4,3914.3,1.52],[5,-6806.9,-423.1,0.3],[11,-6837.6,6774.4,-1.54],[3,-6804.8,8207.3,-0.01],[7,-6802.2,9279,-1.58],[10,-6800,9513.9,-1.59],[12,-6819.9,1209.9,3.08],[13,-6850.8,2260.1,1.51],[7,-6807.5,2487.1,-0.06],[4,-6847,3291.1,3.08],[10,-6828.8,6223.6,-0.06],[6,-6909,-1265.7,-2.67],[9,-6894.6,6768.6,-0.03],[1,-6870.8,7038.3,1.61],[7,-6866.9,7271,-1.53],[0,-6877.3,7504.3,-1.53],[13,-6887.3,7735.9,-1.53],[4,-6898.1,7997.8,-1.53],[8,-6908.6,8249.4,-1.53],[6,-6908.5,8784.2,-1.82],[11,-6879.1,9032.3,1.34],[2,-6863.2,9201,-0.02],[7,-6906.7,1280,1.51],[5,-6901.4,1727.2,-1.63],[11,-6877.3,1791.7,1.51],[0,-6886.8,1982.9,-1.63],[9,-6907.1,2239.9,1.51],[1,-6891.4,2501.3,1.62],[9,-6903.5,4034.5,-2.91],[5,-6919.8,8510.8,-1.53],[12,-6967.9,8633.6,-2.2],[2,-6938.2,1085.5,-1.57],[13,-6924.6,1342,-1.63],[1,-6975.4,1727.2,1.52],[7,-6960.8,1983.6,1.51],[4,-6942.2,2302.5,1.51],[8,-695.3,-36.9,-1.72],[1,-693.9,-576.4,1.41],[10,-700.3,7639.2,-1.79],[8,-688.5,2231.7,-2.35],[10,-700.4,4349.7,-1.65],[3,-659.4,6192.2,2.81],[12,-7039.6,-1251.3,0.85],[6,-7001.1,1279.9,1.51],[13,-7097.4,-1262.5,-0.59],[3,-7064.5,-352,-2.83],[11,-7054.9,8245.2,-0.24],[0,-7083.9,9123.7,0.47],[8,-7050.7,1241.8,-0.06],[2,-7041.2,2482.5,3.08],[12,-7096.7,3305.6,3.08],[3,-7060.1,4031.1,1.72],[12,-7072.3,6237.1,-0.06],[10,-7124.8,-1177.5,-0.7],[10,-7164.7,6494.7,-1.62],[12,-7126.2,6774.8,-0.03],[8,-7148.1,6847.8,-1.62],[4,-7167.1,7102.4,1.52],[9,-7140.3,7359.6,1.51],[8,-7147.3,7590.8,1.61],[10,-7157.4,7825.4,1.61],[7,-7146.4,8063.9,-1.53],[9,-7156.4,8313.4,-1.55],[5,-7131.7,2529.6,-3.04],[11,-7234.4,-921.2,2],[9,-7228.7,-1002.5,-3.04],[9,-7219.6,5492.9,-1.63],[7,-7206.6,5726.3,-1.63],[9,-7226,6008.5,1.53],[6,-7211.6,6267.5,1.52],[13,-7291.7,-403,0.44],[3,-7285,9009.9,0.23],[8,-7272.6,2513.9,-0.06],[7,-7267.4,3509.2,1.52],[13,-7290,4188.8,-1.63],[0,-7297.2,4670,1.52],[13,-7282.5,4926.5,1.52],[12,-7268.9,5176.3,1.52],[8,-7362.6,-701.5,2.14],[3,-7356.6,6737.3,-3.05],[7,-7299.3,1256,-0.06],[6,-7358.7,2583.3,-0.06],[9,-7349.2,3310.5,-1.62],[10,-7344.9,3390.8,-1.63],[10,-7329,3646.9,-1.64],[8,-7339.1,3934.2,1.48],[11,-7310.1,4437.9,1.52],[7,-7303.9,4589.3,-0.06],[8,-7303.7,6250,-0.05],[2,-7403,3322.1,3.08],[11,-7472,-190,-1.2],[4,-7446.9,-446.4,-1.31],[7,-7484.6,2812.6,-1.98],[1,-7427.7,3071.2,-1.78],[12,-7457.5,3487.2,1.51],[13,-7550.7,9003.1,0.02],[12,-7530.4,1269.2,-0.06],[0,-7509.1,2527.5,-0.06],[9,-7536.2,4602.2,-0.06],[4,-7536.2,6262.8,-0.06],[11,-7582.9,6787.1,-0.06],[2,-715.1,-831.3,-1.73],[13,-757.8,-309.6,1.41],[13,-742.9,702.3,1.41],[11,-764.3,7399.5,-1.9],[10,-732.3,8213.8,2.82],[10,-770,1595.5,2.36],[5,-728.2,1853.7,-0.78],[9,-769,2136.8,2.36],[13,-743.4,4024,1.49],[11,-753.4,4538.3,3.07],[12,-762.1,4669.3,-1.65],[10,-743.2,4900.2,-1.65],[11,-760.8,4977.6,3.07],[13,-768.5,6009.6,0.62],[5,-7654.5,63.9,1.54],[13,-7672.8,296.3,-1.39],[3,-7650.6,2618.9,-2.92],[11,-7662.1,3337.6,3.09],[2,-7742.8,2523,3.08],[12,-7731.9,552,-1.31],[6,-7805.9,8995.3,0.04],[9,-7770.9,1283,-0.06],[8,-7775.5,4597.4,3.09],[10,-7777.9,6258.2,3.09],[13,-7819.7,6760.9,3.08],[7,-7809.1,775.4,-1.05],[0,-7932.6,7572,-1.8],[12,-7932.9,2595.3,-2.49],[3,-7895.5,3350.6,3.08],[11,-7971.5,860.9,3.08],[9,-7982.4,2172.4,-1.63],[13,-7986.8,2430.4,1.51],[10,-7986.6,2555.1,-0.06],[12,-8053,6774.2,3.09],[4,-8060.4,7365.8,-2.26],[7,-8014.9,7789.1,1.89],[1,-8035.8,8063.5,-1.57],[8,-8035.1,8318.5,-1.57],[5,-8056.2,894.7,-1.63],[12,-8034.5,8552,-1.57],[0,-8041.2,8784.7,-1.53],[7,-8039.5,8953.4,-3.1],[1,-8049.6,9015.9,-1.53],[8,-8058.1,9248.3,-1.53],[2,-8047.9,9535.1,-1.74],[13,-8059.4,1149.8,1.51],[4,-8003,1297.7,-0.06],[12,-8044.5,1406,1.51],[5,-8030.5,1657.7,1.51],[10,-8015.4,1911.7,1.51],[13,-8006.5,4628.3,-0.06],[8,-8057.6,5945.4,-1.63],[6,-8061.1,6207.3,1.52],[9,-8035.4,6272.5,3.09],[6,-8124.5,9680.1,-2.61],[7,-8121.3,4797.9,-1.63],[11,-8125,5055.8,1.52],[10,-8112.2,5287.8,1.52],[0,-8093.1,5631.7,1.51],[11,-8133,3393.3,-0.06],[2,-8185.3,3645.4,-1.63],[12,-8189,3904,1.52],[1,-8175.1,4158.4,1.52],[10,-8160.9,4407.2,1.51],[4,-8220.3,2550.5,3.08],[13,-8216.1,3415.1,1.52],[9,-8244.2,4641.5,-0.06],[11,-800.3,-577.7,1.41],[11,-801.4,-990.7,0.74],[10,-825.4,63.2,-1.73],[10,-826.6,6822.3,2.48],[13,-784.7,9272.8,-0.5],[6,-822.1,1345.3,0.78],[11,-826.9,1404.7,-0.78],[2,-827,1730.1,0.79],[11,-808.1,2533.6,0.79],[7,-805.2,319.5,1.41],[7,-792.2,2732.4,-0.78],[5,-822.9,397.2,2.98],[12,-808.2,500.8,2.98],[13,-792.8,5031.2,-1.5],[9,-822.2,5132.8,-0.14],[3,-8280.7,6826,-0.06],[8,-8280,7291.7,0.37],[0,-8315.4,9458.7,-1.94],[11,-8265,6303.3,-0.06],[6,-8364.4,3376.8,3.09],[12,-8445.2,9228.6,-2.46],[2,-8508.3,7304.7,-0.94],[7,-8453.9,2581.9,-0.06],[3,-8476.8,4654.4,-0.06],[12,-8500.5,6316.5,-0.06],[10,-8566.7,6842.5,-0.06],[9,-8636.2,9022.6,-2.11],[9,-8624.5,3421.1,-0.06],[12,-8685.9,2595.3,-0.06],[5,-8765.8,7320.1,-2.48],[8,-8718.3,4667.8,-0.06],[1,-8731.6,6329.4,-0.06],[11,-8826.9,6463.2,-1.63],[7,-8813.1,6700.8,-1.63],[9,-8771.6,6750.8,-1.63],[8,-8799.9,6937.3,-1.63],[7,-8818.8,7167.6,1.52],[6,-8829.3,8848.7,-2.63],[13,-8864.9,6719.6,2.6],[0,-8863.6,6775.6,-1.63],[10,-8895.5,6821.1,3.09],[3,-8893.3,3405.1,3.11],[9,-8891,5309.4,-1.63],[1,-8876.7,5567.5,-1.63],[12,-8862.6,5822.1,-1.63],[8,-8848.4,6077.9,-1.63],[12,-840.1,-829.4,1.41],[12,-884,-313.2,2.98],[8,-897.2,671.9,1.41],[10,-876.1,2043.1,-2.35],[8,-881.3,2824.1,-2.46],[9,-841.1,3547.7,3.07],[13,-862.5,5372.4,-1.4],[12,-877.2,6299.7,-0.34],[11,-8924.1,2609,-0.06],[12,-8952.3,3473.4,-1.63],[8,-8957.1,3710.8,1.52],[5,-8955.2,4158.1,-1.63],[7,-8940.6,4414,-1.63],[4,-8927.1,4651.2,-1.6],[13,-8911.9,4925.7,-1.63],[6,-8988.8,7384.6,-0.17],[13,-8997,3389.4,-1.62],[2,-9020.4,3618.2,1.5],[9,-8999.9,3903.4,1.52],[10,-9000.6,4665.5,3.09],[12,-9075.3,6887.8,-0.8],[0,-9085.2,8751.2,-2.78],[10,-9086.5,3335.1,3],[8,-9048.3,3447.7,-1.63],[12,-9051.7,3711.1,1.52],[2,-9150.2,6821.3,-2.91],[11,-9122.6,3448.3,-0.06],[9,-9211.2,7104.1,1.35],[7,-9212.4,8869.4,-1.9],[3,-9182.7,9102.2,-1.62],[13,-9171.2,9334.4,-1.62],[4,-9172.7,9599.5,-1.51],[8,-9157,2622.4,-0.06],[1,-9244.7,7046.5,2.4],[13,-9276.5,8618.1,-2.28],[6,-9232.4,4696.4,-0.06],[10,-9337,8642.8,-2.02],[0,-9343.8,1855.3,1.51],[7,-9329.1,2109.7,1.51],[9,-9312.2,2401.8,1.51],[7,-9342.3,3404.3,3.09],[5,-9403,6716.1,-2.62],[13,-9395.3,7228.6,2.25],[2,-9385.8,8309.7,-1.86],[10,-9396.7,2618.1,3.08],[12,-9400.3,3020.2,-2.04],[9,-9354.2,3249.4,-1.33],[5,-9390.6,3433.6,3.09],[7,-9538.8,7470.6,1.89],[3,-9509.1,8112.6,-2.19],[7,-9518.7,2749.5,-2.25],[11,-9473.2,4709.8,-0.06],[10,-947.5,9427.8,-2.8],[4,-954.1,9537.1,-1.17],[8,-943.6,1768.3,2.36],[13,-952.3,203.5,-1.74],[12,-931.2,2025.8,2.36],[6,-960.7,2327.8,2.36],[12,-959.6,2850.4,3.07],[0,-955.3,3250.3,-1.65],[7,-949.8,3554.3,1.49],[6,-934.1,442.5,1.41],[7,-897.6,5104.7,2.87],[1,-945.9,5184.1,0.74],[11,-911,5631.7,-1.28],[2,-957.3,5874.9,0.62],[8,-9586.9,7697.4,-1.27],[3,-9653.8,6643.2,-3.13],[10,-9658,7759.5,-2.45],[10,-9637.3,1749.9,-3.03],[13,-9626.8,2649.4,-0.06],[6,-9642.7,3448,3.08],[8,-9724.6,6606.3,-1.62],[4,-9704.5,4722.7,-0.06],[13,-9770.8,6575.8,3.09],[5,-9786.3,5503.5,-1.63],[9,-9790.7,5743.5,1.51],[1,-9775.5,6016,1.52],[9,-9761.2,6271.8,1.52],[0,-9853.4,7627.6,-2.26],[13,-9846.5,4413.3,-1.63],[3,-9850.3,4671.2,1.52],[7,-9836.9,4916.6,1.52],[6,-9822.2,5182.9,1.51],[11,-9918.1,6583.1,1.47],[12,-9885.4,6641.1,-3.14],[13,-9868.8,1724.2,-3.03],[4,-9867.2,2663.3,-0.06],[9,-9914.5,3519.6,1.51],[3,-9874.6,3460.9,3.08],[11,-9900.1,3775.8,1.52],[5,-9885.9,4030.5,1.52],[7,-9955.9,6812.1,-1.41],[1,-9964.2,7043.6,-1.58],[9,-9939.5,7275.7,-1.69],[8,-9943.4,4736,-0.06],[8,-9974.5,5886.5,-1.68],[11,-9942.4,6078.8,-1.63],[10,-9964,6142,1.46],[0,-10050.5,5343.8,1.47],[10,-10044.7,5576,-1.67],[10,-10109.7,1742.2,-0.08],[12,-10100,2676.6,-0.06],[12,-10106.7,4635.1,-1.68],[9,-10094.3,4926,1.47],[12,-10159.6,3506.2,-0.05],[7,-10168.2,4030,-1.67],[2,-10158.9,4286.2,1.48],[7,-1009.3,-23,1.41],[5,-1023.3,-1189.2,0.57],[11,-1022.9,6848.2,1.06],[13,-1016.4,959.2,2.98],[12,-987.3,1147.6,-2.35],[3,-1019,1536.9,0.79],[12,-1013.6,1591.8,-0.78],[3,-1020,2292.4,-2.35],[11,-997.1,2944,1.49],[6,-1023.2,4558.8,3.07],[12,-1020.8,5080.4,-1.98],[10,-1014.4,5854.2,-1.04],[10,-10236.5,3519.9,1.52],[0,-10194.5,3582.6,1.51],[13,-10232.6,3753.2,-1.67],[1,-10297.9,2878.7,-1.69],[7,-10259,3133.1,-1.7],[2,-10350.8,2172.6,-1.74],[8,-10336.5,2431,-1.51],[5,-10421.8,1831.5,-0.33],[12,-10429.4,2082.4,0.78],[8,-1077.4,7020.1,-0.37],[7,-1069.8,1853,-2.35],[1,-1085.8,3568,3.06],[10,-1051.2,433.6,2.98],[12,-1102.6,-1237.6,2.99],[11,-1116.1,-275.8,2.98],[4,-1139.8,6462.4,-1.67],[13,-1111.2,8384.3,-0.32],[11,-1110.8,1934.7,2.36],[13,-1086.1,2210.1,-0.78],[9,-1141.2,2537.6,-0.78],[13,-1148.6,2834,-2.39],[0,-1144.6,4095.2,-1.64],[8,-1126.7,4347.1,-1.64],[2,-1129.9,4607.4,1.5],[13,-1112.6,4846.5,1.5],[10,-1129.9,5195.7,-0.39],[10,-1118.1,6385.7,-0.36],[5,-1194.9,6457.9,1.17],[12,-1208.1,6651.3,-2.13],[6,-1200,880,2.98],[7,-1198.1,9339.2,-2.8],[5,-1209.5,1345.9,0.79],[9,-1187.1,1763.7,-0.78],[1,-1205.6,2108.9,-2.35],[7,-1210.3,2493,-2.35],[1,-1197.4,2863.3,-0.78],[8,-1214.7,2920.5,-0.06],[5,-1202.9,3391.4,-1.64],[8,-1209.5,3646,1.5],[7,-1167.6,6057.8,1.99],[11,-1198.7,6307.4,1.68],[12,-100.9,3510.2,-0.07],[13,-1231,-1301.4,-0.16],[3,-1245.8,995.5,2.98],[12,-1246.6,1700.8,0.79],[0,-1262.5,2111.3,-0.79],[12,-1271.9,2365.1,2.36],[12,-1252.7,3000.5,1.52],[11,-1227.9,567.6,2.98],[0,-1328.3,-1177.5,-0.16],[13,-1335.9,6480.8,1.91],[8,-1322,6593.6,0.85],[10,-1318.2,7093.5,2.78],[11,-1310,2668.1,-2.35],[10,-1326.3,2721.7,-0.78],[9,-1336.7,2882.4,0.79],[8,-1293,472.1,2.98],[4,-1340.6,4863.6,-1.65],[9,-1339.6,5115.4,1.5],[9,-1385.3,6645.3,2.63],[7,-1357.2,8437.8,-0.32],[10,-1399.8,1337.9,2.98],[8,-1399.2,1914.6,-2.35],[10,-1404.1,2301.2,-2.35],[7,-1403,4042.4,-1.69],[3,-1403.4,4286.3,1.51],[7,-1381.6,4542.6,1.44],[8,-1421.6,-228.2,2.98],[11,-1425.2,9278,0.34],[7,-1410.9,1510.6,-2.36],[13,-1406.3,1982.2,-0.78],[2,-1473.5,2295.8,2.36],[8,-1439.5,2531.9,2.36],[2,-1464,3391.1,-1.65],[10,-1462.7,3648.2,1.49],[7,-1455.3,5220.4,3.12],[13,-1465.7,605.5,2.98],[7,-1510.4,-1258,-0.16],[11,-1533,7180.4,2.7],[5,-1474.8,1031.8,2.98],[11,-1534.3,1465.6,2.98],[13,-1529.1,2446.1,-2.35],[12,-1528.2,2690.3,0.79],[7,-1492.1,2883.1,-0.78],[11,-1501.2,3136.2,1.5],[10,-1590.8,6780.9,2.58],[9,-1582.2,8495.3,2.78],[6,-1578.5,8564.4,1.28],[9,-1588.6,1724.4,-2.35],[7,-1592.6,2136.9,0.79],[9,-1589.5,2708.9,-0.78],[12,-1573,516.7,2.98],[13,-1655.1,-1126,-0.16],[9,-1627.2,948.7,2.98],[12,-1638.2,9184.2,-2.8],[13,-1635.5,1394,-0.16],[11,-1613.7,2190,-0.78],[4,-1665.5,2486.7,2.36],[8,-1695.2,642.5,2.98],[1,-1724.3,8779.6,-0.36],[7,-1710,1069,2.98],[7,-1692.8,1617.8,-2.35],[9,-1729.6,2275.7,0.79],[10,-1729.3,2488.1,0.79],[11,-1687.6,5226.3,3.12],[12,-1742,-1240.3,2.99],[7,-1793.4,6908.7,2.58],[13,-1791.7,8587.2,2.97],[10,-1794.3,1456.9,1.41],[11,-1748,1606.6,2.98],[13,-1786.8,1916.7,-2.36],[12,-1789.3,2363.4,-0.78],[8,-1850.7,7330.2,2.77],[9,-1810.1,1509.9,2.98],[7,-1828.6,2654.1,2.28],[9,-1832.4,558.2,2.98],[10,-152.6,735.1,-0.78],[12,-192.1,1020.3,2.36],[9,-174.6,1544.6,2.36],[2,-162.3,2105.4,-0.78],[12,-155.7,2286.4,-0.79],[11,-172.7,3172.7,0.8],[7,-184.3,5356.4,-2.53],[6,-1908.8,7114.4,-0.35],[9,-1868.5,9122.1,0.34],[3,-1922.7,9132.4,1.91],[10,-1916.3,995.2,2.98],[6,-1918.3,1421.3,2.98],[12,-1920.2,1599.9,1.41],[8,-1863,1837.3,-1.73],[10,-1918.6,2085.4,0.79],[11,-1908,2278.3,-2.35],[13,-1969.7,-1185.8,-0.15],[0,-1925.5,679.5,2.98],[13,-1979.3,9281.6,0.33],[13,-1950.5,1107.1,2.98],[8,-1981.3,1215.4,1.41],[1,-1953.1,2529.7,-0.83],[10,-1956.7,470.1,2.96],[10,-1964.8,4918.5,-1.65],[7,-1970.8,5163.2,1.5],[8,-1920.6,5232.7,3.12],[11,-2047.6,803,1.41],[4,-2025.4,8571.5,0.25],[7,-2041,1652.2,-1.73],[12,-2004.4,1880.6,-1.72],[9,-2043.1,3885.9,-1.65],[12,-2047.1,4158.2,1.5],[7,-2029.5,4390.4,1.5],[3,-2008.8,4670,1.5],[10,-2105.5,7382,-2.93],[10,-2109.3,1343.3,1.42],[8,-2076.4,1570.7,-0.16],[3,-2073.5,2727.4,-1.16],[10,-2107.2,2881.1,-1.49],[9,-2095.7,3197.4,-1.65],[7,-2075.8,3455.1,-1.65],[10,-2096.9,3554.1,-0.08],[13,-2097.6,490.8,1.41],[9,-2172.7,19.8,1.41],[13,-2175.9,7015.7,3.14],[9,-2153.5,949,-1.72],[10,-2173,9250.8,-0.83],[1,-2148.9,1457.9,2.98],[12,-2135.2,255,1.41],[13,-2140.7,2091,3.04],[8,-2148.1,2598.6,-1.8],[8,-2210.3,-214.7,1.41],[8,-2211.5,704.4,1.41],[6,-2236.7,9474.9,-0.94],[7,-2197.9,1040.4,2.98],[12,-2180.6,1143.9,2.98],[9,-2224.2,2302.9,-1.81],[11,-2204.7,528.3,-0.14],[7,-2227.2,621.6,2.98],[2,-2268,-575.6,1.41],[7,-2268.4,-1156.5,2.98],[3,-2259.2,732.2,2.98],[10,-2250.6,8514.1,0.26],[4,-2297.3,1855.2,-1.73],[11,-2293.7,2104.7,1.41],[12,-2282.7,5242.7,3.11],[13,-2343.6,-52,-0.07],[3,-2327.7,-948.2,1.41],[7,-2339,7376.5,3],[5,-2336,9655,-2.8],[11,-2340.4,1584.4,-1.73],[0,-2367.1,2255.5,-0.15],[10,-2368,2625.3,0.78],[4,-2349.9,2677.8,1.5],[8,-2337,3555.3,3.07],[1,-2413.2,7023.3,2.95],[10,-2416.6,1118.4,-1.75],[13,-2411.6,1358.8,1.41],[7,-2390.9,1514.8,-0.16],[5,-2394.5,1603.2,2.98],[10,-2375.8,2152.5,-0.16],[1,-2416.5,2230.9,1.41],[11,-2471,661.3,2.98],[6,-2480.9,8559.1,2.5],[10,-2486,1661.2,-1.73],[3,-2462.9,1918.2,1.41],[7,-2466.1,2849.3,-0.08],[12,-250.1,-231.4,0.97],[9,-224.9,6428.3,2.2],[13,-241.2,752.3,0.79],[8,-218.1,8109.7,0.29],[6,-223.4,9662.5,2.1],[8,-228.8,1154.1,0.79],[10,-250.7,1889.5,-2.35],[9,-255.9,5068.3,3.07],[2,-252.1,6378.1,0.62],[10,-2507.4,-1117.8,2.98],[8,-2529.9,642.2,1.41],[11,-2554.6,9577.7,-2.78],[0,-2546.6,1282.6,-1.73],[12,-2561.7,2238,1.41],[7,-2536,5080,-1.65],[13,-2544.4,564,2.98],[13,-2556.6,5262.5,2.93],[10,-2546.1,5317.1,1.5],[7,-2494.5,5563,-1.58],[10,-2591.9,-21.2,-0.16],[7,-2612.8,124.6,1.41],[11,-2622.4,7135.9,3.02],[12,-2627,895.3,1.41],[8,-2611.4,1218.5,0.31],[2,-2622.5,1533.2,2.98],[12,-2623.1,1639.9,2.98],[8,-2607.8,1817,-1.73],[13,-2620.4,4351.9,1.5],[8,-2601.9,4596.6,1.5],[11,-2564.5,5824.9,-1.28],[4,-2672.8,-249.1,1.41],[10,-2683.3,-564.4,-1.73],[1,-2666,652.1,1.41],[9,-2663.5,7417.9,-0.07],[9,-2647.2,794.6,2.98],[7,-2679.1,8693.4,3.05],[6,-2670.1,1428.7,-1.73],[7,-2675,2177.3,2.98],[13,-2656.4,2301.7,-0.16],[13,-2662.6,6022.1,-1.65],[7,-2677.2,6250,-1.36],[13,-2733.4,-1061.9,-0.16],[0,-2745.6,8675.1,-2.28],[13,-2755.2,1021.5,1.41],[2,-2729.8,254.9,1.41],[12,-2701.8,2867.4,-0.08],[10,-2738.9,2826.8,1.5],[7,-2709.9,3183.3,1.49],[8,-2707.9,3582.9,3.07],[12,-2713.2,5353.6,-1.65],[9,-2729,5624.4,1.5],[9,-2761.2,-619.1,-0.16],[4,-2791.7,-1002.5,1.41],[13,-2789.4,-118.5,1.41],[5,-2816,641.5,1.41],[9,-2775,6460.5,-0.92],[7,-2806.7,714.9,2.98],[8,-2789.6,9438.3,0.58],[7,-2776.4,4539.6,-1.65],[9,-2776.9,4990.3,1.5],[3,-2811.8,5126.7,-0.08],[11,-2787.1,5285.7,3.07],[13,-2866.5,-600,1.41],[7,-2828,-359.7,1.41],[8,-2822.6,16,-0.16],[7,-2876.2,7154.1,0.18],[11,-2876.1,829.6,2.98],[13,-2880.4,1576,2.98],[4,-2848.2,1694.2,-0.16],[12,-2857.3,383.7,1.41],[6,-2855.9,3480.9,-1.65],[10,-2860.6,3902.1,1.49],[10,-2876.8,635.4,-0.16],[9,-2930.4,-72.1,1.41],[0,-2935.7,6627.3,-0.74],[12,-2916.7,7416.4,3.09],[2,-2910.5,7612.5,2.11],[8,-2939.8,8513.8,0.54],[8,-2924.8,2767.9,-0.16],[13,-2927.4,3025.6,1.49],[8,-2936.5,5193.7,-1.65],[8,-2984.1,-407,1.41],[9,-2990.1,9298.1,-2.63],[13,-2973,3621.3,-0.08],[7,-3069.6,-605.5,2.98],[10,-3062.5,54.7,-0.16],[3,-3070.1,757.1,2.98],[10,-3063.1,7869.1,2.1],[4,-3070,5146.7,-0.08],[8,-3111.9,673.1,-0.16],[5,-3128,6781.5,-0.61],[9,-3117.5,7122.4,2.79],[9,-3118.3,870.3,2.98],[12,-3130.3,8378.4,-2.6],[11,-283.3,6488.9,-0.37],[12,-310.4,1405.5,2.36],[13,-311.6,2222.9,-2.35],[11,-321.8,513.3,0.79],[6,-311.8,5121,1.21],[11,-3196.7,7079.4,1.22],[0,-3198,7440.6,0.01],[9,-3180.4,8099.8,-1.03],[1,-3183,9642.7,-1.16],[11,-3161.3,2361.3,2.98],[10,-3155.7,2786.6,2.98],[12,-3253.2,7058,3.07],[2,-3205.9,9207.9,-2.89],[7,-3245.7,9531,-2.98],[8,-3248.7,1652.4,-0.16],[12,-3232.8,1756,-0.16],[13,-3205.7,2887.6,3.08],[7,-3206.3,3621.4,3.06],[12,-3317.4,-565.9,2.98],[11,-3320.7,97.8,-0.16],[7,-3321,7230.2,-0.35],[12,-3319.5,815.2,-0.16],[13,-3312.6,8317.9,-1.03],[11,-3319.6,9397.2,-2.15],[5,-3301.8,5146.1,3.07],[8,-3350.7,6896,2.6],[6,-3380.4,6977.7,1],[13,-3337.2,7058,-2.13],[11,-3339.4,8251.9,-2.6],[13,-3371.3,909.6,2.98],[12,-3385.2,9196.6,2.09],[7,-3390.5,2397.9,2.98],[10,-3457.5,6982.1,2.43],[9,-3424.8,7347.9,0.54],[3,-3448.4,8509.2,2.11],[8,-3434.8,9148.6,-2.88],[13,-3451.4,9202.9,0.67],[1,-3520.4,6942.6,2.7],[7,-3479.4,1689.5,-0.16],[6,-3464.8,1775,2.98],[11,-3499.8,2911.5,3.06],[12,-3504.4,3644.2,3.07],[8,-3539.8,-494.6,-0.16],[2,-3553.9,115.6,2.98],[9,-3582.7,6855.3,-2.91],[2,-3572.9,6961.7,-1.34],[11,-3557.4,7042,-0.55],[8,-3519.5,738.4,-0.16],[10,-3549.5,7325.4,2.26],[4,-3547.5,8148.8,0.54],[7,-3577.5,856.5,-0.16],[0,-3586.8,8740.2,2.11],[9,-3559.8,3709.9,1.49],[11,-3614.9,950.2,2.98],[10,-3616.9,2456.2,-0.15],[3,-3620.9,5188.2,-0.08],[12,-3688,7057.6,-0.52],[11,-3671,7553.8,-0.98],[7,-3688.7,8948,-1.06],[10,-3712.1,9057.5,0.51],[13,-3709.1,1726.4,-0.16],[0,-3695.1,1811.2,2.98],[9,-3690.7,5948.7,-1.91],[10,-3751.1,757.3,2.98],[8,-3718.7,7218.8,-0.44],[7,-3755.6,7994.4,1.05],[12,-3753.7,3661.2,3.08],[12,-3748,6186,1.99],[0,-383.5,-423,0.96],[11,-318.4,898,-0.78],[3,-378.6,977.6,-2.35],[7,-361.7,1189.3,2.36],[1,-355.4,1724.9,2.36],[9,-332.9,2275.2,-0.78],[5,-376.9,2941.6,-2.35],[12,-364.8,323.5,2.98],[11,-332.6,3509.2,3.07],[10,-3826.8,-448.7,-0.16],[3,-3809.5,6801.4,-2.9],[12,-3777.8,7795.6,-1.16],[12,-3820.4,877.2,2.98],[8,-3813.9,175.3,-0.16],[5,-3906.1,8058.3,2.03],[12,-3898,8916.2,-2.63],[7,-3902.2,996.4,2.98],[11,-3875.3,5737.7,-2.35],[13,-3945.4,7293.7,-0.66],[7,-3936.6,5207.6,-0.01],[8,-3940.7,6317.9,-2.89],[4,-4023.1,6590.9,-1.72],[7,-4029.9,6726.6,-2.8],[11,-3981,812.4,-0.16],[11,-3981.1,8278.9,-1.11],[13,-3984.6,3680.4,3.07],[9,-4057.1,-411.8,-0.16],[9,-4046.4,931.5,-0.16],[12,-4076.2,216.4,-0.16],[10,-4092.8,5385,-2.14],[6,-4080.1,5615.4,1.03],[10,-4098.2,7078.8,3.14],[7,-4134.1,7457.1,2.06],[13,-4112,8471.9,-0.78],[8,-4132.6,1033.3,2.98],[7,-4102.3,1771.8,2.98],[13,-4210,849,-0.16],[7,-4187.5,8701.9,-2.15],[9,-4221.4,445.3,-0.16],[1,-4282.7,6465.1,-1.14],[10,-4259.7,7677.6,2.16],[11,-4279,948.8,2.98],[13,-4270,1815.2,-0.16],[7,-4242.7,3717.8,-0.07],[2,-4284.3,6232.6,-1.63],[12,-4306.2,8621.5,2.36],[3,-4331.6,5403.4,2.76],[8,-4393.6,-359.2,-0.16],[9,-4353.9,7080.7,3.14],[8,-4373,7880.6,-0.99],[9,-4362.5,1070.1,2.98],[4,-4371.1,5119.4,-1.22],[9,-4409.3,5402.7,-0.86],[6,-443,8545,-1.75],[12,-391.6,8773.9,-1.39],[11,-415.2,1723.6,-2.37],[10,-419.5,354.6,-1.73],[4,-429.9,532.7,-2.35],[10,-4451.7,887.6,-0.16],[12,-4460.7,4139.9,0.26],[11,-4431.9,5352.3,-1.19],[5,-4459.1,6076.5,-2.37],[13,-4537.1,-371.8,0.7],[8,-4540.3,6777.8,-1.58],[11,-4539.9,8136.1,-0.97],[2,-4503.3,8816.3,2.39],[12,-4524.8,990,2.98],[11,-4502.3,1851.4,-0.15],[13,-4537.8,2818.3,-1.73],[8,-4542.7,2921.3,-0.16],[10,-4486.4,469.5,2.98],[11,-4578.5,6506.9,-1.9],[0,-4543.4,8341.4,-2.56],[9,-4609,2484.7,1.41],[3,-4599.8,3325,-1.73],[9,-4615,-358.4,1.41],[7,-4667.4,-327.8,-0.16],[11,-4671,1009.4,1.42],[7,-4654.1,1136.9,-0.29],[7,-4660.9,2047.4,-1.73],[10,-4659.2,2197.3,-0.16],[12,-4617.2,2616.3,-0.16],[6,-4674.1,3551.9,2],[10,-4671.4,3769.6,1.09],[0,-4652.4,3850.6,-1.13],[7,-4653.5,3999.8,1.61],[1,-4651.6,5429.6,-0.24],[8,-4670.4,5867.4,-2.7],[3,-4636.3,6257.8,1.04],[12,-4718.4,702.4,1.41],[8,-4686.1,8361.7,-0.99],[11,-4696.8,8944,2.62],[8,-4687.6,925.3,-0.16],[10,-4690,1062,-0.96],[5,-4723.6,1343.4,1.4],[9,-4727.6,1584.2,-1.73],[0,-4719,1820.8,1.41],[12,-4731.1,1887.7,-0.16],[11,-4726.9,508.1,2.98],[8,-4801,248.7,1.16],[5,-4767.2,2536.1,-0.16],[7,-4759,448.5,1.41],[12,-4850.6,6898.3,-1.58],[13,-4867.1,7230.4,1.57],[4,-4846.3,8195.7,-2.67],[9,-4854.7,8564.2,2.35],[0,-4849.8,2631.6,2.98],[8,-4840.4,4057.2,-0.17],[6,-4836.8,6140.8,0.66],[11,-4927.1,-223.6,-3.13],[1,-4876.2,7083.6,3.14],[11,-4869.9,7460.4,-0.01],[13,-4916.4,962,-0.16],[7,-4888.2,9088.9,-0.52],[6,-4923.4,2221.4,2.98],[11,-4916.2,3769,-0.07],[2,-4917.1,5507,-0.23],[13,-4923.6,5792.9,-2.28],[3,-4963.7,65.5,0.35],[13,-4975.5,8764.7,2.17],[4,-4988.3,5961.8,-2.61],[8,-5050.6,1938.7,-0.16],[1,-4999.5,2552.1,2.98],[13,-5020.8,555.3,2.98],[5,-5052.2,5597.8,-2.14],[11,-498.2,8300.3,-1.93],[0,-5082.4,-253,1.03],[7,-5104.6,7461.8,-0.01],[2,-5064.3,8116.1,0.47],[10,-5107,8955.4,2.17],[3,-5091.8,9202.8,2.37],[7,-5080.1,2668.4,2.98],[13,-5086.4,4111.3,-0.41],[9,-5101.4,5646,-2.22],[12,-5104.9,5773.1,-0.57],[9,-5158.4,7085.2,3.13],[4,-5175.5,7486.8,1.67],[8,-5175.5,7742.6,1.56],[5,-5173.4,7990.1,1.56],[11,-5146.9,1000,-0.16],[2,-5149.6,2276.1,-0.15],[12,-5184.2,3501.2,1.41],[10,-5159.4,5556.5,2.57],[8,-5194.7,-446.9,-1.78],[7,-5243,8052.9,1.57],[8,-5244.8,8165.2,3.14],[11,-5227.7,9579.7,-2.35],[13,-5219.5,2624.6,-0.5],[10,-5240.6,2698.4,-1],[8,-5237.7,3069.9,-1.73],[9,-5233.7,3226.1,2.98],[10,-5199.2,3432.8,2.99],[6,-5199.5,5518.8,3.14],[7,-5311.9,-351.9,2.7],[12,-5304.8,9147.1,2.31],[9,-5248.4,9381,-0.58],[3,-5296.6,2625.1,-0.16],[9,-5313.9,2698.7,1.41],[9,-5295.1,4241,-1.02],[9,-5284.6,615.8,-0.16],[9,-5374,-593.3,0.48],[11,-5367.6,2225.7,-1.71],[5,-5364.7,2677.5,2.68],[7,-5372.1,2936.1,-1.63],[11,-5331.1,5741.4,-0.79],[10,-5413.2,7096.5,2.99],[0,-5434.8,9341.1,-0.74],[13,-5441.9,9402.8,0.79],[9,-5392.4,1020.4,2.98],[13,-5435.6,1808.6,-1.73],[1,-5437.5,1980.7,2.99],[7,-5385.3,2295.5,2.99],[4,-5384.2,4459.5,-1.17],[9,-5491.2,7999.5,-1.57],[10,-5490.2,8281,-1.57],[7,-5504.7,8639,1.56],[6,-5502.2,8970.6,1.56],[8,-5500.3,9204.7,1.56],[1,-5476.9,9445.7,2.88],[13,-5463.6,3262.8,2.98],[11,-5446.9,3490.5,-0.35],[12,-5503.2,4845.3,2.09],[0,-5461.2,5436.5,-2.85],[8,-5462.6,5944.8,-0.95],[2,-5570.6,-252.5,2.1],[11,-5552.4,658.8,-0.16],[11,-5547.6,8166.2,3.14],[10,-5518.5,1591.2,1.42],[0,-5567.9,3068.9,2.78],[7,-5523.8,4469.2,1.82],[6,-5582.8,-695.4,0.41],[12,-5629.5,-191.7,-2.6],[4,-5592.8,9510.5,-0.87],[8,-5619.4,1075.2,-0.16],[1,-5674.7,-636.4,-1.03],[8,-5694.1,-918.9,2.98],[3,-5642.2,7150.9,2.88],[11,-5696.4,7292,1.57],[2,-5695.1,7589.9,1.57],[10,-5664,2034.1,-0.16],[12,-5687.9,2303,-1.63],[8,-5681.3,2359,-0.15],[3,-5661.3,3253.2,-2.72],[8,-5666.2,3569.8,-0.34],[5,-5694.2,4643.2,3.05],[9,-5679.7,6063.6,2.7],[11,-562.2,243.1,1.41],[7,-5715.8,9500.2,-0.02],[6,-5760.1,9672.2,2.27],[7,-5753.2,1147.2,-1.63],[4,-5756.6,1469.9,1.51],[8,-5742.6,1725.8,1.52],[7,-5729.5,1961.9,1.51],[7,-5757.6,366.5,-2.62],[1,-5740.6,4847,0.34],[9,-5728.1,5242.7,-2.17],[5,-5792,-99.7,-1],[11,-5800.7,-428,-1.02],[9,-5794,649.3,1.73],[8,-5782,8185,0],[10,-5767.6,901.1,-1.63],[12,-5765.4,3189.1,-0.77],[7,-5774.9,5372,-0.78],[13,-5849.6,-322.5,-2.59],[10,-5858.2,-469.6,0.69],[8,-5871,7192.5,2.68],[12,-5848.3,1112.2,-0.16],[13,-5880.6,5051.3,-2.02],[0,-5951.3,-826.7,-3.03],[10,-5941.5,9437.8,0.57],[2,-5910,2395.5,-0.16],[11,-5916.5,3240.1,3.09],[12,-5902.5,3635,2.8],[10,-5940.9,5534.7,-0.78],[12,-5900.8,6139.8,-0.16],[7,-5977.1,-636.8,0.54],[3,-5974,178.4,1.21],[8,-6001.6,4850,-2.39],[11,-6052,8182.9,3.13],[8,-6079.1,1130.7,2.98],[13,-6133.3,7159.7,-1.87],[9,-6140.1,9286.1,-2.44],[11,-6119.2,5686.6,2.36],[11,-6166.3,9342.4,0.56],[8,-6201.6,3413.6,-1.63],[12,-6206.8,3646,1.52],[13,-6193.7,3883,1.52],[7,-6178.4,4158.2,1.52],[8,-6160.8,4092.8,3.09],[9,-6164.2,4413.9,1.51],[4,-6152.9,4544.1,-1.36],[7,-6181.3,5815.7,1.68],[9,-6242.8,-698.9,2.59],[7,-6262.6,6964.8,-2.39],[6,-6278.4,6104.7,-1.3],[12,66.2,9636.8,-0.86],[5,14.4,3838.5,1.49],[8,43.5,4223.2,1.5],[7,60.6,4455.1,1.5],[11,123.4,934.9,-2.35],[2,127.8,188.5,-2.42],[10,122.3,1507.4,0.79],[1,98.1,317.9,0.79],[11,79.3,4700.6,1.49],[0,118.7,4927.4,-1.65],[12,642.3,7100.6,-2.52],[3,669.9,7612.7,2.19],[9,669.1,8692.4,-2.51],[9,641.5,5953.4,0.62],[13,829.7,7256.7,0.62],[4,806.9,7420.4,2.19],[11,828.1,6106.9,0.62],[5,856,8828.4,-2.54],[8,1020.9,6245.5,0.62],[6,1061.6,7194,-3.01],[9,1205,6916.9,1.38],[0,1212.4,6382.6,0.62],[12,1269,6426,2.14],[1,1249,6717.5,1.58],[8,192.7,662.9,-0.78],[3,189.8,6694.9,0.62],[11,141.6,8316.1,-2.52],[4,189,8286.7,2.19],[13,190.8,941.3,-0.78],[2,188.1,1188.9,2.29],[8,154,1765.2,2.36],[5,189.3,1916.4,2.36],[0,188.9,366.9,2.36],[10,182.1,3488.6,-0.08],[13,193.7,5625.9,-2.52],[10,253.4,6844.7,0.62],[9,217.3,9458,2.57],[12,240.6,447.8,1.1],[13,254.2,5048.4,0.03],[3,317.5,1602.3,2.36],[11,300,1660.9,-2.35],[1,258.3,4798.3,1.5],[9,377.2,721,2.36],[6,385.5,8042.4,-0.95],[13,380.7,8509.1,0.62],[10,358.3,1011.9,2.36],[7,381.1,1725.3,2.34],[11,372.8,5776.9,0.62],[11,443.2,643.7,-2.34],[5,439.7,6978.2,0.62],[13,446.3,9440.9,-0.22],[10,509,7838.3,2.19],[7,493.8,894.9,1.61],[4,477.4,1150.9,1.61],[12,460.6,1407.8,1.63],[9,495.1,1521.5,-2.53],[7,510.6,5035.5,-0.08],[6,-21.6,6018.6,0.62],[9,-6337.8,8601.7,3.13],[2,-6350.9,9740.8,1.41],[12,-6648.4,281.4,-0.83],[9,-6767,4664.1,1.63],[7,-6783,5196.1,1.52],[0,-6890.7,642.5,-1.03],[10,-7037.7,115.9,2.95],[1,-7287.3,-1663,-1.81],[10,-7484.7,8575.5,-1.61],[2,-7692.8,5026,-0.06],[9,-8477.3,847.6,2.19],[3,-8832.4,7868.7,2.42],[7,-8858.7,1055.4,-0.72],[4,-9334.7,1148,-2.26],[8,-9330.5,5183,-1.63],[12,-9397.4,4294.9,1.52],[12,-1211.2,7930.7,2.83],[13,-1447.8,5687.2,-0.08],[10,-1651,8062.9,-1.89],[5,-1627.7,9657,-1.23],[9,-1883.1,5692.7,-2.81],[6,-2100.1,7869.4,-1.89],[13,-2520.6,7815.9,1.25],[0,-3007.1,-1407.7,-3.11],[10,-3108.2,6119.6,-2.52],[13,-311.1,7109.3,-2.96],[13,-3215.1,4272.4,-2.86],[3,-3647.9,9677.7,0.97],[11,-4067.3,9408.6,1.25],[1,-4166.6,3214.1,-0.76],[9,-444.1,5689.8,2.19],[2,-4671.9,4520.2,0.4],[13,-4782.4,5029.6,-0.11],[5,-5106.2,6503.1,2.56],[7,-5563,6512,0.42],[0,-5910.2,8749.9,3.13],[4,760,6574.1,-2.54],[11,886,3852.7,3.07],[1,1057.2,7767.7,2.19],[12,1083.8,9179.5,-3.14],[6,1340,-3373.6,1.09],[12,1373.5,7490.4,0.42],[2,1536.3,-3745.4,-0.63],[8,1596.2,-2898.3,1.08],[3,1645.2,7105.7,0.62],[12,1789.1,-3279.9,1.09],[4,1844.8,-2493.7,-0.87],[8,1852.6,-4026.9,0.98],[5,1853.8,7548.7,-0.04],[10,1963.8,-1617.1,0.96],[6,2047.9,-2905.8,-0.49],[13,2108.6,-3558.2,2.66],[0,2162.6,7266.3,2.21],[12,2263.5,-2456.9,2.67],[1,2365,-3229.3,2.65],[7,2431.5,-1536.1,0.15],[8,2562.6,-1954.9,-1.27],[9,2533.6,-2782.8,2.66],[2,2555.5,7414.5,-3.07],[10,2865.7,-1471.3,-1.63]]");
 	//#endregion
 	//#region waterfront/park-life/street-acts.json
 	var street_acts_default = [
@@ -119767,6 +122736,52 @@ var FogCityDriveCore = (function(exports) {
 	/** The head of the queue on the park sidewalk, a pace from the window, and the bearing it faces (the window). */
 	var QUEUE_AT = hayesPoint(28.95, 6.35);
 	var QUEUE_HEADING = TRUCK_HEADING - Math.PI / 2;
+	//#endregion
+	//#region waterfront/mission/site.mjs
+	/** Heading (clockwise from north) that faces from a to b. */
+	var toward$1 = (a, b) => Math.atan2(b[0] - a[0], -(b[1] - a[1]));
+	var AT_24TH = [-2179, 4802];
+	/**
+	* Salsa on the street (park-life activity 'salsa'): couples on the two BART plazas at 24th and Mission and on
+	* the north-east plaza at 16th and Mission. Each group faces the crossing; its drummer and speaker stand behind.
+	*/
+	var SALSA = [
+		{
+			at: [-2156, 4781],
+			heading: toward$1([-2156, 4781], AT_24TH)
+		},
+		{
+			at: [-2201, 4826],
+			heading: toward$1([-2201, 4826], AT_24TH)
+		},
+		{
+			at: [-2262, 3363],
+			heading: toward$1([-2262, 3363], [-2287, 3380])
+		}
+	];
+	/**
+	* Taco carts (park-life activity 'taco-cart'): a cart under a striped umbrella, its cook, and a short line. In the
+	* group frame the line runs along x, the cook stands at +z (the kerb side) and the customers at -z.
+	* `heading` turns local +x along the street; set so that local +z points at the kerb.
+	*/
+	var TACO_CARTS = [
+		{
+			at: [-2302, 3393],
+			heading: Math.PI - .069
+		},
+		{
+			at: [-1935.96, 4775.51],
+			heading: -.0769
+		},
+		{
+			at: [-1829.97, 4767.34],
+			heading: -.0769
+		},
+		{
+			at: [-2218.09, 4385.24],
+			heading: -1.6469
+		}
+	];
 	//#endregion
 	//#region waterfront/arguello/site.mjs
 	/** Arguello's centreline from West Pacific Ave south to Jackson St (roads.json edge c2413000). */
@@ -120495,7 +123510,35 @@ var FogCityDriveCore = (function(exports) {
 			town: true,
 			silly: true,
 			liveM: 140
-		}))
+		})),
+		...SALSA.map((p) => ({
+			venue: "street",
+			activity: "salsa",
+			fixed: true,
+			at: p.at,
+			heading: p.heading
+		})),
+		...TACO_CARTS.map((p) => ({
+			venue: "street",
+			activity: "taco-cart",
+			fixed: true,
+			at: p.at,
+			heading: p.heading
+		})),
+		{
+			venue: "street",
+			activity: "sidewalk-drummers",
+			fixed: true,
+			at: [-4574.6, 2802.5],
+			heading: 2.982
+		},
+		{
+			venue: "street",
+			activity: "sidewalk-drummers",
+			fixed: true,
+			at: [-4965.2, 2866],
+			heading: 2.982
+		}
 	];
 	toLocal$1(37.7706, -122.4676);
 	function ringDistance(x, z, ring) {
@@ -120506,8 +123549,6 @@ var FogCityDriveCore = (function(exports) {
 		for (const r of venues_default.roads) best = Math.min(best, polylineDistance(x, z, r.points) - r.half - r.walk);
 		return best;
 	}
-	var trees = null;
-	var panhandleTrees = () => trees ??= plantTrees$1();
 	var concourse = null;
 	var alamo = null;
 	function concourseObstacles() {
@@ -120583,7 +123624,7 @@ var FogCityDriveCore = (function(exports) {
 			if (polylineDistance(x, z, [...o.ring, o.ring[0]]) < r + 4.5) return "edge wall or stair";
 			if (Math.hypot(x - o.ring[0][0], z - o.ring[0][1]) < r + 19) return "the grand stair";
 		} else if (venue === "panhandle") {
-			for (const t of panhandleTrees()) if (Math.hypot(t[0] - x, t[1] - z) < r + .9) return "tree";
+			for (const t of standingTrees()) if (Math.hypot(t[0] - x, t[1] - z) < r + .9) return "tree";
 		}
 		return "";
 	}
@@ -120649,7 +123690,7 @@ var FogCityDriveCore = (function(exports) {
 	function spotProblem(venue, x, z, r, spec = {}) {
 		if (venue === "panhandle") {
 			if (!inPark(x, z, r * .8)) return "outside the Panhandle lawn";
-			if (panhandleTrees().some((t) => Math.hypot(t[0] - x, t[1] - z) < r * .85 + .6)) return "tree trunk";
+			if (standingTrees().some((t) => Math.hypot(t[0] - x, t[1] - z) < r * .85 + .6)) return "tree trunk";
 			if (pathClearance(x, z) < r * .4) return "on a path";
 			if (ringDistance(x, z, DATA.playgrounds[0].ring) < r + 1) return "playground";
 			for (const c of COURTS) if (ringDistance(x, z, c.ring) < r + 1) return "court";
@@ -120991,7 +124032,7 @@ var FogCityDriveCore = (function(exports) {
 			z[2]
 		];
 	}
-	var along$1 = (a, r, k) => [
+	var along$2 = (a, r, k) => [
 		a[0] + r[1] * k,
 		a[1] + r[4] * k,
 		a[2] + r[7] * k
@@ -121009,7 +124050,7 @@ var FogCityDriveCore = (function(exports) {
 		});
 		const hips = mid(L[J.hipL], L[J.hipR]), chest = mid(L[J.shL], L[J.shR]), spine = sub$1(chest, hips);
 		const Rp = frame$1(sub$1(L[J.hipR], L[J.hipL]), spine), Rc = frame$1(sub$1(L[J.shR], L[J.shL]), spine), Rh = frame$1(sub$1(L[J.shR], L[J.shL]), sub$1(L[J.crown], L[J.neck]));
-		const neck = along$1(chest, Rc, d.shoulderDrop), head = along$1(neck, Rh, d.neck + d.headR);
+		const neck = along$2(chest, Rc, d.shoulderDrop), head = along$2(neck, Rh, d.neck + d.headR);
 		const toe = (kn, an) => {
 			const shin = unit$4(sub$1(an, kn)), ahead = [
 				-Rp[2],
@@ -121060,8 +124101,8 @@ var FogCityDriveCore = (function(exports) {
 				at.z + v[0] * s + v[2] * c
 			];
 		};
-		put(J.crown, along$1(j.neck, j.Rh, d.neck + 2.05 * d.headR));
-		put(J.neck, along$1(j.neck, j.Rh, d.neck));
+		put(J.crown, along$2(j.neck, j.Rh, d.neck + 2.05 * d.headR));
+		put(J.neck, along$2(j.neck, j.Rh, d.neck));
 		for (const [k, v] of [
 			["shL", j.shL],
 			["shR", j.shR],
@@ -122870,6 +125911,63 @@ var FogCityDriveCore = (function(exports) {
 			paint$1(new BoxGeometry(.3, .2, .22).translate(0, .8, -.58), col(8018490))
 		]);
 	}
+	function conga() {
+		const pts = [
+			[.001, 0],
+			[.13, 0],
+			[.15, .25],
+			[.155, .45],
+			[.14, .68],
+			[.13, .74],
+			[.001, .74]
+		].map(([r, y]) => new Vector2(r, y));
+		const wood = col(10177054), band = col(14266442), skin = col(15391670);
+		return merge([paint$1(new LatheGeometry(pts, 16), (x, y) => y > .735 ? skin : y > .66 && y < .7 || y > .05 && y < .09 ? band : wood)]);
+	}
+	function tacoCart() {
+		const steel = 12172994, body = 16742938, trim = 1620144, tyre = 2039583, parts = [];
+		parts.push(box(1.5, .62, .75, 0, .55, 0, body), box(1.52, .06, .77, 0, .88, 0, steel), box(1.52, .04, .77, 0, .25, 0, trim));
+		parts.push(box(.7, .03, .5, -.3, .92, .05, 2829099), box(.5, .18, .4, .42, 1, .05, steel));
+		for (const [x, c] of [
+			[.3, 14100014],
+			[.42, 4178522],
+			[.54, 16183264]
+		]) parts.push(box(.1, .03, .3, x, 1.1, .05, c));
+		for (let k = 0; k < 6; k++) parts.push(paint$1(new PlaneGeometry(.16, .16).rotateZ(Math.PI / 4).rotateY(Math.PI).translate(-.6 + k * .24, .55, -.378), col([
+			16765471,
+			16727435,
+			1624e3
+		][k % 3])));
+		for (const x of [-.55, .55]) parts.push(paint$1(new CylinderGeometry(.17, .17, .07, 14).rotateX(Math.PI / 2).translate(x, .17, -.4), col(tyre)), paint$1(new CylinderGeometry(.17, .17, .07, 14).rotateX(Math.PI / 2).translate(x, .17, .4), col(tyre)));
+		parts.push(cyl(.02, .02, 1.4, .68, 1.6, .25, 7039851, 6));
+		const panels = [
+			14100014,
+			16183264,
+			2067014,
+			16765471
+		];
+		for (let k = 0; k < 8; k++) {
+			const a0 = k / 8 * Math.PI * 2, a1 = (k + 1) / 8 * Math.PI * 2, R = 1, top = 2.42, rim = 2.12, cx = .68, cz = .25;
+			const g = new BufferGeometry();
+			g.setAttribute("position", new Float32BufferAttribute([
+				cx,
+				top,
+				cz,
+				cx + Math.cos(a1) * R,
+				rim,
+				cz + Math.sin(a1) * R,
+				cx + Math.cos(a0) * R,
+				rim,
+				cz + Math.sin(a0) * R
+			], 3));
+			g.computeVertexNormals();
+			parts.push(paint$1(g, col(panels[k % 4])));
+		}
+		return merge(parts);
+	}
+	function taco() {
+		return merge([paint$1(new CylinderGeometry(.075, .075, .03, 12, 1, true, 0, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI), col(15316044)), box(.12, .025, .02, 0, .005, 0, 5937722)]);
+	}
 	function cart() {
 		const wheel = (x) => [
 			paint$1(new TorusGeometry(.27, .025, 6, 20).rotateY(Math.PI / 2).translate(x, .29, .12), col(1710618)),
@@ -123035,6 +126133,9 @@ var FogCityDriveCore = (function(exports) {
 		basketball: basketballGeo,
 		stroller,
 		easel: () => easelFrame(),
+		conga,
+		"taco-cart": tacoCart,
+		taco,
 		guitar,
 		sax,
 		"mic-stand": micStand,
@@ -123376,12 +126477,13 @@ var FogCityDriveCore = (function(exports) {
 		"tennis",
 		"camera",
 		"headphones",
-		"headset"
+		"headset",
+		"taco"
 	]);
 	var outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];
 	function parkPrint(m) {
 		if (m.kind !== "adult" || m.sport || m.vest || m.skates || m.role === "runner" || m.role === "skater") return null;
-		return discoLook(m.seed, outfitOf(m), m.role === "dancer");
+		return discoLook(m.seed, outfitOf(m), m.role === "dancer" || m.hippie === true);
 	}
 	/** near-bodies.js: the figure's look of somebody whose real body is outfitOf(m): the same clothes, hair and skin from far away. */
 	function lookLike(m) {
@@ -123536,7 +126638,12 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function createParkLife({ ground, grounded = () => true, low = false, sidewalk = null } = {}) {
 		const caps = liveCaps(low);
-		const groups = placeGroups(!low ? PLAN : PLAN.filter((p) => !p.act), { low }).map((g) => ({
+		const acts = !low;
+		const placesFor = ({ acts, low }) => placeGroups(acts ? PLAN : PLAN.filter((p) => !p.act), { low });
+		const groups = placesFor({
+			acts,
+			low
+		}).map((g) => ({
 			...g,
 			t: 40 + rand$1(g.seed, "clock") * 300,
 			stare: 0,
@@ -124367,7 +127474,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/**
 	* The crowd over `ground(x, z)` (wharf-west/index.js: `meshGroundHeight(world, x, z)`), standing on
-	* `floor(x, z)` where the paving stands above it (main.js `wharfWest.street.crowd.floor = sidewalk;`,
+	* `floor(x, z)` where the paving stands above it (wharf/index.js `floor`, main.js's `floor: sidewalk`,
 	* null off it) and fallen on `floor ?? road` (main.js `stepCrowds(camera, seconds, (x, z) =>
 	* sidewalk(x, z) ?? ground(x, z))`, main.js's ground the road's: `roadGround(world, x, z)`). `grounded(x, z)`: whether the slice holds the ground there (a
 	* person beyond it is not drawn). step(seconds, eye) once a frame on the game's clock; folks() the
@@ -124656,7 +127763,7 @@ var FogCityDriveCore = (function(exports) {
 	var FARTHER_EVERY$1 = 5;
 	var face = (fx, fz) => Math.atan2(fx, -fz);
 	/** The shore's direction (east along the beach) at x. */
-	function along(x) {
+	function along$1(x) {
 		const a = shoreAt(x - 1), b = shoreAt(x + 1), dx = 2, dz = b.z - a.z, l = Math.hypot(dx, dz);
 		return [dx / l, dz / l];
 	}
@@ -124690,7 +127797,7 @@ var FogCityDriveCore = (function(exports) {
 			}));
 		}
 		for (let i = 0; i < 6; i++) {
-			const x = -2790 + r() * 300, s = shoreAt(x), [ux, uz] = along(x), dir = r() < .5 ? 1 : -1, ph = r(), off = 1.2 + r() * (s.walk - 2);
+			const x = -2790 + r() * 300, s = shoreAt(x), [ux, uz] = along$1(x), dir = r() < .5 ? 1 : -1, ph = r(), off = 1.2 + r() * (s.walk - 2);
 			const at = (m) => {
 				const q = shoreAt(x + ux * dir * m);
 				return [
@@ -124704,7 +127811,7 @@ var FogCityDriveCore = (function(exports) {
 		for (let i = 0; i < 5; i++) {
 			const x = -2750 + r() * 250, s = shoreAt(x);
 			if (s.lower < 1.5) continue;
-			const [ux, uz] = along(x), dir = r() < .5 ? 1 : -1, ph = r();
+			const [ux, uz] = along$1(x), dir = r() < .5 ? 1 : -1, ph = r();
 			const part = .3 + .4 * r();
 			const at = (m) => {
 				const q = shoreAt(x + ux * dir * m);
@@ -124717,7 +127824,7 @@ var FogCityDriveCore = (function(exports) {
 			add(x, lowerWalkY(s), s.z - stair - s.lower * part, face(ux * dir, uz * dir), (d, m = 0) => walk(d, ph + m / (1.16 * d.H / 1.72)), { walk: at });
 		}
 		for (let i = 0; i < 4; i++) {
-			const x = -2740 + r() * 200, s = shoreAt(x), j = Math.floor(r() * 3), [ux, uz] = along(x);
+			const x = -2740 + r() * 200, s = shoreAt(x), j = Math.floor(r() * 3), [ux, uz] = along$1(x);
 			add(x, s.y - (j + 2) * STEPS$2.rise, s.z - (j + 1) * STEPS$2.run + .25, face(uz, -ux), (d) => sitBench(d, { seat: STEPS$2.rise }));
 		}
 		for (const [k, t] of TOWELS.entries()) {
@@ -125256,8 +128363,9 @@ var FogCityDriveCore = (function(exports) {
 		"201006.0170863",
 		"201006.0171125"
 	];
+	var stationSources = new Set(stationIds);
 	function replaceTurnaroundTile(tile) {
-		const sources = tile.buildings.filter((b) => stationIds.includes(b.id));
+		const sources = housesIn(tile, stationSources);
 		if (!sources.length) return tile;
 		return {
 			...tile,
@@ -125407,7 +128515,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return out;
 	}
-	/** The spots turnaround.js hands standingCrowd, on the game's ground there (addTurnaround: `meshGroundHeight(world,x,z)`). */
+	/** The spots turnaround.js hands standingCrowd, on the game's ground there (turnaroundSteps: `meshGroundHeight(world,x,z)`). */
 	var turnaroundSpots = (ground) => queueRiders().map(([x, z, heading], i) => ({
 		x,
 		y: ground(x, z) + .38,
@@ -127091,9 +130199,9 @@ var FogCityDriveCore = (function(exports) {
 		thickness: .35
 	});
 	/** Spatial index cell, metres. */
-	var CELL$1 = 20;
+	var CELL$2 = 20;
 	var clamp$4 = (v, a, b) => Math.max(a, Math.min(b, v));
-	var cellKey$1 = (x, z) => Math.floor(x / CELL$1) + "," + Math.floor(z / CELL$1);
+	var cellKey$1 = (x, z) => Math.floor(x / CELL$2) + "," + Math.floor(z / CELL$2);
 	var segKey = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
 	var NO_SEGS = [];
 	/** Resample a polyline every `step` metres (keeps both ends). */
@@ -127353,7 +130461,7 @@ var FogCityDriveCore = (function(exports) {
 			const st = site.stations;
 			for (let i = 1; i < st.length; i++) {
 				const a = st[i - 1], b = st[i], pad = Math.max(15, site.stations[i].width) + 2;
-				for (let cx = Math.floor((Math.min(a.x, b.x) - pad) / CELL$1); cx <= Math.floor((Math.max(a.x, b.x) + pad) / CELL$1); cx++) for (let cz = Math.floor((Math.min(a.z, b.z) - pad) / CELL$1); cz <= Math.floor((Math.max(a.z, b.z) + pad) / CELL$1); cz++) {
+				for (let cx = Math.floor((Math.min(a.x, b.x) - pad) / CELL$2); cx <= Math.floor((Math.max(a.x, b.x) + pad) / CELL$2); cx++) for (let cz = Math.floor((Math.min(a.z, b.z) - pad) / CELL$2); cz <= Math.floor((Math.max(a.z, b.z) + pad) / CELL$2); cz++) {
 					const k = segKey(cx, cz);
 					if (!segs.has(k)) segs.set(k, []);
 					segs.get(k).push([si, i]);
@@ -127374,7 +130482,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		function projectOnce(x, z) {
 			let bd = Infinity, bsi = -1, bi = 0, bf = 0, bpx = 0, bpz = 0;
-			for (const [si, i] of segs.get(segKey(Math.floor(x / CELL$1), Math.floor(z / CELL$1))) ?? NO_SEGS) {
+			for (const [si, i] of segs.get(segKey(Math.floor(x / CELL$2), Math.floor(z / CELL$2))) ?? NO_SEGS) {
 				const st = S[si].stations, a = st[i - 1], b = st[i];
 				const ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1;
 				const f = clamp$4(((x - a.x) * ex + (z - a.z) * ez) / l2, 0, 1);
@@ -127612,7 +130720,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return (x, z, r) => {
 			const out = [];
-			for (let cx = Math.floor((x - r) / CELL$1); cx <= Math.floor((x + r) / CELL$1); cx++) for (let cz = Math.floor((z - r) / CELL$1); cz <= Math.floor((z + r) / CELL$1); cz++) for (const c of grid.get(cx + "," + cz) ?? []) if ((c.x - x) ** 2 + (c.z - z) ** 2 <= (r + c.r) ** 2) out.push(c);
+			for (let cx = Math.floor((x - r) / CELL$2); cx <= Math.floor((x + r) / CELL$2); cx++) for (let cz = Math.floor((z - r) / CELL$2); cz <= Math.floor((z + r) / CELL$2); cz++) for (const c of grid.get(cx + "," + cz) ?? []) if ((c.x - x) ** 2 + (c.z - z) ** 2 <= (r + c.r) ** 2) out.push(c);
 			return out;
 		};
 	}
@@ -127724,18 +130832,6 @@ var FogCityDriveCore = (function(exports) {
 				posed.push(rig);
 			}
 		};
-	}
-	//#endregion
-	//#region waterfront/promenade/gait.mjs
-	function walkingGait(look, speed) {
-		const relaxed = look.phase < 2;
-		const strollAt = relaxed ? .92 : .75;
-		const briskAt = relaxed ? 1.69 : 1.31;
-		const previous = look.gait;
-		if (speed < strollAt + (previous === "stroll" ? .06 : 0)) return look.gait = "stroll";
-		if (speed < 1.1 + (previous === "slow" ? .08 : 0)) return look.gait = "slow";
-		if (speed > briskAt - (previous === "brisk" ? .11 : 0)) return look.gait = "brisk";
-		return look.gait = "casual";
 	}
 	//#endregion
 	//#region waterfront/occupants/roster.mjs
@@ -131196,7 +134292,7 @@ var FogCityDriveCore = (function(exports) {
 	/** riders.mjs: a boarder turns 'aboard' 0.57 m inside the wall; an alighter starts 0.60 m inside. */
 	var BOARD_DONE_INSET = .57;
 	var ALIGHT_START_INSET = .6;
-	var WALK = 1.05;
+	var WALK$1 = 1.05;
 	var TURN$1 = 4.5;
 	var QUEUE_GAP = .62;
 	var PAUSE_AT_DOOR = .35;
@@ -131266,7 +134362,7 @@ var FogCityDriveCore = (function(exports) {
 			}
 			const turn = wrap$4(yawToward(dx, dz) - r.yaw);
 			r.yaw = wrap$4(r.yaw + Math.max(-4.5 * dt, Math.min(TURN$1 * dt, turn)));
-			const step = Math.min(dist, WALK * dt * (.3 + .7 * Math.max(0, Math.cos(turn))));
+			const step = Math.min(dist, WALK$1 * dt * (.3 + .7 * Math.max(0, Math.cos(turn))));
 			r.x += dx / dist * step;
 			r.z += dz / dist * step;
 			r.moving = true;
@@ -133237,6 +136333,131 @@ var FogCityDriveCore = (function(exports) {
 				["n30726000", "Market St"],
 				["n30725000", "Ferry Building"]
 			])
+		}),
+		Object.freeze({
+			id: "park-beach",
+			name: "Golden Gate Park to Lake Merced",
+			short: "JFK Drive · de Young · Ocean Beach · Great Highway",
+			laps: 1,
+			pace: 1,
+			long: true,
+			start: 130,
+			runOut: 150,
+			jumps: Object.freeze([Object.freeze({
+				s: 2235,
+				name: "John F. Kennedy Dr"
+			})]),
+			bounds: Object.freeze([
+				-10700,
+				-5200,
+				2200,
+				8200
+			]),
+			stops: Object.freeze([
+				["n26443000", "John F. Kennedy Dr"],
+				["n27185000", "John F. Kennedy Dr"],
+				["n32855000", "Conservatory of Flowers"],
+				["n27188000", "John F. Kennedy Dr"],
+				["n27187000", "John F. Kennedy Dr"],
+				["n27197000", "John F. Kennedy Dr"],
+				["n27257000", "John F. Kennedy Dr"],
+				["n27260000", "de Young"],
+				["n27259000", "John F. Kennedy Dr"],
+				["n27451000", "John F. Kennedy Dr"],
+				["n27464000", "John F. Kennedy Dr"],
+				["n27524000", "John F. Kennedy Dr"],
+				["n27820000", "Spreckels Lake"],
+				["n27826000", "John F. Kennedy Dr"],
+				["n32850000", "John F. Kennedy Dr"],
+				["n32849000", "John F. Kennedy Dr"],
+				["n27827000", "John F. Kennedy Dr"],
+				["n27869000", "John F. Kennedy Dr"],
+				["n32842000", "John F. Kennedy Dr"],
+				["n27967000", "Dutch Windmill"],
+				["n32846000", "John F. Kennedy Dr"],
+				["n27966000", "Ocean Beach"],
+				["n27942000", "Great Hwy"],
+				["n32904000", "Great Hwy at Sloat Blvd"],
+				["n33521000", "Lake Merced"]
+			])
+		}),
+		Object.freeze({
+			id: "ocean-loop",
+			name: "Great Highway loop",
+			short: "Great Hwy · Lake Merced · Sunset Blvd · Lincoln Way",
+			laps: 2,
+			pace: 1,
+			closed: true,
+			long: true,
+			start: 130,
+			runOut: 180,
+			straight: true,
+			only: Object.freeze([
+				"Great Hwy",
+				"Skyline Blvd",
+				"Lake Merced Blvd",
+				"Sunset Blvd",
+				"36th Ave",
+				"Lincoln Way"
+			]),
+			jumps: Object.freeze([
+				["Sunset Blvd at Ortega St", 8370],
+				["Sunset Blvd at Noriega St", 8578],
+				["Sunset Blvd at Moraga St", 8790],
+				["Sunset Blvd at Judah St", 9412]
+			].map(([name, s]) => Object.freeze({
+				s,
+				name
+			}))),
+			bounds: Object.freeze([
+				-10700,
+				-8400,
+				3e3,
+				8200
+			]),
+			stops: Object.freeze([
+				["n27942000", "Great Hwy"],
+				["n32904000", "Great Hwy at Sloat Blvd"],
+				["n33521000", "Skyline Blvd"],
+				["n33519000", "Lake Merced Blvd"],
+				["n23308000", "Sunset Blvd"],
+				["n27737000", "Sunset Blvd"],
+				["n27745000", "Lincoln Way"],
+				["n27964000", "Lincoln Way"],
+				["n27942000", "Great Hwy"]
+			])
+		}),
+		Object.freeze({
+			id: "geary-beach",
+			name: "Geary Boulevard to the beach",
+			short: "Geary Blvd · the Richmond · Cliff House · Great Highway",
+			laps: 1,
+			pace: 1,
+			long: true,
+			start: 130,
+			runOut: 150,
+			straight: true,
+			hold: Object.freeze(["c6436201"]),
+			grade: Object.freeze({ to: 4e3 }),
+			only: Object.freeze([
+				"Geary Blvd",
+				"Point Lobos Ave",
+				"Great Hwy"
+			]),
+			bounds: Object.freeze([
+				-10700,
+				-5e3,
+				800,
+				8200
+			]),
+			stops: Object.freeze([
+				["n27229000", "Geary Blvd"],
+				["n27917000", "Point Lobos Ave"],
+				["n33559000", "Cliff House"],
+				["n27942000", "Great Hwy"],
+				["n32904000", "Great Hwy at Sloat Blvd"],
+				["n33521000", "Lake Merced"]
+			])
 		})
 	]);
 	Object.freeze([
@@ -133581,8 +136802,9 @@ var FogCityDriveCore = (function(exports) {
 	* back at every junction. The node moves onto the line between the points before and after it.
 	* `corner`: { edge id: [index, point] or a list of them }, points of the road graph moved clear of a curb corner.
 	* `aside`: { edge id: metres to the left }, a street whose houses stand on its right lane (the survey's width is more than the street's).
+	* `hold`: edge ids whose first node stays where the road graph has it (a junction island's kerb stands on the straight line).
 	*/
-	function straightened(itinerary, corner = {}, aside = {}) {
+	function straightened(itinerary, corner = {}, aside = {}, hold = []) {
 		const moved = (id, i) => {
 			const c = corner[id];
 			return c && (Array.isArray(c[0]) ? c : [c]).find((m) => m[0] === i)?.[1];
@@ -133600,7 +136822,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		for (let i = 1; i < edges.length; i++) {
 			const a = edges[i - 1], b = edges[i];
-			if (!a.oneway || !b.oneway || a.name !== b.name) continue;
+			if (!a.oneway || !b.oneway || a.name !== b.name || hold.includes(b.id)) continue;
 			const n = b.points[0];
 			const near = (list, at) => {
 				const [o, w] = [list[at], n], l = Math.hypot(o[0] - w[0], o[1] - w[1]);
@@ -133658,7 +136880,7 @@ var FogCityDriveCore = (function(exports) {
 		const found = buildItinerary(def.only ? {
 			...roads,
 			edges: roads.edges.filter((e) => def.only.includes(e.name))
-		} : roads, def.stops, def.bounds ?? COURSE_RULES.bounds), it = def.straight ? straightened(found, def.corner, def.aside) : found;
+		} : roads, def.stops, def.bounds ?? COURSE_RULES.bounds), it = def.straight ? straightened(found, def.corner, def.aside, def.hold) : found;
 		let route;
 		if (def.closed) route = unrolled(it, def.laps, def.runOut ?? 80);
 		else route = windowedRoute(makeRoute(it));
@@ -133745,6 +136967,8 @@ var FogCityDriveCore = (function(exports) {
 		lobbyPoseHz: 6,
 		/** Car poses a second from each player. */
 		poseHz: 15,
+		/** …and while another driver is near (multiplayer/index.js NEAR_SEND_M): seeing each other move is what matters then. */
+		nearPoseHz: 30,
 		/** The longest message the room reads (bytes of text). */
 		maxBytes: 1200,
 		/** The longest message the game reads (bytes of text): a full lobby's welcome is far longer than a player's message. */
@@ -134825,7 +138049,7 @@ var FogCityDriveCore = (function(exports) {
 		"cheer",
 		"clap",
 		"airGuitar",
-		"robot",
+		"point",
 		"raiseRoof",
 		"sign"
 	]);
@@ -137185,15 +140409,20 @@ var FogCityDriveCore = (function(exports) {
 					z: it.d.car.z
 				}))], state.tick);
 				pickups = pk.pickups;
+				let leadBest = -Infinity;
+				for (const it of rivals) leadBest = Math.max(leadBest, it.d.progress.best);
+				const behindM = Number.isFinite(leadBest) ? leadBest - you.best : 0;
 				for (const c of pk.taken) if (c.who === "player") {
-					gain(c.units, c.type === "gold" ? "gold" : "cell");
+					const units = c.type === "gold" || harness ? c.units : Math.max(c.units, catchUpUnits(behindM));
+					gain(units, c.type === "gold" ? "gold" : "cell");
 					stats.cells++;
+					if (units > c.units) stats.catchUp = (stats.catchUp ?? 0) + units - c.units;
 					events.push({
 						type: "cell",
 						cell: c.id,
 						kind: c.type,
-						units: c.units,
-						...pay("cell", c.type === "gold" ? HUD_WORDS.gold : HUD_WORDS.cell)
+						units,
+						...pay("cell", c.type === "gold" ? HUD_WORDS.gold : cellLine(units))
 					});
 				} else {
 					const i = rivals.findIndex((it) => it.key === c.who);
@@ -141187,11 +144416,24 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return out;
 	}
+	/** Every order of `list` (a delivery has five doors: 120 orders). */
+	function orders(list) {
+		if (list.length <= 1) return [list.slice()];
+		const out = [];
+		list.forEach((p, i) => {
+			for (const rest of orders([...list.slice(0, i), ...list.slice(i + 1)])) out.push([p, ...rest]);
+		});
+		return out;
+	}
 	/**
-	* The drops of a delivery: `count` doors at least `apart` m from each other, in the order a driver takes
-	* them (nearest next from the start). `ok(x, z)` (optional) rejects a door (water, a building).
+	* The drops of a delivery: `count` doors at least `apart` m from each other, each on a street of its own, in the order that
+	* makes the shortest drive from the start. `ok(x, z)` (optional) rejects a door (water, a building). `dist(a, b)` (optional):
+	* the metres to drive from a to b ({ x, z }); left out, the straight line.
+	*
+	* (owner, 2026-12-29: "the farmer's market run doesn't really make sense". Nearest-next sent the Ferry Building's run up The
+	* Embarcadero, back past the start, then downtown; three of its five doors were "The Embarcadero".)
 	*/
-	function pickDrops(roads, id, start, { count = DROPS$1.count, apart = DROPS$1.apart, ok = null } = {}) {
+	function pickDrops(roads, id, start, { count = DROPS$1.count, apart = DROPS$1.apart, ok = null, dist = null } = {}) {
 		const pts = streetPoints(roads, start).map((p) => ({
 			...p,
 			h: hash(id + "|" + p.key)
@@ -141199,23 +144441,305 @@ var FogCityDriveCore = (function(exports) {
 		const chosen = [];
 		for (const p of pts) {
 			if (chosen.length >= count) break;
+			if (chosen.some((q) => q.street === p.street)) continue;
 			if (ok && !ok(p.x, p.z)) continue;
 			if (chosen.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < apart)) continue;
 			chosen.push(p);
 		}
-		const ordered = [];
-		let at = start;
-		while (chosen.length) {
-			let k = 0;
-			for (let i = 1; i < chosen.length; i++) if (Math.hypot(chosen[i].x - at.x, chosen[i].z - at.z) < Math.hypot(chosen[k].x - at.x, chosen[k].z - at.z)) k = i;
-			at = chosen.splice(k, 1)[0];
-			ordered.push({
-				x: at.x,
-				z: at.z,
-				street: at.street
-			});
+		return shortestOrder(start, chosen.map((p) => ({
+			x: p.x,
+			z: p.z,
+			street: p.street
+		})), dist);
+	}
+	/** `drops` in the order that makes the shortest drive from `start` through all of them. */
+	function shortestOrder(start, drops, dist = null) {
+		const far = dist ?? ((a, b) => Math.hypot(a.x - b.x, a.z - b.z));
+		const all = [start, ...drops], memo = /* @__PURE__ */ new Map();
+		const leg = (i, j) => {
+			const k = i * 64 + j;
+			if (!memo.has(k)) memo.set(k, far(all[i], all[j]));
+			return memo.get(k);
+		};
+		let best = null, bestLen = Infinity;
+		for (const order of orders(drops.map((_, i) => i + 1))) {
+			let len = 0, at = 0;
+			for (const j of order) {
+				len += leg(at, j);
+				at = j;
+				if (len >= bestLen) break;
+			}
+			if (len < bestLen) {
+				bestLen = len;
+				best = order;
+			}
 		}
-		return ordered;
+		return (best ?? []).map((j) => all[j]);
+	}
+	//#endregion
+	//#region waterfront/playground/waypoint.mjs
+	var WALK = /* @__PURE__ */ new Set(["stairs", "path"]);
+	var CELL$1 = 120;
+	/** Against a one-way street: allowed only for the last or the first few metres, at a price, so a point picked on
+	* a one-way block always has a way to it. */
+	var WRONG_WAY = 6;
+	var Heap = class {
+		constructor() {
+			this.k = [];
+			this.v = [];
+		}
+		get size() {
+			return this.k.length;
+		}
+		push(key, value) {
+			const k = this.k, v = this.v;
+			let i = k.length;
+			k.push(key);
+			v.push(value);
+			while (i > 0) {
+				const p = i - 1 >> 1;
+				if (k[p] <= key) break;
+				k[i] = k[p];
+				v[i] = v[p];
+				i = p;
+			}
+			k[i] = key;
+			v[i] = value;
+		}
+		pop() {
+			const k = this.k, v = this.v, top = v[0], key = k.pop(), value = v.pop(), n = k.length;
+			if (n) {
+				let i = 0;
+				for (;;) {
+					let c = 2 * i + 1;
+					if (c >= n) break;
+					if (c + 1 < n && k[c + 1] < k[c]) c++;
+					if (k[c] >= key) break;
+					k[i] = k[c];
+					v[i] = v[c];
+					i = c;
+				}
+				k[i] = key;
+				v[i] = value;
+			}
+			return top;
+		}
+	};
+	/** The road file made ready for routing: a street index for snapping and the directed steps out of each node. */
+	function createNavigator(roads) {
+		const nodes = new Map(roads.nodes.map((n) => [n.id, n]));
+		const edges = [], out = /* @__PURE__ */ new Map(), cells = /* @__PURE__ */ new Map();
+		for (const e of roads.edges) {
+			if (!e.points || e.points.length < 2 || WALK.has(e.kind) || !nodes.has(e.a) || !nodes.has(e.b)) continue;
+			const cum = [0];
+			for (let i = 1; i < e.points.length; i++) cum.push(cum[i - 1] + Math.hypot(e.points[i][0] - e.points[i - 1][0], e.points[i][1] - e.points[i - 1][1]));
+			const length = cum[cum.length - 1];
+			if (!(length > .5)) continue;
+			const edge = {
+				id: e.id,
+				a: e.a,
+				b: e.b,
+				name: e.name ?? "",
+				oneway: Boolean(e.oneway),
+				points: e.points,
+				cum,
+				length
+			};
+			edges.push(edge);
+			const add = (from, to, reverse) => {
+				let l = out.get(from);
+				if (!l) out.set(from, l = []);
+				l.push({
+					edge,
+					to,
+					reverse
+				});
+			};
+			add(e.a, e.b, false);
+			if (!e.oneway) add(e.b, e.a, true);
+			for (let i = 1; i < e.points.length; i++) {
+				const [x0, z0] = e.points[i - 1], [x1, z1] = e.points[i];
+				for (let cx = Math.floor(Math.min(x0, x1) / CELL$1); cx <= Math.floor(Math.max(x0, x1) / CELL$1); cx++) for (let cz = Math.floor(Math.min(z0, z1) / CELL$1); cz <= Math.floor(Math.max(z0, z1) / CELL$1); cz++) {
+					const key = cx + "," + cz;
+					let l = cells.get(key);
+					if (!l) cells.set(key, l = []);
+					l.push(edge, i);
+				}
+			}
+		}
+		/** The nearest point on a street within `reach` m: { edge, s (metres from the edge's `a`), x, z, d } or null. */
+		function snap(x, z, reach = 400) {
+			let best = null;
+			const c0x = Math.floor(x / CELL$1), c0z = Math.floor(z / CELL$1), rings = Math.ceil(reach / CELL$1);
+			for (let ring = 0; ring <= rings; ring++) {
+				if (best && best.d <= (ring - 1) * CELL$1) break;
+				for (let cx = c0x - ring; cx <= c0x + ring; cx++) for (let cz = c0z - ring; cz <= c0z + ring; cz++) {
+					if (Math.max(Math.abs(cx - c0x), Math.abs(cz - c0z)) !== ring) continue;
+					const l = cells.get(cx + "," + cz);
+					if (!l) continue;
+					for (let k = 0; k < l.length; k += 2) {
+						const edge = l[k], i = l[k + 1], [ax, az] = edge.points[i - 1], [bx, bz] = edge.points[i];
+						const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+						const px = ax + t * dx, pz = az + t * dz, d = Math.hypot(px - x, pz - z);
+						if (d <= reach && (!best || d < best.d)) best = {
+							edge,
+							s: edge.cum[i - 1] + t * (edge.cum[i] - edge.cum[i - 1]),
+							x: px,
+							z: pz,
+							d
+						};
+					}
+				}
+			}
+			return best;
+		}
+		/** The edge's points from metre s0 to metre s1 (s0 > s1: backwards). */
+		function slice(edge, s0, s1) {
+			const back = s0 > s1, lo = Math.min(s0, s1), hi = Math.max(s0, s1), pts = [], { points, cum } = edge;
+			const at = (s) => {
+				let i = 1;
+				while (i < cum.length - 1 && cum[i] < s) i++;
+				const t = (s - cum[i - 1]) / (cum[i] - cum[i - 1] || 1);
+				return [points[i - 1][0] + (points[i][0] - points[i - 1][0]) * t, points[i - 1][1] + (points[i][1] - points[i - 1][1]) * t];
+			};
+			pts.push(at(lo));
+			for (let i = 0; i < points.length; i++) if (cum[i] > lo + .01 && cum[i] < hi - .01) pts.push(points[i]);
+			pts.push(at(hi));
+			return back ? pts.reverse() : pts;
+		}
+		/**
+		* The way from `from` {x, z} to `to` {x, z}: { points: [[x, z], ...], length, cum, streets: [names], legs, end: {x, z},
+		* street } or null when no street is near either point or they are not joined. `legs` [{ name, s }]: where along the way
+		* (metres) each named street begins, the first at 0; an unnamed stretch goes on the street before it (directions.mjs).
+		*/
+		function route(from, to) {
+			const A = snap(from.x, from.z, 600), B = snap(to.x, to.z, 600);
+			if (!A || !B) return null;
+			let points = null;
+			const done = (pts, names, marks) => {
+				const raw = [0];
+				for (let i = 1; i < pts.length; i++) raw.push(raw[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+				const legs = marks.map((m) => ({
+					name: m.name,
+					s: raw[Math.min(m.i, raw.length - 1)]
+				}));
+				const clean = [pts[0]];
+				for (const p of pts) {
+					const q = clean[clean.length - 1];
+					if (Math.hypot(p[0] - q[0], p[1] - q[1]) > .05) clean.push(p);
+				}
+				if (clean.length < 2) clean.push([clean[0][0], clean[0][1]]);
+				const cum = [0];
+				for (let i = 1; i < clean.length; i++) cum.push(cum[i - 1] + Math.hypot(clean[i][0] - clean[i - 1][0], clean[i][1] - clean[i - 1][1]));
+				return {
+					points: clean,
+					cum,
+					length: cum[cum.length - 1],
+					streets: names,
+					legs,
+					end: {
+						x: B.x,
+						z: B.z
+					},
+					street: B.edge.name
+				};
+			};
+			if (A.edge === B.edge && (B.s >= A.s || !A.edge.oneway)) return done(slice(A.edge, A.s, B.s), A.edge.name ? [A.edge.name] : [], [{
+				name: A.edge.name,
+				i: 0
+			}]);
+			const goalX = B.x, goalZ = B.z, h = (id) => {
+				const n = nodes.get(id);
+				return Math.hypot(n.x - goalX, n.z - goalZ);
+			};
+			const best = /* @__PURE__ */ new Map(), prev = /* @__PURE__ */ new Map(), heap = new Heap();
+			const offer = (id, cost, via) => {
+				if (cost < (best.get(id) ?? Infinity)) {
+					best.set(id, cost);
+					prev.set(id, via);
+					heap.push(cost + h(id), id);
+				}
+			};
+			offer(A.edge.b, A.edge.length - A.s, null);
+			offer(A.edge.a, A.s * (A.edge.oneway ? WRONG_WAY : 1), null);
+			const endCost = (id) => id === B.edge.a ? B.s : Infinity;
+			const endCostBack = (id) => id === B.edge.b ? (B.edge.length - B.s) * (B.edge.oneway ? WRONG_WAY : 1) : Infinity;
+			let goal = null, goalCost = Infinity;
+			const closed = /* @__PURE__ */ new Set();
+			while (heap.size) {
+				const id = heap.pop();
+				if (closed.has(id)) continue;
+				closed.add(id);
+				const cost = best.get(id);
+				if (cost >= goalCost) break;
+				const fin = Math.min(endCost(id), endCostBack(id));
+				if (cost + fin < goalCost) {
+					goalCost = cost + fin;
+					goal = id;
+				}
+				for (const step of out.get(id) ?? []) if (!closed.has(step.to)) offer(step.to, cost + step.edge.length, {
+					from: id,
+					step
+				});
+			}
+			if (goal === null) return null;
+			const steps = [];
+			for (let id = goal; prev.get(id); id = prev.get(id).from) steps.unshift(prev.get(id).step);
+			points = (steps.length ? steps[0].reverse ? steps[0].edge.b : steps[0].edge.a : goal) === A.edge.b ? slice(A.edge, A.s, A.edge.length) : slice(A.edge, A.s, 0);
+			const names = A.edge.name ? [A.edge.name] : [], marks = [{
+				name: A.edge.name,
+				i: 0
+			}];
+			const say = (n) => {
+				if (n && names[names.length - 1] !== n) names.push(n);
+			};
+			const mark = (n) => {
+				if (n && marks[marks.length - 1].name !== n) marks.push({
+					name: n,
+					i: points.length
+				});
+			};
+			for (const { edge, reverse } of steps) {
+				mark(edge.name);
+				points.push(...reverse ? edge.points.slice().reverse() : edge.points);
+				say(edge.name);
+			}
+			mark(B.edge.name);
+			points.push(...endCost(goal) <= endCostBack(goal) ? slice(B.edge, 0, B.s) : slice(B.edge, B.edge.length, B.s));
+			say(B.edge.name);
+			return done(points, names, marks);
+		}
+		return {
+			snap,
+			route,
+			info: () => ({
+				edges: edges.length,
+				nodes: nodes.size
+			})
+		};
+	}
+	/** Where a point lies along a route: { s (metres from the start), d (metres off it), i (segment) }; `from` narrows the
+	* search to the metres after a known place (the car only moves forward along its line). */
+	function progressOn(route, x, z, from = 0, window = Infinity) {
+		let best = {
+			s: 0,
+			d: Infinity,
+			i: 1
+		};
+		const { points, cum } = route;
+		for (let i = 1; i < points.length; i++) {
+			if (cum[i] < from - 30) continue;
+			if (cum[i - 1] > from + window) break;
+			const [ax, az] = points[i - 1], [bx, bz] = points[i], dx = bx - ax, dz = bz - az;
+			const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+			const d = Math.hypot(ax + t * dx - x, az + t * dz - z);
+			if (d < best.d) best = {
+				s: cum[i - 1] + t * (cum[i] - cum[i - 1]),
+				d,
+				i
+			};
+		}
+		return best;
 	}
 	//#endregion
 	//#region waterfront/playground/kinds/delivery.mjs
@@ -141227,6 +144751,30 @@ var FogCityDriveCore = (function(exports) {
 		ring: DROPS$1.ring,
 		apart: DROPS$1.apart
 	});
+	var navigators = /* @__PURE__ */ new WeakMap();
+	var navigatorFor = (roads) => {
+		if (!roads?.nodes || !roads?.edges) return null;
+		if (!navigators.has(roads)) navigators.set(roads, createNavigator(roads));
+		return navigators.get(roads);
+	};
+	/** The way to steer: a point this far ahead along the streets [m]. Off the way by more than OFF m, the way is found again. */
+	var AIM_M = 35;
+	var OFF_M = 30;
+	function along(route, s) {
+		const { points, cum } = route;
+		for (let i = 1; i < points.length; i++) if (cum[i] >= s) {
+			const t = (s - cum[i - 1]) / (cum[i] - cum[i - 1] || 1);
+			return {
+				x: points[i - 1][0] + (points[i][0] - points[i - 1][0]) * t,
+				z: points[i - 1][1] + (points[i][1] - points[i - 1][1]) * t
+			};
+		}
+		const [x, z] = points[points.length - 1];
+		return {
+			x,
+			z
+		};
+	}
 	function deliveryScore(drops, total, secondsLeft, clean) {
 		const score = drops * 200 + (drops === total ? Math.round(Math.max(0, secondsLeft) * 5) + (clean ? 100 : 0) : 0);
 		return {
@@ -141262,11 +144810,33 @@ var FogCityDriveCore = (function(exports) {
 			start: local(c.at)
 		}),
 		goal: () => `${RULES$6.drops} drops · ${RULES$6.seconds} s`,
-		task: () => "Stop at each door!",
+		task: () => "Stop at each gold marker",
 		/** `extra.drops`: the doors [{ x, z, street }]; left out, they are picked on `extra.roads` round the start (off `extra.world`'s water). */
 		createRun(ch, extra = {}) {
+			const nav = extra.drops ? null : navigatorFor(extra.roads);
+			const roadDist = nav && ((a, b) => nav.route(a, b)?.length ?? Math.hypot(a.x - b.x, a.z - b.z) * 2);
+			const drops = extra.drops ?? pickDrops(extra.roads, ch.id, ch.start, {
+				ok: extra.world ? (x, z) => !groundWater(extra.world, x, z) : null,
+				dist: roadDist
+			});
+			let way = null, wayTo = -1, wayAt = 0;
+			const guide = (p, d, n, t) => {
+				if (!nav) return null;
+				let on = way && wayTo === n ? progressOn(way, p.x, p.z) : null;
+				if (!on || on.d > OFF_M && t - wayAt > 1) {
+					way = nav.route(p, d);
+					wayTo = n;
+					wayAt = t;
+					on = way ? progressOn(way, p.x, p.z) : null;
+				}
+				if (!way || !on) return null;
+				return {
+					aim: along(way, Math.min(way.length, on.s + AIM_M)),
+					metres: Math.max(0, way.length - on.s) + on.d
+				};
+			};
 			return makeRun({
-				drops: extra.drops ?? pickDrops(extra.roads, ch.id, ch.start, { ok: extra.world ? (x, z) => !groundWater(extra.world, x, z) : null }),
+				drops,
 				next: 0,
 				hits: null,
 				scrapes: 0
@@ -141302,16 +144872,17 @@ var FogCityDriveCore = (function(exports) {
 						events
 					};
 				}
-				const d = st.drops[st.next];
+				const d = st.drops[st.next], g = guide(p, d, st.next, s.t);
 				hud({
 					clock: left,
 					progress: st.next / total,
 					target: {
 						x: d.x,
 						z: d.z,
-						label: "Drop " + (st.next + 1)
+						label: "Drop " + (st.next + 1),
+						...g ?? {}
 					},
-					lines: [`${st.next + 1} of ${total} · ${d.street}`, ...st.next ? [] : ["Stop at the door"]]
+					lines: [`${st.next + 1} of ${total} · ${d.street}`, ...st.next ? [] : ["Stop at the gold marker"]]
 				});
 			});
 		},
@@ -143277,7 +146848,7 @@ var FogCityDriveCore = (function(exports) {
 				kind: "delivery",
 				district: "bayview-hunters-point",
 				name: "Produce market run",
-				line: "Five crates from the wholesale market before the chefs wake up. Stop at each door.",
+				line: "Five crates from the wholesale market before the chefs wake up. Stop at each gold marker.",
 				at: {
 					lat: 37.74388,
 					lon: -122.39855
@@ -143303,7 +146874,7 @@ var FogCityDriveCore = (function(exports) {
 				kind: "delivery",
 				district: "chinatown",
 				name: "Egg tart run",
-				line: "Five pink boxes of egg tarts, still warm. Stop at each door.",
+				line: "Five pink boxes of egg tarts, still warm. Stop at each gold marker.",
 				at: {
 					lat: 37.79547,
 					lon: -122.40818
@@ -143374,7 +146945,7 @@ var FogCityDriveCore = (function(exports) {
 				kind: "delivery",
 				district: "excelsior",
 				name: "Birthday cake run",
-				line: "Five cakes for five parties on one Saturday. Stop at each door.",
+				line: "Five cakes for five parties on one Saturday. Stop at each gold marker.",
 				at: {
 					lat: 37.71584,
 					lon: -122.4397
@@ -143470,7 +147041,7 @@ var FogCityDriveCore = (function(exports) {
 				kind: "delivery",
 				district: "mission",
 				name: "Burrito run",
-				line: "Five burritos the size of a seed round. Stop at each door.",
+				line: "Five burritos the size of a seed round. Stop at each gold marker.",
 				at: {
 					lat: 37.75226,
 					lon: -122.41811
@@ -143551,7 +147122,7 @@ var FogCityDriveCore = (function(exports) {
 				kind: "delivery",
 				district: "outer-mission",
 				name: "Laundry run",
-				line: "Five bags of laundry, folded better than any robot could. Stop at each door.",
+				line: "Five bags of laundry, folded better than any robot could. Stop at each gold marker.",
 				at: {
 					lat: 37.72387,
 					lon: -122.43572
@@ -143562,7 +147133,7 @@ var FogCityDriveCore = (function(exports) {
 				kind: "delivery",
 				district: "portola",
 				name: "Garden district flower run",
-				line: "Five bunches from the old greenhouse streets. Stop at each door.",
+				line: "Five bunches from the old greenhouse streets. Stop at each gold marker.",
 				at: {
 					lat: 37.73029,
 					lon: -122.4047
@@ -143625,7 +147196,7 @@ var FogCityDriveCore = (function(exports) {
 				kind: "delivery",
 				district: "south-of-market",
 				name: "Catered lunch run",
-				line: "Five trays for five startups building the same app. Stop at each door.",
+				line: "Five trays for five startups building the same app. Stop at each gold marker.",
 				at: {
 					lat: 37.78169,
 					lon: -122.40469
@@ -143654,7 +147225,7 @@ var FogCityDriveCore = (function(exports) {
 				kind: "delivery",
 				district: "visitacion-valley",
 				name: "Lost robot parcels",
-				line: "An errand robot dropped five parcels on Leland Ave. Stop at each door.",
+				line: "An errand robot dropped five parcels on Leland Ave. Stop at each gold marker.",
 				at: {
 					lat: 37.71246,
 					lon: -122.40703
@@ -143846,7 +147417,7 @@ var FogCityDriveCore = (function(exports) {
 				kind: "delivery",
 				district: "inner-richmond",
 				name: "Clement Street run",
-				line: "Five boxes of pork buns for a robotics demo day. Stop at each door.",
+				line: "Five boxes of pork buns for a robotics demo day. Stop at each gold marker.",
 				at: {
 					x: -6276.2,
 					z: 1396.8
@@ -143902,7 +147473,7 @@ var FogCityDriveCore = (function(exports) {
 				kind: "delivery",
 				district: "japantown",
 				name: "Japantown mochi run",
-				line: "Five boxes of mochi for a robot demo day. The robots may not eat them. Stop at each door.",
+				line: "Five boxes of mochi for a robot demo day. The robots may not eat them. Stop at each gold marker.",
 				at: {
 					x: -3034.1,
 					z: 1078.3
@@ -143940,7 +147511,7 @@ var FogCityDriveCore = (function(exports) {
 				kind: "delivery",
 				district: "lakeshore",
 				name: "Park Merced key run",
-				line: "Five spare keys for neighbors whose smart locks updated overnight. Stop at each door.",
+				line: "Five spare keys for neighbors whose smart locks updated overnight. Stop at each gold marker.",
 				at: {
 					x: -7473.8,
 					z: 8542.1
@@ -143980,7 +147551,7 @@ var FogCityDriveCore = (function(exports) {
 				kind: "delivery",
 				district: "oceanview-merced-ingleside",
 				name: "Ocean Avenue run",
-				line: "Five study-group pizzas for a startup that still calls itself a study group. Stop at each door.",
+				line: "Five study-group pizzas for a startup that still calls itself a study group. Stop at each marker.",
 				at: {
 					x: -5532.6,
 					z: 7940
@@ -144083,7 +147654,7 @@ var FogCityDriveCore = (function(exports) {
 				kind: "delivery",
 				district: "pacific-heights",
 				name: "Upper Fillmore run",
-				line: "Five oat-milk cortados for five founders working from home. Stop at each door.",
+				line: "Five oat-milk cortados for five founders working from home. Stop at each gold marker.",
 				at: {
 					x: -3575.2,
 					z: 482.6
@@ -144149,7 +147720,7 @@ var FogCityDriveCore = (function(exports) {
 				kind: "delivery",
 				district: "sunset-parkside",
 				name: "Noriega Street run",
-				line: "Five breakfast burritos for a surf-forecast startup. It forecast fog. Stop at each door.",
+				line: "Five breakfast burritos for a surf-forecast startup. It forecast fog. Stop at each gold marker.",
 				at: {
 					x: -8328.8,
 					z: 4637.2
@@ -144284,7 +147855,7 @@ var FogCityDriveCore = (function(exports) {
 				kind: "delivery",
 				district: "western-addition",
 				name: "Divisadero run",
-				line: "Five cold brews for a launch party in a garage. Stop at each door.",
+				line: "Five cold brews for a launch party in a garage. Stop at each gold marker.",
 				at: {
 					x: -3983.4,
 					z: 1655.1
@@ -144507,7 +148078,7 @@ var FogCityDriveCore = (function(exports) {
 			kind: "delivery",
 			district: "embarcadero",
 			name: "Farmers market run",
-			line: "Five crates from the Ferry Building market. Stop at each door.",
+			line: "Five crates from the Ferry Building market. Stop at each gold marker.",
 			at: {
 				lat: 37.79413,
 				lon: -122.39528
@@ -144554,7 +148125,7 @@ var FogCityDriveCore = (function(exports) {
 			kind: "delivery",
 			district: "wharf",
 			name: "Sourdough run",
-			line: "Five bread bowls, still warm. Stop at each door.",
+			line: "Five bread bowls, still warm. Stop at each gold marker.",
 			at: {
 				lat: 37.80685,
 				lon: -122.41385
@@ -144856,7 +148427,7 @@ var FogCityDriveCore = (function(exports) {
 			kind: "delivery",
 			district: "soma",
 			name: "Garlic fries run",
-			line: "Five orders from the ballpark. Stop at each door.",
+			line: "Five orders from the ballpark. Stop at each gold marker.",
 			at: {
 				lat: 37.77967,
 				lon: -122.39171
@@ -144903,7 +148474,7 @@ var FogCityDriveCore = (function(exports) {
 			kind: "delivery",
 			district: "civic",
 			name: "Hayes Valley lunch run",
-			line: "Five lunches to the offices. Stop at each door.",
+			line: "Five lunches to the offices. Stop at each gold marker.",
 			at: {
 				lat: 37.77808,
 				lon: -122.42106
@@ -150732,10 +154303,12 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region visionos/core/bay-fm.mjs
 	/** radio.js: the music's own gain (`gain.gain.value = MUSIC_LEVEL`, mix.mjs) and the key the general lines' place in their rotation is kept under. */
+	/** (voicesKey: the game's voices switch, voices/switch.mjs VOICES_KEY, 'on' or 'off', which the app keeps too) */
 	var BAY_FM = Object.freeze({
 		musicLevel: MUSIC_LEVEL,
 		cursorKey: "bayFmGuideCursor",
-		hostKey: "bayFmHost"
+		hostKey: "bayFmHost",
+		voicesKey: "fogcity.voices.v1"
 	});
 	/** The hosts the game's script names, first the default (radio.js BAY_FM_HOSTS, savedBayFmHost). */
 	var BAY_FM_HOST_IDS = Object.freeze(Object.keys(guide_lines_default.hosts));
@@ -150936,7 +154509,7 @@ var FogCityDriveCore = (function(exports) {
 			duration: NaN
 		};
 		const clipUrl = (hostId, id) => Number.isFinite(seconds[hostId]?.[id]) ? `${CLIP}${hostId}/${id}` : null;
-		let hostOn = true, enabled = false, blocked = false, muted = false, hidden = false;
+		let hostOn = true, voices = true, enabled = false, blocked = false, muted = false, hidden = false;
 		let wall = 0, offAt = null, everOn = false;
 		const songGap = createSongGap(() => wall / 1e3);
 		let held = false;
@@ -150954,7 +154527,7 @@ var FogCityDriveCore = (function(exports) {
 			generalCursor
 		}), step = { gain: audio.param("step", 1, { quiet: true }) };
 		let line = null, lines = 0;
-		const host = createRadioHost(context, {}, gain, () => player, guide, () => hostOn && !isMuted() && !hidden && !budget?.onFoot, {
+		const host = createRadioHost(context, {}, gain, () => player, guide, () => hostOn && voices && !isMuted() && !hidden && !budget?.onFoot, {
 			clipUrl,
 			host: BAY_FM_HOST_IDS.includes(firstHost) ? firstHost : BAY_FM_HOST_IDS[0],
 			budget,
@@ -150972,8 +154545,9 @@ var FogCityDriveCore = (function(exports) {
 			* One display frame. `dt`: seconds since the last (the radio's clock runs only while `running`:
 			* the app's pause holds the audio as a suspended context does, and a held host starts nothing).
 			* `car`: { x, z } the cab; `launching`: the race's start (race/index.js launching), when main.js
-			* does not update the radio. `on`: { voice, music, muted, hidden }: the host's voice and Bay FM's
-			* music as chosen (bayFmVoice, bayFmOn), the sound muted, the app away. `music`: the player's
+			* does not update the radio. `on`: { voice, music, muted, hidden, voices }: the host's voice and Bay FM's
+			* music as chosen (bayFmVoice, bayFmOn), the sound muted, the app away, and the game's voices
+			* switch (voices/switch.mjs voicesOn, kept under VOICES_KEY: on unless turned off). `music`: the player's
 			* { playing, at, length } (seconds). `host`: the chosen host's id (bayFmHost). Returns what the
 			* host asked of the audio since the last frame.
 			*/
@@ -150982,8 +154556,10 @@ var FogCityDriveCore = (function(exports) {
 				if (dt > 0) wall += dt * 1e3;
 				held = !running;
 				if (hostId && BAY_FM_HOST_IDS.includes(hostId)) host.setHost(hostId);
-				const voice = on.voice !== false, playMusic = Boolean(on.music);
+				const voice = on.voice !== false, playMusic = Boolean(on.music), speaking = on.voices !== false;
 				if (hostOn && !voice) host.cancel(true);
+				if (voices && !speaking) host.cancel(true);
+				voices = speaking;
 				if (enabled && !playMusic) {
 					host.cancel();
 					offAt = wall;
@@ -151925,9 +155501,22 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	/**
-	* The paving's height under a rider (view.js makeSections `height`, mirrored) on `trail`, over the
-	* record's rows ([inner, outer] tops, a row every `step` from the start, as makeSections cuts it).
+	* The paving's height under a rider (sections.mjs makeSections `height`, mirrored) on `trail`, over the
+	* record's rows ([inner, outer] tops, a row every `step` from the start, as makeSections cuts it):
+	* since Dec 30 on the two triangles paving.mjs draws a piece as (sections.mjs TRIANGLES and `weights`).
 	*/
+	/** sections.mjs: how much each of a piece's four corners counts at (u, t), 0 to 1 from the inner to the outer edge and from this section to the next. */
+	var weights = (u, t) => u + t <= 1 ? [
+		1 - u - t,
+		u,
+		t,
+		0
+	] : [
+		0,
+		1 - t,
+		1 - u,
+		u + t - 1
+	];
 	function sectionsOf(trail, rows, width) {
 		const count = Math.ceil(trail.length / 2.5), step = trail.length / count, half = width / 2;
 		if (rows.length !== count + 1) throw new Error(`the trail's paving has ${rows.length} rows, its sections ${count + 1}`);
@@ -151936,8 +155525,8 @@ var FogCityDriveCore = (function(exports) {
 			step,
 			height(s, offset) {
 				const index = Math.min(count - 1, Math.max(0, Math.floor(s / step))), t = Math.min(1, Math.max(0, s / step - index));
-				const a = rows[index], b = rows[index + 1], u = (offset + half) / width;
-				return (a[0] + (a[1] - a[0]) * u) * (1 - t) + (b[0] + (b[1] - b[0]) * u) * t;
+				const a = rows[index], b = rows[index + 1], [w0, w1, w2, w3] = weights((offset + half) / width, t);
+				return a[0] * w0 + a[1] * w1 + b[0] * w2 + b[1] * w3;
 			}
 		};
 	}
@@ -152160,13 +155749,60 @@ var FogCityDriveCore = (function(exports) {
 			z1
 		];
 	}
+	var shadeOf = (height) => height > 45 ? 2 : height > 15 ? 1 : 0;
+	function house(building) {
+		const b = building.footprint.length < 3 ? null : bounds(building.footprint);
+		return b && {
+			kind: "building",
+			rings: [building.footprint],
+			bounds: b,
+			shade: shadeOf(building.topY - building.baseY)
+		};
+	}
+	/** A house that is still packed. Its corners are read when it is drawn, and stay when the map keeps its shapes. */
+	var PackedShape = class {
+		kind = "building";
+		bounds;
+		shade;
+		plans;
+		i;
+		keep;
+		drawn = null;
+		constructor(plans, i, keep) {
+			const b = plans.boxes, k = i * 4;
+			this.plans = plans;
+			this.i = i;
+			this.keep = keep;
+			this.bounds = [
+				b[k] / 100,
+				b[k + 1] / 100,
+				b[k + 2] / 100,
+				b[k + 3] / 100
+			];
+			this.shade = shadeOf(plans.height(i));
+		}
+		get rings() {
+			if (this.drawn) return this.drawn;
+			const rings = [this.plans.outline(this.i)];
+			if (this.keep) this.drawn = rings;
+			return rings;
+		}
+	};
+	function packedHouse(plans, i, keep) {
+		const known = plans.known(i);
+		return known ? house(known) : plans.corners(i) < 3 ? null : new PackedShape(plans, i, keep);
+	}
 	/** The index owns bounds/reference lists, never a second copy of SF footprints or road vertices. */
 	var MapAtlas = class MapAtlas {
 		cells = /* @__PURE__ */ new Map();
 		large = [];
+		blocks = [];
+		keep;
 		hasGround = false;
 		features = 0;
-		constructor(geography, nodes = [], edges = []) {
+		/** `keep`: the shapes of packed houses stay, for a map that is drawn at the same place again and again. Let the atlas go with it. */
+		constructor(geography, nodes = [], edges = [], keep = false) {
+			this.keep = keep;
 			for (const _ of this.fill(geography, nodes, edges));
 		}
 		/** The same atlas with a pause every few tiles, for a page that indexes the whole city while the game runs. */
@@ -152176,7 +155812,7 @@ var FogCityDriveCore = (function(exports) {
 			return atlas;
 		}
 		*fill(geography, nodes, edges) {
-			let count = 0, ground = false, n = 0;
+			let count = 0, homes = 0, ground = false, n = 0;
 			const add = (feature) => {
 				count++;
 				const b = feature.bounds, x0 = Math.floor(b[0] / CELL), z0 = Math.floor(b[1] / CELL), x1 = Math.floor(b[2] / CELL), z1 = Math.floor(b[3] / CELL);
@@ -152206,18 +155842,22 @@ var FogCityDriveCore = (function(exports) {
 						]
 					});
 				}
-				for (const building of tile.buildings) {
+				const plans = housePlans(tile), houses = [];
+				if (!plans) for (const building of tile.buildings) {
 					if (seen.has(building.id)) continue;
 					seen.add(building.id);
-					const b = bounds(building.footprint);
-					if (!b || building.footprint.length < 3) continue;
-					add({
-						kind: "building",
-						rings: [building.footprint],
-						bounds: b,
-						shade: building.topY - building.baseY > 45 ? 2 : building.topY - building.baseY > 15 ? 1 : 0
-					});
+					const shape = house(building);
+					if (shape) houses.push(shape);
 				}
+				const many = plans ? plans.count : houses.length;
+				homes += many;
+				const reach = many ? housesReach(tile) : null;
+				if (reach) this.blocks.push({
+					reach,
+					plans,
+					houses,
+					made: plans && this.keep ? new Array(many).fill(void 0) : null
+				});
 				if (++n % STEP_TILES === 0) yield;
 			}
 			yield;
@@ -152281,9 +155921,10 @@ var FogCityDriveCore = (function(exports) {
 				});
 			}
 			this.hasGround = ground;
-			this.features = count;
+			this.features = count + homes;
 		}
-		query(box) {
+		/** The shapes that touch the box. `houses`: false for a caller that draws none of them, so that none is made for it. */
+		query(box, houses = true) {
 			const seen = /* @__PURE__ */ new Set(), out = [];
 			const take = (f) => {
 				if (!seen.has(f) && overlap(f.bounds, box)) {
@@ -152292,9 +155933,24 @@ var FogCityDriveCore = (function(exports) {
 				}
 			};
 			const x0 = Math.floor(box[0] / CELL), x1 = Math.floor(box[2] / CELL), z0 = Math.floor(box[1] / CELL), z1 = Math.floor(box[3] / CELL);
-			if ((x1 - x0 + 1) * (z1 - z0 + 1) > 4096) for (const list of this.cells.values()) for (const f of list) take(f);
+			const wide = (x1 - x0 + 1) * (z1 - z0 + 1) > 4096;
+			if (wide) for (const list of this.cells.values()) for (const f of list) take(f);
 			else for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) for (const f of this.cells.get(cellKey(x, z)) ?? []) take(f);
 			for (const f of this.large) take(f);
+			if (!houses) return out;
+			const rows = [];
+			for (const { reach, plans, houses, made } of this.blocks) if (overlap(reach, box)) for (let i = 0, k = 0, boxes = plans?.boxes, many = plans ? plans.count : houses.length; i < many; i++, k += 4) {
+				if (boxes && !(boxes[k] / 100 <= box[2] && boxes[k + 2] / 100 >= box[0] && boxes[k + 1] / 100 <= box[3] && boxes[k + 3] / 100 >= box[1])) continue;
+				let f = plans ? made?.[i] : houses[i];
+				if (f === void 0) {
+					f = packedHouse(plans, i, this.keep);
+					if (made) made[i] = f;
+				}
+				if (!f || !overlap(f.bounds, box)) continue;
+				if (wide) out.push(f);
+				else (rows[(Math.max(x0, Math.floor(f.bounds[0] / CELL)) - x0) * (z1 - z0 + 1) + Math.max(z0, Math.floor(f.bounds[1] / CELL)) - z0] ??= []).push(f);
+			}
+			for (const row of rows) if (row) out.push(...row);
 			return out;
 		}
 	};
@@ -152627,6 +156283,7 @@ var FogCityDriveCore = (function(exports) {
 	//#region waterfront/district-name/rules.mjs
 	var LOCAL = {
 		"Bayview Hunters Point": "The Bayview",
+		"Chinatown": "Chinatown 華埠",
 		"Castro/Upper Market": "The Castro",
 		"Excelsior": "The Excelsior",
 		"Financial District/South Beach": "Financial District",
@@ -152710,7 +156367,7 @@ var FogCityDriveCore = (function(exports) {
 			}
 			longestMs = Math.max(longestMs, now() - t0);
 		}
-		function paint(position, heading) {
+		function paint(position, heading, looks = true) {
 			const far = cached ? Math.hypot(cached.x - position.x, cached.z - position.z) : Infinity;
 			if (job && far >= HARD_M && Math.hypot(job.pose.x - position.x, job.pose.z - position.z) >= HARD_M) job = null;
 			if (!job && (far >= START_M || Math.abs(delta(heading - cached.heading)) >= START_TURN)) {
@@ -152724,8 +156381,10 @@ var FogCityDriveCore = (function(exports) {
 					steps: steps(sheets[1 - front].ink, pose, heading)
 				};
 			}
-			if (job) advance(far >= HARD_M ? Infinity : SLICE_MS);
+			if (job) advance(looks && far >= HARD_M ? Infinity : SLICE_MS);
 		}
+		/** The sheet round `car` while nobody looks (behind the start menu): a slice at a time, the first one too. */
+		const prepare = (car) => paint(car, car.heading, false);
 		function draw(ctx, car) {
 			paint(car, car.heading);
 			ctx.save();
@@ -152741,7 +156400,7 @@ var FogCityDriveCore = (function(exports) {
 				car.z - 160,
 				car.x + 160,
 				car.z + 160
-			]);
+			], false);
 			const name = streetHere(roads, car);
 			if (name) lastStreet = {
 				x: car.x,
@@ -152771,7 +156430,7 @@ var FogCityDriveCore = (function(exports) {
 					car.z - reach,
 					car.x + reach,
 					car.z + reach
-				]),
+				], false),
 				car,
 				view,
 				skip,
@@ -152814,6 +156473,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return {
 			draw,
+			prepare,
 			names,
 			streets,
 			placeAt,
@@ -153187,7 +156847,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 70;
+	var CORE_VERSION = 71;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -154153,7 +157813,6 @@ var FogCityDriveCore = (function(exports) {
 		});
 		const flung = /* @__PURE__ */ new Map(), knockYaw = /* @__PURE__ */ new Map();
 		const jefferson = harness ? null : context?.jefferson !== void 0 ? context.jefferson : context?.roads ? null : slice.placeContacts ? createJefferson((x, z) => meshGroundHeight(world, x, z)) : null;
-		jefferson?.loosen(knocks);
 		knocks.add({ near(point, reach) {
 			const out = [];
 			for (const item of light) {
@@ -154174,6 +157833,7 @@ var FogCityDriveCore = (function(exports) {
 			if (bluff) bluffDeck = (x, z) => bluff(x, z) ?? null;
 		}
 		if (cones.length) knocks.add({ near: (point, reach) => cones.filter((c) => Math.abs(c.x - point.x) < reach + 1 && Math.abs(c.z - point.z) < reach + 1) });
+		jefferson?.loosen(knocks);
 		const fleet = harness ? null : context ? context.parked ?? null : slice.parked ? parkedFleet(slice.parked) : null;
 		const art = harness ? null : context?.publicArt !== void 0 ? context.publicArt : context?.roads ? null : slice.publicArt ? createSliceArt(slice.publicArt) : null;
 		let southDrawn = /* @__PURE__ */ new Map();
@@ -154419,9 +158079,9 @@ var FogCityDriveCore = (function(exports) {
 			ids: crowdNumbers
 		}) : null;
 		const placeCrowds = [
+			...cableLineCrowds,
 			turnaroundCrowd,
 			jeffersonCrowd,
-			...cableLineCrowds,
 			aquaticLife
 		].filter(Boolean);
 		const kites = harness ? null : createKites({ ground });
@@ -154490,6 +158150,7 @@ var FogCityDriveCore = (function(exports) {
 				world,
 				route,
 				curbs,
+				onRoad: surface.onRoad,
 				whole: Boolean(context)
 			});
 			tents = tentsOf(people);
@@ -154833,9 +158494,15 @@ var FogCityDriveCore = (function(exports) {
 		}
 		/** A cheering person's small hops (view.js consider: `+(w.thrill?cheerHop(w,state.tick):0)`, promenade/thrills.mjs), m. */
 		const cheered = (w) => w.thrill ? cheerHop(w, crowd.tick) : 0;
-		/** Where the view stands a person: their own height, else the surface under them (view.js `w.y??surface(w.x,w.z,w.base)`). */
-		function standY(w, index, rider) {
+		/**
+		* Where the view stands a person `d` from the eye: their own height, else the surface under them
+		* (view.js `w.y??surface(w.x,w.z,w.base)`); and one within LOD0_M who carries their own height,
+		* standing (not falling, not sunk), a little under the surface there is put back on it (view.js:
+		* `w.y!==undefined&&!w.fall&&w.sunk===undefined&&d<LOD0_M?standingY(w.y,surface(w.x,w.z,w.base)):`, gait.mjs).
+		*/
+		function standY(w, index, rider, d) {
 			let y = w.y;
+			if (y !== void 0 && !w.fall && w.sunk === void 0 && d < PEOPLE_VIEW.lod0M) return standingY(y, crowd.surface(w.x, w.z, w.base));
 			if (y === void 0 || y === null) {
 				const was = rider ? null : stood[index];
 				if (was && was.x === w.x && was.z === w.z && was.base === w.base) y = was.y;
@@ -154861,7 +158528,7 @@ var FogCityDriveCore = (function(exports) {
 			const list = peopleInSight(nearReach(busy)).map(({ w, d, index, rider }) => ({
 				w,
 				d,
-				y: standY(w, index, rider) + (w.dodge?.hop ?? 0) + cheered(w),
+				y: standY(w, index, rider, d) + (w.dodge?.hop ?? 0) + cheered(w),
 				phase: lookPhase(index)
 			}));
 			let others = null;
@@ -155034,7 +158701,7 @@ var FogCityDriveCore = (function(exports) {
 				if (tier < 0) continue;
 				if (tier === 0) n0++;
 				else n1++;
-				const y = standY(w, index, rider);
+				const y = standY(w, index, rider, d);
 				leapDrawOffset(w.dodge, 0, leap);
 				const speed = w.dodge ? Math.hypot(w.dodge.vx, w.dodge.vz) : w.groundSpeed ?? w.v ?? 0;
 				const moving = speed > PEOPLE_MOVING;
@@ -155572,10 +159239,10 @@ var FogCityDriveCore = (function(exports) {
 			options.knockTap?.(car);
 			car = knocks.step(car, DT, contacts);
 			for (const item of [
-				...jefferson ? jefferson.stands : [],
 				...light,
 				...runClub ? runClub.items : [],
-				...kit ? kit.items : []
+				...kit ? kit.items : [],
+				...jefferson ? jefferson.stands : []
 			]) {
 				const key = item.key ?? item.knock;
 				if (!key || Math.abs(item.x - car.x) > CAR.halfLength + 3 || Math.abs(item.z - car.z) > CAR.halfLength + 3) continue;
@@ -155771,6 +159438,7 @@ var FogCityDriveCore = (function(exports) {
 			});
 		}
 		function place(pose, speed = 0, start = false) {
+			const moved = car ? Math.hypot(pose.x - car.x, pose.z - car.z) : Infinity;
 			car = {
 				...makeCar(pose.x, pose.z, pose.heading, ground(pose.x, pose.z)),
 				speed
@@ -155790,7 +159458,10 @@ var FogCityDriveCore = (function(exports) {
 					speed
 				};
 			}
-			if (!start && sides) curbView(sides.reset(car), true);
+			if (!start && sides) {
+				if (moved > 1) curbView(sides.reset(car), true);
+				else curbView(sides.prime(car));
+			}
 			previousCar = car;
 			previousSuspension = suspension;
 			bodyFilter.reset();
@@ -156209,9 +159880,10 @@ var FogCityDriveCore = (function(exports) {
 			kerbWholeView(true);
 		}
 		/**
-		* showFinish after the place's SHOW_S: none if the player went on already (`if (get().fare ||
-		* ['grid', 'countdown', 'racing'].includes(race.info().phase)) return;`), else the ride to Fort
-		* Point when asked for and the note (showFinishNote, FINISH_NOTE_MS).
+		* showFinish after the place's SHOW_S: none if the player went on already (`if (wentOn(get().fare,
+		* race.info().phase))`: a fare not yet complete, or a race on its grid or racing; the fare session's
+		* target is a fare's pickup or drop, none once complete), else the ride to Fort Point when asked for
+		* and the note (showFinishNote, FINISH_NOTE_MS).
 		*/
 		function noteFinish() {
 			finishAt = -1;
@@ -156722,12 +160394,12 @@ var FogCityDriveCore = (function(exports) {
 				z: car.z,
 				speed: car.speed
 			});
-			turnaroundCrowd?.step(scenic * DT, {
+			for (const line of cableLineCrowds) line.step(scenic * DT, {
 				x: car.x,
 				y: car.y + BOATS_EYE_M,
 				z: car.z
 			});
-			for (const line of cableLineCrowds) line.step(scenic * DT, {
+			turnaroundCrowd?.step(scenic * DT, {
 				x: car.x,
 				y: car.y + BOATS_EYE_M,
 				z: car.z
@@ -157614,7 +161286,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 70,
+				coreVersion: 71,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -158317,13 +161989,15 @@ var FogCityDriveCore = (function(exports) {
 		kickdown: 32
 	});
 	/** Bits of bayFm()'s flags: the radio's clock runs, the host's voice is chosen on, Bay FM's music is chosen on, the sound is muted, the app is away, the music is playing. */
+	/** (voicesOff: the game's voices switch turned off, voices/switch.mjs; a frame without the bit has them on, as the game does unless they were turned off) */
 	var BAY_FM_FLAGS = Object.freeze({
 		running: 1,
 		voice: 2,
 		music: 4,
 		muted: 8,
 		hidden: 16,
-		playing: 32
+		playing: 32,
+		voicesOff: 64
 	});
 	/** carVoice()'s layout: the loops in order, CAR_LOOP_STRIDE numbers each, then CAR_CHAIN numbers (core/car-voice.mjs). */
 	var CAR_VOICE = Object.freeze({
@@ -158424,7 +162098,8 @@ var FogCityDriveCore = (function(exports) {
 						voice: has(BAY_FM_FLAGS.voice),
 						music: has(BAY_FM_FLAGS.music),
 						muted: has(BAY_FM_FLAGS.muted),
-						hidden: has(BAY_FM_FLAGS.hidden)
+						hidden: has(BAY_FM_FLAGS.hidden),
+						voices: !has(BAY_FM_FLAGS.voicesOff)
 					},
 					music: {
 						playing: has(BAY_FM_FLAGS.playing),

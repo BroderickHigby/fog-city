@@ -216,6 +216,16 @@ export function createPatioLayer(scene, { sidewalk, blocked = null, assetRoot = 
 
   return {
     group,
+    /** Looks now for sidewalks that came since the last turn (the loading photo asks before it goes: main.js). True: a set stands that did not. */
+    catchUp(position) {
+      let more = false;
+      for (const p of plan) {
+        if (placed.get(p.key) !== false || (p.x - position.x) ** 2 + (p.z - position.z) ** 2 > PATIO_HIDE_M ** 2) continue;
+        const y = level(p);
+        if (y !== false) { placed.set(p.key, y); more = dirty = true; }
+      }
+      return more;
+    },
     update(position) {
       if (disposed || !plan.length) return;
       if (knocks && seen !== knocks.changes()) {

@@ -4,7 +4,7 @@
 // sees the purse on the meter, takes one rematch (the card's Rematch button), goes "Back to the shift",
 // and then books a fare and drives it for 200 m: a race must leave the player a way back to the fares.
 import { HAND } from '../bot-core.mjs';
-import { StepFailed } from '../session.mjs';
+import { START_RACE, StepFailed } from '../session.mjs';
 import { askRider } from './fares.mjs';
 
 const dollars = (cents) => (cents < 0 ? '−$' : '$') + (Math.abs(cents) / 100).toFixed(2);
@@ -51,6 +51,10 @@ export const COURSES = {
   lombard: { start: 'filbert-crest', name: 'Lombard Street' },
   california: { start: 'pacific-heights', name: 'California Street' },
   market: { start: 'castro', name: 'Market Street' },
+  // (the long flat races for a smart trainer, issue 840: off the ladder, 10 to 22 km)
+  'park-beach': { start: 'inner-sunset', name: 'Golden Gate Park to Lake Merced' },
+  'ocean-loop': { start: 'inner-sunset', name: 'Great Highway loop' },
+  'geary-beach': { start: 'inner-richmond', name: 'Geary Boulevard to the beach' },
 };
 
 /**
@@ -86,6 +90,8 @@ export async function pickCourse(s, id) {
   return s.step(`Press T and pick "${COURSES[id]?.name ?? id}"`, async () => {
     await s.goal({ kind: 'brake' });
     await s.until('the car to stand', (v) => Math.abs(v.car.speed) < .5, { sim: 15 });
+    // (the screen of the first moment after "Drive" still has the page's own words: a look then found no button)
+    await s.until('the Start race button', (v) => v.extra.raceUi?.button?.shown, { sim: 5, wall: 60 }).catch(() => {});
     const b = (await s.view()).extra.raceUi?.button;
     if (!b?.shown) throw new StepFailed('The Start race button is not shown', { button: b });
     if (b.disabled) throw new StepFailed(`The Start race button is disabled: "${b.label}"`, { button: b });
@@ -130,9 +136,10 @@ export async function raceOnce(s, label, { north = false, again = false } = {}) 
     const over = (v) => !RACING.includes(v.race.phase), progress = (v) => v.race.s;
     let ghost;
     if (again) {
-      const seen = await s.drive('the time against the last run, with the sign of a turn', { kind: 'race' }, (v) => v.extra.raceUi?.ghost?.turn || over(v), { sim: 300, progress, stall: 75 });
-      ghost = seen.extra.raceUi?.ghost ?? null;
-      if (ghost) await s.picture('ghost');
+      // (California Street has no turn, and so no sign of one: there the time alone counts)
+      ghost = null;
+      const seen = await s.drive('the time against the last run, with the sign of a turn', { kind: 'race' }, (v) => { ghost = v.extra.raceUi?.ghost ?? ghost; return ghost?.turn || over(v); }, { sim: 300, progress, stall: 75 });
+      if (ghost && !over(seen)) await s.picture('ghost');
     }
     const v = await s.drive('the finish line', { kind: 'race' }, over, { sim: 900, progress, stall: 75 });
     if (ghost === null) throw new StepFailed('No time against the last run shows in the rematch');
@@ -222,11 +229,12 @@ function courseScenario(id) {
       if (!pick.ok) return;
       const first = await raceOnce(s, 'Race 1', { north: id === 'north' });
       if (!first.ok) return;
-      // (every other course with the controller: A, from a car at rest; the rest with a click on the button)
+      // (every other course with the controller: D-pad → lights "Race again" in the choice after the race, race-end/, and A takes
+      // it; the rest with a click on that button)
       const byPad = Object.keys(COURSES).indexOf(id) % 2 === 0;
-      const re = await s.step(byPad ? 'The rematch with A' : 'Press Rematch', async () => {
+      const re = await s.step(byPad ? 'Race again with D-pad → and A' : 'Press Race again', async () => {
         await s.quiet('moved', 15);
-        if (byPad) await rest(s).then(() => s.tap(HAND.choose, 10)); else await s.click('#race-rematch');
+        if (byPad) await rest(s).then(() => s.tap(HAND.gun, 10)).then(() => s.tap(HAND.choose, 10)); else await s.click('#race-end-choice [data-id="again"]');
         const v = await s.until('the rematch grid', (v) => RACING.includes(v.race.phase), { sim: 15 });
         if (v.race.course !== id) throw new StepFailed(`The rematch is on "${v.race.course}", not "${id}"`);
         return { phase: v.race.phase, at: { x: Math.round(v.car.x), z: Math.round(v.car.z) } };
@@ -419,7 +427,7 @@ scenarios.push({
   async run(s) {
     const open = await s.step('Open the game, press "Start race"', async () => {
       await s.boot({ opening: '1' });
-      await s.click('#sticky-intro-race');
+      await s.click(START_RACE);
       await s.until('the opening race', (v) => v.mode === 'driver' && v.race.phase !== 'idle', { sim: 20, wall: 90 });
       await s.goal({ kind: 'race', launch: true });
       const v = await s.until('the green light', (v) => v.race.phase === 'racing', { sim: 90, wall: 300 });

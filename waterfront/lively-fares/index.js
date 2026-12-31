@@ -11,6 +11,7 @@ import { createShow, stepShow } from './show.mjs';
 import { resultLine } from '../bumps/rules.mjs';
 import { FACE_COLORS, faceSvg } from '../bumps/faces.mjs';
 import { MOODS, moodFor } from '../sticky/fare-run.mjs';
+import { whenThrough } from '../menu-starts/asked.mjs';
 
 const CSS = `
 #lively-layer{position:fixed;inset:0;pointer-events:none;z-index:31;font:600 15px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;color:#fff8e8}
@@ -163,7 +164,7 @@ export function attachLivelyFares(ctx) {
     } catch (error) { console.warn('Lively fares frame', error); }
     requestAnimationFrame(frame);
   }
-  setTimeout(() => requestAnimationFrame(frame), 0);
+  whenThrough(() => setTimeout(() => requestAnimationFrame(frame), 0)); // (menu-starts/asked.mjs)
   const api = { info: () => ({ stage: show.stage, trip: show.trip, count: show.count, cues: log.slice(), sounds, paid: show.paid }) };
   globalThis.__livelyFares = api;
   return api;

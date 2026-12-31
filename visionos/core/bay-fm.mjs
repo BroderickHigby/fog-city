@@ -11,12 +11,14 @@
 // The glue below is radio.js's and main.js's, line for line where it can be
 // (visionos/tests/drift-guard.spec-node.mjs holds it to theirs):
 //   radio.js:   const guide = createCityGuide({ places: guideScript.places, general: guideScript.general, generalCursor });
-//               createRadioHost(context, bus, gain, () => player, guide, () => hostOn && !blocked && !isMuted() && !document.hidden && !budget?.onFoot,
+//               createRadioHost(context, bus, gain, () => player, guide, () => hostOn && voicesOn() && !blocked && !isMuted() && !document.hidden && !budget?.onFoot,
 //                 { clipUrl, ..., host: savedBayFmHost(), budget, musicOn: () => enabled && !blocked, onLine: line => { ...setItem('bayFmGuideCursor', ...) } })
 //   grid.js:    createVoiceBudget({ clock: () => audioContext.currentTime })
 //   main.js:    if (mode !== 'intro' && !race.launching() && !lineOnAir && (audioContext?.currentTime ?? 0) - lineEndedAt > 8) radio?.update({x:car.x, z:car.z, driving:mode !== 'flight' && !walking.player && !missionOn, weather});
 //               (one voice at a time: a line from Dax's story voices or a rocket's call takes the air and the host
 //               waits 8 s after it; the headset speaks neither, and has no missions, so neither holds him here)
+//   (voicesOn: voices/switch.mjs, the game's one switch for every spoken line, issue 700; on the headset
+//   only the host speaks, so it is his alone. radio.js: `onVoicesChange((on) => { if (!on) host.cancel(true); });`)
 //   and what cuts a line short: radio.js toggleHost `if (!hostOn) host.cancel(true);`, toggle (the
 //   music off) `host.cancel()`, setHost, the page hidden `host.cancel()`; main.js, the sound muted,
 //   `radio?.cancelBreak()`. visionos/tests/bay-fm.spec-node.mjs runs radio.js itself beside this.
@@ -27,9 +29,11 @@ import { joinInProgress } from '../../waterfront/bay-fm/live.mjs';
 import guideScript from '../../waterfront/bay-fm/guide-lines.json' with { type: 'json' };
 import { createSongGap } from '../../waterfront/bay-fm/song-gap.mjs';
 import { MUSIC_LEVEL } from '../../waterfront/mix.mjs';
+import { VOICES_KEY } from '../../waterfront/voices/switch.mjs';
 
 /** radio.js: the music's own gain (`gain.gain.value = MUSIC_LEVEL`, mix.mjs) and the key the general lines' place in their rotation is kept under. */
-export const BAY_FM = Object.freeze({ musicLevel: MUSIC_LEVEL, cursorKey: 'bayFmGuideCursor', hostKey: 'bayFmHost' });
+/** (voicesKey: the game's voices switch, voices/switch.mjs VOICES_KEY, 'on' or 'off', which the app keeps too) */
+export const BAY_FM = Object.freeze({ musicLevel: MUSIC_LEVEL, cursorKey: 'bayFmGuideCursor', hostKey: 'bayFmHost', voicesKey: VOICES_KEY });
 /** The hosts the game's script names, first the default (radio.js BAY_FM_HOSTS, savedBayFmHost). */
 export const BAY_FM_HOST_IDS = Object.freeze(Object.keys(guideScript.hosts));
 /** The general lines (station idents and the like) the guide fills long stretches with, as the script has them. */
@@ -145,7 +149,7 @@ export function createBayFm({ seconds = {}, store, host: firstHost = BAY_FM_HOST
   const clipUrl = (hostId, id) => (Number.isFinite(seconds[hostId]?.[id]) ? `${CLIP}${hostId}/${id}` : null);
 
   // -- radio.js and grid.js, as they make the guide, the budget and the host
-  let hostOn = true, enabled = false, blocked = false, muted = false, hidden = false;
+  let hostOn = true, voices = true, enabled = false, blocked = false, muted = false, hidden = false;
   // (radio.js toggle: when the music went off on the page's clock, performance.now(), which runs on
   // through the app's pause as the game's does; and whether a song was ever put on, player.src)
   let wall = 0, offAt = null, everOn = false;
@@ -166,7 +170,7 @@ export function createBayFm({ seconds = {}, store, host: firstHost = BAY_FM_HOST
   const step = { gain: audio.param('step', 1, { quiet: true }) }, stepped = false;
   let line = null, lines = 0;
   const host = createRadioHost(context, {}, gain, () => player, guide,
-    () => hostOn && !blocked && !isMuted() && !hidden && !budget?.onFoot,
+    () => hostOn && voices && !blocked && !isMuted() && !hidden && !budget?.onFoot,
     { clipUrl, host: BAY_FM_HOST_IDS.includes(firstHost) ? firstHost : BAY_FM_HOST_IDS[0], budget, musicOn: () => enabled && !blocked, onLine: (next) => {
       // Continue the general rotation across page reloads and short rides.
       try { store?.setItem(BAY_FM.cursorKey, String(guide.status().generalCursor)); } catch { /* optional */ }
@@ -179,8 +183,9 @@ export function createBayFm({ seconds = {}, store, host: firstHost = BAY_FM_HOST
      * One display frame. `dt`: seconds since the last (the radio's clock runs only while `running`:
      * the app's pause holds the audio as a suspended context does, and a held host starts nothing).
      * `car`: { x, z } the cab; `launching`: the race's start (race/index.js launching), when main.js
-     * does not update the radio. `on`: { voice, music, muted, hidden }: the host's voice and Bay FM's
-     * music as chosen (bayFmVoice, bayFmOn), the sound muted, the app away. `music`: the player's
+     * does not update the radio. `on`: { voice, music, muted, hidden, voices }: the host's voice and Bay FM's
+     * music as chosen (bayFmVoice, bayFmOn), the sound muted, the app away, and the game's voices
+     * switch (voices/switch.mjs voicesOn, kept under VOICES_KEY: on unless turned off). `music`: the player's
      * { playing, at, length } (seconds). `host`: the chosen host's id (bayFmHost). Returns what the
      * host asked of the audio since the last frame.
      */
@@ -192,8 +197,11 @@ export function createBayFm({ seconds = {}, store, host: firstHost = BAY_FM_HOST
       if (hostId && BAY_FM_HOST_IDS.includes(hostId)) host.setHost(hostId);
       // (radio.js toggleHost: `if (!hostOn) host.cancel(true);`; toggle, music off: `host.cancel()`;
       // grid.js, the sound muted: `radio?.cancelBreak()`; the page hidden: `host.cancel()`)
-      const voice = on.voice !== false, playMusic = Boolean(on.music);
+      const voice = on.voice !== false, playMusic = Boolean(on.music), speaking = on.voices !== false;
       if (hostOn && !voice) host.cancel(true);
+      // (radio.js: `onVoicesChange((on) => { if (!on) host.cancel(true); });`, all the voices turned off)
+      if (voices && !speaking) host.cancel(true);
+      voices = speaking;
       if (enabled && !playMusic) { host.cancel(); offAt = wall; }
       // (radio.js toggle, the music back on: Bay FM played on while it was off, bay-fm/live.mjs; the
       // player's place is where it stopped, as the app last told it)

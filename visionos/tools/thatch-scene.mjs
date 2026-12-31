@@ -4,7 +4,9 @@
 // The game's coastal shader darkens each site's turf near the cab (coastal-shader.mjs amongBlades). The
 // scene carries, for each coastal site, the lawn's own lattice near the drive's streets (its corners'
 // heights as the city file draws them, the site's raise over the one under it included, and their smooth
-// normals; which of its triangles the city draws) and a grid of the turf the eye sees there, cut finer
+// normals; which of its triangles the city draws), in the parts of 2.5 m the game lays a cell in where the
+// ground is not flat (landscape/patch.mjs; a flat cell's two triangles cut into its parts' on the same
+// diagonal, their points on its planes), and a grid of the turf the eye sees there, cut finer
 // than the lattice (thatchCuts: about the site's picture's texel): the shader's own turf (the coastal
 // capture's turf picture: turfMap less the shore, as capture-coastal-ground.mjs THATCH_EDITS draws it) x
 // the site's outline x what any site drawn over it leaves seen. Only what lies within the blade field's
@@ -18,6 +20,9 @@ import { readPNG } from './road-air.mjs';
 import { encodePNG, writeFCMesh } from './fcmesh.mjs';
 import { streetDistance } from './capture-turf-tufts.mjs';
 import { THATCH_SHADE, THATCH_NEAR, THATCH_OPACITY, THATCH_LIFT, LATTICE_M, RAMP, thatchTint, thatchCuts } from '../core/thatch-shade.mjs';
+import { PATCH_CELL, PATCH_PARTS } from '../../waterfront/landscape/patch.mjs';
+
+if (LATTICE_M !== PATCH_CELL / PATCH_PARTS) throw new Error(`thatch: core/thatch-shade.mjs LATTICE_M ${LATTICE_M} is not the game's parts (patch.mjs ${PATCH_CELL} m / ${PATCH_PARTS})`);
 
 export const THATCH_FILE = 'thatch.fcm';
 export const THATCH_BIN = 'thatch.bin';
@@ -62,22 +67,46 @@ export function exportThatch({ coastal, segments, radius }) {
     const over = sites.map((o, j) => ({ o, j })).filter(({ o, j }) => j > k && o.raise > c.raise
       && o.rec.picture.lo[0] < rec.picture.hi[0] && rec.picture.lo[0] < o.rec.picture.hi[0] && o.rec.picture.lo[1] < rec.picture.hi[1] && rec.picture.lo[1] < o.rec.picture.hi[1]);
     const seen = (x, z) => pictureAt(rec.picture, turf, x, z) * pictureAt(rec.picture, alpha, x, z) * over.reduce((p, { o, j }) => p * (1 - pictureAt(o.rec.picture, alphas[j], x, z)), 1);
-    // the lattice's corners and drawn triangles (the game's lattice lies on whole 10 m)
+    // the lattice's points and drawn triangles: the game's lattice in its 2.5 m parts (landscape/patch.mjs). A cell laid
+    // in parts is drawn by its parts' own triangles; a flat cell's two triangles are cut into the parts' on the same
+    // diagonal (the north-west triangle's parts i + j < 3 whole and its halves on i + j = 3, the south-east's past it),
+    // their points on its planes, heights and normals blended between its corners as the GPU blends them
     const P = c.site.positions, I = c.site.indices, N = c.normals;
     const index = (v) => {
       const li = Math.round(P[v * 3] / LATTICE_M), lj = Math.round(P[v * 3 + 2] / LATTICE_M);
-      if (Math.abs(li * LATTICE_M - P[v * 3]) > 1e-3 || Math.abs(lj * LATTICE_M - P[v * 3 + 2]) > 1e-3) throw new Error(`thatch: ${rec.id}'s corner ${v} is off the game's 10 m lattice`);
+      if (Math.abs(li * LATTICE_M - P[v * 3]) > 1e-3 || Math.abs(lj * LATTICE_M - P[v * 3 + 2]) > 1e-3) throw new Error(`thatch: ${rec.id}'s corner ${v} is off the game's ${LATTICE_M} m lattice`);
       return [li, lj];
     };
-    const drawn = [];
+    const drawn = [], points = new Map();
+    // (a point: [height, nx, ny, nz]; a corner of the game's own mesh keeps its own normal, which a point blended in a
+    // flat cell beside it yields to: the one place two of the game's triangles meeting there shade from two normals)
+    const point = (li, lj, value, own) => {
+      const key = li + ',' + lj, had = points.get(key);
+      if (!had || (own && !had.own)) points.set(key, { li, lj, value, own });
+    };
     for (let t = 0; t < I.length; t += 3) {
       const corners = [I[t], I[t + 1], I[t + 2]];
       if (!c.outline(corners.map((v) => [P[v * 3], P[v * 3 + 2]]))) continue;
+      // (the near triangles only: one with a corner within reach of a street, give or take a cell)
+      if (!corners.some((v) => toStreet(P[v * 3], P[v * 3 + 2]) <= reach + PATCH_CELL)) continue;
       const at = corners.map(index), ci = Math.min(...at.map((q) => q[0])), cj = Math.min(...at.map((q) => q[1]));
-      const nw = at.some((q) => q[0] === ci && q[1] === cj);
-      // (the near triangles only: one with a corner within reach of a street)
-      const near = corners.some((v) => toStreet(P[v * 3], P[v * 3 + 2]) <= reach + LATTICE_M);
-      if (near) drawn.push({ ci, cj, nw, corners });
+      const nw = at.some((q) => q[0] === ci && q[1] === cj), span = Math.max(...at.map((q) => q[0])) - ci;
+      const value = (v) => [P[v * 3 + 1] + c.raise, N[v * 3], N[v * 3 + 1], N[v * 3 + 2]];
+      corners.forEach((v, k) => point(at[k][0], at[k][1], value(v), true));
+      if (span === 1) { drawn.push({ ci, cj, nw }); continue; }
+      if (span !== PATCH_PARTS) throw new Error(`thatch: ${rec.id}'s triangle ${t / 3} is neither a part's nor a whole cell's (${span} steps)`);
+      // (A the right-angled corner, B along x from it, C along z: steps u, w from A toward them)
+      const corner = (i, j) => value(corners[at.findIndex((q) => q[0] === i && q[1] === j)]);
+      const [A, B, C] = nw ? [corner(ci, cj), corner(ci + span, cj), corner(ci, cj + span)] : [corner(ci + span, cj + span), corner(ci, cj + span), corner(ci + span, cj)];
+      for (let j = 0; j <= span; j++) for (let i = 0; i <= span; i++) {
+        const u = nw ? i : span - i, w = nw ? j : span - j;
+        if (u + w > span) continue;
+        point(ci + i, cj + j, A.map((e, k) => (e * (span - u - w) + B[k] * u + C[k] * w) / span), false);
+      }
+      for (let j = 0; j < span; j++) for (let i = 0; i < span; i++) {
+        if (nw ? i + j <= span - 1 : i + j >= span) drawn.push({ ci: ci + i, cj: cj + j, nw: true });
+        if (nw ? i + j <= span - 2 : i + j >= span - 1) drawn.push({ ci: ci + i, cj: cj + j, nw: false });
+      }
     }
     if (!drawn.length) continue;
     const n = thatchCuts(rec.picture.texel[0]), step = LATTICE_M / n;
@@ -104,15 +133,19 @@ export function exportThatch({ coastal, segments, radius }) {
     L.w = Math.floor(gi1 / n) + 2 - L.i0; L.h = Math.floor(gj1 / n) + 2 - L.j0;
     const heights = new Float32Array(L.w * L.h).fill(NaN), normals = new Float32Array(L.w * L.h * 3), cells = new Uint8Array((L.w - 1) * (L.h - 1));
     let kept = 0;
+    const inBlock = (i, j) => i >= L.i0 && j >= L.j0 && i < L.i0 + L.w && j < L.j0 + L.h;
     for (const d of drawn) {
       if (d.ci < L.i0 || d.cj < L.j0 || d.ci >= L.i0 + L.w - 1 || d.cj >= L.j0 + L.h - 1) continue;
-      cells[(d.cj - L.j0) * (L.w - 1) + d.ci - L.i0] |= d.nw ? 1 : 2;
-      kept++;
-      for (const v of d.corners) {
-        const [li, lj] = index(v), o = (lj - L.j0) * L.w + li - L.i0;
-        heights[o] = P[v * 3 + 1] + c.raise;
-        normals.set([N[v * 3], N[v * 3 + 1], N[v * 3 + 2]], o * 3);
-      }
+      const bit = d.nw ? 1 : 2, o = (d.cj - L.j0) * (L.w - 1) + d.ci - L.i0;
+      if (!(cells[o] & bit)) kept++;
+      cells[o] |= bit;
+    }
+    // (the points of the drawn triangles in the block; a point no kept triangle reaches is never read)
+    for (const { li, lj, value } of points.values()) {
+      if (!inBlock(li, lj)) continue;
+      const o = (lj - L.j0) * L.w + li - L.i0;
+      heights[o] = value[0];
+      normals.set(value.slice(1), o * 3);
     }
     const tint = thatchTint(rec.turfMean);
     materials.push({ name: `thatch-${rec.id}`, base: [...tint.map((v) => +v.toFixed(6)), +THATCH_OPACITY.toFixed(6)], roughness: 1, metallic: 0, opacityTex: 0, alpha: 'blend', depthWrite: false, wrap: 'clamp', filter: 'linear' });

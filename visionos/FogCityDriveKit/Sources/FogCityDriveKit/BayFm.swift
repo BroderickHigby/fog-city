@@ -22,11 +22,15 @@ public enum BayFm {
         public static let hidden = Flags(rawValue: 16)
         /// The music is playing now.
         public static let playing = Flags(rawValue: 32)
+        /// The game's voices switch is turned off (voices/switch.mjs, kept under "fogcity.voices.v1").
+        public static let voicesOff = Flags(rawValue: 64)
     }
 
     /// What the app tells the host each frame: the choices, and the music's player as it stands.
     public struct Radio: Equatable {
         public var voice = true
+        /// The game's one switch for every spoken line (voices/switch.mjs voicesOn): on unless turned off.
+        public var voices = true
         public var music = false
         public var muted = false
         public var hidden = false
@@ -46,6 +50,7 @@ public enum BayFm {
             if muted { f.insert(.muted) }
             if hidden { f.insert(.hidden) }
             if playing { f.insert(.playing) }
+            if !voices { f.insert(.voicesOff) }
             return f
         }
     }

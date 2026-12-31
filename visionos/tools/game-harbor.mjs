@@ -10,7 +10,7 @@ export const HARBOR_MAIN_LINES = [
   'const harborGrade = createHarborGrade(scene, { world, roads, routeCurbs, shadows: !low, streamed: true });',
   'const curbs = harborGrade.wrapCurbs({',
   'const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads, streetJson, knocks, standing, (x, z) => junctionTop(x, z) !== null));',
-  '?? pier39.platformHeight(x,z) ?? wharfHeight(x,z) ?? harborGrade.model.deckAt(x,z) ?? fourthDeckHeight(x,z);',
+  '?? streetcarPlatform(x,z) ?? wharfHeight(x,z) ?? harborGrade.model.deckAt(x,z) ?? fourthDeckHeight(x,z);',
 ];
 
 /** The game's own harbour grade on its loaded city (world.mjs loadWorld's result), made once a city. */

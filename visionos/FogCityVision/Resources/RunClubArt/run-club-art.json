@@ -2,7 +2,7 @@
  "format": "fog-city-run-club-art",
  "formatVersion": 1,
  "inputs": {
-  "waterfront/marina-trail/run-club.js": "ca2e70650164ba2d3c5be69263efc83bb219a34b882ff03cdcf3567dbe07b9f7",
+  "waterfront/marina-trail/run-club.js": "ec172db0beda7455e9a39f2ad56ebebfdae6649178068be5d73521b535ac6b54",
   "visionos/tools/capture-run-club-art.mjs": "f59287c9494f219e44cc37861ed5a1592d57dd87413dad7139f44c74638c8fcf",
   "visionos/tools/run-club-art-entry.mjs": "ba60a0f0f38a2c22331835f94b73bacbdc926fdf6d26c73e8957bf2912a2f288"
  },

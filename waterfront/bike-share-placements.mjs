@@ -23,12 +23,21 @@ export const BIKE_SHARE_RULES = Object.freeze({
   medianM: 16,
 });
 
+/** The longest piece of curb (a sidewalk strip) is a little shorter than this. */
+const PIECE_M = 4.5;
+
 /** Station GLB per size (file stem; add .glb or _lod1.glb) and plate length (bike-share.json lengthM). */
 export const STATION_FILES = Object.freeze({ 8: 'bike-station-08', 12: 'bike-station-12', 19: 'bike-station-19' });
 export const STATION_LENGTH_M = Object.freeze({ 8: 7.52, 12: 10.72, 19: 16.32 });
 
 /** The station file for a dock count: up to 10 docks the 8, up to 15 the 12, more the 19. */
 export const stationSize = (docks) => (docks <= 10 ? 8 : docks <= 15 ? 12 : 19);
+
+/**
+ * How far from a station's own place its plan depends on the sidewalks: it takes the nearest curb within snapM, the row needs its length with
+ * endClearM at both ends from there, and a piece of curb belongs to the square of street that its middle lies in.
+ */
+export const planReach = (len, rules = BIKE_SHARE_RULES) => rules.snapM + len + 2 * rules.endClearM + PIECE_M;
 
 export function planBikeStations(segments, stations, { rules = BIKE_SHARE_RULES, lengths = STATION_LENGTH_M, near = null } = {}) {
   const runs = sidewalkRuns(segments, FURNITURE_RULES).filter((run) => run.width >= rules.minWidthM);
@@ -68,7 +77,7 @@ export function planBikeStations(segments, stations, { rules = BIKE_SHARE_RULES,
     // Local +X in the world is (cos yaw, -sin yaw); tilt raises the +X end when the kerb climbs that way.
     const sign = Math.sign((e1.x - e0.x) * Math.cos(yaw) - (e1.z - e0.z) * Math.sin(yaw)) || 1;
     const tilt = sign * Math.atan2(e1.y - e0.y, len);
-    placed.push({ id: String(st.id), file: STATION_FILES[size], size, len, x: p.x, y: (e0.y + e1.y) / 2, z: p.z, yaw, tilt, run, s, edge: run.edge });
+    placed.push({ id: String(st.id), station: { x: st.x, z: st.z }, file: STATION_FILES[size], size, len, x: p.x, y: (e0.y + e1.y) / 2, z: p.z, yaw, tilt, run, s, edge: run.edge });
   }
   return { stations: placed.map(({ run, ...rest }) => rest), skipped };
 }

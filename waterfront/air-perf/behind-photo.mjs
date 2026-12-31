@@ -70,6 +70,11 @@ export function createPhotoPrograms({ may, note = () => {}, now = () => performa
         }
       } finally { reading = false; }
     },
+    /** Is there a linked one that nobody has read yet? */
+    asks(skip = () => false) {
+      for (const program of own.keys()) if (!read.has(program) && !gone(program) && !skip(program) && program.isReady()) return true;
+      return false;
+    },
     isRead: (program) => !own.has(program) || read.has(program),
     /** It was drawn elsewhere (ready-made.mjs): no draw has to ask for it any more. */
     known(program) { if (own.has(program)) { program.getUniforms = own.get(program); own.delete(program); read.delete(program); } },
@@ -89,5 +94,34 @@ export function createPhotoPrograms({ may, note = () => {}, now = () => performa
     get left() { return own.size; },
     /** The photo goes: each program answers for itself again. */
     end() { for (const [program, uniforms] of own) program.getUniforms = uniforms; own.clear(); read.clear(); },
+  };
+}
+
+/** So long (ms) a picture behind the start menu may draw what no picture had before. */
+export const FIRST_LOOKS_MS = 20;
+/**
+ * Behind the start menu, before the press, the page is wanted between two pictures: somebody may press. What a picture draws for the first time
+ * costs it most, because its shapes and pictures go to the chip then (60 ms in the first picture at the Ferry Building). So when that took `most`
+ * ms, the rest of what is new is left out, and the next picture goes on. off(): the photo is in front, and the page may stand still.
+ */
+export function createFirstLooks({ off, most = FIRST_LOOKS_MS, now = () => performance.now() }) {
+  const had = new WeakSet();
+  let spent = 0, leaves = false, left = false; // (leaves, left: something was left out of this picture, of the last one)
+  const isNew = (object) => !off() && !had.has(object);
+  return {
+    /** Does this picture have time for the object? */
+    may(object) { if (!isNew(object) || spent < most) return true; leaves = true; return false; },
+    /** run(): draws it, and says whether it could be drawn. */
+    draw(object, run) {
+      if (!isNew(object)) return run();
+      const from = now(), drawn = run();
+      spent += now() - from;
+      if (drawn) had.add(object);
+      return drawn;
+    },
+    /** A picture is over. */
+    picture() { left = leaves; leaves = false; spent = 0; },
+    /** Did the last picture have no time for something? */
+    get left() { return left; },
   };
 }

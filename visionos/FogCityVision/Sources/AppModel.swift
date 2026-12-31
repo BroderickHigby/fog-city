@@ -87,6 +87,9 @@ final class AppModel {
     }
     var bayFmVoice: Bool
     var bayFmHost: String
+    /// The game's one switch for every spoken line (waterfront/voices/switch.mjs, owner's ask, issue 700):
+    /// on unless turned off, kept as "on" / "off" under the game's key. On the headset only Bay FM's host speaks.
+    var voices: Bool
 
     /// Keep the choices (views call this when one changes).
     func savePreferences() {
@@ -96,6 +99,7 @@ final class AppModel {
         if let musicChosen { d.set(musicChosen ? "1" : "0", forKey: Keys.music) }
         d.set(bayFmVoice ? "1" : "0", forKey: Keys.voice)
         d.set(bayFmHost, forKey: Keys.host)
+        d.set(voices ? "on" : "off", forKey: Keys.voices)
         d.set(raceOn ? "1" : "0", forKey: Keys.race)
         d.set(choice == .shift ? "1" : "0", forKey: Keys.shift)
         d.set(rivalCount, forKey: Keys.rivals)
@@ -303,6 +307,8 @@ final class AppModel {
     enum Keys {
         // (the web game's localStorage keys, waterfront/radio.js, as exported in the slice's audio.bayFm.preferences)
         static let music = "bayFmOn", voice = "bayFmVoice", host = "bayFmHost"
+        /// The game's voices switch (voices/switch.mjs VOICES_KEY).
+        static let voices = "fogcity.voices.v1"
         /// The song the last drive started Bay FM on (bay-fm/first-song.mjs's key): the next starts on another.
         static let firstSong = "bayFmFirstSong"
         static let controls = "visionControls", comfort = "visionComfort", race = "visionRace", rivals = "visionRivals", shift = "visionShift"
@@ -324,6 +330,8 @@ final class AppModel {
         musicChosen = d.string(forKey: Keys.music).map { $0 == "1" }
         bayFmVoice = (d.string(forKey: Keys.voice) ?? "1") == "1"
         bayFmHost = d.string(forKey: Keys.host) ?? "a"
+        // (switch.mjs voicesOn: `storage?.getItem(VOICES_KEY) !== 'off'`)
+        voices = d.string(forKey: Keys.voices) != "off"
         choice = (d.string(forKey: Keys.race) ?? "1") == "1" ? .race : d.string(forKey: Keys.shift) == "1" ? .shift : .sightseeing
         let saved = d.integer(forKey: Keys.rivals)
         rivalCount = AppModel.fields.contains(saved) ? saved : 3

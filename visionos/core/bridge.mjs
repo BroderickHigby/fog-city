@@ -15,7 +15,8 @@ export const MODES = Object.freeze({ pad: 0, digital: 1, assist: 2, raw: 3, driv
 /** Bits of a digital tick's first argument. In a race `reverse` is the brake, `handbrake` the drift button and `kickdown` the boost button. */
 export const KEYS = Object.freeze({ gas: 1, reverse: 2, left: 4, right: 8, handbrake: 16, kickdown: 32 });
 /** Bits of bayFm()'s flags: the radio's clock runs, the host's voice is chosen on, Bay FM's music is chosen on, the sound is muted, the app is away, the music is playing. */
-export const BAY_FM_FLAGS = Object.freeze({ running: 1, voice: 2, music: 4, muted: 8, hidden: 16, playing: 32 });
+/** (voicesOff: the game's voices switch turned off, voices/switch.mjs; a frame without the bit has them on, as the game does unless they were turned off) */
+export const BAY_FM_FLAGS = Object.freeze({ running: 1, voice: 2, music: 4, muted: 8, hidden: 16, playing: 32, voicesOff: 64 });
 
 /** carVoice()'s layout: the loops in order, CAR_LOOP_STRIDE numbers each, then CAR_CHAIN numbers (core/car-voice.mjs). */
 export const CAR_VOICE = Object.freeze({ loops: CAR_LOOPS, stride: CAR_LOOP_STRIDE, chain: CAR_CHAIN, length: CAR_LOOPS.length * CAR_LOOP_STRIDE + CAR_CHAIN });
@@ -76,7 +77,7 @@ export function createBridge(sliceText, options = {}) {
     bayFm(dt, flags, at, length, host) {
       const f = flags | 0, has = (bit) => Boolean(f & bit);
       const calls = core.bayFm({ dt, running: has(BAY_FM_FLAGS.running),
-        on: { voice: has(BAY_FM_FLAGS.voice), music: has(BAY_FM_FLAGS.music), muted: has(BAY_FM_FLAGS.muted), hidden: has(BAY_FM_FLAGS.hidden) },
+        on: { voice: has(BAY_FM_FLAGS.voice), music: has(BAY_FM_FLAGS.music), muted: has(BAY_FM_FLAGS.muted), hidden: has(BAY_FM_FLAGS.hidden), voices: !has(BAY_FM_FLAGS.voicesOff) },
         music: { playing: has(BAY_FM_FLAGS.playing), at, length }, host: String(host || '') }, bayFmClips);
       const info = core.bayFmInfo(), line = info?.line ?? null;
       if (!calls.length && line === bayFmLine) return '';

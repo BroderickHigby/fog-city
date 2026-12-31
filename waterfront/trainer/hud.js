@@ -4,7 +4,7 @@ import { miles, kcal, averageWatts, zone, ZONE_COLORS } from './ride.mjs';
 
 const CSS = `
 #trainer-hud{position:absolute;right:24px;bottom:142px;z-index:6;min-width:208px;padding:10px 12px 9px;border-radius:10px;
-  background:rgba(12,16,20,.78);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#eef2f5;
+  background:rgba(12,16,20,.86);color:#eef2f5;
   font:500 12px/1.25 system-ui,-apple-system,"Segoe UI",sans-serif;pointer-events:none;box-shadow:0 6px 22px rgba(0,0,0,.28)}
 #trainer-hud[hidden]{display:none}
 #trainer-hud .th-top{display:flex;align-items:baseline;gap:8px}
@@ -20,6 +20,9 @@ const CSS = `
 #trainer-hud .th-status:empty{display:none}
 #trainer-hud .th-hint{margin-top:8px;padding:6px 8px;border-radius:6px;background:#f2c230;color:#0b0f12;font:800 13px/1.25 system-ui,sans-serif;max-width:230px}
 #trainer-hud .th-hint:empty{display:none}
+/* (the race's own words at the right, "Passed Ana · 7th" and "Grab the NOS", would lie on this card: with it up they stand beside it) */
+@media (pointer:fine) and (min-width:900px){body:has(#trainer-hud:not([hidden])) #hud #race-pay{right:296px;bottom:156px}
+  body:has(#trainer-hud:not([hidden])) #race-nos-hint{right:296px;bottom:200px}}
 @media (max-width:700px){#trainer-hud{right:12px;bottom:96px;min-width:170px}#trainer-hud .th-watts{font-size:30px}}
 `;
 
@@ -38,7 +41,7 @@ export function createTrainerHud({ parent = document.body } = {}) {
   el.hidden = true;
   el.setAttribute('role', 'group');
   el.setAttribute('aria-label', 'Ride');
-  el.innerHTML = `<div class="th-top"><span class="th-watts" data-k="watts">0</span><span class="th-unit">W</span><span class="th-zone" data-k="zone">Z1</span></div>
+  el.innerHTML = `<div class="th-top"><span class="th-watts" data-k="watts">0</span><span class="th-unit">W</span><span class="th-zone" data-k="zone">Z1</span><span class="th-resist" data-k="resist" style="margin-left:8px;font-size:12px;font-weight:700;letter-spacing:.04em;opacity:.9"></span></div>
     <div class="th-bar"><i data-k="bar"></i></div>
     <div class="th-grid">
       <div><b data-k="cadence">0</b><small>RPM</small></div>
@@ -74,13 +77,14 @@ export function createTrainerHud({ parent = document.body } = {}) {
       clearTimeout(noticeTimer);
       noticeTimer = setTimeout(() => { notice.hidden = true; }, 8000);
     },
-    update({ watts, cadence, heartRate, speed, grade, log, ftp, units, active, carSpeed, gear, steering = 'you' }) {
+    update({ watts, cadence, heartRate, speed, grade, log, ftp, units, active, carSpeed, gear, resist = '', steering = 'you' }) {
       // (written only when it changes: rewriting the attribute every frame makes the page restyle every frame)
       if (el.hidden !== !active) el.hidden = !active;
       if (!active) return;
       const z = zone(watts, ftp), color = ZONE_COLORS[z - 1];
       set('watts', String(Math.round(watts)));
       set('zone', 'Z' + z);
+      set('resist', resist);
       if (last.color !== color) { last.color = color; k.zone.style.background = color; k.bar.style.background = color; }
       const share = Math.min(1, watts / (ftp * 1.5));
       if (Math.abs((last.share ?? -1) - share) > 0.01) { last.share = share; k.bar.style.width = (share * 100).toFixed(1) + '%'; }

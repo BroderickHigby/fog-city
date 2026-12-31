@@ -2,9 +2,9 @@
  "format": "fog-city-vision-playground-badges",
  "formatVersion": 1,
  "inputs": {
-  "waterfront/playground/view.js badgeTexture": "5a07a825c1070989d27c89a043d99300983108884173724917971b1356c9818c",
+  "waterfront/playground/view.js badgeTexture": "ebecd69bc83ef1e7452b1cdd185d1b246e75595fe39ada30e8e62bf77111f5fb",
   "waterfront/playground/challenges.mjs KINDS": "a225fe1bdf10648a2668fee787c626b17e921f2fddef67376b5aa567d6125791",
-  "visionos/tools/capture-playground-badges.mjs": "ed76edfa06af6b60a0d0d36fbe0eaaee816cc99b621d963044a6fbe1337850a4",
+  "visionos/tools/capture-playground-badges.mjs": "7755a6ead2a7d775247f90aa09a2f836e0dac3a30af00cc27185bde1e9cdf3d8",
   "visionos/tools/playground-badges-entry.mjs": "db7fae301bde0ae2bbece545043bd49b26e24eae614eb36bac784a1288b9599f"
  },
  "images": {

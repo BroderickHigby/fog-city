@@ -461,6 +461,66 @@
  },
  "rasters": [
   {
+   "id": "rincon-north-bed",
+   "bounds": [
+    273,
+    351,
+    308,
+    438
+   ],
+   "bed": true,
+   "chunks": 0,
+   "tufts": 0
+  },
+  {
+   "id": "rincon-oval",
+   "bounds": [
+    304,
+    382,
+    365,
+    471
+   ],
+   "bed": true,
+   "chunks": 0,
+   "tufts": 0
+  },
+  {
+   "id": "rincon-path-bed",
+   "bounds": [
+    311,
+    438,
+    358,
+    484
+   ],
+   "bed": true,
+   "chunks": 0,
+   "tufts": 0
+  },
+  {
+   "id": "rincon-round",
+   "bounds": [
+    356,
+    479,
+    398,
+    513
+   ],
+   "bed": true,
+   "chunks": 0,
+   "tufts": 0
+  },
+  {
+   "id": "brannan-lawn",
+   "bounds": [
+    516,
+    1212,
+    540,
+    1331
+   ],
+   "bed": true,
+   "chunks": 0,
+   "tufts": 0
+  },
+  {
    "id": "west-park-0",
    "bounds": [
     -1500,
@@ -617,66 +677,6 @@
    "tufts": 91
   },
   {
-   "id": "rincon-north-bed",
-   "bounds": [
-    273,
-    351,
-    308,
-    438
-   ],
-   "bed": true,
-   "chunks": 0,
-   "tufts": 0
-  },
-  {
-   "id": "rincon-oval",
-   "bounds": [
-    304,
-    382,
-    365,
-    471
-   ],
-   "bed": true,
-   "chunks": 0,
-   "tufts": 0
-  },
-  {
-   "id": "rincon-path-bed",
-   "bounds": [
-    311,
-    438,
-    358,
-    484
-   ],
-   "bed": true,
-   "chunks": 0,
-   "tufts": 0
-  },
-  {
-   "id": "rincon-round",
-   "bounds": [
-    356,
-    479,
-    398,
-    513
-   ],
-   "bed": true,
-   "chunks": 0,
-   "tufts": 0
-  },
-  {
-   "id": "brannan-lawn",
-   "bounds": [
-    516,
-    1212,
-    540,
-    1331
-   ],
-   "bed": true,
-   "chunks": 0,
-   "tufts": 0
-  },
-  {
    "id": "west",
    "bounds": [
     -6624,
@@ -727,7 +727,7 @@
  ],
  "tufts": {
   "file": "turf-tufts.bin",
-  "sha256": "3f900623d876226f56f991d5acd367ce282cdcc7b349784428662a1b19235e7c",
+  "sha256": "ef5ac7905f753e4edc7ff20ff2181288c5c7770cf45bd3b2693c9aaf880cfafc",
   "count": 155692,
   "bytes": 4384230
  },
@@ -12460,7 +12460,7 @@
     "sumZ": -530251.3701171875,
     "first": [
      -1478.933837890625,
-     4.151286602020264,
+     4.151287078857422,
      -1408.6763916015625,
      0.29779964685440063,
      0.02490105852484703,
@@ -12485,7 +12485,7 @@
     "sumZ": -585275.1530761719,
     "first": [
      -1478.933837890625,
-     4.151286602020264,
+     4.151287078857422,
      -1408.6763916015625,
      0.29779964685440063,
      0.02490105852484703,
@@ -13534,7 +13534,7 @@
  "inputs": {
   "waterfront/landscape/blades.js": "248154506df6932870a6ee64a1bcfe756fe8a5ad663c2280882529239e9ae7a6",
   "waterfront/landscape/turf.mjs": "553bd47ff8b7ddcf7fcb80fa1e59c93c609ffeb83e0014f398b17a5d57414836",
-  "waterfront/landscape/ground.js": "2fd0e6487d1a5784c257f94eba2cf53bd2e52e4fdc485e9e2dbbe2100a000814",
+  "waterfront/landscape/ground.js": "8e396f3341771d6485dabd7587cc1ff8883ec4f2aaf0032dc5a9279eca189083",
   "waterfront/landscape/turf.json": "a3446fa10436fcd03ea0eb3a0414c87b2e1a14db203776a9cef019d329ef04b0",
   "waterfront/landscape/fort-mason/turf.json": "dbecdd6425aaf356b90a1192a2491d0cf4d52f1356b5afa5e2ab5ccdfbfb20ea",
   "waterfront/landscape/surfaces.json": "0a90a043388c65cde9cdec252046f743554a20aff1667344e4296b0dc8d42d91",
@@ -13548,13 +13548,13 @@
   "waterfront/landscape/washington-campus.webp": "46146e012f3dc25270fd669e8e7e4350f81ad8ea0cba28c85962f8619e8457aa",
   "waterfront/marina-trail/alignment.mjs": "0eabc3e04c352f852114389241ba26470e83811636dc41e44195709fbd4c493a",
   "waterfront/curbs.mjs": "c475688ce624d5c5cc9300a4276433be57865d01085f8689e4b0e0082d42e077",
-  "waterfront/pier39/site.js": "2416ffbc3e776830f74c27e7e762d86e7576b9a87dee25c6531e297026da63a3",
+  "waterfront/pier39/site.js": "6cc4442f93a26f36afb910b772463acd4d3f92d744650aefe55bdbc43cacae5d",
   "waterfront/pier39/beds.json": "6d45fa420271566fc69163e32aa4b2c86595794d5f7a57870d82f77f5d43552c",
   "waterfront/pier39/beds.mjs": "431c5bc68a4de0939f5e78bc0ed380ae22dd1437a6ecd2fbd3be73c571a6fab6",
   "waterfront/pier39/grounds.json": "10298f29f6bf050f8169f5245fda7e0e603aafe854a0e505e53167558ed5ee8a",
   "waterfront/pier39/west-park.webp": "ff40ce9be69446ef2b1837d1ee25f0ecb7a3cff27c6021ed19e97a0cb5db0388",
   "waterfront/south-waterfront/sites.mjs": "9e3c7dace466058dc7e396e435d2f7e38f20846ce423c881ccfa717095ab28d8",
-  "waterfront/south-waterfront/plan.mjs": "a9371c678d10a279ab5c6a515ae0b55b4a6aacd09aececce945d0211c260535a",
+  "waterfront/south-waterfront/plan.mjs": "d36a2edb8bf9143c78b508c7f4084933c21a451817ea2a3f7e830cf07e2a5071",
   "visionos/tools/capture-turf-tufts.mjs": "6122e069c30b901f19e137fef326b25aa04117663070d54938ea3ed97dea994d",
   "ways": "65cbf6386b132d713216db38d6978c4732f49268023b26c48b187489755ae778",
   "weather": "clear",

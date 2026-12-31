@@ -5,22 +5,22 @@
  "source": "waterfront/assets/cab/riptide-spider.glb",
  "inputs": {
   "waterfront/assets/cab/riptide-spider.glb": "78b8e9b6bd0033329371ed77183f9f0ed24d34ca8ce935277d7a77d39ad465dd",
-  "waterfront/vehicle.js createCab": "c5dbcb5eac1541badb4864854352868d470cf0015e469181460a7614bd2926de",
+  "waterfront/vehicle.js createCab": "7661bf9c236267b06e34ca25a605c5309f53ebb8a84854181792bc054b1cf180",
   "waterfront/vehicle.js SPORTS_RIDES.riptide-spider": "07b2a5f50473fa6b542e19bcd07d4dadbe903e93b79502d579a1e962ec6c3b18",
   "waterfront/taxi-lighting/index.js": "f1ef2ee379f174a4b734846a0dd537df61a2745802144d2efc538f255dca4cbe",
   "waterfront/taxi-lighting/sign.js": "109d77803afae80a74efc07fb44d0e6ecbf0059ef41b200235858eae2d65c396",
   "waterfront/taxi-lighting/lens.js": "a890273dc706692e80ec12e68fe0580270a5d365bfe5b65c2bef3b1de6e51b85",
-  "waterfront/taxi-lighting/glow.js": "87904e1387fe82c07f74cb709c61b63387c0598d534f5e73410b0f5587a4d379",
+  "waterfront/taxi-lighting/glow.js": "07a0823b6038972cc521453a1c9a4fbd9f1259df23b10218e2c2cfe94f8294e5",
   "waterfront/taxi-lighting/conditions.mjs": "835e311d4c4595633fc33d4a654c66bec460332c94d276e8497e843cba251940",
-  "waterfront/cab-glass.js": "f90f55b1d04c985a9b2551c390c91178fcd6fd83bf91bfe33c5dd62636f3d279",
+  "waterfront/cab-glass.js": "0cfc9713e721cfca5b050fcc7ba4ea0fbf5ffb1140f2a149040768428d8ce7c6",
   "weather": "clear",
-  "visionos/tools/capture-game-cabs.mjs": "18c350dd1ba5e3f26e7c8b10df75ddd39d39e6c297ed3a32f4551173690f91ce",
+  "visionos/tools/capture-game-cabs.mjs": "f32c384023b2fa8567792b142624e0ce3c0abc90156dd0f5feec1189936779a1",
   "visionos/tools/game-cabs-entry.mjs": "16a53ef1ad22459e955bfdf627aa1ed3f8ce066357abd58d7d5c459c5f7fcb9f"
  },
  "model": {
   "file": "riptide-spider-ride.glb",
-  "sha256": "de703531633eabef4c1dbf1cdae2a7953ac8c28b22e464a3737909e04e899c9e",
-  "bytes": 4614252
+  "sha256": "97db6de977671f40e35a5df8b210797a1725e4283608ee340a89f17f40985631",
+  "bytes": 4614280
  },
  "ride": "Riptide Spider",
  "convertible": true,

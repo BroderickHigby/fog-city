@@ -59,15 +59,15 @@
    "key": "coastal-ground:v8",
    "colour": {
     "file": "coastal-west-colour.jpg",
-    "sha256": "72a12702e4126419e6d528391d1c42decd38136474fe5c2f2312c7f9df4cf900"
+    "sha256": "bc3c13639c6db68697421e268f0ce78419fa34508dcb78add059e5a2a1f3533e"
    },
    "alpha": {
     "file": "coastal-west-alpha.png",
-    "sha256": "86df738c6326fd75624df812f69743bce148c68bece08878954540f7b5209427"
+    "sha256": "fb79744e2e5d8abbd9c5d4031a91449064e4041c2adebd5579a3b547fa3f9b3b"
    },
    "turf": {
     "file": "coastal-west-turf.png",
-    "sha256": "346c8bafe6a353bd5becd02ee03c54b55ac109657afe64213b615c33076c94f2"
+    "sha256": "2c23ed4068cf9eec4b73e1d700b889171c369f1e0515007eba2f83fe7749d712"
    },
    "turfMean": [
     0.16281,
@@ -76,7 +76,7 @@
    ],
    "turfShare": 0.124,
    "coveredShare": 0.456,
-   "triangles": 17390
+   "triangles": 39470
   },
   {
    "id": "marina",
@@ -127,7 +127,7 @@
    ],
    "turfShare": 0.129,
    "coveredShare": 0.191,
-   "triangles": 6200
+   "triangles": 11120
   },
   {
    "id": "upper-fort-mason",
@@ -234,11 +234,11 @@
  ],
  "geometry": {
   "file": "coastal-ground.geo",
-  "sha256": "9e76307c71c2a57e8c682fb4024c107ccafebdf18922de2413e6249ce24280a7"
+  "sha256": "7f5f59fe1b7196d4b1a8918815b8b41f7ef090a1f2006fbafba7608cfb6b514b"
  },
  "errors": [],
  "inputs": {
-  "waterfront/landscape/ground.js": "2fd0e6487d1a5784c257f94eba2cf53bd2e52e4fdc485e9e2dbbe2100a000814",
+  "waterfront/landscape/ground.js": "8e396f3341771d6485dabd7587cc1ff8883ec4f2aaf0032dc5a9279eca189083",
   "waterfront/landscape/coastal-shader.mjs": "c760e378c42e102d05bfeb1e608b7cf5fc1bedcb2c68bd47c2e591f207ce35c9",
   "waterfront/landscape/sand-detail.js": "fbf330a398fa01954d334a6a8d1037627c51f030db46e5ccf5f719fd9934ae60",
   "waterfront/landscape/coast-sand.webp": "ebda0c5438d3d1b2e055e151907ad3445ce0932692d95e2fb7198aa54e35477f",

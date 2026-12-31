@@ -59,15 +59,15 @@ export const PARK_PROPS = Object.freeze([...PROP_TYPES, 'bubble', 'board', 'stri
 /** The numbers a prop takes in parkPropsPacked: its type, its tint, its basis columns X, Y, Z and its place (world). */
 export const PARK_PROP = 14;
 /** index.js: hand-sized props are a pixel past SMALL_PROP_M and not drawn there. */
-const SMALL_PROPS = new Set(['cup', 'phone', 'sandwich', 'bottle', 'bowl', 'plate', 'watermelon', 'cone', 'ball', 'tennis', 'camera', 'headphones', 'headset']);
+const SMALL_PROPS = new Set(['cup', 'phone', 'sandwich', 'bottle', 'bowl', 'plate', 'watermelon', 'cone', 'ball', 'tennis', 'camera', 'headphones', 'headset', 'taco']);
 
 // near-bodies.js: `export const outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];`,
 // `export function parkPrint(m) { if (m.kind !== 'adult' || m.sport || m.vest || m.skates || m.role === 'runner' || m.role === 'skater') return null;`
-// `return discoLook(m.seed, outfitOf(m), m.role === 'dancer'); }` and its lookLike (a page file: three.js and the body loader)
+// `return discoLook(m.seed, outfitOf(m), m.role === 'dancer' || m.hippie === true); }` (the drum circle's drummers dressed as its dancers) and its lookLike (a page file: three.js and the body loader)
 const outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];
 export function parkPrint(m) {
   if (m.kind !== 'adult' || m.sport || m.vest || m.skates || m.role === 'runner' || m.role === 'skater') return null;
-  return discoLook(m.seed, outfitOf(m), m.role === 'dancer');
+  return discoLook(m.seed, outfitOf(m), m.role === 'dancer' || m.hippie === true);
 }
 /** near-bodies.js: the figure's look of somebody whose real body is outfitOf(m): the same clothes, hair and skin from far away. */
 export function lookLike(m) {
@@ -171,9 +171,11 @@ function behind(g, view) {
  */
 export function createParkLife({ ground, grounded = () => true, low = false, sidewalk = null } = {}) {
   const caps = liveCaps(low);
-  // (index.js: `const acts = !low && params.get('busy') !== '0';`: the headset's drive is a busy one)
+  // (index.js visit(): `acts: !low && params.get('busy') !== '0'`: the headset's drive is a busy one)
   const acts = !low;
-  const groups = placeGroups(acts ? PLAN : PLAN.filter((p) => !p.act), { low }).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));
+  // (index.js: the places are looked for ahead, findPlaces in a task of its own, or as the park life is made: the same places)
+  const placesFor = ({ acts, low }) => placeGroups(acts ? PLAN : PLAN.filter((p) => !p.act), { low });
+  const groups = placesFor({ acts, low }).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));
   const byId = new Map(groups.map((g) => [g.id, g]));
   const recorder = partRecorder();
   const { props, take: takeProps } = propRecorder();

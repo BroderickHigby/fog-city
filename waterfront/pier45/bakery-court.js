@@ -107,6 +107,15 @@ function chair(kit,x,z,y,angle){
   const a=point(-.174,.64,-.20),b=point(.174,.64,-.20);
   kit.panel(a,b,point(.176,.776,-.225),point(-.176,.776,-.225),dark);
 }
+/** The cars in the court's stalls: what stands there does not wait for the court itself. */
+export function bakeryParkedCars(world){
+  const ground=(x,z)=>meshGroundHeight(world,x,z);
+  return cars.map(([x,z,heading,modelId,colour],i)=>{
+    const model=getModel.get(modelId),state=makeCar(x,z,heading,ground(x,z)+.046);
+    return {id:'pier45:boudin-parked-'+i,model,mass:model.mass,state,home:state,
+      seed:colour*4096+i,drawRange:320,awake:false};
+  });
+}
 export function addBakeryCourt(scene,world){
   const ground=(x,z)=>meshGroundHeight(world,x,z);
   const group=new T.Group();group.name='Boudin Bakery parking court';scene.add(group);
@@ -139,14 +148,9 @@ export function addBakeryCourt(scene,world){
   mesh.name='Boudin market umbrellas, outdoor tables and stall markings';
   mesh.castShadow=mesh.receiveShadow=true;
   lod.addLevel(mesh,0);lod.addLevel(distant,175,.12);group.add(lod);
-  const parkedCars=cars.map(([x,z,heading,modelId,colour],i)=>{
-    const model=getModel.get(modelId),state=makeCar(x,z,heading,ground(x,z)+.046);
-    return {id:'pier45:boudin-parked-'+i,model,mass:model.mass,state,home:state,
-      seed:colour*4096+i,drawRange:320,awake:false};
-  });
   function nearby(p){
     if(p.x < -1892 || p.x > -1852 || p.z < -1474 || p.z > -1449)return [];
     return fixed.filter(o=>Math.abs(p.x-o.x)<6.5&&Math.abs(p.z-o.z)<6.5);
   }
-  return {group,parkedCars,nearby};
+  return {group,nearby};
 }

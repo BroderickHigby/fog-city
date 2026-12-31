@@ -1,12 +1,28 @@
 // Consolidate the authored Rocketbox primitives at prototype load, never per frame. One skin,
 // one geometry and ordinary PBR maps work on legacy WebGL and both node-renderer backends.
 import * as THREE from "three";
+import type { GLTFLoaderPlugin, GLTFParser } from "three/addons/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 export interface AvatarPixels { width: number; height: number; data: Uint8Array | Uint8ClampedArray }
 export type AvatarPixelReader = (texture: THREE.Texture) => Promise<AvatarPixels>;
 /** `maxImageSide`: the largest map side allowed (default 512, the crowd's cap; Dax's body has 1024 px colour maps). */
 export interface CompactAvatarOptions { readPixels?: AvatarPixelReader; alphaTest?: number; maxImageSide?: number; side?: THREE.Side }
+
+/**
+ * The loader's plugin for a model that compactCrowdAvatar reads: `createGltfLoader().register(onlyRead)`. No draw shows its own pictures, and
+ * the compaction closes them, so the texture gate (waterfront/air-perf/texture-gate.js) leaves them alone (`fcElsewhere`). It sent them
+ * to the graphics chip and closed them some seconds later. On a slow computer that was before they were read: that person, or the cab's driver,
+ * had no body for the whole visit (2026-12-29, issue 804).
+ */
+export const onlyRead = (parser: GLTFParser): GLTFLoaderPlugin => ({
+  name: "FC_only_read",
+  beforeRoot() {
+    const loader = parser.textureLoader as THREE.ImageBitmapLoader;
+    if (loader?.isImageBitmapLoader) loader.setOptions({ ...loader.options, fcElsewhere: true } as ImageBitmapOptions); // (the browser ignores it)
+    return null;
+  },
+});
 
 // One graphics program for everybody (2026-12-25): dyed or as painted, with hair cards or without, with colors at the vertices or without.
 // People came with fourteen, each made when the first such person stood at the street, and each stopped a first visit for some 50 ms.
@@ -36,13 +52,17 @@ const MAX_IMAGE_SIDE = 512;
 interface Rect { x: number; y: number; width: number; height: number }
 interface Atlas { texture: THREE.DataTexture; rects: Rect[] }
 
-/** Set on phones: the side a body's maps are read at, at most, and whether an atlas's bytes go once it is uploaded. */
+/** Set by the page: the side a body's maps are read at, at most, and whether an atlas's bytes go once it is uploaded. */
 let saving: { side: number; releaseBytes: boolean } = { side: Infinity, releaseBytes: false };
+let released = 0;
 /**
- * Phones only (waterfront/device-profile.mjs): iPhone Safari stops a page near 2 GB. The atlases of the promenade's 22
- * bodies are 8 MB each on the graphics chip and 6 MB each in the page; read at half the side they are a quarter of that.
+ * iPhone Safari stops a page near 2 GB (waterfront/device-profile.mjs). The atlases of the promenade's 22 bodies are 8 MB
+ * each on the graphics chip and 6 MB each in the page; read at half the side (phones only) they are a quarter of that.
+ * Computers let the page's bytes go too (2026-12-29): 210 MB, the largest single thing the page kept once the city was in.
  */
 export function saveCrowdMemory({ side = Infinity, releaseBytes = false }: { side?: number; releaseBytes?: boolean } = {}): void { saving = { side, releaseBytes }; }
+/** How many atlases are on the graphics chip only: with the chip's context gone they are gone too. */
+export const crowdAtlasesReleased = (): number => released;
 
 /** Data textures are also useful to offline callers; browser GLBs carry decoded image sources. */
 async function pixels(texture: THREE.Texture): Promise<AvatarPixels> {
@@ -66,6 +86,7 @@ function releaseAfterUpload(texture: THREE.DataTexture): void {
     source.data = { data: null, width, height };
     source.dataReady = false;
     texture.onUpdate = null;
+    released++;
   };
 }
 function checkImage(image: AvatarPixels, maxSide: number): void {

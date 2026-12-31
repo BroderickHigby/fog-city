@@ -699,7 +699,8 @@ export function coverPart(ground, tile, plan) {
  * its drawn ground) whose triangles' middles lie in one tile's square, with the site's normals (made
  * over the whole site, as the game's computeVertexNormals) and its uvs in the baked picture's bounds
  * (ground.js's uv over the site's bounds, cut to the picture's). Only what carries the site's outline is
- * kept (coastalOutline): a triangle at its edge is halved, and halved again, down to COASTAL_SPLITS, each
+ * kept (coastalOutline): a triangle at its edge is halved, and halved again, down to COASTAL_SPLITS (to
+ * legs of COASTAL_LEG_M: the 2.5 m parts the game lays a cell in beside a street are not halved), each
  * half on the same plane, its normal the corners' blend.
  */
 export function coastalPart(site, normals, picture, square, outline = () => 2, raise = 0) {
@@ -726,7 +727,8 @@ export function coastalPart(site, normals, picture, square, outline = () => 2, r
   const emit = (tri, depth) => {
     const seen = outline(tri.map((q) => [q[0], q[2]]));
     if (!seen) return;
-    if (seen === 2 || depth === COASTAL_SPLITS) { for (const q of tri) I.push(vertex(q)); return; }
+    const leg = Math.max(tri[0][0], tri[1][0], tri[2][0]) - Math.min(tri[0][0], tri[1][0], tri[2][0]);
+    if (seen === 2 || depth === COASTAL_SPLITS || leg <= COASTAL_LEG_M + 1e-6) { for (const q of tri) I.push(vertex(q)); return; }
     const [a, b, c] = tri, ab = half(a, b), bc = half(b, c), ca = half(c, a);
     for (const t of [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]) emit(t, depth + 1);
   };
@@ -761,6 +763,8 @@ export function coastalStack(sites) {
  * strip a metre narrower).
  */
 export const COASTAL_SPLITS = 2;
+/** The leg no halving goes under (a 10 m leg halved COASTAL_SPLITS times; the game's own parts, landscape/patch.mjs, are as small). */
+export const COASTAL_LEG_M = 2.5;
 
 /**
  * Whether a site's outline is whole (opaque) over all of a triangle, a texel round it too: a site drawn

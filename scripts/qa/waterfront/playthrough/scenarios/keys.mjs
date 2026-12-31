@@ -2,7 +2,7 @@
 // scenarios play by keys only (keys.page.js): the first visit from the start menu on (Enter, Space, W or
 // the up arrow starts the race), and a fare shift from three starts, with E to ask for a rider.
 import { StepFailed } from '../session.mjs';
-import { driveFare, shiftEnd, shiftEnded } from './fares.mjs';
+import { driveFare, firstPay, shiftEnd, shiftEnded } from './fares.mjs';
 
 const dollars = (cents) => '$' + (cents / 100).toFixed(2);
 const PAGE = new URL('../keys.page.js', import.meta.url);
@@ -85,20 +85,19 @@ export const golden = {
     });
     if (!drop.ok) return;
 
+    const trip = s.last.fare.tripId;
     await s.step('Get paid for the fare', async () => {
-      const v = await s.until('the receipt', (v) => v.receipt && v.earnings.rides === 1, { sim: 60 });
-      if (v.receipt.amount <= 0) throw new StepFailed(`The fare paid ${dollars(v.receipt.amount)}`, { receipt: v.receipt });
-      if (v.earnings.cents !== 100000 + v.receipt.amount) throw new StepFailed(`The meter shows ${dollars(v.earnings.cents)}: not $1,000 and the fare's ${dollars(v.receipt.amount)}`);
+      const v = await firstPay(s, 100000);
       return { amount: v.receipt.amount, cents: v.earnings.cents };
     });
 
     await s.step('E asks for the next fare', async () => {
       await s.goal({ kind: 'idle' });
       await s.until('the rider to walk off', (v) => v.fare.phase !== 'drop' && !['boarded', 'exiting', 'alighting'].includes(v.fare.passenger), { sim: 60 });
-      const before = s.last.fare.tripId;
-      const sent = await press(s, 'e');
-      const v = await s.until('a new booking', (v) => v.fare.phase === 'pickup' && v.fare.tripId !== before, { sim: 30 });
-      return { sentTo: sent.target, pickup: v.fare.booking.pickup, drop: v.fare.booking.drop };
+      // (in a shift the next rider comes by themselves some seconds after the pay: then E would call them off)
+      const sent = s.last.fare.phase === 'pickup' ? null : await press(s, 'e');
+      const v = await s.until('a new booking', (v) => v.fare.phase === 'pickup' && v.fare.tripId !== trip, { sim: 30 });
+      return { sentTo: sent?.target ?? null, pickup: v.fare.booking.pickup, drop: v.fare.booking.drop };
     });
   },
 };

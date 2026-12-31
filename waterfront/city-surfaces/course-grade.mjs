@@ -24,8 +24,8 @@
 // changes under 0.9 m apply in full; city.js authoredHeight takes every graded sample through
 // courseGradeAt, so larger ones do too), and kerbs, paint and props read the same ground, so what the
 // car drives on and what is drawn stay one surface.
-import { meshGroundReader, groundWater } from '../../src/sim/world.ts';
-import { levelSource } from '../road-level/index.mjs';
+import { meshGroundReader, groundWater, setHeight } from '../../src/sim/world.ts';
+import { levelShare, levelSource } from '../road-level/index.mjs';
 
 export const GRADE = Object.freeze({
   /** Route metres graded (the race course, 24 to 5,977, with a margin). */
@@ -159,25 +159,42 @@ export const SPARE = Object.freeze({ edge: 2 });
  * height on the hill beside it, and a street that runs there would fold across its lanes (road-folds.mjs).
  */
 export function otherStreets(roads, route, margin) {
-  const own = new Set(route.streets.map((s) => s.id)), CELL = 50, cells = new Map();
+  // The city's streets lie in blocks of 500 m; the pieces of street in a cell of 50 m are looked up when somebody first
+  // asks there: a course asks in a few hundred of the city's twenty thousand cells.
+  const own = new Set(route.streets.map((s) => s.id)), CELL = 50, BLOCK = 10, blocks = new Map(), cells = new Map();
+  const cell = (v) => Math.floor(v / CELL), block = (c) => Math.floor(c / BLOCK), key = (a, b) => (a + 4096) * 8192 + b + 4096;
   for (const e of roads.edges) {
     if (own.has(e.id) || e.pedestrian || e.tunnel || e.bridge) continue;
     const r = e.widthM / 2 + margin;
-    for (let i = 1; i < e.points.length; i++) {
-      const [ax, az] = e.points[i - 1], [bx, bz] = e.points[i], seg = [ax, az, bx - ax, bz - az, r];
-      for (let cx = Math.floor((Math.min(ax, bx) - r) / CELL); cx <= Math.floor((Math.max(ax, bx) + r) / CELL); cx++) {
-        for (let cz = Math.floor((Math.min(az, bz) - r) / CELL); cz <= Math.floor((Math.max(az, bz) + r) / CELL); cz++) {
-          const key = cx + ',' + cz;
-          if (!cells.has(key)) cells.set(key, []);
-          cells.get(key).push(seg);
-        }
-      }
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const [x, z] of e.points) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+    for (let bx = block(cell(x0 - r)); bx <= block(cell(x1 + r)); bx++) for (let bz = block(cell(z0 - r)); bz <= block(cell(z1 + r)); bz++) {
+      const list = blocks.get(key(bx, bz));
+      if (list) list.push(e); else blocks.set(key(bx, bz), [e]);
     }
   }
-  return (x, z) => (cells.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL)) ?? []).some(([ax, az, dx, dz, r]) => {
-    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-    return Math.hypot(x - ax - dx * t, z - az - dz * t) < r;
-  });
+  const piecesIn = (cx, cz) => {
+    const pieces = [];
+    for (const e of blocks.get(key(block(cx), block(cz))) ?? []) {
+      const r = e.widthM / 2 + margin;
+      for (let i = 1; i < e.points.length; i++) {
+        const [ax, az] = e.points[i - 1], [bx, bz] = e.points[i];
+        if (cx < cell(Math.min(ax, bx) - r) || cx > cell(Math.max(ax, bx) + r) || cz < cell(Math.min(az, bz) - r) || cz > cell(Math.max(az, bz) + r)) continue;
+        pieces.push([ax, az, bx - ax, bz - az, r]);
+      }
+    }
+    return pieces;
+  };
+  return (x, z) => {
+    const cx = cell(x), cz = cell(z), k = key(cx, cz);
+    let pieces = cells.get(k);
+    if (!pieces) cells.set(k, pieces = piecesIn(cx, cz));
+    for (const [ax, az, dx, dz, r] of pieces) {
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      if (Math.hypot(x - ax - dx * t, z - az - dz * t) < r) return true;
+    }
+    return false;
+  };
 }
 
 /**
@@ -187,7 +204,7 @@ export function otherStreets(roads, route, margin) {
  * they are; the north course's Bay St crest by default), append (another course after the first: samples
  * graded before stay as they are), and for a course that keeps jumps (race/hills.mjs): crests (smoothed with their
  * own Gaussian), tables (cross streets kept level), kerb (samples this far past the edge take the road's grade)
- * and kerbSpan (the metres that wider kerb applies on), spare (otherStreets: past SPARE.edge those keep their ground). Returns { changed, maxRaise, maxDrop, undo }.
+ * and kerbSpan (the metres that wider kerb applies on), spare (otherStreets: past SPARE.edge those keep their ground), hold ((x, z) => true: this sample keeps its height). Returns { changed, maxRaise, maxDrop, undo }.
  */
 export function gradeCourse(world, route, options = {}) {
   const from = options.from ?? GRADE.from, to = options.to ?? GRADE.to, kerbAll = options.kerb ?? GRADE.kerb;
@@ -203,7 +220,18 @@ export function gradeCourse(world, route, options = {}) {
   const corridor = gradeCorridor(route, kerbAll);
   // Every sample is asked on the ground as it was: the heights are written after the last question. So the
   // border samples, which neighbouring tiles repeat, get the same answer twice.
-  const writes = [];
+  const writes = [], held = [];
+  const step = g => { const level = levelSource(g); return level ? level.from.cellSizeM : g.cellSizeM; }, fields = new Map(world.tiles.flatMap(t => t.ground ? [[t.ground.x0 + ',' + t.ground.z0, t.ground]] : []));
+  const beside = (g, dx, dz) => fields.get(g.x0 + dx * (g.nx - 1) * g.cellSizeM + ',' + (g.z0 + dz * (g.nz - 1) * g.cellSizeM));
+  // On an edge whose other tile has fewer samples the ground runs straight between those: the finer tile follows them, or the edge would open.
+  const onEdge = (g, c, ix, iz, nx, nz, x, z, asked) => {
+    const dx = ix === 0 ? -1 : ix === nx - 1 ? 1 : 0, dz = iz === 0 ? -1 : iz === nz - 1 ? 1 : 0;
+    if (!dx === !dz) return asked(x, z); // (inside the tile, or at a corner, which every tile has)
+    const next = beside(g, dx, dz), wide = next ? step(next) : 0, along = dx ? z - g.z0 : x - g.x0, past = wide > c ? along % wide : 0;
+    if (!past) return asked(x, z);
+    const [a, b] = [along - past, along - past + wide].map(v => dx ? [x, g.z0 + v] : [g.x0 + v, z]), ha = asked(...a), hb = asked(...b);
+    return ha === null && hb === null ? null : (ha ?? ground(...a)) * (1 - past / wide) + (hb ?? ground(...b)) * past / wide;
+  };
   for (const tile of world.tiles) {
     const g = tile.ground;
     if (!g) continue;
@@ -219,7 +247,7 @@ export function gradeCourse(world, route, options = {}) {
     const mask = corridor && gradeMask({ x0: g.x0, z0: g.z0, cellSizeM: c, nx, nz }, corridor), moves = level && new Map();
     // (the heights of a level tile are laid when they are first asked for: only for the tiles under the course)
     if (level && mask && !mask.includes(1)) continue;
-    const share = level && g.heights && level.share;
+    const share = level && levelShare(g);
     if (level && !share) continue;
     for (let iz = iz0; iz <= iz1; iz++) {
       const z = g.z0 + iz * c, kept = options.append ? graded.get(z) : null;
@@ -229,12 +257,19 @@ export function gradeCourse(world, route, options = {}) {
         const x = g.x0 + ix * c;
         // (appending another course: a sample an earlier course graded keeps that grade, so a street two
         // courses share keeps the first course's profile, the north course's Bay St crest among them)
-        const value = kept?.has(x) ? null : decide(x, z);
+        const value = kept?.has(x) ? null : onEdge(g, c, ix, iz, nx, nz, x, z, asked);
         if (value === null) continue;
         if (level) moves.set(iz * nx + ix, value - ground(x, z)); else writes.push([g, iz * g.nx + ix, value]);
       }
     }
     if (moves?.size) between(g, share, per, nx, moves, writes);
+  }
+  function asked(x, z) {
+    if (options.append && graded.get(z)?.has(x)) return null;
+    const value = decide(x, z);
+    if (value === null || !options.hold?.(x, z)) return value;
+    held.push([x, z]);
+    return null;
   }
   /** The height the grade gives the sample at (x, z), or null where it leaves the ground alone. */
   function decide(x, z) {
@@ -267,13 +302,15 @@ export function gradeCourse(world, route, options = {}) {
     if (!graded.has(z)) graded.set(z, new Map());
     graded.get(z).set(x, value);
   }
+  // (`hold`: samples that keep their height, and no later course grades them)
+  for (const [x, z] of held) { if (!graded.has(z)) graded.set(z, new Map()); if (!graded.get(z).has(x)) graded.get(z).set(x, ground(x, z)); }
   let maxRaise = 0, maxDrop = 0;
   for (const [g, k, value] of writes) {
     const before = g.heights[k];
     if (before === value) continue;
     undo.push([g, k, before]);
     maxRaise = Math.max(maxRaise, value - before); maxDrop = Math.min(maxDrop, value - before);
-    g.heights[k] = value;
+    setHeight(g, k, value);
   }
   return { changed: undo.length, maxRaise, maxDrop, undo };
 }
@@ -302,6 +339,9 @@ function between(g, share, per, nx, moves, writes) {
 // values (city.js authoredHeight), so a sample moved further than the drawn-ground conform follows
 // (city/terrain.js CONFORM_FULL_M) is still drawn where the car drives.
 const graded = new Map();
+/** All of them, for the file that the build writes, and as that file has them (grade-pack.mjs): z -> x -> height. */
+export const gradedPlaces = () => graded;
+export function setGraded(rows) { graded.clear(); for (const [z, row] of rows) graded.set(z, row); }
 /** The course grade at a lattice sample (x, z) of the drawn ground, or `height` where it grades nothing. */
 export function courseGradeAt(x, z, height) {
   return graded.get(z)?.get(x) ?? height;
@@ -310,6 +350,6 @@ export function courseGradeAt(x, z, height) {
 /** Put back the lattice samples gradeCourse changed (before/after comparisons). */
 export function ungradeCourse(result) {
   graded.clear();
-  for (let i = result.undo.length - 1; i >= 0; i--) { const [g, k, before] = result.undo[i]; g.heights[k] = before; }
+  for (let i = result.undo.length - 1; i >= 0; i--) { const [g, k, before] = result.undo[i]; setHeight(g, k, before); }
   return result.undo.length;
 }

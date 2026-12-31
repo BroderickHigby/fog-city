@@ -16,6 +16,7 @@ import { build } from 'vite';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { relative } from 'node:path';
+import { makeSections } from '../../waterfront/marina-trail/sections.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const TRAIL_VIEW_FILE = 'waterfront/marina-trail/view.js';
@@ -29,7 +30,7 @@ const BUILT = new URL('node_modules/.cache/fog-city-vision/marina-trail.mjs', ro
 const LOADER = '\0fog-city-vision:gltf-loader';
 
 let made = null;
-/** The game's view.js module (createTrailLife) with bikes.js's loadCyclists and createBicycle and view.js's own makeSections, built once a process. */
+/** The game's view.js module (createTrailLife) with bikes.js's loadCyclists and createBicycle, built once a process, and sections.mjs's makeSections. */
 export function gameTrailModule() {
   made ??= (async () => {
     const result = await build({
@@ -43,7 +44,8 @@ export function gameTrailModule() {
           return null;
         },
         load(id) {
-          if (id === LOADER) return 'export function createGltfLoader() { return { loadAsync: (url) => globalThis.__fogCityVisionLoad(url) }; }';
+          // (since Dec 30 bikes.js registers crowd-avatar-compact.ts's onlyRead, which only marks its pictures for the texture gate: nothing here)
+          if (id === LOADER) return 'export function createGltfLoader() { return { register() { return this; }, loadAsync: (url) => globalThis.__fogCityVisionLoad(url) }; }';
           if (id.endsWith('.glb?fcurl')) return `export default ${JSON.stringify('/' + relative(fileURLToPath(root), id.slice(0, -6)))};`;
           return null;
         },
@@ -55,13 +57,14 @@ export function gameTrailModule() {
       ssr: { noExternal: [] },
     });
     const chunk = (Array.isArray(result) ? result : [result]).flatMap((r) => r.output).find((o) => o.type === 'chunk');
-    // (makeSections is sections.mjs's since Dec 24: the build holds it as view.js imports it)
-    for (const name of ['makeSections', 'loadCyclists', 'createBicycle', 'createKites']) {
+    // (makeSections is sections.mjs's since Dec 24, and since Dec 30 main.js makes the sections and hands them to view.js:
+    // it is plain arithmetic, taken from its own module below)
+    for (const name of ['loadCyclists', 'createBicycle', 'createKites']) {
       if (!new RegExp(`\\bfunction ${name}\\(`).test(chunk.code)) throw new Error(`the build of ${TRAIL_VIEW_FILE} has no function ${name}`);
     }
     mkdirSync(new URL('.', BUILT), { recursive: true });
-    writeFileSync(BUILT, `${chunk.code}\nexport { makeSections as gameMakeSections, loadCyclists as gameLoadCyclists, createBicycle as gameCreateBicycle, createKites as gameCreateTrailKites };\n`);
-    return import(`${BUILT.href}?t=${Date.now()}`);
+    writeFileSync(BUILT, `${chunk.code}\nexport { loadCyclists as gameLoadCyclists, createBicycle as gameCreateBicycle, createKites as gameCreateTrailKites };\n`);
+    return { ...(await import(`${BUILT.href}?t=${Date.now()}`)), gameMakeSections: makeSections };
   })();
   return made;
 }
@@ -123,21 +126,25 @@ async function useRepositoryLoader() {
 }
 
 /**
- * The game's trail life made as main.js makes it (`createTrailLife(scene, { trail, ground, curbTop,
- * harborGrade, low, lane, laneTop })`, `lane` the bike lane's line: lane.mjs makeBikeLane), under a scene of its own: `update(dt, car, eye, walkers)` as main.js steps
+ * The game's trail life made as main.js makes it (`createTrailLife(scene, { trail, sections, ground,
+ * low, lane, laneTop })`, `sections` main.js bikeSections: sections.mjs makeSections, the paving's
+ * heights, made here from `ground`, `curbTop`, `harborGrade` and `grass` when not given; `lane` the
+ * bike lane's line: lane.mjs makeBikeLane), under a scene of its own: `update(dt, car, eye, walkers)` as main.js steps
  * it once a frame (awaiting the bikes' models where an update sent for them), `bikes()` each of its
  * pooled bicycles as the last update left them (visible, place, turn, the wheels', cranks' and
  * pedals' turns and places, the helmet's place, the body's bone turns), `info()` its own.
  */
-export async function gameTrailLife({ trail, ground, curbTop, harborGrade, low = false, lane = null, laneTop = null }) {
+export async function gameTrailLife({ trail, sections = null, ground, curbTop, harborGrade, grass, low = false, lane = null, laneTop = null }) {
   const T = await import('three');
   await useRepositoryLoader();
-  const { createTrailLife, gameLoadCyclists } = await gameTrailModule();
+  const { createTrailLife, gameLoadCyclists, gameMakeSections } = await gameTrailModule();
+  // (main.js: `const bikeSections = makeSections(bikeTrail, ground, south ? stoneTop(northSegments) : curbTop, harborGrade, groundCover.top);`)
+  sections ??= gameMakeSections(trail, ground, curbTop, harborGrade, grass);
   // (the riders' models loaded ahead, as the app has them from the start: the page's first update to
   // see a rider near sends for them, and the pool fills before the next)
   await gameLoadCyclists();
   const scene = new T.Group();
-  const life = await withRecordingDocument(() => createTrailLife(scene, { trail, ground, curbTop, harborGrade, low, lane, laneTop }));
+  const life = await withRecordingDocument(() => createTrailLife(scene, { trail, sections, ground, low, lane, laneTop }));
   const group = scene.children.find((c) => c.name === 'waterfront:bicycles');
   if (!group) throw new Error('the game\'s trail life has no waterfront:bicycles group');
   return {

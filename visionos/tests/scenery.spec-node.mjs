@@ -506,8 +506,9 @@ test('the captured pack holds the street scenery along the route and nothing tha
   // nobody walking or riding, no cars but those parked at the kerbs (the game's street-life kit: plain paint)
   for (const k of byMaterial.keys()) assert.ok(!/humanoid|vat_|body_glass|body_paint|tyre|wheel_/.test(k), `nothing that moves: ${k}`);
   // (nor the game's moving traffic, the run club's loose things the car knocks about, the wild plane and wave,
-  // the uprising's effects or the relics' beams: capture-scenery.mjs EXCLUDE_TOP)
-  for (const k of Object.keys(manifest.kinds)) assert.ok(!/^waterfront:bicycles|^park life|cyclist|humanoid|vat-lod|pedestrian(?! heads)|^traffic(\/|$)|^Marina Run Club|^wild (plane|wave)|^uprising:|^Relics(\/|$)/.test(k), `nothing that moves: ${k}`);
+  // the uprising's effects or the relics' beams: capture-scenery.mjs EXCLUDE_TOP; nor the Fisherman's Wharf loop's
+  // streetcars, whose rails and overhead it keeps)
+  for (const k of Object.keys(manifest.kinds)) assert.ok(!/^waterfront:bicycles|^park life|cyclist|humanoid|vat-lod|pedestrian(?! heads)|^traffic(\/|$)|^Marina Run Club|^wild (plane|wave)|^uprising:|^Relics(\/|$)|^Wharf F-line streetcars\/(?!wharf-streetcar-(rails|overhead)$)/.test(k), `nothing that moves: ${k}`);
   // everything near the drive's road, and the street trees within their own reach of it (the
   // game's far trees: capture-scenery.mjs FAR_TREES_M)
   const core = createDriveCore(sliceText);
@@ -571,7 +572,9 @@ test('the captured pack holds the street scenery along the route and nothing tha
   // 1,124 parts. On Dec 30, with today's game, every station's relief drawn out to 450 m made it
   // 2.28 M by Fort Mason, course metre 3,325, 0.89 M of it relief; the relief drawn within 140 m only,
   // as the game details its buildings, the most is 1.81 M at course metre 3,225, and 1,295 parts at
-  // course metre 3,100, 619 of them the trees nodes' street trees.)
+  // course metre 3,100, 619 of them the trees nodes' street trees. On Dec 31, captured in one run (a
+  // capture resumed part way had drawn some buildings' relief twice) and without the cars of the
+  // game's new Fisherman's Wharf streetcar loop: 1.71 M at course metre 3,325 and 1,118 parts.)
   assert.ok(worst < 2.2e6, `at most 2.2 M scenery triangles drawn at once (worst ${worst}, at ${where} m)`);
   assert.ok(parts < 1300, `at most 1,300 scenery draw parts at once (worst ${parts})`);
 });

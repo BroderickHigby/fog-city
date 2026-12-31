@@ -3,8 +3,11 @@ import { makeRoute } from './route.mjs';
 import { ODOUL_EDGES, onOdoulDeck } from './crossings/streets.mjs';
 import { wearPaint } from './city-surfaces/road-paint.js';
 import { paintRuns } from './paint-runs.mjs';
+import { ARGUELLO_EDGES, arguelloPaint } from './arguello/width.mjs';
 
 const white = new T.Color('#eceada'), gold = new T.Color('#e9b649');
+// The bike lanes' green (SFMTA's green-backed lanes), as faded as the white beside it.
+const green = new T.Color('#3f8f4e');
 /** `mouths`: how far from its two ends the street's stripes keep clear of the junction boxes.
  * `run`: only the stripes that start on this part of the street (paint-runs.mjs). */
 function paintStreet(buffer, road, street, length, ground, mouths = [0, 0], run = null) {
@@ -42,6 +45,9 @@ function paintStreet(buffer, road, street, length, ground, mouths = [0, 0], run 
     stripe(s,end,.55-street.width/2,.065,gold);
     stripe(s,end,street.width/2-1.9,.075,white);
   }
+  // Arguello Boulevard: a buffered bike lane each way, green, beside the parked cars (arguello/width.mjs).
+  if (ARGUELLO_EDGES.has(street.id)) for (let s=from;s<to;s+=10) for (const side of [-1,1]) for (const [a,b,kind] of arguelloPaint())
+    stripe(s,Math.min(s+10,to),side*(a+b)/2,(b-a)/2,kind==='green'?green:white);
   for (let s=from;s<to-1;s+=10) {
     if (!street.oneway) {
       for (const side of [-1,1]) stripe(s,Math.min(s+10,to),side*.14,.065,gold);
@@ -113,28 +119,40 @@ export function createNeighborhoodMarkings(scene,route,roads,ground,junctions = 
       cells.get(key).push({edge,run});
     }
   }
+  function draw(id) {
+    const buffer=batch();
+    for(const {edge,run} of cells.get(id)){
+      const local=makeRoute({edges:[{...edge,width:edge.widthM}],districts:[]});
+      paintStreet(buffer,local,local.street(0),local.length,ground,mouthsOf(junctions,edge,local.at(0,0),local.at(local.length,0)),run);
+      if (junctions) paintJunctions(buffer,run.from===-Infinity&&run.to===Infinity ? junctions(edge) : junctions(edge).filter(q=>nearRun(q,edge.points,run)),ground);
+    }
+    const mesh=new T.Mesh(geometry(buffer),material);
+    mesh.name='Neighborhood lane markings';scene.add(mesh);active.set(id,mesh);
+  }
+  function drop(id) {
+    const mesh=active.get(id);
+    mesh.removeFromParent();mesh.geometry.dispose();active.delete(id);
+  }
   let previous;
-  return function update(car) {
+  function update(car) {
     const x=Math.floor(car.x/size),z=Math.floor(car.z/size),key=x+','+z;
     if (key===previous) return;
     previous=key;
     const keep=new Set();
     for(let iz=z-1;iz<=z+1;iz++) for(let ix=x-1;ix<=x+1;ix++){
-      const id=ix+','+iz, runs=cells.get(id);
-      if(!runs)continue;
+      const id=ix+','+iz;
+      if(!cells.has(id))continue;
       keep.add(id);
-      if(active.has(id)) continue;
-      const buffer=batch();
-      for(const {edge,run} of runs){
-        const local=makeRoute({edges:[{...edge,width:edge.widthM}],districts:[]});
-        paintStreet(buffer,local,local.street(0),local.length,ground,mouthsOf(junctions,edge,local.at(0,0),local.at(local.length,0)),run);
-        if (junctions) paintJunctions(buffer,run.from===-Infinity&&run.to===Infinity ? junctions(edge) : junctions(edge).filter(q=>nearRun(q,edge.points,run)),ground);
-      }
-      const mesh=new T.Mesh(geometry(buffer),material);
-      mesh.name='Neighborhood lane markings';scene.add(mesh);active.set(id,mesh);
+      if(!active.has(id)) draw(id);
     }
-    for(const [id,mesh] of active) if(!keep.has(id)){
-      mesh.removeFromParent();mesh.geometry.dispose();active.delete(id);
+    for(const id of active.keys()) if(!keep.has(id)) drop(id);
+  }
+  /** These streets (a set of ids) have other junction paint now. Steps (air-perf/steps.mjs): a drawn piece with one of them is made again, a piece a step. */
+  update.refresh=function*(streets) {
+    for(const id of [...active.keys()]) if(active.has(id) && cells.get(id).some(({edge})=>streets.has(edge.id))) {
+      drop(id);draw(id);
+      yield;
     }
   };
+  return update;
 }

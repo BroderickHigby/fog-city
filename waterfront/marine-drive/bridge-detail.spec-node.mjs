@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { readCables, towerPanels, saddleHousings, addBridgeDetail, STAGES, TOWER_Z, NEAR_M } from './bridge-detail.js';
+import { readCables, towerPanels, saddleHousings, addBridgeDetail, STAGES, TOWER_Z, NEAR_M, LINE_FROM_M, LINE_VERTEX } from './bridge-detail.js';
 
 /** A cable mesh in the model's layout: hexagon rings every 20 m and one slanted rope box every 15 m. */
 function cableGeometry() {
@@ -84,4 +84,16 @@ test('addBridgeDetail adds one far mesh and a near group, once', () => {
   far.onBeforeRender(renderer, null, camera);
   assert.equal(near.visible, false);
   assert.equal(addBridgeDetail(new THREE.Group(), paint, air), null);
+});
+
+test('on the bridge no cable grows into a sheet: every line is cut off in front of the eye, before it is widened', () => {
+  // (the shader's own three lines, run here for a piece that passes the eye: 8 m behind it to 20, 60 or 200 m ahead)
+  const cut = LINE_VERTEX.indexOf('mvPosition = mix(mvPosition, ggOther'), wide = LINE_VERTEX.indexOf('gl_Position = projectionMatrix * mvPosition');
+  assert.ok(cut > 0 && wide > cut, 'cut before the projection');
+  const run = (here, there) => new Function('mvPosition', 'ggOther', 'mix', `let gl_Position; ${LINE_VERTEX
+    .slice(LINE_VERTEX.indexOf('float ggHere'), wide).replace('float ggHere', 'let ggHere')}; return [-mvPosition.z, -ggOther.z];`)(
+    { z: -here }, { z: -there }, (a, b, k) => ({ z: a.z + (b.z - a.z) * k }));
+  for (const [a, b] of [[-8, 60], [60, -8], [-8, 200], [29, 31]]) for (const depth of run(a, b)) assert.ok(depth >= LINE_FROM_M - 1e-6, `${a} to ${b} m: drawn at ${depth} m`);
+  assert.deepEqual(run(80, 95), [80, 95]);
+  assert.match(LINE_VERTEX, /ggHere <= 0\.0 && ggThere <= 0\.0\) \{ gl_Position = vec4\(2\.0/, 'a piece wholly nearer is not drawn');
 });

@@ -6,8 +6,10 @@ import * as T from 'three';
 import { Builder, rgb, ringArea, triangulate } from '../marina-landmarks/geometry.js';
 import shapes from './entrance-footprints.json' with {type:'json'};
 
-import { AQUARIUM, SHOP, giftColumns, portalPoint } from './entrance-colliders.mjs';
+import { AQUARIUM, ENTRANCE_SOURCES, SHOP, giftColumns, portalPoint } from './entrance-colliders.mjs';
+import { housesIn } from '../../src/sim/pack.ts';
 import {addGiftShopRoom} from './shop-view.js';
+import {runSteps} from '../air-perf/steps.mjs';
 const C = Object.fromEntries(Object.entries({
   timber:'#725444', shadow:'#372f33', redwood:'#765144', siding:'#957e68', trim:'#e4ddd0',
   sill:'#ad9982', glass:'#394d52', greenGlass:'#426c70', steel:'#637982', navy:'#245470',
@@ -288,19 +290,20 @@ function distantBuildings(records) {
   return kit.geometry();
 }
 
-export function addEntranceBuildings(scene,world) {
+export const addEntranceBuildings=(...given)=>runSteps(entranceBuildingsSteps(...given));
+/** The same in steps (air-perf/steps.mjs): the wharf is built after the loading photo (wharf/index.js). */
+export function* entranceBuildingsSteps(scene,world) {
   const records=new Map();
-  for(const tile of world.tiles) for(const b of tile.pier39EntranceSources ?? tile.buildings){
-    if(b.id===SHOP || b.id===AQUARIUM)records.set(b.id,b);
-  }
+  for(const tile of world.tiles) for(const b of tile.pier39EntranceSources ?? housesIn(tile,ENTRANCE_SOURCES))records.set(b.id,b);
   const group=new T.Group();group.name='Pier 39 entrance buildings';
   const detailed=new T.Group();detailed.name='Entrance architecture at street level';
   const kit=new Builder(),roofs=texturedGeometry(),signs=texturedGeometry(),finishes=texturedGeometry();
   const fascia=texturedGeometry();
-  let silhouette,shop;
+  const made={silhouette:null,shop:null}; // (fields: the steps set them, and update() reads them: phone-race/late-values.spec-node.mjs)
   if(records.has(SHOP)) {
     const floor=3.45;
     for(const ring of shapes.sheds){woodFront(kit,ring,floor,10.38,'shed',finishes);roof(roofs,ring,10.38);}
+    yield;
     const foyer=shapes.foyer;
     woodFront(kit,foyer,floor,8.07,'hall',finishes);roof(roofs,foyer,8.07);
     eachFace(foyer,f=>{
@@ -309,27 +312,34 @@ export function addEntranceBuildings(scene,world) {
     // The break in the two wing buildings is bridged on level 2.
     eachFace(shapes.connector,f=>panel(kit,f,0,f.len,7.31,9.08,0,C.siding));
     roof(roofs,shapes.connector,9.08);
+    yield;
     giftFront(kit,roofs,signs,finishes,fascia);
-    shop=addGiftShopRoom(detailed);
+    yield;
+    made.shop=addGiftShopRoom(detailed);
+    yield;
     pavilion(kit,signs,finishes);guitarEntry(kit,signs,finishes,floor);
+    yield;
   }
   if(records.has(AQUARIUM))aquarium(kit,roofs,signs,finishes);
+  yield;
   if(records.size) {
     const mesh=new T.Mesh(kit.geometry(),new T.MeshStandardMaterial({vertexColors:true,roughness:.83}));
     mesh.name='Entrance shops, octagon and aquarium';mesh.receiveShadow=true;mesh.castShadow=true;detailed.add(mesh);
+    yield;
     const roofMesh=mappedMesh(roofs,roofURL,0x999d9c);
     if(roofMesh){roofMesh.name='Mapped Pier 39 roofs';detailed.add(roofMesh);}
     const nameboards=mappedMesh(signs,signURL,0xffffff,true);
     if(nameboards){nameboards.name='Pier 39 entrance nameboards';detailed.add(nameboards);}
-    const sideboards=mappedMesh(fascia,new URL('./shop-fascia.webp',import.meta.url).href,0xcdba9a);
+    const sideboards=mappedMesh(fascia,new URL('./shop-fascia.webp',import.meta.url).href,0xcdba9a,true); // (as the other boards: one program for all three)
     if(sideboards){sideboards.name='Sportswear and souvenirs fascia';detailed.add(sideboards);}
     const windows=mappedMesh(finishes,finishURL,0x798788,true);
     if(windows){windows.name='Interior displays and aquarium mural';detailed.add(windows);}
-    silhouette=new T.Mesh(distantBuildings(records),mesh.material);
+    const silhouette=made.silhouette=new T.Mesh(distantBuildings(records),mesh.material);
     silhouette.name='Distant entrance roofs and landmark silhouette';
     silhouette.visible=false;group.add(detailed,silhouette);
   }
   function update(cameraPosition){
+    const {silhouette,shop}=made;
     if(!silhouette)return;
     const distance=(cameraPosition.x+1427)**2+(cameraPosition.y-10)**2+(cameraPosition.z+1507)**2;
     if(detailed.visible && distance>480**2){detailed.visible=false;silhouette.visible=true;}
@@ -337,5 +347,5 @@ export function addEntranceBuildings(scene,world) {
     shop?.update(cameraPosition);
   }
   scene.add(group);
-  return {group,update,setShopDoor:shop?.setDoor ?? (()=>{}),replacedBuildings:[...records.values()]};
+  return {group,update,setShopDoor:made.shop?.setDoor ?? (()=>{}),replacedBuildings:[...records.values()]};
 }

@@ -2,8 +2,11 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { TrafficSignalControls } from "../../src/sim/traffic-signals.ts";
 import type { TileCollider } from "../../src/sim/world.ts";
+import { decodeColliderPack, housesMade, openColliderPack } from "../../src/sim/pack.ts";
+import { encodeWorldColliders } from "../../pipeline/lib/world-colliders.ts";
+import { ORIGIN } from "../../src/geo/project.ts";
 import { createSharedMaterials } from "../../src/render/materials.ts";
-import { supplementalSignals } from "../../src/render/signal-placement.ts";
+import { supplementalSignals, supplementalSignalsSteps } from "../../src/render/signal-placement.ts";
 import { StreetDetailLayer } from "../../src/render/street-detail.ts";
 import type { SignalRecord } from "../../src/render/street-furniture.ts";
 import type { RoadEdge, RoadGraph } from "../../src/render/types.ts";
@@ -61,6 +64,21 @@ describe("supplemental signal placement", () => {
     expect(result.unplaced).toEqual([]);
   });
 
+  it("makes only the houses of a packed tile that stand by a crossing without a head, and answers the same", () => {
+    const S = 51, samples = S * S;
+    const ground51 = { x0: -500, z0: -500, cellSizeM: 10, nx: S, nz: S, heights: new Array<number>(samples).fill(3), water: new Array<number>(samples).fill(0) };
+    const wall = { id: "201006.0000001", footprint: [[-9, -19], [-5, -19], [-5, -4], [-9, -4]] as Array<[number, number]>, baseY: 0, topY: 10 };
+    const far = { id: "201006.0000002", footprint: [[-480, -480], [-470, -480], [-470, -470]] as Array<[number, number]>, baseY: 0, topY: 10 };
+    const bytes = encodeWorldColliders({ origin: { lat: ORIGIN.lat, lon: ORIGIN.lon }, tileSizeM: 500,
+      tiles: [{ tileId: "t-1_-1", ix: -1, iz: -1, ground: ground51, buildings: [wall, far] }] });
+    const [tile] = openColliderPack(bytes).tiles;
+    const place = (t: TileCollider) => supplementalSignals([], { roads: crossing(), controls, ground, colliders: new Map([[t.tileId, t]]) });
+    const packed = place(tile!);
+    expect(housesMade(tile!)).toBe(1);
+    expect(packed).toEqual(place(decodeColliderPack(bytes).tiles[0]!));
+    expect(packed.signals.find(s => s.id.endsWith(":north"))!.z).toBeLessThan(-19.35);
+  });
+
   it("reports a blocked approach and never plants poles in water or invalid ground", () => {
     const colliders = blocked([[-10, -60], [-4, -60], [-4, 0], [-10, 0]]);
     const blockedResult = supplementalSignals([], { roads: crossing(), controls, ground, colliders });
@@ -88,6 +106,44 @@ describe("supplemental signal placement", () => {
     const before = JSON.stringify(graph);
     expect(supplementalSignals([], { roads: graph, controls, ground }).signals.some(s => s.id.endsWith(":north"))).toBe(true);
     expect(JSON.stringify(graph)).toBe(before);
+  });
+
+  it("gives the same in steps as at once, also when more of the map arrives between two of them", () => {
+    const wall: Array<[number, number]> = [[-9, -19], [-5, -19], [-5, -4], [-9, -4]];
+    const atOnce = supplementalSignals([], { roads: crossing(), controls, ground, colliders: blocked(wall) });
+    const colliders = blocked(wall), steps = supplementalSignalsSteps([], { roads: crossing(), controls, ground, colliders });
+    let turns = 0;
+    for (;;) {
+      const step = steps.next();
+      if (step.done) { expect(step.value).toEqual(atOnce); break; }
+      // (a wall over the whole crossing, which came too late to be asked)
+      colliders.set(`late ${turns++}`, blocked([[-50, -50], [50, -50], [50, 50], [-50, 50]]).get("tile")!);
+    }
+    expect(turns).toBeGreaterThanOrEqual(6); // the index, each tile, each of the four approaches
+  });
+
+  it("rests between the parts while nobody waits, and builds no cell without its signals meanwhile", async () => {
+    const materials = createSharedMaterials();
+    let rests = 0, go = (): void => {};
+    const detail = new StreetDetailLayer({ base: "/missing/", json: async () => { throw new Error("absent fixture"); },
+      roads: crossing(), signals: controls, ground, materials, rest: () => { rests++; return new Promise<void>(done => { go = done; }); } });
+    try {
+      let loaded = false;
+      void detail.load().then(() => { loaded = true; });
+      for (let i = 0; i < 40 && !loaded; i++) {
+        await new Promise(done => setTimeout(done, 0));
+        detail.update(0, 0, i);
+        if (!loaded) { expect(detail.settled()).toBe(false); expect(detail.info().cellsBuilt).toBe(0); }
+        go();
+      }
+      expect(loaded).toBe(true);
+      expect(rests).toBeGreaterThanOrEqual(4);
+      for (let i = 0; i < 8; i++) detail.update(0, 0, i);
+      expect(detail.info().signals).toBe(4);
+    } finally {
+      detail.dispose();
+      for (const material of Object.values(materials)) if (material instanceof THREE.Material) material.dispose();
+    }
   });
 
   it("still shows valid controller heads when the street-detail index is unavailable", async () => {

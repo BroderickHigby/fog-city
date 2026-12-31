@@ -22,7 +22,7 @@
 // with its camera; here once a tick with the cab, after the walkers' step, as the frame follows it.
 // Pure data and the game's modules: no three.js, no DOM.
 import { createNeighborhoodWalkers } from '../../waterfront/promenade/neighborhood-walks.mjs';
-import { planBikeStations, STATION_LENGTH_M } from '../../waterfront/bike-share-placements.mjs';
+import { planBikeStations, planReach, STATION_LENGTH_M } from '../../waterfront/bike-share-placements.mjs';
 import { PATIO_HIDE_M } from '../../waterfront/patio-placements.mjs';
 import { CURB_HEIGHT } from '../../waterfront/curbs.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
@@ -51,8 +51,8 @@ export const BIKE_PLAN_M = 260;
  * `routeSegments` (the route's kerbs), `stream` (the side streets' kerbs).
  */
 export function createBikeDocks({ stations = [], lengths = STATION_LENGTH_M } = {}, { routeSegments = [], stream } = {}) {
-  let planKey = '', frame = 0;
-  const placed = new Map(); // station id -> { plan }
+  let planKey = '', laying = 0, frame = 0;
+  const placed = new Map(); // station id -> { plan, laying } (laying: which laying of the sidewalks it was last planned on)
   function replan(position) {
     if (!stations.length) return;
     const chunks = stream?.liveChunks?.() ?? [];
@@ -68,11 +68,19 @@ export function createBikeDocks({ stations = [], lengths = STATION_LENGTH_M } = 
     for (const st of plan.stations) {
       keep.add(st.id);
       const old = placed.get(st.id);
-      if (old && old.plan.file === st.file && Math.hypot(old.plan.x - st.x, old.plan.z - st.z) < 0.05) continue;
-      placed.set(st.id, { plan: st });
+      if (old && old.plan.file === st.file && Math.hypot(old.plan.x - st.x, old.plan.z - st.z) < 0.05) { old.laying = laying; continue; }
+      placed.set(st.id, { plan: st, laying });
     }
-    // A station whose kerb left the live chunks keeps its spot while it is still near.
-    for (const [id, entry] of placed) if (!keep.has(id) && !near(entry.plan)) placed.delete(id);
+    // A station whose curb left the live chunks keeps its spot while it is still near. One that the sidewalks laid again have no room for goes,
+    // as soon as all the squares of street that its plan depends on are drawn: behind the cab that can be long after they were laid.
+    const drawn = new Set(chunks.map((c) => c.key));
+    const lost = ({ laying: then, plan: { station: { x, z }, len } }) => {
+      if (then === laying) return false;
+      const reach = planReach(len), square = (at) => Math.floor(at / 64);
+      for (let cx = square(x - reach); cx <= square(x + reach); cx++) for (let cz = square(z - reach); cz <= square(z + reach); cz++) if (!drawn.has(cx + ',' + cz)) return false;
+      return true;
+    };
+    for (const [id, entry] of placed) if (!keep.has(id) && (!near(entry.plan) || lost(entry))) placed.delete(id);
   }
   return {
     /** Once a drawn frame, with the camera (here the cab). */
@@ -80,6 +88,12 @@ export function createBikeDocks({ stations = [], lengths = STATION_LENGTH_M } = 
       if (frame++ % 15 === 0) replan(position);
     },
     placed: () => [...placed.values()].map((e) => e.plan),
+    /**
+     * The sidewalks were laid again (bike-share-layer.js refresh, main.js afterFullWorld, once the
+     * game's whole city has come in after its start area): the rows are planned again at the next
+     * look. The drive's slice is whole from the start and never asks.
+     */
+    refresh() { planKey = ''; laying++; },
     /** Circles ({x, z, reach}) along each placed station's dock row, for other layers to keep clear of. */
     footprints() {
       const out = [];

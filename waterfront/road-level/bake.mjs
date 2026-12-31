@@ -11,7 +11,7 @@ import { ungradeCourse } from '../city-surfaces/course-grade.mjs';
 import { GAPS, inLevel, keeps, racedStreets, trackBed } from './keeps.mjs';
 import { CREST_KEPT, GROUND, solveStreets } from './solve.mjs';
 import { indexStations, levelHeights } from './surface.mjs';
-import { packStreets, unpackStreets } from './pack.mjs';
+import { packStreets, unpackStations } from './pack.mjs';
 
 const file = new URL('./stations.mjs', import.meta.url);
 const save = text => fs.writeFileSync(file, '// Written by bake.mjs, read by pack.mjs.\nexport const STATIONS = `' + text + '`;\n');
@@ -21,7 +21,7 @@ const { world, roads } = await loadRaceCity(), driven = (await loadRaceCity()).w
 for (const grade of [world.californiaCrest, world.hydeCrest, ...[...world.courseGrades].reverse(), world.courseGrade]) ungradeCourse(grade);
 const old = (x, z) => meshGroundHeight(world, x, z), graded = (x, z) => meshGroundHeight(driven, x, z);
 const raced = racedStreets(roads), streets = roads.edges.filter(onGround).map(e => ({ ...e, raced: raced.has(e.id) }));
-// So far only the streets in the west and upper Market Street (keeps.mjs inLevel) are laid level: a tile with level streets takes longer to build while the player
+// So far only the streets in the west, the south, the islands and upper Market Street (keeps.mjs inLevel) are laid level: a tile with level streets takes longer to build while the player
 // drives, and the rest of the city follows when its tiles are stored ready made (issue 509). `--all` lays them all.
 const west = new Set(streets.filter(e => process.argv.includes('--all') || inLevel(e)).map(e => e.id)), keep = keeps(world, roads);
 // (every other street stays on the ground of the survey, and the level ones run into it)
@@ -62,10 +62,10 @@ for (let round = 0; round < 3; round++) {
       else { if (run.length > 1) streets.push({ half, own: false, points: run }); run = []; }
   }
   text = packStreets(streets);
-  const tiles = new Map();
-  for (const [id, list] of indexStations(unpackStreets(text))) {
+  const tiles = new Map(), stations = indexStations(unpackStations(text));
+  for (const id of stations.ids()) {
     const [tx, tz] = id.slice(1).split('_').map(Number);
-    tiles.set(id, { x0: tx * 500, z0: tz * 500, nx: 201, nz: 201, cellSizeM: 2.5, heights: levelHeights(list, tx, tz, old).heights });
+    tiles.set(id, { x0: tx * 500, z0: tz * 500, nx: 201, nz: 201, cellSizeM: 2.5, heights: levelHeights(stations.of(id), tx, tz, old).heights });
   }
   left = findUneven(roads, (x, z) => { const f = tiles.get('t' + Math.floor(x / 500) + '_' + Math.floor(z / 500)); return f ? heightOnField(f, x, z) : old(x, z); });
   console.log(own.size, 'streets,', tiles.size, 'tiles:', first.faulty, 'faulty places before,', left.faulty, 'after, of', left.places);

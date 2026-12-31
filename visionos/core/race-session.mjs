@@ -22,7 +22,7 @@ import { createField, stepRivals, gridSlots, orderFor, standings, carView, field
 import { receiveHit, daxCircles, daxBody, daxGain, readyCells, daxPoseAt } from '../../waterfront/race/rival-driver.mjs';
 import { activeTune, PLAYER_DRIVE } from '../../waterfront/race/tune.mjs';
 import { createRaceCar, stepRaceCar, settleRaceCar } from '../../waterfront/race/race-car.mjs';
-import { BOOST, createBoost, gainBoost, pipsReady, firing, inSlipstream, nearMisses, createLaunch, stepLaunch, LAUNCH } from '../../waterfront/race/boost.mjs';
+import { BOOST, createBoost, gainBoost, pipsReady, firing, inSlipstream, nearMisses, createLaunch, stepLaunch, LAUNCH, catchUpUnits, cellLine } from '../../waterfront/race/boost.mjs';
 import { createMoves, stepMoves, settleMoves, moveText, photoFinish } from '../../waterfront/race/moves.mjs';
 import { prizeFor, prizeLine, prizeResult, dollars, raceLevel } from '../../waterfront/race/ladder.mjs';
 import { createRaceRecords, bestRows, bestLine, nextUp, ladderWins } from '../../waterfront/race/records.mjs';
@@ -510,8 +510,20 @@ export function createRaceSession(env, options = {}) {
       // The cells: the player first, then the rivals.
       const pk = stepPickups(pickups, [{ who: 'player', x: car.x, z: car.z }, ...rivals.map((it) => ({ who: it.key, x: it.d.car.x, z: it.d.car.z }))], state.tick);
       pickups = pk.pickups;
+      // (the comeback, race/index.js, issue 853: a blue cell is worth more the further the player trails the field's leader
+      // on the course, boost.mjs catchUpUnits, and the HUD says so, cellLine: "NOS +40 · catch-up". Dax is one of the field
+      // here; no car is ever thrown loose, the rockets are not carried. The game's headless race, field-race.mjs runFieldRace,
+      // has no comeback: the harness races as it does)
+      let leadBest = -Infinity;
+      for (const it of rivals) leadBest = Math.max(leadBest, it.d.progress.best);
+      const behindM = Number.isFinite(leadBest) ? leadBest - you.best : 0;
       for (const c of pk.taken) {
-        if (c.who === 'player') { gain(c.units, c.type === 'gold' ? 'gold' : 'cell'); stats.cells++; events.push({ type: 'cell', cell: c.id, kind: c.type, units: c.units, ...pay('cell', c.type === 'gold' ? HUD_WORDS.gold : HUD_WORDS.cell) }); }
+        if (c.who === 'player') {
+          const units = c.type === 'gold' || harness ? c.units : Math.max(c.units, catchUpUnits(behindM));
+          gain(units, c.type === 'gold' ? 'gold' : 'cell'); stats.cells++;
+          if (units > c.units) stats.catchUp = (stats.catchUp ?? 0) + units - c.units;
+          events.push({ type: 'cell', cell: c.id, kind: c.type, units, ...pay('cell', c.type === 'gold' ? HUD_WORDS.gold : cellLine(units)) });
+        }
         else { const i = rivals.findIndex((it) => it.key === c.who); rivals[i] = { ...rivals[i], d: daxGain(rivals[i].d, c.units, c.type) }; }
       }
       // The slipstream: 0 to 25 m behind any car of the field and within 2 m sideways.

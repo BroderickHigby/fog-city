@@ -8,9 +8,10 @@
 //   - its graphics programs and pictures: each thing is drawn once out of view (look-around.js, shader-gate.js soonOut).
 // That time is the three seconds in which the race counts, right after the poster: the player stands and sees a still street, so
 // a frame may take a little longer than in a drive. Behind the poster it would keep him waiting for it (4 s on a second visit).
-// Only a first visit that is quicker than MADE_BY_MS begins with it there.
+// Only on a first visit it begins behind the poster, beside the graphics programs that this waits for in any case (until MADE_BY_MS).
+// (Not on a slow line: wayBehindPoster.)
 //   phase.way    the points of that way, one every STEP_M, or null: nobody knows it (free driving, a walk)
-//   phase.ahead  true from the moment the poster goes (or a little earlier, see MADE_BY_MS) until all of it is ready, AHEAD_MS at most (main.js)
+//   phase.ahead  true from the moment the poster goes (on a first visit earlier) until all of it is ready, AHEAD_MS at most (main.js)
 //   phase.soon   what every drive shows for the first time in its first minute, and nobody sees yet: the flame of the boost,
 //                the sparks of a bump, the clothes of people round the corner (soonDrawn)
 import { phase } from './ready.js';
@@ -23,11 +24,18 @@ export const STEP_M = 25;
 export const BESIDE_M = 160;
 /** The way has the first turn this long after the poster at most: the count, and the first hundred meters of the race. */
 export const AHEAD_MS = 7000;
-/** On a first visit all programs are new: some 300 with those of the way, 20 a second or a few more. The poster stays up to this moment of
- *  the page's life (ms) for them, once everything else that it waits for is there. The car then moves 17 s after the opening of the page. */
-export const MADE_BY_MS = 14000;
-/** For the programs that the first 15 s after the poster show it stays so much longer (ms): each of them would be a stop there. */
-export const SEEN_SOON_MS = 3000;
+/** On a first visit all programs are new: some 300 with those of the way, up to 30 a second. Once everything else that the poster waits for is
+ *  there, it stays for them until so long after the start was asked for (ms): with some seconds on the first page before, that is enough
+ *  for all of them (load-time/early-programs.mjs). */
+export const MADE_BY_MS = 9000;
+/** For the programs that the first 15 s after the poster show it stays up to so long after it (ms): each of them would be a stop there. */
+export const SEEN_SOON_MS = 17000;
+/** Has the way its turn behind the poster? While the start is young, and never on a slow line: there its files come after the poster
+ *  (../load-time/near-first.mjs lets), and to wait for them behind it would be nine seconds for nothing. */
+export const wayBehindPoster = ({ now, asked, slow = false }) => !slow && now < asked + MADE_BY_MS;
+/** Does the poster stay for programs that are still made? now, asked: ms of the page's life. awaited: those of the first 15 s that are left,
+ *  left: all of the start's list. ahead: what stands along the way has its turn. */
+export const staysForPrograms = ({ now, asked, awaited, left, ahead = false }) => (awaited > 0 && now < asked + SEEN_SOON_MS) || ((ahead || left > 0) && now < asked + MADE_BY_MS);
 
 /** The points of `route` (race/course.mjs: at(s, offset)) from `s` on: [{ x, z, heading }]. */
 export function wayOf(route, s, metres = WAY_M, step = STEP_M) {

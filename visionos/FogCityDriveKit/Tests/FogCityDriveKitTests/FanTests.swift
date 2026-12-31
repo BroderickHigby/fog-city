@@ -72,7 +72,7 @@ final class FanTests: XCTestCase {
         XCTAssertEqual(record.view.light.budget, 32)
         XCTAssertEqual(record.view.light.reach, 83)
         XCTAssertEqual(ref.info.view.budget, record.view.full.budget, "the reference draws the full view")
-        XCTAssertEqual(record.actions, ["wave", "cheer", "clap", "airGuitar", "robot", "raiseRoof", "sign"])
+        XCTAssertEqual(record.actions, ["wave", "cheer", "clap", "airGuitar", "point", "raiseRoof", "sign"])
         let looks = (0..<record.count).compactMap { record.look(of: $0) }
         XCTAssertEqual(looks.count, record.count, "every fan has a look")
         XCTAssertNil(record.look(of: record.count))

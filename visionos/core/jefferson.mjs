@@ -1,6 +1,6 @@
 // Jefferson Street, Hyde to Powell, as the web game's waterfront/wharf-west/jefferson.js meets a car:
-// the crab stands at Taylor, which a car knocks loose (knockables/knocks.mjs, the first source of the
-// knockables: main.js `wharfWest.street.loosen(knocks)` right after createKnocks), and the wayfinding
+// the crab stands at Taylor, which a car knocks loose (knockables/knocks.mjs, since Dec 30 the last source of
+// the knockables: wharf/index.js `if (knocks) west.street.loosen(knocks);`, the wharf built after main.js's own), and the wayfinding
 // pylons, planters, lamp banners and bollards, which stand. The game asks them through the Hyde pier's
 // `nearby` (wharf-west/index.js wraps it: `hydePier.nearby = (p) => [...own(p), ...street.nearby(p)]`),
 // so the core's places do too (place-contacts.mjs `street`). Their places come from the game's own

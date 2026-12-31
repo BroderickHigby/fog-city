@@ -1,9 +1,9 @@
 // The eyes of the scenario guns-waves: what happens in a fight with robots, noted at each picture of the game.
 // pt.robots.begin(): from here on. pt.robots.take(): the notes since the last call, { looks, seen }.
-// looks: [[t, wave, phase, stare, health, down, broken, near, rush, announced, packs], ...]: seconds; the wave's number and whether it is a
+// looks: [[t, wave, phase, stare, health, down, broken, near, rush, announced, packs, shows], ...]: seconds; the wave's number and whether it is a
 // fight, a pause or over; 0 to 1 while the robots stand and stare; the player's health, and 1 while he lies on the ground; how many robots
 // were beaten; how many stand within reach of him; the fastest way that one of them comes nearer, m/s; 1 while the screen announces a
-// wave; the battery packs within 300 feet. seen: [[id, t, wave, metres, scrap], ...]: each robot when it is there for the first
+// wave; the battery packs within 300 feet; how many of the beaten were people on the street who met a shot (they are not of the wave). seen: [[id, t, wave, metres, scrap], ...]: each robot when it is there for the first
 // time, how far from the player, and 1 for scrap on the ground that begins to put itself together (all others were people before).
 // pt.robots.rescue(metres): he is well again, and every robot nearer than that stands 30 metres away, as if he had run.
 // Runs in the page before the game, with `pt` in reach (session.mjs addonScript).
@@ -27,7 +27,7 @@
     }
     before = { t, robots: now };
     const big = document.getElementById('gun-wave');
-    looks.push([t, g.wave, g.phase, +g.stare.toFixed(2), g.health, Number((g.beaten ?? null) !== null), g.broken, near, +rush.toFixed(1), Number(Boolean(big && !big.hidden && big.getClientRects().length)), g.packs.filter((p) => to(p) < NEAR).length]);
+    looks.push([t, g.wave, g.phase, +g.stare.toFixed(2), g.health, Number((g.beaten ?? null) !== null), g.broken, near, +rush.toFixed(1), Number(Boolean(big && !big.hidden && big.getClientRects().length)), g.packs.filter((p) => to(p) < NEAR).length, g.shows ?? 0]);
   };
   pt.robots = {
     begin() { clearInterval(timer); looks = []; seen = []; known = new Set(); before = null; timer = setInterval(look, 50); return true; },

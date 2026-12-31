@@ -302,6 +302,9 @@ public struct PlaygroundMarks {
     public let info: PlaygroundInfo
     /// view.js's clock: seconds of drawn frames.
     public private(set) var clock: Double = 0
+    /// The markers whose badge has shown (view.js gives a badge its picture the first time it shows,
+    /// one a frame: from the air many are first seen at once, and the others come in the next frames).
+    public private(set) var pictured: Set<String> = []
 
     public init(_ info: PlaygroundInfo) { self.info = info }
 
@@ -326,6 +329,7 @@ public struct PlaygroundMarks {
         clock += dt
         let v = info.view
         var markers: [String: Marker] = [:]
+        var drew = false
         for m in info.markers {
             let d = hypot(m.x - eye.x, m.z - eye.z)
             let air = eye.y - m.y
@@ -336,7 +340,16 @@ public struct PlaygroundMarks {
             let s = max(v.badge.min, min(v.badge.max, d * v.badge.perM))
             let rise = min(v.badge.riseMax, d * v.badge.risePerM)
             let light: Beam? = shown.quiet ? nil : PlaygroundMarks.beam(v.beam, far: hypot(d, air), opacity: v.beam.marker.opacity, wide: v.beam.marker.wide)
-            let badgeShown = !shown.quiet && (air > v.badge.air || d < v.badge.near)
+            var badgeShown = !shown.quiet && (air > v.badge.air || d < v.badge.near)
+            // (view.js: `if (m.badge.visible && m.badge.material.map === NO_BADGE) { if (drew) m.badge.visible = false; else ... }`)
+            if badgeShown && !pictured.contains(m.id) {
+                if drew {
+                    badgeShown = false
+                } else {
+                    pictured.insert(m.id)
+                    drew = true
+                }
+            }
             let ring = v.ring.pulse.base + v.ring.pulse.swing * sin(clock * v.ring.pulse.rate + Double(m.id.utf16.count))
             markers[m.id] = Marker(shown: true, badge: SIMD2(s * v.badge.aspect, s), badgeUp: v.badge.up + rise,
                                    badgeShown: badgeShown, beam: light, ring: ring)

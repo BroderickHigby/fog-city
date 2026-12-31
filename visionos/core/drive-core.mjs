@@ -72,6 +72,7 @@ import { curbMergeBlocked, followingSpeed } from '../../waterfront/traffic.mjs';
 import { createTourPassing } from '../../waterfront/tour-traffic.mjs';
 import { stepCrowd, noticeHorn } from '../../waterfront/promenade/crowd.mjs';
 import { cheerHop } from '../../waterfront/promenade/thrills.mjs';
+import { standingY } from '../../waterfront/promenade/gait.mjs';
 import { createStandIns } from '../../waterfront/promenade/tumble.mjs';
 import { createFootsteps } from '../../waterfront/promenade/footsteps.mjs';
 import { pedestrianSpeedLimit } from '../../waterfront/promenade/crosswalks.mjs';
@@ -142,7 +143,7 @@ import { makeBikeLane } from '../../waterfront/marina-trail/lane.mjs';
 import { createCoreStreetMap } from './street-map.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 70;
+export const CORE_VERSION = 71;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -896,10 +897,10 @@ export function createDriveCore(source, options = {}) {
   const knocks = harness ? createKnocks() : createKnocks({ floor: (x, z) => ground(x, z) + CURB_BASE_LIFT + tyre(x, z), blocked: (x, z, r) => circleBlocked(world, x, z, r), people: knockPeople });
   const flung = new Map(), knockYaw = new Map();
   // Jefferson Street's crab stands, pylons, planters, banners and bollards (core/jefferson.mjs, wharf-west/jefferson.js), where the
-  // slice has the city's places, whose Hyde pier asks them (wharf-west/index.js); the stands the first source of the knockables,
-  // as main.js loosens them right after createKnocks; a test's whole city may bring the game's own (context.jefferson).
+  // slice has the city's places, whose Hyde pier asks them (wharf-west/index.js); the stands the last source of the knockables
+  // (loosened below), as the game's wharf, built after main.js's own sources (wharf/index.js `if (knocks) west.street.loosen(knocks);`),
+  // loosens them; a test's whole city may bring the game's own (context.jefferson).
   const jefferson = harness ? null : context?.jefferson !== undefined ? context.jefferson : context?.roads ? null : slice.placeContacts ? createJefferson((x, z) => meshGroundHeight(world, x, z)) : null;
-  jefferson?.loosen(knocks);
   knocks.add({
     // (street-furniture-layer.js: the layer's source of knockables, item for item)
     near(point, reach) {
@@ -933,6 +934,8 @@ export function createDriveCore(source, options = {}) {
   if (places) { const bluff = places.deckAt ?? places.westBluff?.deckAt; if (bluff) bluffDeck = (x, z) => bluff(x, z) ?? null; }
   // (roadside.js, created after the kit in main.js: its cones, the third source of the knockables)
   if (cones.length) knocks.add({ near: (point, reach) => cones.filter((c) => Math.abs(c.x - point.x) < reach + 1 && Math.abs(c.z - point.z) < reach + 1) });
+  // (the wharf's Jefferson Street stands, the last source: wharf/index.js, a place main.js's start queue builds after its own)
+  jefferson?.loosen(knocks);
   // The kerb-parked cars: the game's createParked on the slice's streets, less the few the slice
   // names as not the game's, then (main.js) the car parks the slice names (`lots`: Pier 3's landing,
   // the game's landingParkedCars on the slice's decks), the show cars the exporter found and every
@@ -1167,16 +1170,17 @@ export function createDriveCore(source, options = {}) {
     sidewalk: sidewalkTop,
   });
   // Jefferson Street's sidewalk crowd (wharf-west/crowd.js, core/jefferson-crowd.mjs): on the street's
-  // ground (wharf-west/index.js `meshGroundHeight(world, x, z)`) or its paving (main.js
-  // `wharfWest.street.crowd.floor = sidewalk;`), fallen on the sidewalk or the road's ground (main.js
+  // ground (wharf-west/index.js `meshGroundHeight(world, x, z)`) or its paving (wharf/index.js
+  // `Object.assign(west.street.crowd, { clock: () => time.now, floor });`, main.js's `floor: sidewalk`), fallen on the sidewalk or the road's ground (main.js
   // stepCrowds), drawn as a park group; those within 70 m of the cab are persons the crowd's tumble throws
   // (the persons of every place's crowd numbered from one counter, as near-crowd.js numbers the page's: core/near-crowd.mjs)
   const crowdNumbers = crowdIds();
   const sliceGround = (x, z) => !world.tileGround || world.tileGround.has(cellKey(Math.floor(x / TILE_SIZE_M), Math.floor(z / TILE_SIZE_M)));
   // The riders waiting in the Hyde and Beach turnaround's queue (hyde-pier/turnaround.js, near-crowd.js standingCrowd,
-  // core/turnaround-crowd.mjs): on the turnaround's ground (addTurnaround: `meshGroundHeight(world,x,z)`), live while the
-  // eye is within 110 m of the queue, fallen on main.js stepCrowds's floor; made before Jefferson Street's crowd and the
-  // cove's people, as main.js makes the turnaround (`addTurnaround(scene,world,{line:true})`) before them
+  // core/turnaround-crowd.mjs): on the turnaround's ground (turnaroundSteps: `meshGroundHeight(world,x,z)`), live while the
+  // eye is within 110 m of the queue, fallen on main.js stepCrowds's floor; made after the cable car line's waiting lines
+  // and before Jefferson Street's crowd and the cove's people, as the game's wharf (wharf/index.js, built by main.js's start
+  // queue after the cable cars) makes the turnaround (`turnaroundSteps(scene, world, { line: true })`) before its west street
   const turnaroundCrowd = harness ? null : context?.turnaroundCrowd !== undefined ? context.turnaroundCrowd : context?.roads ? null : slice.placeContacts && sliceGround(...TURNAROUND_CROWD.centre)
     ? createTurnaroundCrowd({ ground: terrainGround, floorAt: (x, z) => sidewalkTop(x, z) ?? ground(x, z), ids: crowdNumbers })
     : null;
@@ -1185,8 +1189,8 @@ export function createDriveCore(source, options = {}) {
     : null;
   // The cable car line's two waiting lines as real people near the eye (cable-car/index.js: a standingCrowd for each
   // line, core/cable-line-crowds.mjs), from the line's queue rows, live within 110 m of a line's middle person (the app
-  // leaves that line's simple figures out meanwhile: cableCarInfo's queues.lines); made after Jefferson Street's crowd,
-  // as main.js makes the cable cars after the wharf's west street, and fallen on main.js stepCrowds's floor
+  // leaves that line's simple figures out meanwhile: cableCarInfo's queues.lines); the first of the places' crowds since
+  // Dec 30, as main.js makes the cable cars as it starts and the wharf after, and fallen on main.js stepCrowds's floor
   const cableLineCrowds = harness || !cable ? [] : context?.cableLineCrowds !== undefined ? context.cableLineCrowds : context?.roads ? []
     : createCableLineCrowds({ rows: cable.queues, floorAt: (x, z) => sidewalkTop(x, z) ?? ground(x, z), ids: crowdNumbers });
   // Aquatic Park's people (aquatic-park/life.js aquaticLife, core/aquatic-life.mjs): on the bleachers, the
@@ -1196,8 +1200,8 @@ export function createDriveCore(source, options = {}) {
   const aquaticLife = harness ? null : context?.aquaticLife !== undefined ? context.aquaticLife : context?.roads ? null : slice.placeContacts && sliceGround(...AQUATIC_LIFE.centre)
     ? createAquaticLife({ floorAt: (x, z) => sidewalkTop(x, z) ?? ground(x, z), ids: crowdNumbers })
     : null;
-  // (the places' crowds, drawn as park groups after the park's own, in this order)
-  const placeCrowds = [turnaroundCrowd, jeffersonCrowd, ...cableLineCrowds, aquaticLife].filter(Boolean);
+  // (the places' crowds, drawn as park groups after the park's own, in the order the game makes them: near-crowd.js `crowds`)
+  const placeCrowds = [...cableLineCrowds, turnaroundCrowd, jeffersonCrowd, aquaticLife].filter(Boolean);
   // Marina Green's kites (marina-boulevard/index.js createKites, core/kites.mjs), over the game's
   // road ground under each reel; flown by the page's clock while the cab is within reach of the Green
   const kites = harness ? null : createKites({ ground });
@@ -1263,7 +1267,7 @@ export function createDriveCore(source, options = {}) {
    * street has no traffic to give way to one.
    */
   function populate(given, { race: beside = true } = {}) {
-    people = given == null ? null : restorePeople(given, { slice, world, route, curbs, whole: Boolean(context) });
+    people = given == null ? null : restorePeople(given, { slice, world, route, curbs, onRoad: surface.onRoad, whole: Boolean(context) });
     tents = tentsOf(people);
     peopleRace = Boolean(beside);
     if (car) reset();
@@ -1543,9 +1547,15 @@ export function createDriveCore(source, options = {}) {
   }
   /** A cheering person's small hops (view.js consider: `+(w.thrill?cheerHop(w,state.tick):0)`, promenade/thrills.mjs), m. */
   const cheered = (w) => (w.thrill ? cheerHop(w, crowd.tick) : 0);
-  /** Where the view stands a person: their own height, else the surface under them (view.js `w.y??surface(w.x,w.z,w.base)`). */
-  function standY(w, index, rider) {
+  /**
+   * Where the view stands a person `d` from the eye: their own height, else the surface under them
+   * (view.js `w.y??surface(w.x,w.z,w.base)`); and one within LOD0_M who carries their own height,
+   * standing (not falling, not sunk), a little under the surface there is put back on it (view.js:
+   * `w.y!==undefined&&!w.fall&&w.sunk===undefined&&d<LOD0_M?standingY(w.y,surface(w.x,w.z,w.base)):`, gait.mjs).
+   */
+  function standY(w, index, rider, d) {
     let y = w.y;
+    if (y !== undefined && !w.fall && w.sunk === undefined && d < PEOPLE_VIEW.lod0M) return standingY(y, crowd.surface(w.x, w.z, w.base));
     if (y === undefined || y === null) {
       // (the rider moves most ticks: asked as they stand)
       const was = rider ? null : stood[index];
@@ -1563,7 +1573,7 @@ export function createDriveCore(source, options = {}) {
     // (view.js: `const busy=!low&&state.people.some(w=>w.busy)`: a busy sidewalk's near tier is fewer and closer)
     const busy = crowd.people.some((w) => w.busy);
     const list = peopleInSight(nearReach(busy)).map(({ w, d, index, rider }) => ({
-      w, d, y: standY(w, index, rider) + (w.dodge?.hop ?? 0) + cheered(w), phase: lookPhase(index),
+      w, d, y: standY(w, index, rider, d) + (w.dodge?.hop ?? 0) + cheered(w), phase: lookPhase(index),
     }));
     let others = null;
     const keep = (id) => {
@@ -1708,7 +1718,7 @@ export function createDriveCore(source, options = {}) {
       const tier = d < PEOPLE_VIEW.lod0M && n0 < PEOPLE_VIEW.caps[0] ? 0 : n1 < PEOPLE_VIEW.caps[1] ? 1 : -1;
       if (tier < 0) continue;
       if (tier === 0) n0++; else n1++;
-      const y = standY(w, index, rider);
+      const y = standY(w, index, rider, d);
       leapDrawOffset(w.dodge, 0, leap);
       const speed = w.dodge ? Math.hypot(w.dodge.vx, w.dodge.vz) : w.groundSpeed ?? w.v ?? 0;
       const moving = speed > PEOPLE_MOVING;
@@ -2097,7 +2107,7 @@ export function createDriveCore(source, options = {}) {
     // (main.js `car = knocks.step(car, DT, contacts)`: a heavy blow joins the car's own contacts, for the springs' jolt and the crash's sound)
     car = knocks.step(car, DT, contacts);
     // (a thing is thrown from where it stood, within the car's length of the car)
-    for (const item of [...(jefferson ? jefferson.stands : []), ...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : [])]) {
+    for (const item of [...light, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...(jefferson ? jefferson.stands : [])]) {
       const key = item.key ?? item.knock;
       if (!key || Math.abs(item.x - car.x) > CAR.halfLength + 3 || Math.abs(item.z - car.z) > CAR.halfLength + 3) continue;
       // (the turn its drawing stands at: the source's `yaw`, for the kit's things `-it.heading`)
@@ -2251,10 +2261,13 @@ export function createDriveCore(source, options = {}) {
   }
 
   function place(pose, speed = 0, start = false) {
+    // (main.js recoverCab: `const moved = Math.hypot(p.x - car.x, p.z - car.z);`, how far the cab is put)
+    const moved = car ? Math.hypot(pose.x - car.x, pose.z - car.z) : Infinity;
     // (main.js: makeCar on the road's ground, journey.mjs spawnCab and roadGround)
     car = { ...makeCar(pose.x, pose.z, pose.heading, ground(pose.x, pose.z)), speed };
     // (main.js as the page starts: `curbs.stream.prime(car);`, the side streets' kerbs round the car before its springs settle
-    // on them; recoverCab streams them anew once the car is at rest: `curbs.stream.reset(car);` after its restingCar)
+    // on them; recoverCab streams them anew once the car is at rest, after its restingCar: `if (moved > 1) curbs.stream.reset(car);
+    // else curbs.stream.prime(car);`, a car put down where it stood (on the grid at the press on Start race) keeping the kerbs round it)
     if (start && sides) curbView(sides.reset(car), true);
     suspension = restingSuspension(wheelSupports(car, tyre));
     // (main.js as the page starts and recoverCab, which puts the cab on a race's grid and back on the road: `({ car, suspension } =
@@ -2264,7 +2277,7 @@ export function createDriveCore(source, options = {}) {
       ({ car, suspension } = restingCar({ world, car, suspension, tireHeight: tyre, dt: DT }));
       car = { ...car, speed };
     }
-    if (!start && sides) curbView(sides.reset(car), true);
+    if (!start && sides) { if (moved > 1) curbView(sides.reset(car), true); else curbView(sides.prime(car)); }
     previousCar = car;
     previousSuspension = suspension;
     bodyFilter.reset();
@@ -2645,9 +2658,10 @@ export function createDriveCore(source, options = {}) {
     kerbWholeView(true);
   }
   /**
-   * showFinish after the place's SHOW_S: none if the player went on already (`if (get().fare ||
-   * ['grid', 'countdown', 'racing'].includes(race.info().phase)) return;`), else the ride to Fort
-   * Point when asked for and the note (showFinishNote, FINISH_NOTE_MS).
+   * showFinish after the place's SHOW_S: none if the player went on already (`if (wentOn(get().fare,
+   * race.info().phase))`: a fare not yet complete, or a race on its grid or racing; the fare session's
+   * target is a fare's pickup or drop, none once complete), else the ride to Fort Point when asked for
+   * and the note (showFinishNote, FINISH_NOTE_MS).
    */
   function noteFinish() {
     finishAt = -1;
@@ -3096,10 +3110,11 @@ export function createDriveCore(source, options = {}) {
     // (wharf-west/crowd.js: Jefferson Street's crowd drawn once a rendered frame on the game's clock, `seconds`,
     // its camera's place the eye; near-crowd.js draw meets those within 70 m, whom the next tick's crowd may throw)
     // (main.js frame: `stepCrowds(camera, seconds, (x, z) => sidewalk(x, z) ?? ground(x, z));`, before the picture:
-    // the places' living crowds in the order they were made, the turnaround's queue, then Aquatic Park's people;
-    // marina-landmarks/index.js shows the cove's detail by the car)
-    turnaroundCrowd?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });
+    // the places' living crowds in the order they were made, the cable car line's two, the turnaround's queue, then
+    // Aquatic Park's people; marina-landmarks/index.js shows the cove's detail by the car; then the wharf's update draws
+    // Jefferson Street's: main.js `wharf?.update(camera, rideLight, seconds)`)
     for (const line of cableLineCrowds) line.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });
+    turnaroundCrowd?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });
     aquaticLife?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, car);
     jeffersonCrowd?.step(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z });
     // (main.js frame: `trailLife.update(dt,car,camera.position,promenade?.state.people ?? [])`, the

@@ -14,6 +14,7 @@ import { LONGEST_M, PICKUP_AHEAD_M, PICKUP_FAR_M, rideFits, rideMetres, rideSeco
 
 // DataSF block IDs put the cab on a legal travel lane near each neighborhood's main street.
 import districtStarts from './businesses/district-starts.json' with {type:'json'};
+import houseInLane from './house-in-lane.json' with {type:'json'};
 export const cityStarts = {
   ...Object.fromEntries(districtStarts.map(d=>['district-'+d.id,[d.name+' · '+d.street,d.edge,d.station]])),
   'chestnut-shops': ['Marina · Chestnut Street restaurants', 'c3980000'],
@@ -47,7 +48,13 @@ function lottery(id, sequence) {
   n = Math.imul(n ^ (n >>> 16), 2246822507);
   return ((n ^ (n >>> 13)) >>> 0) / 4294967296;
 }
-export function isDispatchStreet(edge) {
+// Streets where a car that keeps to its lane meets a house (house-in-lane.mjs measures them): narrow alleys that the street data
+// gives a width of 11 m, and a few lines that run through a building. Today's shift keeps out of them (issue 681). A ride may use one
+// as far as its lane is free, which bookFrom looks at, and so may a car that drives itself (firstBlocked).
+const houses = new Set(houseInLane);
+export const isDispatchStreet = (edge) => isSurfaceStreet(edge) && !houses.has(edge.id);
+/** A named street on the ground that cars use, also one where a house stands in the lane. */
+export function isSurfaceStreet(edge) {
   return !(
     !edge.name ||
     !surfaceKinds.has(edge.kind) ||
@@ -66,6 +73,146 @@ function heading(a, b) {
   return Math.atan2(b[0] - a[0], a[1] - b[1]);
 }
 
+const pathOf = ({ points }) => makePath(points.map((p) => p[0]), points.map((p) => p[1]));
+
+/** One way along a street of the dispatch: the two ends of its line, and the headings there. */
+class Direction {
+  constructor(street, number, headings) {
+    const { points } = street.edge;
+    this.street = street;
+    this.number = number;
+    this.forward = !(number & 1);
+    this.first = this.forward ? points[0] : points[points.length - 1];
+    this.last = this.forward ? points[points.length - 1] : points[0];
+    this.enter = headings[2 * number];
+    this.leave = headings[2 * number + 1];
+  }
+  /** The points of the street in this direction. */
+  get line() {
+    const { points } = this.street.edge;
+    return this.forward ? points : points.slice().reverse();
+  }
+  /** The junctions it comes from and goes to. */
+  get start() {
+    const { a, b } = this.street.edge;
+    return this.forward ? a : b;
+  }
+  get end() {
+    const { a, b } = this.street.edge;
+    return this.forward ? b : a;
+  }
+}
+/** A street that a cab may be sent along, with its one or two directions. */
+class Street {
+  #path = null;
+  constructor(edge, number, len, headings) {
+    this.edge = edge;
+    this.len = len;
+    this.alley = houses.has(edge.id); // (a house stands in the lane: such a street is no dispatch street)
+    this.forward = new Direction(this, 2 * number, headings);
+    this.reverse = edge.oneway ? null : new Direction(this, 2 * number + 1, headings);
+  }
+  get path() {
+    return (this.#path ??= pathOf(this.edge));
+  }
+}
+/** So many streets stay made after a question to the dispatch. */
+const KEEP_STREETS = 2000;
+/**
+ * The streets of the dispatch. The city has 11,000, and a drive asks for some hundreds: so all of them are numbers
+ * (direction 2n is street n along its points, 2n + 1 against them), and a street becomes an object when somebody asks
+ * for it. While one question is answered it is the same object each time: a search knows by it where it has been.
+ */
+class DispatchStreets {
+  #edges = [];
+  #lens;
+  #headings; // (where direction d enters its street and leaves it: 2d, 2d + 1)
+  #cells = new Map(); // (which streets are near a place: a square's streets by its key)
+  #ends; // (the junction at the end of a direction)
+  #starts; // (the directions that leave junction j are #leaving[#starts[j]] to #leaving[#starts[j + 1] - 1])
+  #leaving;
+  #made; // (the streets made so far, by number, and the directions that follow a direction)
+  #ways;
+  #many;
+  constructor(edges) {
+    const lens = [], headings = [], from = [], junctions = new Map();
+    const junction = (id) => junctions.get(id) ?? (junctions.set(id, junctions.size), junctions.size - 1);
+    for (const edge of edges) {
+      if (!isSurfaceStreet(edge)) continue;
+      const path = pathOf(edge);
+      if (path.len < 2) continue;
+      const number = this.#edges.length;
+      this.#edges.push(edge);
+      lens.push(path.len);
+      const { points } = edge, end = points.length - 1;
+      headings.push(heading(points[0], points[1]), heading(points[end - 1], points[end]), heading(points[end], points[end - 1]), heading(points[1], points[0]));
+      from.push(junction(edge.a), junction(edge.b));
+      const slots = new Set();
+      for (let m = 0; m < path.len + 70; m += 70) {
+        const p = pathPoint(path, Math.min(path.len, m));
+        slots.add(key(p.x, p.z));
+      }
+      for (const slot of slots) {
+        const cell = this.#cells.get(slot);
+        if (cell) cell.push(number);
+        else this.#cells.set(slot, [number]);
+      }
+    }
+    this.#lens = Float64Array.from(lens);
+    this.#headings = Float64Array.from(headings);
+    this.#ends = Uint32Array.from(from, (_, d) => from[d ^ 1]);
+    const legal = (d) => !(d & 1) || !this.#edges[d >> 1].oneway;
+    this.#starts = new Uint32Array(junctions.size + 1);
+    for (let d = 0; d < from.length; d++) if (legal(d)) this.#starts[from[d] + 1]++;
+    for (let j = 0; j < junctions.size; j++) this.#starts[j + 1] += this.#starts[j];
+    const next = this.#starts.slice();
+    this.#leaving = new Uint32Array(next[junctions.size]);
+    for (let d = 0; d < from.length; d++) if (legal(d)) this.#leaving[next[from[d]]++] = d;
+    this.#forget();
+  }
+  #forget() {
+    this.#made = new Array(this.#lens.length).fill(null);
+    this.#ways = new Array(this.#ends.length).fill(null);
+    this.#many = 0;
+  }
+  /** After a question: of a search through the whole city nothing stays made. */
+  rest() {
+    if (this.#many > KEEP_STREETS) this.#forget();
+  }
+  get made() {
+    return this.#many;
+  }
+  #street(number) {
+    const made = this.#made[number];
+    if (made) return made;
+    this.#many++;
+    return (this.#made[number] = new Street(this.#edges[number], number, this.#lens[number], this.#headings));
+  }
+  /** The streets within 200 m of a place, and some farther ones, each once. */
+  near(x, z) {
+    const numbers = new Set();
+    for (const dx of [-200, 0, 200])
+      for (const dz of [-200, 0, 200])
+        for (const number of this.#cells.get(key(x + dx, z + dz)) ?? []) numbers.add(number);
+    return Array.from(numbers, (number) => this.#street(number));
+  }
+  /** The junction at the end of a direction. */
+  end(dir) {
+    return this.#ends[dir.number];
+  }
+  /** The directions that begin where this one ends. */
+  waysOn(dir) {
+    const known = this.#ways[dir.number];
+    if (known) return known;
+    const end = this.end(dir), start = this.#starts[end], ways = new Array(this.#starts[end + 1] - start);
+    for (let k = 0; k < ways.length; k++) {
+      const d = this.#leaving[start + k], street = this.#street(d >> 1);
+      ways[k] = d & 1 ? street.reverse : street.forward;
+    }
+    return (this.#ways[dir.number] = ways);
+  }
+}
+
 /**
  * `kerb` (optional): the city's kerb-parked cars, { standing(box) -> the cars planned in or near a box
  * [x0, z0, x1, z1] (street-life standingCars), settled?(box, car) -> false for a kerb not planned yet that
@@ -82,53 +229,13 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
     const obstacles = includeParked && parked ? parked.nearby({ ...p, y }) : [];
     return !boxBlocked(world, box, y + 0.22, obstacles, y + CAR.bodyHeight);
   }
-  const cells = new Map(),
-    exits = new Map();
-  for (const edge of roads.edges) {
-    if (!isDispatchStreet(edge)) continue;
-    const points = edge.points;
-    const path = makePath(
-      points.map((p) => p[0]),
-      points.map((p) => p[1])
-    );
-    if (path.len < 2) continue;
-    const street = { edge, path };
-    for (const forward of edge.oneway ? [true] : [true, false]) {
-      const start = forward ? edge.a : edge.b,
-        end = forward ? edge.b : edge.a;
-      const line = forward ? points : points.slice().reverse();
-      const dir = {
-        street,
-        start,
-        end,
-        line,
-        enter: heading(line[0], line[1]),
-        leave: heading(line.at(-2), line.at(-1)),
-        forward,
-      };
-      if (!exits.has(start)) exits.set(start, []);
-      exits.get(start).push(dir);
-      if (forward) street.forward = dir;
-      else street.reverse = dir;
-    }
-    const slots = new Set();
-    for (let m = 0; m < path.len + 70; m += 70) {
-      const p = pathPoint(path, Math.min(path.len, m));
-      slots.add(key(p.x, p.z));
-    }
-    for (const slot of slots) {
-      if (!cells.has(slot)) cells.set(slot, []);
-      cells.get(slot).push(street);
-    }
-  }
-  function locate(car) {
+  const streets = new DispatchStreets(roads.edges);
+  /** The street that the car stands on, its direction and how far along. `open`: only one without a house in the lane. */
+  function locate(car, open = false) {
     let best = null,
       score = Infinity;
-    const candidates = new Set();
-    for (const dx of [-200, 0, 200])
-      for (const dz of [-200, 0, 200])
-        for (const street of cells.get(key(car.x + dx, car.z + dz)) ?? []) candidates.add(street);
-    for (const street of candidates) {
+    for (const street of streets.near(car.x, car.z)) {
+      if (open && street.alley) continue;
       const p = projectOnPath(street.path, car.x, car.z);
       if (p.dist > 46) continue;
       const t = pathPoint(street.path, p.s),
@@ -138,7 +245,7 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
         const cost = p.dist + 8 * (1 - Math.cos(car.heading - bearing - (dir.forward ? 0 : Math.PI)));
         if (cost < score) {
           score = cost;
-          best = { dir, s: dir.forward ? p.s : street.path.len - p.s };
+          best = { dir, s: dir.forward ? p.s : street.len - p.s };
         }
       }
     }
@@ -146,14 +253,15 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
   }
   function junctionGap(from, to) {
     if (from.street === to.street || angle(from.leave, to.enter) > 2.2) return Infinity;
-    return Math.hypot(from.line.at(-1)[0] - to.line[0][0], from.line.at(-1)[1] - to.line[0][1]);
+    return Math.hypot(from.last[0] - to.first[0], from.last[1] - to.first[1]);
   }
   function canContinue(dir, remaining = 180, seen = new Set()) {
     if (remaining <= 0) return true;
-    if (seen.has(dir.end)) return false;
-    const visited = new Set(seen).add(dir.end);
-    return (exits.get(dir.end) ?? []).some(
-      (next) => junctionGap(dir, next) <= 18 && canContinue(next, remaining - next.street.path.len, visited)
+    const end = streets.end(dir);
+    if (seen.has(end)) return false;
+    const visited = new Set(seen).add(end);
+    return streets.waysOn(dir).some(
+      (next) => junctionGap(dir, next) <= 18 && canContinue(next, remaining - next.street.len, visited)
     );
   }
   // Regular and destination-specific fares need the same standing room and approach.
@@ -179,8 +287,13 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
   }
   /** `row`: the rides in a row behind the player (short-rides.mjs: a ride the player drives is short). */
   function booking(car, sequence, canStop, hail, manual, previousNames = [], row = 0) {
-    const origin = locate(car);
-    if (!origin) return null;
+    const origin = locate(car), trip = origin && bookOn(origin, car, sequence, canStop, hail, manual, previousNames, row);
+    if (trip || !manual || !origin?.dir.street.alley) return trip;
+    // (a house stands in the lane, and no ride begins here: the player finds the way out, and the ride begins in the street beside it)
+    const beside = locate(car, true);
+    return beside && bookOn(beside, car, sequence, canStop, hail, manual, previousNames, row);
+  }
+  function bookOn(origin, car, sequence, canStop, hail, manual, previousNames, row) {
     const ahead = bookFrom(origin, car, sequence, canStop, hail, manual, previousNames, row);
     if (ahead || (!manual && canContinue(origin.dir))) return ahead;
     // A cab that faces a dead end (Fort Point, at the end of Marine Dr) has no fare ahead of it: the fare is
@@ -188,7 +301,7 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
     // The player who drives gets one on every street: the other way, or a longer ride where the streets are long
     // and few (the park roads, the Great Highway; whole-game robot, Dec 25: 90 s without a word).
     const back = origin.dir.forward ? origin.dir.street.reverse : origin.dir.street.forward;
-    const round = back && { dir: back, s: origin.dir.street.path.len - origin.s };
+    const round = back && { dir: back, s: origin.dir.street.len - origin.s };
     for (const far of manual ? [false, true] : [false]) for (const from of far ? [origin, round] : [round]) {
       const trip = from && bookFrom(from, car, sequence, canStop, hail, manual, previousNames, row, far);
       if (trip) return trip;
@@ -198,7 +311,7 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
   function bookFrom(origin, car, sequence, canStop, hail, manual, previousNames, row, far = false) {
     const ride = manual ? (far ? LONGEST_M : rideMetres(row)) : null;
     const desired = ride ? PICKUP_AHEAD_M + ride : firstFareMetres(sequence) ?? 650 + lottery(origin.dir.street.edge.id, sequence) * 950;
-    const first = { dir: origin.dir, prev: null, cost: 0, metres: origin.dir.street.path.len - origin.s };
+    const first = { dir: origin.dir, prev: null, cost: 0, metres: origin.dir.street.len - origin.s };
     const open = [first],
       best = new Map(),
       candidates = [];
@@ -206,12 +319,12 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
       open.sort((a, b) => b.cost - a.cost);
       const cur = open.pop();
       if (cur.metres > desired + 850) continue;
-      for (const dir of exits.get(cur.dir.end) ?? []) {
+      for (const dir of streets.waysOn(cur.dir)) {
         const delta = angle(cur.dir.leave, dir.enter);
         if (dir.street === origin.dir.street) continue;
         const gap = junctionGap(cur.dir, dir);
         if (gap > 18) continue;
-        const length = dir.street.path.len,
+        const length = dir.street.len,
           metres = cur.metres + gap + length;
         const cost = cur.cost + gap + length + 14 * delta;
         if (cost >= (best.get(dir) ?? Infinity)) continue;
@@ -286,7 +399,7 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
         }
         rider = { ...hail, stop: { ...stop, s: p.s, side: 1 } };
       }
-      const last = route.streets.at(-1).s, length = node.dir.street.path.len;
+      const last = route.streets.at(-1).s, length = node.dir.street.len;
       const destination = ride ? Math.min(Math.max(pos.s + desired, last + Math.min(20, length * 0.3)), last + length - 20) : last + length * 0.55;
       const fare = startFare(route, pos.s, loading, rider, manual, sequence, destination, !!kerb);
       if (!fare || route.street(fare.drop.s).id !== node.dir.street.edge.id) continue;
@@ -309,17 +422,15 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
     const origin = { ...located, car };
     // The blocks the waypoint can be on: dispatch streets within 60 m of it, each direction a candidate.
     const goals = new Map();
-    for (const dx of [-200, 0, 200])
-      for (const dz of [-200, 0, 200])
-        for (const street of cells.get(key(target.x + dx, target.z + dz)) ?? []) {
-          const p = projectOnPath(street.path, target.x, target.z);
-          if (p.dist > 60) continue;
-          for (const dir of [street.forward, street.reverse])
-            if (dir) goals.set(dir, { at: dir.forward ? p.s : street.path.len - p.s, off: p.dist });
-        }
+    for (const street of streets.near(target.x, target.z)) {
+      const p = projectOnPath(street.path, target.x, target.z);
+      if (p.dist > 60) continue;
+      for (const dir of [street.forward, street.reverse])
+        if (dir) goals.set(dir, { at: dir.forward ? p.s : street.len - p.s, off: p.dist });
+    }
     if (!goals.size) return { error: 'no-street' };
     // The stop lands a few metres in from either end of its block, clear of the junction.
-    const stopAt = (dir, at) => Math.min(Math.max(at, 6), dir.street.path.len - 4);
+    const stopAt = (dir, at) => Math.min(Math.max(at, 6), dir.street.len - 4);
     // The way is checked against the city's collision geometry in its travel lane, as a fare's is: a block the cab
     // would not fit along (a kiosk, a closed-off stretch) is left out and the way found again.
     const banned = new Set();
@@ -353,18 +464,18 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
       }
       return top;
     };
-    push({ dir: origin.dir, prev: null, cost: origin.dir.street.path.len - origin.s });
+    push({ dir: origin.dir, prev: null, cost: origin.dir.street.len - origin.s });
     while (heap.length) {
       const cur = pop();
       // (every block costs its full length, so once the cheapest open one costs more than the best way found, stop)
       if (found && cur.cost >= found.cost) break;
-      if (cur.cost > (best.get(cur.dir) ?? Infinity)) continue;
-      for (const dir of exits.get(cur.dir.end) ?? []) {
+      if (cur.cost > (best.get(cur.dir.number) ?? Infinity)) continue;
+      for (const dir of streets.waysOn(cur.dir)) {
         const gap = junctionGap(cur.dir, dir);
         if (gap > 18 || banned.has(dir) || avoid?.(dir.street.edge)) continue;
-        const length = dir.street.path.len, cost = cur.cost + gap + length + 14 * angle(cur.dir.leave, dir.enter);
-        if (cost >= (best.get(dir) ?? Infinity)) continue;
-        best.set(dir, cost);
+        const length = dir.street.len, cost = cur.cost + gap + length + 14 * angle(cur.dir.leave, dir.enter);
+        if (cost >= (best.get(dir.number) ?? Infinity)) continue;
+        best.set(dir.number, cost);
         const node = { dir, prev: cur, cost };
         const goal = goals.get(dir);
         if (goal) {
@@ -394,5 +505,6 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
       if (!cabFits(route.at(at, route.lane(at)))) return { dir: route.dirs[route.streets.indexOf(route.street(at))] };
     return null;
   }
-  return { booking, routeTo, loadingAt };
+  const question = (ask) => (...about) => { try { return ask(...about); } finally { streets.rest(); } };
+  return { booking: question(booking), routeTo: question(routeTo), loadingAt, streetsMade: () => streets.made };
 }

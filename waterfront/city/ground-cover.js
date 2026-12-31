@@ -22,9 +22,11 @@ import { SCRUB_MEAN, coverTextures } from './cover-scans.js';
 import { createPavementMask } from '../../src/render/pavement.ts';
 import { roadHalfWidth, sidewalkWidth } from '../../src/render/roads.ts';
 import { cellKey } from '../../src/sim/world.ts';
+import { housesInCell } from '../../src/sim/house-cells.ts';
 import { plazaAreas } from '../embarcadero/terminal-plaza.mjs';
 import { YARD } from '../marina-landmarks/fort-mason-yard.mjs';
 import { PAVED_YARDS } from '../real-halls/yards.mjs';
+import { SLIP_PLAZA } from '../embarcadero/pier-fifteen-slip.mjs';
 import { SUTRO_GROUND_GLSL, sutroGroundUniforms } from '../golden-gate-set/ground.js'; // Sutro Tower's hill, Mount Sutro, Twin Peaks
 
 /** Vertices this close to sea level are beach or shore: left alone. */
@@ -68,7 +70,7 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
     if (r) roadMask.addPolygon([[node.x - r, node.z - r], [node.x + r, node.z - r], [node.x + r, node.z + r], [node.x - r, node.z + r]]);
   }
   for (const area of plazaAreas) if (area.kind !== 'turf' && area.kind !== 'planting') roadMask.addPolygon(area.ring);
-  for (const ring of [YARD, ...PAVED_YARDS]) roadMask.addPolygon(ring);
+  for (const ring of [YARD, ...PAVED_YARDS, SLIP_PLAZA]) roadMask.addPolygon(ring);
 
   /** Building footprints round a box, from the world's 50 m building index. */
   function footprintMask(x0, z0, x1, z1) {
@@ -84,7 +86,7 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
     if (!cells) return 0;
     const cx = Math.floor(x / CELL_M), cz = Math.floor(z / CELL_M);
     let n = 0;
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) n += cells.get(cellKey(cx + i, cz + j))?.length ?? 0;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) n += housesInCell(cells, cellKey(cx + i, cz + j));
     return n;
   }
 
@@ -108,6 +110,7 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
       _c.fromBufferAttribute(col, i);
       if (chroma(_c.r, _c.g, _c.b) > 0.3) paved[i] = 1; // already a park green or a painted surface
     }
+    const A = [0, 0], B = [0, 0], D = [0, 0]; // (the mask reads them at once)
     for (let i = 0; i + 2 < count; i += 3) {
       if (i % 1500 === 1497) yield;
       const a = index ? index.getX(i) : i, b = index ? index.getX(i + 1) : i + 1, d = index ? index.getX(i + 2) : i + 2;
@@ -115,7 +118,7 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
       _a.fromBufferAttribute(pos, a).applyMatrix4(matrixWorld);
       _b.fromBufferAttribute(pos, b).applyMatrix4(matrixWorld);
       _d.fromBufferAttribute(pos, d).applyMatrix4(matrixWorld);
-      const A = [_a.x, _a.z], B = [_b.x, _b.z], D = [_d.x, _d.z];
+      A[0] = _a.x; A[1] = _a.z; B[0] = _b.x; B[1] = _b.z; D[0] = _d.x; D[1] = _d.z;
       if (onPavement(a, A) || onPavement(b, B) || onPavement(d, D) || roadMask.intersectsTriangle(A, B, D)) paved[a] = paved[b] = paved[d] = 1;
     }
     let n = 0;

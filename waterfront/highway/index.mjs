@@ -6,6 +6,8 @@
 // and filled to meet it (`gradeHighway`, called by road-level/index.mjs for the driven and the drawn ground).
 import { LINES as BAKED, DIPPED, PILLARS as BAKED_PILLARS, BESIDE, CROSSED } from './lines.mjs';
 import { CLEAR_M, COVER_M, DECK_M } from './plan.mjs';
+import { housesIn } from '../../src/sim/pack.ts';
+import { PLAZA_HOUSES } from './plaza-houses.mjs';
 
 let lines = BAKED, dips = DIPPED, pillars = BAKED_PILLARS, cells = null, byTile = null;
 /** For the bake and tests: other lines, or none. */
@@ -93,7 +95,7 @@ export function highwaysAt(x, z, margin = 0) {
 }
 
 const FILL = .55, FLAT_FILL = .22, CUT = .9, REACH = 32, PARK = .12, PARK_REACH = 40;
-function tilePieces(id) {
+export function tilePieces(id) {
   if (!byTile) {
     byTile = new Map();
     const add = p => {
@@ -128,28 +130,61 @@ function streetsHeld(x0, z0, n, M) {
   return held;
 }
 
+/** Nodes where the bank beside a street is flatter (CROSSED), or null when the tile has none. */
+function gentleNodes(x0, z0, n, M) {
+  let gentle = null;
+  for (const [cx, cz, far] of CROSSED) {
+    const i0 = Math.max(0, Math.floor((cx - far - x0) / M)), i1 = Math.min(n - 1, Math.ceil((cx + far - x0) / M));
+    const k0 = Math.max(0, Math.floor((cz - far - z0) / M)), k1 = Math.min(n - 1, Math.ceil((cz + far - z0) / M));
+    for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) if (Math.hypot(x0 + i * M - cx, z0 + k * M - cz) < far) (gentle ??= new Uint8Array(n * n))[k * n + i] = 1;
+  }
+  return gentle;
+}
+
 /** Cut and fill the lattice `heights` (n x n, every M metres from x0, z0) to meet the highway. Returns the nodes that moved. */
 export function gradeHighway(id, heights, x0, z0, n, M) {
   const list = tilePieces(id);
   if (!list) return null;
-  const held = streetsHeld(x0, z0, n, M);
+  const held = streetsHeld(x0, z0, n, M), gentle = gentleNodes(x0, z0, n, M);
   const size = n * n, lo = new Float32Array(size).fill(-1e9), hi = new Float32Array(size).fill(1e9), roof = new Float32Array(size).fill(-1e9);
-  for (const p of list) {
-    const reach = p.kind === TUNNEL ? PARK_REACH : REACH, w = Math.max(p.left, p.right) + reach, x1 = p.x + p.dx * p.l, z1 = p.z + p.dz * p.l;
-    const i0 = Math.max(0, Math.ceil((Math.min(p.x, x1) - w - x0) / M)), i1 = Math.min(n - 1, Math.floor((Math.max(p.x, x1) + w - x0) / M));
-    const k0 = Math.max(0, Math.ceil((Math.min(p.z, z1) - w - z0) / M)), k1 = Math.min(n - 1, Math.floor((Math.max(p.z, z1) + w - z0) / M));
-    for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
-      const px = x0 + i * M - p.x, pz = z0 + k * M - p.z, s = px * p.dx + pz * p.dz, side = pz * p.dx - px * p.dz;
-      const past = Math.max(0, -s, s - p.l);
-      if (past > 0 && (p.kind === TUNNEL && past > 1.5 || s < 0 && p.mouthA || s > p.l && p.mouthB)) continue;
-      const out = Math.max(0, side < 0 ? -side - p.left - 1 : side - p.right - 1), r = past ? Math.hypot(out, past) : out;
-      if (r > reach) continue;
-      const y = p.y + p.rise * Math.max(0, Math.min(p.l, s)), j = k * n + i;
-      if (r >= 1.2 && held[j] && p.kind !== TUNNEL) continue; // (a street beside the highway keeps its ground)
-      const under = held[j] && (side < .5 - p.left || side > p.right - .5); // (no bank on it either: the road stands on its wall there)
-      if (p.kind === TUNNEL) { const top = y + COVER_M - PARK * Math.max(0, r - 1); if (r <= 1) roof[j] = Math.max(roof[j], top); lo[j] = Math.max(lo[j], top); }
-      else if (p.kind === DECK) hi[j] = Math.min(hi[j], y - DECK_M - 1 + CUT * r);
-      else { if (!p.dip && !under) lo[j] = Math.max(lo[j], y - (CROSSED.some(([cx, cz, far]) => Math.hypot(x0 + i * M - cx, z0 + k * M - cz) < far) ? FLAT_FILL : FILL) * r); hi[j] = Math.min(hi[j], y + CUT * Math.max(0, r - 1.6)); }
+  // First what lies abreast of a piece, then what lies beyond its ends: there a piece has seldom more to say than its
+  // neighbours, and so the slow Math.hypot is needed for few nodes.
+  for (const beyond of [false, true]) for (const p of list) {
+    const { x: ax, z: az, dx, dz, l, y: ay, rise, left, right, dip } = p, tunnel = p.kind === TUNNEL, deck = p.kind === DECK;
+    const reach = tunnel ? PARK_REACH : REACH, ends = beyond ? reach : 0, w = Math.max(left, right) + reach, x1 = ax + dx * l, z1 = az + dz * l;
+    const i0 = Math.max(0, Math.ceil((Math.min(ax, x1) - w - x0) / M)), i1 = Math.min(n - 1, Math.floor((Math.max(ax, x1) + w - x0) / M));
+    const k0 = Math.max(0, Math.ceil((Math.min(az, z1) - w - z0) / M)), k1 = Math.min(n - 1, Math.floor((Math.max(az, z1) + w - z0) / M));
+    for (let k = k0; k <= k1; k++) {
+      const pz = z0 + k * M - az;
+      let from = i0, to = i1;
+      const clip = (at, per, least, most) => { // the nodes of this row where least <= at + per * px <= most, and one more on each side
+        if (Math.abs(per) < 1e-3) return;
+        const a = (least - at) / per, b = (most - at) / per;
+        from = Math.max(from, Math.floor((Math.min(a, b) + ax - x0) / M) - 1); to = Math.min(to, Math.ceil((Math.max(a, b) + ax - x0) / M) + 1);
+      };
+      clip(pz * dx, -dz, -left - 1 - reach, right + 1 + reach);
+      clip(pz * dz, dx, -ends, l + ends);
+      for (let i = from; i <= to; i++) {
+        const px = x0 + i * M - ax, s = px * dx + pz * dz, past = s < 0 ? -s : s > l ? s - l : 0;
+        if (past > 0 !== beyond || past > reach) continue;
+        const side = pz * dx - px * dz, beside = side < 0 ? -side - left - 1 : side - right - 1;
+        if (beside > reach || beyond && (tunnel && past > 1.5 || (s < 0 ? p.mouthA : p.mouthB))) continue;
+        const j = k * n + i, street = held[j], out = beside > 0 ? beside : 0, y = ay + rise * (s < 0 ? 0 : s > l ? l : s);
+        const bank = !tunnel && !deck && !dip && !(street && (side < .5 - left || side > right - .5)); // (no bank on a street beside it: the road stands on its wall there)
+        const fill = gentle?.[j] ? FLAT_FILL : FILL;
+        if (beyond && !tunnel) {
+          const least = Math.sqrt(out * out + past * past) * .999999;
+          if (!(deck ? y - DECK_M - 1 + CUT * least < hi[j] : y + CUT * Math.max(0, least - 1.6) < hi[j] || bank && y - fill * least > lo[j])) continue;
+        }
+        const r = beyond ? Math.hypot(out, past) : out;
+        if (r > reach || r >= 1.2 && street && !tunnel) continue; // (a street beside the highway keeps its ground)
+        if (tunnel) { const top = y + COVER_M - PARK * Math.max(0, r - 1); if (r <= 1 && top > roof[j]) roof[j] = top; if (top > lo[j]) lo[j] = top; }
+        else {
+          const top = deck ? y - DECK_M - 1 + CUT * r : y + CUT * Math.max(0, r - 1.6);
+          if (top < hi[j]) hi[j] = top;
+          if (bank && y - fill * r > lo[j]) lo[j] = y - fill * r;
+        }
+      }
     }
   }
   const moved = new Uint8Array(size);
@@ -189,9 +224,10 @@ export function addHighwayWalls(tiles) {
     if (!add.has(id)) add.set(id, []); add.get(id).push(b);
   }
   return tiles.map(tile => {
-    const buildings = tile.buildings.some(b => REPLACED.has(b.id)) ? tile.buildings.filter(b => !REPLACED.has(b.id)) : tile.buildings;
-    return add.has(tile.tileId) ? { ...tile, buildings: [...buildings, ...add.get(tile.tileId)] } : buildings === tile.buildings ? tile : { ...tile, buildings };
+    const more = add.get(tile.tileId);
+    if (!more && !housesIn(tile, REPLACED).length) return tile; // (the houses of the other tiles stay packed)
+    return { ...tile, buildings: [...tile.buildings.filter(b => !REPLACED.has(b.id)), ...more ?? []] };
   });
 }
-/** The survey's one block round the toll plaza stood across the lanes: render.js draws the plaza's canopy instead. */
-export const REPLACED = new Set(['201006.0001323', '201006.0001323-tower']);
+/** The survey's one block round the toll plaza stood across the lanes: view.js draws the plaza's roof instead. */
+export const REPLACED = new Set(PLAZA_HOUSES.map(b => b.id));

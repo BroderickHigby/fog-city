@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {Builder,rgb} from '../marina-landmarks/geometry.js';
 import {walkOutline,pergolas,curbPlanters} from './little-embarcadero-site.mjs';
+import {runSteps} from '../air-perf/steps.mjs';
 
 // Parallel to the seawall. The first and last pergola are 78 m apart.
 const originX=-1743,originZ=-1495,angle=.042;
@@ -40,7 +41,9 @@ function textured(builder,name,source,grain=false) {
   return result;
 }
 
-export function addLittleEmbarcadero(scene) {
+export const addLittleEmbarcadero=(...given)=>runSteps(littleEmbarcaderoSteps(...given));
+/** The same in steps (air-perf/steps.mjs): the wharf is built after the loading photo (wharf/index.js). */
+export function* littleEmbarcaderoSteps(scene) {
   const group=new T.Group(),b=new Builder(),timber=new Builder(),deck=new Builder(),fine=new Builder(),obstacles=[];
   group.name='Fisherman’s Wharf public promenade';group.position.set(originX,0,originZ);group.rotation.y=-angle;
   const ring=walkOutline.map(([x,z])=>local(x,z));
@@ -67,7 +70,9 @@ export function addLittleEmbarcadero(scene) {
     b.beam(u,y+.13,v,next,surfaceY(next)+.13,railV(next),.055,.06,iron);
     for(let h=.25;h<1.04;h+=.13)line(fine,u,v,next,railV(next),y+h,.009,metal);
     for(let k=0;k<4;k++)circle(u+k*(next-u)/4,v,.32);
+    if(i%12===11)yield;
   }
+  yield;
   // Slab joints cross the pedestrian path, including the usable route behind the shelters.
   for(let u=northStart[0]+1;u<33;u+=3.02){
     const v=railV(u);
@@ -103,7 +108,7 @@ export function addLittleEmbarcadero(scene) {
     for(let i=0;i<3;i++)block(u,v+.25+i*.027,2.67,.045,.085,y+.56+i*.119,metal);
     circle(u,v,.37);
   }
-  pergolas.forEach(([x,z],i)=>{
+  for(const [i,[x,z]] of pergolas.entries()){
     const [u,v]=local(x,z),y=surfaceY(u),hw=1.53,hd=1.66,h=3.02;
     for(const sign of [-1,1]){
       block(u,v+sign*hd,hw*2+.17,.17,.19,y+h,wood[1]);
@@ -126,8 +131,9 @@ export function addLittleEmbarcadero(scene) {
       const [u2,v2]=local(...pergolas[i+1]);
       for(const t of [.37,.70]){const U=u+(u2-u)*t,V=v+(v2-v)*t;bench(U,V,y);}
     }
-  });
-  curbPlanters.forEach(([x,z],i)=>{
+    yield;
+  }
+  for(const [i,[x,z]] of curbPlanters.entries()){
     const [u,v]=local(x,z),y=surfaceY(u),w=1.38;
     block(u,v,w,w,.65,y,rgb('#7b6147'));
     for(let j=0;j<10;j++){
@@ -144,7 +150,8 @@ export function addLittleEmbarcadero(scene) {
       fine.rod([u+r*Math.cos(a),top-.09,v+r*Math.sin(a)],[u+(r+.045)*Math.cos(a),top+.11,v+(r+.045)*Math.sin(a)],.017,plant[(i+j+1)%plant.length],4);
     }
     circle(u,v,.71);
-  });
+    yield;
+  }
   // Four cast-metal gooseneck luminaires stand in the curbside planter line.
   for(const [x,z] of [[-1793.3,-1493.7],[-1766.4,-1492.5],[-1740.4,-1491.4],[-1714.1,-1490.3]]){
     const [u,v]=local(x,z),y=surfaceY(u);
@@ -155,7 +162,11 @@ export function addLittleEmbarcadero(scene) {
     circle(u,v,.15);
   }
   const floor=textured(deck,'Concrete public walkway and seawall',new URL('./promenade-aggregate.webp',import.meta.url));floor.castShadow=false;
-  group.add(floor,textured(timber,'Pergola timber and planter boards',new URL('./promenade-wood.webp',import.meta.url),true),mesh(b,'Timber pergolas, quayside benches and planted boxes',standard()));
+  yield;
+  group.add(floor,textured(timber,'Pergola timber and planter boards',new URL('./promenade-wood.webp',import.meta.url),true));
+  yield;
+  group.add(mesh(b,'Timber pergolas, quayside benches and planted boxes',standard()));
+  yield;
   const slats=mesh(fine,'Perforated seats and cable-backed guardrail',standard());group.add(slats);
   scene.add(group);
   return {group,update(eye){slats.visible=(eye.x-originX)**2+(eye.z-originZ)**2+(eye.y-4)**2<185**2;},

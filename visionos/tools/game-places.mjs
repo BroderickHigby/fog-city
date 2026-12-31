@@ -22,19 +22,30 @@ import { followed, withoutPage } from './game-crowd.mjs';
 
 const root = new URL('../../', import.meta.url);
 
-/** main.js's lines that make the places and ask them what a car meets, in its order. */
+/**
+ * main.js's lines that make the places and ask them what a car meets, in its order. Since Dec 30 the game
+ * builds West Bluff and the wharf in steps behind the start menu, as far parts (air-perf/start-queue.js
+ * LATE_SITES): the wharf's places are made, in the old order, by wharf/index.js (PLACES_WHARF_LINES).
+ */
 export const PLACES_MAIN_LINES = Object.freeze([
   'const ground = (x, z) => roadGround(world, x, z);',
-  'const turnaround = addTurnaround(scene,world,{line:true});',
-  'const hydePier = addHydePier(scene,world);',
-  'const bakeryCourt = addBakeryCourt(scene,world);',
-  'const wharfWheels = addWharfWheels(scene, ground);',
-  'const skyStarBoarding = addSkyStarBoarding(scene, ground);',
-  'const littleEmbarcadero = addLittleEmbarcadero(scene);',
-  'const pier41Plaza = addPier41Plaza(scene, ground);',
-  'const westBluff=createWestBluff(scene,ground);',
   'const lagoonWalk = addLagoonWalk(scene,(x,z) => curbTop(x,z) ?? curbs.stream.stoneTop(x,z) ?? ground(x,z));',
-  '...westBluff.nearby(point), ...lagoonWalk.nearby(point), ...turnaround.nearby(point), ...hydePier.nearby(point), ...bakeryCourt.nearby(point), ...wharfWheels.nearby(point), ...skyStarBoarding.nearby(point), ...pier41Plaza.nearby(point), ...littleEmbarcadero.nearby(point), ...street.nearby(point),',
+  "startQueue.later('wharf', LATE_SITES.wharf, (m) => m.wharfSteps(scene, { world, ground, waterY: sky.waterY, groundCover, assetRoot: CITY_ASSET_ROOT, knocks, floor: sidewalk }), r => { wharf = r; },",
+  "startQueue.later('west-bluff', LATE_SITES.bluff, (m) => m.westBluffSteps(scene, ground), r => { westBluff = r; });",
+  '...(westBluff?.nearby(point) ?? []), ...lagoonWalk.nearby(point), ...(wharf?.nearby(point) ?? []), ...street.nearby(point),',
+]);
+/** wharf/index.js's lines that make the wharf's places on main.js's ground and ask them, in its order. */
+export const PLACES_WHARF_LINES = Object.freeze([
+  'export function* wharfSteps(scene, { world, ground, waterY, groundCover, assetRoot, knocks = null, floor = null }) {',
+  'const turnaround = yield* turnaroundSteps(scene, world, { line: true });',
+  'const hydePier = addHydePier(scene, world);',
+  'const bakeryCourt = addBakeryCourt(scene, world);',
+  'const wheels = addWharfWheels(scene, ground);',
+  'const skyStar = addSkyStarBoarding(scene, ground);',
+  'const promenade = yield* littleEmbarcaderoSteps(scene);',
+  'const pier41Plaza = addPier41Plaza(scene, ground);',
+  'const solid = [turnaround, hydePier, bakeryCourt, wheels, skyStar, pier41Plaza, promenade];',
+  'nearby: (point) => solid.flatMap((part) => part.nearby(point)),',
 ]);
 
 /** The places in main.js nearbyObjects' order: each one's file and the return line the hook widens. */
@@ -58,13 +69,14 @@ export const PLACE_HOOKS = Object.freeze({
   },
   hydePier: {
     file: 'waterfront/hyde-pier/pier.js',
-    from: 'return {group,nearby,replacedBuildings:world.tiles.flatMap(t=>t.hydePierSources??t.buildings.filter(b=>ids.has(b.id)))};',
-    to: 'return {__contacts:{obstacles,barriers},group,nearby,replacedBuildings:world.tiles.flatMap(t=>t.hydePierSources??t.buildings.filter(b=>ids.has(b.id)))};',
+    from: 'return {group,nearby,replacedBuildings:world.tiles.flatMap(t=>t.hydePierSources??housesIn(t,ids))};',
+    to: 'return {__contacts:{obstacles,barriers},group,nearby,replacedBuildings:world.tiles.flatMap(t=>t.hydePierSources??housesIn(t,ids))};',
   },
   bakeryCourt: {
     file: 'waterfront/pier45/bakery-court.js',
-    from: 'return {group,parkedCars,nearby};',
-    to: 'return {__contacts:{fixed},group,parkedCars,nearby};',
+    // (since Dec 30 the court's stall cars are bakeryParkedCars(world), which main.js parks before the court is built: export-slice.mjs)
+    from: 'return {group,nearby};',
+    to: 'return {__contacts:{fixed},group,nearby};',
   },
   wharfWheels: {
     file: 'waterfront/pier45/wharf-wheels.js',
@@ -124,6 +136,7 @@ function hook() {
  */
 export async function gamePlaces(loaded) {
   followed('waterfront/main.js', PLACES_MAIN_LINES);
+  followed('waterfront/wharf/index.js', PLACES_WHARF_LINES);
   hook();
   const { world } = loaded;
   const ground = (x, z) => roadGround(world, x, z);

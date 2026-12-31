@@ -4,7 +4,9 @@
 // and NPS at https://www.nps.gov/safr/planyourvisit/the-visitor-center.htm.
 import * as T from 'three';
 import {Builder,rgb} from '../marina-landmarks/geometry.js';
-import {WAREHOUSE,TOWER,location,rectangle,width,depth,well,roofY} from './visitor-site.mjs';
+import {housesIn} from '../../src/sim/pack.ts';
+import {WAREHOUSE,HASLETT_SOURCES,location,rectangle,width,depth,well,roofY} from './visitor-site.mjs';
+import {runSteps} from '../air-perf/steps.mjs';
 
 const masonryURL=new URL('./visitor-masonry.webp',import.meta.url).href;
 const distantURL=new URL('./visitor-distant.webp',import.meta.url).href;
@@ -203,23 +205,28 @@ function features(b,art,near){
  shell(.025,1.85,15.37,15.65,.28,colors.border);shell(.01,1.88,9.74,10.0,.30,colors.border);
  if(near)for(const h of [10.01,10.67,15.14])shell(.045,1.8,h,h+.071,.21,colors.brass);
 }
-export function addHaslettWarehouse(scene,world){
+export const addHaslettWarehouse=(...given)=>runSteps(haslettWarehouseSteps(...given));
+/** The same in steps (air-perf/steps.mjs): the wharf is built after the loading photo (wharf/index.js). */
+export function* haslettWarehouseSteps(scene,world){
  const records=new Map();
- for(const t of world.tiles)for(const v of [...(t.haslettSources||[]),...t.buildings])if(v.id===WAREHOUSE||v.id===TOWER)records.set(v.id,v);
+ for(const t of world.tiles)for(const v of [...(t.haslettSources||[]),...housesIn(t,HASLETT_SOURCES)])records.set(v.id,v);
  if(!records.has(WAREHOUSE))return {replacedBuildings:[],update(){}};
  const group=new T.Group();group.name='Haslett Warehouse, Argonaut Hotel and National Park visitor center';
  const masonry=surface(masonryURL,1.15),details=surface(detailURL,1.6),rooftop=surface(roofURL,1.05);
  masonry.vertexColors=true;
  const distant=surface(distantURL,1.15);distant.vertexColors=true;
  const solid=new T.MeshStandardMaterial({vertexColors:true,roughness:.86});
- const lod=[true,false].map(near=>{
+ const lod=[];
+ for(const near of [true,false]){
   const b=new Builder(),walls=layerData(),art=layerData(),top=layerData();
-  for(const k of Object.keys(sides))facade(b,walls,k,near);
+  for(const k of Object.keys(sides)){facade(b,walls,k,near);yield;}
   roof(b,top,near);features(b,art,near);
+  yield;
   const g=new T.Group();g.name=near?'Recessed warehouse windows':'Static warehouse silhouette';
   const mesh=new T.Mesh(b.geometry(),solid);mesh.castShadow=near;mesh.receiveShadow=true;
-  g.add(mesh,makeLayer(walls,near?masonry:distant),makeLayer(art,details),makeLayer(top,rooftop));g.visible=near;group.add(g);return g;
- });
+  g.add(mesh,makeLayer(walls,near?masonry:distant),makeLayer(art,details),makeLayer(top,rooftop));g.visible=near;group.add(g);lod.push(g);
+  yield;
+ }
  scene.add(group);
  const [cx,cz]=location(width*.5,depth*.5);
  return {replacedBuildings:[...records.values()],group,update(eye){

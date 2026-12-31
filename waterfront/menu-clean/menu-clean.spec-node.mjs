@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { arrangeMenu, cardPress, CHOICE_CARDS, stepIndex, padEdges } from './model.mjs';
 import { createNameKeeper, renameLocalRows, NAME_KEY } from './name.mjs';
-import { BOARD_KEY } from '../sticky/board.mjs';
+import { BOARD_KEY, autoName, onlineName } from '../sticky/board.mjs';
+import { nameProblem } from '../../server/leaderboard/names.mjs';
 import { STORE_KEY } from '../sticky/store.mjs';
 
 const memory = (init = {}) => { const m = new Map(Object.entries(init)); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), map: m }; };
@@ -90,8 +91,24 @@ test('name: with the leaderboard on, the shared board is renamed', async () => {
   const k = createNameKeeper({ storage: memory(), profile: { name: () => client.name, client } });
   assert.equal(k.get(), 'FogRunner-0878');
   const r = await k.set('Sea Lion Sam');
-  assert.deepEqual(calls, ['Sea Lion Sam']);
+  assert.deepEqual(calls, ['Sea-Lion-Sam']); // (the board takes no spaces: issue 883)
+  assert.equal(k.get(), 'Sea Lion Sam');     // (as typed on this device)
+  await k.set('Sea Lion Sam');
+  assert.equal(calls.length, 1);             // (the board has it already)
   assert.equal(r.note, 'Saved on the leaderboard.');
+});
+test('name: every made-up name, and a typed one with spaces, reaches the servers in letters they take (issue 883)', () => {
+  const seen = new Set();
+  for (let seed = 0; seed < 12 * 12 * 89; seed++) {
+    const name = autoName(seed), online = onlineName(name);
+    assert.ok(nameProblem(name), name + ' is taken as it is: is this still needed?');
+    assert.equal(nameProblem(online), null, name + ' as ' + online);
+    seen.add(online);
+  }
+  assert.equal(seen.size, 12 * 12 * 89); // (no two names become one, none is cut)
+  for (const [name, online] of [['Foggy Otter 42', 'Foggy-Otter-42'], ['J. Doe', 'J-Doe'], ["Ann O'Hara", 'Ann-OHara'], ['Zo\u00eb', 'Zoe'], ['- Bay -', 'Bay'],
+    ['MarinaDash-2982', 'MarinaDash-2982'], ['a_b', 'a_b'], ['\u674e\u5c0f\u9f99', null], ['..', null], [null, null]]) assert.equal(onlineName(name), online, String(name));
+  assert.equal(nameProblem(onlineName('Nineteen letters ok and more')), null); // (20 at most)
 });
 test('name: the board offline keeps the name on this device', async () => {
   const client = { name: 'FogRunner-1', off: false, async rename() { return { ok: false, offline: true }; } };
@@ -117,6 +134,36 @@ test('the up and down arrows leave the pause menu\'s name row; letters stay in i
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
   assert.match(src, /quietKeys\(box, PAUSE_NAME_PASS\)/);
+});
+test('the up and down arrows go through the start menu\'s name box as well; every other key is the box\'s', async () => {
+  // (the box of 2026-12-29 kept both: with the keyboard the focus went into "Your name" and never out of it, neither to the car nor to Start)
+  const { staysInField } = await import('./model.mjs');
+  for (const key of ['ArrowUp', 'ArrowDown']) {
+    assert.equal(staysInField(key, 'text'), false, key + ' in a line of text goes to the next choice');
+    assert.equal(staysInField(key, 'checkbox'), false, key + ' on a checkbox goes to the next choice');
+    assert.equal(staysInField(key, 'range'), true, key + ' moves a slider');
+    assert.equal(staysInField(key, 'number'), true, key + ' counts in a number field');
+  }
+  for (const key of ['e', 'r', ' ', 'ArrowLeft', 'ArrowRight', 'Escape', 'Enter']) assert.equal(staysInField(key, 'text'), true, key + ' stays in the field');
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  const startBox = src.slice(src.indexOf('export function attachStartName'));
+  assert.match(startBox.slice(0, startBox.indexOf('\n}\n')), /quietKeys\(box, PAUSE_NAME_PASS\)/, 'the box lets them out');
+  assert.match(src, /t instanceof HTMLInputElement && staysInField\(e\.key, t\.type\)\) return;/, 'the menu takes them');
+});
+test('a box in the start menu hands the arrows and Escape on, a list of choices left and right too, and nothing of a word that is still being put together', async () => {
+  const { menuKey } = await import('./model.mjs');
+  const input = { tagName: 'INPUT' }, list = { tagName: 'SELECT' };
+  for (const key of ['ArrowUp', 'ArrowDown', 'Escape']) {
+    assert.equal(menuKey({ key, target: input }), true, key);
+    assert.equal(menuKey({ key, target: input, isComposing: true }), false, key + ' while an accent is being typed');
+    assert.equal(menuKey({ key, target: input, isComposing: false, keyCode: 229 }), false, key + ' that ends a word in Safari');
+  }
+  for (const key of ['ArrowLeft', 'ArrowRight']) {
+    assert.equal(menuKey({ key, target: input }), false, key + ' moves in the text');
+    assert.equal(menuKey({ key, target: list }), true, key + ' chooses in a list');
+  }
+  for (const key of ['w', 'a', 's', 'd', 'e', ' ', 'Enter', 'Tab']) assert.equal(menuKey({ key, target: list }), false, key + ' stays');
 });
 test('a panel that scrolls over the running game is never quite solid', async () => {
   // Behind a solid one Chrome 158 leaves a piece of the 3D picture out, upside down: a dark box stood above the open Menu.
@@ -156,4 +203,12 @@ test('every card of the taxi loop is one that a controller answers, with the way
   assert.ok(shown.length >= 2, 'the cards are found in the source');
   assert.deepEqual(shown.filter((kind) => !CHOICE_CARDS.includes(kind)), [], 'a new card: add it to CHOICE_CARDS');
   assert.match(source, /className: 'choices' \}, again, race0, done\)/, 'the shift: "Drive free" is last');
+});
+
+test('the time-and-weather row has a button for every weather choice, short names first', async () => {
+  const { skyChoices } = await import('./model.mjs');
+  const picker = [['morning', 'Early morning'], ['clear', 'Clear afternoon'], ['golden', 'Golden hour'], ['dusk', 'Wet dusk'], ['blue-hour', 'Blue hour'], ['night', 'Night'], ['fog', 'Marine fog'], ['snow', 'Snow']];
+  assert.deepEqual(skyChoices(picker).map(([, l]) => l), ['Morning', 'Day', 'Golden', 'Dusk', 'Blue hour', 'Night', 'Fog', 'Snow']);
+  assert.deepEqual(skyChoices(picker).map(([id]) => id), picker.map(([id]) => id));
+  assert.deepEqual(skyChoices([]), []);
 });

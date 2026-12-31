@@ -4,10 +4,10 @@
  "inputs": {
   "waterfront/art/sky.js": "dc8c1ddf6d28765b07a7200b2bb2037691e1d21d61b45792a00d1fe56e8158b4",
   "waterfront/art/starlight.js": "cc8d99155e8784aca16be06d700d3abaa8b78f1b802ac4f91bb6981f106774ff",
-  "waterfront/art/noise.js": "78abc726777c5f1ea9b624856fecb6ae026850213952d175c91e77a5ee9fbf66",
+  "waterfront/art/noise.js": "f316a0f8fff788fd345dcb932cda169d40ca7c124ed5f38284ce7da99dd73d98",
   "waterfront/art/presets.js": "45caf91180016ed14dc9794f4549ce504a9f93cf714b57086fe232cb2263835b",
   "waterfront/art/tonemap.js": "a02c74d3ddc709f2cbdc2e0396a34a9899bb4d79a21fad8b190a83e7e5476dfb",
-  "waterfront/atmosphere.js": "0abd2aed83ce7791ec45f0b4f8f822ea63b065b5d173034bb929a209539d74d0",
+  "waterfront/atmosphere.js": "a8aa4e2ddd81db2a2e4afa0956129812ae9c4c458b3b9ef8ff9487cd68718ef4",
   "waterfront/look/air.js": "37b487ff15aa8cd6656f53300e6ca0410254898319c479a3e3294f1a5d7dfede",
   "waterfront/look/settings.js": "17ed62ce3e14c83af45934662ee6f6b683ce0bfe9b7be145752ad185eaeb38c1",
   "waterfront/look/day.js": "040e3c3a2c4483198932c534aabc642be851ad30e24860101c861482379a435c",
