@@ -1286,13 +1286,14 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     }
     story.hud();
   }
-  /** The text for #notice, when the race owns it, else null. */
-  function notice(touch = autoGas) {
+  /** The text for #notice, when the race owns it, else null. `theirs`: the race that is on is the room's (multiplayer/): only the way out is said here. */
+  function notice(touch = autoGas, theirs = false) {
     // A tap can start the countdown before the first physics tick reads the controls.
     const touchKeys = touch || Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches), onPad = !touch && startHint.device() === 'pad';
     if (countInDigit(pause)) return 'Get ready';
     // (main.js holdToLeaveRace: the key E; a controller leaves from the menu, its X fires the rockets, issue 709)
     if (state.tick < refused) return touchKeys || onPad ? 'To leave the race: Menu, Leave race' : 'Hold E to leave the race';
+    if (theirs) return null;
     // (off the course or stuck: the reset prompt says so, waterfront/reset-hint/, from resetHelp())
     if (state.phase === 'racing' && wrongWay(you)) return 'Wrong way';
     if (state.phase === 'grid' && arrival && !arrival.done) return (levelNow() && !rematch ? prizeLine(levelNow()) : 'Race Dax for ' + START.stake) + ' · here he comes';
