@@ -19,6 +19,7 @@ import { PRESETS } from '../art/presets.js';
 import { applyDay, timeFromParams, dayFromParams } from './day.js';
 import { sunriseFromParams, applySunrise, lowFogFromParams, installLowFog } from './sunrise.js';
 import { installAir } from './air.js';
+import { installDaylightAir } from './daylight-air.js';
 import { trailerLightFromParams, trailerSettings, trailerSunrise, installSoftShadow } from './trailer-light.js';
 import { createPost } from './post.js';
 import { installLampLoop } from './lamp-loop.mjs';
@@ -69,6 +70,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     if (trailerLight) trailerSunrise(PRESETS, s.day, trailerLight, { time: timeFromParams(query), dayOfYear });
   }
   const lowFog = installLowFog(lowFogFromParams(query));
+  installDaylightAir(query); // daylight haze in three's fog chunks (look/daylight-air.js; ?air=0 leaves it out)
   const day = applyDay(PRESETS, s.day, { time: timeFromParams(query), dayOfYear });
   const maxAniso = renderer.capabilities?.getMaxAnisotropy?.() ?? 1;
   T.Texture.DEFAULT_ANISOTROPY = Math.max(1, Math.min(maxAniso, s.anisotropy));
