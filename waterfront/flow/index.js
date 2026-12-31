@@ -119,6 +119,7 @@ export function attachFlow(ctx) {
   }
 
   addEventListener('pagehide', () => record.flush());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) record.flush(); }); // (at once when the tab is left: feats/index.js)
 
   return {
     frame(f) { run(f.g, f.state); },

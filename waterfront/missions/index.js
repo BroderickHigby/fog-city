@@ -137,7 +137,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   }
   /** Begin at a place of the table: where the car stands when it is there already (or for the loop), else the car is brought. */
   function begin(place, { from = 'map', here = false, pose = null, ...more } = {}) {
-    if (!place || !isOpen(place.row) || hands.online() || pg()?.hopping?.()) return false;
+    if (gone || !place || !isOpen(place.row) || hands.online() || pg()?.hopping?.()) return false;
     if (place.row.race) return toLastRace(place);
     if (place.row.night) return toNight(place, from);
     speaker.ready(place.row.id); // (somebody shouts as it begins)
@@ -176,8 +176,9 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   const ask = { dt: 0, free: false, rest: false, night: false, seen: true, foot: false, x: 0, z: 0, speed: 0, spots: open, goal: null, pick: () => { const at = me(), o = pick(at); return o ? { ...placeOf(o.row, o.spot), meters: o.meters } : null; } };
   const view = { x: 0, y: 0, z: 0 };
   let nightDue = 0; // (so long Robot night still tries to begin, s)
+  let gone = false; // (switched off for the session: off())
   let shown = 0; // (how long the result has been up, s)
-  let wasLive = false; // (was a mission on in the frame before?)
+  let wasLive = false, wasRace = false; // (was a mission on in the frame before? a race, or the last card of the story?)
   /** Does the player see the offer now? (loops/hud.js: one thing at a time) */
   const offerSeen = () => hud.offered() && ctx.hud?.onScreen?.(hud.nodes.offer) !== false;
   /** The ring that the player's own point on the map stands at, or stood at until they came near it (playground/ takes it away there). */
@@ -205,6 +206,10 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     // (it is over, however it ended: the ring that the player stands in now, its own or another one, waits until they have left it)
     if (wasLive && !live) starts.used(null);
     wasLive = Boolean(live);
+    // (and so does one that a race, or the last card of the story, leaves them beside: the last race ends at its own ring)
+    const race = s.racing || ending.on();
+    if (wasRace && !race) starts.stands();
+    wasRace = race;
     shown = run.phase() === 'result' ? shown + f.dt : 0;
     ask.dt = f.ticks / 60; ask.foot = Boolean(g.walking); ask.x = at.x; ask.z = at.z; ask.speed = g.walking ? 0 : now.speed; ask.spots = open;
     ask.night = ctx.night?.on() === true || nightDue > 0; ask.rest = Boolean(s.rest) || ask.night; ask.seen = !hud.offered() || offerSeen();
@@ -265,13 +270,14 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   const again$ = globalThis.document?.getElementById?.('menu-race'), storyButton = again$ && globalThis.document.createElement('button');
   if (storyButton) {
     storyButton.id = 'menu-story';
+    storyButton.hidden = true; // (until it has a name)
     storyButton.addEventListener('click', () => { if (story.over()) startOver(); ctx.menu?.(false); playChapter(); });
     again$.before(storyButton);
   }
   /** The story from its beginning, and what the voices tell of it. */
   function startOver() { story.again(); globalThis.__fogLoops?.module?.('voices')?.again?.(); }
   function nameStory() {
-    const row = chapter(), text = story.over() ? 'Play the story again' : row ? 'Story · ' + row.name : '';
+    const row = chapter(), text = gone ? '' : story.over() ? 'Play the story again' : row ? 'Story · ' + row.name : '';
     if (storyButton && storyButton.textContent !== text) { storyButton.textContent = text; storyButton.hidden = !text; }
   }
   // The end of the last race, won or lost (the garage's rematch with Dax is the same race).
@@ -373,6 +379,8 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
       const press = cardPad({ a, b, driving }), to = end ? ending : hud; // (A starts from a slow car only, B always closes: the same on every card)
       return press.start ? to.press('main') : press.close && to.press('close') && press.taken;
     },
+    /** A mission's line has just come on the screen, and nobody can have read it yet (starts.mjs ripeS): a press of X means what it meant before. */
+    unread: () => offerSeen() && starts.unread(),
     /** The controller's D-pad down: the line "Next: ..." at the map. True when a chapter began. */
     padNext: () => Boolean(nextNow()),
     /** fn({ type: 'start' | 'finish' | 'fail' | 'cancel', id, from, stars?, cash?, cents?, seconds? }); returns the way to stop listening. */
@@ -382,5 +390,14 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     test: Object.freeze({ run, places: hands.places, traffic: ctx.traffic, blocked: hands.env.blocked }),
   });
   globalThis.__fogMissions = api;
-  return { frame, info: api.state, api };
+  /** loops/index.js: the missions failed too often, and no frame of theirs comes any more. From here on the game is one without them
+   *  (?missions=off): whoever asks __fogMissions waited for good, for the start card that holds the car or for the last card of the story. */
+  function off() {
+    gone = true;
+    if (globalThis.__fogMissions === api) globalThis.__fogMissions = null;
+    for (const end of [() => run.close('broken'), () => ending.off(), () => hud.offer(null), () => rings.frame(0, [], view, true), nameStory]) {
+      try { end(); } catch (error) { console.warn('[missions] off', error); }
+    }
+  }
+  return { frame, info: api.state, api, off };
 }

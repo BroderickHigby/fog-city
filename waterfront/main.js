@@ -29,6 +29,7 @@ import { deviceInHand, holding, inHand, withKey, withName } from './key-names.mj
 import { PAD, cardTakes, drivesOn, padBoost, padDrift, padDriftBrake, padHorn, padPedals, padY, padXCallsRider } from './pad-buttons.mjs';
 import { stepPickup } from './pickup-left.mjs';
 import { createDistrictName } from './district-name/index.js';
+import { NAME_WAITS_FOR } from './district-name/rules.mjs';
 import { makeMarinaFare } from './marina-fare.mjs';
 import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispatch.mjs';
 import { createFareClearways, kerbFree, boxDistance, UNPLANNED_STOP_M } from './fare-kerb.mjs';
@@ -40,7 +41,7 @@ import radioCredits from './assets/radio/credits.html?url&no-inline';
 import {BAY_FM_HOSTS, savedBayFmHost} from './radio.js';
 import { createStreetAudio } from './street-audio.js';
 import { createNosSound } from './nos-sound.mjs';
-import { BUS_LEVEL } from './mix.mjs';
+import { busLevel } from './mix.mjs';
 import { ROOF_STEP_M, circleBlocked, circleBlockedBand, groundWater, meshGroundHeight, segmentBlocked, surfaceHeight } from '../src/sim/world.ts';
 import { carCircles, makeCar, sampleGround, CAR } from '../src/sim/car.ts';
 import { createWaterCrash, crashSpawn, dryCabPose, waterEntry, waterLevel } from './water-crash.mjs';
@@ -244,7 +245,7 @@ import { createCityLamps } from './city-lamps/index.js';
 import { createLowSky } from './low-sky.js';
 import { createLook } from './look/index.js';
 import { installAirPerf, airWetPavement } from './air-perf/governor.js';
-import { installPictureLine } from './air-perf/picture-line.mjs';
+import { createPictureRest, installPictureLine } from './air-perf/picture-line.mjs';
 import { createFrameOnce } from './air-perf/frame-once.mjs';
 import { warmTreePictures } from './landscape/tree-cards.js';
 import { openReadyMade } from './air-perf/open-ready-made.mjs';
@@ -264,7 +265,7 @@ import { createStartQueue, inView, warmPrograms, deferStartAllowed, HERE_M, LATE
 import { createHeightRest } from './air-perf/rest-heights.mjs'; // (ground heights that nobody asks for leave the page)
 import { cityStands, isAnswered, isAsked, startBegins, startIsThrough, whenAnswered, whenAsked, whenStands } from './menu-starts/asked.mjs';
 import { onlineStartMs, pressedMs } from './menu-starts/online.js';
-import { pageQuality } from './load-time/quality.js';
+import { pageQuality, startLighter } from './load-time/quality.js';
 import { HANDHELD_CANVAS_PX, handheldTexturePx } from './device-profile.mjs';
 import { sizeHandheld } from './air-perf/handheld-frame.js';
 import { browserFrame, frameRatio, websiteVisit } from './air-perf/browser-frame.js';
@@ -325,9 +326,10 @@ import { createPatioLayer } from './patio-layer.js';
 import { arrowMovesMenuFocus, menuItems, stepMenuFocus } from './menu-nav.mjs';
 import { track, startAnalytics } from './analytics.mjs';
 import { emitGameEvent } from './game-events.mjs';
-import { failureReport, MAX_ERROR_REPORTS, startFailureMessage, NO_WEBGL } from './failure-report.mjs';
-import { browserFamily, findContext } from './graphics-check/check.mjs';
+import { failureReport, MAX_ERROR_REPORTS, startFailureMessage, GRAPHICS_LOST, NO_WEBGL } from './failure-report.mjs';
+import { browserFamily, findContext, openGraphics } from './graphics-check/check.mjs';
 import { showGraphicsHelp } from './graphics-check/screen.js';
+import { graphicsStopped, nobodySees, noteStopped, stoppedHere } from './graphics-check/stopped.mjs';
 import { CRASH_REPORT, takeLastRun, restartReport, createRunRecord } from './crash-report.mjs';
 import { keepDrivingKeys } from './input-hold/held-keys.mjs';
 import { menuPadThisFrame } from './input-hold/menu-pad.mjs';
@@ -380,7 +382,7 @@ function browserFacts() {
     const gl = document.createElement('canvas').getContext('webgl2');
     env.webgl2 = Boolean(gl);
     const info = gl?.getExtension('WEBGL_debug_renderer_info');
-    env.gpu = gl ? String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : null;
+    env.gpu = gl?.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? null; // (lost graphics have no name)
     gl?.getExtension('WEBGL_lose_context')?.loseContext();
   } catch { env.webgl2 = env.webgl2 ?? null; }
   return env;
@@ -396,7 +398,7 @@ function failGame(error, message) {
   try {
     const stage = lastLoadMark();
     const report = { ...failureReport(startDone ? 'game_failed' : 'load_failed', error, { stage, env: browserFacts() }), pressed: isAsked() };
-    if (noGraphics) Object.assign(report, { graphics: error?.reason ?? 'no-webgl', browser_family: browserFamily(navigator.userAgent, navigator.userAgentData?.brands ?? []) });
+    if (noGraphics || message === GRAPHICS_LOST) Object.assign(report, { graphics: error?.reason ?? 'no-webgl', browser_family: browserFamily(navigator.userAgent, navigator.userAgentData?.brands ?? []) });
     window.__waterfrontFailure = { message, ...report };
     if (!failureReported) { failureReported = true; track(report.kind, report); startAnalytics({ soon: true }); }
   } catch { /* the report never hides the recovery dialog */ }
@@ -407,6 +409,14 @@ function reportError(kind, error) {
   if (errorsReported >= MAX_ERROR_REPORTS) return;
   errorsReported++;
   try { track('js_error', failureReport(kind, error, { stage: lastLoadMark() })); } catch { /* never throws */ }
+}
+/** The graphics stopped for good while somebody looked (issue 909). No browserFacts(): a context that is made now may be lost with the others. */
+function reportGraphicsStopped(message, gpu) {
+  try {
+    const env = { gpu, deviceMemory: navigator.deviceMemory, cores: navigator.hardwareConcurrency, screen: innerWidth + 'x' + innerHeight, ms: performance.now() };
+    track('graphics_stopped', { ...failureReport('graphics_stopped', message, { stage: lastLoadMark(), env }), quality: runQuality, lighter: pageQuality.lighter, pressed: isAsked() });
+    startAnalytics({ soon: true });
+  } catch { /* the report never hides the window */ }
 }
 addEventListener('error', (event) => {
   if (errorsReported >= MAX_ERROR_REPORTS || !(event.error || event.message)) return;
@@ -428,11 +438,12 @@ async function start() {
   // (no WebGL 2 at all, e.g. graphics acceleration turned off: say so plainly, before anything loads)
   // (graphics-check/: the usual settings first, then easier ones a reluctant GPU accepts; none at all -> the help screen)
   // (the first page may have begun with the programs of this start, in the canvas that the game draws into: load-time/early-programs.mjs)
-  const early = takeEarly();
-  const graphics = early?.graphics ?? findContext(() => document.createElement('canvas'), undefined, { shadows: !low });
-  if (!graphics.ok) throw Object.assign(Error('This browser has no WebGL 2 context (' + graphics.reason + ')'), { name: 'NoWebGL', reason: graphics.reason });
+  // (lost ones are asked for again a moment later: issue 929)
+  const look = () => findContext(() => document.createElement('canvas'), undefined, { shadows: !low });
+  const make = ({ attributes }, canvas) => new T.WebGLRenderer({ ...attributes, antialias: attributes.antialias && !low, ...(canvas && { canvas }) });
+  const { graphics, renderer, early } = await openGraphics({ early: takeEarly(pageQuality, noteStopped), look, make, stopped: stoppedHere(), noted: noteStopped });
+  noteStopped(false);
   if (graphics.step > 0) track('graphics_fallback', { step: graphics.step });
-  const renderer = new T.WebGLRenderer({ ...graphics.attributes, antialias: graphics.attributes.antialias && !low, ...(early && { canvas: early.canvas }) });
   withoutShaderLogs(renderer);
   // (asked for now, while the graphics process has nothing to do or the first page knows the answer: where three asks, at the first
   // batched mesh and the first sharp ground, it waits behind every program and picture sent until then, 0.8 s on a slow computer)
@@ -451,18 +462,29 @@ async function start() {
   // picture files smaller: device-profile.mjs)
   if (pageQuality.handheld) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, Math.max(HANDHELD_CANVAS_PX, handheldTexturePx(params)));
   let graphicsPaused = false;
+  const tryAgain = $('retry-game'), startsAgain = tryAgain.onclick;
   renderer.domElement.addEventListener('webglcontextlost', event => {
     event.preventDefault();
     graphicsPaused = true;
+    noteStopped(true);
     runRecord.note({ graphicsLost: true });
     if (needsReload) return;
     // (the page has let pictures go once the chip held them, a phone its shapes too (air-perf/governor.js, shapesLost): it has to load again)
-    if (airPerf?.shapesLost()) { needsReload = true; return showRecovery('The graphics stopped. Press Try again to restart the game.'); }
-    whenAsked(() => { if (graphicsPaused) showRecovery('The graphics paused. The game goes on by itself in a moment, or press Try again to restart it.'); });
+    const ended = Boolean(airPerf?.shapesLost()), hidden = nobodySees(), { lighter, message } = graphicsStopped(pageQuality, { ended, hidden });
+    if (lighter) tryAgain.onclick = startLighter;
+    if (ended) {
+      needsReload = true;
+      if (!hidden) reportGraphicsStopped(message, rendererName);
+      return showRecovery(message);
+    }
+    whenAsked(() => { if (graphicsPaused) showRecovery(message); });
   });
   renderer.domElement.addEventListener('webglcontextrestored', () => {
     graphicsPaused = false;
-    if (!needsReload && recovery.open) recovery.close();
+    noteStopped(false);
+    if (needsReload) return;
+    tryAgain.onclick = startsAgain;
+    if (recovery.open) recovery.close();
   });
   setGltfRenderer(renderer);
   renderer.shadowMap.enabled = !low;
@@ -476,7 +498,7 @@ async function start() {
   renderer.toneMapping = T.ACESFilmicToneMapping;
   const sceneLook = createLook(renderer, { level: lookLevelFromParams(params), manualShadows: graphics.manualShadows });
   const airPerf = installAirPerf({ renderer, look: sceneLook });
-  const unseenLine = installPictureLine(renderer.getContext()); // (the pictures behind the loading photo: air-perf/picture-line.mjs)
+  const unseenLine = installPictureLine(renderer.getContext()), unseenRest = createPictureRest(); // (the pictures behind the loading photo: air-perf/picture-line.mjs)
   // (what every picture ends with, and what photographs the far trees: asked for before the city's 200 programs)
   if (renderer.extensions.has('KHR_parallel_shader_compile')) { sceneLook.warm(); warmTreePictures(renderer); }
   await pause();
@@ -774,7 +796,9 @@ async function start() {
   await pause();
   const spill = createSpillView(scene, knocks); // (the trash out of a struck bin)
   // Parts that fly off in a big crash, bent metal, a short slow-motion moment (wrecks/).
-  const wrecks = createWrecks(scene, { floor: (x, z) => ground(x, z) + CURB_BASE_LIFT + tireHeight(x, z), blocked: (x, z, r) => circleBlocked(world, x, z, r), people: (point) => peopleBy(point),
+  // (in a highway tunnel the ground is the hill over the road: a part falls on the road below it)
+  const wreckFloor = (x, z, y) => { const g = ground(x, z), road = highwayLevel(x, z, y, g); return road === g ? streetFloor(x, z) : road; };
+  const wrecks = createWrecks(scene, { floor: wreckFloor, blocked: (x, z, r, y) => circleBlocked(world, x, z, r) || circleBlockedBand(world, x, z, r, y, y + .3), people: (point) => peopleBy(point),
     other: (key) => {
       const v = traffic.vehicles.find((c) => c.id === key) ?? parked?.cars.find((c) => c.id === key), r = v ? null : race.raceCars?.().find((c) => c.key === key), c = v?.state ?? r?.car;
       if (!c) return null;
@@ -1045,7 +1069,7 @@ async function start() {
   await pause();
   cablecars.lightTrack(city.roadLight); // (before its program is asked for)
   // (what the first frame shows is first in the GPU's queue. Behind the loading photo the game keeps that queue itself: air-perf/link-queue.mjs)
-  if (airPhase.inTurn && !params.has('warmPrograms')) airPhase.inTurn(scene, camera, inView(scene, camera));
+  if (airPhase.inTurn && !params.has('warmPrograms')) airPhase.inTurn(scene, camera, inView(scene, camera, [city.skylineStandIn()]));
   else if (!params.has('warmPrograms')) warmPrograms(renderer, scene, camera, 'view');
   await pause();
   warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
@@ -1235,7 +1259,7 @@ async function start() {
     flightPanel.hidden = false;
     $('flight-return').textContent = returnMode === 'intro' ? 'Back to start' : walking.player ? 'Return to walking' : returnMode === 'tour' ? 'Resume ride along' : 'Return to car';
     document.body.classList.add('playing');
-    if (bus) bus.gain.setTargetAtTime(0, audioContext.currentTime, .05);
+    setLevel();
     $('world').focus({ preventScroll:true });
     lastHud = -1;
   }
@@ -1251,7 +1275,7 @@ async function start() {
     if (walking.player) footChase(walking.player, 0, true);
     else chase(car, 0, true);
     curbs.stream.update(mode==='intro' && surveyViewer ? surveyViewer : worldHold.focus(walking.player ?? car));
-    if (bus) bus.gain.setTargetAtTime(muted ? 0 : BUS_LEVEL, audioContext.currentTime, .05);
+    setLevel();
     (mode === 'intro' ? ($('fly-start').hidden ? $('drive') : $('fly-start')) : $('world')).focus({ preventScroll:true });
     lastHud = -1;
   }
@@ -1337,6 +1361,14 @@ async function start() {
   /** The people drawn round `at` that personal-space.mjs keeps apart: the crowd, the residents, the visitors
    * of the parks and the shops, the run club. Riders of buses and trams, people getting out of cars and
    * mission people keep their own places, and so does the fare's passenger (onFare). */
+  /** The crowd sets a walker's x and z from its spot on its lane every tick: a push goes into that spot. */
+  // (the crowd's walkers, as a set made once a tick: includes() on the whole crowd for every push cost 12 % of a frame's script)
+  let crowdWalkers = new Set(), crowdOf = null;
+  const isCrowd = (p) => { const people = promenade?.state.people; if (!people) return false; if (crowdOf !== people || crowdWalkers.size !== people.length) { crowdWalkers = new Set(people); crowdOf = people; } return crowdWalkers.has(p); };
+  const partShift = (p, dx, dz) => Boolean(promenade?.state.nudge && isCrowd(p) && promenade.state.nudge(p, dx, dz));
+  /** Who keeps a move to the next tick: crowd walkers off a crossing and out of a dodge (partShift moves their
+   * spot on their lane). Everyone else gets the whole push again every tick, as since #818. */
+  const partKept = (p) => Boolean(isCrowd(p) && !p.dodge && p.mode !== 'cross' && Number.isFinite(p.s) && Number.isFinite(p.u));
   function peopleToPart(at, groups) {
     const near = (p) => Math.abs(p.x - at.x) < 80 && Math.abs(p.z - at.z) < 80 && notRobot(p);
     const out = (promenade?.state.people ?? []).filter(near);
@@ -1899,7 +1931,7 @@ async function start() {
   // (a loose body also stops short of those a walker passes through: riders at a stop, kite fliers)
   const bodiesNear = walking.space.circles;
   walking.space.circles = (at) => [...bodiesNear(at), ...nearbyObjects(at, true).filter((o) => o.person), ...(promenade?.state.people ?? []).concat(guests).filter((p) => Math.abs(p.x - at.x) < 7 && Math.abs(p.z - at.z) < 7 && Math.abs((p.y ?? at.y) - at.y) < 3 && notRobot(p)).map((p) => ({ x: p.x, z: p.z, r: .32, person: true }))];
-  const bail = createBail({ walking, height: (x, z) => ground(x, z) + tireHeight(x, z), audio: () => streetAudio });
+  const bail = createBail({ walking, ground, tires: tireHeight, level: highwayLevel, audio: () => streetAudio });
   const vehicleSize = () => ({ halfWidth: (riding?.view.family && riding.record.model.dimensions?.halfWidth) || CAR.halfWidth, roof: (riding && riding.record.model.dimensions?.bodyHeight) || CAR.bodyHeight,
     open: riding ? !riding.view.family : cab.open, sill: (riding?.view ?? cab).driverDoor.sill?.(), shut: !(riding?.view ?? cab).driverDoor.sill?.() });
   /** The driver leaves the car as it moves. False: it stands (the door), or it is not that kind of vehicle. */
@@ -1962,7 +1994,7 @@ async function start() {
       return true;
     }
     if (waterEntry(car, DT, levelAt) || crashReset(suspension)) {
-      const wet = !suspension.tumble, at = (wet && recoveryPose(car, roads, world, ground, nearbyObjects)) || { x: car.x, z: car.z, heading: car.heading, y: ground(car.x, car.z) };
+      const wet = !suspension.tumble, at = (wet && recoveryPose(car, roads, world, ground, nearbyObjects)) || { x: car.x, z: car.z, heading: car.heading, y: highwayLevel(car.x, car.z, car.y, ground(car.x, car.z)) };
       if (wet) streetAudio?.waterBurst();
       car = makeCar(at.x, at.z, at.heading, at.y);
       suspension = restingSuspension(wheelSupports(car, tireHeight));
@@ -2172,10 +2204,12 @@ async function start() {
       /* Keyboard driving remains available on devices without a sound context. */
     }
   }
+  /** How loud the whole game is now (mix.mjs). */
+  function setLevel() { if (bus) bus.gain.setTargetAtTime(busLevel({ muted, air: mode === 'flight', hidden: document.hidden }), audioContext.currentTime, .05); }
   function changeMute() {
     muted = !muted;
     if (muted) { radio?.cancelBreak(); streetAudio?.silenceSpeech(); }
-    if (bus) bus.gain.setTargetAtTime(muted ? 0 : BUS_LEVEL, audioContext.currentTime, 0.05);
+    setLevel();
     $('mute').textContent = withKey(muted ? 'Sound off' : 'Sound on', '0');
     $('mute').setAttribute('aria-pressed', String(!muted));
   }
@@ -2234,8 +2268,13 @@ async function start() {
     // (a card that has the focus reads the pad itself: the run's results, the shift's total, the day's sheet. cardTakes says which
     // buttons are the card's and not the car's)
     // (the list after a race, race-end/: the D-pad lights a row, A takes it at any speed, as a trainer rider rolls on; B drives on.
-    // It holds the pad's A, B and D-pad while it is up: right after a race, where a boost or a drift means nothing)
-    if (mode === 'driver' && raceEnd.up()) { raceEnd.pad({ left, right, up, down, a, b }); menuPadLatched = true; return true; }
+    // It holds the pad's A, B and D-pad while it is up: right after a race, where a boost or a drift means nothing. The other buttons are
+    // the road's: who calls a rider, X, or opens the door, Y, drives on, and the list goes with that press, issue 891)
+    if (mode === 'driver' && raceEnd.up()) {
+      raceEnd.pad({ left, right, up, down, a, b: b || x || y });
+      const its = cardTakes('race-end-choice', (i) => Boolean(pad.buttons[i]?.pressed));
+      if (its || !(x || y)) { menuPadLatched = its; return its; }
+    }
     const sheet = mode !== 'intro' && document.activeElement?.closest?.('.sticky-card, .daily-sheet');
     if (sheet) { menuPadLatched = true; return cardTakes(sheet.dataset.kind, (i) => Boolean(pad.buttons[i]?.pressed)); }
     // (what stands on the screen comes first: a mission, a challenge, a delivery, a race's result card or its list. A starts, but only from a
@@ -2271,7 +2310,7 @@ async function start() {
   let streetLooked = false;
   const worldReady = createReadiness({ busy: () => {
     const building = !(readyAll ? city.settled() : (city.settledNear?.() ?? city.settled()) && goldenGatePark.stands(camera.position)) ? 'city' : (params.get('readyHold') === '1' ? startQueue.pendingNear(car) : startQueue.pendingHere(car)) ? 'districts' : null;
-    nearCityBuilt(building === null);
+    nearCityBuilt(airPhase.built = building === null);
     const why = building ?? (readyAll ? airPerf?.busy?.() : (airPerf?.busyNear ?? airPerf?.busy)?.()) ?? null;
     if (why || !curtain.closed) streetLooked = false;
     else if (!streetLooked) { streetLooked = !streetBehind(); if (!streetLooked) return 'street'; }
@@ -2681,7 +2720,7 @@ async function start() {
     hold: () => !$('options').hidden || (trainer.connected() && !trainer.pedalling()),
     blocked: () => pageUp(),
     device: () => holding(),
-    me: () => ({ x: car.x, z: car.z, gas: (lastInput.throttle ?? 0) > .3 }),
+    me: () => ({ x: car.x, z: car.z, gas: lastInput.throttle ?? 0 }),
   });
   let raceEndOf = null; // (the race whose list was opened: closed, it stays closed)
   /** Once a frame: the list after a race with a result card (the opening race's own comes from sticky/index.js), and its count. */
@@ -3439,7 +3478,7 @@ async function start() {
       : mode !== 'driver' ? 'mode:' + mode : empty ? 'empty' : aboard ? 'aboard' : wrecks.busy() ? 'wreck' : handlingDoor ? 'door' : null;
     controlBar.update({ show: !barOff, hiddenBy: barOff,
       onFoot: Boolean(walking.player), race: race.racing() || race.locked(), canLeave: race.locked() && padY({ locked: true, canLeave: race.canLeave(car), speed: Math.hypot(car.speed, car.lateral) }) === 'door', rockets: race.racing() && Boolean(rockets?.armed?.()), gun: gunOut, reloads: Boolean(gunplay?.reloads), trainer: trainer.connected(),
-      gears: trainer.dpad() && !walking.player && !gunOut, resetShown: resetHint.shown, rolling: Boolean(walking.player && empty && Math.hypot(car.speed, car.lateral) > ROLL.board) }, holding(), controlHints.info().kind);
+      gears: trainer.dpad() && !walking.player && !gunOut, resetShown: resetHint.shown, list: raceEnd.up(), rolling: Boolean(walking.player && empty && Math.hypot(car.speed, car.lateral) > ROLL.board) }, holding(), controlHints.info().kind);
     flown = car.grounded || walking.player ? 0 : flown + DT;
     if (!walking.player && !aboard && !someone && thrownOut(before, advanced, contacts)) throwOut(before);
     if (empty) { if (stepEmpty()) return; }
@@ -3523,7 +3562,7 @@ async function start() {
     promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,parkLifeCode ? guests.concat(parkLifeCode.eventVisitors()) : guests,empty && Math.abs(car.speed) > 1 ? null : walking.player);
     // Nobody walks through anybody, nor through a car (promenade/personal-space.mjs; ?apart=0 for a comparison).
     partGroups = [crossings?.people, lagoonVisitors, shopVisitors, residents, promenade?.state.others];
-    if (keepPeopleApart) keepApart(peopleToPart(walking.player ?? car, partGroups), { cars: carsToPart(walking.player ?? car), blocked: (x, z) => circleBlocked(world, x, z, .2), floor: promenade ? (x, z, p) => promenade.state.surface(x, z, p.base) : null });
+    if (keepPeopleApart) keepApart(peopleToPart(walking.player ?? car, partGroups), { cars: carsToPart(walking.player ?? car), blocked: (x, z) => circleBlocked(world, x, z, .2), floor: promenade ? (x, z, p) => promenade.state.surface(x, z, p.base) : null, shift: partShift, kept: partKept });
     // (a stop the guided driver makes for traffic is given a stop sign's time, taximeter.mjs creditTrafficStop)
     if (!riding && mode === 'tour') fare = creditTrafficStop(fare, waitingFor, car.speed);
     if (!riding) fare = updateFare(
@@ -3761,7 +3800,10 @@ async function start() {
     // a picture comes soon when some are ready (air-perf/behind-photo.mjs), or for the things along the way (look-around.js))
     const { waits } = curtain, brings = airPhase.picture?.() ?? null, forIt = DRAWS_ON.has(waits) || (brings === null && (airPhase.programs || waits === 'view'));
     const everyFrame = forIt || !settleDraws || !introMenu.ready || warmViews.length > 0 || (hopHeld && worldReady.waitingFor !== 'city');
-    return !(airPhase.settling || mapCovers) || everyFrame || performance.now() - lastSettleDraw >= (brings || airPhase.ahead ? MAKING_DRAW_MS : SETTLE_DRAW_MS);
+    if (!(airPhase.settling || mapCovers) || everyFrame) return true;
+    if (airPhase.chipMakes?.()) return false; // (it would only stand in the line behind the programs of the last picture)
+    // (a slow page rests between two that nobody sees, but not before the first one of another place: the photo waits for that)
+    return performance.now() - lastSettleDraw >= Math.max(brings || airPhase.ahead ? MAKING_DRAW_MS : SETTLE_DRAW_MS, brings === null || photoFades ? 0 : unseenRest.ms);
   }
   let rehearsed = false; // (the game's first frame has run)
   /**
@@ -3846,7 +3888,7 @@ async function start() {
     drawWaterCrash(crash);
     gunplay?.begin();
     walking.draw(dt, eyeLevel && !gunplay?.arms && !filmCam && !doorBusy() && mode !== 'flight', accumulator / DT);
-    race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body, mode === 'intro');
+    race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body, mode === 'intro', raw);
     ghosts?.frame(accumulator / DT, camera.position);
     try { rockets?.frame(dt, accumulator / DT, walking.player ? null : (riding ? riding.view : cab).body); } catch (error) { reportError('rockets', error); }
     // (online play is extra: a fault in it is reported and the drive goes on, never "could not draw the street")
@@ -3940,7 +3982,7 @@ async function start() {
     treeWells?.update(camera.position);
     cityLamps?.update(camera.position);
     curbs.updateWet(dt);
-    runClub.update(dt,camera.position);
+    runClub.update(dt,camera.position,gunplay?.active?gunplay.taken:undefined);
     streetFurniture.update(dt,camera.position);
     trailLife.update(dt,car,camera.position,promenade?.state.people ?? []);
     city.update(sceneryViewer, dt, camera, filmScenery ? filmScenery.tick : simTick, walking.player, filmScenery ? filmScenery.seconds : null);
@@ -4105,12 +4147,13 @@ async function start() {
           : 'Start a fare';
       // (never over the road of a race, nor over a menu, a card, a note or what somebody says)
       districtName.frame({ name: instruments.districtAt(walking.player ?? car), at: walking.player ?? car, t: seconds,
-        quiet: race.locked() || Boolean(multiplayer?.racing()) || !$('options').hidden || Boolean(document.querySelector('.sticky-card, #sticky-finish-note, .pg-card, #mission-result:not([hidden]), #race-caption:not([hidden], .name-only)')) });
+        quiet: race.locked() || Boolean(multiplayer?.racing()) || !$('options').hidden || Boolean(document.querySelector(NAME_WAITS_FOR)) });
       lastHud = seconds;
     } else if (mode === 'intro') instruments.prepare(car); // (the small map's first sheet: the first picture after the press does not wait for it)
     $('hud').classList.toggle('launching', race.launching());
     if (mode !== 'intro' && mode !== 'flight') race.hud({ car, inCar: !walking.player && !riding?.tram, driving: mode === 'driver', blocked: raceStartBlocked() });
     else $('race-start').hidden = true;
+    rockets?.below();
     // The player's own car is out of the menu's view: its eight large pictures and its programs were all used for the first
     // time in the first frame of a drive (a third of its 450 ms stop). The menu warms it up; a start ends that at once.
     if (!cabMet && mode === 'intro' && introMenu.ready && (!airPhase.settling || airPhase.programs || curtain.waits === QUIET)) { cabMet = true; if (!seesCab()) warmViews.unshift(cab); }
@@ -4125,7 +4168,8 @@ async function start() {
       lastSettleDraw = performance.now();
       photoFades = false;
       if (frameOnce) frameOnce.onceAFrame(() => sceneLook.render(scene, camera)); else sceneLook.render(scene, camera);
-      if (canvasCovered()) unseenLine?.sent(); else unseenLine?.clear();
+      if (canvasCovered()) { unseenLine?.sent(airPhase.unlisted?.()); unseenRest.took(performance.now() - lastSettleDraw); } else unseenLine?.clear();
+      trainer.film(mode === 'driver' ? { canvas: renderer.domElement, dt: raw, phase: race.phase(), left: race.leftM(), speed: Math.max(0, car.speed) } : null); // (short clips for a rider's Strava: clips/)
       airPhase.sends = (airPhase.sends ?? 0) + 1; // (a question to the graphics process waits for a picture: air-perf/ready-made.mjs)
       // (what the player's car mirrors, from this frame's place: the paint shows it in the next picture)
       // (only a car with the paint that shows it: not a bike, a streetcar or a family car)
@@ -4214,6 +4258,7 @@ async function start() {
     }
   }
   document.addEventListener('visibilitychange', () => {
+    setLevel();
     if (document.hidden) overheard?.stop();
     parkedTapAt = null;
 
@@ -4258,13 +4303,16 @@ async function start() {
       // outlines they are kept out of: pairs closer than `gap`, people inside a car, and how many cars were near
       // (0 cars: the check measured nothing; traffic comes once the city has settled). `places`: each person's
       // [id, x, z, speed, kind].
+      /** People within r m of (x, z), by default of the player (on foot or in the cab): pairs closer than gap, who
+       * stands inside a car, and with places = true each one's [id, x, z, speed, kind, heading]. */
       peopleApart(x, z, r = 40, gap = .4, places = false) {
+        if (!Number.isFinite(x) || !Number.isFinite(z)) { const me = walking.player ?? car; x = me.x; z = me.z; }
         const at = { x, z }, list = peopleToPart(at, partGroups).filter(p => !p.fall && !p.seated && !p.aboard && p.visible !== false && Math.hypot(p.x - x, p.z - z) < r);
         const cars = carsToPart(at), pairs = [], inside = [];
         for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) { const a = list[i], b = list[j]; if ((a.y === undefined || b.y === undefined || Math.abs(a.y - b.y) < 1.5) && Math.hypot(a.x - b.x, a.z - b.z) < gap) pairs.push([a.id, b.id, +Math.hypot(a.x - b.x, a.z - b.z).toFixed(2)]); }
         for (const p of list) for (const c of cars(p.x, p.z)) { const dx = p.x - c.x, dz = p.z - c.z; const inBox = c.r !== undefined ? Math.hypot(dx, dz) < c.r : Math.abs(dx * Math.sin(c.heading) - dz * Math.cos(c.heading)) < c.hl && Math.abs(dx * Math.cos(c.heading) + dz * Math.sin(c.heading)) < c.hw; if (inBox) inside.push(p.id); }
         const carsNear = new Set(); for (let gx = -r; gx <= r; gx += 6) for (let gz = -r; gz <= r; gz += 6) for (const c of cars(x + gx, z + gz)) carsNear.add(c);
-        return { people: list.length, pairs, inside, cars: carsNear.size, on: keepPeopleApart, ...(places ? { places: list.map(p => [p.id, +p.x.toFixed(2), +p.z.toFixed(2), +(p.groundSpeed ?? p.v ?? 0).toFixed(2), promenade?.state.people.includes(p) ? 'crowd' : ['crosswalk', 'lagoon', 'shop', 'resident', 'other'][partGroups.findIndex(g => g?.includes(p))] ?? '?']) } : {}) };
+        return { people: list.length, pairs, inside, cars: carsNear.size, on: keepPeopleApart, ...(places ? { places: list.map(p => [p.id, +p.x.toFixed(2), +p.z.toFixed(2), +(p.groundSpeed ?? p.v ?? 0).toFixed(2), promenade?.state.people.includes(p) ? 'crowd' : ['crosswalk', 'lagoon', 'shop', 'resident', 'other'][partGroups.findIndex(g => g?.includes(p))] ?? '?', +(p.heading ?? 0).toFixed(3)]) } : {}) };
       },
       // The streets as the game has them (world.mjs moves some of roads.json's): [{ a, b, name, kind, widthM, points }].
       objectsAt: (x, z, y) => nearbyObjects({ x, z, y }),
@@ -4273,7 +4321,7 @@ async function start() {
       // advance(n) runs n sim ticks at once (the frame loop waits).
       raceTest: (options) => race.test(options),
       // (the trainer: the simulated trainer's watts, e.g. trainer.simulate({ watts: 130 }), and what the ride is doing)
-      trainer: Object.freeze({ simulate: (next) => trainer.simulate(next), info: () => trainer.info() }),
+      trainer: Object.freeze({ simulate: (next) => trainer.simulate(next), clips: () => trainer.clips(), info: () => trainer.info() }),
       // (rockets in races: what they did, and the fire button for a test)
       // (guns and robots: what is going on, the keys, a shot, and where the sight points)
       guns: Object.freeze({ info: () => gunplay?.info() ?? null, people: () => gunplay?.test.people() ?? [], lookAt: (x, y, z) => gunplay?.test.lookAt(x, y, z), key: (k) => gunplay?.key(String(k)) ?? false, fire: () => gunplay?.test.fire(), aim: (yaw, pitch = 0) => gunplay?.test.aim(yaw, pitch), hurt: (n) => gunplay?.test.hurt(n), move: (id, x, z) => gunplay?.test.move(id, x, z), part: (id, part) => gunplay?.test.part(id, part), night: (s) => gunplay?.test.night(s) ?? false,

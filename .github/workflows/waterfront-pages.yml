@@ -149,6 +149,10 @@ jobs:
       - name: Verify public revision and measure cold and warm drives
         if: steps.deploy.outcome == 'success'
         run: node scripts/qa/waterfront/live.mjs https://fogcity.fun/ "$RUNNER_TEMP/public-probe" "$GITHUB_SHA"
+      # (the drive above plays alone; this one joins the lobby as every player does, also when the drive above was red)
+      - name: Join the online lobby on the public site
+        if: ${{ !cancelled() && steps.deploy.outcome == 'success' }}
+        run: node scripts/qa/waterfront/lobby.mjs https://fogcity.fun/ "$RUNNER_TEMP/public-probe/lobby" "$GITHUB_SHA"
       - if: always() && steps.deploy.outcome == 'success'
         uses: actions/upload-artifact@v6
         with:

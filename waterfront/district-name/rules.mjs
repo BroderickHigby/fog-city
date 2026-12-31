@@ -23,6 +23,9 @@ export function placeName(district, { x, z }) {
   return beach ? 'Ocean Beach' : district;
 }
 
+/** What has the screen while it shows: a card, a note, a mission's start card or its result, a race's card and the list after it ("What next?"), what somebody says. The name waits for its end, and goes when one comes. */
+export const NAME_WAITS_FOR = '.sticky-card, #sticky-finish-note, .pg-card, #mission-card:not([hidden]), #mission-result:not([hidden]), #race-card:not([hidden]), #race-end-choice, #race-caption:not([hidden], .name-only)';
+
 export const createDistrict = () => ({ name: null, since: 0, shownAt: {}, until: 0 });
 
 /**

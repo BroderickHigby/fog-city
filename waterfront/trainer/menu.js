@@ -44,6 +44,9 @@ export function createTrainerMenu(options, api) {
       <button id="strava-skip-earlier" type="button" hidden>Don't send the earlier riding</button>
       <ul id="strava-rides" style="list-style:none;margin:6px 0;padding:0;font-size:13px"></ul>
       <style>${setupCss('#trainer-menu')}</style>
+      <button id="clips-on" type="button" aria-pressed="true"></button>
+      <p class="opt-note" id="clips-note"></p>
+      <ul id="clips-list" style="list-style:none;margin:6px 0;padding:0;font-size:13px"></ul>
       <details id="strava-own" style="margin:6px 0;font-size:13px"><summary>Set up Strava (once on each computer)</summary>
         ${setupMarkup('strava-menu')}
       </details>
@@ -141,6 +144,36 @@ export function createTrainerMenu(options, api) {
     }
   }
 
+  if (strava) $('clips-on').addEventListener('click', () => api.change('clips', !api.settings.clips));
+  function refreshClips() {
+    if (!strava || document.getElementById('options')?.hidden) return;
+    const clips = api.clips?.(), on = api.settings.clips, state = clips?.state();
+    $('clips-on').setAttribute('aria-pressed', String(on));
+    $('clips-on').textContent = 'Record clips of my rides: ' + (on ? 'on' : 'off');
+    $('clips-note').textContent = state && !state.supported ? 'This browser cannot record MP4 clips. Chrome and Safari can.'
+      : state?.slowed ? 'No more clips this time: recording slowed the game down.'
+        : 'Clips of 30 seconds: race starts, finishes and the ride. Strava takes no video from other apps, so save or share them and add them to the ride in the Strava app.';
+    const list = clips?.list() ?? [], share = list.length > 0 && clips.canShare();
+    const rows = list.map((c) => [`${c.label} · ${c.mb} MB`, ['Save', () => clips.save(c.id)], share && ['Share', () => clips.share(c.id)], ['Delete', () => clips.remove(c.id)]]);
+    if (rows.length > 1) rows.unshift([`${rows.length} clips`, ['Save all', () => clips.save()], share && ['Share all', () => clips.share()]]);
+    $('clips-list').replaceChildren(...rows.map(([name, ...buttons]) => {
+      const li = document.createElement('li');
+      li.style.cssText = 'display:flex;gap:8px;align-items:center;margin:4px 0';
+      const text = document.createElement('span');
+      text.style.cssText = 'flex:1;min-width:0';
+      text.textContent = name;
+      li.append(text);
+      for (const [label, fn] of buttons.filter(Boolean)) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = label;
+        b.style.cssText = 'width:auto;flex:none';
+        b.addEventListener('click', fn);
+        li.append(b);
+      }
+      return li;
+    }));
+  }
+
   function refresh() {
     const s = api.settings, connected = api.connected(), simulated = api.simulated();
     $('trainer-status').textContent = api.status();
@@ -165,6 +198,7 @@ export function createTrainerMenu(options, api) {
     const { ride, lifetime } = api.totals(), km = s.units === 'km';
     const dist = (m) => (km ? (m / 1000).toFixed(1) + ' km' : miles(m).toFixed(1) + ' mi');
     refreshStrava(dist);
+    refreshClips();
     $('trainer-totals').textContent = `This ride ${dist(ride.meters)}, ${clock(ride.seconds)}, ${Math.round(kcal(ride))} kcal. All rides ${dist(lifetime.meters)}, ${clock(lifetime.seconds)}.`;
   }
   refresh();

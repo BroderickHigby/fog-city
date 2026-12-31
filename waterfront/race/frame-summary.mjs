@@ -3,8 +3,9 @@
 // The worst frame rate is the slowest 1% of frames, so one hitch does not stand for the race and a run of them does.
 import * as T from 'three';
 
-/** A gap longer than this is a hidden tab or a stall in the browser, not a drawn frame of the race. */
-export const LONGEST_FRAME_S = 1;
+/** A gap longer than this is a computer that slept, not a drawn frame of the race. (A tab that comes back starts its clock again: main.js. The slowest
+ *  computers need more than a second for a picture, and their races count too.) */
+export const LONGEST_FRAME_S = 5;
 /** Fewer frames than this (a race cut short at the start) say nothing: no summary. */
 export const FEWEST_FRAMES = 60;
 /** The frames kept: about 11 minutes at 60 frames a second, longer than any race (the field's dnf rule ends it before). */
@@ -14,7 +15,7 @@ export function createFrameSummary() {
   return { dts: [], seconds: 0, rivals: 0, rivalsMost: 0 };
 }
 
-/** One drawn frame: its length in seconds and the rivals in view in it. */
+/** One drawn frame: its length in seconds by the clock (not the game's step, which stops at 0.16 s) and the rivals in view in it. */
 export function seeRaceFrame(summary, dt, rivalsInView = 0) {
   if (!(dt > 0) || dt > LONGEST_FRAME_S || summary.dts.length >= MOST_FRAMES) return summary;
   summary.dts.push(dt);
