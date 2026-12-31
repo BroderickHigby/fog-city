@@ -25,6 +25,12 @@ const SOFT_HERO_LIMIT = 24;
 /** Light the near level's leaves keep in soft species: the shade that the full model's own shadow makes. */
 const SELF_SHADE = 0.74;
 const REPICK_M = 12;
+/** Far trees thin out over this band (metres from the trunk), so none vanishes in one step at the far limit. It ends a
+ *  repick short of the limit: a tree that the next pick adds or drops stands there at nothing. */
+export const FOLIAGE_FAR_FADE_M = [FOLIAGE_FAR_M - 140, FOLIAGE_FAR_M - REPICK_M] as const;
+export const FOLIAGE_CARD_FAR_FADE_M = [FOLIAGE_CARD_FAR_M - 150, FOLIAGE_CARD_FAR_M - REPICK_M] as const;
+/** The dither test for a far fade: keep a pixel while the grain is under the share. Same grain as tree-fade.ts. */
+export const FAR_FADE_DISCARD = /* glsl */ `if ( fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ) >= vFcFar ) discard;`;
 const ALPHA_CUTOFF = 0.42;
 const LEAVES_PER_SPRAY = 30;
 /**
@@ -389,17 +395,23 @@ function windMaterial<T extends THREE.Material>(material: T): T {
     if (material.defines?.FC_KEEP_COVERAGE !== undefined) shader.fragmentShader = LEAF_COMB_PARS + shader.fragmentShader.replace("#include <alphatest_fragment>", KEEP_COVERAGE);
     if (material.defines?.FC_LEAF_LIGHT !== undefined) shader.fragmentShader = shader.fragmentShader.replace("#include <lights_physical_pars_fragment>", LEAF_LIGHT);
     shader.uniforms.fcFoliageTime = fcUniforms.fcTime;
-    shader.vertexShader = "uniform float fcFoliageTime;\n" + shader.vertexShader;
+    shader.vertexShader = "uniform float fcFoliageTime;\nvarying float vFcFar;\n" + shader.vertexShader;
+    shader.fragmentShader = "varying float vFcFar;\n" + shader.fragmentShader.replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\n" + FAR_FADE_DISCARD);
     shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
       float foliagePhase = 0.0;
       #ifdef USE_INSTANCING
         foliagePhase = instanceMatrix[3].x * 0.17 + instanceMatrix[3].z * 0.13;
       #endif
+      vec3 foliageFoot = modelMatrix[3].xyz;
+      #ifdef USE_INSTANCING
+        foliageFoot = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
+      #endif
+      vFcFar = 1.0 - smoothstep(${FOLIAGE_FAR_FADE_M[0].toFixed(1)}, ${FOLIAGE_FAR_FADE_M[1].toFixed(1)}, distance(foliageFoot.xz, cameraPosition.xz));
       float foliageWeight = smoothstep(1.8, 7.5, position.y);
       transformed.x += sin(fcFoliageTime * 0.8 + foliagePhase + position.y * 0.7) * 0.035 * foliageWeight;
       transformed.z += cos(fcFoliageTime * 0.63 + foliagePhase) * 0.025 * foliageWeight;`);
   };
-  material.customProgramCacheKey = () => "sf-foliage-wind-v1" + (material.defines?.FC_KEEP_COVERAGE !== undefined ? "-cov" : "") + (material.defines?.FC_LEAF_LIGHT !== undefined ? "-leaf" : "");
+  material.customProgramCacheKey = () => "sf-foliage-wind-v2" + (material.defines?.FC_KEEP_COVERAGE !== undefined ? "-cov" : "") + (material.defines?.FC_LEAF_LIGHT !== undefined ? "-leaf" : "");
   return material;
 }
 
@@ -414,7 +426,7 @@ function leafDepthMaterial(material: THREE.MeshDepthMaterial): THREE.MeshDepthMa
     wind(shader, renderer);
     shader.fragmentShader = shader.fragmentShader.replace("#include <alphatest_fragment>", `if ( diffuseColor.a < ${ALPHA_CUTOFF.toFixed(3)} ) discard;`);
   };
-  material.customProgramCacheKey = () => "sf-foliage-leaf-depth-v1";
+  material.customProgramCacheKey = () => "sf-foliage-leaf-depth-v2";
   return material;
 }
 

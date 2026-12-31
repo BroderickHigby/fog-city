@@ -8,6 +8,7 @@
 // The pictures hold square roots of linear values times coverage, so their small copies stay correct.
 import * as T from 'three';
 import { leafLook } from '../../src/render/leaf-look.ts';
+import { FAR_FADE_DISCARD, FOLIAGE_CARD_FAR_FADE_M } from '../../src/render/foliage.ts';
 
 export const VIEWS = 8;
 /** The steepest view down on a tree that a card can stand for (vertical over horizontal distance). */
@@ -134,6 +135,7 @@ uniform vec3 tcBox;
 varying vec2 vTcAt;
 varying float vTcView;
 varying vec4 vTcTurn;
+varying float vFcFar;
 `;
 // The include stays: the leaf look adds its own lines after it.
 // The quad turns round the trunk toward the eye; which pictures it shows follows from the tree's own heading.
@@ -144,6 +146,7 @@ mat4 tcWorld = modelMatrix;
 #endif
 vec3 tcX = normalize( tcWorld[0].xyz ), tcZ = normalize( tcWorld[2].xyz );
 vec3 tcEye = cameraPosition - tcWorld[3].xyz;
+vFcFar = 1.0 - smoothstep( ${FOLIAGE_CARD_FAR_FADE_M[0].toFixed(1)}, ${FOLIAGE_CARD_FAR_FADE_M[1].toFixed(1)}, length( tcEye.xz ) );
 float tcAngle = atan( dot( tcEye, tcX ), dot( tcEye, tcZ ) );
 transformed = vec3( cos( tcAngle ) * position.x * tcBox.x, mix( tcBox.y, tcBox.z, position.y ), - sin( tcAngle ) * position.x * tcBox.x );
 vTcAt = vec2( position.x * 0.5 + 0.5, position.y );
@@ -166,10 +169,12 @@ uniform sampler2D tcColor, tcNormal;
 varying vec2 vTcAt;
 varying float vTcView;
 varying vec4 vTcTurn;
+varying float vFcFar;
 vec2 tcCell( float view ) { return vec2( ( mod( view, ${VIEWS}.0 ) + clamp( vTcAt.x, 0.004, 0.996 ) ) / ${VIEWS}.0, vTcAt.y ); }
 `;
 // Two pictures blend only near the middle between them, so a crown is seldom doubled.
 const FRAGMENT_MAP = /* glsl */ `
+${FAR_FADE_DISCARD}
 float tcFirst = floor( vTcView ), tcMix = smoothstep( 0.32, 0.68, vTcView - tcFirst );
 vec2 tcA = tcCell( tcFirst ), tcB = tcCell( tcFirst + 1.0 );
 vec2 tcDx = dFdx( vTcAt ) * vec2( ${(1 / VIEWS).toFixed(4)}, 1.0 ), tcDy = dFdy( vTcAt ) * vec2( ${(1 / VIEWS).toFixed(4)}, 1.0 );
@@ -206,7 +211,7 @@ function makeCard(box, { name = 'tree', look = {}, tone = 0.86 } = {}) {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>' + VERTEX_PARS).replace('#include <begin_vertex>', VERTEX_BEGIN).replace('#include <shadowmap_vertex>', VERTEX_SHADOW);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>' + FRAGMENT_PARS).replace('#include <map_fragment>', FRAGMENT_MAP).replace('#include <normal_fragment_maps>', FRAGMENT_NORMAL);
   };
-  material.customProgramCacheKey = () => 'tree-card-v2';
+  material.customProgramCacheKey = () => 'tree-card-v3';
   leafLook(material, { vary: 0.8, through: 0.7, wrap: 0.4, ...look, volume: false });
   return { geometry, material, uniforms };
 }
