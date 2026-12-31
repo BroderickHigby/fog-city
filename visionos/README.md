@@ -5479,10 +5479,18 @@ when it changes), the materials it recoloured and the pictures it made.
 ## Known gaps in this first slice
 
 Brought up to the web game of Dec 31 (main 9ba7b914), the headset does not carry yet: the race's
-roof rockets (X and Y fire, the hit lines, health and the missile warning), the Foschia Spider as
-the player's default car (the taxi is kept, as the drive is a cab's), the list's other missions
-(`race-end/`: the list after the opening race with its getaway, the list after a course race with
-its result card and both lists' challenges close by with "Start now" are carried), being thrown from the
+roof rockets (X and Y fire, the hit lines, health and the missile warning; the game arms them on
+every course but the opening race, `ROCKETS.offCourses`, and fires none until its wreck physics has
+loaded, `race/rockets/index.js` "no rockets until the engine is ready": that is Rapier compiled to
+WebAssembly, which JavaScriptCore runs only with its JIT (WebKit bug 261403), and an app on the
+headset has none; so
+the Fisherman's Wharf race here runs as the game's does when that engine cannot load), the Foschia
+Spider as the player's default car (the taxi is kept, as the drive is a cab's), the list's other
+missions (`race-end/`: the list after the opening race with its getaway, the list after a course
+race with its result card and both lists' challenges close by with "Start now" are carried; the
+runaway robotaxi, the bomb on board and the Alcatraz heist each lead across the city, a two to
+four minute chase at 60 mph, two-mile straights from Ocean Beach and Van Ness Ave, the way over the
+Golden Gate Bridge, far past the streets the drive's slice holds), being thrown from the
 car in a hard crash (`bail/`, on foot: the headset keeps the rider seated, with no forced head
 motion), the cab's paint, glass, brightwork, rims and trim reflecting the street around it
 (`street-capture.js`, a live cube the game renders since Dec 30, `street-shine.js` `liveMirror`:
