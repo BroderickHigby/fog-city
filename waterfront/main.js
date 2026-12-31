@@ -796,7 +796,9 @@ async function start() {
   await pause();
   const spill = createSpillView(scene, knocks); // (the trash out of a struck bin)
   // Parts that fly off in a big crash, bent metal, a short slow-motion moment (wrecks/).
-  const wrecks = createWrecks(scene, { floor: (x, z) => ground(x, z) + CURB_BASE_LIFT + tireHeight(x, z), blocked: (x, z, r) => circleBlocked(world, x, z, r), people: (point) => peopleBy(point),
+  // (in a highway tunnel the ground is the hill over the road: a part falls on the road below it)
+  const wreckFloor = (x, z, y) => { const g = ground(x, z), road = highwayLevel(x, z, y, g); return road === g ? streetFloor(x, z) : road; };
+  const wrecks = createWrecks(scene, { floor: wreckFloor, blocked: (x, z, r, y) => circleBlocked(world, x, z, r) || circleBlockedBand(world, x, z, r, y, y + .3), people: (point) => peopleBy(point),
     other: (key) => {
       const v = traffic.vehicles.find((c) => c.id === key) ?? parked?.cars.find((c) => c.id === key), r = v ? null : race.raceCars?.().find((c) => c.key === key), c = v?.state ?? r?.car;
       if (!c) return null;
@@ -1929,7 +1931,7 @@ async function start() {
   // (a loose body also stops short of those a walker passes through: riders at a stop, kite fliers)
   const bodiesNear = walking.space.circles;
   walking.space.circles = (at) => [...bodiesNear(at), ...nearbyObjects(at, true).filter((o) => o.person), ...(promenade?.state.people ?? []).concat(guests).filter((p) => Math.abs(p.x - at.x) < 7 && Math.abs(p.z - at.z) < 7 && Math.abs((p.y ?? at.y) - at.y) < 3 && notRobot(p)).map((p) => ({ x: p.x, z: p.z, r: .32, person: true }))];
-  const bail = createBail({ walking, height: (x, z) => ground(x, z) + tireHeight(x, z), audio: () => streetAudio });
+  const bail = createBail({ walking, ground, tires: tireHeight, level: highwayLevel, audio: () => streetAudio });
   const vehicleSize = () => ({ halfWidth: (riding?.view.family && riding.record.model.dimensions?.halfWidth) || CAR.halfWidth, roof: (riding && riding.record.model.dimensions?.bodyHeight) || CAR.bodyHeight,
     open: riding ? !riding.view.family : cab.open, sill: (riding?.view ?? cab).driverDoor.sill?.(), shut: !(riding?.view ?? cab).driverDoor.sill?.() });
   /** The driver leaves the car as it moves. False: it stands (the door), or it is not that kind of vehicle. */
@@ -1992,7 +1994,7 @@ async function start() {
       return true;
     }
     if (waterEntry(car, DT, levelAt) || crashReset(suspension)) {
-      const wet = !suspension.tumble, at = (wet && recoveryPose(car, roads, world, ground, nearbyObjects)) || { x: car.x, z: car.z, heading: car.heading, y: ground(car.x, car.z) };
+      const wet = !suspension.tumble, at = (wet && recoveryPose(car, roads, world, ground, nearbyObjects)) || { x: car.x, z: car.z, heading: car.heading, y: highwayLevel(car.x, car.z, car.y, ground(car.x, car.z)) };
       if (wet) streetAudio?.waterBurst();
       car = makeCar(at.x, at.z, at.heading, at.y);
       suspension = restingSuspension(wheelSupports(car, tireHeight));
