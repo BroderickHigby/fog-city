@@ -264,7 +264,7 @@ import { createStartQueue, inView, warmPrograms, deferStartAllowed, HERE_M, LATE
 import { createHeightRest } from './air-perf/rest-heights.mjs'; // (ground heights that nobody asks for leave the page)
 import { cityStands, isAnswered, isAsked, startBegins, startIsThrough, whenAnswered, whenAsked, whenStands } from './menu-starts/asked.mjs';
 import { onlineStartMs, pressedMs } from './menu-starts/online.js';
-import { pageQuality } from './load-time/quality.js';
+import { pageQuality, startLighter } from './load-time/quality.js';
 import { HANDHELD_CANVAS_PX, handheldTexturePx } from './device-profile.mjs';
 import { sizeHandheld } from './air-perf/handheld-frame.js';
 import { browserFrame, frameRatio, websiteVisit } from './air-perf/browser-frame.js';
@@ -328,6 +328,7 @@ import { emitGameEvent } from './game-events.mjs';
 import { failureReport, MAX_ERROR_REPORTS, startFailureMessage, NO_WEBGL } from './failure-report.mjs';
 import { browserFamily, findContext } from './graphics-check/check.mjs';
 import { showGraphicsHelp } from './graphics-check/screen.js';
+import { graphicsStopped, nobodySees } from './graphics-check/stopped.mjs';
 import { CRASH_REPORT, takeLastRun, restartReport, createRunRecord } from './crash-report.mjs';
 import { keepDrivingKeys } from './input-hold/held-keys.mjs';
 import { menuPadThisFrame } from './input-hold/menu-pad.mjs';
@@ -408,6 +409,14 @@ function reportError(kind, error) {
   errorsReported++;
   try { track('js_error', failureReport(kind, error, { stage: lastLoadMark() })); } catch { /* never throws */ }
 }
+/** The graphics stopped for good while somebody looked (issue 909). No browserFacts(): a context that is made now may be lost with the others. */
+function reportGraphicsStopped(message, gpu) {
+  try {
+    const env = { gpu, deviceMemory: navigator.deviceMemory, cores: navigator.hardwareConcurrency, screen: innerWidth + 'x' + innerHeight, ms: performance.now() };
+    track('graphics_stopped', { ...failureReport('graphics_stopped', message, { stage: lastLoadMark(), env }), quality: runQuality, lighter: pageQuality.lighter, pressed: isAsked() });
+    startAnalytics({ soon: true });
+  } catch { /* the report never hides the window */ }
+}
 addEventListener('error', (event) => {
   if (errorsReported >= MAX_ERROR_REPORTS || !(event.error || event.message)) return;
   errorsReported++;
@@ -451,18 +460,27 @@ async function start() {
   // picture files smaller: device-profile.mjs)
   if (pageQuality.handheld) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, Math.max(HANDHELD_CANVAS_PX, handheldTexturePx(params)));
   let graphicsPaused = false;
+  const tryAgain = $('retry-game'), startsAgain = tryAgain.onclick;
   renderer.domElement.addEventListener('webglcontextlost', event => {
     event.preventDefault();
     graphicsPaused = true;
     runRecord.note({ graphicsLost: true });
     if (needsReload) return;
     // (the page has let pictures go once the chip held them, a phone its shapes too (air-perf/governor.js, shapesLost): it has to load again)
-    if (airPerf?.shapesLost()) { needsReload = true; return showRecovery('The graphics stopped. Press Try again to restart the game.'); }
-    whenAsked(() => { if (graphicsPaused) showRecovery('The graphics paused. The game goes on by itself in a moment, or press Try again to restart it.'); });
+    const ended = Boolean(airPerf?.shapesLost()), hidden = nobodySees(), { lighter, message } = graphicsStopped(pageQuality, { ended, hidden });
+    if (lighter) tryAgain.onclick = startLighter;
+    if (ended) {
+      needsReload = true;
+      if (!hidden) reportGraphicsStopped(message, rendererName);
+      return showRecovery(message);
+    }
+    whenAsked(() => { if (graphicsPaused) showRecovery(message); });
   });
   renderer.domElement.addEventListener('webglcontextrestored', () => {
     graphicsPaused = false;
-    if (!needsReload && recovery.open) recovery.close();
+    if (needsReload) return;
+    tryAgain.onclick = startsAgain;
+    if (recovery.open) recovery.close();
   });
   setGltfRenderer(renderer);
   renderer.shadowMap.enabled = !low;
@@ -1337,6 +1355,14 @@ async function start() {
   /** The people drawn round `at` that personal-space.mjs keeps apart: the crowd, the residents, the visitors
    * of the parks and the shops, the run club. Riders of buses and trams, people getting out of cars and
    * mission people keep their own places, and so does the fare's passenger (onFare). */
+  /** The crowd sets a walker's x and z from its spot on its lane every tick: a push goes into that spot. */
+  // (the crowd's walkers, as a set made once a tick: includes() on the whole crowd for every push cost 12 % of a frame's script)
+  let crowdWalkers = new Set(), crowdOf = null;
+  const isCrowd = (p) => { const people = promenade?.state.people; if (!people) return false; if (crowdOf !== people || crowdWalkers.size !== people.length) { crowdWalkers = new Set(people); crowdOf = people; } return crowdWalkers.has(p); };
+  const partShift = (p, dx, dz) => Boolean(promenade?.state.nudge && isCrowd(p) && promenade.state.nudge(p, dx, dz));
+  /** Who keeps a move to the next tick: crowd walkers off a crossing and out of a dodge (partShift moves their
+   * spot on their lane). Everyone else gets the whole push again every tick, as since #818. */
+  const partKept = (p) => Boolean(isCrowd(p) && !p.dodge && p.mode !== 'cross' && Number.isFinite(p.s) && Number.isFinite(p.u));
   function peopleToPart(at, groups) {
     const near = (p) => Math.abs(p.x - at.x) < 80 && Math.abs(p.z - at.z) < 80 && notRobot(p);
     const out = (promenade?.state.people ?? []).filter(near);
@@ -2234,8 +2260,13 @@ async function start() {
     // (a card that has the focus reads the pad itself: the run's results, the shift's total, the day's sheet. cardTakes says which
     // buttons are the card's and not the car's)
     // (the list after a race, race-end/: the D-pad lights a row, A takes it at any speed, as a trainer rider rolls on; B drives on.
-    // It holds the pad's A, B and D-pad while it is up: right after a race, where a boost or a drift means nothing)
-    if (mode === 'driver' && raceEnd.up()) { raceEnd.pad({ left, right, up, down, a, b }); menuPadLatched = true; return true; }
+    // It holds the pad's A, B and D-pad while it is up: right after a race, where a boost or a drift means nothing. The other buttons are
+    // the road's: who calls a rider, X, or opens the door, Y, drives on, and the list goes with that press, issue 891)
+    if (mode === 'driver' && raceEnd.up()) {
+      raceEnd.pad({ left, right, up, down, a, b: b || x || y });
+      const its = cardTakes('race-end-choice', (i) => Boolean(pad.buttons[i]?.pressed));
+      if (its || !(x || y)) { menuPadLatched = its; return its; }
+    }
     const sheet = mode !== 'intro' && document.activeElement?.closest?.('.sticky-card, .daily-sheet');
     if (sheet) { menuPadLatched = true; return cardTakes(sheet.dataset.kind, (i) => Boolean(pad.buttons[i]?.pressed)); }
     // (what stands on the screen comes first: a mission, a challenge, a delivery, a race's result card or its list. A starts, but only from a
@@ -2681,7 +2712,7 @@ async function start() {
     hold: () => !$('options').hidden || (trainer.connected() && !trainer.pedalling()),
     blocked: () => pageUp(),
     device: () => holding(),
-    me: () => ({ x: car.x, z: car.z, gas: (lastInput.throttle ?? 0) > .3 }),
+    me: () => ({ x: car.x, z: car.z, gas: lastInput.throttle ?? 0 }),
   });
   let raceEndOf = null; // (the race whose list was opened: closed, it stays closed)
   /** Once a frame: the list after a race with a result card (the opening race's own comes from sticky/index.js), and its count. */
@@ -3523,7 +3554,7 @@ async function start() {
     promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,parkLifeCode ? guests.concat(parkLifeCode.eventVisitors()) : guests,empty && Math.abs(car.speed) > 1 ? null : walking.player);
     // Nobody walks through anybody, nor through a car (promenade/personal-space.mjs; ?apart=0 for a comparison).
     partGroups = [crossings?.people, lagoonVisitors, shopVisitors, residents, promenade?.state.others];
-    if (keepPeopleApart) keepApart(peopleToPart(walking.player ?? car, partGroups), { cars: carsToPart(walking.player ?? car), blocked: (x, z) => circleBlocked(world, x, z, .2), floor: promenade ? (x, z, p) => promenade.state.surface(x, z, p.base) : null });
+    if (keepPeopleApart) keepApart(peopleToPart(walking.player ?? car, partGroups), { cars: carsToPart(walking.player ?? car), blocked: (x, z) => circleBlocked(world, x, z, .2), floor: promenade ? (x, z, p) => promenade.state.surface(x, z, p.base) : null, shift: partShift, kept: partKept });
     // (a stop the guided driver makes for traffic is given a stop sign's time, taximeter.mjs creditTrafficStop)
     if (!riding && mode === 'tour') fare = creditTrafficStop(fare, waitingFor, car.speed);
     if (!riding) fare = updateFare(
@@ -4126,6 +4157,7 @@ async function start() {
       photoFades = false;
       if (frameOnce) frameOnce.onceAFrame(() => sceneLook.render(scene, camera)); else sceneLook.render(scene, camera);
       if (canvasCovered()) unseenLine?.sent(); else unseenLine?.clear();
+      trainer.film(mode === 'driver' ? { canvas: renderer.domElement, dt: raw, phase: race.phase(), left: race.leftM(), speed: Math.max(0, car.speed) } : null); // (short clips for a rider's Strava: clips/)
       airPhase.sends = (airPhase.sends ?? 0) + 1; // (a question to the graphics process waits for a picture: air-perf/ready-made.mjs)
       // (what the player's car mirrors, from this frame's place: the paint shows it in the next picture)
       // (only a car with the paint that shows it: not a bike, a streetcar or a family car)
@@ -4258,13 +4290,16 @@ async function start() {
       // outlines they are kept out of: pairs closer than `gap`, people inside a car, and how many cars were near
       // (0 cars: the check measured nothing; traffic comes once the city has settled). `places`: each person's
       // [id, x, z, speed, kind].
+      /** People within r m of (x, z), by default of the player (on foot or in the cab): pairs closer than gap, who
+       * stands inside a car, and with places = true each one's [id, x, z, speed, kind, heading]. */
       peopleApart(x, z, r = 40, gap = .4, places = false) {
+        if (!Number.isFinite(x) || !Number.isFinite(z)) { const me = walking.player ?? car; x = me.x; z = me.z; }
         const at = { x, z }, list = peopleToPart(at, partGroups).filter(p => !p.fall && !p.seated && !p.aboard && p.visible !== false && Math.hypot(p.x - x, p.z - z) < r);
         const cars = carsToPart(at), pairs = [], inside = [];
         for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) { const a = list[i], b = list[j]; if ((a.y === undefined || b.y === undefined || Math.abs(a.y - b.y) < 1.5) && Math.hypot(a.x - b.x, a.z - b.z) < gap) pairs.push([a.id, b.id, +Math.hypot(a.x - b.x, a.z - b.z).toFixed(2)]); }
         for (const p of list) for (const c of cars(p.x, p.z)) { const dx = p.x - c.x, dz = p.z - c.z; const inBox = c.r !== undefined ? Math.hypot(dx, dz) < c.r : Math.abs(dx * Math.sin(c.heading) - dz * Math.cos(c.heading)) < c.hl && Math.abs(dx * Math.cos(c.heading) + dz * Math.sin(c.heading)) < c.hw; if (inBox) inside.push(p.id); }
         const carsNear = new Set(); for (let gx = -r; gx <= r; gx += 6) for (let gz = -r; gz <= r; gz += 6) for (const c of cars(x + gx, z + gz)) carsNear.add(c);
-        return { people: list.length, pairs, inside, cars: carsNear.size, on: keepPeopleApart, ...(places ? { places: list.map(p => [p.id, +p.x.toFixed(2), +p.z.toFixed(2), +(p.groundSpeed ?? p.v ?? 0).toFixed(2), promenade?.state.people.includes(p) ? 'crowd' : ['crosswalk', 'lagoon', 'shop', 'resident', 'other'][partGroups.findIndex(g => g?.includes(p))] ?? '?']) } : {}) };
+        return { people: list.length, pairs, inside, cars: carsNear.size, on: keepPeopleApart, ...(places ? { places: list.map(p => [p.id, +p.x.toFixed(2), +p.z.toFixed(2), +(p.groundSpeed ?? p.v ?? 0).toFixed(2), promenade?.state.people.includes(p) ? 'crowd' : ['crosswalk', 'lagoon', 'shop', 'resident', 'other'][partGroups.findIndex(g => g?.includes(p))] ?? '?', +(p.heading ?? 0).toFixed(3)]) } : {}) };
       },
       // The streets as the game has them (world.mjs moves some of roads.json's): [{ a, b, name, kind, widthM, points }].
       objectsAt: (x, z, y) => nearbyObjects({ x, z, y }),
@@ -4273,7 +4308,7 @@ async function start() {
       // advance(n) runs n sim ticks at once (the frame loop waits).
       raceTest: (options) => race.test(options),
       // (the trainer: the simulated trainer's watts, e.g. trainer.simulate({ watts: 130 }), and what the ride is doing)
-      trainer: Object.freeze({ simulate: (next) => trainer.simulate(next), info: () => trainer.info() }),
+      trainer: Object.freeze({ simulate: (next) => trainer.simulate(next), clips: () => trainer.clips(), info: () => trainer.info() }),
       // (rockets in races: what they did, and the fire button for a test)
       // (guns and robots: what is going on, the keys, a shot, and where the sight points)
       guns: Object.freeze({ info: () => gunplay?.info() ?? null, people: () => gunplay?.test.people() ?? [], lookAt: (x, y, z) => gunplay?.test.lookAt(x, y, z), key: (k) => gunplay?.key(String(k)) ?? false, fire: () => gunplay?.test.fire(), aim: (yaw, pitch = 0) => gunplay?.test.aim(yaw, pitch), hurt: (n) => gunplay?.test.hurt(n), move: (id, x, z) => gunplay?.test.move(id, x, z), part: (id, part) => gunplay?.test.part(id, part), night: (s) => gunplay?.test.night(s) ?? false,

@@ -214,7 +214,11 @@ light bar, a diffuser with centre exhausts, black vents in the doors and the tai
 splitter, a black windscreen frame, graphite wheels, its own paint and a baked shade map.
 [pack.mjs](foschia/pack.mjs) compresses it, and [one-wheel.mjs](foschia/one-wheel.mjs) stores one wheel for all
 four: the right ones mirror the left ones, the rear ones are 29 % wider and 6 % taller, so the wheel nodes carry a
-scale (only the tire of the right side has its own picture coordinates, for its words). It keeps the two-seat contract (doors, seats, wheels, steering
+scale (only the tire of the right side has its own picture coordinates, for its words).
+[The carbon finish](foschia/carbon.mjs) is applied offline after the wheel pack. It uses the original front-corner weave on
+the rocker, exposed fender bands and nose, and fairs the rocker normals along the length of the car. To reproduce
+only this step from a stock, uncorrected packed Foschia, run `node waterfront/assets/cab/foschia/carbon.mjs input.glb output.glb`.
+It keeps the two-seat contract (doors, seats, wheels, steering
 wheel, lamps) and adds `sillY` to the doors. The paint's `ownPaint` extra tells the garage that its map holds
 shade only. It is under half the web taxi's download, with fewer triangles and smaller pictures.
 
