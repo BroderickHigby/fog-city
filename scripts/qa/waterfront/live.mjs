@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
 import { createFailedFiles, GRACE_MS } from './failed-files.mjs';
+import { stillPicture, wrong } from './still-picture.mjs';
 
 const [site, directory, expectedRevision] = process.argv.slice(2);
 if (!site || !directory) throw Error('Usage: node scripts/qa/waterfront/live.mjs <site-url> <output-directory> [git-sha]');
@@ -38,14 +39,16 @@ async function bounded(task, ms, description) {
  *  game: it says so and goes on (2026-12-24: both visits were complete, and a release stopped at this). */
 const close = (task, description) => bounded(task, 30000, description).catch(error => console.log('::warning title=Slow to close::' + error.message));
 
-async function picture(page, file) {
+async function picture(page) {
   // CDP captures the compositor surface without waiting for Playwright's actionability frames.
   const session = await context.newCDPSession(page);
-  try {
-    const {data} = await session.send('Page.captureScreenshot', {format: 'jpeg', quality: 78});
-    await fs.writeFile(file, Buffer.from(data, 'base64'));
-  } finally { await session.detach().catch(() => {}); }
+  try { return (await session.send('Page.captureScreenshot', {format: 'jpeg', quality: 78})).data; }
+  finally { await session.detach().catch(() => {}); }
 }
+const savePicture = async (file, data) => fs.writeFile(file, Buffer.from(data, 'base64'));
+// The picture waits for all the frames that the browser has already sent to a renderer without a graphics chip. GitHub's machines took
+// 4 to 17 s for that with nothing wrong in the game (32 pictures, 2026-12-30); 15 of 40 failed releases ended only there, at 15 s.
+const PICTURE_MS = 45000;
 try {
   if (expectedRevision) {
     const release = new URL('release.json', url);
@@ -183,7 +186,11 @@ try {
       assert(metrics.cityTiles > 0 && metrics.triangles > 0, 'Empty city');
       assert.deepEqual(metrics.missingLandmarks, [], 'City reported missing landmarks');
       await stage('capture drive');
-      await bounded(picture(page, path.join(directory, cache + '.jpg')), 15000, 'Capture driving screenshot');
+      const still = await bounded(stillPicture(page, () => picture(page)), PICTURE_MS, 'Capture driving screenshot');
+      await savePicture(path.join(directory, cache + '.jpg'), still.data);
+      sample.picture = {times: still.times, free: still.free, spread: still.spread, alike: still.alike};
+      const fault = wrong(still); // (it must show what the game drew last)
+      assert(!fault, 'Driving screenshot: ' + fault);
       for (const end = Date.now() + GRACE_MS; files.waiting() && Date.now() < end;) await new Promise(done => setTimeout(done, 500));
       assert.deepEqual([...errors, ...files.failed(true)], [], 'Game errors');
       if (files.recovered.length) console.log('::warning title=The site refused a file, and a later try got it::' + files.recovered.join(', '));
@@ -200,7 +207,7 @@ try {
       })), 5000, 'Read the page after the failure').catch(problem => problem.message);
       console.log('Probe failed: ' + JSON.stringify({cache, stage: sample.stage, errors, refused: files.failed(true), recovered: files.recovered, unfinished: sample.unfinished, page: sample.page}));
       await saveReport();
-      try { await bounded(picture(page, path.join(directory, cache + '-failure.jpg')), 5000, 'Capture failure screenshot'); }
+      try { await savePicture(path.join(directory, cache + '-failure.jpg'), await bounded(picture(page), 5000, 'Capture failure screenshot')); }
       catch (captureError) { sample.captureError = captureError.message; }
       throw error;
     } finally { await close(page.close(), 'Close page'); }
