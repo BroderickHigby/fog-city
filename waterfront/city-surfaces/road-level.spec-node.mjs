@@ -5,7 +5,7 @@ import { loadRaceCity } from '../race/field-table.mjs';
 import { racedStreets } from '../road-level/keeps.mjs';
 import { useStations } from '../road-level/index.mjs';
 import { driveStreet } from './road-drive.mjs';
-import { findSteeper, findUneven, isRaised, notChecked, raisedPlaces } from './road-level.mjs';
+import { findSteeper, findUneven, findUnevenWalks, isRaised, notChecked, raisedPlaces } from './road-level.mjs';
 import known from './road-level.json' with { type: 'json' };
 
 const city = await loadRaceCity(), { roads, ground } = city;
@@ -21,6 +21,14 @@ test('every street is level from curb to curb, but for the listed places, and th
   assert.ok(found.places > 357000, 'places checked ' + found.places);
   // (every street is laid level, road-level/keeps.mjs; before that the west had a limit of its own, 250, and the south 650)
   assert.ok(found.faulty <= 1000, 'uneven places ' + found.faulty);
+});
+
+test('the sidewalks beside the streets are level too: few lean or bend, and none all along a street', () => {
+  const { places, uneven, streets } = findUnevenWalks(roads, ground);
+  assert.ok(places > 540000, 'places checked ' + places);
+  // (on the survey 124,899; with the bank behind the sidewalk starting inside it 79,057)
+  assert.ok(uneven <= 13000, 'uneven places ' + uneven);
+  assert.ok(streets[0].uneven <= 90, JSON.stringify(streets[0]));
 });
 
 test('the check leaves out only the jumps that a race adds, and at 40 mph a car passes them as it passes any street', () => {

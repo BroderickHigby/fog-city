@@ -92,6 +92,46 @@ export function findUneven(roads, ground, { only = null, limit = LIMIT, raised =
   return { places, faulty, streets: found.sort((a, b) => b.score - a.score) };
 }
 
+/** Is the sidewalk level across? Both sides of every street, every 5 m, from the curb to WALK metres past it, away from corners and from other
+ * roadways. A place is uneven where it leans more than `lean`, or bends more than `bend` metres across or along. {places, uneven, streets: [{id, name, uneven, x, z}], worst first}. */
+export const WALK = 2.6, WALK_LIMIT = Object.freeze({ lean: .06, bend: .06, along: .05 });
+export function findUnevenWalks(roads, ground, limit = WALK_LIMIT) {
+  const CELL = 20, cells = new Map(), key = (i, k) => i * 4096 + k, found = [];
+  const lines = roads.edges.filter(e => !e.pedestrian).map(e => ({ e, half: e.widthM / 2, path: makePath(e.points.map(p => p[0]), e.points.map(p => p[1])) }));
+  for (const { e, half, path } of lines) for (let s = 0; s <= path.len; s += 3) {
+    const p = pathPoint(path, s), k = key(Math.floor(p.x / CELL), Math.floor(p.z / CELL));
+    if (!cells.has(k)) cells.set(k, []);
+    cells.get(k).push({ x: p.x, z: p.z, half, id: e.id });
+  }
+  const onRoad = ([x, z], id) => {
+    for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) for (const q of cells.get(key(Math.floor(x / CELL) + i, Math.floor(z / CELL) + k)) ?? []) if (q.id !== id && Math.hypot(q.x - x, q.z - z) < q.half + 1) return true;
+    return false;
+  };
+  let places = 0, uneven = 0;
+  for (const { e, half, path } of lines) {
+    if (!onGround(e)) continue;
+    const f = { id: e.id, name: e.name, uneven: 0, x: 0, z: 0 };
+    let most = 0;
+    for (let s = REACH; s < path.len - REACH; s += STEP) {
+      const p = pathPoint(path, s), a = pathPoint(path, s - 1), b = pathPoint(path, s + 1), l = Math.hypot(b.x - a.x, b.z - a.z) || 1, dx = (b.x - a.x) / l, dz = (b.z - a.z) / l;
+      for (const side of [-1, 1]) {
+        const at = (d, u = 0) => [p.x - dz * side * (half + d) + dx * u, p.z + dx * side * (half + d) + dz * u];
+        if (onRoad(at(1.5), e.id) || onRoad(at(3), e.id)) continue;
+        const from = .2, h = [0, .25, .5, .75, 1].map(t => ground(...at(from + (WALK - from) * t))), lean = Math.abs(h[4] - h[0]) / (WALK - from);
+        const bend = Math.max(...h.map((y, i) => Math.abs(y - h[0] - (h[4] - h[0]) * i / 4)));
+        const along = Math.max(...[.8, 2].map(d => Math.abs(ground(...at(d)) - (ground(...at(d, -1)) + ground(...at(d, 1))) / 2)));
+        places++;
+        const bad = Math.max(lean / limit.lean, bend / limit.bend, along / limit.along);
+        if (bad <= 1) continue;
+        uneven++; f.uneven++;
+        if (bad > most) { most = bad; f.x = Math.round(p.x); f.z = Math.round(p.z); }
+      }
+    }
+    if (f.uneven) found.push(f);
+  }
+  return { places, uneven, streets: found.sort((a, b) => b.uneven - a.uneven) };
+}
+
 /** Streets that climb more than CLIMB steeper over 10 m than on the surveyed hill `survey` (or than GENTLE): {id, name, more, x, z}, worst first. */
 export const CLIMB = .05, GENTLE = .12;
 export function findSteeper(roads, ground, survey) {

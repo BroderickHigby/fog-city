@@ -99,7 +99,13 @@ function lay({ x0, z0, nx: n, cellSizeM: M }, { id, streets, from: ground }) {
     // the change is laid over the rest)
     const at = 500 / LEVEL_M + 1, x = i => x0 + i * LEVEL_M, z = k => z0 + k * LEVEL_M;
     const change = { x0, z0, cellSizeM: LEVEL_M, nx: at, nz: at, heights: heights.map((h, j) => h - heightOnField(ground, x(j % at), z(Math.floor(j / at)))) };
-    return { heights: Array.from(ground.heights, (h, j) => { const px = x0 + j % n * M, pz = z0 + Math.floor(j / n) * M; return h + (1 - bryantShare(px, pz)) * heightOnField(change, px, pz); }), sizes: null, share: null };
+    // (on its edge it follows the lattice, which the next tile has: between two of those points the finer ones would stand off it)
+    const laid = { ...change, heights }, last = n - 1;
+    return { heights: Array.from(ground.heights, (h, j) => {
+      const i = j % n, k = Math.floor(j / n), px = x0 + i * M, pz = z0 + k * M, own = bryantShare(px, pz);
+      if (i === 0 || k === 0 || i === last || k === last) return h + (1 - own) * (heightOnField(laid, px, pz) - h);
+      return h + (1 - own) * heightOnField(change, px, pz);
+    }), sizes: null, share: null };
   }
   keepSmallNodes(gradeHighway(id, heights, x0, z0, n, M), n, sizes); // (cut and fill beside the highway)
   return { heights, sizes, share }; // (sizes: surface.mjs flatten, how large the drawn triangles may be)
