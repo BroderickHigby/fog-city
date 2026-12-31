@@ -3,15 +3,16 @@
 // not end by itself: the spec ends it when it has the answer.
 import { parentPort, workerData } from 'node:worker_threads';
 
-const { stored, gpu, search = '', state = null, visit, firstPage = false } = workerData;
+const { stored, gpu, search = '', state = null, visit, firstPage = false, touch = 0, refuses = false } = workerData; // (touch: as many fingers as an iPad. refuses: a browser that keeps nothing)
 const storage = new Map(stored), classes = new Set(), pages = {}, seen = {}, frames = [];
 let now = 0, focus = true, hidden = false, looks = firstPage; // (looks: somebody has the first page before them, and did not press yet)
 const url = new URL(`https://game.test/${search ? `?${search}&` : '?'}gpu=${encodeURIComponent(gpu)}&thrift=0&lookAround=0&shaderGate=0&texGate=0&hiddenSkip=0&sameWrites=0&shadowProxy=0`);
 const set = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
 set('window', globalThis); set('location', url); set('innerWidth', 1200); set('innerHeight', 800); set('devicePixelRatio', 2);
 set('performance', { now: () => now });
-set('navigator', { vendor: 'Apple Computer, Inc.', userAgent: 'Macintosh', platform: 'MacIntel', maxTouchPoints: 0, hardwareConcurrency: 8 });
-set('localStorage', { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)), removeItem: (k) => storage.delete(k) });
+set('navigator', { vendor: 'Apple Computer, Inc.', userAgent: 'Macintosh', platform: 'MacIntel', maxTouchPoints: touch, hardwareConcurrency: 8 });
+const kept = () => { if (refuses) throw new Error('refused'); return storage; };
+set('localStorage', { getItem: (k) => kept().get(k) ?? null, setItem: (k, v) => kept().set(k, String(v)), removeItem: (k) => kept().delete(k) });
 set('history', { state, replaceState(s, _, path) { this.state = s; if (path) url.href = new URL(path, url).href; } });
 set('HTMLCanvasElement', class { getContext() { return null; } });
 set('addEventListener', (type, run) => { (pages[type] ??= []).push(run); });
@@ -20,7 +21,7 @@ set('document', { get hidden() { return hidden; }, hasFocus: () => focus, addEve
 if (visit[0]?.hidden) hidden = true; // (a tab that opens behind another one)
 
 if (firstPage?.begun) globalThis.__fcVisit = true; // (the game loads behind the menu already when this part of the page comes: menu-starts/online.js)
-const { pageQuality, gameParams } = await import('../load-time/quality.js');
+const { pageQuality, gameParams, startLighter } = await import('../load-time/quality.js');
 const page = firstPage && { search: url.search, state: history.state, stored: [...storage], level: pageQuality.level, game: gameParams().get('quality') };
 if (firstPage) {
   for (const [k, v] of firstPage.writes ?? []) storage.set(k, v); // (another tab of the game, meanwhile)
@@ -71,8 +72,10 @@ for (const part of visit) {
   if (part.hidden !== undefined && part.hidden !== hidden) { hidden = part.hidden; for (const change of seen.visibilitychange ?? []) change(); }
   if (part.writes) for (const [k, v] of part.writes) storage.set(k, v); // (another tab of the game)
   if (part.seconds) run(part);
+  if (part.graphicsStop === 'for good') watch.shapesLost = () => true; // (the page had let pictures go: it has to load again)
   if (part.graphicsStop) canvas.dispatchEvent(new Event('webglcontextlost'));
+  if (part.triesAgain) { url.reload = () => log.push('loads again'); startLighter(); }
   if (part.note) log.push({ note: part.note, ratio, msaa: look.settings.msaa, ao: look.settings.ao.on, steps: [...watch.steps], level: storage.get('fogcity.quality.auto') ?? null, tries: storage.get('fogcity.quality.auto.tries') ?? null });
   if (part.ends) for (const leave of pages.pagehide ?? []) leave();
 }
-parentPort.postMessage({ page, level: pageQuality.level, source: pageQuality.source, search: url.search, state: history.state, began, log, story, fits, stored: [...storage] });
+parentPort.postMessage({ page, level: pageQuality.level, source: pageQuality.source, lighter: pageQuality.lighter, search: url.search, state: history.state, began, log, story, fits, stored: [...storage] });

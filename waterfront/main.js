@@ -264,7 +264,7 @@ import { createStartQueue, inView, warmPrograms, deferStartAllowed, HERE_M, LATE
 import { createHeightRest } from './air-perf/rest-heights.mjs'; // (ground heights that nobody asks for leave the page)
 import { cityStands, isAnswered, isAsked, startBegins, startIsThrough, whenAnswered, whenAsked, whenStands } from './menu-starts/asked.mjs';
 import { onlineStartMs, pressedMs } from './menu-starts/online.js';
-import { pageQuality } from './load-time/quality.js';
+import { pageQuality, startLighter } from './load-time/quality.js';
 import { HANDHELD_CANVAS_PX, handheldTexturePx } from './device-profile.mjs';
 import { sizeHandheld } from './air-perf/handheld-frame.js';
 import { browserFrame, frameRatio, websiteVisit } from './air-perf/browser-frame.js';
@@ -328,6 +328,7 @@ import { emitGameEvent } from './game-events.mjs';
 import { failureReport, MAX_ERROR_REPORTS, startFailureMessage, NO_WEBGL } from './failure-report.mjs';
 import { browserFamily, findContext } from './graphics-check/check.mjs';
 import { showGraphicsHelp } from './graphics-check/screen.js';
+import { graphicsStopped, nobodySees } from './graphics-check/stopped.mjs';
 import { CRASH_REPORT, takeLastRun, restartReport, createRunRecord } from './crash-report.mjs';
 import { keepDrivingKeys } from './input-hold/held-keys.mjs';
 import { menuPadThisFrame } from './input-hold/menu-pad.mjs';
@@ -408,6 +409,14 @@ function reportError(kind, error) {
   errorsReported++;
   try { track('js_error', failureReport(kind, error, { stage: lastLoadMark() })); } catch { /* never throws */ }
 }
+/** The graphics stopped for good while somebody looked (issue 909). No browserFacts(): a context that is made now may be lost with the others. */
+function reportGraphicsStopped(message, gpu) {
+  try {
+    const env = { gpu, deviceMemory: navigator.deviceMemory, cores: navigator.hardwareConcurrency, screen: innerWidth + 'x' + innerHeight, ms: performance.now() };
+    track('graphics_stopped', { ...failureReport('graphics_stopped', message, { stage: lastLoadMark(), env }), quality: runQuality, lighter: pageQuality.lighter, pressed: isAsked() });
+    startAnalytics({ soon: true });
+  } catch { /* the report never hides the window */ }
+}
 addEventListener('error', (event) => {
   if (errorsReported >= MAX_ERROR_REPORTS || !(event.error || event.message)) return;
   errorsReported++;
@@ -451,18 +460,27 @@ async function start() {
   // picture files smaller: device-profile.mjs)
   if (pageQuality.handheld) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, Math.max(HANDHELD_CANVAS_PX, handheldTexturePx(params)));
   let graphicsPaused = false;
+  const tryAgain = $('retry-game'), startsAgain = tryAgain.onclick;
   renderer.domElement.addEventListener('webglcontextlost', event => {
     event.preventDefault();
     graphicsPaused = true;
     runRecord.note({ graphicsLost: true });
     if (needsReload) return;
     // (the page has let pictures go once the chip held them, a phone its shapes too (air-perf/governor.js, shapesLost): it has to load again)
-    if (airPerf?.shapesLost()) { needsReload = true; return showRecovery('The graphics stopped. Press Try again to restart the game.'); }
-    whenAsked(() => { if (graphicsPaused) showRecovery('The graphics paused. The game goes on by itself in a moment, or press Try again to restart it.'); });
+    const ended = Boolean(airPerf?.shapesLost()), hidden = nobodySees(), { lighter, message } = graphicsStopped(pageQuality, { ended, hidden });
+    if (lighter) tryAgain.onclick = startLighter;
+    if (ended) {
+      needsReload = true;
+      if (!hidden) reportGraphicsStopped(message, rendererName);
+      return showRecovery(message);
+    }
+    whenAsked(() => { if (graphicsPaused) showRecovery(message); });
   });
   renderer.domElement.addEventListener('webglcontextrestored', () => {
     graphicsPaused = false;
-    if (!needsReload && recovery.open) recovery.close();
+    if (needsReload) return;
+    tryAgain.onclick = startsAgain;
+    if (recovery.open) recovery.close();
   });
   setGltfRenderer(renderer);
   renderer.shadowMap.enabled = !low;

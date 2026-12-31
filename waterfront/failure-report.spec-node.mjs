@@ -61,3 +61,16 @@ test('a start that fails behind the start menu is reported at once, for the play
   failGame(new Error('another one'), START_FAILED);
   assert.deepEqual([sent.length, shown.at(-1)], [2, START_FAILED], 'one report a page');
 });
+
+test('graphics that stop for good send one short report: how far the city was, which chip, how light the game was, and no new context', () => {
+  const main = readFileSync(new URL('./main.js', import.meta.url), 'utf8'), from = main.indexOf('function reportGraphicsStopped(message, gpu) {'), to = main.indexOf("addEventListener('error', (event) => {", from);
+  assert.ok(from > 0 && to > from, 'reportGraphicsStopped is no longer in main.js');
+  assert.ok(!/browserFacts\(|createElement|getContext/.test(main.slice(from, to).replace(/\/\/.*/g, '')), 'a context that is made now may be lost with the others');
+  const sent = [], scope = { navigator: { hardwareConcurrency: 8 }, innerWidth: 1440, innerHeight: 900, performance: { now: () => 110_400 }, isAsked: () => true,
+    lastLoadMark: () => 'full-world', failureReport, runQuality: 'low', pageQuality: { lighter: true }, track: (kind, report) => sent.push([kind, report]), startAnalytics: ({ soon }) => sent.push(soon ? 'sent at once' : 'later') };
+  const say = (more) => new Function('scope', `const { ${Object.keys(scope)} } = scope; ${main.slice(from, to)}; reportGraphicsStopped('The graphics stopped again.', 'Apple GPU');`)({ ...scope, ...more });
+  say();
+  assert.deepEqual(sent, [['graphics_stopped', { kind: 'graphics_stopped', stage: 'full-world', error_name: 'Error', error_message: 'The graphics stopped again.', error_stack: '', webgl2: null, gpu: 'Apple GPU',
+    device_memory_gb: null, cores: 8, screen: '1440x900', seconds: 110, quality: 'low', lighter: true, pressed: true }], 'sent at once']);
+  say({ track() { throw new Error('refused'); } }); // (never in the way of the window)
+});
