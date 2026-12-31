@@ -171,7 +171,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/out"
           export SITE=https://fogcity.fun/ OUT="$RUNNER_TEMP/out"
           case "$(cat scripts/tmp-918/which)" in
-            tabs) VISITOR="two tabs" ANSWER_MS=5000 LIMIT_S=900 node scripts/qa/waterfront/first-page.mjs x 2>&1 | cut -c1-1500 ;;
+            tabs) VISITOR="two tabs" ANSWER_MS=5000 LIMIT_S=900 node scripts/qa/waterfront/first-page.mjs x 2>&1 | cut -c1-2500 ;;
             start) (node scripts/tmp-918/start.mjs dead; node scripts/tmp-918/start.mjs usual) 2>&1 | cut -c1-1500 ;;
           esac
       - if: always()

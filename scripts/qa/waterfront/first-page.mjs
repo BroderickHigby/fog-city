@@ -231,7 +231,7 @@ async function keepsRecord(page, broken, said, context) {
 
 async function visit(name, press, extra = null, { search = '', init = null, after = null } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } }), broken = [], said = [];
-  if (SITE) { context.setDefaultTimeout(300000); await context.route((u) => /\/mp\//.test(u.pathname) || (u.protocol.startsWith('http') && u.origin !== new URL(SITE).origin), (r) => r.abort()); }
+  if (SITE) { context.setDefaultTimeout(120000); await context.route((u) => /\/mp\//.test(u.pathname) || (u.protocol.startsWith('http') && u.origin !== new URL(SITE).origin), (r) => r.abort()); }
   try {
     const page = await context.newPage();
     page.on('pageerror', (error) => broken.push('page error: ' + error.message.split('\n')[0]));
@@ -269,7 +269,7 @@ async function visit(name, press, extra = null, { search = '', init = null, afte
     if (twice > (made?.again ?? 0)) broken.push(`${twice - (made?.again ?? 0)} programs were made a second time although one lay ready`);
     if (made?.again > PAIRS) broken.push(`the game has ${made.again} pairs of programs with the same texts`);
     if (after) await after(page, broken, said, context);
-  } catch (error) { broken.push(String(error.message).split('\n')[0]); } finally { await context.close(); }
+  } catch (error) { broken.push(String(error.message).slice(0, 1500)); const q = context.pages()[0]; if (SITE && q) { console.log('STATE', JSON.stringify(await q.evaluate(() => ({ html: document.documentElement.className, body: document.body.className, intro: document.getElementById('intro').hidden, pressed: window.__firstPage.pressed, status: window.__waterfrontStatus?.(), focus: document.hasFocus() })).catch((e) => e.message))); await q.screenshot({ path: (process.env.OUT ?? '/tmp') + '/tabs.png', timeout: 200000 }).catch(() => {}); } } finally { await context.close(); }
   console.log(`${broken.length ? 'FAIL' : 'pass'} ${name}: ${said.join('; ')}${broken.length ? '\n     ' + broken.join('\n     ') : ''}`);
   return broken.length === 0;
 }
