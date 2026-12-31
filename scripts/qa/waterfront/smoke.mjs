@@ -57,6 +57,7 @@ const save = () => fs.writeFile(path.join(out, `smoke-${browserName}.json`), JSO
 
 // The page's state, read the same way in every browser. A failure the game showed is on window.__waterfrontFailure.
 const STATE = String.raw`(() => {
+  const started = performance.now();
   const GAME_FILE = /\/assets\/(game-[^/]+\.js|three\.|streets-|street-tables-)|\.(glb|mp3)$/;
   const dialog = document.getElementById('game-recovery');
   // (a build before 2026-12-05 has no __waterfrontStatus: then body.city-ready stands for the start menu and
@@ -81,7 +82,7 @@ const STATE = String.raw`(() => {
     restPending: (() => { try { return Boolean(window.__fcStartArea?.info().pending); } catch { return false; } })(),
     // (how far the rest has come: tries > 0 means its download failed and is being asked for again)
     rest: (() => { try { const i = window.__fcStartArea?.info(); return i ? { tries: i.tries,
-      marks: (window.__fcLoad?.info().detail.marks ?? []).filter(([n]) => /rest-asked|full-world/.test(n)) } : null; } catch (e) { return String(e); } })(),
+      marks: (window.__fcLoad?.info().detail.marks ?? []).filter(([n]) => /^(rest-asked|rest-in|rest-tables-in|full-world|full-world-done)$/.test(n)) } : null; } catch (e) { return String(e); } })(),
     // (the loading photo: null on a build without it)
     photo: (() => {
       if (!window.__fcPoster) return null;
@@ -97,7 +98,8 @@ const STATE = String.raw`(() => {
         loading, fading: root.contains('loading-photo-out'), shown: body.contains('city-shown'), curtain };
     })(),
     driveReady: Boolean(document.getElementById('drive') && !document.getElementById('drive').disabled),
-    revision: document.querySelector('meta[name="fogcity-revision"]')?.content ?? null };
+    revision: document.querySelector('meta[name="fogcity-revision"]')?.content ?? null,
+    stateMs: Math.round(performance.now() - started) };
 })()`;
 /** What a start that does not end was waiting for: the picture's reason, and the last steps that ended. */
 const START = `(() => { const ask = (f) => { try { return f() ?? null; } catch (e) { return String(e); } };
@@ -115,10 +117,11 @@ async function until(report, read, done, ms, what, measure = (fn) => fn()) {
   const deadline = Date.now() + ms;
   let state = null, last = '';
   while (Date.now() < deadline) {
+    const started = performance.now();
     let answer;
     try { state = await measure(() => within(STEP_MS, `Reading the page (${what})`, answer = read())); } catch (error) {
       // (the visit has failed; this only finds out if the page was slow or is stuck for good)
-      if (/did not answer within/.test(error.message)) log(report.player, report.slowOrStuck = await slowOrStuck(answer, STEP_MS));
+      if (/did not answer within/.test(error.message)) log(report.player, report.slowOrStuck = await slowOrStuck(answer, STEP_MS, undefined, { report, started }));
       throw error;
     }
     report.state = state;

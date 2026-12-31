@@ -37,6 +37,32 @@ test('a page that stopped answering: slow, stuck or gone, and the visit fails in
   assert.match(await slowOrStuck(after(20, true), 60_000, 500), /^THE PAGE IS GONE/);
   assert.match(await slowOrStuck(new Promise(() => {}), 60_000, 50), /^STUCK/);
   const smoke = readFileSync(new URL('./smoke.mjs', import.meta.url), 'utf8');
-  assert.match(smoke, /slowOrStuck\(answer, STEP_MS\)\);\n      throw error;/);
+  assert.match(smoke, /slowOrStuck\(answer, STEP_MS, undefined, \{ report, started \}\)\);\n      throw error;/);
   assert.match(smoke, /const STEP_MS = Number\(process\.env\.SMOKE_STEP_MS \?\? 60000\);/);
+});
+
+test('the late reply has its own timings and never replaces the last good state', async t => {
+  const report = { state: { restPending: true } };
+  const marks = [['rest-asked', 5], ['rest-in', 7], ['rest-tables-in', 8], ['full-world', 9], ['full-world-done', 15]];
+  const state = { elapsedMs: 70, stateMs: 3, restPending: false, rest: { tries: 0, marks }, message: 'omit' };
+  t.mock.method(performance, 'now', () => 72_345);
+  const details = { report, started: 10_000 };
+  assert.match(await slowOrStuck(Promise.resolve(state), 60_000, 500, details), /^SLOW, NOT STUCK/);
+  assert.deepEqual(report.state, { restPending: true });
+  assert.deepEqual(report.lateRead, { runnerMs: 62_345, stateMs: 3, elapsedMs: 70, restPending: false, tries: 0, marks });
+  assert.match(await slowOrStuck(Promise.resolve(null), 60_000, 500, details), /^SLOW, NOT STUCK/);
+  assert.equal(report.lateRead.runnerMs, 62_345);
+});
+
+test('a rejection or a reply after the grace period leaves no late state', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const details = { report: {}, started: 0 };
+  assert.match(await slowOrStuck(Promise.reject(Error('closed')), 60_000, 500, details), /^THE PAGE IS GONE/);
+  const { promise, resolve } = Promise.withResolvers();
+  const verdict = slowOrStuck(promise, 60_000, 500, details);
+  t.mock.timers.tick(500);
+  assert.match(await verdict, /^STUCK/);
+  resolve({ restPending: false });
+  await promise;
+  assert.deepEqual(details.report, {});
 });

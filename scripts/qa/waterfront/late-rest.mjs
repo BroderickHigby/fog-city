@@ -27,11 +27,22 @@ export function onlyLate({ browser, late, waitedMs, state, errors = [], missing 
 }
 
 /** A page did not answer a question for `asked` ms and the visit has failed. Waits up to `more` ms longer, only to say if it was slow or is stuck. */
-export async function slowOrStuck(answer, asked, more = 90_000) {
+export async function slowOrStuck(answer, asked, more = 90_000, { report, started } = {}) {
   const from = Date.now();
-  let timer;
-  const end = new Promise((done) => { timer = setTimeout(() => done('stuck'), more); });
-  const how = await Promise.race([answer.then(() => 'slow', () => 'gone'), end]).finally(() => clearTimeout(timer));
+  const stuck = Symbol('no reply');
+  let timer, state, how;
+  const end = new Promise((done) => { timer = setTimeout(() => done(stuck), more); });
+  try {
+    state = await Promise.race([answer, end]);
+    how = state === stuck ? 'stuck' : 'slow';
+  } catch { how = 'gone'; }
+  finally { clearTimeout(timer); }
+  // Only the winner can update the report. Keep the last on-time state for the verdict.
+  if (how === 'slow' && report) {
+    const runnerMs = Math.round(performance.now() - started);
+    const { elapsedMs, stateMs, restPending, rest } = state ?? {};
+    report.lateRead = { runnerMs, stateMs, elapsedMs, restPending, tries: rest?.tries, marks: rest?.marks };
+  }
   const seconds = Math.round((asked + Date.now() - from) / 1000);
   if (how === 'slow') return `SLOW, NOT STUCK: the page answered again after ${seconds} s. The visit still fails.`;
   if (how === 'gone') return `THE PAGE IS GONE: it closed after ${seconds} s without an answer. This is a real fault, or the machine has no memory left.`;
