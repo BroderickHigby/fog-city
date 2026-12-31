@@ -197,7 +197,10 @@ final class SceneTests: XCTestCase {
         XCTAssertEqual(scene.sign.z, 7.38645, accuracy: 1e-9)
         XCTAssertEqual(scene.sign.size, [1.3, 0.26])
         let info = try XCTUnwrap(DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice).streetcars())
-        XCTAssertEqual(Set(scene.sign.nodes.keys), Set(info.legs.map(\.id)), "a sign for every leg the drive runs")
+        // (a sign for every leg the drive runs, and since Dec 30 the Fisherman's Wharf loop's cars' sign)
+        var signs = Set(info.legs.map(\.id))
+        if let wharf = scene.wharf { signs.insert(wharf.sign) }
+        XCTAssertEqual(Set(scene.sign.nodes.keys), signs, "a sign for every leg the drive runs and the Wharf loop's")
         let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(scene.file))
         XCTAssertEqual(file.header.kind, "streetcar")
         let names = file.header.nodes.map(\.name)

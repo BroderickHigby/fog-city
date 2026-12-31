@@ -141,9 +141,10 @@ import { createKites } from './kites.mjs';
 import { createTrailLife } from './trail-life.mjs';
 import { makeBikeLane } from '../../waterfront/marina-trail/lane.mjs';
 import { createCoreStreetMap } from './street-map.mjs';
+import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 71;
+export const CORE_VERSION = 72;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -807,6 +808,12 @@ export function createDriveCore(source, options = {}) {
   const cable = harness || options.cableCars === false ? null : context?.roads
     ? createCableCars(cityCableLine(context.roads, ground, context.intersections?.controls), { ground })
     : slice.cableCars ? createCableCars(restoreCableLine(slice.cableCars), { ground }) : null;
+  // The F line's two streetcars on the Fisherman's Wharf loop (waterfront/wharf-streetcar, since Dec 30;
+  // core/wharf-streetcars.mjs): the game's own service on its loop of Jefferson, Jones, Beach and Powell,
+  // as main.js makes it (`createWharfStreetcars(scene, { ground: terrainGround, quality })`): route.mjs's
+  // loop is its own points, so it needs only the ground under the rails. None in the headless race, nor
+  // with `wharfCars: false`.
+  const wharfCars = harness || options.wharfCars === false ? null : createWharfStreetcars({ ground: terrainGround });
   // The decks a wheel can stand on (core/decks.mjs; main.js wheelDeck): the south waterfront's
   // (the slice's `decks`; a whole-city context brings the game's own, `southDeck`), else Pier 39's
   // entrance platforms. Their top over the kerb's base is kerb to a tyre (main.js `curbs.contact`).
@@ -1134,12 +1141,19 @@ export function createDriveCore(source, options = {}) {
    * 260 && Math.abs(p.z - car.z) < 260) movingPeople.push(p);`), so the traffic and the guided cab
    * give way to a cable car on its rails as to people crossing. The cars' points are taken once a
    * tick, before the cab moves (moving() is first called there: the guide's pace, else the tick's start).
+   * Since Dec 30 the Wharf loop's streetcars' points follow theirs, within the same reach (`for (const p
+   * of wharfCars.yieldPoints()) if (Math.abs(p.x - car.x) < 260 && Math.abs(p.z - car.z) < 260)
+   * movingPeople.push(p);`).
    */
   let yielding = NO_ONE, yieldTick = -1;
   function moving() {
     if (yieldTick !== tick) {
       yieldTick = tick;
       yielding = cable ? cable.yieldPoints().filter((p) => Math.abs(p.x - car.x) < CABLE_CARS.yieldM && Math.abs(p.z - car.z) < CABLE_CARS.yieldM) : NO_ONE;
+      if (wharfCars) {
+        const wharf = wharfCars.yieldPoints().filter((p) => Math.abs(p.x - car.x) < WHARF_CARS.yieldM && Math.abs(p.z - car.z) < WHARF_CARS.yieldM);
+        if (wharf.length) yielding = yielding.concat(wharf);
+      }
     }
     return yielding.length ? crossing().concat(yielding) : crossing();
   }
@@ -1976,8 +1990,8 @@ export function createDriveCore(source, options = {}) {
     if (harbor) out.push(...harbor.nearby(car));
     return out;
   }
-  /** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the street furniture kit, the city's places, the roadside, the south waterfront, the market's tables, the public art, the parked cars, the traffic, the streetcars, the cable cars, the kerb cars). */
-  const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];
+  /** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the street furniture kit, the city's places, the roadside, the south waterfront, the market's tables, the public art, the parked cars, the traffic, the streetcars, the Wharf loop's streetcars and poles, the cable cars, the kerb cars). */
+  const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(wharfCars ? wharfCars.nearby(point) : []), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];
   // (what a rival meets on the street: the fixtures and props still standing, each solid; only the player's car knocks one over)
   const STANDING = Object.freeze({ speed: 0, lateral: 0 });
   function streetNear(point) {
@@ -2351,7 +2365,9 @@ export function createDriveCore(source, options = {}) {
     rail = rails ? railsAtStart(rails) : null;
     railBodies = {};
     railHeld = null;
-    // (and the cable cars stand round the line as the game loaded them: main.js restart, cablecars.reset)
+    // (the Wharf loop's streetcars where the loop starts them, then the cable cars round the line as the game
+    // loaded them: main.js restart, `wharfCars.reset(); cablecars.reset();`)
+    wharfCars?.reset();
     cable?.reset();
     // (and the people stand where they stood when the game loaded: the crowd's state made anew)
     // (main.js createPromenade's `standing`: the parked cars and street-life's kerb cars near a point, circles that carry
@@ -2512,7 +2528,8 @@ export function createDriveCore(source, options = {}) {
     raceFx = harness || options.raceFx === false ? null : createSliceRaceFx({ ground, surface: (x, z) => surface.kind(x, z) });
     // (race/index.js: the opening race keeps kerb-parked cars off its street, main.js kerbCars: both kinds)
     // (race/index.js at the grid: the streetcars that would enter the course wait short of it, rail-hold.mjs)
-    railHeld = rails || cable ? railHoldFor(race.course) : null;
+    // (and since Dec 30 the Wharf loop's, main.js `rails: (held) => { streetcars.setHold?.(held); wharfCars.setHold(held); cablecars.setHold?.(held); }`)
+    railHeld = rails || cable || wharfCars ? railHoldFor(race.course) : null;
     // (race/index.js at the grid: `body?.kerbCars?.(raceKeepOut(course, gridSlots(gridCourse, field.length + 1), field.length >= CHASE.cars))`,
     // the opening race's whole street, and another course's for a big field, else the grid's and the course's `clear` stretches)
     clearKerbs(raceKeepOut(race.course, race.slots, race.entries.length >= CHASE.cars), Boolean(race.course.opening));
@@ -2976,6 +2993,8 @@ export function createDriveCore(source, options = {}) {
     if (traffic) obstacles.push(...traffic.nearby(car));
     // (main.js nearbyObjects: the streetcars after the traffic; the bodies the cab meets kept for their update)
     obstacles.push(...railsNear(car, true));
+    // (then the Wharf loop's overhead poles and its cars' circles, each car a body the rails hold: `...wharfCars.nearby(point)`)
+    if (wharfCars) obstacles.push(...wharfCars.nearby(car));
     // (then the cable cars: their fixed circles, the cars rail-bound)
     if (cable) obstacles.push(...cable.nearby(car));
     if ((kerbCars.length || life) && !harness) obstacles.push(...kerbNearby(car));
@@ -3040,7 +3059,8 @@ export function createDriveCore(source, options = {}) {
     if (crossings) crossings.step(car, traffic.vehicles, tick + 1, streetClosed);
     // (main.js step: then the streetcars, `streetcars.update(contacts, car, railVehicles, driven)`)
     stepRails(contacts);
-    // (main.js step: then the cable cars, `cablecars.update({ dt: DT, vehicles: cableVehicles, people: guests, aspect, driven })`)
+    // (main.js step: then the cable cars, `cablecars.update({ dt: DT, vehicles: cableVehicles, people: guests, aspect, driven })`,
+    // and the Wharf loop's streetcars, `wharfCars.update({ dt: DT, vehicles: cableVehicles, people: ... })`)
     stepCable();
     // (traffic-view.js update: each drawn car's lamps, after the cars moved)
     stepLamps();
@@ -3573,10 +3593,12 @@ export function createDriveCore(source, options = {}) {
    * `guests` before it is made again this tick: at first the kite fliers, main.js `guests =
    * trailLife.fliers`); the signals at the tick the game has counted; a race's hold, as the
    * streetcars'. Then index.js view, the game's once a drawn frame, here once a tick from the cab.
+   * Then the Wharf loop's streetcars, with the same vehicles and people (main.js `wharfCars.update({
+   * dt: DT, vehicles: cableVehicles, people: ... guests })`) and the same hold.
    */
   let cableGuests = null;
   function stepCable() {
-    if (!cable) return;
+    if (!cable && !wharfCars) return;
     const vehicles = [];
     const addVehicle = (st, hl = 2.3, hw = 0.95) => {
       const sx = Math.sin(st.heading), cz = -Math.cos(st.heading);
@@ -3584,9 +3606,32 @@ export function createDriveCore(source, options = {}) {
     };
     for (const v of traffic?.vehicles ?? []) if (v.state && !v.taken && v.active !== false) addVehicle(v.state, v.model?.dimensions?.halfLength, v.model?.dimensions?.halfWidth);
     addVehicle(car, CAR.halfLength, CAR.halfWidth);
-    cable.setHold(race ? railHeld : null);
-    cable.update({ dt: DT, vehicles, people: cableGuests ?? (trailLife ? trailLife.fliers : NO_ONE), tick: tick + 1 });
-    cable.view(car, DT);
+    const people = cableGuests ?? (trailLife ? trailLife.fliers : NO_ONE);
+    if (cable) {
+      cable.setHold(race ? railHeld : null);
+      cable.update({ dt: DT, vehicles, people, tick: tick + 1 });
+      cable.view(car, DT);
+    }
+    if (wharfCars) {
+      wharfCars.setHold(race ? railHeld : null);
+      wharfCars.update({ dt: DT, vehicles, people });
+    }
+  }
+  /**
+   * WHARF_CAR_FIELDS for each of the Wharf loop's two streetcars after the last tick
+   * (core/wharf-streetcars.mjs packed), or none without them.
+   */
+  function wharfStreetcarsPacked() {
+    return wharfCars ? wharfCars.packed().map((v) => finite(v)) : [];
+  }
+  /**
+   * The Wharf loop's streetcars as the app sets them up, or null without them: the cars' ids, the
+   * loop's box and the reaches the cars are built and drawn within (index.js view), the doors'
+   * swing, the fields of wharfStreetcarsPacked, the sign they show (streetcar.fcm's `sign-wharf`)
+   * and the stops (core/wharf-streetcars.mjs info).
+   */
+  function wharfStreetcarInfo() {
+    return wharfCars ? wharfCars.info() : null;
   }
   /**
    * CABLE_CAR_FIELDS for each of the six cable cars after the last tick (core/cable-cars.mjs
@@ -3788,6 +3833,8 @@ export function createDriveCore(source, options = {}) {
       people: crowd?.people.length ?? 0,
       // (the F line's streetcars in the median: streetcarInfo describes them)
       streetcars: rail?.cars.length ?? 0,
+      // (and the Wharf loop's: wharfStreetcarInfo describes them)
+      wharfStreetcars: wharfCars?.state.cars.length ?? 0,
       // (the street furniture kit's things near the drive, and how many of them the cab can knock about)
       kit: kit?.items.length ?? 0, kitKnockable: kit?.knockable.size ?? 0,
       // (the Marina harbour's grade: its walkways' sites and its railing's circles)
@@ -3938,13 +3985,15 @@ export function createDriveCore(source, options = {}) {
      * (tour-traffic.mjs info). Null without traffic.
      */
     waiting: () => (guide ? { kind: guide.waitingFor, greenIn: guide.signalWait, passing: guide.passing.info() } : null),
-    trafficInfo, trafficPacked, streetcarInfo, streetcarsPacked, streetcarRidersPacked, cableCarInfo, cableCarsPacked, cableCarCrew, cableCarSounds,
+    trafficInfo, trafficPacked, streetcarInfo, streetcarsPacked, streetcarRidersPacked, wharfStreetcarInfo, wharfStreetcarsPacked, cableCarInfo, cableCarsPacked, cableCarCrew, cableCarSounds,
     /** The streetcars' service state (service.mjs) and their track (alignment.mjs), for tests; null without the line. */
     /** The game's knockables as the drive runs them (knockables/knocks.mjs: pose(key), knocked(key), info()), for the tests. */
     get knocks() { return knocks; },
     get streetcars() { return rail; },
     /** The cable cars' service (core/cable-cars.mjs: state, nearby, yieldPoints, events), for tests; null without the line. */
     get cableCars() { return cable; },
+    /** The Wharf loop's streetcars (core/wharf-streetcars.mjs: state, nearby, yieldPoints), for tests; null without them. */
+    get wharfStreetcars() { return wharfCars; },
     rails,
     /** The F line's riders on foot and aboard after the last tick (riders index.mjs people()), for tests; empty without the crowd. */
     get transitPeople() { return transitPeople; },

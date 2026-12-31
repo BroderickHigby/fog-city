@@ -121,6 +121,7 @@ import { seatedRiders, seatedDriverEyes, seatedDriver, cabinRiders, RIDER_FILES,
 import { buildCarParts, DOORS as STREETCAR_DOORS, HW as STREETCAR_HW } from '../../waterfront/streetcar/model.js';
 import { buildCabin } from '../../waterfront/streetcar/cabin/furnish.js';
 import { readStreetcarSigns } from './capture-streetcar-signs.mjs';
+import { createWharfStreetcars } from '../../waterfront/wharf-streetcar/index.js';
 import { createCablecars } from '../../waterfront/cable-car/index.js';
 import { CLOTHES as CABLE_CLOTHES, SKIN as CABLE_SKIN, UNIFORM as CABLE_UNIFORM } from '../../waterfront/cable-car/model.js';
 import * as turnaroundSite from '../../waterfront/hyde-pier/turnaround-site.mjs';
@@ -3531,6 +3532,32 @@ export const STREETCAR_FINISH = Object.freeze({
 const STREETCAR_PALETTE = 16;
 
 /**
+ * The Fisherman's Wharf loop's cars (waterfront/wharf-streetcar/index.js, since Dec 30): the same
+ * model.js car and sign quad as the Embarcadero's, drawn with no cabin and in materials of their own,
+ * taken here off the meshes its build() makes (index.js built as main.js builds it and viewed from
+ * the loop): its paint, metal and lamps must be the Embarcadero's finishes, and its glass, with no
+ * seats behind it, is darker (`opacity`), which the app sets on the body's glass part (`glassPart`).
+ * Its sign is model.js's canvas for 'Fisherman’s Wharf' (capture-streetcar-signs.mjs `wharf`).
+ */
+export function wharfStreetcarLook() {
+  const scene = new ThreeScene();
+  const wharf = createWharfStreetcars(scene, { ground: () => 0, quality: 'high' });
+  wharf.view({ position: { x: (WHARF_VIEW_AT[0]), z: WHARF_VIEW_AT[1] } });
+  const group = scene.getObjectByName('Wharf F-line streetcars');
+  const cars = group?.children.filter((m) => m.isInstancedMesh) ?? [];
+  // (index.js build: body, glass, metal, lights, doors, then the signs)
+  if (cars.length !== 6) throw new Error(`wharf-streetcar/index.js no longer builds its cars as it did (${cars.length} instanced meshes)`);
+  const [body, glass, metal, lights, doors] = cars, F = STREETCAR_FINISH;
+  const same = (m, f) => Math.abs(m.roughness - f.roughness) < 1e-9 && Math.abs(m.metalness - f.metalness) < 1e-9;
+  if (!same(body.material, F.paint) || doors.material !== body.material || !same(metal.material, F.metal) || !lights.material.isMeshBasicMaterial) throw new Error('the Wharf loop\'s cars are no longer finished as the Embarcadero\'s: export their own');
+  const g = glass.material;
+  if (!same(g, F.glass) || g.color.getHexString() !== new Color(F.glass.color).getHexString() || g.depthWrite !== false || !g.transparent) throw new Error('the Wharf loop\'s glass changed: export it');
+  return { source: 'waterfront/wharf-streetcar/index.js', cabin: false, glassPart: 1, glassOpacity: round(g.opacity, 4), sign: 'wharf' };
+}
+/** Where wharfStreetcarLook views the loop from (on Jefferson St), so that index.js builds its meshes. */
+const WHARF_VIEW_AT = [-1800, -1420];
+
+/**
  * The F line's streetcar as the game builds it (waterfront/streetcar/model.js buildCarParts, run
  * here as it stands: a procedural PCC car, every face coloured by its vertices) with its cabin's
  * furnishings (cabin/furnish.js buildCabin) and its destination signs (the game's canvases, as
@@ -3599,6 +3626,8 @@ function exportStreetcar() {
       sign: { y: parts.signY, z: round(parts.signZ, 5), size: parts.signSize, nodes: Object.fromEntries(signs.record.legs.map((l) => [l.id, `sign-${l.id}`])) },
       colours: colours.size,
       triangles: Object.fromEntries(nodes.map((n) => [n.name, triangles(n)])),
+      // (the Wharf loop's two cars: this model without its cabin, their glass darker, the `wharf` sign)
+      wharf: wharfStreetcarLook(),
     },
   };
 }

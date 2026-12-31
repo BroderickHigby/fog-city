@@ -1010,6 +1010,17 @@ public struct SceneManifest: Decodable {
         public var sign: Sign
         public var colours: Int
         public var triangles: [String: Int]
+        /// The Fisherman's Wharf loop's cars (since Dec 30), as wharf-streetcar/index.js builds them:
+        /// this model without its cabin, the body's glass part (`glassPart`) at the loop's own
+        /// opacity, and the sign `sign` (a key of `sign.nodes`). Nil in a scene made before them.
+        public struct Wharf: Decodable {
+            public var source: String
+            public var cabin: Bool
+            public var glassPart: Int
+            public var glassOpacity: Double
+            public var sign: String
+        }
+        public var wharf: Wharf?
     }
     public var streetcars: Streetcars?
     /// The Powell–Hyde cable cars (export-scene.mjs exportCableCars): the web game's own line as

@@ -539,6 +539,18 @@ public final class DriveCore {
         StreetcarPose.cars(packed: numbers("streetcarPoses"))
     }
 
+    /// The F line's two streetcars on the Fisherman's Wharf loop (since Dec 30): which cars, the
+    /// loop's box and the reaches the game builds and draws them within, how their doors swing, the
+    /// sign they show and the stops; nil on a drive without them.
+    public func wharfStreetcars() -> WharfStreetcarInfo? {
+        decoded(WharfStreetcarInfo.self, "wharfStreetcars")
+    }
+
+    /// The Wharf loop's streetcars as the last tick left them, in the order of wharfStreetcars().cars; none without them.
+    public func wharfStreetcarPoses() -> [WharfStreetcarPose] {
+        WharfStreetcarPose.cars(packed: numbers("wharfStreetcarPoses"))
+    }
+
     /// The F line's riders inside the cars and in their doorways as the last tick left them; none
     /// with empty pavements or without the line.
     public func streetcarRiders() -> [StreetcarRider] {

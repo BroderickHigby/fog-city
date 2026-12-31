@@ -410,6 +410,7 @@ public final class DriveRunner: @unchecked Sendable {
                 shown.airTaxis = AirTaxiPoses.between(a.step.airTaxis, b.step.airTaxis, t)
                 shown.streetcars = StreetcarPose.between(a.step.streetcars, b.step.streetcars, t)
                 shown.cableCars = CableCarPose.between(a.step.cableCars, b.step.cableCars, t)
+                shown.wharfCars = WharfStreetcarPose.between(a.step.wharfCars, b.step.wharfCars, t)
                 shown.map = StreetMapView.between(a.step.map, b.step.map, t)
                 shown.ghost = GhostPose.between(a.step.ghost, b.step.ghost, t)
             }
@@ -422,7 +423,7 @@ public final class DriveRunner: @unchecked Sendable {
                                   fareMark: shown.fareMark, rivalLamps: shown.rivalLamps, streetcars: shown.streetcars, streetcarRiders: shown.streetcarRiders, ghost: shown.ghost,
                                   fans: shown.fans, fansRead: shown.fansRead, near: shown.near, boarding: shown.boarding, marks: marks, soil: soil, raceFx: raceFx,
                                   parkLife: shown.parkLife, parkPoses: shown.parkPoses, parkRead: shown.parkRead, parkProps: shown.parkProps, kites: shown.kites, trailBikes: shown.trailBikes, trailKites: shown.trailKites,
-                                cableCars: shown.cableCars, cableCrew: shown.cableCrew, map: shown.map, mapSheet: mapSheet, carVoice: newest.step.carVoice, nosVoice: newest.step.nosVoice)
+                                cableCars: shown.cableCars, cableCrew: shown.cableCrew, map: shown.map, mapSheet: mapSheet, carVoice: newest.step.carVoice, nosVoice: newest.step.nosVoice, wharfCars: shown.wharfCars)
         return presenter.present(step, dt: dt, inputs: inputs, recenter: recenter)
     }
 

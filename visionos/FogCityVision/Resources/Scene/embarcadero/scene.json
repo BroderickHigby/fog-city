@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "ad8277c8190c70f4"
  },
- "sceneVersion": "7c2f05447f8bc6ca",
+ "sceneVersion": "d33569858b00e252",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -46367,7 +46367,8 @@
    ],
    "nodes": {
     "nb": "sign-nb",
-    "sb": "sign-sb"
+    "sb": "sign-sb",
+    "wharf": "sign-wharf"
    }
   },
   "colours": 27,
@@ -46376,7 +46377,15 @@
    "cabin": 4864,
    "door": 72,
    "sign-nb": 2,
-   "sign-sb": 2
+   "sign-sb": 2,
+   "sign-wharf": 2
+  },
+  "wharf": {
+   "source": "waterfront/wharf-streetcar/index.js",
+   "cabin": false,
+   "glassPart": 1,
+   "glassOpacity": 0.55,
+   "sign": "wharf"
   }
  },
  "cableCars": {
@@ -52133,7 +52142,7 @@
   "race-fx.fcm": "bda6902fecb81f3b4ee36e158d831aa724f234bda346a40f8de9b610f59f8682",
   "race-smoke-shapes.alpha": "ab998290200d5814548416c160f7bb353a148a01ed7b1a0268dab1d3ed200628",
   "race-skid-mark.alpha": "5cda382f24213d7051ed5d9a0a53ccbcdd7ea597b4bc616c8bd5eb1b9132a7b6",
-  "streetcar.fcm": "416570071117f020a1548fbab1e83c339706e9cd9d8658f039fc79f7a73fdbcb",
+  "streetcar.fcm": "ecd1cbea9989d586ab1dcf4f18ca87abf781206880f5caabd7706bf267c20c57",
   "cable-car.fcm": "6ced05ead4b5a92b17ccbe6115beb5d870135a81d32f82493690e69316484385",
   "rider-Female_Adult_01.fcm": "e2901182c6d545992d990c89f54965c32fb0426cd032349a8f9efcad8f443063",
   "rider-Female_Adult_01.skin": "182c2483e93b82f271c8d9f7c7363b5e7843ad7261fd23499664a98c85b192a6",

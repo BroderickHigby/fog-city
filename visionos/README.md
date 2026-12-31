@@ -1694,6 +1694,29 @@ Only rendering, head tracking, comfort and native input live in Swift.
   race the parity tests run, which has none (`race/field-race.mjs`). Bay FM honours the game's
   Voices switch. The coastal lawns' thatch follows the game's 2.5 m patch parts. Every picture and
   record the changed game feeds was captured again.
+- **The Fisherman's Wharf loop's streetcars** (CORE_VERSION 72). Since Dec 30 the web game runs two
+  historic F-line cars round the Wharf (`waterfront/wharf-streetcar/`): west on Jefferson St, south
+  on Jones St to lay over at Jones & Beach, east on Beach St and one block of Powell St back, in
+  the right-hand lane, stopping at the three real stops (Jefferson & Taylor, Jones & Beach, Beach &
+  Mason) with their doors open. The core runs the game's own service on the game's own loop
+  (`core/wharf-streetcars.mjs`: `route.mjs`, `service.mjs`, the poles `make-overhead.mjs` baked),
+  with the few lines of `index.js` glue mirrored and pinned by the drift guard: each car is a 20 t
+  body of ten circles the cab strikes and the rails hold, the 40 overhead poles beside the rails
+  are posts, the traffic and the guided cab give way to the cars' points within 260 m (after the
+  cable cars'), a car stops 3 m short of the cab, a person or a car on its rails, and a race holds
+  them short of its course (the Wharf sprint, which runs on Jefferson and Beach, sends a car already
+  on its street off it until the race is over). The app draws them with the Embarcadero's PCC car
+  (`streetcar.fcm`) as `index.js` draws them: no cabin, the glass at the loop's own darker opacity
+  (taken off the materials `index.js` builds), eight door leaves swung open on the kerb side at a
+  stop, and the "F Fisherman’s Wharf" sign at both ends, model.js's own canvas captured with the
+  others (`capture-streetcar-signs.mjs`). Nothing is drawn until the eye first comes within 700 m
+  of the loop and then only within 850 m, as `index.js` view() does. The rails and the overhead
+  line were already in the scenery. `tests/wharf-streetcars.spec-node.mjs` runs `index.js` itself
+  beside the core on the whole city's ground (the slice's ground under every metre of the rails is
+  the game's), tick for tick through a drive among the traffic, the Wharf sprint's hold, the cab
+  meeting a car and a pole, the traffic's yield points and the bundle; the kit's
+  `WharfStreetcarTests` hold the Swift side to Node's numbers. Not carried: the crowd parting round
+  them (`main.js` `carsToPart`, which the headset does not run for any car).
 - **The work zone's cones.** The web game stands three loose traffic cones by the kerb 37 to
   45 m past the start, "loose objects with actual mass" (`waterfront/roadside.js`). Since Dec 24
   they are the game's knockables, rigid bodies thrown by the car through
@@ -5159,8 +5182,7 @@ the player's default car (the taxi is kept, as the drive is a cab's), the after-
 rematch (`race-end/`: the getaway, the next race, this race again or a thing nearby; without that
 list the game's own path is the headset's, the finish note and the run over), being thrown from the
 car in a hard crash (`bail/`, on foot: the headset keeps the rider seated, with no forced head
-motion), the F-line streetcars on the Fisherman's Wharf loop (`wharf-streetcar/`: Jefferson,
-Jones, Beach and Powell; the scenery has their rails and overhead, not the cars), the cab's paint, glass, brightwork, rims and trim reflecting the street around it
+motion), the cab's paint, glass, brightwork, rims and trim reflecting the street around it
 (`street-capture.js`, a live cube the game renders since Dec 30, `street-shine.js` `liveMirror`:
 RealityKit lights them from the sky's image only), the body's soft shade where less sky reaches it
 (`car-finish/body-shade.js`: a shade per vertex worked out in the page, read by a shader patch

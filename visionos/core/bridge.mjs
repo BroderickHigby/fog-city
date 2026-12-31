@@ -389,6 +389,18 @@ export function createBridge(sliceText, options = {}) {
      */
     cableCars: () => JSON.stringify(core.cableCarInfo()),
     /**
+     * The F line's two streetcars on the Fisherman's Wharf loop (since Dec 30) as JSON ({ source,
+     * cars, box, wakeM, hideM, doors: { swing, inset }, fields, sign, length, stops, poles };
+     * drive-core.mjs wharfStreetcarInfo), or "null" when the drive has none.
+     */
+    wharfStreetcars: () => JSON.stringify(core.wharfStreetcarInfo()),
+    /**
+     * The Wharf loop's streetcars after the last tick (drive-core.mjs wharfStreetcarsPacked):
+     * WHARF_CAR_FIELDS for each car, in the order of wharfStreetcars().cars (its body on its trucks,
+     * heading, pitch, its doors' opening, 1 while a race holds it off the street, its speed).
+     */
+    wharfStreetcarPoses: () => core.wharfStreetcarsPacked(),
+    /**
      * The cable cars after the last tick (drive-core.mjs cableCarsPacked): CABLE_CAR_FIELDS for each
      * car, in the order of cableCars().cars (its body on the slot, heading, pitch, its board (1:
      * Powell & Market), 1 while the crew push it round, the table it stands on or -1, its speed).

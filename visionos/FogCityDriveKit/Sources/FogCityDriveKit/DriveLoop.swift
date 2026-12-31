@@ -289,6 +289,8 @@ public final class DriveLoop {
         /// The NOS's own sound for this frame (DriveCore.nosVoice: the game's nos-sound.mjs, after the
         /// car's); nil from a core without it and before the first frame.
         public var nosVoice: NosVoice? = nil
+        /// The Fisherman's Wharf loop's streetcars (none on a drive without them).
+        public var wharfCars: [WharfStreetcarPose] = []
     }
 
     /// How `advance` is paced: by a display's frames (the fixed-step clock runs none, one or more
@@ -398,6 +400,9 @@ public final class DriveLoop {
         public var carVoice: CarVoice? = nil
         /// The NOS's own sound for this frame (Step.nosVoice).
         public var nosVoice: NosVoice? = nil
+        /// The Fisherman's Wharf loop's streetcars between their last two ticks, in the order of
+        /// DriveCore.wharfStreetcars().cars (none on a drive without them).
+        public var wharfCars: [WharfStreetcarPose] = []
     }
 
     /// Events the dashboard shows at once, not at its next tenth of a second.
@@ -520,6 +525,12 @@ public final class DriveLoop {
     private var cableCarsNow: [CableCarPose] = []
     private var cableCars: [CableCarPose] = []
     private var cableCrew = CableCarCrew()
+    /// The drive has the Fisherman's Wharf loop's streetcars: as the last tick and the one before it
+    /// left them, and between them as this frame draws them.
+    private let hasWharfCars: Bool
+    private var wharfCarsBefore: [WharfStreetcarPose] = []
+    private var wharfCarsNow: [WharfStreetcarPose] = []
+    private var wharfCars: [WharfStreetcarPose] = []
     /// The dashboard's street map (DriveCore.streetMap was given its record).
     private var map: StreetMapView?
     /// The drive has the opening race's fans (the core was given their record): as the last tick posed them.
@@ -635,6 +646,7 @@ public final class DriveLoop {
         core.keep(kept)
         hasStreetcars = (core.info.streetcars ?? 0) > 0
         cableTables = core.cableCars()?.tables.count
+        hasWharfCars = (core.info.wharfStreetcars ?? 0) > 0
         hasFans = core.fans > 0
         hasPlayground = core.playgroundInfo() != nil
         hasGarage = core.garageInfo() != nil
@@ -787,6 +799,10 @@ public final class DriveLoop {
             cableCars = cableCarsNow
             cableCrew = core.cableCarCrew(tables: tables)
         }
+        // (and the Wharf loop's streetcars)
+        wharfCarsNow = hasWharfCars ? core.wharfStreetcarPoses() : []
+        wharfCarsBefore = wharfCarsNow
+        wharfCars = wharfCarsNow
         // (and the fans, who cheer from the race's count)
         readFans()
         // (and the park's groups)
@@ -860,7 +876,7 @@ public final class DriveLoop {
              radio: nil, hud: makeHUD(core.frame), rivals: rivals, hold: hold, spoken: [], askedRecover: false, traffic: traffic, people: people, animals: animals, boats: boats, airTaxis: airTaxis, publicArt: publicArt,
              fareMark: core.shift != nil ? core.fareMarks() : nil, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
              fans: fans, fansRead: fansRead, near: near, boarding: boarding, parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites,
-             cableCars: cableCars, cableCrew: cableCrew, map: map)
+             cableCars: cableCars, cableCrew: cableCrew, map: map, wharfCars: wharfCars)
     }
 
     /// The half of a frame that runs the game's code. Paced by a display, `rawDt` is the frame's
@@ -1033,6 +1049,7 @@ public final class DriveLoop {
                         // (cable-car/audio.js hears the tick's bells and crossings once a frame)
                         events += core.cableCarSounds()
                     }
+                    if hasWharfCars { wharfCarsBefore = wharfCarsNow; wharfCarsNow = core.wharfStreetcarPoses() }
                     boatsBefore = boatsNow; boatsNow = core.boatPoses()
                     airTaxisBefore = airTaxisNow; airTaxisNow = core.airTaxiPoses()
                     readMarks(frame, into: &marks)
@@ -1057,6 +1074,7 @@ public final class DriveLoop {
                 boarding = BoardingPose.between(boardingBefore, boardingNow, alpha)
                 if hasStreetcars { streetcars = StreetcarPose.between(streetcarsBefore, streetcarsNow, alpha) }
                 if cableTables != nil { cableCars = CableCarPose.between(cableCarsBefore, cableCarsNow, alpha) }
+                if hasWharfCars { wharfCars = WharfStreetcarPose.between(wharfCarsBefore, wharfCarsNow, alpha) }
                 boats = BoatPoses.between(boatsBefore, boatsNow, alpha)
                 airTaxis = AirTaxiPoses.between(airTaxisBefore, airTaxisNow, alpha)
                 // (the art's models as the last tick chose them)
@@ -1231,7 +1249,7 @@ public final class DriveLoop {
                     fareMark: fareMark, rivalLamps: rivalLamps, streetcars: streetcars, streetcarRiders: streetcarRiders, ghost: ghost,
                     fans: fans, fansRead: fansRead, near: near, boarding: boarding, marks: marks, soil: soil, raceFx: raceFx,
                     parkLife: parkLife, parkPoses: parkPoses, parkRead: parkRead, parkProps: parkProps, kites: kites, trailBikes: trailBikes, trailKites: trailKites,
-             cableCars: cableCars, cableCrew: cableCrew, map: map, mapSheet: mapSheet, carVoice: carVoice, nosVoice: nosVoice)
+             cableCars: cableCars, cableCrew: cableCrew, map: map, mapSheet: mapSheet, carVoice: carVoice, nosVoice: nosVoice, wharfCars: wharfCars)
     }
 
     /// The marks the game's view changed, when the frame says they did (tyre-marks.mjs: its version).

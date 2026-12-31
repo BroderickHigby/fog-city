@@ -3979,13 +3979,13 @@ var FogCityDriveCore = (function(exports) {
 		}
 	}
 	/** The things that one step of numberGridSteps looks at: some two milliseconds, because the start menu answers between two steps. */
-	var STEP$4 = 16384;
+	var STEP$5 = 16384;
 	/** The same table made in steps of a few milliseconds: for a list over the whole city that is read again while one drives. */
 	function* numberGridSteps(count, cell, box) {
 		const at = /* @__PURE__ */ new Float64Array(4), squares = new Int32Array(count * 4);
 		let i0 = Infinity, j0 = Infinity, i1 = -Infinity, j1 = -Infinity;
 		for (let n = 0, s = 0; n < count; n++, s += 4) {
-			if (n % STEP$4 === 16383) yield;
+			if (n % STEP$5 === 16383) yield;
 			at.fill(NaN);
 			box(n, at);
 			const a = Math.floor(at[0] / cell), b = Math.floor(at[1] / cell), c = Math.floor(at[2] / cell), d = Math.floor(at[3] / cell);
@@ -8371,7 +8371,7 @@ var FogCityDriveCore = (function(exports) {
 	});
 	var MARINA_WALK_WIDTH = 6.25;
 	var sidewalkWidth = (street, nz) => street === "Marina Blvd" && nz < -.45 ? MARINA_WALK_WIDTH : CURB_WIDTH;
-	var STEP$3 = CURB_STEP;
+	var STEP$4 = CURB_STEP;
 	var WIDTH$1 = CURB_WIDTH;
 	var CELL$5 = 16;
 	var curbCellKey = (x, z) => Math.floor(x / CELL$5) + "," + Math.floor(z / CELL$5);
@@ -8410,7 +8410,7 @@ var FogCityDriveCore = (function(exports) {
 	/** A strip between two kerb samples, or null when it is degenerate (too short, or folded at a bend). */
 	function curbSegment(a, b) {
 		const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
-		if (len < .1 || len > STEP$3 * 2) return null;
+		if (len < .1 || len > STEP$4 * 2) return null;
 		return {
 			a,
 			b,
@@ -8633,8 +8633,8 @@ var FogCityDriveCore = (function(exports) {
 		for (const street of route.streets) {
 			const edge = edgeById.get(street.id), pts = edge.points;
 			const path = makePath$1(pts.map((p) => p[0]), pts.map((p) => p[1])), half = edge.widthM / 2;
-			for (const side of [-1, 1]) for (let s = 8; s < path.len - 8; s += STEP$3) {
-				const a = curbSample(path, s, side, half, h, street.name), b = curbSample(path, Math.min(s + STEP$3, path.len - 8), side, half, h, street.name);
+			for (const side of [-1, 1]) for (let s = 8; s < path.len - 8; s += STEP$4) {
+				const a = curbSample(path, s, side, half, h, street.name), b = curbSample(path, Math.min(s + STEP$4, path.len - 8), side, half, h, street.name);
 				const item = curbSegment(a, b);
 				if (!item) continue;
 				const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
@@ -11328,7 +11328,7 @@ var FogCityDriveCore = (function(exports) {
 		const l = Math.hypot(...q);
 		return q.map((v) => v / l);
 	};
-	var about = (axis, a) => {
+	var about$1 = (axis, a) => {
 		const s = Math.sin(a / 2);
 		return [
 			axis[0] * s,
@@ -11345,15 +11345,15 @@ var FogCityDriveCore = (function(exports) {
 	];
 	/** The body's attitude from the car's: heading, the road's pitch and roll, and the springs' (as vehicle-ground.mjs draws them). */
 	function attitude(heading, pitch, roll) {
-		return mul$1(mul$1(about([
+		return mul$1(mul$1(about$1([
 			0,
 			1,
 			0
-		], -heading), about([
+		], -heading), about$1([
 			1,
 			0,
 			0
-		], pitch)), about([
+		], pitch)), about$1([
 			0,
 			0,
 			1
@@ -11526,7 +11526,7 @@ var FogCityDriveCore = (function(exports) {
 			pz += v[2] * h;
 			y += v[1] * h;
 			const a = Math.hypot(...w) * h;
-			if (a > 1e-9) q = unit$8(mul$1(about(w.map((c) => c * h / a), a), q));
+			if (a > 1e-9) q = unit$8(mul$1(about$1(w.map((c) => c * h / a), a), q));
 		}
 		y = Math.max(y, clear(q, px, pz, ground, points) - .02);
 		const spin = Math.hypot(...w), up = dot$3(upOf(q), N), planar = Math.hypot(v[0], v[2]);
@@ -21960,7 +21960,7 @@ var FogCityDriveCore = (function(exports) {
 	var PAINT_TOP = BIKE_LANE.liftGreen;
 	/** Lateral band a walker's centre keeps on the strip: body radius plus a margin from each edge. */
 	var STRIP_BAND = [.38, 1.97];
-	var STEP$1 = .5;
+	var STEP$2 = .5;
 	var SMOOTH$1 = 4;
 	var AREAS = Object.freeze([
 		{
@@ -22089,10 +22089,10 @@ var FogCityDriveCore = (function(exports) {
 	function makeFrame(route, s0, s1, side) {
 		s0 = Math.max(0, s0);
 		s1 = Math.min(route.length, s1);
-		const n = Math.max(2, Math.floor((s1 - s0) / STEP$1) + 1);
+		const n = Math.max(2, Math.floor((s1 - s0) / STEP$2) + 1);
 		const cx = new Float64Array(n), cz = new Float64Array(n), nx = new Float64Array(n), nz = new Float64Array(n), hw = new Float64Array(n);
 		for (let i = 0; i < n; i++) {
-			const s = s0 + i * STEP$1, p = pathPoint(route.path, s), a = pathPoint(route.path, Math.max(0, s - SMOOTH$1)), b = pathPoint(route.path, Math.min(route.length, s + SMOOTH$1));
+			const s = s0 + i * STEP$2, p = pathPoint(route.path, s), a = pathPoint(route.path, Math.max(0, s - SMOOTH$1)), b = pathPoint(route.path, Math.min(route.length, s + SMOOTH$1));
 			let dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz);
 			if (l < 1e-6) {
 				dx = p.tx;
@@ -22107,7 +22107,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return {
 			s0,
-			s1: s0 + (n - 1) * STEP$1,
+			s1: s0 + (n - 1) * STEP$2,
 			side,
 			n,
 			cx,
@@ -22119,7 +22119,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** World point of (s, u) on a frame, with the unit along-direction (+s) and outward normal. */
 	function framePoint$1(f, s, u, out = {}) {
-		const t = Math.min(f.n - 1 - 1e-9, Math.max(0, (s - f.s0) / STEP$1)), i = Math.floor(t), k = t - i, j = i + 1;
+		const t = Math.min(f.n - 1 - 1e-9, Math.max(0, (s - f.s0) / STEP$2)), i = Math.floor(t), k = t - i, j = i + 1;
 		const nx = f.nx[i] + (f.nx[j] - f.nx[i]) * k, nz = f.nz[i] + (f.nz[j] - f.nz[i]) * k, l = Math.hypot(nx, nz) || 1, off = f.hw[i] + (f.hw[j] - f.hw[i]) * k + u;
 		out.x = f.cx[i] + (f.cx[j] - f.cx[i]) * k + nx / l * off;
 		out.z = f.cz[i] + (f.cz[j] - f.cz[i]) * k + nz / l * off;
@@ -22133,7 +22133,7 @@ var FogCityDriveCore = (function(exports) {
 	function samplePoints(f) {
 		const out = new Float64Array(f.n * 4), p = {};
 		for (let i = 0; i < f.n; i++) {
-			framePoint$1(f, f.s0 + i * STEP$1, 0, p);
+			framePoint$1(f, f.s0 + i * STEP$2, 0, p);
 			out[i * 4] = p.x;
 			out[i * 4 + 1] = p.z;
 			out[i * 4 + 2] = p.nx;
@@ -22145,18 +22145,18 @@ var FogCityDriveCore = (function(exports) {
 	function frameProject(f, x, z, hint, window = 6) {
 		let lo = 0, hi = f.n - 1;
 		if (Number.isFinite(hint)) {
-			lo = Math.max(0, Math.floor((hint - window - f.s0) / STEP$1));
-			hi = Math.min(f.n - 1, Math.ceil((hint + window - f.s0) / STEP$1));
+			lo = Math.max(0, Math.floor((hint - window - f.s0) / STEP$2));
+			hi = Math.min(f.n - 1, Math.ceil((hint + window - f.s0) / STEP$2));
 		}
 		let best = Infinity, bs = f.s0;
 		const p = {}, at = f.samples ??= samplePoints(f);
 		for (let i = lo; i <= hi; i++) {
-			const s = f.s0 + i * STEP$1, k = i * 4;
+			const s = f.s0 + i * STEP$2, k = i * 4;
 			const dx = x - at[k], dz = z - at[k + 1], nx = at[k + 2], nz = at[k + 3], along = dx * (f.side > 0 ? nz : -nz) + dz * (f.side > 0 ? -nx : nx), u = dx * nx + dz * nz;
 			const score = along * along + .05 * u * u;
 			if (score < best) {
 				best = score;
-				bs = s + Math.max(-.5, Math.min(STEP$1, along));
+				bs = s + Math.max(-.5, Math.min(STEP$2, along));
 			}
 		}
 		bs = Math.max(f.s0, Math.min(f.s1, bs));
@@ -27330,7 +27330,7 @@ var FogCityDriveCore = (function(exports) {
 			arm: 6.25
 		})
 	});
-	var SERVICE$1 = Object.freeze({
+	var SERVICE$2 = Object.freeze({
 		/** About 25 mph: an approximation for a historic car in a reserved median. */
 		lineSpeed: 11.2,
 		/** Through a crossover (trailing or facing), about 10 mph. */
@@ -71154,7 +71154,7 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/harbor-grade/cuts.mjs
 	var RINGS = LOTS.flatMap((lot) => lot.entrances.map((e) => e.ring));
-	var BOX$2 = RINGS.reduce((b, r) => {
+	var BOX$3 = RINGS.reduce((b, r) => {
 		for (const [x, z] of r) {
 			b[0] = Math.min(b[0], x);
 			b[1] = Math.min(b[1], z);
@@ -71170,7 +71170,7 @@ var FogCityDriveCore = (function(exports) {
 	]);
 	/** Is (x, z) inside a harbor lot entrance, where no raised curb strip may stand? */
 	function harborCurbCut(x, z) {
-		if (x < BOX$2[0] || x > BOX$2[2] || z < BOX$2[1] || z > BOX$2[3]) return false;
+		if (x < BOX$3[0] || x > BOX$3[2] || z < BOX$3[1] || z > BOX$3[3]) return false;
 		return RINGS.some((r) => pointInPolygon(x, z, r));
 	}
 	//#endregion
@@ -72477,13 +72477,13 @@ var FogCityDriveCore = (function(exports) {
 		/** Optional wall-clock cap on prefetch per update(), ms. Physics does not depend on it. */
 		maxUpdateMs: null
 	});
-	var STEP = CURB_STEP;
+	var STEP$1 = CURB_STEP;
 	var WIDTH = CURB_WIDTH;
 	var PIECE_CELL = 32;
 	var BUILDING_CELL = 50;
 	var PATH_CACHE = 4096;
 	/** A strip can reach this far outside the chunk that holds its midpoint. */
-	var CURB_REACH_M = STEP + MARINA_WALK_WIDTH + .65;
+	var CURB_REACH_M = STEP$1 + MARINA_WALK_WIDTH + .65;
 	var BEHIND = -.25;
 	var AHEAD_WEIGHT = 64;
 	var PAVEMENT_MARGIN = .3;
@@ -72791,7 +72791,7 @@ var FogCityDriveCore = (function(exports) {
 				t0[i] = trim(start, e.id, flip ? reachB[i] : reachA[i]);
 				t1[i] = trim(end, e.id, flip ? reachA[i] : reachB[i]);
 				const span = len[i] - t0[i] - t1[i];
-				K[i] = span > .1 ? Math.ceil(span / STEP) : 0;
+				K[i] = span > .1 ? Math.ceil(span / STEP$1) : 0;
 				if (!K[i]) exceptions.consumedByTrims++;
 				index.eligible++;
 				index.withStrips += K[i] > 0;
@@ -73015,9 +73015,9 @@ var FogCityDriveCore = (function(exports) {
 				for (let k = first[e]; k < i; k++) from += pieceLength(index, e, k);
 				const to = from + pieceLength(index, e, i), span = spans.get(e);
 				if (span) {
-					span[0] = Math.min(span[0], from - STEP);
-					span[1] = Math.max(span[1], to + STEP);
-				} else spans.set(e, [from - STEP, to + STEP]);
+					span[0] = Math.min(span[0], from - STEP$1);
+					span[1] = Math.max(span[1], to + STEP$1);
+				} else spans.set(e, [from - STEP$1, to + STEP$1]);
 			}
 			const tally = {
 				candidates: 0,
@@ -73031,12 +73031,12 @@ var FogCityDriveCore = (function(exports) {
 			};
 			const segments = [];
 			for (const i of [...spans.keys()].sort((p, q) => p - q)) {
-				const e = streetAt(i), { path } = e, half = hw[i], t0 = trims0[i], [lo, hi] = spans.get(i), k0 = Math.max(0, Math.ceil((lo - t0) / STEP)), k1 = Math.min(K[i] - 1, Math.floor((hi - t0) / STEP)), last = path.len - trims1[i];
+				const e = streetAt(i), { path } = e, half = hw[i], t0 = trims0[i], [lo, hi] = spans.get(i), k0 = Math.max(0, Math.ceil((lo - t0) / STEP$1)), k1 = Math.min(K[i] - 1, Math.floor((hi - t0) / STEP$1)), last = path.len - trims1[i];
 				for (const side of [-1, 1]) for (let k = k0; k <= k1; k++) {
-					const s = t0 + k * STEP;
+					const s = t0 + k * STEP$1;
 					if (s >= last) break;
 					tally.candidates++;
-					const a = curbSample(path, s, side, half, height, e.name), b = curbSample(path, Math.min(t0 + (k + 1) * STEP, last), side, half, height, e.name);
+					const a = curbSample(path, s, side, half, height, e.name), b = curbSample(path, Math.min(t0 + (k + 1) * STEP$1, last), side, half, height, e.name);
 					const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
 					if (mx < x0 || mx >= x1 || mz < z0 || mz >= z1) continue;
 					const seg = curbSegment(a, b);
@@ -74957,7 +74957,7 @@ var FogCityDriveCore = (function(exports) {
 		return [lo, seg > 0 ? (s - path.s[lo]) / seg : 0];
 	}
 	/** Point on a path at arc length s (clamped): position, unit tangent, heading, frame (a, d). */
-	function pathAt(path, s) {
+	function pathAt$1(path, s) {
 		const [i, t] = index(path, s), j = i + 1;
 		const tx = path.tx[i] + (path.tx[j] - path.tx[i]) * t, tz = path.tz[i] + (path.tz[j] - path.tz[i]) * t, l = Math.hypot(tx, tz) || 1;
 		return {
@@ -75223,12 +75223,12 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/streetcar/physics.mjs
 	var C$3 = SPEC.car;
-	var HALF$4 = C$3.length / 2;
-	var HW$2 = C$3.width / 2;
+	var HALF$5 = C$3.length / 2;
+	var HW$3 = C$3.width / 2;
 	var TRUCK = C$3.truckCentres / 2;
 	var FOOTPRINT = Object.freeze({
-		halfLength: HALF$4,
-		halfWidth: HW$2,
+		halfLength: HALF$5,
+		halfWidth: HW$3,
 		circles: 10
 	});
 	/**
@@ -75236,7 +75236,7 @@ var FogCityDriveCore = (function(exports) {
 	* its two trucks, so on a curve its centre sits inside the rail centre line (realistic overhang).
 	*/
 	function bodyPose(path, s, railTop) {
-		const f = pathAt(path, s + TRUCK), r = pathAt(path, s - TRUCK);
+		const f = pathAt$1(path, s + TRUCK), r = pathAt$1(path, s - TRUCK);
 		const dx = f.x - r.x, dz = f.z - r.z, l = Math.hypot(dx, dz) || 1, tx = dx / l, tz = dz / l;
 		const yf = railTop(f.a, f.d), yr = railTop(r.a, r.d);
 		return {
@@ -75270,8 +75270,8 @@ var FogCityDriveCore = (function(exports) {
 			vz: pose.tz * speed,
 			box: {
 				heading: pose.heading,
-				hl: HALF$4,
-				hw: HW$2
+				hl: HALF$5,
+				hw: HW$3
 			},
 			y: pose.y,
 			kind: "streetcar",
@@ -75280,13 +75280,13 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** Circles of radius half the width along the body axis; they cover the box to within 0.18 m. */
 	function footprintCircles(pose, body) {
-		const n = FOOTPRINT.circles, span = HALF$4 - HW$2, out = [];
+		const n = FOOTPRINT.circles, span = HALF$5 - HW$3, out = [];
 		for (let i = 0; i < n; i++) {
 			const o = -span + 2 * span * i / (n - 1);
 			out.push({
 				x: pose.x + pose.tx * o,
 				z: pose.z + pose.tz * o,
-				r: HW$2,
+				r: HW$3,
 				person: false,
 				body
 			});
@@ -75348,14 +75348,14 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** The front slice of a car at s moved t metres along its path. */
 	function probe(path, s, t, slice) {
-		const front = pathAt(path, s + HALF$4 + t), back = pathAt(path, s + HALF$4 + t - slice);
+		const front = pathAt$1(path, s + HALF$5 + t), back = pathAt$1(path, s + HALF$5 + t - slice);
 		const dx = front.x - back.x, dz = front.z - back.z, l = Math.hypot(dx, dz) || 1;
 		return {
 			x: (front.x + back.x) / 2,
 			z: (front.z + back.z) / 2,
 			heading: Math.atan2(dx / l, -dz / l),
 			hl: slice / 2,
-			hw: HW$2
+			hw: HW$3
 		};
 	}
 	/** Front slices every `step` metres from 0 to `reach` (inclusive). */
@@ -75366,10 +75366,10 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/streetcar/service.mjs
-	var HALF$3 = SPEC.car.length / 2;
+	var HALF$4 = SPEC.car.length / 2;
 	var clamp$13 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 	var ticks = (seconds) => Math.round(seconds / DT);
-	function initialState(alignment) {
+	function initialState$1(alignment) {
 		const car = (id, leg) => ({
 			id,
 			leg,
@@ -75378,7 +75378,7 @@ var FogCityDriveCore = (function(exports) {
 			mode: "dwell",
 			phase: "board",
 			door: 1,
-			timer: ticks(SERVICE$1.firstDeparture),
+			timer: ticks(SERVICE$2.firstDeparture),
 			trip: 0,
 			hold: null,
 			brake: 0,
@@ -75392,7 +75392,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	/** World pose of a car (body on its trucks), with its leg. */
-	function carPose(alignment, car) {
+	function carPose$1(alignment, car) {
 		const leg = alignment.legs[car.leg];
 		return {
 			...bodyPose(leg.path, car.s, alignment.railTop),
@@ -75407,7 +75407,7 @@ var FogCityDriveCore = (function(exports) {
 	function nearbyBodies(alignment, state, cab, reach = 12) {
 		const circles = [], bodies = {};
 		for (const c of state.cars) {
-			const p = carPose(alignment, c);
+			const p = carPose$1(alignment, c);
 			if (Math.hypot(cab.x - p.x, cab.z - p.z) > FOOTPRINT.halfLength + reach) continue;
 			const b = impactBody(c.id, p, c.v);
 			bodies[c.id] = b;
@@ -75437,14 +75437,14 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	function rearA(alignment, car) {
-		return pathAt(alignment.legs[car.leg].path, car.s - HALF$3).a;
+		return pathAt$1(alignment.legs[car.leg].path, car.s - HALF$4).a;
 	}
 	/** True while another car holds the terminal this leg runs into. */
 	function blockOccupied(alignment, cars, self) {
 		const leg = self.leg, block = leg === "nb" ? alignment.blocks.north : alignment.blocks.south;
 		for (const c of cars) {
 			if (c.id === self.id) continue;
-			if (c.leg === block.entry.leg && c.s + HALF$3 >= block.entry.s) return true;
+			if (c.leg === block.entry.leg && c.s + HALF$4 >= block.entry.s) return true;
 			if (c.leg === block.clear.leg) {
 				const r = rearA(alignment, c);
 				if (leg === "nb" ? r > block.clear.a : r < block.clear.a) return true;
@@ -75455,7 +75455,7 @@ var FogCityDriveCore = (function(exports) {
 	/** Distance a car may move before it is `standoff` from something ahead, and what that is. */
 	function obstruction(alignment, car, others) {
 		const path = alignment.legs[car.leg].path, v = Math.max(0, car.v);
-		const reach = Math.min(path.length - car.s - HALF$3, v * v / (2 * SERVICE$1.brake) + 14);
+		const reach = Math.min(path.length - car.s - HALF$4, v * v / (2 * SERVICE$2.brake) + 14);
 		let gap = Infinity, now = Infinity, key = null, nowKey = null;
 		if (reach <= 0) return {
 			gap,
@@ -75463,13 +75463,13 @@ var FogCityDriveCore = (function(exports) {
 			key,
 			nowKey
 		};
-		const f0 = pathAt(path, car.s + HALF$3 - 2.5), f1 = pathAt(path, car.s + HALF$3 + reach);
+		const f0 = pathAt$1(path, car.s + HALF$4 - 2.5), f1 = pathAt$1(path, car.s + HALF$4 + reach);
 		const aLo = Math.min(f0.a, f1.a), aHi = Math.max(f0.a, f1.a);
 		let dLo = Infinity, dHi = -Infinity;
 		for (const q of [
 			f0,
 			f1,
-			pathAt(path, car.s + HALF$3 + reach / 2)
+			pathAt$1(path, car.s + HALF$4 + reach / 2)
 		]) {
 			dLo = Math.min(dLo, q.d);
 			dHi = Math.max(dHi, q.d);
@@ -75484,7 +75484,7 @@ var FogCityDriveCore = (function(exports) {
 			const speed = Math.hypot(o.vx, o.vz);
 			const local = alignment.frameLocal(o.x, o.z, (aLo + aHi) / 2), t = alignment.frameWorld(local.a, 0);
 			const va = o.vx * t.tx + o.vz * t.tz, vd = -o.vx * t.tz + o.vz * t.tx;
-			for (const tau of SERVICE$1.lookahead) {
+			for (const tau of SERVICE$2.lookahead) {
 				if (tau > 0 && speed < .05) break;
 				const a = local.a + va * tau, d = local.d + vd * tau;
 				if (a < aLo - extent || a > aHi + extent || d < dLo - extent || d > dHi + extent) continue;
@@ -75498,7 +75498,7 @@ var FogCityDriveCore = (function(exports) {
 				};
 				const g = clearAhead(path, car.s, box, reach, { probes });
 				if (!Number.isFinite(g)) continue;
-				if (tau > 0 && g > v * tau + SERVICE$1.standoff + 6) continue;
+				if (tau > 0 && g > v * tau + SERVICE$2.standoff + 6) continue;
 				if (g < gap) {
 					gap = g;
 					key = o.key;
@@ -75518,13 +75518,13 @@ var FogCityDriveCore = (function(exports) {
 	}
 	function streetcarBoxes(alignment, cars, self) {
 		return cars.filter((c) => c.id !== self.id).map((c) => {
-			const p = carPose(alignment, c);
+			const p = carPose$1(alignment, c);
 			return {
 				key: c.id,
 				x: p.x,
 				z: p.z,
 				heading: p.heading,
-				hl: HALF$3,
+				hl: HALF$4,
 				hw: SPEC.car.width / 2,
 				vx: p.tx * c.v,
 				vz: p.tz * c.v
@@ -75544,9 +75544,9 @@ var FogCityDriveCore = (function(exports) {
 		short: 4
 	});
 	/** Metres from the car's nose along `path` to the first point `held` there, within `reach`; Infinity if none. */
-	function heldAhead(path, s, reach, held) {
+	function heldAhead$1(path, s, reach, held) {
 		for (let d = 0; d <= reach; d += 4) {
-			const p = pathAt(path, Math.min(path.length, s + HALF$3 + d));
+			const p = pathAt$1(path, Math.min(path.length, s + HALF$4 + d));
 			if (held(p.x, p.z)) return d;
 		}
 		return Infinity;
@@ -75571,14 +75571,14 @@ var FogCityDriveCore = (function(exports) {
 			}
 			const leg = alignment.legs[car.leg], path = leg.path;
 			const others = [...vehicles, ...streetcarBoxes(alignment, state.cars, car)];
-			const curve = (d, vEnd = 0) => Math.sqrt(Math.max(0, vEnd * vEnd + 2 * SERVICE$1.brake * Math.max(0, d)));
-			let allow = SERVICE$1.lineSpeed, hold = null;
-			const player = driven && driven.id === car.id ? clamp$13(driven.setting, 0, SERVICE$1.lineSpeed) : null;
+			const curve = (d, vEnd = 0) => Math.sqrt(Math.max(0, vEnd * vEnd + 2 * SERVICE$2.brake * Math.max(0, d)));
+			let allow = SERVICE$2.lineSpeed, hold = null;
+			const player = driven && driven.id === car.id ? clamp$13(driven.setting, 0, SERVICE$2.lineSpeed) : null;
 			if (player !== null && car.mode === "dwell" && player > .05) {
 				if (obstruction(alignment, {
 					...car,
-					v: SERVICE$1.lineSpeed * .5
-				}, others).gap > SERVICE$1.standoff + 1) {
+					v: SERVICE$2.lineSpeed * .5
+				}, others).gap > SERVICE$2.standoff + 1) {
 					car.mode = "run";
 					car.phase = null;
 					car.door = 0;
@@ -75587,25 +75587,25 @@ var FogCityDriveCore = (function(exports) {
 			if (car.mode === "dwell") {
 				allow = 0;
 				if (car.phase === "open") {
-					car.door = Math.min(1, car.door + DT / SERVICE$1.doorTime);
+					car.door = Math.min(1, car.door + DT / SERVICE$2.doorTime);
 					if (car.door >= 1) {
 						car.phase = "board";
-						car.timer = ticks(SERVICE$1.dwell);
+						car.timer = ticks(SERVICE$2.dwell);
 					}
 				} else if (car.phase === "board") {
 					car.timer--;
 					if (car.timer <= 0) car.phase = "close";
 				} else if (car.phase === "close") {
-					car.door = Math.max(0, car.door - DT / SERVICE$1.doorTime);
+					car.door = Math.max(0, car.door - DT / SERVICE$2.doorTime);
 					if (car.door <= 0) car.phase = "ready";
 				}
 				if (car.phase === "ready") {
 					const ahead = obstruction(alignment, {
 						...car,
-						v: SERVICE$1.lineSpeed * .5
+						v: SERVICE$2.lineSpeed * .5
 					}, others);
-					if (held && heldAhead(path, car.s, RAIL_HOLD$1.dwell, held) < Infinity) hold = "race";
-					else if (ahead.gap > SERVICE$1.standoff + 1) {
+					if (held && heldAhead$1(path, car.s, RAIL_HOLD$1.dwell, held) < Infinity) hold = "race";
+					else if (ahead.gap > SERVICE$2.standoff + 1) {
 						car.mode = "run";
 						car.phase = null;
 					} else hold = "vehicle";
@@ -75617,10 +75617,10 @@ var FogCityDriveCore = (function(exports) {
 					allow = Math.min(allow, player);
 					if (player < .05) hold = "driver";
 				}
-				const front = car.s + HALF$3, rear = car.s - HALF$3, [c0, c1] = leg.crossover;
+				const front = car.s + HALF$4, rear = car.s - HALF$4, [c0, c1] = leg.crossover;
 				allow = Math.min(allow, curve(leg.s1 - car.s));
 				if (rear < c1) {
-					const limit = front >= c0 ? SERVICE$1.crossoverSpeed : curve(c0 - front, SERVICE$1.crossoverSpeed);
+					const limit = front >= c0 ? SERVICE$2.crossoverSpeed : curve(c0 - front, SERVICE$2.crossoverSpeed);
 					if (limit < allow) allow = limit;
 				}
 				const entry = (car.leg === "nb" ? alignment.blocks.north : alignment.blocks.south).entry.s;
@@ -75632,7 +75632,7 @@ var FogCityDriveCore = (function(exports) {
 					}
 				}
 				if (held) {
-					const d = heldAhead(path, car.s, car.v * car.v / (2 * SERVICE$1.brake) + RAIL_HOLD$1.look, held);
+					const d = heldAhead$1(path, car.s, car.v * car.v / (2 * SERVICE$2.brake) + RAIL_HOLD$1.look, held);
 					if (d < Infinity) {
 						const limit = curve(d - RAIL_HOLD$1.short);
 						if (limit < allow) {
@@ -75645,27 +75645,27 @@ var FogCityDriveCore = (function(exports) {
 				nowGap = ahead.now;
 				nowKey = ahead.nowKey;
 				if (Number.isFinite(ahead.gap)) {
-					const limit = curve(ahead.gap - SERVICE$1.standoff);
+					const limit = curve(ahead.gap - SERVICE$2.standoff);
 					if (limit < allow) {
 						allow = limit;
 						hold = "vehicle";
 					}
 				}
 			}
-			const floor = player !== null && (hold === null || hold === "driver") ? -SERVICE$1.brake : -SERVICE$1.emergency;
-			let accel = clamp$13((allow - car.v) / DT, floor, SERVICE$1.accel);
-			if (car.v < 0) accel = Math.min(SERVICE$1.emergency, -car.v / DT);
+			const floor = player !== null && (hold === null || hold === "driver") ? -SERVICE$2.brake : -SERVICE$2.emergency;
+			let accel = clamp$13((allow - car.v) / DT, floor, SERVICE$2.accel);
+			if (car.v < 0) accel = Math.min(SERVICE$2.emergency, -car.v / DT);
 			const v0 = car.v;
 			car.v = car.v + accel * DT;
 			if (v0 >= 0 && car.v < 0) car.v = 0;
-			car.brake = clamp$13(-accel / SERVICE$1.emergency, 0, 1);
+			car.brake = clamp$13(-accel / SERVICE$2.emergency, 0, 1);
 			let s = car.s + car.v * DT;
 			if (s > car.s + nowGap + .02) {
 				s = car.s + Math.max(0, nowGap) + .02;
 				if (nowKey !== "cab") car.v = 0;
 				hold = "contact";
 			}
-			s = clamp$13(s, HALF$3 + .3, path.length - HALF$3 - .3);
+			s = clamp$13(s, HALF$4 + .3, path.length - HALF$4 - .3);
 			car.s = s;
 			car.hold = hold;
 			if (car.mode === "run" && car.s >= leg.s1 - .02 && car.v < .05) {
@@ -75689,7 +75689,7 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/streetcar/riders/platforms.mjs
 	var C$2 = SPEC.car;
-	var HW$1 = C$2.width / 2;
+	var HW$2 = C$2.width / 2;
 	var K$1 = (C$2.length - .3) / 14;
 	/** model.js DOORS[0] (front right) and DOORS[1] (centre right): opening centre (model z) and half width. */
 	var DOOR_TABLE = Object.freeze([Object.freeze({
@@ -75723,7 +75723,7 @@ var FogCityDriveCore = (function(exports) {
 			arriveLeg: "sb",
 			track: LAYOUT.nb,
 			platSign: 1,
-			edge: LAYOUT.nb + HW$1 + .33,
+			edge: LAYOUT.nb + HW$2 + .33,
 			band: Object.freeze([-9.3, -7.8]),
 			along: Object.freeze([87, 232]),
 			boardDoor: 0,
@@ -75787,7 +75787,7 @@ var FogCityDriveCore = (function(exports) {
 	/** Model-z door centre to frame a, for a car standing at the platform (departure leg heading). */
 	var doorA = (p, i, carA = p.terminalA) => carA - (p.departLeg === "nb" ? 1 : -1) * DOOR_TABLE[i].lz;
 	/** The car's side wall on the platform side (d), for a platform. */
-	var wallD = (p) => p.track + p.platSign * HW$1;
+	var wallD = (p) => p.track + p.platSign * HW$2;
 	/** How far a point at d is inside the car's side wall (negative outside, on the platform side). */
 	var insetOf = (p, d) => p.platSign * (wallD(p) - d);
 	/**
@@ -75821,7 +75821,7 @@ var FogCityDriveCore = (function(exports) {
 	var ID_BASE = 81e4;
 	var ID_SPAN = 9e4;
 	var SIGHT_BEHIND = Math.PI * .62;
-	var HALF$2 = SPEC.car.length / 2;
+	var HALF$3 = SPEC.car.length / 2;
 	SPEC.car.width / 2;
 	var SEPARATE = .42;
 	var DOOR_SPEED = .85;
@@ -76011,7 +76011,7 @@ var FogCityDriveCore = (function(exports) {
 		const al = model.alignment;
 		for (const c of cars) {
 			if (c.mode !== "dwell" || c.leg !== p.departLeg) continue;
-			const leg = al.legs[c.leg], at = pathAt(leg.path, c.s);
+			const leg = al.legs[c.leg], at = pathAt$1(leg.path, c.s);
 			if (Math.abs(at.a - p.terminalA) > 1) continue;
 			const fwd = c.leg === "nb" ? 1 : -1;
 			const door = (i) => ({
@@ -76019,7 +76019,7 @@ var FogCityDriveCore = (function(exports) {
 				half: DOOR_TABLE[i].half
 			});
 			const open = c.door >= .98 && (c.phase === "board" || c.phase === "open" && c.door >= .98);
-			const left = c.phase === "board" ? c.timer * DT : c.phase === "open" ? SERVICE$1.dwell : 0;
+			const left = c.phase === "board" ? c.timer * DT : c.phase === "open" ? SERVICE$2.dwell : 0;
 			return {
 				car: c,
 				a: at.a,
@@ -76038,7 +76038,7 @@ var FogCityDriveCore = (function(exports) {
 			if (c.mode !== "run" || c.leg !== p.arriveLeg) continue;
 			const leg = al.legs[c.leg], left = leg.s1 - c.s;
 			if (left < 0 || left > 170) continue;
-			const front = pathAt(leg.path, Math.min(leg.path.length, c.s + HALF$2));
+			const front = pathAt$1(leg.path, Math.min(leg.path.length, c.s + HALF$3));
 			if (!best || left < best.left) best = {
 				car: c,
 				left,
@@ -76450,7 +76450,7 @@ var FogCityDriveCore = (function(exports) {
 			if (r.state === "aboard" || r.state === "to-alight") {
 				const c = cars.find((k) => k.id === r.car);
 				if (!c) continue;
-				const pose = carPose(al, c), lz = -HALF$2 + 1.6 + r.seat * 2.3 % (SPEC.car.length - 3.2), lx = (r.seat % 2 ? -1 : 1) * .55;
+				const pose = carPose$1(al, c), lz = -HALF$3 + 1.6 + r.seat * 2.3 % (SPEC.car.length - 3.2), lx = (r.seat % 2 ? -1 : 1) * .55;
 				x = pose.x + Math.cos(pose.heading) * lx - Math.sin(pose.heading) * lz;
 				z = pose.z + Math.sin(pose.heading) * lx + Math.cos(pose.heading) * lz;
 				y = pose.y + FLOOR$1;
@@ -78269,7 +78269,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	var rounds = /* @__PURE__ */ new Map();
 	var balls = /* @__PURE__ */ new Map();
-	var HALF$1 = /* @__PURE__ */ new Float64Array(384);
+	var HALF$2 = /* @__PURE__ */ new Float64Array(384);
 	/** The cosines and sines of `sides` directions round a circle: [cos, sin, cos, sin, ...]. */
 	function round(sides) {
 		let at = rounds.get(sides);
@@ -78605,7 +78605,7 @@ var FogCityDriveCore = (function(exports) {
 			uy *= flat;
 			uz *= flat;
 			const vx = dy * uz - dz * uy, vy = dz * ux - dx * uz, vz = dx * uy - dy * ux;
-			const turn = round(sides), at = sides <= 64 ? HALF$1 : new Float64Array(6 * sides), { p, c } = this, [red, green, blue] = col;
+			const turn = round(sides), at = sides <= 64 ? HALF$2 : new Float64Array(6 * sides), { p, c } = this, [red, green, blue] = col;
 			for (let i = 0, k = 0; i < sides; i++, k += 6) {
 				const cu = turn[2 * i] * r, sv = turn[2 * i + 1] * r;
 				at[k] = ax + ux * cu + vx * sv;
@@ -78843,13 +78843,13 @@ var FogCityDriveCore = (function(exports) {
 	var YARD = Object.freeze(YARD_LOCAL.map(([s, t]) => yardAt(s, t)));
 	var xs = YARD.map((p) => p[0]);
 	var zs = YARD.map((p) => p[1]);
-	var BOX$1 = [
+	var BOX$2 = [
 		Math.min(...xs),
 		Math.min(...zs),
 		Math.max(...xs),
 		Math.max(...zs)
 	];
-	var inYard = (x, z) => x > BOX$1[0] && x < BOX$1[2] && z > BOX$1[1] && z < BOX$1[3] && pointInRing$1(x, z, YARD);
+	var inYard = (x, z) => x > BOX$2[0] && x < BOX$2[2] && z > BOX$2[1] && z < BOX$2[3] && pointInRing$1(x, z, YARD);
 	/** The paving lies as high over the ground as the streets round it. */
 	var YARD_LIFT = .15;
 	/**
@@ -78911,7 +78911,7 @@ var FogCityDriveCore = (function(exports) {
 	/** `s` runs east along Post Street, `t` south toward Geary Boulevard. */
 	var plazaAt = (s, t) => [O[0] + U$1[0] * s - U$1[1] * t, O[1] + U$1[1] * s + U$1[0] * t];
 	var plazaLocal = (x, z) => [(x - O[0]) * U$1[0] + (z - O[1]) * U$1[1], -(x - O[0]) * U$1[1] + (z - O[1]) * U$1[0]];
-	var HALF = 24.2;
+	var HALF$1 = 24.2;
 	var DEEP = 55.5;
 	/** The level of the paving: the pagoda's lowest step lies just above it. */
 	var LEVEL = PAGODA.base + .1;
@@ -78925,8 +78925,8 @@ var FogCityDriveCore = (function(exports) {
 	var STREET_LIFT = .36;
 	Object.freeze([
 		plazaAt(-24.2, -1),
-		plazaAt(HALF, -1),
-		plazaAt(HALF, DEEP),
+		plazaAt(HALF$1, -1),
+		plazaAt(HALF$1, DEEP),
 		plazaAt(-24.2, DEEP)
 	]);
 	var smooth$7 = (v) => {
@@ -79027,7 +79027,7 @@ var FogCityDriveCore = (function(exports) {
 		],
 		[
 			STAIRS.s1,
-			HALF,
+			HALF$1,
 			55.1,
 			DEEP
 		],
@@ -107683,7 +107683,7 @@ var FogCityDriveCore = (function(exports) {
 	];
 	var dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 	var len = (a) => Math.hypot(a[0], a[1], a[2]);
-	var norm = (a) => {
+	var norm$1 = (a) => {
 		const l = len(a) || 1;
 		return [
 			a[0] / l,
@@ -107727,7 +107727,7 @@ var FogCityDriveCore = (function(exports) {
 	function twoBone(a, t, l1, l2, pole) {
 		let d = sub(t, a);
 		const dist = clamp$6(len(d), Math.abs(l1 - l2) + .001, l1 + l2 - 1e-4);
-		d = norm(d);
+		d = norm$1(d);
 		let p = sub(pole, scale(d, dot(pole, d)));
 		if (len(p) < 1e-6) p = Math.abs(d[1]) < .9 ? sub([
 			0,
@@ -107738,7 +107738,7 @@ var FogCityDriveCore = (function(exports) {
 			0,
 			0
 		], scale(d, d[0]));
-		p = norm(p);
+		p = norm$1(p);
 		const along = (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist);
 		const h = Math.sqrt(Math.max(0, l1 * l1 - along * along));
 		return [add(add(a, scale(d, along)), scale(p, h)), add(a, scale(d, dist))];
@@ -129016,7 +129016,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/cable-car/service.mjs
-	var SERVICE = Object.freeze({
+	var SERVICE$1 = Object.freeze({
 		cableSpeed: CABLE_SPEED,
 		accel: .55,
 		brake: 1,
@@ -129074,7 +129074,7 @@ var FogCityDriveCore = (function(exports) {
 			car.table = {
 				id: table.id,
 				phase: turn === null ? "settle" : "turn",
-				t: turn === null ? SERVICE.settle : SERVICE.turn * (1 - turn),
+				t: turn === null ? SERVICE$1.settle : SERVICE$1.turn * (1 - turn),
 				turn: turn ?? 0
 			};
 		}
@@ -129125,26 +129125,26 @@ var FogCityDriveCore = (function(exports) {
 	}
 	function zoneOf(route, s) {
 		const L = route.length;
-		for (const t of route.tables) if (Math.min(wrap$5(s - t.s, L), wrap$5(t.s - s, L)) <= SERVICE.zone) return t.id;
+		for (const t of route.tables) if (Math.min(wrap$5(s - t.s, L), wrap$5(t.s - s, L)) <= SERVICE$1.zone) return t.id;
 		return null;
 	}
 	/**
 	* Distance along the path to the first obstacle on the rails ahead, or Infinity.
 	* obstacles: [{ x, z, r }] (r: the obstacle's half size).
 	*/
-	function obstacleAhead(route, car, pose, obstacles, reach) {
+	function obstacleAhead$1(route, car, pose, obstacles, reach) {
 		let best = Infinity;
 		const near = obstacles.filter((o) => Math.abs(o.x - pose.x) < reach + 6 && Math.abs(o.z - pose.z) < reach + 6);
 		if (!near.length) return best;
 		const L = route.length;
 		const legEnd = car.s <= route.outbound ? route.outbound : L;
-		for (let d = SERVICE.halfLength - 1; d <= reach; d += 1.25) {
+		for (let d = SERVICE$1.halfLength - 1; d <= reach; d += 1.25) {
 			if (car.s + d > legEnd + .5) break;
 			const p = poseAt(route, wrap$5(car.s + d, L));
 			for (const o of near) {
 				const dx = o.x - p.x, dz = o.z - p.z;
 				const across = Math.abs(dx * -p.tz + dz * p.tx), along = dx * p.tx + dz * p.tz;
-				if (across < SERVICE.clearance + (o.r ?? .3) && Math.abs(along) < .8 + (o.r ?? .3)) best = Math.min(best, d - SERVICE.halfLength);
+				if (across < SERVICE$1.clearance + (o.r ?? .3) && Math.abs(along) < .8 + (o.r ?? .3)) best = Math.min(best, d - SERVICE$1.halfLength);
 			}
 			if (best < Infinity) break;
 		}
@@ -129174,7 +129174,7 @@ var FogCityDriveCore = (function(exports) {
 	* signals, and only then waits. (A car stopped short of the course has only its nose near it: it waits.)
 	*/
 	function cableInHold(route, s, held) {
-		for (let d = -SERVICE.halfLength; d <= 1e-9; d += SERVICE.halfLength / 4) {
+		for (let d = -SERVICE$1.halfLength; d <= 1e-9; d += SERVICE$1.halfLength / 4) {
 			const p = poseAt(route, ((s + d) % route.length + route.length) % route.length);
 			if (held(p.x, p.z)) return true;
 		}
@@ -129182,7 +129182,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	function stepCableCars(route, state, input = {}) {
 		const { dt = 1 / 60, vehicles = [], people = [], aspect = () => null, driven = null, held = null } = input;
-		const L = route.length, S = SERVICE;
+		const L = route.length, S = SERVICE$1;
 		const holds = { ...state.holds };
 		const order = state.cars.map((c, i) => ({
 			c,
@@ -129286,7 +129286,7 @@ var FogCityDriveCore = (function(exports) {
 				}
 			}
 			const reach = Math.min(S.lookahead, car.v * car.v / (2 * S.brake) + 12);
-			const obstacle = obstacleAhead(route, car, pose, obstacles, reach);
+			const obstacle = obstacleAhead$1(route, car, pose, obstacles, reach);
 			if (obstacle < Infinity) limits.push([curve(obstacle - 2.5, S.maxBrake), "obstacle"]);
 			let target = Infinity, why = "";
 			for (const [v, w] of limits) if (v < target) {
@@ -129338,7 +129338,7 @@ var FogCityDriveCore = (function(exports) {
 	function signalRed(aspect, sg, d, v) {
 		const a = aspect(sg.node, sg.edge);
 		if (a === "red") return true;
-		return a === "yellow" && v * v / (2 * SERVICE.brake) < d + .5;
+		return a === "yellow" && v * v / (2 * SERVICE$1.brake) < d + .5;
 	}
 	//#endregion
 	//#region visionos/core/base64.mjs
@@ -134288,7 +134288,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/streetcar/cabin/aboard.mjs
-	var HW = SPEC.car.width / 2;
+	var HW$1 = SPEC.car.width / 2;
 	/** riders.mjs: a boarder turns 'aboard' 0.57 m inside the wall; an alighter starts 0.60 m inside. */
 	var BOARD_DONE_INSET = .57;
 	var ALIGHT_START_INSET = .6;
@@ -134328,7 +134328,7 @@ var FogCityDriveCore = (function(exports) {
 	function queueSpot(k, q) {
 		const d = doorOf(k), toward = -Math.sign(d.z) || 1;
 		if (q === 0) return {
-			x: d.side * (HW - ALIGHT_START_INSET),
+			x: d.side * (HW$1 - ALIGHT_START_INSET),
 			z: d.z
 		};
 		return {
@@ -134459,7 +134459,7 @@ var FogCityDriveCore = (function(exports) {
 					Object.assign(r, {
 						phase: "entering",
 						seat,
-						x: d.side * (HW - BOARD_DONE_INSET),
+						x: d.side * (HW$1 - BOARD_DONE_INSET),
 						z: d.z,
 						yaw: yawToward(-d.side, 0),
 						wait: PAUSE_AT_DOOR,
@@ -134490,7 +134490,7 @@ var FogCityDriveCore = (function(exports) {
 							r.yaw = yawToward(0, doorOf(r.exit).z - r.z);
 						}
 						if (r.up) {
-							const d0 = doorOf(r.exit), busy = [...riders.values()].some((o) => o.phase === "corridor" && o.activity === "alighting" && o.car === p.car && o.door === r.exit && o.local && Math.abs(o.local.z - d0.z) < 1.2 && d0.side * o.local.x < HW - .05);
+							const d0 = doorOf(r.exit), busy = [...riders.values()].some((o) => o.phase === "corridor" && o.activity === "alighting" && o.car === p.car && o.door === r.exit && o.local && Math.abs(o.local.z - d0.z) < 1.2 && d0.side * o.local.x < HW$1 - .05);
 							const q = order.filter((o) => o.up).indexOf(r) + (busy ? 1 : 0), spot = queueSpot(r.exit, Math.max(0, q));
 							const d = doorOf(r.exit);
 							if (!r.target || Math.hypot(r.target.x - spot.x, r.target.z - spot.z) > .01) {
@@ -145841,7 +145841,7 @@ var FogCityDriveCore = (function(exports) {
 		return c;
 	}
 	/** The car's catch box at a pose, for the test (the box is the sim's: src/sim/car.ts CAR.halfLength, halfWidth). */
-	var BOX = {
+	var BOX$1 = {
 		hl: 2.2 + RULES$2.reachLong,
 		hw: .95 + RULES$2.reachSide
 	};
@@ -145945,14 +145945,14 @@ var FogCityDriveCore = (function(exports) {
 					path.at(s, p);
 					const ox = p.x - p.fz * u, oz = p.z + p.fx * u;
 					const dx = ox - cx, dz = oz - cz, along = dx * cfx + dz * cfz, across = -dx * cfz + dz * cfx, rel = c.y[i] - r - lift;
-					if (Math.abs(along) <= BOX.hl + r && Math.abs(across) <= BOX.hw + r && rel >= -R.under && rel <= R.over) {
+					if (Math.abs(along) <= BOX$1.hl + r && Math.abs(across) <= BOX$1.hw + r && rel >= -R.under && rel <= R.over) {
 						c.state[i] = CAUGHT;
 						c.since[i] = t;
 						c.how[i] = st === AIR ? 1 : 0;
 						out.caught.push(i);
 						continue;
 					}
-					const gap = Math.max(0, Math.abs(along) - BOX.hl, Math.abs(across) - BOX.hw);
+					const gap = Math.max(0, Math.abs(along) - BOX$1.hl, Math.abs(across) - BOX$1.hw);
 					if (!(c.near[i] > 0) || gap < c.near[i]) c.near[i] = Math.max(1e-6, gap);
 				}
 				if (s >= lost || s < -12) {
@@ -156846,8 +156846,844 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region waterfront/wharf-streetcar/site.mjs
+	var LOOP = Object.freeze([
+		[-1657.92, -1456.76],
+		[-1802.42, -1434.14],
+		[-1946.69, -1411.17],
+		[-2091.44, -1388.89],
+		[-2075, -1284],
+		[-1930, -1307],
+		[-1786, -1330],
+		[-1640.8, -1353]
+	]);
+	var LANE = 2.75;
+	/** Stops: the street point the car's centre halts at (nearest point of the loop), with the stop's name. */
+	var STOPS = Object.freeze([
+		{
+			id: "jefferson-taylor",
+			name: "Jefferson St & Taylor St",
+			at: [-1975, -1404]
+		},
+		{
+			id: "jones-beach",
+			name: "Jones St & Beach St",
+			at: [-2045, -1286]
+		},
+		{
+			id: "beach-mason",
+			name: "Beach St & Mason St",
+			at: [-1762, -1331]
+		}
+	]);
+	var SERVICE = Object.freeze({
+		top: 7.2,
+		corner: 3.2,
+		accel: 1,
+		brake: 1.3,
+		dwell: 14,
+		layover: 40,
+		gap: 22,
+		short: 3,
+		reach: 45,
+		laneHalf: 1.75
+	});
+	/** Box around the loop: nothing is built or drawn farther than WAKE_M from it. */
+	var BOX = Object.freeze([
+		-2110,
+		-1475,
+		-1620,
+		-1265
+	]);
+	//#endregion
+	//#region waterfront/wharf-streetcar/route.mjs
+	var STEP = .5;
+	function offsetCorners(points, off) {
+		const n = points.length, out = [];
+		for (let i = 0; i < n; i++) {
+			const a = points[(i - 1 + n) % n], p = points[i], b = points[(i + 1) % n];
+			const d0 = norm([p[0] - a[0], p[1] - a[1]]), d1 = norm([b[0] - p[0], b[1] - p[1]]);
+			const r0 = [-d0[1], d0[0]], r1 = [-d1[1], d1[0]];
+			const A = [p[0] + r0[0] * off, p[1] + r0[1] * off], B = [p[0] + r1[0] * off, p[1] + r1[1] * off];
+			const den = d0[0] * d1[1] - d0[1] * d1[0];
+			if (Math.abs(den) < 1e-6) {
+				out.push(A);
+				continue;
+			}
+			const t = ((B[0] - A[0]) * d1[1] - (B[1] - A[1]) * d1[0]) / den;
+			out.push([A[0] + d0[0] * t, A[1] + d0[1] * t]);
+		}
+		return out;
+	}
+	var norm = ([x, z]) => {
+		const l = Math.hypot(x, z) || 1;
+		return [x / l, z / l];
+	};
+	/** The closed path: { pts: [[x, z]], s: [arc length], length, stops: [{ ...stop, s }] }. */
+	function buildLoop() {
+		const corners = offsetCorners(LOOP, LANE), n = corners.length, line = [];
+		for (let i = 0; i < n; i++) {
+			const a = corners[(i - 1 + n) % n], p = corners[i], b = corners[(i + 1) % n];
+			const d0 = norm([p[0] - a[0], p[1] - a[1]]), d1 = norm([b[0] - p[0], b[1] - p[1]]);
+			const turn = Math.acos(Math.max(-1, Math.min(1, d0[0] * d1[0] + d0[1] * d1[1])));
+			if (turn < .12) {
+				line.push(p);
+				continue;
+			}
+			const t = 11 * Math.tan(turn / 2), sgn = Math.sign(d0[0] * d1[1] - d0[1] * d1[0]);
+			const p0 = [p[0] - d0[0] * t, p[1] - d0[1] * t];
+			const c = [p0[0] - d0[1] * 11 * sgn, p0[1] + d0[0] * 11 * sgn];
+			const a0 = Math.atan2(p0[1] - c[1], p0[0] - c[0]), k = Math.max(4, Math.ceil(turn / .08));
+			for (let j = 0; j <= k; j++) {
+				const ang = a0 + sgn * turn * (j / k);
+				line.push([c[0] + Math.cos(ang) * 11, c[1] + Math.sin(ang) * 11]);
+			}
+		}
+		const seg = line.map((p, i) => [p, line[(i + 1) % line.length]]);
+		const total = seg.reduce((s, [a, b]) => s + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
+		const N = Math.round(total / STEP), pts = [], ss = [];
+		let si = 0, acc = 0;
+		for (let k = 0; k < N; k++) {
+			const want = k * total / N;
+			while (si < seg.length - 1 && acc + Math.hypot(seg[si][1][0] - seg[si][0][0], seg[si][1][1] - seg[si][0][1]) < want) {
+				acc += Math.hypot(seg[si][1][0] - seg[si][0][0], seg[si][1][1] - seg[si][0][1]);
+				si++;
+			}
+			const [a, b] = seg[si], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, f = (want - acc) / L;
+			pts.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+			ss.push(want);
+		}
+		const path = {
+			pts,
+			s: ss,
+			length: total,
+			step: total / N
+		};
+		path.stops = STOPS.map((st) => ({
+			...st,
+			s: nearestS(path, ...st.at)
+		}));
+		return path;
+	}
+	/** Point, unit tangent and curvature-free heading at arc length s (wraps round the loop). */
+	function pathAt(path, s) {
+		const L = path.length, u = (s % L + L) % L / path.step, i = Math.floor(u) % path.pts.length, j = (i + 1) % path.pts.length, f = u - Math.floor(u);
+		const a = path.pts[i], b = path.pts[j], tx = b[0] - a[0], tz = b[1] - a[1], l = Math.hypot(tx, tz) || 1;
+		return {
+			x: a[0] + tx * f,
+			z: a[1] + tz * f,
+			tx: tx / l,
+			tz: tz / l,
+			heading: Math.atan2(tx / l, -tz / l)
+		};
+	}
+	/** Arc length of the loop point nearest (x, z), and its distance. */
+	function nearestS(path, x, z) {
+		return nearest(path, x, z).s;
+	}
+	function nearest(path, x, z) {
+		let best = Infinity, k = 0;
+		for (let i = 0; i < path.pts.length; i++) {
+			const d = (path.pts[i][0] - x) ** 2 + (path.pts[i][1] - z) ** 2;
+			if (d < best) {
+				best = d;
+				k = i;
+			}
+		}
+		return {
+			s: path.s[k],
+			dist: Math.sqrt(best),
+			i: k
+		};
+	}
+	/** Signed distance from a to b going forward round the loop, in [0, L). */
+	var ahead = (path, a, b) => ((b - a) % path.length + path.length) % path.length;
+	/** How sharply the path turns near s (radians per metre, averaged over 6 m). */
+	function bendAt(path, s) {
+		const p = pathAt(path, s - 3), q = pathAt(path, s + 3);
+		return Math.acos(Math.max(-1, Math.min(1, p.tx * q.tx + p.tz * q.tz))) / 6;
+	}
+	//#endregion
+	//#region waterfront/wharf-streetcar/service.mjs
+	var HALF = SPEC.car.length / 2;
+	var HW = SPEC.car.width / 2;
+	function initialState(path, cars = 2) {
+		return {
+			tick: 0,
+			cars: Array.from({ length: cars }, (_, i) => ({
+				id: "wharf-" + (i + 1),
+				s: i * path.length / cars + 20,
+				v: 0,
+				mode: "run",
+				t: 0,
+				door: 0,
+				last: -1
+			}))
+		};
+	}
+	var brakeTo = (d, v1 = 0) => Math.sqrt(Math.max(0, v1 * v1 + 2 * SERVICE.brake * Math.max(0, d)));
+	/** Metres from the car's nose to the first obstacle on its rails within reach (Infinity if none). */
+	function obstacleAhead(path, s, obstacles) {
+		let best = Infinity;
+		for (const o of obstacles) {
+			if (Math.abs(o.x - pathAt(path, s).x) > SERVICE.reach + 20 || Math.abs(o.z - pathAt(path, s).z) > SERVICE.reach + 20) continue;
+			for (let d = 0; d <= SERVICE.reach; d += 1) {
+				const p = pathAt(path, s + HALF + d), side = Math.abs((o.x - p.x) * -p.tz + (o.z - p.z) * p.tx), along = (o.x - p.x) * p.tx + (o.z - p.z) * p.tz;
+				if (Math.abs(along) <= .5 && side < SERVICE.laneHalf + (o.r ?? 1)) {
+					best = Math.min(best, d);
+					break;
+				}
+			}
+		}
+		return best;
+	}
+	function inHold(path, s, held) {
+		for (let d = -HALF; d <= HALF; d += HALF / 3) {
+			const p = pathAt(path, s + d);
+			if (held(p.x, p.z)) return true;
+		}
+		return false;
+	}
+	function heldAhead(path, s, held) {
+		for (let d = 0; d <= SERVICE.reach; d += 3) {
+			const p = pathAt(path, s + HALF + d);
+			if (held(p.x, p.z)) return d;
+		}
+		return Infinity;
+	}
+	/** One fixed tick. obstacles: [{ x, z, r }] (vehicles, people) near the rails. */
+	function stepService(path, state, { dt = 1 / 60, obstacles = [], held = null } = {}) {
+		const S = SERVICE, L = path.length;
+		const cars = state.cars.map((c) => ({ ...c }));
+		for (const car of cars) {
+			if (car.away) {
+				if (held && inHold(path, car.s, held)) continue;
+				car.away = false;
+				car.mode = "run";
+				car.v = 0;
+				car.door = 0;
+			}
+			if (held && inHold(path, car.s, held)) {
+				car.away = true;
+				car.v = 0;
+				car.mode = "run";
+				car.door = 0;
+				continue;
+			}
+			if (car.mode === "dwell") {
+				car.t -= dt;
+				const total = car.last === 1 ? S.layover : S.dwell;
+				const open = Math.min(1, (total - car.t) / 1.5, car.t / 1.5);
+				car.door = Math.max(0, Math.min(1, open));
+				if (car.t <= 0) {
+					car.mode = "run";
+					car.door = 0;
+					car.t = 0;
+				}
+				continue;
+			}
+			let limit = bendAt(path, car.s + HALF * .6) > .02 || bendAt(path, car.s) > .02 ? S.corner : S.top;
+			let stopD = Infinity, stopIndex = -1;
+			path.stops.forEach((st, i) => {
+				if (i === car.last) return;
+				const d = ahead(path, car.s, st.s);
+				if (d < stopD) {
+					stopD = d;
+					stopIndex = i;
+				}
+			});
+			limit = Math.min(limit, brakeTo(stopD));
+			for (const o of cars) if (o !== car && !o.away) {
+				const d = ahead(path, car.s, o.s);
+				limit = Math.min(limit, brakeTo(d - S.gap));
+			}
+			const ob = obstacleAhead(path, car.s, obstacles);
+			if (ob < Infinity) limit = Math.min(limit, brakeTo(ob - S.short));
+			if (held) {
+				const h = heldAhead(path, car.s, held);
+				if (h < Infinity) limit = Math.min(limit, brakeTo(h - S.short));
+			}
+			const dv = limit - car.v;
+			car.v = Math.max(0, dv > 0 ? Math.min(limit, car.v + S.accel * dt) : Math.max(limit, car.v - S.brake * 1.6 * dt));
+			car.s = ((car.s + car.v * dt) % L + L) % L;
+			if (stopD < .35 && car.v < .3) {
+				car.v = 0;
+				car.mode = "dwell";
+				car.last = stopIndex;
+				car.t = stopIndex === 1 ? S.layover : S.dwell;
+			}
+		}
+		return {
+			tick: state.tick + 1,
+			cars
+		};
+	}
+	/** Body pose of a car on its trucks (the centre sits inside the curve, as on the real cars). */
+	function carPose(path, car, railTop) {
+		const T = SPEC.car.truckCentres / 2, f = pathAt(path, car.s + T), r = pathAt(path, car.s - T);
+		const dx = f.x - r.x, dz = f.z - r.z, l = Math.hypot(dx, dz) || 1, tx = dx / l, tz = dz / l;
+		const yf = railTop(f.x, f.z), yr = railTop(r.x, r.z);
+		return {
+			x: (f.x + r.x) / 2,
+			z: (f.z + r.z) / 2,
+			y: (yf + yr) / 2,
+			tx,
+			tz,
+			heading: Math.atan2(tx, -tz),
+			pitch: Math.atan2(yf - yr, l)
+		};
+	}
+	//#endregion
+	//#region waterfront/streetcar/overhead.mjs
+	var OVERHEAD = Object.freeze({
+		/** contact wire over the rail, arm and pole top over the pole's foot (as the Embarcadero, streetcar/layout.mjs) */
+		wire: 5.6,
+		arm: 6.25,
+		top: 6.6,
+		/** pole spacing on the straight and round a curve; how far a pole may slide along to find room */
+		every: 30,
+		curve: 14,
+		slide: 10,
+		/** a pole stands this far to the side of the track at most, and keeps this much sidewalk toward the road */
+		reach: 9,
+		foot: .55,
+		/** the cab meets a pole as a fixed circle */
+		radius: .2
+	});
+	/** Fixed circles for the cab's obstacles, within `reach` m of a point. */
+	function poleCircles(poles, point, reach = 40) {
+		const out = [];
+		for (const p of poles) if (Math.abs(p.x - point.x) < reach && Math.abs(p.z - point.z) < reach) out.push({
+			x: p.x,
+			z: p.z,
+			r: OVERHEAD.radius,
+			person: false,
+			pole: true
+		});
+		return out;
+	}
+	//#endregion
+	//#region visionos/core/wharf-streetcars.mjs
+	/** index.js POLES: the overhead poles, baked by make-overhead.mjs: { s, x, z, u, hx, hz }. */
+	var WHARF_POLES = {
+		about: "Wharf loop overhead poles (make-overhead.mjs): foot x, z, offset u right of travel, arc length s, and the point over the track hx, hz",
+		poles: [
+			[
+				7,
+				-1651.55,
+				-1461.23,
+				8.15,
+				-1657.07,
+				-1455.23
+			],
+			[
+				21,
+				-1670.73,
+				-1460.98,
+				3.4,
+				-1670.2,
+				-1457.62
+			],
+			[
+				51,
+				-1700.36,
+				-1456.34,
+				3.4,
+				-1699.84,
+				-1452.98
+			],
+			[
+				81,
+				-1730,
+				-1451.7,
+				3.4,
+				-1729.48,
+				-1448.34
+			],
+			[
+				111,
+				-1759.64,
+				-1447.06,
+				3.4,
+				-1759.12,
+				-1443.7
+			],
+			[
+				141,
+				-1789.28,
+				-1442.42,
+				3.4,
+				-1788.76,
+				-1439.06
+			],
+			[
+				171,
+				-1818.92,
+				-1437.74,
+				3.4,
+				-1818.39,
+				-1434.38
+			],
+			[
+				201,
+				-1848.55,
+				-1433.02,
+				3.4,
+				-1848.02,
+				-1429.67
+			],
+			[
+				231,
+				-1878.18,
+				-1428.31,
+				3.4,
+				-1877.64,
+				-1424.95
+			],
+			[
+				261,
+				-1907.8,
+				-1423.59,
+				3.4,
+				-1907.27,
+				-1420.23
+			],
+			[
+				291,
+				-1937.43,
+				-1418.87,
+				3.4,
+				-1936.9,
+				-1415.51
+			],
+			[
+				321,
+				-1967.06,
+				-1414.26,
+				3.4,
+				-1966.54,
+				-1410.9
+			],
+			[
+				351,
+				-1996.71,
+				-1409.69,
+				3.4,
+				-1996.19,
+				-1406.33
+			],
+			[
+				381,
+				-2026.36,
+				-1405.13,
+				3.4,
+				-2025.84,
+				-1401.77
+			],
+			[
+				411,
+				-2056.01,
+				-1400.57,
+				3.4,
+				-2055.49,
+				-1397.21
+			],
+			[
+				441,
+				-2086.79,
+				-1397.93,
+				5.65,
+				-2085.12,
+				-1392.54
+			],
+			[
+				455,
+				-2098.4,
+				-1382.04,
+				5.4,
+				-2093,
+				-1382.11
+			],
+			[
+				466,
+				-2094.81,
+				-1370.7,
+				3.4,
+				-2091.46,
+				-1371.23
+			],
+			[
+				496,
+				-2090.17,
+				-1341.07,
+				3.4,
+				-2086.81,
+				-1341.59
+			],
+			[
+				526,
+				-2085.52,
+				-1311.43,
+				3.4,
+				-2082.16,
+				-1311.95
+			],
+			[
+				562,
+				-2068.03,
+				-1277.3,
+				5.15,
+				-2068.15,
+				-1282.45
+			],
+			[
+				576,
+				-2053.86,
+				-1281.63,
+				2.9,
+				-2054.31,
+				-1284.5
+			],
+			[
+				606,
+				-2024.19,
+				-1286.09,
+				3.15,
+				-2024.68,
+				-1289.2
+			],
+			[
+				636,
+				-1994.56,
+				-1290.79,
+				3.15,
+				-1995.05,
+				-1293.9
+			],
+			[
+				666,
+				-1964.93,
+				-1295.49,
+				3.15,
+				-1965.42,
+				-1298.6
+			],
+			[
+				696,
+				-1934.95,
+				-1297.96,
+				5.4,
+				-1935.79,
+				-1303.3
+			],
+			[
+				726,
+				-1905.63,
+				-1304.66,
+				3.4,
+				-1906.17,
+				-1308.02
+			],
+			[
+				756,
+				-1876.01,
+				-1309.4,
+				3.4,
+				-1876.54,
+				-1312.75
+			],
+			[
+				786,
+				-1846.38,
+				-1314.13,
+				3.4,
+				-1846.92,
+				-1317.48
+			],
+			[
+				816,
+				-1816.76,
+				-1318.86,
+				3.4,
+				-1817.29,
+				-1322.22
+			],
+			[
+				842,
+				-1790.77,
+				-1320.99,
+				5.4,
+				-1791.62,
+				-1326.32
+			],
+			[
+				872,
+				-1761.46,
+				-1327.66,
+				3.4,
+				-1761.99,
+				-1331.02
+			],
+			[
+				902,
+				-1731.83,
+				-1332.35,
+				3.4,
+				-1732.36,
+				-1335.71
+			],
+			[
+				932,
+				-1702.2,
+				-1337.05,
+				3.4,
+				-1702.73,
+				-1340.41
+			],
+			[
+				962,
+				-1672.57,
+				-1341.74,
+				3.4,
+				-1673.1,
+				-1345.1
+			],
+			[
+				988,
+				-1646.03,
+				-1344.28,
+				5.15,
+				-1647.43,
+				-1349.24
+			],
+			[
+				1003,
+				-1634.18,
+				-1360.75,
+				5.15,
+				-1639.32,
+				-1360.47
+			],
+			[
+				1017,
+				-1638.17,
+				-1374.84,
+				3.4,
+				-1641.53,
+				-1374.29
+			],
+			[
+				1047,
+				-1643.05,
+				-1404.44,
+				3.4,
+				-1646.41,
+				-1403.89
+			],
+			[
+				1077,
+				-1647.94,
+				-1434.04,
+				3.4,
+				-1651.29,
+				-1433.49
+			]
+		]
+	}.poles.map(([s, x, z, u, hx, hz]) => ({
+		s,
+		x,
+		z,
+		u,
+		hx,
+		hz
+	}));
+	/** index.js RAIL_LIFT: the rails' top over the ground function (just under the lane paint). */
+	var WHARF_RAIL_LIFT = .272;
+	/**
+	* index.js's reaches and its draw: nothing of the loop within `nearM` of a point farther than that
+	* from the loop's box (`nearby`: `boxDistance(point.x, point.z) > 60`), a car's circles only within
+	* `carM` of it, the traffic's yield points every `yieldStep` m from `-HALF` to `HALF + yieldAhead`
+	* with radius `yieldR`, a vehicle or person an obstacle within `obstacleM` of the box (radius
+	* `vehicleR`, `personR`), main.js's reach for the yield points (`< 260` each way), and the doors'
+	* swing at full open and their hinge in from the side (draw: `* 1.45`, `HW - 0.02`). The cars are
+	* built within WAKE_M of the box and drawn within HIDE_M (index.js view).
+	*/
+	var WHARF_CARS = Object.freeze({
+		nearM: 60,
+		carM: 40,
+		circles: 10,
+		yieldStep: 3,
+		yieldAhead: 4,
+		yieldR: 1.4,
+		obstacleM: 30,
+		vehicleR: 1,
+		personR: .35,
+		yieldM: 260,
+		swing: 1.45,
+		inset: .02,
+		wakeM: 700,
+		hideM: 850
+	});
+	/**
+	* Each car in packed(), as index.js draw() places it: its body over the rail top between its trucks
+	* (service.mjs carPose), compass heading and pitch, `open` (its doors' opening while it dwells at a
+	* stop, 0 shut to 1: `car.mode === 'dwell' ? car.door : 0`), `away` (1 while a race holds the street
+	* it was on: folded out of sight, not solid) and its speed.
+	*/
+	var WHARF_CAR_FIELDS = Object.freeze([
+		"x",
+		"y",
+		"z",
+		"heading",
+		"pitch",
+		"open",
+		"away",
+		"v"
+	]);
+	/** index.js boxDistance: how far (x, z) is from the loop's box. */
+	function wharfBoxDistance(x, z) {
+		const [x0, z0, x1, z1] = BOX;
+		return Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
+	}
+	/**
+	* index.js createWharfStreetcars without its drawing: `ground`, main.js's terrainGround, under the
+	* rails (railTop = ground + RAIL_LIFT).
+	*/
+	function createWharfStreetcars({ ground }) {
+		const path = buildLoop();
+		const railTop = (x, z) => ground(x, z) + WHARF_RAIL_LIFT;
+		let state = initialState(path, 2), hold = null;
+		const W = WHARF_CARS;
+		/** index.js bodies: each car not away as an ImpactBody for the cab's step. Rails hold it: it is not pushed. */
+		function bodies() {
+			return state.cars.filter((car) => !car.away).map((car) => {
+				const p = carPose(path, car, railTop);
+				return {
+					p,
+					body: {
+						key: car.id,
+						mass: SPEC.car.mass,
+						x: p.x,
+						z: p.z,
+						vx: p.tx * car.v,
+						vz: p.tz * car.v,
+						box: {
+							heading: p.heading,
+							hl: HALF,
+							hw: HW
+						},
+						y: p.y,
+						kind: "streetcar",
+						height: SPEC.car.height
+					}
+				};
+			});
+		}
+		return {
+			path,
+			get state() {
+				return state;
+			},
+			/** index.js nearby: the poles within 40 m, then each near car's ten circles along its body, each carrying the car's body. */
+			nearby(point) {
+				if (wharfBoxDistance(point.x, point.z) > W.nearM) return [];
+				const out = poleCircles(WHARF_POLES, point);
+				for (const { p, body } of bodies()) {
+					if (Math.hypot(point.x - p.x, point.z - p.z) > W.carM) continue;
+					const span = HALF - HW;
+					for (let i = 0; i < W.circles; i++) {
+						const o = -span + 2 * span * i / (W.circles - 1);
+						out.push({
+							x: p.x + p.tx * o,
+							z: p.z + p.tz * o,
+							r: HW,
+							person: false,
+							body
+						});
+					}
+				}
+				return out;
+			},
+			/** index.js yieldPoints: points along each car that traffic gives way to (as the cable cars'). */
+			yieldPoints() {
+				const out = [];
+				for (const { p } of bodies()) for (let o = -HALF; o <= HALF + W.yieldAhead; o += W.yieldStep) out.push({
+					x: p.x + p.tx * o,
+					z: p.z + p.tz * o,
+					r: W.yieldR,
+					streetcar: true
+				});
+				return out;
+			},
+			setHold(fn) {
+				hold = typeof fn === "function" ? fn : null;
+			},
+			/** index.js update: one fixed tick. vehicles: [{ state: { x, z } }] or [{ x, z }]; people: [{ x, z }]. */
+			update({ dt = 1 / 60, vehicles = [], people = [] } = {}) {
+				const obstacles = [];
+				for (const v of vehicles) {
+					const s = v.state ?? v;
+					if (s && Number.isFinite(s.x) && wharfBoxDistance(s.x, s.z) < W.obstacleM) obstacles.push({
+						x: s.x,
+						z: s.z,
+						r: W.vehicleR
+					});
+				}
+				for (const p of people) if (p && wharfBoxDistance(p.x, p.z) < W.obstacleM) obstacles.push({
+					x: p.x,
+					z: p.z,
+					r: W.personR
+				});
+				state = stepService(path, state, {
+					dt,
+					obstacles,
+					held: hold
+				});
+			},
+			/** index.js reset: the cars where the loop starts them (initialState). */
+			reset() {
+				state = initialState(path, 2);
+			},
+			/** WHARF_CAR_FIELDS for each car, as index.js draw() places it. */
+			packed() {
+				const out = [];
+				for (const car of state.cars) {
+					const p = carPose(path, car, railTop);
+					out.push(p.x, p.y, p.z, p.heading, p.pitch, car.mode === "dwell" ? car.door : 0, car.away ? 1 : 0, car.v);
+				}
+				return out;
+			},
+			/** The loop as the app sets it up: the box it is built and drawn round, the cars, the stops, the doors' swing. */
+			info() {
+				return {
+					source: "waterfront/wharf-streetcar",
+					cars: state.cars.map((c) => c.id),
+					box: [...BOX],
+					wakeM: W.wakeM,
+					hideM: W.hideM,
+					doors: {
+						swing: W.swing,
+						inset: W.inset
+					},
+					fields: WHARF_CAR_FIELDS,
+					sign: "wharf",
+					length: path.length,
+					stops: path.stops.map((s) => ({
+						id: s.id,
+						name: s.name,
+						...(({ x, z }) => ({
+							x,
+							z
+						}))(pathAt(path, s.s))
+					})),
+					poles: WHARF_POLES.length
+				};
+			}
+		};
+	}
+	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 71;
+	var CORE_VERSION = 72;
 	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 	var GUIDE_TOP = 26.8;
 	/**
@@ -157729,6 +158565,7 @@ var FogCityDriveCore = (function(exports) {
 		const terrainGround = (x, z) => meshGroundHeight(world, x, z);
 		const harbor = harness ? null : context?.harbor !== void 0 ? context.harbor : context?.roads ? null : createHarbor(slice.harbor, world, roads);
 		const cable = harness || options.cableCars === false ? null : context?.roads ? createCableCars(cityCableLine(context.roads, ground, context.intersections?.controls), { ground }) : slice.cableCars ? createCableCars(restoreCableLine(slice.cableCars), { ground }) : null;
+		const wharfCars = harness || options.wharfCars === false ? null : createWharfStreetcars({ ground: terrainGround });
 		const southDeck = harness ? null : context?.southDeck !== void 0 ? context.southDeck : context?.roads ? null : makeSouthDeck(slice);
 		const platform = harness ? null : pier39Platform(ground);
 		const wheelDeck = (x, z) => southDeck?.(x, z) ?? platform?.(x, z) ?? null;
@@ -158036,12 +158873,19 @@ var FogCityDriveCore = (function(exports) {
 		* 260 && Math.abs(p.z - car.z) < 260) movingPeople.push(p);`), so the traffic and the guided cab
 		* give way to a cable car on its rails as to people crossing. The cars' points are taken once a
 		* tick, before the cab moves (moving() is first called there: the guide's pace, else the tick's start).
+		* Since Dec 30 the Wharf loop's streetcars' points follow theirs, within the same reach (`for (const p
+		* of wharfCars.yieldPoints()) if (Math.abs(p.x - car.x) < 260 && Math.abs(p.z - car.z) < 260)
+		* movingPeople.push(p);`).
 		*/
 		let yielding = NO_ONE, yieldTick = -1;
 		function moving() {
 			if (yieldTick !== tick) {
 				yieldTick = tick;
 				yielding = cable ? cable.yieldPoints().filter((p) => Math.abs(p.x - car.x) < CABLE_CARS.yieldM && Math.abs(p.z - car.z) < CABLE_CARS.yieldM) : NO_ONE;
+				if (wharfCars) {
+					const wharf = wharfCars.yieldPoints().filter((p) => Math.abs(p.x - car.x) < WHARF_CARS.yieldM && Math.abs(p.z - car.z) < WHARF_CARS.yieldM);
+					if (wharf.length) yielding = yielding.concat(wharf);
+				}
 			}
 			return yielding.length ? crossing().concat(yielding) : crossing();
 		}
@@ -159015,7 +159859,7 @@ var FogCityDriveCore = (function(exports) {
 			if (harbor) out.push(...harbor.nearby(car));
 			return out;
 		}
-		/** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the street furniture kit, the city's places, the roadside, the south waterfront, the market's tables, the public art, the parked cars, the traffic, the streetcars, the cable cars, the kerb cars). */
+		/** What stands or drives near a point, as the race's cars meet it (main.js nearbyObjects: the street furniture kit, the city's places, the roadside, the south waterfront, the market's tables, the public art, the parked cars, the traffic, the streetcars, the Wharf loop's streetcars and poles, the cable cars, the kerb cars). */
 		const around = (point) => [
 			...runClub ? runClub.nearby(point) : [],
 			...kit ? kit.nearby(point) : [],
@@ -159028,6 +159872,7 @@ var FogCityDriveCore = (function(exports) {
 			...fleet ? fleet.nearby(point) : [],
 			...traffic ? traffic.nearby(point) : [],
 			...railsNear(point),
+			...wharfCars ? wharfCars.nearby(point) : [],
 			...cable ? cable.nearby(point) : [],
 			...kerbNearby(point)
 		];
@@ -159515,9 +160360,10 @@ var FogCityDriveCore = (function(exports) {
 			traffic?.reset();
 			standLamps();
 			rivalLamps = [];
-			rail = rails ? initialState(rails) : null;
+			rail = rails ? initialState$1(rails) : null;
 			railBodies = {};
 			railHeld = null;
+			wharfCars?.reset();
 			cable?.reset();
 			crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? [], (at) => [...fleet ? fleet.nearby(at) : [], ...kerbNearby(at)]) : null;
 			animals = crowd ? createAnimals(crowd) : null;
@@ -159712,7 +160558,7 @@ var FogCityDriveCore = (function(exports) {
 				ground,
 				surface: (x, z) => surface.kind(x, z)
 			});
-			railHeld = rails || cable ? railHoldFor(race.course) : null;
+			railHeld = rails || cable || wharfCars ? railHoldFor(race.course) : null;
 			clearKerbs(raceKeepOut(race.course, race.slots, race.entries.length >= CHASE.cars), Boolean(race.course.opening));
 			place(race.grid);
 			if (other) legTo(other.course.route);
@@ -160287,6 +161133,7 @@ var FogCityDriveCore = (function(exports) {
 			if (fleet) obstacles.push(...fleet.nearby(car));
 			if (traffic) obstacles.push(...traffic.nearby(car));
 			obstacles.push(...railsNear(car, true));
+			if (wharfCars) obstacles.push(...wharfCars.nearby(car));
 			if (cable) obstacles.push(...cable.nearby(car));
 			if ((kerbCars.length || life) && !harness) obstacles.push(...kerbNearby(car));
 			const level = harness ? null : onLevel(car, ground);
@@ -160900,7 +161747,7 @@ var FogCityDriveCore = (function(exports) {
 				];
 			}).map((v) => finite(v));
 		}
-		let rail = rails ? initialState(rails) : null, railBodies = {}, railHeld = null;
+		let rail = rails ? initialState$1(rails) : null, railBodies = {}, railHeld = null;
 		/**
 		* How far from the block's middle a streetcar can meet anything: a car looks for what is in its
 		* way (service.mjs obstruction) only where it will sweep the front slice of its body along its
@@ -160917,7 +161764,7 @@ var FogCityDriveCore = (function(exports) {
 				x: middle.x,
 				z: middle.z,
 				m: far + Math.hypot(1.25, SPEC.car.width / 2) + .15 + .5,
-				lookS: Math.max(...SERVICE$1.lookahead)
+				lookS: Math.max(...SERVICE$2.lookahead)
 			};
 		})() : null;
 		/**
@@ -160954,7 +161801,7 @@ var FogCityDriveCore = (function(exports) {
 			}
 			transit.step(car);
 			transitPeople = keepRiders(transit.people());
-			insideBodies = inside.update(transitPeople, rail.cars, rail.cars.map((c) => carPose(rails, c)), DT);
+			insideBodies = inside.update(transitPeople, rail.cars, rail.cars.map((c) => carPose$1(rails, c)), DT);
 		}
 		/**
 		* index.js update, after the traffic (main.js step): the cab's contacts this tick, the cab and the
@@ -160985,10 +161832,12 @@ var FogCityDriveCore = (function(exports) {
 		* `guests` before it is made again this tick: at first the kite fliers, main.js `guests =
 		* trailLife.fliers`); the signals at the tick the game has counted; a race's hold, as the
 		* streetcars'. Then index.js view, the game's once a drawn frame, here once a tick from the cab.
+		* Then the Wharf loop's streetcars, with the same vehicles and people (main.js `wharfCars.update({
+		* dt: DT, vehicles: cableVehicles, people: ... guests })`) and the same hold.
 		*/
 		let cableGuests = null;
 		function stepCable() {
-			if (!cable) return;
+			if (!cable && !wharfCars) return;
 			const vehicles = [];
 			const addVehicle = (st, hl = 2.3, hw = .95) => {
 				const sx = Math.sin(st.heading), cz = -Math.cos(st.heading);
@@ -161004,14 +161853,41 @@ var FogCityDriveCore = (function(exports) {
 			};
 			for (const v of traffic?.vehicles ?? []) if (v.state && !v.taken && v.active !== false) addVehicle(v.state, v.model?.dimensions?.halfLength, v.model?.dimensions?.halfWidth);
 			addVehicle(car, CAR.halfLength, CAR.halfWidth);
-			cable.setHold(race ? railHeld : null);
-			cable.update({
-				dt: DT,
-				vehicles,
-				people: cableGuests ?? (trailLife ? trailLife.fliers : NO_ONE),
-				tick: tick + 1
-			});
-			cable.view(car, DT);
+			const people = cableGuests ?? (trailLife ? trailLife.fliers : NO_ONE);
+			if (cable) {
+				cable.setHold(race ? railHeld : null);
+				cable.update({
+					dt: DT,
+					vehicles,
+					people,
+					tick: tick + 1
+				});
+				cable.view(car, DT);
+			}
+			if (wharfCars) {
+				wharfCars.setHold(race ? railHeld : null);
+				wharfCars.update({
+					dt: DT,
+					vehicles,
+					people
+				});
+			}
+		}
+		/**
+		* WHARF_CAR_FIELDS for each of the Wharf loop's two streetcars after the last tick
+		* (core/wharf-streetcars.mjs packed), or none without them.
+		*/
+		function wharfStreetcarsPacked() {
+			return wharfCars ? wharfCars.packed().map((v) => finite(v)) : [];
+		}
+		/**
+		* The Wharf loop's streetcars as the app sets them up, or null without them: the cars' ids, the
+		* loop's box and the reaches the cars are built and drawn within (index.js view), the doors'
+		* swing, the fields of wharfStreetcarsPacked, the sign they show (streetcar.fcm's `sign-wharf`)
+		* and the stops (core/wharf-streetcars.mjs info).
+		*/
+		function wharfStreetcarInfo() {
+			return wharfCars ? wharfCars.info() : null;
 		}
 		/**
 		* CABLE_CAR_FIELDS for each of the six cable cars after the last tick (core/cable-cars.mjs
@@ -161114,7 +161990,7 @@ var FogCityDriveCore = (function(exports) {
 		function streetcarsPacked() {
 			if (!rail) return [];
 			return rail.cars.flatMap((c) => {
-				const p = carPose(rails, c);
+				const p = carPose$1(rails, c);
 				return [
 					p.x,
 					p.y,
@@ -161286,7 +162162,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 71,
+				coreVersion: 72,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -161329,6 +162205,7 @@ var FogCityDriveCore = (function(exports) {
 				traffic: traffic?.vehicles.length ?? 0,
 				people: crowd?.people.length ?? 0,
 				streetcars: rail?.cars.length ?? 0,
+				wharfStreetcars: wharfCars?.state.cars.length ?? 0,
 				kit: kit?.items.length ?? 0,
 				kitKnockable: kit?.knockable.size ?? 0,
 				harborSites: harbor?.model.sites.length ?? 0
@@ -161602,6 +162479,8 @@ var FogCityDriveCore = (function(exports) {
 			streetcarInfo,
 			streetcarsPacked,
 			streetcarRidersPacked,
+			wharfStreetcarInfo,
+			wharfStreetcarsPacked,
 			cableCarInfo,
 			cableCarsPacked,
 			cableCarCrew,
@@ -161617,6 +162496,10 @@ var FogCityDriveCore = (function(exports) {
 			/** The cable cars' service (core/cable-cars.mjs: state, nearby, yieldPoints, events), for tests; null without the line. */
 			get cableCars() {
 				return cable;
+			},
+			/** The Wharf loop's streetcars (core/wharf-streetcars.mjs: state, nearby, yieldPoints), for tests; null without them. */
+			get wharfStreetcars() {
+				return wharfCars;
 			},
 			rails,
 			/** The F line's riders on foot and aboard after the last tick (riders index.mjs people()), for tests; empty without the crowd. */
@@ -162450,6 +163333,18 @@ var FogCityDriveCore = (function(exports) {
 			* has none. A table's heading is where its deck is turned after the last tick.
 			*/
 			cableCars: () => JSON.stringify(core.cableCarInfo()),
+			/**
+			* The F line's two streetcars on the Fisherman's Wharf loop (since Dec 30) as JSON ({ source,
+			* cars, box, wakeM, hideM, doors: { swing, inset }, fields, sign, length, stops, poles };
+			* drive-core.mjs wharfStreetcarInfo), or "null" when the drive has none.
+			*/
+			wharfStreetcars: () => JSON.stringify(core.wharfStreetcarInfo()),
+			/**
+			* The Wharf loop's streetcars after the last tick (drive-core.mjs wharfStreetcarsPacked):
+			* WHARF_CAR_FIELDS for each car, in the order of wharfStreetcars().cars (its body on its trucks,
+			* heading, pitch, its doors' opening, 1 while a race holds it off the street, its speed).
+			*/
+			wharfStreetcarPoses: () => core.wharfStreetcarsPacked(),
 			/**
 			* The cable cars after the last tick (drive-core.mjs cableCarsPacked): CABLE_CAR_FIELDS for each
 			* car, in the order of cableCars().cars (its body on the slot, heading, pitch, its board (1:

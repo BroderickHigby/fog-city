@@ -192,3 +192,105 @@ public struct StreetcarRider: Equatable {
         return out
     }
 }
+
+/// The F line's two streetcars on the Fisherman's Wharf loop (since Dec 30), as the drive core runs
+/// them (DriveCore.wharfStreetcars(): visionos/core/wharf-streetcars.mjs info). Their service is the
+/// web game's own (waterfront/wharf-streetcar/service.mjs: west on Jefferson St, south on Jones St to
+/// lay over at Jones & Beach, east on Beach St and one block of Powell St back, stopping at the three
+/// real stops with the doors open, keeping their spacing, stopping short of anything on their rails,
+/// and off the street while a race holds it); the core hands each car's pose a tick at a time
+/// (WharfStreetcarPose). The rails and the overhead line are the scenery's. Nothing here decides
+/// where a car is.
+public struct WharfStreetcarInfo: Decodable, Equatable {
+    /// One of the loop's stops: where a car's middle halts.
+    public struct Stop: Decodable, Equatable {
+        public var id: String
+        public var name: String
+        public var x: Double
+        public var z: Double
+    }
+    public var source: String
+    public var cars: [String]
+    /// The box round the loop (site.mjs BOX: x0, z0, x1, z1).
+    public var box: [Double]
+    /// index.js view: the cars are built once the viewer comes within `wakeM` of the box, and drawn
+    /// while within `hideM` of it.
+    public var wakeM: Double
+    public var hideM: Double
+    /// How index.js swings a door leaf (as the Embarcadero's cars).
+    public var doors: StreetcarInfo.Doors
+    public var fields: [String]
+    /// The sign the cars show at both ends (the scene's streetcar sign node for it).
+    public var sign: String
+    public var length: Double
+    public var stops: [Stop]
+    /// How many overhead poles stand along the loop (solid to the cab; drawn in the scenery).
+    public var poles: Int
+    /// How far (x, z) is from the loop's box (index.js boxDistance).
+    public func boxDistance(x: Double, z: Double) -> Double {
+        guard box.count == 4 else { return .infinity }
+        return hypot(max(box[0] - x, 0, x - box[2]), max(box[1] - z, 0, z - box[3]))
+    }
+}
+
+/// What index.js view() decides for a viewer: nothing is built until the viewer first comes within
+/// wakeM of the loop's box, and once built the cars are drawn while the viewer is within hideM.
+public struct WharfStreetcarView: Equatable {
+    public private(set) var built = false
+    public init() {}
+    /// Whether the cars are drawn for a viewer at (x, z), as index.js view() leaves its group.
+    public mutating func shown(_ info: WharfStreetcarInfo, x: Double, z: Double) -> Bool {
+        let d = info.boxDistance(x: x, z: z)
+        if !built, d < info.wakeM { built = true }
+        return built && d < info.hideM
+    }
+}
+
+/// One of the Wharf loop's streetcars at a tick, as index.js draw() places it: the body over the rail
+/// top between its trucks (service.mjs carPose), its doors' opening while it dwells at a stop (0 shut
+/// to 1), and whether a race holds it off the street (`away`: folded out of sight).
+public struct WharfStreetcarPose: Equatable {
+    public var x: Double
+    public var y: Double
+    public var z: Double
+    public var heading: Double
+    public var pitch: Double
+    public var open: Double
+    public var away: Bool
+    public var v: Double
+    public init(x: Double, y: Double, z: Double, heading: Double, pitch: Double, open: Double, away: Bool, v: Double) {
+        self.x = x; self.y = y; self.z = z; self.heading = heading; self.pitch = pitch; self.open = open; self.away = away; self.v = v
+    }
+    /// A car's numbers in a packed list (wharf-streetcars.mjs WHARF_CAR_FIELDS).
+    public static let width = 8
+    /// The cars of a packed list (rows of `width` numbers; an unfinished last row is left out).
+    public static func cars(packed values: [Double]) -> [WharfStreetcarPose] {
+        var out: [WharfStreetcarPose] = []
+        var at = 0
+        while at + width <= values.count {
+            let v = values[at..<(at + width)].map { $0.isFinite ? $0 : 0 }
+            let base = v.startIndex
+            out.append(WharfStreetcarPose(x: v[base], y: v[base + 1], z: v[base + 2], heading: v[base + 3], pitch: v[base + 4],
+                                          open: min(max(v[base + 5], 0), 1), away: v[base + 6] > 0.5, v: v[base + 7]))
+            at += width
+        }
+        return out
+    }
+    /// The cars a share `t` (0...1) of the way from one tick's to the next. A car that went off the
+    /// street or came back, or jumped (a new drive), is drawn as the later tick has it.
+    public static func between(_ a: [WharfStreetcarPose], _ b: [WharfStreetcarPose], _ t: Double) -> [WharfStreetcarPose] {
+        guard t < 1, a.count == b.count else { return b }
+        let share = min(max(t, 0), 1)
+        return zip(a, b).map { was, now in
+            guard was.away == now.away, hypot(now.x - was.x, now.z - was.z) < StreetcarPose.jumpM else { return now }
+            let mix = { (p: Double, q: Double) in p + (q - p) * share }
+            let turn = remainder(now.heading - was.heading, 2 * Double.pi)
+            return WharfStreetcarPose(x: mix(was.x, now.x), y: mix(was.y, now.y), z: mix(was.z, now.z), heading: was.heading + turn * share,
+                                      pitch: mix(was.pitch, now.pitch), open: mix(was.open, now.open), away: now.away, v: mix(was.v, now.v))
+        }
+    }
+    /// The car in the game's coordinates as index.js draws it: at (x, y, z), turned YXZ by (pitch, -heading, 0).
+    public var matrix: simd_float4x4 {
+        translation(x, y, z) * rotationY(-heading) * rotationX(pitch)
+    }
+}

@@ -2,7 +2,9 @@
 // (waterfront/streetcar/model.js signTexture: the route letter and the destination, cream on black),
 // taken from the game's own code in a browser rather than redrawn here: one picture for each leg's
 // destination, as index.js makes them (`signTexture('F', leg.destination)` for the run to
-// Washington St and the run back to the Ferry Building). They are small PNGs, committed in
+// Washington St and the run back to the Ferry Building), and since Dec 30 the Fisherman's Wharf loop's
+// (waterfront/wharf-streetcar/index.js: `signTexture('F', 'Fisherman\u2019s Wharf')` at both ends of its
+// two cars, which the app draws with the same model). They are small PNGs, committed in
 // visionos/FogCityVision/Resources/Streetcar/ with a record (streetcar-signs.json) of what they were
 // made from; export-scene.mjs puts them on the signs at both ends of each car. Text is drawn with the
 // fonts of the machine that captures (the game names Helvetica, then Arial).
@@ -21,6 +23,7 @@ export const SIGN_FORMAT = 'fog-city-vision-streetcar-signs';
 export const SIGN_FORMAT_VERSION = 1;
 const MODEL = 'waterfront/streetcar/model.js';
 const INDEX = 'waterfront/streetcar/index.js';
+const WHARF = 'waterfront/wharf-streetcar/index.js';
 const TOOLS = ['visionos/tools/capture-streetcar-signs.mjs', 'visionos/tools/streetcar-signs-entry.mjs'];
 
 const sha = (data) => createHash('sha256').update(data).digest('hex');
@@ -28,7 +31,9 @@ const read = (path) => readFileSync(new URL(path, root), 'utf8');
 
 /**
  * The signs index.js makes: its route letter, and each leg's destination (alignment.mjs buildAlignment:
- * the run from the south terminal goes to the north one's name, and back), and model.js's drawing.
+ * the run from the south terminal goes to the north one's name, and back), the Wharf loop's one
+ * sign (`wharf`: its index.js's route letter and words, which must be the line's letter), and
+ * model.js's drawing.
  */
 export function signSource() {
   const index = read(INDEX), model = read(MODEL);
@@ -36,7 +41,9 @@ export function signSource() {
   const from = model.indexOf('export function signTexture(route,destination){');
   const to = from < 0 ? -1 : model.indexOf('\n}\n', from);
   if (!route || from < 0 || to < 0) throw new Error(`${INDEX} or ${MODEL}: the signs are not made as they were (update capture-streetcar-signs.mjs)`);
-  const legs = [{ id: 'nb', destination: LAYOUT.terminals.north.name }, { id: 'sb', destination: LAYOUT.terminals.south.name }];
+  const wharf = /\{ map: signTexture\('(\w+)', '([^']+)'\) \}/.exec(read(WHARF));
+  if (!wharf || wharf[1] !== route) throw new Error(`${WHARF}: its sign is not made as it was (update capture-streetcar-signs.mjs)`);
+  const legs = [{ id: 'nb', destination: LAYOUT.terminals.north.name }, { id: 'sb', destination: LAYOUT.terminals.south.name }, { id: 'wharf', destination: JSON.parse(`"${wharf[2]}"`) }];
   return { route, legs, source: model.slice(from, to + 2) };
 }
 

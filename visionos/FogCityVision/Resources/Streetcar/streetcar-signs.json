@@ -3,8 +3,8 @@
  "formatVersion": 1,
  "inputs": {
   "waterfront/streetcar/model.js signTexture": "e1eb0c33b6ee26e47968b5f6d5f3cf3b6cc3777e44dd35bb93980db3fd05292d",
-  "waterfront/streetcar/index.js signs": "1078bea6d373fe690c8e576dcfcb508f8d840b8850578543c1d2e81df53ec9c8",
-  "visionos/tools/capture-streetcar-signs.mjs": "aeeb1ffffa15fa722fa33af93d511068d3bfdf3a96bdd2eeb77f84cabb1fc688",
+  "waterfront/streetcar/index.js signs": "99c5a643cff31c5d3f261dcece7bd0c7e6a9d01b4c8a031f110fd3ab1f6b4fa0",
+  "visionos/tools/capture-streetcar-signs.mjs": "ce6358b68691d3181054498066e7744437bf8b2fad7a1ab88d8591be2f081b10",
   "visionos/tools/streetcar-signs-entry.mjs": "80e9efa74649f1e0e7aec1cb2bd219ec95bba25993408eb631f35e86995bfc3d"
  },
  "route": "F",
@@ -16,6 +16,10 @@
   {
    "id": "sb",
    "destination": "Ferry Building"
+  },
+  {
+   "id": "wharf",
+   "destination": "Fisherman’s Wharf"
   }
  ],
  "images": {
@@ -34,6 +38,14 @@
     512,
     96
    ]
+  },
+  "sign-wharf.png": {
+   "sha256": "4a5b2c061655f4c1a630dccb11873fdcc124cb97454c1999f0001cf4be87caa3",
+   "bytes": 8116,
+   "size": [
+    512,
+    96
+   ]
   }
  },
  "texture": {
@@ -42,6 +54,10 @@
    "flipY": true
   },
   "sb": {
+   "srgb": true,
+   "flipY": true
+  },
+  "wharf": {
    "srgb": true,
    "flipY": true
   }
@@ -55,6 +71,11 @@
   "sb": {
    "letter": 0.106656346749226,
    "words": 0.14244106359649122,
+   "corner": 0
+  },
+  "wharf": {
+   "letter": 0.106656346749226,
+   "words": 0.1177014802631579,
    "corner": 0
   }
  },

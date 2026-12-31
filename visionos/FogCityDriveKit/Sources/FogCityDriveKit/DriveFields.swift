@@ -917,6 +917,8 @@ public struct DriveInfo: Decodable {
     public var traffic: Int?
     /// How many of the F line's streetcars run in the median (DriveCore.streetcars() describes them); 0 or nil on a drive without the line.
     public var streetcars: Int?
+    /// How many streetcars run the Fisherman's Wharf loop (DriveCore.wharfStreetcars() describes them); 0 or nil on a drive without them.
+    public var wharfStreetcars: Int?
 }
 
 /// Where the ghost car stands (ghost/codec.mjs ghostPoseAt, as ghost/view.js update places it): the

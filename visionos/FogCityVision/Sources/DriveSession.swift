@@ -138,6 +138,8 @@ final class DriveSession {
     private var riderBodies: RiderBodies?
     /// The F line's two streetcars in the median (the game's model; the drive says where).
     private var streetcars: Streetcars?
+    /// The F line's two streetcars on the Fisherman's Wharf loop (the same model; the drive says where).
+    private var wharfStreetcars: WharfStreetcars?
     /// The Powell–Hyde cable cars (the game's line and cars; the drive says where), or nil with -cableCars NO.
     private var cableCars: CableCarsView?
     /// Their bell, clatter and hum (the game's cable-car/audio.js, heard from the eye).
@@ -1035,6 +1037,18 @@ final class DriveSession {
                 }
                 await Task.yield()
             }
+            // The Fisherman's Wharf loop's streetcars (since Dec 30): the same PCC car, its own glass and sign; the drive runs the loop.
+            if let scene = manifest.streetcars, let wharf = scene.wharf, let listed = runner.sync({ $0.core.wharfStreetcars() }), let info = listed {
+                do {
+                    let cars = try WharfStreetcars(scene: scene, wharf: wharf, info: info, dir: dir) { [weak self] entity in self?.lightFromSky(entity) }
+                    world.addChild(cars.root)
+                    wharfStreetcars = cars
+                    say("\(info.cars.count) streetcars on the Fisherman's Wharf loop (\(info.stops.map(\.name).joined(separator: ", ")))")
+                } catch {
+                    say("could not load the Wharf loop's streetcar \(scene.file): \(error)")
+                }
+                await Task.yield()
+            }
             // The Powell–Hyde cable cars: the game's track, turntables, cars and people; the drive runs the line.
             if model.cableCars, let scene = manifest.cableCars, let listed = runner.sync({ $0.core.cableCars() }), let info = listed {
                 do {
@@ -1672,6 +1686,7 @@ final class DriveSession {
         }
         streetcars?.update(out.streetcars, viewer: e)
         streetcars?.riders(out.streetcarRiders, poses: out.streetcars, viewer: e)
+        wharfStreetcars?.update(out.wharfCars, viewer: e)
         // (a waiting line's simple figures stay out while its real people, a park group, stand there:
         // only while the park's groups are drawn at all)
         let standing: Set<Int> = parkLife == nil ? [] : Set((out.parkLife?.groups ?? []).map { $0.id })

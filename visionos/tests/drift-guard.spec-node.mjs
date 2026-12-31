@@ -740,7 +740,7 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   assert.ok(nearby.indexOf('...street.nearby(point)') > 0 && nearby.indexOf('...parked.nearby(point)') > nearby.indexOf('...street.nearby(point)'));
   assert.ok(main.includes('body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)],'), 'the rivals meet them too');
   assert.ok(core.indexOf('if (fleet) obstacles.push(...fleet.nearby(car));') > core.indexOf('let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []), ...(places ? places.nearby(car).filter((o) => !o.person) : []), ...(presidio ? presidio.nearby(car) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);'));
-  assert.ok(core.includes('street: harness ? null : (point) => around(point).concat(beachCarBarrier(point)),') && core.includes('const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
+  assert.ok(core.includes('street: harness ? null : (point) => around(point).concat(beachCarBarrier(point)),') && core.includes('const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(wharfCars ? wharfCars.nearby(point) : []), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
   // -- shoved: after the roadside's props, before the race hears of the tick's contacts
   const order = ['street.update(DT, contacts);', 'parked.update(contacts, peopleNear);', 'race.impacts(contacts);'].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], 'main.js step order');
@@ -1017,7 +1017,7 @@ test('the assisted drive among traffic still keeps the road rules as main.js kee
   assert.ok(core.includes('const stopping = shift ? fareNow.stopping : readRule(near);'));
   assert.ok(core.includes('if (guide && guide.readAt !== tick + 1) readRule(navigation.nearest(car.x, car.z));'));
   // -- what stands near a point, for that clear stretch and for the race's cars
-  assert.ok(core.includes('const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
+  assert.ok(core.includes('const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []), ...(places ? places.nearby(point) : []), ...(presidio ? presidio.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(wharfCars ? wharfCars.nearby(point) : []), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
   // -- the wait at a red light as the game's dashboard words it
   assert.ok(read('waterfront/instruments.js').includes("export const greenNote = (note, seconds) => [note, 'Green in ' + seconds + ' s'].filter(Boolean).join(' · ');"));
 });
@@ -2190,7 +2190,7 @@ test('the streetcars still run, meet the cab and the traffic, hold for a race an
   inOrder(main, [
     'const streetcars = createStreetcars(scene, {', 'world,', 'roads,', 'muni: startTransit,', 'assetRoot: CITY_ASSET_ROOT, renderer,',
     'return shore === null ? curbs.contact(x, z) || streetcars.contact(x, z) || highwayMedian(x, z) || surface.height(x, z)',
-    // (the Wharf loop's F-line cars, wharf-streetcar/, between the streetcars and the cable cars: not carried, README gaps)
+    // (the Wharf loop's F-line cars, wharf-streetcar/, between the streetcars and the cable cars: core/wharf-streetcars.mjs, its own test below)
     '...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...wharfCars.nearby(point), ...cablecars.nearby(point),',
     "rails: (held) => { streetcars.setHold?.(held); wharfCars.setHold(held); cablecars.setHold?.(held); },",
     'streetcars.reset();',
@@ -2245,7 +2245,7 @@ test('the streetcars still run, meet the cab and the traffic, hold for a race an
   inOrder(core, [
     'return shore === null ? kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, kerbContact(x, z)) : shore.h;',
     'traffic?.reset();', 'rail = rails ? railsAtStart(rails) : null;', 'railHeld = null;',
-    'railHeld = rails || cable ? railHoldFor(race.course) : null;',
+    'railHeld = rails || cable || wharfCars ? railHoldFor(race.course) : null;',
     'if (traffic) obstacles.push(...traffic.nearby(car));', 'obstacles.push(...railsNear(car, true));',
     'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());', 'stepRails(contacts);',
     'return { x: middle.x, z: middle.z, m: far + Math.hypot(1.25, RAIL_SPEC.car.width / 2) + 0.15 + 0.5, lookS: Math.max(...RAIL_SERVICE.lookahead) };',
@@ -6365,7 +6365,7 @@ test('the cable cars still run, meet the cab, give way to and are given way by t
     'const ground = (x, z) => roadGround(world, x, z);',
     "const cablecars = createCablecars(scene, { roads, ground, site: turnaroundSite, quality: low ? 'low' : 'high',",
     "let transitPeople = keepRiders(transit.people()), guests = trailLife.fliers;",
-    // (the Wharf loop's F-line cars, wharf-streetcar/, between the streetcars and the cable cars: not carried, README gaps)
+    // (the Wharf loop's F-line cars, wharf-streetcar/, between the streetcars and the cable cars: core/wharf-streetcars.mjs, its own test below)
     '...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...wharfCars.nearby(point), ...cablecars.nearby(point),',
     "rails: (held) => { streetcars.setHold?.(held); wharfCars.setHold(held); cablecars.setHold?.(held); },",
     'cablecars.reset();',
@@ -6498,6 +6498,103 @@ test('the sound bank is still one recording sliced by frame, and the captures sl
     'decoded.copyToChannel(data.getChannelData(0).subarray(from, from + count), 0);',
   ], 'capture-cabin-contact.mjs');
   assert.deepEqual(missed, [], 'lines of the game or of the tools that have moved');
+});
+
+test('the Wharf loop\'s streetcars still run, meet the cab, give way to and are given way by the traffic and hold for a race as main.js and wharf-streetcar/index.js do', () => {
+  const index = read('waterfront/wharf-streetcar/index.js'), service = read('waterfront/wharf-streetcar/service.mjs');
+  const core = read('visionos/core/drive-core.mjs'), mine = read('visionos/core/wharf-streetcars.mjs'), bridge = read('visionos/core/bridge.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  // (the game: made on the terrain's ground; met after the streetcars and before the cable cars; held by a
+  // race with them; reset between them; its points handed to the traffic after the cable cars'; stepped after
+  // the cable cars with the same vehicles and guests)
+  inOrder(main, [
+    "import { createWharfStreetcars } from './wharf-streetcar/index.js';",
+    'const terrainGround = (x, z) => meshGroundHeight(world, x, z);',
+    "const wharfCars = createWharfStreetcars(scene, { ground: terrainGround, quality: low ? 'low' : 'high' });",
+    '...streetcars.nearby(point), ...wharfCars.nearby(point), ...cablecars.nearby(point),',
+    "rails: (held) => { streetcars.setHold?.(held); wharfCars.setHold(held); cablecars.setHold?.(held); },",
+    'streetcars.reset();', 'wharfCars.reset();', 'cablecars.reset();',
+    'for (const p of cablecars.yieldPoints()) if (Math.abs(p.x - car.x) < 260 && Math.abs(p.z - car.z) < 260) movingPeople.push(p);',
+    'for (const p of wharfCars.yieldPoints()) if (Math.abs(p.x - car.x) < 260 && Math.abs(p.z - car.z) < 260) movingPeople.push(p);',
+    'cablecars.update({ dt: DT, vehicles: cableVehicles, people: walking.player ? guests.concat(walking.player) : guests,',
+    'wharfCars.update({ dt: DT, vehicles: cableVehicles, people: walking.player ? guests.concat(walking.player) : guests });',
+  ], 'main.js');
+  // (index.js's glue, which core/wharf-streetcars.mjs mirrors)
+  inOrder(index, [
+    "import OVERHEAD_POLES from './overhead.json' with { type: 'json' };",
+    'export const POLES = OVERHEAD_POLES.poles.map(([s, x, z, u, hx, hz]) => ({ s, x, z, u, hx, hz }));',
+    'export const RAIL_LIFT = 0.272;',
+    'export function boxDistance(x, z) {', 'const [x0, z0, x1, z1] = BOX;', 'return Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));',
+    'const railTop = (x, z) => ground(x, z) + RAIL_LIFT;', 'let state = initialState(path, CARS), hold = null, viewer = null, frozen = false;',
+    "const open = car.mode === 'dwell' ? car.door : 0;",
+    'const angle = (side > 0 ? open : 0) * 1.45;',
+    'const turn = side > 0 ? (leaf ? Math.PI + angle : -angle) : leaf ? Math.PI - angle : angle;',
+    'local.makeRotationY(turn).setPosition(side * (HW - 0.02), 0, leaf ? z1 : z0);',
+    'return state.cars.filter((car) => !car.away).map((car) => {', 'const p = carPose(path, car, railTop);',
+    "const body = { key: car.id, mass: SPEC.car.mass, x: p.x, z: p.z, vx: p.tx * car.v, vz: p.tz * car.v, box: { heading: p.heading, hl: HALF, hw: HW }, y: p.y, kind: 'streetcar', height: SPEC.car.height };",
+    'if (boxDistance(point.x, point.z) > 60) return [];', 'const out = poleCircles(POLES, point);', 'for (const { p, body } of bodies()) {',
+    'if (Math.hypot(point.x - p.x, point.z - p.z) > 40) continue;', 'const span = HALF - HW;',
+    'for (let i = 0; i < 10; i++) { const o = -span + (2 * span * i) / 9; out.push({ x: p.x + p.tx * o, z: p.z + p.tz * o, r: HW, person: false, body }); }',
+    'for (const { p } of bodies()) for (let o = -HALF; o <= HALF + 4; o += 3) out.push({ x: p.x + p.tx * o, z: p.z + p.tz * o, r: 1.4, streetcar: true });',
+    "setHold(fn) { hold = typeof fn === 'function' ? fn : null; },",
+    'for (const v of vehicles) { const s = v.state ?? v; if (s && Number.isFinite(s.x) && boxDistance(s.x, s.z) < 30) obstacles.push({ x: s.x, z: s.z, r: 1.0 }); }',
+    'for (const p of people) if (p && boxDistance(p.x, p.z) < 30) obstacles.push({ x: p.x, z: p.z, r: 0.35 });',
+    'if (frozen) return;', 'state = stepService(path, state, { dt, obstacles, held: hold });',
+    'reset() { if (!frozen) state = initialState(path, CARS); },',
+  ], 'wharf-streetcar/index.js');
+  inOrder(service, ["export const HALF = SPEC.car.length / 2, HW = SPEC.car.width / 2;", 'if (car.away) {', 'export function carPose(path, car, railTop) {'], 'wharf-streetcar/service.mjs');
+  // (the core's mirror of it, with index.js's numbers in WHARF_CARS)
+  inOrder(mine, [
+    "import OVERHEAD_POLES from '../../waterfront/wharf-streetcar/overhead.json' with { type: 'json' };",
+    'export const WHARF_POLES = OVERHEAD_POLES.poles.map(([s, x, z, u, hx, hz]) => ({ s, x, z, u, hx, hz }));',
+    'export const WHARF_RAIL_LIFT = 0.272;',
+    'nearM: 60, carM: 40, circles: 10, yieldStep: 3, yieldAhead: 4, yieldR: 1.4, obstacleM: 30, vehicleR: 1.0, personR: 0.35,',
+    'yieldM: 260, swing: 1.45, inset: 0.02, wakeM: WAKE_M, hideM: HIDE_M,',
+    'const [x0, z0, x1, z1] = BOX;', 'return Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));',
+    'const railTop = (x, z) => ground(x, z) + WHARF_RAIL_LIFT;', 'let state = initialState(path, CARS), hold = null;',
+    'return state.cars.filter((car) => !car.away).map((car) => {', 'const p = carPose(path, car, railTop);',
+    "const body = { key: car.id, mass: SPEC.car.mass, x: p.x, z: p.z, vx: p.tx * car.v, vz: p.tz * car.v, box: { heading: p.heading, hl: HALF, hw: HW }, y: p.y, kind: 'streetcar', height: SPEC.car.height };",
+    'if (wharfBoxDistance(point.x, point.z) > W.nearM) return [];', 'const out = poleCircles(WHARF_POLES, point);', 'for (const { p, body } of bodies()) {',
+    'if (Math.hypot(point.x - p.x, point.z - p.z) > W.carM) continue;', 'const span = HALF - HW;',
+    'for (let i = 0; i < W.circles; i++) { const o = -span + (2 * span * i) / (W.circles - 1); out.push({ x: p.x + p.tx * o, z: p.z + p.tz * o, r: HW, person: false, body }); }',
+    'for (const { p } of bodies()) for (let o = -HALF; o <= HALF + W.yieldAhead; o += W.yieldStep) out.push({ x: p.x + p.tx * o, z: p.z + p.tz * o, r: W.yieldR, streetcar: true });',
+    "setHold(fn) { hold = typeof fn === 'function' ? fn : null; },",
+    'for (const v of vehicles) { const s = v.state ?? v; if (s && Number.isFinite(s.x) && wharfBoxDistance(s.x, s.z) < W.obstacleM) obstacles.push({ x: s.x, z: s.z, r: W.vehicleR }); }',
+    'for (const p of people) if (p && wharfBoxDistance(p.x, p.z) < W.obstacleM) obstacles.push({ x: p.x, z: p.z, r: W.personR });',
+    'state = stepService(path, state, { dt, obstacles, held: hold });',
+    'reset() { state = initialState(path, CARS); },',
+    "out.push(p.x, p.y, p.z, p.heading, p.pitch, car.mode === 'dwell' ? car.door : 0, car.away ? 1 : 0, car.v);",
+  ], 'core/wharf-streetcars.mjs');
+  // (the core: made on its terrain's ground; the cab's obstacles and the rivals' after the streetcars and
+  // before the cable cars; the points after the cable cars'; reset before them; held with them; stepped after
+  // them with their vehicles and people)
+  inOrder(core, [
+    'const terrainGround = (x, z) => meshGroundHeight(world, x, z);',
+    "const wharfCars = harness || options.wharfCars === false ? null : createWharfStreetcars({ ground: terrainGround });",
+    'yielding = cable ? cable.yieldPoints().filter((p) => Math.abs(p.x - car.x) < CABLE_CARS.yieldM && Math.abs(p.z - car.z) < CABLE_CARS.yieldM) : NO_ONE;',
+    'const wharf = wharfCars.yieldPoints().filter((p) => Math.abs(p.x - car.x) < WHARF_CARS.yieldM && Math.abs(p.z - car.z) < WHARF_CARS.yieldM);',
+    'if (wharf.length) yielding = yielding.concat(wharf);',
+    '...railsNear(point), ...(wharfCars ? wharfCars.nearby(point) : []), ...(cable ? cable.nearby(point) : []),',
+    'wharfCars?.reset();', 'cable?.reset();',
+    'railHeld = rails || cable || wharfCars ? railHoldFor(race.course) : null;',
+    'obstacles.push(...railsNear(car, true));', 'if (wharfCars) obstacles.push(...wharfCars.nearby(car));', 'if (cable) obstacles.push(...cable.nearby(car));',
+    'stepRails(contacts);', 'stepCable();',
+    'cable.update({ dt: DT, vehicles, people, tick: tick + 1 });',
+    'wharfCars.setHold(race ? railHeld : null);', 'wharfCars.update({ dt: DT, vehicles, people });',
+  ], 'drive-core.mjs');
+  inOrder(bridge, ['wharfStreetcars: () => JSON.stringify(core.wharfStreetcarInfo()),', 'wharfStreetcarPoses: () => core.wharfStreetcarsPacked(),'], 'bridge.mjs');
+  // (and the scenery keeps the loop's rails and overhead, the street's, but not the moving cars)
+  assert.ok(read('visionos/tools/capture-scenery.mjs').includes("if (top === 'Wharf F-line streetcars') return /^wharf-streetcar-(rails|overhead)$/.test(names[1] ?? '');"), 'capture-scenery keeps the rails and overhead');
+  assert.deepEqual(missed, []);
 });
 
 test('the cable cars still sound as cable-car/audio.js does, and the app hears them by its rules', () => {
