@@ -124,6 +124,8 @@ const voices = {
 // ---------------------------------------------------------------- the chapters
 /** What the issue asks for: seconds until a button names the next chapter, words in the line that says why, words on the screen with it. */
 export const TOLD = Object.freeze({ seconds: 5, why: 8, screen: 12 });
+/** So long a player reads an offer over the street before they press its button (s). */
+const READS = 1;
 /** What the start card may not do, in words: `why` is its line, `texts` all that stands on the screen with it ([{ where, text, count }]). */
 export function cardFaults({ why, texts }) {
   const bad = [], all = texts.reduce((n, t) => n + t.count, 0);
@@ -229,6 +231,8 @@ function chapterPlay(hand) {
       throw new StepFailed(`${seconds} s, and no button names "${name}" for ${hand === 'pad' ? 'a controller' : 'the keys'}`, { line: now.line, offer: now.offer, card: now.card, next: now.next, onFoot: now.onFoot, race: now.race });
     }
     const b = button(v, name), after = look ? round(v.t - look.t) : null;
+    // (a line that has just come up over the street: a press in its first 0.7 s was meant for a rider and calls one, missions/starts.mjs. A player reads it first)
+    if (b.how === 'offer') await s.pass(READS);
     await s.quiet('moved', 60); // (a picture covers the way there)
     await hands[b.how](s);
     return { ...b, after };

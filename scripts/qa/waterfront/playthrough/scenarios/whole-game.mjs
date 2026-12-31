@@ -17,6 +17,8 @@ import { densify, loadRoads, streetGraph, wayOn } from './street-plan.mjs';
 
 const game = await import('../../../../../waterfront/sticky/opening-starts.mjs').catch(() => null);
 const RACING = ['grid', 'countdown', 'racing'], RIDES = 5, MPH = 2.23694;
+/** From so near its middle the car's door opens (m). */
+const REACH = 3;
 const dollars = (cents) => (cents < 0 ? '-$' : '$') + (Math.abs(cents) / 100).toFixed(2);
 
 /** The district of the first race for this seed; null for a game that has only one. */
@@ -57,7 +59,13 @@ export const scenario = {
       return card;
     };
     const intoCar = async () => {
-      if (!(await s.view()).onFoot) return;
+      const now = await s.view(), away = (v) => Math.hypot(v.onFoot.x - v.car.x, v.onFoot.z - v.car.z);
+      if (!now.onFoot) return;
+      // (a fight on foot can end 200 feet from the car, where Y opens no door: seen with a smart trainer beside the robot, Dec 31)
+      if (away(now) > REACH) {
+        await s.goal({ kind: 'walk', to: { x: now.car.x, z: now.car.z }, run: true, within: REACH - .4 });
+        await s.until(`the way back to the car (${Math.round(away(now) * 3.28)} feet)`, (v) => !v.onFoot || away(v) <= REACH, { sim: 90 });
+      }
       await hand.rest(); await s.tap(HAND.door, 8);
       await s.until('the player back in the car', (v) => !v.onFoot && v.mode === 'driver', { sim: 40 });
       await s.pass(1);
@@ -154,9 +162,11 @@ export const scenario = {
       await intoCar();
       // (robots who are here stay robots until they are beaten or far behind: the player drives off, on along the street he is in. The
       // line of the race before can be two miles away: the way back to it went across the park, where no ride begins, seed 2, Dec 30)
-      const { x, z, heading } = (await s.view()).car, on = wayOn(streetGraph(await loadRoads()), { x, z, heading }, 900);
-      // (a street that ends soon is no way out: robots give up only 120 m behind)
-      await s.goal(on?.metres >= 200 ? { kind: 'points', points: densify([[x, z], ...on.points]), top: 18 } : { kind: 'route' });
+      const { x, z, heading } = (await s.view()).car, streets = streetGraph(await loadRoads());
+      // (a street that ends soon is no way out: robots give up only 120 m behind. Then the player turns round. Without that the way to the
+      // race's line led through a yard between houses that has no other end, and the car stood there for 40 s: seed 1, Dec 31)
+      const on = [0, Math.PI].map((turn) => wayOn(streets, { x, z, heading: heading + turn }, 900)).find((way) => way?.metres >= 200);
+      await s.goal(on ? { kind: 'points', points: densify([[x, z], ...on.points]), top: 18 } : { kind: 'route' });
       const v = await wait(s, (v) => !v.robots, 60);
       await s.goal({ kind: 'brake' });
       if (!v) throw new StepFailed(`${(await gunLook(s)).robots} robots are left a minute after the gun went away`, await gunLook(s));
