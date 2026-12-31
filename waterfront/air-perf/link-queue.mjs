@@ -112,9 +112,10 @@ export function createLinkQueue({ gl, read = null, rush = () => read === null })
       const t0 = performance.now();
       if (!unread.length) {
         if (t0 < askAt) return;
+        const had = sent.length;
         sent = sent.filter((p) => !gone(p) && !(p.isReady() && unread.push(p)));
         const asked = performance.now() - t0;
-        few = asked > WAITED_MS ? 1 : Math.min(MOST, few + 1);
+        if (had) few = asked > WAITED_MS ? 1 : Math.min(MOST, few + 1);
         askAt = t0 + asked + Math.max(restMs, asked);
       }
       const from = performance.now();

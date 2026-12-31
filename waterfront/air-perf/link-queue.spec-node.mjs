@@ -96,6 +96,7 @@ test('there the page has as long for its own work as the last question took', (t
 test('there in a drive few go at once: no question waits long, and programs that lie in the store all come soon', (t) => {
   for (const [each, longest, all26] of [[95, 120, 4500], [3, 1, 2000]]) {
     const { page, sent, queue, all, open } = safari(t, { each });
+    for (let i = 0; i < 200; i++) { page.t += 16; queue.turn({ restMs: 200, readMs: 3, drive: true }); } // (a while in which nothing new comes says nothing about the next)
     all(26);
     const from = page.t, reads = [];
     for (let had = 0; page.reads.length < 26 && page.t < from + 20000; had = page.reads.length) { page.t += 16; queue.turn({ restMs: 200, readMs: 3, drive: true }); reads.push(page.reads.length - had); }
