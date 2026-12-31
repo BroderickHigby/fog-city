@@ -4,21 +4,22 @@ import { WebGLRenderer } from 'three';
 import { chip, of, state } from '../air-perf/ready-made.test-chip.mjs';
 import { CONTEXT_LADDER } from '../graphics-check/check.mjs';
 import { packTexts } from './program-list.mjs';
-import { ANSWERED, LOOKING, asThree, createEarly, joinsTexts, madeAhead } from './early-programs.mjs';
+import { ANSWERED, LOOKING, asThree, createEarly, createMenuPace, joinsTexts, madeAhead } from './early-programs.mjs';
 
-const HIGH = { level: 'high', cinema: false, handheld: false };
+const HIGH = { level: 'high', cinema: false, handheld: false }, LOW = { ...HIGH, level: 'low' };
 const listOf = (...names) => ({ ...packTexts(['v', ...names]), states: [state()], programs: names.map((n, i) => [0, i + 1, 'position', 0]), photo: names.length });
 /** A first page: its canvases (the first one is for the graphics check only), its clock in the test's hand. */
-function page({ list = listOf('a', 'b', 'c', 'd', 'e'), quality = HIGH, params = new URLSearchParams(), step = 0, manualShadows = false } = {}) {
+function page({ list = listOf('a', 'b', 'c', 'd', 'e'), atLow = () => null, quality = HIGH, params = new URLSearchParams(), step = 0, manualShadows = false } = {}) {
   const stage = chip(), made = [], turns = [], doc = { hidden: false };
-  let lost = false, answered = false, t = 0;
+  let lost = false, asked = false, answered = false, t = 0, frames = [];
+  const pace = createMenuPace();
   const own = { isContextLost: () => lost, getExtension: (name) => (name === 'WEBGL_lose_context' ? { loseContext() { lost = true; } } : stage.gl.getExtension(name)) };
   const gl = new Proxy(stage.gl, { get: (o, name) => own[name] ?? o[name] }), tab = new EventTarget();
   const makeCanvas = () => { const canvas = { style: {}, asked: null, getContext(kind, how) { canvas.asked = [kind, how]; return gl; } }; made.push(canvas); return canvas; };
   const early = createEarly();
-  const find = () => ({ ok: true, attributes: CONTEXT_LADDER[step], step, manualShadows });
-  const begin = () => early.begin({ list, quality, params, doc, page: tab, makeCanvas, find, answered: () => answered, later: (run, ms) => { turns.push([run, ms]); }, now: () => t });
-  return { ...stage, gl, made, turns, doc, tab, early, begin, lose() { lost = true; }, answer() { answered = true; }, next(after = 8) { t += after; const [run, ms] = turns.shift() ?? assert.fail('nobody comes by any more'); run(); return ms; } };
+  const found = [], find = (...asked) => { found.push(asked[2]); return { ok: true, attributes: CONTEXT_LADDER[step], step, manualShadows }; };
+  const begin = () => early.begin({ list, atLow, quality, params, doc, page: tab, makeCanvas, find, pace, asked: () => asked, answered: () => answered, frame: (run) => { frames.push(run); }, later: (run, ms) => { turns.push([run, ms]); }, now: () => t });
+  return { ...stage, gl, made, found, turns, doc, tab, early, begin, lose() { lost = true; }, press() { asked = true; }, waitsForPictures: () => frames.length, answer() { asked = answered = true; }, picture(after) { t += after; const due = frames; frames = []; for (const run of due) run(t); }, next(after = 8) { t += after; const [run, ms] = turns.shift() ?? assert.fail('nobody comes by any more'); run(); return ms; } };
 }
 
 test('the first page begins with the programs of its start, a few at a time, so that its own pictures come in between', async () => {
@@ -47,6 +48,33 @@ test('when the press is answered on the screen more goes out at once: nobody loo
   assert.equal(of(p.log, 'link').length, ANSWERED.most);
   p.link(...names); p.done(); p.next(); p.done(); p.next();
   assert.ok(of(p.log, 'draw').length > 6);
+});
+
+test('the menu comes first: its own pictures say how many programs go out at once', async () => {
+  const names = Array.from({ length: 400 }, (_, i) => `p${i}`), p = page({ list: listOf(...names) }), out = () => of(p.log, 'link').length;
+  await p.begin();
+  assert.equal(out(), LOOKING.most);
+  for (let i = 0; i < 20; i++) p.picture(17);
+  p.next(0);
+  assert.equal(out(), 24, 'a quick computer has 24 of them on their way a moment later');
+  p.link(...names.slice(0, 24)); p.done();
+  p.picture(17); p.picture(400); p.next(0);
+  assert.equal(out(), 24 + 12, 'a picture that comes late: half as many');
+  for (let i = 0; i < 8; i++) p.picture(400);
+  p.link(...names.slice(0, 36)); p.done(); p.next(0);
+  assert.equal(out(), 36 + 1, 'and one at a time where all of them are late');
+  p.answer(); p.picture(17); p.picture(17);
+  assert.equal(p.waitsForPictures(), 0, 'nobody counts them any more once the loading photo stands');
+});
+
+test('between a press and its answer nothing goes out: the loading photo is drawn first', async () => {
+  const names = Array.from({ length: 80 }, (_, i) => `p${i}`), p = page({ list: listOf(...names) }), out = () => of(p.log, 'link').length;
+  await p.begin();
+  const before = out();
+  p.link(...names.slice(0, before)); p.done(); p.press(); p.next(); p.next();
+  assert.deepEqual([out(), of(p.log, 'draw').length], [before, 0]);
+  p.answer(); p.next();
+  assert.equal(out(), before + ANSWERED.most);
 });
 
 test('nothing goes out while the page is in the background', async () => {
@@ -147,12 +175,26 @@ test('a canvas for another picture level is not the game\'s: another tab may hav
 });
 
 test('nothing begins where the start makes its programs in another way', async () => {
-  for (const how of [{ list: null }, { quality: { ...HIGH, level: 'low' } }, { quality: { ...HIGH, cinema: true } }, { quality: { ...HIGH, handheld: true } }, { params: new URLSearchParams('programList=0') }, { step: 1 }, { manualShadows: true }]) {
+  for (const how of [{ list: null }, { quality: LOW }, { quality: { ...HIGH, cinema: true } }, { quality: { ...HIGH, handheld: true } }, { quality: { ...LOW, handheld: true }, atLow: () => listOf('l') }, { params: new URLSearchParams('programList=0') }, { step: 1 }, { manualShadows: true }]) {
     const p = page(how);
     assert.equal(await p.begin(), false, JSON.stringify(how));
     assert.deepEqual([p.log, p.early.take()], [[], null]);
   }
   assert.deepEqual([madeAhead(HIGH), madeAhead({ ...HIGH, level: 'medium' })], [true, true]);
+});
+
+test('the lowest picture level has a list of its own, for a canvas as the game asks for it there', async () => {
+  let asked = 0;
+  const p = page({ quality: LOW, list: listOf('high'), atLow: () => { asked++; return Promise.resolve(listOf('l1', 'l2')); } });
+  assert.equal(await p.begin(), true);
+  assert.deepEqual([of(p.log, 'link'), asked], [['l1', 'l2'], 1]);
+  assert.equal(p.made.at(-1).asked[1].antialias, false, 'main.js: no antialias at Low');
+  assert.deepEqual(p.found, [{ shadows: false }], 'and nobody tries out how the chip draws shadows');
+  assert.ok(p.early.take(LOW));
+  // (every other level asks for the usual list alone)
+  const high = page({ atLow: () => assert.fail('asked for the list of Low') });
+  await high.begin();
+  assert.deepEqual([high.made.at(-1).asked[1].antialias, high.found], [true, [{ shadows: true }]]);
 });
 
 test('joined pixel texts are for Chrome on an Apple chip, where they were measured; a test may say otherwise', () => {

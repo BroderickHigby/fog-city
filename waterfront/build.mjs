@@ -20,7 +20,7 @@ import { firstStartText } from './menu-starts/first-start.mjs';
 import { DRAWN_STARTS, FERRY_START } from './sticky/opening-starts.mjs';
 import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
 import { thriftyThree } from './load-time/three-thrift.mjs';
-import { PROGRAMS_PLACE, writeLists } from './load-time/program-files.mjs';
+import { AT_LOW, PROGRAMS_PLACE, writeLists } from './load-time/program-files.mjs';
 import { gradedPlaces } from './city-surfaces/course-grade.mjs';
 import { packGrades } from './city-surfaces/grade-pack.mjs';
 import { prepareWorld } from './world.mjs';
@@ -283,13 +283,14 @@ await build({
           window.__fcOpeningPlan = ${JSON.stringify(plan)};
           ${PROGRAMS_PLACE}${JSON.stringify(programs && await writeLists(programs, outDir))};
           // The list of this start's graphics programs (load-time/programs.json), or null: Safari and phones make their programs in
-          // another way. The first page asks for it once it stands (load-time/early-programs.mjs), else it comes with the code.
+          // another way. The lowest picture level (low) has one of its own. The first page asks for it once it stands
+          // (load-time/early-programs.mjs), else it comes with the code.
           window.__fcProgramList = (() => {
-            let list = null;
-            return priority => {
-              const file = window.__fcPrograms?.[window.__fcStart];
+            const lists = {};
+            return (priority, low) => {
+              const file = window.__fcPrograms?.[window.__fcStart + (low ? '${AT_LOW}' : '')];
               if (!file || navigator.vendor.startsWith('Apple') || matchMedia('(pointer: coarse)').matches) return null;
-              return list ??= fetch(file, { priority }).then(r => r.ok ? r.json() : null).catch(() => null).then(its => its ?? (list = null));
+              return lists[file] ??= fetch(file, { priority }).then(r => r.ok ? r.json() : null).catch(() => null).then(its => its ?? (lists[file] = null));
             };
           })();
           // When the player wants the game (menu-starts/online.js), or before it, as the game loads behind the start menu (load-time/early-city.mjs).
