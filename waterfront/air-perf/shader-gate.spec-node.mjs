@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import { createShadowTurns, goesFree, installShaderGate, rankOf } from './shader-gate.js';
+import { createShadowTurns, goesFree, installShaderGate, openShaderGate, rankOf } from './shader-gate.js';
 import { MENU_AT_LEAST, PHOTO_AT_LEAST, PHOTO_COST_MS } from './first-draw-pace.mjs';
-import { MOST, MOST_BEHIND_MENU } from './link-queue.mjs';
+import { MOST, MOST_AHEAD, MOST_BEHIND_MENU } from './link-queue.mjs';
 import { phase } from './ready.js';
 import { askForGame, offerGame } from '../menu-starts/asked.mjs';
 
@@ -68,12 +68,14 @@ test('a drive makes one new program for a shadow a picture, and none while anoth
 /** The gate behind the photo of a first visit whose page has no list of programs. Each wall has its own: `things` in view, `small` ones too far away for
  *  anybody to miss them, `hidden` ones behind the camera, `far` ones in no picture, `cars` of the race that are hidden until they can be drawn. The chip
  *  takes `own` ms for a picture and `each` for a new program, the browser `link` ms to link one. step(): a frame of the page, with a picture where main.js draws one. */
-// (stands: the browser links one program after the other, and a question of the page waits for all that it was given. So a real Safari does)
-function behindThePhoto(t, { slow = true, things = 0, small = 0, hidden = 0, far = 0, cars = 0, own, each, link = 0, vendor, stands = false }) {
+// (stands: the browser links one program after the other, and a question of the page waits for all that it was given. So a real Safari does.
+//  closed: the start is still being built, in pieces: page.pause() stands between two of them, page.open() before the first picture)
+function behindThePhoto(t, { slow = false, closed = false, things = 0, small = 0, hidden = 0, far = 0, cars = 0, own, each, link = 0, vendor, stands = false }) {
   const page = { t: 0, lots: [], drawn: 0, madeAt: 0, links: [], stops: [] }, was = { ...phase }, props = new WeakMap(), used = new Set();
   const has = (name) => ({ classList: { contains: (it) => it === name } }), scene = new T.Scene(), eye = new T.PerspectiveCamera();
-  let frame = null, freeAt = 0; // (freeAt: until then the chip has work)
-  const browser = { document: { documentElement: has('loading-photo'), body: has('city-ready') }, location: { search: '' }, requestAnimationFrame: (run) => { frame = run; } };
+  let frame = null, freeAt = 0, up = true; // (freeAt: until then the chip has work)
+  const photo = { classList: { contains: (it) => up && it === 'loading-photo' } };
+  const browser = { document: { documentElement: photo, body: has(closed ? '' : 'city-ready') }, location: { search: '' }, requestAnimationFrame: (run) => { frame = run; }, MutationObserver: class { observe() {} disconnect() {} } };
   Object.assign(globalThis, browser); // (Node has none of them)
   if (vendor) { const own = Object.getOwnPropertyDescriptor(globalThis, 'navigator'); Object.defineProperty(globalThis, 'navigator', { value: { vendor }, configurable: true }); t.after(() => Object.defineProperty(globalThis, 'navigator', own)); }
   t.after(() => { for (const name in browser) delete globalThis[name]; for (const name in phase) delete phase[name]; Object.assign(phase, was); });
@@ -112,6 +114,7 @@ function behindThePhoto(t, { slow = true, things = 0, small = 0, hidden = 0, far
     const others = Object.assign(new T.Group(), { name }); for (let i = 0; i < n; i++) box(0, 900 + i, paint, others);
     if (n) renderer.compile(others, eye);
   }
+  page.open = openShaderGate; page.pause = () => { page.t += 100; phase.moreLinks?.(); }; page.photoGoes = () => { up = false; };
   page.waits = () => gate.busyNear() > 0; page.goesSoon = () => gate.madeRests(true);
   page.step = () => {
     page.t += 16; frame(); if (phase.chipMakes()) return;
@@ -132,12 +135,12 @@ test("Safari's engine has no pace, but never more than 12 unfinished programs, a
   assert.equal(page.drawn, 70, 'and all that the picture shows is drawn');
 });
 
-test('there a question waits for all that was sent before it: 12 programs at most, and in between the page has as much time for its own work', (t) => {
+test('there a question waits for all that was sent before it: half a second at most, and in between the page has as much time for its own work', (t) => {
   const page = behindThePhoto(t, { vendor: 'Apple Computer, Inc.', things: 40, small: 60, far: 40, own: 5, each: 1, link: 95, stands: true });
   for (let i = 0; i < 3000 && page.drawn < 100; i++) page.step();
   assert.equal(page.drawn, 100);
   assert.deepEqual(page.stops.filter((s) => s.what === 'uniforms'), [], 'they are read before the next ones are sent');
-  assert.ok(Math.max(...page.stops.map((s) => s.ms)) <= MOST * 95, `${page.stops.map((s) => s.ms)}`);
+  assert.ok(Math.max(...page.stops.map((s) => s.ms)) <= 600, `${page.stops.map((s) => s.ms)}`);
   const stood = page.stops.reduce((ms, s) => ms + s.ms, 0);
   assert.ok(stood < page.t * .55, `${stood} of ${page.t} ms`);
   assert.ok(page.t < 100 * 95 * 1.15, `the browser always has work: ${page.t} ms for 100 programs of 95 ms`);
@@ -171,6 +174,28 @@ test('in front of the start menu a slow computer\'s browser never has more than 
   });
 });
 
+test('a slow computer has work between two pieces of the start, too, and a press there sends all that the photo waits for', (t) => {
+  offerGame(); t.after(() => askForGame(AT_ONCE));
+  const page = behindThePhoto(t, { slow: true, closed: true, things: 60, small: 20, far: 40, own: 100, each: 20, link: 300 });
+  const open = () => page.links.filter((p) => p.at + 300 > page.t).length, seen = [];
+  for (let i = 0; i < 12; i++) { page.pause(); seen.push(open()); }
+  assert.ok(page.links.length >= 4 * MOST_BEHIND_MENU, `${page.links.length} after 1.2 s`);
+  assert.equal(Math.max(...seen), MOST_BEHIND_MENU);
+  askForGame(AT_ONCE); page.pause();
+  assert.equal(page.links.filter((p) => !p.needless).length, 60);
+});
+
+test('when the photo has gone behind the start menu, a slow computer still gets few at once', (t) => {
+  offerGame(); t.after(() => askForGame(AT_ONCE));
+  const page = behindThePhoto(t, { slow: true, things: 8, far: 100, own: 20, each: 5, link: 300 });
+  const open = () => page.links.filter((p) => p.at + 300 > page.t).length, seen = [];
+  for (let i = 0; i < 400 && page.drawn < 8; i++) page.step();
+  page.photoGoes();
+  for (let i = 0; i < 1000 && page.links.length < 108; i++) { page.step(); seen.push(open()); }
+  assert.equal(page.links.length, 108, 'the rest goes on');
+  assert.equal(Math.max(...seen), MOST_BEHIND_MENU, `${seen}`);
+});
+
 test('the photo waits until the chip has made the programs of the last picture, not only until they were sent there', (t) => {
   const page = behindThePhoto(t, { things: 20, own: 300, each: 200 });
   let sent = 0;
@@ -180,9 +205,9 @@ test('the photo waits until the chip has made the programs of the last picture, 
 });
 
 test('while somebody waits, what the photo does not need goes to the browser one at a time, when nothing else is there', async (t) => {
-  for (const [asked, most] of [[true, 1], [false, MOST_BEHIND_MENU]]) await t.test(asked ? 'somebody waits' : 'in front of the start menu nobody does', (t) => {
+  for (const [asked, slow, most] of [[true, false, 1], [true, true, 1], [false, false, MOST_AHEAD + 10], [false, true, MOST_BEHIND_MENU]]) await t.test((asked ? 'somebody waits' : 'in front of the start menu nobody does') + (slow ? ', a slow computer' : ''), (t) => {
     if (!asked) { offerGame(); t.after(() => askForGame(AT_ONCE)); }
-    const page = behindThePhoto(t, { things: 20, small: 40, far: 40, cars: 5, own: 100, each: 20, link: 200 });
+    const page = behindThePhoto(t, { slow, things: 20, small: 40, far: 40, cars: 5, own: 100, each: 20, link: 200 });
     for (let i = 0; i < 4000 && page.links.length < 110; i++) page.step();
     const others = page.links.filter((p) => p.needless), there = others.map((p) => page.links.filter((q) => q.at <= p.at && q.at + 200 > p.at).length);
     assert.equal(others.length, 80, 'none is forgotten: the photo may wait for something that nobody has thought of');

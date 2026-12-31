@@ -199,8 +199,10 @@ export function createRaceCost({ scene, camera = null, renderer = null } = {}) {
       return false;
     }
     const prog = occ.prog, parallel = gl.getExtension('KHR_parallel_shader_compile');
-    if (parallel && !gl.getProgramParameter(prog, parallel.COMPLETION_STATUS_KHR)) return false;
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
+    if (parallel && gl.getProgramParameter(prog, parallel.COMPLETION_STATUS_KHR) === false) return false;
+    const linked = gl.getProgramParameter(prog, gl.LINK_STATUS);
+    if (linked === null) occ.prog = null; // (the graphics were lost in between: a new one)
+    if (!linked) return false;
     occ.gl = gl; occ.vao = gl.createVertexArray(); occ.buf = gl.createBuffer(); occ.loc = gl.getUniformLocation(prog, 'm'); occ.attr = gl.getAttribLocation(prog, 'p');
     gl.bindVertexArray(occ.vao); gl.bindBuffer(gl.ARRAY_BUFFER, occ.buf); gl.enableVertexAttribArray(occ.attr); gl.vertexAttribPointer(occ.attr, 3, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);

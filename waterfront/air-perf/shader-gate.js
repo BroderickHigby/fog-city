@@ -371,7 +371,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   // (While the start menu stands in front of a slow computer's start without a list, few go at once: sixty in one go stopped the page there for 4 to 7 s, and a
   // press had no answer for so long. Once somebody waits, they go: the photo is in front then.)
   const rush = () => !alone && (!slow || listed() || isAnswered());
-  const atOnce = () => rush() || alone ? MOST : MOST_BEHIND_MENU;
+  const atOnce = () => rush() ? MOST : MOST_BEHIND_MENU;
   const links = photo || alone ? createLinkQueue({ gl, rush, read: alone ? (p) => { readProgram(p); read.add(p); linked.add(p); } : null }) : null;
   // Programs of the start that were made while the page built the street (ready-made.mjs), and those that still come.
   const made = photo ? phase.readyMade ?? null : null;
@@ -423,10 +423,11 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
       links.begin();
       renderer.compile(seen, cam, sc);
       wantAll(seen, (o, m) => missedNow(o, m, cam) ? 0 : 1);
-      links.frame(false, rush() ? MOST_AHEAD : atOnce(), awaits() ? 1 : undefined);
+      if (alone) links.turn({ restMs: ROW_REST_MS }); else links.frame(false, rush() ? MOST_AHEAD : atOnce(), awaits() ? 1 : undefined);
     };
-    /** main.js, between two pieces of the start: the next ones, for those that are done. */
-    if (alone) phase.moreLinks = () => { if (photoUp()) links.turn({ restMs: ROW_REST_MS }); };
+    /** main.js, between two pieces of the start: the next ones, for those that are done. (With few at once the browser has nothing to do otherwise until the first
+     *  picture, a press in the meantime or not.) */
+    if (alone || slow) phase.moreLinks = () => { if (!photoUp()) return; if (alone) links.turn({ restMs: ROW_REST_MS }); else if (!live) linkMore(pace.made(), atOnce()); };
   }
   /** Are the chip's programs stored from an earlier visit, as far as one can tell so far? */
   // (the recorder of the start's programs, main.js madeBy, plays a first visit on a computer where they cost nothing)
@@ -747,8 +748,8 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
         if (first === undefined || performance.now() - first < maxWait || !mayForce(object, material)) { queue.add(object); stats.skipped++; return; }
         stats.timedOut++;
       }
-      // (no pace: its turn has not come yet. Now it goes before those that nobody misses, and its wait begins when the browser has it)
-      else if (alone && links.waits(program)) { want(program, rank(object, material)); pending.set(program, performance.now()); stats.skipped++; return; }
+      // (no pace: its turn has not come yet. Now it goes before those that nobody misses)
+      else if (alone && links.waits(program)) { want(program, rank(object, material)); pending.set(program, performance.now()); fresh.add(program); stats.skipped++; return; }
       // (early first frame) a program something else began to compile, the start's warm-up above all
       if (program !== undefined && !met.has(program)) {
         met.add(program); stats.met++;
@@ -871,7 +872,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     const playing = document.body?.classList.contains('playing') === true;
     if (live && photo) photoFrame();
     else if (live && alone) links.turn(playing && !phase.settling ? { restMs: DRIVE_REST_MS, readMs: FIRST_USE_MS, drive: true } : { restMs: ROW_REST_MS });
-    else if (live && links) linkMore(pace.clear(), playing ? MOST_IN_PLAY : MOST);
+    else if (live && links) linkMore(pace.clear(), playing ? MOST_IN_PLAY : atOnce());
     rankNow = rankHeld; rankHeld = 2;
     starting = startWindow(playing, performance.now());
     driving = pacedDrive && playing && !photo && !phase.settling;
@@ -922,7 +923,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   stats.busy = () => {
     // (a program whose object is not drawn again would wait here for ever: the linked ones leave, a few per call)
     settlePending(pending, { isReady, now: performance.now(), maxMs: PENDING_MAX_MS });
-    return queue.size + pending.size + (alone ? links.stats.rows[0] ?? 0 : 0) + (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length);
+    return queue.size + pending.size + (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length);
   };
   /** Of those, what a start waits for although it is not in view: what a drive cannot begin without. (What the view lacks: look-around.js createLeftOut.)
    *  And until the chip has made what the last picture needed: it counts as drawn once it is sent, and the game would stand still for it in front of the player. */

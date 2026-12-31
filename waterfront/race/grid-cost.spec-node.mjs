@@ -110,7 +110,7 @@ test('the program of the boxes never holds a picture up: it is used when the bro
     const calls = [], browser = { made: false };
     const known = {
       getExtension: (name) => (parallel && name === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 'made?' } : null),
-      getProgramParameter: (_, what) => { calls.push(what); return what === 'made?' ? browser.made : true; },
+      getProgramParameter: (_, what) => { calls.push(what); return browser.lost ? null : what === 'made?' ? browser.made : true; },
       getUniformLocation: () => { calls.push('uniform'); return {}; }, getAttribLocation: () => { calls.push('attribute'); return 0; },
       getQueryParameter: () => false,
     };
@@ -130,6 +130,9 @@ test('the program of the boxes never holds a picture up: it is used when the bro
         for (let i = 0; i < 3; i++) assert.deepEqual(picture(), ['made?'], 'only: is it made?');
         browser.made = true;
       }
+      // (the browser took the graphics away in between and gave them back: it knows nothing of that program)
+      browser.lost = true; picture(); browser.lost = false;
+      assert.ok(picture().includes('linkProgram'), 'a new one');
       const then = picture();
       assert.ok(then.includes('LINK_STATUS') && then.includes('beginQuery'), 'there: the boxes are drawn at once: ' + then);
       assert.ok(!picture().some((c) => ['made?', 'LINK_STATUS', 'linkProgram', 'uniform'].includes(c)), 'and nothing is asked again');

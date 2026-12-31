@@ -28,8 +28,10 @@ export const MOST_BEHIND_MENU = 4;
 const ASKS = 6;
 export const LEVELS = 4;
 
-/** Safari's engine, in a drive: a question that took longer than this waited for programs. Then only one goes at a time, and one more with each turn that did not wait. */
+/** Safari's engine: a question that took longer than this waited for programs. In a drive only one goes at a time then, and one more with each turn that did not wait. */
 const WAITED_MS = 30;
+/** Before a drive: a few at first, then as many as this browser makes in LOT_MS (12 would stop the page for 1.1 s on an M2 Pro, and for longer on a slower Mac). */
+const FIRST_LOT = 4, LOT_MS = 600;
 
 /** read(program): asks for a linked program's uniforms and attributes. Given only where the row goes on with turn(), not with frame().
  *  rush(): somebody waits now, and what the photo waits for goes at once. */
@@ -39,13 +41,16 @@ export function createLinkQueue({ gl, read = null, rush = () => read === null })
   const shaders = new Set(); // held back
   let made = [], making = 0, on = false; // made: the browser's programs of the making() that runs, not in three's list yet
   let sent = []; // with the browser, the first one first
-  let unread = [], askAt = 0, few = 1; // (turn(): linked, but not read yet; the next question; so many go at once in a drive)
+  let unread = [], askAt = 0, lot = FIRST_LOT, few = 1, sentAt = 0; // (turn(): linked, but not read yet; the next question; so many go at once before a drive and in it)
+  const own = new WeakMap(); // (turn(): a program -> its own isReady)
   const stats = { held: 0, sent: 0, now: 0, rows: [] }; // (now: sent because somebody used them; rows: how many wait in each level)
   const send = (program) => {
     for (const shader of gl.getAttachedShaders(program) ?? []) if (shaders.delete(shader)) compile.call(gl, shader);
     link.call(gl, program);
   };
   const gone = (p) => p.program === undefined;
+  /** (With turn() also one that the browser has, until it is read: nobody else asks about it.) */
+  const waits = (p) => at.has(p) || (read !== null && (sent.includes(p) || unread.includes(p)));
   function release(p) {
     rows[at.get(p)].delete(p); at.delete(p);
     if (gone(p)) return false; // (three let it go with its last material)
@@ -68,25 +73,31 @@ export function createLinkQueue({ gl, read = null, rush = () => read === null })
     },
     /** A new program in three's list. */
     adopt(p) {
-      const i = made.indexOf(p.program);
-      if (i < 0) { if (p.program !== undefined) sent.push(p); return; }
-      made.splice(i, 1);
-      at.set(p, LEVELS - 1); rows[LEVELS - 1].add(p); stats.held++;
-      for (const name of ['getUniforms', 'getAttributes']) {
-        const own = p[name], guard = p[name] = function () {
-          if (at.has(p)) { stats.now++; release(p); }
-          if (p[name] === guard) p[name] = own;
-          return own.call(p);
-        };
+      const i = made.indexOf(p.program), ready = p.isReady;
+      if (i < 0) {
+        if (p.program === undefined) return;
+        sent.push(p);
+        if (read === null) return;
+      } else {
+        made.splice(i, 1);
+        at.set(p, LEVELS - 1); rows[LEVELS - 1].add(p); stats.held++;
+        for (const name of ['getUniforms', 'getAttributes']) {
+          const own = p[name], guard = p[name] = function () {
+            if (at.has(p)) { stats.now++; release(p); }
+            if (p[name] === guard) p[name] = own;
+            return own.call(p);
+          };
+        }
       }
-      const ready = p.isReady, guard = p.isReady = function () {
-        if (at.has(p)) return false;
+      // (three asks every 10 ms about what it compiles)
+      own.set(p, ready);
+      const guard = p.isReady = function () {
+        if (waits(p)) return false;
         if (p.isReady === guard) p.isReady = ready;
         return ready.call(p);
       };
     },
-    /** (With turn() also one that the browser has, until it is read: nobody else asks about it.) */
-    waits: (p) => at.has(p) || (read !== null && (sent.includes(p) || unread.includes(p))),
+    waits,
     /** Somebody needs it: the level (see above). It only moves forward. */
     want(p, level) {
       const was = at.get(p);
@@ -116,14 +127,17 @@ export function createLinkQueue({ gl, read = null, rush = () => read === null })
       if (!unread.length) {
         if (t0 < askAt) return;
         const had = sent.length;
-        sent = sent.filter((p) => !gone(p) && !(p.isReady() && unread.push(p)));
-        const asked = performance.now() - t0;
-        if (had) few = asked > WAITED_MS ? 1 : Math.min(MOST, few + 1);
+        sent = sent.filter((p) => !gone(p) && !((own.get(p) ?? p.isReady).call(p) && unread.push(p)));
+        const asked = performance.now() - t0, waited = asked > WAITED_MS;
+        // (a question that waited ends when the last of them is made; another one says only that they took no longer than this)
+        if (had) { few = waited ? 1 : Math.min(MOST, few + 1); lot = Math.max(waited ? 1 : lot, Math.min(MOST, Math.floor(LOT_MS * had / (t0 + asked - sentAt)))); }
         askAt = t0 + asked + Math.max(restMs, asked);
       }
       const from = performance.now();
       while (unread.length) { const p = unread.shift(); if (!gone(p)) read(p); if (performance.now() - from >= readMs) break; }
-      if (!unread.length) this.frame(false, drive ? few : MOST);
+      if (unread.length) return;
+      if (!sent.length) sentAt = performance.now();
+      this.frame(false, drive ? few : lot);
     },
     get left() { return at.size; },
     get flying() { return sent.length; },
