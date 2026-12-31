@@ -26,7 +26,7 @@ function carBody() {
   return body;
 }
 /** main.js's order: the step, the wreck, and the car put back on the road when it is due. */
-function drive({ speed, world = wall, x = 0, z = -20, heading = 0, people = [], seconds = 9, tumble = null, obstacles = () => [] }) {
+function drive({ speed, world = wall, x = 0, z = -20, heading = 0, people = [], seconds = 9, tumble = null, obstacles = () => [], bike = false }) {
   const scene = new T.Scene(), body = carBody(), rig = createRig({ world, car: { ...startAt(speed), x, z, heading } });
   const blocked = (a, b, r) => circleBlocked(world, a, b, r), wrecks = createWrecks(scene, { floor: () => 0, blocked, people: () => people });
   const log = { crash: null, still: null, back: null, end: null, most: 0, lost: 0, kinds: new Set(), blinks: 0, bad: [], marks: 0, dents: null, wrecks };
@@ -35,7 +35,7 @@ function drive({ speed, world = wall, x = 0, z = -20, heading = 0, people = [], 
   for (let i = 0; i < seconds * HZ; i++) {
     const held = wrecks.wrecked();
     rig.step(held ? { brake: .35 } : { throttle: log.crash === null ? .5 : 0 }, { wrecked: held, obstacles: wrecks.clear(obstacles(), rig.car), contacts: [],
-      after: (s) => wrecks.step({ ...s, body, dt: DT }) });
+      after: (s) => wrecks.step({ ...s, body, dt: DT, bike }) });
     if (wrecks.wrecked()) {
       if (log.crash === null) log.crash = i;
       log.marks = Math.max(log.marks, body.userData.marks?.() ?? 0);
@@ -131,9 +131,20 @@ test('the whole car is seen in the first frame back, and is never gone for longe
   assert.equal(blinks, 3); assert.ok(most <= BACK.off + DT, `gone for ${most.toFixed(2)} s`);
 });
 
+// (issue 965: a rider on a smart trainer met a wall, and a hood and a wheel of the red car lay in the street beside the bike)
+test('the same crash on the bike: it is put back and blinks like a car, and nothing of a car comes off or bends', () => {
+  for (const [speed, heading] of [[27, 0], [40, .5], [48, .9]]) {
+    const car = drive({ speed, heading, x: -8 }), bike = drive({ speed, heading, x: -8, bike: true });
+    assert.ok(car.lost >= 2 && car.most >= 4, 'the car loses parts');
+    assert.deepEqual([bike.lost, bike.most, bike.wrecks.info().bent.length, [...bike.kinds]], [0, 0, 0, []], `${speed} ${heading}`);
+    assert.deepEqual([bike.crash, bike.back, bike.blinks, bike.end], [car.crash, car.back, 3, car.end]);
+  }
+});
+
 test('thrown out of a wreck: the view stays with the car, and it stays in the picture on every screen until it is whole', () => {
   assert.equal(staysWithCar({ thrown: true }, true), true);
   for (const [empty, wrecked] of [[null, true], [{ thrown: true }, false], [{}, true]]) assert.equal(staysWithCar(empty, wrecked), false);
+  assert.equal(staysWithCar({ thrown: true, bike: true }, false), true); // (thrown off the bike: the rider sits on it again in a moment)
   const open = { cells: new Map(), cellBoxes: new Map(), groundIndex: new Map(), heightfields: [], ground: [] };
   // (off the wall it rolls back at 4 mph and slower, as in the game; and one that slides 20 m on)
   for (const aspect of [16 / 9, 4 / 3, 9 / 19.5]) for (const after of [-1.8, 12]) for (const turn of [0, 2.5]) {

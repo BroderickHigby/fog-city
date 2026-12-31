@@ -99,7 +99,7 @@ import { createUnusedWindow } from './air-perf/unused-window.mjs';
 import { addLagoonWalk } from './fishermans-wharf/lagoon-walk.js';
 import { createOnFoot } from './on-foot.js';
 import { createBail } from './bail/index.js';
-import { ROLL, emptyInput, rollOn, thrownOut } from './bail/bail.mjs';
+import { ROLL, emptyInput, putBack, rollOn, thrownOut } from './bail/bail.mjs';
 import { TIMING as DRIVER_DOOR, walkToward, turnToward, worldXZ } from './driver-door/script.mjs';
 import { addRestaurantDoors } from './soma-streets/golden-eye.js';
 import { ferryArcadeFootWorld, ferryMarketAt } from './south-waterfront/ferry-arcade-foot.mjs';
@@ -1735,7 +1735,7 @@ async function start() {
     if (outing && !walking.player) return true;
     // (in a race only to take Dax's car: out of the taxi beside it, and on foot to it or back in)
     if (race.locked() && !walking.player && !race.canLeave(car)) { if (doorBusy() || rideLoading || !jumpOut()) race.refuse(); return true; }
-    if (empty?.race || empty?.thrown && wrecks.wrecked()) return true; // (the race, or the wreck, puts him back in the seat)
+    if (putBack(empty) || empty?.thrown && wrecks.wrecked()) return true; // (the race, the bike's fall or the wreck puts him back in the seat)
     if (doorBusy() || staged || rideLoading || gunplay?.down || (!walking.player && wrecks.busy())) return true; // (a wreck comes back whole first)
     if (riding && !walking.player) { leaveRide(); return true; }
     if (doorWalk) { doorWalk = null; unstageRide(); return true; }
@@ -1931,7 +1931,7 @@ async function start() {
   const taxiOrCar = () => car;
   const forcedDoor = params.get('driverDoor');
   // Out of a car that moves (waterfront/bail): the driver steps or dives out, and the car (`empty`) rolls on by itself.
-  // `empty.race`: in a race the driver is put back in the seat by the race's own reset. `flown`: how long the car is in the air (s).
+  // `empty.race`: in a race the driver is put back in the seat by the race's own reset; `empty.bike`: thrown off the bike, the rider is put back on it (bail.mjs putBack). `flown`: how long the car is in the air (s).
   let empty = null, jogOut = 0, bodyAsked = false, flown = 0, outAsked = null;
   // (a loose body also stops short of those a walker passes through: riders at a stop, kite fliers)
   const bodiesNear = walking.space.circles;
@@ -1950,7 +1950,9 @@ async function start() {
     const inRace = race.racing() || Boolean(multiplayer?.racing());
     // (nobody falls from a mission's own road: under the heist's bridge there is only the Bay)
     if (outing || mode !== 'driver' || walking.player || !walking.ready || riding?.tram || doorBusy() || race.locked() && !inRace) return;
-    if (comeOut(bail.thrown(before, vehicleSize()), inRace) && empty) empty.thrown = true;
+    // (off the bike: it lies there as a bike, and the rider is put back on it, bail.mjs putBack)
+    const bike = trainer.onBike();
+    if (comeOut(bail.thrown(before, vehicleSize()), inRace) && empty) { empty.thrown = true; empty.bike = bike; }
   }
   const OUT_WAIT = 180;
   function comeOut(left, inRace) {
@@ -1982,7 +1984,7 @@ async function start() {
   /** After the empty car's step: at rest it is parked; on its roof it is set on its wheels; in the bay it comes back on a street. */
   function stepEmpty() {
     const p = walking.player;
-    if (empty.race) {
+    if (putBack(empty)) {
       empty.t += DT;
       if (walking.riding && empty.t < bail.BAIL.back && !crashReset(suspension) && !waterEntry(car, DT, levelAt)) return false;
       recover();
@@ -3407,7 +3409,7 @@ async function start() {
     // Playground counts after the driving frame. Keep sampling every input, but
     // park the car and leave boost and drift alone until the trial clock starts.
     const trialHeld = mode === 'driver' && globalThis.__fogPlayground?.holdsTrialStart?.();
-    const input = empty ? emptyInput(empty.t, empty.pull) : walking.player || handlingDoor ? {throttle:0,steer:0,brake:1,actions:0}
+    const input = empty ? emptyInput(empty.t, empty.pull, empty.bike) : walking.player || handlingDoor ? {throttle:0,steer:0,brake:1,actions:0}
       : wrecks.wrecked() ? {throttle:0,steer:0,brake:.35,actions:0}
       : deck?.hold ? {throttle:0,steer:manual.steer,brake:.6,actions:0}
       : trialHeld || race.brakesHeld() || multiplayer?.held() || hopHeld || curtain.closed || missions()?.holds?.() ? {throttle:0,steer:manual.steer,brake:1,actions:0}
@@ -3465,7 +3467,7 @@ async function start() {
     }
     // (a person who holds the car never makes a wreck of it, nor throws the driver out)
     const someone = advanced.sinceContact === 0 && obstacles.some((o) => o.person && Math.hypot(o.x - advanced.x, o.z - advanced.z) < 3.4);
-    wrecks.step({ before, advanced, contacts, someone, body: (walking.player && !empty) || aboard ? null : (riding ? riding.view : cab).body, empty: Boolean(empty && !empty.thrown), suspension, dt: DT, calm: Boolean(multiplayer?.racing()) });
+    wrecks.step({ before, advanced, contacts, someone, body: (walking.player && !empty) || aboard ? null : (riding ? riding.view : cab).body, empty: Boolean(empty && !empty.thrown), suspension, dt: DT, calm: Boolean(multiplayer?.racing()), bike: trainer.onBike() });
     if (driverDoorEvents.length) suspension = driverDoor.kick(suspension, driverDoorEvents);
     suspension = collisionJolt(suspension, before, advanced, contacts, DT);
     // (Spotlight or another window over the game can take the keys with no blur event: a held key must not stay down)
@@ -3882,9 +3884,10 @@ async function start() {
     (riding ? riding.view : cab).setVisible(crash.visible && !outing?.drive);
     outing?.draw?.(rendered.car, dt);
     // On the bike the cab is put away and the bike rides where it would be (its chassis still carries the ground's pose).
-    if (trainer.onBike() && (walking.player || riding)) trainer.setBike(false);
+    // (thrown off it, the rider sits on it again in a moment: until then the bike lies in the street)
+    if (trainer.onBike() && (walking.player && !empty?.bike || riding)) trainer.setBike(false);
     if (trainer.onBike()) cab.setVisible(false);
-    trainer.frame(dt, rendered.car, cab.reflectionExclusions[0], { visible: crash.visible && !outing?.drive, hud: mode !== 'intro' && mode !== 'flight' });
+    trainer.frame(dt, rendered.car, cab.reflectionExclusions[0], { visible: crash.visible && !outing?.drive && wrecks.seen(), down: Boolean(empty?.bike), hud: mode !== 'intro' && mode !== 'flight' });
     raceEndFrame(dt);
     trainerRaceHints();
     // (pedalling on the start screen starts the free drive, as the Free drive button does)
