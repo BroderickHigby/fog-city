@@ -22,6 +22,7 @@ const OWN = new Set(['shaders', 'view', 'programs']);
 export const MAX_HOLD_MS = 25000;
 
 /** The one switch the budgets read (texture-gate.js, shader-gate.js, start-queue.js, src/render/far-layer.ts).
+ *  `built`: the near city stands, and only its pictures and programs may still be on their way (main.js; unknown before the first look).
  *  `place` counts how often the player was put in another part of the city behind the loading picture (main.js). */
 export const phase = (globalThis.__fcAirPhase ??= { settling: false, scale: 1, place: 0 });
 /** How much of a settle budget a frame may spend. phase.share (main.js): half of it while the game loads behind the start menu, which answers its

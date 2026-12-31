@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import { createShadowTurns, goesFree, rankOf } from './shader-gate.js';
+import { createShadowTurns, goesFree, installShaderGate, rankOf } from './shader-gate.js';
+import { MENU_AT_LEAST, PHOTO_AT_LEAST, PHOTO_COST_MS } from './first-draw-pace.mjs';
+import { MOST_AHEAD } from './link-queue.mjs';
+import { phase } from './ready.js';
+import { askForGame, offerGame } from '../menu-starts/asked.mjs';
 
 const camera = new T.PerspectiveCamera(); camera.updateMatrixWorld(true);
+const AT_ONCE = { frame: null, later: (run) => run() }; // (askForGame: the press has its answer)
 const box = (x, z, paint = '', parent = null) => {
   const m = new T.Mesh(new T.BoxGeometry(4, 4, 4), new T.MeshStandardMaterial({ name: paint }));
   m.position.set(x, 0, z); (parent ?? new T.Group()).add(m); m.parent.updateMatrixWorld(true); m.geometry.computeBoundingSphere();
@@ -25,6 +30,8 @@ test('behind the poster what somebody would miss is as urgent as what is near; i
   const tower = box(700, 0), missed = (o) => o === tower;
   assert.equal(rank(tower, { settling: true }, missed), 1);
   assert.equal(rank(tower, {}, missed), 2);
+  // (a stand-in for what comes into the view later, such as the skyline, has no bounds: it goes with them)
+  assert.equal(rank(new T.Mesh(new T.BufferGeometry(), new T.MeshStandardMaterial()), { settling: true }), 1);
 });
 
 test('in a drive the better version of a landmark waits for its turn: the old one stands there; behind the poster it does not wait', () => {
@@ -56,4 +63,105 @@ test('a drive makes one new program for a shadow a picture, and none while anoth
   assert.equal(turns.may(true), true);
   turns.drawn(depth, many, false);
   assert.equal(turns.may(true), true, 'a shadow whose program was there costs nothing');
+});
+
+/** The gate behind the photo of a first visit whose page has no list of programs. Each wall has its own: `things` in view, `small` ones too far away for
+ *  anybody to miss them, `hidden` ones behind the camera, `far` ones in no picture, `cars` of the race that are hidden until they can be drawn. The chip
+ *  takes `own` ms for a picture and `each` for a new program, the browser `link` ms to link one. step(): a frame of the page, with a picture where main.js draws one. */
+function behindThePhoto(t, { things = 0, small = 0, hidden = 0, far = 0, cars = 0, own, each, link = 0 }) {
+  const page = { t: 0, lots: [], drawn: 0, madeAt: 0, links: [] }, was = { ...phase }, props = new WeakMap(), used = new Set();
+  const has = (name) => ({ classList: { contains: (it) => it === name } }), scene = new T.Scene(), eye = new T.PerspectiveCamera();
+  let frame = null, freeAt = 0; // (freeAt: until then the chip has work)
+  const browser = { document: { documentElement: has('loading-photo'), body: has('city-ready') }, location: { search: '' }, requestAnimationFrame: (run) => { frame = run; } };
+  Object.assign(globalThis, browser); // (Node has none of them)
+  t.after(() => { for (const name in browser) delete globalThis[name]; for (const name in phase) delete phase[name]; Object.assign(phase, was); });
+  t.mock.method(performance, 'now', () => page.t);
+  const walls = Array.from({ length: things + small }, (_, i) => box(0, i < things ? -10 - i : -1500 - i, i < things ? 'stone' : 'small', scene)), behind = Array.from({ length: hidden }, (_, i) => box(0, 200 + i, 'stone', scene));
+  const gl = { SIGNALED: 1, fenceSync: () => ({ at: freeAt }), getSyncParameter: ({ at }) => (page.t >= at ? 1 : 0), deleteSync() {}, flush() {}, isContextLost: () => false, compileShader() {}, getError() { page.t = Math.max(page.t, freeAt); },
+    enable() {}, disable() {}, scissor() {}, getAttachedShaders: () => [], linkProgram(program) { program.at = page.t; page.links.push(program); } };
+  const programFor = (material) => {
+    const mine = renderer.properties.get(material); if (mine.currentProgram) return mine.currentProgram;
+    const program = { needless: material.name !== 'stone' }; gl.linkProgram(program); // (the gate may keep it back)
+    renderer.info.programs.push(mine.currentProgram = { program, usedTimes: 1, isReady: () => page.t >= program.at + link, getUniforms() {}, getAttributes() {} });
+    return mine.currentProgram;
+  };
+  const renderer = {
+    debug: {}, info: { programs: [] }, getContext: () => gl, extensions: { get: () => true }, properties: { get: (it) => props.get(it) ?? props.set(it, {}).get(it) },
+    getRenderTarget: () => null, getScissor: (box4) => box4, getScissorTest: () => false, getPixelRatio: () => 1, state: { useProgram() {} },
+    compile(what) { what.traverse((o) => { if (o.material) programFor(o.material); }); },
+    render(sc, cam) {
+      for (const wall of behind) renderer.__fcMenuDraw(cam, sc, wall.geometry, wall.material, wall, null); // (look-around.js hands these over)
+      for (const wall of walls) this.renderBufferDirect(cam, sc, wall.geometry, wall.material, wall, null);
+    },
+    renderBufferDirect(cam, sc, geometry, material) {
+      const program = programFor(material); program.getUniforms(); // (three asks right before a draw. Behind the photo the gate answers for a program that is not ready)
+      if (used.has(program)) return;
+      used.add(program); page.drawn++; page.madeAt = freeAt = Math.max(freeAt, page.t) + each;
+    },
+  };
+  Object.assign(phase, { view: { scene, camera: eye }, settling: true, readyMade: null });
+  const gate = installShaderGate({ renderer });
+  if (far) { const seen = new T.Group(); seen.children.push(...walls); phase.inTurn(scene, eye, seen); } // (main.js asks for those of the first picture before others)
+  renderer.compile(scene, eye);
+  for (const [name, n, paint] of [['', far, 'far'], ['race-grid:', cars, 'stone'], ['race-pack:', cars, 'stone']]) {
+    const others = Object.assign(new T.Group(), { name }); for (let i = 0; i < n; i++) box(0, 900 + i, paint, others);
+    if (n) renderer.compile(others, eye);
+  }
+  page.waits = () => gate.busyNear() > 0; page.goesSoon = () => gate.madeRests(true);
+  page.step = () => {
+    page.t += 16; frame(); if (phase.chipMakes()) return;
+    const had = page.drawn; freeAt = Math.max(freeAt, page.t) + own; renderer.render(scene, eye);
+    if (page.drawn > had) page.lots.push(page.drawn - had);
+  };
+  return page;
+}
+
+test('behind the photo a slow chip gets at least 24 new programs with a picture, in front of the start menu at least 4', (t) => {
+  offerGame(); t.after(() => askForGame(AT_ONCE));
+  const page = behindThePhoto(t, { things: 120, own: 300, each: 40 });
+  // (the first pictures find out what a program costs. Then most of that seems to be the picture itself, and one or two went out with each)
+  for (let i = 0; i < 1000 && page.drawn < 50; i++) page.step();
+  assert.deepEqual(page.lots.slice(-4), Array(4).fill(MENU_AT_LEAST), `${page.lots}`);
+  askForGame(AT_ONCE);
+  const menu = page.lots.length;
+  for (let i = 0; i < 1000 && page.drawn < 120; i++) page.step();
+  assert.deepEqual(page.lots.slice(menu, -1), Array(page.lots.length - 1 - menu).fill(PHOTO_AT_LEAST), `${page.lots}`);
+  assert.equal(page.drawn, 120);
+});
+
+test('the photo waits until the chip has made the programs of the last picture, not only until they were sent there', (t) => {
+  const page = behindThePhoto(t, { things: 20, own: 300, each: 200 });
+  let sent = 0;
+  for (let i = 0; i < 2000 && !(sent && !page.waits()); i++) { page.step(); if (page.drawn === 20) sent ||= page.t; }
+  assert.ok(sent < page.madeAt - 1000, 'they were on their way');
+  assert.ok(page.t >= page.madeAt && page.t < page.madeAt + 40, `gone at ${page.t}, the chip was done at ${page.madeAt}`);
+});
+
+test('while somebody waits, what the photo does not need goes to the browser one at a time, when nothing else is there', async (t) => {
+  for (const [asked, most] of [[true, 1], [false, MOST_AHEAD + 10]]) await t.test(asked ? 'somebody waits' : 'in front of the start menu nobody does', (t) => {
+    if (!asked) { offerGame(); t.after(() => askForGame(AT_ONCE)); }
+    const page = behindThePhoto(t, { things: 20, small: 40, far: 40, cars: 5, own: 100, each: 20, link: 200 });
+    for (let i = 0; i < 4000 && page.links.length < 110; i++) page.step();
+    const others = page.links.filter((p) => p.needless), there = others.map((p) => page.links.filter((q) => q.at <= p.at && q.at + 200 > p.at).length);
+    assert.equal(others.length, 80, 'none is forgotten: the photo may wait for something that nobody has thought of');
+    assert.equal(Math.max(...there), most, `${there}`);
+    if (asked) assert.equal(page.links.findIndex((p) => p.needless), 30, 'the photo waits for the race\'s ten cars, too: they go with what it shows');
+  });
+});
+
+test('what nobody would miss does not hold the photo: its programs go out by what they cost, it waits for none of them, and none goes out in its last second', async (t) => {
+  for (const which of ['hidden', 'small']) await t.test(which, (t) => {
+    const page = behindThePhoto(t, { things: 10, [which]: 200, own: 300, each: 40 });
+    for (let i = 0; i < 2000 && page.drawn < 10; i++) page.step();
+    for (let i = 0; i < 200 && page.waits(); i++) page.step();
+    const seen = page.lots.length, waited = [];
+    for (let i = 0; i < 1000 && page.lots.length < seen + 8; i++) { page.step(); waited.push(page.waits()); }
+    const lots = page.lots.slice(seen);
+    // (work for PHOTO_COST_MS at most, and less with each picture: the picture itself is most of what a program seems to cost)
+    assert.ok(lots.length === 8 && Math.max(...lots) <= PHOTO_COST_MS / 40 && Math.max(...lots.slice(-4)) <= 2, `${page.lots}`);
+    assert.ok(!waited.includes(true));
+    page.goesSoon(); for (let i = 0; i < 60; i++) page.step(); // (the last one that was asked for may still go)
+    const had = page.drawn; for (let i = 0; i < 300; i++) page.step();
+    assert.equal(page.drawn, had);
+  });
 });

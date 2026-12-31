@@ -245,7 +245,7 @@ import { createCityLamps } from './city-lamps/index.js';
 import { createLowSky } from './low-sky.js';
 import { createLook } from './look/index.js';
 import { installAirPerf, airWetPavement } from './air-perf/governor.js';
-import { installPictureLine } from './air-perf/picture-line.mjs';
+import { createPictureRest, installPictureLine } from './air-perf/picture-line.mjs';
 import { createFrameOnce } from './air-perf/frame-once.mjs';
 import { warmTreePictures } from './landscape/tree-cards.js';
 import { openReadyMade } from './air-perf/open-ready-made.mjs';
@@ -498,7 +498,7 @@ async function start() {
   renderer.toneMapping = T.ACESFilmicToneMapping;
   const sceneLook = createLook(renderer, { level: lookLevelFromParams(params), manualShadows: graphics.manualShadows });
   const airPerf = installAirPerf({ renderer, look: sceneLook });
-  const unseenLine = installPictureLine(renderer.getContext()); // (the pictures behind the loading photo: air-perf/picture-line.mjs)
+  const unseenLine = installPictureLine(renderer.getContext()), unseenRest = createPictureRest(); // (the pictures behind the loading photo: air-perf/picture-line.mjs)
   // (what every picture ends with, and what photographs the far trees: asked for before the city's 200 programs)
   if (renderer.extensions.has('KHR_parallel_shader_compile')) { sceneLook.warm(); warmTreePictures(renderer); }
   await pause();
@@ -1069,7 +1069,7 @@ async function start() {
   await pause();
   cablecars.lightTrack(city.roadLight); // (before its program is asked for)
   // (what the first frame shows is first in the GPU's queue. Behind the loading photo the game keeps that queue itself: air-perf/link-queue.mjs)
-  if (airPhase.inTurn && !params.has('warmPrograms')) airPhase.inTurn(scene, camera, inView(scene, camera));
+  if (airPhase.inTurn && !params.has('warmPrograms')) airPhase.inTurn(scene, camera, inView(scene, camera, [city.skylineStandIn()]));
   else if (!params.has('warmPrograms')) warmPrograms(renderer, scene, camera, 'view');
   await pause();
   warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
@@ -2308,7 +2308,7 @@ async function start() {
   let streetLooked = false;
   const worldReady = createReadiness({ busy: () => {
     const building = !(readyAll ? city.settled() : (city.settledNear?.() ?? city.settled()) && goldenGatePark.stands(camera.position)) ? 'city' : (params.get('readyHold') === '1' ? startQueue.pendingNear(car) : startQueue.pendingHere(car)) ? 'districts' : null;
-    nearCityBuilt(building === null);
+    nearCityBuilt(airPhase.built = building === null);
     const why = building ?? (readyAll ? airPerf?.busy?.() : (airPerf?.busyNear ?? airPerf?.busy)?.()) ?? null;
     if (why || !curtain.closed) streetLooked = false;
     else if (!streetLooked) { streetLooked = !streetBehind(); if (!streetLooked) return 'street'; }
@@ -3798,7 +3798,10 @@ async function start() {
     // a picture comes soon when some are ready (air-perf/behind-photo.mjs), or for the things along the way (look-around.js))
     const { waits } = curtain, brings = airPhase.picture?.() ?? null, forIt = DRAWS_ON.has(waits) || (brings === null && (airPhase.programs || waits === 'view'));
     const everyFrame = forIt || !settleDraws || !introMenu.ready || warmViews.length > 0 || (hopHeld && worldReady.waitingFor !== 'city');
-    return !(airPhase.settling || mapCovers) || everyFrame || performance.now() - lastSettleDraw >= (brings || airPhase.ahead ? MAKING_DRAW_MS : SETTLE_DRAW_MS);
+    if (!(airPhase.settling || mapCovers) || everyFrame) return true;
+    if (airPhase.chipMakes?.()) return false; // (it would only stand in the line behind the programs of the last picture)
+    // (a slow page rests between two that nobody sees, but not before the first one of another place: the photo waits for that)
+    return performance.now() - lastSettleDraw >= Math.max(brings || airPhase.ahead ? MAKING_DRAW_MS : SETTLE_DRAW_MS, brings === null || photoFades ? 0 : unseenRest.ms);
   }
   let rehearsed = false; // (the game's first frame has run)
   /**
@@ -4163,7 +4166,7 @@ async function start() {
       lastSettleDraw = performance.now();
       photoFades = false;
       if (frameOnce) frameOnce.onceAFrame(() => sceneLook.render(scene, camera)); else sceneLook.render(scene, camera);
-      if (canvasCovered()) unseenLine?.sent(); else unseenLine?.clear();
+      if (canvasCovered()) { unseenLine?.sent(airPhase.unlisted?.()); unseenRest.took(performance.now() - lastSettleDraw); } else unseenLine?.clear();
       trainer.film(mode === 'driver' ? { canvas: renderer.domElement, dt: raw, phase: race.phase(), left: race.leftM(), speed: Math.max(0, car.speed) } : null); // (short clips for a rider's Strava: clips/)
       airPhase.sends = (airPhase.sends ?? 0) + 1; // (a question to the graphics process waits for a picture: air-perf/ready-made.mjs)
       // (what the player's car mirrors, from this frame's place: the paint shows it in the next picture)

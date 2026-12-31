@@ -50,7 +50,7 @@ export function asksLimited(params, vendor = globalThis.navigator?.vendor ?? '')
 
 import { Group, Sphere, Vector3, Vector4 } from 'three';
 import { phase, settleShare } from './ready.js';
-import { COST_MS, MENU_COST_MS, PHOTO_COST_MS, PHOTO_PRICE, SETTLE_COST_MS, STORED_PRICE, STORED_READS, createStoredWatch, installFirstDrawPace } from './first-draw-pace.mjs';
+import { COST_MS, MENU_AT_LEAST, MENU_COST_MS, PHOTO_AT_LEAST, PHOTO_COST_MS, PHOTO_PRICE, SETTLE_COST_MS, STORED_PRICE, STORED_READS, createStoredWatch, installFirstDrawPace } from './first-draw-pace.mjs';
 import { createFirstLooks, createPhotoPrograms } from './behind-photo.mjs';
 import { createLinkQueue, MOST, MOST_AHEAD, MOST_IN_PLAY } from './link-queue.mjs';
 import { BESIDE, KEEP_MADE_MS, OTHERS } from './ready-made.mjs';
@@ -300,6 +300,8 @@ export function rankOf(object, material, camera, now, missed) {
   return d < NEAR_M || (now.settling && missed(object, camera)) ? 1 : 2;
 }
 
+/** A car on the race's grid, hidden until its programs are there (race/field-game.js, race/pack-view.js). */
+const ofTheGrid = (o) => { for (; o; o = o.parent) if (/^race-(grid|pack):/.test(o.name)) return true; return false; };
 /** A WeakSet that knows how many went in. */
 class Counted extends WeakSet {
   count = 0;
@@ -346,7 +348,14 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   // comes back for another race: the old place stands under it then until it covers all. Not in Safari's engine, which has no pace.) ?photoWork=0: off.
   const photoUp = () => photoHides() && !globalThis.document?.documentElement?.classList.contains('loading-photo-again');
   let photo = pace && photoUp() && renderer.info?.programs && new URLSearchParams(globalThis.location?.search ?? '').get('photoWork') !== '0'
-    ? createPhotoPrograms({ may: () => { if (!listed()) return pace.may(); pace.note(); return true; }, note: () => { if (live) pace.note(); } }) : null;
+    ? createPhotoPrograms({ may: (kind) => { if (!listed()) return mayBehind(kind === 'view' ? misses(shown.object, shown.material) : kind !== 'aside'); pace.note(); return true; }, note: () => { if (live) pace.note(); } }) : null;
+  /** Without a list: a picture brings many of the programs that the photo waits for, whatever they seem to cost. What stands out of view, or what nobody
+   *  would miss in it, goes by that cost, and not in the photo's last second. */
+  let awaited = false; // (some of the first kind went out, and the chip still makes them)
+  const shown = { object: null, material: null }; // (what the draw that runs now is about)
+  function mayBehind(needed) { const may = (needed || !rests) && pace.may(!needed ? 0 : isAnswered() ? PHOTO_AT_LEAST : MENU_AT_LEAST); awaited ||= may && needed; return may; }
+  /** Would somebody miss it? (And the photo waits for every part of a landmark that takes the place of its light version.) */
+  const misses = (object, material) => phase.leftOut?.better(object) || rank(object, material) < 2;
   // The same for the shadows of the drive after it: one whose program is still being linked is left out for a few pictures. The page
   // would wait for all that the browser links before it: 0.9 s, one second after the photo.
   const later = photo ? createPhotoPrograms({ may: () => true }) : null;
@@ -364,14 +373,19 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   const waits = (p) => made?.waits(p) || links.waits(p);
   function want(p, level) { if (!made?.waits(p)) links.want(p, level); else if (level === 0 || (level === 1 && !photo)) made.want(p); }
   /** Once a frame: the next programs go to the browser, `most` at a time. Those of the start's list first: the others are for things that it
-   *  did not draw. While the photo waits for the list, only those of them go that a picture lacks. */
+   *  did not draw. While the photo waits for the list, only those of them go that a picture lacks. (awaits: beside twelve others the photo's last few took 20 s.) */
   function linkMore(idle, most) {
     if (made?.left && !photo) made.step({ most: Math.max(0, most - links.flying), ahead: 0 });
-    links.frame(idle, made?.left ? Math.min(most, OTHERS) : most, listed() && made.awaited ? 2 : undefined);
+    links.frame(idle, made?.left ? Math.min(most, OTHERS) : most, awaits() ? 1 : listed() && made.awaited ? 2 : undefined);
+    if (awaits()) links.frame(false, 1);
   }
   // (Does this start have such a list? Then the pictures behind the photo may bring as many new programs as are ready: they are few.)
   let elsewhere = false; // (the player was put in another part of the city: the list is not about that)
   const listed = () => Boolean(made?.fits) && !elsewhere;
+  /** Behind the photo of a start without one the chip makes only what the pictures bring, nothing beside them. (main.js asks, too) */
+  const unlisted = phase.unlisted = () => photo !== null && live && !listed();
+  /** Somebody waits for such a start: the browser gets the programs that the photo waits for, and the others one at a time, when nothing else is there. */
+  const awaits = () => photo !== null && !listed() && isAnswered() && !phase.ahead;
   /** Behind the photo the next programs of the list go between two pictures too. The game's own are read in a moment when nothing is on its
    *  way to the graphics process: a question is answered at once then. */
   function makeMore(guess) {
@@ -392,8 +406,8 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     const missedNow = (o, m, cam) => rankOf(o, m, cam, { ...phase, settling: true }, isMissed) < 2;
     renderer.compile = function (what, cam, ...rest) {
       const made = links.making(() => compile.call(this, what, cam, ...rest));
-      // (what is asked for by itself is still hidden: no picture says that it waits. The photo waits for the landmarks of its view)
-      if (!what.isScene && cam === phase.view?.camera) wantAll(what, (o, m) => ofShownLandmark(o) ? 0 : missedNow(o, m, cam) ? 1 : 2);
+      // (what is asked for by itself is still hidden: no picture says that it waits. The photo waits for the landmarks of its view, and for the race's cars)
+      if (!what.isScene && cam === phase.view?.camera) wantAll(what, (o, m) => ofShownLandmark(o) || (photo && !listed() && ofTheGrid(o)) ? 0 : missedNow(o, m, cam) ? 1 : 2);
       return made;
     };
     /** main.js, when the camera stands at the start: the programs of what it sees (start-queue.js inView) are asked for, what somebody would miss first. */
@@ -401,7 +415,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
       links.begin();
       renderer.compile(seen, cam, sc);
       wantAll(seen, (o, m) => missedNow(o, m, cam) ? 0 : 1);
-      links.frame(false, MOST_AHEAD);
+      links.frame(false, MOST_AHEAD, awaits() ? 1 : undefined);
     };
   }
   /** Are the chip's programs stored from an earlier visit, as far as one can tell so far? */
@@ -458,7 +472,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
       if (sent.has(object) || !(photo ? photo.isRead(program) : ask(program))) continue;
       linked.add(program); sent.set(object, program); lookAround.add(object); tries.set(program, (tries.get(program) ?? 0) + 1);
     }
-    if (pace.behind() || !(spare || phase.programs)) return; // (a start that waits for them only: a stop in the menu does not show)
+    if (pace.behind() || !(spare || phase.programs) || (rests && photo && !listed())) return; // (a start that waits for them only: a stop in the menu does not show)
     for (const { object, program } of list) {
       if (sent.size >= Math.min(32, Math.max(1, pace.stats.allowance))) break;
       if (sent.has(object) || !(photo ? photo.isRead(program) : read.has(program) || (phase.programs && ask(program)))) continue; // (the primer reads it first)
@@ -481,7 +495,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     renderer.__fcProgramOnly = phase.aside = true; // (look-around.js: the object itself is not ready by this)
     const go = () => withStandIns(material, () => direct.call(renderer, cam, sc, geometry, material, object, group));
     let done = true;
-    try { if (photo) done = photo.draw('aside', go); else go(); } finally { renderer.__fcProgramOnly = phase.aside = false; }
+    try { if (photo) done = photo.draw(tries.has(program) ? 'needed' : 'aside', go); else go(); } finally { renderer.__fcProgramOnly = phase.aside = false; }
     if (photo ? done : staged) { const own = props.get(material).currentProgram; if (own) { if (photo) read.add(own); goes(own); } }
     if (done) stats.menuDraws = (stats.menuDraws ?? 0) + 1;
     renderer.state.useProgram(null); // (else a real draw of this material right after it keeps the stand-ins)
@@ -572,12 +586,12 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     const view = sc !== null, firsts = photo.stats.drawn;
     if (view) { if (sc !== scene || cam !== camera) { scene = sc; camera = cam; } pictures++; }
     if (view && !looks.may(object)) { stats.skipped++; return; }
+    shown.object = object; shown.material = material;
     const draw = () => photo.draw(view ? 'view' : 'shadow', () => links.making(() => direct.call(renderer, cam, sc, geometry, material, object, group)));
     if (!(view ? looks.draw(object, draw) : draw())) {
       stats.skipped++; pace.hold();
       const program = props.get(material).currentProgram;
-      // (the photo waits for the shadows too, and for every part of a landmark that takes the place of its light version)
-      if (program && waits(program)) want(program, !view || phase.leftOut?.better(object) || rank(object, material) < 2 ? 0 : 1);
+      if (program && waits(program)) want(program, !view || misses(object, material) ? 0 : 1); // (the photo waits for the shadows too)
       return;
     }
     if (photo.stats.drawn === firsts) return;
@@ -591,6 +605,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     if (pictures !== photoPictures) { photoPictures = pictures; photo.picture(); looks.picture(); }
     if (photoUp()) {
       const idle = pace.made();
+      if (idle) awaited = false;
       if (listed()) { if (photo.stats.drawn > photoDrawn) made.after(photo.stats.drawn - photoDrawn); photoDrawn = photo.stats.drawn; } else if (idle) photo.readAhead(PHOTO_READ_MS);
       linkMore(idle, MOST);
       return;
@@ -610,6 +625,8 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   };
   /** main.js: would a picture bring something that the last one left out? (null: nothing is left out behind a photo now) */
   phase.picture = () => photo && live ? (listed() || pace.made()) && (photo.ready() || sent.size > 0 || looks.left) : null;
+  /** main.js: does the chip still make the new programs of the last picture? */
+  phase.chipMakes = () => unlisted() && !pace.made();
   // In a drive, what is never culled waits for a new program like the rest: the trees of the Panhandle and the things in the
   // parks are such sets, and all their programs came in the one frame that reached them (his Mac, Oak St into the park, 658 ms).
   // The player's car and separate passes draw immediately. ?freePass=1 disables this drive pacing.
@@ -893,8 +910,9 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     settlePending(pending, { isReady, now: performance.now(), maxMs: PENDING_MAX_MS });
     return queue.size + pending.size + (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length);
   };
-  /** Of those, what a start waits for although it is not in view: what a drive cannot begin without. (What the view lacks: look-around.js createLeftOut.) */
-  stats.busyNear = () => (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length) + (photo?.lacksShadows() ? 1 : 0);
+  /** Of those, what a start waits for although it is not in view: what a drive cannot begin without. (What the view lacks: look-around.js createLeftOut.)
+   *  And until the chip has made what the last picture needed: it counts as drawn once it is sent, and the game would stand still for it in front of the player. */
+  stats.busyNear = () => (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length) + (photo?.lacksShadows() ? 1 : 0) + (awaited && phase.chipMakes() ? 1 : 0);
   /** Behind the photo of a first visit: are programs still made, and not only fetched from the browser's store? */
   stats.makes = () => live && photo !== null && !stored();
   let rests = false, allMade = false; // (nothing of the list is drawn now. All of it was made once)
