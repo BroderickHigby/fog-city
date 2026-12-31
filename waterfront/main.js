@@ -245,7 +245,7 @@ import { createCityLamps } from './city-lamps/index.js';
 import { createLowSky } from './low-sky.js';
 import { createLook } from './look/index.js';
 import { installAirPerf, airWetPavement } from './air-perf/governor.js';
-import { installPictureLine } from './air-perf/picture-line.mjs';
+import { createPictureRest, installPictureLine } from './air-perf/picture-line.mjs';
 import { createFrameOnce } from './air-perf/frame-once.mjs';
 import { warmTreePictures } from './landscape/tree-cards.js';
 import { openReadyMade } from './air-perf/open-ready-made.mjs';
@@ -498,7 +498,7 @@ async function start() {
   renderer.toneMapping = T.ACESFilmicToneMapping;
   const sceneLook = createLook(renderer, { level: lookLevelFromParams(params), manualShadows: graphics.manualShadows });
   const airPerf = installAirPerf({ renderer, look: sceneLook });
-  const unseenLine = installPictureLine(renderer.getContext()); // (the pictures behind the loading photo: air-perf/picture-line.mjs)
+  const unseenLine = installPictureLine(renderer.getContext()), unseenRest = createPictureRest(); // (the pictures behind the loading photo: air-perf/picture-line.mjs)
   // (what every picture ends with, and what photographs the far trees: asked for before the city's 200 programs)
   if (renderer.extensions.has('KHR_parallel_shader_compile')) { sceneLook.warm(); warmTreePictures(renderer); }
   await pause();
@@ -796,7 +796,9 @@ async function start() {
   await pause();
   const spill = createSpillView(scene, knocks); // (the trash out of a struck bin)
   // Parts that fly off in a big crash, bent metal, a short slow-motion moment (wrecks/).
-  const wrecks = createWrecks(scene, { floor: (x, z) => ground(x, z) + CURB_BASE_LIFT + tireHeight(x, z), blocked: (x, z, r) => circleBlocked(world, x, z, r), people: (point) => peopleBy(point),
+  // (in a highway tunnel the ground is the hill over the road: a part falls on the road below it)
+  const wreckFloor = (x, z, y) => { const g = ground(x, z), road = highwayLevel(x, z, y, g); return road === g ? streetFloor(x, z) : road; };
+  const wrecks = createWrecks(scene, { floor: wreckFloor, blocked: (x, z, r, y) => circleBlocked(world, x, z, r) || circleBlockedBand(world, x, z, r, y, y + .3), people: (point) => peopleBy(point),
     other: (key) => {
       const v = traffic.vehicles.find((c) => c.id === key) ?? parked?.cars.find((c) => c.id === key), r = v ? null : race.raceCars?.().find((c) => c.key === key), c = v?.state ?? r?.car;
       if (!c) return null;
@@ -1067,7 +1069,7 @@ async function start() {
   await pause();
   cablecars.lightTrack(city.roadLight); // (before its program is asked for)
   // (what the first frame shows is first in the GPU's queue. Behind the loading photo the game keeps that queue itself: air-perf/link-queue.mjs)
-  if (airPhase.inTurn && !params.has('warmPrograms')) airPhase.inTurn(scene, camera, inView(scene, camera));
+  if (airPhase.inTurn && !params.has('warmPrograms')) airPhase.inTurn(scene, camera, inView(scene, camera, [city.skylineStandIn()]));
   else if (!params.has('warmPrograms')) warmPrograms(renderer, scene, camera, 'view');
   await pause();
   warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
@@ -1929,7 +1931,7 @@ async function start() {
   // (a loose body also stops short of those a walker passes through: riders at a stop, kite fliers)
   const bodiesNear = walking.space.circles;
   walking.space.circles = (at) => [...bodiesNear(at), ...nearbyObjects(at, true).filter((o) => o.person), ...(promenade?.state.people ?? []).concat(guests).filter((p) => Math.abs(p.x - at.x) < 7 && Math.abs(p.z - at.z) < 7 && Math.abs((p.y ?? at.y) - at.y) < 3 && notRobot(p)).map((p) => ({ x: p.x, z: p.z, r: .32, person: true }))];
-  const bail = createBail({ walking, height: (x, z) => ground(x, z) + tireHeight(x, z), audio: () => streetAudio });
+  const bail = createBail({ walking, ground, tires: tireHeight, level: highwayLevel, audio: () => streetAudio });
   const vehicleSize = () => ({ halfWidth: (riding?.view.family && riding.record.model.dimensions?.halfWidth) || CAR.halfWidth, roof: (riding && riding.record.model.dimensions?.bodyHeight) || CAR.bodyHeight,
     open: riding ? !riding.view.family : cab.open, sill: (riding?.view ?? cab).driverDoor.sill?.(), shut: !(riding?.view ?? cab).driverDoor.sill?.() });
   /** The driver leaves the car as it moves. False: it stands (the door), or it is not that kind of vehicle. */
@@ -1992,7 +1994,7 @@ async function start() {
       return true;
     }
     if (waterEntry(car, DT, levelAt) || crashReset(suspension)) {
-      const wet = !suspension.tumble, at = (wet && recoveryPose(car, roads, world, ground, nearbyObjects)) || { x: car.x, z: car.z, heading: car.heading, y: ground(car.x, car.z) };
+      const wet = !suspension.tumble, at = (wet && recoveryPose(car, roads, world, ground, nearbyObjects)) || { x: car.x, z: car.z, heading: car.heading, y: highwayLevel(car.x, car.z, car.y, ground(car.x, car.z)) };
       if (wet) streetAudio?.waterBurst();
       car = makeCar(at.x, at.z, at.heading, at.y);
       suspension = restingSuspension(wheelSupports(car, tireHeight));
@@ -2306,7 +2308,7 @@ async function start() {
   let streetLooked = false;
   const worldReady = createReadiness({ busy: () => {
     const building = !(readyAll ? city.settled() : (city.settledNear?.() ?? city.settled()) && goldenGatePark.stands(camera.position)) ? 'city' : (params.get('readyHold') === '1' ? startQueue.pendingNear(car) : startQueue.pendingHere(car)) ? 'districts' : null;
-    nearCityBuilt(building === null);
+    nearCityBuilt(airPhase.built = building === null);
     const why = building ?? (readyAll ? airPerf?.busy?.() : (airPerf?.busyNear ?? airPerf?.busy)?.()) ?? null;
     if (why || !curtain.closed) streetLooked = false;
     else if (!streetLooked) { streetLooked = !streetBehind(); if (!streetLooked) return 'street'; }
@@ -3796,7 +3798,10 @@ async function start() {
     // a picture comes soon when some are ready (air-perf/behind-photo.mjs), or for the things along the way (look-around.js))
     const { waits } = curtain, brings = airPhase.picture?.() ?? null, forIt = DRAWS_ON.has(waits) || (brings === null && (airPhase.programs || waits === 'view'));
     const everyFrame = forIt || !settleDraws || !introMenu.ready || warmViews.length > 0 || (hopHeld && worldReady.waitingFor !== 'city');
-    return !(airPhase.settling || mapCovers) || everyFrame || performance.now() - lastSettleDraw >= (brings || airPhase.ahead ? MAKING_DRAW_MS : SETTLE_DRAW_MS);
+    if (!(airPhase.settling || mapCovers) || everyFrame) return true;
+    if (airPhase.chipMakes?.()) return false; // (it would only stand in the line behind the programs of the last picture)
+    // (a slow page rests between two that nobody sees, but not before the first one of another place: the photo waits for that)
+    return performance.now() - lastSettleDraw >= Math.max(brings || airPhase.ahead ? MAKING_DRAW_MS : SETTLE_DRAW_MS, brings === null || photoFades ? 0 : unseenRest.ms);
   }
   let rehearsed = false; // (the game's first frame has run)
   /**
@@ -3881,7 +3886,7 @@ async function start() {
     drawWaterCrash(crash);
     gunplay?.begin();
     walking.draw(dt, eyeLevel && !gunplay?.arms && !filmCam && !doorBusy() && mode !== 'flight', accumulator / DT);
-    race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body, mode === 'intro');
+    race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body, mode === 'intro', raw);
     ghosts?.frame(accumulator / DT, camera.position);
     try { rockets?.frame(dt, accumulator / DT, walking.player ? null : (riding ? riding.view : cab).body); } catch (error) { reportError('rockets', error); }
     // (online play is extra: a fault in it is reported and the drive goes on, never "could not draw the street")
@@ -4161,7 +4166,7 @@ async function start() {
       lastSettleDraw = performance.now();
       photoFades = false;
       if (frameOnce) frameOnce.onceAFrame(() => sceneLook.render(scene, camera)); else sceneLook.render(scene, camera);
-      if (canvasCovered()) unseenLine?.sent(); else unseenLine?.clear();
+      if (canvasCovered()) { unseenLine?.sent(airPhase.unlisted?.()); unseenRest.took(performance.now() - lastSettleDraw); } else unseenLine?.clear();
       trainer.film(mode === 'driver' ? { canvas: renderer.domElement, dt: raw, phase: race.phase(), left: race.leftM(), speed: Math.max(0, car.speed) } : null); // (short clips for a rider's Strava: clips/)
       airPhase.sends = (airPhase.sends ?? 0) + 1; // (a question to the graphics process waits for a picture: air-perf/ready-made.mjs)
       // (what the player's car mirrors, from this frame's place: the paint shows it in the next picture)

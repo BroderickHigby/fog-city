@@ -19,11 +19,11 @@
 /** The answer to a draw whose program is not ready. */
 export const NOT_YET = new Error('the program of this object is not ready yet (air-perf/behind-photo.mjs)');
 
-/** may(): the pace lets one more new program out (it counts it). note(): one went out without asking. */
+/** may(kind): the pace lets one more new program out (it counts it), for a draw of this kind (see draw). note(): one went out without asking. */
 export function createPhotoPrograms({ may, note = () => {}, now = () => performance.now() }) {
   const own = new Map(); // a program that no draw has used -> its own way to its uniforms
   const read = new Set(); // of those: read ahead
-  let asking = null, reading = false; // asking: what the draw that runs now is for, 'view', 'shadow' or 'aside' (for its program only)
+  let asking = null, reading = false; // asking: what the draw that runs now is for (see draw)
   let lacks = { view: new Set(), shadow: new Set() }, next = { view: new Set(), shadow: new Set() }; // what the last picture left out, and this one
   const stats = { drawn: 0, leftOut: 0, read: 0, pictures: 0 };
   const used = (program) => { program.getUniforms = own.get(program); own.delete(program); read.delete(program); stats.drawn++; };
@@ -39,13 +39,13 @@ export function createPhotoPrograms({ may, note = () => {}, now = () => performa
         if (!own.has(program)) return uniforms.call(this);
         if (!reading) {
           if (asking === null) note(); // (a picture of its own, a photograph for a far tree: that one cannot leave it out)
-          else if (!read.has(program) || !may()) { next[asking]?.add(program); throw NOT_YET; }
+          else if (!read.has(program) || !may(asking)) { next[asking]?.add(program); throw NOT_YET; }
           used(program);
         }
         return uniforms.call(this);
       };
     },
-    /** A draw of the game's own scene: 'view', 'shadow', or 'aside' for its program only. False: left out, its program is not ready. */
+    /** A draw of the game's own scene: 'view', 'shadow', or for its program only 'needed' (a start waits for it) or 'aside'. False: left out, its program is not ready. */
     draw(kind, run) {
       const was = asking;
       asking = kind;

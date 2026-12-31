@@ -103,7 +103,10 @@ test('its eyes in a browser: the press, the photo, the count behind it, and a pr
         for (const [type, text] of [[gl.VERTEX_SHADER, 'void main(){gl_Position=vec4(0.);}'], [gl.FRAGMENT_SHADER, 'void main(){gl_FragColor=vec4(1.);}']]) { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(p, s); }
         if (send) gl.linkProgram(p);
         return p;
-      }, done = (p) => gl.getProgramParameter(p, ext.COMPLETION_STATUS_KHR), sent = make(true), first = done(sent), never = make(false), wrong = done(never); // (asked at once: on a slow machine the second one takes longer to make than the first one is busy)
+      }, done = (p) => gl.getProgramParameter(p, ext.COMPLETION_STATUS_KHR), at = performance.now();
+      performance.now = () => at; // (the page's clock stands still from the send to the question: a busy machine can take longer for that than a program does)
+      const sent = make(true), first = done(sent), never = make(false), wrong = done(never);
+      delete performance.now;
       await new Promise((r) => setTimeout(r, 80));
       const later = done(sent);
       gl.getProgramParameter(sent, gl.ACTIVE_UNIFORMS); gl.useProgram(sent); gl.drawArrays(gl.TRIANGLES, 0, 3);

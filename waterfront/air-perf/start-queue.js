@@ -281,8 +281,9 @@ export function warmPrograms(renderer, scene, camera, mode = 'all') {
   } catch { return 0; }
 }
 
-/** A stand-in for the scene that hands renderer.compile only the drawable objects the camera can see. */
-export function inView(scene, camera) {
+/** A stand-in for the scene that hands renderer.compile only the drawable objects the camera can see. `later`: after them, stand-ins
+ *  for what comes into this view later and whose program takes long (the far skyline). */
+export function inView(scene, camera, later = []) {
   scene.updateMatrixWorld();
   camera.updateMatrixWorld();
   const frustum = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -298,5 +299,6 @@ export function inView(scene, camera) {
     for (const child of object.children) walk(child);
   };
   walk(scene);
+  seen.push(...later);
   return { traverse(visit) { for (const object of seen) visit(object); }, traverseVisible() {}, count: seen.length };
 }

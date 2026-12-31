@@ -24,7 +24,7 @@ test('the worst frame rate is the slowest 1% of frames: one hitch does not set i
   assert.ok(frameSummary(run(many), 'high').avg_fps < 60);
 });
 
-test('a hidden tab or a stall over a second is not counted as a frame', () => {
+test('a computer that slept is not counted as a frame', () => {
   const dts = [...Array(300).fill(1 / 60), LONGEST_FRAME_S + 4, 0, -1, NaN];
   const s = run(dts);
   assert.equal(s.dts.length, 300);
@@ -34,6 +34,18 @@ test('a hidden tab or a stall over a second is not counted as a frame', () => {
 test('a race cut short at the start sends nothing', () => {
   assert.equal(frameSummary(run(Array(FEWEST_FRAMES - 1).fill(1 / 60)), 'high'), null);
   assert.notEqual(frameSummary(run(Array(FEWEST_FRAMES).fill(1 / 60)), 'high'), null);
+});
+
+test('a slow computer reads as slow as it is: the game cuts a long step at 0.16 s, the count takes the whole length', () => {
+  const slow = frameSummary(run(Array(200).fill(0.28)), 'low');
+  assert.equal(slow.avg_fps, 3.6);
+  assert.equal(slow.worst_fps, 3.6);
+  assert.equal(frameSummary(run(Array(100).fill(1.25)), 'low')?.avg_fps, 0.8, 'more than a second for each picture');
+  // (the game's own step stops at 0.16 s, and slow motion shortens it more: counted by it, a race never read under about 6)
+  const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8'), source = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(main, /race\.frame\(dt, [^\n]*, raw\);/, 'main.js hands the race the whole length of the picture');
+  assert.match(source, /function frame\(dt, [^\n]*, whole = dt\) \{/);
+  assert.match(source, /seeRaceFrame\(raceFrames, whole, /);
 });
 
 test('the rivals in view: their average and their most in one frame', () => {
