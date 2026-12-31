@@ -117,3 +117,26 @@ test('driving on takes both the way and the gas: a car that rolls out keeps its 
   assert.equal(s.away, false);
   assert.equal(drivenOn(s, { meters: 400, gas: true, dt: 1 }).away, true);
 });
+
+test('the list\'s "Next race" row and the race its count starts are the same one, with or without a trainer (issue 833)', async () => {
+  const { COURSES } = await import('../race/courses.mjs');
+  const { ladderOf } = await import('../race/ladder.mjs');
+  const { nextAfter } = await import('../race/next-course.mjs');
+  for (const long of [false, true]) {
+    const next = nextAfter({ current: 'opening', listed: COURSES, long, ladderOf });
+    const started = [];
+    const race = { raceRows: () => COURSES.filter((c) => c.level || c.long).map((c, i) => ({ id: c.id, name: c.name, level: c.level ?? 0, prize: '', miles: '1.0', laps: 1, meters: i, best: '' })),
+      goRace: (id) => { started.push(id); return true; }, stop() {} };
+    const rows = endOffer({ race, car: { x: 0, z: 0 }, now: 'opening', next, again: () => {} });
+    const row = rows.find((r) => r.id === 'next');
+    assert.equal(row.label, 'Next race · ' + COURSES.find((c) => c.id === next).name);
+    assert.match(row.label, long ? /Lake Merced/ : /Alamo Square/);
+    // (what the count starts: view.js runs the lit row, ridePick 'next' for a rider)
+    const c = createEndChoice();
+    c.open('opening:1', rows.map((r) => r.id), { pick: 'next', autoS: 0.05 });
+    let id = null;
+    for (let i = 0; i < 10 && !id; i++) id = c.step(1 / 60);
+    rows.find((r) => r.id === id).run();
+    assert.deepEqual(started, [next]);
+  }
+});
