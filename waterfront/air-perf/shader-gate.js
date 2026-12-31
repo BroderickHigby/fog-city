@@ -381,6 +381,12 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     links.frame(idle, made?.left ? Math.min(most, OTHERS) : most, awaits() ? 1 : listed() && made.awaited ? 2 : undefined);
     if (awaits()) links.frame(false, 1);
   }
+  /** Safari's engine: the same, again and again while the last ones are there at once (they lie in the browser's store from an earlier visit). */
+  function moreInTurn(most, ms) {
+    const t0 = performance.now();
+    let left;
+    do { left = links.left; links.frame(true, most); } while (links.left && links.left < left && performance.now() - t0 < ms);
+  }
   // (Does this start have such a list? Then the pictures behind the photo may bring as many new programs as are ready: they are few.)
   let elsewhere = false; // (the player was put in another part of the city: the list is not about that)
   const listed = () => Boolean(made?.fits) && !elsewhere;
@@ -421,7 +427,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     };
     /** main.js, between two pieces of the start: the next ones, for those that are done. (Each question stops the page there: not at every pause.) */
     let askedAt = 0;
-    if (alone) phase.moreLinks = () => { if (!photoUp() || performance.now() - askedAt < ROW_ASK_MS) return; askedAt = performance.now(); links.frame(true, MOST); };
+    if (alone) phase.moreLinks = () => { if (!photoUp() || performance.now() - askedAt < ROW_ASK_MS) return; moreInTurn(MOST, SETTLE_ASK_MS); askedAt = performance.now(); };
   }
   /** Are the chip's programs stored from an earlier visit, as far as one can tell so far? */
   // (the recorder of the start's programs, main.js madeBy, plays a first visit on a computer where they cost nothing)
@@ -863,7 +869,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     asker.frame();
     if (live && pace) { const n = renderer.info.programs?.length ?? 0; pace.frame(n > programsBefore); programsBefore = n; readAhead.frame(!photo && phase.settling && pace.clear()); }
     if (live && !photo && later) { later.picture(); if (pace.clear()) later.readAhead(SHADOW_READ_MS, undefined, []); }
-    if (live && photo) photoFrame(); else if (live && links) linkMore(alone || pace.clear(), document.body?.classList.contains('playing') ? MOST_IN_PLAY : MOST);
+    if (live && photo) photoFrame(); else if (live && links) { const [most, ms] = document.body?.classList.contains('playing') ? [MOST_IN_PLAY, ASK_MS] : [MOST, SETTLE_ASK_MS]; if (alone) moreInTurn(most, ms); else linkMore(pace.clear(), most); }
     rankNow = rankHeld; rankHeld = 2;
     const playing = document.body?.classList.contains('playing') === true;
     starting = startWindow(playing, performance.now());
