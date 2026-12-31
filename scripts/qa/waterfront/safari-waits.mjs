@@ -4,7 +4,8 @@
 // process do then? (Issue 909: Safari gives the graphics up after 15 s.)
 //   sudo safaridriver --enable
 //   MINUTES=80 node scripts/qa/waterfront/safari-waits.mjs "main=/path/to/site" "limit=/path/to/site" ...
-// Only on a hosted machine: it ends Safari and opens its window. All of it goes to the log.
+// Only on a hosted machine: it ends Safari and opens its window. All of it goes to the log. HANDS=1, or a machine where the driver finds no
+// Safari: it opens Safari by the system's `open`, and the page asks for its scripts itself.
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -17,6 +18,7 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const run = (file, args, ms = 20000) => { try { return execFileSync(file, args, { stdio: ['ignore', 'pipe', 'ignore'], timeout: ms, maxBuffer: 5e7 }).toString(); } catch (error) { return error.stdout?.toString() ?? ''; } };
 const later = (file, args, ms = 15000) => new Promise((done) => execFile(file, args, { timeout: ms, maxBuffer: 5e7 }, (_, out) => done(String(out ?? ''))));
 const s = (ms) => (ms / 1000).toFixed(1);
+const ASIDE = 'until its answer'; // (safari-waits-page.js names a picture so that is opened while the page goes on)
 
 /** The heaviest way down in each thread of a `sample` text: [thread, readings, names from the outside to the inside]. */
 export function heavyWays(text) {
@@ -64,11 +66,12 @@ const stores = () => run('sudo', ['-n', 'find', '/private/var/folders', '-maxdep
 const stored = () => { const list = stores(); return `${list.reduce((sum, { kb }) => sum + kb, 0)} KB in ${list.length} folders`; };
 
 async function endSafari() {
+  if (hands) { run('osascript', ['-e', 'quit app "Safari"'], 15000); await sleep(2000); }
   run('pkill', ['-x', 'Safari']);
   for (let i = 0; i < 32 && run('pgrep', ['-x', 'Safari']).trim(); i++) { if (i === 20) run('pkill', ['-9', '-x', 'Safari']); await sleep(250); }
   for (let i = 0; i < 20 && run('pgrep', ['-f', 'com.apple.WebKit.GPU']).trim(); i++) await sleep(250); // (its helpers go by themselves)
 }
-let driver = null, port = 0, ports = 0, ends = true;
+let driver = null, port = 0, ports = 0, ends = true, hands = Boolean(process.env.HANDS);
 const wd = async (method, route, body) => {
   const r = await fetch(`http://127.0.0.1:${port}${route}`, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(90000) });
   const answer = await r.json().catch(() => ({}));
@@ -98,6 +101,23 @@ async function openSafari(most) {
     }
   }
 }
+const byHand = () => { hands = true; console.log('  Safari gives no session here: from now on it is opened by hand, and the page asks for its scripts itself'); return null; };
+/** The page's POSTs: each brings the answer to the last script and stays open until the next one is there. */
+function byPost(server) {
+  const [serve] = server.listeners('request'), orders = [], given = new Map();
+  let page = null, ids = 0;
+  const hand = () => { if (!page || !orders.length) return; const { id, script, ...its } = orders.shift(), res = page; page = null; given.set(id, its); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ id, script })); };
+  server.removeAllListeners('request');
+  server.on('request', async (req, res) => {
+    if (req.url !== '/__study') return serve(req, res);
+    let text = ''; for await (const part of req) text += part;
+    const said = JSON.parse(text || 'null'), its = given.get(said?.id);
+    if (!said) { for (const { done } of given.values()) done(null); given.clear(); } // (a page that has just begun)
+    else { given.delete(said.id); if (said.error) its?.fail(Error(said.error)); else its?.done(said.value); }
+    page = res; res.on('close', () => { if (page === res) page = null; }); hand();
+  });
+  return (script) => new Promise((done, fail) => { orders.push({ id: ++ids, script, done, fail }); setTimeout(() => fail(Error('the page has said nothing for 90 s')), 90000).unref(); hand(); });
+}
 /** The screen as a line of text in the log: PICTURE name data (nobody has to download a file to see it). */
 function picture(name) {
   const file = path.join(os.tmpdir(), 'screen.jpg');
@@ -108,7 +128,7 @@ function picture(name) {
 const READ = `
   const ask = (f) => { try { return f() ?? null; } catch (e) { return null; } };
   const dialog = document.getElementById('game-recovery'), body = document.body?.classList, study = window.__study;
-  return JSON.stringify({ at: Math.round(performance.now()), mode: ask(() => window.__waterfrontStatus().mode), shown: Boolean(body?.contains('city-shown')), pending: ask(() => window.__fcStartArea.info().pending),
+  return JSON.stringify({ at: Math.round(performance.now()), hidden: document.hidden, mode: ask(() => window.__waterfrontStatus().mode), shown: Boolean(body?.contains('city-shown')), pending: ask(() => window.__fcStartArea.info().pending),
     says: dialog?.open ? document.getElementById('recovery-message').textContent : null, buttons: dialog?.open ? [...dialog.querySelectorAll('button, a')].filter((n) => n.offsetParent).map((n) => n.textContent.trim()) : null,
     marks: ask(() => window.__fcLoad.info().detail.marks.map(([n, t]) => [n, Math.round(t)])), graphics: ask(() => window.__fcLoad.info().detail.gpu), long: study?.long.length ?? 0, gaps: study?.gaps ?? null, told: study?.told ?? null,
     air: ask(() => { const { level, pixelRatio, textureGate } = window.__airPerf.info(); return { level, pixelRatio, waiting: textureGate?.waiting, forced: textureGate?.forced }; }), revision: document.querySelector('meta[name="fogcity-revision"]')?.content ?? null });`;
@@ -128,12 +148,11 @@ let plain = false;
 async function visit(n, { name, dir, query, page }) {
   console.log(`\n==== visit ${n}: ${name}${query} (${new Date().toISOString().slice(11, 19)} UTC)`);
   const number = plain ? 0 : 1e6 + Math.floor(Math.random() * 7e6);
-  writeFileSync(path.join(dir, 'index.html'), page.replace('const NUMBER = 0;', `const NUMBER = ${number};`));
   if (ends) await endSafari();
   console.log(`  the programs' number ${number}; Metal's store for Safari ${stored()}; machine ${machine()}`);
   const began = new Date(), since = new Date(began - began.getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', ' '), chips = new Set(), pages = new Set(), peak = { page: 0, chip: 0 };
-  let session = null, server = null, end = 'time was up', state = null, study = null, whole = null, last = '', asked = 0, looked = 0, looks = 0, told = '';
-  const js = async (script) => { asked = Date.now(); try { return await wd('POST', `${session}/execute/sync`, { script, args: [] }); } finally { asked = 0; } };
+  let session = null, server = null, post = null, end = 'time was up', state = null, study = null, whole = null, last = '', asked = 0, looked = 0, looks = 0, told = '';
+  const js = async (script) => { asked = Date.now(); try { return await (post ? post(script) : wd('POST', `${session}/execute/sync`, { script, args: [] })); } finally { asked = 0; } };
   // Nobody answers for three seconds: who works on this machine, and what does the graphics process do?
   const watch = setInterval(() => { if (asked && Date.now() - asked >= 3000 && looked !== asked && looks < 6) { looked = asked; void look(); } }, 500);
   const look = async () => {
@@ -145,21 +164,23 @@ async function visit(n, { name, dir, query, page }) {
     console.log(`  LOOK ${looks} (${new Date(at).toISOString().slice(11, 19)}): ${looked ? `the page is silent for ${s(at - looked)} s` : 'a trial'}; processor: ${busy}${lines.map((line) => `\n    ${line}`).join('')}`);
   };
   try {
-    session = await openSafari(5);
-    await wd('POST', `${session}/window/rect`, { x: 0, y: 0, width: 1280, height: 860 }).catch(() => {});
-    server = await serveDir(dir, PORT);
+    if (!hands) session = await openSafari(5).catch(byHand);
+    if (session) await wd('POST', `${session}/window/rect`, { x: 0, y: 0, width: 1280, height: 860 }).catch(() => {});
+    writeFileSync(path.join(dir, 'index.html'), page.replace('const NUMBER = 0;', `const NUMBER = ${number};`).replace('const HANDS = false;', `const HANDS = ${hands};`));
+    const door = PORT + (hands ? n : 0), address = `http://127.0.0.1:${door}/${query}`; // (by hand Safari keeps what a site stored: a door of its own for each visit)
+    server = await serveDir(dir, door); if (hands) post = byPost(server);
     const from = Date.now(); let pressed = false;
-    await wd('POST', `${session}/url`, { url: `http://127.0.0.1:${PORT}/${query}` });
+    if (hands) run('open', ['-F', '-a', 'Safari', address]); else await wd('POST', `${session}/url`, { url: address });
     for (let i = 0; Date.now() - from < VISIT_S * 1000; i++) {
       if (!pressed) pressed = await js("const b = document.querySelector('#intro.choosing #early-race'); if (b) b.click(); return Boolean(b) || Boolean(document.querySelector('#world canvas'));");
-      state = JSON.parse(await js(READ));
+      state = JSON.parse(await js(READ)) ?? state ?? {};
       const its = memory(i % 4 === 0), marks = state.marks ?? [];
       for (const [key, p] of Object.entries(its)) if (p?.all) peak[key] = Math.max(peak[key], p.all, p.peak ?? 0);
       if (its.chip) chips.add(its.chip.pid); if (its.page) pages.add(its.page.pid);
-      const line = `mode ${state.mode}${state.shown ? ' shown' : ''}${state.pending ? ' rest pending' : ''} mark ${marks.at(-1)?.join(' ') ?? '-'}`;
+      const line = `mode ${state.mode}${state.shown ? ' shown' : ''}${state.hidden ? ' HIDDEN' : ''}${state.pending ? ' rest pending' : ''} mark ${marks.at(-1)?.join(' ') ?? '-'}`;
       if (line !== last || JSON.stringify(state.told) !== told) console.log(`  ${((Date.now() - from) / 1000).toFixed(0).padStart(3)} s page ${its.page?.rss ?? '-'}/${its.page?.all ?? '-'} chip ${its.chip?.rss ?? '-'}/${its.chip?.all ?? '-'} (${its.chip?.pid ?? 'gone'}) | ${line} | waits ${state.long}, silences ${(state.gaps ?? []).filter(([, ms]) => ms >= 3000).map(([at, ms]) => `${s(ms)} at ${s(at)}`).join(', ') || 'none'}${state.told?.length ? ` | told ${JSON.stringify(state.told).slice(0, 300)}` : ''}`);
       last = line; told = JSON.stringify(state.told);
-      if (TRY && n === 1 && i === 1) await look();
+      if (TRY && n === 1 && i === 1) { await look(); picture('visit 1'); }
       if (state.says) { end = `it says "${state.says}" with ${JSON.stringify(state.buttons)}`; break; }
       if (marks.some(([mark]) => mark === 'full-world-done')) { whole ??= Date.now(); if (Date.now() - whole > STANDS_S * 1000) { end = 'the whole city stood'; break; } }
       await sleep(READ_MS);
@@ -185,7 +206,9 @@ async function visit(n, { name, dir, query, page }) {
   const marks = state?.marks ?? [], at = (mark) => { const t = marks.find(([one]) => one === mark)?.[1]; return t ? s(t) : '-'; };
   console.log(`  marks: ${marks.map(([mark, t]) => `${mark} ${s(t)}`).join(', ')}`);
   console.log(`  graphics of the page: ${JSON.stringify(state?.graphics)}, ${JSON.stringify(state?.air)}, revision ${state?.revision?.slice(0, 9)}, told ${JSON.stringify(state?.told ?? []).slice(0, 900)}`);
-  for (const [call, from, ms, sent, where] of [...(study?.long ?? [])].sort((a, b) => b[2] - a[2]).slice(0, 16).sort((a, b) => a[1] - b[1])) console.log(`  WAIT ${s(ms)} s at ${s(from)} in ${call}; sent since the last answer ${JSON.stringify(sent)}; after mark ${where?.mark}; photo ${where?.photo}`);
+  const long = study?.long ?? [], stands = long.filter(([call]) => !call.endsWith(ASIDE)), aside = long.filter(([call]) => call.endsWith(ASIDE)), most = (list, count) => [...list].sort((a, b) => b[2] - a[2]).slice(0, count);
+  if (aside.length) console.log(`  pictures that were opened beside the page for over 1 s: ${aside.length}; ${most(aside, 3).map(([, from, ms]) => `${s(ms)} s at ${s(from)}`).join(', ')}`);
+  for (const [call, from, ms, sent, where] of most(stands, 16).sort((a, b) => a[1] - b[1])) console.log(`  WAIT ${s(ms)} s at ${s(from)} in ${call}; sent since the last answer ${JSON.stringify(sent)}; after mark ${where?.mark}; photo ${where?.photo}`);
   console.log(`  silences over 1 s: ${(study?.gaps ?? state?.gaps ?? []).map(([from, ms]) => `${s(ms)} at ${s(from)}`).join(', ') || 'none'}`);
   console.log(`  time in calls of 8 ms and more: ${Object.entries(study?.by ?? {}).sort((a, b) => b[1].ms - a[1].ms).slice(0, 12).map(([call, { n: times, ms, most }]) => `${call} ${times} times ${s(ms)} s, longest ${s(most)}`).join('; ')}; pictures opened by the page ${JSON.stringify(study?.bitmaps)}`);
   if (session) await wd('DELETE', session).catch(() => {});
@@ -194,7 +217,7 @@ async function visit(n, { name, dir, query, page }) {
   for (const folder of [path.join(os.homedir(), 'Library/Logs/DiagnosticReports'), '/Library/Logs/DiagnosticReports']) try {
     for (const file of readdirSync(folder)) if (statSync(path.join(folder, file)).mtimeMs > began.getTime()) { console.log(`  report ${file}`); if (/WebKit|Safari|Jetsam/i.test(file)) console.log('    ' + readFileSync(path.join(folder, file), 'utf8').replace(/\s+/g, ' ').slice(0, 1200)); }
   } catch { /* (no such folder) */ }
-  const longest = (study?.long ?? []).reduce((a, b) => (b[2] > a[2] ? b : a), ['no call', 0, 0]), silent = (study?.gaps ?? state?.gaps ?? []).reduce((a, b) => (b[1] > a[1] ? b : a), [0, 0]), lost = (state?.told ?? []).filter(([kind]) => kind === 'webglcontextlost').map(([, t]) => s(t));
+  const longest = stands.reduce((a, b) => (b[2] > a[2] ? b : a), ['no call', 0, 0]), silent = (study?.gaps ?? state?.gaps ?? []).reduce((a, b) => (b[1] > a[1] ? b : a), [0, 0]), lost = (state?.told ?? []).filter(([kind]) => kind === 'webglcontextlost').map(([, t]) => s(t));
   const row = { n, name, wait: longest[2], silent: silent[1], text: `${n}. ${name}: ${end}; built ${at('built')}, playable ${at('playable')}, full world ${at('full-world-done')}; longest wait ${s(longest[2])} s in ${longest[0]}${longest[3] ? ` (links open ${longest[3].open})` : ''}; longest silence ${s(silent[1])} s at ${s(silent[0])}; graphics lost ${lost.join(', ') || 'never'}; most: page ${peak.page} MB, graphics ${peak.chip} MB; graphics processes ${chips.size}, pages ${pages.size}` };
   console.log('  ' + row.text);
   return row;
@@ -210,9 +233,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     const text = readFileSync(path.join(site.dir, 'index.html'), 'utf8'), head = text.indexOf('<head>');
     if (head < 0) throw Error(`${site.name}: no <head> in its page`);
     site.page = `${text.slice(0, head + 6)}<script>${part.replace(/<\/script/g, '<\\/script')}</script>${text.slice(head + 6)}`;
-    if (!site.page.includes('const NUMBER = 0;')) throw Error('the page part has no place for the number');
+    for (const place of ['const NUMBER = 0;', 'const HANDS = false;']) if (!site.page.includes(place)) throw Error(`the page part has no place for ${place}`);
   }
-  const first = Date.now(); await wd('DELETE', await openSafari(10)); console.log(`Safari gives a session after ${s(Date.now() - first)} s`);
+  spawn('caffeinate', ['-dimsu', '-t', String(MINUTES * 60 + 1200)], { stdio: 'ignore' }).on('error', () => {}).unref(); // (a screen that sleeps shows no pictures)
+  const first = Date.now(), session = hands ? null : await openSafari(4).catch(byHand);
+  if (session) { await wd('DELETE', session).catch(() => {}); console.log(`Safari gives a session after ${s(Date.now() - first)} s`); }
   const start = Date.now(), rows = [];
   for (let n = 0; Date.now() - start < (MINUTES - LEAST_MIN) * 60000 || n < sites.length; n++) rows.push(await visit(n + 1, sites[n % sites.length]));
   console.log('\n==== all visits\n' + rows.map(({ text }) => text).join('\n'));

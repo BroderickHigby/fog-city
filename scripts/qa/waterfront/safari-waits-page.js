@@ -3,6 +3,16 @@
 (() => {
   const now = performance.now.bind(performance), LONG_MS = 1000;
   const study = (globalThis.__study = { long: [], by: {}, gaps: [], told: [], bitmaps: [0, 0, 0], numbered: [0, 0], refused: 0, sent: null, open: 0 });
+  // Where Safari's driver finds no Safari (GitHub's Intel Macs) the page asks for each script itself, by a POST that stays open until there is one.
+  const HANDS = false; // (the driver writes it here)
+  if (HANDS) {
+    Object.defineProperty(navigator, 'webdriver', { get: () => true }); // (as with the driver: the start at the Ferry Building, and the marks of the start stay)
+    const send = window.fetch.bind(window), box = { said: null };
+    const turn = () => send('/__study', { method: 'POST', body: JSON.stringify(box.said) }).then((r) => r.json()).then(({ id, script }) => {
+      box.said = { id }; try { box.said.value = new Function(script)() ?? null; } catch (error) { box.said.error = String(error); }
+    }).catch(() => { box.said = null; return new Promise((done) => setTimeout(done, 500)); }).then(turn);
+    turn();
+  }
   const NAMES = { 0x8B80: 'DELETE_STATUS', 0x8B81: 'COMPILE_STATUS', 0x8B82: 'LINK_STATUS', 0x8B83: 'VALIDATE_STATUS', 0x8B86: 'ACTIVE_UNIFORMS', 0x8B89: 'ACTIVE_ATTRIBUTES', 0x8A36: 'ACTIVE_UNIFORM_BLOCKS', 0x91B1: 'COMPLETION_STATUS', 0x9114: 'SYNC_STATUS' };
   // What the page has sent since the graphics last answered a question, and the programs that nobody has been told to be ready.
   const none = () => ({ links: 0, draws: 0, fresh: 0, pics: 0, MB: 0, mips: 0, bufMB: 0, since: Math.round(now()) });

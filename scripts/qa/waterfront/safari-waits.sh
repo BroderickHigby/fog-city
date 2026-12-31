@@ -4,7 +4,7 @@ set -u
 T=$1; H=$(cd "$(dirname "$0")" && pwd); cd "$H/../../.." || exit 1
 sw_vers; sysctl hw.memsize hw.ncpu machdep.cpu.brand_string; df -h / | tail -1; git log -1 --format='the study is %h'
 system_profiler SPDisplaysDataType 2>/dev/null | head -24
-MINUTES=$(node -p "require('$H/safari-waits.json').minutes"); [ "$(uname -m)" = x86_64 ] && MINUTES=7 && export TRY=1
+MINUTES=$(node -p "require('$H/safari-waits.json').minutes"); [ "$(uname -m)" = x86_64 ] && MINUTES=7 && export TRY=1 HANDS=1
 ARGS=()
 while read -r NAME COMMIT QUERY; do
   D="$T/s-$NAME"; mkdir -p "$D"; TAR="$T/sites/site-$COMMIT.tar"
