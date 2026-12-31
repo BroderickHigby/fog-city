@@ -59,6 +59,26 @@ async function driveToSpot(s, spot, what, done, { sim = 360 } = {}) {
 
 const d = (v) => v.extra?.daily;
 
+/**
+ * Beside the card with the total and after it nothing of the race stands on the screen: not the list after a race, which lay under the card and took
+ * its keys (seen in the live game of 2026-12-30: the first Esc closed the list, Enter on "Again" started the list's race), not the race's own result.
+ */
+async function onlyTheShift(s, when, not = ['#race-end-choice', '#race-card.result']) {
+  const left = await s.eval((list) => list.filter((q) => document.querySelector(q)?.checkVisibility?.({ opacityProperty: true, visibilityProperty: true })), not);
+  if (left.length) { await s.picture('daily-not-alone'); throw new StepFailed(`${when} ${left.join(' and ')} stood on the screen`); }
+}
+
+/** Closes the card with the total by a key or the controller, once: a free drive, with nothing of the race left on the screen. */
+async function closeTheCard(s, name, press) {
+  await onlyTheShift(s, 'Beside the end card');
+  await press();
+  const v = await s.until('the end card to close', (v) => d(v)?.sheet === null, { sim: 5, wall: 30, every: 300 }).catch(() => null);
+  if (!v) throw new StepFailed(`${name} did not close the end card (focus: ${d(s.last).focus})`);
+  await s.pass(1.5); // (the list after a race comes a moment later)
+  await onlyTheShift(s, `After ${name} had closed the end card`);
+  return { mode: v.mode, focus: d(v).focus, menuOpen: v.menuOpen };
+}
+
 /** Open "More" in the start menu and press the daily card's button. */
 async function startFromMenu(s, { picture = null } = {}) {
   const v0 = await s.view();
@@ -164,8 +184,12 @@ export const scenarios = [
       });
       let cents2 = s.last.earnings.cents;
       const again = await s.step('Press "Again" on the end card: a second start on the same day', async () => {
-        await s.click('.daily-sheet .choices button.go');
+        await onlyTheShift(s, 'Beside the end card');
+        // (the card opens with "Again" lit: Enter presses it, with the second seed the controller's A)
+        if (s.o.seed % 2) await s.page.keyboard.press('Enter'); else await s.press(0);
         const v = await s.until('the second attempt', (v) => d(v)?.run?.attempt === 2 && d(v).run.phase === 'pickup', { sim: 15, wall: 90 });
+        await s.pass(1.5);
+        await onlyTheShift(s, 'In the second shift');
         cents2 = v.earnings.cents;
         const at = Math.hypot(v.car.x - d(v).start.x, v.car.z - d(v).start.z);
         if (at > 6) throw new StepFailed(`The second attempt starts ${at.toFixed(0)} m from the shift's start`);
@@ -183,12 +207,7 @@ export const scenarios = [
             if (day.best !== Math.max(result?.total ?? 0, r.total)) throw new StepFailed(`Today's best is ${dollars(day.best)}, not the higher total`);
             return { ...r, record: day, paid: d(v).record.paid };
           });
-          await s.step('Esc closes the end card', async () => {
-            await s.page.keyboard.press('Escape');
-            const v = await s.until('the end card to close', (v) => d(v)?.sheet === null, { sim: 5, wall: 30, every: 300 }).catch(() => null);
-            if (!v) throw new StepFailed(`Esc did not close the end card (focus: ${d(s.last).focus})`);
-            return { mode: v.mode, focus: d(v).focus, menuOpen: v.menuOpen };
-          });
+          await s.step('Esc closes the end card', () => closeTheCard(s, 'Esc', () => s.page.keyboard.press('Escape')));
         }
       }
       await s.step('Reload: the result and the streak are kept', async () => {
@@ -211,7 +230,7 @@ export const scenarios = [
         if (!v) await s.eval(() => document.querySelector('.daily-sheet button.go')?.click());
         await s.click('.daily-card button.small');
         await s.until('the board sheet', (v) => d(v)?.sheet === 'board', { sim: 5, wall: 30 });
-        await s.tap(1, 8);
+        await s.press(1); // (a tap was over before a slow machine drew the board)
         v = await s.until('B to close the board', (v) => d(v)?.sheet === null, { sim: 5, wall: 30 }).catch(() => null);
         const pad = Boolean(v);
         if (!esc || !pad) throw new StepFailed(`The board sheet did not close with ${[!esc && 'Esc', !pad && 'the pad\'s B'].filter(Boolean).join(' or ')} (focus when it opened: ${focus})`);
@@ -304,9 +323,9 @@ export const scenarios = [
         if (!unlock) throw new StepFailed(`The 3-day streak reward (${REWARD3.name}, ${REWARD3.unlock.id}) is not in the unlocks`, { unlocks: d(v).unlocks });
         return { ...r, finishedAt: new Date(now).toISOString(), claimed: d(v).record.claimed };
       });
+      const byPad = zone !== 'UTC';
+      await s.step(`${byPad ? 'The pad\'s B' : 'Esc'} closes the end card`, () => closeTheCard(s, byPad ? 'B' : 'Esc', () => (byPad ? s.press(1) : s.page.keyboard.press('Escape'))));
       await s.step('After midnight the card shows the new day and keeps the streak', async () => {
-        await s.page.keyboard.press('Escape');
-        await s.until('the end card to close', (v) => d(v)?.sheet === null, { sim: 5, wall: 30 }).catch(() => null);
         const t0 = s.last.clock.virtualMs;
         await s.until('2 s', (v) => v.clock.virtualMs > t0 + 2000, { wall: 30 });
         const v = await s.view(), x = d(v);

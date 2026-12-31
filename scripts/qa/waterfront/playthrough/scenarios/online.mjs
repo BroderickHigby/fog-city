@@ -2,10 +2,13 @@
 // A scripted driver, whose speed is known, shows whether another player's car jumps on a line as uneven as one at home. Then a second
 // real page of the game comes in: each sees the other's car with the name above it, and sees it drive. Then the first player's line
 // goes quiet, and later breaks: the game drives on, and the two meet again when the line is back.
+// Two drivers who stand next to each other are put into a race by themselves (waterfront/multiplayer/near-race.mjs): `online-race` looks at
+// the player's own screen in it, and leaves it the way a player would.
 import net from 'node:net';
 import { Session, StepFailed } from '../session.mjs';
 import { startServer } from '../../../../../server/multiplayer/main.mjs';
 import { startBot } from '../../../../../server/multiplayer/bot.mjs';
+import { tapKey } from './bindings.mjs';
 
 const ROOM = 'TWOPL', FEET = 3.28084, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** What a player may see of another one's car: seconds until it is there, and feet that it jumps. */
@@ -77,7 +80,107 @@ const sees = (s, name) => s.eval((who) => window.__pt.other.now(who), name), who
 const own = (s) => s.eval(() => { const i = window.__waterfront.info(); return { x: i.car.x, z: i.car.z, heading: i.car.heading, speed: i.car.speed, tick: i.simTick, at: performance.now(), menuOpen: !document.getElementById('options').hidden }; });
 const apart = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
-export const scenario = {
+/** The player's place in the room's race ({ started, ready, dist, … }), or null. */
+const mine = (s) => s.eval(() => globalThis.__fogMultiplayer?.info().race?.mine ?? null);
+/** The pause menu's button for a ride or a race: opened with Esc, read, and pressed (`press`). { says, left }: what it said, and whether the car is out of the race and the menu shut. */
+async function menuButton(s, press, picture = null) {
+  if (!(await s.view()).menuOpen) await tapKey(s, 'Escape');
+  if (!await within(() => s.view(), (v) => v.menuOpen, 20)) throw new StepFailed('The pause menu did not open');
+  const says = await within(() => s.eval(() => document.getElementById('fare').textContent.trim()), Boolean, 5);
+  if (picture) await s.picture(picture);
+  if (!press) { await tapKey(s, 'Escape'); await within(() => s.view(), (v) => !v.menuOpen, 20); return { says: says?.value ?? '', left: false }; }
+  await s.click('#fare', { must: false });
+  const left = await within(async () => ({ on: await s.eval(() => globalThis.__fogMultiplayer.racing()), menu: (await s.view()).menuOpen }), (r) => !r.on && !r.menu, 10);
+  if ((await s.view()).menuOpen) { await tapKey(s, 'Escape'); await within(() => s.view(), (v) => !v.menuOpen, 20); }
+  return { says: says?.value ?? '', left: Boolean(left) };
+}
+/** What the player's own screen gets wrong while a race with others of the room has the car, or null. */
+export function raceFaults({ loops, door, hail, offer, out, words, says, left }) {
+  const wrong = [];
+  if (!loops) wrong.push('the loops do not know the race');
+  if (door) wrong.push(`the row of controls names "${door}"`);
+  if (hail) wrong.push('the small map has a button for a rider');
+  if (offer) wrong.push(`the challenge "${offer}" is offered`);
+  if (says !== 'Leave race') wrong.push(`the pause menu's button says "${says}"`);
+  if (out) wrong.push('the door let the player out of a car in a race');
+  else if (!/leave the race/i.test(words)) wrong.push(`the door key only says "${words}"`);
+  if (says === 'Leave race' && !left) wrong.push('"Leave race" did not leave it');
+  return wrong.join(' · ') || null;
+}
+
+const nearRace = {
+  id: 'online-race',
+  title: 'Two drivers who meet are in a race: the screen knows it, and the pause menu and the key E leave it',
+  viewport: { width: 1280, height: 720 }, page: [new URL('../pad.page.js', import.meta.url)], task: '#488', minutes: 25,
+  async run(s) {
+    const server = await startServer({ port: 0 }), name = 'Near-Driver', room = 'NEARR';
+    let driver = null;
+    /** The other driver stops `metres` to the right of the player's car and goes round there in a small circle. */
+    const beside = async (metres) => { const me = await own(s); return { x: me.x + metres * Math.cos(me.heading), z: me.z + metres * Math.sin(me.heading) }; };
+    const begun = (seconds) => within(() => mine(s), (m) => Boolean(m?.started), seconds);
+    try {
+      const alone = await s.step('The player drives, alone in a room', async () => {
+        await s.boot({ view: 'marina', mp: '1', mpUrl: server.url, room, events: 'off' });
+        await s.click('#drive');
+        await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 10, wall: 60 });
+        await s.goal({ kind: 'idle' });
+        await s.warp(false); // (the room server lives by the real clock)
+        if (!await within(() => s.eval(() => globalThis.__fogMultiplayer?.info().link), (l) => l === 'open', 60)) throw new StepFailed('Not in the room a minute after the drive began');
+      });
+      if (!alone.ok) return;
+      const met = await s.step('Another driver stops beside the car: the two are in a race, and nobody pressed a key', async () => {
+        const at = await beside(16), y = await s.eval(([x, z]) => window.__waterfront.surfaceProbe([[x, z]])[0][0], [at.x, at.z]);
+        driver = await startBot({ base: server.url, room, ...at, y, radius: 5, speed: 1.5, name, finishAfterMs: 600_000 });
+        const on = await begun(120);
+        if (!on) throw new StepFailed('No race began', await s.eval(() => { const i = globalThis.__fogMultiplayer.info(); return { race: i.race, near: i.near, note: i.ui.note }; }));
+        return { seconds: on.seconds, course: await s.eval(() => globalThis.__fogMultiplayer.info().race.course) };
+      });
+      if (!met.ok) return;
+      await s.step('In the race: no rider, no challenge and no door, and the pause menu leaves it', async () => {
+        await sleep(1500);
+        const seen = await s.eval(() => {
+          const see = (id) => { const n = document.getElementById(id); return n && !n.hidden && n.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? n.textContent.replace(/\s+/g, ' ').trim() : ''; };
+          return { loops: globalThis.__fogLoops?.state?.()?.racing ?? null, door: (window.__waterfront.info().controlBar?.chips ?? []).find((c) => /Get out/.test(c)) ?? '', hail: see('hail'), offer: see('pg-offer') };
+        });
+        await s.picture('in-the-race');
+        const { says } = await menuButton(s, false, 'menu-in-the-race');
+        await tapKey(s, 'f');
+        await sleep(700);
+        const door = await s.eval(() => { const n = document.getElementById('notice'); return { out: Boolean(window.__waterfront.info().onFoot), words: n.hidden ? '' : n.textContent.trim() }; });
+        await s.picture('door-key-in-the-race');
+        const button = door.out ? { left: false } : await menuButton(s, true), read = { ...seen, ...door, says, left: button.left }, wrong = raceFaults(read);
+        if (wrong) throw new StepFailed(wrong, read);
+        await sleep(6000);
+        if (await s.eval(() => globalThis.__fogMultiplayer.racing())) throw new StepFailed('Six seconds after the player left, the next race had the car');
+        return read;
+      });
+      await s.step('They part and meet again: the next race, and the key E, held, leaves it', async () => {
+        // (for the case that the step before did not get out: nobody on foot, and no race)
+        await s.eval(() => { const mp = globalThis.__fogMultiplayer; if (mp.racing()) mp.quitRace(); });
+        if (await s.eval(() => Boolean(window.__waterfront.info().onFoot))) { await tapKey(s, 'f'); await sleep(4000); }
+        driver.send({ t: 'race', a: 'quit' });
+        const far = await beside(400);
+        driver.place(far.x, far.z);
+        if (!await within(() => s.eval(() => globalThis.__fogMultiplayer.info()), (i) => i.race.phase === 'idle' && !i.near.resting.length, 60)) throw new StepFailed('The two did not part', await s.eval(() => { const i = globalThis.__fogMultiplayer.info(); return { race: i.race, near: i.near }; }));
+        const near = await beside(16);
+        driver.place(near.x, near.z);
+        const on = await begun(120);
+        if (!on) throw new StepFailed('No second race began', await s.eval(() => { const i = globalThis.__fogMultiplayer.info(); return { race: i.race, near: i.near, note: i.ui.note }; }));
+        await s.page.keyboard.down('e');
+        let left;
+        try { left = await within(() => s.eval(() => globalThis.__fogMultiplayer.racing()), (r) => !r, 6); } finally { await s.page.keyboard.up('e'); }
+        await s.picture('key-e');
+        if (!left) throw new StepFailed('The key E, held for six seconds, did not leave the race');
+        return { heldFor: left.seconds };
+      });
+    } finally {
+      driver?.close();
+      await server.close();
+    }
+  },
+};
+
+const two = {
   id: 'online-two',
   title: 'Two players in one room: each sees the other drive, with the name above the car, and a lost connection stops nobody',
   viewport: { width: 800, height: 450 }, page: ['pad', 'online'].map((name) => new URL(`../${name}.page.js`, import.meta.url)), task: '#520', minutes: 20,
@@ -134,6 +237,15 @@ export const scenario = {
       });
       if (!both.ok) return;
       const [A] = both.result.names;
+      await s.step('Side by side the two are put into one race, and each leaves it by the pause menu', async () => {
+        const races = async () => [await mine(s), await mine(second)], on = await within(races, (r) => r.every((m) => m?.started), 120);
+        if (!on) throw new StepFailed('No race began between the two', { races: await races(), near: await s.eval(() => globalThis.__fogMultiplayer.info().near) });
+        const [a, b] = [await menuButton(s, true), await menuButton(second, true)];
+        if (![a, b].every((r) => r.says === 'Leave race' && r.left)) throw new StepFailed(`The pause menu's button "${a.says}" and "${b.says}" did not leave the race`, { a, b });
+        return { seconds: on.seconds };
+      });
+      // (whatever that step said: the next ones need two cars that no race holds. The two rest until they have been 400 feet apart)
+      for (const p of [s, second]) await p.eval(() => { const mp = globalThis.__fogMultiplayer; if (mp.racing()) mp.quitRace(); });
       /** The first player drives for `seconds`: how far, how much of the game's time passed, and nothing on the screen in the way. */
       const drives = async (seconds) => {
         const a = await own(s);
@@ -177,3 +289,4 @@ export const scenario = {
     }
   },
 };
+export const scenarios = [two, nearRace];

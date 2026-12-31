@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
-import { homeLine, worstJump } from './online.mjs';
+import { homeLine, raceFaults, worstJump } from './online.mjs';
 
 /** A server that sends back what it gets. */
 const echo = () => new Promise((resolve) => { const server = net.createServer((s) => { s.on('error', () => {}); s.pipe(s); }).listen(0, '127.0.0.1', () => resolve(server)); });
@@ -42,4 +42,14 @@ test('a car that keeps its speed does not jump, however far apart the pictures a
   assert.ok(Math.abs(jump.feet - 2 * 3.28) < .1, `2 m too far is ${jump.feet} feet`);
   assert.equal(jump.pictures, 2);
   assert.equal(jump.tookSeconds, .1);
+});
+
+test('a race with others of the room: what the screen has to say, and what it said until the end of December', () => {
+  const good = { loops: true, door: '', hail: '', offer: '', out: false, words: 'Hold E to leave the race', says: 'Leave race', left: true };
+  assert.equal(raceFaults(good), null);
+  const old = raceFaults({ loops: false, door: 'F Get out', hail: 'Find a fare · X', offer: '', out: true, words: '', says: 'Start a fare', left: false });
+  for (const part of [/loops do not know/, /names "F Get out"/, /button for a rider/, /says "Start a fare"/, /let the player out/]) assert.match(old, part);
+  assert.match(raceFaults({ ...good, offer: 'Hill climb' }), /"Hill climb" is offered/);
+  assert.match(raceFaults({ ...good, words: '' }), /door key only says ""/);
+  assert.match(raceFaults({ ...good, left: false }), /did not leave it/);
 });
