@@ -190,7 +190,9 @@ export function attachLostFound(ctx) {
   // ---------------------------------------------------------------- the frame
   let wrote = 0;
   const write = () => { lf.flush(); };
-  const leaving = () => { if (lf.dirty() || lf.carrying()) write(); };
+  // (not when nothing has changed: a tab that waits on its start menu has the item as it was when the tab opened, and it may have been handed
+  // over in another one since)
+  const leaving = () => { if (lf.dirty() || lf.ticked()) write(); };
   globalThis.addEventListener?.('pagehide', leaving);
   globalThis.document?.addEventListener?.('visibilitychange', () => { if (globalThis.document.hidden) leaving(); });
 
@@ -233,7 +235,7 @@ export function attachLostFound(ctx) {
     // pay: never in a race, a Playground run or card, or the shift's result card
     const s = f.state;
     if (lf.hasOwed() && !s.racing && !s.run && !s.card && !shiftCard()) settle();
-    if (lf.dirty() ? f.t - wrote >= WRITE_S : lf.carrying() && f.t - wrote >= IDLE_WRITE_S) { wrote = f.t; write(); }
+    if (lf.dirty() ? f.t - wrote >= WRITE_S : lf.ticked() && f.t - wrote >= IDLE_WRITE_S) { wrote = f.t; write(); }
   }
 
   /** The carried item as tests and pictures read it (plain values only). */

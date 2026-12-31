@@ -24,7 +24,7 @@
 //   silly/           small silly things on every street: gnomes, balloons, hot air balloons, the Sasquatch in other woods
 //   hud-notes/       the one queue all of them speak through
 //
-// Each module: attachX(ctx) returns { frame?(f), info?(), summary?(), sections?, padCard?({ a, b, x }) } or null.
+// Each module: attachX(ctx) returns { frame?(f), info?(), summary?(), sections?, padCard?({ a, b, x }), off?() } or null.
 //   ctx   = what main.js hands this file (below), plus:
 //             notes.note({...})     a short card on the HUD (hud-notes/): news in a few words, never how something works (that
 //                                   stands on the module's Career page)
@@ -243,6 +243,15 @@ export function attachLoops(main) {
     } catch (error) { console.warn('[loops] ' + id + ' did not start', error); }
   }
 
+  /** It failed too often. Nothing of it may stay that the rest of the game waits for: what it has begun ends (its own `off()`), and what
+   *  it had claimed is free. */
+  function switchOff(mod) {
+    mod.off = true;
+    console.warn('[loops] ' + mod.id + ' is off for this session');
+    for (const [key, owner] of claims) if (owner === mod.id) claims.delete(key);
+    try { mod.m.off?.(); } catch (error) { console.warn('[loops] ' + mod.id + ' off', error); }
+  }
+
   // The first frames' costs (ms, each module's), kept to find the long frames of the start (startCost()).
   const start = new Float32Array(START_FRAMES * mods.length);
   let startN = 0;
@@ -279,7 +288,7 @@ export function attachLoops(main) {
       try { mod.m.frame(f); }
       catch (error) {
         console.warn('[loops] ' + mod.id, error);
-        if (++mod.faults >= MAX_FAULTS) { mod.off = true; console.warn('[loops] ' + mod.id + ' is off for this session'); }
+        if (++mod.faults >= MAX_FAULTS) switchOff(mod);
       }
       const cost = performance.now() - t0;
       if (first) { mod.started = true; firsts++; firstMs += cost; }

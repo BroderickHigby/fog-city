@@ -39,6 +39,8 @@ export const ROLL = Object.freeze({
   still: 0.35, rest: 0.35, longest: 25, far: 260,
   /** The driver can hop back in under this speed (m/s). */
   board: 3,
+  /** A bike without its rider lies on its side: it slides to a stop at once (the brake, 0 to 1). */
+  slide: 1,
 });
 
 /** How the driver leaves a car at a speed (m/s): 'door' | 'step' | 'dive'. */
@@ -76,8 +78,14 @@ export function beside(car, side, ahead = 0) {
   return { x: car.x + c * side + s * ahead, z: car.z + s * side - c * ahead };
 }
 
-/** The pedals of an empty car `t` seconds after the driver left: it coasts, then slows. `pull` -1..1: the way the wheel drifts. */
-export function emptyInput(t, pull = 0) {
+/**
+ * Does the game itself put the driver back in the seat, `BAIL.back` seconds after the fall at the latest? In a race, and a rider thrown off the bike always: the legs on the trainer go on
+ * and no hand is at a key. `empty`: the car without its driver (main.js), { race, bike }, or null.
+ */
+export const putBack = (empty) => Boolean(empty && (empty.race || empty.bike));
+/** The pedals of an empty car `t` seconds after the driver left: it coasts, then slows. `pull` -1..1: the way the wheel drifts. `bike`: a bike that lost its rider. */
+export function emptyInput(t, pull = 0, bike = false) {
+  if (bike) return { throttle: 0, steer: 0, brake: ROLL.slide, actions: 0 };
   return { throttle: 0, steer: pull * 0.05, brake: Math.min(ROLL.brake, Math.max(0, t - ROLL.coast) * ROLL.bite), actions: 0 };
 }
 /** One step of an empty car's clock: { t, still, pull }. Returns true when the ride is over. */

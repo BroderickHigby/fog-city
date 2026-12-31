@@ -12,12 +12,14 @@
 //   a visitor who looks round   opens the Options, where nothing covers the menu, and takes Free drive before the city is complete: the photo stands in
 //                           front, and the drive begins when it goes
 //   a visitor who saves data    nothing of the game is loaded before the press, and the start works as it did
+//   a visitor with two tabs     this page waits on its menu while somebody plays in another tab. It loads again when the visitor comes back to it, and the
+//                           drive that begins then goes on with the record of the other tab (menu-starts/other-tab.mjs)
 //   a finger in place of a mouse   on a phone, a small phone and a tablet, held upright and sideways: the menu with the game and then the city behind it
 //                           is the menu that the page had before the game came: each part has its words and its place. The game has the
 //                           picture level of a phone, and the city is complete although the screen was turned while it loaded
 //
 //   node scripts/qa/waterfront/first-page.mjs <built site> [folder for the two pictures, when they differ]
-//   VISITOR=stays      only that visitor (presses, stays, looks round, saves, finger)
+//   VISITOR=stays      only that visitor (presses, stays, looks round, saves, two tabs, finger)
 //   START=divisadero   that start (without it: the one that a test browser gets)      ANSWER_MS=250   for a slow test computer
 //
 // It draws nothing: how long a start takes only a real graphics chip can tell. A test computer without one gets the low quality and does
@@ -25,6 +27,9 @@
 import { writeFileSync } from 'node:fs';
 import { chromium, devices } from '@playwright/test';
 import { serveDir } from '../../serve-waterfront.mjs';
+import { PLAYED } from '../../../waterfront/menu-starts/other-tab.mjs';
+import { formatRecord, parseRecord, STORE_KEY as STREETS } from '../../../waterfront/streets-driven/store.mjs';
+import { createLostFound, STORE_KEY as LOST } from '../../../waterfront/lost-found/record.mjs';
 
 const LOOK_S = 4, PAIRS = 5, ANSWER_MS = Number(process.env.ANSWER_MS) || 100, LIMIT_S = 150;
 
@@ -163,8 +168,67 @@ async function looksRound(page, broken) {
   if (await shows(page)) broken.push('the city showed with its first picture, before it was complete');
 }
 
-/** `press`: what is clicked; null: the A button of a controller. */
-async function visit(name, press, extra = null, { search = '', init = null } = {}) {
+/** The visitor who has the game open twice: this page waits on its menu while somebody drives in another tab. */
+const DRIVEN = [2060000, 2061000, 2062000, 2064000, 2065000, 2066000]; // (blocks of 48th Avenue, far from every start: the record of the streets goes on in a race too)
+/** The lost and found with something in the cab, as this page reads it first, and after it was kept in the other tab. */
+const [IN_CAB, KEPT] = (() => {
+  let written = null;
+  const lost = createLostFound({ storage: { getItem: () => null, setItem: (_, text) => { written = text; } }, seed: 7 });
+  lost.leave({ x: 0, z: 0 }, () => ({ x: 0, z: 900, street: 'Market Street', d: 900 }));
+  return [null, 'keep'].map((end) => { if (end) lost[end](); lost.flush(); return written; });
+})();
+/** The page has read the player's records: they come with the last of the game's code, up to a minute after the city. */
+const hasRead = (page) => page.waitForFunction(() => document.body?.classList.contains('city-shown') && window.__fogLoops?.module('feats') && window.__fogLoops.module('lostfound'), null, { timeout: LIMIT_S * 1000, polling: 200 });
+const inStore = (page, key) => page.evaluate((k) => localStorage.getItem(k), key);
+/** How often the page has begun to load again since now. */
+function loadsOf(page) { let n = 0; page.on('request', (request) => { if (request.isNavigationRequest() && request.frame() === page.mainFrame()) n++; }); return () => n; }
+/** Somebody plays in another tab: it writes its records, and leaves word. */
+async function playsBeside(page, context, records = {}) {
+  const other = await context.newPage(), word = String(Date.now());
+  await other.goto(new URL('/privacy/', page.url()).href);
+  await other.evaluate((all) => { for (const [key, text] of Object.entries(all)) localStorage.setItem(key, text); }, { ...records, [PLAYED]: word });
+  await other.close();
+  return word;
+}
+let lastWord = null;
+async function playsElsewhere(page, broken, said, context) {
+  // (first with the start menu as it is, then with the Options open: nobody has played in this tab either way)
+  for (const [where, streets] of [['its start menu', DRIVEN.slice(0, 3)], ['its Options', DRIVEN]]) {
+    await hasRead(page);
+    if (where === 'its Options') { await page.locator('#start-options').click(); await page.waitForTimeout(500); }
+    // (a test browser takes each of its pages for the one in front: this one is told that it lies behind)
+    await page.evaluate(() => { document.hasFocus = () => false; });
+    const loads = loadsOf(page);
+    lastWord = await playsBeside(page, context, { [STREETS]: formatRecord({ nums: streets }), [LOST]: KEPT });
+    await page.waitForTimeout(1500);
+    if (loads()) broken.push(`the page with ${where} loaded again while the other tab was in front`);
+    const again = page.waitForEvent('load', { timeout: 15000 }).then(() => true, () => false);
+    await page.evaluate(() => { delete document.hasFocus; });
+    // (the visitor comes back: once with a click on Start race, which must not begin a race with the old records)
+    if (where === 'its start menu') await page.locator('#early-race').click();
+    else await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+    if (await again) said.push(`the page with ${where} loaded again`); else broken.push(`the page with ${where} did not load again after somebody had played in another tab`);
+  }
+  await hasRead(page);
+  if (!await page.locator('#intro.choosing #early-race').isVisible()) broken.push('the page does not stand on its start menu after it has loaded again');
+}
+/** ... and drives on here, until the game has written its record. A tab in which somebody plays leaves word, and it stays as it is. */
+async function keepsRecord(page, broken, said, context) {
+  if (await inStore(page, PLAYED) === lastWord) broken.push('the game was started here and left no word');
+  await page.keyboard.down('ArrowUp');
+  await page.waitForFunction(() => window.__fogLoops.module('streets').info().saves > 0, null, { timeout: 120000, polling: 200 }).catch(() => broken.push('no street was driven to its end here: the check saw nothing'));
+  const ids = parseRecord(await inStore(page, STREETS)).ids, kept = DRIVEN.filter((id) => ids.includes('c' + id)).length;
+  said.push(`${kept} of ${DRIVEN.length} streets of the other tab in the record at the end, beside ${ids.length - kept} of this one`);
+  if (kept < DRIVEN.length) broken.push('what was driven in the other tab is lost');
+  if (JSON.parse(await inStore(page, LOST)).carried) broken.push('what was kept in the other tab lies in the cab again');
+  const loads = loadsOf(page);
+  await playsBeside(page, context);
+  await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+  await page.waitForTimeout(1500);
+  if (loads()) broken.push('the page loaded again in the middle of a drive');
+}
+
+async function visit(name, press, extra = null, { search = '', init = null, after = null } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } }), broken = [], said = [];
   try {
     const page = await context.newPage();
@@ -202,6 +266,7 @@ async function visit(name, press, extra = null, { search = '', init = null } = {
     if (!made || made.met < made.listed / 2) broken.push('the game does not use what the first page made: are the lists still those of this game (program-list.mjs)?');
     if (twice > (made?.again ?? 0)) broken.push(`${twice - (made?.again ?? 0)} programs were made a second time although one lay ready`);
     if (made?.again > PAIRS) broken.push(`the game has ${made.again} pairs of programs with the same texts`);
+    if (after) await after(page, broken, said, context);
   } catch (error) { broken.push(String(error.message).split('\n')[0]); } finally { await context.close(); }
   console.log(`${broken.length ? 'FAIL' : 'pass'} ${name}: ${said.join('; ')}${broken.length ? '\n     ' + broken.join('\n     ') : ''}`);
   return broken.length === 0;
@@ -257,6 +322,7 @@ const VISITS = [
   ['a visitor who stays', '#early-race', (page, broken, said, context) => stays(page, context, broken, said), { search: '?board=1', init: holdsOne }],
   ['a visitor who looks round', '#drive', looksRound],
   ['a visitor who saves data', '#early-race', nothingYet, { init: savesData }],
+  ['a visitor with two tabs', '#early-race', playsElsewhere, { init: `localStorage.getItem(${JSON.stringify(LOST)}) ?? localStorage.setItem(${JSON.stringify(LOST)}, ${JSON.stringify(IN_CAB)})`, after: keepsRecord }],
 ].filter(([name]) => name.includes(process.env.VISITOR ?? ''));
 let passed = true;
 for (const each of VISITS) passed = await visit(...each) && passed;
