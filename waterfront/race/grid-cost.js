@@ -187,14 +187,21 @@ export function createRaceCost({ scene, camera = null, renderer = null } = {}) {
     occ.candidates = list;
   }
   function unhide(o, st) { if (st.hidden) { if (o.layers.mask === 0) o.layers.mask = st.mask; st.hidden = false; } }
+  /** The program that draws the boxes: true when it can be used. The first picture sends it, a later one takes it when the browser has made it.
+   *  (Asked at once, the question stood until it was made, behind all that were sent before it: 2 s on a slow computer, in the picture of the press.) */
   function setup(gl) {
-    const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); return x; };
-    const prog = gl.createProgram();
-    gl.attachShader(prog, sh(gl.VERTEX_SHADER, '#version 300 es\nin vec3 p; uniform mat4 m; void main() { gl_Position = m * vec4(p, 1.0); }'));
-    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, '#version 300 es\nprecision mediump float; out vec4 c; void main() { c = vec4(0.0); }'));
-    gl.linkProgram(prog);
+    if (!occ.prog) {
+      const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); return x; };
+      const prog = occ.prog = gl.createProgram();
+      gl.attachShader(prog, sh(gl.VERTEX_SHADER, '#version 300 es\nin vec3 p; uniform mat4 m; void main() { gl_Position = m * vec4(p, 1.0); }'));
+      gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, '#version 300 es\nprecision mediump float; out vec4 c; void main() { c = vec4(0.0); }'));
+      gl.linkProgram(prog);
+      return false;
+    }
+    const prog = occ.prog, parallel = gl.getExtension('KHR_parallel_shader_compile');
+    if (parallel && !gl.getProgramParameter(prog, parallel.COMPLETION_STATUS_KHR)) return false;
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
-    occ.gl = gl; occ.prog = prog; occ.vao = gl.createVertexArray(); occ.buf = gl.createBuffer(); occ.loc = gl.getUniformLocation(prog, 'm'); occ.attr = gl.getAttribLocation(prog, 'p');
+    occ.gl = gl; occ.vao = gl.createVertexArray(); occ.buf = gl.createBuffer(); occ.loc = gl.getUniformLocation(prog, 'm'); occ.attr = gl.getAttribLocation(prog, 'p');
     gl.bindVertexArray(occ.vao); gl.bindBuffer(gl.ARRAY_BUFFER, occ.buf); gl.enableVertexAttribArray(occ.attr); gl.vertexAttribPointer(occ.attr, 3, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
     return true;

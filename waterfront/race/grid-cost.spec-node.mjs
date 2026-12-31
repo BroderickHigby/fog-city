@@ -102,3 +102,37 @@ test('the cells of a shape are the same as with a text for each point, in the sa
   assert.ok(middle.length() < 1e-6);
   assert.deepEqual(scanCells(set, 16), plain(balls.map(([x, y, z], i) => [x, y, z, radius * (i % 3 ? 2 : 40 + i % 7)]), 16));
 });
+
+test('the program of the boxes never holds a picture up: it is used when the browser has made it, and nothing is asked about it before', () => {
+  // (any other question about a program that is still being made stands still until it is there, and all that were sent before it: 2 s on a slow
+  // computer, in the very picture that a press on Start race had asked for)
+  for (const parallel of [true, false]) {
+    const calls = [], browser = { made: false };
+    const known = {
+      getExtension: (name) => (parallel && name === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 'made?' } : null),
+      getProgramParameter: (_, what) => { calls.push(what); return what === 'made?' ? browser.made : true; },
+      getUniformLocation: () => { calls.push('uniform'); return {}; }, getAttribLocation: () => { calls.push('attribute'); return 0; },
+      getQueryParameter: () => false,
+    };
+    const kept = globalThis.WebGL2RenderingContext;
+    globalThis.WebGL2RenderingContext = class {};
+    const gl = new Proxy(new globalThis.WebGL2RenderingContext(), { get: (_, name) => known[name] ?? (/^[A-Z_0-9]+$/.test(String(name)) ? name : (...a) => { calls.push(name); return {}; }) });
+    try {
+      const { s, camera } = scene(), wide = new T.Mesh(new T.PlaneGeometry(40, 40, 50, 50).translate(0, 20, -400), new T.MeshBasicMaterial());
+      wide.updateMatrixWorld(); s.add(wide);
+      const cost = createRaceCost({ scene: s, camera }), boxes = s.getObjectByName('race-cost-occlusion');
+      const picture = () => { calls.length = 0; cost.frame(0); boxes.onAfterRender({ getContext: () => gl, getRenderTarget: () => null, resetState() {} }, s, camera); return [...calls]; };
+      cost.setActive(true);
+      const first = picture();
+      assert.ok(first.includes('linkProgram'), 'sent with the first picture');
+      assert.ok(!first.some((c) => ['made?', 'LINK_STATUS', 'uniform', 'attribute', 'beginQuery'].includes(c)), 'and no question about it: ' + first);
+      if (parallel) {
+        for (let i = 0; i < 3; i++) assert.deepEqual(picture(), ['made?'], 'only: is it made?');
+        browser.made = true;
+      }
+      const then = picture();
+      assert.ok(then.includes('LINK_STATUS') && then.includes('beginQuery'), 'there: the boxes are drawn at once: ' + then);
+      assert.ok(!picture().some((c) => ['made?', 'LINK_STATUS', 'linkProgram', 'uniform'].includes(c)), 'and nothing is asked again');
+    } finally { globalThis.WebGL2RenderingContext = kept; }
+  }
+});
