@@ -44,7 +44,7 @@ export function attachLoadingPhoto({ doc = globalThis.document, view = doc?.getE
   // (index.html's first script may have set the class for a picture this page does not show after all)
   if (off || !hasPicture()) root.classList.remove('loading-photo');
 
-  /** The two parts that stay on the picture: the bar, and the button to load again when nothing has come for a while (where the page has one). */
+  /** The parts that stay on the picture: the bar, and the line and the button of a start in which nothing comes any more (where the page has them). */
   function dock() {
     let box = doc.getElementById('load-dock');
     if (!box) {
@@ -52,7 +52,7 @@ export function attachLoadingPhoto({ doc = globalThis.document, view = doc?.getE
       box.id = 'load-dock';
       view.after(box);
     }
-    for (const id of ['load-bar', 'load-retry']) {
+    for (const id of ['load-bar', 'load-slow', 'load-retry']) {
       const part = doc.getElementById(id);
       if (part && part.parentElement !== box) box.append(part);
     }

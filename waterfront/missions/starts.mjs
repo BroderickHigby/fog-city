@@ -83,6 +83,8 @@ export function createStarts({ rules = {}, called = 0 } = {}) {
     /** Is the offer one that the player knows of: they drove by its ring, or it was called out and has stood long enough to be read? A
      *  button that means something else without it (the controller's X: a rider) takes it only then. */
     ripe: () => offer !== null && (!told || age >= S.ripeS),
+    /** Has its line just come, so that nobody can have read it yet? That button still means what it meant a moment ago (issue 904). */
+    unread: () => offer !== null && told && age < S.ripeS,
     info: () => ({ offer, left: +left.toFixed(1), wait: +wait.toFixed(1), asked, shut, calls }),
   };
 }

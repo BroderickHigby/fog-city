@@ -12,12 +12,13 @@
 //   a visitor who looks round   opens the Options, where nothing covers the menu, and takes Free drive before the city is complete: the photo stands in
 //                           front, and the drive begins when it goes
 //   a visitor who saves data    nothing of the game is loaded before the press, and the start works as it did
+//   a laptop with Intel graphics   the game gives it the lowest picture level, and the first page has made that level's own programs
 //   a finger in place of a mouse   on a phone, a small phone and a tablet, held upright and sideways: the menu with the game and then the city behind it
 //                           is the menu that the page had before the game came: each part has its words and its place. The game has the
 //                           picture level of a phone, and the city is complete although the screen was turned while it loaded
 //
 //   node scripts/qa/waterfront/first-page.mjs <built site> [folder for the two pictures, when they differ]
-//   VISITOR=stays      only that visitor (presses, stays, looks round, saves, finger)
+//   VISITOR=stays      only that visitor (presses, stays, looks round, saves, laptop, finger)
 //   START=divisadero   that start (without it: the one that a test browser gets)      ANSWER_MS=250   for a slow test computer
 //
 // It draws nothing: how long a start takes only a real graphics chip can tell. A test computer without one gets the low quality and does
@@ -164,7 +165,17 @@ async function looksRound(page, broken) {
 }
 
 /** `press`: what is clicked; null: the A button of a controller. */
-async function visit(name, press, extra = null, { search = '', init = null } = {}) {
+/** Graphics that are part of the processor: the first page and the game choose their lowest picture level by the chip's name. */
+function intelLaptop() {
+  const { get } = URLSearchParams.prototype;
+  URLSearchParams.prototype.get = function (name) { return name === 'gpu' ? 'ANGLE (Intel, Intel(R) UHD Graphics 620 (0x00005917) Direct3D11 vs_5_0 ps_5_0, D3D11)' : get.call(this, name); };
+}
+async function isLow(page, broken) {
+  const level = await page.evaluate(() => new URLSearchParams(location.search).get('quality'));
+  if (level !== 'low') broken.push(`the picture level is ${level}, not low`);
+}
+
+async function visit(name, press, extra = null, { search = '', init = null, after = null } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } }), broken = [], said = [];
   try {
     const page = await context.newPage();
@@ -202,6 +213,7 @@ async function visit(name, press, extra = null, { search = '', init = null } = {
     if (!made || made.met < made.listed / 2) broken.push('the game does not use what the first page made: are the lists still those of this game (program-list.mjs)?');
     if (twice > (made?.again ?? 0)) broken.push(`${twice - (made?.again ?? 0)} programs were made a second time although one lay ready`);
     if (made?.again > PAIRS) broken.push(`the game has ${made.again} pairs of programs with the same texts`);
+    if (after) await after(page, broken, said, context);
   } catch (error) { broken.push(String(error.message).split('\n')[0]); } finally { await context.close(); }
   console.log(`${broken.length ? 'FAIL' : 'pass'} ${name}: ${said.join('; ')}${broken.length ? '\n     ' + broken.join('\n     ') : ''}`);
   return broken.length === 0;
@@ -257,6 +269,7 @@ const VISITS = [
   ['a visitor who stays', '#early-race', (page, broken, said, context) => stays(page, context, broken, said), { search: '?board=1', init: holdsOne }],
   ['a visitor who looks round', '#drive', looksRound],
   ['a visitor who saves data', '#early-race', nothingYet, { init: savesData }],
+  ['a laptop with Intel graphics', '#early-race', null, { init: intelLaptop, after: isLow }],
 ].filter(([name]) => name.includes(process.env.VISITOR ?? ''));
 let passed = true;
 for (const each of VISITS) passed = await visit(...each) && passed;

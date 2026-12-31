@@ -64,7 +64,7 @@ import { inView, isMissed, mayPrepare, ofShownLandmark } from './look-around.js'
 import { HIDDEN_LARGE, standInFor, unseenPaints } from './soon-programs.mjs';
 import { isAnswered } from '../menu-starts/asked.mjs';
 import { photoHides } from '../menu-starts/loading-photo.mjs';
-import { LOOKING } from '../load-time/early-programs.mjs';
+import { paceNow } from '../load-time/early-programs.mjs';
 import { lookAround } from '../../src/render/look-around.ts';
 
 /** ready(program): isReady() within the frame's time for questions; false when it may not be asked now. */
@@ -377,7 +377,8 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   function makeMore(guess) {
     if (!photo || !photoUp()) return;
     // (while the start menu stands in front, few are on their way: a picture of the page waits for them)
-    made.step({ most: Math.max(0, (made.awaited ? BESIDE.atOnce : BESIDE.after) - links.flying), ahead: isAnswered() ? BESIDE.ahead : LOOKING.ahead, used: (p) => drawn.has(p), guess, idle: () => { photo.readAhead(PHOTO_READ_MS, made.sees); }, asks: () => photo.asks(made.sees) });
+    const now = paceNow();
+    made.step({ most: Math.max(0, Math.min(now.most, made.awaited ? BESIDE.atOnce : BESIDE.after) - links.flying), ahead: now.ahead, used: (p) => drawn.has(p), guess, idle: () => { photo.readAhead(PHOTO_READ_MS, made.sees); }, asks: () => photo.asks(made.sees) });
   }
   if (photo) {
     stats.photo = photo.stats; stats.links = links.stats;

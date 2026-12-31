@@ -1336,6 +1336,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     racing: () => racing(state),
     /** The race's phase now (state.mjs: idle, offered, grid, countdown, racing, banner, result). */
     phase: () => state.phase,
+    /** Metres the player has left to the line, or 0 outside a race. */
+    leftM: () => (state.phase === 'racing' ? Math.max(0, finish - you.best) : 0),
     /** The words of the opening race that is on (sticky/opening-starts.mjs), or null. */
     openingActive: () => (course.opening && locked(state) ? OPENING_STARTS[course.openingAt ?? FERRY_START] : null),
     launching: () => Boolean(course.opening) && ((state.phase === 'grid' && state.staged) || state.phase === 'countdown' || (state.phase === 'racing' && state.tick - state.startTick < HZ * 7)),

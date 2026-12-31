@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { COMPARE_TEXTS } from '../graphics-check/shadow-compare.mjs';
-import { PHOTO_MS, joinStarts, listOf, playsOf, withJoined } from './program-files.mjs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { AT_LOW, PHOTO_MS, joinStarts, listOf, playsOf, withJoined, writeLists } from './program-files.mjs';
 import { readPrograms, readTexts } from './program-list.mjs';
 
 test('each start gets its own programs from the file of all of them, in its own order', () => {
@@ -51,4 +53,41 @@ test('the recorded lists are without the small test of the chip: the page has ma
   const texts = readTexts(JSON.parse(readFileSync(new URL('./programs.json', import.meta.url), 'utf8')));
   assert.ok(texts.length > 600);
   for (const text of COMPARE_TEXTS) assert.ok(!texts.includes(text));
+});
+
+test('the recorded lists hold only programs that three.js makes: nobody asks for the game\'s own small ones, and they would be made twice', () => {
+  const all = JSON.parse(readFileSync(new URL('./programs.json', import.meta.url), 'utf8')), texts = readTexts(all);
+  for (const [, pixel] of all.programs) assert.ok(texts[pixel].includes('#define SHADER_TYPE '), texts[pixel].slice(0, 200));
+});
+
+test('each start has a second list, for the lowest picture level: there the game draws straight to the screen', async () => {
+  const all = JSON.parse(readFileSync(new URL('./programs.json', import.meta.url), 'utf8')), ids = Object.keys(all.starts), usual = ids.filter((id) => !id.endsWith(AT_LOW));
+  assert.deepEqual(ids, [...usual, ...usual.map((id) => id + AT_LOW)]);
+  for (const id of usual) {
+    const high = listOf(all, id), low = listOf(all, id + AT_LOW), samples = ({ states }) => new Set(states.map((s) => s.into.at[0x8ce0]?.[1]));
+    assert.ok(low.photo > 50 && low.photo <= low.programs.length, `${id}: the photo waits for ${low.photo} of ${low.programs.length}`);
+    assert.ok(samples(high).has(4) && !samples(low).has(4), `${id}: a picture with four samples a point is for the better levels`);
+    // (a program without a state is only linked, and the chip makes its own version of it in the drive)
+    assert.ok(low.programs.every((p) => p.length > 3), id);
+  }
+  // The build gives each its file. The joined pixel texts are for a better level.
+  const dist = mkdtempSync(join(tmpdir(), 'lists-')), ferry = Object.fromEntries(ids.filter((id) => /^ferry/.test(id)).map((id) => [id, all.starts[id]]));
+  const { mkdir } = await import('node:fs/promises');
+  try {
+    await mkdir(join(dist, 'assets'));
+    const names = await writeLists({ ...all, starts: ferry }, dist), read = (id) => JSON.parse(readFileSync(join(dist, names[id]), 'utf8'));
+    assert.deepEqual(Object.keys(names), ['ferry', 'ferry' + AT_LOW]);
+    assert.ok(read('ferry').joined && !read('ferry' + AT_LOW).joined);
+    assert.deepEqual(readPrograms(read('ferry' + AT_LOW)), readPrograms(listOf(all, 'ferry' + AT_LOW)));
+  } finally { rmSync(dist, { recursive: true }); }
+});
+
+test('the page asks for the list of its level, and for each of them once', async () => {
+  const build = readFileSync(new URL('../build.mjs', import.meta.url), 'utf8'), from = build.indexOf('window.__fcProgramList = (() => {'), text = build.slice(from, build.indexOf('})();', from) + 5).replace('${AT_LOW}', AT_LOW);
+  const asked = [], window = { __fcStart: 'market', __fcPrograms: { market: './m.json', ['market' + AT_LOW]: './l.json' } };
+  const get = async (file) => { asked.push(file); return { ok: file !== './l.json' || asked.length > 2, json: async () => file }; }, onceMore = (ask) => ask('', null);
+  new Function('window', 'get', 'onceMore', 'navigator', 'matchMedia', text)(window, get, onceMore, { vendor: 'Google Inc.' }, () => ({ matches: false }));
+  assert.deepEqual([await window.__fcProgramList('low'), await window.__fcProgramList()], ['./m.json', './m.json']);
+  assert.deepEqual([await window.__fcProgramList('low', true), await window.__fcProgramList(undefined, true)], [null, './l.json'], 'a list that did not come is asked for again');
+  assert.deepEqual(asked, ['./m.json', './l.json', './l.json']);
 });
