@@ -11,7 +11,8 @@ import { ungradeCourse } from '../city-surfaces/course-grade.mjs';
 import { GAPS, inLevel, keeps, racedStreets, trackBed } from './keeps.mjs';
 import { CREST_KEPT, GROUND, solveStreets } from './solve.mjs';
 import { indexStations, levelHeights } from './surface.mjs';
-import { packStreets, unpackStations } from './pack.mjs';
+import { asBefore, packStreets, unpackStations, unpackStreets } from './pack.mjs';
+import { STATIONS } from './stations.mjs';
 
 const file = new URL('./stations.mjs', import.meta.url);
 const save = text => fs.writeFileSync(file, '// Written by bake.mjs, read by pack.mjs.\nexport const STATIONS = `' + text + '`;\n');
@@ -59,7 +60,8 @@ for (let round = 0; round < 3; round++) {
     for (const p of [...points, null]) if (p && near.has(key(p[0], p[1]))) run.push([p[0], p[1], 0, 0]);
       else { if (run.length > 1) streets.push({ half, own: false, points: run }); run = []; }
   }
-  text = packStreets(streets);
+  // (all streets settle together, so a change at one corner moves streets across the city by a rounding: those stay as they were written)
+  text = packStreets(asBefore(streets, unpackStreets(STATIONS)));
   const tiles = new Map(), stations = indexStations(unpackStations(text));
   for (const id of stations.ids()) {
     const [tx, tz] = id.slice(1).split('_').map(Number);
