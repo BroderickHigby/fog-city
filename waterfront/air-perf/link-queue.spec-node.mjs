@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { createLinkQueue, MOST } from './link-queue.mjs';
 
 /** A graphics context that writes down what reaches the browser, and three.js's way to make a program with it. */
-function stage() {
+function stage(how = {}) {
   const calls = [], gl = {
     compileShader(s) { calls.push(`compile ${s.name}`); }, linkProgram(p) { calls.push(`link ${p.name}`); }, getAttachedShaders: (p) => p.shaders,
   };
-  const queue = createLinkQueue({ gl }), linked = new Set();
+  const queue = createLinkQueue({ gl, ...how }), linked = new Set();
   const make = (name) => {
     const shaders = [{ name: `${name}.v` }, { name: `${name}.f` }], own = { name, shaders };
     for (const s of shaders) gl.compileShader(s);
@@ -52,6 +52,18 @@ test('what the photo waits for goes at once, however many are with the browser',
   queue.frame(true, 2);
   assert.deepEqual(links(calls), ['b', 'c'], 'the others wait until those are through');
   assert.deepEqual(queue.stats.rows, [0, 0, 0, 2]);
+});
+
+test('with `inTurn` what the photo waits for only goes before the others: no more at once than a frame allows', () => {
+  const { calls, all, queue, linked } = stage({ inTurn: true });
+  queue.begin();
+  const [, b, c, d] = all('a', 'b', 'c', 'd');
+  queue.want(d, 0); queue.want(b, 1); queue.want(c, 0);
+  assert.deepEqual(links(calls), []);
+  queue.frame(true, 1);
+  assert.deepEqual(links(calls), ['d']);
+  linked.add('d'); queue.frame(true, 2);
+  assert.deepEqual(links(calls), ['d', 'c', 'b']);
 });
 
 test('a frame may leave out what nobody has asked for', () => {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import { createShadowTurns, goesFree, installShaderGate, rankOf } from './shader-gate.js';
 import { MENU_AT_LEAST, PHOTO_AT_LEAST, PHOTO_COST_MS } from './first-draw-pace.mjs';
-import { MOST_AHEAD } from './link-queue.mjs';
+import { MOST, MOST_AHEAD } from './link-queue.mjs';
 import { phase } from './ready.js';
 import { askForGame, offerGame } from '../menu-starts/asked.mjs';
 
@@ -68,12 +68,13 @@ test('a drive makes one new program for a shadow a picture, and none while anoth
 /** The gate behind the photo of a first visit whose page has no list of programs. Each wall has its own: `things` in view, `small` ones too far away for
  *  anybody to miss them, `hidden` ones behind the camera, `far` ones in no picture, `cars` of the race that are hidden until they can be drawn. The chip
  *  takes `own` ms for a picture and `each` for a new program, the browser `link` ms to link one. step(): a frame of the page, with a picture where main.js draws one. */
-function behindThePhoto(t, { things = 0, small = 0, hidden = 0, far = 0, cars = 0, own, each, link = 0 }) {
+function behindThePhoto(t, { things = 0, small = 0, hidden = 0, far = 0, cars = 0, own, each, link = 0, vendor }) {
   const page = { t: 0, lots: [], drawn: 0, madeAt: 0, links: [] }, was = { ...phase }, props = new WeakMap(), used = new Set();
   const has = (name) => ({ classList: { contains: (it) => it === name } }), scene = new T.Scene(), eye = new T.PerspectiveCamera();
   let frame = null, freeAt = 0; // (freeAt: until then the chip has work)
   const browser = { document: { documentElement: has('loading-photo'), body: has('city-ready') }, location: { search: '' }, requestAnimationFrame: (run) => { frame = run; } };
   Object.assign(globalThis, browser); // (Node has none of them)
+  if (vendor) { const own = Object.getOwnPropertyDescriptor(globalThis, 'navigator'); Object.defineProperty(globalThis, 'navigator', { value: { vendor }, configurable: true }); t.after(() => Object.defineProperty(globalThis, 'navigator', own)); }
   t.after(() => { for (const name in browser) delete globalThis[name]; for (const name in phase) delete phase[name]; Object.assign(phase, was); });
   t.mock.method(performance, 'now', () => page.t);
   const walls = Array.from({ length: things + small }, (_, i) => box(0, i < things ? -10 - i : -1500 - i, i < things ? 'stone' : 'small', scene)), behind = Array.from({ length: hidden }, (_, i) => box(0, 200 + i, 'stone', scene));
@@ -101,7 +102,7 @@ function behindThePhoto(t, { things = 0, small = 0, hidden = 0, far = 0, cars = 
   };
   Object.assign(phase, { view: { scene, camera: eye }, settling: true, readyMade: null });
   const gate = installShaderGate({ renderer });
-  if (far) { const seen = new T.Group(); seen.children.push(...walls); phase.inTurn(scene, eye, seen); } // (main.js asks for those of the first picture before others)
+  if (far) { const seen = new T.Group(); seen.children.push(...walls); if (phase.inTurn) phase.inTurn(scene, eye, seen); else renderer.compile(seen, eye, scene); } // (main.js asks for those of the first picture before others)
   renderer.compile(scene, eye);
   for (const [name, n, paint] of [['', far, 'far'], ['race-grid:', cars, 'stone'], ['race-pack:', cars, 'stone']]) {
     const others = Object.assign(new T.Group(), { name }); for (let i = 0; i < n; i++) box(0, 900 + i, paint, others);
@@ -115,6 +116,17 @@ function behindThePhoto(t, { things = 0, small = 0, hidden = 0, far = 0, cars = 
   };
   return page;
 }
+
+test("Safari's engine has no pace, but never more than 12 unfinished programs, and what the picture misses goes first (issue 909)", (t) => {
+  const page = behindThePhoto(t, { vendor: 'Apple Computer, Inc.', things: 40, small: 30, far: 30, own: 20, each: 10, link: 200 });
+  for (let i = 0; i < 2000 && page.links.length < 100; i++) page.step();
+  const open = page.links.map((p) => page.links.filter((q) => q.at <= p.at && q.at + 200 > p.at).length);
+  assert.equal(page.links.length, 100, 'each of them comes');
+  assert.equal(Math.max(...open), MOST);
+  assert.equal(page.links.findIndex((p) => p.needless), 40);
+  for (let i = 0; i < 200 && page.drawn < 70; i++) page.step();
+  assert.equal(page.drawn, 70, 'and all that the picture shows is drawn');
+});
 
 test('behind the photo a slow chip gets at least 24 new programs with a picture, in front of the start menu at least 4', (t) => {
   offerGame(); t.after(() => askForGame(AT_ONCE));
