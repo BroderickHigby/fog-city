@@ -102,3 +102,49 @@ test('the cells of a shape are the same as with a text for each point, in the sa
   assert.ok(middle.length() < 1e-6);
   assert.deepEqual(scanCells(set, 16), plain(balls.map(([x, y, z], i) => [x, y, z, radius * (i % 3 ? 2 : 40 + i % 7)]), 16));
 });
+
+test('the program of the boxes never holds a picture up: it is used when the browser has made it, and nothing is asked about it before', () => {
+  // (any other question about a program that is still being made stands still until it is there, and all that were sent before it: 2 s on a slow
+  // computer, in the very picture that a press on Start race had asked for)
+  for (const parallel of [true, false]) {
+    const calls = [], used = [], browser = { made: false };
+    const known = {
+      canvas: new EventTarget(), createProgram: () => (browser.last = {}), useProgram: (p) => { calls.push('useProgram'); used.push(p); },
+      getExtension: (name) => (parallel && name === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 'made?' } : null),
+      getProgramParameter: (_, what) => { calls.push(what); return what === 'made?' ? browser.made : true; },
+      getUniformLocation: () => { calls.push('uniform'); return {}; }, getAttribLocation: () => { calls.push('attribute'); return 0; },
+      getQueryParameter: (_, what) => (what === 'QUERY_RESULT_AVAILABLE' ? true : 0), // (nothing of any box is seen)
+    };
+    const kept = globalThis.WebGL2RenderingContext;
+    globalThis.WebGL2RenderingContext = class {};
+    const gl = new Proxy(new globalThis.WebGL2RenderingContext(), { get: (_, name) => known[name] ?? (/^[A-Z_0-9]+$/.test(String(name)) ? name : (...a) => { calls.push(name); return {}; }) });
+    try {
+      const { s, camera } = scene(), wide = new T.Mesh(new T.PlaneGeometry(40, 40, 50, 50).translate(0, 20, -400), new T.MeshBasicMaterial());
+      wide.updateMatrixWorld(); s.add(wide);
+      const cost = createRaceCost({ scene: s, camera }), boxes = s.getObjectByName('race-cost-occlusion');
+      const picture = () => { calls.length = 0; cost.frame(0); boxes.onAfterRender({ getContext: () => gl, getRenderTarget: () => null, resetState() {} }, s, camera); return [...calls]; };
+      cost.setActive(true);
+      const first = picture();
+      assert.ok(first.includes('linkProgram'), 'sent with the first picture');
+      assert.ok(!first.some((c) => ['made?', 'LINK_STATUS', 'uniform', 'attribute', 'beginQuery'].includes(c)), 'and no question about it: ' + first);
+      if (parallel) {
+        for (let i = 0; i < 3; i++) assert.deepEqual(picture(), ['made?'], 'only: is it made?');
+        browser.made = true;
+      }
+      const drawn = () => {
+        const then = picture();
+        assert.ok(then.includes('LINK_STATUS'), 'it is there: ' + then);
+        for (let i = 0; i < RACE_COST.rescanEvery + 12 && wide.layers.mask; i++) assert.ok(!picture().some((c) => ['made?', 'LINK_STATUS', 'linkProgram', 'uniform'].includes(c)), 'and nothing is asked again');
+        assert.equal(wide.layers.mask, 0, 'nothing of its box is seen: it is hidden');
+        assert.equal(used.at(-1), browser.last);
+        return then;
+      };
+      assert.ok(drawn().includes('beginQuery'), 'the boxes are drawn at once');
+      // (the browser takes the graphics away and gives them back: it knows nothing of that program, and a box drawn with it would show nothing)
+      known.canvas.dispatchEvent(new Event('webglcontextrestored'));
+      assert.equal(wide.layers.mask, 1, 'back in the picture');
+      assert.ok(picture().includes('linkProgram'), 'a new one');
+      drawn();
+    } finally { globalThis.WebGL2RenderingContext = kept; }
+  }
+});
