@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRunClub, RUN_CLUB } from '../core/run-club.mjs';
 import { createDriveCore, NEAR_ROW, NEAR_PLAY } from '../core/drive-core.mjs';
+import { GREEN } from '../core/green-visitors.mjs';
 import { createKnocks } from '../../waterfront/knockables/knocks.mjs';
 import { RUNNERS } from '../../waterfront/promenade/runners/index.js';
 import { withoutPage } from '../tools/game-crowd.mjs';
@@ -105,7 +106,12 @@ test('the drive core draws the runners in their runner bodies doing the club\'s 
   for (let t = 0; t < ticks; t++) { club.step(view, DT); clock.forEach((c, i) => { clock[i] = c + DT * (0.87 + (i % 5) * 0.029); }); }
   const rows = [], packed = core.nearPacked();
   for (let i = 0; i < packed.length;) { const n = packed[i + NEAR_ROW.length - 1]; rows.push(Array.from(packed.slice(i, i + NEAR_ROW.length + n * NEAR_PLAY.length))); i += NEAR_ROW.length + n * NEAR_PLAY.length; }
-  assert.equal(rows.length, 17);
+  // (the club's seventeen, then Marina Green's visitors, whom the club updates with it 66 m off: green-visitors.spec holds those to the game)
+  const greens = core.greenVisitors.packed();
+  assert.ok(greens.length > 0, 'the green\'s visitors drawn too');
+  assert.deepEqual(Array.from(packed.slice(packed.length - greens.length)), Array.from(greens));
+  assert.equal(rows.filter((r) => r[0] < GREEN.personId).length, 17);
+  assert.equal(rows.length, 17 + core.greenVisitors.people().length);
   RUN_CLUB.positions.forEach((p, i) => {
     const [id, body, x, y, z, yaw, floor, glance, plays, clip, time, weight] = rows[i];
     const r = RUNNERS.findIndex((b) => b.id === p.outfit), jack = near.runners[r].runClub[p.leading ? 'standing' : 'jack'];

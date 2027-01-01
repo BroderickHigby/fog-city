@@ -45,12 +45,14 @@ public struct NearBody: Equatable {
     public var tote: Bool
     /// The arms' gesture laid over the clips (drive-core.mjs nearGesturesPacked), or nil.
     public var gesture: NearGesture?
+    /// A Marina Green visitor's activity laid over the clips (drive-core.mjs nearGreenPacked), or nil.
+    public var green: GreenMove?
 
     /// A row's numbers before its plays (NEAR_ROW in core/near-bodies.mjs), and each play's (NEAR_PLAY).
     public static let width = 9
     public static let playWidth = 3
 
-    public init(id: Int, body: Int, position: SIMD3<Double>, yaw: Double, floor: Double, glance: Double, plays: [Play], fall: NearFall? = nil, tote: Bool = false, gesture: NearGesture? = nil) {
+    public init(id: Int, body: Int, position: SIMD3<Double>, yaw: Double, floor: Double, glance: Double, plays: [Play], fall: NearFall? = nil, tote: Bool = false, gesture: NearGesture? = nil, green: GreenMove? = nil) {
         self.id = id
         self.body = body
         self.position = position
@@ -61,6 +63,15 @@ public struct NearBody: Equatable {
         self.fall = fall
         self.tote = tote
         self.gesture = gesture
+        self.green = green
+    }
+
+    /// The bodies of a packed list with their falls, totes, gestures and green visitors' moves (GreenMove.moves(packed:), by id).
+    public static func bodies(packed values: [Double], falls: [Int: NearFall], totes: Set<Int>, gestures: [Int: NearGesture], greens: [Int: GreenMove]) -> [NearBody] {
+        var out = bodies(packed: values, falls: falls, totes: totes, gestures: gestures)
+        if greens.isEmpty { return out }
+        for i in out.indices { out[i].green = greens[out[i].id] }
+        return out
     }
 
     /// The bodies of a packed list with their falls, totes and gestures (NearGesture.gestures(packed:), by id).
@@ -369,6 +380,8 @@ public final class NearPoser {
     private let grips: [(left: Int?, right: Int?)]
     /// Each body's arms that a gesture aims (GesturePose.arms; nil for a body without them).
     private let arms: [[GesturePose.Arm]?]
+    /// Each body as green-poses.js createGreenActor makes it, from its idle clip's first pose (GreenPose.actor).
+    private var greens: [GreenPose.Actor?] = []
 
     /// A body's shoes: their vertices before skinning with their joints and weights, and each joint's inverse bind.
     struct Feet {
@@ -404,7 +417,22 @@ public final class NearPoser {
             guard b < skins.count, let skin = skins[b], skin.header.joints.count == body.skeleton.count else { return nil }
             return NearPoser.shoes(skin)
         }
+        // (createGreenActor: `idle?.setEffectiveWeight(1);mixer.update(0);` before it measures the body)
+        greens = file.header.bodies.enumerated().map { b, body in
+            let idle = body.clips.firstIndex { $0.name == "idle" }
+            let creation = self.locals(body: b, plays: idle.map { [NearBody.Play(clip: $0, time: 0, weight: 1)] } ?? [])
+            return GreenPose.actor(names: body.skeleton.map { file.header.bones[$0] }, parents: body.parents, chain: NearPoser.chain(body), creation: creation)
+        }
     }
+
+    /// The scene's own nodes above a body's top bone (its `chain`) as a matrix.
+    static func chain(_ body: NearClipFile.Body) -> simd_double4x4 {
+        let c = body.chain
+        return simd_double4x4(columns: (SIMD4(c[0], c[1], c[2], c[3]), SIMD4(c[4], c[5], c[6], c[7]), SIMD4(c[8], c[9], c[10], c[11]), SIMD4(c[12], c[13], c[14], c[15])))
+    }
+
+    /// Body `b` as the green's actor sees it (GreenPose.actor), or nil.
+    public func greenActor(body b: Int) -> GreenPose.Actor? { greens.indices.contains(b) ? greens[b] : nil }
 
     /// The poser for a scene's near bodies: its clips file and the bodies' skins, in `dir`.
     public static func load(_ scene: SceneManifest.NearBodies, dir: URL) throws -> NearPoser {
@@ -533,6 +561,9 @@ public final class NearPoser {
     /// A near body posed as the game draws it, with its bones in the body's frame (`places`, for the
     /// tests; NearPose.root puts them in the world). One with a fall follows the tumble's joints
     /// after its clips and lift, as view.js and run-club.js pose it (TumblePose; its head gets no glance).
+    /// A Marina Green visitor's activity is laid over the clips as green-visitors.js has its actor do
+    /// (GreenPose, before the tumble's `member.body.pose`: a visitor who is down has none), the body
+    /// under the actor's pivot: the top joint and `places` carry it.
     public func posed(_ near: NearBody) -> (pose: NearPose, places: [simd_double4x4])? {
         guard file.header.bodies.indices.contains(near.body) else { return nil }
         let b = near.body, body = file.header.bodies[b]
@@ -550,16 +581,22 @@ public final class NearPoser {
         if let gesture = near.gesture, let rig = arms[b] {
             pose.phone = GesturePose.pose(rig, parents: body.parents, chain: chain, locals: &locals, root: pose.root, gesture: gesture, heading: near.yaw)
         }
+        // (green-visitors.js: `member.performed=member.actor.update({...state,dt,partnerHeightDelta});`)
+        var pivot: simd_double4x4? = nil
+        if let move = near.green, let actor = greenActor(body: b) {
+            pivot = GreenPose.pose(actor, parents: body.parents, chain: chain, locals: &locals, move: move)
+        }
         if let fall = near.fall, let bones = tumbles[b] {
             TumblePose.pose(bones, parents: body.parents, chain: chain, locals: &locals, root: pose.root, fall: fall)
         }
         var joints = locals
         // (the top bone: under the scene's own nodes, as the RealityKit skeleton's root joint is in its model's frame)
         if let top = body.parents.firstIndex(of: -1) {
-            joints[top] = Self.decompose(chain * locals[top].matrix)
+            joints[top] = Self.decompose((pivot ?? matrix_identity_double4x4) * chain * locals[top].matrix)
         }
         pose.joints = joints
-        let placed = places(body: b, locals: locals)
+        var placed = places(body: b, locals: locals)
+        if let pivot { placed = placed.map { pivot * $0 } }
         // (view.js: `if(w.tote)bags.add(w,humans.rootOf(rigId));` after the glance: the bag from the hand on their side)
         if near.tote {
             let root = pose.root

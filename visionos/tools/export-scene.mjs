@@ -4145,7 +4145,9 @@ function exportPhone(header) {
  * game's own choice of clips is NEAR_CORE_FILE (nearCore). `files`: the riders' files, to check
  * each skin's bones against the clips file's body. And the joggers' bodies after them (the view's
  * runners: `runner-<id>.fcm`, node RUNNER_NODE, and `.skin`, runnerBodyFiles), listed with their
- * node. And the canvas totes some of them carry (exportTotes: TOTES_FILE), and the phone one who
+ * node; then the crowd's bodies the riders leave out, which Marina Green's visitors wear
+ * (green-visitors.js: a couple in two of CROWD_FILES; `visitor-<id>.fcm`, made as a runner's).
+ * And the canvas totes some of them carry (exportTotes: TOTES_FILE), and the phone one who
  * films a car holds up (exportPhone: PHONE_FILE).
  */
 async function exportNearBodies(rider, riderFiles) {
@@ -4161,11 +4163,19 @@ async function exportNearBodies(rider, riderFiles) {
     files.set(`${name}.skin`, made.skin);
     runners.push({ file: `${name}.fcm`, skin: `${name}.skin`, source: near.runners.files[i], node: RUNNER_NODE, triangles: made.triangles });
   }
-  const bodies = [...rider.bodies.map((b) => ({ file: b.file, skin: b.skin, source: b.source })), ...runners.map(({ triangles, ...b }) => b)];
-  if (header.bodies.length !== bodies.length) throw new Error('the near clips\' bodies are not the riders\' and the runners\'');
+  const visitors = [];
+  for (const [i, kind] of near.visitors.kinds.entries()) {
+    const source = 'public/' + near.visitors.files[i], id = source.split('/').at(-1).replace('.glb', ''), name = `visitor-${id}`, made = await runnerBodyFiles(kind, source, name);
+    files.set(`${name}.fcm`, made.mesh);
+    files.set(`${name}.skin`, made.skin);
+    visitors.push({ file: `${name}.fcm`, skin: `${name}.skin`, source, node: RUNNER_NODE, triangles: made.triangles, id });
+  }
+  const bodies = [...rider.bodies.map((b) => ({ file: b.file, skin: b.skin, source: b.source })), ...runners.map(({ triangles, ...b }) => b), ...visitors.map(({ triangles, id, ...b }) => b)];
+  if (header.bodies.length !== bodies.length) throw new Error('the near clips\' bodies are not the riders\', the runners\' and the visitors\'');
+  const runnersEnd = rider.bodies.length + runners.length;
   for (const [i, b] of bodies.entries()) {
     const body = header.bodies[i];
-    if ((i < rider.bodies.length ? 'public/' : '') + body.file !== b.source) throw new Error(`the near clips' body ${i} is ${body.file}, the scene's ${b.source}`);
+    if ((i < rider.bodies.length || i >= runnersEnd ? 'public/' : '') + body.file !== b.source) throw new Error(`the near clips' body ${i} is ${body.file}, the scene's ${b.source}`);
     const skin = readSkin(i < rider.bodies.length ? riderFiles.get(b.skin) : files.get(b.skin));
     const bones = body.skeleton.map((g) => header.bones[g]);
     if (skin.header.joints.map((j) => j.name).join() !== bones.join()) throw new Error(`${b.skin}: its joints are not the near clips' bones of ${body.file}`);
@@ -4182,11 +4192,12 @@ async function exportNearBodies(rider, riderFiles) {
   return {
     files,
     view: {
-      source: 'waterfront/promenade/view.js, src/render/crowd-humans.ts, src/render/player-body.ts, src/render/human-feet.ts, waterfront/promenade/runners/index.js',
+      source: 'waterfront/promenade/view.js, src/render/crowd-humans.ts, src/render/player-body.ts, src/render/human-feet.ts, waterfront/promenade/runners/index.js, waterfront/marina-trail/green-visitors.js',
       file: NEAR_CLIPS_FILE, core: NEAR_CORE_FILE, node: rider.node,
       cap: NEAR_VIEW.cap, nearM: NEAR_VIEW.nearM, keepM: NEAR_VIEW.keepM,
       feet: { clearance: FEET.clearance, most: FEET.most },
       bodies, runners: { from: rider.bodies.length, ids: near.runners.ids, triangles: runners.map((r) => r.triangles) },
+      visitors: { from: runnersEnd, ids: visitors.map((v) => v.id), triangles: visitors.map((v) => v.triangles) },
       tracks: header.tracks, keys: header.keys,
       totes: totes.view,
       phone: phone.view,

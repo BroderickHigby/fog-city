@@ -22,6 +22,9 @@ import FogCityDriveKit
 /// NearPoser puts it (NearTote), casting its shadow as the game's does. One who cheers a cab going
 /// by fast, or films it, has the arms raised as gestures.mjs raises them (NearPoser, GesturePose),
 /// and one filming holds up the game's phone (the scene's phone, view.js's) where the kit puts it.
+/// Marina Green's visitors are near bodies too (the crowd's bodies and the runners', and
+/// `visitor-<id>.fcm` for the one the riders leave out), their push-ups, dances, laughs, hugs and
+/// kisses laid over the clips as green-poses.js lays them (NearPoser, GreenPose).
 @MainActor
 final class NearPeople {
     private struct Model {

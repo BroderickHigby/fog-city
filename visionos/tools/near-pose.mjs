@@ -580,3 +580,193 @@ export function nearGesture(header, body, locals, root, gesture, heading) {
   compose(phone, 0, a, fromAxisAngle([0, 1, 0], -heading), [1, 1, 1]);
   return phone;
 }
+
+/** green-poses.js: `const up=new T.Vector3(0,1,0), sideways=new T.Vector3(1,0,0), forward=new T.Vector3(0,0,1);` */
+const GREEN_UP = [0, 1, 0], GREEN_SIDEWAYS = [1, 0, 0], GREEN_FORWARD = [0, 0, 1];
+const greenClamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+/** three.js MathUtils.lerp. */
+const greenLerp = (x, y, t) => (1 - t) * x + t * y;
+/** three.js Vector3.length / distanceTo (the root of the sum, not Math.hypot). */
+const len3 = (v) => Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+
+/**
+ * The green's actor as green-poses.js createGreenActor makes it on a near body: its bones by their
+ * names less `Bip01_`, and what it works out from the body as made (`creation`: the body's bones as
+ * the idle clip's first pose leaves them, nearPoser's numbers): the head's height, which way is left,
+ * where each palm is planted for a push-up and the arm's length, whether it has limbs, lips and a
+ * torso. Null for a body without bones.
+ */
+export function greenActor(header, body, creation) {
+  const bones = new Map(body.skeleton.map((g, j) => [header.bones[g].replace(/^Bip01[ _]/, '').replaceAll(' ', '_'), j]));
+  const places = bonePlaces(body, creation);
+  const point = (name) => { const j = bones.get(name); return [places[j * 16 + 12], places[j * 16 + 13], places[j * 16 + 14]]; };
+  const has = (name) => bones.has(name);
+  const sides = ['L', 'R'];
+  const limbs = sides.every((s) => ['UpperArm', 'Forearm', 'Hand', 'Foot'].every((n) => has(s + '_' + n)));
+  const headHeight = has('Head') ? point('Head')[1] : 1.55;
+  const leftSign = limbs ? Math.sign(point('L_UpperArm')[0]) || 1 : 1;
+  const toeName = (s) => (has(s + '_Toe0') ? s + '_Toe0' : s + '_Foot');
+  const planted = new Map();
+  if (limbs) {
+    for (const side of sides) {
+      const toe = point(toeName(side)), shoulder = point(side + '_UpperArm'), elbow = point(side + '_Forearm');
+      const d = (a, b) => len3(sub3(a, b));
+      const arm = d(shoulder, elbow) + d(point(side + '_Hand'), elbow);
+      const length = Math.hypot(shoulder[1] - toe[1], shoulder[2] - toe[2]);
+      planted.set(side, { x: shoulder[0] + (Math.sign(shoulder[0]) || 1) * .042, z: toe[2] - Math.sqrt(Math.max(0, length * length - (arm * .51) ** 2)), arm });
+    }
+  }
+  return { bones, has, limbs, headHeight, leftSign, toeName, planted, hasMouth: has('MUpperLip') && has('MBottomLip'), torso: has('Spine1') ? bones.get('Spine1') : -1 };
+}
+
+/**
+ * A green visitor's activity laid over a near body's clips as green-poses.js update lays it (after
+ * the mixer, which nearPoser's plays are): `locals` the bones (10 numbers each; changed in place),
+ * `actor` greenActor's, `move` the core's GREEN_MOVE numbers (id, activity, phase, intensity, role,
+ * partnerHeightDelta). Everything is worked in the actor's own frame (the page's `point()`, a bone's
+ * place under its anchor), the body under the actor's pivot. Returns the pivot's matrix (16 numbers,
+ * column-major): the body rolled for a push-up, lowered for a dance or leant in for a hug, under
+ * which the skeleton's top bone hangs with the scene's own nodes.
+ */
+export function nearGreen(header, body, actor, locals, move) {
+  const [, kindIndex, phase, intensity, role, partnerHeightDelta] = move;
+  const activity = ['walk', 'idle', 'dance', 'pushup', 'laugh', 'hug', 'kiss'][kindIndex];
+  const count = body.skeleton.length, world = new Float64Array(count * 16), local = new Float64Array(16), top = new Float64Array(16), pivot = new Float64Array(16);
+  let pivotX = 0, pivotPosition = [0, 0, 0];
+  const update = () => {
+    compose(pivot, 0, pivotPosition, fromAxisAngle([1, 0, 0], pivotX), [1, 1, 1]);
+    multiply(top, 0, pivot, 0, body.chain, 0);
+    for (let j = 0; j < count; j++) {
+      const l = locals.subarray(j * 10, j * 10 + 10);
+      compose(local, 0, l.subarray(0, 3), l.subarray(3, 7), l.subarray(7, 10));
+      const parent = body.parents[j];
+      if (parent < 0) multiply(world, j * 16, top, 0, local, 0);
+      else multiply(world, j * 16, world, parent * 16, local, 0);
+    }
+  };
+  const { bones, has } = actor;
+  const parentWorld = (j) => (body.parents[j] < 0 ? top : world.subarray(body.parents[j] * 16, body.parents[j] * 16 + 16));
+  const point = (name) => { const j = bones.get(name); return [world[j * 16 + 12], world[j * 16 + 13], world[j * 16 + 14]]; };
+  /** green-poses.js turn(name, direction, radians). */
+  const turn = (name, direction, radians) => {
+    const j = bones.get(name);
+    if (j === undefined) return;
+    const axis = rotate(direction, conj(worldTurn(parentWorld(j))));
+    locals.set(qnorm(qmul(fromAxisAngle(axis, radians), locals.subarray(j * 10 + 3, j * 10 + 7))), j * 10 + 3);
+    update();
+  };
+  /** green-poses.js aim(name, child, goal). */
+  const aim = (name, child, goal) => {
+    const j = bones.get(name), from0 = point(name);
+    const to = unit3(sub3(point(child), from0)), from = unit3(sub3(goal, from0));
+    const parentQ = conj(worldTurn(parentWorld(j)));
+    locals.set(qnorm(qmul(fromUnitVectors(rotate(to, parentQ), rotate(from, parentQ)), locals.subarray(j * 10 + 3, j * 10 + 7))), j * 10 + 3);
+    update();
+  };
+  /** green-poses.js reach(side, x, y, z, poleX, poleY, poleZ): both arm segments solved to put the wrist there. */
+  const reach = (side, x, y, z, poleX, poleY, poleZ) => {
+    const a = side + '_UpperArm', f = side + '_Forearm', h = side + '_Hand';
+    const origin = point(a), upper = point(f), lower = point(h);
+    const l1 = len3(sub3(upper, origin)), l2 = len3(sub3(lower, upper));
+    let offset = sub3([x, y, z], origin);
+    const d = greenClamp(len3(offset), Math.abs(l1 - l2) + .001, l1 + l2 - .001);
+    offset = unit3(offset);
+    let bend = [poleX, poleY, poleZ];
+    const along0 = dot3(bend, offset);
+    bend = unit3([bend[0] - offset[0] * along0, bend[1] - offset[1] * along0, bend[2] - offset[2] * along0]);
+    const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d), up = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+    const elbow = [origin[0] + offset[0] * along + bend[0] * up, origin[1] + offset[1] * along + bend[1] * up, origin[2] + offset[2] * along + bend[2] * up];
+    const target = [origin[0] + offset[0] * d, origin[1] + offset[1] * d, origin[2] + offset[2] * d];
+    aim(a, f, elbow); aim(f, h, target);
+  };
+  update();
+  const custom = activity !== 'walk' && activity !== 'idle' && intensity > 0;
+  if (!custom) return pivot.slice();
+  const k = greenClamp(intensity, 0, 1), beat = Math.sin(Math.PI * 2 * phase), accent = Math.cos(Math.PI * 2 * phase);
+  const chuckle = activity === 'laugh' ? .5 + .32 * beat + .18 * Math.sin(2 * Math.PI * 2 * phase + .35) : 0;
+  if (activity === 'pushup') {
+    const toe = actor.toeName('L');
+    let p = point(toe);
+    const toeY = p[1], toeZ = p[2];
+    p = point('L_UpperArm');
+    const dy = p[1] - toeY, dz = p[2] - toeZ;
+    const extension = (.54 - .24 * beat) * actor.planted.get('L').arm;
+    const tilt = Math.atan2(dz, dy) + Math.acos(greenClamp(extension / Math.hypot(dy, dz), 0, 1));
+    pivotX = -tilt * k; update();
+    p = point(toe);
+    const newToeZ = p[2], lowToe = Math.min(p[1], point(actor.toeName('R'))[1]);
+    pivotPosition = [0, (.022 - lowToe) * k, toeZ - newToeZ]; update();
+    turn('Head', GREEN_SIDEWAYS, .25 * k);
+  } else if (activity === 'dance') {
+    turn('Spine1', GREEN_UP, .22 * beat * k); turn('Spine2', GREEN_FORWARD, .12 * accent * k);
+    pivotPosition = [pivotPosition[0], -.028 * (1 - accent * accent) * k, pivotPosition[2]]; update();
+  } else if (activity === 'laugh') {
+    turn('Spine1', GREEN_SIDEWAYS, -(.10 + .27 * chuckle) * k);
+    turn('Spine2', GREEN_FORWARD, (role ? 1 : -1) * (.025 + .075 * chuckle) * k);
+    turn('Head', GREEN_SIDEWAYS, (.04 + .15 * accent) * k);
+    turn('MJaw', GREEN_SIDEWAYS, -(.09 + .20 * chuckle) * k);
+  } else {
+    const isKiss = activity === 'kiss', delta = greenClamp(partnerHeightDelta, -.27, .27);
+    turn('Spine1', GREEN_SIDEWAYS, -(isKiss ? .16 : .19) * k);
+    turn('Head', GREEN_FORWARD, (isKiss ? .50 : .11) * k);
+    if (isKiss) turn('Head', GREEN_UP, -.10 * k);
+    turn('Head', GREEN_SIDEWAYS, (-delta * .7 + .05) * k);
+    if (isKiss && actor.hasMouth && actor.torso >= 0) {
+      // (both meet at the average head height: only the upper body moves, the torso's bone moved in its parent's frame)
+      const up = point('MUpperLip'), lo = point('MBottomLip');
+      const mouth = [up[0] + (lo[0] - up[0]) * .5, up[1] + (lo[1] - up[1]) * .5, up[2] + (lo[2] - up[2]) * .5];
+      const dx = (-.003 - mouth[0]) * k, dy = greenClamp(actor.headHeight + delta * .5 - .004 - mouth[1], -.085, .085) * k;
+      const inverse = invert4(parentWorld(actor.torso));
+      const origin = transform([0, 0, 0], inverse), moved = transform([dx, dy, 0], inverse);
+      const t = actor.torso * 10;
+      locals[t] += moved[0] - origin[0]; locals[t + 1] += moved[1] - origin[1]; locals[t + 2] += moved[2] - origin[2];
+      update();
+    } else {
+      pivotPosition = [.065 * k, (delta < 0 ? delta * .46 : Math.min(.035, delta * .3)) * k, pivotPosition[2]]; update();
+    }
+  }
+  for (const side of ['L', 'R']) {
+    const sign = side === 'L' ? actor.leftSign : -actor.leftSign;
+    const hand = side + '_Hand';
+    const [hx, hy, hz] = point(hand);
+    const sy = point(side + '_UpperArm')[1];
+    if (activity === 'pushup') {
+      const support = greenClamp((k - .42) / .58, 0, 1), palm = actor.planted.get(side);
+      reach(side, greenLerp(hx, palm.x, k), greenLerp(hy, .042, support), greenLerp(hz, palm.z, k), sign * .65, .1, 1);
+      const finger = side + '_Finger22';
+      if (has(finger)) {
+        const origin = point(hand), upper = point(finger), target = [origin[0] + (upper[0] - origin[0]) * (1 - k), origin[1] + (upper[1] - origin[1]) * (1 - k), origin[2] + (upper[2] - origin[2]) * (1 - k)];
+        target[1] -= .023 * k; target[2] -= .16 * k;
+        aim(hand, finger, target);
+      }
+    } else if (activity === 'hug' || activity === 'kiss') {
+      const hug = activity === 'hug';
+      const targetY = sy - (hug ? .085 : .16) + (role === 0 ? .035 : -.035) + greenClamp(partnerHeightDelta, -.24, .24) * .45;
+      reach(side, greenLerp(hx, sign * (hug ? .15 : .20), k), greenLerp(hy, targetY, k), greenLerp(hz, hug ? -.53 : -.33, k), sign, 0, -.12);
+    } else {
+      const wave = beat * sign;
+      if (activity === 'dance') {
+        turn(side + '_Thigh', GREEN_SIDEWAYS, -(.13 + .12 * wave) * k);
+        turn(side + '_Calf', GREEN_SIDEWAYS, (.24 + .22 * wave) * k);
+        reach(side, greenLerp(hx, sign * (.40 + .07 * accent), k), greenLerp(hy, sy - .16 + .25 * wave, k), greenLerp(hz, -.20 - .13 * accent * sign, k), sign, -.3, .2);
+      } else {
+        // (one stifles a laugh, the other laughs openly toward the first; the spare hand across the belly)
+        const gesturing = side === (role ? 'R' : 'L');
+        const mouth = gesturing && role === 0;
+        const landmark = mouth && has('MUpperLip') ? 'MUpperLip' : mouth ? 'Head' : 'Spine1';
+        const [lx, ly, lz] = point(landmark);
+        let x = lx + sign * .10, y = ly - .025, z = lz - .18;
+        if (mouth) { x = lx + sign * .095; y = ly - .10; z = lz - .065; }
+        else if (gesturing) { x = sign * (.28 + .09 * chuckle); y = sy - .27 + .17 * chuckle; z = -.28 - .09 * chuckle; }
+        reach(side, greenLerp(hx, x, k), greenLerp(hy, y, k), greenLerp(hz, z, k), sign, -.65, .20);
+        const finger = side + '_Finger22';
+        if (has(finger) && (!gesturing || mouth)) {
+          const target = point(finger), upper = [mouth ? lx + sign * .018 : lx - sign * .045, mouth ? ly + .005 : ly - .035, lz - (mouth ? .028 : .19)];
+          for (let i = 0; i < 3; i++) target[i] += (upper[i] - target[i]) * k;
+          aim(hand, finger, target);
+        }
+      }
+    }
+  }
+  return pivot.slice();
+}

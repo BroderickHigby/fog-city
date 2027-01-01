@@ -197,6 +197,12 @@ export function createBridge(sliceText, options = {}) {
      */
     nearGestures: () => core.nearGesturesPacked(),
     /**
+     * The green's visitors posed over their clips after the last tick (drive-core.mjs nearGreenPacked;
+     * core/green-visitors.mjs GREEN_MOVE): for each, the person's id, the activity, its phase and
+     * intensity, their role in the pair and how much higher the partner's head is.
+     */
+    nearGreen: () => core.nearGreenPacked(),
+    /**
      * The fare's rider getting into and out of the cab as the game draws it, from the record (the
      * text of scene.json boarding.file, tools/game-boarding.mjs; '' for none: the rider then shows
      * only seated): the game's own boarding (waterfront/boarding) poses the body the game seats

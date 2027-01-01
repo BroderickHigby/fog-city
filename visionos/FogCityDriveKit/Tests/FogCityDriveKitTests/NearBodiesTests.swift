@@ -70,13 +70,16 @@ final class NearBodiesTests: XCTestCase {
         XCTAssertEqual(scene.feet.clearance, 0.004)
         XCTAssertEqual(scene.feet.most, 0.25)
         XCTAssertEqual(scene.node, rider.node)
-        // (the riders' bodies first, then the view's ten runner bodies, each with its own node)
+        // (the riders' bodies first, then the view's ten runner bodies, each with its own node, then the crowd's body the
+        // riders leave out, which Marina Green's visitors wear, made as a runner's)
         let riders = rider.bodies.count
-        XCTAssertEqual(scene.bodies.count, riders + 10)
+        XCTAssertEqual(scene.bodies.count, riders + 10 + 1)
         XCTAssertEqual(scene.bodies.prefix(riders).map(\.file), rider.bodies.map(\.file))
         XCTAssertEqual(scene.bodies.prefix(riders).map(\.skin), rider.bodies.map(\.skin))
         XCTAssertTrue(scene.bodies.prefix(riders).allSatisfy { $0.node == nil })
-        XCTAssertTrue(scene.bodies.dropFirst(riders).allSatisfy { $0.node == "runner" && $0.file.hasPrefix("runner-") && $0.source.hasPrefix("waterfront/promenade/runners/models/") })
+        XCTAssertTrue(scene.bodies.dropFirst(riders).prefix(10).allSatisfy { $0.node == "runner" && $0.file.hasPrefix("runner-") && $0.source.hasPrefix("waterfront/promenade/runners/models/") })
+        XCTAssertEqual(scene.bodies.dropFirst(riders + 10).map(\.file), ["visitor-Male_Adult_10.fcm"])
+        XCTAssertTrue(scene.bodies.dropFirst(riders + 10).allSatisfy { $0.node == "runner" && $0.source == "public/models/crowd/Male_Adult_10.glb" })
         let file = try NearClipFile(contentsOf: Paths.scene.appendingPathComponent(scene.file))
         XCTAssertEqual(file.header.format, "fog-city-near-clips")
         XCTAssertEqual(file.tracks.count, scene.tracks)
@@ -90,16 +93,18 @@ final class NearBodiesTests: XCTestCase {
             var bodies: [Body]
             var activity: [[ClipField]]
             var runners: [Body]
+            var visitors: [Body]
         }
         let record = try JSONDecoder().decode(Record.self, from: Data(contentsOf: Paths.scene.appendingPathComponent(scene.core)))
         XCTAssertEqual(record.bodies.count, riders)
-        XCTAssertEqual(record.bodies.count + record.runners.count, file.header.bodies.count)
+        XCTAssertEqual(record.bodies.count + record.runners.count + record.visitors.count, file.header.bodies.count)
         for (b, body) in file.header.bodies.enumerated() {
-            let runner = b >= riders, own = runner ? record.runners[b - riders] : record.bodies[b]
+            let visitor = b >= riders + record.runners.count, runner = b >= riders && !visitor
+            let own = visitor ? record.visitors[b - riders - record.runners.count] : runner ? record.runners[b - riders] : record.bodies[b]
             XCTAssertEqual((runner ? "" : "public/") + body.file, scene.bodies[b].source)
             XCTAssertEqual(own.file, body.file)
             var names: [String] = own.clips.compactMap { $0.first?.name }
-            if !runner {
+            if !runner && !visitor {
                 for bank in record.activity {
                     if let name = bank.first?.name { names.append("activity:" + name) }
                 }

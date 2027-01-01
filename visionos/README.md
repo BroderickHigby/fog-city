@@ -1575,8 +1575,38 @@ Only rendering, head tracking, comfort and native input live in Swift.
   drive's knock events say where it lies (the kit's `RunClubThings`, the app's `RunClubView`), and
   the towel goes when the bench under it is knocked away, as the club hides it. A runner knocked
   over is drawn in the tumble as the club poses them (since Dec 31, "People knocked over near the
-  cab", below). Not carried yet: the green's visitors (`green-visitors.js`: a fresh random seed each
-  session, their push-ups and kisses posed by their own actors).
+  cab", below). The green's visitors beside the club come with it since Jan 1 (below).
+- **Marina Green's visitors** (Jan 1, CORE_VERSION 90). The run club makes and updates first of
+  all four groups on the open turf at the green's west end (`marina-trail/green-visitors.js`): two
+  couples in the crowd's bodies who walk in from their marks to laugh, hug or kiss, and two in the
+  runners' clothes who dance or do push-ups, each group on its own clock, walking back out and
+  turning before the next activity (`green-social.mjs`, pure, run as it is). A visit starts when
+  the camera comes within 118 m of the green and ends past 150 m; the next is another draw of the
+  seed (the page's `marinaSeed`; the drive's 1). The drive's itinerary passes 47 to 70 m from the
+  green along Marina Blvd, so the cab meets them. `core/green-visitors.mjs` keeps the module's lines
+  word for word under the drift guard and the drive core hands it to the club (its circles after the
+  club's, its people after the runners among those the crowd's tumble knocks over; a knocked visitor's
+  group waits, as the game's does). What the page's pose decides that the core needs comes from the
+  game's own posed bodies (`game-near-bodies.mjs greenOutfits`, the near record's `green`): each body's
+  head height as made, what it can do, how far its lips reach for a kiss at every millimetre of the
+  two heads' difference (`kissReach` measures the posed skin), and for a push-up the toes, shoulder,
+  head and foot through the idle clip, from which the push-up's roll lays its two extra circles along
+  the body. The visitors are near bodies (a row each, their idle, walk and kiss-rest clips at the
+  mixer's weights and times, no shoe lift), the one crowd body the riders leave out (Male_Adult_10)
+  exported for them as a runner's is (`visitor-Male_Adult_10.fcm`). The activity goes over the clips
+  as `green-poses.js` lays it (`nearGreen`: GREEN_MOVE; the kit's `GreenPose`, `tools/near-pose.mjs
+  nearGreen` in JavaScript): the body rolled about its toes with the palms planted for a push-up,
+  the spine swayed and knees bent for a dance, a chuckle through the ribcage with a hand to the mouth
+  or the belly, and for a hug or a kiss both leaning in with their arms round each other, a kiss
+  meeting at the two heads' middle; the skeleton hangs under the actor's pivot, carried in the top
+  joint. `green-visitors.spec` runs the game's own module in Node on its own models beside the core
+  tick for tick through two visits and a knocked visitor: the same groups, moments and clips (places
+  within 4e-8 m, the kiss distance within 6e-8 m), the same circles for a car (within 2e-7 m), and the
+  JavaScript pose's bones where the game's pose puts them (within 4e-7 m over 5,001 posed samples);
+  the kit's `GreenVisitorsTests` holds the Swift pose to the game's bones (`reference-green-visitors.json`).
+  Not as the page has them: they appear as if their bodies had loaded straight after the frame that
+  started the visit (the page's appear a few frames later), a knocked visitor's tumble starts from a
+  standing body, their contact shadows are the system's grounding shadow, and nobody is a robot.
 - **Jefferson Street's crab stands** (Dec 30, CORE_VERSION 65). Today's game furnishes
   Jefferson Street from Hyde to Powell (`wharf-west/jefferson.js`), the street the Fisherman's
   Wharf sprint runs: six crab stands at Taylor, which a car knocks loose (since Dec 30 the wharf,
@@ -5379,6 +5409,12 @@ The cloud cannot measure or judge these:
     to Mason St: the arrow should point with no words, no trip meter until the rider is in, and near
     Fort Point the card should say the gold circle. Say whether the card is easy to read in both eyes
     and whether it covers the road.
+111. **Marina Green's visitors** (Jan 1) have never been seen on the headset. Drive the itinerary to
+    Marina Blvd and stop on the Green's side near its west end: four groups should be on the turf,
+    couples walking in to laugh, hug or kiss and two runners dancing or doing push-ups. Say whether a
+    push-up's palms stay on the grass, whether a kissing couple's faces meet without passing through
+    each other, whether anyone floats above or sinks into the lawn, and whether the poses read as
+    friendly at that distance in both eyes.
 
 ## Street scenery from the running game
 
@@ -5716,8 +5752,7 @@ corrections in `city.js`, the cable car
 track's painted band at high quality (`track.mjs` `trackBand`: drawn as the game's plain strips of
 its low quality), the cable car's riders on the nearest car,
 West Bluff's shop door drawn swinging (the
-scenery shows it shut; the leaf's circles do swing, and its visitor walks), the Marina run club's
-green visitors, the playground's jumps from the ramp trucks (the Old Mason
+scenery shows it shut; the leaf's circles do swing, and its visitor walks), the playground's jumps from the ramp trucks (the Old Mason
 truck's deck is ridden and its chassis met since Dec 31; the East Beach truck stands past the slice), the relics' beams,
 the wild plane and whale, the robot uprising's effects, and the trainer's Strava clips (the page films its own canvas). The cab's own
 sound now plays the bank's loops and the NOS's bang, jet and purge as the game does, but not a gear

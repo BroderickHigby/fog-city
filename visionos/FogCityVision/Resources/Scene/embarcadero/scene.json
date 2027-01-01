@@ -5,7 +5,7 @@
   "id": "embarcadero",
   "version": "8120f32a50cde877"
  },
- "sceneVersion": "8cd00c5cf7df075f",
+ "sceneVersion": "8bb942b4e1333230",
  "exporter": "visionos/tools/export-scene.mjs",
  "city": {
   "file": "city.fcm",
@@ -49810,7 +49810,7 @@
   }
  },
  "nearBodies": {
-  "source": "waterfront/promenade/view.js, src/render/crowd-humans.ts, src/render/player-body.ts, src/render/human-feet.ts, waterfront/promenade/runners/index.js",
+  "source": "waterfront/promenade/view.js, src/render/crowd-humans.ts, src/render/player-body.ts, src/render/human-feet.ts, waterfront/promenade/runners/index.js, waterfront/marina-trail/green-visitors.js",
   "file": "near-clips.fcclip",
   "core": "near-bodies.json",
   "node": "rider",
@@ -49946,6 +49946,12 @@
     "skin": "runner-tank-shorts.skin",
     "source": "waterfront/promenade/runners/models/tank-shorts.glb",
     "node": "runner"
+   },
+   {
+    "file": "visitor-Male_Adult_10.fcm",
+    "skin": "visitor-Male_Adult_10.skin",
+    "source": "public/models/crowd/Male_Adult_10.glb",
+    "node": "runner"
    }
   ],
   "runners": {
@@ -49975,8 +49981,17 @@
     8480
    ]
   },
-  "tracks": 22646,
-  "keys": 1611006,
+  "visitors": {
+   "from": 23,
+   "ids": [
+    "Male_Adult_10"
+   ],
+   "triangles": [
+    6732
+   ]
+  },
+  "tracks": 23347,
+  "keys": 1670585,
   "totes": {
    "file": "totes.fcm",
    "source": "waterfront/promenade/market-bags.js (createMarketBags)",
@@ -50004,7 +50019,7 @@
    "cant": 0.14,
    "parts": 5,
    "triangles": 352,
-   "gripped": 23,
+   "gripped": 24,
    "castsShadow": true
   },
   "phone": {
@@ -50022,7 +50037,7 @@
     1
    ],
    "triangles": 12,
-   "armed": 23,
+   "armed": 24,
    "castsShadow": false
   }
  },
@@ -52648,7 +52663,7 @@
   "rider-Female_Adult_02.skin": "9257d11a586d243547a8d001a75ba27ce5fec177f97484986b526d12dab9f475",
   "rider-Male_Adult_03.fcm": "96e59cd7f0bfd837785e96b41e15e8f61e1bb90a06dc6be86ba86a43bec2c8fa",
   "rider-Male_Adult_03.skin": "254df830ad11c2c5f136c15317d521c30f451040d6c5baaa5c3a7050cfa963c1",
-  "near-clips.fcclip": "38db7e77ca85f6833b95bddb44c781fa65bbef7b8f4816fdd68939add7ea96f8",
+  "near-clips.fcclip": "01fd2efc60a6b8968e7f5af9d99b6af80d709ff8af24d5e4fcfc624d008e82b6",
   "runner-singlet-blue.fcm": "cb86017a7637488ab2ef0ac2f6c889880d83f92941f24d05a4d6bf58d12026a3",
   "runner-singlet-blue.skin": "7e6edc78e345a9f5bc2540fe154c7b52c0e2c3df526359d6b9381abe40c4254b",
   "runner-tee-orange.fcm": "f11dbb8e413a4f34f1029da7e6b6e53773b570f5b21193f0eeb0ab1793182586",
@@ -52669,7 +52684,9 @@
   "runner-shirtless-shorts.skin": "b8d0dc4fb6a20341784e647909ae8c4e035e0686a8bc3367dcd513793862df4e",
   "runner-tank-shorts.fcm": "73b54a1d0851418622ddd5c49f91bff026640b0fe13c8e7a4c103f8ed978b110",
   "runner-tank-shorts.skin": "379f998f66ce0161ca28532f6ea221962feb0eb9a7f4ea6d3e727eadfda188b7",
-  "near-bodies.json": "d21e31df1cbae6a769cc921dad19d8d9ea07747fc8c58c585e07292b8a2911bc",
+  "visitor-Male_Adult_10.fcm": "095628965d4ca6a85eeb4c346b83002f2858df8942b51ef1c5d53a6eb5b2ae6c",
+  "visitor-Male_Adult_10.skin": "7b88ee64d93ece50e1fc121abd64d15ba9a123f8b381796ac44c60159263b7c7",
+  "near-bodies.json": "65bdc03012c34e2a2f2920baf45c07c3269096645892245e4bf9506fab6b6468",
   "totes.fcm": "992391a2996031cec50721fe0673012e0a6eb71fdc3bf0c696537ab1928dca39",
   "phone.fcm": "d3a55ca30f899e289550abf928bf3c2feef738009dacd5b20f0dcb7cfe55b3fb",
   "boarding.json": "9af6983201299abeb04d7ea9bac6754f2bcc466761322b9d9d1cab5a9ddd2611",

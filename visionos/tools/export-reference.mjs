@@ -937,10 +937,10 @@ export async function exportNearBodiesReference() {
   bridge.populate(people); real.populate(people);
   const bodies = bridge.nearPeople(JSON.stringify(record));
   const T = REFERENCE_NEAR, call = [MODES.assist, REFERENCE_PEOPLE.cruise, 0, 0, 0, 0];
-  // (the scene's skins, the riders' then the runners', in the near clips' order)
+  // (the scene's skins, the riders' then the runners', then the green's visitors', in the near clips' order)
   const sceneDir = new URL('../FogCityVision/Resources/Scene/embarcadero/', import.meta.url);
   const listed = JSON.parse(readFileSync(new URL('scene.json', sceneDir), 'utf8')).nearBodies.bodies;
-  const files = [...record.bodies, ...record.runners].map((b) => b.file);
+  const files = [...record.bodies, ...record.runners, ...(record.visitors ?? [])].map((b) => b.file);
   if (listed.length !== files.length || listed.some((b, i) => !b.source.endsWith(files[i]))) throw new Error('the scene\'s near bodies are not the record\'s: run node visionos/tools/export-scene.mjs');
   const skins = listed.map((b) => readSkin(readFileSync(new URL(b.skin, sceneDir))));
   const weight = (part, v, j) => [0, 1, 2, 3].reduce((w, k) => w + (part.joints[v * 4 + k] === j ? part.weights[v * 4 + k] : 0), 0);
@@ -2404,10 +2404,77 @@ export async function exportCableSoundsReference() {
   };
 }
 
+export const GREEN_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-green-visitors.json', import.meta.url);
+/** The green's reference: its visits' seed, how long the camera stays and every how many ticks a visitor is sampled. */
+export const REFERENCE_GREEN = Object.freeze({ seed: 1, ticks: 60 * 100, every: 41 });
+/**
+ * Marina Green's visitors (core/green-visitors.mjs) beside the game's own module
+ * (waterfront/marina-trail/green-visitors.js run in Node, tools/game-green.mjs) through one visit on
+ * the same lawn (GREEN_LAWN): every `every`-th tick one visitor with an activity laid over their
+ * clips (taking each in turn), their near row (NEAR_ROW then NEAR_PLAY each), their move (GREEN_MOVE)
+ * and where the game's own pose put their bones in the world (GREEN_JOINTS; null for a bone the body
+ * has not). The JavaScript pose (tools/near-pose.mjs nearGreen) is held to the game's here too, for
+ * the app's GreenPose follows it line for line.
+ */
+export async function exportGreenReference() {
+  const { gameNearBodies, nearCore, writeNearClips, readNearClips } = await import('./game-near-bodies.mjs');
+  const { createGreenVisitors, GREEN, GREEN_MOVE } = await import('../core/green-visitors.mjs');
+  const { NEAR_ROW, NEAR_PLAY } = await import('../core/near-bodies.mjs');
+  const { withGameGreen, GREEN_LAWN, GREEN_JOINTS } = await import('./game-green.mjs');
+  const { nearPoser, greenActor, nearGreen, bonePlaces, multiply } = await import('./near-pose.mjs');
+  const near = await gameNearBodies();
+  const record = nearCore(near), poser = nearPoser(readNearClips(writeNearClips(near)));
+  const R = REFERENCE_GREEN, DT = 1 / 60, [cx, cz] = GREEN.centre, view = { x: cx + 40, z: cz + 20 };
+  const round = (v) => Math.round(v * 1e9) / 1e9;
+  return withGameGreen(async ({ make, settle }) => {
+    const game = make(GREEN_LAWN, R.seed), core = createGreenVisitors(GREEN_LAWN, { seed: R.seed, outfits: () => record.green });
+    const samples = [], kinds = new Set();
+    let worst = 0;
+    for (let tick = 0; tick < R.ticks; tick++) {
+      game.update(DT, view);
+      core.step(view, DT);
+      await settle(game);
+      if (tick % R.every) continue;
+      const moves = core.greenPacked();
+      if (!moves.length) continue;
+      const count = moves.length / GREEN_MOVE.length, at = (samples.length % count) * GREEN_MOVE.length;
+      const move = moves.slice(at, at + GREEN_MOVE.length), id = move[0];
+      const packed = core.packed(), rows = [];
+      for (let i = 0; i < packed.length;) { const n = packed[i + NEAR_ROW.length - 1]; rows.push(packed.slice(i, i + NEAR_ROW.length + n * NEAR_PLAY.length)); i += NEAR_ROW.length + n * NEAR_PLAY.length; }
+      const row = rows.find((r) => r[0] === id);
+      // (the game's member: the same group and role as the core's)
+      const group = core.info().groups.find((g) => g.members.some((m) => m.id === id)), role = group.members.find((m) => m.id === id).role;
+      const theirs = game.info().groups.find((g) => g.id === group.id).members.find((m) => m.role === role);
+      if (theirs.activity !== GREEN.activities[move[1]]) throw new Error(`tick ${tick}: ${id} does ${theirs.activity} in the game, ${GREEN.activities[move[1]]} here`);
+      // (the JavaScript pose: the game's bones within a hundredth of a millimetre)
+      const [, b, x, y, z, yaw, , , n] = row, body = poser.header.bodies[b], plays = [];
+      for (let k = 0; k < n; k++) plays.push(row.slice(9 + 3 * k, 12 + 3 * k));
+      const outfit = [...record.green.social, ...record.green.sport].find((o) => o.body === b);
+      const locals = poser.pose(b, plays), actor = greenActor(poser.header, body, poser.pose(b, [[outfit.clips.idle[0], 0, 1]]));
+      const pivot = nearGreen(poser.header, body, actor, locals, move), places = bonePlaces(body, locals);
+      const c = Math.cos(-yaw), s = Math.sin(-yaw), top = new Float64Array(16), m = new Float64Array(16);
+      multiply(top, 0, Float64Array.of(c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, x, y, z, 1), 0, pivot, 0);
+      const named = new Map(body.skeleton.map((g, j) => [poser.header.bones[g], j]));
+      const joints = GREEN_JOINTS.map((name) => {
+        const there = theirs.joints[name];
+        if (!there) return null;
+        multiply(m, 0, top, 0, places, named.get('Bip01_' + name) * 16);
+        for (let k = 0; k < 3; k++) worst = Math.max(worst, Math.abs(m[12 + k] - there[k]));
+        return there.map(round);
+      });
+      kinds.add(theirs.activity);
+      samples.push({ tick, row: Array.from(row), move: Array.from(move), joints });
+    }
+    if (worst > 1e-5) throw new Error(`the JavaScript green pose is ${worst} m off the game's`);
+    for (const kind of ['dance', 'pushup', 'laugh', 'hug', 'kiss']) if (!kinds.has(kind)) throw new Error(`the green's reference visit has no ${kind}`);
+    return { source: 'waterfront/marina-trail/green-visitors.js, green-poses.js, green-social.mjs', seed: R.seed, every: R.every, activities: GREEN.activities, move: GREEN_MOVE, joints: GREEN_JOINTS, samples };
+  });
+}
+
 const text = (ref) => JSON.stringify(ref) + '\n';
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let stale = false;
-  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [COURSE_REFERENCE_FILE, text(exportCourseReference()), 'reference course'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [TYRE_SOIL_REFERENCE_FILE, text(exportTyreSoilReference()), 'reference tyre soil'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [GARAGE_REFERENCE_FILE, text(await exportGarageReference()), 'reference garage'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [GROVES_REFERENCE_FILE, text(await exportGrovesReference()), 'reference groves'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch'], [TRAIL_REFERENCE_FILE, text(await exportTrailLifeReference()), 'reference trail life'], [CABLE_CARS_REFERENCE_FILE, text(await exportCableCarsReference()), 'reference cable cars'], [CABLE_SOUNDS_REFERENCE_FILE, text(await exportCableSoundsReference()), 'reference cable sounds'], [NOS_REFERENCE_FILE, text(exportNosReference()), 'reference NOS']]) {
+  for (const [file, fresh, name] of [[REFERENCE_FILE, text(exportReference()), 'reference drive'], [RACE_REFERENCE_FILE, text(exportRaceReference()), 'reference race'], [COURSE_REFERENCE_FILE, text(exportCourseReference()), 'reference course'], [GHOST_REFERENCE_FILE, text(exportGhostReference()), 'reference ghost'], [TRAFFIC_REFERENCE_FILE, text(exportTrafficReference()), 'reference traffic'], [PEOPLE_REFERENCE_FILE, text(exportPeopleReference()), 'reference people'], [FIGURES_REFERENCE_FILE, text(await exportFiguresReference()), 'reference figures'], [BAY_FM_REFERENCE_FILE, text(await exportBayFmReference()), 'reference Bay FM'], [RACE_CELLS_REFERENCE_FILE, text(exportRaceCellsReference()), 'reference race cells'], [FARES_REFERENCE_FILE, text(exportFaresReference()), 'reference fares'], [SPLASH_REFERENCE_FILE, text(splashReference()), 'reference splash'], [FANS_REFERENCE_FILE, text(exportFansReference()), 'reference fans'], [ANIMALS_REFERENCE_FILE, text(await exportAnimalsReference()), 'reference animals'], [BOATS_REFERENCE_FILE, text(await exportBoatsReference()), 'reference boats'], [AIR_TAXIS_REFERENCE_FILE, text(await exportAirTaxisReference()), 'reference air taxis'], [PUBLIC_ART_REFERENCE_FILE, text(await exportPublicArtReference()), 'reference public art'], [RIDER_LOOK_REFERENCE_FILE, text(await exportRiderLookReference()), 'reference rider look'], [NEAR_REFERENCE_FILE, text(await exportNearBodiesReference()), 'reference near bodies'], [BOARDING_REFERENCE_FILE, text(await exportBoardingReference()), 'reference boarding'], [TYRE_MARKS_REFERENCE_FILE, text(exportTyreMarksReference()), 'reference tyre marks'], [TYRE_SOIL_REFERENCE_FILE, text(exportTyreSoilReference()), 'reference tyre soil'], [RACE_FX_REFERENCE_FILE, text(await exportRaceFxReference()), 'reference race effects'], [PLAYGROUND_REFERENCE_FILE, text(exportPlaygroundReference()), 'reference playground'], [GARAGE_REFERENCE_FILE, text(await exportGarageReference()), 'reference garage'], [NEAR_TREES_REFERENCE_FILE, text(await exportNearTreesReference()), 'reference near trees'], [GROVES_REFERENCE_FILE, text(await exportGrovesReference()), 'reference groves'], [PARK_LIFE_REFERENCE_FILE, text(await exportParkLifeReference()), 'reference park life'], [KITES_REFERENCE_FILE, text(await exportKitesReference()), 'reference kites'], [TURF_REFERENCE_FILE, text(await exportTurfReference()), 'reference turf'], [THATCH_REFERENCE_FILE, text(await exportThatchReference()), 'reference thatch'], [TRAIL_REFERENCE_FILE, text(await exportTrailLifeReference()), 'reference trail life'], [CABLE_CARS_REFERENCE_FILE, text(await exportCableCarsReference()), 'reference cable cars'], [CABLE_SOUNDS_REFERENCE_FILE, text(await exportCableSoundsReference()), 'reference cable sounds'], [NOS_REFERENCE_FILE, text(exportNosReference()), 'reference NOS'], [GREEN_REFERENCE_FILE, text(await exportGreenReference()), 'reference green visitors']]) {
     if (process.argv.includes('--check')) {
       if (!existsSync(file) || readFileSync(file, 'utf8') !== fresh) { console.error(`${name} is stale: run node visionos/tools/export-reference.mjs`); stale = true; } else console.log(`${name} up to date`);
     } else { writeFileSync(file, fresh); console.log(`wrote ${fileURLToPath(file)} (${(fresh.length / 1e6).toFixed(2)} MB)`); }

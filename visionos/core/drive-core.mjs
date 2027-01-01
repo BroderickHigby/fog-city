@@ -109,6 +109,7 @@ import { createPlaceContacts } from './place-contacts.mjs';
 import { createPresidioSite, curbRoads } from '../../waterfront/presidio-frontages/site.mjs';
 import { createStuntCourse, rampContact } from '../../waterfront/stunts/course.mjs';
 import { createRunClub } from './run-club.mjs';
+import { createGreenVisitors } from './green-visitors.mjs';
 import { createJefferson } from './jefferson.mjs';
 import { createJeffersonCrowd } from './jefferson-crowd.mjs';
 import { createAquaticLife, AQUATIC_LIFE } from './aquatic-life.mjs';
@@ -162,7 +163,7 @@ import { createCoreStreetMap } from './street-map.mjs';
 import { createWharfStreetcars, WHARF_CARS } from './wharf-streetcars.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 89;
+export const CORE_VERSION = 90;
 
 /** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
 export const GUIDE_TOP = 26.8;
@@ -993,7 +994,12 @@ export function createDriveCore(source, options = {}) {
   // The Marina run club by its bench beside the trail (core/run-club.mjs, marina-trail/run-club.js): its
   // runners, and its truck and boards, the second source of the knockables as main.js creates the club
   // (after the furniture layer, before the kit); a test's whole city may bring its own (context.runClub).
-  const runClub = harness ? null : context?.runClub !== undefined ? context.runClub : context?.roads ? null : createRunClub(ground, { knocks });
+  // The visitors on Marina Green beside it (core/green-visitors.mjs, marina-trail/green-visitors.js), whom the club makes and
+  // updates first of all: their visits are drawn from `options.marinaSeed` (main.js's `marinaSeed`, else a new one each session
+  // in the page), their bodies are the near bodies' record's (its `green`), and there are none without the record.
+  const greenVisitors = harness || context?.runClub !== undefined || context?.roads ? null
+    : createGreenVisitors(ground, { seed: options.marinaSeed ?? 1, outfits: () => nearRecord?.green ?? null });
+  const runClub = harness ? null : context?.runClub !== undefined ? context.runClub : context?.roads ? null : createRunClub(ground, { knocks, social: greenVisitors });
   const kit = harness ? null : context?.kit !== undefined ? (context.kit ? createStreetKit(kitItems(context.kit), { knocks }) : null) : context?.roads ? null : slice.kit ? createStreetKit(kitItems(slice.kit), { knocks }) : null;
   // The café patios' sets (patio-layer.js, a source of the knockables since Dec 24), the next source as main.js creates the layer
   // (after the kit, before the roadside's cones): each set the layer has placed on its stone (core/walkers.mjs createPatios, the
@@ -1723,19 +1729,28 @@ export function createDriveCore(source, options = {}) {
    * its NEAR_PLAY clips; none without the record or on empty pavements.
    */
   function nearPacked() {
-    // (and the run club's runners, in their runner bodies jumping, while the club is drawn: run-club.js draws its own)
-    const club = runClub && nearRecord ? runClub.packed(nearRecord) : NO_ONE;
-    if (!club.length) return nearBodies ? Float64Array.from(nearBodies.packed(), (n) => finite(n)) : new Float64Array(0);
-    return Float64Array.from([...(nearBodies ? nearBodies.packed() : NO_ONE), ...club], (n) => finite(n));
+    // (and the run club's runners, in their runner bodies jumping, while the club is drawn: run-club.js draws its own;
+    // and the green's visitors, in their bodies, during a visit: green-visitors.js draws its own)
+    const club = runClub && nearRecord ? runClub.packed(nearRecord) : NO_ONE, green = greenVisitors && nearRecord ? greenVisitors.packed() : NO_ONE;
+    if (!club.length && !green.length) return nearBodies ? Float64Array.from(nearBodies.packed(), (n) => finite(n)) : new Float64Array(0);
+    return Float64Array.from([...(nearBodies ? nearBodies.packed() : NO_ONE), ...club, ...green], (n) => finite(n));
   }
   /**
    * The falls among the near bodies after the last tick (core/near-bodies.mjs NEAR_FALL each): the
    * people knocked over, leaping or getting up whose skeleton follows the tumble's joints after the
-   * clips (view.js's fallers), then the run club's runners who are down (run-club.js `if(down)`).
+   * clips (view.js's fallers), then the run club's runners who are down (run-club.js `if(down)`), then the green's visitors
+   * (green-visitors.js `member.body.pose(member.actor.root,member.person)`).
    */
   function nearFallsPacked() {
-    const club = runClub && nearRecord ? runClub.fallsPacked(nearRecord) : NO_ONE;
-    return Float64Array.from([...(nearBodies ? nearBodies.fallsPacked() : NO_ONE), ...club], (n) => finite(n));
+    const club = runClub && nearRecord ? runClub.fallsPacked(nearRecord) : NO_ONE, green = greenVisitors && nearRecord ? greenVisitors.fallsPacked() : NO_ONE;
+    return Float64Array.from([...(nearBodies ? nearBodies.fallsPacked() : NO_ONE), ...club, ...green], (n) => finite(n));
+  }
+  /**
+   * The green's visitors who dance, do push-ups, laugh, hug or kiss after the last tick (core/green-visitors.mjs
+   * greenPacked, GREEN_MOVE each: green-poses.js laid over their clips), which the app lays over their bones.
+   */
+  function nearGreenPacked() {
+    return Float64Array.from(greenVisitors && nearRecord ? greenVisitors.greenPacked() : NO_ONE, (n) => finite(n));
   }
   /**
    * Who carries a canvas tote among the near bodies after the last tick (core/near-bodies.mjs
@@ -4347,11 +4362,13 @@ export function createDriveCore(source, options = {}) {
     streetKit: kit,
     /** The Marina run club (core/run-club.mjs createRunClub: step, nearby, people, items, visible, packed), or null. */
     runClub,
+    /** The visitors on Marina Green (core/green-visitors.mjs createGreenVisitors), or null. */
+    greenVisitors,
     /** Jefferson Street's props (core/jefferson.mjs createJefferson: stands, obstacles, nearby, loosen), or null. */
     jefferson,
     /** The Marina harbour's grade (core/harbor.mjs createHarbor: model, contact, nearby), or null. */
     harbor,
-    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, nearFallsPacked, nearTotesPacked, nearGesturesPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, trailRiders, trailPacked, trailFallsPacked, trailInfo, trailKitesPacked, useStreetMap, mapView, mapSheet, mapSheetOps, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
+    reset: () => reset(), furnish, populate, cheer, fansInfo, fansPacked, peopleInfo, peoplePacked, nearPeople, nearPacked, nearFallsPacked, nearTotesPacked, nearGesturesPacked, nearGreenPacked, boardingRecord, boardingPacked, boardingWalker, boardingWalkerPose, boardingHanded, animalsPacked, boatsPacked, airTaxisPacked, publicArtPacked, parkLifeInfo, parkLifePacked, parkPropsPacked, kitesInfo, kitesPacked, trailRiders, trailPacked, trailFallsPacked, trailInfo, trailKitesPacked, useStreetMap, mapView, mapSheet, mapSheetOps, parkedInfo, kerbInfo, startRace, startShift, recover, step, stepDigital, stepPad, stepAssist, stepRaceDriver, assistInput, renderPose, renderPacked, rivalsPacked, rivalLampsPacked, frame, packed, takeEvents,
     /**
      * The tyres' marks (core/tyre-marks.mjs): the ring's size, the packed layout and the stripe's
      * edge as the game paints it (segments 0 with no marks: the headless harness, or `tyreMarks: false`).

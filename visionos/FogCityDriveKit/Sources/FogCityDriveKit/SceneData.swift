@@ -1180,7 +1180,9 @@ public struct SceneManifest: Decodable {
     /// The people nearest the cab as the game's skinned crowd bodies (export-scene.mjs
     /// exportNearBodies: waterfront/promenade/view.js's near tier). The bodies are the riders'
     /// (`node` of each `file`, skinned by `skin`), then the joggers' runner bodies (the view's
-    /// runners: promenade/runners, each `runner-<id>.fcm` with its own node), the clips' keyframes
+    /// runners: promenade/runners, each `runner-<id>.fcm` with its own node), then the crowd's
+    /// bodies the riders leave out, which Marina Green's visitors wear (`visitor-<id>.fcm`, made as
+    /// a runner's), the clips' keyframes
     /// are `file` (NearClipFile, its bodies in the same order) and `core` is the record the drive
     /// core takes (DriveCore.nearPeople). Nil in a scene exported before them, or without people.
     public struct NearBodies: Decodable {

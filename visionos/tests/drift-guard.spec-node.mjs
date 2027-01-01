@@ -7646,7 +7646,7 @@ test('the Marina run club on the drive is run-club.js\'s: its people, circles, l
   inOrder(game, SAME, 'run-club.js');
   inOrder(mine, SAME, 'core/run-club.mjs');
   // (the actors the core steps: each one's jumping jack baked once per outfit, the leader's standing, its mixer started and paced
-  // as here; a run once on their way; drawn while the club is; listed only then; the green's visitors not carried)
+  // as here; a run once on their way; drawn while the club is; listed only then, the green's visitors after them)
   inOrder(game, ['return {body, clip:bakeJack(body,gltf.animations,{standing:leader})};', "export const runClip=clips=>clips.find(c=>c.name==='run')??clips[0];",
     'const social=createGreenVisitors(scene,ground,socialSeed);', 'group.visible=Math.hypot(camera.x-bench[0],camera.z-bench[1])<265;', 'if(!group.visible)return;', 'const k=p.outfit+(p.leading?\' leader\':\'\');',
     'anchor.position.set(p.x,ground(p.x,p.z)+.05+(p.leading?.461:0),p.z);', 'const jack=mixer.clipAction(clip).play();mixer.setTime(i*.137);mixer.timeScale=.87+(i%5)*.029;',
@@ -7665,7 +7665,7 @@ test('the Marina run club on the drive is run-club.js\'s: its people, circles, l
     'const things = [...runClub.nearby(point), ...streetFurniture.nearby(point),',
     'promenade.state.others = runClub.people().concat(trailLife.cyclists(), parkLifeCode?.parkFolks() ?? [], crowdFolks(), race?.fans?.() ?? []);',
     'runClub.update(dt,camera.position,gunplay?.active?gunplay.taken:undefined);'], 'main.js (the run club)');
-  inOrder(core, ["import { createRunClub } from './run-club.mjs';", 'const runClub = harness ? null : context?.runClub !== undefined ? context.runClub : context?.roads ? null : createRunClub(ground, { knocks });',
+  inOrder(core, ["import { createRunClub } from './run-club.mjs';", 'const runClub = harness ? null : context?.runClub !== undefined ? context.runClub : context?.roads ? null : createRunClub(ground, { knocks, social: greenVisitors });',
     'const kit = ', 'const around = (point) => [...(runClub ? runClub.nearby(point) : []), ...(kit ? kit.nearby(point) : []),',
     'for (const item of [...light, ...docked, ...(runClub ? runClub.items : []), ...(kit ? kit.items : []), ...sets, ...stallItems, ...(jefferson ? jefferson.stands : [])]) {',
     'let obstacles = harness ? [] : [...(runClub ? runClub.nearby(car).filter((o) => !o.person) : []), ...(kit ? kit.nearby(car) : []),',
@@ -7684,6 +7684,84 @@ test('the Marina run club on the drive is run-club.js\'s: its people, circles, l
   const near = read('visionos/tools/game-near-bodies.mjs');
   assert.ok(near.includes("import { bakeJack } from '../../waterfront/marina-trail/jumping-jack.mjs';"));
   assert.ok(near.includes("const baked = bakeJack(body, kind.gltf.animations, { standing: which === 'standing' });"));
+});
+
+test('Marina Green\'s visitors on the drive are green-visitors.js\'s: their visits, moments, circles and clips, and green-poses.js\'s pose laid over the headset\'s bodies', () => {
+  const inOrder = (text, lines, what) => {
+    let from = 0;
+    for (const line of lines) { const at = text.indexOf(line, from); assert.ok(at >= 0, `${what}: ${line}`); from = at + 1; }
+  };
+  const game = read('waterfront/marina-trail/green-visitors.js'), poses = read('waterfront/marina-trail/green-poses.js'), club = read('waterfront/marina-trail/run-club.js');
+  const mine = read('visionos/core/green-visitors.mjs'), mineClub = read('visionos/core/run-club.mjs'), core = read('visionos/core/drive-core.mjs');
+  const js = read('visionos/tools/near-pose.mjs'), swift = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/GreenPose.swift');
+  const poser = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/NearBodies.swift'), driveCore = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveCore.swift');
+  // (the module's own lines, word for word: where the green is, who comes, the visit's clock, a knocked visitor's wait, the
+  // moment, the ground, the partner's head, the circles; the kiss's distance from the two heads and their reaches)
+  const SAME = [
+    'const CENTRE=[-4230,-1197], ENTER=118, LEAVE=150;', 'const PERSON_ID=761200;',
+    "const social=CROWD_FILES.map(file=>({id:file.split('/').at(-1).replace('.glb','')", 'sites=greenVisit(session,visit,social.map(m=>m.id),sport.map(m=>m.id));',
+    "// What the player's car does to them is promenade/tumble.mjs: a fall, or a step aside.",
+    "const person={id:PERSON_ID+site.actors[role].id,x:0,z:0,heading:0,v:0,type:'walker',knockable:true};",
+    'const offset=(role===0?-1:1)*.17;', 'return headHeight+ground(site.x+site.ax*offset,site.z+site.az*offset);',
+    'if(reaches.every(reach=>Number.isFinite(reach)&&reach>0))site.kissDistance=reaches[0]+reaches[1];',
+    '(activity!==\'kiss\'||site.kissDistance!=null)&&pair.every(m=>',
+  ];
+  assert.ok(game.includes("import {greenVisit,greenMoment} from './green-social.mjs';") && mine.includes("import { greenVisit, greenMoment } from '../../waterfront/marina-trail/green-social.mjs';"));
+  inOrder(game, [...SAME, 'const distance=Math.hypot(camera.x-CENTRE[0],camera.z-CENTRE[1]);'], 'green-visitors.js');
+  inOrder(mine, [...SAME, 'const distance=Math.hypot(view.x-CENTRE[0],view.z-CENTRE[1]);'], 'core/green-visitors.mjs');
+  const STEP = [
+    'if(started&&distance>LEAVE)end();', 'if(!started&&distance<ENTER)start();', 'time+=Math.max(0,dt);', 'const {site,pair,supports}=group;',
+    'if(pair.some(m=>m.person.fall))group.lost+=Math.max(0,dt);', 'const state=greenMoment(site,time-group.lost,member.role,supports),p=member.person;',
+    "if(p.fall){state.x=p.x;state.z=p.z;state.heading=p.heading;state.speed=p.v;state.activity=p.v>.1?'walk':'idle';state.intensity=0;member.stride+=p.v*dt/.83;state.phase=member.stride%1;}",
+    'else{p.x=state.x;p.z=state.z;p.heading=state.heading;p.v=0;}', 'const y=ground(state.x,state.z)+.045;',
+    'if(!started||Math.hypot(p.x-CENTRE[0],p.z-CENTRE[1])>64)return [];', 'hit.push({x:m.state.x,z:m.state.z,r:.29,person:true});',
+    'for(const f of [.25,.75])hit.push({x:feet.x+(hx-feet.x)*f,z:feet.z+(hz-feet.z)*f,r:.28,person:true});',
+  ];
+  inOrder(game, STEP, 'green-visitors.js (update, nearby)');
+  inOrder(mine, STEP, 'core/green-visitors.mjs (step, nearby)');
+  assert.ok(game.includes('const partnerHeightDelta=other?other.anchor.position.y+other.headHeight-anchor.position.y-member.headHeight:0;'));
+  assert.ok(mine.includes('const partnerHeightDelta=other?other.y+other.headHeight-member.y-member.headHeight:0;'));
+  assert.ok(game.includes('if(m.performed===\'pushup\'&&m.bones.Head&&m.bones.L_Foot){') && mine.includes("if(m.performed==='pushup'&&m.outfit.idle){"));
+  // (the mixer the core stands in for: the gait, the contact's rest pose and the weights and pace, as green-poses.js sets them)
+  const MIXER = ["const gait=activity==='walk'?clamp(speed/1.05,0,1):0;", "const contact=activity==='kiss'&&hasMouth?clamp(intensity,0,1):0;"];
+  inOrder(poses, [...MIXER, 'idle?.setEffectiveWeight(1-gait-contact);walk?.setEffectiveWeight(gait);', 'if(walk)walk.timeScale=clamp(speed/1.2,.45,1.5);', 'mixer.update(Math.max(0,dt));',
+    "previousCustom=activity!=='walk'&&activity!=='idle'&&intensity>0;"], 'green-poses.js (the mixer)');
+  inOrder(mine, ["const gait=activity==='walk'?clamp(speed/1.05,0,1):0;", "const contact=activity==='kiss'&&outfit.mouth?clamp(intensity,0,1):0;", 'const walkScale = clamp(speed/1.2,.45,1.5), step = Math.max(0, dt);',
+    'if (1 - gait - contact > 0) member.plays.push(outfit.clips.idle[0], member.idle, 1 - gait - contact);', 'if (gait > 0) member.plays.push(outfit.clips.walk[0], member.walk, gait);',
+    'if (contact > 0) member.plays.push(outfit.clips.idle[0], 0, contact);'], 'core/green-visitors.mjs (perform)');
+  assert.ok(poses.includes("contactIdle=mixer.clipAction(new T.AnimationClip('kiss-rest',clip.duration,clip.tracks)).play();") && poses.includes('contactIdle.paused=true;'));
+  assert.ok(poses.includes('const headHeight=bones.has(\'Head\')?point(\'Head\',scratch).y:1.55;') && poses.includes('if(weight<.29)continue;'));
+  // (run-club.js makes the visitors and updates them first; the drive core hands its own to the club, with the near bodies' record)
+  inOrder(club, ['const social=createGreenVisitors(scene,ground,socialSeed);', 'social.update(dt,camera,taken);'], 'run-club.js');
+  inOrder(mineClub, ['const social = visitors ?? { step() {}, nearby: () => [], people: () => [] };', 'social.step(view, dt);'], 'core/run-club.mjs');
+  inOrder(core, ["import { createGreenVisitors } from './green-visitors.mjs';", 'createGreenVisitors(ground, { seed: options.marinaSeed ?? 1, outfits: () => nearRecord?.green ?? null });',
+    'createRunClub(ground, { knocks, social: greenVisitors });'], 'drive-core.mjs');
+  // (the pose, in the game, in JavaScript and in Swift: the push-up's roll and lift, the dance's sway, the laugh's chuckle, the
+  // hug's lean and the kiss's meeting of the mouths, then the arms)
+  for (const [theirs, inJs, inSwift] of [
+    ['const extension=(.54-.24*beat)*planted.get(\'L\').arm;', "const extension = (.54 - .24 * beat) * actor.planted.get('L').arm;", 'let stretch = (0.54 - 0.24 * beat) * (actor.planted["L"]?.arm ?? 0)'],
+    ['const tilt=Math.atan2(dz,dy)+Math.acos(clamp(extension/Math.hypot(dy,dz),0,1));', 'const tilt = Math.atan2(dz, dy) + Math.acos(greenClamp(extension / Math.hypot(dy, dz), 0, 1));', 'let tilt = atan2(dz, dy) + acos(clamp(stretch / hypot(dy, dz), 0, 1))'],
+    ['pivot.position.set(0,(.022-lowToe)*k,toeZ-newToeZ);', 'pivotPosition = [0, (.022 - lowToe) * k, toeZ - newToeZ];', 'pivotPosition = SIMD3(0, (0.022 - lowToe) * k, toeZ - newToeZ)'],
+    ['turn(\'Spine1\',up,.22*beat*k);turn(\'Spine2\',forward,.12*accent*k);', "turn('Spine1', GREEN_UP, .22 * beat * k); turn('Spine2', GREEN_FORWARD, .12 * accent * k);", 'turn("Spine2", forward, 0.12 * accent * k)'],
+    ['pivot.position.y=-.028*(1-accent*accent)*k;', '-.028 * (1 - accent * accent) * k', 'pivotPosition.y = -0.028 * (1 - accent * accent) * k'],
+    ["const chuckle=activity==='laugh' ? .5+.32*beat+.18*Math.sin(2*tau*phase+.35) : 0;", "const chuckle = activity === 'laugh' ? .5 + .32 * beat + .18 * Math.sin(2 * Math.PI * 2 * phase + .35) : 0;", 'let chuckle = activity == "laugh" ? 0.5 + 0.32 * beat + 0.18 * sin(2 * tau * move.phase + 0.35) : 0'],
+    ['const dx=(-.003-mouth.x)*k,dy=clamp(headHeight+delta*.5-.004-mouth.y,-.085,.085)*k;', 'const dx = (-.003 - mouth[0]) * k, dy = greenClamp(actor.headHeight + delta * .5 - .004 - mouth[1], -.085, .085) * k;', 'let dx = (-0.003 - mouth.x) * k, dy = clamp(actor.headHeight + delta * 0.5 - 0.004 - mouth.y, -0.085, 0.085) * k'],
+    ['pivot.position.y=(delta<0?delta*.46:Math.min(.035,delta*.3))*k;', '(delta < 0 ? delta * .46 : Math.min(.035, delta * .3)) * k', 'pivotPosition.y = (delta < 0 ? delta * 0.46 : min(0.035, delta * 0.3)) * k'],
+    ['const support=clamp((k-.42)/.58,0,1);', 'const support = greenClamp((k - .42) / .58, 0, 1)', 'let support = clamp((k - 0.42) / 0.58, 0, 1)'],
+    ['const targetY=sy-(hug?.085:.16)+(role===0?.035:-.035)+clamp(partnerHeightDelta,-.24,.24)*.45;', 'const targetY = sy - (hug ? .085 : .16) + (role === 0 ? .035 : -.035) + greenClamp(partnerHeightDelta, -.24, .24) * .45;', 'let targetY = sy - (hug ? 0.085 : 0.16) + (role == 0 ? 0.035 : -0.035) + clamp(move.partnerHeightDelta, -0.24, 0.24) * 0.45'],
+    ['turn(side+\'_Calf\',sideways,(.24+.22*wave)*k);', "turn(side + '_Calf', GREEN_SIDEWAYS, (.24 + .22 * wave) * k);", 'turn("\\(side)_Calf", sideways, (0.24 + 0.22 * wave) * k)'],
+    ['z:toe.z-Math.sqrt(Math.max(0,length*length-(arm*.51)**2)),arm});', 'z: toe[2] - Math.sqrt(Math.max(0, length * length - (arm * .51) ** 2)), arm });', 'z: toe.z - max(0, reach * reach - (arm * 0.51) * (arm * 0.51)).squareRoot(), arm: arm)'],
+    ['const along=(l1*l1-l2*l2+d*d)/(2*d);', 'const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d)', 'let along = (l1 * l1 - l2 * l2 + d * d) / (2 * d)'],
+  ]) {
+    assert.ok(poses.includes(theirs), `green-poses.js: ${theirs}`);
+    assert.ok(js.includes(inJs), `near-pose.mjs: ${inJs}`);
+    assert.ok(swift.includes(inSwift), `GreenPose.swift: ${inSwift}`);
+  }
+  // -- the app: the moves go on their bodies, laid over after a gesture and before a tumble, the pivot into the top joint
+  assert.ok(driveCore.includes('greens: GreenMove.moves(packed: numbers("nearGreen"))'));
+  inOrder(poser, ['if let gesture = near.gesture, let rig = arms[b] {', 'if let move = near.green, let actor = greenActor(body: b) {',
+    'pivot = GreenPose.pose(actor, parents: body.parents, chain: chain, locals: &locals, move: move)', 'if let fall = near.fall, let bones = tumbles[b] {',
+    'joints[top] = Self.decompose((pivot ?? matrix_identity_double4x4) * chain * locals[top].matrix)', 'if let pivot { placed = placed.map { pivot * $0 } }'], 'NearBodies.swift posed');
 });
 
 test('Jefferson Street on the drive is jefferson.js\'s: its crab stands a car knocks loose and its pylons, planters, banners and bollards, asked through the Hyde pier as wharf-west/index.js asks them', () => {
@@ -8049,7 +8127,7 @@ test('the bike-share stations\' bikes and rows of docks are still the knocks\' t
     'const flung = new Map(), knockYaw = new Map(), knockRest = new Map();',
     'knocks.add({', '// (street-furniture-layer.js: the layer\'s source of knockables, item for item)',
     'let bikeShare = null;', 'if (!harness) knocks.add({ near: (point, reach) => (bikeShare ? bikeShare.source.near(point, reach) : []) });',
-    'const runClub = harness ? null : context?.runClub !== undefined ? context.runClub : context?.roads ? null : createRunClub(ground, { knocks });',
+    'const runClub = harness ? null : context?.runClub !== undefined ? context.runClub : context?.roads ? null : createRunClub(ground, { knocks, social: greenVisitors });',
     'function knockDrawn(pose, yaw, rest = null) {', 'if (rest) {', 'const [a, b, c, d] = rest;',
     'return { at, turn: [x * d - w * a - y * c + z * b, y * d - w * b + x * c - z * a, z * d - w * c - x * b + y * a, w * d + x * a + y * b + z * c] };',
     'if (!light.length && !bikeShare && !runClub && !jefferson && !kit?.knockable.size && !cones.length && !stallItems.length && !streetWalkers) return;',
@@ -8604,8 +8682,8 @@ test('a person near the cab knocked over is still drawn as view.js and run-club.
   // -- run-club.js: a runner who is down is posed by the tumble after the club's clips
   inOrder(club, ['const w=a.person,down=!!w.fall?.points;', 'a.body.restore();', 'a.mixer.update(dt);', 'if(down)a.body.pose(a.model,w);'], 'run-club.js');
   inOrder(runClub, ["if (!club?.[p.leading ? 'standing' : 'jack'] || !w.fall?.points) return;", 'packNearFall(out, w);'], 'core/run-club.mjs');
-  inOrder(core, ['const club = runClub && nearRecord ? runClub.fallsPacked(nearRecord) : NO_ONE;',
-    'return Float64Array.from([...(nearBodies ? nearBodies.fallsPacked() : NO_ONE), ...club], (n) => finite(n));'], 'drive-core.mjs nearFallsPacked');
+  inOrder(core, ['const club = runClub && nearRecord ? runClub.fallsPacked(nearRecord) : NO_ONE, green = greenVisitors && nearRecord ? greenVisitors.fallsPacked() : NO_ONE;',
+    'return Float64Array.from([...(nearBodies ? nearBodies.fallsPacked() : NO_ONE), ...club, ...green], (n) => finite(n));'], 'drive-core.mjs nearFallsPacked');
   // -- tumble-body.js: what it hands the body's pose, which core/near-falls.mjs hands the app
   for (const line of ['const ahead = [Math.sin(w.heading), 0, -Math.cos(w.heading)];',
     "const shoes = f.phase === 'air' || f.phase === 'lie' || (f.phase === 'up' && !(f.shoes > 0)) ? null : [ahead, ahead];"]) {
@@ -8668,7 +8746,7 @@ test('a person near the cab knocked over is still drawn as view.js and run-club.
   assert.ok(driveCore.includes('NearBody.bodies(packed: numbers("nearPoses"), falls: NearFall.falls(packed: numbers("nearFalls"))'));
   inOrder(poser, ['turnHead(body: b, locals: &locals, places: before, glance: near.glance)',
     'TumblePose.pose(bones, parents: body.parents, chain: chain, locals: &locals, root: pose.root, fall: fall)',
-    'joints[top] = Self.decompose(chain * locals[top].matrix)'], 'NearBodies.swift posed');
+    'joints[top] = Self.decompose((pivot ?? matrix_identity_double4x4) * chain * locals[top].matrix)'], 'NearBodies.swift posed');
 });
 
 test('a shopper\'s canvas tote still hangs as market-bags.js and view.js hang it: from the grip of the hand on their side, turned with the body, canted out from the thigh, sized and coloured by the id, after the glance and never in a tumble (core/near-bodies.mjs says who carries one; tools/near-pose.mjs and NearTotes.swift hang it)', () => {
@@ -8777,7 +8855,7 @@ test('the arms of one who cheers or films a fast cab, or shakes a fist at it onc
   assert.ok(driveCore.includes('gestures: NearGesture.gestures(packed: numbers("nearGestures"))'));
   inOrder(poser, ['turnHead(body: b, locals: &locals, places: before, glance: near.glance)', 'if let gesture = near.gesture, let rig = arms[b] {',
     'pose.phone = GesturePose.pose(rig, parents: body.parents, chain: chain, locals: &locals, root: pose.root, gesture: gesture, heading: near.yaw)',
-    'if let fall = near.fall, let bones = tumbles[b] {', 'pose.joints = joints', 'let placed = places(body: b, locals: locals)', 'if near.tote {'], 'NearBodies.swift posed');
+    'if let fall = near.fall, let bones = tumbles[b] {', 'pose.joints = joints', 'var placed = places(body: b, locals: locals)', 'if near.tote {'], 'NearBodies.swift posed');
   inOrder(app, ['if let tote = pose.tote {', 'if let held = pose.phone {', 'shown.transform = Transform(matrix: GesturePose.single(held))'], 'NearPeople.swift');
 });
 
